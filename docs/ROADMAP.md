@@ -76,12 +76,25 @@ Do not start these during an unrelated bugfix.
     - A lost device gives `B_GPU_DEVICE_LOST`, and the kit rebuilds the device.
     - The kit does not lock Vulkan away: the `VkDevice` and `VkImage` underneath stay reachable.
   - **Where.** A separate library `libr5graphics.so` next to `libbe`, not inside `libbe` (`AGENTS.md`, LibR5). It is MIT, like the GPU header, because every program that uses it links it.
+  - **Who it is for.** Three groups, in one kit:
+    - games and 3D through `BVulkanView`;
+    - simple GPU computing through `BGPUTask` and `BGPUBuffer`;
+    - R5's own components, which use the same parts as they appear.
+  - **How thin.**
+    - `BVulkanView` is a thin shell, as `BGLView` was. The kit handles the instance, the device, the swapchain, resizing, the drawing thread and a lost device. The program writes plain Vulkan in `Render()`.
+    - `BGPUTask` and `BGPUBuffer` are thicker. A program computes without writing Vulkan, and can still reach the `VkDevice` underneath.
+    - No API of its own that hides Vulkan.
+  - **OpenGL.** Not in the kit. `BGLView` already covers it, and moves to the GPU by itself with Zink (M9). A buffer bridge between the two can come later.
+  - **R5 first, portable by design.**
+    - The kit uses only Vulkan, the public Haiku API, and a small internal layer for what is R5-specific: device choice and the M7 presentation.
+    - It depends on no other R5 library unless that is really needed.
+    - It is not tested on stock Haiku for now.
+    - Shipping it as a package for Haiku is a separate decision later. Haiku itself does not accept AI-assisted code (`AGENTS.md`).
   - **Order.**
-    1. `BVulkanView` after M7, with VulkanTeapot rewritten on top of it as the first example.
-    2. `BGPUDevice`, `BGPUBuffer` and `BGPUTask`, with a compute example.
-    3. Integration with the Media Kit.
-  - **Before M7:** build nothing, but design the M7 presentation (the R5 WSI layer) so that `BVulkanView` can sit on top of it.
-  - **Still open:** whether the kit also covers OpenGL (through Zink), and whether it is meant only for R5 or for other Haiku systems too.
+    1. `BGPUTask` and `BGPUBuffer` may come after M6, because they need no window.
+    2. `BVulkanView` comes after M7, with VulkanTeapot rewritten on top of it as the first example.
+    3. Integration with the Media Kit comes after that.
+  - **Before M7:** build nothing for `BVulkanView`, but design the M7 presentation (the R5 WSI layer) so that `BVulkanView` can sit on top of it.
 - **Audio and MIDI.** Improve streaming and device interop, in small steps. The contracts are `docs/USB-AUDIO.md`, `docs/HDMI-AUDIO.md`, `docs/VIRTUAL-SURROUND.md` and `docs/MIDI2.md`.
 - **Mixxx** is a side quest ([#55](https://github.com/r5-operating-system/r5os/issues/55), `docs/MIXXX.md`). It is not an image application, and not while multi-user is open.
 
