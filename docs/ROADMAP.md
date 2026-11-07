@@ -67,6 +67,39 @@ Do not start these during an unrelated bugfix.
   - Do not destabilize `app_server`.
   - Do not call VESA, `vboxvideo`, Lavapipe, or GPU work without a rendering path "hardware acceleration".
   - The GFX9 sequences on the 5625U are fixed (`AGENTS.md`, "GFX9 ring (Renoir)").
+- **GPU Driver Kit.** Decided on 7 Nov 2026: adding a GPU to R5 must be easy. A driver author describes the chip, fills in the vendor backend, and runs the conformance tests. R5 provides the common core, the passport, a template backend, the tests, the Linux reference kit, and a porting guide. The plan and phases are in `docs/GPU-ARCHITECTURE.md`, "GPU Driver Kit". Intel is the proof that the kit works.
+- **Graphics Kit (after M7).** A C++ kit on top of Vulkan, in the style of the BeOS kits. Decided on 6 Nov 2026, not started:
+  - **Names.** The kit is the **Graphics Kit**, named after the domain, like the Interface Kit and the Media Kit. The classes live in the namespace **`BGraphicsKit`**, the way Haiku does it for `BPackageKit`. Inside that namespace they carry ordinary B names: `BVulkanView` (in the line of `BGLView`), `BGPUDevice`, `BGPUBuffer`, `BGPUTask`. There is one header per class without the B (`<VulkanView.h>`), plus `<GraphicsKit.h>`. Constants are `B_GPU_…`, errors are `status_t`, and hooks follow the usual pattern (`Render()`, `FrameResized()`, `DeviceLost()`). Check every new name against the Haiku tree. The documentation says once that the Interface Kit draws through app_server, and that the Graphics Kit is the layer for drawing and computing on the GPU, with Lavapipe as the fallback.
+  - **The BeOS way.**
+    - A finished task sends a `BMessage` to the `BLooper`, instead of the program waiting on a fence.
+    - A view draws in its own thread.
+    - Without a GPU, the same code runs on Lavapipe.
+    - A lost device gives `B_GPU_DEVICE_LOST`, and the kit rebuilds the device.
+    - The kit does not lock Vulkan away: the `VkDevice` and `VkImage` underneath stay reachable.
+  - **Every GPU.** The kit works the same on every GPU that has a Vulkan driver: AMD (RADV), Intel (ANV) and NVIDIA (NVK), and on Lavapipe without a GPU.
+    - The kit contains no vendor code and no vendor checks.
+    - A program never needs to know which vendor it runs on. `BGPUDevice` reports the name and the capabilities, and nothing more.
+    - Vendor differences belong in the R5 GPU interface (the vendor block) and in the Mesa drivers, never in the kit.
+  - **Where.** A separate library `libr5graphics.so` next to `libbe`, not inside `libbe` (`AGENTS.md`, LibR5). It is MIT, like the GPU header, because every program that uses it links it.
+  - **Who it is for.** Three groups, in one kit:
+    - games and 3D through `BVulkanView`;
+    - simple GPU computing through `BGPUTask` and `BGPUBuffer`;
+    - R5's own components, which use the same parts as they appear.
+  - **How thin.**
+    - `BVulkanView` is a thin shell, as `BGLView` was. The kit handles the instance, the device, the swapchain, resizing, the drawing thread and a lost device. The program writes plain Vulkan in `Render()`.
+    - `BGPUTask` and `BGPUBuffer` are thicker. A program computes without writing Vulkan, and can still reach the `VkDevice` underneath.
+    - No API of its own that hides Vulkan.
+  - **OpenGL.** Not in the kit. `BGLView` already covers it, and moves to the GPU by itself with Zink (M9). A buffer bridge between the two can come later.
+  - **R5 first, portable by design.**
+    - The kit uses only Vulkan, the public Haiku API, and a small internal layer for what is R5-specific: device choice and the M7 presentation.
+    - It depends on no other R5 library unless that is really needed.
+    - It is not tested on stock Haiku for now.
+    - Shipping it as a package for Haiku is a separate decision later. Haiku itself does not accept AI-assisted code (`AGENTS.md`).
+  - **Order.**
+    1. `BGPUTask` and `BGPUBuffer` may come after M6, because they need no window.
+    2. `BVulkanView` comes after M7, with VulkanTeapot rewritten on top of it as the first example.
+    3. Integration with the Media Kit comes after that.
+  - **Before M7:** build nothing for `BVulkanView`, but design the M7 presentation (the R5 WSI layer) so that `BVulkanView` can sit on top of it.
 - **Audio and MIDI.** Improve streaming and device interop, in small steps. The contracts are `docs/USB-AUDIO.md`, `docs/HDMI-AUDIO.md`, `docs/VIRTUAL-SURROUND.md` and `docs/MIDI2.md`.
 - **Mixxx** is a side quest ([#55](https://github.com/r5-operating-system/r5os/issues/55), `docs/MIXXX.md`). It is not an image application, and not while multi-user is open.
 
@@ -75,10 +108,40 @@ Do not start these during an unrelated bugfix.
 | Target | Status | Next |
 |---|---|---|
 | AMD64 | Boots to the desktop in QEMU, in VirtualBox, and from USB on the Ryzen 5 5625U. Not release-supported | Hardware items above |
-| ARM64 | No work yet | After AMD64 is usable on hardware: QEMU, then boards |
-| RISC-V 64 | No work yet | After AMD64 and ARM64 |
+| ARM64 | No work yet. Basis decided (7 Nov 2026): the haiku-pi port, see below | After AMD64 is usable on hardware: QEMU, then the Raspberry Pi 4 as the first board |
+| RISC-V 64 | No work yet. Reference: X547's port (see below) | After AMD64 and ARM64 |
 
 Levels: buildable → bootable → functional → desktop-capable → release-supported. See `AGENTS.md`, "Architectures".
+
+### ARM64 from haiku-pi
+
+[haiku-pi](https://github.com/haiku-pi/haiku-rpi) ports Haiku to the Raspberry Pi 4 (BCM2711, Cortex-A72). Its Haiku sources are the fork [haiku-pi/haiku](https://github.com/haiku-pi/haiku), branch `rpi4`. That port reaches the Haiku desktop on the Pi, with drivers for the board's hardware. R5 takes that port as the basis of its ARM64 target, instead of starting from Haiku's own arm64 tree.
+
+- **What R5 takes:** the arm64 boot path (the EFI loader under U-Boot, the EL2 to EL1 drop, secondary CPU start-up), the non-coherent DMA handling, the interrupt controller (GICv2), device-tree address translation, and the drivers for the Pi 4's on-board hardware.
+- **Reference only:** the V3D GPU driver and how it draws Vulkan into ordinary Haiku windows. R5 keeps its own vendor-neutral GPU interface (`docs/GPU-ARCHITECTURE.md`). The V3D work is input for the M7 presentation and the Graphics Kit.
+- **Not taken:** the packages (Firefox, Wine, games). They belong in a package repository, not in this source tree.
+- **When:** after AMD64 is usable on hardware, the same rule as above. First QEMU, then the Pi 4.
+
+### RISC-V reference: X547's port
+
+[X547/Haiku-riscv](https://github.com/X547/Haiku-riscv) is the 2021 Haiku port to RISC-V. It reached the desktop on the SiFive HiFive Unmatched board, with a Radeon card over PCIe. The repository holds a patch set for one exact Haiku revision, and has had no changes since October 2021. Haiku's own riscv64 tree grew out of this work.
+
+- **Reference only.** When R5 starts RISC-V, the basis is Haiku's current riscv64 tree. The patch set shows what the first hardware bring-up needed.
+- **Of interest to the GPU plan:** the port drew its desktop through `radeon_hd` on a RISC-V board. That is a check for later that R5's GPU interface and Radeon backend stay free of x86 assumptions.
+- **Licence:** the repository has no licence file. Nothing is copied from it. Haiku's riscv64 code is used under its own licence instead.
+
+### Import rules for other Haiku forks
+
+These rules apply to every import from another Haiku fork: haiku-pi, air/OS and RenkuOS (see "Other Haiku forks as sources" under "Upstream"):
+- **Per commit,** never one large merge. Each fork is based on its own Haiku revision (haiku-pi hrev60314, air/OS hrev60207, in November 2026), and R5 checks each change against its own overlays and APIs, as for `upstream`.
+- **Native source in `distro/`,** as `AGENTS.md` describes. The fork's file header stays exactly as it is, and R5 changes on top are marked with SPDX snippets.
+- **Licence.** Only code under a licence R5 can combine with is imported. Each import gets a line in `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md`, with the fork, the commit and the author.
+  - haiku-pi: new files in `haiku-pi/haiku` carry an MIT header. Third-party code inside keeps its own licence (OpenBSD's bwfm driver, ISC; Mesa's DRM headers, MIT; Arm Optimized Routines, MIT OR Apache-2.0 WITH LLVM-exception). The coordination repository `haiku-pi/haiku-rpi` has no licence file: nothing is copied from it unless its owner agrees.
+  - air/OS: new files in `airos-works/haiku` carry an MIT header. Its AMD driver (`airos-works/linux-drm`, Linux 6.18 amdgpu) is GPL-2.0-only and is not imported: R5's GPU interface is its own small driver, and GPL-2.0-only cannot be combined with GPL-3.0 (`AGENTS.md`). R5 may read it as a reference. The applications (the Craft suite, Summit, Mail and others) state no licence and are not imported.
+  - RenkuOS: MIT only (its decision D3). Commits carry a DCO sign-off and the author's name, which R5 keeps.
+- **One source per area.** The forks overlap (Raspberry Pi 4, Wi-Fi, USB) and also take from each other. Per area R5 picks one source, so that no driver is compared three times.
+- **Tested before it lands.** Much of this code is written with AI help. Each import is read against the source, built, and booted (QEMU, plus the 5625U for x86-64 or the Pi 4 for ARM64).
+- **Overlap with R5's own work.** Where R5 already has its own version (`radeon_hd`, USB audio, MIDI, the Settings window), a fork's change is read and judged per fix, never copied over R5's file. The fixed GFX9 sequences in `radeon_hd` are not touched.
 
 ## Platform (CPU, power and firmware)
 
@@ -93,9 +156,67 @@ What the kernel knows and does about the processor and the firmware. The audit o
 | **Hybrid cores (P and E)** | `get_hybrid_cpu_type()` reads the core type; the scheduler does not use it (`docs/KERNEL.md`, item 7) | Heavy threads on performance cores, background work on efficient cores. Later Intel Thread Director (HFI). AMD has "preferred cores" through CPPC and dense Zen 5c cores | A 12th-generation Intel or newer. The X1 Carbon Gen 8 has no E-cores |
 | **More than 64 logical CPUs** | `SMP_MAX_CPUS` is 64 on both AMD64 boot platforms (`docs/KERNEL.md`, finding 2). The BIOS loader cannot start x2APIC processors (finding 3) | Larger CPU sets and per-CPU tables in the kernel, x2APIC on every boot path, and a check of the public API for structs with a fixed CPU count | QEMU with many virtual CPUs first, then a large Ryzen, Threadripper or EPYC |
 | **NUMA (ACPI SRAT and SLIT)** | Not present | Keep a program and its memory on the same node, in the allocator and the scheduler. Only useful on machines with more than one memory node | Multi-socket or Threadripper/EPYC hardware |
+| **Memory types for RAM (PAT only)** | `vm_set_area_memory_type()` on a RAM area also programs a variable MTRR over a physical range. That can cover neighbouring pages, and an overlap of WC with WB is undefined in the Intel and AMD manuals. M4 stick 21 found that path (`generated/gpu-m4/REVIEW-30.md`). M4 therefore runs the GPU without write-combined GTT, as Linux does when `amdgpu_bo_support_uswc()` is false. There is no way to give a user mapping of a buffer in several physical ranges a memory type | A kernel facility for every driver, like Linux `set_memory_wc()`, `set_memory_uc()` and `set_memory_wb()`: change only the PAT bits of the pages, flushing the range first, never an MTRR for RAM. `vm_set_area_memory_type()` then uses PAT alone for RAM areas when the CPU has PAT, and keeps MTRRs for device memory. User clones get the same type on every page. The x86 code stays in the arch directory. ARM64 (MAIR attributes) and RISC-V follow in their own trees. Documented for driver authors in `docs/KERNEL.md`. Decided on 7 Nov 2026; due with GPU milestone M6, where write-combined command buffers start to matter, and not during M4. A kernel and MMU change: inspect the path and its failure cases, then build and boot (`AGENTS.md`) | QEMU, then the 5625U |
 
 The order follows what R5 is today, a laptop and desktop system: first P-states, sleep and the laptop functions, then topology, then hybrid cores, and only for workstation or server use more than 64 CPUs and NUMA.
 
 ## Upstream
 
 Fetch `upstream` when a Haiku fix is useful. Inspect the `distro/` changes and R5 behavior before a merge. Record imports, local patches, and intentional differences in `CHANGELOG.md`. Do not send changes back to Haiku (`AGENTS.md`).
+
+### x86-64 fixes from haiku-pi
+
+About 120 haiku-pi commits change code that x86-64 also builds and runs: the kernel, the VM, the runtime loader, libroot, BFS, the block cache, the kits and the servers. Their docs (`docs/HAIKU-RPI4-CHANGES.md`, the rows marked ★) list them as fixes that are not Pi-specific. haiku-pi built and tested that tree for x86_64 under KVM on 4 Nov 2026, and reports that 14 tests that fail on upstream Haiku pass with those fixes. Examples are a kernel panic on `read()` into a guard page, `MAP_SHARED` after `mprotect` plus `fork`, an `rw_lock` race, the kill race, TLS alignment, and BFS metadata writes.
+
+- **Decided on 7 Nov 2026:** R5 takes these fixes. They help AMD64 directly, on the 5625U and in QEMU.
+- **When:** now (changed on 7 Nov 2026, it was "after M5"). It is a separate track, not an M milestone, on its own branch from `main` with small PRs per group. The fixes do not wait for the GPU PRs. A fix that was first made on a GPU branch is cherry-picked onto that branch.
+- **How:** the import rules above. Start with the ★ fixes that have a test, and use that test as the proof on R5. A fix that conflicts with an R5 change in `distro/` is reviewed by hand, not overwritten.
+
+### Other Haiku forks as sources
+
+Decided on 7 Nov 2026: R5 takes what already works in other Haiku forks, and builds itself only where R5 is deliberately different (the GPU interface, multi-user, the Settings window, the BeOS-style kits). All imports follow the import rules under "Architectures".
+
+- [haiku-pi](https://github.com/haiku-pi/haiku-rpi): the Raspberry Pi 4 port and fixes to shared code (above).
+- [air/OS](https://github.com/airos-works/haiku): ARM64 boards, desktop and laptop work.
+- [RenkuOS](https://github.com/RenkuOS/Source): a community fork with CI and an import ledger, MIT only.
+
+The first choice of source per area:
+
+| Area | Source | What | Note |
+|---|---|---|---|
+| ARM64 basis, Raspberry Pi 4 | haiku-pi | boot path, GICv2, DMA, Pi 4 drivers | air/OS also has a Pi 4 port; compare once, then keep one |
+| Fixes to shared kernel, VM, libroot and BFS code | haiku-pi, then RenkuOS | the ★ fixes, RenkuOS kernel and VM fixes | per fix, with its test |
+| Scaling and several monitors | air/OS | per-monitor HiDPI and fractional scaling in app_server, `DisplayLayout`, tear-free output | what Haiku lacks. Design it together with the GPU plan for app_server |
+| Power on laptops | air/OS, RenkuOS | `power_daemon`, lid, suspend to idle on AMD laptops (air/OS); keeping CPUs out of deep idle when a driver asks (RenkuOS) | input for "Platform", sleep and resume |
+| Wi-Fi | air/OS, RenkuOS | the Wi-Fi preferences panel and Deskbar applet, auto-join (air/OS); MediaTek, QCA6174 and OpenBSD wlan fixes (RenkuOS); AX210 and MT7922 (air/OS) | choose per driver |
+| Bluetooth | air/OS | Low Energy, HID keyboards and mice, A2DP, preferences | |
+| USB audio and MIDI | RenkuOS | `usb_audio`, `multi_audio`, `usb_midi` fixes | compare with R5's own USB audio and MIDI 2.0 work first |
+| Touchpads and touch screens | RenkuOS | `i2c_hid`, `i2c_elan`, `i2c_goodix`, `pch_i2c` | |
+| USB host controllers, TCP | RenkuOS | EHCI, UHCI, OHCI and xHCI fixes; TCP fixes | |
+| Interface Kit and Tracker | RenkuOS | public `BAboutWindow`, live control-look switch, live file-type icons in Tracker | additive, the BeOS way |
+| Security | RenkuOS | `restrict_syscalls()`, a per-team syscall filter | |
+| GPU | reference only | V3D and the Vulkan window path (haiku-pi), the Mali, Adreno and NVIDIA drivers (air/OS) | input for M7, the Graphics Kit and later vendors. R5 keeps its own GPU interface |
+
+- **When:** after GPU milestone M5, as separate tracks, not M milestones. The ARM64 basis follows the rule under "Architectures".
+- **Not imported:** air/OS's GPL-2.0-only AMD driver, the applications without a licence, and the forks' branding.
+
+#### Feature choice (7 Nov 2026)
+
+The user went through the features of air/OS and RenkuOS.
+
+- **Wanted:**
+  - display: per-monitor scaling, several monitors in one desktop, tear-free output, dark mode;
+  - kits and Tracker: public `BAboutWindow`, switching the control look without a restart, live file-type icons in Tracker;
+  - networking: the Wi-Fi panel with auto-join and its Deskbar applet, the extra Wi-Fi drivers, Bluetooth (Low Energy, HID, A2DP), SMB network shares, the TCP fixes;
+  - audio and video: the USB audio and USB MIDI fixes, choosing the audio device from the Deskbar volume control, USB webcams (UVC);
+  - laptop and hardware: power management (`power_daemon`, lid, battery and AC, suspend to idle), deep CPU idle states, I2C touchpads and touch screens, the USB improvements;
+  - system: the per-team syscall filter, and kernel debugger capture to a file;
+  - boot: starting a 64-bit kernel from 32-bit EFI, Apple EFI firmware, a faster boot, and IO-APICs with more than 64 pins;
+  - install: the Installer that erases one whole disk and sets it up for UEFI (EFI and BFS partitions, the loader on the removable-media path), and live media that stay read-only. Tested in QEMU and VirtualBox first; it never offers the disk the system runs from.
+- **Maybe, decided per item later:** the on-screen volume and brightness panel, the new Terminal, and the new MediaConverter.
+- **Not wanted:** Quick Look, the Deskbar menu with folders, ZSnake menus, and the MCP server on the device.
+
+How they fit R5:
+- **Panels become Settings pages.** Wi-Fi, Bluetooth, power and display panels become pages in the R5 Settings window, under the fixed layout in `AGENTS.md`. The separate program stays installed, as for Display and Notifications.
+- **Dark mode** goes into the Appearance page, without changing its tabs or the page order.
+- **Scaling** is designed together with the GPU plan for app_server.
