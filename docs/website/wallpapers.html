@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<!--
+  SPDX-FileCopyrightText: 2026 R5OS Contributors
+  SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<html lang="nl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wallpapers — R5 Operating System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&amp;family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --r5-blue: #0084ff;
+      --r5-blue-hover: #0070db;
+      --r5-sky: #3898ff;
+      --r5-seafoam: #65b891;
+      --r5-gold: #ffb800;
+      --slate-900: #0f172a;
+      --slate-700: #334155;
+      --slate-500: #64748b;
+      --slate-400: #94a3b8;
+      --slate-200: #e2e8f0;
+      --slate-100: #f1f5f9;
+      --bg-page: #fcfdfe;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      overflow-y: scroll;
+    }
+
+    body {
+      font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background-color: var(--bg-page);
+      color: var(--slate-900);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 32px;
+    }
+
+    /* --- Whisper-quiet Minimal Navigation (Identiek op alle pagina's) --- */
+    header.site-nav {
+      padding: 28px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    a.brand-lockup {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+      text-decoration: none;
+      color: var(--slate-900);
+    }
+
+    a.brand-lockup svg {
+      width: 28px;
+      height: 28px;
+      flex-shrink: 0;
+    }
+
+    .brand-lockup-text {
+      font-size: 17px;
+      letter-spacing: -0.015em;
+    }
+
+    .brand-lockup-text strong {
+      font-weight: 700;
+      color: var(--slate-900);
+    }
+
+    .brand-lockup-text span {
+      font-weight: 400;
+      color: var(--slate-500);
+      margin-left: 3px;
+    }
+
+    nav.nav-links {
+      display: flex;
+      align-items: center;
+      gap: 36px;
+    }
+
+    nav.nav-links a.text-link {
+      text-decoration: none;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--slate-500);
+      transition: color 0.15s ease;
+    }
+
+    nav.nav-links a.text-link:hover,
+    nav.nav-links a.text-link.active {
+      color: var(--slate-900);
+    }
+
+    nav.nav-links a.nav-pill {
+      text-decoration: none;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #ffffff;
+      background-color: var(--slate-900);
+      padding: 7px 18px;
+      border-radius: 999px;
+      transition: transform 0.15s ease, background-color 0.15s ease;
+    }
+
+    nav.nav-links a.nav-pill:hover {
+      background-color: var(--slate-700);
+      transform: translateY(-1px);
+    }
+
+    /* --- Centered Serene Hero --- */
+    section.hero {
+      text-align: center;
+      padding: 36px 0 60px;
+    }
+
+    .hero-jewel {
+      width: 72px;
+      height: 72px;
+      margin: 0 auto 24px;
+      filter: drop-shadow(0 12px 24px rgba(0, 132, 255, 0.22));
+    }
+
+    .hero h1 {
+      font-size: clamp(32px, 4.2vw, 44px);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      color: var(--slate-900);
+      margin-bottom: 12px;
+      line-height: 1.15;
+    }
+
+    .hero p.subtitle {
+      font-size: clamp(15px, 1.6vw, 17.5px);
+      font-weight: 400;
+      color: var(--slate-500);
+      max-width: 660px;
+      margin: 0 auto 24px;
+    }
+
+    .hero-stats-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 16px;
+      padding: 8px 20px;
+      border-radius: 999px;
+      background-color: var(--slate-100);
+      font-size: 13px;
+      color: var(--slate-700);
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    /* --- Filter Controls --- */
+    .filter-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 32px;
+      flex-wrap: wrap;
+    }
+
+    .filter-btn {
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 16px;
+      border-radius: 999px;
+      border: 1px solid var(--slate-200);
+      background-color: #ffffff;
+      color: var(--slate-500);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .filter-btn:hover {
+      border-color: var(--slate-400);
+      color: var(--slate-900);
+    }
+
+    .filter-btn.active {
+      background-color: var(--slate-900);
+      border-color: var(--slate-900);
+      color: #ffffff;
+    }
+
+    /* --- Wallpaper Cards Grid --- */
+    .wallpapers-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 32px;
+      margin-bottom: 80px;
+    }
+
+    .wp-card {
+      background: #ffffff;
+      border: 1px solid var(--slate-200);
+      border-radius: 20px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.03);
+    }
+
+    .wp-card:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 16px 36px rgba(15, 23, 42, 0.08);
+      border-color: var(--r5-blue);
+    }
+
+    .wp-preview-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: var(--slate-100);
+      overflow: hidden;
+    }
+
+    .wp-preview-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 0.3s ease;
+    }
+
+    .wp-card:hover .wp-preview-wrap img {
+      transform: scale(1.02);
+    }
+
+    .wp-body {
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-grow: 1;
+    }
+
+    .wp-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .wp-title {
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--slate-900);
+      letter-spacing: -0.015em;
+    }
+
+    .wp-badge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: var(--slate-100);
+      color: var(--slate-700);
+      border: 1px solid var(--slate-200);
+      white-space: nowrap;
+    }
+
+    .wp-badge.dark {
+      background: #0f172a;
+      color: #f1f5f9;
+      border-color: #1e293b;
+    }
+
+    .wp-desc {
+      font-size: 13.5px;
+      color: var(--slate-500);
+      line-height: 1.5;
+      margin-bottom: 6px;
+    }
+
+    .wp-footer-row {
+      margin-top: auto;
+      padding-top: 14px;
+      border-top: 1px solid var(--slate-100);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+    }
+
+    .wp-meta {
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--slate-400);
+    }
+
+    .wp-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .wp-btn-download {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+      font-size: 12.5px;
+      color: var(--r5-blue);
+      text-decoration: none;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(0, 132, 255, 0.08);
+      transition: all 0.15s ease;
+    }
+
+    .wp-btn-download:hover {
+      background: var(--r5-blue);
+      color: #ffffff;
+    }
+
+    /* --- Minimal Footer (Identiek) --- */
+    footer.site-footer {
+      border-top: 1px solid var(--slate-200);
+      padding: 28px 0 40px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      color: var(--slate-500);
+    }
+
+    footer.site-footer a {
+      color: var(--slate-700);
+      text-decoration: none;
+      font-weight: 600;
+      margin-left: 24px;
+    }
+
+    footer.site-footer a:hover {
+      color: var(--r5-blue);
+    }
+
+    @media (max-width: 820px) {
+      .wallpapers-grid {
+        grid-template-columns: 1fr;
+      }
+      nav.nav-links {
+        gap: 20px;
+      }
+    }
+  </style>
+</head>
+<body data-page="wallpapers">
+
+  <!-- Master Inline SVG Definition -->
+  <svg width="0" height="0" style="position:absolute">
+    <defs>
+      <linearGradient id="r5-wave-grad" x1="12%" y1="12%" x2="88%" y2="88%">
+        <stop offset="0%" stop-color="#0084ff"/>
+        <stop offset="45%" stop-color="#3898ff"/>
+        <stop offset="72%" stop-color="#65b891"/>
+        <stop offset="100%" stop-color="#ffb800"/>
+      </linearGradient>
+      <g id="r5-wave-pebble">
+        <path d="M50,8 C74,8 92,25 92,49 C92,74 73,92 49,92 C25,92 8,75 8,50 C8,24 27,8 50,8 Z
+                 M54,24 C42,24 37,32 43,42 C49,51 46,62 35,66 C26,69 27,77 41,77 C64,77 77,64 77,48 C77,33 66,24 54,24 Z"
+              fill="url(#r5-wave-grad)" fill-rule="evenodd"/>
+        <path d="M22,29 C30,17 44,12 58,14"
+              fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" opacity="0.38"/>
+      </g>
+    </defs>
+  </svg>
+
+  <div class="container">
+
+    <!-- Top Navigation -->
+    <header class="site-nav">
+      <a href="index.html" class="brand-lockup">
+        <svg viewBox="0 0 100 100"><use href="#r5-wave-pebble"/></svg>
+        <div class="brand-lockup-text"><strong>R5</strong><span>Operating System</span></div>
+      </a>
+
+      <nav class="nav-links">
+        <a href="index.html#overview" class="text-link">Overview</a>
+        <a href="index.html#beyond-haiku" class="text-link">Features</a>
+        <a href="prs.html" class="text-link">Pull Requests</a>
+        <a href="wallpapers.html" class="text-link active">Wallpapers</a>
+        <a href="brand-guide.html" class="text-link">Brand Guide</a>
+        <a href="index.html#download" class="nav-pill">Download</a>
+      </nav>
+    </header>
+
+    <!-- Serene Hero -->
+    <section class="hero">
+      <div class="hero-jewel">
+        <svg viewBox="0 0 100 100" width="72" height="72"><use href="#r5-wave-pebble"/></svg>
+      </div>
+      <h1>Dress up your desktop.</h1>
+      <p class="subtitle">
+        Full HD backgrounds in R5 colours. Pick one, right-click, set as wallpaper.
+      </p>
+      <div class="hero-stats-bar">
+        <span><strong>7</strong> Wallpapers</span>
+        <span>&bull;</span>
+        <span>Resolutie: <strong>1920 &times; 1080 Full HD</strong></span>
+        <span>&bull;</span>
+        <span>Formaat: <strong>Lossless PNG</strong></span>
+      </div>
+    </section>
+
+    <!-- Filter Buttons -->
+    <div class="filter-bar">
+      <button class="filter-btn active" onclick="filterWallpapers('all', this)">Alle (7)</button>
+      <button class="filter-btn" onclick="filterWallpapers('logo-only', this)">Alleen Logo (3)</button>
+      <button class="filter-btn" onclick="filterWallpapers('with-text', this)">Met R5 Tekst (4)</button>
+      <button class="filter-btn" onclick="filterWallpapers('dark', this)">Donker Thema (4)</button>
+      <button class="filter-btn" onclick="filterWallpapers('light', this)">Licht Thema (3)</button>
+    </div>
+
+    <!-- Wallpaper Cards Grid -->
+    <div class="wallpapers-grid" id="wpGrid">
+
+      <!-- Horizon Wave (Wave Pebble) -->
+      <div class="wp-card" data-tags="logo-only light">
+        <div class="wp-preview-wrap">
+          <img src="brand-kit/wallpapers/r5-wallpaper-horizon.png" alt="Horizon Wave (Wave Pebble)" loading="lazy" />
+        </div>
+        <div class="wp-body">
+          <div class="wp-header-row">
+            <h2 class="wp-title">Horizon Wave (Wave Pebble)</h2>
+            <span class="wp-badge">Licht &bull; Symbool</span>
+          </div>
+          <p class="wp-desc">
+            De canonieke lichte horizon-golven in Ice, Sky en Cobalt met een zachte ochtendzon en het zwevende Wave Pebble symbool in het midden.
+          </p>
+          <div class="wp-footer-row">
+            <span class="wp-meta">1920 &times; 1080 &bull; PNG</span>
+            <div class="wp-actions">
+              <a href="brand-kit/wallpapers/r5-wallpaper-horizon.png" target="_blank" class="wp-btn-download">Download</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Horizon Wave (Horizontal Lockup) -->
+      <div class="wp-card" data-tags="with-text light">
+        <div class="wp-preview-wrap">
+          <img src="brand-kit/wallpapers/r5-wallpaper-horizon-lockup.png" alt="Horizon Wave (Horizontal Lockup)" loading="lazy" />
+        </div>
+        <div class="wp-body">
+          <div class="wp-header-row">
+            <h2 class="wp-title">Horizon Wave (Horizontal Lockup)</h2>
+            <span class="wp-badge">Licht &bull; Tekst</span>
+          </div>
+          <p class="wp-desc">
+            Dezelfde frisse horizon, verrijkt met de officiële horizontale woordmerk-lockup in Manrope Bold en Regular op dezelfde typografische basislijn.
+          </p>
+          <div class="wp-footer-row">
+            <span class="wp-meta">1920 &times; 1080 &bull; PNG</span>
+            <div class="wp-actions">
+              <a href="brand-kit/wallpapers/r5-wallpaper-horizon-lockup.png" target="_blank" class="wp-btn-download">Download</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Midnight Aurora -->
+      <div class="wp-card" data-tags="logo-only dark">
+        <div class="wp-preview-wrap">
+          <img src="brand-kit/wallpapers/r5-wallpaper-midnight-aurora.png" alt="Midnight Aurora (Wave Pebble)" loading="lazy" />
+        </div>
+        <div class="wp-body">
+          <div class="wp-header-row">
+            <h2 class="wp-title">Midnight Aurora (Wave Pebble)</h2>
+            <span class="wp-badge dark">Donker &bull; Symbool</span>
+          </div>
+          <p class="wp-desc">
+            Diep middernacht-blauw met vloeiende aurora-gloed in de vier merkkleuren en het Wave Pebble symbool zuiver gecentreerd op de horizontale en verticale as.
+          </p>
+          <div class="wp-footer-row">
+            <span class="wp-meta">1920 &times; 1080 &bull; PNG</span>
+            <div class="wp-actions">
+              <a href="brand-kit/wallpapers/r5-wallpaper-midnight-aurora.png" target="_blank" class="wp-btn-download">Download</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Deep Cobalt -->
+      <div class="wp-card" data-tags="with-text dark">
+        <div class="wp-preview-wrap">
+          <img src="brand-kit/wallpapers/r5-wallpaper-deep-cobalt.png" alt="Deep Cobalt (Corner Lockup)" loading="lazy" />
+        </div>
+        <div class="wp-body">
+          <div class="wp-header-row">
+            <h2 class="wp-title">Deep Cobalt (Corner Lockup)</h2>
+            <span class="wp-badge dark">Donker &bull; Corner Lockup</span>
+          </div>
+          <p class="wp-desc">
+            Krachtig en sereen kobaltblauw met vloeiende dieptegolven en de R5-lockup discreet rechtsonder, zodat het werkblad volledig vrij blijft voor vensters.
+          </p>
+          <div class="wp-footer-row">
+            <span class="wp-meta">1920 &times; 1080 &bull; PNG</span>
+            <div class="wp-actions">
+              <a href="brand-kit/wallpapers/r5-wallpaper-deep-cobalt.png" target="_blank" class="wp-btn-download">Download</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Nordic Seafoam -->
+      <div class="wp-card" data-tags="with-text light">
+        <div class="wp-preview-wrap">
+          <img src="brand-kit/wallpapers/r5-wallpaper-nordic-seafoam.png" alt="Nordic Seafoam (Horizontal Lockup)" loading="lazy" />
+        </div>
+        <div class="wp-body">
+          <div class="wp-header-row">
+            <h2 class="wp-title">Nordic Seafoam (Horizontal Lockup)</h2>
+            <span class="wp-badge">Fris &bull; Horizontaal</span>
+          </div>
+          <p class="wp-desc">
+            Rustgevend mint- en zeegroen geïnspireerd op de derde stop van de merkgradiënt, met het logo horizontaal gecentreerd conform de Brand Guide.
+          </p>
+          <div class="wp-footer-row">
+            <span class="wp-meta">1920 &times; 1080 &bull; PNG</span>
+            <div class="wp-actions">
+              <a href="brand-kit/wallpapers/r5-wallpaper-nordic-seafoam.png" target="_blank" class="wp-btn-download">Download</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Carbon Monolith -->
+      <div class="wp-card" data-tags="logo-only dark">
+        <div class="wp-preview-wrap">
+          <img src="brand-kit/wallpapers/r5-wallpaper-carbon-monolith.png" alt="Carbon Monolith (Wave Pebble)" loading="lazy" />
+        </div>
+        <div class="wp-body">
+          <div class="wp-header-row">
+            <h2 class="wp-title">Carbon Monolith (Wave Pebble)</h2>
+            <span class="wp-badge dark">Donker &bull; Symbool</span>
+          </div>
+          <p class="wp-desc">
+            Puur minimalistisch antraciet met subtiele concentrische rimpels en een extra grote (256px) gloeiende Wave Pebble in het optische centrum.
+          </p>
+          <div class="wp-footer-row">
+            <span class="wp-meta">1920 &times; 1080 &bull; PNG</span>
+            <div class="wp-actions">
+              <a href="brand-kit/wallpapers/r5-wallpaper-carbon-monolith.png" target="_blank" class="wp-btn-download">Download</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Engineering Blueprint -->
+      <div class="wp-card" data-tags="with-text dark">
+        <div class="wp-preview-wrap">
+          <img src="brand-kit/wallpapers/r5-wallpaper-engineering-blueprint.png" alt="Engineering Blueprint (CAD Lockup)" loading="lazy" />
+        </div>
+        <div class="wp-body">
+          <div class="wp-header-row">
+            <h2 class="wp-title">Engineering Blueprint (CAD Lockup)</h2>
+            <span class="wp-badge dark">Donker &bull; CAD Grid</span>
+          </div>
+          <p class="wp-desc">
+            Technische CAD-lijnen, laser-roze assen en cirkelconstructies over een diepblauwe achtergrond &mdash; een lust voor ontwikkelaars en ontwerpers.
+          </p>
+          <div class="wp-footer-row">
+            <span class="wp-meta">1920 &times; 1080 &bull; PNG</span>
+            <div class="wp-actions">
+              <a href="brand-kit/wallpapers/r5-wallpaper-engineering-blueprint.png" target="_blank" class="wp-btn-download">Download</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Minimal Footer -->
+    <footer class="site-footer">
+      <div><strong>R5 Operating System</strong> &nbsp;&bull;&nbsp; Version 2026.1-dev Build 10049</div>
+      <div>
+        <a href="index.html">Home</a>
+        <a href="prs.html">Pull Requests</a>
+        <a href="wallpapers.html">Wallpapers</a>
+        <a href="brand-guide.html">Visual Brand Guide</a>
+        <a href="https://github.com/r5-operating-system/r5os" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </footer>
+
+  </div>
+
+  <script src="site-nav.js"></script>
+  <script>
+    function filterWallpapers(tag, btn) {
+      document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+
+      const cards = document.querySelectorAll('.wp-card');
+      cards.forEach(card => {
+        if (tag === 'all') {
+          card.style.display = 'flex';
+        } else {
+          const tags = card.getAttribute('data-tags') || '';
+          card.style.display = tags.includes(tag) ? 'flex' : 'none';
+        }
+      });
+    }
+  </script>
+</body>
+</html>
+
