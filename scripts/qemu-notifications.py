@@ -190,8 +190,8 @@ def card_box(base, shot, threshold=40):
         rows = [0] * h
         for y in range(h):
             for x in range(w):
-                # the Deskbar in the upper right changes with the theme
-                if x > w - 250 and y < 140:
+                # the Deskbar, also when it grows by a running program
+                if x > w - 250 and y < 200:
                     continue
                 if data[x, y] > threshold:
                     cols[x] += 1
