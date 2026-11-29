@@ -25,6 +25,7 @@
 #include <MessageRunner.h>
 #include <Notification.h>
 #include <Window.h>
+#include <syslog.h>
 
 #include <R5Icons.h>
 // SPDX-SnippetEnd
@@ -222,13 +223,24 @@ AppGroupView::MouseDown(BPoint point)
 		int32 children = fInfo.size();
 		if (fCollapsed) {
 			for (int32 i = 0; i < children; i++) {
-				if (!fInfo[i]->IsHidden())
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+				// the row's own state: IsHidden() with no view also
+				// answers for the window, and a Hide() or Show() that
+				// does not match moves the show level for good
+				if (!fInfo[i]->IsHidden(fInfo[i]))
+// SPDX-SnippetEnd
 					fInfo[i]->Hide();
 			}
 			GetLayout()->SetExplicitMaxSize(GetLayout()->MinSize());
 		} else {
 			for (int32 i = 0; i < children; i++) {
-				if (fInfo[i]->IsHidden())
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+				if (fInfo[i]->IsHidden(fInfo[i]))
+// SPDX-SnippetEnd
 					fInfo[i]->Show();
 			}
 			GetLayout()->SetExplicitMaxSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
@@ -277,6 +289,13 @@ AppGroupView::MessageReceived(BMessage* msg)
 			fInfo.erase(vIt);
 			view->RemoveSelf();
 			delete view;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			syslog(LOG_INFO, "notification_server: row removed from %s "
+				"(animated %d), %d left", fLabel.String(),
+				msg->GetBool("r5:done", false), (int)fInfo.size());
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -379,8 +398,14 @@ AppGroupView::AddInfo(NotificationView* view)
 	InvalidateLayout();
 // SPDX-SnippetEnd
 
-	if (IsHidden())
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// the group's own state: IsHidden() also answers for the hidden
+	// window, and the extra Show() left the group at show level -1
+	if (IsHidden(this))
 		Show();
+// SPDX-SnippetEnd
 	if (view->IsHidden(view) && !fCollapsed)
 		view->Show();
 // SPDX-SnippetBegin
@@ -459,6 +484,26 @@ AppGroupView::ApplyStyle()
 		GetLayout()->SetExplicitMaxSize(GetLayout()->MinSize());
 	InvalidateLayout();
 	Invalidate();
+}
+
+
+void
+AppGroupView::LogState(BString& out)
+{
+	out << "[" << (fLabel.Length() > 0 ? fLabel.String() : "-")
+		<< " hidden " << (int32)(IsHidden(this) ? 1 : 0)
+		<< " fold " << (int32)fCollapsed << " closing " << (int32)fClosing
+		<< " head " << fHeaderSize << " want " << WantedHeight()
+		<< " is " << (Bounds().Height() + 1) << " rows";
+	for (size_t i = 0; i < fInfo.size(); i++) {
+		NotificationView* row = fInfo[i];
+		out << " " << (row->IsHidden(row) ? "h" : "")
+			<< (row->IsRemoving() ? "r" : "")
+			<< (row->Parent() == this ? "" : "x")
+			<< row->ExplicitMaxSize().height << "/"
+			<< (row->Bounds().Height() + 1);
+	}
+	out << "]";
 }
 
 

@@ -60,6 +60,9 @@ public:
 			// The height the group takes now, in pixels: its header and
 			// its rows, or what is left of it while it closes.
 			float				WantedHeight();
+			// One line for the syslog: the group and each row (debug
+			// round of 29 Nov 2026, rows that dropped out).
+			void				LogState(BString& out);
 
 private:
 			float				_HeaderSizeR5() const;

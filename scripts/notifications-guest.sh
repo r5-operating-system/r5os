@@ -159,6 +159,30 @@ use r5-lr
 shot r5-light-from-classic base-light 3
 sleep 40
 
+# R5 light on its own: the four types and the progress update in place
+four 40
+shot r5-light-types base-light 4
+send Build progress "Copying files" "photos.zip" --messageID copy 	--progress 0.87 --timeout 40
+shot r5-light-progress-87 base-light 2
+sleep 45
+
+# over a busy backdrop: a Tracker window behind the card, so the glass of
+# the card and of the icon tile can be seen (light, then dark)
+open /boot/system/apps
+sleep 5
+hey -s application/x-vnd.Be-TRAK set Frame of Window apps to 	"BRect(520,280,1270,790)" >> "$out/notes.txt" 2>&1
+sleep 3
+shot base-busy-light
+four 40
+shot r5-light-busy base-busy-light 4
+sleep 45
+theme R5 dark
+sleep 15
+shot base-busy-dark
+four 40
+shot r5-dark-busy base-busy-dark 4
+sleep 45
+
 $T get >> "$out/notes.txt" 2>&1
 $T theme get >> "$out/notes.txt" 2>&1
 note "done $(date)"

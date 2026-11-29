@@ -52,6 +52,18 @@ over(rgb_color base, rgb_color over, float amount)
 }
 
 
+//!  color with  amount (0 to 1) as its alpha: a layer that is drawn
+//! with B_ALPHA_COMPOSITE over the card. On glass the compose lays it over
+//! the same glass as the card (LIBR5.md, "What glass means for the
+//! pixels"); an opaque colour hid the glass (the icon tile, 29 Nov 2026).
+static rgb_color
+layer(rgb_color color, float amount)
+{
+	color.alpha = (uint8)(amount * 255.0f + 0.5f);
+	return color;
+}
+
+
 static void
 set_font(BFont& font, float size, bool medium)
 {
@@ -125,13 +137,13 @@ update_notification_look(int32 style)
 		look.header = hex(0xb9bcc4);
 		look.title = hex(0xf3f3f1);
 		look.content = hex(0xc9ccd3);
-		look.tile = over(look.card, white, 0.08f);
-		look.errorTile = over(look.card, hex(0xff6b6b), 0.25f);
+		look.tile = layer(white, 0.08f);
+		look.errorTile = layer(hex(0xff6b6b), 0.25f);
 		look.important = ownAccent ? hex(0x6aa6ff) : over(accent, white,
 			0.30f);
 		look.error = hex(0xff6b6b);
-		look.track = over(look.card, white, 0.15f);
-		look.separator = over(look.card, white, 0.08f * 0.5f);
+		look.track = layer(white, 0.15f);
+		look.separator = layer(white, 0.08f * 0.5f);
 	} else {
 		// the same card for the light mode: the theme's light surface
 		// with the ink of R5's light sets
@@ -140,12 +152,12 @@ update_notification_look(int32 style)
 		look.header = hex(0x5c6170);
 		look.title = hex(0x15171c);
 		look.content = hex(0x3d424d);
-		look.tile = over(look.card, black, 0.06f);
-		look.errorTile = over(look.card, ui_color(B_FAILURE_COLOR), 0.18f);
+		look.tile = layer(black, 0.06f);
+		look.errorTile = layer(ui_color(B_FAILURE_COLOR), 0.18f);
 		look.important = ownAccent ? hex(0x2f7de1) : accent;
 		look.error = ui_color(B_FAILURE_COLOR);
-		look.track = over(look.card, black, 0.12f);
-		look.separator = over(look.card, black, 0.08f * 0.5f);
+		look.track = layer(black, 0.12f);
+		look.separator = layer(black, 0.08f * 0.5f);
 	}
 	look.fill = look.important;
 
