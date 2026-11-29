@@ -175,6 +175,14 @@ NotificationWindow::NotificationWindow()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+	// The window sets its size limits itself (SetPosition()): the limits
+	// the layout gave came one change late, and app_server cut every
+	// larger size back to them (QEMU, 29 Nov 2026: rows outside the window)
+	SetFlags(Flags() & ~B_AUTO_UPDATE_SIZE_LIMITS);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 	fCard = new NotificationCard();
 	GetLayout()->AddView(fCard);
 	// the defaults until the settings file says otherwise
@@ -545,6 +553,9 @@ NotificationWindow::SetPosition()
 	if (wantWidth > 0 && wantHeight >= 0
 		&& (fabsf(Bounds().Width() - wantWidth) >= 1
 			|| fabsf(Bounds().Height() - wantHeight) >= 1)) {
+		// app_server holds a window inside its size limits: set them
+		// first, or the new size is cut back to the old one
+		SetSizeLimits(wantWidth, wantWidth, wantHeight, wantHeight);
 		ResizeTo(wantWidth, wantHeight);
 		Layout(true);
 	}
