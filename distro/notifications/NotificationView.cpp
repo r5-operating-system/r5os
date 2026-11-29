@@ -32,9 +32,45 @@
 #include <StatusBar.h>
 
 #include <Notifications.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <Catalog.h>
+#include <algorithm>
+#include <math.h>
+#include <string.h>
+#include <R5Icons.h>
+
+#include "NotificationStyle.h"
+// SPDX-SnippetEnd
 
 #include "AppGroupView.h"
 #include "NotificationWindow.h"
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#undef B_TRANSLATION_CONTEXT
+#define B_TRANSLATION_CONTEXT "NotificationView"
+
+// The R5 look's animations (generated/NOTIFICATIONS-R5-LOOK-BRIEF.md)
+static const bigtime_t kFadeIn = 180000;
+static const bigtime_t kFadeOut = 150000;
+static const bigtime_t kCloseUp = 150000;
+static const bigtime_t kAnimationStep = 16000;
+
+
+static float
+ease_out(float t)
+{
+	if (t >= 1.0f)
+		return 1.0f;
+	if (t <= 0.0f)
+		return 0.0f;
+	float rest = 1.0f - t;
+	return 1.0f - rest * rest * rest;
+}
+// SPDX-SnippetEnd
 
 
 const int kIconStripeWidth			= 32;
@@ -70,11 +106,28 @@ NotificationView::NotificationView(BNotification* notification, bigtime_t timeou
 	fBitmap(NULL),
 	fCloseClicked(false),
 	fPreviewModeOn(false)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	,
+	fProgressBar(NULL),
+	fTitleBaseline(0),
+	fRowHeight(0),
+	fLastWidth(-1),
+	fArrived(real_time_clock()),
+	fPhase(kPhaseStill),
+	fPhaseStart(0),
+	fCloseFrom(0),
+	fGroupAlpha(1.0f),
+	fAnimRunner(NULL)
+// SPDX-SnippetEnd
 {
-	if (fNotification->Icon() != NULL) {
-		fBitmap = new BBitmap(fNotification->Icon());
-		fIconSize = fNotification->Icon()->Bounds().IntegerWidth();
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// The icon the program set, else the application's own
+	_SetIcon(fNotification->Icon());
+// SPDX-SnippetEnd
 
 	BGroupLayout* layout = new BGroupLayout(B_VERTICAL);
 	SetLayout(layout);
@@ -90,22 +143,12 @@ NotificationView::NotificationView(BNotification* notification, bigtime_t timeou
 			fStripeColor = ui_color(B_FAILURE_COLOR);
 			break;
 		case B_PROGRESS_NOTIFICATION:
-		{
-			BStatusBar* progress = new BStatusBar("progress");
-			progress->SetBarHeight(12.0f);
-			progress->SetMaxValue(1.0f);
-			progress->Update(fNotification->Progress());
-
-			BNumberFormat numberFormat;
-			BString label;
-			double progressPercent = fNotification->Progress();
-
-			if (numberFormat.FormatPercent(label, progressPercent) != B_OK)
-				label.SetToFormat("%d%%", (int)(progressPercent * 100));
-
-			progress->SetTrailingText(label.String());
-			layout->AddView(progress);
-		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// Haiku's bar in Classic; the R5 look draws its own
+			_SetProgressBar();
+// SPDX-SnippetEnd
 		// fall through.
 		case B_INFORMATION_NOTIFICATION:
 			fStripeColor = tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
@@ -117,6 +160,11 @@ NotificationView::NotificationView(BNotification* notification, bigtime_t timeou
 
 NotificationView::~NotificationView()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	delete fAnimRunner;
+// SPDX-SnippetEnd
 	delete fRunner;
 	delete fBitmap;
 	delete fNotification;
@@ -139,6 +187,11 @@ NotificationView::AttachedToWindow()
 		msg.AddPointer("view", this);
 		fRunner = new BMessageRunner(BMessenger(Parent()), &msg, fTimeout, 1);
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	style_notification_view(this);
+// SPDX-SnippetEnd
 }
 
 
@@ -236,6 +289,13 @@ NotificationView::MessageReceived(BMessage* msg)
 			msg->SendReply(&reply);
 			break;
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+		case kNotificationAnimate:
+			_Animate();
+			break;
+// SPDX-SnippetEnd
 		default:
 			BView::MessageReceived(msg);
 	}
@@ -245,6 +305,14 @@ NotificationView::MessageReceived(BMessage* msg)
 void
 NotificationView::Draw(BRect updateRect)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	if (notification_look().IsR5()) {
+		_DrawR5(updateRect);
+		return;
+	}
+// SPDX-SnippetEnd
 	BRect progRect;
 
 	SetDrawingMode(B_OP_ALPHA);
@@ -315,10 +383,22 @@ NotificationView::MouseDown(BPoint point)
 	switch (buttons) {
 		case B_PRIMARY_MOUSE_BUTTON:
 		{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			if (IsRemoving())
+				break;
+// SPDX-SnippetEnd
 			BRect closeRect = Bounds().InsetByCopy(2, 2);
 			float buttonSize = fGroupView->CloseButtonSize();
 			closeRect.left = closeRect.right - buttonSize;
 			closeRect.bottom = closeRect.top + buttonSize;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			if (notification_look().IsR5())
+				closeRect = _CloseRectR5().InsetByCopy(-4, -4);
+// SPDX-SnippetEnd
 
 			if (!closeRect.Contains(point)) {
 				entry_ref launchRef;
@@ -415,6 +495,16 @@ NotificationView::SetText(float newMaxWidth)
 		newMaxWidth = Parent()->Bounds().IntegerWidth();
 	if (newMaxWidth <= 0)
 		newMaxWidth = kDefaultWidth;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	fLastWidth = newMaxWidth;
+	if (notification_look().IsR5()) {
+		_SetTextR5(newMaxWidth);
+		return;
+	}
+	static_cast<BGroupLayout*>(GetLayout())->SetInsets(0, 0, 0, 0);
+// SPDX-SnippetEnd
 
 	// Delete old lines
 	LineInfoList::iterator lIt;
@@ -553,3 +643,550 @@ NotificationView::_CalculateSize()
 	SetExplicitMinSize(BSize(0, height));
 	SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, height));
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+void
+NotificationView::FrameResized(float width, float height)
+{
+	BView::FrameResized(width, height);
+	// a new width wraps the text again (Haiku sets it at attach only)
+	if (fabsf(width + 1 - fLastWidth) >= 1 && Parent() != NULL) {
+		SetText(width + 1);
+		Invalidate();
+	}
+}
+
+
+const char*
+NotificationView::SourceSignature() const
+{
+	return fNotification != NULL ? fNotification->SourceSignature() : NULL;
+}
+
+
+BNotification*
+NotificationView::DetachNotification()
+{
+	BNotification* notification = fNotification;
+	fNotification = NULL;
+	return notification;
+}
+
+
+void
+NotificationView::Update(BNotification* notification, bigtime_t timeout)
+{
+	if (notification == NULL)
+		return;
+	int32 oldType = fNotification != NULL ? fNotification->Type() : -1;
+	delete fNotification;
+	fNotification = notification;
+	fTimeout = timeout;
+	_SetIcon(fNotification->Icon());
+
+	if (oldType != fNotification->Type()) {
+		switch (fNotification->Type()) {
+			case B_IMPORTANT_NOTIFICATION:
+				fStripeColor = ui_color(B_CONTROL_HIGHLIGHT_COLOR);
+				break;
+			case B_ERROR_NOTIFICATION:
+				fStripeColor = ui_color(B_FAILURE_COLOR);
+				break;
+			default:
+				fStripeColor = tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+					B_DARKEN_1_TINT);
+				break;
+		}
+	}
+	_SetProgressBar();
+
+	// an update stops a fade out, and is never animated itself
+	if (fPhase != kPhaseStill) {
+		fPhase = kPhaseStill;
+		delete fAnimRunner;
+		fAnimRunner = NULL;
+	}
+	fArrived = real_time_clock();
+
+	SetText();
+	Invalidate();
+
+	if (!fDisableTimeout && Parent() != NULL) {
+		delete fRunner;
+		BMessage msg(kRemoveView);
+		msg.AddPointer("view", this);
+		fRunner = new BMessageRunner(BMessenger(Parent()), &msg, fTimeout, 1);
+	}
+}
+
+
+void
+NotificationView::ApplyStyle()
+{
+	_SetProgressBar();
+	style_notification_view(this);
+	SetText();
+	Invalidate();
+}
+
+
+void
+NotificationView::StartFadeIn()
+{
+	if (!notification_look().IsR5() || !notification_look().animate)
+		return;
+	fPhase = kPhaseFadeIn;
+	fPhaseStart = system_time();
+	_StartRunner();
+	Invalidate();
+}
+
+
+bool
+NotificationView::StartRemove()
+{
+	if (!notification_look().IsR5() || !notification_look().animate
+		|| Window() == NULL || Window()->IsHidden() || IsHidden(this))
+		return false;
+	if (IsRemoving())
+		return true;
+	delete fRunner;
+	fRunner = NULL;
+	fPhase = kPhaseFadeOut;
+	fPhaseStart = system_time();
+	_StartRunner();
+	Invalidate();
+	return true;
+}
+
+
+void
+NotificationView::SetGroupAlpha(float alpha)
+{
+	if (fGroupAlpha == alpha)
+		return;
+	fGroupAlpha = alpha;
+	Invalidate();
+}
+
+
+void
+NotificationView::TimeChanged()
+{
+	if (notification_look().IsR5()
+		&& fNotification->Type() != B_PROGRESS_NOTIFICATION) {
+		Invalidate();
+	}
+}
+
+
+void
+NotificationView::_SetIcon(const BBitmap* icon)
+{
+	delete fBitmap;
+	fBitmap = NULL;
+	if (icon != NULL)
+		fBitmap = new BBitmap(icon);
+	else if (fNotification->SourceSignature() != NULL) {
+		// no icon in the message: the application's, as BNotification
+		// takes it from a running program
+		fBitmap = r5_mime_icon_bitmap(fNotification->SourceSignature(),
+			kDefaultIconSize);
+		if (fBitmap == NULL) {
+			entry_ref ref;
+			if (be_roster->FindApp(fNotification->SourceSignature(), &ref)
+					== B_OK) {
+				BPath path(&ref);
+				if (path.InitCheck() == B_OK) {
+					fBitmap = r5_file_icon_bitmap(path.Path(),
+						kDefaultIconSize);
+				}
+			}
+		}
+	}
+	fIconSize = fBitmap != NULL ? fBitmap->Bounds().IntegerWidth()
+		: kDefaultIconSize;
+}
+
+
+void
+NotificationView::_SetProgressBar()
+{
+	bool want = fNotification->Type() == B_PROGRESS_NOTIFICATION
+		&& !notification_look().IsR5();
+	if (!want) {
+		if (fProgressBar != NULL) {
+			fProgressBar->RemoveSelf();
+			delete fProgressBar;
+			fProgressBar = NULL;
+		}
+		return;
+	}
+	if (fProgressBar == NULL) {
+		// Haiku's bar, as it made it
+		fProgressBar = new BStatusBar("progress");
+		fProgressBar->SetBarHeight(12.0f);
+		fProgressBar->SetMaxValue(1.0f);
+		GetLayout()->AddView(fProgressBar);
+	}
+	fProgressBar->Reset();
+	fProgressBar->SetMaxValue(1.0f);
+	fProgressBar->Update(fNotification->Progress());
+	fProgressBar->SetTrailingText(_PercentText().String());
+}
+
+
+BString
+NotificationView::_PercentText() const
+{
+	BNumberFormat numberFormat;
+	BString label;
+	double progressPercent = fNotification->Progress();
+	if (numberFormat.FormatPercent(label, progressPercent) != B_OK)
+		label.SetToFormat("%d%%", (int)(progressPercent * 100));
+	return label;
+}
+
+
+BString
+NotificationView::_TimeText() const
+{
+	bigtime_t minutes = (real_time_clock() - fArrived) / 60;
+	BString text;
+	if (minutes < 1)
+		text = B_TRANSLATE("now");
+	else if (minutes < 60) {
+		text = B_TRANSLATE("%minutes% min");
+		BString number;
+		number << (int32)minutes;
+		text.ReplaceFirst("%minutes%", number.String());
+	} else {
+		text = B_TRANSLATE("%hours% h");
+		BString number;
+		number << (int32)(minutes / 60);
+		text.ReplaceFirst("%hours%", number.String());
+	}
+	return text;
+}
+
+
+BRect
+NotificationView::_CloseRectR5() const
+{
+	if (fGroupView == NULL || fGroupView->ChildrenCount() < 2)
+		return BRect();
+	const NotificationLook& look = notification_look();
+	float side = look.Size(9);
+	font_height fh;
+	look.titleFont.GetHeight(&fh);
+	float right = Bounds().right - look.Size(12);
+	float middle = fTitleBaseline - ceilf(fh.ascent) / 2.0f;
+	return BRect(right - side + 1, floorf(middle - side / 2),
+		right, floorf(middle - side / 2) + side - 1);
+}
+
+
+void
+NotificationView::_SetTextR5(float width)
+{
+	const NotificationLook& look = notification_look();
+	static_cast<BGroupLayout*>(GetLayout())->SetInsets(0, 0, 0, 0);
+
+	LineInfoList::iterator lIt;
+	for (lIt = fLines.begin(); lIt != fLines.end(); lIt++)
+		delete (*lIt);
+	fLines.clear();
+
+	float padLeft = look.Size(12);
+	float padTop = look.Size(8);
+	float padRight = look.Size(12);
+	float padBottom = look.Size(10);
+	float gap = look.Size(11);
+	float tile = std::max(look.Size(34),
+		fBitmap != NULL ? (float)fIconSize + 3 : 0.0f);
+	fTileRect.Set(padLeft, padTop, padLeft + tile - 1, padTop + tile - 1);
+	float textLeft = fTileRect.right + 1 + gap;
+	float textWidth = std::max(look.Size(40), width - padRight - textLeft);
+
+	font_height title;
+	look.titleFont.GetHeight(&title);
+	font_height content;
+	look.contentFont.GetHeight(&content);
+	float titleLine = ceilf(title.ascent) + ceilf(title.descent)
+		+ ceilf(title.leading);
+	float contentLine = ceilf(content.ascent) + ceilf(content.descent)
+		+ ceilf(content.leading);
+
+	// the title line: always, for the time or the percentage
+	float y = padTop + ceilf(title.ascent);
+	fTitleBaseline = y;
+	LineInfo* titleLineInfo = new LineInfo;
+	titleLineInfo->text = fNotification->Title();
+	titleLineInfo->font = look.titleFont;
+	titleLineInfo->location = BPoint(textLeft, y);
+	fLines.push_front(titleLineInfo);
+	float bottom = padTop + titleLine;
+	y += ceilf(title.descent) + ceilf(title.leading) + ceilf(content.ascent);
+
+	// the content, wrapped as Haiku wraps it
+	const char kSeparatorCharacters[] = " \n-\\";
+	BString textBuffer = fNotification->Content();
+	textBuffer.ReplaceAll("\t", "    ");
+	const char* chunkStart = textBuffer.String();
+	LineInfo* line = NULL;
+	ssize_t length = textBuffer.Length();
+	while (chunkStart - textBuffer.String() < length) {
+		size_t chunkLength = strcspn(chunkStart, kSeparatorCharacters) + 1;
+		BString tempText;
+		if (line != NULL)
+			tempText.SetTo(line->text);
+		tempText.Append(chunkStart, chunkLength);
+
+		if (line == NULL || chunkStart[0] == '\n'
+			|| look.contentFont.StringWidth(tempText) > textWidth) {
+			if (line != NULL)
+				y += contentLine;
+			line = new LineInfo;
+			line->font = look.contentFont;
+			line->location = BPoint(textLeft, y);
+			fLines.push_back(line);
+			bottom = y + ceilf(content.descent);
+
+			if (chunkStart[0] == '\n') {
+				chunkStart++;
+				chunkLength--;
+			}
+			while (chunkStart[0] == '\n') {
+				chunkStart++;
+				chunkLength--;
+				line->location.y += contentLine;
+				y += contentLine;
+				bottom = y + ceilf(content.descent);
+			}
+			while (chunkStart[0] == ' ') {
+				chunkLength--;
+				chunkStart++;
+			}
+		}
+		if (chunkStart[0] == '\0')
+			break;
+		line->text.Append(chunkStart, chunkLength);
+		chunkStart += chunkLength;
+	}
+
+	fBarRect = BRect();
+	if (fNotification->Type() == B_PROGRESS_NOTIFICATION) {
+		float top = bottom + look.Size(8);
+		fBarRect.Set(textLeft, top, textLeft + textWidth - 1,
+			top + look.Size(4) - 1);
+		bottom = fBarRect.bottom + 1;
+	}
+
+	fRowHeight = ceilf(std::max(fTileRect.bottom + 1, bottom) + padBottom);
+	float height = fRowHeight;
+	if (fPhase == kPhaseClose) {
+		float t = (float)(system_time() - fPhaseStart) / kCloseUp;
+		height = floorf(fCloseFrom * (1.0f - ease_out(t)));
+	}
+	SetExplicitMinSize(BSize(0, height));
+	SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, height));
+}
+
+
+float
+NotificationView::_Alpha() const
+{
+	float alpha = 1.0f;
+	float t = (float)(system_time() - fPhaseStart);
+	switch (fPhase) {
+		case kPhaseFadeIn:
+			alpha = ease_out(t / kFadeIn);
+			break;
+		case kPhaseFadeOut:
+			alpha = 1.0f - std::min(1.0f, t / kFadeOut);
+			break;
+		case kPhaseClose:
+			alpha = 0.0f;
+			break;
+		default:
+			break;
+	}
+	return alpha * fGroupAlpha;
+}
+
+
+void
+NotificationView::_DrawR5(BRect updateRect)
+{
+	const NotificationLook& look = notification_look();
+	float alpha = _Alpha();
+	if (alpha <= 0.0f)
+		return;
+	PushState();
+	begin_r5_drawing(this);
+	BRect bounds = Bounds();
+
+	// the separator to the row above, inset 12
+	if (Parent() != NULL && Parent()->ChildAt(0) != this) {
+		SetHighColor(faded(look.separator, alpha));
+		StrokeLine(BPoint(look.Size(12), 0),
+			BPoint(bounds.right - look.Size(12), 0));
+	}
+
+	// the type line: 3 wide at the left, 10 from the top, 12 from the
+	// bottom
+	int32 type = fNotification->Type();
+	if (type == B_IMPORTANT_NOTIFICATION || type == B_ERROR_NOTIFICATION) {
+		SetHighColor(faded(type == B_ERROR_NOTIFICATION ? look.error
+			: look.important, alpha));
+		FillRect(BRect(0, look.Size(10), look.Size(3) - 1,
+			std::max((float)look.Size(10), fRowHeight - 1 - look.Size(12))));
+	}
+
+	// the icon tile and the real icon on it, unchanged
+	SetHighColor(faded(type == B_ERROR_NOTIFICATION ? look.errorTile
+		: look.tile, alpha));
+	if (look.tileRadius > 0)
+		FillRoundRect(fTileRect, look.tileRadius, look.tileRadius);
+	else
+		FillRect(fTileRect);
+	if (fBitmap != NULL) {
+		BRect icon = fBitmap->Bounds();
+		icon.OffsetTo(
+			floorf(fTileRect.left + (fTileRect.Width() - icon.Width()) / 2),
+			floorf(fTileRect.top + (fTileRect.Height() - icon.Height()) / 2));
+		SetDrawingMode(B_OP_ALPHA);
+		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+		if (alpha < 1.0f) {
+			BBitmap* faint = faded_bitmap(fBitmap, alpha);
+			if (faint != NULL)
+				DrawBitmap(faint, faint->Bounds(), icon);
+			delete faint;
+		} else
+			DrawBitmap(fBitmap, fBitmap->Bounds(), icon);
+	}
+
+	// the right end of the title line: the close button (more than one
+	// notification in the group), the time or the percentage
+	float right = bounds.right - look.Size(12);
+	BRect close = _CloseRectR5();
+	if (close.IsValid()) {
+		SetHighColor(faded(look.header, alpha));
+		SetPenSize(std::max(1.0f, look.Size(1.5f)));
+		StrokeLine(close.LeftTop(), close.RightBottom());
+		StrokeLine(close.LeftBottom(), close.RightTop());
+		SetPenSize(1);
+		right = close.left - look.Size(8);
+	}
+	BString side = type == B_PROGRESS_NOTIFICATION ? _PercentText()
+		: _TimeText();
+	BFont font = type == B_PROGRESS_NOTIFICATION ? look.titleFont
+		: look.contentFont;
+	SetFont(&font);
+	float sideWidth = ceilf(StringWidth(side.String()));
+	SetHighColor(faded(type == B_PROGRESS_NOTIFICATION ? look.title
+		: look.content, alpha));
+	DrawString(side.String(), BPoint(right - sideWidth, fTitleBaseline));
+	right -= sideWidth + look.Size(8);
+
+	// the title and the content
+	LineInfoList::iterator lIt;
+	for (lIt = fLines.begin(); lIt != fLines.end(); lIt++) {
+		LineInfo* l = (*lIt);
+		SetFont(&l->font);
+		bool isTitle = lIt == fLines.begin();
+		SetHighColor(faded(isTitle ? look.title : look.content, alpha));
+		BString text(l->text);
+		float limit = isTitle ? right - l->location.x
+			: bounds.right - look.Size(12) - l->location.x;
+		TruncateString(&text, B_TRUNCATE_END, limit);
+		DrawString(text.String(), text.Length(), l->location);
+	}
+
+	// the progress bar: track and fill, the theme's corners
+	if (fBarRect.IsValid()) {
+		float radius = std::min(look.tileRadius,
+			floorf((fBarRect.Height() + 1) / 2));
+		SetHighColor(faded(look.track, alpha));
+		if (radius > 0)
+			FillRoundRect(fBarRect, radius, radius);
+		else
+			FillRect(fBarRect);
+		float progress = std::max(0.0f, std::min(1.0f,
+			fNotification->Progress()));
+		if (progress > 0) {
+			BRect fill = fBarRect;
+			fill.right = fill.left + std::max(radius * 2,
+				floorf((fBarRect.Width() + 1) * progress)) - 1;
+			fill.right = std::min(fill.right, fBarRect.right);
+			SetHighColor(faded(look.fill, alpha));
+			if (radius > 0)
+				FillRoundRect(fill, radius, radius);
+			else
+				FillRect(fill);
+		}
+	}
+	PopState();
+}
+
+
+void
+NotificationView::_StartRunner()
+{
+	if (fAnimRunner != NULL)
+		return;
+	BMessage step(kNotificationAnimate);
+	fAnimRunner = new BMessageRunner(BMessenger(this), &step, kAnimationStep);
+}
+
+
+void
+NotificationView::_Animate()
+{
+	bigtime_t now = system_time();
+	bigtime_t took = now - fPhaseStart;
+	switch (fPhase) {
+		case kPhaseFadeIn:
+			if (took >= kFadeIn)
+				fPhase = kPhaseStill;
+			Invalidate();
+			break;
+		case kPhaseFadeOut:
+			Invalidate();
+			if (took >= kFadeOut) {
+				fPhase = kPhaseClose;
+				fPhaseStart = now;
+				fCloseFrom = Bounds().Height() + 1;
+			}
+			break;
+		case kPhaseClose:
+		{
+			if (took >= kCloseUp) {
+				delete fAnimRunner;
+				fAnimRunner = NULL;
+				// the group removes it now
+				BMessage remove(kRemoveView);
+				remove.AddPointer("view", this);
+				remove.AddBool("r5:done", true);
+				BMessenger(Parent()).SendMessage(&remove);
+				return;
+			}
+			float height = floorf(fCloseFrom
+				* (1.0f - ease_out((float)took / kCloseUp)));
+			SetExplicitMinSize(BSize(0, height));
+			SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, height));
+			InvalidateLayout();
+			break;
+		}
+		default:
+			break;
+	}
+	if (fPhase == kPhaseStill) {
+		delete fAnimRunner;
+		fAnimRunner = NULL;
+	}
+}
+// SPDX-SnippetEnd

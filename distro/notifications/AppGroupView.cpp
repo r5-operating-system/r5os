@@ -18,11 +18,44 @@
 #include <ControlLook.h>
 #include <GroupLayout.h>
 #include <GroupView.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <Bitmap.h>
+#include <MessageRunner.h>
+#include <Notification.h>
+#include <Window.h>
+
+#include <R5Icons.h>
+// SPDX-SnippetEnd
 
 #include "AppGroupView.h"
 
 #include "NotificationWindow.h"
 #include "NotificationView.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include "NotificationStyle.h"
+
+
+// The R5 look: a group's × with other groups on screen fades, then closes up
+static const uint32 kGroupAnimate = 'r5ga';
+static const bigtime_t kGroupFadeOut = 150000;
+static const bigtime_t kGroupCloseUp = 150000;
+
+
+static float
+group_ease_out(float t)
+{
+	if (t >= 1.0f)
+		return 1.0f;
+	if (t <= 0.0f)
+		return 0.0f;
+	float rest = 1.0f - t;
+	return 1.0f - rest * rest * rest;
+}
+// SPDX-SnippetEnd
 
 
 AppGroupView::AppGroupView(const BMessenger& messenger, const char* label)
@@ -33,17 +66,45 @@ AppGroupView::AppGroupView(const BMessenger& messenger, const char* label)
 	fCollapsed(false),
 	fCloseClicked(false),
 	fPreviewModeOn(false)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	,
+	fGlyph(NULL),
+	fClosing(false),
+	fCloseStart(0),
+	fCloseFrom(0),
+	fAnimRunner(NULL)
+// SPDX-SnippetEnd
 {
 	SetFlags(Flags() | B_WILL_DRAW);
 
 	fHeaderSize = be_bold_font->Size() + be_control_look->ComposeSpacing(B_USE_ITEM_SPACING);
 	static_cast<BGroupLayout*>(GetLayout())->SetInsets(0, fHeaderSize, 0, 0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	if (notification_look().IsR5()) {
+		fHeaderSize = _HeaderSizeR5();
+		static_cast<BGroupLayout*>(GetLayout())->SetInsets(0, fHeaderSize, 0,
+			0);
+	}
+	style_notification_view(this);
+// SPDX-SnippetEnd
 }
 
 
 void
 AppGroupView::Draw(BRect updateRect)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	if (notification_look().IsR5()) {
+		_DrawR5(updateRect);
+		return;
+	}
+// SPDX-SnippetEnd
 	rgb_color menuColor = ViewColor();
 	BRect bounds = Bounds();
 	bounds.bottom = bounds.top + fHeaderSize;
@@ -141,20 +202,21 @@ AppGroupView::MouseDown(BPoint point)
 	// Preview Mode ignores any mouse clicks
 	if (fPreviewModeOn)
 		return;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	if (fClosing)
+		return;
+// SPDX-SnippetEnd
 
 	if (BRect(fCloseRect).InsetBySelf(-5, -5).Contains(point)) {
-		int32 children = fInfo.size();
-		for (int32 i = 0; i < children; i++) {
-			fInfo[i]->RemoveSelf();
-			delete fInfo[i];
-		}
-
-		fInfo.clear();
-
-		// Remove ourselves from the parent view
-		BMessage message(kRemoveGroupView);
-		message.AddPointer("view", this);
-		fMessenger.SendMessage(&message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+		if (_StartCloseR5())
+			return;
+		_Close();
+// SPDX-SnippetEnd
 	} else if (BRect(fCollapseRect).InsetBySelf(-5, -5).Contains(point)) {
 		fCollapsed = !fCollapsed;
 		int32 children = fInfo.size();
@@ -191,6 +253,18 @@ AppGroupView::MessageReceived(BMessage* msg)
 			infoview_t::iterator vIt = find(fInfo.begin(), fInfo.end(), view);
 			if (vIt == fInfo.end())
 				break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The R5 look: the row fades out and closes up first, unless
+			// it is the last one on screen (the window then fades out
+			// itself, set_window_transition())
+			if (!msg->GetBool("r5:done", false)
+				&& (fInfo.size() > 1 || _CountGroups() > 1)
+				&& view->StartRemove()) {
+				break;
+			}
+// SPDX-SnippetEnd
 
 			fInfo.erase(vIt);
 			view->RemoveSelf();
@@ -207,6 +281,13 @@ AppGroupView::MessageReceived(BMessage* msg)
 
 			break;
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+		case kGroupAnimate:
+			_AnimateClose();
+			break;
+// SPDX-SnippetEnd
 		default:
 			BView::MessageReceived(msg);
 	}
@@ -228,11 +309,20 @@ AppGroupView::AddInfo(NotificationView* view)
 					&& view->ProgressPercent() >= 0) {
 					system_beep("Notification progress");
 				}
-				oldView->RemoveSelf();
-				delete oldView;
-				fInfo[i] = view;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+				// In place (29 Nov 2026): the row keeps its place and is
+				// not drawn again from nothing, so a progress update does
+				// not flicker or move to the end
+				oldView->Update(view->DetachNotification(), view->Timeout());
+				delete view;
 				found = true;
-				break;
+				if (oldView->IsHidden(oldView) && !fCollapsed)
+					oldView->Show();
+				Invalidate();
+				return;
+// SPDX-SnippetEnd
 			}
 		}
 	}
@@ -249,12 +339,30 @@ AppGroupView::AddInfo(NotificationView* view)
 			system_beep("Notification progress");
 		fInfo.push_back(view);
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	if (fSignature.Length() == 0 && view->SourceSignature() != NULL) {
+		fSignature = view->SourceSignature();
+		delete fGlyph;
+		fGlyph = NULL;
+	}
+	bool onScreen = Window() != NULL && !Window()->IsHidden() && !IsHidden();
+// SPDX-SnippetEnd
 	GetLayout()->AddView(view);
 
 	if (IsHidden())
 		Show();
 	if (view->IsHidden(view) && !fCollapsed)
 		view->Show();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// a new row in a window already on screen fades in; a window that
+	// shows slides and fades in as a whole (set_window_transition())
+	if (onScreen && !fCollapsed)
+		view->StartFadeIn();
+// SPDX-SnippetEnd
 }
 
 
@@ -292,3 +400,221 @@ AppGroupView::ChildrenCount()
 {
 	return fInfo.size();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+AppGroupView::~AppGroupView()
+{
+	delete fAnimRunner;
+	delete fGlyph;
+}
+
+
+void
+AppGroupView::ApplyStyle()
+{
+	if (notification_look().IsR5())
+		fHeaderSize = _HeaderSizeR5();
+	else {
+		fHeaderSize = be_bold_font->Size()
+			+ be_control_look->ComposeSpacing(B_USE_ITEM_SPACING);
+	}
+	static_cast<BGroupLayout*>(GetLayout())->SetInsets(0, fHeaderSize, 0, 0);
+	delete fGlyph;
+	fGlyph = NULL;
+	style_notification_view(this);
+	for (size_t i = 0; i < fInfo.size(); i++)
+		fInfo[i]->ApplyStyle();
+	if (fCollapsed)
+		GetLayout()->SetExplicitMaxSize(GetLayout()->MinSize());
+	InvalidateLayout();
+	Invalidate();
+}
+
+
+void
+AppGroupView::TimeChanged()
+{
+	for (size_t i = 0; i < fInfo.size(); i++)
+		fInfo[i]->TimeChanged();
+}
+
+
+float
+AppGroupView::_HeaderSizeR5() const
+{
+	const NotificationLook& look = notification_look();
+	font_height fh;
+	look.headerFont.GetHeight(&fh);
+	float text = ceilf(fh.ascent) + ceilf(fh.descent);
+	float line = std::max(text, (float)look.Size(14));
+	// padding 8 12 4 12
+	return look.Size(8) + line + look.Size(4);
+}
+
+
+void
+AppGroupView::_LayoutButtonsR5()
+{
+	const NotificationLook& look = notification_look();
+	float line = fHeaderSize - look.Size(8) - look.Size(4);
+	float middle = look.Size(8) + line / 2;
+	float side = look.Size(8);
+	float right = Bounds().right - look.Size(12);
+	fCloseRect.Set(right - side + 1, floorf(middle - side / 2),
+		right, floorf(middle - side / 2) + side - 1);
+	float chevron = look.Size(10);
+	float chevronRight = fCloseRect.left - look.Size(12);
+	fCollapseRect.Set(chevronRight - chevron + 1,
+		floorf(middle - chevron / 2), chevronRight,
+		floorf(middle - chevron / 2) + chevron - 1);
+}
+
+
+void
+AppGroupView::_DrawR5(BRect updateRect)
+{
+	const NotificationLook& look = notification_look();
+	float alpha = 1.0f;
+	if (fClosing) {
+		alpha = 1.0f - std::min(1.0f,
+			(float)(system_time() - fCloseStart) / kGroupFadeOut);
+	}
+	_LayoutButtonsR5();
+	if (alpha <= 0)
+		return;
+	PushState();
+	begin_r5_drawing(this);
+	BRect bounds = Bounds();
+
+	// a separator to the group above, inset 12
+	if (Parent() != NULL && Parent()->ChildAt(0) != this) {
+		SetHighColor(faded(look.separator, alpha));
+		StrokeLine(BPoint(look.Size(12), 0),
+			BPoint(bounds.right - look.Size(12), 0));
+	}
+
+	float line = fHeaderSize - look.Size(8) - look.Size(4);
+	float top = look.Size(8);
+	float x = look.Size(12);
+
+	// the application's small glyph
+	float glyphSide = look.Size(14);
+	if (fGlyph == NULL && fSignature.Length() > 0)
+		fGlyph = r5_mime_icon_bitmap(fSignature.String(), glyphSide);
+	if (fGlyph != NULL) {
+		BRect glyph(0, 0, glyphSide - 1, glyphSide - 1);
+		glyph.OffsetTo(x, floorf(top + (line - glyphSide) / 2));
+		BBitmap* faint = alpha < 1.0f ? faded_bitmap(fGlyph, alpha) : NULL;
+		DrawBitmap(faint != NULL ? faint : fGlyph, fGlyph->Bounds(), glyph);
+		delete faint;
+		x += glyphSide + look.Size(6);
+	}
+
+	// the name
+	SetFont(&look.headerFont);
+	font_height fh;
+	look.headerFont.GetHeight(&fh);
+	float baseline = floorf(top + (line - ceilf(fh.ascent)
+		- ceilf(fh.descent)) / 2 + ceilf(fh.ascent));
+	BString label = fLabel;
+	if (fCollapsed)
+		label << " (" << fInfo.size() << ")";
+	TruncateString(&label, B_TRUNCATE_END,
+		fCollapseRect.left - look.Size(8) - x);
+	SetHighColor(faded(look.header, alpha));
+	DrawString(label.String(), BPoint(x, baseline));
+
+	// the chevron (up: collapse, down: expand) and the ×
+	SetPenSize(std::max(1.0f, look.Size(1.5f)));
+	BRect c = fCollapseRect.InsetByCopy(look.Size(1), look.Size(3));
+	BPoint mid((c.left + c.right) / 2, fCollapsed ? c.bottom : c.top);
+	float edge = fCollapsed ? c.top : c.bottom;
+	StrokeLine(BPoint(c.left, edge), mid);
+	StrokeLine(mid, BPoint(c.right, edge));
+	StrokeLine(fCloseRect.LeftTop(), fCloseRect.RightBottom());
+	StrokeLine(fCloseRect.LeftBottom(), fCloseRect.RightTop());
+	PopState();
+}
+
+
+int32
+AppGroupView::_CountGroups() const
+{
+	int32 count = 0;
+	BView* parent = Parent();
+	for (int32 i = 0; parent != NULL && i < parent->CountChildren(); i++) {
+		AppGroupView* group = dynamic_cast<AppGroupView*>(
+			parent->ChildAt(i));
+		if (group != NULL && !group->IsHidden(group) && !group->fClosing)
+			count++;
+	}
+	return count;
+}
+
+
+void
+AppGroupView::_Close()
+{
+	// Haiku's close of the group
+	int32 children = fInfo.size();
+	for (int32 i = 0; i < children; i++) {
+		fInfo[i]->RemoveSelf();
+		delete fInfo[i];
+	}
+
+	fInfo.clear();
+
+	// Remove ourselves from the parent view
+	BMessage message(kRemoveGroupView);
+	message.AddPointer("view", this);
+	fMessenger.SendMessage(&message);
+}
+
+
+bool
+AppGroupView::_StartCloseR5()
+{
+	const NotificationLook& look = notification_look();
+	if (!look.IsR5() || !look.animate || _CountGroups() < 2
+		|| Window() == NULL || Window()->IsHidden())
+		return false;
+	fClosing = true;
+	fCloseStart = system_time();
+	fCloseFrom = Bounds().Height() + 1;
+	BMessage step(kGroupAnimate);
+	fAnimRunner = new BMessageRunner(BMessenger(this), &step, 16000);
+	return true;
+}
+
+
+void
+AppGroupView::_AnimateClose()
+{
+	bigtime_t took = system_time() - fCloseStart;
+	if (took < kGroupFadeOut) {
+		float alpha = 1.0f - (float)took / kGroupFadeOut;
+		for (size_t i = 0; i < fInfo.size(); i++)
+			fInfo[i]->SetGroupAlpha(alpha);
+		Invalidate();
+		return;
+	}
+	for (size_t i = 0; i < fInfo.size(); i++)
+		fInfo[i]->SetGroupAlpha(0);
+	took -= kGroupFadeOut;
+	if (took >= kGroupCloseUp) {
+		delete fAnimRunner;
+		fAnimRunner = NULL;
+		_Close();
+		return;
+	}
+	float height = floorf(fCloseFrom
+		* (1.0f - group_ease_out((float)took / kGroupCloseUp)));
+	SetExplicitMinSize(BSize(B_SIZE_UNSET, height));
+	SetExplicitMaxSize(BSize(B_SIZE_UNSET, height));
+	InvalidateLayout();
+	Invalidate();
+}
+// SPDX-SnippetEnd

@@ -15,6 +15,12 @@
 #include <String.h>
 
 class BGroupView;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+class BBitmap;
+class BMessageRunner;
+// SPDX-SnippetEnd
 
 class NotificationWindow;
 class NotificationView;
@@ -41,6 +47,27 @@ public:
 			void				DrawCloseButton(const BRect& updateRect);
 			float				CloseButtonSize() const;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	virtual						~AppGroupView();
+
+			// The style changed (Classic or R5, the theme, the effects).
+			void				ApplyStyle();
+			// Every 30 seconds: the times of the rows.
+			void				TimeChanged();
+			bool				IsClosing() const { return fClosing; }
+
+private:
+			float				_HeaderSizeR5() const;
+			void				_DrawR5(BRect updateRect);
+			void				_LayoutButtonsR5();
+			void				_Close();
+			bool				_StartCloseR5();
+			void				_AnimateClose();
+			int32				_CountGroups() const;
+// SPDX-SnippetEnd
+
 private:
 			BString				fLabel;
 			BMessenger			fMessenger;
@@ -51,6 +78,16 @@ private:
 			float				fHeaderSize;
 			bool				fCloseClicked;
 			bool				fPreviewModeOn;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			BString				fSignature;
+			BBitmap*			fGlyph;
+			bool				fClosing;
+			bigtime_t			fCloseStart;
+			float				fCloseFrom;
+			BMessageRunner*		fAnimRunner;
+// SPDX-SnippetEnd
 };
 
 #endif	// _APP_GROUP_VIEW_H

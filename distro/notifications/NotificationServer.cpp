@@ -20,6 +20,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <R5Admin.h>
+#include <Themes.h>
+#include <WindowEffects.h>
 // SPDX-SnippetEnd
 #include <Roster.h>
 
@@ -94,6 +96,12 @@ NotificationServer::MessageReceived(BMessage* message)
 		case R5_ADMIN_PORT_REQUEST:
 			if (fWindow != NULL && fWindow->AdminPort() >= 0)
 				r5_admin_port_reply(message, fWindow->AdminPort());
+			break;
+		case BAppearanceKit::B_THEME_CHANGED:
+		case BAppearanceKit::B_WINDOW_EFFECTS_CHANGED:
+			// they reach the application: the window draws its look again
+			if (fWindow != NULL)
+				BMessenger(fWindow).SendMessage(message);
 			break;
 // SPDX-SnippetEnd
 		default:

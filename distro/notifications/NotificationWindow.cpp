@@ -34,9 +34,56 @@
 #include <R5Admin.h>
 // SPDX-SnippetEnd
 #include <Screen.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <GroupView.h>
+#include <MessageRunner.h>
+#include <Themes.h>
+#include <WindowEffects.h>
+// SPDX-SnippetEnd
 
 #include "AppGroupView.h"
 #include "AppUsage.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include "NotificationStyle.h"
+
+
+// Every 30 seconds the times on the rows ("now", "1 min")
+static const uint32 kTimeTick = 'r5tt';
+// Draw the look again (the theme, the colours, the effects)
+static const uint32 kRestyle = 'r5st';
+
+
+/*!	The card that holds the groups. In the R5 look it draws the line round
+	the card after the groups; the compositor carries it round the corners
+	(set_window_edge_line()). Classic draws nothing of its own.
+*/
+class NotificationCard : public BGroupView {
+public:
+	NotificationCard()
+		:
+		BGroupView("card", B_VERTICAL, 0)
+	{
+		SetFlags(Flags() | B_WILL_DRAW | B_DRAW_ON_CHILDREN
+			| B_FULL_UPDATE_ON_RESIZE);
+	}
+
+	virtual void DrawAfterChildren(BRect updateRect)
+	{
+		const NotificationLook& look = notification_look();
+		if (!look.IsR5())
+			return;
+		PushState();
+		begin_r5_drawing(this);
+		SetHighColor(look.border);
+		StrokeRect(Bounds());
+		PopState();
+	}
+};
+// SPDX-SnippetEnd
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -101,7 +148,12 @@ NotificationWindow::NotificationWindow()
 // SPDX-License-Identifier: MIT
 	,
 	fAdminPort(-1),
-	fSessionHidden(0)
+	fSessionHidden(0),
+	fStyle(kDefaultNotificationStyle),
+	fStyleApplied(false),
+	fTransitionEdge(-1),
+	fCard(NULL),
+	fTimeRunner(NULL)
 // SPDX-SnippetEnd
 {
 	status_t result = find_directory(B_USER_CACHE_DIRECTORY, &fCachePath);
@@ -112,6 +164,12 @@ NotificationWindow::NotificationWindow()
 		cacheDir.CreateDirectory(fCachePath.Path(), NULL);
 
 	SetLayout(new BGroupLayout(B_VERTICAL, 0));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	fCard = new NotificationCard();
+	GetLayout()->AddView(fCard);
+// SPDX-SnippetEnd
 
 	_LoadSettings(true);
 
@@ -122,6 +180,9 @@ NotificationWindow::NotificationWindow()
 			&NotificationWindow::_AdminRequest, this, &fAdminPort) != B_OK) {
 		fAdminPort = -1;
 	}
+	_ApplyStyle();
+	BMessage tick(kTimeTick);
+	fTimeRunner = new BMessageRunner(BMessenger(this), &tick, 30000000);
 // SPDX-SnippetEnd
 
 	// Start the message loop
@@ -139,6 +200,7 @@ NotificationWindow::~NotificationWindow()
 		r5_admin_port_stop(fAdminPort);
 		fAdminPort = -1;
 	}
+	delete fTimeRunner;
 // SPDX-SnippetEnd
 	appfilter_t::iterator aIt;
 	for (aIt = fAppFilters.begin(); aIt != fAppFilters.end(); aIt++)
@@ -230,6 +292,27 @@ NotificationWindow::MessageReceived(BMessage* message)
 			break;
 		}
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+		case B_COLORS_UPDATED:
+			// after R5's BWindow has loaded a new control look
+			BWindow::MessageReceived(message);
+			_ApplyStyle();
+			break;
+		case kRestyle:
+		case BAppearanceKit::B_THEME_CHANGED:
+		case BAppearanceKit::B_WINDOW_EFFECTS_CHANGED:
+			_ApplyStyle();
+			break;
+		case kTimeTick:
+		{
+			appview_t::iterator it;
+			for (it = fAppViews.begin(); it != fAppViews.end(); ++it)
+				it->second->TimeChanged();
+			break;
+		}
+// SPDX-SnippetEnd
 		case kRemoveGroupView:
 		{
 			AppGroupView* view = NULL;
@@ -306,7 +389,12 @@ NotificationWindow::_DeliverNotification(BMessage* message, bool sendReply)
 				group = new AppGroupView(this,
 					groupName == "" ? NULL : groupName.String());
 				fAppViews[groupName] = group;
-				GetLayout()->AddView(group);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+				fCard->GetLayout()->AddView(group);
+				style_notification_view(group);
+// SPDX-SnippetEnd
 			} else
 				group = aIt->second;
 
@@ -476,6 +564,11 @@ NotificationWindow::SetPosition()
 	}
 
 	MoveTo(location);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	_SetTransition(position);
+// SPDX-SnippetEnd
 }
 
 
@@ -609,6 +702,22 @@ NotificationWindow::_LoadDisplaySettings(BMessage& settings)
 	else
 		fPosition = position;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	int32 style = kDefaultNotificationStyle;
+	if (settings.FindInt32(kNotificationStyleName, &style) != B_OK
+		|| (style != kNotificationStyleR5
+			&& style != kNotificationStyleClassic)) {
+		style = kDefaultNotificationStyle;
+	}
+	if (style != fStyle) {
+		fStyle = style;
+		if (fStyleApplied)
+			_ApplyStyle();
+	}
+// SPDX-SnippetEnd
+
 	// Notify the views about the change
 	appview_t::iterator aIt;
 	for (aIt = fAppViews.begin(); aIt != fAppViews.end(); ++aIt) {
@@ -616,3 +725,62 @@ NotificationWindow::_LoadDisplaySettings(BMessage& settings)
 		view->Invalidate();
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+void
+NotificationWindow::_ApplyStyle()
+{
+	update_notification_look(fStyle);
+	fStyleApplied = true;
+	style_notification_window(this);
+	style_notification_view(fCard);
+	appview_t::iterator it;
+	for (it = fAppViews.begin(); it != fAppViews.end(); ++it)
+		it->second->ApplyStyle();
+	fTransitionEdge = -1;
+	SetPosition();
+	fCard->Invalidate();
+}
+
+
+/*!	The R5 look slides 12 px in from the screen edge the card sits on, and
+	fades in 180 ms, ease-out; it fades out in 150 ms (the owner's design,
+	generated/NOTIFICATIONS-R5-LOOK-BRIEF.md). Classic has none.
+*/
+void
+NotificationWindow::_SetTransition(uint32 position)
+{
+	const NotificationLook& look = notification_look();
+	if (!look.IsR5())
+		return;
+	using namespace BAppearanceKit;
+	window_slide_edge edge = B_SLIDE_FROM_RIGHT;
+	if (position == B_FOLLOW_DESKBAR) {
+		switch (BDeskbar().Location()) {
+			case B_DESKBAR_TOP:
+				edge = B_SLIDE_FROM_TOP;
+				break;
+			case B_DESKBAR_BOTTOM:
+				edge = B_SLIDE_FROM_BOTTOM;
+				break;
+			case B_DESKBAR_LEFT_TOP:
+			case B_DESKBAR_LEFT_BOTTOM:
+				edge = B_SLIDE_FROM_LEFT;
+				break;
+			default:
+				edge = B_SLIDE_FROM_RIGHT;
+				break;
+		}
+	} else if (position == (B_FOLLOW_LEFT | B_FOLLOW_BOTTOM)
+		|| position == (B_FOLLOW_LEFT | B_FOLLOW_TOP)) {
+		edge = B_SLIDE_FROM_LEFT;
+	}
+	if ((int32)edge == fTransitionEdge)
+		return;
+	fTransitionEdge = (int32)edge;
+	set_window_transition(this, edge, look.Size(12), 180000, 150000);
+}
+// SPDX-SnippetEnd

@@ -22,6 +22,12 @@
 
 class AppGroupView;
 class AppUsage;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+class BGroupView;
+class BMessageRunner;
+// SPDX-SnippetEnd
 
 struct property_info;
 
@@ -73,6 +79,9 @@ private:
 	static	void					_AdminRequest(BMessage* request,
 										const struct r5_admin_sender& sender,
 										BMessage* reply, void* cookie);
+			// The look (29 Nov 2026): R5 or Classic, the theme, the effects
+			void					_ApplyStyle();
+			void					_SetTransition(uint32 position);
 // SPDX-SnippetEnd
 
 			appview_t				fAppViews;
@@ -90,6 +99,11 @@ private:
 			port_id					fAdminPort;
 			int32					fSessionHidden;
 			std::vector<BMessage>	fQueuedNotifications;
+			int32					fStyle;
+			bool					fStyleApplied;
+			int32					fTransitionEdge;
+			BGroupView*				fCard;
+			BMessageRunner*			fTimeRunner;
 // SPDX-SnippetEnd
 };
 
