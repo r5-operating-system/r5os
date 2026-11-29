@@ -432,6 +432,14 @@ enum {
 	AS_R5_DESKTOP_INFO,
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// Notifications (29 Nov 2026): how a program's own window shows and
+	// hides (libr5ui, set_window_transition()).
+	AS_R5_SET_WINDOW_TRANSITION,
+// SPDX-SnippetEnd
+
 	AS_LAST_CODE
 };
 

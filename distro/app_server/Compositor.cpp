@@ -1440,15 +1440,54 @@ Compositor::ClippingChanged()
 			}
 		}
 
-		// M11 step 4b: a window that shows for the first time opens
-		layer->animatable = decorator != NULL && !menu
+		// M11 step 4b: a window that shows for the first time opens.
+		// Notifications (29 Nov 2026): a window with its own transition
+		// (set_window_transition()), also without a decorator, opens on
+		// every show: it was not on screen in the last pass.
+		bool transition = window->HasTransition();
+		layer->animatable = (transition || (decorator != NULL && !menu))
 			&& !window->ServerWindow()->IsDirectlyAccessing();
-		if (firstBuffer && animations && !switched && layer->animatable) {
+		bool opens = transition
+			? !wasOnScreen && window->TransitionShow() > 0 : firstBuffer;
+		{
+			BAutolock _(fAnimLock);
+			entry->transition = transition;
+			entry->transitionHide = window->TransitionHide();
+		}
+		if (opens && animations && !switched && layer->animatable) {
 			BAutolock _(fAnimLock);
 			entry->animOpen = true;
 			entry->animStart = system_time();
 			entry->animFrom = 0;
 			entry->animFrames = 0;
+			entry->animLength = transition ? window->TransitionShow()
+				: kOpenAnimation;
+			entry->animSlide = transition;
+			entry->animShiftX = 0;
+			entry->animShiftY = 0;
+			if (transition) {
+				int32 distance = (int32)roundf(window->TransitionDistance());
+				switch (window->TransitionEdge()) {
+					case 1:
+						// from the left
+						entry->animShiftX = -distance;
+						break;
+					case 2:
+						// from the top
+						entry->animShiftY = -distance;
+						break;
+					case 3:
+						// from the right
+						entry->animShiftX = distance;
+						break;
+					case 4:
+						// from the bottom
+						entry->animShiftY = distance;
+						break;
+					default:
+						break;
+				}
+			}
 			entry->animArea = layer->shape;
 			entry->animArea.Include(&layer->shadowArea);
 		} else if (!firstBuffer) {
@@ -1537,6 +1576,8 @@ Compositor::ClippingChanged()
 			Window* gone = layer->entry->window;
 			if (side == 0 && !stays && animations && !switched
 				&& layer->animatable && layer->buffer.IsSet()
+				&& (!layer->entry->transition
+					|| layer->entry->transitionHide > 0)
 				&& (gone == NULL
 					|| (gone->IsHidden() && !gone->IsMinimized()))) {
 				Ghost* ghost = new(std::nothrow) Ghost;
@@ -1551,12 +1592,16 @@ Compositor::ClippingChanged()
 					ghost->round = layer->round;
 					ghost->area = area;
 					ghost->start = system_time();
+					// set_window_transition(): its own length, no shrink
+					ghost->slide = entry->transition;
+					ghost->length = entry->transition
+						? entry->transitionHide : kCloseAnimation;
 					// from where a running open animation is
 					ghost->from = 1.0f;
 					if (entry->animOpen) {
 						ghost->from = entry->animFrom + (1.0f - entry->animFrom)
 							* ease_out((float)(ghost->start - entry->animStart)
-								/ kOpenAnimation);
+								/ entry->animLength);
 						entry->animOpen = false;
 					}
 					ghost->visible = ghost->from;
