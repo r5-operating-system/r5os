@@ -176,6 +176,11 @@ NotificationWindow::NotificationWindow()
 // SPDX-License-Identifier: MIT
 	fCard = new NotificationCard();
 	GetLayout()->AddView(fCard);
+	// the defaults until the settings file says otherwise
+	fWidth = -1;
+	fIconSize = kDefaultIconSize;
+	fTimeout = kDefaultTimeout * 1000000;
+	fPosition = kDefaultNotificationPosition;
 // SPDX-SnippetEnd
 
 	_LoadSettings(true);
@@ -653,6 +658,20 @@ NotificationWindow::_LoadSettings(bool startMonitor)
 		_LoadDisplaySettings(settings);
 		_LoadAppFilters(settings);
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	else {
+		// No file yet (this server never creates it): the defaults. Haiku
+		// wrote the file at start, so its width, place and timeout were
+		// never left unset; here the window stayed 0 wide (QEMU, 29 Nov
+		// 2026).
+		BMessage defaults;
+		_LoadGeneralSettings(defaults);
+		_LoadDisplaySettings(defaults);
+		_LoadAppFilters(defaults);
+	}
+// SPDX-SnippetEnd
 
 	if (!startMonitor)
 		return;
