@@ -402,7 +402,8 @@ def main():
 
     text = bfs(image, ["cp myfs/system/var/log/syslog :%s/syslog.txt" % out,
                        "cp myfs/home/ntest.txt :%s/ntest.txt" % out,
-                       "cp myfs/home/ntests/notes.txt :%s/notes.txt" % out])
+                       "cp myfs/home/ntests/notes.txt :%s/notes.txt" % out,
+                       "cp myfs/home/ntests/teams.txt :%s/teams.txt" % out])
     try:
         with open(os.path.join(out, "syslog.txt"), errors="replace") as f:
             syslog = f.read()

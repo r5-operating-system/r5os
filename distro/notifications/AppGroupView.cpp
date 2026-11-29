@@ -25,7 +25,6 @@
 #include <MessageRunner.h>
 #include <Notification.h>
 #include <Window.h>
-#include <syslog.h>
 
 #include <R5Icons.h>
 // SPDX-SnippetEnd
@@ -292,13 +291,6 @@ AppGroupView::MessageReceived(BMessage* msg)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-			syslog(LOG_INFO, "notification_server: row removed from %s "
-				"(animated %d), %d left", fLabel.String(),
-				msg->GetBool("r5:done", false), (int)fInfo.size());
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 			InvalidateLayout();
 			if (HasChildren()) {
 				NotificationWindow* window
@@ -484,26 +476,6 @@ AppGroupView::ApplyStyle()
 		GetLayout()->SetExplicitMaxSize(GetLayout()->MinSize());
 	InvalidateLayout();
 	Invalidate();
-}
-
-
-void
-AppGroupView::LogState(BString& out)
-{
-	out << "[" << (fLabel.Length() > 0 ? fLabel.String() : "-")
-		<< " hidden " << (int32)(IsHidden(this) ? 1 : 0)
-		<< " fold " << (int32)fCollapsed << " closing " << (int32)fClosing
-		<< " head " << fHeaderSize << " want " << WantedHeight()
-		<< " is " << (Bounds().Height() + 1) << " rows";
-	for (size_t i = 0; i < fInfo.size(); i++) {
-		NotificationView* row = fInfo[i];
-		out << " " << (row->IsHidden(row) ? "h" : "")
-			<< (row->IsRemoving() ? "r" : "")
-			<< (row->Parent() == this ? "" : "x")
-			<< row->ExplicitMaxSize().height << "/"
-			<< (row->Bounds().Height() + 1);
-	}
-	out << "]";
 }
 
 

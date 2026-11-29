@@ -443,8 +443,6 @@ NotificationWindow::_DeliverNotification(BMessage* message, bool sendReply)
 			NotificationView* view = new NotificationView(notification,
 				timeout);
 			group->AddInfo(view);
-			syslog(LOG_INFO, "notification_server: deliver to %s, window "
-				"hidden %d", groupName.String(), IsHidden());
 
 			SetPosition();
 			_ShowHide();
@@ -710,31 +708,13 @@ NotificationWindow::SetPosition()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+	// one line when the place setting changes, not on every new height
 	static uint32 sLoggedPosition = 0xffffffff;
-	static BPoint sLoggedLocation(-1, -1);
-	if (position != sLoggedPosition || location != sLoggedLocation) {
+	if (position != sLoggedPosition) {
 		sLoggedPosition = position;
-		sLoggedLocation = location;
 		syslog(LOG_INFO, "notification_server: position %#" B_PRIx32
 			" at %.0f,%.0f size %.0fx%.0f", position, location.x,
 			location.y, width, height);
-	}
-	// debug round (29 Nov 2026): every new height, with what the groups
-	// asked for and what app_server holds
-	static float sLoggedHeight = -2;
-	if (wantHeight != sLoggedHeight) {
-		sLoggedHeight = wantHeight;
-		BString state;
-		for (int32 i = 0; i < fCard->CountChildren(); i++) {
-			AppGroupView* group = dynamic_cast<AppGroupView*>(
-				fCard->ChildAt(i));
-			if (group != NULL)
-				group->LogState(state);
-		}
-		syslog(LOG_INFO, "notification_server: want %.0fx%.0f frame "
-			"%.0fx%.0f hidden %d groups %d %s", wantWidth, wantHeight,
-			Frame().Width(), Frame().Height(), IsHidden(),
-			(int)fAppViews.size(), state.String());
 	}
 	_SetTransition(position);
 // SPDX-SnippetEnd

@@ -58,6 +58,15 @@ ls -ld "$set_dir" >> "$out/notes.txt" 2>&1
 ls -l "$set_file" >> "$out/notes.txt" 2>&1
 $T get >> "$out/notes.txt" 2>&1
 $T theme get >> "$out/notes.txt" 2>&1
+# which notification servers run, and as whom (one per signed-in person)
+teams() {
+	echo "== $1" >> "$out/teams.txt"
+	ps -a >> "$out/teams.txt" 2>&1
+	roster >> "$out/teams.txt" 2>&1
+	listport >> "$out/teams.txt" 2>&1
+}
+teams start
+note "notification servers: $(ps | grep -c notification_server)"
 
 # R5, dark: no settings file yet (R5 is the default). The show, measured
 # by a burst from the moment notify starts.
@@ -71,6 +80,7 @@ send Mail information "New message" "Lunch at twelve? The usual place." \
 	--timeout 40
 sleep 4
 shot r5-dark-one base-dark
+teams after-first
 send Mail important "Meeting moved" "The review starts at 15:00 in room 2." \
 	--timeout 40
 send Build error "Build failed" "jam: 2 targets failed to update" \
