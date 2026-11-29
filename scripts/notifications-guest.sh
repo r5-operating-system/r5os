@@ -81,6 +81,15 @@ send Mail information "New message" "Lunch at twelve? The usual place." \
 sleep 4
 shot r5-dark-one base-dark
 teams after-first
+# the person's server answers hey (same uid): is its window there?
+NS=application/x-vnd.Haiku-notification_server
+notify --title "Check" --timeout 20 "notify reaches the server" > /dev/null 2>&1
+note "notify exit $?"
+note "windows: $(hey $NS count Window 2>&1 | tr '\n' ' ')"
+for prop in Frame Hidden Workspaces Look Feel Title; do
+	note "window $prop: $(hey $NS get $prop of Window 0 2>&1 | tr '
+' ' ')"
+done
 send Mail important "Meeting moved" "The review starts at 15:00 in room 2." \
 	--timeout 40
 send Build error "Build failed" "jam: 2 targets failed to update" \
