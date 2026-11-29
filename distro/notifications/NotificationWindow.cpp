@@ -513,6 +513,24 @@ void
 NotificationWindow::SetPosition()
 {
 	Layout(true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// The size the groups need, now: the size limits app_server applies
+	// later left the window one change behind, and the borderless R5
+	// window not resized at all (QEMU, 29 Nov 2026). The place below is
+	// computed from this size.
+	BSize wanted = GetLayout()->PreferredSize();
+	BSize least = GetLayout()->MinSize();
+	float wantWidth = std::max(wanted.width, least.width);
+	float wantHeight = std::max(wanted.height, least.height);
+	if (wantWidth > 0 && wantHeight >= 0
+		&& (fabsf(Bounds().Width() - wantWidth) >= 1
+			|| fabsf(Bounds().Height() - wantHeight) >= 1)) {
+		ResizeTo(wantWidth, wantHeight);
+		Layout(true);
+	}
+// SPDX-SnippetEnd
 
 	BRect bounds = DecoratorFrame();
 	float width = Bounds().Width() + 1;
