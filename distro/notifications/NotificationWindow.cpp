@@ -870,6 +870,11 @@ NotificationWindow::_LoadDisplaySettings(BMessage& settings)
 	}
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	uint32 originalPosition = fPosition;
+// SPDX-SnippetEnd
 	int32 position;
 	if (settings.FindInt32(kNotificationPositionName, &position) != B_OK)
 		fPosition = kDefaultNotificationPosition;
@@ -889,6 +894,11 @@ NotificationWindow::_LoadDisplaySettings(BMessage& settings)
 		fStyle = style;
 		if (fStyleApplied)
 			_ApplyStyle();
+	}
+	// a new width or place applies to the notifications on screen at once
+	if (fStyleApplied && !IsHidden()
+		&& (originalWidth != fWidth || originalPosition != fPosition)) {
+		SetPosition();
 	}
 // SPDX-SnippetEnd
 
