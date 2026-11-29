@@ -391,7 +391,10 @@ def main():
         left, top, right, bottom = box
         where = ("l" if left < w / 2 else "r") + ("t" if top < h / 2 else "b")
         want = {"pos-ll": "lb", "pos-ul": "lt", "pos-ur": "rt",
-                "pos-deskbar": "rt"}
+                "pos-deskbar": "rt",
+                # the click closes the card and opens StyledEdit at the
+                # upper left: that window is what this shot finds
+                "clicked": "lt"}
         expect = "rb"
         for key, value in want.items():
             if name.endswith(key):
