@@ -62,7 +62,9 @@ $T theme get >> "$out/notes.txt" 2>&1
 # R5, dark: no settings file yet (R5 is the default). The show, measured
 # by a burst from the moment notify starts.
 theme R5 dark
-sleep 6
+# the desktop is drawn again after the first theme switch (Lavapipe, the
+# first ~15 s); the host also waits for a base that shows the desktop
+sleep 30
 shot base-dark
 say "burst open 40"
 send Mail information "New message" "Lunch at twelve? The usual place." \

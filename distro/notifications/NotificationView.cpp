@@ -1167,6 +1167,12 @@ NotificationView::_Animate()
 			SetExplicitMinSize(BSize(0, height));
 			SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, height));
 			InvalidateLayout();
+			if (Parent() != NULL)
+				Parent()->InvalidateLayout();
+			NotificationWindow* window
+				= dynamic_cast<NotificationWindow*>(Window());
+			if (window != NULL)
+				window->Relayout();
 			break;
 		}
 		default:

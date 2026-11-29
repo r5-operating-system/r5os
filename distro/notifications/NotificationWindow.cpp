@@ -40,6 +40,7 @@
 #include <GroupView.h>
 #include <InterfacePrivate.h>
 #include <MessageRunner.h>
+#include <R5UI.h>
 #include <syslog.h>
 #include <Themes.h>
 #include <WindowEffects.h>
@@ -355,6 +356,12 @@ NotificationWindow::MessageReceived(BMessage* message)
 			view->RemoveSelf();
 			delete view;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			if (!fAppViews.empty())
+				SetPosition();
+// SPDX-SnippetEnd
 			_ShowHide();
 			break;
 		}
@@ -577,6 +584,49 @@ NotificationWindow::SetPosition()
 	bool overlapping = is_overlapping(deskbar.Location(), fPosition);
 	uint32 position = overlapping ? B_FOLLOW_DESKBAR : fPosition;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	if (position == B_FOLLOW_DESKBAR && notification_look().IsR5()) {
+		// The R5 card beside the Deskbar, the R5 floating margin between
+		// them, level with its edge. Haiku's sums below are for its
+		// bordered window; for the borderless card they put it at y 0,
+		// where it did not show (QEMU, 29 Nov 2026).
+		BRect frame = deskbar.Frame();
+		float gap = r5_floating_margin();
+		switch (deskbar.Location()) {
+			case B_DESKBAR_TOP:
+				y = frame.bottom + 1 + gap;
+				x = (fPosition == (B_FOLLOW_LEFT | B_FOLLOW_TOP))
+					? frame.left : frame.right + 1 - width;
+				break;
+			case B_DESKBAR_BOTTOM:
+				y = frame.top - gap - height;
+				x = (fPosition == (B_FOLLOW_LEFT | B_FOLLOW_BOTTOM))
+					? frame.left : frame.right + 1 - width;
+				break;
+			case B_DESKBAR_RIGHT_TOP:
+				x = frame.left - gap - width;
+				y = frame.top;
+				break;
+			case B_DESKBAR_LEFT_TOP:
+				x = frame.right + 1 + gap;
+				y = frame.top;
+				break;
+			case B_DESKBAR_RIGHT_BOTTOM:
+				x = frame.left - gap - width;
+				y = frame.bottom + 1 - height;
+				break;
+			case B_DESKBAR_LEFT_BOTTOM:
+				x = frame.right + 1 + gap;
+				y = frame.bottom + 1 - height;
+				break;
+			default:
+				break;
+		}
+		location = BPoint(x, y);
+	} else
+// SPDX-SnippetEnd
 	if (position == B_FOLLOW_DESKBAR) {
 		BRect frame = deskbar.Frame();
 		switch (deskbar.Location()) {
@@ -637,10 +687,13 @@ NotificationWindow::SetPosition()
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	static uint32 sLoggedPosition = 0xffffffff;
-	if (position != sLoggedPosition) {
+	static BPoint sLoggedLocation(-1, -1);
+	if (position != sLoggedPosition || location != sLoggedLocation) {
 		sLoggedPosition = position;
+		sLoggedLocation = location;
 		syslog(LOG_INFO, "notification_server: position %#" B_PRIx32
-			" at %.0f,%.0f", position, location.x, location.y);
+			" at %.0f,%.0f size %.0fx%.0f", position, location.x,
+			location.y, width, height);
 	}
 	_SetTransition(position);
 // SPDX-SnippetEnd

@@ -56,6 +56,9 @@ public:
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 			port_id					AdminPort() const { return fAdminPort; }
+			// The window takes the size its groups need and its place
+			// again (a group folds, a row closes up or leaves).
+			void					Relayout() { SetPosition(); }
 			bool					IsSessionHidden() const
 										{ return atomic_get(
 											const_cast<int32*>(&fSessionHidden))

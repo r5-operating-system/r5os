@@ -164,6 +164,17 @@ def to_png(ppm):
         return ppm
 
 
+def plain(path):
+    """True for a screen of nearly one colour."""
+    try:
+        from PIL import Image
+        colors = Image.open(path).convert("RGB").resize((64, 40)).getcolors(
+            4096)
+        return colors is not None and len(colors) < 8
+    except Exception:
+        return False
+
+
 def card_box(base, shot, threshold=40):
     """Where the card is: the rows and columns with more than 20 pixels
     that differ from base by more than threshold (the pointer and the
@@ -307,6 +318,14 @@ def main():
                     ppm = os.path.join(out, words[1] + ".ppm")
                     qmp.dump(ppm)
                     shots[words[1]] = to_png(ppm)
+                    # a base must show the desktop (not a screen of one
+                    # colour while the session draws): try again for 30 s
+                    tries = 0
+                    while words[1].startswith("base") and tries < 15                             and plain(shots[words[1]]):
+                        time.sleep(2)
+                        qmp.dump(ppm)
+                        shots[words[1]] = to_png(ppm)
+                        tries += 1
                     if len(words) >= 3 and words[2] in shots:
                         box = card_box(shots[words[2]], shots[words[1]])
                         boxes[words[1]] = box

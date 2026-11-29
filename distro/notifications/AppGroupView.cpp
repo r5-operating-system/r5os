@@ -236,6 +236,14 @@ AppGroupView::MouseDown(BPoint point)
 
 		InvalidateLayout();
 		Invalidate(); // Need to redraw the collapse indicator and title
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+		NotificationWindow* window = dynamic_cast<NotificationWindow*>(
+			Window());
+		if (window != NULL)
+			window->Relayout();
+// SPDX-SnippetEnd
 	}
 }
 
@@ -269,6 +277,17 @@ AppGroupView::MessageReceived(BMessage* msg)
 			fInfo.erase(vIt);
 			view->RemoveSelf();
 			delete view;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			InvalidateLayout();
+			if (HasChildren()) {
+				NotificationWindow* window
+					= dynamic_cast<NotificationWindow*>(Window());
+				if (window != NULL)
+					window->Relayout();
+			}
+// SPDX-SnippetEnd
 
 			fMessenger.SendMessage(msg);
 
@@ -350,6 +369,15 @@ AppGroupView::AddInfo(NotificationView* view)
 	bool onScreen = Window() != NULL && !Window()->IsHidden() && !IsHidden();
 // SPDX-SnippetEnd
 	GetLayout()->AddView(view);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// The row sets its height when it is attached; to a group that was
+	// laid out already, that change did not reach the group (QEMU, 29
+	// Nov 2026: a second row of a group was not shown)
+	view->InvalidateLayout();
+	InvalidateLayout();
+// SPDX-SnippetEnd
 
 	if (IsHidden())
 		Show();
@@ -616,5 +644,8 @@ AppGroupView::_AnimateClose()
 	SetExplicitMaxSize(BSize(B_SIZE_UNSET, height));
 	InvalidateLayout();
 	Invalidate();
+	NotificationWindow* window = dynamic_cast<NotificationWindow*>(Window());
+	if (window != NULL)
+		window->Relayout();
 }
 // SPDX-SnippetEnd
