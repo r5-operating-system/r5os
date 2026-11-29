@@ -110,6 +110,10 @@ private:
 			uint32				fLastGeneration;
 			bigtime_t			fSettingsTime;
 			AccelerantBuffer*	fHardwareFront;
+			AccelerantBuffer*	fRetiredFront;
+				// round 11: the front before the last mode change, freed one
+				// change later (the main interface may still hold it until
+				// VirtualScreen::UpdateFrame() runs)
 			bool				fActive;
 			thread_id			fPollThread;
 };

@@ -649,6 +649,32 @@ dcn21_check_chain(const dcn21_head& head)
 
 // dcn20_enable_stream_timing(), for one OTG without ODM. Returns an error
 // instead of waiting without a limit.
+// The DPG colour squares (opp2_set_disp_pattern_generator, colour squares
+// RGB, 6 x 6 blocks), step 2's picture.
+static void
+dcn21_dpg_squares(uint32 opp)
+{
+	dcn21_update(DCN21_DPG_CONTROL + opp, DCN21_DPG_CONTROL_FIELDS,
+		DCN21_DPG_EN | (kDpgBitDepth8 << DCN21_DPG_BIT_DEPTH_SHIFT)
+		| (6u << DCN21_DPG_VRES_SHIFT) | (6u << DCN21_DPG_HRES_SHIFT));
+}
+
+
+// Round 11: one colour from the DPG, as opp2_set_disp_pattern_generator()
+// draws CONTROLLER_DP_TEST_PATTERN_SOLID_COLOR: horizontal bars with both
+// colours alike. The values are 16 bit (MSB aligned).
+static void
+dcn21_dpg_solid(uint32 opp, uint16 r, uint16 g, uint16 b)
+{
+	dcn21_write(DCN21_DPG_COLOUR_R_CR + opp, ((uint32)r << 16) | r);
+	dcn21_write(DCN21_DPG_COLOUR_G_Y + opp, ((uint32)g << 16) | g);
+	dcn21_write(DCN21_DPG_COLOUR_B_CB + opp, ((uint32)b << 16) | b);
+	dcn21_update(DCN21_DPG_CONTROL + opp, DCN21_DPG_CONTROL_FIELDS,
+		DCN21_DPG_EN | (DCN21_DPG_MODE_HORIZONTAL_BARS << DCN21_DPG_MODE_SHIFT)
+		| (kDpgBitDepth8 << DCN21_DPG_BIT_DEPTH_SHIFT));
+}
+
+
 status_t
 dcn21_enable_stream_timing(dcn21_head& head)
 {
@@ -821,9 +847,8 @@ dcn21_enable_stream_timing(dcn21_head& head)
 	dcn21_write(DCN21_DPG_DIMENSIONS + opp,
 		(t.hActive << DCN21_DPG_WIDTH_SHIFT) | t.vActive);
 	dcn21_write(DCN21_DPG_OFFSET_SEGMENT + opp, 0);
-	dcn21_update(DCN21_DPG_CONTROL + opp, DCN21_DPG_CONTROL_FIELDS,
-		DCN21_DPG_EN | (kDpgBitDepth8 << DCN21_DPG_BIT_DEPTH_SHIFT)
-		| (6u << DCN21_DPG_VRES_SHIFT) | (6u << DCN21_DPG_HRES_SHIFT));
+	dcn21_dpg_squares(opp);
+	head.squaresSince = system_time();
 
 	// Nothing is started on a block that stopped answering.
 	if (sAccessLost)
@@ -1216,15 +1241,35 @@ dcn21_wait_domain_on(uint32 domain)
 }
 
 
+// Round 11: the trace's DPG1 writes (Linux blanks with the DPG while it
+// programs the pipe, then switches it off). R5 leaves them out: the colour
+// squares of step 2 stay on during the replay, and R5 switches the DPG off
+// itself after it (dcn21_enable_real_plane()).
+static bool
+dcn21_is_dpg1_byte(uint32 byte)
+{
+	return byte >= DCN21_BYTES(DCN21_DPG_CONTROL + DCN21_OPP_STRIDE)
+		&& byte <= DCN21_BYTES(DCN21_DPG_STATUS + DCN21_OPP_STRIDE);
+}
+
+
+static const uint32 kDcn21PlaneRows = sizeof(kDcn21Plane1080p60)
+	/ sizeof(kDcn21Plane1080p60[0]);
+
+
 static status_t
 dcn21_replay_plane(uint64 surfMc)
 {
 	// DPPCLK_DTO_CTRL: only the pipe 1 and pipe 2 fields (bits 4..11).
 	const uint32 kDppclkPipes12 = 0x00000ff0u;
 	uint32 written = 0;
-	for (uint32 i = 0; i < sizeof(kDcn21Plane1080p60)
-			/ sizeof(kDcn21Plane1080p60[0]); i++) {
+	uint32 dpgRows = 0;
+	for (uint32 i = 0; i < kDcn21PlaneRows; i++) {
 		const dcn21_trace_write& w = kDcn21Plane1080p60[i];
+		if (w.kind == 0 && dcn21_is_dpg1_byte(w.byte)) {
+			dpgRows++;
+			continue;
+		}
 		switch (w.kind) {
 			case 0:
 				Write32(OUT, w.byte, w.value);
@@ -1275,8 +1320,218 @@ dcn21_replay_plane(uint64 surfMc)
 		}
 	}
 	HEADLOG("plane replay: %" B_PRIu32 " trace writes (pipe split hubp1 +"
-		" hubp2 onto opp1)\n", written);
+		" hubp2 onto opp1), %" B_PRIu32 " DPG rows left to R5 (the squares stay"
+		" on)\n", written, dpgRows);
 	return sAccessLost ? B_IO_ERROR : B_OK;
+}
+
+
+// Round 11: every register the replay wrote, read back and compared with
+// the last value Linux wrote there (the trace's after-values). Rows R5
+// leaves out (DPG) and the surface address (R5's own) are skipped; the
+// DPPCLK DTO control is compared for pipes 1 and 2 only.
+static void
+dcn21_compare_trace()
+{
+	const uint32 kDppclkPipes12 = 0x00000ff0u;
+	uint32 checked = 0;
+	uint32 differ = 0;
+	for (uint32 i = kDcn21PlaneRows; i-- > 0;) {
+		const dcn21_trace_write& w = kDcn21Plane1080p60[i];
+		if ((w.kind != 0 && w.kind != 3) || dcn21_is_dpg1_byte(w.byte))
+			continue;
+		bool later = false;
+		for (uint32 j = i + 1; j < kDcn21PlaneRows && !later; j++)
+			later = kDcn21Plane1080p60[j].byte == w.byte;
+		if (later)
+			continue;
+		checked++;
+		uint32 now = Read32(OUT, w.byte);
+		uint32 mask = w.kind == 3 ? kDppclkPipes12 : 0xffffffffu;
+		if ((now & mask) == (w.value & mask))
+			continue;
+		differ++;
+		HEADLOG("trace check: row %" B_PRIu32 " byte 0x%05" B_PRIx32 " linux 0x%08"
+			B_PRIx32 " now 0x%08" B_PRIx32 "\n", i, w.byte, w.value, now);
+	}
+	HEADLOG("trace check: %" B_PRIu32 " of %" B_PRIu32 " registers differ from"
+		" Linux's last write (status bits and self-clearing bits can)\n",
+		differ, checked);
+}
+
+
+// Round 11: the panel's pipe 0 (the firmware's, it shows a picture) next to
+// the HDMI pipe 1, register by register (dcn21_pipe_regs.h, generated from
+// amdgpu's offsets). Differences in size, viewport and address are
+// expected; the others name what pipe 1 lacks.
+#include "dcn21_pipe_regs.h"
+
+
+static void
+dcn21_compare_pipes()
+{
+	uint32 count = sizeof(kDcn21PipeRegs) / sizeof(kDcn21PipeRegs[0]);
+	uint32 differ = 0;
+	for (uint32 i = 0; i < count; i++) {
+		const dcn21_pipe_reg& r = kDcn21PipeRegs[i];
+		uint32 v0 = dcn21_read(r.pipe0);
+		uint32 v1 = dcn21_read(r.pipe1);
+		if (v0 == v1)
+			continue;
+		differ++;
+		HEADLOG("pipes: %s pipe0 0x%08" B_PRIx32 " pipe1 0x%08" B_PRIx32 "\n",
+			r.name, v0, v1);
+	}
+	HEADLOG("pipes: %" B_PRIu32 " of %" B_PRIu32 " registers differ between the"
+		" panel's pipe 0 and the HDMI pipe 1\n", differ, count);
+}
+
+
+static const bigtime_t kDcn21Frame = 16700;
+
+
+static uint64
+dcn21_otg_crc(uint32 otg)
+{
+	uint32 o = otg * DCN21_OTG_STRIDE;
+	return ((uint64)dcn21_read(DCN21_OTG_CRC0_DATA_B + o) << 32)
+		| dcn21_read(DCN21_OTG_CRC0_DATA_RG + o);
+}
+
+
+static uint64
+dcn21_dpp_crc(uint32 pipe)
+{
+	uint32 d = pipe * DCN21_DPP_STRIDE;
+	return ((uint64)dcn21_read(DCN21_DPP_CRC_VAL_B_A + d) << 32)
+		| dcn21_read(DCN21_DPP_CRC_VAL_R_G + d);
+}
+
+
+static bool
+dcn21_hubp_took(uint32 pipe, uint64 surfMc)
+{
+	uint32 h = (pipe - 1) * DCN21_HUBP_PIPE_BYTES;
+	// SURFACE_EARLIEST_INUSE_ADDRESS_HIGH is bits 15:0.
+	uint64 earliest = ((uint64)(Read32(OUT, DCN21_HUBPREQ1_EARLIEST_HIGH_BYTES
+		+ h) & 0xffffu) << 32) | Read32(OUT, DCN21_HUBPREQ1_EARLIEST_BYTES + h);
+	return earliest == surfMc;
+}
+
+
+/*!	Round 11: boot 1 names its own failure (docs/DISPLAY-DCN.md, round 11).
+	The OTG's CRC is taken of the DPG squares, of DPG black and of DPG
+	magenta; then MPCC1 and MPCC2 get a magenta background and the DPG goes
+	off, so the monitor shows what the MPC tree gives. The CRC of that
+	picture says which one it is:
+	- the same as black: the plane delivers black pixels. The squares go
+	  back on, so the monitor shows squares.
+	- the same as magenta: the MPCC shows its background, the plane gives
+	  no pixels. Magenta stays on the monitor.
+	- another value: a picture; the plane works. It stays.
+	The DPP CRCs of pipes 1 and 2 (and of the panel's pipe 0, for
+	reference) say whether the DPPs get pixels at all.
+*/
+static void
+dcn21_plane_boot_test(dcn21_head& head, uint64 surfMc)
+{
+	uint32 opp = head.otg * DCN21_OPP_STRIDE;
+	uint32 otg = head.otg * DCN21_OTG_STRIDE;
+	uint32 w = head.timing.hActive;
+	uint32 h = head.timing.vActive;
+	if (sAccessLost) {
+		HEADLOG("boot test: not run (the display block stopped answering)\n");
+		return;
+	}
+	dcn_step("boot-test");
+	dcn21_write(DCN21_OTG_CRC_CNTL + otg, 0);
+	dcn21_write(DCN21_OTG_CRC0_WINDOWA_X + otg, w << 16);
+	dcn21_write(DCN21_OTG_CRC0_WINDOWA_Y + otg, h << 16);
+	dcn21_write(DCN21_OTG_CRC0_WINDOWB_X + otg, w << 16);
+	dcn21_write(DCN21_OTG_CRC0_WINDOWB_Y + otg, h << 16);
+	dcn21_write(DCN21_OTG_CRC_CNTL + otg,
+		DCN21_OTG_CRC_EN | DCN21_OTG_CRC_CONT_EN);
+	uint32 dppCtrl[3];
+	for (uint32 p = 0; p < 3; p++) {
+		uint32 reg = DCN21_DPP_CRC_CTRL + p * DCN21_DPP_STRIDE;
+		dppCtrl[p] = dcn21_read(reg);
+		// Every pixel bit in the CRC (DPP_CRC_MASK, bits 31:16).
+		dcn21_write(reg, dppCtrl[p] | DCN21_DPP_CRC_MASK_ALL | DCN21_DPP_CRC_EN
+			| DCN21_DPP_CRC_CONT_EN);
+	}
+	HEADLOG("boot test: dpp crc control was 0x%08" B_PRIx32 " 0x%08" B_PRIx32
+		" 0x%08" B_PRIx32 "\n", dppCtrl[0], dppCtrl[1], dppCtrl[2]);
+	snooze(4 * kDcn21Frame);
+	uint64 squares = dcn21_otg_crc(head.otg);
+	dcn21_dpg_solid(opp, 0, 0, 0);
+	snooze(4 * kDcn21Frame);
+	uint64 black = dcn21_otg_crc(head.otg);
+	dcn21_dpg_solid(opp, 0xffff, 0, 0xffff);
+	snooze(4 * kDcn21Frame);
+	uint64 magenta = dcn21_otg_crc(head.otg);
+	bool usable = squares != black && black != magenta && squares != magenta;
+	HEADLOG("boot test: otg%" B_PRIu32 " crc squares 0x%012" B_PRIx64 " black"
+		" 0x%012" B_PRIx64 " magenta 0x%012" B_PRIx64 " (%s)\n", head.otg,
+		squares, black, magenta, usable ? "usable" : "NOT USABLE");
+
+	// The MPCC background is 12 bit (the trace's MPCC_BG_BPC 4; Linux's
+	// mpc2_set_bg_color() shifts its 10-bit colour left by 2): full red and
+	// blue, the same pixel as the DPG magenta above after the 8-bit FMT.
+	for (uint32 m = 1; m <= 2; m++) {
+		uint32 mpcc = m * DCN21_MPCC_STRIDE;
+		dcn21_write(DCN21_MPCC_BG_R_CR + mpcc, 0xfff);
+		dcn21_write(DCN21_MPCC_BG_G_Y + mpcc, 0);
+		dcn21_write(DCN21_MPCC_BG_B_CB + mpcc, 0xfff);
+	}
+	dcn21_update(DCN21_DPG_CONTROL + opp, DCN21_DPG_EN, 0);
+	HEADLOG("boot test: DPG off at %" B_PRId64 " ms after the squares went on;"
+		" mpcc1/mpcc2 background magenta\n",
+		(system_time() - head.squaresSince) / 1000);
+	snooze(4 * kDcn21Frame);
+	uint64 plane = dcn21_otg_crc(head.otg);
+	uint64 dpp0a = dcn21_dpp_crc(0);
+	uint64 dpp1a = dcn21_dpp_crc(1);
+	uint64 dpp2a = dcn21_dpp_crc(2);
+	snooze(3 * kDcn21Frame);
+	uint64 plane2 = dcn21_otg_crc(head.otg);
+	uint64 dpp0b = dcn21_dpp_crc(0);
+	uint64 dpp1b = dcn21_dpp_crc(1);
+	uint64 dpp2b = dcn21_dpp_crc(2);
+	HEADLOG("boot test: otg%" B_PRIu32 " crc plane 0x%012" B_PRIx64 " then 0x%012"
+		B_PRIx64 "; dpp crc pipe0 (panel) 0x%" B_PRIx64 " 0x%" B_PRIx64 ", pipe1"
+		" 0x%" B_PRIx64 " 0x%" B_PRIx64 ", pipe2 0x%" B_PRIx64 " 0x%" B_PRIx64
+		"; hubp1 took the surface %s, hubp2 %s\n", head.otg, plane, plane2,
+		dpp0a, dpp0b, dpp1a, dpp1b, dpp2a, dpp2b,
+		dcn21_hubp_took(1, surfMc) ? "yes" : "NO",
+		dcn21_hubp_took(2, surfMc) ? "yes" : "NO");
+	dcn21_log_plane("boot test");
+
+	if (!usable) {
+		HEADLOG("boot test: result unknown, the OTG CRC gives no usable values;"
+			" the plane stays on\n");
+	} else if (plane == black) {
+		HEADLOG("boot test: result PLANE BLACK: the plane delivers black pixels;"
+			" the colour squares go back on\n");
+		for (uint32 m = 1; m <= 2; m++) {
+			uint32 mpcc = m * DCN21_MPCC_STRIDE;
+			dcn21_write(DCN21_MPCC_BG_R_CR + mpcc, 0);
+			dcn21_write(DCN21_MPCC_BG_B_CB + mpcc, 0);
+		}
+		dcn21_dpg_squares(opp);
+	} else if (plane == magenta) {
+		HEADLOG("boot test: result BACKGROUND: the MPCC shows its background,"
+			" the plane gives no pixels; magenta stays on\n");
+	} else if (plane == squares) {
+		HEADLOG("boot test: result SQUARES: the DPG did not go off\n");
+	} else {
+		HEADLOG("boot test: result PICTURE: the plane shows a picture (crc %s)\n",
+			plane == plane2 ? "stable" : "changing");
+	}
+
+	// The CRC units as they were (the panel's DPP 0 too).
+	dcn21_write(DCN21_OTG_CRC_CNTL + otg, 0);
+	for (uint32 p = 0; p < 3; p++)
+		dcn21_write(DCN21_DPP_CRC_CTRL + p * DCN21_DPP_STRIDE, dppCtrl[p]);
 }
 
 
@@ -1333,8 +1588,8 @@ dcn21_enable_real_plane(dcn21_head& head)
 	head.planeCpu = cpu;
 	head.planePitchBytes = (uint32)pitchBytes;
 	if (alloc != B_OK || cpu == NULL) {
-		HEADLOG("plane vram alloc %" B_PRIu64 " bytes failed: %s\n", bytes,
-			strerror(alloc));
+		HEADLOG("plane vram alloc %" B_PRIu64 " bytes failed: %s%s\n", bytes,
+			strerror(alloc), head.bootTest ? "; boot test: not run" : "");
 		return alloc == B_OK ? B_NO_MEMORY : alloc;
 	}
 
@@ -1396,6 +1651,23 @@ dcn21_enable_real_plane(dcn21_head& head)
 	// did (pipe split, DML values from the trace).
 	if (dcn21_is_trace_mode(head.timing) && head.otg == 1
 		&& pitchPixels == 1920) {
+		// Round 11: the boot test holds the squares at least 5 s (round 10
+		// showed them 0.13 s), so the monitor locks and the owner sees them.
+		if (head.bootTest) {
+			bigtime_t held = system_time() - head.squaresSince;
+			if (held < 5000000)
+				snooze(5000000 - held);
+			HEADLOG("boot test: colour squares on for %" B_PRId64 " ms, now the"
+				" plane\n", (system_time() - head.squaresSince) / 1000);
+		}
+		// Round 11: what the CPU wrote, read back through the BAR.
+		const volatile uint32* pixels = (const volatile uint32*)cpu;
+		HEADLOG("plane buffer read-back (vram offset 0x%" B_PRIx64 "): first 0x%08"
+			B_PRIx32 " 0x%08" B_PRIx32 ", row 540 col 960 0x%08" B_PRIx32 ", last"
+			" 0x%08" B_PRIx32 " (painted border 0xfff4f4f4, fill 0xff1c3552)\n",
+			vramOffset, pixels[0], pixels[1],
+			pixels[540 * (pitchBytes / 4) + 960],
+			pixels[(bytes / 4) - 1]);
 		dcn_step("plane-replay");
 		status_t replay = dcn21_replay_plane(surfMc);
 		head.planeOn = replay == B_OK;
@@ -1407,6 +1679,26 @@ dcn21_enable_real_plane(dcn21_head& head)
 		dcn21_log_plane("after replay");
 		dcn21_check_underflow();
 		dcn21_log_plane("after underflow check");
+		if (replay != B_OK && head.bootTest) {
+			HEADLOG("boot test: not run (the replay failed: %s)\n",
+				strerror(replay));
+		}
+		if (replay == B_OK) {
+			if (head.bootTest) {
+				// Only in the boot test: on app_server's starts (each plug
+				// in) this would be ~1100 reads and up to ~200 log lines
+				// under the DCN lock.
+				dcn_step("plane-compare");
+				dcn21_compare_trace();
+				dcn21_compare_pipes();
+				dcn21_plane_boot_test(head, surfMc);
+			} else {
+				// app_server's start: the DPG off, as at the end of the
+				// trace (its DPG rows were left out).
+				dcn21_update(DCN21_DPG_CONTROL + DCN21_OPP_STRIDE, DCN21_DPG_EN,
+					0);
+			}
+		}
 		HEADLOG("plane on: replay %s, hubp1+hubp2 surf 0x%" B_PRIx64 " %" B_PRIu32
 			"x%" B_PRIu32 " pitch %" B_PRIu32 " smu(cnt=%" B_PRIu32 " disp=%"
 			B_PRIu32 " dpp=%" B_PRIu32 " dcf=%" B_PRIu32 ")\n", strerror(replay),
@@ -1417,6 +1709,11 @@ dcn21_enable_real_plane(dcn21_head& head)
 	// Other modes: one pipe, no split, and no DML values (R5 has no DML;
 	// docs/DISPLAY-DCN.md, D5). The pipe is powered up first, which round 8
 	// did not do.
+	HEADLOG("plane: not the trace path (mode %s, otg%" B_PRIu32 ", pitch %"
+		B_PRIu32 "), one pipe without DML values%s\n",
+		dcn21_is_trace_mode(head.timing) ? "1920x1080@60" : "other", head.otg,
+		pitchPixels, head.bootTest ? "; boot test: not run (it needs the trace"
+			" path)" : "");
 	uint32 o = head.otg;
 	if (!dcn21_pipe_power_on(o))
 		return B_TIMED_OUT;
@@ -1822,6 +2119,7 @@ dcn21_head_start_internal(const dcn_connector_state* state,
 	head.hdmiLimited = dcn_setting("dcn_hdmi_limited_range", false);
 	head.hdmiScramble = dcn_setting("dcn_hdmi_scrambling", false);
 	head.realPlane = buffer != NULL || dcn_setting("dcn_hdmi_plane", false);
+	head.bootTest = buffer == NULL;
 	head.ddcPad = state->ddcPad;
 	sAccessLost = false;
 

@@ -625,6 +625,112 @@ if [ "$1" = dcn10 ] || { [ -z "$1" ] && [ -f "$file" ] \
 	exit 0
 fi
 
+# Display round 11 stick plan (docs/DISPLAY-DCN.md, round 11):
+# Boot 0 runs with defaults (no settings file): DMU open, step 1 only.
+# "boot-next dcn11" saves boot 0 and then runs 4 opt-in boots:
+#   boot 1: steps 2+3, HDMI, the self-checking plane: colour squares for
+#           5 s, then the frame (works), magenta (no pixels) or the squares
+#           again (black pixels); the log says which
+#   boot 2: multi_screen: the desktop on the HDMI screen; unplug, plug in
+#           again, the Display page (name, mode, drag the screen below)
+#   boot 3: multi_screen, started without the HDMI cable: plug it in on the
+#           desktop; the place from boot 2 is kept
+#   boot 4: dcn_dp_aux only, nothing on USB-C: the DP probe runs and finds
+#           nothing (HPD low); the HDMI monitor stays dark, the panel normal
+# Then the settings file is removed. Saved in ~/dcn11/boot<n>.txt.
+if [ "$1" = dcn11 ] || { [ -z "$1" ] && [ -f "$file" ] \
+		&& grep -q '^dcn_r11_boot' "$file"; }; then
+	d10=$home/dcn11
+	mkdir -p "$d10" "$(dirname "$file")"
+	if [ "$1" = dcn11 ]; then
+		cur=0
+		next=1
+	else
+		cur=$(sed -n 's/^dcn_r11_boot[[:space:]]*\([1234]\).*/\1/p' \
+			"$file" | head -n 1)
+		case $cur in
+		1) next=2 ;;
+		2) next=3 ;;
+		3) next=4 ;;
+		4) next=done ;;
+		*)
+			echo "FAIL dcn11: unknown boot '$cur' in $file"
+			exit 1
+			;;
+		esac
+	fi
+	grep -E 'R5 dcn bisect|radeon_hd: dcn|CONFIG_MEMSIZE|last start step|GFX9 scratch|PSP first-pass|PSP green_sardine_dmcub|PSP DMUB|app_server: (multi_screen|screen)' \
+		"${R5_SYSLOG:-/var/log/syslog}" > "$d10/boot$cur.txt" 2>/dev/null
+	# The places the Display page stored in boot 2 go on to boot 3.
+	places=$(grep '^multi_screen_place ' "$file" 2>/dev/null)
+	echo "boot-next: saved $(wc -l < "$d10/boot$cur.txt") lines in" \
+		"$d10/boot$cur.txt"
+	rm -f "$file"
+	label=
+	case $next in
+	1)
+		label="steps 2+3, HDMI, the self-checking plane"
+		{
+			echo "dcn_hdmi_modeset true"
+			echo "dcn_hdmi_plane true"
+			echo "dcn_r11_boot 1"
+		} > "$file"
+		;;
+	2)
+		label="the desktop on the HDMI screen (multi_screen)"
+		{
+			echo "multi_screen true"
+			echo "dcn_r11_boot 2"
+		} > "$file"
+		;;
+	3)
+		label="multi_screen, start WITHOUT the HDMI cable, plug it in later"
+		{
+			echo "multi_screen true"
+			echo "dcn_r11_boot 3"
+			[ -n "$places" ] && echo "$places"
+		} > "$file"
+		;;
+	4)
+		label="dcn_dp_aux only: the DP probe, nothing on USB-C"
+		{
+			echo "dcn_dp_aux true"
+			echo "dcn_r11_boot 4"
+		} > "$file"
+		;;
+	done)
+		if [ -f "$file" ]; then
+			echo "FAIL dcn11: $file is still there"
+			exit 1
+		fi
+		;;
+	esac
+	echo "$next" > "$d10/next"
+	if [ -n "$label" ]; then
+		echo "boot-next: next boot is dcn11 boot $next ($label)"
+	else
+		echo "boot-next: dcn11 done, settings file removed"
+	fi
+	echo "boot-next: settings file $file"
+	if [ "${BOOT_NEXT_YES:-1}" = 0 ] || [ "$next" = done ]; then
+		echo PASS
+		exit 0
+	fi
+	printf 'boot-next: restart? [y] '
+	read ans
+	if [ "$ans" != y ]; then
+		echo "FAIL not restarted (the settings are written)"
+		exit 1
+	fi
+	echo PASS
+	sync
+	if ! shutdown -r; then
+		echo "FAIL shutdown -r did not start"
+		exit 1
+	fi
+	exit 0
+fi
+
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT

@@ -127,6 +127,23 @@ r5_multi_screen_test_output(uint32* width, uint32* height)
 }
 
 
+// Round 11: what a hardware screen reports while its head is off (not
+// started yet, unplugged, or a start that failed). Its pixel clock is 0,
+// so it never equals a mode of the monitor, and Haiku's Screen::SetMode(),
+// which skips the interface when the new mode equals the current one,
+// always reaches SetMode() here for a start and for a stop.
+static void
+r5_head_off_mode(display_mode* mode)
+{
+	memset(mode, 0, sizeof(*mode));
+	mode->virtual_width = 1920;
+	mode->virtual_height = 1080;
+	mode->timing.h_display = 1920;
+	mode->timing.v_display = 1080;
+	mode->space = B_RGB32;
+}
+
+
 // #pragma mark -
 
 
@@ -147,6 +164,7 @@ R5OutputHWInterface::R5OutputHWInterface(uint32 width, uint32 height,
 	fLastGeneration(0),
 	fSettingsTime(0),
 	fHardwareFront(NULL),
+	fRetiredFront(NULL),
 	fActive(false),
 	fPollThread(-1)
 {
@@ -190,6 +208,7 @@ R5OutputHWInterface::R5OutputHWInterface(HWInterface* main, uint32 index)
 	fLastGeneration(0),
 	fSettingsTime(0),
 	fHardwareFront(NULL),
+	fRetiredFront(NULL),
 	fActive(false),
 	fPollThread(-1)
 {
@@ -206,20 +225,8 @@ R5OutputHWInterface::R5OutputHWInterface(HWInterface* main, uint32 index)
 			main->R5AccelerantHook(R5_DISPLAY_OUTPUTS_GENERATION);
 	}
 	snprintf(fName, sizeof(fName), "Output %" B_PRIu32, index + 1);
-	// The placeholder: the head's one mode (CEA 1920x1080@60).
-	fMode.virtual_width = 1920;
-	fMode.virtual_height = 1080;
-	fMode.space = B_RGB32;
-	fMode.timing.pixel_clock = 148500;
-	fMode.timing.h_display = 1920;
-	fMode.timing.h_sync_start = 2008;
-	fMode.timing.h_sync_end = 2052;
-	fMode.timing.h_total = 2200;
-	fMode.timing.v_display = 1080;
-	fMode.timing.v_sync_start = 1084;
-	fMode.timing.v_sync_end = 1089;
-	fMode.timing.v_total = 1125;
-	fMode.timing.flags = B_POSITIVE_HSYNC | B_POSITIVE_VSYNC;
+	// Round 11: the head is off until SetMode() starts it (r5_head_off_mode()).
+	r5_head_off_mode(&fMode);
 }
 
 
@@ -229,6 +236,7 @@ R5OutputHWInterface::~R5OutputHWInterface()
 	if (fHardware && fActive && fOutputOff != NULL)
 		fOutputOff(fIndex);
 	delete fHardwareFront;
+	delete fRetiredFront;
 	delete fFront;
 }
 
@@ -244,8 +252,9 @@ R5OutputHWInterface::_ReadInfo()
 	BAutolock _(fInfoLock);
 	fInfo = info;
 	strlcpy(fName, info.connector, sizeof(fName));
-	if (info.connected && info.modeCount > 0)
-		fMode = info.modes[0];
+	// Round 11: fMode is what the head shows, set only by SetMode(). Round
+	// 10 set it to the monitor's mode here, so the first SetMode() with that
+	// mode was skipped by Screen::SetMode() and the head never started.
 	return true;
 }
 
@@ -414,9 +423,15 @@ R5OutputHWInterface::SetMode(const display_mode& mode)
 		// Round 10: unplugged, or a mode the head cannot drive: the head
 		// goes off and the screen leaves the desktop (R5IsConnected()).
 		if (!fInfo.connected || !_IsListed(mode)) {
+			bool wasActive = fActive;
 			if (fActive)
 				fOutputOff(fIndex);
 			fActive = false;
+			r5_head_off_mode(&fMode);
+			if (wasActive) {
+				syslog(LOG_INFO, "app_server: screen %s: off (%s)\n", fName,
+					fInfo.connected ? "mode not offered" : "unplugged");
+			}
 			if (fInfo.connected && !_IsListed(mode))
 				return B_BAD_VALUE;
 			_NotifyFrameBufferChanged();
@@ -427,6 +442,7 @@ R5OutputHWInterface::SetMode(const display_mode& mode)
 		status_t status = fSetOutputMode(fIndex, &mode, &buffer);
 		if (status != B_OK || buffer.bits == NULL) {
 			fActive = false;
+			r5_head_off_mode(&fMode);
 			syslog(LOG_INFO, "app_server: screen %s: mode not set: %s\n",
 				fName, strerror(status));
 			_NotifyFrameBufferChanged();
@@ -437,9 +453,12 @@ R5OutputHWInterface::SetMode(const display_mode& mode)
 		memset(&config, 0, sizeof(config));
 		config.frame_buffer = buffer.bits;
 		config.bytes_per_row = buffer.bytesPerRow;
-		delete fHardwareFront;
+		delete fRetiredFront;
+		fRetiredFront = fHardwareFront;
 		fHardwareFront = new(std::nothrow) AccelerantBuffer(fMode, config);
 		fActive = fHardwareFront != NULL;
+		if (!fActive)
+			r5_head_off_mode(&fMode);
 		syslog(LOG_INFO, "app_server: screen %s: %" B_PRIu32 "x%" B_PRIu32
 			" on, buffer %p, %" B_PRIu32 " bytes per row\n", fName,
 			buffer.width, buffer.height, buffer.bits, buffer.bytesPerRow);
@@ -549,7 +568,11 @@ R5OutputHWInterface::GetPreferredMode(display_mode* mode)
 	BAutolock _(fInfoLock);
 	if (fHardware && fInfo.connected && fInfo.modeCount > 0)
 		*mode = fInfo.modes[0];
-	else
+	else if (fHardware) {
+		// Round 11: unplugged: the head goes off (SetMode() with this mode;
+		// it differs from the mode of a running head).
+		r5_head_off_mode(mode);
+	} else
 		*mode = fMode;
 	return B_OK;
 }

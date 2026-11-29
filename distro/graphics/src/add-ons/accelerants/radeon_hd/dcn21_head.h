@@ -46,6 +46,12 @@ struct dcn21_head {
 	bool		beConnected;
 	bool		phyOn;
 	bool		planeOn;
+	// Round 11: the boot test (dcn_hdmi_plane without app_server) holds the
+	// colour squares and checks the plane with the CRC units; app_server's
+	// start does neither. squaresSince: system_time() when the DPG squares
+	// went on.
+	bool		bootTest;
+	bigtime_t	squaresSince;
 	// Round 10: the plane's buffer (CPU view in this team), for app_server.
 	uint8*		planeCpu;
 	uint32		planePitchBytes;

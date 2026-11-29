@@ -266,7 +266,7 @@ ScreenManager::_ScanDrivers()
 			syslog(LOG_INFO, "app_server: multi_screen: test output %s\n",
 				item != NULL ? "added" : "failed");
 		} else
-			syslog(LOG_INFO, "app_server: multi_screen: no second output\n");
+			syslog(LOG_INFO, "app_server: multi_screen: no test output\n");
 	}
 // SPDX-SnippetEnd
 #endif

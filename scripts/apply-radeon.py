@@ -40,6 +40,8 @@ FILES = (
     "src/add-ons/accelerants/radeon_hd/dcn21_paths.cpp",
     "src/add-ons/accelerants/radeon_hd/dcn21_regs.h",
     "src/add-ons/accelerants/radeon_hd/dcn21_plane_1080p60.h",
+    # Round 11: pipe 0 against pipe 1 (scripts/dcn21-pipe-regs.py)
+    "src/add-ons/accelerants/radeon_hd/dcn21_pipe_regs.h",
     "src/add-ons/accelerants/radeon_hd/hooks.cpp",
     "src/add-ons/accelerants/radeon_hd/bios.cpp",
     "src/add-ons/accelerants/radeon_hd/gfx9_compute.s",

@@ -107,6 +107,9 @@ void dcn_step(const char* step);
 // the DMUB inbox and the heads are used under it.
 void dcn_lock();
 void dcn_unlock();
+// Round 11: arm the "settle-head" marker again (after a marker of the DP
+// watch replaced it).
+void dcn_settle_rearm();
 
 // A failed step switches DCN off for the rest of this boot.
 void dcn_switch_off(const char* why);

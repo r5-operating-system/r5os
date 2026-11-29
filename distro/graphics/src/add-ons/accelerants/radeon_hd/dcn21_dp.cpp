@@ -1625,9 +1625,10 @@ start_locked(dcn21_dp_link& link)
 	if (!decide_link_settings(link, head.timing.pixelKHz * 24, &rate, &lanes))
 		return B_NOT_SUPPORTED;
 
-	// The first OTG the firmware left off.
+	// The last OTG the firmware left off (round 11: HDMI takes the first,
+	// and its trace path needs OTG1).
 	bool found = false;
-	for (uint32 i = 0; i < DCN21_OTG_COUNT && !found; i++) {
+	for (uint32 i = DCN21_OTG_COUNT; i-- > 0 && !found;) {
 		uint32 control = dp_read(DCN21_OTG_CONTROL + i * DCN21_OTG_STRIDE);
 		if (control != 0xffffffff && (control & (DCN21_OTG_MASTER_EN
 				| DCN21_OTG_CURRENT_MASTER_EN)) == 0) {
@@ -1775,6 +1776,7 @@ handle_short_pulse(dcn21_dp_link& link)
 	disable_link_phy(link);
 	status = dpms_on(link, rate, lanes);
 	dcn_marker_clear();
+	dcn_settle_rearm();
 	if (status != B_OK)
 		head_off_locked(link, "retraining after link loss failed");
 	else
@@ -1832,6 +1834,7 @@ watch_thread(void*)
 						if (dcn_marker_arm("dp-head")) {
 							status_t start = start_locked(link);
 							dcn_marker_clear();
+							dcn_settle_rearm();
 							DPLOG("connector %" B_PRIu32 " start after plug: %s\n",
 								link.connector, strerror(start));
 						}

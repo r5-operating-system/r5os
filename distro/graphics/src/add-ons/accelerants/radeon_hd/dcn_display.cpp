@@ -390,6 +390,20 @@ dcn_settle_start()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+// Round 11: for a DCN thread outside the probe (the DP hotplug watch) that
+// armed and cleared a marker of its own: the "settle-head" marker of a
+// head started less than 10 s ago would be gone, so it is armed again.
+void
+dcn_settle_rearm()
+{
+	dcn_settle_start();
+}
+// SPDX-SnippetEnd
+
+
 // EDID ---------------------------------------------------------------------
 
 

@@ -389,6 +389,32 @@
 #define DCN21_OPP_PIPE1_CONTROL_BYTES	0x13698u
 #define DCN21_HUBP_UNDERFLOW_STATUS_MASK 0x70000000u
 #define DCN21_HUBP_UNDERFLOW_CLEAR		0x80000000u
+// Round 11 (docs/DISPLAY-DCN.md): what boot 1 reads to name its own
+// failure. dcn_2_1_0_offset.h / _sh_mask.h, BASE_IDX 2, dword offsets of
+// instance 0; the strides above (OPP/DPG 0x5a, MPCC 0x1b, DPP 0x16b,
+// OTG 0x80).
+#define DCN21_DPG_COLOUR_R_CR			0x1857u
+#define DCN21_DPG_COLOUR_G_Y			0x1858u
+#define DCN21_DPG_COLOUR_B_CB			0x1859u
+#define DCN21_DPG_MODE_HORIZONTAL_BARS	4u	// solid: both colours alike
+#define DCN21_MPCC_BG_R_CR				0x127au
+#define DCN21_MPCC_BG_G_Y				0x127bu
+#define DCN21_MPCC_BG_B_CB				0x127cu
+#define DCN21_DPP_CRC_VAL_R_G			0x0cc7u
+#define DCN21_DPP_CRC_VAL_B_A			0x0cc8u
+#define DCN21_DPP_CRC_CTRL				0x0cc9u
+#define DCN21_DPP_CRC_EN				(1u << 0)
+#define DCN21_DPP_CRC_CONT_EN			(1u << 1)
+#define DCN21_DPP_CRC_MASK_ALL			0xffff0000u
+#define DCN21_OTG_CRC_CNTL				0x1b68u
+#define DCN21_OTG_CRC_EN				(1u << 0)
+#define DCN21_OTG_CRC_CONT_EN			(1u << 4)
+#define DCN21_OTG_CRC0_WINDOWA_X		0x1b6au
+#define DCN21_OTG_CRC0_WINDOWA_Y		0x1b6bu
+#define DCN21_OTG_CRC0_WINDOWB_X		0x1b6cu
+#define DCN21_OTG_CRC0_WINDOWB_Y		0x1b6du
+#define DCN21_OTG_CRC0_DATA_RG			0x1b6eu
+#define DCN21_OTG_CRC0_DATA_B			0x1b6fu
 // MMHUBBUB_SOFT_RESET 0x0343 BASE_IDX 2, DMUIF_SOFT_RESET 0x100.
 #define DCN21_MMHUBBUB_SOFT_RESET		0x0343u
 #define DCN21_DMUIF_SOFT_RESET			(1u << 8)
