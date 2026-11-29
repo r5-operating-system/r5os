@@ -93,6 +93,8 @@ Use AI to read code, patch, port, test, review races/overflows, and write change
 
 Kernel, MMU, scheduler, drivers, filesystems: inspect the path and fail cases. Compile success is not a kernel fix.
 
+**Hardware and driver work: reference first, whole diff, one round.** When R5 behaves differently from Linux on real hardware, first capture what Linux does on the same hardware: an mmiotrace, register reads and firmware commands (`docs/HARDWARE-BRINGUP.md`, `scripts/hw-trace/`). Then compare the whole R5 path against it, every register write and firmware command, decoded per field. List all differences, and fix them all in one change before the next hardware test. Do not stop at the first finding, and do not test one guess per stick. A brief for such work says so. The owner can override this for a specific test; when the owner does, follow it and say so in the handover. In Nov 2026 one full diff of the HDMI path found 16 differences that eight one-guess sticks had missed.
+
 ## Architectures
 
 Official targets are **64-bit only**:

@@ -8,6 +8,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-11-29 - Hardware bring-up: reference first, whole diff, one round (AGENTS.md, docs, scripts/hw-trace)
+
+- Problem: the HDMI work took eight hardware test rounds, each testing one guess. One full comparison against a Linux trace of the same hardware then found 16 differences at once.
+- Change: `AGENTS.md` ("AI") gets the rule. For hardware and driver work, capture what Linux does on the same hardware first, compare the whole path, and fix every difference in one change; the owner can override this for a specific test. `docs/HARDWARE-BRINGUP.md` describes the method, its limits (clean room, open drivers only, licences, privacy) and the capture. `scripts/hw-trace/` holds the capture script and three decoders: `mmio-decode.py` (register names from a Linux `*_offset.h`), `dmub-commands.py` (DMUB inbox commands) and `reg-fields.py` (fields from a `*_sh_mask.h`).
+- Tested: the three decoders, run on the HDMI trace, give the same results as the analysis in `generated/hdmi-handover/round-9-lead-review.md` (138,541 named DCN accesses, the transmitter command at 72.576442, the `DIG_BE_CNTL` and `PHYPLL` fields). No build is needed; nothing in the image changes.
+- Limits: the capture script and the decoder defaults are for an AMD DCN 2.1 GPU; other hardware needs its own PCI address, headers and bases. The hardware report stick (#4713) is not built yet.
+
 ## 2026-11-29 - radeon_hd: no old DCE/R600/SI registers on DCN chips (audit F1 to F5)
 
 - Problem: on 29 Nov the misaligned `CONFIG_MEMSIZE_TAHITI` read (byte `0x3de`) was proven to close the display block on the 5625U (round 7 of the HDMI work). A read-only audit (`generated/GPU-TRACE-AUDIT-GEMINI.md`) against a Linux amdgpu mmiotrace of the same machine found four more old Haiku register accesses that run on this chip, at offsets Linux never touches there. Each was checked in the source: (F1) `radeon_bios_init_scratch()` reads and writes `R600_SCRATCH_REG2/6` (`0x172c`/`0x173c`) on every accelerant start; (F2) `radeon_bios_isposted()` reads six Evergreen `CRTC_CONTROL` registers (four inside DCN segment 2), then `R600_CONFIG_MEMSIZE` (`0x5428`), and could run the legacy `atom_asic_init()`; (F3) the `CONFIG_MEMSIZE_TAHITI` read itself; (F4) `radeon_thermal_query()` reads `SI_CG_MULT_THERMAL_STATUS` (`0x714`) and always logged `0C`; (F5) when VFCT and the PCI ROM both fail, `radeon_hd_getbios_ni()` writes `R600_BUS_CNTL`, the AVIVO VGA controls (DCN segment 1) and `R600_ROM_CNTL`.
