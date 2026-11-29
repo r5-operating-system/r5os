@@ -462,6 +462,28 @@ AppGroupView::ApplyStyle()
 }
 
 
+float
+AppGroupView::WantedHeight()
+{
+	if (fClosing && ExplicitMaxSize().height != B_SIZE_UNSET)
+		return ExplicitMaxSize().height + 1;
+	float height = fHeaderSize;
+	if (fCollapsed)
+		return height;
+	for (size_t i = 0; i < fInfo.size(); i++) {
+		NotificationView* row = fInfo[i];
+		if (row->IsHidden(row))
+			continue;
+		BSize size = row->ExplicitMaxSize();
+		if (size.height != B_SIZE_UNSET && size.height < B_SIZE_UNLIMITED)
+			height += size.height + 1;
+		else
+			height += row->MinSize().height + 1;
+	}
+	return height;
+}
+
+
 void
 AppGroupView::TimeChanged()
 {

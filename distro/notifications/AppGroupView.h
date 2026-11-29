@@ -57,6 +57,9 @@ public:
 			// Every 30 seconds: the times of the rows.
 			void				TimeChanged();
 			bool				IsClosing() const { return fClosing; }
+			// The height the group takes now, in pixels: its header and
+			// its rows, or what is left of it while it closes.
+			float				WantedHeight();
 
 private:
 			float				_HeaderSizeR5() const;

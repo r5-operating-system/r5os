@@ -526,11 +526,18 @@ NotificationWindow::SetPosition()
 	// The size the groups need, now: the size limits app_server applies
 	// later left the window one change behind, and the borderless R5
 	// window not resized at all (QEMU, 29 Nov 2026). The place below is
-	// computed from this size.
-	BSize wanted = GetLayout()->PreferredSize();
-	BSize least = GetLayout()->MinSize();
-	float wantWidth = std::max(wanted.width, least.width);
-	float wantHeight = std::max(wanted.height, least.height);
+	// computed from this size. Every row and header has a fixed height,
+	// so the sum is taken from them: the layout of a hidden window gave 0
+	// (the notification that showed the window was 1 pixel high).
+	float wantWidth = fWidth > 0 ? fWidth
+		: GetLayout()->PreferredSize().width;
+	float wantHeight = -1;
+	for (int32 i = 0; i < fCard->CountChildren(); i++) {
+		AppGroupView* group = dynamic_cast<AppGroupView*>(
+			fCard->ChildAt(i));
+		if (group != NULL && !group->IsHidden(group))
+			wantHeight += group->WantedHeight();
+	}
 	if (wantWidth > 0 && wantHeight >= 0
 		&& (fabsf(Bounds().Width() - wantWidth) >= 1
 			|| fabsf(Bounds().Height() - wantHeight) >= 1)) {
