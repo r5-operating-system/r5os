@@ -884,7 +884,33 @@ radeon_hd_init(radeon_info &info)
 // SPDX-License-Identifier: MIT
 		// Tahiti+ stores this in MB. Raven leaves the register at
 		// 0x3fffff, which prints as 4194303 MB. Treat that as unknown.
-		uint32 memMb = read32(info.registers + CONFIG_MEMSIZE_TAHITI);
+		//
+		// On DCN parts this read is skipped (docs/DISPLAY-DCN.md, round 7).
+		// CONFIG_MEMSIZE_TAHITI is byte 0x3de: a 32-bit read there is
+		// misaligned and spans 0x3dc, a hole in the DMU segment 1 window,
+		// and 0x3e0, D3VGA_CONTROL (Linux v6.12 dcn_2_1_0_offset.h,
+		// mmD3VGA_CONTROL 0x0038 BASE_IDX 1, DMU base 0xc0). It was R5's
+		// first access to the display block, it took two bus timeouts, and
+		// from then on every DCN register read 0xffffffff. Linux reads
+		// RCC_CONFIG_MEMSIZE (NBIO, byte 0x378c, nbio_v7_0_get_memsize())
+		// and never touches 0x3dc. The value was always 0xffffffff here
+		// and ignored, so skipping it changes nothing else. The setting
+		// "memsize_read true" brings the old read back, for the proof boot.
+		bool readMemsize = radeon_hd_uses_dce(info.chipsetID);
+		if (!readMemsize) {
+			void* settings = load_driver_settings("radeon_hd");
+			readMemsize = get_driver_boolean_parameter(settings,
+				"memsize_read", false, true);
+			unload_driver_settings(settings);
+		}
+		uint32 memMb = 0xffffffff;
+		if (readMemsize)
+			memMb = read32(info.registers + CONFIG_MEMSIZE_TAHITI);
+		else {
+			ERROR("%s: R5 radeon_hd: CONFIG_MEMSIZE not read on DCN"
+				" (byte 0x%x is in the display block)\n", __func__,
+				CONFIG_MEMSIZE_TAHITI);
+		}
 		if (memMb == 0 || memMb > 65536) {
 			TRACE("%s: R5 radeon_hd: CONFIG_MEMSIZE %" B_PRIu32
 				" MB ignored\n", __func__, memMb);
@@ -1143,6 +1169,17 @@ radeon_hd_init(radeon_info &info)
 	// First we try an active bios read
 	status_t biosStatus = radeon_hd_getbios(info);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// The disabled-ROM reads below write R600_BUS_CNTL, the AVIVO VGA
+	// controls and R600_ROM_CNTL, which land in the DCN block or in holes
+	// on a DCN chip. Linux soc15_read_disabled_bios() returns false there.
+	if (biosStatus != B_OK && radeon_hd_uses_dcn(info.chipsetID)) {
+		ERROR("%s: R5 radeon_hd: no AtomBIOS from VFCT or PCI ROM;"
+			" disabled-ROM read skipped on DCN\n", __func__);
+	} else
+// SPDX-SnippetEnd
 	if (biosStatus != B_OK) {
 		// If the active read fails, we try a disabled read
 		if (info.chipsetID >= RADEON_CAICOS)
@@ -1211,8 +1248,18 @@ radeon_hd_init(radeon_info &info)
 	TRACE("card(%" B_PRId32 "): %s completed successfully!\n",
 		info.id, __func__);
 
-	TRACE("card(%" B_PRId32 "): GPU thermal status: %" B_PRId32 "C\n",
-		info.id, radeon_thermal_query(info) / 1000);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	int32 gpuTemp = radeon_thermal_query(info);
+	if (gpuTemp == -1) {
+		TRACE("card(%" B_PRId32 "): GPU thermal status: unknown\n",
+			info.id);
+	} else {
+		TRACE("card(%" B_PRId32 "): GPU thermal status: %" B_PRId32 "C\n",
+			info.id, gpuTemp / 1000);
+	}
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
