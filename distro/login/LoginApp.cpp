@@ -750,10 +750,7 @@ LoginApp::TryLogin(BMessage* message)
 					_EnableDesktopJobs();
 					_WaitGoneFor("application/x-vnd.Be-TRAK", targetUid);
 					_WaitGoneFor("application/x-vnd.Be-TSKB", targetUid);
-					// Per-session notification server on this person's desktop.
 					bigtime_t tShell = system_time();
-					_LaunchSessionAppFor(login,
-						"/system/servers/notification_server");
 					status = _LaunchSessionAppFor(login, "/system/Tracker");
 					if (status == B_OK) {
 						status = _LaunchSessionAppFor(login,
@@ -816,6 +813,14 @@ LoginApp::TryLogin(BMessage* message)
 					r5_session_log("sign-in done: %s", strerror(status));
 				}
 				if (status == B_OK) {
+					// Per-session notification server on this person's
+					// desktop, once that desktop is shown: started before the
+					// switch (first, ahead of Tracker), its window was never
+					// composed and the person saw none of their
+					// notifications (QEMU, 29 Nov 2026; started again later
+					// it showed them).
+					_LaunchSessionAppFor(login,
+						"/system/servers/notification_server");
 					atomic_set(&fActiveUid, (int32)targetUid);
 					_SetActiveAudioUid(targetUid);
 					_NotifySessionVisible(targetUid, true);
