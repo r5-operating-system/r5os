@@ -5,39 +5,45 @@
 # The notification looks in QEMU (R5 and Classic), the guest side.
 # scripts/qemu-notifications.py plants this as /boot/home/ntest with the
 # settings files in /boot/home/nset/ and starts it from the UserBootscript.
-# It sends notifications with Haiku's notify, switches the settings file,
-# the theme and the effects, and says on the serial port what the host
-# should do: "shot NAME", "burst NAME COUNT", "click X Y", "frame L T R B".
+# It sends notifications with Haiku's notify, writes the settings file as
+# the signed-in person (Settings does the same), switches the theme and the
+# effects, and says on the serial port what the host should do:
+# "shot NAME [BASE]" (a screendump; with BASE, where the card is, found by
+# the pixels against the shot BASE), "burst NAME COUNT" (frames every 40
+# ms), "clickcard BASE X Y" (a click in the card found against BASE: X and Y
+# from its left and top, negative from its right and bottom).
 
 T=r5-effects-test
-N=application/x-vnd.Haiku-notification_server
 out=/boot/home/ntests
-set_file=/boot/home/config/settings/system/notifications
+set_dir=/boot/home/config/settings/system
+set_file=$set_dir/notifications
 mkdir -p "$out"
 say() { echo "ntest: $*" > /dev/dprintf 2> /dev/null; }
-shot() { sleep "${2:-3}"; say "shot $1"; sleep 2; }
+shot() { sleep "${3:-3}"; say "shot $1 $2"; sleep 2; }
 note() { echo "$*" >> "$out/notes.txt"; }
-theme() { $T theme "$@" >> "$out/notes.txt" 2>&1; sleep 4; }
-use() { cp /boot/home/nset/$1 "$set_file"; sleep 2; note "settings $1"; }
-frame() {
-	# the notification window's frame, to the host and the notes
-	f=$(hey -s $N get Frame of Window 0 2>/dev/null | grep -o 'BRect(.*)')
-	note "frame $1 $f"
-	set -- $(echo "$f" | tr -d 'BRect(),' )
-	L=${1%.*}; TOP=${2%.*}; R=${3%.*}; B=${4%.*}
-	say "frame $L $TOP $R $B"
+theme() { $T theme "$@" >> "$out/notes.txt" 2>&1; sleep 5; }
+use() {
+	# a new file, as the Settings page writes it (write, then rename)
+	cp /boot/home/nset/$1 "$set_file.tmp" && mv "$set_file.tmp" "$set_file"
+	note "settings $1: $?"
+	sleep 2
+}
+send() {
+	# send GROUP TYPE TITLE TEXT [more notify options]
+	g=$1; t=$2; ti=$3; tx=$4; shift 4
+	notify --group "$g" --type "$t" --title "$ti" "$@" "$tx" \
+		> /dev/null 2>&1
 }
 four() {
-	# the four types in two groups (timeout 25 s)
-	notify --group Mail --type information --title "New message" \
-		--timeout 25 "Lunch at twelve? The usual place." > /dev/null 2>&1
-	notify --group Mail --type important --title "Meeting moved" \
-		--timeout 25 "The review starts at 15:00 in room 2." > /dev/null 2>&1
-	notify --group Build --type error --title "Build failed" \
-		--timeout 25 "jam: 2 targets failed to update" > /dev/null 2>&1
-	notify --group Build --type progress --title "Copying files" \
-		--messageID copy --progress 0.42 --timeout 25 "photos.zip" \
-		> /dev/null 2>&1
+	# the four types in two groups
+	send Mail information "New message" \
+		"Lunch at twelve? The usual place." --timeout ${1:-25}
+	send Mail important "Meeting moved" \
+		"The review starts at 15:00 in room 2." --timeout ${1:-25}
+	send Build error "Build failed" "jam: 2 targets failed to update" \
+		--timeout ${1:-25}
+	send Build progress "Copying files" "photos.zip" --messageID copy \
+		--progress 0.42 --timeout ${1:-25}
 }
 
 say start
@@ -47,118 +53,108 @@ while [ $n -lt 30 ] && ! hey -s application/x-vnd.Be-TSKB get Frame of \
 	sleep 2; n=$((n + 1))
 done
 sleep 15
-note "start $(date)"
+note "start $(date) uid $(id -u)"
+ls -ld "$set_dir" >> "$out/notes.txt" 2>&1
+ls -l "$set_file" >> "$out/notes.txt" 2>&1
 $T get >> "$out/notes.txt" 2>&1
 $T theme get >> "$out/notes.txt" 2>&1
-shot base
 
-# R5 dark: the four types, two groups; the show measured by a burst
+# R5, dark: no settings file yet (R5 is the default). The show, measured
+# by a burst from the moment notify starts.
 theme R5 dark
-use r5-lr
 shot base-dark
-say "burst open 14"
-notify --group Mail --type information --title "New message" \
-	--timeout 25 "Lunch at twelve? The usual place." > /dev/null 2>&1
+say "burst open 40"
+send Mail information "New message" "Lunch at twelve? The usual place." \
+	--timeout 40
 sleep 4
-notify --group Mail --type important --title "Meeting moved" \
-	--timeout 25 "The review starts at 15:00 in room 2." > /dev/null 2>&1
-notify --group Build --type error --title "Build failed" \
-	--timeout 25 "jam: 2 targets failed to update" > /dev/null 2>&1
-notify --group Build --type progress --title "Copying files" \
-	--messageID copy --progress 0.42 --timeout 25 "photos.zip" \
-	> /dev/null 2>&1
-shot r5-dark-types 4
-frame r5-dark-types
+shot r5-dark-one base-dark
+send Mail important "Meeting moved" "The review starts at 15:00 in room 2." \
+	--timeout 40
+send Build error "Build failed" "jam: 2 targets failed to update" \
+	--timeout 40
+send Build progress "Copying files" "photos.zip" --messageID copy \
+	--progress 0.42 --timeout 40
+shot r5-dark-types base-dark 4
 
 # progress through MessageID, in place
-notify --group Build --type progress --title "Copying files" \
-	--messageID copy --progress 0.87 --timeout 25 "photos.zip" \
-	> /dev/null 2>&1
-shot r5-dark-progress-87 2
-frame r5-dark-progress
+send Build progress "Copying files" "photos.zip" --messageID copy \
+	--progress 0.87 --timeout 40
+shot r5-dark-progress-87 base-dark 2
 
 # collapse the first group (Mail) with its chevron, open it again, then
-# close it with its × (the window moves when it changes height)
-say "click $((R - 36)) $((TOP + 15))"
-shot r5-dark-collapsed 2
-frame r5-dark-collapsed
-say "click $((R - 36)) $((TOP + 15))"
-sleep 3
-frame r5-dark-expanded
-say "click $((R - 16)) $((TOP + 15))"
-say "burst close 10"
-shot r5-dark-group-closed 3
-frame r5-dark-closed
-sleep 27
+# close it with its x (the second group stays: it fades and closes up)
+say "clickcard base-dark -36 15"
+shot r5-dark-collapsed base-dark 2
+say "clickcard base-dark -36 15"
+sleep 2
+shot r5-dark-expanded base-dark 1
+say "clickcard base-dark -16 15"
+say "burst close 20"
+shot r5-dark-group-closed base-dark 2
+sleep 35
 
 # a click starts OnClickApp (StyledEdit)
-notify --group Click --type information --title "Open the editor" \
-	--onClickApp application/x-vnd.Haiku-StyledEdit --timeout 25 \
-	"Click this notification" > /dev/null 2>&1
+send Click information "Open the editor" "Click this notification" \
+	--onClickApp application/x-vnd.Haiku-StyledEdit --timeout 25
 sleep 3
-frame click
-say "click $(( (L + R) / 2 )) $(( B - 20 ))"
-sleep 5
+say "clickcard base-dark 150 -16"
+sleep 6
 if hey -s application/x-vnd.Haiku-StyledEdit get Name of Window 0 \
 		> /dev/null 2>&1; then
 	note "click: StyledEdit runs"
 else
 	note "click: StyledEdit does not run"
 fi
-shot r5-dark-clicked 1
+shot r5-dark-clicked base-dark 1
 hey -s application/x-vnd.Haiku-StyledEdit quit > /dev/null 2>&1
-sleep 2
+sleep 25
 
-# the positions
-for p in ll ur ul deskbar; do
+# the positions (the file now exists: the server watches it)
+for p in ll ur ul deskbar lr; do
 	use r5-$p
-	notify --group Place --type information --title "Position $p" \
-		--timeout 8 "Where the notification sits" > /dev/null 2>&1
-	shot r5-dark-pos-$p 3
-	frame pos-$p
-	sleep 7
+	send Place information "Position $p" "Where the notification sits" \
+		--timeout 6
+	shot r5-dark-pos-$p base-dark 3
+	sleep 6
 done
-use r5-lr
 
 # glass off, shadow off (the same card, opaque; no shadow)
 $T frosted off >> "$out/notes.txt" 2>&1; sleep 3
-four
-shot r5-dark-glass-off 4
+four 30
+shot r5-dark-glass-off base-dark 4
 $T shadow off >> "$out/notes.txt" 2>&1; sleep 3
-shot r5-dark-shadow-off 3
+shot r5-dark-shadow-off base-dark 3
 $T frosted on >> "$out/notes.txt" 2>&1
 $T shadow on >> "$out/notes.txt" 2>&1
 sleep 3
-shot r5-dark-effects-back 2
-sleep 27
+shot r5-dark-effects-back base-dark 2
+sleep 30
 
-# the themes: R5 light, R5 Modern dark and light (round corners); the
-# switch with a notification open
-four
-shot r5-dark-before-theme 4
+# the themes while notifications are open: R5 light, R5 Modern dark and
+# light (round corners)
+four 60
+shot r5-dark-before-theme base-dark 4
 theme R5 light
-shot r5-light 2
+shot r5-light base-dark 2
 theme "R5 Modern" dark
-shot modern-dark 2
+shot modern-dark base-dark 2
 theme "R5 Modern" light
-shot modern-light 2
-sleep 27
+shot modern-light base-dark 2
+sleep 50
 
-# Classic: Haiku's look, R5 light (the theme of a new system)
+# Classic: Haiku's look, in R5 light (the theme of a new system)
 theme R5 light
+shot base-light
 use classic-lr
-shot base-classic
-four
-shot classic-types 4
-frame classic
-notify --group Build --type progress --title "Copying files" \
-	--messageID copy --progress 0.87 --timeout 25 "photos.zip" \
-	> /dev/null 2>&1
-shot classic-progress-87 2
+four 40
+shot classic-types base-light 4
+send Build progress "Copying files" "photos.zip" --messageID copy \
+	--progress 0.87 --timeout 40
+shot classic-progress-87 base-light 2
 # back to R5 while they are open: the style changes at once
 use r5-lr
-shot r5-light-from-classic 3
-sleep 27
+shot r5-light-from-classic base-light 3
+sleep 40
 
 $T get >> "$out/notes.txt" 2>&1
 $T theme get >> "$out/notes.txt" 2>&1

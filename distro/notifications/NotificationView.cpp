@@ -648,18 +648,6 @@ NotificationView::_CalculateSize()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-void
-NotificationView::FrameResized(float width, float height)
-{
-	BView::FrameResized(width, height);
-	// a new width wraps the text again (Haiku sets it at attach only)
-	if (fabsf(width + 1 - fLastWidth) >= 1 && Parent() != NULL) {
-		SetText(width + 1);
-		Invalidate();
-	}
-}
-
-
 const char*
 NotificationView::SourceSignature() const
 {

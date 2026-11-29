@@ -82,6 +82,7 @@ private:
 			// The look (29 Nov 2026): R5 or Classic, the theme, the effects
 			void					_ApplyStyle();
 			void					_SetTransition(uint32 position);
+			void					_CheckLook();
 // SPDX-SnippetEnd
 
 			appview_t				fAppViews;
@@ -104,6 +105,12 @@ private:
 			int32					fTransitionEdge;
 			BGroupView*				fCard;
 			BMessageRunner*			fTimeRunner;
+			BMessageRunner*			fLookRunner;
+			BString					fLookPath;
+			rgb_color				fLookPanel;
+			rgb_color				fLookAccent;
+			uint32					fLookEffects;
+			bool					fLookActive;
 // SPDX-SnippetEnd
 };
 

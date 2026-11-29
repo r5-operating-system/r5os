@@ -64,8 +64,6 @@ public:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	virtual	void				FrameResized(float width, float height);
-
 			const char*			SourceSignature() const;
 			bigtime_t			Timeout() const { return fTimeout; }
 			// Gives the notification to the caller (an in-place update).

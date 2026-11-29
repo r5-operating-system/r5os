@@ -38,7 +38,9 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <GroupView.h>
+#include <InterfacePrivate.h>
 #include <MessageRunner.h>
+#include <syslog.h>
 #include <Themes.h>
 #include <WindowEffects.h>
 // SPDX-SnippetEnd
@@ -55,6 +57,8 @@
 static const uint32 kTimeTick = 'r5tt';
 // Draw the look again (the theme, the colours, the effects)
 static const uint32 kRestyle = 'r5st';
+// Has the theme or have the effects changed?
+static const uint32 kLookTick = 'r5lk';
 
 
 /*!	The card that holds the groups. In the R5 look it draws the line round
@@ -153,7 +157,10 @@ NotificationWindow::NotificationWindow()
 	fStyleApplied(false),
 	fTransitionEdge(-1),
 	fCard(NULL),
-	fTimeRunner(NULL)
+	fTimeRunner(NULL),
+	fLookRunner(NULL),
+	fLookEffects(0),
+	fLookActive(false)
 // SPDX-SnippetEnd
 {
 	status_t result = find_directory(B_USER_CACHE_DIRECTORY, &fCachePath);
@@ -183,6 +190,12 @@ NotificationWindow::NotificationWindow()
 	_ApplyStyle();
 	BMessage tick(kTimeTick);
 	fTimeRunner = new BMessageRunner(BMessenger(this), &tick, 30000000);
+	// The theme and the effects, checked twice a second while a
+	// notification shows: a theme sends B_THEME_CHANGED before app_server
+	// has applied its colours, and a control look is loaded on
+	// B_COLORS_UPDATED with "r5:control_look" only (QEMU, 29 Nov 2026)
+	BMessage look(kLookTick);
+	fLookRunner = new BMessageRunner(BMessenger(this), &look, 500000);
 // SPDX-SnippetEnd
 
 	// Start the message loop
@@ -201,6 +214,7 @@ NotificationWindow::~NotificationWindow()
 		fAdminPort = -1;
 	}
 	delete fTimeRunner;
+	delete fLookRunner;
 // SPDX-SnippetEnd
 	appfilter_t::iterator aIt;
 	for (aIt = fAppFilters.begin(); aIt != fAppFilters.end(); aIt++)
@@ -304,6 +318,10 @@ NotificationWindow::MessageReceived(BMessage* message)
 		case BAppearanceKit::B_THEME_CHANGED:
 		case BAppearanceKit::B_WINDOW_EFFECTS_CHANGED:
 			_ApplyStyle();
+			break;
+		case kLookTick:
+			if (!IsHidden())
+				_CheckLook();
 			break;
 		case kTimeTick:
 		{
@@ -595,6 +613,12 @@ NotificationWindow::SetPosition()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+	static uint32 sLoggedPosition = 0xffffffff;
+	if (position != sLoggedPosition) {
+		sLoggedPosition = position;
+		syslog(LOG_INFO, "notification_server: position %#" B_PRIx32
+			" at %.0f,%.0f", position, location.x, location.y);
+	}
 	_SetTransition(position);
 // SPDX-SnippetEnd
 }
@@ -759,10 +783,45 @@ NotificationWindow::_LoadDisplaySettings(BMessage& settings)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 void
+NotificationWindow::_CheckLook()
+{
+	BString path;
+	BPrivate::get_control_look(path);
+	if (path != fLookPath) {
+		// R5's BWindow loads the look app_server names on this message,
+		// then the window draws the style again (B_COLORS_UPDATED below)
+		fLookPath = path;
+		BMessage reload(B_COLORS_UPDATED);
+		reload.AddInt64("r5:control_look", system_time());
+		PostMessage(&reload);
+		return;
+	}
+	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
+	rgb_color accent = ui_color(B_CONTROL_HIGHLIGHT_COLOR);
+	uint32 effects = BAppearanceKit::window_effects();
+	bool active = BAppearanceKit::window_effects_active();
+	if (panel != fLookPanel || accent != fLookAccent
+		|| effects != fLookEffects || active != fLookActive) {
+		_ApplyStyle();
+	}
+}
+
+
+void
 NotificationWindow::_ApplyStyle()
 {
 	update_notification_look(fStyle);
 	fStyleApplied = true;
+	BPrivate::get_control_look(fLookPath);
+	fLookPanel = ui_color(B_PANEL_BACKGROUND_COLOR);
+	fLookAccent = ui_color(B_CONTROL_HIGHLIGHT_COLOR);
+	fLookEffects = BAppearanceKit::window_effects();
+	fLookActive = BAppearanceKit::window_effects_active();
+	const NotificationLook& look = notification_look();
+	syslog(LOG_INFO, "notification_server: style %s, %s, glass %d, "
+		"animations %d, corners %.0f", look.IsR5() ? "R5" : "Classic",
+		look.dark ? "dark" : "light", look.glass, look.animate,
+		look.cardRadius);
 	style_notification_window(this);
 	style_notification_view(fCard);
 	appview_t::iterator it;

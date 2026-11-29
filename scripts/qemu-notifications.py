@@ -164,17 +164,35 @@ def to_png(ppm):
         return ppm
 
 
-def changed(base, shot, box):
-    """How many pixels in box differ from base by more than 24."""
+def card_box(base, shot, threshold=40):
+    """Where the card is: the rows and columns with more than 20 pixels
+    that differ from base by more than threshold (the pointer and the
+    clock change fewer), or None."""
     try:
         from PIL import Image, ImageChops
-        a = Image.open(base).convert("RGB").crop(box)
-        b = Image.open(shot).convert("RGB").crop(box)
+        a = Image.open(base).convert("RGB")
+        b = Image.open(shot).convert("RGB")
         diff = ImageChops.difference(a, b).convert("L")
-        return sum(1 for v in diff.getdata() if v > 24)
+        w, h = diff.size
+        data = diff.load()
+        cols = [0] * w
+        rows = [0] * h
+        for y in range(h):
+            for x in range(w):
+                # the Deskbar in the upper right changes with the theme
+                if x > w - 250 and y < 125:
+                    continue
+                if data[x, y] > threshold:
+                    cols[x] += 1
+                    rows[y] += 1
+        xs = [x for x in range(w) if cols[x] > 20]
+        ys = [y for y in range(h) if rows[y] > 20]
+        if not xs or not ys:
+            return None
+        return (xs[0], ys[0], xs[-1], ys[-1])
     except Exception as error:
         print("compare:", error)
-        return -1
+        return None
 
 
 def main():
@@ -225,12 +243,11 @@ def main():
         drivers + "/kernel": "kernel",
         boot + "/UserBootscript": "UserBootscript",
         "myfs/home/ntest": "ntest",
-        "myfs/home/config/settings/system/notifications": "r5-lr",
     }
     for name in sets:
         planted["myfs/home/nset/" + name] = name
     commands = ["mkdir myfs/home/config/settings/kernel", "mkdir " + drivers,
-                "mkdir " + boot, "mkdir myfs/home/config/settings/system",
+                "mkdir " + boot,
                 "mkdir myfs/home/nset"]
     for target, name in planted.items():
         commands += ["rm " + target, "cp :%s/%s %s" % (stage, name, target)]
@@ -257,6 +274,7 @@ def main():
         % qmp_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     result = 1
     shots = {}
+    boxes = {}
     frames = {}
     try:
         time.sleep(1)
@@ -289,8 +307,12 @@ def main():
                     ppm = os.path.join(out, words[1] + ".ppm")
                     qmp.dump(ppm)
                     shots[words[1]] = to_png(ppm)
+                    if len(words) >= 3 and words[2] in shots:
+                        box = card_box(shots[words[2]], shots[words[1]])
+                        boxes[words[1]] = box
+                        print("card %-26s %s" % (words[1], box))
                 elif kind == "burst" and len(words) >= 3:
-                    # frames as fast as QMP gives them, with their times
+                    # a frame every 40 ms, with its time
                     start = time.time()
                     with open(os.path.join(out, "burst-%s.txt" % words[1]),
                               "w") as notes:
@@ -300,10 +322,22 @@ def main():
                             qmp.dump(ppm, wait=0.0)
                             notes.write("%02d %.0f ms\n"
                                         % (i, (time.time() - start) * 1000))
-                elif kind == "frame" and len(words) >= 5:
-                    frames[len(frames)] = [int(float(v)) for v in words[1:5]]
-                elif kind == "click" and len(words) >= 3:
-                    qmp.click(float(words[1]), float(words[2]))
+                            time.sleep(max(0.0, start + (i + 1) * 0.04
+                                           - time.time()))
+                elif kind == "clickcard" and len(words) >= 4:
+                    ppm = os.path.join(out, "click.ppm")
+                    qmp.dump(ppm)
+                    now = to_png(ppm)
+                    box = card_box(shots.get(words[1], now), now, 60) \
+                        if words[1] in shots else None
+                    if box is None:
+                        print("clickcard: no card")
+                        continue
+                    dx, dy = float(words[2]), float(words[3])
+                    x = box[2] + dx if dx < 0 else box[0] + dx
+                    y = box[3] + dy if dy < 0 else box[1] + dy
+                    print("clickcard %s at %.0f %.0f" % (box, x, y))
+                    qmp.click(x, y)
                 elif kind == "done":
                     result = 0
                     deadline = 0
@@ -325,29 +359,27 @@ def main():
         if name.startswith("burst-") and name.endswith(".ppm"):
             to_png(os.path.join(out, name))
 
-    # pixel checks: each notification shot against the shot without one,
-    # in the corner where the card sits (the lower right unless named)
-    base = shots.get("base-dark")
-    if base is not None:
-        try:
-            from PIL import Image
-            w, h = Image.open(base).size
-        except Exception:
-            w, h = 1024, 768
-        corners = {"ll": (0, h - 200, 340, h), "ur": (w - 340, 0, w, 200),
-                   "ul": (0, 0, 340, 200)}
-        for name, path in sorted(shots.items()):
-            if name.startswith("base"):
-                continue
-            box = (w - 340, h - 200, w, h)
-            for key, corner in corners.items():
-                if name.endswith("pos-" + key):
-                    box = corner
-            if name.endswith("pos-deskbar"):
-                box = (0, 0, w, h)
-            count = changed(base, path, box)
-            print("check %-28s changed pixels %d %s" % (name, count,
-                  "ok" if count > 2000 else "LOW"))
+    # the pixel check: a card in each shot, in the right place
+    try:
+        from PIL import Image
+        w, h = Image.open(shots["base-dark"]).size
+    except Exception:
+        w, h = 1280, 800
+    for name, box in sorted(boxes.items()):
+        if box is None:
+            print("check %-26s no card FAIL" % name)
+            continue
+        left, top, right, bottom = box
+        where = ("l" if left < w / 2 else "r") + ("t" if top < h / 2 else "b")
+        want = {"pos-ll": "lb", "pos-ul": "lt", "pos-ur": "rt",
+                "pos-deskbar": "rt"}
+        expect = "rb"
+        for key, value in want.items():
+            if name.endswith(key):
+                expect = value
+        size = (right - left + 1, bottom - top + 1)
+        print("check %-26s card %s %dx%d %s" % (name, where, size[0],
+              size[1], "ok" if where == expect else "FAIL want " + expect))
 
     text = bfs(image, ["cp myfs/system/var/log/syslog :%s/syslog.txt" % out,
                        "cp myfs/home/ntest.txt :%s/ntest.txt" % out,
