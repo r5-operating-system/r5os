@@ -491,6 +491,18 @@ NotificationView::GetSupportedSuites(BMessage* msg)
 void
 NotificationView::SetText(float newMaxWidth)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// The window's width (the settings), not the group's bounds: a group
+	// that was just added to a hidden window has no width yet
+	if (newMaxWidth < 0) {
+		NotificationWindow* window
+			= dynamic_cast<NotificationWindow*>(Window());
+		if (window != NULL && window->Width() > 0)
+			newMaxWidth = floorf(window->Width());
+	}
+// SPDX-SnippetEnd
 	if (newMaxWidth < 0 && Parent())
 		newMaxWidth = Parent()->Bounds().IntegerWidth();
 	if (newMaxWidth <= 0)

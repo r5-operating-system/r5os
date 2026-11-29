@@ -386,6 +386,10 @@ NotificationWindow::_DeliverNotification(BMessage* message, bool sendReply)
 {
 	BMessage reply(B_REPLY);
 	BNotification* notification = new BNotification(message);
+	// the look checks run only while the window shows: a theme changed
+	// while it was hidden is taken before it shows again
+	if (IsHidden() && fStyleApplied)
+		_CheckLook();
 
 	if (notification->InitCheck() == B_OK) {
 		bigtime_t timeout;
@@ -844,6 +848,16 @@ NotificationWindow::_LoadDisplaySettings(BMessage& settings)
 		fWidth = kDefaultWidth * be_plain_font->Size() / 12.0f;
 	if (originalWidth != fWidth)
 		GetLayout()->SetExplicitSize(BSize(fWidth, B_SIZE_UNSET));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// a new width wraps the open notifications again
+	if (originalWidth != fWidth && fStyleApplied) {
+		appview_t::iterator it;
+		for (it = fAppViews.begin(); it != fAppViews.end(); ++it)
+			it->second->ApplyStyle();
+	}
+// SPDX-SnippetEnd
 
 	int32 position;
 	if (settings.FindInt32(kNotificationPositionName, &position) != B_OK)
