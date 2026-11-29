@@ -28,7 +28,7 @@ frame() {
 	say "frame $L $TOP $R $B"
 }
 four() {
-	# the four types in two groups (timeout 60 s)
+	# the four types in two groups (timeout 25 s)
 	notify --group Mail --type information --title "New message" \
 		--timeout 25 "Lunch at twelve? The usual place." > /dev/null 2>&1
 	notify --group Mail --type important --title "Meeting moved" \
@@ -85,8 +85,8 @@ frame r5-dark-collapsed
 say "click $((R - 36)) $((TOP + 15))"
 sleep 3
 frame r5-dark-expanded
-say "burst close 10"
 say "click $((R - 16)) $((TOP + 15))"
+say "burst close 10"
 shot r5-dark-group-closed 3
 frame r5-dark-closed
 sleep 27

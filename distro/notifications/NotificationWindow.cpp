@@ -507,6 +507,29 @@ NotificationWindow::SetPosition()
 	BPoint location(x, y);
 
 	BDeskbar deskbar;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// More than one screen (29 Nov 2026): the corners of the screen that
+	// holds the Deskbar, the main screen when none does. A screen that is
+	// not connected has an invalid frame.
+	BRect screenFrame = BScreen(B_MAIN_SCREEN_ID).Frame();
+	{
+		BRect bar = deskbar.Frame();
+		BPoint inside(floorf((bar.left + bar.right) / 2),
+			floorf((bar.top + bar.bottom) / 2));
+		BScreen screen(B_MAIN_SCREEN_ID);
+		while (screen.IsValid()) {
+			BRect frame = screen.Frame();
+			if (frame.IsValid() && frame.Contains(inside)) {
+				screenFrame = frame;
+				break;
+			}
+			if (screen.SetToNext() != B_OK)
+				break;
+		}
+	}
+// SPDX-SnippetEnd
 
 	// If notification and deskbar position are same
 	// then follow deskbar position
@@ -550,18 +573,23 @@ NotificationWindow::SetPosition()
 				break;
 		}
 		location = BPoint(x, y);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+		// the corners of screenFrame (was BScreen(), the main screen)
 	} else if (position == (B_FOLLOW_RIGHT | B_FOLLOW_BOTTOM)) {
-		location = BScreen().Frame().RightBottom();
+		location = screenFrame.RightBottom();
 		location -= BPoint(width, height);
 	} else if (position == (B_FOLLOW_LEFT | B_FOLLOW_BOTTOM)) {
-		location = BScreen().Frame().LeftBottom();
+		location = screenFrame.LeftBottom();
 		location -= BPoint(0, height);
 	} else if (position == (B_FOLLOW_RIGHT | B_FOLLOW_TOP)) {
-		location = BScreen().Frame().RightTop();
+		location = screenFrame.RightTop();
 		location -= BPoint(width, 0);
 	} else if (position == (B_FOLLOW_LEFT | B_FOLLOW_TOP)) {
-		location = BScreen().Frame().LeftTop();
+		location = screenFrame.LeftTop();
 	}
+// SPDX-SnippetEnd
 
 	MoveTo(location);
 // SPDX-SnippetBegin
