@@ -55,7 +55,7 @@ over(rgb_color base, rgb_color over, float amount)
 //!  color with  amount (0 to 1) as its alpha: a layer that is drawn
 //! with B_ALPHA_COMPOSITE over the card. On glass the compose lays it over
 //! the same glass as the card (LIBR5.md, "What glass means for the
-//! pixels"); an opaque colour hid the glass (the icon tile, 29 Nov 2026).
+//! pixels"); an opaque colour hid the glass (29 Nov 2026).
 static rgb_color
 layer(rgb_color color, float amount)
 {
@@ -137,8 +137,6 @@ update_notification_look(int32 style)
 		look.header = hex(0xb9bcc4);
 		look.title = hex(0xf3f3f1);
 		look.content = hex(0xc9ccd3);
-		look.tile = layer(white, 0.08f);
-		look.errorTile = layer(hex(0xff6b6b), 0.25f);
 		look.important = ownAccent ? hex(0x6aa6ff) : over(accent, white,
 			0.30f);
 		look.error = hex(0xff6b6b);
@@ -152,8 +150,6 @@ update_notification_look(int32 style)
 		look.header = hex(0x5c6170);
 		look.title = hex(0x15171c);
 		look.content = hex(0x3d424d);
-		look.tile = layer(black, 0.06f);
-		look.errorTile = layer(ui_color(B_FAILURE_COLOR), 0.18f);
 		look.important = ownAccent ? hex(0x2f7de1) : accent;
 		look.error = ui_color(B_FAILURE_COLOR);
 		look.track = layer(black, 0.12f);

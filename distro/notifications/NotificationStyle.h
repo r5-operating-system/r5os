@@ -42,8 +42,6 @@ struct NotificationLook {
 	rgb_color		header;
 	rgb_color		title;
 	rgb_color		content;
-	rgb_color		tile;
-	rgb_color		errorTile;
 	rgb_color		important;
 	rgb_color		error;
 	rgb_color		track;

@@ -1046,13 +1046,9 @@ NotificationView::_DrawR5(BRect updateRect)
 			std::max((float)look.Size(10), fRowHeight - 1 - look.Size(12))));
 	}
 
-	// the icon tile and the real icon on it, unchanged
-	SetHighColor(faded(type == B_ERROR_NOTIFICATION ? look.errorTile
-		: look.tile, alpha));
-	if (look.tileRadius > 0)
-		FillRoundRect(fTileRect, look.tileRadius, look.tileRadius);
-	else
-		FillRect(fTileRect);
+	// the real icon, unchanged, straight on the card: no tile behind it
+	// (the owner, 29 Nov 2026: a tile of its own did not look finished,
+	// also as a see-through layer; the type line marks an error)
 	if (fBitmap != NULL) {
 		BRect icon = fBitmap->Bounds();
 		icon.OffsetTo(

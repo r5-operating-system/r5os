@@ -1,8 +1,8 @@
 R5 2026.1-dev Build 10081 - Notifications, fresh from the oven
 
-Notifications have a new look. They now arrive on a calm, dark card of frosted glass, glide in from the edge of the screen and fade away when they're done. Each one shows the app's icon on a small tile, a clear title, and how long ago it came in. Important messages get a blue line, errors a red one, and anything that's busy shows a slim progress bar with its percentage.
+Notifications have a new look. They now arrive on a calm, dark card of frosted glass, glide in from the edge of the screen and fade away when they're done. Each one shows the app's icon, a clear title, and how long ago it came in. Important messages get a blue line, errors a red one, and anything that's busy shows a slim progress bar with its percentage.
 
-They follow your theme as well. With R5 the corners are square; switch to R5 Modern and the card, the icon tile and the progress bar round off to match your windows. A light or dark theme, or a new accent colour, shows up on notifications that are already open, straight away.
+They follow your theme as well. With R5 the corners are square; switch to R5 Modern and the card and the progress bar round off to match your windows. A light or dark theme, or a new accent colour, shows up on notifications that are already open, straight away.
 
 Prefer the way it was? In Settings, under Notifications, the new Style menu lets you pick Classic, the familiar Haiku look. Everything else works just as before: groups per app that you can fold away or close, clicking a notification to open what it's about, and all the places a notification can appear.
 
