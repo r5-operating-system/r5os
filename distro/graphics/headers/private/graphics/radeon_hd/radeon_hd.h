@@ -321,6 +321,17 @@ radeon_hd_uses_dce(uint16 chipsetID)
 	return chipsetID < RADEON_RAVEN;
 }
 
+// True for a chip with a DCN display (Raven and later, GC 9.x+). The old
+// R600, Evergreen and SI register offsets (BIOS scratch, CRTC_CONTROL,
+// CONFIG_MEMSIZE, CG thermal, ROM/VGA control) land inside other IP blocks
+// there, so they must not be touched. Hainan and Topaz have no display but
+// keep their SI/VI paths, which is why this is not !radeon_hd_uses_dce().
+inline bool
+radeon_hd_uses_dcn(uint16 chipsetID)
+{
+	return chipsetID >= RADEON_RAVEN;
+}
+
 
 // Allocate bytes from the visible VRAM pool. The offset is from
 // vram_window_phys. The address is the CPU mapping of that offset.
