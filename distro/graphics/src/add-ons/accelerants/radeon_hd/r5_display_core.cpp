@@ -15,7 +15,9 @@
  *
  * Safety: a marker file is written before the start and removed after it.
  * When a start does not come back (the machine hung), the next start finds
- * the marker, skips Display Core once and keeps the firmware scanout.
+ * the marker, skips Display Core once and keeps the firmware scanout. For a
+ * test, the one-shot file radeon_hd_display_core_once turns it on for one
+ * start only (take_once_switch()).
  */
 
 #include "r5_display_core.h"
@@ -149,6 +151,36 @@ host_bios_table_revision(void* cookie, int index, uint8* frev, uint8* crev)
 // #pragma mark -
 
 
+/*
+ * A one-shot test switch: the file radeon_hd_display_core_once next to the
+ * settings turns Display Core on for one start and is removed (and the
+ * removal synced) before anything runs. A test that leaves the screens
+ * black therefore costs one start: the next one is the firmware scanout.
+ */
+static bool
+take_once_switch()
+{
+	char path[B_PATH_NAME_LENGTH];
+	if (!settings_path("radeon_hd_display_core_once", path, sizeof(path))
+		|| access(path, F_OK) != 0)
+		return false;
+	if (unlink(path) != 0)
+		return false;
+	char directory[B_PATH_NAME_LENGTH];
+	snprintf(directory, sizeof(directory), "%s", path);
+	char* slash = strrchr(directory, '/');
+	if (slash != NULL) {
+		*slash = '\0';
+		int fd = open(directory, O_RDONLY);
+		if (fd >= 0) {
+			fsync(fd);
+			close(fd);
+		}
+	}
+	return true;
+}
+
+
 static bool
 display_core_wanted()
 {
@@ -160,10 +192,15 @@ display_core_wanted()
 		sDebug = get_driver_boolean_parameter(settings, "display_core_debug",
 			false, true);
 		// M10: "gpu false" turns off every GPU path, this one too.
-		if (!get_driver_boolean_parameter(settings, "gpu", true, true))
-			wanted = false;
+		if (!get_driver_boolean_parameter(settings, "gpu", true, true)) {
+			unload_driver_settings(settings);
+			return false;
+		}
 		unload_driver_settings(settings);
 	}
+	// The one-shot switch is taken (removed) only when the GPU may be used.
+	if (take_once_switch())
+		wanted = true;
 	return wanted;
 }
 
