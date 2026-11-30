@@ -3,42 +3,17 @@ SubDir HAIKU_TOP src apps aboutsystem ;
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
-# "system" finds r5_os_version.h (headers/private/system), which
-# AboutSystem.cpp includes for the R5 version and build.
-# src/preferences/settings provides r5_pebble.inc without copying it.
-UsePrivateHeaders app interface libroot shared system ;
-SubDirHdrs $(HAIKU_TOP) src preferences settings ;
-# SPDX-SnippetEnd
-
+# About R5 is a page in Settings (#4720). AboutSystem is now a stub with the
+# old signature that opens that page (AboutStub.cpp, #4728). Its resources
+# keep the What's new and license texts the Settings pages read, and the
+# icon. AboutContent.cpp, HyperTextView.cpp and Utilities.cpp stay here for
+# the Settings pages (distro/settings/Jamfile).
 Application AboutSystem :
-	AboutSystem.cpp
-# SPDX-SnippetBegin
-# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-# SPDX-License-Identifier: MIT
-	AboutContent.cpp
-# SPDX-SnippetEnd
-	HyperTextActions.cpp
-	HyperTextView.cpp
-	Utilities.cpp
-# SPDX-SnippetBegin
-# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-# SPDX-License-Identifier: MIT
-	: [ TargetLibstdc++ ] be translation localestub libr5ui.so
-# SPDX-SnippetEnd
+	AboutStub.cpp
+	: be libr5ui.so
 	: AboutSystem.rdef
 ;
-
-DoCatalogs AboutSystem :
-	x-vnd.Haiku-About
-	:
-	AboutSystem.cpp
-# SPDX-SnippetBegin
-# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-# SPDX-License-Identifier: MIT
-	AboutContent.cpp
 # SPDX-SnippetEnd
-	Utilities.cpp
-;
 
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5OS Contributors
