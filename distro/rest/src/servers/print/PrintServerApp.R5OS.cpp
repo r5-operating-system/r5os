@@ -128,9 +128,24 @@ account_choice(uid_t uid)
 	BPath path(account->pw_dir);
 	if (path.Append("config/settings/r5-settings/printers") != B_OK)
 		return choice;
-	BFile file(path.Path(), B_READ_ONLY);
-	if (file.InitCheck() == B_OK)
-		choice.Unflatten(&file);
+	// print_server runs as root: only a small plain file of that account
+	// itself, never a link, a pipe or a device that would make it wait or
+	// read something else.
+	BEntry entry(path.Path(), false);
+	struct stat st;
+	if (entry.GetStat(&st) != B_OK || !S_ISREG(st.st_mode)
+		|| st.st_uid != uid || st.st_size <= 0 || st.st_size > 64 * 1024) {
+		return choice;
+	}
+	BFile file(&entry, B_READ_ONLY);
+	struct stat opened;
+	if (file.InitCheck() != B_OK || file.GetStat(&opened) != B_OK
+		|| opened.st_dev != st.st_dev || opened.st_ino != st.st_ino) {
+		return choice;
+	}
+	// From the file itself: a plain file ends, so a damaged one cannot make
+	// Unflatten() read past it.
+	choice.Unflatten(&file);
 	return choice;
 }
 
@@ -345,7 +360,15 @@ PrintServerApp::R5AdoptSpoolFile(BMessage* message)
 		return;
 	}
 
-	BNode node(spoolFile);
+	// The node now open is the one checked above: not swapped for a link
+	// or another file in between.
+	BNode node(&spoolEntry);
+	struct stat opened;
+	if (node.InitCheck() != B_OK || node.GetStat(&opened) != B_OK
+		|| !S_ISREG(opened.st_mode) || opened.st_dev != st.st_dev
+		|| opened.st_ino != st.st_ino) {
+		return;
+	}
 	char type[B_MIME_TYPE_LENGTH];
 	BString printer;
 	if (BNodeInfo(&node).GetType(type) != B_OK
@@ -379,6 +402,18 @@ PrintServerApp::R5AdoptSpoolFile(BMessage* message)
 	if (status != B_OK) {
 		syslog(LOG_ERR, "print_server: could not move job %s: %s\n",
 			spoolFile, strerror(status));
+		return;
+	}
+	// What arrived in the printer folder must still be that file: the
+	// owner could have put a link in its place before the move, and a
+	// link would make the driver print another file as root.
+	BEntry moved(&printerDir, target.String(), false);
+	struct stat arrived;
+	if (moved.GetStat(&arrived) != B_OK || !S_ISREG(arrived.st_mode)
+		|| arrived.st_dev != st.st_dev || arrived.st_ino != st.st_ino) {
+		syslog(LOG_NOTICE, "print_server: job %s changed while it was taken, "
+			"removed\n", spoolFile);
+		moved.Remove();
 	}
 	// "The printer I used last" is written by the person's own BPrintJob.
 }
