@@ -27,7 +27,6 @@
 
 #include <Autolock.h>
 #include <Catalog.h>
-#include <Deskbar.h>
 #include <Directory.h>
 #include <File.h>
 #include <Entry.h>
@@ -169,8 +168,6 @@ PrintServerApp::R5Start()
 
 	fR5Usb = new R5UsbPrinters;
 	fR5Usb->Start();
-
-	_R5UpdateTray();
 
 	_R5EnsureSaveAsPdf();
 }
@@ -420,7 +417,6 @@ PrintServerApp::R5AdoptSpoolFile(BMessage* message)
 		moved.Remove();
 	}
 	// "The printer I used last" is written by the person's own BPrintJob.
-	_R5UpdateTray();
 }
 
 
@@ -435,7 +431,6 @@ PrintServerApp::_R5JobDone(BMessage* message)
 
 	BString id;
 	id.SetToFormat("printer job %s %s", printer.String(), job.String());
-	_R5UpdateTray();
 
 	if (!ok) {
 		BString text(B_TRANSLATE(
@@ -493,21 +488,13 @@ PrintServerApp::_R5HandleAdmin(BMessage* request,
 			return B_OK;
 
 		case R5_PSRV_CANCEL_JOB:
-		{
-			status_t status = _R5CancelJob(request, sender, admin);
-			_R5UpdateTray();
-			return status;
-		}
+			return _R5CancelJob(request, sender, admin);
 
 		case R5_PSRV_RESTART_JOB:
 			return _R5RestartJob(request, sender, admin);
 
 		case R5_PSRV_CANCEL_ALL:
-		{
-			status_t status = _R5CancelAll(request, sender, admin, reply);
-			_R5UpdateTray();
-			return status;
-		}
+			return _R5CancelAll(request, sender, admin, reply);
 	}
 
 	// Everything below changes the printers of the whole computer.
@@ -803,44 +790,4 @@ PrintServerApp::_R5PausePrinter(const BString& name, bool paused)
 	folder.RemoveAttr(R5_PSRV_PRINTER_ATTR_PAUSED);
 	HandleSpooledJobs();
 	return B_OK;
-}
-
-
-/*!	The printer in Deskbar while there are print jobs (printer_deskbar), as
-	Windows shows its printer in the notification area. Deskbar loads that
-	small add-on, never print_server.
-*/
-void
-PrintServerApp::_R5UpdateTray()
-{
-	static const char* kTrayItem = "R5PrintingItem";
-	BDeskbar deskbar;
-	if (!deskbar.IsRunning())
-		return;
-
-	bool jobs = false;
-	BDirectory printers(printers_path().String());
-	BEntry printer;
-	while (!jobs && printers.GetNextEntry(&printer) == B_OK) {
-		BDirectory folder(&printer);
-		BEntry job;
-		while (!jobs && folder.GetNextEntry(&job) == B_OK) {
-			BNode node(&job);
-			char type[B_MIME_TYPE_LENGTH];
-			jobs = BNodeInfo(&node).GetType(type) == B_OK
-				&& strcmp(type, PSRV_SPOOL_FILETYPE) == 0;
-		}
-	}
-
-	bool shown = deskbar.HasItem(kTrayItem);
-	if (jobs && !shown) {
-		BPath path;
-		entry_ref ref;
-		if (find_directory(B_SYSTEM_SERVERS_DIRECTORY, &path) == B_OK
-			&& path.Append("printer_deskbar") == B_OK
-			&& get_ref_for_path(path.Path(), &ref) == B_OK) {
-			deskbar.AddItem(&ref);
-		}
-	} else if (!jobs && shown)
-		deskbar.RemoveItem(kTrayItem);
 }

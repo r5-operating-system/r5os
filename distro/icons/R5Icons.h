@@ -142,10 +142,7 @@ enum r5_glyph {
 	R5_GLYPH_SEARCH = 29,
 	R5_GLYPH_MASK = 30,
 	R5_GLYPH_PLUS = 31,
-	R5_GLYPH_HOME = 32,
-	// Added 30 Nov 2026 (issue #4725): a printer with a sheet, the tray
-	// symbol while there are print jobs.
-	R5_GLYPH_PRINTER = 33
+	R5_GLYPH_HOME = 32
 };
 
 // Draws the glyph inside `frame` of `view`, in `color`. The view's

@@ -655,25 +655,6 @@ glyph_paint(BView* view, r5_glyph which, BRect frame)
 			glyph_line(view, space, 18, 20, 18, 10);
 			break;
 
-		case R5_GLYPH_PRINTER:
-		{
-			// the tray's line weight, 1.6: the sheet going in at the top,
-			// the body, the sheet coming out at the bottom
-			view->SetPenSize(std::max(1.0f, space.Size(1.6f)));
-			BPoint inSheet[4] = {
-				space.Map(7, 9), space.Map(7, 3.5f), space.Map(17, 3.5f),
-				space.Map(17, 9)
-			};
-			view->StrokePolygon(inSheet, 4, false);
-			BPoint body[6] = {
-				space.Map(7, 17), space.Map(3, 17), space.Map(3, 9),
-				space.Map(21, 9), space.Map(21, 17), space.Map(17, 17)
-			};
-			view->StrokePolygon(body, 6, false);
-			glyph_box(view, space, 7, 14, 17, 20.5f);
-			break;
-		}
-
 		default:
 			break;
 	}
@@ -686,7 +667,7 @@ static BBitmap*
 glyph_render(r5_glyph which, BRect paint, BRect bounds, rgb_color color)
 {
 	// The last glyph of enum r5_glyph; update it with every new glyph.
-	if (which < R5_GLYPH_POWER || which > R5_GLYPH_PRINTER)
+	if (which < R5_GLYPH_POWER || which > R5_GLYPH_HOME)
 		return NULL;
 
 	BBitmap* bitmap = new(std::nothrow) BBitmap(bounds,
