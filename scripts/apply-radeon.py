@@ -42,7 +42,11 @@ FILES = (
     "src/add-ons/accelerants/radeon_hd/dcn21_plane_1080p60.h",
     # Round 11: pipe 0 against pipe 1 (scripts/dcn21-pipe-regs.py)
     "src/add-ons/accelerants/radeon_hd/dcn21_pipe_regs.h",
+    # Round 13: Linux's dc init of pipes 1/2 (scripts/dcn21-pipe-init-from-trace.py)
+    "src/add-ons/accelerants/radeon_hd/dcn21_pipe_init_1080p60.h",
     "src/add-ons/accelerants/radeon_hd/hooks.cpp",
+    # Round 13: the register access log hook (_read32/_write32)
+    "src/add-ons/accelerants/radeon_hd/accelerant.h",
     "src/add-ons/accelerants/radeon_hd/bios.cpp",
     "src/add-ons/accelerants/radeon_hd/gfx9_compute.s",
     "src/add-ons/accelerants/radeon_hd/gfx9_compute_shader.h",

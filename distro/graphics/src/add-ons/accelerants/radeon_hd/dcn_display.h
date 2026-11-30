@@ -112,6 +112,10 @@ void dcn_unlock();
 void dcn_settle_rearm();
 // Round 12: the boot test's report, kept across a hang (the whole file is
 // rewritten and fsynced at every line; the next start prints it).
+// Round 13: the register access log (accelerant.h, dcn_display.cpp).
+void dcn_access_log_start();
+void dcn_access_log_flush();
+void dcn_access_log_stop(const char* why);
 void dcn_report_reset();
 void dcn_report(const char* format, ...)
 	__attribute__((format(printf, 1, 2)));

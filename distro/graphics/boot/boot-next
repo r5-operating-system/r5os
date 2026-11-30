@@ -851,6 +851,132 @@ if [ "$1" = dcn12 ] || { [ -z "$1" ] && [ -f "$file" ] \
 	exit 0
 fi
 
+# Display round 13 stick plan (docs/DISPLAY-DCN.md, round 13). HDMI monitor
+# on HDMI-A-1 at every start. Boot 0 runs with defaults. "boot-next dcn13"
+# saves boot 0 and then runs 3 opt-in boots, all along stick 68's boot 4
+# path (app_server starts the HDMI head; no boot test, no 5 s wait). Each
+# leaves its read-back in the report (radeon_hd_dcn_report), synced:
+#   boot 1: multi_screen: the desktop on HDMI, Linux's SMU sequence and
+#           pipe init; the register access log for the Linux diff
+#   boot 2: + the HDMI plane fetches the panel's frame buffer (mirror)
+#   boot 3: + no DCHVM init
+#   boot 4: the boot test once more, with the access log (squares, flash,
+#           verdict), last: stick
+#           68 froze seconds after the desktop came up; the synced report
+#           and its heartbeat keep the verdict and the time of the freeze
+# Then the settings file is removed. Saved in ~/dcn13/boot<n>.txt.
+if [ "$1" = dcn13 ] || { [ -z "$1" ] && [ -f "$file" ] \
+		&& grep -q '^dcn_r13_boot' "$file"; }; then
+	d10=$home/dcn13
+	mkdir -p "$d10" "$(dirname "$file")"
+	if [ "$1" = dcn13 ]; then
+		cur=0
+		next=1
+	else
+		cur=$(sed -n 's/^dcn_r13_boot[[:space:]]*\([1234]\).*/\1/p' \
+			"$file" | head -n 1)
+		case $cur in
+		1) next=2 ;;
+		2) next=3 ;;
+		3) next=4 ;;
+		4) next=done ;;
+		*)
+			echo "FAIL dcn13: unknown boot '$cur' in $file"
+			exit 1
+			;;
+		esac
+	fi
+	grep -E 'R5 dcn bisect|radeon_hd: dcn|CONFIG_MEMSIZE|last start step|GFX9 scratch|PSP first-pass|PSP green_sardine_dmcub|PSP DMUB|app_server: (multi_screen|screen)|last report' \
+		"${R5_SYSLOG:-/var/log/syslog}" > "$d10/boot$cur.txt" 2>/dev/null
+	# The boot test's report (written at every line, survives a hang),
+	# next to the crash marker: system settings, else user settings.
+	for rdir in "${sysfile%/kernel/drivers/radeon_hd}" \
+			"${file%/kernel/drivers/radeon_hd}"; do
+		for rf in "$rdir/radeon_hd_dcn_report" \
+				"$rdir/radeon_hd_dcn_report.prev"; do
+			if [ -f "$rf" ]; then
+				echo "--- $rf" >> "$d10/boot$cur.txt"
+				cat "$rf" >> "$d10/boot$cur.txt"
+			fi
+		done
+		# Round 13: the register access log (dcn_access_log), for
+		# scripts/dcn21-diff-linux.py.
+		# Only for a boot that wrote it (an older file stays on the disk).
+		if [ -f "$rdir/radeon_hd_dcn_access" ] 				&& grep -q '^dcn_access_log true' "$file" 2>/dev/null; then
+			cp "$rdir/radeon_hd_dcn_access" "$d10/boot$cur-access.txt"
+		fi
+	done
+	echo "boot-next: saved $(wc -l < "$d10/boot$cur.txt") lines in" \
+		"$d10/boot$cur.txt"
+	rm -f "$file"
+	label=
+	case $next in
+	1)
+		label="the desktop on HDMI (Linux's SMU sequence, read-back)"
+		{
+			echo "multi_screen true"
+			echo "dcn_access_log true"
+			echo "dcn_r13_boot 1"
+		} > "$file"
+		;;
+	2)
+		label="the desktop, the HDMI plane fetching the panel's frame buffer"
+		{
+			echo "multi_screen true"
+			echo "dcn_plane_mirror_panel true"
+			echo "dcn_r13_boot 2"
+		} > "$file"
+		;;
+	3)
+		label="the desktop without the DCHVM init"
+		{
+			echo "multi_screen true"
+			echo "dcn_dchvm false"
+			echo "dcn_r13_boot 3"
+		} > "$file"
+		;;
+	4)
+		label="the boot test once more (may freeze; the report keeps it)"
+		{
+			echo "dcn_hdmi_modeset true"
+			echo "dcn_hdmi_plane true"
+			echo "dcn_access_log true"
+			echo "dcn_r13_boot 4"
+		} > "$file"
+		;;
+	done)
+		if [ -f "$file" ]; then
+			echo "FAIL dcn13: $file is still there"
+			exit 1
+		fi
+		;;
+	esac
+	echo "$next" > "$d10/next"
+	if [ -n "$label" ]; then
+		echo "boot-next: next boot is dcn13 boot $next ($label)"
+	else
+		echo "boot-next: dcn13 done, settings file removed"
+	fi
+	echo "boot-next: settings file $file"
+	if [ "${BOOT_NEXT_YES:-1}" = 0 ] || [ "$next" = done ]; then
+		echo PASS
+		exit 0
+	fi
+	printf 'boot-next: restart? [y] '
+	read ans
+	if [ "$ans" != y ]; then
+		echo "FAIL not restarted (the settings are written)"
+		exit 1
+	fi
+	echo PASS
+	sync
+	if ! shutdown -r; then
+		echo "FAIL shutdown -r did not start"
+		exit 1
+	fi
+	exit 0
+fi
+
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT

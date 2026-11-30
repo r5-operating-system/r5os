@@ -8,6 +8,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-11-30 - Display: round 13, Linux's SMU clock sequence, the blend read-back, records that reach the disk
+
+- Stick 68: boots 1 to 3 (boot test) hung after the test's sequence; boot 4 (`multi_screen`) black, no hang. Review of `generated/hdmi-research/FINDINGS.md`, every claim checked.
+- Records: BFS `fsync()` writes the file's data only (`bfs_fsync` → `Inode::Sync` → `file_cache_sync`); size, blocks and the drive cache wait for a journal flush or `sync()`. So the marker, step log and report could stop too early after a power-off. Now `sync()` after every record write.
+- Clocks: DENTIST `0x141f1414` is already 720 MHz (DID 0x14), which R5 asks for; not a fault. Linux's whole VBIOS SMU sequence is now sent (adds EnableTmdp48MHzRefclkPwrDown, PHY voltage 270, UpdatePmeRestore before the plane, deep sleep 10 after; display count 1 instead of 2), with each message's actual value and DENTIST in the report. DISPCLK/DPPCLK 720 MHz stays deliberate.
+- Read-back after the replay and 1 s later on app_server's start: MPCC tree of pipes 1/2, `MPC_OUT1_MUX`, DENTIST, HOSTVM arbiter, HUBP 0 to 2. The panel mirror also works on app_server's start.
+- Freeze (owner: stick 68 boots 1 to 3 reached the desktop, then the mouse froze): only with the boot test's extras; a synced heartbeat every 2 s for 60 s after each head start now records when and in which DCN state.
+- Machine comparison with Linux: a register access log (`dcn_access_log true`, mmiotrace format, synced at every step) and `scripts/dcn21-diff-linux.py` (missing, extra, value, order, SMU messages, each expected one with its reason). Dry run of the plane phase (QEMU has no DCN; modelled from the code): 49 open differences in round 12, 1 in round 13 (an artefact of the model). Found and fixed: Linux's dc init of pipes 1 and 2 (113 writes: power up, MPC reset, blank, clocks off, power gate, DTO, watermarks; `dcn21_pipe_init_1080p60.h` from the new `scripts/dcn21-pipe-init-from-trace.py`), and the rest of the SMU sequence (IsPeriodicRetrainingDisabled, display count 1, then 0 and 1).
+- `boot-next dcn13`: three `multi_screen` boots (as is with the access log, panel mirror, no DCHVM init), then the boot test once more with the access log, last.
+- Reviews: @REVIEWS@
+- Tested: @TESTED@
+- Limits: not run on the 5625U. The `sync()` per record adds seconds to a head start on a USB stick.
+
 ## 2026-11-30 - Display: round 12, the boot test keeps its answer, a failed plane is switched off, the plane questions on one stick
 
 - Stick 67 (5625U): only the boot test hung, after it had run to `PLANE BLACK` (the owner saw squares, magenta, black, squares); the app_server starts (cable in at boot, unplug, plug in) did not hang. The test's lines were lost: the syslog tail and the step log's last appends did not survive the power-off; the marker did.

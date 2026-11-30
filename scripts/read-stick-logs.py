@@ -84,6 +84,14 @@ WANTED = (
     ("home/dcn12/boot2.txt", "dcn12-boot2.txt"),
     ("home/dcn12/boot3.txt", "dcn12-boot3.txt"),
     ("home/dcn12/boot4.txt", "dcn12-boot4.txt"),
+    ("home/dcn13/boot0.txt", "dcn13-boot0.txt"),
+    ("home/dcn13/boot1.txt", "dcn13-boot1.txt"),
+    ("home/dcn13/boot2.txt", "dcn13-boot2.txt"),
+    ("home/dcn13/boot3.txt", "dcn13-boot3.txt"),
+    ("home/dcn13/boot4.txt", "dcn13-boot4.txt"),
+    ("home/dcn13/boot1-access.txt", "dcn13-boot1-access.txt"),
+    ("home/dcn13/boot4-access.txt", "dcn13-boot4-access.txt"),
+    ("system/settings/radeon_hd_dcn_access", "radeon_hd_dcn_access"),
 )
 
 

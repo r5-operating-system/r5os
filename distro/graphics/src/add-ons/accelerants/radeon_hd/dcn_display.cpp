@@ -24,6 +24,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdarg.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -77,6 +78,10 @@ static char sStepPath[B_PATH_NAME_LENGTH];
 static char sReportPath[B_PATH_NAME_LENGTH];
 	// round 12: the boot test's report, next to the marker (dcn_report())
 static char sReport[24576];
+// Round 13: the access log (defined further down).
+void dcn_access_log_start();
+void dcn_access_log_flush();
+void dcn_access_log_stop(const char* why);
 static size_t sReportLength;
 static bool sReportFull;
 // SPDX-SnippetEnd
@@ -230,6 +235,14 @@ dcn_marker_write(const char* text)
 	// The marker must be on the disk before the step runs.
 	ok = fsync(fd) == 0 && ok;
 	close(fd);
+	// Round 13: fsync() alone is not enough. BFS's fsync is
+	// Inode::Sync(), file_cache_sync(): the file's data only. The new size
+	// and blocks of a truncated or appended file stay in the BFS journal,
+	// and the USB stick's own cache is not flushed, until the next journal
+	// flush. sync() commits the journal of every volume and sends
+	// B_FLUSH_DRIVE_CACHE (vfs.cpp, Journal.cpp). Without it, stick 67 and
+	// 68 kept older steps and reports after a hang.
+	sync();
 	return ok;
 }
 
@@ -332,6 +345,8 @@ void
 dcn_marker_clear()
 {
 	unlink(sMarkerPath);
+	// Round 13: a removed marker must stay removed after a power-off too.
+	sync();
 }
 
 
@@ -350,10 +365,8 @@ dcn_step(const char* step)
 	char name[32];
 	// The marker reads at most 31 characters of the step name.
 	snprintf(name, sizeof(name), "head-%02" B_PRId32 "-%s", sStepCount, step);
-	char text[96];
-	snprintf(text, sizeof(text), "armed %s %llu\n", name,
-		(unsigned long long)sSettingsGeneration);
-	dcn_marker_write(text);
+	// Round 13: the step line first, then the marker; the marker's sync()
+	// puts both on the disk before the step runs.
 	if (sStepPath[0] != 0) {
 		int fd = open(sStepPath, O_WRONLY | O_CREAT | O_APPEND, 0644);
 		if (fd >= 0) {
@@ -365,6 +378,12 @@ dcn_step(const char* step)
 			close(fd);
 		}
 	}
+	// Round 13: the access log so far, synced with the marker below.
+	dcn_access_log_flush();
+	char text[96];
+	snprintf(text, sizeof(text), "armed %s %llu\n", name,
+		(unsigned long long)sSettingsGeneration);
+	dcn_marker_write(text);
 }
 
 
@@ -476,6 +495,126 @@ dcn_report(const char* format, ...)
 	if (write(fd, sReport, sReportLength) == (ssize_t)sReportLength)
 		fsync(fd);
 	close(fd);
+	// Round 13: see dcn_marker_write(); fsync() keeps only the data.
+	sync();
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+// Round 13 (docs/DISPLAY-DCN.md, "The access log"): with "dcn_access_log
+// true" every register access of the accelerant (_read32/_write32 in
+// accelerant.h: DCN, the VBIOS SMU mailbox, MMHUB/GC reads, the DMUB
+// registers, the VBIOS interpreter) from the probe until the first head is
+// on is kept in memory and written to radeon_hd_dcn_access next to the
+// marker, in mmiotrace's format, so scripts/dcn21-diff-linux.py compares
+// it with Linux's trace: "R|W 4 <seconds> 31 0x<0xd0500000 + offset>
+// 0x<value> 0x0 0" (0xd0500000 is the register BAR's address in Linux's
+// trace; R5's own address differs and does not matter). Flushed and synced
+// at every step and at the end, so a hang keeps everything up to the step
+// it hung in. Accesses of the kernel driver (PSP, GFX, NBIO) are not in it.
+struct r5_access {
+	bigtime_t	time;
+	uint32		offset;
+	uint32		value;
+	int32		state;	// 0 empty, 1 read, 2 write
+};
+
+volatile int32 gR5AccessLogOn = 0;
+static r5_access* sAccess;
+static int32 sAccessCount;
+static int32 sAccessFlushed;
+static const int32 kAccessMax = 262144;
+static char sAccessPath[B_PATH_NAME_LENGTH];
+
+
+void
+r5_access_log(uint32 offset, uint32 value, bool write)
+{
+	r5_access* log = sAccess;
+	if (log == NULL)
+		return;
+	int32 index = atomic_add(&sAccessCount, 1);
+	if (index >= kAccessMax)
+		return;
+	log[index].time = system_time();
+	log[index].offset = offset;
+	log[index].value = value;
+	atomic_set(&log[index].state, write ? 2 : 1);
+}
+
+
+void
+dcn_access_log_start()
+{
+	if (sAccess != NULL || !dcn_setting("dcn_access_log", false)
+			|| sMarkerPath[0] == 0)
+		return;
+	sAccess = (r5_access*)calloc(kAccessMax, sizeof(r5_access));
+	if (sAccess == NULL) {
+		DCNLOG("access log: no memory\n");
+		return;
+	}
+	const char* slash = strrchr(sMarkerPath, '/');
+	size_t dirLength = slash != NULL ? (size_t)(slash - sMarkerPath) : 0;
+	snprintf(sAccessPath, sizeof(sAccessPath), "%.*s/radeon_hd_dcn_access",
+		(int)dirLength, sMarkerPath);
+	unlink(sAccessPath);
+	sAccessFlushed = 0;
+	atomic_set((int32*)&gR5AccessLogOn, 1);
+	DCNLOG("access log: on, %s\n", sAccessPath);
+}
+
+
+// Appends the finished entries; the caller syncs (dcn_step does).
+void
+dcn_access_log_flush()
+{
+	if (sAccess == NULL)
+		return;
+	int32 count = atomic_get(&sAccessCount);
+	if (count > kAccessMax)
+		count = kAccessMax;
+	int fd = open(sAccessPath, O_WRONLY | O_CREAT | O_APPEND, 0644);
+	if (fd < 0)
+		return;
+	char block[8192];
+	size_t used = 0;
+	int32 i = sAccessFlushed;
+	for (; i < count; i++) {
+		const r5_access& a = sAccess[i];
+		if (atomic_get((int32*)&a.state) == 0)
+			break;
+		if (used > sizeof(block) - 96) {
+			write(fd, block, used);
+			used = 0;
+		}
+		used += snprintf(block + used, sizeof(block) - used,
+			"%c 4 %" B_PRId64 ".%06" B_PRId64 " 31 0x%08" B_PRIx32 " 0x%"
+			B_PRIx32 " 0x0 0\n", a.state == 2 ? 'W' : 'R', a.time / 1000000,
+			a.time % 1000000, 0xd0500000u + a.offset, a.value);
+	}
+	if (used > 0)
+		write(fd, block, used);
+	fsync(fd);
+	close(fd);
+	sAccessFlushed = i;
+}
+
+
+void
+dcn_access_log_stop(const char* why)
+{
+	if (sAccess == NULL || gR5AccessLogOn == 0)
+		return;
+	atomic_set((int32*)&gR5AccessLogOn, 0);
+	dcn_access_log_flush();
+	int32 count = atomic_get(&sAccessCount);
+	DCNLOG("access log: off (%s), %" B_PRId32 " accesses%s\n", why, count,
+		count > kAccessMax ? ", the rest not kept" : "");
+	sync();
 }
 // SPDX-SnippetEnd
 
@@ -757,6 +896,8 @@ dcn_set_output_mode(uint32 index, const display_mode* mode,
 		dcn_output& output = sOutputs[index];
 		status = sOps->head_start(&output.state, &output.edid,
 			&output.buffer);
+		dcn_access_log_stop(status == B_OK ? "app_server's head is on"
+			: "app_server's head did not start");
 		dcn_marker_clear();
 		if (status == B_OK) {
 			output.active = true;
@@ -892,6 +1033,8 @@ dcn_probe_locked()
 	}
 	if (!dcn_marker_start())
 		return;
+	// Round 13: the access log, from here to the first head being on.
+	dcn_access_log_start();
 
 	DCNLOG("%s\n", ops->name);
 
@@ -1044,6 +1187,8 @@ dcn_probe_locked()
 		if (!dcn_marker_arm("head"))
 			break;
 		status = ops->head_start(&state, &edid, NULL);
+		dcn_access_log_stop(status == B_OK ? "the head is on"
+			: "the head did not start");
 		dcn_marker_clear();
 		if (status != B_OK)
 			dcn_switch_off("the HDMI head did not start");

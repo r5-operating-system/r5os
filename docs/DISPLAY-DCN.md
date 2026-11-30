@@ -637,6 +637,62 @@ Linux's own read-backs after its flip (`FLIP_CONTROL 0x04100000`, `EARLIEST_INUS
 
 Every boot leaves `boot test: result ...` in the report, also when it hangs. When the CRC gives no usable values (`UNKNOWN`), the plane stays on as it is, as in round 11, and the owner's picture is the answer.
 
+## Round 13: the clock path, the read-back, records that reach the disk (30 Nov 2026)
+
+Stick 68: boots 1 to 3 (the boot test) showed squares, the flash and squares again, then hung; boot 4 (`multi_screen`) showed a black HDMI monitor and did not hang. An independent review (`generated/hdmi-research/FINDINGS.md`) was checked claim by claim.
+
+### Why the records stop too early
+
+Haiku's BFS `fsync()` is `bfs_fsync()` → `Inode::Sync()` → `file_cache_sync()`: the file's data only. The new size and block list of a truncated or appended file stay in the BFS journal, and the USB stick's cache is not flushed, until the next journal flush (`Journal.cpp`, which sends `B_FLUSH_DRIVE_CACHE`) or a `sync()` (`vfs.cpp`). The marker, the step log and the report were all written with `O_TRUNC` or `O_APPEND` and `fsync()` only. After a hang and a power-off the stick held their metadata from the last periodic flush: the records stop at some earlier point, not where the code stopped, and the marker can be newer than the step log (stick 67, and boot 2 of stick 68 with `settle-head`). So stick 68's step log and report cannot place the hang. Now every record write (marker, step, report, marker clear) is followed by `sync()`, which commits the journal of every volume and flushes the drive cache. It costs a few seconds per head start on a USB stick.
+
+### The freeze (owner, stick 68 boots 1 to 3)
+
+The boot test ran, sign-in and the desktop with Deskbar came up, and a few seconds later the mouse froze with the picture still on screen. Stick 68's boot 4 (no boot test) and round 10's boot 1 (plane, no extras) did not freeze; the freeze came with round 11's boot-test extras (the 5 s hold, the OTG and DPP CRC units, DPG solid colours, the MPCC background, the register comparisons, the DPG squares over the plane). That nothing of those 20 to 30 seconds reached the disk, not even the syslog, fits the BFS finding above (no journal flush happened in that window, and the power was then cut); a USB stall is not needed to explain it, and not ruled out. A frozen pointer with the picture up is a system stall (CPU, interrupts or the bus), not a dead display.
+
+### The clock path against Linux
+
+- `DENTIST_DISPCLK_CNTL 0x141f1414` is 720 MHz: DISPCLK and DPPCLK DID `0x14`, divider 5 (DID 0x08–0x3F: 2 + (DID − 8) × 0.25) of the 3600 MHz VCO. R5 asks for 720 MHz, so the SMU has nothing to change; its answer 1 is right. Linux's `0x00794400` has the read divider `0x44` = 18, 200 MHz: Linux asked for 151 MHz and the SMU set 200 (the trace reads 200 back). The 720 MHz stays deliberate (R5's panel runs on one pipe).
+- Linux's whole VBIOS SMU sequence (trace): GetSmuVersion, EnableTmdp48MHzRefclkPwrDown(1) at init; display count 1; hard min DCFCLK 400; deep sleep 11; DISPCLK; DPPCLK; SetPhyclkVoltageByFreq 270; UpdatePmeRestore(0) at the start of the commit the replay is taken from; deep sleep 10 after it. R5 sent only count (2), DCFCLK, deep sleep, DISPCLK and DPPCLK. Now R5 sends Linux's sequence (count 1), reads the value the SMU actually set (`C2PMSG_83`) and DENTIST after every message, into the report.
+
+### Other claims of the review
+
+- `MPCC_STATUS` 0 on the HDMI pipes after boot 4's replay while the panel's reads `0x2` (busy): real, and the only reading Linux has is `0x5` before it attached the pipes. It is now read back with the rest of the blend tree (below).
+- "Boots 1 to 3 died in the 5 s wait": not supported; the records could not place it (above), and the owner saw the test's sequence.
+
+### The machine comparison with Linux
+
+From this round on, "matches Linux" is checked by a script, not by reading.
+
+- **The access log** (`dcn_access_log true`). Every register access of the accelerant goes through `_read32()`/`_write32()` (`accelerant.h`, copied into `distro/` with an R5 snippet). From the probe until the first head is on, each access is kept in memory and written to `radeon_hd_dcn_access` next to the marker, in mmiotrace's format (map 31, Linux's BAR address `0xd0500000` plus the offset). The log is flushed and synced at every step, so a hang keeps everything up to the step it hung in. It covers DCN, the VBIOS SMU mailbox, the MMHUB/GC reads, the DMUB registers and the VBIOS interpreter. It does not cover the kernel driver's accesses (PSP, GFX, NBIO).
+- **`scripts/dcn21-diff-linux.py`** takes Linux's trace (to the plane, 72.7163 s by default) and the R5 log, names both from `dcn_2_1_0_offset.h` and the SMU mailbox, decodes the SMU messages, and lists every difference: missing, extra, a different last value, a different order, and reads Linux makes and R5 does not. Each difference with a known reason is marked "expected" with that reason; the rest are open. Self-test: Linux against Linux gives 0.
+- **Dry run.** QEMU has no DCN, so the HDMI start cannot run there. The plane phase was modelled from the code as written: the replay table, the hub init with the values the 5625U logged, the SMU sequence, the init table. The link (step 2) cannot be modelled; the stick's log covers it. The plane-phase diff (`--only` the pipe 1/2, MPC, ODM1, OPP1, DPG1, DCHUBBUB, DCN_VM, DCHVM, DOMAIN 2–5 and DPPCLK registers):
+
+| | SMU | missing | extra | value | order | open total |
+|---|---|---|---|---|---|---|
+| R5 round 12 | 9 | 2 | 0 | 1 | 37 | 49 |
+| R5 round 13 | 0 | 0 | 0 | 0 | 1 | 1 |
+
+- **Found by the script and fixed:**
+  - Linux's dc init of pipes 1 and 2 before its commit: power up, MPC tree and mux reset, HUBP blank with TTU off, `FLIP_CONTROL2`, clocks off, power gate (71.087 to 71.396 s), then the DPP DTO and the watermarks (71.709947 s). R5 had started the replay from the firmware's pipe state. These 113 writes are now `dcn21_pipe_init_1080p60.h` (generated by `scripts/dcn21-pipe-init-from-trace.py`), run in Linux's three parts around R5's hub init and SMU messages. A power gate waits for the domain to reach its state, as `dcn20_dpp_pg_control()` does.
+  - The SMU: `IsPeriodicRetrainingDisabled(1)` and display count 1 at init, display count 0 then 1 before the clocks (round 12 had sent 2).
+  - The ODM1 underflow clear is Linux's exact value now (`0x80001000`, from the table).
+- **Still open, with reason:**
+  - the `OPP_PIPE1_OPP_PIPE_CONTROL` order: R5's step 2 writes it at Linux's moment (72.558 s); the plane-phase model leaves step 2 out.
+- **Expected, with reason:** the panel's pipes 0 and 3; the DPG rows (squares); the surface address; VMID 0 (R5's GART); `DCHVM_RIOMMU_CTRL0`/`DCHVM_CLK_CTRL` (Linux writes them only after the rIOMMU answers); DISPCLK/DPPCLK 720 MHz.
+
+### What the next start reads
+
+On app_server's start (boot 4's path, no boot test, no 5 s wait), after the replay and again about 1 s later (a thread of its own; skipped if the head was stopped): MPCC control, top, bottom, OPP and status of pipes 1 and 2, the panel's MPCC status, `MPC_OUT1_MUX`, DENTIST, `DCHUBBUB_ARB_HOSTVM_CNTL`, and the HUBP state of pipes 0 to 2. `dcn_plane_mirror_panel` now also works on app_server's start. After that, a heartbeat: every 2 s for 60 s a synced line (OTG1 frame count and control, HUBP1/2, MPCC 0 to 2 status, DPG1), also after the boot test, so the last line before a freeze gives its time and state.
+
+### Stick 69 (`boot-next dcn13`)
+
+| Boot | Settings | Picture: works | Picture: fails |
+|---|---|---|---|
+| 1 | `multi_screen`, `dcn_access_log` | the desktop reaches the HDMI monitor | black |
+| 2 | + `dcn_plane_mirror_panel` | the panel's picture on HDMI | black |
+| 3 | + `dcn_dchvm false` | the desktop on HDMI | black |
+| 4 | the boot test once more (with the access log), last | squares, flash, then the verdict picture; a freeze is possible | the report keeps the verdict and the heartbeat |
+
 ## DisplayPort over USB-C
 
 Status 29 Nov 2026: written, opt-in, not run on the 5625U. Branch `claude/displayport-usbc`, stacked on the HDMI branch (PR #4712).
