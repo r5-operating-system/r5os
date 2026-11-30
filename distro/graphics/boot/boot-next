@@ -851,6 +851,137 @@ if [ "$1" = dcn12 ] || { [ -z "$1" ] && [ -f "$file" ] \
 	exit 0
 fi
 
+# Display round 14c stick plan (docs/DISPLAY-DCN.md, round 14c). HDMI
+# monitor on HDMI-A-1 at every start. Boot 0 runs with defaults. Stick 70
+# died 2.2 s into the state dump before the replay, with the DMCUB running
+# and never told which pipes carry a stream (Linux sends that, GPINT 8).
+# A guard trip now leaves DCN off on the next start with the same settings,
+# so the desktop comes back on the panel and boot-next can go on.
+#   boot 1: the desktop on HDMI, the stream mask sent, the state dump after
+#           the replay, the access log
+#   boot 2: boot 1 plus 10 s in stick 70's window (OTG1 on, no plane yet)
+#   boot 3: boot 2 without the stream mask (stick 70's case): the guard
+#           must trip; the next start comes up with DCN off
+# Then the settings file is removed. Saved in ~/dcn15/boot<n>.txt, the
+# states in ~/dcn15/boot<n>-state-after.txt.
+if [ "$1" = dcn15 ] || { [ -z "$1" ] && [ -f "$file" ] \
+		&& grep -q '^dcn_r15_boot' "$file"; }; then
+	d10=$home/dcn15
+	mkdir -p "$d10" "$(dirname "$file")"
+	if [ "$1" = dcn15 ]; then
+		cur=0
+		next=1
+	else
+		cur=$(sed -n 's/^dcn_r15_boot[[:space:]]*\([123]\).*/\1/p' \
+			"$file" | head -n 1)
+		case $cur in
+		1) next=2 ;;
+		2) next=3 ;;
+		3) next=done ;;
+		*)
+			echo "FAIL dcn15: unknown boot '$cur' in $file"
+			exit 1
+			;;
+		esac
+	fi
+	grep -E 'R5 dcn bisect|radeon_hd: dcn|CONFIG_MEMSIZE|last start step|GFX9 scratch|PSP first-pass|PSP green_sardine_dmcub|PSP DMUB|app_server: (multi_screen|screen)|last report' \
+		"${R5_SYSLOG:-/var/log/syslog}" > "$d10/boot$cur.txt" 2>/dev/null
+	# The boot test's report (written at every line, survives a hang),
+	# next to the crash marker: system settings, else user settings.
+	for rdir in "${sysfile%/kernel/drivers/radeon_hd}" \
+			"${file%/kernel/drivers/radeon_hd}"; do
+		for rf in "$rdir/radeon_hd_dcn_report" \
+				"$rdir/radeon_hd_dcn_report.prev" \
+				"$rdir/radeon_hd_dcn_marker"; do
+			if [ -f "$rf" ]; then
+				echo "--- $rf" >> "$d10/boot$cur.txt"
+				cat "$rf" >> "$d10/boot$cur.txt"
+			fi
+		done
+		# Round 13: the register access log (dcn_access_log), for
+		# scripts/dcn21-diff-linux.py.
+		# Only for a boot that wrote it (an older file stays on the disk).
+		if [ -f "$rdir/radeon_hd_dcn_access" ] 				&& grep -q '^dcn_access_log true' "$file" 2>/dev/null; then
+			cp "$rdir/radeon_hd_dcn_access" "$d10/boot$cur-access.txt"
+		fi
+		# Round 14: the state dumps (dcn_state_dump), for
+		# scripts/hw-trace/state-diff.py.
+		if grep -q '^dcn_state_dump true' "$file" 2>/dev/null; then
+			for st in before after; do
+				if [ -f "$rdir/radeon_hd_dcn_state_$st" ]; then
+					cp "$rdir/radeon_hd_dcn_state_$st" \
+						"$d10/boot$cur-state-$st.txt"
+				fi
+				# A later boot that never reaches the dump must not
+				# keep this one.
+				rm -f "$rdir/radeon_hd_dcn_state_$st"
+			done
+		fi
+	done
+	echo "boot-next: saved $(wc -l < "$d10/boot$cur.txt") lines in" \
+		"$d10/boot$cur.txt"
+	rm -f "$file"
+	label=
+	case $next in
+	1)
+		label="the desktop on HDMI with the stream mask and the state dump"
+		{
+			echo "multi_screen true"
+			echo "dcn_state_dump true"
+			echo "dcn_access_log true"
+			echo "dcn_r15_boot 1"
+		} > "$file"
+		;;
+	2)
+		label="boot 1 plus 10 s before the plane (stick 70's window)"
+		{
+			echo "multi_screen true"
+			echo "dcn_state_dump true"
+			echo "dcn_plane_hold_ms 10000"
+			echo "dcn_r15_boot 2"
+		} > "$file"
+		;;
+	3)
+		label="boot 2 without the stream mask (the guard must trip)"
+		{
+			echo "multi_screen true"
+			echo "dcn_plane_hold_ms 10000"
+			echo "dcn_dmub_stream_mask false"
+			echo "dcn_r15_boot 3"
+		} > "$file"
+		;;
+	done)
+		if [ -f "$file" ]; then
+			echo "FAIL dcn15: $file is still there"
+			exit 1
+		fi
+		;;
+	esac
+	echo "$next" > "$d10/next"
+	if [ -n "$label" ]; then
+		echo "boot-next: next boot is dcn15 boot $next ($label)"
+	else
+		echo "boot-next: dcn15 done, settings file removed"
+	fi
+	echo "boot-next: settings file $file"
+	if [ "${BOOT_NEXT_YES:-1}" = 0 ] || [ "$next" = done ]; then
+		echo PASS
+		exit 0
+	fi
+	printf 'boot-next: restart? [y] '
+	read ans
+	if [ "$ans" != y ]; then
+		echo "FAIL not restarted (the settings are written)"
+		exit 1
+	fi
+	echo PASS
+	sync
+	if ! shutdown -r; then
+		echo "FAIL shutdown -r did not start"
+		exit 1
+	fi
+	exit 0
+fi
 # Display round 14 stick plan (docs/DISPLAY-DCN.md, round 14). HDMI monitor
 # on HDMI-A-1 at every start. Boot 0 runs with defaults. "boot-next dcn14"
 # saves boot 0 and then runs 3 opt-in boots. The panel guard is on in all

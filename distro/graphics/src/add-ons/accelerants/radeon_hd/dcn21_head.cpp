@@ -497,6 +497,8 @@ dcn21_panel_guard(const char* after)
 		return true;
 	sGuardTripped = true;
 	sAccessLost = true;
+	// Round 14c: the next start with these settings leaves DCN off.
+	dcn_guard_trip(after);
 	dcn_report("panel guard: tripped after %s: %s (hubp0 control 0x%08" B_PRIx32
 		" in %" B_PRId64 " us, otg0 control 0x%08" B_PRIx32 " frame %" B_PRIu32
 		" then %" B_PRIu32 "); the HDMI start stops, no more SMU messages",
@@ -522,6 +524,43 @@ dcn21_dc_init_globals()
 		dcn_report("dc init: %s 0x%08" B_PRIx32 " -> 0x%08" B_PRIx32, g.name,
 			old, g.value);
 	}
+}
+
+
+// Round 14c: DMUB_GPINT__IDLE_OPT_NOTIFY_STREAM_MASK. Linux's dc tells the
+// DMCUB firmware which pipes carry a stream (dc_commit_state_no_check():
+// dc_dmub_srv_notify_stream_mask(get_stream_mask()), one bit per pipe
+// index), at the start of every commit: trace 72.596185 0x3, 72.610608
+// 0xb, 72.625735 0xf, each written to DMCUB_GPINT_DATAIN1 as status 1
+// (bit 28), command 8 (bits 27:16), parameter (bits 15:0), and acked by
+// the firmware clearing the status bit (the reads that follow). R5 starts
+// the DMCUB itself (dcn21_dmub_hw_init()) and never told it; every start
+// that died (sticks 67 to 70) ran the DMCUB this way, and no start with
+// the DMCUB off ever did. "dcn_dmub_stream_mask false" leaves it out.
+static const uint32 kDmcubGpintDatain1Byte = 0x19d88;
+static const uint32 kGpintStatus = 1u << 28;
+static const uint32 kGpintIdleOptNotifyStreamMask = 8;
+
+
+static void
+dcn21_dmub_notify_stream_mask(uint32 mask, const char* why)
+{
+	if (!sDmubReady || sGuardTripped
+		|| !dcn_setting("dcn_dmub_stream_mask", true))
+		return;
+	Write32(OUT, kDmcubGpintDatain1Byte, kGpintStatus
+		| (kGpintIdleOptNotifyStreamMask << 16) | (mask & 0xffffu));
+	uint32 value = 0;
+	bigtime_t end = system_time() + 100000;
+	do {
+		value = Read32(OUT, kDmcubGpintDatain1Byte);
+		if (value == 0xffffffff || (value & kGpintStatus) == 0)
+			break;
+		spin(10);
+	} while (system_time() < end);
+	dcn_report("dmub: stream mask 0x%" B_PRIx32 " (%s): %s, datain1 0x%08"
+		B_PRIx32, mask, why, (value & kGpintStatus) == 0 ? "acked"
+			: "NOT acked", value);
 }
 
 
@@ -630,11 +669,13 @@ dcn21_state_read(dcn21_state_file& file, uint32 offset)
 		B_PRIx32 "\n", offset, value);
 	file.havePrevious = true;
 	file.reads++;
-	if (value == 0xffffffff && took > 10000) {
-		if (++file.slowInRow >= 3)
-			file.dead = true;
-	} else
-		file.slowInRow = 0;
+	// Round 14c: the first slow all-ones read stops the dump (stick 70 read
+	// three, 0.4 s on a dead core), and every 64 reads the panel guard
+	// checks that the panel still runs.
+	if (value == 0xffffffff && took > 10000)
+		file.dead = true;
+	else if ((file.reads % 64) == 0 && !dcn21_panel_guard("a state dump read"))
+		file.dead = true;
 	return value;
 }
 
@@ -753,8 +794,8 @@ dcn21_state_dump(uint32 index, const char* tag)
 		}
 	}
 	if (file.dead) {
-		dcn21_state_note(file, "stopped: three reads in a row took over 10 ms"
-			" and read all ones (the core does not answer)");
+		dcn21_state_note(file, "stopped: a read took over 10 ms and read all"
+			" ones, or the panel guard tripped (the core does not answer)");
 		sAccessLost = true;
 	}
 	dcn21_state_note(file, "%" B_PRIu32 " registers read in %" B_PRId64 " ms",
@@ -2427,8 +2468,29 @@ dcn21_enable_real_plane(dcn21_head& head)
 		// up, and a write to a gated HUBP is lost). Round 13: the ODM1
 		// underflow clear is in the pipe init table now, with Linux's exact
 		// value at Linux's time (dcn21_pipe_init()).
-		// Round 14: the state just before (dcn_state_dump true).
-		dcn21_state_dump(0, "before");
+		// Round 14c: no state dump before the replay by default. On stick
+		// 70 the core stopped answering 2.2 s into this dump, with OTG1
+		// running and pipes 1/2 power-gated; "dcn_state_dump_before true"
+		// still takes it.
+		if (dcn_setting("dcn_state_dump_before", false))
+			dcn21_state_dump(0, "before");
+		// Round 14c, for the stick bisect: "dcn_plane_hold_ms <n>" waits
+		// here (OTG1 on, the plane not yet), the guard every 250 ms.
+		uint32 holdMs = dcn_setting_uint32("dcn_plane_hold_ms", 0);
+		if (holdMs > 30000)
+			holdMs = 30000;
+		if (holdMs > 0) {
+			dcn_report("hold: %" B_PRIu32 " ms before the replay", holdMs);
+			bigtime_t holdEnd = system_time() + (bigtime_t)holdMs * 1000;
+			while (system_time() < holdEnd) {
+				snooze(250000);
+				if (!dcn21_panel_guard("the hold before the replay"))
+					return B_IO_ERROR;
+			}
+			dcn_report("hold: done, the panel still runs");
+		}
+		// Round 14c: the HDMI pipes 1 and 2 join the panel's pipe 0.
+		dcn21_dmub_notify_stream_mask(0x7, "the panel and HDMI pipes 1, 2");
 		// Round 13: Linux sends UpdatePmeRestore(0) at 72.595562, the start
 		// of the commit the replay is taken from (rn_vbios_smu_enable_pme_wa).
 		// Round 14: only with "dcn_smu_pme_sleep true" (off by default):
@@ -2740,6 +2802,9 @@ dcn21_dmub_hw_init()
 			: "scratch0 timeout",
 		dcn21_read(DCN21_DMCUB_CNTL), dcn21_read(DCN21_DMCUB_SCRATCH0),
 		idle ? "yes" : "no");
+	// Round 14c: the panel (pipe 0) carries a stream from the start; Linux
+	// tells the DMCUB at its first commit, R5 as soon as the DMCUB runs.
+	dcn21_dmub_notify_stream_mask(0x1, "the panel on pipe 0");
 }
 
 
@@ -2906,6 +2971,7 @@ dcn21_head_stop()
 		return;
 	}
 	dcn_step("stop");
+	dcn21_dmub_notify_stream_mask(0x1, "the HDMI head stops");
 	if (sHead.planeOn) {
 		for (uint32 p = 0; p < 2; p++) {
 			uint32 reg = DCN21_HUBP1_DCHUBP_CNTL_BYTES

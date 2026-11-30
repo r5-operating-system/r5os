@@ -730,6 +730,28 @@ Linux booted with `amd_iommu=off` shows a picture on HDMI (`generated/hdmi-resea
 | 2 | the boot test with `dcn_state_dump` | squares, then the picture | the report and the states |
 | 3 | `multi_screen`, `dcn_smu_pme_sleep`, `dcn_state_dump` | the desktop, the panel stays on | the guard stops the start; the panel stays on |
 
+### Round 14c: stick 70, the DMCUB stream mask, a guard that ends the loop
+
+Stick 70 boot 1 (`multi_screen`, state dump, access log): the SMU messages answered (deep sleep 11 sent; PME and deep sleep 10 not), then the state dump before the replay read 1713 registers in order and from `OTG1_OTG_STATUS_POSITION` (0x14228) on everything read all ones. The guard then tripped before the replay (HUBP0 all ones after 139 ms). Every later start did the same: nothing on the disk said the start had failed.
+
+- **Not the dump's read.** The registers read last (OTG1 0x14200 to 0x14224) answered normally; Linux reads the same block; and the same death came without any dump: stick 67 within 10 s after its boot test, stick 68 boots 1 to 3 inside the 5 s wait before the replay, stick 69 boot 1 right after deep sleep 10. Stick 70 died about 2.2 s after the SMU messages.
+- **Not the deep sleep value.** Linux v6.12 `CalculateDCFCLKDeepSleep()`: per plane 1.1 x swath width x bytes per pixel / 64 over the line delivery time, at least pixel clock / 16, the maximum over the planes, at least 8 MHz. For R5's panel on one pipe (138.8 MHz) that is 9.5 MHz, for Linux's split panel 8.7 MHz, for HDMI 9.3 MHz: 11 MHz covers R5's panel too.
+- **What Linux does that R5 did not.** Between its deep sleep 11 (71.709 s) and its commit (72.596 s) Linux's trace has one write R5 never makes: `DMCUB_GPINT_DATAIN1` 0x10080003, GPINT command 8 `IDLE_OPT_NOTIFY_STREAM_MASK` with the pipes that carry a stream (0x3, then 0xb and 0xf in the next commits; dc's `dc_dmub_srv_notify_stream_mask()`), acked by the firmware clearing bit 28. R5 starts the DMCUB itself and never told it. Every start that died ran the DMCUB this way; no start with the DMCUB off (every boot 0) ever did; stick 69 saw the DMCUB and DIO still answer while the DCN core read all ones. One start with the DMCUB on survived (stick 68 boot 4, replay at once). This is the evidence, not a proof: boot-next dcn15 decides it.
+- **Changed:**
+  - the stream mask, as Linux sends it: 0x1 (the panel's pipe 0) as soon as the DMCUB runs, 0x7 (with HDMI pipes 1 and 2) at the start of the replay, 0x1 when the head stops; each ack in the report; `dcn_dmub_stream_mask false` leaves it out;
+  - a guard trip writes the marker `failed guard-<step>` with the settings generation and keeps it: the next start with the same settings leaves DCN off, the panel keeps the firmware picture and the desktop comes up; the next boot-next step (new settings) tries again;
+  - the state dump no longer runs before the replay (`dcn_state_dump_before true` brings it back); in the dump, the first slow all-ones read stops it, and every 64 reads the panel guard runs;
+  - `dcn_plane_hold_ms` (off by default) holds stick 70's window, OTG1 on and the plane not yet, with the guard every 250 ms, for the bisect below.
+- **The state dump before stick 70's death** (1713 registers, `generated/hdmi-handover/round14-state/state-diff-noiommu-vs-stick70-before.txt`): R5's DCCG, DCHUBBUB arbiter and DMU registers equal Linux's without an IOMMU, except the expected ones (DENTIST, DTO, R5's GART); the DSC domains 16 to 18 are powered in R5 (firmware) and gated under Linux; pipes 1/2 are gated before the replay, as in Linux's dc init.
+
+### Stick 71 (`boot-next dcn15`)
+
+| Boot | Settings | Works | Fails |
+|---|---|---|---|
+| 1 | `multi_screen`, the stream mask, state dump after the replay, access log | the desktop on HDMI or black, the panel stays on | the guard trips; the next start leaves DCN off |
+| 2 | boot 1 + `dcn_plane_hold_ms 10000` | the panel survives the 10 s | the guard trips: the mask is not the cause |
+| 3 | boot 2 without the stream mask | the guard trips (stick 70's case) | the panel survives: the time window was not the cause |
+
 ## DisplayPort over USB-C
 
 Status 29 Nov 2026: written, opt-in, not run on the 5625U. Branch `claude/displayport-usbc`, stacked on the HDMI branch (PR #4712).

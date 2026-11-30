@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-11-30 - Display: round 14c, the DMCUB stream mask, a guard trip no longer repeats
+
+- Problem: stick 70 boot 1 lost the DCN core 2.2 s into the state dump before the replay (read 1714 onwards all ones), the guard tripped, and every later start repeated it with a black panel.
+- Cause, with evidence (not proven): not the dump's read (the same death came without a dump on sticks 67 to 69) and not the deep sleep value (Linux v6.12 `CalculateDCFCLKDeepSleep()` gives 9.5 MHz for R5's single-pipe panel, below 11). Linux tells the DMCUB which pipes carry a stream (GPINT 8 `IDLE_OPT_NOTIFY_STREAM_MASK`, trace 72.596 s); R5 starts the DMCUB and never did. Every death had the DMCUB running untold; no boot with the DMCUB off died.
+- Changed: the stream mask as Linux sends it (0x1, 0x7 at the replay, 0x1 at stop; `dcn_dmub_stream_mask false` turns it off); a guard trip writes a lasting "failed" marker, so the next start with the same settings leaves DCN off and the desktop comes back on the panel; no state dump before the replay (opt-in `dcn_state_dump_before`), the dump stops at the first slow read and checks the panel every 64 reads; `dcn_plane_hold_ms` for the bisect; `boot-next dcn15`.
+- Tested: see the next entry line once built. Not tested: anything on the 5625U.
+
 ## 2026-11-30 - Display: round 14, the state dump, the panel guard, deep sleep opt-in
 
 - Problem: stick 69 boot 1 killed the DCN core after `UpdatePmeRestore` and deep sleep 10 (all ones in 139 ms per read, panel dark); on stick 68 boot 4 the HDMI HUBPs stayed `IN_BLANK` with Linux's configuration.

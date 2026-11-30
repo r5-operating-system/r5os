@@ -119,6 +119,10 @@ void dcn_access_log_stop(const char* why);
 // Round 14: a record file next to the marker, filled and committed first
 // (the state dump, dcn21_head.cpp).
 int dcn_record_create(const char* name, size_t bytes);
+// Round 14c: the panel guard tripped in a step: the marker says "failed"
+// and stays on the disk, so the next start with these settings leaves DCN
+// off and the panel on the firmware picture (dcn_display.cpp).
+void dcn_guard_trip(const char* step);
 void dcn_report_reset();
 void dcn_report(const char* format, ...)
 	__attribute__((format(printf, 1, 2)));
@@ -129,6 +133,7 @@ bool dcn_is_off();
 
 // radeon_hd settings switch.
 bool dcn_setting(const char* name, bool defaultValue);
+uint32 dcn_setting_uint32(const char* name, uint32 defaultValue);
 
 
 // A timing from the EDID, in the fields Linux dc_crtc_timing uses.

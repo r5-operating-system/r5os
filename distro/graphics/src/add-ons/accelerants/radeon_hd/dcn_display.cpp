@@ -149,6 +149,22 @@ dcn_vbios_pin_lookup(uint8 gpioId, uint32* regIndex, uint8* bitShift)
 }
 
 
+// Round 14c: a number from the radeon_hd settings ("dcn_plane_hold_ms").
+uint32
+dcn_setting_uint32(const char* name, uint32 defaultValue)
+{
+	uint32 value = defaultValue;
+	void* settings = load_driver_settings("radeon_hd");
+	if (settings != NULL) {
+		const char* text = get_driver_parameter(settings, name, NULL, NULL);
+		if (text != NULL)
+			value = (uint32)strtoul(text, NULL, 0);
+		unload_driver_settings(settings);
+	}
+	return value;
+}
+
+
 bool
 dcn_setting(const char* name, bool defaultValue)
 {
@@ -341,12 +357,44 @@ dcn_marker_arm(const char* step)
 }
 
 
+// Round 14c: set by dcn_guard_trip(); the "failed" marker it wrote must
+// survive the dcn_marker_clear() after the head start.
+static bool sMarkerKeep = false;
+
+
 void
 dcn_marker_clear()
 {
+	if (sMarkerKeep)
+		return;
 	unlink(sMarkerPath);
 	// Round 13: a removed marker must stay removed after a power-off too.
 	sync();
+}
+
+
+// Round 14c (stick 70): a guard trip left nothing on the disk, so every
+// start repeated it and the panel stayed black. Now the marker says
+// "failed guard-<step>" with the settings generation: the next start with
+// the same settings switches DCN off (dcn_marker_start()), the panel keeps
+// the firmware picture and the desktop comes up; changed settings (the next
+// boot-next step) try again.
+void
+dcn_guard_trip(const char* step)
+{
+	// One word for the marker's "%15s %31s %llu" (dcn_marker_start()).
+	char word[25];
+	strlcpy(word, step, sizeof(word));
+	for (char* c = word; *c != 0; c++) {
+		if (*c == ' ' || *c == '(' || *c == ')')
+			*c = '-';
+	}
+	char text[96];
+	snprintf(text, sizeof(text), "failed guard-%s %llu\n", word,
+		(unsigned long long)sSettingsGeneration);
+	dcn_marker_write(text);
+	sMarkerKeep = true;
+	dcn_switch_off("the panel guard tripped");
 }
 
 
