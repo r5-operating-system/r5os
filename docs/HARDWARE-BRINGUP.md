@@ -39,6 +39,19 @@ The Arch kernel has `CONFIG_MMIOTRACE=y`. mmiotrace runs with one CPU online and
 
 Windows does not give the `R5TRACE` partition a drive letter (the stick is an ISO hybrid). Copy it raw with elevated Python (read only), then extract the files with `mcopy` in WSL.
 
+## State dump
+
+The mmiotrace only shows what the CPU writes. What the SMU and the DMCUB firmware set in the display block only shows up in the state. `scripts/hw-trace/capture-state.sh` (planted as `state.sh`, with `state-dump.py` and `dcn21-regs-state.txt` as `regs-state.txt`) runs under Linux with amdgpu showing its picture:
+
+- it first saves amdgpu's own view (DTN log, DMUB firmware state, pm and firmware info, DRM state, dmesg), each file synced at once;
+- it then reads the register list made by `state-regs.py` (the same list R5's dump uses), only the blocks that are powered and clocked: pipes whose power domains and HUBP/DPP clocks are on, OTGs that run, the connected links, DSC with its domain on, and the global blocks;
+- writeback, audio endpoints, VGA and unknown blocks are never read;
+- every skipped block is logged with its reason;
+- before each read the register goes into `progress-<n>.txt`, and after it the line goes into the output, both fsynced. After a hard lock the next run names the register and skips its block (`--skip-block`, `--skip-offset` by hand);
+- `--via debugfs` reads through amdgpu's own `amdgpu_regs`.
+
+The first version (30 Nov 2026) read every instance of every block and hard-locked the machine: a read of a power-gated or unclocked block stalls the bus.
+
 ## Decode
 
 The headers come from the Linux tag the trace was made with, for example v6.12:

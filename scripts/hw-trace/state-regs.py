@@ -16,11 +16,27 @@
 # table). Data ports that advance on a read (LUT, RAM, coefficient and FIFO
 # data) are left out: a dump must not change the state it reads.
 #
+# Every register also gets a class and an instance, so a dump reads a block
+# only when it is powered and clocked (round 14: reading every instance of
+# every block hard-locked Linux; a read of a power-gated or unclocked block
+# stalls the bus, the same signature as R5's 139 ms 0xffffffff reads):
+#   global   always read (DCCG, DENTIST, DCHUBBUB, DCN_VM, DCHVM, DMCUB,
+#            DMU, DIO, the DC_ GPIO/HPD/I2C/AUX blocks, MPC, MP1, GC)
+#   pipe N   HUBP/HUBPREQ/HUBPRET/CURSOR/DPP/CNVC/CM/DSCL of pipe N: only
+#            when DOMAIN(2N) and DOMAIN(2N+1) are powered and the HUBP and
+#            DPP clocks of pipe N are on
+#   otg N    OTG/ODM/OPP/FMT/DPG/OPPBUF/VTG of instance N: only when OTG N
+#            runs (OTG_MASTER_EN)
+#   dig N    DIG/DP/AFMT/HDMI/DME/DPCS of link N: only for the links the
+#            dump is told are connected (default 0, the panel, and 1, HDMI)
+#   dsc N    DSC N: only when its power domain (16 + N) is on
+#   skip     never read, with the reason (writeback, audio endpoints, VGA,
+#            blocks this ASIC does not use)
 # Usage:
 #   state-regs.py <dcn_2_1_0_offset.h> --list regs-state.txt
 #   state-regs.py <dcn_2_1_0_offset.h> --header dcn21_state_regs.h
-# The list is "<name> 0x<byte offset in BAR5>" per line; the header is the
-# byte offsets only (R5's dump writes "<offset> <value>", the diff names it).
+# The list is "<name> 0x<offset> <class> <instance>" per line (instance -1
+# for global and skip); the header has the same as numbers.
 
 import argparse
 import re
@@ -45,6 +61,49 @@ GC = {
     'GC_VM_CONTEXT0_PAGE_TABLE_END_ADDR_LO32': 0x92b,
     'GC_VM_CONTEXT0_PAGE_TABLE_END_ADDR_HI32': 0x92c,
 }
+
+
+PIPE = re.compile(r'^(HUBP|HUBPREQ|HUBPRET|DPP_TOP|CNVC_CFG|CNVC_CUR|CM|DSCL|'
+                  r'CURSOR0_)(\d+)_')
+OTG = re.compile(r'^(OTG|ODM|OPP_PIPE|OPP_PIPE_CRC|OPPBUF|FMT|DPG|VTG|OPP_TOP)(\d+)_')
+DIG = re.compile(r'^(DIG|DP|DME|DPCSSYS_CR|DPCSTX|RDPCSTX|DPCS)(\d+)_')
+DSC = re.compile(r'^(DSC|DSCC|DSCCIF|DSCRM|DSC_TOP)(\d+)_')
+SKIP_BLOCKS = [
+    (re.compile(r'^(DWB|DWBCP|MMHUBBUB|MCIF_WB|WB|WBSCL|DCDBG|DC_PERFMON)'),
+     'writeback and performance counters: not used'),
+    (re.compile(r'^(AZF|AZALIA|AZ)'), 'audio endpoints: indirect, not the picture'),
+    (re.compile(r'^(VGA|D\dVGA)'), 'VGA: not used'),
+    (re.compile(r'^(DSCL\d+_LB_)'), None),
+]
+GLOBAL = re.compile(
+    r'^(DCCG|DENTIST|DCHUBBUB|DCN_VM|DCHVM|DMCUB|DMU|DIO|DC_|DCIO|DCFE|MPC_|MPCC|'
+    r'MPCC_OGAM|DOMAIN|DPPCLK|DISPCLK|DCFCLK|REFCLK|MICROSECOND|MILLISECOND|'
+    r'PHYPLL|PHYASYMCLK|PHYBSYMCLK|PHYCSYMCLK|PHYDSYMCLK|PHYESYMCLK|SYMCLK|'
+    r'OTG_GLOBAL|ODM_GLOBAL|HPD|DP_AUX|DC_GPIO|DC_I2C|GENERIC|BL|PHY_AUX|'
+    r'DCRX|DIG_SOFT|DMCU|DCHUB|HUBBUB|PIPE|OTG\d+_PIXEL|DPREFCLK|DSCCLK|'
+    r'MILLISECOND|DTBCLK|DP_DTO|AUDIO_DTO|DCCG_|DC_PINSTRAPS|DIO_|DMU_|'
+    r'MP1_SMN|GC_)')
+
+
+def classify(name):
+    for pattern, why in SKIP_BLOCKS:
+        if why and pattern.search(name):
+            return 'skip', -1, why
+    m = PIPE.match(name)
+    if m:
+        return 'pipe', int(m.group(2)), None
+    m = DSC.match(name)
+    if m:
+        return 'dsc', int(m.group(2)), None
+    m = OTG.match(name)
+    if m:
+        return 'otg', int(m.group(2)), None
+    m = DIG.match(name)
+    if m:
+        return 'dig', int(m.group(2)), None
+    if GLOBAL.match(name):
+        return 'global', -1, None
+    return 'skip', -1, 'a block the dump does not know: not read'
 
 
 def registers(path):
@@ -81,7 +140,8 @@ def main():
     if a.list:
         with open(a.list, 'w', encoding='utf-8', newline='\n') as f:
             for byte, name in regs:
-                f.write('%s 0x%05x\n' % (name, byte))
+                kind, inst, why = classify(name)
+                f.write('%s 0x%05x %s %d\n' % (name, byte, kind, inst))
     if a.header:
         with open(a.header, 'w', encoding='utf-8', newline='\n') as f:
             f.write('/*\n * SPDX-License-Identifier: MIT\n'
@@ -91,12 +151,31 @@ def main():
                     ' * Byte offsets in the register BAR of the display state\n'
                     ' * dump, the same list Linux\'s dump reads.\n */\n')
             f.write('#ifndef DCN21_STATE_REGS_H\n#define DCN21_STATE_REGS_H\n\n\n')
-            f.write('static const uint32 kDcn21StateRegs[] = {\n')
-            for i in range(0, len(regs), 8):
-                f.write('\t' + ', '.join('0x%05x' % b for b, _ in regs[i:i + 8])
-                        + ',\n')
+            kinds = ['global', 'pipe', 'otg', 'dig', 'dsc', 'skip']
+            f.write('// kind: 0 global, 1 pipe, 2 otg, 3 dig, 4 dsc, 5 skip\n')
+            f.write('struct dcn21_state_reg {\n\tuint32\toffset;\n'
+                    '\tuint8\tkind;\n\tint8\tinstance;\n};\n\n')
+            f.write('static const dcn21_state_reg kDcn21StateRegs[] = {\n')
+            for byte, name in regs:
+                kind, inst, why = classify(name)
+                f.write('\t{ 0x%05x, %d, %d },\n' % (byte, kinds.index(kind), inst))
             f.write('};\n\n\n#endif\t// DCN21_STATE_REGS_H\n')
-    print('%d registers' % len(regs), file=sys.stderr)
+    counts = {}
+    for byte, name in regs:
+        kind = classify(name)[0]
+        counts[kind] = counts.get(kind, 0) + 1
+    print('%d registers: %s' % (len(regs), ', '.join('%s %d' % kv
+          for kv in sorted(counts.items()))), file=sys.stderr)
+    skipped = {}
+    for byte, name in regs:
+        kind, inst, why = classify(name)
+        if kind == 'skip':
+            m = re.match(r'^([A-Za-z_]+?)\d*_', name + '_')
+            block = m.group(1) if m else name
+            skipped.setdefault((block, why), 0)
+            skipped[(block, why)] += 1
+    for (block, why), n in sorted(skipped.items()):
+        print('  skip %-20s %4d  %s' % (block, n, why), file=sys.stderr)
     return 0
 
 
