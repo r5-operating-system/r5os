@@ -1,3 +1,10 @@
+R5 2026.1-dev Build 10082 - About R5 in Settings
+
+About R5 now lives in Settings, right under the categories in the sidebar. Open it to see your R5 version, build and kernel at a glance, and jump straight to What's new, Credits, License info, or the R5 project on GitHub.
+
+Icons across Settings and About R5 are now drawn pixel for pixel at their exact size, so the R5 symbol and every category and card icon stay crisp in both light and dark themes and at every font size.
+
+
 R5 2026.1-dev Build 10081 - Notifications, fresh from the oven
 
 Notifications have a new look. They now arrive on a calm card: dark in dark mode, light in light mode. With frosted glass and animations switched on under Window effects, the card is made of glass, glides in from the edge of the screen and fades away when it's done; otherwise it simply appears as a plain card, as it does in Safe mode. Each one shows the app's icon, a clear title, and how long ago it came in. Important messages get a blue line, errors a red one, and anything that's busy shows a slim progress bar with its percentage.

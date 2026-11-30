@@ -5,11 +5,18 @@ SubDir HAIKU_TOP src apps aboutsystem ;
 # SPDX-License-Identifier: MIT
 # "system" finds r5_os_version.h (headers/private/system), which
 # AboutSystem.cpp includes for the R5 version and build.
+# src/preferences/settings provides r5_pebble.inc without copying it.
 UsePrivateHeaders app interface libroot shared system ;
+SubDirHdrs $(HAIKU_TOP) src preferences settings ;
 # SPDX-SnippetEnd
 
 Application AboutSystem :
 	AboutSystem.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+	AboutContent.cpp
+# SPDX-SnippetEnd
 	HyperTextActions.cpp
 	HyperTextView.cpp
 	Utilities.cpp
@@ -25,6 +32,11 @@ DoCatalogs AboutSystem :
 	x-vnd.Haiku-About
 	:
 	AboutSystem.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+	AboutContent.cpp
+# SPDX-SnippetEnd
 	Utilities.cpp
 ;
 

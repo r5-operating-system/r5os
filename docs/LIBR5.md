@@ -57,6 +57,16 @@ Added 25 Nov 2026 (issue #4615), at the end of `<R5UI.h>`:
 
 Use it instead of building `--page` arguments. The preference programs that hand over to Settings (`docs/design/SETTINGS-LAUNCHERS.md`) call it and quit.
 
+## Sharp 1:1 bitmap drawing
+
+Added 30 Nov 2026 (issue #4720), at the end of `<R5UI.h>`:
+
+| Call | What it does |
+|---|---|
+| `void r5_draw_bitmap_1to1(BView* view, const BBitmap* bitmap, BRect frame)` | Draws `bitmap` at its exact pixel size (never scaled), centred inside `frame` on a whole-pixel origin (`floorf`), with `B_OP_ALPHA` and `B_PIXEL_ALPHA` / `B_ALPHA_OVERLAY`, then restores the view's drawing and blending modes |
+
+**Drawing rule for sharp icons:** compute the icon size as a whole number (`roundf(u * N)`), render the `B_RGBA32` bitmap from HVIF at exactly that size, draw it 1:1 at a whole-pixel origin with `r5_draw_bitmap_1to1()` (or `DrawBitmap(bitmap, BPoint(floorf(x), floorf(y)))`, never a destination `BRect` of another size), and re-render the bitmap on `B_FONTS_UPDATED`. `BSidebarItem`, `BPageHeader`, `BActionCard`, `BCardStrip` (when not shrinking), Settings, and About R5 follow this rule. `BSidebarItem` draws Home's R5 pebble directly without a white disc behind it so the wave hole shows the row colour in light and dark themes.
+
 ## Screen picture
 
 `r5_screen_draw()` draws the frame Settings uses for a screen. Notifications, Desktop and Deskbar, and Display all call it. The caller draws anything that sits on the glass, and any label outside the frame.

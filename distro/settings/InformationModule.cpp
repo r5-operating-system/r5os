@@ -26,6 +26,7 @@
 #include <MessageRunner.h>
 #include <OS.h>
 #include <R5Icons.h>
+#include <R5UI.h>
 #include <Roster.h>
 #include <Screen.h>
 #include <String.h>
@@ -37,6 +38,7 @@
 #include <Window.h>
 
 #include <fcntl.h>
+#include <math.h>
 #include <new>
 #include <stdio.h>
 #include <string.h>
@@ -66,7 +68,6 @@ static const uint32 kMsgTick = 'r5tk';
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 static const uint32 kMsgCpuDetails = 'r5cd';
 // SPDX-SnippetEnd
-static const char* kAboutSignature = "application/x-vnd.Haiku-About";
 static const char* kModuleId = "information";
 
 
@@ -543,6 +544,7 @@ public:
 	virtual						~InfoTile();
 	virtual	void				Draw(BRect update);
 	virtual	void				FrameResized(float width, float height);
+	virtual	void				MessageReceived(BMessage* message);
 	virtual	BSize				MinSize();
 	virtual	BSize				MaxSize();
 	virtual	BSize				PreferredSize();
@@ -551,9 +553,11 @@ public:
 			void				SetActionButton(BButton* button);
 
 private:
+			void				_ReloadIcon();
 			float				_TextHeight() const;
 			void				_PlaceAction();
 			BString				fLabel;
+			BString				fSignature;
 			BString				fValue;
 			BString				fDetail;
 			float				fBar;
@@ -566,15 +570,34 @@ InfoTile::InfoTile(const char* name, const char* label, const char* signature)
 	:
 	BCard(name, BAppearanceKit::B_CARD_PANEL),
 	fLabel(label),
+	fSignature(signature != NULL ? signature : ""),
 	fBar(-1.0f),
 	fIcon(NULL),
 	fAction(NULL)
 {
 	SetLayout(NULL);
-	float u = unit();
-	fIcon = r5_mime_icon_bitmap(signature, u * 34.0f);
+	_ReloadIcon();
 	SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH,
 		B_ALIGN_USE_FULL_HEIGHT));
+}
+
+
+void
+InfoTile::_ReloadIcon()
+{
+	delete fIcon;
+	fIcon = r5_mime_icon_bitmap(fSignature.String(), roundf(unit() * 34.0f));
+}
+
+
+void
+InfoTile::MessageReceived(BMessage* message)
+{
+	if (message->what == B_FONTS_UPDATED) {
+		_ReloadIcon();
+		Invalidate();
+	}
+	BCard::MessageReceived(message);
 }
 
 
@@ -715,13 +738,10 @@ InfoTile::Draw(BRect update)
 	float u = unit();
 	float padX = u * 12.0f;
 	float padY = u * 10.0f;
-	float iconSide = u * 34.0f;
+	float iconSide = roundf(u * 34.0f);
 	if (fIcon != NULL) {
-		SetDrawingMode(B_OP_ALPHA);
-		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-		BRect dest(padX, padY, padX + iconSide, padY + iconSide);
-		DrawBitmap(fIcon, fIcon->Bounds(), dest);
-		SetDrawingMode(B_OP_COPY);
+		BRect dest(padX, padY, padX + iconSide - 1.0f, padY + iconSide - 1.0f);
+		r5_draw_bitmap_1to1(this, fIcon, dest);
 	}
 	float left = padX + iconSide + u * 10.0f;
 	float right = Bounds().right - padX;
@@ -800,6 +820,7 @@ public:
 	virtual	void				Draw(BRect update);
 	virtual	void				MouseDown(BPoint where);
 	virtual	void				FrameResized(float width, float height);
+	virtual	void				MessageReceived(BMessage* message);
 	virtual	BSize				MinSize();
 	virtual	BSize				MaxSize();
 	virtual	BSize				PreferredSize();
@@ -807,6 +828,7 @@ public:
 			float				HeightFor() const;
 
 private:
+			void				_ReloadIcon();
 			void				_PlaceButton();
 			BString				fName;
 			bool				fCanRename;
@@ -825,13 +847,33 @@ DeviceCard::DeviceCard(BButton* copy)
 {
 	SetLayout(NULL);
 	float u = unit();
-	fIcon = r5_mime_icon_bitmap("application/x-vnd.Haiku-Screen", u * 56.0f);
+	_ReloadIcon();
 	if (fCopy != NULL) {
 		AddChild(fCopy);
 		fCopy->SetExplicitMinSize(BSize(B_SIZE_UNSET, u * 32.0f));
 		fCopy->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, u * 32.0f));
 	}
 	SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_TOP));
+}
+
+
+void
+DeviceCard::_ReloadIcon()
+{
+	delete fIcon;
+	fIcon = r5_mime_icon_bitmap("application/x-vnd.Haiku-Screen",
+		roundf(unit() * 56.0f));
+}
+
+
+void
+DeviceCard::MessageReceived(BMessage* message)
+{
+	if (message->what == B_FONTS_UPDATED) {
+		_ReloadIcon();
+		Invalidate();
+	}
+	BCard::MessageReceived(message);
 }
 
 
@@ -924,16 +966,13 @@ DeviceCard::Draw(BRect update)
 	_PlaceButton();
 	float u = unit();
 	float padX = u * 16.0f;
-	float iconSide = u * 56.0f;
-	float top = (Bounds().Height() - iconSide) / 2.0f;
+	float iconSide = roundf(u * 56.0f);
+	float top = (Bounds().Height() + 1.0f - iconSide) * 0.5f;
 	if (top < u * 12.0f)
 		top = u * 12.0f;
 	if (fIcon != NULL) {
-		SetDrawingMode(B_OP_ALPHA);
-		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-		BRect dest(padX, top, padX + iconSide, top + iconSide);
-		DrawBitmap(fIcon, fIcon->Bounds(), dest);
-		SetDrawingMode(B_OP_COPY);
+		BRect dest(padX, top, padX + iconSide - 1.0f, top + iconSide - 1.0f);
+		r5_draw_bitmap_1to1(this, fIcon, dest);
 	}
 	float left = padX + iconSide + u * 16.0f;
 	float right = Bounds().right - padX;
@@ -1048,8 +1087,7 @@ FooterLine::Draw(BRect update)
 	float y = height.ascent;
 	SetFont(&font);
 	SetHighColor(quiet_color(140));
-	BString leftText(kernel_text());
-	leftText << " · " << image_text();
+	BString leftText(image_text());
 	const char* linkText = B_TRANSLATE("What's new in this build");
 	float linkWidth = link.StringWidth(linkText);
 	float room = Bounds().Width() - linkWidth - u * 12.0f;
@@ -1071,7 +1109,7 @@ void
 FooterLine::MouseDown(BPoint where)
 {
 	if (fLink.Contains(where))
-		be_roster->Launch(kAboutSignature);
+		r5_settings_open_page("whatsnew");
 }
 
 

@@ -117,4 +117,10 @@ bool r5_tray_look_update(struct r5_tray_look* look, const BMessage* message);
 // delivered, or the error from BRoster::Launch().
 status_t r5_settings_open_page(const char* pageId);
 
+// Added 30 Nov 2026 (issue #4720). Draw `bitmap` 1:1 (never scaled), centred
+// inside `frame` on a whole-pixel origin, with B_OP_ALPHA and
+// B_PIXEL_ALPHA / B_ALPHA_OVERLAY. The caller renders the bitmap at the exact
+// rounded pixel size first and re-renders on B_FONTS_UPDATED.
+void r5_draw_bitmap_1to1(BView* view, const BBitmap* bitmap, BRect frame);
+
 #endif

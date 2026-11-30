@@ -602,6 +602,10 @@ BSidebar::_Install(const char* filter)
 		}
 		if (!shown.empty())
 			keep = true;
+		if (filter != NULL && filter[0] != '\0'
+			&& _Matches(section.item, filter)) {
+			keep = true;
+		}
 		if (!keep)
 			continue;
 		AddItem(section.item);
