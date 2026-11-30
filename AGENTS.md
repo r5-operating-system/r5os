@@ -185,13 +185,13 @@ The site is https://r5-operating-system.github.io/, repository `r5-operating-sys
 
 Public: **R5 YYYY.N**, in full R5 Operating System YYYY.N (`2026.1`, …). New year resets N to 1. Unreleased: `YYYY.N-dev` in `distro/VERSION`.
 
-Integer **build** in `distro/BUILD` (authoritative). Sequence: `10001`, `10002`, `10003`, … Never reuse or reset. About shows `Version YYYY.N-dev` in the header and `Build N` in small text under the system information, both from `r5_os_version.h`. Both stay visible while What's new is selected. Do not hardcode a build number in About, splash, or `wsl-install-branding.sh`.
+Integer **build** in `distro/BUILD` (authoritative). Sequence: `10001`, `10002`, `10003`, … Never reuse or reset. About R5 is the Settings page `about`. Its header card shows `Version YYYY.N-dev • <arch> • Build N`, from `r5_os_version.h`. What's new is a page of its own under About R5; every section heading carries the version and build (`R5 <VERSION> Build <N> - Title`), newest first, so the current version and build are its first line. Do not hardcode a build number in About R5, the splash, or `wsl-install-branding.sh`.
 
 Jam `HAIKU_REVISION` is `r5-` plus the VERSION string (`scripts/r5-version.sh --revision`), not the build number. Do not use Haiku `hrev` as the distro version. Keep upstream hrev only where it is still needed for debugging.
 
 Bump `distro/BUILD` by **exactly one** when adding a **What's new** section (`distro/WHATSNEW`). Do not bump on every jam. Headings: `R5 <VERSION> Build <N> - Title`. Newest build first. Preserve older build sections; do not reassign history.
 
-About must keep version+build visible while What’s new is selected. What’s new is for users (no tickets, hashes, filenames). `CHANGELOG.md` is technical. They must not contradict each other. Do not advertise planned work as shipping.
+What's new starts with the current build's section, so the version and build show at the top of that page. What’s new is for users (no tickets, hashes, filenames). `CHANGELOG.md` is technical. They must not contradict each other. Do not advertise planned work as shipping.
 
 ## Code style
 
