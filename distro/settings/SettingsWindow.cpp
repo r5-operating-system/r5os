@@ -1755,7 +1755,8 @@ module_icon(const char* moduleId)
 		{ "wifi", "application/x-vnd.Haiku-WiFi" },
 		{ "connections", "application/x-vnd.Haiku-Network" },
 		{ "discovery", "application/x-vnd.Haiku-Network" },
-		{ "accounts", "application/x-vnd.R5OS-Users" }
+		// The old Users program is gone. Sign in ships the same people picture.
+		{ "accounts", "application/x-vnd.Haiku-Login" }
 	};
 	if (moduleId == NULL)
 		return NULL;

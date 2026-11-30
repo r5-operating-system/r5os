@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-11-30 - Users and Accounts is only the Settings page; shared text field, note, and atomic file replace
+
+- Problem: the old Users program (`distro/users/Users.cpp`, `application/x-vnd.R5OS-Users`) was still installed beside the Settings page that replaced it. Add account and Change password drew their own text field and note, and Sign in drew a second note. Virtual memory, Notifications, Settings storage and the driver settings each wrote a file with `open`, `write`, `fsync` and `rename`.
+- Change: the Users program and its catalog are gone. `AccountAdmin` and `HomeLock` stay in `distro/users` and are still built into Login. The Accounts icon is Sign in's people picture (`application/x-vnd.Haiku-Login`), the same picture. `apply-users.py` no longer copies the program or adds it to the image; Joysticks keeps the image line Settings is inserted after. `BAppearanceKit::BTextField` (`<TextField.h>`) is the plain field with the password field's frame, a placeholder and a right-edge hint. `BAppearanceKit::BNote` (`<Note.h>`) is the rounded tinted note. `r5_replace_file()` writes through `BFile`, `BNode::Sync()` and `BEntry::Rename()`. The 1:1 icon draws in `BActionCard`, `BPageHeader` and `BSidebarItem` were already `r5_draw_bitmap_1to1()` on main (30 Nov, #4720) and are unchanged.
+- Tested: not in this commit. The first `scripts/build-locked.sh` from this worktree compiled `Note.cpp` and then stopped: `TextField.cpp` used `BButton` without including it, and `hint_color()` in `AccountDialogs.cpp` was unused (`-Werror`). Both are fixed here. A second build was waiting on the shared tree lock when this was committed. QEMU did not run.
+- Limits: the signed-in account still cannot disable itself on the page (the old program allowed that when it was not the original administrator). Not tested on hardware. Not tested in QEMU.
+
 ## 2026-11-30 - Display Core: review round on #4731 (Grok review)
 
 - **Problem:** Grok's review of #4731 listed ten findings. Each was checked against the code and against Linux 7.2.11.

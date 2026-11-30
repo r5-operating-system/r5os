@@ -18,6 +18,8 @@
 
 #include "AccountAdmin.h"
 #include "AccountDialogs.h"
+
+#include <TextField.h>
 #include "SettingsFont.h"
 #include "SettingsMessages.h"
 #include "SettingsModule.h"
@@ -456,8 +458,8 @@ private:
 			BStringView*		fHeadLine;
 			BButton*			fChoose;
 			BButton*			fRemovePicture;
-			AccountTextField*	fName;
-			AccountTextField*	fEmail;
+			BAppearanceKit::BTextField*	fName;
+			BAppearanceKit::BTextField*	fEmail;
 			BMenuField*			fType;
 			BMenuItem*			fTypeAdmin;
 			BMenuItem*			fTypeStandard;
@@ -564,8 +566,8 @@ AccountsView::AccountsView(AccountsModule* module)
 	fRemovePicture = new BButton("remove picture", B_TRANSLATE("Remove picture"),
 		new BMessage(kMsgRemovePicture));
 
-	fName = new AccountTextField("name", new BMessage(kMsgName));
-	fEmail = new AccountTextField("email", new BMessage(kMsgEmail));
+	fName = new BAppearanceKit::BTextField("name", new BMessage(kMsgName));
+	fEmail = new BAppearanceKit::BTextField("email", new BMessage(kMsgEmail));
 	fEmail->SetPlaceholder(B_TRANSLATE("name@example.com"));
 	fName->SetCompact(true);
 	fEmail->SetCompact(true);

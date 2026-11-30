@@ -40,6 +40,8 @@ SharedLibrary [ MultiArchDefaultGristFiles libr5ui.so ] :
 	UserCard.cpp
 	UserListItem.cpp
 	PasswordControl.cpp
+	TextField.cpp
+	Note.cpp
 	IconView.cpp
 	AccentButton.cpp
 	AdminLock.cpp

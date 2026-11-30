@@ -5,8 +5,8 @@
  * Users and Accounts in Settings: "Add account" and "Change password"
  * (generated/GEMINI-ACCOUNTS-SECURITY-PROMPT.md, "The mockups", 24 Nov
  * 2026), and the pieces the page shares with them. Every change goes to
- * Login through its admin port, as in the separate Users & Accounts
- * program. A password is never logged and never put in argv; the copies
+ * Login through its admin port. A password is never logged and never put
+ * in argv; the copies
  * this file makes are wiped after use.
  */
 
@@ -19,13 +19,16 @@
 #include <Bitmap.h>
 #include <Button.h>
 #include <Catalog.h>
+#include <Control.h>
 #include <ControlLook.h>
 #include <Entry.h>
 #include <FilePanel.h>
 #include <Font.h>
 #include <GroupView.h>
 #include <LayoutBuilder.h>
+#include <Note.h>
 #include <PasswordControl.h>
+#include <TextField.h>
 #include <R5Admin.h>
 #include <R5Icons.h>
 #include <R5UI.h>
@@ -48,6 +51,8 @@
 
 using BAppearanceKit::BPasswordControl;
 using BAppearanceKit::BPasswordStrengthBar;
+using BAppearanceKit::BTextField;
+using BAppearanceKit::BNote;
 
 
 static const char* kLoginSignature = "application/x-vnd.Haiku-Login";
@@ -76,14 +81,6 @@ static float
 px(float value)
 {
 	return floorf(value * account_unit() + 0.5f);
-}
-
-
-static rgb_color
-hint_color()
-{
-	return mix_color(ui_color(B_DOCUMENT_BACKGROUND_COLOR),
-		ui_color(B_DOCUMENT_TEXT_COLOR), 140);
 }
 
 
@@ -618,413 +615,6 @@ AccountWrapLabel::GetHeightForWidth(float width, float* min, float* max,
 }
 
 
-// #pragma mark - AccountTextField
-
-
-static BFont
-field_font()
-{
-	BFont font(be_plain_font);
-	font.SetSize(floorf(be_plain_font->Size() * 14.0f / 12.0f + 0.5f));
-	return font;
-}
-
-
-static float
-ring_width()
-{
-	return floorf(2.0f * account_unit() + 0.5f);
-}
-
-
-class FieldTextView : public BTextView {
-public:
-	FieldTextView(AccountTextField* field)
-		:
-		BTextView(BRect(0, 0, 100, 20), "text", BRect(0, 0, 100, 20),
-			B_FOLLOW_NONE, B_WILL_DRAW | B_NAVIGABLE),
-		fField(field)
-	{
-		SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-		SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-		rgb_color text = ui_color(B_DOCUMENT_TEXT_COLOR);
-		BFont font = field_font();
-		SetFontAndColor(&font, B_FONT_ALL, &text);
-		SetWordWrap(false);
-		MakeResizable(false);
-		SetMaxBytes(200);
-	}
-
-	virtual void KeyDown(const char* bytes, int32 numBytes)
-	{
-		if (numBytes == 1 && bytes[0] == B_ENTER) {
-			fField->EditingDone();
-			if (Window() != NULL && Window()->DefaultButton() != NULL
-				&& Window()->DefaultButton()->IsEnabled())
-				Window()->DefaultButton()->Invoke();
-			return;
-		}
-		if (numBytes == 1 && bytes[0] == B_TAB) {
-			BView::KeyDown(bytes, numBytes);
-			return;
-		}
-		BTextView::KeyDown(bytes, numBytes);
-	}
-
-	virtual void MakeFocus(bool focus = true)
-	{
-		bool had = IsFocus();
-		BTextView::MakeFocus(focus);
-		if (had && !focus)
-			fField->EditingDone();
-		if (focus && !had)
-			SelectAll();
-		fField->Invalidate();
-	}
-
-	virtual void Draw(BRect updateRect)
-	{
-		BTextView::Draw(updateRect);
-		if (TextLength() > 0)
-			return;
-		const char* placeholder = fField->Placeholder();
-		if (placeholder == NULL || placeholder[0] == '\0')
-			return;
-		BFont font = field_font();
-		font_height height;
-		font.GetHeight(&height);
-		PushState();
-		SetFont(&font);
-		SetDrawingMode(B_OP_OVER);
-		SetHighColor(hint_color());
-		DrawString(placeholder, BPoint(TextRect().left + 1,
-			TextRect().top + height.ascent));
-		PopState();
-	}
-
-protected:
-	virtual void InsertText(const char* text, int32 length, int32 offset,
-		const text_run_array* runs)
-	{
-		// One line: a pasted line break becomes a space.
-		BString clean;
-		clean.SetTo(text, length);
-		clean.ReplaceAll('\n', ' ');
-		clean.ReplaceAll('\r', ' ');
-		BTextView::InsertText(clean.String(), clean.Length(), offset, runs);
-		fField->TextChanged();
-		Invalidate();
-	}
-
-	virtual void DeleteText(int32 from, int32 to)
-	{
-		BTextView::DeleteText(from, to);
-		fField->TextChanged();
-		Invalidate();
-	}
-
-private:
-	AccountTextField*	fField;
-};
-
-
-AccountTextField::AccountTextField(const char* name, BMessage* message)
-	:
-	BControl(name, NULL, message, B_WILL_DRAW | B_FRAME_EVENTS
-		| B_FULL_UPDATE_ON_RESIZE),
-	fTextView(NULL),
-	fModification(NULL),
-	fCompact(false)
-{
-	SetViewColor(B_TRANSPARENT_COLOR);
-	fTextView = new FieldTextView(this);
-	AddChild(fTextView);
-}
-
-
-AccountTextField::~AccountTextField()
-{
-	delete fModification;
-}
-
-
-const char*
-AccountTextField::Text() const
-{
-	return fTextView->Text();
-}
-
-
-void
-AccountTextField::SetText(const char* text)
-{
-	fLastSent = text != NULL ? text : "";
-	fTextView->SetText(text != NULL ? text : "");
-	Invalidate();
-}
-
-
-void
-AccountTextField::SetPlaceholder(const char* text)
-{
-	fPlaceholder = text;
-	fTextView->Invalidate();
-}
-
-
-void
-AccountTextField::SetRightHint(const char* text)
-{
-	if (fRightHint == text)
-		return;
-	fRightHint = text;
-	_LayoutText();
-	Invalidate();
-}
-
-
-void
-AccountTextField::SetModificationMessage(BMessage* message)
-{
-	delete fModification;
-	fModification = message;
-}
-
-
-void
-AccountTextField::SetCompact(bool compact)
-{
-	if (fCompact == compact)
-		return;
-	fCompact = compact;
-	InvalidateLayout();
-}
-
-
-void
-AccountTextField::TextChanged()
-{
-	if (fModification != NULL && Window() != NULL)
-		Invoke(fModification);
-}
-
-
-void
-AccountTextField::EditingDone()
-{
-	if (fLastSent == Text())
-		return;
-	fLastSent = Text();
-	if (Message() != NULL)
-		Invoke();
-}
-
-
-void
-AccountTextField::AttachedToWindow()
-{
-	BControl::AttachedToWindow();
-	_LayoutText();
-}
-
-
-void
-AccountTextField::FrameResized(float width, float height)
-{
-	BControl::FrameResized(width, height);
-	_LayoutText();
-}
-
-
-void
-AccountTextField::_LayoutText()
-{
-	BRect bounds = Bounds();
-	if (bounds.Width() <= 0 || bounds.Height() <= 0)
-		return;
-	float u = account_unit();
-	float left = ring_width() + 10.0f * u;
-	float right = ring_width() + 10.0f * u;
-	if (fRightHint.Length() > 0) {
-		BFont small(be_plain_font);
-		small.SetSize(floorf(be_plain_font->Size() * 11.0f / 12.0f));
-		float hint = small.StringWidth(fRightHint.String()) + 8.0f * u;
-		if (hint > bounds.Width() / 2)
-			hint = bounds.Width() / 2;
-		right += hint;
-	}
-	BFont font = field_font();
-	font_height height;
-	font.GetHeight(&height);
-	float textHeight = ceilf(height.ascent + height.descent + height.leading);
-	float top = floorf((bounds.Height() - textHeight) / 2);
-	float width = bounds.Width() - left - right;
-	if (width < 10)
-		width = 10;
-	fTextView->MoveTo(left, top);
-	fTextView->ResizeTo(width, textHeight);
-	fTextView->SetTextRect(BRect(0, 0, width, textHeight));
-}
-
-
-void
-AccountTextField::Draw(BRect updateRect)
-{
-	(void)updateRect;
-	// The frame of BAppearanceKit::BPasswordControl (PasswordControl.cpp),
-	// so a field and a password field beside it look the same.
-	BRect bounds = Bounds();
-	float u = account_unit();
-	float radius = 4.0f * u;
-	float ring = ring_width();
-	BRect field = bounds.InsetByCopy(ring, ring);
-	rgb_color parent = Parent() != NULL ? Parent()->ViewColor()
-		: ui_color(B_PANEL_BACKGROUND_COLOR);
-	if (parent == B_TRANSPARENT_COLOR)
-		parent = ui_color(B_PANEL_BACKGROUND_COLOR);
-	SetHighColor(parent);
-	FillRect(bounds);
-
-	rgb_color bg = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
-	rgb_color accent = ui_color(B_STATUS_BAR_COLOR);
-	rgb_color border = tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
-		B_DARKEN_3_TINT);
-	bool focus = fTextView->IsFocus() && Window() != NULL
-		&& Window()->IsActive();
-
-	SetDrawingMode(B_OP_ALPHA);
-	SetBlendingMode(B_CONSTANT_ALPHA, B_ALPHA_OVERLAY);
-	if (focus && IsEnabled()) {
-		border = accent;
-		rgb_color halo = accent;
-		halo.alpha = 56;
-		SetHighColor(halo);
-		SetPenSize(ring);
-		BRect haloRect = bounds.InsetByCopy(ring / 2, ring / 2);
-		StrokeRoundRect(haloRect, radius + ring / 2, radius + ring / 2);
-		SetPenSize(1.0f);
-	}
-	rgb_color fill = IsEnabled() ? bg
-		: mix_color(bg, ui_color(B_PANEL_BACKGROUND_COLOR), 128);
-	fill.alpha = 255;
-	SetDrawingMode(B_OP_COPY);
-	SetHighColor(fill);
-	FillRoundRect(field, radius, radius);
-	SetDrawingMode(B_OP_ALPHA);
-	SetHighColor(0, 0, 0, 20);
-	StrokeLine(BPoint(field.left + radius, field.top + 1),
-		BPoint(field.right - radius, field.top + 1));
-	SetHighColor(border);
-	StrokeRoundRect(field, radius, radius);
-	SetDrawingMode(B_OP_COPY);
-
-	if (fRightHint.Length() > 0) {
-		BFont small(be_plain_font);
-		small.SetSize(floorf(be_plain_font->Size() * 11.0f / 12.0f));
-		BString hint(fRightHint);
-		small.TruncateString(&hint, B_TRUNCATE_MIDDLE, bounds.Width() / 2);
-		font_height height;
-		small.GetHeight(&height);
-		SetFont(&small);
-		SetLowColor(fill);
-		SetHighColor(hint_color());
-		float x = field.right - 10.0f * u - small.StringWidth(hint.String());
-		float y = floorf(bounds.top + (bounds.Height() + height.ascent
-			- height.descent) / 2);
-		DrawString(hint.String(), BPoint(x, y));
-	}
-}
-
-
-void
-AccountTextField::MouseDown(BPoint where)
-{
-	(void)where;
-	if (IsEnabled())
-		fTextView->MakeFocus(true);
-}
-
-
-void
-AccountTextField::MakeFocus(bool focus)
-{
-	fTextView->MakeFocus(focus);
-}
-
-
-void
-AccountTextField::MessageReceived(BMessage* message)
-{
-	if (message->what == B_COLORS_UPDATED) {
-		_ApplyColors();
-		return;
-	}
-	BControl::MessageReceived(message);
-}
-
-
-void
-AccountTextField::_ApplyColors()
-{
-	bool enabled = IsEnabled();
-	rgb_color text = ui_color(B_DOCUMENT_TEXT_COLOR);
-	if (!enabled)
-		text = mix_color(text, ui_color(B_DOCUMENT_BACKGROUND_COLOR), 128);
-	rgb_color bg = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
-	if (!enabled)
-		bg = mix_color(bg, ui_color(B_PANEL_BACKGROUND_COLOR), 128);
-	fTextView->SetViewColor(bg);
-	fTextView->SetLowColor(bg);
-	BFont font = field_font();
-	fTextView->SetFontAndColor(&font, B_FONT_ALL, &text);
-	fTextView->Invalidate();
-	Invalidate();
-}
-
-
-void
-AccountTextField::SetEnabled(bool enabled)
-{
-	if (enabled == IsEnabled())
-		return;
-	BControl::SetEnabled(enabled);
-	fTextView->MakeEditable(enabled);
-	fTextView->MakeSelectable(enabled);
-	_ApplyColors();
-}
-
-
-void
-AccountTextField::WindowActivated(bool active)
-{
-	BControl::WindowActivated(active);
-	Invalidate();
-}
-
-
-BSize
-AccountTextField::MinSize()
-{
-	float u = account_unit();
-	return BSize(140.0f * u, floorf((fCompact ? 30.0f : 38.0f) * u)
-		+ 2 * ring_width() - 1);
-}
-
-
-BSize
-AccountTextField::MaxSize()
-{
-	return BSize(B_SIZE_UNLIMITED, MinSize().height);
-}
-
-
-BSize
-AccountTextField::PreferredSize()
-{
-	return BSize(240.0f * account_unit(), MinSize().height);
-}
-
-
 // #pragma mark - small views of the two windows
 
 
@@ -1196,69 +786,6 @@ private:
 };
 
 
-// The yellow note: the window tab colour mixed into the document
-// background, so it follows the theme.
-class NoteView : public BGroupView {
-public:
-	NoteView(const char* text)
-		:
-		BGroupView("note", B_VERTICAL)
-	{
-		rgb_color fill = _Fill();
-		SetViewColor(fill);
-		SetLowColor(fill);
-		fLabel = new AccountWrapLabel("note text", text, false);
-		fLabel->SetTextColor(ui_color(B_DOCUMENT_TEXT_COLOR));
-		BLayoutBuilder::Group<>(this)
-			.SetInsets(px(12), px(10), px(12), px(10))
-			.Add(fLabel);
-		SetFlags(Flags() | B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE);
-	}
-
-	// The fill is a color of its own: a change of theme gives it, and the
-	// text that took it, the new fill.
-	virtual void MessageReceived(BMessage* message)
-	{
-		if (message->what == B_COLORS_UPDATED) {
-			rgb_color fill = _Fill();
-			SetViewColor(fill);
-			SetLowColor(fill);
-			fLabel->SetViewColor(fill);
-			fLabel->SetLowColor(fill);
-			fLabel->SetTextColor(ui_color(B_DOCUMENT_TEXT_COLOR));
-			fLabel->Invalidate();
-			Invalidate();
-		}
-		BGroupView::MessageReceived(message);
-	}
-
-	virtual void Draw(BRect updateRect)
-	{
-		(void)updateRect;
-		rgb_color fill = _Fill();
-		BRect bounds = Bounds();
-		SetHighColor(Parent() != NULL ? Parent()->ViewColor()
-			: ui_color(B_PANEL_BACKGROUND_COLOR));
-		FillRect(bounds);
-		SetHighColor(fill);
-		FillRoundRect(bounds, px(6), px(6));
-		SetHighColor(mix_color(fill, ui_color(B_WINDOW_TAB_COLOR), 160));
-		StrokeRoundRect(bounds, px(6), px(6));
-	}
-
-private:
-	static rgb_color _Fill()
-	{
-		return mix_color(ui_color(B_DOCUMENT_BACKGROUND_COLOR),
-			ui_color(B_WINDOW_TAB_COLOR), 70);
-	}
-
-	AccountWrapLabel*	fLabel;
-};
-
-
-// The round picture at the top of a window. With `pickable` it shows a
-// small camera badge and sends its message on a click.
 class PictureButton : public BControl {
 public:
 	PictureButton(float side, bool pickable, BMessage* message)
@@ -1391,8 +918,8 @@ private:
 
 			BMessenger			fPage;
 			PictureButton*		fPicture;
-			AccountTextField*	fName;
-			AccountTextField*	fUsername;
+			BTextField*	fName;
+			BTextField*	fUsername;
 			BStringView*		fUserError;
 			TypeChoice*			fType;
 			BPasswordControl*	fPassword;
@@ -1431,9 +958,9 @@ AddAccountWindow::AddAccountWindow(BWindow* parent, const BMessenger& page)
 		B_TRANSLATE("They get their own private home folder and settings."));
 	intro->SetTextColor(panel_hint_color());
 
-	fName = new AccountTextField("name", new BMessage(kMsgEdited));
+	fName = new BTextField("name", new BMessage(kMsgEdited));
 	fName->SetModificationMessage(new BMessage(kMsgNameEdited));
-	fUsername = new AccountTextField("username", new BMessage(kMsgEdited));
+	fUsername = new BTextField("username", new BMessage(kMsgEdited));
 	fUsername->SetModificationMessage(new BMessage(kMsgUserEdited));
 	BString homeHint(B_TRANSLATE("home: %path%"));
 	homeHint.ReplaceFirst("%path%", "/boot/home/users/");
@@ -1785,7 +1312,7 @@ PasswordWindow::PasswordWindow(BWindow* parent, const BMessenger& page,
 			"otherwise they start with an empty key store."));
 		note.ReplaceAll("%name%", shown.String());
 		BLayoutBuilder::Group<>(layout)
-			.Add(new NoteView(note.String()))
+			.Add(new BNote(note.String()))
 			.AddStrut(px(8))
 			.Add(field_label("new label", B_TRANSLATE("New password")))
 			.Add(fNext)

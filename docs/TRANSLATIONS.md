@@ -18,7 +18,6 @@ R5's own programs keep their translations in `distro/catalogs/<folder>/<language
 | `preferences/r5ui` | `libr5ui.so`: the admin lock, the password field, the account cards, the accent names | `x-vnd.R5OS-libr5ui` |
 | `preferences/r5game` | `libr5game.so`, the Game Kit views | `x-vnd.R5OS-libr5game` |
 | `apps/login/Login` | Sign in and the lock screen | `x-vnd.Haiku-Login` |
-| `preferences/users` | Users | `x-vnd.R5OS-Users` |
 | `preferences/bluetooth` | the Bluetooth program | `x-vnd.Haiku-BluetoothPrefs` |
 | `preferences/wifi` | the Wi-Fi program | `x-vnd.Haiku-WiFi` |
 | `apps/cpuinfo` | CPU Info | `x-vnd.R5-CPUInfo` |

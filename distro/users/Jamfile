@@ -1,27 +1,9 @@
 # SPDX-FileCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
+#
+# The Users program is gone. Users and Accounts is the Settings page.
+# AccountAdmin and HomeLock stay in this directory and are built into
+# Login (distro/login/Jamfile). This Jamfile stays so the preferences
+# SubInclude still has a file to read.
+
 SubDir HAIKU_TOP src preferences users ;
-
-UsePrivateSystemHeaders ;
-UsePrivateHeaders app ;
-UsePrivateHeaders kernel ;
-UsePrivateHeaders libroot ;
-UsePrivateHeaders shared ;
-
-Application Users :
-	AccountAdmin.cpp
-	HomeLock.cpp
-	KeyStoreCrypto.cpp
-	Users.cpp
-	: be tracker translation libr5ui.so libr5admin.so libr5security.so
-		localestub [ TargetLibstdc++ ]
-	: Users.rdef
-;
-
-DoCatalogs Users :
-	x-vnd.R5OS-Users
-	:
-	AccountAdmin.cpp
-	Users.cpp
-	HomeLock.cpp
-	;
