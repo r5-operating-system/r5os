@@ -44,6 +44,7 @@
 #include <Resources.h>
 #include <Roster.h>
 #include <ScrollBar.h>
+#include <StringList.h>
 #include <ScrollView.h>
 #include <Shape.h>
 #include <String.h>
@@ -1112,6 +1113,7 @@ SettingsWindow::MessageReceived(BMessage* message)
 			const char* moduleId = NULL;
 			if (message->FindString("module", &moduleId) == B_OK) {
 				_ShowModule(moduleId);
+				_PassPageArguments(moduleId, message);
 				break;
 			}
 			int32 tag = -1;
@@ -1481,6 +1483,36 @@ SettingsWindow::_ShowModule(const char* moduleId)
 	_UpdateActions();
 	_ApplyPageLock();
 	_UpdateTip();
+}
+
+
+/*!	"--page <id> <arguments>": the arguments go to that page's own view
+	(kMsgPageArguments), inside its PageScroller.
+*/
+void
+SettingsWindow::_PassPageArguments(const char* moduleId, BMessage* message)
+{
+	if (!message->HasString("args"))
+		return;
+	SettingsModule* module = fManager->Find(moduleId);
+	if (module == NULL)
+		return;
+	BView* scroller = _ModuleView(module);
+	BView* page = NULL;
+	for (int32 i = 0; scroller != NULL && i < scroller->CountChildren(); i++) {
+		BView* child = scroller->ChildAt(i);
+		if (dynamic_cast<BScrollBar*>(child) == NULL) {
+			page = child;
+			break;
+		}
+	}
+	if (page == NULL)
+		return;
+	BMessage arguments(kMsgPageArguments);
+	BStringList list;
+	message->FindStrings("args", &list);
+	arguments.AddStrings("args", list);
+	PostMessage(&arguments, page);
 }
 
 
