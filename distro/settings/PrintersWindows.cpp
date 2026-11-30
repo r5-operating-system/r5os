@@ -276,16 +276,20 @@ AddPrinterWindow::AddPrinterWindow(BWindow* parent, BMessenger page,
 	headingFont.SetSize(headingFont.Size() * 1.25f);
 	heading->SetFont(&headingFont);
 
-	// "Looking…" stays while the window looks, every 15 seconds.
-	fSearching = new BarberPole("searching");
+	// "Searching for available printers…" (Windows' words) with a thin
+	// moving bar under it, the whole width, while the window searches,
+	// every 15 seconds (owner, 30 Nov 2026).
 	BStringView* looking = new BStringView("looking",
-		B_TRANSLATE("Looking on this network and on USB…"));
+		B_TRANSLATE("Searching for available printers…"));
 	looking->SetHighColor(tint_color(ui_color(B_PANEL_TEXT_COLOR),
 		B_LIGHTEN_1_TINT));
+	fSearching = new BarberPole("searching");
 	font_height height;
 	be_plain_font->GetHeight(&height);
 	float line = ceilf(height.ascent + height.descent);
-	fSearching->SetExplicitSize(BSize(line * 2, line * 0.7f));
+	fSearching->SetExplicitMinSize(BSize(line * 4, ceilf(line * 0.35f)));
+	fSearching->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
+		ceilf(line * 0.35f)));
 
 	// A row per printer, on the document colour, in a border.
 	fRows = new BGroupView("found", B_VERTICAL, 0);
@@ -345,11 +349,8 @@ AddPrinterWindow::AddPrinterWindow(BWindow* parent, BMessenger page,
 		.SetInsets(B_USE_WINDOW_SPACING)
 		.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING)
 			.Add(heading)
-			.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
-				.Add(fSearching)
-				.Add(looking)
-				.AddGlue()
-				.End()
+			.Add(looking)
+			.Add(fSearching)
 			.End()
 		.Add(fListHolder)
 		.AddGroup(B_HORIZONTAL)
