@@ -29,6 +29,7 @@
 
 
 class BBitmap;
+class BFont;
 class BMessage;
 class BView;
 
@@ -129,5 +130,14 @@ void r5_draw_bitmap_1to1(BView* view, const BBitmap* bitmap, BRect frame);
 // temporary file is removed and `path` is left as it was. `path` is an
 // absolute path. `data` may be NULL only when `size` is 0.
 status_t r5_replace_file(const char* path, const void* data, size_t size);
+
+// Added 30 Nov 2026 (issue #4725). Draws a filled five-pointed star and then
+// `text` after it, both in the accent colour (B_CONTROL_HIGHLIGHT_COLOR), in
+// the view's current font, from `where` (left edge, baseline). The star is
+// drawn because the UI fonts have no U+2605. For a mark such as "Default"
+// on a card (BCardStripItem::SetMark()) and beside a name. Returns the width
+// it used; a NULL view only measures.
+float r5_draw_star_mark(BView* view, const BFont* font, BPoint where,
+	const char* text);
 
 #endif

@@ -25,6 +25,7 @@
 
 
 #include <Archivable.h>
+#include <GraphicsDefs.h>
 #include <String.h>
 
 
@@ -60,8 +61,34 @@ public:
 			void				SetPicture(const BBitmap* picture);
 			const BBitmap*		Picture() const;
 
+			// Added 30 Nov 2026 (issue #4725, Printers). A card with any of
+			// these is taller: the title, the mark under it, then the
+			// subtitle with its dot, then the level bars.
+
+			// A short line under the title in the accent colour with a
+			// filled star before it, for example "Default"; NULL removes
+			// it. Drawn by r5_draw_star_mark().
+			void				SetMark(const char* mark);
+			const char*			Mark() const;
+			// A dot before the subtitle in this colour, for a state such as
+			// ready (green), a warning (orange) or an error (red).
+			void				SetStatusColor(rgb_color color);
+			void				ClearStatusColor();
+			bool				GetStatusColor(rgb_color* color) const;
+			// Level bars along the bottom of the card, for example the ink
+			// of a printer: one bar per value from 0 to 1, in its colour.
+			// At most 16; a count of 0 removes them.
+			void				SetLevels(const float* levels,
+									const rgb_color* colors, int32 count);
+			int32				CountLevels() const;
+			float				LevelAt(int32 index) const;
+			rgb_color			LevelColorAt(int32 index) const;
+
 private:
 			void				_Changed();
+			void				_ChangedSize();
+			bool				_EnsureData();
+			bool				_HasExtras() const;
 
 	virtual	void				_ReservedCardStripItem1();
 	virtual	void				_ReservedCardStripItem2();

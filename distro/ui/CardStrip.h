@@ -83,6 +83,17 @@ public:
 			void				SetEmptyAction(const char* label,
 									BMessage* message);
 
+			// Added 30 Nov 2026 (issue #4725, Printers). A dashed card after
+			// the last card, with a plus in a ring and a title, in the dash
+			// of the Theme page's "Save as theme…" card. A click on it sends
+			// message to the strip's target; it is never selected. While it
+			// is set, an empty strip shows only this card, not the empty
+			// card. NULL title removes it.
+			void				SetEndAction(const char* title,
+									BMessage* message);
+			void				SetEndActionEnabled(bool enabled);
+			bool				IsEndActionEnabled() const;
+
 	virtual	void				AttachedToWindow();
 	virtual	void				Draw(BRect updateRect);
 	virtual	void				FrameResized(float width, float height);
@@ -113,6 +124,13 @@ private:
 			void				_DrawCard(BCardStripItem* item, BRect frame,
 									bool selected);
 			void				_DrawEmpty(BRect frame);
+			bool				_HasEndCard() const;
+			int32				_CountCards() const;
+			void				_Extras(bool* mark, bool* status,
+									bool* levels) const;
+			void				_DrawExtendedCard(BCardStripItem* item,
+									BRect frame, rgb_color base);
+			void				_DrawEndCard(BRect frame);
 
 	virtual	void				_ReservedCardStrip1();
 	virtual	void				_ReservedCardStrip2();

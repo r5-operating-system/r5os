@@ -236,6 +236,11 @@ void ScrollToSelection();</div>
 void SetEmptyAction(const char* label, BMessage* message);</div>
 				<p>The dashed card while the strip is empty, and a button on it whose message goes to the strip's target. A <code class="inline">NULL</code> label removes the button.</p></div>
 
+			<div class="member"><div class="sig">void SetEndAction(const char* title, BMessage* message);
+void SetEndActionEnabled(bool enabled);
+bool IsEndActionEnabled() const;</div>
+				<p>Added 30 Nov 2026. A dashed card after the last card, with a plus in a ring and a title, in the dash of the Theme page's &ldquo;Save as theme&hellip;&rdquo; card. A click sends <code class="inline">message</code> to the strip's target; the card is never chosen. It stays there when the strip is empty, in place of the empty card, so the way to add one is always the same card. A disabled end card is drawn faded and does nothing. A <code class="inline">NULL</code> title removes it. The Printers page uses it for &ldquo;Add a printer&rdquo;.</p></div>
+
 <pre class="code"><span class="k">#include</span> <span class="s">&lt;CardStrip.h&gt;</span>
 
 BAppearanceKit::BCardStrip* strip = <span class="k">new</span> BAppearanceKit::BCardStrip(<span class="s">"controllers"</span>,
@@ -280,6 +285,12 @@ const char* Title() const;
 const char* Subtitle() const;
 const BBitmap* Picture() const;</div>
 				<p><code class="inline">SetPicture()</code> copies the bitmap; <code class="inline">NULL</code> removes it. Best at <a href="#BCardStrip"><code class="inline">BCardStrip::PictureSize()</code></a>; a larger one is scaled down in shape.</p></div>
+
+			<div class="member"><div class="sig">void SetMark(const char* mark);
+void SetStatusColor(rgb_color color);
+void ClearStatusColor();
+void SetLevels(const float* levels, const rgb_color* colors, int32 count);</div>
+				<p>Added 30 Nov 2026. A card can say more than a title and a subtitle. <code class="inline">SetMark()</code> puts a short line under the title in the accent colour with a filled star before it, such as &ldquo;Default&rdquo; (drawn with <code class="inline">r5_draw_star_mark()</code>). <code class="inline">SetStatusColor()</code> puts a dot before the subtitle: green for ready, orange for a warning, red for an error. <code class="inline">SetLevels()</code> draws up to 16 bars along the bottom, one per value from 0 to 1, in its colour, such as the ink of a printer. When one card has any of these, every card in the strip gets the same taller layout, so the cards stay even: the picture with the title and mark at the top, the subtitle under it, the bars at the bottom. A strip whose cards use none of them looks as before.</p></div>
 
 			<div class="see-also">
 				<strong>See also</strong>

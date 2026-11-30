@@ -64,6 +64,7 @@ Added 30 Nov 2026 (issue #4720), at the end of `<R5UI.h>`:
 | Call | What it does |
 |---|---|
 | `void r5_draw_bitmap_1to1(BView* view, const BBitmap* bitmap, BRect frame)` | Draws `bitmap` at its exact pixel size (never scaled), centred inside `frame` on a whole-pixel origin (`floorf`), with `B_OP_ALPHA` and `B_PIXEL_ALPHA` / `B_ALPHA_OVERLAY`, then restores the view's drawing and blending modes |
+| `float r5_draw_star_mark(BView* view, const BFont* font, BPoint where, const char* text)` | Added 30 Nov 2026 (#4725). A filled five-pointed star and `text` after it, both in the accent colour (`B_CONTROL_HIGHLIGHT_COLOR`), in `font` (NULL: the plain font), from `where` (left edge, baseline). The star is drawn because the UI fonts have no U+2605. Returns the width; a NULL view only measures. `BCardStripItem::SetMark()` and the Printers page beside the chosen printer's name use it |
 
 **Drawing rule for sharp icons:** compute the icon size as a whole number (`roundf(u * N)`), render the `B_RGBA32` bitmap from HVIF at exactly that size, draw it 1:1 at a whole-pixel origin with `r5_draw_bitmap_1to1()` (or `DrawBitmap(bitmap, BPoint(floorf(x), floorf(y)))`, never a destination `BRect` of another size), and re-render the bitmap on `B_FONTS_UPDATED`. `BSidebarItem`, `BPageHeader`, `BActionCard`, `BCardStrip` (when not shrinking), Settings, and About R5 follow this rule. `BSidebarItem` draws Home's R5 pebble directly without a white disc behind it so the wave hole shows the row colour in light and dark themes.
 
@@ -427,8 +428,14 @@ What was checked first (`AGENTS.md`, LibR5): libr5ui had no level or centred bar
 | `PictureSize()` | The picture size of a card, in pixels |
 | `SetEmptyText(title, subtitle)`, `SetEmptyAction(label, message)` | The dashed card while the strip is empty; `NULL` as the label removes the button |
 | `BCardStripItem(title, subtitle, picture)`, `SetTitle()`, `SetSubtitle()`, `SetPicture()`, `Title()`, `Subtitle()`, `Picture()` | One card; a change redraws it in its strip |
+| `SetEndAction(title, message)`, `SetEndActionEnabled()`, `IsEndActionEnabled()` | Added 30 Nov 2026 (#4725). A dashed card after the last card: a plus in a ring and the title, in the dash of the Theme page's "Save as theme…" card. A click sends the message to the strip's target; it is never chosen. It also stands in an empty strip, instead of the empty card. Disabled: faded, no message. `NULL` title removes it |
+| `BCardStripItem::SetMark(mark)`, `Mark()` | Added 30 Nov 2026 (#4725). A line under the title in the accent colour with a filled star, for example "Default" (`r5_draw_star_mark()`); `NULL` removes it |
+| `BCardStripItem::SetStatusColor(color)`, `ClearStatusColor()`, `GetStatusColor(&color)` | Added 30 Nov 2026 (#4725). A dot before the subtitle: ready, warning or error |
+| `BCardStripItem::SetLevels(levels, colors, count)`, `CountLevels()`, `LevelAt()`, `LevelColorAt()` | Added 30 Nov 2026 (#4725). Up to 16 bars along the bottom, one per value from 0 to 1, in its colour (a printer's ink) |
 
-`Archive()` keeps the items (`"r5:item"`, with the picture when `deep`), the selection, the message and the empty card; the button of the empty card is made again from `"r5:empty_label"` and `"r5:empty_msg"`. Both classes have a private data pointer, four reserved virtual functions and `_reserved[4]`. First user: Settings, Game controllers (one card per controller). Possible second users: the Bluetooth devices, the sound outputs.
+When one card has a mark, a dot or bars, every card of that strip takes the taller layout (picture with title and mark on top, subtitle under it, bars at the bottom), so the cards stay even. A strip without them is unchanged.
+
+`Archive()` keeps the items (`"r5:item"`, with the picture when `deep`, and `"r5:mark"`, `"r5:status"`, `"r5:level"`/`"r5:level_color"`), the selection, the message, the empty card and the end card (`"r5:end_title"`, `"r5:end_msg"`, `"r5:end_enabled"`); the button of the empty card is made again from `"r5:empty_label"` and `"r5:empty_msg"`. Both classes have a private data pointer, four reserved virtual functions and `_reserved[4]`. First user: Settings, Game controllers (one card per controller). Second: Settings, Printers (one card per printer, with the default mark, the state dot, the ink and the "Add a printer" end card). Possible second users: the Bluetooth devices, the sound outputs.
 
 ```cpp
 #include <CardStrip.h>
