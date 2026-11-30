@@ -56,6 +56,7 @@ static const uint32 kHubp0SurfacePitch = 0x0eb1c;
 
 static struct r5_display* sDisplay;
 static bool sDebug;
+static bool sUseDmub;
 
 // The report, the marker and the one-shot switch are written in place.
 // BFS keeps creating, renaming and removing a file in its journal, which a
@@ -312,6 +313,8 @@ display_core_wanted()
 			true);
 		sDebug = get_driver_boolean_parameter(settings, "display_core_debug",
 			false, true);
+		sUseDmub = get_driver_boolean_parameter(settings, "display_core_dmub",
+			false, true);
 		// M10: "gpu false" turns off every GPU path, this one too.
 		if (!get_driver_boolean_parameter(settings, "gpu", true, true)) {
 			unload_driver_settings(settings);
@@ -390,10 +393,15 @@ r5_display_core_start()
 	// VBIOS steps go to the firmware, as on Linux. Otherwise they go to the
 	// AtomBIOS interpreter.
 	report("dmcub: psp loaded %" B_PRIu32 ", version 0x%08" B_PRIx32
-		", status 0x%" B_PRIx32 ", window %" B_PRIu64 " bytes at 0x%" B_PRIx64,
-		info.dmub_psp_loaded, info.dmub_fw_version, info.dmub_psp_status,
-		info.dmub_window_bytes, info.dmub_window_mc);
-	if (info.dmub_psp_loaded != 0 && info.dmub_window_bytes != 0) {
+		", status 0x%" B_PRIx32 ", window %" B_PRIu64 " bytes at 0x%" B_PRIx64
+		", used by the engine: %s", info.dmub_psp_loaded, info.dmub_fw_version,
+		info.dmub_psp_status, info.dmub_window_bytes, info.dmub_window_mc,
+		sUseDmub ? "yes" : "no (display_core_dmub false)");
+	// Stick 72: with the DMUB service on, a firmware command failed during
+	// the commit ("DMCUB error"); stick 71, without it, brought the HDMI
+	// link up. Until that error is understood the engine runs without DMUB
+	// unless the settings say "display_core_dmub true".
+	if (sUseDmub && info.dmub_psp_loaded != 0 && info.dmub_window_bytes != 0) {
 		host.firmware_load = host_firmware_load;
 		host.firmware_release = host_firmware_release;
 		host.gpu_alloc = host_gpu_alloc;
