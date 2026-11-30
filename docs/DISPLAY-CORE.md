@@ -157,6 +157,21 @@ So the report, the marker and the one-shot switch are planted on the test stick 
     None of these explains a black picture.
 - **Seamless boot of the panel** is not possible. Display Core refuses it for a panel that supports VSC SDP colorimetry (`dc.c`, `dc_validate_boot_timing`).
 
+## Stick 73: the picture (30 Nov 2026)
+
+With the panel EDID read over AUX and the pitch taken from the kernel, Display Core lit both screens. DMUB was not used.
+
+The report:
+- the panel at 1920x1080, 138.77 MHz;
+- HDMI at 1920x1080, 148.5 MHz;
+- `commit of 2 screens: done`.
+
+The owner saw the picture on both. Still open:
+- the DMCUB error with DMUB on (`display_core_dmub true`);
+- the SMU clock table;
+- extended desktop in app_server (now a mirror of the boot frame buffer);
+- making it the default on the 5625U.
+
 ## Next steps
 
 1. **The SMU clock table:** kernel call, Display Core's `get_dpm_clock_table`. The box then compares bandwidth values with Linux one-to-one.

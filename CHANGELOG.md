@@ -9,6 +9,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-11-30 - Display: first picture on HDMI from R5 (stick 73, AMD Display Core)
+
+- Stick 73 on the 5625U, with Display Core on through the one-shot switch, without DMUB. The owner saw the picture on both screens: the laptop panel and the Lenovo L22i-30 on HDMI. This is the first time R5 lit HDMI itself; 14 rounds of hand-written DCN code had not.
+- The fsynced report (`generated/boot-5625u-54/`):
+  - The panel EDID was read over AUX (256 bytes), mode 1920x1080 at 138.77 MHz.
+  - HDMI: 1920x1080 at 148.5 MHz.
+  - `commit 2 streams: 1`, then both planes "shown" (pitch 7680, the boot frame buffer at `0xf400000000`), and `commit of 2 screens: done`.
+  - The marker went back to 0; the one-shot switch reads "off".
+- What made the difference since stick 72: the panel EDID over AUX, and the pitch from the kernel's `bytes_per_row`.
+- Limits:
+  - Both screens show the same boot frame buffer (a mirror). app_server does not know the second screen yet.
+  - DMUB is not used (`display_core_dmub` false), because stick 72 had a DMCUB error during the commit with it on.
+  - The SMU clock table is Display Core's default, not the SMU's.
+  - Off by default. The setting `display_core true` turns it on; the stick used the one-shot file.
+
 ## 2026-11-30 - Display: stick 72 read out, two causes found and fixed
 
 - Stick 72 (Display Core with DMCUB): both screens black. This time the report survived, and it names the causes. The one-shot switch read "off" and the marker "0".
