@@ -215,7 +215,6 @@ def main() -> int:
         "src/apps/deskbar/DeskbarMenu.cpp",
         "src/apps/installer/Installer.rdef",
         "src/apps/installer/InstallerWindow.cpp",
-        "src/apps/aboutsystem/AboutSystem.cpp",
         "src/apps/aboutsystem/AboutSystem.rdef",
         "src/apps/firstbootprompt/BootPromptWindow.cpp",
     ):
