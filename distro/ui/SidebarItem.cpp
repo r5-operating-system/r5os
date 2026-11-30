@@ -25,6 +25,7 @@
 #include "SidebarItem.h"
 
 #include "R5ModernStyle.h"
+#include "R5UI.h"
 
 #include <Bitmap.h>
 #include <Font.h>
@@ -205,15 +206,18 @@ BSidebarItem::Update(BView* owner, const BFont* font)
 	else if (fEmphasized)
 		row = u * 8.0f + u * 34.0f;
 	SetHeight(row);
-	if (fBadge == B_SIDEBAR_BADGE_LOCKED && fLock == NULL) {
+	if (fBadge == B_SIDEBAR_BADGE_LOCKED) {
 		int32 side = (int32)be_control_look->ComposeIconSize(
 			B_MINI_ICON).IntegerWidth() + 1;
-		fLock = r5_icon_bitmap(R5_ICON_LOCKED, side);
-		if (fLock != NULL) {
-			uint8* bits = (uint8*)fLock->Bits();
-			int32 length = fLock->BitsLength();
-			for (int32 i = 3; i < length; i += 4)
-				bits[i] = (uint8)((bits[i] * 60) / 100);
+		if (fLock == NULL || fLock->Bounds().IntegerWidth() + 1 != side) {
+			delete fLock;
+			fLock = r5_icon_bitmap(R5_ICON_LOCKED, (float)side);
+			if (fLock != NULL) {
+				uint8* bits = (uint8*)fLock->Bits();
+				int32 length = fLock->BitsLength();
+				for (int32 i = 3; i < length; i += 4)
+					bits[i] = (uint8)((bits[i] * 60) / 100);
+			}
 		}
 	}
 }
@@ -275,32 +279,14 @@ BSidebarItem::DrawItem(BView* owner, BRect frame, bool complete)
 		return;
 	}
 
-	float circle = u * 24.0f;
-	float glyph = fEmphasized ? u * 20.0f : circle;
+	float circle = roundf(u * 24.0f);
 	float iconLeft = row.left + padX + u * 8.0f;
 	float textLeft = padX + u * 8.0f + circle + u * 9.0f;
 	if (OutlineLevel() == 0 && fIcon != NULL) {
-		BRect dest(iconLeft, row.top + (row.Height() - circle) / 2, 0, 0);
-		dest.right = dest.left + circle;
-		dest.bottom = dest.top + circle;
-		BRect picture = dest;
-		picture.InsetBy((circle - glyph) / 2, (circle - glyph) / 2);
-		if (fEmphasized) {
-			// The pebble's wave is a hole. Fill a white disc inside the
-			// pebble's ring first, then draw the bitmap with alpha so the
-			// wave stays bright white in dark mode too without white fringes.
-			BRect disc = picture.InsetByCopy(1.5f, 1.5f);
-			owner->SetDrawingMode(B_OP_ALPHA);
-			owner->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-			owner->SetHighColor(make_color(255, 255, 255));
-			owner->FillEllipse(disc);
-			owner->DrawBitmap(fIcon, fIcon->Bounds(), picture);
-		} else {
-			owner->SetDrawingMode(B_OP_ALPHA);
-			owner->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-			owner->DrawBitmap(fIcon, fIcon->Bounds(), picture);
-		}
-		owner->SetDrawingMode(B_OP_COPY);
+		float top = row.top + (row.Height() + 1.0f - circle) * 0.5f;
+		BRect dest(iconLeft, top, iconLeft + circle - 1.0f,
+			top + circle - 1.0f);
+		r5_draw_bitmap_1to1(owner, fIcon, dest);
 	}
 
 	BFont font(be_plain_font);
@@ -349,8 +335,8 @@ BSidebarItem::DrawItem(BView* owner, BRect frame, bool complete)
 	} else if (fBadge == B_SIDEBAR_BADGE_LOCKED && fLock != NULL) {
 		owner->SetDrawingMode(B_OP_ALPHA);
 		owner->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-		BPoint where(right - fLock->Bounds().Width(),
-			row.top + (row.Height() - fLock->Bounds().Height()) / 2);
+		BPoint where(floorf(right - fLock->Bounds().Width()),
+			floorf(row.top + (row.Height() - fLock->Bounds().Height()) / 2));
 		owner->DrawBitmap(fLock, where);
 		owner->SetDrawingMode(B_OP_COPY);
 		right = where.x - u * 6.0f;

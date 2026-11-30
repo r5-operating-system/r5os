@@ -783,17 +783,8 @@ TBarMenuTitle::_DrawModern()
 		float y = button.top + floorf((button.Height() + 1 - height) / 2)
 			+ (open ? 1 : 0);
 		BRect iconRect(x, y, x + width - 1, y + height - 1);
-		if (pebble) {
-			// the pebble's wave is a cut-out: a white disc under it makes
-			// it a crisp white wave on the dark surface too (external
-			// review A2); the disc stays inside the pebble's ring
-			menu->PushState();
-			menu->SetDrawingMode(B_OP_ALPHA);
-			menu->SetHighColor(255, 255, 255);
-			menu->FillEllipse(iconRect.InsetByCopy(floorf(width * 0.14f),
-				floorf(height * 0.14f)));
-			menu->PopState();
-		}
+		// The pebble's wave is a cut-out and stays transparent, so the bar
+		// shows through it (owner, 30 Nov 2026), as in the Settings list.
 		DrawIcon(menu, icon, iconRect);
 	}
 }

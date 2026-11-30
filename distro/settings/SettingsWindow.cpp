@@ -51,8 +51,10 @@
 #include <TextControl.h>
 #include <TextView.h>
 
+#include "about_icons.inc"
 #include "r5_pebble.inc"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -701,6 +703,7 @@ public:
 	virtual	void				GetPreferredSize(float* width, float* height);
 	virtual	BSize				MinSize();
 	virtual	BSize				MaxSize();
+	virtual	void				MessageReceived(BMessage* message);
 			void				ScrollToValue(float value);
 
 private:
@@ -782,6 +785,22 @@ BSize
 PageScroller::MaxSize()
 {
 	return BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED);
+}
+
+
+void
+PageScroller::MessageReceived(BMessage* message)
+{
+	// The mouse wheel over a page reaches this view through its parents.
+	// It moves the page scrollbar, as dragging the bar does.
+	if (message->what == B_MOUSE_WHEEL_CHANGED && fBar != NULL
+		&& !fBar->IsHidden()) {
+		float delta = 0;
+		if (message->FindFloat("be:wheel_delta_y", &delta) == B_OK)
+			ScrollWithMouseWheelDelta(fBar, delta);
+		return;
+	}
+	BView::MessageReceived(message);
 }
 
 
@@ -1008,7 +1027,7 @@ void
 SettingsWindow::ModulesLoaded()
 {
 	fHomeView = new HomeView(true);
-	float side = be_plain_font->Size() / 13.0f * 44.0f;
+	float side = roundf(be_plain_font->Size() / 13.0f * 44.0f);
 	for (uint32 i = 0; i < sizeof(kCategories) / sizeof(kCategories[0]); i++) {
 		SettingsModule* modules[16];
 		int32 count = modules_in_category(fManager, kCategories[i].id,
@@ -1066,7 +1085,10 @@ SettingsWindow::MessageReceived(BMessage* message)
 			const char* category = NULL;
 			if (message->FindString("category", &category) != B_OK)
 				break;
-			_ShowCategory(category);
+			if (strcmp(category, "about") == 0)
+				_ShowModule("about");
+			else
+				_ShowCategory(category);
 			break;
 		}
 		case kMsgDesktopColorChanged:
@@ -1167,6 +1189,10 @@ SettingsWindow::MessageReceived(BMessage* message)
 			BWindow::MessageReceived(message);
 			break;
 		}
+		case B_FONTS_UPDATED:
+			_ReloadIcons();
+			BWindow::MessageReceived(message);
+			break;
 		default:
 			BWindow::MessageReceived(message);
 			break;
@@ -1226,11 +1252,38 @@ modules_in_category(SettingsManager* manager, const char* categoryId,
 }
 
 
+static BBitmap*
+about_page_icon(const char* moduleId, float side)
+{
+	if (moduleId == NULL)
+		return NULL;
+	if (strcmp(moduleId, "about") == 0)
+		return r5_vector_icon_bitmap(kR5Pebble, sizeof(kR5Pebble), side);
+	if (strcmp(moduleId, "whatsnew") == 0)
+		return r5_vector_icon_bitmap(kIconNewsFeed, sizeof(kIconNewsFeed), side);
+	if (strcmp(moduleId, "credits") == 0) {
+		return r5_vector_icon_bitmap(kIconFolderPeople,
+			sizeof(kIconFolderPeople), side);
+	}
+	if (strcmp(moduleId, "licenses") == 0)
+		return r5_vector_icon_bitmap(kIconScroll, sizeof(kIconScroll), side);
+	return NULL;
+}
+
+
+static bool
+is_about_module(const SettingsModule* module)
+{
+	return module != NULL && module->Category() != NULL
+		&& strcmp(module->Category(), "about") == 0;
+}
+
+
 void
 SettingsWindow::_BuildSidebar()
 {
 	fAdjusting = true;
-	float side = be_plain_font->Size() / 13.0f * 24.0f;
+	float side = roundf(be_plain_font->Size() / 13.0f * 24.0f);
 	BBitmap* pebble = r5_vector_icon_bitmap(kR5Pebble, sizeof(kR5Pebble),
 		side);
 	BAppearanceKit::BSidebarItem* home
@@ -1274,6 +1327,51 @@ SettingsWindow::_BuildSidebar()
 		}
 		fList->Collapse(section);
 	}
+
+	// Separator followed by About R5 and its three sub-pages (30 Nov 2026).
+	SettingsModule* about = fManager->Find("about");
+	if (about != NULL) {
+		fList->AddItem(new BAppearanceKit::BSidebarItem("", ""));
+		BBitmap* aboutIcon = r5_vector_icon_bitmap(kR5Pebble,
+			sizeof(kR5Pebble), side);
+		BAppearanceKit::BSidebarItem* section
+			= new BAppearanceKit::BSidebarItem(about->Name(), "about",
+				aboutIcon);
+		delete aboutIcon;
+		BString aboutKeys(about->Description() != NULL
+			? about->Description() : "");
+		aboutKeys << " "
+			<< (about->Keywords() != NULL ? about->Keywords() : "")
+			<< " about";
+		section->SetKeywords(aboutKeys.String());
+		fList->AddItem(section);
+
+		static const char* kAboutSubPages[] = {
+			"whatsnew", "credits", "licenses"
+		};
+		int32 subCount = 0;
+		for (int32 i = 2; i >= 0; i--) {
+			SettingsModule* sub = fManager->Find(kAboutSubPages[i]);
+			if (sub == NULL)
+				continue;
+			BString keywords(sub->Description() != NULL
+				? sub->Description() : "");
+			keywords << " "
+				<< (sub->Keywords() != NULL ? sub->Keywords() : "")
+				<< " " << about->Name()
+				<< " About R5 " << sub->Identifier();
+			BAppearanceKit::BSidebarItem* page
+				= new BAppearanceKit::BSidebarItem(sub->Name(),
+					sub->Identifier());
+			page->SetKeywords(keywords.String());
+			fList->AddUnder(page, section);
+			subCount++;
+		}
+		if (subCount > 0)
+			section->SetCount(subCount);
+		fList->Collapse(section);
+	}
+
 	fAdjusting = false;
 	SettingsList* list = dynamic_cast<SettingsList*>(fList);
 	if (list != NULL)
@@ -1285,8 +1383,9 @@ void
 SettingsWindow::_ShowHome()
 {
 	fCurrent = NULL;
+	fCurrentCategory = "";
 	fCards->SetVisibleItem((int32)0);
-	float side = be_plain_font->Size() / 13.0f * 48.0f;
+	float side = roundf(be_plain_font->Size() / 13.0f * 48.0f);
 	BBitmap* icon = NULL;
 	size_t bytes = 0;
 	const void* data = be_app->AppResources() != NULL
@@ -1318,6 +1417,7 @@ SettingsWindow::_ShowCategory(const char* categoryId)
 	if (categoryId == NULL || categoryId[0] == '\0')
 		return;
 	fCurrent = NULL;
+	fCurrentCategory = categoryId;
 	BString name("category:");
 	name << categoryId;
 	BView* existing = fDeck->FindView(name.String());
@@ -1334,7 +1434,7 @@ SettingsWindow::_ShowCategory(const char* categoryId)
 		if (strcmp(kCategories[i].id, categoryId) == 0)
 			signature = kCategories[i].iconSignature;
 	}
-	float side = be_plain_font->Size() / 13.0f * 48.0f;
+	float side = roundf(be_plain_font->Size() / 13.0f * 48.0f);
 	BBitmap* icon = r5_mime_icon_bitmap(signature, side);
 	if (icon != NULL)
 		r5_settings_apply_prefs_overlay(icon);
@@ -1361,13 +1461,21 @@ SettingsWindow::_ShowModule(const char* moduleId)
 	if (index >= 0)
 		fCards->SetVisibleItem(index);
 	fCurrent = module;
-	float side = be_plain_font->Size() / 13.0f * 48.0f;
-	BBitmap* icon = r5_mime_icon_bitmap(module_icon(module->Identifier()),
-		side);
-	if (icon != NULL)
-		r5_settings_apply_prefs_overlay(icon);
-	_SetHeader(_CategoryName(module->Category()), module->Name(),
-		module->Description(), icon);
+	fCurrentCategory = "";
+	float side = roundf(be_plain_font->Size() / 13.0f * 48.0f);
+	BBitmap* icon = NULL;
+	const char* eyebrow = _CategoryName(module->Category());
+	if (is_about_module(module)) {
+		// Exception (30 Nov 2026): About R5 pages get no wrench.
+		icon = about_page_icon(module->Identifier(), side);
+		if (strcmp(module->Identifier(), "about") == 0)
+			eyebrow = NULL;
+	} else {
+		icon = r5_mime_icon_bitmap(module_icon(module->Identifier()), side);
+		if (icon != NULL)
+			r5_settings_apply_prefs_overlay(icon);
+	}
+	_SetHeader(eyebrow, module->Name(), module->Description(), icon);
 	delete icon;
 	fList->SelectId(module->Identifier());
 	_UpdateActions();
@@ -1666,7 +1774,7 @@ SettingsWindow::_CategoryView(const char* categoryId, const char* name)
 	HomeView* home = new HomeView(false);
 	SettingsModule* modules[16];
 	int32 count = modules_in_category(fManager, categoryId, modules, 16);
-	float side = be_plain_font->Size() / 13.0f * 44.0f;
+	float side = roundf(be_plain_font->Size() / 13.0f * 44.0f);
 	for (int32 i = 0; i < count; i++) {
 		BMessage* message = new BMessage(kMsgOpenPage);
 		message->AddString("module", modules[i]->Identifier());
@@ -1710,6 +1818,8 @@ SettingsWindow::_CategoryName(const char* categoryId) const
 {
 	if (categoryId == NULL)
 		return "";
+	if (strcmp(categoryId, "about") == 0)
+		return B_TRANSLATE("About R5");
 	for (uint32 i = 0; i < sizeof(kCategories) / sizeof(kCategories[0]); i++) {
 		if (strcmp(kCategories[i].id, categoryId) == 0)
 			return B_TRANSLATE_NOCOLLECT(kCategories[i].name);
@@ -1740,4 +1850,99 @@ SettingsWindow::_SelectSidebar(const char* moduleId)
 	else
 		fList->SelectId(moduleId);
 	fAdjusting = false;
+}
+
+
+void
+SettingsWindow::_ReloadIcons()
+{
+	if (fList != NULL) {
+		float side = roundf(be_plain_font->Size() / 13.0f * 24.0f);
+		if (BAppearanceKit::BSidebarItem* home = fList->ItemForId("home")) {
+			BBitmap* pebble = r5_vector_icon_bitmap(kR5Pebble,
+				sizeof(kR5Pebble), side);
+			home->SetIcon(pebble);
+			delete pebble;
+		}
+		for (uint32 c = 0; c < sizeof(kCategories) / sizeof(kCategories[0]); c++) {
+			BAppearanceKit::BSidebarItem* section
+				= fList->ItemForId(kCategories[c].id);
+			if (section == NULL)
+				continue;
+			BBitmap* icon = r5_mime_icon_bitmap(kCategories[c].iconSignature,
+				side);
+			section->SetIcon(icon);
+			delete icon;
+		}
+		if (BAppearanceKit::BSidebarItem* about = fList->ItemForId("about")) {
+			BBitmap* pebble = r5_vector_icon_bitmap(kR5Pebble,
+				sizeof(kR5Pebble), side);
+			about->SetIcon(pebble);
+			delete pebble;
+		}
+		fList->Invalidate();
+	}
+
+	if (fHomeView != NULL) {
+		float cardSide = roundf(be_plain_font->Size() / 13.0f * 44.0f);
+		for (uint32 i = 0; i < sizeof(kCategories) / sizeof(kCategories[0]); i++) {
+			BAppearanceKit::BActionCard* card
+				= dynamic_cast<BAppearanceKit::BActionCard*>(
+					fHomeView->FindView(kCategories[i].id));
+			if (card == NULL)
+				continue;
+			BBitmap* icon = r5_mime_icon_bitmap(kCategories[i].iconSignature,
+				cardSide);
+			if (icon != NULL)
+				r5_settings_apply_prefs_overlay(icon);
+			card->SetIcon(icon);
+			delete icon;
+		}
+	}
+
+	float headerSide = roundf(be_plain_font->Size() / 13.0f * 48.0f);
+	if (fCurrent != NULL) {
+		BBitmap* icon = NULL;
+		if (is_about_module(fCurrent))
+			icon = about_page_icon(fCurrent->Identifier(), headerSide);
+		else {
+			icon = r5_mime_icon_bitmap(module_icon(fCurrent->Identifier()),
+				headerSide);
+			if (icon != NULL)
+				r5_settings_apply_prefs_overlay(icon);
+		}
+		if (fHeader != NULL)
+			fHeader->SetIcon(icon);
+		delete icon;
+	} else if (fCurrentCategory.Length() > 0) {
+		const char* signature = NULL;
+		for (uint32 i = 0; i < sizeof(kCategories) / sizeof(kCategories[0]); i++) {
+			if (strcmp(kCategories[i].id, fCurrentCategory.String()) == 0)
+				signature = kCategories[i].iconSignature;
+		}
+		BBitmap* icon = r5_mime_icon_bitmap(signature, headerSide);
+		if (icon != NULL)
+			r5_settings_apply_prefs_overlay(icon);
+		if (fHeader != NULL)
+			fHeader->SetIcon(icon);
+		delete icon;
+	} else if (fHeader != NULL) {
+		BBitmap* icon = NULL;
+		size_t bytes = 0;
+		const void* data = be_app->AppResources() != NULL
+			? be_app->AppResources()->LoadResource(B_VECTOR_ICON_TYPE,
+				"BEOS:ICON", &bytes) : NULL;
+		if (data != NULL) {
+			icon = r5_vector_icon_bitmap(static_cast<const uint8*>(data),
+				bytes, headerSide);
+		}
+		if (icon == NULL) {
+			icon = r5_vector_icon_bitmap(kR5Pebble, sizeof(kR5Pebble),
+				headerSide);
+			if (icon != NULL)
+				r5_settings_apply_prefs_overlay(icon);
+		}
+		fHeader->SetIcon(icon);
+		delete icon;
+	}
 }

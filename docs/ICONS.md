@@ -29,7 +29,16 @@ The devel package lists every library from `HaikuImageGetSystemLibs` and every h
 
 These calls do not open Tracker, and they do not read `libtracker.so`. Tracker’s resource ids are not a public interface. A program that needs an arrow or a home picture calls the function below and passes one of the names.
 
-None of these pictures gets the preferences wrench. That overlay belongs to the Settings application and its own page icons and home cards. About R5 does not use this library.
+None of these pictures gets the preferences wrench. That overlay belongs to the Settings application and its own page icons and home cards (except the About R5 pages and sidebar row, which get no wrench).
+
+## Sharp 1:1 drawing rule
+
+`icon_pixels()` inside `libr5icons.so` truncates a fractional `side` to `(int32)side` and stays as shipped. To keep icons sharp without nearest-neighbour staircase edges or bilinear blur:
+
+1. Compute the target size as a whole number first (`roundf(u * N)`).
+2. Render the `B_RGBA32` bitmap at that exact size with `r5_vector_icon_bitmap()` / `r5_mime_icon_bitmap()` / `r5_icon_bitmap()`.
+3. Draw it 1:1 at a whole-pixel origin with `r5_draw_bitmap_1to1()` (`<R5UI.h>`) or `DrawBitmap(bitmap, BPoint(floorf(x), floorf(y)))` with `B_OP_ALPHA` and `B_PIXEL_ALPHA` / `B_ALPHA_OVERLAY` — never pass a destination `BRect` of another size (a Haiku `BRect` of width `W` covers `W + 1` pixels).
+4. Re-render the bitmap on `B_FONTS_UPDATED` rather than scaling the previous bitmap.
 
 ## Predefined icons
 

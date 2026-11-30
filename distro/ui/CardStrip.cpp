@@ -766,18 +766,27 @@ BCardStrip::_DrawCard(BCardStripItem* item, BRect frame, bool selected)
 	if (bitmap != NULL) {
 		// Kept in shape, not made larger, centred in the picture area.
 		BRect source = bitmap->Bounds();
-		float scale = std::min(
-			picture.Width() / std::max(1.0f, source.Width()),
-			picture.Height() / std::max(1.0f, source.Height()));
-		scale = std::min(scale, 1.0f);
-		float width = source.Width() * scale;
-		float height = source.Height() * scale;
-		BRect dest(0, 0, width, height);
-		dest.OffsetTo(roundf(picture.left + (picture.Width() - width) / 2),
-			roundf(picture.top + (picture.Height() - height) / 2));
+		float srcW = source.Width() + 1.0f;
+		float srcH = source.Height() + 1.0f;
+		float boxW = picture.Width() + 1.0f;
+		float boxH = picture.Height() + 1.0f;
+		float scale = std::min(boxW / std::max(1.0f, srcW),
+			boxH / std::max(1.0f, srcH));
 		SetDrawingMode(B_OP_ALPHA);
 		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-		DrawBitmap(bitmap, source, dest, B_FILTER_BITMAP_BILINEAR);
+		if (scale >= 1.0f) {
+			BPoint origin(floorf(picture.left + (boxW - srcW) * 0.5f),
+				floorf(picture.top + (boxH - srcH) * 0.5f));
+			DrawBitmap(bitmap, origin);
+		} else {
+			float width = floorf(srcW * scale);
+			float height = floorf(srcH * scale);
+			BRect dest(0, 0, std::max(0.0f, width - 1.0f),
+				std::max(0.0f, height - 1.0f));
+			dest.OffsetTo(floorf(picture.left + (boxW - width) * 0.5f),
+				floorf(picture.top + (boxH - height) * 0.5f));
+			DrawBitmap(bitmap, source, dest, B_FILTER_BITMAP_BILINEAR);
+		}
 		SetDrawingMode(B_OP_COPY);
 	}
 

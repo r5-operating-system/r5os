@@ -25,6 +25,7 @@
 #include "ActionCard.h"
 
 #include "R5ModernStyle.h"
+#include "R5UI.h"
 
 #include <Bitmap.h>
 #include <ControlLook.h>
@@ -246,18 +247,15 @@ BActionCard::Draw(BRect updateRect)
 		StrokeRoundRect(ring, radius, radius);
 	}
 
-	// Padding is u*10 by u*14. The icon is u*44, then a gap of u*12.
+	// Padding is u*10 by u*14. The icon is roundf(u*44), then a gap of u*12.
 	float u = unit();
 	float padX = u * 14.0f;
 	float padY = u * 10.0f;
-	float iconSide = u * 44.0f;
+	float iconSide = roundf(u * 44.0f);
 	float textLeft = padX + iconSide + u * 12.0f;
 	if (fIcon != NULL) {
-		SetDrawingMode(B_OP_ALPHA);
-		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-		BRect dest(padX, padY, padX + iconSide, padY + iconSide);
-		DrawBitmap(fIcon, fIcon->Bounds(), dest);
-		SetDrawingMode(B_OP_COPY);
+		BRect dest(padX, padY, padX + iconSide - 1.0f, padY + iconSide - 1.0f);
+		r5_draw_bitmap_1to1(this, fIcon, dest);
 	}
 	BFont titleFont(be_bold_font);
 	titleFont.SetSize(u * 15.0f);

@@ -24,12 +24,15 @@
 
 #include "PageHeader.h"
 
+#include "R5UI.h"
+
 #include <Bitmap.h>
 #include <ControlLook.h>
 #include <Font.h>
 #include <InterfaceDefs.h>
 #include <Message.h>
 
+#include <math.h>
 #include <new>
 #include <string.h>
 
@@ -126,18 +129,14 @@ BPageHeader::Draw(BRect updateRect)
 	float u = be_plain_font->Size() / 13.0f;
 	float margin = u * 16.0f;
 	float padY = u * 12.0f;
-	float iconSide = u * 48.0f;
+	float iconSide = roundf(u * 48.0f);
 	float right = Bounds().right - margin;
 	if (fIcon != NULL) {
-		SetDrawingMode(B_OP_ALPHA);
-		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-		BRect dest(right - iconSide,
-			(Bounds().Height() - iconSide) / 2, 0, 0);
-		dest.right = dest.left + iconSide;
-		dest.bottom = dest.top + iconSide;
-		DrawBitmap(fIcon, fIcon->Bounds(), dest);
-		SetDrawingMode(B_OP_COPY);
-		right = dest.left - margin;
+		float left = right - iconSide;
+		float top = (Bounds().Height() + 1.0f - iconSide) * 0.5f;
+		BRect dest(left, top, left + iconSide - 1.0f, top + iconSide - 1.0f);
+		r5_draw_bitmap_1to1(this, fIcon, dest);
+		right = left - margin;
 	}
 	float room = right - margin;
 	if (room < margin)
