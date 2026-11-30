@@ -6,6 +6,8 @@ They follow your theme as well. With R5 the corners are square; switch to R5 Mod
 
 Prefer the way it was? In Settings, under Notifications, the new Style menu lets you pick Classic, the familiar Haiku look. Everything else works just as before: groups per app that you can fold away or close, clicking a notification to open what it's about, and all the places a notification can appear.
 
+If more than one person uses this computer, notifications now reach whoever is signed in, including messages from the system itself, such as the result of pairing a Bluetooth device. Before, some or all of them could go missing.
+
 
 R5 2026.1-dev Build 10080 - Aomi feels at home
 
