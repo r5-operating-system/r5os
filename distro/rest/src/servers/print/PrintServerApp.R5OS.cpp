@@ -131,6 +131,46 @@ PrintServerApp::R5Start()
 
 	fR5Usb = new R5UsbPrinters;
 	fR5Usb->Start();
+
+	_R5EnsureSaveAsPdf();
+}
+
+
+/*!	"Save as PDF" is always there (owner, 30 Nov 2026): when the PDF Writer
+	driver is installed and no printer uses it, print_server makes the
+	printer. The image ships it too, but a folder that already had printers
+	before Login copied the image's ones would miss it.
+*/
+void
+PrintServerApp::_R5EnsureSaveAsPdf()
+{
+	BPath driver;
+	if (Printer::FindPathToDriver(kPdfDriver, &driver) != B_OK)
+		return;
+
+	BString folder = printers_path();
+	BDirectory printers(folder.String());
+	BEntry entry;
+	while (printers.GetNextEntry(&entry) == B_OK) {
+		BNode node(&entry);
+		BString name;
+		if (node.ReadAttrString(PSRV_PRINTER_ATTR_DRV_NAME, &name) == B_OK
+			&& name == kPdfDriver) {
+			return;
+		}
+	}
+
+	const char* name = "Save as PDF";
+	BString path = folder;
+	path << "/" << name;
+	if (access(path.String(), F_OK) == 0)
+		return;
+	if (CreatePrinter(name, kPdfDriver, "Local", "", "") == B_OK) {
+		BDirectory dir(path.String());
+		RegisterPrinter(&dir);
+		if (fDefaultPrinter == NULL)
+			SelectPrinter(name);
+	}
 }
 
 

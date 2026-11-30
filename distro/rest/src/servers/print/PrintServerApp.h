@@ -116,6 +116,7 @@ private:
 									const char* printer);
 			void				R5AdoptSpoolFile(BMessage* message);
 			void				_R5JobDone(BMessage* message);
+			void				_R5EnsureSaveAsPdf();
 	static	void				_R5AdminRequest(BMessage* request,
 									const r5_admin_sender& sender,
 									BMessage* reply, void* cookie);
