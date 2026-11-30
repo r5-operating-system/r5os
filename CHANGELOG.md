@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-11-30 - Printers: "Save as PDF" is there by default, on open libraries (#4725, part 2 of 3)
+
+- Problem: R5 had no way to save a PDF from the print dialog. Haiku's PDF Writer (MIT) needs PDFlib Lite, whose license is not open source; Skia in R5 is a static library inside app_server without its PDF backend (`distro/skia/build-skia.sh:50`).
+- Change: PDF Writer is in `distro/print/pdfwriter`, on libharu 2.4.6 (Zlib, `distro/print/libharu`, source kept in R5 by the owner's choice; the CJK font tables are left out). `PDFlibHaru.cpp` gives PDF Writer the PDFlib calls it uses. Text is UTF-8 with the TrueType font embedded. A printer without a transport saves into the Documents folder of the account that printed, named after the document, owned by that account, created with `O_NOFOLLOW`/`O_EXCL` through the open folder because the driver runs as uid 0; then "Saved as PDF" (a click opens it). Temporary pictures go to a `mkdtemp` folder instead of a shared `/tmp/PDFWriter`. The image ships the driver and the "Save as PDF" printer (`scripts/apply-print-pdf.py`, `home-config-settings-printers-save-as-pdf.rdef`). Notices in `THIRD_PARTY_NOTICES.md`.
+- Owner's choices: libharu over Skia and over PDFlib Lite; version 2.4.6 for its security fixes; the PDF goes into Documents by itself instead of a save panel, because a panel of a uid 0 service would show a standard account the administrator's folders.
+- Tested: `build-locked.sh`, jam exit 0; the add-on exports `take_job`, `config_page`, `config_job`, `add_printer`, `default_settings` and needs only libraries the image has (libz, libpng16, libtextencoding).
+- Not tested: making a PDF (the QEMU test has no program that prints), patterns, underline and strikeout (not drawn), Type 1 and OpenType CFF fonts (fall back to a TrueType font).
+
 ## 2026-12-01 - Settings: Virtual memory saves through Login's admin route and opens cleanly on an empty file (#4757)
 
 - Problem: changing a value on Settings → Virtual memory failed with `"Could not apply Virtual memory. Permission denied"` even for the administrator `user`, because `VirtualMemoryModule` wrote `/boot/system/settings/kernel/drivers/virtual_memory` directly from the signed-in account's process (uid ≥ 1000) into a `root:admin` `0755` directory. In addition, `AccountAdmin.cpp:2602–2606` creates an empty 0-byte `virtual_memory` placeholder on boot, causing Virtual memory to always open with `"The settings file could not be read. The defaults are shown; a change writes them."`

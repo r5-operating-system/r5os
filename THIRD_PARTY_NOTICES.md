@@ -481,6 +481,18 @@ Both files are unmodified upstream sources. sha256: `monocypher.c` `021741179356
 
 The Linux `amdgpu` driver is not imported. The clear-state table above is the only file taken from that tree.
 
+### libharu (Save as PDF)
+
+Location: `distro/print/libharu`, copied to `src/libs/libharu` by `scripts/apply-print-pdf.py`.
+
+libharu 2.4.6 (tag `v2.4.6`, 26 Mar 2026), from https://github.com/libharu/libharu. Copyright (C) 1999-2006 Takeshi Kanno, (C) 2007-2009 Antony Dovgal. License: Zlib (`distro/print/libharu/LICENSE`, `LICENSES/Zlib.txt`). Unmodified; the Chinese, Japanese and Korean predefined fonts and encodings are left out, and `hpdf_config.h` is added (`distro/print/libharu/README.R5.md`, with the archive's SHA-256). Linked statically into the PDF Writer printer driver, with zlib and libpng from the image.
+
+### PDF Writer (Save as PDF)
+
+Location: `distro/print/pdfwriter`, copied to `src/add-ons/print/drivers/pdf_writer`.
+
+PDF Writer from https://github.com/HaikuArchives/PDFWriter (commit `ec11100d870e967d04fd1b89bc6964beddbe0122`, the source of HaikuPorts `pdfwriter-1.0`). Copyright 2001-2009 Haiku, Inc. and the OpenBeOS authors (Philippe Houdoin, Simon Gauvin, Michael Pfeiffer). License: MIT. `RegExp.cpp` and `RegExp.h` are Be Incorporated's, Open Tracker License (MIT-style). The PDFlib Lite library it was written for is not used: R5 replaced it with `PDFlibHaru.cpp` on libharu (MIT, R5). R5's changes are SPDX snippets (MIT): text as UTF-8, the CJK tables removed, a private temporary folder, the output into the account's Documents (`SaveToDocuments.cpp`).
+
 ## Not done
 
 Credits & Licenses inside About R5 is not built. It must be generated from this inventory once the image actually contains the components it names. A full scan of `haiku/`, firmware, fonts, and package dependencies is still open.

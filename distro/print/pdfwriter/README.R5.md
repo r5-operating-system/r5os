@@ -1,0 +1,26 @@
+# PDF Writer in R5
+
+The driver of the "Save as PDF" printer (issue #4725, `docs/PRINTERS.md`).
+
+- Source: https://github.com/HaikuArchives/PDFWriter, commit
+  `ec11100d870e967d04fd1b89bc6964beddbe0122` (HaikuPorts `pdfwriter-1.0`).
+  MIT; `RegExp.*` is under the Open Tracker License. `README.Haiku` is the
+  project's own README.
+- PDFlib Lite, which PDF Writer was written for, is not open source and is
+  not used. `PDFlibHaru.cpp` gives PDF Writer the PDFlib calls it uses, on
+  libharu 2.4.6 (`distro/print/libharu`, Zlib). Patterns, underline and
+  strikeout are not drawn; see the header of `PDFlibHaru.h`.
+- Text goes to the font as UTF-8 and the TrueType font is embedded, so every
+  script comes out as text. A font libharu cannot embed (Type 1, OpenType
+  CFF) falls back to Noto Sans or another TrueType font.
+- A printer with no transport writes the PDF into the Documents folder of
+  the account that printed, named after the document ("Name 2.pdf" when
+  the name is taken), owned by that account (`SaveToDocuments.cpp`). The
+  file is made through an open folder with `O_NOFOLLOW` and `O_EXCL`,
+  because print_server runs the driver as uid 0 for everyone. Then
+  "Saved as PDF" is notified; a click opens the PDF.
+- Temporary pictures go to a folder of its own (`mkdtemp`, mode 0700), not a
+  shared `/tmp/PDFWriter`.
+
+The image ships the add-on and the "Save as PDF" printer
+(`scripts/apply-print-pdf.py`).
