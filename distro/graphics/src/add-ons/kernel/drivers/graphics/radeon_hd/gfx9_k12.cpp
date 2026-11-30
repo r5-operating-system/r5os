@@ -2537,6 +2537,49 @@ firmware_ok(uint32 pci)
 }
 
 
+/* VRAM for the DMUB windows (dm_dmub_sw_init, Linux v6.12 amdgpu_dm.c,
+ * allocates region_info.fb_size in VRAM, page aligned). The display
+ * engine checks its own fb_size against dmub_window_bytes. */
+static const uint64 kDmubWindowBytes = 1024 * 1024;
+
+
+/* The PSP DMCUB result for the display engine (radeon_hd.h). The window
+ * is taken once, after everything the GPU start took, so the start's own
+ * layout does not move. A restart only refreshes the result. */
+static void
+publish_dmub(radeon_info& info, bool takeWindow)
+{
+	radeon_shared_info* shared = info.shared_info;
+	if (shared == NULL)
+		return;
+	uint32 version = 0;
+	uint32 status = 0;
+	bool loaded = r5_gfx9_psp_dmub_loaded(&version, &status, NULL);
+	shared->dmub_psp_loaded = loaded ? 1 : 0;
+	shared->dmub_fw_version = version;
+	shared->dmub_psp_status = status;
+	if (!loaded || !takeWindow || shared->dmub_window_bytes != 0)
+		return;
+	uint64 offset = 0;
+	uint8* address = NULL;
+	if (kvram(&info, kDmubWindowBytes, 4096, &offset, &address) != B_OK
+		|| address == NULL) {
+		knote("PSP DMCUB window: no VRAM for %llu bytes",
+			(unsigned long long)kDmubWindowBytes);
+		return;
+	}
+	memset(address, 0, kDmubWindowBytes);
+	uint32 location = kread(&info, gc_byte(mmMC_VM_FB_LOCATION_BASE));
+	shared->dmub_window_offset = offset;
+	shared->dmub_window_mc = r5_gfx9_fb_start(location) + offset;
+	shared->dmub_window_bytes = kDmubWindowBytes;
+	knote("PSP DMCUB version 0x%08x, window 0x%llx+0x%llx mc 0x%llx",
+		(unsigned)version, (unsigned long long)offset,
+		(unsigned long long)kDmubWindowBytes,
+		(unsigned long long)shared->dmub_window_mc);
+}
+
+
 void
 r5_gfx9_kernel_start(radeon_info& info)
 {
@@ -2556,8 +2599,18 @@ r5_gfx9_kernel_start(radeon_info& info)
 	info.shared_info->gfx9_owner = R5_GFX9_OWNER_NONE;
 	info.shared_info->gfx9_text[0] = 0;
 	info.shared_info->gfx9_text_used = 0;
+	info.shared_info->dmub_psp_loaded = 0;
+	info.shared_info->dmub_fw_version = 0;
+	info.shared_info->dmub_psp_status = 0;
+	info.shared_info->dmub_window_offset = 0;
+	info.shared_info->dmub_window_bytes = 0;
+	info.shared_info->dmub_window_mc = 0;
 	bool workload = false;
 	bool compute = false;
+	/* The PSP also loads the DMCUB (radeon_psp_load_engines). On by
+	 * default on the release-supported GPU; dcn_psp_dmub_first false
+	 * runs the original GFX9 PSP sequence. */
+	bool dmubFirst = info.pciID == 0x15e7;
 	void* settings = load_driver_settings("radeon_hd");
 	/* M10: on a release-supported GPU these are on unless the settings
 	 * say false; elsewhere they stay opt-in (r5_gpu_checks.h). The
@@ -2583,6 +2636,8 @@ r5_gfx9_kernel_start(radeon_info& info)
 			false, true);
 		r5_gfx9_set_ce_meta(get_driver_boolean_parameter(settings,
 			"gfx9_ce_meta", false, true) ? 1 : 0);
+		dmubFirst = get_driver_boolean_parameter(settings,
+			"dcn_psp_dmub_first", dmubFirst, true);
 		unload_driver_settings(settings);
 	}
 	if (sVmidPerFile && r5_vmid_file_ok(1, sVmids ? 1 : 0) == 0) {
@@ -2630,6 +2685,26 @@ r5_gfx9_kernel_start(radeon_info& info)
 	r5_gfx9_set_hub_aperture(sHubLinux ? 1 : 0);
 	r5_gfx9_set_aperture_plus(info.aperturePlus);
 	r5_gfx9_set_hub_program(r5_gfx9_hub_program);
+	/* <stem>_dmcub.bin must match its sha256 before the PSP gets it. */
+	bool dmubFirstReady = false;
+	if (dmubFirst) {
+		const char* stem = r5_gfx9_fw_stem_for((uint16)pci);
+		if (stem != NULL) {
+			char dmubName[48];
+			snprintf(dmubName, sizeof(dmubName), "%s_dmcub.bin", stem);
+			const char* expected = r5_gfx9_firmware_sha256(dmubName);
+			size_t dmubBytes = 0;
+			uint8* dmubBlob = expected != NULL
+				? kfirmware(NULL, dmubName, &dmubBytes) : NULL;
+			dmubFirstReady = dmubBlob != NULL && expected != NULL
+				&& r5_sha256_matches(dmubBlob, dmubBytes, expected);
+			free(dmubBlob);
+			if (!dmubFirstReady)
+				dprintf("radeon_hd: PSP first-pass %s skipped (missing or"
+					" sha256 mismatch)\n", dmubName);
+		}
+	}
+	r5_gfx9_set_dmub_first(dmubFirstReady);
 	uint64 vramBytes = (uint64)info.shared_info->frame_buffer_size * 1024;
 	memset(&sResults, 0, sizeof(sResults));
 	info.shared_info->gfx9_owner = R5_GFX9_OWNER_KERNEL;
@@ -2651,6 +2726,7 @@ r5_gfx9_kernel_start(radeon_info& info)
 	bool k2 = !gart || sK2GartMc != 0;
 	if (ok)
 		map_carveout(info);
+	publish_dmub(info, ok);
 	publish();
 	/* Check 3, the boot self-test: the fixed start with its own limits
 	 * (the K0 fence and its readback, K1, K2), the same test as after a
@@ -2775,6 +2851,7 @@ r5_gfx9_kernel_restart()
 	if (ok && sStart.gart)
 		run_k2();
 	sVmid1 = false;
+	publish_dmub(*sInfo, false);
 	publish();
 	if (!ok || !k1)
 		return false;

@@ -9,6 +9,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-11-30 - Display: the PSP loads the DMCUB firmware with the GFX firmware
+
+- Problem: Display Core can only use DMUB (the display microcontroller) when its firmware is loaded, and on Renoir Linux has the PSP load it. R5's PSP start did not.
+- Change: the owner approved (30 Nov) adding the DMCUB to the PSP firmware pass, as in Linux. Ported from the HDMI branch (`R5-DMUB-FIRST-PASS` in `gfx9_start.cpp`), only the PSP load, not the HDMI code.
+  - `radeon_psp_load_engines()` sends `<stem>_dmcub.bin` (GFX_FW_TYPE_DMUB 51, the whole inst_const as Linux sends it) with `LOAD_IP_FW` after the last GFX item. Linux `psp_load_non_psp_fw()` also loads DMCUB after every GFX ucode. A failure is logged and does not stop the ring start.
+  - The radeon_hd setting `dcn_psp_dmub_first` (default on for `0x15e7`, off elsewhere); `false` runs the original PSP sequence. The kernel checks the blob's sha256 first.
+  - `green_sardine_dmcub.bin` (version `0x0101002B`) is added to the image, `r5_gfx9_firmware.h`, `apply-amdgpu-fw.py`, `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md`.
+  - New shared-info fields for the display engine: `dmub_psp_loaded`, `dmub_fw_version`, `dmub_psp_status`, and a 1 MiB VRAM window for the DMUB regions (`dmub_window_offset`, `_bytes`, `_mc`) that the kernel takes from its pool after the GPU start. The accelerant gets `radeon_vram_address()` and `radeon_read_amdgpu_firmware()`.
+- Limits: the staged DMCUB copy (about 120 KiB) is taken from the VRAM pool inside the PSP pass, so the later allocations of the GPU start move up by that much. A restart after a hang loads the DMCUB again but keeps the same window.
+- Not tested: not built, not booted. The GFX9 contract needs a 5625U boot that still writes scratch `0xDEADBEEF`, and `docs/GRAPHICS.md` is not updated yet.
+
 ## 2026-11-30 - Display: Display Core in the radeon_hd driver (opt-in, off by default)
 
 - Change: the radeon_hd accelerant starts the AMD engine of `libr5display` when the radeon_hd settings say `display_core true` (`r5_display_core.cpp`, one call at the end of the accelerant's start). It is off by default; `gpu false` turns it off too.
