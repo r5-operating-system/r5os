@@ -1,0 +1,132 @@
+# Printers
+
+How R5 prints, for more than one account, and without a printer's own
+driver. The design and the owner's choices are in
+`generated/PRINTERS-DESIGN.md` (issue #4725). The Settings page is in
+`docs/SETTINGS.md`.
+
+## Where printers live
+
+Printers belong to the computer. `find_directory(B_USER_PRINTERS_DIRECTORY)`
+is `/boot/system/settings/printers` for every account (build 10012,
+`docs/MULTIUSER.md`). Login keeps that folder root:admin, folders 0775
+(`distro/users/AccountAdmin.cpp`, `refresh_machine_settings_access`).
+
+`print_server` (`application/x-vnd.Be-PSRV`) is a system service, uid 0, one
+for everyone. Since 30 Nov 2026 it starts with the system
+(`distro/print/launch/print_server`, installed by `scripts/apply-zeroconf.py`),
+because it watches for USB printers. A message still starts it when it is
+not running.
+
+## Print jobs
+
+`BPrintJob::BeginJob()` writes the job in the person's own
+`~/config/cache/print-spool` (mode 0700), not in the printer folder, where
+only an administrator may write. `CommitJob()` names the file in
+`PSRV_PRINT_SPOOLED_JOB`. print_server moves it into the printer folder
+(`PrintServerApp::R5AdoptSpoolFile()`), but only a plain file with one link,
+in that very folder of the account that owns it, with the spool file type and
+an existing printer. It writes the owner in `r5:owner` (int32 uid). Before
+this, a standard account could not print at all.
+
+A job an older program wrote straight into the printer folder (an
+administrator's) is printed as before.
+
+## Requests
+
+Changes go through print_server's admin port (`r5_admin_send()`,
+`<R5Admin.h>`), so the kernel names the sender, never the message's return
+address. The codes and fields are in `<R5PrintServer.h>`
+(`headers/private/print`, from `distro/rest/headers/private/print`).
+
+| Request | Who |
+|---|---|
+| `R5_PSRV_ADD_PRINTER`, `R5_PSRV_REMOVE_PRINTER`, `R5_PSRV_RENAME_PRINTER`, `R5_PSRV_SET_DRIVER`, `R5_PSRV_SET_SYSTEM_DEFAULT` | An administrator (`r5_admin_sender_allowed()`) |
+| `R5_PSRV_SET_MY_DEFAULT`, `R5_PSRV_GET_MY_DEFAULT` | Every account, for itself |
+| `R5_PSRV_CANCEL_JOB` | The job's owner, or an administrator |
+| `R5_PSRV_LIST_USB` | Every account (a program cannot read USB printers itself) |
+
+`R5_PSRV_WATCH_STATUS` is a plain message: it only makes print_server ask
+the network printers sooner.
+
+The old ways to add or remove a printer (`PSRV_MAKE_PRINTER`, scripting
+`B_CREATE_PROPERTY` and `B_DELETE_PROPERTY` "Printer") are refused: they do
+not say who sent them. Haiku's Printers program uses the requests above.
+Setting "ActivePrinter" by scripting, or `PSRV_MAKE_PRINTER_ACTIVE`, sets the
+sender's own default.
+
+## Default printer
+
+Each account has its own: a fixed printer, or "the printer I used last"
+(`/boot/system/settings/print_server_people`, uid 0, mode 0600). An account
+that has not chosen gets the default the administrator set for everyone. A
+print job, the print and page setup dialogs, and `PSRV_GET_ACTIVE_PRINTER`
+all use the sender's own default. The printer per application that
+print_server used to remember (for every account at once) is no longer read.
+
+"Last used" is the printer of the last job that account really printed, not
+a printer it only chose in the dialog. Save as PDF does not count.
+
+## Status
+
+For a network (IPP) printer, print_server asks *Get-Printer-Attributes* every
+30 seconds while that printer has a job, and every printer while the Printers
+page watches; otherwise never. It writes on the printer folder:
+
+| Attribute | Type | Meaning |
+|---|---|---|
+| `r5:state` | string | `ready`, `printing`, `stopped`, `offline` |
+| `r5:reasons` | string | IPP `printer-state-reasons` without `-error`, `-warning`, `-report`, comma separated; `offline` when it did not answer |
+| `r5:ipp` | message | Every attribute it reported: ink (`marker-*`), model, paper, resolutions, colour, sides, formats |
+| `r5:checked` | int64 | When, in microseconds of real time |
+
+A USB printer reports no status to R5 yet: the page shows "Status unknown".
+
+## Notifications
+
+print_server sends them; the registrar shows a uid 0 sender's notification to
+the person who is signed in. A click opens Settings on the Printers page
+(`--page printers --printer <name>`, or `--add <transport> <port>`).
+Notifications have no buttons in R5: a click is the action.
+
+| When | Title | Text |
+|---|---|---|
+| A USB printer that is not added is plugged in | Printer found | "%printer% is connected with USB. Add it?" |
+| A job was handed to the printer | Printed | "%job%, %pages% pages, on %printer%." |
+| A job failed | Could not print | "%job% could not be printed on %printer%." |
+| Out of paper | Out of paper | "%printer% needs paper. %job% waits." |
+| Paper jam | Paper jam | "%printer% has a paper jam. Clear it to go on." |
+| No answer while a job waits | Printer offline | "%printer% does not answer. %job% waits until it is back." |
+| Ink or toner at or below the printer's own low mark, once per colour until it is above it again | Ink is low | "%printer%: %color% is at %level% %." |
+
+"Printed" means the printer took the job; R5 does not yet follow the job at
+the printer until the paper is out.
+
+## Printing without a driver
+
+The AirPrint driver (`distro/print/airprint`) prints to IPP Everywhere and
+AirPrint printers:
+
+- what the printer can do comes from `r5:ipp`: paper (`media-supported`,
+  `media-default`), resolution (`pwg-raster-document-resolution-supported`,
+  or `RS` in `urf-supported`), colour and grey, two-sided
+  (`sides-supported`, `DM` in `urf-supported`). Before the printer answered
+  once, A4, Letter, Legal, A5, 300 and 600 dpi, colour and grey are offered;
+- PWG raster (PWG 5102.4) when the printer takes `image/pwg-raster`, else
+  Apple raster (`image/urf`): sRGB 24-bit or sGray 8-bit, compressed (line
+  repeat and runs), the whole sheet with white around the printable area,
+  the PWG media name;
+- the IPP transport names the format from the data (`RaS2`, `UNIRAST`,
+  `%PDF`, `%!PS`) in `document-format`;
+- `ipps://` (IPP over TLS) works: `IppTls.cpp`, `BSecureSocket`. A printer's
+  own certificate is accepted, as CUPS does on the local network.
+
+## Limits
+
+- Tested only by building. Printing, the status, USB and TLS need a real
+  printer (QEMU usernet is not a LAN).
+- Apple raster follows CUPS's writer; no AirPrint-only printer was tried.
+- Landscape pages are not checked against a printer.
+- A job already at the printer cannot be cancelled from R5.
+- A USB printer that has only an output endpoint is still not seen by the
+  USB transport (a Haiku limit, unchanged).

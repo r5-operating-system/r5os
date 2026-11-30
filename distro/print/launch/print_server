@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+#
+# print_server from the start (docs/PRINTERS.md): it watches for USB
+# printers, so "Printer found" appears when one is plugged in. Haiku starts
+# it on demand only (data/launch/system); this amends that service, and a
+# message still starts it when it is not running.
+
+service x-vnd.Be-PSRV {
+	on initial_volumes_mounted
+}

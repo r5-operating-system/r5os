@@ -3,6 +3,8 @@
 SubDir HAIKU_TOP src add-ons print drivers airprint ;
 
 SubDirHdrs [ FDirName $(HAIKU_TOP) headers libs print libprint ] ;
+# <R5PrintServer.h>: what print_server read from the printer.
+UsePrivateHeaders print ;
 
 AddResources AirPrint : AirPrint.rdef ;
 
