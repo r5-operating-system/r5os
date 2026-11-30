@@ -29,6 +29,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <Directory.h>
+#include <Node.h>
+#include <String.h>
 // SPDX-SnippetEnd
 #include <Entry.h>
 #include <File.h>
@@ -307,6 +309,65 @@ BPrintJob::BeginJob()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+/*!	"The printer I used last" (Settings, Printers): the person's own
+	process writes it in the person's own settings,
+	~/config/settings/r5-settings/printers, field "last used". print_server
+	only reads that file. Save as PDF does not count.
+*/
+static void
+remember_last_printer(const char* printerName)
+{
+	if (printerName == NULL || printerName[0] == '\0')
+		return;
+
+	BPath printer;
+	if (find_directory(B_USER_PRINTERS_DIRECTORY, &printer) != B_OK
+		|| printer.Append(printerName) != B_OK) {
+		return;
+	}
+	BNode printerNode(printer.Path());
+	BString driver;
+	if (printerNode.ReadAttrString(PSRV_PRINTER_ATTR_DRV_NAME, &driver)
+			== B_OK && driver == "PDF Writer") {
+		return;
+	}
+
+	BPath path;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path, true) != B_OK
+		|| path.Append("r5-settings") != B_OK
+		|| create_directory(path.Path(), 0755) != B_OK) {
+		return;
+	}
+	BDirectory folder(path.Path());
+	BMessage settings;
+	BFile file(&folder, "printers", B_READ_ONLY);
+	if (file.InitCheck() == B_OK)
+		settings.Unflatten(&file);
+	file.Unset();
+	if (BString(settings.GetString("last used", "")) == printerName)
+		return;
+	settings.RemoveName("last used");
+	settings.AddString("last used", printerName);
+
+	// Written next to it, then put in its place.
+	BFile temp;
+	if (folder.CreateFile("printers.tmp", &temp, false) != B_OK
+		|| settings.Flatten(&temp) != B_OK) {
+		BEntry(&folder, "printers.tmp").Remove();
+		return;
+	}
+	temp.Sync();
+	temp.Unset();
+	BEntry entry(&folder, "printers.tmp");
+	entry.Rename("printers", true);
+}
+
+
+// SPDX-SnippetEnd
+
 void
 BPrintJob::CommitJob()
 {
@@ -361,6 +422,12 @@ BPrintJob::CommitJob()
 
 	BMessage reply;
 	printServer.SendMessage(&request, &reply);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+
+	remember_last_printer(printerName);
+// SPDX-SnippetEnd
 }
 
 

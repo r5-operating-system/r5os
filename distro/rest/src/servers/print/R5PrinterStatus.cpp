@@ -6,23 +6,20 @@
 
 #include "R5PrinterStatus.h"
 
-#include <errno.h>
-#include <fcntl.h>
-#include <netdb.h>
 #include <new>
-#include <poll.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/socket.h>
-#include <unistd.h>
 
 #include <Catalog.h>
 #include <Directory.h>
 #include <Entry.h>
 #include <FindDirectory.h>
+#include <MessageRunner.h>
+#include <NetworkAddress.h>
 #include <Node.h>
 #include <NodeInfo.h>
 #include <Path.h>
+#include <Socket.h>
 #include <StringList.h>
 #include <Url.h>
 
@@ -41,6 +38,9 @@
 static const bigtime_t kPollInterval = 30000000;
 static const bigtime_t kWatchTime = 60000000;
 static const bigtime_t kConnectTimeout = 3000000;
+static const bigtime_t kTickInterval = 5000000;
+static const uint32 kMsgTick = 'r5sT';
+static const uint32 kMsgWatch = 'r5sW';
 static const char* kInkToldAttr = "r5:ink-told";
 
 // Only plain values: a collection (media-col-database) would come out of
@@ -81,39 +81,11 @@ static const char* kRequested[] = {
 static bool
 reachable(const BString& host, int port)
 {
-	char portText[16];
-	snprintf(portText, sizeof(portText), "%d", port);
-
-	struct addrinfo hints;
-	memset(&hints, 0, sizeof(hints));
-	hints.ai_socktype = SOCK_STREAM;
-	struct addrinfo* list = NULL;
-	if (getaddrinfo(host.String(), portText, &hints, &list) != 0)
+	BNetworkAddress address(host.String(), (uint16)port);
+	if (address.InitCheck() != B_OK)
 		return false;
-
-	bool ok = false;
-	for (struct addrinfo* info = list; info != NULL && !ok;
-			info = info->ai_next) {
-		int fd = socket(info->ai_family, SOCK_STREAM, 0);
-		if (fd < 0)
-			continue;
-		fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
-		int result = connect(fd, info->ai_addr, info->ai_addrlen);
-		if (result == 0)
-			ok = true;
-		else if (errno == EINPROGRESS) {
-			struct pollfd entry = { fd, POLLOUT, 0 };
-			if (poll(&entry, 1, (int)(kConnectTimeout / 1000)) == 1) {
-				int error = 0;
-				socklen_t length = sizeof(error);
-				getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length);
-				ok = error == 0;
-			}
-		}
-		close(fd);
-	}
-	freeaddrinfo(list);
-	return ok;
+	BSocket socket;
+	return socket.Connect(address, kConnectTimeout) == B_OK;
 }
 
 
@@ -161,115 +133,107 @@ first_job(const BString& folder)
 
 R5PrinterStatus::R5PrinterStatus()
 	:
-	fThread(-1),
-	fWake(-1),
-	fQuit(false),
+	BLooper("printer status", B_LOW_PRIORITY),
+	fRunner(NULL),
 	fWatchUntil(0)
 {
-}
-
-
-R5PrinterStatus::~R5PrinterStatus()
-{
-	Stop();
 }
 
 
 status_t
 R5PrinterStatus::Start()
 {
-	fWake = create_sem(0, "printer status wake");
-	if (fWake < 0)
-		return fWake;
-	fThread = spawn_thread(&_Thread, "printer status", B_LOW_PRIORITY, this);
-	if (fThread < 0)
-		return fThread;
-	return resume_thread(fThread);
+	thread_id thread = Run();
+	if (thread < 0)
+		return thread;
+	BMessage tick(kMsgTick);
+	fRunner = new BMessageRunner(BMessenger(this), &tick, kTickInterval);
+	return fRunner->InitCheck();
 }
 
 
 void
 R5PrinterStatus::Stop()
 {
-	if (fThread < 0)
-		return;
-	fQuit = true;
-	release_sem(fWake);
-	status_t result;
-	wait_for_thread(fThread, &result);
-	fThread = -1;
-	delete_sem(fWake);
-	fWake = -1;
+	delete fRunner;
+	fRunner = NULL;
+	if (Lock())
+		Quit();
 }
 
 
 void
 R5PrinterStatus::Watch()
 {
-	bool start = system_time() >= fWatchUntil;
-	fWatchUntil = system_time() + kWatchTime;
-	if (start) {
-		// A fresh look: the page wants the status now.
-		fLastPoll.MakeEmpty();
-		release_sem(fWake);
-	}
-}
-
-
-/*static*/ status_t
-R5PrinterStatus::_Thread(void* data)
-{
-	((R5PrinterStatus*)data)->_Loop();
-	return B_OK;
+	PostMessage(kMsgWatch);
 }
 
 
 void
-R5PrinterStatus::_Loop()
+R5PrinterStatus::MessageReceived(BMessage* message)
 {
-	while (!fQuit) {
-		acquire_sem_etc(fWake, 1, B_RELATIVE_TIMEOUT, 5000000);
-		if (fQuit)
+	switch (message->what) {
+		case kMsgWatch:
+		{
+			bool start = system_time() >= fWatchUntil;
+			fWatchUntil = system_time() + kWatchTime;
+			if (start) {
+				// A fresh look: the page wants the status now.
+				fLastPoll.MakeEmpty();
+				_Check();
+			}
 			break;
+		}
+		case kMsgTick:
+			_Check();
+			break;
+		default:
+			BLooper::MessageReceived(message);
+			break;
+	}
+}
 
-		BPath path;
-		if (find_directory(B_USER_PRINTERS_DIRECTORY, &path) != B_OK)
+
+void
+R5PrinterStatus::_Check()
+{
+	BPath path;
+	if (find_directory(B_USER_PRINTERS_DIRECTORY, &path) != B_OK)
+		return;
+
+	bigtime_t now = system_time();
+	bool watching = now < fWatchUntil;
+
+	BDirectory printers(path.Path());
+	BEntry entry;
+	while (printers.GetNextEntry(&entry) == B_OK) {
+		BNode node(&entry);
+		BString transport, url;
+		if (node.ReadAttrString(PSRV_PRINTER_ATTR_TRANSPORT, &transport)
+				!= B_OK
+			|| transport != "IPP"
+			|| node.ReadAttrString(PSRV_PRINTER_ATTR_TRANSPORT_ADDR, &url)
+				!= B_OK) {
+			continue;
+		}
+
+		BPath folder;
+		entry.GetPath(&folder);
+		char name[B_FILE_NAME_LENGTH];
+		entry.GetName(name);
+
+		bool hasJobs = BDirectory(&entry).CountEntries() > 0;
+		if (!watching && !hasJobs)
 			continue;
 
-		bigtime_t now = system_time();
-		bool watching = now < fWatchUntil;
+		bigtime_t last = 0;
+		fLastPoll.FindInt64(name, &last);
+		if (last != 0 && now - last < kPollInterval)
+			continue;
 
-		BDirectory printers(path.Path());
-		BEntry entry;
-		while (!fQuit && printers.GetNextEntry(&entry) == B_OK) {
-			BNode node(&entry);
-			BString transport, url;
-			if (node.ReadAttrString(PSRV_PRINTER_ATTR_TRANSPORT, &transport)
-					!= B_OK
-				|| transport != "IPP"
-				|| node.ReadAttrString(PSRV_PRINTER_ATTR_TRANSPORT_ADDR, &url)
-					!= B_OK) {
-				continue;
-			}
-
-			BPath folder;
-			entry.GetPath(&folder);
-			char name[B_FILE_NAME_LENGTH];
-			entry.GetName(name);
-
-			bool hasJobs = BDirectory(&entry).CountEntries() > 0;
-			if (!watching && !hasJobs)
-				continue;
-
-			bigtime_t last = 0;
-			fLastPoll.FindInt64(name, &last);
-			if (last != 0 && now - last < kPollInterval)
-				continue;
-
-			_Poll(name, folder.Path(), url);
-			fLastPoll.RemoveName(name);
-			fLastPoll.AddInt64(name, system_time());
-		}
+		_Poll(name, folder.Path(), url);
+		fLastPoll.RemoveName(name);
+		fLastPoll.AddInt64(name, system_time());
 	}
 }
 

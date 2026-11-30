@@ -44,7 +44,6 @@ address. The codes and fields are in `<R5PrintServer.h>`
 | Request | Who |
 |---|---|
 | `R5_PSRV_ADD_PRINTER`, `R5_PSRV_REMOVE_PRINTER`, `R5_PSRV_RENAME_PRINTER`, `R5_PSRV_SET_DRIVER`, `R5_PSRV_SET_SYSTEM_DEFAULT` | An administrator (`r5_admin_sender_allowed()`) |
-| `R5_PSRV_SET_MY_DEFAULT`, `R5_PSRV_GET_MY_DEFAULT` | Every account, for itself |
 | `R5_PSRV_CANCEL_JOB` | The job's owner, or an administrator |
 | `R5_PSRV_LIST_USB` | Every account (a program cannot read USB printers itself) |
 
@@ -54,14 +53,22 @@ the network printers sooner.
 The old ways to add or remove a printer (`PSRV_MAKE_PRINTER`, scripting
 `B_CREATE_PROPERTY` and `B_DELETE_PROPERTY` "Printer") are refused: they do
 not say who sent them. Haiku's Printers program uses the requests above.
-Setting "ActivePrinter" by scripting, or `PSRV_MAKE_PRINTER_ACTIVE`, sets the
-sender's own default.
+Setting "ActivePrinter" by scripting, or `PSRV_MAKE_PRINTER_ACTIVE`, changes
+nothing: print_server does not write in a person's home. Each person chooses
+on the Printers page.
 
 ## Default printer
 
-Each account has its own: a fixed printer, or "the printer I used last"
-(`/boot/system/settings/print_server_people`, uid 0, mode 0600). An account
+Each account has its own: a fixed printer, or "the printer I used last".
+It is kept in the account's own settings,
+`~/config/settings/r5-settings/printers` (a flattened `BMessage`: "mode",
+"printer", "last used"), as the R5Book asks for a setting a person changes
+for themselves. The Printers page writes "mode" and "printer"; the person's
+own `BPrintJob` writes "last used" after a job is spooled. print_server only
+reads that file, through `getpwuid()`, and never writes in a home. An account
 that has not chosen gets the default the administrator set for everyone. A
+renamed or removed printer is not followed into the homes: an account that
+had chosen it gets the default for everyone until it chooses again. A
 print job, the print and page setup dialogs, and `PSRV_GET_ACTIVE_PRINTER`
 all use the sender's own default. The printer per application that
 print_server used to remember (for every account at once) is no longer read.

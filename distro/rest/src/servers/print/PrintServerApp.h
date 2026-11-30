@@ -27,7 +27,6 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-#include "R5People.h"
 
 #include <R5Admin.h>
 
@@ -151,7 +150,6 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 			port_id				fR5AdminPort;
-			R5People			fR5People;
 			R5PrinterStatus*	fR5Status;
 			R5UsbPrinters*		fR5Usb;
 // SPDX-SnippetEnd

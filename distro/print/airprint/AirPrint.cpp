@@ -4,11 +4,11 @@
  */
 #include "AirPrint.h"
 
-#include <arpa/inet.h>
 #include <math.h>
 #include <string.h>
 
 #include <Bitmap.h>
+#include <ByteOrder.h>
 
 #include "AirPrintCap.h"
 #include "JobData.h"
@@ -49,8 +49,7 @@ static const uint32 kPwgSRGB = 19;
 static void
 put_be32(uint8* p, uint32 value)
 {
-	uint32 be = htonl(value);
-	memcpy(p, &be, 4);
+	*(uint32*)p = B_HOST_TO_BENDIAN_INT32(value);
 }
 
 

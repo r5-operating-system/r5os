@@ -12,6 +12,9 @@
 
 #include <Node.h>
 #include <String.h>
+#include <StringList.h>
+
+#include <new>
 
 #include <R5PrintServer.h>
 
@@ -94,13 +97,13 @@ AirPrintCap::AirPrintCap(const PrinterData* printerData)
 		attr_info info;
 		if (node.GetAttrInfo(R5_PSRV_PRINTER_ATTR_IPP, &info) == B_OK
 			&& info.size > 0 && info.size < 1024 * 1024) {
-			char* buffer = (char*)malloc(info.size);
+			char* buffer = new(std::nothrow) char[info.size];
 			if (buffer != NULL
 				&& node.ReadAttr(R5_PSRV_PRINTER_ATTR_IPP, B_MESSAGE_TYPE, 0,
 					buffer, info.size) == info.size) {
 				ipp.Unflatten(buffer);
 			}
-			free(buffer);
+			delete[] buffer;
 		}
 	}
 	_Build(ipp);
@@ -166,8 +169,14 @@ AirPrintCap::_Build(const BMessage& ipp)
 	for (int32 i = 0; !fUrf && ipp.FindString(
 			"pwg-raster-document-resolution-supported", i, &item) == B_OK;
 			i++) {
-		int x = 0, y = 0;
-		if (sscanf(item, "%dx%d", &x, &y) == 2 && x == y && x > 0)
+		BString text(item);
+		text.RemoveAll("dpi");
+		BStringList parts;
+		if (!text.Split("x", true, parts) || parts.CountStrings() != 2)
+			continue;
+		int x = atoi(parts.StringAt(0).String());
+		int y = atoi(parts.StringAt(1).String());
+		if (x == y && x > 0)
 			dpis.push_back(x);
 	}
 	BString urfResolutions;

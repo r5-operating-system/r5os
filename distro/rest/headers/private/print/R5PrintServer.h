@@ -28,12 +28,6 @@
 // "name": the default printer for accounts that have not chosen one.
 // Administrator.
 #define R5_PSRV_SET_SYSTEM_DEFAULT	'r5pS'
-// "mode" (R5_PSRV_DEFAULT_FIXED or R5_PSRV_DEFAULT_LAST_USED), "printer"
-// (for fixed). For the sender's own account.
-#define R5_PSRV_SET_MY_DEFAULT		'r5pM'
-// Reply: "mode", "printer" (the fixed choice), "last used", "effective"
-// (the printer that a print job of the sender gets now), "system default".
-#define R5_PSRV_GET_MY_DEFAULT		'r5pG'
 // "printer", "job" (the spool file name). The sender's own job, or any job
 // for an administrator.
 #define R5_PSRV_CANCEL_JOB			'r5pC'
@@ -47,6 +41,10 @@
 // "added" (bool). A program cannot read USB printers itself.
 #define R5_PSRV_LIST_USB			'r5pL'
 
+// The account's own default printer is not kept by print_server: the
+// Printers page writes it in ~/config/settings/r5-settings/printers ("mode",
+// "printer"), the account's own BPrintJob adds "last used", and
+// print_server only reads that file. The values of "mode":
 #define R5_PSRV_DEFAULT_FIXED		"fixed"
 #define R5_PSRV_DEFAULT_LAST_USED	"last used"
 

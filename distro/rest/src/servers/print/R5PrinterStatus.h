@@ -11,21 +11,28 @@
 #define R5_PRINTER_STATUS_H
 
 
+#include <Looper.h>
+#include <MessageRunner.h>
 #include <Message.h>
 #include <OS.h>
 #include <String.h>
 
 
-class R5PrinterStatus {
+/*!	Asks the network printers how they are: a BLooper of its own with a
+	BMessageRunner tick, so a slow printer never holds up print_server.
+*/
+class R5PrinterStatus : public BLooper {
 public:
 								R5PrinterStatus();
-								~R5PrinterStatus();
 
 			status_t			Start();
+			// Stops the ticks and quits the looper, which deletes it.
 			void				Stop();
 
 			// Poll every network printer now and for the next minute.
 			void				Watch();
+
+	virtual	void				MessageReceived(BMessage* message);
 
 	// Asks one printer for its attributes (Get-Printer-Attributes). B_OK
 	// with "ipp" filled when the printer answered.
@@ -33,8 +40,7 @@ public:
 									BMessage& ipp);
 
 private:
-	static	status_t			_Thread(void* data);
-			void				_Loop();
+			void				_Check();
 			void				_Poll(const BString& name,
 									const BString& folder,
 									const BString& url);
@@ -44,10 +50,8 @@ private:
 									const BString& oldReasons,
 									const BString& newReasons);
 
-			thread_id			fThread;
-			sem_id				fWake;
-	volatile bool				fQuit;
-	volatile bigtime_t			fWatchUntil;
+			BMessageRunner*		fRunner;
+			bigtime_t			fWatchUntil;
 			BMessage			fLastPoll;
 				// printer name -> bigtime_t of the last poll
 };

@@ -28,6 +28,7 @@
 #include <Autolock.h>
 #include <Catalog.h>
 #include <Directory.h>
+#include <File.h>
 #include <Entry.h>
 #include <FindDirectory.h>
 #include <Node.h>
@@ -112,11 +113,31 @@ valid_printer_name(const BString& name)
 }
 
 
+/*!	The account's own default printer, as the Printers page in Settings
+	writes it in the account's own settings and the account's own BPrintJob
+	adds "last used": ~/config/settings/r5-settings/printers. print_server
+	only reads it (R5Book guidelines, "Settings pages").
+*/
+static BMessage
+account_choice(uid_t uid)
+{
+	BMessage choice;
+	struct passwd* account = getpwuid(uid);
+	if (account == NULL || account->pw_dir == NULL)
+		return choice;
+	BPath path(account->pw_dir);
+	if (path.Append("config/settings/r5-settings/printers") != B_OK)
+		return choice;
+	BFile file(path.Path(), B_READ_ONLY);
+	if (file.InitCheck() == B_OK)
+		choice.Unflatten(&file);
+	return choice;
+}
+
+
 void
 PrintServerApp::R5Start()
 {
-	fR5People.Load();
-
 	// The admin port: the kernel names who sent a request
 	// (libr5admin.so, docs/LIBR5.md "Admin requests").
 	if (r5_admin_port_start("print admin", &_R5AdminRequest, this,
@@ -186,8 +207,11 @@ PrintServerApp::R5Stop()
 		delete fR5Usb;
 		fR5Usb = NULL;
 	}
-	delete fR5Status;
-	fR5Status = NULL;
+	if (fR5Status != NULL) {
+		fR5Status->Stop();
+			// the looper deletes itself
+		fR5Status = NULL;
+	}
 }
 
 
@@ -218,13 +242,14 @@ PrintServerApp::R5MessageReceived(BMessage* message)
 BString
 PrintServerApp::R5EffectivePrinter(uid_t uid)
 {
-	BString mode = fR5People.Mode(uid);
+	BMessage choice = account_choice(uid);
+	BString mode = choice.GetString("mode", "");
 	if (mode == R5_PSRV_DEFAULT_LAST_USED) {
-		BString last = fR5People.LastUsed(uid);
+		BString last = choice.GetString("last used", "");
 		if (printer_exists(last.String()))
 			return last;
 	}
-	BString fixed = fR5People.Fixed(uid);
+	BString fixed = choice.GetString("printer", "");
 	if (mode.Length() > 0 && printer_exists(fixed.String()))
 		return fixed;
 	if (fDefaultPrinter != NULL)
@@ -258,12 +283,12 @@ PrintServerApp::R5PrinterFor(BMessage* message)
 void
 PrintServerApp::R5SetDefaultFor(BMessage* message, const char* printer)
 {
-	uid_t uid = sender_uid(message);
-	if (uid == (uid_t)-1 || !printer_exists(printer))
-		return;
-	fR5People.SetChoice(uid, R5_PSRV_DEFAULT_FIXED, printer);
-	fR5People.Save();
-	be_roster->Broadcast(new BMessage(B_PRINTER_CHANGED));
+	// A person's own default is written in their own settings, by the
+	// Printers page; print_server does not write in a home.
+	(void)message;
+	syslog(LOG_INFO, "print_server: a program asked to make %s the default; "
+		"that is chosen on the Printers page in Settings\n",
+		printer != NULL ? printer : "");
 }
 
 
@@ -290,8 +315,11 @@ PrintServerApp::R5AdoptSpoolFile(BMessage* message)
 		return;
 			// written by an older BPrintJob straight into the printer folder
 
+	// A plain file (not a link), with one name.
+	BEntry spoolEntry(spoolFile, false);
 	struct stat st;
-	if (lstat(spoolFile, &st) != 0 || !S_ISREG(st.st_mode)
+	if (spoolEntry.InitCheck() != B_OK || spoolEntry.IsSymLink()
+		|| spoolEntry.GetStat(&st) != B_OK || !S_ISREG(st.st_mode)
 		|| st.st_nlink != 1) {
 		return;
 	}
@@ -299,18 +327,19 @@ PrintServerApp::R5AdoptSpoolFile(BMessage* message)
 	struct passwd* account = getpwuid(st.st_uid);
 	if (account == NULL || account->pw_dir == NULL)
 		return;
-	BString expected(account->pw_dir);
-	expected << "/config/cache/print-spool";
+	BPath expected(account->pw_dir);
+	expected.Append("config/cache/print-spool");
 
-	BPath file(spoolFile);
+	// The folder it is in, with every link followed, is that account's own
+	// spool folder.
+	BEntry parentEntry;
 	BPath parent;
-	if (file.InitCheck() != B_OK || file.GetParent(&parent) != B_OK)
-		return;
-	char realParent[B_PATH_NAME_LENGTH];
-	char realExpected[B_PATH_NAME_LENGTH];
-	if (realpath(parent.Path(), realParent) == NULL
-		|| realpath(expected.String(), realExpected) == NULL
-		|| strcmp(realParent, realExpected) != 0) {
+	BEntry expectedEntry(expected.Path(), true);
+	BPath realExpected;
+	if (spoolEntry.GetParent(&parentEntry) != B_OK
+		|| BEntry(BPath(&parentEntry).Path(), true).GetPath(&parent) != B_OK
+		|| expectedEntry.GetPath(&realExpected) != B_OK
+		|| parent != realExpected) {
 		syslog(LOG_NOTICE, "print_server: job %s not in its owner's spool "
 			"folder, ignored\n", spoolFile);
 		return;
@@ -337,22 +366,21 @@ PrintServerApp::R5AdoptSpoolFile(BMessage* message)
 		sizeof(owner));
 	node.Unset();
 
-	BString target = printersDir;
-	target << "/" << printer << "/" << file.Leaf();
-	for (int32 i = 2; access(target.String(), F_OK) == 0 && i < 100; i++) {
-		target = printersDir;
-		target << "/" << printer << "/" << file.Leaf() << " " << i;
+	BPath printerPath(printersDir.String(), printer.String());
+	BDirectory printerDir(printerPath.Path());
+	char leaf[B_FILE_NAME_LENGTH];
+	spoolEntry.GetName(leaf);
+	BString target(leaf);
+	for (int32 i = 2; printerDir.Contains(target.String()) && i < 100; i++) {
+		target = leaf;
+		target << " " << i;
 	}
-	if (rename(spoolFile, target.String()) != 0) {
+	status_t status = spoolEntry.MoveTo(&printerDir, target.String());
+	if (status != B_OK) {
 		syslog(LOG_ERR, "print_server: could not move job %s: %s\n",
-			spoolFile, strerror(errno));
-		return;
+			spoolFile, strerror(status));
 	}
-
-	if (!is_pdf_printer(printer.String())) {
-		fR5People.SetLastUsed(st.st_uid, printer.String());
-		fR5People.Save();
-	}
+	// "The printer I used last" is written by the person's own BPrintJob.
 }
 
 
@@ -418,41 +446,6 @@ PrintServerApp::_R5HandleAdmin(BMessage* request,
 	bool admin = r5_admin_sender_allowed(sender);
 
 	switch (request->what) {
-		case R5_PSRV_GET_MY_DEFAULT:
-		{
-			BString mode = fR5People.Mode(sender.uid);
-			reply->AddString("mode", mode.Length() > 0
-				? mode.String() : R5_PSRV_DEFAULT_FIXED);
-			BString fixed = fR5People.Fixed(sender.uid);
-			if (mode.Length() == 0 && fDefaultPrinter != NULL)
-				fixed = fDefaultPrinter->Name();
-			reply->AddString("printer", fixed);
-			reply->AddString("last used", fR5People.LastUsed(sender.uid));
-			reply->AddString("effective", R5EffectivePrinter(sender.uid));
-			reply->AddString("system default",
-				fDefaultPrinter != NULL ? fDefaultPrinter->Name() : "");
-			reply->AddBool("admin", admin);
-			return B_OK;
-		}
-
-		case R5_PSRV_SET_MY_DEFAULT:
-		{
-			BString mode = request->GetString("mode", "");
-			BString printer = request->GetString("printer", "");
-			if (mode != R5_PSRV_DEFAULT_FIXED
-				&& mode != R5_PSRV_DEFAULT_LAST_USED) {
-				return B_BAD_VALUE;
-			}
-			if (mode == R5_PSRV_DEFAULT_FIXED
-				&& !printer_exists(printer.String())) {
-				return B_ENTRY_NOT_FOUND;
-			}
-			fR5People.SetChoice(sender.uid, mode.String(), printer.String());
-			status_t status = fR5People.Save();
-			be_roster->Broadcast(new BMessage(B_PRINTER_CHANGED));
-			return status;
-		}
-
 		case R5_PSRV_LIST_USB:
 			if (fR5Usb != NULL)
 				fR5Usb->GetPrinters(*reply);
@@ -525,10 +518,10 @@ PrintServerApp::_R5AddPrinter(BMessage* request)
 		return B_BAD_VALUE;
 	}
 
-	BString path = printers_path();
-	path << "/" << name;
-	if (access(path.String(), F_OK) == 0)
+	if (BEntry(BPath(printers_path().String(), name.String()).Path())
+			.Exists()) {
 		return B_FILE_EXISTS;
+	}
 			// CreatePrinter() would ask with an alert; the page asks itself
 
 	status_t status = CreatePrinter(name.String(), driver.String(),
@@ -562,13 +555,7 @@ PrintServerApp::_R5RemovePrinter(const BString& name)
 	while (dir.GetNextEntry(&entry) == B_OK)
 		entry.Remove();
 
-	status_t status = printer->Remove();
-	if (status != B_OK)
-		return status;
-
-	fR5People.ForgetPrinter(name.String());
-	fR5People.Save();
-	return B_OK;
+	return printer->Remove();
 }
 
 
@@ -585,29 +572,29 @@ PrintServerApp::_R5RenamePrinter(const BString& name, const BString& newName)
 
 	bool wasDefault = printer == fDefaultPrinter;
 
-	BString from = printers_path();
-	from << "/" << name;
-	BString to = printers_path();
-	to << "/" << newName;
-	if (access(to.String(), F_OK) == 0)
+	BPath from(printers_path().String(), name.String());
+	BPath to(printers_path().String(), newName.String());
+	if (BEntry(to.Path()).Exists())
 		return B_FILE_EXISTS;
 
 	// Let the Printer object go, rename, and register the folder again.
+	// An account that chose the old name gets the default for everyone
+	// until it chooses again on the Printers page.
 	if (wasDefault)
 		fDefaultPrinter = NULL;
 	UnregisterPrinter(printer);
-	if (rename(from.String(), to.String()) != 0) {
-		BDirectory dir(from.String());
+	BEntry folder(from.Path());
+	status_t status = folder.Rename(newName.String());
+	if (status != B_OK) {
+		BDirectory dir(from.Path());
 		RegisterPrinter(&dir);
-		return B_FROM_POSIX_ERROR(errno);
+		return status;
 	}
 
-	BDirectory dir(to.String());
+	BDirectory dir(to.Path());
 	dir.WriteAttrString(PSRV_PRINTER_ATTR_PRT_NAME, &newName);
 	RegisterPrinter(&dir);
 
-	fR5People.RenamePrinter(name.String(), newName.String());
-	fR5People.Save();
 	if (wasDefault)
 		SelectPrinter(newName.String());
 	return B_OK;
@@ -634,9 +621,9 @@ PrintServerApp::_R5CancelJob(BMessage* request, const r5_admin_sender& sender,
 	int32 owner = -1;
 	if (node.ReadAttr(R5_PSRV_SPOOL_ATTR_OWNER, B_INT32_TYPE, 0, &owner,
 			sizeof(owner)) != sizeof(owner)) {
-		struct stat st;
-		if (stat(path.String(), &st) == 0)
-			owner = (int32)st.st_uid;
+		uid_t fileOwner;
+		if (node.GetOwner(&fileOwner) == B_OK)
+			owner = (int32)fileOwner;
 	}
 	if (!admin && owner != (int32)sender.uid)
 		return B_PERMISSION_DENIED;
