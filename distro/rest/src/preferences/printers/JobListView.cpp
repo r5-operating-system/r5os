@@ -37,6 +37,7 @@
 #include <R5Admin.h>
 #include <R5PrintServer.h>
 
+#include <algorithm>
 #include <pwd.h>
 // SPDX-SnippetEnd
 
@@ -166,12 +167,11 @@ JobListView::UpdateJob(Job* job)
 void
 JobListView::RestartJob()
 {
-	JobItem* item = SelectedItem();
-	if (item && item->GetJob()->Status() == kFailed) {
-		// setting the state changes the file attribute and
-		// we will receive a notification from SpoolFolder
-		item->GetJob()->SetStatus(kWaiting);
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	RestartJob(SelectedItem());
+// SPDX-SnippetEnd
 }
 
 
@@ -185,21 +185,19 @@ JobListView::CancelJob()
 }
 
 
-status_t
-JobListView::CancelJob(JobItem* item)
+/*!	A request about one job to print_server's admin port, which checks that
+	the job is the sender's own or that the sender is an administrator.
+*/
+static status_t
+send_job_request(uint32 what, JobItem* item)
 {
-	// Haiku set the status and removed the file itself; a person who may
-	// not write the printer folder asks print_server, which checks that
-	// the job is theirs or that they are an administrator.
-	if (item == NULL || !item->CanCancel())
-		return B_NOT_ALLOWED;
 	const entry_ref& ref = item->GetJob()->EntryRef();
 	BEntry entry(&ref);
 	BEntry folder;
 	char printer[B_FILE_NAME_LENGTH];
 	if (entry.GetParent(&folder) != B_OK || folder.GetName(printer) != B_OK)
 		return B_ENTRY_NOT_FOUND;
-	BMessage request(R5_PSRV_CANCEL_JOB);
+	BMessage request(what);
 	request.AddString("printer", printer);
 	request.AddString("job", ref.name);
 	BMessage reply;
@@ -208,6 +206,27 @@ JobListView::CancelJob(JobItem* item)
 	if (status == B_OK)
 		status = reply.GetInt32("status", B_ERROR);
 	return status;
+}
+
+
+status_t
+JobListView::CancelJob(JobItem* item)
+{
+	// Haiku set the status and removed the file itself; a person who may
+	// not write the printer folder asks print_server.
+	if (item == NULL || !item->CanCancel())
+		return B_NOT_ALLOWED;
+	return send_job_request(R5_PSRV_CANCEL_JOB, item);
+}
+
+
+status_t
+JobListView::RestartJob(JobItem* item)
+{
+	// Haiku set the status to waiting itself; print_server does it now.
+	if (item == NULL || item->GetJob()->Status() != kFailed)
+		return B_NOT_ALLOWED;
+	return send_job_request(R5_PSRV_RESTART_JOB, item);
 }
 
 
@@ -229,7 +248,9 @@ JobListView::MouseDown(BPoint where)
 		JobItem* item = dynamic_cast<JobItem*>(ItemAt(index));
 		if (item != NULL && item->CanCancel()
 			&& item->CancelFrame(ItemFrame(index)).Contains(where)) {
-			BMessage message(kMsgCancelJob);
+			// A failed job's button tries it again.
+			BMessage message(item->GetJob()->Status() == kFailed
+				? kMsgRestartJob : kMsgCancelJob);
 			message.AddInt32("index", index);
 			Invoke(&message);
 			return;
@@ -455,7 +476,8 @@ JobItem::DrawItem(BView *owner, BRect, bool complete)
 			be_control_look->DrawButtonBackground(owner, frame, frame, base,
 				flags);
 			owner->SetDrawingMode(B_OP_OVER);
-			be_control_look->DrawLabel(owner, B_TRANSLATE("Cancel"), frame,
+			be_control_look->DrawLabel(owner, fJob->Status() == kFailed
+				? B_TRANSLATE("Restart") : B_TRANSLATE("Cancel"), frame,
 				frame, base, flags,
 				BAlignment(B_ALIGN_CENTER, B_ALIGN_MIDDLE));
 		}
@@ -476,7 +498,9 @@ JobItem::CancelFrame(BRect bounds) const
 	font_height height;
 	font.GetHeight(&height);
 	float unit = be_control_look->DefaultLabelSpacing();
-	float width = ceilf(font.StringWidth(B_TRANSLATE("Cancel")) + 4 * unit);
+	// As wide as the wider of its two labels, so the rows line up.
+	float width = ceilf(std::max(font.StringWidth(B_TRANSLATE("Cancel")),
+		font.StringWidth(B_TRANSLATE("Restart"))) + 4 * unit);
 	float buttonHeight = ceilf(height.ascent + height.descent) + 2 * unit;
 	float top = floorf((bounds.top + bounds.bottom - buttonHeight) / 2);
 	return BRect(bounds.right - 2 * unit - width, top, bounds.right - 2 * unit,

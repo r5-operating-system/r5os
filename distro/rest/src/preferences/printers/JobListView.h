@@ -61,6 +61,9 @@ public:
 			// (R5_PSRV_CANCEL_JOB), so a person who may not write the
 			// printer folder can cancel their own job.
 			status_t			CancelJob(JobItem* item);
+			// A failed job tried again (R5_PSRV_RESTART_JOB). Its row
+			// button says Restart instead of Cancel.
+			status_t			RestartJob(JobItem* item);
 
 			// A Cancel button at the right of every row; a click on it
 			// sends kMsgCancelJob with "index" (int32) to the target.

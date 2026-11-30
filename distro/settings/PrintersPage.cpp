@@ -39,6 +39,7 @@
 #include <ScrollView.h>
 #include <SpaceLayoutItem.h>
 #include <StatusBar.h>
+#include <Url.h>
 #include <StringList.h>
 #include <StringView.h>
 #include <fs_attr.h>
@@ -80,6 +81,9 @@ static const uint32 kMsgAlwaysUse = 'prAU';
 static const uint32 kMsgLastUsed = 'prLU';
 static const uint32 kMsgFixedPrinter = 'prFP';
 static const uint32 kMsgWatchTick = 'prWT';
+static const uint32 kMsgWebPage = 'prWP';
+static const uint32 kMsgCancelAll = 'prCA';
+static const uint32 kMsgPause = 'prPs';
 static const uint32 kMsgReload = 'prRL';
 
 static const char* kPdfDriver = "PDF Writer";
@@ -199,6 +203,7 @@ private:
 PrinterInfo::PrinterInfo()
 	:
 	checked(false),
+	paused(false),
 	isDefault(false),
 	jobs(0)
 {
@@ -217,6 +222,8 @@ PrinterInfo::StatusLevel() const
 {
 	if (IsPdf())
 		return 0;
+	if (paused)
+		return 1;
 	if (transport != "IPP" || !checked)
 		return 3;
 	if (has_reason(reasons, "media-empty") || has_reason(reasons, "media-needed")
@@ -235,6 +242,8 @@ PrinterInfo::StatusLevel() const
 BString
 PrinterInfo::StatusText() const
 {
+	if (paused)
+		return B_TRANSLATE("Paused");
 	if (IsPdf())
 		return B_TRANSLATE("Ready");
 	if (transport != "IPP" || !checked)
@@ -267,6 +276,24 @@ PrinterInfo::Connection() const
 		return B_TRANSLATE("Network");
 	}
 	return BString();
+}
+
+
+BString
+PrinterInfo::WebPage() const
+{
+	BString page = ipp.GetString("printer-more-info", "");
+	if (page.StartsWith("http://") || page.StartsWith("https://"))
+		return page;
+	// A network printer without one: its own address, as Windows does.
+	if (transport != "IPP")
+		return BString();
+	BUrl url(address.String(), true);
+	if (!url.IsValid() || !url.HasHost())
+		return BString();
+	page = "http://";
+	page << url.Host() << "/";
+	return page;
 }
 
 
@@ -327,6 +354,14 @@ PrintersPage::PrintersPage(SettingsContext* context)
 	fModel->SetHighColor(network_quiet_color(130));
 	fDetailsButton = new BButton("details", B_TRANSLATE("Details…"),
 		new BMessage(kMsgDetails));
+	// As Windows: the printer's own web page, the queue's Cancel all and
+	// Pause printing.
+	fWebPage = new BButton("web page", B_TRANSLATE("Printer web page"),
+		new BMessage(kMsgWebPage));
+	fCancelAll = new BButton("cancel all", B_TRANSLATE("Cancel all"),
+		new BMessage(kMsgCancelAll));
+	fPause = new BButton("pause", B_TRANSLATE("Pause printing"),
+		new BMessage(kMsgPause));
 	fInk = new BGroupView("ink", B_HORIZONTAL, unit * 14);
 	fJobs = new JobListView("jobs");
 	fJobs->SetRowButtons(true);
@@ -355,15 +390,21 @@ PrintersPage::PrintersPage(SettingsContext* context)
 			.Add(fStar)
 			.Add(fModel)
 			.AddGlue()
+			.Add(fWebPage)
 			.Add(fDetailsButton)
 			.End()
 		.Add(fInk)
 		.AddGroup(B_VERTICAL, unit * 4)
-			.Add(jobsTitle)
+			.AddGroup(B_HORIZONTAL)
+				.Add(jobsTitle)
+				.AddGlue()
+				.Add(fCancelAll)
+				.End()
 			.Add(fJobsHolder)
 			.End()
 		.AddGroup(B_HORIZONTAL, unit * 6)
 			.Add(fTestPage)
+			.Add(fPause)
 			.Add(fRename)
 			.Add(fDriver)
 			.Add(fRemove)
@@ -447,6 +488,9 @@ PrintersPage::AllAttached()
 	BMessenger self(this);
 	fCards->SetTarget(this);
 	fDetailsButton->SetTarget(this);
+	fWebPage->SetTarget(this);
+	fCancelAll->SetTarget(this);
+	fPause->SetTarget(this);
 	fTestPage->SetTarget(this);
 	fRename->SetTarget(this);
 	fDriver->SetTarget(this);
@@ -576,6 +620,9 @@ PrintersPage::_ReadPrinters()
 		node.ReadAttrString(PSRV_PRINTER_ATTR_TRANSPORT_ADDR, &info->address);
 		info->checked = node.ReadAttrString(R5_PSRV_PRINTER_ATTR_STATE,
 			&info->state) == B_OK;
+		int32 paused = 0;
+		info->paused = node.ReadAttr(R5_PSRV_PRINTER_ATTR_PAUSED, B_INT32_TYPE,
+			0, &paused, sizeof(paused)) == sizeof(paused) && paused != 0;
 		node.ReadAttrString(R5_PSRV_PRINTER_ATTR_REASONS, &info->reasons);
 		attr_info attrInfo;
 		if (node.GetAttrInfo(R5_PSRV_PRINTER_ATTR_IPP, &attrInfo) == B_OK
@@ -733,6 +780,9 @@ PrintersPage::_ShowSelected()
 	_ShowInk(info);
 	fDetailsButton->SetEnabled(have);
 	fTestPage->SetEnabled(have);
+	set_hidden(fWebPage, !have || info->WebPage().Length() == 0);
+	fPause->SetLabel(have && info->paused ? B_TRANSLATE("Resume printing")
+		: B_TRANSLATE("Pause printing"));
 	_ShowJobs();
 	_SyncLock();
 }
@@ -779,6 +829,7 @@ PrintersPage::JobsChanged()
 	fJobsHolder->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
 		ceilf(rowHeight * 3) + 4));
 	set_list_scroll_bar(fJobsHolder, fJobs, fJobs->CountItems() > 3);
+	fCancelAll->SetEnabled(fJobs->CountItems() > 0);
 }
 
 
@@ -815,6 +866,7 @@ PrintersPage::_SyncLock()
 	fRename->SetEnabled(admin && info != NULL);
 	fDriver->SetEnabled(admin && info != NULL && !info->IsPdf());
 	fRemove->SetEnabled(admin && info != NULL && !info->IsPdf());
+	fPause->SetEnabled(admin && info != NULL && !info->IsPdf());
 }
 
 
@@ -1050,6 +1102,57 @@ PrintersPage::MessageReceived(BMessage* message)
 			}
 			return;
 		}
+
+		case kMsgRestartJob:
+		{
+			// The Restart button of a failed job's row.
+			JobItem* item = dynamic_cast<JobItem*>(
+				fJobs->ItemAt(message->GetInt32("index", -1)));
+			status_t status = fJobs->RestartJob(item);
+			if (status != B_OK) {
+				_Error(B_TRANSLATE("The print job could not be restarted."),
+					status);
+			}
+			return;
+		}
+
+		case kMsgCancelAll:
+		{
+			PrinterInfo* info = _Selected();
+			if (info == NULL)
+				return;
+			BMessage request(R5_PSRV_CANCEL_ALL);
+			request.AddString("printer", info->name);
+			status_t status = _Send(request);
+			if (status != B_OK)
+				_Error(B_TRANSLATE("The print jobs could not be cancelled."),
+					status);
+			return;
+		}
+
+		case kMsgPause:
+		{
+			PrinterInfo* info = _Selected();
+			if (info == NULL || !_Admin())
+				return;
+			BMessage request(R5_PSRV_PAUSE_PRINTER);
+			request.AddString("name", info->name);
+			request.AddBool("paused", !info->paused);
+			status_t status = _Send(request);
+			if (status != B_OK)
+				_Error(B_TRANSLATE("The printer could not be paused or "
+					"resumed."), status);
+			_Reload();
+			return;
+		}
+
+		case kMsgWebPage:
+			if (PrinterInfo* info = _Selected()) {
+				BUrl url(info->WebPage().String(), true);
+				if (url.IsValid())
+					url.OpenWithPreferredApplication(false);
+			}
+			return;
 
 		case kMsgJobSelected:
 			return;

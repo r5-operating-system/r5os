@@ -205,7 +205,7 @@ Addon settings_printers :
 	JobListView.cpp
 	TestPageView.cpp
 	Globals.cpp
-	: $(r5SettingsLibs) libr5admin.so libprintutils.a tracker network
+	: $(r5SettingsLibs) libr5admin.so libprintutils.a tracker bnetapi network
 	;
 # TestPageView without the Printers program's PrinterItem.
 ObjectDefines TestPageView.cpp : R5_TEST_PAGE_NO_PRINTER_ITEM ;

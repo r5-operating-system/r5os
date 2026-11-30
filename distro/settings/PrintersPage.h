@@ -48,6 +48,7 @@ struct PrinterInfo {
 			BString				reasons;
 			BMessage			ipp;
 			bool				checked;
+			bool				paused;
 			bool				isDefault;
 			int32				jobs;
 			node_ref			node;
@@ -59,6 +60,9 @@ struct PrinterInfo {
 			int32				StatusLevel() const;
 			BString				Connection() const;
 			BString				Model() const;
+			// The printer's own web page: printer-more-info, else the
+			// network address over http. Empty for others.
+			BString				WebPage() const;
 };
 
 
@@ -128,6 +132,9 @@ private:
 			BView*				fStar;
 			BStringView*		fModel;
 			BButton*			fDetailsButton;
+			BButton*			fWebPage;
+			BButton*			fCancelAll;
+			BButton*			fPause;
 			BGroupView*			fInk;
 			JobListView*		fJobs;
 			BGroupView*			fJobsHolder;
