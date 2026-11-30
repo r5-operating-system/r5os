@@ -2,6 +2,8 @@ R5 2026.1-dev Build 10082 - About R5 in Settings
 
 About R5 now lives in Settings, right under the categories in the sidebar. Open it to see your R5 version, build and kernel at a glance, and jump straight to What's new, Credits, License info, or the R5 project on GitHub.
 
+About R5 in the Deskbar menu now takes you to the same place, and the mouse wheel scrolls every Settings page.
+
 Icons across Settings and About R5 are now drawn pixel for pixel at their exact size, so the R5 symbol and every category and card icon stay crisp in both light and dark themes and at every font size.
 
 

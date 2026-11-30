@@ -138,8 +138,16 @@ StdBinCommands
 	setdecor.cpp
 	settype.cpp
 	spybmessage.cpp
-	urlwrapper.cpp
 	: be [ TargetLibstdc++ ] [ TargetLibsupc++ ] : $(haiku-utils_rsrc) ;
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+# about: falls back to About R5 in Settings (r5_settings_open_page, libr5ui).
+StdBinCommands
+	urlwrapper.cpp
+	: be libr5ui.so [ TargetLibstdc++ ] [ TargetLibsupc++ ] : $(haiku-utils_rsrc) ;
+# SPDX-SnippetEnd
 
 # standard commands that need libbe.so, libsupc++.so, and libshared.a
 StdBinCommands

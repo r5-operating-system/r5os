@@ -703,6 +703,7 @@ public:
 	virtual	void				GetPreferredSize(float* width, float* height);
 	virtual	BSize				MinSize();
 	virtual	BSize				MaxSize();
+	virtual	void				MessageReceived(BMessage* message);
 			void				ScrollToValue(float value);
 
 private:
@@ -784,6 +785,22 @@ BSize
 PageScroller::MaxSize()
 {
 	return BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED);
+}
+
+
+void
+PageScroller::MessageReceived(BMessage* message)
+{
+	// The mouse wheel over a page reaches this view through its parents.
+	// It moves the page scrollbar, as dragging the bar does.
+	if (message->what == B_MOUSE_WHEEL_CHANGED && fBar != NULL
+		&& !fBar->IsHidden()) {
+		float delta = 0;
+		if (message->FindFloat("be:wheel_delta_y", &delta) == B_OK)
+			ScrollWithMouseWheelDelta(fBar, delta);
+		return;
+	}
+	BView::MessageReceived(message);
 }
 
 

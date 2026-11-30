@@ -5,6 +5,12 @@
  * Shared single-card document view for the About R5 sub-pages in Settings
  * (What's new, Credits, License info). Uses the Settings page scrollbar,
  * never a scroll view of its own.
+ *
+ * The height comes from the layout itself: a read-only BTextView reports
+ * its height for a given width (BTextView::GetHeightForWidth), the BCard's
+ * group layout adds its own insets, and this view's group layout passes
+ * that on to PageScroller, which asks for the width it will really use.
+ * Nothing here guesses an inset or a width.
  */
 #ifndef R5_SETTINGS_ABOUT_TEXT_PAGE_H
 #define R5_SETTINGS_ABOUT_TEXT_PAGE_H
@@ -14,13 +20,10 @@
 #include "HyperTextView.h"
 
 #include <Card.h>
-#include <ControlLook.h>
 #include <GroupLayout.h>
 #include <LayoutBuilder.h>
 #include <Message.h>
 #include <View.h>
-
-#include <math.h>
 
 
 typedef void (*about_fill_func)(HyperTextView* view,
@@ -35,12 +38,10 @@ public:
 		fFiller(filler),
 		fColors(R5About::DefaultColors())
 	{
-		SetFlags(Flags() | B_FRAME_EVENTS);
 		SetStylable(true);
 		MakeEditable(false);
 		SetWordWrap(true);
 		SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-		SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_TOP));
 		_Populate();
 	}
 
@@ -48,34 +49,6 @@ public:
 	{
 		HyperTextView::AttachedToWindow();
 		SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-		_SyncTextRect(Bounds().Width() > 40.0f ? Bounds().Width() : 600.0f);
-		BView* v = this;
-		for (int32 i = 0; i < 4 && v != NULL; i++) {
-			v->InvalidateLayout();
-			v = v->Parent();
-		}
-	}
-
-	virtual void FrameResized(float width, float height)
-	{
-		HyperTextView::FrameResized(width, height);
-		_SyncTextRect(width);
-	}
-
-	virtual BSize MinSize()
-	{
-		return BSize(120.0f, HeightForWidth(
-			Bounds().Width() > 40.0f ? Bounds().Width() : 600.0f));
-	}
-
-	virtual BSize PreferredSize()
-	{
-		return MinSize();
-	}
-
-	virtual BSize MaxSize()
-	{
-		return BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED);
 	}
 
 	virtual void MessageReceived(BMessage* message)
@@ -89,20 +62,9 @@ public:
 		} else if (message->what == B_FONTS_UPDATED) {
 			fColors = R5About::DefaultColors();
 			_Populate();
-			_SyncTextRect(Bounds().Width());
 			InvalidateLayout();
 		}
 		HyperTextView::MessageReceived(message);
-	}
-
-	float HeightForWidth(float width)
-	{
-		if (width < 40.0f)
-			width = 40.0f;
-		_SyncTextRect(width);
-		int32 lines = CountLines();
-		float height = lines > 0 ? TextHeight(0, lines - 1) : 20.0f;
-		return ceilf(height) + 4.0f;
 	}
 
 private:
@@ -111,17 +73,14 @@ private:
 		SetText("");
 		if (fFiller != NULL)
 			fFiller(this, fColors);
-	}
-
-	void _SyncTextRect(float width)
-	{
-		if (width < 40.0f)
-			width = 40.0f;
-		BRect current = TextRect();
-		if (fabsf(current.Width() - width) > 0.5f || current.left != 0.0f
-			|| current.top != 0.0f) {
-			SetTextRect(BRect(0.0f, 0.0f, width, 100000.0f));
-		}
+		// The builders end each section with empty lines. At the end of the
+		// page they would leave a blank line above the card's bottom inset.
+		int32 length = TextLength();
+		int32 end = length;
+		while (end > 0 && ByteAt(end - 1) == '\n')
+			end--;
+		if (end < length)
+			Delete(end, length);
 	}
 
 	about_fill_func		fFiller;
@@ -142,53 +101,12 @@ public:
 			BAppearanceKit::B_CARD_DOCUMENT);
 		fText = new AboutDocumentTextView("about-doc-text", filler);
 		BLayoutBuilder::Group<>((BGroupLayout*)fCard->GetLayout())
-			.Add(fText, 1.0f);
+			.Add(fText);
+		// The card keeps the height of its text. When the text is shorter
+		// than the page, the space under the card stays empty.
 		BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
-			.Add(fCard, 1.0f);
-	}
-
-	virtual void AttachedToWindow()
-	{
-		BView::AttachedToWindow();
-		if (Window() != NULL)
-			Window()->PostMessage('r5ly', this);
-	}
-
-	virtual void MessageReceived(BMessage* message)
-	{
-		if (message->what == 'r5ly') {
-			if (Parent() != NULL)
-				Parent()->Layout(true);
-			return;
-		}
-		if (message->what == B_FONTS_UPDATED && Window() != NULL)
-			Window()->PostMessage('r5ly', this);
-		BView::MessageReceived(message);
-	}
-
-	virtual bool HasHeightForWidth()
-	{
-		return true;
-	}
-
-	virtual void GetHeightForWidth(float width, float* min, float* max,
-		float* preferred)
-	{
-		float inset = be_control_look->DefaultItemSpacing() * 2.0f;
-		float innerWidth = width - inset * 2.0f;
-		if (innerWidth < 120.0f)
-			innerWidth = 120.0f;
-		float textHeight = fText != NULL ? fText->HeightForWidth(innerWidth)
-			: 200.0f;
-		float total = textHeight + inset * 2.0f + 4.0f;
-		if (total > 99000.0f)
-			total = 99000.0f;
-		if (min != NULL)
-			*min = total;
-		if (preferred != NULL)
-			*preferred = total;
-		if (max != NULL)
-			*max = B_SIZE_UNLIMITED;
+			.Add(fCard, 0.0f)
+			.AddGlue(1.0f);
 	}
 
 private:

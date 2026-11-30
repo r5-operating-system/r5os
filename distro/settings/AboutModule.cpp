@@ -534,10 +534,12 @@ AboutOverviewView::AboutOverviewView(SettingsContext* context)
 	grid->GridLayout()->AddView(fLicenses, 0, 1);
 	grid->GridLayout()->AddView(fGitHub, 1, 1);
 
+	// As on Home: the two card rows share the free height down to the
+	// bottom of the page. When the window is too small, the page
+	// scrollbar takes over. No glue under the grid.
 	BLayoutBuilder::Group<>(this, B_VERTICAL, u * 10.0f)
 		.Add(fHeader, 0.0f)
-		.Add(grid, 0.0f)
-		.AddGlue();
+		.Add(grid, 1.0f);
 }
 
 

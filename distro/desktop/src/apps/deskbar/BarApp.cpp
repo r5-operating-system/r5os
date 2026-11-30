@@ -1172,7 +1172,13 @@ TBarApp::MessageReceived(BMessage* message)
 
 // SPDX-SnippetEnd
 		case kShowSplash:
-			run_be_about();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// About R5 is a page in Settings (issue #4720). The separate
+			// About R5 program stays installed.
+			r5_settings_open_page("about");
+// SPDX-SnippetEnd
 			break;
 
 // SPDX-SnippetBegin
