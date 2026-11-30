@@ -7,8 +7,10 @@
 - PDF Writer on libharu (distro/print/pdfwriter) into
   src/add-ons/print/drivers/pdf_writer, with its SubInclude and its line in
   the regular image's print add-ons;
-- the "Save as PDF" printer folder in the regular image, next to Preview
-  (Login copies the image's printers to /boot/system/settings/printers).
+- the "Save as PDF" printer folder in the regular image, in the place of
+  Haiku's Preview printer (owner, 30 Nov 2026: no Preview card; the Preview
+  driver stays installed). Login copies the image's printers to
+  /boot/system/settings/printers.
 Only copies distro/ files and adds Jam SubInclude and image lines."""
 from __future__ import annotations
 
@@ -36,6 +38,22 @@ def copy_tree(source: pathlib.Path, dest: pathlib.Path) -> None:
             continue
         target.write_bytes(data)
     print(f"copied {source.name} -> {dest}")
+
+
+def replace_once(path: pathlib.Path, old: str, new: str, tag: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    if new in text:
+        if old in text:
+            # An older apply added the new line next to the old one.
+            path.write_text(text.replace(old, "", 1), encoding="utf-8")
+            print(f"patched {path.name} ({tag}, old line removed)")
+        else:
+            print(f"already {path.name} ({tag})")
+        return
+    if old not in text:
+        raise SystemExit(f"pattern not found in {path} ({tag})")
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+    print(f"patched {path.name} ({tag})")
 
 
 def insert_once(path: pathlib.Path, anchor: str, addition: str, tag: str) -> None:
@@ -71,13 +89,13 @@ def main() -> int:
         "\tPS\\ Compatible\n",
         "\tPDF\\ Writer\n",
         "PDF Writer in the image")
-    insert_once(regular,
+    replace_once(regular,
         "AddDirectoryToHaikuImage home config settings printers Preview\n"
         "\t: home-config-settings-printers-preview.rdef ;\n",
         "AddDirectoryToHaikuImage home config settings printers"
         " \"Save as PDF\"\n"
         "\t: home-config-settings-printers-save-as-pdf.rdef ;\n",
-        "Save as PDF printer")
+        "Save as PDF printer instead of Preview")
     return 0
 
 
