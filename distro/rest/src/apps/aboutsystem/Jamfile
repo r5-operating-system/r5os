@@ -1,0 +1,38 @@
+SubDir HAIKU_TOP src apps aboutsystem ;
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+# "system" finds r5_os_version.h (headers/private/system), which
+# AboutSystem.cpp includes for the R5 version and build.
+UsePrivateHeaders app interface libroot shared system ;
+# SPDX-SnippetEnd
+
+Application AboutSystem :
+	AboutSystem.cpp
+	HyperTextActions.cpp
+	HyperTextView.cpp
+	Utilities.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+	: [ TargetLibstdc++ ] be translation localestub libr5ui.so
+# SPDX-SnippetEnd
+	: AboutSystem.rdef
+;
+
+DoCatalogs AboutSystem :
+	x-vnd.Haiku-About
+	:
+	AboutSystem.cpp
+	Utilities.cpp
+;
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+SEARCH on r5_whatsnew.txt = [ FDirName $(HAIKU_TOP) src apps aboutsystem ] ;
+Depends AboutSystem : r5_whatsnew.txt ;
+SEARCH on r5_licenses.txt = [ FDirName $(HAIKU_TOP) src apps aboutsystem ] ;
+Depends AboutSystem : r5_licenses.txt ;
+# SPDX-SnippetEnd
