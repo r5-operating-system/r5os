@@ -1,0 +1,184 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * Copyright 2026 R5OS Contributors
+ *
+ * libr5display: picks the engine for a device and passes the calls on.
+ */
+#include "R5Display.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/*
+ * The engines. Each one is its own library (libr5display_amd, later
+ * others); a program that links an engine makes it known here. A weak
+ * reference keeps libr5display usable without any engine.
+ */
+extern const struct r5_display_engine r5_display_engine_amd
+	__attribute__((weak));
+
+struct r5_display {
+	const struct r5_display_engine *engine;
+	void *state;
+};
+
+
+static const struct r5_display_engine *
+find_engine(const struct r5_display_device *device)
+{
+	const struct r5_display_engine *engines[] = {
+		&r5_display_engine_amd,
+	};
+	for (size_t i = 0; i < sizeof(engines) / sizeof(engines[0]); i++) {
+		if (engines[i] != NULL && engines[i]->probe(device))
+			return engines[i];
+	}
+	return NULL;
+}
+
+
+static void
+host_log(const struct r5_display_host *host, int level, const char *line)
+{
+	if (host != NULL && host->log != NULL)
+		host->log(host->cookie, level, line);
+}
+
+
+struct r5_display *
+r5_display_open(const struct r5_display_host *host,
+	const struct r5_display_device *device)
+{
+	if (host == NULL || device == NULL
+		|| host->size < sizeof(struct r5_display_host))
+		return NULL;
+
+	const struct r5_display_engine *engine = find_engine(device);
+	if (engine == NULL) {
+		char line[96];
+		snprintf(line, sizeof(line), "r5_display: no engine for %04x:%04x",
+			device->vendor, device->device);
+		host_log(host, R5_DISPLAY_LOG_ERROR, line);
+		return NULL;
+	}
+
+	struct r5_display *display = calloc(1, sizeof(*display));
+	if (display == NULL)
+		return NULL;
+	display->engine = engine;
+	display->state = engine->open(host, device);
+	if (display->state == NULL) {
+		free(display);
+		return NULL;
+	}
+	return display;
+}
+
+
+int
+r5_display_start(struct r5_display *display)
+{
+	return display->engine->start(display->state);
+}
+
+
+uint32_t
+r5_display_connector_count(struct r5_display *display)
+{
+	return display->engine->connector_count(display->state);
+}
+
+
+int
+r5_display_detect(struct r5_display *display, uint32_t connector,
+	struct r5_display_connector_info *info)
+{
+	return display->engine->detect(display->state, connector, info);
+}
+
+
+int
+r5_display_commit(struct r5_display *display,
+	const struct r5_display_output *outputs, uint32_t count)
+{
+	return display->engine->commit(display->state, outputs, count);
+}
+
+
+int
+r5_display_flip(struct r5_display *display, uint32_t connector,
+	const struct r5_display_buffer *buffer)
+{
+	return display->engine->flip(display->state, connector, buffer);
+}
+
+
+void
+r5_display_close(struct r5_display *display)
+{
+	if (display == NULL)
+		return;
+	display->engine->close(display->state);
+	free(display);
+}
+
+
+const char *
+r5_display_engine_name(struct r5_display *display)
+{
+	return display->engine->engine_name(display->state);
+}
+
+
+/*
+ * EDID 1.3/1.4: the first 18-byte descriptor at byte 54 is the preferred
+ * timing when its pixel clock is not zero (VESA E-EDID, section 3.10.2).
+ */
+bool
+r5_display_edid_preferred_mode(const uint8_t *edid, size_t size,
+	struct r5_display_mode *mode)
+{
+	static const uint8_t header[8] = {0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0};
+	if (edid == NULL || size < 128 || memcmp(edid, header, 8) != 0)
+		return false;
+
+	const uint8_t *d = edid + 54;
+	uint32_t clock10k = d[0] | (d[1] << 8);
+	if (clock10k == 0)
+		return false;
+
+	uint32_t hActive = d[2] | ((d[4] & 0xf0) << 4);
+	uint32_t hBlank = d[3] | ((d[4] & 0x0f) << 8);
+	uint32_t vActive = d[5] | ((d[7] & 0xf0) << 4);
+	uint32_t vBlank = d[6] | ((d[7] & 0x0f) << 8);
+	uint32_t hFront = d[8] | ((d[11] & 0xc0) << 2);
+	uint32_t hSync = d[9] | ((d[11] & 0x30) << 4);
+	uint32_t vFront = (d[10] >> 4) | ((d[11] & 0x0c) << 2);
+	uint32_t vSync = (d[10] & 0x0f) | ((d[11] & 0x03) << 4);
+
+	memset(mode, 0, sizeof(*mode));
+	mode->pixelClockKHz = clock10k * 10;
+	mode->hActive = hActive;
+	mode->hFrontPorch = hFront;
+	mode->hSync = hSync;
+	mode->hTotal = hActive + hBlank;
+	mode->vActive = vActive;
+	mode->vFrontPorch = vFront;
+	mode->vSync = vSync;
+	mode->vTotal = vActive + vBlank;
+	if (d[17] & 0x80)
+		mode->flags |= R5_DISPLAY_MODE_INTERLACED;
+	/* Digital separate sync: bit 2 vsync, bit 1 hsync polarity */
+	if ((d[17] & 0x18) == 0x18) {
+		if (d[17] & 0x04)
+			mode->flags |= R5_DISPLAY_MODE_VSYNC_POSITIVE;
+		if (d[17] & 0x02)
+			mode->flags |= R5_DISPLAY_MODE_HSYNC_POSITIVE;
+	}
+	/* 1920x1080 at 148.5 MHz is CEA VIC 16 */
+	if (hActive == 1920 && vActive == 1080 && mode->hTotal == 2200
+		&& mode->vTotal == 1125 && mode->pixelClockKHz == 148500)
+		mode->hdmiVic = 16;
+	return true;
+}
