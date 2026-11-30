@@ -28,6 +28,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
     - Revert puts places and main screen back in one write.
   - With Display Core, the main screen's EDID comes from Display Core, so the panel has its own monitor key.
   - A syslog line per layout: `app_server: multi_screen: layout ...`.
+- **Screenshot** (owner's request):
+  - The whole desktop by default, every screen as one picture; a "Screen" menu (All screens, Screen 1 – name, ...) picks one.
+  - app_server's `AS_READ_BITMAP` reads from the whole-desktop back buffer when there is more than one screen. Before, it read the first screen's front buffer, so any other screen came out wrong.
+  - `Screenshot.cpp` and `ScreenshotWindow.h` copied into `distro/` for this.
+  - QEMU: with PrtScn the preview shows both screens (the test screen's 80 lower lines black); "Screen 1 – QEMU Monitor" gives that screen alone.
 - **Mistake on the way:** the checkbox had no target (`SetTarget(this)` missing), so the first QEMU try did nothing. Fixed before the run below.
 - **Tested, QEMU/KVM** (private image, the in-memory test screen as the second screen, mouse through QMP):
   - Dragging screen 2 to the left of screen 1 works, and Revert becomes active.
@@ -39,7 +44,6 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   - Revert.
 - **Limits:**
   - With HDMI as the main screen, a touch on the panel lands on HDMI.
-  - Screenshot takes the main screen only.
   - Only the main screen has the Tracker desktop (icons, wallpaper).
   - A program that opens a window at a fixed position opens it on the top-left screen.
 

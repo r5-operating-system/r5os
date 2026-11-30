@@ -119,6 +119,11 @@ r5_screen_change_allowed(team_id team)
 #include "EventStream.h"
 #include "GlobalFontManager.h"
 #include "HWInterface.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include "RenderingBuffer.h"
+// SPDX-SnippetEnd
 #include "InputManager.h"
 #include "OffscreenServerWindow.h"
 #include "Screen.h"
@@ -3690,6 +3695,48 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			bool success = false;
 
 			BReference<ServerBitmap> bitmap(GetBitmap(token), true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// More than one screen (docs/DISPLAY-CORE.md): the front buffer
+			// is the first screen's only, at its own place; the back buffer
+			// is the whole desktop in desktop coordinates. Only the parts on
+			// a screen are read; a gap between screens stays black. The
+			// pointer is not drawn in (Screenshot draws its own).
+			::HWInterface* r5Interface = fDesktop->HWInterface();
+			if (bitmap != NULL && r5Interface != NULL
+				&& r5Interface->R5CountOutputs() > 0) {
+				BRegion r5Screens;
+				{
+					AutoReadLocker _(fDesktop->ScreenLocker());
+					fDesktop->VirtualScreen().GetScreenRegion(r5Screens);
+				}
+				BRegion r5Bounds(bounds);
+				r5Screens.IntersectWith(&r5Bounds);
+				if (fDesktop->GetDrawingEngine()->LockExclusiveAccess()) {
+					RenderingBuffer* back = r5Interface->BackBuffer();
+					if (back != NULL && bitmap->Bits() != NULL) {
+						memset(bitmap->Bits(), 0, bitmap->BitsLength());
+						success = true;
+						for (int32 i = 0; i < r5Screens.CountRects(); i++) {
+							BRect part = r5Screens.RectAt(i)
+								& BRect(0, 0, back->Width() - 1,
+									back->Height() - 1);
+							if (!part.IsValid())
+								continue;
+							success = bitmap->ImportBits(back->Bits(),
+								back->BitsLength(), back->BytesPerRow(),
+								back->ColorSpace(), part.LeftTop(),
+								BPoint(part.left - bounds.left,
+									part.top - bounds.top),
+								part.IntegerWidth() + 1,
+								part.IntegerHeight() + 1) == B_OK && success;
+						}
+					}
+					fDesktop->GetDrawingEngine()->UnlockExclusiveAccess();
+				}
+			} else
+// SPDX-SnippetEnd
 			if (bitmap != NULL) {
 				if (fDesktop->GetDrawingEngine()->LockExclusiveAccess()) {
 					success = fDesktop->GetDrawingEngine()->ReadBitmap(bitmap,

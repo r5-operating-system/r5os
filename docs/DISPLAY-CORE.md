@@ -242,10 +242,15 @@ The HDMI monitor's EDID lists 5 modes: 1920x1080 at 148.5 and 174.5 MHz, 1280x72
 - **Revert** puts back the places and the main screen from when the page was opened, in one write.
 - **Syslog:** every new layout writes one line, `app_server: multi_screen: layout desktop WxH, main N, i at x,y, ...`.
 
+**Screenshot** (owner, 30 Nov):
+- By default it takes the whole desktop, every screen, as one picture. A gap between screens of different heights stays black.
+- A "Screen" menu under "Whole screen" picks one screen instead: "All screens", "Screen 1 – name", and so on. One screen is the area of that screen.
+- app_server reads a screen area from the back buffer of the whole desktop when there is more than one screen (`AS_READ_BITMAP`). The front buffer is the first screen's only, so before this `BScreen::GetBitmap()` of any screen other than one at (0, 0) read the wrong place.
+- Selecting an area still covers the main screen only.
+
 **Limits:**
 - The panel keeps its native mode; the Display page changes HDMI's mode only.
 - With HDMI as the main screen a touch on the panel lands on HDMI (input_server maps absolute devices onto the main screen).
-- The Screenshot program takes the main screen only.
 - A program that puts a window at a fixed position puts it on whichever screen is at the top left of the desktop.
 - DP over USB-C is untested (no screen or adapter).
 - Unplugging and plugging in many different monitors uses up VRAM until the next start.
