@@ -80,6 +80,49 @@ EXPECTED = [
 		"IOMMU under R5, so Linux's own code would skip them too"),
 	(r'^DPPCLK[03]_DTO_PARAM$', 'missing extra value order',
 		"the DPP DTOs of the panel's pipes 0 and 3"),
+	# Round 14: every other difference of stick 69 boot 1 with its reason
+	# (docs/DISPLAY-DCN.md, round 14).
+	(r'^(DCHUBBUB_ARB_(ALLOW_[A-Z_]+|DATA_URGENCY)_WATERMARK_[A-D]|'
+		r'DCHUBBUB_ARB_FRAC_URG_BW_(NOM|FLIP)_[A-D]|'
+		r'HUBP[12]_DCHUBP_REQ_SIZE_CONFIG|'
+		r'HUBPREQ[12]_(DCN_GLOBAL_TTU_CNTL|DCN_(SURF0|CUR0)_TTU_CNTL1|'
+		r'PREFETCH_SETTINGS|VBLANK_PARAMETERS_[01]|FLIP_PARAMETERS_[02]|'
+		r'NOM_PARAMETERS_1|PER_LINE_DELIVERY_PRE)|'
+		r'OTG1_OTG_VSTARTUP_PARAM|OTG1_OTG_VERTICAL_INTERRUPT2_POSITION)$',
+		'value', "round 14: dc's DML values without HostVM (Linux with "
+		"amd_iommu=off); this trace was made with the IOMMU on"),
+	(r'^MP:MP0_SMN_C2PMSG_', 'missing extra value order',
+		"the PSP ring, which R5's kernel drives itself (GFX9 contract)"),
+	(r'^MP:MP1_SMN_C2PMSG_(66|82|90)$', 'missing extra value order',
+		"the main SMU driver's messages; R5 does not send them, and with "
+		"deep sleep and UpdatePmeRestore off (round 14) nothing needs them"),
+	(r'^(GC|MMHUB|VCN|SDMA0|NBIO|OSSSYS|HDP|UVD0|MP1|ATHUB|SMUIO|THM|DF|CLK)[:+]',
+		'missing extra value order',
+		"a GPU block outside the display: R5's kernel sets it itself or "
+		"does not use it"),
+	(r'^(DP[0234]_|DP_AUX[0234]_|DIG[0234]_|BL_|BL1_|DC_ABM|'
+		r'DOMAIN(0|1|6|7|16|17|18)_PG_CONFIG|MPC_OUT[023]_|'
+		r'OTG[23]_|ODM[23]_|VTG[023]_|HPD[0234]_|DC_GPIO_(HPD|DDC1|AUX|'
+		r'GENERIC)|DC_GENERIC|DC_I2C)', 'missing extra value order',
+		"the panel, the other links and their GPIO, AUX and I2C engines "
+		"(R5 reads DDC by bit-bang)"),
+	(r'^(DP_AUX1_|PHY_AUX_CNTL$)', 'missing extra value order',
+		"the AUX engine of the HDMI connector and the AUX PHY: Linux sets "
+		"up every AUX engine at init; HDMI does not use AUX (DDC is I2C, "
+		"which R5 reads by bit-bang)"),
+	(r'^MPC_OCSC_TEST_DEBUG_INDEX$', 'missing extra value order',
+		"a debug index register (selects a debug bus), no picture state"),
+	(r'^DC_GPIO_DDC2_', 'missing extra value order',
+		"R5 reads the HDMI DDC by bit-bang, Linux with the I2C engine"),
+	(r'^DMCUB_(REGION|INBOX)', 'value',
+		"R5's own DMCUB memory layout and ring position"),
+	(r'^DPPCLK_DTO_CTRL$', 'value',
+		"the DTO enables of the panel's pipes 0 and 3"),
+	(r'^HUBP[12]_DCHUBP_CNTL$', 'value',
+		"stick 69: all ones after the core stopped answering (deep sleep 10, "
+		"off since round 14)"),
+	(r'^OTG1_OTG_GLOBAL_SYNC_STATUS$', 'missing',
+		"a status register (Linux writes 1 to clear)"),
 ]
 
 
