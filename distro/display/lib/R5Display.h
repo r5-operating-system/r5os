@@ -234,6 +234,23 @@ const char *r5_display_engine_name(struct r5_display *display);
 bool r5_display_edid_preferred_mode(const uint8_t *edid, size_t size,
 	struct r5_display_mode *mode);
 
+/*
+ * Every detailed timing of an EDID: the base block first (so the
+ * preferred mode, when there is one, comes first), then the CTA-861
+ * extension blocks. Vendor neutral. Returns how many were written to
+ * modes, at most max.
+ */
+uint32_t r5_display_edid_modes(const uint8_t *edid, size_t size,
+	struct r5_display_mode *modes, uint32_t max);
+
+/*
+ * Whether a screen is plugged in, from the hot-plug detect pin alone: no
+ * EDID read and nothing changes on a running output, so it can be polled.
+ * 1 or 0; -1 when the engine cannot tell. r5_display_detect() then reads
+ * the screen.
+ */
+int r5_display_hpd(struct r5_display *display, uint32_t connector);
+
 /* --- For engines ---------------------------------------------------------- */
 
 struct r5_display_engine {
@@ -252,6 +269,8 @@ struct r5_display_engine {
 		const struct r5_display_buffer *buffer);
 	void (*close)(void *engine);
 	const char *(*engine_name)(void *engine);
+	/* may be NULL; fields are only added at the end */
+	int (*hpd)(void *engine, uint32_t connector);
 };
 
 #ifdef __cplusplus

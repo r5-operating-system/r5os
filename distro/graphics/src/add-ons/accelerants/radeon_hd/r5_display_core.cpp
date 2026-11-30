@@ -28,6 +28,7 @@
 #include <OS.h>
 #include <driver_settings.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,6 +41,7 @@
 
 #include <R5Display.h>
 #include <R5DisplayAmd.h>
+#include <r5_display_outputs.h>
 
 
 #define ERROR(x...) _sPrintf("radeon_hd: " x)
@@ -329,6 +331,453 @@ display_core_wanted()
 }
 
 
+// #pragma mark - Further screens
+
+
+/*
+ * The extended desktop (docs/DISPLAY-CORE.md, "Extended desktop"): every
+ * connector except the main screen's is an output app_server can use as a
+ * further screen (r5_display_outputs.h, R5_* accelerant hooks). The main
+ * screen is the panel (or, without one, the first screen of the boot
+ * commit) and keeps showing the boot frame buffer app_server draws into.
+ *
+ * At boot every connected screen shows the boot frame buffer (a mirror).
+ * When app_server starts an output it gets a buffer of its own in VRAM and
+ * one commit shows the main screen and every started output; Display Core
+ * then only changes the plane of a screen whose timing stayed the same
+ * (the box test, BOX_EXTENDED: no link training for the panel).
+ *
+ * Hot plug: R5 has no display interrupt, so a thread reads the hot-plug
+ * pins (r5_display_hpd()) every 500 ms, as Linux falls back to polling,
+ * and detects a connector again (EDID) only when its pin changed. A
+ * screen that went away is taken out of the commit at once; app_server
+ * sees the generation change and asks again.
+ */
+struct core_output {
+	uint32				connector;
+	uint32				type;
+	bool				connected;
+	bool				active;		// app_server's buffer on it
+	bool				mirrored;	// the boot frame buffer on it
+	uint32				hpdTries;
+	uint32				edidSize;
+	uint8				edid[512];
+	uint32				modeCount;
+	r5_display_mode		modes[R5_DISPLAY_OUTPUT_MAX_MODES];
+	r5_display_mode		mode;
+	uint8*				cpu;
+	uint64				bufferBytes;
+	r5_display_buffer	buffer;
+};
+
+static const uint32 kMaxOutputs = 4;
+static core_output sOutputs[kMaxOutputs];
+static uint32 sOutputCount;
+static r5_display_connector_info sBootConnectors[8];
+static uint32 sBootConnectorCount;
+static bool sHaveMain;
+static r5_display_output sMain;
+static uint64 sFbStart;
+static bool sOutputsReady;
+static pthread_mutex_t sOutputLock = PTHREAD_MUTEX_INITIALIZER;
+static int32 sOutputGeneration = 1;
+static thread_id sOutputPollThread = -1;
+
+
+static void
+output_note_connector(const r5_display_connector_info& connector)
+{
+	if (sBootConnectorCount < B_COUNT_OF(sBootConnectors))
+		sBootConnectors[sBootConnectorCount++] = connector;
+}
+
+
+// The marker (see r5_display_core_start()) also covers a later commit: a
+// commit that hangs the machine makes the next start skip Display Core.
+static void
+output_marker(bool running)
+{
+	off_t size = 0;
+	int marker = open_in_place("radeon_hd_display_core_marker", &size);
+	if (marker < 0)
+		return;
+	write_flag(marker, running ? "1" : "0", size);
+	close(marker);
+}
+
+
+static void
+output_take_edid(core_output& output, const r5_display_connector_info& info)
+{
+	output.connected = info.connected && info.edidSize >= 128;
+	output.edidSize = output.connected ? info.edidSize : 0;
+	memcpy(output.edid, info.edid, output.edidSize);
+	output.modeCount = 0;
+	if (!output.connected)
+		return;
+	r5_display_mode modes[16];
+	uint32 count = r5_display_edid_modes(output.edid, output.edidSize, modes,
+		B_COUNT_OF(modes));
+	for (uint32 i = 0; i < count
+			&& output.modeCount < R5_DISPLAY_OUTPUT_MAX_MODES; i++) {
+		// app_server's screens are progressive.
+		if ((modes[i].flags & R5_DISPLAY_MODE_INTERLACED) != 0)
+			continue;
+		output.modes[output.modeCount++] = modes[i];
+	}
+}
+
+
+static void
+output_display_mode(const r5_display_mode& m, display_mode* mode)
+{
+	memset(mode, 0, sizeof(*mode));
+	mode->timing.pixel_clock = m.pixelClockKHz;
+	mode->timing.h_display = m.hActive;
+	mode->timing.h_sync_start = m.hActive + m.hFrontPorch;
+	mode->timing.h_sync_end = m.hActive + m.hFrontPorch + m.hSync;
+	mode->timing.h_total = m.hTotal;
+	mode->timing.v_display = m.vActive;
+	mode->timing.v_sync_start = m.vActive + m.vFrontPorch;
+	mode->timing.v_sync_end = m.vActive + m.vFrontPorch + m.vSync;
+	mode->timing.v_total = m.vTotal;
+	mode->timing.flags
+		= ((m.flags & R5_DISPLAY_MODE_HSYNC_POSITIVE) != 0
+			? B_POSITIVE_HSYNC : 0)
+		| ((m.flags & R5_DISPLAY_MODE_VSYNC_POSITIVE) != 0
+			? B_POSITIVE_VSYNC : 0);
+	mode->space = B_RGB32;
+	mode->virtual_width = m.hActive;
+	mode->virtual_height = m.vActive;
+	mode->flags = B_8_BIT_DAC;
+}
+
+
+// Shows the main screen and every output that is started or mirrored.
+// Called with sOutputLock held.
+static int
+outputs_commit()
+{
+	r5_display_output list[1 + kMaxOutputs];
+	uint32 count = 0;
+	if (sHaveMain)
+		list[count++] = sMain;
+	for (uint32 i = 0; i < sOutputCount; i++) {
+		const core_output& output = sOutputs[i];
+		if (!output.connected || (!output.active && !output.mirrored))
+			continue;
+		r5_display_output& entry = list[count++];
+		entry.connector = output.connector;
+		entry.mode = output.mode;
+		entry.buffer = output.buffer;
+	}
+	output_marker(true);
+	int status = r5_display_commit(sDisplay, list, count);
+	output_marker(false);
+	report("commit of %" B_PRIu32 " screens: %s", count,
+		status == 0 ? "done" : "FAILED");
+	return status;
+}
+
+
+static status_t
+outputs_poll_thread(void*)
+{
+	while (true) {
+		snooze(500000);
+		pthread_mutex_lock(&sOutputLock);
+		for (uint32 i = 0; i < sOutputCount; i++) {
+			core_output& output = sOutputs[i];
+			int hpd = r5_display_hpd(sDisplay, output.connector);
+			if (hpd < 0 || (hpd == 1) == output.connected) {
+				output.hpdTries = 0;
+				continue;
+			}
+			// A pin that stays high without an EDID (a cable half in) is
+			// read again every 500 ms for 5 s, then every 5 s.
+			output.hpdTries++;
+			if (output.hpdTries > 10 && output.hpdTries % 10 != 0)
+				continue;
+			r5_display_connector_info info;
+			if (r5_display_detect(sDisplay, output.connector, &info) != 0)
+				continue;
+			bool wasShown = output.active || output.mirrored;
+			output_take_edid(output, info);
+			if (hpd == 1 && !output.connected)
+				continue;
+			report("connector %" B_PRIu32 ": %s", output.connector,
+				output.connected ? "plugged in" : "unplugged");
+			if (!output.connected) {
+				output.active = false;
+				output.mirrored = false;
+				if (wasShown)
+					outputs_commit();
+			}
+			output.hpdTries = 0;
+			atomic_add(&sOutputGeneration, 1);
+		}
+		pthread_mutex_unlock(&sOutputLock);
+	}
+	return B_OK;
+}
+
+
+// After the boot commit: the main screen, the further outputs, and the
+// check that a VRAM offset of radeon_vram_alloc() is where the display
+// reads it (the boot frame buffer is at the reserved offset).
+static void
+outputs_after_boot(const r5_display_output* shown, uint32 count,
+	uint64 fbStart, uint64 bootSurface)
+{
+	radeon_shared_info& info = *gInfo->shared_info;
+	sFbStart = fbStart;
+	if (fbStart + info.vram_reserved_offset != bootSurface) {
+		report("further screens off: the boot frame buffer 0x%" B_PRIx64
+			" is not at the reserved VRAM offset 0x%" B_PRIx64 " from 0x%"
+			B_PRIx64, bootSurface, info.vram_reserved_offset, fbStart);
+		return;
+	}
+
+	for (uint32 i = 0; i < count && !sHaveMain; i++) {
+		for (uint32 j = 0; j < sBootConnectorCount; j++) {
+			if (sBootConnectors[j].index == shown[i].connector
+				&& sBootConnectors[j].type == R5_DISPLAY_CONNECTOR_EDP) {
+				sMain = shown[i];
+				sHaveMain = true;
+			}
+		}
+	}
+	if (!sHaveMain && count > 0) {
+		sMain = shown[0];
+		sHaveMain = true;
+	}
+
+	for (uint32 j = 0; j < sBootConnectorCount; j++) {
+		const r5_display_connector_info& connector = sBootConnectors[j];
+		if ((sHaveMain && connector.index == sMain.connector)
+			|| sOutputCount >= kMaxOutputs)
+			continue;
+		core_output& output = sOutputs[sOutputCount++];
+		memset(&output, 0, sizeof(output));
+		output.connector = connector.index;
+		output.type = connector.type;
+		output_take_edid(output, connector);
+		for (uint32 i = 0; i < count; i++) {
+			if (shown[i].connector == connector.index) {
+				output.mirrored = true;
+				output.mode = shown[i].mode;
+				output.buffer = shown[i].buffer;
+			}
+		}
+		report("output %" B_PRIu32 ": connector %" B_PRIu32 " type %" B_PRIu32
+			", %s, %" B_PRIu32 " modes", sOutputCount - 1, output.connector,
+			output.type, output.connected ? "connected" : "empty",
+			output.modeCount);
+	}
+	sOutputsReady = true;
+
+	if (sOutputCount > 0) {
+		sOutputPollThread = spawn_thread(outputs_poll_thread,
+			"display core hot plug", B_LOW_PRIORITY, NULL);
+		if (sOutputPollThread >= 0)
+			resume_thread(sOutputPollThread);
+	}
+}
+
+
+static uint32
+output_count_hook()
+{
+	return sOutputCount;
+}
+
+
+static status_t
+get_output_hook(uint32 index, r5_display_output_info* info)
+{
+	if (info == NULL)
+		return B_BAD_VALUE;
+	pthread_mutex_lock(&sOutputLock);
+	if (index >= sOutputCount) {
+		pthread_mutex_unlock(&sOutputLock);
+		return B_BAD_INDEX;
+	}
+	const core_output& output = sOutputs[index];
+	memset(info, 0, sizeof(*info));
+	info->index = index;
+	const char* kind = "Unknown";
+	switch (output.type) {
+		case R5_DISPLAY_CONNECTOR_HDMI: kind = "HDMI-A"; break;
+		case R5_DISPLAY_CONNECTOR_DP: kind = "DP"; break;
+		case R5_DISPLAY_CONNECTOR_EDP: kind = "eDP"; break;
+		case R5_DISPLAY_CONNECTOR_DVI: kind = "DVI-D"; break;
+		case R5_DISPLAY_CONNECTOR_VGA: kind = "VGA"; break;
+	}
+	// Numbered per kind, as Linux names connectors (HDMI-A-1, DP-1, DP-2).
+	uint32 number = 1;
+	for (uint32 i = 0; i < index; i++) {
+		if (sOutputs[i].type == output.type)
+			number++;
+	}
+	snprintf(info->connector, sizeof(info->connector), "%s-%" B_PRIu32, kind,
+		number);
+	info->connected = output.connected;
+	info->active = output.active;
+	info->hasEdid = output.connected;
+	if (info->hasEdid)
+		edid_decode(&info->edid, (const edid1_raw*)output.edid);
+	for (uint32 i = 0; i < output.modeCount; i++)
+		output_display_mode(output.modes[i], &info->modes[i]);
+	info->modeCount = output.modeCount;
+	pthread_mutex_unlock(&sOutputLock);
+	return B_OK;
+}
+
+
+// The fields app_server compares (R5OutputHWInterface::_IsListed()), so a
+// mode it accepts is one this accelerant accepts.
+static bool
+same_timing(const display_mode& a, const display_mode& b)
+{
+	return a.timing.pixel_clock == b.timing.pixel_clock
+		&& a.timing.h_display == b.timing.h_display
+		&& a.timing.h_total == b.timing.h_total
+		&& a.timing.v_display == b.timing.v_display
+		&& a.timing.v_total == b.timing.v_total;
+}
+
+
+static status_t
+set_output_mode_hook(uint32 index, const display_mode* mode,
+	r5_display_output_buffer* buffer)
+{
+	if (mode == NULL || buffer == NULL)
+		return B_BAD_VALUE;
+	pthread_mutex_lock(&sOutputLock);
+	if (index >= sOutputCount || !sOutputs[index].connected) {
+		pthread_mutex_unlock(&sOutputLock);
+		return B_NOT_ALLOWED;
+	}
+	core_output& output = sOutputs[index];
+	const r5_display_mode* wanted = NULL;
+	for (uint32 i = 0; i < output.modeCount && wanted == NULL; i++) {
+		display_mode listed;
+		output_display_mode(output.modes[i], &listed);
+		if (same_timing(listed, *mode))
+			wanted = &output.modes[i];
+	}
+	if (wanted == NULL) {
+		pthread_mutex_unlock(&sOutputLock);
+		return B_BAD_VALUE;
+	}
+
+	// The scanout reads linear rows of a multiple of 64 pixels.
+	uint32 width = wanted->hActive;
+	uint32 height = wanted->vActive;
+	uint32 bytesPerRow = ((width + 63) & ~63u) * 4;
+	uint64 bytes = (uint64)bytesPerRow * height;
+	// VRAM from the pool is not given back; the buffer of an output is
+	// kept for a later mode of the same size or smaller.
+	if (output.cpu == NULL || output.bufferBytes < bytes) {
+		uint64 offset = 0;
+		uint8* cpu = NULL;
+		status_t status = radeon_vram_alloc(bytes, 64 * 1024, &offset, &cpu);
+		if (status != B_OK || cpu == NULL) {
+			report("output %" B_PRIu32 ": no VRAM for %" B_PRIu64 " bytes",
+				index, bytes);
+			pthread_mutex_unlock(&sOutputLock);
+			return B_NO_MEMORY;
+		}
+		output.cpu = cpu;
+		output.bufferBytes = bytes;
+		output.buffer.gpuAddress = sFbStart + offset;
+	}
+	memset(output.cpu, 0, bytes);
+
+	core_output previous = output;
+	output.mode = *wanted;
+	output.buffer.width = width;
+	output.buffer.height = height;
+	output.buffer.bytesPerRow = bytesPerRow;
+	output.buffer.format = R5_DISPLAY_FORMAT_XRGB8888;
+	output.active = true;
+	output.mirrored = false;
+	report("output %" B_PRIu32 ": %ux%u, %" B_PRIu32 " kHz, buffer 0x%"
+		B_PRIx64, index, width, height, wanted->pixelClockKHz,
+		output.buffer.gpuAddress);
+	status_t status = B_OK;
+	if (outputs_commit() != 0) {
+		// Back to what was shown before.
+		output.mode = previous.mode;
+		output.buffer = previous.buffer;
+		output.active = previous.active;
+		output.mirrored = previous.mirrored;
+		outputs_commit();
+		status = B_ERROR;
+	} else {
+		buffer->bits = output.cpu;
+		buffer->bytesPerRow = bytesPerRow;
+		buffer->width = width;
+		buffer->height = height;
+		buffer->space = B_RGB32;
+	}
+	atomic_add(&sOutputGeneration, 1);
+	pthread_mutex_unlock(&sOutputLock);
+	return status;
+}
+
+
+static status_t
+output_off_hook(uint32 index)
+{
+	pthread_mutex_lock(&sOutputLock);
+	if (index >= sOutputCount) {
+		pthread_mutex_unlock(&sOutputLock);
+		return B_BAD_INDEX;
+	}
+	core_output& output = sOutputs[index];
+	if (output.active || output.mirrored) {
+		output.active = false;
+		output.mirrored = false;
+		report("output %" B_PRIu32 ": off", index);
+		outputs_commit();
+		atomic_add(&sOutputGeneration, 1);
+	}
+	pthread_mutex_unlock(&sOutputLock);
+	return B_OK;
+}
+
+
+static uint32
+outputs_generation_hook()
+{
+	return (uint32)atomic_get(&sOutputGeneration);
+}
+
+
+void*
+r5_display_core_output_hook(uint32 feature)
+{
+	// Without Display Core (or when the VRAM check failed) there are no
+	// further outputs and app_server keeps one screen.
+	if (!sOutputsReady)
+		return NULL;
+	switch (feature) {
+		case R5_DISPLAY_OUTPUT_COUNT:
+			return (void*)output_count_hook;
+		case R5_GET_DISPLAY_OUTPUT:
+			return (void*)get_output_hook;
+		case R5_SET_DISPLAY_OUTPUT_MODE:
+			return (void*)set_output_mode_hook;
+		case R5_DISPLAY_OUTPUT_OFF:
+			return (void*)output_off_hook;
+		case R5_DISPLAY_OUTPUTS_GENERATION:
+			return (void*)outputs_generation_hook;
+	}
+	return NULL;
+}
+
+
 status_t
 r5_display_core_start()
 {
@@ -476,8 +925,10 @@ r5_display_core_start()
 	uint32 bootHeight = 0;
 	for (uint32 i = 0; i < connectors && count < 4; i++) {
 		r5_display_connector_info connector;
-		if (r5_display_detect(sDisplay, i, &connector) != 0
-			|| !connector.connected)
+		if (r5_display_detect(sDisplay, i, &connector) != 0)
+			continue;
+		output_note_connector(connector);
+		if (!connector.connected)
 			continue;
 		r5_display_mode mode;
 		if (!r5_display_edid_preferred_mode(connector.edid,
@@ -515,6 +966,8 @@ r5_display_core_start()
 	int status = count > 0 ? r5_display_commit(sDisplay, outputs, count) : -1;
 	report("commit of %" B_PRIu32 " screens: %s", count,
 		status == 0 ? "done" : "FAILED");
+	if (status == 0)
+		outputs_after_boot(outputs, count, fbStart, surface);
 
 	if (marker >= 0) {
 		write_flag(marker, "0", markerSize);

@@ -835,6 +835,14 @@ Desktop::Init(bool startHidden)
 	// draw the background
 
 	fScreenRegion = fVirtualScreen.Frame();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// Step 4 (docs/DISPLAY-CORE.md): with more than one screen, only the
+	// screens; not the empty corner of their bounding rectangle.
+	if (fVirtualScreen.CountScreens() > 1)
+		fVirtualScreen.GetScreenRegion(fScreenRegion);
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -1004,6 +1012,12 @@ Desktop::Activate()
 			fShown = true;
 			screenFrame = fVirtualScreen.Frame();
 			fScreenRegion = screenFrame;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			if (fVirtualScreen.CountScreens() > 1)
+				fVirtualScreen.GetScreenRegion(fScreenRegion);
+// SPDX-SnippetEnd
 		}
 
 		fEventDispatcher.SetHWInterface(fVirtualScreen.HWInterface());
@@ -1365,6 +1379,13 @@ Desktop::GetScreenFrame(int32 workspace, int32 id, BRect& frame)
 		// retrieve from current screen
 		if (screen != NULL) {
 			frame = screen->Frame();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// Step 4: the screen's place on the desktop (the same frame
+			// with one screen).
+			fVirtualScreen.ScreenFrameByID(screen->ID(), frame);
+// SPDX-SnippetEnd
 			return B_OK;
 		}
 // SPDX-SnippetBegin
@@ -4279,8 +4300,12 @@ Desktop::_DetermineScreenFor(BRect frame)
 {
 	AutoReadLocker _(fScreenLock);
 
-	// TODO: choose the screen depending on where most of the area is
-	return fVirtualScreen.ScreenAt(0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// Step 4: the screen with most of the area, as the TODO here asked.
+	return fVirtualScreen.ScreenFor(frame);
+// SPDX-SnippetEnd
 }
 
 
@@ -4618,6 +4643,28 @@ Desktop::_ScreenChanged(Screen* screen)
 	// update our cached screen region
 	fScreenRegion.Set(screen->Frame());
 	gInputManager->UpdateScreenBounds(screen->Frame());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// Step 4 (docs/DISPLAY-CORE.md): with more than one screen the desktop is
+	// all of them, and a new mode on one moves the ones beside it; the
+	// whole desktop is redrawn and the pointer may go everywhere on it.
+	// fScreenLock (write) around the frames, as for every other change of
+	// fVirtualScreen; this thread may already hold it (MultiLocker nests).
+	bool r5MultiScreen = fVirtualScreen.CountScreens() > 1;
+	if (r5MultiScreen) {
+		BRect desktopFrame;
+		{
+			AutoWriteLocker _(fScreenLock);
+			fVirtualScreen.UpdateFrame();
+			fVirtualScreen.GetScreenRegion(fScreenRegion);
+			desktopFrame = fVirtualScreen.Frame();
+		}
+		dirty = fScreenRegion;
+		gInputManager->UpdateScreenBounds(desktopFrame);
+		_R5RescueWindows();
+	}
+// SPDX-SnippetEnd
 
 	BRegion background;
 	_RebuildClippingForAllWindows(background);
@@ -4636,13 +4683,23 @@ Desktop::_ScreenChanged(Screen* screen)
 	update.AddRect("frame", screen->Frame());
 	update.AddInt32("mode", screen->ColorSpace());
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// Step 4: with more than one screen the frames were updated above.
+	if (!r5MultiScreen)
+// SPDX-SnippetEnd
 	fVirtualScreen.UpdateFrame();
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	BRect screenFrame = screen->Frame();
-	for (Window* window = fAllWindows.FirstWindow(); window != NULL;
+	// Step 4: that screen's place on the desktop. Round 10: an unplugged
+	// screen has none, its windows were moved by _R5RescueWindows().
+	fVirtualScreen.ScreenFrameByID(screen->ID(), screenFrame);
+	for (Window* window = fAllWindows.FirstWindow();
+			window != NULL && screenFrame.IsValid();
 			window = window->NextWindow(kAllWindowList)) {
 		if (window->Screen() != screen || window->IsHidden()
 			|| !window->IsNormal())
@@ -4709,6 +4766,66 @@ Desktop::_ActivateApp(team_id team)
 	// therefore call ActivateWindow() without holding the window lock.
 	return B_BAD_VALUE;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+/*!	Round 10 (docs/DISPLAY-CORE.md): a window that is on no screen any more,
+	because its monitor was unplugged, goes to the nearest screen that is
+	left, inside it where it fits (the idea of air/OS DisplayNearest()).
+	The caller holds fWindowLock for writing and has updated fScreenRegion.
+*/
+void
+Desktop::_R5RescueWindows()
+{
+	BRect frames[HWInterface::kR5MaxOutputs + 1];
+	int32 count = 0;
+	{
+		AutoReadLocker _(fScreenLock);
+		for (int32 i = 0; i < fVirtualScreen.CountScreens()
+				&& count < HWInterface::kR5MaxOutputs + 1; i++) {
+			BRect frame = fVirtualScreen.ScreenFrameAt(i);
+			if (frame.IsValid())
+				frames[count++] = frame;
+		}
+	}
+	if (count == 0)
+		return;
+
+	for (Window* window = fAllWindows.FirstWindow(); window != NULL;
+			window = window->NextWindow(kAllWindowList)) {
+		if (window->IsHidden() || !window->IsNormal())
+			continue;
+		BRect frame = window->Frame();
+		if (fScreenRegion.Intersects(frame))
+			continue;
+
+		BPoint center((frame.left + frame.right) / 2,
+			(frame.top + frame.bottom) / 2);
+		int32 best = 0;
+		float bestDistance = -1;
+		for (int32 i = 0; i < count; i++) {
+			float dx = center.x < frames[i].left ? frames[i].left - center.x
+				: center.x > frames[i].right ? center.x - frames[i].right : 0;
+			float dy = center.y < frames[i].top ? frames[i].top - center.y
+				: center.y > frames[i].bottom ? center.y - frames[i].bottom : 0;
+			float distance = dx * dx + dy * dy;
+			if (bestDistance < 0 || distance < bestDistance) {
+				bestDistance = distance;
+				best = i;
+			}
+		}
+
+		const BRect& target = frames[best];
+		float x = min_c(frame.left, target.right - frame.Width());
+		float y = min_c(frame.top, target.bottom - frame.Height());
+		x = max_c(x, target.left);
+		y = max_c(y, target.top);
+		window->MoveBy((int32)(x - frame.left), (int32)(y - frame.top));
+	}
+}
+// SPDX-SnippetEnd
 
 
 void

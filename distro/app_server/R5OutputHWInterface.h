@@ -1,0 +1,134 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * Copyright 2026 R5OS Contributors
+ *
+ * A second (third, ...) screen of the desktop (docs/DISPLAY-CORE.md, step 4).
+ *
+ * It is a HWInterface so that ScreenManager, Screen and VirtualScreen treat
+ * it as Haiku intends a screen to be treated: its own id, mode, frame and
+ * monitor info. It does not draw by itself. The main screen's interface owns
+ * the one drawing buffer of the whole desktop and copies into this
+ * interface's front buffer (HWInterface::R5SetOutputs()).
+ *
+ * The kinds of output:
+ * - the test output (`multi_screen_test_output <w>x<h>`): its front buffer
+ *   is memory; it writes a PPM of what it shows to
+ *   /tmp/r5-screen-<id>.ppm, so a QEMU run can check it;
+ * - a display head of the GPU (round 10): its front buffer is the buffer
+ *   the head scans out (DCN step 3), from the accelerant's
+ *   r5_display_outputs.h hooks. It follows hot plug: a poll of the
+ *   accelerant's generation every 500 ms hands a change to
+ *   HWInterface::_NotifyScreenChanged(), Haiku's ScreenChanged path.
+ */
+#ifndef R5_OUTPUT_HW_INTERFACE_H
+#define R5_OUTPUT_HW_INTERFACE_H
+
+
+#include "HWInterface.h"
+
+#include <r5_display_outputs.h>
+#include <Locker.h>
+
+
+class AccelerantBuffer;
+class MallocBuffer;
+
+
+class R5OutputHWInterface : public HWInterface {
+public:
+								R5OutputHWInterface(uint32 width,
+									uint32 height, const char* name);
+	virtual						~R5OutputHWInterface();
+
+	virtual	status_t			Initialize();
+	virtual	status_t			Shutdown();
+
+	virtual	status_t			SetMode(const display_mode& mode);
+	virtual	void				GetMode(display_mode* mode);
+
+	virtual status_t			GetDeviceInfo(accelerant_device_info* info);
+	virtual status_t			GetModeList(display_mode** _modeList,
+									uint32* _count);
+	virtual status_t			GetPixelClockLimits(display_mode* mode,
+									uint32* _low, uint32* _high);
+	virtual status_t			GetTimingConstraints(
+									display_timing_constraints* constraints);
+	virtual status_t			ProposeMode(display_mode* candidate,
+									const display_mode* low,
+									const display_mode* high);
+	virtual status_t			GetPreferredMode(display_mode* mode);
+	virtual status_t			GetMonitorInfo(monitor_info* info);
+
+	virtual sem_id				RetraceSemaphore();
+	virtual status_t			WaitForRetrace(
+									bigtime_t timeout = B_INFINITE_TIMEOUT);
+
+	virtual status_t			SetDPMSMode(uint32 state);
+	virtual uint32				DPMSMode();
+	virtual uint32				DPMSCapabilities();
+
+	virtual status_t			SetBrightness(float brightness);
+	virtual status_t			GetBrightness(float* brightness);
+
+	virtual	RenderingBuffer*	FrontBuffer() const;
+	virtual	RenderingBuffer*	BackBuffer() const;
+	virtual	bool				IsDoubleBuffered() const;
+
+			void				SetScreenID(int32 id) { fScreenID = id; }
+
+	// Round 10: a display head of the accelerant of the main interface.
+								R5OutputHWInterface(HWInterface* main,
+									uint32 index);
+	virtual	bool				R5IsConnected() const;
+	virtual	void				R5MonitorKey(char* key, size_t size) const;
+			bool				IsHardware() const { return fHardware; }
+
+private:
+	static	status_t			_DumpThread(void* data);
+			void				_Dump();
+	static	status_t			_PollThread(void* data);
+			void				_Poll();
+			bool				_ReadInfo();
+			bool				_IsListed(const display_mode& mode) const;
+
+
+			MallocBuffer*		fFront;
+			display_mode		fMode;
+			char				fName[48];
+			int32				fScreenID;
+			thread_id			fDumpThread;
+			sem_id				fQuitSem;
+			bool				fHardware;
+			uint32				fIndex;
+			r5_get_display_output_hook fGetOutput;
+			r5_set_display_output_mode_hook fSetOutputMode;
+			r5_display_output_off_hook fOutputOff;
+			r5_display_outputs_generation_hook fGeneration;
+			r5_display_output_info fInfo;
+	mutable	BLocker				fInfoLock;
+				// fInfo: the poll thread writes it, the Desktop reads it
+			uint32				fLastGeneration;
+			bigtime_t			fSettingsTime;
+			AccelerantBuffer*	fHardwareFront;
+			AccelerantBuffer*	fRetiredFront;
+				// round 11: the front before the last mode change, freed one
+				// change later (the main interface may still hold it until
+				// VirtualScreen::UpdateFrame() runs)
+			bool				fActive;
+			thread_id			fPollThread;
+};
+
+
+// The step 4 switches, from ~/config/settings/kernel/drivers/radeon_hd (the
+// file the compositor and boot-next use).
+bool r5_multi_screen_enabled();
+bool r5_multi_screen_test_output(uint32* width, uint32* height);
+// Round 10: where the user put the screen of monitor key on the Display
+// page, relative to the main screen's top left (multi_screen_place <key>
+// <x> <y>); false when it was never placed.
+bool r5_multi_screen_place(const char* key, int32* x, int32* y);
+// Round 10: the settings file's change time, so a new placement is seen.
+bigtime_t r5_multi_screen_settings_time();
+
+
+#endif	// R5_OUTPUT_HW_INTERFACE_H

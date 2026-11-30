@@ -2,21 +2,28 @@
  * SPDX-FileCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
  * Screen list and mode helpers for the Display page.
- * One screen today: the main screen. A later screen is another item
- * from display_screens_get(), not a change to the page.
+ * Every screen app_server has (BScreen::SetToNext()); the first is the
+ * main screen. More than one with multi_screen true (DISPLAY-DCN step 4).
  */
 
 
 #include "DisplayScreens.h"
 
 #include <Catalog.h>
+#include <File.h>
+#include <FindDirectory.h>
 #include <InterfaceDefs.h>
 #include <OS.h>
+#include <Path.h>
 
+#include <r5_monitor_key.h>
+
+#include <errno.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -113,15 +120,27 @@ display_screens_get(BObjectList<DisplayScreen, true>& screens)
 	if (!screen.IsValid())
 		return B_ERROR;
 
-	DisplayScreen* item = new DisplayScreen();
-	item->id = B_MAIN_SCREEN_ID.id;
-	item->frame = screen.Frame();
-	item->main = true;
-	memset(&item->monitor, 0, sizeof(item->monitor));
-	item->hasMonitorInfo = screen.GetMonitorInfo(&item->monitor) == B_OK
-		&& item->monitor.name[0] != '\0';
-	item->name = screen_name(*item);
-	screens.AddItem(item);
+	// Every screen in app_server's order; the first is the main screen. The
+	// limit only stops a list that would not end.
+	for (int32 count = 0; count < 8; count++) {
+		DisplayScreen* item = new DisplayScreen();
+		item->id = count == 0 ? B_MAIN_SCREEN_ID.id : screen.ID().id;
+		item->frame = screen.Frame();
+		item->main = count == 0;
+		memset(&item->monitor, 0, sizeof(item->monitor));
+		item->hasMonitorInfo = screen.GetMonitorInfo(&item->monitor) == B_OK
+			&& item->monitor.name[0] != '\0';
+		item->name = screen_name(*item);
+		if (item->hasMonitorInfo || screen.GetMonitorInfo(&item->monitor)
+				== B_OK) {
+			char key[64];
+			r5_monitor_key(&item->monitor, key, sizeof(key));
+			item->key = key;
+		}
+		screens.AddItem(item);
+		if (screen.SetToNext() != B_OK)
+			break;
+	}
 	return B_OK;
 }
 
@@ -129,12 +148,12 @@ display_screens_get(BObjectList<DisplayScreen, true>& screens)
 status_t
 display_screen_modes(int32 screenId, display_mode** modes, uint32* count)
 {
-	(void)screenId;
 	if (modes == NULL || count == NULL)
 		return B_BAD_VALUE;
 	*modes = NULL;
 	*count = 0;
-	BScreen screen(B_MAIN_SCREEN_ID);
+	screen_id id = { screenId };
+	BScreen screen(id);
 	display_mode* list = NULL;
 	uint32 found = 0;
 	status_t status = screen.GetModeList(&list, &found);
@@ -211,9 +230,13 @@ display_screen_match(const display_mode* modes, uint32 count, int32 width,
 
 
 status_t
-display_screen_set_mode(const display_mode& mode, bool all, bool makeDefault)
+display_screen_set_mode(int32 screenId, const display_mode& mode, bool all,
+	bool makeDefault)
 {
-	BScreen screen;
+	screen_id id = { screenId };
+	BScreen screen(id);
+	if (!screen.IsValid())
+		return B_BAD_VALUE;
 	int32 workspace = current_workspace();
 	display_mode copy = mode;
 	status_t status = screen.SetMode(workspace, &copy, makeDefault);
@@ -225,6 +248,70 @@ display_screen_set_mode(const display_mode& mode, bool all, bool makeDefault)
 			continue;
 		copy = mode;
 		screen.SetMode(i, &copy, makeDefault);
+	}
+	return B_OK;
+}
+
+
+status_t
+display_screen_store_place(const char* key, int32 x, int32 y)
+{
+	if (key == NULL || key[0] == '\0' || x < 0 || y < 0)
+		return B_BAD_VALUE;
+	for (const char* c = key; *c != '\0'; c++) {
+		if (*c == ' ' || *c == '\t' || *c == '\n')
+			return B_BAD_VALUE;
+	}
+	BPath path;
+	status_t status = find_directory(B_USER_SETTINGS_DIRECTORY, &path);
+	if (status != B_OK)
+		return status;
+	path.Append("kernel/drivers/radeon_hd");
+
+	// Every other line stays as it is; the old place of this monitor goes.
+	BString text;
+	BFile in(path.Path(), B_READ_ONLY);
+	off_t size = 0;
+	if (in.InitCheck() == B_OK && in.GetSize(&size) == B_OK && size > 0
+		&& size < 65536) {
+		char* buffer = text.LockBuffer((int32)size + 1);
+		ssize_t got = in.ReadAt(0, buffer, (size_t)size);
+		text.UnlockBuffer(got > 0 ? (int32)got : 0);
+	}
+	BString prefix("multi_screen_place ");
+	prefix << key << " ";
+	BString result;
+	int32 start = 0;
+	while (start < text.Length()) {
+		int32 end = text.FindFirst('\n', start);
+		if (end < 0)
+			end = text.Length();
+		BString line;
+		text.CopyInto(line, start, end - start);
+		if (!line.StartsWith(prefix) && line.Length() > 0)
+			result << line << "\n";
+		start = end + 1;
+	}
+	result << prefix << x << " " << y << "\n";
+
+	BString temporary(path.Path());
+	temporary << ".r5-new";
+	BFile out(temporary.String(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	status = out.InitCheck();
+	if (status != B_OK)
+		return status;
+	ssize_t written = out.Write(result.String(), result.Length());
+	if (written != result.Length()) {
+		out.Unset();
+		unlink(temporary.String());
+		return written < 0 ? (status_t)written : B_IO_ERROR;
+	}
+	out.Sync();
+	out.Unset();
+	if (rename(temporary.String(), path.Path()) != 0) {
+		status = errno;
+		unlink(temporary.String());
+		return status;
 	}
 	return B_OK;
 }

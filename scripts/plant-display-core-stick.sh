@@ -18,6 +18,35 @@ bash "$ROOT/scripts/plant-m10-stick.sh"
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
+D=myfs/home/config/settings/kernel/drivers
+
+# --multi-screen: the extended desktop (docs/DISPLAY-CORE.md, "Extended
+# desktop"): "multi_screen true" is added to the radeon_hd settings that
+# plant-m10-stick.sh just planted.
+if [ "${1:-}" = "--multi-screen" ]; then
+	"$BFS" --start-offset 6291456 "$IMG" > /dev/null 2>&1 <<EOT
+cp $D/radeon_hd :$STAGE/radeon_hd
+quit
+EOT
+	[ -s "$STAGE/radeon_hd" ] || { echo "plant FAIL: no radeon_hd" >&2; exit 1; }
+	printf 'multi_screen true\n' >> "$STAGE/radeon_hd"
+	"$BFS" --start-offset 6291456 "$IMG" > /dev/null 2>&1 <<EOT
+rm $D/radeon_hd
+cp :$STAGE/radeon_hd $D/radeon_hd
+quit
+EOT
+	if ! "$BFS" --start-offset 6291456 "$IMG" 2>/dev/null <<EOT \
+		| grep -q "multi_screen true"
+cat $D/radeon_hd
+quit
+EOT
+	then
+		echo "plant FAIL: multi_screen is not in the radeon_hd settings" >&2
+		exit 1
+	fi
+	echo "planted multi_screen true"
+fi
+
 # The three files exist before the start and are only written in place
 # (r5_display_core.cpp, report()): BFS loses a file created or removed just
 # before a forced power-off, but keeps synced writes into existing blocks.
@@ -25,7 +54,6 @@ printf 'on%61s\n' '' > "$STAGE/radeon_hd_display_core_once"
 printf '0%62s\n' '' > "$STAGE/radeon_hd_display_core_marker"
 python3 -c "import sys; sys.stdout.write(' ' * 262143 + chr(10))" \
 	> "$STAGE/radeon_hd_display_core_report"
-D=myfs/home/config/settings/kernel/drivers
 "$BFS" --start-offset 6291456 "$IMG" <<EOT
 rm $D/radeon_hd_display_core_once
 rm $D/radeon_hd_display_core_marker

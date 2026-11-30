@@ -174,6 +174,53 @@ The owner saw the picture on both. Still open:
 - extended desktop in app_server (now a mirror of the boot frame buffer);
 - making it the default on the 5625U.
 
+## Extended desktop
+
+The panel and HDMI can form one desktop: windows move across, and the Display page in Settings shows both screens and arranges them. It is opt-in: `display_core true` and `multi_screen true` in the radeon_hd settings. Without `multi_screen`, both screens show the boot frame buffer (the mirror of stick 73).
+
+**What comes from [r5-operating-system/r5os#4712](https://github.com/r5-operating-system/r5os/pull/4712)** (built on hand-written DCN code, now replaced). The layers above the accelerant are taken unchanged:
+- **app_server:** `HWInterface`, `AccelerantHWInterface`, `R5OutputHWInterface`, `ScreenManager`, `VirtualScreen`, `Desktop`, `ServerApp`, `CompositorVulkan`.
+  - With more than one screen, the back buffer covers the whole desktop.
+  - The main screen's interface copies each screen's part into that screen's buffer.
+  - Direct Vulkan scanout is off with more than one screen.
+- **input_server:** the pointer moves over the whole desktop; a touch screen maps onto the main screen.
+- **Settings, Display page:** shows every screen; dragging one writes `multi_screen_place <monitor key> <x> <y>` in the radeon_hd settings.
+- **The interface:** `r5_display_outputs.h`, five private accelerant hooks: count, information, set mode, off, generation.
+
+Comments in those files that say "step 4", "round 10" or "round 11" refer to the history of #4712.
+
+**The accelerant side is new**, in `r5_display_core.cpp`, on `libr5display`.
+- **The main screen:** the panel, or the first screen of the boot commit when there is no panel. It keeps the boot frame buffer.
+- **The outputs:** every other connector (HDMI; DP over USB-C) is an output, also when nothing is plugged in.
+- **Modes:** every detailed timing of the EDID (`r5_display_edid_modes()`), the preferred one first, interlaced ones left out, at most 8.
+- **Set mode:**
+  - The output gets a linear buffer of its own from the VRAM pool (`radeon_vram_alloc`, rows a multiple of 64 pixels).
+  - One `r5_display_commit()` shows the main screen and every started output.
+  - The GPU address is the display hub's frame buffer base plus the pool offset. At boot the accelerant checks that this formula gives the boot frame buffer's address; if not, there are no further outputs.
+  - The pool gives nothing back. An output keeps its buffer for a later mode of the same size or smaller.
+- **Off:** a commit without that output.
+- **Hot plug:**
+  - A thread reads the hot-plug pins every 500 ms (`r5_display_hpd()`, Display Core's `dc_link_get_hpd_state()`).
+  - It detects again (EDID) only on a change.
+  - A screen that went away is taken out of the commit at once, and the generation goes up.
+- **Safety:** the marker file also covers these commits.
+
+**libr5display, two calls added at the end:**
+- `r5_display_edid_modes()`: every detailed timing of the base block and the CTA-861 extension blocks;
+- `r5_display_hpd()`: the hot-plug pin alone, no EDID read.
+
+**The box** (`BOX_EXTENDED=1`, with `BOX_NO_DMUB=1 BOX_EDP_AUX_EDID=1`, 30 Nov):
+1. The boot commit: the same buffer on both screens.
+2. HDMI gets its own buffer (`0xf41e000000`): 881 register writes, no link training and no change of either stream. Display Core only changes the HDMI plane. The panel keeps running.
+3. HDMI off: only the HDMI link goes off (`link_set_dpms_off`, link 1).
+
+The HDMI monitor's EDID lists 5 modes: 1920x1080 at 148.5 and 174.5 MHz, 1280x720, 720x480 and 720x576.
+
+**Limits:**
+- The panel keeps its native mode; the Display page changes HDMI's mode only.
+- DP over USB-C is untested (no screen or adapter).
+- Unplugging and plugging in many different monitors uses up VRAM until the next start.
+
 ## Next steps
 
 1. **The DMCUB error** with `display_core_dmub true`: read the CW0/CW1 lines from the next stick report first, then compare with Linux.

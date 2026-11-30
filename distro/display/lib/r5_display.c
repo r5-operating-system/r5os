@@ -140,18 +140,14 @@ r5_display_engine_name(struct r5_display *display)
 
 
 /*
- * EDID 1.3/1.4: the first 18-byte descriptor at byte 54 is the preferred
- * timing when its pixel clock is not zero (VESA E-EDID, section 3.10.2).
+ * One 18-byte detailed timing descriptor (VESA E-EDID, section 3.10.2).
+ * edid is the base block, for the colour depth. False when the descriptor
+ * is not a timing (pixel clock 0).
  */
-bool
-r5_display_edid_preferred_mode(const uint8_t *edid, size_t size,
+static bool
+parse_detailed_timing(const uint8_t *edid, const uint8_t *d,
 	struct r5_display_mode *mode)
 {
-	static const uint8_t header[8] = {0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0};
-	if (edid == NULL || size < 128 || memcmp(edid, header, 8) != 0)
-		return false;
-
-	const uint8_t *d = edid + 54;
 	uint32_t clock10k = d[0] | (d[1] << 8);
 	if (clock10k == 0)
 		return false;
@@ -200,4 +196,74 @@ r5_display_edid_preferred_mode(const uint8_t *edid, size_t size,
 		&& mode->vTotal == 1125 && mode->pixelClockKHz == 148500)
 		mode->hdmiVic = 16;
 	return true;
+}
+
+
+static bool
+edid_header_valid(const uint8_t *edid, size_t size)
+{
+	static const uint8_t header[8] = {0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0};
+	return edid != NULL && size >= 128 && memcmp(edid, header, 8) == 0;
+}
+
+
+/*
+ * EDID 1.3/1.4: the first 18-byte descriptor at byte 54 is the preferred
+ * timing when its pixel clock is not zero (VESA E-EDID, section 3.10.2).
+ */
+bool
+r5_display_edid_preferred_mode(const uint8_t *edid, size_t size,
+	struct r5_display_mode *mode)
+{
+	if (!edid_header_valid(edid, size))
+		return false;
+	return parse_detailed_timing(edid, edid + 54, mode);
+}
+
+
+/*
+ * The four descriptors of the base block (bytes 54, 72, 90, 108), then the
+ * detailed timings of every CTA-861 extension block (tag 0x02): from the
+ * offset in its byte 2 up to byte 127, 18 bytes each (CTA-861, section
+ * 7.5). The same timing twice is listed once.
+ */
+uint32_t
+r5_display_edid_modes(const uint8_t *edid, size_t size,
+	struct r5_display_mode *modes, uint32_t max)
+{
+	if (!edid_header_valid(edid, size) || modes == NULL)
+		return 0;
+	uint32_t count = 0;
+	size_t blocks = size / 128;
+	for (size_t block = 0; block < blocks && count < max; block++) {
+		const uint8_t *b = edid + block * 128;
+		size_t first = 54;
+		size_t end = 126;
+		if (block > 0) {
+			if (b[0] != 0x02 || b[2] < 4 || b[2] > 127)
+				continue;
+			first = b[2];
+			end = 127;
+		}
+		for (size_t at = first; at + 18 <= end && count < max; at += 18) {
+			struct r5_display_mode mode;
+			if (!parse_detailed_timing(edid, b + at, &mode))
+				continue;
+			bool seen = false;
+			for (uint32_t i = 0; i < count && !seen; i++)
+				seen = memcmp(&modes[i], &mode, sizeof(mode)) == 0;
+			if (!seen)
+				modes[count++] = mode;
+		}
+	}
+	return count;
+}
+
+
+int
+r5_display_hpd(struct r5_display *display, uint32_t connector)
+{
+	if (display == NULL || display->engine->hpd == NULL)
+		return -1;
+	return display->engine->hpd(display->state, connector);
 }
