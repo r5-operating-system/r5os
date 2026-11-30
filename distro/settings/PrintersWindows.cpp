@@ -302,8 +302,8 @@ AddPrinterWindow::AddPrinterWindow(BWindow* parent, BMessenger page,
 	// By address, or with a driver of one's own choice: Haiku's disclosure
 	// triangle (Tracker's PaneSwitch, as in Find and Installer).
 	PaneSwitch* paneSwitch = new PaneSwitch("by hand switch");
-	paneSwitch->SetLabels(B_TRANSLATE("Add by address or choose a driver…"),
-		B_TRANSLATE("Add by address or choose a driver…"));
+	paneSwitch->SetLabels(B_TRANSLATE("Add a printer manually"),
+		B_TRANSLATE("Add a printer manually"));
 	paneSwitch->SetMessage(new BMessage(kMsgByHand));
 	fByHandSwitch = paneSwitch;
 
