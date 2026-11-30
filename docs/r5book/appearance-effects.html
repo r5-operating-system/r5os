@@ -72,6 +72,12 @@ float r5_avatar_icon_side(float circleSide);</div>
 				light accent plate; otherwise the plate and the picture are gray. A bitmap of
 				<code class="inline">r5_avatar_icon_side()</code> pixels is drawn pixel for pixel; any other size is
 				filtered. Without an icon a plain person outline is drawn.</p></div>
+			<div class="member"><div class="sig">void r5_draw_bitmap_1to1(BView* view, const BBitmap* bitmap, BRect frame);</div>
+				<p>Draws <code class="inline">bitmap</code> at its exact pixel size (never scaled), centred inside
+				<code class="inline">frame</code> on a whole-pixel origin with <code class="inline">B_OP_ALPHA</code>
+				and <code class="inline">B_PIXEL_ALPHA</code> / <code class="inline">B_ALPHA_OVERLAY</code>. Render
+				icons at <code class="inline">roundf()</code> of their target size and re-render on
+				<code class="inline">B_FONTS_UPDATED</code>.</p></div>
 
 <pre class="code"><span class="k">float</span> side = r5_avatar_icon_side(44);
 BBitmap* people = r5_mime_icon_bitmap(<span class="s">"application/x-vnd.Be-PEPL"</span>, side);

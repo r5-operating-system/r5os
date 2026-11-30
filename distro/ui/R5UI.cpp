@@ -292,3 +292,28 @@ r5_settings_open_page(const char* pageId)
 	// A running Settings gets the arguments as B_ARGV_RECEIVED.
 	return status == B_ALREADY_RUNNING ? B_OK : status;
 }
+
+
+void
+r5_draw_bitmap_1to1(BView* view, const BBitmap* bitmap, BRect frame)
+{
+	if (view == NULL || bitmap == NULL || !bitmap->IsValid())
+		return;
+
+	float width = bitmap->Bounds().Width() + 1.0f;
+	float height = bitmap->Bounds().Height() + 1.0f;
+	float x = floorf(frame.left + (frame.Width() + 1.0f - width) * 0.5f);
+	float y = floorf(frame.top + (frame.Height() + 1.0f - height) * 0.5f);
+
+	drawing_mode oldMode = view->DrawingMode();
+	source_alpha srcAlpha;
+	alpha_function alphaFunc;
+	view->GetBlendingMode(&srcAlpha, &alphaFunc);
+
+	view->SetDrawingMode(B_OP_ALPHA);
+	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	view->DrawBitmap(bitmap, BPoint(x, y));
+
+	view->SetBlendingMode(srcAlpha, alphaFunc);
+	view->SetDrawingMode(oldMode);
+}

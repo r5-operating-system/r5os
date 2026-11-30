@@ -20,7 +20,9 @@ SubDirHdrs $(HAIKU_TOP) src bin network ifconfig ;
 # Users and Accounts uses the request codes of AccountAdmin.h (src/preferences
 # users); only the header, no code of that program.
 SubDirHdrs $(HAIKU_TOP) src preferences users ;
+SubDirHdrs $(HAIKU_TOP) src apps aboutsystem ;
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences network ] ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps aboutsystem ] ;
 
 # Settings itself is the window, Home, the list, search, the lock and the
 # loader. Every page is an add-on of its own in add-ons/Settings, one page
@@ -84,6 +86,42 @@ Addon settings_power :
 
 Addon settings_information :
 	InformationModule.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs)
+	;
+
+Addon settings_about :
+	AboutModule.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs)
+	;
+
+Addon settings_whatsnew :
+	WhatsNewModule.cpp
+	AboutContent.cpp
+	HyperTextActions.cpp
+	HyperTextView.cpp
+	Utilities.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs)
+	;
+
+Addon settings_credits :
+	CreditsModule.cpp
+	AboutContent.cpp
+	HyperTextActions.cpp
+	HyperTextView.cpp
+	Utilities.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs)
+	;
+
+Addon settings_licenses :
+	LicensesModule.cpp
+	AboutContent.cpp
+	HyperTextActions.cpp
+	HyperTextView.cpp
+	Utilities.cpp
 	SettingsFont.cpp
 	: $(r5SettingsLibs)
 	;
@@ -210,6 +248,10 @@ R5SettingsPageCatalog settings_notifications : NotificationsModule.cpp ;
 R5SettingsPageCatalog settings_virtualmemory : VirtualMemoryModule.cpp ;
 R5SettingsPageCatalog settings_power : PowerModule.cpp ;
 R5SettingsPageCatalog settings_information : InformationModule.cpp ;
+R5SettingsPageCatalog settings_about : AboutModule.cpp ;
+R5SettingsPageCatalog settings_whatsnew : WhatsNewModule.cpp ;
+R5SettingsPageCatalog settings_credits : CreditsModule.cpp ;
+R5SettingsPageCatalog settings_licenses : LicensesModule.cpp ;
 R5SettingsPageCatalog settings_display : DisplayModule.cpp DisplayScreens.cpp ;
 R5SettingsPageCatalog settings_wifi : WiFiModule.cpp ;
 R5SettingsPageCatalog settings_connections : ConnectionsModule.cpp NetworkPage.cpp ;

@@ -500,13 +500,16 @@ AddFilesToPackage add-ons Settings : $(SYSTEM_ADD_ONS_SETTINGS) ;
 # settings_gamecontrollers come in through SYSTEM_ADD_ONS_SETTINGS above
 # (apply-settings.py, apply-bluetooth.py, apply-game.py).
 AddFilesToPackage add-ons Settings :
+	settings_about
 	settings_accounts
 	settings_connections
+	settings_credits
 	settings_deskbar
 	settings_discovery
 	settings_display
 	settings_information
 	settings_keyboard
+	settings_licenses
 	settings_mouse
 	settings_notifications
 	settings_power
@@ -515,6 +518,7 @@ AddFilesToPackage add-ons Settings :
 	settings_theme
 	settings_virtualmemory
 	settings_wallpaper
+	settings_whatsnew
 	settings_wifi
 	;
 # SPDX-SnippetEnd

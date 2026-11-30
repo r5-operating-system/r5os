@@ -66,6 +66,7 @@ private:
 			const char*			_CategoryName(const char* categoryId) const;
 			const char*			_CategorySummary(const char* categoryId) const;
 			void				_SelectSidebar(const char* moduleId);
+			void				_ReloadIcons();
 
 			SettingsManager*	fManager;
 			SettingsStorage*	fStorage;
@@ -80,6 +81,7 @@ private:
 			BButton*			fRevert;
 			BButton*			fDefaults;
 			SettingsModule*		fCurrent;
+			BString				fCurrentCategory;
 			bool				fAdjusting;
 			BString				fQuery;
 			status_t			fLastApplyError;
