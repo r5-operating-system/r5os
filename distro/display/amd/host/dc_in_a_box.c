@@ -39,6 +39,10 @@
 #define DCN_REG1(name) ((DCN_BASE__INST0_SEG1 + mm##name) * 4u)
 /* Display Core addresses the SMU mailbox through MP0_BASE (0x16000);
  * renoir_ip_offset.h's MP1_BASE__INST0_SEG0 macro says 0x16200. */
+/* The segment table Display Core itself uses for DCN 2.1 (DMU_BASE in
+ * renoir_ip_offset.h, dcn21_resource.c BASE_INNER); DCN_BASE there gives
+ * segment 3 as 0. */
+#define DCN_REGX(name) 	((DMU_BASE.instance[0].segment[mm##name##_BASE_IDX] + mm##name) * 4u)
 #define MP1_REG(name) ((MP0_BASE__INST0_SEG0 + mm##name) * 4u)
 
 struct chip {
@@ -104,6 +108,12 @@ model_read(struct chip *c, uint32_t byte, uint32_t stored)
 		uint32_t config = c->value[(byte - 4) / 4];
 		return (config & 0x100) ? 0x80000000u : 0x10000000u;
 	}
+
+	/* R5 has no IOMMU driver: the display's rIOMMU path is never active
+	 * (R5's own stick logs: "riommu NOT ACTIVE"). The Linux trace had it
+	 * on. In noiommu mode the box answers as R5's hardware does. */
+	if (byte == DCN_REGX(DCHVM_RIOMMU_STAT0) && strcmp(c->mode, "noiommu") == 0)
+		return 0;
 
 	/* The DMCUB is there on Green Sardine (fuse DC_DMCUB_ENABLE); the Linux
 	 * dumps do not hold this register. */

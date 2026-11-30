@@ -129,6 +129,34 @@ make -C distro/display/amd/host                    # in WSL
 - Every line at level info and above goes to the syslog and to `radeon_hd_display_core_report` next to it, fsynced per line. The previous report is kept as `.prev`.
 - `display_core_debug true` also puts Display Core's debug lines in the syslog.
 
+## Stick 71 and the full comparison (30 Nov 2026)
+
+**Stick 71** was the first Display Core boot on the 5625U, without DMCUB. The HDMI monitor woke up, then both screens stayed black. Nothing of that start reached the stick: no syslog, no report, no marker, and the one-shot file was still there.
+
+**BFS after a forced power-off,** tested in QEMU: the job writes, and QEMU is killed within about a second of the last write.
+- A synced write into a file that already exists survives.
+- A new file, even synced, is gone.
+- A removed file is back.
+
+So the report, the marker and the one-shot switch are planted on the test stick and only written in place (`r5_display_core.cpp`, `plant-display-core-stick.sh`).
+
+**Full comparison in the PC test,** R5 model (no IOMMU; DMUB on), against Linux without IOMMU on this laptop.
+- **Two of my faults fixed:**
+  - the memory layout for the scanout (`DCSURF_ADDR_CONFIG` `0x3f3f` → `0x1402`, from GB_ADDR_CONFIG `0x24000042`);
+  - the panel's colour depth, now 10 bits as the EDID says and Linux drives it.
+- **Fixed in the box:**
+  - The box answered from the IOMMU trace. With R5's state, where the rIOMMU is not active, the request sizes, VSTARTUP and the vblank values now match Linux.
+  - Note: the DCN register segments are `DMU_BASE` in `renoir_ip_offset.h`; `DCN_BASE` there gives segment 3 as 0.
+- **Result:** 665 registers equal, 120 different.
+  - About 110 are status bits that hardware sets: pending, clock on, busy, write-1 strobes, power-gate resets. The rest are fields that the VBIOS steps or the DMCUB set on hardware.
+  - **What remains really different:**
+    - **The SMU clock table:** prefetch 1 line, TTU. Linux reads it from its SMU driver; R5 has none, and Display Core uses its Green Sardine defaults.
+    - **Infoframes on HDMI:** Linux adds SPD and HDR packets.
+    - **Colorimetry on the panel:** Linux sends VSC SDP; R5 uses MSA.
+
+    None of these explains a black picture.
+- **Seamless boot of the panel** is not possible. Display Core refuses it for a panel that supports VSC SDP colorimetry (`dc.c`, `dc_validate_boot_timing`).
+
 ## Next steps
 
 1. **The SMU clock table:** kernel call, Display Core's `get_dpm_clock_table`. The box then compares bandwidth values with Linux one-to-one.

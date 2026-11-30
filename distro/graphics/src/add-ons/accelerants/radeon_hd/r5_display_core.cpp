@@ -10,8 +10,9 @@
  * What it does on a DCN GPU: give the engine this accelerant's registers,
  * clock, log and AtomBIOS interpreter, start it, find the screens, and show
  * the boot frame buffer (the one the panel shows and app_server draws into)
- * on every connected screen. The DMCUB firmware is not started: R5's PSP
- * load does not include it, so the VBIOS tables run in the interpreter.
+ * on every connected screen. When the kernel's PSP pass loaded the DMCUB
+ * firmware, the engine starts it and the VBIOS steps run there, as on
+ * Linux; otherwise they run in the AtomBIOS interpreter.
  *
  * Safety: a marker file says "1" while a start runs and "0" after it. When a
  * start does not come back (the machine hung), the next start finds "1",
@@ -29,6 +30,7 @@
 #include <fcntl.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -204,6 +206,66 @@ host_bios_table_revision(void* cookie, int index, uint8* frev, uint8* crev)
 }
 
 
+// The DMUB windows live in the VRAM the kernel set aside after its GPU
+// start (dmub_window_*), handed out front to back; nothing is freed while
+// the engine runs.
+static uint64 sDmubWindowUsed;
+
+
+static int
+host_gpu_alloc(void* cookie, uint64 size, uint64 alignment, uint64* gpuAddress,
+	void** cpu)
+{
+	radeon_shared_info& info = *gInfo->shared_info;
+	if (alignment < 4096)
+		alignment = 4096;
+	uint64 offset = (sDmubWindowUsed + alignment - 1) & ~(alignment - 1);
+	if (info.dmub_window_bytes == 0 || size > info.dmub_window_bytes
+		|| offset > info.dmub_window_bytes - size)
+		return -1;
+	uint8* address = radeon_vram_address(info.dmub_window_offset + offset,
+		size);
+	if (address == NULL)
+		return -1;
+	memset(address, 0, size);
+	sDmubWindowUsed = offset + size;
+	*gpuAddress = info.dmub_window_mc + offset;
+	*cpu = address;
+	return 0;
+}
+
+
+static void
+host_gpu_free(void* cookie, uint64 gpuAddress, void* cpu)
+{
+}
+
+
+static int
+host_firmware_load(void* cookie, const char* name, const void** data,
+	size_t* size)
+{
+	// The engine names files as Linux does ("amdgpu/<file>"); the
+	// accelerant reads them from its amdgpu firmware folder.
+	const char* file = strrchr(name, '/');
+	file = file != NULL ? file + 1 : name;
+	size_t bytes = 0;
+	uint8* buffer = radeon_read_amdgpu_firmware(file, &bytes);
+	if (buffer == NULL)
+		return -1;
+	*data = buffer;
+	*size = bytes;
+	return 0;
+}
+
+
+static void
+host_firmware_release(void* cookie, const void* data)
+{
+	free((void*)data);
+}
+
+
 // #pragma mark -
 
 
@@ -311,7 +373,20 @@ r5_display_core_start()
 	host.log = host_log;
 	host.bios_execute = host_bios_execute;
 	host.bios_table_revision = host_bios_table_revision;
-	// No firmware_load: the DMCUB is not loaded by R5's PSP start.
+	// The DMCUB runs when the kernel's PSP pass loaded it
+	// (dcn_psp_dmub_first) and set VRAM aside for its windows; then the
+	// VBIOS steps go to the firmware, as on Linux. Otherwise they go to the
+	// AtomBIOS interpreter.
+	report("dmcub: psp loaded %" B_PRIu32 ", version 0x%08" B_PRIx32
+		", status 0x%" B_PRIx32 ", window %" B_PRIu64 " bytes at 0x%" B_PRIx64,
+		info.dmub_psp_loaded, info.dmub_fw_version, info.dmub_psp_status,
+		info.dmub_window_bytes, info.dmub_window_mc);
+	if (info.dmub_psp_loaded != 0 && info.dmub_window_bytes != 0) {
+		host.firmware_load = host_firmware_load;
+		host.firmware_release = host_firmware_release;
+		host.gpu_alloc = host_gpu_alloc;
+		host.gpu_free = host_gpu_free;
+	}
 	// No read_edid: the engine reads EDID over its own DDC and AUX.
 
 	r5_display_device device;

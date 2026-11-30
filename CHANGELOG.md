@@ -9,6 +9,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-11-30 - Display: one full round after stick 71 (DMCUB, full comparison, logs that survive)
+
+- Stick 71 (first Display Core boot, no DMCUB): the HDMI monitor woke up, both screens stayed black, and nothing of the start reached the stick (no syslog, report or marker; the one-shot file still there).
+- **BFS:** tested in QEMU by killing it right after the writes. A synced write into an existing file survives. A new file is lost, and a removal is undone. The report, the marker and the one-shot switch are now planted on the stick and only written in place.
+- **DMCUB:** the PSP now loads it with the GFX firmware. This is a GFX9 contract change approved by the owner; `docs/GRAPHICS.md` is updated, and the 5625U boot with the fence is still owed.
+  - The kernel publishes the result and 1 MiB of VRAM for the DMUB windows in the shared info.
+  - The radeon_hd Display Core start uses them, so the VBIOS steps run in the firmware, as on Linux. When the PSP did not load it, the start falls back to the interpreter.
+  - Stick 70 (HDMI branch, same PSP step) had the DMCUB at status 0 and the fence landed.
+- **Full comparison in the PC test** (R5 model without IOMMU, DMUB on) against Linux without IOMMU:
+  - Two faults of mine fixed earlier today: the scanout memory layout and the panel colour depth.
+  - The box itself was fixed: it answered from the IOMMU trace, and the DCN segment table is `DMU_BASE`.
+  - Result: 665 equal, 120 different. About 110 are status bits and fields that hardware or firmware set.
+  - What really remains is the SMU clock table, Linux's SPD/HDR packets, and VSC SDP colorimetry on the panel. None of these explains a black picture. Details in `docs/DISPLAY-CORE.md`.
+- Not tested: anything on the 5625U.
+
 ## 2026-11-30 - Display: the PSP loads the DMCUB firmware with the GFX firmware
 
 - Problem: Display Core can only use DMUB (the display microcontroller) when its firmware is loaded, and on Renoir Linux has the PSP load it. R5's PSP start did not.
