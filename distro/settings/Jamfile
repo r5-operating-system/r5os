@@ -23,6 +23,11 @@ SubDirHdrs $(HAIKU_TOP) src preferences users ;
 SubDirHdrs $(HAIKU_TOP) src apps aboutsystem ;
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences network ] ;
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps aboutsystem ] ;
+# Printers uses the job list, the test page and ActivePrinterName() of the
+# Printers program (src/preferences/printers; JobListView and TestPageView
+# with R5 snippets in distro/rest), and libprintutils' Folder.
+SubDirHdrs $(HAIKU_TOP) src preferences printers ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences printers ] ;
 
 # Settings itself is the window, Home, the list, search, the lock and the
 # loader. Every page is an add-on of its own in add-ons/Settings, one page
@@ -86,6 +91,7 @@ Addon settings_power :
 
 Addon settings_information :
 	InformationModule.cpp
+	RenameWindow.cpp
 	SettingsFont.cpp
 	: $(r5SettingsLibs)
 	;
@@ -192,9 +198,15 @@ Addon settings_printers :
 	PrintersPage.cpp
 	PrintersWindows.cpp
 	NetworkPage.cpp
+	RenameWindow.cpp
 	SettingsFont.cpp
-	: $(r5SettingsLibs) libr5admin.so network
+	JobListView.cpp
+	TestPageView.cpp
+	Globals.cpp
+	: $(r5SettingsLibs) libr5admin.so libprintutils.a network
 	;
+# TestPageView without the Printers program's PrinterItem.
+ObjectDefines TestPageView.cpp : R5_TEST_PAGE_NO_PRINTER_ITEM ;
 
 # The Bluetooth page (docs/BLUETOOTH.md, step 3a). An add-on, so Settings
 # itself does not need libr5bt.so and libbluetooth.so, which only the regular
@@ -253,7 +265,8 @@ R5SettingsPageCatalog settings_theme : ThemeModule.cpp ColorsView.cpp Colors.cpp
 R5SettingsPageCatalog settings_notifications : NotificationsModule.cpp ;
 R5SettingsPageCatalog settings_virtualmemory : VirtualMemoryModule.cpp ;
 R5SettingsPageCatalog settings_power : PowerModule.cpp ;
-R5SettingsPageCatalog settings_information : InformationModule.cpp ;
+R5SettingsPageCatalog settings_information : InformationModule.cpp
+	RenameWindow.cpp ;
 R5SettingsPageCatalog settings_about : AboutModule.cpp ;
 R5SettingsPageCatalog settings_whatsnew : WhatsNewModule.cpp ;
 R5SettingsPageCatalog settings_credits : CreditsModule.cpp ;
@@ -268,7 +281,7 @@ R5SettingsPageCatalog settings_sound : LegacySound.cpp LegacyPages.cpp ;
 R5SettingsPageCatalog settings_keyboard : LegacyKeyboard.cpp LegacyPages.cpp ;
 R5SettingsPageCatalog settings_mouse : LegacyMouse.cpp LegacyPages.cpp ;
 R5SettingsPageCatalog settings_printers : PrintersModule.cpp PrintersPage.cpp
-	PrintersWindows.cpp ;
+	PrintersWindows.cpp RenameWindow.cpp JobListView.cpp TestPageView.cpp ;
 R5SettingsPageCatalog settings_bluetooth : BluetoothModule.cpp ;
 R5SettingsPageCatalog settings_gamecontrollers : GameControllersModule.cpp NetworkPage.cpp ;
 R5SettingsPageCatalog settings_fonts : FontsModule.cpp FontView.cpp FontSelectionView.cpp AntialiasingSettingsView.cpp ;

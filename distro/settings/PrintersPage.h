@@ -3,16 +3,16 @@
  * SPDX-License-Identifier: MIT
  *
  * The Printers page (issue #4725, generated/PRINTERS-DESIGN.md,
- * docs/PRINTERS.md): the printer cards with status and ink, the chosen
- * printer with its print jobs, and the account's own default printer.
- * Adding, renaming, changing the driver and removing need the lock; the
- * rest is for everyone.
+ * generated/PRINTERS-INVENTORY.md, docs/PRINTERS.md): the printer cards
+ * (BCardStrip) with status and ink, the chosen printer with its print jobs
+ * (Haiku's JobListView), and the account's own default printer, which this
+ * page writes in the account's own settings. Adding, renaming, changing the
+ * driver and removing need the lock; the rest is for everyone.
  */
 #ifndef R5_SETTINGS_PRINTERS_PAGE_H
 #define R5_SETTINGS_PRINTERS_PAGE_H
 
 
-#include <Bitmap.h>
 #include <GroupView.h>
 #include <Message.h>
 #include <Node.h>
@@ -27,15 +27,18 @@ class BPopUpMenu;
 class BRadioButton;
 class BScrollView;
 class BStringView;
+class JobListView;
+class PageSpoolFolder;
 class SettingsContext;
-class PrinterCards;
-class InkView;
+
+namespace BAppearanceKit {
+	class BCardStrip;
+}
 
 
 // One printer folder, as the page shows it.
 struct PrinterInfo {
 								PrinterInfo();
-								~PrinterInfo();
 
 			BString				name;
 			BString				driver;
@@ -48,7 +51,6 @@ struct PrinterInfo {
 			bool				isDefault;
 			int32				jobs;
 			node_ref			node;
-			BBitmap*			picture;
 
 			bool				IsPdf() const;
 			BString				StatusText() const;
@@ -65,6 +67,13 @@ const uint32 kMsgPrintersOpenAdd = 'prOA';
 // "--printer <name>" from a notification.
 const uint32 kMsgPrintersSelect = 'prSN';
 
+// The account's own choice, in ~/config/settings/r5-settings/printers
+// (SettingsContext::WriteSettings("printers")): "mode" is
+// R5_PSRV_DEFAULT_FIXED or R5_PSRV_DEFAULT_LAST_USED, "printer" the fixed
+// one. "last used" is written there by the account's own BPrintJob.
+// print_server only reads that file.
+#define R5_PRINTERS_SETTINGS_ID		"printers"
+
 
 class PrintersPage : public BGroupView {
 public:
@@ -72,19 +81,26 @@ public:
 	virtual						~PrintersPage();
 
 	virtual	void				AttachedToWindow();
+	virtual	void				AllAttached();
 	virtual	void				DetachedFromWindow();
 	virtual	void				MessageReceived(BMessage* message);
 
 			status_t			Revert();
 			status_t			ApplyDefaults();
 
+			// From the job folder of the chosen printer.
+			void				JobsChanged();
+
 private:
 			void				_Reload();
 			void				_ReadPrinters();
 			void				_ReadMyDefault();
+			BString				_Effective() const;
+			void				_FillCards();
 			void				_Watch();
 			void				_ShowSelected();
-			void				_UpdateJobs();
+			void				_ShowInk(const PrinterInfo* info);
+			void				_ShowJobs();
 			void				_UpdateDefaultRow();
 			void				_SyncLock();
 			bool				_Admin() const;
@@ -92,9 +108,6 @@ private:
 			status_t			_Send(BMessage& request, BMessage* reply = NULL);
 			void				_SetMyDefault(const char* mode,
 									const char* printer);
-			void				_PrintTestPage();
-			void				_Rename();
-			void				_ChangeDriver();
 			void				_Remove(bool confirmed);
 			void				_Details();
 			void				_Error(const char* what, status_t status);
@@ -103,23 +116,22 @@ private:
 			BObjectList<PrinterInfo, true>	fPrinters;
 			BString				fSelectedName;
 
+			BMessage			fChoice;
 			BString				fMode;
 			BString				fFixed;
 			BString				fEffective;
-			BString				fRevertMode;
-			BString				fRevertFixed;
+			BMessage			fRevertChoice;
 			bool				fHaveRevert;
 
-			PrinterCards*		fCards;
-			BView*				fLockLine;
-			BView*				fDetails;
+			BAppearanceKit::BCardStrip*	fCards;
 			BStringView*		fName;
 			BView*				fStar;
 			BStringView*		fModel;
 			BButton*			fDetailsButton;
-			InkView*			fInk;
-			BView*				fJobs;
+			BGroupView*			fInk;
+			JobListView*		fJobs;
 			BScrollView*		fJobsScroll;
+			PageSpoolFolder*	fSpool;
 			BButton*			fTestPage;
 			BButton*			fRename;
 			BButton*			fDriver;

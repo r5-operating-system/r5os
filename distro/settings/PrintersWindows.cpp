@@ -1,43 +1,43 @@
 /*
  * SPDX-FileCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ *
+ * "Add a printer" (generated/PRINTERS-DESIGN.md, screen 2;
+ * generated/PRINTERS-INVENTORY.md rows 23 to 32), "Change driver" and the
+ * test page. Built from BListView, BarberPole, BCheckBox, one BAccentButton,
+ * BTextControl and BMenuField; the test page is Haiku's TestPageView.
  */
 
 
 #include "PrintersWindows.h"
 
-#include <math.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <time.h>
-
 #include <AccentButton.h>
 #include <Alert.h>
-#include <Box.h>
+#include <Bitmap.h>
 #include <Button.h>
-#include <Control.h>
 #include <Catalog.h>
+#include <CheckBox.h>
+#include <ControlLook.h>
 #include <Directory.h>
 #include <Entry.h>
-#include <FindDirectory.h>
-#include <GroupView.h>
 #include <LayoutBuilder.h>
+#include <ListView.h>
 #include <MenuField.h>
 #include <MenuItem.h>
+#include <MessageRunner.h>
 #include <Path.h>
+#include <PathFinder.h>
 #include <PopUpMenu.h>
 #include <PrintJob.h>
-#include <SpaceLayoutItem.h>
 #include <R5Admin.h>
-#include <R5IconView.h>
 #include <R5Icons.h>
+#include <R5UI.h>
+#include <ScrollBar.h>
 #include <ScrollView.h>
-#include <SeparatorView.h>
 #include <StringView.h>
 #include <TextControl.h>
-#include <View.h>
 
+#include <BarberPole.h>
 #include <pr_server.h>
 #include <R5PrintServer.h>
 #include <r5_mdns.h>
@@ -45,23 +45,29 @@
 #include "NetworkPage.h"
 #include "PrintersPage.h"
 #include "SettingsFont.h"
+#include "TestPageView.h"
+
+#include <algorithm>
+#include <string.h>
 
 
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "Settings: Printers"
 
 
+static const uint32 kMsgSearch = 'prSe';
 static const uint32 kMsgFound = 'prFd';
+static const uint32 kMsgFoundSelected = 'prFs';
 static const uint32 kMsgAddFound = 'prAF';
-static const uint32 kMsgChooseDriver = 'prCD';
-static const uint32 kMsgFold = 'prFo';
+static const uint32 kMsgByHand = 'prBH';
 static const uint32 kMsgAddByHand = 'prAH';
-static const uint32 kMsgClose = 'prCl';
-static const uint32 kMsgDoRename = 'prDR';
 static const uint32 kMsgDoDriver = 'prDD';
-static const uint32 kMsgPickDriver = 'prPD';
+static const uint32 kMsgPrintTestPage = 'prPT';
 
 static const char* kAirPrint = "AirPrint";
+
+// Shown at most without a scrollbar; the list grows to this many rows.
+static const int32 kVisibleRows = 5;
 
 
 static status_t
@@ -83,31 +89,26 @@ show_error(const char* what, status_t status)
 {
 	BString text(what);
 	text << "\n" << strerror(status);
-	(new BAlert("Printers", text.String(), B_TRANSLATE("OK"), NULL, NULL,
-		B_WIDTH_AS_USUAL, B_WARNING_ALERT))->Go(NULL);
+	(new BAlert(B_TRANSLATE("Printers"), text.String(), B_TRANSLATE("OK"),
+		NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT))->Go(NULL);
 }
 
 
 void
 printer_drivers(BStringList& drivers)
 {
-	directory_which which[] = { B_SYSTEM_NONPACKAGED_ADDONS_DIRECTORY,
-		B_SYSTEM_ADDONS_DIRECTORY };
-	for (size_t i = 0; i < sizeof(which) / sizeof(which[0]); i++) {
-		BPath path;
-		if (find_directory(which[i], &path) != B_OK
-			|| path.Append("Print") != B_OK) {
-			continue;
-		}
-		BDirectory folder(path.Path());
+	BStringList folders;
+	BPathFinder::FindPaths(B_FIND_PATH_ADD_ONS_DIRECTORY, "Print",
+		B_FIND_PATH_EXISTING_ONLY, folders);
+	for (int32 i = 0; i < folders.CountStrings(); i++) {
+		BDirectory folder(folders.StringAt(i).String());
 		BEntry entry;
 		while (folder.GetNextEntry(&entry) == B_OK) {
 			if (entry.IsDirectory())
 				continue;
 				// "transport"
 			char name[B_FILE_NAME_LENGTH];
-			entry.GetName(name);
-			if (!drivers.HasString(name))
+			if (entry.GetName(name) == B_OK && !drivers.HasString(name))
 				drivers.Add(name);
 		}
 	}
@@ -140,297 +141,140 @@ driver_for_languages(const BString& languages, const BStringList& drivers)
 }
 
 
-//	#pragma mark - small views
-
-
-/*!	The busy circle before "Looking on this network and on USB…". */
-class SearchSpinner : public BView {
-public:
-	SearchSpinner()
-		:
-		BView("spinner", B_WILL_DRAW | B_PULSE_NEEDED),
-		fAngle(0)
-	{
-		SetViewColor(B_TRANSPARENT_COLOR);
-	}
-
-	virtual BSize MinSize()
-	{
-		float side = ceilf(be_plain_font->Size() * 0.95f);
-		return BSize(side, side);
-	}
-
-	virtual BSize MaxSize() { return MinSize(); }
-
-	virtual void Pulse()
-	{
-		fAngle = (fAngle + 30) % 360;
-		Invalidate();
-	}
-
-	virtual void Draw(BRect)
-	{
-		if (Parent() != NULL) {
-			SetLowColor(Parent()->ViewColor());
-			FillRect(Bounds(), B_SOLID_LOW);
-		}
-		BRect circle = Bounds().InsetByCopy(1.5f, 1.5f);
-		SetPenSize(2);
-		SetHighUIColor(B_CONTROL_HIGHLIGHT_COLOR);
-		StrokeArc(circle, fAngle, 270);
-		SetPenSize(1);
-	}
-
-private:
-	int32	fAngle;
-};
-
-
-/*!	"▸ Add by address or choose a driver…": a drawn triangle (the fonts
-	have no U+25B8) and the bold label; a click folds the part open.
-*/
-class FoldButton : public BControl {
-public:
-	FoldButton(const char* label, BMessage* message)
-		:
-		BControl("fold", label, message, B_WILL_DRAW | B_NAVIGABLE)
-	{
-		SetFont(r5_settings_bold_font());
-	}
-
-	virtual BSize MinSize()
-	{
-		font_height height;
-		GetFontHeight(&height);
-		return BSize(StringWidth(Label()) + be_plain_font->Size() * 1.6f,
-			ceilf((height.ascent + height.descent) * 1.4f));
-	}
-
-	virtual BSize MaxSize() { return MinSize(); }
-	virtual BSize PreferredSize() { return MinSize(); }
-
-	virtual void Draw(BRect)
-	{
-		if (Parent() != NULL) {
-			SetLowColor(Parent()->ViewColor());
-			FillRect(Bounds(), B_SOLID_LOW);
-		}
-		font_height height;
-		GetFontHeight(&height);
-		float unit = be_plain_font->Size();
-		float y = (Bounds().Height() + height.ascent - height.descent) / 2;
-		float middle = y - height.ascent * 0.35f;
-		float size = unit * 0.35f;
-		SetHighUIColor(B_PANEL_TEXT_COLOR);
-		if (Value() == B_CONTROL_ON) {
-			BPoint points[3] = { BPoint(0, middle - size * 0.6f),
-				BPoint(size * 1.6f, middle - size * 0.6f),
-				BPoint(size * 0.8f, middle + size * 0.8f) };
-			FillPolygon(points, 3);
-		} else {
-			BPoint points[3] = { BPoint(size * 0.3f, middle - size),
-				BPoint(size * 0.3f, middle + size),
-				BPoint(size * 1.5f, middle) };
-			FillPolygon(points, 3);
-		}
-		DrawString(Label(), BPoint(unit * 1.2f, y));
-		if (IsFocus()) {
-			SetHighUIColor(B_KEYBOARD_NAVIGATION_COLOR);
-			StrokeLine(BPoint(unit * 1.2f, y + 2),
-				BPoint(unit * 1.2f + StringWidth(Label()), y + 2));
-		}
-	}
-
-	virtual void MouseDown(BPoint)
-	{
-		SetValue(Value() == B_CONTROL_ON ? B_CONTROL_OFF : B_CONTROL_ON);
-		Invoke();
-	}
-
-	virtual void KeyDown(const char* bytes, int32 numBytes)
-	{
-		if (numBytes == 1 && (bytes[0] == B_SPACE || bytes[0] == B_ENTER)) {
-			MouseDown(B_ORIGIN);
-			return;
-		}
-		BControl::KeyDown(bytes, numBytes);
-	}
-};
-
-
-//	#pragma mark - AddPrinterWindow
-
-
-AddPrinterWindow::AddPrinterWindow(BWindow* parent, BMessenger page,
-	BObjectList<PrinterInfo, true>* printers, bool admin,
-	const char* transport, const char* port)
-	:
-	BWindow(BRect(0, 0, 600, 380), B_TRANSLATE("Add a printer"),
-		B_TITLED_WINDOW, B_NOT_ZOOMABLE | B_AUTO_UPDATE_SIZE_LIMITS
-			| B_ASYNCHRONOUS_CONTROLS | B_CLOSE_ON_ESCAPE),
-	fPage(page),
-	fAdmin(admin),
-	fThread(-1),
-	fQuit(false)
+//! The drivers a person may choose for a printer: not the special ones.
+static void
+fill_driver_menu(BPopUpMenu* menu, const char* marked, uint32 what)
 {
-	if (parent != NULL) {
-		SetFeel(B_MODAL_SUBSET_WINDOW_FEEL);
-		AddToSubset(parent);
-	}
-	for (int32 i = 0; i < printers->CountItems(); i++) {
-		PrinterInfo* info = printers->ItemAt(i);
-		fNames.Add(info->name);
-		BString key(info->transport);
-		key << "\t" << info->address;
-		fAddresses.Add(key);
-	}
-
-	float unit = be_plain_font->Size() / 12.0f;
-	BStringView* heading = new BStringView("heading",
-		B_TRANSLATE("Printers found"));
-	BFont headingFont(r5_settings_bold_font());
-	headingFont.SetSize(headingFont.Size() * 1.25f);
-	heading->SetFont(&headingFont);
-	fSearching = new BStringView("searching",
-		B_TRANSLATE("Looking on this network and on USB…"));
-	fSearching->SetHighColor(tint_color(ui_color(B_PANEL_TEXT_COLOR),
-		B_LIGHTEN_1_TINT));
-	SetPulseRate(100000);
-	fList = new BGroupView("found", B_VERTICAL, 0);
-	fList->GroupLayout()->SetExplicitAlignment(
-		BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_TOP));
-	fList->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-	BScrollView* scroll = new BScrollView("found scroll", fList, 0, false,
-		true, B_FANCY_BORDER);
-	scroll->SetExplicitMinSize(BSize(unit * 560, unit * 170));
-	scroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
-	fLockLine = new BStringView("lock line", B_TRANSLATE("An administrator "
-		"adds printers for everyone. Open the lock to add one."));
-
-	fFold = new FoldButton(B_TRANSLATE("Add by address or choose a driver…"),
-		new BMessage(kMsgFold));
-	fAddress = new BTextControl("address", B_TRANSLATE("Address"), "",
-		NULL);
-	fAddress->TextView()->SetText("");
-	fDriverMenu = new BPopUpMenu(B_TRANSLATE("Driver"));
 	BStringList drivers;
 	printer_drivers(drivers);
 	for (int32 i = 0; i < drivers.CountStrings(); i++) {
-		BMenuItem* item = new BMenuItem(drivers.StringAt(i).String(), NULL);
-		if (drivers.StringAt(i) == kAirPrint)
-			item->SetMarked(true);
-		fDriverMenu->AddItem(item);
-	}
-	BMenuField* driverField = new BMenuField("driver", B_TRANSLATE("Driver"),
-		fDriverMenu);
-	fName = new BTextControl("name", B_TRANSLATE("Name"), "", NULL);
-	fHandAdd = new BButton("add by hand", B_TRANSLATE("Add"),
-		new BMessage(kMsgAddByHand));
-	BGroupView* byHandGroup = new BGroupView("by hand group", B_VERTICAL,
-		unit * 6);
-	byHandGroup->SetViewColor(network_box_fill());
-	FilledBox* byHandBox = new FilledBox("by hand");
-	byHandBox->AddChild(byHandGroup);
-	fByHand = byHandBox;
-	BLayoutBuilder::Group<>(byHandGroup)
-		.SetInsets(unit * 12, unit * 8, unit * 12, unit * 10)
-		.AddGrid(unit * 8, unit * 6)
-			.Add(fAddress->CreateLabelLayoutItem(), 0, 0)
-			.Add(fAddress->CreateTextViewLayoutItem(), 1, 0)
-			.Add(driverField->CreateLabelLayoutItem(), 0, 1)
-			.Add(driverField->CreateMenuBarLayoutItem(), 1, 1)
-			.Add(fName->CreateLabelLayoutItem(), 0, 2)
-			.Add(fName->CreateTextViewLayoutItem(), 1, 2)
-			.End()
-		.AddGroup(B_HORIZONTAL)
-			.AddGlue()
-			.Add(fHandAdd)
-			.End();
-	fByHand->Hide();
-
-	BButton* close = new BButton("close", B_TRANSLATE("Close"),
-		new BMessage(kMsgClose));
-
-	BLayoutBuilder::Group<>(this, B_VERTICAL, unit * 8)
-		.SetInsets(unit * 14)
-		.Add(heading)
-		.AddGroup(B_HORIZONTAL, unit * 6)
-			.Add(new SearchSpinner())
-			.Add(fSearching)
-			.AddGlue()
-			.End()
-		.Add(scroll)
-		.Add(fLockLine)
-		.AddGroup(B_HORIZONTAL)
-			.Add(fFold)
-			.AddGlue()
-			.End()
-		.Add(fByHand)
-		.AddGroup(B_HORIZONTAL)
-			.AddGlue()
-			.Add(close)
-			.End();
-
-	if (fAdmin)
-		fLockLine->Hide();
-	fHandAdd->SetEnabled(fAdmin);
-
-	if (parent != NULL)
-		CenterIn(parent->Frame());
-	else
-		CenterOnScreen();
-
-	// A port from "Printer found": show it first, chosen.
-	(void)transport;
-	(void)port;
-
-	_Rebuild();
-	fThread = spawn_thread(&_SearchThread, "printer search", B_LOW_PRIORITY,
-		this);
-	if (fThread >= 0)
-		resume_thread(fThread);
-}
-
-
-AddPrinterWindow::~AddPrinterWindow()
-{
-	fQuit = true;
-	if (fThread >= 0) {
-		status_t result;
-		wait_for_thread(fThread, &result);
+		const BString& driver = drivers.StringAt(i);
+		if (driver == "PDF Writer" || driver == "Preview")
+			continue;
+		BMessage* message = what != 0 ? new BMessage(what) : NULL;
+		BMenuItem* item = new BMenuItem(driver.String(), message);
+		item->SetMarked(marked != NULL && driver == marked);
+		menu->AddItem(item);
 	}
 }
 
 
-/*static*/ status_t
-AddPrinterWindow::_SearchThread(void* data)
+//	#pragma mark - FoundPrinterItem
+
+
+FoundPrinterItem::FoundPrinterItem(const BMessage& found,
+	const BBitmap* picture)
+	:
+	BListItem(),
+	added(false),
+	fPicture(picture != NULL ? new BBitmap(picture) : NULL)
 {
-	AddPrinterWindow* window = (AddPrinterWindow*)data;
-	while (!window->fQuit) {
-		window->_Search();
-		// Look again every 15 seconds while the window is open.
-		for (int i = 0; i < 150 && !window->fQuit; i++)
-			snooze(100000);
+	name = found.GetString("name", "");
+	detail = found.GetString("detail", "");
+	transport = found.GetString("transport", "");
+	port = found.GetString("port", "");
+	languages = found.GetString("languages", "");
+}
+
+
+FoundPrinterItem::~FoundPrinterItem()
+{
+	delete fPicture;
+}
+
+
+void
+FoundPrinterItem::Update(BView* owner, const BFont* font)
+{
+	BListItem::Update(owner, font);
+	font_height height;
+	be_bold_font->GetHeight(&height);
+	float text = ceilf(height.ascent + height.descent) * 2 + 2;
+	float picture = fPicture != NULL ? fPicture->Bounds().Height() + 1 : 0;
+	float spacing = be_control_look->DefaultLabelSpacing();
+	SetHeight(ceilf(std::max(text, picture) + 2 * spacing + 2));
+}
+
+
+void
+FoundPrinterItem::DrawItem(BView* owner, BRect frame, bool complete)
+{
+	rgb_color background = IsSelected()
+		? ui_color(B_LIST_SELECTED_BACKGROUND_COLOR)
+		: ui_color(B_LIST_BACKGROUND_COLOR);
+	rgb_color text = IsSelected()
+		? ui_color(B_LIST_SELECTED_ITEM_TEXT_COLOR)
+		: ui_color(B_LIST_ITEM_TEXT_COLOR);
+	owner->SetLowColor(background);
+	owner->FillRect(frame, B_SOLID_LOW);
+
+	float spacing = be_control_look->DefaultLabelSpacing();
+	float left = frame.left + 2 * spacing;
+	if (fPicture != NULL) {
+		BRect place(left, frame.top, left + fPicture->Bounds().Width(),
+			frame.bottom);
+		r5_draw_bitmap_1to1(owner, fPicture, place);
+		left = place.right + 1 + 2 * spacing;
 	}
-	return B_OK;
+
+	font_height bold;
+	be_bold_font->GetHeight(&bold);
+	font_height plain;
+	be_plain_font->GetHeight(&plain);
+	float lines = ceilf(bold.ascent + bold.descent) + 2
+		+ ceilf(plain.ascent + plain.descent);
+	float y = floorf((frame.top + frame.bottom - lines) / 2) + ceilf(bold.ascent);
+	float width = frame.right - spacing - left;
+
+	owner->SetFont(be_bold_font);
+	owner->SetHighColor(text);
+	BString title(name);
+	be_bold_font->TruncateString(&title, B_TRUNCATE_END, width);
+	owner->DrawString(title.String(), BPoint(left, y));
+
+	BString line(detail);
+	if (added)
+		line << " · " << B_TRANSLATE("already added");
+	else if (driver.Length() == 0)
+		line << " · " << B_TRANSLATE("needs a driver");
+	y += ceilf(bold.descent) + 2 + ceilf(plain.ascent);
+	owner->SetFont(be_plain_font);
+	owner->SetHighColor(mix_color(text, background, 150));
+	be_plain_font->TruncateString(&line, B_TRUNCATE_END, width);
+	owner->DrawString(line.String(), BPoint(left, y));
+}
+
+
+//	#pragma mark - PrinterSearcher
+
+
+PrinterSearcher::PrinterSearcher(BMessenger window)
+	:
+	BLooper("printer search", B_LOW_PRIORITY),
+	fWindow(window)
+{
 }
 
 
 /*!	Network printers through mDNS (IPP, and IPPS when that is all a printer
-	offers), USB printers from print_server. Posts kMsgFound.
+	offers), USB printers from print_server. Answers kMsgFound.
 */
 void
-AddPrinterWindow::_Search()
+PrinterSearcher::MessageReceived(BMessage* message)
 {
+	if (message->what != kMsgSearch) {
+		BLooper::MessageReceived(message);
+		return;
+	}
+
 	BMessage found(kMsgFound);
 	BStringList seen;
-
 	const char* types[] = { "_ipp._tcp.local", "_ipps._tcp.local" };
 	r5_mdns_service services[R5_MDNS_MAX_SERVICES];
 	for (size_t t = 0; t < sizeof(types) / sizeof(types[0]); t++) {
 		int count = r5_mdns_browse(types[t], services, R5_MDNS_MAX_SERVICES,
 			800);
-		for (int i = 0; i < count && !fQuit; i++) {
+		for (int i = 0; i < count; i++) {
 			if (services[i].uri[0] == '\0' || seen.HasString(services[i].name))
 				continue;
 			seen.Add(services[i].name);
@@ -460,9 +304,153 @@ AddPrinterWindow::_Search()
 			found.AddMessage("printer", &printer);
 		}
 	}
+	fWindow.SendMessage(&found);
+}
 
-	if (!fQuit)
-		PostMessage(&found);
+
+//	#pragma mark - AddPrinterWindow
+
+
+AddPrinterWindow::AddPrinterWindow(BWindow* parent, BMessenger page,
+	BObjectList<PrinterInfo, true>* printers, bool admin,
+	const char* transport, const char* port)
+	:
+	BWindow(BRect(0, 0, 560, 360), B_TRANSLATE("Add a printer"),
+		B_TITLED_WINDOW, B_NOT_ZOOMABLE | B_AUTO_UPDATE_SIZE_LIMITS
+			| B_ASYNCHRONOUS_CONTROLS | B_CLOSE_ON_ESCAPE),
+	fPage(page),
+	fAdmin(admin),
+	fWantTransport(transport),
+	fWantPort(port),
+	fSearcher(NULL),
+	fRunner(NULL)
+{
+	if (parent != NULL) {
+		SetFeel(B_MODAL_SUBSET_WINDOW_FEEL);
+		AddToSubset(parent);
+	}
+	for (int32 i = 0; i < printers->CountItems(); i++) {
+		PrinterInfo* info = printers->ItemAt(i);
+		fNames.Add(info->name);
+		BString key(info->transport);
+		key << "\t" << info->address;
+		fAddresses.Add(key);
+	}
+
+	BStringView* heading = new BStringView("heading",
+		B_TRANSLATE("Printers found"));
+	heading->SetFont(r5_settings_bold_font());
+	fSearching = new BarberPole("searching");
+
+	fList = new BListView("found");
+	fList->SetSelectionMessage(new BMessage(kMsgFoundSelected));
+	fList->SetInvocationMessage(new BMessage(kMsgAddFound));
+	fScroll = new BScrollView("found scroll", fList, 0, false, true,
+		B_FANCY_BORDER);
+
+	// The driver question, only for a printer that needs one.
+	fFoundDriverMenu = new BPopUpMenu(B_TRANSLATE("Choose a driver"));
+	fill_driver_menu(fFoundDriverMenu, NULL, kMsgFoundSelected);
+	fFoundDriver = new BMenuField("found driver", B_TRANSLATE("Driver:"),
+		fFoundDriverMenu);
+	fAdd = new BAppearanceKit::BAccentButton("add", B_TRANSLATE("Add"),
+		new BMessage(kMsgAddFound));
+
+	// By address, or with a driver of one's own choice.
+	fByHandBox = new BCheckBox("by hand",
+		B_TRANSLATE("Add by address or choose a driver"),
+		new BMessage(kMsgByHand));
+	fAddress = new BTextControl("address", B_TRANSLATE("Address:"), "", NULL);
+	fDriverMenu = new BPopUpMenu(B_TRANSLATE("Driver"));
+	fill_driver_menu(fDriverMenu, kAirPrint, 0);
+	if (fDriverMenu->FindMarked() == NULL && fDriverMenu->ItemAt(0) != NULL)
+		fDriverMenu->ItemAt(0)->SetMarked(true);
+	BMenuField* driverField = new BMenuField("driver", B_TRANSLATE("Driver:"),
+		fDriverMenu);
+	fName = new BTextControl("name", B_TRANSLATE("Name:"), "", NULL);
+	fHandAdd = new BButton("add by hand", B_TRANSLATE("Add this printer"),
+		new BMessage(kMsgAddByHand));
+
+	FilledBox* byHand = new FilledBox("by hand box");
+	BGroupView* byHandGroup = new BGroupView(B_VERTICAL, B_USE_DEFAULT_SPACING);
+	byHandGroup->SetViewColor(network_box_fill());
+	BLayoutBuilder::Group<>(byHandGroup)
+		.SetInsets(B_USE_DEFAULT_SPACING)
+		// R5Book guidelines, Forms: the labels right-aligned in one column.
+		.AddGrid(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
+			.Add(fAddress->CreateLabelLayoutItem(), 0, 0)
+			.Add(fAddress->CreateTextViewLayoutItem(), 1, 0)
+			.Add(driverField->CreateLabelLayoutItem(), 0, 1)
+			.Add(driverField->CreateMenuBarLayoutItem(), 1, 1)
+			.Add(fName->CreateLabelLayoutItem(), 0, 2)
+			.Add(fName->CreateTextViewLayoutItem(), 1, 2)
+			.End()
+		.AddGroup(B_HORIZONTAL)
+			.AddGlue()
+			.Add(fHandAdd)
+			.End();
+	byHand->AddChild(byHandGroup);
+	fByHand = byHand;
+	fAddress->SetAlignment(B_ALIGN_RIGHT, B_ALIGN_LEFT);
+	driverField->SetAlignment(B_ALIGN_RIGHT);
+	fName->SetAlignment(B_ALIGN_RIGHT, B_ALIGN_LEFT);
+
+	BButton* close = new BButton("close", B_TRANSLATE("Close"),
+		new BMessage(B_QUIT_REQUESTED));
+
+	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
+		.SetInsets(B_USE_WINDOW_SPACING)
+		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
+			.Add(heading)
+			.Add(fSearching)
+			.End()
+		.Add(fScroll)
+		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
+			.Add(fFoundDriver)
+			.AddGlue()
+			.Add(fAdd)
+			.End()
+		.AddStrut(B_USE_SMALL_SPACING)
+		.AddGroup(B_HORIZONTAL)
+			.Add(fByHandBox)
+			.AddGlue()
+			.End()
+		.Add(fByHand)
+		.AddGroup(B_HORIZONTAL)
+			.AddGlue()
+			.Add(close)
+			.End();
+
+	fByHand->Hide();
+	fFoundDriver->Hide();
+	fAdd->SetEnabled(false);
+	fHandAdd->SetEnabled(fAdmin);
+	fByHandBox->SetEnabled(fAdmin);
+	_SizeList();
+
+	if (parent != NULL)
+		CenterIn(parent->Frame());
+	else
+		CenterOnScreen();
+
+	// Look now and every 15 seconds while the window is open.
+	fSearching->Start();
+	fSearcher = new PrinterSearcher(BMessenger(this));
+	fSearcher->Run();
+	BMessage search(kMsgSearch);
+	BMessenger searcher(fSearcher);
+	searcher.SendMessage(&search);
+	fRunner = new BMessageRunner(searcher, &search, 15000000);
+}
+
+
+AddPrinterWindow::~AddPrinterWindow()
+{
+	delete fRunner;
+	if (fSearcher != NULL && fSearcher->Lock())
+		fSearcher->Quit();
+	for (int32 i = fList->CountItems() - 1; i >= 0; i--)
+		delete fList->RemoveItem(i);
 }
 
 
@@ -492,101 +480,95 @@ AddPrinterWindow::_FreeName(const BString& wanted) const
 }
 
 
+/*!	The list grows with what was found, up to kVisibleRows; only past that
+	does it scroll (owner: as few scrollbars as possible).
+*/
 void
-AddPrinterWindow::_Rebuild()
+AddPrinterWindow::_SizeList()
 {
-	while (BView* child = fList->ChildAt(0)) {
-		child->RemoveSelf();
-		delete child;
+	float row = 0;
+	if (fList->CountItems() > 0)
+		row = fList->ItemAt(0)->Height();
+	if (row <= 0) {
+		font_height height;
+		be_bold_font->GetHeight(&height);
+		row = ceilf(height.ascent + height.descent) * 2 + 2
+			+ 2 * be_control_look->DefaultLabelSpacing() + 2;
 	}
+	int32 rows = std::max((int32)3,
+		std::min(kVisibleRows, fList->CountItems()));
+	float height = ceilf(row * rows) + 4;
+	fScroll->SetExplicitMinSize(BSize(be_plain_font->Size() * 32, height));
+	fScroll->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, height));
+	BScrollBar* bar = fScroll->ScrollBar(B_VERTICAL);
+	if (bar != NULL) {
+		bool needed = fList->CountItems() > kVisibleRows;
+		if (needed && bar->IsHidden())
+			bar->Show();
+		else if (!needed && !bar->IsHidden())
+			bar->Hide();
+	}
+}
 
+
+void
+AddPrinterWindow::_Found(BMessage* message)
+{
 	BStringList drivers;
 	printer_drivers(drivers);
-	float unit = be_plain_font->Size() / 12.0f;
+	BString chosenPort;
+	FoundPrinterItem* chosen = dynamic_cast<FoundPrinterItem*>(
+		fList->ItemAt(fList->CurrentSelection()));
+	if (chosen != NULL)
+		chosenPort = chosen->port;
+	else if (fWantPort.Length() > 0)
+		chosenPort = fWantPort;
+			// a printer named by "Printer found": chosen first
 
-	for (int32 i = 0; i < fFound.CountItems(); i++) {
-		FoundPrinter* printer = fFound.ItemAt(i);
-		BStringView* name = new BStringView(NULL, printer->name.String());
-		name->SetFont(r5_settings_bold_font());
-		BString detailText(printer->detail);
-		if (printer->added)
-			detailText << " · " << B_TRANSLATE("already added");
-		else if (printer->driver.Length() == 0)
-			detailText << " · " << B_TRANSLATE("this printer needs a driver");
-		BStringView* detail = new BStringView(NULL, detailText.String());
-		detail->SetHighColor(tint_color(ui_color(B_DOCUMENT_TEXT_COLOR),
-			B_LIGHTEN_1_TINT));
+	for (int32 i = fList->CountItems() - 1; i >= 0; i--)
+		delete fList->RemoveItem(i);
 
-		BMessage* addMessage = new BMessage(kMsgAddFound);
-		addMessage->AddInt32("index", i);
-		BButton* add;
-		if (printer->added)
-			add = new BButton(NULL, B_TRANSLATE("Added"), addMessage);
+	float side = ceilf(be_plain_font->Size() * 2.5f);
+	BBitmap* printerPicture = r5_mime_icon_bitmap(PSRV_PRINTER_FILETYPE,
+		side);
+	BMessage entry;
+	int32 select = -1;
+	for (int32 i = 0; message->FindMessage("printer", i, &entry) == B_OK;
+			i++) {
+		FoundPrinterItem* item = new FoundPrinterItem(entry, printerPicture);
+		item->added = _Known(item->transport, item->port);
+		// Network: printing without a driver (AirPrint). USB: the driver
+		// for the printer's own language, else a question.
+		if (item->transport == "IPP")
+			item->driver = kAirPrint;
 		else
-			add = new BAppearanceKit::BAccentButton(NULL, B_TRANSLATE("Add"),
-				addMessage);
-		add->SetEnabled(fAdmin && !printer->added
-			&& printer->driver.Length() > 0);
-
-		BGroupView* text = new BGroupView(B_VERTICAL, 0);
-		text->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-		BLayoutBuilder::Group<>(text)
-			.Add(name)
-			.Add(detail);
-		// The driver question, only when this printer needs one.
-		if (!printer->added && printer->driver.Length() == 0) {
-			BPopUpMenu* menu = new BPopUpMenu(B_TRANSLATE("Choose a driver"));
-			for (int32 d = 0; d < drivers.CountStrings(); d++) {
-				const BString& driver = drivers.StringAt(d);
-				if (driver == kAirPrint || driver == "PDF Writer"
-					|| driver == "Preview") {
-					continue;
-				}
-				BMessage* choose = new BMessage(kMsgChooseDriver);
-				choose->AddInt32("index", i);
-				choose->AddString("driver", driver);
-				menu->AddItem(new BMenuItem(driver.String(), choose));
-			}
-			menu->SetTargetForItems(this);
-			BMenuField* field = new BMenuField(NULL, B_TRANSLATE("Driver"),
-				menu);
-			field->SetEnabled(fAdmin);
-			text->GetLayout()->AddView(field);
-		}
-
-		BGroupView* row = new BGroupView(B_HORIZONTAL, unit * 10);
-		row->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-		name->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-		detail->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-		BBitmap* icon = r5_mime_icon_bitmap(PSRV_PRINTER_FILETYPE,
-			ceilf(be_plain_font->Size() * 2.5f));
-		BAppearanceKit::BIconView* picture
-			= new BAppearanceKit::BIconView("picture", icon);
-		delete icon;
-		BLayoutBuilder::Group<>(row)
-			.SetInsets(unit * 10, unit * 6, unit * 10, unit * 6)
-			.Add(picture)
-			.Add(text)
-			.AddGlue()
-			.Add(add);
-		fList->GetLayout()->AddView(row);
-		if (i + 1 < fFound.CountItems())
-			fList->GetLayout()->AddView(new BSeparatorView(B_HORIZONTAL));
+			item->driver = driver_for_languages(item->languages, drivers);
+		fList->AddItem(item);
+		if (item->port == chosenPort)
+			select = fList->CountItems() - 1;
 	}
-	if (fFound.CountItems() == 0) {
-		BStringView* none = new BStringView(NULL,
-			B_TRANSLATE("No printer found yet."));
-		none->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-		none->SetHighColor(tint_color(ui_color(B_DOCUMENT_TEXT_COLOR),
-			B_LIGHTEN_1_TINT));
-		BGroupView* row = new BGroupView(B_HORIZONTAL);
-		row->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-		BLayoutBuilder::Group<>(row)
-			.SetInsets(unit * 10)
-			.Add(none);
-		fList->GetLayout()->AddView(row);
-	}
-	fList->GetLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
+	delete printerPicture;
+	if (select >= 0)
+		fList->Select(select);
+	_SizeList();
+	_Selected();
+}
+
+
+void
+AddPrinterWindow::_Selected()
+{
+	FoundPrinterItem* item = dynamic_cast<FoundPrinterItem*>(
+		fList->ItemAt(fList->CurrentSelection()));
+	bool needsDriver = item != NULL && !item->added
+		&& item->driver.Length() == 0;
+	if (needsDriver && fFoundDriver->IsHidden())
+		fFoundDriver->Show();
+	else if (!needsDriver && !fFoundDriver->IsHidden())
+		fFoundDriver->Hide();
+	bool ready = item != NULL && !item->added
+		&& (!needsDriver || fFoundDriverMenu->FindMarked() != NULL);
+	fAdd->SetEnabled(fAdmin && ready);
 }
 
 
@@ -612,19 +594,27 @@ AddPrinterWindow::_SendAdd(const char* name, const char* driver,
 
 
 void
-AddPrinterWindow::_Add(int32 index, const char* driver)
+AddPrinterWindow::_Add()
 {
-	FoundPrinter* printer = fFound.ItemAt(index);
-	if (printer == NULL || !fAdmin)
+	FoundPrinterItem* item = dynamic_cast<FoundPrinterItem*>(
+		fList->ItemAt(fList->CurrentSelection()));
+	if (item == NULL || item->added || !fAdmin)
 		return;
-	BString name = _FreeName(printer->name);
-	status_t status = _SendAdd(name.String(), driver,
-		printer->transport.String(), printer->port.String());
+	BString driver(item->driver);
+	if (driver.Length() == 0) {
+		BMenuItem* marked = fFoundDriverMenu->FindMarked();
+		if (marked == NULL)
+			return;
+		driver = marked->Label();
+	}
+	BString name = _FreeName(item->name);
+	status_t status = _SendAdd(name.String(), driver.String(),
+		item->transport.String(), item->port.String());
 	if (status != B_OK) {
 		show_error(B_TRANSLATE("The printer could not be added."), status);
 		return;
 	}
-	Quit();
+	PostMessage(B_QUIT_REQUESTED);
 }
 
 
@@ -667,7 +657,7 @@ AddPrinterWindow::_AddByHand()
 		show_error(B_TRANSLATE("The printer could not be added."), status);
 		return;
 	}
-	Quit();
+	PostMessage(B_QUIT_REQUESTED);
 }
 
 
@@ -676,53 +666,23 @@ AddPrinterWindow::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case kMsgFound:
-		{
-			BStringList drivers;
-			printer_drivers(drivers);
-			fFound.MakeEmpty();
-			BMessage entry;
-			for (int32 i = 0; message->FindMessage("printer", i, &entry)
-					== B_OK; i++) {
-				FoundPrinter* printer = new FoundPrinter;
-				printer->name = entry.GetString("name", "");
-				printer->detail = entry.GetString("detail", "");
-				printer->transport = entry.GetString("transport", "");
-				printer->port = entry.GetString("port", "");
-				printer->languages = entry.GetString("languages", "");
-				printer->added = _Known(printer->transport, printer->port);
-				printer->unsupported = false;
-				// Network: printing without a driver (AirPrint). USB: the
-				// driver for the printer's own language, else a question.
-				if (printer->transport == "IPP")
-					printer->driver = kAirPrint;
-				else
-					printer->driver = driver_for_languages(printer->languages,
-						drivers);
-				fFound.AddItem(printer);
+			if (fSearching != NULL) {
+				fSearching->Stop();
+				fSearching->Hide();
 			}
-			_Rebuild();
+			_Found(message);
 			return;
-		}
 
-		case kMsgChooseDriver:
-		{
-			int32 index = message->GetInt32("index", -1);
-			const char* driver = message->GetString("driver", "");
-			_Add(index, driver);
+		case kMsgFoundSelected:
+			_Selected();
 			return;
-		}
 
 		case kMsgAddFound:
-		{
-			int32 index = message->GetInt32("index", -1);
-			FoundPrinter* printer = fFound.ItemAt(index);
-			if (printer != NULL)
-				_Add(index, printer->driver.String());
+			_Add();
 			return;
-		}
 
-		case kMsgFold:
-			if (fFold->Value() == B_CONTROL_ON) {
+		case kMsgByHand:
+			if (fByHandBox->Value() == B_CONTROL_ON) {
 				if (fByHand->IsHidden())
 					fByHand->Show();
 			} else if (!fByHand->IsHidden())
@@ -732,77 +692,8 @@ AddPrinterWindow::MessageReceived(BMessage* message)
 		case kMsgAddByHand:
 			_AddByHand();
 			return;
-
-		case kMsgClose:
-			Quit();
-			return;
 	}
 	BWindow::MessageReceived(message);
-}
-
-
-//	#pragma mark - RenamePrinterWindow
-
-
-RenamePrinterWindow::RenamePrinterWindow(BWindow* parent, BMessenger page,
-	const char* name)
-	:
-	BWindow(BRect(0, 0, 360, 120), B_TRANSLATE("Rename printer"),
-		B_TITLED_WINDOW, B_NOT_ZOOMABLE | B_NOT_RESIZABLE
-			| B_AUTO_UPDATE_SIZE_LIMITS | B_CLOSE_ON_ESCAPE),
-	fPage(page),
-	fOldName(name)
-{
-	if (parent != NULL) {
-		SetFeel(B_MODAL_SUBSET_WINDOW_FEEL);
-		AddToSubset(parent);
-	}
-	float unit = be_plain_font->Size() / 12.0f;
-	fName = new BTextControl("name", B_TRANSLATE("Name"), name, NULL);
-	BButton* rename = new BButton("rename", B_TRANSLATE("Rename"),
-		new BMessage(kMsgDoRename));
-	BButton* cancel = new BButton("cancel", B_TRANSLATE("Cancel"),
-		new BMessage(B_QUIT_REQUESTED));
-	BLayoutBuilder::Group<>(this, B_VERTICAL, unit * 10)
-		.SetInsets(unit * 14)
-		.Add(fName)
-		.AddGroup(B_HORIZONTAL)
-			.AddGlue()
-			.Add(cancel)
-			.Add(rename)
-			.End();
-	rename->MakeDefault(true);
-	fName->MakeFocus(true);
-	if (parent != NULL)
-		CenterIn(parent->Frame());
-}
-
-
-void
-RenamePrinterWindow::MessageReceived(BMessage* message)
-{
-	if (message->what != kMsgDoRename) {
-		BWindow::MessageReceived(message);
-		return;
-	}
-	BString name(fName->Text());
-	name.Trim();
-	if (name.Length() == 0 || name == fOldName) {
-		Quit();
-		return;
-	}
-	BMessage request(R5_PSRV_RENAME_PRINTER);
-	request.AddString("name", fOldName);
-	request.AddString("new name", name);
-	status_t status = send_admin(request);
-	if (status != B_OK) {
-		show_error(B_TRANSLATE("The printer could not be renamed."), status);
-		return;
-	}
-	BMessage renamed(kMsgPrinterRenamed);
-	renamed.AddString("name", name);
-	fPage.SendMessage(&renamed);
-	Quit();
 }
 
 
@@ -822,35 +713,28 @@ DriverWindow::DriverWindow(BWindow* parent, BMessenger page, const char* name,
 		SetFeel(B_MODAL_SUBSET_WINDOW_FEEL);
 		AddToSubset(parent);
 	}
-	float unit = be_plain_font->Size() / 12.0f;
 	fMenu = new BPopUpMenu(B_TRANSLATE("Driver"));
-	BStringList drivers;
-	printer_drivers(drivers);
-	for (int32 i = 0; i < drivers.CountStrings(); i++) {
-		const BString& name = drivers.StringAt(i);
-		if (name == "PDF Writer")
-			continue;
-		BMenuItem* item = new BMenuItem(name.String(), NULL);
-		item->SetMarked(name == driver);
-		fMenu->AddItem(item);
-	}
-	BMenuField* field = new BMenuField("driver", B_TRANSLATE("Driver"),
+	fill_driver_menu(fMenu, driver, 0);
+	BMenuField* field = new BMenuField("driver", B_TRANSLATE("Driver:"),
 		fMenu);
-	BButton* change = new BButton("change", B_TRANSLATE("Change"),
-		new BMessage(kMsgDoDriver));
 	BButton* cancel = new BButton("cancel", B_TRANSLATE("Cancel"),
 		new BMessage(B_QUIT_REQUESTED));
-	BLayoutBuilder::Group<>(this, B_VERTICAL, unit * 10)
-		.SetInsets(unit * 14)
+	BButton* change = new BButton("change", B_TRANSLATE("Change"),
+		new BMessage(kMsgDoDriver));
+	// The shape of the Rename window (RenameWindow.cpp).
+	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_SMALL_SPACING)
+		.SetInsets(B_USE_WINDOW_SPACING)
 		.Add(field)
-		.AddGroup(B_HORIZONTAL)
+		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
 			.AddGlue()
 			.Add(cancel)
 			.Add(change)
 			.End();
-	change->MakeDefault(true);
+	SetDefaultButton(change);
 	if (parent != NULL)
 		CenterIn(parent->Frame());
+	else
+		CenterOnScreen();
 }
 
 
@@ -872,96 +756,80 @@ DriverWindow::MessageReceived(BMessage* message)
 		show_error(B_TRANSLATE("The driver could not be changed."), status);
 		return;
 	}
-	BMessage renamed(kMsgPrinterRenamed);
-	renamed.AddString("name", fPrinter);
-	fPage.SendMessage(&renamed);
-	Quit();
+	BMessage changed(kMsgPrinterAdded);
+	changed.AddString("name", fPrinter);
+	fPage.SendMessage(&changed);
+	PostMessage(B_QUIT_REQUESTED);
 }
 
 
 //	#pragma mark - Test page
 
 
-class TestPageView : public BView {
+/*!	Haiku's TestPageWindow (src/preferences/printers/PrintersWindow.cpp),
+	with the settings of the chosen printer instead of the default one: an
+	off-screen window that prints Haiku's TestPageView when it is asked.
+*/
+class TestPageWindow : public BWindow {
 public:
-	TestPageView(BRect frame, const char* printer)
+	TestPageWindow(BPrintJob* job, const char* name, const char* driver,
+		const char* transport, const char* transportAddress)
 		:
-		BView(frame, "test page", B_FOLLOW_NONE, B_WILL_DRAW),
-		fPrinter(printer)
+		BWindow(job->PaperRect().OffsetByCopy(-20000, -20000),
+			B_TRANSLATE("Test page"), B_TITLED_WINDOW, 0),
+		fJob(job)
 	{
+		fTestPage = new TestPageView(job->PrintableRect(), name, driver,
+			transport, transportAddress);
+		AddChild(fTestPage);
 	}
 
-	virtual void Draw(BRect)
+	virtual ~TestPageWindow()
 	{
-		BRect bounds = Bounds();
-		BFont font(be_bold_font);
-		font.SetSize(28);
-		SetFont(&font);
-		SetHighColor(0, 0, 0);
-		DrawString(B_TRANSLATE("R5 test page"), BPoint(36, 60));
+		delete fJob;
+	}
 
-		font = *be_plain_font;
-		font.SetSize(12);
-		SetFont(&font);
-		char date[64];
-		time_t now = time(NULL);
-		strftime(date, sizeof(date), "%Y-%m-%d %H:%M", localtime(&now));
-		BString line(B_TRANSLATE("Printer: %printer%"));
-		line.ReplaceAll("%printer%", fPrinter);
-		DrawString(line.String(), BPoint(36, 90));
-		DrawString(date, BPoint(36, 108));
-		DrawString("The quick brown fox jumps over the lazy dog. "
-			"Ünïcødé ŝtüff · 日本語 · Ελληνικά", BPoint(36, 132));
-
-		// Colours: red, green, blue, cyan, magenta, yellow, black.
-		rgb_color colors[] = { {255, 0, 0, 255}, {0, 160, 0, 255},
-			{0, 0, 255, 255}, {0, 200, 220, 255}, {220, 0, 200, 255},
-			{250, 220, 0, 255}, {0, 0, 0, 255} };
-		float x = 36;
-		for (size_t i = 0; i < sizeof(colors) / sizeof(colors[0]); i++) {
-			SetHighColor(colors[i]);
-			FillRect(BRect(x, 150, x + 50, 200));
-			x += 60;
+	virtual void MessageReceived(BMessage* message)
+	{
+		if (message->what != kMsgPrintTestPage) {
+			BWindow::MessageReceived(message);
+			return;
 		}
-		// A grey ramp and the edge of the printable area.
-		for (int i = 0; i < 16; i++) {
-			uint8 v = (uint8)(i * 17);
-			SetHighColor(v, v, v);
-			FillRect(BRect(36 + i * 26, 220, 36 + i * 26 + 25, 250));
+		fJob->BeginJob();
+		if (fJob->CanContinue()) {
+			fJob->DrawView(fTestPage, fTestPage->Bounds(), B_ORIGIN);
+			fJob->SpoolPage();
 		}
-		SetHighColor(0, 0, 0);
-		StrokeRect(bounds.InsetByCopy(2, 2));
-		StrokeLine(BPoint(36, 270), BPoint(bounds.right - 36, bounds.bottom
-			- 36));
-		StrokeEllipse(BRect(bounds.right - 160, 150, bounds.right - 36, 274));
+		if (fJob->CanContinue())
+			fJob->CommitJob();
+		Quit();
 	}
 
 private:
-	BString	fPrinter;
+	BPrintJob*		fJob;
+	TestPageView*	fTestPage;
 };
 
 
-static status_t
-test_page_thread(void* data)
+void
+print_test_page(const char* name, const char* driver, const char* transport,
+	const char* transportAddress)
 {
-	BString printer((const char*)data);
-	free(data);
-
 	// The settings of that printer, not of the account's default.
 	BMessenger server(PSRV_SIGNATURE_TYPE);
 	BMessage request(PSRV_GET_DEFAULT_SETTINGS);
-	request.AddString("printer", printer);
+	request.AddString("printer", name);
 	BMessage reply;
-	if (server.SendMessage(&request, &reply, 5000000, 60000000) != B_OK
+	if (server.SendMessage(&request, &reply, 5000000, 30000000) != B_OK
 		|| !reply.HasRect(PSRV_FIELD_PRINTABLE_RECT)) {
 		show_error(B_TRANSLATE("The test page could not be printed."),
 			B_ERROR);
-		return B_ERROR;
+		return;
 	}
 
 	BMessage* settings = new BMessage(reply);
 	settings->RemoveName(PSRV_FIELD_CURRENT_PRINTER);
-	settings->AddString(PSRV_FIELD_CURRENT_PRINTER, printer);
+	settings->AddString(PSRV_FIELD_CURRENT_PRINTER, name);
 	settings->RemoveName("copies");
 	settings->AddInt32("copies", 1);
 	settings->RemoveName("first_page");
@@ -969,31 +837,10 @@ test_page_thread(void* data)
 	settings->RemoveName("last_page");
 	settings->AddInt32("last_page", -1);
 
-	BPrintJob job(B_TRANSLATE("Test page"));
-	job.SetSettings(settings);
-	BRect printable = job.PrintableRect().OffsetToCopy(B_ORIGIN);
-
-	BWindow* window = new BWindow(printable.OffsetByCopy(-20000, -20000),
-		"test page", B_NO_BORDER_WINDOW_LOOK, B_NORMAL_WINDOW_FEEL, 0);
-	TestPageView* view = new TestPageView(printable, printer.String());
-	window->AddChild(view);
-	window->Lock();
-	job.BeginJob();
-	if (job.CanContinue()) {
-		job.DrawView(view, view->Bounds(), B_ORIGIN);
-		job.SpoolPage();
-		job.CommitJob();
-	}
-	window->Quit();
-	return B_OK;
-}
-
-
-void
-print_test_page(const char* printer)
-{
-	thread_id thread = spawn_thread(&test_page_thread, "test page",
-		B_NORMAL_PRIORITY, strdup(printer));
-	if (thread >= 0)
-		resume_thread(thread);
+	BPrintJob* job = new BPrintJob(B_TRANSLATE("Test page"));
+	job->SetSettings(settings);
+	BWindow* window = new TestPageWindow(job, name, driver, transport,
+		transportAddress);
+	window->Show();
+	window->PostMessage(kMsgPrintTestPage);
 }

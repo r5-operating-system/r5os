@@ -2,13 +2,15 @@
  * SPDX-FileCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
  *
- * The windows of the Printers page: Add a printer (found printers first,
- * then by address), Rename and Change driver, and the test page.
+ * The windows of the Printers page (generated/PRINTERS-INVENTORY.md):
+ * "Add a printer", "Change driver" and the test page.
  */
 #ifndef R5_SETTINGS_PRINTERS_WINDOWS_H
 #define R5_SETTINGS_PRINTERS_WINDOWS_H
 
 
+#include <ListItem.h>
+#include <Looper.h>
 #include <Messenger.h>
 #include <ObjectList.h>
 #include <String.h>
@@ -16,34 +18,65 @@
 #include <Window.h>
 
 
+class BBitmap;
 class BButton;
-class BControl;
-class BView;
 class BCheckBox;
-class BGroupView;
+class BListView;
 class BMenuField;
+class BMessageRunner;
 class BPopUpMenu;
+class BScrollView;
 class BStringView;
 class BTextControl;
+class BarberPole;
 struct PrinterInfo;
 
 
-// To the page: "name" was added or renamed.
+// To the page: "name" was added.
 const uint32 kMsgPrinterAdded = 'prPA';
-const uint32 kMsgPrinterRenamed = 'prPR';
 
 
-// One printer the search found.
-struct FoundPrinter {
-	BString		name;
-	BString		detail;
-	BString		transport;
-	BString		port;
-	BString		languages;
-	BString		driver;
-		// empty: it needs a driver chosen
-	bool		added;
-	bool		unsupported;
+/*!	One printer the search found, in the list of "Add a printer": its
+	picture, the name in bold and one quiet line under it. R5 and Haiku have
+	no list item with a picture and two lines (BStringItem has one line,
+	BUserListItem is for accounts); the owner chose this one (30 Nov 2026).
+*/
+class FoundPrinterItem : public BListItem {
+public:
+								FoundPrinterItem(const BMessage& found,
+									const BBitmap* picture);
+	virtual						~FoundPrinterItem();
+
+	virtual	void				Update(BView* owner, const BFont* font);
+	virtual	void				DrawItem(BView* owner, BRect frame,
+									bool complete);
+
+			BString				name;
+			BString				detail;
+			BString				transport;
+			BString				port;
+			BString				languages;
+			BString				driver;
+				// empty: it needs a driver chosen
+			bool				added;
+
+private:
+			BBitmap*			fPicture;
+};
+
+
+/*!	Looks for printers when asked (a BMessageRunner asks every 15 seconds
+	while "Add a printer" is open): network printers through mDNS, USB
+	printers from print_server. Its own looper, so the window never waits
+	for the network.
+*/
+class PrinterSearcher : public BLooper {
+public:
+								PrinterSearcher(BMessenger window);
+	virtual	void				MessageReceived(BMessage* message);
+
+private:
+			BMessenger			fWindow;
 };
 
 
@@ -55,14 +88,13 @@ public:
 									bool admin, const char* transport,
 									const char* port);
 	virtual						~AddPrinterWindow();
-
 	virtual	void				MessageReceived(BMessage* message);
 
 private:
-	static	status_t			_SearchThread(void* data);
-			void				_Search();
-			void				_Rebuild();
-			void				_Add(int32 index, const char* driver);
+			void				_Found(BMessage* message);
+			void				_Selected();
+			void				_SizeList();
+			void				_Add();
 			void				_AddByHand();
 			status_t			_SendAdd(const char* name, const char* driver,
 									const char* transport, const char* port);
@@ -74,34 +106,28 @@ private:
 			BStringList			fNames;
 			BStringList			fAddresses;
 			bool				fAdmin;
-			BObjectList<FoundPrinter, true>	fFound;
-			BGroupView*			fList;
-			BStringView*		fSearching;
-			BStringView*		fLockLine;
-			BControl*			fFold;
+			BString				fWantTransport;
+			BString				fWantPort;
+			BListView*			fList;
+			BScrollView*		fScroll;
+			BarberPole*			fSearching;
+			BPopUpMenu*			fFoundDriverMenu;
+			BMenuField*			fFoundDriver;
+			BButton*			fAdd;
+			BCheckBox*			fByHandBox;
 			BView*				fByHand;
 			BTextControl*		fAddress;
 			BPopUpMenu*			fDriverMenu;
 			BTextControl*		fName;
 			BButton*			fHandAdd;
-			thread_id			fThread;
-	volatile bool				fQuit;
+			PrinterSearcher*	fSearcher;
+			BMessageRunner*		fRunner;
 };
 
 
-class RenamePrinterWindow : public BWindow {
-public:
-								RenamePrinterWindow(BWindow* parent,
-									BMessenger page, const char* name);
-	virtual	void				MessageReceived(BMessage* message);
-
-private:
-			BMessenger			fPage;
-			BString				fOldName;
-			BTextControl*		fName;
-};
-
-
+/*!	Change driver…: one menu of the installed drivers, Cancel and Change,
+	in the shape of the Rename window.
+*/
 class DriverWindow : public BWindow {
 public:
 								DriverWindow(BWindow* parent,
@@ -119,8 +145,9 @@ private:
 // The installed printer drivers (add-ons/Print), by name.
 void			printer_drivers(BStringList& drivers);
 
-// Prints R5's test page on \a printer.
-void			print_test_page(const char* printer);
+// Prints Haiku's test page on that printer.
+void			print_test_page(const char* name, const char* driver,
+					const char* transport, const char* transportAddress);
 
 
 #endif	// R5_SETTINGS_PRINTERS_WINDOWS_H

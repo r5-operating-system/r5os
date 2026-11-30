@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-11-30 - Printers: the page rebuilt from the shared libraries and Haiku's own parts (#4725)
+
+- Problem: the first Printers page drew its own cards, ink bars, lock line, spinner and fold triangle, had its own job list, test page and rename window, and print_server kept every account's default in `/boot/system/settings/print_server_people` and used raw POSIX sockets, `rename()` and a thread of its own. The owner: build it the Haiku/R5 way, from what exists.
+- Change (`generated/PRINTERS-INVENTORY.md`, one row per mockup piece): libr5ui's `BCardStrip` got a mark line, a status dot, level bars and a lasting dashed end card, and `r5_draw_star_mark()` (`docs/LIBR5.md`, R5Book appearance-cards); the page uses them, `FilledBox`, `BStatusBar`, Haiku's `JobListView` (R5 snippets: an account in the status line, a Cancel button per row, cancelling through print_server) and `TestPageView` (R5 snippet: without a `PrinterItem`), `ActivePrinterName()`, and the Rename window now shared with Information. No lock line: gray buttons, as Display. Add a printer: `BListView` with a new item (picture and two lines, owner's choice), one `BAccentButton`, `BarberPole`, a `BCheckBox` instead of the drawn triangle, right-aligned form labels, the search in a `BLooper` asked by a `BMessageRunner`. Drivers through `BPathFinder`. The default per account is written in the account's own settings by the page and by its own `BPrintJob` ("last used"); print_server only reads it, and `R5_PSRV_SET_MY_DEFAULT`/`GET_MY_DEFAULT` and `R5People` are gone. print_server's part is in part 1.
+- Limits: a renamed or removed printer is not followed into the homes (that account gets the default for everyone until it chooses again). "Set as default" from another program no longer changes anything.
+- Tested: see the build and QEMU lines below when they are added; nothing yet.
+
 ## 2026-11-30 - Printers: every account can print, has its own default, sees the printer's status; printing without a driver (#4725, part 1 of 3)
 
 - Problem: a standard account could not print at all: `BPrintJob` wrote the job straight into the printer folder, which is root:admin since build 10012. print_server accepted adding and removing printers from anyone; there was one default printer for every account; R5 never read a printer's status; the AirPrint driver sent uncompressed raster with fixed paper; Haiku's IPP code read integers as `sizeof(long)`, eight bytes on x86_64, so no IPP answer could be read back.
