@@ -4220,6 +4220,55 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 		}
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+		case AS_R5_SET_WINDOW_TRANSITION:
+		{
+			// How one of this team's own windows shows and hides in the
+			// compositor (libr5ui, set_window_transition()). Read at the
+			// next show or hide; nothing is drawn now.
+			int32 token = -1;
+			int32 edge = 0;
+			float distance = 0.0f;
+			bigtime_t show = 0;
+			bigtime_t hide = 0;
+			link.Read<int32>(&token);
+			link.Read<int32>(&edge);
+			link.Read<float>(&distance);
+			link.Read<bigtime_t>(&show);
+			status_t status = link.Read<bigtime_t>(&hide);
+			if (status == B_OK && (edge < 0 || edge > 4
+					|| !(distance >= 0.0f && distance <= 64.0f)
+					|| show < 0 || show > 1000000 || hide < 0
+					|| hide > 1000000)) {
+				status = B_BAD_VALUE;
+			}
+			if (status == B_OK && !fDesktop->LockAllWindows())
+				status = B_ERROR;
+			if (status == B_OK) {
+				Window* found = NULL;
+				for (Window* window = fDesktop->AllWindows().FirstWindow();
+						window != NULL;
+						window = window->NextWindow(kAllWindowList)) {
+					if (window->ServerWindow()->App() == this
+						&& window->ServerWindow()->ClientToken() == token) {
+						found = window;
+						break;
+					}
+				}
+				if (found == NULL)
+					status = B_BAD_VALUE;
+				else
+					found->SetTransition(edge, distance, show, hide);
+				fDesktop->UnlockAllWindows();
+			}
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+// SPDX-SnippetEnd
+
 		default:
 			printf("ServerApp %s received unhandled message code %" B_PRId32
 				"\n", Signature(), code);

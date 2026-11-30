@@ -116,6 +116,21 @@ PrefletWin::MessageReceived(BMessage* msg)
 			}
 
 			BMessage settingsStore;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The Style (R5 or Classic) is chosen in Settings; this program
+			// has no control for it and keeps what the file holds.
+			{
+				BFile previous(path.Path(), B_READ_ONLY);
+				BMessage old;
+				int32 style;
+				if (previous.InitCheck() == B_OK && old.Unflatten(&previous)
+						== B_OK
+					&& old.FindInt32(kNotificationStyleName, &style) == B_OK)
+					settingsStore.AddInt32(kNotificationStyleName, style);
+			}
+// SPDX-SnippetEnd
 			int32 count = fMainView->CountTabs();
 			for (int32 i = 0; i < count; i++) {
 				SettingsPane* pane =

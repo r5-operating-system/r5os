@@ -187,6 +187,25 @@ public:
 									  fEdgeColor = color;
 									  fEdgeWidth = width;
 									  return changed; }
+			// How the window shows and hides in the compositor
+			// (set_window_transition()); both durations 0: the default.
+			void				SetTransition(int32 edge, float distance,
+									bigtime_t show, bigtime_t hide)
+									{ fTransitionEdge = edge;
+									  fTransitionDistance = distance;
+									  fTransitionShow = show;
+									  fTransitionHide = hide; }
+			bool				HasTransition() const
+									{ return fTransitionShow > 0
+										|| fTransitionHide > 0; }
+			int32				TransitionEdge() const
+									{ return fTransitionEdge; }
+			float				TransitionDistance() const
+									{ return fTransitionDistance; }
+			bigtime_t			TransitionShow() const
+									{ return fTransitionShow; }
+			bigtime_t			TransitionHide() const
+									{ return fTransitionHide; }
 // SPDX-SnippetEnd
 
 			void				ScrollViewBy(View* view, int32 dx, int32 dy);
@@ -438,6 +457,10 @@ protected:
 			int32				fShadowKind;
 			rgb_color			fEdgeColor;
 			float				fEdgeWidth;
+			int32				fTransitionEdge;
+			float				fTransitionDistance;
+			bigtime_t			fTransitionShow;
+			bigtime_t			fTransitionHide;
 			// the outline's regions, built once per shape (WindowOutline.h)
 			window_outline_cache* fOutlineCache;
 // SPDX-SnippetEnd

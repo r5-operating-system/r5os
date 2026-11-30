@@ -28,6 +28,9 @@
 #include <GroupView.h>
 #include <LayoutBuilder.h>
 #include <ListView.h>
+#include <MenuField.h>
+#include <MenuItem.h>
+#include <PopUpMenu.h>
 #include <Message.h>
 #include <Messenger.h>
 #include <Mime.h>
@@ -64,6 +67,7 @@ static const uint32 kMsgMute = 'r5nm';
 static const uint32 kMsgAdd = 'r5na';
 static const uint32 kMsgAddRef = 'r5nr';
 static const uint32 kMsgRemove = 'r5nx';
+static const uint32 kMsgStyle = 'r5nl';
 
 static const int32 kDefaultTimeout = 10;
 static const int32 kMinimumTimeout = 3;
@@ -85,6 +89,11 @@ static const char* kWidthName = "width";
 static const char* kIconSizeName = "icon size";
 static const char* kPositionName = "notification position";
 static const char* kAppUsageName = "app_usage";
+// The look (29 Nov 2026): 0 R5 (the default, also when the key is missing),
+// 1 Classic, Haiku's look. Added next to Haiku's keys.
+static const char* kStyleName = "style";
+static const int32 kStyleR5 = 0;
+static const int32 kStyleClassic = 1;
 
 
 struct AppFilter {
@@ -100,6 +109,7 @@ struct NotificationState {
 	float				width;
 	int32				iconSize;
 	int32				position;
+	int32				style;
 	std::vector<AppFilter> apps;
 };
 
@@ -195,6 +205,7 @@ private:
 			BCheckBox*			fEnable;
 			BSlider*			fWidth;
 			BSlider*			fTimeout;
+			BMenuField*			fStyle;
 			NotificationPlace*	fPlace;
 			BListView*			fApps;
 			BButton*			fAdd;
@@ -265,6 +276,7 @@ factory_state()
 	state.width = kDefaultWidth;
 	state.iconSize = B_LARGE_ICON;
 	state.position = kDefaultPosition;
+	state.style = kStyleR5;
 	return state;
 }
 
@@ -291,6 +303,7 @@ states_equal(const NotificationState& a, const NotificationState& b)
 		&& a.width == b.width
 		&& a.iconSize == b.iconSize
 		&& a.position == b.position
+		&& a.style == b.style
 		&& apps_equal(a.apps, b.apps);
 }
 
@@ -301,7 +314,8 @@ general_is_factory(const NotificationState& state)
 	return state.enabled
 		&& state.timeout == kDefaultTimeout
 		&& state.width == kDefaultWidth
-		&& state.position == kDefaultPosition;
+		&& state.position == kDefaultPosition
+		&& state.style == kStyleR5;
 }
 
 
@@ -367,6 +381,8 @@ write_state(const NotificationState& state)
 		status = store.AddInt32(kIconSizeName, state.iconSize);
 	if (status == B_OK)
 		status = store.AddInt32(kPositionName, state.position);
+	if (status == B_OK)
+		status = store.AddInt32(kStyleName, state.style);
 	for (uint32 i = 0; i < state.apps.size() && status == B_OK; i++) {
 		BMessage inner;
 		status = inner.AddString("name", state.apps[i].name);
@@ -478,6 +494,12 @@ load_state(status_t* statusOut)
 		|| !known_position(position))
 		position = kDefaultPosition;
 	state.position = position;
+
+	int32 style = kStyleR5;
+	if (store.FindInt32(kStyleName, &style) != B_OK
+		|| (style != kStyleR5 && style != kStyleClassic))
+		style = kStyleR5;
+	state.style = style;
 
 	type_code type;
 	int32 count = 0;
@@ -844,6 +866,7 @@ NotificationsView::NotificationsView(NotificationsModule* module)
 	fEnable(NULL),
 	fWidth(NULL),
 	fTimeout(NULL),
+	fStyle(NULL),
 	fPlace(NULL),
 	fApps(NULL),
 	fAdd(NULL),
@@ -879,6 +902,15 @@ NotificationsView::NotificationsView(NotificationsModule* module)
 	maxLabel << kMaximumTimeout;
 	fTimeout->SetLimitLabels(minLabel.String(), maxLabel.String());
 
+	BPopUpMenu* styleMenu = new BPopUpMenu("style");
+	BMessage* r5 = new BMessage(kMsgStyle);
+	r5->AddInt32("style", kStyleR5);
+	styleMenu->AddItem(new BMenuItem(B_TRANSLATE("R5"), r5));
+	BMessage* classic = new BMessage(kMsgStyle);
+	classic->AddInt32("style", kStyleClassic);
+	styleMenu->AddItem(new BMenuItem(B_TRANSLATE("Classic"), classic));
+	fStyle = new BMenuField("style", B_TRANSLATE("Style:"), styleMenu);
+
 	fPlace = new NotificationPlace();
 
 	BBox* general = new BBox("general");
@@ -888,6 +920,11 @@ NotificationsView::NotificationsView(NotificationsModule* module)
 		.SetInsets(B_USE_DEFAULT_SPACING)
 		.Add(fWidth, 0)
 		.Add(fTimeout, 0)
+		.AddGroup(B_HORIZONTAL, 0, 0)
+			.Add(fStyle)
+			.AddGlue()
+			.End()
+		.AddStrut(B_USE_SMALL_SPACING)
 		.AddGroup(B_HORIZONTAL, 0, 0)
 			.Add(fPlace)
 			.AddGlue()
@@ -966,6 +1003,7 @@ NotificationsView::AttachedToWindow()
 	fEnable->SetTarget(this);
 	fWidth->SetTarget(this);
 	fTimeout->SetTarget(this);
+	fStyle->Menu()->SetTargetForItems(this);
 	fPlace->SetHandler(this);
 	fApps->SetTarget(this);
 	fAdd->SetTarget(this);
@@ -987,6 +1025,10 @@ NotificationsView::ApplyState(const NotificationState& state)
 	fTimeout->SetValue(state.timeout);
 	_SetTimeoutLabel(state.timeout);
 	fPlace->SetPosition(state.position);
+	BMenuItem* styleItem = fStyle->Menu()->ItemAt(
+		state.style == kStyleClassic ? 1 : 0);
+	if (styleItem != NULL)
+		styleItem->SetMarked(true);
 	_FillApps(state.apps);
 	_EnableGeneral(state.enabled);
 	fUpdating = false;
@@ -1002,6 +1044,9 @@ NotificationsView::_Read() const
 	state.timeout = fTimeout->Value();
 	state.width = (float)(fWidth->Value() * kWidthStep);
 	state.position = fPlace->Position();
+	BMenuItem* styleItem = fStyle->Menu()->FindMarked();
+	state.style = styleItem != NULL
+		&& fStyle->Menu()->IndexOf(styleItem) == 1 ? kStyleClassic : kStyleR5;
 	for (int32 i = 0; i < fApps->CountItems(); i++) {
 		AppItem* item = dynamic_cast<AppItem*>(fApps->ItemAt(i));
 		if (item == NULL)
@@ -1050,6 +1095,7 @@ NotificationsView::_EnableGeneral(bool enabled)
 {
 	fWidth->SetEnabled(enabled);
 	fTimeout->SetEnabled(enabled);
+	fStyle->SetEnabled(enabled);
 	fPlace->SetEnabled(enabled);
 }
 
@@ -1092,6 +1138,7 @@ NotificationsView::MessageReceived(BMessage* message)
 		case kMsgWidth:
 		case kMsgTimeout:
 		case kMsgPosition:
+		case kMsgStyle:
 			_Edited(true);
 			break;
 		case kMsgSelect:
@@ -1259,6 +1306,7 @@ NotificationsModule::ApplyDefaults(SettingsContext* context)
 	next.timeout = kDefaultTimeout;
 	next.width = kDefaultWidth;
 	next.position = kDefaultPosition;
+	next.style = kStyleR5;
 	status_t status = _Write(next);
 	if (status != B_OK)
 		return status;

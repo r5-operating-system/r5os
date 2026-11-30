@@ -149,6 +149,23 @@ rgb_color	theme_accent_at(int32 index, int32 mode);
 const char*	theme_accent_name(int32 index);
 
 
+// Corner radii of the theme in use (29 Nov 2026, notifications): what a
+// program draws round when it follows the theme, in pixels at the current
+// font size. 0 while the parts of the theme are square (R5, Classic
+// (Haiku)). With the R5 Modern controls, or another look that asks for the
+// R5 style ("Following the controls" in docs/LIBR5.md), at 12 points: a
+// panel 10 (a window without a title, as R5's menus), a card 8 (as BCard
+// and boxes), a control 7 (as buttons and fields). Ask again on
+// B_COLORS_UPDATED or B_THEME_CHANGED.
+enum theme_corner_kind {
+	B_THEME_CORNER_PANEL	= 0,
+	B_THEME_CORNER_CARD		= 1,
+	B_THEME_CORNER_CONTROL	= 2
+};
+
+float		theme_corner_radius(enum theme_corner_kind kind);
+
+
 }	// namespace BAppearanceKit
 
 

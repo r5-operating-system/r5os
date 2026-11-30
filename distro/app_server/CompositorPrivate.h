@@ -466,6 +466,12 @@ struct Compositor::Entry : public BReferenceable {
 		animStart(0),
 		animFrom(0),
 		animFrames(0),
+		animLength(0),
+		animShiftX(0),
+		animShiftY(0),
+		animSlide(false),
+		transition(false),
+		transitionHide(0),
 		hadPixels(false)
 	{
 	}
@@ -521,6 +527,16 @@ struct Compositor::Entry : public BReferenceable {
 	bigtime_t			animStart;
 	float				animFrom;
 	int32				animFrames;
+	// Notifications (29 Nov 2026): the open's length. A window with its
+	// own transition (set_window_transition()) slides from animShift to 0
+	// instead of growing. transition and transitionHide are taken at every
+	// clipping rebuild: the window can be gone when it closes.
+	bigtime_t			animLength;
+	int32				animShiftX;
+	int32				animShiftY;
+	bool				animSlide;
+	bool				transition;
+	bigtime_t			transitionHide;
 
 	// The compose thread's: the window had pixels at the last compose. A
 	// new window's first compose has none and skips its shadow; its first
@@ -575,6 +591,9 @@ struct Compositor::Ghost {
 	float						from;
 	float						visible;
 	int32						frames;
+	// set_window_transition(): its length, and a fade without the shrink
+	bigtime_t					length;
+	bool						slide;
 };
 
 
@@ -652,7 +671,10 @@ struct Compositor::Layer {
 		shadowFlat(false),
 		belowHash(0),
 		animatable(false),
-		visible(-1)
+		visible(-1),
+		animScale(1.0f),
+		shiftX(0),
+		shiftY(0)
 	{
 		imageX = 0;
 		imageY = 0;
@@ -745,6 +767,11 @@ struct Compositor::Layer {
 	// not animating)
 	bool						animatable;
 	float						visible;
+	// this frame's scale at visible 0 (1: none) and the slide's offset
+	// in pixels (set_window_transition())
+	float						animScale;
+	int32						shiftX;
+	int32						shiftY;
 
 	// The round outline (WindowOutline.h); the cut corners are already out
 	// of shape.

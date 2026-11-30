@@ -98,3 +98,15 @@ msgstr ""
 msgctxt "Settings: Notifications"
 msgid "Lower left"
 msgstr ""
+
+msgctxt "Settings: Notifications"
+msgid "Style:"
+msgstr ""
+
+msgctxt "Settings: Notifications"
+msgid "R5"
+msgstr ""
+
+msgctxt "Settings: Notifications"
+msgid "Classic"
+msgstr ""

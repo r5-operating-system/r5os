@@ -1,3 +1,14 @@
+R5 2026.1-dev Build 10081 - Notifications, fresh from the oven
+
+Notifications have a new look. They now arrive on a calm card: dark in dark mode, light in light mode. With frosted glass and animations switched on under Window effects, the card is made of glass, glides in from the edge of the screen and fades away when it's done; otherwise it simply appears as a plain card, as it does in Safe mode. Each one shows the app's icon, a clear title, and how long ago it came in. Important messages get a blue line, errors a red one, and anything that's busy shows a slim progress bar with its percentage.
+
+They follow your theme as well. With R5 the corners are square; switch to R5 Modern and the card and the progress bar round off to match your windows. A light or dark theme, or a new accent colour, shows up on notifications that are already open, straight away.
+
+Prefer the way it was? In Settings, under Notifications, the new Style menu lets you pick Classic, the familiar Haiku look. Everything else works just as before: groups per app that you can fold away or close, clicking a notification to open what it's about, and all the places a notification can appear.
+
+If more than one person uses this computer, notifications now reach whoever is signed in, including messages from the system itself, such as the result of pairing a Bluetooth device. Before, some or all of them could go missing.
+
+
 R5 2026.1-dev Build 10080 - Aomi feels at home
 
 Aomi's downloads now have a window of their own. Watch a file come in, open it when it's done, or find it in its folder. A link to a zip file or a PDF now lands in that window instead of filling the page with gibberish.

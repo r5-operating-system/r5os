@@ -113,6 +113,27 @@ enum {
 	B_WINDOW_EFFECTS_CHANGED	= 'r5we'
 };
 
+// Notifications (29 Nov 2026). How the program's own window shows and
+// hides in the GPU mode with "Animations" on, also without a decorator:
+// on every Show() it moves \a distance pixels from \a edge into its place
+// while it fades in over \a showDuration (ease-out); on Hide() or Quit()
+// it fades out over \a hideDuration where it is. B_SLIDE_NONE only fades.
+// Both durations 0 (the default) give the window back the compositor's
+// own open and close (decorated windows) or none. Nothing moves in the
+// CPU mode or with "Animations" off. Distance 0 to 64, durations 0 to
+// 1 second.
+enum window_slide_edge {
+	B_SLIDE_NONE		= 0,
+	B_SLIDE_FROM_LEFT	= 1,
+	B_SLIDE_FROM_TOP	= 2,
+	B_SLIDE_FROM_RIGHT	= 3,
+	B_SLIDE_FROM_BOTTOM	= 4
+};
+
+status_t	set_window_transition(BWindow* window,
+				enum window_slide_edge edge, float distance,
+				bigtime_t showDuration, bigtime_t hideDuration);
+
 
 }	// namespace BAppearanceKit
 

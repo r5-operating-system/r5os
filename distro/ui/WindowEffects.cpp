@@ -201,4 +201,26 @@ set_window_edge_line(BWindow* window, rgb_color color, float width)
 }
 
 
+status_t
+set_window_transition(BWindow* window, enum window_slide_edge edge,
+	float distance, bigtime_t showDuration, bigtime_t hideDuration)
+{
+	if (window == NULL || edge < B_SLIDE_NONE || edge > B_SLIDE_FROM_BOTTOM
+		|| !(distance >= 0.0f && distance <= 64.0f)
+		|| showDuration < 0 || showDuration > 1000000
+		|| hideDuration < 0 || hideDuration > 1000000) {
+		return B_BAD_VALUE;
+	}
+	BPrivate::AppServerLink link;
+	link.StartMessage(AS_R5_SET_WINDOW_TRANSITION);
+	link.Attach<int32>(_get_object_token_(window));
+	link.Attach<int32>((int32)edge);
+	link.Attach<float>(distance);
+	link.Attach<bigtime_t>(showDuration);
+	link.Attach<bigtime_t>(hideDuration);
+	int32 code;
+	status_t status = link.FlushWithReply(code);
+	return status == B_OK ? code : status;
+}
+
 }	// namespace BAppearanceKit

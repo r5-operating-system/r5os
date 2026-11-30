@@ -48,6 +48,7 @@
 #include <Directory.h>
 #include <Entry.h>
 #include <File.h>
+#include <Font.h>
 #include <FindDirectory.h>
 #include <InterfaceDefs.h>
 #include <InterfacePrivate.h>
@@ -62,6 +63,7 @@
 #include <Window.h>
 #include <driver_settings.h>
 
+#include "R5ModernStyle.h"
 #include "WindowEffects.h"
 
 
@@ -1254,5 +1256,28 @@ remove_theme(const char* name)
 	return B_ENTRY_NOT_FOUND;
 }
 
+
+float
+theme_corner_radius(enum theme_corner_kind kind)
+{
+	if (!r5ui_modern_controls())
+		return 0.0f;
+	float at12;
+	switch (kind) {
+		case B_THEME_CORNER_PANEL:
+			at12 = 10;
+			break;
+		case B_THEME_CORNER_CARD:
+			at12 = 8;
+			break;
+		case B_THEME_CORNER_CONTROL:
+			at12 = 7;
+			break;
+		default:
+			return 0.0f;
+	}
+	float size = be_plain_font != NULL ? be_plain_font->Size() : 12.0f;
+	return roundf(at12 * size / 12.0f);
+}
 
 }	// namespace BAppearanceKit

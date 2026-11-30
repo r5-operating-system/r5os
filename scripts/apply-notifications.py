@@ -16,6 +16,13 @@ COPIES = (
     ("NotificationWindow.h", HAIKU / "src" / "servers" / "notification"),
     ("NotificationWindow.cpp", HAIKU / "src" / "servers" / "notification"),
     ("NotificationServer.cpp", HAIKU / "src" / "servers" / "notification"),
+    # the R5 look (29 Nov 2026)
+    ("NotificationView.h", HAIKU / "src" / "servers" / "notification"),
+    ("NotificationView.cpp", HAIKU / "src" / "servers" / "notification"),
+    ("AppGroupView.h", HAIKU / "src" / "servers" / "notification"),
+    ("AppGroupView.cpp", HAIKU / "src" / "servers" / "notification"),
+    ("NotificationStyle.h", HAIKU / "src" / "servers" / "notification"),
+    ("NotificationStyle.cpp", HAIKU / "src" / "servers" / "notification"),
     ("Jamfile", HAIKU / "src" / "servers" / "notification"),
     ("Notifications.h", HAIKU / "headers" / "private" / "notification"),
 )

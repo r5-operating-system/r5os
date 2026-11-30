@@ -339,7 +339,7 @@ Compositor::_AnimationDamage(bigtime_t now)
 				continue;
 			area.Include(&entry->animArea);
 			bigtime_t took = now - entry->animStart;
-			if (took < kOpenAnimation) {
+			if (took < entry->animLength) {
 				running = true;
 				continue;
 			}
@@ -351,7 +351,7 @@ Compositor::_AnimationDamage(bigtime_t now)
 			Ghost* ghost = fGhosts.ItemAt(i);
 			area.Include(&ghost->area);
 			bigtime_t took = now - ghost->start;
-			if (took < kCloseAnimation) {
+			if (took < ghost->length) {
 				running = true;
 				continue;
 			}
@@ -394,15 +394,21 @@ Compositor::_AnimationFrame(LayerList& layers, bigtime_t now)
 			layer->visible = -1;
 			if (!entry->animOpen)
 				continue;
-			float t = (float)(now - entry->animStart) / kOpenAnimation;
+			float t = (float)(now - entry->animStart) / entry->animLength;
 			layer->visible = entry->animFrom
 				+ (1.0f - entry->animFrom) * ease_out(t);
+			// set_window_transition(): a slide, not a scale
+			layer->animScale = entry->animSlide ? 1.0f : kOpenAnimationScale;
+			layer->shiftX = (int32)roundf(entry->animShiftX
+				* (1.0f - ease_out(t)));
+			layer->shiftY = (int32)roundf(entry->animShiftY
+				* (1.0f - ease_out(t)));
 			entry->animFrames++;
 			fFrameAnimating = true;
 		}
 		for (int32 i = 0; ghosts != NULL && i < fGhosts.CountItems(); i++) {
 			Ghost* ghost = fGhosts.ItemAt(i);
-			float t = (float)(now - ghost->start) / kCloseAnimation;
+			float t = (float)(now - ghost->start) / ghost->length;
 			ghost->visible = ghost->from * (1.0f - ease_out(t));
 			ghost->frames++;
 			Layer* layer = new(std::nothrow) Layer;
@@ -415,6 +421,7 @@ Compositor::_AnimationFrame(LayerList& layers, bigtime_t now)
 			layer->shape = ghost->shape;
 			layer->round = ghost->round;
 			layer->visible = ghost->visible;
+			layer->animScale = ghost->slide ? 1.0f : kOpenAnimationScale;
 			if (layer->buffer.IsSet()) {
 				layer->image.SetTo(layer->buffer->AcquireImage(
 					&layer->imageX, &layer->imageY), true);
@@ -479,8 +486,10 @@ Compositor::_RecordWindowAnimation(const Layer* layer,
 	effect.sourceStride = width;
 	effect.sourceWidth = width;
 	effect.sourceHeight = height;
-	effect.offset = kOpenAnimationScale
-		+ (1.0f - kOpenAnimationScale) * visible;
+	effect.offset = layer->animScale + (1.0f - layer->animScale) * visible;
+	// set_window_transition(): the slide's offset, signed, in pixels
+	effect.sourceX = (uint32)layer->shiftX;
+	effect.sourceY = (uint32)layer->shiftY;
 	effect.amount = (uint32)(visible * 255.0f + 0.5f);
 	if (effect.amount > 255)
 		effect.amount = 255;

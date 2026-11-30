@@ -122,3 +122,18 @@ msgstr "Voorbeeld van meldingen"
 msgctxt "Settings: Notifications"
 msgid "Lower left"
 msgstr "Linksonder"
+
+#, fuzzy
+msgctxt "Settings: Notifications"
+msgid "Style:"
+msgstr "Stijl:"
+
+#, fuzzy
+msgctxt "Settings: Notifications"
+msgid "R5"
+msgstr "R5"
+
+#, fuzzy
+msgctxt "Settings: Notifications"
+msgid "Classic"
+msgstr "Klassiek"

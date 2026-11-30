@@ -552,7 +552,32 @@ DBG(OUT("BApplication::InitData() done\n"));
 port_id
 BApplication::_GetPort(const char* signature)
 {
-	return BLaunchRoster().GetPort(signature, NULL);
+	port_id port = BLaunchRoster().GetPort(signature, NULL);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// More than one person (docs/MULTIUSER.md): a person's copy of a program
+	// that also runs as a system job (notification_server) was given that
+	// job's port, which the uid 0 team owns. Both teams then read the same
+	// port, and each message went to one of them by chance (QEMU, 29 Nov
+	// 2026: half of a person's notifications showed in the uid 0 window).
+	// The launch_daemon hands a job its port before the job runs, so the
+	// port is taken only when this team or a team of the same uid owns it;
+	// otherwise the looper creates its own.
+	if (port >= 0) {
+		port_info portInfo;
+		team_info ownTeam;
+		team_info portTeam;
+		if (get_port_info(port, &portInfo) == B_OK
+			&& get_team_info(B_CURRENT_TEAM, &ownTeam) == B_OK
+			&& portInfo.team != ownTeam.team
+			&& get_team_info(portInfo.team, &portTeam) == B_OK
+			&& portTeam.uid != ownTeam.uid) {
+			return -1;
+		}
+	}
+// SPDX-SnippetEnd
+	return port;
 }
 
 
