@@ -9,6 +9,44 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-11-30 - Display: extended desktop over the panel and HDMI on Display Core (opt-in)
+
+- Problem: with Display Core (stick 73) both screens showed the same boot frame buffer. app_server knew one screen.
+- Change:
+  - The layers above the accelerant of #4712 are taken unchanged:
+    - app_server: `HWInterface`, `AccelerantHWInterface`, `R5OutputHWInterface`, `ScreenManager`, `VirtualScreen`, `Desktop`, `ServerApp`, `CompositorVulkan`;
+    - input_server: the pointer moves over the whole desktop;
+    - the Settings Display page;
+    - `r5_display_outputs.h` and `r5_monitor_key.h`.
+  - #4712's hand-written DCN code is not taken.
+  - The accelerant side of `r5_display_outputs.h` is new, on `libr5display` (`r5_display_core.cpp`):
+    - every connector except the main screen's (the panel) is an output;
+    - it gets its own linear VRAM buffer and its modes from the EDID;
+    - one commit shows every shown screen;
+    - off is a commit without that output;
+    - a hot-plug poll reads the HPD pin every 500 ms and detects again only on a change.
+  - `libr5display` gets two calls at the end: `r5_display_edid_modes()` and `r5_display_hpd()`. The AMD engine's `hpd` is `dc_link_get_hpd_state()`.
+  - Opt-in: `display_core true` and `multi_screen true`. `plant-display-core-stick.sh --multi-screen` adds the second one.
+- Tested, PC box (`BOX_EXTENDED=1`, `BOX_NO_DMUB=1 BOX_EDP_AUX_EDID=1`, also after the #4731 review round):
+  - The boot commit, then HDMI on its own buffer: 881 writes, no link training and no stream change. Display Core only changes the HDMI plane, so the panel does not flash.
+  - Then HDMI off: only link 1 goes off.
+  - The HDMI EDID gives 5 modes. The HPD pins read 1, 1, 0, 0.
+- Tested, QEMU/KVM, private image copy:
+  - Without settings: the desktop is drawn on one screen.
+  - With `multi_screen true` and `multi_screen_test_output 1280x720`:
+    - app_server logged `desktop 2560x800, back buffer 2560x800: No error`;
+    - the test screen's picture shows the pointer cut at the seam;
+    - `hey` moved a StyledEdit window to 700..1400 and 1200..1700.
+- Mistake: one QEMU run used an image another session had just built in the shared tree, without this code. It is not counted. Test images are now copied while the build lock is still held.
+- Not proven:
+  - the 5625U (no stick yet);
+  - the Display page with two screens in QEMU (the run that would show it used the wrong image);
+  - DP over USB-C (no screen or adapter).
+- Limits:
+  - The panel keeps its native mode.
+  - VRAM for output buffers is not given back until the next start.
+  - Comments that say "step 4" or "round 10/11" refer to #4712.
+
 ## 2026-11-30 - Display Core: review round on #4731 (Grok review)
 
 - **Problem:** Grok's review of #4731 listed ten findings. Each was checked against the code and against Linux 7.2.11.
