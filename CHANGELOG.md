@@ -9,6 +9,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-11-30 - Display Core: review round on #4731 (Grok review)
+
+- **Problem:** Grok's review of #4731 listed ten findings. Each was checked against the code and against Linux 7.2.11.
+- **Changed:**
+  - DPCD reads and writes over Display Core's AUX engine retry a DEFER reply (500 us, up to 7 times), like the I2C-over-AUX path. Before, one DEFER failed the whole transfer.
+  - `dm_helpers_init_panel_settings` now matches Linux: panel power-sequence extras from the panel patch, DSC allowed on eDP. PSR and Replay stay off only while the DMUB service is not running, because the DMUB firmware runs them.
+  - EDID audio without a speaker block gets `DEFAULT_SPEAKER_LOCATION`, as in Linux.
+  - The display-core report writes DMCUB code windows 0 and 1 (base, top, offset) at start. The next stick shows where the PSP put the DMCUB code.
+  - `docs/DISPLAY-CORE.md`: the DMCUB is loaded by the PSP (the old text said it was not); the GART window is not passed yet; the next-steps list is updated.
+- **Not taken:**
+  - Grok called finding 1 proven: DMUB starts against an empty code window. It was found by reading code, not measured. In Linux the PSP programs CW0 and CW1 itself and the driver does not copy the code, which R5 does too. Whether R5's CW0 holds the code was never read on the 5625U, so this stays open both ways. That is the reason for the new report lines.
+  - `qs_bit` stays 0: Linux does not set it from the EDID either.
+  - Passing the GART window needs a kernel field. It is listed as a next step; nothing uses the GART today.
+- **Tested:**
+  - The PC box (`BOX_EDP_AUX_EDID=1`, with and without `BOX_NO_DMUB=1`): commit of both screens, the same register writes as before.
+  - Jam with `build-locked.sh`.
+  - Not on the 5625U; the DMUB stays off by default.
+
 ## 2026-11-30 - Licences and GFX9 contract for Display Core (#4731)
 
 - `THIRD_PARTY_NOTICES.md` gets "AMD Display Core (libr5display_amd.so)". All 192 built files are MIT, copyright Advanced Micro Devices, Inc. 2012–2026; 187 carry the permission text, 5 the SPDX tag. The compile-time headers (drm_dp.h, drm_dsc.h, drm_hdcp.h, hdmi.h, atom-types.h) are listed with their own notices. No GPL file is built.

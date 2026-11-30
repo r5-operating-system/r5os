@@ -99,7 +99,7 @@ make -C distro/display/amd/host                    # in WSL
 - **Memory layout:**
   - GART page table: written as `1` in the box, `0x82fc00001` by Linux.
     - Cause: Display Core does not take the page table from the caller on DCN 2.1. It reads the GPU's own MMHUB `VM_CONTEXT0_PAGE_TABLE_BASE_ADDR` (`mmhub_update_page_table_config()`, `dcn21_hwseq.c`), which the box's data does not hold.
-    - On R5 this will be R5's own GART, set up by R5's GPU start. So the engine must also pass R5's real GART window (`0xf3f0000000`-`0xf3ffffffff` on the 5625U), not Linux's.
+    - On R5 this is R5's own GART, set up by R5's GPU start. The accelerant does **not** pass that window yet: start, end and page-table base are 0, and Display Core takes only the base from MMHUB. Nothing uses the GART today (scanout from VRAM, DMUB off). Before any scanout or DMUB fetch through the GART, the kernel must publish R5's window (`0xf3f0000000`-`0xf3ffffffff` on the 5625U) and the accelerant must pass it.
   - DMUB windows: the box places them itself.
 - **Status bits:** the end state of Linux includes hardware status bits that the box's model does not set.
 
@@ -117,10 +117,12 @@ make -C distro/display/amd/host                    # in WSL
 
 **What it does:** every connected screen gets its EDID's preferred mode and shows that frame buffer. In the first test both screens are 1920x1080.
 
-**No DMCUB yet:**
-- R5's PSP start does not load the DMCUB code, and changing that order touches the GFX9 contract in `AGENTS.md`.
-- So the engine runs without DMUB, and Display Core sends the VBIOS steps to the interpreter instead: tables 76 (DIG1TransmitterControl), 12 (SetPixelClock) and 4 (DIGxEncoderControl).
-- The box tests this path too (`BOX_NO_DMUB=1`). Without DMUB there is no PSR and no ABM on the panel.
+**DMUB off in the engine:**
+- R5's PSP start loads the DMCUB on the 5625U (`docs/GRAPHICS.md`; stick 72: PSP status 0, firmware 0x0101002b). The PSP programs code windows 0 and 1 itself, so the engine does not copy the code (`load_inst_const` false, as on Linux).
+- With the DMUB service on (`display_core_dmub true`), stick 72 hit a DMCUB error during the commit. Not understood yet. Grok's review of #4731 suspects that window 0 does not hold the code. Nobody has read it on the 5625U, so that is not proven either way. The report now writes CW0 and CW1 (base, top, offset) at start, to compare with Linux (`0x8_2fb00000`) and the kernel's staging address in the syslog.
+- So by default the engine runs without DMUB. Display Core sends the VBIOS steps to the interpreter instead: tables 76 (DIG1TransmitterControl), 12 (SetPixelClock) and 4 (DIGxEncoderControl).
+- The box tests this path too (`BOX_NO_DMUB=1`). Without DMUB there is no PSR, Replay or ABM on the panel; `dm_helpers_init_panel_settings` turns PSR and Replay off only in that case. Otherwise it matches Linux.
+- The box answers the DMUB mailbox at once, so it cannot show a DMCUB that never starts.
 
 **No GART for scanout:** the frame buffer is in VRAM, reached through the system aperture as the firmware does. So `gpu_vm_support` is off. Linux turns it on and adds host VM to the bandwidth model.
 
@@ -174,8 +176,11 @@ The owner saw the picture on both. Still open:
 
 ## Next steps
 
-1. **The SMU clock table:** kernel call, Display Core's `get_dpm_clock_table`. The box then compares bandwidth values with Linux one-to-one.
-2. **Done 30 Nov:** the engine is in the `radeon_hd` accelerant, opt-in (above). The jam built `libr5display.so`, `libr5display_amd.so` (2.3 MB; only C library symbols left open) and the accelerant, and all three are in `haiku.hpkg`. The DMCUB through the PSP is a later step, under the GFX9 contract.
-3. **Done 30 Nov, QEMU (KVM, private image copy):** boots to the first-start window, no panic. QEMU has no AMD display, so the new code does not run there.
-4. **One stick boot on the 5625U**, with `display_core true`. It must show the desktop on HDMI, the panel still on, and the register trace saved, so it can be compared with the box.
-5. When it works: `THIRD_PARTY_NOTICES.md`, the default for the 5625U, and `R5Display.h` into `docs/LIBR5.md` after the Intel design.
+1. **The DMCUB error** with `display_core_dmub true`: read the CW0/CW1 lines from the next stick report first, then compare with Linux.
+2. **The SMU clock table:** kernel call, Display Core's `get_dpm_clock_table`, and the watermark ranges to the SMU. The box then compares bandwidth values with Linux one-to-one.
+3. **Extended desktop** in app_server (now both screens mirror the boot frame buffer), reusing the upper layers of #4712.
+4. **The black flash** at start (seamless boot refused for this panel), issue #4732.
+5. **The GART window** passed to the engine, before any scanout or DMUB fetch through it.
+6. **Default on** for the 5625U, then `R5Display.h` into `docs/LIBR5.md` after the Intel design.
+
+Done 30 Nov: the engine in the `radeon_hd` accelerant (opt-in); QEMU boot without an AMD display (no panic); sticks 71 to 73 on the 5625U (stick 73: picture on the panel and on HDMI); the notices in `THIRD_PARTY_NOTICES.md`.

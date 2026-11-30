@@ -397,6 +397,23 @@ r5_display_core_start()
 		", used by the engine: %s", info.dmub_psp_loaded, info.dmub_fw_version,
 		info.dmub_psp_status, info.dmub_window_bytes, info.dmub_window_mc,
 		sUseDmub ? "yes" : "no (display_core_dmub false)");
+	// Where the PSP put the DMCUB code: it programs code windows 0 and 1
+	// itself (Linux skips its own copy then, amdgpu_dm.c). On Linux CW0 is
+	// 0x8_2fb00000 and CW1 follows it. These lines show whether R5's PSP
+	// pass did the same, before anything else touches the DMCUB. Byte
+	// offsets from Linux 7.2.11's state of this GPU.
+	{
+		static const struct { const char* name; uint32 offset; } kCw[] = {
+			{ "cw0 base", 0x19c3c }, { "cw0 top", 0x19c5c },
+			{ "cw0 offset", 0x19c7c }, { "cw0 offset high", 0x19c80 },
+			{ "cw1 base", 0x19c40 }, { "cw1 top", 0x19c60 },
+			{ "cw1 offset", 0x19c84 }, { "cw1 offset high", 0x19c88 },
+		};
+		for (size_t i = 0; i < sizeof(kCw) / sizeof(kCw[0]); i++) {
+			report("dmcub: %s 0x%08" B_PRIx32, kCw[i].name,
+				Read32(OUT, kCw[i].offset));
+		}
+	}
 	// Stick 72: with the DMUB service on, a firmware command failed during
 	// the commit ("DMCUB error"); stick 71, without it, brought the HDMI
 	// link up. Until that error is understood the engine runs without DMUB

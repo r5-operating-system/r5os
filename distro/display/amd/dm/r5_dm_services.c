@@ -420,6 +420,50 @@ dm_helpers_execute_fused_io(struct dc_context *ctx, struct dc_link *link,
 
 /* --- DisplayPort and I2C, through Display Core's own engines ------------ */
 
+/* Native AUX for DPCD, at most 16 bytes per request. A DEFER reply is
+ * retried after 500 us, up to 7 times, like the I2C path above. */
+static bool
+aux_dpcd(const struct dc_link *link, bool write, uint32_t address,
+	uint8_t *data, uint32_t size)
+{
+	uint32_t done = 0;
+	while (done < size) {
+		uint32_t chunk = size - done;
+		if (chunk > DEFAULT_AUX_MAX_DATA_SIZE)
+			chunk = DEFAULT_AUX_MAX_DATA_SIZE;
+		bool ok = false;
+		for (int retry = 0; retry < 7 && !ok; retry++) {
+			uint8_t reply = 0;
+			struct aux_payload payload = {0};
+			payload.write = write;
+			payload.address = address + done;
+			payload.length = chunk;
+			payload.data = data + done;
+			payload.reply = &reply;
+			enum aux_return_code_type result;
+			int n = dc_link_aux_transfer_raw(link->ddc, &payload, &result);
+			if (n >= 0 && reply == AUX_TRANSACTION_REPLY_AUX_ACK) {
+				if (write) {
+					done += chunk;
+					ok = true;
+				} else if (n > 0) {
+					done += (uint32_t)n;
+					ok = true;
+				}
+				if (ok)
+					break;
+			} else if (reply != AUX_TRANSACTION_REPLY_AUX_DEFER) {
+				return false;
+			}
+			udelay(500);
+		}
+		if (!ok)
+			return false;
+	}
+	return true;
+}
+
+
 bool
 dm_helpers_dp_read_dpcd(struct dc_context *ctx, const struct dc_link *link,
 	uint32_t address, uint8_t *data, uint32_t size)
@@ -429,24 +473,7 @@ dm_helpers_dp_read_dpcd(struct dc_context *ctx, const struct dc_link *link,
 		return amd->host.dp_aux(amd->host.cookie, link->link_index, 0,
 			address, data, size) == (int)size;
 	}
-	uint32_t done = 0;
-	while (done < size) {
-		uint32_t chunk = size - done;
-		if (chunk > DEFAULT_AUX_MAX_DATA_SIZE)
-			chunk = DEFAULT_AUX_MAX_DATA_SIZE;
-		uint8_t reply = 0;
-		struct aux_payload payload = {0};
-		payload.address = address + done;
-		payload.length = chunk;
-		payload.data = data + done;
-		payload.reply = &reply;
-		enum aux_return_code_type result;
-		int n = dc_link_aux_transfer_raw(link->ddc, &payload, &result);
-		if (n <= 0 || reply != AUX_TRANSACTION_REPLY_AUX_ACK)
-			return false;
-		done += (uint32_t)n;
-	}
-	return true;
+	return aux_dpcd(link, false, address, data, size);
 }
 
 
@@ -459,25 +486,7 @@ dm_helpers_dp_write_dpcd(struct dc_context *ctx, const struct dc_link *link,
 		return amd->host.dp_aux(amd->host.cookie, link->link_index,
 			R5_DISPLAY_AUX_WRITE, address, (uint8_t *)data, size) == (int)size;
 	}
-	uint32_t done = 0;
-	while (done < size) {
-		uint32_t chunk = size - done;
-		if (chunk > DEFAULT_AUX_MAX_DATA_SIZE)
-			chunk = DEFAULT_AUX_MAX_DATA_SIZE;
-		uint8_t reply = 0;
-		struct aux_payload payload = {0};
-		payload.write = true;
-		payload.address = address + done;
-		payload.length = chunk;
-		payload.data = (uint8_t *)data + done;
-		payload.reply = &reply;
-		enum aux_return_code_type result;
-		int n = dc_link_aux_transfer_raw(link->ddc, &payload, &result);
-		if (n < 0 || reply != AUX_TRANSACTION_REPLY_AUX_ACK)
-			return false;
-		done += chunk;
-	}
-	return true;
+	return aux_dpcd(link, true, address, (uint8_t *)data, size);
 }
 
 
@@ -675,6 +684,10 @@ r5_parse_cta(const uint8_t *block, struct dc_edid_caps *caps)
 		}
 		i += 1 + len;
 	}
+	/* As amdgpu_dm: audio without a speaker block means front left and
+	 * right (DEFAULT_SPEAKER_LOCATION). */
+	if (caps->audio_mode_count != 0 && caps->speaker_flags == 0)
+		caps->speaker_flags = DEFAULT_SPEAKER_LOCATION;
 }
 
 
@@ -853,11 +866,28 @@ void
 dm_helpers_init_panel_settings(struct dc_context *ctx,
 	struct dc_panel_config *config, struct dc_sink *sink)
 {
-	(void)ctx; (void)sink;
-	/* Display Core's defaults, as amdgpu_dm sets them */
-	config->psr.disable_psr = true;
-	config->psr.disallow_psrsu = true;
-	config->psr.disallow_replay = true;
+	/* As amdgpu_dm_helpers.c: panel power-sequence extras from the
+	 * panel patch, DSC allowed on eDP. */
+	config->pps.extra_t3_ms = sink->edid_caps.panel_patch.extra_t3_ms;
+	config->pps.extra_t7_ms = sink->edid_caps.panel_patch.extra_t7_ms;
+	config->pps.extra_delay_backlight_off
+		= sink->edid_caps.panel_patch.extra_delay_backlight_off;
+	config->pps.extra_post_t7_ms = 0;
+	config->pps.extra_pre_t11_ms = 0;
+	config->pps.extra_t12_ms = sink->edid_caps.panel_patch.extra_t12_ms;
+	config->pps.extra_post_OUI_ms = 0;
+	config->dsc.disable_dsc_edp = false;
+	config->dsc.force_dsc_edp_policy = 0;
+
+	/* R5 difference: PSR and Replay are run by the DMUB firmware. Without a
+	 * running DMUB service (display_core_dmub false, disable_dmcu true)
+	 * there is nothing to run them, so they stay off. */
+	struct r5_amd *amd = r5_amd_from_ctx(ctx);
+	if (amd->dmub == NULL) {
+		config->psr.disable_psr = true;
+		config->psr.disallow_psrsu = true;
+		config->psr.disallow_replay = true;
+	}
 }
 
 
