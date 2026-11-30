@@ -731,6 +731,126 @@ if [ "$1" = dcn11 ] || { [ -z "$1" ] && [ -f "$file" ] \
 	exit 0
 fi
 
+# Display round 12 stick plan (docs/DISPLAY-DCN.md, round 12). HDMI monitor
+# on HDMI-A-1 at every start. Boot 0 runs with defaults (DMU open, step 1).
+# "boot-next dcn12" saves boot 0 and then runs 4 opt-in boots, each one
+# question about the plane; every boot leaves its answer in the report
+# (radeon_hd_dcn_report), also when it hangs:
+#   boot 1: R5's buffer, the Linux-equal setup (AGP off, FLIP_CONTROL2,
+#           underflow clear): frame = works, magenta = no pixels, squares =
+#           black pixels
+#   boot 2: the plane fetches the panel's own frame buffer (mirror): the
+#           panel's picture on HDMI = the pipe works, R5's buffer is wrong
+#   boot 3: R5's buffer without the DCHVM init: frame = the HOSTVM init
+#           without an rIOMMU was the cause
+#   boot 4: multi_screen: the desktop with the same setup
+# Then the settings file is removed. Saved in ~/dcn12/boot<n>.txt.
+if [ "$1" = dcn12 ] || { [ -z "$1" ] && [ -f "$file" ] \
+		&& grep -q '^dcn_r12_boot' "$file"; }; then
+	d10=$home/dcn12
+	mkdir -p "$d10" "$(dirname "$file")"
+	if [ "$1" = dcn12 ]; then
+		cur=0
+		next=1
+	else
+		cur=$(sed -n 's/^dcn_r12_boot[[:space:]]*\([1234]\).*/\1/p' \
+			"$file" | head -n 1)
+		case $cur in
+		1) next=2 ;;
+		2) next=3 ;;
+		3) next=4 ;;
+		4) next=done ;;
+		*)
+			echo "FAIL dcn12: unknown boot '$cur' in $file"
+			exit 1
+			;;
+		esac
+	fi
+	grep -E 'R5 dcn bisect|radeon_hd: dcn|CONFIG_MEMSIZE|last start step|GFX9 scratch|PSP first-pass|PSP green_sardine_dmcub|PSP DMUB|app_server: (multi_screen|screen)|last report' \
+		"${R5_SYSLOG:-/var/log/syslog}" > "$d10/boot$cur.txt" 2>/dev/null
+	# The boot test's report (written at every line, survives a hang),
+	# next to the crash marker: system settings, else user settings.
+	for rdir in "${sysfile%/kernel/drivers/radeon_hd}" \
+			"${file%/kernel/drivers/radeon_hd}"; do
+		for rf in "$rdir/radeon_hd_dcn_report" \
+				"$rdir/radeon_hd_dcn_report.prev"; do
+			if [ -f "$rf" ]; then
+				echo "--- $rf" >> "$d10/boot$cur.txt"
+				cat "$rf" >> "$d10/boot$cur.txt"
+			fi
+		done
+	done
+	echo "boot-next: saved $(wc -l < "$d10/boot$cur.txt") lines in" \
+		"$d10/boot$cur.txt"
+	rm -f "$file"
+	label=
+	case $next in
+	1)
+		label="the plane in R5's buffer (Linux-equal setup)"
+		{
+			echo "dcn_hdmi_modeset true"
+			echo "dcn_hdmi_plane true"
+			echo "dcn_r12_boot 1"
+		} > "$file"
+		;;
+	2)
+		label="the plane fetches the panel's frame buffer (mirror)"
+		{
+			echo "dcn_hdmi_modeset true"
+			echo "dcn_hdmi_plane true"
+			echo "dcn_plane_mirror_panel true"
+			echo "dcn_r12_boot 2"
+		} > "$file"
+		;;
+	3)
+		label="the plane in R5's buffer without the DCHVM init"
+		{
+			echo "dcn_hdmi_modeset true"
+			echo "dcn_hdmi_plane true"
+			echo "dcn_dchvm false"
+			echo "dcn_r12_boot 3"
+		} > "$file"
+		;;
+	4)
+		label="multi_screen: the desktop on HDMI"
+		{
+			echo "multi_screen true"
+			echo "dcn_r12_boot 4"
+		} > "$file"
+		;;
+	done)
+		if [ -f "$file" ]; then
+			echo "FAIL dcn12: $file is still there"
+			exit 1
+		fi
+		;;
+	esac
+	echo "$next" > "$d10/next"
+	if [ -n "$label" ]; then
+		echo "boot-next: next boot is dcn12 boot $next ($label)"
+	else
+		echo "boot-next: dcn12 done, settings file removed"
+	fi
+	echo "boot-next: settings file $file"
+	if [ "${BOOT_NEXT_YES:-1}" = 0 ] || [ "$next" = done ]; then
+		echo PASS
+		exit 0
+	fi
+	printf 'boot-next: restart? [y] '
+	read ans
+	if [ "$ans" != y ]; then
+		echo "FAIL not restarted (the settings are written)"
+		exit 1
+	fi
+	echo PASS
+	sync
+	if ! shutdown -r; then
+		echo "FAIL shutdown -r did not start"
+		exit 1
+	fi
+	exit 0
+fi
+
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT

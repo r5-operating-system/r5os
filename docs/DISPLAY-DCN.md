@@ -598,6 +598,45 @@ The DisplayPort branch (PR #4718) is merged into this branch. It stays off by de
 - Not run on the 5625U. The boot-1 test reads the CRC units for the first time; if the CRCs are not usable it says so and leaves the plane on.
 - That a magenta background shows when the plane gives no pixels follows from how MPCC blends; it is not proven on this hardware. The CRC result does not depend on it.
 
+## Round 12: a desk round on stick 67 (30 Nov 2026)
+
+Stick 67 (`generated/boot-5625u-67`, 7 boots). No new Linux trace; the whole path was gone through on paper against the trace and the stick's own read-backs.
+
+### What stick 67 really showed
+
+- **Only the boot test hung.** The step lists a start prints ("last start step") are the history of the start before it, not a failure; only one start reports `did not finish`, the boot test (boot at line 3005, reported at 6955). The app_server starts with the cable in at boot, the unplug and plug in, and the plug in on the desktop all reached `settle-head ... marker cleared` and sign-in.
+- **The boot test ran to its end, then the machine hung within 10 s.** The owner saw squares, magenta, black, squares: the test's own sequence up to `PLANE BLACK`, which comes after steps 16 to 18. The marker said `armed settle-head`, so the start had returned. The step log's appends 16 to 18 and the syslog tail were lost with the power-off; the marker, rewritten whole and fsynced, survived.
+- **The verdict: black pixels, not "no pixels".** Black after magenta means the MPC tree shows the plane's pixels and they are black; the magenta background did not show.
+- **"DPG still on at head on" (`dpg 0x00661000`) is off:** `DPG_EN` is bit 0. The other bits are the squares' mode and size, left in the register.
+- **Every wait in the plane start has a bound** (DMUB, SMU, DPG double buffer, pipe power, DCHVM, blank). The hang was not a loop in R5's code.
+
+### Linux's register state against R5's
+
+Every pipe 1/2, MPC, CM, DSCL, FMT and DCHUBBUB register Linux wrote over the whole trace (to 92.7 s) ends at the value the replay leaves, with these exceptions:
+- written at Linux's dc init, outside the window: the system context (10a mirrors it); `DCN_VM_AGP_BOT/TOP/BASE` (Linux `0xffffff/0/0`, AGP off; R5 wrote `0/0/0`, a 16 MiB window at address 0); `HUBPREQ1/2_DCSURF_FLIP_CONTROL2` 0; `ODM1_OPTC_INPUT_GLOBAL_CONTROL` underflow clear. R5 now writes them as Linux.
+- VMID 0: R5 mirrors its own GART (deliberate).
+
+Linux's own read-backs after its flip (`FLIP_CONTROL 0x04100000`, `EARLIEST_INUSE 0xf41f000000`) are the state R5 reaches; Linux never reads `INUSE`, so `INUSE 0` is no evidence. What does differ is outside the DCN registers: Linux had the IOMMU running (`DCHVM_RIOMMU_CTRL0 3`, AMD-Vi), R5 has none. Whether the plane fetches the right memory at all cannot be decided on paper, so stick 68 measures it.
+
+### What changed
+
+- The boot test's **report** (`radeon_hd_dcn_report` next to the marker): every result line is written into it, the whole file rewritten and fsynced at each line (the way the marker survived). The next start prints it (`last report:`) and keeps it as `.prev`; `boot-next` and `read-stick-logs.py` copy it. The last 1 KiB is kept for the test's own lines, so the comparison can never push the verdict out.
+- A plane that **fails the test is blanked** (`hubp2_set_blank()`: `HUBP_BLANK_EN` and `HUBP_TTU_DISABLE`, then up to 100 ms for no outstanding requests) before the squares go back on; the boot test no longer touches the panel's DPP 0.
+- **Linux-equal setup:** AGP off, `FLIP_CONTROL2` 0, ODM1 underflow clear.
+- **Two switches for the hypotheses:** `dcn_plane_mirror_panel true` (the plane fetches the panel's own frame buffer, HUBP0's surface, when it has the same format) and `dcn_dchvm false` (no HOSTVM init).
+- `dcn21_log_plane()` reads pipe 0 (the panel's) as the reference.
+
+### Stick 68 (`boot-next dcn12`)
+
+| Boot | Question | Picture: works | Picture: fails |
+|---|---|---|---|
+| 1 | does the Linux-equal setup fix R5's buffer? | the R5 test frame | squares again (black) or magenta (no pixels) |
+| 2 | is the pipe fine and R5's buffer the problem? | the panel's picture on HDMI | squares again |
+| 3 | does the DCHVM init without an rIOMMU stop the fetch? | the R5 test frame | squares again |
+| 4 | the desktop with the same setup | the desktop on HDMI | black HDMI screen |
+
+Every boot leaves `boot test: result ...` in the report, also when it hangs. When the CRC gives no usable values (`UNKNOWN`), the plane stays on as it is, as in round 11, and the owner's picture is the answer.
+
 ## DisplayPort over USB-C
 
 Status 29 Nov 2026: written, opt-in, not run on the 5625U. Branch `claude/displayport-usbc`, stacked on the HDMI branch (PR #4712).

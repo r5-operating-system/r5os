@@ -110,6 +110,11 @@ void dcn_unlock();
 // Round 11: arm the "settle-head" marker again (after a marker of the DP
 // watch replaced it).
 void dcn_settle_rearm();
+// Round 12: the boot test's report, kept across a hang (the whole file is
+// rewritten and fsynced at every line; the next start prints it).
+void dcn_report_reset();
+void dcn_report(const char* format, ...)
+	__attribute__((format(printf, 1, 2)));
 
 // A failed step switches DCN off for the rest of this boot.
 void dcn_switch_off(const char* why);

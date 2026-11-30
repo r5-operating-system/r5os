@@ -1087,6 +1087,14 @@ dcn21_hubbub_init_dchub()
 	dcn21_write(DCN21_DCN_VM_FB_LOCATION_BASE, fbBase);
 	dcn21_write(DCN21_DCN_VM_FB_LOCATION_TOP, fbTop);
 	dcn21_write(DCN21_DCN_VM_FB_OFFSET, fbOffset);
+	// Round 12: an empty GC AGP window (top at or below bottom; R5's GC has
+	// 0/0/0) is written as Linux writes AGP off (trace 71.111355: bot
+	// 0xffffff, top 0, base 0). 0/0 would be a 16 MiB window at address 0.
+	if (agpTop <= agpBot) {
+		agpBot = 0xffffff;
+		agpTop = 0;
+		agpBase = 0;
+	}
 	dcn21_write(DCN21_DCN_VM_AGP_BOT, agpBot);
 	dcn21_write(DCN21_DCN_VM_AGP_TOP, agpTop);
 	dcn21_write(DCN21_DCN_VM_AGP_BASE, agpBase);
@@ -1110,10 +1118,15 @@ dcn21_hubbub_init_dchub()
 
 	// dcn21_dchvm_init(): HOSTVM_INIT_REQ, poll RIOMMU_ACTIVE 100 x 5 us,
 	// then POWERSTATUS, PREFETCH_REQ, clock gating on, poll PREFETCH_DONE.
-	uint32 ctrl0 = Read32(OUT, DCN21_DCHVM_CTRL0_BYTES);
-	Write32(OUT, DCN21_DCHVM_CTRL0_BYTES, ctrl0 | DCN21_HOSTVM_INIT_REQ);
+	// Round 12: "dcn_dchvm false" leaves it out (boot-next dcn12 boot 3:
+	// does the HOSTVM init without an rIOMMU stall the HUBP fetch?).
+	bool dchvm = dcn_setting("dcn_dchvm", true);
+	if (dchvm) {
+		uint32 ctrl0 = Read32(OUT, DCN21_DCHVM_CTRL0_BYTES);
+		Write32(OUT, DCN21_DCHVM_CTRL0_BYTES, ctrl0 | DCN21_HOSTVM_INIT_REQ);
+	}
 	bool active = false;
-	for (int i = 0; i < 100 && !active; i++) {
+	for (int i = 0; dchvm && i < 100 && !active; i++) {
 		active = (Read32(OUT, DCN21_DCHVM_RIOMMU_STAT0_BYTES)
 			& DCN21_RIOMMU_ACTIVE) != 0;
 		if (!active)
@@ -1145,6 +1158,10 @@ dcn21_hubbub_init_dchub()
 		dcn21_read(DCN21_DCN_VM_FB_OFFSET), agpBot, agpTop, agpBase, startHi,
 		startLo, endHi, endLo, baseHi, baseLo | 1,
 		active ? "active" : "NOT ACTIVE", prefetched ? "done" : "NOT DONE");
+	dcn_report("dchub: agp 0x%" B_PRIx32 "/0x%" B_PRIx32 "/0x%" B_PRIx32
+		", dchvm init %s, riommu %s, dchvm ctrl0 0x%" B_PRIx32, agpBot, agpTop,
+		agpBase, dchvm ? "done" : "LEFT OUT (dcn_dchvm false)",
+		active ? "active" : "not active", Read32(OUT, DCN21_DCHVM_CTRL0_BYTES));
 }
 
 
@@ -1155,23 +1172,34 @@ dcn21_hubbub_init_dchub()
 // error; the OTG pipe update status; OPP pipe clock. Underflow is cleared
 // once and read again two frames later.
 static void
-dcn21_log_plane(const char* stage)
+dcn21_log_plane(const char* stage, bool report = false)
 {
-	for (uint32 p = 0; p < 2; p++) {
-		uint32 h = p * DCN21_HUBP_PIPE_BYTES;
-		uint32 m = p * DCN21_MPCC_PIPE_BYTES;
+	// Round 12: pipe 0 too, the panel's (it shows a picture), as the
+	// reference for every value of pipes 1 and 2. Reads only.
+	for (uint32 pipe = 0; pipe <= 2; pipe++) {
+		uint32 h = (pipe - 1) * DCN21_HUBP_PIPE_BYTES;
+		uint32 m = (pipe - 1) * DCN21_MPCC_PIPE_BYTES;
+		uint32 cntl = Read32(OUT, DCN21_HUBP1_DCHUBP_CNTL_BYTES + h);
+		uint32 flip = Read32(OUT, DCN21_HUBPREQ1_FLIP_CONTROL_BYTES + h);
+		uint32 inuseHi = Read32(OUT, DCN21_HUBPREQ1_INUSE_HIGH_BYTES + h);
+		uint32 inuse = Read32(OUT, DCN21_HUBPREQ1_INUSE_BYTES + h);
+		uint32 earliestHi = Read32(OUT, DCN21_HUBPREQ1_EARLIEST_HIGH_BYTES + h);
+		uint32 earliest = Read32(OUT, DCN21_HUBPREQ1_EARLIEST_BYTES + h);
+		uint32 readline = Read32(OUT, DCN21_HUBPRET1_READ_LINE_STATUS_BYTES + h);
+		uint32 mpcc = Read32(OUT, DCN21_MPCC1_STATUS_BYTES + m);
 		HEADLOG("plane %s: hubp%" B_PRIu32 " cntl 0x%08" B_PRIx32 " flip 0x%08"
 			B_PRIx32 " inuse 0x%" B_PRIx32 "%08" B_PRIx32 " earliest 0x%" B_PRIx32
 			"%08" B_PRIx32 " readline 0x%08" B_PRIx32 " mpcc%" B_PRIu32
-			" status 0x%08" B_PRIx32 "\n", stage, p + 1,
-			Read32(OUT, DCN21_HUBP1_DCHUBP_CNTL_BYTES + h),
-			Read32(OUT, DCN21_HUBPREQ1_FLIP_CONTROL_BYTES + h),
-			Read32(OUT, DCN21_HUBPREQ1_INUSE_HIGH_BYTES + h),
-			Read32(OUT, DCN21_HUBPREQ1_INUSE_BYTES + h),
-			Read32(OUT, DCN21_HUBPREQ1_EARLIEST_HIGH_BYTES + h),
-			Read32(OUT, DCN21_HUBPREQ1_EARLIEST_BYTES + h),
-			Read32(OUT, DCN21_HUBPRET1_READ_LINE_STATUS_BYTES + h), p + 1,
-			Read32(OUT, DCN21_MPCC1_STATUS_BYTES + m));
+			" status 0x%08" B_PRIx32 "%s\n", stage, pipe, cntl, flip, inuseHi,
+			inuse, earliestHi, earliest, readline, pipe, mpcc,
+			pipe == 0 ? " (the panel's pipe)" : "");
+		if (report) {
+			dcn_report("plane %s: hubp%" B_PRIu32 " cntl 0x%08" B_PRIx32
+				" flip 0x%08" B_PRIx32 " inuse 0x%" B_PRIx32 "%08" B_PRIx32
+				" earliest 0x%" B_PRIx32 "%08" B_PRIx32 " readline 0x%08" B_PRIx32
+				" mpcc 0x%08" B_PRIx32, stage, pipe, cntl, flip, inuseHi, inuse,
+				earliestHi, earliest, readline, mpcc);
+		}
 	}
 	HEADLOG("plane %s: otg1 pipe update 0x%08" B_PRIx32 " opp1 pipe 0x%08"
 		B_PRIx32 " dcn_vm fb 0x%" B_PRIx32 "-0x%" B_PRIx32 "\n", stage,
@@ -1353,10 +1381,17 @@ dcn21_compare_trace()
 		differ++;
 		HEADLOG("trace check: row %" B_PRIu32 " byte 0x%05" B_PRIx32 " linux 0x%08"
 			B_PRIx32 " now 0x%08" B_PRIx32 "\n", i, w.byte, w.value, now);
+		if (differ <= 24) {
+			dcn_report("trace check: row %" B_PRIu32 " byte 0x%05" B_PRIx32
+				" linux 0x%08" B_PRIx32 " now 0x%08" B_PRIx32, i, w.byte, w.value,
+				now);
+		}
 	}
 	HEADLOG("trace check: %" B_PRIu32 " of %" B_PRIu32 " registers differ from"
 		" Linux's last write (status bits and self-clearing bits can)\n",
 		differ, checked);
+	dcn_report("trace check: %" B_PRIu32 " of %" B_PRIu32 " registers differ"
+		" from Linux's last write", differ, checked);
 }
 
 
@@ -1381,9 +1416,15 @@ dcn21_compare_pipes()
 		differ++;
 		HEADLOG("pipes: %s pipe0 0x%08" B_PRIx32 " pipe1 0x%08" B_PRIx32 "\n",
 			r.name, v0, v1);
+		if (differ <= 40) {
+			dcn_report("pipes: %s pipe0 0x%08" B_PRIx32 " pipe1 0x%08" B_PRIx32,
+				r.name, v0, v1);
+		}
 	}
 	HEADLOG("pipes: %" B_PRIu32 " of %" B_PRIu32 " registers differ between the"
 		" panel's pipe 0 and the HDMI pipe 1\n", differ, count);
+	dcn_report("pipes: %" B_PRIu32 " of %" B_PRIu32 " registers differ between"
+		" the panel's pipe 0 and the HDMI pipe 1", differ, count);
 }
 
 
@@ -1419,18 +1460,53 @@ dcn21_hubp_took(uint32 pipe, uint64 surfMc)
 }
 
 
-/*!	Round 11: boot 1 names its own failure (docs/DISPLAY-DCN.md, round 11).
+// Round 12: a plane that failed the test is switched off cleanly before
+// the squares (or the magenta background) are left on the monitor:
+// hubp2_set_blank(true) for HUBP1 and HUBP2 (HUBP_BLANK_EN and
+// HUBP_TTU_DISABLE), then up to 100 ms for HUBP_NO_OUTSTANDING_REQ. Stick
+// 67 hung within 10 s after a failed test that left both pipes fetching
+// under the squares; every other start (plane on, DPG off) did not.
+static void
+dcn21_plane_blank()
+{
+	bool idle = true;
+	for (uint32 p = 0; p < 2; p++) {
+		uint32 reg = DCN21_HUBP1_DCHUBP_CNTL_BYTES + p * DCN21_HUBP_PIPE_BYTES;
+		uint32 cntl = Read32(OUT, reg);
+		if (cntl == 0xffffffff) {
+			sAccessLost = true;
+			dcn_report("plane: NOT blanked, the display block stopped answering");
+			return;
+		}
+		Write32(OUT, reg, (cntl & ~DCN21_HUBP_UNDERFLOW_CLEAR)
+			| DCN21_HUBP_BLANK_EN | DCN21_HUBP_TTU_DISABLE);
+	}
+	for (uint32 p = 0; p < 2; p++) {
+		uint32 reg = DCN21_HUBP1_DCHUBP_CNTL_BYTES + p * DCN21_HUBP_PIPE_BYTES;
+		bool done = false;
+		for (int i = 0; i < 1000 && !done; i++) {
+			done = (Read32(OUT, reg) & DCN21_HUBP_NO_OUTSTANDING_REQ) != 0;
+			if (!done)
+				snooze(100);
+		}
+		idle = idle && done;
+	}
+	dcn_report("plane: hubp1 and hubp2 blanked (%s)", idle ? "no outstanding"
+		" requests" : "STILL REQUESTS after 100 ms");
+}
+
+
+/*!	Round 11, round 12: boot 1 names its own result (docs/DISPLAY-DCN.md).
 	The OTG's CRC is taken of the DPG squares, of DPG black and of DPG
 	magenta; then MPCC1 and MPCC2 get a magenta background and the DPG goes
-	off, so the monitor shows what the MPC tree gives. The CRC of that
-	picture says which one it is:
-	- the same as black: the plane delivers black pixels. The squares go
-	  back on, so the monitor shows squares.
-	- the same as magenta: the MPCC shows its background, the plane gives
-	  no pixels. Magenta stays on the monitor.
-	- another value: a picture; the plane works. It stays.
-	The DPP CRCs of pipes 1 and 2 (and of the panel's pipe 0, for
-	reference) say whether the DPPs get pixels at all.
+	off, so the monitor shows what the MPC tree gives. The CRC says which:
+	- the same as black: the plane delivers black pixels;
+	- the same as magenta: the plane gives no pixels (the background);
+	- another value: a picture; the plane works and stays.
+	A plane that fails is blanked (dcn21_plane_blank()) and the colour
+	squares go back on. Every value goes into the report (dcn_report()),
+	which survives a hang. The DPP CRCs of pipes 1 and 2 say whether the
+	DPPs get pixels; the panel's DPP 0 is not touched (round 12).
 */
 static void
 dcn21_plane_boot_test(dcn21_head& head, uint64 surfMc)
@@ -1440,7 +1516,7 @@ dcn21_plane_boot_test(dcn21_head& head, uint64 surfMc)
 	uint32 w = head.timing.hActive;
 	uint32 h = head.timing.vActive;
 	if (sAccessLost) {
-		HEADLOG("boot test: not run (the display block stopped answering)\n");
+		dcn_report("boot test: not run (the display block stopped answering)");
 		return;
 	}
 	dcn_step("boot-test");
@@ -1451,16 +1527,14 @@ dcn21_plane_boot_test(dcn21_head& head, uint64 surfMc)
 	dcn21_write(DCN21_OTG_CRC0_WINDOWB_Y + otg, h << 16);
 	dcn21_write(DCN21_OTG_CRC_CNTL + otg,
 		DCN21_OTG_CRC_EN | DCN21_OTG_CRC_CONT_EN);
-	uint32 dppCtrl[3];
-	for (uint32 p = 0; p < 3; p++) {
+	uint32 dppCtrl[3] = { 0, 0, 0 };
+	for (uint32 p = 1; p <= 2; p++) {
 		uint32 reg = DCN21_DPP_CRC_CTRL + p * DCN21_DPP_STRIDE;
 		dppCtrl[p] = dcn21_read(reg);
 		// Every pixel bit in the CRC (DPP_CRC_MASK, bits 31:16).
 		dcn21_write(reg, dppCtrl[p] | DCN21_DPP_CRC_MASK_ALL | DCN21_DPP_CRC_EN
 			| DCN21_DPP_CRC_CONT_EN);
 	}
-	HEADLOG("boot test: dpp crc control was 0x%08" B_PRIx32 " 0x%08" B_PRIx32
-		" 0x%08" B_PRIx32 "\n", dppCtrl[0], dppCtrl[1], dppCtrl[2]);
 	snooze(4 * kDcn21Frame);
 	uint64 squares = dcn21_otg_crc(head.otg);
 	dcn21_dpg_solid(opp, 0, 0, 0);
@@ -1470,9 +1544,11 @@ dcn21_plane_boot_test(dcn21_head& head, uint64 surfMc)
 	snooze(4 * kDcn21Frame);
 	uint64 magenta = dcn21_otg_crc(head.otg);
 	bool usable = squares != black && black != magenta && squares != magenta;
-	HEADLOG("boot test: otg%" B_PRIu32 " crc squares 0x%012" B_PRIx64 " black"
-		" 0x%012" B_PRIx64 " magenta 0x%012" B_PRIx64 " (%s)\n", head.otg,
-		squares, black, magenta, usable ? "usable" : "NOT USABLE");
+	dcn_report("boot test: otg%" B_PRIu32 " crc squares 0x%012" B_PRIx64
+		" black 0x%012" B_PRIx64 " magenta 0x%012" B_PRIx64 " (%s); dpp crc"
+		" control was 0x%08" B_PRIx32 " 0x%08" B_PRIx32, head.otg, squares,
+		black, magenta, usable ? "usable" : "NOT USABLE", dppCtrl[1],
+		dppCtrl[2]);
 
 	// The MPCC background is 12 bit (the trace's MPCC_BG_BPC 4; Linux's
 	// mpc2_set_bg_color() shifts its 10-bit colour left by 2): full red and
@@ -1484,53 +1560,69 @@ dcn21_plane_boot_test(dcn21_head& head, uint64 surfMc)
 		dcn21_write(DCN21_MPCC_BG_B_CB + mpcc, 0xfff);
 	}
 	dcn21_update(DCN21_DPG_CONTROL + opp, DCN21_DPG_EN, 0);
-	HEADLOG("boot test: DPG off at %" B_PRId64 " ms after the squares went on;"
-		" mpcc1/mpcc2 background magenta\n",
+	dcn_report("boot test: DPG off at %" B_PRId64 " ms after the squares went"
+		" on; mpcc1/mpcc2 background magenta",
 		(system_time() - head.squaresSince) / 1000);
 	snooze(4 * kDcn21Frame);
 	uint64 plane = dcn21_otg_crc(head.otg);
-	uint64 dpp0a = dcn21_dpp_crc(0);
 	uint64 dpp1a = dcn21_dpp_crc(1);
 	uint64 dpp2a = dcn21_dpp_crc(2);
 	snooze(3 * kDcn21Frame);
 	uint64 plane2 = dcn21_otg_crc(head.otg);
-	uint64 dpp0b = dcn21_dpp_crc(0);
 	uint64 dpp1b = dcn21_dpp_crc(1);
 	uint64 dpp2b = dcn21_dpp_crc(2);
-	HEADLOG("boot test: otg%" B_PRIu32 " crc plane 0x%012" B_PRIx64 " then 0x%012"
-		B_PRIx64 "; dpp crc pipe0 (panel) 0x%" B_PRIx64 " 0x%" B_PRIx64 ", pipe1"
-		" 0x%" B_PRIx64 " 0x%" B_PRIx64 ", pipe2 0x%" B_PRIx64 " 0x%" B_PRIx64
-		"; hubp1 took the surface %s, hubp2 %s\n", head.otg, plane, plane2,
-		dpp0a, dpp0b, dpp1a, dpp1b, dpp2a, dpp2b,
+	dcn_report("boot test: otg%" B_PRIu32 " crc plane 0x%012" B_PRIx64 " then"
+		" 0x%012" B_PRIx64 "; dpp crc pipe1 0x%" B_PRIx64 " 0x%" B_PRIx64
+		", pipe2 0x%" B_PRIx64 " 0x%" B_PRIx64 "; hubp1 took the surface %s,"
+		" hubp2 %s", head.otg, plane, plane2, dpp1a, dpp1b, dpp2a, dpp2b,
 		dcn21_hubp_took(1, surfMc) ? "yes" : "NO",
 		dcn21_hubp_took(2, surfMc) ? "yes" : "NO");
-	dcn21_log_plane("boot test");
+	dcn21_log_plane("boot test", true);
 
+	const char* result;
+	bool keep = false;
 	if (!usable) {
-		HEADLOG("boot test: result unknown, the OTG CRC gives no usable values;"
-			" the plane stays on\n");
-	} else if (plane == black) {
-		HEADLOG("boot test: result PLANE BLACK: the plane delivers black pixels;"
-			" the colour squares go back on\n");
-		for (uint32 m = 1; m <= 2; m++) {
-			uint32 mpcc = m * DCN21_MPCC_STRIDE;
-			dcn21_write(DCN21_MPCC_BG_R_CR + mpcc, 0);
-			dcn21_write(DCN21_MPCC_BG_B_CB + mpcc, 0);
-		}
-		dcn21_dpg_squares(opp);
-	} else if (plane == magenta) {
-		HEADLOG("boot test: result BACKGROUND: the MPCC shows its background,"
-			" the plane gives no pixels; magenta stays on\n");
-	} else if (plane == squares) {
-		HEADLOG("boot test: result SQUARES: the DPG did not go off\n");
-	} else {
-		HEADLOG("boot test: result PICTURE: the plane shows a picture (crc %s)\n",
-			plane == plane2 ? "stable" : "changing");
+		// As round 11: without usable CRCs nothing is known, so the plane
+		// stays on and the owner's eyes decide.
+		result = "UNKNOWN: the OTG CRC gives no usable values";
+		keep = true;
 	}
+	else if (plane == black)
+		result = "PLANE BLACK: the plane delivers black pixels";
+	else if (plane == magenta)
+		result = "BACKGROUND: the plane gives no pixels";
+	else if (plane == squares)
+		result = "SQUARES: the DPG did not go off";
+	else {
+		result = plane == plane2 ? "PICTURE: the plane shows a picture (crc"
+			" stable)" : "PICTURE: the plane shows a picture (crc changing)";
+		keep = true;
+	}
+	// The verdict first, before anything else is changed.
+	dcn_report("boot test: result %s", result);
+	if (!keep) {
+		dcn21_plane_blank();
+		bool magentaStays = usable && plane == magenta;
+		if (!magentaStays) {
+			for (uint32 m = 1; m <= 2; m++) {
+				uint32 mpcc = m * DCN21_MPCC_STRIDE;
+				dcn21_write(DCN21_MPCC_BG_R_CR + mpcc, 0);
+				dcn21_write(DCN21_MPCC_BG_B_CB + mpcc, 0);
+			}
+			dcn21_dpg_squares(opp);
+		}
+		dcn_report("boot test: the monitor shows %s", magentaStays
+			? "magenta (the plane gave no pixels)"
+			: "the colour squares again (the plane failed)");
+	} else if (!usable) {
+		dcn_report("boot test: the monitor shows the plane as it is (the CRC"
+			" could not tell); what the owner sees is the answer");
+	} else
+		dcn_report("boot test: the monitor shows the plane");
 
-	// The CRC units as they were (the panel's DPP 0 too).
+	// The CRC units as they were.
 	dcn21_write(DCN21_OTG_CRC_CNTL + otg, 0);
-	for (uint32 p = 0; p < 3; p++)
+	for (uint32 p = 1; p <= 2; p++)
 		dcn21_write(DCN21_DPP_CRC_CTRL + p * DCN21_DPP_STRIDE, dppCtrl[p]);
 }
 
@@ -1588,8 +1680,12 @@ dcn21_enable_real_plane(dcn21_head& head)
 	head.planeCpu = cpu;
 	head.planePitchBytes = (uint32)pitchBytes;
 	if (alloc != B_OK || cpu == NULL) {
-		HEADLOG("plane vram alloc %" B_PRIu64 " bytes failed: %s%s\n", bytes,
-			strerror(alloc), head.bootTest ? "; boot test: not run" : "");
+		HEADLOG("plane vram alloc %" B_PRIu64 " bytes failed: %s\n", bytes,
+			strerror(alloc));
+		if (head.bootTest) {
+			dcn_report("boot test: not run (no plane buffer: %s)",
+				strerror(alloc));
+		}
 		return alloc == B_OK ? B_NO_MEMORY : alloc;
 	}
 
@@ -1610,6 +1706,13 @@ dcn21_enable_real_plane(dcn21_head& head)
 	// fence, so the HUBP fetch sees the picture.
 	(void)*(volatile uint32*)(cpu + bytes - 4);
 	__sync_synchronize();
+
+	// Round 12: the boot test's report starts here (it survives a hang).
+	if (head.bootTest) {
+		dcn_report_reset();
+		dcn_report("boot test: start, otg%" B_PRIu32 " %" B_PRIu32 "x%" B_PRIu32,
+			head.otg, width, height);
+	}
 
 	// Round 10: hubbub21_init_dchub() / dcn21_dchvm_init(), which Linux runs
 	// at dc init before any plane.
@@ -1654,23 +1757,66 @@ dcn21_enable_real_plane(dcn21_head& head)
 		// Round 11: the boot test holds the squares at least 5 s (round 10
 		// showed them 0.13 s), so the monitor locks and the owner sees them.
 		if (head.bootTest) {
+			dcn_report("boot test: settings dcn_plane_mirror_panel %s,"
+				" dcn_dchvm %s",
+				dcn_setting("dcn_plane_mirror_panel", false) ? "true" : "false",
+				dcn_setting("dcn_dchvm", true) ? "true" : "false");
 			bigtime_t held = system_time() - head.squaresSince;
 			if (held < 5000000)
 				snooze(5000000 - held);
-			HEADLOG("boot test: colour squares on for %" B_PRId64 " ms, now the"
-				" plane\n", (system_time() - head.squaresSince) / 1000);
+			dcn_report("boot test: colour squares on for %" B_PRId64 " ms, now"
+				" the plane", (system_time() - head.squaresSince) / 1000);
 		}
 		// Round 11: what the CPU wrote, read back through the BAR.
 		const volatile uint32* pixels = (const volatile uint32*)cpu;
-		HEADLOG("plane buffer read-back (vram offset 0x%" B_PRIx64 "): first 0x%08"
-			B_PRIx32 " 0x%08" B_PRIx32 ", row 540 col 960 0x%08" B_PRIx32 ", last"
-			" 0x%08" B_PRIx32 " (painted border 0xfff4f4f4, fill 0xff1c3552)\n",
-			vramOffset, pixels[0], pixels[1],
-			pixels[540 * (pitchBytes / 4) + 960],
+		dcn_report("plane buffer read-back (vram offset 0x%" B_PRIx64 ", mc 0x%"
+			B_PRIx64 "): first 0x%08" B_PRIx32 " 0x%08" B_PRIx32 ", row 540 col"
+			" 960 0x%08" B_PRIx32 ", last 0x%08" B_PRIx32 " (painted border"
+			" 0xfff4f4f4, fill 0xff1c3552)", vramOffset, surfMc, pixels[0],
+			pixels[1], pixels[540 * (pitchBytes / 4) + 960],
 			pixels[(bytes / 4) - 1]);
+		// Round 12, boot-next dcn12 boot 2: the plane fetches the panel's
+		// own frame buffer (HUBP0's surface, which the panel shows), so a
+		// picture there means the pipe works and the problem is R5's
+		// buffer; black there means the pipe. Only when the panel's
+		// surface is the same format: linear ARGB8888, pitch 1920.
+		if (head.bootTest && dcn_setting("dcn_plane_mirror_panel", false)) {
+			uint64 panel = ((uint64)(Read32(OUT,
+				DCN21_HUBPREQ0_PRIMARY_ADDRESS_HIGH_BYTES) & 0xffffu) << 32)
+				| Read32(OUT, DCN21_HUBPREQ0_PRIMARY_ADDRESS_BYTES);
+			uint32 panelPitch = Read32(OUT, DCN21_HUBPREQ0_SURFACE_PITCH_BYTES);
+			uint32 panelFormat = Read32(OUT, DCN21_HUBP0_SURFACE_CONFIG_BYTES);
+			uint32 panelTiling = Read32(OUT, DCN21_HUBP0_TILING_CONFIG_BYTES);
+			bool same = panel != 0 && (panelPitch & 0x3fffu) == 0x77fu
+				&& (panelFormat & 0x7fu) == 8u && (panelTiling & 0x1fu) == 0;
+			dcn_report("boot test: the panel's surface 0x%" B_PRIx64 " pitch"
+				" 0x%" B_PRIx32 " format 0x%" B_PRIx32 " tiling 0x%" B_PRIx32
+				": %s", panel, panelPitch, panelFormat, panelTiling,
+				same ? "the plane fetches it (mirror)"
+				: "NOT the same format, R5's buffer instead");
+			if (same)
+				surfMc = panel;
+		}
+		// Round 12: what Linux writes at dc init that the trace window does
+		// not: OPTC_UNDERFLOW_CLEAR here (optc init, 71.395526; OTG1 runs),
+		// DCSURF_FLIP_CONTROL2 0 after the replay (hubp init, 71.395499: the
+		// pipes are power-gated until the replay powers them up, and a
+		// write to a gated HUBP is lost).
+		dcn21_update(DCN21_OPTC_INPUT_GLOBAL_CONTROL + DCN21_ODM_STRIDE,
+			DCN21_OPTC_UNDERFLOW_CLEAR, DCN21_OPTC_UNDERFLOW_CLEAR);
 		dcn_step("plane-replay");
 		status_t replay = dcn21_replay_plane(surfMc);
 		head.planeOn = replay == B_OK;
+		if (replay == B_OK) {
+			for (uint32 p = 1; p <= 2; p++) {
+				dcn21_write(DCN21_HUBPREQ_FLIP_CONTROL2 + p * DCN21_HUBP_STRIDE,
+					0);
+			}
+			dcn_report("plane: flip control2 hubp1 0x%08" B_PRIx32 " hubp2 0x%08"
+				B_PRIx32 " (Linux 0)",
+				dcn21_read(DCN21_HUBPREQ_FLIP_CONTROL2 + DCN21_HUBP_STRIDE),
+				dcn21_read(DCN21_HUBPREQ_FLIP_CONTROL2 + 2 * DCN21_HUBP_STRIDE));
+		}
 		dcn21_log_chain(head, "after plane");
 		// Round 10: the plane's own state, after two frames (the replay
 		// ends with OTG1_OTG_MASTER_UPDATE_LOCK 0, so the update latches at
@@ -1680,7 +1826,7 @@ dcn21_enable_real_plane(dcn21_head& head)
 		dcn21_check_underflow();
 		dcn21_log_plane("after underflow check");
 		if (replay != B_OK && head.bootTest) {
-			HEADLOG("boot test: not run (the replay failed: %s)\n",
+			dcn_report("boot test: not run (the replay failed: %s)",
 				strerror(replay));
 		}
 		if (replay == B_OK) {
@@ -1710,10 +1856,11 @@ dcn21_enable_real_plane(dcn21_head& head)
 	// docs/DISPLAY-DCN.md, D5). The pipe is powered up first, which round 8
 	// did not do.
 	HEADLOG("plane: not the trace path (mode %s, otg%" B_PRIu32 ", pitch %"
-		B_PRIu32 "), one pipe without DML values%s\n",
+		B_PRIu32 "), one pipe without DML values\n",
 		dcn21_is_trace_mode(head.timing) ? "1920x1080@60" : "other", head.otg,
-		pitchPixels, head.bootTest ? "; boot test: not run (it needs the trace"
-			" path)" : "");
+		pitchPixels);
+	if (head.bootTest)
+		dcn_report("boot test: not run (it needs the trace path)");
 	uint32 o = head.otg;
 	if (!dcn21_pipe_power_on(o))
 		return B_TIMED_OUT;

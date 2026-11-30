@@ -23,6 +23,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -73,6 +74,11 @@ static char sMarkerPath[B_PATH_NAME_LENGTH];
 // SPDX-License-Identifier: MIT
 static char sStepPath[B_PATH_NAME_LENGTH];
 	// round 8 step log, next to the marker (dcn_step())
+static char sReportPath[B_PATH_NAME_LENGTH];
+	// round 12: the boot test's report, next to the marker (dcn_report())
+static char sReport[24576];
+static size_t sReportLength;
+static bool sReportFull;
 // SPDX-SnippetEnd
 static uint64 sSettingsGeneration = 0;
 
@@ -259,6 +265,20 @@ dcn_marker_start()
 		fclose(steps);
 		unlink(sStepPath);
 	}
+	// Round 12: the boot test's report of the last start, kept as .prev
+	// for boot-next and read-stick-logs.py.
+	snprintf(sReportPath, sizeof(sReportPath), "%s/radeon_hd_dcn_report",
+		dir);
+	FILE* report = fopen(sReportPath, "r");
+	if (report != NULL) {
+		char line[256];
+		while (fgets(line, sizeof(line), report) != NULL)
+			DCNLOG("last report: %s", line);
+		fclose(report);
+		char previous[B_PATH_NAME_LENGTH];
+		snprintf(previous, sizeof(previous), "%s.prev", sReportPath);
+		rename(sReportPath, previous);
+	}
 // SPDX-SnippetEnd
 
 	FILE* file = fopen(sMarkerPath, "r");
@@ -400,6 +420,62 @@ void
 dcn_settle_rearm()
 {
 	dcn_settle_start();
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+// Round 12 (docs/DISPLAY-DCN.md, round 12): the boot test's report. Stick
+// 67 lost every "boot test:" line: the syslog tail and the step log's last
+// appends did not survive the power-off after a hang, the marker (rewritten
+// whole and fsynced) did. The report is written the same way: the whole
+// file again, fsynced, at every line. The next start prints it ("last
+// report:") and keeps it as radeon_hd_dcn_report.prev.
+void
+dcn_report_reset()
+{
+	sReportLength = 0;
+	sReportFull = false;
+	sReport[0] = 0;
+	if (sReportPath[0] != 0)
+		unlink(sReportPath);
+}
+
+
+void
+dcn_report(const char* format, ...)
+{
+	char line[320];
+	va_list args;
+	va_start(args, format);
+	vsnprintf(line, sizeof(line), format, args);
+	va_end(args);
+	DCNLOG("report: %s\n", line);
+	size_t length = strlen(line);
+	// The last 1 KiB is kept for the boot test's own lines (its CRCs and
+	// result), so a long comparison can never push the verdict out.
+	bool verdict = strncmp(line, "boot test:", 10) == 0;
+	size_t limit = sizeof(sReport) - (verdict ? 0 : 1024);
+	if (sReportLength + length + 2 > limit) {
+		if (!sReportFull)
+			DCNLOG("report full: further lines only in the syslog\n");
+		sReportFull = true;
+		return;
+	}
+	memcpy(sReport + sReportLength, line, length);
+	sReportLength += length;
+	sReport[sReportLength++] = '\n';
+	sReport[sReportLength] = 0;
+	if (sReportPath[0] == 0)
+		return;
+	int fd = open(sReportPath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (fd < 0)
+		return;
+	if (write(fd, sReport, sReportLength) == (ssize_t)sReportLength)
+		fsync(fd);
+	close(fd);
 }
 // SPDX-SnippetEnd
 

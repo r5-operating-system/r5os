@@ -415,6 +415,18 @@
 #define DCN21_OTG_CRC0_WINDOWB_Y		0x1b6du
 #define DCN21_OTG_CRC0_DATA_RG			0x1b6eu
 #define DCN21_OTG_CRC0_DATA_B			0x1b6fu
+// Round 12: what Linux writes at dc init that the trace window does not
+// (hubp init, optc init), and HUBP0's surface for the panel-mirror boot.
+#define DCN21_HUBPREQ_FLIP_CONTROL2		0x061cu	// HUBPREQ0, stride HUBP
+#define DCN21_OPTC_INPUT_GLOBAL_CONTROL	0x1acau	// ODM0, stride ODM
+#define DCN21_OPTC_UNDERFLOW_CLEAR		(1u << 12)
+#define DCN21_HUBP_TTU_DISABLE			(1u << 12)
+#define DCN21_HUBP_NO_OUTSTANDING_REQ	(1u << 1)
+#define DCN21_HUBPREQ0_PRIMARY_ADDRESS_BYTES	0xeb28u
+#define DCN21_HUBPREQ0_PRIMARY_ADDRESS_HIGH_BYTES 0xeb2cu
+#define DCN21_HUBPREQ0_SURFACE_PITCH_BYTES	0xeb1cu
+#define DCN21_HUBP0_SURFACE_CONFIG_BYTES	0xea94u
+#define DCN21_HUBP0_TILING_CONFIG_BYTES	0xea9cu	// SW_MODE bits 4:0
 // MMHUBBUB_SOFT_RESET 0x0343 BASE_IDX 2, DMUIF_SOFT_RESET 0x100.
 #define DCN21_MMHUBBUB_SOFT_RESET		0x0343u
 #define DCN21_DMUIF_SOFT_RESET			(1u << 8)

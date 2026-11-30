@@ -65,6 +65,25 @@ WANTED = (
     ("home/r5-amd64-check.txt", "r5-amd64-check.txt"),
     ("home/config/settings/kernel/drivers/kernel", "kernel-settings-home"),
     ("system/settings/kernel/drivers/kernel", "kernel-settings"),
+    # HDMI round 12: the boot test's report (survives a hang), the crash
+    # marker and step log next to it, and boot-next's per-boot files.
+    ("system/settings/radeon_hd_dcn_report", "radeon_hd_dcn_report"),
+    ("system/settings/radeon_hd_dcn_report.prev", "radeon_hd_dcn_report.prev"),
+    ("system/settings/radeon_hd_dcn_marker", "radeon_hd_dcn_marker"),
+    ("system/settings/radeon_hd_dcn_steps", "radeon_hd_dcn_steps"),
+    ("home/config/settings/radeon_hd_dcn_report", "radeon_hd_dcn_report-home"),
+    ("home/config/settings/radeon_hd_dcn_report.prev",
+        "radeon_hd_dcn_report-home.prev"),
+    ("home/dcn11/boot0.txt", "dcn11-boot0.txt"),
+    ("home/dcn11/boot1.txt", "dcn11-boot1.txt"),
+    ("home/dcn11/boot2.txt", "dcn11-boot2.txt"),
+    ("home/dcn11/boot3.txt", "dcn11-boot3.txt"),
+    ("home/dcn11/boot4.txt", "dcn11-boot4.txt"),
+    ("home/dcn12/boot0.txt", "dcn12-boot0.txt"),
+    ("home/dcn12/boot1.txt", "dcn12-boot1.txt"),
+    ("home/dcn12/boot2.txt", "dcn12-boot2.txt"),
+    ("home/dcn12/boot3.txt", "dcn12-boot3.txt"),
+    ("home/dcn12/boot4.txt", "dcn12-boot4.txt"),
 )
 
 
