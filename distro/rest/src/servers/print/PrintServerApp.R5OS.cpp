@@ -518,10 +518,9 @@ PrintServerApp::_R5AddPrinter(BMessage* request)
 		return B_BAD_VALUE;
 	}
 
-	if (BEntry(BPath(printers_path().String(), name.String()).Path())
-			.Exists()) {
+	BPath path(printers_path().String(), name.String());
+	if (BEntry(path.Path()).Exists())
 		return B_FILE_EXISTS;
-	}
 			// CreatePrinter() would ask with an alert; the page asks itself
 
 	status_t status = CreatePrinter(name.String(), driver.String(),
@@ -531,7 +530,7 @@ PrintServerApp::_R5AddPrinter(BMessage* request)
 
 	// Register it now, not when the node monitor gets round to it, so it
 	// can become the default below.
-	BDirectory dir(path.String());
+	BDirectory dir(path.Path());
 	RegisterPrinter(&dir);
 
 	if (request->GetBool("make default", false) || fDefaultPrinter == NULL)
