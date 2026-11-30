@@ -9,6 +9,40 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-11-30 - Display: drag screens, any side, choose the main screen
+
+- **Stick (5625U, `display_core` once, `multi_screen true`)**, the logs in `generated/boot-5625u-51/`:
+  - The extended desktop worked: `desktop 3840x1080`, and HDMI on its own buffer `0xf4011c0000` in one commit with the panel (`commit of 2 screens: done`).
+  - The owner moved windows across and saw both screens on the Display page.
+  - No screen could be picked up on the Display page.
+- **Cause:** a click on a tile sends the selection message. The page handled it by rebuilding the tiles (`_UpdatePicture()` → `BScreenArrangement::SetScreens()`), which ends the drag. #4712 never ran the page with two real screens.
+- **Fix:** after a click the tiles stay (`DisplayView::fKeepTiles`), and a click on the selected screen changes nothing.
+- **Owner's requests, same round** (their desk: HDMI left, laptop right):
+  - **Any side.** `multi_screen_place` is relative to the main screen and may be negative.
+    - `VirtualScreen::_R5Layout()` places the main screen at (0, 0) and the others, then moves the whole so the desktop starts at (0, 0).
+    - The first screen copies its part from its place (`HWInterface::R5SetMainOrigin()`).
+    - Desktop moves windows with their screen and sends `B_SCREEN_CHANGED` with each screen's frame.
+  - **Main screen.** "Make this my main screen" on the Display page writes `multi_screen_main <key>`.
+    - ServerApp swaps the ids of the first screen and the chosen one at the client boundary (`R5ClientScreenID()`), so `B_MAIN_SCREEN_ID` is the chosen screen.
+    - The Deskbar and Tracker's desktop window move to it.
+    - Revert puts places and main screen back in one write.
+  - With Display Core, the main screen's EDID comes from Display Core, so the panel has its own monitor key.
+  - A syslog line per layout: `app_server: multi_screen: layout ...`.
+- **Mistake on the way:** the checkbox had no target (`SetTarget(this)` missing), so the first QEMU try did nothing. Fixed before the run below.
+- **Tested, QEMU/KVM** (private image, the in-memory test screen as the second screen, mouse through QMP):
+  - Dragging screen 2 to the left of screen 1 works, and Revert becomes active.
+  - Ticking "Make this my main screen" on screen 2: after the swap the page lists it as screen 1 ("The Deskbar is on screen 1"). The Deskbar and the desktop icons left the QEMU screen; the Settings window stayed.
+  - Still the same 65 s later.
+- **Not proven:**
+  - On the 5625U: no stick yet. The owner writes it with me.
+  - The test screen's own picture after the change: QEMU was stopped without a disk flush, so neither the picture nor the syslog lines after the drag reached the image.
+  - Revert.
+- **Limits:**
+  - With HDMI as the main screen, a touch on the panel lands on HDMI.
+  - Screenshot takes the main screen only.
+  - Only the main screen has the Tracker desktop (icons, wallpaper).
+  - A program that opens a window at a fixed position opens it on the top-left screen.
+
 ## 2026-11-30 - Display: extended desktop over the panel and HDMI on Display Core (opt-in)
 
 - Problem: with Display Core (stick 73) both screens showed the same boot frame buffer. app_server knew one screen.

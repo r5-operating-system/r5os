@@ -184,7 +184,7 @@ The panel and HDMI can form one desktop: windows move across, and the Display pa
   - The main screen's interface copies each screen's part into that screen's buffer.
   - Direct Vulkan scanout is off with more than one screen.
 - **input_server:** the pointer moves over the whole desktop; a touch screen maps onto the main screen.
-- **Settings, Display page:** shows every screen; dragging one writes `multi_screen_place <monitor key> <x> <y>` in the radeon_hd settings.
+- **Settings, Display page:** shows every screen; dragging one writes `multi_screen_place <monitor key> <x> <y>` in the radeon_hd settings (see "Any side and the main screen" below).
 - **The interface:** `r5_display_outputs.h`, five private accelerant hooks: count, information, set mode, off, generation.
 
 Comments in those files that say "step 4", "round 10" or "round 11" refer to the history of #4712.
@@ -216,8 +216,37 @@ Comments in those files that say "step 4", "round 10" or "round 11" refer to the
 
 The HDMI monitor's EDID lists 5 modes: 1920x1080 at 148.5 and 174.5 MHz, 1280x720, 720x480 and 720x576.
 
+**Stick, 30 Nov (5625U, panel + HDMI):**
+- What worked:
+  - the extended desktop (`desktop 3840x1080`);
+  - HDMI on its own buffer (`0xf4011c0000`), in one commit with the panel;
+  - windows across both screens;
+  - the Display page showing both screens.
+- What did not: no screen could be picked up on the Display page. A click sent the selection message, the page rebuilt the tiles for it (`SetScreens()`), and that ended the drag right away. Fixed: the tiles stay after a click.
+
+**Any side and the main screen** (owner, 30 Nov; the owner's desk is HDMI left, laptop right):
+- **Places:** a screen can sit on any side of the main screen. `multi_screen_place <key> <x> <y>` is relative to the main screen and may be negative.
+- **One drawing buffer:**
+  - app_server places the main screen at (0, 0) and the others where they are stored, then moves the whole so the desktop starts at (0, 0). Haiku draws the desktop into one buffer from there.
+  - The first screen (the one that draws) copies its part from where it is placed (`HWInterface::R5SetMainOrigin()`).
+  - Windows move with their screen when the layout moves it.
+- **A screen without a stored place** goes right of the screens placed before it. With HDMI as the main screen, the panel therefore lands on its right without any dragging.
+- **The main screen:** "Make this my main screen" on the Display page writes `multi_screen_main <key>`.
+  - **What clients see:**
+    - Between app_server and its clients the ids of the first screen and the chosen screen are swapped (`VirtualScreen::R5ClientScreenID()`, in every screen message of `ServerApp`).
+    - `B_MAIN_SCREEN_ID`, and `BScreen()` without an id, are then the chosen screen. `BScreen::SetToNext()` starts there.
+    - Inside app_server nothing changes id.
+  - **What moves:** the Deskbar and Tracker's desktop window move to the new main screen. Both follow the screen their window is on (`BScreen(this)`), and Tracker only resizes its desktop window.
+  - Every window gets `B_SCREEN_CHANGED` with the frame of its own screen.
+- **Monitor key:** a screen is remembered by its key (`r5_monitor_key.h`). With Display Core the main screen's EDID now comes from Display Core rather than the firmware's VESA EDID, so the panel has its own key.
+- **Revert** puts back the places and the main screen from when the page was opened, in one write.
+- **Syslog:** every new layout writes one line, `app_server: multi_screen: layout desktop WxH, main N, i at x,y, ...`.
+
 **Limits:**
 - The panel keeps its native mode; the Display page changes HDMI's mode only.
+- With HDMI as the main screen a touch on the panel lands on HDMI (input_server maps absolute devices onto the main screen).
+- The Screenshot program takes the main screen only.
+- A program that puts a window at a fixed position puts it on whichever screen is at the top left of the desktop.
 - DP over USB-C is untested (no screen or adapter).
 - Unplugging and plugging in many different monitors uses up VRAM until the next start.
 

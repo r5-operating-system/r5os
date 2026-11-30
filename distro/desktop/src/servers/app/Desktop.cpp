@@ -4684,6 +4684,19 @@ Desktop::_ScreenChanged(Screen* screen)
 				r5After[i] = fVirtualScreen.ScreenFrameAt(i);
 			r5MainAfter = fVirtualScreen.R5MainIndex();
 		}
+		{
+			// One line per new layout, for the stick logs.
+			char line[256];
+			int length = snprintf(line, sizeof(line), "desktop %dx%d, main %d",
+				(int)desktopFrame.IntegerWidth() + 1,
+				(int)desktopFrame.IntegerHeight() + 1, (int)r5MainAfter);
+			for (int32 i = 0; i < r5Count && length < (int)sizeof(line); i++) {
+				length += snprintf(line + length, sizeof(line) - length,
+					r5After[i].IsValid() ? ", %d at %d,%d" : ", %d off",
+					(int)i, (int)r5After[i].left, (int)r5After[i].top);
+			}
+			syslog(LOG_INFO, "app_server: multi_screen: layout %s\n", line);
+		}
 		for (int32 i = 0; i < r5Count; i++) {
 			if (!r5Before[i].IsValid() || !r5After[i].IsValid())
 				continue;

@@ -1004,6 +1004,8 @@ DisplayView::DisplayView(DisplayModule* module)
 	// desktop icons go to this screen (owner, 30 Nov 2026).
 	fMainCheck = new BCheckBox("main screen",
 		B_TRANSLATE("Make this my main screen"), new BMessage(kMsgMainScreen));
+	fMainCheck->SetViewColor(box_fill());
+	fMainCheck->SetLowColor(box_fill());
 	fMainCheck->Hide();
 
 	fScreenGroup = new BGroupView(B_VERTICAL, 0);
@@ -1182,6 +1184,7 @@ DisplayView::AttachedToWindow()
 	fColumns->SetTarget(this);
 	fRows->SetTarget(this);
 	fApply->SetTarget(this);
+	fMainCheck->SetTarget(this);
 	fScopeMenu->SetTargetForItems(this);
 	fScreens->SetTarget(this);
 	_ApplySizes();
