@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-11-30 - Licences and GFX9 contract for Display Core (#4731)
+
+- `THIRD_PARTY_NOTICES.md` gets "AMD Display Core (libr5display_amd.so)". All 192 built files are MIT, copyright Advanced Micro Devices, Inc. 2012–2026; 187 carry the permission text, 5 the SPDX tag. The compile-time headers (drm_dp.h, drm_dsc.h, drm_hdcp.h, hdmi.h, atom-types.h) are listed with their own notices. No GPL file is built.
+- `LICENSES/AMD-Display-Core-MIT.txt` is the unmodified AMD text. `docs/LICENSING.md` gets the inventory row for `distro/display/`.
+- `docs/GRAPHICS.md`: the GFX9 ring contract (step 2) now records the DMCUB as tested on sticks 72 and 73, and the reset section notes that the restart repeats the same PSP load, DMCUB included.
+
 ## 2026-11-30 - Display: first picture on HDMI from R5 (stick 73, AMD Display Core)
 
 - Stick 73 on the 5625U, with Display Core on through the one-shot switch, without DMUB. The owner saw the picture on both screens: the laptop panel and the Lenovo L22i-30 on HDMI. This is the first time R5 lit HDMI itself; 14 rounds of hand-written DCN code had not.

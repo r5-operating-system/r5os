@@ -325,6 +325,20 @@ Location: `haiku/src/add-ons/kernel/file_systems/ntfs`, installed as the kernel 
 
 The image already ships the unmodified GNU GPL version 2 text as `GNU GPL v2` in the Haiku package's `data/licenses` (`haiku/data/system/data/licenses/GNU GPL v2`). A release must also offer the corresponding source of this add-on for that exact build; it is in this repository under the path above. Not a file-by-file audit of the add-on.
 
+### AMD Display Core (libr5display_amd.so)
+
+Location: built from Linux 7.2.11 (`drivers/gpu/drm/amd/display`, commit `a2de78ee6ed8bf8cd99d177c74865a6e8c3cb6ea`), fetched unmodified by `distro/display/amd/fetch-dc.sh`. The 192 files built for DCN 2.1 are listed in `distro/display/amd/sources-dcn21.txt`. They are linked with R5's own glue (`distro/display/amd`, MIT, R5OS Contributors) into `/system/lib/libr5display_amd.so` in the regular and the minimum image. It is used only when the radeon_hd setting `display_core` is on (`docs/DISPLAY-CORE.md`).
+
+| Piece | Copyright | License |
+|---|---|---|
+| Display Core, DML, DMUB service, BIOS parser (`dc/`, `dmub/`) | Advanced Micro Devices, Inc., 2012–2026 (each file names its years) | MIT: the AMD permission text in 187 files, `SPDX-License-Identifier: MIT` in 5 |
+| AMD register and AtomBIOS headers (`drivers/gpu/drm/amd/include`, `amdgpu/ObjectID.h`), compile time | Advanced Micro Devices, Inc.; `atom-types.h` Red Hat Inc. 2008 | MIT |
+| `include/drm/display/drm_dp.h`, compile time | Keith Packard, 2008 | permissive notice in the file (HPND style) |
+| `include/drm/display/drm_dsc.h`, `drm_hdcp.h`, compile time | Intel Corp. 2018; Google, Inc. 2017 | MIT |
+| `include/linux/hdmi.h`, compile time | Avionic Design GmbH, 2012 | MIT |
+
+No GPL file of the Linux tree is compiled or copied; Linux's own glue (`amdgpu_dm`) is not used. The licence text, unmodified: `LICENSES/AMD-Display-Core-MIT.txt`. A release ships it with this list. No source offer is required. AMD does not endorse R5.
+
 ## Built outside this repository, not in the image
 
 ### VirtualBox Guest Additions 7.2.22

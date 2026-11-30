@@ -51,7 +51,7 @@ A later Intel engine (`libr5display_intel`) sits behind the same `R5Display.h`. 
 | `distro/display/**` | SPDX MIT, R5OS Contributors | everything |
 
 - No GPL file of the Linux tree is compiled or copied. The `amdgpu_dm` directory (Linux's glue) is not used; R5's `dm/` replaces it.
-- `THIRD_PARTY_NOTICES.md` gets the AMD Display Core entry when the engine first ships in an image.
+- `THIRD_PARTY_NOTICES.md` ("AMD Display Core") and `docs/LICENSING.md` list it; the licence text is `LICENSES/AMD-Display-Core-MIT.txt`.
 
 ## The PC test
 
