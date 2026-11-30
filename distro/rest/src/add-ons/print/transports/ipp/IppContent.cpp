@@ -268,16 +268,23 @@ IppIntegerAttribute::input(istream& is)
 {
 	IppNamedAttribute::input(is);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// Four bytes, not sizeof(long): that is eight on x86_64 and lost the
+	// place in every response after the first integer.
 	short len = readLength(is);
 
-	if (0 < len && len <= 4) {
-		is.read((char*)&value, sizeof(value));
-		value = ntohl(value);
-	} else {
+	if (len == 4) {
+		int32 raw;
+		is.read((char*)&raw, sizeof(raw));
+		value = (int32)ntohl(raw);
+	} else if (len > 0) {
 		is.seekg(len, ios::cur);
 	}
 
 	return is;
+// SPDX-SnippetEnd
 }
 
 
@@ -598,7 +605,12 @@ IppResolutionAttribute::IppResolutionAttribute(IPP_TAG t, const char* n, int x, 
 int
 IppResolutionAttribute::length() const
 {
-	return IppNamedAttribute::length() + 2 + 4 + 2 + 4 + 2 + 1;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	return IppNamedAttribute::length() + 2 + 4 + 4 + 1;
+// SPDX-SnippetEnd
+
 }
 
 
@@ -607,35 +619,27 @@ IppResolutionAttribute::input(istream& is)
 {
 	IppNamedAttribute::input(is);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// One value of nine bytes: cross feed, feed, units (RFC 8010, 3.9).
 	short len = readLength(is);
 
-	if (0 < len && len <= 4) {
-		is.read((char*)&xres, sizeof(xres));
-		xres = ntohl(xres);
-	} else {
-		is.seekg(len, ios::cur);
-	}
-
-	len = readLength(is);
-
-	if (0 < len && len <= 4) {
-		is.read((char*)&yres, sizeof(yres));
-		yres = ntohl(yres);
-	} else {
-		is.seekg(len, ios::cur);
-	}
-
-	len = readLength(is);
-
-	if (len == 1) {
-		char c;
-		is.read((char*)&c, sizeof(c));
-		resolution_units = (IPP_RESOLUTION_UNITS)c;
-	} else {
+	if (len == 9) {
+		int32 raw[2];
+		char units;
+		is.read((char*)raw, sizeof(raw));
+		is.read(&units, 1);
+		xres = (int32)ntohl(raw[0]);
+		yres = (int32)ntohl(raw[1]);
+		resolution_units = (IPP_RESOLUTION_UNITS)units;
+	} else if (len > 0) {
 		is.seekg(len, ios::cur);
 	}
 
 	return is;
+// SPDX-SnippetEnd
+
 }
 
 
@@ -644,17 +648,18 @@ IppResolutionAttribute::output(ostream& os) const
 {
 	IppNamedAttribute::output(os);
 
-	writeLength(os, 4);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	writeLength(os, 9);
 	uint32 val = htonl(xres);
 	os.write((char*)&val, sizeof(val));
-
-	writeLength(os, 4);
 	val = htonl(yres);
 	os.write((char*)&val, sizeof(val));
-
-	writeLength(os, 1);
 	unsigned char c = (unsigned char)resolution_units;
 	os.write((char*)&c, sizeof(c));
+// SPDX-SnippetEnd
+
 
 	return os;
 }
@@ -692,7 +697,12 @@ IppRangeOfIntegerAttribute::IppRangeOfIntegerAttribute(IPP_TAG t, const char* n,
 int
 IppRangeOfIntegerAttribute::length() const
 {
-	return IppNamedAttribute::length() + 2 + 4 + 2 + 4;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	return IppNamedAttribute::length() + 2 + 4 + 4;
+// SPDX-SnippetEnd
+
 }
 
 
@@ -701,25 +711,24 @@ IppRangeOfIntegerAttribute::input(istream& is)
 {
 	IppNamedAttribute::input(is);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// One value of eight bytes, lower and upper (RFC 8010, 3.9).
 	short len = readLength(is);
 
-	if (0 < len && len <= 4) {
-		is.read((char*)&lower, sizeof(lower));
-		lower = ntohl(lower);
-	} else {
-		is.seekg(len, ios::cur);
-	}
-
-	len = readLength(is);
-
-	if (0 < len && len <= 4) {
-		is.read((char*)&upper, sizeof(upper));
-		upper = ntohl(upper);
-	} else {
+	if (len == 8) {
+		int32 raw[2];
+		is.read((char*)raw, sizeof(raw));
+		lower = (int32)ntohl(raw[0]);
+		upper = (int32)ntohl(raw[1]);
+	} else if (len > 0) {
 		is.seekg(len, ios::cur);
 	}
 
 	return is;
+// SPDX-SnippetEnd
+
 }
 
 
@@ -728,13 +737,16 @@ IppRangeOfIntegerAttribute::output(ostream& os) const
 {
 	IppNamedAttribute::output(os);
 
-	writeLength(os, 4);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	writeLength(os, 8);
 	uint32 val = htonl(lower);
 	os.write((char*)&val, sizeof(val));
-
-	writeLength(os, 4);
 	val = htonl(upper);
 	os.write((char*)&val, sizeof(val));
+// SPDX-SnippetEnd
+
 
 	return os;
 }

@@ -13,10 +13,12 @@ is `/boot/system/settings/printers` for every account (build 10012,
 (`distro/users/AccountAdmin.cpp`, `refresh_machine_settings_access`).
 
 `print_server` (`application/x-vnd.Be-PSRV`) is a system service, uid 0, one
-for everyone. Since 30 Nov 2026 it starts with the system
-(`distro/print/launch/print_server`, installed by `scripts/apply-zeroconf.py`),
-because it watches for USB printers. A message still starts it when it is
-not running.
+for everyone. Since 30 Nov 2026 it starts with the system, because it
+watches for USB printers: the job in `distro/print/launch/print_server`
+(installed by `scripts/apply-zeroconf.py`) runs `launch_roster start
+x-vnd.be-psrv`. The service itself is not defined a second time: launch_daemon
+then counts its init target twice and refuses the job as a cyclic dependency.
+A message still starts it when it is not running.
 
 ## Print jobs
 
@@ -121,10 +123,27 @@ AirPrint printers:
 - `ipps://` (IPP over TLS) works: `IppTls.cpp`, `BSecureSocket`. A printer's
   own certificate is accepted, as CUPS does on the local network.
 
+## IPP on x86_64
+
+Haiku's IPP code read an integer as `sizeof(long)` bytes, eight on x86_64,
+and lost its place in every response after the first integer; ranges and
+resolutions were read as three separate values. All three follow RFC 8010
+now (`IppContent.cpp`). Before, R5 could read nothing back from an IPP
+printer.
+
+## Tested
+
+QEMU, 30 Nov 2026, with a pretend IPP printer on the host (usernet,
+10.0.2.2:8631): print_server runs 30 seconds after start; it asks the printer
+every 30 seconds while a job waits; `r5:state` is `ready`, `r5:reasons` is
+`media-empty,marker-supply-low`, `r5:ipp` has every attribute (model, ink,
+formats, paper, sides, colour, 300x300dpi), and the yellow cartridge at 10 %
+under a low mark of 15 % is noted once.
+
 ## Limits
 
-- Tested only by building. Printing, the status, USB and TLS need a real
-  printer (QEMU usernet is not a LAN).
+- Printing itself, a real printer's status, USB and TLS are not tested:
+  they need a real printer (QEMU usernet is not a LAN).
 - Apple raster follows CUPS's writer; no AirPrint-only printer was tried.
 - Landscape pages are not checked against a printer.
 - A job already at the printer cannot be cancelled from R5.
