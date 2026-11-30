@@ -824,6 +824,13 @@ PrintersPage::_SyncLock()
 void
 PrintersPage::_SetMyDefault(const char* mode, const char* printer)
 {
+	// Read again first: the account's BPrintJob may have written "last
+	// used" since the page was opened.
+	BMessage current;
+	if (fContext != NULL
+		&& fContext->ReadSettings(R5_PRINTERS_SETTINGS_ID, current) == B_OK) {
+		fChoice = current;
+	}
 	fChoice.RemoveName("mode");
 	fChoice.AddString("mode", mode);
 	fChoice.RemoveName("printer");
