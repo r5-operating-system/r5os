@@ -40,7 +40,7 @@
 #include <TextControl.h>
 
 #include <BarberPole.h>
-#include <DialogPane.h>
+#include "DialogPane.h"
 #include <pr_server.h>
 #include <R5PrintServer.h>
 #include <r5_mdns.h>
