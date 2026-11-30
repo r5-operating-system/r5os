@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-11-30 - Display: stick 72 read out, two causes found and fixed
+
+- Stick 72 (Display Core with DMCUB): both screens black. This time the report survived, and it names the causes. The one-shot switch read "off" and the marker "0".
+  - **Panel:** "link 0: no EDID". The engine read EDID only over DDC; an eDP panel gives it over AUX. Fixed: EDID over I2C-over-AUX, with the E-DDC segment pointer for blocks 2 and up. The DDC path now uses that segment pointer too. Tested in the PC test (`BOX_EDP_AUX_EDID=1`): the panel's 256-byte EDID (one extension; Windows pads it to 384) is read over AUX. The same stick showed that the panel's AUX itself works: its DPCD was read.
+  - **HDMI:** Display Core refused the plane ("Pitch support failed validation", 1921 pixels). The driver took the firmware's pitch register plus 1. It now uses the kernel's `bytes_per_row`.
+  - **DMCUB:** a "DMCUB error" during the commit. The DMUB start matches Linux's register for register (49 writes, same order; only the window addresses differ). The report now also keeps the DMUB command lines and Display Core's DMCUB state dump.
+- GFX9 contract: stick 72 loaded the DMCUB through the PSP (status 0) and then wrote `GFX9 scratch 0xdeadbeef` (`fence landed`). That is the boot `docs/GRAPHICS.md` asked for.
+
 ## 2026-11-30 - Display: one full round after stick 71 (DMCUB, full comparison, logs that survive)
 
 - Stick 71 (first Display Core boot, no DMCUB): the HDMI monitor woke up, both screens stayed black, and nothing of the start reached the stick (no syslog, report or marker; the one-shot file still there).

@@ -185,7 +185,12 @@ host_delay_us(void* cookie, uint32 us)
 static void
 host_log(void* cookie, int level, const char* line)
 {
-	if (level <= R5_DISPLAY_LOG_INFO)
+	// Info and up, plus the DMUB lines at debug level: the firmware
+	// commands ("dmub: cmd") and Display Core's DMCUB state dump after a
+	// firmware error ("DMCUB STATE:" and its indented lines). Stick 72 had
+	// a DMCUB error whose details were only at debug level.
+	if (level <= R5_DISPLAY_LOG_INFO || strstr(line, "dmub") != NULL
+		|| strstr(line, "DMCUB") != NULL || strncmp(line, "    ", 4) == 0)
 		report("%s", line);
 	else if (sDebug)
 		ERROR("display core: %s\n", line);
@@ -357,11 +362,18 @@ r5_display_core_start()
 	uint64 fbPhysical = (uint64)(Read32(OUT, kDcnVmFbOffset) & 0xffffff) << 24;
 	uint64 surface = ((uint64)Read32(OUT, kHubp0SurfaceAddressHigh) << 32)
 		| Read32(OUT, kHubp0SurfaceAddress);
-	uint32 pitchPixels = (Read32(OUT, kHubp0SurfacePitch) & 0x3fff) + 1;
+	// The row length comes from the kernel's frame buffer details. Stick
+	// 72: the firmware's DCSURF_SURFACE_PITCH read 0x780; plus 1 gave 1921
+	// pixels and Display Core refused the plane ("Pitch support failed
+	// validation"). The register is only the fallback.
+	uint32 pitchRegister = Read32(OUT, kHubp0SurfacePitch) & 0x3fff;
+	uint32 pitchPixels = info.bytes_per_row != 0 ? info.bytes_per_row / 4
+		: pitchRegister;
 	report("start: %04" B_PRIx32 " rev 0x%02" B_PRIx32 ", fb 0x%" B_PRIx64
 		"-0x%" B_PRIx64 " at 0x%" B_PRIx64 ", boot surface 0x%" B_PRIx64
-		" pitch %" B_PRIu32, info.pciID, info.pciRev, fbStart, fbEnd,
-		fbPhysical, surface, pitchPixels);
+		" pitch %" B_PRIu32 " (bytes per row %" B_PRIu32 ", register 0x%"
+		B_PRIx32 ")", info.pciID, info.pciRev, fbStart, fbEnd, fbPhysical,
+		surface, pitchPixels, info.bytes_per_row, pitchRegister);
 
 	r5_display_host host;
 	memset(&host, 0, sizeof(host));

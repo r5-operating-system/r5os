@@ -63,6 +63,8 @@ struct chip {
 	uint8_t edidHdmi[512], edidEdp[512];
 	uint8_t dpcd[0x100000];		/* the panel's DPCD, from the Linux trace */
 	uint32_t dpcdWrites;
+	uint8_t edidSegment, edidOffset;
+	uint32_t i2cAuxRequests;
 	size_t edidHdmiSize, edidEdpSize;
 	const char *mode;
 };
@@ -341,7 +343,8 @@ host_read_edid(void *cookie, uint32_t connector, uint32_t type,
 	if (type == R5_DISPLAY_CONNECTOR_HDMI) {
 		edid = c->edidHdmi;
 		n = c->edidHdmiSize;
-	} else if (type == R5_DISPLAY_CONNECTOR_EDP) {
+	} else if (type == R5_DISPLAY_CONNECTOR_EDP
+		&& getenv("BOX_EDP_AUX_EDID") == NULL) {
 		edid = c->edidEdp;
 		n = c->edidEdpSize;
 	}
@@ -357,13 +360,37 @@ host_read_edid(void *cookie, uint32_t connector, uint32_t type,
 /* The eDP panel's DPCD: the bytes Linux read (dpcd-edp.txt), writable.
  * Link training finds every lane done (0x202-0x204), as on the panel. */
 static int
-host_dp_aux(void *cookie, uint32_t connector, bool write, uint32_t address,
+host_dp_aux(void *cookie, uint32_t connector, uint32_t flags, uint32_t address,
 	uint8_t *data, uint32_t size)
 {
 	struct chip *c = cookie;
+	if (flags & R5_DISPLAY_AUX_I2C) {
+		/* The panel's EDID over I2C: segment pointer 0x30, offset 0x50 */
+		if (flags & R5_DISPLAY_AUX_WRITE) {
+			if (address == 0x30 && size >= 1)
+				c->edidSegment = data[0];
+			else if (address == 0x50 && size >= 1)
+				c->edidOffset = data[0];
+			else
+				return -1;
+			c->i2cAuxRequests++;
+			return (int)size;
+		}
+		if (address != 0x50)
+			return -1;
+		size_t at = (size_t)c->edidSegment * 256 + c->edidOffset;
+		if (at + size > c->edidEdpSize)
+			return -1;
+		memcpy(data, c->edidEdp + at, size);
+		c->edidOffset = (uint8_t)(c->edidOffset + size);
+		c->i2cAuxRequests++;
+		if (!(flags & R5_DISPLAY_AUX_MOT))
+			c->edidSegment = 0;
+		return (int)size;
+	}
 	if (address + size > sizeof(c->dpcd))
 		return -EINVAL;
-	if (write) {
+	if (flags & R5_DISPLAY_AUX_WRITE) {
 		memcpy(c->dpcd + address, data, size);
 		c->dpcdWrites++;
 		char hex[64] = "";

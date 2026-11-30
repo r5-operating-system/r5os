@@ -426,7 +426,7 @@ dm_helpers_dp_read_dpcd(struct dc_context *ctx, const struct dc_link *link,
 {
 	struct r5_amd *amd = r5_amd_from_ctx(ctx);
 	if (amd->host.dp_aux != NULL) {
-		return amd->host.dp_aux(amd->host.cookie, link->link_index, false,
+		return amd->host.dp_aux(amd->host.cookie, link->link_index, 0,
 			address, data, size) == (int)size;
 	}
 	uint32_t done = 0;
@@ -456,8 +456,8 @@ dm_helpers_dp_write_dpcd(struct dc_context *ctx, const struct dc_link *link,
 {
 	struct r5_amd *amd = r5_amd_from_ctx(ctx);
 	if (amd->host.dp_aux != NULL) {
-		return amd->host.dp_aux(amd->host.cookie, link->link_index, true,
-			address, (uint8_t *)data, size) == (int)size;
+		return amd->host.dp_aux(amd->host.cookie, link->link_index,
+			R5_DISPLAY_AUX_WRITE, address, (uint8_t *)data, size) == (int)size;
 	}
 	uint32_t done = 0;
 	while (done < size) {
@@ -722,6 +722,80 @@ dm_helpers_parse_edid_caps(struct dc_link *link, const struct dc_edid *edid,
 }
 
 
+/* I2C over AUX: one request of at most 16 bytes, through the host when it
+ * does AUX itself (tests), else through Display Core's AUX engine. */
+static bool
+aux_i2c(struct r5_amd *amd, const struct dc_link *link, bool write,
+	uint8_t address, bool mot, uint8_t *data, uint32_t length)
+{
+	if (amd->host.dp_aux != NULL) {
+		uint32_t flags = R5_DISPLAY_AUX_I2C | (write ? R5_DISPLAY_AUX_WRITE : 0)
+			| (mot ? R5_DISPLAY_AUX_MOT : 0);
+		return amd->host.dp_aux(amd->host.cookie, link->link_index, flags,
+			address, data, length) == (int)length;
+	}
+	for (int retry = 0; retry < 7; retry++) {
+		uint8_t reply = 0;
+		struct aux_payload payload = {0};
+		payload.i2c_over_aux = true;
+		payload.write = write;
+		payload.mot = mot;
+		payload.address = address;
+		payload.length = length;
+		payload.data = data;
+		payload.reply = &reply;
+		enum aux_return_code_type result;
+		int n = dc_link_aux_transfer_raw(link->ddc, &payload, &result);
+		if (n >= 0 && reply == AUX_TRANSACTION_REPLY_AUX_ACK
+			&& (write || (uint32_t)n == length))
+			return true;
+		if (reply != AUX_TRANSACTION_REPLY_AUX_DEFER
+			&& reply != AUX_TRANSACTION_REPLY_I2C_OVER_AUX_DEFER)
+			return false;
+		udelay(500);
+	}
+	return false;
+}
+
+
+/* One 128-byte EDID block (E-DDC: segment pointer 0x30 for blocks 2 and
+ * up, word offset at 0x50), over DDC or over AUX. */
+static bool
+edid_read_block(struct r5_amd *amd, struct dc_context *ctx,
+	const struct dc_link *link, uint32_t block, uint8_t *data)
+{
+	uint8_t segment = (uint8_t)(block / 2);
+	uint8_t offset = (uint8_t)((block % 2) * 128);
+
+	if (!link->aux_mode) {
+		struct i2c_payload payloads[3];
+		int n = 0;
+		if (segment != 0) {
+			payloads[n++] = (struct i2c_payload){ .write = true,
+				.address = 0x30, .length = 1, .data = &segment };
+		}
+		payloads[n++] = (struct i2c_payload){ .write = true, .address = 0x50,
+			.length = 1, .data = &offset };
+		payloads[n++] = (struct i2c_payload){ .write = false, .address = 0x50,
+			.length = 128, .data = data };
+		struct i2c_command cmd = { .payloads = payloads,
+			.number_of_payloads = (uint8_t)n,
+			.engine = I2C_COMMAND_ENGINE_DEFAULT, .speed = 100 };
+		return dm_helpers_submit_i2c(ctx, link, &cmd);
+	}
+
+	if (segment != 0 && !aux_i2c(amd, link, true, 0x30, true, &segment, 1))
+		return false;
+	if (!aux_i2c(amd, link, true, 0x50, true, &offset, 1))
+		return false;
+	for (uint32_t done = 0; done < 128; done += 16) {
+		if (!aux_i2c(amd, link, false, 0x50, done + 16 < 128, data + done, 16))
+			return false;
+	}
+	return true;
+}
+
+
 enum dc_edid_status
 dm_helpers_read_local_edid(struct dc_context *ctx, struct dc_link *link,
 	struct dc_sink *sink)
@@ -740,29 +814,21 @@ dm_helpers_read_local_edid(struct dc_context *ctx, struct dc_link *link,
 		size = amd->host.read_edid(amd->host.cookie, link->link_index, type,
 			sink->dc_edid.raw_edid, sizeof(sink->dc_edid.raw_edid));
 	}
-	if (size < 128 && !link->aux_mode) {
-		/* DDC: write offset 0 to 0x50, read 128 bytes, then the rest */
-		uint8_t offset = 0;
-		struct i2c_payload payloads[2] = {
-			{ .write = true, .address = 0x50, .length = 1, .data = &offset },
-			{ .write = false, .address = 0x50, .length = 128,
-				.data = sink->dc_edid.raw_edid },
-		};
-		struct i2c_command cmd = { .payloads = payloads,
-			.number_of_payloads = 2, .engine = I2C_COMMAND_ENGINE_DEFAULT,
-			.speed = 100 };
-		if (dm_helpers_submit_i2c(ctx, link, &cmd)) {
-			size = 128;
-			uint8_t ext = sink->dc_edid.raw_edid[126];
-			for (uint8_t b = 1; b <= ext && (b + 1) * 128
-					<= (int)sizeof(sink->dc_edid.raw_edid); b++) {
-				offset = (uint8_t)(b * 128);
-				payloads[1].data = sink->dc_edid.raw_edid + b * 128;
-				if (!dm_helpers_submit_i2c(ctx, link, &cmd))
-					break;
-				size += 128;
-			}
+	if (size < 128) {
+		/* DDC, or I2C over AUX for DisplayPort and eDP, block by block */
+		size = 0;
+		uint32_t blocks = 1;
+		for (uint32_t b = 0; b < blocks && (b + 1) * 128
+				<= sizeof(sink->dc_edid.raw_edid); b++) {
+			uint8_t *block = sink->dc_edid.raw_edid + b * 128;
+			if (!edid_read_block(amd, ctx, link, b, block))
+				break;
+			if (b == 0)
+				blocks = 1 + block[126];
+			size += 128;
 		}
+		if (size == 0)
+			size = -1;
 	}
 
 	if (size < 128) {

@@ -88,11 +88,12 @@ struct r5_display_host {
 		uint8_t *buffer, size_t size);
 
 	/*
-	 * DisplayPort AUX (DPCD) access done by the host, for tests that have
-	 * no AUX hardware. Returns the bytes moved or a negative error. NULL:
-	 * the engine uses its own AUX engine (the normal case).
+	 * DisplayPort AUX done by the host, for tests that have no AUX hardware:
+	 * native DPCD access, or I2C over AUX (flags R5_DISPLAY_AUX_*; address
+	 * is then the I2C address). Returns the bytes moved or a negative
+	 * error. NULL: the engine uses its own AUX engine (the normal case).
 	 */
-	int (*dp_aux)(void *cookie, uint32_t connector, bool write,
+	int (*dp_aux)(void *cookie, uint32_t connector, uint32_t flags,
 		uint32_t address, uint8_t *data, uint32_t size);
 };
 
@@ -128,6 +129,10 @@ struct r5_display_device {
 };
 
 /* --- Modes, buffers and outputs ------------------------------------------ */
+
+#define R5_DISPLAY_AUX_WRITE	0x1
+#define R5_DISPLAY_AUX_I2C		0x2	/* I2C over AUX instead of DPCD */
+#define R5_DISPLAY_AUX_MOT		0x4	/* I2C: keep the transaction open */
 
 enum r5_display_connector_type {
 	R5_DISPLAY_CONNECTOR_UNKNOWN = 0,
