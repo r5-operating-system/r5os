@@ -196,10 +196,22 @@ PrintServerApp::R5EffectivePrinter(uid_t uid)
 Printer*
 PrintServerApp::R5PrinterFor(BMessage* message)
 {
+	// A request may name the printer (the Printers page's test page).
+	const char* asked;
+	if (message->FindString("printer", &asked) == B_OK
+		&& Printer::Find(asked) != NULL) {
+		return Printer::Find(asked);
+	}
+
 	BString name = R5EffectivePrinter(sender_uid(message));
-	if (name.Length() == 0)
-		return fDefaultPrinter;
-	return Printer::Find(name);
+	Printer* printer = name.Length() > 0 ? Printer::Find(name) : NULL;
+	if (printer == NULL)
+		printer = fDefaultPrinter;
+	if (printer == NULL)
+		printer = Printer::At(0);
+			// no default chosen yet: the first printer (Save as PDF at
+			// least), instead of "There is no default printer"
+	return printer;
 }
 
 
