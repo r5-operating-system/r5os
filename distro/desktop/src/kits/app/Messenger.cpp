@@ -340,27 +340,49 @@ BMessenger::_InitData(const char* signature, team_id team, status_t* _result)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 			// More than one person (docs/MULTIUSER.md): the launch data
-			// names the system job, which runs as uid 0. A person who runs
-			// their own copy of that program (notification_server) is sent
-			// to it, so their messages reach their own desktop (QEMU, 29 Nov
-			// 2026: every notification went to the uid 0 copy, on a desktop
-			// that was not shown). A program with no copy of its own keeps
-			// the launch data, as before.
-			team_info jobTeam;
+			// names the system job, which runs as uid 0, on a desktop that is
+			// not shown while a person is signed in.
+			//
+			// The notification server runs once per person. For it the
+			// registrar decides, never the launch data: a person reaches only
+			// their own copy, and nothing before it registers (sign in, a
+			// restart after a crash), so nothing leaks to the hidden copy; a
+			// system service (uid 0) reaches the copy of the person who is
+			// shown (TRoster::HandleGetAppInfo), and the uid 0 copy only when
+			// nobody is signed in.
+			//
+			// For any other program a person's own copy wins over a job of
+			// another uid; without a copy of its own (media_server,
+			// net_server) the launch data is kept, as before.
 			uid_t ownUid = getuid();
-			if (info.port >= 0 && ownUid != 0 && team >= 0 && be_roster != NULL
+			bool notificationServer = strcasecmp(signature,
+				"application/x-vnd.Haiku-notification_server") == 0;
+			team_info jobTeam;
+			bool jobOtherUid = info.port >= 0 && team >= 0
 				&& get_team_info(team, &jobTeam) == B_OK
-				&& jobTeam.uid != ownUid) {
+				&& jobTeam.uid != ownUid;
+			if (be_roster != NULL && (notificationServer
+					? (ownUid == 0 || jobOtherUid || info.port < 0)
+					: (ownUid != 0 && jobOtherUid))) {
 				app_info ownInfo;
 				team_info ownTeam;
-				if (be_roster->GetAppInfo(signature, &ownInfo) == B_OK
+				bool found = be_roster->GetAppInfo(signature, &ownInfo) == B_OK
 					&& ownInfo.port >= 0
 					&& get_team_info(ownInfo.team, &ownTeam) == B_OK
-					&& ownTeam.uid == ownUid) {
+					&& (ownUid == 0 || ownTeam.uid == ownUid);
+				if (found) {
 					info.port = ownInfo.port;
 					team = ownInfo.team;
+				} else if (notificationServer && ownUid != 0) {
+					// the person's own copy is not there (yet)
+					info.port = -1;
+					team = -1;
+					result = B_BAD_VALUE;
 				}
 			}
+			if (result != B_OK) {
+				// nothing more to look up
+			} else
 // SPDX-SnippetEnd
 			if (info.port < 0) {
 				result = be_roster->GetAppInfo(signature, &info);

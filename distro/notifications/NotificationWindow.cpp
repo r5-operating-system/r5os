@@ -204,12 +204,11 @@ NotificationWindow::NotificationWindow()
 	_ApplyStyle();
 	BMessage tick(kTimeTick);
 	fTimeRunner = new BMessageRunner(BMessenger(this), &tick, 30000000);
-	// The theme and the effects, checked twice a second while a
-	// notification shows: a theme sends B_THEME_CHANGED before app_server
-	// has applied its colours, and a control look is loaded on
-	// B_COLORS_UPDATED with "r5:control_look" only (QEMU, 29 Nov 2026)
-	BMessage look(kLookTick);
-	fLookRunner = new BMessageRunner(BMessenger(this), &look, 500000);
+	// The theme and the effects are also checked twice a second, but only
+	// while a notification shows (_ShowHide() starts and stops the timer):
+	// a theme sends B_THEME_CHANGED before app_server has applied its
+	// colours, and a control look is loaded on B_COLORS_UPDATED with
+	// "r5:control_look" only (QEMU, 29 Nov 2026)
 // SPDX-SnippetEnd
 
 	// Start the message loop
@@ -357,9 +356,18 @@ NotificationWindow::MessageReceived(BMessage* message)
 			if (view->HasChildren())
 				return;
 
-			// this shouldn't happen
-			if (fAppViews.erase(view->Group()) < 1)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// A group that was closing (R5 animation) may already have been
+			// replaced by a new group of the same name: drop the name only
+			// when it still points at this view, and delete the view anyway.
+			appview_t::iterator groupIt = fAppViews.find(view->Group());
+			if (groupIt != fAppViews.end() && groupIt->second == view)
+				fAppViews.erase(groupIt);
+			else if (!view->IsClosing())
 				break;
+// SPDX-SnippetEnd
 
 			view->RemoveSelf();
 			delete view;
@@ -427,6 +435,14 @@ NotificationWindow::_DeliverNotification(BMessage* message, bool sendReply)
 			BString groupName(notification->Group());
 			appview_t::iterator aIt = fAppViews.find(groupName);
 			AppGroupView* group = NULL;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// a group in its close animation is going away with its rows:
+			// a new notification of that app gets a new group
+			if (aIt != fAppViews.end() && aIt->second->IsClosing())
+				aIt = fAppViews.end();
+// SPDX-SnippetEnd
 			if (aIt == fAppViews.end()) {
 				group = new AppGroupView(this,
 					groupName == "" ? NULL : groupName.String());
@@ -520,11 +536,26 @@ NotificationWindow::_ShowHide()
 {
 	if (fAppViews.empty() && !IsHidden()) {
 		Hide();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+		delete fLookRunner;
+		fLookRunner = NULL;
+// SPDX-SnippetEnd
 		return;
 	}
 
 	if (IsHidden())
 		Show();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	if (!IsHidden() && fLookRunner == NULL) {
+		_CheckLook();
+		BMessage look(kLookTick);
+		fLookRunner = new BMessageRunner(BMessenger(this), &look, 500000);
+	}
+// SPDX-SnippetEnd
 }
 
 

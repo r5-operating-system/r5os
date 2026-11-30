@@ -30,15 +30,6 @@ static bool sLookValid = false;
 
 
 static rgb_color
-hex(uint32 value)
-{
-	return make_color((value >> 16) & 0xff, (value >> 8) & 0xff,
-		value & 0xff, 255);
-}
-
-
-//! \a over laid on \a base with \a amount (0 to 1), opaque.
-static rgb_color
 over(rgb_color base, rgb_color over, float amount)
 {
 	rgb_color result;
@@ -119,39 +110,36 @@ update_notification_look(int32 style)
 	look.tileRadius = theme_corner_radius(B_THEME_CORNER_CONTROL);
 	look.barRadius = 0;
 
-	// The accent: the owner's blue with the colour set's own accent,
-	// otherwise the accent the person chose
-	theme_info theme;
-	bool ownAccent = true;
-	if (get_theme(&theme) == B_OK && theme.accent.alpha != 0)
-		ownAccent = false;
+	// Every colour comes from the theme in use (ui_color(),
+	// docs/APPEARANCE-KIT.md): the card is the panel colour pushed a step
+	// deeper (dark) or lighter (light), the ink is the panel text laid on the
+	// card, the marks are the accent and the failure colour.
+	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
+	rgb_color ink = ui_color(B_PANEL_TEXT_COLOR);
 	rgb_color accent = ui_color(B_CONTROL_HIGHLIGHT_COLOR);
+	rgb_color failure = ui_color(B_FAILURE_COLOR);
 	rgb_color white = make_color(255, 255, 255, 255);
 	rgb_color black = make_color(0, 0, 0, 255);
 
 	if (look.dark) {
-		// the brief's values, rgba() laid on the card
-		look.card = hex(0x1c1e24);
+		look.card = over(panel, black, 0.35f);
 		look.border = over(look.card, white, 0.14f * 0.5f);
 			// 0.5 px drawn as one pixel at half the strength
-		look.header = hex(0xb9bcc4);
-		look.title = hex(0xf3f3f1);
-		look.content = hex(0xc9ccd3);
-		look.important = ownAccent ? hex(0x6aa6ff) : over(accent, white,
-			0.30f);
-		look.error = hex(0xff6b6b);
+		look.title = ink;
+		look.content = over(ink, look.card, 0.18f);
+		look.header = over(ink, look.card, 0.28f);
+		look.important = over(accent, white, 0.30f);
+		look.error = over(failure, white, 0.25f);
 		look.track = layer(white, 0.15f);
 		look.separator = layer(white, 0.08f * 0.5f);
 	} else {
-		// the same card for the light mode: the theme's light surface
-		// with the ink of R5's light sets
-		look.card = hex(0xf4f5f8);
+		look.card = over(panel, white, 0.30f);
 		look.border = over(look.card, black, 0.16f * 0.5f);
-		look.header = hex(0x5c6170);
-		look.title = hex(0x15171c);
-		look.content = hex(0x3d424d);
-		look.important = ownAccent ? hex(0x2f7de1) : accent;
-		look.error = ui_color(B_FAILURE_COLOR);
+		look.title = ink;
+		look.content = over(ink, look.card, 0.22f);
+		look.header = over(ink, look.card, 0.40f);
+		look.important = accent;
+		look.error = failure;
 		look.track = layer(black, 0.12f);
 		look.separator = layer(black, 0.08f * 0.5f);
 	}
