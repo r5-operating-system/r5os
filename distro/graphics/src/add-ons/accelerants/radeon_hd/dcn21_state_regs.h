@@ -5628,5 +5628,27 @@ static const dcn21_state_reg kDcn21StateRegs[] = {
 	{ 0x58a7c, 0, -1 },
 };
 
+// DOMAIN<n>_PG_STATUS (0: no such domain); bits 31:30, 0 = on
+static const uint32 kDcn21StateDomainStatus[19] = {
+	0x0d504, 0x0d50c, 0x0d514, 0x0d51c, 0x0d524, 0x0d52c, 0x0d534, 0x0d53c,
+	0x00000, 0x00000, 0x00000, 0x00000, 0x00000, 0x00000, 0x00000, 0x00000,
+	0x0d588, 0x0d590, 0x0d598,
+};
+
+// HUBP<n>_HUBP_CLK_CNTL, bit 0 HUBP_CLOCK_ENABLE
+static const uint32 kDcn21StateHubpClock[4] = {
+	0x0ead0, 0x0ee40, 0x0f1b0, 0x0f520,
+};
+
+// DPP_TOP<n>_DPP_CONTROL, bit 4 DPP_CLOCK_ENABLE
+static const uint32 kDcn21StateDppControl[4] = {
+	0x10614, 0x10bc0, 0x1116c, 0x11718,
+};
+
+// OTG<n>_OTG_CONTROL, bit 0 OTG_MASTER_EN
+static const uint32 kDcn21StateOtgControl[4] = {
+	0x14004, 0x14204, 0x14404, 0x14604,
+};
+
 
 #endif	// DCN21_STATE_REGS_H

@@ -60,7 +60,10 @@
 #include "dcn_display.h"
 #include <r5_display_outputs.h>
 
+#include <stdarg.h>
+#include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <Debug.h>
 #include <OS.h>
@@ -191,6 +194,9 @@ static_assert(sizeof(dcn21_dig_transmitter_control_v1_6) == 16,
 // Set when a register read all ones during the start: the block stopped
 // answering, and nothing more is written.
 static bool sAccessLost = false;
+// Round 14: set when the panel guard tripped (dcn21_panel_guard()); stays set
+// for the boot: no SMU message, no register access of the HDMI head.
+static bool sGuardTripped = false;
 
 
 static inline uint32
@@ -396,7 +402,366 @@ dcn21_head_access_lost()
 void
 dcn21_head_reset_access()
 {
-	sAccessLost = false;
+	// Round 14: not after the panel guard tripped.
+	sAccessLost = sGuardTripped;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+// Round 14: the dc-init globals of Linux's trace (generated/linux-live
+// trace.txt), in Linux's order, as BAR byte offsets
+// (scripts/hw-trace/dcn21-regs-state.txt names them). R5 never wrote them;
+// Linux's state keeps these values.
+struct dcn21_global_write {
+	uint32		byte;
+	uint32		value;
+	const char*	name;
+};
+
+
+static const dcn21_global_write kDcn21DcInitGlobals[] = {
+	{ 0x14f80, 0x00a00032, "HPD1_DC_HPD_TOGGLE_FILT_CNTL" },	// 70.894244
+	{ 0x004ec, 0x00120230, "MICROSECOND_TIME_BASE_DIV" },		// 71.087348
+	{ 0x004c0, 0x0010bb80, "MILLISECOND_TIME_BASE_DIV" },
+	{ 0x004c4, 0x0e01003c, "DISPCLK_FREQ_CHANGE_CNTL" },
+	{ 0x00424, 0x00000000, "REFCLK_CNTL" },
+	{ 0x14e78, 0x00000000, "DIO_MEM_PWR_CTRL" },				// 71.111122
+	{ 0x004d0, 0x00000000, "DCCG_GATE_DISABLE_CNTL" },
+	{ 0x004f0, 0x00000000, "DCCG_GATE_DISABLE_CNTL2" },
+	{ 0x0e7c0, 0x00000200, "DCFCLK_CNTL" },
+};
+
+
+static void dcn21_dc_init_globals();
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+// Round 14: the panel guard (docs/DISPLAY-DCN.md, "Round 14"). Stick 69:
+// after deep sleep 10 the DCN core stopped answering (0xffffffff, 139 ms per
+// read) and the panel went dark. After every VBIOS SMU message and every
+// step of the HDMI start the guard reads two canaries of the panel's pipe:
+// HUBP0's DCHUBP_CNTL (not all ones, and answered in under 10 ms) and OTG0's
+// frame count (it must count while OTG0 runs). When one fails, the HDMI
+// start stops: the step goes into the report, sAccessLost is set, and no
+// further SMU message is sent this boot.
+
+
+static bool
+dcn21_panel_guard(const char* after)
+{
+	if (sGuardTripped)
+		return false;
+	bigtime_t start = system_time();
+	uint32 hubp = dcn21_read(DCN21_HUBP_DCHUBP_CNTL);
+	bigtime_t took = system_time() - start;
+	if (took > 10000 && hubp != 0xffffffff) {
+		// once more: a single slow read can be preemption
+		start = system_time();
+		hubp = dcn21_read(DCN21_HUBP_DCHUBP_CNTL);
+		took = system_time() - start;
+	}
+	uint32 control = 0;
+	uint32 first = 0;
+	uint32 now = 0;
+	const char* why = NULL;
+	if (hubp == 0xffffffff)
+		why = "HUBP0 control reads all ones";
+	else if (took > 10000)
+		why = "a HUBP0 read took over 10 ms";
+	else {
+		control = dcn21_read(DCN21_OTG_CONTROL);
+		if (control == 0xffffffff)
+			why = "OTG0 control reads all ones";
+		else if ((control & DCN21_OTG_MASTER_EN) != 0) {
+			// One frame of the panel: at most 34 ms (30 Hz).
+			first = dcn21_read(DCN21_OTG_STATUS_FRAME_COUNT)
+				& DCN21_OTG_FRAME_COUNT_MASK;
+			now = first;
+			bigtime_t end = system_time() + 50000;
+			while (now == first && system_time() < end) {
+				snooze(1000);
+				now = dcn21_read(DCN21_OTG_STATUS_FRAME_COUNT)
+					& DCN21_OTG_FRAME_COUNT_MASK;
+			}
+			if (now == first)
+				why = "OTG0's frame count stopped";
+		}
+	}
+	if (why == NULL)
+		return true;
+	sGuardTripped = true;
+	sAccessLost = true;
+	dcn_report("panel guard: tripped after %s: %s (hubp0 control 0x%08" B_PRIx32
+		" in %" B_PRId64 " us, otg0 control 0x%08" B_PRIx32 " frame %" B_PRIu32
+		" then %" B_PRIu32 "); the HDMI start stops, no more SMU messages",
+		after, why, hubp, took, control, first, now);
+	HEADLOG("panel guard: tripped after %s: %s\n", after, why);
+	return false;
+}
+
+
+static void
+dcn21_dc_init_globals()
+{
+	for (uint32 i = 0; i < B_COUNT_OF(kDcn21DcInitGlobals); i++) {
+		const dcn21_global_write& g = kDcn21DcInitGlobals[i];
+		uint32 old = Read32(OUT, g.byte);
+		if (old == 0xffffffff) {
+			sAccessLost = true;
+			dcn_report("dc init: %s reads all ones, stopping", g.name);
+			return;
+		}
+		if (old != g.value)
+			Write32(OUT, g.byte, g.value);
+		dcn_report("dc init: %s 0x%08" B_PRIx32 " -> 0x%08" B_PRIx32, g.name,
+			old, g.value);
+	}
+}
+
+
+// A step of the HDMI start: the step is recorded first (so a guard read
+// that hangs names it), then the guard checks the panel before it runs.
+// When the guard trips, the caller returns B_IO_ERROR without
+// dcn21_head_off(): the core may not answer, and every read would take
+// 139 ms (stick 69); the panel's own pipe is never touched.
+static bool
+dcn21_step(const char* step)
+{
+	dcn_step(step);
+	char before[64];
+	snprintf(before, sizeof(before), "before %s", step);
+	return dcn21_panel_guard(before);
+}
+
+
+// Round 14: the display state, the same registers Linux's state dump reads
+// (scripts/hw-trace/state-dump.py, docs/HARDWARE-BRINGUP.md "State dump"),
+// for scripts/hw-trace/state-diff.py. Opt-in: "dcn_state_dump true". Taken
+// twice, on the first HDMI start of the boot only: just before
+// UpdatePmeRestore / the plane replay ("before"), and after the replay
+// ("after", comparable with Linux's state once its commit is done).
+//
+// The same gating as Linux's dump: a pipe only when its two power domains
+// are on and its HUBP and DPP clocks run, an OTG only when it runs, links 0
+// (the panel) and 1 (HDMI), a DSC only when its domain is on, never the
+// "skip" class. Every register is one fixed line in a file that is filled
+// first (and committed with sync()), so a line written later changes only
+// data, which BFS's fsync() writes: before each read the previous value and
+// "reading" for this offset go out in one pwrite() and one fsync(). After a
+// hang the file names the register. Three reads in a row that take over
+// 10 ms and read all ones (stick 69's dead core) stop the dump. The access
+// log is paused while it runs.
+#include "dcn21_state_regs.h"
+
+
+static const size_t kStateLine = 19;	// "0x0d504 0x12345678\n"
+
+
+struct dcn21_state_file {
+	int			fd;
+	off_t		position;
+	char		previous[kStateLine + 1];
+	bool		havePrevious;
+	uint32		slowInRow;
+	bool		dead;
+	uint32		reads;
+};
+
+
+static void
+dcn21_state_put(dcn21_state_file& file, const char* text, size_t length)
+{
+	char buffer[kStateLine + 160];
+	size_t used = 0;
+	if (file.havePrevious) {
+		memcpy(buffer, file.previous, kStateLine);
+		used = kStateLine;
+	}
+	if (length > sizeof(buffer) - used)
+		length = sizeof(buffer) - used;
+	memcpy(buffer + used, text, length);
+	pwrite(file.fd, buffer, used + length, file.position);
+	fsync(file.fd);
+	if (file.havePrevious) {
+		file.position += kStateLine;
+		file.havePrevious = false;
+	}
+}
+
+
+static void
+dcn21_state_note(dcn21_state_file& file, const char* format, ...)
+{
+	char text[150];
+	text[0] = '#';
+	text[1] = ' ';
+	va_list args;
+	va_start(args, format);
+	vsnprintf(text + 2, sizeof(text) - 3, format, args);
+	va_end(args);
+	size_t length = strlen(text);
+	text[length++] = '\n';
+	dcn21_state_put(file, text, length);
+	file.position += length;
+	text[length - 1] = 0;
+	dcn_report("state %s", text + 2);
+}
+
+
+static uint32
+dcn21_state_read(dcn21_state_file& file, uint32 offset)
+{
+	if (file.dead)
+		return 0xffffffff;
+	char reading[kStateLine + 1];
+	snprintf(reading, sizeof(reading), "0x%05" B_PRIx32 " reading   \n",
+		offset);
+	dcn21_state_put(file, reading, kStateLine);
+	bigtime_t start = system_time();
+	uint32 value = Read32(OUT, offset);
+	bigtime_t took = system_time() - start;
+	snprintf(file.previous, sizeof(file.previous), "0x%05" B_PRIx32 " 0x%08"
+		B_PRIx32 "\n", offset, value);
+	file.havePrevious = true;
+	file.reads++;
+	if (value == 0xffffffff && took > 10000) {
+		if (++file.slowInRow >= 3)
+			file.dead = true;
+	} else
+		file.slowInRow = 0;
+	return value;
+}
+
+
+static void
+dcn21_state_dump(uint32 index, const char* tag)
+{
+	static bool sDone[2] = { false, false };
+	if (index >= 2 || sDone[index] || sAccessLost
+		|| !dcn_setting("dcn_state_dump", false))
+		return;
+	sDone[index] = true;
+
+	const uint32 count = B_COUNT_OF(kDcn21StateRegs);
+	char name[64];
+	snprintf(name, sizeof(name), "radeon_hd_dcn_state_%s", tag);
+	dcn21_state_file file;
+	memset(&file, 0, sizeof(file));
+	file.fd = dcn_record_create(name, count * kStateLine + 16384);
+	if (file.fd < 0) {
+		dcn_report("state %s: the file could not be made", tag);
+		return;
+	}
+	int32 accessLog = atomic_get((int32*)&gR5AccessLogOn);
+	atomic_set((int32*)&gR5AccessLogOn, 0);
+	bigtime_t start = system_time();
+	dcn21_state_note(file, "R5 state %s, %" B_PRIu32 " registers in the list",
+		tag, count);
+
+	// What is powered and clocked.
+	bool domainOn[19];
+	for (uint32 d = 0; d < 19; d++) {
+		domainOn[d] = false;
+		if (kDcn21StateDomainStatus[d] == 0)
+			continue;
+		uint32 v = dcn21_state_read(file, kDcn21StateDomainStatus[d]);
+		domainOn[d] = v != 0xffffffff && ((v >> 30) & 3u) == 0;
+	}
+	bool pipeOn[4] = {};
+	bool otgOn[4] = {};
+	bool dscOn[3] = {};
+	for (uint32 n = 0; n < 4; n++) {
+		if (!domainOn[2 * n] || !domainOn[2 * n + 1]) {
+			dcn21_state_note(file, "pipe %" B_PRIu32 ": power domain off: not"
+				" read", n);
+			continue;
+		}
+		uint32 hubp = dcn21_state_read(file, kDcn21StateHubpClock[n]);
+		uint32 dpp = dcn21_state_read(file, kDcn21StateDppControl[n]);
+		if (hubp != 0xffffffff && (hubp & 1u) != 0 && dpp != 0xffffffff
+			&& (dpp & 0x10u) != 0)
+			pipeOn[n] = true;
+		else {
+			dcn21_state_note(file, "pipe %" B_PRIu32 ": powered, but HUBP clock"
+				" 0x%" B_PRIx32 " / DPP control 0x%" B_PRIx32 " not both on:"
+				" not read", n, hubp, dpp);
+		}
+	}
+	for (uint32 n = 0; n < 3; n++) {
+		dscOn[n] = domainOn[16 + n];
+		if (!dscOn[n])
+			dcn21_state_note(file, "dsc %" B_PRIu32 ": power domain off: not"
+				" read", n);
+	}
+	for (uint32 n = 0; n < 4; n++) {
+		uint32 v = dcn21_state_read(file, kDcn21StateOtgControl[n]);
+		otgOn[n] = v != 0xffffffff && (v & 1u) != 0;
+		if (!otgOn[n])
+			dcn21_state_note(file, "otg %" B_PRIu32 ": not running: its"
+				" OTG/OPP/FMT/DPG not read", n);
+	}
+
+	// kind: 0 global, 1 pipe, 2 otg, 3 dig, 4 dsc, 5 skip
+	uint32 skipped[6][8] = {};
+	for (uint32 i = 0; i < count && !file.dead; i++) {
+		const dcn21_state_reg& r = kDcn21StateRegs[i];
+		uint32 n = r.instance >= 0 && r.instance < 8 ? (uint32)r.instance : 0;
+		bool read = true;
+		switch (r.kind) {
+			case 1:
+				read = r.instance >= 0 && r.instance < 4 && pipeOn[n];
+				break;
+			case 2:
+				read = r.instance >= 0 && r.instance < 4 && otgOn[n];
+				break;
+			case 3:
+				read = r.instance == 0 || r.instance == 1;
+				break;
+			case 4:
+				read = r.instance >= 0 && r.instance < 3 && dscOn[n];
+				break;
+			case 5:
+				read = false;
+				break;
+		}
+		if (!read) {
+			skipped[r.kind < 6 ? r.kind : 5][n]++;
+			continue;
+		}
+		dcn21_state_read(file, r.offset);
+	}
+	static const char* const kKinds[6]
+		= { "global", "pipe", "otg", "dig", "dsc", "skip" };
+	for (uint32 k = 1; k < 6; k++) {
+		for (uint32 n = 0; n < 8; n++) {
+			if (skipped[k][n] == 0)
+				continue;
+			if (k == 5) {
+				dcn21_state_note(file, "skipped %" B_PRIu32 " never read"
+					" (writeback, audio, VGA or unknown block)",
+					skipped[k][n]);
+			} else {
+				dcn21_state_note(file, "skipped %s %" B_PRIu32 ": %" B_PRIu32
+					" registers (off)", kKinds[k], n, skipped[k][n]);
+			}
+		}
+	}
+	if (file.dead) {
+		dcn21_state_note(file, "stopped: three reads in a row took over 10 ms"
+			" and read all ones (the core does not answer)");
+		sAccessLost = true;
+	}
+	dcn21_state_note(file, "%" B_PRIu32 " registers read in %" B_PRId64 " ms",
+		file.reads, (system_time() - start) / 1000);
+	close(file.fd);
+	sync();
+	atomic_set((int32*)&gR5AccessLogOn, accessLog);
 }
 // SPDX-SnippetEnd
 
@@ -440,6 +805,10 @@ dcn21_transmitter(const encoder_info& encoder)
 void
 dcn21_head_off(const dcn21_head& head)
 {
+	// Round 14: after the panel guard tripped no register access (each
+	// read may take 139 ms on a core that does not answer).
+	if (sGuardTripped)
+		return;
 	uint32 dig = head.dig * DCN21_DIG_STRIDE;
 	uint32 otg = head.otg * DCN21_OTG_STRIDE;
 	uint32 odm = head.otg * DCN21_ODM_STRIDE;
@@ -692,7 +1061,8 @@ dcn21_enable_stream_timing(dcn21_head& head)
 
 	// set_pixel_rate_div: dccg21_funcs has none.
 
-	dcn_step("otg-clocks");	// round 8
+	if (!dcn21_step("otg-clocks"))	// round 8
+		return B_IO_ERROR;
 	// optc1_enable_optc_clock(true).
 	dcn21_update(DCN21_OPTC_INPUT_CLOCK_CONTROL + odm,
 		DCN21_OPTC_INPUT_CLK_EN | DCN21_OPTC_INPUT_CLK_GATE_DIS,
@@ -702,6 +1072,14 @@ dcn21_enable_stream_timing(dcn21_head& head)
 	dcn21_update(DCN21_OTG_CLOCK_CONTROL + otg, DCN21_OTG_CLOCK_EN
 		| DCN21_OTG_CLOCK_GATE_DIS, DCN21_OTG_CLOCK_EN
 		| DCN21_OTG_CLOCK_GATE_DIS);
+	// Round 14: OTG_DOUBLE_BUFFER_CONTROL as Linux's optc init (trace
+	// 71.110740 and 71.395521: BLANK_DATA_DOUBLE_BUFFER_EN 1,
+	// RANGE_TIMING_DBUF_UPDATE_MODE 2); R5 never wrote it. Here, with the
+	// OTG clock on, so the write is kept.
+	dcn21_write(DCN21_OTG_DOUBLE_BUFFER_CONTROL + otg, 0x02010000);
+	dcn_report("otg%" B_PRIu32 " double buffer control 0x%08" B_PRIx32
+		" (Linux 0x02010000)", head.otg,
+		dcn21_read(DCN21_OTG_DOUBLE_BUFFER_CONTROL + otg));
 	head.clocksOn = true;
 	bool otgOn = dcn21_wait_set(DCN21_OTG_CLOCK_CONTROL + otg,
 		DCN21_OTG_CLOCK_ON, kClockOnTimeout);
@@ -710,7 +1088,8 @@ dcn21_enable_stream_timing(dcn21_head& head)
 	if (!optcOn || !otgOn)
 		return B_TIMED_OUT;
 
-	dcn_step("setpixelclock");	// round 8
+	if (!dcn21_step("setpixelclock"))	// round 8
+		return B_IO_ERROR;
 	// program_pix_clk: dcn20_program_pix_clk() -> dce112_program_pix_clk():
 	// SET_XTALIN_REF_SRC (0) for a PLL, no spread spectrum change on DCN.
 	dcn21_set_pixel_clock_v1_7 clock;
@@ -782,7 +1161,8 @@ dcn21_enable_stream_timing(dcn21_head& head)
 	}	// TMDS (left unindented so the HDMI lines above stay as they were)
 	// SPDX-SnippetEnd
 
-	dcn_step("otg-timing");	// round 8
+	if (!dcn21_step("otg-timing"))	// round 8
+		return B_IO_ERROR;
 	// optc1_program_timing().
 	uint32 hBlankStart = t.hTotal - t.hFrontPorch;
 	uint32 hBlankEnd = hBlankStart - t.hActive;
@@ -847,7 +1227,8 @@ dcn21_enable_stream_timing(dcn21_head& head)
 	dcn21_update(DCN21_FMT_422_CONTROL + opp,
 		DCN21_FMT_LEFT_EDGE_EXTRA_PIXEL_COUNT, 0);
 
-	dcn_step("dpg");	// round 8
+	if (!dcn21_step("dpg"))	// round 8
+		return B_IO_ERROR;
 	// dcn20_blank_pixel_data(true) with visual_confirm: DPG colour squares
 	// (opp2_set_disp_pattern_generator).
 	dcn21_write(DCN21_DPG_DIMENSIONS + opp,
@@ -860,7 +1241,8 @@ dcn21_enable_stream_timing(dcn21_head& head)
 	if (sAccessLost)
 		return B_IO_ERROR;
 
-	dcn_step("otg-enable");	// round 8
+	if (!dcn21_step("otg-enable"))	// round 8
+		return B_IO_ERROR;
 	// optc2_enable_crtc().
 	// Round 9 (D10): SEG1_SRC_SEL 0xf (no second segment), as the trace's
 	// ODM1_OPTC_DATA_SOURCE_SELECT 0xf100 (optc2_enable_crtc()).
@@ -913,6 +1295,9 @@ dcn21_vbios_smu_send(uint32 msg, uint32 param, uint32* _resp)
 {
 	if (_resp != NULL)
 		*_resp = 0;
+	// Round 14: no message after the panel guard tripped.
+	if (sGuardTripped)
+		return false;
 	for (int i = 0; i < 1000; i++) {
 		uint32 r = Read32(OUT, kVbiosSmuRespByte);
 		if (r != 0 && r != 0xffffffff)
@@ -944,11 +1329,22 @@ dcn21_vbios_smu_report(const char* name, uint32 msg, uint32 param,
 	uint32* _resp = NULL)
 {
 	uint32 resp = 0;
+	if (sGuardTripped) {
+		dcn_report("smu %s(%" B_PRIu32 "): not sent (the panel guard tripped)",
+			name, param);
+		if (_resp != NULL)
+			*_resp = 0;
+		return 0;
+	}
 	dcn21_vbios_smu_send(msg, param, &resp);
 	uint32 actual = Read32(OUT, kVbiosSmuParamByte);
 	dcn_report("smu %s(%" B_PRIu32 "): answer %" B_PRIu32 ", actual %" B_PRIu32
 		", dentist 0x%08" B_PRIx32, name, param, resp, actual,
 		dcn21_read_seg1(DCN21_DENTIST_DISPCLK_CNTL));
+	// Round 14: the panel still runs after this message.
+	char after[64];
+	snprintf(after, sizeof(after), "smu %s(%" B_PRIu32 ")", name, param);
+	dcn21_panel_guard(after);
 	if (_resp != NULL)
 		*_resp = resp;
 	return actual;
@@ -1709,7 +2105,8 @@ dcn21_plane_boot_test(dcn21_head& head, uint64 surfMc)
 		dcn_report("boot test: not run (the display block stopped answering)");
 		return;
 	}
-	dcn_step("boot-test");
+	if (!dcn21_step("boot-test"))
+		return;
 	dcn21_write(DCN21_OTG_CRC_CNTL + otg, 0);
 	dcn21_write(DCN21_OTG_CRC0_WINDOWA_X + otg, w << 16);
 	dcn21_write(DCN21_OTG_CRC0_WINDOWA_Y + otg, h << 16);
@@ -1909,16 +2306,20 @@ dcn21_enable_real_plane(dcn21_head& head)
 	bool tracePlane = dcn21_is_trace_mode(head.timing) && head.otg == 1
 		&& pitchPixels == 1920;
 	if (tracePlane) {
-		dcn_step("pipe-init");
+		if (!dcn21_step("pipe-init"))
+			return B_IO_ERROR;
 		dcn21_pipe_init(0, 111351, "before the hub init");
 	}
 
 	// Round 10: hubbub21_init_dchub() / dcn21_dchvm_init(), which Linux runs
 	// at dc init before any plane.
-	dcn_step("dchub");
+	if (!dcn21_step("dchub"))
+		return B_IO_ERROR;
 	dcn21_hubbub_init_dchub();
 	if (tracePlane)
 		dcn21_pipe_init(111351, 709015, "after the hub init");
+	if (!dcn21_panel_guard("the hub init and pipe init part 2"))
+		return B_IO_ERROR;
 
 	// Display clocks through the VBIOS SMU mailbox (rn_vbios_smu_*). Linux
 	// sent (trace 71.709): display count 1, hard min DCFCLK 400 MHz, deep
@@ -1956,8 +2357,10 @@ dcn21_enable_real_plane(dcn21_head& head)
 	dcn21_vbios_smu_report("SetPhyclkVoltageByFreq",
 		kVbiosSmuSetPhyclkVoltageByFreq, 270);
 	// Linux's DPP DTO and watermarks right after its clock messages.
-	if (tracePlane)
+	if (tracePlane && !sGuardTripped)
 		dcn21_pipe_init(709015, 0xffffffffu, "after the clocks");
+	if (!dcn21_panel_guard("the plane clocks and pipe init part 3"))
+		return B_IO_ERROR;
 	HEADLOG("plane clocks: count %" B_PRIu32 " dcfclk %" B_PRIu32 " sleep %"
 		B_PRIu32 " dispclk %" B_PRIu32 " dppclk %" B_PRIu32 " (1 = ok), dentist"
 		" 0x%08" B_PRIx32 "\n", rCnt, rDcf, rSleep, rDisp, rDpp,
@@ -2024,10 +2427,22 @@ dcn21_enable_real_plane(dcn21_head& head)
 		// up, and a write to a gated HUBP is lost). Round 13: the ODM1
 		// underflow clear is in the pipe init table now, with Linux's exact
 		// value at Linux's time (dcn21_pipe_init()).
+		// Round 14: the state just before (dcn_state_dump true).
+		dcn21_state_dump(0, "before");
 		// Round 13: Linux sends UpdatePmeRestore(0) at 72.595562, the start
 		// of the commit the replay is taken from (rn_vbios_smu_enable_pme_wa).
-		dcn21_vbios_smu_report("UpdatePmeRestore", kVbiosSmuUpdatePmeRestore, 0);
-		dcn_step("plane-replay");
+		// Round 14: only with "dcn_smu_pme_sleep true" (off by default):
+		// on stick 69 the DCN core stopped answering after this message and
+		// deep sleep 10, and Linux's main SMU driver messages, which R5
+		// does not send, come before them under Linux.
+		bool pmeSleep = dcn_setting("dcn_smu_pme_sleep", false);
+		if (pmeSleep) {
+			dcn21_vbios_smu_report("UpdatePmeRestore",
+				kVbiosSmuUpdatePmeRestore, 0);
+		} else
+			dcn_report("smu UpdatePmeRestore(0): not sent (dcn_smu_pme_sleep)");
+		if (!dcn21_step("plane-replay"))
+			return B_IO_ERROR;
 		status_t replay = dcn21_replay_plane(surfMc);
 		head.planeOn = replay == B_OK;
 		if (replay == B_OK) {
@@ -2040,15 +2455,30 @@ dcn21_enable_real_plane(dcn21_head& head)
 				dcn21_read(DCN21_HUBPREQ_FLIP_CONTROL2 + DCN21_HUBP_STRIDE),
 				dcn21_read(DCN21_HUBPREQ_FLIP_CONTROL2 + 2 * DCN21_HUBP_STRIDE));
 			// Linux's deep sleep after the commit (72.626993: 10 MHz).
-			dcn21_vbios_smu_report("SetMinDeepSleepDcfclk",
-				kVbiosSmuSetMinDeepSleepDcfclk, 10);
+			// Round 14: opt-in, as UpdatePmeRestore.
+			if (pmeSleep) {
+				dcn21_vbios_smu_report("SetMinDeepSleepDcfclk",
+					kVbiosSmuSetMinDeepSleepDcfclk, 10);
+			} else {
+				dcn_report("smu SetMinDeepSleepDcfclk(10): not sent"
+					" (dcn_smu_pme_sleep)");
+			}
 		}
+		if (!dcn21_panel_guard("the plane replay"))
+			return B_IO_ERROR;
 		dcn21_log_chain(head, "after plane");
 		// Round 10: the plane's own state, after two frames (the replay
 		// ends with OTG1_OTG_MASTER_UPDATE_LOCK 0, so the update latches at
 		// the next VUPDATE).
 		snooze(40000);
+		// Round 14: Linux's static screen events after its commit (trace
+		// 72.642686 onwards: 0x00020800, event mask bit 11); R5 left 0x20000.
+		if (replay == B_OK)
+			dcn21_write(DCN21_OTG_STATIC_SCREEN_CONTROL
+				+ head.otg * DCN21_OTG_STRIDE, 0x00020800);
 		dcn21_log_plane("after replay");
+		// Round 14: the state after the replay (dcn_state_dump true).
+		dcn21_state_dump(1, "after");
 		dcn21_check_underflow();
 		dcn21_log_plane("after underflow check");
 		if (replay != B_OK && head.bootTest) {
@@ -2060,13 +2490,14 @@ dcn21_enable_real_plane(dcn21_head& head)
 				// Only in the boot test: on app_server's starts (each plug
 				// in) this would be ~1100 reads and up to ~200 log lines
 				// under the DCN lock.
-				dcn_step("plane-compare");
-				dcn21_compare_trace();
-				dcn21_compare_pipes();
-				dcn21_plane_boot_test(head, surfMc);
-				// Round 13: the read-back and the heartbeat here too.
-				dcn21_plane_readback("after the boot test");
-				dcn21_plane_recheck_start();
+				if (dcn21_step("plane-compare")) {
+					dcn21_compare_trace();
+					dcn21_compare_pipes();
+					dcn21_plane_boot_test(head, surfMc);
+					// Round 13: the read-back and the heartbeat here too.
+					dcn21_plane_readback("after the boot test");
+					dcn21_plane_recheck_start();
+				}
 			} else {
 				// app_server's start: the DPG off, as at the end of the
 				// trace (its DPG rows were left out).
@@ -2319,7 +2750,8 @@ dcn21_dpms_on(dcn21_head& head)
 	const dcn_timing& t = head.timing;
 	uint32 dig = head.dig * DCN21_DIG_STRIDE;
 
-	dcn_step("encoder-setup");	// round 8
+	if (!dcn21_step("encoder-setup"))	// round 8
+		return B_IO_ERROR;
 	// dcn10_link_encoder_setup(DVI or HDMI).
 	dcn21_update(DCN21_DIG_BE_CNTL + dig, DCN21_DIG_MODE_MASK,
 		(head.hdmiSignal ? DCN21_DIG_MODE_HDMI : DCN21_DIG_MODE_DVI)
@@ -2350,7 +2782,8 @@ dcn21_dpms_on(dcn21_head& head)
 	dcn21_update(DCN21_DIG_FE_CNTL + dig, DCN21_DIG_TMDS_PIXEL_ENCODING
 		| DCN21_DIG_TMDS_COLOR_FORMAT_MASK, 0);
 
-	dcn_step("hdmi-signal");	// round 8
+	if (!dcn21_step("hdmi-signal"))	// round 8
+		return B_IO_ERROR;
 	// Real HDMI signalling + AVI infoframe + optional HDMI 2.0 scrambling.
 	if (head.hdmiSignal)
 		dcn21_program_hdmi_signal(head);
@@ -2366,7 +2799,8 @@ dcn21_dpms_on(dcn21_head& head)
 	if (sAccessLost)
 		return B_IO_ERROR;
 
-	dcn_step("transmitter-on");	// round 8
+	if (!dcn21_step("transmitter-on"))	// round 8
+		return B_IO_ERROR;
 	// dcn10_link_encoder_enable_tmds_output(): VBIOS transmitter enable.
 	dcn21_dig_transmitter_control_v1_6 tx;
 	memset(&tx, 0, sizeof(tx));
@@ -2391,7 +2825,8 @@ dcn21_dpms_on(dcn21_head& head)
 	// Round 9 (D14): enable_link_hdmi() -> write_scdc_data() / read_scdc_
 	// data() over DDC (the trace does it right after the transmitter).
 	if (head.hdmiSignal) {
-		dcn_step("scdc");
+		if (!dcn21_step("scdc"))
+			return B_IO_ERROR;
 		status_t dcn21_scdc_write_tmds_config(int32 ddcPad, uint8 value,
 			uint8* _status);
 		uint8 scramblerStatus = 0;
@@ -2411,7 +2846,8 @@ dcn21_dpms_on(dcn21_head& head)
 	// dc->hwss.enable_stream() -> dcn20_enable_stream() ->
 	// setup_dio_stream_encoder() -> connect_dig_be_to_fe(). The trace ends
 	// with DIG1_DIG_BE_CNTL 0x10030000 -> 0x10030200 after the transmitter.
-	dcn_step("dig-reconnect");
+	if (!dcn21_step("dig-reconnect"))
+		return B_IO_ERROR;
 	uint32 beAfterTx = dcn21_read(DCN21_DIG_BE_CNTL + dig);
 	dcn21_update(DCN21_DIG_BE_CNTL + dig, DCN21_DIG_MODE_MASK,
 		(head.hdmiSignal ? DCN21_DIG_MODE_HDMI : DCN21_DIG_MODE_DVI)
@@ -2461,7 +2897,14 @@ dcn21_head_stop()
 	atomic_add(&sPlaneEpoch, 1);
 	if (!sHeadOn)
 		return;
-	sAccessLost = false;
+	// Round 14: after the panel guard tripped the core stays lost, and the
+	// head is only marked off (each read could take 139 ms).
+	sAccessLost = sGuardTripped;
+	if (sGuardTripped) {
+		sHeadOn = false;
+		HEADLOG("head marked off without register access (panel guard)\n");
+		return;
+	}
 	dcn_step("stop");
 	if (sHead.planeOn) {
 		for (uint32 p = 0; p < 2; p++) {
@@ -2501,7 +2944,12 @@ dcn21_head_start_internal(const dcn_connector_state* state,
 	head.realPlane = buffer != NULL || dcn_setting("dcn_hdmi_plane", false);
 	head.bootTest = buffer == NULL;
 	head.ddcPad = state->ddcPad;
-	sAccessLost = false;
+	// Round 14: after the panel guard tripped the core stays lost.
+	sAccessLost = sGuardTripped;
+	if (sGuardTripped) {
+		HEADLOG("not started: the panel guard tripped earlier this boot\n");
+		return B_IO_ERROR;
+	}
 
 	// Round 9 (D2): the VBIOS tables run only in the DMCUB.
 	if (!sDmubReady) {
@@ -2605,7 +3053,8 @@ dcn21_head_start_internal(const dcn_connector_state* state,
 	// clock sources power down at init (DMUB SET_PIXEL_CLOCK pixclk 0 for
 	// PLLs 0x14..0x18, encoder mode 0x0f, miscinfo 0x01 FORCE_PROG_PPLL,
 	// crtc 0xff, dce110_clock_source_power_down()); here only ours.
-	dcn_step("init");
+	if (!dcn21_step("init"))
+		return B_IO_ERROR;
 	// Round 13: Linux's first VBIOS SMU messages at init (trace 70.8935,
 	// 70.8942), before any link: GetSmuVersion and, as dcn21 has
 	// disable_48mhz_pwrdwn false, EnableTmdp48MHzRefclkPwrDown(1). Once.
@@ -2621,6 +3070,14 @@ dcn21_head_start_internal(const dcn_connector_state* state,
 		dcn21_vbios_smu_report("EnableTmdp48MHzRefclkPwrDown",
 			kVbiosSmuEnableTmdp48MHzRefclkPwrDown, 1);
 		dcn21_vbios_smu_report("SetDisplayCount", kVbiosSmuSetDisplayCount, 1);
+		// Round 14: the dc-init globals Linux writes and R5 did not
+		// (scripts/dcn21-diff-linux.py on stick 69 boot 1; the values of
+		// the trace, which Linux's state dump keeps). "dcn_dc_init_globals
+		// false" leaves them as the firmware set them.
+		if (dcn_setting("dcn_dc_init_globals", true))
+			dcn21_dc_init_globals();
+		if (!dcn21_panel_guard("the dc-init globals"))
+			return B_IO_ERROR;
 	}
 	dcn21_update(DCN21_TMDS_CTL_BITS + head.dig * DCN21_DIG_STRIDE,
 		DCN21_TMDS_CTL0, DCN21_TMDS_CTL0);
@@ -2640,7 +3097,8 @@ dcn21_head_start_internal(const dcn_connector_state* state,
 	}
 	dcn21_log_chain(head, "init");
 
-	dcn_step("fmt");	// round 8
+	if (!dcn21_step("fmt"))	// round 8
+		return B_IO_ERROR;
 	// dce110_apply_single_controller_ctx_to_hw(), in its order.
 	// disable_stream_gating: DSC only; no DSC on this stream.
 	dcn21_program_fmt(opp, head.hdmiSignal);
@@ -2662,7 +3120,8 @@ dcn21_head_start_internal(const dcn_connector_state* state,
 		(uint32)startLine & DCN21_OTG_FIELD15_MASK);
 	// set_drr and set_static_screen_control again, as the caller does.
 	dcn21_drr_and_static_screen(head.otg);
-	dcn_step("dig-connect");	// round 8
+	if (!dcn21_step("dig-connect"))	// round 8
+		return B_IO_ERROR;
 	// enc1_dig_connect_to_otg().
 	dcn21_update(DCN21_DIG_FE_CNTL + head.dig * DCN21_DIG_STRIDE,
 		DCN21_DIG_SOURCE_SELECT_MASK, head.otg);
@@ -2673,12 +3132,19 @@ dcn21_head_start_internal(const dcn_connector_state* state,
 		return status;
 	}
 
-	dcn_step("plane");	// round 8
+	if (!dcn21_step("plane"))	// round 8
+		return B_IO_ERROR;
 	if (head.realPlane) {
 		status = dcn21_enable_real_plane(head);
 		if (status != B_OK)
 			HEADLOG("real plane failed (%s); keeping DPG output\n",
 				strerror(status));
+	}
+	// Round 14: the panel guard tripped in the plane: stop here, without
+	// the chain reads and without a buffer for app_server.
+	if (sGuardTripped) {
+		head.planeOn = false;
+		return B_IO_ERROR;
 	}
 
 	snooze(100000);

@@ -50,7 +50,15 @@ The mmiotrace only shows what the CPU writes. What the SMU and the DMCUB firmwar
 - before each read the register goes into `progress-<n>.txt`, and after it the line goes into the output, both fsynced. After a hard lock the next run names the register and skips its block (`--skip-block`, `--skip-offset` by hand);
 - `--via debugfs` reads through amdgpu's own `amdgpu_regs`.
 
-The first version (30 Nov 2026) read every instance of every block and hard-locked the machine: a read of a power-gated or unclocked block stalls the bus.
+The first version (30 Nov 2026) read every instance of every block and hard-locked the machine: a read of a power-gated or unclocked block stalls the bus. The second version read 3580 registers twice without a hang (`generated/hdmi-research/linux-state/`).
+
+R5 reads the same list with the same gating in the radeon_hd accelerant (`dcn_state_dump true`; `docs/DISPLAY-DCN.md`, round 14) into `radeon_hd_dcn_state_before` and `_after` next to the crash marker. Those files hold fixed lines `0x<offset> 0x<value>`, a line `0x<offset> reading` for a read that never finished, and `# ` notes.
+
+The tools for the comparison:
+
+- `scripts/hw-trace/state-diff.py <regs-state.txt> <linux-state.txt> <r5-state>`: every register, grouped by block: values that differ, counters and status bits that move by themselves (listed apart), read only by Linux, read only by R5. A Linux state as the second file compares two Linux runs.
+- `scripts/hw-trace/access-to-state.py <radeon_hd_dcn_access> <out>`: R5's access log as a state file (the last value R5 wrote or read at each offset, up to the first all-ones read), for boots without a state dump. A value R5 wrote is what R5 programmed, not what the hardware holds afterwards; status bits in it mean nothing.
+- `scripts/hw-trace/state-vs-trace.py <regs-state.txt> <linux-state.txt> <trace.txt>`: Linux's state against amdgpu's own last write of each register. A difference was made by something else (the DMCUB firmware, the SMU, the hardware's status bits), so it can never reach R5 through a replay of the trace.
 
 ## Decode
 

@@ -44,6 +44,8 @@ FILES = (
     "src/add-ons/accelerants/radeon_hd/dcn21_pipe_regs.h",
     # Round 13: Linux's dc init of pipes 1/2 (scripts/dcn21-pipe-init-from-trace.py)
     "src/add-ons/accelerants/radeon_hd/dcn21_pipe_init_1080p60.h",
+    # Round 14: the state dump list (scripts/hw-trace/state-regs.py)
+    "src/add-ons/accelerants/radeon_hd/dcn21_state_regs.h",
     "src/add-ons/accelerants/radeon_hd/hooks.cpp",
     # Round 13: the register access log hook (_read32/_write32)
     "src/add-ons/accelerants/radeon_hd/accelerant.h",

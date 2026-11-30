@@ -693,6 +693,32 @@ On app_server's start (boot 4's path, no boot test, no 5 s wait), after the repl
 | 3 | + `dcn_dchvm false` | the desktop on HDMI | black |
 | 4 | the boot test once more (with the access log), last | squares, flash, then the verdict picture; a freeze is possible | the report keeps the verdict and the heartbeat |
 
+### Round 14: the state, the panel guard, the opt-in deep sleep
+
+Stick 69 boot 1 (`multi_screen`, access log) ended with a dead DCN core: after `UpdatePmeRestore(0)` and deep sleep 10 every DCN read returned all ones in 139 ms, and the panel went dark. DMUB and DIO still answered.
+
+- **Panel guard.** After every VBIOS SMU message and every step of the HDMI start, `dcn21_panel_guard()` reads HUBP0's `DCHUBP_CNTL` (not all ones, answered in under 10 ms) and, while OTG0 runs, waits up to 50 ms for its frame count to move. On a failure the step goes into the report, the start returns `B_IO_ERROR`, and no further SMU message is sent this boot (`smu ...: not sent (the panel guard tripped)`).
+- **Deep sleep and PME are opt-in.** `UpdatePmeRestore(0)` before the replay and `SetMinDeepSleepDcfclk(10)` after it are sent only with `dcn_smu_pme_sleep true`. Under Linux the main SMU driver (MP1 `C2PMSG_66/82/90`) sends its own messages first; R5 sends none of them, so that path stays off until the state says why Linux survives it.
+- **State dump.** `dcn_state_dump true` reads the list of `scripts/hw-trace/state-regs.py` (`dcn21_state_regs.h`, 5607 registers, the same list as Linux's dump) with the same gating, on the first HDMI start of a boot: before the replay (`radeon_hd_dcn_state_before`) and after it (`_after`). The file is filled first and committed with `sync()`; then each read writes the previous value and `reading` for this offset with one `pwrite()` and `fsync()`, so after a hang the file names the register. Three slow all-ones reads in a row stop the dump. The access log is paused while it runs. `docs/HARDWARE-BRINGUP.md`, "State dump", has the diff tools.
+- **The full state diff.** Linux's state (3580 registers, run 2) against R5's programmed state from stick 69 boot 1's access log (493 registers, cut at the first all-ones read): 76 differ, 4 move by themselves, 3126 read only by Linux (R5 never touched them, so R5's value is the firmware's or the reset value), 37 only by R5. Linux run 1 against run 2: 14 differ (counters, read lines, DMCUB ring pointers, pending and status bits). Lists: `generated/hdmi-handover/round14-state/`.
+- **HUBP1/2 stay `IN_BLANK` (Linux `0x000f0112`, R5 `0x000f011a`).** What the diff shows, field by field:
+  - The configuration R5 writes into HUBP1/2, HUBPREQ1/2 (TTU, DLG, prefetch, VM aperture, request size), DPP, MPCC and OTG1 is Linux's: none of those registers differs.
+  - `DCHVM_RIOMMU_STAT0`: Linux 3 (`RIOMMU_ACTIVE`, `HOSTVM_PREFETCH_DONE`), R5 0 ("riommu NOT ACTIVE" in every R5 log). Under Linux the AMD IOMMU answers, so `riommu_active` is true and dc's DML is computed with HostVM on (`pipe.src.hostvm`); the replayed DLG values budget page-table fetches in vblank (`DST_Y_PER_VM_VBLANK` 0xb, `ENABLE_L1_TLB` 1, `SYSTEM_ACCESS_MODE` 3). R5 has no IOMMU driver, so the rIOMMU never answers. This is the strongest candidate: R5 replays values made for a HostVM path that R5 does not have. The reference that settles it is Linux with the IOMMU off (`amd_iommu=off`): a trace and a state dump of that boot give dc's values without HostVM.
+  - `DSCL1/2_LB_MEMORY_CTRL`: amdgpu writes `0x3f00`, the state holds `0x11113f00` (`LB_NUM_PARTITIONS` 0x11), so the hardware or the firmware sets the partitions. R5's value is unknown until its own dump.
+  - `HUBP1/2_HUBP_CLK_CNTL`: Linux `0x00f00001` (all four clocks on), the value R5 replays `0x00500001` (DPPCLK_G and DCFCLK_G off). These are status bits; R5's state dump shows whether they come on.
+  - `DCSURF_FLIP_CONTROL2`: Linux's state `0x40`, its trace writes `0x40` (the read default) and then 0, as R5 does. Both work under Linux; not changed.
+- **Fixed from the diff (in this round):** the dc-init globals Linux writes and R5 never wrote (`HPD1_DC_HPD_TOGGLE_FILT_CNTL` 0x00a00032, `MICROSECOND_TIME_BASE_DIV` 0x120230, `MILLISECOND_TIME_BASE_DIV` 0x10bb80, `DISPCLK_FREQ_CHANGE_CNTL` 0x0e01003c, `REFCLK_CNTL` 0, `DIO_MEM_PWR_CTRL` 0, `DCCG_GATE_DISABLE_CNTL`/`2` 0, `DCFCLK_CNTL` 0x200; `dcn_dc_init_globals false` leaves them), `OTG1_OTG_DOUBLE_BUFFER_CONTROL` 0x02010000, and `OTG1_OTG_STATIC_SCREEN_CONTROL` 0x20800 after the replay.
+- **The 772 open log differences of stick 69 boot 1** (`scripts/dcn21-diff-linux.py`): 11 fixed (above); 670 expected with a reason (GPU blocks outside the display that R5's kernel sets itself or does not use: GC 283, MMHUB 153, VCN 35, SDMA0 32, NBIO 14, OSSSYS 9, MP0 PSP 5, HDP 5, UVD 2, MP1 1; the panel and the other links: DP/AUX 38, DIG0/3/4 17, backlight and ABM 6, their power domains 7, MPC_OUT0/2/3 17, OTG/ODM/VTG 2 and 3 and VTG0 9, DC GPIO/I2C 22 (R5 bit-bangs DDC), HPD2/3 2, DPCS and PHY_AUX 2, `OTG1_OTG_GLOBAL_SYNC_STATUS` 1; values: DMCUB ring layout 6, `DPPCLK_DTO_CTRL` (panel pipes) 1, `DC_GPIO_DDC2_MASK` 1, HUBP1/2 all ones (the hang) 2); 91 open: the DIG1 HDMI audio, ACR, 60958 and infoframe packets (28, not the picture: the HUBP blank is upstream of the DIG), the main SMU driver's messages (3, decided above: off), and the order of the first writes in DIG1/OTG1/FMT1 (60; R5's start runs dc's functions in order at the head start, Linux at dc init and in the commit; R5's state dump shows whether the end state differs).
+- **Not changed, with reason:** DISPCLK/DPPCLK 720 MHz and `DPPCLK_DTO_CTRL` 0x110 (R5's panel runs on one pipe at full DPPCLK), VMID 0 (R5's GART), the surface address, the DMCUB regions.
+
+### Stick 70 (`boot-next dcn14`)
+
+| Boot | Settings | Picture: works | Picture: fails |
+|---|---|---|---|
+| 1 | `multi_screen`, `dcn_state_dump`, `dcn_access_log` | the desktop on HDMI | black; the two state files say why |
+| 2 | the boot test with `dcn_state_dump` | squares, then the picture | the report and the states |
+| 3 | `multi_screen`, `dcn_smu_pme_sleep`, `dcn_state_dump` | the desktop, the panel stays on | the guard stops the start; the panel stays on |
+
 ## DisplayPort over USB-C
 
 Status 29 Nov 2026: written, opt-in, not run on the 5625U. Branch `claude/displayport-usbc`, stacked on the HDMI branch (PR #4712).

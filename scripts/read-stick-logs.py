@@ -92,6 +92,22 @@ WANTED = (
     ("home/dcn13/boot1-access.txt", "dcn13-boot1-access.txt"),
     ("home/dcn13/boot4-access.txt", "dcn13-boot4-access.txt"),
     ("system/settings/radeon_hd_dcn_access", "radeon_hd_dcn_access"),
+    # Round 14: boot-next dcn14 and the state dumps
+    ("home/dcn14/boot0.txt", "dcn14-boot0.txt"),
+    ("home/dcn14/boot1.txt", "dcn14-boot1.txt"),
+    ("home/dcn14/boot2.txt", "dcn14-boot2.txt"),
+    ("home/dcn14/boot3.txt", "dcn14-boot3.txt"),
+    ("home/dcn14/boot1-access.txt", "dcn14-boot1-access.txt"),
+    ("home/dcn14/boot1-state-before.txt", "dcn14-boot1-state-before.txt"),
+    ("home/dcn14/boot1-state-after.txt", "dcn14-boot1-state-after.txt"),
+    ("home/dcn14/boot2-access.txt", "dcn14-boot2-access.txt"),
+    ("home/dcn14/boot2-state-before.txt", "dcn14-boot2-state-before.txt"),
+    ("home/dcn14/boot2-state-after.txt", "dcn14-boot2-state-after.txt"),
+    ("home/dcn14/boot3-access.txt", "dcn14-boot3-access.txt"),
+    ("home/dcn14/boot3-state-before.txt", "dcn14-boot3-state-before.txt"),
+    ("home/dcn14/boot3-state-after.txt", "dcn14-boot3-state-after.txt"),
+    ("system/settings/radeon_hd_dcn_state_before", "radeon_hd_dcn_state_before"),
+    ("system/settings/radeon_hd_dcn_state_after", "radeon_hd_dcn_state_after"),
 )
 
 

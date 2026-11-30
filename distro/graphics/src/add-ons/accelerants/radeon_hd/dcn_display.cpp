@@ -350,6 +350,39 @@ dcn_marker_clear()
 }
 
 
+// Round 14: a record file next to the marker (the state dump), filled with
+// empty lines and committed with sync(), so later lines written in place
+// with pwrite() change only data, which BFS's fsync() writes (no journal
+// entry is needed for them). Returns the open descriptor or -1.
+int
+dcn_record_create(const char* name, size_t bytes)
+{
+	if (sMarkerPath[0] == 0)
+		return -1;
+	const char* slash = strrchr(sMarkerPath, '/');
+	size_t dirLength = slash != NULL ? (size_t)(slash - sMarkerPath) : 0;
+	char path[B_PATH_NAME_LENGTH];
+	snprintf(path, sizeof(path), "%.*s/%s", (int)dirLength, sMarkerPath, name);
+	int fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0644);
+	if (fd < 0)
+		return -1;
+	char block[4096];
+	memset(block, '\n', sizeof(block));
+	for (size_t done = 0; done < bytes;) {
+		size_t chunk = bytes - done < sizeof(block) ? bytes - done
+			: sizeof(block);
+		if (write(fd, block, chunk) != (ssize_t)chunk) {
+			close(fd);
+			return -1;
+		}
+		done += chunk;
+	}
+	fsync(fd);
+	sync();
+	return fd;
+}
+
+
 // Round 8 (docs/DISPLAY-DCN.md, "A freeze is named"): a step inside a
 // marker. The marker is rewritten with a step counter, and the step is
 // appended to radeon_hd_dcn_steps, both fsynced before the step runs, so a

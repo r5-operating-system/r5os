@@ -159,7 +159,26 @@ def main():
             for byte, name in regs:
                 kind, inst, why = classify(name)
                 f.write('\t{ 0x%05x, %d, %d },\n' % (byte, kinds.index(kind), inst))
-            f.write('};\n\n\n#endif\t// DCN21_STATE_REGS_H\n')
+            f.write('};\n\n')
+            # The gate registers, the same ones state-dump.py reads by name.
+            byname = {name: byte for byte, name in regs}
+
+            def table(cname, fmt, count, comment):
+                f.write('// %s\n' % comment)
+                f.write('static const uint32 %s[%d] = {\n' % (cname, count))
+                values = ['0x%05x' % byname.get(fmt % n, 0) for n in range(count)]
+                for i in range(0, count, 8):
+                    f.write('\t' + ', '.join(values[i:i + 8]) + ',\n')
+                f.write('};\n\n')
+            table('kDcn21StateDomainStatus', 'DOMAIN%d_PG_STATUS', 19,
+                  'DOMAIN<n>_PG_STATUS (0: no such domain); bits 31:30, 0 = on')
+            table('kDcn21StateHubpClock', 'HUBP%d_HUBP_CLK_CNTL', 4,
+                  'HUBP<n>_HUBP_CLK_CNTL, bit 0 HUBP_CLOCK_ENABLE')
+            table('kDcn21StateDppControl', 'DPP_TOP%d_DPP_CONTROL', 4,
+                  'DPP_TOP<n>_DPP_CONTROL, bit 4 DPP_CLOCK_ENABLE')
+            table('kDcn21StateOtgControl', 'OTG%d_OTG_CONTROL', 4,
+                  'OTG<n>_OTG_CONTROL, bit 0 OTG_MASTER_EN')
+            f.write('\n#endif\t// DCN21_STATE_REGS_H\n')
     counts = {}
     for byte, name in regs:
         kind = classify(name)[0]

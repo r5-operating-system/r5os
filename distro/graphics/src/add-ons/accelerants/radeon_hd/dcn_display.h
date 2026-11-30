@@ -116,6 +116,9 @@ void dcn_settle_rearm();
 void dcn_access_log_start();
 void dcn_access_log_flush();
 void dcn_access_log_stop(const char* why);
+// Round 14: a record file next to the marker, filled and committed first
+// (the state dump, dcn21_head.cpp).
+int dcn_record_create(const char* name, size_t bytes);
 void dcn_report_reset();
 void dcn_report(const char* format, ...)
 	__attribute__((format(printf, 1, 2)));
