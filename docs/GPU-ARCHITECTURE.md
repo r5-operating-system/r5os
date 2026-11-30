@@ -44,6 +44,7 @@ Applications (unchanged)
 
 - **OpenGL goes through Zink** (OpenGL on Vulkan) on top of RADV, so there is only one GPU driver to maintain. radeonsi, Mesa's native OpenGL driver, is not built. It is only reconsidered if Zink falls short in measurements, and only when the user asks.
 - **Display stays a separate track.** That is modes, more than one screen, vsync, and putting a frame on the panel. DCN is not programmed yet; the firmware scanout stays. See `GRAPHICS.md`, "Two problems".
+- **Display uses AMD Display Core** (decided 30 Nov 2026). AMD's Display Core (MIT, unmodified, fetched at a pinned Linux release) runs in user space, beside the accelerant, as the AMD engine of `libr5display`. `libr5display` is R5's vendor-neutral display interface. The kernel side stays the small R5 interface above; Display Core is not a kernel port and brings no DRM core. See `DISPLAY-CORE.md`.
 
 ## Default and fallback
 

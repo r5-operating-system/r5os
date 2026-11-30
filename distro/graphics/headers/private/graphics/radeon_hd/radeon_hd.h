@@ -302,6 +302,25 @@ struct radeon_shared_info {
 	uint64			vram_hole_offset[3];
 	uint64			vram_hole_bytes[3];
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	/* DMCUB through the PSP (radeon_hd setting dcn_psp_dmub_first), set by
+	 * the kernel GPU start. dmub_psp_loaded is 1 when the PSP accepted
+	 * <stem>_dmcub.bin; the display engine then starts the DMUB service
+	 * with load_inst_const false. dmub_fw_version is the header's
+	 * ucode_version, dmub_psp_status the PSP command status. */
+	uint32			dmub_psp_loaded;
+	uint32			dmub_fw_version;
+	uint32			dmub_psp_status;
+	/* VRAM the kernel set aside for the DMUB windows, from the same bump
+	 * pool as the GPU start, after it. Offset is from vram_window_phys
+	 * (the CPU address is found as in radeon_vram_alloc), mc is the GPU
+	 * address. Zero bytes when nothing was set aside. */
+	uint64			dmub_window_offset;
+	uint64			dmub_window_bytes;
+	uint64			dmub_window_mc;
+// SPDX-SnippetEnd
 };
 
 // SPDX-SnippetBegin
@@ -343,6 +362,20 @@ status_t radeon_vram_alloc(uint64 bytes, uint64 alignment, uint64* _offset,
 // and leaves the ring on the write-pointer register.
 void radeon_gfx9_doorbell_attach(area_id area, uint64 bytes);
 void radeon_gfx9_doorbell_detach();
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+
+// The CPU address of bytes at offset (from vram_window_phys), with the
+// same mapping as radeon_vram_alloc. NULL when the range is outside the
+// window. For VRAM the kernel set aside, such as dmub_window_offset.
+uint8* radeon_vram_address(uint64 offset, uint64 bytes);
+
+// Read <system non-packaged data>/firmware/amdgpu/<fileName>, at most
+// 1 MiB. The caller frees the result with free(). NULL when the file is
+// missing, empty, too large, or short.
+uint8* radeon_read_amdgpu_firmware(const char* fileName, size_t* _bytes);
 // SPDX-SnippetEnd
 
 //----------------- ioctl() interface ----------------

@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: MIT
+# Copyright 2026 R5OS Contributors
+#
+# libr5display_amd: AMD Display Core (MIT, unmodified, fetched by
+# fetch-dc.sh) with R5's dm layer. dc-sources.jam is written by
+# scripts/apply-display.py from sources-dcn21.txt: R5_DC_ROOT, the
+# directories and the file names of the Display Core sources.
+SubDir HAIKU_TOP src libs r5display amd ;
+
+include [ FDirName $(SUBDIR) dc-sources.jam ] ;
+
+local disp = [ FDirName $(R5_DC_ROOT) drivers gpu drm amd display ] ;
+local amdinc = [ FDirName $(R5_DC_ROOT) drivers gpu drm amd include ] ;
+
+SEARCH_SOURCE += [ FDirName $(SUBDIR) dm ] ;
+local dir ;
+for dir in $(R5_DC_DIRS) {
+	SEARCH_SOURCE += $(disp)/$(dir) ;
+}
+
+# R5's stand-ins for the Linux headers come first.
+SubDirSysHdrs [ FDirName $(SUBDIR) compat include ] ;
+SubDirSysHdrs [ FDirName $(SUBDIR) dm ] ;
+UsePrivateHeaders r5display ;
+SubDirSysHdrs $(disp) ;
+SubDirSysHdrs $(disp)/dc ;
+for dir in $(R5_DC_INCLUDE_DIRS) {
+	SubDirSysHdrs $(disp)/$(dir) ;
+}
+SubDirSysHdrs $(disp)/include ;
+SubDirSysHdrs $(amdinc) ;
+SubDirSysHdrs $(amdinc)/asic_reg ;
+SubDirSysHdrs [ FDirName $(R5_DC_ROOT) include ] ;
+SubDirSysHdrs [ FDirName $(R5_DC_ROOT) drivers gpu drm amd amdgpu ] ;
+
+# Display Core is built as AMD wrote it; its warnings are AMD's.
+SubDirCcFlags -w -std=gnu11 -fno-strict-aliasing -DLITTLEENDIAN_CPU=1
+	-DATOM_BIG_ENDIAN=0 -DCONFIG_DRM_AMD_DC_FP=1
+	-DBUILD_FEATURE_TIMING_SYNC=0 ;
+
+SharedLibrary [ MultiArchDefaultGristFiles libr5display_amd.so ] :
+	r5_amd_display.c
+	r5_dm_services.c
+	r5_dmub.c
+	r5_dc_dml2_off.c
+	r5_dc_other_asics.c
+	$(R5_DC_SOURCES)
+	;

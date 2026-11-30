@@ -43,6 +43,8 @@ static const r5_gfx9_firmware_blob kR5Gfx9Firmware[] = {
 		"0e4c6712f75af494c3fd70386bc07739cab3aafd77c4fe8efb46c0bc1ae4eba6"},
 	{"green_sardine_mec2.bin",
 		"0e4c6712f75af494c3fd70386bc07739cab3aafd77c4fe8efb46c0bc1ae4eba6"},
+	{"green_sardine_dmcub.bin",
+		"1c9d74c58dd14dacd6d4a330dcf9820b2263d6a7d39fa54c826636a797b4b6a8"},
 };
 
 /* The five blobs the start loads for one stem, in load order. */

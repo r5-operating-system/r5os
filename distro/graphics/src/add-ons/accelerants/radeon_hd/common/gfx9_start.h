@@ -72,6 +72,14 @@ bool r5_gfx9_psp_ring_stop(uint32* _seen);
 bool r5_gfx9_rlc_halt();
 bool r5_gfx9_psp_tmr_destroy(uint32* _status);
 void r5_gfx9_psp_forget();
+/* When true, radeon_psp_load_engines() also loads <stem>_dmcub.bin
+ * (GFX_FW_TYPE_DMUB = 51) after the GFX list, as Linux v6.12
+ * psp_load_non_psp_fw() does. The kernel sets it from the radeon_hd
+ * setting dcn_psp_dmub_first. */
+void r5_gfx9_set_dmub_first(bool enable);
+/* The result of that load in the last PSP pass. */
+bool r5_gfx9_psp_dmub_loaded(uint32* _version, uint32* _pspStatus,
+	uint32* _fenceSeen);
 bool r5_gfx9_user_room(uint32 dwords);
 /* Dwords this user job will append, including the 256-dword pad. */
 uint32 r5_gfx9_user_commit_dwords(uint32 count);

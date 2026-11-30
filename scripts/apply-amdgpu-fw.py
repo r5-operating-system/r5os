@@ -27,17 +27,18 @@ NAMES = (
     "green_sardine_rlc.bin",
     "green_sardine_mec.bin",
     "green_sardine_mec2.bin",
+    "green_sardine_dmcub.bin",
     "LICENSE.amdgpu",
 )
 
-# The eleven blobs in THIRD_PARTY_NOTICES.md. Checked before any copy.
+# The twelve blobs in THIRD_PARTY_NOTICES.md. Checked before any copy.
 # The table is the one the kernel checks at boot (r5_gfx9_firmware.h).
 TABLE = (pathlib.Path(__file__).resolve().parents[1]
     / "distro/graphics/src/add-ons/accelerants/radeon_hd/common/r5_gfx9_firmware.h")
 SHA256 = dict(re.findall(r'\{"([a-z_0-9]+\.bin)",\s*"([0-9a-f]{64})"\}',
     TABLE.read_text(encoding="utf-8")))
-if len(SHA256) != 11:
-    raise SystemExit(f"{TABLE.name}: {len(SHA256)} blobs, expected 11")
+if len(SHA256) != 12:
+    raise SystemExit(f"{TABLE.name}: {len(SHA256)} blobs, expected 12")
 
 JAM_BLOCK = """
 # r5AmdGpuFw GFX 9.3 firmware. The accelerant reads this path.
@@ -53,8 +54,9 @@ local r5AmdGpuGsCe = <r5amdgpu>green_sardine_ce.bin ;
 local r5AmdGpuGsRlc = <r5amdgpu>green_sardine_rlc.bin ;
 local r5AmdGpuGsMec = <r5amdgpu>green_sardine_mec.bin ;
 local r5AmdGpuGsMec2 = <r5amdgpu>green_sardine_mec2.bin ;
+local r5AmdGpuGsDmcub = <r5amdgpu>green_sardine_dmcub.bin ;
 local r5AmdGpuLicense = <r5amdgpu>LICENSE.amdgpu ;
-SEARCH on $(r5AmdGpuPfp) $(r5AmdGpuMe) $(r5AmdGpuCe) $(r5AmdGpuRlc) $(r5AmdGpuMec) $(r5AmdGpuGsPfp) $(r5AmdGpuGsMe) $(r5AmdGpuGsCe) $(r5AmdGpuGsRlc) $(r5AmdGpuGsMec) $(r5AmdGpuGsMec2) $(r5AmdGpuLicense)
+SEARCH on $(r5AmdGpuPfp) $(r5AmdGpuMe) $(r5AmdGpuCe) $(r5AmdGpuRlc) $(r5AmdGpuMec) $(r5AmdGpuGsPfp) $(r5AmdGpuGsMe) $(r5AmdGpuGsCe) $(r5AmdGpuGsRlc) $(r5AmdGpuGsMec) $(r5AmdGpuGsMec2) $(r5AmdGpuGsDmcub) $(r5AmdGpuLicense)
 	= $(r5AmdGpuDir) ;
 
 AddDirectoryToHaikuImage system non-packaged data firmware amdgpu ;
@@ -80,6 +82,8 @@ AddFilesToHaikuImage system non-packaged data firmware amdgpu
 	: $(r5AmdGpuGsMec) ;
 AddFilesToHaikuImage system non-packaged data firmware amdgpu
 	: $(r5AmdGpuGsMec2) ;
+AddFilesToHaikuImage system non-packaged data firmware amdgpu
+	: $(r5AmdGpuGsDmcub) ;
 AddFilesToHaikuImage system non-packaged data firmware amdgpu
 	: $(r5AmdGpuLicense) ;
 """
@@ -114,7 +118,7 @@ def main() -> int:
     license_line = "\t: $(r5AmdGpuLicense) ;\n"
     if start != -1 and license_line in text[start:]:
         end = text.find(license_line, start) + len(license_line)
-        if "green_sardine_mec2.bin" in text[start:end]:
+        if "green_sardine_dmcub.bin" in text[start:end]:
             print(f"already {jam.name} (amdgpu firmware)")
             return 0
         jam.write_text(text[:start] + block + text[end:], encoding="utf-8", newline="\n")

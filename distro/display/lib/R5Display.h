@@ -1,0 +1,261 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * Copyright 2026 R5OS Contributors
+ *
+ * libr5display: the vendor-neutral display interface of R5.
+ *
+ * Above: what a graphics driver (the accelerant) asks for - which screens
+ * there are, put this mode and this buffer on that screen. Below: the
+ * services the caller gives the display engine - registers, time, log,
+ * GPU memory, firmware and the video BIOS. A vendor engine sits in between:
+ * libr5display_amd (AMD Display Core) first, later others.
+ *
+ * Private for now (docs/DISPLAY-CORE.md): the calls may still change until
+ * the AMD engine shows a picture and the second vendor has been designed.
+ * Only then do they go into docs/LIBR5.md and become fixed.
+ *
+ * Plain C, so a C++ accelerant, the PC test and a later kernel user can all
+ * call it.
+ */
+#ifndef R5_DISPLAY_H
+#define R5_DISPLAY_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* --- Services the caller provides ------------------------------------- */
+
+enum r5_display_log_level {
+	R5_DISPLAY_LOG_ERROR = 0,
+	R5_DISPLAY_LOG_WARN = 1,
+	R5_DISPLAY_LOG_INFO = 2,
+	R5_DISPLAY_LOG_DEBUG = 3
+};
+
+struct r5_display_host {
+	/* sizeof(struct r5_display_host); fields are only added at the end */
+	uint32_t size;
+	void *cookie;
+
+	/* Registers, as a byte offset into the GPU's register BAR */
+	uint32_t (*read32)(void *cookie, uint32_t byteOffset);
+	void (*write32)(void *cookie, uint32_t byteOffset, uint32_t value);
+
+	/* Time: a monotonic clock, and a busy or sleeping wait */
+	uint64_t (*now_ns)(void *cookie);
+	void (*delay_us)(void *cookie, uint32_t us);
+
+	/* One finished log line, without a newline */
+	void (*log)(void *cookie, int level, const char *line);
+
+	/*
+	 * GPU memory the engine itself needs (firmware windows, mailboxes).
+	 * gpuAddress is the address the display hardware uses (on AMD the MC
+	 * address); cpu is a CPU mapping of the same memory.
+	 */
+	int (*gpu_alloc)(void *cookie, uint64_t size, uint64_t alignment,
+		uint64_t *gpuAddress, void **cpu);
+	void (*gpu_free)(void *cookie, uint64_t gpuAddress, void *cpu);
+
+	/* A firmware file by name; NULL data when it is not there */
+	int (*firmware_load)(void *cookie, const char *name, const void **data,
+		size_t *size);
+	void (*firmware_release)(void *cookie, const void *data);
+
+	/*
+	 * Video BIOS command tables (AtomBIOS on AMD): run table `index` with
+	 * its parameter block; return 0 when it ran. NULL when the host has no
+	 * interpreter; the engine then uses the display firmware where it can.
+	 */
+	int (*bios_execute)(void *cookie, int index, uint32_t *params,
+		int paramsSize);
+	bool (*bios_table_revision)(void *cookie, int index, uint8_t *frev,
+		uint8_t *crev);
+
+	/*
+	 * The EDID of a connector, when the host has it itself (for example a
+	 * panel EDID from ACPI). `type` is enum r5_display_connector_type.
+	 * Returns the number of bytes, or a negative error when the host has
+	 * none; the engine then reads it over its own DDC or AUX. NULL: always
+	 * the engine.
+	 */
+	int (*read_edid)(void *cookie, uint32_t connector, uint32_t type,
+		uint8_t *buffer, size_t size);
+
+	/*
+	 * DisplayPort AUX done by the host, for tests that have no AUX hardware:
+	 * native DPCD access, or I2C over AUX (flags R5_DISPLAY_AUX_*; address
+	 * is then the I2C address). Returns the bytes moved or a negative
+	 * error. NULL: the engine uses its own AUX engine (the normal case).
+	 */
+	int (*dp_aux)(void *cookie, uint32_t connector, uint32_t flags,
+		uint32_t address, uint8_t *data, uint32_t size);
+};
+
+/* --- The device ---------------------------------------------------------- */
+
+struct r5_display_device {
+	uint16_t vendor;		/* PCI vendor, 0x1002 for AMD */
+	uint16_t device;		/* PCI device */
+	uint16_t subsystemVendor;
+	uint16_t subsystemDevice;
+	uint8_t revision;		/* PCI revision */
+	uint32_t internalRevision;	/* vendor's own silicon revision */
+
+	const void *videoBios;	/* the video BIOS image (AMD: from VFCT) */
+	size_t videoBiosSize;
+
+	/*
+	 * Where the GPU sees memory, in display hardware addresses. On AMD:
+	 * the frame buffer (VRAM carve-out) window, its physical start, the
+	 * GART window and its page table, and the AGP window (bottom above top
+	 * means off).
+	 */
+	uint64_t fbStart;
+	uint64_t fbEnd;
+	uint64_t fbPhysical;
+	uint64_t gartStart;
+	uint64_t gartEnd;
+	uint64_t gartPageTable;	/* page directory address, with its flags */
+	uint64_t agpStart;
+	uint64_t agpEnd;
+	uint32_t memoryWidth;	/* bits */
+	bool scanoutFromSystemMemory;	/* AMD: "S/G display", GPU VM for scanout */
+};
+
+/* --- Modes, buffers and outputs ------------------------------------------ */
+
+#define R5_DISPLAY_AUX_WRITE	0x1
+#define R5_DISPLAY_AUX_I2C		0x2	/* I2C over AUX instead of DPCD */
+#define R5_DISPLAY_AUX_MOT		0x4	/* I2C: keep the transaction open */
+
+enum r5_display_connector_type {
+	R5_DISPLAY_CONNECTOR_UNKNOWN = 0,
+	R5_DISPLAY_CONNECTOR_HDMI,
+	R5_DISPLAY_CONNECTOR_DP,
+	R5_DISPLAY_CONNECTOR_EDP,
+	R5_DISPLAY_CONNECTOR_DVI,
+	R5_DISPLAY_CONNECTOR_VGA
+};
+
+#define R5_DISPLAY_MODE_HSYNC_POSITIVE	0x1
+#define R5_DISPLAY_MODE_VSYNC_POSITIVE	0x2
+#define R5_DISPLAY_MODE_INTERLACED		0x4
+
+struct r5_display_mode {
+	uint32_t pixelClockKHz;
+	uint16_t hActive, hFrontPorch, hSync, hTotal;
+	uint16_t vActive, vFrontPorch, vSync, vTotal;
+	uint32_t flags;
+	uint8_t hdmiVic;		/* CEA/CTA video code, 0 when none */
+	uint8_t bitsPerColour;	/* 6, 8, 10 or 12; 0 means 8 */
+};
+
+enum r5_display_format {
+	R5_DISPLAY_FORMAT_XRGB8888 = 1,	/* B, G, R, X in memory */
+	R5_DISPLAY_FORMAT_ARGB8888 = 2
+};
+
+struct r5_display_buffer {
+	uint64_t gpuAddress;	/* where the display hardware reads it */
+	uint32_t width;
+	uint32_t height;
+	uint32_t bytesPerRow;
+	uint32_t format;		/* enum r5_display_format */
+};
+
+struct r5_display_connector_info {
+	uint32_t index;
+	uint32_t type;		/* enum r5_display_connector_type */
+	bool connected;
+	uint32_t edidSize;
+	uint8_t edid[512];
+};
+
+struct r5_display_output {
+	uint32_t connector;
+	struct r5_display_mode mode;
+	struct r5_display_buffer buffer;
+};
+
+/* --- The calls ------------------------------------------------------------ */
+
+struct r5_display;
+struct r5_display_engine;
+
+/*
+ * Makes an engine known (for example r5_display_engine_amd from
+ * libr5display_amd, <R5DisplayAmd.h>). Engines are tried in the order they
+ * were registered. Returns 0, or -1 when the list is full.
+ */
+int r5_display_register_engine(const struct r5_display_engine *engine);
+
+/*
+ * Opens the engine for this device: the first registered engine whose
+ * probe accepts it. NULL when no engine fits or it could not start; the host log says why.
+ */
+struct r5_display *r5_display_open(const struct r5_display_host *host,
+	const struct r5_display_device *device);
+
+/* Takes over the display hardware: firmware, clocks, the pipes. */
+int r5_display_start(struct r5_display *display);
+
+uint32_t r5_display_connector_count(struct r5_display *display);
+
+/* Looks at the connector again (hot plug) and fills in what it found. */
+int r5_display_detect(struct r5_display *display, uint32_t connector,
+	struct r5_display_connector_info *info);
+
+/*
+ * Shows these outputs and turns every other one off. The engine computes
+ * clocks, bandwidth and the pipe layout itself.
+ */
+int r5_display_commit(struct r5_display *display,
+	const struct r5_display_output *outputs, uint32_t count);
+
+/* Shows another buffer on a running output (a page flip). */
+int r5_display_flip(struct r5_display *display, uint32_t connector,
+	const struct r5_display_buffer *buffer);
+
+void r5_display_close(struct r5_display *display);
+
+/* The engine's name, such as "amd-dc 3.2.384 (DCN 2.1)". */
+const char *r5_display_engine_name(struct r5_display *display);
+
+/*
+ * The preferred mode of an EDID (its first detailed timing). Vendor
+ * neutral; returns false when the EDID has no detailed timing.
+ */
+bool r5_display_edid_preferred_mode(const uint8_t *edid, size_t size,
+	struct r5_display_mode *mode);
+
+/* --- For engines ---------------------------------------------------------- */
+
+struct r5_display_engine {
+	const char *name;
+	/* true when this engine drives the device */
+	bool (*probe)(const struct r5_display_device *device);
+	void *(*open)(const struct r5_display_host *host,
+		const struct r5_display_device *device);
+	int (*start)(void *engine);
+	uint32_t (*connector_count)(void *engine);
+	int (*detect)(void *engine, uint32_t connector,
+		struct r5_display_connector_info *info);
+	int (*commit)(void *engine, const struct r5_display_output *outputs,
+		uint32_t count);
+	int (*flip)(void *engine, uint32_t connector,
+		const struct r5_display_buffer *buffer);
+	void (*close)(void *engine);
+	const char *(*engine_name)(void *engine);
+};
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* R5_DISPLAY_H */

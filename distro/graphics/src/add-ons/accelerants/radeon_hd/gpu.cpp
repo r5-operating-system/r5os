@@ -668,6 +668,20 @@ radeon_vram_alloc(uint64 bytes, uint64 alignment, uint64* _offset,
 	}
 	return B_OK;
 }
+
+
+uint8*
+radeon_vram_address(uint64 offset, uint64 bytes)
+{
+	radeon_shared_info* info = gInfo->shared_info;
+	if (bytes == 0 || offset > info->vram_window_bytes
+		|| bytes > info->vram_window_bytes - offset)
+		return NULL;
+	uint8* base = (uint8*)info->frame_buffer;
+	if (!radeon_hd_uses_dce(info->chipsetID))
+		base -= info->vram_reserved_offset;
+	return base + offset;
+}
 // SPDX-SnippetEnd
 
 
@@ -860,6 +874,15 @@ radeon_read_named_firmware(const char* fileName, size_t* _bytes)
 	}
 	*_bytes = filled;
 	return blob;
+}
+
+
+uint8*
+radeon_read_amdgpu_firmware(const char* fileName, size_t* _bytes)
+{
+	if (fileName == NULL || _bytes == NULL)
+		return NULL;
+	return radeon_read_named_firmware(fileName, _bytes);
 }
 
 
