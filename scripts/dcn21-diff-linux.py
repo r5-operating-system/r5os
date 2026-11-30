@@ -83,6 +83,73 @@ EXPECTED = [
 ]
 
 
+# Round 14: the other blocks in the same register BAR, named "BLOCK:REG"
+# from amdgpu's offset headers with Renoir's IP bases (renoir_ip_offset.h),
+# so nothing in a list is a bare byte offset. (block in renoir_ip_offset.h,
+# header file, prefix in the names)
+OTHER_IPS = [
+	('NBIF0', 'nbio_7_0_offset.h', 'NBIO'),
+	('MMHUB', 'mmhub_1_0_offset.h', 'MMHUB'),
+	('GC', 'gc_9_1_offset.h', 'GC'),
+	('GC', 'gc_9_0_offset.h', 'GC'),
+	('OSSSYS', 'osssys_4_0_offset.h', 'OSSSYS'),
+	('HDP', 'hdp_4_0_offset.h', 'HDP'),
+	('MP1', 'mp_12_0_0_offset.h', 'MP'),
+	('SMUIO', 'smuio_12_0_0_offset.h', 'SMUIO'),
+	('ATHUB', 'athub_1_0_offset.h', 'ATHUB'),
+	('THM', 'thm_10_0_offset.h', 'THM'),
+	('DF', 'df_3_6_offset.h', 'DF'),
+	('SDMA0', 'sdma0_4_1_offset.h', 'SDMA0'),
+	('CLK', 'clk_10_0_2_offset.h', 'CLK'),
+	('UVD0', 'vcn_2_0_0_offset.h', 'VCN'),
+	('MMHUB', 'mmhub_2_0_0_offset.h', 'MMHUB'),
+]
+
+
+def ip_bases(path):
+	text = open(path, encoding='utf-8', errors='replace').read()
+	bases = {}
+	for m in re.finditer(r'static const struct IP_BASE (\w+)_BASE\s*=\s*\{ \{ \{ \{ ([^}]*)\}', text):
+		bases[m.group(1)] = [int(x.strip(), 0) for x in m.group(2).split(',')]
+	return bases
+
+
+# The indirect register windows at the start of the BAR (NBIO, soc15).
+INDIRECT = {0x00: 'NBIO:MM_INDEX', 0x04: 'NBIO:MM_DATA',
+	0x18: 'NBIO:MM_INDEX_HI', 0x38: 'NBIO:PCIE_INDEX2', 0x3c: 'NBIO:PCIE_DATA2'}
+
+
+def load_other_names(directory, names):
+	import os
+	bases = ip_bases(os.path.join(directory, 'renoir_ip_offset.h'))
+	for byte, n in INDIRECT.items():
+		names.setdefault(byte, n)
+	# A register in no header: the block whose base is nearest below it.
+	segments = sorted((b, ip) for ip, l in bases.items() for b in l
+		if 0 <= b < 0x20000)
+	names['_segments'] = segments
+	for ip, header, prefix in OTHER_IPS:
+		path = os.path.join(directory, header)
+		if ip not in bases or not os.path.exists(path):
+			continue
+		text = open(path, encoding='utf-8', errors='replace').read()
+		off, idx = {}, {}
+		for m in re.finditer(r'#define\s+mm(\w+?)(_BASE_IDX)?\s+(0x[0-9a-fA-F]+|\d+)\b',
+				text):
+			n, b, v = m.group(1), m.group(2), int(m.group(3), 0)
+			if b:
+				idx[n] = v
+			else:
+				off[n] = v
+		for n, v in off.items():
+			i = idx.get(n)
+			if i is None or i >= len(bases[ip]) or bases[ip][i] == 0:
+				continue
+			byte = (bases[ip][i] + v) * 4
+			if byte < 0x80000:
+				names.setdefault(byte, '%s:%s' % (prefix, n))
+
+
 def load_names(path):
 	text = open(path, encoding='utf-8', errors='replace').read()
 	off, idx = {}, {}
@@ -154,10 +221,26 @@ def main():
 		'this regex (the SMU mailbox is always kept), e.g. the plane blocks for '
 		'a dry run that models only the plane')
 	ap.add_argument('--out')
+	ap.add_argument('--headers', help='a directory with renoir_ip_offset.h and '
+		'amdgpu\'s other offset headers (nbio_7_0, mmhub_1_0, gc_9_1, ...), to '
+		'name the non-DCN offsets')
 	a = ap.parse_args()
 
 	names = load_names(a.offsets)
-	name = lambda off: names.get(off, 'byte_0x%05x' % off)
+	if a.headers:
+		load_other_names(a.headers, names)
+	segments = names.pop('_segments', [])
+
+	def name(off):
+		n = names.get(off)
+		if n is not None:
+			return n
+		dword = off // 4
+		below = [(b, ip) for b, ip in segments if b <= dword]
+		if below:
+			b, ip = below[-1]
+			return '%s+0x%x' % (ip, dword - b)
+		return 'byte_0x%05x' % off
 	linux = load(a.linux, a.linux_end)
 	r5 = load(a.r5)
 	if a.only:
