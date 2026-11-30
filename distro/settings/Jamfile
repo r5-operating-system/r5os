@@ -27,6 +27,8 @@ SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps aboutsystem ] ;
 # Printers program (src/preferences/printers; JobListView and TestPageView
 # with R5 snippets in distro/rest), and libprintutils' Folder.
 SubDirHdrs $(HAIKU_TOP) src preferences printers ;
+# and Tracker's disclosure triangle (PaneSwitch, DialogPane.h), as Installer.
+SubDirHdrs $(HAIKU_TOP) src kits tracker ;
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences printers ] ;
 
 # Settings itself is the window, Home, the list, search, the lock and the
@@ -203,7 +205,7 @@ Addon settings_printers :
 	JobListView.cpp
 	TestPageView.cpp
 	Globals.cpp
-	: $(r5SettingsLibs) libr5admin.so libprintutils.a network
+	: $(r5SettingsLibs) libr5admin.so libprintutils.a tracker network
 	;
 # TestPageView without the Printers program's PrinterItem.
 ObjectDefines TestPageView.cpp : R5_TEST_PAGE_NO_PRINTER_ITEM ;

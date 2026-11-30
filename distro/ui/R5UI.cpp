@@ -362,36 +362,4 @@ r5_replace_file(const char* path, const void* data, size_t size)
 			leftover.Remove();
 	}
 	return status;
-
-float
-r5_draw_star_mark(BView* view, const BFont* font, BPoint where,
-	const char* text)
-{
-	if (font == NULL)
-		font = be_plain_font;
-	font_height height;
-	font->GetHeight(&height);
-	float radius = roundf(height.ascent * 0.48f);
-	float textLeft = roundf(radius * 2.6f);
-	float width = textLeft + (text != NULL ? font->StringWidth(text) : 0);
-	if (view == NULL)
-		return width;
-
-	view->PushState();
-	view->SetFont(font);
-	view->SetDrawingMode(B_OP_ALPHA);
-	view->SetHighUIColor(B_CONTROL_HIGHLIGHT_COLOR);
-	BPoint center(where.x + radius, where.y - roundf(height.ascent * 0.42f));
-	BPoint points[10];
-	for (int i = 0; i < 10; i++) {
-		float r = i % 2 == 0 ? radius : radius * 0.45f;
-		float angle = M_PI / 2 + i * M_PI / 5;
-		points[i] = BPoint(center.x + r * cosf(angle),
-			center.y - r * sinf(angle));
-	}
-	view->FillPolygon(points, 10);
-	if (text != NULL)
-		view->DrawString(text, BPoint(where.x + textLeft, where.y));
-	view->PopState();
-	return width;
 }

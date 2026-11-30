@@ -86,7 +86,11 @@ quiet_text()
 static rgb_color
 card_border()
 {
-	return tint_color(ui_color(B_PANEL_BACKGROUND_COLOR), B_DARKEN_2_TINT);
+	// In dark mode a darker line disappears against the cards: lighter.
+	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
+	if (panel.IsDark())
+		return tint_color(panel, B_LIGHTEN_1_TINT);
+	return tint_color(panel, B_DARKEN_2_TINT);
 }
 
 
@@ -715,15 +719,12 @@ BCardStrip::_CardHeight() const
 		+ ceilf(small.ascent + small.descent);
 	float height = std::max(PictureSize().height, text) + 2 * roundf(5 * u);
 
-	// Cards with a mark, a status dot or level bars: the picture and the
-	// title (and the mark) on top, then the subtitle, then the bars, with
-	// room between them.
-	bool mark, status, levels;
-	_Extras(&mark, &status, &levels);
-	if (mark || status || levels) {
+	// Cards with a status dot or level bars: the picture and the title on
+	// top, then the subtitle, then the bars, with room between them.
+	bool status, levels;
+	_Extras(&status, &levels);
+	if (status || levels) {
 		float top = ceilf(bold.ascent + bold.descent);
-		if (mark)
-			top += roundf(2 * u) + ceilf(small.ascent + small.descent);
 		height = roundf(10 * u) + std::max(PictureSize().height, top)
 			+ roundf(12 * u) + ceilf(small.ascent + small.descent)
 			+ roundf(10 * u);
@@ -847,9 +848,9 @@ BCardStrip::_DrawCard(BCardStripItem* item, BRect frame, bool selected)
 		StrokeRoundRect(frame, radius, radius);
 	}
 
-	bool mark, status, levels;
-	_Extras(&mark, &status, &levels);
-	if (mark || status || levels) {
+	bool status, levels;
+	_Extras(&status, &levels);
+	if (status || levels) {
 		_DrawExtendedCard(item, frame, base);
 		return;
 	}
@@ -987,25 +988,23 @@ BCardStrip::_CountCards() const
 }
 
 
-//! Whether any card has a mark, a status dot or level bars.
+//! Whether any card has a status dot or level bars.
 void
-BCardStrip::_Extras(bool* mark, bool* status, bool* levels) const
+BCardStrip::_Extras(bool* status, bool* levels) const
 {
-	*mark = *status = *levels = false;
+	*status = *levels = false;
 	for (int32 i = 0; i < CountItems(); i++) {
 		BCardStripItem* item = ItemAt(i);
 		if (!item->_HasExtras())
 			continue;
-		*mark |= item->Mark()[0] != '\0';
 		*status |= item->GetStatusColor(NULL);
 		*levels |= item->CountLevels() > 0;
 	}
 }
 
 
-/*!	A card with extras: the picture at the top left with the title and the
-	mark beside it, the subtitle with its dot under them, the level bars at
-	the bottom.
+/*!	A card with extras: the picture at the top left with the title beside
+	it, the subtitle with its dot under them, the level bars at the bottom.
 */
 void
 BCardStrip::_DrawExtendedCard(BCardStripItem* item, BRect frame,
@@ -1018,8 +1017,6 @@ BCardStrip::_DrawExtendedCard(BCardStripItem* item, BRect frame,
 	BFont small = small_font();
 	font_height smallHeight;
 	small.GetHeight(&smallHeight);
-	bool hasMark, hasStatus, hasLevels;
-	_Extras(&hasMark, &hasStatus, &hasLevels);
 
 	BSize pictureSize = PictureSize();
 	BRect picture(frame.left + pad, frame.top + pad,
@@ -1048,13 +1045,10 @@ BCardStrip::_DrawExtendedCard(BCardStripItem* item, BRect frame,
 		}
 	}
 
-	// The title and the mark, centred on the picture. Every card keeps
-	// the room of the mark when one card has it, so all are even.
+	// The title, centred on the picture.
 	float textLeft = picture.right + roundf(10 * u);
 	float textWidth = frame.right - pad - textLeft;
 	float top = ceilf(bold.ascent + bold.descent);
-	if (hasMark)
-		top += roundf(2 * u) + ceilf(smallHeight.ascent + smallHeight.descent);
 	float blockTop = roundf(picture.top + (pictureSize.height - top) / 2);
 	float y = blockTop + ceilf(bold.ascent);
 	SetLowColor(base);
@@ -1063,12 +1057,6 @@ BCardStrip::_DrawExtendedCard(BCardStripItem* item, BRect frame,
 	BString title(item->Title());
 	be_bold_font->TruncateString(&title, B_TRUNCATE_END, textWidth);
 	DrawString(title.String(), BPoint(textLeft, y));
-	if (item->Mark()[0] != '\0') {
-		y += ceilf(bold.descent) + roundf(2 * u) + ceilf(smallHeight.ascent);
-		BFont markFont(be_bold_font);
-		markFont.SetSize(small.Size());
-		r5_draw_star_mark(this, &markFont, BPoint(textLeft, y), item->Mark());
-	}
 
 	// The subtitle under the picture, with its dot.
 	float statusTop = std::max(picture.bottom + 1, blockTop + top)

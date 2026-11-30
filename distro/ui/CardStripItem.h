@@ -62,14 +62,9 @@ public:
 			const BBitmap*		Picture() const;
 
 			// Added 30 Nov 2026 (issue #4725, Printers). A card with any of
-			// these is taller: the title, the mark under it, then the
-			// subtitle with its dot, then the level bars.
-
-			// A short line under the title in the accent colour with a
-			// filled star before it, for example "Default"; NULL removes
-			// it. Drawn by r5_draw_star_mark().
-			void				SetMark(const char* mark);
-			const char*			Mark() const;
+			// these is taller: the title, then the subtitle with its dot,
+			// then the level bars. A mark such as "the default" is an
+			// overlay on the picture (r5_icon_apply_overlay()).
 			// A dot before the subtitle in this colour, for a state such as
 			// ready (green), a warning (orange) or an error (red).
 			void				SetStatusColor(rgb_color color);

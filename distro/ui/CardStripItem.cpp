@@ -40,7 +40,6 @@ static const int32 kMaxLevels = 16;
 
 
 struct BCardStripItem::Data {
-	BString		mark;
 	bool		hasStatus;
 	rgb_color	status;
 	int32		levelCount;
@@ -104,8 +103,6 @@ BCardStripItem::BCardStripItem(BMessage* archive)
 		fTitle = text;
 	if (archive->FindString("r5:subtitle", &text) == B_OK)
 		fSubtitle = text;
-	if (archive->FindString("r5:mark", &text) == B_OK)
-		SetMark(text);
 	rgb_color color;
 	if (archive->FindColor("r5:status", &color) == B_OK)
 		SetStatusColor(color);
@@ -160,9 +157,7 @@ BCardStripItem::Archive(BMessage* archive, bool deep) const
 	if (status == B_OK)
 		status = archive->AddString("r5:subtitle", fSubtitle);
 	if (status == B_OK && fData != NULL) {
-		if (fData->mark.Length() > 0)
-			status = archive->AddString("r5:mark", fData->mark);
-		if (status == B_OK && fData->hasStatus)
+		if (fData->hasStatus)
 			status = archive->AddColor("r5:status", fData->status);
 		for (int32 i = 0; status == B_OK && i < fData->levelCount; i++) {
 			status = archive->AddFloat("r5:level", fData->levels[i]);
@@ -228,23 +223,6 @@ const BBitmap*
 BCardStripItem::Picture() const
 {
 	return fPicture;
-}
-
-
-void
-BCardStripItem::SetMark(const char* mark)
-{
-	if (!_EnsureData() || fData->mark == mark)
-		return;
-	fData->mark = mark;
-	_ChangedSize();
-}
-
-
-const char*
-BCardStripItem::Mark() const
-{
-	return fData != NULL ? fData->mark.String() : "";
 }
 
 
@@ -355,8 +333,7 @@ BCardStripItem::_ChangedSize()
 bool
 BCardStripItem::_HasExtras() const
 {
-	return fData != NULL && (fData->mark.Length() > 0 || fData->hasStatus
-		|| fData->levelCount > 0);
+	return fData != NULL && (fData->hasStatus || fData->levelCount > 0);
 }
 
 

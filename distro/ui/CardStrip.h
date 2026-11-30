@@ -126,8 +126,7 @@ private:
 			void				_DrawEmpty(BRect frame);
 			bool				_HasEndCard() const;
 			int32				_CountCards() const;
-			void				_Extras(bool* mark, bool* status,
-									bool* levels) const;
+			void				_Extras(bool* status, bool* levels) const;
 			void				_DrawExtendedCard(BCardStripItem* item,
 									BRect frame, rgb_color base);
 			void				_DrawEndCard(BRect frame);

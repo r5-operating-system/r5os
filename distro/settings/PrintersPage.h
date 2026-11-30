@@ -130,7 +130,7 @@ private:
 			BButton*			fDetailsButton;
 			BGroupView*			fInk;
 			JobListView*		fJobs;
-			BScrollView*		fJobsScroll;
+			BGroupView*			fJobsHolder;
 			PageSpoolFolder*	fSpool;
 			BButton*			fTestPage;
 			BButton*			fRename;

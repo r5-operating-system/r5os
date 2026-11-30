@@ -32,6 +32,7 @@
 #include <PopUpMenu.h>
 #include <R5Admin.h>
 #include <R5Icons.h>
+#include <R5IconView.h>
 #include <R5UI.h>
 #include <RadioButton.h>
 #include <ScrollBar.h>
@@ -58,6 +59,8 @@
 #include "SettingsFont.h"
 #include "SettingsMessages.h"
 #include "SettingsModule.h"
+
+#include "default_star.inc"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -147,55 +150,6 @@ set_hidden(BView* view, bool hidden)
 	else if (!hidden && view->IsHidden())
 		view->Show();
 }
-
-
-//	#pragma mark - StarMark
-
-
-/*!	"★ Default" beside the chosen printer's name, drawn by libr5ui's
-	r5_draw_star_mark() as on the card.
-*/
-class StarMark : public BView {
-public:
-	StarMark()
-		:
-		BView("default mark", B_WILL_DRAW)
-	{
-		fFont = *r5_settings_bold_font();
-		fFont.SetSize(be_plain_font->Size() * 0.88f);
-	}
-
-	virtual void AttachedToWindow()
-	{
-		BView::AttachedToWindow();
-		AdoptParentColors();
-	}
-
-	virtual BSize MinSize()
-	{
-		font_height height;
-		be_plain_font->GetHeight(&height);
-		return BSize(ceilf(r5_draw_star_mark(NULL, &fFont, B_ORIGIN,
-				B_TRANSLATE("Default"))),
-			ceilf(height.ascent + height.descent));
-	}
-
-	virtual BSize MaxSize()
-	{
-		return MinSize();
-	}
-
-	virtual void Draw(BRect)
-	{
-		font_height plain;
-		be_plain_font->GetHeight(&plain);
-		r5_draw_star_mark(this, &fFont, BPoint(0, ceilf(plain.ascent)),
-			B_TRANSLATE("Default"));
-	}
-
-private:
-	BFont	fFont;
-};
 
 
 //	#pragma mark - PageSpoolFolder
@@ -349,7 +303,22 @@ PrintersPage::PrintersPage(SettingsContext* context)
 	// The chosen printer.
 	fName = new BStringView("printer name", "");
 	fName->SetFont(r5_settings_bold_font());
-	fStar = new StarMark();
+	// "Default" beside the name, after HaikuDepot's blue star: the same
+	// star as on the card's picture.
+	font_height nameHeight;
+	r5_settings_bold_font()->GetHeight(&nameHeight);
+	BBitmap* star = r5_vector_icon_bitmap(kDefaultStarIcon,
+		sizeof(kDefaultStarIcon), ceilf(nameHeight.ascent + nameHeight.descent));
+	BAppearanceKit::BIconView* starIcon
+		= new BAppearanceKit::BIconView("default star", star);
+	delete star;
+	BStringView* starText = new BStringView("default text",
+		B_TRANSLATE("Default"));
+	starText->SetHighUIColor(B_CONTROL_HIGHLIGHT_COLOR);
+	BGroupView* starGroup = new BGroupView(B_HORIZONTAL, unit * 3);
+	starGroup->GroupLayout()->AddView(starIcon);
+	starGroup->GroupLayout()->AddView(starText);
+	fStar = starGroup;
 	fModel = new BStringView("printer model", "");
 	fModel->SetHighColor(network_quiet_color(130));
 	fDetailsButton = new BButton("details", B_TRANSLATE("Details…"),
@@ -357,8 +326,8 @@ PrintersPage::PrintersPage(SettingsContext* context)
 	fInk = new BGroupView("ink", B_HORIZONTAL, unit * 14);
 	fJobs = new JobListView("jobs");
 	fJobs->SetRowButtons(true);
-	fJobsScroll = new BScrollView("jobs scroll", fJobs, 0, false, true,
-		B_FANCY_BORDER);
+	fJobsHolder = new BGroupView("jobs holder", B_VERTICAL, 0);
+	set_list_scroll_bar(fJobsHolder, fJobs, false);
 	fTestPage = new BButton("test page", B_TRANSLATE("Print test page"),
 		new BMessage(kMsgTestPage));
 	fRename = new BButton("rename", B_TRANSLATE("Rename…"),
@@ -373,10 +342,10 @@ PrintersPage::PrintersPage(SettingsContext* context)
 	jobsTitle->SetFont(r5_settings_bold_font());
 
 	FilledBox* details = new FilledBox("printer box");
-	BGroupView* detailsGroup = new BGroupView(B_VERTICAL, unit * 10);
+	BGroupView* detailsGroup = new BGroupView(B_VERTICAL, unit * 8);
 	detailsGroup->SetViewColor(fill);
 	BLayoutBuilder::Group<>(detailsGroup)
-		.SetInsets(unit * 14, unit * 12, unit * 14, unit * 14)
+		.SetInsets(unit * 14, unit * 10, unit * 14, unit * 10)
 		.AddGroup(B_HORIZONTAL, unit * 10)
 			.Add(fName)
 			.Add(fStar)
@@ -387,7 +356,7 @@ PrintersPage::PrintersPage(SettingsContext* context)
 		.Add(fInk)
 		.AddGroup(B_VERTICAL, unit * 4)
 			.Add(jobsTitle)
-			.Add(fJobsScroll)
+			.Add(fJobsHolder)
 			.End()
 		.AddGroup(B_HORIZONTAL, unit * 6)
 			.Add(fTestPage)
@@ -409,11 +378,19 @@ PrintersPage::PrintersPage(SettingsContext* context)
 	fDefaultMenu = new BPopUpMenu("printer");
 	fDefaultField = new BMenuField("fixed printer", NULL, fDefaultMenu);
 
+	// One line: every part centred on it, so the texts share a baseline
+	// (owner, 30 Nov 2026).
+	BAlignment centred(B_ALIGN_LEFT, B_ALIGN_VERTICAL_CENTER);
+	defaultTitle->SetExplicitAlignment(centred);
+	fAlwaysUse->SetExplicitAlignment(centred);
+	fDefaultField->SetExplicitAlignment(centred);
+	fLastUsed->SetExplicitAlignment(centred);
+
 	FilledBox* defaultBox = new FilledBox("default box");
 	BGroupView* defaultGroup = new BGroupView(B_HORIZONTAL, unit * 14);
 	defaultGroup->SetViewColor(fill);
 	BLayoutBuilder::Group<>(defaultGroup)
-		.SetInsets(unit * 14, unit * 10, unit * 14, unit * 10)
+		.SetInsets(unit * 14, unit * 8, unit * 14, unit * 8)
 		.Add(defaultTitle)
 		.AddGroup(B_HORIZONTAL, unit * 4)
 			.Add(fAlwaysUse)
@@ -423,8 +400,7 @@ PrintersPage::PrintersPage(SettingsContext* context)
 		.AddGlue();
 	defaultBox->AddChild(defaultGroup);
 
-	BLayoutBuilder::Group<>(this, B_VERTICAL, unit * 12)
-		.SetInsets(0, unit * 4, 0, unit * 4)
+	BLayoutBuilder::Group<>(this, B_VERTICAL, unit * 10)
 		.Add(fCards)
 		.Add(details)
 		.Add(defaultBox)
@@ -446,7 +422,8 @@ PrintersPage::AttachedToWindow()
 	BGroupView::AttachedToWindow();
 	// Every view in a box on the box fill, the text included.
 	rgb_color fill = network_box_fill();
-	BView* onFill[] = { fName, fStar, fModel, fInk, fAlwaysUse, fLastUsed,
+	BView* onFill[] = { fName, fStar, FindView("default star"),
+		FindView("default text"), fModel, fInk, fAlwaysUse, fLastUsed,
 		fDefaultField, FindView("jobs title"), FindView("default title") };
 	for (size_t i = 0; i < sizeof(onFill) / sizeof(onFill[0]); i++) {
 		if (onFill[i] == NULL)
@@ -455,6 +432,7 @@ PrintersPage::AttachedToWindow()
 		onFill[i]->SetLowColor(fill);
 	}
 	fJobs->SetViewUIColor(B_LIST_BACKGROUND_COLOR);
+	fJobsHolder->SetViewColor(fill);
 }
 
 
@@ -628,12 +606,16 @@ PrintersPage::_FillCards()
 			subtitle << " · " << connection;
 		BBitmap* picture = r5_mime_icon_bitmap(info->IsPdf()
 			? "application/pdf" : PSRV_PRINTER_FILETYPE, side);
+		// The default: HaikuDepot's blue star over the lower right of the
+		// picture, as the wrench over a preferences icon (owner).
+		if (info->isDefault && picture != NULL) {
+			r5_icon_apply_overlay(picture, kDefaultStarIcon,
+				sizeof(kDefaultStarIcon), 0.5f);
+		}
 		BAppearanceKit::BCardStripItem* item
 			= new BAppearanceKit::BCardStripItem(info->name.String(),
 				subtitle.String(), picture);
 		delete picture;
-		if (info->isDefault)
-			item->SetMark(B_TRANSLATE("Default"));
 		static const rgb_color kDots[] = { { 22, 163, 74, 255 },
 			{ 217, 119, 6, 255 }, { 220, 38, 38, 255 },
 			{ 148, 163, 184, 255 } };
@@ -774,8 +756,9 @@ PrintersPage::_ShowJobs()
 }
 
 
-/*!	Three jobs show at once; with more, only the list scrolls. Without one
-	the list stays, empty, as Haiku's Printers shows it.
+/*!	Two jobs show at least, three when the page has the room; with more,
+	only the list scrolls. Without one the list stays, empty, as Haiku's
+	Printers shows it.
 */
 void
 PrintersPage::JobsChanged()
@@ -785,12 +768,13 @@ PrintersPage::JobsChanged()
 	float rowHeight = (height.ascent + height.descent + height.leading) * 2
 		+ 8;
 		// JobItem::Update()
-	float listHeight = ceilf(rowHeight * 3) + 4;
-	fJobsScroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, listHeight));
-	fJobsScroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, listHeight));
-	BScrollBar* bar = fJobsScroll->ScrollBar(B_VERTICAL);
-	if (bar != NULL)
-		set_hidden(bar, fJobs->CountItems() <= 3);
+	fJobsHolder->SetExplicitMinSize(BSize(B_SIZE_UNSET,
+		ceilf(rowHeight * 2) + 4));
+	fJobsHolder->SetExplicitPreferredSize(BSize(B_SIZE_UNSET,
+		ceilf(rowHeight * 3) + 4));
+	fJobsHolder->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
+		ceilf(rowHeight * 3) + 4));
+	set_list_scroll_bar(fJobsHolder, fJobs, fJobs->CountItems() > 3);
 }
 
 

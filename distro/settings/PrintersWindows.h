@@ -9,7 +9,6 @@
 #define R5_SETTINGS_PRINTERS_WINDOWS_H
 
 
-#include <ListItem.h>
 #include <Looper.h>
 #include <Messenger.h>
 #include <ObjectList.h>
@@ -20,8 +19,8 @@
 
 class BBitmap;
 class BButton;
-class BCheckBox;
-class BListView;
+class BControl;
+class BGroupView;
 class BMenuField;
 class BMessageRunner;
 class BPopUpMenu;
@@ -36,32 +35,16 @@ struct PrinterInfo;
 const uint32 kMsgPrinterAdded = 'prPA';
 
 
-/*!	One printer the search found, in the list of "Add a printer": its
-	picture, the name in bold and one quiet line under it. R5 and Haiku have
-	no list item with a picture and two lines (BStringItem has one line,
-	BUserListItem is for accounts); the owner chose this one (30 Nov 2026).
-*/
-class FoundPrinterItem : public BListItem {
-public:
-								FoundPrinterItem(const BMessage& found,
-									const BBitmap* picture);
-	virtual						~FoundPrinterItem();
-
-	virtual	void				Update(BView* owner, const BFont* font);
-	virtual	void				DrawItem(BView* owner, BRect frame,
-									bool complete);
-
-			BString				name;
-			BString				detail;
-			BString				transport;
-			BString				port;
-			BString				languages;
-			BString				driver;
-				// empty: it needs a driver chosen
-			bool				added;
-
-private:
-			BBitmap*			fPicture;
+// One printer the search found.
+struct FoundPrinter {
+	BString		name;
+	BString		detail;
+	BString		transport;
+	BString		port;
+	BString		languages;
+	BString		driver;
+		// empty: it needs a driver chosen
+	bool		added;
 };
 
 
@@ -80,6 +63,11 @@ private:
 };
 
 
+/*!	"Add a printer", as the mockup (generated/printers-mockup/add-light.png):
+	a row per printer found, with its picture, name, one quiet line, the
+	driver question only where one is needed, and a plain Add; then Haiku's
+	disclosure triangle (Tracker's PaneSwitch) for adding by address.
+*/
 class AddPrinterWindow : public BWindow {
 public:
 								AddPrinterWindow(BWindow* parent,
@@ -92,9 +80,8 @@ public:
 
 private:
 			void				_Found(BMessage* message);
-			void				_Selected();
-			void				_SizeList();
-			void				_Add();
+			void				_Rebuild();
+			void				_Add(int32 index);
 			void				_AddByHand();
 			status_t			_SendAdd(const char* name, const char* driver,
 									const char* transport, const char* port);
@@ -106,15 +93,14 @@ private:
 			BStringList			fNames;
 			BStringList			fAddresses;
 			bool				fAdmin;
-			BString				fWantTransport;
-			BString				fWantPort;
-			BListView*			fList;
-			BScrollView*		fScroll;
+			BObjectList<FoundPrinter, true>	fFound;
+			BMessage			fLastFound;
+			BMessage			fChosenDrivers;
+				// port -> driver the person chose
+			BGroupView*			fRows;
+			BGroupView*			fListHolder;
 			BarberPole*			fSearching;
-			BPopUpMenu*			fFoundDriverMenu;
-			BMenuField*			fFoundDriver;
-			BButton*			fAdd;
-			BCheckBox*			fByHandBox;
+			BControl*			fByHandSwitch;
 			BView*				fByHand;
 			BTextControl*		fAddress;
 			BPopUpMenu*			fDriverMenu;
@@ -141,6 +127,13 @@ private:
 			BPopUpMenu*			fMenu;
 };
 
+
+// A list in a BScrollView inside holder (a BGroupView of its own), with a
+// vertical scrollbar only when vertical is true: BScrollView keeps the room
+// of a hidden scrollbar, so the scroll view is made again when that changes
+// (owner: as few scrollbars as possible).
+void			set_list_scroll_bar(BGroupView* holder, BView* target,
+					bool vertical);
 
 // The installed printer drivers (add-ons/Print), by name.
 void			printer_drivers(BStringList& drivers);
