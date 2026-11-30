@@ -11,9 +11,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <map>
-#include <string>
-#include <vector>
+#include <List.h>
+#include <Message.h>
+#include <ObjectList.h>
+#include <String.h>
+#include <StringList.h>
 
 #include <hpdf.h>
 
@@ -36,20 +38,23 @@ struct FontEntry {
 struct PDF_s {
 	HPDF_Doc						doc;
 	HPDF_Page						page;
-	std::vector<HPDF_Page>			pages;
+	BList							pages;
 	PDF_errorhandler				errorHandler;
 	PDF_writeproc					writeProc;
 	void*							opaque;
-	std::string						error;
+	BString							error;
 
-	std::vector<HPDF_Image>			images;
-	std::vector<HPDF_ExtGState>		gstates;
-	std::vector<FontEntry>			fonts;
-	std::vector<HPDF_Outline>		outlines;
-	std::vector<LocalLink>			links;
-	std::map<std::string, std::string>	fontFiles;
-	std::map<std::string, int>		loadedFonts;
-	std::map<std::string, std::vector<char> >	virtualFiles;
+	BList							images;
+	BList							gstates;
+	BObjectList<FontEntry, true>	fonts;
+	BList							outlines;
+	BObjectList<LocalLink, true>	links;
+	BMessage						fontFiles;
+		// font name -> file (string)
+	BMessage						loadedFonts;
+		// font name -> handle (int32)
+	BMessage						virtualFiles;
+		// name -> bytes (B_RAW_TYPE)
 
 	int								font;
 	float							fontSize;
@@ -90,16 +95,16 @@ has_page(PDF* p)
 /*!	PDF Writer hands Unicode strings over as UTF-16 big endian with a byte
 	order mark (ToPDFUnicode()); libharu wants UTF-8.
 */
-static std::string
+static BString
 to_utf8(const char* text)
 {
 	const unsigned char* s = (const unsigned char*)text;
 	if (s == NULL)
-		return std::string();
+		return BString();
 	if (s[0] != 0xFE || s[1] != 0xFF)
-		return std::string(text);
+		return BString(text);
 
-	std::string out;
+	BString out;
 	for (size_t i = 2; s[i] != 0 || s[i + 1] != 0; i += 2) {
 		unsigned int c = (s[i] << 8) | s[i + 1];
 		if (c >= 0xD800 && c <= 0xDBFF && (s[i + 2] != 0 || s[i + 3] != 0)) {
@@ -108,19 +113,19 @@ to_utf8(const char* text)
 			i += 2;
 		}
 		if (c < 0x80)
-			out += (char)c;
+			out << (char)c;
 		else if (c < 0x800) {
-			out += (char)(0xC0 | (c >> 6));
-			out += (char)(0x80 | (c & 0x3F));
+			out << (char)(0xC0 | (c >> 6));
+			out << (char)(0x80 | (c & 0x3F));
 		} else if (c < 0x10000) {
-			out += (char)(0xE0 | (c >> 12));
-			out += (char)(0x80 | ((c >> 6) & 0x3F));
-			out += (char)(0x80 | (c & 0x3F));
+			out << (char)(0xE0 | (c >> 12));
+			out << (char)(0x80 | ((c >> 6) & 0x3F));
+			out << (char)(0x80 | (c & 0x3F));
 		} else {
-			out += (char)(0xF0 | (c >> 18));
-			out += (char)(0x80 | ((c >> 12) & 0x3F));
-			out += (char)(0x80 | ((c >> 6) & 0x3F));
-			out += (char)(0x80 | (c & 0x3F));
+			out << (char)(0xF0 | (c >> 18));
+			out << (char)(0x80 | ((c >> 12) & 0x3F));
+			out << (char)(0x80 | ((c >> 6) & 0x3F));
+			out << (char)(0x80 | (c & 0x3F));
 		}
 	}
 	return out;
@@ -128,10 +133,10 @@ to_utf8(const char* text)
 
 
 /*!	UTF-8 to WinAnsi for Helvetica: Latin-1 as is, anything else '?'. */
-static std::string
+static BString
 to_win_ansi(const char* text, int length)
 {
-	std::string out;
+	BString out;
 	const unsigned char* s = (const unsigned char*)text;
 	for (int i = 0; i < length;) {
 		unsigned int c = s[i];
@@ -146,7 +151,7 @@ to_win_ansi(const char* text, int length)
 			c = ((c & 0x1F) << 6) | (s[i + 1] & 0x3F);
 		else if (size > 2)
 			c = '?';
-		out += c < 0x100 ? (char)c : '?';
+		out << (c < 0x100 ? (char)c : '?');
 		i += size;
 	}
 	return out;
@@ -159,11 +164,12 @@ option_value(const char* options, const char* key, float fallback)
 {
 	if (options == NULL)
 		return fallback;
-	std::string pattern = std::string(key) + "=";
-	const char* found = strstr(options, pattern.c_str());
+	BString pattern(key);
+	pattern << "=";
+	const char* found = strstr(options, pattern.String());
 	if (found == NULL)
 		return fallback;
-	return (float)atof(found + pattern.size());
+	return (float)atof(found + pattern.Length());
 }
 
 
@@ -172,8 +178,9 @@ option_is(const char* options, const char* key, const char* value)
 {
 	if (options == NULL)
 		return false;
-	std::string pattern = std::string(key) + "=" + value;
-	return strstr(options, pattern.c_str()) != NULL;
+	BString pattern(key);
+	pattern << "=" << value;
+	return strstr(options, pattern.String()) != NULL;
 }
 
 
@@ -241,7 +248,7 @@ PDF_get_opaque(PDF* p)
 const char*
 PDF_get_errmsg(PDF* p)
 {
-	return p->error.c_str();
+	return p->error.String();
 }
 
 
@@ -257,12 +264,12 @@ void
 PDF_close(PDF* p)
 {
 	// Links to other pages: every page exists now.
-	for (size_t i = 0; i < p->links.size(); i++) {
-		const LocalLink& link = p->links[i];
-		if (link.destPage < 1 || link.destPage > (int)p->pages.size())
+	for (int32 i = 0; i < p->links.CountItems(); i++) {
+		const LocalLink& link = *p->links.ItemAt(i);
+		if (link.destPage < 1 || link.destPage > p->pages.CountItems())
 			continue;
 		HPDF_Destination dest = HPDF_Page_CreateDestination(
-			p->pages[link.destPage - 1]);
+			(HPDF_Page)p->pages.ItemAt(link.destPage - 1));
 		if (link.fixed)
 			HPDF_Destination_SetXYZ(dest, link.left, link.top, 0);
 		else
@@ -298,8 +305,9 @@ PDF_set_parameter(PDF* p, const char* key, const char* value)
 	if (strcmp(key, "FontOutline") == 0) {
 		const char* separator = strstr(value, "==");
 		if (separator != NULL) {
-			std::string name(value, separator - value);
-			p->fontFiles[name] = separator + 2;
+			BString name(value, separator - value);
+			p->fontFiles.RemoveName(name.String());
+			p->fontFiles.AddString(name.String(), separator + 2);
 		}
 		return;
 	}
@@ -341,7 +349,7 @@ PDF_set_info(PDF* p, const char* key, const char* value)
 		type = HPDF_INFO_CREATOR;
 	else
 		return;
-	HPDF_SetInfoAttr(p->doc, type, to_utf8(value).c_str());
+	HPDF_SetInfoAttr(p->doc, type, to_utf8(value).String());
 }
 
 
@@ -351,7 +359,7 @@ PDF_begin_page(PDF* p, float width, float height)
 	p->page = HPDF_AddPage(p->doc);
 	HPDF_Page_SetWidth(p->page, width);
 	HPDF_Page_SetHeight(p->page, height);
-	p->pages.push_back(p->page);
+	p->pages.AddItem(p->page);
 	p->hasPoint = false;
 }
 
@@ -471,16 +479,18 @@ PDF_create_gstate(PDF* p, const char* optionList)
 		option_value(optionList, "opacityfill", 1));
 	HPDF_ExtGState_SetAlphaStroke(state,
 		option_value(optionList, "opacitystroke", 1));
-	p->gstates.push_back(state);
-	return (int)p->gstates.size() - 1;
+	p->gstates.AddItem(state);
+	return (int)p->gstates.CountItems() - 1;
 }
 
 
 void
 PDF_set_gstate(PDF* p, int gstate)
 {
-	if (has_page(p) && gstate >= 0 && gstate < (int)p->gstates.size())
-		HPDF_Page_SetExtGState(p->page, p->gstates[gstate]);
+	if (has_page(p) && gstate >= 0 && gstate < p->gstates.CountItems()) {
+		HPDF_Page_SetExtGState(p->page,
+			(HPDF_ExtGState)p->gstates.ItemAt(gstate));
+	}
 }
 
 
@@ -618,15 +628,15 @@ void
 PDF_create_pvf(PDF* p, const char* name, int, const void* data, size_t size,
 	const char*)
 {
-	const char* bytes = (const char*)data;
-	p->virtualFiles[name] = std::vector<char>(bytes, bytes + size);
+	p->virtualFiles.RemoveName(name);
+	p->virtualFiles.AddData(name, B_RAW_TYPE, data, size, false);
 }
 
 
 int
 PDF_delete_pvf(PDF* p, const char* name, int)
 {
-	p->virtualFiles.erase(name);
+	p->virtualFiles.RemoveName(name);
 	return 1;
 }
 
@@ -638,26 +648,27 @@ int
 PDF_load_image(PDF* p, const char*, const char* name, int,
 	const char* optionList)
 {
-	std::map<std::string, std::vector<char> >::iterator found
-		= p->virtualFiles.find(name);
-	if (found == p->virtualFiles.end() || found->second.empty())
+	const void* bytes;
+	ssize_t size;
+	if (p->virtualFiles.FindData(name, B_RAW_TYPE, &bytes, &size) != B_OK
+		|| size <= 0) {
 		return -1;
+	}
 
 	int width = 0, height = 0, components = 1, bpc = 8;
-	const char* s = optionList;
-	char key[32];
-	int value;
-	int used;
-	while (s != NULL && sscanf(s, "%31s %d%n", key, &value, &used) == 2) {
-		if (strcmp(key, "width") == 0)
+	BStringList words;
+	BString(optionList).Split(" ", true, words);
+	for (int32 i = 0; i + 1 < words.CountStrings(); i += 2) {
+		const BString& key = words.StringAt(i);
+		int value = atoi(words.StringAt(i + 1).String());
+		if (key == "width")
 			width = value;
-		else if (strcmp(key, "height") == 0)
+		else if (key == "height")
 			height = value;
-		else if (strcmp(key, "components") == 0)
+		else if (key == "components")
 			components = value;
-		else if (strcmp(key, "bpc") == 0)
+		else if (key == "bpc")
 			bpc = value;
-		s += used;
 	}
 	if (width <= 0 || height <= 0 || components != 1
 		|| (bpc != 1 && bpc != 8)) {
@@ -665,12 +676,12 @@ PDF_load_image(PDF* p, const char*, const char* name, int,
 	}
 
 	HPDF_Image image = HPDF_LoadRawImageFromMem(p->doc,
-		(const HPDF_BYTE*)&found->second[0], width, height,
+		(const HPDF_BYTE*)bytes, width, height,
 		HPDF_CS_DEVICE_GRAY, bpc);
 	if (image == NULL)
 		return -1;
-	p->images.push_back(image);
-	return (int)p->images.size() - 1;
+	p->images.AddItem(image);
+	return (int)p->images.CountItems() - 1;
 }
 
 
@@ -687,24 +698,24 @@ PDF_open_image_file(PDF* p, const char* type, const char* fileName,
 		return -1;
 
 	if (stringParam != NULL && strcmp(stringParam, "masked") == 0
-		&& intParam >= 0 && intParam < (int)p->images.size()) {
-		HPDF_Image mask = p->images[intParam];
+		&& intParam >= 0 && intParam < p->images.CountItems()) {
+		HPDF_Image mask = (HPDF_Image)p->images.ItemAt(intParam);
 		if (HPDF_Image_GetBitsPerComponent(mask) == 1)
 			HPDF_Image_SetMaskImage(image, mask);
 		else
 			HPDF_Image_AddSMask(image, mask);
 	}
-	p->images.push_back(image);
-	return (int)p->images.size() - 1;
+	p->images.AddItem(image);
+	return (int)p->images.CountItems() - 1;
 }
 
 
 void
 PDF_place_image(PDF* p, int image, float x, float y, float scale)
 {
-	if (!has_page(p) || image < 0 || image >= (int)p->images.size())
+	if (!has_page(p) || image < 0 || image >= p->images.CountItems())
 		return;
-	HPDF_Image img = p->images[image];
+	HPDF_Image img = (HPDF_Image)p->images.ItemAt(image);
 	HPDF_Page_DrawImage(p->page, img, x, y,
 		HPDF_Image_GetWidth(img) * scale, HPDF_Image_GetHeight(img) * scale);
 }
@@ -720,27 +731,28 @@ PDF_close_image(PDF*, int)
 static int
 add_font(PDF* p, HPDF_Font font, bool utf8)
 {
-	FontEntry entry = { font, utf8 };
-	p->fonts.push_back(entry);
-	return (int)p->fonts.size() - 1;
+	FontEntry* entry = new FontEntry;
+	entry->font = font;
+	entry->utf8 = utf8;
+	p->fonts.AddItem(entry);
+	return (int)p->fonts.CountItems() - 1;
 }
 
 
 static HPDF_Font
-load_truetype(PDF* p, const std::string& file)
+load_truetype(PDF* p, const BString& file)
 {
-	size_t length = file.size();
-	if (length < 4)
+	if (file.Length() < 4)
 		return NULL;
-	std::string extension = file.substr(length - 4);
-	for (size_t i = 0; i < extension.size(); i++)
-		extension[i] = tolower(extension[i]);
+	BString extension;
+	file.CopyInto(extension, file.Length() - 4, 4);
+	extension.ToLower();
 
 	const char* name = NULL;
 	if (extension == ".ttf")
-		name = HPDF_LoadTTFontFromFile(p->doc, file.c_str(), HPDF_TRUE);
+		name = HPDF_LoadTTFontFromFile(p->doc, file.String(), HPDF_TRUE);
 	else if (extension == ".ttc")
-		name = HPDF_LoadTTFontFromFile2(p->doc, file.c_str(), 0, HPDF_TRUE);
+		name = HPDF_LoadTTFontFromFile2(p->doc, file.String(), 0, HPDF_TRUE);
 	if (name == NULL)
 		return NULL;
 	return HPDF_GetFont(p->doc, name, "UTF-8");
@@ -754,51 +766,49 @@ load_truetype(PDF* p, const std::string& file)
 int
 PDF_findfont(PDF* p, const char* fontName, const char*, int)
 {
-	std::map<std::string, int>::iterator loaded
-		= p->loadedFonts.find(fontName);
-	if (loaded != p->loadedFonts.end())
-		return loaded->second;
+	static const char* kFallback = "r5:fallback";
+	int32 loaded;
+	if (p->loadedFonts.FindInt32(fontName, &loaded) == B_OK)
+		return loaded;
 
 	HPDF_Font font = NULL;
-	std::map<std::string, std::string>::iterator file
-		= p->fontFiles.find(fontName);
-	if (file != p->fontFiles.end())
-		font = load_truetype(p, file->second);
+	BString file;
+	if (p->fontFiles.FindString(fontName, &file) == B_OK)
+		font = load_truetype(p, file);
 
 	int handle;
 	if (font != NULL)
 		handle = add_font(p, font, true);
-	else {
+	else if (p->loadedFonts.FindInt32(kFallback, &loaded) == B_OK) {
 		// One fallback for every font that did not load.
-		std::map<std::string, int>::iterator fallback
-			= p->loadedFonts.find("\x01" "fallback");
-		if (fallback != p->loadedFonts.end())
-			handle = fallback->second;
-		else {
-			const char* preferred[] = { "Noto Sans-Regular",
-				"DejaVu Sans-Book", "Manrope-Regular" };
-			for (size_t i = 0; font == NULL
-					&& i < sizeof(preferred) / sizeof(preferred[0]); i++) {
-				file = p->fontFiles.find(preferred[i]);
-				if (file != p->fontFiles.end())
-					font = load_truetype(p, file->second);
-			}
-			for (file = p->fontFiles.begin(); font == NULL
-					&& file != p->fontFiles.end(); file++) {
-				font = load_truetype(p, file->second);
-			}
-			if (font != NULL)
-				handle = add_font(p, font, true);
-			else {
-				font = HPDF_GetFont(p->doc, "Helvetica", "WinAnsiEncoding");
-				if (font == NULL)
-					return -1;
-				handle = add_font(p, font, false);
-			}
-			p->loadedFonts["\x01" "fallback"] = handle;
+		handle = loaded;
+	} else {
+		const char* preferred[] = { "Noto Sans-Regular",
+			"DejaVu Sans-Book", "Manrope-Regular" };
+		for (size_t i = 0; font == NULL
+				&& i < sizeof(preferred) / sizeof(preferred[0]); i++) {
+			if (p->fontFiles.FindString(preferred[i], &file) == B_OK)
+				font = load_truetype(p, file);
 		}
+		char* name;
+		type_code type;
+		for (int32 i = 0; font == NULL && p->fontFiles.GetInfo(B_STRING_TYPE,
+				i, &name, &type) == B_OK; i++) {
+			if (p->fontFiles.FindString(name, &file) == B_OK)
+				font = load_truetype(p, file);
+		}
+		if (font != NULL)
+			handle = add_font(p, font, true);
+		else {
+			font = HPDF_GetFont(p->doc, "Helvetica", "WinAnsiEncoding");
+			if (font == NULL)
+				return -1;
+			handle = add_font(p, font, false);
+		}
+		p->loadedFonts.AddInt32(kFallback, handle);
 	}
-	p->loadedFonts[fontName] = handle;
+	p->loadedFonts.RemoveName(fontName);
+	p->loadedFonts.AddInt32(fontName, handle);
 	return handle;
 }
 
@@ -829,12 +839,12 @@ PDF_set_text_pos(PDF* p, float x, float y)
 void
 PDF_show2(PDF* p, const char* text, int length)
 {
-	if (!has_page(p) || p->font < 0 || p->font >= (int)p->fonts.size()
+	if (!has_page(p) || p->font < 0 || p->font >= p->fonts.CountItems()
 		|| length <= 0) {
 		return;
 	}
-	const FontEntry& font = p->fonts[p->font];
-	std::string string = font.utf8 ? std::string(text, length)
+	const FontEntry& font = *p->fonts.ItemAt(p->font);
+	BString string = font.utf8 ? BString(text, length)
 		: to_win_ansi(text, length);
 
 	HPDF_Page_BeginText(p->page);
@@ -842,7 +852,7 @@ PDF_show2(PDF* p, const char* text, int length)
 	HPDF_Page_SetTextRenderingMode(p->page,
 		p->textRendering == 1 ? HPDF_STROKE : HPDF_FILL);
 	HPDF_Page_MoveTextPos(p->page, p->textX, p->textY);
-	HPDF_Page_ShowText(p->page, string.c_str());
+	HPDF_Page_ShowText(p->page, string.String());
 	HPDF_Point position = HPDF_Page_GetCurrentTextPos(p->page);
 	HPDF_Page_EndText(p->page);
 	p->textX = position.x;
@@ -856,11 +866,11 @@ PDF_add_bookmark(PDF* p, const char* text, int parent, int open)
 	if (!has_page(p))
 		return -1;
 	HPDF_Outline parentOutline = NULL;
-	if (parent > 0 && parent <= (int)p->outlines.size())
-		parentOutline = p->outlines[parent - 1];
+	if (parent > 0 && parent <= p->outlines.CountItems())
+		parentOutline = (HPDF_Outline)p->outlines.ItemAt(parent - 1);
 
 	HPDF_Outline outline = HPDF_CreateOutline(p->doc, parentOutline,
-		to_utf8(text).c_str(), HPDF_GetEncoder(p->doc, "UTF-8"));
+		to_utf8(text).String(), HPDF_GetEncoder(p->doc, "UTF-8"));
 	if (outline == NULL)
 		return -1;
 	HPDF_Outline_SetOpened(outline, open != 0);
@@ -871,8 +881,8 @@ PDF_add_bookmark(PDF* p, const char* text, int parent, int open)
 		HPDF_Destination_SetFit(dest);
 	HPDF_Outline_SetDestination(outline, dest);
 
-	p->outlines.push_back(outline);
-	return (int)p->outlines.size();
+	p->outlines.AddItem(outline);
+	return (int)p->outlines.CountItems();
 		// 0 means "no parent" to PDFlib, so handles start at 1
 }
 
@@ -896,15 +906,15 @@ PDF_add_locallink(PDF* p, float llx, float lly, float urx, float ury,
 {
 	if (!has_page(p))
 		return;
-	LocalLink link;
-	link.page = p->page;
+	LocalLink* link = new LocalLink;
+	link->page = p->page;
 	HPDF_Rect rect = { llx, lly, urx, ury };
-	link.rect = rect;
-	link.destPage = page;
-	link.fixed = option_is(optionList, "type", "fixed");
-	link.left = option_value(optionList, "left", 0);
-	link.top = option_value(optionList, "top", 0);
-	p->links.push_back(link);
+	link->rect = rect;
+	link->destPage = page;
+	link->fixed = option_is(optionList, "type", "fixed");
+	link->left = option_value(optionList, "left", 0);
+	link->top = option_value(optionList, "top", 0);
+	p->links.AddItem(link);
 }
 
 

@@ -36,7 +36,7 @@ public:
 			void				Notify();
 
 private:
-			int					fFile;
+			BFile				fFile;
 			BString				fPath;
 			BString				fName;
 };

@@ -38,6 +38,15 @@ THE SOFTWARE.
 
 #include "Report.h"
 #include "ImageCache.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <Directory.h>
+#include <FindDirectory.h>
+#include <OS.h>
+#include <Path.h>
+#include <sys/stat.h>
+// SPDX-SnippetEnd
 #include "Image.h"
 #include "Mask.h"
 
@@ -54,17 +63,28 @@ ImageCache::ImageCache()
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	// R5: print_server runs this as uid 0 for every account. A folder of
-	// its own (mkdtemp, mode 0700) keeps one account's pictures from the
-	// others and a link in /tmp from redirecting the writes.
-	BString path(kTemporaryPath);
-	path << "-XXXXXX";
-	char* folder = strdup(path.String());
-	if (folder == NULL || mkdtemp(folder) == NULL) {
-		free(folder);
-		folder = strdup("/tmp");
+	// its own in the system's temporary folder, made new here (never one
+	// that was already there, so not a link someone left) and mode 0700,
+	// keeps one account's pictures from the others.
+	BString path;
+	BPath temp;
+	if (find_directory(B_SYSTEM_TEMP_DIRECTORY, &temp) == B_OK) {
+		BDirectory tempDir(temp.Path());
+		for (int32 i = 0; i < 100 && path.Length() == 0; i++) {
+			BString name;
+			name.SetToFormat("PDFWriter-%" B_PRId32 "-%" B_PRId64 "-%" B_PRId32,
+				find_thread(NULL), system_time(), i);
+			BDirectory folder;
+			if (tempDir.CreateDirectory(name.String(), &folder) == B_OK) {
+				folder.SetPermissions(S_IRWXU);
+				BPath made(&tempDir, name.String());
+				path = made.Path();
+			}
+		}
 	}
-	path = folder;
-	kCachePath = folder;
+	if (path.Length() == 0)
+		path = temp.InitCheck() == B_OK ? temp.Path() : "/tmp";
+	kCachePath = strdup(path.String());
 // SPDX-SnippetEnd
 
 	BString path2(path);

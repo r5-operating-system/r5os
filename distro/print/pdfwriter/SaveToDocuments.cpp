@@ -6,19 +6,15 @@
 
 #include "SaveToDocuments.h"
 
-#include <errno.h>
-#include <fcntl.h>
 #include <pwd.h>
-#include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 #include <Catalog.h>
+#include <Directory.h>
 #include <Entry.h>
-#include <Mime.h>
+#include <NodeInfo.h>
 #include <Notification.h>
+#include <Path.h>
 #include <TypeConstants.h>
-#include <fs_attr.h>
 
 #include <pr_server.h>
 
@@ -56,16 +52,24 @@ file_name_for(const BString& documentName)
 
 
 SaveToDocuments::SaveToDocuments()
-	:
-	fFile(-1)
 {
 }
 
 
 SaveToDocuments::~SaveToDocuments()
 {
-	if (fFile >= 0)
-		close(fFile);
+}
+
+
+/*!	A folder that is opened and belongs to the account: never one that
+	belongs to someone else, wherever a link pointed.
+*/
+static bool
+owned_by(const BDirectory& folder, uid_t owner)
+{
+	uid_t folderOwner;
+	return folder.InitCheck() == B_OK && folder.GetOwner(&folderOwner) == B_OK
+		&& folderOwner == owner;
 }
 
 
@@ -76,10 +80,10 @@ SaveToDocuments::Open(BFile* jobFile)
 	int32 owner = -1;
 	if (jobFile->ReadAttr(R5_PSRV_SPOOL_ATTR_OWNER, B_INT32_TYPE, 0, &owner,
 			sizeof(owner)) != sizeof(owner)) {
-		struct stat st;
-		if (jobFile->GetStat(&st) != B_OK)
+		uid_t fileOwner;
+		if (jobFile->GetOwner(&fileOwner) != B_OK)
 			return B_ERROR;
-		owner = (int32)st.st_uid;
+		owner = (int32)fileOwner;
 	}
 	struct passwd* account = getpwuid((uid_t)owner);
 	if (account == NULL || account->pw_dir == NULL)
@@ -90,54 +94,42 @@ SaveToDocuments::Open(BFile* jobFile)
 	jobFile->ReadAttrString(PSRV_SPOOL_ATTR_DESCRIPTION, &documentName);
 	BString base = file_name_for(documentName);
 
-	// The home, then Documents in it, each opened without following a
-	// link and checked to belong to the account.
-	int home = open(account->pw_dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-	if (home < 0)
-		return B_FROM_POSIX_ERROR(errno);
-	struct stat st;
-	if (fstat(home, &st) != 0 || st.st_uid != (uid_t)owner) {
-		close(home);
+	// The home, then Documents in it, each checked to belong to the
+	// account once it is open.
+	BDirectory home(account->pw_dir);
+	if (!owned_by(home, (uid_t)owner))
 		return B_PERMISSION_DENIED;
-	}
-
-	if (mkdirat(home, "Documents", 0755) == 0)
-		fchownat(home, "Documents", (uid_t)owner, group, AT_SYMLINK_NOFOLLOW);
-	int documents = openat(home, "Documents",
-		O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-	close(home);
-	if (documents < 0)
-		return B_FROM_POSIX_ERROR(errno);
-	if (fstat(documents, &st) != 0 || st.st_uid != (uid_t)owner) {
-		close(documents);
+	BDirectory documents;
+	if (home.CreateDirectory("Documents", &documents) == B_OK) {
+		documents.SetOwner((uid_t)owner);
+		documents.SetGroup(group);
+	} else
+		documents.SetTo(&home, "Documents");
+	if (!owned_by(documents, (uid_t)owner))
 		return B_PERMISSION_DENIED;
-	}
 
-	// "Name.pdf", else "Name 2.pdf", "Name 3.pdf"...
-	for (int i = 1; i < 1000 && fFile < 0; i++) {
+	// "Name.pdf", else "Name 2.pdf", "Name 3.pdf"... A new file each time
+	// (never one that was there, so not a link either).
+	for (int i = 1; i < 1000; i++) {
 		BString name(base);
 		if (i > 1)
 			name << " " << i;
 		name << ".pdf";
-		int file = openat(documents, name.String(),
-			O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0644);
-		if (file < 0) {
-			if (errno == EEXIST)
-				continue;
-			close(documents);
-			return B_FROM_POSIX_ERROR(errno);
-		}
-		fchown(file, (uid_t)owner, group);
-		const char* type = "application/pdf";
-		fs_write_attr(file, "BEOS:TYPE", B_MIME_STRING_TYPE, 0, type,
-			strlen(type) + 1);
-		fFile = file;
+		status_t status = documents.CreateFile(name.String(), &fFile, true);
+		if (status == B_FILE_EXISTS)
+			continue;
+		if (status != B_OK)
+			return status;
+		fFile.SetOwner((uid_t)owner);
+		fFile.SetGroup(group);
+		fFile.SetPermissions(S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
+		BNodeInfo(&fFile).SetType("application/pdf");
 		fName = name;
-		fPath = account->pw_dir;
-		fPath << "/Documents/" << name;
+		BPath path(&documents, name.String());
+		fPath = path.Path();
+		return B_OK;
 	}
-	close(documents);
-	return fFile >= 0 ? B_OK : B_FILE_EXISTS;
+	return B_FILE_EXISTS;
 }
 
 
@@ -151,10 +143,9 @@ SaveToDocuments::Read(void*, size_t)
 ssize_t
 SaveToDocuments::Write(const void* buffer, size_t size)
 {
-	if (fFile < 0)
+	if (fFile.InitCheck() != B_OK)
 		return B_NO_INIT;
-	ssize_t written = write(fFile, buffer, size);
-	return written < 0 ? B_FROM_POSIX_ERROR(errno) : written;
+	return fFile.Write(buffer, size);
 }
 
 
