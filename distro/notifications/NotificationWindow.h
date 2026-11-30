@@ -22,6 +22,12 @@
 
 class AppGroupView;
 class AppUsage;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+class BGroupView;
+class BMessageRunner;
+// SPDX-SnippetEnd
 
 struct property_info;
 
@@ -50,6 +56,9 @@ public:
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 			port_id					AdminPort() const { return fAdminPort; }
+			// The window takes the size its groups need and its place
+			// again (a group folds, a row closes up or leaves).
+			void					Relayout() { SetPosition(); }
 			bool					IsSessionHidden() const
 										{ return atomic_get(
 											const_cast<int32*>(&fSessionHidden))
@@ -73,6 +82,10 @@ private:
 	static	void					_AdminRequest(BMessage* request,
 										const struct r5_admin_sender& sender,
 										BMessage* reply, void* cookie);
+			// The look (29 Nov 2026): R5 or Classic, the theme, the effects
+			void					_ApplyStyle();
+			void					_SetTransition(uint32 position);
+			void					_CheckLook();
 // SPDX-SnippetEnd
 
 			appview_t				fAppViews;
@@ -90,6 +103,17 @@ private:
 			port_id					fAdminPort;
 			int32					fSessionHidden;
 			std::vector<BMessage>	fQueuedNotifications;
+			int32					fStyle;
+			bool					fStyleApplied;
+			int32					fTransitionEdge;
+			BGroupView*				fCard;
+			BMessageRunner*			fTimeRunner;
+			BMessageRunner*			fLookRunner;
+			BString					fLookPath;
+			rgb_color				fLookPanel;
+			rgb_color				fLookAccent;
+			uint32					fLookEffects;
+			bool					fLookActive;
 // SPDX-SnippetEnd
 };
 

@@ -54,6 +54,7 @@ layout(push_constant) uniform Effect {
 	uint targetY;
 	uint targetStride;
 	uint sourceX;		// shadow: in the mask, glass: in the window buffer,
+						// window: a slide's offset (signed, with sourceY)
 	uint sourceY;		// down/up: the source level's place in its buffer
 	uint sourceStride;	// (shadow: in bytes)
 	uint sourceWidth;	// down/up: the source level, for clamping
@@ -256,7 +257,11 @@ main()
 		vec2 size = vec2(float(effect.sourceWidth), float(effect.sourceHeight));
 		vec2 centre = size * 0.5;
 		vec2 here = vec2(at + uvec2(effect.auxX, effect.auxY)) + 0.5;
-		vec2 from = centre + (here - centre) / effect.offset - 0.5;
+		// sourceX, sourceY: a slide's offset in pixels, signed
+		// (set_window_transition(), 29 Nov 2026)
+		vec2 shift = vec2(float(int(effect.sourceX)),
+			float(int(effect.sourceY)));
+		vec2 from = centre + (here - centre) / effect.offset - 0.5 - shift;
 		ivec2 nearest = ivec2(floor(from + 0.5));
 		bool inside = false;
 		// a round window has its bounding box in shape[0], its radii in

@@ -175,6 +175,27 @@ BAppearanceKit::set_window_edge_line(panel, make_color(238, 243, 251), 1);</pre>
 			<p><code class="inline">r5_floating_margin()</code> (<code class="inline">&lt;R5UI.h&gt;</code>) is the margin a
 			floating part of the desktop keeps from the screen edges: 14 at 12 points, scaled with the font.</p>
 
+			<div class="member"><div class="sig">status_t set_window_transition(BWindow* window, enum window_slide_edge edge,<br />&nbsp;&nbsp;&nbsp;&nbsp;float distance, bigtime_t showDuration, bigtime_t hideDuration);</div>
+				<p>Added 29 Nov 2026. How the program's own window shows and hides, with the GPU and the
+				"Animations" effect on, also for a window without a border. On every <code class="inline">Show()</code>
+				the window moves <code class="inline">distance</code> pixels from <code class="inline">edge</code>
+				(<code class="inline">B_SLIDE_FROM_LEFT</code>, <code class="inline">B_SLIDE_FROM_TOP</code>,
+				<code class="inline">B_SLIDE_FROM_RIGHT</code>, <code class="inline">B_SLIDE_FROM_BOTTOM</code>) into its
+				place while it fades in over <code class="inline">showDuration</code>, easing out; on
+				<code class="inline">Hide()</code> or <code class="inline">Quit()</code> it fades out over
+				<code class="inline">hideDuration</code> where it is. <code class="inline">B_SLIDE_NONE</code> only fades.
+				Both durations 0 (the default) give the window back the system's own open and close. Nothing
+				moves without the GPU or with "Animations" off; the window simply appears. The window is a normal
+				window from its first frame: it draws and gets clicks while it slides. Its shadow and glass show
+				when the slide ends. The part that slides past the window's own place is not drawn. Distance 0 to
+				64, durations up to one second; <code class="inline">B_BAD_VALUE</code> otherwise.</p></div>
+
+<pre class="code"><span class="k">#include</span> &lt;WindowEffects.h&gt;
+
+<span class="c">// the notifications: 12 px in from the right edge, 180 ms in, 150 ms out</span>
+BAppearanceKit::set_window_transition(window, BAppearanceKit::B_SLIDE_FROM_RIGHT,
+	roundf(12.0f * be_plain_font-&gt;Size() / 12.0f), 180000, 150000);</pre>
+
 			<div class="see-also">
 				<strong>See also</strong>
 				<a href="haiku-additions.html#decorator">Decorator hooks</a>

@@ -170,6 +170,15 @@ SwatchView::Draw(BRect updateRect)
 				<p>A theme of the user's own; a built-in name gives <code class="inline">B_NOT_ALLOWED</code>.</p></div>
 			<div class="member"><div class="sig">bool theme_matches(const theme_info* theme, const theme_info* base);<br />status_t get_theme_colors(const theme_info* info, BMessage* colors);</div>
 				<p>Whether a theme still shows its base ("(changed)" on the page), and the colour set of a theme.</p></div>
+			<div class="member"><div class="sig">float theme_corner_radius(enum theme_corner_kind kind);</div>
+				<p>Added 29 Nov 2026. The corner radius of the theme in use, in pixels at the current font size,
+				for a program that draws its own surfaces and wants them to follow the theme. It is 0 while the
+				parts are square (R5, Classic (Haiku)). With the R5 Modern controls, at 12 points:
+				<code class="inline">B_THEME_CORNER_PANEL</code> 10 (a window without a title, as R5's menus),
+				<code class="inline">B_THEME_CORNER_CARD</code> 8 (as <code class="inline">BCard</code> and boxes),
+				<code class="inline">B_THEME_CORNER_CONTROL</code> 7 (as buttons and fields). Ask again on
+				<code class="inline">B_COLORS_UPDATED</code>, which every window gets after a theme change.
+				The notifications use it for the card and the progress bar.</p></div>
 <pre class="code"><span class="k">#include</span> &lt;Themes.h&gt;
 
 <span class="k">using namespace</span> BAppearanceKit;
