@@ -18,6 +18,7 @@
  * state.txt (the end state of every register written or read).
  */
 #include "R5Display.h"
+#include "R5DisplayAmd.h"
 
 #include "renoir_ip_offset.h"
 #include "dcn/dcn_2_1_0_offset.h"
@@ -292,7 +293,7 @@ host_bios_revision(void *cookie, int index, uint8_t *frev, uint8_t *crev)
 {
 	struct chip *c = cookie;
 	uint16_t romHeader = rom16(c, 0x48);
-	uint16_t master = rom16(c, romHeader + 0x20);
+	uint16_t master = rom16(c, romHeader + 0x1e);	/* masterhwfunction_offset */
 	uint16_t table = rom16(c, master + 4 + 2 * index);
 	if (master == 0 || table == 0)
 		return false;
@@ -527,6 +528,13 @@ main(int argc, char **argv)
 	device.memoryWidth = 64;
 	device.scanoutFromSystemMemory = strcmp(c->mode, "iommu") == 0;
 
+	if (getenv("BOX_NO_DMUB") != NULL) {
+		/* As on R5 today: the PSP has not loaded the DMCUB code, so the
+		 * VBIOS tables run in the host's interpreter. */
+		host.firmware_load = NULL;
+		host.firmware_release = NULL;
+	}
+	r5_display_register_engine(&r5_display_engine_amd);
 	struct r5_display *display = r5_display_open(&host, &device);
 	if (display == NULL) {
 		fprintf(stderr, "open failed, see %s/log.txt\n", argv[2]);

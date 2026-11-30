@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
+#include <sys/types.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -51,9 +52,6 @@ typedef unsigned int gfp_t;
 typedef uint64_t dma_addr_t;
 typedef uint64_t phys_addr_t;
 typedef uint64_t resource_size_t;
-#ifndef __ssize_t_defined
-typedef long ssize_t;
-#endif
 
 #define GFP_KERNEL 0u
 #define GFP_ATOMIC 0u
@@ -310,9 +308,11 @@ typedef struct { int unused; } spinlock_t;
 /* Strings */
 #define strscpy(d, s, n) ({ strncpy(d, s, (n) - 1); (d)[(n) - 1] = 0; (ssize_t)strlen(d); })
 #define strscpy_pad strscpy
+#if !defined(__HAIKU__)	/* Haiku's libroot has strlcpy */
 static inline size_t strlcpy(char *d, const char *s, size_t n)
 	{ size_t l = strlen(s); if (n) { size_t c = l >= n ? n - 1 : l;
 	memcpy(d, s, c); d[c] = 0; } return l; }
+#endif
 int scnprintf(char *buf, size_t size, const char *fmt, ...);
 int vscnprintf(char *buf, size_t size, const char *fmt, va_list args);
 
@@ -339,6 +339,10 @@ static inline int test_bit(int nr, const volatile unsigned long *a)
 #define dc_assert_fp_enabled() do {} while (0)
 #define dc_fpu_begin(f, l) do {} while (0)
 #define dc_fpu_end(f, l) do {} while (0)
+
+/* The kernel has no <float.h>; Display Core defines its own DBL_EPSILON
+ * (dml1_frl_cap_chk.c). Haiku's C library headers pull <float.h> in. */
+#undef DBL_EPSILON
 
 #ifdef __cplusplus
 }

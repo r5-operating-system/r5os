@@ -9,6 +9,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-11-30 - Display: Display Core in the radeon_hd driver (opt-in, off by default)
+
+- Change: the radeon_hd accelerant starts the AMD engine of `libr5display` when the radeon_hd settings say `display_core true` (`r5_display_core.cpp`, one call at the end of the accelerant's start). It is off by default; `gpu false` turns it off too.
+  - It shows the boot frame buffer (pipe 0's surface) on every connected screen, in each screen's preferred EDID mode.
+  - Without DMCUB, because R5's PSP start does not load it (GFX9 contract): Display Core then runs the VBIOS tables 76, 12 and 4 in the accelerant's AtomBIOS interpreter. The PC test checked this path with `BOX_NO_DMUB=1`.
+  - No GART for scanout (`gpu_vm_support` off): the frame buffer is in VRAM, as the firmware scans it.
+  - Safety: a marker file skips Display Core once after a start that did not finish. A report file in `~/config/settings/kernel/drivers` is fsynced per line, and `read-stick-logs.py` copies it.
+- Build: `scripts/apply-display.py` copies `distro/display` to `src/libs/r5display`, writes `dc-sources.jam` from the fetched Display Core (`fetch-dc.sh`), and adds `libr5display.so` and `libr5display_amd.so` to both images.
+  - The engine registers itself through `r5_display_register_engine()`; the earlier weak symbol is gone.
+  - Mistakes on the way: jam's line limit (lists now one name per line), a file name that exists twice in Display Core (deeper directories are now searched first), Haiku's own `strlcpy`, and `<float.h>`'s `DBL_EPSILON`.
+- Tested: `build-locked.sh` gave `jam_exit=0` and `mesa_exit=0`; both libraries and the accelerant are in `haiku.hpkg`. QEMU (KVM, private image copy) boots to the first-start window, no panic. QEMU has no AMD display, so the new code did not run there.
+- Not tested: the 5625U. The first stick boot with `display_core true` is the test.
+
 ## 2026-11-30 - Display: AMD Display Core runs on R5's own display layer (PC test, not yet on the laptop)
 
 - Problem: fourteen rounds of copying Linux's register values did not light HDMI on the 5625U. An independent review (`generated/hdmi-research/FRESH-LOOK.md`) found that the copied values belong to a different situation: IOMMU on, two screens, other clocks, and firmware state that a CPU trace does not show. The owner chose to use AMD's own Display Core instead.

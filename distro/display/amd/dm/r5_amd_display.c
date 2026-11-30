@@ -12,6 +12,7 @@
  * frame dc_commit_streams and dc_update_planes_and_stream.
  */
 #include "r5_amd.h"
+#include "R5DisplayAmd.h"
 
 #include "dc_stream.h"
 #include "dc_plane.h"
@@ -25,12 +26,25 @@
 static const struct {
 	uint16_t device;
 	const char *name;
+	uint32_t internalRevision;	/* revision 0 of the silicon, as amdgpu's
+		soc15.c sets external_rev_id: Renoir 0x91, Green Sardine 0xa1 */
 } kDcn21Devices[] = {
-	{ 0x1636, "Renoir" },
-	{ 0x1638, "Cezanne" },
-	{ 0x164c, "Lucienne" },
-	{ 0x15e7, "Barcelo" },
+	{ 0x1636, "Renoir", RENOIR_A0 },
+	{ 0x1638, "Cezanne", GREEN_SARDINE_A0 },
+	{ 0x164c, "Lucienne", RENOIR_A0 },
+	{ 0x15e7, "Barcelo", GREEN_SARDINE_A0 },
 };
+
+
+static uint32_t
+dcn21_internal_revision(uint16_t device)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(kDcn21Devices); i++) {
+		if (kDcn21Devices[i].device == device)
+			return kDcn21Devices[i].internalRevision;
+	}
+	return 0;
+}
 
 
 static const char *
@@ -122,16 +136,27 @@ r5_amd_open(const struct r5_display_host *host,
 		return NULL;
 	}
 
-	if (r5_amd_dmub_create(amd) != 0) {
-		r5_amd_close(amd);
-		return NULL;
+	/* The display firmware (DMCUB) needs its code loaded by the PSP. A
+	 * host that has not done that gives no firmware_load; Display Core
+	 * then runs without DMUB and the VBIOS tables go to the host's
+	 * AtomBIOS interpreter. */
+	if (host->firmware_load != NULL) {
+		if (r5_amd_dmub_create(amd) != 0) {
+			r5_amd_close(amd);
+			return NULL;
+		}
+	} else {
+		r5_amd_log(amd, R5_DISPLAY_LOG_INFO,
+			"amd: no display firmware; VBIOS tables run in the host's"
+			" interpreter");
 	}
 
 	struct dc_init_data init = {0};
 	init.asic_id.chip_family = FAMILY_RV;
 	init.asic_id.chip_id = device->device;
 	init.asic_id.pci_revision_id = device->revision;
-	init.asic_id.hw_internal_rev = device->internalRevision;
+	init.asic_id.hw_internal_rev = device->internalRevision != 0
+		? device->internalRevision : dcn21_internal_revision(device->device);
 	init.asic_id.vram_width = device->memoryWidth;
 	init.asic_id.atombios_base_address = (void *)device->videoBios;
 	init.driver = &amd->adev;
@@ -165,9 +190,11 @@ r5_amd_start(void *engine)
 	struct r5_amd *amd = engine;
 	r5_amd_current = amd;
 
-	int status = r5_amd_dmub_start(amd);
-	if (status != 0)
-		return status;
+	if (amd->dmub != NULL) {
+		int status = r5_amd_dmub_start(amd);
+		if (status != 0)
+			return status;
+	}
 
 	dc_hardware_init(amd->dc);
 

@@ -53,6 +53,8 @@ FILES = (
     "src/add-ons/accelerants/radeon_hd/clearstate_defs.h",
     "src/add-ons/accelerants/radeon_hd/clearstate_gfx9.h",
     "src/add-ons/accelerants/radeon_hd/pll.cpp",
+    "src/add-ons/accelerants/radeon_hd/r5_display_core.cpp",
+    "src/add-ons/accelerants/radeon_hd/r5_display_core.h",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/driver.cpp",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/device.cpp",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/radeon_hd.cpp",

@@ -36,6 +36,11 @@
 #include "gpu.h"
 #include "pll.h"
 #include "utility.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include "r5_display_core.h"
+// SPDX-SnippetEnd
 
 
 #undef TRACE
@@ -304,6 +309,13 @@ radeon_init_accelerant(int device)
 	radeon_gpu_ring_setup();
 
 	radeon_gpu_ring_boot(RADEON_QUEUE_TYPE_GFX_INDEX);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// Opt-in: the display through AMD Display Core (docs/DISPLAY-CORE.md)
+	r5_display_core_start();
+// SPDX-SnippetEnd
 
 	TRACE("%s done\n", __func__);
 	return B_OK;

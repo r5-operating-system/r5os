@@ -105,16 +105,34 @@ make -C distro/display/amd/host                    # in WSL
 
 **Not proven:** anything on the real 5625U. The box shows that Display Core can run on R5's layer and what it would write; the hardware has to show the picture.
 
+## In the radeon_hd accelerant (opt-in)
+
+`radeon_hd` starts the AMD engine when the radeon_hd settings say `display_core true`. It is off by default; with it off nothing changes and the firmware scanout stays. `gpu false` turns it off too. The code is `r5_display_core.cpp`; `accelerant.cpp` calls it once, at the end of the primary accelerant's start.
+
+**What it hands the engine:**
+- the accelerant's register access, clock and log;
+- its AtomBIOS interpreter, as `bios_execute`;
+- the frame buffer window the firmware left in the display hub (`DCN_VM_FB_LOCATION`, `DCN_VM_FB_OFFSET`);
+- the boot frame buffer: pipe 0's surface, which the panel shows and app_server draws into.
+
+**What it does:** every connected screen gets its EDID's preferred mode and shows that frame buffer. In the first test both screens are 1920x1080.
+
+**No DMCUB yet:**
+- R5's PSP start does not load the DMCUB code, and changing that order touches the GFX9 contract in `AGENTS.md`.
+- So the engine runs without DMUB, and Display Core sends the VBIOS steps to the interpreter instead: tables 76 (DIG1TransmitterControl), 12 (SetPixelClock) and 4 (DIGxEncoderControl).
+- The box tests this path too (`BOX_NO_DMUB=1`). Without DMUB there is no PSR and no ABM on the panel.
+
+**No GART for scanout:** the frame buffer is in VRAM, reached through the system aperture as the firmware does. So `gpu_vm_support` is off. Linux turns it on and adds host VM to the bandwidth model.
+
+**Safety:**
+- A marker file `radeon_hd_display_core_marker` (in `~/config/settings/kernel/drivers`) is written before the start and removed after it. A start that finds it skips Display Core once.
+- Every line at level info and above goes to the syslog and to `radeon_hd_display_core_report` next to it, fsynced per line. The previous report is kept as `.prev`.
+- `display_core_debug true` also puts Display Core's debug lines in the syslog.
+
 ## Next steps
 
 1. **The SMU clock table:** kernel call, Display Core's `get_dpm_clock_table`. The box then compares bandwidth values with Linux one-to-one.
-2. **The AMD engine in the `radeon_hd` accelerant**, behind `R5Display.h`, with the existing kernel interface:
-   - registers;
-   - `r5_vram`;
-   - the PSP's DMCUB load;
-   - the accelerant's AtomBIOS interpreter, as `bios_execute`.
-
-   Opt-in setting `display_core true`, off by default.
-3. **Build for Haiku** (jam, `x86_64`), and QEMU (no DCN there: the engine must refuse cleanly).
+2. **Done 30 Nov:** the engine is in the `radeon_hd` accelerant, opt-in (above). The jam built `libr5display.so`, `libr5display_amd.so` (2.3 MB; only C library symbols left open) and the accelerant, and all three are in `haiku.hpkg`. The DMCUB through the PSP is a later step, under the GFX9 contract.
+3. **Done 30 Nov, QEMU (KVM, private image copy):** boots to the first-start window, no panic. QEMU has no AMD display, so the new code does not run there.
 4. **One stick boot on the 5625U**, with `display_core true`. It must show the desktop on HDMI, the panel still on, and the register trace saved, so it can be compared with the box.
 5. When it works: `THIRD_PARTY_NOTICES.md`, the default for the 5625U, and `R5Display.h` into `docs/LIBR5.md` after the Intel design.

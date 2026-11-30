@@ -44,6 +44,14 @@ WANTED = (
     ("system/settings/kernel/drivers/radeon_hd", "radeon_hd"),
     ("home/config/settings/kernel/drivers/radeon_hd", "radeon_hd-home"),
     ("home/config/settings/kernel/drivers/mt7922wifi", "mt7922wifi-home"),
+    # Display Core (docs/DISPLAY-CORE.md): the fsynced report of the last two
+    # starts, and the marker a start that did not finish leaves.
+    ("home/config/settings/kernel/drivers/radeon_hd_display_core_report",
+        "display-core-report"),
+    ("home/config/settings/kernel/drivers/radeon_hd_display_core_report.prev",
+        "display-core-report.prev"),
+    ("home/config/settings/kernel/drivers/radeon_hd_display_core_marker",
+        "display-core-marker"),
     # CS35L41 speaker stick: boot-next cs35l41 writes it (#4482).
     ("home/config/settings/kernel/drivers/cs35l41", "cs35l41-home"),
     ("system/settings/kernel/drivers/mt7922wifi", "mt7922wifi"),

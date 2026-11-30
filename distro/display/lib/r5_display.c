@@ -10,13 +10,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-/*
- * The engines. Each one is its own library (libr5display_amd, later
- * others); a program that links an engine makes it known here. A weak
- * reference keeps libr5display usable without any engine.
- */
-extern const struct r5_display_engine r5_display_engine_amd
-	__attribute__((weak));
+/* The engines the program registered (r5_display_register_engine) */
+#define R5_DISPLAY_MAX_ENGINES 8
+static const struct r5_display_engine *sEngines[R5_DISPLAY_MAX_ENGINES];
+static size_t sEngineCount;
 
 struct r5_display {
 	const struct r5_display_engine *engine;
@@ -24,15 +21,26 @@ struct r5_display {
 };
 
 
+int
+r5_display_register_engine(const struct r5_display_engine *engine)
+{
+	for (size_t i = 0; i < sEngineCount; i++) {
+		if (sEngines[i] == engine)
+			return 0;
+	}
+	if (engine == NULL || sEngineCount >= R5_DISPLAY_MAX_ENGINES)
+		return -1;
+	sEngines[sEngineCount++] = engine;
+	return 0;
+}
+
+
 static const struct r5_display_engine *
 find_engine(const struct r5_display_device *device)
 {
-	const struct r5_display_engine *engines[] = {
-		&r5_display_engine_amd,
-	};
-	for (size_t i = 0; i < sizeof(engines) / sizeof(engines[0]); i++) {
-		if (engines[i] != NULL && engines[i]->probe(device))
-			return engines[i];
+	for (size_t i = 0; i < sEngineCount; i++) {
+		if (sEngines[i]->probe(device))
+			return sEngines[i];
 	}
 	return NULL;
 }

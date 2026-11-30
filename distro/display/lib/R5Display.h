@@ -180,10 +180,18 @@ struct r5_display_output {
 /* --- The calls ------------------------------------------------------------ */
 
 struct r5_display;
+struct r5_display_engine;
 
 /*
- * Opens the engine for this device: the first engine whose probe accepts
- * it. NULL when no engine fits or it could not start; the host log says why.
+ * Makes an engine known (for example r5_display_engine_amd from
+ * libr5display_amd, <R5DisplayAmd.h>). Engines are tried in the order they
+ * were registered. Returns 0, or -1 when the list is full.
+ */
+int r5_display_register_engine(const struct r5_display_engine *engine);
+
+/*
+ * Opens the engine for this device: the first registered engine whose
+ * probe accepts it. NULL when no engine fits or it could not start; the host log says why.
  */
 struct r5_display *r5_display_open(const struct r5_display_host *host,
 	const struct r5_display_device *device);

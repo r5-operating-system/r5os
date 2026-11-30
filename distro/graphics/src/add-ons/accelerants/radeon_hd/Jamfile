@@ -10,6 +10,12 @@ UsePrivateHeaders [ FDirName graphics radeon_hd ] ;
 UsePrivateHeaders [ FDirName graphics radeon_hd atombios ] ;
 UsePrivateHeaders [ FDirName graphics common ] ;
 UsePrivateHeaders shared ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+# libr5display (docs/DISPLAY-CORE.md)
+UsePrivateHeaders r5display ;
+# SPDX-SnippetEnd
 
 Addon radeon_hd.accelerant :
 	accelerant.cpp
@@ -27,5 +33,11 @@ Addon radeon_hd.accelerant :
 	mode.cpp
 	pll.cpp
 	ringqueue.cpp
-	: be libaccelerantscommon.a [ TargetLibsupc++ ]
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+	r5_display_core.cpp
+	: be libaccelerantscommon.a libr5display.so libr5display_amd.so
+# SPDX-SnippetEnd
+	[ TargetLibsupc++ ]
 ;
