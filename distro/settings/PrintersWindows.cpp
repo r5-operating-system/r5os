@@ -297,6 +297,8 @@ AddPrinterWindow::AddPrinterWindow(BWindow* parent, BMessenger page,
 		B_LIGHTEN_1_TINT));
 	SetPulseRate(100000);
 	fList = new BGroupView("found", B_VERTICAL, 0);
+	fList->GroupLayout()->SetExplicitAlignment(
+		BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_TOP));
 	fList->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 	BScrollView* scroll = new BScrollView("found scroll", fList, 0, false,
 		true, B_FANCY_BORDER);
@@ -359,7 +361,10 @@ AddPrinterWindow::AddPrinterWindow(BWindow* parent, BMessenger page,
 			.End()
 		.Add(scroll)
 		.Add(fLockLine)
-		.Add(fFold)
+		.AddGroup(B_HORIZONTAL)
+			.Add(fFold)
+			.AddGlue()
+			.End()
 		.Add(fByHand)
 		.AddGroup(B_HORIZONTAL)
 			.AddGlue()
@@ -551,6 +556,8 @@ AddPrinterWindow::_Rebuild()
 
 		BGroupView* row = new BGroupView(B_HORIZONTAL, unit * 10);
 		row->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+		name->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+		detail->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 		BBitmap* icon = r5_mime_icon_bitmap(PSRV_PRINTER_FILETYPE,
 			ceilf(be_plain_font->Size() * 2.5f));
 		BAppearanceKit::BIconView* picture
@@ -569,7 +576,11 @@ AddPrinterWindow::_Rebuild()
 	if (fFound.CountItems() == 0) {
 		BStringView* none = new BStringView(NULL,
 			B_TRANSLATE("No printer found yet."));
+		none->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+		none->SetHighColor(tint_color(ui_color(B_DOCUMENT_TEXT_COLOR),
+			B_LIGHTEN_1_TINT));
 		BGroupView* row = new BGroupView(B_HORIZONTAL);
+		row->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 		BLayoutBuilder::Group<>(row)
 			.SetInsets(unit * 10)
 			.Add(none);

@@ -855,6 +855,16 @@ PrintersPage::PrintersPage(SettingsContext* context)
 		B_TRANSLATE("The printer I used last"), new BMessage(kMsgLastUsed));
 	fDefaultMenu = new BPopUpMenu("printer");
 	fDefaultField = new BMenuField("fixed printer", NULL, fDefaultMenu);
+	// The radio buttons and the title sit on the box fill.
+	rgb_color fill = network_box_fill();
+	defaultTitle->SetViewColor(fill);
+	defaultTitle->SetLowColor(fill);
+	fAlwaysUse->SetViewColor(fill);
+	fAlwaysUse->SetLowColor(fill);
+	fLastUsed->SetViewColor(fill);
+	fLastUsed->SetLowColor(fill);
+	fDefaultField->SetViewColor(fill);
+	fDefaultField->SetLowColor(fill);
 	FilledBox* defaultBox = new FilledBox("default box");
 	BGroupView* defaultGroup = new BGroupView(B_HORIZONTAL, unit * 14);
 	defaultGroup->SetViewColor(network_box_fill());
