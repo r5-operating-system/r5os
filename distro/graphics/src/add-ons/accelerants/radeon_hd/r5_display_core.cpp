@@ -13,11 +13,11 @@
  * on every connected screen. The DMCUB firmware is not started: R5's PSP
  * load does not include it, so the VBIOS tables run in the interpreter.
  *
- * Safety: a marker file is written before the start and removed after it.
- * When a start does not come back (the machine hung), the next start finds
- * the marker, skips Display Core once and keeps the firmware scanout. For a
- * test, the one-shot file radeon_hd_display_core_once turns it on for one
- * start only (take_once_switch()).
+ * Safety: a marker file says "1" while a start runs and "0" after it. When a
+ * start does not come back (the machine hung), the next start finds "1",
+ * skips Display Core once and keeps the firmware scanout. For a test, the
+ * one-shot file radeon_hd_display_core_once turns it on for one start only
+ * (take_once_switch()). All three files are written in place (report()).
  */
 
 #include "r5_display_core.h"
@@ -30,6 +30,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "accelerant.h"
@@ -53,7 +54,19 @@ static const uint32 kHubp0SurfacePitch = 0x0eb1c;
 
 static struct r5_display* sDisplay;
 static bool sDebug;
+
+// The report, the marker and the one-shot switch are written in place.
+// BFS keeps creating, renaming and removing a file in its journal, which a
+// forced power-off loses (stick 71: none of them reached the stick). Writes
+// into blocks a file already has, followed by fsync, do reach it; the HDMI
+// rounds' pre-filled report files survived hangs. A test stick therefore
+// has these files planted (plant-display-core-stick.sh); without them they
+// are created, which is fine when the machine stays up.
+static bool settings_path(const char* name, char* path, size_t size);
+
 static int sReport = -1;
+static off_t sReportOffset;
+static off_t sReportSize;		// planted size; 0: grows
 
 
 static void
@@ -68,9 +81,52 @@ report(const char* format, ...)
 	if (sReport >= 0) {
 		size_t length = strlen(line);
 		line[length] = '\n';
-		write(sReport, line, length + 1);
+		length++;
+		if (sReportSize != 0 && sReportOffset + (off_t)length > sReportSize)
+			return;
+		if (pwrite(sReport, line, length, sReportOffset) == (ssize_t)length)
+			sReportOffset += length;
 		fsync(sReport);
 	}
+}
+
+
+static int
+open_in_place(const char* name, off_t* plantedSize)
+{
+	char path[B_PATH_NAME_LENGTH];
+	*plantedSize = 0;
+	if (!settings_path(name, path, sizeof(path)))
+		return -1;
+	int fd = open(path, O_RDWR);
+	if (fd >= 0) {
+		struct stat st;
+		if (fstat(fd, &st) == 0)
+			*plantedSize = st.st_size;
+		return fd;
+	}
+	return open(path, O_RDWR | O_CREAT, 0644);
+}
+
+
+// Writes text at the start of a flag file, padded with spaces to its
+// planted size, and syncs it.
+static void
+write_flag(int fd, const char* text, off_t size)
+{
+	char buffer[64];
+	size_t length = strlen(text);
+	if (size > (off_t)sizeof(buffer))
+		size = sizeof(buffer);
+	if ((off_t)length < size) {
+		memset(buffer, ' ', size);
+		memcpy(buffer, text, length);
+		buffer[size - 1] = '\n';
+		length = size;
+	} else
+		memcpy(buffer, text, length);
+	pwrite(fd, buffer, length, 0);
+	fsync(fd);
 }
 
 
@@ -153,31 +209,29 @@ host_bios_table_revision(void* cookie, int index, uint8* frev, uint8* crev)
 
 /*
  * A one-shot test switch: the file radeon_hd_display_core_once next to the
- * settings turns Display Core on for one start and is removed (and the
- * removal synced) before anything runs. A test that leaves the screens
- * black therefore costs one start: the next one is the firmware scanout.
+ * settings, starting with "on", turns Display Core on for one start. It is
+ * overwritten with "off" (in place, synced) before anything runs, so a test
+ * that leaves the screens black costs one start: the next one is the
+ * firmware scanout.
  */
 static bool
 take_once_switch()
 {
 	char path[B_PATH_NAME_LENGTH];
-	if (!settings_path("radeon_hd_display_core_once", path, sizeof(path))
-		|| access(path, F_OK) != 0)
+	if (!settings_path("radeon_hd_display_core_once", path, sizeof(path)))
 		return false;
-	if (unlink(path) != 0)
+	int fd = open(path, O_RDWR);
+	if (fd < 0)
 		return false;
-	char directory[B_PATH_NAME_LENGTH];
-	snprintf(directory, sizeof(directory), "%s", path);
-	char* slash = strrchr(directory, '/');
-	if (slash != NULL) {
-		*slash = '\0';
-		int fd = open(directory, O_RDONLY);
-		if (fd >= 0) {
-			fsync(fd);
-			close(fd);
-		}
+	char text[4] = {0};
+	bool on = pread(fd, text, 3, 0) >= 2 && strncmp(text, "on", 2) == 0
+		&& text[2] != 'f';
+	if (on) {
+		struct stat st;
+		write_flag(fd, "off", fstat(fd, &st) == 0 ? st.st_size : 4);
 	}
-	return true;
+	close(fd);
+	return on;
 }
 
 
@@ -212,29 +266,24 @@ r5_display_core_start()
 	if (radeon_hd_uses_dce(info.chipsetID) || !display_core_wanted())
 		return B_OK;
 
-	char path[B_PATH_NAME_LENGTH];
-	if (settings_path("radeon_hd_display_core_report", path, sizeof(path))) {
-		char previous[B_PATH_NAME_LENGTH + 8];
-		snprintf(previous, sizeof(previous), "%s.prev", path);
-		rename(path, previous);
-		sReport = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-	}
+	sReport = open_in_place("radeon_hd_display_core_report", &sReportSize);
+	sReportOffset = 0;
+	if (sReport >= 0 && sReportSize == 0)
+		ftruncate(sReport, 0);
 
-	char marker[B_PATH_NAME_LENGTH];
-	bool haveMarker = settings_path("radeon_hd_display_core_marker", marker,
-		sizeof(marker));
-	if (haveMarker && access(marker, F_OK) == 0) {
-		unlink(marker);
-		report("the last start did not finish; Display Core is skipped this"
-			" once, the firmware scanout stays");
-		return B_OK;
-	}
-	if (haveMarker) {
-		int fd = open(marker, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-		if (fd >= 0) {
-			fsync(fd);
-			close(fd);
+	// The marker says "1" while a start runs and "0" when it came back.
+	off_t markerSize = 0;
+	int marker = open_in_place("radeon_hd_display_core_marker", &markerSize);
+	if (marker >= 0) {
+		char state = 0;
+		if (pread(marker, &state, 1, 0) == 1 && state == '1') {
+			write_flag(marker, "0", markerSize);
+			close(marker);
+			report("the last start did not finish; Display Core is skipped this"
+				" once, the firmware scanout stays");
+			return B_OK;
 		}
+		write_flag(marker, "1", markerSize);
 	}
 
 	// The frame buffer window and the boot frame buffer, as the firmware
@@ -282,18 +331,26 @@ r5_display_core_start()
 	device.memoryWidth = 64;
 	device.scanoutFromSystemMemory = false;
 
+	report("step: open (dc_create)");
 	r5_display_register_engine(&r5_display_engine_amd);
 	sDisplay = r5_display_open(&host, &device);
 	if (sDisplay == NULL) {
 		report("no engine for this GPU, or it did not open");
-		if (haveMarker)
-			unlink(marker);
+		if (marker >= 0) {
+			write_flag(marker, "0", markerSize);
+			close(marker);
+		}
 		return B_ERROR;
 	}
 	report("engine %s", r5_display_engine_name(sDisplay));
 
+	report("step: hardware start (DMUB off, dc_hardware_init, system context)");
 	if (r5_display_start(sDisplay) != 0) {
 		report("start failed");
+		if (marker >= 0) {
+			write_flag(marker, "0", markerSize);
+			close(marker);
+		}
 		return B_ERROR;
 	}
 
@@ -342,11 +399,14 @@ r5_display_core_start()
 	report("boot frame buffer %" B_PRIu32 "x%" B_PRIu32 " at 0x%" B_PRIx64,
 		bootWidth, bootHeight, surface);
 
+	report("step: commit (streams, then planes)");
 	int status = count > 0 ? r5_display_commit(sDisplay, outputs, count) : -1;
 	report("commit of %" B_PRIu32 " screens: %s", count,
 		status == 0 ? "done" : "FAILED");
 
-	if (haveMarker)
-		unlink(marker);
+	if (marker >= 0) {
+		write_flag(marker, "0", markerSize);
+		close(marker);
+	}
 	return status == 0 ? B_OK : B_ERROR;
 }

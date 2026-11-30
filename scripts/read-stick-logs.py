@@ -52,6 +52,8 @@ WANTED = (
         "display-core-report.prev"),
     ("home/config/settings/kernel/drivers/radeon_hd_display_core_marker",
         "display-core-marker"),
+    ("home/config/settings/kernel/drivers/radeon_hd_display_core_once",
+        "display-core-once"),
     # CS35L41 speaker stick: boot-next cs35l41 writes it (#4482).
     ("home/config/settings/kernel/drivers/cs35l41", "cs35l41-home"),
     ("system/settings/kernel/drivers/mt7922wifi", "mt7922wifi"),

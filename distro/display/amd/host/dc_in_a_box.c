@@ -526,7 +526,8 @@ main(int argc, char **argv)
 	device.agpStart = 0xffffff000000ull;
 	device.agpEnd = 0;
 	device.memoryWidth = 64;
-	device.scanoutFromSystemMemory = strcmp(c->mode, "iommu") == 0;
+	device.scanoutFromSystemMemory = strcmp(c->mode, "iommu") == 0
+		|| getenv("BOX_VM") != NULL;
 
 	if (getenv("BOX_NO_DMUB") != NULL) {
 		/* As on R5 today: the PSP has not loaded the DMCUB code, so the

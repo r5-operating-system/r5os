@@ -148,6 +148,7 @@ struct r5_display_mode {
 	uint16_t vActive, vFrontPorch, vSync, vTotal;
 	uint32_t flags;
 	uint8_t hdmiVic;		/* CEA/CTA video code, 0 when none */
+	uint8_t bitsPerColour;	/* 6, 8, 10 or 12; 0 means 8 */
 };
 
 enum r5_display_format {

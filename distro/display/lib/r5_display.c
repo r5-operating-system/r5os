@@ -184,6 +184,17 @@ r5_display_edid_preferred_mode(const uint8_t *edid, size_t size,
 		if (d[17] & 0x02)
 			mode->flags |= R5_DISPLAY_MODE_HSYNC_POSITIVE;
 	}
+	/* EDID 1.4, digital input: bits 6:4 of byte 20 are the colour depth
+	 * (1: 6, 2: 8, 3: 10, 4: 12 bits per colour). Older EDIDs: 8. */
+	mode->bitsPerColour = 8;
+	if (edid[18] == 1 && edid[19] >= 4 && (edid[20] & 0x80) != 0) {
+		switch ((edid[20] >> 4) & 0x7) {
+			case 1: mode->bitsPerColour = 6; break;
+			case 3: mode->bitsPerColour = 10; break;
+			case 4: mode->bitsPerColour = 12; break;
+			default: break;
+		}
+	}
 	/* 1920x1080 at 148.5 MHz is CEA VIC 16 */
 	if (hActive == 1920 && vActive == 1080 && mode->hTotal == 2200
 		&& mode->vTotal == 1125 && mode->pixelClockKHz == 148500)

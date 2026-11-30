@@ -28,12 +28,43 @@ static const struct {
 	const char *name;
 	uint32_t internalRevision;	/* revision 0 of the silicon, as amdgpu's
 		soc15.c sets external_rev_id: Renoir 0x91, Green Sardine 0xa1 */
+	uint32_t gbAddrConfig;	/* GB_ADDR_CONFIG, the GPU's memory layout:
+		golden_settings_gc_9_1_rn in Linux gfx_v9_0.c, the value R5's GPU
+		start writes (gfx9_start.cpp) */
 } kDcn21Devices[] = {
-	{ 0x1636, "Renoir", RENOIR_A0 },
-	{ 0x1638, "Cezanne", GREEN_SARDINE_A0 },
-	{ 0x164c, "Lucienne", RENOIR_A0 },
-	{ 0x15e7, "Barcelo", GREEN_SARDINE_A0 },
+	{ 0x1636, "Renoir", RENOIR_A0, 0x24000042 },
+	{ 0x1638, "Cezanne", GREEN_SARDINE_A0, 0x24000042 },
+	{ 0x164c, "Lucienne", RENOIR_A0, 0x24000042 },
+	{ 0x15e7, "Barcelo", GREEN_SARDINE_A0, 0x24000042 },
 };
+
+
+static uint32_t
+dcn21_gb_addr_config(uint16_t device)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(kDcn21Devices); i++) {
+		if (kDcn21Devices[i].device == device)
+			return kDcn21Devices[i].gbAddrConfig;
+	}
+	return 0;
+}
+
+
+/* The scanout's view of the memory layout, decoded from GB_ADDR_CONFIG as
+ * amdgpu does (gfx_v9_0_get_gb_addr_config(), then
+ * amdgpu_dm_plane_fill_gfx9_tiling_info_from_device()). Display Core writes
+ * it into each HUBP's DCSURF_ADDR_CONFIG; left at zero it becomes all ones. */
+static void
+fill_gfx9_layout(struct dc_tiling_info *tiling, uint32_t gb)
+{
+	tiling->gfx9.num_pipes = 1u << (gb & 0x7);
+	tiling->gfx9.pipe_interleave = 1u << (8 + ((gb >> 3) & 0x7));
+	tiling->gfx9.max_compressed_frags = 1u << ((gb >> 6) & 0x3);
+	tiling->gfx9.num_banks = 1u << ((gb >> 12) & 0x7);
+	tiling->gfx9.num_shader_engines = 1u << ((gb >> 19) & 0x3);
+	tiling->gfx9.num_rb_per_se = 1u << ((gb >> 26) & 0x3);
+	tiling->gfx9.shaderEnable = 1;
+}
 
 
 static uint32_t
@@ -165,6 +196,9 @@ r5_amd_open(const struct r5_display_host *host,
 	/* DCN 2.1 with a production DMCUB firmware: no DMCU (amdgpu_dm) */
 	init.flags.disable_dmcu = true;
 	init.flags.gpu_vm_support = device->scanoutFromSystemMemory;
+	/* No seamless boot: Display Core refuses it for a panel with VSC SDP
+	 * colorimetry (dc_validate_boot_timing()), which the 5625U's panel has.
+	 * The panel is set up from scratch, as amdgpu does. */
 	init.flags.seamless_boot_edp_requested = false;
 
 	amd->dc = dc_create(&init);
@@ -319,7 +353,12 @@ fill_timing(struct dc_crtc_timing *t, const struct r5_display_mode *m)
 	t->pix_clk_100hz = m->pixelClockKHz * 10;
 	t->vic = m->hdmiVic;
 	t->timing_3d_format = TIMING_3D_FORMAT_NONE;
-	t->display_color_depth = COLOR_DEPTH_888;
+	switch (m->bitsPerColour) {
+		case 6: t->display_color_depth = COLOR_DEPTH_666; break;
+		case 10: t->display_color_depth = COLOR_DEPTH_101010; break;
+		case 12: t->display_color_depth = COLOR_DEPTH_121212; break;
+		default: t->display_color_depth = COLOR_DEPTH_888; break;
+	}
 	t->pixel_encoding = PIXEL_ENCODING_RGB;
 	t->scan_type = SCANNING_TYPE_NODATA;
 	t->aspect_ratio = (m->hActive * 9 == m->vActive * 16)
@@ -342,13 +381,15 @@ plane_format(uint32_t format)
 
 
 static void
-fill_plane_info(struct dc_plane_info *info, const struct r5_display_buffer *b)
+fill_plane_info(struct dc_plane_info *info, const struct r5_display_buffer *b,
+	uint32_t gbAddrConfig)
 {
 	memset(info, 0, sizeof(*info));
 	info->plane_size.surface_size.width = b->width;
 	info->plane_size.surface_size.height = b->height;
 	info->plane_size.surface_pitch = b->bytesPerRow / 4;
 	info->tiling_info.gfxversion = DcGfxVersion9;
+	fill_gfx9_layout(&info->tiling_info, gbAddrConfig);
 	info->tiling_info.gfx9.swizzle = DC_SW_LINEAR;
 	info->format = plane_format(b->format);
 	info->rotation = ROTATION_ANGLE_0;
@@ -410,7 +451,7 @@ r5_amd_commit(void *engine, const struct r5_display_output *outputs,
 		if (plane == NULL)
 			return -ENOMEM;
 		struct dc_plane_info info;
-		fill_plane_info(&info, b);
+		fill_plane_info(&info, b, dcn21_gb_addr_config(amd->device.device));
 		plane->format = info.format;
 		plane->plane_size = info.plane_size;
 		plane->tiling_info = info.tiling_info;

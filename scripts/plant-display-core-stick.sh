@@ -6,7 +6,7 @@
 # (plant-m10-stick.sh: radeon_hd, syslog time stamps, a 4 MB syslog) plus
 # the one-shot file radeon_hd_display_core_once, so the first start of the
 # stick runs Display Core and every later start is the firmware scanout
-# again. Run in WSL after the anyboot jam, before write-stick.py.
+# again, plus the marker and a 256 KiB report file, all written in place. Run in WSL after the anyboot jam, before write-stick.py.
 set -eu
 HAIKU=/home/nickr/r5os/haiku
 IMG="$HAIKU/generated.x86_64/r5-os-anyboot.iso"
@@ -18,21 +18,32 @@ bash "$ROOT/scripts/plant-m10-stick.sh"
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
-printf 'display core: one start\n' > "$STAGE/radeon_hd_display_core_once"
+# The three files exist before the start and are only written in place
+# (r5_display_core.cpp, report()): BFS loses a file created or removed just
+# before a forced power-off, but keeps synced writes into existing blocks.
+printf 'on%61s\n' '' > "$STAGE/radeon_hd_display_core_once"
+printf '0%62s\n' '' > "$STAGE/radeon_hd_display_core_marker"
+python3 -c "import sys; sys.stdout.write(' ' * 262143 + chr(10))" \
+	> "$STAGE/radeon_hd_display_core_report"
+D=myfs/home/config/settings/kernel/drivers
 "$BFS" --start-offset 6291456 "$IMG" <<EOT
-rm myfs/home/config/settings/kernel/drivers/radeon_hd_display_core_once
-rm myfs/home/config/settings/kernel/drivers/radeon_hd_display_core_marker
-rm myfs/home/config/settings/kernel/drivers/radeon_hd_display_core_report
-cp :$STAGE/radeon_hd_display_core_once myfs/home/config/settings/kernel/drivers/radeon_hd_display_core_once
+rm $D/radeon_hd_display_core_once
+rm $D/radeon_hd_display_core_marker
+rm $D/radeon_hd_display_core_report
+cp :$STAGE/radeon_hd_display_core_once $D/radeon_hd_display_core_once
+cp :$STAGE/radeon_hd_display_core_marker $D/radeon_hd_display_core_marker
+cp :$STAGE/radeon_hd_display_core_report $D/radeon_hd_display_core_report
 quit
 EOT
 got=$("$BFS" --start-offset 6291456 "$IMG" <<EOT 2>/dev/null
-cat myfs/home/config/settings/kernel/drivers/radeon_hd_display_core_once
+cat $D/radeon_hd_display_core_once
+cat $D/radeon_hd_display_core_marker
 quit
 EOT
 )
-if ! printf '%s\n' "$got" | grep -q "display core: one start"; then
-	echo "plant FAIL: radeon_hd_display_core_once is not in the image" >&2
+if ! printf '%s\n' "$got" | grep -q "on \{20\}" \
+	|| ! printf '%s\n' "$got" | grep -q "0 \{20\}"; then
+	echo "plant FAIL: the display core files are not in the image" >&2
 	exit 1
 fi
-echo "planted (display core once)"
+echo "planted (display core once, marker, report)"
