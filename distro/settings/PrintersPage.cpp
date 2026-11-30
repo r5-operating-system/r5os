@@ -307,15 +307,19 @@ PrintersPage::PrintersPage(SettingsContext* context)
 	// star as on the card's picture.
 	font_height nameHeight;
 	r5_settings_bold_font()->GetHeight(&nameHeight);
+	// As high as the capitals of the name, beside it.
 	BBitmap* star = r5_vector_icon_bitmap(kDefaultStarIcon,
-		sizeof(kDefaultStarIcon), ceilf(nameHeight.ascent + nameHeight.descent));
+		sizeof(kDefaultStarIcon), roundf(nameHeight.ascent * 1.1f));
 	BAppearanceKit::BIconView* starIcon
 		= new BAppearanceKit::BIconView("default star", star);
 	delete star;
 	BStringView* starText = new BStringView("default text",
 		B_TRANSLATE("Default"));
 	starText->SetHighUIColor(B_CONTROL_HIGHLIGHT_COLOR);
+	starText->SetFont(r5_settings_bold_font());
 	BGroupView* starGroup = new BGroupView(B_HORIZONTAL, unit * 3);
+	starIcon->SetExplicitAlignment(BAlignment(B_ALIGN_LEFT,
+		B_ALIGN_VERTICAL_CENTER));
 	starGroup->GroupLayout()->AddView(starIcon);
 	starGroup->GroupLayout()->AddView(starText);
 	fStar = starGroup;
