@@ -9,10 +9,10 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-11-30 - Printers: the print queue as on Windows, the printer's web page, the printer in Deskbar while printing (#4725)
+## 2026-11-30 - Printers: the print queue as on Windows and the printer's web page (#4725)
 
-- Problem: compared with Windows, R5 could only cancel a job; it could not pause a printer, restart a failed job or cancel all, had no link to the printer's own web page, and showed nothing while printing.
-- Change: print_server requests `R5_PSRV_PAUSE_PRINTER` (administrator; `r5:paused` on the printer folder, `Printer::HandleSpooledJob()` sends nothing while it is set), `R5_PSRV_RESTART_JOB` and `R5_PSRV_CANCEL_ALL` (the job's owner or an administrator), and `printer-more-info` asked over IPP. The Printers page: Pause printing / Resume printing (gray while locked), Cancel all above the jobs, Restart in a failed job's row (Haiku's `JobListView::RestartJob()` now through print_server), "Paused" on the card, "Printer web page" next to Details… (the printer's own page, else its address over http, as Windows). `printer_deskbar`: print_server adds it to Deskbar while there are jobs and removes it after the last; `R5_GLYPH_PRINTER` (libr5icons, added at the end) in the Default (R5) style, Haiku's printer icon in Classic; the tooltip counts the documents; a click opens the Printers page. The rest of the comparison with Windows is in #4739 to #4745.
+- Problem: compared with Windows, R5 could only cancel a job; it could not pause a printer, restart a failed job or cancel all, and had no link to the printer's own web page.
+- Change: print_server requests `R5_PSRV_PAUSE_PRINTER` (administrator; `r5:paused` on the printer folder, `Printer::HandleSpooledJob()` sends nothing while it is set), `R5_PSRV_RESTART_JOB` and `R5_PSRV_CANCEL_ALL` (the job's owner or an administrator), and `printer-more-info` asked over IPP. The Printers page: Pause printing / Resume printing (gray while locked), Cancel all above the jobs, Restart in a failed job's row (Haiku's `JobListView::RestartJob()` now through print_server), "Paused" on the card, "Printer web page" next to Details… (the printer's own page, else its address over http, as Windows). A printer in Deskbar while printing was written and taken out again before it was built (owner): #4746. The rest of the comparison with Windows is in #4739 to #4746.
 - Tested: not built yet; the next stick build is the compile check.
 - Not tested: everything of this entry.
 
