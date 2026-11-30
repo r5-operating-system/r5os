@@ -11,6 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "distro" / "zeroconf"
 AIRPRINT = ROOT / "distro" / "print" / "airprint"
 PRINT_LAUNCH = ROOT / "distro" / "print" / "launch"
+PRINT_DESKBAR = ROOT / "distro" / "print" / "deskbar"
 
 
 def replace_once(path: pathlib.Path, old: str, new: str, tag: str) -> None:
@@ -296,6 +297,29 @@ def patch_add_printer_dialog() -> None:
     )
 
 
+def patch_print_tray() -> None:
+    """printer_deskbar: the printer in Deskbar while there are print jobs.
+    print_server adds and removes it; it ships next to print_server."""
+    dest = HAIKU / "src" / "servers" / "printer_deskbar"
+    dest.mkdir(parents=True, exist_ok=True)
+    for name in ("PrinterDeskbar.cpp", "PrinterDeskbar.rdef", "Jamfile"):
+        shutil.copy2(PRINT_DESKBAR / name, dest / name)
+    print(f"copied printer_deskbar -> {dest}")
+    replace_once(
+        HAIKU / "src" / "servers" / "Jamfile",
+        "SubInclude HAIKU_TOP src servers print ;\n",
+        "SubInclude HAIKU_TOP src servers print ;\n"
+        "SubInclude HAIKU_TOP src servers printer_deskbar ;\n",
+        "printer_deskbar jam",
+    )
+    replace_once(
+        HAIKU / "build" / "jam" / "images" / "definitions" / "regular",
+        "\tprint_server\n",
+        "\tprint_server\n\tprinter_deskbar\n",
+        "printer_deskbar image",
+    )
+
+
 def main() -> int:
     if not SRC.is_dir() or not AIRPRINT.is_dir():
         raise SystemExit(f"missing {SRC} or {AIRPRINT}")
@@ -307,6 +331,7 @@ def main() -> int:
     patch_net_server()
     patch_ipp()
     patch_add_printer_dialog()
+    patch_print_tray()
     return 0
 
 

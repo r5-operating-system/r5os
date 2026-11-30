@@ -27,6 +27,7 @@
 
 #include <Autolock.h>
 #include <Catalog.h>
+#include <Deskbar.h>
 #include <Directory.h>
 #include <File.h>
 #include <Entry.h>
@@ -36,6 +37,7 @@
 #include <Path.h>
 #include <R5Admin.h>
 #include <Roster.h>
+#include <StringList.h>
 
 #include <pr_server.h>
 #include <R5PrintServer.h>
@@ -167,6 +169,8 @@ PrintServerApp::R5Start()
 
 	fR5Usb = new R5UsbPrinters;
 	fR5Usb->Start();
+
+	_R5UpdateTray();
 
 	_R5EnsureSaveAsPdf();
 }
@@ -416,6 +420,7 @@ PrintServerApp::R5AdoptSpoolFile(BMessage* message)
 		moved.Remove();
 	}
 	// "The printer I used last" is written by the person's own BPrintJob.
+	_R5UpdateTray();
 }
 
 
@@ -430,6 +435,7 @@ PrintServerApp::_R5JobDone(BMessage* message)
 
 	BString id;
 	id.SetToFormat("printer job %s %s", printer.String(), job.String());
+	_R5UpdateTray();
 
 	if (!ok) {
 		BString text(B_TRANSLATE(
@@ -487,7 +493,21 @@ PrintServerApp::_R5HandleAdmin(BMessage* request,
 			return B_OK;
 
 		case R5_PSRV_CANCEL_JOB:
-			return _R5CancelJob(request, sender, admin);
+		{
+			status_t status = _R5CancelJob(request, sender, admin);
+			_R5UpdateTray();
+			return status;
+		}
+
+		case R5_PSRV_RESTART_JOB:
+			return _R5RestartJob(request, sender, admin);
+
+		case R5_PSRV_CANCEL_ALL:
+		{
+			status_t status = _R5CancelAll(request, sender, admin, reply);
+			_R5UpdateTray();
+			return status;
+		}
 	}
 
 	// Everything below changes the printers of the whole computer.
@@ -507,6 +527,10 @@ PrintServerApp::_R5HandleAdmin(BMessage* request,
 		case R5_PSRV_RENAME_PRINTER:
 			return _R5RenamePrinter(request->GetString("name", ""),
 				request->GetString("new name", ""));
+
+		case R5_PSRV_PAUSE_PRINTER:
+			return _R5PausePrinter(request->GetString("name", ""),
+				request->GetBool("paused", true));
 
 		case R5_PSRV_SET_DRIVER:
 		{
@@ -670,4 +694,153 @@ PrintServerApp::_R5CancelJob(BMessage* request, const r5_admin_sender& sender,
 			// already at the printer; Haiku cannot stop that yet
 
 	return BEntry(path.String()).Remove();
+}
+
+
+/*!	A job file of \a printer that \a sender may change: its owner, or an
+	administrator. B_OK with the path and the job's status.
+*/
+static status_t
+own_job(const BString& printer, const BString& job,
+	const r5_admin_sender& sender, bool admin, BPath& path, BString& status)
+{
+	if (!valid_printer_name(printer) || !valid_printer_name(job))
+		return B_BAD_VALUE;
+	path.SetTo(printers_path().String(), printer.String());
+	path.Append(job.String());
+	BEntry entry(path.Path(), false);
+	if (!entry.Exists() || entry.IsSymLink())
+		return B_ENTRY_NOT_FOUND;
+	BNode node(&entry);
+	if (node.InitCheck() != B_OK)
+		return B_ENTRY_NOT_FOUND;
+	int32 owner = -1;
+	if (node.ReadAttr(R5_PSRV_SPOOL_ATTR_OWNER, B_INT32_TYPE, 0, &owner,
+			sizeof(owner)) != sizeof(owner)) {
+		uid_t fileOwner;
+		if (node.GetOwner(&fileOwner) == B_OK)
+			owner = (int32)fileOwner;
+	}
+	if (!admin && owner != (int32)sender.uid)
+		return B_PERMISSION_DENIED;
+	node.ReadAttrString(PSRV_SPOOL_ATTR_STATUS, &status);
+	return B_OK;
+}
+
+
+status_t
+PrintServerApp::_R5RestartJob(BMessage* request,
+	const r5_admin_sender& sender, bool admin)
+{
+	BPath path;
+	BString status;
+	status_t result = own_job(request->GetString("printer", ""),
+		request->GetString("job", ""), sender, admin, path, status);
+	if (result != B_OK)
+		return result;
+	if (status != PSRV_JOB_STATUS_FAILED)
+		return B_NOT_ALLOWED;
+	BNode node(path.Path());
+	BString waiting(PSRV_JOB_STATUS_WAITING);
+	result = node.WriteAttrString(PSRV_SPOOL_ATTR_STATUS, &waiting);
+	if (result < B_OK)
+		return result;
+	HandleSpooledJobs();
+	return B_OK;
+}
+
+
+status_t
+PrintServerApp::_R5CancelAll(BMessage* request,
+	const r5_admin_sender& sender, bool admin, BMessage* reply)
+{
+	BString printer = request->GetString("printer", "");
+	if (!valid_printer_name(printer) || !printer_exists(printer.String()))
+		return B_BAD_VALUE;
+	BDirectory folder(BPath(printers_path().String(), printer.String())
+		.Path());
+	BStringList jobs;
+	BEntry entry;
+	while (folder.GetNextEntry(&entry) == B_OK) {
+		char name[B_FILE_NAME_LENGTH];
+		if (entry.GetName(name) == B_OK)
+			jobs.Add(name);
+	}
+	int32 cancelled = 0;
+	for (int32 i = 0; i < jobs.CountStrings(); i++) {
+		BPath path;
+		BString status;
+		if (own_job(printer, jobs.StringAt(i), sender, admin, path, status)
+				!= B_OK
+			|| status == PSRV_JOB_STATUS_PROCESSING) {
+			continue;
+				// not theirs, or already at the printer
+		}
+		if (BEntry(path.Path()).Remove() == B_OK)
+			cancelled++;
+	}
+	reply->AddInt32("cancelled", cancelled);
+	return B_OK;
+}
+
+
+status_t
+PrintServerApp::_R5PausePrinter(const BString& name, bool paused)
+{
+	if (!valid_printer_name(name) || !printer_exists(name.String()))
+		return B_BAD_VALUE;
+	BNode folder(BPath(printers_path().String(), name.String()).Path());
+	status_t status = folder.InitCheck();
+	if (status != B_OK)
+		return status;
+	if (paused) {
+		int32 value = 1;
+		ssize_t written = folder.WriteAttr(R5_PSRV_PRINTER_ATTR_PAUSED,
+			B_INT32_TYPE, 0, &value, sizeof(value));
+		return written == sizeof(value) ? B_OK
+			: (written < 0 ? (status_t)written : B_ERROR);
+	}
+	folder.RemoveAttr(R5_PSRV_PRINTER_ATTR_PAUSED);
+	HandleSpooledJobs();
+	return B_OK;
+}
+
+
+/*!	The printer in Deskbar while there are print jobs (printer_deskbar), as
+	Windows shows its printer in the notification area. Deskbar loads that
+	small add-on, never print_server.
+*/
+void
+PrintServerApp::_R5UpdateTray()
+{
+	static const char* kTrayItem = "R5PrintingItem";
+	BDeskbar deskbar;
+	if (!deskbar.IsRunning())
+		return;
+
+	bool jobs = false;
+	BDirectory printers(printers_path().String());
+	BEntry printer;
+	while (!jobs && printers.GetNextEntry(&printer) == B_OK) {
+		BDirectory folder(&printer);
+		BEntry job;
+		while (!jobs && folder.GetNextEntry(&job) == B_OK) {
+			BNode node(&job);
+			char type[B_MIME_TYPE_LENGTH];
+			jobs = BNodeInfo(&node).GetType(type) == B_OK
+				&& strcmp(type, PSRV_SPOOL_FILETYPE) == 0;
+		}
+	}
+
+	bool shown = deskbar.HasItem(kTrayItem);
+	if (jobs && !shown) {
+		BPath path;
+		entry_ref ref;
+		if (find_directory(B_SYSTEM_SERVERS_DIRECTORY, &path) == B_OK
+			&& path.Append("printer_deskbar") == B_OK
+			&& get_ref_for_path(path.Path(), &ref) == B_OK) {
+			deskbar.AddItem(&ref);
+		}
+	} else if (!jobs && shown)
+		deskbar.RemoveItem(kTrayItem);
 }

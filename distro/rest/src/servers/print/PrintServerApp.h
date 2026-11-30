@@ -129,6 +129,15 @@ private:
 			status_t			_R5CancelJob(BMessage* request,
 									const r5_admin_sender& sender,
 									bool admin);
+			status_t			_R5RestartJob(BMessage* request,
+									const r5_admin_sender& sender,
+									bool admin);
+			status_t			_R5CancelAll(BMessage* request,
+									const r5_admin_sender& sender,
+									bool admin, BMessage* reply);
+			status_t			_R5PausePrinter(const BString& name,
+									bool paused);
+			void				_R5UpdateTray();
 
 // SPDX-SnippetEnd
 		// "Classic" BeOS R5 support, see PrintServerApp.R5.cpp

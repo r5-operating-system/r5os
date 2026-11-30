@@ -69,4 +69,18 @@
 // When the status was read last (bigtime_t, real time in microseconds).
 #define R5_PSRV_PRINTER_ATTR_CHECKED	"r5:checked"
 
+// Added 30 Nov 2026: the print queue, as Windows' (issue #4725).
+
+// "name", bool "paused". Administrator. A paused printer keeps its jobs and
+// sends none to the printer until it is resumed.
+#define R5_PSRV_PAUSE_PRINTER		'r5pP'
+// "printer", "job": a failed job is tried again. The sender's own job, or
+// any job for an administrator.
+#define R5_PSRV_RESTART_JOB			'r5pT'
+// "printer": every waiting job the sender may cancel (its own, or all for
+// an administrator). Reply: int32 "cancelled".
+#define R5_PSRV_CANCEL_ALL			'r5pK'
+// On a printer folder while it is paused (int32 1).
+#define R5_PSRV_PRINTER_ATTR_PAUSED	"r5:paused"
+
 #endif	// _R5_PRINT_SERVER_H

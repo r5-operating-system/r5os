@@ -156,3 +156,19 @@ under a low mark of 15 % is noted once.
 - A job already at the printer cannot be cancelled from R5.
 - A USB printer that has only an output endpoint is still not seen by the
   USB transport (a Haiku limit, unchanged).
+
+## Print queue and Deskbar
+
+As Windows' print queue (30 Nov 2026): an administrator pauses and resumes a
+printer (`R5_PSRV_PAUSE_PRINTER`; the folder gets `r5:paused` and
+`Printer::HandleSpooledJob()` sends nothing while it is there); a person
+restarts their own failed job (`R5_PSRV_RESTART_JOB`) and cancels all their
+own waiting jobs at once (`R5_PSRV_CANCEL_ALL`), an administrator anyone's.
+print_server asks a printer for `printer-more-info`, its own web page.
+
+While there are print jobs, print_server puts `printer_deskbar` in Deskbar
+(`BDeskbar::AddItem()`, item `R5PrintingItem`) and takes it out when the
+last job is gone. Deskbar loads that small add-on, never print_server. It
+draws `R5_GLYPH_PRINTER` in the Default (R5) Deskbar style and Haiku's
+printer icon in Classic (Haiku), tells how many documents wait, and opens
+the Printers page in Settings when it is clicked.

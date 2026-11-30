@@ -13,6 +13,12 @@
  */
 #include "Printer.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <R5PrintServer.h>
+// SPDX-SnippetEnd
+
 #include "BeUtils.h"
 #include "pr_server.h"
 #include "PrintAddOnServer.h"
@@ -289,6 +295,17 @@ void
 Printer::HandleSpooledJob()
 {
 	BAutolock lock(gLock);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// R5: a paused printer keeps its jobs (R5_PSRV_PAUSE_PRINTER).
+	int32 paused = 0;
+	if (SpoolDir() != NULL
+		&& SpoolDir()->ReadAttr(R5_PSRV_PRINTER_ATTR_PAUSED, B_INT32_TYPE, 0,
+			&paused, sizeof(paused)) == sizeof(paused) && paused != 0) {
+		return;
+	}
+// SPDX-SnippetEnd
 	if (lock.IsLocked()
 		&& (!fSinglePrintThread || fProcessing == 0) && FindSpooledJob()) {
 		StartPrintThread();

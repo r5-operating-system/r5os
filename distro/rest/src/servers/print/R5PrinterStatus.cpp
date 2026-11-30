@@ -53,6 +53,7 @@ static const char* kRequested[] = {
 	"printer-make-and-model",
 	"printer-info",
 	"printer-location",
+	"printer-more-info",
 	"printer-icons",
 	"marker-names",
 	"marker-colors",

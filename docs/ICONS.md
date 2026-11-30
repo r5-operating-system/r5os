@@ -138,10 +138,11 @@ Haiku's icon set has no power symbol, no circular arrow, no clock face for a sma
 | `R5_GLYPH_MASK` | 30 | A domino mask (a private window) |
 | `R5_GLYPH_PLUS` | 31 | A plus |
 | `R5_GLYPH_HOME` | 32 | A house |
+| `R5_GLYPH_PRINTER` | 33 | A printer with a sheet going in and one coming out, the tray line weight (added 30 Nov 2026, issue #4725: printer_deskbar while there are print jobs) |
 
 The numbers are part of the contract, the same as `r5_icon`. A new glyph is added at the end of `enum r5_glyph`, with a row in this table.
 
-The tray glyphs (Bluetooth, Wi-Fi, Volume, Network, AirPlay, Mail) are drawn with a line of 1.6 on the 24 grid, one weight for the Deskbar tray; the other glyphs with 2 to 2.2 (23 Nov 2026).
+The tray glyphs (Bluetooth, Wi-Fi, Volume, Network, AirPlay, Mail, Printer) are drawn with a line of 1.6 on the 24 grid, one weight for the Deskbar tray; the other glyphs with 2 to 2.2 (23 Nov 2026).
 
 - `r5_glyph_draw(view, which, frame, color)` draws into a view. The view's state is the same afterwards.
 - `r5_glyph_bitmap(which, side, color)` returns a new `B_RGBA32` bitmap with the glyph on a transparent background. The caller deletes it.
