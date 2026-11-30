@@ -6,13 +6,17 @@
 
 #include "PrintersWindows.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
+#include <AccentButton.h>
 #include <Alert.h>
+#include <Box.h>
 #include <Button.h>
+#include <Control.h>
 #include <Catalog.h>
 #include <Directory.h>
 #include <Entry.h>
@@ -26,6 +30,8 @@
 #include <PrintJob.h>
 #include <SpaceLayoutItem.h>
 #include <R5Admin.h>
+#include <R5IconView.h>
+#include <R5Icons.h>
 #include <ScrollView.h>
 #include <SeparatorView.h>
 #include <StringView.h>
@@ -36,6 +42,7 @@
 #include <R5PrintServer.h>
 #include <r5_mdns.h>
 
+#include "NetworkPage.h"
 #include "PrintersPage.h"
 #include "SettingsFont.h"
 
@@ -133,6 +140,124 @@ driver_for_languages(const BString& languages, const BStringList& drivers)
 }
 
 
+//	#pragma mark - small views
+
+
+/*!	The busy circle before "Looking on this network and on USB…". */
+class SearchSpinner : public BView {
+public:
+	SearchSpinner()
+		:
+		BView("spinner", B_WILL_DRAW | B_PULSE_NEEDED),
+		fAngle(0)
+	{
+		SetViewColor(B_TRANSPARENT_COLOR);
+	}
+
+	virtual BSize MinSize()
+	{
+		float side = ceilf(be_plain_font->Size() * 0.95f);
+		return BSize(side, side);
+	}
+
+	virtual BSize MaxSize() { return MinSize(); }
+
+	virtual void Pulse()
+	{
+		fAngle = (fAngle + 30) % 360;
+		Invalidate();
+	}
+
+	virtual void Draw(BRect)
+	{
+		if (Parent() != NULL) {
+			SetLowColor(Parent()->ViewColor());
+			FillRect(Bounds(), B_SOLID_LOW);
+		}
+		BRect circle = Bounds().InsetByCopy(1.5f, 1.5f);
+		SetPenSize(2);
+		SetHighUIColor(B_CONTROL_HIGHLIGHT_COLOR);
+		StrokeArc(circle, fAngle, 270);
+		SetPenSize(1);
+	}
+
+private:
+	int32	fAngle;
+};
+
+
+/*!	"▸ Add by address or choose a driver…": a drawn triangle (the fonts
+	have no U+25B8) and the bold label; a click folds the part open.
+*/
+class FoldButton : public BControl {
+public:
+	FoldButton(const char* label, BMessage* message)
+		:
+		BControl("fold", label, message, B_WILL_DRAW | B_NAVIGABLE)
+	{
+		SetFont(r5_settings_bold_font());
+	}
+
+	virtual BSize MinSize()
+	{
+		font_height height;
+		GetFontHeight(&height);
+		return BSize(StringWidth(Label()) + be_plain_font->Size() * 1.6f,
+			ceilf((height.ascent + height.descent) * 1.4f));
+	}
+
+	virtual BSize MaxSize() { return MinSize(); }
+	virtual BSize PreferredSize() { return MinSize(); }
+
+	virtual void Draw(BRect)
+	{
+		if (Parent() != NULL) {
+			SetLowColor(Parent()->ViewColor());
+			FillRect(Bounds(), B_SOLID_LOW);
+		}
+		font_height height;
+		GetFontHeight(&height);
+		float unit = be_plain_font->Size();
+		float y = (Bounds().Height() + height.ascent - height.descent) / 2;
+		float middle = y - height.ascent * 0.35f;
+		float size = unit * 0.35f;
+		SetHighUIColor(B_PANEL_TEXT_COLOR);
+		if (Value() == B_CONTROL_ON) {
+			BPoint points[3] = { BPoint(0, middle - size * 0.6f),
+				BPoint(size * 1.6f, middle - size * 0.6f),
+				BPoint(size * 0.8f, middle + size * 0.8f) };
+			FillPolygon(points, 3);
+		} else {
+			BPoint points[3] = { BPoint(size * 0.3f, middle - size),
+				BPoint(size * 0.3f, middle + size),
+				BPoint(size * 1.5f, middle) };
+			FillPolygon(points, 3);
+		}
+		DrawString(Label(), BPoint(unit * 1.2f, y));
+		if (IsFocus()) {
+			SetHighUIColor(B_KEYBOARD_NAVIGATION_COLOR);
+			StrokeLine(BPoint(unit * 1.2f, y + 2),
+				BPoint(unit * 1.2f + StringWidth(Label()), y + 2));
+		}
+	}
+
+	virtual void MouseDown(BPoint)
+	{
+		SetValue(Value() == B_CONTROL_ON ? B_CONTROL_OFF : B_CONTROL_ON);
+		Invoke();
+	}
+
+	virtual void KeyDown(const char* bytes, int32 numBytes)
+	{
+		if (numBytes == 1 && (bytes[0] == B_SPACE || bytes[0] == B_ENTER)) {
+			MouseDown(B_ORIGIN);
+			return;
+		}
+		BControl::KeyDown(bytes, numBytes);
+	}
+};
+
+
 //	#pragma mark - AddPrinterWindow
 
 
@@ -140,7 +265,7 @@ AddPrinterWindow::AddPrinterWindow(BWindow* parent, BMessenger page,
 	BObjectList<PrinterInfo, true>* printers, bool admin,
 	const char* transport, const char* port)
 	:
-	BWindow(BRect(0, 0, 560, 360), B_TRANSLATE("Add a printer"),
+	BWindow(BRect(0, 0, 600, 380), B_TRANSLATE("Add a printer"),
 		B_TITLED_WINDOW, B_NOT_ZOOMABLE | B_AUTO_UPDATE_SIZE_LIMITS
 			| B_ASYNCHRONOUS_CONTROLS | B_CLOSE_ON_ESCAPE),
 	fPage(page),
@@ -168,18 +293,20 @@ AddPrinterWindow::AddPrinterWindow(BWindow* parent, BMessenger page,
 	heading->SetFont(&headingFont);
 	fSearching = new BStringView("searching",
 		B_TRANSLATE("Looking on this network and on USB…"));
+	fSearching->SetHighColor(tint_color(ui_color(B_PANEL_TEXT_COLOR),
+		B_LIGHTEN_1_TINT));
+	SetPulseRate(100000);
 	fList = new BGroupView("found", B_VERTICAL, 0);
 	fList->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 	BScrollView* scroll = new BScrollView("found scroll", fList, 0, false,
 		true, B_FANCY_BORDER);
-	scroll->SetExplicitMinSize(BSize(unit * 480, unit * 150));
+	scroll->SetExplicitMinSize(BSize(unit * 560, unit * 170));
+	scroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
 	fLockLine = new BStringView("lock line", B_TRANSLATE("An administrator "
 		"adds printers for everyone. Open the lock to add one."));
 
-	fFold = new BButton("fold",
-		B_TRANSLATE("▸ Add by address or choose a driver…"),
+	fFold = new FoldButton(B_TRANSLATE("Add by address or choose a driver…"),
 		new BMessage(kMsgFold));
-	fFold->SetFlat(true);
 	fAddress = new BTextControl("address", B_TRANSLATE("Address"), "",
 		NULL);
 	fAddress->TextView()->SetText("");
@@ -197,8 +324,14 @@ AddPrinterWindow::AddPrinterWindow(BWindow* parent, BMessenger page,
 	fName = new BTextControl("name", B_TRANSLATE("Name"), "", NULL);
 	fHandAdd = new BButton("add by hand", B_TRANSLATE("Add"),
 		new BMessage(kMsgAddByHand));
-	fByHand = new BGroupView("by hand", B_VERTICAL, unit * 6);
-	BLayoutBuilder::Group<>(fByHand)
+	BGroupView* byHandGroup = new BGroupView("by hand group", B_VERTICAL,
+		unit * 6);
+	byHandGroup->SetViewColor(network_box_fill());
+	FilledBox* byHandBox = new FilledBox("by hand");
+	byHandBox->AddChild(byHandGroup);
+	fByHand = byHandBox;
+	BLayoutBuilder::Group<>(byHandGroup)
+		.SetInsets(unit * 12, unit * 8, unit * 12, unit * 10)
 		.AddGrid(unit * 8, unit * 6)
 			.Add(fAddress->CreateLabelLayoutItem(), 0, 0)
 			.Add(fAddress->CreateTextViewLayoutItem(), 1, 0)
@@ -219,7 +352,11 @@ AddPrinterWindow::AddPrinterWindow(BWindow* parent, BMessenger page,
 	BLayoutBuilder::Group<>(this, B_VERTICAL, unit * 8)
 		.SetInsets(unit * 14)
 		.Add(heading)
-		.Add(fSearching)
+		.AddGroup(B_HORIZONTAL, unit * 6)
+			.Add(new SearchSpinner())
+			.Add(fSearching)
+			.AddGlue()
+			.End()
 		.Add(scroll)
 		.Add(fLockLine)
 		.Add(fFold)
@@ -377,12 +514,17 @@ AddPrinterWindow::_Rebuild()
 
 		BMessage* addMessage = new BMessage(kMsgAddFound);
 		addMessage->AddInt32("index", i);
-		BButton* add = new BButton(NULL, printer->added ? B_TRANSLATE("Added")
-			: B_TRANSLATE("Add"), addMessage);
+		BButton* add;
+		if (printer->added)
+			add = new BButton(NULL, B_TRANSLATE("Added"), addMessage);
+		else
+			add = new BAppearanceKit::BAccentButton(NULL, B_TRANSLATE("Add"),
+				addMessage);
 		add->SetEnabled(fAdmin && !printer->added
 			&& printer->driver.Length() > 0);
 
 		BGroupView* text = new BGroupView(B_VERTICAL, 0);
+		text->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 		BLayoutBuilder::Group<>(text)
 			.Add(name)
 			.Add(detail);
@@ -409,8 +551,14 @@ AddPrinterWindow::_Rebuild()
 
 		BGroupView* row = new BGroupView(B_HORIZONTAL, unit * 10);
 		row->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+		BBitmap* icon = r5_mime_icon_bitmap(PSRV_PRINTER_FILETYPE,
+			ceilf(be_plain_font->Size() * 2.5f));
+		BAppearanceKit::BIconView* picture
+			= new BAppearanceKit::BIconView("picture", icon);
+		delete icon;
 		BLayoutBuilder::Group<>(row)
 			.SetInsets(unit * 10, unit * 6, unit * 10, unit * 6)
+			.Add(picture)
 			.Add(text)
 			.AddGlue()
 			.Add(add);
@@ -541,10 +689,6 @@ AddPrinterWindow::MessageReceived(BMessage* message)
 						drivers);
 				fFound.AddItem(printer);
 			}
-			fSearching->SetText(fFound.CountItems() > 0
-				? B_TRANSLATE("Looking on this network and on USB…")
-				: B_TRANSLATE("Looking on this network and on USB… "
-					"Turn the printer on to find it."));
 			_Rebuild();
 			return;
 		}
@@ -567,15 +711,11 @@ AddPrinterWindow::MessageReceived(BMessage* message)
 		}
 
 		case kMsgFold:
-			if (fByHand->IsHidden()) {
-				fByHand->Show();
-				fFold->SetLabel(
-					B_TRANSLATE("▾ Add by address or choose a driver…"));
-			} else {
+			if (fFold->Value() == B_CONTROL_ON) {
+				if (fByHand->IsHidden())
+					fByHand->Show();
+			} else if (!fByHand->IsHidden())
 				fByHand->Hide();
-				fFold->SetLabel(
-					B_TRANSLATE("▸ Add by address or choose a driver…"));
-			}
 			return;
 
 		case kMsgAddByHand:

@@ -111,10 +111,10 @@ private:
 			bool				fHaveRevert;
 
 			PrinterCards*		fCards;
-			BStringView*		fLockLine;
+			BView*				fLockLine;
 			BView*				fDetails;
 			BStringView*		fName;
-			BStringView*		fStar;
+			BView*				fStar;
 			BStringView*		fModel;
 			BButton*			fDetailsButton;
 			InkView*			fInk;

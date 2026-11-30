@@ -6,6 +6,7 @@
 
 #include "PrintersPage.h"
 
+#include <math.h>
 #include <pwd.h>
 #include <stdio.h>
 #include <string.h>
@@ -103,6 +104,148 @@ parse_color(const char* text, rgb_color fallback)
 		return make_color(r, g, b);
 	return fallback;
 }
+
+
+/*!	A five-pointed star, filled: Manrope and Noto Sans have no U+2605. */
+static void
+fill_star(BView* view, BPoint center, float radius)
+{
+	BPoint points[10];
+	for (int i = 0; i < 10; i++) {
+		float r = i % 2 == 0 ? radius : radius * 0.45f;
+		float angle = M_PI / 2 + i * M_PI / 5;
+		points[i] = BPoint(center.x + r * cosf(angle),
+			center.y - r * sinf(angle));
+	}
+	view->FillPolygon(points, 10);
+}
+
+
+/*!	"★ Default" in the accent colour, from \a where (left, baseline), in
+	the view's current font. Returns the width.
+*/
+static float
+draw_default_mark(BView* view, BPoint where)
+{
+	font_height height;
+	view->GetFontHeight(&height);
+	float radius = height.ascent * 0.48f;
+	view->SetHighUIColor(B_CONTROL_HIGHLIGHT_COLOR);
+	fill_star(view, BPoint(where.x + radius, where.y - height.ascent * 0.42f),
+		radius);
+	const char* text = B_TRANSLATE("Default");
+	view->DrawString(text, BPoint(where.x + radius * 2.6f, where.y));
+	return radius * 2.6f + view->StringWidth(text);
+}
+
+
+/*!	The "★ Default" next to the chosen printer's name. */
+class DefaultMark : public BView {
+public:
+	DefaultMark()
+		:
+		BView("default mark", B_WILL_DRAW)
+	{
+		SetViewColor(B_TRANSPARENT_COLOR);
+		BFont font(r5_settings_bold_font());
+		font.SetSize(be_plain_font->Size() * 0.9f);
+		SetFont(&font);
+	}
+
+	virtual BSize MinSize()
+	{
+		font_height height;
+		GetFontHeight(&height);
+		return BSize(height.ascent * 1.3f + StringWidth(B_TRANSLATE("Default"))
+			+ 2, ceilf(height.ascent + height.descent) + 1);
+	}
+
+	virtual BSize MaxSize() { return MinSize(); }
+	virtual BSize PreferredSize() { return MinSize(); }
+
+	virtual void Draw(BRect)
+	{
+		if (Parent() != NULL) {
+			SetLowColor(Parent()->ViewColor());
+			FillRect(Bounds(), B_SOLID_LOW);
+		}
+		font_height height;
+		GetFontHeight(&height);
+		draw_default_mark(this, BPoint(0, ceilf(height.ascent)));
+	}
+};
+
+
+/*!	The line under the cards while the lock is closed: a light rounded box
+	with the closed lock (design: page-locked).
+*/
+class LockLine : public BView {
+public:
+	LockLine(const char* text)
+		:
+		BView("lock line", B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE),
+		fText(text),
+		fIcon(r5_icon_bitmap(R5_ICON_LOCKED, be_plain_font->Size() * 1.2f))
+	{
+		SetViewColor(B_TRANSPARENT_COLOR);
+		BFont font(be_plain_font);
+		font.SetSize(be_plain_font->Size() * 0.95f);
+		SetFont(&font);
+	}
+
+	virtual ~LockLine()
+	{
+		delete fIcon;
+	}
+
+	virtual BSize MinSize()
+	{
+		font_height height;
+		GetFontHeight(&height);
+		return BSize(0, ceilf((height.ascent + height.descent) * 1.9f));
+	}
+
+	virtual BSize MaxSize()
+	{
+		return BSize(B_SIZE_UNLIMITED, MinSize().height);
+	}
+
+	virtual void Draw(BRect)
+	{
+		if (Parent() != NULL) {
+			SetLowColor(Parent()->ViewColor());
+			FillRect(Bounds(), B_SOLID_LOW);
+		}
+		rgb_color base = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
+		rgb_color accent = ui_color(B_CONTROL_HIGHLIGHT_COLOR);
+		BRect frame = Bounds().InsetByCopy(0.5f, 0.5f);
+		float radius = be_plain_font->Size() * 0.5f;
+		SetHighColor(mix_color(base, accent, 18));
+		FillRoundRect(frame, radius, radius);
+		SetHighColor(tint_color(base, B_DARKEN_2_TINT));
+		StrokeRoundRect(frame, radius, radius);
+
+		float x = be_plain_font->Size() * 0.8f;
+		if (fIcon != NULL) {
+			SetDrawingMode(B_OP_ALPHA);
+			DrawBitmap(fIcon, BPoint(x, (frame.Height()
+				- fIcon->Bounds().Height()) / 2));
+			SetDrawingMode(B_OP_COPY);
+			x += fIcon->Bounds().Width() + be_plain_font->Size() * 0.6f;
+		}
+		font_height height;
+		GetFontHeight(&height);
+		SetHighUIColor(B_PANEL_TEXT_COLOR);
+		BString text(fText);
+		TruncateString(&text, B_TRUNCATE_END, frame.right - x - 4);
+		DrawString(text.String(), BPoint(x, (frame.Height() + height.ascent
+			- height.descent) / 2));
+	}
+
+private:
+	BString		fText;
+	BBitmap*	fIcon;
+};
 
 
 //	#pragma mark - PrinterInfo
@@ -343,7 +486,7 @@ public:
 private:
 	float _Unit() const { return be_plain_font->Size(); }
 	float _CardWidth() const { return ceilf(_Unit() * 15); }
-	float _CardHeight() const { return ceilf(_Unit() * 5.6f); }
+	float _CardHeight() const { return ceilf(_Unit() * 6.0f); }
 	float _Gap() const { return ceilf(_Unit() * 0.7f); }
 
 	BRect _CardFrame(int32 index) const
@@ -404,38 +547,49 @@ private:
 			StrokeRoundRect(frame, radius, radius);
 		}
 
-		float pad = _Unit() * 0.7f;
-		float side = _Unit() * 2.6f;
+		float pad = _Unit() * 0.8f;
+		float side = _Unit() * 2.4f;
 		BRect pictureFrame(frame.left + pad, frame.top + pad,
 			frame.left + pad + side - 1, frame.top + pad + side - 1);
-		if (info->picture != NULL)
+		if (info->picture != NULL) {
+			SetDrawingMode(B_OP_ALPHA);
 			DrawBitmap(info->picture, info->picture->Bounds(), pictureFrame);
+		}
 
 		font_height plain;
 		be_plain_font->GetHeight(&plain);
-		float lineHeight = ceilf(plain.ascent + plain.descent + plain.leading);
 		float textLeft = pictureFrame.right + pad * 0.8f;
 		float textRight = frame.right - pad;
 
+		// The name, and "★ Default" under it.
 		BFont bold(r5_settings_bold_font());
 		SetFont(&bold);
 		SetHighColor(text);
 		BString name(info->name);
 		bold.TruncateString(&name, B_TRUNCATE_END, textRight - textLeft);
-		float y = pictureFrame.top + plain.ascent;
-		DrawString(name.String(), BPoint(textLeft, y));
-
-		BFont small(be_plain_font);
-		small.SetSize(be_plain_font->Size() * 0.85f);
-		SetFont(&small);
+		float nameY = pictureFrame.top + plain.ascent;
+		if (!info->isDefault)
+			nameY = pictureFrame.top + (side + plain.ascent - plain.descent) / 2;
+		DrawString(name.String(), BPoint(textLeft, nameY));
 		if (info->isDefault) {
-			SetHighColor(accent);
-			DrawString(B_TRANSLATE("★ Default"),
-				BPoint(textLeft, y + lineHeight * 0.95f));
+			BFont mark(r5_settings_bold_font());
+			mark.SetSize(be_plain_font->Size() * 0.8f);
+			SetFont(&mark);
+			draw_default_mark(this, BPoint(textLeft,
+				nameY + ceilf(plain.ascent + plain.descent) * 0.95f));
 		}
 
-		// One status line, cut with "…" so every card keeps its height.
-		float statusY = pictureFrame.bottom + lineHeight * 0.9f;
+		// The ink at the bottom, the status line just above it, on one
+		// line, cut with "…" so every card keeps its height.
+		float barHeight = ceilf(_Unit() * 0.45f);
+		BRect bars(frame.left + pad, frame.bottom - pad - barHeight,
+			frame.right - pad, frame.bottom - pad);
+		BFont small(be_plain_font);
+		small.SetSize(be_plain_font->Size() * 0.9f);
+		SetFont(&small);
+		font_height smallHeight;
+		small.GetHeight(&smallHeight);
+		float statusY = bars.top - smallHeight.descent - _Unit() * 0.35f;
 		rgb_color dot;
 		switch (info->StatusLevel()) {
 			case 0: dot = make_color(22, 163, 74); break;
@@ -443,23 +597,23 @@ private:
 			case 2: dot = make_color(220, 38, 38); break;
 			default: dot = make_color(148, 163, 184); break;
 		}
-		float dotSize = _Unit() * 0.55f;
+		float dotSize = ceilf(_Unit() * 0.55f);
 		SetHighColor(dot);
-		FillEllipse(BRect(frame.left + pad, statusY - dotSize,
-			frame.left + pad + dotSize, statusY));
+		FillEllipse(BRect(frame.left + pad,
+			statusY - smallHeight.ascent * 0.5f - dotSize / 2,
+			frame.left + pad + dotSize,
+			statusY - smallHeight.ascent * 0.5f + dotSize / 2));
 		BString status(info->StatusText());
 		BString connection(info->Connection());
 		if (connection.Length() > 0)
 			status << " · " << connection;
+		float statusLeft = frame.left + pad + dotSize + _Unit() * 0.4f;
 		small.TruncateString(&status, B_TRUNCATE_END,
-			frame.right - pad - (frame.left + pad + dotSize * 1.8f));
-		SetHighColor(mix_color(text, base, 80));
-		DrawString(status.String(),
-			BPoint(frame.left + pad + dotSize * 1.8f, statusY));
+			frame.right - pad - statusLeft);
+		SetHighColor(mix_color(text, base, 70));
+		DrawString(status.String(), BPoint(statusLeft, statusY));
 
-		// Ink: one small bar per colour the printer reports.
-		_DrawInkBars(BRect(frame.left + pad, frame.bottom - pad - _Unit() * 0.5f,
-			frame.right - pad, frame.bottom - pad), info->ipp);
+		_DrawInkBars(bars, info->ipp);
 		SetFont(be_plain_font);
 	}
 
@@ -641,15 +795,14 @@ PrintersPage::PrintersPage(SettingsContext* context)
 		B_FANCY_BORDER, fCards);
 	cardsBox->SetLabel((BView*)NULL);
 
-	fLockLine = new BStringView("lock line", B_TRANSLATE(
+	fLockLine = new LockLine(B_TRANSLATE(
 		"Only an administrator can add or remove printers. You can choose "
 		"your own default and manage your own print jobs."));
 
 	// The chosen printer.
 	fName = new BStringView("printer name", "");
 	fName->SetFont(r5_settings_bold_font());
-	fStar = new BStringView("printer star", B_TRANSLATE("★ Default"));
-	fStar->SetHighUIColor(B_CONTROL_HIGHLIGHT_COLOR);
+	fStar = new DefaultMark();
 	fModel = new BStringView("printer model", "");
 	fModel->SetHighColor(network_quiet_color(130));
 	fDetailsButton = new BButton("details", B_TRANSLATE("Details…"),
@@ -671,6 +824,7 @@ PrintersPage::PrintersPage(SettingsContext* context)
 	FilledBox* details = new FilledBox("printer box");
 	fDetails = details;
 	BGroupView* detailsGroup = new BGroupView(B_VERTICAL, unit * 7);
+	detailsGroup->SetViewColor(network_box_fill());
 	BLayoutBuilder::Group<>(detailsGroup)
 		.SetInsets(unit * 12, unit * 8, unit * 12, unit * 10)
 		.AddGroup(B_HORIZONTAL, unit * 8)
@@ -690,8 +844,6 @@ PrintersPage::PrintersPage(SettingsContext* context)
 			.AddGlue()
 			.End();
 	details->AddChild(detailsGroup);
-	details->SetLayout(new BGroupLayout(B_VERTICAL));
-	details->GetLayout()->AddView(detailsGroup);
 
 	// Default printer, on one line.
 	BStringView* defaultTitle = new BStringView("default title",
@@ -705,6 +857,7 @@ PrintersPage::PrintersPage(SettingsContext* context)
 	fDefaultField = new BMenuField("fixed printer", NULL, fDefaultMenu);
 	FilledBox* defaultBox = new FilledBox("default box");
 	BGroupView* defaultGroup = new BGroupView(B_HORIZONTAL, unit * 14);
+	defaultGroup->SetViewColor(network_box_fill());
 	BLayoutBuilder::Group<>(defaultGroup)
 		.SetInsets(unit * 12, unit * 6, unit * 12, unit * 6)
 		.Add(defaultTitle)
@@ -714,8 +867,7 @@ PrintersPage::PrintersPage(SettingsContext* context)
 			.End()
 		.Add(fLastUsed)
 		.AddGlue();
-	defaultBox->SetLayout(new BGroupLayout(B_VERTICAL));
-	defaultBox->GetLayout()->AddView(defaultGroup);
+	defaultBox->AddChild(defaultGroup);
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, unit * 8)
 		.Add(cardsBox)
@@ -1068,7 +1220,8 @@ PrintersPage::_UpdateDefaultRow()
 		message->AddString("printer", info->name);
 		BMenuItem* item = new BMenuItem(info->name.String(), message);
 		item->SetTarget(this);
-		item->SetMarked(info->name == fFixed);
+		item->SetMarked(info->name == (fFixed.Length() > 0 ? fFixed
+			: fEffective));
 		fDefaultMenu->AddItem(item);
 	}
 	bool lastUsed = fMode == R5_PSRV_DEFAULT_LAST_USED;

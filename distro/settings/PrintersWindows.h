@@ -17,6 +17,8 @@
 
 
 class BButton;
+class BControl;
+class BView;
 class BCheckBox;
 class BGroupView;
 class BMenuField;
@@ -76,8 +78,8 @@ private:
 			BGroupView*			fList;
 			BStringView*		fSearching;
 			BStringView*		fLockLine;
-			BButton*			fFold;
-			BGroupView*			fByHand;
+			BControl*			fFold;
+			BView*				fByHand;
 			BTextControl*		fAddress;
 			BPopUpMenu*			fDriverMenu;
 			BTextControl*		fName;
