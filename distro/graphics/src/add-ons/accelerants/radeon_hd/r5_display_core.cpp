@@ -552,6 +552,22 @@ outputs_after_boot(const r5_display_output* shown, uint32 count,
 		sHaveMain = true;
 	}
 
+	// The main screen's monitor is the one Display Core read, not the
+	// firmware's VESA EDID (which may be another screen's): app_server and
+	// the Display page remember a screen by its key from this EDID
+	// (r5_monitor_key.h), for its place and for the main screen choice.
+	for (uint32 j = 0; j < sBootConnectorCount && sHaveMain; j++) {
+		const r5_display_connector_info& connector = sBootConnectors[j];
+		if (connector.index != sMain.connector || connector.edidSize < 128
+			|| gDisplay[0] == NULL)
+			continue;
+		edid_decode(&gDisplay[0]->edidData, (const edid1_raw*)connector.edid);
+		info.has_edid = true;
+		report("main screen EDID from connector %" B_PRIu32 ": %.3s %04x",
+			connector.index, gDisplay[0]->edidData.vendor.manufacturer,
+			(unsigned)gDisplay[0]->edidData.vendor.prod_id);
+	}
+
 	for (uint32 j = 0; j < sBootConnectorCount; j++) {
 		const r5_display_connector_info& connector = sBootConnectors[j];
 		if ((sHaveMain && connector.index == sMain.connector)

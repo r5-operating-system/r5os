@@ -64,6 +64,8 @@ HWInterface::HWInterface()
 	fR5OutputCount(0),
 	fR5DesktopWidth(0),
 	fR5DesktopHeight(0),
+	fR5MainLeft(0),
+	fR5MainTop(0),
 // SPDX-SnippetEnd
 	fListeners(20)
 {
@@ -680,7 +682,8 @@ HWInterface::_CopyToFront(uint8* src, uint32 srcBPR, int32 x, int32 y,
 	}
 	// More than one screen: x and y are desktop coordinates. Each front
 	// buffer gets the part that lies on it.
-	_R5CopyClipped(frontBuffer, 0, 0, src, srcBPR, x, y, right, bottom);
+	_R5CopyClipped(frontBuffer, fR5MainLeft, fR5MainTop, src, srcBPR, x, y,
+		right, bottom);
 	for (int32 i = 0; i < fR5OutputCount; i++) {
 		_R5CopyClipped(fR5Outputs[i].front, fR5Outputs[i].left,
 			fR5Outputs[i].top, src, srcBPR, x, y, right, bottom);

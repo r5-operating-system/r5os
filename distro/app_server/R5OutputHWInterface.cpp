@@ -82,11 +82,34 @@ r5_multi_screen_place(const char* key, int32* x, int32* y)
 		return false;
 	int px = 0;
 	int py = 0;
-	if (sscanf(value, "%d %d", &px, &py) != 2 || px < 0 || py < 0
-		|| px > (int)kMaxSize * 4 || py > (int)kMaxSize * 4)
+	// Relative to the main screen, on any side (owner, 30 Nov 2026).
+	int limit = (int)kMaxSize * 4;
+	if (sscanf(value, "%d %d", &px, &py) != 2 || px < -limit || py < -limit
+		|| px > limit || py > limit)
 		return false;
 	*x = px;
 	*y = py;
+	return true;
+}
+
+
+/*!	The monitor key of the main screen the Display page chose
+	("multi_screen_main <key>"); false when none was chosen.
+*/
+bool
+r5_multi_screen_main(char* key, size_t size)
+{
+	if (key == NULL || size == 0)
+		return false;
+	key[0] = '\0';
+	char value[96];
+	if (!r5_settings_line("multi_screen_main", value, sizeof(value)))
+		return false;
+	size_t length = strcspn(value, " \t\r\n");
+	if (length == 0 || length >= size)
+		return false;
+	memcpy(key, value, length);
+	key[length] = '\0';
 	return true;
 }
 
@@ -375,6 +398,7 @@ R5OutputHWInterface::Initialize()
 				: "not connected", fInfo.modeCount);
 		return B_OK;
 	}
+	fSettingsTime = r5_multi_screen_settings_time();
 	fFront = new(std::nothrow) MallocBuffer(fMode.virtual_width,
 		fMode.virtual_height);
 	if (fFront == NULL || fFront->InitCheck() != B_OK)
@@ -701,13 +725,21 @@ R5OutputHWInterface::_DumpThread(void* data)
 	R5OutputHWInterface* self = (R5OutputHWInterface*)data;
 	// 20 s, 40 s, 60 s after the start, then every minute: enough to see
 	// the first desktop and later changes, little disk work.
+	// Every 500 ms it also looks at the settings file, as a hardware
+	// screen does (_Poll()), so a place or main screen chosen on the
+	// Display page reaches the desktop in QEMU too.
 	bigtime_t delay = 20000000;
+	bigtime_t next = system_time() + delay;
 	int32 dumps = 0;
-	while (acquire_sem_etc(self->fQuitSem, 1, B_RELATIVE_TIMEOUT, delay)
+	while (acquire_sem_etc(self->fQuitSem, 1, B_RELATIVE_TIMEOUT, 500000)
 			== B_TIMED_OUT) {
+		self->_Poll();
+		if (system_time() < next)
+			continue;
 		self->_Dump();
 		if (++dumps >= 3)
 			delay = 60000000;
+		next = system_time() + delay;
 	}
 	return B_OK;
 }

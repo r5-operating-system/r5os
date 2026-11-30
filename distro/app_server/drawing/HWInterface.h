@@ -170,6 +170,10 @@ public:
 	virtual	status_t			R5SetOutputs(const r5_output* outputs,
 									int32 count, int32 desktopWidth,
 									int32 desktopHeight);
+	// Where this interface's own screen is on the desktop (a screen may
+	// sit left of or above it; owner, 30 Nov 2026). (0, 0) by default.
+			void				R5SetMainOrigin(int32 left, int32 top)
+									{ fR5MainLeft = left; fR5MainTop = top; }
 			int32				R5CountOutputs() const
 									{ return fR5OutputCount; }
 	// Round 10: a further screen whose monitor is unplugged is not part of
@@ -299,6 +303,8 @@ protected:
 			int32				fR5OutputCount;
 			int32				fR5DesktopWidth;
 			int32				fR5DesktopHeight;
+			int32				fR5MainLeft;
+			int32				fR5MainTop;
 // SPDX-SnippetEnd
 
 private:

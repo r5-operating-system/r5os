@@ -127,6 +127,8 @@ bool r5_multi_screen_test_output(uint32* width, uint32* height);
 // page, relative to the main screen's top left (multi_screen_place <key>
 // <x> <y>); false when it was never placed.
 bool r5_multi_screen_place(const char* key, int32* x, int32* y);
+// The monitor key of the chosen main screen (multi_screen_main).
+bool r5_multi_screen_main(char* key, size_t size);
 // Round 10: the settings file's change time, so a new placement is seen.
 bigtime_t r5_multi_screen_settings_time();
 

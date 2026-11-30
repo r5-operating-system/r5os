@@ -253,13 +253,41 @@ display_screen_set_mode(int32 screenId, const display_mode& mode, bool all,
 }
 
 
+static bool
+display_key_valid(const char* key)
+{
+	if (key == NULL || key[0] == '\0')
+		return false;
+	for (const char* c = key; *c != '\0'; c++) {
+		if (*c == ' ' || *c == '\t' || *c == '\n')
+			return false;
+	}
+	return true;
+}
+
+
 status_t
 display_screen_store_place(const char* key, int32 x, int32 y)
 {
-	if (key == NULL || key[0] == '\0' || x < 0 || y < 0)
+	return display_screen_store_layout(NULL, &key, &x, &y, 1);
+}
+
+
+/*!	One write of the radeon_hd settings: the places of these monitors
+	(any side of the main screen, owner 30 Nov 2026) and, with mainKey,
+	the main screen. Every other line stays as it is. app_server sees the
+	new file (its change time) and places the screens again.
+*/
+status_t
+display_screen_store_layout(const char* mainKey, const char* const* keys,
+	const int32* x, const int32* y, int32 count)
+{
+	if (count < 0 || (count > 0 && (keys == NULL || x == NULL || y == NULL)))
 		return B_BAD_VALUE;
-	for (const char* c = key; *c != '\0'; c++) {
-		if (*c == ' ' || *c == '\t' || *c == '\n')
+	if (mainKey != NULL && mainKey[0] != '\0' && !display_key_valid(mainKey))
+		return B_BAD_VALUE;
+	for (int32 i = 0; i < count; i++) {
+		if (!display_key_valid(keys[i]))
 			return B_BAD_VALUE;
 	}
 	BPath path;
@@ -268,7 +296,6 @@ display_screen_store_place(const char* key, int32 x, int32 y)
 		return status;
 	path.Append("kernel/drivers/radeon_hd");
 
-	// Every other line stays as it is; the old place of this monitor goes.
 	BString text;
 	BFile in(path.Path(), B_READ_ONLY);
 	off_t size = 0;
@@ -278,8 +305,6 @@ display_screen_store_place(const char* key, int32 x, int32 y)
 		ssize_t got = in.ReadAt(0, buffer, (size_t)size);
 		text.UnlockBuffer(got > 0 ? (int32)got : 0);
 	}
-	BString prefix("multi_screen_place ");
-	prefix << key << " ";
 	BString result;
 	int32 start = 0;
 	while (start < text.Length()) {
@@ -288,11 +313,24 @@ display_screen_store_place(const char* key, int32 x, int32 y)
 			end = text.Length();
 		BString line;
 		text.CopyInto(line, start, end - start);
-		if (!line.StartsWith(prefix) && line.Length() > 0)
-			result << line << "\n";
 		start = end + 1;
+		if (line.Length() == 0)
+			continue;
+		bool drop = mainKey != NULL && (line == "multi_screen_main"
+			|| line.StartsWith("multi_screen_main "));
+		for (int32 i = 0; i < count && !drop; i++) {
+			BString prefix("multi_screen_place ");
+			prefix << keys[i] << " ";
+			drop = line.StartsWith(prefix);
+		}
+		if (!drop)
+			result << line << "\n";
 	}
-	result << prefix << x << " " << y << "\n";
+	for (int32 i = 0; i < count; i++)
+		result << "multi_screen_place " << keys[i] << " " << x[i] << " " << y[i]
+			<< "\n";
+	if (mainKey != NULL && mainKey[0] != '\0')
+		result << "multi_screen_main " << mainKey << "\n";
 
 	BString temporary(path.Path());
 	temporary << ".r5-new";

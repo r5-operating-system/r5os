@@ -16,6 +16,7 @@
 #include <Box.h>
 #include <Button.h>
 #include <Card.h>
+#include <CheckBox.h>
 #include <Catalog.h>
 #include <ControlLook.h>
 #include <GroupLayout.h>
@@ -66,6 +67,7 @@ static const uint32 kMsgScreen = 'dscr';
 // check for a monitor plugged in or out.
 static const uint32 kMsgPlace = 'dplc';
 static const uint32 kMsgScreensPoll = 'dspl';
+static const uint32 kMsgMainScreen = 'dmai';
 static const int32 kMaxScreens = 8;
 
 
@@ -280,12 +282,16 @@ private:
 			void				_UpdateApply();
 			void				_Edited(bool workspaces);
 			void				_Placed();
+			void				_MakeMain();
+			bool				_StoreLayout(const char* mainKey,
+									int32 mainId);
 			void				_PollScreens();
 			void				_ScreenListChanged();
 
 			DisplayModule*		fModule;
 			bool				fUpdating;
 			bool				fConfirming;
+			bool				fKeepTiles;
 			BAlert*				fAlert;
 			BMessageRunner*		fConfirmRunner;
 			BCard*				fArrangement;
@@ -312,6 +318,8 @@ private:
 			BPopUpMenu*			fColorsMenu;
 			BPopUpMenu*			fRefreshMenu;
 			BButton*			fApply;
+			BCheckBox*			fMainCheck;
+			bool				fSelectMain;
 			BGridView*			fSpinners;
 			BGroupLayout*		fWorkRow;
 			BGroupLayout*		fBoxRow;
@@ -361,6 +369,11 @@ public:
 			int32				ScreenId() const { return fScreenId; }
 			bool				SelectScreen(int32 id);
 			status_t			StorePlace(const char* key, int32 x, int32 y);
+			// The places of several monitors relative to the main screen,
+			// and the main screen (mainKey NULL: unchanged).
+			status_t			StoreLayout(const char* mainKey,
+									const char* const* keys, const int32* x,
+									const int32* y, int32 count);
 
 private:
 			struct opened_screen {
@@ -686,6 +699,21 @@ DisplayModule::SelectScreen(int32 id)
 
 
 status_t
+DisplayModule::StoreLayout(const char* mainKey, const char* const* keys,
+	const int32* x, const int32* y, int32 count)
+{
+	if (fContext == NULL || !fContext->AdminChangeAllowed())
+		return B_PERMISSION_DENIED;
+	status_t status = display_screen_store_layout(mainKey, keys, x, y, count);
+	if (status == B_OK) {
+		fPlaced = true;
+		fContext->NotifyChanged(Identifier());
+	}
+	return status;
+}
+
+
+status_t
 DisplayModule::StorePlace(const char* key, int32 x, int32 y)
 {
 	if (fContext == NULL || !fContext->AdminChangeAllowed())
@@ -755,11 +783,26 @@ DisplayModule::RevertSettings(SettingsContext* context)
 			status = result;
 	}
 	if (fPlaced && fContext != NULL && fContext->AdminChangeAllowed()) {
+		// The places and the main screen from when the page was opened.
+		const char* keys[kMaxScreens];
+		int32 xs[kMaxScreens];
+		int32 ys[kMaxScreens];
+		int32 count = 0;
+		const char* mainKey = "";
 		for (int32 i = 0; i < fOpenedCount; i++) {
 			const opened_screen& opened = fOpenedScreens[i];
-			if (!opened.main && opened.key.Length() > 0)
-				display_screen_store_place(opened.key, opened.x, opened.y);
+			if (opened.key.Length() == 0)
+				continue;
+			if (opened.main) {
+				mainKey = opened.key.String();
+				continue;
+			}
+			keys[count] = opened.key.String();
+			xs[count] = opened.x;
+			ys[count] = opened.y;
+			count++;
 		}
+		display_screen_store_layout(mainKey, keys, xs, ys, count);
 		fPlaced = false;
 	}
 	_LoadScreen();
@@ -889,6 +932,7 @@ DisplayView::DisplayView(DisplayModule* module)
 	fModule(module),
 	fUpdating(false),
 	fConfirming(false),
+	fKeepTiles(false),
 	fAlert(NULL),
 	fConfirmRunner(NULL),
 	fArrangement(NULL),
@@ -915,6 +959,8 @@ DisplayView::DisplayView(DisplayModule* module)
 	fColorsMenu(NULL),
 	fRefreshMenu(NULL),
 	fApply(NULL),
+	fMainCheck(NULL),
+	fSelectMain(false),
 	fSpinners(NULL),
 	fWorkRow(NULL),
 	fBoxRow(NULL),
@@ -954,6 +1000,11 @@ DisplayView::DisplayView(DisplayModule* module)
 
 	fApply = new BButton("apply", B_TRANSLATE("Apply"), new BMessage(kMsgApply));
 	fApply->SetEnabled(false);
+	// Windows' "Make this my main display": the Deskbar, Sign in and the
+	// desktop icons go to this screen (owner, 30 Nov 2026).
+	fMainCheck = new BCheckBox("main screen",
+		B_TRANSLATE("Make this my main screen"), new BMessage(kMsgMainScreen));
+	fMainCheck->Hide();
 
 	fScreenGroup = new BGroupView(B_VERTICAL, 0);
 	fScreenGroup->SetViewColor(box_fill());
@@ -978,6 +1029,7 @@ DisplayView::DisplayView(DisplayModule* module)
 	BLayoutBuilder::Group<>(fScreenGroup)
 		.Add(controls)
 		.AddGroup(B_HORIZONTAL, 0)
+			.Add(fMainCheck)
 			.AddGlue()
 			.Add(fApply)
 			.End()
@@ -1369,7 +1421,11 @@ DisplayView::_UpdatePicture()
 		tiles[index].enabled = true;
 	}
 	int32 selected = fModule->ScreenId();
-	fScreens->SetScreens(tiles, screens.CountItems());
+	// After a click on a tile the view already shows it; new tiles would
+	// end the drag that starts with that click (stick, 30 Nov 2026: no
+	// screen could be picked up).
+	if (!fKeepTiles)
+		fScreens->SetScreens(tiles, screens.CountItems());
 	delete[] tiles;
 	int32 selectedIndex = 0;
 	int32 mainIndex = 0;
@@ -1391,6 +1447,21 @@ DisplayView::_UpdatePicture()
 	// Round 10 (docs/DISPLAY-CORE.md): a further screen is dragged to its
 	// place; app_server reads it from the radeon_hd settings.
 	fScreens->SetDraggable(screens.CountItems() > 1);
+
+	// The main screen choice: checked (and fixed) on the main screen; on
+	// another one it makes that one the main screen. A screen without a
+	// monitor key cannot be remembered, so it cannot be chosen.
+	if (fMainCheck != NULL) {
+		DisplayScreen* shown = screens.ItemAt(selectedIndex);
+		bool isMain = shown->main;
+		fMainCheck->SetValue(isMain ? B_CONTROL_ON : B_CONTROL_OFF);
+		fMainCheck->SetEnabled(!isMain && shown->key.Length() > 0);
+		if (screens.CountItems() > 1) {
+			if (fMainCheck->IsHidden(fMainCheck))
+				fMainCheck->Show();
+		} else if (!fMainCheck->IsHidden(fMainCheck))
+			fMainCheck->Hide();
+	}
 
 	// With one screen the title has no number.
 	BString title;
@@ -1499,41 +1570,77 @@ DisplayView::_Placed()
 {
 	if (fModule == NULL || fConfirming)
 		return;
+	int32 mainId = -1;
 	int32 count = fScreens->CountScreens();
-	BRect mainFrame;
-	bool hasMain = false;
 	for (int32 i = 0; i < count; i++) {
 		screen_tile tile;
-		if (fScreens->ScreenAt(i, &tile) && tile.main) {
-			mainFrame = tile.frame;
-			hasMain = true;
-		}
+		if (fScreens->ScreenAt(i, &tile) && tile.main)
+			mainId = tile.id;
 	}
-	if (!hasMain) {
+	if (mainId < 0 || !_StoreLayout(NULL, mainId))
+		_UpdatePicture();
+}
+
+
+/*!	The selected screen becomes the main screen. Every other place is
+	stored again relative to it, in the same write.
+*/
+void
+DisplayView::_MakeMain()
+{
+	if (fModule == NULL || fConfirming)
+		return;
+	int32 id = fModule->ScreenId();
+	const char* key = NULL;
+	for (int32 k = 0; k < fKeyCount; k++) {
+		if (fKeyIds[k] == id && fKeys[k].Length() > 0)
+			key = fKeys[k].String();
+	}
+	if (key == NULL || !_StoreLayout(key, id)) {
 		_UpdatePicture();
 		return;
 	}
-	bool refused = false;
+	// app_server swaps the ids once it read the file; the new main screen
+	// is then B_MAIN_SCREEN_ID (_ScreenListChanged()).
+	fSelectMain = true;
+	fMainCheck->SetEnabled(false);
+}
+
+
+/*!	Stores every screen with a monitor key, except the one with mainId,
+	relative to that one (on any side; owner, 30 Nov 2026), and with
+	mainKey the main screen choice too.
+*/
+bool
+DisplayView::_StoreLayout(const char* mainKey, int32 mainId)
+{
+	int32 count = fScreens->CountScreens();
+	BRect mainFrame;
 	for (int32 i = 0; i < count; i++) {
 		screen_tile tile;
-		if (!fScreens->ScreenAt(i, &tile) || tile.main)
+		if (fScreens->ScreenAt(i, &tile) && tile.id == mainId)
+			mainFrame = tile.frame;
+	}
+	if (!mainFrame.IsValid())
+		return false;
+	const char* keys[kMaxScreens];
+	int32 xs[kMaxScreens];
+	int32 ys[kMaxScreens];
+	int32 stored = 0;
+	for (int32 i = 0; i < count && stored < kMaxScreens; i++) {
+		screen_tile tile;
+		if (!fScreens->ScreenAt(i, &tile) || tile.id == mainId)
 			continue;
-		int32 x = (int32)floorf(tile.frame.left - mainFrame.left + 0.5f);
-		int32 y = (int32)floorf(tile.frame.top - mainFrame.top + 0.5f);
-		if (x < 0 || y < 0) {
-			refused = true;
-			continue;
-		}
 		for (int32 k = 0; k < fKeyCount; k++) {
-			if (fKeyIds[k] == tile.id && fKeys[k].Length() > 0)
-				fModule->StorePlace(fKeys[k].String(), x, y);
+			if (fKeyIds[k] != tile.id || fKeys[k].Length() == 0)
+				continue;
+			keys[stored] = fKeys[k].String();
+			xs[stored] = (int32)floorf(tile.frame.left - mainFrame.left + 0.5f);
+			ys[stored] = (int32)floorf(tile.frame.top - mainFrame.top + 0.5f);
+			stored++;
 		}
 	}
-	_UpdatePicture();
-	if (refused) {
-		fScreens->SetCaption(B_TRANSLATE("A screen goes right of or below "
-			"the screen with the Deskbar."));
-	}
+	return fModule->StoreLayout(mainKey, keys, xs, ys, stored) == B_OK;
 }
 
 
@@ -1568,8 +1675,11 @@ DisplayView::_ScreenListChanged()
 	// The selected screen may be gone; then the main screen is selected.
 	screen_id id = { fModule->ScreenId() };
 	BRect frame = BScreen(id).Frame();
-	if (!frame.IsValid())
+	if (!frame.IsValid() || fSelectMain) {
+		// After "Make this my main screen" the chosen one has the main id.
 		fModule->SelectScreen(B_MAIN_SCREEN_ID.id);
+		fSelectMain = false;
+	}
 	_FillMenus();
 	ShowChoice(fModule->Selected(), true);
 }
@@ -1625,13 +1735,21 @@ DisplayView::MessageReceived(BMessage* message)
 				&& message->FindInt32("be:screen", &id) == B_OK
 				&& fModule->SelectScreen(id)) {
 				_FillMenus();
+				// The tiles stay: this click may start a drag.
+				fKeepTiles = true;
 				ShowChoice(fModule->Selected(), true);
-			} else
+				fKeepTiles = false;
+			} else if (fModule != NULL && id != fModule->ScreenId())
 				_UpdatePicture();
+			// The same screen clicked again changes nothing; a new set of
+			// tiles would end the drag that this click starts.
 			break;
 		}
 		case kMsgPlace:
 			_Placed();
+			break;
+		case kMsgMainScreen:
+			_MakeMain();
 			break;
 		case kMsgScreensPoll:
 			_PollScreens();
