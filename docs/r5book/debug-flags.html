@@ -129,6 +129,19 @@
 				<tr><td><code>gpu_compositor_zero_copy</code></td><td>false, default on</td><td><code>false</code> keeps every program on the copy path, to compare.</td><td>test</td></tr>
 				<tr><td><code>gpu_copy_debug</code></td><td>true, default off</td><td>Extra logging of the GPU copy.</td><td>debug</td></tr>
 			</table>
+
+			<h3>Display Core (HDMI and the built-in panel)</h3>
+			<table class="spec">
+				<tr><th>Switch</th><th>Values and default</th><th>What it does</th><th>Kind</th></tr>
+				<tr><td><code>display_core</code></td><td>default false, bare true</td><td>Starts AMD Display Core in the accelerant: every connected screen gets its EDID's preferred mode. <code>gpu false</code> turns it off too.</td><td>feature</td></tr>
+				<tr><td><code>display_core_debug</code></td><td>default false, bare true</td><td>Also puts Display Core's debug lines in the syslog.</td><td>debug</td></tr>
+				<tr><td><code>display_core_dmub</code></td><td>default false, bare true</td><td>Lets Display Core use the DMUB firmware service. Off because of an open DMCUB error.</td><td>test</td></tr>
+				<tr><td><code>dcn_psp_dmub_first</code></td><td>default true on the 5625U (<code>0x15e7</code>), false elsewhere</td><td>Kernel: the PSP loads the DMCUB firmware before the GFX firmware.</td><td>feature</td></tr>
+			</table>
+			<p>Files next to <code>radeon_hd</code>, all written in place so they survive a forced power-off:
+			<code>radeon_hd_display_core_once</code> (<code>on</code> starts Display Core for one start and is then set to <code>off</code>),
+			<code>radeon_hd_display_core_marker</code> (<code>1</code> while a start runs; a start that finds <code>1</code> skips Display Core once)
+			and <code>radeon_hd_display_core_report</code> (each step of the last start).</p>
 		</section>
 
 		<section class="entry" id="kernel">
