@@ -9,6 +9,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-11-30 - Printers: "Save as PDF" is there by default, on open libraries (#4725, part 2 of 3)
+
+- Problem: R5 had no way to save a PDF from the print dialog. Haiku's PDF Writer (MIT) needs PDFlib Lite, whose license is not open source; Skia in R5 is a static library inside app_server without its PDF backend (`distro/skia/build-skia.sh:50`).
+- Change: PDF Writer is in `distro/print/pdfwriter`, on libharu 2.4.6 (Zlib, `distro/print/libharu`, source kept in R5 by the owner's choice; the CJK font tables are left out). `PDFlibHaru.cpp` gives PDF Writer the PDFlib calls it uses. Text is UTF-8 with the TrueType font embedded. A printer without a transport saves into the Documents folder of the account that printed, named after the document, owned by that account; because the driver runs as uid 0 the home and Documents are checked, once open, to belong to that account, and the file is always a new one (`BDirectory::CreateFile(..., true)`, `BStatable::SetOwner()`, `BNodeInfo::SetType()`); then "Saved as PDF" (a click opens it). Temporary pictures go to a new folder of its own, mode 0700, in the system's temporary folder (`find_directory()`, `BDirectory::CreateDirectory()`) instead of a shared `/tmp/PDFWriter`. The libharu shim keeps its lists in `BList`, `BObjectList`, `BMessage` and `BString` (owner, 30 Nov: the Haiku way). The image ships the driver and the "Save as PDF" printer (`scripts/apply-print-pdf.py`, `home-config-settings-printers-save-as-pdf.rdef`). Notices in `THIRD_PARTY_NOTICES.md`.
+- Owner's choices: libharu over Skia and over PDFlib Lite; version 2.4.6 for its security fixes; the PDF goes into Documents by itself instead of a save panel, because a panel of a uid 0 service would show a standard account the administrator's folders.
+- Tested: `build-locked.sh`, jam exit 0; the add-on exports `take_job`, `config_page`, `config_job`, `add_printer`, `default_settings` and needs only libraries the image has (libz, libpng16, libtextencoding).
+- Tested: QEMU (1 Dec 2026, own image copy of the three branches built together with `build-locked.sh`, jam exit 0; a pretend IPP printer on the host; a standard account `tester`, uid 1002, made with `useradd`): a job of `tester` to Save as PDF made `/boot/home/users/tester/Documents/Std PDF.pdf`, owned by tester, type `application/pdf`, starting `%PDF-1.3`, one page (`/Count 1`), ending `%%EOF`; its content stream has the drawn text and rectangle.
+- Found: the text used the Helvetica fallback, not an embedded TrueType font (1280 bytes, `/BaseFont /Helvetica`): Latin text is right, other scripts would become `?`. Open.
+- Not tested: the notification on screen, patterns, underline and strikeout (not drawn), Type 1 and OpenType CFF fonts.
+
 ## 2026-11-30 - Printers: the print queue as on Windows and the printer's web page (#4725)
 
 - Problem: compared with Windows, R5 could only cancel a job; it could not pause a printer, restart a failed job or cancel all, and had no link to the printer's own web page.
