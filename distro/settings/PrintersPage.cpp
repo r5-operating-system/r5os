@@ -576,9 +576,23 @@ PrintersPage::_ReadMyDefault()
 		fContext->ReadSettings(R5_PRINTERS_SETTINGS_ID, fChoice);
 	fMode = fChoice.GetString("mode", R5_PSRV_DEFAULT_FIXED);
 	fFixed = fChoice.GetString("printer", "");
-	// The printer a print job of this account goes to now, as Haiku's
-	// Printers program asks for it.
-	fEffective = ActivePrinterName();
+	// The printer a print job of this account goes to now, by the same
+	// rule as BPrintJob (which names it in its requests): the one used last
+	// or the fixed one when that printer is there, else print_server's
+	// default for everyone, as Haiku's Printers program asks for it.
+	fEffective = "";
+	BString mode = fChoice.GetString("mode", "");
+	BString wanted = mode == R5_PSRV_DEFAULT_LAST_USED
+		? fChoice.GetString("last used", "") : fFixed;
+	if (mode == R5_PSRV_DEFAULT_LAST_USED && wanted.Length() == 0)
+		wanted = fFixed;
+	if (mode.Length() > 0 && wanted.Length() > 0
+		&& BEntry(BPath(printers_folder().String(), wanted.String()).Path())
+			.Exists()) {
+		fEffective = wanted;
+	}
+	if (fEffective.Length() == 0)
+		fEffective = ActivePrinterName();
 	if (!fHaveRevert) {
 		fRevertChoice = fChoice;
 		fHaveRevert = true;
