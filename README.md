@@ -24,6 +24,8 @@ pleasure to use, with plenty of personality of its own.
 - **Make it yours.** Themes in one click, light or dark, your favourite
   accent colour, and a Deskbar that can float on your desktop as a
   frosted-glass bar. Dark mode? Obviously.
+- **Multi-monitor.** Plug in a screen over HDMI and spread one desktop
+  over both. On Selected Hardware for now.
 - **Speaks Vulkan and OpenGL, no Linux required.** RADV for Vulkan,
   OpenGL on top. Yes, really.
 - **Settings that don't send you on a treasure hunt.** Display, Theme,
@@ -120,7 +122,9 @@ your keyboard is saying.
 **A modern desktop deserves modern graphics.**
 
 Native Vulkan, OpenGL on top, and a desktop and windows that are finally
-drawn on the GPU. No Linux kernel required. Something not right? Safe
+drawn on the GPU. No Linux kernel required. Got a second screen? Plug
+it in over HDMI and your desktop spreads over both: multi-monitor, the
+way it should be. Something not right? Safe
 mode in the boot menu always brings back the classic drawing. For now
 the GPU path is tested on specific hardware; other hardware gets the
 same look in software, just with your processor working a bit harder.
