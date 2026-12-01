@@ -64,8 +64,11 @@ It is kept in the account's own settings,
 `~/config/settings/r5-settings/printers` (a flattened `BMessage`: "mode",
 "printer", "last used"), as the R5Book asks for a setting a person changes
 for themselves. The Printers page writes "mode" and "printer"; the person's
-own `BPrintJob` writes "last used" after a job is spooled. print_server only
-reads that file, through `getpwuid()`, and never writes in a home. An account
+own `BPrintJob` writes "last used" after a job is spooled, and puts the
+chosen printer in every request it sends (field "printer"). print_server
+takes the printer a request names, else the default for everyone; it does
+not need to know who sent a request (AGENTS.md: never decide by the return
+address) and never reads a home. An account
 that has not chosen gets the default the administrator set for everyone. A
 renamed or removed printer is not followed into the homes: an account that
 had chosen it gets the default for everyone until it chooses again. A

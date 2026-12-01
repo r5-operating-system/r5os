@@ -109,7 +109,6 @@ private:
 			void				R5Start();
 			void				R5Stop();
 			bool				R5MessageReceived(BMessage* message);
-			BString				R5EffectivePrinter(uid_t uid);
 			Printer*			R5PrinterFor(BMessage* message);
 			void				R5SetDefaultFor(BMessage* message,
 									const char* printer);

@@ -312,6 +312,55 @@ BPrintJob::BeginJob()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+/*!	The printer this person chose on the Printers page in Settings, from
+	their own settings (~/config/settings/r5-settings/printers): the fixed
+	one, or the one they used last. Empty: print_server's default for
+	everyone. print_server checks that it exists.
+*/
+static BString
+own_printer_choice()
+{
+	BPath path;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK
+		|| path.Append("r5-settings/printers") != B_OK) {
+		return BString();
+	}
+	BFile file(path.Path(), B_READ_ONLY);
+	BMessage choice;
+	if (file.InitCheck() != B_OK || choice.Unflatten(&file) != B_OK)
+		return BString();
+	BString mode = choice.GetString("mode", "");
+	if (mode == "last used") {
+		BString last = choice.GetString("last used", "");
+		if (last.Length() > 0)
+			return last;
+	}
+	if (mode.Length() > 0)
+		return choice.GetString("printer", "");
+	return BString();
+}
+
+
+/*!	Names the printer in a request: the one the job's settings were made
+	for, else the person's own choice.
+*/
+static void
+add_printer_to_request(BMessage* request)
+{
+	if (request == NULL || request->HasString("printer"))
+		return;
+	BString printer = request->GetString(PSRV_FIELD_CURRENT_PRINTER, "");
+	if (printer.Length() == 0)
+		printer = own_printer_choice();
+	if (printer.Length() > 0)
+		request->AddString("printer", printer);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 /*!	"The printer I used last" (Settings, Printers): the person's own
 	process writes it in the person's own settings,
 	~/config/settings/r5-settings/printers, field "last used". print_server
@@ -784,6 +833,11 @@ BPrintJob::_LoadDefaultSettings()
 		return;
 
 	BMessage message(PSRV_GET_DEFAULT_SETTINGS);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	add_printer_to_request(&message);
+// SPDX-SnippetEnd
 	BMessage* reply = new BMessage;
 
 	printServer.SendMessage(&message, reply);
@@ -914,6 +968,11 @@ PrintServerMessenger::Request()
 		fRequest->what = fWhat;
 	} else
 		fRequest = new BMessage(fWhat);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	add_printer_to_request(fRequest);
+// SPDX-SnippetEnd
 
 	return fRequest;
 }

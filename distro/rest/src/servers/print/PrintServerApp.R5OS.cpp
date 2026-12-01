@@ -55,27 +55,6 @@
 static const char* kPdfDriver = "PDF Writer";
 
 
-static uid_t
-team_uid(team_id team)
-{
-	team_info info;
-	if (team < 0 || get_team_info(team, &info) != B_OK)
-		return (uid_t)-1;
-	return info.uid;
-}
-
-
-/*!	Who sent a classic print_server message. Used only to choose that
-	person's own default printer, never to allow a change: those go through
-	the admin port.
-*/
-static uid_t
-sender_uid(BMessage* message)
-{
-	return team_uid(message->ReturnAddress().Team());
-}
-
-
 static BString
 printers_path()
 {
@@ -111,43 +90,6 @@ valid_printer_name(const BString& name)
 {
 	return name.Length() > 0 && name.Length() < B_FILE_NAME_LENGTH
 		&& name.FindFirst('/') < 0 && name != "." && name != "..";
-}
-
-
-/*!	The account's own default printer, as the Printers page in Settings
-	writes it in the account's own settings and the account's own BPrintJob
-	adds "last used": ~/config/settings/r5-settings/printers. print_server
-	only reads it (R5Book guidelines, "Settings pages").
-*/
-static BMessage
-account_choice(uid_t uid)
-{
-	BMessage choice;
-	struct passwd* account = getpwuid(uid);
-	if (account == NULL || account->pw_dir == NULL)
-		return choice;
-	BPath path(account->pw_dir);
-	if (path.Append("config/settings/r5-settings/printers") != B_OK)
-		return choice;
-	// print_server runs as root: only a small plain file of that account
-	// itself, never a link, a pipe or a device that would make it wait or
-	// read something else.
-	BEntry entry(path.Path(), false);
-	struct stat st;
-	if (entry.GetStat(&st) != B_OK || !S_ISREG(st.st_mode)
-		|| st.st_uid != uid || st.st_size <= 0 || st.st_size > 64 * 1024) {
-		return choice;
-	}
-	BFile file(&entry, B_READ_ONLY);
-	struct stat opened;
-	if (file.InitCheck() != B_OK || file.GetStat(&opened) != B_OK
-		|| opened.st_dev != st.st_dev || opened.st_ino != st.st_ino) {
-		return choice;
-	}
-	// From the file itself: a plain file ends, so a damaged one cannot make
-	// Unflatten() read past it.
-	choice.Unflatten(&file);
-	return choice;
 }
 
 
@@ -252,42 +194,21 @@ PrintServerApp::R5MessageReceived(BMessage* message)
 }
 
 
-/*!	The printer a print job of \a uid gets now: the account's own choice,
-	else the default the administrator set for everyone.
-*/
-BString
-PrintServerApp::R5EffectivePrinter(uid_t uid)
-{
-	BMessage choice = account_choice(uid);
-	BString mode = choice.GetString("mode", "");
-	if (mode == R5_PSRV_DEFAULT_LAST_USED) {
-		BString last = choice.GetString("last used", "");
-		if (printer_exists(last.String()))
-			return last;
-	}
-	BString fixed = choice.GetString("printer", "");
-	if (mode.Length() > 0 && printer_exists(fixed.String()))
-		return fixed;
-	if (fDefaultPrinter != NULL)
-		return fDefaultPrinter->Name();
-	return BString();
-}
-
-
 Printer*
 PrintServerApp::R5PrinterFor(BMessage* message)
 {
-	// A request may name the printer (the Printers page's test page).
+	// The request names the printer: BPrintJob, in the person's own
+	// program, puts the person's own choice there (the Printers page in
+	// Settings, ~/config/settings/r5-settings/printers), and the Printers
+	// page its test page's printer. print_server does not need to know who
+	// sent it: choosing a printer grants nothing, and it never reads a home.
 	const char* asked;
 	if (message->FindString("printer", &asked) == B_OK
 		&& Printer::Find(asked) != NULL) {
 		return Printer::Find(asked);
 	}
 
-	BString name = R5EffectivePrinter(sender_uid(message));
-	Printer* printer = name.Length() > 0 ? Printer::Find(name) : NULL;
-	if (printer == NULL)
-		printer = fDefaultPrinter;
+	Printer* printer = fDefaultPrinter;
 	if (printer == NULL)
 		printer = Printer::At(0);
 			// no default chosen yet: the first printer (Save as PDF at
