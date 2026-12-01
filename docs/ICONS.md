@@ -31,6 +31,10 @@ These calls do not open Tracker, and they do not read `libtracker.so`. Trackerâ€
 
 None of these pictures gets the preferences wrench. That overlay belongs to the Settings application and its own page icons and home cards (except the About R5 pages and sidebar row, which get no wrench).
 
+## Overlays
+
+`status_t r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size, float fraction)` (added 30 Nov 2026, issue #4725) lays an overlay icon over the lower right of a `B_RGBA32` icon, as Haiku lays the preferences wrench over a preferences icon: the HVIF `data` is rendered at `fraction` of the icon's side and blended with its alpha. Use 1.0 for an overlay drawn for the whole icon (Haiku's `Overlay_prefs`, the Settings wrench, `r5_settings_apply_prefs_overlay()` uses it), a smaller fraction for a whole icon used as a badge. The overlay is a real Haiku icon, unmodified: the Printers page lays `HaikuDepot_StarBlue` (`distro/settings/default_star.inc`, MIT, `distro/icons/HAIKU_ICON_NOTICE.txt`) at 0.5 over the default printer's picture. Overlay the bitmap before handing it on (`BCardStripItem::SetPicture()` copies it).
+
 ## Sharp 1:1 drawing rule
 
 `icon_pixels()` inside `libr5icons.so` truncates a fractional `side` to `(int32)side` and stays as shipped. To keep icons sharp without nearest-neighbour staircase edges or bilinear blur:

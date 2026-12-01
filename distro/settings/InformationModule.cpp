@@ -7,6 +7,7 @@
 
 
 
+#include "RenameWindow.h"
 #include "SettingsFont.h"
 #include "SettingsMessages.h"
 #include "SettingsModule.h"
@@ -1139,79 +1140,6 @@ FooterLine::PreferredSize()
 }
 
 
-class RenameWindow : public BWindow {
-public:
-								RenameWindow(const char* name,
-									const BMessenger& target);
-	virtual	void				MessageReceived(BMessage* message);
-
-private:
-			void				_Submit();
-			BTextControl*		fName;
-			BStringView*		fError;
-			BMessenger			fTarget;
-};
-
-
-RenameWindow::RenameWindow(const char* name, const BMessenger& target)
-	:
-	BWindow(BRect(0, 0, 360, 120), B_TRANSLATE("Rename"), B_TITLED_WINDOW,
-		B_NOT_RESIZABLE | B_AUTO_UPDATE_SIZE_LIMITS | B_CLOSE_ON_ESCAPE),
-	fName(NULL),
-	fError(NULL),
-	fTarget(target)
-{
-	fName = new BTextControl("name", B_TRANSLATE("Name:"), name, NULL);
-	fError = new BStringView("error", "");
-	BButton* cancel = new BButton("cancel", B_TRANSLATE("Cancel"),
-		new BMessage(B_QUIT_REQUESTED));
-	BButton* rename = new BButton("rename", B_TRANSLATE("Rename"),
-		new BMessage(kMsgApplyName));
-	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_SMALL_SPACING)
-		.SetInsets(B_USE_WINDOW_SPACING)
-		.Add(fName)
-		.Add(fError)
-		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
-			.AddGlue()
-			.Add(cancel)
-			.Add(rename)
-			.End();
-	fName->SetTarget(this);
-	rename->SetTarget(this);
-	cancel->SetTarget(this);
-	SetDefaultButton(rename);
-	fName->MakeFocus(true);
-	CenterOnScreen();
-}
-
-
-void
-RenameWindow::MessageReceived(BMessage* message)
-{
-	if (message->what == kMsgApplyName) {
-		_Submit();
-		return;
-	}
-	BWindow::MessageReceived(message);
-}
-
-
-void
-RenameWindow::_Submit()
-{
-	const char* name = fName->Text();
-	if (!name_ok(name)) {
-		fError->SetText(B_TRANSLATE("Use letters, digits and -, up to 63, "
-			"not starting or ending with -."));
-		return;
-	}
-	BMessage apply(kMsgApplyName);
-	apply.AddString("name", name);
-	fTarget.SendMessage(&apply);
-	PostMessage(B_QUIT_REQUESTED);
-}
-
-
 class InformationView : public BView {
 public:
 								InformationView(SettingsContext* context);
@@ -1437,7 +1365,9 @@ InformationView::MessageReceived(BMessage* message)
 		case kMsgRename:
 			if (fCanRename) {
 				RenameWindow* dialog = new RenameWindow(host_name().String(),
-					BMessenger(this));
+					BMessenger(this), kMsgApplyName, &name_ok,
+					B_TRANSLATE("Use letters, digits and -, up to 63, "
+						"not starting or ending with -."));
 				dialog->Show();
 			}
 			break;

@@ -11,6 +11,7 @@
 
 #include <Application.h>
 #include <String.h>
+#include <StringList.h>
 
 #include <string.h>
 
@@ -24,12 +25,14 @@ public:
 	virtual	void				ReadyToRun();
 
 private:
-			void				_OpenPage(const char* moduleId);
+			void				_OpenPage(const char* moduleId,
+									const BStringList* arguments = NULL);
 
 			SettingsStorage		fStorage;
 			SettingsManager		fManager;
 			SettingsWindow*		fWindow;
 			BString				fPendingPage;
+			BStringList			fPendingArguments;
 };
 
 
@@ -54,9 +57,16 @@ SettingsApp::~SettingsApp()
 void
 SettingsApp::ArgvReceived(int32 argc, char** argv)
 {
+	// What follows "--page <id>" is for that page (kMsgPageArguments).
 	for (int32 i = 1; i + 1 < argc; i++) {
-		if (strcmp(argv[i], "--page") == 0)
-			_OpenPage(argv[i + 1]);
+		if (strcmp(argv[i], "--page") != 0)
+			continue;
+		BStringList arguments;
+		for (int32 j = i + 2; j < argc && strcmp(argv[j], "--page") != 0;
+				j++) {
+			arguments.Add(argv[j]);
+		}
+		_OpenPage(argv[i + 1], &arguments);
 	}
 }
 
@@ -96,21 +106,27 @@ SettingsApp::ReadyToRun()
 	fWindow->ModulesLoaded();
 	fWindow->Show();
 	if (fPendingPage.Length() > 0) {
-		_OpenPage(fPendingPage.String());
+		BStringList arguments(fPendingArguments);
+		_OpenPage(fPendingPage.String(), &arguments);
 		fPendingPage = "";
+		fPendingArguments.MakeEmpty();
 	}
 }
 
 
 void
-SettingsApp::_OpenPage(const char* moduleId)
+SettingsApp::_OpenPage(const char* moduleId, const BStringList* arguments)
 {
 	if (fWindow == NULL) {
 		fPendingPage = moduleId;
+		if (arguments != NULL)
+			fPendingArguments = *arguments;
 		return;
 	}
 	BMessage message(kMsgOpenPage);
 	message.AddString("module", moduleId);
+	if (arguments != NULL && !arguments->IsEmpty())
+		message.AddStrings("args", *arguments);
 	fWindow->PostMessage(&message);
 	fWindow->Activate();
 }
