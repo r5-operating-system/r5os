@@ -9,6 +9,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-01 - Build: VirtualBox kernel modules linked like Haiku drivers again (fix of my rebuild)
+
+- Mistake: my rebuild of the VirtualBox Guest Additions (entry below) linked the four kernel modules (`vboxguest`, `vboxdev`, `vboxsf`, `vboxvideo`) without Haiku's kernel add-on flags. The cross linker then split them into a read-only segment plus a GNU_RELRO header. Haiku's kernel ELF loader cannot load that: images built from about 15:11 panicked about 6 s into the boot in QEMU, when app_server's `legacy_driver_probe` loaded `vboxvideo` (`weird program header flags 0x4`, `unhandled pheader type 0x6474e552`, `vm_page_fault` in kernel space). Found by the multi-monitor session's QEMU run. The published `vbox_additions-7.2.22-1` archive has these broken modules; no stick was written with them.
+- Fix:
+  - R5's VirtualBox patch now links `TEMPLATE_VBoxR0Drv` with `-z noseparate-code -z norelro --no-rosegment -z max-page-size=0x1000`, the flags Haiku's own `ArchitectureRules` gives kernel add-ons. The four modules now have one R E and one RW LOAD segment, like `radeon_hd`.
+  - The pin moves to `vbox_additions-7.2.22-2-x86_64.tar.xz` (Release `pkg-vbox_additions-7.2.22-2`).
+  - `apply-vbox-guest.py` now refuses a kernel module with a GNU_RELRO header or a read-only LOAD segment, so a badly linked module stops the build instead of producing an image that panics. Checked: the new modules pass, and the `-1` `vboxvideo` is refused.
+- Tested: the multi-monitor session's QEMU boot with the relinked modules (build 15:33) got past app_server with no panic. A VirtualBox boot, where the additions actually run, was not done.
+
 ## 2026-12-01 - Build: VirtualBox Guest Additions pinned, so a cleanup cannot stop the build
 
 - Problem: a cleanup in WSL removed `~/r5os/third_party`, which held the VirtualBox 7.2.22 source, the built Guest Additions and a `host-tools` folder. Every image build then stopped in `apply-vbox-guest.py` ("VirtualBox additions build is missing"), which blocked two sessions.
