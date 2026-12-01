@@ -114,7 +114,7 @@ Support levels (do not skip): **buildable → bootable → functional → deskto
 1. Run relevant tests; inspect the diff for unrelated edits.
 2. Commit locally. Ticket-status changes must include `python3 scripts/tracker-report.py` plus `tracker/r5-status.tsv` and `tracker/STATUS.md` in the same commit.
 3. Build AMD64 from your own worktree with `scripts/build-locked.sh` in WSL. It applies `distro/` (`scripts/apply-overlay.sh`) and jams under one lock on the shared WSL Haiku tree. The apply first puts back what another worktree left in that tree (`scripts/tree-owner.sh`). Do not run `apply-overlay.sh`, an `apply-*.py` and `jam-r5-raw.sh` one after the other. Do not reset or `git clean` the shared tree, and do not change another session's files in it.
-4. Boot QEMU on your own copy of `r5-os.image`. `scripts/run-qemu-r5.sh` stops every QEMU, so do not use it while another session may run one.
+4. Boot QEMU on your own copy of `r5-os.image`. `scripts/run-qemu-r5.sh` stops every QEMU, so do not use it while another session may run one. When a QEMU or VirtualBox run is done, delete your own image copy and its temporary folder in WSL. Keep only what the report needs (screenshots, logs) in `generated/`. Do not delete another session's files.
 5. For arch-specific code, test that arch (or state that it was not tested).
 6. Update `CHANGELOG.md` (newest first) for user-visible behavior, chosen paths, mistakes, and limits.
 7. Ask before `git push` / PR to `main`.
