@@ -47,14 +47,26 @@ shot page 2
 touch /boot/home/pdf-font-go
 sleep 3
 shot pagesetup 1
-result=$(/boot/home/pdf-font-page confirm 2>&1)
-say "confirm ${result}"
+# Confirm the first Print setup with Enter (no 'cwok' workaround).
 key ret
 sleep 3
 shot pagejob 1
-key ret
 i=0
 while [ ! -f /boot/home/pdf-font-done ] && [ "$i" -lt 180 ]; do
+	sleep 1
+	i=$((i + 1))
+done
+# Also confirm Print setup with a mouse click on OK from StyledEdit.
+say "click 150 150"
+sleep 1
+key altp
+sleep 3
+shot stylededit_setup 1
+say "click 300 261"
+sleep 3
+shot stylededit_after 1
+i=0
+while [ ! -f "/boot/home/Documents/Scripts.txt.pdf" ] && [ "$i" -lt 60 ]; do
 	sleep 1
 	i=$((i + 1))
 done

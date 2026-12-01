@@ -408,6 +408,16 @@ AppServer::_ActivateDesktop(Desktop* target)
 		// Roll back to the previously shown desktop if activation failed.
 		current->Activate();
 	}
+	if (status == B_OK && target->UserID() >= 1000) {
+		// Move uid 0 system services (print_server, registrar, debug_server,
+		// etc.) that started on Desktop 0 or another hidden desktop onto the
+		// newly shown user desktop, reusing Desktop::_AdoptApp().
+		for (int32 i = 0; i < fDesktops.CountItems(); i++) {
+			Desktop* other = fDesktops.ItemAt(i);
+			if (other != target && other->TargetScreen() == NULL)
+				other->HandoffSystemApps(target->MessagePort());
+		}
+	}
 	return status;
 }
 

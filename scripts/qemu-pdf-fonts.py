@@ -241,7 +241,9 @@ def main():
                     qmp.dump(ppm)
                     print("shot", to_png(ppm))
                 elif words[0] == "click":
-                    qmp.click(220, 180)
+                    cx = int(words[1]) if len(words) > 2 else 220
+                    cy = int(words[2]) if len(words) > 2 else 180
+                    qmp.click(cx, cy)
                 elif words[0] == "key" and len(words) > 1:
                     if words[1] == "altp":
                         qmp.alt_p()
@@ -272,7 +274,8 @@ def main():
     ])
     print(listing)
     # copy every pdf the listing names
-    for name in re.findall(r"([\w .'-]+\.pdf)", listing):
+    for name in re.findall(r"\d\d:\d\d:\d\d\s+([^\r\n]+\.pdf)", listing):
+        name = name.strip()
         dest = os.path.join(out, name.replace(" ", "_"))
         bfs(image, ["cp \"myfs/home/Documents/%s\" :%s" % (name, dest)])
         if os.path.exists(dest):

@@ -19,6 +19,8 @@
 #include <StringList.h>
 
 #include <hpdf.h>
+#include <hpdf_pages.h>
+#include <hpdf_streams.h>
 
 
 struct LocalLink {
@@ -878,6 +880,92 @@ PDF_show2(PDF* p, const char* text, int length)
 	HPDF_Page_EndText(p->page);
 	p->textX = position.x;
 	p->textY = position.y;
+}
+
+
+void
+PDF_begin_actual_text(PDF* p, const char* utf8, int length, float x, float y,
+	float fontSize)
+{
+	if (!has_page(p) || utf8 == NULL || length <= 0)
+		return;
+	HPDF_PageAttr attr = (HPDF_PageAttr)p->page->attr;
+	if (attr == NULL || attr->stream == NULL)
+		return;
+
+	BString hex("<FEFF");
+	const unsigned char* s = (const unsigned char*)utf8;
+	const unsigned char* end = s + length;
+	while (s < end) {
+		uint32 code = 0xFFFD;
+		int32 advance = 1;
+		if (*s < 0x80) {
+			code = *s;
+		} else if ((*s & 0xE0) == 0xC0 && s + 1 < end
+			&& (s[1] & 0xC0) == 0x80) {
+			code = ((uint32)(*s & 0x1F) << 6) | (s[1] & 0x3F);
+			advance = 2;
+		} else if ((*s & 0xF0) == 0xE0 && s + 2 < end
+			&& (s[1] & 0xC0) == 0x80 && (s[2] & 0xC0) == 0x80) {
+			code = ((uint32)(*s & 0x0F) << 12) | ((uint32)(s[1] & 0x3F) << 6)
+				| (s[2] & 0x3F);
+			advance = 3;
+		} else if ((*s & 0xF8) == 0xF0 && s + 3 < end
+			&& (s[1] & 0xC0) == 0x80 && (s[2] & 0xC0) == 0x80
+			&& (s[3] & 0xC0) == 0x80) {
+			code = ((uint32)(*s & 0x07) << 18) | ((uint32)(s[1] & 0x3F) << 12)
+				| ((uint32)(s[2] & 0x3F) << 6) | (s[3] & 0x3F);
+			advance = 4;
+		}
+		s += advance;
+		char buf[10];
+		if (code <= 0xFFFF) {
+			snprintf(buf, sizeof(buf), "%04X", (unsigned)code);
+			hex << buf;
+		} else if (code <= 0x10FFFF) {
+			code -= 0x10000;
+			uint16 high = (uint16)(0xD800 + (code >> 10));
+			uint16 low = (uint16)(0xDC00 + (code & 0x3FF));
+			snprintf(buf, sizeof(buf), "%04X%04X", high, low);
+			hex << buf;
+		}
+	}
+	hex << ">";
+
+	BString marker("/Span << /ActualText ");
+	marker << hex << " >> BDC\n";
+	HPDF_Stream_WriteStr(attr->stream, marker.String());
+
+	// Emit an invisible text glyph at the character's baseline so PDF text
+	// extractors (pdftotext / Poppler, PDFium) anchor the /ActualText span
+	// at the exact line and x position before the vector outlines are drawn.
+	HPDF_Font textFont = NULL;
+	if (p->font >= 0 && p->font < p->fonts.CountItems())
+		textFont = p->fonts.ItemAt(p->font)->font;
+	else if (p->fonts.CountItems() > 0)
+		textFont = p->fonts.ItemAt(0)->font;
+	else
+		textFont = HPDF_GetFont(p->doc, "Helvetica", "WinAnsiEncoding");
+	if (textFont != NULL) {
+		HPDF_Page_BeginText(p->page);
+		HPDF_Page_SetFontAndSize(p->page, textFont, fontSize);
+		HPDF_Page_SetTextRenderingMode(p->page, HPDF_INVISIBLE);
+		HPDF_Page_MoveTextPos(p->page, x, y);
+		HPDF_Page_ShowText(p->page, " ");
+		HPDF_Page_EndText(p->page);
+	}
+}
+
+
+void
+PDF_end_actual_text(PDF* p)
+{
+	if (!has_page(p))
+		return;
+	HPDF_PageAttr attr = (HPDF_PageAttr)p->page->attr;
+	if (attr == NULL || attr->stream == NULL)
+		return;
+	HPDF_Stream_WriteStr(attr->stream, "EMC\n");
 }
 
 

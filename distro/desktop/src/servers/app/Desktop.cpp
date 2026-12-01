@@ -117,6 +117,9 @@
 // Fast user switching: one desktop hands a uid 0 program to another
 // (Desktop::_AdoptApp()). Sent only by app_server's own desktop threads.
 static const int32 kMsgAdoptApp = 'r5ad';
+// Sent by AppServer when another desktop becomes shown, so uid 0 system
+// services (print_server, registrar, debug_server, ...) follow it.
+static const int32 kMsgHandoffSystemApps = 'r5hs';
 // ServerApp::Quit() posts this to the port; the program's old ServerApp is
 // gone by then, so the relay drops it (ServerApp.cpp, kMsgAppQuit).
 static const uint32 kMsgOldAppQuit = 'appQ';
@@ -3596,6 +3599,39 @@ Desktop::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 		case kMsgAdoptApp:
 			_AdoptApp(link);
 			break;
+
+		case kMsgHandoffSystemApps:
+		{
+			port_id targetPort = -1;
+			if (link.Read<port_id>(&targetPort) != B_OK)
+				break;
+			if (fLastSenderTeam != getpid() || fQuitting || targetPort < 0
+				|| targetPort == fMessagePort) {
+				break;
+			}
+			fHandoffPort = targetPort;
+			fApplicationsLock.Lock();
+			for (int32 i = 0; i < fApplications.CountItems(); i++) {
+				ServerApp* app = fApplications.ItemAt(i);
+				team_info appTeamInfo;
+				if (get_team_info(app->ClientTeam(), &appTeamInfo) != B_OK
+					|| appTeamInfo.uid != 0) {
+					continue;
+				}
+				// Login owns the uid 0 sign-in / lock desktop and stays there.
+				if (strcmp(app->Signature(), "application/x-vnd.Haiku-Login")
+						== 0) {
+					continue;
+				}
+				AppOrigin* origin = _FindOrigin(app);
+				if (origin != NULL) {
+					origin->handOff = true;
+					app->PostMessage(B_QUIT_REQUESTED);
+				}
+			}
+			fApplicationsLock.Unlock();
+			break;
+		}
 // SPDX-SnippetEnd
 
 		case AS_ACTIVATE_APP:
@@ -5299,6 +5335,18 @@ Desktop::_SetWorkspace(int32 index, bool moveFocusWindow)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+void
+Desktop::HandoffSystemApps(port_id targetPort)
+{
+	if (targetPort < 0 || targetPort == fMessagePort)
+		return;
+	BPrivate::LinkSender link(fMessagePort);
+	link.StartMessage(kMsgHandoffSystemApps);
+	link.Attach<port_id>(targetPort);
+	link.Flush();
+}
+
+
 Desktop::AppOrigin*
 Desktop::_FindOrigin(ServerApp* app)
 {

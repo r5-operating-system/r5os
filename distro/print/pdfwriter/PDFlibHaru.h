@@ -119,6 +119,9 @@ void		PDF_encoding_set_char(PDF* p, const char* encoding, int slot,
 				const char* glyphName, int unicode);
 void		PDF_set_text_pos(PDF* p, float x, float y);
 void		PDF_show2(PDF* p, const char* text, int length);
+void		PDF_begin_actual_text(PDF* p, const char* utf8, int length,
+				float x, float y, float fontSize);
+void		PDF_end_actual_text(PDF* p);
 
 int			PDF_add_bookmark(PDF* p, const char* text, int parent,
 				int open);

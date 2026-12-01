@@ -9,6 +9,30 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-01 - Print setup visible after Sign in and complete PDF text layer (#4759)
+
+- Problem:
+  1. After Sign in, Print setup did not appear on the framebuffer and Enter did not reach OK.
+  2. `Font page.pdf` only had the short labels (`Greek:`, `Cyrillic`, `Arabic:`, `Japan`) in the text layer; the Latin, Greek, Cyrillic, Arabic and Japanese sentences were missing.
+- Cause (verified before changing):
+  1. `print_server` starts at boot (`distro/print/launch/print_server`), so `AS_GET_DESKTOP` attaches it to Desktop 0 (`uid 0`). On Sign in, `AppServer::_ActivateDesktop()` hid Desktop 0 without handing uid 0 system services over to Desktop 1001 (`Desktop::_AdoptApp()` was only called in `_DestroyDesktop()`). A diagnostic log in `ServerApp::_CreateWindow()` confirmed `create window "Page setup" team 82 uid 0 desktop 0 shown 0` while `print_addon_server` (`"PDF Writer"`, started after Sign in) landed on `desktop 1001 shown 1`.
+  2. `PDFWriter::ToUnicode()` (`distro/print/pdfwriter/PDFText.cpp`) appended 2-byte big-endian UCS-2 pairs with `BString::Append(pair, 2)`, which calls `strlen_clamp(pair, 2)` and drops every NUL byte — dropping all code points `< 0x100` so `unicode.Length()` only counted non-ASCII characters and truncated `DrawString()`. In addition, `NotoSansCJKjp-VF.otf` (CFF2, no `glyf`) is drawn as outlines with `BFont::GetGlyphShapes()`, which had no PDF text layer.
+- Change:
+  - `distro/desktop/src/servers/app/Desktop.h`, `Desktop.cpp`, `distro/app_server/AppServer.cpp`: on `AppServer::_ActivateDesktop()` to a user desktop (`uid >= 1000`), hand off uid 0 system services (excluding `application/x-vnd.Haiku-Login`) from hidden desktops to the shown desktop via `Desktop::HandoffSystemApps()` and the existing `Desktop::_AdoptApp()` (`kMsgAdoptApp`) path.
+  - `distro/print/pdfwriter/PDFText.cpp`: `ToUnicode()` writes directly via `LockBuffer()` / `UnlockBuffer(outLen)` so NUL bytes in UCS-2 are preserved.
+  - `distro/print/pdfwriter/PDFlibHaru.h`, `PDFlibHaru.cpp`, `PDFText.cpp`: wrap outline-drawn glyphs in `/Span << /ActualText <FEFF...> >> BDC ... EMC` with an invisible text anchor (`3 Tr`) so CFF/CFF2 faces such as `Noto Sans CJK JP` are included in the PDF text layer.
+  - `scripts/pdf-font-page.cpp`, `scripts/pdf-fonts-guest.sh`, `scripts/qemu-pdf-fonts.py`: fix `Insert(split, kSecond, ...)` so `kSecond` is appended after `kFirst` instead of splitting `語` at offset 0; confirm Print setup with Enter (no `'cwok'` workaround) and with a mouse click on OK from StyledEdit; fix PDF filename extraction from `bfs_shell` output.
+- Tested (QEMU KVM, administrator `user` uid 1001, AMD64 image built with `scripts/build-locked.sh`, 1 Dec 2026):
+  - Syslog confirms `app_server: desktop 1001 serves application/x-vnd.Be-PSRV` and `print_server: print dialog frame 160,80 183x201 feel No error hidden 0 active 1`.
+  - Screendumps `page.png` vs `pagesetup.png` show Print setup on screen (`36753/36783` pixels = 99.9% changed in `(160,80)-(343,281)`).
+  - Enter confirmed OK in `pdf-font-page` and wrote `Documents/Font page.pdf` (56,564 bytes, embedding `Manrope-Regular` and `NotoSerif-Regular`, no Helvetica).
+  - Mouse click at `(300, 261)` confirmed OK in StyledEdit's Print setup and wrote `Documents/Scripts.txt.pdf` (18,988 bytes, with "Saved as PDF" notification).
+  - Decompressing the PDF content streams and decoding `/ToUnicode` CMaps and `/ActualText` spans in Python extracted all 12 lines of `Font page.pdf` verbatim (Manrope and Noto Serif: Latin, Greek `αβγδε Ω`, Cyrillic `Я журавль`, Arabic `العربية`, Japanese `あ日本語`).
+- Limits / not tested:
+  - No real printer was tested (only Save as PDF in QEMU).
+  - `pdftotext` is not installed on the build host, so text extraction was verified by parsing the PDF content streams, `/ToUnicode` CMaps, and `/ActualText` spans in Python rather than running the `pdftotext` binary directly.
+  - Not tested on the 5625U, under a standard account, or with a rendered pixel comparison of the PDF against the screen.
+
 ## 2026-12-01 - Save as PDF embeds the font on the page (#4759)
 
 - Problem: Save as PDF wrote the page in Helvetica. Latin looked right. Greek, Cyrillic, Arabic and Japanese became "?".

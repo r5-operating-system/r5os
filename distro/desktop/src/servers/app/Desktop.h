@@ -97,6 +97,9 @@ public:
 			// port). Set by AppServer before B_QUIT_REQUESTED.
 			void				SetHandoffPort(port_id port)
 									{ fHandoffPort = port; }
+			// Hand off uid 0 system services (excluding Login) to the newly
+			// activated user desktop using the same _AdoptApp() path.
+			void				HandoffSystemApps(port_id targetPort);
 // SPDX-SnippetEnd
 
 			uid_t				UserID() const { return fUserID; }

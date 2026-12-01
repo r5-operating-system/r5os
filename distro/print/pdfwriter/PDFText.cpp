@@ -173,9 +173,16 @@ PDFWriter::ToUnicode(const char *string, BString &unicode)
 	// convert_from_utf8 faulted in print_addon_server (utf8_mbtowc) while
 	// saving a page that mixes scripts (QEMU, 1 Dec 2026). Decode UTF-8 to
 	// big-endian UCS-2 here. A byte that is not UTF-8 becomes U+FFFD.
+	// Use LockBuffer/UnlockBuffer(outLen) because BString::Append(const char*,
+	// int32) stops at NUL bytes, which dropped every code point < 0x100.
 	unicode = "";
-	if (string == NULL)
+	if (string == NULL || *string == '\0')
 		return;
+	int32 maxBytes = (int32)strlen(string) * 2;
+	char* out = unicode.LockBuffer(maxBytes);
+	if (out == NULL)
+		return;
+	int32 outLen = 0;
 	const unsigned char* s = (const unsigned char*)string;
 	while (*s != 0) {
 		uint32 code = 0xFFFD;
@@ -199,11 +206,10 @@ PDFWriter::ToUnicode(const char *string, BString &unicode)
 		s += advance;
 		if (code > 0xFFFF)
 			code = 0xFFFD;
-		char pair[2];
-		pair[0] = (char)(code >> 8);
-		pair[1] = (char)code;
-		unicode.Append(pair, 2);
+		out[outLen++] = (char)(code >> 8);
+		out[outLen++] = (char)code;
 	}
+	unicode.UnlockBuffer(outLen);
 // SPDX-SnippetEnd
 }
 
@@ -295,12 +301,15 @@ PDFWriter::PaintCharacter(BFont& face, const char* utf8, int16 size,
 	}
 
 	// libharu cannot embed this face (OpenType CFF, or Type 1). The
-	// outlines are the same face the screen drew.
+	// outlines are the same face the screen drew; wrap them in an
+	// /ActualText span with invisible text so the text layer is preserved.
 	BShape glyph;
 	BShape* shapes[1] = { &glyph };
 	face.GetGlyphShapes(utf8, 1, shapes);
 	if (!glyph.Bounds().IsValid())
 		return true;
+	PDF_begin_actual_text(fPdf, utf8, size, tx(fState->penX), ty(fState->penY),
+		scale(face.Size()));
 	BPoint pen(fState->penX, fState->penY);
 	PushInternalState();
 	SetOrigin(pen);
@@ -309,6 +318,7 @@ PDFWriter::PaintCharacter(BFont& face, const char* utf8, int16 size,
 		iterator.Iterate(&glyph);
 	}
 	PopInternalState();
+	PDF_end_actual_text(fPdf);
 	return true;
 }
 

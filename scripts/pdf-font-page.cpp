@@ -74,7 +74,7 @@ public:
 
 		view->SetText(kFirst);
 		int32 split = view->TextLength();
-		view->Insert(kSecond);
+		view->Insert(split, kSecond, strlen(kSecond));
 
 		BFont manrope(be_plain_font);
 		manrope.SetSize(18);
