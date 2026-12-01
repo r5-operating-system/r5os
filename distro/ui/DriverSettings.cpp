@@ -10,6 +10,7 @@
 
 #include "AdminLock.h"
 
+#include <R5UI.h>
 #include <String.h>
 
 #include <errno.h>
@@ -20,9 +21,11 @@
 #include <unistd.h>
 
 
-// load_driver_settings() in the kernel always reads kUserSettingsDirectory
-// (headers/private/system/directories.h) plus "kernel/drivers", not the home
-// of the person who changes the setting.
+// load_driver_settings() in the kernel reads virtual_memory from
+// /boot/system/settings/kernel/drivers/virtual_memory first
+// (driver_settings.cpp), and other driver settings from
+// kUserSettingsDirectory ("/boot/home/config/settings") plus "kernel/drivers".
+static const char* kSystemSettingsDirectory = "/boot/system/settings";
 static const char* kKernelSettingsDirectory = "/boot/home/config/settings";
 static const char* kDriverSettingsSubdirectory = "kernel/drivers";
 
@@ -31,13 +34,22 @@ static const char* kDriverSettingsSubdirectory = "kernel/drivers";
 static const off_t kMaxDriverSettingsSize = 1024 * 1024;
 
 
+static const char*
+settings_base_directory(const char* fileName)
+{
+	if (fileName != NULL && strcmp(fileName, "virtual_memory") == 0)
+		return kSystemSettingsDirectory;
+	return kKernelSettingsDirectory;
+}
+
+
 static status_t
 driver_settings_path(const char* fileName, char* path, size_t pathSize)
 {
 	if (fileName == NULL || fileName[0] == '\0' || strchr(fileName, '/') != NULL
 		|| strcmp(fileName, ".") == 0 || strcmp(fileName, "..") == 0)
 		return B_BAD_VALUE;
-	if (snprintf(path, pathSize, "%s/%s/%s", kKernelSettingsDirectory,
+	if (snprintf(path, pathSize, "%s/%s/%s", settings_base_directory(fileName),
 			kDriverSettingsSubdirectory, fileName) >= (int)pathSize)
 		return B_NAME_TOO_LONG;
 	return B_OK;
@@ -45,7 +57,7 @@ driver_settings_path(const char* fileName, char* path, size_t pathSize)
 
 
 static status_t
-make_driver_settings_directory()
+make_driver_settings_directory(const char* baseDirectory)
 {
 	// BPath::SetTo and create_directory both walk the path with a BEntry,
 	// which left kernel/drivers without the file. Each level uses mkdir().
@@ -53,7 +65,7 @@ make_driver_settings_directory()
 	char directory[B_PATH_NAME_LENGTH];
 	for (size_t i = 0; i < sizeof(levels) / sizeof(levels[0]); i++) {
 		if (snprintf(directory, sizeof(directory), "%s/%s",
-				kKernelSettingsDirectory, levels[i]) >= (int)sizeof(directory))
+				baseDirectory, levels[i]) >= (int)sizeof(directory))
 			return B_NAME_TOO_LONG;
 		if (mkdir(directory, 0755) < 0 && errno != EEXIST)
 			return errno != 0 ? errno : B_ERROR;
@@ -109,31 +121,9 @@ is_settings_key(const BString& line, const char* key)
 static status_t
 write_atomically(const char* path, const BString& text)
 {
-	// A crash or a full disk never leaves an empty file. rename() also
-	// replaces a file owned by someone else in a directory this team may
-	// write.
-	char tempPath[B_PATH_NAME_LENGTH];
-	if (snprintf(tempPath, sizeof(tempPath), "%s.tmp", path)
-			>= (int)sizeof(tempPath))
-		return B_NAME_TOO_LONG;
-
-	int fd = open(tempPath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-	if (fd < 0)
-		return errno != 0 ? errno : B_ERROR;
-
-	status_t status = B_OK;
-	ssize_t written = write(fd, text.String(), (size_t)text.Length());
-	if (written != (ssize_t)text.Length())
-		status = written < 0 && errno != 0 ? errno : B_ERROR;
-	else if (fsync(fd) != 0)
-		status = errno != 0 ? errno : B_ERROR;
-	close(fd);
-
-	if (status == B_OK && rename(tempPath, path) != 0)
-		status = errno != 0 ? errno : B_ERROR;
-	if (status != B_OK)
-		unlink(tempPath);
-	return status;
+	// A crash or a full disk never leaves an empty file. Rename replaces a
+	// file owned by someone else in a directory this team may write.
+	return r5_replace_file(path, text.String(), (size_t)text.Length());
 }
 
 
@@ -203,7 +193,7 @@ r5_driver_settings_write(const char* fileName, const char* const* keys,
 		return status;
 	if (keyCount < 0 || (keyCount > 0 && keys == NULL))
 		return B_BAD_VALUE;
-	status = make_driver_settings_directory();
+	status = make_driver_settings_directory(settings_base_directory(fileName));
 	if (status != B_OK)
 		return status;
 

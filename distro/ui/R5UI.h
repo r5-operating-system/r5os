@@ -123,4 +123,11 @@ status_t r5_settings_open_page(const char* pageId);
 // rounded pixel size first and re-renders on B_FONTS_UPDATED.
 void r5_draw_bitmap_1to1(BView* view, const BBitmap* bitmap, BRect frame);
 
+// Added 30 Nov 2026. Write `size` bytes to `path` by a temporary file beside
+// it (`path` + ".tmp"), BFile::Write, BNode::Sync, then BEntry::Rename onto
+// `path` (replacing a file that is already there). On any failure the
+// temporary file is removed and `path` is left as it was. `path` is an
+// absolute path. `data` may be NULL only when `size` is 0.
+status_t r5_replace_file(const char* path, const void* data, size_t size);
+
 #endif

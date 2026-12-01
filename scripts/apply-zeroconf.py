@@ -10,6 +10,7 @@ HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/home/nickr/r5os/hai
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "distro" / "zeroconf"
 AIRPRINT = ROOT / "distro" / "print" / "airprint"
+PRINT_LAUNCH = ROOT / "distro" / "print" / "launch"
 
 
 def replace_once(path: pathlib.Path, old: str, new: str, tag: str) -> None:
@@ -51,6 +52,11 @@ def copy_sources() -> None:
     ):
         shutil.copy2(AIRPRINT / name, dest_air / name)
         print(f"copied {name} -> {dest_air}")
+    # print_server from the start, for USB printers (docs/PRINTERS.md).
+    dest_launch = HAIKU / "data" / "launch" / "r5"
+    dest_launch.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(PRINT_LAUNCH / "print_server", dest_launch / "print_server")
+    print(f"copied print_server -> {dest_launch}")
 
 
 def patch_netresolv_jam() -> None:
@@ -84,6 +90,19 @@ def patch_print_jams() -> None:
         "\tPreview\n] ;",
         "\tPreview\n\tAirPrint\n] ;",
         "Haiku #16318 ship AirPrint in image",
+    )
+    replace_once(
+        HAIKU / "build" / "jam" / "images" / "definitions" / "regular",
+        "\tPreview\n\tAirPrint\n] ;\n",
+        "\tPreview\n\tAirPrint\n] ;\n\n"
+        "# R5: print_server from the start, for USB printers"
+        " (distro/print/launch).\n"
+        "local r5PrintLaunch = <r5-launch>print_server ;\n"
+        "SEARCH on $(r5PrintLaunch) = [ FDirName $(HAIKU_TOP) data launch r5 ] ;\n"
+        "AddDirectoryToHaikuImage system non-packaged data launch ;\n"
+        "AddFilesToHaikuImage system non-packaged data launch"
+        " : $(r5PrintLaunch) ;\n",
+        "R5 print_server launch",
     )
     replace_once(
         HAIKU / "src" / "add-ons" / "print" / "transports" / "ipp" / "Jamfile",

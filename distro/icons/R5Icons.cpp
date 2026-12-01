@@ -953,3 +953,58 @@ r5_level_glyph_draw(BView* view, r5_level_glyph which, BRect frame,
 	}
 	view->PopState();
 }
+
+
+status_t
+r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size,
+	float fraction)
+{
+	if (icon == NULL || icon->ColorSpace() != B_RGBA32 || data == NULL
+		|| size == 0 || fraction <= 0 || fraction > 1) {
+		return B_BAD_VALUE;
+	}
+	int32 width = icon->Bounds().IntegerWidth() + 1;
+	int32 height = icon->Bounds().IntegerHeight() + 1;
+	int32 side = std::max((int32)1,
+		(int32)roundf(std::min(width, height) * fraction));
+	BBitmap overlay(BRect(0, 0, side - 1, side - 1), B_RGBA32);
+	status_t status = overlay.InitCheck();
+	if (status != B_OK)
+		return status;
+	status = BIconUtils::GetVectorIcon(data, size, &overlay);
+	if (status != B_OK)
+		return status;
+
+	// Blended over the lower right corner.
+	int32 left = width - side;
+	int32 top = height - side;
+	uint8* dstRow = (uint8*)icon->Bits() + top * icon->BytesPerRow()
+		+ left * 4;
+	const uint8* srcRow = (const uint8*)overlay.Bits();
+	for (int32 y = 0; y < side; y++) {
+		uint8* dst = dstRow;
+		const uint8* src = srcRow;
+		for (int32 x = 0; x < side; x++) {
+			uint8 alpha = src[3];
+			if (alpha == 255) {
+				dst[0] = src[0];
+				dst[1] = src[1];
+				dst[2] = src[2];
+				dst[3] = 255;
+			} else if (alpha != 0) {
+				dst[0] = (uint8)((src[0] * alpha + dst[0] * (255 - alpha))
+					/ 255);
+				dst[1] = (uint8)((src[1] * alpha + dst[1] * (255 - alpha))
+					/ 255);
+				dst[2] = (uint8)((src[2] * alpha + dst[2] * (255 - alpha))
+					/ 255);
+				dst[3] = (uint8)(alpha + (dst[3] * (255 - alpha)) / 255);
+			}
+			dst += 4;
+			src += 4;
+		}
+		dstRow += icon->BytesPerRow();
+		srcRow += overlay.BytesPerRow();
+	}
+	return B_OK;
+}

@@ -114,7 +114,7 @@ Support levels (do not skip): **buildable → bootable → functional → deskto
 1. Run relevant tests; inspect the diff for unrelated edits.
 2. Commit locally. Ticket-status changes must include `python3 scripts/tracker-report.py` plus `tracker/r5-status.tsv` and `tracker/STATUS.md` in the same commit.
 3. Build AMD64 from your own worktree with `scripts/build-locked.sh` in WSL. It applies `distro/` (`scripts/apply-overlay.sh`) and jams under one lock on the shared WSL Haiku tree. The apply first puts back what another worktree left in that tree (`scripts/tree-owner.sh`). Do not run `apply-overlay.sh`, an `apply-*.py` and `jam-r5-raw.sh` one after the other. Do not reset or `git clean` the shared tree, and do not change another session's files in it.
-4. Boot QEMU on your own copy of `r5-os.image`. `scripts/run-qemu-r5.sh` stops every QEMU, so do not use it while another session may run one.
+4. Boot QEMU on your own copy of `r5-os.image`. `scripts/run-qemu-r5.sh` stops every QEMU, so do not use it while another session may run one. When a QEMU or VirtualBox run is done, delete your own image copy and its temporary folder in WSL. Keep only what the report needs (screenshots, logs) in `generated/`. Do not delete another session's files.
 5. For arch-specific code, test that arch (or state that it was not tested).
 6. Update `CHANGELOG.md` (newest first) for user-visible behavior, chosen paths, mistakes, and limits.
 7. Ask before `git push` / PR to `main`.
@@ -147,11 +147,11 @@ Older string patches are still in some `apply-*.py` scripts. Do not add more. Re
 
 Product accounts: one **administrator** (login name `user`, home `/boot/home`) and optional **standard** people under `/boot/home/users/<name>`. Names like `nicky` in tests are fixtures from Users & Accounts, not image users. System logins (`sshd`, `ftp`, `nobody`) are not people.
 
-The image still ships `user` as uid 0. On the first Sign in, Login moves that account to the first free uid ≥ 1000 and keeps a locked `root` at uid 0 (build 10007, `docs/MULTIUSER.md`). Login, launch_daemon, and the registrar stay uid 0. Sign in gates Tracker/Deskbar, which then run as the signed-in account and home; Log out returns to Sign in on the same session. Extra homes are mode `0700`. Uid 0 still reads them. Tested in VirtualBox: `user` cannot list a standard person's home. Do not claim a second graphical session, fast user switching, or that uid 0 cannot read homes.
+The image still ships `user` as uid 0. On the first Sign in, Login moves that account to the first free uid ≥ 1000 and keeps a locked `root` at uid 0 (build 10007, `docs/MULTIUSER.md`). Login, launch_daemon, and the registrar stay uid 0. Sign in gates Tracker/Deskbar, which then run as the signed-in account and home; Log out returns to Sign in on the same session. Extra homes are mode `0700`. Uid 0 still reads them. Tested in VirtualBox: `user` cannot list a standard person's home. Fast user switching shipped in build 10074 (`docs/MULTIUSER.md`). Do not claim that uid 0 cannot read homes.
 
 Keep `/boot/home` as the administrator’s home (Haiku apps and `find_directory`). Do not hardcode home paths in apps; use `find_directory` / POSIX `getpwuid`.
 
-One graphical session at a time until fast user switching exists. Do not run the whole desktop as root to make admin UI easy. Privileged work (useradd) through a checked helper. Haiku already has `src/apps/login` (`BLaunchRoster().StartSession`) and `src/bin/multiuser` (`useradd`, `passwd`); reuse them. Ticket #8940 is the login-screen tracker item.
+One desktop is shown at a time; the desktops of other signed-in people are hidden. Do not run the whole desktop as root to make admin UI easy. Privileged work (useradd) through a checked helper. Haiku already has `src/apps/login` (`BLaunchRoster().StartSession`) and `src/bin/multiuser` (`useradd`, `passwd`); reuse them. Ticket #8940 is the login-screen tracker item.
 
 Password material must not appear in logs, process argv, or What’s new text.
 

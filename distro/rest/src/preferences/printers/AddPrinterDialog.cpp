@@ -19,6 +19,16 @@
 
 #include <stdio.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <string.h>
+
+#include <Alert.h>
+#include <R5Admin.h>
+#include <R5PrintServer.h>
+// SPDX-SnippetEnd
+
 #include <Button.h>
 #include <Catalog.h>
 #include <FindDirectory.h>
@@ -101,7 +111,13 @@ AddPrinterDialog::MessageReceived(BMessage* msg)
 void
 AddPrinterDialog::_AddPrinter(BMessage *msg)
 {
-	BMessage m(PSRV_MAKE_PRINTER);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// R5: through print_server's admin port, so the kernel names who asks
+	// (only an administrator adds printers for everyone).
+	BMessage m(R5_PSRV_ADD_PRINTER);
+// SPDX-SnippetEnd
 	BMessenger msgr;
 	if (GetPrinterServerMessenger(msgr) != B_OK)
 		return;
@@ -117,10 +133,23 @@ AddPrinterDialog::_AddPrinter(BMessage *msg)
 	m.AddString("driver", fPrinterText.String());
 	m.AddString("transport", transport.String());
 	m.AddString("transport path", transportPath.String());
-	m.AddString("printer name", fNameText.String());
 	m.AddString("connection", "Local");
-	msgr.SendMessage(&m);
-		// request print_server to create printer
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	m.AddString("name", fNameText.String());
+	BMessage reply;
+	status_t status = r5_admin_send(msgr, &m, &reply);
+	if (status == B_OK)
+		status = reply.GetInt32("status", B_ERROR);
+	if (status != B_OK) {
+		BString text(B_TRANSLATE("The printer could not be added: %error%"));
+		text.ReplaceFirst("%error%", strerror(status));
+		BAlert* alert = new BAlert("", text.String(), B_TRANSLATE("OK"));
+		alert->Go(NULL);
+	}
+// SPDX-SnippetEnd
+
 }
 
 

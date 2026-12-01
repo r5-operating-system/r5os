@@ -11,6 +11,7 @@
 #include "SettingsMessages.h"
 #include "SettingsModule.h"
 
+#include <AdminLock.h>
 #include <Alert.h>
 #include <Box.h>
 #include <Catalog.h>
@@ -659,8 +660,14 @@ VirtualMemoryModule::_LoadFile()
 		"The settings file could not be read. "
 		"The defaults are shown; a change writes them.");
 	off_t length = 0;
-	if (file.GetSize(&length) != B_OK || length <= 0 || length > 64 * 1024) {
+	if (file.GetSize(&length) != B_OK || length < 0 || length > 64 * 1024) {
 		fNotice = B_TRANSLATE_NOCOLLECT(kUnreadable);
+		fOpened = fCurrent;
+		return;
+	}
+	if (length == 0) {
+		// AccountAdmin creates an empty 0-byte placeholder on boot; the
+		// kernel treats it as default automatic swap without warning.
 		fOpened = fCurrent;
 		return;
 	}
@@ -705,32 +712,15 @@ VirtualMemoryModule::_LoadFile()
 }
 
 
-static status_t
-write_text_atomically(const char* path, const BString& text)
-{
-	char tempPath[B_PATH_NAME_LENGTH];
-	if (snprintf(tempPath, sizeof(tempPath), "%s.tmp", path)
-			>= (int)sizeof(tempPath))
-		return B_NAME_TOO_LONG;
-
-	int fd = open(tempPath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-	if (fd < 0)
-		return errno != 0 ? errno : B_ERROR;
-
-	status_t status = B_OK;
-	ssize_t written = write(fd, text.String(), (size_t)text.Length());
-	if (written != (ssize_t)text.Length())
-		status = written < 0 && errno != 0 ? errno : B_ERROR;
-	else if (fsync(fd) != 0)
-		status = errno != 0 ? errno : B_ERROR;
-	close(fd);
-
-	if (status == B_OK && rename(tempPath, path) != 0)
-		status = errno != 0 ? errno : B_ERROR;
-	if (status != B_OK)
-		unlink(tempPath);
-	return status;
-}
+static const char* const kSwapKeys[] = {
+	"vm",
+	"swap_auto",
+	"swap_size",
+	"swap_volume_name",
+	"swap_volume_device",
+	"swap_volume_filesystem",
+	"swap_volume_capacity"
+};
 
 
 status_t
@@ -747,7 +737,16 @@ VirtualMemoryModule::_Write(const SwapState& state)
 		state.automatic ? "yes" : "no",
 		state.size, info.volume_name, info.device_name, info.fsh_name,
 		(off_t)info.total_blocks * (off_t)info.block_size);
-	return write_text_atomically(kSwapPath, text);
+
+	int32 keyCount = (int32)(sizeof(kSwapKeys) / sizeof(kSwapKeys[0]));
+	if (r5_driver_settings_writable()
+		&& access("/boot/system/settings/kernel/drivers", W_OK) == 0) {
+		return r5_driver_settings_write("virtual_memory", kSwapKeys,
+			keyCount, text.String(), true);
+	}
+	BString error;
+	return r5_admin_set_driver_setting("virtual_memory", kSwapKeys,
+		keyCount, text.String(), true, error);
 }
 
 

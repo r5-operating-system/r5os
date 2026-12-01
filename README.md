@@ -21,17 +21,29 @@ pleasure to use, with plenty of personality of its own.
   soft shadows, frosted glass and smooth animations, with every window
   drawn on the GPU (thanks, Skia). Pick Quiet, Balanced or Glassy. Dark
   mode? Obviously.
+- **Themes.** Light or dark, your own accent colour, round or square
+  corners, and a Deskbar that can float.
+- **Multi-monitor.** Connect a second monitor (over HDMI).
 - **Speaks Vulkan and OpenGL, no Linux required.** RADV for Vulkan,
   OpenGL on top. Yes, really.
 - **One desktop, two screens.** Plug a monitor into HDMI and drag your
   windows across. Put it left, right, above or below, pick which screen
   gets the Deskbar, and screenshot one screen or all of them. On Selected
   Hardware today.
-- **Settings that don't send you on a treasure hunt.** Display,
-  Appearance, Wi-Fi, Network, Bluetooth, Notifications, Game controllers
-  and more, all in one window. Change it, see it, done.
+- **Settings that don't send you on a treasure hunt.** Display, Theme,
+  Appearance, Power, Wi-Fi, Network, Bluetooth, Printers, Notifications,
+  Game controllers, About R5 and more, all in one window. Change it, see it,
+  done.
 - **Your account, your stuff.** User accounts, a sign-in screen, screen
-  locking and separate home folders.
+  locking and separate home folders. There's also a guest account and a
+  Shared folder.
+- **Fast user switching.**
+- **Aomi.** Our own web browser, built on Servo. Still experimental.
+- **Printers.** See your printers, their status and ink, and your print
+  jobs in Settings. Every account has its own default printer. Print
+  without a driver, or save as PDF.
+- **exFAT and SD cards.** Write to exFAT cards and USB sticks. Realtek
+  SD card readers work.
 - **Wi-Fi 6 and WPA3.** On selected cards, plus IPv6, network discovery
   and shared folders with Windows.
 - **Print it. Play it.** AirPrint and IPP printing, and play your music
@@ -57,7 +69,9 @@ desktop drawn in software. VirtualBox and QEMU are welcome too.
 Floating windows in a sleek new R5 frame, soft shadows, frosted glass,
 animations that feel just right, and your GPU doing the heavy lifting.
 This isn't a desktop pretending to be modern. Want it subtle or full
-glass? Quiet, Balanced or Glassy: your call. And every setting lives in
+glass? Quiet, Balanced or Glassy: your call. Pick a theme, light or
+dark, and your own accent colour. The Deskbar can float, or stay
+Classic. And every setting lives in
 one tidy window. Change something, see it straight away, and change your
 mind whenever you like.
 
@@ -66,9 +80,18 @@ mind whenever you like.
 **Your computer. Your space. Your rules.**
 
 Everyone gets their own user account, their own files and their own
-settings. Stepping away? Lock the screen. Done for the day? Log out. The
+settings. Stepping away? Lock the screen. Done for the day? Log out.
+Someone else wants a turn? Switch accounts, your apps stay open. A guest
+account is there for visitors, and it is wiped when they log out. The
 important system settings stay behind a lock, and an administrator's
 password opens it.
+
+## Aomi
+
+**Our own web browser.**
+
+Aomi is a small web browser built on Servo. It's still experimental, so
+WebPositive stays the default for now.
 
 ## Everything a little more connected
 
@@ -94,8 +117,9 @@ your keyboard is saying.
 **A modern desktop deserves modern graphics.**
 
 Native Vulkan, OpenGL on top, and a desktop and windows that are finally
-drawn on the GPU. No Linux kernel required. Something not right? Safe
-mode in the boot menu always brings back the classic drawing. For now
+drawn on the GPU. No Linux kernel required. A second screen over HDMI
+works too. Something not right? Safe mode in the boot menu always
+brings back the classic drawing. For now
 the GPU path is tested on specific hardware; other hardware gets the
 same look in software, just with your processor working a bit harder.
 
@@ -104,10 +128,10 @@ same look in software, just with your processor working a bit harder.
 **The little things add up.**
 
 R5 is optimised for modern AMD64 processors, and we keep at it. It loves
-AMD and Intel CPUs, loads AMD microcode updates, and uses AVX2 and FMA
-when your CPU has them. Fast cores get the fast work, idle cores get to
-sleep, and start-up and shutdown are quicker. You'll probably never
-notice any of it. That's rather the point.
+AMD and Intel CPUs, loads AMD and Intel microcode updates, and uses AVX2
+and FMA when your CPU has them. Fast cores get the fast work, idle cores
+get to sleep, and start-up and shutdown are quicker. You'll probably
+never notice any of it. That's rather the point.
 
 ## Bring R5 along for the ride
 
@@ -146,7 +170,7 @@ glimpse of where we're heading.
 R5 is under active development. There's no public release just yet, but
 development is moving forward.
 
--   **Current build:** 10066
+-   **Current build:** 10082
 -   **Version:** 2026.1-dev
 -   **Primary architecture:** AMD64
 -   **Minimum processor:** a 64-bit AMD or Intel CPU with x86-64-v2

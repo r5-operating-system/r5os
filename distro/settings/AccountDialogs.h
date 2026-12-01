@@ -9,9 +9,9 @@
 #define R5_SETTINGS_ACCOUNT_DIALOGS_H
 
 
-#include <Control.h>
 #include <Messenger.h>
 #include <String.h>
+#include <View.h>
 #include <Window.h>
 
 
@@ -19,7 +19,6 @@ class BBitmap;
 class BButton;
 class BFilePanel;
 class BStringView;
-class BTextView;
 struct entry_ref;
 
 namespace BAppearanceKit {
@@ -87,55 +86,6 @@ private:
 			bool				fHasColor;
 			bool				fSmall;
 			bool				fBold;
-};
-
-
-// A text field with an optional gray placeholder and a gray hint at its
-// right edge, in the same frame as BAppearanceKit::BPasswordControl, so the
-// fields of a window look alike. Its message is sent on Enter and when the
-// focus leaves a changed field; the modification message on every change.
-class AccountTextField : public BControl {
-public:
-								AccountTextField(const char* name,
-									BMessage* message = NULL);
-	virtual						~AccountTextField();
-
-			const char*			Text() const;
-			void				SetText(const char* text);
-			BTextView*			TextView() const { return fTextView; }
-			void				SetPlaceholder(const char* text);
-			const char*			Placeholder() const
-									{ return fPlaceholder.String(); }
-			void				SetRightHint(const char* text);
-			void				SetModificationMessage(BMessage* message);
-			// A lower field (30 instead of 38 mockup pixels), for a form on a
-			// Settings page beside menus and buttons.
-			void				SetCompact(bool compact);
-			void				TextChanged();
-			void				EditingDone();
-
-	virtual	void				AttachedToWindow();
-	virtual	void				MessageReceived(BMessage* message);
-	virtual	void				FrameResized(float width, float height);
-	virtual	void				Draw(BRect updateRect);
-	virtual	void				MouseDown(BPoint where);
-	virtual	void				MakeFocus(bool focus = true);
-	virtual	void				SetEnabled(bool enabled);
-	virtual	void				WindowActivated(bool active);
-	virtual	BSize				MinSize();
-	virtual	BSize				MaxSize();
-	virtual	BSize				PreferredSize();
-
-private:
-			void				_LayoutText();
-			void				_ApplyColors();
-
-			BTextView*			fTextView;
-			BString				fPlaceholder;
-			BString				fRightHint;
-			BString				fLastSent;
-			BMessage*			fModification;
-			bool				fCompact;
 };
 
 

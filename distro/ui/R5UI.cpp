@@ -26,10 +26,13 @@
 
 #include <Application.h>
 #include <Bitmap.h>
+#include <Entry.h>
+#include <File.h>
 #include <Font.h>
 #include <InterfaceDefs.h>
 #include <Message.h>
 #include <Roster.h>
+#include <String.h>
 #include <View.h>
 
 #include <algorithm>
@@ -316,4 +319,47 @@ r5_draw_bitmap_1to1(BView* view, const BBitmap* bitmap, BRect frame)
 
 	view->SetBlendingMode(srcAlpha, alphaFunc);
 	view->SetDrawingMode(oldMode);
+}
+
+
+status_t
+r5_replace_file(const char* path, const void* data, size_t size)
+{
+	if (path == NULL || path[0] != '/' || (data == NULL && size != 0))
+		return B_BAD_VALUE;
+
+	BString temp(path);
+	temp.Append(".tmp");
+	if (temp.Length() >= B_PATH_NAME_LENGTH)
+		return B_NAME_TOO_LONG;
+
+	status_t status = B_OK;
+	{
+		BFile file(temp.String(),
+			B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+		status = file.InitCheck();
+		if (status == B_OK)
+			status = file.SetPermissions(0644);
+		if (status == B_OK && size > 0) {
+			ssize_t written = file.Write(data, size);
+			if (written < 0)
+				status = (status_t)written;
+			else if ((size_t)written != size)
+				status = B_ERROR;
+		}
+		if (status == B_OK)
+			status = file.Sync();
+	}
+	if (status == B_OK) {
+		BEntry entry(temp.String());
+		status = entry.InitCheck();
+		if (status == B_OK)
+			status = entry.Rename(path, true);
+	}
+	if (status != B_OK) {
+		BEntry leftover(temp.String());
+		if (leftover.InitCheck() == B_OK)
+			leftover.Remove();
+	}
+	return status;
 }

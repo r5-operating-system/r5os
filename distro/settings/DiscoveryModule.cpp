@@ -33,6 +33,7 @@
 #include <NetworkSettings.h>
 #include <NetworkSettingsAddOn.h>
 #include <ObjectList.h>
+#include <R5UI.h>
 #include <Path.h>
 #include <PathFinder.h>
 #include <ScrollView.h>
@@ -80,6 +81,8 @@ static const uint32 kMsgDiscoverable = 'dsdv';
 static const uint32 kMsgServiceSelected = 'dssl';
 static const uint32 kMsgRefresh = 'dsrf';
 static const uint32 kMsgFound = 'dsfd';
+// "Printers in this list can be added on the Printers page" (#4725).
+static const uint32 kMsgOpenPrinters = 'dsop';
 
 
 struct DiscoverySetup {
@@ -357,6 +360,7 @@ private:
 			BGroupView*			fServiceShell;
 			BListView*			fDevices;
 			BButton*			fRefresh;
+			BButton*			fOpenPrinters;
 			thread_id			fSearcher;
 };
 
@@ -496,12 +500,15 @@ DiscoveryView::DiscoveryView(DiscoveryModule* module)
 		false, true);
 	fRefresh = new BButton("refresh", B_TRANSLATE("Refresh"),
 		new BMessage(kMsgRefresh));
+	fOpenPrinters = new BButton("open printers", B_TRANSLATE("Open Printers"),
+		new BMessage(kMsgOpenPrinters));
 	BLayoutBuilder::Group<>(group)
 		.Add(scroll)
 		.AddGroup(B_HORIZONTAL, u * 10)
 			.Add(network_hint(B_TRANSLATE("Programs can reach a .local name. "
 				"Printers and speakers in this list are also offered by "
 				"Printers and AirPlay.")), 1)
+			.Add(fOpenPrinters, 0)
 			.Add(fRefresh, 0)
 			.End();
 
@@ -566,6 +573,7 @@ DiscoveryView::AttachedToWindow()
 	fDiscoverable->SetTarget(this);
 	fServices->SetTarget(this);
 	fRefresh->SetTarget(this);
+	fOpenPrinters->SetTarget(this);
 
 	gNetworkWindow = BMessenger(this);
 	fModule->Settings().StartMonitoring(BMessenger(this));
@@ -764,6 +772,10 @@ DiscoveryView::MessageReceived(BMessage* message)
 
 		case kMsgRefresh:
 			_Search();
+			break;
+
+		case kMsgOpenPrinters:
+			r5_settings_open_page("printers");
 			break;
 
 		case kMsgFound:

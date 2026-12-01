@@ -24,3 +24,7 @@ The byte tables in lock_icons.inc are unmodified HVIF exports of Haiku's
 Action_Login and Action_Logout artwork (data/artwork, exported in the
 haiku-icons collection). This notice covers those bytes. The C++ that draws
 them is separate and is MIT.
+
+distro/settings/default_star.inc holds the unmodified HVIF of Haiku's
+HaikuDepot_StarBlue artwork (data/artwork/icons), the overlay that marks the
+default printer on the Printers page. This notice covers those bytes too.

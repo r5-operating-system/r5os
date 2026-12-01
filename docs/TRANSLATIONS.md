@@ -18,7 +18,6 @@ R5's own programs keep their translations in `distro/catalogs/<folder>/<language
 | `preferences/r5ui` | `libr5ui.so`: the admin lock, the password field, the account cards, the accent names | `x-vnd.R5OS-libr5ui` |
 | `preferences/r5game` | `libr5game.so`, the Game Kit views | `x-vnd.R5OS-libr5game` |
 | `apps/login/Login` | Sign in and the lock screen | `x-vnd.Haiku-Login` |
-| `preferences/users` | Users | `x-vnd.R5OS-Users` |
 | `preferences/bluetooth` | the Bluetooth program | `x-vnd.Haiku-BluetoothPrefs` |
 | `preferences/wifi` | the Wi-Fi program | `x-vnd.Haiku-WiFi` |
 | `apps/cpuinfo` | CPU Info | `x-vnd.R5-CPUInfo` |
@@ -113,7 +112,9 @@ Done on 25 Nov 2026 (add-on 35946 on `preferences/r5bt`). The owner ran `py scri
 3. deletes `wifi` and `bluetooth_deskbar` after you type `delete` (their translations are in the repository; their Weblate history is not kept);
 4. turns on **Component discovery** on `bluetooth`, with the file mask `distro/catalogs/(?P<component>.+)/(?P<language>[^/.]+)\.po` and the template `distro/catalogs/{{ component }}/template.pot`.
 
-Discovery then creates one component per folder in `distro/catalogs` on `main`, and new ones after every push. The GitHub webhook (`https://hosted.weblate.org/hooks/github/`, event push) is on since 25 Nov 2026, so Weblate fetches `main` after each merge. Weblate's changes still come back as a pull request.
+Discovery then creates one component per folder in `distro/catalogs` on `main`, and new ones after every push. `scripts/catalogs.py` does the same: it walks those folders and has no separate list. The GitHub webhook (`https://hosted.weblate.org/hooks/github/`, event push) is on since 25 Nov 2026, so Weblate fetches `main` after each merge. Weblate's changes still come back as a pull request.
+
+Discovery is set up with `remove` off, so a folder that disappears leaves its component on Weblate. `preferences/users` (`x-vnd.R5OS-Users`) was removed on 1 Dec 2026 with the old Users program. The Account admin texts stay in Login's catalog (`apps/login/Login`, signature `x-vnd.Haiku-Login`), and the page texts stay in `preferences/settings/settings_accounts`. `scripts/weblate-discovery.py --apply` deletes the leftover component `preferences/users` (slug `preferences/users` or `preferences-users`).
 
 ## Drafts
 
