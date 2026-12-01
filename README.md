@@ -18,16 +18,28 @@ pleasure to use, with plenty of personality of its own.
 ## At a glance
 
 - **Your graphics chip finally has a job.** A sleek new R5 window frame,
-  soft shadows, frosted glass and smooth animations, with every window
-  drawn on the GPU (thanks, Skia). Pick Quiet, Balanced or Glassy. Dark
-  mode? Obviously.
+  rounded corners if you like them, soft shadows, frosted glass and
+  smooth animations, with every window drawn on the GPU (thanks, Skia).
+  Pick Quiet, Balanced or Glassy.
+- **Make it yours.** Themes in one click, light or dark, your favourite
+  accent colour, and a Deskbar that can float on your desktop as a
+  frosted-glass bar. Dark mode? Obviously.
 - **Speaks Vulkan and OpenGL, no Linux required.** RADV for Vulkan,
   OpenGL on top. Yes, really.
-- **Settings that don't send you on a treasure hunt.** Display,
-  Appearance, Wi-Fi, Network, Bluetooth, Notifications, Game controllers
-  and more, all in one window. Change it, see it, done.
-- **Your account, your stuff.** User accounts, a sign-in screen, screen
-  locking and separate home folders.
+- **Settings that don't send you on a treasure hunt.** Display, Theme,
+  Appearance, Power, Wi-Fi, Network, Bluetooth, Notifications, Game
+  controllers, About R5 and more, all in one window. Change it, see it,
+  done.
+- **Your account, your stuff.** User accounts with passwords, a sign-in
+  screen, screen locking, separate home folders and fast user switching.
+  Plus a guest account that cleans up after itself, and a Shared folder
+  for everyone.
+- **Meet Aomi.** R5's own lean web browser, now running on the
+  brand-new Servo engine. Still experimental, and already a lot of fun.
+- **Notifications, fresh from the oven.** A calm new card that glides in
+  on glass, follows your theme, and reaches whoever is signed in.
+- **Cards and sticks, sorted.** Write to exFAT cards and USB sticks, and
+  pop an SD card into a Realtek card reader.
 - **Wi-Fi 6 and WPA3.** On selected cards, plus IPv6, network discovery
   and shared folders with Windows.
 - **Print it. Play it.** AirPrint and IPP printing, and play your music
@@ -40,7 +52,8 @@ pleasure to use, with plenty of personality of its own.
   MIDI monitor.
 - **Tuned for 64-bit processors.** Optimised for modern 64-bit AMD and
   Intel processors: AVX2 and FMA where your CPU has them, a quicker
-  start, and fast cores doing the fast work. And we're not done tuning.
+  start, faster apps and files, and fast cores doing the fast work. And
+  we're not done tuning.
 - **Your Haiku apps? Still here.** Same APIs, same apps, no drama.
 
 Tried and tested On Selected Hardware. Other computers get the same
@@ -53,7 +66,10 @@ desktop drawn in software. VirtualBox and QEMU are welcome too.
 Floating windows in a sleek new R5 frame, soft shadows, frosted glass,
 animations that feel just right, and your GPU doing the heavy lifting.
 This isn't a desktop pretending to be modern. Want it subtle or full
-glass? Quiet, Balanced or Glassy: your call. And every setting lives in
+glass? Quiet, Balanced or Glassy: your call. Pick a theme, go light or
+dark, choose your accent colour, round off your windows or keep them
+square. Let the Deskbar float as a frosted-glass bar, or keep it
+Classic. Even notifications got a makeover. And every setting lives in
 one tidy window. Change something, see it straight away, and change your
 mind whenever you like.
 
@@ -62,9 +78,23 @@ mind whenever you like.
 **Your computer. Your space. Your rules.**
 
 Everyone gets their own user account, their own files and their own
-settings. Stepping away? Lock the screen. Done for the day? Log out. The
+settings. Stepping away? Lock the screen. Done for the day? Log out.
+Sharing the computer? Switch to another account while your apps keep
+running. Letting a friend borrow it? Turn on the guest account:
+everything they do is wiped when they log out. And the Shared folder on
+the desktop is where everyone can leave files for each other. The
 important system settings stay behind a lock, and an administrator's
 password opens it.
+
+## Out on the web
+
+**A browser that feels at home.**
+
+Meet Aomi, the lean new web browser for R5, now running on the
+brand-new Servo engine. Clean and compact, with downloads in a window of
+their own, settings laid out just like R5's own, dark pages when you're
+in dark mode, and it picks up again by itself when the network comes
+back. It's still experimental, so WebPositive stays the default for now.
 
 ## Everything a little more connected
 
@@ -100,10 +130,13 @@ same look in software, just with your processor working a bit harder.
 **The little things add up.**
 
 R5 is optimised for modern AMD64 processors, and we keep at it. It loves
-AMD and Intel CPUs, loads AMD microcode updates, and uses AVX2 and FMA
-when your CPU has them. Fast cores get the fast work, idle cores get to
-sleep, and start-up and shutdown are quicker. You'll probably never
-notice any of it. That's rather the point.
+AMD and Intel CPUs, loads the latest AMD or Intel microcode at every
+start, and uses AVX2 and FMA when your CPU has them. Fast cores get the
+fast work, idle cores get to sleep, and start-up and shutdown are
+quicker. Apps open faster, files copy faster, and R5 stays just as quick
+from morning to evening. Your exFAT cards and sticks are writable, and
+Realtek SD card readers just work. You'll probably never notice most of
+it. That's rather the point.
 
 ## Bring R5 along for the ride
 
@@ -121,8 +154,9 @@ horizon.
 step is HiDPI: REAL scaling that keeps text and icons crisp on
 high-resolution displays.
 
-**A more modern Deskbar.** We've been redesigning Deskbar… and oh boy,
-you're going to love this.
+**A more modern Deskbar.** The floating, frosted-glass Deskbar is just
+the start. We're still redesigning it… and oh boy, you're going to love
+this.
 
 **Bluetooth that keeps up.** You can already pair your mouse, keyboard
 or headset in Settings, and soon a lot more. Next up is LE Audio, the
@@ -142,7 +176,7 @@ glimpse of where we're heading.
 R5 is under active development. There's no public release just yet, but
 development is moving forward.
 
--   **Current build:** 10066
+-   **Current build:** 10082
 -   **Version:** 2026.1-dev
 -   **Primary architecture:** AMD64
 -   **Minimum processor:** a 64-bit AMD or Intel CPU with x86-64-v2
