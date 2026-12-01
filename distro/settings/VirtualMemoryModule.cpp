@@ -11,8 +11,8 @@
 #include "SettingsMessages.h"
 #include "SettingsModule.h"
 
+#include <AdminLock.h>
 #include <Alert.h>
-#include <R5UI.h>
 #include <Box.h>
 #include <Catalog.h>
 #include <CheckBox.h>
@@ -660,8 +660,14 @@ VirtualMemoryModule::_LoadFile()
 		"The settings file could not be read. "
 		"The defaults are shown; a change writes them.");
 	off_t length = 0;
-	if (file.GetSize(&length) != B_OK || length <= 0 || length > 64 * 1024) {
+	if (file.GetSize(&length) != B_OK || length < 0 || length > 64 * 1024) {
 		fNotice = B_TRANSLATE_NOCOLLECT(kUnreadable);
+		fOpened = fCurrent;
+		return;
+	}
+	if (length == 0) {
+		// AccountAdmin creates an empty 0-byte placeholder on boot; the
+		// kernel treats it as default automatic swap without warning.
 		fOpened = fCurrent;
 		return;
 	}
@@ -706,11 +712,15 @@ VirtualMemoryModule::_LoadFile()
 }
 
 
-static status_t
-write_text_atomically(const char* path, const BString& text)
-{
-	return r5_replace_file(path, text.String(), (size_t)text.Length());
-}
+static const char* const kSwapKeys[] = {
+	"vm",
+	"swap_auto",
+	"swap_size",
+	"swap_volume_name",
+	"swap_volume_device",
+	"swap_volume_filesystem",
+	"swap_volume_capacity"
+};
 
 
 status_t
@@ -727,7 +737,16 @@ VirtualMemoryModule::_Write(const SwapState& state)
 		state.automatic ? "yes" : "no",
 		state.size, info.volume_name, info.device_name, info.fsh_name,
 		(off_t)info.total_blocks * (off_t)info.block_size);
-	return write_text_atomically(kSwapPath, text);
+
+	int32 keyCount = (int32)(sizeof(kSwapKeys) / sizeof(kSwapKeys[0]));
+	if (r5_driver_settings_writable()
+		&& access("/boot/system/settings/kernel/drivers", W_OK) == 0) {
+		return r5_driver_settings_write("virtual_memory", kSwapKeys,
+			keyCount, text.String(), true);
+	}
+	BString error;
+	return r5_admin_set_driver_setting("virtual_memory", kSwapKeys,
+		keyCount, text.String(), true, error);
 }
 
 

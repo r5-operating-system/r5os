@@ -30,7 +30,12 @@
 enum value_kind {
 	kValueFrames,		// 128 or 256
 	kValueChannels,		// 1 to 16, or auto
-	kValueOnOff			// on or off
+	kValueOnOff,		// on or off
+	kValueYesNo,		// yes or no
+	kValueNonNegInt64,	// non-negative 64-bit integer (bytes)
+	kValueVolumeName,	// printable volume label, no driver_settings syntax
+	kValueDevicePath,	// /dev/... path, no ".."
+	kValueFsName		// filesystem name (e.g. bfs)
 };
 
 struct allowed_key {
@@ -39,7 +44,8 @@ struct allowed_key {
 	value_kind	kind;
 };
 
-// The Latency, USB layout and Virtual surround menus of Media.
+// The Latency, USB layout and Virtual surround menus of Media, and the
+// Virtual memory settings page.
 static const allowed_key kAllowedKeys[] = {
 	{ "hda.settings", "play_buffer_frames", kValueFrames },
 	{ "hda.settings", "record_buffer_frames", kValueFrames },
@@ -47,6 +53,13 @@ static const allowed_key kAllowedKeys[] = {
 	{ "usb_audio", "record_buffer_frames", kValueFrames },
 	{ "usb_audio", "channel_layout", kValueChannels },
 	{ "virtual_surround", "virtual_surround", kValueOnOff },
+	{ "virtual_memory", "vm", kValueOnOff },
+	{ "virtual_memory", "swap_auto", kValueYesNo },
+	{ "virtual_memory", "swap_size", kValueNonNegInt64 },
+	{ "virtual_memory", "swap_volume_name", kValueVolumeName },
+	{ "virtual_memory", "swap_volume_device", kValueDevicePath },
+	{ "virtual_memory", "swap_volume_filesystem", kValueFsName },
+	{ "virtual_memory", "swap_volume_capacity", kValueNonNegInt64 },
 };
 
 static const int32 kMaxKeys = 8;
@@ -77,13 +90,8 @@ find_allowed(const char* file, const char* key)
 static bool
 valid_value(value_kind kind, const BString& value)
 {
-	if (value.Length() == 0 || value.Length() > 4)
+	if (value.Length() == 0)
 		return false;
-	for (int32 i = 0; i < value.Length(); i++) {
-		char c = value.ByteAt(i);
-		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z')))
-			return false;
-	}
 
 	switch (kind) {
 		case kValueFrames:
@@ -92,6 +100,13 @@ valid_value(value_kind kind, const BString& value)
 		{
 			if (value == "auto")
 				return true;
+			if (value.Length() > 2)
+				return false;
+			for (int32 i = 0; i < value.Length(); i++) {
+				char c = value.ByteAt(i);
+				if (c < '0' || c > '9')
+					return false;
+			}
 			char* end = NULL;
 			long channels = strtol(value.String(), &end, 10);
 			return end != NULL && *end == '\0' && channels >= 1
@@ -99,6 +114,65 @@ valid_value(value_kind kind, const BString& value)
 		}
 		case kValueOnOff:
 			return value == "on" || value == "off";
+		case kValueYesNo:
+			return value == "yes" || value == "no";
+		case kValueNonNegInt64:
+		{
+			if (value.Length() > 19)
+				return false;
+			for (int32 i = 0; i < value.Length(); i++) {
+				char c = value.ByteAt(i);
+				if (c < '0' || c > '9')
+					return false;
+			}
+			char* end = NULL;
+			long long number = strtoll(value.String(), &end, 10);
+			return end != NULL && *end == '\0' && number >= 0;
+		}
+		case kValueVolumeName:
+		{
+			if (value.Length() > 255)
+				return false;
+			if (value.ByteAt(0) == ' ' || value.ByteAt(value.Length() - 1) == ' ')
+				return false;
+			for (int32 i = 0; i < value.Length(); i++) {
+				unsigned char c = (unsigned char)value.ByteAt(i);
+				if (c < 0x20 || c == 0x7f || c == '#' || c == ';'
+					|| c == '{' || c == '}' || c == '"' || c == '\''
+					|| c == '\\')
+					return false;
+			}
+			return true;
+		}
+		case kValueDevicePath:
+		{
+			if (value.Length() < 6 || value.Length() > 255
+				|| !value.StartsWith("/dev/") || value.FindFirst("..") >= 0)
+				return false;
+			for (int32 i = 0; i < value.Length(); i++) {
+				char c = value.ByteAt(i);
+				bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z')
+					|| (c >= 'A' && c <= 'Z') || c == '/' || c == '_'
+					|| c == '-' || c == '.';
+				if (!ok)
+					return false;
+			}
+			return true;
+		}
+		case kValueFsName:
+		{
+			if (value.Length() > 63)
+				return false;
+			for (int32 i = 0; i < value.Length(); i++) {
+				char c = value.ByteAt(i);
+				bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z')
+					|| (c >= 'A' && c <= 'Z') || c == '_' || c == '-'
+					|| c == '.';
+				if (!ok)
+					return false;
+			}
+			return true;
+		}
 	}
 	return false;
 }
@@ -169,9 +243,10 @@ handle_driver_settings_admin_message(BMessage* request, BMessage& reply)
 		start = end + 1;
 	}
 
-	// virtual_surround is read by its first line only, so it is always the
-	// whole file. The other files keep their other lines.
-	if (strcmp(file, "virtual_surround") != 0)
+	// virtual_surround and virtual_memory are always written as the whole
+	// file. The other files keep their other lines.
+	if (strcmp(file, "virtual_surround") != 0
+		&& strcmp(file, "virtual_memory") != 0)
 		replaceFile = false;
 
 	status_t status = r5_driver_settings_write(file, keys, keyCount, lines,
