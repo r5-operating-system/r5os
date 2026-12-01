@@ -1918,8 +1918,10 @@ Compositor::_ComposeLoop()
 			_DrainComposeSlots();
 			delete fFrameGhosts;
 			fFrameGhosts = NULL;
-			BAutolock _(fShareLock);
-			_ShareRetire();
+			if (atomic_get(&fGpuBusy) == 0) {
+				BAutolock _(fShareLock);
+				_ShareRetire();
+			}
 			continue;
 		}
 		if (fPendingFence && !_PollPendingFence())
@@ -2368,8 +2370,17 @@ Compositor::_DrainComposeSlots()
 {
 	if (fVulkan == NULL)
 		return;
-	for (uint32 i = 0; i < 2; i++)
-		_WaitComposeSlot(i);
+	for (uint32 i = 0; i < 2; i++) {
+		const char* failure = NULL;
+		if (!_WaitComposeSlot(i, &failure) && failure != NULL
+			&& strcmp(failure, "fence timeout") == 0) {
+			atomic_set(&fGpuBusy, 1);
+			SkiaGpu::KeepImageMemory();
+		}
+	}
+	fPendingFence = false;
+	fPendingNeedPresent = false;
+	fPendingDamage.MakeEmpty();
 	atomic_set(&fAsyncInFlight, 0);
 }
 

@@ -66,14 +66,14 @@
 
 
 static const bigtime_t kFenceSlice = 100000;
-// Issue #4768: bounded per-frame wait and short fallback threshold (3 s on
-// RADV, < vkQuake2's 4.29 s swapchain acquire timeout) instead of a 15 s + 5 s
-// synchronous freeze on the compose thread. Follows Mutter's ClutterFrameClock
-// (clutter/clutter/clutter-frame-clock.c: skip dispatching new frames while a
-// prior frame is still pending presentation, keeping the loop alive).
-static const bigtime_t kFenceLimit = 3000000;
-// Short grace wait after kFenceLimit before marking window memory kept.
-static const uint64 kFenceGraceNs = 500000000ULL;
+// Decision 14 (docs/APP-SERVER-COMPOSITOR.md): the kernel hang watchdog (10 s)
+// decides first so the GPU can reset and the compositor can restart once.
+// Issue #4768: wait at most kFenceSlice (100 ms) per frame and skip frames in
+// _PollPendingFence() (following Mutter's ClutterFrameClock) while keeping the
+// 15 s + 5 s fallback threshold intact.
+static const bigtime_t kFenceLimit = 15000000;
+// M11 review: after a fence timeout, the last wait before memory is freed
+static const uint64 kFenceGraceNs = 5000000000ULL;
 static const uint64 kFenceStepNs = 100000000ULL;
 static const bigtime_t kReportInterval = 10000000;
 // M13 step 0: a frame within this time of the one before counts as motion
