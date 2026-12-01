@@ -1626,3 +1626,13 @@
  
      /* Convert parity. */
      if (pTermios->c_cflag & PARENB)
+--- a/include/iprt/string.h
++++ b/include/iprt/string.h
+@@ -108,6 +108,7 @@
+  && (   defined(RT_OS_DARWIN) \
+      || (defined(RT_OS_OS2) && (!defined(_GNU_SOURCE) || !defined(__GNUC__))) \
+      || defined(RT_OS_SOLARIS) \
++     || defined(RT_OS_HAIKU) \
+      || defined(RT_OS_WINDOWS))
+ RT_C_DECLS_BEGIN
+ # if !defined(RT_OS_DARWIN) || RT_CLANG_PREREQ(7 /* whatever post gcc-4.2 */, 0)

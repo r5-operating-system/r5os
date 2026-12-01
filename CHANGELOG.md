@@ -9,6 +9,27 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-01 - Build: VirtualBox Guest Additions pinned, so a cleanup cannot stop the build
+
+- Problem: a cleanup in WSL removed `~/r5os/third_party`, which held the VirtualBox 7.2.22 source, the built Guest Additions and a `host-tools` folder. Every image build then stopped in `apply-vbox-guest.py` ("VirtualBox additions build is missing"), which blocked two sessions.
+- Rebuilding from the recipe in git showed three things that existed only in the lost folder:
+  - IPRT does not declare `mempcpy` for Haiku, although R5's patch adds `mempcpy.asm` for it. The patch now adds `RT_OS_HAIKU` to the declaration in `include/iprt/string.h`. The whole patch (31 files) applies cleanly to a fresh tarball.
+  - `Config.kmk` only sets `VBOX_HAIKU_RCTOOL` when the build host is Haiku. `build-vbox-additions.sh` now passes Haiku's own host `rc` to kmk.
+  - The audio test kit (`vkatadd`, `sys/soundcard.h`) does not build for Haiku. The build now leaves it out (`VBOX_WITH_ADDITIONS_SHIPPING_AUDIO_TEST=`); R5 never shipped it.
+
+  Host tools installed in WSL: `xsltproc`, `yasm`, `acpica-tools`, `libxml2-utils`.
+- Change:
+  - `apply-vbox-guest.py` uses the local build when it exists. Otherwise it takes two pinned files (`packages.sha256`, role `vbox`): `vbox_additions-7.2.22-1-x86_64.tar.xz` (the built additions, Release `pkg-vbox_additions-7.2.22-1`) and `VirtualBox-7.2.22.tar.bz2` from `download.virtualbox.org`.
+  - `r5-packages.sh path` accepts an optional URL.
+  - `publish-package.sh` accepts a `.tar.xz` and the role `vbox`.
+  - `/distro/packages/x86_64/` is ignored as a whole.
+- Tested in WSL:
+  - the additions build exits 0, and all 8 shipped files are within `ELF_LIMITS`;
+  - with the local tree and the local archive hidden, `vbox_tree()` and `tarball_path()` downloaded both pinned files, the sha256 matched, and the sizes passed.
+
+  A full image build with the pinned path, and a boot in VirtualBox, were not run.
+- License: the additions stay GPL-3.0-only. The image still ships the source tarball, the patch and the GPL-3 text, and the Release asset holds only binaries built from that source.
+
 ## 2026-12-01 - Wi-Fi: Wi-Fi 4, 5 and 6 on by default on the MT7921 (#4668)
 
 - Problem: Wi-Fi 4, 5 and 6 (HT, VHT, HE) were built into `mt7922wifi` but off unless the settings file said `ht_vht true` and `he true`, so a user got 802.11a/b/g only.

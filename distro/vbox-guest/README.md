@@ -19,7 +19,9 @@ Drag and drop is not in this patch. GitHub issue 89.
 
 ## Build
 
-Host: Linux (WSL is fine) with the tools VirtualBox `configure` needs (`gcc`, `g++`, `make`, `libxml2-dev`, `libxslt1-dev`, `yasm`, `iasl` or the copies `configure` builds). The Haiku tree must already have been jammed for `x86_64`, so `generated.x86_64/cross-tools-x86_64` exists.
+An image build does not need this tree. `apply-vbox-guest.py` uses a local build when `~/r5os/third_party/VirtualBox-7.2.22` has one. Otherwise it takes the pinned copies (`distro/packages/packages.sha256`, role `vbox`): the archive `vbox_additions-7.2.22-1-x86_64.tar.xz` from R5's GitHub Release, and the source tarball from `download.virtualbox.org`, both checked by sha256. Rebuild only to change the additions. Then pack `out/haiku.amd64/release/bin/additions` as a new `vbox_additions-7.2.22-<n>-x86_64.tar.xz` and publish it with `scripts/publish-package.sh <file> vbox`.
+
+Host: Linux (WSL is fine) with the tools VirtualBox `configure` and the build need: `gcc`, `g++`, `make`, `libxml2-dev`, `libxslt1-dev`, `xsltproc`, `yasm`, `iasl` (Ubuntu `acpica-tools`) and `xmllint` (Ubuntu `libxml2-utils`). The Haiku tree must already have been jammed for `x86_64`, so `generated.x86_64/cross-tools-x86_64` and Haiku's host `rc` exist. `build-vbox-additions.sh` passes that `rc` to kmk and leaves out VirtualBox's audio test kit, which does not build for Haiku.
 
 ```sh
 export R5OS_HAIKU_TREE=/path/to/haiku

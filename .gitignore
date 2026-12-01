@@ -11,6 +11,7 @@
 *.hpkg
 # R5 packages are GitHub Release assets (distro/packages/packages.sha256);
 # distro/packages/x86_64 is only local build output.
+/distro/packages/x86_64/
 __pycache__/
 .DS_Store
 Thumbs.db

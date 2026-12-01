@@ -12,7 +12,9 @@ import hashlib
 import os
 import pathlib
 import shutil
+import subprocess
 import sys
+import tarfile
 
 HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/home/nickr/r5os/haiku")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -42,18 +44,56 @@ def fail(message: str) -> None:
     raise SystemExit(message)
 
 
+# Pinned copies (distro/packages/packages.sha256, role "vbox"), so an image
+# builds without a local VirtualBox tree (1 Dec 2026: a cleanup removed
+# ~/r5os/third_party and every build stopped here). The additions archive is
+# R5's own GitHub Release asset; the source tarball comes from Oracle.
+ADDITIONS_ARCHIVE = "vbox_additions-7.2.22-1-x86_64.tar.xz"
+SOURCE_TARBALL = "VirtualBox-7.2.22.tar.bz2"
+SOURCE_URL = "https://download.virtualbox.org/virtualbox/7.2.22/VirtualBox-7.2.22.tar.bz2"
+LOCAL_TREE = pathlib.Path("/home/nickr/r5os/third_party/VirtualBox-7.2.22")
+LOCAL_TARBALL = pathlib.Path("/home/nickr/r5os/third_party/VirtualBox-7.2.22.tar.bz2")
+ADDITIONS_DIR = pathlib.Path("out") / "haiku.amd64" / "release" / "bin" / "additions"
+
+
+def fetch_pinned(name: str, url: str | None = None) -> pathlib.Path:
+    """The cached path of a pinned file, fetched by scripts/r5-packages.sh."""
+    command = ["bash", str(ROOT / "scripts" / "r5-packages.sh"), "path", name]
+    if url:
+        command.append(url)
+    result = subprocess.run(command, stdout=subprocess.PIPE, text=True)
+    if result.returncode != 0 or not result.stdout.strip():
+        fail(f"could not fetch the pinned {name}")
+    return pathlib.Path(result.stdout.strip().splitlines()[-1])
+
+
 def vbox_tree() -> pathlib.Path:
     env = os.environ.get("R5OS_VBOX_TREE")
     if env:
         return pathlib.Path(env)
-    return pathlib.Path("/home/nickr/r5os/third_party/VirtualBox-7.2.22")
+    if (LOCAL_TREE / ADDITIONS_DIR).is_dir():
+        return LOCAL_TREE
+    archive = fetch_pinned(ADDITIONS_ARCHIVE)
+    tree = archive.parent / ADDITIONS_ARCHIVE.removesuffix(".tar.xz")
+    marker = tree / ".sha256"
+    digest = sha256(archive)
+    if not marker.is_file() or marker.read_text().strip() != digest:
+        shutil.rmtree(tree, ignore_errors=True)
+        tree.mkdir(parents=True)
+        with tarfile.open(archive, "r:xz") as tar:
+            tar.extractall(tree, filter="data")
+        marker.write_text(digest + "\n")
+    print(f"vbox additions from the pinned {ADDITIONS_ARCHIVE}")
+    return tree
 
 
 def tarball_path() -> pathlib.Path:
     env = os.environ.get("R5OS_VBOX_TARBALL")
     if env:
         return pathlib.Path(env)
-    return pathlib.Path("/home/nickr/r5os/third_party/VirtualBox-7.2.22.tar.bz2")
+    if LOCAL_TARBALL.is_file():
+        return LOCAL_TARBALL
+    return fetch_pinned(SOURCE_TARBALL, SOURCE_URL)
 
 
 def sha256(path: pathlib.Path) -> str:
