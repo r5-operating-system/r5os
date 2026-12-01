@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <syslog.h>
 
 #include <List.h>
 #include <Message.h>
@@ -51,6 +52,8 @@ struct PDF_s {
 	BObjectList<LocalLink, true>	links;
 	BMessage						fontFiles;
 		// font name -> file (string)
+	BMessage						fontFaces;
+		// font name -> face index in a collection (int32)
 	BMessage						loadedFonts;
 		// font name -> handle (int32)
 	BMessage						virtualFiles;
@@ -306,8 +309,19 @@ PDF_set_parameter(PDF* p, const char* key, const char* value)
 		const char* separator = strstr(value, "==");
 		if (separator != NULL) {
 			BString name(value, separator - value);
+			const char* rest = separator + 2;
+			const char* faceMark = strstr(rest, "==");
+			BString path;
+			int32 face = 0;
+			if (faceMark != NULL) {
+				path.SetTo(rest, faceMark - rest);
+				face = atoi(faceMark + 2);
+			} else
+				path = rest;
 			p->fontFiles.RemoveName(name.String());
-			p->fontFiles.AddString(name.String(), separator + 2);
+			p->fontFiles.AddString(name.String(), path);
+			p->fontFaces.RemoveName(name.String());
+			p->fontFaces.AddInt32(name.String(), face);
 		}
 		return;
 	}
@@ -740,10 +754,12 @@ add_font(PDF* p, HPDF_Font font, bool utf8)
 
 
 static HPDF_Font
-load_truetype(PDF* p, const BString& file)
+load_truetype(PDF* p, const char* wanted, const BString& file, int32 face)
 {
-	if (file.Length() < 4)
+	if (file.Length() < 4) {
+		syslog(LOG_INFO, "PDF Writer: \"%s\" has no file", wanted);
 		return NULL;
+	}
 	BString extension;
 	file.CopyInto(extension, file.Length() - 4, 4);
 	extension.ToLower();
@@ -752,63 +768,68 @@ load_truetype(PDF* p, const BString& file)
 	if (extension == ".ttf")
 		name = HPDF_LoadTTFontFromFile(p->doc, file.String(), HPDF_TRUE);
 	else if (extension == ".ttc")
-		name = HPDF_LoadTTFontFromFile2(p->doc, file.String(), 0, HPDF_TRUE);
-	if (name == NULL)
+		name = HPDF_LoadTTFontFromFile2(p->doc, file.String(), (HPDF_UINT)face,
+			HPDF_TRUE);
+	else {
+		syslog(LOG_INFO, "PDF Writer: \"%s\" file %s is not TrueType",
+			wanted, file.String());
 		return NULL;
-	return HPDF_GetFont(p->doc, name, "UTF-8");
+	}
+	if (name == NULL) {
+		syslog(LOG_INFO, "PDF Writer: libharu refused \"%s\" (%s) %s",
+			wanted, p->error.String(), file.String());
+		return NULL;
+	}
+	HPDF_Font font = HPDF_GetFont(p->doc, name, "UTF-8");
+	if (font == NULL) {
+		syslog(LOG_INFO, "PDF Writer: UTF-8 font failed for \"%s\" (%s)",
+			wanted, p->error.String());
+		return NULL;
+	}
+	syslog(LOG_INFO, "PDF Writer: embedded \"%s\" from %s", wanted,
+		file.String());
+	return font;
 }
 
 
-/*!	The font named \a fontName ("Family-Style", registered with
-	"FontOutline"), embedded with UTF-8. When libharu cannot use that file,
-	the first TrueType font that loads, then Helvetica.
+/*!	The font named \a fontName ("Family-Style"), embedded with UTF-8 when
+	that file is TrueType. -1 when it is not: the caller draws the outlines
+	or, only when nothing is installed, asks for "Helvetica".
 */
 int
 PDF_findfont(PDF* p, const char* fontName, const char*, int)
 {
-	static const char* kFallback = "r5:fallback";
 	int32 loaded;
-	if (p->loadedFonts.FindInt32(fontName, &loaded) == B_OK)
+	if (fontName != NULL && p->loadedFonts.FindInt32(fontName, &loaded) == B_OK)
 		return loaded;
+
+	if (fontName != NULL && strcmp(fontName, "Helvetica") == 0) {
+		HPDF_Font base = HPDF_GetFont(p->doc, "Helvetica", "WinAnsiEncoding");
+		if (base == NULL)
+			return -1;
+		int handle = add_font(p, base, false);
+		p->loadedFonts.AddInt32(fontName, handle);
+		syslog(LOG_INFO, "PDF Writer: Helvetica (WinAnsi). Letters outside "
+			"Latin-1 become ?.");
+		return handle;
+	}
 
 	HPDF_Font font = NULL;
 	BString file;
-	if (p->fontFiles.FindString(fontName, &file) == B_OK)
-		font = load_truetype(p, file);
+	int32 face = 0;
+	if (fontName != NULL && p->fontFiles.FindString(fontName, &file) == B_OK) {
+		p->fontFaces.FindInt32(fontName, &face);
+		font = load_truetype(p, fontName, file, face);
+	} else {
+		syslog(LOG_INFO, "PDF Writer: no TrueType file for \"%s\"",
+			fontName != NULL ? fontName : "");
+	}
 
-	int handle;
+	int handle = -1;
 	if (font != NULL)
 		handle = add_font(p, font, true);
-	else if (p->loadedFonts.FindInt32(kFallback, &loaded) == B_OK) {
-		// One fallback for every font that did not load.
-		handle = loaded;
-	} else {
-		const char* preferred[] = { "Noto Sans-Regular",
-			"DejaVu Sans-Book", "Manrope-Regular" };
-		for (size_t i = 0; font == NULL
-				&& i < sizeof(preferred) / sizeof(preferred[0]); i++) {
-			if (p->fontFiles.FindString(preferred[i], &file) == B_OK)
-				font = load_truetype(p, file);
-		}
-		char* name;
-		type_code type;
-		for (int32 i = 0; font == NULL && p->fontFiles.GetInfo(B_STRING_TYPE,
-				i, &name, &type) == B_OK; i++) {
-			if (p->fontFiles.FindString(name, &file) == B_OK)
-				font = load_truetype(p, file);
-		}
-		if (font != NULL)
-			handle = add_font(p, font, true);
-		else {
-			font = HPDF_GetFont(p->doc, "Helvetica", "WinAnsiEncoding");
-			if (font == NULL)
-				return -1;
-			handle = add_font(p, font, false);
-		}
-		p->loadedFonts.AddInt32(kFallback, handle);
-	}
-	p->loadedFonts.RemoveName(fontName);
-	p->loadedFonts.AddInt32(fontName, handle);
+	if (fontName != NULL)
+		p->loadedFonts.AddInt32(fontName, handle);
 	return handle;
 }
 

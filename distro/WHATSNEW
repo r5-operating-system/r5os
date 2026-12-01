@@ -1,3 +1,8 @@
+R5 2026.1-dev Build 10084 - Save as PDF keeps the font
+
+Save as PDF now stores the font that is on the page, instead of always switching to Helvetica. A letter that font can draw stays itself. When a font cannot be stored in the PDF, the letter is drawn the way it looks on screen.
+
+
 R5 2026.1-dev Build 10083 - Multi-monitor
 
 Plug in a second monitor and your desktop just got bigger. Windows slide from screen to screen and the mouse goes where you point it.

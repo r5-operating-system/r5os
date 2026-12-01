@@ -11,9 +11,9 @@
  * - patterns: PDF_begin_pattern() returns -1, so PDF Writer paints with the
  *   plain colour;
  * - "underline" and "strikeout" are not drawn;
- * - text is UTF-8 with an embedded TrueType font; a font libharu cannot
- *   embed (Type 1, OpenType CFF) falls back to an installed TrueType font,
- *   then to Helvetica with Latin text only;
+ * - text is UTF-8 with an embedded TrueType font. A font libharu cannot
+ *   embed (Type 1, OpenType CFF) is drawn as glyph outlines. Helvetica is
+ *   only used when no font is installed, and then only Latin-1;
  * - encryption and the PDF version are ignored (PDF Writer had them
  *   switched off).
  */

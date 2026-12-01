@@ -9,6 +9,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-01 - Save as PDF embeds the font on the page (#4759)
+
+- Problem: Save as PDF wrote the page in Helvetica. Latin looked right. Greek, Cyrillic, Arabic and Japanese became "?".
+- Cause, from the code and the fonts in the image, before the fix:
+  - `Fonts::ttf_get_fontname()` (`distro/print/pdfwriter/Fonts.cpp`) reads a TrueType table directory entry as 12 bytes. An entry is 16 bytes (tag, checksum, offset, length). The length was never read, so the walk left the name table and `p->fontFiles` stayed empty.
+  - Checked on `distro/fonts/manrope/manrope-regular.ttf` (the system font, glyf, name "Manrope" / "Regular", fsType 0): the broken walk does not see the `name` table. The same walk misses `NotoSans-Regular.ttf` and `NotoSerif-Regular.ttf` from `noto-20260201-1`.
+  - With an empty list, the fallback names ("Noto Sans-Regular", "DejaVu Sans-Book", "Manrope-Regular") were never found, so `PDF_findfont()` used Helvetica and WinAnsi, which stores anything outside Latin-1 as "?".
+  - libharu was not the first failure. It can embed these TrueType files (glyf, Windows English name ids 6 and 2). It cannot embed OpenType CFF. The CJK font in the image is `NotoSansCJKjp-VF.otf` (CFF2, no glyf, 30,766,960 bytes), from `noto_sans_cjk_jp-2.004-2`.
+- Change:
+  - The table walk reads the length. A `.ttc` is scanned face by face. Only a face with a `glyf` table is registered, under the family and style FreeType gives `BFont` (Windows English, typographic name when the file has one).
+  - That face is embedded with UTF-8. A character the face does not have follows the screen's fallback list (Noto Sans, Noto Sans Thai, Noto Sans CJK JP, the symbol fonts, Noto Color Emoji).
+  - A face libharu cannot embed is drawn with `BFont::GetGlyphShapes()` (the outlines). Helvetica is used only when no font file was found, and that choice is logged.
+- Tested, QEMU, administrator (login `user`, uid 1001), AMD64 image, 1 Dec 2026. Not a 5625U boot.
+  - Print setup is created at 160,80 and OK is enabled from the driver's defaults (one page, all pages, one copy). The off-screen application-modal alert that used to keep the printing program in front is gone. The window reports itself shown. A pixel diff of the framebuffer before and after it opens changes 36 pixels (the clock). The dialog is not on the screen, and Enter does not reach OK. Sending the window's OK message does confirm the job.
+  - `Documents/Font page.pdf` is 44,531 bytes. It embeds `Manrope-Regular` and `NotoSerif-Regular` (`/FontFile2` twice, no Helvetica). The text layer has the labels Greek, Cyrillic, Arabic and Japan for both faces, and not the sentences or the non-Latin letters. Before that, a crash in `convert_from_utf8` (`utf8_mbtowc`) aborted the same page; `ToUnicode` now decodes UTF-8 itself. An earlier StyledEdit PDF from the same day (`Scripts.txt.pdf`, 18,895 bytes) embedded Manrope and did put more of the document in the text layer.
+  - Syslog: `PDF Writer fonts: 104 font files, 104 named, 102 TrueType outlines, 0 rejected`, then the two embeds. The CJK face is logged as not TrueType (no glyf). The image has no Arabic font.
+- Not tested: a boot on the 5625U, a standard account, and a rendered pixel comparison of the PDF against the screen.
+
 ## 2026-12-01 - Build: VirtualBox Guest Additions pinned, so a cleanup cannot stop the build
 
 - Problem: a cleanup in WSL removed `~/r5os/third_party`, which held the VirtualBox 7.2.22 source, the built Guest Additions and a `host-tools` folder. Every image build then stopped in `apply-vbox-guest.py` ("VirtualBox additions build is missing"), which blocked two sessions.
