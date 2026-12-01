@@ -67,6 +67,13 @@ def patch_jams() -> None:
     # line used, so Settings can still be inserted after it.
     regular = HAIKU / "build" / "jam" / "images" / "definitions" / "regular"
     text = regular.read_text(encoding="utf-8")
+    # A tree applied by an older run still names the Users program, which
+    # no longer exists ("don't know how to make Users"). Take that line out.
+    stale = "SYSTEM_PREFERENCES += Users ;\n"
+    if stale in text:
+        text = text.replace(stale, "")
+        regular.write_text(text, encoding="utf-8")
+        print("removed stale Users SYSTEM_PREFERENCES line")
     if "SYSTEM_PREFERENCES += Joysticks ;" in text:
         print("already regular (Joysticks SYSTEM_PREFERENCES)")
         return
