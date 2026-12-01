@@ -91,6 +91,9 @@ public:
 			bool				IsShown() const { return fShown; }
 			status_t			Activate();
 			status_t			Deactivate();
+			// Tells input_server the screens of this desktop when it is the
+			// shown one (#4760; also when input_server registers).
+			void				R5SendScreensToInput();
 
 			// Fast user switching: where a uid 0 program attached to this
 			// desktop goes when this desktop quits (the shown desktop's
@@ -391,6 +394,8 @@ private:
 			void				_R5RescueWindows();
 			void				_R5PlaceWindowsOnShow(BPoint hiddenOrigin);
 			void				_R5PlaceOnMainScreen(Window* window);
+			void				_R5AddScreens(BMessage& update,
+									BRect bounds) const;
 // SPDX-SnippetEnd
 			void				_SetCurrentWorkspaceConfiguration();
 			void				_SetWorkspace(int32 index,

@@ -9,6 +9,30 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-01 - Display: the pointer starts in the middle of the main screen, and a tablet or touch screen lands on it (#4760)
+
+- **Problem:** with a second screen left of (or above) the main screen, the pointer started on that other screen after Sign in, and a tablet tap landed on it too (QEMU, `generated/ms-origin-qemu-1dec/ms-origin-run-5`).
+- **Path of the pointer, from the measured syslog of that run:**
+  - app_server lays out both screens at start (`multi_screen: placed 2560x800, main 0, 0 at 1280,0, 1 at 0,0, client origin 1280,0`).
+  - input_server starts and puts the pointer in the middle of its `BScreen` (`InputServer::_InitKeyboardMouseStates()`: `screen 0,0 1280x800, pointer starts at 640,400`): right, the login desktop is shown.
+  - Sign in shows desktop 1001; app_server starts its cursor in the middle of the main screen (`Desktop::Init()`; `shown, pointer at 1920,400 (client 640,400)`): right.
+  - `Desktop::Activate()` sends the bounds (`IS_SCREEN_BOUNDS_UPDATED`); input_server took the main screen from its own `BScreen` (`input_server: screen bounds -1280,0 2560x800, main -1280,0 1280x800, pointer 640,400 -> -640,400`) and sent the pointer there (`set mouse position -640,400 (client) at 640,400`). **This is the wrong step.**
+- **Cause:** input_server is a uid 0 program, so its `BScreen` asks the uid 0 (login) desktop. After Sign in that desktop is hidden: `VirtualScreen::SetOffscreen()` empties its screen list and gives it one frame at (0, 0), while its client origin stays at the last layout's (1280, 0) (`R5Origin()` is kept while hidden). `Desktop::GetScreenFrame()` then answers (0, 0, 1279, 799), and `AS_GET_SCREEN_FRAME` moves that by the kept origin to (-1280, 0, -1, 799): the left screen. input_server used that as the main screen for the pointer's start and for absolute devices (`sMainFrame`).
+- **Change:** the shown desktop tells input_server where the screens are; input_server no longer asks its own `BScreen` at a layout change.
+  - app_server: `IS_SCREEN_BOUNDS_UPDATED` also carries `be:main_bounds` and, per screen, `be:screen_frame` and `be:screen_id`, in client coordinates (`Desktop::_R5AddScreens()`), from `Activate()` and `_ScreenChanged()`. New `EventStream::R5UpdateScreens()` and `InputManager::R5UpdateScreens()` (Haiku's `EventStream.h`, `InputManager.h/.cpp` copied to `distro/desktop`); the old `UpdateScreenBounds()` stays.
+  - app_server: when input_server registers (`AS_REGISTER_INPUT_SERVER`), the shown desktop sends its screens at once (`Desktop::R5SendScreensToInput()`). Before, input_server only knew the main screen until the first layout change, so on the login screen the pointer could not reach the left screen.
+  - input_server (`IS_SCREEN_BOUNDS_UPDATED`): not moved since start, the middle of the main screen; on a screen that is still there, the same place on that screen (scaled when its mode changed, as Haiku scales over one screen), so a screen plugged in later or another main screen chosen in Settings does not move the pointer to another screen; its screen gone, the middle of the main screen; otherwise it keeps its place. A sender without the new fields (Haiku's) counts as one screen.
+- **Which system does it the same way:** GNOME mutter puts the pointer on the primary monitor at start (`init_pointer_position()` in `src/backends/meta-backend.c`, current `main`, read 1 Dec 2026; it puts it at 90 % of the primary monitor, out of the way of the login screen, R5 keeps the middle as the owner asked). Earlier mutter centered it on the primary monitor (GNOME bug 746896, already in `docs/DISPLAY-CORE.md`).
+- **Tested:** build `scripts/build-locked.sh`, `jam_exit=0` (the first build failed on two mistakes of mine: a name clash in `Desktop.cpp` and a broken `\n` in two syslog strings; fixed). One QEMU run, test screen 1280x720 LEFT of the main screen (`R5_MS_EXTRA="multi_screen_place R5-0000-1 -1280 0"`, `scripts/multiscreen-origin-guest.sh`), evidence in `generated/pointer-4760-qemu/` of the main checkout:
+  - syslog at input_server start: `screen bounds -1280,0 2560x800, main 0,0 1280x800, 2 screen(s), pointer 640,400 -> 640,400`; after Sign in the same line, and `app_server: set mouse position 640,400 (client) at 1920,400`;
+  - `base.png` (pixels): the pointer is in the middle of the main screen; the left screen's picture `r5-screen-1-base.png` has no pointer;
+  - `context-main.png`: a tablet tap at 1040,560 of the main screen and a right click open Tracker's context menu exactly there;
+  - `r5-screen-1-context-left.png`: after relative steps to the left and a right click, a context menu opens on the left screen, kept inside its 720 rows.
+- **Not proven:**
+  - On the left screen the menu was Tracker's desktop menu, not the menu of the Tracker window under it, and `context-left-main.png` then shows the pointer at 5,400 of the main screen. Likely the test, not this change: QEMU sends the button to the USB tablet, whose report carries its last absolute place (the tap at 5,400). Not checked; a next run should click with the relative mouse (`input-send-event` with its `device`).
+  - No hardware boot; no Log out, no screen plugged in later, no main screen changed in Settings, no mode change: those follow from the rule above, not from a run.
+- **Limits:** if input_server restarts while someone is signed in, its desktop is hidden and it knows the right screens only after the next layout change or switch. Other uid 0 programs that ask `BScreen` while the login desktop is hidden get the same wrong frame (not part of this fix).
+
 ## 2026-12-01 - Display: the main screen is at (0, 0) for applications; windows open on it; menus follow their screen (pointer start #4760 still open)
 
 - **Problem** (owner, stick 56, HDMI left of the panel; `generated/boot-5625u-56`):

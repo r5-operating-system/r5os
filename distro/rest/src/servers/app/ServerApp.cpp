@@ -640,6 +640,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			// abandoned stream will get noticed directly)
 			if (fDesktop->EventDispatcher().InitCheck() != B_OK)
 				fDesktop->EventDispatcher().SetTo(gInputManager->GetStream());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The desktop was laid out before input_server started: it gets
+			// all screens now, not only the main one (#4760).
+			fDesktop->R5SendScreensToInput();
+// SPDX-SnippetEnd
 			break;
 		}
 
