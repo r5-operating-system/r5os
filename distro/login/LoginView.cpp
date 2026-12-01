@@ -340,10 +340,11 @@ LoginView::LoginView()
 		.Add(fPasswordLabel)
 		.Add(fPasswordControl);
 
-	fGuestNote = new BAppearanceKit::BNote(
+	BAppearanceKit::BNote* guestNote = new BAppearanceKit::BNote(
 		B_TRANSLATE("Everything you make as Guest is deleted when you log out. "
 		"Save what you want to keep on a USB stick or in the Shared folder."));
-	fGuestNote->SetSignInMetrics();
+	guestNote->SetSignInMetrics();
+	fGuestNote = guestNote;
 	fGuestNote->Hide();
 
 	// Accounts step 5: an installed R5 asks an account without a password
@@ -377,10 +378,11 @@ LoginView::LoginView()
 	fSetupGroup->Hide();
 
 	// Try R5: the account has no password and its key store is in memory.
-	fLiveNote = new BAppearanceKit::BNote(
+	BAppearanceKit::BNote* liveNote = new BAppearanceKit::BNote(
 		B_TRANSLATE("You're trying R5. Passwords for mail and online accounts "
 			"are forgotten when you shut down."));
-	fLiveNote->SetSignInMetrics();
+	liveNote->SetSignInMetrics();
+	fLiveNote = liveNote;
 	fLiveNote->Hide();
 
 	BGroupLayout* formLayout = (BGroupLayout*)fFormCard->GetLayout();
