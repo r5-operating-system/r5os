@@ -19,8 +19,12 @@ It copies the syslog and the guest's notes to OUT.
 R5_MS_GUEST names another guest script (for example
 scripts/multiscreen-origin-guest.sh). Besides "shot NAME" the guest can
 ask the host for input on the serial port: "key alt+esc" (QEMU key names,
-"+" between keys pressed together) and "click left" or "click right"
-(a button at the pointer's place; the guest moves the pointer itself).
+"+" between keys pressed together), "click left" or "click right" (a
+button at the pointer's place), "tap X Y" (the pointer to pixel X,Y of the
+main screen, through the USB tablet, which input_server maps onto the main
+screen; R5_MS_MAIN gives its size, 1280x800) and "rel DX DY" (relative
+steps of a second USB mouse, to reach a screen beside the main one; the
+pointer speed setting scales them).
 R5_MS_DEADLINE is the time limit in seconds (600).
 """
 import json
@@ -74,6 +78,28 @@ class Qmp:
     def key(self, name):
         self.call("send-key", keys=[{"type": "qcode", "data": part}
                                     for part in name.split("+")])
+
+    def tap(self, x, y):
+        width, height = (int(v) for v in os.environ.get(
+            "R5_MS_MAIN", "1280x800").split("x"))
+        self.call("input-send-event", events=[
+            {"type": "abs", "data": {"axis": "x",
+                                     "value": x * 32767 // (width - 1)}},
+            {"type": "abs", "data": {"axis": "y",
+                                     "value": y * 32767 // (height - 1)}}])
+        time.sleep(0.3)
+
+    def rel(self, dx, dy):
+        # Small steps: less pointer acceleration than one large jump.
+        steps = max(abs(dx), abs(dy)) // 10 + 1
+        for i in range(steps):
+            sx = dx * (i + 1) // steps - dx * i // steps
+            sy = dy * (i + 1) // steps - dy * i // steps
+            self.call("input-send-event", events=[
+                {"type": "rel", "data": {"axis": "x", "value": sx}},
+                {"type": "rel", "data": {"axis": "y", "value": sy}}])
+            time.sleep(0.02)
+        time.sleep(0.3)
 
     def click(self, button):
         for down in (True, False):
@@ -167,6 +193,7 @@ def main():
         "-drive", "file=%s,format=raw,if=ide,index=0,media=disk" % image,
         "-vga", "std", "-usb", "-device",
         os.environ.get("R5_MS_POINTER", "usb-tablet"),
+        "-device", "usb-mouse",
         "-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0",
         "-serial", "file:" + serial, "-qmp", "unix:%s,server,nowait"
         % qmp_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -215,6 +242,10 @@ def main():
                         qmp.key(words[1])
                     elif words[0] == "click" and len(words) > 1:
                         qmp.click(words[1])
+                    elif words[0] == "tap" and len(words) > 2:
+                        qmp.tap(int(words[1]), int(words[2]))
+                    elif words[0] == "rel" and len(words) > 2:
+                        qmp.rel(int(words[1]), int(words[2]))
                     elif words[0] == "done":
                         done = True
                 if done:
