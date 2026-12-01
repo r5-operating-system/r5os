@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+#
+# Start print_server with the system (docs/PRINTERS.md): it watches for USB
+# printers, so "Printer found" appears when one is plugged in. Haiku's
+# service (data/launch/system) starts on demand; this job asks
+# launch_daemon to start it once. The service itself is not amended here:
+# a second definition of the same job makes launch_daemon see its init
+# target twice and refuse it as a cyclic dependency (tested in QEMU, 30 Nov 2026).
+
+job x-vnd.r5-print_server-start {
+	launch /bin/launch_roster start x-vnd.be-psrv
+	on initial_volumes_mounted
+}
