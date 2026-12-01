@@ -9,6 +9,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-01 - Stick 57: the pointer stays on the main screen on real hardware; no compositor freeze in vkQuake2 (#4760, #4768)
+
+- **Stick:** anyboot from `main` d46ec363d4 (#4771, #4772, #4773), `scripts/plant-display-core-stick.sh --default --gpu-debug`, written with `scripts/write-stick.py --no-source-check` (owner's yes). The pre-stick check refused only the boot script `check`: the image has the copy from the pinned `mesa_radv` package of 26 Nov, without the `fence-stall.txt` collection of #4771. Everything else matched `main`. Logs: `generated/boot-5625u-57`.
+- **Pointer (#4760, closed):** the reference laptop, internal panel as main screen, HDMI placed to the left in the owner's settings (`multi_screen_place ... -1480 43`).
+  - At start: `input_server: ... pointer 960,540 -> 960,540 (not moved since start, middle of the main screen)`.
+  - The login screen uses the default layout (HDMI to the right, `1 at 1920,0`). The saved layout is applied after Sign in: `client origin 0,0 -> 1920,0`, `placed 3840x1123, main 0, 0 at 1920,0, 1 at 0,43`, and the pointer stays on the main screen (`pointer 799,443 -> 799,443 (same place on its screen)`, `set mouse position 799,443 (client) at 2719,443`).
+- **Compositor (#4768, still open):** `gpu compositor on radv`; vkQuake2 was played with map changes (owner) and the screen did not freeze. With `gpu_debug true` the syslog has no `sync list timeout`, no late fence and no fallback to the CPU mode. One boot, so this does not prove the stall is gone.
+- **Touch screen:** does not work at all (owner). The controller `04f3:2f96` is found and published as `input/mouse/i2c/0`, `input/tablet/i2c/0` and `/1` and `input/keyboard/i2c/0`, but no touch reaches the desktop. New issue #4775.
+- **Mistakes:**
+  - I first wrote on #4760 that touch landed where it was touched. That was wrong: touch never worked. The comment is corrected and points to #4775.
+  - The first write looked like a success: `write-stick.py` printed the old `.write.log` of 14:21, because the pre-stick check failed in the elevated window, where its output is not shown. Only `exit=0` with a fresh start time counts.
+  - `check-pre-stick.py` run from WSL cannot read a Windows worktree's git (`MIX: cannot read the branch head`); run it from Windows Python.
+- **Not tested:** a screen plugged in during a session, changing the main screen in Settings, a mode change, Log out, a screen above the main screen.
+
 ## 2026-12-01 - Display: the pointer starts in the middle of the main screen, and a tablet or touch screen lands on it (#4760)
 
 - **Problem:** with a second screen left of (or above) the main screen, the pointer started on that other screen after Sign in, and a tablet tap landed on it too (QEMU, `generated/ms-origin-qemu-1dec/ms-origin-run-5`).
