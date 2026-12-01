@@ -52,6 +52,46 @@ static const uint32 kMsgCancel        = 'q2cx';
 static const uint32 kMsgProgress      = 'q2pg';
 static const uint32 kMsgDownloadDone  = 'q2dd';
 
+/* A label on the glass window. Its own view colour would draw an opaque
+ * band; a real view colour is filled with alpha 0 while the view is glass,
+ * so each Draw starts clear (as in libr5wifi's WiFiConnectWindow). The view
+ * must be attached and its window locked. */
+static void
+setup_glass_view(BView* view)
+{
+	if (view == NULL)
+		return;
+	view->SetFlags(view->Flags() & ~B_TRANSPARENT_BACKGROUND);
+	view->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+	view->SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
+	view->SetDrawingMode(B_OP_COPY);
+	if (view->Window() != NULL)
+		BAppearanceKit::set_view_glass(view, true);
+}
+
+/* BStatusBar::Draw() fills everything around the bar with the low colour
+ * in B_OP_COPY, which is opaque on the glass. With a low colour of alpha 0
+ * in B_OP_ALPHA that fill leaves the glass as it is; the label and the bar
+ * are drawn over it. In the CPU mode app_server erases the view with its
+ * view colour first, so the result is the same panel as before. */
+class GlassStatusBar : public BStatusBar {
+public:
+	GlassStatusBar(const char* name, const char* label)
+		: BStatusBar(name, label, "")
+	{
+	}
+
+	virtual void Draw(BRect updateRect)
+	{
+		rgb_color low = ui_color(B_PANEL_BACKGROUND_COLOR);
+		low.alpha = 0;
+		SetLowColor(low);
+		SetDrawingMode(B_OP_ALPHA);
+		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+		BStatusBar::Draw(updateRect);
+	}
+};
+
 static const char* kDemoUrlPrimary =
 	"https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/quake2/q2-314-demo-x86.exe";
 static const char* kDemoUrlFallback =
@@ -379,7 +419,7 @@ public:
 			cardIconSide);
 		_SetCardIcon(fOwnCard, "application/x-vnd.Be-directory", cardIconSide);
 
-		fStatusBar = new BStatusBar("progress", "Downloading demo...", "");
+		fStatusBar = new GlassStatusBar("progress", "Downloading demo...");
 		fStatusBar->SetMaxValue(100.0f);
 		fStatusBar->Hide();
 
@@ -403,6 +443,10 @@ public:
 				.Add(fCancelButton)
 			.End();
 
+		setup_glass_view(fStatusBar);
+		setup_glass_view(fStatusView);
+
+		_FitHeight();
 		CenterOnScreen();
 	}
 
@@ -463,7 +507,7 @@ public:
 					BString root = get_settings_root();
 					_FinishWithData(root, BString());
 				} else {
-					fStatusBar->Hide();
+					_ShowStatusBar(false);
 					_SetStatus(err);
 				}
 				break;
@@ -499,6 +543,28 @@ private:
 			fStatusView->Hide();
 		else if (!empty && fStatusView->IsHidden())
 			fStatusView->Show();
+		_FitHeight();
+	}
+
+	void _ShowStatusBar(bool show)
+	{
+		if (show && fStatusBar->IsHidden())
+			fStatusBar->Show();
+		else if (!show && !fStatusBar->IsHidden())
+			fStatusBar->Hide();
+		_FitHeight();
+	}
+
+	// The window is not resizable by the person; it follows its layout, so
+	// the Cancel button stays inside while the status lines show.
+	void _FitHeight()
+	{
+		if (GetLayout() == NULL)
+			return;
+		BSize preferred = GetLayout()->PreferredSize();
+		float height = ceilf(preferred.height);
+		if (height > 0 && fabsf(Bounds().Height() - height) >= 1.0f)
+			ResizeTo(Bounds().Width(), height);
 	}
 
 	void _OpenFolderPicker()
@@ -546,7 +612,7 @@ private:
 		fBusy = true;
 		fCancelButton->SetEnabled(false);
 		fStatusBar->Reset("Downloading demo...", "");
-		fStatusBar->Show();
+		_ShowStatusBar(true);
 		_SetStatus("Connecting to official Quake II demo mirror...");
 
 		BMessenger* target = new BMessenger(this);
@@ -556,7 +622,7 @@ private:
 			delete target;
 			fBusy = false;
 			fCancelButton->SetEnabled(true);
-			fStatusBar->Hide();
+			_ShowStatusBar(false);
 			_SetStatus("Could not start download thread.");
 			return;
 		}
