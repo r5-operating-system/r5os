@@ -10,6 +10,7 @@
 
 #include "AdminLock.h"
 
+#include <R5UI.h>
 #include <String.h>
 
 #include <errno.h>
@@ -109,31 +110,9 @@ is_settings_key(const BString& line, const char* key)
 static status_t
 write_atomically(const char* path, const BString& text)
 {
-	// A crash or a full disk never leaves an empty file. rename() also
-	// replaces a file owned by someone else in a directory this team may
-	// write.
-	char tempPath[B_PATH_NAME_LENGTH];
-	if (snprintf(tempPath, sizeof(tempPath), "%s.tmp", path)
-			>= (int)sizeof(tempPath))
-		return B_NAME_TOO_LONG;
-
-	int fd = open(tempPath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-	if (fd < 0)
-		return errno != 0 ? errno : B_ERROR;
-
-	status_t status = B_OK;
-	ssize_t written = write(fd, text.String(), (size_t)text.Length());
-	if (written != (ssize_t)text.Length())
-		status = written < 0 && errno != 0 ? errno : B_ERROR;
-	else if (fsync(fd) != 0)
-		status = errno != 0 ? errno : B_ERROR;
-	close(fd);
-
-	if (status == B_OK && rename(tempPath, path) != 0)
-		status = errno != 0 ? errno : B_ERROR;
-	if (status != B_OK)
-		unlink(tempPath);
-	return status;
+	// A crash or a full disk never leaves an empty file. Rename replaces a
+	// file owned by someone else in a directory this team may write.
+	return r5_replace_file(path, text.String(), (size_t)text.Length());
 }
 
 

@@ -179,8 +179,8 @@ def patch_jams() -> None:
         )
     replace_once(
         HAIKU / "build" / "jam" / "images" / "definitions" / "regular",
-        "SYSTEM_PREFERENCES += Users ;\n",
-        "SYSTEM_PREFERENCES += Users ;\n"
+        "SYSTEM_PREFERENCES += Joysticks ;\n",
+        "SYSTEM_PREFERENCES += Joysticks ;\n"
         "SYSTEM_PREFERENCES += Settings ;\n",
         "settings preference",
     )

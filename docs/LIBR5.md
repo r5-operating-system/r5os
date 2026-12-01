@@ -333,6 +333,40 @@ bar->SetStrength(strength);
 hint->SetText(BAppearanceKit::BPasswordStrengthBar::HintFor(strength));
 ```
 
+## Text field
+
+`BAppearanceKit::BTextField` (30 Nov 2026) is a one-line plain-text field with the same frame as `BPasswordControl`: the same radius, the same focus ring, and the same height of 38 mockup pixels. The header is `<TextField.h>`. It is not a password field and it has no eye. `SetPlaceholder()` is the gray text while the field is empty. `SetRightHint()` is the gray text at the right edge, such as a home path. The control's message is sent on Enter and when the focus leaves a field whose text changed. `SetModificationMessage()` is sent on every change. `SetCompact(true)` uses 30 mockup pixels so the field lines up with a menu and a button on a Settings page. It is not archived.
+
+What was checked first: `BTextControl` has no placeholder, no right-edge hint and not this frame. `BPasswordControl` hides the text and draws an eye.
+
+```cpp
+#include <TextField.h>
+
+BAppearanceKit::BTextField* name = new BAppearanceKit::BTextField(
+	"name", new BMessage('name'));
+name->SetPlaceholder("name@example.com");
+name->SetRightHint("home: /boot/home/users/");
+name->SetCompact(true);
+```
+
+Users: Add account, Change password, and the name and email on the Users and Accounts page.
+
+## Note
+
+`BAppearanceKit::BNote` (30 Nov 2026) is a rounded note. The header is `<Note.h>`. The fill is the window-tab colour mixed into the document background by 70, so it follows the theme, with a border mixed a step further toward the tab colour. The text is `B_DOCUMENT_TEXT_COLOR`, wrapped to the width, in `be_plain_font`, with the line gap of the old account note. The corners outside the round box show the parent's colour. The height follows the width (`HasHeightForWidth()`). The preferred width is 376 mockup pixels. It is not archived. `SetSignInMetrics()` is the Sign in plate: the tab colour mixed by 60, and the line gap of the old guest note. The height is then the height for a width of 376 mockup pixels.
+
+What was checked first: `BTextView` wraps text and does not draw this plate. `BCard` is a document or panel card.
+
+```cpp
+#include <Note.h>
+
+BAppearanceKit::BNote* note = new BAppearanceKit::BNote(
+	"Everything you make as Guest is deleted when you log out.");
+note->SetSignInMetrics();
+```
+
+Users: the note in Change password, and the guest and first-start notes on Sign in.
+
 ## Icon view
 
 `BAppearanceKit::BIconView` shows one bitmap at its own pixel size. The header is `<R5IconView.h>` (Haiku already has a private `IconView.h`). The view is exactly as large as the bitmap and never scales it, so a vector icon rendered at the size it is shown stays sharp. Render the bitmap at that size, for example with `r5_vector_icon_bitmap()`, and do not stretch it with `DrawBitmap(bitmap, rect)`: a stretch of even one pixel makes the edges jagged. `SetIcon()` keeps a copy. The background is the parent's color.
@@ -424,6 +458,21 @@ BBitmap* people = r5_mime_icon_bitmap("application/x-vnd.Be-PEPL", side);
 r5_avatar_draw(this, BRect(0, 0, 43, 43), people, true);
 ```
 
+
+## Replace a file
+
+`r5_replace_file(path, data, size)` in `<R5UI.h>` (30 Nov 2026) writes `size` bytes to an absolute `path`. It writes a temporary file beside it (`path` + `.tmp`) with `BFile`, calls `BNode::Sync()`, then `BEntry::Rename()` onto `path`, which replaces a file that is already there. On any failure the temporary file is removed and `path` is left as it was. `data` may be NULL only when `size` is 0. The new file is mode 0644.
+
+What was checked first: `BFile`, `BNode::Sync()` and `BEntry::Rename()` exist. No shipped call does the temporary file, the sync and the rename as one.
+
+```cpp
+const char* text = "vm true\n";
+status_t status = r5_replace_file(
+	"/boot/system/settings/kernel/drivers/virtual_memory",
+	text, strlen(text));
+```
+
+Users: Virtual memory, Notifications, the Settings storage of a page, and the driver settings in `libr5ui`.
 
 ## Administrator lock
 

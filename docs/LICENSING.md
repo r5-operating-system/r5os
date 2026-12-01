@@ -222,7 +222,7 @@ Checked file by file on 2026-10-31. A header was added only where the file is on
 | `distro/icons/lock_icons.inc`, `HAIKU_ICON_NOTICE.txt` | MIT | Unmodified Haiku `Action_Login` and `Action_Logout`. The notice file stays |
 | `distro/login/LockWindow.*`, `R5Desktop.cpp`, `SessionLog.h`, `TrayApp.cpp`, `default_deskbar_items.sh` | MIT | New R5 files. They link into Login. The other Login sources stay MIT (François Revol, 2008). The Login binary is one combined work; the MIT notices stay on those files |
 | `distro/login/Login*.cpp`, `Login*.h`, `DesktopWindow.*`, `main.cpp`, `Login.rdef` | MIT, unchanged | Haiku Login |
-| `distro/users/` | MIT | New Users & Accounts preference |
+| `distro/users/` | MIT | Account changes for Login (`AccountAdmin`, `HomeLock`). The separate Users program was removed on 30 Nov 2026; Users and Accounts is the Settings page |
 | `distro/network/` | MIT | New IPv6 and Wi-Fi code. Four headers had said “Copyright 2026, R5OS” and MIT. That was R5’s own grant; the whole directory is MIT since 12 Nov 2026. They are compiled into `net_server`. Haiku’s `net_server` files stay MIT. The linked server is one combined work |
 | `distro/print/airprint/` | MIT | New print add-on, loaded by the print server |
 | `distro/vboxclip/` | MIT | Separate COM1 clipboard program |

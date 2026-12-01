@@ -6,6 +6,8 @@
 
 #include "PasswordControl.h"
 
+#include "FieldFrame.h"
+
 #include <Button.h>
 #include <Catalog.h>
 #include <ControlLook.h>
@@ -437,13 +439,6 @@ BPasswordControl::Draw(BRect updateRect)
 	BRect bounds = Bounds();
 	if (bounds.Width() <= 0 || bounds.Height() <= 0)
 		return;
-	float u = unit();
-	float radius = 4.0f * u;
-	float ring = ring_width();
-	BRect field = bounds.InsetByCopy(ring, ring);
-
-	rgb_color bg = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
-	rgb_color accent = ui_color(B_STATUS_BAR_COLOR);
 	rgb_color border = tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
 		B_DARKEN_3_TINT);
 
@@ -451,42 +446,14 @@ BPasswordControl::Draw(BRect updateRect)
 		&& fData->textView->IsFocus() && Window() != NULL
 		&& Window()->IsActive();
 	bool invalid = fData != NULL && fData->invalid;
-
-	SetDrawingMode(B_OP_ALPHA);
-	SetBlendingMode(B_CONSTANT_ALPHA, B_ALPHA_OVERLAY);
+	bool showHalo = false;
 	if (invalid && IsEnabled())
 		border = ui_color(B_FAILURE_COLOR);
 	else if (hasFocus && IsEnabled()) {
-		// The soft blue ring outside the field.
-		border = accent;
-		rgb_color halo = accent;
-		halo.alpha = 56;
-		SetHighColor(halo);
-		SetPenSize(ring);
-		BRect haloRect = bounds.InsetByCopy(ring / 2, ring / 2);
-		StrokeRoundRect(haloRect, radius + ring / 2, radius + ring / 2);
-		SetPenSize(1.0f);
+		border = ui_color(B_STATUS_BAR_COLOR);
+		showHalo = true;
 	}
-
-	// The field is an opaque document colour. An alpha fill left the
-	// rounded rect translucent, so only the text view's own white showed.
-	rgb_color fill = IsEnabled() ? bg : mix_color(bg,
-		ui_color(B_PANEL_BACKGROUND_COLOR), 128);
-	fill.alpha = 255;
-	SetDrawingMode(B_OP_COPY);
-	SetHighColor(fill);
-	FillRoundRect(field, radius, radius);
-	SetDrawingMode(B_OP_ALPHA);
-	SetBlendingMode(B_CONSTANT_ALPHA, B_ALPHA_OVERLAY);
-
-	// The faint inner shadow along the top.
-	SetHighColor(0, 0, 0, 20);
-	StrokeLine(BPoint(field.left + radius, field.top + 1),
-		BPoint(field.right - radius, field.top + 1));
-
-	SetHighColor(border);
-	StrokeRoundRect(field, radius, radius);
-	SetDrawingMode(B_OP_COPY);
+	draw_field_frame(this, bounds, IsEnabled(), showHalo, border);
 
 	_DrawEyeButton();
 }

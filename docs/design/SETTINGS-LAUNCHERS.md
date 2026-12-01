@@ -51,7 +51,7 @@ What a launcher still needs:
 | WiFi (R5) | `application/x-vnd.Haiku-WiFi` | `wifi` | Fully covered → launcher |
 | Screen | `application/x-vnd.Haiku-Screen` | `display` | Not yet |
 | Network | `application/x-vnd.Haiku-Network` | `connections` | Not yet |
-| Users & Accounts (R5) | `application/x-vnd.R5OS-Users` | `accounts` | Fully covered → launcher (since 25 Nov 2026) |
+| Users and Accounts | (the program is gone, 30 Nov 2026) | `accounts` | The page is the only place. Its icon is Sign in (`application/x-vnd.Haiku-Login`) |
 | Sounds, Keymap, Input, Printers | see below | `sound`, `keyboard`, `mouse`, `printers` | Not yet: the page is only an "Open" button |
 
 Not a preference program, so no launcher: Theme (no separate program),
@@ -62,7 +62,7 @@ in the image; the icon is the Devices program, which stays).
 
 Install path for all of them: `/boot/system/preferences/<Name>` (regular
 image; the minimum image has Appearance, Backgrounds, Deskbar, Input, Keymap,
-Network, Notifications, Screen, VirtualMemory, Users, Settings, and not
+Network, Notifications, Screen, VirtualMemory, Settings, and not
 Bluetooth, Sounds or Printers).
 
 ## Per program
@@ -232,9 +232,9 @@ Who starts it: NetworkStatus (`NetworkStatusView.cpp`, "Open network
 preferences"), the Wi-Fi view (`WiFiView.cpp`), Device Manager. Missing:
 profiles, VPN, dial-up, traffic counters, Renegotiate.
 
-### Users & Accounts (R5) → `accounts`
+### Users and Accounts → `accounts`
 
-`/boot/system/preferences/Users`, `distro/users`.
+The program `/boot/system/preferences/Users` was removed on 30 Nov 2026. `distro/users` still holds `AccountAdmin` and `HomeLock`, which Login builds. The page icon is Sign in's people picture.
 
 | Setting or action | Page |
 |---|---|

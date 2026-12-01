@@ -74,7 +74,7 @@
 				<tr><th>Declared in</th><td>&lt;AdminLock.h&gt;</td></tr>
 				<tr><th>Library</th><td>libr5ui.so</td></tr>
 				<tr><th>Derived from</th><td>BGroupView</td></tr>
-				<tr><th>First user</th><td>Time, Screen, Network, Printers, Repositories, VirtualMemory, Users, Settings; Device Manager; Media (the calls, not the bar)</td></tr>
+				<tr><th>First user</th><td>Time, Screen, Network, Printers, Repositories, VirtualMemory, Settings; Device Manager; Media (the calls, not the bar)</td></tr>
 			</table>
 			<p><code class="inline">BAdminLockBar</code> is the lock for machine settings. A program runs as the signed-in person; a change that needs an administrator goes to Sign in (Login), which checks the grant and makes the change.</p>
 			<p>The bar shows a label and an Unlock button. While locked, views in its window are gray; an administrator starts unlocked, and one unlock opens the program for five minutes. <code class="inline">AdminLockBar</code> is a typedef for this class, the name the preferences have always used.</p>
@@ -100,7 +100,7 @@
 			<div class="member"><div class="sig">BAdminLockBar();</div>
 				<p>Put it in the window's bottom row. It asks Login when it is attached and watches the grant.</p></div>
 			<div class="member"><div class="sig">void SetExempt(BView* view, bool exempt);</div>
-				<p>Keeps one view usable while the lock is closed, for example the person's own account card in Users.</p></div>
+				<p>Keeps one view usable while the lock is closed, for example the person's own account card in Users and Accounts.</p></div>
 			<div class="member"><div class="sig">bool AcceptsInput(BHandler* target) const;</div>
 				<p>Whether a click or key for <code class="inline">target</code> goes through now.</p></div>
 			<div class="member"><div class="sig">status_t r5_admin_query(bool&amp; administrator, bool&amp; unlocked);
