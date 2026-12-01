@@ -25,8 +25,8 @@ pleasure to use, with plenty of personality of its own.
   OpenGL on top. Yes, really.
 - **One desktop, two screens.** Plug a monitor into HDMI and drag your
   windows across. Put it left, right, above or below, pick which screen
-  gets the Deskbar, and screenshot one screen or all of them. On the Ryzen
-  5 5625U today, still behind a switch while we polish it.
+  gets the Deskbar, and screenshot one screen or all of them. On Selected
+  Hardware today, still behind a switch while we polish it.
 - **Settings that don't send you on a treasure hunt.** Display,
   Appearance, Wi-Fi, Network, Bluetooth, Notifications, Game controllers
   and more, all in one window. Change it, see it, done.
@@ -47,8 +47,8 @@ pleasure to use, with plenty of personality of its own.
   start, and fast cores doing the fast work. And we're not done tuning.
 - **Your Haiku apps? Still here.** Same APIs, same apps, no drama.
 
-Tried and tested on a real AMD Ryzen 5 5625U laptop. Other computers get
-the same desktop drawn in software. VirtualBox and QEMU are welcome too.
+Tried and tested On Selected Hardware. Other computers get the same
+desktop drawn in software. VirtualBox and QEMU are welcome too.
 
 ## A desktop with personality
 
@@ -153,8 +153,7 @@ development is moving forward.
     (Intel Nehalem, AMD Bulldozer or newer)
 
 Some features are still evolving, and hardware support varies. GPU
-drawing is so far only tested on the AMD Ryzen 5 5625U system
-mentioned above. Vulkan and OpenGL support are also under active
+drawing is so far only tested On Selected Hardware. Vulkan and OpenGL support are also under active
 development.
 
 ## A note about R5 and Haiku
