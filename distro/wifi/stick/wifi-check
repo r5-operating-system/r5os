@@ -79,7 +79,7 @@ echo "wifi-check: boot $boot, files in $out" | tee "$out/check.txt"
 
 # The settings file must match the boot.
 case "$boot" in
-	1) want="" ;;
+	1) want="ht_vht false he false" ;;
 	2) want="ht_vht true he false" ;;
 	3) want="ht_vht true he true" ;;
 	*) want="?" ;;

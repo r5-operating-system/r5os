@@ -17,6 +17,7 @@
 #include <FilePanel.h>
 #include <FindDirectory.h>
 #include <Font.h>
+#include <Layout.h>
 #include <LayoutBuilder.h>
 #include <Message.h>
 #include <Messenger.h>
@@ -30,6 +31,8 @@
 #include <Window.h>
 #include <WindowEffects.h>
 #include <image.h>
+
+#include <algorithm>
 
 #include <dirent.h>
 #include <errno.h>
@@ -51,6 +54,23 @@ static const uint32 kMsgDirPicked     = 'q2dp';
 static const uint32 kMsgCancel        = 'q2cx';
 static const uint32 kMsgProgress      = 'q2pg';
 static const uint32 kMsgDownloadDone  = 'q2dd';
+
+/* A label on the glass window. Its own view colour would draw an opaque
+ * band; a real view colour is filled with alpha 0 while the view is glass,
+ * so each Draw starts clear (as in libr5wifi's WiFiConnectWindow). The view
+ * must be attached and its window locked. */
+static void
+setup_glass_view(BView* view)
+{
+	if (view == NULL)
+		return;
+	view->SetFlags(view->Flags() & ~B_TRANSPARENT_BACKGROUND);
+	view->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+	view->SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
+	view->SetDrawingMode(B_OP_COPY);
+	if (view->Window() != NULL)
+		BAppearanceKit::set_view_glass(view, true);
+}
 
 static const char* kDemoUrlPrimary =
 	"https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/quake2/q2-314-demo-x86.exe";
@@ -328,6 +348,7 @@ public:
 			B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_AUTO_UPDATE_SIZE_LIMITS),
 		  fDownloadCard(NULL),
 		  fOwnCard(NULL),
+		  fProgressLabel(NULL),
 		  fStatusBar(NULL),
 		  fStatusView(NULL),
 		  fCancelButton(NULL),
@@ -340,9 +361,8 @@ public:
 
 		BAppearanceKit::BPageHeader* header =
 			new BAppearanceKit::BPageHeader("header");
-		header->SetEyebrow("Vulkan Demo");
-		header->SetTitle("vkQuake2");
-		header->SetSubtitle("Choose game data to start playing.");
+		header->SetTitle("vkQuake II");
+		header->SetSubtitle("Select your game data to start playing.");
 
 		float iconSide = be_plain_font->Size() / 13.0f * 48.0f;
 		BString appPath = get_app_binary_path();
@@ -356,20 +376,19 @@ public:
 
 		fDownloadCard = new BAppearanceKit::BActionCard("download",
 			new BMessage(kMsgDownloadDemo));
-		fDownloadCard->SetTitle("Download the demo");
+		fDownloadCard->SetTitle("Download demo game data");
 		fDownloadCard->SetSummary(
-			"Fetch the official Quake II demo (37 MB), verify its SHA-256, "
-			"and unpack only the game data.");
-		fDownloadCard->AddTag("Recommended");
-		fDownloadCard->AddTag("Free demo");
+			"Download the official Quake II demo's game data.");
+		fDownloadCard->AddTag("Demo");
 		fDownloadCard->SetExplicitMinSize(BSize(440, B_SIZE_UNSET));
 
 		fOwnCard = new BAppearanceKit::BActionCard("own",
 			new BMessage(kMsgChooseOwn));
-		fOwnCard->SetTitle("Use my own Quake II");
+		fOwnCard->SetTitle("I already own a full copy of the game");
 		fOwnCard->SetSummary(
-			"Choose your own baseq2 folder, for example from Steam or GOG.");
-		fOwnCard->AddTag("Full game or demo");
+			"Please select the location of the baseq2 folder.");
+		fOwnCard->AddTag("Steam");
+		fOwnCard->AddTag("GOG");
 		fOwnCard->SetExplicitMinSize(BSize(440, B_SIZE_UNSET));
 
 		// BActionCard keeps room for an icon at the left: fill it with the
@@ -379,7 +398,14 @@ public:
 			cardIconSide);
 		_SetCardIcon(fOwnCard, "application/x-vnd.Be-directory", cardIconSide);
 
-		fStatusBar = new BStatusBar("progress", "Downloading demo...", "");
+		// The bar has no label of its own: BStatusBar::Draw() fills its
+		// label area with the low colour, an opaque band on the glass. The
+		// label is a glass string view above it, like the status line.
+		fProgressLabel = new BStringView("progress label", "");
+		fProgressLabel->SetExplicitMaxSize(
+			BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+		fProgressLabel->Hide();
+		fStatusBar = new BStatusBar("progress");
 		fStatusBar->SetMaxValue(100.0f);
 		fStatusBar->Hide();
 
@@ -396,6 +422,7 @@ public:
 			.Add(header)
 			.Add(fDownloadCard)
 			.Add(fOwnCard)
+			.Add(fProgressLabel)
 			.Add(fStatusBar)
 			.Add(fStatusView)
 			.AddGroup(B_HORIZONTAL)
@@ -403,6 +430,10 @@ public:
 				.Add(fCancelButton)
 			.End();
 
+		setup_glass_view(fProgressLabel);
+		setup_glass_view(fStatusView);
+
+		_FitHeight();
 		CenterOnScreen();
 	}
 
@@ -447,8 +478,8 @@ public:
 				float pct = message->GetFloat("percent", 0.0f);
 				const char* label = message->GetString("label", "");
 				const char* text = message->GetString("text", "");
-				fStatusBar->Reset(label, "");
-				fStatusBar->Update(pct);
+				fStatusBar->SetTo(pct);
+				fProgressLabel->SetText(label);
 				_SetStatus(text);
 				break;
 			}
@@ -463,7 +494,7 @@ public:
 					BString root = get_settings_root();
 					_FinishWithData(root, BString());
 				} else {
-					fStatusBar->Hide();
+					_ShowStatusBar(false);
 					_SetStatus(err);
 				}
 				break;
@@ -499,6 +530,39 @@ private:
 			fStatusView->Hide();
 		else if (!empty && fStatusView->IsHidden())
 			fStatusView->Show();
+		_FitHeight();
+	}
+
+	void _ShowStatusBar(bool show)
+	{
+		if (show && fStatusBar->IsHidden()) {
+			fProgressLabel->Show();
+			fStatusBar->Show();
+		} else if (!show && !fStatusBar->IsHidden()) {
+			fProgressLabel->Hide();
+			fStatusBar->Hide();
+		}
+		_FitHeight();
+	}
+
+	// The window is not resizable by the person; it follows its layout, so
+	// the Cancel button stays inside while the status lines show.
+	void _FitHeight()
+	{
+		if (GetLayout() == NULL)
+			return;
+		BLayout* layout = GetLayout();
+		float width = Bounds().Width();
+		float height = layout->PreferredSize().height;
+		if (layout->HasHeightForWidth()) {
+			float minHeight, maxHeight, preferredHeight;
+			layout->GetHeightForWidth(width, &minHeight, &maxHeight,
+				&preferredHeight);
+			height = preferredHeight;
+		}
+		height = ceilf(std::max(height, layout->MinSize().height));
+		if (height > 0 && fabsf(Bounds().Height() - height) >= 1.0f)
+			ResizeTo(width, height);
 	}
 
 	void _OpenFolderPicker()
@@ -545,8 +609,9 @@ private:
 	{
 		fBusy = true;
 		fCancelButton->SetEnabled(false);
-		fStatusBar->Reset("Downloading demo...", "");
-		fStatusBar->Show();
+		fStatusBar->Reset();
+		fProgressLabel->SetText("Downloading demo...");
+		_ShowStatusBar(true);
 		_SetStatus("Connecting to official Quake II demo mirror...");
 
 		BMessenger* target = new BMessenger(this);
@@ -556,7 +621,7 @@ private:
 			delete target;
 			fBusy = false;
 			fCancelButton->SetEnabled(true);
-			fStatusBar->Hide();
+			_ShowStatusBar(false);
 			_SetStatus("Could not start download thread.");
 			return;
 		}
@@ -693,6 +758,7 @@ private:
 
 	BAppearanceKit::BActionCard*	fDownloadCard;
 	BAppearanceKit::BActionCard*	fOwnCard;
+	BStringView*					fProgressLabel;
 	BStatusBar*						fStatusBar;
 	BStringView*					fStatusView;
 	BButton*						fCancelButton;

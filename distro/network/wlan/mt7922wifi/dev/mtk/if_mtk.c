@@ -1670,19 +1670,22 @@ mtk_attach(device_t dev)
 		goto fail;
 	}
 
-	sc->sc_ht_vht = 0;
-	sc->sc_he = 0;
+	/* Wi-Fi 4, 5 and 6 are on by default since 1 Dec 2026 (owner, after
+	 * stick 56 joined a Wi-Fi 6 router with "he on"; issue #4668).
+	 * "ht_vht false" or "he false" in the mt7922wifi settings turns one off. */
+	sc->sc_ht_vht = 1;
+	sc->sc_he = 1;
 	{
 		void* settings = load_driver_settings("mt7922wifi");
 
 		if (settings != NULL) {
 			sc->sc_debug = get_driver_boolean_parameter(settings, "debug",
 				false, true);
-			/* Absent leaves HT, VHT and HE off. */
+			/* An absent key leaves HT, VHT and HE on. */
 			sc->sc_ht_vht = get_driver_boolean_parameter(settings,
-				"ht_vht", false, true) ? 1 : 0;
+				"ht_vht", true, true) ? 1 : 0;
 			sc->sc_he = get_driver_boolean_parameter(settings,
-				"he", false, true) ? 1 : 0;
+				"he", true, true) ? 1 : 0;
 			unload_driver_settings(settings);
 		}
 	}
