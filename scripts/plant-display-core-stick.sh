@@ -27,37 +27,60 @@ D=myfs/home/config/settings/kernel/drivers
 #   --default       the one-shot file says "off", so the start shows what the
 #                   defaults do (Display Core is on by default on a
 #                   release-supported GPU since 1 Dec 2026).
+#   --gpu-debug     "gpu_debug true" is added to the radeon_hd settings next to
+#                   the Display Core defaults (#4768 fence-stall diagnostics).
 MULTI=0
 ONCE=on
+GPU_DEBUG=0
 for option in "$@"; do
 	case "$option" in
 		--multi-screen) MULTI=1 ;;
 		--default) ONCE=off ;;
+		--gpu-debug) GPU_DEBUG=1 ;;
 		*) echo "plant FAIL: unknown option $option" >&2; exit 1 ;;
 	esac
 done
-if [ $MULTI = 1 ]; then
+if [ $MULTI = 1 ] || [ $GPU_DEBUG = 1 ]; then
 	"$BFS" --start-offset 6291456 "$IMG" > /dev/null 2>&1 <<EOT
 cp $D/radeon_hd :$STAGE/radeon_hd
 quit
 EOT
 	[ -s "$STAGE/radeon_hd" ] || { echo "plant FAIL: no radeon_hd" >&2; exit 1; }
-	printf 'multi_screen true\n' >> "$STAGE/radeon_hd"
+	if [ $MULTI = 1 ]; then
+		printf 'multi_screen true\n' >> "$STAGE/radeon_hd"
+	fi
+	if [ $GPU_DEBUG = 1 ]; then
+		printf 'gpu_debug true\n' >> "$STAGE/radeon_hd"
+	fi
 	"$BFS" --start-offset 6291456 "$IMG" > /dev/null 2>&1 <<EOT
 rm $D/radeon_hd
 cp :$STAGE/radeon_hd $D/radeon_hd
 quit
 EOT
-	if ! "$BFS" --start-offset 6291456 "$IMG" 2>/dev/null <<EOT \
-		| grep -q "multi_screen true"
+	if [ $MULTI = 1 ]; then
+		if ! "$BFS" --start-offset 6291456 "$IMG" 2>/dev/null <<EOT \
+			| grep -q "multi_screen true"
 cat $D/radeon_hd
 quit
 EOT
-	then
-		echo "plant FAIL: multi_screen is not in the radeon_hd settings" >&2
-		exit 1
+		then
+			echo "plant FAIL: multi_screen is not in the radeon_hd settings" >&2
+			exit 1
+		fi
+		echo "planted multi_screen true"
 	fi
-	echo "planted multi_screen true"
+	if [ $GPU_DEBUG = 1 ]; then
+		if ! "$BFS" --start-offset 6291456 "$IMG" 2>/dev/null <<EOT \
+			| grep -q "gpu_debug true"
+cat $D/radeon_hd
+quit
+EOT
+		then
+			echo "plant FAIL: gpu_debug is not in the radeon_hd settings" >&2
+			exit 1
+		fi
+		echo "planted gpu_debug true"
+	fi
 fi
 
 # The three files exist before the start and are only written in place
