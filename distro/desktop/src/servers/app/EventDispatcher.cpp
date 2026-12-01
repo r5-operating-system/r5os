@@ -34,6 +34,11 @@
 #include <new>
 #include <stdio.h>
 #include <string.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <syslog.h>
+// SPDX-SnippetEnd
 
 
 //#define TRACE_EVENTS
@@ -825,8 +830,15 @@ EventDispatcher::_EventLoop()
 			|| event->what == B_MOUSE_WHEEL_CHANGED) {
 			BPoint clientWhere;
 			if (event->FindPoint("where", &clientWhere) == B_OK) {
-				event->ReplacePoint("where",
-					r5_from_client(fDesktop, clientWhere));
+				BPoint where = r5_from_client(fDesktop, clientWhere);
+				event->ReplacePoint("where", where);
+				// A position set by a program or a new layout (rare): one
+				// line, client and app_server coordinates.
+				if (event->GetBool("be:set_mouse", false)) {
+					syslog(LOG_INFO, "app_server: set mouse position %d,%d"
+						" (client) at %d,%d\n", (int)clientWhere.x,
+						(int)clientWhere.y, (int)where.x, (int)where.y);
+				}
 			}
 		}
 // SPDX-SnippetEnd

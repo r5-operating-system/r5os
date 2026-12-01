@@ -9,7 +9,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-01 - Display: the main screen is at (0, 0); menus stay on their screen; pointer starts on the main screen (#4760)
+## 2026-12-01 - Display: the main screen is at (0, 0) for applications; windows open on it; menus follow their screen (pointer start #4760 still open)
 
 - **Problem** (owner, stick 56, HDMI left of the panel; `generated/boot-5625u-56`):
   - StyledEdit opened in the top left corner of the LEFT screen;
@@ -31,11 +31,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   - Tracker (`DeskWindow.cpp`), the Deskbar and the Display page (`BScreenArrangement`, `multi_screen_place`): no change needed. They use `BScreen` frames, the Display page stores places relative to the main screen; a stale comment on the Display page that said a place left of the main screen is not taken is corrected.
   - libbe: `BMenu::_CalcFrame()` and the tool tip (`ToolTipManager.cpp`, now in `distro/desktop`) take the screen under where they open (`R5ScreenAt.h`, private); a submenu takes its menu's screen. No API or ABI change.
 - **New windows:** a normal or modal window on no screen moves to the main screen when it is shown (`Desktop::_R5PlaceOnMainScreen()`); windows that center themselves are not touched.
-- **Pointer (#4760):** app_server starts the cursor in the middle of the main screen; input_server already does (client coordinates).
+- **Pointer (#4760), still open:** app_server now starts the cursor in the middle of the main screen. In QEMU input_server then moves it to the left screen, so the pointer still starts there; the owner chose not to fix that in this change. Measurement lines stay in (one syslog line per rare event): `input_server: screen … pointer starts at`, `input_server: screen bounds …, main …, pointer A -> B`, `input_server: set mouse position`, `app_server: set mouse position X,Y (client) at X,Y`, `app_server: shown, pointer at`. What they show:
+  - `app_server: shown, pointer at 1920,400 (client 640,400)`: right, the middle of the main screen;
+  - `input_server: screen bounds -1280,0 2560x800, main -1280,0 1280x800, pointer 640,400 -> -640,400`: input_server reads the main screen as the LEFT one and puts the pointer in its middle;
+  - likely cause, not proven: input_server asks the login desktop, which is hidden after sign-in; a hidden desktop answers `BScreen::Frame()` from the screen configuration that `VirtualScreen::AddScreen()` recorded before the left screen moved the main one.
+  - `input_server: set mouse position without a "where"` once at start, from an unknown sender.
 - **Test script:** `scripts/qemu-multiscreen.py` takes another guest script (`R5_MS_GUEST`), a time limit, and "key" and "click" requests from the guest; `scripts/multiscreen-origin-guest.sh` checks the four decisions with the test screen left of the main screen.
 - **Where the rules come from** (owner: copy proven behavior): a table in `docs/DISPLAY-CORE.md` names, per rule, which system does it that way (Windows, macOS, GNOME, GTK, Qt) and where it is documented. Every link was checked by search on 1 Dec, except `QMenu::popup` and the submenu row, marked "(not checked)". The Apple `NSWindow` reference page was not found; the table cites Apple's archived window guide instead. No Linux code was copied.
 - **Desk review** of the whole diff against the list above: every message that carries a screen point or frame between app_server and a client is moved once, in one direction; pointer events injected inside app_server (fake moves, idle) carry no position; offscreen windows are left alone.
-- **Tested:** not built yet (see below).
+- **Tested:**
+  - Build: `scripts/build-locked.sh`, exit 0, three times (the second after the VirtualBox modules were relinked; the third with the measurement lines). The first build after the VirtualBox rebuild panicked in QEMU at `vboxvideo` (modules linked with RELRO); not this change, fixed by relinking them.
+  - QEMU, test screen 1280x720 LEFT of the main screen (1280x800), `generated/ms-origin-run-3` (also `generated/ms-origin-qemu-1dec/` in the main checkout), no panic:
+    - layout `main 0, 0 at 1280,0, 1 at 0,0, client origin 1280,0`;
+    - the Deskbar at client `1023,0 – 1279,165`, the top right of the main screen; Tracker's desktop window at `0,0 – 1279,799`;
+    - StyledEdit opens at `7,26`, a Tracker window at `84,48`: on the main screen;
+    - windows set to `-1000,150` and `-1200,100` show on the left screen at the right place (pixels of the test screen);
+    - a window moved to `-5000,-3000` while hidden is at `0,0` of the main screen when shown (`window "Untitled 1" … moved to the main screen`).
+  - Not shown in QEMU: menus and context menus on their window's screen. The test script moved the pointer with `hey input_server 'Ismp'`, which never reached input_server (no `set mouse position` line), so the clicks did not open a menu. Built, not verified.
+  - Seen, not explained: black blocks at the right and bottom edges of StyledEdit and its Open panel after a scripted move, on both screens. Not known whether this change causes them.
 - **Limits:** `BDirectWindow` still gets its clipping in buffer pixels. A program that keeps its own copy of a screen frame from before a layout change sees the old numbers until `B_SCREEN_CHANGED`.
 
 ## 2026-12-01 - vkQuake2: icons in the first-start cards, no empty gray band (1.5.10-2)

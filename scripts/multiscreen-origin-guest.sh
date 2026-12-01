@@ -23,6 +23,16 @@ pointer() {
 	hey application/x-vnd.Be-input_server 'Ismp' with "where=BPoint($1,$2)" \
 		>> "$out/notes.txt" 2>&1
 }
+# StyledEdit's document window: its window 0 can be the hidden Open panel.
+document() {
+	for i in 0 1 2 3; do
+		if hey StyledEdit get Title of Window $i 2> /dev/null 				| grep -q Untitled; then
+			echo $i
+			return
+		fi
+	done
+	echo 0
+}
 # The test screen's next picture, kept under a name.
 left_picture() {
 	sleep 65
@@ -52,7 +62,9 @@ left_picture base
 note "StyledEdit opens"
 /boot/system/apps/StyledEdit &
 sleep 6
-hey StyledEdit get Frame of Window 0 >> "$out/notes.txt" 2>&1
+doc=$(document)
+note "StyledEdit document window $doc"
+hey StyledEdit get Frame of Window $doc >> "$out/notes.txt" 2>&1
 note "Tracker home opens"
 open /boot/home
 sleep 6
@@ -60,7 +72,7 @@ hey Tracker get Frame of Window home >> "$out/notes.txt" 2>&1
 say shot opened
 
 # A window menu on the main screen: StyledEdit's File menu.
-hey StyledEdit set Frame of Window 0 to "BRect(300,150,900,450)" \
+hey StyledEdit set Frame of Window $doc to "BRect(300,150,900,450)" \
 	>> "$out/notes.txt" 2>&1
 sleep 2
 pointer 318 160
@@ -72,10 +84,10 @@ sleep 2
 
 # The same menu with the window on the left screen.
 note "StyledEdit to the left screen"
-hey StyledEdit set Frame of Window 0 to "BRect(-1000,150,-400,450)" \
+hey StyledEdit set Frame of Window $doc to "BRect(-1000,150,-400,450)" \
 	>> "$out/notes.txt" 2>&1
 sleep 2
-hey StyledEdit get Frame of Window 0 >> "$out/notes.txt" 2>&1
+hey StyledEdit get Frame of Window $doc >> "$out/notes.txt" 2>&1
 pointer -982 160
 say click left
 sleep 3
@@ -111,15 +123,15 @@ sleep 2
 
 # A window put on no screen goes to the main screen when shown.
 note "StyledEdit hidden, moved off every screen, shown"
-hey StyledEdit set Hidden of Window 0 to true >> "$out/notes.txt" 2>&1
-hey StyledEdit set Frame of Window 0 to "BRect(-5000,-3000,-4400,-2700)" \
+hey StyledEdit set Hidden of Window $doc to true >> "$out/notes.txt" 2>&1
+hey StyledEdit set Frame of Window $doc to "BRect(-5000,-3000,-4400,-2700)" \
 	>> "$out/notes.txt" 2>&1
-hey StyledEdit set Hidden of Window 0 to false >> "$out/notes.txt" 2>&1
+hey StyledEdit set Hidden of Window $doc to false >> "$out/notes.txt" 2>&1
 sleep 2
-hey StyledEdit get Frame of Window 0 >> "$out/notes.txt" 2>&1
+hey StyledEdit get Frame of Window $doc >> "$out/notes.txt" 2>&1
 say shot rescued
 
-grep -a "multi_screen\|R5Output" /var/log/syslog >> "$out/notes.txt" 2>&1
+grep -a "multi_screen\|R5Output\|mouse position\|screen bounds\|pointer" 	/var/log/syslog >> "$out/notes.txt" 2>&1
 ls -l "$out" >> "$out/notes.txt" 2>&1
 note "done"
 sync

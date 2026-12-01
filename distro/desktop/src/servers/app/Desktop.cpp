@@ -1090,6 +1090,18 @@ Desktop::Activate()
 		if (fCursor.IsSet())
 			HWInterface()->SetCursor(fCursor.Get());
 		HWInterface()->SetCursorVisible(true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+		{
+			// Where the pointer is when the desktop is shown (#4760).
+			BPoint cursor = HWInterface()->CursorPosition();
+			BPoint origin = fVirtualScreen.R5Origin();
+			syslog(LOG_INFO, "app_server: shown, pointer at %d,%d (client"
+				" %d,%d)\n", (int)cursor.x, (int)cursor.y,
+				(int)(cursor.x - origin.x), (int)(cursor.y - origin.y));
+		}
+// SPDX-SnippetEnd
 
 		_ResumeDirectFrameBufferAccess();
 	}
