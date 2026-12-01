@@ -43,7 +43,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   - QEMU, test screen left of the main screen: the Deskbar at `2303..2559` and the desktop icons and wallpaper on the main screen.
 - **What's new:** Build 10083, "Multi-monitor", the owner's text.
 - **Not tested yet:**
-  - the pointer fix;
+  - the pointer fix on hardware. In QEMU, with a screen placed left of the main screen at start, the pointer still starts on that screen: the signed-in desktop is shown with the same bounds, so input_server gets no update and app_server keeps the cursor of the hidden desktop. Follow-up #4760;
   - a start with only the defaults (no one-shot file, no settings lines) on the 5625U.
 
 ## 2026-12-01 - Display: seamless boot froze the 5625U; removed
