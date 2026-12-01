@@ -192,5 +192,15 @@ void r5_level_glyph_draw(BView* view, r5_level_glyph which, BRect frame,
 	int32 level, rgb_color foreground, rgb_color background,
 	r5_level_style style);
 
+// Added 30 Nov 2026 (issue #4725). Lays an overlay icon (HVIF `data` of
+// `size` bytes) over the lower right of `icon`, as Haiku lays the
+// preferences wrench over a preferences icon: rendered at `fraction` of the
+// icon's side (1.0: the whole icon, for an overlay drawn for that, such as
+// Haiku's Overlay_prefs) and blended in place with its alpha. `icon` must be
+// B_RGBA32. B_BAD_VALUE otherwise; the error of BIconUtils when the data
+// does not render.
+status_t r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size,
+	float fraction);
+
 
 #endif

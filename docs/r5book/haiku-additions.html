@@ -35,6 +35,7 @@
 				<li><a href="#BLocaleRoster">BLocaleRoster::ApplySettings()</a> &mdash; Applying locale changes at once.</li>
 				<li><a href="#BUSBEndpoint">BUSBEndpoint</a> &mdash; Isochronous USB stream transfers.</li>
 				<li><a href="#decorator">Decorator hooks</a> &mdash; R5 decorator ABI version and window hooks.</li>
+				<li><a href="#more-screens">BScreen with more than one screen</a> &mdash; Main screen, places and screenshots on an extended desktop.</li>
 				<li><a href="#wheel-phase">input_wheel_phase</a> &mdash; Touchpad scroll phase on wheel messages.</li>
 				<li><a href="#usb-speed">B_USB_IOCTL_GET_DEVICE_SPEED</a> &mdash; Querying negotiated USB speed.</li>
 				<li><a href="#efi">EFI variables for drivers</a> &mdash; Reading UEFI variables from a kernel driver.</li>
@@ -302,6 +303,39 @@ instantiate_decor_addon(image_id id, <span class="k">const char</span>* name)
 		</section>
 
 		<!-- Scroll phase -->
+		<section class="entry" id="more-screens">
+			<div class="entry-header"><h2>BScreen with more than one screen</h2><span class="kind">Interface Kit (behaviour)</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;Screen.h&gt;</td></tr>
+				<tr><th>Calls</th><td>no new calls; Haiku's own, with more than one screen</td></tr>
+				<tr><th>Haiku Book</th><td>BScreen</td></tr>
+			</table>
+
+			<p>Haiku has one screen. R5 can show one desktop over the laptop panel and a monitor (the extended
+			desktop, opt-in with <code class="inline">multi_screen</code>). A program uses the BScreen calls it
+			already knows; this is what they mean there.</p>
+
+			<table class="spec">
+				<tr><th>Call</th><th>On an extended desktop</th></tr>
+				<tr><td><code>BScreen()</code>, <code>B_MAIN_SCREEN_ID</code></td><td>The main screen the person chose on the Display page: where the Deskbar and the desktop icons are. It need not be the laptop panel.</td></tr>
+				<tr><td><code>BScreen(window)</code></td><td>The screen that holds most of the window.</td></tr>
+				<tr><td><code>SetToNext()</code></td><td>Walks every screen that is on the desktop, the main screen first. An unplugged monitor is not in the list.</td></tr>
+				<tr><td><code>Frame()</code></td><td>The screen's place on the desktop. The desktop starts at (0, 0) at its top-left screen, so the main screen's frame need not start at (0, 0).</td></tr>
+				<tr><td><code>GetBitmap()</code>, <code>ReadBitmap()</code></td><td>Any area of the desktop, also across screens; a gap between screens of different heights reads black.</td></tr>
+				<tr><td><code>B_SCREEN_CHANGED</code></td><td>Every window gets it when a screen comes, goes or moves, with the frame of its own screen.</td></tr>
+			</table>
+
+			<p>So: place a window with <code class="inline">BScreen(this).Frame()</code> or
+			<code class="inline">CenterOnScreen()</code>, not at fixed coordinates; a fixed position lands on the
+			top-left screen, which may not be the main one.</p>
+
+<pre class="code"><span class="c">// The whole desktop: every screen</span>
+BScreen screen;
+BRect desktop = screen.Frame();
+<span class="k">while</span> (screen.SetToNext() == B_OK)
+	desktop = desktop | screen.Frame();</pre>
+		</section>
+
 		<section class="entry" id="wheel-phase">
 			<div class="entry-header"><h2>input_wheel_phase</h2><span class="kind">Interface Kit (input)</span></div>
 			<table class="facts">

@@ -121,11 +121,21 @@ IppTransport::~IppTransport()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-		char magic[4] = {};
-		__fs.read(magic, 4);
+		// The driver's output says its format: PWG raster (IPP
+		// Everywhere), Apple raster (AirPrint), PDF or PostScript.
+		char magic[8] = {};
+		__fs.read(magic, 8);
+		__fs.clear();
 		__fs.seekg(0, ios::beg);
-		const char* mime = (memcmp(magic, "RaS2", 4) == 0)
-			? "image/pwg-raster" : "application/octet-stream";
+		const char* mime = "application/octet-stream";
+		if (memcmp(magic, "RaS2", 4) == 0)
+			mime = "image/pwg-raster";
+		else if (memcmp(magic, "UNIRAST", 7) == 0)
+			mime = "image/urf";
+		else if (memcmp(magic, "%PDF", 4) == 0)
+			mime = "application/pdf";
+		else if (memcmp(magic, "%!PS", 4) == 0)
+			mime = "application/postscript";
 		request->setMimeMediaType("document-format", mime);
 		request->setRawData(__fs, (int)fssize);
 // SPDX-SnippetEnd

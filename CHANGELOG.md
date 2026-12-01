@@ -21,7 +21,202 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   - Demo playback verified across two frames (`02-vulkan-frame1.png` vs `03-vulkan-frame2.png`: 470,229/1,024,000 px / 45.92% changed), `BSoundPlayer` initialized (`11025 Hz, 16-bit, 2 ch`), and keyboard `Escape` + mouse input opened the Quake II menu and released the cursor (`04-vulkan-input.png`, 46.85% changed).
   - Forced Vulkan failure (`VK_ICD_FILENAMES=/nonexistent`) fell back cleanly to `ref_soft.so` (`KolorSoft 1.1`) in a 320×240 window rendering `demo2` with no crash (`05-software-fallback.png`).
   - "Use my own Quake II" opened `BFilePanel` (`06-own-filepanel.png`) and launched Vulkan from the custom `datadir.txt` / `cddir_link/baseq2` path (`07-own-running.png`).
-- **Limits:** Not tested on 5625U RADV hardware (only Lavapipe in QEMU). Audio output was verified via `BSoundPlayer` initialization and ring-buffer callbacks, not heard on physical speakers. `vkquake2-1.5.10-1-x86_64.hpkg` is not committed to git and needs to be published as GitHub Release asset `pkg-vkquake2-1.5.10-1` (`scripts/publish-package.sh`) and the fork's `r5` branch pushed once the owner approves.
+- **Limits:** Not tested on 5625U RADV hardware (only Lavapipe in QEMU). Audio output was verified via `BSoundPlayer` initialization and ring-buffer callbacks, not heard on physical speakers. `vkquake2-1.5.10-1-x86_64.hpkg` is not in git; it is the GitHub Release asset `pkg-vkquake2-1.5.10-1` (published 1 Dec 2026 with `scripts/publish-package.sh`, sha256 checked after download).
+
+## 2026-12-01 - Display: multi-monitor works on the 5625U; on by default
+
+- **Stick of 1 Dec, without seamless** (`generated/boot-5625u-55`). The owner: "everything really perfect now", except where the pointer started.
+  - **Placement:** HDMI was dropped at `-1651 -32`, over the panel. The layout snapped it left of the panel: `layout desktop 3840x1112, main 0, 0 at 1920,32, 1 at 0,0`.
+  - **Hot plug:**
+    - Unplugged at 10:05:30: `connector 1: unplugged`, `screen HDMI-A-1: off`, layout 1920x1080.
+    - Plugged in at 10:05:36: `plugged in`, the same layout as before, the same VRAM buffer `0xf4011c0000`.
+  - **Also worked:** the main screen choice, Screenshot, Revert, and windows across.
+- **Pointer at start:** it started on HDMI, not on the main screen.
+  - Cause: input_server scaled its position over the grown desktop.
+  - Fix (`InputServer.cpp`):
+    - a pointer not moved since start goes to the middle of the main screen;
+    - when a screen comes in, the pointer moves with the main screen;
+    - one screen with another mode keeps Haiku's rule;
+    - otherwise the pointer keeps its place.
+- **On by default** (owner):
+  - `multi_screen`: on unless `multi_screen false`.
+  - `display_core`: on by default on a release-supported GPU. The kernel now publishes the device table's `r5_level` in the shared info (`r5_level`, appended), so no device ID is in the accelerant. `display_core false` and `gpu false` turn it off, and the crash marker still skips it once after a failed start. Every other GPU stays opt-in.
+  - `plant-display-core-stick.sh --default` plants the one-shot file as "off", so a stick shows the defaults.
+- **Start with a screen on the left** (found in QEMU before the merge, not seen on the stick: there HDMI was dragged left during the session).
+  - With `multi_screen_place` already left of the main screen at start, the Deskbar and Tracker's desktop landed on the other screen.
+  - Cause, measured with `hey` and a new syslog line per layout:
+    - the signed-in desktop starts hidden as one screen at (0, 0), and Tracker and the Deskbar place their windows on it;
+    - showing it did not move them;
+    - Tracker's `CheckScreenIntersect()` and a `MoveTo()` Tracker computed while hidden, but which arrived after the show, put the desktop window back.
+  - Fixes:
+    - on show, every window moves by the main screen's place and gets `B_SCREEN_CHANGED` (`Desktop::_R5PlaceWindowsOnShow()`);
+    - app_server keeps a desktop-feel window over the main screen whatever move it is sent (`Desktop::MoveWindowBy()`, `ShowWindow()`);
+    - a window that starts off-screen goes to the chosen main screen (`VirtualScreen::ScreenFor()`);
+    - Tracker's desktop window takes the main screen's place (`DeskWindow.cpp`).
+  - Mistake: three tries (`Window.cpp`, Tracker's `Init()` twice) before the race was measured; each cost a build and a QEMU run.
+  - QEMU, test screen left of the main screen: the Deskbar at `2303..2559` and the desktop icons and wallpaper on the main screen.
+- **What's new:** Build 10083, "Multi-monitor", the owner's text.
+- **Not tested yet:**
+  - the pointer fix on hardware. In QEMU, with a screen placed left of the main screen at start, the pointer still starts on that screen: the signed-in desktop is shown with the same bounds, so input_server gets no update and app_server keeps the cursor of the hidden desktop. Follow-up #4760;
+  - a start with only the defaults (no one-shot file, no settings lines) on the 5625U.
+
+## 2026-12-01 - Display: seamless boot froze the 5625U; removed
+
+- **Stick of 1 Dec**, with `display_core_seamless true` and `multi_screen true` (report in `generated/boot-5625u-54`):
+  - The hook ran ("link 0: VSC SDP colorimetry hidden for seamless boot") and the boot commit returned ("commit of 2 screens: done").
+  - Then the panel showed yellow pixels and the machine froze. The report stops after "output 1" during the start, and the marker stayed at 1.
+  - The syslog was lost (forced power-off; BFS loses files created since mount).
+  - Windows then hung at its next start and went into its recovery environment for a while. When it asked to continue, it started normally.
+- **Mistake:** a hardware change went on a stick with only the box behind it. The box checks register writes, not what the panel scans out. AGENTS.md asks for a reference first (here: Linux on this machine), and Linux itself does not boot this panel seamlessly.
+- **Removed:**
+  - the DM hook, `keepBootPicture` in `libr5display`, the `display_core_seamless` setting, `BOX_SEAMLESS`, and `--seamless` in the stick script;
+  - Display Core is back to "no seamless boot", as amdgpu does on DCN 2.1.
+- **Not tested on that stick:** the placement fix and hot plug (the machine froze before).
+- **Kept:** the placement fix (`r5_nearest_fit()`), QEMU-tested.
+- **Safety held:** the marker made the next R5 start skip Display Core.
+
+## 2026-12-01 - Display: screens snap into place; panel without the black flash (opt-in)
+
+- **Stick of 1 Dec (5625U):**
+  - Worked:
+    - the main screen choice;
+    - Screenshot (all screens, or one);
+    - windows across the screens.
+  - Placing HDMI left of the panel did not take effect. The page stored `multi_screen_place LEN-66ca-U562HTTD -1768 -21`, which overlaps the panel by 152 pixels; app_server refused it and fell back to the right.
+  - Hot plug was tried after a restart, when Display Core no longer ran (one-shot switch), so it is untested.
+- **Fix:** app_server moves an overlapping or loose place to the nearest place sharing an edge (`r5_nearest_fit()`).
+  - QEMU: a drop half over the main screen lands just above it.
+- **Seamless boot, opt-in** (`display_core_seamless true`; research in issue #4732):
+  - R5's DM asks Display Core for seamless boot and hides the panel's VSC SDP colorimetry capability, the one check this panel fails. R5 drives MSA like the VBIOS.
+  - Display Core stays unchanged.
+  - Box with `BOX_SEAMLESS=1`: the panel is marked for seamless boot, with no backlight off, no power off and no training; the extended desktop still works.
+  - Not on hardware yet.
+- `plant-display-core-stick.sh` takes `--seamless` next to `--multi-screen`.
+
+## 2026-11-30 - Display: drag screens, any side, choose the main screen
+
+- **Stick (5625U, `display_core` once, `multi_screen true`)**, the logs in `generated/boot-5625u-51/`:
+  - The extended desktop worked: `desktop 3840x1080`, and HDMI on its own buffer `0xf4011c0000` in one commit with the panel (`commit of 2 screens: done`).
+  - The owner moved windows across and saw both screens on the Display page.
+  - No screen could be picked up on the Display page.
+- **Cause:** a click on a tile sends the selection message. The page handled it by rebuilding the tiles (`_UpdatePicture()` → `BScreenArrangement::SetScreens()`), which ends the drag. #4712 never ran the page with two real screens.
+- **Fix:** after a click the tiles stay (`DisplayView::fKeepTiles`), and a click on the selected screen changes nothing.
+- **Owner's requests, same round** (their desk: HDMI left, laptop right):
+  - **Any side.** `multi_screen_place` is relative to the main screen and may be negative.
+    - `VirtualScreen::_R5Layout()` places the main screen at (0, 0) and the others, then moves the whole so the desktop starts at (0, 0).
+    - The first screen copies its part from its place (`HWInterface::R5SetMainOrigin()`).
+    - Desktop moves windows with their screen and sends `B_SCREEN_CHANGED` with each screen's frame.
+  - **Main screen.** "Make this my main screen" on the Display page writes `multi_screen_main <key>`.
+    - ServerApp swaps the ids of the first screen and the chosen one at the client boundary (`R5ClientScreenID()`), so `B_MAIN_SCREEN_ID` is the chosen screen.
+    - The Deskbar and Tracker's desktop window move to it.
+    - Revert puts places and main screen back in one write.
+  - With Display Core, the main screen's EDID comes from Display Core, so the panel has its own monitor key.
+  - A syslog line per layout: `app_server: multi_screen: layout ...`.
+- **Screenshot** (owner's request):
+  - The whole desktop by default, every screen as one picture; a "Screen" menu (All screens, Screen 1 – name, ...) picks one.
+  - app_server's `AS_READ_BITMAP` reads from the whole-desktop back buffer when there is more than one screen. Before, it read the first screen's front buffer, so any other screen came out wrong.
+  - `Screenshot.cpp` and `ScreenshotWindow.h` copied into `distro/` for this.
+  - QEMU: with PrtScn the preview shows both screens (the test screen's 80 lower lines black); "Screen 1 – QEMU Monitor" gives that screen alone.
+- **Mistake on the way:** the checkbox had no target (`SetTarget(this)` missing), so the first QEMU try did nothing. Fixed before the run below.
+- **Tested, QEMU/KVM** (private image, the in-memory test screen as the second screen, mouse through QMP):
+  - Dragging screen 2 to the left of screen 1 works, and Revert becomes active.
+  - Ticking "Make this my main screen" on screen 2: after the swap the page lists it as screen 1 ("The Deskbar is on screen 1"). The Deskbar and the desktop icons left the QEMU screen; the Settings window stayed.
+  - Still the same 65 s later.
+- **Not proven:**
+  - On the 5625U: no stick yet. The owner writes it with me.
+  - The test screen's own picture after the change: QEMU was stopped without a disk flush, so neither the picture nor the syslog lines after the drag reached the image.
+  - Revert.
+- **Limits:**
+  - With HDMI as the main screen, a touch on the panel lands on HDMI.
+  - Only the main screen has the Tracker desktop (icons, wallpaper).
+  - A program that opens a window at a fixed position opens it on the top-left screen.
+
+## 2026-11-30 - Display: extended desktop over the panel and HDMI on Display Core (opt-in)
+
+- Problem: with Display Core (stick 73) both screens showed the same boot frame buffer. app_server knew one screen.
+- Change:
+  - The layers above the accelerant of #4712 are taken unchanged:
+    - app_server: `HWInterface`, `AccelerantHWInterface`, `R5OutputHWInterface`, `ScreenManager`, `VirtualScreen`, `Desktop`, `ServerApp`, `CompositorVulkan`;
+    - input_server: the pointer moves over the whole desktop;
+    - the Settings Display page;
+    - `r5_display_outputs.h` and `r5_monitor_key.h`.
+  - #4712's hand-written DCN code is not taken.
+  - The accelerant side of `r5_display_outputs.h` is new, on `libr5display` (`r5_display_core.cpp`):
+    - every connector except the main screen's (the panel) is an output;
+    - it gets its own linear VRAM buffer and its modes from the EDID;
+    - one commit shows every shown screen;
+    - off is a commit without that output;
+    - a hot-plug poll reads the HPD pin every 500 ms and detects again only on a change.
+  - `libr5display` gets two calls at the end: `r5_display_edid_modes()` and `r5_display_hpd()`. The AMD engine's `hpd` is `dc_link_get_hpd_state()`.
+  - Opt-in: `display_core true` and `multi_screen true`. `plant-display-core-stick.sh --multi-screen` adds the second one.
+- Tested, PC box (`BOX_EXTENDED=1`, `BOX_NO_DMUB=1 BOX_EDP_AUX_EDID=1`, also after the #4731 review round):
+  - The boot commit, then HDMI on its own buffer: 881 writes, no link training and no stream change. Display Core only changes the HDMI plane, so the panel does not flash.
+  - Then HDMI off: only link 1 goes off.
+  - The HDMI EDID gives 5 modes. The HPD pins read 1, 1, 0, 0.
+- Tested, QEMU/KVM, private image copy:
+  - Without settings: the desktop is drawn on one screen.
+  - With `multi_screen true` and `multi_screen_test_output 1280x720`:
+    - app_server logged `desktop 2560x800, back buffer 2560x800: No error`;
+    - the test screen's picture shows the pointer cut at the seam;
+    - `hey` moved a StyledEdit window to 700..1400 and 1200..1700.
+- Mistake: one QEMU run used an image another session had just built in the shared tree, without this code. It is not counted. Test images are now copied while the build lock is still held.
+- Not proven:
+  - the 5625U (no stick yet);
+  - the Display page with two screens in QEMU (the run that would show it used the wrong image);
+  - DP over USB-C (no screen or adapter).
+- Limits:
+  - The panel keeps its native mode.
+  - VRAM for output buffers is not given back until the next start.
+  - Comments that say "step 4" or "round 10/11" refer to #4712.
+## 2026-11-30 - Printers: "Save as PDF" is there by default, on open libraries (#4725, part 2 of 3)
+
+- Problem: R5 had no way to save a PDF from the print dialog. Haiku's PDF Writer (MIT) needs PDFlib Lite, whose license is not open source; Skia in R5 is a static library inside app_server without its PDF backend (`distro/skia/build-skia.sh:50`).
+- Change: PDF Writer is in `distro/print/pdfwriter`, on libharu 2.4.6 (Zlib, `distro/print/libharu`, source kept in R5 by the owner's choice; the CJK font tables are left out). `PDFlibHaru.cpp` gives PDF Writer the PDFlib calls it uses. Text is UTF-8 with the TrueType font embedded. A printer without a transport saves into the Documents folder of the account that printed, named after the document, owned by that account; because the driver runs as uid 0 the home and Documents are checked, once open, to belong to that account, and the file is always a new one (`BDirectory::CreateFile(..., true)`, `BStatable::SetOwner()`, `BNodeInfo::SetType()`); then "Saved as PDF" (a click opens it). Temporary pictures go to a new folder of its own, mode 0700, in the system's temporary folder (`find_directory()`, `BDirectory::CreateDirectory()`) instead of a shared `/tmp/PDFWriter`. The libharu shim keeps its lists in `BList`, `BObjectList`, `BMessage` and `BString` (owner, 30 Nov: the Haiku way). The image ships the driver and the "Save as PDF" printer (`scripts/apply-print-pdf.py`, `home-config-settings-printers-save-as-pdf.rdef`). Notices in `THIRD_PARTY_NOTICES.md`.
+- Owner's choices: libharu over Skia and over PDFlib Lite; version 2.4.6 for its security fixes; the PDF goes into Documents by itself instead of a save panel, because a panel of a uid 0 service would show a standard account the administrator's folders.
+- Tested: `build-locked.sh`, jam exit 0; the add-on exports `take_job`, `config_page`, `config_job`, `add_printer`, `default_settings` and needs only libraries the image has (libz, libpng16, libtextencoding).
+- Tested: QEMU (1 Dec 2026, own image copy of the three branches built together with `build-locked.sh`, jam exit 0; a pretend IPP printer on the host; a standard account `tester`, uid 1002, made with `useradd`): a job of `tester` to Save as PDF made `/boot/home/users/tester/Documents/Std PDF.pdf`, owned by tester, type `application/pdf`, starting `%PDF-1.3`, one page (`/Count 1`), ending `%%EOF`; its content stream has the drawn text and rectangle.
+- Found: the text used the Helvetica fallback, not an embedded TrueType font (1280 bytes, `/BaseFont /Helvetica`): Latin text is right, other scripts would become `?`. Open.
+- Not tested: the notification on screen, patterns, underline and strikeout (not drawn), Type 1 and OpenType CFF fonts.
+
+## 2026-11-30 - Printers: the print queue as on Windows and the printer's web page (#4725)
+
+- Problem: compared with Windows, R5 could only cancel a job; it could not pause a printer, restart a failed job or cancel all, and had no link to the printer's own web page.
+- Change: print_server requests `R5_PSRV_PAUSE_PRINTER` (administrator; `r5:paused` on the printer folder, `Printer::HandleSpooledJob()` sends nothing while it is set), `R5_PSRV_RESTART_JOB` and `R5_PSRV_CANCEL_ALL` (the job's owner or an administrator), and `printer-more-info` asked over IPP. The Printers page: Pause printing / Resume printing (gray while locked), Cancel all above the jobs, Restart in a failed job's row (Haiku's `JobListView::RestartJob()` now through print_server), "Paused" on the card, "Printer web page" next to Details… (the printer's own page, else its address over http, as Windows). A printer in Deskbar while printing was written and taken out again before it was built (owner): #4746. The rest of the comparison with Windows is in #4739 to #4746.
+- Tested: QEMU (1 Dec 2026, own image copy of the three branches built together with `build-locked.sh`, jam exit 0; a pretend IPP printer on the host; a standard account `tester`, uid 1002, made with `useradd`): the requests above as in part 1 (pause, cancel all: 2, restart, the lock). The page (screenshots, light and dark, font 12): Office "Paused" on its card with an orange dot, Resume printing, Cancel all, Printer web page next to Details…, the jobs of `tester` with Cancel in each row and the account in the status line, no page scrollbar. Two faults seen there and fixed in the same round: a third job was hidden (the list now shows two rows and scrolls past them), and the ink row slid to the right after a change of printer (the old glue stayed).
+- Not tested: clicking the buttons with the mouse (the requests behind them were sent by the test tool), the Restart label on screen (the failed job was the third row, below the fold), opening the web page.
+
+## 2026-11-30 - Printers: the page rebuilt from the shared libraries and Haiku's own parts (#4725)
+
+- Problem: the first Printers page drew its own cards, ink bars, lock line, spinner and fold triangle, had its own job list, test page and rename window, and print_server kept every account's default in `/boot/system/settings/print_server_people` and used raw POSIX sockets, `rename()` and a thread of its own. The owner: build it the Haiku/R5 way, from what exists.
+- Change (`generated/PRINTERS-INVENTORY.md`, one row per mockup piece): libr5ui's `BCardStrip` got a status dot, level bars and a lasting dashed end card (`docs/LIBR5.md`, R5Book appearance-cards), and libr5icons `r5_icon_apply_overlay()`, now also used by the Settings wrench: the default printer gets HaikuDepot's blue star as an overlay on its picture (owner's choice; a text line "★ Default" on the card was tried first and dropped). The page uses them, `FilledBox`, `BStatusBar`, Haiku's `JobListView` (R5 snippets: an account in the status line, a Cancel button per row, cancelling through print_server) and `TestPageView` (R5 snippet: without a `PrinterItem`), `ActivePrinterName()`, and the Rename window now shared with Information. No lock line: gray buttons, as Display. Add a printer, as the mockup: a row per printer (`BIconView`, `BStringView`, a plain `BButton` Add, the `BMenuField` driver question in the row), "Searching for available printers…" (Windows' words) over a thin moving `BarberPole`, Tracker's `PaneSwitch` as the disclosure triangle (as Find and Installer), right-aligned form labels, the search in a `BLooper` asked by a `BMessageRunner`. Drivers through `BPathFinder`. The default per account is written in the account's own settings by the page and by its own `BPrintJob` ("last used"); print_server only reads it, and `R5_PSRV_SET_MY_DEFAULT`/`GET_MY_DEFAULT` and `R5People` are gone. The page fits 1030×610 at font 12 without a page scrollbar; lists get a scrollbar only past their rows (`set_list_scroll_bar()`); the default row stands on one baseline. print_server's part is in part 1.
+- Limits: a renamed or removed printer is not followed into the homes (that account gets the default for everyone until it chooses again). "Set as default" from another program no longer changes anything.
+- Mistakes on the way: a first `BListView` item and one accent Add left the mockup; a hidden `BScrollBar` still kept its room; without glue the default row stretched. Fixed as above.
+- Tested: `build-locked.sh`, jam exit 0. QEMU (own image copy, font 12, light and dark): the page with Save as PDF (blue star overlay on its picture) and a pretend IPP printer (ink, out of paper) and two pretend jobs with Cancel per row, no page scrollbar, the default row on one baseline; Add a printer opens with "Searching for available printers…", "No printer found yet." and the disclosure triangle. Not tested: a found printer's row (QEMU finds none), printing, cancelling a real job, a standard account, the smaller star beside the name (changed after the last run; the stick build is its compile check).
+
+## 2026-11-30 - Printers: every account can print, has its own default, sees the printer's status; printing without a driver (#4725, part 1 of 3)
+
+- Problem: a standard account could not print at all: `BPrintJob` wrote the job straight into the printer folder, which is root:admin since build 10012. print_server accepted adding and removing printers from anyone; there was one default printer for every account; R5 never read a printer's status; the AirPrint driver sent uncompressed raster with fixed paper; Haiku's IPP code read integers as `sizeof(long)`, eight bytes on x86_64, so no IPP answer could be read back.
+- Change (`docs/PRINTERS.md`): the job goes to `~/config/cache/print-spool` and print_server moves it into the printer folder after checking it (`R5AdoptSpoolFile`). Changes go through print_server's admin port (`<R5PrintServer.h>`): adding, removing, renaming, the driver and the default for everyone need an administrator; the old unauthenticated paths are refused, and Haiku's Printers program uses the new requests. Each account has its own default, fixed or last used, in its own settings (`~/config/settings/r5-settings/printers`, written by the Printers page and by the account's own `BPrintJob`; print_server only reads it; R5Book guidelines); the per-application printer is no longer read. Built the Haiku way (owner, 30 Nov): `BSocket` with a time-out for the reachability check, `BEntry`/`BPath`/`BNode` instead of `lstat`, `realpath`, `rename`, `access` and `stat`, the status poll a `BLooper` asked by a `BMessageRunner`, AirPrint with `B_HOST_TO_BENDIAN_INT32` and `BString`. Network printers: `Get-Printer-Attributes` every 30 s while a job waits or the Printers page watches, written as `r5:state`, `r5:reasons`, `r5:ipp`. Notifications: Printed, Could not print, Out of paper, Paper jam, Printer offline, Ink is low, Printer found (USB, IEEE 1284 ID). AirPrint driver: capabilities from the printer, PWG raster with the standard's compression, grey, two-sided, Apple raster; `ipps://` over TLS (`IppTls.cpp`). IPP integers, ranges and resolutions follow RFC 8010. print_server starts with the system (`distro/print/launch/print_server`, `launch_roster start`).
+- Mistake on the way: the first launch file defined the service a second time; launch_daemon then counts its init target twice and refuses it ("Init x-vnd.be-psrv failed"). `hey`, tried next, is not in the image.
+- Review round (1 Dec 2026, lead session): print_server chose a person's default printer from `BMessage::ReturnAddress()`, which AGENTS.md forbids. Now BPrintJob, in the person's own program, reads the person's choice and names the printer in every request (field "printer"); print_server takes it, else the default for everyone, and no longer reads a home. Found by the test: Haiku's libprint had no `default_settings`, so `PSRV_GET_DEFAULT_SETTINGS` failed for every libprint driver (AirPrint, PCL, PS): no test page, no settings before a dialog. `PrinterDriver::DefaultSettings()` and `default_settings` added (`distro/rest/src/libs/print/libprint`).
+- Tested: QEMU (1 Dec 2026, own image copy of the three branches built together with `build-locked.sh`, jam exit 0; a pretend IPP printer on the host; a standard account `tester`, uid 1002, made with `useradd`): a job of `tester` handed to print_server as BPrintJob does (`PSRV_PRINT_SPOOLED_JOB` from tester's own spool folder) lands in the printer folder with `r5:owner` 1002; while the printer is paused it waits, after resume print_server sends it: one `Print-Job` of 302846 bytes, PWG raster A4 at 300 dpi, 24-bit sRGB. `R5_PSRV_CANCEL_ALL` by tester: cancelled=2. `R5_PSRV_RESTART_JOB` by tester: Failed to Waiting. The lock: tester's add, remove, pause and resume are refused (B_PERMISSION_DENIED, logged). print_server reads `r5:state`, `r5:reasons` and `printer-more-info`. The drawing of the page ran as root, because app_server serves only the signed-in session; the handing over, the owner check and every request ran as tester.
+- Not tested: printing on a real printer, a real printer's status, USB, TLS, Apple raster, notifications on screen, a standard account that is signed in and prints from a program.
+
+## 2026-12-01 - Settings: Virtual memory saves through Login's admin route and opens cleanly on an empty file (#4757)
+
+- Problem: changing a value on Settings → Virtual memory failed with `"Could not apply Virtual memory. Permission denied"` even for the administrator `user`, because `VirtualMemoryModule` wrote `/boot/system/settings/kernel/drivers/virtual_memory` directly from the signed-in account's process (uid ≥ 1000) into a `root:admin` `0755` directory. In addition, `AccountAdmin.cpp:2602–2606` creates an empty 0-byte `virtual_memory` placeholder on boot, causing Virtual memory to always open with `"The settings file could not be read. The defaults are shown; a change writes them."`
+- Kernel path check: `src/system/kernel/vm/VMAnonymousCache.cpp:1620` calls `load_driver_settings("virtual_memory")`; `src/system/kernel/lib/Jamfile:23` compiles `src/system/libroot/os/driver_settings.cpp` (from `distro/rest/src/system/libroot/os/driver_settings.cpp:792–796`), which opens `/boot/system/settings/kernel/drivers/virtual_memory` first (falling back to `/boot/home/config/settings/kernel/drivers/virtual_memory` only when that file is missing). `AGENTS.md` already names the right path.
+- Change:
+  - `distro/ui/DriverSettings.cpp`: mapped `"virtual_memory"` in `r5_driver_settings_read()` / `r5_driver_settings_write()` to `/boot/system/settings/kernel/drivers/virtual_memory` (other driver settings keep `/boot/home/config/settings/kernel/drivers/`).
+  - `distro/login/DriverSettingsAdmin.cpp`: allowed the 7 `virtual_memory` keys (`vm`, `swap_auto`, `swap_size`, `swap_volume_name`, `swap_volume_device`, `swap_volume_filesystem`, `swap_volume_capacity`) with strict value validation and whole-file replacement, checked through `admin_sender_may_change()` on Login's admin port.
+  - `distro/settings/VirtualMemoryModule.cpp`: replaced `write_text_atomically()` with `r5_driver_settings_write()` (when writable) / `r5_admin_set_driver_setting()` (via Login's admin port); treated a 0-byte `virtual_memory` file as default automatic swap without warning (matching the kernel's behavior and avoiding a machine-specific static file on the image).
+  - `docs/LIBR5.md`: documented the `virtual_memory` path and allowed keys under `r5_driver_settings_write()` and `r5_admin_set_driver_setting()`.
+- Tested: built `r5/virtual-memory-save` with `scripts/build-locked.sh` (exit 0) and ran a three-boot scripted QEMU run on a private copy of the image (deleted afterward):
+  - Fresh image (`01-fresh.png`): Virtual memory opens cleanly with no `"could not be read"` banner despite the 0-byte `virtual_memory` file.
+  - Administrator `user`: turning off `Automatic swap management` (`02-auto-off.png`) succeeds with no error and writes all 7 keys (`swap_auto no`, `swap_size 2146304000`, etc.) to `/boot/system/settings/kernel/drivers/virtual_memory`. `Revert` (`03-reverted.png`) and `Defaults` (`04-defaults.png`) both restore `swap_auto yes` and write the file.
+  - After restart (`06-after-restart.png`): `Automatic swap management` stays unchecked and the file persists; kernel `syslog` confirms the kernel read the setting at boot (`swap_init_post_modules: Failed to resize /var/swap to 2146304000 bytes: No space left on device`, matching our exact `swap_size` on the 2 GiB QEMU image).
+  - Standard account `alex` (`07-standard-locked.png`): page opens locked and grayed out; clicking `Automatic swap management` leaves `/boot/system/settings/kernel/drivers/virtual_memory` unchanged (`standard-unchanged`).
+- Limits: standard-account unlock + save through the unlock dialog was not separately exercised in QEMU (only locked standard account and administrator account were run); not tested on hardware.
 
 ## 2026-12-01 - Review of the Users and Accounts reuse: build fix, QEMU verification, and 0-pixel comparison with main
 

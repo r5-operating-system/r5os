@@ -1,0 +1,88 @@
+SubDir HAIKU_TOP src servers print ;
+
+UsePrivateHeaders app shared print ;
+SubDirHdrs [ FDirName $(HAIKU_TOP) headers libs print libprint ] ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+# R5 (docs/PRINTERS.md): the printer status reuses the IPP transport's
+# request and response code, and the USB Kit finds USB printers.
+local ippDir = [ FDirName $(HAIKU_TOP) src add-ons print transports ipp ] ;
+local sharedDir = [ FDirName $(HAIKU_TOP) src add-ons print transports shared ] ;
+SubDirHdrs $(ippDir) ;
+SubDirHdrs $(sharedDir) ;
+SEARCH_SOURCE += $(ippDir) $(sharedDir) ;
+SubDirC++Flags -Wno-format-overflow ;
+# SPDX-SnippetEnd
+
+AddResources print_server :
+	print_server.rdef
+;
+
+Application print_server :
+	PrintServerApp.cpp
+	PrintServerApp.R5.cpp
+	PrintServerApp.Scripting.cpp
+	Printer.Scripting.cpp
+	Printer.cpp
+	Transport.Scripting.cpp
+	Transport.cpp
+	ResourceManager.cpp
+	Settings.cpp
+	ConfigWindow.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+	PrintServerApp.R5OS.cpp
+	R5PrintNotify.cpp
+	R5PrinterStatus.cpp
+	R5UsbPrinters.cpp
+
+	# IPP, from src/add-ons/print/transports
+	IppContent.cpp
+	IppURLConnection.cpp
+	HttpURLConnection.cpp
+	IppTls.cpp
+	Socket.cpp
+	SocketStream.cpp
+	DbgMsg.cpp
+# SPDX-SnippetEnd
+;
+
+LinkAgainst print_server : 
+	be 
+	root
+	translation
+	localestub
+	libprint.a
+	libprintutils.a
+	[ TargetLibsupc++ ]
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+	libr5admin.so
+	libdevice.so
+	$(TARGET_NETAPI_LIB)
+	$(TARGET_NETWORK_LIBS)
+	[ TargetLibstdc++ ]
+# SPDX-SnippetEnd
+;
+
+DoCatalogs print_server :
+	x-vnd.Be-PSRV
+	:
+	ConfigWindow.cpp
+	Printer.Scripting.cpp
+	PrintServerApp.cpp
+	PrintServerApp.R5.cpp
+	PrintServerApp.Scripting.cpp
+	Transport.Scripting.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+	PrintServerApp.R5OS.cpp
+	R5PrintNotify.cpp
+	R5PrinterStatus.cpp
+	R5UsbPrinters.cpp
+# SPDX-SnippetEnd
+;

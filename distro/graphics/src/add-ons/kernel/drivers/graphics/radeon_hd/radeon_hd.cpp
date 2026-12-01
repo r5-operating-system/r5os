@@ -1158,6 +1158,11 @@ radeon_hd_init(radeon_info &info)
 	info.shared_info->displayClass = info.displayClass;
 	info.shared_info->displayMajor = info.displayMajor;
 	info.shared_info->displayMinor = info.displayMinor;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	info.shared_info->r5_level = info.r5Level;
+// SPDX-SnippetEnd
 	info.shared_info->displayStepping = info.displayStepping;
 	info.shared_info->registers_area = info.registers_area;
 	strlcpy(info.shared_info->deviceName,

@@ -44,6 +44,8 @@ private:
 			void				_ShowHome();
 			void				_ShowCategory(const char* categoryId);
 			void				_ShowModule(const char* moduleId);
+			void				_PassPageArguments(const char* moduleId,
+									BMessage* message);
 			void				_ApplyCurrent();
 			void				_SetHeader(const char* eyebrow,
 									const char* title,

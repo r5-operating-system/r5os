@@ -25,12 +25,15 @@
 
 #include "CardStrip.h"
 
+#include "R5UI.h"
+
 #include <Bitmap.h>
 #include <Button.h>
 #include <Font.h>
 #include <InterfaceDefs.h>
 #include <LayoutUtils.h>
 #include <Message.h>
+#include <Region.h>
 #include <String.h>
 #include <Window.h>
 
@@ -51,17 +54,23 @@ struct BCardStrip::Data {
 	BString		emptySubtitle;
 	BButton*	button;
 	BMessage*	emptyMessage;
+	BString		endTitle;
+	BMessage*	endMessage;
+	bool		endEnabled;
 
 	Data()
 		:
 		button(NULL),
-		emptyMessage(NULL)
+		emptyMessage(NULL),
+		endMessage(NULL),
+		endEnabled(true)
 	{
 	}
 
 	~Data()
 	{
 		delete emptyMessage;
+		delete endMessage;
 	}
 };
 
@@ -77,7 +86,11 @@ quiet_text()
 static rgb_color
 card_border()
 {
-	return tint_color(ui_color(B_PANEL_BACKGROUND_COLOR), B_DARKEN_2_TINT);
+	// In dark mode a darker line disappears against the cards: lighter.
+	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
+	if (panel.IsDark())
+		return tint_color(panel, B_LIGHTEN_1_TINT);
+	return tint_color(panel, B_DARKEN_2_TINT);
 }
 
 
@@ -133,6 +146,14 @@ BCardStrip::BCardStrip(BMessage* archive)
 	if (archive->FindString("r5:empty_label", &label) == B_OK
 		&& archive->FindMessage("r5:empty_msg", &message) == B_OK)
 		SetEmptyAction(label, new BMessage(message));
+	if (archive->FindString("r5:end_title", &label) == B_OK
+		&& archive->FindMessage("r5:end_msg", &message) == B_OK) {
+		SetEndAction(label, new BMessage(message));
+		bool enabled;
+		if (archive->FindBool("r5:end_enabled", &enabled) == B_OK)
+			SetEndActionEnabled(enabled);
+	}
+
 	int32 selected;
 	if (archive->FindInt32("r5:selected", &selected) == B_OK)
 		Select(selected);
@@ -193,6 +214,13 @@ BCardStrip::Archive(BMessage* archive, bool deep) const
 				status = archive->AddMessage("r5:empty_msg",
 					fData->emptyMessage);
 			}
+		}
+		if (status == B_OK && fData->endMessage != NULL) {
+			status = archive->AddString("r5:end_title", fData->endTitle);
+			if (status == B_OK)
+				status = archive->AddMessage("r5:end_msg", fData->endMessage);
+			if (status == B_OK)
+				status = archive->AddBool("r5:end_enabled", fData->endEnabled);
 		}
 	}
 	return status;
@@ -380,6 +408,46 @@ BCardStrip::SetEmptyAction(const char* label, BMessage* message)
 
 
 void
+BCardStrip::SetEndAction(const char* title, BMessage* message)
+{
+	if (fData == NULL) {
+		delete message;
+		return;
+	}
+	delete fData->endMessage;
+	fData->endMessage = NULL;
+	fData->endTitle = "";
+	if (title != NULL && message != NULL) {
+		fData->endTitle = title;
+		fData->endMessage = message;
+	} else
+		delete message;
+	_ScrollTo(fScroll);
+	_LayoutButton();
+	InvalidateLayout();
+	Invalidate();
+}
+
+
+void
+BCardStrip::SetEndActionEnabled(bool enabled)
+{
+	if (fData == NULL || fData->endEnabled == enabled)
+		return;
+	fData->endEnabled = enabled;
+	if (_HasEndCard())
+		Invalidate(_CardFrame(CountItems()).InsetByCopy(-2, -2));
+}
+
+
+bool
+BCardStrip::IsEndActionEnabled() const
+{
+	return fData != NULL && fData->endEnabled;
+}
+
+
+void
 BCardStrip::AttachedToWindow()
 {
 	BView::AttachedToWindow();
@@ -403,7 +471,7 @@ BCardStrip::Draw(BRect updateRect)
 	SetHighColor(card_border());
 	StrokeRect(bounds);
 
-	if (CountItems() == 0) {
+	if (CountItems() == 0 && !_HasEndCard()) {
 		_DrawEmpty(_Inner());
 		return;
 	}
@@ -415,6 +483,11 @@ BCardStrip::Draw(BRect updateRect)
 		if (frame.right < bounds.left || frame.left > bounds.right)
 			continue;
 		_DrawCard(ItemAt(i), frame, i == fSelected);
+	}
+	if (_HasEndCard()) {
+		BRect frame = _CardFrame(CountItems());
+		if (frame.right >= bounds.left && frame.left <= bounds.right)
+			_DrawEndCard(frame);
 	}
 
 	// An end that hides cards: an arrow that scrolls there.
@@ -538,11 +611,13 @@ BCardStrip::MessageReceived(BMessage* message)
 void
 BCardStrip::MouseDown(BPoint where)
 {
-	if (CountItems() == 0) {
+	if (CountItems() == 0 && !_HasEndCard()) {
 		BView::MouseDown(where);
 		return;
 	}
-	MakeFocus(true);
+
+	if (CountItems() > 0)
+		MakeFocus(true);
 	float zone = roundf(16 * _Unit());
 	BRect bounds = Bounds();
 	if (fScroll > 0.5f && where.x < bounds.left + 1 + zone) {
@@ -558,6 +633,11 @@ BCardStrip::MouseDown(BPoint where)
 			_SelectByUser(i);
 			return;
 		}
+	}
+	if (_HasEndCard() && fData->endEnabled
+		&& _CardFrame(CountItems()).Contains(where)) {
+		BMessage copy(*fData->endMessage);
+		Invoke(&copy);
 	}
 }
 
@@ -638,6 +718,19 @@ BCardStrip::_CardHeight() const
 	float text = ceilf(bold.ascent + bold.descent) + roundf(3 * u)
 		+ ceilf(small.ascent + small.descent);
 	float height = std::max(PictureSize().height, text) + 2 * roundf(5 * u);
+
+	// Cards with a status dot or level bars: the picture and the title on
+	// top, then the subtitle, then the bars, with room between them.
+	bool status, levels;
+	_Extras(&status, &levels);
+	if (status || levels) {
+		float top = ceilf(bold.ascent + bold.descent);
+		height = roundf(10 * u) + std::max(PictureSize().height, top)
+			+ roundf(12 * u) + ceilf(small.ascent + small.descent)
+			+ roundf(10 * u);
+		if (levels)
+			height += roundf(6 * u) + roundf(5 * u);
+	}
 	// The empty card holds its button.
 	if (fData != NULL && fData->button != NULL) {
 		float buttonWidth;
@@ -652,7 +745,7 @@ BCardStrip::_CardHeight() const
 float
 BCardStrip::_ContentWidth() const
 {
-	int32 count = CountItems();
+	int32 count = _CountCards();
 	if (count == 0)
 		return 0;
 	return count * _CardWidth() + (count - 1) * _Gap();
@@ -720,7 +813,7 @@ BCardStrip::_LayoutButton()
 	if (fData == NULL || fData->button == NULL)
 		return;
 	BButton* button = fData->button;
-	bool show = CountItems() == 0;
+	bool show = CountItems() == 0 && !_HasEndCard();
 	if (show && button->IsHidden(this))
 		button->Show();
 	else if (!show && !button->IsHidden(this))
@@ -753,6 +846,13 @@ BCardStrip::_DrawCard(BCardStripItem* item, BRect frame, bool selected)
 	} else {
 		SetHighColor(card_border());
 		StrokeRoundRect(frame, radius, radius);
+	}
+
+	bool status, levels;
+	_Extras(&status, &levels);
+	if (status || levels) {
+		_DrawExtendedCard(item, frame, base);
+		return;
 	}
 
 	float pad = roundf(6 * u);
@@ -870,6 +970,221 @@ BCardStrip::_DrawEmpty(BRect frame)
 		small.TruncateString(&subtitle, B_TRUNCATE_END, width);
 		DrawString(subtitle.String(), BPoint(left, y));
 	}
+	SetFont(be_plain_font);
+}
+
+
+bool
+BCardStrip::_HasEndCard() const
+{
+	return fData != NULL && fData->endMessage != NULL;
+}
+
+
+int32
+BCardStrip::_CountCards() const
+{
+	return CountItems() + (_HasEndCard() ? 1 : 0);
+}
+
+
+//! Whether any card has a status dot or level bars.
+void
+BCardStrip::_Extras(bool* status, bool* levels) const
+{
+	*status = *levels = false;
+	for (int32 i = 0; i < CountItems(); i++) {
+		BCardStripItem* item = ItemAt(i);
+		if (!item->_HasExtras())
+			continue;
+		*status |= item->GetStatusColor(NULL);
+		*levels |= item->CountLevels() > 0;
+	}
+}
+
+
+/*!	A card with extras: the picture at the top left with the title beside
+	it, the subtitle with its dot under them, the level bars at the bottom.
+*/
+void
+BCardStrip::_DrawExtendedCard(BCardStripItem* item, BRect frame,
+	rgb_color base)
+{
+	float u = _Unit();
+	float pad = roundf(10 * u);
+	font_height bold;
+	be_bold_font->GetHeight(&bold);
+	BFont small = small_font();
+	font_height smallHeight;
+	small.GetHeight(&smallHeight);
+
+	BSize pictureSize = PictureSize();
+	BRect picture(frame.left + pad, frame.top + pad,
+		frame.left + pad + pictureSize.width,
+		frame.top + pad + pictureSize.height);
+	const BBitmap* bitmap = item->Picture();
+	if (bitmap != NULL) {
+		BRect source = bitmap->Bounds();
+		if (source.Width() <= picture.Width()
+			&& source.Height() <= picture.Height()) {
+			r5_draw_bitmap_1to1(this, bitmap, picture);
+		} else {
+			float scale = std::min(
+				(picture.Width() + 1) / (source.Width() + 1),
+				(picture.Height() + 1) / (source.Height() + 1));
+			float width = floorf((source.Width() + 1) * scale);
+			float height = floorf((source.Height() + 1) * scale);
+			BRect dest(0, 0, width - 1, height - 1);
+			dest.OffsetTo(floorf(picture.left
+					+ (picture.Width() + 1 - width) / 2),
+				floorf(picture.top + (picture.Height() + 1 - height) / 2));
+			SetDrawingMode(B_OP_ALPHA);
+			SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+			DrawBitmap(bitmap, source, dest, B_FILTER_BITMAP_BILINEAR);
+			SetDrawingMode(B_OP_COPY);
+		}
+	}
+
+	// The title, centred on the picture.
+	float textLeft = picture.right + roundf(10 * u);
+	float textWidth = frame.right - pad - textLeft;
+	float top = ceilf(bold.ascent + bold.descent);
+	float blockTop = roundf(picture.top + (pictureSize.height - top) / 2);
+	float y = blockTop + ceilf(bold.ascent);
+	SetLowColor(base);
+	SetFont(be_bold_font);
+	SetHighColor(ui_color(B_DOCUMENT_TEXT_COLOR));
+	BString title(item->Title());
+	be_bold_font->TruncateString(&title, B_TRUNCATE_END, textWidth);
+	DrawString(title.String(), BPoint(textLeft, y));
+
+	// The subtitle under the picture, with its dot.
+	float statusTop = std::max(picture.bottom + 1, blockTop + top)
+		+ roundf(12 * u);
+	y = statusTop + ceilf(smallHeight.ascent);
+	float left = frame.left + pad;
+	rgb_color dot;
+	if (item->GetStatusColor(&dot)) {
+		float side = roundf(7 * u);
+		float middle = y - roundf(smallHeight.ascent * 0.35f);
+		SetHighColor(dot);
+		FillEllipse(BRect(left, middle - side / 2, left + side - 1,
+			middle + side / 2 - 1));
+		left += side + roundf(6 * u);
+	}
+	SetFont(&small);
+	SetHighColor(quiet_text());
+	BString subtitle(item->Subtitle());
+	small.TruncateString(&subtitle, B_TRUNCATE_END, frame.right - pad - left);
+	DrawString(subtitle.String(), BPoint(left, y));
+
+	// The level bars along the bottom.
+	int32 count = item->CountLevels();
+	if (count > 0) {
+		float barHeight = roundf(5 * u);
+		float gap = roundf(3 * u);
+		BRect area(frame.left + pad, frame.bottom - pad - barHeight + 1,
+			frame.right - pad, frame.bottom - pad);
+		float width = floorf((area.Width() + 1 - gap * (count - 1)) / count);
+		rgb_color track = tint_color(base, B_DARKEN_1_TINT);
+		float radius = barHeight / 2;
+		for (int32 i = 0; i < count; i++) {
+			BRect bar(area.left + i * (width + gap), area.top,
+				area.left + i * (width + gap) + width - 1, area.bottom);
+			SetHighColor(track);
+			FillRoundRect(bar, radius, radius);
+			float level = item->LevelAt(i);
+			if (level > 0) {
+				BRect filled(bar);
+				filled.right = bar.left + std::max(barHeight,
+					roundf((bar.Width() + 1) * level)) - 1;
+				SetHighColor(item->LevelColorAt(i));
+				FillRoundRect(filled, radius, radius);
+			}
+		}
+	}
+	SetLowColor(ui_color(B_DOCUMENT_BACKGROUND_COLOR));
+	SetFont(be_plain_font);
+}
+
+
+/*!	The end card: the dash of the Theme page's "Save as theme…" card (4 on,
+	3 off on the straight sides, the corners solid), a plus in a ring where
+	the picture goes and the title beside it.
+*/
+void
+BCardStrip::_DrawEndCard(BRect frame)
+{
+	float u = _Unit();
+	rgb_color base = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
+	rgb_color text = ui_color(B_DOCUMENT_TEXT_COLOR);
+	bool enabled = fData->endEnabled;
+	rgb_color line = ui_color(B_CONTROL_BORDER_COLOR);
+	if (base.IsDark())
+		line = mix_color(base, make_color(255, 255, 255), 56);
+	rgb_color ink = enabled ? quiet_text() : mix_color(base, quiet_text(), 110);
+
+	float r = std::max(be_plain_font->Size() * 0.25f, roundf(4 * u));
+	PushState();
+	BRegion dashes;
+	dashes.Include(BRect(frame.left, frame.top, frame.left + r, frame.top + r));
+	dashes.Include(BRect(frame.right - r, frame.top, frame.right,
+		frame.top + r));
+	dashes.Include(BRect(frame.left, frame.bottom - r, frame.left + r,
+		frame.bottom));
+	dashes.Include(BRect(frame.right - r, frame.bottom - r, frame.right,
+		frame.bottom));
+	for (float x = frame.left + r + 1; x < frame.right - r; x += 7) {
+		float end = std::min(x + 3, frame.right - r);
+		dashes.Include(BRect(x, frame.top, end, frame.top));
+		dashes.Include(BRect(x, frame.bottom, end, frame.bottom));
+	}
+	for (float y = frame.top + r + 1; y < frame.bottom - r; y += 7) {
+		float end = std::min(y + 3, frame.bottom - r);
+		dashes.Include(BRect(frame.left, y, frame.left, end));
+		dashes.Include(BRect(frame.right, y, frame.right, end));
+	}
+	ConstrainClippingRegion(&dashes);
+	SetHighColor(line);
+	StrokeRoundRect(frame, r, r);
+	PopState();
+
+	// The plus in a ring, in the place of the picture.
+	float pad = roundf(10 * u);
+	float side = roundf(26 * u);
+	BRect ring(frame.left + pad + roundf((PictureSize().width - side) / 2),
+		roundf((frame.top + frame.bottom - side) / 2), 0, 0);
+	ring.right = ring.left + side - 1;
+	ring.bottom = ring.top + side - 1;
+	PushState();
+	SetDrawingMode(B_OP_ALPHA);
+	SetPenSize(std::max(1.0f, roundf(2 * u)));
+	SetHighColor(ink);
+	SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
+	BRect circle(ring.InsetByCopy(roundf(u), roundf(u)));
+	StrokeEllipse(BRect(circle.left, circle.top, circle.right + 1,
+		circle.bottom + 1));
+	BPoint center((ring.left + ring.right + 1) / 2,
+		(ring.top + ring.bottom + 1) / 2);
+	float arm = roundf(10 * u) / 2;
+	StrokeLine(BPoint(center.x - arm, center.y),
+		BPoint(center.x + arm, center.y));
+	StrokeLine(BPoint(center.x, center.y - arm),
+		BPoint(center.x, center.y + arm));
+	PopState();
+
+	float textLeft = frame.left + pad + PictureSize().width + roundf(10 * u);
+	font_height bold;
+	be_bold_font->GetHeight(&bold);
+	SetFont(be_bold_font);
+	SetLowColor(base);
+	SetHighColor(enabled ? text : mix_color(base, text, 110));
+	BString title(fData->endTitle);
+	be_bold_font->TruncateString(&title, B_TRUNCATE_END,
+		frame.right - pad - textLeft);
+	DrawString(title.String(), BPoint(textLeft,
+		roundf((frame.top + frame.bottom - bold.ascent - bold.descent) / 2
+			+ bold.ascent)));
 	SetFont(be_plain_font);
 }
 

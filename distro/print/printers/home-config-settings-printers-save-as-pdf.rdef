@@ -1,0 +1,17 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5OS Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * The "Save as PDF" printer (docs/PRINTERS.md): PDF Writer with no
+ * transport writes into the Documents folder of the account that printed.
+ * Login copies the image's printers into /boot/system/settings/printers.
+ */
+
+resource(0, "BEOS:TYPE") #'MIMS' "application/x-vnd.Be.printer";
+
+resource(1, "Printer Name") "Save as PDF";
+resource(2, "Driver Name") "PDF Writer";
+resource(3, "transport") "";
+resource(4, "transport_address") "";
+resource(5, "connection") "Local";
+resource(6, "state") "free";

@@ -5,6 +5,11 @@
  * Authors:
  *		Michael Pfeiffer
  */
+/*
+ * R5OS modifications in this file are MIT, like the original work. They are
+ * wrapped in SPDX-Snippet markers. The copyright and license notice above still
+ * cover the original work.
+ */
 
 
 #include "PrinterListView.h"
@@ -23,6 +28,12 @@
 #include <StringFormat.h>
 
 #include "pr_server.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Admin.h>
+#include <R5PrintServer.h>
+// SPDX-SnippetEnd
 #include "Messages.h"
 #include "Globals.h"
 #include "PrintersWindow.h"
@@ -356,16 +367,23 @@ PrinterItem::Update(BView *owner, const BFont *font)
 
 bool PrinterItem::Remove(BListView* view)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// R5: through print_server's admin port (administrator only).
 	BMessenger msgr;
 	if (GetPrinterServerMessenger(msgr) == B_OK) {
-		BMessage script(B_DELETE_PROPERTY);
-		script.AddSpecifier("Printer", view->IndexOf(this));
-
+		BMessage request(R5_PSRV_REMOVE_PRINTER);
+		request.AddString("name", fName);
 		BMessage reply;
-		if (msgr.SendMessage(&script,&reply) == B_OK)
+		if (r5_admin_send(msgr, &request, &reply) == B_OK
+			&& reply.GetInt32("status", B_ERROR) == B_OK) {
 			return true;
+		}
 	}
 	return false;
+// SPDX-SnippetEnd
+
 }
 
 

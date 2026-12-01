@@ -20,6 +20,7 @@ struct DisplayScreen {
 	bool			main;
 	monitor_info	monitor;
 	bool			hasMonitorInfo;
+	BString			key;		// r5_monitor_key(), "" without a monitor
 };
 
 
@@ -38,8 +39,17 @@ void display_format_refresh(float rate, BString& name);
 bool display_screen_match(const display_mode* modes, uint32 count,
 	int32 width, int32 height, color_space space, float refresh,
 	display_mode* mode);
-status_t display_screen_set_mode(const display_mode& mode, bool all,
-	bool makeDefault);
+status_t display_screen_set_mode(int32 screenId, const display_mode& mode,
+	bool all, bool makeDefault);
+// Round 10 (docs/DISPLAY-CORE.md): where a further screen goes, the line
+// "multi_screen_place <key> <x> <y>" in the radeon_hd settings that
+// app_server reads. x and y are relative to the main screen at (0, 0), on
+// any side, so negative too (owner, 30 Nov 2026).
+status_t display_screen_store_place(const char* key, int32 x, int32 y);
+// The places of several monitors and, unless mainKey is NULL, the main
+// screen ("multi_screen_main <key>"; "" removes that line), in one write.
+status_t display_screen_store_layout(const char* mainKey,
+	const char* const* keys, const int32* x, const int32* y, int32 count);
 
 
 #endif

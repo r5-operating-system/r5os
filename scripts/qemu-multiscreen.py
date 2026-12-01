@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+"""The extended desktop in QEMU (docs/DISPLAY-CORE.md, "Extended desktop").
+Run in WSL on a private copy of r5-os.image:
+  scripts/qemu-multiscreen.py IMAGE OUT [plain]
+It copies IMAGE to OUT/ms.image and boots it in QEMU (KVM). QEMU has no
+AMD display, so the accelerant's further outputs are not there; the run
+checks that nothing breaks and that app_server's multi-screen layers work
+with the test screen in memory:
+- default: plants the radeon_hd settings "multi_screen true" and
+  "multi_screen_test_output 1280x720" and scripts/multiscreen-guest.sh,
+  which puts a StyledEdit window across the seam and opens the Display
+  page; screendumps of the main screen, and the test screen's own pictures
+  (r5-screen-*.ppm) copied out of the image afterwards;
+- "plain": no settings at all; one screendump of the desktop after 120 s.
+It copies the syslog and the guest's notes to OUT.
+"""
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+sys.stdout.reconfigure(line_buffering=True)
+HAIKU = "/home/nickr/r5os/haiku"
+BFS = (HAIKU + "/generated.x86_64/objects/linux/x86_64/release/tools/"
+       "bfs_shell/bfs_shell")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GUEST = os.path.join(ROOT, "scripts", "multiscreen-guest.sh")
+
+
+def bfs(image, commands):
+    text = "\n".join(commands + ["quit"]) + "\n"
+    run = subprocess.run([BFS, image], input=text, capture_output=True,
+                         text=True, timeout=120)
+    return run.stdout + run.stderr
+
+
+class Qmp:
+    def __init__(self, path):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        for _ in range(200):
+            try:
+                self.sock.connect(path)
+                break
+            except OSError:
+                time.sleep(0.1)
+        self.file = self.sock.makefile("rw")
+        self.file.readline()
+        self.call("qmp_capabilities")
+
+    def call(self, command, **arguments):
+        message = {"execute": command}
+        if arguments:
+            message["arguments"] = arguments
+        self.file.write(json.dumps(message) + "\n")
+        self.file.flush()
+        while True:
+            reply = json.loads(self.file.readline())
+            if "return" in reply or "error" in reply:
+                return reply
+
+    def key(self, name):
+        self.call("send-key", keys=[{"type": "qcode", "data": name}])
+
+    def dump(self, path):
+        self.call("screendump", filename=path)
+        time.sleep(0.5)
+        return to_png(path)
+
+
+def to_png(ppm):
+    try:
+        from PIL import Image
+        Image.open(ppm).save(ppm[:-4] + ".png")
+        os.remove(ppm)
+        return ppm[:-4] + ".png"
+    except Exception:
+        return ppm
+
+
+def plain_picture(path):
+    """True when the picture has (almost) one colour: no desktop drawn."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return False
+    colours = Image.open(path).convert("RGB").getcolors(maxcolors=64)
+    return colours is not None and len(colours) <= 2
+
+
+def main():
+    args = sys.argv[1:]
+    if len(args) not in (2, 3):
+        print(__doc__)
+        return 2
+    source, out = args[0], args[1]
+    plain = len(args) == 3 and args[2] == "plain"
+    os.makedirs(out, exist_ok=True)
+    image = os.path.join(out, "ms.image")
+    serial = os.path.join(out, "serial.log")
+    qmp_path = os.path.join(out, "qmp.sock")
+    for name in (serial, qmp_path):
+        if os.path.exists(name):
+            os.remove(name)
+
+    print("copying", source)
+    shutil.copyfile(source, image)
+    drivers = "myfs/home/config/settings/kernel/drivers"
+    boot = "myfs/home/config/settings/boot"
+    stage = os.path.join(out, "stage")
+    os.makedirs(stage, exist_ok=True)
+    files = {"kernel": (drivers + "/kernel",
+                        "syslog_time_stamps true\nsyslog_max_size 4M\n")}
+    if not plain:
+        with open(GUEST, newline="") as f:
+            guest = f.read().replace("\r\n", "\n")
+        files.update({
+            # R5_MS_EXTRA: more radeon_hd lines, "|" between them, for
+            # example "multi_screen_place R5-0000-1 -1280 0" (the test
+            # screen left of the main screen at start).
+            "radeon_hd": (drivers + "/radeon_hd",
+                          "multi_screen true\n"
+                          "multi_screen_test_output 1280x720\n"
+                          + "".join(line + "\n" for line in os.environ.get(
+                              "R5_MS_EXTRA", "").split("|") if line)),
+            "UserBootscript": (boot + "/UserBootscript",
+                               "#!/bin/sh\n/bin/sh /boot/home/mstest"
+                               " > /boot/home/mstest.txt 2>&1 &\n"),
+            "mstest": ("myfs/home/mstest", guest),
+        })
+    commands = ["mkdir myfs/home/config/settings/kernel", "mkdir " + drivers,
+                "mkdir " + boot]
+    for name, (target, text) in files.items():
+        with open(os.path.join(stage, name), "w", newline="\n") as f:
+            f.write(text)
+        commands += ["rm " + target, "cp :%s/%s %s" % (stage, name, target)]
+    text = bfs(image, commands)
+    if "Unmounting FS failed" in text:
+        print(text)
+        print("FAIL bfs_shell did not write the image")
+        return 1
+    print("planted", ", ".join(files))
+
+    qemu = subprocess.Popen([
+        "qemu-system-x86_64", "-name", "R5-multiscreen",
+        "-machine", "pc,accel=kvm", "-cpu", "host", "-m", "2048",
+        "-smp", "2", "-display", "none",
+        "-drive", "file=%s,format=raw,if=ide,index=0,media=disk" % image,
+        "-vga", "std", "-usb", "-device",
+        os.environ.get("R5_MS_POINTER", "usb-tablet"),
+        "-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0",
+        "-serial", "file:" + serial, "-qmp", "unix:%s,server,nowait"
+        % qmp_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    result = 1
+    try:
+        time.sleep(1)
+        qmp = Qmp(qmp_path)
+        start = time.time()
+        if plain:
+            # Past the first-start window, then the desktop.
+            while time.time() - start < 120:
+                time.sleep(15)
+                qmp.key("ret")
+            shot = qmp.dump(os.path.join(out, "plain.ppm"))
+            result = 1 if plain_picture(shot) else 0
+            print("plain desktop:", "FAIL (one colour)" if result else "drawn")
+        else:
+            seen = 0
+            started = False
+            next_enter = start + 30
+            deadline = start + 600
+            while time.time() < deadline:
+                time.sleep(0.5)
+                try:
+                    with open(serial, errors="replace") as f:
+                        lines = [l.strip() for l in f if "mstest:" in l]
+                except OSError:
+                    lines = []
+                if not started and time.time() >= next_enter:
+                    qmp.key("ret")
+                    next_enter = time.time() + 15
+                done = False
+                for line in lines[seen:]:
+                    seen += 1
+                    words = line[line.index("mstest:") + 7:].split()
+                    if not words:
+                        continue
+                    print(" ".join(words))
+                    if words[0] == "start":
+                        started = True
+                    elif words[0] == "shot" and len(words) > 1:
+                        shot = qmp.dump(os.path.join(out, words[1] + ".ppm"))
+                        if plain_picture(shot):
+                            print("  %s: one colour" % words[1])
+                    elif words[0] == "done":
+                        done = True
+                if done:
+                    result = 0
+                    break
+            if result:
+                print("FAIL the guest did not finish in time")
+        qmp.call("quit")
+    finally:
+        try:
+            qemu.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            qemu.kill()
+
+    listing = bfs(image, ["ls myfs/home/mstests"]) if not plain else ""
+    copies = ["cp myfs/system/var/log/syslog :%s/syslog" % out]
+    if not plain:
+        copies.append("cp myfs/home/mstests/notes.txt :%s/notes.txt" % out)
+        copies.append("cp myfs/home/mstest.txt :%s/mstest.txt" % out)
+        for word in listing.split():
+            if word.startswith("r5-screen-") and word.endswith(".ppm"):
+                copies.append("cp myfs/home/mstests/%s :%s/%s"
+                              % (word, out, word))
+    bfs(image, copies)
+    for name in os.listdir(out):
+        if name.startswith("r5-screen-") and name.endswith(".ppm"):
+            print("test screen picture:", to_png(os.path.join(out, name)))
+    os.remove(image)
+    return result
+
+
+if __name__ == "__main__":
+    sys.exit(main())

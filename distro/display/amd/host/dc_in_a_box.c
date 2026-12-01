@@ -633,6 +633,45 @@ main(int argc, char **argv)
 	chip_log(c, "=== commit");
 	int status = r5_display_commit(display, out, count);
 	printf("commit: %d\n", status);
+
+	/*
+	 * BOX_EXTENDED: the extended desktop as the radeon_hd accelerant does
+	 * it (r5_display_core.cpp). After the boot commit (the same buffer on
+	 * both screens) the HDMI screen gets a buffer of its own, in one commit
+	 * that keeps the panel; then HDMI goes off again (unplug or
+	 * multi_screen off). The state after the extended commit is
+	 * state-extended.txt.
+	 */
+	if (status == 0 && getenv("BOX_EXTENDED") != NULL) {
+		struct r5_display_mode modes[8];
+		uint32_t n = r5_display_edid_modes(c->edidHdmi, c->edidHdmiSize,
+			modes, 8);
+		for (uint32_t i = 0; i < n; i++)
+			printf("HDMI EDID mode %u: %ux%u total %ux%u %u kHz\n", i,
+				modes[i].hActive, modes[i].vActive, modes[i].hTotal,
+				modes[i].vTotal, modes[i].pixelClockKHz);
+		for (uint32_t i = 0; i < r5_display_connector_count(display); i++)
+			printf("connector %u: hpd %d\n", i, r5_display_hpd(display, i));
+
+		uint32_t hdmiOut = count - 1;
+		out[hdmiOut].buffer.gpuAddress = 0xf41e000000ull;
+		uint32_t writesBefore = c->writes;
+		chip_log(c, "=== extended commit (HDMI buffer 0x%llx)",
+			(unsigned long long)out[hdmiOut].buffer.gpuAddress);
+		status = r5_display_commit(display, out, count);
+		printf("extended commit: %d, %u writes\n", status,
+			c->writes - writesBefore);
+		snprintf(path, sizeof(path), "%s/state-extended.txt", argv[2]);
+		write_state(c, path);
+
+		if (status == 0 && count > 1) {
+			writesBefore = c->writes;
+			chip_log(c, "=== HDMI off (panel only)");
+			status = r5_display_commit(display, out, count - 1);
+			printf("HDMI off commit: %d, %u writes\n", status,
+				c->writes - writesBefore);
+		}
+	}
 	chip_log(c, "=== done: %u writes, %u reads, %u SMU messages", c->writes,
 		c->reads, c->smuMessages);
 	printf("%u writes, %u reads, %u SMU messages\n", c->writes, c->reads,

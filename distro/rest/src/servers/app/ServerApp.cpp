@@ -119,6 +119,11 @@ r5_screen_change_allowed(team_id team)
 #include "EventStream.h"
 #include "GlobalFontManager.h"
 #include "HWInterface.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include "RenderingBuffer.h"
+// SPDX-SnippetEnd
 #include "InputManager.h"
 #include "OffscreenServerWindow.h"
 #include "Screen.h"
@@ -3084,11 +3089,22 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			// 1) int32 screen
 
 			int32 id;
-			if (link.Read<int32>(&id) == B_OK
-				&& id == B_MAIN_SCREEN_ID.id)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// Step 4 (docs/DISPLAY-CORE.md): every screen of the desktop.
+			bool valid = false;
+			if (link.Read<int32>(&id) == B_OK) {
+				AutoReadLocker _(fDesktop->ScreenLocker());
+				valid = id == B_MAIN_SCREEN_ID.id
+					|| fDesktop->VirtualScreen().ScreenByExactID(
+						fDesktop->VirtualScreen().R5ClientScreenID(id)) != NULL;
+			}
+			if (valid)
 				fLink.StartMessage(B_OK);
 			else
 				fLink.StartMessage(B_ERROR);
+// SPDX-SnippetEnd
 
 			fLink.Flush();
 			break;
@@ -3102,8 +3118,22 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			int32 id;
 			link.Read<int32>(&id);
 
-			// TODO: for now, just say we're the last one
-			fLink.StartMessage(B_ENTRY_NOT_FOUND);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// Step 4: the screen after this one, if there is one.
+			int32 next = -1;
+			bool found;
+			{
+				AutoReadLocker _(fDesktop->ScreenLocker());
+				found = fDesktop->VirtualScreen().NextScreenID(id, next);
+			}
+			if (found) {
+				fLink.StartMessage(B_OK);
+				fLink.Attach<int32>(next);
+			} else
+				fLink.StartMessage(B_ENTRY_NOT_FOUND);
+// SPDX-SnippetEnd
 			fLink.Flush();
 			break;
 		}
@@ -3140,7 +3170,12 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 						}
 
 						fLink.StartMessage(B_OK);
-						fLink.Attach<int32>(screen->ID());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+						fLink.Attach<int32>(fDesktop->VirtualScreen()
+							.R5ClientScreenID(screen->ID()));
+// SPDX-SnippetEnd
 						status = B_OK;
 						break;
 					}
@@ -3163,6 +3198,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 
 			int32 id;
 			link.Read<int32>(&id);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The client sees the chosen main screen as B_MAIN_SCREEN_ID
+			// (VirtualScreen::R5ClientScreenID(), its own inverse).
+			id = fDesktop->VirtualScreen().R5ClientScreenID(id);
+// SPDX-SnippetEnd
 			uint32 workspace;
 			link.Read<uint32>(&workspace);
 
@@ -3188,6 +3230,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 
 			int32 id;
 			link.Read<int32>(&id);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The client sees the chosen main screen as B_MAIN_SCREEN_ID
+			// (VirtualScreen::R5ClientScreenID(), its own inverse).
+			id = fDesktop->VirtualScreen().R5ClientScreenID(id);
+// SPDX-SnippetEnd
 			uint32 workspace;
 			link.Read<uint32>(&workspace);
 
@@ -3233,6 +3282,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			STRACE(("ServerApp %s: AS_PROPOSE_MODE\n", Signature()));
 			int32 id;
 			link.Read<int32>(&id);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The client sees the chosen main screen as B_MAIN_SCREEN_ID
+			// (VirtualScreen::R5ClientScreenID(), its own inverse).
+			id = fDesktop->VirtualScreen().R5ClientScreenID(id);
+// SPDX-SnippetEnd
 
 			display_mode target, low, high;
 			link.Read<display_mode>(&target);
@@ -3258,6 +3314,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 		{
 			int32 id;
 			link.Read<int32>(&id);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The client sees the chosen main screen as B_MAIN_SCREEN_ID
+			// (VirtualScreen::R5ClientScreenID(), its own inverse).
+			id = fDesktop->VirtualScreen().R5ClientScreenID(id);
+// SPDX-SnippetEnd
 			// TODO: use this screen id
 
 			display_mode* modeList;
@@ -3287,6 +3350,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 
 			int32 id;
 			link.Read<int32>(&id);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The client sees the chosen main screen as B_MAIN_SCREEN_ID
+			// (VirtualScreen::R5ClientScreenID(), its own inverse).
+			id = fDesktop->VirtualScreen().R5ClientScreenID(id);
+// SPDX-SnippetEnd
 			uint32 workspace;
 			link.Read<uint32>(&workspace);
 
@@ -3358,6 +3428,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			// We aren't using the screen_id for now...
 			int32 id;
 			link.Read<int32>(&id);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The client sees the chosen main screen as B_MAIN_SCREEN_ID
+			// (VirtualScreen::R5ClientScreenID(), its own inverse).
+			id = fDesktop->VirtualScreen().R5ClientScreenID(id);
+// SPDX-SnippetEnd
 
 			accelerant_device_info accelerantInfo;
 			// TODO: I wonder if there should be a "desktop" lock...
@@ -3380,10 +3457,29 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			// We aren't using the screen_id for now...
 			int32 id;
 			link.Read<int32>(&id);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The client sees the chosen main screen as B_MAIN_SCREEN_ID
+			// (VirtualScreen::R5ClientScreenID(), its own inverse).
+			id = fDesktop->VirtualScreen().R5ClientScreenID(id);
+// SPDX-SnippetEnd
 
 			monitor_info info;
 			// TODO: I wonder if there should be a "desktop" lock...
-			status_t status = fDesktop->HWInterface()->GetMonitorInfo(&info);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// Step 4: the monitor of that screen.
+			status_t status;
+			{
+				AutoReadLocker _(fDesktop->ScreenLocker());
+				Screen* screen = fDesktop->VirtualScreen().ScreenByExactID(id);
+				status = screen != NULL
+					? screen->HWInterface()->GetMonitorInfo(&info)
+					: fDesktop->HWInterface()->GetMonitorInfo(&info);
+			}
+// SPDX-SnippetEnd
 			if (status == B_OK) {
 				fLink.StartMessage(B_OK);
 				fLink.Attach<monitor_info>(info);
@@ -3401,6 +3497,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			// We aren't using the screen_id for now...
 			int32 id;
 			link.Read<int32>(&id);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The client sees the chosen main screen as B_MAIN_SCREEN_ID
+			// (VirtualScreen::R5ClientScreenID(), its own inverse).
+			id = fDesktop->VirtualScreen().R5ClientScreenID(id);
+// SPDX-SnippetEnd
 
 			fLink.StartMessage(B_OK);
 			fLink.Attach<sem_id>(fDesktop->HWInterface()->RetraceSemaphore());
@@ -3415,6 +3518,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			// We aren't using the screen_id for now...
 			int32 id;
 			link.Read<int32>(&id);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The client sees the chosen main screen as B_MAIN_SCREEN_ID
+			// (VirtualScreen::R5ClientScreenID(), its own inverse).
+			id = fDesktop->VirtualScreen().R5ClientScreenID(id);
+// SPDX-SnippetEnd
 
 			display_timing_constraints constraints;
 			status_t status = fDesktop->HWInterface()->GetTimingConstraints(
@@ -3435,6 +3545,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			// We aren't using the screen_id for now...
 			int32 id;
 			link.Read<int32>(&id);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The client sees the chosen main screen as B_MAIN_SCREEN_ID
+			// (VirtualScreen::R5ClientScreenID(), its own inverse).
+			id = fDesktop->VirtualScreen().R5ClientScreenID(id);
+// SPDX-SnippetEnd
 			display_mode mode;
 			link.Read<display_mode>(&mode);
 
@@ -3457,6 +3574,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			STRACE(("ServerApp %s: AS_SET_DPMS\n", Signature()));
 			int32 id;
 			link.Read<int32>(&id);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The client sees the chosen main screen as B_MAIN_SCREEN_ID
+			// (VirtualScreen::R5ClientScreenID(), its own inverse).
+			id = fDesktop->VirtualScreen().R5ClientScreenID(id);
+// SPDX-SnippetEnd
 
 			uint32 mode;
 			link.Read<uint32>(&mode);
@@ -3474,6 +3598,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 
 			int32 id;
 			link.Read<int32>(&id);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The client sees the chosen main screen as B_MAIN_SCREEN_ID
+			// (VirtualScreen::R5ClientScreenID(), its own inverse).
+			id = fDesktop->VirtualScreen().R5ClientScreenID(id);
+// SPDX-SnippetEnd
 
 			uint32 state = fDesktop->HWInterface()->DPMSMode();
 			fLink.StartMessage(B_OK);
@@ -3487,6 +3618,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			STRACE(("ServerApp %s: AS_GET_DPMS_CAPABILITIES\n", Signature()));
 			int32 id;
 			link.Read<int32>(&id);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The client sees the chosen main screen as B_MAIN_SCREEN_ID
+			// (VirtualScreen::R5ClientScreenID(), its own inverse).
+			id = fDesktop->VirtualScreen().R5ClientScreenID(id);
+// SPDX-SnippetEnd
 
 			uint32 capabilities = fDesktop->HWInterface()->DPMSCapabilities();
 			fLink.StartMessage(B_OK);
@@ -3500,6 +3638,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			STRACE(("ServerApp %s: AS_SCREEN_SET_BRIGHTNESS\n", Signature()));
 			int32 id;
 			link.Read<int32>(&id);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The client sees the chosen main screen as B_MAIN_SCREEN_ID
+			// (VirtualScreen::R5ClientScreenID(), its own inverse).
+			id = fDesktop->VirtualScreen().R5ClientScreenID(id);
+// SPDX-SnippetEnd
 
 			float brightness;
 			link.Read<float>(&brightness);
@@ -3516,6 +3661,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			STRACE(("ServerApp %s: AS_SCREEN_GET_BRIGHTNESS\n", Signature()));
 			int32 id;
 			link.Read<int32>(&id);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The client sees the chosen main screen as B_MAIN_SCREEN_ID
+			// (VirtualScreen::R5ClientScreenID(), its own inverse).
+			id = fDesktop->VirtualScreen().R5ClientScreenID(id);
+// SPDX-SnippetEnd
 
 			float brightness;
 			status_t result = fDesktop->HWInterface()->GetBrightness(&brightness);
@@ -3543,6 +3695,48 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			bool success = false;
 
 			BReference<ServerBitmap> bitmap(GetBitmap(token), true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// More than one screen (docs/DISPLAY-CORE.md): the front buffer
+			// is the first screen's only, at its own place; the back buffer
+			// is the whole desktop in desktop coordinates. Only the parts on
+			// a screen are read; a gap between screens stays black. The
+			// pointer is not drawn in (Screenshot draws its own).
+			::HWInterface* r5Interface = fDesktop->HWInterface();
+			if (bitmap != NULL && r5Interface != NULL
+				&& r5Interface->R5CountOutputs() > 0) {
+				BRegion r5Screens;
+				{
+					AutoReadLocker _(fDesktop->ScreenLocker());
+					fDesktop->VirtualScreen().GetScreenRegion(r5Screens);
+				}
+				BRegion r5Bounds(bounds);
+				r5Screens.IntersectWith(&r5Bounds);
+				if (fDesktop->GetDrawingEngine()->LockExclusiveAccess()) {
+					RenderingBuffer* back = r5Interface->BackBuffer();
+					if (back != NULL && bitmap->Bits() != NULL) {
+						memset(bitmap->Bits(), 0, bitmap->BitsLength());
+						success = true;
+						for (int32 i = 0; i < r5Screens.CountRects(); i++) {
+							BRect part = r5Screens.RectAt(i)
+								& BRect(0, 0, back->Width() - 1,
+									back->Height() - 1);
+							if (!part.IsValid())
+								continue;
+							success = bitmap->ImportBits(back->Bits(),
+								back->BitsLength(), back->BytesPerRow(),
+								back->ColorSpace(), part.LeftTop(),
+								BPoint(part.left - bounds.left,
+									part.top - bounds.top),
+								part.IntegerWidth() + 1,
+								part.IntegerHeight() + 1) == B_OK && success;
+						}
+					}
+					fDesktop->GetDrawingEngine()->UnlockExclusiveAccess();
+				}
+			} else
+// SPDX-SnippetEnd
 			if (bitmap != NULL) {
 				if (fDesktop->GetDrawingEngine()->LockExclusiveAccess()) {
 					success = fDesktop->GetDrawingEngine()->ReadBitmap(bitmap,
@@ -3564,6 +3758,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 		{
 			int32 id;
 			fLink.Read<int32>(&id);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The client sees the chosen main screen as B_MAIN_SCREEN_ID
+			// (VirtualScreen::R5ClientScreenID(), its own inverse).
+			id = fDesktop->VirtualScreen().R5ClientScreenID(id);
+// SPDX-SnippetEnd
 
 			BString path;
 // SPDX-SnippetBegin
@@ -3585,6 +3786,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 		{
 			int32 id;
 			fLink.Read<int32>(&id);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The client sees the chosen main screen as B_MAIN_SCREEN_ID
+			// (VirtualScreen::R5ClientScreenID(), its own inverse).
+			id = fDesktop->VirtualScreen().R5ClientScreenID(id);
+// SPDX-SnippetEnd
 
 			BString path;
 // SPDX-SnippetBegin

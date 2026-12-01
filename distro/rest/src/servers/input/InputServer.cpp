@@ -73,6 +73,17 @@ KeymapMethod InputServer::gKeymapMethod;
 static BLocker sEventStateLocker("is_event_state");
 static BLocker sInputStateLocker("is_input_state");
 static thread_id sEventLoopThread = -1;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+// Display step 4 (docs/DISPLAY-CORE.md): fFrame is the whole desktop, which
+// may be more than one screen. A device with absolute coordinates (touch
+// screen, tablet) maps onto the main screen.
+static BRect sMainFrame(0, 0, 799, 599);
+// Where the pointer was put at start: while it is still there, it was not
+// moved, and a new screen layout puts it in the middle of the main screen.
+static BPoint sStartPosition(-1, -1);
+// SPDX-SnippetEnd
 // SPDX-SnippetEnd
 
 
@@ -259,8 +270,18 @@ InputServer::_InitKeyboardMouseStates()
 	fFrame = fScreen.Frame();
 	if (fFrame == BRect(0, 0, 0, 0))
 		fFrame = BRect(0, 0, 799, 599);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	sMainFrame = fFrame;
+// SPDX-SnippetEnd
 	fMousePos = BPoint((int32)((fFrame.right + 1) / 2),
 		(int32)((fFrame.bottom + 1) / 2));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	sStartPosition = fMousePos;
+// SPDX-SnippetEnd
 
 	memset(&fKeyInfo, 0, sizeof(fKeyInfo));
 
@@ -664,13 +685,47 @@ InputServer::MessageReceived(BMessage* message)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 			BPoint pos;
+			BRect mainFrame = fScreen.Frame();
 			{
 				BAutolock _(sInputStateLocker);
-				if (frame == fFrame)
+				BRect oldMain = sMainFrame;
+				if (mainFrame.IsValid() && mainFrame != BRect(0, 0, 0, 0))
+					sMainFrame = mainFrame;
+				// Unchanged bounds still put a pointer that was not moved
+				// since start in the middle of the main screen again: the
+				// signed-in desktop is shown with the same bounds, and its
+				// cursor starts in the middle of the hidden desktop, which
+				// is not the main screen when a screen sits left of it.
+				if (frame == fFrame && oldMain == sMainFrame
+					&& fMousePos != sStartPosition)
 					break;
 
-				pos = BPoint(fMousePos.x * frame.Width() / fFrame.Width(),
-					fMousePos.y * frame.Height() / fFrame.Height());
+				// Where the pointer goes when the screens change (stick,
+				// 1 Dec 2026: with HDMI left of the panel the pointer
+				// started on HDMI, because the old proportional rule
+				// scaled it over the grown desktop).
+				bool wasOneScreen = fFrame == oldMain;
+				bool isOneScreen = frame == sMainFrame;
+				if (fMousePos == sStartPosition) {
+					// Not moved since start: the middle of the main screen.
+					pos = BPoint(
+						(int32)((sMainFrame.left + sMainFrame.right + 1) / 2),
+						(int32)((sMainFrame.top + sMainFrame.bottom + 1) / 2));
+					sStartPosition = pos;
+				} else if (wasOneScreen && isOneScreen) {
+					// One screen, another mode: as Haiku does it.
+					pos = BPoint(fMousePos.x * frame.Width() / fFrame.Width(),
+						fMousePos.y * frame.Height() / fFrame.Height());
+				} else if (wasOneScreen) {
+					// A screen came in: the pointer stays on the main
+					// screen, which may have moved on the desktop.
+					pos = fMousePos + (sMainFrame.LeftTop() - oldMain.LeftTop());
+				} else {
+					// Otherwise it keeps its place on the desktop.
+					pos = fMousePos;
+				}
+				pos.x = max_c(frame.left, min_c(frame.right, pos.x));
+				pos.y = max_c(frame.top, min_c(frame.bottom, pos.y));
 				fFrame = frame;
 			}
 // SPDX-SnippetEnd
@@ -1904,8 +1959,12 @@ InputServer::_SanitizeEvents(EventList& events)
 					// convert them to absolute screen position
 					// (the message is supposed to contain the original
 					// absolute coordinates as "be:tablet_x/y").
-					where.x = absX * fFrame.Width();
-					where.y = absY * fFrame.Height();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+					where.x = sMainFrame.left + absX * sMainFrame.Width();
+					where.y = sMainFrame.top + absY * sMainFrame.Height();
+// SPDX-SnippetEnd
 
 					event->RemoveName("x");
 					event->RemoveName("y");

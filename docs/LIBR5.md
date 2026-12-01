@@ -427,8 +427,13 @@ What was checked first (`AGENTS.md`, LibR5): libr5ui had no level or centred bar
 | `PictureSize()` | The picture size of a card, in pixels |
 | `SetEmptyText(title, subtitle)`, `SetEmptyAction(label, message)` | The dashed card while the strip is empty; `NULL` as the label removes the button |
 | `BCardStripItem(title, subtitle, picture)`, `SetTitle()`, `SetSubtitle()`, `SetPicture()`, `Title()`, `Subtitle()`, `Picture()` | One card; a change redraws it in its strip |
+| `SetEndAction(title, message)`, `SetEndActionEnabled()`, `IsEndActionEnabled()` | Added 30 Nov 2026 (#4725). A dashed card after the last card: a plus in a ring and the title, in the dash of the Theme page's "Save as theme…" card. A click sends the message to the strip's target; it is never chosen. It also stands in an empty strip, instead of the empty card. Disabled: faded, no message. `NULL` title removes it |
+| `BCardStripItem::SetStatusColor(color)`, `ClearStatusColor()`, `GetStatusColor(&color)` | Added 30 Nov 2026 (#4725). A dot before the subtitle: ready, warning or error |
+| `BCardStripItem::SetLevels(levels, colors, count)`, `CountLevels()`, `LevelAt()`, `LevelColorAt()` | Added 30 Nov 2026 (#4725). Up to 16 bars along the bottom, one per value from 0 to 1, in its colour (a printer's ink) |
 
-`Archive()` keeps the items (`"r5:item"`, with the picture when `deep`), the selection, the message and the empty card; the button of the empty card is made again from `"r5:empty_label"` and `"r5:empty_msg"`. Both classes have a private data pointer, four reserved virtual functions and `_reserved[4]`. First user: Settings, Game controllers (one card per controller). Possible second users: the Bluetooth devices, the sound outputs.
+When one card has a dot or bars, every card of that strip takes the taller layout (picture with title on top, subtitle under it, bars at the bottom), so the cards stay even. A strip without them is unchanged. A mark such as "the default" is an overlay on the picture: `r5_icon_apply_overlay()` (`<R5Icons.h>`) before `SetPicture()`.
+
+`Archive()` keeps the items (`"r5:item"`, with the picture when `deep`, and `"r5:status"`, `"r5:level"`/`"r5:level_color"`), the selection, the message, the empty card and the end card (`"r5:end_title"`, `"r5:end_msg"`, `"r5:end_enabled"`); the button of the empty card is made again from `"r5:empty_label"` and `"r5:empty_msg"`. Both classes have a private data pointer, four reserved virtual functions and `_reserved[4]`. First user: Settings, Game controllers (one card per controller). Second: Settings, Printers (one card per printer, with HaikuDepot's blue star as an overlay on the default printer's picture, the state dot, the ink and the "Add a printer" end card). Possible second users: the Bluetooth devices, the sound outputs.
 
 ```cpp
 #include <CardStrip.h>
@@ -491,8 +496,8 @@ Since November 2026 this is part of `libr5ui.so` and is MIT. It was GPL-3.0-or-l
 | `r5_admin_set_driver_blocked(driver, blocked, error)` | Turns a packaged driver under `/boot/system/add-ons/kernel/` off (`blocked` true) or on for the next start, in `/boot/system/settings/packages`. Login refuses drivers the system needs to start (the list of Haiku's Devices `IsCriticalDriver()`) |
 | `r5_driver_settings_writable()` | True when this program may write the driver settings directory itself. That is `/boot/home/config/settings/kernel/drivers`, the directory `load_driver_settings()` reads in the kernel (`kUserSettingsDirectory`), not the signed-in person's home |
 | `r5_driver_settings_read(file, key, value)` | The text after `key` on its line in that file. `B_NAME_NOT_FOUND` without the line. Reads the whole file (up to 1 MB) |
-| `r5_driver_settings_write(file, keys, keyCount, lines, replaceFile)` | Replaces the lines that start with one of `keys` by `lines` and keeps the rest; with `replaceFile` the file is only `lines`. Writes a temporary file and renames it. `file` is a name in that directory, no `/` |
-| `r5_admin_set_driver_setting(file, keys, keyCount, lines, replaceFile, error)` | The same write through Login, with the grant. Login only accepts the Media settings: `play_buffer_frames` and `record_buffer_frames` (128, 256) in `hda.settings` and `usb_audio`, `channel_layout` (1 to 16, `auto`) in `usb_audio`, and `virtual_surround` (`on`, `off`) |
+| `r5_driver_settings_write(file, keys, keyCount, lines, replaceFile)` | Replaces the lines that start with one of `keys` by `lines` and keeps the rest; with `replaceFile` the file is only `lines`. Writes a temporary file and renames it. `file` is a name in that directory, no `/`. For `virtual_memory`, writes `/boot/system/settings/kernel/drivers/virtual_memory` (the path `driver_settings.cpp` reads first in the kernel) |
+| `r5_admin_set_driver_setting(file, keys, keyCount, lines, replaceFile, error)` | The same write through Login, with the grant. Login only accepts the Media settings (`play_buffer_frames` and `record_buffer_frames` (128, 256) in `hda.settings` and `usb_audio`, `channel_layout` (1 to 16, `auto`) in `usb_audio`, and `virtual_surround` (`on`, `off`)) and the Virtual memory settings in `virtual_memory` (`vm` (`on`, `off`), `swap_auto` (`yes`, `no`), `swap_size` and `swap_volume_capacity` (non-negative 64-bit integers), `swap_volume_name`, `swap_volume_device` (`/dev/...`), and `swap_volume_filesystem`) |
 | `r5_show_shutdown_warning(reboot, sessions, target, proceedWhat, requireUnlock)` | Opens the modal shut-down / restart warning listing other signed-in people and their open app counts. With `requireUnlock` true (Sign in / Lock screen), the proceed button stays disabled until an administrator unlocks via `r5_admin_prompt_unlock()`; internal button and unlock messages are checked with `r5_admin_is_local()` and confirmation sends a locally marked `proceedWhat` message to `target` |
 
 `BAppearanceKit::BAdminLockBar` is the lock row: a label and an Unlock button. Views in its window that are not exempt are disabled while the lock is closed; `SetExempt(view, true)` keeps one usable (the person's own account card in Users). `AdminLockBar` is a typedef for it, the name the preferences have always used. The class keeps `_reserved[4]` so it can get fields later.
@@ -639,6 +644,10 @@ if (find_theme("R5 Modern", &theme) == B_OK) {
 ```
 
 Link `libr5ui.so`. `r5-effects-test theme list|get`, `theme <name> [light|dark]`, `theme mode light|dark` use these calls.
+
+## Icon overlays
+
+`libr5icons.so`, `<R5Icons.h>`, added 30 Nov 2026 (issue #4725): `status_t r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size, float fraction)` blends an HVIF overlay over the lower right of a `B_RGBA32` icon at `fraction` of its side, as the preferences wrench. `docs/ICONS.md`, "Overlays".
 
 ## Level glyphs
 

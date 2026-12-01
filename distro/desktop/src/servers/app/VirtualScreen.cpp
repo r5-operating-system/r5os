@@ -6,6 +6,12 @@
  *		Axel Dörfler, axeld@pinc-software.de
  */
 
+/*
+ * R5OS modifications in this file are MIT, like the original work. They are
+ * wrapped in SPDX-Snippet markers. The copyright and license notice above still
+ * cover the original work.
+ */
+
 
 #include "VirtualScreen.h"
 
@@ -14,12 +20,147 @@
 
 #include <new>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <Region.h>
+#include <stdio.h>
+#include <string.h>
+#include <syslog.h>
+#ifndef HAIKU_TARGET_PLATFORM_LIBBE_TEST
+#	include "R5OutputHWInterface.h"
+#	include <r5_monitor_key.h>
+#endif
+
+
+// Round 10 (docs/DISPLAY-CORE.md): a further screen whose monitor is
+// unplugged is not on the desktop.
+static bool
+r5_screen_connected(Screen* screen)
+{
+	return screen->HWInterface() == NULL
+		|| screen->HWInterface()->R5IsConnected();
+}
+
+
+// The key a monitor is remembered by (r5_monitor_key.h): an output's own,
+// or the one of the monitor info for the first screen.
+static void
+r5_screen_key(Screen* screen, char* key, size_t size)
+{
+	key[0] = '\0';
+#ifndef HAIKU_TARGET_PLATFORM_LIBBE_TEST
+	if (screen->HWInterface() != NULL)
+		screen->HWInterface()->R5MonitorKey(key, size);
+	if (key[0] == '\0') {
+		monitor_info info;
+		if (screen->GetMonitorInfo(info) == B_OK)
+			r5_monitor_key(&info, key, size);
+	}
+#endif
+}
+
+
+static bool
+r5_fits(const BRect& frame, const BRegion& placed)
+{
+	return !placed.Intersects(frame)
+		&& placed.Intersects(frame.InsetByCopy(-1, -1));
+}
+
+
+static int32
+r5_clamp(int32 value, int32 low, int32 high)
+{
+	return value < low ? low : (value > high ? high : value);
+}
+
+
+/*!	The place nearest to wanted where a screen of that size overlaps no
+	placed screen and shares an edge with one: beside, above or below each
+	placed screen, slid along that edge as little as possible. Stick, 1 Dec
+	2026: the Display page stored HDMI 152 pixels over the panel, and
+	app_server then put it back on the right. An invalid frame when there
+	is no such place.
+*/
+static BRect
+r5_nearest_fit(const BRect& wanted, const BRegion& placed)
+{
+	if (r5_fits(wanted, placed))
+		return wanted;
+	int32 width = wanted.IntegerWidth() + 1;
+	int32 height = wanted.IntegerHeight() + 1;
+	int32 wx = (int32)wanted.left;
+	int32 wy = (int32)wanted.top;
+	BRect best;
+	int64 bestDistance = -1;
+	for (int32 i = 0; i < placed.CountRects(); i++) {
+		clipping_rect r = placed.RectAtInt(i);
+		// Sharing at least one pixel of the edge.
+		int32 y = r5_clamp(wy, r.top - height + 1, r.bottom);
+		int32 x = r5_clamp(wx, r.left - width + 1, r.right);
+		int32 candidates[4][2] = {
+			{ r.left - width, y },	// left of it
+			{ r.right + 1, y },		// right of it
+			{ x, r.top - height },	// above it
+			{ x, r.bottom + 1 }		// below it
+		};
+		for (int32 c = 0; c < 4; c++) {
+			BRect frame(candidates[c][0], candidates[c][1],
+				candidates[c][0] + width - 1, candidates[c][1] + height - 1);
+			if (!r5_fits(frame, placed))
+				continue;
+			int64 dx = candidates[c][0] - wx;
+			int64 dy = candidates[c][1] - wy;
+			int64 distance = dx * dx + dy * dy;
+			if (bestDistance < 0 || distance < bestDistance) {
+				bestDistance = distance;
+				best = frame;
+			}
+		}
+	}
+	return best;
+}
+
+
+// Where a screen goes, relative to the main screen at (0, 0): the place
+// stored for its monitor (multi_screen_place in the radeon_hd settings,
+// written by the Display page; on any side, so negative too), moved to
+// the nearest place where it overlaps no screen placed before and touches
+// one of them (r5_nearest_fit()); right of the screens placed so far, top
+// aligned, without a stored place.
+static BRect
+r5_place_screen(Screen* screen, const BRegion& placed, const BRect& desktop,
+	int32 width, int32 height)
+{
+#ifndef HAIKU_TARGET_PLATFORM_LIBBE_TEST
+	char key[64];
+	r5_screen_key(screen, key, sizeof(key));
+	int32 x;
+	int32 y;
+	if (key[0] != '\0' && r5_multi_screen_place(key, &x, &y)) {
+		BRect frame = r5_nearest_fit(
+			BRect(x, y, x + width - 1, y + height - 1), placed);
+		if (frame.IsValid())
+			return frame;
+	}
+#endif
+	return BRect(desktop.right + 1, 0, desktop.right + width, height - 1);
+}
+// SPDX-SnippetEnd
+
 
 VirtualScreen::VirtualScreen()
 	:
 	fScreenList(4),
 	fDrawingEngine(NULL),
-	fHWInterface(NULL)
+	fHWInterface(NULL),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	fR5MainIndex(0),
+	fR5MainID(0)
+// SPDX-SnippetEnd
 {
 }
 
@@ -46,6 +187,12 @@ VirtualScreen::_Reset()
 	fFrame.Set(0, 0, 0, 0);
 	fDrawingEngine = NULL;
 	fHWInterface = NULL;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	fR5MainIndex = 0;
+	atomic_set(&fR5MainID, 0);
+// SPDX-SnippetEnd
 }
 
 
@@ -146,17 +293,30 @@ VirtualScreen::AddScreen(Screen* screen, const ScreenConfigurations& configurati
 		}
 	}
 
-	monitor_info info;
-	bool hasInfo = screen->GetMonitorInfo(info) == B_OK;
-	currentConfigurations.Set(screen->ID(), hasInfo ? &info : NULL, screen->Frame(), mode);
-
-	// TODO: this works only for single screen configurations
-	fDrawingEngine = screen->GetDrawingEngine();
-	fHWInterface = screen->HWInterface();
-	fFrame = screen->Frame();
-	item->frame = fFrame;
-
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// Step 4 (docs/DISPLAY-CORE.md): the first screen owns the drawing
+	// engine and the drawing buffer of the whole desktop. _R5Layout()
+	// places every screen relative to the chosen main screen, on any side,
+	// and moves the whole so the desktop starts at (0, 0); one whose
+	// monitor is unplugged is left out. UpdateFrame() hands the others to
+	// the first screen's interface.
+	if (fScreenList.CountItems() == 0) {
+		fDrawingEngine = screen->GetDrawingEngine();
+		fHWInterface = screen->HWInterface();
+	}
+	item->frame = screen->Frame();
 	fScreenList.AddItem(item);
+	_R5Layout();
+
+	if (item->frame.IsValid()) {
+		monitor_info info;
+		bool hasInfo = screen->GetMonitorInfo(info) == B_OK;
+		currentConfigurations.Set(screen->ID(), hasInfo ? &info : NULL,
+			item->frame, mode);
+	}
+// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -188,22 +348,33 @@ VirtualScreen::SetOffscreen(::HWInterface* interface, ::DrawingEngine* engine,
 void
 VirtualScreen::UpdateFrame()
 {
-	int32 virtualWidth = 0, virtualHeight = 0;
-
-	for (int32 i = 0; i < fScreenList.CountItems(); i++) {
-		Screen* screen = fScreenList.ItemAt(i)->screen;
-
-		uint16 width, height;
-		uint32 colorSpace;
-		float frequency;
-		screen->GetMode(width, height, colorSpace, frequency);
-
-		// TODO: compute virtual size depending on the actual screen position!
-		virtualWidth += width;
-		virtualHeight = max_c(virtualHeight, height);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// Step 4: the desktop is the union of the screens at their places, as
+	// the TODO here asked; the first screen's interface draws it and gets
+	// the others, and copies its own part from where it is placed.
+	_R5Layout();
+	HWInterface::r5_output outputs[HWInterface::kR5MaxOutputs];
+	int32 outputCount = 0;
+	for (int32 i = 1; i < fScreenList.CountItems(); i++) {
+		screen_item* item = fScreenList.ItemAt(i);
+		if (!item->frame.IsValid() || outputCount >= HWInterface::kR5MaxOutputs
+			|| item->screen->HWInterface() == NULL
+			|| item->screen->HWInterface()->FrontBuffer() == NULL)
+			continue;
+		outputs[outputCount].front = item->screen->HWInterface()->FrontBuffer();
+		outputs[outputCount].left = (int32)item->frame.left;
+		outputs[outputCount].top = (int32)item->frame.top;
+		outputCount++;
 	}
-
-	fFrame.Set(0, 0, virtualWidth - 1, virtualHeight - 1);
+	if (fHWInterface != NULL && fScreenList.CountItems() > 0) {
+		BRect first = fScreenList.ItemAt(0)->frame;
+		fHWInterface->R5SetMainOrigin((int32)first.left, (int32)first.top);
+		fHWInterface->R5SetOutputs(outputs, outputCount,
+			fFrame.IntegerWidth() + 1, fFrame.IntegerHeight() + 1);
+	}
+// SPDX-SnippetEnd
 }
 
 
@@ -230,14 +401,13 @@ VirtualScreen::ScreenAt(int32 index) const
 Screen*
 VirtualScreen::ScreenByID(int32 id) const
 {
-	for (int32 i = fScreenList.CountItems(); i-- > 0;) {
-		screen_item* item = fScreenList.ItemAt(i);
-
-		if (item->screen->ID() == id || id == B_MAIN_SCREEN_ID.id)
-			return item->screen;
-	}
-
-	return NULL;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// Step 4: the exact id; B_MAIN_SCREEN_ID is the first screen. With one
+	// screen this is what the loop here returned.
+	return ScreenByExactID(id);
+// SPDX-SnippetEnd
 }
 
 
@@ -257,6 +427,210 @@ VirtualScreen::CountScreens() const
 {
 	return fScreenList.CountItems();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+Screen*
+VirtualScreen::ScreenByExactID(int32 id) const
+{
+	if (id == B_MAIN_SCREEN_ID.id)
+		return ScreenAt(0);
+	for (int32 i = 0; i < fScreenList.CountItems(); i++) {
+		if (fScreenList.ItemAt(i)->screen->ID() == id)
+			return fScreenList.ItemAt(i)->screen;
+	}
+	return NULL;
+}
+
+
+bool
+VirtualScreen::ScreenFrameByID(int32 id, BRect& frame) const
+{
+	for (int32 i = 0; i < fScreenList.CountItems(); i++) {
+		screen_item* item = fScreenList.ItemAt(i);
+		if (item->screen->ID() == id || (i == 0 && id == B_MAIN_SCREEN_ID.id)) {
+			frame = item->frame;
+			return true;
+		}
+	}
+	return false;
+}
+
+
+/*!	Ids as the clients see them (R5ClientScreenID()): the main screen
+	first, then the others in app_server's order, only those on the desktop.
+*/
+bool
+VirtualScreen::NextScreenID(int32 id, int32& next) const
+{
+	int32 count = fScreenList.CountItems();
+	if (count == 0)
+		return false;
+	int32 order[16];
+	int32 length = 0;
+	order[length++] = fR5MainIndex;
+	for (int32 i = 0; i < count && length < 16; i++) {
+		if (i != fR5MainIndex)
+			order[length++] = i;
+	}
+	for (int32 k = 0; k + 1 < length; k++) {
+		screen_item* item = fScreenList.ItemAt(order[k]);
+		if (R5ClientScreenID(item->screen->ID()) != id)
+			continue;
+		// Round 10: the next screen that is on the desktop.
+		for (int32 j = k + 1; j < length; j++) {
+			screen_item* other = fScreenList.ItemAt(order[j]);
+			if (other->frame.IsValid()) {
+				next = R5ClientScreenID(other->screen->ID());
+				return true;
+			}
+		}
+		return false;
+	}
+	return false;
+}
+
+
+int32
+VirtualScreen::R5ClientScreenID(int32 id) const
+{
+	int32 main = atomic_get((int32*)&fR5MainID);
+	if (main == 0)
+		return id;
+	if (id == B_MAIN_SCREEN_ID.id)
+		return main;
+	if (id == main)
+		return B_MAIN_SCREEN_ID.id;
+	return id;
+}
+
+
+/*!	Places every screen: the chosen main screen at (0, 0), every other one
+	where r5_place_screen() says (left out while its monitor is unplugged),
+	then all moved so the desktop starts at (0, 0) (Haiku draws the desktop
+	into one buffer from there). The first screen is always on the desktop.
+*/
+void
+VirtualScreen::_R5Layout()
+{
+	int32 count = fScreenList.CountItems();
+	fR5MainIndex = 0;
+	if (count == 0) {
+		atomic_set(&fR5MainID, 0);
+		return;
+	}
+#ifndef HAIKU_TARGET_PLATFORM_LIBBE_TEST
+	char mainKey[64];
+	if (count > 1 && r5_multi_screen_main(mainKey, sizeof(mainKey))) {
+		for (int32 i = 0; i < count; i++) {
+			Screen* screen = fScreenList.ItemAt(i)->screen;
+			char key[64];
+			r5_screen_key(screen, key, sizeof(key));
+			if (key[0] != '\0' && strcmp(key, mainKey) == 0
+				&& r5_screen_connected(screen)) {
+				fR5MainIndex = i;
+				break;
+			}
+		}
+	}
+#endif
+
+	BRegion placed;
+	BRect frame;
+	for (int32 pass = 0; pass < 2; pass++) {
+		for (int32 i = 0; i < count; i++) {
+			bool isMain = i == fR5MainIndex;
+			if ((pass == 0) != isMain)
+				continue;
+			screen_item* item = fScreenList.ItemAt(i);
+			uint16 width, height;
+			uint32 colorSpace;
+			float frequency;
+			item->screen->GetMode(width, height, colorSpace, frequency);
+			if (isMain)
+				item->frame.Set(0, 0, width - 1, height - 1);
+			else if (i != 0 && !r5_screen_connected(item->screen))
+				item->frame = BRect();
+			else {
+				item->frame = r5_place_screen(item->screen, placed, frame,
+					width, height);
+			}
+			if (!item->frame.IsValid())
+				continue;
+			placed.Include(item->frame);
+			frame = frame.IsValid() ? (frame | item->frame) : item->frame;
+		}
+	}
+
+	// The desktop starts at (0, 0).
+	float dx = -frame.left;
+	float dy = -frame.top;
+	for (int32 i = 0; i < count; i++) {
+		screen_item* item = fScreenList.ItemAt(i);
+		if (item->frame.IsValid())
+			item->frame.OffsetBy(dx, dy);
+	}
+	frame.OffsetBy(dx, dy);
+	fFrame = frame;
+	atomic_set(&fR5MainID,
+		fR5MainIndex == 0 ? 0 : fScreenList.ItemAt(fR5MainIndex)->screen->ID());
+
+#ifndef HAIKU_TARGET_PLATFORM_LIBBE_TEST
+	// One line per layout with more than one screen, for the logs.
+	if (count > 1) {
+		char line[256];
+		int length = snprintf(line, sizeof(line), "%dx%d, main %d",
+			(int)fFrame.IntegerWidth() + 1, (int)fFrame.IntegerHeight() + 1,
+			(int)fR5MainIndex);
+		for (int32 i = 0; i < count && length < (int)sizeof(line); i++) {
+			BRect f = fScreenList.ItemAt(i)->frame;
+			length += snprintf(line + length, sizeof(line) - length,
+				f.IsValid() ? ", %d at %d,%d" : ", %d off", (int)i,
+				(int)f.left, (int)f.top);
+		}
+		syslog(LOG_INFO, "app_server: multi_screen: placed %s\n", line);
+	}
+#endif
+}
+
+
+void
+VirtualScreen::GetScreenRegion(BRegion& region) const
+{
+	region.MakeEmpty();
+	for (int32 i = 0; i < fScreenList.CountItems(); i++) {
+		if (fScreenList.ItemAt(i)->frame.IsValid())
+			region.Include(fScreenList.ItemAt(i)->frame);
+	}
+}
+
+
+Screen*
+VirtualScreen::ScreenFor(BRect frame) const
+{
+	// The screen that holds most of the frame; the main screen otherwise
+	// (the chosen one: a window that starts off-screen, as the Deskbar
+	// does, belongs there).
+	Screen* best = ScreenAt(fR5MainIndex);
+	if (best == NULL)
+		best = ScreenAt(0);
+	float bestArea = 0;
+	for (int32 i = 0; i < fScreenList.CountItems(); i++) {
+		screen_item* item = fScreenList.ItemAt(i);
+		BRect part = item->frame & frame;
+		if (!part.IsValid())
+			continue;
+		float area = (part.Width() + 1) * (part.Height() + 1);
+		if (area > bestArea) {
+			bestArea = area;
+			best = item->screen;
+		}
+	}
+	return best;
+}
+// SPDX-SnippetEnd
 
 
 status_t
