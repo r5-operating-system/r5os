@@ -42,6 +42,7 @@ struct settings {
 	bool	want;
 	bool	lavapipe;
 	bool	fail;
+	bool	forceTimeout;
 	bool	debug;
 	// M11 step 3b, decision 4: the frame is the back buffer and one
 	// vkCmdCopyBuffer puts it on the scanout. M13 (stick 65): on by
@@ -113,6 +114,8 @@ load_settings(settings& out)
 			out.lavapipe = true;
 		if (strncmp(line, "gpu_compositor_fail true", 24) == 0)
 			out.fail = true;
+		if (strncmp(line, "gpu_compositor_timeout true", 27) == 0)
+			out.forceTimeout = true;
 		if (strncmp(line, "gpu_debug true", 14) == 0)
 			out.debug = true;
 		// M13 step 3: a test switch for the occlusion culling
@@ -551,6 +554,7 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 	compositor->fHidden = startHidden;
 	compositor->fDebug = sShared.options.debug;
 	compositor->fForceFail = sShared.options.fail;
+	compositor->fForceTimeout = sShared.options.forceTimeout;
 	compositor->fLavapipeMsaa = sShared.options.lavapipeMsaa;
 	compositor->fNoCull = sShared.options.noCull;
 	compositor->fWantScanout = sShared.options.scanout;
@@ -779,6 +783,16 @@ Compositor::Compositor(Desktop* desktop, HWInterface* screen)
 	fOnLavapipe(false),
 	fDebug(false),
 	fForceFail(false),
+	fForceTimeout(false),
+	fForceTimeoutActive(false),
+	fPendingFence(false),
+	fPendingNeedPresent(false),
+	fPendingSlot(0),
+	fPendingStart(0),
+	fPendingSignals(0),
+	fPendingShares(0),
+	fPendingSkipped(0),
+	fPendingSite("sync"),
 	fWantScanout(false),
 	fScanoutLogged(false),
 	fFrontByVulkan(false),
@@ -1829,7 +1843,8 @@ Compositor::_ComposeLoop()
 		// damage (a hidden window).
 		bigtime_t wait = fDebug ? kReportInterval : B_INFINITE_TIMEOUT;
 		// M11 step 4b: an animation composes every refresh period
-		if (fShareRetiring || fAnimationsRunning || fSplashHolding) {
+		if (fShareRetiring || fAnimationsRunning || fSplashHolding
+			|| fPendingFence) {
 			bigtime_t slice = fPeriod > 0 ? fPeriod : 16667;
 			if (wait == B_INFINITE_TIMEOUT || slice < wait)
 				wait = slice;
@@ -1907,6 +1922,8 @@ Compositor::_ComposeLoop()
 			_ShareRetire();
 			continue;
 		}
+		if (fPendingFence && !_PollPendingFence())
+			continue;
 		bool animating = _AnimationDamage(system_time());
 		bool settling = _ShadowSettleDamage(system_time());
 		if (status == B_TIMED_OUT && !animating && !settling
@@ -2204,6 +2221,99 @@ static int64 sComposeFrames = 0;
 
 
 bool
+Compositor::_PollPendingFence()
+{
+	CompositorVulkan* vk = fVulkan;
+	if (vk == NULL || !fPendingFence) {
+		fPendingFence = false;
+		return true;
+	}
+	uint32 slot = fPendingSlot;
+	VkFence fence = vk->fences[slot];
+	VkResult result;
+	if (fForceTimeoutActive) {
+		snooze(kFenceSlice);
+		result = VK_TIMEOUT;
+	} else {
+		result = vk->vkWaitForFences(vk->device, 1, &fence, VK_TRUE,
+			kFenceSlice * 1000);
+	}
+	if (result == VK_SUCCESS) {
+		vk->slotInFlight[slot] = false;
+		if (vk->scratchPools != NULL) {
+			if (!vk->scratchPools->slotSignals[slot].empty() && fSkia != NULL) {
+				fSkia->ReturnSignals(vk->scratchPools->slotSignals[slot]);
+				vk->scratchPools->slotSignals[slot].clear();
+			}
+			vk->scratchPools->slotBuffers[slot].clear();
+			vk->scratchPools->slotImages[slot].clear();
+		}
+		if (!vk->slotInFlight[0] && !vk->slotInFlight[1])
+			atomic_set(&fAsyncInFlight, 0);
+		if (fPendingNeedPresent) {
+			BAutolock composeSlot(fComposeSlot);
+			if (!fPaused && !fHidden) {
+				_TakeStamps();
+				_Present(fPendingDamage);
+			}
+		}
+		fPendingFence = false;
+		fPendingNeedPresent = false;
+		fPendingDamage.MakeEmpty();
+		fPendingSkipped = 0;
+		return true;
+	}
+	if (result != VK_TIMEOUT) {
+		vk->slotInFlight[slot] = false;
+		fPendingFence = false;
+		fPendingNeedPresent = false;
+		fPendingDamage.MakeEmpty();
+		fFailure = "device lost";
+		return false;
+	}
+	fPendingSkipped++;
+	bigtime_t now = system_time();
+	bigtime_t late = now - fPendingStart;
+	if (now - fLateLogged >= (late >= kFenceLimit ? 10000000 : 1000000)) {
+		fLateLogged = now;
+		log_line("compose late %" B_PRId64 " ms site %s frameSlot %u "
+			"signals %zu shares %" B_PRId32 " skipped %" B_PRId32,
+			late / 1000, fPendingSite, slot, fPendingSignals, fPendingShares,
+			fPendingSkipped);
+	}
+	if (late >= kFenceLimit && (!fOnLavapipe || fForceTimeoutActive)) {
+		// Short bounded grace wait before keeping window memory and falling
+		// back to Painter; keeps the compose thread responsive to fQuit.
+		VkResult waited = VK_TIMEOUT;
+		for (uint64 spent = 0; spent < kFenceGraceNs && !fQuit
+				&& waited == VK_TIMEOUT; spent += kFenceStepNs) {
+			if (fForceTimeoutActive) {
+				snooze(kFenceStepNs / 1000);
+				waited = VK_TIMEOUT;
+			} else {
+				waited = vk->vkWaitForFences(vk->device, 1, &fence, VK_TRUE,
+					kFenceStepNs);
+			}
+		}
+		if (waited != VK_SUCCESS) {
+			atomic_set(&fGpuBusy, 1);
+			SkiaGpu::KeepImageMemory();
+			log_line("compose fence still busy: window memory kept");
+		} else {
+			vk->slotInFlight[slot] = false;
+		}
+		fPendingFence = false;
+		fPendingNeedPresent = false;
+		fPendingDamage.MakeEmpty();
+		fForceTimeoutActive = false;
+		fFailure = "fence timeout";
+		return false;
+	}
+	return false;
+}
+
+
+bool
 Compositor::_WaitComposeSlot(uint32 slot, const char** _failure)
 {
 	CompositorVulkan* vk = fVulkan;
@@ -2229,7 +2339,10 @@ Compositor::_WaitComposeSlot(uint32 slot, const char** _failure)
 		if (system_time() - fLateLogged
 				>= (late >= kFenceLimit ? 10000000 : 1000000)) {
 			fLateLogged = system_time();
-			log_line("compose late %" B_PRId64 " ms", late / 1000);
+			size_t sigs = vk->scratchPools != NULL
+				? vk->scratchPools->slotSignals[slot].size() : 0;
+			log_line("compose late %" B_PRId64 " ms site slot frameSlot %u "
+				"signals %zu shares 0 skipped 0", late / 1000, slot, sigs);
 		}
 	}
 	vk->slotInFlight[slot] = false;
@@ -2284,10 +2397,47 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	vk->frameSlot = (vk->frameSlot + 1) & 1;
 	vk->commands = vk->commandBuffers[vk->frameSlot];
 	vk->fence = vk->fences[vk->frameSlot];
-	const char* prevFailure = NULL;
-	if (!_WaitComposeSlot(vk->frameSlot, &prevFailure)) {
-		fFailure = prevFailure;
-		return false;
+	// Issue #4768: bounded wait per frame on an async slot; if still busy,
+	// defer polling to _ComposeLoop so the compose thread never freezes.
+	if (vk->slotInFlight[vk->frameSlot]) {
+		bigtime_t slotStart = system_time();
+		VkResult slotRes = vk->vkWaitForFences(vk->device, 1, &vk->fence,
+			VK_TRUE, kFenceSlice * 1000);
+		if (slotRes == VK_SUCCESS) {
+			vk->slotInFlight[vk->frameSlot] = false;
+			if (vk->scratchPools != NULL) {
+				if (!vk->scratchPools->slotSignals[vk->frameSlot].empty()
+					&& fSkia != NULL) {
+					fSkia->ReturnSignals(
+						vk->scratchPools->slotSignals[vk->frameSlot]);
+					vk->scratchPools->slotSignals[vk->frameSlot].clear();
+				}
+				vk->scratchPools->slotBuffers[vk->frameSlot].clear();
+				vk->scratchPools->slotImages[vk->frameSlot].clear();
+			}
+		} else if (slotRes == VK_TIMEOUT) {
+			fPendingFence = true;
+			fPendingNeedPresent = false;
+			fPendingSlot = vk->frameSlot;
+			fPendingStart = slotStart;
+			fPendingSignals = vk->scratchPools != NULL
+				? vk->scratchPools->slotSignals[vk->frameSlot].size() : 0;
+			fPendingShares = shares.CountItems();
+			fPendingSkipped = 0;
+			fPendingSite = "slot";
+			fPendingDamage.MakeEmpty();
+			fLateLogged = system_time();
+			log_line("compose late %" B_PRId64 " ms site slot frameSlot %u "
+				"signals %zu shares %" B_PRId32 " skipped 0",
+				(fLateLogged - slotStart) / 1000, fPendingSlot,
+				fPendingSignals, fPendingShares);
+			Damage(damage);
+			return true;
+		} else {
+			vk->slotInFlight[vk->frameSlot] = false;
+			fFailure = "device lost";
+			return false;
+		}
 	}
 	// M11 step 4: the CPU compare knows no effects; it runs only on a
 	// frame without them.
@@ -2819,30 +2969,70 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 		return true;
 	}
 
-	// Decision 14: a late fence is not a failure. Keep the last frame,
-	// keep collecting damage, and wait on; the watchdog decides first.
+	// Issue #4768: wait at most one bounded slice (kFenceSlice) inside
+	// _Compose(). If the fence is still busy, keep window buffers/signals
+	// alive in the slot and hand off polling to _ComposeLoop() so the compose
+	// thread skips frames and keeps retiring client swapchain images instead
+	// of freezing for 15 s + 5 s.
 	const char* failure = NULL;
 	if (result != VK_SUCCESS)
 		failure = forced ? "forced failure" : "submit";
-	while (failure == NULL) {
-		result = vk->vkWaitForFences(vk->device, 1, &vk->fence, VK_TRUE,
-			kFenceSlice * 1000);
-		if (result == VK_SUCCESS)
-			break;
-		if (result != VK_TIMEOUT) {
-			failure = "device lost";
-			break;
+	if (failure == NULL) {
+		bool forceTimeout = fForceTimeout && fFrames >= 10;
+		if (forceTimeout) {
+			snooze(kFenceSlice);
+			result = VK_TIMEOUT;
+		} else {
+			result = vk->vkWaitForFences(vk->device, 1, &vk->fence, VK_TRUE,
+				kFenceSlice * 1000);
 		}
-		bigtime_t late = system_time() - started;
-		if (late >= kFenceLimit && !fOnLavapipe) {
-			failure = "fence timeout";
-			break;
-		}
-		if (system_time() - fLateLogged
-				>= (late >= kFenceLimit ? 10000000 : 1000000)) {
+		if (result == VK_TIMEOUT) {
+			if (exclusive)
+				fScreen->UnlockExclusiveAccess();
+			if (compare) {
+				for (int32 i = 0; i < layers.CountItems(); i++)
+					layers.ItemAt(i)->entry->iface->UnlockExclusiveAccess();
+			}
+			_FreeCompareCopies(copies);
+			uint32 slot = vk->frameSlot;
+			vk->slotInFlight[slot] = true;
+			if (vk->scratchPools != NULL) {
+				vk->scratchPools->slotSignals[slot].swap(signals);
+				vk->scratchPools->slotBuffers[slot].clear();
+				vk->scratchPools->slotImages[slot].clear();
+				for (int32 i = 0; i < layers.CountItems(); i++) {
+					Layer* layer = layers.ItemAt(i);
+					if (layer->buffer.IsSet()) {
+						vk->scratchPools->slotBuffers[slot].push_back(
+							layer->buffer);
+					}
+					if (layer->image.IsSet()) {
+						vk->scratchPools->slotImages[slot].push_back(
+							layer->image);
+					}
+				}
+			}
+			fPendingFence = true;
+			fPendingNeedPresent = !fFrontByVulkan;
+			fPendingSlot = slot;
+			fPendingStart = started;
+			fPendingSignals = vk->scratchPools != NULL
+				? vk->scratchPools->slotSignals[slot].size() : signals.size();
+			fPendingShares = shares.CountItems();
+			fPendingSkipped = 0;
+			fPendingSite = "sync";
+			fPendingDamage = damage;
+			fForceTimeoutActive = forceTimeout;
 			fLateLogged = system_time();
-			log_line("compose late %" B_PRId64 " ms", late / 1000);
+			log_line("compose late %" B_PRId64 " ms site sync frameSlot %u "
+				"signals %zu shares %" B_PRId32 " skipped 0",
+				(fLateLogged - started) / 1000, slot, fPendingSignals,
+				fPendingShares);
+			sComposeFrames++;
+			return true;
 		}
+		if (result != VK_SUCCESS)
+			failure = "device lost";
 	}
 	if (failure != NULL) {
 		// M13 step 2: the semaphores and the compare copies stay; the GPU

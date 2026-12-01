@@ -665,9 +665,12 @@ gpu_retire_has_work()
 {
 	if (sHangTest != 0 && sHangTestArmed)
 		return true;
-	uint64 seen = gpu_hw_seen();
+	/* Any live job still needs r5_gpu_eop() to retire it and signal its
+	 * syncobjs, even if the hardware fence already landed. Mirrors Linux
+	 * amdgpu_fence_schedule_fallback keeping the fallback timer armed while
+	 * unretired fences remain on the ring. */
 	for (uint32 i = 0; i < kMaxJob; i++) {
-		if (sJobs[i].live && !r5_fence_reached(seen, sJobs[i].sequence))
+		if (sJobs[i].live)
 			return true;
 	}
 	return false;
@@ -2715,6 +2718,76 @@ gpu_list_submitted(const gpu_sync* sync, uint64 target, uint32 flags)
 }
 
 
+static bigtime_t sSyncListTimeoutStart = 0;
+static bigtime_t sSyncListLastLog = 0;
+static bool sSyncListDumped = false;
+
+
+/* Rate-limited diagnostics on syncobj-list wait timeouts (issue #4768).
+ * Called with sGpuLock held; reads only kernel-stack copies and globals. */
+static void
+gpu_log_sync_list_timeout(const uint32* handles, gpu_sync* const* syncs,
+	const uint64* points, uint32 count, uint32 flags, bigtime_t now)
+{
+	if (sSyncListTimeoutStart == 0 || now - sSyncListLastLog > 5000000) {
+		sSyncListTimeoutStart = now;
+		sSyncListDumped = false;
+	}
+	if (sSyncListLastLog == 0 || now - sSyncListLastLog >= 1000000) {
+		uint32 idx = 0;
+		for (uint32 i = 0; i < count; i++) {
+			if (!gpu_list_ready(syncs[i], points[i], flags)) {
+				idx = i;
+				break;
+			}
+		}
+		const gpu_sync* sync = syncs[idx];
+		int jobIdx = -1;
+		uint64 jobSeq = 0;
+		bigtime_t jobAgeMs = 0;
+		for (uint32 i = 0; i < kMaxJob; i++) {
+			if (!sJobs[i].live)
+				continue;
+			for (uint32 n = 0; n < sJobs[i].count && n < kMaxList; n++) {
+				if (sJobs[i].syncs[n] == sync) {
+					jobIdx = (int)i;
+					jobSeq = sJobs[i].sequence;
+					if (sJobs[i].submitted != 0)
+						jobAgeMs = (now - sJobs[i].submitted) / 1000;
+					break;
+				}
+			}
+			if (jobIdx >= 0)
+				break;
+		}
+		uint32 msi = 0;
+		uint32 eop = 0;
+		if (gR5GpuOps.irq_counts != NULL)
+			gR5GpuOps.irq_counts(&msi, &eop);
+		dprintf("radeon_hd: sync list timeout handle %lu sub %llu pt %llu "
+			"flags 0x%lx seen %llu hi %llu wakes %lu msi %lu eop %lu "
+			"job %d seq %llu age %lld ms\n",
+			(unsigned long)handles[idx],
+			(unsigned long long)sync->submitted,
+			(unsigned long long)sync->point,
+			(unsigned long)flags,
+			(unsigned long long)gpu_hw_seen(),
+			(unsigned long long)sHighestSequence,
+			(unsigned long)r5_gpu_retire_wakes(),
+			(unsigned long)msi,
+			(unsigned long)eop,
+			jobIdx,
+			(unsigned long long)jobSeq,
+			(long long)jobAgeMs);
+		sSyncListLastLog = now;
+	}
+	if (!sSyncListDumped && now - sSyncListTimeoutStart >= 2000000) {
+		sSyncListDumped = true;
+		gpu_hw_dump("sync list timeout");
+	}
+}
+
+
 static status_t
 gpu_sync_wait_list(gpu_client* client, void* buffer, size_t length)
 {
@@ -2778,8 +2851,13 @@ gpu_sync_wait_list(gpu_client* client, void* buffer, size_t length)
 		bigtime_t now = system_time();
 		if (gpu_gone(client))
 			return ECANCELED;
-		if (in.timeout_us == 0 || now >= deadline)
+		if (in.timeout_us == 0 || now >= deadline) {
+			if (in.timeout_us >= 50000) {
+				gpu_log_sync_list_timeout(handles, syncs, points, in.count,
+					in.flags, now);
+			}
 			return B_TIMED_OUT;
+		}
 		ConditionVariableEntry entry;
 		sEop.Add(&entry);
 		sEopWaiters++;

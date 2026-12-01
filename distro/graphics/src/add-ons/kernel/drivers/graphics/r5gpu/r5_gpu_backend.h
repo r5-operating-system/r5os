@@ -89,6 +89,8 @@ typedef struct r5_gpu_backend_ops {
 	 * zeroes *cpuOut (if non-null) after dropping sGpuLock. */
 	int			(*vram_alloc_raw)(uint64_t bytes, uint64_t* offset,
 				uint8_t** cpuOut);
+	/* Interrupt counters (MSI and EOP) for timeout diagnostics. */
+	void		(*irq_counts)(uint32_t* msi, uint32_t* eop);
 } r5_gpu_backend_ops;
 
 extern r5_gpu_backend_ops gR5GpuOps;
