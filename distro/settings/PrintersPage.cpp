@@ -22,6 +22,7 @@
 #include <Entry.h>
 #include <FindDirectory.h>
 #include <LayoutBuilder.h>
+#include <LayoutItem.h>
 #include <MenuField.h>
 #include <MenuItem.h>
 #include <MessageRunner.h>
@@ -742,9 +743,14 @@ PrintersPage::_Watch()
 void
 PrintersPage::_ShowInk(const PrinterInfo* info)
 {
-	while (BView* child = fInk->ChildAt(0)) {
-		child->RemoveSelf();
-		delete child;
+	// The views and the glue after them: a glue left behind would push
+	// the next printer's ink to the right.
+	BGroupLayout* inkLayout = fInk->GroupLayout();
+	while (inkLayout->CountItems() > 0) {
+		BLayoutItem* item = inkLayout->RemoveItem((int32)0);
+		BView* view = item->View();
+		delete item;
+		delete view;
 	}
 	int32 count = 0;
 	if (info != NULL) {
@@ -824,9 +830,8 @@ PrintersPage::_ShowJobs()
 }
 
 
-/*!	Two jobs show at least, three when the page has the room; with more,
-	only the list scrolls. Without one the list stays, empty, as Haiku's
-	Printers shows it.
+/*!	Two jobs at once; with more, only the list scrolls. Without one the
+	list stays, empty, as Haiku's Printers shows it.
 */
 void
 PrintersPage::JobsChanged()
@@ -836,13 +841,14 @@ PrintersPage::JobsChanged()
 	float rowHeight = (height.ascent + height.descent + height.leading) * 2
 		+ 8;
 		// JobItem::Update()
-	fJobsHolder->SetExplicitMinSize(BSize(B_SIZE_UNSET,
-		ceilf(rowHeight * 2) + 4));
-	fJobsHolder->SetExplicitPreferredSize(BSize(B_SIZE_UNSET,
-		ceilf(rowHeight * 3) + 4));
-	fJobsHolder->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
-		ceilf(rowHeight * 3) + 4));
-	set_list_scroll_bar(fJobsHolder, fJobs, fJobs->CountItems() > 3);
+	// Two jobs show at once, so the page fits without a scrollbar of its
+	// own; with more, the list gets its scrollbar (a third job was hidden
+	// when the list could shrink below its rows).
+	float listHeight = ceilf(rowHeight * 2) + 4;
+	fJobsHolder->SetExplicitMinSize(BSize(B_SIZE_UNSET, listHeight));
+	fJobsHolder->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, listHeight));
+	fJobsHolder->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, listHeight));
+	set_list_scroll_bar(fJobsHolder, fJobs, fJobs->CountItems() > 2);
 	fCancelAll->SetEnabled(fJobs->CountItems() > 0);
 }
 
