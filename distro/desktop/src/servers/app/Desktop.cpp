@@ -1015,6 +1015,11 @@ Desktop::Activate()
 		return B_OK;
 
 	BRect screenFrame;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	BMessage r5Screens;
+// SPDX-SnippetEnd
 	{
 		AutoWriteLocker windowLock(fWindowLock);
 		if (fShown)
@@ -1044,6 +1049,7 @@ Desktop::Activate()
 // SPDX-License-Identifier: MIT
 			if (fVirtualScreen.CountScreens() > 1)
 				fVirtualScreen.GetScreenRegion(fScreenRegion);
+			_R5AddScreens(r5Screens, screenFrame);
 // SPDX-SnippetEnd
 		}
 
@@ -1115,8 +1121,10 @@ Desktop::Activate()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	// input_server works in client coordinates.
-	gInputManager->UpdateScreenBounds(fVirtualScreen.R5ToClient(screenFrame));
+	// input_server works in client coordinates. It gets the main screen
+	// and every screen from the shown desktop (#4760): its own BScreen
+	// asks the uid 0 desktop, which may be hidden.
+	gInputManager->R5UpdateScreens(r5Screens);
 // SPDX-SnippetEnd
 
 	return B_OK;
@@ -4786,8 +4794,13 @@ Desktop::_ScreenChanged(Screen* screen)
 	// input_server works in client coordinates; with more than one screen
 	// it gets the whole desktop below, once the layout is known.
 	if (!r5MultiScreen) {
-		gInputManager->UpdateScreenBounds(
-			fVirtualScreen.R5ToClient(screen->Frame()));
+		BRect clientFrame = fVirtualScreen.R5ToClient(screen->Frame());
+		BMessage update;
+		update.AddRect("screen_bounds", clientFrame);
+		update.AddRect("be:main_bounds", clientFrame);
+		update.AddRect("be:screen_frame", clientFrame);
+		update.AddInt32("be:screen_id", screen->ID());
+		gInputManager->R5UpdateScreens(update);
 	}
 	if (r5MultiScreen) {
 		// Client coordinates: where every window was in app_server, to
@@ -4799,6 +4812,7 @@ Desktop::_ScreenChanged(Screen* screen)
 			r5PlacesBefore[window] = window->Frame().LeftTop();
 		}
 		BRect desktopFrame;
+		BMessage r5ScreensUpdate;
 		// Any side and the main screen choice (owner, 30 Nov 2026): the
 		// desktop starts at its top left screen, so a screen placed left
 		// of or above another moves that one; its windows move with it.
@@ -4823,6 +4837,7 @@ Desktop::_ScreenChanged(Screen* screen)
 			for (int32 i = 0; i < r5Count; i++)
 				r5After[i] = fVirtualScreen.ScreenFrameAt(i);
 			r5MainAfter = fVirtualScreen.R5MainIndex();
+			_R5AddScreens(r5ScreensUpdate, desktopFrame);
 		}
 		{
 			// One line per new layout, for the stick logs.
@@ -4875,8 +4890,7 @@ Desktop::_ScreenChanged(Screen* screen)
 			}
 		}
 		dirty = fScreenRegion;
-		gInputManager->UpdateScreenBounds(
-			fVirtualScreen.R5ToClient(desktopFrame));
+		gInputManager->R5UpdateScreens(r5ScreensUpdate);
 		_R5RescueWindows();
 
 		// A window that stayed where it was in app_server while the client
@@ -5043,6 +5057,46 @@ Desktop::_ActivateApp(team_id team)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+/*!	The screens for input_server, in client coordinates: the bounds of the
+	desktop, the main screen, and every screen on the desktop with its id
+	(InputServer.cpp, IS_SCREEN_BOUNDS_UPDATED). The caller holds
+	fScreenLock.
+*/
+void
+Desktop::_R5AddScreens(BMessage& update, BRect bounds) const
+{
+	update.AddRect("screen_bounds", fVirtualScreen.R5ToClient(bounds));
+	BRect mainFrame = fVirtualScreen.R5MainFrame();
+	if (fVirtualScreen.CountScreens() == 0 || !mainFrame.IsValid())
+		mainFrame = bounds;
+	update.AddRect("be:main_bounds", fVirtualScreen.R5ToClient(mainFrame));
+	for (int32 i = 0; i < fVirtualScreen.CountScreens(); i++) {
+		Screen* screen = fVirtualScreen.ScreenAt(i);
+		BRect frame = fVirtualScreen.ScreenFrameAt(i);
+		if (screen == NULL || !frame.IsValid())
+			continue;
+		update.AddRect("be:screen_frame", fVirtualScreen.R5ToClient(frame));
+		update.AddInt32("be:screen_id", screen->ID());
+	}
+}
+
+
+void
+Desktop::R5SendScreensToInput()
+{
+	BMessage update;
+	{
+		AutoReadLocker _(fScreenLock);
+		// A hidden desktop is one offscreen screen: the shown one tells
+		// input_server where the screens are.
+		if (!fShown)
+			return;
+		_R5AddScreens(update, fVirtualScreen.Frame());
+	}
+	gInputManager->R5UpdateScreens(update);
+}
+
+
 /*!	The desktop was hidden as one screen at (0, 0) (the first screen's size)
 	and is now shown over more than one screen. Windows made while it was
 	hidden were placed on that one screen, which is the main screen: they
