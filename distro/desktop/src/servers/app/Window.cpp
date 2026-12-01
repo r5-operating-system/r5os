@@ -185,14 +185,15 @@ Window::Window(const BRect& frame, const char *name,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-			// More than one screen (docs/DISPLAY-CORE.md): the main
-			// screen's place, which is not (0, 0) when a screen is left
-			// of or above it. Tracker only resizes its desktop window.
-			BRect r5Main;
+			// More than one screen (docs/DISPLAY-CORE.md): the top left of
+			// the desktop. The desktop window covers every screen so each
+			// shows a wallpaper (issue #4747); Tracker sizes it and keeps
+			// its icons on the main screen.
+			BRect r5Desktop;
 			if (fDesktop != NULL)
-				r5Main = fDesktop->VirtualScreen().R5MainFrame();
-			if (r5Main.IsValid())
-				fFrame.OffsetTo(r5Main.LeftTop());
+				r5Desktop = fDesktop->VirtualScreen().Frame();
+			if (r5Desktop.IsValid())
+				fFrame.OffsetTo(r5Desktop.LeftTop());
 			else
 // SPDX-SnippetEnd
 			fFrame.OffsetTo(B_ORIGIN);

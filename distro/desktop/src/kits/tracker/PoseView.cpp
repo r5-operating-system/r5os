@@ -3662,7 +3662,15 @@ BPoseView::PlaceFolder(const entry_ref* ref, const BMessage* message)
 		BPoint globalLocation(location);
 		ConvertToScreen(&globalLocation);
 		// check if mouse over window
-		if (Window()->Frame().Contains(globalLocation))
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+		// The desktop window covers every screen, its icons only the main
+		// one (issue #4747): place the folder under the mouse only there.
+		BRect over = IsDesktopView() ? ConvertToScreen(Bounds())
+			: Window()->Frame();
+		if (over.Contains(globalLocation))
+// SPDX-SnippetEnd
 			// create folder under mouse
 			setPosition = true;
 	}

@@ -29,6 +29,9 @@
 #include <View.h>
 
 
+class BBitmap;
+
+
 namespace BAppearanceKit {
 
 
@@ -85,6 +88,15 @@ public:
 									// NULL when there is none
 			void				SetEnabled(bool enabled);
 			bool				IsEnabled() const;
+
+			// Added 1 Dec 2026 (issue #4747, Wallpaper). A picture inside
+			// the screen with this id, over its desktop colour and scaled to
+			// the screen's glass; the view keeps a copy. NULL removes it.
+			status_t			SetScreenBitmap(int32 id,
+									const BBitmap* bitmap);
+			// Where that picture goes, in view coordinates; not valid
+			// before the view drew the screen.
+			BRect				ScreenContentFrame(int32 id) const;
 
 private:
 			struct Data;

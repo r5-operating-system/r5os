@@ -1,26 +1,36 @@
-1	english	x-vnd.R5OS-settings_wallpaper	2355574167
-Preview	Settings: Wallpaper		Preview
-Select	Settings: Wallpaper		Select
-Image:	Settings: Wallpaper		Image:
-X:	Settings: Wallpaper		X:
-Current workspace	Settings: Wallpaper		Current workspace
-OK	Settings: Wallpaper		OK
-Other…	Settings: Wallpaper		Other…
+1	english	x-vnd.R5OS-settings_wallpaper	2157038019
+One picture across all screens.	Settings: Wallpaper		One picture across all screens.
+Stretch	Settings: Wallpaper		Stretch
+Set for screen %number%	Settings: Wallpaper		Set for screen %number%
 Manual	Settings: Wallpaper		Manual
-background wallpaper image color workspace folder	Settings: Wallpaper	Search words, separated by spaces. Keep the English words and add words in your language.	background wallpaper image color workspace folder
-Scale to fit	Settings: Wallpaper		Scale to fit
-Could not open that folder.\n%error%	Settings: Wallpaper		Could not open that folder.\n%error%
-Placement:	Settings: Wallpaper		Placement:
-Y:	Settings: Wallpaper		Y:
+Set for all screens	Settings: Wallpaper		Set for all screens
+Same picture on every screen	Settings: Wallpaper		Same picture on every screen
+Solid color	Settings: Wallpaper		Solid color
+Screen %number% has its own picture.	Settings: Wallpaper		Screen %number% has its own picture.
+Custom color	Settings: Wallpaper		Custom color
+Custom color…	Settings: Wallpaper		Custom color…
+Fill	Settings: Wallpaper		Fill
 Set the background of your desktop	Settings: Wallpaper	Fixed text (AGENTS.md): translate the meaning, keep it short	Set the background of your desktop
 Center	Settings: Wallpaper		Center
+Browse…	Settings: Wallpaper		Browse…
 Wallpaper	Settings: Wallpaper		Wallpaper
-Default	Settings: Wallpaper		Default
-Icon label outline	Settings: Wallpaper		Icon label outline
 Tile	Settings: Wallpaper		Tile
+Drag the picture on a screen to place it.	Settings: Wallpaper		Drag the picture on a screen to place it.
+Folder: %folder%	Settings: Wallpaper		Folder: %folder%
+Settings	Settings: Wallpaper		Settings
+Select	Settings: Wallpaper		Select
+System	Settings: Wallpaper		System
+Current workspace	Settings: Wallpaper		Current workspace
+OK	Settings: Wallpaper		OK
+Yours	Settings: Wallpaper		Yours
+Select a screen to set its wallpaper.	Settings: Wallpaper		Select a screen to set its wallpaper.
+Could not open that folder.\n%error%	Settings: Wallpaper		Could not open that folder.\n%error%
+Fit	Settings: Wallpaper		Fit
+background wallpaper image color workspace folder screen monitor span solid	Settings: Wallpaper	Search words, separated by spaces. Keep the English words and add words in your language.	background wallpaper image color workspace folder screen monitor span solid
+Fit:	Settings: Wallpaper		Fit:
+Icon label outline	Settings: Wallpaper		Icon label outline
+Default	Settings: Wallpaper		Default
 Other folder…	Settings: Wallpaper		Other folder…
 All workspaces	Settings: Wallpaper		All workspaces
-None	Settings: Wallpaper		None
-Folder: %folder%	Settings: Wallpaper		Folder: %folder%
 Default folder	Settings: Wallpaper		Default folder
-Settings	Settings: Wallpaper		Settings
+Span	Settings: Wallpaper		Span

@@ -13,7 +13,7 @@ The R5Book (`docs/r5book/index.html`) shows each part with a picture, what it is
 | Library | Header | Source | What it is |
 |---|---|---|---|
 | `libr5icons.so` | `<R5Icons.h>` | `distro/icons` | Icons and icon buttons, line glyphs (`r5_glyph_draw()`) and level glyphs for signal and battery (`r5_level_glyph_draw()`). `docs/ICONS.md` |
-| `libr5ui.so` | `<R5UI.h>` | `distro/ui` | The screen picture, cards, the sidebar, the page heading, the administrator lock (`<AdminLock.h>`), the window effects (`<WindowEffects.h>`), the tilt level and axis bar (`<TiltLevel.h>`, `<AxisBar.h>`), and the card strip (`<CardStrip.h>`). It links `libr5icons.so` because a locked sidebar row draws `R5_ICON_LOCKED` |
+| `libr5ui.so` | `<R5UI.h>` | `distro/ui` | The screen picture, cards, the sidebar, the page heading, the administrator lock (`<AdminLock.h>`), the window effects (`<WindowEffects.h>`), the tilt level and axis bar (`<TiltLevel.h>`, `<AxisBar.h>`), the card strip (`<CardStrip.h>`), and the colour dots and colour picker (`<ColorDots.h>`, `<ColorPicker.h>`). It links `libr5icons.so` because a locked sidebar row draws `R5_ICON_LOCKED` |
 | `libr5wifi.so` | `<R5WiFi.h>` | `distro/wifi/lib` | The Wi-Fi panel (`WiFiView`), the connect window (`WiFiConnectWindow`), the Wi-Fi state machine (`WiFiController`), the network list, and the Wi-Fi glyphs. From air/OS, MIT. Regular image only. It links `libr5icons.so`, which draws the signal bars, and `libr5ui.so` for the password field and the glass. See "Wi-Fi Kit" below |
 | `libr5admin.so` | `<R5Admin.h>` | `distro/admin` | Admin requests: a request that changes the machine goes to a service's own port, where the kernel names the sender (uid, group, team). Login, bluetooth_server, `libr5ui.so`, `libr5bt.so`, Users and bluetooth_audio use it. Both images. See "Admin requests" below |
 | `libr5bt.so` | `<R5Bluetooth.h>` | `distro/bluetooth/lib` | The Bluetooth panel (`BluetoothView`), its controller (`BluetoothController`) and state. R5's own, MIT. In the regular and the minimum image (since 25 Nov 2026); it needs `libbluetooth.so` and `libmedia.so`, which both images then install. It links `libr5icons.so` (the Bluetooth glyph and the signal bars) and `libr5ui.so` (`BCard`). See "Bluetooth Kit" below |
@@ -245,6 +245,10 @@ public:
 	const char*	Caption() const;
 	void		SetEnabled(bool enabled);
 	bool		IsEnabled() const;
+
+	// Added 1 Dec 2026 (#4747, Wallpaper)
+	status_t	SetScreenBitmap(int32 id, const BBitmap* bitmap);	// NULL removes
+	BRect		ScreenContentFrame(int32 id) const;
 };
 
 }
@@ -258,7 +262,9 @@ One screen is centered and keeps its own shape. Its height is at most 60 percent
 
 Sizes follow `u = be_plain_font->Size() / 13`. The circle is `u*22`, and `u*26` when selected. The ring is `u*3` thick and sits `u*2` outside the frame. The name is `u*10`. The caption is `u*11`, `u*12` in from the left and `u*8` up from the bottom. The minimum size is `u*220` by `u*100`. The preferred height is 140 at a 12 point font.
 
-`Archive()` and `Instantiate()` keep the tiles, the selection, the caption, and whether it can be dragged. The archived class name is `BAppearanceKit::BScreenArrangement`.
+`SetScreenBitmap()` (added 1 Dec 2026, #4747) puts a picture inside the screen with that id: drawn over its desktop colour, scaled to the screen's glass with bilinear filtering, under the Deskbar strip and the number. The view keeps a copy; `NULL` removes it. The Wallpaper page shows each screen's wallpaper this way. `ScreenContentFrame()` is where that picture goes, in view coordinates, where the screen rests (also while it is dragged); it is not valid before the view drew the screen. The Wallpaper page uses it to drag a Manual picture. A tile with an empty `name` draws no name; the room under the screens stays.
+
+`Archive()` and `Instantiate()` keep the tiles, the selection, the caption, and whether it can be dragged; not the pictures. The archived class name is `BAppearanceKit::BScreenArrangement`.
 
 ```cpp
 #include <ScreenArrangement.h>
@@ -430,6 +436,7 @@ What was checked first (`AGENTS.md`, LibR5): libr5ui had no level or centred bar
 | `SetEndAction(title, message)`, `SetEndActionEnabled()`, `IsEndActionEnabled()` | Added 30 Nov 2026 (#4725). A dashed card after the last card: a plus in a ring and the title, in the dash of the Theme page's "Save as theme…" card. A click sends the message to the strip's target; it is never chosen. It also stands in an empty strip, instead of the empty card. Disabled: faded, no message. `NULL` title removes it |
 | `BCardStripItem::SetStatusColor(color)`, `ClearStatusColor()`, `GetStatusColor(&color)` | Added 30 Nov 2026 (#4725). A dot before the subtitle: ready, warning or error |
 | `BCardStripItem::SetLevels(levels, colors, count)`, `CountLevels()`, `LevelAt()`, `LevelColorAt()` | Added 30 Nov 2026 (#4725). Up to 16 bars along the bottom, one per value from 0 to 1, in its colour (a printer's ink) |
+| `IndexAt(where)` | Added 1 Dec 2026 (#4747). The card under a point, or -1 (no card, the end card, or a scroll arrow). For a context menu: the Wallpaper page's right click ("Set for all screens", "Set for screen N") |
 
 When one card has a dot or bars, every card of that strip takes the taller layout (picture with title on top, subtitle under it, bars at the bottom), so the cards stay even. A strip without them is unchanged. A mark such as "the default" is an overlay on the picture: `r5_icon_apply_overlay()` (`<R5Icons.h>`) before `SetPicture()`.
 
@@ -452,6 +459,39 @@ delete picture;
 ```
 
 What was checked first (`AGENTS.md`, LibR5): Haiku has no horizontal `BListView`; `BListView`, `BOutlineListView` and `BColumnListView` are vertical lists. In libr5ui, `BCard` and `BActionCard` are single cards, and a row of `BActionCard`s has no selection, no keys and no scrolling; `BSidebar` is a vertical list of categories. So the strip is new, in libr5ui, because the Game controllers page uses it and the Bluetooth and Sound pages can.
+
+## Color dots
+
+`BAppearanceKit::BColorDots` (`<ColorDots.h>`, added 1 Dec 2026, #4747) is a row of round colour dots of which one is chosen, a `BControl`. It is the accent control of the Theme page, moved here when the Wallpaper page (Solid color) became its second user; the Theme page looks as before. The caller hands in the colours with `SetColors(colors, count)` (copied). `Value()` is the index of the chosen dot, -1 for none. A click or the left and right arrow keys choose a dot and send the message once per change (with BControl's `"be:value"`, the index). `SelectColor(color)` chooses the dot of that colour without a message and returns its index, or -1. `CountColors()` and `ColorAt(index)` read the colours back.
+
+Each dot is 20 by 20, 8 apart, 4 in from the edge; the chosen dot has a ring of its own colour 4 outside it with 2 of panel colour between (the Theme page's `box-shadow: 0 0 0 2px card, 0 0 0 4px accent`). Keyboard focus draws a ring in `B_KEYBOARD_NAVIGATION_COLOR` round the chosen dot (or the first). A very light dot (each channel above 220 on average, white) gets a thin edge in the panel colour tinted `B_DARKEN_2_TINT`, so it shows on a light panel. Disabled dots are faded toward the panel by 60 percent. Sizes follow the plain font (`size / 12`); minimum, preferred and maximum size are the same: one row. `Archive()` keeps the colours (`"r5:color"`, `B_RGB_COLOR_TYPE`). Private data pointer, four reserved virtual functions, `_reserved[4]`.
+
+```cpp
+#include <ColorDots.h>
+
+static const rgb_color kColors[] = { {27, 27, 27, 255}, {51, 102, 152, 255} };
+BAppearanceKit::BColorDots* dots = new BAppearanceKit::BColorDots("dots",
+	new BMessage(kMsgColor));
+dots->SetColors(kColors, 2);
+dots->SelectColor(BScreen().DesktopColor());
+```
+
+What was checked first: Haiku's `BColorControl` is the 32 by 8 cell grid with sliders, not a row of choices; `BPrivate::BColorPreview` (libshared) shows one colour. The Theme page had the dots as a class of its own.
+
+## Color picker
+
+`BAppearanceKit::BColorPicker` (`<ColorPicker.h>`, added 1 Dec 2026, #4747) chooses a colour of one's own: a field of saturation (left to right) and brightness (top to bottom) for one hue, a hue bar beside it, a preview, and a Hex field (`#RRGGBB`). It is a `BControl`. A click or a drag in the field or the bar, or a Hex value with Enter, sends the message at once, as `BColorControl` does; there is no OK button (a Settings change is applied at once). `Value()` is the colour packed as `BColorControl` packs it (red in the high byte); `SetValue(rgb_color)` and `ValueAsColor()` use the colour itself. A grey keeps the hue the bar had, so the field does not jump to red. An invalid Hex text shows the chosen colour again.
+
+The field is 200 by 150, the bar 16 wide and 10 to its right, the preview 110 by 40 and 12 right of the bar, the Hex field under the preview; sizes follow the plain font (`size / 12`), and the control has one fixed size. The marks are a white ring with a black edge in the field and a white band with a black edge on the bar, so they show on every colour. Frames use the panel colour tinted `B_DARKEN_2_TINT`; keyboard focus strokes the field in `B_KEYBOARD_NAVIGATION_COLOR`. `SetEnabled(false)` greys the preview and the Hex field and ignores the mouse. Written for R5; no code of another picker was used (the Icon-O-Matic picker in Haiku has its own licence that is not MIT). Private data pointer, four reserved virtual functions, `_reserved[4]`. First user: "Custom color…" on the Wallpaper page of Settings, in a small window of its own.
+
+```cpp
+#include <ColorPicker.h>
+
+BAppearanceKit::BColorPicker* picker = new BAppearanceKit::BColorPicker(
+	"picker", new BMessage(kMsgCustomColor));
+picker->SetValue(BScreen().DesktopColor());
+// In MessageReceived: rgb_color color = picker->ValueAsColor();
+```
 
 ## Account picture
 

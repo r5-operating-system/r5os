@@ -49,6 +49,7 @@
 #include <TextView.h>
 #include <Window.h>
 
+#include <ColorDots.h>
 #include <R5Icons.h>
 #include <Themes.h>
 #include <WindowEffects.h>
@@ -458,162 +459,6 @@ SegmentedControl::KeyDown(const char* bytes, int32 numBytes)
 {
 	if (numBytes == 1 && bytes[0] == B_LEFT_ARROW) {
 		_Choose(Value() - 1);
-		return;
-	}
-	if (numBytes == 1 && bytes[0] == B_RIGHT_ARROW) {
-		_Choose(Value() + 1);
-		return;
-	}
-	BControl::KeyDown(bytes, numBytes);
-}
-
-
-// #pragma mark - AccentControl
-
-
-//! The accent swatches (20 px discs, 8 apart, a ring round the chosen one).
-class AccentControl : public BControl {
-public:
-								AccentControl(BMessage* message);
-
-			void				SetMode(int32 mode);
-
-	virtual	void				Draw(BRect updateRect);
-	virtual	void				MouseDown(BPoint where);
-	virtual	void				KeyDown(const char* bytes, int32 numBytes);
-	virtual	BSize				MinSize();
-	virtual	BSize				MaxSize();
-	virtual	BSize				PreferredSize();
-
-private:
-			BRect				_Swatch(int32 index) const;
-			void				_Choose(int32 index);
-
-			int32				fMode;
-};
-
-
-AccentControl::AccentControl(BMessage* message)
-	:
-	BControl("accent", NULL, message, B_WILL_DRAW | B_NAVIGABLE),
-	fMode(B_THEME_LIGHT)
-{
-	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-	SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
-	SetValue(-1);
-}
-
-
-void
-AccentControl::SetMode(int32 mode)
-{
-	if (fMode == mode)
-		return;
-	fMode = mode;
-	Invalidate();
-}
-
-
-BRect
-AccentControl::_Swatch(int32 index) const
-{
-	float side = px(20);
-	float x = px(4) + index * (side + px(8));
-	return BRect(x, px(4), x + side - 1, px(4) + side - 1);
-}
-
-
-BSize
-AccentControl::PreferredSize()
-{
-	BRect last = _Swatch(count_theme_accents() - 1);
-	return BSize(last.right + px(4), last.bottom + px(4));
-}
-
-
-BSize
-AccentControl::MinSize()
-{
-	return PreferredSize();
-}
-
-
-BSize
-AccentControl::MaxSize()
-{
-	return PreferredSize();
-}
-
-
-void
-AccentControl::Draw(BRect updateRect)
-{
-	SetDrawingMode(B_OP_ALPHA);
-	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
-	for (int32 i = 0; i < count_theme_accents(); i++) {
-		BRect swatch = _Swatch(i);
-		rgb_color color = theme_accent_at(i, fMode);
-		if (!IsEnabled())
-			color = blend(panel, color, 0.4f);
-		if (Value() == i) {
-			// box-shadow: 0 0 0 2px card, 0 0 0 4px accent
-			BRect ring(swatch);
-			ring.InsetBy(-px(4), -px(4));
-			SetHighColor(color);
-			FillEllipse(BRect(ring.left, ring.top, ring.right + 1,
-				ring.bottom + 1));
-			ring.InsetBy(px(2), px(2));
-			SetHighColor(panel);
-			FillEllipse(BRect(ring.left, ring.top, ring.right + 1,
-				ring.bottom + 1));
-		}
-		SetHighColor(color);
-		FillEllipse(BRect(swatch.left, swatch.top, swatch.right + 1,
-			swatch.bottom + 1));
-		if (IsFocus() && Window()->IsActive()
-			&& (Value() == i || (Value() < 0 && i == 0))) {
-			// the keyboard mark: a ring in the navigation colour
-			BRect ring(swatch);
-			ring.InsetBy(-px(4) - 1, -px(4) - 1);
-			SetHighColor(ui_color(B_KEYBOARD_NAVIGATION_COLOR));
-			StrokeEllipse(BRect(ring.left, ring.top, ring.right + 1,
-				ring.bottom + 1));
-		}
-	}
-}
-
-
-void
-AccentControl::_Choose(int32 index)
-{
-	if (index < 0 || index >= count_theme_accents() || index == Value())
-		return;
-	SetValue(index);
-	Invoke();
-}
-
-
-void
-AccentControl::MouseDown(BPoint where)
-{
-	if (!IsEnabled())
-		return;
-	for (int32 i = 0; i < count_theme_accents(); i++) {
-		BRect hit(_Swatch(i));
-		hit.InsetBy(-px(3), -px(3));
-		if (hit.Contains(where)) {
-			_Choose(i);
-			return;
-		}
-	}
-}
-
-
-void
-AccentControl::KeyDown(const char* bytes, int32 numBytes)
-{
-	if (numBytes == 1 && bytes[0] == B_LEFT_ARROW) {
-		_Choose(Value() <= 0 ? 0 : Value() - 1);
 		return;
 	}
 	if (numBytes == 1 && bytes[0] == B_RIGHT_ARROW) {
@@ -1487,7 +1332,7 @@ private:
 
 			ThemeCards*			fCards;
 			SegmentedControl*	fMode;
-			AccentControl*		fAccent;
+			BAppearanceKit::BColorDots*	fAccent;
 			PartsLabel*			fPartsLabel;
 			BBox*				fPartsBox;
 			BView*				fPartsGrid;
@@ -1608,7 +1453,10 @@ ThemePage::ThemePage(ThemeModule* module)
 	fMode->AddSegment(B_TRANSLATE("Dark"), R5_GLYPH_MOON);
 	BStringView* accentLabel = new BStringView("accent label",
 		B_TRANSLATE("Accent"));
-	fAccent = new AccentControl(new BMessage(kMsgAccent));
+	// The accent dots are BColorDots (libr5ui), shared with the Wallpaper
+	// page since 1 Dec 2026.
+	fAccent = new BAppearanceKit::BColorDots("accent",
+		new BMessage(kMsgAccent));
 
 	// Parts
 	fWindowsMenu = new BPopUpMenu("windows");
@@ -1995,7 +1843,10 @@ ThemePage::_Update()
 				accent = i;
 		}
 	}
-	fAccent->SetMode(fCurrent.mode);
+	std::vector<rgb_color> accents;
+	for (int32 i = 0; i < count_theme_accents(); i++)
+		accents.push_back(theme_accent_at(i, fCurrent.mode));
+	fAccent->SetColors(accents.data(), (int32)accents.size());
 	fAccent->SetValue(accent);
 	fAccent->SetEnabled(!classic);
 

@@ -67,6 +67,8 @@
 							items: [
 								["appearance-controls.html#BAccentButton", "BAccentButton"],
 								["appearance-controls.html#BAxisBar", "BAxisBar"],
+								["appearance-controls.html#BColorDots", "BColorDots"],
+								["appearance-controls.html#BColorPicker", "BColorPicker"],
 								["appearance-controls.html#BIconView", "BIconView"],
 								["appearance-controls.html#BPasswordControl", "BPasswordControl"],
 								["appearance-controls.html#BPasswordStrengthBar", "BPasswordStrengthBar"],
@@ -355,6 +357,8 @@
 		{ name: "BAxisBar", kind: "class", where: "Appearance: Controls", header: "<R5UI.h>", lib: "libr5ui.so", href: "appearance-controls.html#BAxisBar", desc: "Live bar for a game controller axis or trigger." },
 		{ name: "BCard", kind: "class", where: "Appearance: Cards", header: "<Card.h>", lib: "libr5ui.so", href: "appearance-cards.html#BCard", desc: "Framed card container for child views." },
 		{ name: "BCardStrip", kind: "class", where: "Appearance: Cards", header: "<CardStrip.h>", lib: "libr5ui.so", href: "appearance-cards.html#BCardStrip", desc: "Horizontal row of selectable picture cards." },
+		{ name: "BColorDots", kind: "class", where: "Appearance: Controls", header: "<ColorDots.h>", lib: "libr5ui.so", href: "appearance-controls.html#BColorDots", desc: "Row of round colour dots, one chosen." },
+		{ name: "BColorPicker", kind: "class", where: "Appearance: Controls", header: "<ColorPicker.h>", lib: "libr5ui.so", href: "appearance-controls.html#BColorPicker", desc: "Colour field, hue bar, preview and Hex." },
 		{ name: "BCardStripItem", kind: "class", where: "Appearance: Cards", header: "<CardStripItem.h>", lib: "libr5ui.so", href: "appearance-cards.html#BCardStripItem", desc: "One card item inside a BCardStrip." },
 		{ name: "BFormattingConventions::CoerceFormatForClock()", kind: "method", where: "Haiku kits", header: "<FormattingConventions.h>", lib: "libbe.so", href: "haiku-additions.html#BFormattingConventions", desc: "Adjusts a time pattern to 12- or 24-hour preference." },
 		{ name: "BGameController", kind: "class", where: "Game Kit", header: "<GameController.h>", lib: "libr5game.so", href: "game-kit.html#controller", desc: "Reads game controller buttons, axes, battery, and rumble." },

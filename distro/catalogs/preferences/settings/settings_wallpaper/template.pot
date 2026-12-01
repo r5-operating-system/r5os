@@ -2,56 +2,47 @@ msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-settings_wallpaper\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
 msgctxt "Settings: Wallpaper"
-msgid "Preview"
+msgid "One picture across all screens."
 msgstr ""
 
 msgctxt "Settings: Wallpaper"
-msgid "Select"
+msgid "Stretch"
 msgstr ""
 
 msgctxt "Settings: Wallpaper"
-msgid "Image:"
-msgstr ""
-
-msgctxt "Settings: Wallpaper"
-msgid "X:"
-msgstr ""
-
-msgctxt "Settings: Wallpaper"
-msgid "Current workspace"
-msgstr ""
-
-msgctxt "Settings: Wallpaper"
-msgid "OK"
-msgstr ""
-
-msgctxt "Settings: Wallpaper"
-msgid "Other…"
+msgid "Set for screen %number%"
 msgstr ""
 
 msgctxt "Settings: Wallpaper"
 msgid "Manual"
 msgstr ""
 
-#. Search words, separated by spaces. Keep the English words and add words in your language.
 msgctxt "Settings: Wallpaper"
-msgid "background wallpaper image color workspace folder"
+msgid "Set for all screens"
 msgstr ""
 
 msgctxt "Settings: Wallpaper"
-msgid "Scale to fit"
+msgid "Same picture on every screen"
 msgstr ""
 
 msgctxt "Settings: Wallpaper"
-msgid "Could not open that folder.\n%error%"
+msgid "Solid color"
 msgstr ""
 
 msgctxt "Settings: Wallpaper"
-msgid "Placement:"
+msgid "Screen %number% has its own picture."
 msgstr ""
 
 msgctxt "Settings: Wallpaper"
-msgid "Y:"
+msgid "Custom color"
+msgstr ""
+
+msgctxt "Settings: Wallpaper"
+msgid "Custom color…"
+msgstr ""
+
+msgctxt "Settings: Wallpaper"
+msgid "Fill"
 msgstr ""
 
 #. Fixed text (AGENTS.md): translate the meaning, keep it short
@@ -64,11 +55,68 @@ msgid "Center"
 msgstr ""
 
 msgctxt "Settings: Wallpaper"
+msgid "Browse…"
+msgstr ""
+
+msgctxt "Settings: Wallpaper"
 msgid "Wallpaper"
 msgstr ""
 
 msgctxt "Settings: Wallpaper"
-msgid "Default"
+msgid "Tile"
+msgstr ""
+
+msgctxt "Settings: Wallpaper"
+msgid "Drag the picture on a screen to place it."
+msgstr ""
+
+msgctxt "Settings: Wallpaper"
+msgid "Folder: %folder%"
+msgstr ""
+
+msgctxt "Settings: Wallpaper"
+msgid "Settings"
+msgstr ""
+
+msgctxt "Settings: Wallpaper"
+msgid "Select"
+msgstr ""
+
+msgctxt "Settings: Wallpaper"
+msgid "System"
+msgstr ""
+
+msgctxt "Settings: Wallpaper"
+msgid "Current workspace"
+msgstr ""
+
+msgctxt "Settings: Wallpaper"
+msgid "OK"
+msgstr ""
+
+msgctxt "Settings: Wallpaper"
+msgid "Yours"
+msgstr ""
+
+msgctxt "Settings: Wallpaper"
+msgid "Select a screen to set its wallpaper."
+msgstr ""
+
+msgctxt "Settings: Wallpaper"
+msgid "Could not open that folder.\n%error%"
+msgstr ""
+
+msgctxt "Settings: Wallpaper"
+msgid "Fit"
+msgstr ""
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+msgctxt "Settings: Wallpaper"
+msgid "background wallpaper image color workspace folder screen monitor span solid"
+msgstr ""
+
+msgctxt "Settings: Wallpaper"
+msgid "Fit:"
 msgstr ""
 
 msgctxt "Settings: Wallpaper"
@@ -76,7 +124,7 @@ msgid "Icon label outline"
 msgstr ""
 
 msgctxt "Settings: Wallpaper"
-msgid "Tile"
+msgid "Default"
 msgstr ""
 
 msgctxt "Settings: Wallpaper"
@@ -88,17 +136,9 @@ msgid "All workspaces"
 msgstr ""
 
 msgctxt "Settings: Wallpaper"
-msgid "None"
-msgstr ""
-
-msgctxt "Settings: Wallpaper"
-msgid "Folder: %folder%"
-msgstr ""
-
-msgctxt "Settings: Wallpaper"
 msgid "Default folder"
 msgstr ""
 
 msgctxt "Settings: Wallpaper"
-msgid "Settings"
+msgid "Span"
 msgstr ""

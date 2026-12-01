@@ -2015,20 +2015,25 @@ Desktop::ShowWindow(Window* window)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	// More than one screen (docs/DISPLAY-CORE.md): Tracker's desktop
-	// window goes over the main screen, wherever Tracker made it (it may
-	// have been made while the desktop was still hidden as one screen at
-	// (0, 0), QEMU 1 Dec 2026). Tracker follows with B_SCREEN_CHANGED.
+	// window starts at the top left of the desktop and covers every screen,
+	// so each screen shows a wallpaper (issue #4747), wherever Tracker made
+	// it (it may have been made while the desktop was still hidden as one
+	// screen at (0, 0), QEMU 1 Dec 2026). Tracker follows with
+	// B_SCREEN_CHANGED: it sizes the window and keeps its icons on the main
+	// screen.
 	if (window->Feel() == kDesktopWindowFeel && fShown
 		&& fVirtualScreen.CountScreens() > 1) {
 		BRect mainFrame;
+		BPoint desktopTop;
 		{
 			AutoReadLocker _(fScreenLock);
 			mainFrame = fVirtualScreen.R5MainFrame();
+			desktopTop = fVirtualScreen.Frame().LeftTop();
 		}
 		if (mainFrame.IsValid()
-			&& window->Frame().LeftTop() != mainFrame.LeftTop()) {
-			window->MoveBy((int32)(mainFrame.left - window->Frame().left),
-				(int32)(mainFrame.top - window->Frame().top));
+			&& window->Frame().LeftTop() != desktopTop) {
+			window->MoveBy((int32)(desktopTop.x - window->Frame().left),
+				(int32)(desktopTop.y - window->Frame().top));
 			window->SetScreen(_DetermineScreenFor(window->Frame()));
 			BMessage update(B_SCREEN_CHANGED);
 			update.AddInt64("when", real_time_clock_usecs());
@@ -2162,21 +2167,19 @@ Desktop::MoveWindowBy(Window* window, float x, float y, int32 workspace)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	// More than one screen (docs/DISPLAY-CORE.md): a desktop window stays
-	// over the main screen. Tracker may send a move it computed while the
-	// desktop was still hidden as one screen at (0, 0); it can arrive after
-	// the desktop was shown (QEMU, 1 Dec 2026), so app_server keeps the
-	// place itself.
+	// at the top left of the desktop, over every screen (issue #4747).
+	// Tracker may send a move it computed while the desktop was still hidden
+	// as one screen at (0, 0); it can arrive after the desktop was shown
+	// (QEMU, 1 Dec 2026), so app_server keeps the place itself.
 	if (window->Feel() == kDesktopWindowFeel && fShown
 		&& fVirtualScreen.CountScreens() > 1) {
-		BRect mainFrame;
+		BPoint desktopTop;
 		{
 			AutoReadLocker _(fScreenLock);
-			mainFrame = fVirtualScreen.R5MainFrame();
+			desktopTop = fVirtualScreen.Frame().LeftTop();
 		}
-		if (mainFrame.IsValid()) {
-			x = mainFrame.left - window->Frame().left;
-			y = mainFrame.top - window->Frame().top;
-		}
+		x = desktopTop.x - window->Frame().left;
+		y = desktopTop.y - window->Frame().top;
 	}
 // SPDX-SnippetEnd
 	if (x == 0 && y == 0)
@@ -3050,7 +3053,12 @@ Desktop::RedrawBackground()
 		while (view != NULL) {
 			if (view->IsDesktopBackground()) {
 				view->SetViewColor(fWorkspaces[fCurrentWorkspace].Color());
-				break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+				// Tracker has one such view per screen (issue #4747); each
+				// takes the colour. Haiku stopped at the first.
+// SPDX-SnippetEnd
 			}
 			view = view->NextSibling();
 		}

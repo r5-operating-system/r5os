@@ -61,6 +61,10 @@ FILES = (
     "Themes.cpp",
     "Themes.h",
     "R5ModernStyle.h",
+    "ColorDots.cpp",
+    "ColorDots.h",
+    "ColorPicker.cpp",
+    "ColorPicker.h",
 )
 
 
@@ -93,7 +97,8 @@ def apply_r5ui(haiku: pathlib.Path | None = None) -> None:
             "TextField.h", "Note.h",
             "R5IconView.h", "AccentButton.h", "AdminLock.h",
             "WindowEffects.h", "TiltLevel.h", "AxisBar.h",
-            "CardStripItem.h", "CardStrip.h", "Themes.h"):
+            "CardStripItem.h", "CardStrip.h", "Themes.h",
+            "ColorDots.h", "ColorPicker.h"):
         shutil.copy2(SRC / name, headers / name)
         print(f"copied {name} into the public headers")
 

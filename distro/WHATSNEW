@@ -1,3 +1,14 @@
+R5 2026.1-dev Build 10084 - A wallpaper on every screen
+
+Got a second monitor? Now it gets a wallpaper too. Previously only your main screen had a picture and the other one stayed a plain colour. Now every screen shows the same picture by default, just like you'd expect.
+
+Want something different on each one? Open Settings, Wallpaper, click a screen and pick a picture for it. Or right-click a picture and choose "Set for screen 2". And if you'd rather have one big picture across all your monitors, choose Span: the picture stretches over your whole desk and lines up from one screen to the next.
+
+The Wallpaper page got a fresh look while we were at it. Your pictures are now big thumbnails you can scroll through, there are Fill, Fit, Stretch, Tile and Center like you know them, and "Solid color" gives you a row of colours to pick from, or "Custom color…" for exactly the shade you want. Your desktop icons stay on your main screen.
+
+Good to know: multi-monitor works On Selected Hardware for now.
+
+
 R5 2026.1-dev Build 10083 - Multi-monitor
 
 Plug in a second monitor and your desktop just got bigger. Windows slide from screen to screen and the mouse goes where you point it.
