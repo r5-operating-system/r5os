@@ -24,7 +24,9 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <Region.h>
+#include <stdio.h>
 #include <string.h>
+#include <syslog.h>
 #ifndef HAIKU_TARGET_PLATFORM_LIBBE_TEST
 #	include "R5OutputHWInterface.h"
 #	include <r5_monitor_key.h>
@@ -574,6 +576,23 @@ VirtualScreen::_R5Layout()
 	fFrame = frame;
 	atomic_set(&fR5MainID,
 		fR5MainIndex == 0 ? 0 : fScreenList.ItemAt(fR5MainIndex)->screen->ID());
+
+#ifndef HAIKU_TARGET_PLATFORM_LIBBE_TEST
+	// One line per layout with more than one screen, for the logs.
+	if (count > 1) {
+		char line[256];
+		int length = snprintf(line, sizeof(line), "%dx%d, main %d",
+			(int)fFrame.IntegerWidth() + 1, (int)fFrame.IntegerHeight() + 1,
+			(int)fR5MainIndex);
+		for (int32 i = 0; i < count && length < (int)sizeof(line); i++) {
+			BRect f = fScreenList.ItemAt(i)->frame;
+			length += snprintf(line + length, sizeof(line) - length,
+				f.IsValid() ? ", %d at %d,%d" : ", %d off", (int)i,
+				(int)f.left, (int)f.top);
+		}
+		syslog(LOG_INFO, "app_server: multi_screen: placed %s\n", line);
+	}
+#endif
 }
 
 
@@ -591,8 +610,12 @@ VirtualScreen::GetScreenRegion(BRegion& region) const
 Screen*
 VirtualScreen::ScreenFor(BRect frame) const
 {
-	// The screen that holds most of the frame; the main screen otherwise.
-	Screen* best = ScreenAt(0);
+	// The screen that holds most of the frame; the main screen otherwise
+	// (the chosen one: a window that starts off-screen, as the Deskbar
+	// does, belongs there).
+	Screen* best = ScreenAt(fR5MainIndex);
+	if (best == NULL)
+		best = ScreenAt(0);
 	float bestArea = 0;
 	for (int32 i = 0; i < fScreenList.CountItems(); i++) {
 		screen_item* item = fScreenList.ItemAt(i);

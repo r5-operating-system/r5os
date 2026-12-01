@@ -20,10 +20,23 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE"
 D=myfs/home/config/settings/kernel/drivers
 
-# --multi-screen: the extended desktop (docs/DISPLAY-CORE.md, "Extended
-# desktop"): "multi_screen true" is added to the radeon_hd settings that
-# plant-m10-stick.sh just planted.
-if [ "${1:-}" = "--multi-screen" ]; then
+# Options:
+#   --multi-screen  "multi_screen true" is added to the radeon_hd settings
+#                   that plant-m10-stick.sh just planted (docs/DISPLAY-CORE.md,
+#                   "Extended desktop"); on by default since 1 Dec 2026.
+#   --default       the one-shot file says "off", so the start shows what the
+#                   defaults do (Display Core is on by default on a
+#                   release-supported GPU since 1 Dec 2026).
+MULTI=0
+ONCE=on
+for option in "$@"; do
+	case "$option" in
+		--multi-screen) MULTI=1 ;;
+		--default) ONCE=off ;;
+		*) echo "plant FAIL: unknown option $option" >&2; exit 1 ;;
+	esac
+done
+if [ $MULTI = 1 ]; then
 	"$BFS" --start-offset 6291456 "$IMG" > /dev/null 2>&1 <<EOT
 cp $D/radeon_hd :$STAGE/radeon_hd
 quit
@@ -50,7 +63,11 @@ fi
 # The three files exist before the start and are only written in place
 # (r5_display_core.cpp, report()): BFS loses a file created or removed just
 # before a forced power-off, but keeps synced writes into existing blocks.
-printf 'on%61s\n' '' > "$STAGE/radeon_hd_display_core_once"
+if [ $ONCE = on ]; then
+	printf 'on%61s\n' '' > "$STAGE/radeon_hd_display_core_once"
+else
+	printf 'off%60s\n' '' > "$STAGE/radeon_hd_display_core_once"
+fi
 printf '0%62s\n' '' > "$STAGE/radeon_hd_display_core_marker"
 python3 -c "import sys; sys.stdout.write(' ' * 262143 + chr(10))" \
 	> "$STAGE/radeon_hd_display_core_report"
@@ -69,7 +86,7 @@ cat $D/radeon_hd_display_core_marker
 quit
 EOT
 )
-if ! printf '%s\n' "$got" | grep -q "on \{20\}" \
+if ! printf '%s\n' "$got" | grep -q "$ONCE \{20\}" \
 	|| ! printf '%s\n' "$got" | grep -q "0 \{20\}"; then
 	echo "plant FAIL: the display core files are not in the image" >&2
 	exit 1

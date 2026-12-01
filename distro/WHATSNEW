@@ -1,3 +1,14 @@
+R5 2026.1-dev Build 10083 - Multi-monitor
+
+Plug in a second monitor and your desktop just got bigger. Windows slide from screen to screen and the mouse goes where you point it.
+
+Settings, Display shows all your monitors side by side. Drag them left, right, above or below to fit your desk. They snap into place. Want the Deskbar and your desktop icons to show up on a different monitor? Click "Make this my main screen" and they move over.
+
+And Screenshot knows about your screens as well. It takes it all as one big picture or only the screen you want.
+
+Multi-monitor works on selected hardware for now. We're working hard to bring more graphics hardware support.
+
+
 R5 2026.1-dev Build 10082 - About R5 in Settings
 
 About R5 now lives in Settings, right under the categories in the sidebar. Open it to see your R5 version, build and kernel at a glance, and jump straight to What's new, Credits, License info, or the R5 project on GitHub.

@@ -40,6 +40,7 @@
 #include "atom.h"
 
 #include <R5Display.h>
+#include <r5_gpu_checks.h>
 #include <R5DisplayAmd.h>
 #include <r5_display_outputs.h>
 
@@ -308,10 +309,14 @@ take_once_switch()
 static bool
 display_core_wanted()
 {
-	bool wanted = false;
+	// On by default on a release-supported GPU (owner, 1 Dec 2026, after
+	// the multi-monitor stick passed), as the GFX9 stages went default
+	// there; "display_core false" turns it off. Every other GPU stays
+	// opt-in. The crash marker still skips it once after a failed start.
+	bool wanted = gInfo->shared_info->r5_level == R5_GPU_LEVEL_RELEASE;
 	void* settings = load_driver_settings("radeon_hd");
 	if (settings != NULL) {
-		wanted = get_driver_boolean_parameter(settings, "display_core", false,
+		wanted = get_driver_boolean_parameter(settings, "display_core", wanted,
 			true);
 		sDebug = get_driver_boolean_parameter(settings, "display_core_debug",
 			false, true);

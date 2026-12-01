@@ -1025,6 +1025,19 @@ Desktop::Activate()
 // SPDX-SnippetEnd
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+		// More than one screen (docs/DISPLAY-CORE.md): while hidden the
+		// desktop was one screen at (0, 0), and Tracker and the Deskbar
+		// placed their windows on it (QEMU, 1 Dec 2026: with a screen left
+		// of the main screen they landed on that screen). That was the
+		// main screen: every window moves to its real place, and hears
+		// B_SCREEN_CHANGED with the frame of its screen.
+		if (fVirtualScreen.CountScreens() > 1)
+			_R5PlaceWindowsOnShow();
+// SPDX-SnippetEnd
+
 		fEventDispatcher.SetHWInterface(fVirtualScreen.HWInterface());
 
 		if (fCompositor != NULL && fCompositor->IsEnabled())
@@ -1943,6 +1956,35 @@ Desktop::ShowWindow(Window* window)
 
 	AutoWriteLocker locker(fWindowLock);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// More than one screen (docs/DISPLAY-CORE.md): Tracker's desktop
+	// window goes over the main screen, wherever Tracker made it (it may
+	// have been made while the desktop was still hidden as one screen at
+	// (0, 0), QEMU 1 Dec 2026). Tracker follows with B_SCREEN_CHANGED.
+	if (window->Feel() == kDesktopWindowFeel && fShown
+		&& fVirtualScreen.CountScreens() > 1) {
+		BRect mainFrame;
+		{
+			AutoReadLocker _(fScreenLock);
+			mainFrame = fVirtualScreen.R5MainFrame();
+		}
+		if (mainFrame.IsValid()
+			&& window->Frame().LeftTop() != mainFrame.LeftTop()) {
+			window->MoveBy((int32)(mainFrame.left - window->Frame().left),
+				(int32)(mainFrame.top - window->Frame().top));
+			window->SetScreen(_DetermineScreenFor(window->Frame()));
+			BMessage update(B_SCREEN_CHANGED);
+			update.AddInt64("when", real_time_clock_usecs());
+			update.AddRect("frame", mainFrame);
+			update.AddInt32("mode", window->Screen() != NULL
+				? window->Screen()->ColorSpace() : B_RGB32);
+			window->ServerWindow()->ScreenChanged(&update);
+		}
+	}
+// SPDX-SnippetEnd
+
 	window->SetHidden(false);
 	fFocusList.AddWindow(window);
 
@@ -2056,6 +2098,27 @@ Desktop::MinimizeWindow(Window* window, bool minimize)
 void
 Desktop::MoveWindowBy(Window* window, float x, float y, int32 workspace)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// More than one screen (docs/DISPLAY-CORE.md): a desktop window stays
+	// over the main screen. Tracker may send a move it computed while the
+	// desktop was still hidden as one screen at (0, 0); it can arrive after
+	// the desktop was shown (QEMU, 1 Dec 2026), so app_server keeps the
+	// place itself.
+	if (window->Feel() == kDesktopWindowFeel && fShown
+		&& fVirtualScreen.CountScreens() > 1) {
+		BRect mainFrame;
+		{
+			AutoReadLocker _(fScreenLock);
+			mainFrame = fVirtualScreen.R5MainFrame();
+		}
+		if (mainFrame.IsValid()) {
+			x = mainFrame.left - window->Frame().left;
+			y = mainFrame.top - window->Frame().top;
+		}
+	}
+// SPDX-SnippetEnd
 	if (x == 0 && y == 0)
 		return;
 
@@ -4871,6 +4934,54 @@ Desktop::_ActivateApp(team_id team)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+/*!	The desktop was hidden as one screen at (0, 0) (the first screen's size)
+	and is now shown over more than one screen. Windows made while it was
+	hidden were placed on that one screen, which is the main screen: they
+	move by the main screen's place on the desktop, get the screen they are
+	on now, and hear B_SCREEN_CHANGED with that screen's frame (Tracker then
+	puts its desktop window over the main screen, the Deskbar places itself
+	again). The caller holds fWindowLock for writing, not fScreenLock.
+*/
+void
+Desktop::_R5PlaceWindowsOnShow()
+{
+	BRect mainFrame;
+	{
+		AutoReadLocker _(fScreenLock);
+		mainFrame = fVirtualScreen.R5MainFrame();
+	}
+	if (!mainFrame.IsValid())
+		return;
+	int32 dx = (int32)mainFrame.left;
+	int32 dy = (int32)mainFrame.top;
+	for (Window* window = fAllWindows.FirstWindow(); window != NULL;
+			window = window->NextWindow(kAllWindowList)) {
+		if (dx != 0 || dy != 0)
+			window->MoveBy(dx, dy);
+		window->SetScreen(_DetermineScreenFor(window->Frame()));
+	}
+	syslog(LOG_INFO, "app_server: multi_screen: shown, windows moved by %d,%d"
+		" to the main screen\n", (int)dx, (int)dy);
+
+	for (Window* window = fAllWindows.FirstWindow(); window != NULL;
+			window = window->NextWindow(kAllWindowList)) {
+		const ::Screen* screen = window->Screen();
+		if (screen == NULL)
+			continue;
+		BRect frame = screen->Frame();
+		{
+			AutoReadLocker _(fScreenLock);
+			fVirtualScreen.ScreenFrameByID(screen->ID(), frame);
+		}
+		BMessage update(B_SCREEN_CHANGED);
+		update.AddInt64("when", real_time_clock_usecs());
+		update.AddRect("frame", frame);
+		update.AddInt32("mode", screen->ColorSpace());
+		window->ServerWindow()->ScreenChanged(&update);
+	}
+}
+
+
 /*!	Round 10 (docs/DISPLAY-CORE.md): a window that is on no screen any more,
 	because its monitor was unplugged, goes to the nearest screen that is
 	left, inside it where it fits (the idea of air/OS DisplayNearest()).

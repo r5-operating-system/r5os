@@ -88,6 +88,9 @@ public:
 			int32				R5ClientScreenID(int32 id) const;
 			int32				R5MainIndex() const
 									{ return fR5MainIndex; }
+			// The main screen's place on the desktop.
+			BRect				R5MainFrame() const
+									{ return ScreenFrameAt(fR5MainIndex); }
 // SPDX-SnippetEnd
 
 private:

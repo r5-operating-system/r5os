@@ -26,6 +26,16 @@ while ! hey Deskbar get Name of Window 0 > /dev/null 2>&1 && [ $n -lt 90 ]; do
 done
 sleep 15
 say shot base
+# Where the Deskbar and Tracker's windows (the desktop first) are.
+for i in 0 1; do
+	note "Deskbar window $i"
+	hey Deskbar get Frame of Window $i >> "$out/notes.txt" 2>&1
+done
+for i in 0 1 2; do
+	note "Tracker window $i"
+	hey Tracker get Title of Window $i >> "$out/notes.txt" 2>&1
+	hey Tracker get Frame of Window $i >> "$out/notes.txt" 2>&1
+done
 
 # A window that starts on the main screen and reaches onto the second.
 note "StyledEdit"

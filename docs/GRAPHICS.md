@@ -60,8 +60,8 @@ Licenses follow `docs/LICENSING.md`. Mesa and libglvnd are MIT. The Vulkan loade
 Either one can exist without the other. Test them separately, then connect them. A Vulkan swapchain that only copies back to a VESA framebuffer is still software presentation.
 
 **Display today** (`DISPLAY-CORE.md`):
-- AMD Display Core (opt-in, `display_core true`) sets the panel and HDMI up on the 5625U.
-- With `multi_screen true` app_server shows one desktop over both. Each screen has its own scanout buffer in VRAM, and app_server copies each screen's part into it by CPU.
+- AMD Display Core sets the panel and HDMI up on the 5625U: on by default on a release-supported GPU since 1 Dec 2026, opt-in elsewhere.
+- With Display Core on, app_server shows one desktop over both (`multi_screen`, on by default). Each screen has its own scanout buffer in VRAM, and app_server copies each screen's part into it by CPU.
 - Not yet: GPU composition per screen, vsync per screen, and seamless boot (tried 1 Dec 2026, froze the machine, removed).
 
 ## Reference machine

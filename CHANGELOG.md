@@ -9,6 +9,43 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-01 - Display: multi-monitor works on the 5625U; on by default
+
+- **Stick of 1 Dec, without seamless** (`generated/boot-5625u-55`). The owner: "everything really perfect now", except where the pointer started.
+  - **Placement:** HDMI was dropped at `-1651 -32`, over the panel. The layout snapped it left of the panel: `layout desktop 3840x1112, main 0, 0 at 1920,32, 1 at 0,0`.
+  - **Hot plug:**
+    - Unplugged at 10:05:30: `connector 1: unplugged`, `screen HDMI-A-1: off`, layout 1920x1080.
+    - Plugged in at 10:05:36: `plugged in`, the same layout as before, the same VRAM buffer `0xf4011c0000`.
+  - **Also worked:** the main screen choice, Screenshot, Revert, and windows across.
+- **Pointer at start:** it started on HDMI, not on the main screen.
+  - Cause: input_server scaled its position over the grown desktop.
+  - Fix (`InputServer.cpp`):
+    - a pointer not moved since start goes to the middle of the main screen;
+    - when a screen comes in, the pointer moves with the main screen;
+    - one screen with another mode keeps Haiku's rule;
+    - otherwise the pointer keeps its place.
+- **On by default** (owner):
+  - `multi_screen`: on unless `multi_screen false`.
+  - `display_core`: on by default on a release-supported GPU. The kernel now publishes the device table's `r5_level` in the shared info (`r5_level`, appended), so no device ID is in the accelerant. `display_core false` and `gpu false` turn it off, and the crash marker still skips it once after a failed start. Every other GPU stays opt-in.
+  - `plant-display-core-stick.sh --default` plants the one-shot file as "off", so a stick shows the defaults.
+- **Start with a screen on the left** (found in QEMU before the merge, not seen on the stick: there HDMI was dragged left during the session).
+  - With `multi_screen_place` already left of the main screen at start, the Deskbar and Tracker's desktop landed on the other screen.
+  - Cause, measured with `hey` and a new syslog line per layout:
+    - the signed-in desktop starts hidden as one screen at (0, 0), and Tracker and the Deskbar place their windows on it;
+    - showing it did not move them;
+    - Tracker's `CheckScreenIntersect()` and a `MoveTo()` Tracker computed while hidden, but which arrived after the show, put the desktop window back.
+  - Fixes:
+    - on show, every window moves by the main screen's place and gets `B_SCREEN_CHANGED` (`Desktop::_R5PlaceWindowsOnShow()`);
+    - app_server keeps a desktop-feel window over the main screen whatever move it is sent (`Desktop::MoveWindowBy()`, `ShowWindow()`);
+    - a window that starts off-screen goes to the chosen main screen (`VirtualScreen::ScreenFor()`);
+    - Tracker's desktop window takes the main screen's place (`DeskWindow.cpp`).
+  - Mistake: three tries (`Window.cpp`, Tracker's `Init()` twice) before the race was measured; each cost a build and a QEMU run.
+  - QEMU, test screen left of the main screen: the Deskbar at `2303..2559` and the desktop icons and wallpaper on the main screen.
+- **What's new:** Build 10083, "Multi-monitor", the owner's text.
+- **Not tested yet:**
+  - the pointer fix;
+  - a start with only the defaults (no one-shot file, no settings lines) on the 5625U.
+
 ## 2026-12-01 - Display: seamless boot froze the 5625U; removed
 
 - **Stick of 1 Dec**, with `display_core_seamless true` and `multi_screen true` (report in `generated/boot-5625u-54`):

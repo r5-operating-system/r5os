@@ -119,9 +119,14 @@ def main():
         with open(GUEST, newline="") as f:
             guest = f.read().replace("\r\n", "\n")
         files.update({
+            # R5_MS_EXTRA: more radeon_hd lines, "|" between them, for
+            # example "multi_screen_place R5-0000-1 -1280 0" (the test
+            # screen left of the main screen at start).
             "radeon_hd": (drivers + "/radeon_hd",
                           "multi_screen true\n"
-                          "multi_screen_test_output 1280x720\n"),
+                          "multi_screen_test_output 1280x720\n"
+                          + "".join(line + "\n" for line in os.environ.get(
+                              "R5_MS_EXTRA", "").split("|") if line)),
             "UserBootscript": (boot + "/UserBootscript",
                                "#!/bin/sh\n/bin/sh /boot/home/mstest"
                                " > /boot/home/mstest.txt 2>&1 &\n"),
@@ -145,7 +150,8 @@ def main():
         "-machine", "pc,accel=kvm", "-cpu", "host", "-m", "2048",
         "-smp", "2", "-display", "none",
         "-drive", "file=%s,format=raw,if=ide,index=0,media=disk" % image,
-        "-vga", "std", "-usb", "-device", "usb-tablet",
+        "-vga", "std", "-usb", "-device",
+        os.environ.get("R5_MS_POINTER", "usb-tablet"),
         "-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0",
         "-serial", "file:" + serial, "-qmp", "unix:%s,server,nowait"
         % qmp_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

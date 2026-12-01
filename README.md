@@ -26,7 +26,7 @@ pleasure to use, with plenty of personality of its own.
 - **One desktop, two screens.** Plug a monitor into HDMI and drag your
   windows across. Put it left, right, above or below, pick which screen
   gets the Deskbar, and screenshot one screen or all of them. On Selected
-  Hardware today, still behind a switch while we polish it.
+  Hardware today.
 - **Settings that don't send you on a treasure hunt.** Display,
   Appearance, Wi-Fi, Network, Bluetooth, Notifications, Game controllers
   and more, all in one window. Change it, see it, done.

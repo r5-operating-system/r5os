@@ -105,9 +105,9 @@ make -C distro/display/amd/host                    # in WSL
 
 **Not proven:** anything on the real 5625U. The box shows that Display Core can run on R5's layer and what it would write; the hardware has to show the picture.
 
-## In the radeon_hd accelerant (opt-in)
+## In the radeon_hd accelerant
 
-`radeon_hd` starts the AMD engine when the radeon_hd settings say `display_core true`. It is off by default; with it off nothing changes and the firmware scanout stays. `gpu false` turns it off too. The code is `r5_display_core.cpp`; `accelerant.cpp` calls it once, at the end of the primary accelerant's start.
+`radeon_hd` starts the AMD engine by default on a release-supported GPU (`r5_level` of its device-table row, published in the shared info), since 1 Dec 2026; elsewhere only when the radeon_hd settings say `display_core true`. `display_core false` turns it off, and `gpu false` turns it off too. With it off nothing changes and the firmware scanout stays. The code is `r5_display_core.cpp`; `accelerant.cpp` calls it once, at the end of the primary accelerant's start.
 
 **What it hands the engine:**
 - the accelerant's register access, clock and log;
@@ -176,7 +176,7 @@ The owner saw the picture on both. Still open:
 
 ## Extended desktop
 
-The panel and HDMI can form one desktop: windows move across, and the Display page in Settings shows both screens and arranges them. It is opt-in: `display_core true` and `multi_screen true` in the radeon_hd settings. Without `multi_screen`, both screens show the boot frame buffer (the mirror of stick 73).
+The panel and HDMI can form one desktop: windows move across, and the Display page in Settings shows both screens and arranges them. It needs Display Core (on by default on a release-supported GPU since 1 Dec 2026). `multi_screen` is on by default since the same day; with `multi_screen false` both screens show the boot frame buffer (the mirror of stick 73).
 
 **What comes from [r5-operating-system/r5os#4712](https://github.com/r5-operating-system/r5os/pull/4712)** (built on hand-written DCN code, now replaced). The layers above the accelerant are taken unchanged:
 - **app_server:** `HWInterface`, `AccelerantHWInterface`, `R5OutputHWInterface`, `ScreenManager`, `VirtualScreen`, `Desktop`, `ServerApp`, `CompositorVulkan`.

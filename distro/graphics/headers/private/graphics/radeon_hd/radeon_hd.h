@@ -321,6 +321,13 @@ struct radeon_shared_info {
 	uint64			dmub_window_bytes;
 	uint64			dmub_window_mc;
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	/* The R5 support level of this GPU's row in the device table
+	 * (r5_gpu_checks.h, R5_GPU_LEVEL_*), for the accelerant's defaults. */
+	uint32			r5_level;
+// SPDX-SnippetEnd
 };
 
 // SPDX-SnippetBegin

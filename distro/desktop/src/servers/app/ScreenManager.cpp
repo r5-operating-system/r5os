@@ -231,8 +231,8 @@ ScreenManager::_ScanDrivers()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	// More than one screen (docs/DISPLAY-CORE.md, step 4), off unless the
-	// radeon_hd settings say multi_screen true. The test output is a screen
+	// More than one screen (docs/DISPLAY-CORE.md, step 4), on unless the
+	// radeon_hd settings say multi_screen false. The test output is a screen
 	// in memory, for a run without a second monitor.
 	if (fScreenList.CountItems() > 0 && r5_multi_screen_enabled()) {
 		// Round 10: the GPU's further heads (r5_display_outputs.h), one

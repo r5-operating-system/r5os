@@ -312,9 +312,16 @@ BDeskWindow::Init(const BMessage*)
 	// Init() because it will add volume poses to this window and
 	// they will be clipped otherwise
 
-	BScreen screen(this);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// More than one screen (docs/DISPLAY-CORE.md): the desktop is on the
+	// main screen, which need not start at (0, 0). With one screen this is
+	// the same frame as BScreen(this) and (0, 0).
+	BScreen screen(B_MAIN_SCREEN_ID);
 	fOldFrame = screen.Frame();
-
+	MoveTo(fOldFrame.LeftTop());
+// SPDX-SnippetEnd
 	ResizeTo(fOldFrame.Width(), fOldFrame.Height());
 
 	InitKeyIndices();
@@ -325,6 +332,10 @@ BDeskWindow::Init(const BMessage*)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+	// The container window's Init() moves a window that does not overlap
+	// BScreen(this) to (85, 50) (CheckScreenIntersect()); before it is
+	// shown that is not the main screen on an extended desktop.
+	MoveTo(fOldFrame.LeftTop());
 
 	// PoseView() is null when the desktop directory did not open.
 	// BShelf then calls AddFilter on that null view.
@@ -574,6 +585,12 @@ BDeskWindow::ScreenChanged(BRect frame, color_space space)
 
 	SaveDesktopPoseLocations();
 	fOldFrame = frame;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// More than one screen: the main screen need not start at (0, 0).
+	MoveTo(frame.LeftTop());
+// SPDX-SnippetEnd
 	ResizeTo(frame.Width(), frame.Height());
 
 	if (fBackgroundImage != NULL)

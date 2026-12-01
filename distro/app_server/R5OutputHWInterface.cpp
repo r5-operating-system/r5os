@@ -60,13 +60,17 @@ r5_settings_line(const char* prefix, char* rest, size_t restSize)
 }
 
 
+/*!	On by default (owner, 1 Dec 2026, after the stick that passed):
+	without further screens (no Display Core, nothing plugged in) there is
+	one screen, as before. "multi_screen false" turns it off.
+*/
 bool
 r5_multi_screen_enabled()
 {
 	char value[32];
 	if (!r5_settings_line("multi_screen", value, sizeof(value)))
-		return false;
-	return strncmp(value, "true", 4) == 0;
+		return true;
+	return strncmp(value, "false", 5) != 0;
 }
 
 

@@ -80,6 +80,9 @@ static thread_id sEventLoopThread = -1;
 // may be more than one screen. A device with absolute coordinates (touch
 // screen, tablet) maps onto the main screen.
 static BRect sMainFrame(0, 0, 799, 599);
+// Where the pointer was put at start: while it is still there, it was not
+// moved, and a new screen layout puts it in the middle of the main screen.
+static BPoint sStartPosition(-1, -1);
 // SPDX-SnippetEnd
 // SPDX-SnippetEnd
 
@@ -274,6 +277,11 @@ InputServer::_InitKeyboardMouseStates()
 // SPDX-SnippetEnd
 	fMousePos = BPoint((int32)((fFrame.right + 1) / 2),
 		(int32)((fFrame.bottom + 1) / 2));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	sStartPosition = fMousePos;
+// SPDX-SnippetEnd
 
 	memset(&fKeyInfo, 0, sizeof(fKeyInfo));
 
@@ -680,13 +688,38 @@ InputServer::MessageReceived(BMessage* message)
 			BRect mainFrame = fScreen.Frame();
 			{
 				BAutolock _(sInputStateLocker);
+				BRect oldMain = sMainFrame;
 				if (mainFrame.IsValid() && mainFrame != BRect(0, 0, 0, 0))
 					sMainFrame = mainFrame;
-				if (frame == fFrame)
+				if (frame == fFrame && oldMain == sMainFrame)
 					break;
 
-				pos = BPoint(fMousePos.x * frame.Width() / fFrame.Width(),
-					fMousePos.y * frame.Height() / fFrame.Height());
+				// Where the pointer goes when the screens change (stick,
+				// 1 Dec 2026: with HDMI left of the panel the pointer
+				// started on HDMI, because the old proportional rule
+				// scaled it over the grown desktop).
+				bool wasOneScreen = fFrame == oldMain;
+				bool isOneScreen = frame == sMainFrame;
+				if (fMousePos == sStartPosition) {
+					// Not moved since start: the middle of the main screen.
+					pos = BPoint(
+						(int32)((sMainFrame.left + sMainFrame.right + 1) / 2),
+						(int32)((sMainFrame.top + sMainFrame.bottom + 1) / 2));
+					sStartPosition = pos;
+				} else if (wasOneScreen && isOneScreen) {
+					// One screen, another mode: as Haiku does it.
+					pos = BPoint(fMousePos.x * frame.Width() / fFrame.Width(),
+						fMousePos.y * frame.Height() / fFrame.Height());
+				} else if (wasOneScreen) {
+					// A screen came in: the pointer stays on the main
+					// screen, which may have moved on the desktop.
+					pos = fMousePos + (sMainFrame.LeftTop() - oldMain.LeftTop());
+				} else {
+					// Otherwise it keeps its place on the desktop.
+					pos = fMousePos;
+				}
+				pos.x = max_c(frame.left, min_c(frame.right, pos.x));
+				pos.y = max_c(frame.top, min_c(frame.bottom, pos.y));
 				fFrame = frame;
 			}
 // SPDX-SnippetEnd

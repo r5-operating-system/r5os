@@ -182,6 +182,19 @@ Window::Window(const BRect& frame, const char *name,
 			Screen()->GetMode(width, height, colorSpace, frequency);
 // TODO: MOVE THIS AWAY!!! ResizeBy contains calls to virtual methods!
 // Also, there is no TopView()!
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// More than one screen (docs/DISPLAY-CORE.md): the main
+			// screen's place, which is not (0, 0) when a screen is left
+			// of or above it. Tracker only resizes its desktop window.
+			BRect r5Main;
+			if (fDesktop != NULL)
+				r5Main = fDesktop->VirtualScreen().R5MainFrame();
+			if (r5Main.IsValid())
+				fFrame.OffsetTo(r5Main.LeftTop());
+			else
+// SPDX-SnippetEnd
 			fFrame.OffsetTo(B_ORIGIN);
 //			ResizeBy(width - frame.Width(), height - frame.Height(), NULL);
 		}
