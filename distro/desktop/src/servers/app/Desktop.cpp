@@ -117,9 +117,26 @@
 // Fast user switching: one desktop hands a uid 0 program to another
 // (Desktop::_AdoptApp()). Sent only by app_server's own desktop threads.
 static const int32 kMsgAdoptApp = 'r5ad';
-// Sent by AppServer when another desktop becomes shown, so uid 0 system
-// services (print_server, registrar, debug_server, ...) follow it.
+// Sent by AppServer when another desktop becomes shown, so the shared uid 0
+// UI system services follow it.
 static const int32 kMsgHandoffSystemApps = 'r5hs';
+
+
+// Shared uid 0 system services that open dialogs for whichever person is at
+// the keyboard (docs/MULTIUSER.md). Every other uid 0 program — including
+// Login, input_server, the uid 0 notification_server, headless daemons, and
+// any user-launched root program (sudo #68) — stays on the desktop it
+// attached to.
+static bool
+r5_is_shared_ui_service(const char* signature)
+{
+	if (signature == NULL)
+		return false;
+	return strcmp(signature, "application/x-vnd.Be-PSRV") == 0
+		|| strcmp(signature, "application/x-vnd.Haiku-debug_server") == 0
+		|| strcmp(signature, "application/x-vnd.Haiku-bluetooth_server") == 0
+		|| strcmp(signature, "application/x-vnd.Be-ROST") == 0;
+}
 // ServerApp::Quit() posts this to the port; the program's old ServerApp is
 // gone by then, so the relay drops it (ServerApp.cpp, kMsgAppQuit).
 static const uint32 kMsgOldAppQuit = 'appQ';
@@ -3618,11 +3635,8 @@ Desktop::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 					|| appTeamInfo.uid != 0) {
 					continue;
 				}
-				// Login owns the uid 0 sign-in / lock desktop and stays there.
-				if (strcmp(app->Signature(), "application/x-vnd.Haiku-Login")
-						== 0) {
+				if (!r5_is_shared_ui_service(app->Signature()))
 					continue;
-				}
 				AppOrigin* origin = _FindOrigin(app);
 				if (origin != NULL) {
 					origin->handOff = true;
