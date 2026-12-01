@@ -48,7 +48,7 @@ def fail(message: str) -> None:
 # builds without a local VirtualBox tree (1 Dec 2026: a cleanup removed
 # ~/r5os/third_party and every build stopped here). The additions archive is
 # R5's own GitHub Release asset; the source tarball comes from Oracle.
-ADDITIONS_ARCHIVE = "vbox_additions-7.2.22-1-x86_64.tar.xz"
+ADDITIONS_ARCHIVE = "vbox_additions-7.2.22-2-x86_64.tar.xz"
 SOURCE_TARBALL = "VirtualBox-7.2.22.tar.bz2"
 SOURCE_URL = "https://download.virtualbox.org/virtualbox/7.2.22/VirtualBox-7.2.22.tar.bz2"
 LOCAL_TREE = pathlib.Path("/home/nickr/r5os/third_party/VirtualBox-7.2.22")
@@ -104,6 +104,35 @@ def sha256(path: pathlib.Path) -> str:
     return digest.hexdigest()
 
 
+# Kernel modules must have Haiku's kernel add-on layout: Haiku's ELF loader
+# panics on a read-only LOAD segment or a GNU_RELRO header (1 Dec 2026, a
+# rebuild linked without -z noseparate-code -z norelro --no-rosegment).
+KERNEL_MODULES = ("vboxguest", "vboxdev", "vboxsf", "vboxvideo")
+PT_LOAD = 1
+PT_GNU_RELRO = 0x6474E552
+PF_X = 1
+PF_W = 2
+
+
+def check_kernel_layout(path: pathlib.Path) -> None:
+    data = path.read_bytes()
+    if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
+        fail(f"{path.name} is not a 64-bit little-endian ELF file")
+    phoff = int.from_bytes(data[0x20:0x28], "little")
+    phentsize = int.from_bytes(data[0x36:0x38], "little")
+    phnum = int.from_bytes(data[0x38:0x3A], "little")
+    for i in range(phnum):
+        entry = data[phoff + i * phentsize:phoff + (i + 1) * phentsize]
+        kind = int.from_bytes(entry[0:4], "little")
+        flags = int.from_bytes(entry[4:8], "little")
+        if kind == PT_GNU_RELRO:
+            fail(f"{path.name} has a GNU_RELRO header; the Haiku kernel cannot "
+                "load it (link with -z norelro)")
+        if kind == PT_LOAD and not flags & (PF_X | PF_W):
+            fail(f"{path.name} has a read-only LOAD segment; the Haiku kernel "
+                "cannot load it (link with -z noseparate-code --no-rosegment)")
+
+
 def stage_binaries() -> None:
     built = vbox_tree() / "out" / "haiku.amd64" / "release" / "bin" / "additions"
     if not built.is_dir():
@@ -116,6 +145,8 @@ def stage_binaries() -> None:
         size = src.stat().st_size
         if size < low or size > high:
             fail(f"{name} is {size} bytes, expected {low}..{high}")
+        if name in KERNEL_MODULES:
+            check_kernel_layout(src)
         dest = BIN / name
         shutil.copy2(src, dest)
         dest.chmod(0o755)
