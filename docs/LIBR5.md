@@ -427,8 +427,13 @@ What was checked first (`AGENTS.md`, LibR5): libr5ui had no level or centred bar
 | `PictureSize()` | The picture size of a card, in pixels |
 | `SetEmptyText(title, subtitle)`, `SetEmptyAction(label, message)` | The dashed card while the strip is empty; `NULL` as the label removes the button |
 | `BCardStripItem(title, subtitle, picture)`, `SetTitle()`, `SetSubtitle()`, `SetPicture()`, `Title()`, `Subtitle()`, `Picture()` | One card; a change redraws it in its strip |
+| `SetEndAction(title, message)`, `SetEndActionEnabled()`, `IsEndActionEnabled()` | Added 30 Nov 2026 (#4725). A dashed card after the last card: a plus in a ring and the title, in the dash of the Theme page's "Save as theme…" card. A click sends the message to the strip's target; it is never chosen. It also stands in an empty strip, instead of the empty card. Disabled: faded, no message. `NULL` title removes it |
+| `BCardStripItem::SetStatusColor(color)`, `ClearStatusColor()`, `GetStatusColor(&color)` | Added 30 Nov 2026 (#4725). A dot before the subtitle: ready, warning or error |
+| `BCardStripItem::SetLevels(levels, colors, count)`, `CountLevels()`, `LevelAt()`, `LevelColorAt()` | Added 30 Nov 2026 (#4725). Up to 16 bars along the bottom, one per value from 0 to 1, in its colour (a printer's ink) |
 
-`Archive()` keeps the items (`"r5:item"`, with the picture when `deep`), the selection, the message and the empty card; the button of the empty card is made again from `"r5:empty_label"` and `"r5:empty_msg"`. Both classes have a private data pointer, four reserved virtual functions and `_reserved[4]`. First user: Settings, Game controllers (one card per controller). Possible second users: the Bluetooth devices, the sound outputs.
+When one card has a dot or bars, every card of that strip takes the taller layout (picture with title on top, subtitle under it, bars at the bottom), so the cards stay even. A strip without them is unchanged. A mark such as "the default" is an overlay on the picture: `r5_icon_apply_overlay()` (`<R5Icons.h>`) before `SetPicture()`.
+
+`Archive()` keeps the items (`"r5:item"`, with the picture when `deep`, and `"r5:status"`, `"r5:level"`/`"r5:level_color"`), the selection, the message, the empty card and the end card (`"r5:end_title"`, `"r5:end_msg"`, `"r5:end_enabled"`); the button of the empty card is made again from `"r5:empty_label"` and `"r5:empty_msg"`. Both classes have a private data pointer, four reserved virtual functions and `_reserved[4]`. First user: Settings, Game controllers (one card per controller). Second: Settings, Printers (one card per printer, with HaikuDepot's blue star as an overlay on the default printer's picture, the state dot, the ink and the "Add a printer" end card). Possible second users: the Bluetooth devices, the sound outputs.
 
 ```cpp
 #include <CardStrip.h>
@@ -639,6 +644,10 @@ if (find_theme("R5 Modern", &theme) == B_OK) {
 ```
 
 Link `libr5ui.so`. `r5-effects-test theme list|get`, `theme <name> [light|dark]`, `theme mode light|dark` use these calls.
+
+## Icon overlays
+
+`libr5icons.so`, `<R5Icons.h>`, added 30 Nov 2026 (issue #4725): `status_t r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size, float fraction)` blends an HVIF overlay over the lower right of a `B_RGBA32` icon at `fraction` of its side, as the preferences wrench. `docs/ICONS.md`, "Overlays".
 
 ## Level glyphs
 
