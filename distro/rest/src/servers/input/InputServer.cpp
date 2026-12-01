@@ -691,7 +691,13 @@ InputServer::MessageReceived(BMessage* message)
 				BRect oldMain = sMainFrame;
 				if (mainFrame.IsValid() && mainFrame != BRect(0, 0, 0, 0))
 					sMainFrame = mainFrame;
-				if (frame == fFrame && oldMain == sMainFrame)
+				// Unchanged bounds still put a pointer that was not moved
+				// since start in the middle of the main screen again: the
+				// signed-in desktop is shown with the same bounds, and its
+				// cursor starts in the middle of the hidden desktop, which
+				// is not the main screen when a screen sits left of it.
+				if (frame == fFrame && oldMain == sMainFrame
+					&& fMousePos != sStartPosition)
 					break;
 
 				// Where the pointer goes when the screens change (stick,
