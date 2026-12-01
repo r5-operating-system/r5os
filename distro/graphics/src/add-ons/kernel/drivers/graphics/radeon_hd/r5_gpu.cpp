@@ -1998,6 +1998,13 @@ amd_dump(const char* why)
 }
 
 
+static void
+amd_irq_counts(uint32* msi, uint32* eop)
+{
+	r5_gfx9_ih_counts(msi, NULL, eop);
+}
+
+
 /* M10 hang policy. The mode-2 reset is r5_smu12.cpp, from the kernel. */
 static int
 amd_reset_mode2(void* info)
@@ -2277,7 +2284,8 @@ r5_gpu_backend_ops gR5GpuOps = {
 	amd_hang_release,
 	amd_drop_copies,
 	amd_file_vm_free,
-	amd_vram_alloc_raw
+	amd_vram_alloc_raw,
+	amd_irq_counts
 };
 
 

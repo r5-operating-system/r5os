@@ -66,6 +66,11 @@
 
 
 static const bigtime_t kFenceSlice = 100000;
+// Decision 14 (docs/APP-SERVER-COMPOSITOR.md): the kernel hang watchdog (10 s)
+// decides first so the GPU can reset and the compositor can restart once.
+// Issue #4768: wait at most kFenceSlice (100 ms) per frame and skip frames in
+// _PollPendingFence() (following Mutter's ClutterFrameClock) while keeping the
+// 15 s + 5 s fallback threshold intact.
 static const bigtime_t kFenceLimit = 15000000;
 // M11 review: after a fence timeout, the last wait before memory is freed
 static const uint64 kFenceGraceNs = 5000000000ULL;

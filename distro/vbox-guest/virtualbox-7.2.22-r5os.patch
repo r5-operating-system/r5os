@@ -13,7 +13,7 @@
 + R5OS_HAIKU_APP_SERVER ?= /system/servers/app_server
   #TODO: sort this out
 - TEMPLATE_VBoxR0Drv_LDFLAGS            = -shared $(VBOX_GCC_NO_UNDEFINED_R0) -dc -dy -lroot -rpath-link /boot/system/develop/lib/x86 --no-add-needed /boot/system/develop/lib/_KERNEL_ --no-add-needed /boot/system/develop/lib/haiku_version_glue.o
-+ TEMPLATE_VBoxR0Drv_LDFLAGS            = -shared $(VBOX_GCC_NO_UNDEFINED_R0) -dc -dy -L$(R5OS_HAIKU_DEVELOP_LIB) -lroot -rpath-link $(R5OS_HAIKU_DEVELOP_LIB) --no-add-needed $(R5OS_HAIKU_DEVELOP_LIB)/_KERNEL_ --no-add-needed $(R5OS_HAIKU_DEVELOP_LIB)/haiku_version_glue.o
++ TEMPLATE_VBoxR0Drv_LDFLAGS            = -shared -z noseparate-code -z norelro --no-rosegment -z max-page-size=0x1000 $(VBOX_GCC_NO_UNDEFINED_R0) -dc -dy -L$(R5OS_HAIKU_DEVELOP_LIB) -lroot -rpath-link $(R5OS_HAIKU_DEVELOP_LIB) --no-add-needed $(R5OS_HAIKU_DEVELOP_LIB)/_KERNEL_ --no-add-needed $(R5OS_HAIKU_DEVELOP_LIB)/haiku_version_glue.o
   TEMPLATE_VBoxR0Drv_CFLAGS             = -fno-PIC \
   	$(VBOX_GCC_WARN) -Wstrict-prototypes $(VBOX_GCC_Wno-pointer-sign) -Wno-sign-compare \
   	$(VBOX_GCC_fno-stack-protector) $(VBOX_GCC_R0_OPT) $(VBOX_GCC_R0_FP) -fno-strict-aliasing -fno-common -Werror-implicit-function-declaration

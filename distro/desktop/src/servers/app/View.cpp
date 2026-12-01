@@ -1344,7 +1344,24 @@ View::AddTokensForViewsInRegion(BPrivate::PortLink& link, BRegion& region,
 		localDirty.IntersectWith(&region);
 		if (localDirty.CountRects() > 0) {
 			link.Attach<int32>(fToken);
-			link.Attach<BRect>(localDirty.Frame());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The client turns this into view coordinates with its own
+			// window frame (BView::_Draw(), ConvertFromScreen()), which is
+			// in client coordinates: the main screen at (0, 0)
+			// (VirtualScreen::R5Origin()). An offscreen window keeps its
+			// own. QEMU, 1 Dec 2026: without this, with a screen left of
+			// the main screen, every view that only draws inside its update
+			// rect (menu bars, scroll bars, Tracker's icons) drew nothing.
+			BRect dirtyFrame = localDirty.Frame();
+			if (fWindow != NULL && !fWindow->IsOffscreenWindow()
+				&& fWindow->Desktop() != NULL) {
+				dirtyFrame = fWindow->Desktop()->VirtualScreen().R5ToClient(
+					dirtyFrame);
+			}
+			link.Attach<BRect>(dirtyFrame);
+// SPDX-SnippetEnd
 		}
 	}
 

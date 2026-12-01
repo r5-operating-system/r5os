@@ -102,8 +102,8 @@ elif grep -Eq '^gpu_hang_test[[:space:]]+1' "$settings"; then
 	boot=2
 elif grep -q '^gpu_opengl true' "$settings"; then
 	boot=1b
-elif ! grep -Ev '^(gpu_selftest true)?[[:space:]]*$' "$settings" | grep -q .; then
-	# Only gpu_selftest true: boot 1, every GPU switch at its default.
+elif ! grep -Ev '^(gpu_selftest true|gpu_debug true|multi_screen true|r5_round3_boot[[:space:]].*|multi_screen_place[[:space:]].*)?[[:space:]]*$' "$settings" | grep -q .; then
+	# Boot 1: every GPU switch at its default (optional debug/display-core lines).
 	boot=1
 else
 	echo "FAIL settings match no boot: $settings"
@@ -1000,6 +1000,22 @@ case $boot in
 	manual "desktop still running (move a window): ____"
 	;;
 esac
+fi
+
+# Issue #4768: pull any compositor/kernel fence stall lines into the boot
+# result folder so one stick boot captures the full decision-matrix evidence.
+if [ -f "$slog" ]; then
+	grep -E 'compose late |compose fence still busy|gpu compositor off:|sync list timeout' \
+		"$slog" > "$keep/fence-stall.txt" 2>/dev/null || true
+	if [ -s "$keep/fence-stall.txt" ]; then
+		stall_n=$(wc -l < "$keep/fence-stall.txt" | tr -d ' ')
+		emit "INFO fence stall lines: $stall_n (see fence-stall.txt)"
+		head -n 5 "$keep/fence-stall.txt" | while read -r line; do
+			emit "INFO stall: $line"
+		done
+	else
+		rm -f "$keep/fence-stall.txt"
+	fi
 fi
 
 # The shutdown of the boot before, measured by boot-next's heartbeat.

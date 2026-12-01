@@ -46,6 +46,11 @@
 
 #include <stdio.h>
 #include <strings.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <syslog.h>
+// SPDX-SnippetEnd
 
 #include "SystemKeymap.h"
 	// this is an automatically generated file
@@ -83,6 +88,13 @@ static BRect sMainFrame(0, 0, 799, 599);
 // Where the pointer was put at start: while it is still there, it was not
 // moved, and a new screen layout puts it in the middle of the main screen.
 static BPoint sStartPosition(-1, -1);
+// Every screen from the last IS_SCREEN_BOUNDS_UPDATED (#4760): where it is
+// on the desktop, in client coordinates, and app_server's id for it. A new
+// layout keeps the pointer on the screen it was on.
+static const int32 kMaxScreens = 16;
+static BRect sScreenFrames[kMaxScreens];
+static int32 sScreenIds[kMaxScreens];
+static int32 sScreenCount = 0;
 // SPDX-SnippetEnd
 // SPDX-SnippetEnd
 
@@ -281,6 +293,10 @@ InputServer::_InitKeyboardMouseStates()
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	sStartPosition = fMousePos;
+	syslog(LOG_INFO, "input_server: screen %d,%d %dx%d, pointer starts at"
+		" %d,%d\n", (int)fFrame.left, (int)fFrame.top,
+		(int)fFrame.IntegerWidth() + 1, (int)fFrame.IntegerHeight() + 1,
+		(int)fMousePos.x, (int)fMousePos.y);
 // SPDX-SnippetEnd
 
 	memset(&fKeyInfo, 0, sizeof(fKeyInfo));
@@ -684,49 +700,118 @@ InputServer::MessageReceived(BMessage* message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+			// The R5 app_server sends the main screen and every screen of
+			// the shown desktop (Desktop::_R5AddScreens()). This BScreen is
+			// not asked: it belongs to input_server's own desktop (uid 0),
+			// which is hidden after Sign in, one offscreen screen whose
+			// frame in client coordinates is the screen left of the main
+			// screen (QEMU, 1 Dec 2026: "main -1280,0 1280x800"). Another
+			// sender (Haiku's) means one screen: the main screen is all.
+			BRect mainFrame;
+			if (message->FindRect("be:main_bounds", &mainFrame) != B_OK
+				|| !mainFrame.IsValid())
+				mainFrame = frame;
+			BRect newFrames[kMaxScreens];
+			int32 newIds[kMaxScreens];
+			int32 newCount = 0;
+			for (int32 i = 0; newCount < kMaxScreens; i++) {
+				BRect screenFrame;
+				int32 id;
+				if (message->FindRect("be:screen_frame", i, &screenFrame) != B_OK
+					|| message->FindInt32("be:screen_id", i, &id) != B_OK)
+					break;
+				newFrames[newCount] = screenFrame;
+				newIds[newCount] = id;
+				newCount++;
+			}
+			if (newCount == 0) {
+				newFrames[0] = mainFrame;
+				newIds[0] = 0;
+				newCount = 1;
+			}
+
 			BPoint pos;
-			BRect mainFrame = fScreen.Frame();
 			{
 				BAutolock _(sInputStateLocker);
 				BRect oldMain = sMainFrame;
-				if (mainFrame.IsValid() && mainFrame != BRect(0, 0, 0, 0))
-					sMainFrame = mainFrame;
-				// Unchanged bounds still put a pointer that was not moved
-				// since start in the middle of the main screen again: the
-				// signed-in desktop is shown with the same bounds, and its
-				// cursor starts in the middle of the hidden desktop, which
-				// is not the main screen when a screen sits left of it.
-				if (frame == fFrame && oldMain == sMainFrame
-					&& fMousePos != sStartPosition)
+				sMainFrame = mainFrame;
+				bool sameScreens = newCount == sScreenCount;
+				for (int32 i = 0; sameScreens && i < newCount; i++) {
+					sameScreens = newIds[i] == sScreenIds[i]
+						&& newFrames[i] == sScreenFrames[i];
+				}
+				if (frame == fFrame && oldMain == sMainFrame && sameScreens
+					&& fMousePos != sStartPosition) {
+					syslog(LOG_INFO, "input_server: screen bounds unchanged,"
+						" pointer stays at %d,%d\n", (int)fMousePos.x,
+						(int)fMousePos.y);
 					break;
+				}
 
-				// Where the pointer goes when the screens change (stick,
-				// 1 Dec 2026: with HDMI left of the panel the pointer
-				// started on HDMI, because the old proportional rule
-				// scaled it over the grown desktop).
-				bool wasOneScreen = fFrame == oldMain;
-				bool isOneScreen = frame == sMainFrame;
+				// Where the pointer goes:
+				// - not moved since start: the middle of the main screen, as
+				//   mutter puts it on the primary monitor at start
+				//   (init_pointer_position(), src/backends/meta-backend.c);
+				// - on a screen that is still there: the same place on that
+				//   screen, scaled when its mode changed (Haiku scales over
+				//   its one screen); the main screen may move on the desktop
+				//   (a screen came in, another main screen was chosen) and
+				//   the pointer does not jump to another screen;
+				// - its screen is gone: the middle of the main screen.
+				// Otherwise (outside every screen) it keeps its place.
+				const char* rule = "kept";
+				int32 oldIndex = -1;
+				for (int32 i = 0; i < sScreenCount && oldIndex < 0; i++) {
+					if (sScreenFrames[i].Contains(fMousePos))
+						oldIndex = i;
+				}
+				int32 newIndex = -1;
+				for (int32 i = 0; oldIndex >= 0 && i < newCount; i++) {
+					if (newIds[i] == sScreenIds[oldIndex])
+						newIndex = i;
+				}
 				if (fMousePos == sStartPosition) {
-					// Not moved since start: the middle of the main screen.
 					pos = BPoint(
 						(int32)((sMainFrame.left + sMainFrame.right + 1) / 2),
 						(int32)((sMainFrame.top + sMainFrame.bottom + 1) / 2));
 					sStartPosition = pos;
-				} else if (wasOneScreen && isOneScreen) {
-					// One screen, another mode: as Haiku does it.
-					pos = BPoint(fMousePos.x * frame.Width() / fFrame.Width(),
-						fMousePos.y * frame.Height() / fFrame.Height());
-				} else if (wasOneScreen) {
-					// A screen came in: the pointer stays on the main
-					// screen, which may have moved on the desktop.
-					pos = fMousePos + (sMainFrame.LeftTop() - oldMain.LeftTop());
-				} else {
-					// Otherwise it keeps its place on the desktop.
+					rule = "not moved since start, middle of the main screen";
+				} else if (newIndex >= 0) {
+					BRect from = sScreenFrames[oldIndex];
+					BRect to = newFrames[newIndex];
+					float x = fMousePos.x - from.left;
+					float y = fMousePos.y - from.top;
+					if (from.Width() > 0)
+						x = x * to.Width() / from.Width();
+					if (from.Height() > 0)
+						y = y * to.Height() / from.Height();
+					pos = BPoint((int32)(to.left + x), (int32)(to.top + y));
+					rule = "same place on its screen";
+				} else if (oldIndex >= 0) {
+					pos = BPoint(
+						(int32)((sMainFrame.left + sMainFrame.right + 1) / 2),
+						(int32)((sMainFrame.top + sMainFrame.bottom + 1) / 2));
+					rule = "its screen is gone, middle of the main screen";
+				} else
 					pos = fMousePos;
-				}
 				pos.x = max_c(frame.left, min_c(frame.right, pos.x));
 				pos.y = max_c(frame.top, min_c(frame.bottom, pos.y));
+				syslog(LOG_INFO, "input_server: screen bounds %d,%d %dx%d,"
+					" main %d,%d %dx%d, %d screen(s), pointer %d,%d -> %d,%d"
+					" (%s)\n",
+					(int)frame.left, (int)frame.top,
+					(int)frame.IntegerWidth() + 1,
+					(int)frame.IntegerHeight() + 1, (int)sMainFrame.left,
+					(int)sMainFrame.top, (int)sMainFrame.IntegerWidth() + 1,
+					(int)sMainFrame.IntegerHeight() + 1, (int)newCount,
+					(int)fMousePos.x, (int)fMousePos.y, (int)pos.x, (int)pos.y,
+					rule);
 				fFrame = frame;
+				for (int32 i = 0; i < newCount; i++) {
+					sScreenFrames[i] = newFrames[i];
+					sScreenIds[i] = newIds[i];
+				}
+				sScreenCount = newCount;
 			}
 // SPDX-SnippetEnd
 
@@ -1205,8 +1290,23 @@ InputServer::HandleSetMousePosition(BMessage* message, BMessage* reply)
 	CALLED();
 
 	BPoint where;
-	if (message->FindPoint("where", &where) != B_OK)
+	if (message->FindPoint("where", &where) != B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+		syslog(LOG_INFO, "input_server: set mouse position without a"
+			" \"where\"\n");
+// SPDX-SnippetEnd
 		return B_BAD_VALUE;
+	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// Rare (set_mouse_position(), a new screen layout): one line each, in
+	// client coordinates (docs/DISPLAY-CORE.md).
+	syslog(LOG_INFO, "input_server: set mouse position %d,%d\n",
+		(int)where.x, (int)where.y);
+// SPDX-SnippetEnd
 
 	// create a new event for this and enqueue it to the event list just like any other
 
@@ -2207,9 +2307,12 @@ InputServer::_DispatchEvent(BMessage* event)
 
 			BAutolock _(sEventStateLocker);
 			if (fCursorBuffer != NULL) {
+				// Signed 16-bit halves (EventStream.cpp reads them back as
+				// int16): in client coordinates a screen left of or above
+				// the main screen is negative (docs/DISPLAY-CORE.md).
 				atomic_set((int32*)&fCursorBuffer->pos,
-					(uint32)mousePos.x << 16UL
-					| ((uint32)mousePos.y & 0xffff));
+					(int32)((uint32)(uint16)(int16)mousePos.x << 16UL
+					| (uint32)(uint16)(int16)mousePos.y));
 				if (atomic_or(&fCursorBuffer->read, 1) == 0)
 					release_sem(fCursorSem);
 			}

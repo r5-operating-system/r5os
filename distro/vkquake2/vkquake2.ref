@@ -2,4 +2,4 @@
 # SPDX-License-Identifier: MIT
 # The vkQuake2 fork commit R5's vkQuake2 package is built from (distro/vkquake2/build-vkquake2.sh).
 VKQUAKE2_URL=https://github.com/r5-operating-system/vkQuake2.git
-VKQUAKE2_COMMIT=dfdba02b19bc8748951e1e76b945603d63835736
+VKQUAKE2_COMMIT=8bf52e1fdae6a89bb74c7bf5912a22c4ce17b26d

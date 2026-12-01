@@ -122,6 +122,28 @@ InputServerStream::UpdateScreenBounds(BRect bounds)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+void
+EventStream::R5UpdateScreens(const BMessage& update)
+{
+	BRect bounds;
+	if (update.FindRect("screen_bounds", &bounds) == B_OK)
+		UpdateScreenBounds(bounds);
+}
+
+
+void
+InputServerStream::R5UpdateScreens(const BMessage& update)
+{
+	BMessage copy(update);
+	copy.what = IS_SCREEN_BOUNDS_UPDATED;
+	fInputServer.SendMessage(&copy);
+}
+// SPDX-SnippetEnd
+
+
 bool
 InputServerStream::GetNextEvent(BMessage** _event)
 {
@@ -205,8 +227,14 @@ InputServerStream::GetNextCursorPosition(BPoint &where, bigtime_t timeout)
 	uint32 pos = fCursorBuffer->pos;
 #endif
 
-	where.x = pos >> 16UL;
-	where.y = pos & 0xffff;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// Signed (InputServer::_DispatchEvent() writes int16 halves): in client
+	// coordinates a screen left of or above the main screen is negative.
+	where.x = (int16)(pos >> 16UL);
+	where.y = (int16)(pos & 0xffff);
+// SPDX-SnippetEnd
 
 	atomic_and(&fCursorBuffer->read, 0);
 		// this tells the input_server that we've read the

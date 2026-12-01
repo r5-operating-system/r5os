@@ -91,6 +91,25 @@ public:
 			// The main screen's place on the desktop.
 			BRect				R5MainFrame() const
 									{ return ScreenFrameAt(fR5MainIndex); }
+			// Client coordinates (owner, 1 Dec 2026): applications see the
+			// main screen at (0, 0), as on Windows and macOS; a screen left
+			// of or above it has negative coordinates. Inside app_server
+			// the desktop still starts at (0, 0), because it draws into one
+			// buffer from there. R5Origin() is the main screen's place in
+			// app_server's coordinates; every point and frame that crosses
+			// to or from a client is moved by it. It stays while the
+			// desktop is hidden, and is read without the screen lock.
+			BPoint				R5Origin() const;
+			BPoint				R5ToClient(BPoint point) const
+									{ return point - R5Origin(); }
+			BRect				R5ToClient(BRect frame) const
+									{ BPoint o = R5Origin();
+									  return frame.OffsetByCopy(-o.x, -o.y); }
+			BPoint				R5FromClient(BPoint point) const
+									{ return point + R5Origin(); }
+			BRect				R5FromClient(BRect frame) const
+									{ BPoint o = R5Origin();
+									  return frame.OffsetByCopy(o.x, o.y); }
 // SPDX-SnippetEnd
 
 private:
@@ -120,6 +139,8 @@ private:
 			int32				fR5MainIndex;
 			int32				fR5MainID;
 				// read without the screen lock (R5ClientScreenID())
+			int64				fR5Origin;
+				// x in the high, y in the low 32 bits (R5Origin())
 // SPDX-SnippetEnd
 };
 

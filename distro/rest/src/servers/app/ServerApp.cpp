@@ -640,6 +640,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			// abandoned stream will get noticed directly)
 			if (fDesktop->EventDispatcher().InitCheck() != B_OK)
 				fDesktop->EventDispatcher().SetTo(gInputManager->GetStream());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The desktop was laid out before input_server started: it gets
+			// all screens now, not only the main one (#4760).
+			fDesktop->R5SendScreensToInput();
+// SPDX-SnippetEnd
 			break;
 		}
 
@@ -1424,6 +1431,11 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			BPoint where;
 			int32 buttons;
 			fDesktop->GetLastMouseState(&where, &buttons);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			where = fDesktop->VirtualScreen().R5ToClient(where);
+// SPDX-SnippetEnd
 			fLink.StartMessage(B_OK);
 			fLink.Attach<BPoint>(where);
 			fLink.Attach<int32>(buttons);
@@ -3160,8 +3172,22 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 						// found it!
 						Window* window = serverWindow->Window();
 						const Screen* screen = NULL;
-						if (window != NULL)
-							screen = window->Screen();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+						// More than one screen (docs/DISPLAY-CORE.md): the
+						// screen with most of the window where it is now,
+						// also while it is hidden (a menu or a window that
+						// was moved before Show()); the main screen when it
+						// is on none. Window::Screen() is only updated for
+						// shown windows. BMenu, BToolTip and BWindow clamp
+						// to this screen.
+						if (window != NULL && !window->IsOffscreenWindow()
+							&& fDesktop->VirtualScreen().CountScreens() > 0) {
+							screen = fDesktop->VirtualScreen().ScreenFor(
+								window->Frame());
+						}
+// SPDX-SnippetEnd
 
 						if (screen == NULL) {
 							// The window hasn't been added to the desktop yet,
@@ -3364,6 +3390,14 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			status_t status = fDesktop->GetScreenFrame(workspace, id, frame);
 
 			fLink.StartMessage(status);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// Client coordinates: the main screen is (0, 0), a screen left
+			// of or above it is negative.
+			if (status == B_OK)
+				frame = fDesktop->VirtualScreen().R5ToClient(frame);
+// SPDX-SnippetEnd
 			if (status == B_OK)
 				fLink.Attach<BRect>(frame);
 
@@ -3691,6 +3725,12 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 
 			BRect bounds;
 			link.Read<BRect>(&bounds);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// The area is in client coordinates (main screen at (0, 0)).
+			bounds = fDesktop->VirtualScreen().R5FromClient(bounds);
+// SPDX-SnippetEnd
 
 			bool success = false;
 
@@ -4611,6 +4651,15 @@ ServerApp::_CreateWindow(int32 code, BPrivate::LinkReceiver& link,
 		} else
 			status = B_ERROR;
 	} else {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+		// Client coordinates (VirtualScreen::R5Origin()): the application
+		// gave a frame with the main screen at (0, 0). A new window opens
+		// where the application asks; Desktop::ShowWindow() moves one that
+		// is on no screen to the main screen.
+		frame = fDesktop->VirtualScreen().R5FromClient(frame);
+// SPDX-SnippetEnd
 		window = new (nothrow) ServerWindow(title, this, clientReplyPort,
 			looperPort, token);
 		STRACE(("\nServerApp %s: New Window %s (%g:%g, %g:%g)\n",
