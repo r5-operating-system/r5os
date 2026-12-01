@@ -583,7 +583,7 @@ PrintersPage::_ReadMyDefault()
 	fEffective = "";
 	BString mode = fChoice.GetString("mode", "");
 	BString wanted = mode == R5_PSRV_DEFAULT_LAST_USED
-		? fChoice.GetString("last used", "") : fFixed;
+		? BString(fChoice.GetString("last used", "")) : fFixed;
 	if (mode == R5_PSRV_DEFAULT_LAST_USED && wanted.Length() == 0)
 		wanted = fFixed;
 	if (mode.Length() > 0 && wanted.Length() > 0
