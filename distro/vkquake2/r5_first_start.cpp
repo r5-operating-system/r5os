@@ -33,6 +33,7 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -371,12 +372,22 @@ public:
 		fOwnCard->AddTag("Full game or demo");
 		fOwnCard->SetExplicitMinSize(BSize(440, B_SIZE_UNSET));
 
+		// BActionCard keeps room for an icon at the left: fill it with the
+		// Haiku package and folder icons, at the size the card draws them.
+		float cardIconSide = roundf(be_plain_font->Size() / 13.0f * 44.0f);
+		_SetCardIcon(fDownloadCard, "application/x-vnd.haiku-package",
+			cardIconSide);
+		_SetCardIcon(fOwnCard, "application/x-vnd.Be-directory", cardIconSide);
+
 		fStatusBar = new BStatusBar("progress", "Downloading demo...", "");
 		fStatusBar->SetMaxValue(100.0f);
 		fStatusBar->Hide();
 
 		fStatusView = new BStringView("status", "");
 		fStatusView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+		// An empty status line drew a gray band on the glass; it is shown
+		// only while it has text (_SetStatus()).
+		fStatusView->Hide();
 
 		fCancelButton = new BButton("cancel", "Cancel", new BMessage(kMsgCancel));
 
@@ -438,7 +449,7 @@ public:
 				const char* text = message->GetString("text", "");
 				fStatusBar->Reset(label, "");
 				fStatusBar->Update(pct);
-				fStatusView->SetText(text);
+				_SetStatus(text);
 				break;
 			}
 
@@ -453,7 +464,7 @@ public:
 					_FinishWithData(root, BString());
 				} else {
 					fStatusBar->Hide();
-					fStatusView->SetText(err);
+					_SetStatus(err);
 				}
 				break;
 			}
@@ -470,6 +481,26 @@ public:
 	}
 
 private:
+	static void _SetCardIcon(BAppearanceKit::BActionCard* card,
+		const char* mimeType, float side)
+	{
+		BBitmap* icon = r5_mime_icon_bitmap(mimeType, side);
+		if (icon != NULL) {
+			card->SetIcon(icon);
+			delete icon;
+		}
+	}
+
+	void _SetStatus(const char* text)
+	{
+		fStatusView->SetText(text);
+		bool empty = text == NULL || text[0] == '\0';
+		if (empty && !fStatusView->IsHidden())
+			fStatusView->Hide();
+		else if (!empty && fStatusView->IsHidden())
+			fStatusView->Show();
+	}
+
 	void _OpenFolderPicker()
 	{
 		if (fFilePanel == NULL) {
@@ -486,14 +517,14 @@ private:
 		if (!resolve_user_baseq2(folderPath, resolved)) {
 			BString msg("No pak0.pak found in ");
 			msg << folderPath << " (select baseq2 or its parent folder).";
-			fStatusView->SetText(msg.String());
+			_SetStatus(msg.String());
 			return;
 		}
 		BString root = get_settings_root();
 		BString cddir;
 		if (!setup_cddir_link(root, resolved, cddir)
 			|| !save_user_datadir(root, resolved)) {
-			fStatusView->SetText("Could not save folder setting.");
+			_SetStatus("Could not save folder setting.");
 			return;
 		}
 		_FinishWithData(root, cddir);
@@ -516,7 +547,7 @@ private:
 		fCancelButton->SetEnabled(false);
 		fStatusBar->Reset("Downloading demo...", "");
 		fStatusBar->Show();
-		fStatusView->SetText("Connecting to official Quake II demo mirror...");
+		_SetStatus("Connecting to official Quake II demo mirror...");
 
 		BMessenger* target = new BMessenger(this);
 		fWorkerThread = spawn_thread(_DownloadThread, "vkq2_download",
@@ -526,7 +557,7 @@ private:
 			fBusy = false;
 			fCancelButton->SetEnabled(true);
 			fStatusBar->Hide();
-			fStatusView->SetText("Could not start download thread.");
+			_SetStatus("Could not start download thread.");
 			return;
 		}
 		resume_thread(fWorkerThread);

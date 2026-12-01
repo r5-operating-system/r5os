@@ -9,6 +9,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-01 - vkQuake2: icons in the first-start cards, no empty gray band (1.5.10-2)
+
+- Problem: in vkQuake2's first-start window, the two choice cards had an empty space on the left, and an empty gray band sat above Cancel.
+- Cause:
+  - `BActionCard` keeps room for an icon, and the window set none.
+  - The empty status line (`BStringView`) was always in the layout, and drew a band on the glass.
+- Change (`distro/vkquake2/r5_first_start.cpp`):
+  - "Download the demo" shows Haiku's package icon (`application/x-vnd.haiku-package`) and "Use my own Quake II" shows the folder icon (`application/x-vnd.Be-directory`), through `r5_mime_icon_bitmap()` at the card's own size (`be_plain_font` size / 13 × 44).
+  - The status line is hidden until it has text (`_SetStatus()`).
+- Package `vkquake2-1.5.10-2` is published as Release asset `pkg-vkquake2-1.5.10-2` (sha256 `3d6cb4c0…` checked after download). `pin-mesa-packages.sh` replaces any older 1.5.10 revision.
+- Tested: `build-vkquake2.sh` exit 0, with no warning or error in the changed file. Not run in QEMU (the owner's choice): the next stick shows the window.
+- Not explained yet: vkQuake2 appeared twice in the Deskbar on the earlier screenshot. The code makes the game window only after the data is ready, so this needs a look on the stick.
+
 ## 2026-12-01 - vkQuake2 Vulkan demo for R5 (#4754)
 
 - **Change:** Added `vkQuake2` 1.5.10 as a playable Vulkan demo installed in Applications (`data/deskbar/menu/Applications/vkQuake2`), built from the R5 fork `https://github.com/r5-operating-system/vkQuake2` (branch `r5`, commit `dfdba02b19bc8748951e1e76b945603d63835736`, pinned in `distro/vkquake2/vkquake2.ref`) and packaged via `distro/vkquake2/build-vkquake2.sh` as `vkquake2-1.5.10-1-x86_64.hpkg` (pinned in `distro/packages/packages.sha256`, `scripts/pin-mesa-packages.sh`, and `distro/UserBuildConfig`). No vkQuake2 engine source lives in the R5OS repository.
