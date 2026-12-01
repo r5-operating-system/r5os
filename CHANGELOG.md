@@ -9,6 +9,33 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-01 - Display: the main screen is at (0, 0); menus stay on their screen; pointer starts on the main screen (#4760)
+
+- **Problem** (owner, stick 56, HDMI left of the panel; `generated/boot-5625u-56`):
+  - StyledEdit opened in the top left corner of the LEFT screen;
+  - every window menu and context menu (StyledEdit's File menu, Tracker's context menu) opened on the main screen instead of beside its window;
+  - the pointer started on the other screen (#4760).
+- **Cause:**
+  - The desktop's (0, 0) was the top left of the leftmost screen (`layout desktop 3840x1112, main 0, 0 at 1920,32, 1 at 0,0`), so a program that opens at a fixed place landed on the left screen.
+  - `BMenu::_CalcFrame()` kept a menu inside `BScreen(Window())`, the screen of the menu's own hidden window. app_server gave a hidden window no screen, so that was always the main screen.
+  - app_server started the cursor in the middle of the whole desktop, and the signed-in desktop kept the cursor of the hidden one.
+- **The owner's decisions (1 Dec):** the main screen is always at (0, 0), as on Windows and macOS, and a screen left of or above it is negative; a new window opens where the program asks, one on no screen goes to the main screen; menus stay on the screen of their window or of the click; the pointer starts in the middle of the main screen.
+- **Chosen path:** applications see the main screen at (0, 0); inside app_server the desktop still starts at (0, 0). app_server draws the whole desktop into one buffer, and Painter/AGG, the compositor and `R5OutputHWInterface` index it from (0, 0); negative coordinates there would mean changing all drawing. Instead every point and frame that crosses between app_server and a client is moved by the main screen's place (`VirtualScreen::R5Origin()`), in one place per message.
+- **Every place that assumed coordinates are not negative, and what changed:**
+  - app_server (`VirtualScreen`, `Desktop`, the compositor, `R5OutputHWInterface`): the buffer side stays non-negative, unchanged. New: `R5Origin()`, `R5ToClient()`, `R5FromClient()`; the origin is kept while a desktop is hidden.
+  - `ServerApp`: window creation frame, `AS_GET_CURSOR_POSITION`, `AS_GET_SCREEN_FRAME`, `AS_READ_BITMAP` area; `AS_GET_SCREEN_ID_FROM_WINDOW` now answers the screen with most of the window where it is now, also while hidden.
+  - `ServerWindow`: `AS_WINDOW_MOVE`, the creation and size-limit replies, `AS_GET_MOUSE`, `B_SCREEN_CHANGED`, the decorator settings' tab frame. `Window`: `B_WINDOW_MOVED` and the update origin.
+  - `EventDispatcher`: the pointer from input_server and from the cursor thread, `screen_where`, `_drop_point_`. `Desktop`: `get_window_info()`, the bounds sent to input_server.
+  - input_server and app_server: the shared cursor word held x and y as unsigned 16-bit values, so a place left of the main screen could not pass; now signed.
+  - When the origin moves, a shown window that did not move hears `B_WINDOW_MOVED`, a hidden one moves with the origin. On show the windows move by as much as the origin moved (before: by the main screen's place, also again after a hide).
+  - Tracker (`DeskWindow.cpp`), the Deskbar and the Display page (`BScreenArrangement`, `multi_screen_place`): no change needed. They use `BScreen` frames, the Display page stores places relative to the main screen; a stale comment on the Display page that said a place left of the main screen is not taken is corrected.
+  - libbe: `BMenu::_CalcFrame()` and the tool tip (`ToolTipManager.cpp`, now in `distro/desktop`) take the screen under where they open (`R5ScreenAt.h`, private); a submenu takes its menu's screen. No API or ABI change.
+- **New windows:** a normal or modal window on no screen moves to the main screen when it is shown (`Desktop::_R5PlaceOnMainScreen()`); windows that center themselves are not touched.
+- **Pointer (#4760):** app_server starts the cursor in the middle of the main screen; input_server already does (client coordinates).
+- **Test script:** `scripts/qemu-multiscreen.py` takes another guest script (`R5_MS_GUEST`), a time limit, and "key" and "click" requests from the guest; `scripts/multiscreen-origin-guest.sh` checks the four decisions with the test screen left of the main screen.
+- **Tested:** not built yet (see below).
+- **Limits:** `BDirectWindow` still gets its clipping in buffer pixels. A program that keeps its own copy of a screen frame from before a layout change sees the old numbers until `B_SCREEN_CHANGED`.
+
 ## 2026-12-01 - vkQuake2: icons in the first-start cards, no empty gray band (1.5.10-2)
 
 - Problem: in vkQuake2's first-start window, the two choice cards had an empty space on the left, and an empty gray band sat above Cancel.

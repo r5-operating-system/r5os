@@ -2207,9 +2207,12 @@ InputServer::_DispatchEvent(BMessage* event)
 
 			BAutolock _(sEventStateLocker);
 			if (fCursorBuffer != NULL) {
+				// Signed 16-bit halves (EventStream.cpp reads them back as
+				// int16): in client coordinates a screen left of or above
+				// the main screen is negative (docs/DISPLAY-CORE.md).
 				atomic_set((int32*)&fCursorBuffer->pos,
-					(uint32)mousePos.x << 16UL
-					| ((uint32)mousePos.y & 0xffff));
+					(int32)((uint32)(uint16)(int16)mousePos.x << 16UL
+					| (uint32)(uint16)(int16)mousePos.y));
 				if (atomic_or(&fCursorBuffer->read, 1) == 0)
 					release_sem(fCursorSem);
 			}

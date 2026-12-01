@@ -159,7 +159,8 @@ VirtualScreen::VirtualScreen()
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	fR5MainIndex(0),
-	fR5MainID(0)
+	fR5MainID(0),
+	fR5Origin(0)
 // SPDX-SnippetEnd
 {
 }
@@ -574,6 +575,12 @@ VirtualScreen::_R5Layout()
 	}
 	frame.OffsetBy(dx, dy);
 	fFrame = frame;
+	// Client coordinates: applications see the main screen at (0, 0).
+	BRect mainFrame = fScreenList.ItemAt(fR5MainIndex)->frame;
+	if (mainFrame.IsValid()) {
+		atomic_set64(&fR5Origin, (int64)((uint64)(uint32)(int32)mainFrame.left
+			<< 32 | (uint32)(int32)mainFrame.top));
+	}
 	atomic_set(&fR5MainID,
 		fR5MainIndex == 0 ? 0 : fScreenList.ItemAt(fR5MainIndex)->screen->ID());
 
@@ -590,7 +597,9 @@ VirtualScreen::_R5Layout()
 				f.IsValid() ? ", %d at %d,%d" : ", %d off", (int)i,
 				(int)f.left, (int)f.top);
 		}
-		syslog(LOG_INFO, "app_server: multi_screen: placed %s\n", line);
+		BPoint origin = R5Origin();
+		syslog(LOG_INFO, "app_server: multi_screen: placed %s, client origin"
+			" %d,%d\n", line, (int)origin.x, (int)origin.y);
 	}
 #endif
 }
@@ -629,6 +638,15 @@ VirtualScreen::ScreenFor(BRect frame) const
 		}
 	}
 	return best;
+}
+
+
+BPoint
+VirtualScreen::R5Origin() const
+{
+	int64 origin = atomic_get64((int64*)&fR5Origin);
+	return BPoint((int32)(uint32)((uint64)origin >> 32),
+		(int32)(uint32)origin);
 }
 // SPDX-SnippetEnd
 

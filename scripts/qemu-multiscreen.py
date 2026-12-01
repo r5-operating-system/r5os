@@ -15,6 +15,13 @@ with the test screen in memory:
   (r5-screen-*.ppm) copied out of the image afterwards;
 - "plain": no settings at all; one screendump of the desktop after 120 s.
 It copies the syslog and the guest's notes to OUT.
+
+R5_MS_GUEST names another guest script (for example
+scripts/multiscreen-origin-guest.sh). Besides "shot NAME" the guest can
+ask the host for input on the serial port: "key alt+esc" (QEMU key names,
+"+" between keys pressed together) and "click left" or "click right"
+(a button at the pointer's place; the guest moves the pointer itself).
+R5_MS_DEADLINE is the time limit in seconds (600).
 """
 import json
 import os
@@ -29,7 +36,8 @@ HAIKU = "/home/nickr/r5os/haiku"
 BFS = (HAIKU + "/generated.x86_64/objects/linux/x86_64/release/tools/"
        "bfs_shell/bfs_shell")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GUEST = os.path.join(ROOT, "scripts", "multiscreen-guest.sh")
+GUEST = os.environ.get("R5_MS_GUEST") or os.path.join(
+    ROOT, "scripts", "multiscreen-guest.sh")
 
 
 def bfs(image, commands):
@@ -64,7 +72,14 @@ class Qmp:
                 return reply
 
     def key(self, name):
-        self.call("send-key", keys=[{"type": "qcode", "data": name}])
+        self.call("send-key", keys=[{"type": "qcode", "data": part}
+                                    for part in name.split("+")])
+
+    def click(self, button):
+        for down in (True, False):
+            self.call("input-send-event", events=[{
+                "type": "btn", "data": {"down": down, "button": button}}])
+            time.sleep(0.15)
 
     def dump(self, path):
         self.call("screendump", filename=path)
@@ -172,7 +187,7 @@ def main():
             seen = 0
             started = False
             next_enter = start + 30
-            deadline = start + 600
+            deadline = start + int(os.environ.get("R5_MS_DEADLINE", "600"))
             while time.time() < deadline:
                 time.sleep(0.5)
                 try:
@@ -196,6 +211,10 @@ def main():
                         shot = qmp.dump(os.path.join(out, words[1] + ".ppm"))
                         if plain_picture(shot):
                             print("  %s: one colour" % words[1])
+                    elif words[0] == "key" and len(words) > 1:
+                        qmp.key(words[1])
+                    elif words[0] == "click" and len(words) > 1:
+                        qmp.click(words[1])
                     elif words[0] == "done":
                         done = True
                 if done:

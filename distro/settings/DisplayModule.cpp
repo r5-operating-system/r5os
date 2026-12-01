@@ -1564,9 +1564,9 @@ DisplayView::_Edited(bool workspaces)
 
 
 /*!	Round 10: a screen was dragged. The main screen stays at (0, 0); every
-	further screen is stored relative to it, right of or below it (the
-	main screen's frame buffer starts the desktop). A place left of or
-	above the main screen is not taken: the tiles go back.
+	further screen is stored relative to it, on any side (left of or above
+	it is negative, as BScreen::Frame() gives it since 1 Dec 2026). When
+	nothing could be stored the tiles go back.
 */
 void
 DisplayView::_Placed()
