@@ -230,7 +230,8 @@ M12_STRINGS = {
 M13_LINES = (
     ("app_server: lavapipe vector width 128", "lavapipe vector width %d (setting)",
      COMPOSITOR),
-    ("app_server: scanout through vulkan [0-9]", "scanout through vulkan %", COMPOSITOR),
+    ("app_server: scanout through vulkan [0-9]", "scanout through vulkan %",
+     COMPOSITOR_VULKAN),
     ("gpu draw pipeline cache [a-z]+", "gpu draw pipeline cache %s",
      "distro/app_server/skia/SkiaGpu.cpp"),
     ("page table pool full", "page table pool full used",
