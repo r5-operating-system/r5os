@@ -220,6 +220,7 @@ private:
 			void				_ExitVulkan();
 			bool				_WaitComposeSlot(uint32 slot,
 									const char** _failure = NULL);
+			bool				_PollPendingFence();
 			void				_DrainComposeSlots();
 	static	void				_DrainForRead(void* cookie);
 			WindowBuffer*		_AllocateBuffer(uint32 width, uint32 height,
@@ -338,6 +339,19 @@ private:
 			bool				fOnLavapipe;
 			bool				fDebug;
 			bool				fForceFail;
+			bool				fForceTimeout;
+			bool				fForceTimeoutActive;
+			// Issue #4768: pending compose fence polled across frames instead
+			// of blocking _ComposeLoop synchronously.
+			bool				fPendingFence;
+			bool				fPendingNeedPresent;
+			uint32				fPendingSlot;
+			bigtime_t			fPendingStart;
+			size_t				fPendingSignals;
+			int32				fPendingShares;
+			int32				fPendingSkipped;
+			const char*			fPendingSite;
+			BRegion				fPendingDamage;
 			// M11 step 3b, decision 4: gpu_compositor_scanout.
 			bool				fWantScanout;
 			bool				fScanoutLogged;
