@@ -6,6 +6,12 @@
  *		Axel Dörfler, axeld@pinc-software.de
  */
 
+/*
+ * R5OS modifications in this file are MIT, like the original work. They are
+ * wrapped in SPDX-Snippet markers. The copyright and license notice above still
+ * cover the original work.
+ */
+
 
 #include "EventDispatcher.h"
 
@@ -28,6 +34,11 @@
 #include <new>
 #include <stdio.h>
 #include <string.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <syslog.h>
+// SPDX-SnippetEnd
 
 
 //#define TRACE_EVENTS
@@ -80,6 +91,27 @@ static const float kMouseMovedImportance = 0.1f;
 static const float kMouseTransitImportance = 1.0f;
 static const float kStandardImportance = 0.9f;
 static const float kListenerImportance = 0.8f;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+// Client coordinates (VirtualScreen::R5Origin(), docs/DISPLAY-CORE.md):
+// input_server and the applications see the main screen at (0, 0); inside
+// app_server the desktop starts at (0, 0).
+static BPoint
+r5_to_client(Desktop* desktop, BPoint where)
+{
+	return desktop != NULL ? desktop->VirtualScreen().R5ToClient(where) : where;
+}
+
+
+static BPoint
+r5_from_client(Desktop* desktop, BPoint where)
+{
+	return desktop != NULL
+		? desktop->VirtualScreen().R5FromClient(where) : where;
+}
+// SPDX-SnippetEnd
 
 
 EventTarget::EventTarget()
@@ -564,7 +596,11 @@ EventDispatcher::_SendFakeMouseMoved(BMessage* message)
 		return;
 
 	BMessage moved(B_MOUSE_MOVED);
-	moved.AddPoint("screen_where", fLastCursorPosition);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	moved.AddPoint("screen_where", r5_to_client(fDesktop, fLastCursorPosition));
+// SPDX-SnippetEnd
 	moved.AddInt32("buttons", fLastButtons);
 
 	if (fDraggingMessage)
@@ -753,7 +789,12 @@ EventDispatcher::_DeliverDragMessage()
 		BMessage::Private(fDragMessage).SetWasDropped(true);
 		fDragMessage.RemoveName("_original_what");
 		fDragMessage.AddInt32("_original_what", fDragMessage.what);
-		fDragMessage.AddPoint("_drop_point_", fLastCursorPosition);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+		fDragMessage.AddPoint("_drop_point_",
+			r5_to_client(fDesktop, fLastCursorPosition));
+// SPDX-SnippetEnd
 		fDragMessage.AddPoint("_drop_offset_", fDragOffset);
 		fDragMessage.what = _MESSAGE_DROPPED_;
 
@@ -779,6 +820,28 @@ EventDispatcher::_EventLoop()
 	while (fStream->GetNextEvent(&event)) {
 		BAutolock _(this);
 		fLastUpdate = system_time();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+		// A pointer position from input_server is in client coordinates.
+		if (event->what == B_MOUSE_MOVED || event->what == B_MOUSE_DOWN
+			|| event->what == B_MOUSE_UP
+			|| event->what == B_MOUSE_WHEEL_CHANGED) {
+			BPoint clientWhere;
+			if (event->FindPoint("where", &clientWhere) == B_OK) {
+				BPoint where = r5_from_client(fDesktop, clientWhere);
+				event->ReplacePoint("where", where);
+				// A position set by a program or a new layout (rare): one
+				// line, client and app_server coordinates.
+				if (event->GetBool("be:set_mouse", false)) {
+					syslog(LOG_INFO, "app_server: set mouse position %d,%d"
+						" (client) at %d,%d\n", (int)clientWhere.x,
+						(int)clientWhere.y, (int)where.x, (int)where.y);
+				}
+			}
+		}
+// SPDX-SnippetEnd
 
 		EventTarget* current = NULL;
 		EventTarget* previous = NULL;
@@ -862,7 +925,12 @@ EventDispatcher::_EventLoop()
 				// The "where" field will be filled in by the receiver
 				// (it's supposed to be expressed in local window coordinates)
 				event->RemoveName("where");
-				event->AddPoint("screen_where", fLastCursorPosition);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+				event->AddPoint("screen_where",
+					r5_to_client(fDesktop, fLastCursorPosition));
+// SPDX-SnippetEnd
 
 				if (event->what == B_MOUSE_MOVED
 					&& fPreviousMouseTarget != NULL
@@ -1034,6 +1102,11 @@ EventDispatcher::_CursorLoop()
 
 		if (status == B_OK) {
 			mouseIdleSent = false;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			where = r5_from_client(fDesktop, where);
+// SPDX-SnippetEnd
 			BAutolock _(fCursorLock);
 
 			if (fHWInterface != NULL)

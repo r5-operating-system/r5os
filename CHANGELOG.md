@@ -9,6 +9,50 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-01 - Display: the main screen is at (0, 0) for applications; windows open on it; menus follow their screen (pointer start #4760 still open)
+
+- **Problem** (owner, stick 56, HDMI left of the panel; `generated/boot-5625u-56`):
+  - StyledEdit opened in the top left corner of the LEFT screen;
+  - every window menu and context menu (StyledEdit's File menu, Tracker's context menu) opened on the main screen instead of beside its window;
+  - the pointer started on the other screen (#4760).
+- **Cause:**
+  - The desktop's (0, 0) was the top left of the leftmost screen (`layout desktop 3840x1112, main 0, 0 at 1920,32, 1 at 0,0`), so a program that opens at a fixed place landed on the left screen.
+  - `BMenu::_CalcFrame()` kept a menu inside `BScreen(Window())`, the screen of the menu's own hidden window. app_server gave a hidden window no screen, so that was always the main screen.
+  - app_server started the cursor in the middle of the whole desktop, and the signed-in desktop kept the cursor of the hidden one.
+- **The owner's decisions (1 Dec):** the main screen is always at (0, 0), as on Windows and macOS, and a screen left of or above it is negative; a new window opens where the program asks, one on no screen goes to the main screen; menus stay on the screen of their window or of the click; the pointer starts in the middle of the main screen.
+- **Chosen path:** applications see the main screen at (0, 0); inside app_server the desktop still starts at (0, 0). app_server draws the whole desktop into one buffer, and Painter/AGG, the compositor and `R5OutputHWInterface` index it from (0, 0); negative coordinates there would mean changing all drawing. Instead every point and frame that crosses between app_server and a client is moved by the main screen's place (`VirtualScreen::R5Origin()`), in one place per message.
+- **Every place that assumed coordinates are not negative, and what changed:**
+  - app_server (`VirtualScreen`, `Desktop`, the compositor, `R5OutputHWInterface`): the buffer side stays non-negative, unchanged. New: `R5Origin()`, `R5ToClient()`, `R5FromClient()`; the origin is kept while a desktop is hidden.
+  - `ServerApp`: window creation frame, `AS_GET_CURSOR_POSITION`, `AS_GET_SCREEN_FRAME`, `AS_READ_BITMAP` area; `AS_GET_SCREEN_ID_FROM_WINDOW` now answers the screen with most of the window where it is now, also while hidden.
+  - `ServerWindow`: `AS_WINDOW_MOVE`, the creation and size-limit replies, `AS_GET_MOUSE`, `B_SCREEN_CHANGED`, the decorator settings' tab frame. `Window`: `B_WINDOW_MOVED` and the update origin.
+  - `EventDispatcher`: the pointer from input_server and from the cursor thread, `screen_where`, `_drop_point_`. `Desktop`: `get_window_info()`, the bounds sent to input_server.
+  - input_server and app_server: the shared cursor word held x and y as unsigned 16-bit values, so a place left of the main screen could not pass; now signed.
+  - When the origin moves, a shown window that did not move hears `B_WINDOW_MOVED`, a hidden one moves with the origin. On show the windows move by as much as the origin moved (before: by the main screen's place, also again after a hide).
+  - Tracker (`DeskWindow.cpp`), the Deskbar and the Display page (`BScreenArrangement`, `multi_screen_place`): no change needed. They use `BScreen` frames, the Display page stores places relative to the main screen; a stale comment on the Display page that said a place left of the main screen is not taken is corrected.
+  - libbe: `BMenu::_CalcFrame()` and the tool tip (`ToolTipManager.cpp`, now in `distro/desktop`) take the screen under where they open (`R5ScreenAt.h`, private); a submenu takes its menu's screen. No API or ABI change.
+- **New windows:** a normal or modal window on no screen moves to the main screen when it is shown (`Desktop::_R5PlaceOnMainScreen()`); windows that center themselves are not touched.
+- **Pointer (#4760), still open:** app_server now starts the cursor in the middle of the main screen. In QEMU input_server then moves it to the left screen, so the pointer still starts there; the owner chose not to fix that in this change. Measurement lines stay in (one syslog line per rare event): `input_server: screen … pointer starts at`, `input_server: screen bounds …, main …, pointer A -> B`, `input_server: set mouse position`, `app_server: set mouse position X,Y (client) at X,Y`, `app_server: shown, pointer at`. What they show:
+  - `app_server: shown, pointer at 1920,400 (client 640,400)`: right, the middle of the main screen;
+  - `input_server: screen bounds -1280,0 2560x800, main -1280,0 1280x800, pointer 640,400 -> -640,400`: input_server reads the main screen as the LEFT one and puts the pointer in its middle;
+  - likely cause, not proven: input_server asks the login desktop, which is hidden after sign-in; a hidden desktop answers `BScreen::Frame()` from the screen configuration that `VirtualScreen::AddScreen()` recorded before the left screen moved the main one.
+  - `input_server: set mouse position without a "where"` once at start, from an unknown sender.
+- **Test script:** `scripts/qemu-multiscreen.py` takes another guest script (`R5_MS_GUEST`), a time limit, and "key" and "click" requests from the guest; `scripts/multiscreen-origin-guest.sh` checks the four decisions with the test screen left of the main screen.
+- **Where the rules come from** (owner: copy proven behavior): a table in `docs/DISPLAY-CORE.md` names, per rule, which system does it that way (Windows, macOS, GNOME, GTK, Qt) and where it is documented. Every link was checked by search on 1 Dec, except `QMenu::popup` and the submenu row, marked "(not checked)". The Apple `NSWindow` reference page was not found; the table cites Apple's archived window guide instead. No Linux code was copied.
+- **Desk review** of the whole diff against the list above: every message that carries a screen point or frame between app_server and a client is moved once, in one direction; pointer events injected inside app_server (fake moves, idle) carry no position; offscreen windows are left alone.
+- **Tested:**
+  - Build: `scripts/build-locked.sh`, exit 0, six times, including once after merging `main` (the second after the VirtualBox modules were relinked; the third with the measurement lines). The first build after the VirtualBox rebuild panicked in QEMU at `vboxvideo` (modules linked with RELRO); not this change, fixed by relinking them.
+  - QEMU, test screen 1280x720 LEFT of the main screen (1280x800), `generated/ms-origin-run-3` (also `generated/ms-origin-qemu-1dec/` in the main checkout), no panic:
+    - layout `main 0, 0 at 1280,0, 1 at 0,0, client origin 1280,0`;
+    - the Deskbar at client `1023,0 – 1279,165`, the top right of the main screen; Tracker's desktop window at `0,0 – 1279,799`;
+    - StyledEdit opens at `7,26`, a Tracker window at `84,48`: on the main screen;
+    - windows set to `-1000,150` and `-1200,100` show on the left screen at the right place (pixels of the test screen);
+    - a window moved to `-5000,-3000` while hidden is at `0,0` of the main screen when shown (`window "Untitled 1" … moved to the main screen`).
+  - **Mistake, found by comparing with `main` (owner's check), and fixed:** app_server sent each view's update rect (`View::AddTokensForViewsInRegion()`) in its own screen coordinates; the client turns it into view coordinates with its client frame (`BView::_Draw()`). With a screen left of the main screen, every view that only draws inside its update rect drew nothing: the menu bars, scroll bars, Tracker's icons and rows, the desktop icons, the Deskbar's R5 button and app list; newly exposed parts stayed black. The same image on `main` (`ms-base-main`) and this branch with the test screen on the right (client origin (0, 0), `ms-origin-right`) drew everything, which pinned it to the coordinate shift. The update rect is now in client coordinates. This message was missing from the list of places above.
+  - After that fix (`ms-origin-run-5`, screen left, build after merging `main`): everything draws; StyledEdit's File menu, opened with Command+Escape, opens under its window on the main screen and, with the window on the left screen, on the left screen; the other checks as above.
+  - Not shown in QEMU: Tracker's context menu on either screen. The test's tablet tap landed on the left screen: input_server maps absolute devices onto the main screen it reads, which is the left one (#4760, below). So a touch screen or tablet would land on the wrong screen too when a screen is placed left of the main screen at start.
+  - The test script first moved the pointer with `hey input_server 'Ismp'`, which never reached input_server; it now uses Command+Escape, the USB tablet and a second, relative USB mouse.
+- **Limits:** `BDirectWindow` still gets its clipping in buffer pixels. A program that keeps its own copy of a screen frame from before a layout change sees the old numbers until `B_SCREEN_CHANGED`.
+
 ## 2026-12-01 - Graphics: non-freezing compositor fence recovery, retire-thread race fix, and stall logging (#4768)
 
 - Problem: on stick 56 (5625U, RADV, Display Core on), `app_server`'s compositor fence stopped signaling while vkQuake2 ran. The compose thread blocked synchronously for 15 s + 5 s (`kFenceLimit` + `kFenceGraceNs`), freezing the whole desktop and starving vkQuake2 of swapchain releases until it timed out after 4.29 s. The GFX9 ring itself was not hung (Skia kept freeing GPU buffers during the stall and vkQuake2 ran again on RADV at 386–406 s with no reset), so the 10 s hang watchdog never fired, and `gpu_sync_wait_list()` logged nothing on timeout.

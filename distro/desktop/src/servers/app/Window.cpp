@@ -471,7 +471,14 @@ Window::MoveBy(int32 x, int32 y, bool moveStack)
 	// dispatch a message to the client informing about the changed size
 	BMessage msg(B_WINDOW_MOVED);
 	msg.AddInt64("when", system_time());
-	msg.AddPoint("where", fFrame.LeftTop());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// Client coordinates: the main screen is (0, 0) for the application
+	// (VirtualScreen::R5Origin()).
+	msg.AddPoint("where", IsOffscreenWindow() ? fFrame.LeftTop()
+		: fDesktop->VirtualScreen().R5ToClient(fFrame.LeftTop()));
+// SPDX-SnippetEnd
 	fWindow->SendMessageToClient(&msg);
 }
 
@@ -2270,7 +2277,12 @@ Window::BeginUpdate(BPrivate::PortLink& link)
 	link.StartMessage(B_OK);
 	// append the current window geometry to the
 	// message, the client will need it
-	link.Attach<BPoint>(fFrame.LeftTop());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	link.Attach<BPoint>(IsOffscreenWindow() ? fFrame.LeftTop()
+		: fDesktop->VirtualScreen().R5ToClient(fFrame.LeftTop()));
+// SPDX-SnippetEnd
 	link.Attach<float>(fFrame.Width());
 	link.Attach<float>(fFrame.Height());
 	// find and attach all views that intersect with

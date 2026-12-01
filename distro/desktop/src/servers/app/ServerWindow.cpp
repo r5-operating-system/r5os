@@ -181,6 +181,19 @@ remove_view_tokens(BPrivate::BTokenSpace& tokens, View* view)
 			child = child->NextSibling())
 		remove_view_tokens(tokens, child);
 }
+
+
+/*!	The window's frame as its application sees it: the main screen is at
+	(0, 0) (VirtualScreen::R5Origin()). An offscreen window (a bitmap that
+	accepts views) keeps its own frame.
+*/
+static BRect
+r5_client_frame(Desktop* desktop, Window* window)
+{
+	if (window->IsOffscreenWindow())
+		return window->Frame();
+	return desktop->VirtualScreen().R5ToClient(window->Frame());
+}
 // SPDX-SnippetEnd
 
 
@@ -964,6 +977,18 @@ ServerWindow::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				// pragmatically set window positions
 				fLink.StartMessage(B_BUSY);
 			} else {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+				// Client coordinates (VirtualScreen::R5Origin()): the main
+				// screen is (0, 0) for the application.
+				if (!fWindow->IsOffscreenWindow()) {
+					BPoint to = fDesktop->VirtualScreen().R5FromClient(
+						BPoint(xMoveTo, yMoveTo));
+					xMoveTo = to.x;
+					yMoveTo = to.y;
+				}
+// SPDX-SnippetEnd
 				fDesktop->MoveWindowBy(fWindow.Get(),
 					xMoveTo - fWindow->Frame().left,
 					yMoveTo - fWindow->Frame().top);
@@ -1006,7 +1031,11 @@ ServerWindow::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				&minHeight, &maxHeight);
 
 			fLink.StartMessage(B_OK);
-			fLink.Attach<BRect>(fWindow->Frame());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			fLink.Attach<BRect>(r5_client_frame(fDesktop, fWindow.Get()));
+// SPDX-SnippetEnd
 			fLink.Attach<float>((float)minWidth);
 			fLink.Attach<float>((float)maxWidth);
 			fLink.Attach<float>((float)minHeight);
@@ -1047,6 +1076,17 @@ ServerWindow::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 
 			BMessage settings;
 			if (fWindow->GetDecoratorSettings(&settings)) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+				// The tab frame is on the screen: in client coordinates.
+				BRect tabFrame;
+				if (!fWindow->IsOffscreenWindow()
+					&& settings.FindRect("tab frame", &tabFrame) == B_OK) {
+					settings.ReplaceRect("tab frame",
+						fDesktop->VirtualScreen().R5ToClient(tabFrame));
+				}
+// SPDX-SnippetEnd
 				int32 size = settings.FlattenedSize();
 				char buffer[size];
 				if (settings.Flatten(buffer, size) == B_OK) {
@@ -1131,6 +1171,11 @@ ServerWindow::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			BPoint where;
 			int32 buttons;
 			fDesktop->GetLastMouseState(&where, &buttons);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			where = fDesktop->VirtualScreen().R5ToClient(where);
+// SPDX-SnippetEnd
 
 			fLink.StartMessage(B_OK);
 			fLink.Attach<BPoint>(where);
@@ -4333,7 +4378,11 @@ ServerWindow::_MessageLooper()
 	int32 minWidth, maxWidth, minHeight, maxHeight;
 	fWindow->GetSizeLimits(&minWidth, &maxWidth, &minHeight, &maxHeight);
 
-	fLink.Attach<BRect>(fWindow->Frame());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	fLink.Attach<BRect>(r5_client_frame(fDesktop, fWindow.Get()));
+// SPDX-SnippetEnd
 	fLink.Attach<float>((float)minWidth);
 	fLink.Attach<float>((float)maxWidth);
 	fLink.Attach<float>((float)minHeight);
@@ -4494,7 +4543,21 @@ ServerWindow::_MessageLooper()
 void
 ServerWindow::ScreenChanged(const BMessage* message)
 {
-	SendMessageToClient(message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// Client coordinates: the screen's frame as the application sees it,
+	// with the main screen at (0, 0).
+	BRect frame;
+	if (!fWindow->IsOffscreenWindow()
+		&& message->FindRect("frame", &frame) == B_OK) {
+		BMessage client(*message);
+		client.ReplaceRect("frame",
+			fDesktop->VirtualScreen().R5ToClient(frame));
+		SendMessageToClient(&client);
+	} else
+		SendMessageToClient(message);
+// SPDX-SnippetEnd
 
 	if (fDirectWindowInfo.IsSet() && fDirectWindowInfo->IsFullScreen())
 		_ResizeToFullScreen();

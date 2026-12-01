@@ -59,6 +59,11 @@
 #include <BMCPrivate.h>
 #include <MenuPrivate.h>
 #include <MenuWindow.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <R5ScreenAt.h>
+// SPDX-SnippetEnd
 #include <ServerProtocol.h>
 #include <ViewPrivate.h>
 
@@ -3181,11 +3186,23 @@ BMenu::_CalcFrame(BPoint where, bool* scrollOn)
 	BRect bounds = Bounds();
 	BRect frame = bounds.OffsetToCopy(where);
 
-	BScreen screen(Window());
-	BRect screenFrame = screen.Frame();
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+	// More than one screen (docs/DISPLAY-CORE.md): the menu stays on the
+	// screen it opens from, and is kept inside that screen. BScreen(Window())
+	// is the screen of this menu's own window, which is hidden and still
+	// where the menu was shown last. A submenu takes the screen of the menu
+	// it opens from; a menu from a menu bar, a menu field or a click takes
+	// the screen under where it opens (r5_screen_frame_at()).
+	BRect screenFrame;
+	BMenu* r5Super = Supermenu();
+	if (r5Super != NULL && dynamic_cast<BMenuBar*>(r5Super) == NULL
+		&& r5Super->Window() != NULL)
+		screenFrame = BScreen(r5Super->Window()).Frame();
+	else
+		screenFrame = BPrivate::r5_screen_frame_at(where, Window());
+	const BRect r5FullScreen = screenFrame;
 	// Keep the border on screen when the menu opens from the Deskbar
 	// (Haiku #13431).
 	if (screenFrame.Width() > 16 && screenFrame.Height() > 16)
@@ -3321,7 +3338,7 @@ BMenu::_CalcFrame(BPoint where, bool* scrollOn)
 		// The 4px placement margin is not part of this test. A leaf
 		// menu that starts at the top of the screen still fits, so it
 		// does not grow up and down arrows (Haiku #13431).
-		BRect fullScreen = screen.Frame();
+		BRect fullScreen = r5FullScreen;
 		*scrollOn = fullScreen.top > frame.top
 			|| fullScreen.bottom < frame.bottom;
 // SPDX-SnippetEnd

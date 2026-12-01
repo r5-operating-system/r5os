@@ -205,8 +205,14 @@ InputServerStream::GetNextCursorPosition(BPoint &where, bigtime_t timeout)
 	uint32 pos = fCursorBuffer->pos;
 #endif
 
-	where.x = pos >> 16UL;
-	where.y = pos & 0xffff;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// Signed (InputServer::_DispatchEvent() writes int16 halves): in client
+	// coordinates a screen left of or above the main screen is negative.
+	where.x = (int16)(pos >> 16UL);
+	where.y = (int16)(pos & 0xffff);
+// SPDX-SnippetEnd
 
 	atomic_and(&fCursorBuffer->read, 0);
 		// this tells the input_server that we've read the

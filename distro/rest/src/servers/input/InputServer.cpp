@@ -46,6 +46,11 @@
 
 #include <stdio.h>
 #include <strings.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <syslog.h>
+// SPDX-SnippetEnd
 
 #include "SystemKeymap.h"
 	// this is an automatically generated file
@@ -281,6 +286,10 @@ InputServer::_InitKeyboardMouseStates()
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	sStartPosition = fMousePos;
+	syslog(LOG_INFO, "input_server: screen %d,%d %dx%d, pointer starts at"
+		" %d,%d\n", (int)fFrame.left, (int)fFrame.top,
+		(int)fFrame.IntegerWidth() + 1, (int)fFrame.IntegerHeight() + 1,
+		(int)fMousePos.x, (int)fMousePos.y);
 // SPDX-SnippetEnd
 
 	memset(&fKeyInfo, 0, sizeof(fKeyInfo));
@@ -697,8 +706,12 @@ InputServer::MessageReceived(BMessage* message)
 				// cursor starts in the middle of the hidden desktop, which
 				// is not the main screen when a screen sits left of it.
 				if (frame == fFrame && oldMain == sMainFrame
-					&& fMousePos != sStartPosition)
+					&& fMousePos != sStartPosition) {
+					syslog(LOG_INFO, "input_server: screen bounds unchanged,"
+						" pointer stays at %d,%d\n", (int)fMousePos.x,
+						(int)fMousePos.y);
 					break;
+				}
 
 				// Where the pointer goes when the screens change (stick,
 				// 1 Dec 2026: with HDMI left of the panel the pointer
@@ -726,6 +739,16 @@ InputServer::MessageReceived(BMessage* message)
 				}
 				pos.x = max_c(frame.left, min_c(frame.right, pos.x));
 				pos.y = max_c(frame.top, min_c(frame.bottom, pos.y));
+				syslog(LOG_INFO, "input_server: screen bounds %d,%d %dx%d,"
+					" main %d,%d %dx%d, pointer %d,%d -> %d,%d%s\n",
+					(int)frame.left, (int)frame.top,
+					(int)frame.IntegerWidth() + 1,
+					(int)frame.IntegerHeight() + 1, (int)sMainFrame.left,
+					(int)sMainFrame.top, (int)sMainFrame.IntegerWidth() + 1,
+					(int)sMainFrame.IntegerHeight() + 1, (int)fMousePos.x,
+					(int)fMousePos.y, (int)pos.x, (int)pos.y,
+					fMousePos == sStartPosition || pos == sStartPosition
+						? " (not moved since start)" : "");
 				fFrame = frame;
 			}
 // SPDX-SnippetEnd
@@ -1205,8 +1228,23 @@ InputServer::HandleSetMousePosition(BMessage* message, BMessage* reply)
 	CALLED();
 
 	BPoint where;
-	if (message->FindPoint("where", &where) != B_OK)
+	if (message->FindPoint("where", &where) != B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+		syslog(LOG_INFO, "input_server: set mouse position without a"
+			" \"where\"\n");
+// SPDX-SnippetEnd
 		return B_BAD_VALUE;
+	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// Rare (set_mouse_position(), a new screen layout): one line each, in
+	// client coordinates (docs/DISPLAY-CORE.md).
+	syslog(LOG_INFO, "input_server: set mouse position %d,%d\n",
+		(int)where.x, (int)where.y);
+// SPDX-SnippetEnd
 
 	// create a new event for this and enqueue it to the event list just like any other
 
@@ -2207,9 +2245,12 @@ InputServer::_DispatchEvent(BMessage* event)
 
 			BAutolock _(sEventStateLocker);
 			if (fCursorBuffer != NULL) {
+				// Signed 16-bit halves (EventStream.cpp reads them back as
+				// int16): in client coordinates a screen left of or above
+				// the main screen is negative (docs/DISPLAY-CORE.md).
 				atomic_set((int32*)&fCursorBuffer->pos,
-					(uint32)mousePos.x << 16UL
-					| ((uint32)mousePos.y & 0xffff));
+					(int32)((uint32)(uint16)(int16)mousePos.x << 16UL
+					| (uint32)(uint16)(int16)mousePos.y));
 				if (atomic_or(&fCursorBuffer->read, 1) == 0)
 					release_sem(fCursorSem);
 			}
