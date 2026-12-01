@@ -9,6 +9,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-01 - Wi-Fi: Wi-Fi 4, 5 and 6 on by default on the MT7921 (#4668)
+
+- Problem: Wi-Fi 4, 5 and 6 (HT, VHT, HE) were built into `mt7922wifi` but off unless the settings file said `ht_vht true` and `he true`, so a user got 802.11a/b/g only.
+- Change: `if_mtk.c` turns `ht_vht` and `he` on when the `mt7922wifi` settings file or the key is absent. `ht_vht false` or `he false` turns one off. The stick tool `wifi-next 1` now writes both as `false` (the "everything off" boot), and `wifi-check` expects that file on boot 1.
+- Why now (owner, 1 Dec 2026): stick 56 (`generated/boot-5625u-56`) planted `ht_vht true` and `he true`. The driver logged `he on, 2 streams`, joined the owner's router on 5 GHz channel 40 (WPA2), the Wi-Fi menu showed "Wi-Fi 6", the 37 MB vkQuake2 demo downloaded over it, and there was no panic.
+- Not yet done, and against the pass rule in `docs/WIFI.md` (the owner's choice to go ahead):
+  - the download speed with the switches off and on (#4523);
+  - one hour without a panic;
+  - "HE MCS" in the link details;
+  - the `max_bw` and PHY tag byte 11 assumptions checked against a log.
+
+  `wifi-check` was not run on stick 56.
+- Tested: the driver change was not built separately (the next stick build is the compile check). `wifi-next` and `wifi-check` pass `sh -n`.
+
 ## 2026-12-01 - vkQuake2: icons in the first-start cards, no empty gray band (1.5.10-2)
 
 - Problem: in vkQuake2's first-start window, the two choice cards had an empty space on the left, and an empty gray band sat above Cancel.
