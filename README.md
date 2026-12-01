@@ -26,6 +26,10 @@ pleasure to use, with plenty of personality of its own.
 - **Multi-monitor.** Connect a second monitor (over HDMI).
 - **Speaks Vulkan and OpenGL, no Linux required.** RADV for Vulkan,
   OpenGL on top. Yes, really.
+- **One desktop, two screens.** Plug a monitor into HDMI and drag your
+  windows across. Put it left, right, above or below, pick which screen
+  gets the Deskbar, and screenshot one screen or all of them. On Selected
+  Hardware today.
 - **Settings that don't send you on a treasure hunt.** Display, Theme,
   Appearance, Power, Wi-Fi, Network, Bluetooth, Printers, Notifications,
   Game controllers, About R5 and more, all in one window. Change it, see it,

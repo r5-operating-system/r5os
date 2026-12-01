@@ -43,7 +43,13 @@ Applications (unchanged)
 ```
 
 - **OpenGL goes through Zink** (OpenGL on Vulkan) on top of RADV, so there is only one GPU driver to maintain. radeonsi, Mesa's native OpenGL driver, is not built. It is only reconsidered if Zink falls short in measurements, and only when the user asks.
-- **Display stays a separate track.** That is modes, more than one screen, vsync, and putting a frame on the panel. DCN is not programmed yet; the firmware scanout stays. See `GRAPHICS.md`, "Two problems".
+- **Display stays a separate track.** That is modes, more than one screen, vsync, and putting a frame on the panel. See `GRAPHICS.md`, "Two problems".
+  - Since 30 Nov 2026, AMD Display Core drives the panel and HDMI on the 5625U. Since 1 Dec 2026 it is on by default on a release-supported GPU (`display_core false` turns it off); elsewhere it is opt-in, and without it the firmware scanout stays.
+  - Since 1 Dec 2026 there is an extended desktop (`multi_screen`, on by default; it needs Display Core for a second screen).
+    - Interface: the accelerant's further screens reach app_server through the private hooks of `r5_display_outputs.h`.
+    - Memory: each one gets its own buffer from the VRAM pool.
+    - Drawing: app_server draws one desktop and copies each screen's part into its buffer, by CPU. GPU composition per screen is a later step.
+  - The panel is still set up from scratch at start (a short black flash). The seamless-boot try froze the machine and was removed (`DISPLAY-CORE.md`, issue #4732).
 - **Display uses AMD Display Core** (decided 30 Nov 2026). AMD's Display Core (MIT, unmodified, fetched at a pinned Linux release) runs in user space, beside the accelerant, as the AMD engine of `libr5display`. `libr5display` is R5's vendor-neutral display interface. The kernel side stays the small R5 interface above; Display Core is not a kernel port and brings no DRM core. See `DISPLAY-CORE.md`.
 
 ## Default and fallback

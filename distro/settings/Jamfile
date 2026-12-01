@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 SubDir HAIKU_TOP src preferences settings ;
 
-UsePrivateHeaders interface shared app net print r5gpu ;
+UsePrivateHeaders interface shared app net print r5gpu graphics ;
 # The Power page: <PowerProtocol.h>, <syscalls.h> and <driver_settings.h>.
 UsePrivateHeaders power ;
 UsePrivateSystemHeaders ;

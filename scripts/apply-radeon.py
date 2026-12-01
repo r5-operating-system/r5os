@@ -55,6 +55,8 @@ FILES = (
     "src/add-ons/accelerants/radeon_hd/pll.cpp",
     "src/add-ons/accelerants/radeon_hd/r5_display_core.cpp",
     "src/add-ons/accelerants/radeon_hd/r5_display_core.h",
+    # R5 display outputs for app_server (docs/DISPLAY-CORE.md, extended desktop)
+    "src/add-ons/accelerants/radeon_hd/hooks.cpp",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/driver.cpp",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/device.cpp",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/radeon_hd.cpp",
@@ -79,6 +81,8 @@ FILES = (
     "src/add-ons/kernel/drivers/graphics/radeon_hd/Jamfile",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/radeon_hd_private.h",
     "headers/private/graphics/radeon_hd/radeon_hd.h",
+    "headers/private/graphics/r5_display_outputs.h",
+    "headers/private/graphics/r5_monitor_key.h",
     "src/bin/gfxinfo/Jamfile",
     "src/bin/gfxinfo/gfxinfo.cpp",
     "src/bin/r5gpuinfo/Jamfile",

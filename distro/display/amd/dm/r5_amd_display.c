@@ -338,6 +338,23 @@ r5_amd_detect(void *engine, uint32_t connector,
 }
 
 
+/*
+ * The hot-plug pin only (dc_link_get_hpd_state(), as amdgpu reads it in its
+ * HPD handler before it detects); R5 has no display interrupt, so the
+ * accelerant polls this and runs a full detect only on a change.
+ */
+static int
+r5_amd_hpd(void *engine, uint32_t connector)
+{
+	struct r5_amd *amd = engine;
+	r5_amd_current = amd;
+	struct dc_link *link = dc_get_link_at_index(amd->dc, connector);
+	if (link == NULL)
+		return -1;
+	return dc_link_get_hpd_state(link) ? 1 : 0;
+}
+
+
 static void
 fill_timing(struct dc_crtc_timing *t, const struct r5_display_mode *m)
 {
@@ -568,4 +585,5 @@ const struct r5_display_engine r5_display_engine_amd = {
 	.flip = r5_amd_flip,
 	.close = r5_amd_close,
 	.engine_name = r5_amd_engine_name,
+	.hpd = r5_amd_hpd,
 };

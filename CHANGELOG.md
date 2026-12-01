@@ -9,6 +9,151 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-01 - Display: multi-monitor works on the 5625U; on by default
+
+- **Stick of 1 Dec, without seamless** (`generated/boot-5625u-55`). The owner: "everything really perfect now", except where the pointer started.
+  - **Placement:** HDMI was dropped at `-1651 -32`, over the panel. The layout snapped it left of the panel: `layout desktop 3840x1112, main 0, 0 at 1920,32, 1 at 0,0`.
+  - **Hot plug:**
+    - Unplugged at 10:05:30: `connector 1: unplugged`, `screen HDMI-A-1: off`, layout 1920x1080.
+    - Plugged in at 10:05:36: `plugged in`, the same layout as before, the same VRAM buffer `0xf4011c0000`.
+  - **Also worked:** the main screen choice, Screenshot, Revert, and windows across.
+- **Pointer at start:** it started on HDMI, not on the main screen.
+  - Cause: input_server scaled its position over the grown desktop.
+  - Fix (`InputServer.cpp`):
+    - a pointer not moved since start goes to the middle of the main screen;
+    - when a screen comes in, the pointer moves with the main screen;
+    - one screen with another mode keeps Haiku's rule;
+    - otherwise the pointer keeps its place.
+- **On by default** (owner):
+  - `multi_screen`: on unless `multi_screen false`.
+  - `display_core`: on by default on a release-supported GPU. The kernel now publishes the device table's `r5_level` in the shared info (`r5_level`, appended), so no device ID is in the accelerant. `display_core false` and `gpu false` turn it off, and the crash marker still skips it once after a failed start. Every other GPU stays opt-in.
+  - `plant-display-core-stick.sh --default` plants the one-shot file as "off", so a stick shows the defaults.
+- **Start with a screen on the left** (found in QEMU before the merge, not seen on the stick: there HDMI was dragged left during the session).
+  - With `multi_screen_place` already left of the main screen at start, the Deskbar and Tracker's desktop landed on the other screen.
+  - Cause, measured with `hey` and a new syslog line per layout:
+    - the signed-in desktop starts hidden as one screen at (0, 0), and Tracker and the Deskbar place their windows on it;
+    - showing it did not move them;
+    - Tracker's `CheckScreenIntersect()` and a `MoveTo()` Tracker computed while hidden, but which arrived after the show, put the desktop window back.
+  - Fixes:
+    - on show, every window moves by the main screen's place and gets `B_SCREEN_CHANGED` (`Desktop::_R5PlaceWindowsOnShow()`);
+    - app_server keeps a desktop-feel window over the main screen whatever move it is sent (`Desktop::MoveWindowBy()`, `ShowWindow()`);
+    - a window that starts off-screen goes to the chosen main screen (`VirtualScreen::ScreenFor()`);
+    - Tracker's desktop window takes the main screen's place (`DeskWindow.cpp`).
+  - Mistake: three tries (`Window.cpp`, Tracker's `Init()` twice) before the race was measured; each cost a build and a QEMU run.
+  - QEMU, test screen left of the main screen: the Deskbar at `2303..2559` and the desktop icons and wallpaper on the main screen.
+- **What's new:** Build 10083, "Multi-monitor", the owner's text.
+- **Not tested yet:**
+  - the pointer fix on hardware. In QEMU, with a screen placed left of the main screen at start, the pointer still starts on that screen: the signed-in desktop is shown with the same bounds, so input_server gets no update and app_server keeps the cursor of the hidden desktop. Follow-up #4760;
+  - a start with only the defaults (no one-shot file, no settings lines) on the 5625U.
+
+## 2026-12-01 - Display: seamless boot froze the 5625U; removed
+
+- **Stick of 1 Dec**, with `display_core_seamless true` and `multi_screen true` (report in `generated/boot-5625u-54`):
+  - The hook ran ("link 0: VSC SDP colorimetry hidden for seamless boot") and the boot commit returned ("commit of 2 screens: done").
+  - Then the panel showed yellow pixels and the machine froze. The report stops after "output 1" during the start, and the marker stayed at 1.
+  - The syslog was lost (forced power-off; BFS loses files created since mount).
+  - Windows then hung at its next start and went into its recovery environment for a while. When it asked to continue, it started normally.
+- **Mistake:** a hardware change went on a stick with only the box behind it. The box checks register writes, not what the panel scans out. AGENTS.md asks for a reference first (here: Linux on this machine), and Linux itself does not boot this panel seamlessly.
+- **Removed:**
+  - the DM hook, `keepBootPicture` in `libr5display`, the `display_core_seamless` setting, `BOX_SEAMLESS`, and `--seamless` in the stick script;
+  - Display Core is back to "no seamless boot", as amdgpu does on DCN 2.1.
+- **Not tested on that stick:** the placement fix and hot plug (the machine froze before).
+- **Kept:** the placement fix (`r5_nearest_fit()`), QEMU-tested.
+- **Safety held:** the marker made the next R5 start skip Display Core.
+
+## 2026-12-01 - Display: screens snap into place; panel without the black flash (opt-in)
+
+- **Stick of 1 Dec (5625U):**
+  - Worked:
+    - the main screen choice;
+    - Screenshot (all screens, or one);
+    - windows across the screens.
+  - Placing HDMI left of the panel did not take effect. The page stored `multi_screen_place LEN-66ca-U562HTTD -1768 -21`, which overlaps the panel by 152 pixels; app_server refused it and fell back to the right.
+  - Hot plug was tried after a restart, when Display Core no longer ran (one-shot switch), so it is untested.
+- **Fix:** app_server moves an overlapping or loose place to the nearest place sharing an edge (`r5_nearest_fit()`).
+  - QEMU: a drop half over the main screen lands just above it.
+- **Seamless boot, opt-in** (`display_core_seamless true`; research in issue #4732):
+  - R5's DM asks Display Core for seamless boot and hides the panel's VSC SDP colorimetry capability, the one check this panel fails. R5 drives MSA like the VBIOS.
+  - Display Core stays unchanged.
+  - Box with `BOX_SEAMLESS=1`: the panel is marked for seamless boot, with no backlight off, no power off and no training; the extended desktop still works.
+  - Not on hardware yet.
+- `plant-display-core-stick.sh` takes `--seamless` next to `--multi-screen`.
+
+## 2026-11-30 - Display: drag screens, any side, choose the main screen
+
+- **Stick (5625U, `display_core` once, `multi_screen true`)**, the logs in `generated/boot-5625u-51/`:
+  - The extended desktop worked: `desktop 3840x1080`, and HDMI on its own buffer `0xf4011c0000` in one commit with the panel (`commit of 2 screens: done`).
+  - The owner moved windows across and saw both screens on the Display page.
+  - No screen could be picked up on the Display page.
+- **Cause:** a click on a tile sends the selection message. The page handled it by rebuilding the tiles (`_UpdatePicture()` → `BScreenArrangement::SetScreens()`), which ends the drag. #4712 never ran the page with two real screens.
+- **Fix:** after a click the tiles stay (`DisplayView::fKeepTiles`), and a click on the selected screen changes nothing.
+- **Owner's requests, same round** (their desk: HDMI left, laptop right):
+  - **Any side.** `multi_screen_place` is relative to the main screen and may be negative.
+    - `VirtualScreen::_R5Layout()` places the main screen at (0, 0) and the others, then moves the whole so the desktop starts at (0, 0).
+    - The first screen copies its part from its place (`HWInterface::R5SetMainOrigin()`).
+    - Desktop moves windows with their screen and sends `B_SCREEN_CHANGED` with each screen's frame.
+  - **Main screen.** "Make this my main screen" on the Display page writes `multi_screen_main <key>`.
+    - ServerApp swaps the ids of the first screen and the chosen one at the client boundary (`R5ClientScreenID()`), so `B_MAIN_SCREEN_ID` is the chosen screen.
+    - The Deskbar and Tracker's desktop window move to it.
+    - Revert puts places and main screen back in one write.
+  - With Display Core, the main screen's EDID comes from Display Core, so the panel has its own monitor key.
+  - A syslog line per layout: `app_server: multi_screen: layout ...`.
+- **Screenshot** (owner's request):
+  - The whole desktop by default, every screen as one picture; a "Screen" menu (All screens, Screen 1 – name, ...) picks one.
+  - app_server's `AS_READ_BITMAP` reads from the whole-desktop back buffer when there is more than one screen. Before, it read the first screen's front buffer, so any other screen came out wrong.
+  - `Screenshot.cpp` and `ScreenshotWindow.h` copied into `distro/` for this.
+  - QEMU: with PrtScn the preview shows both screens (the test screen's 80 lower lines black); "Screen 1 – QEMU Monitor" gives that screen alone.
+- **Mistake on the way:** the checkbox had no target (`SetTarget(this)` missing), so the first QEMU try did nothing. Fixed before the run below.
+- **Tested, QEMU/KVM** (private image, the in-memory test screen as the second screen, mouse through QMP):
+  - Dragging screen 2 to the left of screen 1 works, and Revert becomes active.
+  - Ticking "Make this my main screen" on screen 2: after the swap the page lists it as screen 1 ("The Deskbar is on screen 1"). The Deskbar and the desktop icons left the QEMU screen; the Settings window stayed.
+  - Still the same 65 s later.
+- **Not proven:**
+  - On the 5625U: no stick yet. The owner writes it with me.
+  - The test screen's own picture after the change: QEMU was stopped without a disk flush, so neither the picture nor the syslog lines after the drag reached the image.
+  - Revert.
+- **Limits:**
+  - With HDMI as the main screen, a touch on the panel lands on HDMI.
+  - Only the main screen has the Tracker desktop (icons, wallpaper).
+  - A program that opens a window at a fixed position opens it on the top-left screen.
+
+## 2026-11-30 - Display: extended desktop over the panel and HDMI on Display Core (opt-in)
+
+- Problem: with Display Core (stick 73) both screens showed the same boot frame buffer. app_server knew one screen.
+- Change:
+  - The layers above the accelerant of #4712 are taken unchanged:
+    - app_server: `HWInterface`, `AccelerantHWInterface`, `R5OutputHWInterface`, `ScreenManager`, `VirtualScreen`, `Desktop`, `ServerApp`, `CompositorVulkan`;
+    - input_server: the pointer moves over the whole desktop;
+    - the Settings Display page;
+    - `r5_display_outputs.h` and `r5_monitor_key.h`.
+  - #4712's hand-written DCN code is not taken.
+  - The accelerant side of `r5_display_outputs.h` is new, on `libr5display` (`r5_display_core.cpp`):
+    - every connector except the main screen's (the panel) is an output;
+    - it gets its own linear VRAM buffer and its modes from the EDID;
+    - one commit shows every shown screen;
+    - off is a commit without that output;
+    - a hot-plug poll reads the HPD pin every 500 ms and detects again only on a change.
+  - `libr5display` gets two calls at the end: `r5_display_edid_modes()` and `r5_display_hpd()`. The AMD engine's `hpd` is `dc_link_get_hpd_state()`.
+  - Opt-in: `display_core true` and `multi_screen true`. `plant-display-core-stick.sh --multi-screen` adds the second one.
+- Tested, PC box (`BOX_EXTENDED=1`, `BOX_NO_DMUB=1 BOX_EDP_AUX_EDID=1`, also after the #4731 review round):
+  - The boot commit, then HDMI on its own buffer: 881 writes, no link training and no stream change. Display Core only changes the HDMI plane, so the panel does not flash.
+  - Then HDMI off: only link 1 goes off.
+  - The HDMI EDID gives 5 modes. The HPD pins read 1, 1, 0, 0.
+- Tested, QEMU/KVM, private image copy:
+  - Without settings: the desktop is drawn on one screen.
+  - With `multi_screen true` and `multi_screen_test_output 1280x720`:
+    - app_server logged `desktop 2560x800, back buffer 2560x800: No error`;
+    - the test screen's picture shows the pointer cut at the seam;
+    - `hey` moved a StyledEdit window to 700..1400 and 1200..1700.
+- Mistake: one QEMU run used an image another session had just built in the shared tree, without this code. It is not counted. Test images are now copied while the build lock is still held.
+- Not proven:
+  - the 5625U (no stick yet);
+  - the Display page with two screens in QEMU (the run that would show it used the wrong image);
+  - DP over USB-C (no screen or adapter).
+- Limits:
+  - The panel keeps its native mode.
+  - VRAM for output buffers is not given back until the next start.
+  - Comments that say "step 4" or "round 10/11" refer to #4712.
 ## 2026-11-30 - Printers: "Save as PDF" is there by default, on open libraries (#4725, part 2 of 3)
 
 - Problem: R5 had no way to save a PDF from the print dialog. Haiku's PDF Writer (MIT) needs PDFlib Lite, whose license is not open source; Skia in R5 is a static library inside app_server without its PDF backend (`distro/skia/build-skia.sh:50`).

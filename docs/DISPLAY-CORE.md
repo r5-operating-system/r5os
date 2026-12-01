@@ -105,9 +105,9 @@ make -C distro/display/amd/host                    # in WSL
 
 **Not proven:** anything on the real 5625U. The box shows that Display Core can run on R5's layer and what it would write; the hardware has to show the picture.
 
-## In the radeon_hd accelerant (opt-in)
+## In the radeon_hd accelerant
 
-`radeon_hd` starts the AMD engine when the radeon_hd settings say `display_core true`. It is off by default; with it off nothing changes and the firmware scanout stays. `gpu false` turns it off too. The code is `r5_display_core.cpp`; `accelerant.cpp` calls it once, at the end of the primary accelerant's start.
+`radeon_hd` starts the AMD engine by default on a release-supported GPU (`r5_level` of its device-table row, published in the shared info), since 1 Dec 2026; elsewhere only when the radeon_hd settings say `display_core true`. `display_core false` turns it off, and `gpu false` turns it off too. With it off nothing changes and the firmware scanout stays. The code is `r5_display_core.cpp`; `accelerant.cpp` calls it once, at the end of the primary accelerant's start.
 
 **What it hands the engine:**
 - the accelerant's register access, clock and log;
@@ -174,12 +174,122 @@ The owner saw the picture on both. Still open:
 - extended desktop in app_server (now a mirror of the boot frame buffer);
 - making it the default on the 5625U.
 
+## Extended desktop
+
+The panel and HDMI can form one desktop: windows move across, and the Display page in Settings shows both screens and arranges them. It needs Display Core (on by default on a release-supported GPU since 1 Dec 2026). `multi_screen` is on by default since the same day; with `multi_screen false` both screens show the boot frame buffer (the mirror of stick 73).
+
+**What comes from [r5-operating-system/r5os#4712](https://github.com/r5-operating-system/r5os/pull/4712)** (built on hand-written DCN code, now replaced). The layers above the accelerant are taken unchanged:
+- **app_server:** `HWInterface`, `AccelerantHWInterface`, `R5OutputHWInterface`, `ScreenManager`, `VirtualScreen`, `Desktop`, `ServerApp`, `CompositorVulkan`.
+  - With more than one screen, the back buffer covers the whole desktop.
+  - The main screen's interface copies each screen's part into that screen's buffer.
+  - Direct Vulkan scanout is off with more than one screen.
+- **input_server:** the pointer moves over the whole desktop; a touch screen maps onto the main screen.
+- **Settings, Display page:** shows every screen; dragging one writes `multi_screen_place <monitor key> <x> <y>` in the radeon_hd settings (see "Any side and the main screen" below).
+- **The interface:** `r5_display_outputs.h`, five private accelerant hooks: count, information, set mode, off, generation.
+
+Comments in those files that say "step 4", "round 10" or "round 11" refer to the history of #4712.
+
+**The accelerant side is new**, in `r5_display_core.cpp`, on `libr5display`.
+- **The main screen:** the panel, or the first screen of the boot commit when there is no panel. It keeps the boot frame buffer.
+- **The outputs:** every other connector (HDMI; DP over USB-C) is an output, also when nothing is plugged in.
+- **Modes:** every detailed timing of the EDID (`r5_display_edid_modes()`), the preferred one first, interlaced ones left out, at most 8.
+- **Set mode:**
+  - The output gets a linear buffer of its own from the VRAM pool (`radeon_vram_alloc`, rows a multiple of 64 pixels).
+  - One `r5_display_commit()` shows the main screen and every started output.
+  - The GPU address is the display hub's frame buffer base plus the pool offset. At boot the accelerant checks that this formula gives the boot frame buffer's address; if not, there are no further outputs.
+  - The pool gives nothing back. An output keeps its buffer for a later mode of the same size or smaller.
+- **Off:** a commit without that output.
+- **Hot plug:**
+  - A thread reads the hot-plug pins every 500 ms (`r5_display_hpd()`, Display Core's `dc_link_get_hpd_state()`).
+  - It detects again (EDID) only on a change.
+  - A screen that went away is taken out of the commit at once, and the generation goes up.
+- **Safety:** the marker file also covers these commits.
+
+**libr5display, two calls added at the end:**
+- `r5_display_edid_modes()`: every detailed timing of the base block and the CTA-861 extension blocks;
+- `r5_display_hpd()`: the hot-plug pin alone, no EDID read.
+
+**The box** (`BOX_EXTENDED=1`, with `BOX_NO_DMUB=1 BOX_EDP_AUX_EDID=1`, 30 Nov):
+1. The boot commit: the same buffer on both screens.
+2. HDMI gets its own buffer (`0xf41e000000`): 881 register writes, no link training and no change of either stream. Display Core only changes the HDMI plane. The panel keeps running.
+3. HDMI off: only the HDMI link goes off (`link_set_dpms_off`, link 1).
+
+The HDMI monitor's EDID lists 5 modes: 1920x1080 at 148.5 and 174.5 MHz, 1280x720, 720x480 and 720x576.
+
+**Stick, 30 Nov (5625U, panel + HDMI):**
+- What worked:
+  - the extended desktop (`desktop 3840x1080`);
+  - HDMI on its own buffer (`0xf4011c0000`), in one commit with the panel;
+  - windows across both screens;
+  - the Display page showing both screens.
+- What did not: no screen could be picked up on the Display page. A click sent the selection message, the page rebuilt the tiles for it (`SetScreens()`), and that ended the drag right away. Fixed: the tiles stay after a click.
+
+**Any side and the main screen** (owner, 30 Nov; the owner's desk is HDMI left, laptop right):
+- **Places:** a screen can sit on any side of the main screen. `multi_screen_place <key> <x> <y>` is relative to the main screen and may be negative.
+- **One drawing buffer:**
+  - app_server places the main screen at (0, 0) and the others where they are stored, then moves the whole so the desktop starts at (0, 0). Haiku draws the desktop into one buffer from there.
+  - The first screen (the one that draws) copies its part from where it is placed (`HWInterface::R5SetMainOrigin()`).
+  - Windows move with their screen when the layout moves it.
+- **A screen without a stored place** goes right of the screens placed before it. With HDMI as the main screen, the panel therefore lands on its right without any dragging.
+- **The main screen:** "Make this my main screen" on the Display page writes `multi_screen_main <key>`.
+  - **What clients see:**
+    - Between app_server and its clients the ids of the first screen and the chosen screen are swapped (`VirtualScreen::R5ClientScreenID()`, in every screen message of `ServerApp`).
+    - `B_MAIN_SCREEN_ID`, and `BScreen()` without an id, are then the chosen screen. `BScreen::SetToNext()` starts there.
+    - Inside app_server nothing changes id.
+  - **What moves:** the Deskbar and Tracker's desktop window move to the new main screen. Both follow the screen their window is on (`BScreen(this)`), and Tracker only resizes its desktop window.
+  - Every window gets `B_SCREEN_CHANGED` with the frame of its own screen.
+- **Monitor key:** a screen is remembered by its key (`r5_monitor_key.h`). With Display Core the main screen's EDID now comes from Display Core rather than the firmware's VESA EDID, so the panel has its own key.
+- **Revert** puts back the places and the main screen from when the page was opened, in one write.
+- **Syslog:** every new layout writes one line, `app_server: multi_screen: layout desktop WxH, main N, i at x,y, ...`.
+
+**Screenshot** (owner, 30 Nov):
+- By default it takes the whole desktop, every screen, as one picture. A gap between screens of different heights stays black.
+- A "Screen" menu under "Whole screen" picks one screen instead: "All screens", "Screen 1 – name", and so on. One screen is the area of that screen.
+- app_server reads a screen area from the back buffer of the whole desktop when there is more than one screen (`AS_READ_BITMAP`). The front buffer is the first screen's only, so before this `BScreen::GetBitmap()` of any screen other than one at (0, 0) read the wrong place.
+- Selecting an area still covers the main screen only.
+
+**Limits:**
+- The panel keeps its native mode; the Display page changes HDMI's mode only.
+- With HDMI as the main screen a touch on the panel lands on HDMI (input_server maps absolute devices onto the main screen).
+- A program that puts a window at a fixed position puts it on whichever screen is at the top left of the desktop.
+- DP over USB-C is untested (no screen or adapter).
+- Unplugging and plugging in many different monitors uses up VRAM until the next start.
+
+## Stick of 1 Dec and what followed
+
+**The stick** (`generated/boot-5625u-52`):
+- Worked:
+  - choosing the main screen;
+  - Screenshot (all screens, or one).
+- Did not work:
+  - Placing HDMI left of the panel. The Display page stored HDMI at `-1768 -21`, 152 pixels over the panel. app_server refuses a place that overlaps and fell back to "right of the others", so the pointer still crossed on the right.
+  - With HDMI as the main screen it looked right by luck: the panel's stored place overlapped by 1 pixel and fell back to the right as well.
+- Hot plug was tried after a restart. Display Core runs once per stick (the one-shot switch), so that start had only the firmware picture and no further screens. Hot plug is untested.
+
+**Placement fix:**
+- A stored place that overlaps or does not touch is moved to the nearest place where the screen shares an edge with one already placed (`r5_nearest_fit()` in `VirtualScreen.cpp`): beside, above or below, slid along the edge as little as possible.
+- For the stick's value that is HDMI exactly left of the panel, 21 pixels higher.
+- QEMU: the test screen dropped half over the main screen lands just above it, and the page then shows that.
+
+**Seamless boot: tried on the stick of 1 Dec, failed, removed** (issue #4732).
+- **The idea** (research in #4732): Display Core refuses seamless boot on this panel for one reason. The panel reports VSC SDP colorimetry (DPCD `0x2210` bit 3), and R5 drives MSA like the VBIOS.
+- **The test:**
+  - A DM hook asked for seamless boot and hid that capability, opt-in with `display_core_seamless true`.
+  - In the box the panel was marked for seamless boot, with no power-off and no training.
+- **On the 5625U:**
+  - The report shows the hook ran ("VSC SDP colorimetry hidden") and the first commit returned ("commit of 2 screens: done").
+  - Then the panel showed yellow pixels and the machine froze. The report stops during the start, and the marker stayed at 1.
+  - Windows then hung at its next start, went into its recovery environment, and started normally after "continue".
+- **Likely cause:** the panel's pipe kept running on the firmware's set-up while R5's plane and bandwidth settings were written over it. The box checks register writes, not what the panel scans out, so it could not show this.
+- **Removed** from the code, the box and the stick script: no setting, no field in `libr5display`.
+- **Rule for a next try:** first a reference from Linux on this machine (AGENTS.md, hardware work: reference first). Linux itself does not boot this panel seamlessly. Then one change, never an untested hook on a stick.
+
 ## Next steps
 
 1. **The DMCUB error** with `display_core_dmub true`: read the CW0/CW1 lines from the next stick report first, then compare with Linux.
 2. **The SMU clock table:** kernel call, Display Core's `get_dpm_clock_table`, and the watermark ranges to the SMU. The box then compares bandwidth values with Linux one-to-one.
 3. **Extended desktop** in app_server (now both screens mirror the boot frame buffer), reusing the upper layers of #4712.
-4. **The black flash** at start (seamless boot refused for this panel), issue #4732.
+4. **The black flash** at start (seamless boot refused for this panel), issue #4732. The hook tried on 1 Dec froze the machine and was removed; a next try needs a reference first.
 5. **The GART window** passed to the engine, before any scanout or DMUB fetch through it.
 6. **Default on** for the 5625U, then `R5Display.h` into `docs/LIBR5.md` after the Intel design.
 

@@ -42,6 +42,12 @@
 #include <MenuItem.h>
 #include <MessageFilter.h>
 #include <Path.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <PopUpMenu.h>
+#include <Screen.h>
+// SPDX-SnippetEnd
 #include <RadioButton.h>
 #include <Roster.h>
 #include <SeparatorView.h>
@@ -70,7 +76,12 @@ enum {
 	kSaveScreenshot,
 	kSettings,
 	kCloseTranslatorSettings,
-	kSelectArea
+	kSelectArea,
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	kScreenChoice
+// SPDX-SnippetEnd
 };
 
 
@@ -138,6 +149,14 @@ ScreenshotWindow::ScreenshotWindow(const Utility& utility, bool silent,
 	fExtension(""),
 	fImageFileType(B_PNG_FORMAT)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	fScreenField = NULL;
+	fScreenMenu = NULL;
+	fScreenIndex = -1;
+// SPDX-SnippetEnd
+
 	// _ReadSettings() needs a valid fOutputPathMenu
 	fOutputPathMenu = new BMenu(B_TRANSLATE("Please select"));
 	_ReadSettings();
@@ -154,10 +173,20 @@ ScreenshotWindow::ScreenshotWindow(const Utility& utility, bool silent,
 		return;
 	}
 
-	fScreenshot = fUtility.MakeScreenshot(fIncludeCursor, fIncludeBorder, fShotType);
+	fScreenshot = _MakeShot();
 
 	fWholeScreen = new BRadioButton(B_TRANSLATE("Whole screen"),
 		new BMessage(kWholeScreen));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// More than one screen: all of them as one picture, or one of them.
+	fScreenMenu = new BPopUpMenu("screen");
+	_FillScreenMenu();
+	fScreenField = new BMenuField(B_TRANSLATE("Screen:"), fScreenMenu);
+	if (fScreenMenu->CountItems() <= 1)
+		fScreenField->Hide();
+// SPDX-SnippetEnd
 
 	fActiveWindow = new BRadioButton(B_TRANSLATE("Active window"),
 		new BMessage(kActiveWindow));
@@ -233,6 +262,11 @@ ScreenshotWindow::ScreenshotWindow(const Utility& utility, bool silent,
 			.Add(previewBox)
 			.AddGroup(B_VERTICAL, 0)
 				.Add(fWholeScreen)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+				.Add(fScreenField)
+// SPDX-SnippetEnd
 				.Add(fActiveWindow)
 				.Add(fAreaSelect)
 				.AddStrut(kSpacing)
@@ -299,16 +333,34 @@ ScreenshotWindow::MessageReceived(BMessage* message)
 			fWindowBorder->SetEnabled(true);
 
 			delete fScreenshot;
-			fScreenshot = fUtility.MakeScreenshot(fIncludeCursor, fIncludeBorder, fShotType);
+			fScreenshot = _MakeShot();
 			_UpdatePreviewPanel();
 			break;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+		case kScreenChoice:
+		{
+			int32 index = -1;
+			message->FindInt32("index", &index);
+			fScreenIndex = index;
+			fShotType = kWholeScreen;
+			fWholeScreen->SetValue(B_CONTROL_ON);
+			fWindowBorder->SetEnabled(false);
+			delete fScreenshot;
+			fScreenshot = _MakeShot();
+			_UpdatePreviewPanel();
+			break;
+		}
+// SPDX-SnippetEnd
 
 		case kWholeScreen:
 			fShotType = kWholeScreen;
 			fWindowBorder->SetEnabled(false);
 
 			delete fScreenshot;
-			fScreenshot = fUtility.MakeScreenshot(fIncludeCursor, fIncludeBorder, fShotType);
+			fScreenshot = _MakeShot();
 			_UpdatePreviewPanel();
 			break;
 
@@ -325,23 +377,21 @@ ScreenshotWindow::MessageReceived(BMessage* message)
 // SPDX-SnippetEnd
 
 			delete fScreenshot;
-			fScreenshot = fUtility.MakeScreenshot(fIncludeCursor, fIncludeBorder, fShotType,
-				fSelectedArea);
+			fScreenshot = _MakeShot();
 			_UpdatePreviewPanel();
 			break;
 
 		case kIncludeBorder:
 			fIncludeBorder = (fWindowBorder->Value() == B_CONTROL_ON);
 			delete fScreenshot;
-			fScreenshot = fUtility.MakeScreenshot(fIncludeCursor, fIncludeBorder, fShotType);
+			fScreenshot = _MakeShot();
 			_UpdatePreviewPanel();
 			break;
 
 		case kIncludeCursor:
 			fIncludeCursor = (fShowCursor->Value() == B_CONTROL_ON);
 			delete fScreenshot;
-			fScreenshot = fUtility.MakeScreenshot(fIncludeCursor, fIncludeBorder, fShotType,
-				fSelectedArea);
+			fScreenshot = _MakeShot();
 			_UpdatePreviewPanel();
 			break;
 
@@ -516,6 +566,67 @@ ScreenshotWindow::_NewScreenshot(bool silent, bool clipboard, bool ignoreDelay, 
 	be_roster->Launch("application/x-vnd.haiku-screenshot-cli", &message);
 	be_app->PostMessage(B_QUIT_REQUESTED);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+/*!	"All screens" first, then every screen by its monitor name. With one
+	screen only "All screens", and the menu field is hidden.
+*/
+void
+ScreenshotWindow::_FillScreenMenu()
+{
+	BMenuItem* all = new BMenuItem(B_TRANSLATE("All screens"),
+		new BMessage(kScreenChoice));
+	all->Message()->AddInt32("index", -1);
+	fScreenMenu->AddItem(all);
+	BScreen screen;
+	int32 index = 0;
+	do {
+		if (!screen.IsValid())
+			break;
+		monitor_info info;
+		BString label;
+		label << B_TRANSLATE("Screen") << " " << index + 1;
+		if (screen.GetMonitorInfo(&info) == B_OK && info.name[0] != '\0')
+			label << " – " << info.name;
+		BMessage* message = new BMessage(kScreenChoice);
+		message->AddInt32("index", index);
+		fScreenMenu->AddItem(new BMenuItem(label.String(), message));
+		index++;
+	} while (screen.SetToNext() == B_OK);
+	if (index <= 1) {
+		// One screen: "All screens" is that screen.
+		while (fScreenMenu->CountItems() > 1)
+			delete fScreenMenu->RemoveItem((int32)1);
+	}
+	all->SetMarked(true);
+}
+
+
+/*!	The shot for the current choice: one screen of the whole desktop is
+	the area of that screen (docs/DISPLAY-CORE.md).
+*/
+BBitmap*
+ScreenshotWindow::_MakeShot()
+{
+	if (fShotType == kWholeScreen && fScreenIndex >= 0) {
+		BScreen screen;
+		for (int32 i = 0; i < fScreenIndex; i++) {
+			if (screen.SetToNext() != B_OK)
+				break;
+		}
+		BRect frame = screen.Frame();
+		if (frame.IsValid()) {
+			return fUtility.MakeScreenshot(fIncludeCursor, fIncludeBorder,
+				kShowSelectedArea, frame);
+		}
+	}
+	return fUtility.MakeScreenshot(fIncludeCursor, fIncludeBorder, fShotType,
+		fSelectedArea);
+}
+// SPDX-SnippetEnd
 
 
 void
