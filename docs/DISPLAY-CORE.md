@@ -255,6 +255,34 @@ The HDMI monitor's EDID lists 5 modes: 1920x1080 at 148.5 and 174.5 MHz, 1280x72
 - DP over USB-C is untested (no screen or adapter).
 - Unplugging and plugging in many different monitors uses up VRAM until the next start.
 
+## Stick of 1 Dec and what followed
+
+**The stick** (`generated/boot-5625u-52`):
+- Worked:
+  - choosing the main screen;
+  - Screenshot (all screens, or one).
+- Did not work:
+  - Placing HDMI left of the panel. The Display page stored HDMI at `-1768 -21`, 152 pixels over the panel. app_server refuses a place that overlaps and fell back to "right of the others", so the pointer still crossed on the right.
+  - With HDMI as the main screen it looked right by luck: the panel's stored place overlapped by 1 pixel and fell back to the right as well.
+- Hot plug was tried after a restart. Display Core runs once per stick (the one-shot switch), so that start had only the firmware picture and no further screens. Hot plug is untested.
+
+**Placement fix:**
+- A stored place that overlaps or does not touch is moved to the nearest place where the screen shares an edge with one already placed (`r5_nearest_fit()` in `VirtualScreen.cpp`): beside, above or below, slid along the edge as little as possible.
+- For the stick's value that is HDMI exactly left of the panel, 21 pixels higher.
+- QEMU: the test screen dropped half over the main screen lands just above it, and the page then shows that.
+
+**Seamless boot (no black flash), opt-in** with `display_core_seamless true`; research in issue #4732.
+- Display Core refuses seamless boot on this panel for one reason: the panel reports VSC SDP colorimetry (DPCD `0x2210` bit 3). AMD's check guards drivers that switch to VSC SDP while the VBIOS used MSA. R5 drives MSA, like the VBIOS.
+- R5's DM asks for seamless boot (`seamless_boot_edp_requested`, `allow_seamless_boot_optimization`) and, after each detect, clears that one capability on the eDP link (`r5_amd_detect()`). Display Core stays unchanged, and all its other checks still run.
+- `libr5display` gets `keepBootPicture` at the end of `struct r5_display_device`.
+- Box (`BOX_SEAMLESS=1`):
+  - the panel is "Marked stream for seamless boot optimization";
+  - no backlight off, no panel power off, no link training;
+  - the extended commit and HDMI off still work.
+
+  Without the setting: as before (backlight off, power off, training).
+- If R5 ever sends VSC SDP (HDR, YCbCr 4:2:0), the hook must step aside.
+
 ## Next steps
 
 1. **The DMCUB error** with `display_core_dmub true`: read the CW0/CW1 lines from the next stick report first, then compare with Linux.

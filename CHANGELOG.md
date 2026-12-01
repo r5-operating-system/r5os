@@ -9,6 +9,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-01 - Display: screens snap into place; panel without the black flash (opt-in)
+
+- **Stick of 1 Dec (5625U):**
+  - Worked:
+    - the main screen choice;
+    - Screenshot (all screens, or one);
+    - windows across the screens.
+  - Placing HDMI left of the panel did not take effect. The page stored `multi_screen_place LEN-66ca-U562HTTD -1768 -21`, which overlaps the panel by 152 pixels; app_server refused it and fell back to the right.
+  - Hot plug was tried after a restart, when Display Core no longer ran (one-shot switch), so it is untested.
+- **Fix:** app_server moves an overlapping or loose place to the nearest place sharing an edge (`r5_nearest_fit()`).
+  - QEMU: a drop half over the main screen lands just above it.
+- **Seamless boot, opt-in** (`display_core_seamless true`; research in issue #4732):
+  - R5's DM asks Display Core for seamless boot and hides the panel's VSC SDP colorimetry capability, the one check this panel fails. R5 drives MSA like the VBIOS.
+  - Display Core stays unchanged.
+  - Box with `BOX_SEAMLESS=1`: the panel is marked for seamless boot, with no backlight off, no power off and no training; the extended desktop still works.
+  - Not on hardware yet.
+- `plant-display-core-stick.sh` takes `--seamless` next to `--multi-screen`.
+
 ## 2026-11-30 - Display: drag screens, any side, choose the main screen
 
 - **Stick (5625U, `display_core` once, `multi_screen true`)**, the logs in `generated/boot-5625u-51/`:

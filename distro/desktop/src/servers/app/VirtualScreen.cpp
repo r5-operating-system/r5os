@@ -59,11 +59,74 @@ r5_screen_key(Screen* screen, char* key, size_t size)
 }
 
 
+static bool
+r5_fits(const BRect& frame, const BRegion& placed)
+{
+	return !placed.Intersects(frame)
+		&& placed.Intersects(frame.InsetByCopy(-1, -1));
+}
+
+
+static int32
+r5_clamp(int32 value, int32 low, int32 high)
+{
+	return value < low ? low : (value > high ? high : value);
+}
+
+
+/*!	The place nearest to wanted where a screen of that size overlaps no
+	placed screen and shares an edge with one: beside, above or below each
+	placed screen, slid along that edge as little as possible. Stick, 1 Dec
+	2026: the Display page stored HDMI 152 pixels over the panel, and
+	app_server then put it back on the right. An invalid frame when there
+	is no such place.
+*/
+static BRect
+r5_nearest_fit(const BRect& wanted, const BRegion& placed)
+{
+	if (r5_fits(wanted, placed))
+		return wanted;
+	int32 width = wanted.IntegerWidth() + 1;
+	int32 height = wanted.IntegerHeight() + 1;
+	int32 wx = (int32)wanted.left;
+	int32 wy = (int32)wanted.top;
+	BRect best;
+	int64 bestDistance = -1;
+	for (int32 i = 0; i < placed.CountRects(); i++) {
+		clipping_rect r = placed.RectAtInt(i);
+		// Sharing at least one pixel of the edge.
+		int32 y = r5_clamp(wy, r.top - height + 1, r.bottom);
+		int32 x = r5_clamp(wx, r.left - width + 1, r.right);
+		int32 candidates[4][2] = {
+			{ r.left - width, y },	// left of it
+			{ r.right + 1, y },		// right of it
+			{ x, r.top - height },	// above it
+			{ x, r.bottom + 1 }		// below it
+		};
+		for (int32 c = 0; c < 4; c++) {
+			BRect frame(candidates[c][0], candidates[c][1],
+				candidates[c][0] + width - 1, candidates[c][1] + height - 1);
+			if (!r5_fits(frame, placed))
+				continue;
+			int64 dx = candidates[c][0] - wx;
+			int64 dy = candidates[c][1] - wy;
+			int64 distance = dx * dx + dy * dy;
+			if (bestDistance < 0 || distance < bestDistance) {
+				bestDistance = distance;
+				best = frame;
+			}
+		}
+	}
+	return best;
+}
+
+
 // Where a screen goes, relative to the main screen at (0, 0): the place
 // stored for its monitor (multi_screen_place in the radeon_hd settings,
-// written by the Display page; on any side, so negative too) when it
-// overlaps no screen placed before and touches one of them; right of the
-// screens placed so far, top aligned, otherwise.
+// written by the Display page; on any side, so negative too), moved to
+// the nearest place where it overlaps no screen placed before and touches
+// one of them (r5_nearest_fit()); right of the screens placed so far, top
+// aligned, without a stored place.
 static BRect
 r5_place_screen(Screen* screen, const BRegion& placed, const BRect& desktop,
 	int32 width, int32 height)
@@ -74,9 +137,9 @@ r5_place_screen(Screen* screen, const BRegion& placed, const BRect& desktop,
 	int32 x;
 	int32 y;
 	if (key[0] != '\0' && r5_multi_screen_place(key, &x, &y)) {
-		BRect frame(x, y, x + width - 1, y + height - 1);
-		BRect touch = frame.InsetByCopy(-1, -1);
-		if (!placed.Intersects(frame) && placed.Intersects(touch))
+		BRect frame = r5_nearest_fit(
+			BRect(x, y, x + width - 1, y + height - 1), placed);
+		if (frame.IsValid())
 			return frame;
 	}
 #endif
