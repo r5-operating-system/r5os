@@ -25,6 +25,50 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - Tested: `build-vkquake2.sh` exit 0; `build-locked.sh @r5-raw` jam_exit 0 (image 15:38); one QEMU run (Lavapipe, KVM) on a copy of that image, deleted afterwards. First-start window with the new texts and Cancel inside (screenshot); the demo downloaded and started on Vulkan; played 3.5 minutes (frames change, 50 and 37 fps on screen); `cl_drawfps 1` shows the number; `+error` shows the dialog "vkQuake2 has to stop because of this error", the syslog line is written, and after OK the program is gone. Sound started on every launch, also after `kill -9` and a new start. One vkQuake2 team in `ps` and `roster`, one Deskbar entry. Screenshots: `generated/vkquake2-qemu-1dec/`.
 - Not proven: after typing `cl_drawfps 0` in the console the game window and its Deskbar entry were no longer on screen while the team still ran (no error in the syslog); `cl_drawfps 0` hiding the number is therefore not shown on a screenshot. The recovery from `VK_TIMEOUT` and the device-lost restart did not happen in QEMU and are not tested. No sound was heard (QEMU). The two Deskbar entries and the silence after a restart from stick 56 did not happen in QEMU; on the stick the sound syslog line now shows whether `BSoundPlayer` starts. Nothing on the 5625U yet.
 
+## 2026-12-01 - Build: VirtualBox kernel modules linked like Haiku drivers again (fix of my rebuild)
+
+- Mistake: my rebuild of the VirtualBox Guest Additions (entry below) linked the four kernel modules (`vboxguest`, `vboxdev`, `vboxsf`, `vboxvideo`) without Haiku's kernel add-on flags. The cross linker then split them into a read-only segment plus a GNU_RELRO header. Haiku's kernel ELF loader cannot load that: images built from about 15:11 panicked about 6 s into the boot in QEMU, when app_server's `legacy_driver_probe` loaded `vboxvideo` (`weird program header flags 0x4`, `unhandled pheader type 0x6474e552`, `vm_page_fault` in kernel space). Found by the multi-monitor session's QEMU run. The published `vbox_additions-7.2.22-1` archive has these broken modules; no stick was written with them.
+- Fix:
+  - R5's VirtualBox patch now links `TEMPLATE_VBoxR0Drv` with `-z noseparate-code -z norelro --no-rosegment -z max-page-size=0x1000`, the flags Haiku's own `ArchitectureRules` gives kernel add-ons. The four modules now have one R E and one RW LOAD segment, like `radeon_hd`.
+  - The pin moves to `vbox_additions-7.2.22-2-x86_64.tar.xz` (Release `pkg-vbox_additions-7.2.22-2`).
+  - `apply-vbox-guest.py` now refuses a kernel module with a GNU_RELRO header or a read-only LOAD segment, so a badly linked module stops the build instead of producing an image that panics. Checked: the new modules pass, and the `-1` `vboxvideo` is refused.
+- Tested: the multi-monitor session's QEMU boot with the relinked modules (build 15:33) got past app_server with no panic. A VirtualBox boot, where the additions actually run, was not done.
+
+## 2026-12-01 - Build: VirtualBox Guest Additions pinned, so a cleanup cannot stop the build
+
+- Problem: a cleanup in WSL removed `~/r5os/third_party`, which held the VirtualBox 7.2.22 source, the built Guest Additions and a `host-tools` folder. Every image build then stopped in `apply-vbox-guest.py` ("VirtualBox additions build is missing"), which blocked two sessions.
+- Rebuilding from the recipe in git showed three things that existed only in the lost folder:
+  - IPRT does not declare `mempcpy` for Haiku, although R5's patch adds `mempcpy.asm` for it. The patch now adds `RT_OS_HAIKU` to the declaration in `include/iprt/string.h`. The whole patch (31 files) applies cleanly to a fresh tarball.
+  - `Config.kmk` only sets `VBOX_HAIKU_RCTOOL` when the build host is Haiku. `build-vbox-additions.sh` now passes Haiku's own host `rc` to kmk.
+  - The audio test kit (`vkatadd`, `sys/soundcard.h`) does not build for Haiku. The build now leaves it out (`VBOX_WITH_ADDITIONS_SHIPPING_AUDIO_TEST=`); R5 never shipped it.
+
+  Host tools installed in WSL: `xsltproc`, `yasm`, `acpica-tools`, `libxml2-utils`.
+- Change:
+  - `apply-vbox-guest.py` uses the local build when it exists. Otherwise it takes two pinned files (`packages.sha256`, role `vbox`): `vbox_additions-7.2.22-1-x86_64.tar.xz` (the built additions, Release `pkg-vbox_additions-7.2.22-1`) and `VirtualBox-7.2.22.tar.bz2` from `download.virtualbox.org`.
+  - `r5-packages.sh path` accepts an optional URL.
+  - `publish-package.sh` accepts a `.tar.xz` and the role `vbox`.
+  - `/distro/packages/x86_64/` is ignored as a whole.
+- Tested in WSL:
+  - the additions build exits 0, and all 8 shipped files are within `ELF_LIMITS`;
+  - with the local tree and the local archive hidden, `vbox_tree()` and `tarball_path()` downloaded both pinned files, the sha256 matched, and the sizes passed.
+
+  A full image build with the pinned path, and a boot in VirtualBox, were not run.
+- License: the additions stay GPL-3.0-only. The image still ships the source tarball, the patch and the GPL-3 text, and the Release asset holds only binaries built from that source.
+
+## 2026-12-01 - Wi-Fi: Wi-Fi 4, 5 and 6 on by default on the MT7921 (#4668)
+
+- Problem: Wi-Fi 4, 5 and 6 (HT, VHT, HE) were built into `mt7922wifi` but off unless the settings file said `ht_vht true` and `he true`, so a user got 802.11a/b/g only.
+- Change: `if_mtk.c` turns `ht_vht` and `he` on when the `mt7922wifi` settings file or the key is absent. `ht_vht false` or `he false` turns one off. The stick tool `wifi-next 1` now writes both as `false` (the "everything off" boot), and `wifi-check` expects that file on boot 1.
+- Why now (owner, 1 Dec 2026): stick 56 (`generated/boot-5625u-56`) planted `ht_vht true` and `he true`. The driver logged `he on, 2 streams`, joined the owner's router on 5 GHz channel 40 (WPA2), the Wi-Fi menu showed "Wi-Fi 6", the 37 MB vkQuake2 demo downloaded over it, and there was no panic.
+- Not yet done, and against the pass rule in `docs/WIFI.md` (the owner's choice to go ahead):
+  - the download speed with the switches off and on (#4523);
+  - one hour without a panic;
+  - "HE MCS" in the link details;
+  - the `max_bw` and PHY tag byte 11 assumptions checked against a log.
+
+  `wifi-check` was not run on stick 56.
+- Tested: the driver change was not built separately (the next stick build is the compile check). `wifi-next` and `wifi-check` pass `sh -n`.
+
 ## 2026-12-01 - vkQuake2: icons in the first-start cards, no empty gray band (1.5.10-2)
 
 - Problem: in vkQuake2's first-start window, the two choice cards had an empty space on the left, and an empty gray band sat above Cancel.

@@ -30,6 +30,7 @@ r5_pkg_hash_ok() {
 r5_pkg_url() {
 	local file="$1" stem
 	stem="${file%-x86_64.hpkg}"
+	stem="${stem%-x86_64.tar.xz}"
 	echo "$R5_PKG_RELEASES/pkg-$stem/$file"
 }
 
@@ -88,15 +89,21 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 	set -eu
 	case "${1:-}" in
 		path)
-			[[ $# -eq 2 ]] || { echo "usage: $0 path <file>" >&2; exit 2; }
-			r5_pkg_fetch "$2"
+			# An optional URL fetches a pinned file from elsewhere, such as the
+			# VirtualBox source tarball from download.virtualbox.org.
+			[[ $# -eq 2 || $# -eq 3 ]] || { echo "usage: $0 path <file> [url]" >&2; exit 2; }
+			if [[ $# -eq 3 ]]; then
+				r5_pkg_fetch "$2" "" "$3"
+			else
+				r5_pkg_fetch "$2"
+			fi
 			;;
 		list)
 			[[ $# -eq 2 ]] || { echo "usage: $0 list <role>" >&2; exit 2; }
 			r5_pkg_list "$2"
 			;;
 		*)
-			echo "usage: $0 path <file> | list <role>" >&2
+			echo "usage: $0 path <file> [url] | list <role>" >&2
 			exit 2
 			;;
 	esac

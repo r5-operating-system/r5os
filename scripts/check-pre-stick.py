@@ -583,6 +583,25 @@ def source_list() -> tuple[str, ...]:
     die("apply-radeon.py has no FILES list")
 
 
+def pinned_sha(package: str) -> str:
+    """The sha256 the branch pins for a package. Packages are not in git
+    (#4681): the hash is in distro/packages/packages.sha256, and the build
+    takes the file from the cache or the GitHub Release by that hash. A
+    local build output, when present, must match it."""
+    pins = ROOT / "distro" / "packages" / "packages.sha256"
+    pinned = None
+    for line in pins.read_text(encoding="utf-8").splitlines():
+        fields = line.split()
+        if len(fields) >= 2 and fields[0] == package:
+            pinned = fields[1]
+    if pinned is None:
+        die(f"{package} has no line in distro/packages/packages.sha256")
+    local = ROOT / "distro" / "packages" / "x86_64" / package
+    if local.exists() and sha256(local.read_bytes()) != pinned:
+        die(f"{local} does not match its pin {pinned}")
+    return pinned
+
+
 def wsl(script: str) -> str:
     try:
         out = subprocess.check_output(
@@ -734,9 +753,9 @@ def check_image(commit: str, iso: str) -> None:
     print(f"script r5-wsi-window-test.sh {packed}")
     for package in PACKAGES:
         image_sha = file_sha_wsl(f"{out}/{package}")
-        disk = sha256((ROOT / "distro" / "packages" / "x86_64" / package).read_bytes())
+        disk = pinned_sha(package)
         if image_sha != disk:
-            die(f"{package} in the image is {image_sha}, the branch copy is {disk}")
+            die(f"{package} in the image is {image_sha}, the branch pin is {disk}")
         print(f"package {package} {image_sha}")
     for name in HOME:
         image_sha = file_sha_wsl(f"{out}/home/{name}")
