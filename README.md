@@ -23,8 +23,7 @@ pleasure to use, with plenty of personality of its own.
   mode? Obviously.
 - **Themes.** Light or dark, your own accent colour, round or square
   corners, and a Deskbar that can float.
-- **Multi-monitor.** Connect a second screen over HDMI and use one
-  desktop on both. On Selected Hardware for now.
+- **Multi-monitor.** Connect a second monitor (over HDMI).
 - **Speaks Vulkan and OpenGL, no Linux required.** RADV for Vulkan,
   OpenGL on top. Yes, really.
 - **Settings that don't send you on a treasure hunt.** Display, Theme,
@@ -32,8 +31,9 @@ pleasure to use, with plenty of personality of its own.
   controllers, About R5 and more, all in one window. Change it, see it,
   done.
 - **Your account, your stuff.** User accounts, a sign-in screen, screen
-  locking and separate home folders. Switch between people without
-  closing your apps. There's also a guest account and a Shared folder.
+  locking and separate home folders. There's also a guest account and a
+  Shared folder.
+- **Fast user switching.**
 - **Aomi.** Our own web browser, built on Servo. Still experimental.
 - **exFAT and SD cards.** Write to exFAT cards and USB sticks. Realtek
   SD card readers work.
