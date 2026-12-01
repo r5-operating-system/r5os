@@ -6,6 +6,8 @@
 
 #include "TextField.h"
 
+#include "FieldFrame.h"
+
 #include <Button.h>
 #include <ControlLook.h>
 #include <Font.h>
@@ -318,7 +320,6 @@ BTextField::Draw(BRect updateRect)
 	// The frame of BPasswordControl, without the eye.
 	BRect bounds = Bounds();
 	float u = unit();
-	float radius = 4.0f * u;
 	float ring = ring_width();
 	BRect field = bounds.InsetByCopy(ring, ring);
 	rgb_color parent = Parent() != NULL ? Parent()->ViewColor()
@@ -328,38 +329,13 @@ BTextField::Draw(BRect updateRect)
 	SetHighColor(parent);
 	FillRect(bounds);
 
-	rgb_color bg = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
-	rgb_color accent = ui_color(B_STATUS_BAR_COLOR);
 	rgb_color border = tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
 		B_DARKEN_3_TINT);
 	bool focus = fTextView->IsFocus() && Window() != NULL
 		&& Window()->IsActive();
-
-	SetDrawingMode(B_OP_ALPHA);
-	SetBlendingMode(B_CONSTANT_ALPHA, B_ALPHA_OVERLAY);
-	if (focus && IsEnabled()) {
-		border = accent;
-		rgb_color halo = accent;
-		halo.alpha = 56;
-		SetHighColor(halo);
-		SetPenSize(ring);
-		BRect haloRect = bounds.InsetByCopy(ring / 2, ring / 2);
-		StrokeRoundRect(haloRect, radius + ring / 2, radius + ring / 2);
-		SetPenSize(1.0f);
-	}
-	rgb_color fill = IsEnabled() ? bg
-		: mix_color(bg, ui_color(B_PANEL_BACKGROUND_COLOR), 128);
-	fill.alpha = 255;
-	SetDrawingMode(B_OP_COPY);
-	SetHighColor(fill);
-	FillRoundRect(field, radius, radius);
-	SetDrawingMode(B_OP_ALPHA);
-	SetHighColor(0, 0, 0, 20);
-	StrokeLine(BPoint(field.left + radius, field.top + 1),
-		BPoint(field.right - radius, field.top + 1));
-	SetHighColor(border);
-	StrokeRoundRect(field, radius, radius);
-	SetDrawingMode(B_OP_COPY);
+	if (focus && IsEnabled())
+		border = ui_color(B_STATUS_BAR_COLOR);
+	draw_field_frame(this, bounds, IsEnabled(), focus && IsEnabled(), border);
 
 	if (fRightHint.Length() > 0) {
 		BFont small(be_plain_font);
@@ -369,6 +345,10 @@ BTextField::Draw(BRect updateRect)
 		font_height height;
 		small.GetHeight(&height);
 		SetFont(&small);
+		rgb_color bg = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
+		rgb_color fill = IsEnabled() ? bg
+			: mix_color(bg, ui_color(B_PANEL_BACKGROUND_COLOR), 128);
+		fill.alpha = 255;
 		SetLowColor(fill);
 		SetHighColor(hint_color());
 		float x = field.right - 10.0f * u - small.StringWidth(hint.String());

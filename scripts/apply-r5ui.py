@@ -36,6 +36,8 @@ FILES = (
     "PasswordControl.h",
     "TextField.cpp",
     "TextField.h",
+    "FieldFrame.cpp",
+    "FieldFrame.h",
     "Note.cpp",
     "Note.h",
     "IconView.cpp",

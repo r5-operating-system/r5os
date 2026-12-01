@@ -353,7 +353,7 @@ Users: Add account, Change password, and the name and email on the Users and Acc
 
 ## Note
 
-`BAppearanceKit::BNote` (30 Nov 2026) is a rounded note. The header is `<Note.h>`. The fill is the window-tab colour mixed into the document background by 70, so it follows the theme, with a border mixed a step further toward the tab colour. The text is `B_DOCUMENT_TEXT_COLOR`, wrapped to the width, in `be_plain_font`. The corners outside the round box show the parent's colour. The height follows the width (`HasHeightForWidth()`). The preferred width is 376 mockup pixels. It is not archived.
+`BAppearanceKit::BNote` (30 Nov 2026) is a rounded note. The header is `<Note.h>`. The fill is the window-tab colour mixed into the document background by 70, so it follows the theme, with a border mixed a step further toward the tab colour. The text is `B_DOCUMENT_TEXT_COLOR`, wrapped to the width, in `be_plain_font`, with the line gap of the old account note. The corners outside the round box show the parent's colour. The height follows the width (`HasHeightForWidth()`). The preferred width is 376 mockup pixels. It is not archived. `SetSignInMetrics()` is the Sign in plate: the tab colour mixed by 60, and the line gap of the old guest note. The height is then the height for a width of 376 mockup pixels.
 
 What was checked first: `BTextView` wraps text and does not draw this plate. `BCard` is a document or panel card.
 
@@ -362,6 +362,7 @@ What was checked first: `BTextView` wraps text and does not draw this plate. `BC
 
 BAppearanceKit::BNote* note = new BAppearanceKit::BNote(
 	"Everything you make as Guest is deleted when you log out.");
+note->SetSignInMetrics();
 ```
 
 Users: the note in Change password, and the guest and first-start notes on Sign in.

@@ -343,6 +343,7 @@ LoginView::LoginView()
 	fGuestNote = new BAppearanceKit::BNote(
 		B_TRANSLATE("Everything you make as Guest is deleted when you log out. "
 		"Save what you want to keep on a USB stick or in the Shared folder."));
+	fGuestNote->SetSignInMetrics();
 	fGuestNote->Hide();
 
 	// Accounts step 5: an installed R5 asks an account without a password
@@ -379,6 +380,7 @@ LoginView::LoginView()
 	fLiveNote = new BAppearanceKit::BNote(
 		B_TRANSLATE("You're trying R5. Passwords for mail and online accounts "
 			"are forgotten when you shut down."));
+	fLiveNote->SetSignInMetrics();
 	fLiveNote->Hide();
 
 	BGroupLayout* formLayout = (BGroupLayout*)fFormCard->GetLayout();

@@ -43,6 +43,9 @@ PROJECT = "r5"
 MAIN = "bluetooth"
 MAIN_NAME = "preferences/r5bt"
 REMOVE = ("wifi", "bluetooth_deskbar")
+# Folders deleted from distro/catalogs. Discovery does not remove them
+# (configuration "remove" is false). The signature was x-vnd.R5OS-Users.
+GONE = ("preferences/users", "preferences-users")
 ADDON = "weblate.discovery.discovery"
 
 CONFIGURATION = {
@@ -80,6 +83,7 @@ def main(argv: list[str]) -> int:
     print(f"3. delete {', '.join(PROJECT + '/' + slug for slug in REMOVE)}")
     print(f"4. add to {PROJECT}/{MAIN}:")
     print(json.dumps(body, indent=2))
+    print(f"5. delete leftover catalog components: {', '.join(GONE)}")
     if "--apply" not in argv:
         print("\nNothing sent. Run again with --apply to do it.")
         return 0
@@ -134,6 +138,30 @@ def main(argv: list[str]) -> int:
             token, body)
         print(f"4. Component discovery is on (add-on {result.get('id')})")
     print("Weblate now creates a component for each catalog folder on main.")
+
+    components = request("GET", f"/projects/{PROJECT}/components/", token)
+    by_slug = {item["slug"]: item for item in (components or {}).get("results",
+        [])}
+    gone = [slug for slug in GONE if slug in by_slug]
+    for item in by_slug.values():
+        if item.get("name") in GONE and item["slug"] not in gone:
+            gone.append(item["slug"])
+    if not gone:
+        print("5. no leftover Users catalog component")
+        return 0
+    answer = input(f"Type delete to delete {', '.join(gone)}: ")
+    if answer.strip() != "delete":
+        raise SystemExit("Not deleted. The Users catalog component is still "
+            "on Weblate.")
+    for slug in gone:
+        state = request("GET", f"/components/{PROJECT}/{slug}/repository/",
+            token)
+        if state.get("needs_commit") or state.get("needs_push"):
+            raise SystemExit(f"{slug} has changes in Weblate that are not in "
+                "the repository yet. Let Weblate commit and push them, merge "
+                "its pull request, then run this again. Nothing deleted.")
+        request("DELETE", f"/components/{PROJECT}/{slug}/", token)
+        print(f"5. deleted {slug}")
     return 0
 
 

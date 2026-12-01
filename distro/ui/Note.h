@@ -52,6 +52,11 @@ public:
 	virtual	void				GetHeightForWidth(float width, float* min,
 									float* max, float* preferred);
 
+			// Sign in. The plate is the tab colour mixed by 60, and the
+			// line gap is the one the old guest note used. The account
+			// note keeps the mix of 70 and the old note label's line gap.
+			void				SetSignInMetrics();
+
 private:
 			float				_HeightFor(float width) const;
 
@@ -64,6 +69,7 @@ private:
 			BNote&				operator=(const BNote&);
 
 			BString				fText;
+			bool				fSignIn;
 			uint32				_reserved[4];
 };
 

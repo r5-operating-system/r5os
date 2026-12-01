@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-01 - Review of the Users and Accounts reuse, stopped before the build
+
+- Change: `BTextField` and `BPasswordControl` draw the halo, the fill and the stroke through one internal function, `draw_field_frame()` in `distro/ui/FieldFrame.cpp`. It is not a public call. The password field still chooses its own border, including the red one, and still draws the eye itself. `BNote::SetSignInMetrics()` is the Sign in plate (tab colour mixed by 60, the old guest line gap). The account note keeps the mix of 70 and the old note label's line gap. The Users catalog `distro/catalogs/preferences/users/` (`x-vnd.R5OS-Users`) is removed. `scripts/catalogs.py` has no separate list; it walks the folders. `scripts/weblate-discovery.py` can delete the leftover Weblate component. The Account admin texts stay in Login's catalog, and the page texts stay in `settings_accounts`.
+- Deliberate: the signed-in account cannot disable itself on the page. That stays as it is.
+- Not done: no jam and no QEMU in this commit. The pictures, the pixel comparison with `origin/main`, and the check of "The settings file could not be read" on a main boot are not run. The Weblate component was not deleted on hosted.weblate.org; that needs the owner's key and `py scripts/weblate-discovery.py --apply`.
+
 ## 2026-11-30 - Users and Accounts is only the Settings page; shared text field, note, and atomic file replace
 
 - Problem: the old Users program (`distro/users/Users.cpp`, `application/x-vnd.R5OS-Users`) was still installed beside the Settings page that replaced it. Add account and Change password drew their own text field and note, and Sign in drew a second note. Virtual memory, Notifications, Settings storage and the driver settings each wrote a file with `open`, `write`, `fsync` and `rename`.

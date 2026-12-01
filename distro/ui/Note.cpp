@@ -35,10 +35,10 @@ px(float value)
 
 
 static rgb_color
-note_fill()
+note_fill(bool signIn)
 {
 	return mix_color(ui_color(B_DOCUMENT_BACKGROUND_COLOR),
-		ui_color(B_WINDOW_TAB_COLOR), 70);
+		ui_color(B_WINDOW_TAB_COLOR), signIn ? 60 : 70);
 }
 
 
@@ -94,7 +94,8 @@ wrap_lines(const BString& text, const BFont& font, float maxWidth,
 BNote::BNote(const char* text)
 	:
 	BView("note", B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE),
-	fText(text != NULL ? text : "")
+	fText(text != NULL ? text : ""),
+	fSignIn(false)
 {
 	SetFont(be_plain_font);
 	SetFlags(Flags() | B_SUPPORTS_LAYOUT);
@@ -124,12 +125,25 @@ BNote::Text() const
 
 
 void
+BNote::SetSignInMetrics()
+{
+	fSignIn = true;
+	// font_px(be_plain_font, 12) from Sign in: half-point sizes.
+	BFont font(be_plain_font);
+	font.SetSize(floorf(be_plain_font->Size() * 2 + 0.5f) / 2);
+	SetFont(&font);
+	InvalidateLayout();
+	Invalidate();
+}
+
+
+void
 BNote::Draw(BRect updateRect)
 {
 	(void)updateRect;
 	BRect bounds = Bounds();
-	rgb_color fill = note_fill();
-	float radius = px(6);
+	rgb_color fill = note_fill(fSignIn);
+	float radius = fSignIn ? floorf(6.0f * unit()) : px(6);
 	if (Parent() != NULL) {
 		SetHighColor(Parent()->ViewColor());
 		FillRect(bounds);
@@ -143,16 +157,18 @@ BNote::Draw(BRect updateRect)
 	GetFont(&font);
 	font_height height;
 	font.GetHeight(&height);
-	float lineH = ceilf(height.ascent + height.descent + height.leading) + 2;
-	float padX = px(12);
-	float padY = px(10);
+	float lineH = ceilf(height.ascent + height.descent + height.leading);
+	if (fSignIn)
+		lineH += 2;
+	float padX = fSignIn ? 12.0f * unit() : px(12);
+	float padY = fSignIn ? 10.0f * unit() : px(10);
 	BString lines[kMaxLines];
 	int32 count = wrap_lines(fText, font, bounds.Width() - padX * 2, lines,
 		kMaxLines);
 	SetHighColor(ui_color(B_DOCUMENT_TEXT_COLOR));
 	SetLowColor(fill);
 	SetDrawingMode(B_OP_OVER);
-	float y = padY + height.ascent;
+	float y = fSignIn ? padY + height.ascent : padY + ceilf(height.ascent);
 	for (int32 i = 0; i < count; i++) {
 		if (lines[i].Length() > 0)
 			DrawString(lines[i].String(), BPoint(padX, y));
@@ -177,18 +193,26 @@ float
 BNote::_HeightFor(float width) const
 {
 	BFont font(be_plain_font);
+	if (fSignIn)
+		font.SetSize(floorf(be_plain_font->Size() * 2 + 0.5f) / 2);
 	font_height height;
 	font.GetHeight(&height);
-	float lineH = ceilf(height.ascent + height.descent + height.leading) + 2;
+	float lineH = ceilf(height.ascent + height.descent + height.leading);
+	if (fSignIn)
+		lineH += 2;
+	float textWidth = fSignIn ? width - 24.0f * unit() : width - px(24);
+	float pad = fSignIn ? 20.0f * unit() : px(10) + px(10);
 	BString lines[kMaxLines];
-	int32 count = wrap_lines(fText, font, width - px(24), lines, kMaxLines);
-	return ceilf(px(20) + count * lineH);
+	int32 count = wrap_lines(fText, font, textWidth, lines, kMaxLines);
+	return ceilf(pad + count * lineH);
 }
 
 
 BSize
 BNote::MinSize()
 {
+	if (fSignIn)
+		return PreferredSize();
 	return BSize(px(160), _HeightFor(px(160)));
 }
 
@@ -196,6 +220,8 @@ BNote::MinSize()
 BSize
 BNote::MaxSize()
 {
+	if (fSignIn)
+		return BSize(B_SIZE_UNLIMITED, PreferredSize().height);
 	return BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED);
 }
 
@@ -203,7 +229,7 @@ BNote::MaxSize()
 BSize
 BNote::PreferredSize()
 {
-	float width = px(376);
+	float width = fSignIn ? 376.0f * unit() : px(376);
 	return BSize(width, _HeightFor(width));
 }
 
@@ -211,7 +237,7 @@ BNote::PreferredSize()
 bool
 BNote::HasHeightForWidth()
 {
-	return true;
+	return !fSignIn;
 }
 
 
