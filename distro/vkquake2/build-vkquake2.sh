@@ -4,7 +4,7 @@
 #
 # Cross-build vkQuake2 1.5.10 from the pinned r5-operating-system/vkQuake2
 # fork commit, link R5's First-Start window (libr5ui/libr5icons) and icon
-# resources, and pack vkquake2-1.5.10-1-x86_64.hpkg.
+# resources, and pack vkquake2-1.5.10-2-x86_64.hpkg.
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -20,7 +20,7 @@ TARBALL="$SRCROOT/vkQuake2-${VKQUAKE2_COMMIT}.tar.gz"
 WORK="$SRCROOT/work"
 OBJ="$SRCROOT/obj"
 STAGE="$SRCROOT/pkg"
-OUT="$ROOT/distro/packages/x86_64/vkquake2-1.5.10-1-x86_64.hpkg"
+OUT="$ROOT/distro/packages/x86_64/vkquake2-1.5.10-2-x86_64.hpkg"
 
 BIN="$HAIKU/generated.x86_64/cross-tools-x86_64/bin"
 CC="$BIN/x86_64-unknown-haiku-gcc"
@@ -99,7 +99,7 @@ fi
 
 cat > "$STAGE/.PackageInfo" <<'EOF'
 name		vkquake2
-version		1.5.10-1
+version		1.5.10-2
 architecture	x86_64
 summary		"Quake II with Vulkan renderer (R5 Vulkan demo)"
 description	"vkQuake2 with native R5 Vulkan WSI (VK_RFIVE_view_surface), BSoundPlayer audio, automatic fallback to the software renderer, and a first-start setup window for the official Quake II demo or your own game data."

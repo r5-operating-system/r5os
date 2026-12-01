@@ -177,13 +177,15 @@ if "\tr5servo-0.8.0-7\n" not in text:
     )
 if "\tr5servo-0.8.0-7\n" not in text:
     sys.exit("r5servo pin missing")
-if "\tvkquake2-1.5.10-1\n" not in text:
+# Any older vkquake2 revision becomes this one (1.5.10-2: first-start icons).
+text = re.sub(r"\tvkquake2-1\.5\.10-[0-9]+\n", "\tvkquake2-1.5.10-2\n", text)
+if "\tvkquake2-1.5.10-2\n" not in text:
     text = text.replace(
         "\tvulkanteapot-1.0.0-6\n",
-        "\tvulkanteapot-1.0.0-6\n\tvkquake2-1.5.10-1\n",
+        "\tvulkanteapot-1.0.0-6\n\tvkquake2-1.5.10-2\n",
         1,
     )
-if "\tvkquake2-1.5.10-1\n" not in text:
+if "\tvkquake2-1.5.10-2\n" not in text:
     sys.exit("vkquake2 pin missing")
 path.write_text(text, encoding="utf-8")
 print("pin updated")
