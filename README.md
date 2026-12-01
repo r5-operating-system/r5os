@@ -27,14 +27,17 @@ pleasure to use, with plenty of personality of its own.
 - **Speaks Vulkan and OpenGL, no Linux required.** RADV for Vulkan,
   OpenGL on top. Yes, really.
 - **Settings that don't send you on a treasure hunt.** Display, Theme,
-  Appearance, Power, Wi-Fi, Network, Bluetooth, Notifications, Game
-  controllers, About R5 and more, all in one window. Change it, see it,
+  Appearance, Power, Wi-Fi, Network, Bluetooth, Printers, Notifications,
+  Game controllers, About R5 and more, all in one window. Change it, see it,
   done.
 - **Your account, your stuff.** User accounts, a sign-in screen, screen
   locking and separate home folders. There's also a guest account and a
   Shared folder.
 - **Fast user switching.**
 - **Aomi.** Our own web browser, built on Servo. Still experimental.
+- **Printers.** See your printers, their status and ink, and your print
+  jobs in Settings. Every account has its own default printer. Print
+  without a driver, or save as PDF.
 - **exFAT and SD cards.** Write to exFAT cards and USB sticks. Realtek
   SD card readers work.
 - **Wi-Fi 6 and WPA3.** On selected cards, plus IPv6, network discovery
