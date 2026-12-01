@@ -59,7 +59,6 @@ static const uint32 kHubp0SurfacePitch = 0x0eb1c;
 static struct r5_display* sDisplay;
 static bool sDebug;
 static bool sUseDmub;
-static bool sSeamless;
 
 // The report, the marker and the one-shot switch are written in place.
 // BFS keeps creating, renaming and removing a file in its journal, which a
@@ -316,10 +315,6 @@ display_core_wanted()
 			true);
 		sDebug = get_driver_boolean_parameter(settings, "display_core_debug",
 			false, true);
-		// Keep the firmware's picture on the panel (no black flash) when
-		// Display Core accepts its timing (docs/DISPLAY-CORE.md).
-		sSeamless = get_driver_boolean_parameter(settings,
-			"display_core_seamless", false, true);
 		sUseDmub = get_driver_boolean_parameter(settings, "display_core_dmub",
 			false, true);
 		// M10: "gpu false" turns off every GPU path, this one too.
@@ -912,9 +907,6 @@ r5_display_core_start()
 	device.agpEnd = 0;
 	device.memoryWidth = 64;
 	device.scanoutFromSystemMemory = false;
-	device.keepBootPicture = sSeamless;
-	report("seamless boot: %s", sSeamless ? "asked (display_core_seamless)"
-		: "off");
 
 	report("step: open (dc_create)");
 	r5_display_register_engine(&r5_display_engine_amd);

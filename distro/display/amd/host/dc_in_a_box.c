@@ -563,8 +563,6 @@ main(int argc, char **argv)
 	device.agpStart = 0xffffff000000ull;
 	device.agpEnd = 0;
 	device.memoryWidth = 64;
-	/* BOX_SEAMLESS: as radeon_hd's "display_core_seamless true" */
-	device.keepBootPicture = getenv("BOX_SEAMLESS") != NULL;
 	device.scanoutFromSystemMemory = strcmp(c->mode, "iommu") == 0
 		|| getenv("BOX_VM") != NULL;
 

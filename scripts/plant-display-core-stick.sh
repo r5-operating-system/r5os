@@ -20,45 +20,31 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE"
 D=myfs/home/config/settings/kernel/drivers
 
-# Options, each adding one line to the radeon_hd settings that
-# plant-m10-stick.sh just planted (docs/DISPLAY-CORE.md):
-#   --multi-screen  "multi_screen true", the extended desktop;
-#   --seamless      "display_core_seamless true", keep the firmware's
-#                   picture on the panel (no black flash).
-LINES=""
-for option in "$@"; do
-	case "$option" in
-		--multi-screen) LINES="$LINES multi_screen" ;;
-		--seamless) LINES="$LINES display_core_seamless" ;;
-		*) echo "plant FAIL: unknown option $option" >&2; exit 1 ;;
-	esac
-done
-if [ -n "$LINES" ]; then
+# --multi-screen: the extended desktop (docs/DISPLAY-CORE.md, "Extended
+# desktop"): "multi_screen true" is added to the radeon_hd settings that
+# plant-m10-stick.sh just planted.
+if [ "${1:-}" = "--multi-screen" ]; then
 	"$BFS" --start-offset 6291456 "$IMG" > /dev/null 2>&1 <<EOT
 cp $D/radeon_hd :$STAGE/radeon_hd
 quit
 EOT
 	[ -s "$STAGE/radeon_hd" ] || { echo "plant FAIL: no radeon_hd" >&2; exit 1; }
-	for name in $LINES; do
-		printf '%s true\n' "$name" >> "$STAGE/radeon_hd"
-	done
+	printf 'multi_screen true\n' >> "$STAGE/radeon_hd"
 	"$BFS" --start-offset 6291456 "$IMG" > /dev/null 2>&1 <<EOT
 rm $D/radeon_hd
 cp :$STAGE/radeon_hd $D/radeon_hd
 quit
 EOT
-	got=$("$BFS" --start-offset 6291456 "$IMG" 2>/dev/null <<EOT
+	if ! "$BFS" --start-offset 6291456 "$IMG" 2>/dev/null <<EOT \
+		| grep -q "multi_screen true"
 cat $D/radeon_hd
 quit
 EOT
-)
-	for name in $LINES; do
-		if ! printf '%s\n' "$got" | grep -q "$name true"; then
-			echo "plant FAIL: $name is not in the radeon_hd settings" >&2
-			exit 1
-		fi
-		echo "planted $name true"
-	done
+	then
+		echo "plant FAIL: multi_screen is not in the radeon_hd settings" >&2
+		exit 1
+	fi
+	echo "planted multi_screen true"
 fi
 
 # The three files exist before the start and are only written in place

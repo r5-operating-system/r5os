@@ -9,6 +9,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-01 - Display: seamless boot froze the 5625U; removed
+
+- **Stick of 1 Dec**, with `display_core_seamless true` and `multi_screen true` (report in `generated/boot-5625u-54`):
+  - The hook ran ("link 0: VSC SDP colorimetry hidden for seamless boot") and the boot commit returned ("commit of 2 screens: done").
+  - Then the panel showed yellow pixels and the machine froze. The report stops after "output 1" during the start, and the marker stayed at 1.
+  - The syslog was lost (forced power-off; BFS loses files created since mount).
+  - Windows then hung at its next start and went into its recovery environment for a while. When it asked to continue, it started normally.
+- **Mistake:** a hardware change went on a stick with only the box behind it. The box checks register writes, not what the panel scans out. AGENTS.md asks for a reference first (here: Linux on this machine), and Linux itself does not boot this panel seamlessly.
+- **Removed:**
+  - the DM hook, `keepBootPicture` in `libr5display`, the `display_core_seamless` setting, `BOX_SEAMLESS`, and `--seamless` in the stick script;
+  - Display Core is back to "no seamless boot", as amdgpu does on DCN 2.1.
+- **Not tested on that stick:** the placement fix and hot plug (the machine froze before).
+- **Kept:** the placement fix (`r5_nearest_fit()`), QEMU-tested.
+- **Safety held:** the marker made the next R5 start skip Display Core.
+
 ## 2026-12-01 - Display: screens snap into place; panel without the black flash (opt-in)
 
 - **Stick of 1 Dec (5625U):**

@@ -126,13 +126,6 @@ struct r5_display_device {
 	uint64_t agpEnd;
 	uint32_t memoryWidth;	/* bits */
 	bool scanoutFromSystemMemory;	/* AMD: "S/G display", GPU VM for scanout */
-	/*
-	 * Keep the firmware's picture on the built-in panel when the engine can
-	 * take it over as it is (no black flash at start). The engine still
-	 * checks the timing and falls back to a full setup. Fields are only
-	 * added at the end.
-	 */
-	bool keepBootPicture;
 };
 
 /* --- Modes, buffers and outputs ------------------------------------------ */

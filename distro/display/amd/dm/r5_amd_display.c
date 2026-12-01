@@ -196,13 +196,10 @@ r5_amd_open(const struct r5_display_host *host,
 	/* DCN 2.1 with a production DMCUB firmware: no DMCU (amdgpu_dm) */
 	init.flags.disable_dmcu = true;
 	init.flags.gpu_vm_support = device->scanoutFromSystemMemory;
-	/* Seamless boot (keepBootPicture, radeon_hd "display_core_seamless"):
-	 * Display Core takes the firmware's eDP timing over when
-	 * dc_validate_boot_timing() accepts it, else it sets the panel up from
-	 * scratch as amdgpu does on DCN 2.1. See r5_amd_detect() for the one
-	 * capability R5 hides from that check. */
-	init.flags.seamless_boot_edp_requested = device->keepBootPicture;
-	init.flags.allow_seamless_boot_optimization = device->keepBootPicture;
+	/* No seamless boot: Display Core refuses it for a panel with VSC SDP
+	 * colorimetry (dc_validate_boot_timing()), which the 5625U's panel has.
+	 * The panel is set up from scratch, as amdgpu does. */
+	init.flags.seamless_boot_edp_requested = false;
 
 	amd->dc = dc_create(&init);
 	if (amd->dc == NULL) {
@@ -320,26 +317,6 @@ r5_amd_detect(void *engine, uint32_t connector,
 		return -ENOENT;
 
 	dc_link_detect(link, DETECT_REASON_BOOT);
-
-	/*
-	 * Seamless boot: dc_validate_boot_timing() refuses a panel that can take
-	 * VSC SDP colorimetry, because a driver that switches to VSC SDP would
-	 * leave MISC1 bit 6 as the VBIOS set it (Linux da52f579d948). R5 never
-	 * switches: it drives MSA, like the VBIOS (no
-	 * use_vsc_sdp_for_colorimetry on any stream), so the capability is
-	 * hidden from Display Core on the panel; every other check still runs.
-	 * Box test: with the bit cleared the panel is "Marked stream for
-	 * seamless boot optimization" and not power-cycled. If R5 ever sends
-	 * VSC SDP (HDR, YCbCr 4:2:0), this must step aside. Runs after every
-	 * detect, which reads the DPCD again.
-	 */
-	if (amd->device.keepBootPicture
-		&& link->connector_signal == SIGNAL_TYPE_EDP
-		&& link->dpcd_caps.dprx_feature.bits.VSC_SDP_COLORIMETRY_SUPPORTED) {
-		link->dpcd_caps.dprx_feature.bits.VSC_SDP_COLORIMETRY_SUPPORTED = 0;
-		r5_amd_log(amd, R5_DISPLAY_LOG_INFO, "amd: link %u: VSC SDP "
-			"colorimetry hidden for seamless boot (R5 drives MSA)", connector);
-	}
 
 	memset(info, 0, sizeof(*info));
 	info->index = connector;

@@ -271,24 +271,25 @@ The HDMI monitor's EDID lists 5 modes: 1920x1080 at 148.5 and 174.5 MHz, 1280x72
 - For the stick's value that is HDMI exactly left of the panel, 21 pixels higher.
 - QEMU: the test screen dropped half over the main screen lands just above it, and the page then shows that.
 
-**Seamless boot (no black flash), opt-in** with `display_core_seamless true`; research in issue #4732.
-- Display Core refuses seamless boot on this panel for one reason: the panel reports VSC SDP colorimetry (DPCD `0x2210` bit 3). AMD's check guards drivers that switch to VSC SDP while the VBIOS used MSA. R5 drives MSA, like the VBIOS.
-- R5's DM asks for seamless boot (`seamless_boot_edp_requested`, `allow_seamless_boot_optimization`) and, after each detect, clears that one capability on the eDP link (`r5_amd_detect()`). Display Core stays unchanged, and all its other checks still run.
-- `libr5display` gets `keepBootPicture` at the end of `struct r5_display_device`.
-- Box (`BOX_SEAMLESS=1`):
-  - the panel is "Marked stream for seamless boot optimization";
-  - no backlight off, no panel power off, no link training;
-  - the extended commit and HDMI off still work.
-
-  Without the setting: as before (backlight off, power off, training).
-- If R5 ever sends VSC SDP (HDR, YCbCr 4:2:0), the hook must step aside.
+**Seamless boot: tried on the stick of 1 Dec, failed, removed** (issue #4732).
+- **The idea** (research in #4732): Display Core refuses seamless boot on this panel for one reason. The panel reports VSC SDP colorimetry (DPCD `0x2210` bit 3), and R5 drives MSA like the VBIOS.
+- **The test:**
+  - A DM hook asked for seamless boot and hid that capability, opt-in with `display_core_seamless true`.
+  - In the box the panel was marked for seamless boot, with no power-off and no training.
+- **On the 5625U:**
+  - The report shows the hook ran ("VSC SDP colorimetry hidden") and the first commit returned ("commit of 2 screens: done").
+  - Then the panel showed yellow pixels and the machine froze. The report stops during the start, and the marker stayed at 1.
+  - Windows then hung at its next start, went into its recovery environment, and started normally after "continue".
+- **Likely cause:** the panel's pipe kept running on the firmware's set-up while R5's plane and bandwidth settings were written over it. The box checks register writes, not what the panel scans out, so it could not show this.
+- **Removed** from the code, the box and the stick script: no setting, no field in `libr5display`.
+- **Rule for a next try:** first a reference from Linux on this machine (AGENTS.md, hardware work: reference first). Linux itself does not boot this panel seamlessly. Then one change, never an untested hook on a stick.
 
 ## Next steps
 
 1. **The DMCUB error** with `display_core_dmub true`: read the CW0/CW1 lines from the next stick report first, then compare with Linux.
 2. **The SMU clock table:** kernel call, Display Core's `get_dpm_clock_table`, and the watermark ranges to the SMU. The box then compares bandwidth values with Linux one-to-one.
 3. **Extended desktop** in app_server (now both screens mirror the boot frame buffer), reusing the upper layers of #4712.
-4. **The black flash** at start (seamless boot refused for this panel), issue #4732.
+4. **The black flash** at start (seamless boot refused for this panel), issue #4732. The hook tried on 1 Dec froze the machine and was removed; a next try needs a reference first.
 5. **The GART window** passed to the engine, before any scanout or DMUB fetch through it.
 6. **Default on** for the 5625U, then `R5Display.h` into `docs/LIBR5.md` after the Intel design.
 
