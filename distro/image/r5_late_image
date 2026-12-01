@@ -25,6 +25,19 @@ $mkdir -p "${tPrefix}home/Shared"
 # password and its key store lives in memory only. The Installer does not
 # copy it (distro/rest/src/apps/installer/WorkerThread.cpp), so an installed
 # R5 asks for a password before its first desktop.
+# Display Core is on by default on a release-supported GPU (docs/DISPLAY-CORE.md).
+# Its crash marker must already exist: the accelerant only writes it in place,
+# because BFS can lose a file that was created just before a hard power-off,
+# and then a hung start would hang again on every start. Same 64 bytes as
+# scripts/plant-display-core-stick.sh plants.
+echo "R5: planting the Display Core crash marker"
+$mkdir -p "${tPrefix}home/config/settings/kernel/drivers"
+r5DcMarker="$(mktemp)"
+printf '0%62s\n' '' > "$r5DcMarker"
+$cp "${sPrefix}$r5DcMarker" \
+	"${tPrefix}home/config/settings/kernel/drivers/radeon_hd_display_core_marker"
+rm -f "$r5DcMarker"
+
 echo "R5: marking the image as the live medium"
 r5LiveMarker="$(mktemp)"
 printf '%s\n' "This R5 runs from its install medium (Try R5)." \
