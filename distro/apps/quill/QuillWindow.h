@@ -15,7 +15,6 @@
 #include <document/EditHistory.h>
 
 
-class BButton;
 class BFilePanel;
 class BMenu;
 class BMenuBar;

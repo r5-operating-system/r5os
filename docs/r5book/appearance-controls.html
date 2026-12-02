@@ -412,6 +412,7 @@ void SetSegmentLabel(int32 index, const char* label);</div><p>The label may be N
 bool IsSegmentEnabled(int32 index) const;</div><p>A disabled segment is gray and cannot be chosen.</p></div>
 			<div class="member"><div class="sig">void SetChosenFont(const BFont* font);
 void SetEqualWidths(bool equal);</div><p>The font of the chosen label (NULL: the view font in bold), and every segment as wide as the widest, so the control can fill a column.</p></div>
+			<div class="member"><div class="sig">void SetAccentChosen(bool accent);</div><p>The chosen segment filled with the accent, its glyph and label white, the segments divided by a line in a box 28 high: a toolbar or the tabs of a side panel. The default is the well with a light chosen face.</p></div>
 <pre class="code">#include &lt;SegmentedControl.h&gt;
 
 BAppearanceKit::BSegmentedControl* align = <span class="k">new</span> BAppearanceKit::BSegmentedControl(

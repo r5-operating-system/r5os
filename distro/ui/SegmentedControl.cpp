@@ -64,6 +64,7 @@ struct BSegmentedControl::Data {
 	BFont					chosenFont;
 	bool					hasChosenFont;
 	bool					equal;
+	bool					accent;
 };
 
 
@@ -136,6 +137,7 @@ stroke_round(BView* view, BRect rect, float radius, rgb_color color)
 {
 	view->PushState();
 	view->SetDrawingMode(B_OP_ALPHA);
+	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
 	view->SetHighColor(color);
 	view->SetPenSize(1);
 	view->StrokeRoundRect(rect, radius, radius);
@@ -157,6 +159,24 @@ metrics(segmented_control_size size, float* height, float* padding)
 }
 
 
+//! The box of the accent style: the control fill (#f7f8fa light, #2a2f39
+//! dark) and its line (#b4bcc8 light, #454c59 dark).
+static rgb_color
+box_color()
+{
+	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
+	return dark() ? blend(panel, kWhite, 0.06f) : blend(panel, kWhite, 0.6f);
+}
+
+
+static rgb_color
+box_line_color()
+{
+	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
+	return dark() ? blend(panel, kWhite, 0.17f) : blend(panel, kInk, 0.2f);
+}
+
+
 BSegmentedControl::BSegmentedControl(const char* name, BMessage* message,
 	segmented_control_size size)
 	:
@@ -169,6 +189,7 @@ BSegmentedControl::BSegmentedControl(const char* name, BMessage* message,
 		fData->size = size;
 		fData->hasChosenFont = false;
 		fData->equal = false;
+		fData->accent = false;
 	}
 	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 	SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
@@ -190,6 +211,7 @@ BSegmentedControl::BSegmentedControl(BMessage* archive)
 		archive->FindInt32("r5:size", &size);
 	fData->size = (segmented_control_size)size;
 	fData->equal = archive != NULL && archive->GetBool("r5:equal", false);
+	fData->accent = archive != NULL && archive->GetBool("r5:accent", false);
 	const char* label = NULL;
 	for (int32 index = 0; archive != NULL
 			&& archive->FindString("r5:label", index, &label) == B_OK;
@@ -232,6 +254,8 @@ BSegmentedControl::Archive(BMessage* archive, bool deep) const
 		status = archive->AddInt32("r5:size", fData->size);
 	if (status == B_OK)
 		status = archive->AddBool("r5:equal", fData->equal);
+	if (status == B_OK)
+		status = archive->AddBool("r5:accent", fData->accent);
 	for (size_t index = 0; status == B_OK
 			&& index < fData->segments.size(); index++) {
 		const Segment& segment = fData->segments[index];
@@ -323,6 +347,24 @@ BSegmentedControl::SetEqualWidths(bool equal)
 
 
 void
+BSegmentedControl::SetAccentChosen(bool accent)
+{
+	if (fData == NULL || fData->accent == accent)
+		return;
+	fData->accent = accent;
+	InvalidateLayout();
+	Invalidate();
+}
+
+
+bool
+BSegmentedControl::IsAccentChosen() const
+{
+	return fData != NULL && fData->accent;
+}
+
+
+void
 BSegmentedControl::AttachedToWindow()
 {
 	BControl::AttachedToWindow();
@@ -361,7 +403,8 @@ BSegmentedControl::_SegmentWidth(int32 index) const
 				width += px(14) + (segment.label.IsEmpty() ? 0 : px(6));
 			widest = std::max(widest, width);
 		}
-		float inner = Bounds().Width() + 1 - px(3) * 2;
+		float inset = fData->accent ? 1 : px(3);
+		float inner = Bounds().Width() + 1 - inset * 2;
 		if (count > 0 && inner > widest * count)
 			return floorf(inner / count);
 		return widest;
@@ -381,13 +424,16 @@ BSegmentedControl::_SegmentFrame(int32 index) const
 	float height;
 	float padding;
 	metrics(fData->size, &height, &padding);
-	float x = px(3);
+	float inset = fData->accent ? 1 : px(3);
+	if (fData->accent)
+		height = 28 - 2;
+	float x = inset;
 	for (int32 i = 0; i < index; i++)
 		x += _SegmentWidth(i);
 	float right = x + _SegmentWidth(index) - 1;
 	if (fData->equal && index == CountSegments() - 1)
-		right = std::max(right, Bounds().right - px(3));
-	return BRect(x, px(3), right, px(3) + px(height) - 1);
+		right = std::max(right, Bounds().right - inset);
+	return BRect(x, inset, right, inset + px(height) - 1);
 }
 
 
@@ -399,7 +445,10 @@ BSegmentedControl::PreferredSize()
 	float height;
 	float padding;
 	metrics(fData->size, &height, &padding);
-	float width = px(3) * 2;
+	float inset = fData->accent ? 1 : px(3);
+	if (fData->accent)
+		height = 28 - 2;
+	float width = inset * 2;
 	int32 count = CountSegments();
 	if (fData->equal) {
 		// The widest, without the share of a wider frame.
@@ -414,7 +463,7 @@ BSegmentedControl::PreferredSize()
 		for (int32 i = 0; i < count; i++)
 			width += _SegmentWidth(i);
 	}
-	return BSize(width - 1, px(height) + px(3) * 2 - 1);
+	return BSize(width - 1, px(height) + inset * 2 - 1);
 }
 
 
@@ -445,9 +494,15 @@ BSegmentedControl::Draw(BRect updateRect)
 	metrics(fData->size, &faceHeight, &padding);
 	BRect bounds = Bounds();
 	SetDrawingMode(B_OP_ALPHA);
-	SetHighColor(well_color());
-	FillRoundRect(bounds, px(9), px(9));
-	stroke_round(this, bounds, px(9), line_color());
+	SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+	if (fData->accent) {
+		SetHighColor(box_color());
+		FillRoundRect(bounds, px(7), px(7));
+	} else {
+		SetHighColor(well_color());
+		FillRoundRect(bounds, px(9), px(9));
+		stroke_round(this, bounds, px(9), line_color());
+	}
 
 	BFont plain;
 	GetFont(&plain);
@@ -460,9 +515,31 @@ BSegmentedControl::Draw(BRect updateRect)
 		BRect frame = _SegmentFrame(i);
 		bool on = Value() == i;
 		rgb_color text = on ? ui_color(B_PANEL_TEXT_COLOR) : text2_color();
-		if (!IsEnabled() || !segment.enabled)
+		if (fData->accent) {
+			text = on ? kWhite : ui_color(B_PANEL_TEXT_COLOR);
+			if (!IsEnabled() || !segment.enabled)
+				text = blend(box_color(), ui_color(B_PANEL_TEXT_COLOR), 0.4f);
+			if (on) {
+				// the accent, round only where the box is round
+				SetHighColor(ui_color(B_CONTROL_HIGHLIGHT_COLOR));
+				float radius = std::max(0.0f, px(7) - 1);
+				FillRoundRect(frame, radius, radius);
+				float middle = floorf((frame.left + frame.right) / 2);
+				if (i > 0)
+					FillRect(BRect(frame.left, frame.top, middle,
+						frame.bottom));
+				if (i < CountSegments() - 1)
+					FillRect(BRect(middle, frame.top, frame.right,
+						frame.bottom));
+			}
+			if (i > 0) {
+				SetHighColor(box_line_color());
+				StrokeLine(BPoint(frame.left, frame.top),
+					BPoint(frame.left, frame.bottom));
+			}
+		} else if (!IsEnabled() || !segment.enabled)
 			text = blend(well_color(), text, 0.45f);
-		if (on) {
+		if (on && !fData->accent) {
 			// the chosen one: a lighter face with a soft shadow under it
 			rgb_color shadow = { 0, 0, 0, (uint8)(dark() ? 60 : 30) };
 			SetHighColor(shadow);
@@ -500,6 +577,8 @@ BSegmentedControl::Draw(BRect updateRect)
 			PopState();
 		}
 	}
+	if (fData->accent)
+		stroke_round(this, bounds, px(7), box_line_color());
 }
 
 

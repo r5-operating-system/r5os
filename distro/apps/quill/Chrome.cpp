@@ -13,6 +13,7 @@
 #include <StringView.h>
 #include <Window.h>
 
+#include <ToolButton.h>
 #include <WindowEffects.h>
 
 #include <math.h>
@@ -68,12 +69,15 @@ quill_fill_chrome(BView* view, BRect frame)
 
 
 void
-quill_chrome_labels(BView* root)
+quill_chrome_glass(BView* root)
 {
 	for (int32 i = 0; BView* child = root->ChildAt(i); i++) {
+		if (child->ViewColor() == B_TRANSPARENT_COLOR)
+			child->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 		if (dynamic_cast<BStringView*>(child) != NULL)
 			child->SetDrawingMode(B_OP_OVER);
-		quill_chrome_labels(child);
+		BAppearanceKit::set_view_glass(child, true);
+		quill_chrome_glass(child);
 	}
 }
 
@@ -96,6 +100,16 @@ ChromeMenuBar::ChromeMenuBar(const char* name)
 
 
 void
+ChromeMenuBar::AttachedToWindow()
+{
+	BMenuBar::AttachedToWindow();
+	// BMenuBar is transparent and draws its own background; on glass it
+	// does not, so app_server fills it (at alpha 0 under the glass).
+	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+}
+
+
+void
 ChromeMenuBar::Draw(BRect updateRect)
 {
 	if (!quill_glass()) {
@@ -105,6 +119,63 @@ ChromeMenuBar::Draw(BRect updateRect)
 	// app_server erased the bar at alpha 0 for the blur; the titles are
 	// drawn over it (BMenuItem uses B_OP_OVER).
 	DrawItems(updateRect);
+	BRect bounds = Bounds();
+	SetHighColor(hairline_color());
+	StrokeLine(bounds.LeftBottom(), bounds.RightBottom());
+}
+
+
+// #pragma mark - ToolbarSeparator
+
+
+ToolbarSeparator::ToolbarSeparator()
+	:
+	BView("separator", B_WILL_DRAW)
+{
+}
+
+
+void
+ToolbarSeparator::AttachedToWindow()
+{
+	BView::AttachedToWindow();
+	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+}
+
+
+void
+ToolbarSeparator::Draw(BRect updateRect)
+{
+	(void)updateRect;
+	BRect bounds = Bounds();
+	float x = floorf((bounds.left + bounds.right) / 2);
+	float height = roundf(20 * be_plain_font->Size() / 12);
+	float top = floorf((bounds.top + bounds.bottom + 1 - height) / 2);
+	SetDrawingMode(B_OP_ALPHA);
+	SetHighColor(hairline_color());
+	StrokeLine(BPoint(x, top), BPoint(x, top + height - 1));
+}
+
+
+BSize
+ToolbarSeparator::MinSize()
+{
+	// 1 wide with 4 on each side; the toolbar's spacing adds the rest.
+	return BSize(8, roundf(20 * be_plain_font->Size() / 12));
+}
+
+
+BSize
+ToolbarSeparator::MaxSize()
+{
+	return MinSize();
+}
+
+
+BSize
+ToolbarSeparator::PreferredSize()
+{
+	return MinSize();
 }
 
 
@@ -125,7 +196,10 @@ void
 ChromeView::AttachedToWindow()
 {
 	BGroupView::AttachedToWindow();
-	SetViewColor(B_TRANSPARENT_COLOR);
+	// app_server fills the view with this colour, at alpha 0 when the
+	// glass is on; a transparent view would keep stale pixels after a
+	// theme change when no blur is drawn.
+	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 	SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
 }
 
@@ -174,6 +248,31 @@ ChromeView::MessageReceived(BMessage* message)
 }
 
 
+// #pragma mark - GlassSlider
+
+
+// BSlider::Draw() fills the space around its bar with the view colour in
+// B_OP_COPY, an opaque box on the glass. The status line's slider leaves
+// that to app_server (it is a glass view, quill_chrome_glass()) and draws
+// only the bar and the thumb.
+class GlassSlider : public BSlider {
+public:
+	GlassSlider(const char* name, BMessage* message, int32 minimum,
+		int32 maximum)
+		:
+		BSlider(name, NULL, message, minimum, maximum, B_HORIZONTAL,
+			B_BLOCK_THUMB)
+	{
+	}
+
+	virtual void Draw(BRect updateRect)
+	{
+		(void)updateRect;
+		DrawSlider();
+	}
+};
+
+
 // #pragma mark - Ruler
 
 
@@ -206,10 +305,8 @@ Ruler::AttachedToWindow()
 BSize
 Ruler::MinSize()
 {
-	font_height height;
-	be_plain_font->GetHeight(&height);
-	float h = ceilf((height.ascent + height.descent) * 1.6f);
-	return BSize(50, h);
+	// 22 high at font size 12 (the mockup)
+	return BSize(50, roundf(22 * be_plain_font->Size() / 12));
 }
 
 
@@ -320,90 +417,103 @@ Ruler::_HandleAt(BPoint where, int32* tab) const
 }
 
 
+static rgb_color
+mix(rgb_color from, rgb_color to, float amount)
+{
+	rgb_color color;
+	color.red = (uint8)roundf(from.red + (to.red - from.red) * amount);
+	color.green = (uint8)roundf(from.green + (to.green - from.green) * amount);
+	color.blue = (uint8)roundf(from.blue + (to.blue - from.blue) * amount);
+	color.alpha = 255;
+	return color;
+}
+
+
 void
 Ruler::Draw(BRect updateRect)
 {
+	// The mockup's ruler: a rounded strip over the paper, lighter over the
+	// text column, a tick for every unit, the indents as accent triangles
+	// and the tab stops as an L. No numbers. Not glass
+	// (QuillWindow::Show()): the whole ruler is drawn on every update.
 	BRect bounds = Bounds();
-	// Not glass (QuillWindow::Show()): the whole ruler is drawn on every
-	// update, or old numbers stay after a scroll or zoom.
+	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
+	rgb_color text = ui_color(B_PANEL_TEXT_COLOR);
+	rgb_color white = make_color(255, 255, 255);
+	rgb_color black = make_color(0, 0, 0);
+	bool dark = panel.IsDark();
+	rgb_color stripColor = dark ? mix(panel, white, 0.06f)
+		: mix(panel, white, 0.6f);
+	rgb_color marginColor = dark ? mix(panel, black, 0.1f)
+		: mix(panel, make_color(15, 23, 42), 0.06f);
+	rgb_color lineColor = dark ? mix(panel, white, 0.17f)
+		: mix(panel, make_color(15, 23, 42), 0.2f);
+	rgb_color tickColor = mix(panel, text, dark ? 0.68f : 0.64f);
+	rgb_color accent = ui_color(B_CONTROL_HIGHLIGHT_COLOR);
+
 	SetDrawingMode(B_OP_COPY);
-	SetHighColor(ui_color(B_PANEL_BACKGROUND_COLOR));
+	SetHighColor(panel);
 	FillRect(updateRect);
 
-	BRect strip(_X(0), bounds.top + 3, _X(fSetup.width), bounds.bottom - 4);
-	SetHighColor(232, 232, 232);
-	FillRect(strip);
-	BRect column(_X(fSetup.left_margin), strip.top,
-		_X(fSetup.width - fSetup.right_margin), strip.bottom);
-	SetHighColor(255, 255, 255);
-	FillRect(column);
+	float scale = roundf(be_plain_font->Size()) / 12;
+	BRect strip(floorf(_X(0)), bounds.top + roundf(3 * scale),
+		ceilf(_X(fSetup.width)), bounds.top + roundf(3 * scale)
+			+ roundf(16 * scale) - 1);
+	float radius = roundf(3 * scale);
+	SetHighColor(stripColor);
+	FillRoundRect(strip, radius, radius);
+	SetHighColor(marginColor);
+	BRect leftMargin(strip.left + 1, strip.top + 1,
+		floorf(_X(fSetup.left_margin)), strip.bottom - 1);
+	BRect rightMargin(ceilf(_X(fSetup.width - fSetup.right_margin)),
+		strip.top + 1, strip.right - 1, strip.bottom - 1);
+	FillRect(leftMargin);
+	FillRect(rightMargin);
 
-	// Ticks from the left margin, both ways.
-	float unit = 72.0f / 2.54f;
-	int32 minor = 4;
-	if (fUnits == QUILL_UNITS_INCHES) {
-		unit = 72.0f;
-		minor = 8;
-	} else if (fUnits == QUILL_UNITS_POINTS) {
-		unit = 72.0f;
-		minor = 6;
-	}
-	float scale = fPageView != NULL ? fPageView->Scale() : 1;
-	int32 labelEvery = unit * scale < 24 ? 2 : 1;
-	font_height height;
-	GetFontHeight(&height);
-	SetHighColor(96, 96, 96);
-	SetLowColor(255, 255, 255);
-	float base = strip.bottom;
+	// A tick for every centimetre, inch or inch in points, from the left
+	// margin both ways.
+	float unit = fUnits == QUILL_UNITS_CENTIMETERS ? 72.0f / 2.54f : 72.0f;
+	SetHighColor(tickColor);
+	float tickTop = strip.top + roundf(7 * scale);
+	float tickBottom = tickTop + roundf(4 * scale) - 1;
 	for (int32 direction = -1; direction <= 1; direction += 2) {
-		for (int32 step = direction == 1 ? 0 : 1;; step++) {
-			float point = fSetup.left_margin + direction * step * unit
-				/ minor;
-			if (point < 0 || point > fSetup.width)
+		for (int32 step = 1;; step++) {
+			float point = fSetup.left_margin + direction * step * unit;
+			if (point <= 0 || point >= fSetup.width)
 				break;
-			float x = _X(point);
-			if (step % minor == 0) {
-				int32 number = step / minor;
-				if (number != 0 && number % labelEvery == 0) {
-					char label[16];
-					snprintf(label, sizeof(label), "%d",
-						fUnits == QUILL_UNITS_POINTS
-							? (int)(number * 72) : (int)number);
-					float width = StringWidth(label);
-					SetDrawingMode(B_OP_OVER);
-					DrawString(label, BPoint(x - width / 2,
-						strip.top + height.ascent + 1));
-					SetDrawingMode(B_OP_COPY);
-				}
-			} else {
-				float length = step % (minor / 2) == 0 ? 4 : 2;
-				StrokeLine(BPoint(x, base - length), BPoint(x, base - 1));
-			}
+			float x = floorf(_X(point));
+			StrokeLine(BPoint(x, tickTop), BPoint(x, tickBottom));
 		}
 	}
 
-	// Tab stops: an L at the bottom.
-	SetHighColor(48, 48, 48);
+	SetHighColor(lineColor);
+	StrokeRoundRect(strip, radius, radius);
+
+	// Tab stops: an L, two pixels wide.
+	SetHighColor(text);
+	float side = roundf(6 * scale);
 	for (size_t i = 0; i < fTabs.size(); i++) {
 		float x = floorf(_X(fSetup.left_margin + fTabs[i]));
-		StrokeLine(BPoint(x, base - 5), BPoint(x, base));
-		StrokeLine(BPoint(x, base), BPoint(x + 4, base));
+		float top = strip.top + roundf(4 * scale);
+		FillRect(BRect(x, top, x + 1, top + side - 1));
+		FillRect(BRect(x, top + side - 2, x + side - 1, top + side - 1));
 	}
 
 	// Indents: the first line from the top, the left and right indent
-	// from the bottom.
-	rgb_color marker = tint_color(ui_color(B_CONTROL_HIGHLIGHT_COLOR),
-		B_DARKEN_1_TINT);
-	SetHighColor(marker);
+	// from the bottom, 12 wide and 6 high.
+	SetHighColor(accent);
+	float half = roundf(6 * scale);
 	float first = floorf(_X(_HandlePoint(kFirstIndent))) + 0.5f;
-	FillTriangle(BPoint(first - 4, strip.top), BPoint(first + 4, strip.top),
-		BPoint(first, strip.top + 5));
+	FillTriangle(BPoint(first - half, strip.top - 1),
+		BPoint(first + half, strip.top - 1), BPoint(first, strip.top - 1 + half));
 	float left = floorf(_X(_HandlePoint(kLeftIndent))) + 0.5f;
-	FillTriangle(BPoint(left - 4, bounds.bottom), BPoint(left + 4,
-		bounds.bottom), BPoint(left, bounds.bottom - 5));
+	FillTriangle(BPoint(left - half, strip.bottom + 1),
+		BPoint(left + half, strip.bottom + 1),
+		BPoint(left, strip.bottom + 1 - half));
 	float right = floorf(_X(_HandlePoint(kRightIndent))) + 0.5f;
-	FillTriangle(BPoint(right - 4, bounds.bottom), BPoint(right + 4,
-		bounds.bottom), BPoint(right, bounds.bottom - 5));
+	FillTriangle(BPoint(right - half, strip.bottom + 1),
+		BPoint(right + half, strip.bottom + 1),
+		BPoint(right, strip.bottom + 1 - half));
 
 	SetHighColor(hairline_color());
 	StrokeLine(bounds.LeftBottom(), bounds.RightBottom());
@@ -559,30 +669,47 @@ Ruler::MessageReceived(BMessage* message)
 
 StatusLine::StatusLine()
 	:
-	ChromeView("status line", B_HORIZONTAL, B_USE_DEFAULT_SPACING,
-		kEdgeTop)
+	ChromeView("status line", B_HORIZONTAL, 16, kEdgeTop)
 {
 	fPage = new BStringView("page", "");
 	fWords = new BStringView("words", "");
 	fLanguage = new BStringView("language", "");
 	BMessage* zoom = new BMessage(MSG_ZOOM_SET);
-	fZoom = new BSlider("zoom", NULL, zoom, 25, 400, B_HORIZONTAL,
-		B_TRIANGLE_THUMB);
+	fZoom = new GlassSlider("zoom", zoom, 25, 400);
 	fZoom->SetModificationMessage(new BMessage(MSG_ZOOM_SET));
-	fZoom->SetExplicitMaxSize(BSize(be_plain_font->Size() * 12,
-		B_SIZE_UNSET));
-	fZoom->SetExplicitMinSize(BSize(be_plain_font->Size() * 8,
-		B_SIZE_UNSET));
+	rgb_color accent = ui_color(B_CONTROL_HIGHLIGHT_COLOR);
+	fZoom->UseFillColor(true, &accent);
+	float scale = be_plain_font->Size() / 12;
+	fZoom->SetExplicitSize(BSize(roundf(110 * scale), B_SIZE_UNSET));
 	fZoomLabel = new BStringView("zoom label", "100 %");
+	fZoomLabel->SetAlignment(B_ALIGN_RIGHT);
+	fZoomLabel->SetExplicitMinSize(BSize(roundf(34 * scale), B_SIZE_UNSET));
+	BAppearanceKit::BToolButton* zoomOut = new BAppearanceKit::BToolButton(
+		"zoom out", "\xe2\x88\x92", new BMessage(MSG_ZOOM_OUT));
+	BAppearanceKit::BToolButton* zoomIn = new BAppearanceKit::BToolButton(
+		"zoom in", "+", new BMessage(MSG_ZOOM_IN));
+	zoomOut->SetToolTip(B_TRANSLATE("Zoom out"));
+	zoomIn->SetToolTip(B_TRANSLATE("Zoom in"));
+	BSize small(roundf(18 * scale), roundf(20 * scale));
+	zoomOut->SetExplicitSize(small);
+	zoomIn->SetExplicitSize(small);
+	fZoomOut = zoomOut;
+	fZoomIn = zoomIn;
 
 	BLayoutBuilder::Group<>(this)
-		.SetInsets(B_USE_SMALL_SPACING, 2, B_USE_SMALL_SPACING, 2)
+		.SetInsets(roundf(10 * scale), 2, roundf(10 * scale), 2)
 		.Add(fPage)
 		.Add(fWords)
 		.Add(fLanguage)
 		.AddGlue()
-		.Add(fZoom)
-		.Add(fZoomLabel);
+		.AddGroup(B_HORIZONTAL, roundf(8 * scale))
+			.Add(fZoomOut)
+			.Add(fZoom)
+			.Add(fZoomIn)
+			.Add(fZoomLabel)
+			.End();
+	SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(26 * scale)));
+	SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, roundf(26 * scale)));
 }
 
 
@@ -591,6 +718,34 @@ StatusLine::AttachedToWindow()
 {
 	ChromeView::AttachedToWindow();
 	fZoom->SetTarget(Window());
+	static_cast<BControl*>(fZoomOut)->SetTarget(Window());
+	static_cast<BControl*>(fZoomIn)->SetTarget(Window());
+}
+
+
+void
+StatusLine::AllAttached()
+{
+	ChromeView::AllAttached();
+	UpdateColors();
+}
+
+
+void
+StatusLine::UpdateColors()
+{
+	// The second text colour (#5b6270 light, #a3abb8 dark), set again when
+	// the theme changes (QuillWindow, B_COLORS_UPDATED).
+	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
+	rgb_color sub = mix(panel, ui_color(B_PANEL_TEXT_COLOR),
+		panel.IsDark() ? 0.68f : 0.64f);
+	BStringView* labels[] = { fPage, fWords, fLanguage, fZoomLabel };
+	for (int32 i = 0; i < 4; i++) {
+		labels[i]->SetHighColor(sub);
+		labels[i]->Invalidate();
+	}
+	rgb_color accent = ui_color(B_CONTROL_HIGHLIGHT_COLOR);
+	fZoom->UseFillColor(true, &accent);
 }
 
 

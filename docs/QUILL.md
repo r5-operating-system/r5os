@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5OS Contributors -->
 # Quill
 
 Quill is the R5 word processor: a native Be API program, MIT, in
@@ -68,14 +70,33 @@ the GPU they are the theme's panel. The toolbar buttons are
 `BAppearanceKit::BToolButton` (libr5ui): flat, a soft face under the mouse,
 the accent tint when on; A and the highlighter show the current colour in a
 bar. The menu bar is `ChromeMenuBar`, which draws only its titles on glass.
-Labels on the glass draw over it (`quill_chrome_labels()`), not in a box.
+Every view on the chrome is glass too (`quill_chrome_glass()`, as in the
+Wi-Fi window): app_server fills it at alpha 0, so the blur shows around
+each button and label, and labels draw over it, not in a box.
 
-The side panel has no boxes: bold headings, labels without a colon. Text tab:
-Character (Font; Size with Regular, Italic, Bold or Bold italic; Color) and
-Paragraph (Align; Lines; Space before and after; Indent left and right; First
-line; List, gray until lists come). Underline, strikeout and highlight are in
-the toolbar and the Format menu. Page tab: Paper (Size, Orientation) and
-Margins.
+The toolbar is one row 44 high at font size 12, its groups divided by a
+thin line: undo and redo; style (gray until styles come), font and size;
+B, I, U in a serif in their own face, A and the highlighter; alignment and
+lists; table and image; then find and the side panel, which shows as on
+while the panel is open. Alignment and the panel's tabs are
+`BSegmentedControl`s with the accent on the chosen segment
+(`SetAccentChosen()`).
+
+The ruler is a rounded strip over the paper, lighter over the text column,
+with a tick for every unit, the indents as accent triangles (the first line
+from the top) and the tab stops as an L. It has no numbers.
+
+The side panel has no boxes: bold headings, labels without a colon in a
+column 62 wide. Text tab: Character (Font; Size in points with Regular,
+Italic, Bold or Bold italic; Color, the five colours of the mockup; Spacing,
+gray until letter spacing comes) and Paragraph (Align; Lines; Space before
+and after in points; Indent left and right; List, gray until lists come).
+The first-line indent is on the ruler. Underline, strikeout and highlight are
+in the toolbar and the Format menu. Page tab: Page (Size, Turn), Margins (top
+and bottom, left and right) and Header and footer (gray until headers come).
+
+The status line shows page, words and language in the second text colour,
+and the zoom: minus, a slider 110 wide, plus and the percentage.
 
 ## Settings
 
@@ -140,6 +161,6 @@ character.
 - A page break from another program (`fo:break-before="page"` in ODT) is not
   kept; the Document Kit has no page break yet.
 - The menu bar, toolbar, side panel and status line are glass; the ruler is
-  not, because it changes with every scroll and zoom. The ruler shows numbers
-  and has no rounded track as in the mockup.
+  not, because it changes with every scroll and zoom.
+- The colour dots have no "own colour" dot yet (the mockup's rainbow).
 - Print on a real printer was not tried.

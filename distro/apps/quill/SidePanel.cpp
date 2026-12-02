@@ -7,6 +7,7 @@
 #include "SidePanel.h"
 
 #include <CardLayout.h>
+#include <CheckBox.h>
 #include <Catalog.h>
 #include <LayoutBuilder.h>
 #include <MenuField.h>
@@ -48,15 +49,14 @@ const float kFontSizes[] = {
 const int32 kFontSizeCount = sizeof(kFontSizes) / sizeof(kFontSizes[0]);
 
 // The colours of the document, not of the chrome: they print as they show.
+// The five of the mockup (PR #4802).
 const rgb_color kTextColors[] = {
-	{ 0, 0, 0, 255 }, { 89, 89, 89, 255 }, { 192, 0, 0, 255 },
-	{ 230, 115, 0, 255 }, { 0, 128, 64, 255 }, { 0, 84, 166, 255 },
-	{ 112, 48, 160, 255 }
+	{ 27, 27, 27, 255 }, { 194, 65, 12, 255 }, { 15, 61, 102, 255 },
+	{ 21, 128, 61, 255 }, { 124, 58, 237, 255 }
 };
 const char* kTextColorNames[] = {
-	B_TRANSLATE_MARK("Black"), B_TRANSLATE_MARK("Gray"),
-	B_TRANSLATE_MARK("Red"), B_TRANSLATE_MARK("Orange"),
-	B_TRANSLATE_MARK("Green"), B_TRANSLATE_MARK("Blue"),
+	B_TRANSLATE_MARK("Black"), B_TRANSLATE_MARK("Rust"),
+	B_TRANSLATE_MARK("Navy"), B_TRANSLATE_MARK("Green"),
 	B_TRANSLATE_MARK("Purple")
 };
 const int32 kTextColorCount = sizeof(kTextColors) / sizeof(kTextColors[0]);
@@ -133,7 +133,28 @@ label(const char* name, const char* text)
 {
 	BStringView* view = new BStringView(name, text);
 	view->SetAlignment(B_ALIGN_RIGHT);
+	// The label column of the mockup: 62 wide at font size 12.
+	float width = roundf(62 * be_plain_font->Size() / 12);
+	view->SetExplicitMinSize(BSize(width, B_SIZE_UNSET));
+	view->SetExplicitMaxSize(BSize(width, B_SIZE_UNSET));
 	return view;
+}
+
+
+// A box of the panel: a bold heading, 8 below it the form (labels 8 from
+// their fields, rows 7 apart).
+static BView*
+panel_box(BView* heading, BGridLayout* form)
+{
+	float scale = be_plain_font->Size() / 12;
+	form->SetHorizontalSpacing(roundf(8 * scale));
+	form->SetVerticalSpacing(roundf(7 * scale));
+	BView* box = new BView("box", 0);
+	box->SetViewColor(B_TRANSPARENT_COLOR);
+	BLayoutBuilder::Group<>(box, B_VERTICAL, roundf(8 * scale))
+		.Add(heading)
+		.Add(form);
+	return box;
 }
 
 
@@ -160,16 +181,15 @@ length_control(const char* name, uint32 field)
 	BMessage* message = new BMessage(kMsgLength);
 	message->AddInt32("field", field);
 	BTextControl* control = new BTextControl(name, NULL, "", message);
-	control->SetAlignment(B_ALIGN_RIGHT, B_ALIGN_RIGHT);
-	control->SetExplicitMaxSize(BSize(be_plain_font->Size() * 7,
-		B_SIZE_UNSET));
+	control->SetAlignment(B_ALIGN_LEFT, B_ALIGN_LEFT);
+	control->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	return control;
 }
 
 
 SidePanel::SidePanel()
 	:
-	ChromeView("side panel", B_VERTICAL, B_USE_DEFAULT_SPACING, kEdgeLeft),
+	ChromeView("side panel", B_VERTICAL, 0, kEdgeLeft),
 	fUnits(QUILL_UNITS_CENTIMETERS)
 {
 	BDocumentKit::default_page_setup(&fPage, false);
@@ -183,6 +203,7 @@ SidePanel::SidePanel()
 	fTabs->AddSegment(B_TRANSLATE("Page"));
 	fTabs->AddSegment(B_TRANSLATE("Table"));
 	fTabs->SetEqualWidths(true);
+	fTabs->SetAccentChosen(true);
 	// Styles, and Table or Image, come with the next version.
 	fTabs->SetSegmentEnabled(kStylesTab, false);
 	fTabs->SetSegmentEnabled(kObjectTab, false);
@@ -198,8 +219,10 @@ SidePanel::SidePanel()
 	fCards->AddView(new BView("object", 0));
 	fCards->SetVisibleItem(kTextTab);
 
-	BLayoutBuilder::Group<>(this)
-		.SetInsets(B_USE_DEFAULT_SPACING)
+	float scale = be_plain_font->Size() / 12;
+	BLayoutBuilder::Group<>(this, B_VERTICAL, roundf(16 * scale))
+		.SetInsets(roundf(12 * scale), roundf(10 * scale), roundf(12 * scale),
+			roundf(12 * scale))
 		.Add(fTabs)
 		.Add(cards)
 		.AddGlue();
@@ -212,9 +235,16 @@ SidePanel::_TextCard()
 	BPopUpMenu* fontMenu = new BPopUpMenu(B_TRANSLATE("Font"));
 	fill_font_menu(fontMenu, kMsgFont, NULL);
 	fFont = new BMenuField("font", NULL, fontMenu);
-	fSize = new BTextControl("size", NULL, "", new BMessage(kMsgSize));
-	fSize->SetExplicitMaxSize(BSize(be_plain_font->Size() * 5,
-		B_SIZE_UNSET));
+
+	BPopUpMenu* sizeMenu = new BPopUpMenu("11 pt");
+	for (int32 i = 0; i < kFontSizeCount; i++) {
+		char text[16];
+		snprintf(text, sizeof(text), "%g pt", kFontSizes[i]);
+		BMessage* message = new BMessage(kMsgSize);
+		message->AddFloat("size", kFontSizes[i]);
+		sizeMenu->AddItem(new BMenuItem(text, message));
+	}
+	fSize = new BMenuField("size", NULL, sizeMenu);
 
 	const char* styleNames[] = {
 		B_TRANSLATE("Regular"), B_TRANSLATE("Italic"), B_TRANSLATE("Bold"),
@@ -231,26 +261,32 @@ SidePanel::_TextCard()
 	fColor = new BColorDots("color", new BMessage(kMsgColor));
 	fColor->SetColors(kTextColors, kTextColorCount);
 
+	// Letter spacing comes with the next version.
+	BMenuField* letterSpacing = new BMenuField("letter spacing", NULL,
+		new BPopUpMenu(B_TRANSLATE("Normal")));
+	letterSpacing->SetEnabled(false);
+
 	fAlignment = new BSegmentedControl("alignment", new BMessage(kMsgAlign));
 	fAlignment->AddSegment(NULL, R5_GLYPH_ALIGN_LEFT);
 	fAlignment->AddSegment(NULL, R5_GLYPH_ALIGN_CENTER);
 	fAlignment->AddSegment(NULL, R5_GLYPH_ALIGN_RIGHT);
 	fAlignment->AddSegment(NULL, R5_GLYPH_ALIGN_JUSTIFY);
 	fAlignment->SetEqualWidths(true);
+	fAlignment->SetAccentChosen(true);
 
 	BPopUpMenu* spacingMenu = new BPopUpMenu("1");
 	for (int32 i = 0; i < kSpacingCount; i++) {
-		char label[16];
-		snprintf(label, sizeof(label), "%g", kSpacings[i]);
+		char text[16];
+		snprintf(text, sizeof(text), "%g", kSpacings[i]);
 		BMessage* message = new BMessage(kMsgSpacing);
 		message->AddFloat("spacing", kSpacings[i]);
-		spacingMenu->AddItem(new BMenuItem(label, message));
+		spacingMenu->AddItem(new BMenuItem(text, message));
 	}
 	fSpacing = new BMenuField("spacing", NULL, spacingMenu);
 
 	// Lists come with the next version.
-	BPopUpMenu* listMenu = new BPopUpMenu(B_TRANSLATE("None"));
-	BMenuField* list = new BMenuField("list", NULL, listMenu);
+	BMenuField* list = new BMenuField("list", NULL,
+		new BPopUpMenu(B_TRANSLATE("None")));
 	list->SetEnabled(false);
 
 	using namespace BDocumentKit;
@@ -258,39 +294,55 @@ SidePanel::_TextCard()
 	fSpaceAfter = length_control("space after", B_PARAGRAPH_SPACE_AFTER);
 	fLeftIndent = length_control("left indent", B_PARAGRAPH_LEFT_INDENT);
 	fRightIndent = length_control("right indent", B_PARAGRAPH_RIGHT_INDENT);
-	fFirstIndent = length_control("first indent", B_PARAGRAPH_FIRST_INDENT);
 	fSpaceBefore->SetToolTip(B_TRANSLATE("Space before"));
 	fSpaceAfter->SetToolTip(B_TRANSLATE("Space after"));
 	fLeftIndent->SetToolTip(B_TRANSLATE("Left indent"));
 	fRightIndent->SetToolTip(B_TRANSLATE("Right indent"));
 
+	// The fields fill their column, as in the mockup; a menu field is
+	// otherwise only as wide as its longest item.
+	BView* menus[] = { fFont, fSize, fStyle, fColor, letterSpacing, fSpacing,
+		list };
+	for (size_t i = 0; i < sizeof(menus) / sizeof(menus[0]); i++)
+		menus[i]->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+
+	BGridLayout* character = BLayoutBuilder::Grid<>()
+		.Add(label("font label", B_TRANSLATE("Font")), 0, 0)
+		.Add(fFont, 1, 0, 2)
+		.Add(label("size label", B_TRANSLATE("Size")), 0, 1)
+		.Add(fSize, 1, 1)
+		.Add(fStyle, 2, 1)
+		.Add(label("color label", B_TRANSLATE("Color")), 0, 2)
+		.Add(fColor, 1, 2, 2)
+		.Add(label("spacing label", B_TRANSLATE("Spacing")), 0, 3)
+		.Add(letterSpacing, 1, 3, 2);
+	BGridLayout* paragraph = BLayoutBuilder::Grid<>()
+		.Add(label("align label", B_TRANSLATE("Align")), 0, 0)
+		.Add(fAlignment, 1, 0, 2)
+		.Add(label("lines label", B_TRANSLATE("Lines")), 0, 1)
+		.Add(fSpacing, 1, 1, 2)
+		.Add(label("space label", B_TRANSLATE("Space")), 0, 2)
+		.Add(fSpaceBefore, 1, 2)
+		.Add(fSpaceAfter, 2, 2)
+		.Add(label("indent label", B_TRANSLATE("Indent")), 0, 3)
+		.Add(fLeftIndent, 1, 3)
+		.Add(fRightIndent, 2, 3)
+		.Add(label("list label", B_TRANSLATE("List")), 0, 4)
+		.Add(list, 1, 4, 2);
+	character->SetColumnWeight(1, 1);
+	character->SetColumnWeight(2, 1);
+	paragraph->SetColumnWeight(1, 1);
+	paragraph->SetColumnWeight(2, 1);
+
 	BView* card = new BView("text", 0);
 	card->SetViewColor(B_TRANSPARENT_COLOR);
-	BLayoutBuilder::Grid<>(card, B_USE_SMALL_SPACING, B_USE_SMALL_SPACING)
-		.Add(heading("character", B_TRANSLATE("Character")), 0, 0, 3)
-		.Add(label("font label", B_TRANSLATE("Font")), 0, 1)
-		.Add(fFont->CreateMenuBarLayoutItem(), 1, 1, 2)
-		.Add(label("size label", B_TRANSLATE("Size")), 0, 2)
-		.Add(fSize, 1, 2)
-		.Add(fStyle->CreateMenuBarLayoutItem(), 2, 2)
-		.Add(label("color label", B_TRANSLATE("Color")), 0, 3)
-		.Add(fColor, 1, 3, 2)
-		.Add(heading("paragraph", B_TRANSLATE("Paragraph")), 0, 4, 3)
-		.Add(label("align label", B_TRANSLATE("Align")), 0, 5)
-		.Add(fAlignment, 1, 5, 2)
-		.Add(label("lines label", B_TRANSLATE("Lines")), 0, 6)
-		.Add(fSpacing->CreateMenuBarLayoutItem(), 1, 6, 2)
-		.Add(label("space label", B_TRANSLATE("Space")), 0, 7)
-		.Add(fSpaceBefore, 1, 7)
-		.Add(fSpaceAfter, 2, 7)
-		.Add(label("indent label", B_TRANSLATE("Indent")), 0, 8)
-		.Add(fLeftIndent, 1, 8)
-		.Add(fRightIndent, 2, 8)
-		.Add(label("first label", B_TRANSLATE("First line")), 0, 9)
-		.Add(fFirstIndent, 1, 9)
-		.Add(label("list label", B_TRANSLATE("List")), 0, 10)
-		.Add(list->CreateMenuBarLayoutItem(), 1, 10, 2)
-		.AddGlue(0, 11, 3);
+	BLayoutBuilder::Group<>(card, B_VERTICAL,
+			roundf(12 * be_plain_font->Size() / 12))
+		.Add(panel_box(heading("character", B_TRANSLATE("Character")),
+			character))
+		.Add(panel_box(heading("paragraph", B_TRANSLATE("Paragraph")),
+			paragraph))
+		.AddGlue();
 	return card;
 }
 
@@ -317,6 +369,7 @@ SidePanel::_PageCard()
 	fOrientation->AddSegment(B_TRANSLATE("Portrait"));
 	fOrientation->AddSegment(B_TRANSLATE("Landscape"));
 	fOrientation->SetEqualWidths(true);
+	fOrientation->SetAccentChosen(true);
 
 	fTopMargin = length_control("top", 0);
 	fBottomMargin = length_control("bottom", 1);
@@ -327,25 +380,64 @@ SidePanel::_PageCard()
 	};
 	for (int32 i = 0; i < 4; i++)
 		margins[i]->Message()->what = kMsgMargin;
+	fTopMargin->SetToolTip(B_TRANSLATE("Top"));
+	fBottomMargin->SetToolTip(B_TRANSLATE("Bottom"));
+	fLeftMargin->SetToolTip(B_TRANSLATE("Left"));
+	fRightMargin->SetToolTip(B_TRANSLATE("Right"));
+
+	// Headers and footers come with the next version.
+	BCheckBox* header = new BCheckBox("header", B_TRANSLATE("Header"), NULL);
+	BCheckBox* footer = new BCheckBox("footer", B_TRANSLATE("Footer"), NULL);
+	BMenuField* numbers = new BMenuField("numbers", NULL,
+		new BPopUpMenu(B_TRANSLATE("Page 1 of 1")));
+	BTextControl* startAt = new BTextControl("start at", NULL, "1", NULL);
+	header->SetEnabled(false);
+	footer->SetEnabled(false);
+	numbers->SetEnabled(false);
+	startAt->SetEnabled(false);
+
+	fPaper->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	// An item over two columns limits both with its own maximum.
+	BView* wide[] = { numbers, startAt, header, footer };
+	for (size_t i = 0; i < sizeof(wide) / sizeof(wide[0]); i++)
+		wide[i]->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+
+	BGridLayout* page = BLayoutBuilder::Grid<>()
+		.Add(label("paper label", B_TRANSLATE("Size")), 0, 0)
+		.Add(fPaper, 1, 0, 2)
+		.Add(label("turn label", B_TRANSLATE("Turn")), 0, 1)
+		.Add(fOrientation, 1, 1, 2);
+	BGridLayout* margin = BLayoutBuilder::Grid<>()
+		.Add(label("top label", B_TRANSLATE("Top")), 0, 0)
+		.Add(fTopMargin, 1, 0)
+		.Add(fBottomMargin, 2, 0)
+		.Add(label("left label", B_TRANSLATE("Left")), 0, 1)
+		.Add(fLeftMargin, 1, 1)
+		.Add(fRightMargin, 2, 1);
+	BGridLayout* headerFooter = BLayoutBuilder::Grid<>()
+		.Add(label("header label", ""), 0, 0)
+		.Add(header, 1, 0, 2)
+		.Add(footer, 1, 1, 2)
+		.Add(label("numbers label", B_TRANSLATE("Numbers")), 0, 2)
+		.Add(numbers, 1, 2, 2)
+		.Add(label("start label", B_TRANSLATE("Start at")), 0, 3)
+		.Add(startAt, 1, 3, 2);
+	BGridLayout* grids[] = { page, margin, headerFooter };
+	for (int32 i = 0; i < 3; i++) {
+		grids[i]->SetColumnWeight(1, 1);
+		grids[i]->SetColumnWeight(2, 1);
+	}
 
 	BView* card = new BView("page", 0);
 	card->SetViewColor(B_TRANSPARENT_COLOR);
-	BLayoutBuilder::Grid<>(card, B_USE_SMALL_SPACING, B_USE_SMALL_SPACING)
-		.Add(heading("paper heading", B_TRANSLATE("Paper")), 0, 0, 2)
-		.Add(label("paper label", B_TRANSLATE("Size")), 0, 1)
-		.Add(fPaper->CreateMenuBarLayoutItem(), 1, 1)
-		.Add(label("orientation label", B_TRANSLATE("Orientation")), 0, 2)
-		.Add(fOrientation, 1, 2)
-		.Add(heading("margin heading", B_TRANSLATE("Margins")), 0, 3, 2)
-		.Add(label("top label", B_TRANSLATE("Top")), 0, 4)
-		.Add(fTopMargin, 1, 4)
-		.Add(label("bottom label", B_TRANSLATE("Bottom")), 0, 5)
-		.Add(fBottomMargin, 1, 5)
-		.Add(label("left label", B_TRANSLATE("Left")), 0, 6)
-		.Add(fLeftMargin, 1, 6)
-		.Add(label("right label", B_TRANSLATE("Right")), 0, 7)
-		.Add(fRightMargin, 1, 7)
-		.AddGlue(0, 8, 2);
+	BLayoutBuilder::Group<>(card, B_VERTICAL,
+			roundf(12 * be_plain_font->Size() / 12))
+		.Add(panel_box(heading("page heading", B_TRANSLATE("Page")), page))
+		.Add(panel_box(heading("margin heading", B_TRANSLATE("Margins")),
+			margin))
+		.Add(panel_box(heading("header heading",
+			B_TRANSLATE("Header and footer")), headerFooter))
+		.AddGlue();
 	return card;
 }
 
@@ -357,13 +449,13 @@ SidePanel::AttachedToWindow()
 	// The controls report here; the panel speaks to the window.
 	fTabs->SetTarget(this);
 	fFont->Menu()->SetTargetForItems(this);
-	fSize->SetTarget(this);
+	fSize->Menu()->SetTargetForItems(this);
 	fStyle->Menu()->SetTargetForItems(this);
 	fColor->SetTarget(this);
 	fAlignment->SetTarget(this);
 	fSpacing->Menu()->SetTargetForItems(this);
 	BTextControl* lengths[] = {
-		fSpaceBefore, fSpaceAfter, fLeftIndent, fRightIndent, fFirstIndent,
+		fSpaceBefore, fSpaceAfter, fLeftIndent, fRightIndent,
 		fTopMargin, fBottomMargin, fLeftMargin, fRightMargin
 	};
 	for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++)
@@ -409,12 +501,19 @@ SidePanel::Update(const BDocumentKit::character_attributes& character,
 		BMenuItem* marked = fFont->Menu()->FindMarked();
 		if (marked != NULL)
 			marked->SetMarked(false);
+		// A family R5 does not have keeps its name, as in the toolbar.
+		fFont->MenuItem()->SetLabel(character.family);
 	}
-	if (!fSize->TextView()->IsFocus()) {
-		char size[16];
-		snprintf(size, sizeof(size), "%g", character.size);
-		if (strcmp(size, fSize->Text()) != 0)
-			fSize->SetText(size);
+	char size[16];
+	snprintf(size, sizeof(size), "%g pt", character.size);
+	BMenuItem* sizeItem = fSize->Menu()->FindItem(size);
+	if (sizeItem != NULL)
+		sizeItem->SetMarked(true);
+	else {
+		BMenuItem* marked = fSize->Menu()->FindMarked();
+		if (marked != NULL)
+			marked->SetMarked(false);
+		fSize->MenuItem()->SetLabel(size);
 	}
 	uint16 style = character.face & (B_BOLD_FACE | B_ITALIC_FACE);
 	for (int32 i = 0; i < kStyleCount; i++) {
@@ -431,11 +530,22 @@ SidePanel::Update(const BDocumentKit::character_attributes& character,
 	}
 	if (spacing != NULL)
 		spacing->SetMarked(true);
+	else {
+		// Another spacing from a file: no item is marked, the label says it.
+		BMenuItem* marked = fSpacing->Menu()->FindMarked();
+		if (marked != NULL)
+			marked->SetMarked(false);
+		char text[16];
+		snprintf(text, sizeof(text), "%g", paragraph.line_spacing);
+		fSpacing->MenuItem()->SetLabel(text);
+	}
+	// Space in points, as in the mockup; the indents in the units.
+	fUnits = QUILL_UNITS_POINTS;
 	_SetLength(fSpaceBefore, paragraph.space_before);
 	_SetLength(fSpaceAfter, paragraph.space_after);
+	fUnits = units;
 	_SetLength(fLeftIndent, paragraph.left_indent);
 	_SetLength(fRightIndent, paragraph.right_indent);
-	_SetLength(fFirstIndent, paragraph.first_line_indent);
 
 	float shortSide = std::min(page.width, page.height);
 	float longSide = std::max(page.width, page.height);
@@ -522,23 +632,19 @@ SidePanel::MessageReceived(BMessage* message)
 		}
 		case kMsgSize:
 		{
-			float size = atof(fSize->Text());
-			if (size >= 1 && size <= 999) {
-				BMessage forward(MSG_FONT_SIZE);
-				forward.AddFloat("size", size);
-				Window()->PostMessage(&forward);
-			}
+			BMessage forward(MSG_FONT_SIZE);
+			forward.AddFloat("size", message->GetFloat("size", 11));
+			Window()->PostMessage(&forward);
 			break;
 		}
 		case kMsgStyle:
 		{
 			int32 face = message->GetInt32("face", 0);
+			// One message, so the style is one undo step.
 			BMessage bold(MSG_BOLD);
 			bold.AddBool("on", (face & B_BOLD_FACE) != 0);
+			bold.AddBool("italic", (face & B_ITALIC_FACE) != 0);
 			Window()->PostMessage(&bold);
-			BMessage italic(MSG_ITALIC);
-			italic.AddBool("on", (face & B_ITALIC_FACE) != 0);
-			Window()->PostMessage(&italic);
 			break;
 		}
 		case kMsgColor:

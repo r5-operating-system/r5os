@@ -173,7 +173,11 @@ BToolButton::SetGlyph(int32 glyph)
 {
 	if (fData == NULL || fData->glyph == glyph)
 		return;
+	// A glyph and a label have other sizes.
+	bool relayout = (fData->glyph == 0) != (glyph == 0);
 	fData->glyph = glyph;
+	if (relayout)
+		InvalidateLayout();
 	Invalidate();
 }
 
@@ -297,13 +301,13 @@ BToolButton::Draw(BRect updateRect)
 			content.bottom + gap + barHeight - 1);
 		if (fData->bar.alpha == 0) {
 			SetHighColor(with_alpha(text, IsEnabled() ? 110 : 50));
-			StrokeRect(bar);
+			StrokeRoundRect(bar, 2, 2);
 		} else {
 			rgb_color color = fData->bar;
 			if (!IsEnabled())
 				color.alpha = 90;
 			SetHighColor(color);
-			FillRect(bar);
+			FillRoundRect(bar, 2, 2);
 		}
 	}
 }
@@ -314,6 +318,12 @@ BToolButton::MouseDown(BPoint where)
 {
 	(void)where;
 	if (!IsEnabled() || fData == NULL)
+		return;
+	// Only the primary button presses it, as a BButton.
+	int32 buttons = 0;
+	if (Window() != NULL && Window()->CurrentMessage() != NULL)
+		Window()->CurrentMessage()->FindInt32("buttons", &buttons);
+	if (buttons != 0 && (buttons & B_PRIMARY_MOUSE_BUTTON) == 0)
 		return;
 	fData->tracking = true;
 	fData->pressed = true;
@@ -374,6 +384,7 @@ BToolButton::SetEnabled(bool enabled)
 	if (fData != NULL && !enabled) {
 		fData->hover = false;
 		fData->pressed = false;
+		fData->tracking = false;
 	}
 	BControl::SetEnabled(enabled);
 }

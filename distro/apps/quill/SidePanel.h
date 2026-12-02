@@ -79,7 +79,7 @@ private:
 			BCardLayout*		fCards;
 
 			BMenuField*			fFont;
-			BTextControl*		fSize;
+			BMenuField*			fSize;
 			BMenuField*			fStyle;
 			BAppearanceKit::BColorDots* fColor;
 			BAppearanceKit::BSegmentedControl* fAlignment;
@@ -88,7 +88,6 @@ private:
 			BTextControl*		fSpaceAfter;
 			BTextControl*		fLeftIndent;
 			BTextControl*		fRightIndent;
-			BTextControl*		fFirstIndent;
 
 			BMenuField*			fPaper;
 			BAppearanceKit::BSegmentedControl* fOrientation;

@@ -8,7 +8,6 @@
 
 #include <Alert.h>
 #include <Application.h>
-#include <Button.h>
 #include <Catalog.h>
 #include <Clipboard.h>
 #include <ControlLook.h>
@@ -306,8 +305,10 @@ QuillWindow::Show()
 		BAppearanceKit::set_view_glass(fToolbar, true);
 		BAppearanceKit::set_view_glass(fSidePanel, true);
 		BAppearanceKit::set_view_glass(fStatusLine, true);
-		quill_chrome_labels(fSidePanel);
-		quill_chrome_labels(fStatusLine);
+		quill_chrome_glass(fMenuBar);
+		quill_chrome_glass(fToolbar);
+		quill_chrome_glass(fSidePanel);
+		quill_chrome_glass(fStatusLine);
 		// The ruler moves with every scroll and zoom; it draws its own
 		// background, so it is not glass.
 		// Now the views have their frames: the ruler, the side panel and the
@@ -415,16 +416,16 @@ QuillWindow::_BuildMenu()
 	for (int32 i = 0; i < kTextColorCount; i++) {
 		BMessage* message = new BMessage(MSG_TEXT_COLOR);
 		message->AddColor("color", kTextColors[i]);
-		colors->AddItem(new BMenuItem(B_TRANSLATE_NOCOLLECT(
-			kTextColorNames[i]), message));
+		colors->AddItem(new BMenuItem(B_TRANSLATE_NOCOLLECT_ALL(
+			kTextColorNames[i], "SidePanel", NULL), message));
 	}
 	menu->AddItem(colors);
 	BMenu* highlights = new BMenu(B_TRANSLATE("Highlight"));
 	for (int32 i = 0; i < kHighlightColorCount; i++) {
 		BMessage* message = new BMessage(MSG_HIGHLIGHT);
 		message->AddColor("color", kHighlightColors[i]);
-		highlights->AddItem(new BMenuItem(B_TRANSLATE_NOCOLLECT(
-			kHighlightColorNames[i]), message));
+		highlights->AddItem(new BMenuItem(B_TRANSLATE_NOCOLLECT_ALL(
+			kHighlightColorNames[i], "SidePanel", NULL), message));
 	}
 	menu->AddItem(highlights);
 	menu->AddSeparatorItem();
@@ -501,9 +502,12 @@ letter_button(const char* name, const char* letter, uint16 face,
 	uint32 what, const char* tip)
 {
 	BToolButton* button = new BToolButton(name, letter, new BMessage(what));
+	// The mockup's letters: a serif at 15 at font size 12, in their own
+	// face (B bold, I italic, U underlined).
 	BFont font(be_plain_font);
-	font.SetFace(face);
-	font.SetSize(be_plain_font->Size() + 1);
+	if (font.SetFamilyAndFace("Noto Serif", face) != B_OK)
+		font.SetFace(face);
+	font.SetSize(roundf(be_plain_font->Size() * 15 / 12));
 	button->SetFont(&font);
 	button->SetToggle(true);
 	button->SetToolTip(tip);
@@ -514,8 +518,8 @@ letter_button(const char* name, const char* letter, uint16 face,
 BView*
 QuillWindow::_BuildToolbar()
 {
-	fToolbar = new ChromeView("toolbar", B_HORIZONTAL, B_USE_SMALL_SPACING,
-		ChromeView::kEdgeBottom);
+	fToolbar = new ChromeView("toolbar", B_HORIZONTAL,
+		roundf(6 * be_plain_font->Size() / 12), ChromeView::kEdgeBottom);
 
 	fUndoButton = glyph_button("undo", R5_GLYPH_UNDO, MSG_UNDO,
 		B_TRANSLATE("Undo"));
@@ -523,7 +527,7 @@ QuillWindow::_BuildToolbar()
 		B_TRANSLATE("Redo"));
 
 	// Paragraph styles come with the next version.
-	BPopUpMenu* styleMenu = new BPopUpMenu(B_TRANSLATE("Normal"));
+	BPopUpMenu* styleMenu = new BPopUpMenu(B_TRANSLATE("Body text"));
 	BMenuField* styleField = new BMenuField("style", NULL, styleMenu);
 	styleField->SetEnabled(false);
 
@@ -560,6 +564,7 @@ QuillWindow::_BuildToolbar()
 	fAlignment->AddSegment(NULL, R5_GLYPH_ALIGN_RIGHT);
 	fAlignment->AddSegment(NULL, R5_GLYPH_ALIGN_JUSTIFY);
 	fAlignment->SetFlags(fAlignment->Flags() & ~B_NAVIGABLE);
+	fAlignment->SetAccentChosen(true);
 
 	// Lists, tables, images and find come with the next version.
 	BToolButton* bullets = glyph_button("bullets", R5_GLYPH_BULLETED_LIST, 0,
@@ -578,25 +583,37 @@ QuillWindow::_BuildToolbar()
 	fPanelButton = glyph_button("panel", R5_GLYPH_PANEL, MSG_TOGGLE_PANEL,
 		B_TRANSLATE("Side panel"));
 
+	// The widths of the mockup at font size 12: style 132, font 150,
+	// size 58.
+	float scale = be_plain_font->Size() / 12;
+	BMenuField* fields[] = { styleField, fFontField, fSizeField };
+	float widths[] = { 132, 150, 58 };
+	for (int32 i = 0; i < 3; i++) {
+		BSize size(roundf(widths[i] * scale), B_SIZE_UNSET);
+		fields[i]->SetExplicitMinSize(size);
+		fields[i]->SetExplicitMaxSize(size);
+	}
+
+	// One row 44 high at font size 12, groups divided by a thin line.
 	BLayoutBuilder::Group<>(fToolbar)
-		.SetInsets(B_USE_SMALL_SPACING, B_USE_SMALL_SPACING)
+		.SetInsets(roundf(10 * scale), roundf(8 * scale))
 		.Add(fUndoButton)
 		.Add(fRedoButton)
-		.AddStrut(be_control_look->DefaultItemSpacing())
+		.Add(new ToolbarSeparator())
 		.Add(styleField)
 		.Add(fFontField)
 		.Add(fSizeField)
-		.AddStrut(be_control_look->DefaultItemSpacing())
+		.Add(new ToolbarSeparator())
 		.Add(fBoldButton)
 		.Add(fItalicButton)
 		.Add(fUnderlineButton)
 		.Add(fColorButton)
 		.Add(fHighlightButton)
-		.AddStrut(be_control_look->DefaultItemSpacing())
+		.Add(new ToolbarSeparator())
 		.Add(fAlignment)
-		.AddStrut(be_control_look->DefaultItemSpacing())
 		.Add(bullets)
 		.Add(numbers)
+		.Add(new ToolbarSeparator())
 		.Add(table)
 		.Add(image)
 		.AddGlue()
@@ -660,8 +677,12 @@ QuillWindow::_UpdateControls(bool scrolledOnly)
 	BMenuItem* sizeItem = fSizeField->Menu()->FindItem(size);
 	if (sizeItem != NULL)
 		sizeItem->SetMarked(true);
-	else
+	else {
+		BMenuItem* marked = fSizeField->Menu()->FindMarked();
+		if (marked != NULL)
+			marked->SetMarked(false);
 		fSizeField->MenuItem()->SetLabel(size);
+	}
 
 	fBoldButton->SetValue((character.face & B_BOLD_FACE) != 0);
 	fItalicButton->SetValue((character.face & B_ITALIC_FACE) != 0);
@@ -669,6 +690,7 @@ QuillWindow::_UpdateControls(bool scrolledOnly)
 	fColorButton->SetColorBar(character.color);
 	fHighlightButton->SetColorBar(character.highlight);
 	fAlignment->SetValue(paragraph.alignment);
+	fPanelButton->SetValue(!fSidePanel->IsHidden(fSidePanel));
 	fUndoButton->SetEnabled(fHistory.CanUndo());
 	fRedoButton->SetEnabled(fHistory.CanRedo());
 
@@ -739,6 +761,15 @@ QuillWindow::_Face(uint16 face, uint32 mask, BMessage* message)
 		attributes.face |= face;
 	else
 		attributes.face &= ~face;
+	// The side panel's style menu sets bold and italic in one step.
+	bool italic;
+	if (face == B_BOLD_FACE && message->FindBool("italic", &italic) == B_OK) {
+		if (italic)
+			attributes.face |= B_ITALIC_FACE;
+		else
+			attributes.face &= ~B_ITALIC_FACE;
+		mask |= B_CHARACTER_ITALIC;
+	}
 	fPageView->SetCharacterAttributes(attributes, mask);
 }
 
@@ -753,8 +784,9 @@ QuillWindow::_ColorMenu(bool highlight)
 			? MSG_HIGHLIGHT : MSG_TEXT_COLOR);
 		message->AddColor("color", highlight
 			? kHighlightColors[i] : kTextColors[i]);
-		menu->AddItem(new BMenuItem(B_TRANSLATE_NOCOLLECT(highlight
-			? kHighlightColorNames[i] : kTextColorNames[i]), message));
+		menu->AddItem(new BMenuItem(B_TRANSLATE_NOCOLLECT_ALL(highlight
+			? kHighlightColorNames[i] : kTextColorNames[i], "SidePanel", NULL),
+			message));
 	}
 	menu->SetTargetForItems(this);
 	menu->SetAsyncAutoDestruct(true);
@@ -1493,6 +1525,18 @@ QuillWindow::MessageReceived(BMessage* message)
 
 		case BAppearanceKit::B_WINDOW_EFFECTS_CHANGED:
 			quill_update_glass();
+			fMenuBar->Invalidate();
+			fToolbar->Invalidate();
+			fSidePanel->Invalidate();
+			fStatusLine->Invalidate();
+			fRuler->Invalidate();
+			break;
+		case B_COLORS_UPDATED:
+			// The chrome has a transparent view colour, so Haiku does not
+			// redraw it when the theme changes (light to dark): it would keep
+			// the old panel colour behind the new controls.
+			BWindow::MessageReceived(message);
+			fStatusLine->UpdateColors();
 			fMenuBar->Invalidate();
 			fToolbar->Invalidate();
 			fSidePanel->Invalidate();

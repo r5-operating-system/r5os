@@ -80,7 +80,7 @@ QuillSettingsWindow::_GeneralPage()
 	BMessage* letter = new BMessage(kMsgPaper);
 	letter->AddBool("letter", true);
 	paperMenu->AddItem(new BMenuItem(B_TRANSLATE("Letter"), letter));
-	fPaper = new BMenuField("paper", B_TRANSLATE("Page size:"), paperMenu);
+	fPaper = new BMenuField("paper", B_TRANSLATE("Page size"), paperMenu);
 
 	BPopUpMenu* unitsMenu = new BPopUpMenu("units");
 	const char* units[] = {
@@ -92,11 +92,11 @@ QuillSettingsWindow::_GeneralPage()
 		message->AddInt32("units", i);
 		unitsMenu->AddItem(new BMenuItem(units[i], message));
 	}
-	fUnits = new BMenuField("units", B_TRANSLATE("Units:"), unitsMenu);
+	fUnits = new BMenuField("units", B_TRANSLATE("Units"), unitsMenu);
 
 	BPopUpMenu* fontMenu = new BPopUpMenu("font");
 	fill_font_menu(fontMenu, kMsgFont, NULL);
-	fFont = new BMenuField("font", B_TRANSLATE("Font:"), fontMenu);
+	fFont = new BMenuField("font", B_TRANSLATE("Font"), fontMenu);
 
 	BPopUpMenu* sizeMenu = new BPopUpMenu("size");
 	for (int32 i = 0; i < kFontSizeCount; i++) {
@@ -106,7 +106,7 @@ QuillSettingsWindow::_GeneralPage()
 		message->AddFloat("size", kFontSizes[i]);
 		sizeMenu->AddItem(new BMenuItem(label, message));
 	}
-	fSize = new BMenuField("size", B_TRANSLATE("Size:"), sizeMenu);
+	fSize = new BMenuField("size", B_TRANSLATE("Size"), sizeMenu);
 
 	BMenuField* fields[] = { fPaper, fUnits, fFont, fSize };
 	for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {

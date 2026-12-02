@@ -70,6 +70,12 @@ public:
 			// Every segment as wide as the widest, so the control can fill
 			// a column (the tabs of a side panel).
 			void				SetEqualWidths(bool equal);
+			// The chosen segment filled with the accent, its glyph and
+			// label white, the segments divided by a line, in a box 28
+			// high at font size 12 (Quill's toolbar and side panel). Off:
+			// the well with a light chosen face (the Theme page).
+			void				SetAccentChosen(bool accent);
+			bool				IsAccentChosen() const;
 
 	virtual	void				AttachedToWindow();
 	virtual	void				Draw(BRect updateRect);

@@ -38,20 +38,39 @@ void quill_update_glass();
 // theme's panel colour without it.
 void quill_fill_chrome(BView* view, BRect frame);
 
-// Text views on the chrome draw their text over the background
-// (B_OP_OVER), as menu items do, instead of filling a box of the panel
-// colour behind each line (BStringView's B_OP_COPY), which shows on glass.
-void quill_chrome_labels(BView* root);
+// Makes every view under a chrome view glass too, as the Wi-Fi window
+// does: app_server fills each with its colour at alpha 0 while the glass
+// is on, so a button or label shows the blur around it and every Draw
+// starts clear; without the glass each is filled with the panel colour.
+// A transparent view gets the panel colour for that fill. Text views draw
+// their text over the background (B_OP_OVER), as menu items do. The window
+// must be locked.
+void quill_chrome_glass(BView* root);
 
 
-// The menu bar over the toolbar. On glass it draws only its titles, so the
-// blur runs from the tab down to the page as in the mockup; without glass
-// it is Haiku's menu bar.
+// The menu bar over the toolbar. On glass it draws only its titles and a
+// hairline under them, so the blur runs from the tab down to the page as in
+// the mockup; without glass it is Haiku's menu bar.
 class ChromeMenuBar : public BMenuBar {
 public:
 								ChromeMenuBar(const char* name);
 
+	virtual	void				AttachedToWindow();
 	virtual	void				Draw(BRect updateRect);
+};
+
+
+// A thin upright line between groups of the toolbar (the mockup's
+// separator: 1 wide, 20 high, the hairline colour).
+class ToolbarSeparator : public BView {
+public:
+								ToolbarSeparator();
+
+	virtual	void				AttachedToWindow();
+	virtual	void				Draw(BRect updateRect);
+	virtual	BSize				MinSize();
+	virtual	BSize				MaxSize();
+	virtual	BSize				PreferredSize();
 };
 
 
@@ -120,12 +139,15 @@ private:
 };
 
 
-// Page, words, language and the zoom slider.
+// Page, words, language, and the zoom: minus, the slider, plus and the
+// percentage, all in the second text colour as in the mockup.
 class StatusLine : public ChromeView {
 public:
 								StatusLine();
 
 	virtual	void				AttachedToWindow();
+	virtual	void				AllAttached();
+			void				UpdateColors();
 			void				Update(int32 page, int32 pages, int32 words,
 									const char* language, int32 zoom);
 
@@ -135,6 +157,8 @@ private:
 			BStringView*		fLanguage;
 			BSlider*			fZoom;
 			BStringView*		fZoomLabel;
+			BView*				fZoomOut;
+			BView*				fZoomIn;
 };
 
 
