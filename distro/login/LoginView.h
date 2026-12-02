@@ -37,6 +37,7 @@ class BPasswordStrengthBar;
 const uint32 kUserSelected = 'usel';
 const uint32 kUserInvoked = 'uinv';
 const uint32 kCardSelected = 'csel';
+const uint32 kForgotPassword = 'fgpw';
 
 
 class LoginView : public BView {
@@ -102,6 +103,7 @@ private:
 	bool						fLiveMode;
 	bool						fBannerAdmin;
 	BAppearanceKit::BAccentButton* fLoginButton;
+	BButton*					fForgotButton;
 	BStringView*				fInfoView;
 	bool						fInfoIsError;
 

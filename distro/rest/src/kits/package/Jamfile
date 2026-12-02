@@ -143,6 +143,7 @@ SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src kits package manager ] ;
 DoCatalogs libpackage.so :
 	x-vnd.Haiku-libpackage
 	:
+	DaemonClient.cpp
 	PackageManager.cpp
 	RefreshRepositoryRequest.cpp
 ;

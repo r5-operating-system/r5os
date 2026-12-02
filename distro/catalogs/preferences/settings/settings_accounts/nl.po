@@ -256,6 +256,10 @@ msgctxt "Settings: Account dialogs"
 msgid "Password"
 msgstr "Wachtwoord"
 
+msgctxt "Settings: Users and Accounts"
+msgid "Add administrator…"
+msgstr ""
+
 #. Search words, separated by spaces. Keep the English words and add words in your language.
 #, fuzzy
 msgctxt "Settings: Users and Accounts"
@@ -411,6 +415,10 @@ msgstr "De map Gedeeld is niet gevonden."
 msgctxt "Settings: Account dialogs"
 msgid "The password could not be changed."
 msgstr "Het wachtwoord kon niet worden gewijzigd."
+
+msgctxt "Settings: Users and Accounts"
+msgid "Only one administrator. Add another in case you forget your password."
+msgstr ""
 
 #, fuzzy
 msgctxt "Settings: Users and Accounts"

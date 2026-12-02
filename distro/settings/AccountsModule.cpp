@@ -66,6 +66,7 @@ using BAppearanceKit::BUserListItem;
 
 static const uint32 kMsgSelect = 'acSl';
 static const uint32 kMsgAdd = 'acAc';
+static const uint32 kMsgAddAdmin = 'acAA';
 static const uint32 kMsgDisable = 'acDs';
 static const uint32 kMsgDelete = 'acDl';
 static const uint32 kMsgName = 'acNm';
@@ -451,6 +452,10 @@ private:
 			BButton*			fAdd;
 			BButton*			fDisable;
 			BButton*			fDelete;
+			BGroupView*			fSecondAdminRow;
+			AccountWrapLabel*	fSecondAdminText;
+			BButton*			fAddSecondAdmin;
+			bool				fSecondAdminShown;
 			BStringView*		fCaption;
 			BCard*				fCard;
 			AccountPicture*		fPicture;
@@ -478,6 +483,7 @@ AccountsView::AccountsView(AccountsModule* module)
 	BGroupView("accounts page", B_HORIZONTAL, px(24)),
 	fModule(module),
 	fLeftShown(true),
+	fSecondAdminShown(true),
 	fPanel(NULL),
 	fHasShown(false),
 	fAdmins(0),
@@ -495,6 +501,24 @@ AccountsView::AccountsView(AccountsModule* module)
 		new BMessage(kMsgDisable));
 	fDelete = new BButton("delete", B_TRANSLATE("Delete account…"),
 		new BMessage(kMsgDelete));
+
+	fSecondAdminText = new AccountWrapLabel("second admin text",
+		B_TRANSLATE("Only one administrator. Add another in case you forget "
+			"your password."));
+	fSecondAdminText->SetTextColor(mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+		ui_color(B_PANEL_TEXT_COLOR), 160));
+	fAddSecondAdmin = new BButton("add second admin",
+		B_TRANSLATE("Add administrator…"), new BMessage(kMsgAddAdmin));
+	fSecondAdminRow = new BGroupView("second admin row", B_VERTICAL, px(4));
+	BLayoutBuilder::Group<>(fSecondAdminRow)
+		.SetInsets(0, px(4), 0, 0)
+		.Add(fSecondAdminText)
+		.AddGroup(B_HORIZONTAL, 0)
+			.Add(fAddSecondAdmin)
+			.AddGlue()
+		.End();
+	fSecondAdminRow->Hide();
+	fSecondAdminShown = false;
 
 	fGuestCaption = caption("guest caption", B_TRANSLATE("GUEST AND SHARING"));
 	fGuestSwitch = new BCheckBox("guest switch",
@@ -548,6 +572,7 @@ AccountsView::AccountsView(AccountsModule* module)
 			.Add(fDisable)
 			.Add(fDelete)
 		.End()
+		.Add(fSecondAdminRow)
 		.AddStrut(px(4))
 		.Add(fGuestCaption)
 		.Add(guestCard)
@@ -691,6 +716,7 @@ AccountsView::AttachedToWindow()
 	fAdd->SetTarget(this);
 	fDisable->SetTarget(this);
 	fDelete->SetTarget(this);
+	fAddSecondAdmin->SetTarget(this);
 	fGuestSwitch->SetTarget(this);
 	fSharedOpen->SetTarget(this);
 	fChoose->SetTarget(this);
@@ -771,6 +797,14 @@ AccountsView::Reload(const char* select)
 		return;
 	}
 	fAdmins = reply.GetInt32("admins", 0);
+	bool showSecondAdmin = fManaging && fAdmins == 1;
+	if (showSecondAdmin != fSecondAdminShown) {
+		if (showSecondAdmin)
+			fSecondAdminRow->Show();
+		else
+			fSecondAdminRow->Hide();
+		fSecondAdminShown = showSecondAdmin;
+	}
 
 	int32 select_index = -1;
 	int32 selfIndex = -1;
@@ -943,6 +977,9 @@ AccountsView::MessageReceived(BMessage* message)
 				ui_color(B_DOCUMENT_TEXT_COLOR), 140);
 			fHeadLine->SetHighColor(muted);
 			fGuestHint->SetTextColor(muted);
+			fSecondAdminText->SetTextColor(mix_color(
+				ui_color(B_PANEL_BACKGROUND_COLOR),
+				ui_color(B_PANEL_TEXT_COLOR), 160));
 			fSharedPath->SetHighColor(muted);
 			fGuestSwitch->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 			BGroupView::MessageReceived(message);
@@ -953,7 +990,11 @@ AccountsView::MessageReceived(BMessage* message)
 			break;
 		case kMsgAdd:
 			if (fManaging)
-				account_open_add_window(Window(), BMessenger(this));
+				account_open_add_window(Window(), BMessenger(this), false);
+			break;
+		case kMsgAddAdmin:
+			if (fManaging)
+				account_open_add_window(Window(), BMessenger(this), true);
 			break;
 		case kMsgAccountAdded:
 			Reload(message->GetString("name", NULL));

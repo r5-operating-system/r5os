@@ -30,6 +30,9 @@ const uint32 kHomeWalkDone = 'lghw';
 // Fast user switching (part 2):
 const uint32 kSwitchUserAction = 'swtu';
 const uint32 kQuerySessionsAction = 'qses';
+// Safe mode administrator password reset (#4778):
+const uint32 kSafeModeResetPassword = 'smrp';
+const uint32 kSafeModeResetDone = 'smrd';
 
 // Issue #4639: a message from Login's own windows. Every message that
 // signs in, unlocks, locks, logs out, restarts or shuts down carries

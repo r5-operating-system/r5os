@@ -27,5 +27,5 @@ SubDir HAIKU_TOP src preferences r5admin ;
 # HaikuImageGetSystemLibs; Login, libr5ui and bluetooth_server link it.
 SharedLibrary [ MultiArchDefaultGristFiles libr5admin.so ] :
 	R5Admin.cpp
-	: be [ TargetLibstdc++ ]
+	: be [ MultiArchDefaultGristFiles libr5security.so ] [ TargetLibstdc++ ]
 	;

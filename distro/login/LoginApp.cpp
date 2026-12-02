@@ -24,6 +24,7 @@
 #include <R5Security.h>
 #include <R5UI.h>
 #include <Button.h>
+#include <InputServerTypes.h>
 #include <LayoutBuilder.h>
 #include <ServerProtocol.h>
 #include <StringFormat.h>
@@ -217,6 +218,19 @@ static const bigtime_t kElevationTimeout = 120000000LL;
 // An answer the program did not collect is dropped after this.
 static const bigtime_t kElevationKeep = 30000000LL;
 static const int32 kMaxReasonLength = 200;
+
+
+static void
+set_pointer_guard(bool locked)
+{
+	BMessenger inputServer("application/x-vnd.Be-input_server");
+	if (!inputServer.IsValid())
+		return;
+	BMessage req(IS_R5_SET_POINTER_GUARD);
+	req.AddBool("locked", locked);
+	BMessage reply;
+	r5_admin_send(inputServer, &req, &reply, 2000000);
+}
 // SPDX-SnippetEnd
 
 
@@ -246,6 +260,8 @@ LoginApp::~LoginApp()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+	if (fElevationWindow != NULL)
+		set_pointer_guard(false);
 	if (fAdminPort >= 0)
 		r5_admin_port_stop(fAdminPort);
 	delete fElevationRunner;
@@ -287,6 +303,7 @@ LoginApp::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 		case kMsgAdminSetAccountType:
 		case kMsgAdminGetGuestEnabled:
 		case kMsgAdminSetGuestEnabled:
+		case kMsgAdminWriteMachineFile:
 			handle_admin_message(request, *reply);
 			break;
 		case kMsgAdminSetDriverBlocked:
@@ -567,6 +584,31 @@ LoginApp::MessageReceived(BMessage* message)
 			if (r5_admin_is_local(message))
 				_ElevationTick();
 			break;
+		case kSafeModeResetPassword:
+		{
+			if (!r5_admin_is_local(message))
+				break;
+			const char* login = message->GetString("login", NULL);
+			const char* newPassword = message->GetString("new password", NULL);
+			BString error;
+			status_t status = safe_mode_reset_admin_password(login,
+				newPassword, error);
+			const void* pwData = NULL;
+			ssize_t pwSize = 0;
+			if (message->FindData("new password", B_STRING_TYPE, &pwData,
+					&pwSize) == B_OK && pwData != NULL && pwSize > 0) {
+				BSecurityKit::BSecureBuffer::WipeMemory(
+					const_cast<void*>(pwData), static_cast<size_t>(pwSize));
+			}
+			if (status == B_OK && login != NULL)
+				r5_session_log("safe mode password reset for %s", login);
+			BMessage reply(kSafeModeResetDone);
+			reply.AddInt32("error", status);
+			if (error.Length() > 0)
+				reply.AddString("text", error);
+			message->SendReply(&reply);
+			break;
+		}
 // SPDX-SnippetEnd
 
 		case kMsgAdminAdd:
@@ -2681,6 +2723,7 @@ LoginApp::_ShowNextElevation()
 	r5_session_log("administrator prompt: %s", path.String());
 	fShownTicket = next->ticket;
 	fShownSince = system_time();
+	set_pointer_guard(true);
 	fElevationWindow = new ElevationWindow(info, picture);
 	fElevationWindow->Show();
 }
@@ -2782,6 +2825,7 @@ LoginApp::_CloseElevation(status_t result, bool switchBack)
 	ElevationWindow* window = fElevationWindow;
 	fElevationWindow = NULL;
 	fShownTicket = -1;
+	set_pointer_guard(false);
 	if (window != NULL && window->Lock())
 		window->Quit();
 

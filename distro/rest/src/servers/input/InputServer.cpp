@@ -18,6 +18,7 @@
 
 #include <driver_settings.h>
 #include <keyboard_mouse_driver.h>
+#include <R5Admin.h>
 #include <safemode_defs.h>
 #include <syscalls.h>
 
@@ -198,12 +199,22 @@ InputServer::InputServer()
 	fCursorSem(-1),
 	fAppServerPort(-1),
 	fAppServerTeam(-1),
-	fCursorArea(-1)
+	fCursorArea(-1),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	fAdminPort(-1),
+	fPointerGuarded(0)
+// SPDX-SnippetEnd
 {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	fCursorBuffer = NULL;
+	if (r5_admin_port_start("input_server admin", &InputServer::_AdminRequest,
+			this, &fAdminPort) != B_OK) {
+		fAdminPort = -1;
+	}
 // SPDX-SnippetEnd
 	CALLED();
 	gInputServer = this;
@@ -237,6 +248,14 @@ InputServer::InputServer()
 InputServer::~InputServer()
 {
 	CALLED();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	if (fAdminPort >= 0) {
+		r5_admin_port_stop(fAdminPort);
+		fAdminPort = -1;
+	}
+// SPDX-SnippetEnd
 	if (fAddOnManager->Lock())
 		fAddOnManager->Quit();
 
@@ -556,6 +575,13 @@ InputServer::MessageReceived(BMessage* message)
 {
 	CALLED();
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	if (r5_admin_port_reply(message, fAdminPort))
+		return;
+// SPDX-SnippetEnd
+
 	BMessage reply;
 	status_t status = B_OK;
 
@@ -815,6 +841,12 @@ InputServer::MessageReceived(BMessage* message)
 			}
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			if (atomic_get(&fPointerGuarded) != 0)
+				break;
+// SPDX-SnippetEnd
 			BMessage set;
 			set.AddPoint("where", pos);
 			HandleSetMousePosition(&set, NULL);
@@ -1284,10 +1316,47 @@ InputServer::HandleGetSetClickSpeed(BMessage* message, BMessage* reply)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+void
+InputServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
+	BMessage* reply, void* cookie)
+{
+	InputServer* self = static_cast<InputServer*>(cookie);
+	if (request == NULL || self == NULL) {
+		reply->AddInt32("status", B_BAD_VALUE);
+		return;
+	}
+	if (request->what == IS_R5_SET_POINTER_GUARD) {
+		if (sender.uid != 0) {
+			reply->AddInt32("status", B_NOT_ALLOWED);
+			return;
+		}
+		bool locked = request->GetBool("locked", false);
+		atomic_set(&self->fPointerGuarded, locked ? 1 : 0);
+		reply->AddInt32("status", B_OK);
+		return;
+	}
+	reply->AddInt32("status", B_BAD_VALUE);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 InputServer::HandleSetMousePosition(BMessage* message, BMessage* reply)
 {
 	CALLED();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	if (atomic_get(&fPointerGuarded) != 0) {
+		syslog(LOG_WARNING, "input_server: refused set mouse position while "
+			"pointer is guarded\n");
+		return B_NOT_ALLOWED;
+	}
+// SPDX-SnippetEnd
 
 	BPoint where;
 	if (message->FindPoint("where", &where) != B_OK) {

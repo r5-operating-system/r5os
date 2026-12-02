@@ -205,6 +205,10 @@ msgctxt "Settings: Account dialogs"
 msgid "Password"
 msgstr ""
 
+msgctxt "Settings: Users and Accounts"
+msgid "Add administrator…"
+msgstr ""
+
 #. Search words, separated by spaces. Keep the English words and add words in your language.
 msgctxt "Settings: Users and Accounts"
 msgid "user users account accounts password administrator standard picture email sign in guest shared"
@@ -328,6 +332,10 @@ msgstr ""
 
 msgctxt "Settings: Account dialogs"
 msgid "The password could not be changed."
+msgstr ""
+
+msgctxt "Settings: Users and Accounts"
+msgid "Only one administrator. Add another in case you forget your password."
 msgstr ""
 
 msgctxt "Settings: Users and Accounts"

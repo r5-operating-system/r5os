@@ -125,6 +125,23 @@ bool		r5_admin_sender_elevated(const r5_admin_sender& sender);
 
 
 class BInvoker;
+class BMessageFilter;
+
+
+// Added 2 Dec 2026 (#4786): verifies a user's password against /etc/passwd
+// and /etc/shadow (Argon2id via Security Kit, or legacy scrypt/DES via
+// crypt() with constant-time compare). An empty password is accepted only on
+// the live medium (/boot/system/settings/r5-live-medium, root-owned) when no
+// password is set. Locked accounts ('!' or '*') are refused. Sleeps one
+// second on failure. Never logs the password.
+bool		r5_admin_verify_password(const char* userName,
+				const char* password);
+
+// Added 2 Dec 2026 (#4786): returns a BMessageFilter that accepts only real
+// hardware mouse clicks and Enter/Space key presses on the focused view, and
+// refuses scripting messages (HasSpecifiers()). Used by Login's administrator
+// prompt and keystore_server's access window. Caller owns the filter.
+BMessageFilter*	r5_admin_new_input_filter();
 
 
 namespace BAdminKit {

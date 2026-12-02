@@ -904,7 +904,8 @@ clear_password(BPasswordControl* control)
 class AddAccountWindow : public BWindow {
 public:
 								AddAccountWindow(BWindow* parent,
-									const BMessenger& page);
+									const BMessenger& page,
+									bool defaultAdmin = false);
 	virtual						~AddAccountWindow();
 
 	virtual	void				DispatchMessage(BMessage* message,
@@ -934,7 +935,8 @@ private:
 };
 
 
-AddAccountWindow::AddAccountWindow(BWindow* parent, const BMessenger& page)
+AddAccountWindow::AddAccountWindow(BWindow* parent, const BMessenger& page,
+	bool defaultAdmin)
 	:
 	BWindow(BRect(0, 0, px(480), px(560)), B_TRANSLATE("Add account"),
 		B_TITLED_WINDOW_LOOK, B_MODAL_SUBSET_WINDOW_FEEL,
@@ -948,7 +950,7 @@ AddAccountWindow::AddAccountWindow(BWindow* parent, const BMessenger& page)
 		AddToSubset(parent);
 
 	fPicture = new PictureButton(px(64), true, new BMessage(kMsgPickPicture));
-	fPicture->SetPicture(NULL, false);
+	fPicture->SetPicture(NULL, defaultAdmin);
 	BStringView* heading = new BStringView("heading",
 		B_TRANSLATE("Add an account"));
 	BFont headingFont(be_bold_font);
@@ -970,7 +972,7 @@ AddAccountWindow::AddAccountWindow(BWindow* parent, const BMessenger& page)
 	fUserError->SetHighColor(ui_color(B_FAILURE_COLOR));
 
 	fType = new TypeChoice(new BMessage(kMsgTypeChosen));
-	fType->SetValue(0);
+	fType->SetValue(defaultAdmin ? 1 : 0);
 
 	fPassword = new BPasswordControl("password", NULL);
 	fStrength = new BPasswordStrengthBar("strength");
@@ -1429,9 +1431,10 @@ PasswordWindow::_Submit()
 
 
 void
-account_open_add_window(BWindow* parent, const BMessenger& page)
+account_open_add_window(BWindow* parent, const BMessenger& page,
+	bool defaultAdmin)
 {
-	(new AddAccountWindow(parent, page))->Show();
+	(new AddAccountWindow(parent, page, defaultAdmin))->Show();
 }
 
 

@@ -106,6 +106,13 @@
 			<div class="note"><strong>Your own program</strong> asks the same question with
 			<a href="admin-kit.html#BAdminRequest">BAdminKit::BAdminRequest</a> and sends the change to the
 			service that makes it with <code class="inline">r5_admin_send()</code>.</div>
+			<h3>If the administrator forgets their password</h3>
+			<p>When only one administrator exists, Users &amp; Accounts in Settings suggests adding a second
+			administrator. If the administrator forgets their password, starting R5 in <strong>Safe mode</strong>
+			offers <strong>Forgot password…</strong> on Sign in: the person picks an administrator and sets a new
+			password. Because the old key store is protected by the old password, it is moved aside
+			(<code class="inline">.old</code>) rather than deleted, and a fresh empty key store is created. Outside
+			Safe mode the option is not shown, and <code class="inline">root</code> stays locked.</p>
 		</section>
 
 		<section class="entry" id="session">

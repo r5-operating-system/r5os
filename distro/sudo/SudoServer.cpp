@@ -42,7 +42,6 @@
 #include <unistd.h>
 
 
-static const char* const kLiveMediumPath = "/boot/system/settings/r5-live-medium";
 static const char* const kRootHome = "/boot/system/var/root";
 static const char* const kDefaultRootShell = "/bin/bash";
 static const char* const kCleanPath
@@ -53,15 +52,6 @@ static const char* const kNotAdminMessage = "Only an administrator can do this."
 
 
 namespace {
-
-
-static bool
-is_live_medium()
-{
-	struct stat st;
-	return lstat(kLiveMediumPath, &st) == 0 && S_ISREG(st.st_mode)
-		&& st.st_uid == 0 && (st.st_mode & (S_IWGRP | S_IWOTH)) == 0;
-}
 
 
 static bool
@@ -83,70 +73,6 @@ user_in_admin_group(const char* userName)
 			return true;
 	}
 	return false;
-}
-
-
-static bool
-read_shadow_hash(const char* userName, BString& outHash)
-{
-	outHash.Truncate(0);
-	struct spwd entry;
-	struct spwd* sp = NULL;
-	char buffer[4096];
-	if (getspnam_r(userName, &entry, buffer, sizeof(buffer), &sp) != 0
-		|| sp == NULL) {
-		return false;
-	}
-	if (sp->sp_pwdp != NULL)
-		outHash.SetTo(sp->sp_pwdp);
-	return true;
-}
-
-
-static bool
-verify_user_password(const char* userName, const char* password)
-{
-	if (userName == NULL || userName[0] == '\0' || password == NULL)
-		return false;
-
-	BString hash;
-	if (!read_shadow_hash(userName, hash)) {
-		// No shadow entry: allow empty password only on the live medium.
-		return is_live_medium() && password[0] == '\0';
-	}
-
-	if (hash.Length() == 0) {
-		// Empty hash: allowed only on Try R5 live medium with an empty
-		// password. Any non-empty password is refused.
-		return is_live_medium() && password[0] == '\0';
-	}
-
-	// Locked account ('!' or '*').
-	if (hash.ByteAt(0) == '!' || hash.ByteAt(0) == '*')
-		return false;
-
-	if (password[0] == '\0')
-		return false;
-
-	if (hash.StartsWith("$argon2id$")) {
-		bool matches = false;
-		status_t status = BSecurityKit::BPasswordHash::Verify(password,
-			hash.String(), &matches);
-		return status == B_OK && matches;
-	}
-
-	const char* crypted = crypt(password, hash.String());
-	if (crypted == NULL)
-		return false;
-
-	size_t expectedLen = (size_t)hash.Length();
-	size_t actualLen = strlen(crypted);
-	if (actualLen != expectedLen)
-		return false;
-	uint8 diff = 0;
-	for (size_t i = 0; i < expectedLen; i++)
-		diff |= (uint8)crypted[i] ^ (uint8)hash.ByteAt(i);
-	return diff == 0;
 }
 
 
@@ -769,7 +695,7 @@ private:
 		}
 
 		if (needsPassword) {
-			bool matched = verify_user_password(callerName.String(),
+			bool matched = r5_admin_verify_password(callerName.String(),
 				passwordCopy.String());
 			BSecurityKit::BSecureBuffer::WipeMemory(
 				passwordCopy.LockBuffer(0), (size_t)passwordCopy.Length());
@@ -778,7 +704,6 @@ private:
 				syslog(LOG_AUTH | LOG_WARNING,
 					"sudo: authentication failed for uid %d (%s)",
 					(int)sender.uid, callerName.String());
-				snooze(1000000);
 				reply->AddInt32("status", B_PERMISSION_DENIED);
 				reply->AddString("error", "Sorry, try again.");
 				return;

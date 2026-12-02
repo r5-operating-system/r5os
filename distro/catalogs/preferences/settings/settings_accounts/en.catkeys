@@ -1,4 +1,4 @@
-1	english	x-vnd.R5OS-settings_accounts	1322978859
+1	english	x-vnd.R5OS-settings_accounts	461122283
 The guest setting could not be changed.	Settings: Users and Accounts		The guest setting could not be changed.
 Users and Accounts	Settings: Users and Accounts		Users and Accounts
 The picture could not be removed.	Settings: Users and Accounts		The picture could not be removed.
@@ -50,6 +50,7 @@ Account type	Settings: Users and Accounts		Account type
 Standard	Settings: Account dialogs		Standard
 disabled	Settings: Users and Accounts		disabled
 Password	Settings: Account dialogs		Password
+Add administrator…	Settings: Users and Accounts		Add administrator…
 user users account accounts password administrator standard picture email sign in guest shared	Settings: Users and Accounts	Search words, separated by spaces. Keep the English words and add words in your language.	user users account accounts password administrator standard picture email sign in guest shared
 Account type	Settings: Account dialogs		Account type
 Shared folder	Settings: Users and Accounts		Shared folder
@@ -81,5 +82,6 @@ Keep files	Settings: Users and Accounts		Keep files
 The account type could not be changed.	Settings: Users and Accounts		The account type could not be changed.
 The Shared folder could not be found.	Settings: Users and Accounts		The Shared folder could not be found.
 The password could not be changed.	Settings: Account dialogs		The password could not be changed.
+Only one administrator. Add another in case you forget your password.	Settings: Users and Accounts		Only one administrator. Add another in case you forget your password.
 home %path%	Settings: Users and Accounts		home %path%
 Current password	Settings: Account dialogs		Current password

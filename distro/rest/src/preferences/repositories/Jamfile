@@ -12,7 +12,7 @@ Application Repositories :
 	RepositoriesSettings.cpp
 	TaskLooper.cpp
 	TaskTimer.cpp
-	: be libr5ui.so package libcolumnlistview.a [ TargetLibstdc++ ] localestub
+	: be libr5ui.so libr5admin.so package libcolumnlistview.a [ TargetLibstdc++ ] localestub
 	: Repositories.rdef
 ;
 
