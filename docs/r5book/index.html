@@ -32,7 +32,7 @@
 			<h3>What is in this page</h3>
 			<ul>
 				<li><a href="#kits">Kits</a> &mdash; One page per library, alphabetical.</li>
-				<li><a href="#guides">Guides</a> &mdash; Settings modules, accounts, Vulkan, translations, and UI guidelines.</li>
+				<li><a href="#guides">Guides</a> &mdash; Settings modules, accounts, security, Vulkan, translations, and UI guidelines.</li>
 				<li><a href="#reference">Reference</a> &mdash; Additions to Haiku kits and the full class &amp; call index.</li>
 				<li><a href="#linking">Linking a program</a> &mdash; Headers, libraries, and Jamfile rules.</li>
 				<li><a href="#rules">Rules for LibR5</a> &mdash; Additive ABI, MIT license, sharp icons, system colors.</li>
@@ -115,6 +115,12 @@
 				<h3>Accounts and sessions</h3>
 				<p>Who your program runs as, where its settings go, locking and logging out, and Sign in as a
 				worked example built from LibR5.</p>
+			</a>
+			<a class="kit-card" href="security.html">
+				<span class="mono">uid &middot; admin port &middot; desktops</span>
+				<h3>Security architecture</h3>
+				<p>The whole picture in layers: accounts, the uid 0 services, the Admin Kit, how a program
+				asks for permission, and why a window stays on its owner's screen.</p>
 			</a>
 			<a class="kit-card" href="vulkan.html">
 				<span class="mono">VK_RFIVE_view_surface &middot; &lt;vulkan/vulkan_r5.h&gt;</span>
