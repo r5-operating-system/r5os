@@ -96,6 +96,16 @@ elevation_input_filter(BMessage* message, BHandler** target,
 			view->GetMouse(&where, &buttons, false);
 			if (buttons == 0 || !view->Bounds().Contains(where))
 				return B_SKIP_MESSAGE;
+			// A real click goes to the deepest view under the pointer: the
+			// target must be that view or hold it. A program can name any
+			// view of the window as target while a real button is down.
+			BWindow* window = view->Window();
+			BView* hit = window->FindView(
+				window->ConvertFromScreen(view->ConvertToScreen(where)));
+			while (hit != NULL && hit != view)
+				hit = hit->Parent();
+			if (hit != view)
+				return B_SKIP_MESSAGE;
 			break;
 		}
 		case B_KEY_DOWN:
@@ -110,12 +120,18 @@ elevation_input_filter(BMessage* message, BHandler** target,
 				|| (info.key_states[key >> 3] & (1 << (7 - (key & 7)))) == 0) {
 				return B_SKIP_MESSAGE;
 			}
+			// A real key goes to the focus view (or the window). A program
+			// can see the key down and name the Yes button as target.
+			BWindow* window = dynamic_cast<BWindow*>(filter->Looper());
+			if (window == NULL || target == NULL
+				|| (*target != window && *target != window->CurrentFocus())) {
+				return B_SKIP_MESSAGE;
+			}
 			break;
 		}
 		default:
 			break;
 	}
-	(void)filter;
 	return B_DISPATCH_MESSAGE;
 }
 
