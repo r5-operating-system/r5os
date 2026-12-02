@@ -10,13 +10,11 @@
 #include "AomiMessages.h"
 #include "AomiWindow.h"
 
-#include <AppFileInfo.h>
 #include <Application.h>
 #include <Autolock.h>
 #include <Bitmap.h>
 #include <Box.h>
 #include <Button.h>
-#include <CardLayout.h>
 #include <Catalog.h>
 #include <CheckBox.h>
 #include <ControlLook.h>
@@ -36,15 +34,11 @@
 #include <Path.h>
 #include <PopUpMenu.h>
 #include <Roster.h>
-#include <ScrollView.h>
 #include <SpaceLayoutItem.h>
 #include <StringView.h>
 #include <TextControl.h>
 
-#include <PageHeader.h>
 #include <R5Icons.h>
-#include <Sidebar.h>
-#include <SidebarItem.h>
 #include <WindowEffects.h>
 
 #include <dirent.h>
@@ -61,11 +55,8 @@
 namespace {
 
 
-const uint32 kMsgPage = 'sPag';
 const uint32 kMsgChanged = 'sChg';
 const uint32 kMsgEngine = 'sEng';
-const uint32 kMsgRevert = 'sRev';
-const uint32 kMsgDefaults = 'sDef';
 const uint32 kMsgUseCurrent = 'sCur';
 const uint32 kMsgChoose = 'sCho';
 const uint32 kMsgChosen = 'sCsn';
@@ -102,50 +93,6 @@ const PageInfo kPages[] = {
 		B_TRANSLATE_MARK("History, private windows and what sites store") },
 };
 const int32 kPageCount = 5;
-
-
-float
-unit()
-{
-	return be_plain_font->Size() / 13.0f;
-}
-
-
-// The program's own vector icon, at `side`.
-BBitmap*
-app_icon(float side)
-{
-	app_info info;
-	if (be_app == NULL || be_app->GetAppInfo(&info) != B_OK)
-		return NULL;
-	BFile file(&info.ref, B_READ_ONLY);
-	BAppFileInfo appInfo(&file);
-	uint8* data = NULL;
-	size_t size = 0;
-	if (appInfo.GetIcon(&data, &size) != B_OK)
-		return NULL;
-	BBitmap* icon = r5_vector_icon_bitmap(data, size, side);
-	delete[] data;
-	return icon;
-}
-
-
-BBitmap*
-page_icon(const char* id, float side)
-{
-	BBitmap* icon = NULL;
-	if (strcmp(id, "search") == 0)
-		icon = r5_mime_icon_bitmap("application/x-vnd.Be-query", side);
-	else if (strcmp(id, "appearance") == 0)
-		icon = r5_mime_icon_bitmap("application/x-vnd.Haiku-Appearance", side);
-	else if (strcmp(id, "downloads") == 0)
-		icon = r5_mime_icon_bitmap("application/x-vnd.Be-directory", side);
-	else if (strcmp(id, "privacy") == 0)
-		icon = r5_icon_bitmap(R5_ICON_LOCKED, side);
-	if (icon == NULL)
-		icon = app_icon(side);
-	return icon;
-}
 
 
 // A label of a form row: right-aligned in the label column, on the row's
@@ -296,8 +243,7 @@ aomi_site_data_clear_if_pending(const char* profileDir)
 
 AomiSettingsWindow::AomiSettingsWindow()
 	:
-	BWindow(BRect(0, 0, 799, 519), B_TRANSLATE("Aomi settings"),
-		B_TITLED_WINDOW, B_AUTO_UPDATE_SIZE_LIMITS | B_CLOSE_ON_ESCAPE),
+	BSettingsWindow(B_TRANSLATE("Aomi settings"), "Aomi"),
 	fFilling(false),
 	fFolderPanel(NULL)
 {
@@ -305,60 +251,15 @@ AomiSettingsWindow::AomiSettingsWindow()
 	// colour, which showed as a box behind every label over the blur. R5's
 	// Settings window is opaque too.
 	fOpened = fPrefs = aomi_prefs();
-	float u = unit();
-
-	fList = new BAppearanceKit::BSidebar("pages");
-	float side = floorf(u * 24);
+	BView* pages[] = { _GeneralPage(), _SearchPage(), _AppearancePage(),
+		_DownloadsPage(), _PrivacyPage() };
 	for (int32 i = 0; i < kPageCount; i++) {
-		BBitmap* icon = page_icon(kPages[i].id, side);
-		fList->AddItem(new BAppearanceKit::BSidebarItem(
-			B_TRANSLATE_NOCOLLECT(kPages[i].label), kPages[i].id, icon));
-		delete icon;
+		AddPage(kPages[i].id, B_TRANSLATE_NOCOLLECT(kPages[i].label),
+			B_TRANSLATE_NOCOLLECT(kPages[i].subtitle), pages[i]);
 	}
-	fList->SetSelectionMessage(new BMessage(kMsgPage));
-	BScrollView* scroll = new BScrollView("pages-scroll", fList, 0, false,
-		false, B_PLAIN_BORDER);
-	scroll->SetViewUIColor(B_LIST_BACKGROUND_COLOR);
-	scroll->SetExplicitMinSize(BSize(200, 160));
-	scroll->SetExplicitMaxSize(BSize(200, B_SIZE_UNLIMITED));
-
-	fHeader = new BAppearanceKit::BPageHeader("heading");
-	fHeader->SetEyebrow("Aomi");
-
-	BView* deck = new BView("deck", 0);
-	fCards = new BCardLayout();
-	deck->SetLayout(fCards);
-	fCards->AddView(_GeneralPage());
-	fCards->AddView(_SearchPage());
-	fCards->AddView(_AppearancePage());
-	fCards->AddView(_DownloadsPage());
-	fCards->AddView(_PrivacyPage());
-	deck->SetExplicitMinSize(BSize(u * 520, u * 300));
-
-	fRevert = new BButton("revert", B_TRANSLATE("Revert"),
-		new BMessage(kMsgRevert));
-	fDefaults = new BButton("defaults", B_TRANSLATE("Defaults"),
-		new BMessage(kMsgDefaults));
-
-	BLayoutBuilder::Group<>(this, B_VERTICAL, u * 12)
-		.SetInsets(u * 12)
-		.AddGroup(B_HORIZONTAL, u * 14, 1)
-			.Add(scroll)
-			.AddGroup(B_VERTICAL, u * 12, 1)
-				.Add(fHeader)
-				.Add(deck, 1)
-				.AddGroup(B_HORIZONTAL, u * 6, 0)
-					.AddGlue()
-					.Add(fRevert)
-					.Add(fDefaults)
-					.End()
-				.End()
-			.End();
 
 	_Fill();
-	_SelectPage("general");
-	ResizeTo(floorf(u * 900), floorf(u * 580));
-	CenterOnScreen();
+	SelectPage("general");
 }
 
 
@@ -400,7 +301,7 @@ AomiSettingsWindow::ShowWindow(const char* page)
 	}
 	sWindow = new AomiSettingsWindow();
 	if (page != NULL)
-		sWindow->_SelectPage(page);
+		sWindow->SelectPage(page);
 	sWindow->Show();
 }
 
@@ -600,30 +501,38 @@ AomiSettingsWindow::_PrivacyPage()
 
 
 void
-AomiSettingsWindow::_SelectPage(const char* id)
+AomiSettingsWindow::Revert()
 {
-	if (id == NULL)
-		return;
-	for (int32 i = 0; i < kPageCount; i++) {
-		if (strcmp(kPages[i].id, id) != 0)
-			continue;
-		fCards->SetVisibleItem(i);
-		fHeader->SetTitle(B_TRANSLATE_NOCOLLECT(kPages[i].label));
-		fHeader->SetSubtitle(B_TRANSLATE_NOCOLLECT(kPages[i].subtitle));
-		// The heading's icon square is 48 units (docs/LIBR5.md).
-		BBitmap* icon = page_icon(id, floorf(be_plain_font->Size() / 13.0f
-			* 48));
-		fHeader->SetIcon(icon);
-		delete icon;
-		if (fList->CurrentSelection() != i) {
-			BMessage* message = fList->SelectionMessage() != NULL
-				? new BMessage(*fList->SelectionMessage()) : NULL;
-			fList->SetSelectionMessage(NULL);
-			fList->Select(i);
-			fList->SetSelectionMessage(message);
-		}
-		return;
-	}
+	fPrefs = fOpened;
+	_Fill();
+	_Save();
+}
+
+
+void
+AomiSettingsWindow::Defaults()
+{
+	aomi_prefs_defaults(&fPrefs);
+	_Fill();
+	_Save();
+}
+
+
+BBitmap*
+AomiSettingsWindow::PageIcon(const char* id, float side)
+{
+	BBitmap* icon = NULL;
+	if (strcmp(id, "search") == 0)
+		icon = r5_mime_icon_bitmap("application/x-vnd.Be-query", side);
+	else if (strcmp(id, "appearance") == 0)
+		icon = r5_mime_icon_bitmap("application/x-vnd.Haiku-Appearance", side);
+	else if (strcmp(id, "downloads") == 0)
+		icon = r5_mime_icon_bitmap("application/x-vnd.Be-directory", side);
+	else if (strcmp(id, "privacy") == 0)
+		icon = r5_icon_bitmap(R5_ICON_LOCKED, side);
+	if (icon == NULL)
+		icon = BSettingsWindow::PageIcon(id, side);
+	return icon;
 }
 
 
@@ -695,8 +604,8 @@ AomiSettingsWindow::_UpdateButtons()
 			&& a.pageColors == b.pageColors && a.zoom == b.zoom
 			&& a.zoomText == b.zoomText;
 	};
-	fRevert->SetEnabled(!same(fPrefs, fOpened));
-	fDefaults->SetEnabled(!same(fPrefs, defaults));
+	SetRevertEnabled(!same(fPrefs, fOpened));
+	SetDefaultsEnabled(!same(fPrefs, defaults));
 	bool pending = aomi_site_data_clear_pending();
 	fClearSiteData->SetEnabled(!pending);
 	fSiteDataNote->SetText(pending
@@ -711,7 +620,7 @@ AomiSettingsWindow::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case kMsgBringUp:
-			_SelectPage(message->GetString("page", NULL));
+			SelectPage(message->GetString("page", NULL));
 			if (IsHidden())
 				Show();
 			Activate(true);
@@ -729,13 +638,6 @@ AomiSettingsWindow::MessageReceived(BMessage* message)
 			fShowBar->SetValue(fPrefs.showBookmarks);
 			fFilling = false;
 			_UpdateButtons();
-			break;
-		}
-		case kMsgPage:
-		{
-			int32 index = fList->CurrentSelection();
-			if (index >= 0 && index < kPageCount)
-				_SelectPage(kPages[index].id);
 			break;
 		}
 		case kMsgChanged:
@@ -760,16 +662,6 @@ AomiSettingsWindow::MessageReceived(BMessage* message)
 			_Save();
 			break;
 		}
-		case kMsgRevert:
-			fPrefs = fOpened;
-			_Fill();
-			_Save();
-			break;
-		case kMsgDefaults:
-			aomi_prefs_defaults(&fPrefs);
-			_Fill();
-			_Save();
-			break;
 		case kMsgUseCurrent:
 		{
 			// Each browser window is asked for its address with a message:

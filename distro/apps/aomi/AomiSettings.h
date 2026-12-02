@@ -11,32 +11,29 @@
 #define AOMI_SETTINGS_H
 
 
-#include <Window.h>
+#include <SettingsWindow.h>
 
 #include "AomiSupport.h"
 
 
 class BButton;
-class BCardLayout;
 class BCheckBox;
 class BFilePanel;
 class BMenuField;
 class BStringView;
 class BTextControl;
 
-namespace BAppearanceKit {
-	class BPageHeader;
-	class BSidebar;
-}
-
-
-class AomiSettingsWindow : public BWindow {
+class AomiSettingsWindow : public BAppearanceKit::BSettingsWindow {
 public:
 								AomiSettingsWindow();
 	virtual						~AomiSettingsWindow();
 
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	bool				QuitRequested();
+
+	virtual	void				Revert();
+	virtual	void				Defaults();
+	virtual	BBitmap*			PageIcon(const char* id, float side);
 
 	// The one settings window, made on first use, on `page` ("general",
 	// "search", "appearance", "downloads", "privacy"; NULL keeps the page).
@@ -48,7 +45,6 @@ private:
 			BView*				_AppearancePage();
 			BView*				_DownloadsPage();
 			BView*				_PrivacyPage();
-			void				_SelectPage(const char* id);
 			void				_Fill();
 			void				_Save();
 			void				_UpdateButtons();
@@ -57,11 +53,6 @@ private:
 			AomiPrefs			fOpened;
 			bool				fFilling;
 
-			BAppearanceKit::BSidebar* fList;
-			BAppearanceKit::BPageHeader* fHeader;
-			BCardLayout*		fCards;
-			BButton*			fRevert;
-			BButton*			fDefaults;
 
 			BMenuField*			fStart;
 			BTextControl*		fHome;

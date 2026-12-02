@@ -51,6 +51,7 @@
 
 #include <ColorDots.h>
 #include <R5Icons.h>
+#include <SegmentedControl.h>
 #include <Themes.h>
 #include <WindowEffects.h>
 
@@ -169,15 +170,6 @@ well_color()
 }
 
 
-//! The chosen segment (#ffffff light, #353b47 dark).
-static rgb_color
-segment_on_color()
-{
-	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
-	return dark() ? blend(panel, kWhite, 0.12f) : kWhite;
-}
-
-
 static void
 fill_round(BView* view, BRect rect, float radius, rgb_color color)
 {
@@ -257,215 +249,6 @@ static bool
 is_classic(const theme_info& info)
 {
 	return strcmp(info.base, "Classic (Haiku)") == 0;
-}
-
-
-// #pragma mark - SegmentedControl
-
-
-/*!	Two or three choices side by side in one well (the mockup's Mode and
-	Arrows). Haiku has no such control; it is a BControl like BCheckBox, its
-	value is the chosen segment, and it sends its message on a change.
-*/
-class SegmentedControl : public BControl {
-public:
-								SegmentedControl(const char* name,
-									BMessage* message, float height,
-									float padding);
-
-			void				AddSegment(const char* label, int32 glyph = 0);
-			void				SetSegmentEnabled(int32 index, bool enabled);
-
-	virtual	void				Draw(BRect updateRect);
-	virtual	void				MouseDown(BPoint where);
-	virtual	void				KeyDown(const char* bytes, int32 numBytes);
-	virtual	BSize				MinSize();
-	virtual	BSize				MaxSize();
-	virtual	BSize				PreferredSize();
-
-private:
-			float				_SegmentWidth(int32 index) const;
-			BRect				_SegmentFrame(int32 index) const;
-			void				_Choose(int32 index);
-
-			BStringList			fLabels;
-			int32				fGlyphs[4];
-			bool				fEnabled[4];
-			float				fHeight;
-			float				fPadding;
-};
-
-
-SegmentedControl::SegmentedControl(const char* name, BMessage* message,
-	float height, float padding)
-	:
-	BControl(name, NULL, message, B_WILL_DRAW | B_NAVIGABLE),
-	fHeight(height),
-	fPadding(padding)
-{
-	for (int32 i = 0; i < 4; i++) {
-		fGlyphs[i] = 0;
-		fEnabled[i] = true;
-	}
-	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-	SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
-}
-
-
-void
-SegmentedControl::AddSegment(const char* label, int32 glyph)
-{
-	int32 index = fLabels.CountStrings();
-	if (index >= 4)
-		return;
-	fLabels.Add(label);
-	fGlyphs[index] = glyph;
-	InvalidateLayout();
-}
-
-
-void
-SegmentedControl::SetSegmentEnabled(int32 index, bool enabled)
-{
-	if (index < 0 || index >= 4 || fEnabled[index] == enabled)
-		return;
-	fEnabled[index] = enabled;
-	Invalidate();
-}
-
-
-float
-SegmentedControl::_SegmentWidth(int32 index) const
-{
-	const BFont* bold = r5_settings_bold_font();
-	float width = px(fPadding) * 2
-		+ ceilf(bold->StringWidth(fLabels.StringAt(index).String()));
-	if (fGlyphs[index] != 0)
-		width += px(14) + px(6);
-	return width;
-}
-
-
-BRect
-SegmentedControl::_SegmentFrame(int32 index) const
-{
-	float x = px(3);
-	for (int32 i = 0; i < index; i++)
-		x += _SegmentWidth(i);
-	return BRect(x, px(3), x + _SegmentWidth(index) - 1,
-		px(3) + px(fHeight) - 1);
-}
-
-
-BSize
-SegmentedControl::PreferredSize()
-{
-	float width = px(3) * 2;
-	for (int32 i = 0; i < fLabels.CountStrings(); i++)
-		width += _SegmentWidth(i);
-	return BSize(width - 1, px(fHeight) + px(3) * 2 - 1);
-}
-
-
-BSize
-SegmentedControl::MinSize()
-{
-	return PreferredSize();
-}
-
-
-BSize
-SegmentedControl::MaxSize()
-{
-	return PreferredSize();
-}
-
-
-void
-SegmentedControl::Draw(BRect updateRect)
-{
-	BRect bounds = Bounds();
-	SetDrawingMode(B_OP_ALPHA);
-	fill_round(this, bounds, px(9), well_color());
-	stroke_round(this, bounds, px(9), line_color());
-
-	const BFont* plain = r5_settings_plain_font();
-	const BFont* bold = r5_settings_bold_font();
-	font_height height;
-	bold->GetHeight(&height);
-
-	for (int32 i = 0; i < fLabels.CountStrings(); i++) {
-		BRect frame = _SegmentFrame(i);
-		bool on = Value() == i;
-		rgb_color text = on ? ui_color(B_PANEL_TEXT_COLOR) : text2_color();
-		if (!IsEnabled() || !fEnabled[i])
-			text = blend(well_color(), text, 0.45f);
-		if (on) {
-			// the chosen one: a lighter face with a soft shadow under it
-			rgb_color shadow = hex(0x000000);
-			shadow.alpha = dark() ? 60 : 30;
-			SetHighColor(shadow);
-			FillRoundRect(BRect(frame.left, frame.top + 1, frame.right + 1,
-				frame.bottom + 2), px(7), px(7));
-			fill_round(this, frame, px(7), segment_on_color());
-		}
-		if (IsFocus() && on && Window()->IsActive())
-			stroke_round(this, frame, px(7), ui_color(B_CONTROL_HIGHLIGHT_COLOR));
-
-		float x = frame.left + px(fPadding);
-		float baseline = floorf((frame.top + frame.bottom + 1
-			+ ceilf(height.ascent) - ceilf(height.descent)) / 2);
-		if (fGlyphs[i] != 0) {
-			float side = px(14);
-			BRect glyph(x, floorf((frame.top + frame.bottom + 1 - side) / 2),
-				x + side, floorf((frame.top + frame.bottom + 1 - side) / 2)
-					+ side);
-			r5_glyph_draw(this, (r5_glyph)fGlyphs[i], glyph, text);
-			x += side + px(6);
-		}
-		draw_text(this, fLabels.StringAt(i).String(), BPoint(x, baseline),
-			on ? bold : plain, text);
-	}
-}
-
-
-void
-SegmentedControl::_Choose(int32 index)
-{
-	if (index < 0 || index >= fLabels.CountStrings() || !fEnabled[index]
-		|| index == Value())
-		return;
-	SetValue(index);
-	Invoke();
-}
-
-
-void
-SegmentedControl::MouseDown(BPoint where)
-{
-	if (!IsEnabled())
-		return;
-	for (int32 i = 0; i < fLabels.CountStrings(); i++) {
-		if (_SegmentFrame(i).Contains(where)) {
-			_Choose(i);
-			return;
-		}
-	}
-}
-
-
-void
-SegmentedControl::KeyDown(const char* bytes, int32 numBytes)
-{
-	if (numBytes == 1 && bytes[0] == B_LEFT_ARROW) {
-		_Choose(Value() - 1);
-		return;
-	}
-	if (numBytes == 1 && bytes[0] == B_RIGHT_ARROW) {
-		_Choose(Value() + 1);
-		return;
-	}
-	BControl::KeyDown(bytes, numBytes);
 }
 
 
@@ -1331,7 +1114,7 @@ private:
 			theme_info			fCurrent;
 
 			ThemeCards*			fCards;
-			SegmentedControl*	fMode;
+			BSegmentedControl*	fMode;
 			BAppearanceKit::BColorDots*	fAccent;
 			PartsLabel*			fPartsLabel;
 			BBox*				fPartsBox;
@@ -1346,7 +1129,7 @@ private:
 			BMenuField*			fControls;
 			BPopUpMenu*			fScrollMenu;
 			BMenuField*			fScroll;
-			SegmentedControl*	fArrows;
+			BSegmentedControl*	fArrows;
 			BPopUpMenu*			fWidthMenu;
 			BMenuField*			fWidth;
 			ScrollBarPreview*	fPreview;
@@ -1448,7 +1231,10 @@ ThemePage::ThemePage(ThemeModule* module)
 
 	BStringView* modeLabel = new BStringView("mode label",
 		B_TRANSLATE("Mode"));
-	fMode = new SegmentedControl("mode", new BMessage(kMsgMode), 26, 12);
+	fMode = new BSegmentedControl("mode", new BMessage(kMsgMode),
+		B_SEGMENTED_CONTROL_LARGE);
+	fMode->SetFont(r5_settings_plain_font());
+	fMode->SetChosenFont(r5_settings_bold_font());
 	fMode->AddSegment(B_TRANSLATE("Light"), R5_GLYPH_SUN);
 	fMode->AddSegment(B_TRANSLATE("Dark"), R5_GLYPH_MOON);
 	BStringView* accentLabel = new BStringView("accent label",
@@ -1475,7 +1261,9 @@ ThemePage::ThemePage(ThemeModule* module)
 	add_item(fScrollMenu, "R5 Modern", kMsgScrollBars, NULL, NULL, 1);
 	add_item(fScrollMenu, "Haiku", kMsgScrollBars, NULL, NULL, 0);
 	fScroll = new BMenuField("scroll bars", NULL, fScrollMenu);
-	fArrows = new SegmentedControl("arrows", new BMessage(kMsgArrows), 22, 10);
+	fArrows = new BSegmentedControl("arrows", new BMessage(kMsgArrows));
+	fArrows->SetFont(r5_settings_plain_font());
+	fArrows->SetChosenFont(r5_settings_bold_font());
 	fArrows->AddSegment(B_TRANSLATE("Single"));
 	fArrows->AddSegment(B_TRANSLATE("Double"));
 	// the width a theme gives its scroll bars (Haiku's stays the default)
