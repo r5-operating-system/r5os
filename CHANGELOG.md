@@ -9,6 +9,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-02 - Stick 59: the administrator prompt after a screen change, a forgotten password in Safe mode, SDL with Vulkan on RADV, and vkQuake2 (#4792, #4786, #4778, #4753, #4768)
+
+- **What ran:** the anyboot image from `main` 1dd070848d (build 10086) on the Ryzen 5 5625U with the HDMI screen left of the panel, planted with `plant-display-core-stick.sh --default --gpu-debug`. SDL's own `testvulkan` for SDL3 and for SDL2 (through sdl2-compat) were copied into `/boot/home/config/non-packaged/bin` as `sdl3-testvulkan` and `sdl2-testvulkan` for this stick only; they are not part of the image. Three starts: normal, Safe mode, normal.
+- **Passed (owner, on the screen):**
+  - #4778: Users & Accounts showed "Only one administrator" with Add administrator; in Safe mode Sign in offered "Forgot password…", the reset window opened centred over Sign in, the new password worked for Sign in and for `sudo`, and after a normal start the option was gone.
+  - #4792: after the HDMI screen was moved in Display, three prompts in a row showed the dimmed, blurred desktop, not black.
+  - #4786: after Yes, Virtual memory could be changed and Printers was unlocked; `sudo` accepted the right password.
+  - #4753: `sdl3-testvulkan` and `sdl2-testvulkan` drew with Vulkan on RADV, kept drawing after a resize and quit cleanly.
+  - #4768: vkQuake2 played about three minutes with a map change and did not freeze.
+- **Logs** (`generated/boot-5625u-59`): the syslog holds the first start and the Safe mode start; it has no crash and no `sync list timeout`, and it records "Login: Safe mode password reset completed for administrator user". The third (normal) start is not in the copied syslog; that step rests on the owner's report.
+- **Not tested on hardware:** the pointer guard and the forged-input checks on the key store window (QEMU only, #4798).
+- **Issues:** #4792, #4753 and #4768 closed with the stick result; #4786 and #4778 were already closed by the merge of #4798 and got the stick result as a comment.
+
 ## 2026-12-02 - Administrator prompt follow-ups (#4786) and forgotten administrator password recovery (#4778)
 
 - **Problem:** After PR #4784 five administrator-prompt follow-ups remained (#4786: pointer movement via `IS_SET_MOUSE_POSITION` while the prompt is open, forged-input protection on `keystore_server`'s access window, machine settings folders opened to all of a person's programs during a grant, duplicated password verification in Login and `sudo_server`, and untranslated `libpackage` reason text). After #68 (`root` locked), if the only administrator forgot their password there was no recovery path (#4778).
