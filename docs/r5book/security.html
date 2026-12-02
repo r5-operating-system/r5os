@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<!--
+  SPDX-FileCopyrightText: 2026 R5OS Contributors
+  SPDX-License-Identifier: MIT
+-->
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Security architecture</title>
+	<link rel="preconnect" href="https://fonts.googleapis.com" />
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
+	<link rel="stylesheet" href="r5book.css" />
+</head>
+<body data-page="security">
+
+<div class="book">
+	<aside class="toc"></aside>
+
+	<main class="page">
+		<div class="breadcrumb"><a href="index.html">R5Book</a> &rsaquo; <a href="index.html#guides">Guides</a> &rsaquo; Security architecture</div>
+
+		<section class="page-hero">
+			<span class="kit-label">Security architecture</span>
+			<h1>Who may do what</h1>
+			<p>R5 is a computer for more than one person. Programs run as the person who signed in, never as
+			root. Changes to the whole machine go through a few system services that check who asks, and the
+			kernel tells them who that is. This page shows the whole picture in seven layers, from the kernel
+			up to your program, and ends with what is not finished yet.</p>
+		</section>
+
+		<nav class="on-this-page" aria-label="On this page">
+			<h3>What is in this page</h3>
+			<ul>
+				<li><a href="#layers">The layers</a> &mdash; The whole model in one picture.</li>
+				<li><a href="#kernel">1. Kernel</a> &mdash; uids, file modes, and the sender of a port message.</li>
+				<li><a href="#accounts">2. Accounts</a> &mdash; root, the administrator, standard accounts, the guest.</li>
+				<li><a href="#services">3. System services</a> &mdash; What runs as uid 0, and which services follow the screen.</li>
+				<li><a href="#admin-kit">4. Admin Kit</a> &mdash; How a request reaches a uid 0 service.</li>
+				<li><a href="#asking">5. Asking for permission</a> &mdash; The Settings lock, <code class="inline">sudo</code>, and the elevation prompt.</li>
+				<li><a href="#desktops">6. Desktops and sessions</a> &mdash; Why your window never shows on someone else's screen.</li>
+				<li><a href="#developers">7. For developers</a> &mdash; Which call to use for which job.</li>
+				<li><a href="#limits">Limits</a> &mdash; What is not protected yet.</li>
+			</ul>
+		</nav>
+
+		<section class="entry" id="layers">
+			<div class="entry-header"><h2 class="plain">The layers</h2></div>
+			<p>Each layer only trusts the one under it. A service in layer 3 believes the kernel's answer to
+			"who sent this?", not the message itself. A program in layer 7 never decides on its own that it may
+			change the machine: it asks a service, and the service decides.</p>
+			<figure class="stage">
+				<svg class="diagram" viewBox="0 0 900 540" role="img" aria-label="The security layers of R5, from the kernel at the bottom to your program at the top">
+					<a href="#developers">
+						<rect class="band l7" x="1" y="8" width="898" height="64" rx="12"/>
+						<rect class="k7" x="14" y="24" width="32" height="32" rx="8"/>
+						<text class="n" x="30" y="45" text-anchor="middle">7</text>
+						<text class="t" x="58" y="38">Your program</text>
+						<text class="s" x="58" y="56">runs as the person signed in</text>
+						<rect class="chip" x="246" y="27" width="129" height="26" rx="13"/>
+						<text class="m" x="310" y="44" text-anchor="middle">find_directory()</text>
+						<rect class="chip" x="382" y="27" width="82" height="26" rx="13"/>
+						<text class="m" x="423" y="44" text-anchor="middle">BKeyStore</text>
+						<rect class="chip" x="471" y="27" width="122" height="26" rx="13"/>
+						<text class="m" x="532" y="44" text-anchor="middle">r5_admin_send()</text>
+						<rect class="chip" x="600" y="27" width="109" height="26" rx="13"/>
+						<text class="m" x="654" y="44" text-anchor="middle">BAdminLockBar</text>
+						<rect class="chip" x="716" y="27" width="101" height="26" rx="13"/>
+						<text x="766" y="44" text-anchor="middle">Security Kit</text>
+					</a>
+					<a href="#desktops">
+						<rect class="band l6" x="1" y="80" width="898" height="64" rx="12"/>
+						<rect class="k6" x="14" y="96" width="32" height="32" rx="8"/>
+						<text class="n" x="30" y="117" text-anchor="middle">6</text>
+						<text class="t" x="58" y="110">Desktops and sessions</text>
+						<text class="s" x="58" y="128">one desktop on screen at a time</text>
+						<rect class="chip" x="246" y="99" width="134" height="26" rx="13"/>
+						<text x="313" y="116" text-anchor="middle">one shown desktop</text>
+						<rect class="chip" x="387" y="99" width="48" height="26" rx="13"/>
+						<text x="411" y="116" text-anchor="middle">lock</text>
+						<rect class="chip" x="442" y="99" width="94" height="26" rx="13"/>
+						<text x="489" y="116" text-anchor="middle">switch user</text>
+						<rect class="chip" x="543" y="99" width="68" height="26" rx="13"/>
+						<text x="577" y="116" text-anchor="middle">log out</text>
+						<rect class="chip" x="618" y="99" width="140" height="26" rx="13"/>
+						<text x="688" y="116" text-anchor="middle">crash dialog waits</text>
+						<circle class="warn" cx="878" cy="112" r="9"/>
+						<text class="n" x="878" y="117" text-anchor="middle" style="font-size:12px">!</text>
+					</a>
+					<a href="#asking">
+						<rect class="band l5" x="1" y="152" width="898" height="64" rx="12"/>
+						<rect class="k5" x="14" y="168" width="32" height="32" rx="8"/>
+						<text class="n" x="30" y="189" text-anchor="middle">5</text>
+						<text class="t" x="58" y="182">Asking for permission</text>
+						<text class="s" x="58" y="200">the person says yes</text>
+						<rect class="chip" x="246" y="171" width="107" height="26" rx="13"/>
+						<text x="300" y="188" text-anchor="middle">Settings lock</text>
+						<rect class="chip" x="360" y="171" width="127" height="26" rx="13"/>
+						<text x="424" y="188" text-anchor="middle">sudo in Terminal</text>
+						<rect class="soon" x="494" y="171" width="187" height="26" rx="13"/>
+						<text x="588" y="188" text-anchor="middle">Elevation prompt · Coming</text>
+						<circle class="warn" cx="878" cy="184" r="9"/>
+						<text class="n" x="878" y="189" text-anchor="middle" style="font-size:12px">!</text>
+					</a>
+					<a href="#admin-kit">
+						<rect class="band l4" x="1" y="224" width="898" height="64" rx="12"/>
+						<rect class="k4" x="14" y="240" width="32" height="32" rx="8"/>
+						<text class="n" x="30" y="261" text-anchor="middle">4</text>
+						<text class="t" x="58" y="254">Admin Kit</text>
+						<text class="s" x="58" y="272">libr5admin.so</text>
+						<rect class="chip" x="246" y="243" width="88" height="26" rx="13"/>
+						<text x="290" y="260" text-anchor="middle">admin port</text>
+						<rect class="chip" x="341" y="243" width="147" height="26" rx="13"/>
+						<text x="414" y="260" text-anchor="middle">kernel-named sender</text>
+						<rect class="chip" x="495" y="243" width="189" height="26" rx="13"/>
+						<text class="m" x="590" y="260" text-anchor="middle">r5_admin_sender_allowed()</text>
+						<circle class="warn" cx="878" cy="256" r="9"/>
+						<text class="n" x="878" y="261" text-anchor="middle" style="font-size:12px">!</text>
+					</a>
+					<a href="#services">
+						<rect class="band l3" x="1" y="296" width="898" height="64" rx="12"/>
+						<rect class="k3" x="14" y="312" width="32" height="32" rx="8"/>
+						<text class="n" x="30" y="333" text-anchor="middle">3</text>
+						<text class="t" x="58" y="326">System services</text>
+						<text class="s" x="58" y="344">uid 0, started by the system</text>
+						<rect class="chip" x="246" y="315" width="55" height="26" rx="13"/>
+						<text x="274" y="332" text-anchor="middle">Login</text>
+						<rect class="chip" x="308" y="315" width="109" height="26" rx="13"/>
+						<text class="m" x="362" y="332" text-anchor="middle">launch_daemon</text>
+						<rect class="chip" x="424" y="315" width="81" height="26" rx="13"/>
+						<text x="464" y="332" text-anchor="middle">registrar</text>
+						<rect class="chip" x="512" y="315" width="95" height="26" rx="13"/>
+						<text class="m" x="560" y="332" text-anchor="middle">sudo_server</text>
+						<rect class="chip" x="614" y="315" width="115" height="26" rx="13"/>
+						<text class="m" x="672" y="332" text-anchor="middle">package_daemon</text>
+						<rect class="chip" x="736" y="315" width="89" height="26" rx="13"/>
+						<text class="m" x="780" y="332" text-anchor="middle">app_server</text>
+					</a>
+					<a href="#accounts">
+						<rect class="band l2" x="1" y="368" width="898" height="64" rx="12"/>
+						<rect class="k2" x="14" y="384" width="32" height="32" rx="8"/>
+						<text class="n" x="30" y="405" text-anchor="middle">2</text>
+						<text class="t" x="58" y="398">Accounts</text>
+						<text class="s" x="58" y="416">who is who</text>
+						<rect class="chip" x="246" y="387" width="134" height="26" rx="13"/>
+						<text x="313" y="404" text-anchor="middle">root · 0 · locked</text>
+						<rect class="chip" x="387" y="387" width="147" height="26" rx="13"/>
+						<text x="460" y="404" text-anchor="middle">user · 1001 · admin</text>
+						<rect class="chip" x="541" y="387" width="74" height="26" rx="13"/>
+						<text x="578" y="404" text-anchor="middle">standard</text>
+						<rect class="chip" x="622" y="387" width="55" height="26" rx="13"/>
+						<text x="650" y="404" text-anchor="middle">guest</text>
+						<rect class="chip" x="684" y="387" width="88" height="26" rx="13"/>
+						<text x="728" y="404" text-anchor="middle">homes 0700</text>
+						<rect class="chip" x="779" y="387" width="61" height="26" rx="13"/>
+						<text x="810" y="404" text-anchor="middle">Shared</text>
+						<circle class="warn" cx="878" cy="400" r="9"/>
+						<text class="n" x="878" y="405" text-anchor="middle" style="font-size:12px">!</text>
+					</a>
+					<a href="#kernel">
+						<rect class="band l1" x="1" y="440" width="898" height="64" rx="12"/>
+						<rect class="k1" x="14" y="456" width="32" height="32" rx="8"/>
+						<text class="n" x="30" y="477" text-anchor="middle">1</text>
+						<text class="t" x="58" y="470">Kernel</text>
+						<text class="s" x="58" y="488">the ground rules</text>
+						<rect class="chip" x="246" y="459" width="121" height="26" rx="13"/>
+						<text x="306" y="476" text-anchor="middle">uids and groups</text>
+						<rect class="chip" x="374" y="459" width="88" height="26" rx="13"/>
+						<text x="418" y="476" text-anchor="middle">file modes</text>
+						<rect class="chip" x="469" y="459" width="213" height="26" rx="13"/>
+						<text x="576" y="476" text-anchor="middle">port sender: uid · gid · team</text>
+						<rect class="chip" x="689" y="459" width="160" height="26" rx="13"/>
+						<text x="769" y="476" text-anchor="middle">key store per account</text>
+					</a>
+					<circle class="warn" cx="20" cy="524" r="7"/>
+					<text class="s" x="34" y="528">A known limit: see Limits at the end. Each layer links to its section.</text>
+				</svg>
+				<figcaption><span>The security layers of R5, bottom to top</span><span class="badge-diagram">Diagram</span></figcaption>
+			</figure>
+		</section>
+
+		<section class="entry" id="kernel">
+			<div class="entry-header"><h2 class="plain">1. Kernel</h2><span class="kind">the ground rules</span></div>
+			<ul class="plain">
+				<li><strong>uids and groups.</strong> Every team (process) has a user id and groups, as in Haiku and
+				POSIX. Only uid 0 may change them, so a program cannot become someone else.</li>
+				<li><strong>File modes.</strong> The file system checks the owner, the group and the mode bits on
+				every open. A home folder of mode <code class="inline">0700</code> is closed to other accounts.</li>
+				<li><strong>The sender of a port message.</strong> When a program writes a message to a port, the
+				kernel records its uid, group and team. The reader of the port gets them with
+				<code class="inline">get_port_message_info_etc()</code>. The sender cannot choose or change them.
+				Every check in layers 3 to 6 is built on this one fact.</li>
+				<li><strong>A key store per account.</strong> <code class="inline">keystore_server</code> reads
+				each request through its own port, with the sender the kernel named and a secret of its own, so it
+				answers a program only with that program's own account's keys. On an installed R5 the key store is
+				encrypted on disk and opened by that person's password at Sign in
+				(<a href="accounts.html#first">Try R5 and the first password</a>).</li>
+			</ul>
+		</section>
+
+		<section class="entry" id="accounts">
+			<div class="entry-header"><h2 class="plain">2. Accounts</h2><span class="kind">who is who</span></div>
+			<table class="spec">
+				<tr><th>Account</th><th>uid</th><th>Groups</th><th>Home</th><th>Notes</th></tr>
+				<tr><td><code>root</code></td><td>0</td><td></td><td><code>/boot/system/var/root</code></td><td>Locked: <code>!</code> in <code>/etc/shadow</code>. Nobody signs in as root. System services run as uid 0.</td></tr>
+				<tr><td>The administrator, <code>user</code></td><td>1001</td><td><code>users</code>, <code>admin</code></td><td><code>/boot/home</code></td><td>A person, not root. Being in group <code>admin</code> is what makes someone an administrator.</td></tr>
+				<tr><td>A standard account</td><td>a free uid above 1000</td><td><code>users</code></td><td><code>/boot/home/users/&lt;name&gt;</code>, mode 0700</td><td>Changes only their own things. Machine settings need an administrator.</td></tr>
+				<tr><td>The guest</td><td>recorded in <code>r5-guest-uid</code></td><td></td><td><code>/boot/home/users/guest</code></td><td>Off by default. Its home is wiped at log out. Recognise it with <code>r5_admin_is_system_guest()</code>, never by the name.</td></tr>
+				<tr><td><code>sshd</code></td><td>1000</td><td></td><td></td><td>A system login, not a person.</td></tr>
+			</table>
+			<p>The names directly under <code class="inline">/boot/home</code> (mode 0755) can be listed by
+			everyone; what is inside the private folders cannot. <code class="inline">/boot/home/Shared</code>
+			(mode 01777) is for everybody: anyone can put a file there, and only its owner, the administrator
+			whose desktop is shown, and uid 0 can delete it. Passwords are stored as Argon2id in
+			<code class="inline">/etc/shadow</code> (mode 0600). More in
+			<a href="accounts.html">Accounts and sessions</a>.</p>
+		</section>
+
+		<section class="entry" id="services">
+			<div class="entry-header"><h2 class="plain">3. System services</h2><span class="kind">uid 0</span></div>
+			<p>A few servers run as uid 0, started by <code class="inline">launch_daemon</code>. Each one that
+			changes the machine takes those requests only on its own admin port (layer 4).</p>
+			<table class="spec">
+				<tr><th>Service</th><th>What it guards</th><th>Who may ask</th></tr>
+				<tr><td>Login</td><td>Accounts, the Settings unlock and its grant, the clock and time zone, driver settings; lock, switch user and log out</td><td>Machine changes: an administrator or a program with a grant. Lock and log out: only for the sender's own session.</td></tr>
+				<tr><td><code>sudo_server</code></td><td>Runs a command as uid 0 for <code>sudo</code>; finishes an install for the Installer</td><td>A member of group <code>admin</code> (not the guest) with their own password. A Settings grant does not count.</td></tr>
+				<tr><td><code>package_daemon</code></td><td>Installing and updating system packages</td><td><code>r5_admin_sender_allowed()</code>. A program may change home packages when it owns that packages folder.</td></tr>
+				<tr><td><code>bluetooth_server</code>, the power service</td><td>The Bluetooth switch, the machine's power settings</td><td><code>r5_admin_sender_allowed()</code>; the requests of bluetooth_audio need uid 0.</td></tr>
+				<tr><td>registrar</td><td>Finding programs, clipboards, broadcasts, shut down</td><td>Separate per uid: a program sees the programs and clipboards of its own account. Shutting down while others are signed in needs an administrator.</td></tr>
+				<tr><td><code>app_server</code></td><td>The desktops</td><td>A program joins only the desktop of its own uid (<a href="#desktops">layer 6</a>).</td></tr>
+			</table>
+
+			<h3>Which services follow the shown desktop</h3>
+			<p>Most uid 0 programs stay on the desktop they first connected to. Four services open dialogs for
+			whoever is at the keyboard, so <code class="inline">app_server</code> moves them to the desktop that
+			is shown when someone switches: <code class="inline">print_server</code>,
+			<code class="inline">debug_server</code>, <code class="inline">bluetooth_server</code> and the
+			registrar (its shut-down window). <code class="inline">r5_is_shared_ui_service()</code> in
+			<code class="inline">Desktop.cpp</code> checks more than the signature: the program file must be
+			<code class="inline">/boot/system/servers/&lt;name&gt;</code> and its parent the system
+			<code class="inline">launch_daemon</code>. A program started with <code class="inline">sudo</code>
+			that claims one of those signatures stays where it is. Login, <code class="inline">input_server</code>
+			and the uid 0 notification server never move.</p>
+		</section>
+
+		<section class="entry" id="admin-kit">
+			<div class="entry-header"><h2 class="plain">4. Admin Kit</h2><span class="kind">libr5admin.so</span></div>
+			<p>A request that changes the machine goes to the service's own admin port with
+			<code class="inline">r5_admin_send()</code>. The service reads the sender from the kernel, not from
+			the message. The calls and a full example are in the <a href="admin-kit.html">Admin Kit</a>.</p>
+			<figure class="stage">
+				<svg class="diagram" viewBox="0 0 900 400" role="img" aria-label="How an admin request travels from a program through the kernel to a uid 0 service">
+					<defs>
+						<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow-head" d="M0 0L10 5L0 10z"/></marker>
+						<marker id="bh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="bad-head" d="M0 0L10 5L0 10z"/></marker>
+					</defs>
+					<rect class="card" x="30" y="8" width="220" height="50" rx="10"/>
+					<text class="t" x="140" y="30" text-anchor="middle">Your program</text>
+					<text class="s" x="140" y="48" text-anchor="middle">uid 1001 &#183; team 512</text>
+					<rect class="card" x="340" y="8" width="220" height="50" rx="10"/>
+					<text class="t" x="450" y="30" text-anchor="middle">Kernel</text>
+					<text class="s" x="450" y="48" text-anchor="middle">ports</text>
+					<rect class="card" x="650" y="8" width="220" height="50" rx="10"/>
+					<text class="t" x="760" y="30" text-anchor="middle">Service</text>
+					<text class="s" x="760" y="48" text-anchor="middle">uid 0 &#183; its admin port</text>
+					<path class="life" d="M140 58V390M450 58V390M760 58V390"/>
+
+					<path class="line" d="M140 92H758" marker-end="url(#ah)"/>
+					<text x="300" y="85" text-anchor="middle">1  which admin port? (normal messenger)</text>
+					<path class="line" d="M760 122H142" marker-end="url(#ah)"/>
+					<text x="600" y="115" text-anchor="middle">port id</text>
+					<text x="152" y="158">2  does the service's team own that port?</text>
+					<path class="line" d="M140 196H448" marker-end="url(#ah)"/>
+					<text class="m" x="295" y="189" text-anchor="middle">3  write_port(request)</text>
+
+					<rect class="card" x="370" y="208" width="160" height="62" rx="8"/>
+					<text class="t" x="450" y="228" text-anchor="middle" style="font-size:12.5px">4  kernel records</text>
+					<text class="m" x="450" y="245" text-anchor="middle">uid 1001 gid 100</text>
+					<text class="m" x="450" y="261" text-anchor="middle">team 512</text>
+
+					<path class="line" d="M450 296H758" marker-end="url(#ah)"/>
+					<text class="m" x="605" y="289" text-anchor="middle">5  get_port_message_info_etc()</text>
+					<rect class="card" x="645" y="308" width="240" height="44" rx="8"/>
+					<text class="m" x="765" y="326" text-anchor="middle">6  handler(request, sender)</text>
+					<text class="s" x="765" y="343" text-anchor="middle">uid 0? group admin? a grant?</text>
+					<path class="line" d="M760 374H142" marker-end="url(#ah)"/>
+					<text x="450" y="367" text-anchor="middle">7  reply with a status</text>
+
+					<rect class="card" x="18" y="222" width="244" height="58" rx="8" style="stroke:var(--redline);stroke-dasharray:5 4"/>
+					<text class="no m" x="140" y="244" text-anchor="middle">&#10007; BMessage::ReturnAddress()</text>
+					<text class="s" x="140" y="264" text-anchor="middle">chosen by the sender: proves nothing</text>
+				</svg>
+				<figcaption><span>An admin request, step by step: the sender in step 6 comes from the kernel</span><span class="badge-diagram">Diagram</span></figcaption>
+			</figure>
+
+			<h3>Who may do what</h3>
+			<table class="spec">
+				<tr><th>Check</th><th>True for</th><th>Used by</th></tr>
+				<tr><td><code>r5_admin_sender_allowed()</code></td><td>uid 0, a member of group <code>admin</code>, or a team with Login's grant (an unlock, 5 minutes)</td><td>Login, <code>package_daemon</code>, <code>bluetooth_server</code>, the power service, <code>sudo_server</code>'s install step</td></tr>
+				<tr><td><code>sudo_server</code>'s own check</td><td>uid 0, or group <code>admin</code> and not the guest, with that person's own password</td><td><code>sudo</code></td></tr>
+				<tr><td><code>sender.uid == 0</code></td><td>System services only</td><td>bluetooth_audio's requests to <code>bluetooth_server</code></td></tr>
+				<tr><td>Same uid as the session</td><td>The person whose session it is</td><td>Lock, switch user and log out at Login</td></tr>
+			</table>
+			<div class="use-grid">
+				<div class="use-box yes"><h4>Do</h4><p>Take machine changes only on an admin port, and decide with the
+				<code class="inline">r5_admin_sender</code> the handler gets.</p></div>
+				<div class="use-box no"><h4>Don't</h4><p>Decide by <code class="inline">BMessage::ReturnAddress()</code>
+				or <code class="inline">IsSourceRemote()</code>. Any program can put another team's messenger there.</p></div>
+			</div>
+		</section>
+
+		<section class="entry" id="asking">
+			<div class="entry-header"><h2 class="plain">5. Asking for permission</h2><span class="kind">the person says yes</span></div>
+			<p>There are two ways today, and a third is being built.</p>
+
+			<h3>The Settings lock</h3>
+			<p>A Settings page that changes the machine is gray until the lock is open
+			(<a href="appearance-settings.html#BAdminLockBar">BAdminLockBar</a>,
+			<a href="settings-modules.html#admin">The lock</a>). A standard account types the name and password
+			of an administrator. Login checks that the account is in group <code class="inline">admin</code>,
+			not disabled, and that the password matches, and then gives a grant to the team that asked: that
+			program, for 5 minutes. Closing the lock ends that program's grant; locking the screen, switching
+			user and logging out end every grant. An administrator starts unlocked.</p>
+
+			<h3><code>sudo</code> in Terminal</h3>
+			<p><code class="inline">/boot/system/bin/sudo</code> is an ordinary program, never setuid. It asks
+			<code class="inline">sudo_server</code> over the Admin Kit and never runs as root itself. It works
+			in Safe mode and over SSH.</p>
+			<figure class="stage">
+				<svg class="diagram" viewBox="0 0 900 430" role="img" aria-label="How sudo reaches sudo_server and runs a command as uid 0">
+					<defs>
+						<marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow-head" d="M0 0L10 5L0 10z"/></marker>
+					</defs>
+					<rect class="card" x="30" y="8" width="220" height="50" rx="10"/>
+					<text class="t" x="140" y="30" text-anchor="middle">sudo in Terminal</text>
+					<text class="s" x="140" y="48" text-anchor="middle">uid 1001 &#183; not setuid</text>
+					<rect class="card" x="340" y="8" width="220" height="50" rx="10"/>
+					<text class="t" x="450" y="30" text-anchor="middle">sudo_server</text>
+					<text class="s" x="450" y="48" text-anchor="middle">uid 0 &#183; admin port</text>
+					<rect class="card" x="650" y="8" width="220" height="50" rx="10"/>
+					<text class="t" x="760" y="30" text-anchor="middle">The command</text>
+					<text class="s" x="760" y="48" text-anchor="middle">uid 0, from step 7</text>
+					<path class="life" d="M140 58V418M450 58V418M760 58V350"/>
+					<path class="line" d="M760 350V404" style="stroke-width:3"/>
+
+					<path class="line" d="M140 90H448" marker-end="url(#ah2)"/>
+					<text class="m" x="295" y="83" text-anchor="middle">1  kMsgSudoCheck</text>
+					<path class="line" d="M450 120H142" marker-end="url(#ah2)"/>
+					<text x="295" y="113" text-anchor="middle">allowed? password needed?</text>
+					<text x="152" y="152">2  Password: (three tries)</text>
+					<path class="line" d="M140 184H448" marker-end="url(#ah2)"/>
+					<text class="m" x="295" y="177" text-anchor="middle">3  kMsgSudoRun + password</text>
+					<rect class="card" x="462" y="168" width="240" height="78" rx="8"/>
+					<text class="t" x="476" y="188" style="font-size:12.5px">4  sudo_server checks</text>
+					<text x="476" y="206">kernel-named uid in group admin</text>
+					<text x="476" y="222">not the guest, own password</text>
+					<text x="476" y="238">then wipes the password</text>
+					<path class="line" d="M450 270H142" marker-end="url(#ah2)"/>
+					<text x="295" y="263" text-anchor="middle">5  a one-time token (16 bytes)</text>
+					<path class="line" d="M140 312H448" marker-end="url(#ah2)"/>
+					<text x="295" y="298" text-anchor="middle">6  token + stdin, stdout, stderr</text>
+					<text class="m s" x="295" y="328" text-anchor="middle">r5-sudo.sock, SCM_RIGHTS</text>
+					<path class="line" d="M450 350H758" marker-end="url(#ah2)"/>
+					<text x="605" y="343" text-anchor="middle">7  fork, setuid(0), run</text>
+					<path class="line" d="M450 404H142" marker-end="url(#ah2)"/>
+					<text x="295" y="397" text-anchor="middle">8  exit status</text>
+					<path class="line" d="M758 404H452" marker-end="url(#ah2)"/>
+				</svg>
+				<figcaption><span><code>sudo id</code>: the password goes to <code>sudo_server</code> only; the command runs as uid 0 in the same terminal</span><span class="badge-diagram">Diagram</span></figcaption>
+			</figure>
+			<p>A standard account and the guest get "Only an administrator can do this." The commands are in the
+			<a href="admin-kit.html#sudo">Admin Kit</a>.</p>
+
+			<h3>The elevation prompt <span class="badge-coming">Coming</span></h3>
+			<div class="coming">
+				<p><strong>Being built, not in R5 yet.</strong> This is the agreed design. Nothing here is a call
+				you can use today; this section changes when it ships.</p>
+				<ul class="plain">
+					<li><strong>Owned by the system.</strong> Login shows the question on its own uid 0 desktop,
+					over a dimmed still picture of the person's screen. The program that asks never sees the
+					window or the password, and no program on the person's desktop can cover it.</li>
+					<li><strong>Yes or No for an administrator.</strong> A standard account picks an administrator
+					and types that password.</li>
+					<li><strong>Which program asks.</strong> Its name and icon come from the team the kernel names.
+					A program from an installed package shows its package; any other program gets "Publisher:
+					Unknown", and No is the default button.</li>
+					<li><strong>How long.</strong> A Yes counts until that program stops. No answer in 2 minutes
+					counts as No.</li>
+					<li><strong>Where.</strong> The Settings lock opens it, and so will installing from the package
+					programs. <code class="inline">sudo</code> keeps its text password.</li>
+				</ul>
+			</div>
+			<figure class="stage">
+				<svg class="diagram" viewBox="0 0 900 250" role="img" aria-label="Design of the elevation prompt: Yes or No for an administrator, a password for a standard account">
+					<rect class="hidden" x="1" y="1" width="898" height="248" rx="12"/>
+					<text class="s" x="20" y="24">Login's own desktop (uid 0), over a dimmed picture of your screen</text>
+					<rect class="card" x="90" y="40" width="330" height="190" rx="10"/>
+					<text class="t" x="110" y="66">Administrator</text>
+					<text x="110" y="90">Do you want to allow this app to make</text>
+					<text x="110" y="106">changes to your computer?</text>
+					<rect class="chip" x="110" y="120" width="290" height="42" rx="8"/>
+					<text class="t" x="124" y="139" style="font-size:12.5px">The program</text>
+					<text class="s" x="124" y="154">Verified publisher: its package</text>
+					<rect class="k3" x="110" y="182" width="140" height="30" rx="8"/>
+					<text class="n" x="180" y="202" text-anchor="middle">Yes</text>
+					<rect class="chip" x="260" y="182" width="140" height="30" rx="8"/>
+					<text class="t" x="330" y="202" text-anchor="middle" style="font-size:13px">No</text>
+
+					<rect class="card" x="480" y="40" width="330" height="190" rx="10"/>
+					<text class="t" x="500" y="66">Standard account</text>
+					<text x="500" y="90">To continue, enter an administrator</text>
+					<text x="500" y="106">password.</text>
+					<rect class="chip" x="500" y="120" width="290" height="26" rx="8"/>
+					<text class="s" x="514" y="137">Administrator: user</text>
+					<rect class="chip" x="500" y="150" width="290" height="26" rx="8"/>
+					<text class="s" x="514" y="167">Password</text>
+					<rect class="k3" x="500" y="186" width="140" height="30" rx="8"/>
+					<text class="n" x="570" y="206" text-anchor="middle">Yes</text>
+					<rect class="chip" x="650" y="186" width="140" height="30" rx="8"/>
+					<text class="t" x="720" y="206" text-anchor="middle" style="font-size:13px">No</text>
+				</svg>
+				<figcaption><span>The two questions of the elevation prompt, as agreed</span><span class="badge-coming">Coming &middot; design</span></figcaption>
+			</figure>
+		</section>
+
+		<section class="entry" id="desktops">
+			<div class="entry-header"><h2 class="plain">6. Desktops and sessions</h2><span class="kind">one screen</span></div>
+			<p><code class="inline">app_server</code> keeps one desktop per account. Only the shown desktop gets
+			the keyboard and the mouse. Asking for a desktop only returns a port; joining it
+			(<code class="inline">AS_CREATE_APP</code>) is checked against the sender the kernel named, which
+			must be the desktop's owner or uid 0. So a program of one person cannot open a window on another
+			person's screen, even when it asks for that desktop by number.</p>
+			<figure class="stage">
+				<svg class="diagram" viewBox="0 0 900 380" role="img" aria-label="Which desktop a window lands on">
+					<defs>
+						<marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow-head" d="M0 0L10 5L0 10z"/></marker>
+						<marker id="bh3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="bad-head" d="M0 0L10 5L0 10z"/></marker>
+					</defs>
+					<rect class="card" x="30" y="8" width="270" height="50" rx="10"/>
+					<text class="t" x="165" y="30" text-anchor="middle">Login</text>
+					<text class="s" x="165" y="48" text-anchor="middle">uid 0: Sign in, the lock screen</text>
+					<rect class="card" x="315" y="8" width="270" height="50" rx="10"/>
+					<text class="t" x="450" y="30" text-anchor="middle">Programs of user</text>
+					<text class="s" x="450" y="48" text-anchor="middle">uid 1001: Tracker, Deskbar, apps</text>
+					<rect class="card" x="600" y="8" width="270" height="50" rx="10"/>
+					<text class="t" x="735" y="30" text-anchor="middle">Programs of a standard account</text>
+					<text class="s" x="735" y="48" text-anchor="middle">uid 1002</text>
+					<path class="line" d="M165 58V142" marker-end="url(#ah3)"/>
+					<path class="line" d="M450 58V142" marker-end="url(#ah3)"/>
+					<path class="line" d="M760 58V142" marker-end="url(#ah3)"/>
+					<path class="bad" d="M690 58L560 140" marker-end="url(#bh3)"/>
+					<text class="no" x="600" y="96" text-anchor="end">&#10007; refused</text>
+
+					<rect class="card" x="10" y="112" width="880" height="170" rx="12" style="fill:none"/>
+					<text class="s" x="22" y="130">app_server</text>
+					<rect class="hidden" x="30" y="146" width="270" height="118" rx="10"/>
+					<text class="t" x="46" y="172">Desktop 0</text>
+					<text x="46" y="194">Login's own desktop</text>
+					<text class="s" x="46" y="214">shown while locked or choosing</text>
+					<text class="s" x="46" y="232">who signs in</text>
+					<rect class="shown" x="315" y="146" width="270" height="118" rx="10"/>
+					<text class="t" x="331" y="172">Desktop of user</text>
+					<text class="ok" x="331" y="194">shown</text>
+					<text class="s" x="331" y="214">gets the keyboard and the mouse</text>
+					<rect class="hidden" x="600" y="146" width="270" height="118" rx="10"/>
+					<text class="t" x="616" y="172">Desktop of uid 1002</text>
+					<text x="616" y="194">hidden</text>
+					<text class="s" x="616" y="214">no input; programs keep running</text>
+
+					<rect class="card" x="315" y="306" width="270" height="62" rx="10"/>
+					<text class="t" x="450" y="328" text-anchor="middle" style="font-size:12.5px">print_server &#183; debug_server</text>
+					<text class="t" x="450" y="346" text-anchor="middle" style="font-size:12.5px">bluetooth_server &#183; registrar</text>
+					<text class="s" x="450" y="362" text-anchor="middle">follow the shown desktop</text>
+					<path class="line" d="M450 306V266" marker-end="url(#ah3)"/>
+					<rect class="card" x="30" y="306" width="270" height="62" rx="10"/>
+					<text class="t" x="165" y="328" text-anchor="middle" style="font-size:12.5px">Every other uid 0 program</text>
+					<text class="s" x="165" y="346" text-anchor="middle">input_server, a program run with sudo:</text>
+					<text class="s" x="165" y="362" text-anchor="middle">stays where it connected</text>
+					<rect class="card" x="600" y="306" width="270" height="62" rx="10"/>
+					<text class="t" x="735" y="328" text-anchor="middle" style="font-size:12.5px">A crash of a 1002 program</text>
+					<text class="s" x="735" y="346" text-anchor="middle">the crash dialog waits until</text>
+					<text class="s" x="735" y="362" text-anchor="middle">1002's desktop is shown</text>
+				</svg>
+				<figcaption><span>Which desktop a window lands on, with two people signed in</span><span class="badge-diagram">Diagram</span></figcaption>
+			</figure>
+			<ul class="plain">
+				<li><strong>Lock and switch user.</strong> Login switches to its own desktop 0 and shows the lock
+				screen or Sign in there. The person's desktop is hidden and gets no input. Every Settings grant
+				ends.</li>
+				<li><strong>Log out.</strong> Login asks that person's programs to quit, stops every team of that
+				uid, and destroys only that desktop.</li>
+				<li><strong>Crash dialogs.</strong> <code class="inline">debug_server</code> follows the shown
+				desktop. When a program of a hidden person crashes, it waits until that person's desktop is shown
+				before it opens the crash dialog, so one person never sees another person's crash.</li>
+				<li><strong>Sound and notifications.</strong> A hidden person's sound is muted and their
+				notifications wait until they return (implemented; see <a href="#limits">Limits</a>).</li>
+			</ul>
+			<p>What a program does at lock and log out is in
+			<a href="accounts.html#session">Lock, switch user and log out</a>.</p>
+		</section>
+
+		<section class="entry" id="developers">
+			<div class="entry-header"><h2 class="plain">7. For developers</h2><span class="kind">which call for which job</span></div>
+			<table class="spec">
+				<tr><th>You want to</th><th>Use</th><th>Not</th></tr>
+				<tr><td>Save your settings</td><td><code>find_directory(B_USER_SETTINGS_DIRECTORY, &amp;path)</code></td><td>A path that starts with <code>/boot/home</code></td></tr>
+				<tr><td>Know who runs your program</td><td><code>getuid()</code>, <code>getpwuid()</code></td><td>The login name <code>user</code>, or uid 0</td></tr>
+				<tr><td>Hide something from the guest</td><td><code>r5_admin_is_system_guest(getuid())</code></td><td>Comparing the name with "guest"</td></tr>
+				<tr><td>Keep a password or a token</td><td><code>BKeyStore</code></td><td>A file in the home folder</td></tr>
+				<tr><td>Hash or encrypt something yourself</td><td><a href="security-kit.html">Security Kit</a></td><td>Your own crypto</td></tr>
+				<tr><td>Offer a machine setting in a Settings page</td><td><a href="settings-modules.html#admin">The lock</a>, <a href="appearance-settings.html#BAdminLockBar">BAdminLockBar</a></td><td>Writing the system file from your page</td></tr>
+				<tr><td>Write a service that changes the machine</td><td><code>r5_admin_port_start()</code> and <code>r5_admin_sender_allowed()</code></td><td><code>ReturnAddress()</code>, <code>IsSourceRemote()</code></td></tr>
+				<tr><td>Send a request to such a service</td><td><code>r5_admin_send()</code></td><td><code>BMessenger::SendMessage()</code></td></tr>
+				<tr><td>Install packages</td><td><code>libpackage</code> (<code>BDaemonClient</code>); the daemon checks the sender</td><td>Writing into <code>/boot/system/packages</code></td></tr>
+				<tr><td>Run a command as uid 0 by hand</td><td><code>sudo</code> in Terminal</td><td>A setuid program</td></tr>
+				<tr><td>Lock the screen or log out</td><td><code>r5_admin_send()</code> to Login (<a href="accounts.html#session">'lokc', 'lout'</a>)</td><td>Stopping other programs yourself</td></tr>
+			</table>
+
+			<h3>A service that changes the machine</h3>
+<pre class="code"><span class="k">static void</span>
+admin_request(BMessage* request, <span class="k">const</span> r5_admin_sender&amp; sender,
+	BMessage* reply, <span class="k">void</span>* cookie)
+{
+	<span class="c">// sender comes from the kernel: uid, gid and team of the writer</span>
+	status_t status = r5_admin_sender_allowed(sender)
+		? ((MyService*)cookie)-&gt;Apply(request) : B_NOT_ALLOWED;
+	reply-&gt;AddInt32(<span class="s">"status"</span>, status);
+}
+
+r5_admin_port_start(<span class="s">"my service admin"</span>, admin_request, <span class="k">this</span>, &amp;fAdminPort);</pre>
+
+			<h3>A program that asks it</h3>
+<pre class="code">BMessage request(kMsgMySetting), reply;
+request.AddBool(<span class="s">"enabled"</span>, <span class="k">true</span>);
+status_t status = r5_admin_send(BMessenger(kMyServiceSignature), &amp;request, &amp;reply);
+<span class="k">if</span> (status == B_OK)
+	status = reply.GetInt32(<span class="s">"status"</span>, B_ERROR);
+<span class="k">if</span> (status == B_NOT_ALLOWED)
+	<span class="c">// tell the person an administrator is needed; do not retry as root</span></pre>
+
+			<div class="use-grid">
+				<div class="use-box yes"><h4>Do</h4><p>Run as the person, ask a service for machine changes, and
+				show a clear message when the answer is no.</p></div>
+				<div class="use-box no"><h4>Don't</h4><p>Ask people to run your program with
+				<code class="inline">sudo</code> so it can write system files. A program run with
+				<code class="inline">sudo</code> is uid 0 and can read every home.</p></div>
+			</div>
+		</section>
+
+		<section class="entry" id="limits">
+			<div class="entry-header"><h2 class="plain">Limits</h2><span class="kind">not protected yet</span></div>
+			<ul class="plain">
+				<li><strong>uid 0 can read every home.</strong> Mode 0700 keeps other accounts out, not uid 0.
+				Every system service, and every command run with <code class="inline">sudo</code>, can read a
+				standard account's files.</li>
+				<li><strong>No way back in for a forgotten administrator password.</strong> If the only
+				administrator forgets it, nothing in R5 resets it yet
+				(<a href="https://github.com/r5-operating-system/r5os/issues/4778">#4778</a>).</li>
+				<li><strong>Being an administrator is enough.</strong> <code class="inline">r5_admin_sender_allowed()</code>
+				is true for every program of a member of group <code class="inline">admin</code>, so any program an
+				administrator runs can make machine changes through an admin port without a question. Some machine
+				settings files (network, printers, swap, the package repository list and cache) are writable by
+				group <code class="inline">admin</code>. The elevation prompt is meant to close this.</li>
+				<li><strong>The Settings lock asks inside the program.</strong> Today the administrator password is
+				typed in a window of the program that asks, and that program sends it to Login. A program could
+				draw the same window. The elevation prompt moves the question to Login's own desktop.</li>
+				<li><strong>A grant is per team, for 5 minutes.</strong> While a grant is open, the files above are
+				also writable for the granted account.</li>
+				<li><strong>Not yet verified end to end.</strong> The checks that keep one person's programs out of
+				another person's desktop and key store, muting a hidden person's sound, and holding their
+				notifications are implemented and described in <code class="inline">docs/MULTIUSER.md</code>, but
+				not yet confirmed on a running R5 with two people signed in.</li>
+			</ul>
+		</section>
+	</main>
+</div>
+
+<script src="r5book.js"></script>
+</body>
+</html>

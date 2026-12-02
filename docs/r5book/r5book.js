@@ -251,6 +251,21 @@
 					],
 				},
 				{
+					file: "security.html",
+					label: "Security architecture",
+					items: [
+						["security.html#layers", "The layers"],
+						["security.html#kernel", "Kernel"],
+						["security.html#accounts", "Accounts"],
+						["security.html#services", "System services"],
+						["security.html#admin-kit", "Admin Kit"],
+						["security.html#asking", "Asking for permission"],
+						["security.html#desktops", "Desktops and sessions"],
+						["security.html#developers", "For developers"],
+						["security.html#limits", "Limits"],
+					],
+				},
+				{
 					file: "vulkan.html",
 					label: "Vulkan in a window",
 					items: [
@@ -422,6 +437,7 @@
 		{ name: "BSealedData", kind: "class", where: "Security Kit", header: "<R5Security.h>", lib: "libr5security.so", href: "security-kit.html#BSealedData", desc: "Authenticated encryption (XChaCha20-Poly1305) for buffers and files." },
 		// Guides & concepts
 		{ name: "Accounts & sessions", kind: "guide", where: "Guides", header: "", lib: "", href: "accounts.html", desc: "User uid, home folders, admin changes, lock and log out, Try R5, the guest and Shared." },
+		{ name: "Security architecture", kind: "guide", where: "Guides", header: "", lib: "", href: "security.html", desc: "The layers: kernel, accounts, uid 0 services, Admin Kit, asking, desktops, limits." },
 		{ name: "Translations", kind: "guide", where: "Guides", header: "Catalog.h", lib: "localestub", href: "translations.html", desc: "B_TRANSLATE, DoCatalogs, the catalog files and Weblate." },
 		{ name: "Interface guidelines", kind: "guide", where: "Guides", header: "", lib: "", href: "guidelines.html", desc: "Forms, cards, buttons, icons, settings pages, words." },
 		{ name: "Linking a program", kind: "guide", where: "Start here", header: "", lib: "", href: "index.html#linking", desc: "Libraries, headers, and Jamfile rules for LibR5." },

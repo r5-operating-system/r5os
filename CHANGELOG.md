@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-02 - R5Book: Security architecture page
+
+- **Problem:** The security model (administrator at uid 1001, locked root, `sudo_server`, admin-only packages, shared uid 0 UI services, desktops per account) was spread over `docs/MULTIUSER.md`, `docs/LIBR5.md`, `admin-kit.html` and `accounts.html`, with no one picture for developers.
+- **What changed:** New `docs/r5book/security.html` (Guides, linked from `index.html` and `r5book.js` nav and search). Seven layers in one inline SVG (kernel, accounts, uid 0 services, Admin Kit, asking for permission, desktops and sessions, your program), a sequence diagram of an admin request through the kernel-named sender, one of `sudo` to `sudo_server` (check, password, one-time token, `r5-sudo.sock`, fork/setuid), one of which desktop a window lands on, a developer table and a Limits section. The elevation prompt is marked Coming and shows only the agreed design. Diagram styles (light and dark through the page variables) added to `r5book.css`.
+- **Checked against main 42fb8d5472:** `R5Admin.cpp` (`r5_admin_sender_allowed()`), `SudoServer.cpp`/`Sudo.cpp`/`SudoProtocol.h`, `package/Root.cpp` (`sender_may_modify_location()`), `Desktop.cpp` (`r5_is_shared_ui_service()`, `AS_CREATE_APP`), `AppServer.cpp` (`AS_GET_DESKTOP`, handoff), `DebugServer.cpp`, `AccountAdmin.cpp` (grants, relock, `refresh_machine_settings_access()`), `LoginApp.cpp` (`clear_admin_grants()`), `KeyStoreServer.cpp`.
+- **Limits:** Documentation only, nothing built. Isolation of desktops and key stores is described as implemented, not verified, as in `docs/MULTIUSER.md`. The elevation prompt part must be updated when that work merges.
+- **Tested:** Rendered with headless Edge in light and dark (`generated/security-doc/`, not in git). No build, no QEMU.
+
 ## 2026-12-02 - Administrator at uid 1001 from the image, R5 sudo, admin-only packages/Installer, and #4774 follow-ups (#68, #4755)
 
 - **Problem:** New images still shipped `user` at uid 0 (relying on runtime migration at first Sign in), `root` was not locked until after first Sign in, there was no `sudo` in Terminal/Safe mode/SSH, `package_daemon` accepted system package commits from any uid while non-root administrators hit `EACCES` creating transactions in the client process, `Installer` could not call `SetOwner()` or read `0600` `/etc/shadow` from a live desktop and overwrote existing `passwd`/`group`/`shadow` on reinstall, and PR #4774 left three follow-ups (`r5_is_shared_ui_service()` signature-only match, `registrar` allowlist check, and `debug_server` crash dialogs for hidden users).
