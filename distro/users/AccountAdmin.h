@@ -76,6 +76,11 @@ static const int32 kAdminGrantSeconds = 5 * 60;
 // B_TIMED_OUT. Only the team that asked gets the answer.
 const uint32 kMsgAdminElevate = 'r5ev';
 const uint32 kMsgAdminElevateStatus = 'r5es';
+// Narrowed machine settings writes (#4786, 2 Dec 2026): on Login's admin port
+// only. Fields: string "target" (allowlisted under /boot/system/settings/),
+// raw "data" (bytes to write), optional bool "remove". Only uid 0 or a team
+// with a Yes may write.
+const uint32 kMsgAdminWriteMachineFile = 'r5mw';
 
 
 bool is_listed_account(const struct passwd* pwd);
@@ -95,10 +100,13 @@ status_t make_password_hash(const char* password, BString& outHash);
 // R5 is not. On an installed R5 an account without a password sets one
 // before its first desktop (needs_first_password(), set_first_password()).
 bool is_live_medium();
+bool is_safe_mode();
 bool account_has_no_password(const struct passwd* pwd);
 bool needs_first_password(const char* login);
 status_t set_first_password(const char* login, const char* realName,
 	const char* password, BString& error);
+status_t safe_mode_reset_admin_password(const char* login,
+	const char* newPassword, BString& error);
 int32 admin_count();
 
 status_t migrate_admin_off_root();

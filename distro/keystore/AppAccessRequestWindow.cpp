@@ -9,6 +9,12 @@
 #include <Catalog.h>
 #include <LayoutBuilder.h>
 #include <LayoutUtils.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <MessageFilter.h>
+#include <R5Admin.h>
+// SPDX-SnippetEnd
 #include <NodeInfo.h>
 #include <Roster.h>
 #include <SpaceLayoutItem.h>
@@ -91,12 +97,25 @@ AppAccessRequestWindow::AppAccessRequestWindow(const char* keyringName,
 		"01234567890123456789012345678901234567890123456789") + inset,
 		B_SIZE_UNSET));
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	BMessage* disallowMsg = new BMessage(kMessageDisallow);
+	BMessage* onceMsg = new BMessage(kMessageOnce);
+	BMessage* alwaysMsg = new BMessage(kMessageAlways);
+	r5_admin_mark_local(disallowMsg);
+	r5_admin_mark_local(onceMsg);
+	r5_admin_mark_local(alwaysMsg);
+
 	fDisallowButton = new(std::nothrow) BButton(B_TRANSLATE("Disallow"),
-		new BMessage(kMessageDisallow));
+		disallowMsg);
 	fOnceButton = new(std::nothrow) BButton(B_TRANSLATE("Allow once"),
-		new BMessage(kMessageOnce));
+		onceMsg);
 	fAlwaysButton = new(std::nothrow) BButton(B_TRANSLATE("Allow always"),
-		new BMessage(kMessageAlways));
+		alwaysMsg);
+
+	AddCommonFilter(r5_admin_new_input_filter());
+// SPDX-SnippetEnd
 
 	BLayoutBuilder::Group<>(this, B_HORIZONTAL, B_USE_ITEM_SPACING)
 		.Add(fStripeView)
@@ -141,6 +160,12 @@ AppAccessRequestWindow::MessageReceived(BMessage* message)
 		case kMessageDisallow:
 		case kMessageOnce:
 		case kMessageAlways:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			if (!r5_admin_is_local(message))
+				return;
+// SPDX-SnippetEnd
 			fResult = message->what;
 			release_sem(fDoneSem);
 			return;

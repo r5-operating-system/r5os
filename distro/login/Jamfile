@@ -2,6 +2,7 @@ SubDir HAIKU_TOP src apps login ;
 
 UsePrivateSystemHeaders ;
 UsePrivateHeaders app ;
+UsePrivateHeaders input ;
 UsePrivateHeaders interface ;
 UsePrivateHeaders kernel ;
 UsePrivateHeaders libroot ;

@@ -1,13 +1,17 @@
-1	english	x-vnd.Haiku-Login	13883091
+1	english	x-vnd.Haiku-Login	250702281
 There must be at least one administrator.	Users: Account admin		There must be at least one administrator.
+Unknown request.	Login: Application		Unknown request.
 An account named \"guest\" already exists. Rename it first.	Users: Account admin		An account named \"guest\" already exists. Rename it first.
 Only system drivers can be turned off here.	Login: Driver admin		Only system drivers can be turned off here.
-Unknown request.	Login: Application		Unknown request.
+Show more details	Login: Administrator prompt		Show more details
+Wants to:	Login: Administrator prompt		Wants to:
 %program% failed	Users: Account admin		%program% failed
 Could not start the desktop.	Login: Application		Could not start the desktop.
 The original administrator account cannot be disabled.	Users: Account admin		The original administrator account cannot be disabled.
 Password	Login: Lock window		Password
+Forgot password…	Login: Sign in view		Forgot password…
 That picture is too large.	Users: Account admin		That picture is too large.
+Please enter a new password.	Users: Account admin		Please enter a new password.
 That password is not right.	Login: Sign in view		That password is not right.
 The name could not be saved.	Users: Account admin		The name could not be saved.
 Checking…	Login: Sign in view		Checking…
@@ -15,21 +19,25 @@ That username already exists.	Users: Account admin		That username already exists
 Please enter a password.	Users: Account admin		Please enter a password.
 The first administrator stays an administrator.	Users: Account admin		The first administrator stays an administrator.
 This driver is not part of a package.	Login: Driver admin		This driver is not part of a package.
+Saved passwords in the old key store cannot be opened with the new password. The old key store is moved aside and a new empty key store is created.	Login: Sign in view		Saved passwords in the old key store cannot be opened with the new password. The old key store is moved aside and a new empty key store is created.
 Log out Guest first.	Users: Account admin		Log out Guest first.
 Info	Login: Application		Info
 The request names no setting.	Login: Driver settings admin		The request names no setting.
+Administrator:	Login: Sign in view		Administrator:
+That account is not an enabled administrator.	Users: Account admin		That account is not an enabled administrator.
 A line has no end.	Login: Driver settings admin		A line has no end.
+Publisher: Unknown	Login: Administrator prompt		Publisher: Unknown
 Ready to sign in as Guest	Login: Sign in view		Ready to sign in as Guest
 Your name	Login: Sign in view		Your name
-Could not encrypt the password.	Users: Account admin		Could not encrypt the password.
 Only an administrator may shut down while others are signed in.	Login: Application		Only an administrator may shut down while others are signed in.
-The password could not be saved.	Users: Account admin		The password could not be saved.
+Could not encrypt the password.	Users: Account admin		Could not encrypt the password.
 Log out	Login: Lock window		Log out
+The password could not be saved.	Users: Account admin		The password could not be saved.
 Ready to sign in as %name%	Login: Sign in view		Ready to sign in as %name%
 Sign in as Guest	Login: Sign in view		Sign in as Guest
 Return to Guest	Login: Sign in view		Return to Guest
-Guest setting requires the sign-in helper.	Users: Account admin		Guest setting requires the sign-in helper.
 Guest sessions cannot be locked.	Login: Application		Guest sessions cannot be locked.
+Guest setting requires the sign-in helper.	Users: Account admin		Guest setting requires the sign-in helper.
 The account exists, but the password was not set.	Users: Account admin		The account exists, but the password was not set.
 The guest's old files could not be removed.	Users: Account admin		The guest's old files could not be removed.
 SELECT ACCOUNT	Login: Sign in view		SELECT ACCOUNT
@@ -42,6 +50,9 @@ error %s\n	Desktop Window	A return message from fDesktopShelf->Save(). It can be
 The original administrator account cannot be deleted.	Users: Account admin		The original administrator account cannot be deleted.
 Enter password	Login: Lock window		Enter password
 Repeat password	Login: Sign in view		Repeat password
+Do you want to allow this app from an unknown publisher to make changes to your computer?	Login: Administrator prompt		Do you want to allow this app from an unknown publisher to make changes to your computer?
+Administrator	Login: Administrator prompt		Administrator
+Cancel	Login: Sign in view		Cancel
 That name is too long.	Users: Account admin		That name is too long.
 New password	Login: Sign in view		New password
 The last administrator cannot become a standard account.	Users: Account admin		The last administrator cannot become a standard account.
@@ -54,18 +65,23 @@ Unlock	Login: Sign in view		Unlock
 That password is not right.	Login: Application		That password is not right.
 Use a lowercase username of letters, digits, underscore or hyphen.	Users: Account admin		Use a lowercase username of letters, digits, underscore or hyphen.
 That account does not exist.	Users: Account admin		That account does not exist.
+Yes	Login: Administrator prompt		Yes
 Standard	Login: Sign in view		Standard
 Checking…	Login: Lock window		Checking…
 Signing in as:	Login: Sign in view		Signing in as:
 The clock could not be changed.	Users: Account admin		The clock could not be changed.
 You cannot delete the account that is signed in.	Users: Account admin		You cannot delete the account that is signed in.
+Enter password	Login: Administrator prompt		Enter password
+To continue, enter an administrator password.	Login: Administrator prompt		To continue, enter an administrator password.
 The account was not created.	Users: Account admin		The account was not created.
 Enter password	Login: Sign in view		Enter password
+Verified publisher: %publisher%	Login: Administrator prompt		Verified publisher: %publisher%
 The password could not be saved. If you are later asked for your old password for saved passwords, enter the new password you just typed.	Users: Account admin		The password could not be saved. If you are later asked for your old password for saved passwords, enter the new password you just typed.
 That account was not found.	Users: Account admin		That account was not found.
 Restart	Login: Sign in view		Restart
 Your files are still being prepared.	Login: Application		Your files are still being prepared.
 Error	Login: Application		Error
+Program location:	Login: Administrator prompt		Program location:
 Unlock this with an administrator password.	Login: Driver settings admin		Unlock this with an administrator password.
 The driver file was not found.	Login: Driver admin		The driver file was not found.
 No driver was given.	Login: Driver admin		No driver was given.
@@ -80,42 +96,53 @@ The picture could not be saved.	Users: Account admin		The picture could not be s
 Unlock this with an administrator password.	Users: Account admin		Unlock this with an administrator password.
 The settings file could not be read.	Login: Driver admin		The settings file could not be read.
 The account was removed, but its files could not be deleted.	Users: Account admin		The account was removed, but its files could not be deleted.
+Password reset. Sign in with your new password.	Login: Sign in view		Password reset. Sign in with your new password.
 Welcome to R5	Login: Sign in view		Welcome to R5
 The request is empty.	Login: Driver settings admin		The request is empty.
 Choose a password first.	Login: Application		Choose a password first.
+Checking…	Login: Administrator prompt		Checking…
+Hide details	Login: Administrator prompt		Hide details
 This account already has a password.	Users: Account admin		This account already has a password.
 Drop replicants on this desktop to customize the login background. Quit with Cmd-Q when you are finished.	Login: Application		Drop replicants on this desktop to customize the login background. Quit with Cmd-Q when you are finished.
 A line is not a setting.	Login: Driver settings admin		A line is not a setting.
 Choose a password for this account.	Login: Sign in view		Choose a password for this account.
+Reset administrator password	Login: Sign in view		Reset administrator password
 Sign in	Login: Sign in window		Sign in
 Guest	Login: Application		Guest
 Could not switch back to your desktop. Try unlocking again.	Login: Application		Could not switch back to your desktop. Try unlocking again.
 Too many settings.	Login: Driver settings admin		Too many settings.
+Choose administrator	Login: Sign in view		Choose administrator
 Preparing your files… %count%	Login: Application		Preparing your files… %count%
 Could not start the session: %error%	Login: Application		Could not start the session: %error%
-Driver changes require the sign-in helper.	Login: Driver admin		Driver changes require the sign-in helper.
+Password reset is only available in Safe mode.	Users: Account admin		Password reset is only available in Safe mode.
 Sleep is not available yet.	Login: Application		Sleep is not available yet.
+Driver changes require the sign-in helper.	Login: Driver admin		Driver changes require the sign-in helper.
 Signed in. Enter password to unlock %name%	Login: Sign in view		Signed in. Enter password to unlock %name%
 Shut down	Login: Lock window		Shut down
+Do you want to allow this app to make changes to your computer?	Login: Administrator prompt		Do you want to allow this app to make changes to your computer?
 Sign in to start your session	Login: Sign in view		Sign in to start your session
 Account changes require the sign-in helper.	Users: Account admin		Account changes require the sign-in helper.
+Reset administrator password (Safe mode)	Login: Sign in view		Reset administrator password (Safe mode)
 No password	Login: Sign in view		No password
 Type a password.	Users: Account admin		Type a password.
 Please enter your password.	Login: Application		Please enter your password.
 The request is incomplete.	Login: Driver settings admin		The request is incomplete.
 Shut down	Login: Sign in view		Shut down
+The password could not be reset.	Login: Sign in view		The password could not be reset.
 Could not save the guest setting.	Users: Account admin		Could not save the guest setting.
 Could not create the guest account.	Users: Account admin		Could not create the guest account.
 That password is not right.	Users: Account admin		That password is not right.
 The account folder could not be updated.	Users: Account admin		The account folder could not be updated.
 Desktop	Desktop Window		Desktop
 Administrator	Login: Sign in view		Administrator
+The passwords do not match.	Login: Sign in view		The passwords do not match.
 Unlock	Login: Lock window		Unlock
+Package:	Login: Administrator prompt		Package:
 Signing in as Guest…	Login: Sign in view		Signing in as Guest…
 The two passwords are not the same.	Login: Sign in view		The two passwords are not the same.
+OK	Login: Application		OK
 The name cannot contain a colon or a new line.	Users: Account admin		The name cannot contain a colon or a new line.
 Unlock this with an administrator password.	Login: Driver admin		Unlock this with an administrator password.
-OK	Login: Application		OK
 Everything you make as Guest is deleted when you log out. Save what you want to keep on a USB stick or in the Shared folder.	Login: Sign in view		Everything you make as Guest is deleted when you log out. Save what you want to keep on a USB stick or in the Shared folder.
 Guest account setup requires the sign-in helper.	Users: Account admin		Guest account setup requires the sign-in helper.
 Could not shut down: %error%	Login: Application		Could not shut down: %error%
@@ -125,6 +152,7 @@ Could not save the guest account.	Users: Account admin		Could not save the guest
 Save and sign in	Login: Sign in view		Save and sign in
 Guest	Login: Sign in view		Guest
 {0, plural, one{# account available} other{# accounts available}}	Login: Sign in view		{0, plural, one{# account available} other{# accounts available}}
+File origin: Hard drive on this computer	Login: Administrator prompt		File origin: Hard drive on this computer
 Could not prepare your files: %error%	Login: Application		Could not prepare your files: %error%
 The request is empty.	Login: Driver admin		The request is empty.
 You're trying R5. Passwords for mail and online accounts are forgotten when you shut down.	Login: Sign in view		You're trying R5. Passwords for mail and online accounts are forgotten when you shut down.
@@ -132,13 +160,17 @@ Guest is already signed in	Login: Sign in view		Guest is already signed in
 Only the sign-in helper can set this password.	Users: Account admin		Only the sign-in helper can set this password.
 Administrator	Login: Lock window		Administrator
 The account exists, but it is not an administrator: %error%	Users: Account admin		The account exists, but it is not an administrator: %error%
+No	Login: Administrator prompt		No
 The new account did not get a user id of 1000 or higher.	Users: Account admin		The new account did not get a user id of 1000 or higher.
+Choose an administrator account.	Users: Account admin		Choose an administrator account.
 The existing guest account has an unexpected setup.	Users: Account admin		The existing guest account has an unexpected setup.
 This setting is not allowed.	Login: Driver settings admin		This setting is not allowed.
 Other account	Login: Lock window		Other account
 Choose an account first.	Login: Sign in view		Choose an account first.
-The account could not become an administrator.	Users: Account admin		The account could not become an administrator.
 That password is not right.	Login: Lock window		That password is not right.
-Locked	Login: Lock window		Locked
+The account could not become an administrator.	Users: Account admin		The account could not become an administrator.
 Only the active session may lock or switch user.	Login: Application		Only the active session may lock or switch user.
+Locked	Login: Lock window		Locked
+That password is not right.	Login: Administrator prompt		That password is not right.
+Reset password	Login: Sign in view		Reset password
 This account is an administrator through its system group.	Users: Account admin		This account is an administrator through its system group.

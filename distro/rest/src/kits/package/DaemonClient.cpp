@@ -22,10 +22,15 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+#include <Catalog.h>
 #include <R5Admin.h>
 
 #include <Application.h>
 #include <unistd.h>
+
+
+#undef B_TRANSLATION_CONTEXT
+#define B_TRANSLATION_CONTEXT "DaemonClient"
 
 
 static const uint32 kMsgR5CreateTransaction = 'r5ct';
@@ -207,7 +212,8 @@ BDaemonClient::CreateTransaction(BPackageInstallationLocation location,
 	// text, with "use sudo".
 	if (location == B_PACKAGE_INSTALLATION_LOCATION_SYSTEM && geteuid() != 0
 		&& be_app != NULL) {
-		BAdminKit::BAdminRequest elevation("Install or update software");
+		BAdminKit::BAdminRequest elevation(
+			B_TRANSLATE("Install or update software"));
 		error = elevation.Go();
 		if (error == B_CANCELED || error == B_TIMED_OUT)
 			return B_CANCELED;

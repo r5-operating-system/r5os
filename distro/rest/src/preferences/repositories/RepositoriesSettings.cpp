@@ -17,6 +17,14 @@
 #include "RepositoriesSettings.h"
 
 #include <FindDirectory.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <Messenger.h>
+#include <R5Admin.h>
+#include <stdlib.h>
+#include <unistd.h>
+// SPDX-SnippetEnd
 #include <StringList.h>
 
 #include "constants.h"
@@ -119,6 +127,35 @@ RepositoriesSettings::_ReadFromFile()
 status_t
 RepositoriesSettings::_SaveToFile(BMessage settings)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	if (geteuid() != 0) {
+		ssize_t size = settings.FlattenedSize();
+		if (size <= 0 || size > 56 * 1024)
+			return B_BAD_VALUE;
+		char* buffer = (char*)malloc((size_t)size);
+		if (buffer == NULL)
+			return B_NO_MEMORY;
+		status_t status = settings.Flatten(buffer, size);
+		if (status == B_OK) {
+			BMessage req('r5mw');
+			req.AddString("target", settingsFilename);
+			req.AddData("data", B_RAW_TYPE, buffer, size);
+			BMessenger login("application/x-vnd.Haiku-Login");
+			BMessage reply;
+			if (!login.IsValid())
+				status = B_PERMISSION_DENIED;
+			else {
+				status = r5_admin_send(login, &req, &reply);
+				if (status == B_OK)
+					status = reply.GetInt32("error", B_PERMISSION_DENIED);
+			}
+		}
+		free(buffer);
+		return status;
+	}
+// SPDX-SnippetEnd
 	status_t status = fFile.SetTo(fFilePath.Path(),
 		B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
 	if (status == B_OK)

@@ -27,8 +27,12 @@
 #include <R5IconView.h>
 #include <LayoutBuilder.h>
 #include <ListView.h>
+#include <MenuField.h>
+#include <MenuItem.h>
+#include <MessageFilter.h>
 #include <Note.h>
 #include <PasswordControl.h>
+#include <PopUpMenu.h>
 #include <R5Admin.h>
 #include <R5Icons.h>
 #include <R5UI.h>
@@ -165,6 +169,258 @@ struct AccountInfo {
 };
 
 
+// #pragma mark - Safe mode password reset (#4778)
+
+
+static const uint32 kMsgResetPick = 'srpk';
+static const uint32 kMsgResetApply = 'srap';
+static const uint32 kMsgResetCancel = 'srcn';
+
+
+class SafeModeResetWindow : public BWindow {
+public:
+	SafeModeResetWindow(const BMessenger& loginView, const char* preferredLogin,
+		BWindow* parent)
+		:
+		BWindow(BRect(0, 0, px(420), px(360)),
+			B_TRANSLATE("Reset administrator password"),
+			B_TITLED_WINDOW_LOOK, B_MODAL_ALL_WINDOW_FEEL,
+			B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE | B_NOT_RESIZABLE
+				| B_AUTO_UPDATE_SIZE_LIMITS | B_ASYNCHRONOUS_CONTROLS
+				| B_CLOSE_ON_ESCAPE,
+			B_ALL_WORKSPACES),
+		fLoginView(loginView),
+		fMenu(NULL),
+		fPassword(NULL),
+		fRepeat(NULL),
+		fStrength(NULL),
+		fHint(NULL),
+		fFeedback(NULL),
+		fResetButton(NULL)
+	{
+		const color_which document = B_DOCUMENT_BACKGROUND_COLOR;
+
+		fMenu = new BPopUpMenu(B_TRANSLATE("Choose administrator"));
+		BMenuItem* firstItem = NULL;
+		BMenuItem* preferredItem = NULL;
+		setpwent();
+		for (;;) {
+			struct passwd* pwd = getpwent();
+			if (pwd == NULL)
+				break;
+			if (!is_listed_account(pwd) || !is_admin_user(pwd)
+				|| is_disabled_user(pwd->pw_name)) {
+				continue;
+			}
+			BString label;
+			if (pwd->pw_gecos != NULL && pwd->pw_gecos[0] != '\0'
+				&& strcmp(pwd->pw_gecos, pwd->pw_name) != 0) {
+				label.SetToFormat("%s (%s)", pwd->pw_gecos, pwd->pw_name);
+			} else {
+				label.SetTo(pwd->pw_name);
+			}
+			BMessage* pick = login_local_message(kMsgResetPick);
+			pick->AddString("login", pwd->pw_name);
+			BMenuItem* item = new BMenuItem(label.String(), pick);
+			fMenu->AddItem(item);
+			if (firstItem == NULL) {
+				firstItem = item;
+				fSelectedLogin = pwd->pw_name;
+			}
+			if (preferredLogin != NULL
+				&& strcmp(pwd->pw_name, preferredLogin) == 0) {
+				preferredItem = item;
+				fSelectedLogin = pwd->pw_name;
+			}
+		}
+		endpwent();
+
+		if (preferredItem != NULL)
+			preferredItem->SetMarked(true);
+		else if (firstItem != NULL)
+			firstItem->SetMarked(true);
+
+		BMenuField* adminField = new BMenuField("adminField",
+			B_TRANSLATE("Administrator:"), fMenu);
+
+		fPassword = new BPasswordControl("resetPassword", "", "",
+			login_local_message(kMsgResetApply));
+		fPassword->SetPlaceholder(B_TRANSLATE("New password"));
+		fRepeat = new BPasswordControl("resetRepeat", "", "",
+			login_local_message(kMsgResetApply));
+		fRepeat->SetPlaceholder(B_TRANSLATE("Repeat password"));
+		fStrength = new BPasswordStrengthBar("resetStrength");
+		fStrength->SetViewUIColor(document);
+		fHint = make_label("resetHint", BPasswordStrengthBar::HintFor(0),
+			font_px(be_plain_font, 11.5f), document);
+
+		BAppearanceKit::BNote* note = new BAppearanceKit::BNote(
+			B_TRANSLATE("Saved passwords in the old key store cannot be "
+				"opened with the new password. The old key store is moved "
+				"aside and a new empty key store is created."));
+		note->SetSignInMetrics();
+
+		fFeedback = make_label("resetFeedback", "",
+			font_px(be_plain_font, 12.0f), document);
+		fFeedback->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+
+		BButton* cancel = new BButton("cancel", B_TRANSLATE("Cancel"),
+			login_local_message(kMsgResetCancel));
+		fResetButton = new BAccentButton("reset",
+			B_TRANSLATE("Reset password"),
+			login_local_message(kMsgResetApply));
+		fResetButton->SetEnabled(false);
+
+		BCard* card = new BCard("resetCard", BAppearanceKit::B_CARD_DOCUMENT,
+			B_VERTICAL);
+		BGroupLayout* cardLayout = (BGroupLayout*)card->GetLayout();
+		cardLayout->SetSpacing(px(8));
+		BLayoutBuilder::Group<>(cardLayout)
+			.SetInsets(px(16), px(16), px(16), px(16))
+			.Add(make_label("resetTitle",
+				B_TRANSLATE("Reset administrator password (Safe mode)"),
+				font_px(be_bold_font, 14), document))
+			.Add(adminField)
+			.Add(make_label("resetPwLabel", B_TRANSLATE("New password"),
+				font_px(be_bold_font, 12), document))
+			.Add(fPassword)
+			.Add(fRepeat)
+			.Add(fStrength)
+			.Add(fHint)
+			.Add(note)
+			.Add(fFeedback)
+			.AddGroup(B_HORIZONTAL, px(8))
+				.AddGlue()
+				.Add(cancel)
+				.Add(fResetButton)
+			.End();
+
+		BGroupView* root = new BGroupView(B_VERTICAL, 0);
+		root->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+		BLayoutBuilder::Group<>(root)
+			.SetInsets(px(14), px(14), px(14), px(14))
+			.Add(card);
+
+		BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
+			.Add(root);
+
+		AddCommonFilter(r5_admin_new_input_filter());
+		SetDefaultButton(fResetButton);
+		Layout(true);
+		ResizeToPreferred();
+		if (parent != NULL)
+			CenterIn(parent->Frame());
+		else
+			CenterOnScreen();
+		fPassword->MakeFocus(true);
+	}
+
+	virtual void DispatchMessage(BMessage* message, BHandler* target)
+	{
+		uint32 what = message->what;
+		BWindow::DispatchMessage(message, target);
+		if (what == B_KEY_DOWN || what == B_PASTE || what == B_CUT
+			|| what == B_UNDO || what == B_INPUT_METHOD_EVENT) {
+			_UpdateState();
+		}
+	}
+
+	virtual void MessageReceived(BMessage* message)
+	{
+		switch (message->what) {
+			case kMsgResetPick:
+				if (!r5_admin_is_local(message))
+					return;
+				fSelectedLogin = message->GetString("login", "");
+				_UpdateState();
+				break;
+			case kMsgResetCancel:
+				if (!r5_admin_is_local(message))
+					return;
+				PostMessage(B_QUIT_REQUESTED);
+				break;
+			case kMsgResetApply:
+				if (!r5_admin_is_local(message))
+					return;
+				_Apply();
+				break;
+			default:
+				BWindow::MessageReceived(message);
+				break;
+		}
+	}
+
+private:
+	void _UpdateState()
+	{
+		const char* pw = fPassword->Text();
+		const char* rep = fRepeat->Text();
+		int32 strength = BPasswordStrengthBar::StrengthOf(pw);
+		fStrength->SetStrength(strength);
+		fHint->SetText(BPasswordStrengthBar::HintFor(strength));
+
+		bool nonEmpty = pw != NULL && pw[0] != '\0';
+		bool matches = nonEmpty && rep != NULL && strcmp(pw, rep) == 0;
+		if (nonEmpty && rep != NULL && rep[0] != '\0' && !matches) {
+			fFeedback->SetHighColor(ui_color(B_FAILURE_COLOR));
+			fFeedback->SetText(B_TRANSLATE("The passwords do not match."));
+		} else {
+			fFeedback->SetText("");
+		}
+		fResetButton->SetEnabled(fSelectedLogin.Length() > 0 && matches);
+	}
+
+	void _Apply()
+	{
+		const char* pw = fPassword->Text();
+		const char* rep = fRepeat->Text();
+		if (fSelectedLogin.Length() == 0 || pw == NULL || pw[0] == '\0'
+			|| rep == NULL || strcmp(pw, rep) != 0) {
+			_UpdateState();
+			return;
+		}
+		BMessage* req = login_local_message(kSafeModeResetPassword);
+		req->AddString("login", fSelectedLogin);
+		req->AddString("new password", pw);
+		fPassword->SetText("");
+		fRepeat->SetText("");
+		fResetButton->SetEnabled(false);
+
+		BMessage reply;
+		status_t sendStatus = be_app_messenger.SendMessage(req, &reply,
+			10000000, 10000000);
+		req->MakeEmpty();
+		delete req;
+
+		status_t result = sendStatus == B_OK
+			? reply.GetInt32("error", B_ERROR) : sendStatus;
+		if (result != B_OK) {
+			fFeedback->SetHighColor(ui_color(B_FAILURE_COLOR));
+			fFeedback->SetText(reply.GetString("text",
+				B_TRANSLATE("The password could not be reset.")));
+			fPassword->MakeFocus(true);
+			return;
+		}
+
+		BMessage* done = login_local_message(kSafeModeResetDone);
+		done->AddString("login", fSelectedLogin);
+		fLoginView.SendMessage(done);
+		delete done;
+		PostMessage(B_QUIT_REQUESTED);
+	}
+
+	BMessenger				fLoginView;
+	BPopUpMenu*				fMenu;
+	BString					fSelectedLogin;
+	BPasswordControl*		fPassword;
+	BPasswordControl*		fRepeat;
+	BPasswordStrengthBar*	fStrength;
+	BStringView*			fHint;
+	BStringView*			fFeedback;
+	BAccentButton*			fResetButton;
+};
+
+
 LoginView::LoginView()
 	:
 	BView("LoginView", B_WILL_DRAW | B_PULSE_NEEDED | B_SUPPORTS_LAYOUT),
@@ -201,6 +457,7 @@ LoginView::LoginView()
 	fLiveMode(false),
 	fBannerAdmin(false),
 	fLoginButton(NULL),
+	fForgotButton(NULL),
 	fInfoView(NULL),
 	fInfoIsError(false),
 	fClockIcon(NULL),
@@ -401,6 +658,20 @@ LoginView::LoginView()
 		.End()
 		.Add(fInfoView);
 
+	// Safe mode password reset (#4778): offered only when started in Safe mode.
+	if (is_safe_mode()) {
+		fForgotButton = new BButton("forgot", B_TRANSLATE("Forgot password…"),
+			login_local_message(kForgotPassword));
+		fForgotButton->SetFlat(true);
+		BGroupView* forgotRow = new BGroupView(B_HORIZONTAL, 0);
+		forgotRow->SetViewUIColor(document);
+		BLayoutBuilder::Group<>(forgotRow)
+			.AddGlue()
+			.Add(fForgotButton)
+			.AddGlue();
+		formLayout->AddView(forgotRow);
+	}
+
 	// The bottom row: clock, Restart, Shut down.
 	fClockIcon = new BIconView("clockIcon");
 	fClockView = make_label("clock", "00:00", font_px(be_bold_font, 12.5f),
@@ -454,6 +725,8 @@ LoginView::AttachedToWindow()
 	fUserList->SetTarget(this);
 	fPasswordControl->SetTarget(this);
 	fLoginButton->SetTarget(this);
+	if (fForgotButton != NULL)
+		fForgotButton->SetTarget(this);
 	fHaltButton->SetTarget(be_app_messenger);
 	fRebootButton->SetTarget(be_app_messenger);
 	Window()->SetDefaultButton(fLoginButton);
@@ -512,6 +785,21 @@ LoginView::MessageReceived(BMessage* message)
 		}
 		case kAttemptLogin:
 			_AttemptLogin();
+			break;
+		case kForgotPassword:
+			if (r5_admin_is_local(message) && is_safe_mode()) {
+				(new SafeModeResetWindow(BMessenger(this),
+					fSelectedLogin.String(), Window()))->Show();
+			}
+			break;
+		case kSafeModeResetDone:
+			if (r5_admin_is_local(message)) {
+				_FillUsers();
+				fPasswordControl->SetText("");
+				_SetFeedback(B_TRANSLATE("Password reset. Sign in with your "
+					"new password."), false);
+				_FocusField();
+			}
 			break;
 		case kLoginBad:
 		{

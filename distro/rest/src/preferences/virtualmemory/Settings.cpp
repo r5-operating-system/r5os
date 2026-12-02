@@ -29,6 +29,13 @@
 #include <File.h>
 #include <FindDirectory.h>
 #include <Path.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <AdminLock.h>
+#include <String.h>
+#include <unistd.h>
+// SPDX-SnippetEnd
 #include <VolumeRoster.h>
 
 #include <driver_settings.h>
@@ -216,22 +223,6 @@ Settings::ReadSwapSettings()
 status_t
 Settings::WriteSwapSettings()
 {
-	BPath path;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-	if (find_directory(B_SYSTEM_SETTINGS_DIRECTORY, &path) != B_OK)
-// SPDX-SnippetEnd
-		return B_ERROR;
-
-	path.Append("kernel/drivers");
-	path.Append(kVirtualMemorySettings);
-
-	BFile file;
-	if (file.SetTo(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE)
-		!= B_OK)
-		return B_ERROR;
-
 	fs_info info;
 	if (fs_stat_dev(SwapVolume(), &info) != 0)
 		return B_ERROR;
@@ -243,6 +234,33 @@ Settings::WriteSwapSettings()
 		SwapEnabled() ? "on" : "off", SwapAutomatic() ? "yes" : "no",
 		SwapSize(), info.volume_name, info.device_name, info.fsh_name,
 		info.total_blocks * info.block_size);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	if (geteuid() != 0) {
+		static const char* const kSwapKeys[] = {
+			"vm", "swap_auto", "swap_size", "swap_volume_name",
+			"swap_volume_device", "swap_volume_filesystem",
+			"swap_volume_capacity"
+		};
+		BString error;
+		return r5_admin_set_driver_setting(kVirtualMemorySettings, kSwapKeys,
+			sizeof(kSwapKeys) / sizeof(kSwapKeys[0]), buffer, true, error);
+	}
+
+	BPath path;
+	if (find_directory(B_SYSTEM_SETTINGS_DIRECTORY, &path) != B_OK)
+		return B_ERROR;
+// SPDX-SnippetEnd
+
+	path.Append("kernel/drivers");
+	path.Append(kVirtualMemorySettings);
+
+	BFile file;
+	if (file.SetTo(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE)
+		!= B_OK)
+		return B_ERROR;
 
 	file.Write(buffer, strlen(buffer));
 	return B_OK;

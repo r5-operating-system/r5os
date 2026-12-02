@@ -8,8 +8,14 @@
 
 #include <R5Admin.h>
 
+#include <InterfaceDefs.h>
 #include <Invoker.h>
+#include <MessageFilter.h>
+#include <R5Security.h>
 #include <StorageDefs.h>
+#include <String.h>
+#include <View.h>
+#include <Window.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -17,6 +23,7 @@
 #include <new>
 #include <pthread.h>
 #include <pwd.h>
+#include <shadow.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -694,3 +701,166 @@ BAdminRequest::Go(BInvoker* invoker)
 
 
 }	// namespace BAdminKit
+
+
+// #pragma mark - password verification and forged-input filter (2 Dec 2026)
+
+
+static const char* const kLiveMediumPath
+	= "/boot/system/settings/r5-live-medium";
+static const bigtime_t kWrongPasswordDelay = 1000000LL;
+
+
+static bool
+admin_is_live_medium()
+{
+	struct stat st;
+	return lstat(kLiveMediumPath, &st) == 0 && S_ISREG(st.st_mode)
+		&& st.st_uid == 0 && (st.st_mode & (S_IWGRP | S_IWOTH)) == 0;
+}
+
+
+static bool
+verify_password_once(const char* userName, const char* password)
+{
+	if (userName == NULL || userName[0] == '\0')
+		return false;
+	if (password == NULL)
+		password = "";
+
+	struct passwd pwEntry;
+	struct passwd* pwd = NULL;
+	char pwBuf[2048];
+	if (getpwnam_r(userName, &pwEntry, pwBuf, sizeof(pwBuf), &pwd) != 0
+		|| pwd == NULL || pwd->pw_name == NULL) {
+		return false;
+	}
+
+	BString required;
+	if (pwd->pw_passwd != NULL && strcmp(pwd->pw_passwd, "x") == 0) {
+		struct spwd spEntry;
+		struct spwd* sp = NULL;
+		char spBuf[4096];
+		if (getspnam_r(userName, &spEntry, spBuf, sizeof(spBuf), &sp) != 0
+			|| sp == NULL) {
+			return admin_is_live_medium() && password[0] == '\0';
+		}
+		if (sp->sp_pwdp != NULL)
+			required.SetTo(sp->sp_pwdp);
+	} else if (pwd->pw_passwd != NULL) {
+		required.SetTo(pwd->pw_passwd);
+	}
+
+	if (required.Length() == 0)
+		return admin_is_live_medium() && password[0] == '\0';
+
+	// Locked account ('!' or '*').
+	if (required.ByteAt(0) == '!' || required.ByteAt(0) == '*')
+		return false;
+
+	if (password[0] == '\0')
+		return false;
+
+	if (required.StartsWith("$argon2id$")) {
+		bool matches = false;
+		status_t status = BSecurityKit::BPasswordHash::Verify(password,
+			required.String(), &matches);
+		return status == B_OK && matches;
+	}
+
+	const char* crypted = crypt(password, required.String());
+	if (crypted == NULL)
+		return false;
+
+	size_t expectedLen = (size_t)required.Length();
+	size_t actualLen = strlen(crypted);
+	if (actualLen != expectedLen)
+		return false;
+	uint8 diff = 0;
+	for (size_t i = 0; i < expectedLen; i++)
+		diff |= (uint8)crypted[i] ^ (uint8)required.ByteAt(i);
+	return diff == 0;
+}
+
+
+bool
+r5_admin_verify_password(const char* userName, const char* password)
+{
+	if (verify_password_once(userName, password))
+		return true;
+	snooze(kWrongPasswordDelay);
+	return false;
+}
+
+
+// Another program may write to a protected window's port, but it cannot
+// press a real key or mouse button. A click is taken only while the real
+// button is down over the view; Enter and Space (which activate buttons)
+// only while that key is down on the focused view. Scripting is never taken.
+static filter_result
+r5_admin_input_filter(BMessage* message, BHandler** target,
+	BMessageFilter* filter)
+{
+	if (message->HasSpecifiers())
+		return B_SKIP_MESSAGE;
+
+	switch (message->what) {
+		case B_MOUSE_DOWN:
+		{
+			BView* view = target != NULL
+				? dynamic_cast<BView*>(*target) : NULL;
+			if (view == NULL || view->Window() == NULL)
+				return B_SKIP_MESSAGE;
+			BPoint where;
+			uint32 buttons = 0;
+			view->GetMouse(&where, &buttons, false);
+			if (buttons == 0 || !view->Bounds().Contains(where))
+				return B_SKIP_MESSAGE;
+			// A real click goes to the deepest view under the pointer: the
+			// target must be that view or hold it. A program can name any
+			// view of the window as target while a real button is down.
+			BWindow* window = view->Window();
+			BView* hit = window->FindView(
+				window->ConvertFromScreen(view->ConvertToScreen(where)));
+			while (hit != NULL && hit != view)
+				hit = hit->Parent();
+			if (hit != view)
+				return B_SKIP_MESSAGE;
+			break;
+		}
+		case B_KEY_DOWN:
+		case B_UNMAPPED_KEY_DOWN:
+		{
+			int32 rawChar = message->GetInt32("raw_char", 0);
+			if (rawChar != B_ENTER && rawChar != B_SPACE)
+				break;
+			int32 key = message->GetInt32("key", -1);
+			key_info info;
+			if (key < 0 || key >= 128 || get_key_info(&info) != B_OK
+				|| (info.key_states[key >> 3]
+					& (1 << (7 - (key & 7)))) == 0) {
+				return B_SKIP_MESSAGE;
+			}
+			// A real key goes to the focus view (or the window). A program
+			// can see the key down and name an allow/yes button as target.
+			BWindow* window = dynamic_cast<BWindow*>(filter->Looper());
+			if (window == NULL || target == NULL
+				|| (*target != window
+					&& *target != window->CurrentFocus())) {
+				return B_SKIP_MESSAGE;
+			}
+			break;
+		}
+		default:
+			break;
+	}
+	return B_DISPATCH_MESSAGE;
+}
+
+
+BMessageFilter*
+r5_admin_new_input_filter()
+{
+	return new(std::nothrow) BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE,
+		r5_admin_input_filter);
+}

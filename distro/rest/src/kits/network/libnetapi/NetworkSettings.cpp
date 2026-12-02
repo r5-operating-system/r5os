@@ -31,6 +31,9 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <Messenger.h>
+#include <R5Admin.h>
+#include <errno.h>
+#include <fcntl.h>
 // SPDX-SnippetEnd
 #include <File.h>
 #include <FindDirectory.h>
@@ -638,47 +641,91 @@ BNetworkSettings::_Load(const char* name, uint32* _type)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-static bool
-r5_network_save_allowed()
+static status_t
+r5_save_network_via_login(DriverSettingsMessageAdapter& adapter,
+	const char* leafName, const settings_template* tmpl,
+	const BMessage& message)
 {
-	if (geteuid() == 0)
-		return true;
+	char tmpPath[] = "/tmp/r5-net-XXXXXX";
+	int fd = mkstemp(tmpPath);
+	if (fd < 0)
+		return errno;
+	close(fd);
+
+	status_t status = adapter.ConvertToDriverSettings(tmpPath, tmpl, message);
+	if (status != B_OK) {
+		unlink(tmpPath);
+		return status;
+	}
+
+	BFile file(tmpPath, B_READ_ONLY);
+	off_t size = 0;
+	status = file.InitCheck();
+	if (status == B_OK)
+		status = file.GetSize(&size);
+	if (status == B_OK && (size < 0 || size > 56 * 1024))
+		status = B_BAD_VALUE;
+	char* buffer = NULL;
+	if (status == B_OK && size > 0) {
+		buffer = (char*)malloc((size_t)size);
+		if (buffer == NULL)
+			status = B_NO_MEMORY;
+		else if (file.Read(buffer, (size_t)size) != size)
+			status = B_IO_ERROR;
+	}
+	file.Unset();
+	unlink(tmpPath);
+	if (status != B_OK) {
+		free(buffer);
+		return status;
+	}
+
+	BString target("network/");
+	target << leafName;
+	BMessage req('r5mw');
+	req.AddString("target", target);
+	req.AddData("data", B_RAW_TYPE, buffer != NULL ? buffer : "",
+		(ssize_t)size);
+	free(buffer);
+
 	BMessenger login("application/x-vnd.Haiku-Login");
 	if (!login.IsValid())
-		return false;
-	BMessage request('r5aq');
+		return B_PERMISSION_DENIED;
 	BMessage reply;
-	if (login.SendMessage(&request, &reply) != B_OK)
-		return false;
-	bool unlocked = false;
-	reply.FindBool("unlocked", &unlocked);
-	return unlocked;
+	status = r5_admin_send(login, &req, &reply);
+	if (status != B_OK)
+		return status;
+	return reply.GetInt32("error", B_PERMISSION_DENIED);
 }
-
-
 // SPDX-SnippetEnd
+
+
 status_t
 BNetworkSettings::_Save(const char* name)
 {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	if (!r5_network_save_allowed())
-		return B_PERMISSION_DENIED;
-
+	const bool viaLogin = geteuid() != 0;
 // SPDX-SnippetEnd
 	BPath path;
-	status_t status = _GetPath(NULL, path);
-	if (status != B_OK)
-		return status;
+	status_t status = B_OK;
+	if (!viaLogin) {
+		status = _GetPath(NULL, path);
+		if (status != B_OK)
+			return status;
+	}
 
 	DriverSettingsMessageAdapter adapter;
 	status = B_ENTRY_NOT_FOUND;
 
 	if (name == NULL || strcmp(name, kInterfaceSettingsName) == 0) {
-		status = adapter.ConvertToDriverSettings(
-			_Path(path, kInterfaceSettingsName).Path(),
-			kInterfacesTemplate, fInterfaces);
+		status = viaLogin
+			? r5_save_network_via_login(adapter, kInterfaceSettingsName,
+				kInterfacesTemplate, fInterfaces)
+			: adapter.ConvertToDriverSettings(
+				_Path(path, kInterfaceSettingsName).Path(),
+				kInterfacesTemplate, fInterfaces);
 	}
 	if (name == NULL || strcmp(name, kNetworksSettingsName) == 0) {
 		// Convert settings to storage format
@@ -689,14 +736,20 @@ BNetworkSettings::_Save(const char* name)
 				networks.ReplaceMessage("network", index, &network);
 		}
 
-		status = adapter.ConvertToDriverSettings(
-			_Path(path, kNetworksSettingsName).Path(),
-			kNetworksTemplate, networks);
+		status = viaLogin
+			? r5_save_network_via_login(adapter, kNetworksSettingsName,
+				kNetworksTemplate, networks)
+			: adapter.ConvertToDriverSettings(
+				_Path(path, kNetworksSettingsName).Path(),
+				kNetworksTemplate, networks);
 	}
 	if (name == NULL || strcmp(name, kServicesSettingsName) == 0) {
-		status = adapter.ConvertToDriverSettings(
-			_Path(path, kServicesSettingsName).Path(),
-			kServicesTemplate, fServices);
+		status = viaLogin
+			? r5_save_network_via_login(adapter, kServicesSettingsName,
+				kServicesTemplate, fServices)
+			: adapter.ConvertToDriverSettings(
+				_Path(path, kServicesSettingsName).Path(),
+				kServicesTemplate, fServices);
 	}
 
 	return status;

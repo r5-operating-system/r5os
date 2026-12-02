@@ -7,6 +7,11 @@ msgid "There must be at least one administrator."
 msgstr "Il doit y avoir au moins un administrateur."
 
 #, fuzzy
+msgctxt "Login: Application"
+msgid "Unknown request."
+msgstr "Demande inconnue."
+
+#, fuzzy
 msgctxt "Users: Account admin"
 msgid "An account named \"guest\" already exists. Rename it first."
 msgstr "Un compte nommé « guest » existe déjà. Renommez-le d'abord."
@@ -16,10 +21,13 @@ msgctxt "Login: Driver admin"
 msgid "Only system drivers can be turned off here."
 msgstr "Seuls les pilotes système peuvent être désactivés ici."
 
-#, fuzzy
-msgctxt "Login: Application"
-msgid "Unknown request."
-msgstr "Demande inconnue."
+msgctxt "Login: Administrator prompt"
+msgid "Show more details"
+msgstr ""
+
+msgctxt "Login: Administrator prompt"
+msgid "Wants to:"
+msgstr ""
 
 #, fuzzy
 msgctxt "Users: Account admin"
@@ -41,10 +49,18 @@ msgctxt "Login: Lock window"
 msgid "Password"
 msgstr "Mot de passe"
 
+msgctxt "Login: Sign in view"
+msgid "Forgot password…"
+msgstr ""
+
 #, fuzzy
 msgctxt "Users: Account admin"
 msgid "That picture is too large."
 msgstr "Cette image est trop grande."
+
+msgctxt "Users: Account admin"
+msgid "Please enter a new password."
+msgstr ""
 
 #, fuzzy
 msgctxt "Login: Sign in view"
@@ -81,6 +97,10 @@ msgctxt "Login: Driver admin"
 msgid "This driver is not part of a package."
 msgstr "Ce pilote ne fait partie d'aucun paquet."
 
+msgctxt "Login: Sign in view"
+msgid "Saved passwords in the old key store cannot be opened with the new password. The old key store is moved aside and a new empty key store is created."
+msgstr ""
+
 #, fuzzy
 msgctxt "Users: Account admin"
 msgid "Log out Guest first."
@@ -96,10 +116,22 @@ msgctxt "Login: Driver settings admin"
 msgid "The request names no setting."
 msgstr "La demande ne nomme aucun paramètre."
 
+msgctxt "Login: Sign in view"
+msgid "Administrator:"
+msgstr ""
+
+msgctxt "Users: Account admin"
+msgid "That account is not an enabled administrator."
+msgstr ""
+
 #, fuzzy
 msgctxt "Login: Driver settings admin"
 msgid "A line has no end."
 msgstr "Une ligne n'a pas de fin."
+
+msgctxt "Login: Administrator prompt"
+msgid "Publisher: Unknown"
+msgstr ""
 
 #, fuzzy
 msgctxt "Login: Sign in view"
@@ -111,24 +143,24 @@ msgctxt "Login: Sign in view"
 msgid "Your name"
 msgstr "Votre nom"
 
-#, fuzzy
-msgctxt "Users: Account admin"
-msgid "Could not encrypt the password."
-msgstr "Impossible de chiffrer le mot de passe."
-
 msgctxt "Login: Application"
 msgid "Only an administrator may shut down while others are signed in."
 msgstr ""
 
 #, fuzzy
 msgctxt "Users: Account admin"
-msgid "The password could not be saved."
-msgstr "Le mot de passe n'a pas pu être enregistré."
+msgid "Could not encrypt the password."
+msgstr "Impossible de chiffrer le mot de passe."
 
 #, fuzzy
 msgctxt "Login: Lock window"
 msgid "Log out"
 msgstr "Se déconnecter"
+
+#, fuzzy
+msgctxt "Users: Account admin"
+msgid "The password could not be saved."
+msgstr "Le mot de passe n'a pas pu être enregistré."
 
 #, fuzzy
 msgctxt "Login: Sign in view"
@@ -145,14 +177,14 @@ msgid "Return to Guest"
 msgstr ""
 
 #, fuzzy
-msgctxt "Users: Account admin"
-msgid "Guest setting requires the sign-in helper."
-msgstr "Le paramètre invité nécessite l'assistant de connexion."
-
-#, fuzzy
 msgctxt "Login: Application"
 msgid "Guest sessions cannot be locked."
 msgstr "Les sessions invité ne peuvent pas être verrouillées."
+
+#, fuzzy
+msgctxt "Users: Account admin"
+msgid "Guest setting requires the sign-in helper."
+msgstr "Le paramètre invité nécessite l'assistant de connexion."
 
 #, fuzzy
 msgctxt "Users: Account admin"
@@ -214,6 +246,18 @@ msgctxt "Login: Sign in view"
 msgid "Repeat password"
 msgstr "Répéter le mot de passe"
 
+msgctxt "Login: Administrator prompt"
+msgid "Do you want to allow this app from an unknown publisher to make changes to your computer?"
+msgstr ""
+
+msgctxt "Login: Administrator prompt"
+msgid "Administrator"
+msgstr ""
+
+msgctxt "Login: Sign in view"
+msgid "Cancel"
+msgstr ""
+
 #, fuzzy
 msgctxt "Users: Account admin"
 msgid "That name is too long."
@@ -273,6 +317,10 @@ msgctxt "Users: Account admin"
 msgid "That account does not exist."
 msgstr "Ce compte n'existe pas."
 
+msgctxt "Login: Administrator prompt"
+msgid "Yes"
+msgstr ""
+
 #, fuzzy
 msgctxt "Login: Sign in view"
 msgid "Standard"
@@ -298,6 +346,14 @@ msgctxt "Users: Account admin"
 msgid "You cannot delete the account that is signed in."
 msgstr "Vous ne pouvez pas supprimer le compte actuellement connecté."
 
+msgctxt "Login: Administrator prompt"
+msgid "Enter password"
+msgstr ""
+
+msgctxt "Login: Administrator prompt"
+msgid "To continue, enter an administrator password."
+msgstr ""
+
 #, fuzzy
 msgctxt "Users: Account admin"
 msgid "The account was not created."
@@ -307,6 +363,10 @@ msgstr "Le compte n'a pas été créé."
 msgctxt "Login: Sign in view"
 msgid "Enter password"
 msgstr "Saisissez le mot de passe"
+
+msgctxt "Login: Administrator prompt"
+msgid "Verified publisher: %publisher%"
+msgstr ""
 
 #, fuzzy
 msgctxt "Users: Account admin"
@@ -332,6 +392,10 @@ msgstr "Vos fichiers sont encore en préparation."
 msgctxt "Login: Application"
 msgid "Error"
 msgstr "Erreur"
+
+msgctxt "Login: Administrator prompt"
+msgid "Program location:"
+msgstr ""
 
 #, fuzzy
 msgctxt "Login: Driver settings admin"
@@ -403,6 +467,10 @@ msgctxt "Users: Account admin"
 msgid "The account was removed, but its files could not be deleted."
 msgstr "Le compte a été supprimé, mais ses fichiers n'ont pas pu être effacés."
 
+msgctxt "Login: Sign in view"
+msgid "Password reset. Sign in with your new password."
+msgstr ""
+
 #, fuzzy
 msgctxt "Login: Sign in view"
 msgid "Welcome to R5"
@@ -417,6 +485,14 @@ msgstr "La demande est vide."
 msgctxt "Login: Application"
 msgid "Choose a password first."
 msgstr "Choisissez d'abord un mot de passe."
+
+msgctxt "Login: Administrator prompt"
+msgid "Checking…"
+msgstr ""
+
+msgctxt "Login: Administrator prompt"
+msgid "Hide details"
+msgstr ""
 
 #, fuzzy
 msgctxt "Users: Account admin"
@@ -438,6 +514,10 @@ msgctxt "Login: Sign in view"
 msgid "Choose a password for this account."
 msgstr "Choisissez un mot de passe pour ce compte."
 
+msgctxt "Login: Sign in view"
+msgid "Reset administrator password"
+msgstr ""
+
 #, fuzzy
 msgctxt "Login: Sign in window"
 msgid "Sign in"
@@ -456,6 +536,10 @@ msgctxt "Login: Driver settings admin"
 msgid "Too many settings."
 msgstr "Trop de paramètres."
 
+msgctxt "Login: Sign in view"
+msgid "Choose administrator"
+msgstr ""
+
 #, fuzzy
 msgctxt "Login: Application"
 msgid "Preparing your files… %count%"
@@ -466,15 +550,19 @@ msgctxt "Login: Application"
 msgid "Could not start the session: %error%"
 msgstr "Impossible de démarrer la session : %error%"
 
-#, fuzzy
-msgctxt "Login: Driver admin"
-msgid "Driver changes require the sign-in helper."
-msgstr "Les modifications de pilotes nécessitent l'assistant de connexion."
+msgctxt "Users: Account admin"
+msgid "Password reset is only available in Safe mode."
+msgstr ""
 
 #, fuzzy
 msgctxt "Login: Application"
 msgid "Sleep is not available yet."
 msgstr "La mise en veille n'est pas encore disponible."
+
+#, fuzzy
+msgctxt "Login: Driver admin"
+msgid "Driver changes require the sign-in helper."
+msgstr "Les modifications de pilotes nécessitent l'assistant de connexion."
 
 msgctxt "Login: Sign in view"
 msgid "Signed in. Enter password to unlock %name%"
@@ -485,6 +573,10 @@ msgctxt "Login: Lock window"
 msgid "Shut down"
 msgstr "Éteindre"
 
+msgctxt "Login: Administrator prompt"
+msgid "Do you want to allow this app to make changes to your computer?"
+msgstr ""
+
 #, fuzzy
 msgctxt "Login: Sign in view"
 msgid "Sign in to start your session"
@@ -494,6 +586,10 @@ msgstr "Connectez-vous pour démarrer votre session"
 msgctxt "Users: Account admin"
 msgid "Account changes require the sign-in helper."
 msgstr "Les modifications de comptes nécessitent l'assistant de connexion."
+
+msgctxt "Login: Sign in view"
+msgid "Reset administrator password (Safe mode)"
+msgstr ""
 
 #, fuzzy
 msgctxt "Login: Sign in view"
@@ -519,6 +615,10 @@ msgstr "La demande est incomplète."
 msgctxt "Login: Sign in view"
 msgid "Shut down"
 msgstr "Éteindre"
+
+msgctxt "Login: Sign in view"
+msgid "The password could not be reset."
+msgstr ""
 
 #, fuzzy
 msgctxt "Users: Account admin"
@@ -549,10 +649,18 @@ msgctxt "Login: Sign in view"
 msgid "Administrator"
 msgstr "Administrateur"
 
+msgctxt "Login: Sign in view"
+msgid "The passwords do not match."
+msgstr ""
+
 #, fuzzy
 msgctxt "Login: Lock window"
 msgid "Unlock"
 msgstr "Déverrouiller"
+
+msgctxt "Login: Administrator prompt"
+msgid "Package:"
+msgstr ""
 
 #, fuzzy
 msgctxt "Login: Sign in view"
@@ -565,6 +673,11 @@ msgid "The two passwords are not the same."
 msgstr "Les deux mots de passe ne sont pas identiques."
 
 #, fuzzy
+msgctxt "Login: Application"
+msgid "OK"
+msgstr "OK"
+
+#, fuzzy
 msgctxt "Users: Account admin"
 msgid "The name cannot contain a colon or a new line."
 msgstr "Le nom ne peut pas contenir de deux-points ni de saut de ligne."
@@ -573,11 +686,6 @@ msgstr "Le nom ne peut pas contenir de deux-points ni de saut de ligne."
 msgctxt "Login: Driver admin"
 msgid "Unlock this with an administrator password."
 msgstr "Déverrouillez avec un mot de passe administrateur."
-
-#, fuzzy
-msgctxt "Login: Application"
-msgid "OK"
-msgstr "OK"
 
 #, fuzzy
 msgctxt "Login: Sign in view"
@@ -624,6 +732,10 @@ msgctxt "Login: Sign in view"
 msgid "{0, plural, one{# account available} other{# accounts available}}"
 msgstr "{0, plural, one{# compte disponible} other{# comptes disponibles}}"
 
+msgctxt "Login: Administrator prompt"
+msgid "File origin: Hard drive on this computer"
+msgstr ""
+
 #, fuzzy
 msgctxt "Login: Application"
 msgid "Could not prepare your files: %error%"
@@ -657,10 +769,18 @@ msgctxt "Users: Account admin"
 msgid "The account exists, but it is not an administrator: %error%"
 msgstr "Le compte existe, mais ce n'est pas un administrateur : %error%"
 
+msgctxt "Login: Administrator prompt"
+msgid "No"
+msgstr ""
+
 #, fuzzy
 msgctxt "Users: Account admin"
 msgid "The new account did not get a user id of 1000 or higher."
 msgstr "Le nouveau compte n'a pas reçu d'identifiant utilisateur de 1000 ou plus."
+
+msgctxt "Users: Account admin"
+msgid "Choose an administrator account."
+msgstr ""
 
 #, fuzzy
 msgctxt "Users: Account admin"
@@ -682,25 +802,32 @@ msgid "Choose an account first."
 msgstr "Choisissez d'abord un compte."
 
 #, fuzzy
+msgctxt "Login: Lock window"
+msgid "That password is not right."
+msgstr "Ce mot de passe n'est pas correct."
+
+#, fuzzy
 msgctxt "Users: Account admin"
 msgid "The account could not become an administrator."
 msgstr "Le compte n'a pas pu devenir administrateur."
 
 #, fuzzy
-msgctxt "Login: Lock window"
-msgid "That password is not right."
-msgstr "Ce mot de passe n'est pas correct."
+msgctxt "Login: Application"
+msgid "Only the active session may lock or switch user."
+msgstr "Seule la session connectée peut verrouiller ou se déconnecter."
 
 #, fuzzy
 msgctxt "Login: Lock window"
 msgid "Locked"
 msgstr "Verrouillé"
 
-#, fuzzy
-#| msgid "Only a signed-in session may lock, switch user or log out."
-msgctxt "Login: Application"
-msgid "Only the active session may lock or switch user."
-msgstr "Seule la session connectée peut verrouiller ou se déconnecter."
+msgctxt "Login: Administrator prompt"
+msgid "That password is not right."
+msgstr ""
+
+msgctxt "Login: Sign in view"
+msgid "Reset password"
+msgstr ""
 
 #, fuzzy
 msgctxt "Users: Account admin"

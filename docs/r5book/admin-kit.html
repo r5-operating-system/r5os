@@ -92,6 +92,19 @@
 				<p>True when the sender may change the computer now: uid 0, or a program the person at the screen said
 				Yes for (<a href="#BAdminRequest">BAdminRequest</a>, or the administrator lock). Being in the group admin
 				is not enough on its own. Use it in a service that changes the machine. Added 2 Dec 2026.</p></div>
+			<div class="member"><div class="sig">bool r5_admin_verify_password(const char* userName, const char* password);</div>
+				<p>Verifies a person's password against <code class="inline">/etc/passwd</code> and
+				<code class="inline">/etc/shadow</code> (Argon2id via the Security Kit, or legacy scrypt/DES via
+				<code class="inline">crypt()</code> with constant-time compare). Shared by Login and
+				<code class="inline">sudo_server</code>. An empty password is accepted only on the live medium when no
+				password is set. Locked accounts (<code class="inline">!</code> or <code class="inline">*</code>) are
+				refused. Sleeps one second on failure and never logs the password. Added 2 Dec 2026 (#4786).</p></div>
+			<div class="member"><div class="sig">BMessageFilter* r5_admin_new_input_filter();</div>
+				<p>Returns a <code class="inline">BMessageFilter</code> (owned by the caller, passed to
+				<code class="inline">BWindow::AddCommonFilter()</code>) that refuses scripting messages and accepts
+				mouse clicks and Enter/Space key presses only while the real hardware button or key is held down on the
+				hit or focused view. Shared by Login's administrator prompt and
+				<code class="inline">keystore_server</code>'s access window. Added 2 Dec 2026 (#4786).</p></div>
 			<div class="member"><div class="sig">void r5_admin_port_stop(port_id port);</div>
 				<p>Deletes the port and waits for its thread. Call it without holding the lock the handler takes.</p></div>
 <pre><code>static void

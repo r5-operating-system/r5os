@@ -25,6 +25,7 @@
 #include <StringList.h>
 
 #include <RegistrarDefs.h>
+#include <driver_settings.h>
 #include <syscalls.h>
 #include <user_group.h>
 #include <util/KMessage.h>
@@ -215,41 +216,9 @@ is_disabled_user(const char* name)
 bool
 account_password_matches(const struct passwd* pwd, const char* plain)
 {
-	if (pwd == NULL)
+	if (pwd == NULL || pwd->pw_name == NULL)
 		return false;
-
-	if (plain == NULL)
-		plain = "";
-
-	const char* required = pwd->pw_passwd;
-	if (required != NULL && strcmp(required, "x") == 0) {
-		struct spwd* shadow = getspnam(pwd->pw_name);
-		if (shadow == NULL)
-			return false;
-		required = shadow->sp_pwdp;
-	}
-
-	// No password is set. Only an empty field matches.
-	if (required == NULL || required[0] == '\0')
-		return plain[0] == '\0';
-
-	// A locked account refuses every field. An account with a password
-	// refuses an empty field before the hash is checked.
-	if (required[0] == '!' || plain[0] == '\0')
-		return false;
-
-	// Accounts step 5: a hash made by R5 is Argon2id through the Security
-	// Kit. An older scrypt ("$s$") or DES hash still goes through crypt().
-	if (is_kit_password_hash(required)) {
-		BString hash(required);
-			// getspnam() keeps its result in a static buffer.
-		bool matches = false;
-		return BSecurityKit::BPasswordHash::Verify(plain, hash.String(),
-				&matches) == B_OK && matches;
-	}
-
-	char* encrypted = crypt(plain, required);
-	return encrypted != NULL && strcmp(encrypted, required) == 0;
+	return r5_admin_verify_password(pwd->pw_name, plain);
 }
 
 
@@ -374,6 +343,83 @@ is_live_medium()
 	struct stat st;
 	return lstat(kLiveMediumPath, &st) == 0 && S_ISREG(st.st_mode)
 		&& st.st_uid == 0;
+}
+
+
+bool
+is_safe_mode()
+{
+	char buffer[32];
+	size_t size = sizeof(buffer);
+	if (_kern_get_safemode_option(B_SAFEMODE_SAFE_MODE, buffer, &size) != B_OK)
+		return false;
+	return strncasecmp(buffer, "true", size) == 0
+		|| strncasecmp(buffer, "yes", size) == 0
+		|| strncasecmp(buffer, "on", size) == 0
+		|| strncasecmp(buffer, "enabled", size) == 0
+		|| strncmp(buffer, "1", size) == 0;
+}
+
+
+status_t
+safe_mode_reset_admin_password(const char* login, const char* newPassword,
+	BString& error)
+{
+	error.Truncate(0);
+	if (geteuid() != 0 || !is_safe_mode()) {
+		error = B_TRANSLATE("Password reset is only available in Safe mode.");
+		return B_NOT_ALLOWED;
+	}
+	if (login == NULL || login[0] == '\0' || is_guest_account(login)) {
+		error = B_TRANSLATE("Choose an administrator account.");
+		return B_BAD_VALUE;
+	}
+	if (newPassword == NULL || newPassword[0] == '\0') {
+		error = B_TRANSLATE("Please enter a new password.");
+		return B_BAD_VALUE;
+	}
+
+	struct passwd* pwd = getpwnam(login);
+	if (pwd == NULL || strcmp(pwd->pw_name, login) != 0
+		|| !is_listed_account(pwd) || !is_admin_user(pwd)
+		|| is_disabled_user(login)) {
+		error = B_TRANSLATE("That account is not an enabled administrator.");
+		return B_NOT_ALLOWED;
+	}
+
+	BString account(pwd->pw_name);
+	BString home(pwd->pw_dir != NULL ? pwd->pw_dir : "");
+	uid_t uid = pwd->pw_uid;
+	gid_t gid = pwd->pw_gid;
+
+	BString hash;
+	if (make_password_hash(newPassword, hash) != B_OK) {
+		error = B_TRANSLATE("Could not encrypt the password.");
+		return B_ERROR;
+	}
+
+	status_t status = set_shadow_password(account.String(), hash.String());
+	if (status != B_OK) {
+		error = B_TRANSLATE("The password could not be saved.");
+		return status;
+	}
+
+	if (home.Length() > 0) {
+		// Move the old key store aside (.old / .old2 ..) and start a fresh
+		// empty encrypted key store protected by the new password.
+		status_t resetStatus = BPrivate::R5KeyStoreCrypto::
+			ResetAccountKeyStore(home.String(), uid, gid, newPassword);
+		if (resetStatus != B_OK) {
+			syslog(LOG_ERR,
+				"AccountAdmin: Safe mode ResetAccountKeyStore failed: %s",
+				strerror(resetStatus));
+		}
+	}
+
+	syslog(LOG_AUTH | LOG_NOTICE,
+		"Login: Safe mode password reset completed for administrator %s",
+		account.String());
+	return B_OK;
 }
 
 
@@ -2380,18 +2426,6 @@ team_has_grant(team_id team)
 }
 
 
-static bool
-any_grant()
-{
-	forget_expired_grants();
-	for (int32 i = 0; i < kMaxAdminGrants; i++) {
-		if (sGrants[i].team > 0)
-			return true;
-	}
-	return false;
-}
-
-
 static void
 remember_grant(team_id team)
 {
@@ -2438,21 +2472,6 @@ sender_may_change(BMessage* request)
 		return true;
 	// SPDX-SnippetEnd
 	return team_has_grant(sSenderTeam);
-}
-
-
-static uid_t
-first_grant_uid()
-{
-	forget_expired_grants();
-	team_info info;
-	for (int32 i = 0; i < kMaxAdminGrants; i++) {
-		if (sGrants[i].team <= 0)
-			continue;
-		if (get_team_info(sGrants[i].team, &info) == B_OK && info.uid != 0)
-			return info.uid;
-	}
-	return 0;
 }
 
 
@@ -2637,18 +2656,16 @@ refresh_machine_settings_access()
 	ensure_admin_group(error);
 	struct group* admin = getgrnam(kAdminGroupName);
 	gid_t gid = admin != NULL ? admin->gr_gid : 0;
-	bool open = any_grant();
-	uid_t owner = open ? first_grant_uid() : 0;
-	// Owner is the granted Settings team. Group admin still writes. Never
-	// 0777/0666: any local uid used to be able to change machine settings
-	// for the five-minute grant.
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
-	// The administrator prompt: without an open grant group "admin" does
-	// not write here either, so an administrator's program asks first.
-	mode_t dirMode = (open && owner != 0) ? 0770 : 0755;
-	mode_t fileMode = (open && owner != 0) ? 0660 : 0644;
+	// Issue #4786: A Yes belongs only to the team that asked. Machine settings
+	// folders stay root-owned (0755/0644) even while a grant is open; elevated
+	// teams write through Login, print_server, or package_daemon, which verify
+	// the kernel-named sender team.
+	const uid_t owner = 0;
+	const mode_t dirMode = 0755;
+	const mode_t fileMode = 0644;
 	// SPDX-SnippetEnd
 
 	mkdir(kNetworkSettings, 0755);
@@ -2678,8 +2695,8 @@ refresh_machine_settings_access()
 	mkdir(kPackageRepos, 0755);
 	chmod_settings_tree(kPackageRepos, dirMode, fileMode, owner, gid);
 
-	// Repository cache directory so administrators (and unlocked grants) can
-	// refresh package repositories without being uid 0.
+	// Repository cache directory so administrators can refresh package
+	// repositories without being uid 0.
 	static const char* kPackageRepoCache
 		= "/boot/system/cache/package-repositories";
 	mkdir(kPackageRepoCache, 0755);
@@ -2688,8 +2705,7 @@ refresh_machine_settings_access()
 	// SPDX-License-Identifier: MIT
 	// A cache, not a setting: HaikuDepot refreshes it when it starts.
 	// Installing from it still needs a Yes (package_daemon).
-	chmod_settings_tree(kPackageRepoCache, (open && owner != 0) ? 0770 : 0775,
-		(open && owner != 0) ? 0660 : 0664, owner, gid);
+	chmod_settings_tree(kPackageRepoCache, 0775, 0664, 0, gid);
 	// SPDX-SnippetEnd
 
 	// Keep /etc/shadow readable only by uid 0.
@@ -3369,6 +3385,96 @@ handle_admin_message(BMessage* request, BMessage& reply)
 		{
 			status = set_guest_enabled(request->GetBool("enabled", false),
 				error);
+			break;
+		}
+		case kMsgAdminWriteMachineFile:
+		{
+			// Issue #4786: allowlisted machine settings writes for an
+			// elevated team only (sender_may_change() already checked above).
+			const char* target = request->GetString("target", NULL);
+			if (target == NULL || target[0] == '\0') {
+				status = B_BAD_VALUE;
+				break;
+			}
+			BString fullPath;
+			bool allowRemove = false;
+			if (strcmp(target, "network/interfaces") == 0
+				|| strcmp(target, "network/wireless_networks") == 0
+				|| strcmp(target, "network/services") == 0) {
+				mkdir(kNetworkSettings, 0755);
+				fullPath.SetToFormat("/boot/system/settings/%s", target);
+			} else if (strcmp(target, "Repositories_settings") == 0) {
+				fullPath.SetTo(kRepoSettings);
+			} else if (strncmp(target, "package-repositories/", 21) == 0) {
+				const char* leaf = target + 21;
+				if (leaf[0] == '\0' || strlen(leaf) >= B_FILE_NAME_LENGTH
+					|| strchr(leaf, '/') != NULL
+					|| strcmp(leaf, ".") == 0 || strcmp(leaf, "..") == 0) {
+					status = B_BAD_VALUE;
+					break;
+				}
+				mkdir(kPackageRepos, 0755);
+				fullPath.SetToFormat("%s/%s", kPackageRepos, leaf);
+				allowRemove = true;
+			} else {
+				status = B_NOT_ALLOWED;
+				break;
+			}
+
+			if (request->GetBool("remove", false)) {
+				if (!allowRemove) {
+					status = B_NOT_ALLOWED;
+					break;
+				}
+				if (unlink(fullPath.String()) != 0 && errno != ENOENT)
+					status = errno;
+				else
+					status = B_OK;
+				break;
+			}
+
+			const void* data = NULL;
+			ssize_t size = 0;
+			if (request->FindData("data", B_RAW_TYPE, &data, &size) != B_OK
+				|| size < 0 || size > 56 * 1024
+				|| (size > 0 && data == NULL)) {
+				status = B_BAD_VALUE;
+				break;
+			}
+
+			BString tmpPath(fullPath);
+			tmpPath << ".tmp";
+			int fd = open(tmpPath.String(),
+				O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0644);
+			if (fd < 0) {
+				status = errno;
+				break;
+			}
+			status = B_OK;
+			ssize_t written = 0;
+			while (written < size) {
+				ssize_t chunk = write(fd,
+					static_cast<const uint8*>(data) + written,
+					(size_t)(size - written));
+				if (chunk <= 0) {
+					status = chunk < 0 ? errno : B_IO_ERROR;
+					break;
+				}
+				written += chunk;
+			}
+			if (status == B_OK && fsync(fd) != 0)
+				status = errno;
+			if (status == B_OK) {
+				fchown(fd, 0, 0);
+				fchmod(fd, 0644);
+			}
+			close(fd);
+			if (status == B_OK) {
+				if (rename(tmpPath.String(), fullPath.String()) != 0)
+					status = errno;
+			}
+			if (status != B_OK)
+				unlink(tmpPath.String());
 			break;
 		}
 		default:

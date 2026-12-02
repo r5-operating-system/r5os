@@ -71,71 +71,6 @@ static const bigtime_t kFadeIn = 150000;
 static const bigtime_t kFadeOut = 100000;
 
 
-// #pragma mark - input from the real keyboard and mouse only
-
-
-// Another program may write to this window's port, but it cannot press a
-// real key or button. A click is taken only while the real button is down
-// over the view; Enter and Space (which answer) only while that key is
-// down. Scripting is never taken.
-static filter_result
-elevation_input_filter(BMessage* message, BHandler** target,
-	BMessageFilter* filter)
-{
-	if (message->HasSpecifiers())
-		return B_SKIP_MESSAGE;
-
-	switch (message->what) {
-		case B_MOUSE_DOWN:
-		{
-			BView* view = target != NULL ? dynamic_cast<BView*>(*target) : NULL;
-			if (view == NULL || view->Window() == NULL)
-				return B_SKIP_MESSAGE;
-			BPoint where;
-			uint32 buttons = 0;
-			view->GetMouse(&where, &buttons, false);
-			if (buttons == 0 || !view->Bounds().Contains(where))
-				return B_SKIP_MESSAGE;
-			// A real click goes to the deepest view under the pointer: the
-			// target must be that view or hold it. A program can name any
-			// view of the window as target while a real button is down.
-			BWindow* window = view->Window();
-			BView* hit = window->FindView(
-				window->ConvertFromScreen(view->ConvertToScreen(where)));
-			while (hit != NULL && hit != view)
-				hit = hit->Parent();
-			if (hit != view)
-				return B_SKIP_MESSAGE;
-			break;
-		}
-		case B_KEY_DOWN:
-		case B_UNMAPPED_KEY_DOWN:
-		{
-			int32 rawChar = message->GetInt32("raw_char", 0);
-			if (rawChar != B_ENTER && rawChar != B_SPACE)
-				break;
-			int32 key = message->GetInt32("key", -1);
-			key_info info;
-			if (key < 0 || key >= 128 || get_key_info(&info) != B_OK
-				|| (info.key_states[key >> 3] & (1 << (7 - (key & 7)))) == 0) {
-				return B_SKIP_MESSAGE;
-			}
-			// A real key goes to the focus view (or the window). A program
-			// can see the key down and name the Yes button as target.
-			BWindow* window = dynamic_cast<BWindow*>(filter->Looper());
-			if (window == NULL || target == NULL
-				|| (*target != window && *target != window->CurrentFocus())) {
-				return B_SKIP_MESSAGE;
-			}
-			break;
-		}
-		default:
-			break;
-	}
-	return B_DISPATCH_MESSAGE;
-}
-
-
 // #pragma mark - the dimmed desktop behind
 
 
@@ -316,8 +251,7 @@ public:
 			B_ALL_WORKSPACES)
 	{
 		AddChild(new CoverView(Bounds(), screen));
-		AddCommonFilter(new BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE,
-			elevation_input_filter));
+		AddCommonFilter(r5_admin_new_input_filter());
 		BAppearanceKit::set_window_transition(this,
 			BAppearanceKit::B_SLIDE_NONE, 0, kFadeIn, kFadeOut);
 	}
@@ -590,8 +524,7 @@ ElevationWindow::ElevationWindow(const BMessage& info, BBitmap* screen)
 		windowLayout->AddView(new BandView());
 	windowLayout->AddView(content);
 
-	AddCommonFilter(new BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE,
-		elevation_input_filter));
+	AddCommonFilter(r5_admin_new_input_filter());
 	BAppearanceKit::set_window_transition(this, BAppearanceKit::B_SLIDE_NONE,
 		0, kFadeIn, kFadeOut);
 

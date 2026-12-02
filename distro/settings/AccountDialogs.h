@@ -90,7 +90,8 @@ private:
 
 
 // Opens the "Add account" window. The page gets kMsgAccountAdded.
-void	account_open_add_window(BWindow* parent, const BMessenger& page);
+void	account_open_add_window(BWindow* parent, const BMessenger& page,
+			bool defaultAdmin = false);
 
 // Opens "Change password". `self`: the signed-in account changes its own
 // password (with the current one). Otherwise an administrator sets a new

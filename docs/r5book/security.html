@@ -320,8 +320,11 @@
 			<p>A program asks with <a href="admin-kit.html">BAdminKit::BAdminRequest</a>. Login, the Sign in
 			program, shows the question on its own uid 0 desktop, over a dimmed and blurred picture of the
 			person's screen. The program that asks never sees that window, and no program on the person's
-			desktop can cover it or answer it: Login only counts real mouse and keyboard input, and refuses
-			scripting messages.</p>
+			desktop can cover it, move the pointer (<code class="inline">input_server</code> refuses
+			<code class="inline">IS_SET_MOUSE_POSITION</code> while the prompt is open), or answer it: Login and
+			<code class="inline">keystore_server</code>'s access window share
+			<code class="inline">r5_admin_new_input_filter()</code>, which only counts real mouse and keyboard input
+			and refuses scripting messages.</p>
 			<figure class="stage">
 				<div class="shots">
 					<div><img src="img/elevation-admin.png" style="width:400px" alt="The administrator prompt for Settings: Yes or No, verified publisher" /><div class="cap">From an installed package: Yes is the default</div></div>
@@ -347,9 +350,11 @@
 			(<a href="appearance-settings.html#BAdminLockBar">BAdminLockBar</a>,
 			<a href="settings-modules.html#admin">The lock</a>). Opening it shows the administrator prompt; a Yes
 			is that Settings program's, until it quits or the lock is closed again. An administrator starts
-			locked too. While a Yes is open, the machine settings folders (network, printers, swap, the package
-			repository list and cache) are writable for that person; without one they are not, not even for
-			group <code class="inline">admin</code>.</p>
+			locked too. The machine settings folders (network, printers, swap, the package repository list and
+			configurations) stay root-owned (<code class="inline">0755</code>/<code class="inline">0644</code>) even
+			while a Yes is open: only the elevated team writes them, through Login,
+			<code class="inline">print_server</code>, or <code class="inline">package_daemon</code>, which verify
+			the kernel-named sender team with <code class="inline">r5_admin_sender_elevated()</code>.</p>
 
 			<h3><code>sudo</code> in Terminal</h3>
 			<p><code class="inline">/boot/system/bin/sudo</code> is an ordinary program, never setuid. It asks
@@ -533,11 +538,12 @@ status_t status = r5_admin_send(BMessenger(kMyServiceSignature), &amp;request, &
 				<li><strong>uid 0 can read every home.</strong> Mode 0700 keeps other accounts out, not uid 0.
 				Every system service, and every command run with <code class="inline">sudo</code>, can read a
 				standard account's files.</li>
-				<li><strong>No way back in for a forgotten administrator password.</strong> If the only
-				administrator forgets it, nothing in R5 resets it yet
-				(<a href="https://github.com/r5-operating-system/r5os/issues/4778">#4778</a>).</li>
-				<li><strong>A Yes covers more than one program's files.</strong> While a Yes is open, any program
-				of that person can write the machine settings folders, not only the program that asked.</li>
+				<li><strong>Safe mode password reset assumes an unencrypted disk.</strong> Starting R5 in Safe mode
+				offers <strong>Forgot password…</strong> on Sign in to reset an administrator's password (moving the
+				old key store aside as <code class="inline">.old</code>; <code class="inline">root</code> stays
+				locked). While the disk is not encrypted, anyone holding the laptop can already read or modify the
+				disk directly. Once disk encryption (#4794) lands, recovery requires a recovery key instead of an
+				unauthenticated Safe mode reset.</li>
 				<li><strong>Scripts show their interpreter.</strong> A program started by a system interpreter
 				(<code class="inline">bash</code>, <code class="inline">python</code>, <code class="inline">hey</code>)
 				shows as that verified interpreter, not as the script.</li>

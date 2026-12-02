@@ -256,6 +256,10 @@ msgctxt "Settings: Account dialogs"
 msgid "Password"
 msgstr "Passwort"
 
+msgctxt "Settings: Users and Accounts"
+msgid "Add administrator…"
+msgstr ""
+
 #. Search words, separated by spaces. Keep the English words and add words in your language.
 #, fuzzy
 msgctxt "Settings: Users and Accounts"
@@ -411,6 +415,10 @@ msgstr "Der gemeinsame Ordner wurde nicht gefunden."
 msgctxt "Settings: Account dialogs"
 msgid "The password could not be changed."
 msgstr "Das Passwort konnte nicht geändert werden."
+
+msgctxt "Settings: Users and Accounts"
+msgid "Only one administrator. Add another in case you forget your password."
+msgstr ""
 
 #, fuzzy
 msgctxt "Settings: Users and Accounts"

@@ -51,6 +51,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #define IS_RETRY_UNSTARTED_DEVICES		'Irud'
+#define IS_R5_SET_POINTER_GUARD			'Irpg'
 // SPDX-SnippetEnd
 #define SYSTEM_SHUTTING_DOWN			'SSDn'
 
