@@ -523,6 +523,8 @@ BDocument::GetStyledText(BString* text, text_run_array** _runs) const
 			}
 		}
 	}
+	if (_runs == NULL)
+		return B_OK;
 	text_run_array* array = BTextView::AllocRunArray(runs.size());
 	if (array == NULL)
 		return B_NO_MEMORY;

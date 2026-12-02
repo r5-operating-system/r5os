@@ -6,6 +6,16 @@ UseHeaders [ FDirName $(HAIKU_TOP) src kits storage mime ] ;
 
 SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) shared ] ;
 
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+# R5 (Quill round 1): the base format of the Document Kit (libr5doc.so)
+# through DocumentText.cpp, shared with the RTF and ODT translators.
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) r5document ] ;
+SEARCH_SOURCE += [ FDirName $(SUBDIR) $(DOTDOT) r5document ] ;
+UsePrivateHeaders shared ;
+# SPDX-SnippetEnd
+
 AddResources STXTTranslator : STXTTranslator.rdef ;
 
 local architectureObject ;
@@ -15,7 +25,8 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			STXTMain.cpp
 			STXTTranslator.cpp
 			STXTView.cpp
-			: be translation textencoding
+			DocumentText.cpp
+			: be translation textencoding libr5doc.so
 			[ MultiArchDefaultGristFiles libtranslatorsutils.a ]
 			[ TargetLibsupc++ ] localestub
 			: true

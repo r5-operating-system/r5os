@@ -646,8 +646,17 @@ Command::Parse(char first, BDataIO &stream, char &last)
 
 	// parse numeric option
 
-	if (c == '-')
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	// The sign was read over and lost, so \u-3913 (U+F0B7) and \fi-360
+	// (a hanging indent) came out positive.
+	bool negative = false;
+	if (c == '-') {
+		negative = true;
 		c = read_char(stream);
+	}
+	// SPDX-SnippetEnd
 
 	last = c;
 
@@ -662,8 +671,11 @@ Command::Parse(char first, BDataIO &stream, char &last)
 		last = read_char(stream);
 	} else {
 		// decimal
-		if (isdigit(c))
-			SetOption(parse_integer(c, stream, last));
+		if (isdigit(c)) {
+			int32 option = parse_integer(c, stream, last);
+			SetOption(negative ? -option : option);
+				// R5: the sign (see above)
+		}
 
 		// a space delimiter is eaten up by the command
 		if (isspace(last))

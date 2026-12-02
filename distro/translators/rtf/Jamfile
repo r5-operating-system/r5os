@@ -6,6 +6,16 @@ SubDir HAIKU_TOP src add-ons translators rtf ;
 
 SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) shared ] ;
 
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+# R5 (Quill round 1): every conversion goes through a Document Kit document
+# (libr5doc.so); DocumentText.cpp is shared with the plain text and ODT
+# translators.
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) r5document ] ;
+SEARCH_SOURCE += [ FDirName $(SUBDIR) $(DOTDOT) r5document ] ;
+# SPDX-SnippetEnd
+
 UsePrivateHeaders shared storage ;
 
 AddResources RTFTranslator : RTFTranslator.rdef ;
@@ -17,11 +27,12 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			main.cpp
 			ConfigView.cpp
 
-			convert.cpp
+			DocumentRTF.cpp
+			DocumentText.cpp
 			RTF.cpp
 			RTFTranslator.cpp
 
-			: be translation [ TargetLibstdc++ ]
+			: be translation libr5doc.so [ TargetLibstdc++ ]
 			[ MultiArchDefaultGristFiles libtranslatorsutils.a ]
 			[ TargetLibsupc++ ] localestub
 			: true

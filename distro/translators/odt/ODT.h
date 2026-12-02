@@ -1,0 +1,34 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5OS Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * OpenDocument text, written for R5 from the OASIS Open Document Format
+ * 1.3 specification (Part 3: Schema). No code from another ODF program.
+ */
+#ifndef ODT_H
+#define ODT_H
+
+
+#include <DataIO.h>
+
+#include <document/Document.h>
+
+
+#define ODT_FORMAT			'ODT '
+#define ODT_MIME_TYPE		"application/vnd.oasis.opendocument.text"
+
+
+// Whether the first bytes are an ODF package of a text document: a ZIP
+// whose first entry is "mimetype" with ODT_MIME_TYPE, stored.
+bool is_odt(const void* data, size_t size);
+
+// The ODT package in `data` into `document`.
+status_t odt_to_document(const void* data, size_t size,
+	BDocumentKit::BDocument& document);
+
+// `document` as an ODT package.
+status_t document_to_odt(const BDocumentKit::BDocument& document,
+	BPositionIO& target);
+
+
+#endif	// ODT_H

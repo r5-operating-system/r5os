@@ -15,7 +15,13 @@
 
 #include "TranslatorWindow.h"
 
-#include "convert.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <document/Document.h>
+
+#include "DocumentRTF.h"
+// SPDX-SnippetEnd
 #include "RTF.h"
 #include "RTFTranslator.h"
 
@@ -54,7 +60,29 @@ main(int argc, char** argv)
 				continue;
 			}
 
-			convert_to_plain_text(header, output);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
+			// R5: through a Document Kit document, as the translator does.
+			BDocumentKit::page_setup setup;
+			BDocumentKit::default_page_setup(&setup, false);
+			BDocumentKit::character_attributes attributes;
+			BDocumentKit::default_character_attributes(&attributes);
+			BDocumentKit::BDocument document(setup, attributes);
+			status = rtf_to_document(header, document);
+			if (status != B_OK) {
+				result = 1;
+				continue;
+			}
+			BDocumentKit::document_range range;
+			range.start = document.Start();
+			range.end = document.End();
+			BString text;
+			document.GetText(range, &text);
+			text.ReplaceAll("\xe2\x80\xa8", "\n");
+			text << '\n';
+			output.Write(text.String(), text.Length());
+			// SPDX-SnippetEnd
 		}
 
 		return result;

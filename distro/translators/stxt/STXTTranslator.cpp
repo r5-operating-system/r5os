@@ -19,6 +19,18 @@
 #include <TextEncoding.h>
 #include <UTF8.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <Application.h>
+#include <AutoDeleter.h>
+#include <DataIO.h>
+
+#include <document/Document.h>
+
+#include "DocumentText.h"
+// SPDX-SnippetEnd
+
 #include <algorithm>
 #include <new>
 #include <string.h>
@@ -34,6 +46,17 @@ using namespace std;
 
 #define READ_BUFFER_SIZE 32768
 #define DATA_BUFFER_SIZE 8192
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+// R5 (Quill round 1): the base format of the Document Kit, read into plain
+// and styled text and written from them.
+#define R5DC_IN_QUALITY 0.6
+#define R5DC_IN_CAPABILITY 0.5
+#define R5DC_OUT_QUALITY 0.4
+#define R5DC_OUT_CAPABILITY 0.5
+// SPDX-SnippetEnd
 
 // The input formats that this translator supports.
 static const translation_format sInputFormats[] = {
@@ -52,7 +75,15 @@ static const translation_format sInputFormats[] = {
 		STXT_IN_CAPABILITY,
 		"text/x-vnd.Be-stxt",
 		"Be styled text file"
-	}
+	},
+	{
+		BDocumentKit::R5_DOCUMENT_FORMAT,
+		B_TRANSLATOR_TEXT,
+		R5DC_IN_QUALITY,
+		R5DC_IN_CAPABILITY,
+		R5_DOCUMENT_MIME_TYPE,
+		"R5 document"
+	}	// R5
 };
 
 // The output formats that this translator supports.
@@ -72,7 +103,15 @@ static const translation_format sOutputFormats[] = {
 		STXT_OUT_CAPABILITY,
 		"text/x-vnd.Be-stxt",
 		"Be styled text file"
-	}
+	},
+	{
+		BDocumentKit::R5_DOCUMENT_FORMAT,
+		B_TRANSLATOR_TEXT,
+		R5DC_OUT_QUALITY,
+		R5DC_OUT_CAPABILITY,
+		R5_DOCUMENT_MIME_TYPE,
+		"R5 document"
+	}	// R5
 };
 
 // Default settings for the Translator
@@ -701,6 +740,28 @@ STXTTranslator::Identify(BPositionIO *inSource,
 {
 	if (!outType)
 		outType = B_TRANSLATOR_TEXT;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	if (is_document_stream(*inSource)) {
+		// The base format, to plain or styled text
+		if (outType != B_TRANSLATOR_TEXT && outType != B_STYLED_TEXT_FORMAT)
+			return B_NO_TRANSLATOR;
+		outInfo->type = BDocumentKit::R5_DOCUMENT_FORMAT;
+		outInfo->group = B_TRANSLATOR_TEXT;
+		outInfo->quality = R5DC_IN_QUALITY;
+		outInfo->capability = R5DC_IN_CAPABILITY;
+		strlcpy(outInfo->name, B_TRANSLATE("R5 document"),
+			sizeof(outInfo->name));
+		strlcpy(outInfo->MIME, R5_DOCUMENT_MIME_TYPE, sizeof(outInfo->MIME));
+		return B_OK;
+	}
+	if (outType == BDocumentKit::R5_DOCUMENT_FORMAT)
+		outType = B_STYLED_TEXT_FORMAT;
+			// plain and styled text become a document through styled text
+// SPDX-SnippetEnd
+
 	if (outType != B_TRANSLATOR_TEXT && outType != B_STYLED_TEXT_FORMAT)
 		return B_NO_TRANSLATOR;
 
@@ -741,6 +802,55 @@ STXTTranslator::Translate(BPositionIO* source, const translator_info* info,
 {
 	if (!outType)
 		outType = B_TRANSLATOR_TEXT;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	bool fromDocument = is_document_stream(*source);
+	if (fromDocument || outType == BDocumentKit::R5_DOCUMENT_FORMAT) {
+		if (outDestination == NULL)
+			return B_BAD_VALUE;
+		// Fonts need app_server; the "translate" tool has no BApplication.
+		BApplication* application = NULL;
+		if (be_app == NULL) {
+			application = new(std::nothrow) BApplication(
+				"application/x-vnd.Haiku-STXTTranslator");
+		}
+		ObjectDeleter<BApplication> applicationDeleter(application);
+
+		BDocumentKit::page_setup setup;
+		BDocumentKit::default_page_setup(&setup, false);
+		BDocumentKit::character_attributes text;
+		BDocumentKit::default_character_attributes(&text);
+		BDocumentKit::BDocument document(setup, text);
+		status_t status = document.InitCheck();
+		if (status != B_OK)
+			return status;
+
+		if (fromDocument) {
+			if (outType != B_TRANSLATOR_TEXT && outType != B_STYLED_TEXT_FORMAT)
+				return B_NO_TRANSLATOR;
+			status = document.Unflatten(source);
+			if (status != B_OK)
+				return status;
+			return write_document(document, outType, *outDestination);
+		}
+
+		// Plain or styled text: the usual way to styled text (with the
+		// character set found or asked for), then into a document.
+		BMallocIO styled;
+		status = Translate(source, info, ioExtension, B_STYLED_TEXT_FORMAT,
+			&styled);
+		if (status != B_OK)
+			return status;
+		styled.Seek(0, SEEK_SET);
+		status = read_styled_text(styled, document);
+		if (status != B_OK)
+			return status;
+		return document.Flatten(outDestination);
+	}
+// SPDX-SnippetEnd
+
 	if (outType != B_TRANSLATOR_TEXT && outType != B_STYLED_TEXT_FORMAT)
 		return B_NO_TRANSLATOR;
 

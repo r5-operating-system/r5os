@@ -81,7 +81,8 @@ public:
 
 			// B_STYLED_TEXT_FORMAT: text and Haiku's run array. Page,
 			// paragraph attributes and highlight are not in that format.
-			// The caller frees *runs with BTextView::FreeRunArray().
+			// The caller frees *runs with BTextView::FreeRunArray(); runs may
+			// be NULL for the text alone.
 			status_t			GetStyledText(BString* text,
 									text_run_array** runs) const;
 			status_t			SetToStyledText(const char* text,

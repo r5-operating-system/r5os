@@ -13,8 +13,21 @@
 #include <Catalog.h>
 
 #include "ConfigView.h"
-#include "convert.h"
 #include "RTF.h"
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <Application.h>
+#include <AutoDeleter.h>
+
+#include <document/Document.h>
+
+#include "DocumentRTF.h"
+#include "DocumentText.h"
+	// R5: every conversion goes through a Document Kit document; the old
+	// convert.cpp is no longer built.
+// SPDX-SnippetEnd
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -32,6 +45,17 @@
 
 #define RTF_OUT_QUALITY RTF_IN_QUALITY
 #define RTF_OUT_CAPABILITY RTF_IN_CAPABILITY
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+// The base format of the Document Kit; the R5 document translators own it,
+// so RTF only offers it as a fair choice.
+#define R5DC_IN_QUALITY 0.5
+#define R5DC_IN_CAPABILITY 0.5
+#define R5DC_OUT_QUALITY 0.5
+#define R5DC_OUT_CAPABILITY 0.6
+// SPDX-SnippetEnd
 
 // The input formats that this translator supports.
 static const translation_format sInputFormats[] = {
@@ -58,7 +82,15 @@ static const translation_format sInputFormats[] = {
 		STXT_IN_CAPABILITY,
 		"text/x-vnd.Be-stxt",
 		"Be styled text file"
-	}
+	},
+	{
+		BDocumentKit::R5_DOCUMENT_FORMAT,
+		B_TRANSLATOR_TEXT,
+		R5DC_IN_QUALITY,
+		R5DC_IN_CAPABILITY,
+		R5_DOCUMENT_MIME_TYPE,
+		"R5 document"
+	}	// R5
 };
 
 // The output formats that this translator supports.
@@ -86,7 +118,15 @@ static const translation_format sOutputFormats[] = {
 		RTF_OUT_CAPABILITY,
 		"text/rtf",
 		"RichTextFormat file"
-	}
+	},
+	{
+		BDocumentKit::R5_DOCUMENT_FORMAT,
+		B_TRANSLATOR_TEXT,
+		R5DC_OUT_QUALITY,
+		R5DC_OUT_CAPABILITY,
+		R5_DOCUMENT_MIME_TYPE,
+		"R5 document"
+	}	// R5
 };
 
 
@@ -150,6 +190,32 @@ RTFTranslator::OutputFormats(int32 *_outCount) const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+// R5 (Quill round 1): every conversion goes through a Document Kit
+// document, so RTF reads \u text, paragraph formats and highlight, and RTF
+// is written with \u instead of raw UTF-8. The base format R5DC is read and
+// written too.
+
+
+static bool
+is_styled_text(BPositionIO* stream)
+{
+	TranslatorStyledTextStreamHeader header;
+	stream->Seek(0, SEEK_SET);
+	ssize_t read = stream->Read(&header, sizeof(header));
+	stream->Seek(0, SEEK_SET);
+	if (read != (ssize_t)sizeof(header))
+		return false;
+	swap_data(B_UINT32_TYPE, &header, sizeof(header), B_SWAP_BENDIAN_TO_HOST);
+	return header.header.magic == B_STYLED_TEXT_FORMAT
+		&& header.header.header_size == (int32)sizeof(header)
+		&& header.header.data_size == 0
+		&& header.version == 100;
+}
+
+
 status_t
 RTFTranslator::Identify(BPositionIO *stream,
 	const translation_format *format, BMessage *ioExtension,
@@ -158,57 +224,48 @@ RTFTranslator::Identify(BPositionIO *stream,
 	if (!outType)
 		outType = B_TRANSLATOR_TEXT;
 	else if (outType != B_TRANSLATOR_TEXT && outType != B_STYLED_TEXT_FORMAT
-		&& outType != RTF_TEXT_FORMAT)
+		&& outType != RTF_TEXT_FORMAT
+		&& outType != BDocumentKit::R5_DOCUMENT_FORMAT)
 		return B_NO_TRANSLATOR;
 
-
 	RTF::Parser parser(*stream);
-	status_t status = parser.Identify();
-
-	if (status == B_OK) {
-		// Source data is RTF. We can translate to RTF (no-op), plaintext, or
-		// styled text.
-
-		// return information about the data in the stream
-		info->type = B_TRANSLATOR_TEXT; //RTF_TEXT_FORMAT;
+	if (parser.Identify() == B_OK) {
+		// Source data is RTF: to plain text, styled text, RTF or R5DC.
+		info->type = RTF_TEXT_FORMAT;
 		info->group = B_TRANSLATOR_TEXT;
 		info->quality = RTF_IN_QUALITY;
 		info->capability = RTF_IN_CAPABILITY;
 		strlcpy(info->name, B_TRANSLATE("RichTextFormat file"),
 			sizeof(info->name));
 		strcpy(info->MIME, "text/rtf");
-	} else {
-		// Not an RTF file. We can only work with it if we are translating to
-		// RTF.
-		if (outType != RTF_TEXT_FORMAT)
-			return B_NO_TRANSLATOR;
+		return B_OK;
+	}
 
-		stream->Seek(0, SEEK_SET);
-		TranslatorStyledTextStreamHeader header;
-		stream->Read(&header, sizeof(header));
-		swap_data(B_UINT32_TYPE, &header, sizeof(header),
-			B_SWAP_BENDIAN_TO_HOST);
-		stream->Seek(0, SEEK_SET);
-		if (header.header.magic == B_STYLED_TEXT_FORMAT
-			&& header.header.header_size == (int32)sizeof(header)
-			&& header.header.data_size == 0
-			&& header.version == 100) {
-			info->type = B_STYLED_TEXT_FORMAT;
-			info->group = B_TRANSLATOR_TEXT;
-			info->quality = STXT_IN_QUALITY;
-			info->capability = STXT_IN_CAPABILITY;
-			strlcpy(info->name, B_TRANSLATE("Be style text file"),
-				sizeof(info->name));
-			strcpy(info->MIME, "text/x-vnd.Be-stxt");
-		} else {
-			info->type = B_TRANSLATOR_TEXT;
-			info->group = B_TRANSLATOR_TEXT;
-			info->quality = TEXT_IN_QUALITY;
-			info->capability = TEXT_IN_CAPABILITY;
-			strlcpy(info->name, B_TRANSLATE("Plain text file"),
-				sizeof(info->name));
-			strcpy(info->MIME, "text/plain");
-		}
+	// Not RTF: only to RTF.
+	if (outType != RTF_TEXT_FORMAT)
+		return B_NO_TRANSLATOR;
+
+	info->group = B_TRANSLATOR_TEXT;
+	if (is_document_stream(*stream)) {
+		info->type = BDocumentKit::R5_DOCUMENT_FORMAT;
+		info->quality = R5DC_IN_QUALITY;
+		info->capability = R5DC_IN_CAPABILITY;
+		strlcpy(info->name, B_TRANSLATE("R5 document"), sizeof(info->name));
+		strcpy(info->MIME, R5_DOCUMENT_MIME_TYPE);
+	} else if (is_styled_text(stream)) {
+		info->type = B_STYLED_TEXT_FORMAT;
+		info->quality = STXT_IN_QUALITY;
+		info->capability = STXT_IN_CAPABILITY;
+		strlcpy(info->name, B_TRANSLATE("Be style text file"),
+			sizeof(info->name));
+		strcpy(info->MIME, "text/x-vnd.Be-stxt");
+	} else {
+		info->type = B_TRANSLATOR_TEXT;
+		info->quality = TEXT_IN_QUALITY;
+		info->capability = TEXT_IN_CAPABILITY;
+		strlcpy(info->name, B_TRANSLATE("Plain text file"),
+			sizeof(info->name));
+		strcpy(info->MIME, "text/plain");
 	}
 	return B_OK;
 }
@@ -219,36 +276,64 @@ RTFTranslator::Translate(BPositionIO *source,
 	const translator_info *inInfo, BMessage *ioExtension,
 	uint32 outType, BPositionIO *target)
 {
-	if (target == NULL || source == NULL)
+	if (target == NULL || source == NULL || inInfo == NULL)
 		return B_BAD_VALUE;
 
 	if (!outType)
 		outType = B_TRANSLATOR_TEXT;
 	if (outType != B_TRANSLATOR_TEXT && outType != B_STYLED_TEXT_FORMAT
-		&& outType != RTF_TEXT_FORMAT)
+		&& outType != RTF_TEXT_FORMAT
+		&& outType != BDocumentKit::R5_DOCUMENT_FORMAT)
 		return B_NO_TRANSLATOR;
 
-	if (strncmp(inInfo->MIME, "text/rtf", 8) == 0) {
-		RTF::Parser parser(*source);
+	// Fonts in styled text need app_server; a command line tool such as
+	// "translate" has no BApplication.
+	BApplication* application = NULL;
+	if (be_app == NULL)
+		application = new BApplication("application/x-vnd.Haiku-RTFTranslator");
+	BPrivate::ObjectDeleter<BApplication> applicationDeleter(application);
 
+	BDocumentKit::page_setup setup;
+	BDocumentKit::default_page_setup(&setup, false);
+	BDocumentKit::character_attributes text;
+	BDocumentKit::default_character_attributes(&text);
+	BDocumentKit::BDocument document(setup, text);
+	status_t status = document.InitCheck();
+	if (status != B_OK)
+		return status;
+
+	source->Seek(0, SEEK_SET);
+	if (strncmp(inInfo->MIME, "text/rtf", 8) == 0
+		|| inInfo->type == RTF_TEXT_FORMAT) {
+		RTF::Parser parser(*source);
 		RTF::Header header;
-		status_t status = parser.Parse(header);
+		status = parser.Parse(header);
+		if (status == B_OK)
+			status = rtf_to_document(header, document);
 		if (status != B_OK)
 			return status;
+		if (outType == RTF_TEXT_FORMAT) {
+			source->Seek(0, SEEK_SET);
+			return copy_stream(*source, *target);
+		}
+		return write_document(document, outType, *target);
+	}
 
-		if (outType == B_TRANSLATOR_TEXT)
-			return convert_to_plain_text(header, *target);
-		else
-			return convert_to_stxt(header, *target);
-
-	} else if (inInfo->type == B_TRANSLATOR_TEXT) {
-		return convert_plain_text_to_rtf(*source, *target);
-	} else if (inInfo->type == B_STYLED_TEXT_FORMAT) {
-		return convert_styled_text_to_rtf(source, target);
-	} else
+	if (outType != RTF_TEXT_FORMAT)
+		return B_NO_TRANSLATOR;
+	if (inInfo->type == BDocumentKit::R5_DOCUMENT_FORMAT)
+		status = document.Unflatten(source);
+	else if (inInfo->type == B_STYLED_TEXT_FORMAT)
+		status = read_styled_text(*source, document);
+	else if (inInfo->type == B_TRANSLATOR_TEXT)
+		status = read_plain_text(*source, document);
+	else
 		return B_BAD_VALUE;
-
+	if (status != B_OK)
+		return status;
+	return document_to_rtf(document, *target);
 }
+// SPDX-SnippetEnd
 
 
 status_t
