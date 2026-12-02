@@ -2435,6 +2435,35 @@ team_app_path(team_id team, BString& path)
 }
 
 
+// True when every one of 64 pixels spread over the top left screen of a
+// 32-bit picture is black (stick 58: a black prompt background).
+static bool
+picture_looks_black(const BBitmap* picture)
+{
+	color_space space = picture->ColorSpace();
+	const uint8* bits = (const uint8*)picture->Bits();
+	BRect main = BScreen().Frame();
+	int32 width = min_c(picture->Bounds().IntegerWidth(),
+		main.IntegerWidth()) + 1;
+	int32 height = min_c(picture->Bounds().IntegerHeight(),
+		main.IntegerHeight()) + 1;
+	if (bits == NULL || width <= 0 || height <= 0
+		|| (space != B_RGB32 && space != B_RGBA32)) {
+		return false;
+	}
+	for (int32 y = 0; y < 8; y++) {
+		for (int32 x = 0; x < 8; x++) {
+			const uint8* pixel = bits
+				+ (int64)(height * (2 * y + 1) / 16) * picture->BytesPerRow()
+				+ (width * (2 * x + 1) / 16) * 4;
+			if ((pixel[0] | pixel[1] | pixel[2]) != 0)
+				return false;
+		}
+	}
+	return true;
+}
+
+
 // A verified publisher: the program is a file of an installed system
 // package (packagefs under /boot/system), not a file copied somewhere.
 // The publisher is the vendor written in that package.
@@ -2627,9 +2656,15 @@ LoginApp::_ShowNextElevation()
 	// The picture of the desktop, before Sign in's own screen is shown.
 	BBitmap* picture = NULL;
 	BScreen screen;
-	if (screen.GetBitmap(&picture, false) != B_OK) {
+	status_t pictureStatus = screen.GetBitmap(&picture, false);
+	if (pictureStatus != B_OK) {
 		delete picture;
 		picture = NULL;
+		syslog(LOG_NOTICE, "Login: administrator prompt: no picture of the "
+			"screen (%s)", strerror(pictureStatus));
+	} else if (picture_looks_black(picture)) {
+		syslog(LOG_NOTICE, "Login: administrator prompt: the picture of the "
+			"screen is black");
 	}
 
 	status_t status = _AppServerActivateDesktop(0);

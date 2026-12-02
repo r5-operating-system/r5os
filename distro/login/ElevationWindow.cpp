@@ -151,8 +151,11 @@ public:
 		// The picture is made here, on the CPU: darker, and with the GPU
 		// also soft (one eighth of the size, stretched back). Without the
 		// GPU only darker, which costs little.
+		// app_server puts the shown main screen at the picture's top left;
+		// only the part this screen covers is used.
 		if (fScreen != NULL) {
-			fPicture = _Prepare(fScreen,
+			fPicture = _Prepare(fScreen, frame.IntegerWidth() + 1,
+				frame.IntegerHeight() + 1,
 				BAppearanceKit::window_effects_active() ? 8 : 1);
 		}
 	}
@@ -171,8 +174,11 @@ public:
 			DrawBitmap(fPicture, fPicture->Bounds(), bounds);
 			return;
 		}
-		if (fScreen != NULL)
-			DrawBitmap(fScreen, fScreen->Bounds(), bounds);
+		if (fScreen != NULL) {
+			BRect part = fScreen->Bounds() & BRect(0, 0, bounds.Width(),
+				bounds.Height());
+			DrawBitmap(fScreen, part, bounds);
+		}
 		else {
 			SetHighColor(0, 0, 0);
 			FillRect(bounds);
@@ -190,17 +196,19 @@ private:
 	// Four bytes a pixel, the three colour bytes treated alike, so the
 	// byte order does not matter. Another colour space: NULL, and Draw()
 	// dims with the app_server instead.
-	static BBitmap* _Prepare(const BBitmap* source, int32 factor)
+	static BBitmap* _Prepare(const BBitmap* source, int32 maxWidth,
+		int32 maxHeight, int32 factor)
 	{
 		color_space space = source->ColorSpace();
 		if (space != B_RGB32 && space != B_RGBA32)
 			return NULL;
-		int32 width = source->Bounds().IntegerWidth() + 1;
-		int32 height = source->Bounds().IntegerHeight() + 1;
+		int32 width = min_c(source->Bounds().IntegerWidth() + 1, maxWidth);
+		int32 height = min_c(source->Bounds().IntegerHeight() + 1,
+			maxHeight);
 		if (width < factor || height < factor)
 			return NULL;
-		BBitmap* result = new(std::nothrow) BBitmap(source->Bounds(), 0,
-			B_RGB32);
+		BBitmap* result = new(std::nothrow) BBitmap(
+			BRect(0, 0, width - 1, height - 1), 0, B_RGB32);
 		if (result == NULL || result->InitCheck() != B_OK) {
 			delete result;
 			return NULL;
