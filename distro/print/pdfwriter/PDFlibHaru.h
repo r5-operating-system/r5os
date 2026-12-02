@@ -10,7 +10,8 @@
  * What PDFlib did and libharu does not, and what is left out on purpose:
  * - patterns: PDF_begin_pattern() returns -1, so PDF Writer paints with the
  *   plain colour;
- * - "underline" and "strikeout" are not drawn;
+ * - the "underline" and "strikeout" parameters are ignored: PDF Writer
+ *   draws both lines itself, where the screen does (PDFText.cpp);
  * - text is UTF-8 with an embedded TrueType font. A font libharu cannot
  *   embed (Type 1, OpenType CFF) is drawn as glyph outlines. Helvetica is
  *   only used when no font is installed, and then only Latin-1;

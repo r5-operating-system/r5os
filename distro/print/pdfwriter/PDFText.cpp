@@ -480,6 +480,42 @@ PDFWriter::DrawString(char *string, float escapementNoSpace,
 		// next character
 		c += s; u += 2;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	// Underline and strikeout, where the screen draws them
+	// (distro/app_server/skia/SkiaText.cpp, _DrawTextLines(), from
+	// AGGTextRenderer): size / 12 wide, the underline 2.5 under the
+	// baseline, the strikeout a quarter of ascent plus descent above it.
+	// From the pen at the start to the pen at the end of the string.
+	const uint16 face = fState->beFont.Face();
+	if (MakesPDF() && !IsClipping()
+		&& (face & (B_UNDERSCORE_FACE | B_STRIKEOUT_FACE)) != 0
+		&& unicode.Length() > 0) {
+		font_height lineHeight;
+		font.GetHeight(&lineHeight);
+		// Down from the baseline, in view coordinates, turned with the text.
+		const double downX = -sin1;
+		const double downY = cos1;
+		PDF_setlinewidth(fPdf, scale(fState->beFont.Size() / 12.0f));
+		PDF_setlinecap(fPdf, 0);
+		if ((face & B_UNDERSCORE_FACE) != 0) {
+			const double d = 2.5;
+			PDF_moveto(fPdf, tx(start.x + downX * d), ty(start.y + downY * d));
+			PDF_lineto(fPdf, tx(fState->penX + downX * d),
+				ty(fState->penY + downY * d));
+			PDF_stroke(fPdf);
+		}
+		if ((face & B_STRIKEOUT_FACE) != 0) {
+			const double d = -(lineHeight.ascent + lineHeight.descent) / 4.0
+				+ 0.5;
+			PDF_moveto(fPdf, tx(start.x + downX * d), ty(start.y + downY * d));
+			PDF_lineto(fPdf, tx(fState->penX + downX * d),
+				ty(fState->penY + downY * d));
+			PDF_stroke(fPdf);
+		}
+	}
+	// SPDX-SnippetEnd
 	EndTransparency();
 
 	// text line processing (for non rotated text only!)
