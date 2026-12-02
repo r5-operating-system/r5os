@@ -37,6 +37,14 @@
 #include <unistd.h>
 // SPDX-SnippetEnd
 #include "Desktop.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include "DrawingEngine.h"
+#include "HWInterface.h"
+#include "RenderingBuffer.h"
+#include "ServerBitmap.h"
+// SPDX-SnippetEnd
 #include "GlobalFontManager.h"
 #include "InputManager.h"
 #include "ScreenManager.h"
@@ -368,22 +376,96 @@ AppServer::_CreateDesktop(uid_t userID, const char* targetScreen,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+// True when every one of 64 pixels spread over a 32-bit bitmap is black.
+static bool
+r5_bitmap_looks_black(const ServerBitmap* bitmap, int32 width, int32 height)
+{
+	color_space space = bitmap->ColorSpace();
+	const uint8* bits = bitmap->Bits();
+	if (bits == NULL || width <= 0 || height <= 0
+		|| (space != B_RGB32 && space != B_RGBA32)) {
+		return false;
+	}
+	for (int32 y = 0; y < 8; y++) {
+		for (int32 x = 0; x < 8; x++) {
+			const uint8* pixel = bits
+				+ (int64)(height * (2 * y + 1) / 16) * bitmap->BytesPerRow()
+				+ (width * (2 * x + 1) / 16) * 4;
+			if ((pixel[0] | pixel[1] | pixel[2]) != 0)
+				return false;
+		}
+	}
+	return true;
+}
+
+
 /*static*/ bool
 AppServer::R5ReadShownScreen(ServerBitmap* bitmap, bool drawCursor,
 	BRect bounds)
 {
+	(void)bounds;
 	AppServer* server = sR5AppServer;
 	if (server == NULL || bitmap == NULL)
 		return false;
 
 	// Under the desktop lock: no switch and no desktop removed meanwhile.
 	BAutolock locker(server->fDesktopLock);
+	Desktop* shown = NULL;
 	for (int32 i = 0; i < server->fDesktops.CountItems(); i++) {
 		Desktop* desktop = server->fDesktops.ItemAt(i);
-		if (desktop->TargetScreen() == NULL && desktop->IsShown())
-			return r5_read_desktop_screen(desktop, bitmap, drawCursor, bounds);
+		if (desktop->TargetScreen() == NULL && desktop->IsShown()) {
+			shown = desktop;
+			break;
+		}
 	}
-	return false;
+	if (shown == NULL)
+		return false;
+
+	// Stick 58 (2 Dec 2026): Sign in's own screen frame is its hidden
+	// desktop's, which after a change of the screen layout is not the
+	// shown desktop's main screen. The picture is always the shown main
+	// screen, at the bitmap's top left (client coordinates: the main
+	// screen is at (0, 0)).
+	BRect mainFrame;
+	BRect firstFrame;
+	{
+		AutoReadLocker _(shown->ScreenLocker());
+		mainFrame = shown->VirtualScreen().R5MainFrame();
+		firstFrame = shown->VirtualScreen().ScreenFrameAt(0);
+	}
+	int32 width = min_c(bitmap->Width(), mainFrame.IntegerWidth() + 1);
+	int32 height = min_c(bitmap->Height(), mainFrame.IntegerHeight() + 1);
+	if (!mainFrame.IsValid() || width <= 0 || height <= 0)
+		return false;
+	BRect area(0, 0, width - 1, height - 1);
+	if (!r5_read_desktop_screen(shown, bitmap, drawCursor, area))
+		return false;
+	if (!r5_bitmap_looks_black(bitmap, width, height) || mainFrame != firstFrame)
+		return true;
+
+	// The desktop in memory reads black; the main screen is the first
+	// screen here, so read what it shows (its front buffer) instead.
+	bool success = false;
+	::HWInterface* interface = shown->HWInterface();
+	if (interface != NULL
+		&& shown->GetDrawingEngine()->LockExclusiveAccess()) {
+		RenderingBuffer* front = interface->FrontBuffer();
+		if (front != NULL && front->Bits() != NULL) {
+			int32 frontWidth = min_c(width, (int32)front->Width());
+			int32 frontHeight = min_c(height, (int32)front->Height());
+			success = frontWidth > 0 && frontHeight > 0
+				&& bitmap->ImportBits(front->Bits(), front->BitsLength(),
+					front->BytesPerRow(), front->ColorSpace(), B_ORIGIN,
+					B_ORIGIN, frontWidth, frontHeight) == B_OK;
+		}
+		shown->GetDrawingEngine()->UnlockExclusiveAccess();
+	}
+	syslog(LOG_INFO, "app_server: administrator prompt picture: the desktop"
+		" in memory is black, the screen itself %s
+",
+		success ? (r5_bitmap_looks_black(bitmap, width, height)
+			? "is black too" : "was read") : "could not be read");
+	return true;
 }
 
 

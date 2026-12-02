@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-02 - Administrator prompt: the desktop behind it after a change of screen layout (stick 58)
+
+- **Problem:** on stick 58 (RADV compositor, HDMI screen left of the panel) the first prompts showed the dimmed, blurred desktop; from the prompt of 13:57:35 on, every prompt had a plain black background. The syslog shows the change at the first prompt after the user desktop was shown again with the new layout (main screen at 1920,0, client origin 1920,0, desktop 3840x1112, from 13:51:55), and every later switch of that desktop deactivating in 0 ms instead of 5 to 12 ms.
+- **Cause, as far as the code shows:** the read took its area from Sign in's own `BScreen` frame, the frame of Sign in's hidden desktop, not of the shown main screen; after a layout change those differ. Read from the shared back buffer (`AccelerantHWInterface`, the whole desktop in memory) only. A back buffer that does not hold the shown picture (the compositor state after the switch) is not ruled out: the logs cannot tell a failed read from a black one.
+- **What changed:** `AppServer::R5ReadShownScreen()` always reads the shown desktop's main screen (`VirtualScreen::R5MainFrame()`) into the top left of the picture, whatever frame Sign in asked for. When that reads black and the main screen is the first screen, it reads the screen's own front buffer instead, with one syslog line ("the desktop in memory is black, the screen itself was read / is black too / could not be read"). Login uses only the part of the picture its screen covers, and logs one line when there is no picture or it is black.
+- **Limits:** a main screen that is not the first screen has no front-buffer fallback. Not built, not run: compile check is the stick build; the cause needs a stick with the same layout (HDMI left, Display page, several prompts) to confirm.
+- **Tested:** nothing yet (lead's instruction: no build or QEMU until asked).
+
 ## 2026-12-02 - R5Book: Security architecture page
 
 - **Problem:** The security model (administrator at uid 1001, locked root, `sudo_server`, admin-only packages, shared uid 0 UI services, desktops per account) was spread over `docs/MULTIUSER.md`, `docs/LIBR5.md`, `admin-kit.html` and `accounts.html`, with no one picture for developers.
