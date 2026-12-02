@@ -38,7 +38,7 @@
 				<li><a href="#accounts">2. Accounts</a> &mdash; root, the administrator, standard accounts, the guest.</li>
 				<li><a href="#services">3. System services</a> &mdash; What runs as uid 0, and which services follow the screen.</li>
 				<li><a href="#admin-kit">4. Admin Kit</a> &mdash; How a request reaches a uid 0 service.</li>
-				<li><a href="#asking">5. Asking for permission</a> &mdash; The Settings lock, <code class="inline">sudo</code>, and the elevation prompt.</li>
+				<li><a href="#asking">5. Asking for permission</a> &mdash; The administrator prompt, the Settings lock, and <code class="inline">sudo</code>.</li>
 				<li><a href="#desktops">6. Desktops and sessions</a> &mdash; Why your window never shows on someone else's screen.</li>
 				<li><a href="#developers">7. For developers</a> &mdash; Which call to use for which job.</li>
 				<li><a href="#limits">Limits</a> &mdash; What is not protected yet.</li>
@@ -98,8 +98,8 @@
 						<text x="300" y="188" text-anchor="middle">Settings lock</text>
 						<rect class="chip" x="360" y="171" width="127" height="26" rx="13"/>
 						<text x="424" y="188" text-anchor="middle">sudo in Terminal</text>
-						<rect class="soon" x="494" y="171" width="187" height="26" rx="13"/>
-						<text x="588" y="188" text-anchor="middle">Elevation prompt · Coming</text>
+						<rect class="chip" x="494" y="171" width="187" height="26" rx="13"/>
+						<text x="588" y="188" text-anchor="middle">Administrator prompt</text>
 						<circle class="warn" cx="878" cy="184" r="9"/>
 						<text class="n" x="878" y="189" text-anchor="middle" style="font-size:12px">!</text>
 					</a>
@@ -283,7 +283,7 @@
 					<text class="m" x="605" y="289" text-anchor="middle">5  get_port_message_info_etc()</text>
 					<rect class="card" x="645" y="308" width="240" height="44" rx="8"/>
 					<text class="m" x="765" y="326" text-anchor="middle">6  handler(request, sender)</text>
-					<text class="s" x="765" y="343" text-anchor="middle">uid 0? group admin? a grant?</text>
+					<text class="s" x="765" y="343" text-anchor="middle">uid 0? a Yes from the prompt?</text>
 					<path class="line" d="M760 374H142" marker-end="url(#ah)"/>
 					<text x="450" y="367" text-anchor="middle">7  reply with a status</text>
 
@@ -297,7 +297,8 @@
 			<h3>Who may do what</h3>
 			<table class="spec">
 				<tr><th>Check</th><th>True for</th><th>Used by</th></tr>
-				<tr><td><code>r5_admin_sender_allowed()</code></td><td>uid 0, a member of group <code>admin</code>, or a team with Login's grant (an unlock, 5 minutes)</td><td>Login, <code>package_daemon</code>, <code>bluetooth_server</code>, the power service, <code>sudo_server</code>'s install step</td></tr>
+				<tr><td><code>r5_admin_sender_elevated()</code></td><td>uid 0, or a team that got a Yes from the <a href="#asking">administrator prompt</a>, until that program quits</td><td><code>package_daemon</code> (system packages), <code>bluetooth_server</code>, the power service, <code>print_server</code>, <code>sudo_server</code>'s install step</td></tr>
+				<tr><td><code>r5_admin_sender_allowed()</code></td><td>uid 0, a member of group <code>admin</code>, or a team with a Yes</td><td>Login (switching user while others are signed in); a service that only needs "is this an administrator"</td></tr>
 				<tr><td><code>sudo_server</code>'s own check</td><td>uid 0, or group <code>admin</code> and not the guest, with that person's own password</td><td><code>sudo</code></td></tr>
 				<tr><td><code>sender.uid == 0</code></td><td>System services only</td><td>bluetooth_audio's requests to <code>bluetooth_server</code></td></tr>
 				<tr><td>Same uid as the session</td><td>The person whose session it is</td><td>Lock, switch user and log out at Login</td></tr>
@@ -312,16 +313,43 @@
 
 		<section class="entry" id="asking">
 			<div class="entry-header"><h2 class="plain">5. Asking for permission</h2><span class="kind">the person says yes</span></div>
-			<p>There are two ways today, and a third is being built.</p>
+			<p>Being an administrator is not enough on its own. A program of an administrator still asks before it
+			changes the computer, and the person answers on a screen the program cannot touch.</p>
+
+			<h3>The administrator prompt</h3>
+			<p>A program asks with <a href="admin-kit.html">BAdminKit::BAdminRequest</a>. Login, the Sign in
+			program, shows the question on its own uid 0 desktop, over a dimmed and blurred picture of the
+			person's screen. The program that asks never sees that window, and no program on the person's
+			desktop can cover it or answer it: Login only counts real mouse and keyboard input, and refuses
+			scripting messages.</p>
+			<figure class="stage">
+				<div class="shots">
+					<div><img src="img/elevation-admin.png" style="width:400px" alt="The administrator prompt for Settings: Yes or No, verified publisher" /><div class="cap">From an installed package: Yes is the default</div></div>
+					<div><img src="img/elevation-unknown.png" style="width:400px" alt="The administrator prompt for a copy of Settings in the home folder: orange band, publisher unknown, No is the default" /><div class="cap">A copy in the home folder: unknown publisher, No is the default</div></div>
+				</div>
+				<figcaption><span>R5 in QEMU, 2 Dec 2026</span><span class="badge-shot">Screenshot</span></figcaption>
+			</figure>
+			<ul class="plain">
+				<li><strong>Who answers.</strong> An administrator answers Yes or No. A standard account picks an
+				administrator and types that password. The guest and a locked screen get no prompt.</li>
+				<li><strong>Which program asks.</strong> Its name and icon come from the team the kernel names. A
+				program from an installed package shows "Verified publisher" and its package; anything else shows
+				"Publisher: Unknown" and where the file came from.</li>
+				<li><strong>How long.</strong> A Yes lasts until that program quits. Locking the screen, switching
+				user and logging out end every Yes. No answer in 2 minutes counts as No.</li>
+				<li><strong>Where.</strong> The Settings lock, the Installer, and installing system packages from
+				HaikuDepot or SoftwareUpdater use it. <code class="inline">pkgman</code> in Terminal uses
+				<code class="inline">sudo</code>.</li>
+			</ul>
 
 			<h3>The Settings lock</h3>
 			<p>A Settings page that changes the machine is gray until the lock is open
 			(<a href="appearance-settings.html#BAdminLockBar">BAdminLockBar</a>,
-			<a href="settings-modules.html#admin">The lock</a>). A standard account types the name and password
-			of an administrator. Login checks that the account is in group <code class="inline">admin</code>,
-			not disabled, and that the password matches, and then gives a grant to the team that asked: that
-			program, for 5 minutes. Closing the lock ends that program's grant; locking the screen, switching
-			user and logging out end every grant. An administrator starts unlocked.</p>
+			<a href="settings-modules.html#admin">The lock</a>). Opening it shows the administrator prompt; a Yes
+			is that Settings program's, until it quits or the lock is closed again. An administrator starts
+			locked too. While a Yes is open, the machine settings folders (network, printers, swap, the package
+			repository list and cache) are writable for that person; without one they are not, not even for
+			group <code class="inline">admin</code>.</p>
 
 			<h3><code>sudo</code> in Terminal</h3>
 			<p><code class="inline">/boot/system/bin/sudo</code> is an ordinary program, never setuid. It asks
@@ -372,56 +400,6 @@
 			<p>A standard account and the guest get "Only an administrator can do this." The commands are in the
 			<a href="admin-kit.html#sudo">Admin Kit</a>.</p>
 
-			<h3>The elevation prompt <span class="badge-coming">Coming</span></h3>
-			<div class="coming">
-				<p><strong>Being built, not in R5 yet.</strong> This is the agreed design. Nothing here is a call
-				you can use today; this section changes when it ships.</p>
-				<ul class="plain">
-					<li><strong>Owned by the system.</strong> Login shows the question on its own uid 0 desktop,
-					over a dimmed still picture of the person's screen. The program that asks never sees the
-					window or the password, and no program on the person's desktop can cover it.</li>
-					<li><strong>Yes or No for an administrator.</strong> A standard account picks an administrator
-					and types that password.</li>
-					<li><strong>Which program asks.</strong> Its name and icon come from the team the kernel names.
-					A program from an installed package shows its package; any other program gets "Publisher:
-					Unknown", and No is the default button.</li>
-					<li><strong>How long.</strong> A Yes counts until that program stops. No answer in 2 minutes
-					counts as No.</li>
-					<li><strong>Where.</strong> The Settings lock opens it, and so will installing from the package
-					programs. <code class="inline">sudo</code> keeps its text password.</li>
-				</ul>
-			</div>
-			<figure class="stage">
-				<svg class="diagram" viewBox="0 0 900 250" role="img" aria-label="Design of the elevation prompt: Yes or No for an administrator, a password for a standard account">
-					<rect class="hidden" x="1" y="1" width="898" height="248" rx="12"/>
-					<text class="s" x="20" y="24">Login's own desktop (uid 0), over a dimmed picture of your screen</text>
-					<rect class="card" x="90" y="40" width="330" height="190" rx="10"/>
-					<text class="t" x="110" y="66">Administrator</text>
-					<text x="110" y="90">Do you want to allow this app to make</text>
-					<text x="110" y="106">changes to your computer?</text>
-					<rect class="chip" x="110" y="120" width="290" height="42" rx="8"/>
-					<text class="t" x="124" y="139" style="font-size:12.5px">The program</text>
-					<text class="s" x="124" y="154">Verified publisher: its package</text>
-					<rect class="k3" x="110" y="182" width="140" height="30" rx="8"/>
-					<text class="n" x="180" y="202" text-anchor="middle">Yes</text>
-					<rect class="chip" x="260" y="182" width="140" height="30" rx="8"/>
-					<text class="t" x="330" y="202" text-anchor="middle" style="font-size:13px">No</text>
-
-					<rect class="card" x="480" y="40" width="330" height="190" rx="10"/>
-					<text class="t" x="500" y="66">Standard account</text>
-					<text x="500" y="90">To continue, enter an administrator</text>
-					<text x="500" y="106">password.</text>
-					<rect class="chip" x="500" y="120" width="290" height="26" rx="8"/>
-					<text class="s" x="514" y="137">Administrator: user</text>
-					<rect class="chip" x="500" y="150" width="290" height="26" rx="8"/>
-					<text class="s" x="514" y="167">Password</text>
-					<rect class="k3" x="500" y="186" width="140" height="30" rx="8"/>
-					<text class="n" x="570" y="206" text-anchor="middle">Yes</text>
-					<rect class="chip" x="650" y="186" width="140" height="30" rx="8"/>
-					<text class="t" x="720" y="206" text-anchor="middle" style="font-size:13px">No</text>
-				</svg>
-				<figcaption><span>The two questions of the elevation prompt, as agreed</span><span class="badge-coming">Coming &middot; design</span></figcaption>
-			</figure>
 		</section>
 
 		<section class="entry" id="desktops">
@@ -486,8 +464,8 @@
 			</figure>
 			<ul class="plain">
 				<li><strong>Lock and switch user.</strong> Login switches to its own desktop 0 and shows the lock
-				screen or Sign in there. The person's desktop is hidden and gets no input. Every Settings grant
-				ends.</li>
+				screen or Sign in there. The person's desktop is hidden and gets no input. Every Yes from the
+				administrator prompt ends.</li>
 				<li><strong>Log out.</strong> Login asks that person's programs to quit, stops every team of that
 				uid, and destroys only that desktop.</li>
 				<li><strong>Crash dialogs.</strong> <code class="inline">debug_server</code> follows the shown
@@ -509,8 +487,9 @@
 				<tr><td>Hide something from the guest</td><td><code>r5_admin_is_system_guest(getuid())</code></td><td>Comparing the name with "guest"</td></tr>
 				<tr><td>Keep a password or a token</td><td><code>BKeyStore</code></td><td>A file in the home folder</td></tr>
 				<tr><td>Hash or encrypt something yourself</td><td><a href="security-kit.html">Security Kit</a></td><td>Your own crypto</td></tr>
+				<tr><td>Ask the person before a machine change</td><td><a href="admin-kit.html">BAdminKit::BAdminRequest</a>, <code>Go()</code> from a thread of its own</td><td>Your own password window</td></tr>
 				<tr><td>Offer a machine setting in a Settings page</td><td><a href="settings-modules.html#admin">The lock</a>, <a href="appearance-settings.html#BAdminLockBar">BAdminLockBar</a></td><td>Writing the system file from your page</td></tr>
-				<tr><td>Write a service that changes the machine</td><td><code>r5_admin_port_start()</code> and <code>r5_admin_sender_allowed()</code></td><td><code>ReturnAddress()</code>, <code>IsSourceRemote()</code></td></tr>
+				<tr><td>Write a service that changes the machine</td><td><code>r5_admin_port_start()</code> and <code>r5_admin_sender_elevated()</code></td><td><code>ReturnAddress()</code>, <code>IsSourceRemote()</code></td></tr>
 				<tr><td>Send a request to such a service</td><td><code>r5_admin_send()</code></td><td><code>BMessenger::SendMessage()</code></td></tr>
 				<tr><td>Install packages</td><td><code>libpackage</code> (<code>BDaemonClient</code>); the daemon checks the sender</td><td>Writing into <code>/boot/system/packages</code></td></tr>
 				<tr><td>Run a command as uid 0 by hand</td><td><code>sudo</code> in Terminal</td><td>A setuid program</td></tr>
@@ -523,7 +502,7 @@ admin_request(BMessage* request, <span class="k">const</span> r5_admin_sender&am
 	BMessage* reply, <span class="k">void</span>* cookie)
 {
 	<span class="c">// sender comes from the kernel: uid, gid and team of the writer</span>
-	status_t status = r5_admin_sender_allowed(sender)
+	status_t status = r5_admin_sender_elevated(sender)
 		? ((MyService*)cookie)-&gt;Apply(request) : B_NOT_ALLOWED;
 	reply-&gt;AddInt32(<span class="s">"status"</span>, status);
 }
@@ -537,7 +516,7 @@ status_t status = r5_admin_send(BMessenger(kMyServiceSignature), &amp;request, &
 <span class="k">if</span> (status == B_OK)
 	status = reply.GetInt32(<span class="s">"status"</span>, B_ERROR);
 <span class="k">if</span> (status == B_NOT_ALLOWED)
-	<span class="c">// tell the person an administrator is needed; do not retry as root</span></pre>
+	<span class="c">// ask first: BAdminKit::BAdminRequest, then send again</span></pre>
 
 			<div class="use-grid">
 				<div class="use-box yes"><h4>Do</h4><p>Run as the person, ask a service for machine changes, and
@@ -557,16 +536,17 @@ status_t status = r5_admin_send(BMessenger(kMyServiceSignature), &amp;request, &
 				<li><strong>No way back in for a forgotten administrator password.</strong> If the only
 				administrator forgets it, nothing in R5 resets it yet
 				(<a href="https://github.com/r5-operating-system/r5os/issues/4778">#4778</a>).</li>
-				<li><strong>Being an administrator is enough.</strong> <code class="inline">r5_admin_sender_allowed()</code>
-				is true for every program of a member of group <code class="inline">admin</code>, so any program an
-				administrator runs can make machine changes through an admin port without a question. Some machine
-				settings files (network, printers, swap, the package repository list and cache) are writable by
-				group <code class="inline">admin</code>. The elevation prompt is meant to close this.</li>
-				<li><strong>The Settings lock asks inside the program.</strong> Today the administrator password is
-				typed in a window of the program that asks, and that program sends it to Login. A program could
-				draw the same window. The elevation prompt moves the question to Login's own desktop.</li>
-				<li><strong>A grant is per team, for 5 minutes.</strong> While a grant is open, the files above are
-				also writable for the granted account.</li>
+				<li><strong>A Yes covers more than one program's files.</strong> While a Yes is open, any program
+				of that person can write the machine settings folders, not only the program that asked.</li>
+				<li><strong>Scripts show their interpreter.</strong> A program started by a system interpreter
+				(<code class="inline">bash</code>, <code class="inline">python</code>, <code class="inline">hey</code>)
+				shows as that verified interpreter, not as the script.</li>
+				<li><strong>Group admin still counts for some checks.</strong> <code class="inline">r5_admin_sender_allowed()</code>
+				is still true for every program of an administrator. Machine changes go through
+				<code class="inline">r5_admin_sender_elevated()</code>; a service that uses the older check does not ask.</li>
+				<li><strong>The standard-account prompt is not yet tested.</strong> The administrator Yes or No was
+				tested in QEMU; picking an administrator and typing that password, Safe mode, the Installer and the
+				package programs were not.</li>
 				<li><strong>Not yet verified end to end.</strong> The checks that keep one person's programs out of
 				another person's desktop and key store, muting a hidden person's sound, and holding their
 				notifications are implemented and described in <code class="inline">docs/MULTIUSER.md</code>, but

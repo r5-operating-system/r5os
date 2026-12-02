@@ -503,6 +503,67 @@ ServerApp::Workspaces() const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+// AS_READ_BITMAP for one desktop; moved here from ServerApp::_DispatchMessage
+// so Sign in can read the shown desktop (AppServer::R5ReadShownScreen()).
+// The area is in client coordinates (main screen at (0, 0)).
+bool
+r5_read_desktop_screen(Desktop* desktop, ServerBitmap* bitmap,
+	bool drawCursor, BRect bounds)
+{
+	bounds = desktop->VirtualScreen().R5FromClient(bounds);
+
+	bool success = false;
+	// More than one screen (docs/DISPLAY-CORE.md): the front buffer is the
+	// first screen's only, at its own place; the back buffer is the whole
+	// desktop in desktop coordinates. Only the parts on a screen are read;
+	// a gap between screens stays black. The pointer is not drawn in
+	// (Screenshot draws its own).
+	::HWInterface* r5Interface = desktop->HWInterface();
+	if (r5Interface != NULL && r5Interface->R5CountOutputs() > 0) {
+		BRegion r5Screens;
+		{
+			AutoReadLocker _(desktop->ScreenLocker());
+			desktop->VirtualScreen().GetScreenRegion(r5Screens);
+		}
+		BRegion r5Bounds(bounds);
+		r5Screens.IntersectWith(&r5Bounds);
+		if (desktop->GetDrawingEngine()->LockExclusiveAccess()) {
+			RenderingBuffer* back = r5Interface->BackBuffer();
+			if (back != NULL && bitmap->Bits() != NULL) {
+				memset(bitmap->Bits(), 0, bitmap->BitsLength());
+				success = true;
+				for (int32 i = 0; i < r5Screens.CountRects(); i++) {
+					BRect part = r5Screens.RectAt(i)
+						& BRect(0, 0, back->Width() - 1, back->Height() - 1);
+					if (!part.IsValid())
+						continue;
+					success = bitmap->ImportBits(back->Bits(),
+						back->BitsLength(), back->BytesPerRow(),
+						back->ColorSpace(), part.LeftTop(),
+						BPoint(part.left - bounds.left,
+							part.top - bounds.top),
+						part.IntegerWidth() + 1,
+						part.IntegerHeight() + 1) == B_OK && success;
+				}
+			}
+			desktop->GetDrawingEngine()->UnlockExclusiveAccess();
+		}
+		return success;
+	}
+
+	if (desktop->GetDrawingEngine()->LockExclusiveAccess()) {
+		success = desktop->GetDrawingEngine()->ReadBitmap(bitmap, drawCursor,
+			bounds) == B_OK;
+		desktop->GetDrawingEngine()->UnlockExclusiveAccess();
+	}
+	return success;
+}
+// SPDX-SnippetEnd
+
+
 /*!	\brief Acquires a reference of the desired bitmap, if available.
 	\param token ID token of the bitmap to find
 	\return The bitmap having that ID or NULL if not found
@@ -3725,65 +3786,24 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 
 			BRect bounds;
 			link.Read<BRect>(&bounds);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-			// The area is in client coordinates (main screen at (0, 0)).
-			bounds = fDesktop->VirtualScreen().R5FromClient(bounds);
-// SPDX-SnippetEnd
-
 			bool success = false;
 
 			BReference<ServerBitmap> bitmap(GetBitmap(token), true);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-			// More than one screen (docs/DISPLAY-CORE.md): the front buffer
-			// is the first screen's only, at its own place; the back buffer
-			// is the whole desktop in desktop coordinates. Only the parts on
-			// a screen are read; a gap between screens stays black. The
-			// pointer is not drawn in (Screenshot draws its own).
-			::HWInterface* r5Interface = fDesktop->HWInterface();
-			if (bitmap != NULL && r5Interface != NULL
-				&& r5Interface->R5CountOutputs() > 0) {
-				BRegion r5Screens;
-				{
-					AutoReadLocker _(fDesktop->ScreenLocker());
-					fDesktop->VirtualScreen().GetScreenRegion(r5Screens);
-				}
-				BRegion r5Bounds(bounds);
-				r5Screens.IntersectWith(&r5Bounds);
-				if (fDesktop->GetDrawingEngine()->LockExclusiveAccess()) {
-					RenderingBuffer* back = r5Interface->BackBuffer();
-					if (back != NULL && bitmap->Bits() != NULL) {
-						memset(bitmap->Bits(), 0, bitmap->BitsLength());
-						success = true;
-						for (int32 i = 0; i < r5Screens.CountRects(); i++) {
-							BRect part = r5Screens.RectAt(i)
-								& BRect(0, 0, back->Width() - 1,
-									back->Height() - 1);
-							if (!part.IsValid())
-								continue;
-							success = bitmap->ImportBits(back->Bits(),
-								back->BitsLength(), back->BytesPerRow(),
-								back->ColorSpace(), part.LeftTop(),
-								BPoint(part.left - bounds.left,
-									part.top - bounds.top),
-								part.IntegerWidth() + 1,
-								part.IntegerHeight() + 1) == B_OK && success;
-						}
-					}
-					fDesktop->GetDrawingEngine()->UnlockExclusiveAccess();
-				}
-			} else
-// SPDX-SnippetEnd
-			if (bitmap != NULL) {
-				if (fDesktop->GetDrawingEngine()->LockExclusiveAccess()) {
-					success = fDesktop->GetDrawingEngine()->ReadBitmap(bitmap,
-						drawCursor, bounds) == B_OK;
-					fDesktop->GetDrawingEngine()->UnlockExclusiveAccess();
-				}
+			// Sign in's own desktop is hidden while a person's desktop is
+			// shown; for the administrator prompt it reads the shown one
+			// (only programs of uid 0 are on that desktop).
+			if (bitmap != NULL && fDesktop->UserID() == 0
+				&& !fDesktop->IsShown()) {
+				success = AppServer::R5ReadShownScreen(bitmap, drawCursor,
+					bounds);
+			} else if (bitmap != NULL) {
+				success = r5_read_desktop_screen(fDesktop, bitmap, drawCursor,
+					bounds);
 			}
+// SPDX-SnippetEnd
 
 			if (success)
 				fLink.StartMessage(B_OK);

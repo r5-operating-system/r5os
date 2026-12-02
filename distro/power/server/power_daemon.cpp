@@ -242,7 +242,8 @@ PowerManagementDaemon::_AdminRequest(BMessage* request,
 	status_t status;
 	if (request->what != kMsgPowerSetSettings)
 		status = B_BAD_VALUE;
-	else if (!r5_admin_sender_allowed(sender)) {
+	// The administrator prompt (2 Dec 2026): uid 0 or a Yes.
+	else if (!r5_admin_sender_elevated(sender)) {
 		syslog(LOG_NOTICE, "power_daemon: settings change by uid %d "
 			"refused\n", (int)sender.uid);
 		status = B_PERMISSION_DENIED;

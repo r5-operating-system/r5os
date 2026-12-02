@@ -98,12 +98,14 @@
 		<section class="entry" id="admin">
 			<div class="entry-header"><h2 class="plain">Changes that need an administrator</h2></div>
 			<p>Some changes are for the whole computer: the screen mode, the network, the clock, accounts. Do not run your
-			program as root for them. In R5's own windows such a page is gray until the person opens the lock with
-			an administrator password. Accounts are then changed by a small checked helper, not by the window running as root.
-			One unlock covers every such page, and the grant ends at the lock screen and at log out.</p>
-			<div class="note"><strong>No public call yet.</strong> The lock and the helper are used by Settings,
-			including Users and Accounts. A public call for other programs is not part of LibR5 yet. Until then, keep
-			system-wide changes in those windows.</div>
+			program as root for them. In R5's own windows such a page is gray until the person opens the lock. The lock
+			asks Sign in, which shows the question on its own screen: an administrator answers Yes or No, a standard
+			account picks an administrator and types that password. Accounts are then changed by a small checked helper,
+			not by the window running as root. A Yes covers every such page until the program quits, and ends at the
+			lock screen, a switch of user and log out.</p>
+			<div class="note"><strong>Your own program</strong> asks the same question with
+			<a href="admin-kit.html#BAdminRequest">BAdminKit::BAdminRequest</a> and sends the change to the
+			service that makes it with <code class="inline">r5_admin_send()</code>.</div>
 		</section>
 
 		<section class="entry" id="session">

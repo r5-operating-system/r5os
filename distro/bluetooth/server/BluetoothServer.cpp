@@ -1023,44 +1023,19 @@ BluetoothServer::R5AdminRequest(BMessage* message, BMessage& reply,
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 // Whether the sender of a radio switch request may change a machine
-// setting: uid 0, a member of group "admin", or a team that Login gave a
-// grant (the administrator lock opened by a standard account). The same
-// rule as sender_may_change() in distro/users/AccountAdmin.cpp; Login keeps
-// its grants in /boot/system/settings/r5-machine-unlock, readable by all.
+// setting: uid 0, or a team the person at the screen said Yes for
+// (the administrator prompt, 2 Dec 2026). The same rule as every service
+// that changes the machine: r5_admin_sender_elevated() in libr5admin.so.
 static bool
 radio_sender_allowed(const r5_admin_sender& sender)
 {
-	// The kernel named this sender (admin port): uid, team and the grant
-	// are its own, not a reply address it chose.
-	team_id team = sender.team;
-	if (sender.uid == 0)
-		return true;
-
-	struct passwd* account = getpwuid(sender.uid);
-	struct group* admin = getgrnam("admin");
-	if (account != NULL && account->pw_name != NULL && admin != NULL
-		&& admin->gr_mem != NULL) {
-		for (int32 i = 0; admin->gr_mem[i] != NULL; i++) {
-			if (strcmp(admin->gr_mem[i], account->pw_name) == 0)
-				return true;
-		}
-	}
-
-	FILE* grants = fopen("/boot/system/settings/r5-machine-unlock", "r");
-	if (grants == NULL)
-		return false;
-	bool granted = false;
-	long grantTeam;
-	long long until;
-	time_t now = time(NULL);
-	while (!granted
-		&& fscanf(grants, " team %ld until %lld", &grantTeam, &until) == 2) {
-		granted = grantTeam == (long)team && until > (long long)now;
-	}
-	fclose(grants);
-	return granted;
+	return r5_admin_sender_elevated(sender);
 }
+// SPDX-SnippetEnd
 
 
 // The server's own settings: the radio switch and the pairing keys. It runs

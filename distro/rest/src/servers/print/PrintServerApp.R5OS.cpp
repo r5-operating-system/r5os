@@ -400,7 +400,8 @@ status_t
 PrintServerApp::_R5HandleAdmin(BMessage* request,
 	const r5_admin_sender& sender, BMessage* reply)
 {
-	bool admin = r5_admin_sender_allowed(sender);
+	// The administrator prompt (2 Dec 2026): uid 0 or a Yes.
+	bool admin = r5_admin_sender_elevated(sender);
 
 	switch (request->what) {
 		case R5_PSRV_LIST_USB:

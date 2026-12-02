@@ -24,6 +24,9 @@
 // SPDX-License-Identifier: MIT
 #include <R5Admin.h>
 
+#include <Application.h>
+#include <unistd.h>
+
 
 static const uint32 kMsgR5CreateTransaction = 'r5ct';
 // SPDX-SnippetEnd
@@ -197,6 +200,21 @@ BDaemonClient::CreateTransaction(BPackageInstallationLocation location,
 	// transaction directory (owned by the caller, mode 0700) so non-root
 	// administrators can install/update system packages while non-admins are
 	// refused.
+	// The administrator prompt (2 Dec 2026): a program with windows
+	// (HaikuDepot, SoftwareUpdater) asks the person at the screen before it
+	// changes the system packages; package_daemon only takes the request
+	// with a Yes. pkgman in Terminal has no be_app and gets the refusal
+	// text, with "use sudo".
+	if (location == B_PACKAGE_INSTALLATION_LOCATION_SYSTEM && geteuid() != 0
+		&& be_app != NULL) {
+		BAdminKit::BAdminRequest elevation("Install or update software");
+		error = elevation.Go();
+		if (error == B_CANCELED || error == B_TIMED_OUT)
+			return B_CANCELED;
+		if (error != B_OK)
+			return B_NOT_ALLOWED;
+	}
+
 	BMessage createRequest(kMsgR5CreateTransaction);
 	error = createRequest.AddInt32("location", location);
 	if (error != B_OK)

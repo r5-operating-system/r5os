@@ -405,7 +405,9 @@ static bool
 sender_may_modify_location(BPackageInstallationLocation location,
 	Volume* volume, const r5_admin_sender& sender)
 {
-	if (r5_admin_sender_allowed(sender))
+	// The administrator prompt (2 Dec 2026): uid 0 or a Yes; group
+	// "admin" alone is not enough. A home installation stays its owner's.
+	if (r5_admin_sender_elevated(sender))
 		return true;
 	if (location == B_PACKAGE_INSTALLATION_LOCATION_HOME && volume != NULL) {
 		BDirectory packagesDir;

@@ -7,6 +7,7 @@
 
 
 #include <Application.h>
+#include <List.h>
 #include <Path.h>
 
 
@@ -40,6 +41,12 @@ BMessage* login_local_message(uint32 what);
 class LoginWindow;
 class DesktopWindow;
 class LockWindow;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+class BMessageRunner;
+class ElevationWindow;
+// SPDX-SnippetEnd
 
 
 class LoginApp : public BApplication {
@@ -126,6 +133,25 @@ private:
 	int32			fActiveUid;
 	int32			fLocked;
 	BString			fLockedLogin;
+
+	// The administrator prompt (2 Dec 2026, ElevationWindow.cpp): the
+	// questions programs asked (one shown at a time), on the admin port
+	// thread and the looper, both under the looper's lock.
+	void			_ElevationRequest(BMessage* request,
+						const struct r5_admin_sender& sender, BMessage* reply);
+	void			_ElevationStatus(BMessage* request,
+						const struct r5_admin_sender& sender, BMessage* reply);
+	void			_ShowNextElevation();
+	void			_ElevationAnswer(BMessage* message);
+	void			_ElevationTick();
+	void			_CloseElevation(status_t result, bool switchBack);
+	void			_CancelElevations(uid_t uid);
+	BList			fElevations;
+	ElevationWindow* fElevationWindow;
+	int32			fNextTicket;
+	int32			fShownTicket;
+	bigtime_t		fShownSince;
+	BMessageRunner*	fElevationRunner;
 // SPDX-SnippetEnd
 };
 

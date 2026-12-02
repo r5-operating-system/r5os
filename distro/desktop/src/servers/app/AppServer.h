@@ -40,6 +40,12 @@ class Desktop;
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 struct r5_admin_sender;
+class ServerBitmap;
+
+// Reads the screen of a desktop into a bitmap (AS_READ_BITMAP); the area is
+// in client coordinates (ServerApp.cpp).
+bool r5_read_desktop_screen(Desktop* desktop, ServerBitmap* bitmap,
+	bool drawCursor, BRect bounds);
 // SPDX-SnippetEnd
 
 
@@ -50,6 +56,16 @@ public:
 
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	bool				QuitRequested();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// The administrator prompt (2 Dec 2026): Sign in (uid 0, on its hidden
+	// desktop) reads the desktop that is on screen, to show it dimmed
+	// behind the question. No switch happens during the read.
+	static	bool				R5ReadShownScreen(ServerBitmap* bitmap,
+									bool drawCursor, BRect bounds);
+// SPDX-SnippetEnd
 
 private:
 // SPDX-SnippetBegin

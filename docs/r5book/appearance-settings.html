@@ -77,7 +77,7 @@
 				<tr><th>First user</th><td>Time, Screen, Network, Printers, Repositories, VirtualMemory, Settings; Device Manager; Media (the calls, not the bar)</td></tr>
 			</table>
 			<p><code class="inline">BAdminLockBar</code> is the lock for machine settings. A program runs as the signed-in person; a change that needs an administrator goes to Sign in (Login), which checks the grant and makes the change.</p>
-			<p>The bar shows a label and an Unlock button. While locked, views in its window are gray; an administrator starts unlocked, and one unlock opens the program for five minutes. <code class="inline">AdminLockBar</code> is a typedef for this class, the name the preferences have always used.</p>
+			<p>The bar shows a label and an Unlock button. While locked, views in its window are gray. Unlock opens the administrator prompt on Sign in's own screen (<a href="admin-kit.html#BAdminRequest">BAdminRequest</a>); an administrator also starts locked, and a Yes opens the program until it quits. <code class="inline">AdminLockBar</code> is a typedef for this class, the name the preferences have always used.</p>
 			<p>It was compiled into each preference under GPL-3.0-or-later. Since November 2026 it is part of <code class="inline">libr5ui.so</code> and MIT, so any program can link it. Login, the side that checks the password, stays GPL and is reached only by messages.</p>
 
 			<figure class="stage">
@@ -105,13 +105,14 @@
 				<p>Whether a click or key for <code class="inline">target</code> goes through now.</p></div>
 			<div class="member"><div class="sig">status_t r5_admin_query(bool&amp; administrator, bool&amp; unlocked);
 bool r5_admin_change_allowed();</div>
-				<p>Asks Login. <code class="inline">unlocked</code> is true for an administrator or while a grant runs.
+				<p>Asks Login. <code class="inline">unlocked</code> is true for uid 0 or while a grant runs (since 2 Dec 2026 not for an administrator without a Yes).
 				Both are false when Login cannot be asked.</p></div>
 			<div class="member"><div class="sig">void r5_admin_prompt_unlock(BMessenger target);
 status_t r5_admin_unlock(const char* name, const char* password, BString&amp; error);
 status_t r5_admin_relock();</div>
-				<p>The unlock window, the same without a window, and ending the grant. On success the window sends
-				<code class="inline">kMsgAdminLockChanged</code> to <code class="inline">target</code>. The password is
+				<p>The administrator prompt (since 2 Dec 2026 on Sign in's own screen, not a window of this program), the
+				older unlock with a name and password without a window, and ending the grant. After a Yes,
+				<code class="inline">kMsgAdminLockChanged</code> goes to <code class="inline">target</code>. The password is
 				not logged.</p></div>
 			<div class="member"><div class="sig">status_t r5_admin_set_clock(unsigned long seconds);
 status_t r5_admin_set_timezone(int32 offset, const char* name);

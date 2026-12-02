@@ -8,6 +8,7 @@
 
 #include <R5Admin.h>
 
+#include <Invoker.h>
 #include <StorageDefs.h>
 
 #include <errno.h>
@@ -516,3 +517,180 @@ r5_admin_set_owner(int fd, uid_t uid, gid_t gid, mode_t mode)
 		return errno;
 	return B_OK;
 }
+
+
+// #pragma mark - the administrator prompt (2 Dec 2026)
+
+
+// Sent to Login's admin port. The same values are in Login's
+// AccountAdmin.h. A value that shipped does not change.
+static const uint32 kMsgAdminElevate = 'r5ev';
+static const uint32 kMsgAdminElevateStatus = 'r5es';
+static const char* kGrantFile = "/boot/system/settings/r5-machine-unlock";
+static const char* kLoginSignature = "application/x-vnd.Haiku-Login";
+static const bigtime_t kElevatePoll = 250000;
+
+
+static bool
+team_in_grant_file(team_id team)
+{
+	FILE* grants = fopen(kGrantFile, "r");
+	if (grants == NULL)
+		return false;
+	// The file is Login's (uid 0, mode 0644); nobody else writes it.
+	struct stat st;
+	if (fstat(fileno(grants), &st) != 0 || st.st_uid != 0
+		|| (st.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
+		fclose(grants);
+		return false;
+	}
+	bool granted = false;
+	long grantTeam;
+	long long until;
+	time_t now = time(NULL);
+	while (!granted
+		&& fscanf(grants, " team %ld until %lld", &grantTeam, &until) == 2) {
+		granted = grantTeam == (long)team && until > (long long)now;
+	}
+	fclose(grants);
+	return granted;
+}
+
+
+bool
+r5_admin_sender_elevated(const r5_admin_sender& sender)
+{
+	if (sender.uid == 0)
+		return true;
+	if (sender.team <= 0)
+		return false;
+	// A team id is not used again soon, but check that it is still the
+	// sender's: Login drops the grant of a team that ended.
+	team_info info;
+	if (get_team_info(sender.team, &info) != B_OK || info.uid != sender.uid)
+		return false;
+	return team_in_grant_file(sender.team);
+}
+
+
+namespace BAdminKit {
+
+
+BAdminRequest::BAdminRequest(const char* reason)
+	:
+	fReason(reason != NULL ? strdup(reason) : NULL)
+{
+}
+
+
+BAdminRequest::~BAdminRequest()
+{
+	free(fReason);
+}
+
+
+const char*
+BAdminRequest::Reason() const
+{
+	return fReason != NULL ? fReason : "";
+}
+
+
+status_t
+BAdminRequest::Go(bigtime_t timeout)
+{
+	if (geteuid() == 0)
+		return B_OK;
+
+	BMessenger login(kLoginSignature);
+	if (!login.IsValid())
+		return B_NAME_NOT_FOUND;
+
+	bigtime_t deadline = timeout == B_INFINITE_TIMEOUT
+		? B_INFINITE_TIMEOUT : system_time() + timeout;
+
+	BMessage request(kMsgAdminElevate);
+	request.AddString("reason", Reason());
+	BMessage reply;
+	status_t status = r5_admin_send(login, &request, &reply);
+	if (status != B_OK)
+		return status;
+	status = reply.GetInt32("error", B_ERROR);
+	if (status != B_WOULD_BLOCK)
+		return status;
+	int32 ticket = reply.GetInt32("ticket", -1);
+	if (ticket < 0)
+		return B_ERROR;
+
+	// The person answers on Sign in's screen; ask how it stands until then.
+	// Login only gives the answer to the team that asked.
+	while (true) {
+		if (deadline != B_INFINITE_TIMEOUT && system_time() >= deadline)
+			return B_TIMED_OUT;
+		snooze(kElevatePoll);
+		BMessage poll(kMsgAdminElevateStatus);
+		poll.AddInt32("ticket", ticket);
+		BMessage pollReply;
+		status = r5_admin_send(login, &poll, &pollReply);
+		if (status != B_OK)
+			return status;
+		status = pollReply.GetInt32("error", B_ERROR);
+		if (status != B_WOULD_BLOCK)
+			return status;
+	}
+}
+
+
+struct admin_request_job {
+	BAdminRequest*	request;
+	BInvoker*		invoker;
+};
+
+
+static status_t
+admin_request_thread(void* data)
+{
+	admin_request_job* job = (admin_request_job*)data;
+	status_t status = job->request->Go();
+	if (job->invoker != NULL) {
+		BMessage answer(job->invoker->Message() != NULL
+			? *job->invoker->Message() : BMessage((uint32)0));
+		answer.RemoveName("status");
+		answer.AddInt32("status", status);
+		job->invoker->Invoke(&answer);
+		delete job->invoker;
+	}
+	delete job->request;
+	delete job;
+	return B_OK;
+}
+
+
+status_t
+BAdminRequest::Go(BInvoker* invoker)
+{
+	admin_request_job* job = new(std::nothrow) admin_request_job;
+	if (job == NULL) {
+		delete invoker;
+		return B_NO_MEMORY;
+	}
+	job->request = new(std::nothrow) BAdminRequest(Reason());
+	job->invoker = invoker;
+	if (job->request == NULL) {
+		delete invoker;
+		delete job;
+		return B_NO_MEMORY;
+	}
+	thread_id thread = spawn_thread(admin_request_thread, "admin request",
+		B_NORMAL_PRIORITY, job);
+	if (thread < 0) {
+		delete invoker;
+		delete job->request;
+		delete job;
+		return thread;
+	}
+	return resume_thread(thread);
+}
+
+
+}	// namespace BAdminKit
