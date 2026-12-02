@@ -17,7 +17,7 @@ HaikuPorts package, which pulls in Graphite2 (LGPL/MPL/GPL) and libpng.
 The files `src/harfbuzz.cc` (the single-file build) includes, unchanged, with
 `COPYING`, `AUTHORS` and `src/COPYING.ms-use`. HarfBuzz is built with its own
 Unicode data and OpenType code only: no FreeType, Graphite, GLib, ICU,
-CoreText, DirectWrite or Uniscribe parts. Added: this file and `Jamfile`.
+CoreText, DirectWrite or Uniscribe parts. Added: this file, `Jamfile` and `src/harfbuzz-r5.cpp` (includes `harfbuzz.cc`, because jam gives the C++ headers to `.cpp` files only).
 
 An update replaces `src/` with the closure of the new `src/harfbuzz.cc`,
 updates the version and checksum above, and runs Quill's layout test.

@@ -29,4 +29,4 @@ SubDir HAIKU_TOP src libs harfbuzz ;
 SEARCH_SOURCE += [ FDirName $(SUBDIR) src ] ;
 SubDirC++Flags -w ;
 
-StaticLibrary libharfbuzz.a : harfbuzz.cc ;
+StaticLibrary libharfbuzz.a : harfbuzz-r5.cpp ;
