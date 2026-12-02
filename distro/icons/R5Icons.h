@@ -142,7 +142,20 @@ enum r5_glyph {
 	R5_GLYPH_SEARCH = 29,
 	R5_GLYPH_MASK = 30,
 	R5_GLYPH_PLUS = 31,
-	R5_GLYPH_HOME = 32
+	R5_GLYPH_HOME = 32,
+	// Quill's toolbar (docs/design/QUILL.md), any editor may use them.
+	R5_GLYPH_UNDO = 33,
+	R5_GLYPH_REDO = 34,
+	R5_GLYPH_ALIGN_LEFT = 35,
+	R5_GLYPH_ALIGN_CENTER = 36,
+	R5_GLYPH_ALIGN_RIGHT = 37,
+	R5_GLYPH_ALIGN_JUSTIFY = 38,
+	R5_GLYPH_BULLETED_LIST = 39,
+	R5_GLYPH_NUMBERED_LIST = 40,
+	R5_GLYPH_TABLE = 41,
+	R5_GLYPH_IMAGE = 42,
+	R5_GLYPH_HIGHLIGHT = 43,
+	R5_GLYPH_PANEL = 44
 };
 
 // Draws the glyph inside `frame` of `view`, in `color`. The view's
