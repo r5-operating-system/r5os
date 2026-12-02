@@ -317,7 +317,14 @@ local settingsFonts = [ Glob $(settingsFontDir) : *.ttf *.txt ] ;
 AddFilesToPackage data settings fonts : $(settingsFonts) ;
 
 local uiFontDir = [ FDirName $(HAIKU_TOP) data system data fonts ttfonts ] ;
-local uiFonts = [ Glob $(uiFontDir) : manrope-*.ttf *.txt ] ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+# Noto Sans Arabic and Hebrew (OFL-1.1, distro/fonts/noto, Quill round 1):
+# the Noto package has neither script.
+local uiFonts = [ Glob $(uiFontDir)
+	: manrope-*.ttf NotoSansArabic-*.ttf NotoSansHebrew-*.ttf *.txt ] ;
+# SPDX-SnippetEnd
 AddFilesToPackage data fonts ttfonts : $(uiFonts) ;
 
 # keymaps
