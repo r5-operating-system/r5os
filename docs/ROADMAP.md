@@ -4,18 +4,18 @@ Product direction for R5 Operating System (R5). This is not a license to impleme
 
 R5 modernizes a Haiku-based desktop without waiting on upstream schedules. Compatibility with existing Haiku applications stays a design goal (`AGENTS.md`, "Compatibility").
 
-## Where R5 stands (November 2026)
+## Where R5 stands (December 2026)
 
-Tree `2026.1-dev`, build 10066 (checked against `origin/main` on 22 Nov 2026). There is no public release yet. The details, build by build, are in `distro/WHATSNEW` (user language) and `CHANGELOG.md` (technical).
+Tree `2026.1-dev`, build 10086 (checked against `origin/main` on 2 Dec 2026). There is no public release yet. The details, build by build, are in `distro/WHATSNEW` (user language) and `CHANGELOG.md` (technical).
 
 | Area | In the image now |
 |---|---|
-| Desktop | R5 branding, dark mode, the R5 window frame, the Settings window (`docs/SETTINGS.md`) with pages for Display, Appearance, Desktop and Deskbar, Notifications, Virtual memory, Wi-Fi, Network, Bluetooth and Game controllers; Device Manager; CPU Info; R5Book on disk |
-| Accounts | Sign in, Log out, Lock screen, Users & Accounts, private home folders, the administrator off uid 0 after the first Sign in, locked machine settings (`docs/MULTIUSER.md`) |
+| Desktop | R5 branding, dark mode, the R5 window frame, the Settings window (`docs/SETTINGS.md`) with pages for Display, Wallpaper (a picture per screen, or one across all screens), Appearance, Theme (light and dark), Desktop and Deskbar, Notifications, Power, Printers (Save as PDF with the real fonts), Users & Accounts, Virtual memory, Wi-Fi, Network, Bluetooth, Game controllers and About R5; Device Manager; CPU Info; R5Book on disk |
+| Accounts | Sign in, Log out, Lock screen, fast user switching, Users & Accounts, private home folders, a guest account and a Shared folder, the administrator at uid 1001 from the image with `root` locked, `sudo` in Terminal, and an administrator prompt (Yes/No, or an administrator's password for a standard account) before a program changes the computer (`docs/MULTIUSER.md`). Tested on real hardware on stick 58 (2 Dec 2026) |
 | Network | Wi-Fi join and remember on the 5625U's MediaTek MT7921/MT7922 (WPA2 and WPA3 joined), the Connections and Discovery pages, IPv6 (link-local, SLAAC, DAD, DHCPv6), `.local` next to DHCP DNS, SMB network shares mounted from Tracker, AirPrint/IPP, AirPlay 1 to speakers, the network tray |
 | Bluetooth | Classic and Low Energy, pairing, HID (mice, keyboards, game controllers), A2DP headphones and speakers, HFP battery and buttons, the Bluetooth page and Deskbar item. Tested on real hardware (18 Nov 2026, and the owner on 22 Nov 2026). The headset microphone stays off until it is tested |
 | Sound and MIDI | Better resampling, a latency choice, USB channel layouts, steadier USB audio and MIDI (RenkuOS fixes), HDMI output names, virtual surround, MIDI 2.0 (`docs/MIDI2.md`), MIDI Monitor, USB webcams (UVC) |
-| Graphics | On the Ryzen 5 5625U (`0x15e7`, release-supported since M10) the GPU is the default: RADV for Vulkan, Zink for OpenGL, app_server composes the desktop on the GPU (shadows, frosted glass, animations), and windows are drawn with Skia on the GPU (build 10066). A start-up check falls back to software, and a hang resets the GPU. M0–M11 and M13 are done on the 5625U (`docs/GPU-ARCHITECTURE.md`, `docs/M13-PLAN.md`). Every other computer gets the same desktop on llvmpipe and Lavapipe; Safe mode gives the classic drawing. Display modesetting (DCN) is not done; the picture is still the firmware one |
+| Graphics | On the Ryzen 5 5625U (`0x15e7`, release-supported since M10) the GPU is the default: RADV for Vulkan, Zink for OpenGL, app_server composes the desktop on the GPU (shadows, frosted glass, animations), and windows are drawn with Skia on the GPU (build 10066). A start-up check falls back to software, and a hang resets the GPU. M0–M11 and M13 are done on the 5625U (`docs/GPU-ARCHITECTURE.md`, `docs/M13-PLAN.md`). Every other computer gets the same desktop on llvmpipe and Lavapipe; Safe mode gives the classic drawing. Display Core (DCN modesetting) is on by default on the 5625U since 1 Dec 2026, with more than one screen (the internal panel plus HDMI, the main screen at (0, 0)) |
 | CPU and kernel | AMD CPPC frequency control, SMT and cache topology on Zen, a speed per core for hybrid CPUs, ACPI deep idle, 2 MB pages, TSC-deadline timer, XSAVEC, MWAIT wake, EFI runtime services, release and debug kernel profiles |
 | Input | Touchpads and TrackPoint (RenkuOS), I2C HID |
 | Virtual machines | VirtualBox 7.2.22 Guest Additions (`docs/VBOX-GUEST.md`) |
@@ -34,12 +34,14 @@ The order is impact, not ticket number. `[x]` is done and tested where it is mea
    - [x] M12, the GPU draws everything: Skia drawing is on by default since build 10066. Done on the 5625U (owner, 22 Nov 2026); stick 73 logs `gpu draw on AMD Radeon Graphics (RADV RENOIR) skia` with no panic.
    - [x] The goal: on a supported GPU that passes its checks, R5 renders on the GPU by default, otherwise in software. Haiku applications are unchanged.
    - [ ] The Lavapipe warm-up, and the other open points in `AFTER-M13.md` ([#4501](https://github.com/r5-operating-system/r5os/issues/4501)).
-   - [ ] Display (DCN modesetting, more than one screen, vsync, [#4502](https://github.com/r5-operating-system/r5os/issues/4502)) is a separate track. Today the picture is still the firmware one.
+   - [~] Display (DCN modesetting, more than one screen, vsync, [#4502](https://github.com/r5-operating-system/r5os/issues/4502)) is a separate track. Display Core and multi-monitor are on by default on the 5625U (1 Dec 2026; sticks 57 and 58: the pointer starts on the main screen, a wallpaper on each screen). Open: vsync, a screen plugged in during a session, the DMUB error and the SMU clock table, touch ([#4775](https://github.com/r5-operating-system/r5os/issues/4775)).
    - [ ] Intel as the second vendor (step I0 in `docs/GPU-ARCHITECTURE.md`, [#4503](https://github.com/r5-operating-system/r5os/issues/4503)).
 2. **Finish multi-user** ([#63](https://github.com/r5-operating-system/r5os/issues/63), open).
    - [x] The lock screen ([#64](https://github.com/r5-operating-system/r5os/issues/64), build 10013).
    - [ ] The keyboard shortcut for the lock screen ([#72](https://github.com/r5-operating-system/r5os/issues/72), open).
-   - [ ] Guest plus Public/Shared ([#65](https://github.com/r5-operating-system/r5os/issues/65), open).
+   - [x] Guest plus Public/Shared ([#65](https://github.com/r5-operating-system/r5os/issues/65)): in the image since build 10071. Tested by the owner on the 5625U (the guest signs in and out on stick 81, 25 Nov 2026; Shared after the fixes of #4612 and #4605).
+   - [x] Fast user switching (build 10075).
+   - [x] The administrator off uid 0 from the image, `sudo`, and the administrator prompt ([#68](https://github.com/r5-operating-system/r5os/issues/68), [#4755](https://github.com/r5-operating-system/r5os/issues/4755); builds 10086 and later). Passed on stick 58 (2 Dec 2026). Open: the fix for the black background behind the prompt after a screen layout change (#4792) still needs a stick, the follow-ups in [#4786](https://github.com/r5-operating-system/r5os/issues/4786), and a way back in when the administrator forgets the password ([#4778](https://github.com/r5-operating-system/r5os/issues/4778)).
    - Still one graphical session at a time. Do not skip isolation, and do not treat a list of names as "done".
 3. **Other hardware on the Ryzen 5 5625U:**
    - [x] Wi-Fi on the laptop's own card (MediaTek MT7961): the owner joined a WPA2 network on stick 51.
@@ -47,14 +49,14 @@ The order is impact, not ticket number. `[x]` is done and tested where it is mea
    - [x] The speakers (CS35L41, #4482): on stick 73 (22 Nov 2026) both amplifiers run the speaker-protection firmware (`DSP state 2 (running)`) with the factory calibration from EFI. The owner confirmed sound on 22 Nov 2026.
    - [ ] Backlight and brightness keys ([#4504](https://github.com/r5-operating-system/r5os/issues/4504)).
    - [ ] Sleep and resume (see "Platform", [#3568](https://github.com/r5-operating-system/r5os/issues/3568), Haiku #19487).
-   - [ ] HiDPI without breaking the layout ([#1469](https://github.com/r5-operating-system/r5os/issues/1469), Haiku #13087).
+   - [ ] HiDPI and a scaling setting without breaking the layout (the old Haiku ticket #13087 was closed as won't-do in [#1469](https://github.com/r5-operating-system/r5os/issues/1469); the scaling work is R5's own).
 4. **Browser:**
-   - [~] Aomi, the R5 browser, on Servo only (owner, 26 Nov 2026: one engine, no WebKit in Aomi; WebPositive stays installed and stays the default browser). The engine contract `BWebContentView` is merged (#4670). The window (#4671) and Servo as a library (#4673) are open, then Servo in Aomi, About, and shipping as "Aomi (experimental)" ([#4507](https://github.com/r5-operating-system/r5os/issues/4507)).
+   - [~] Aomi, the R5 browser, on Servo only (owner, 26 Nov 2026: one engine, no WebKit in Aomi; WebPositive stays installed and stays the default browser). The engine contract `BWebContentView` is merged (#4670). Aomi (experimental) on Servo is in the image since build 10078, with second windows and changed pages since build 10080 ([#4507](https://github.com/r5-operating-system/r5os/issues/4507), open).
    - **Servo track.** R5 builds the base once (window, contract, `scripts/build-r5servo.sh`, the patches in the servo-haiku repository) and then follows Servo's own pace. Servo (servo.org) releases monthly: v0.7.0 on 5 Oct and v0.8.0 on 9 Nov 2026; breaking changes in the embedding API are expected in those releases. It also has a half-yearly LTS line with security updates (0.1.x from 13 Apr 2026, 0.6.0 on 29 Sep 2026). Servo has not said what 1.0 means or when it comes. Its own roadmap is the project board at github.com/orgs/servo/projects/35. Recent upstream work Aomi gets with each update: CSS Grid on by default, layout and performance work, memory-leak fixes, accessibility, WebGL2 and WebGPU behind settings, devtools. The dates of the next versions below are inferred from the cadence, not announced.
      - [ ] Servo 0.9, expected late December 2026 ([#4676](https://github.com/r5-operating-system/r5os/issues/4676)).
      - [ ] Servo 0.10, expected late January 2027 ([#4677](https://github.com/r5-operating-system/r5os/issues/4677)).
      - [ ] Monthly releases or the LTS line (next LTS expected around March or April 2027): owner's choice ([#4678](https://github.com/r5-operating-system/r5os/issues/4678)).
-     - [ ] A public Servo for Haiku repository with the patches, the build and `BServoView`, for every Haiku-based system; Servo does not accept LLM-generated contributions ([#4679](https://github.com/r5-operating-system/r5os/issues/4679)).
+     - [x] A public Servo for Haiku repository with the patches, the build and `BServoView`, for every Haiku-based system; Servo does not accept LLM-generated contributions ([#4679](https://github.com/r5-operating-system/r5os/issues/4679)).
 5. **Network, what is left:**
    1. [~] IPv6: the review fixes are in (DHCPv6, SLAAC, the resolver, the default route). More LAN tests; DHCPv6 IA_NA still needs a LAN with a DHCPv6 server ([#36](https://github.com/r5-operating-system/r5os/issues/36), [#37](https://github.com/r5-operating-system/r5os/issues/37), [#38](https://github.com/r5-operating-system/r5os/issues/38)).
    2. [~] DNS from DHCP next to `.local`: in the image since the Network pages (#4240), with mDNS fixes on 17 Nov 2026. Not tested on a LAN ([#4508](https://github.com/r5-operating-system/r5os/issues/4508)).
@@ -98,7 +100,7 @@ Do not start these during an unrelated bugfix.
 
 | Name | Intent | Status |
 |---|---|---|
-| **R5 Hub** | One place for settings: devices, display, audio, network, printers, updates | Started: the Settings window has Display, Appearance, Desktop and Deskbar, Notifications, Virtual memory, Wi-Fi, Network, Bluetooth and Game controllers (`docs/SETTINGS.md`). Not yet: power, audio, printers, updates, storage |
+| **R5 Hub** | One place for settings: devices, display, audio, network, printers, updates | Started: the Settings window has Display, Wallpaper, Appearance, Theme, Desktop and Deskbar, Notifications, Power, Printers, Users & Accounts, Virtual memory, Wi-Fi, Network, Bluetooth, Game controllers and About R5 (`docs/SETTINGS.md`). Not yet: a real Sound page ([#4724](https://github.com/r5-operating-system/r5os/issues/4724)), updates, storage |
 | **R5 Quicklaunch** | Keyboard launch, and search for applications, files and system items | Not started |
 | **R5 Connect** | Device discovery (AirPrint, AirPlay, later SMB and printers) | Started: Network > Discovery lists printers, AirPlay speakers and other computers; SMB shares mount from Tracker. No product yet |
 | **Appsolutely** (was "R5 Store") | A real app store for HaikuPorts and R5 apps | Designed (23 Nov 2026): Near term item 10, [#4576](https://github.com/r5-operating-system/r5os/issues/4576). Not built |
