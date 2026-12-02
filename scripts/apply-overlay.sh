@@ -28,6 +28,20 @@ lateImage="$ROOT/haiku/build/scripts/r5_late_image"
 tr -d '\r' < "$ROOT/distro/image/r5_late_image" > "$lateImage"
 echo "Wrote $lateImage"
 
+# Stick boot tools (docs/STICK-BOOT-TOOLS.md). UserBuildConfig installs them
+# from here in /boot/system/non-packaged/bin, so the image always has the
+# copy of this checkout. radeon_hd is boot 1 settings, not a tool.
+bootTools="$ROOT/haiku/data/r5_boot_tools"
+rm -rf "$bootTools"
+mkdir -p "$bootTools"
+for tool in "$ROOT"/distro/graphics/boot/*; do
+	name="$(basename "$tool")"
+	[[ "$name" == radeon_hd ]] && continue
+	tr -d '\r' < "$tool" > "$bootTools/$name"
+	chmod 755 "$bootTools/$name"
+done
+echo "Wrote $bootTools"
+
 hdr="$ROOT/haiku/headers/private/system/r5_os_version.h"
 printf '%s\n' \
 	'#ifndef R5_OS_VERSION_H' \

@@ -64,6 +64,18 @@ switch $(HAIKU_BUILD_PROFILE) {
 				: R5DecoratorAbiTest ;
 		}
 
+		# Stick boot tools from distro/graphics/boot, copied to
+		# data/r5_boot_tools by scripts/apply-overlay.sh. The pinned
+		# mesa_radv package still has older copies in /boot/system/bin;
+		# non-packaged/bin comes first in PATH, so these win
+		# (docs/STICK-BOOT-TOOLS.md).
+		local r5BootTools = boot2.sh check.sh check boot-next check-user
+			m8-run m8-boot2 m8-show m11-vulkan m11-scroll m12-measure
+			m12-scenario m13-measure ;
+		r5BootTools = $(r5BootTools:G=r5-boot-tool) ;
+		SEARCH on $(r5BootTools) = [ FDirName $(HAIKU_TOP) data r5_boot_tools ] ;
+		AddFilesToHaikuImage system non-packaged bin : $(r5BootTools) ;
+
 		# The downloaded HaikuPorts catalog still lists Mesa 22. The image
 		# solver uses these files instead, written by scripts/pin-mesa-packages.sh.
 		local r5Download = [ FDirName $(HAIKU_OUTPUT_DIR) download ] ;
