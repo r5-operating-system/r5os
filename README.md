@@ -23,10 +23,10 @@ pleasure to use, with plenty of personality of its own.
   mode? Obviously.
 - **Themes.** Light or dark, your own accent colour, round or square
   corners, and a Deskbar that can float.
-- **Multi-monitor.** Connect a second monitor (over HDMI).
 - **Speaks Vulkan and OpenGL, no Linux required.** RADV for Vulkan,
-  OpenGL on top. Yes, really.
-- **One desktop, two screens.** Plug a monitor into HDMI and drag your
+  OpenGL on top. Yes, really. Games and programs built with SDL can
+  draw with Vulkan too.
+- **Multi-monitor.** Plug a monitor into HDMI and drag your
   windows across. Put it left, right, above or below, pick which screen
   gets the Deskbar, and screenshot one screen or all of them. On Selected
   Hardware today.
@@ -35,9 +35,12 @@ pleasure to use, with plenty of personality of its own.
   Game controllers, About R5 and more, all in one window. Change it, see it,
   done.
 - **Your account, your stuff.** User accounts, a sign-in screen, screen
-  locking and separate home folders. There's also a guest account and a
-  Shared folder.
-- **Fast user switching.**
+  locking and separate home folders. There's also a guest account, a
+  Shared folder and fast user switching.
+- **Administrator rights.** Before an app changes system settings, R5
+  asks for permission, just like Windows and macOS do. Terminal has
+  `sudo`. Forget the administrator password and you can reset it in
+  Safe mode.
 - **Aomi.** Our own web browser, built on Servo. Still experimental.
 - **Printers.** See your printers, their status and ink, and your print
   jobs in Settings. Every account has its own default printer. Print
@@ -83,8 +86,10 @@ Everyone gets their own user account, their own files and their own
 settings. Stepping away? Lock the screen. Done for the day? Log out.
 Someone else wants a turn? Switch accounts, your apps stay open. A guest
 account is there for visitors, and it is wiped when they log out. The
-important system settings stay behind a lock, and an administrator's
-password opens it.
+important system settings stay behind a lock. When something wants to
+change them, the screen dims and asks first: an administrator says Yes,
+anyone else types an administrator's password. Forgot that password?
+Start in Safe mode and set a new one.
 
 ## Aomi
 
@@ -157,6 +162,9 @@ or headset in Settings, and soon a lot more. Next up is LE Audio, the
 new standard for wireless earbuds and headphones, with better sound at
 lower power, and Auracast, so you can tune in to shared audio streams.
 
+**Laptop basics.** Brightness and the brightness keys, the other
+function keys (volume, mute, play and pause, airplane mode), and sleep.
+
 **More hardware.** GPU drawing on more graphics chips, starting with
 Intel, and Wi-Fi 6 on more cards than MediaTek alone.
 
@@ -170,7 +178,7 @@ glimpse of where we're heading.
 R5 is under active development. There's no public release just yet, but
 development is moving forward.
 
--   **Current build:** 10082
+-   **Current build:** 10086
 -   **Version:** 2026.1-dev
 -   **Primary architecture:** AMD64
 -   **Minimum processor:** a 64-bit AMD or Intel CPU with x86-64-v2
