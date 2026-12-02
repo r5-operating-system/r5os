@@ -354,6 +354,21 @@ Location: built from Linux 7.2.11 (`drivers/gpu/drm/amd/display`, commit `a2de78
 
 No GPL file of the Linux tree is compiled or copied; Linux's own glue (`amdgpu_dm`) is not used. The licence text, unmodified: `LICENSES/AMD-Display-Core-MIT.txt`. A release ships it with this list. No source offer is required. AMD does not endorse R5.
 
+### Quill and the Document Kit
+
+Quill, the R5 word processor, and its translators (`docs/QUILL.md`). Quill, `libr5doc.so` and the translators' own code are MIT, copyright 2026 R5OS Contributors. Nothing GPL, LGPL or MPL is compiled in.
+
+| Piece | Project | License |
+|---|---|---|
+| `distro/third_party/harfbuzz` (static, in Quill) | HarfBuzz 14.2.0, text shaping. Copyright holders in its `COPYING` and `AUTHORS`; `src/COPYING.ms-use` Microsoft | MIT-Modern-Variant; MIT for `COPYING.ms-use` |
+| ICU (linked, `icu` build feature) | Unicode, Inc. and others | Unicode-3.0 |
+| `distro/third_party/pugixml` (static, in the ODT translator) | pugixml 1.15, Copyright (c) 2006-2025 Arseny Kapoulkine | MIT |
+| `distro/third_party/miniz` (static, in the ODT translator) | miniz 3.0.2, Copyright 2013-2014 RAD Game Tools and Valve Software, Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC | MIT |
+| `distro/fonts/noto`: Noto Sans Arabic 2.013 and Noto Sans Hebrew 3.001, Regular and Bold, unmodified | Copyright 2022 The Noto Project Authors | OFL-1.1 |
+| Icons in `distro/apps/quill/Quill.rdef` (`File_Text_Open`, `File_Text`, `Document_Save`) | Haiku, Inc. | MIT |
+
+Each project's license text ships next to its files (`COPYING`, `LICENSE.md`, `LICENSE`, `OFL-NotoSansArabic.txt`, `OFL-NotoSansHebrew.txt`), and each folder has a `README.R5.md` with version, archive and SHA-256. The fonts are installed in `/system/data/fonts/ttfonts` with their OFL texts. Quill's About window names HarfBuzz, ICU, pugixml and miniz. No source offer is required.
+
 ## Built outside this repository, not in the image
 
 ### VirtualBox Guest Additions 7.2.22

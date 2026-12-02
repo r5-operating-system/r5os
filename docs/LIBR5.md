@@ -13,12 +13,13 @@ The R5Book (`docs/r5book/index.html`) shows each part with a picture, what it is
 | Library | Header | Source | What it is |
 |---|---|---|---|
 | `libr5icons.so` | `<R5Icons.h>` | `distro/icons` | Icons and icon buttons, line glyphs (`r5_glyph_draw()`) and level glyphs for signal and battery (`r5_level_glyph_draw()`). `docs/ICONS.md` |
-| `libr5ui.so` | `<R5UI.h>` | `distro/ui` | The screen picture, cards, the sidebar, the page heading, the administrator lock (`<AdminLock.h>`), the window effects (`<WindowEffects.h>`), the tilt level and axis bar (`<TiltLevel.h>`, `<AxisBar.h>`), the card strip (`<CardStrip.h>`), and the colour dots and colour picker (`<ColorDots.h>`, `<ColorPicker.h>`). It links `libr5icons.so` because a locked sidebar row draws `R5_ICON_LOCKED` |
+| `libr5ui.so` | `<R5UI.h>` | `distro/ui` | The screen picture, cards, the sidebar, the page heading, the administrator lock (`<AdminLock.h>`), the window effects (`<WindowEffects.h>`), the tilt level and axis bar (`<TiltLevel.h>`, `<AxisBar.h>`), the card strip (`<CardStrip.h>`), the colour dots and colour picker (`<ColorDots.h>`, `<ColorPicker.h>`), the segmented control (`<SegmentedControl.h>`), a program's settings window (`<SettingsWindow.h>`) and About window (`<AboutPanel.h>`). It links `libr5icons.so` because a locked sidebar row draws `R5_ICON_LOCKED` |
 | `libr5wifi.so` | `<R5WiFi.h>` | `distro/wifi/lib` | The Wi-Fi panel (`WiFiView`), the connect window (`WiFiConnectWindow`), the Wi-Fi state machine (`WiFiController`), the network list, and the Wi-Fi glyphs. From air/OS, MIT. Regular image only. It links `libr5icons.so`, which draws the signal bars, and `libr5ui.so` for the password field and the glass. See "Wi-Fi Kit" below |
 | `libr5admin.so` | `<R5Admin.h>` | `distro/admin` | Admin requests: a request that changes the machine goes to a service's own port, where the kernel names the sender (uid, group, team). Login, bluetooth_server, `libr5ui.so`, `libr5bt.so`, Users and bluetooth_audio use it. Both images. See "Admin requests" below |
 | `libr5bt.so` | `<R5Bluetooth.h>` | `distro/bluetooth/lib` | The Bluetooth panel (`BluetoothView`), its controller (`BluetoothController`) and state. R5's own, MIT. In the regular and the minimum image (since 25 Nov 2026); it needs `libbluetooth.so` and `libmedia.so`, which both images then install. It links `libr5icons.so` (the Bluetooth glyph and the signal bars) and `libr5ui.so` (`BCard`). See "Bluetooth Kit" below |
 | `libr5game.so` | `<GameController.h>`, `<GameControllerView.h>`, `<GameControllerMotionView.h>` | `distro/game/lib` | Game controllers: `BGameController` (the standard layout, name, vendor and product ID, battery, button labels, plug and unplug messages, rumble, trigger effects and motion), `BGameControllerView` (the live picture) and `BGameControllerMotionView` (tilt and turn). R5's own, MIT. Both images; the mapping database only in the regular image. It links `libr5icons.so` (the PlayStation glyphs) and `libr5ui.so` (`BTiltLevel`, `BAxisBar`). See "Game Kit" below |
 | `libr5power.so` | `<PowerRoster.h>` | `distro/power/lib` | The Power Kit: `BPowerRoster` (batteries, the power source, the processor profile, sleep, the machine's power settings) and its watch message `kMsgPowerChanged`. R5's own, MIT; the battery reading is PowerStatus's former `ACPIDriverInterface`, moved here. Both images. It links `libr5admin.so` for the settings request. See "Power Kit" below |
+| `libr5doc.so` | `<document/Document.h>` and the other headers in `headers/os/document` | `distro/doc` | The Document Kit (`namespace BDocumentKit`): a text document with sections, paragraphs and runs, edits with unlimited undo, and R5's base format for documents in the Translation Kit (`R5_DOCUMENT_FORMAT`). R5's own, MIT; it uses ICU for word counts. Both images, because the plain-text translator of the minimum image links it. Quill and the plain-text, RTF and ODT translators use it. See "Document Kit" below |
 | `libr5security.so` | `<R5Security.h>` | `distro/security` | The Security Kit (`namespace BSecurityKit`): `BSecureBuffer` (secret memory wiped on clear/free), `BRandom` (cryptographic random bytes), `BPasswordHash` (Argon2id key derivation and PHC password hashes), and `BSealedData` (XChaCha20-Poly1305 authenticated encryption in the `R5SD` format). R5's own C++ wrapper (MIT) over unmodified Monocypher 4.0.2 (CC0-1.0). Both images. See "Security Kit" below |
 
 `scripts/apply-icons.py` and `scripts/apply-r5ui.py` copy the sources into the Haiku tree, copy the header to `headers/os/interface/`, and add the library to the regular image and the minimum image. On a running system the files are `/system/lib/libr5icons.so` and `/system/lib/libr5ui.so`. The soname is the file name, with no version suffix, the same way `libbe.so` is named.
@@ -492,6 +493,49 @@ BAppearanceKit::BColorPicker* picker = new BAppearanceKit::BColorPicker(
 picker->SetValue(BScreen().DesktopColor());
 // In MessageReceived: rgb_color color = picker->ValueAsColor();
 ```
+
+## Segmented control
+
+`BAppearanceKit::BSegmentedControl` (`<SegmentedControl.h>`, added 2 Dec 2026, Quill round 1) shows a few choices side by side in one well, of which one is chosen, a `BControl`. It was the Theme page's own control for Mode and Arrows, moved here when Quill became its second user (the alignment in the toolbar and the side panel, and the panel's tabs); the Theme page looks as before. `AddSegment(label, glyph)` adds a segment with a label, an `r5_glyph` line glyph, or both (label NULL for a glyph alone, glyph 0 for none). `Value()` is the chosen index; a click or the left and right arrow keys choose a segment and send the message once per change (BControl's `"be:value"`). `SetSegmentEnabled()` grays one segment; `SetChosenFont()` sets the font of the chosen label (default: the view font in bold); `SetEqualWidths(true)` makes every segment as wide as the widest. `B_SEGMENTED_CONTROL_NORMAL` is 28 high at font size 12 (as a button), `B_SEGMENTED_CONTROL_LARGE` 32. Sizes follow the plain font. Theme colours only. Private data pointer, four reserved virtual functions, `_reserved[4]`.
+
+```cpp
+#include <SegmentedControl.h>
+
+BAppearanceKit::BSegmentedControl* align = new BAppearanceKit::BSegmentedControl(
+	"align", new BMessage(kMsgAlign));
+align->AddSegment(NULL, R5_GLYPH_ALIGN_LEFT);
+align->AddSegment(NULL, R5_GLYPH_ALIGN_CENTER);
+```
+
+What was checked first: Haiku has no segmented control; `BTabView` draws tabs over a page, not a choice.
+
+## Settings window
+
+`BAppearanceKit::BSettingsWindow` (`<SettingsWindow.h>`, added 2 Dec 2026, Quill round 1) is a program's own settings window in the frame of R5's Settings: the pages in a `BSidebar` on the left, the `BPageHeader` beside it, one page at a time under the heading (a `BCardLayout`), and Revert and Defaults at the bottom right. A change applies at once; there is no Save button. The window is opaque, like Settings. It was Aomi's settings window, made shared when Quill became the second user; Aomi now uses it. `AddPage(id, label, description, page)` adds a page (the window owns the view); `SelectPage(id)`, `CurrentPage()`, `SetRevertEnabled()` and `SetDefaultsEnabled()` steer it. The hooks are `Revert()`, `Defaults()`, `PageSelected(id)` and `PageIcon(id, side)`, which returns a new bitmap for the list and the heading (default: the program's icon). No preferences wrench: that is only for the Settings program. It is not for a page of the Settings program itself (that is a module, `distro/settings/ModuleAPI.md`). Private data pointer, four reserved virtual functions.
+
+## About panel
+
+`BAppearanceKit::BAboutPanel` (`<AboutPanel.h>`, added 2 Dec 2026, Quill round 1) is a program's About window in the look of About R5: a document card (`BCard`, `B_CARD_DOCUMENT`) with the program's icon, its name at twice the body size (the first word bold), "Version x.y • Part of R5 Operating System" from the version resource, and `SetDescription()`'s line; under it a card of `AddInfo(label, value)` cells, two to a row. Theme colours; glass behind the cards in the GPU mode. Device Manager had this window privately and moved onto it; Quill is the second user. Haiku's `BAboutWindow` keeps its own look and name. Private data pointer, four reserved virtual functions.
+
+## Document Kit
+
+`libr5doc.so` (`namespace BDocumentKit`, headers in `headers/os/document`, included as `<document/Document.h>`; added 2 Dec 2026, Quill round 1, `docs/QUILL.md`) holds a text document as a word processor sees it, and R5's base format for documents in the Translation Kit. R5's own code, MIT. It links `libbe` and ICU (word counts by UAX #29).
+
+| Class | Header | What it is |
+|---|---|---|
+| `BDocument` | `<document/Document.h>` | The document: title, author, language and status; the default look; its sections. `GetText()`, `CountWords()`, `CopyRange()`, `Flatten()` and `Unflatten()` (the base format), `GetStyledText()` and `SetToStyledText()` (Haiku's styled text) |
+| `BSection` | `<document/Section.h>` | One `page_setup` (paper as it lies, orientation, four margins, points) and its blocks. A section starts on a new page |
+| `BBlock` | `<document/Block.h>` | One block of a section. Paragraphs now; a block of a kind the library does not know is kept as read and written back unchanged |
+| `BParagraph` | `<document/Paragraph.h>` | `paragraph_attributes` (alignment, line spacing, space before and after, three indents), tab stops, and the text as runs; always at least one run. U+2028 is a forced line break |
+| `BTextRun` | `<document/TextRun.h>` | UTF-8 text with one `character_attributes` (family, `BFont` face bits, size, colour, highlight with alpha 0 for none, language) |
+| `BDocumentEdit` | `<document/DocumentEdit.h>` | One change that can be undone, made by a static call (`InsertText`, `DeleteRange`, `ReplaceRange`, `SetCharacterAttributes`, `SetParagraphAttributes`, `SetTabStops`, `SetPageSetup`) from the document as it is; keeps the blocks and the selection before and after. NULL when the range is not in the document |
+| `BEditHistory` | `<document/EditHistory.h>` | `Do()`, `Undo()`, `Redo()` without a limit; typing in one word is one step until `BreakMerge()`; `MarkSaved()` and `IsSaved()` |
+
+A place in the text is a `document_position` (section, block, byte offset in the block's UTF-8 text); a range is two positions; `compare_positions()` orders them. Masks (`B_CHARACTER_*`, `B_PARAGRAPH_*`) name the fields an edit changes. `default_character_attributes()`, `default_paragraph_attributes()` and `default_page_setup(setup, letter)` (A4 with 2.5 cm margins, or Letter with 1 inch) give the standard values.
+
+**The base format.** Type code `R5_DOCUMENT_FORMAT` (`'R5DC'`), MIME type `application/x-vnd.R5-document`, extension `.r5doc`. The stream is the 16-byte big-endian `r5_document_header` (magic, header size 16, version, data size) and then the flattened `BMessage` of the document. It is a fixed contract: version 1 now; a new field is only added, never changed; a reader skips a field it does not know and gives a missing one its default. A translator for a document format translates between its format and this type, and also offers `B_STYLED_TEXT_FORMAT` so a Haiku program opens the file as styled text. The BFS attributes are `Document:Title`, `Document:Author`, `Document:Language`, `Document:Status` (`B_STRING_TYPE`), `Document:Pages` and `Document:Words` (`B_INT32_TYPE`); Quill writes them on save and installs them as the attribute list of the R5 document and ODT types, so Tracker shows them as columns.
+
+`scripts/apply-quill.py` copies `distro/doc` to `src/libs/r5doc` and the headers to `headers/os/document`, and adds the library to both images. Private data pointers and reserved slots in every class, as the other kits. R5Book: `document-kit.html`.
 
 ## Account picture
 

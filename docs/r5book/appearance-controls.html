@@ -51,6 +51,7 @@
 				<li><a href="#BPasswordControl">BPasswordControl</a> &mdash; Password field with a show/hide eye glyph.</li>
 				<li><a href="#BPasswordStrengthBar">BPasswordStrengthBar</a> &mdash; Strength hint under a new password.</li>
 				<li><a href="#BScreenArrangement">BScreenArrangement</a> &mdash; Interactive monitor layout preview.</li>
+				<li><a href="#BSegmentedControl">BSegmentedControl</a> &mdash; Choices side by side, one chosen.</li>
 				<li><a href="#BTiltLevel">BTiltLevel</a> &mdash; Two-axis bubble level indicator.</li>
 			</ul>
 		</nav>
@@ -383,6 +384,41 @@ BRect ScreenContentFrame(int32 id) const;</div><p>Added 1 Dec 2026. A picture in
 				<a href="appearance-effects.html#functions">r5_screen_draw()</a>
 				<a href="appearance-settings.html#BAdminLockBar">BAdminLockBar</a>
 			</div>
+		</section>
+
+		<!-- BSegmentedControl -->
+		<section class="entry" id="BSegmentedControl">
+			<div class="entry-header"><h2>BSegmentedControl</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;SegmentedControl.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>Derived from</th><td>BControl</td></tr>
+				<tr><th>First user</th><td>Theme (Mode, Arrows); Quill is the second (alignment, side panel tabs)</td></tr>
+			</table>
+			<p><code class="inline">BSegmentedControl</code> shows a few choices side by side in one well, of which one is chosen. A segment has a label, a <a href="icons-kit.html#r5_glyph">line glyph</a>, or both. <code class="inline">Value()</code> is the chosen index; a click or the left and right arrow keys choose a segment and send the message once per change. The chosen label is bold by default.</p>
+			<p><code class="inline">B_SEGMENTED_CONTROL_NORMAL</code> is 28 high at font size 12, as a button (a toolbar, a side panel); <code class="inline">B_SEGMENTED_CONTROL_LARGE</code> is 32 high, for a choice that leads a page. Sizes follow the plain font.</p>
+
+			<div class="use-grid">
+				<div class="use-box yes"><h4>Use it for</h4><p>Two to five choices that are seen together: Light and Dark, the four alignments, the tabs of a side panel.</p></div>
+				<div class="use-box no"><h4>Not for</h4><p>A long list (that is a <code class="inline">BMenuField</code>). Pages with their own titles (that is a <a href="appearance-settings.html#BSidebar">BSidebar</a>).</p></div>
+			</div>
+
+			<div class="member"><div class="sig">BSegmentedControl(const char* name, BMessage* message, segmented_control_size size = B_SEGMENTED_CONTROL_NORMAL);</div></div>
+			<div class="member"><div class="sig">void AddSegment(const char* label, int32 glyph = 0);
+int32 CountSegments() const;
+void SetSegmentLabel(int32 index, const char* label);</div><p>The label may be NULL for a glyph alone; glyph 0 is none.</p></div>
+			<div class="member"><div class="sig">void SetSegmentEnabled(int32 index, bool enabled);
+bool IsSegmentEnabled(int32 index) const;</div><p>A disabled segment is gray and cannot be chosen.</p></div>
+			<div class="member"><div class="sig">void SetChosenFont(const BFont* font);
+void SetEqualWidths(bool equal);</div><p>The font of the chosen label (NULL: the view font in bold), and every segment as wide as the widest, so the control can fill a column.</p></div>
+<pre class="code">#include &lt;SegmentedControl.h&gt;
+
+BAppearanceKit::BSegmentedControl* align = <span class="k">new</span> BAppearanceKit::BSegmentedControl(
+	<span class="s">"align"</span>, <span class="k">new</span> BMessage(kMsgAlign));
+align-&gt;AddSegment(NULL, R5_GLYPH_ALIGN_LEFT);
+align-&gt;AddSegment(NULL, R5_GLYPH_ALIGN_CENTER);
+align-&gt;AddSegment(NULL, R5_GLYPH_ALIGN_RIGHT);
+align-&gt;AddSegment(NULL, R5_GLYPH_ALIGN_JUSTIFY);</pre>
 		</section>
 
 		<!-- BTiltLevel -->

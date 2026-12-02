@@ -9,6 +9,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-02 - Quill round 1: a word processor on the Document Kit (#4802)
+
+- **Problem:** R5 had no word processor. StyledEdit edits plain and styled text, and nothing on R5 reads or writes OpenDocument.
+- **What changed:**
+  - Quill (`distro/apps/quill`, regular image): one window per document with menu bar, toolbar, ruler, status line and a side panel (Text and Page; Styles and Table/Image are gray). Pages on white paper, zoom 25 to 400 %, caret, selection, clipboard, unlimited undo. Text layout on HarfBuzz and ICU (Latin, Arabic, Hebrew, CJK; right-to-left paragraphs). Character and paragraph formatting, tab stops and indents on the ruler, page size and margins.
+  - Files go through `BTranslatorRoster` only; ODT is the default, Save as picks the format by extension. New ODT translator (pugixml, miniz); the plain text and RTF translators now read and write the Document Kit's base format.
+  - Print and Save as PDF through `BPrintJob`. PDF Writer draws underline and strikeout.
+  - BFS attributes (title, author, pages, words, language, status) with the MIME types' attribute list, Recent documents, node monitoring of the open file, autosave 3 s after the last change, a recovery copy for untitled documents. `.rtf` opens in Quill; `.txt` stays with StyledEdit.
+  - Settings window on `BSettingsWindow` (General, Files) with Haiku icons and no wrench; About on `BAboutPanel`.
+  - Document Kit `libr5doc.so` (both images), and in libr5ui `BSegmentedControl`, `BSettingsWindow` and `BAboutPanel`.
+  - Noto Sans Arabic and Hebrew installed, so those scripts no longer show as boxes.
+  - `scripts/apply-quill.py` copies everything into the tree (no string patch). Licences: `THIRD_PARTY_NOTICES.md`, `docs/LICENSING.md`. Contract: `docs/QUILL.md`; developer side: `docs/LIBR5.md`, R5Book `document-kit.html`.
+- **Mistakes on the way:** HarfBuzz's `harfbuzz.cc` got no C++ headers from jam (only `.cpp` does), so a small `harfbuzz-r5.cpp` includes it; `hb.h` needed a system include path; the shared `DocumentText.cpp` in the multi-arch plain text and RTF Jamfiles needs its `SEARCH` after the `Translator` call; Quill needs `libtracker.so` for `BFilePanel`.
+- **Tested:** `scripts/build-locked.sh` (AMD64, regular image) passes with Quill, `libr5doc.so`, the ODT translator and HarfBuzz; `jam -q QuillLayoutTest` builds the layout test for R5. The layout test ran on the build host and passed its 49 checks (Latin, Arabic, Hebrew, CJK); it was not run on R5.
+- **Not tested:** Quill was not started; nothing ran in QEMU or VirtualBox (the lead runs the VirtualBox check). Not checked on a running system: the glass look of the toolbar and panel, Print, Save as PDF (the PDF Writer test page with underline and strikeout was not made), ODT files from other programs, autosave and recovery, node monitoring.
+- **Limits:** no input methods; ODT lists and tables come in as plain paragraphs; `.txt` keeps text only; the printed paper size comes from the printer settings; the program icon is a stand-in (Haiku `File_Text_Open`).
+
 ## 2026-12-02 - Stick 59: the administrator prompt after a screen change, a forgotten password in Safe mode, SDL with Vulkan on RADV, and vkQuake2 (#4792, #4786, #4778, #4753, #4768)
 
 - **What ran:** the anyboot image from `main` 1dd070848d (build 10086) on the Ryzen 5 5625U with the HDMI screen left of the panel, planted with `plant-display-core-stick.sh --default --gpu-debug`. SDL's own `testvulkan` for SDL3 and for SDL2 (through sdl2-compat) were copied into `/boot/home/config/non-packaged/bin` as `sdl3-testvulkan` and `sdl2-testvulkan` for this stick only; they are not part of the image. Three starts: normal, Safe mode, normal.
