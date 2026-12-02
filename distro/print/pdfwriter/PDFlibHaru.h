@@ -11,9 +11,9 @@
  * - patterns: PDF_begin_pattern() returns -1, so PDF Writer paints with the
  *   plain colour;
  * - "underline" and "strikeout" are not drawn;
- * - text is UTF-8 with an embedded TrueType font; a font libharu cannot
- *   embed (Type 1, OpenType CFF) falls back to an installed TrueType font,
- *   then to Helvetica with Latin text only;
+ * - text is UTF-8 with an embedded TrueType font. A font libharu cannot
+ *   embed (Type 1, OpenType CFF) is drawn as glyph outlines. Helvetica is
+ *   only used when no font is installed, and then only Latin-1;
  * - encryption and the PDF version are ignored (PDF Writer had them
  *   switched off).
  */
@@ -119,6 +119,9 @@ void		PDF_encoding_set_char(PDF* p, const char* encoding, int slot,
 				const char* glyphName, int unicode);
 void		PDF_set_text_pos(PDF* p, float x, float y);
 void		PDF_show2(PDF* p, const char* text, int length);
+void		PDF_begin_actual_text(PDF* p, const char* utf8, int length,
+				float x, float y, float fontSize);
+void		PDF_end_actual_text(PDF* p);
 
 int			PDF_add_bookmark(PDF* p, const char* text, int parent,
 				int open);

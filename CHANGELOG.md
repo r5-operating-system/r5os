@@ -9,6 +9,47 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-01 - Print setup visible after Sign in and complete PDF text layer (#4759)
+
+- Problem:
+  1. After Sign in, Print setup did not appear on the framebuffer and Enter did not reach OK.
+  2. `Font page.pdf` only had the short labels (`Greek:`, `Cyrillic`, `Arabic:`, `Japan`) in the text layer; the Latin, Greek, Cyrillic, Arabic and Japanese sentences were missing.
+- Cause (verified before changing):
+  1. `print_server` starts at boot (`distro/print/launch/print_server`), so `AS_GET_DESKTOP` attaches it to Desktop 0 (`uid 0`). On Sign in, `AppServer::_ActivateDesktop()` hid Desktop 0 without handing uid 0 system services over to Desktop 1001 (`Desktop::_AdoptApp()` was only called in `_DestroyDesktop()`). A diagnostic log in `ServerApp::_CreateWindow()` confirmed `create window "Page setup" team 82 uid 0 desktop 0 shown 0` while `print_addon_server` (`"PDF Writer"`, started after Sign in) landed on `desktop 1001 shown 1`.
+  2. `PDFWriter::ToUnicode()` (`distro/print/pdfwriter/PDFText.cpp`) appended 2-byte big-endian UCS-2 pairs with `BString::Append(pair, 2)`, which calls `strlen_clamp(pair, 2)` and drops every NUL byte — dropping all code points `< 0x100` so `unicode.Length()` only counted non-ASCII characters and truncated `DrawString()`. In addition, `NotoSansCJKjp-VF.otf` (CFF2, no `glyf`) is drawn as outlines with `BFont::GetGlyphShapes()`, which had no PDF text layer.
+- Change:
+  - `distro/desktop/src/servers/app/Desktop.h`, `Desktop.cpp`, `distro/app_server/AppServer.cpp`: on `AppServer::_ActivateDesktop()` to a user desktop (`uid >= 1000`), hand off only the four shared uid 0 UI system services (`r5_is_shared_ui_service()`: `application/x-vnd.Be-PSRV`, `application/x-vnd.Haiku-debug_server`, `application/x-vnd.Haiku-bluetooth_server`, `application/x-vnd.Be-ROST`) from hidden desktops to the shown desktop via `Desktop::HandoffSystemApps()` and the existing `Desktop::_AdoptApp()` (`kMsgAdoptApp`) path. `Login`, `input_server`, the uid 0 `notification_server`, headless daemons, and any user-launched root programs stay bound to their desktop and never move to another person's screen. Updated `docs/MULTIUSER.md` to match.
+  - `distro/print/pdfwriter/PDFText.cpp`: `ToUnicode()` writes directly via `LockBuffer()` / `UnlockBuffer(outLen)` so NUL bytes in UCS-2 are preserved.
+  - `distro/print/pdfwriter/PDFlibHaru.h`, `PDFlibHaru.cpp`, `PDFText.cpp`: wrap outline-drawn glyphs in `/Span << /ActualText <FEFF...> >> BDC ... EMC` with an invisible text anchor (`3 Tr`) so CFF/CFF2 faces such as `Noto Sans CJK JP` are included in the PDF text layer.
+  - `scripts/pdf-font-page.cpp`, `scripts/pdf-fonts-guest.sh`, `scripts/qemu-pdf-fonts.py`: fix `Insert(split, kSecond, ...)` so `kSecond` is appended after `kFirst` instead of splitting `語` at offset 0; confirm Print setup with Enter (no `'cwok'` workaround) and with a mouse click on OK from StyledEdit; fix PDF filename extraction from `bfs_shell` output.
+  - Merged `origin/main` (including `#4772` and `#4773`) into `r5/pdf-real-fonts`.
+- Tested (QEMU KVM, AMD64 image built with `scripts/build-locked.sh`, 1 Dec 2026):
+  - **Save as PDF & Print setup (administrator `user`, uid 1001):** screendumps `page.png` vs `pagesetup.png` show Print setup on screen (`36753/36783` pixels = 99.9% changed in `(160,80)-(343,281)`). Enter confirmed OK in `pdf-font-page` and wrote `Documents/Font page.pdf` (56,564 bytes, embedding `Manrope-Regular` and `NotoSerif-Regular`, no Helvetica); mouse click at `(300, 261)` confirmed OK in StyledEdit and wrote `Documents/Scripts.txt.pdf` (18,988 bytes, with "Saved as PDF" notification). Decompressing the PDF streams and decoding `/ToUnicode` CMaps and `/ActualText` spans in Python extracted all 12 lines of `Font page.pdf` verbatim (Manrope and Noto Serif: Latin, Greek `αβγδε Ω`, Cyrillic `Я журавль`, Arabic `العربية`, Japanese `あ日本語`).
+  - **Multi-user hand-off & root-app isolation (`user` uid 1001 + standard account `alice` uid 1002):** one QEMU run covering Sign in, Lock & Unlock, Switch to `alice` and back, and Log out & Sign in again. Print setup appeared with 100.0% pixel diff in `(160,80)-(343,281)` on every transition (`u1_print`, `u1_unlocked_print`, `u2_print`, `u1_back_print`, `u1_relogin_print`). A uid 0 test window (`Root test app`, solid red) started on `user`'s desktop stayed isolated on Desktop 1001 (`100.0%` red on `u1_base`/`u1_unlocked`/`u1_back`, `0.0%` red on `locked` and `u2_base` / `u2_print`). Syslog confirms only `bluetooth_server`, `print_server`, and `debug_server` moved on user switches.
+  - **Multiscreen left test screen (`scripts/qemu-multiscreen.py`, `R5_MS_EXTRA="multi_screen_place R5-0000-1 -1280 0"`, `R5_MS_POINTER=usb-mouse`):** `input_server` stayed untouched on Desktop 0; syslog logged `input_server: screen bounds -1280,0 2560x800, main 0,0 1280x800, 2 screen(s), pointer 640,400 -> 640,400 (not moved since start, middle of the main screen)` and `app_server: shown, pointer at 1920,400 (client 640,400)`; `base.png` shows the pointer in the middle of the main screen.
+- Limits / not tested:
+  - No real printer was tested (only Save as PDF in QEMU).
+  - `pdftotext` is not installed on the build host, so text extraction was verified by parsing the PDF content streams, `/ToUnicode` CMaps, and `/ActualText` spans in Python rather than running the `pdftotext` binary directly.
+  - Not tested on the 5625U or with a rendered pixel comparison of the PDF against the screen.
+
+## 2026-12-01 - Save as PDF embeds the font on the page (#4759)
+
+- Problem: Save as PDF wrote the page in Helvetica. Latin looked right. Greek, Cyrillic, Arabic and Japanese became "?".
+- Cause, from the code and the fonts in the image, before the fix:
+  - `Fonts::ttf_get_fontname()` (`distro/print/pdfwriter/Fonts.cpp`) reads a TrueType table directory entry as 12 bytes. An entry is 16 bytes (tag, checksum, offset, length). The length was never read, so the walk left the name table and `p->fontFiles` stayed empty.
+  - Checked on `distro/fonts/manrope/manrope-regular.ttf` (the system font, glyf, name "Manrope" / "Regular", fsType 0): the broken walk does not see the `name` table. The same walk misses `NotoSans-Regular.ttf` and `NotoSerif-Regular.ttf` from `noto-20260201-1`.
+  - With an empty list, the fallback names ("Noto Sans-Regular", "DejaVu Sans-Book", "Manrope-Regular") were never found, so `PDF_findfont()` used Helvetica and WinAnsi, which stores anything outside Latin-1 as "?".
+  - libharu was not the first failure. It can embed these TrueType files (glyf, Windows English name ids 6 and 2). It cannot embed OpenType CFF. The CJK font in the image is `NotoSansCJKjp-VF.otf` (CFF2, no glyf, 30,766,960 bytes), from `noto_sans_cjk_jp-2.004-2`.
+- Change:
+  - The table walk reads the length. A `.ttc` is scanned face by face. Only a face with a `glyf` table is registered, under the family and style FreeType gives `BFont` (Windows English, typographic name when the file has one).
+  - That face is embedded with UTF-8. A character the face does not have follows the screen's fallback list (Noto Sans, Noto Sans Thai, Noto Sans CJK JP, the symbol fonts, Noto Color Emoji).
+  - A face libharu cannot embed is drawn with `BFont::GetGlyphShapes()` (the outlines). Helvetica is used only when no font file was found, and that choice is logged.
+- Tested, QEMU, administrator (login `user`, uid 1001), AMD64 image, 1 Dec 2026. Not a 5625U boot.
+  - Print setup is created at 160,80 and OK is enabled from the driver's defaults (one page, all pages, one copy). The off-screen application-modal alert that used to keep the printing program in front is gone. The window reports itself shown. A pixel diff of the framebuffer before and after it opens changes 36 pixels (the clock). The dialog is not on the screen, and Enter does not reach OK. Sending the window's OK message does confirm the job.
+  - `Documents/Font page.pdf` is 44,531 bytes. It embeds `Manrope-Regular` and `NotoSerif-Regular` (`/FontFile2` twice, no Helvetica). The text layer has the labels Greek, Cyrillic, Arabic and Japan for both faces, and not the sentences or the non-Latin letters. Before that, a crash in `convert_from_utf8` (`utf8_mbtowc`) aborted the same page; `ToUnicode` now decodes UTF-8 itself. An earlier StyledEdit PDF from the same day (`Scripts.txt.pdf`, 18,895 bytes) embedded Manrope and did put more of the document in the text layer.
+  - Syslog: `PDF Writer fonts: 104 font files, 104 named, 102 TrueType outlines, 0 rejected`, then the two embeds. The CJK face is logged as not TrueType (no glyf). The image has no Arabic font.
+- Not tested: a boot on the 5625U, a standard account, and a rendered pixel comparison of the PDF against the screen.
+
 ## 2026-12-01 - Stick 57: the pointer stays on the main screen on real hardware; no compositor freeze in vkQuake2 (#4760, #4768)
 
 - **Stick:** anyboot from `main` d46ec363d4 (#4771, #4772, #4773), `scripts/plant-display-core-stick.sh --default --gpu-debug`, written with `scripts/write-stick.py --no-source-check` (owner's yes). The pre-stick check refused only the boot script `check`: the image has the copy from the pinned `mesa_radv` package of 26 Nov, without the `fence-stall.txt` collection of #4771. Everything else matched `main`. Logs: `generated/boot-5625u-57`.

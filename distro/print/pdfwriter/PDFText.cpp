@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <syslog.h>
 
 #include <Debug.h>
 #include <StorageKit.h>
@@ -134,14 +135,9 @@ PDFWriter::FindFont(char* fontName, bool embed, font_encoding encoding)
 	REPORT(kDebug, fPage, "Create new font, %sembed, encoding %s",
 		embed ? "" : "do not ", encoding_name);
 	int font = PDF_findfont(fPdf, fontName, encoding_name, embed);
-	if (font != -1) {
-		REPORT(kDebug, fPage, "font created");
-		cache = new Font(fontName, font, encoding);
-		fFontCache.AddItem(cache);
-	} else {
-		REPORT(kError, fPage, "Could not create font '%s': %s", fontName,
-			PDF_get_errmsg(fPdf));
-	}
+	REPORT(kDebug, fPage, "%s", font != -1 ? "font created" : "font is outlines");
+	cache = new Font(fontName, font, encoding);
+	fFontCache.AddItem(cache);
 	return font;
 }
 
@@ -171,29 +167,50 @@ PDFWriter::ToUtf8(uint32 encoding, const char *string, BString &utf8)
 void
 PDFWriter::ToUnicode(const char *string, BString &unicode)
 {
-	int32 len = strlen(string);
-	int32 srcLen = len, destLen = 255;
-	int32 state = 0;
-	char buffer[256];
-	int32 srcStart = 0;
-	int i = 0;
-
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// convert_from_utf8 faulted in print_addon_server (utf8_mbtowc) while
+	// saving a page that mixes scripts (QEMU, 1 Dec 2026). Decode UTF-8 to
+	// big-endian UCS-2 here. A byte that is not UTF-8 becomes U+FFFD.
+	// Use LockBuffer/UnlockBuffer(outLen) because BString::Append(const char*,
+	// int32) stops at NUL bytes, which dropped every code point < 0x100.
 	unicode = "";
-	if (len == 0) return;
-
-	do {
-		convert_from_utf8(B_UNICODE_CONVERSION, &string[srcStart], &srcLen,
-			buffer, &destLen, &state);
-		srcStart += srcLen;
-		len -= srcLen;
-		srcLen = len;
-
-		char *b = unicode.LockBuffer(i + destLen);
-		memcpy(&b[i], buffer, destLen);
-		unicode.UnlockBuffer(i + destLen);
-		i += destLen;
-		destLen = 255;
-	} while (len > 0);
+	if (string == NULL || *string == '\0')
+		return;
+	int32 maxBytes = (int32)strlen(string) * 2;
+	char* out = unicode.LockBuffer(maxBytes);
+	if (out == NULL)
+		return;
+	int32 outLen = 0;
+	const unsigned char* s = (const unsigned char*)string;
+	while (*s != 0) {
+		uint32 code = 0xFFFD;
+		int32 advance = 1;
+		if (*s < 0x80) {
+			code = *s;
+		} else if ((*s & 0xE0) == 0xC0 && (s[1] & 0xC0) == 0x80) {
+			code = ((uint32)(*s & 0x1F) << 6) | (s[1] & 0x3F);
+			advance = 2;
+		} else if ((*s & 0xF0) == 0xE0 && (s[1] & 0xC0) == 0x80
+			&& (s[2] & 0xC0) == 0x80) {
+			code = ((uint32)(*s & 0x0F) << 12) | ((uint32)(s[1] & 0x3F) << 6)
+				| (s[2] & 0x3F);
+			advance = 3;
+		} else if ((*s & 0xF8) == 0xF0 && (s[1] & 0xC0) == 0x80
+			&& (s[2] & 0xC0) == 0x80 && (s[3] & 0xC0) == 0x80) {
+			code = ((uint32)(*s & 0x07) << 18) | ((uint32)(s[1] & 0x3F) << 12)
+				| ((uint32)(s[2] & 0x3F) << 6) | (s[3] & 0x3F);
+			advance = 4;
+		}
+		s += advance;
+		if (code > 0xFFFF)
+			code = 0xFFFD;
+		out[outLen++] = (char)(code >> 8);
+		out[outLen++] = (char)code;
+	}
+	unicode.UnlockBuffer(outLen);
+// SPDX-SnippetEnd
 }
 
 
@@ -217,7 +234,8 @@ uint16
 PDFWriter::CodePointSize(const char* s)
 {
 	uint16 i = 1;
-	for (s++; !BeginsChar(*s); s++) i++;
+	for (s++; *s != 0 && !BeginsChar(*s); s++)
+		i++;
 	return i;
 }
 
@@ -230,63 +248,124 @@ PDFWriter::RecordDests(const char* s)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+// The same order as the screen (distro/app_server/skia/SkiaText.cpp): the
+// font that was asked for, then the first fallback that has the character.
+static const char* kScreenFallbacks[] = {
+	"Noto Sans", "Noto Sans Thai", "Noto Sans CJK JP",
+	"Noto Sans Symbols", "Noto Sans Symbols2", "Noto Color Emoji", NULL
+};
+// SPDX-SnippetEnd
+
+
+bool
+PDFWriter::PaintCharacter(BFont& face, const char* utf8, int16 size,
+	bool requireGlyph)
+{
+	bool has = false;
+	face.GetHasGlyphs(utf8, 1, &has, false);
+	if (requireGlyph && !has)
+		return false;
+
+	char fontName[B_FONT_FAMILY_LENGTH + B_FONT_STYLE_LENGTH + 2];
+	GetFontName(&face, fontName);
+	int font = FindFont(fontName, true, macroman_encoding);
+
+	if (font >= 0) {
+		fState->font = font;
+		uint16 flags = fState->beFont.Face();
+		PDF_set_parameter(fPdf, "underline", (flags & B_UNDERSCORE_FACE) != 0
+			? "true" : "false");
+		PDF_set_parameter(fPdf, "strikeout", (flags & B_STRIKEOUT_FACE) != 0
+			? "true" : "false");
+		PDF_set_value(fPdf, "textrendering",
+			(flags & B_OUTLINED_FACE) != 0 ? 1 : 0);
+		PDF_setfont(fPdf, font, scale(face.Size()));
+
+		const float x = tx(fState->penX);
+		const float y = ty(fState->penY);
+		const float rotation = fState->beFont.Rotation();
+		if (rotation != 0.0) {
+			PDF_save(fPdf);
+			PDF_translate(fPdf, x, y);
+			PDF_rotate(fPdf, rotation);
+			PDF_set_text_pos(fPdf, 0, 0);
+		} else
+			PDF_set_text_pos(fPdf, x, y);
+		PDF_show2(fPdf, utf8, size);
+		if (rotation != 0.0)
+			PDF_restore(fPdf);
+		return true;
+	}
+
+	// libharu cannot embed this face (OpenType CFF, or Type 1). The
+	// outlines are the same face the screen drew; wrap them in an
+	// /ActualText span with invisible text so the text layer is preserved.
+	BShape glyph;
+	BShape* shapes[1] = { &glyph };
+	face.GetGlyphShapes(utf8, 1, shapes);
+	if (!glyph.Bounds().IsValid())
+		return true;
+	PDF_begin_actual_text(fPdf, utf8, size, tx(fState->penX), ty(fState->penY),
+		scale(face.Size()));
+	BPoint pen(fState->penX, fState->penY);
+	PushInternalState();
+	SetOrigin(pen);
+	{
+		DrawShape iterator(this, false, true);
+		iterator.Iterate(&glyph);
+	}
+	PopInternalState();
+	PDF_end_actual_text(fPdf);
+	return true;
+}
+
+
 void
 PDFWriter::DrawChar(uint16 unicode, const char* utf8, int16 size)
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-	// R5: the character goes to the font as UTF-8; libharu embeds the
-	// TrueType font and maps it (PDFlibHaru.h).
 	if (!MakesPDF())
 		return;
 
-	char fontName[B_FONT_FAMILY_LENGTH + B_FONT_STYLE_LENGTH + 1];
-	int font;
-	GetFontName(&fState->beFont, fontName);
-	font = FindFont(fontName, true, macroman_encoding);
-// SPDX-SnippetEnd
+	BFont face = fState->beFont;
+	if (PaintCharacter(face, utf8, size, true))
+		return;
 
-	if (font < 0) {
-		REPORT(kWarning, fPage, "**** PDF_findfont(%s) failed, back to default "
-			"font", fontName);
-		font = PDF_findfont(fPdf, "Helvetica", "UTF-8", 0);
+	font_family family;
+	font_style style;
+	fState->beFont.GetFamilyAndStyle(&family, &style);
+	for (int i = 0; kScreenFallbacks[i] != NULL; i++) {
+		if (strcmp(kScreenFallbacks[i], family) == 0)
+			continue;
+		BFont trial(fState->beFont);
+		if (trial.SetFamilyAndStyle(kScreenFallbacks[i], style) != B_OK
+			&& trial.SetFamilyAndStyle(kScreenFallbacks[i], "Regular") != B_OK)
+			continue;
+		trial.SetSize(fState->beFont.Size());
+		if (PaintCharacter(trial, utf8, size, true))
+			return;
 	}
 
-	fState->font = font;
-
-	uint16 face = fState->beFont.Face();
-	PDF_set_parameter(fPdf, "underline", (face & B_UNDERSCORE_FACE) != 0
-		? "true" : "false");
-	PDF_set_parameter(fPdf, "strikeout", (face & B_STRIKEOUT_FACE) != 0
-		? "true" : "false");
-	PDF_set_value(fPdf, "textrendering", (face & B_OUTLINED_FACE) != 0 ? 1 : 0);
-
-	PDF_setfont(fPdf, fState->font, scale(fState->beFont.Size()));
-
-	const float x = tx(fState->penX);
-	const float y = ty(fState->penY);
-	const float rotation = fState->beFont.Rotation();
-	const bool rotate = rotation != 0.0;
-
-	if (rotate) {
-		PDF_save(fPdf);
-		PDF_translate(fPdf, x, y);
-		PDF_rotate(fPdf, rotation);
-	    PDF_set_text_pos(fPdf, 0, 0);
-	} else
-	    PDF_set_text_pos(fPdf, x, y);
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-	PDF_show2(fPdf, utf8, size);
-// SPDX-SnippetEnd
-
-
-	if (rotate) {
-		PDF_restore(fPdf);
+	if (fFonts->Length() == 0) {
+		syslog(LOG_INFO, "PDF Writer: no font is installed, so U+%04X uses "
+			"Helvetica", unicode);
+		char fontName[8];
+		strcpy(fontName, "Helvetica");
+		int font = PDF_findfont(fPdf, "Helvetica", "WinAnsiEncoding", 0);
+		if (font < 0)
+			return;
+		fState->font = font;
+		PDF_setfont(fPdf, font, scale(fState->beFont.Size()));
+		PDF_set_text_pos(fPdf, tx(fState->penX), ty(fState->penY));
+		PDF_show2(fPdf, utf8, size);
+		return;
 	}
+
+	// Nothing has this character. The screen draws the font's own
+	// missing glyph, not a question mark.
+	PaintCharacter(face, utf8, size, false);
 }
 
 

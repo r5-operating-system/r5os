@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <syslog.h>
 
 #include <List.h>
 #include <Message.h>
@@ -18,6 +19,8 @@
 #include <StringList.h>
 
 #include <hpdf.h>
+#include <hpdf_pages.h>
+#include <hpdf_streams.h>
 
 
 struct LocalLink {
@@ -51,6 +54,8 @@ struct PDF_s {
 	BObjectList<LocalLink, true>	links;
 	BMessage						fontFiles;
 		// font name -> file (string)
+	BMessage						fontFaces;
+		// font name -> face index in a collection (int32)
 	BMessage						loadedFonts;
 		// font name -> handle (int32)
 	BMessage						virtualFiles;
@@ -306,8 +311,19 @@ PDF_set_parameter(PDF* p, const char* key, const char* value)
 		const char* separator = strstr(value, "==");
 		if (separator != NULL) {
 			BString name(value, separator - value);
+			const char* rest = separator + 2;
+			const char* faceMark = strstr(rest, "==");
+			BString path;
+			int32 face = 0;
+			if (faceMark != NULL) {
+				path.SetTo(rest, faceMark - rest);
+				face = atoi(faceMark + 2);
+			} else
+				path = rest;
 			p->fontFiles.RemoveName(name.String());
-			p->fontFiles.AddString(name.String(), separator + 2);
+			p->fontFiles.AddString(name.String(), path);
+			p->fontFaces.RemoveName(name.String());
+			p->fontFaces.AddInt32(name.String(), face);
 		}
 		return;
 	}
@@ -740,10 +756,12 @@ add_font(PDF* p, HPDF_Font font, bool utf8)
 
 
 static HPDF_Font
-load_truetype(PDF* p, const BString& file)
+load_truetype(PDF* p, const char* wanted, const BString& file, int32 face)
 {
-	if (file.Length() < 4)
+	if (file.Length() < 4) {
+		syslog(LOG_INFO, "PDF Writer: \"%s\" has no file", wanted);
 		return NULL;
+	}
 	BString extension;
 	file.CopyInto(extension, file.Length() - 4, 4);
 	extension.ToLower();
@@ -752,63 +770,68 @@ load_truetype(PDF* p, const BString& file)
 	if (extension == ".ttf")
 		name = HPDF_LoadTTFontFromFile(p->doc, file.String(), HPDF_TRUE);
 	else if (extension == ".ttc")
-		name = HPDF_LoadTTFontFromFile2(p->doc, file.String(), 0, HPDF_TRUE);
-	if (name == NULL)
+		name = HPDF_LoadTTFontFromFile2(p->doc, file.String(), (HPDF_UINT)face,
+			HPDF_TRUE);
+	else {
+		syslog(LOG_INFO, "PDF Writer: \"%s\" file %s is not TrueType",
+			wanted, file.String());
 		return NULL;
-	return HPDF_GetFont(p->doc, name, "UTF-8");
+	}
+	if (name == NULL) {
+		syslog(LOG_INFO, "PDF Writer: libharu refused \"%s\" (%s) %s",
+			wanted, p->error.String(), file.String());
+		return NULL;
+	}
+	HPDF_Font font = HPDF_GetFont(p->doc, name, "UTF-8");
+	if (font == NULL) {
+		syslog(LOG_INFO, "PDF Writer: UTF-8 font failed for \"%s\" (%s)",
+			wanted, p->error.String());
+		return NULL;
+	}
+	syslog(LOG_INFO, "PDF Writer: embedded \"%s\" from %s", wanted,
+		file.String());
+	return font;
 }
 
 
-/*!	The font named \a fontName ("Family-Style", registered with
-	"FontOutline"), embedded with UTF-8. When libharu cannot use that file,
-	the first TrueType font that loads, then Helvetica.
+/*!	The font named \a fontName ("Family-Style"), embedded with UTF-8 when
+	that file is TrueType. -1 when it is not: the caller draws the outlines
+	or, only when nothing is installed, asks for "Helvetica".
 */
 int
 PDF_findfont(PDF* p, const char* fontName, const char*, int)
 {
-	static const char* kFallback = "r5:fallback";
 	int32 loaded;
-	if (p->loadedFonts.FindInt32(fontName, &loaded) == B_OK)
+	if (fontName != NULL && p->loadedFonts.FindInt32(fontName, &loaded) == B_OK)
 		return loaded;
+
+	if (fontName != NULL && strcmp(fontName, "Helvetica") == 0) {
+		HPDF_Font base = HPDF_GetFont(p->doc, "Helvetica", "WinAnsiEncoding");
+		if (base == NULL)
+			return -1;
+		int handle = add_font(p, base, false);
+		p->loadedFonts.AddInt32(fontName, handle);
+		syslog(LOG_INFO, "PDF Writer: Helvetica (WinAnsi). Letters outside "
+			"Latin-1 become ?.");
+		return handle;
+	}
 
 	HPDF_Font font = NULL;
 	BString file;
-	if (p->fontFiles.FindString(fontName, &file) == B_OK)
-		font = load_truetype(p, file);
+	int32 face = 0;
+	if (fontName != NULL && p->fontFiles.FindString(fontName, &file) == B_OK) {
+		p->fontFaces.FindInt32(fontName, &face);
+		font = load_truetype(p, fontName, file, face);
+	} else {
+		syslog(LOG_INFO, "PDF Writer: no TrueType file for \"%s\"",
+			fontName != NULL ? fontName : "");
+	}
 
-	int handle;
+	int handle = -1;
 	if (font != NULL)
 		handle = add_font(p, font, true);
-	else if (p->loadedFonts.FindInt32(kFallback, &loaded) == B_OK) {
-		// One fallback for every font that did not load.
-		handle = loaded;
-	} else {
-		const char* preferred[] = { "Noto Sans-Regular",
-			"DejaVu Sans-Book", "Manrope-Regular" };
-		for (size_t i = 0; font == NULL
-				&& i < sizeof(preferred) / sizeof(preferred[0]); i++) {
-			if (p->fontFiles.FindString(preferred[i], &file) == B_OK)
-				font = load_truetype(p, file);
-		}
-		char* name;
-		type_code type;
-		for (int32 i = 0; font == NULL && p->fontFiles.GetInfo(B_STRING_TYPE,
-				i, &name, &type) == B_OK; i++) {
-			if (p->fontFiles.FindString(name, &file) == B_OK)
-				font = load_truetype(p, file);
-		}
-		if (font != NULL)
-			handle = add_font(p, font, true);
-		else {
-			font = HPDF_GetFont(p->doc, "Helvetica", "WinAnsiEncoding");
-			if (font == NULL)
-				return -1;
-			handle = add_font(p, font, false);
-		}
-		p->loadedFonts.AddInt32(kFallback, handle);
-	}
-	p->loadedFonts.RemoveName(fontName);
-	p->loadedFonts.AddInt32(fontName, handle);
+	if (fontName != NULL)
+		p->loadedFonts.AddInt32(fontName, handle);
 	return handle;
 }
 
@@ -857,6 +880,92 @@ PDF_show2(PDF* p, const char* text, int length)
 	HPDF_Page_EndText(p->page);
 	p->textX = position.x;
 	p->textY = position.y;
+}
+
+
+void
+PDF_begin_actual_text(PDF* p, const char* utf8, int length, float x, float y,
+	float fontSize)
+{
+	if (!has_page(p) || utf8 == NULL || length <= 0)
+		return;
+	HPDF_PageAttr attr = (HPDF_PageAttr)p->page->attr;
+	if (attr == NULL || attr->stream == NULL)
+		return;
+
+	BString hex("<FEFF");
+	const unsigned char* s = (const unsigned char*)utf8;
+	const unsigned char* end = s + length;
+	while (s < end) {
+		uint32 code = 0xFFFD;
+		int32 advance = 1;
+		if (*s < 0x80) {
+			code = *s;
+		} else if ((*s & 0xE0) == 0xC0 && s + 1 < end
+			&& (s[1] & 0xC0) == 0x80) {
+			code = ((uint32)(*s & 0x1F) << 6) | (s[1] & 0x3F);
+			advance = 2;
+		} else if ((*s & 0xF0) == 0xE0 && s + 2 < end
+			&& (s[1] & 0xC0) == 0x80 && (s[2] & 0xC0) == 0x80) {
+			code = ((uint32)(*s & 0x0F) << 12) | ((uint32)(s[1] & 0x3F) << 6)
+				| (s[2] & 0x3F);
+			advance = 3;
+		} else if ((*s & 0xF8) == 0xF0 && s + 3 < end
+			&& (s[1] & 0xC0) == 0x80 && (s[2] & 0xC0) == 0x80
+			&& (s[3] & 0xC0) == 0x80) {
+			code = ((uint32)(*s & 0x07) << 18) | ((uint32)(s[1] & 0x3F) << 12)
+				| ((uint32)(s[2] & 0x3F) << 6) | (s[3] & 0x3F);
+			advance = 4;
+		}
+		s += advance;
+		char buf[10];
+		if (code <= 0xFFFF) {
+			snprintf(buf, sizeof(buf), "%04X", (unsigned)code);
+			hex << buf;
+		} else if (code <= 0x10FFFF) {
+			code -= 0x10000;
+			uint16 high = (uint16)(0xD800 + (code >> 10));
+			uint16 low = (uint16)(0xDC00 + (code & 0x3FF));
+			snprintf(buf, sizeof(buf), "%04X%04X", high, low);
+			hex << buf;
+		}
+	}
+	hex << ">";
+
+	BString marker("/Span << /ActualText ");
+	marker << hex << " >> BDC\n";
+	HPDF_Stream_WriteStr(attr->stream, marker.String());
+
+	// Emit an invisible text glyph at the character's baseline so PDF text
+	// extractors (pdftotext / Poppler, PDFium) anchor the /ActualText span
+	// at the exact line and x position before the vector outlines are drawn.
+	HPDF_Font textFont = NULL;
+	if (p->font >= 0 && p->font < p->fonts.CountItems())
+		textFont = p->fonts.ItemAt(p->font)->font;
+	else if (p->fonts.CountItems() > 0)
+		textFont = p->fonts.ItemAt(0)->font;
+	else
+		textFont = HPDF_GetFont(p->doc, "Helvetica", "WinAnsiEncoding");
+	if (textFont != NULL) {
+		HPDF_Page_BeginText(p->page);
+		HPDF_Page_SetFontAndSize(p->page, textFont, fontSize);
+		HPDF_Page_SetTextRenderingMode(p->page, HPDF_INVISIBLE);
+		HPDF_Page_MoveTextPos(p->page, x, y);
+		HPDF_Page_ShowText(p->page, " ");
+		HPDF_Page_EndText(p->page);
+	}
+}
+
+
+void
+PDF_end_actual_text(PDF* p)
+{
+	if (!has_page(p))
+		return;
+	HPDF_PageAttr attr = (HPDF_PageAttr)p->page->attr;
+	if (attr == NULL || attr->stream == NULL)
+		return;
+	HPDF_Stream_WriteStr(attr->stream, "EMC\n");
 }
 
 

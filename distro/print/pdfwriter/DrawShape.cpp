@@ -39,9 +39,10 @@ THE SOFTWARE.
 #endif
 
 // --------------------------------------------------
-DrawShape::DrawShape(PDFWriter *writer, bool stroke)
+DrawShape::DrawShape(PDFWriter *writer, bool stroke, bool fillAtEnd)
 	: fWriter(writer)
 	, fStroke(stroke)
+	, fFillAtEnd(fillAtEnd)
 	, fDrawn(false)
 	, fCurrentPoint(0, 0)
 {
@@ -135,7 +136,10 @@ DrawShape::IterateClose(void)
 		fSubPath.Close();
 	else
 		PDF_closepath(Pdf());
-	Draw();
+	// A glyph closes once per contour. Filling on the first close drops
+	// the rest (the hole in an o, a second letter part).
+	if (!fFillAtEnd)
+		Draw();
 	return B_OK;
 }
 

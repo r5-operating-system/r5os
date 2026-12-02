@@ -888,18 +888,27 @@ PrintServerMessenger::~PrintServerMessenger()
 void
 PrintServerMessenger::RejectUserInput()
 {
-	fHiddenApplicationModalWindow = new BAlert("bogus", "app_modal", "OK");
-	fHiddenApplicationModalWindow->DefaultButton()->SetEnabled(false);
-	fHiddenApplicationModalWindow->SetDefaultButton(NULL);
-	fHiddenApplicationModalWindow->SetFlags(fHiddenApplicationModalWindow->Flags() | B_CLOSE_ON_ESCAPE);
-	fHiddenApplicationModalWindow->MoveTo(-65000, -65000);
-	fHiddenApplicationModalWindow->Go(NULL);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// Haiku puts an off-screen application-modal alert over the program that
+	// is printing. On R5 that alert, and the program under it, stay in front
+	// of Print setup, so the dialog is never seen and Enter never reaches
+	// OK. The program is already waiting on the dialog.
+	fHiddenApplicationModalWindow = NULL;
+// SPDX-SnippetEnd
 }
 
 
 void
 PrintServerMessenger::AllowUserInput()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	if (fHiddenApplicationModalWindow == NULL)
+		return;
+// SPDX-SnippetEnd
 	fHiddenApplicationModalWindow->Lock();
 	fHiddenApplicationModalWindow->Quit();
 }
