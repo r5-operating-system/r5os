@@ -100,8 +100,8 @@ SCRIPTS = {
 }
 
 # Files planted in /boot/home (plant-m8-stick.sh, M8). The M10 stick runs
-# check, boot-next and check-user from /boot/system/bin, so nothing is
-# planted.
+# check, boot-next and check-user from /boot/system/non-packaged/bin, so
+# nothing is planted.
 HOME = ()
 
 STRINGS = (b"gpu_isolation_test", b"window vkcube")
@@ -674,37 +674,28 @@ def extract(iso_wsl: str, out: str) -> None:
     script = ROOT / "generated" / "_pre-stick-extract.sh"
     script.write_text(
         "#!/bin/bash\nset -eu\n"
-        f"rm -rf {out}\nmkdir -p {out}/haiku {out}/radv {out}/teapot {out}/tools\n"
+        f"rm -rf {out}\nmkdir -p {out}/haiku {out}/teapot {out}/tools\n"
         f"'{BFS}' --start-offset {OFFSET} '{iso_wsl}' <<EOF\n"
         + "\n".join(gets) + "\nquit\nEOF\n"
         f"'{PKG}' extract -C {out}/haiku {out}/{HAIKU_PKG}\n"
-        f"'{PKG}' extract -C {out}/radv {out}/mesa_radv-25.3.6-14-x86_64.hpkg\n"
         f"'{PKG}' extract -C {out}/teapot {out}/vulkanteapot-1.0.0-6-x86_64.hpkg\n"
         f"'{PKG}' extract -C {out}/tools {out}/vulkan_tools-1.4.367-2-x86_64.hpkg\n"
         f"test -s {out}/haiku/bin/r5-gpu-selftest\n"
         f"test -s {out}/haiku/servers/app_server\n"
         f"test -s {out}/haiku/apps/Login\n"
         f"test -s {out}/haiku/add-ons/kernel/drivers/dev/graphics/radeon_hd\n"
-        f"test -s {out}/radv/bin/check.sh\ntest -s {out}/radv/bin/boot2.sh\n"
-        f"test -s {out}/radv/bin/m8-run\n"
-        f"test -s {out}/radv/bin/m8-boot2\n"
-        f"test -s {out}/radv/bin/m8-show\n"
-        f"test -s {out}/radv/bin/check\n"
-        f"test -s {out}/radv/bin/boot-next\n"
-        f"test -s {out}/radv/bin/check-user\n"
-        f"test -s {out}/radv/bin/m11-vulkan\n"
-        f"test -s {out}/radv/bin/m11-scroll\n"
-        f"test -s {out}/radv/bin/m12-measure\n"
-        f"test -s {out}/radv/bin/m12-scenario\n"
-        f"test -s {out}/radv/bin/m13-measure\n"
         f"test -s {out}/teapot/bin/r5-wsi-window-test.sh\n"
-        f"mkdir -p {out}/home\n"
+        f"mkdir -p {out}/home {out}/bin\n"
         f"'{BFS}' --start-offset {OFFSET} '{iso_wsl}' <<EOF\n"
         + "".join(
             f"cp myfs/home/{name} :{out}/home/{name}\n" for name in HOME)
+        + "".join(
+            f"cp myfs/system/non-packaged/bin/{name} :{out}/bin/{name}\n"
+            for name in SCRIPTS)
         + f"cp myfs/home/config/settings/kernel/drivers/radeon_hd :{out}/home/radeon_hd\n"
         + f"cp myfs/home/config/settings/kernel/drivers/kernel :{out}/home/kernel\n"
-        "quit\nEOF\n",
+        "quit\nEOF\n"
+        + "".join(f"test -s {out}/bin/{name}\n" for name in SCRIPTS),
         encoding="utf-8", newline="\n")
     wsl_script = wsl(f"wslpath -u '{script}'").strip()
     wsl(f"sed -i 's/\\r$//' '{wsl_script}' && bash '{wsl_script}'")
@@ -735,13 +726,17 @@ def check_image(commit: str, iso: str) -> None:
                 f"{name} in the image is not the build from {commit}: "
                 f"image {image_sha} build {built_sha}")
         print(f"binary {name} {image_sha}")
+    # The boot tools come from distro/graphics/boot through the image, in
+    # /boot/system/non-packaged/bin, which PATH puts before the old copies
+    # in the mesa_radv package (docs/STICK-BOOT-TOOLS.md).
     for name, relative in SCRIPTS.items():
-        image_sha = file_sha_wsl(f"{out}/radv/bin/{name}")
+        image_sha = file_sha_wsl(f"{out}/bin/{name}")
         committed = sha256(blob(commit, relative))
         if image_sha != committed:
             die(
                 f"{name} in the image is not {commit}: "
                 f"image {image_sha} branch {committed}")
+        wsl(f"test -x '{out}/bin/{name}' || {{ echo '{name} is not executable'; exit 1; }}")
         print(f"script {name} {image_sha}")
     window = sha256(blob(
         commit, "distro/graphics/src/bin/r5-wsi-window-test/r5-wsi-window-test.sh"))

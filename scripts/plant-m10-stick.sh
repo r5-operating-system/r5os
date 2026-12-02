@@ -5,7 +5,8 @@
 # Stick: plant the boot 1 settings (distro/graphics/boot/radeon_hd; for M11
 # gpu_compositor true, gpu_debug true, gpu_selftest true) into r5-os-anyboot.iso, so the
 # first boot runs the self-test with every GPU switch at its default.
-# check, boot-next and check-user come from the mesa_radv package.
+# check, boot-next and check-user are in the image, from distro/graphics/boot
+# (docs/STICK-BOOT-TOOLS.md).
 # No periodic sync: rounds 3-5 synced to the stick every 2-30 s and every
 # program stalled 10-25 s while it ran. check and check-user sync once at
 # the end instead.

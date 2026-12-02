@@ -5,10 +5,11 @@ The previous file kept the name mesa_radv-25.3.6-1. An older copy of that
 same name, from 9 Nov, could be the one the image installed. The new name
 is mesa_radv-25.3.6-14, so a cached older build cannot be installed in its place.
 
-pack-radv.py ROOT               -10 plus the freshly built library and the current
-                                stick scripts (-13)
-pack-radv.py ROOT --tools-only  -10 with its library unchanged and the current
-                                stick scripts (boot-next knows m13 and m13f)
+pack-radv.py ROOT               -10 plus the freshly built library
+pack-radv.py ROOT --tools-only  -10 with its library unchanged
+
+Until -14 the package also carried the stick boot tools in bin/. The image
+now installs those from distro/graphics/boot (docs/STICK-BOOT-TOOLS.md).
 """
 import shutil
 import subprocess
@@ -66,15 +67,13 @@ def main() -> None:
         drop_build_path(so)
     if b"/home/nickr" in so.read_bytes():
         raise SystemExit("libvulkan_radeon.so still contains /home/nickr")
-    boot = root / "distro" / "graphics" / "boot"
-    bindir = stage / "bin"
-    bindir.mkdir(exist_ok=True)
+    # The stick boot tools are no longer packed here: the image installs
+    # them from distro/graphics/boot (docs/STICK-BOOT-TOOLS.md). A repack
+    # drops any old copy that the base package carries in bin/.
     for name in ("boot2.sh", "check.sh", "m8-run", "m8-boot2", "m8-show",
                  "boot-next", "check", "check-user", "m11-vulkan", "m11-scroll",
                  "m12-measure", "m12-scenario", "m13-measure"):
-        text = (boot / name).read_text(encoding="utf-8").replace("\r\n", "\n")
-        (bindir / name).write_text(text, encoding="utf-8", newline="\n")
-        (bindir / name).chmod(0o755)
+        (stage / "bin" / name).unlink(missing_ok=True)
     info = stage / ".PackageInfo"
     text = info.read_text(encoding="utf-8")
     text = text.replace(f"version\t\t\t{base}", "version\t\t\t25.3.6-14")
