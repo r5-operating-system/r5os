@@ -254,21 +254,67 @@ r5_button_set_lock(BButton* button, bool locked, float buttonHeight)
 // restart, clock, and show or hide password.
 static const float kGlyphGrid = 24.0f;
 
+// A glyph in a bitmap is painted at this many times its size and filtered
+// down, so arcs and diagonals are smooth at button size (12 to 16 pixels).
+static const int32 kGlyphSupersample = 4;
+static const int32 kGlyphSupersampleMax = 128;
+
 
 struct glyph_space {
 	BRect	frame;
 	float	scale;
+	// Bitmap pixels per final pixel; 0 for a glyph drawn straight into a
+	// view, which is not snapped.
+	float	factor;
+	// Moves the glyph so grid 12 lies where a line of the pen is sharp.
+	float	offsetX;
+	float	offsetY;
+	// 0.5 when the pen is an odd number of final pixels: its center then
+	// lies on a pixel center.
+	float	half;
+
+	glyph_space()
+		:
+		scale(1),
+		factor(0),
+		offsetX(0),
+		offsetY(0),
+		half(0)
+	{
+	}
 
 	BPoint Map(float x, float y) const
 	{
-		return BPoint(frame.left + x * scale, frame.top + y * scale);
+		return BPoint(frame.left + x * scale + offsetX,
+			frame.top + y * scale + offsetY);
 	}
 
 	float Size(float v) const
 	{
 		return v * scale;
 	}
+
+	// A coordinate of a straight horizontal or vertical stroke, put on the
+	// final pixel grid.
+	float Snap(float v) const
+	{
+		if (factor <= 0)
+			return v;
+		return (floorf(v / factor - half + 0.5f) + half) * factor;
+	}
 };
+
+
+static void
+glyph_pen(BView* view, glyph_space& space, float width)
+{
+	// The pen keeps the weight of the grid (at least one final pixel); only
+	// where its center lies follows the whole pixels.
+	float factor = space.factor > 0 ? space.factor : 1;
+	float pixels = std::max(1.0f, space.Size(width) / factor);
+	view->SetPenSize(pixels * factor);
+	space.half = ((int32)roundf(pixels) % 2) != 0 ? 0.5f : 0.0f;
+}
 
 
 static void
@@ -298,7 +344,43 @@ static void
 glyph_line(BView* view, const glyph_space& space, float x1, float y1,
 	float x2, float y2)
 {
-	view->StrokeLine(space.Map(x1, y1), space.Map(x2, y2));
+	BPoint a = space.Map(x1, y1);
+	BPoint b = space.Map(x2, y2);
+	if (x1 == x2)
+		a.x = b.x = space.Snap(a.x);
+	if (y1 == y2)
+		a.y = b.y = space.Snap(a.y);
+	view->StrokeLine(a, b);
+}
+
+
+static void
+glyph_polygon(BView* view, const glyph_space& space, const float* coords,
+	int32 count, bool closed)
+{
+	// Like glyph_line(): a straight horizontal or vertical edge is put on
+	// the pixel grid, the other edges stay where the grid puts them.
+	const int32 kMaxPoints = 10;
+	if (count < 2 || count > kMaxPoints)
+		return;
+	BPoint points[kMaxPoints];
+	for (int32 i = 0; i < count; i++)
+		points[i] = space.Map(coords[i * 2], coords[i * 2 + 1]);
+	for (int32 i = 0; i < count; i++) {
+		for (int32 side = -1; side <= 1; side += 2) {
+			int32 j = i + side;
+			if (j < 0 || j >= count) {
+				if (!closed)
+					continue;
+				j = (j + count) % count;
+			}
+			if (coords[i * 2] == coords[j * 2])
+				points[i].x = space.Snap(space.Map(coords[i * 2], 0).x);
+			if (coords[i * 2 + 1] == coords[j * 2 + 1])
+				points[i].y = space.Snap(space.Map(0, coords[i * 2 + 1]).y);
+		}
+	}
+	view->StrokePolygon(points, count, closed);
 }
 
 
@@ -319,9 +401,9 @@ static void
 glyph_box(BView* view, const glyph_space& space, float left, float top,
 	float right, float bottom)
 {
-	BPoint points[4] = { space.Map(left, top), space.Map(right, top),
-		space.Map(right, bottom), space.Map(left, bottom) };
-	view->StrokePolygon(points, 4, true);
+	const float coords[8] = { left, top, right, top, right, bottom,
+		left, bottom };
+	glyph_polygon(view, space, coords, 4, true);
 }
 
 
@@ -346,18 +428,27 @@ glyph_wifi(BView* view, const glyph_space& space, int32 steps)
 
 
 static void
-glyph_paint(BView* view, r5_glyph which, BRect frame)
+glyph_paint(BView* view, r5_glyph which, BRect frame, float factor)
 {
+	// factor: bitmap pixels per final pixel, or 0 when drawing straight
+	// into a view (no snapping)
 	glyph_space space;
 	float side = std::min(frame.Width(), frame.Height());
 	space.scale = side / kGlyphGrid;
+	space.factor = factor;
 	space.frame = BRect(frame.left + (frame.Width() - side) / 2,
 		frame.top + (frame.Height() - side) / 2, 0, 0);
 	space.frame.right = space.frame.left + side;
 	space.frame.bottom = space.frame.top + side;
 
-	view->SetPenSize(std::max(1.0f, space.Size(2.2f)));
+	glyph_pen(view, space, 2.2f);
 	view->SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
+
+	// The center of the grid where a stroke of this pen is sharp, so the
+	// stem of the power symbol and its ring land on the same pixels.
+	BPoint center = space.Map(12, 12);
+	space.offsetX = space.Snap(center.x) - center.x;
+	space.offsetY = space.Snap(center.y) - center.y;
 
 	switch (which) {
 		case R5_GLYPH_POWER:
@@ -367,12 +458,17 @@ glyph_paint(BView* view, r5_glyph which, BRect frame)
 			break;
 
 		case R5_GLYPH_RESTART:
+		{
 			// A ring that is open at the upper right, with the arrow
-			// head on its upper end.
+			// head on its upper end: a filled triangle, so it stays one
+			// clear point at button size.
 			glyph_arc(view, space, 12, 12, 9.5f, 30, 305);
-			glyph_line(view, space, 20.5f, 3, 20.5f, 8.5f);
-			glyph_line(view, space, 20.5f, 8.5f, 15, 8.5f);
+			BPoint head[3] = {
+				space.Map(21.5f, 2), space.Map(21.5f, 9.5f), space.Map(14, 9.5f)
+			};
+			view->FillPolygon(head, 3);
 			break;
+		}
 
 		case R5_GLYPH_CLOCK:
 			glyph_arc(view, space, 12, 12, 10, 0, 360);
@@ -417,12 +513,11 @@ glyph_paint(BView* view, r5_glyph which, BRect frame)
 		{
 			// The Bluetooth rune: the stem, and the two arrow heads that
 			// cross it, as one line, in the tray's weight.
-			view->SetPenSize(std::max(1.0f, space.Size(1.6f)));
-			BPoint points[6] = {
-				space.Map(7, 7.5f), space.Map(17, 16.5f), space.Map(12, 21),
-				space.Map(12, 3), space.Map(17, 7.5f), space.Map(7, 16.5f)
+			glyph_pen(view, space, 1.6f);
+			const float points[12] = {
+				7, 7.5f, 17, 16.5f, 12, 21, 12, 3, 17, 7.5f, 7, 16.5f
 			};
-			view->StrokePolygon(points, 6, false);
+			glyph_polygon(view, space, points, 6, false);
 			break;
 		}
 
@@ -440,34 +535,28 @@ glyph_paint(BView* view, r5_glyph which, BRect frame)
 
 		case R5_GLYPH_SQUARE:
 		{
-			BPoint points[4] = {
-				space.Map(5, 5), space.Map(19, 5), space.Map(19, 19),
-				space.Map(5, 19)
-			};
-			view->StrokePolygon(points, 4, true);
+			glyph_box(view, space, 5, 5, 19, 19);
 			break;
 		}
 
 		case R5_GLYPH_TRIANGLE:
 		{
-			BPoint points[3] = {
-				space.Map(12, 4), space.Map(20.5f, 19), space.Map(3.5f, 19)
-			};
-			view->StrokePolygon(points, 3, true);
+			const float points[6] = { 12, 4, 20.5f, 19, 3.5f, 19 };
+			glyph_polygon(view, space, points, 3, true);
 			break;
 		}
 
 		// The Deskbar tray symbols: a pen of 2 on the grid, as the mockup
 		// (Design canvas "R5 Deskbar styles", 22 Nov 2026) draws them
 		case R5_GLYPH_WIFI:
-			view->SetPenSize(std::max(1.0f, space.Size(1.6f)));
+			glyph_pen(view, space, 1.6f);
 			glyph_wifi(view, space, 4);
 			break;
 
 		case R5_GLYPH_VOLUME:
 		case R5_GLYPH_VOLUME_OFF:
 		{
-			view->SetPenSize(std::max(1.0f, space.Size(1.6f)));
+			glyph_pen(view, space, 1.6f);
 			// the speaker: M4 9.5h4l5-4v13l-5-4H4z, filled
 			BPoint body[6] = {
 				space.Map(4, 9.5f), space.Map(8, 9.5f), space.Map(13, 5.5f),
@@ -491,7 +580,7 @@ glyph_paint(BView* view, r5_glyph which, BRect frame)
 			// three boxes on a wire, the common wired-network symbol; a
 			// thinner line and larger boxes, so they stay open at tray size
 			// (external review A5)
-			view->SetPenSize(std::max(1.0f, space.Size(1.6f)));
+			glyph_pen(view, space, 1.6f);
 			glyph_box(view, space, 8.5f, 2, 15.5f, 9);
 			glyph_box(view, space, 2, 15, 9, 22);
 			glyph_box(view, space, 15, 15, 22, 22);
@@ -507,32 +596,26 @@ glyph_paint(BView* view, r5_glyph which, BRect frame)
 		case R5_GLYPH_AIRPLAY:
 		{
 			// the tray's line weight, 1.6 (external review A5)
-			view->SetPenSize(std::max(1.0f, space.Size(1.6f)));
+			glyph_pen(view, space, 1.6f);
 			// a screen open at the bottom, and the triangle under it
-			BPoint screen[6] = {
-				space.Map(6, 17), space.Map(3, 17), space.Map(3, 4),
-				space.Map(21, 4), space.Map(21, 17), space.Map(18, 17)
-			};
-			view->StrokePolygon(screen, 6, false);
-			BPoint triangle[3] = {
-				space.Map(12, 14.5f), space.Map(17, 20.5f), space.Map(7, 20.5f)
-			};
-			view->StrokePolygon(triangle, 3, true);
+			const float screen[12] = { 6, 17, 3, 17, 3, 4, 21, 4, 21, 17,
+				18, 17 };
+			glyph_polygon(view, space, screen, 6, false);
+			const float triangle[6] = { 12, 14.5f, 17, 20.5f, 7, 20.5f };
+			glyph_polygon(view, space, triangle, 3, true);
 			break;
 		}
 
 		case R5_GLYPH_MAIL:
 		case R5_GLYPH_MAIL_NEW:
 		{
-			view->SetPenSize(std::max(1.0f, space.Size(1.6f)));
+			glyph_pen(view, space, 1.6f);
 			float right = which == R5_GLYPH_MAIL_NEW ? 19.5f : 21.5f;
 			float top = which == R5_GLYPH_MAIL_NEW ? 7.5f : 5.5f;
 			glyph_box(view, space, 2.5f, top, right, 19.5f);
-			BPoint flap[3] = {
-				space.Map(2.5f, top + 1.5f), space.Map((2.5f + right) / 2,
-					top + 7.5f), space.Map(right, top + 1.5f)
-			};
-			view->StrokePolygon(flap, 3, false);
+			const float flap[6] = { 2.5f, top + 1.5f, (2.5f + right) / 2,
+				top + 7.5f, right, top + 1.5f };
+			glyph_polygon(view, space, flap, 3, false);
 			if (which == R5_GLYPH_MAIL_NEW) {
 				// a new message: a filled dot at the corner
 				BPoint center = space.Map(19.5f, 5.5f);
@@ -545,7 +628,7 @@ glyph_paint(BView* view, r5_glyph which, BRect frame)
 		case R5_GLYPH_SUN:
 		{
 			// the mockup's sun: a ring of 4 and eight rays of 2
-			view->SetPenSize(std::max(1.0f, space.Size(2.2f)));
+			glyph_pen(view, space, 2.2f);
 			glyph_arc(view, space, 12, 12, 4, 0, 360);
 			glyph_line(view, space, 12, 2, 12, 4);
 			glyph_line(view, space, 12, 20, 12, 22);
@@ -562,7 +645,7 @@ glyph_paint(BView* view, r5_glyph which, BRect frame)
 		{
 			// the mockup's crescent: M20 14.5 A8 8 0 0 1 9.5 4
 			// a8 8 0 1 0 10.5 10.5 z
-			view->SetPenSize(std::max(1.0f, space.Size(2.2f)));
+			glyph_pen(view, space, 2.2f);
 			float radius = space.Size(8);
 			BShape moon;
 			moon.MoveTo(space.Map(20, 14.5f));
@@ -591,13 +674,11 @@ glyph_paint(BView* view, r5_glyph which, BRect frame)
 
 		case R5_GLYPH_STAR:
 		{
-			BPoint points[10] = {
-				space.Map(12, 3), space.Map(14.7f, 8.6f), space.Map(20.8f, 9.5f),
-				space.Map(16.4f, 13.8f), space.Map(17.4f, 19.9f), space.Map(12, 17),
-				space.Map(6.6f, 19.9f), space.Map(7.6f, 13.8f), space.Map(3.2f, 9.5f),
-				space.Map(9.3f, 8.6f)
+			const float points[20] = {
+				12, 3, 14.7f, 8.6f, 20.8f, 9.5f, 16.4f, 13.8f, 17.4f, 19.9f,
+				12, 17, 6.6f, 19.9f, 7.6f, 13.8f, 3.2f, 9.5f, 9.3f, 8.6f
 			};
-			view->StrokePolygon(points, 10, true);
+			glyph_polygon(view, space, points, 10, true);
 			break;
 		}
 
@@ -662,15 +743,15 @@ glyph_paint(BView* view, r5_glyph which, BRect frame)
 
 
 // Paints the glyph into `paint` of a new transparent B_RGBA32 bitmap of
-// `bounds`. The coverage stays in the alpha channel.
+// `bounds`, `factor` times as large. The coverage stays in the alpha
+// channel.
 static BBitmap*
-glyph_render(r5_glyph which, BRect paint, BRect bounds, rgb_color color)
+glyph_paint_bitmap(r5_glyph which, BRect paint, BRect bounds,
+	rgb_color color, int32 factor)
 {
-	// The last glyph of enum r5_glyph; update it with every new glyph.
-	if (which < R5_GLYPH_POWER || which > R5_GLYPH_HOME)
-		return NULL;
-
-	BBitmap* bitmap = new(std::nothrow) BBitmap(bounds,
+	BRect large(0, 0, (bounds.IntegerWidth() + 1) * factor - 1,
+		(bounds.IntegerHeight() + 1) * factor - 1);
+	BBitmap* bitmap = new(std::nothrow) BBitmap(large,
 		B_BITMAP_ACCEPTS_VIEWS, B_RGBA32);
 	if (bitmap == NULL || bitmap->InitCheck() != B_OK) {
 		delete bitmap;
@@ -678,7 +759,10 @@ glyph_render(r5_glyph which, BRect paint, BRect bounds, rgb_color color)
 	}
 	memset(bitmap->Bits(), 0, bitmap->BitsLength());
 
-	BView* view = new BView(bounds, "glyph", B_FOLLOW_NONE, 0);
+	// Subpixel precise: the points of an arc are not cut to whole pixels.
+	// The pixel grid of the final size is kept by glyph_space::Snap().
+	BView* view = new BView(large, "glyph", B_FOLLOW_NONE,
+		B_SUBPIXEL_PRECISE);
 	bitmap->AddChild(view);
 	if (bitmap->Lock()) {
 		color.alpha = 255;
@@ -687,13 +771,74 @@ glyph_render(r5_glyph which, BRect paint, BRect bounds, rgb_color color)
 		// edges stay smooth on any background.
 		view->SetDrawingMode(B_OP_ALPHA);
 		view->SetBlendingMode(B_CONSTANT_ALPHA, B_ALPHA_COMPOSITE);
-		glyph_paint(view, which, paint);
+		BRect frame(paint.left * factor, paint.top * factor,
+			paint.right * factor, paint.bottom * factor);
+		glyph_paint(view, which, frame, factor);
 		view->Sync();
 		bitmap->RemoveChild(view);
 		bitmap->Unlock();
 	} else
 		bitmap->RemoveChild(view);
 	delete view;
+	return bitmap;
+}
+
+
+// Paints the glyph into `paint` of a new transparent B_RGBA32 bitmap of
+// `bounds`: kGlyphSupersample times as large, then each block of pixels
+// averaged into one (a box filter), so arcs are smooth and the lines that
+// were put on the pixel grid stay sharp.
+static BBitmap*
+glyph_render(r5_glyph which, BRect paint, BRect bounds, rgb_color color)
+{
+	// The last glyph of enum r5_glyph; update it with every new glyph.
+	if (which < R5_GLYPH_POWER || which > R5_GLYPH_HOME)
+		return NULL;
+
+	int32 width = bounds.IntegerWidth() + 1;
+	int32 height = bounds.IntegerHeight() + 1;
+	int32 factor = kGlyphSupersample;
+	if (width > kGlyphSupersampleMax || height > kGlyphSupersampleMax)
+		factor = 1;
+
+	BBitmap* large = glyph_paint_bitmap(which, paint, bounds, color, factor);
+	if (large == NULL || factor == 1)
+		return large;
+
+	BBitmap* bitmap = new(std::nothrow) BBitmap(bounds, 0, B_RGBA32);
+	if (bitmap == NULL || bitmap->InitCheck() != B_OK) {
+		delete bitmap;
+		delete large;
+		return NULL;
+	}
+	memset(bitmap->Bits(), 0, bitmap->BitsLength());
+
+	const uint8* source = (const uint8*)large->Bits();
+	int32 sourceRow = large->BytesPerRow();
+	uint8* target = (uint8*)bitmap->Bits();
+	int32 targetRow = bitmap->BytesPerRow();
+	int32 samples = factor * factor;
+	for (int32 y = 0; y < height; y++) {
+		for (int32 x = 0; x < width; x++) {
+			uint32 sum = 0;
+			for (int32 sy = 0; sy < factor; sy++) {
+				const uint8* line = source + (y * factor + sy) * sourceRow
+					+ x * factor * 4;
+				for (int32 sx = 0; sx < factor; sx++)
+					sum += line[sx * 4 + 3];
+			}
+			uint8 alpha = (uint8)((sum + samples / 2) / samples);
+			if (alpha == 0)
+				continue;
+			// B_RGBA32 is blue, green, red, alpha in memory
+			uint8* pixel = target + y * targetRow + x * 4;
+			pixel[0] = color.blue;
+			pixel[1] = color.green;
+			pixel[2] = color.red;
+			pixel[3] = alpha;
+		}
+	}
+	delete large;
 	return bitmap;
 }
 
@@ -729,7 +874,7 @@ r5_glyph_draw(BView* view, r5_glyph which, BRect frame, rgb_color color)
 	view->SetHighColor(color);
 	view->SetDrawingMode(B_OP_ALPHA);
 	view->SetBlendingMode(B_CONSTANT_ALPHA, B_ALPHA_OVERLAY);
-	glyph_paint(view, which, frame);
+	glyph_paint(view, which, frame, 0);
 	view->PopState();
 }
 

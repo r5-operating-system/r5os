@@ -147,6 +147,8 @@ The numbers are part of the contract, the same as `r5_icon`. A new glyph is adde
 
 The tray glyphs (Bluetooth, Wi-Fi, Volume, Network, AirPlay, Mail) are drawn with a line of 1.6 on the 24 grid, one weight for the Deskbar tray; the other glyphs with 2 to 2.2 (23 Nov 2026).
 
+A glyph is painted four times as large into a bitmap and then averaged down, so rings and slanted lines are smooth at button size (2 Dec 2026). The line keeps the weight of the grid, at least one pixel. The glyph is moved so its center lies on a pixel center when the line is an odd number of pixels wide, and straight horizontal and vertical lines are put on the pixel grid, so they stay sharp. The arrow head of `R5_GLYPH_RESTART` is a filled triangle. A glyph drawn straight into a view, when the bitmap cannot be made, is not snapped.
+
 - `r5_glyph_draw(view, which, frame, color)` draws into a view. The view's state is the same afterwards.
 - `r5_glyph_bitmap(which, side, color)` returns a new `B_RGBA32` bitmap with the glyph on a transparent background. The caller deletes it.
 - `r5_button_set_glyph(button, which)` puts the glyph before the label, in `B_CONTROL_TEXT_COLOR`, at the size of the button's font. Unlike `r5_button_set_icon()`, it does not make the button square. Call it again after `B_COLORS_UPDATED`.
