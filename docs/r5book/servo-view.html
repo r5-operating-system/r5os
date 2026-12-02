@@ -22,8 +22,8 @@
 		<section class="page-hero">
 			<span class="kit-label">Servo &middot; &lt;r5/BServoView.h&gt;</span>
 			<h1>BServoView</h1>
-			<p>A web page in an ordinary <code class="inline">BView</code>: Servo, the engine behind Aomi,
-			for any program. Link <code class="inline">libr5servo.so</code>, add the view to a window
+			<p>Shows a web page in an ordinary <code class="inline">BView</code>. The engine is Servo, the
+			same one Aomi uses. Link <code class="inline">libr5servo.so</code>, add the view to a window
 			and load an address.</p>
 		</section>
 
@@ -35,7 +35,7 @@
 				<li><a href="#input">Input and drawing</a></li>
 				<li><a href="#questions">Page questions</a></li>
 				<li><a href="#messages">Messages</a></li>
-				<li><a href="#limits">Not yet</a></li>
+				<li><a href="#limits">Limits</a></li>
 			</ul>
 		</nav>
 
@@ -51,8 +51,8 @@ BServoView* page = new BServoView("page", session);
 page-&gt;SetListener(BMessenger(this));   // load, title and address messages
 window-&gt;AddChild(page);
 page-&gt;LoadURL("https://www.haiku-os.org/");</code></pre>
-			<p>A load before the view is in a window, or from another thread, waits until the
-			view can start Servo on its window&rsquo;s thread. Link with
+			<p>You may call <code class="inline">LoadURL()</code> before the view is in a window, or from
+			another thread. The load then waits until the view can start Servo on its window&rsquo;s thread. Link with
 			<code class="inline">-lr5servo</code>.</p>
 		</section>
 
@@ -63,10 +63,11 @@ page-&gt;LoadURL("https://www.haiku-os.org/");</code></pre>
 			with several windows runs Servo on a thread of its own, as Aomi does
 			(<code class="inline">distro/apps/aomi/ServoContentView.cpp</code>).</p>
 			<p>Each <code class="inline">BServoView</code> has a drawing context of its own, and Servo
-			starts one renderer per context, which compiles its shaders on first use; without a GPU
-			that takes long. A program with tabs that uses the C calls directly makes the further
-			tabs of a window with <code class="inline">r5_servo_create_sharing()</code>, keeps one of
-			them visible, and so compiles once per window.</p>
+			starts one renderer per context. A renderer compiles its shaders the first time it is used,
+			and without a GPU that takes a while. A program with tabs can avoid paying it per tab: it
+			uses the C calls directly, makes every further tab of a window with
+			<code class="inline">r5_servo_create_sharing()</code> and keeps one of them visible. The
+			shaders are then compiled once per window.</p>
 			<p>Cookies and logins are kept on disk only when the environment variable
 			<code class="inline">AOMI_PROFILE_DIR</code> names a folder before the first view starts.
 			Servo writes them when it shuts down: when the program is done with every view, it calls
@@ -79,19 +80,20 @@ page-&gt;LoadURL("https://www.haiku-os.org/");</code></pre>
 
 		<section id="input">
 			<h2>Input and drawing</h2>
-			<p>The view takes the mouse, the wheel and the keyboard, and the Edit shortcuts
+			<p>The view handles the mouse, the wheel and the keyboard. It also handles the Edit shortcuts
 			(<code class="inline">B_COPY</code>, <code class="inline">B_CUT</code>,
-			<code class="inline">B_PASTE</code>, <code class="inline">B_SELECT_ALL</code>) with the R5
-			clipboard. It draws the page at its own size, never stretched. A hidden view tells Servo,
-			which then stops the page&rsquo;s animation frames. Servo draws with Zink on the GPU when
+			<code class="inline">B_PASTE</code>, <code class="inline">B_SELECT_ALL</code>) through the R5
+			clipboard. The page is drawn at the view&rsquo;s own size and is never stretched. When the
+			view is hidden it tells Servo, and Servo stops the page&rsquo;s animation frames. Servo draws with Zink on the GPU when
 			R5&rsquo;s GPU settings allow it, and with Zink on Lavapipe otherwise.</p>
 		</section>
 
 		<section id="questions">
 			<h2>Page questions</h2>
-			<p>The view answers what a page asks: <code class="inline">alert()</code>,
-			<code class="inline">confirm()</code>, <code class="inline">prompt()</code>, a sign-in
-			(HTTP authentication), a file upload, the context menu and select lists. A program that
+			<p>When a page asks the person something, the view shows the question itself. That covers
+			<code class="inline">alert()</code>, <code class="inline">confirm()</code> and
+			<code class="inline">prompt()</code>, an HTTP sign-in, a file upload, the context menu and
+			select lists. A program that
 			wants its own windows, or translated words, calls
 			<code class="inline">r5_servo_ask_control()</code> and
 			<code class="inline">r5_servo_control_answer()</code> from
@@ -101,18 +103,19 @@ page-&gt;LoadURL("https://www.haiku-os.org/");</code></pre>
 		<section id="messages">
 			<h2>Messages</h2>
 			<p>The listener gets the same messages as Aomi&rsquo;s
-			<a href="web-content-view.html">BWebContentView</a>: load started, committed and finished,
-			title, address, favicon, progress, security and protocol.</p>
+			<a href="web-content-view.html">BWebContentView</a>. They report each stage of a load
+			(started, committed, finished) and each change of the title, address, favicon, progress,
+			security state and protocol.</p>
 		</section>
 
 		<section id="limits">
-			<h2>Not yet</h2>
+			<h2>Limits</h2>
 			<ul>
 				<li>A page&rsquo;s request for a new window (<code class="inline">target=_blank</code>,
 				<code class="inline">window.open()</code>) is refused and reported as
 				<code class="inline">AOMI_NEW_WINDOW</code>. Aomi adopts such a window as a tab with
 				<code class="inline">r5_servo_set_callback()</code>.</li>
-				<li>Camera, location and notification permissions are denied.</li>
+				<li>A page that asks for the camera, the location or notifications is refused.</li>
 				<li>Printing and view source return <code class="inline">B_NOT_SUPPORTED</code>.</li>
 			</ul>
 		</section>

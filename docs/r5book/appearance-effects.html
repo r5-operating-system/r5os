@@ -29,7 +29,7 @@
 		<section class="page-hero">
 			<span class="kit-label">libr5ui.so &middot; namespace BAppearanceKit</span>
 			<h1>Functions &amp; effects</h1>
-			<p>Drawing helpers for screens and account avatars, plus window shadow and frosted glass controls.</p>
+			<p>Small drawing helpers that Settings and Sign in share, and the calls a program uses to give its window a shadow, frosted glass or round corners.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
@@ -61,24 +61,31 @@
 			</figure>
 
 			<div class="member"><div class="sig">BRect r5_screen_draw(BView* view, BRect bounds, rgb_color contentColor);</div>
-				<p>The screen frame Settings uses, in a 4:3 shape centered in <code class="inline">bounds</code>,
-				filled with <code class="inline">contentColor</code>. It returns that fill, in the view's coordinates,
-				so the caller can draw a Deskbar or a notification on the glass.</p></div>
+				<p>Draws the little screen that Settings shows, in a 4:3 shape centered in <code class="inline">bounds</code>
+				and filled with <code class="inline">contentColor</code>. It returns the filled area in the view's
+				coordinates, so you can draw a Deskbar or a notification on the glass.</p></div>
 			<div class="member"><div class="sig">void r5_screen_caption(BView* view, BRect content, const char* text, rgb_color textColor);</div>
-				<p>One centered line on the glass. Text that does not fit is skipped.</p></div>
+				<p>Writes one centered line on the glass. If the text does not fit, nothing is drawn.</p></div>
 			<div class="member"><div class="sig">void r5_avatar_draw(BView* view, BRect circle, const BBitmap* icon, bool highlighted);
 float r5_avatar_icon_side(float circleSide);</div>
-				<p>An account picture: a round plate with a thin ring and the icon in the middle. Highlighted is the
-				light accent plate; otherwise the plate and the picture are gray. A bitmap of
-				<code class="inline">r5_avatar_icon_side()</code> pixels is drawn pixel for pixel; any other size is
-				filtered. Without an icon a plain person outline is drawn.</p></div>
+				<p>Draws an account picture as a round plate with a thin ring and the icon in the middle. A
+				highlighted plate is in the light accent color, and otherwise both plate and picture are gray. Give it
+				a bitmap of <code class="inline">r5_avatar_icon_side()</code> pixels and it is drawn pixel for pixel;
+				any other size is filtered. With no icon you get a plain person outline.</p></div>
 			<div class="member"><div class="sig">void r5_draw_bitmap_1to1(BView* view, const BBitmap* bitmap, BRect frame);</div>
-				<p>Draws <code class="inline">bitmap</code> at its exact pixel size (never scaled), centred inside
-				<code class="inline">frame</code> on a whole-pixel origin with <code class="inline">B_OP_ALPHA</code>
-				and <code class="inline">B_PIXEL_ALPHA</code> / <code class="inline">B_ALPHA_OVERLAY</code>. Render
-				icons at <code class="inline">roundf()</code> of their target size and re-render on
-				<code class="inline">B_FONTS_UPDATED</code>.</p></div>
+				<p>Draws <code class="inline">bitmap</code> at its exact pixel size, never scaled, centred inside
+				<code class="inline">frame</code> on a whole pixel. It uses <code class="inline">B_OP_ALPHA</code>
+				with <code class="inline">B_PIXEL_ALPHA</code> and <code class="inline">B_ALPHA_OVERLAY</code>. To keep
+				icons sharp, render them at <code class="inline">roundf()</code> of the size you show them at, and
+				render them again when <code class="inline">B_FONTS_UPDATED</code> arrives.</p></div>
 
+			<div class="member"><div class="sig">status_t r5_replace_file(const char* path, const void* data, size_t size);</div>
+				<p>Added 30 Nov 2026. Replaces a whole file in a way that a crash or a power cut cannot leave
+				half written. The data goes to <code class="inline">path</code> plus <code class="inline">.tmp</code>
+				first, which is synced and then renamed over <code class="inline">path</code>. If anything fails, the
+				temporary file is removed and the old file is left alone. <code class="inline">path</code> must be
+				absolute, and <code class="inline">data</code> may be <code class="inline">NULL</code> only when
+				<code class="inline">size</code> is 0. The new file gets mode 0644.</p></div>
 <pre class="code"><span class="k">float</span> side = r5_avatar_icon_side(44);
 BBitmap* people = r5_mime_icon_bitmap(<span class="s">"application/x-vnd.Be-PEPL"</span>, side);
 r5_avatar_draw(<span class="k">this</span>, BRect(0, 0, 43, 43), people, <span class="k">true</span>);</pre>
@@ -99,28 +106,28 @@ r5_avatar_draw(<span class="k">this</span>, BRect(0, 0, 43, 43), people, <span c
 				<tr><th>First user</th><td>Appearance (Look and feel), Settings</td></tr>
 			</table>
 
-			<p>The shadow and the frosted glass of windows, shown in the GPU mode only. These are free functions in <code class="inline">BAppearanceKit</code>, like <code class="inline">ui_color()</code>: each sends one message to <code class="inline">app_server</code>.</p>
-			<p>In CPU mode every call is accepted and stored and nothing changes on screen. <code class="inline">B_TRANSPARENT_COLOR</code> keeps meaning "do not erase" and never becomes glass. First user: the "Window effects" box on Look and feel, in Settings and in the Appearance program.</p>
+			<p>Window shadows and frosted glass are drawn only when the GPU composes the screen. The calls are free functions in <code class="inline">BAppearanceKit</code>, like <code class="inline">ui_color()</code>, and each one sends a single message to <code class="inline">app_server</code>.</p>
+			<p>In CPU mode app_server still accepts and stores every call, but the screen does not change. <code class="inline">B_TRANSPARENT_COLOR</code> still means "do not erase" and never turns into glass. The user picks the effects in the "Window effects" box on Look and feel, both in Settings and in the Appearance program.</p>
 
 			<div class="member"><div class="sig">uint32 window_effects();
 status_t set_window_effects(uint32 effects);</div>
-				<p>The user's choice of <code class="inline">B_WINDOW_SHADOW</code>,
-				<code class="inline">B_WINDOW_FROSTED_GLASS</code> and <code class="inline">B_WINDOW_ANIMATIONS</code>,
-				for the whole desktop. app_server keeps it with its other appearance settings. Only Settings and the
-				Appearance program set it.</p></div>
+				<p>Holds which of <code class="inline">B_WINDOW_SHADOW</code>,
+				<code class="inline">B_WINDOW_FROSTED_GLASS</code> and <code class="inline">B_WINDOW_ANIMATIONS</code>
+				the user turned on for the whole desktop. app_server keeps this with its other appearance settings.
+				Only Settings and the Appearance program should change it.</p></div>
 			<div class="member"><div class="sig">enum window_effect_strength window_effect_strength();
 status_t set_window_effect_strength(enum window_effect_strength strength);</div>
-				<p>One step for the shadow and the glass: <code class="inline">B_WINDOW_EFFECTS_QUIET</code>,
+				<p>How strong the shadow and the glass are, as one step: <code class="inline">B_WINDOW_EFFECTS_QUIET</code>,
 				<code class="inline">B_WINDOW_EFFECTS_BALANCED</code> (the default) or
-				<code class="inline">B_WINDOW_EFFECTS_GLASSY</code>. The function has the name of the type, as
-				<code class="inline">stat()</code> has that of <code class="inline">struct stat</code>, so the type
-				is written <code class="inline">enum window_effect_strength</code>.</p></div>
+				<code class="inline">B_WINDOW_EFFECTS_GLASSY</code>. Because the function shares its name with the
+				type, as <code class="inline">stat()</code> does with <code class="inline">struct stat</code>, you
+				write the type as <code class="inline">enum window_effect_strength</code>.</p></div>
 			<div class="member"><div class="sig">status_t set_window_glass(BWindow* window, bool glass);
 status_t set_view_glass(BView* view, bool glass);</div>
-				<p>A program asks for glass behind its own content. The view's background is drawn with alpha 0 and
-				the blur behind the window shows through. What the view draws with <code class="inline">B_OP_ALPHA</code>
-				and <code class="inline">B_ALPHA_COMPOSITE</code> keeps its alpha; every other mode stays opaque.
-				The view must be attached and its window locked.</p></div>
+				<p>Puts glass behind a window's or a view's own content. The view's background is then drawn with
+				alpha 0, so the blur behind the window shows through. Anything the view draws with
+				<code class="inline">B_OP_ALPHA</code> and <code class="inline">B_ALPHA_COMPOSITE</code> keeps its
+				alpha, and every other drawing mode stays opaque. The view must be attached and its window locked.</p></div>
 
 <pre class="code"><span class="k">#include</span> &lt;WindowEffects.h&gt;
 
@@ -131,16 +138,16 @@ MyWindow::MyWindow()
 }</pre>
 
 			<div class="member"><div class="sig">status_t set_window_corner_radius(BWindow* window, float radius);</div>
-				<p>A program rounds the corners of its own window, the radius in pixels (0 is square, the default;
-				at most 64). Use it for a window without a title tab, such as a panel or a floating bar; a titled
-				window gets its corners from the decorator the user chose (Default (R5 Modern) rounds every
-				titled window, radius 18 at the default font size). The window's frame stays the same
-				rectangle: the corners are only taken out of what the window shows and what it gets clicks for.
-				With the GPU the arc is smooth; without it (Lavapipe without effects, Safe mode) the arc is
-				stepped, and the desktop behind shows in the corner either way. Content in a corner is clipped. A
-				round window gets the full soft shadow of the chosen effect step, and the line its window frame
-				draws along the edge runs on round the corner.
-				Scale the radius with the font size, like other R5 measures: 18 at 12 points.</p></div>
+				<p>Rounds the corners of the program's own window. The radius is in pixels, from 0 (square, the
+				default) up to 64. This is meant for a window without a title tab, such as a panel or a floating
+				bar. A titled window already gets its corners from the decorator the user chose; Default (R5 Modern)
+				rounds every titled window with a radius of 18 at the default font size.</p>
+				<p>The window's frame is still the same rectangle. The corners are only cut out of what the window
+				shows and where it takes clicks, and content in a corner is clipped. With the GPU the arc is smooth.
+				Without it, under Lavapipe without effects or in Safe mode, the arc is stepped, but the desktop
+				shows through the corner either way. A round window gets the full soft shadow of the chosen effect
+				step, and the line its frame draws along the edge follows the corner round. Scale the radius with
+				the font size like other R5 measures, so 18 at 12 points.</p></div>
 
 <pre class="code"><span class="k">#include</span> &lt;WindowEffects.h&gt;
 
@@ -152,22 +159,23 @@ PanelWindow::PanelWindow()
 }</pre>
 
 			<div class="member"><div class="sig">status_t set_window_shadow(BWindow* window, enum window_shadow_kind kind);</div>
-				<p>The shadow of the program's own window, with the GPU only.
-				<code class="inline">B_WINDOW_SHADOW_DEFAULT</code> is the shadow the decorator gives (the default);
-				<code class="inline">B_WINDOW_SHADOW_FULL</code> is the full soft shadow of the chosen effect step
-				whether the window has the focus or not, also for a window without a border;
-				<code class="inline">B_WINDOW_SHADOW_EDGE</code> is the same without the offset down, for a window
-				against a screen edge. Deskbar in Default (R5) uses the full shadow when it floats and the edge
-				shadow against an edge.</p></div>
+				<p>Chooses the shadow of the program's own window. Shadows only show with the GPU.
+				<code class="inline">B_WINDOW_SHADOW_DEFAULT</code>, the default, leaves it to the decorator.
+				<code class="inline">B_WINDOW_SHADOW_FULL</code> gives the full soft shadow of the chosen effect step
+				whether the window has focus or not, even when it has no border.
+				<code class="inline">B_WINDOW_SHADOW_EDGE</code> is the same shadow without the downward offset, for a
+				window that sits against a screen edge. Deskbar in Default (R5) takes the full shadow when it floats
+				and the edge shadow when it is docked.</p></div>
 
 			<div class="member"><div class="sig">status_t set_window_edge_line(BWindow* window, rgb_color color, float width);</div>
-				<p>The line along the outer edge of a window without a border line of its own, carried round the
-				arc of its round corners (smooth with the GPU, stepped without). The program draws the straight
-				sides itself. Width 0 is no line, the default.</p></div>
+				<p>Draws the line round the corners of a window that has no border line of its own. The program
+				draws the straight sides itself, and app_server carries the line round the arcs, smooth with the GPU
+				and stepped without. A width of 0, the default, draws no line.</p></div>
 
 			<div class="member"><div class="sig">bool window_effects_active();</div>
-				<p>True while the effects can show: the GPU composes the screen. False in Safe mode and without a
-				GPU, where a program draws an opaque surface instead of glass.</p></div>
+				<p>Returns true while the GPU composes the screen, which is when effects can show. In Safe mode and
+				without a GPU it returns false, and a program should then draw an opaque surface instead of
+				glass.</p></div>
 
 <pre class="code"><span class="k">#include</span> &lt;R5UI.h&gt;
 <span class="k">#include</span> &lt;WindowEffects.h&gt;
@@ -178,23 +186,26 @@ BAppearanceKit::set_window_corner_radius(panel, roundf(18.0f * be_plain_font-&gt
 BAppearanceKit::set_window_shadow(panel, BAppearanceKit::B_WINDOW_SHADOW_FULL);
 BAppearanceKit::set_window_edge_line(panel, make_color(238, 243, 251), 1);</pre>
 
-			<p><code class="inline">r5_floating_margin()</code> (<code class="inline">&lt;R5UI.h&gt;</code>) is the margin a
-			floating part of the desktop keeps from the screen edges: 14 at 12 points, scaled with the font.</p>
+			<p><code class="inline">r5_floating_margin()</code> in <code class="inline">&lt;R5UI.h&gt;</code> returns the
+			distance a floating part of the desktop keeps from the screen edges. It is 14 at 12 points and grows
+			with the font.</p>
 
 			<div class="member"><div class="sig">status_t set_window_transition(BWindow* window, enum window_slide_edge edge,<br />&nbsp;&nbsp;&nbsp;&nbsp;float distance, bigtime_t showDuration, bigtime_t hideDuration);</div>
-				<p>Added 29 Nov 2026. How the program's own window shows and hides, with the GPU and the
-				"Animations" effect on, also for a window without a border. On every <code class="inline">Show()</code>
-				the window moves <code class="inline">distance</code> pixels from <code class="inline">edge</code>
-				(<code class="inline">B_SLIDE_FROM_LEFT</code>, <code class="inline">B_SLIDE_FROM_TOP</code>,
-				<code class="inline">B_SLIDE_FROM_RIGHT</code>, <code class="inline">B_SLIDE_FROM_BOTTOM</code>) into its
-				place while it fades in over <code class="inline">showDuration</code>, easing out; on
-				<code class="inline">Hide()</code> or <code class="inline">Quit()</code> it fades out over
-				<code class="inline">hideDuration</code> where it is. <code class="inline">B_SLIDE_NONE</code> only fades.
-				Both durations 0 (the default) give the window back the system's own open and close. Nothing
-				moves without the GPU or with "Animations" off; the window simply appears. The window is a normal
-				window from its first frame: it draws and gets clicks while it slides. Its shadow and glass show
-				when the slide ends. The part that slides past the window's own place is not drawn. Distance 0 to
-				64, durations up to one second; <code class="inline">B_BAD_VALUE</code> otherwise.</p></div>
+				<p>Added 29 Nov 2026. Sets how the program's own window appears and goes away when the GPU is on
+				and the user has "Animations" turned on. It works for windows without a border too. On every
+				<code class="inline">Show()</code> the window slides <code class="inline">distance</code> pixels in from
+				<code class="inline">edge</code> (<code class="inline">B_SLIDE_FROM_LEFT</code>,
+				<code class="inline">B_SLIDE_FROM_TOP</code>, <code class="inline">B_SLIDE_FROM_RIGHT</code> or
+				<code class="inline">B_SLIDE_FROM_BOTTOM</code>) and fades in over
+				<code class="inline">showDuration</code>, slowing as it lands. On <code class="inline">Hide()</code> or
+				<code class="inline">Quit()</code> it fades out in place over <code class="inline">hideDuration</code>.
+				<code class="inline">B_SLIDE_NONE</code> only fades. With both durations at 0, the default, the window
+				opens and closes like any other.</p>
+				<p>Without the GPU, or with "Animations" off, the window simply appears. Either way it is a normal
+				window from its first frame and draws and takes clicks while it slides. Its shadow and glass show
+				once the slide ends, and the part that slides past the window's final place is not drawn. The
+				distance runs from 0 to 64 and each duration up to one second; other values return
+				<code class="inline">B_BAD_VALUE</code>.</p></div>
 
 <pre class="code"><span class="k">#include</span> &lt;WindowEffects.h&gt;
 

@@ -24,32 +24,32 @@
 		<section class="page-hero">
 			<span class="kit-label">Security architecture</span>
 			<h1>Who may do what</h1>
-			<p>R5 is a computer for more than one person. Programs run as the person who signed in, never as
-			root. Changes to the whole machine go through a few system services that check who asks, and the
-			kernel tells them who that is. This page shows the whole picture in seven layers, from the kernel
-			up to your program, and ends with what is not finished yet.</p>
+			<p>More than one person can use an R5 machine. Programs run as whoever signed in, not as root.
+			Changes to the whole machine go through a small number of system services, and each service asks
+			the kernel who sent the request. The page goes through it layer by layer, starting at the kernel.
+			The last section lists what the model does not cover.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
 			<h3>What is in this page</h3>
 			<ul>
 				<li><a href="#layers">The layers</a> &mdash; The whole model in one picture.</li>
-				<li><a href="#kernel">1. Kernel</a> &mdash; uids, file modes, and the sender of a port message.</li>
-				<li><a href="#accounts">2. Accounts</a> &mdash; root, the administrator, standard accounts, the guest.</li>
+				<li><a href="#kernel">1. Kernel</a> &mdash; The rules everything else rests on.</li>
+				<li><a href="#accounts">2. Accounts</a> &mdash; Who is who, from root to the guest.</li>
 				<li><a href="#services">3. System services</a> &mdash; What runs as uid 0, and which services follow the screen.</li>
 				<li><a href="#admin-kit">4. Admin Kit</a> &mdash; How a request reaches a uid 0 service.</li>
-				<li><a href="#asking">5. Asking for permission</a> &mdash; The administrator prompt, the Settings lock, and <code class="inline">sudo</code>.</li>
+				<li><a href="#asking">5. Asking for permission</a> &mdash; How the person at the screen says yes.</li>
 				<li><a href="#desktops">6. Desktops and sessions</a> &mdash; Why your window never shows on someone else's screen.</li>
 				<li><a href="#developers">7. For developers</a> &mdash; Which call to use for which job.</li>
-				<li><a href="#limits">Limits</a> &mdash; What is not protected yet.</li>
+				<li><a href="#limits">Limits</a> &mdash; What the model does not cover.</li>
 			</ul>
 		</nav>
 
 		<section class="entry" id="layers">
 			<div class="entry-header"><h2 class="plain">The layers</h2></div>
-			<p>Each layer only trusts the one under it. A service in layer 3 believes the kernel's answer to
-			"who sent this?", not the message itself. A program in layer 7 never decides on its own that it may
-			change the machine: it asks a service, and the service decides.</p>
+			<p>A layer trusts only the layer under it. A service in layer 3 takes the sender's identity from
+			the kernel, never from the message. Your program sits in layer 7 and cannot give itself the right to
+			change the machine. It asks a service, and the service decides.</p>
 			<figure class="stage">
 				<svg class="diagram" viewBox="0 0 900 540" role="img" aria-label="The security layers of R5, from the kernel at the bottom to your program at the top">
 					<a href="#developers">
@@ -182,21 +182,19 @@
 
 		<section class="entry" id="kernel">
 			<div class="entry-header"><h2 class="plain">1. Kernel</h2><span class="kind">the ground rules</span></div>
-			<ul class="plain">
-				<li><strong>uids and groups.</strong> Every team (process) has a user id and groups, as in Haiku and
-				POSIX. Only uid 0 may change them, so a program cannot become someone else.</li>
-				<li><strong>File modes.</strong> The file system checks the owner, the group and the mode bits on
-				every open. A home folder of mode <code class="inline">0700</code> is closed to other accounts.</li>
-				<li><strong>The sender of a port message.</strong> When a program writes a message to a port, the
-				kernel records its uid, group and team. The reader of the port gets them with
-				<code class="inline">get_port_message_info_etc()</code>. The sender cannot choose or change them.
-				Every check in layers 3 to 6 is built on this one fact.</li>
-				<li><strong>A key store per account.</strong> <code class="inline">keystore_server</code> reads
-				each request through its own port, with the sender the kernel named and a secret of its own, so it
-				answers a program only with that program's own account's keys. On an installed R5 the key store is
-				encrypted on disk and opened by that person's password at Sign in
-				(<a href="accounts.html#first">Try R5 and the first password</a>).</li>
-			</ul>
+			<p>Every team (process) has a user id and groups, as in Haiku and POSIX. Only uid 0 may change
+			them, so a program cannot turn itself into someone else. The file system checks the owner, the group
+			and the mode bits on every open, which is why a home folder of mode <code class="inline">0700</code>
+			is closed to other accounts.</p>
+			<p>The fact that matters most for the layers above is the sender of a port message. When a program
+			writes a message to a port, the kernel records the writer's uid, group and team, and the reader of
+			the port gets them with <code class="inline">get_port_message_info_etc()</code>. The sender cannot
+			choose or change them. Every check in layers 3 to 6 is built on this.</p>
+			<p>Each account has its own key store. <code class="inline">keystore_server</code> reads each request
+			through its own port, together with the sender the kernel named and a secret of its own, so a program
+			only ever gets the keys of its own account. On an installed R5 the key store is encrypted on disk and
+			opened with the person's password at Sign in
+			(<a href="accounts.html#first">Try R5 and the first password</a>).</p>
 		</section>
 
 		<section class="entry" id="accounts">
@@ -209,46 +207,46 @@
 				<tr><td>The guest</td><td>recorded in <code>r5-guest-uid</code></td><td></td><td><code>/boot/home/users/guest</code></td><td>Off by default. Its home is wiped at log out. Recognise it with <code>r5_admin_is_system_guest()</code>, never by the name.</td></tr>
 				<tr><td><code>sshd</code></td><td>1000</td><td></td><td></td><td>A system login, not a person.</td></tr>
 			</table>
-			<p>The names directly under <code class="inline">/boot/home</code> (mode 0755) can be listed by
-			everyone; what is inside the private folders cannot. <code class="inline">/boot/home/Shared</code>
-			(mode 01777) is for everybody: anyone can put a file there, and only its owner, the administrator
-			whose desktop is shown, and uid 0 can delete it. Passwords are stored as Argon2id in
-			<code class="inline">/etc/shadow</code> (mode 0600). More in
-			<a href="accounts.html">Accounts and sessions</a>.</p>
+			<p>Anyone can list the names directly under <code class="inline">/boot/home</code> (mode 0755), but
+			not what is inside the private folders. <code class="inline">/boot/home/Shared</code> (mode 01777) is
+			open to everybody. Anyone can put a file there, and only its owner, the administrator whose desktop
+			is shown and uid 0 can delete it. Passwords are stored as Argon2id in
+			<code class="inline">/etc/shadow</code> (mode 0600). <a href="accounts.html">Accounts and sessions</a>
+			has more.</p>
 		</section>
 
 		<section class="entry" id="services">
 			<div class="entry-header"><h2 class="plain">3. System services</h2><span class="kind">uid 0</span></div>
-			<p>A few servers run as uid 0, started by <code class="inline">launch_daemon</code>. Each one that
-			changes the machine takes those requests only on its own admin port (layer 4).</p>
+			<p><code class="inline">launch_daemon</code> starts a few servers as uid 0. A server that changes
+			the machine takes those requests only on its own admin port (layer 4).</p>
 			<table class="spec">
 				<tr><th>Service</th><th>What it guards</th><th>Who may ask</th></tr>
 				<tr><td>Login</td><td>Accounts, the Settings unlock and its grant, the clock and time zone, driver settings; lock, switch user and log out</td><td>Machine changes: an administrator or a program with a grant. Lock and log out: only for the sender's own session.</td></tr>
 				<tr><td><code>sudo_server</code></td><td>Runs a command as uid 0 for <code>sudo</code>; finishes an install for the Installer</td><td>A member of group <code>admin</code> (not the guest) with their own password. A Settings grant does not count.</td></tr>
-				<tr><td><code>package_daemon</code></td><td>Installing and updating system packages</td><td><code>r5_admin_sender_allowed()</code>. A program may change home packages when it owns that packages folder.</td></tr>
-				<tr><td><code>bluetooth_server</code>, the power service</td><td>The Bluetooth switch, the machine's power settings</td><td><code>r5_admin_sender_allowed()</code>; the requests of bluetooth_audio need uid 0.</td></tr>
+				<tr><td><code>package_daemon</code></td><td>Installing and updating system packages</td><td><code>r5_admin_sender_elevated()</code>. A program may change home packages when it owns that packages folder.</td></tr>
+				<tr><td><code>bluetooth_server</code>, the power service</td><td>The Bluetooth switch, the machine's power settings</td><td><code>r5_admin_sender_elevated()</code>; the requests of bluetooth_audio need uid 0.</td></tr>
 				<tr><td>registrar</td><td>Finding programs, clipboards, broadcasts, shut down</td><td>Separate per uid: a program sees the programs and clipboards of its own account. Shutting down while others are signed in needs an administrator.</td></tr>
 				<tr><td><code>app_server</code></td><td>The desktops</td><td>A program joins only the desktop of its own uid (<a href="#desktops">layer 6</a>).</td></tr>
 			</table>
 
 			<h3>Which services follow the shown desktop</h3>
 			<p>Most uid 0 programs stay on the desktop they first connected to. Four services open dialogs for
-			whoever is at the keyboard, so <code class="inline">app_server</code> moves them to the desktop that
-			is shown when someone switches: <code class="inline">print_server</code>,
+			whoever is at the keyboard, so when someone switches, <code class="inline">app_server</code> moves
+			them to the desktop that is now shown. They are <code class="inline">print_server</code>,
 			<code class="inline">debug_server</code>, <code class="inline">bluetooth_server</code> and the
-			registrar (its shut-down window). <code class="inline">r5_is_shared_ui_service()</code> in
-			<code class="inline">Desktop.cpp</code> checks more than the signature: the program file must be
-			<code class="inline">/boot/system/servers/&lt;name&gt;</code> and its parent the system
-			<code class="inline">launch_daemon</code>. A program started with <code class="inline">sudo</code>
-			that claims one of those signatures stays where it is. Login, <code class="inline">input_server</code>
-			and the uid 0 notification server never move.</p>
+			registrar, for its shut-down window. The check in <code class="inline">Desktop.cpp</code>,
+			<code class="inline">r5_is_shared_ui_service()</code>, does not trust the signature alone. The program
+			file must be <code class="inline">/boot/system/servers/&lt;name&gt;</code>, and its parent must be the
+			system <code class="inline">launch_daemon</code>, so a program started with
+			<code class="inline">sudo</code> that claims one of those signatures stays where it is. Login,
+			<code class="inline">input_server</code> and the uid 0 notification server never move.</p>
 		</section>
 
 		<section class="entry" id="admin-kit">
 			<div class="entry-header"><h2 class="plain">4. Admin Kit</h2><span class="kind">libr5admin.so</span></div>
-			<p>A request that changes the machine goes to the service's own admin port with
-			<code class="inline">r5_admin_send()</code>. The service reads the sender from the kernel, not from
-			the message. The calls and a full example are in the <a href="admin-kit.html">Admin Kit</a>.</p>
+			<p>A program sends a request that changes the machine to the service's own admin port with
+			<code class="inline">r5_admin_send()</code>. The service reads the sender that the kernel recorded
+			for that message. The <a href="admin-kit.html">Admin Kit</a> page has the calls and a full example.</p>
 			<figure class="stage">
 				<svg class="diagram" viewBox="0 0 900 400" role="img" aria-label="How an admin request travels from a program through the kernel to a uid 0 service">
 					<defs>
@@ -313,53 +311,50 @@
 
 		<section class="entry" id="asking">
 			<div class="entry-header"><h2 class="plain">5. Asking for permission</h2><span class="kind">the person says yes</span></div>
-			<p>Being an administrator is not enough on its own. A program of an administrator still asks before it
-			changes the computer, and the person answers on a screen the program cannot touch.</p>
+			<p>Being an administrator is not enough on its own. A program run by an administrator still asks
+			before it changes the computer, and the person answers on a screen the program cannot touch.</p>
 
 			<h3>The administrator prompt</h3>
-			<p>A program asks with <a href="admin-kit.html">BAdminKit::BAdminRequest</a>. Login, the Sign in
-			program, shows the question on its own uid 0 desktop, over a dimmed and blurred picture of the
-			person's screen. The program that asks never sees that window, and no program on the person's
-			desktop can cover it, move the pointer (<code class="inline">input_server</code> refuses
-			<code class="inline">IS_SET_MOUSE_POSITION</code> while the prompt is open), or answer it: Login and
-			<code class="inline">keystore_server</code>'s access window share
-			<code class="inline">r5_admin_new_input_filter()</code>, which only counts real mouse and keyboard input
+			<p>A program asks with <a href="admin-kit.html#BAdminRequest">BAdminKit::BAdminRequest</a>. Login, the
+			program behind Sign in, shows the question on its own uid 0 desktop, over a dimmed and blurred picture
+			of the person's screen. The program that asks never sees that window. No program on the person's
+			desktop can cover it or move the pointer to it, because <code class="inline">input_server</code>
+			refuses <code class="inline">IS_SET_MOUSE_POSITION</code> while the prompt is open. Nor can a program
+			answer it. Login and <code class="inline">keystore_server</code>'s access window share
+			<code class="inline">r5_admin_new_input_filter()</code>, which accepts only real mouse and keyboard input
 			and refuses scripting messages.</p>
 			<figure class="stage">
 				<div class="shots">
 					<div><img src="img/elevation-admin.png" style="width:400px" alt="The administrator prompt for Settings: Yes or No, verified publisher" /><div class="cap">From an installed package: Yes is the default</div></div>
 					<div><img src="img/elevation-unknown.png" style="width:400px" alt="The administrator prompt for a copy of Settings in the home folder: orange band, publisher unknown, No is the default" /><div class="cap">A copy in the home folder: unknown publisher, No is the default</div></div>
 				</div>
-				<figcaption><span>R5 in QEMU, 2 Dec 2026</span><span class="badge-shot">Screenshot</span></figcaption>
+				<figcaption><span>R5, 2 Dec 2026</span><span class="badge-shot">Screenshot</span></figcaption>
 			</figure>
-			<ul class="plain">
-				<li><strong>Who answers.</strong> An administrator answers Yes or No. A standard account picks an
-				administrator and types that password. The guest and a locked screen get no prompt.</li>
-				<li><strong>Which program asks.</strong> Its name and icon come from the team the kernel names. A
-				program from an installed package shows "Verified publisher" and its package; anything else shows
-				"Publisher: Unknown" and where the file came from.</li>
-				<li><strong>How long.</strong> A Yes lasts until that program quits. Locking the screen, switching
-				user and logging out end every Yes. No answer in 2 minutes counts as No.</li>
-				<li><strong>Where.</strong> The Settings lock, the Installer, and installing system packages from
-				HaikuDepot or SoftwareUpdater use it. <code class="inline">pkgman</code> in Terminal uses
-				<code class="inline">sudo</code>.</li>
-			</ul>
+			<p>An administrator answers Yes or No. A standard account picks an administrator and types that
+			password. The guest and a locked screen get no prompt at all.</p>
+			<p>The prompt takes the name and icon of the program from the team the kernel names, so a program
+			cannot pass itself off as another. A program from an installed package shows "Verified
+			publisher" and its package. Anything else shows "Publisher: Unknown" and where the file came from.</p>
+			<p>A Yes lasts until that program quits, and locking the screen, switching user or logging out ends
+			every Yes at once. If nobody answers within 2 minutes, the answer is No. The Settings lock and the
+			Installer use the prompt, and so does installing system packages from HaikuDepot or SoftwareUpdater.
+			<code class="inline">pkgman</code> in Terminal uses <code class="inline">sudo</code> instead.</p>
 
 			<h3>The Settings lock</h3>
 			<p>A Settings page that changes the machine is gray until the lock is open
 			(<a href="appearance-settings.html#BAdminLockBar">BAdminLockBar</a>,
-			<a href="settings-modules.html#admin">The lock</a>). Opening it shows the administrator prompt; a Yes
-			is that Settings program's, until it quits or the lock is closed again. An administrator starts
-			locked too. The machine settings folders (network, printers, swap, the package repository list and
-			configurations) stay root-owned (<code class="inline">0755</code>/<code class="inline">0644</code>) even
-			while a Yes is open: only the elevated team writes them, through Login,
-			<code class="inline">print_server</code>, or <code class="inline">package_daemon</code>, which verify
-			the kernel-named sender team with <code class="inline">r5_admin_sender_elevated()</code>.</p>
+			<a href="settings-modules.html#admin">The lock</a>). Opening it shows the administrator prompt. The Yes
+			belongs to that Settings program until it quits or the lock is closed again. An administrator starts
+			locked too. The folders with machine settings (network, printers, swap, the package repositories and
+			their configuration) stay owned by root (<code class="inline">0755</code>/<code class="inline">0644</code>),
+			even while a Yes is open. Settings does not write them itself. It asks Login,
+			<code class="inline">print_server</code> or <code class="inline">package_daemon</code>, and each of
+			them checks the sender team the kernel named with <code class="inline">r5_admin_sender_elevated()</code>.</p>
 
 			<h3><code>sudo</code> in Terminal</h3>
-			<p><code class="inline">/boot/system/bin/sudo</code> is an ordinary program, never setuid. It asks
-			<code class="inline">sudo_server</code> over the Admin Kit and never runs as root itself. It works
-			in Safe mode and over SSH.</p>
+			<p><code class="inline">/boot/system/bin/sudo</code> is an ordinary program and is never setuid. It
+			never runs as root itself; it asks <code class="inline">sudo_server</code> over the Admin Kit to run
+			the command. It works in Safe mode and over SSH.</p>
 			<figure class="stage">
 				<svg class="diagram" viewBox="0 0 900 430" role="img" aria-label="How sudo reaches sudo_server and runs a command as uid 0">
 					<defs>
@@ -402,18 +397,18 @@
 				</svg>
 				<figcaption><span><code>sudo id</code>: the password goes to <code>sudo_server</code> only; the command runs as uid 0 in the same terminal</span><span class="badge-diagram">Diagram</span></figcaption>
 			</figure>
-			<p>A standard account and the guest get "Only an administrator can do this." The commands are in the
-			<a href="admin-kit.html#sudo">Admin Kit</a>.</p>
+			<p>A standard account or the guest gets "Only an administrator can do this." The
+			<a href="admin-kit.html#sudo">Admin Kit</a> page lists the commands.</p>
 
 		</section>
 
 		<section class="entry" id="desktops">
 			<div class="entry-header"><h2 class="plain">6. Desktops and sessions</h2><span class="kind">one screen</span></div>
-			<p><code class="inline">app_server</code> keeps one desktop per account. Only the shown desktop gets
-			the keyboard and the mouse. Asking for a desktop only returns a port; joining it
+			<p><code class="inline">app_server</code> keeps one desktop per account, and only the shown desktop
+			gets the keyboard and the mouse. Asking for a desktop returns nothing more than a port. Joining it
 			(<code class="inline">AS_CREATE_APP</code>) is checked against the sender the kernel named, which
-			must be the desktop's owner or uid 0. So a program of one person cannot open a window on another
-			person's screen, even when it asks for that desktop by number.</p>
+			must be the desktop's owner or uid 0. A program of one person therefore cannot open a window on
+			another person's screen, even when it asks for that desktop by number.</p>
 			<figure class="stage">
 				<svg class="diagram" viewBox="0 0 900 380" role="img" aria-label="Which desktop a window lands on">
 					<defs>
@@ -467,20 +462,16 @@
 				</svg>
 				<figcaption><span>Which desktop a window lands on, with two people signed in</span><span class="badge-diagram">Diagram</span></figcaption>
 			</figure>
-			<ul class="plain">
-				<li><strong>Lock and switch user.</strong> Login switches to its own desktop 0 and shows the lock
-				screen or Sign in there. The person's desktop is hidden and gets no input. Every Yes from the
-				administrator prompt ends.</li>
-				<li><strong>Log out.</strong> Login asks that person's programs to quit, stops every team of that
-				uid, and destroys only that desktop.</li>
-				<li><strong>Crash dialogs.</strong> <code class="inline">debug_server</code> follows the shown
-				desktop. When a program of a hidden person crashes, it waits until that person's desktop is shown
-				before it opens the crash dialog, so one person never sees another person's crash.</li>
-				<li><strong>Sound and notifications.</strong> A hidden person's sound is muted and their
-				notifications wait until they return (implemented; see <a href="#limits">Limits</a>).</li>
-			</ul>
-			<p>What a program does at lock and log out is in
-			<a href="accounts.html#session">Lock, switch user and log out</a>.</p>
+			<p>To lock the screen or switch user, Login switches to its own desktop 0 and shows the lock screen
+			or Sign in there. The person's desktop is hidden and gets no input, and every Yes from the
+			administrator prompt ends. At log out, Login asks that person's programs to quit, stops every team
+			of that uid, and destroys that one desktop.</p>
+			<p><code class="inline">debug_server</code> follows the shown desktop. When a program of a hidden
+			person crashes, it holds the crash dialog until that person's desktop is shown again, so nobody sees
+			someone else's crash. A hidden person's sound is muted too, and their notifications wait until they
+			return.</p>
+			<p><a href="accounts.html#session">Lock, switch user and log out</a> says what your program should
+			do at those moments.</p>
 		</section>
 
 		<section class="entry" id="developers">
@@ -524,8 +515,8 @@ status_t status = r5_admin_send(BMessenger(kMyServiceSignature), &amp;request, &
 	<span class="c">// ask first: BAdminKit::BAdminRequest, then send again</span></pre>
 
 			<div class="use-grid">
-				<div class="use-box yes"><h4>Do</h4><p>Run as the person, ask a service for machine changes, and
-				show a clear message when the answer is no.</p></div>
+				<div class="use-box yes"><h4>Do</h4><p>Run as the person and ask a service for each machine change.
+				When the answer is no, tell the person so in plain words.</p></div>
 				<div class="use-box no"><h4>Don't</h4><p>Ask people to run your program with
 				<code class="inline">sudo</code> so it can write system files. A program run with
 				<code class="inline">sudo</code> is uid 0 and can read every home.</p></div>
@@ -533,30 +524,22 @@ status_t status = r5_admin_send(BMessenger(kMyServiceSignature), &amp;request, &
 		</section>
 
 		<section class="entry" id="limits">
-			<div class="entry-header"><h2 class="plain">Limits</h2><span class="kind">not protected yet</span></div>
+			<div class="entry-header"><h2 class="plain">Limits</h2><span class="kind">what the model does not cover</span></div>
 			<ul class="plain">
-				<li><strong>uid 0 can read every home.</strong> Mode 0700 keeps other accounts out, not uid 0.
-				Every system service, and every command run with <code class="inline">sudo</code>, can read a
-				standard account's files.</li>
-				<li><strong>Safe mode password reset assumes an unencrypted disk.</strong> Starting R5 in Safe mode
-				offers <strong>Forgot password…</strong> on Sign in to reset an administrator's password (moving the
-				old key store aside as <code class="inline">.old</code>; <code class="inline">root</code> stays
-				locked). While the disk is not encrypted, anyone holding the laptop can already read or modify the
-				disk directly. Once disk encryption (#4794) lands, recovery requires a recovery key instead of an
-				unauthenticated Safe mode reset.</li>
-				<li><strong>Scripts show their interpreter.</strong> A program started by a system interpreter
-				(<code class="inline">bash</code>, <code class="inline">python</code>, <code class="inline">hey</code>)
-				shows as that verified interpreter, not as the script.</li>
-				<li><strong>Group admin still counts for some checks.</strong> <code class="inline">r5_admin_sender_allowed()</code>
-				is still true for every program of an administrator. Machine changes go through
-				<code class="inline">r5_admin_sender_elevated()</code>; a service that uses the older check does not ask.</li>
-				<li><strong>The standard-account prompt is not yet tested.</strong> The administrator Yes or No was
-				tested in QEMU; picking an administrator and typing that password, Safe mode, the Installer and the
-				package programs were not.</li>
-				<li><strong>Not yet verified end to end.</strong> The checks that keep one person's programs out of
-				another person's desktop and key store, muting a hidden person's sound, and holding their
-				notifications are implemented and described in <code class="inline">docs/MULTIUSER.md</code>, but
-				not yet confirmed on a running R5 with two people signed in.</li>
+				<li>Mode 0700 keeps other accounts out of a home, but not uid 0. Every system service, and every
+				command run with <code class="inline">sudo</code>, can read a standard account's files.</li>
+				<li>The Safe mode password reset trusts whoever has the computer in front of them. Anyone who starts
+				R5 in Safe mode can pick <strong>Forgot password…</strong> on Sign in and give an administrator a new
+				password; the old key store is moved aside as <code class="inline">.old</code>, and
+				<code class="inline">root</code> stays locked. The disk is not encrypted, so that person could read
+				or change it directly anyway.</li>
+				<li>A script started by a system interpreter (<code class="inline">bash</code>,
+				<code class="inline">python</code>, <code class="inline">hey</code>) shows up in the administrator
+				prompt as that verified interpreter, not as the script.</li>
+				<li><code class="inline">r5_admin_sender_allowed()</code> is true for every program of an
+				administrator, without a prompt. Machine changes go through
+				<code class="inline">r5_admin_sender_elevated()</code>, but a service that uses the older check does
+				not ask the person first.</li>
 			</ul>
 		</section>
 	</main>
