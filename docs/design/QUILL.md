@@ -28,6 +28,9 @@ R5 has StyledEdit (too simple) and can run LibreOffice (not native). Quill sits 
 - **Side panel**, 280 wide, opened and closed with the panel button or View. Four tabs in one segmented control: **Styles** (the paragraph and character styles, each one shown in its own look), **Text** (character and paragraph), **Page** (size, orientation, margins, header and footer, page numbers), and a fourth tab that follows the selection: **Table** or **Image**. It is gray when neither is selected. Forms follow `docs/STYLE.md`: labels right-aligned, one line per field, bold box titles.
 - **Find and replace** is a bar under the toolbar (Command-F), not a window: find, previous, next, replace, replace all, Match case, Whole words, and the hit count in the field. Every hit is marked on the page; the current one is darker.
 - **Status line**: page, word count, language, and the zoom slider.
+- **Quill settings** (Command-comma): its own window in the frame of R5's Settings, like Aomi's settings window: the pages in a list on the left, the page heading, the page, and Revert and Defaults at the bottom. A change applies at once, without Save. No preferences wrench on the icons (that is only for the Settings application). Pages: General (page size A4 or Letter, units, default font and size) and Files (default format, autosave).
+- **About Quill** (Help): a small window as polished as the header card of About R5: Quill's icon, the name, the version, one line on what Quill is, the licence, and the credits for HarfBuzz and ICU, on the theme colours, with glass in the GPU mode. Not a web page.
+- Both windows are drawn in the mockup before they are built.
 - **Spelling**: a wavy red line under a word; the context menu offers the suggestions, Add to dictionary and Ignore.
 
 ## Look
@@ -60,7 +63,7 @@ The BeOS way, as Haiku does it for pictures: every image translator turns its fo
 Chosen by the owner:
 
 - **Attributes and queries.** A document carries its facts as BFS attributes: title, author, pages, words, language and status. Tracker shows them as columns, and a query finds documents by them ("every report by one author longer than ten pages"). Quill writes them on save. Every translator fills them when it reads, so a `.docx` from Word gets them too. The attribute names and the MIME type with its attribute list are part of the base format contract.
-- **Spelling for the whole system.** Spell check is a shared kit, not part of Quill: an R5 library (MIT, name proposed in round 4), with an R5Book page, that StyledEdit, Mail and any text field can use. It reads the Hunspell dictionary format (see "Public specifications").
+- **Spelling for the whole system.** Spell check is a shared kit, not part of Quill: an R5 library (MIT, name proposed in round 4), with an R5Book page, that any text field can use. StyledEdit and Mail move onto it later, in their own change (#4803). It reads the Hunspell dictionary format (see "Public specifications").
 - **Previews in Tracker.** A translator also offers a picture of page 1, so Tracker shows a document with a small preview, as it does for pictures. Haiku's Tracker makes thumbnails only for pictures now; check its thumbnail code first and report what has to change.
 
 Not now (owner): scripting with `hey`.
@@ -81,7 +84,9 @@ Done without asking, because a tidy Haiku program does them: Deskbar's Recent do
 | Images | Translation Kit (`BTranslationUtils::GetBitmap()`), so every format R5 can open | |
 | `.docx`, `.odt`, `.rtf`, plain text | The Translation Kit (`BTranslatorRoster`), pugixml (MIT) for the XML, a zip library (to choose: see below), Haiku's RTF and plain-text translators (MIT) as the starting point | one translator add-on per format, see "File formats" |
 | Document model | | the Document Kit, see "File formats" |
-| Spell check | Hunspell's documented dictionary format (`.aff` and `.dic`) | Quill's own MIT checker that reads those dictionaries, the underline and the suggestions menu |
+| Spell check | Hunspell's documented dictionary format (`.aff` and `.dic`) | the shared spelling kit (round 4) that reads those dictionaries; in Quill the underline and the suggestions menu |
+| Settings window | the frame of R5's Settings, as Aomi's settings window (`distro/apps/aomi/AomiSettings.*`): `BSidebar`, `BPageHeader`, `BCardLayout`, Revert and Defaults | the window is shared with Aomi through `libr5ui` (second user, `AGENTS.md` LibR5) |
+| About Quill | Haiku's `BAboutWindow` or the About R5 header card (`BCard`, `B_CARD_DOCUMENT`), `BIconView` | |
 | Print and Save as PDF | `BPrintJob`, the "Save as PDF" printer (`distro/print/pdfwriter`) | the page view draws each page into the print job |
 | File dialogs, alerts | `BFilePanel`, `BAlert`, `BNotification` | |
 
@@ -92,9 +97,9 @@ The Document Kit is the one new shared library. If a second program needs the ru
 - **SkParagraph is not available.** R5's Skia is built only for app_server, linked statically, without SkParagraph, SkShaper, SkUnicode, HarfBuzz or ICU (`docs/APP-SERVER-GPU-DRAWING.md`, Q1). A program cannot use it. Hence the owner's choice of an own layout on HarfBuzz.
 - **HarfBuzz 14.2.0 (MIT), ICU 74 (Unicode licence) and gcc 13.3** are in the Haiku package repository the build uses. C++20 builds.
 - **DuckX** (MIT, "Copyright (c) 2019 AMIR"): reads and writes paragraphs and runs. Its README names no styles, tables, images, headers or footers. Too thin to build on; useful as a reading example.
-- **minidocx** (MIT, "Copyright (c) 2022-2025 Xie Zequn", C++20): sections, paragraphs, rich text, tables, pictures, styles and lists, but **write only**, and the README says 1.0 is in beta and not for production. Not used as a dependency; Quill writes its own `.docx`, so reading and writing share one model.
+- **minidocx** (MIT, "Copyright (c) 2022-2025 Xie Zequn", C++20): sections, paragraphs, rich text, tables, pictures, styles and lists, but **write only**, and the README says 1.0 is in beta and not for production. Not used as a dependency; R5's DOCX translator reads and writes `.docx` itself, so reading and writing share one model, the Document Kit.
 - **Save as PDF draws no underline or strikeout** (`distro/print/pdfwriter/README.R5.md`). A word processor needs both. This must be fixed in PDF Writer before Quill ships; it is part of Quill's first step, not a separate project.
-- **Hunspell itself is not used.** It is under MPL-1.1, GPL-2.0-or-later or LGPL-2.1-or-later. Quill gets its own MIT checker that reads the documented Hunspell dictionary format instead, so no Hunspell code is linked. The dictionaries are data with licences of their own (English from SCOWL, Dutch from OpenTaal; to be confirmed per language). Report the dictionaries before step 4.
+- **Hunspell itself is not used.** It is under MPL-1.1, GPL-2.0-or-later or LGPL-2.1-or-later. The shared spelling kit is R5's own MIT code that reads the documented Hunspell dictionary format instead, so no Hunspell code is linked. The dictionaries are data with licences of their own (English from SCOWL, Dutch from OpenTaal; to be confirmed per language). Report the dictionaries before round 4.
 - **The zip library** is not chosen yet. Candidates are zlib's own minizip (Zlib) or kuba--/zip (to be checked). Report before step 3.
 
 ## Public specifications
@@ -122,7 +127,7 @@ What no specification gives:
 
 Four rounds, in this order. Each round is one branch and one pull request, and ends in a Quill that can be used. Each round starts only after the owner's explicit go.
 
-1. **Base.** PDF Writer draws underline and strikeout. The Quill window as in the mockup: menu bar, toolbar, ruler, side panel (Text and Page), the document model with unlimited undo, the page view with margins, and the layout on HarfBuzz and ICU. Fonts, bold, italic, underline, colour, alignment, zoom, print and Save as PDF. The Document Kit with the base format, and the plain-text and RTF translators. The document attributes, Recent documents, node monitoring and the settings file.
+1. **Base.** PDF Writer draws underline and strikeout. The Quill window as in the mockup: menu bar, toolbar, ruler, side panel (Text and Page), the document model with unlimited undo, the page view with margins, and the layout on HarfBuzz and ICU. Fonts, bold, italic, underline, colour, alignment, zoom, print and Save as PDF. The Quill settings window and About Quill. The Document Kit with the base format, and the plain-text and RTF translators. The document attributes, Recent documents, node monitoring and the settings file.
 2. **Structure, tables and images.** Paragraph and character styles (the Styles tab), bulleted and numbered lists, headers and footers, page numbers, find and replace. Tables and images, with the Table and Image tabs of the side panel.
 3. **Word.** The DOCX translator, read and write (with the zip report), covering everything from rounds 1 and 2, with the attributes and the page 1 preview for Tracker. Tested with files saved by Word and LibreOffice.
 4. **Language and finish.** Spell check as the shared spelling kit (English and Dutch first, with the dictionary report), hyphenation, the ODT translator. A pass in light and dark, with and without the GPU, at font size 12; an R5Book page; What's new; Quill in the regular image only (owner, 2 Dec 2026); the minimum image stays without it, and its users can install Quill as a package from Appsolutely.
