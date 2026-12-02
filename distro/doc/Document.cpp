@@ -226,6 +226,66 @@ BDocument::End() const
 }
 
 
+status_t
+BDocument::CopyRange(const document_range& range, BDocument* fragment) const
+{
+	if (fData == NULL || fragment == NULL || fragment->fData == NULL)
+		return B_BAD_VALUE;
+	if (CountSections() == 0)
+		return B_BAD_VALUE;
+	document_range r = range;
+	if (compare_positions(r.end, r.start) < 0)
+		std::swap(r.start, r.end);
+
+	BSection* first = SectionAt(r.start.section);
+	if (first == NULL)
+		return B_BAD_VALUE;
+	clear_sections(fragment->fData->sections);
+	fragment->fData->text = fData->text;
+	BSection* out = new(std::nothrow) BSection(first->PageSetup());
+	if (out == NULL)
+		return B_NO_MEMORY;
+	fragment->fData->sections.push_back(out);
+
+	for (int32 s = r.start.section; s <= r.end.section; s++) {
+		BSection* section = SectionAt(s);
+		if (section == NULL)
+			break;
+		int32 firstBlock = s == r.start.section ? r.start.block : 0;
+		int32 lastBlock = s == r.end.section ? r.end.block
+			: section->CountBlocks() - 1;
+		for (int32 b = firstBlock; b <= lastBlock; b++) {
+			BBlock* block = section->BlockAt(b);
+			if (block == NULL)
+				break;
+			BBlock* copy = block->Clone();
+			if (copy == NULL)
+				return B_NO_MEMORY;
+			if (copy->Kind() == B_PARAGRAPH_BLOCK) {
+				BParagraph* paragraph = static_cast<BParagraph*>(copy);
+				int32 length = paragraph->Length();
+				int32 to = (s == r.end.section && b == lastBlock)
+					? std::min(r.end.offset, length) : length;
+				int32 from = (s == r.start.section && b == firstBlock)
+					? std::min(r.start.offset, length) : 0;
+				if (to < length)
+					paragraph->DeleteText(to, length - to);
+				if (from > 0)
+					paragraph->DeleteText(0, from);
+			}
+			out->AddBlock(copy);
+		}
+	}
+	if (out->CountBlocks() == 0) {
+		BParagraph* empty = new(std::nothrow) BParagraph(fData->text);
+		if (empty == NULL)
+			return B_NO_MEMORY;
+		out->AddBlock(empty);
+	}
+	return B_OK;
+}
+
+
 void
 BDocument::GetText(const document_range& range, BString* text) const
 {

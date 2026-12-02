@@ -89,6 +89,13 @@ public:
 									int32 length,
 									const text_run_array* runs);
 
+			// The part of the document in `range` as a document of its own
+			// (one section with the page of the first), for the clipboard
+			// and for ReplaceRange(). Blocks other than paragraphs are
+			// copied whole.
+			status_t			CopyRange(const document_range& range,
+									BDocument* fragment) const;
+
 			BDocument&			operator=(const BDocument& other);
 
 private:
