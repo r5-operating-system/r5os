@@ -1,0 +1,84 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5OS Contributors
+ * SPDX-License-Identifier: MIT
+ */
+#ifndef QUILL_DEFS_H
+#define QUILL_DEFS_H
+
+
+#include <SupportDefs.h>
+
+
+#define QUILL_SIGNATURE		"application/x-vnd.R5-Quill"
+#define QUILL_SETTINGS_DIR	"Quill"
+#define QUILL_SETTINGS_FILE	"Quill_settings"
+#define QUILL_RECOVERY_DIR	"recovery"
+
+// The ODT translator's type and MIME type (distro/translators/odt/ODT.h).
+#define QUILL_ODT_FORMAT	'ODT '
+#define QUILL_ODT_MIME		"application/vnd.oasis.opendocument.text"
+#define QUILL_RTF_FORMAT	'RTF '
+
+
+enum {
+	// File
+	MSG_NEW					= 'qnew',
+	MSG_OPEN				= 'qopn',
+	MSG_SAVE				= 'qsav',
+	MSG_SAVE_AS				= 'qsas',
+	MSG_SAVE_AS_PDF			= 'qpdf',
+	MSG_PAGE_SETUP			= 'qpgs',
+	MSG_PRINT				= 'qprt',
+	MSG_CLOSE				= 'qcls',
+
+	// Edit
+	MSG_UNDO				= 'qund',
+	MSG_REDO				= 'qred',
+	MSG_SELECT_ALL			= 'qsla',
+
+	// View
+	MSG_TOGGLE_PANEL		= 'qpnl',
+	MSG_TOGGLE_RULER		= 'qrul',
+	MSG_ZOOM_IN				= 'qzin',
+	MSG_ZOOM_OUT			= 'qzot',
+	MSG_ZOOM_ACTUAL			= 'qz10',
+	MSG_ZOOM_SET			= 'qzst',	// int32 "zoom", percent
+
+	// Insert
+	MSG_LINE_BREAK			= 'qlbr',
+
+	// Format
+	MSG_BOLD				= 'qbld',
+	MSG_ITALIC				= 'qitl',
+	MSG_UNDERLINE			= 'qudl',
+	MSG_STRIKEOUT			= 'qstk',
+	MSG_FONT_FAMILY			= 'qfam',	// string "family"
+	MSG_FONT_SIZE			= 'qsiz',	// float "size"
+	MSG_BIGGER				= 'qbig',
+	MSG_SMALLER				= 'qsml',
+	MSG_TEXT_COLOR			= 'qcol',	// rgb "color"
+	MSG_HIGHLIGHT			= 'qhil',	// rgb "color", alpha 0 for none
+	MSG_ALIGN				= 'qaln',	// int32 "align"; or "be:value"
+	MSG_LINE_SPACING		= 'qlsp',	// float "spacing"
+	MSG_PARAGRAPH			= 'qpar',	// paragraph fields, "mask"
+	MSG_INDENT_MORE			= 'qinm',
+	MSG_INDENT_LESS			= 'qinl',
+	MSG_TAB_STOPS			= 'qtab',	// float "tab" (repeated)
+	MSG_PAGE				= 'qpag',	// page fields
+
+	// Tools, Help
+	MSG_WORD_COUNT			= 'qwrd',
+	MSG_SETTINGS			= 'qset',
+	MSG_ABOUT				= 'qabt',
+
+	// Notices
+	MSG_SELECTION_CHANGED	= 'qslc',
+	MSG_DOCUMENT_CHANGED	= 'qdch',
+	MSG_SETTINGS_CHANGED	= 'qstc',
+	MSG_AUTOSAVE			= 'qats',
+	MSG_PANEL_TAB			= 'qptb',
+	MSG_CARET_BLINK			= 'qblk'
+};
+
+
+#endif	// QUILL_DEFS_H

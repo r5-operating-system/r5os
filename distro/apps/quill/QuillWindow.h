@@ -1,0 +1,156 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5OS Contributors
+ * SPDX-License-Identifier: MIT
+ */
+#ifndef QUILL_WINDOW_H
+#define QUILL_WINDOW_H
+
+
+#include <Entry.h>
+#include <Node.h>
+#include <String.h>
+#include <Window.h>
+
+#include <document/Document.h>
+#include <document/EditHistory.h>
+
+
+class BButton;
+class BFilePanel;
+class BMenu;
+class BMenuBar;
+class BMenuField;
+class BMenuItem;
+class BMessageRunner;
+
+namespace BAppearanceKit {
+	class BSegmentedControl;
+}
+
+
+namespace Quill {
+
+
+class ChromeView;
+class PageView;
+class PrintView;
+class Ruler;
+class SidePanel;
+class StatusLine;
+
+
+// A new document in the settings' page size, font and size.
+BDocumentKit::BDocument* new_document();
+// Reads a file through the Translation Kit (or the base format as it is).
+// `format` is the type the file was in, for saving it back.
+status_t load_document(const entry_ref& ref,
+	BDocumentKit::BDocument** document, uint32* format);
+
+
+// One document. Every document has a window of its own.
+class QuillWindow : public BWindow {
+public:
+								// ref NULL: untitled. document NULL: a new
+								// one. recovery: the recovery copy it was
+								// read from.
+								QuillWindow(BRect frame,
+									const entry_ref* ref,
+									BDocumentKit::BDocument* document,
+									uint32 format,
+									const char* recovery = NULL);
+	virtual						~QuillWindow();
+
+	virtual	void				MessageReceived(BMessage* message);
+	virtual	void				MenusBeginning();
+	virtual	bool				QuitRequested();
+	virtual	void				Show();
+
+			bool				IsDocument(const entry_ref& ref) const;
+			bool				IsUntouched() const;
+
+private:
+			void				_BuildMenu();
+			BView*				_BuildToolbar();
+			void				_UpdateControls(bool scrolledOnly);
+			void				_UpdateTitle();
+			void				_ApplyPreferences();
+
+			bool				_IsDirty() const;
+			bool				_CanSaveInPlace() const;
+			status_t			_Save();
+			void				_SaveAs();
+			status_t			_SaveTo(const entry_ref& directory,
+									const char* name);
+			status_t			_Write(const entry_ref& ref, uint32 format);
+			void				_DocumentChanged();
+			void				_Autosave();
+			void				_WriteRecovery();
+			void				_RemoveRecovery();
+			void				_Watch();
+			void				_NodeMonitor(BMessage* message);
+			void				_Reload();
+			void				_Print(bool pdf);
+
+			void				_Face(uint16 face, uint32 mask,
+									BMessage* message);
+			void				_ColorMenu(bool highlight);
+			void				_Zoom(int32 direction);
+
+			BDocumentKit::BDocument* fDocument;
+			BDocumentKit::BEditHistory fHistory;
+			entry_ref			fRef;
+			bool				fHasRef;
+			uint32				fFormat;
+			BString				fRecovery;
+			bool				fRecovered;
+			node_ref			fWatched;
+			bool				fWatching;
+			struct timespec		fSavedTime;
+			bool				fQuitAfterSave;
+			int32				fWords;
+
+			BMenuBar*			fMenuBar;
+			ChromeView*			fToolbar;
+			PageView*			fPageView;
+			Ruler*				fRuler;
+			SidePanel*			fSidePanel;
+			StatusLine*			fStatusLine;
+			PrintView*			fPrintView;
+
+			BButton*			fUndoButton;
+			BButton*			fRedoButton;
+			BMenuField*			fFontField;
+			BMenuField*			fSizeField;
+			BButton*			fBoldButton;
+			BButton*			fItalicButton;
+			BButton*			fUnderlineButton;
+			BButton*			fColorButton;
+			BButton*			fHighlightButton;
+			BAppearanceKit::BSegmentedControl* fAlignment;
+			BButton*			fPanelButton;
+
+			BMenuItem*			fUndoItem;
+			BMenuItem*			fRedoItem;
+			BMenuItem*			fCutItem;
+			BMenuItem*			fCopyItem;
+			BMenuItem*			fPanelItem;
+			BMenuItem*			fRulerItem;
+			BMenuItem*			fBoldItem;
+			BMenuItem*			fItalicItem;
+			BMenuItem*			fUnderlineItem;
+			BMenuItem*			fStrikeoutItem;
+			BMenu*				fFontMenu;
+			BMenu*				fSizeMenu;
+
+			BFilePanel*			fSavePanel;
+			BMessageRunner*		fAutosaveRunner;
+			BMessage*			fPrintSettings;
+			int32				fUnits;
+			bool				fAutosave;
+};
+
+
+}	// namespace Quill
+
+
+#endif	// QUILL_WINDOW_H

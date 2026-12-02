@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+
+SubDir HAIKU_TOP src apps quill ;
+
+# Quill, the R5 word processor (docs/QUILL.md). Text layout on HarfBuzz
+# (static, src/libs/harfbuzz) and ICU; documents through the Document Kit
+# (libr5doc.so) and the Translation Kit. scripts/apply-quill.py copies this
+# folder to src/apps/quill.
+
+SubDirSysHdrs [ FDirName $(HAIKU_TOP) src libs harfbuzz src ] ;
+
+local sources =
+	Chrome.cpp
+	DocumentLayout.cpp
+	FontFiles.cpp
+	PageView.cpp
+	Preferences.cpp
+	QuillApp.cpp
+	QuillSettingsWindow.cpp
+	QuillWindow.cpp
+	SidePanel.cpp
+	TextLayout.cpp
+	;
+
+UseBuildFeatureHeaders icu ;
+Includes [ FGristFiles $(sources) ] : [ BuildFeatureAttribute icu : headers ] ;
+
+Application Quill :
+	$(sources)
+	:
+	be tracker translation localestub
+	libr5doc.so libr5ui.so libr5icons.so
+	libharfbuzz.a
+	[ BuildFeatureAttribute icu : libraries ]
+	[ TargetLibstdc++ ]
+	:
+	Quill.rdef
+	;
+
+DoCatalogs Quill :
+	application/x-vnd.R5-Quill
+	:
+	$(sources)
+	;
+
+SubInclude HAIKU_TOP src apps quill test ;

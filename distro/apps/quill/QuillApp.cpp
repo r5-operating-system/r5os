@@ -1,0 +1,369 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5OS Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+
+// Quill, the R5 word processor (docs/QUILL.md). One application, one
+// window for each document.
+
+#include <Alert.h>
+#include <Application.h>
+#include <Catalog.h>
+#include <Directory.h>
+#include <Entry.h>
+#include <FilePanel.h>
+#include <Messenger.h>
+#include <MimeType.h>
+#include <Path.h>
+#include <Screen.h>
+
+#include <AboutPanel.h>
+
+#include <document/Document.h>
+
+#include "Preferences.h"
+#include "QuillDefs.h"
+#include "QuillSettingsWindow.h"
+#include "QuillWindow.h"
+
+
+#undef B_TRANSLATION_CONTEXT
+#define B_TRANSLATION_CONTEXT "QuillApp"
+
+
+using namespace Quill;
+using BDocumentKit::BDocument;
+
+
+static const uint32 kMsgWindowClosed = 'qwcl';
+static const int32 kTypesVersion = 1;
+
+
+class QuillApp : public BApplication {
+public:
+								QuillApp();
+	virtual						~QuillApp();
+
+	virtual	void				ArgvReceived(int32 argc, char** argv);
+	virtual	void				RefsReceived(BMessage* message);
+	virtual	void				ReadyToRun();
+	virtual	void				MessageReceived(BMessage* message);
+	virtual	void				AboutRequested();
+
+private:
+			void				_NewWindow(const entry_ref* ref,
+									BDocument* document, uint32 format,
+									const char* recovery = NULL);
+			void				_InstallTypes();
+			void				_OfferRecovery();
+
+			BFilePanel*			fOpenPanel;
+			BMessenger			fSettings;
+			int32				fWindows;
+};
+
+
+QuillApp::QuillApp()
+	:
+	BApplication(QUILL_SIGNATURE),
+	fOpenPanel(NULL),
+	fWindows(0)
+{
+}
+
+
+QuillApp::~QuillApp()
+{
+	delete fOpenPanel;
+}
+
+
+void
+QuillApp::_NewWindow(const entry_ref* ref, BDocument* document,
+	uint32 format, const char* recovery)
+{
+	QuillPreferences preferences = quill_preferences();
+	BRect frame = preferences.windowFrame;
+	// Each new window a step down and to the right, inside the screen.
+	float step = (fWindows % 8) * 24;
+	frame.OffsetBy(step, step);
+	BRect screen = BScreen().Frame();
+	if (!screen.Contains(frame.LeftTop() + BPoint(40, 40)))
+		frame.OffsetTo(80, 60);
+	QuillWindow* window = new QuillWindow(frame, ref, document, format,
+		recovery);
+	fWindows++;
+	window->Show();
+}
+
+
+void
+QuillApp::ArgvReceived(int32 argc, char** argv)
+{
+	BMessage refs(B_REFS_RECEIVED);
+	for (int32 i = 1; i < argc; i++) {
+		entry_ref ref;
+		if (get_ref_for_path(argv[i], &ref) == B_OK)
+			refs.AddRef("refs", &ref);
+	}
+	RefsReceived(&refs);
+}
+
+
+void
+QuillApp::RefsReceived(BMessage* message)
+{
+	entry_ref ref;
+	for (int32 i = 0; message->FindRef("refs", i, &ref) == B_OK; i++) {
+		// A document that is open already comes to the front.
+		bool found = false;
+		for (int32 w = 0; BWindow* window = WindowAt(w); w++) {
+			QuillWindow* quill = dynamic_cast<QuillWindow*>(window);
+			if (quill == NULL || !quill->Lock())
+				continue;
+			found = quill->IsDocument(ref);
+			if (found)
+				quill->Activate();
+			quill->Unlock();
+			if (found)
+				break;
+		}
+		if (found)
+			continue;
+
+		BDocument* document = NULL;
+		uint32 format = 0;
+		status_t status = load_document(ref, &document, &format);
+		if (status != B_OK) {
+			BString text(B_TRANSLATE("Quill could not open \"%name%\": "
+				"%error%"));
+			text.ReplaceFirst("%name%", ref.name);
+			text.ReplaceFirst("%error%", status == B_NO_TRANSLATOR
+				? B_TRANSLATE("no translator reads this kind of file")
+				: strerror(status));
+			BAlert* alert = new BAlert(B_TRANSLATE("Open"), text,
+				B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL,
+				B_STOP_ALERT);
+			alert->Go(NULL);
+			continue;
+		}
+		_NewWindow(&ref, document, format);
+	}
+}
+
+
+void
+QuillApp::ReadyToRun()
+{
+	_InstallTypes();
+	_OfferRecovery();
+	if (fWindows == 0)
+		_NewWindow(NULL, NULL, 0);
+}
+
+
+void
+QuillApp::_OfferRecovery()
+{
+	BString path;
+	if (quill_settings_directory(&path, QUILL_RECOVERY_DIR) != B_OK)
+		return;
+	BDirectory directory(path.String());
+	BEntry entry;
+	BMessage copies;
+	while (directory.GetNextEntry(&entry) == B_OK) {
+		BPath file;
+		if (entry.GetPath(&file) == B_OK)
+			copies.AddString("path", file.Path());
+	}
+	int32 count = 0;
+	type_code type;
+	copies.GetInfo("path", &type, &count);
+	if (count == 0)
+		return;
+
+	BString text(B_TRANSLATE("Quill closed before %count% untitled "
+		"documents were saved. Open them again?"));
+	if (count == 1) {
+		text = B_TRANSLATE("Quill closed before an untitled document was "
+			"saved. Open it again?");
+	}
+	BString number;
+	number << count;
+	text.ReplaceFirst("%count%", number);
+	BAlert* alert = new BAlert(B_TRANSLATE("Quill"), text,
+		B_TRANSLATE("Discard"), B_TRANSLATE("Open"), NULL, B_WIDTH_AS_USUAL,
+		B_WARNING_ALERT);
+	bool open = alert->Go() == 1;
+
+	for (int32 i = 0; i < count; i++) {
+		const char* file = copies.GetString("path", i, NULL);
+		if (file == NULL)
+			continue;
+		entry_ref ref;
+		BDocument* document = NULL;
+		uint32 format;
+		if (open && get_ref_for_path(file, &ref) == B_OK
+			&& load_document(ref, &document, &format) == B_OK)
+			_NewWindow(NULL, document, 0, file);
+		else
+			BEntry(file).Remove();
+	}
+}
+
+
+static void
+add_attribute(BMessage& info, const char* name, const char* label,
+	type_code type, bool editable, int32 width)
+{
+	info.AddString("attr:name", name);
+	info.AddString("attr:public_name", label);
+	info.AddInt32("attr:type", type);
+	info.AddBool("attr:viewable", true);
+	info.AddBool("attr:editable", editable);
+	info.AddInt32("attr:width", width);
+	info.AddInt32("attr:alignment", type == B_INT32_TYPE
+		? B_ALIGN_RIGHT : B_ALIGN_LEFT);
+	info.AddBool("attr:extra", false);
+}
+
+
+static void
+document_attributes(BMessage& info)
+{
+	add_attribute(info, R5_DOCUMENT_ATTR_TITLE, B_TRANSLATE("Title"),
+		B_STRING_TYPE, true, 200);
+	add_attribute(info, R5_DOCUMENT_ATTR_AUTHOR, B_TRANSLATE("Author"),
+		B_STRING_TYPE, true, 140);
+	add_attribute(info, R5_DOCUMENT_ATTR_PAGES, B_TRANSLATE("Pages"),
+		B_INT32_TYPE, false, 60);
+	add_attribute(info, R5_DOCUMENT_ATTR_WORDS, B_TRANSLATE("Words"),
+		B_INT32_TYPE, false, 70);
+	add_attribute(info, R5_DOCUMENT_ATTR_LANGUAGE, B_TRANSLATE("Language"),
+		B_STRING_TYPE, true, 80);
+	add_attribute(info, R5_DOCUMENT_ATTR_STATUS, B_TRANSLATE("Status"),
+		B_STRING_TYPE, true, 100);
+}
+
+
+static void
+install_type(const char* type, const char* description,
+	const char* extension, const char* sniffer, bool preferred)
+{
+	BMimeType mime(type);
+	if (!mime.IsInstalled())
+		mime.Install();
+	char current[B_MIME_TYPE_LENGTH];
+	if (mime.GetShortDescription(current) != B_OK)
+		mime.SetShortDescription(description);
+	BMessage extensions;
+	if (mime.GetFileExtensions(&extensions) != B_OK
+		|| !extensions.HasString("extensions")) {
+		extensions.MakeEmpty();
+		extensions.AddString("extensions", extension);
+		mime.SetFileExtensions(&extensions);
+	}
+	if (sniffer != NULL) {
+		BString rule;
+		if (mime.GetSnifferRule(&rule) != B_OK || rule.Length() == 0)
+			mime.SetSnifferRule(sniffer);
+	}
+	BMessage info;
+	document_attributes(info);
+	mime.SetAttrInfo(&info);
+	if (preferred)
+		mime.SetPreferredApp(QUILL_SIGNATURE);
+}
+
+
+void
+QuillApp::_InstallTypes()
+{
+	// Once: Quill's own types, and .rtf opens in Quill. Plain text stays
+	// with StyledEdit. A choice the person made later is kept.
+	QuillPreferences preferences = quill_preferences();
+	if (preferences.typesVersion >= kTypesVersion)
+		return;
+	install_type(R5_DOCUMENT_MIME_TYPE, B_TRANSLATE("R5 document"),
+		R5_DOCUMENT_EXTENSION, "0.80 ('R5DC')", true);
+	install_type(QUILL_ODT_MIME, B_TRANSLATE("OpenDocument text"), "odt",
+		"0.70 (\"PK\\003\\004\") [30] "
+		"(\"mimetypeapplication/vnd.oasis.opendocument.text\")", true);
+	install_type("text/rtf", B_TRANSLATE("Rich text"), "rtf", NULL, true);
+	preferences.typesVersion = kTypesVersion;
+	quill_set_preferences(preferences);
+}
+
+
+void
+QuillApp::AboutRequested()
+{
+	BAppearanceKit::BAboutPanel* panel = new BAppearanceKit::BAboutPanel(
+		B_TRANSLATE_SYSTEM_NAME("Quill"), QUILL_SIGNATURE);
+	panel->SetDescription(B_TRANSLATE("Write letters, reports and stories "
+		"with pages that print as you see them."));
+	panel->AddInfo(B_TRANSLATE("License"), "MIT");
+	panel->AddInfo(B_TRANSLATE("Copyright"), "2026 R5OS Contributors");
+	panel->AddInfo(B_TRANSLATE("Text shaping"), "HarfBuzz (MIT)");
+	panel->AddInfo(B_TRANSLATE("Unicode text"), "ICU (Unicode License)");
+	panel->AddInfo(B_TRANSLATE("OpenDocument"), "pugixml, miniz (MIT)");
+	panel->Show();
+}
+
+
+void
+QuillApp::MessageReceived(BMessage* message)
+{
+	switch (message->what) {
+		case MSG_NEW:
+			_NewWindow(NULL, NULL, 0);
+			break;
+		case MSG_OPEN:
+			if (fOpenPanel == NULL) {
+				fOpenPanel = new BFilePanel(B_OPEN_PANEL, NULL, NULL, 0,
+					true);
+			}
+			fOpenPanel->Show();
+			break;
+		case MSG_SETTINGS:
+			if (fSettings.IsValid()) {
+				BWindow* window = NULL;
+				fSettings.Target((BLooper**)&window);
+				if (window != NULL && window->Lock()) {
+					window->Activate();
+					window->Unlock();
+				}
+			} else {
+				QuillSettingsWindow* window = new QuillSettingsWindow();
+				fSettings = BMessenger(window);
+				window->Show();
+			}
+			break;
+		case MSG_ABOUT:
+			AboutRequested();
+			break;
+		case MSG_SETTINGS_CHANGED:
+			for (int32 i = 0; BWindow* window = WindowAt(i); i++) {
+				if (dynamic_cast<QuillWindow*>(window) != NULL)
+					window->PostMessage(MSG_SETTINGS_CHANGED);
+			}
+			break;
+		case kMsgWindowClosed:
+			if (--fWindows <= 0)
+				PostMessage(B_QUIT_REQUESTED);
+			break;
+		default:
+			BApplication::MessageReceived(message);
+			break;
+	}
+}
+
+
+int
+main()
+{
+	QuillApp app;
+	app.Run();
+	return 0;
+}

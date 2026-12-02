@@ -1,0 +1,147 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5OS Contributors
+ * SPDX-License-Identifier: MIT
+ */
+#ifndef QUILL_DOCUMENT_LAYOUT_H
+#define QUILL_DOCUMENT_LAYOUT_H
+
+
+// A document laid out on pages: every paragraph's lines (TextLayout), the
+// pages they fall on, and drawing a page. One coordinate space, the canvas,
+// in points: the pages one under the other with a gap between them, each
+// centred. The page view scales it to the screen; printing draws one page
+// at its own origin.
+
+#include <map>
+#include <memory>
+#include <vector>
+
+#include <Font.h>
+#include <Rect.h>
+
+#include <document/Document.h>
+
+#include "FontFiles.h"
+#include "TextLayout.h"
+
+
+class BView;
+
+
+namespace Quill {
+
+
+using BDocumentKit::BDocument;
+using BDocumentKit::character_attributes;
+using BDocumentKit::document_position;
+using BDocumentKit::document_range;
+using BDocumentKit::page_setup;
+
+
+struct PageBox {
+	int32			section;
+	page_setup		setup;
+	BRect			frame;			// on the canvas
+	int32			firstLine;		// in the flat line list
+	int32			lineCount;
+};
+
+
+class DocumentLayout {
+public:
+								DocumentLayout();
+								~DocumentLayout();
+
+			// Reads the system and user font folders once.
+	static	FontFiles&			Fonts();
+
+			// Lays the whole document out again; a paragraph that did not
+			// change keeps its lines.
+			void				Layout(const BDocument& document);
+
+			float				Width() const { return fWidth; }
+			float				Height() const { return fHeight; }
+			int32				CountPages() const
+									{ return (int32)fPages.size(); }
+			const PageBox&		PageAt(int32 index) const
+									{ return fPages[index]; }
+			// The page at canvas y, or the nearest one.
+			int32				PageAt(float y) const;
+			int32				PageOf(const document_position& position)
+									const;
+
+			// The caret's line on the canvas.
+			BRect				CaretRect(const document_position& position)
+									const;
+			document_position	PositionAt(BPoint point) const;
+			// One line up or down, at canvas x; the same position at the
+			// first or last line.
+			document_position	PositionAbove(
+									const document_position& position,
+									float x) const;
+			document_position	PositionBelow(
+									const document_position& position,
+									float x) const;
+			document_position	LineStart(const document_position& position)
+									const;
+			document_position	LineEnd(const document_position& position)
+									const;
+			document_position	NextCharacter(
+									const document_position& position) const;
+			document_position	PreviousCharacter(
+									const document_position& position) const;
+			document_position	NextWord(const document_position& position)
+									const;
+			document_position	PreviousWord(
+									const document_position& position) const;
+			document_range		WordAt(const document_position& position)
+									const;
+			bool				IsRightToLeft(
+									const document_position& position) const;
+			document_range		ParagraphAt(
+									const document_position& position) const;
+
+			// The selection as rectangles on the canvas.
+			void				GetSelection(const document_range& range,
+									std::vector<BRect>& rects) const;
+
+			// The white page and its edge; the canvas origin of the view is
+			// the canvas origin of the layout.
+			void				DrawPaper(BView* view, int32 page) const;
+			// The text of the page, at `offset` from the canvas.
+			void				DrawText(BView* view, int32 page,
+									BPoint offset = B_ORIGIN) const;
+
+private:
+			struct Box;
+			struct LineRef;
+
+			// The layout input of a paragraph and its hash.
+			uint64_t			_Input(const BDocument& document,
+									int32 section, int32 block, float width,
+									ParagraphInput& input,
+									std::vector<character_attributes>&
+										runAttributes);
+			int32				_BoxIndex(const document_position& position)
+									const;
+			int32				_LineIndex(int32 box, int32 line) const;
+			document_position	_Position(int32 box, int32 offset) const;
+			document_position	_AtLine(int32 lineIndex, float x) const;
+			void				_DrawShaped(BView* view, const GlyphRun& run,
+									float x, float baseline) const;
+			bool				_TextFont(const GlyphRun& run,
+									BFont* font) const;
+
+			std::vector<Box>	fBoxes;
+			std::vector<int32>	fSectionFirstBox;
+			std::vector<LineRef> fLines;
+			std::vector<PageBox> fPages;
+			float				fWidth;
+			float				fHeight;
+};
+
+
+}	// namespace Quill
+
+
+#endif	// QUILL_DOCUMENT_LAYOUT_H
