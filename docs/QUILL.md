@@ -70,6 +70,21 @@ are Haiku's `File_Text` and `Document_Save`, without the wrench. A change
 applies at once; Revert and Defaults follow the R5 Settings rules. The first
 default page size and units come from the country in the locale settings.
 
+## Icons
+
+- Program icon: two sheets, the blue cover with a white Q in front
+  (`distro/artwork/quill-icon.svg`, GPL-3.0-or-later because it uses the
+  pebble colours; design in PR #4802).
+- Document icons: Haiku's PDF document icon without its flag, with a label
+  that names the format in white on a colour: DOCX blue, ODT green, RTF
+  purple, TXT grey. At 16 and 22 pixels only the colour shows. Round 1
+  installs the TXT and RTF icons on `text/plain` and `text/rtf`
+  (`distro/mime_db/text`); the ODT and DOCX icons are made but not
+  installed.
+- Settings pages: Haiku's `File_Text` and `Document_Save`, no wrench.
+- `scripts/generate-quill-icons.py` writes the program icon and the document
+  icons. Change the SVG or the script, then run it; do not edit the HVIF.
+
 ## Keys
 
 Command with N, O, S, Shift+S, P, W, Q, Z, Shift+Z, X, C, V, A, B, I, U,
@@ -88,7 +103,5 @@ from the printer settings, not from the document.
 - No input methods.
 - Styles, tables, images, lists and find are shown gray.
 - ODT lists and tables come in as plain paragraphs.
-- The program icon is a stand-in (Haiku `File_Text_Open`); the real icon is
-  still to be chosen.
 - Glass, Print and Save as PDF were built, not yet checked on a running
   system.

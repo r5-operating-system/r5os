@@ -365,9 +365,10 @@ Quill, the R5 word processor, and its translators (`docs/QUILL.md`). Quill, `lib
 | `distro/third_party/pugixml` (static, in the ODT translator) | pugixml 1.15, Copyright (c) 2006-2025 Arseny Kapoulkine | MIT |
 | `distro/third_party/miniz` (static, in the ODT translator) | miniz 3.0.2, Copyright 2013-2014 RAD Game Tools and Valve Software, Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC | MIT |
 | `distro/fonts/noto`: Noto Sans Arabic 2.013 and Noto Sans Hebrew 3.001, Regular and Bold, unmodified | Copyright 2022 The Noto Project Authors | OFL-1.1 |
-| Icons in `distro/apps/quill/Quill.rdef` (`File_Text_Open`, `File_Text`, `Document_Save`) | Haiku, Inc. | MIT |
+| Settings page icons in `distro/apps/quill/Quill.rdef` (`File_Text`, `Document_Save`, unmodified HVIF; `Document_Save` from `darealshinji/haiku-icons`) | Copyright 2007-2026 Haiku, Inc. | MIT |
+| Document icons for text and RTF files (`distro/mime_db/text`, `distro/artwork/quill-document-*.hvif`): Haiku's PDF document icon without its flag, with an R5 label | Copyright Haiku, Inc.; label 2026 R5OS Contributors | MIT |
 
-Each project's license text ships next to its files (`COPYING`, `LICENSE.md`, `LICENSE`, `OFL-NotoSansArabic.txt`, `OFL-NotoSansHebrew.txt`), and each folder has a `README.R5.md` with version, archive and SHA-256. The fonts are installed in `/system/data/fonts/ttfonts` with their OFL texts. Quill's About window names HarfBuzz, ICU, pugixml and miniz. No source offer is required.
+Each project's license text ships next to its files (`COPYING`, `LICENSE.md`, `LICENSE`, `OFL-NotoSansArabic.txt`, `OFL-NotoSansHebrew.txt`), and each folder has a `README.R5.md` with version, archive and SHA-256. The fonts are installed in `/system/data/fonts/ttfonts` with their OFL texts. Quill's own program icon (`distro/artwork/quill-icon.svg`) is R5 artwork, GPL-3.0-or-later. Quill's About window names HarfBuzz, ICU, pugixml and miniz. No source offer is required.
 
 ## Built outside this repository, not in the image
 
