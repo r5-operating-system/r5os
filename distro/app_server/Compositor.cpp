@@ -1069,9 +1069,12 @@ Compositor::_UpdatePeriod()
 	bigtime_t period = compose_period(mode.timing.pixel_clock,
 		mode.timing.h_total, mode.timing.v_total);
 	if (period == 0) {
-		static bool sLogged = false;
-		if (!sLogged) {
-			sLogged = true;
+		// Once per pixel clock, not once per app_server: a hidden desktop's
+		// screen has none (0) and used up the one line, so the VirtualBox
+		// timing (60) was no longer logged (2 Dec 2026).
+		static int64 sLoggedClock = -1;
+		if (sLoggedClock != (int64)mode.timing.pixel_clock) {
+			sLoggedClock = mode.timing.pixel_clock;
 			log_line("compose period unknown: pixel clock %" B_PRIu32
 				" kHz, total %u x %u", mode.timing.pixel_clock,
 				(unsigned)mode.timing.h_total, (unsigned)mode.timing.v_total);
@@ -1928,8 +1931,20 @@ Compositor::_ComposeLoop()
 			continue;
 		bool animating = _AnimationDamage(system_time());
 		bool settling = _ShadowSettleDamage(system_time());
+		// Damage that is not taken yet. Its wake can be used up by a pass
+		// that only polled a late fence (#4768); the pass that then sees the
+		// fence done may have woken by its time-out. Skipping it then left
+		// the damage, and fWakePending kept every later Damage() from
+		// waking this thread: after a mode change in VirtualBox (Lavapipe,
+		// frames over 100 ms) the screen kept the old picture for good,
+		// read with the new line length (2 Dec 2026).
+		bool damageWaiting;
+		{
+			BAutolock _(fDamageLock);
+			damageWaiting = fWakePending;
+		}
 		if (status == B_TIMED_OUT && !animating && !settling
-			&& !fSplashHolding)
+			&& !fSplashHolding && !damageWaiting)
 			continue;
 
 		// At most once per refresh period. The wait is outside the compose
@@ -2378,10 +2393,17 @@ Compositor::_DrainComposeSlots()
 			SkiaGpu::KeepImageMemory();
 		}
 	}
+	// A late frame that was never put on the screen is composed again,
+	// not dropped: nothing else damages its area (2 Dec 2026).
+	BRegion unshown;
+	if (fPendingFence && fPendingNeedPresent)
+		unshown = fPendingDamage;
 	fPendingFence = false;
 	fPendingNeedPresent = false;
 	fPendingDamage.MakeEmpty();
 	atomic_set(&fAsyncInFlight, 0);
+	if (unshown.CountRects() > 0)
+		Damage(unshown);
 }
 
 
