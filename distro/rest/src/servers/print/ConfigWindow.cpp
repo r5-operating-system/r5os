@@ -21,6 +21,7 @@
 
 #include <Application.h>
 #include <Autolock.h>
+#include <syslog.h>
 #include <Catalog.h>
 #include <Debug.h>
 #include <GroupLayout.h>
@@ -28,6 +29,7 @@
 #include <IconUtils.h>
 #include <Layout.h>
 #include <Locale.h>
+#include <OS.h>
 #include <Resources.h>
 #include <Window.h>
 
@@ -38,6 +40,8 @@
 
 
 #undef B_TRANSLATION_CONTEXT
+
+static const uint32 kMsgUseDefaults = 'dflt';
 #define B_TRANSLATION_CONTEXT "ConfigWindow"
 
 
@@ -140,7 +144,7 @@ ConfigWindow::ConfigWindow(config_setup_kind kind, Printer* defaultPrinter,
 		B_TRANSLATE("Page setup"),
 		B_TITLED_WINDOW,
 		B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_AUTO_UPDATE_SIZE_LIMITS
-		| B_CLOSE_ON_ESCAPE),
+			| B_CLOSE_ON_ESCAPE),
 	fKind(kind),
 	fDefaultPrinter(defaultPrinter),
 	fSettings(settings),
@@ -260,7 +264,18 @@ ConfigWindow::Go()
 	sem_id sid = create_sem(0, "finished");
 	if (sid >= 0) {
 		fFinished = sid;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+		// print_server is a background app. Show() only queues the map, so
+		// Activate() here can run before the window is on a workspace and
+		// is ignored. UseDriverDefaults() activates it again once this
+		// window's thread is running.
+		syslog(LOG_INFO, "print_server: showing the print dialog\n");
 		Show();
+		MoveTo(160, 80);
+		PostMessage(kMsgUseDefaults);
+// SPDX-SnippetEnd
 		acquire_sem(sid);
 		delete_sem(sid);
 	} else {
@@ -289,7 +304,11 @@ ConfigWindow::MessageReceived(BMessage* m)
 			}
 			break;
 		}
+		case kMsgUseDefaults:
+			UseDriverDefaults();
+			break;
 		case MSG_OK:
+			syslog(LOG_INFO, "print_server: print dialog OK\n");
 			UpdateSettings(false);
 			if (fKind == kPageSetup)
 				fSender->SetReply(&fPageSettings);
@@ -448,6 +467,52 @@ ConfigWindow::UpdateAppSettings(const char* mime, const char* printer)
 		else
 			s->AddAppSettings(new AppSettings(mime, printer));
 	}
+}
+
+
+void
+ConfigWindow::UseDriverDefaults()
+{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// Done after Show(), on the window's own thread. A normal window of
+	// print_server opens under the document (print_server is a background
+	// app) and Activate() does not keep it there: Enter never reaches OK.
+	// Once the window is on a workspace, modal-to-every-window puts it in
+	// front of the document.
+	MoveTo(160, 80);
+	snooze(200000);
+	status_t feel = SetFeel(B_MODAL_ALL_WINDOW_FEEL);
+	Activate(true);
+	syslog(LOG_INFO,
+		"print_server: print dialog frame %.0f,%.0f %.0fx%.0f feel %s hidden %d active %d\n",
+		Frame().left, Frame().top, Frame().Width(), Frame().Height(),
+		strerror(feel), IsHidden() ? 1 : 0, IsActive() ? 1 : 0);
+
+	// A printer that has never been set up has empty page and job messages,
+	// and OK stays disabled until Paper setup and Job setup have both been
+	// opened. The driver's defaults are one whole page, all pages, one copy,
+	// so Enter confirms the first Print setup.
+	if (fPageSettings.IsEmpty() && fCurrentPrinter != NULL) {
+		BMessage driverDefaults;
+		if (fCurrentPrinter->GetDefaultSettings(driverDefaults) == B_OK)
+			fPageSettings = driverDefaults;
+	}
+	if (fJobSettings.IsEmpty() && !fPageSettings.IsEmpty()) {
+		fJobSettings = fPageSettings;
+		int32 existing;
+		if (fJobSettings.FindInt32(PSRV_FIELD_FIRST_PAGE, &existing) != B_OK)
+			fJobSettings.AddInt32(PSRV_FIELD_FIRST_PAGE, 1);
+		if (fJobSettings.FindInt32(PSRV_FIELD_LAST_PAGE, &existing) != B_OK)
+			fJobSettings.AddInt32(PSRV_FIELD_LAST_PAGE, INT_MAX);
+		if (fJobSettings.FindInt32(PSRV_FIELD_COPIES, &existing) != B_OK)
+			fJobSettings.AddInt32(PSRV_FIELD_COPIES, 1);
+	}
+	UpdateUI();
+	syslog(LOG_INFO, "print_server: print dialog defaults %s\n",
+		fJobSettings.IsEmpty() ? "empty" : "ready");
+// SPDX-SnippetEnd
 }
 
 

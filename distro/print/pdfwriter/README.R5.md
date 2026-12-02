@@ -11,8 +11,11 @@ The driver of the "Save as PDF" printer (issue #4725, `docs/PRINTERS.md`).
   libharu 2.4.6 (`distro/print/libharu`, Zlib). Patterns, underline and
   strikeout are not drawn; see the header of `PDFlibHaru.h`.
 - Text goes to the font as UTF-8 and the TrueType font is embedded, so every
-  script comes out as text. A font libharu cannot embed (Type 1, OpenType
-  CFF) falls back to Noto Sans or another TrueType font.
+  script that font contains comes out as text. A font libharu cannot embed
+  (Type 1, OpenType CFF, including the CFF2 Noto Sans CJK JP file) is drawn
+  as glyph outlines, the same face the screen used. A character the font
+  does not have uses the screen's fallback fonts. Helvetica is only used
+  when no font is installed.
 - A printer with no transport writes the PDF into the Documents folder of
   the account that printed, named after the document ("Name 2.pdf" when
   the name is taken), owned by that account (`SaveToDocuments.cpp`). The

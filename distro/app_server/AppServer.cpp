@@ -408,6 +408,17 @@ AppServer::_ActivateDesktop(Desktop* target)
 		// Roll back to the previously shown desktop if activation failed.
 		current->Activate();
 	}
+	if (status == B_OK && target->UserID() >= 1000) {
+		// Move only the shared uid 0 UI system services (print_server,
+		// debug_server, bluetooth_server, registrar; see
+		// r5_is_shared_ui_service() in Desktop.cpp) from hidden desktops onto
+		// the newly shown user desktop, reusing Desktop::_AdoptApp().
+		for (int32 i = 0; i < fDesktops.CountItems(); i++) {
+			Desktop* other = fDesktops.ItemAt(i);
+			if (other != target && other->TargetScreen() == NULL)
+				other->HandoffSystemApps(target->MessagePort());
+		}
+	}
 	return status;
 }
 

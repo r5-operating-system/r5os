@@ -472,7 +472,15 @@ PDFWriter::DeclareFonts()
 				continue;
 		}
 #ifndef __POWERPC__
-		snprintf(buffer, sizeof(buffer), "%s==%s", f->Name(), f->Path());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
+		if (f->Face() != 0)
+			snprintf(buffer, sizeof(buffer), "%s==%s==%ld", f->Name(),
+				f->Path(), (long)f->Face());
+		else
+			snprintf(buffer, sizeof(buffer), "%s==%s", f->Name(), f->Path());
+		// SPDX-SnippetEnd
 #else
 		sprintf(buffer, "%s==%s", f->Name(), f->Path());
 #endif

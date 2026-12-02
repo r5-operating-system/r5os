@@ -80,11 +80,18 @@ private:
 	int64     fSize;
 	font_type fType;
 	bool      fEmbed;
-	BString   fSubst;  
+	BString   fSubst;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	int32     fFace;
+	// SPDX-SnippetEnd
 
 public:
-	FontFile() { }
-	FontFile(const char *n, const char *p, int64 s, font_type t, bool embed) : fName(n), fPath(p), fSize(s), fType(t), fEmbed(embed) { }
+	FontFile() : fFace(0) { }
+	FontFile(const char *n, const char *p, int64 s, font_type t, bool embed,
+		int32 face = 0)
+		: fName(n), fPath(p), fSize(s), fType(t), fEmbed(embed), fFace(face) { }
 	FontFile(BMessage *archive);
 	~FontFile() {};
 
@@ -98,6 +105,11 @@ public:
 	font_type		Type() const  { return fType; }
 	bool			Embed() const { return fEmbed; }
 	const char*     Subst() const { return fSubst.String(); }
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	int32			Face() const  { return fFace; }
+	// SPDX-SnippetEnd
 
 	// setters
 	void SetEmbed(bool embed)        { fEmbed = embed; }
@@ -125,6 +137,12 @@ public:
 
 	status_t	CollectFonts();
 	void        SetTo(BMessage *archive);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	void		AddOutline(const char* name, const char* path, int64 size,
+					int32 face);
+	// SPDX-SnippetEnd
 
 	FontFile*	At(int i) const { return fFontFiles.ItemAt(i); }
 	int32		Length() const  { return fFontFiles.CountItems(); }
