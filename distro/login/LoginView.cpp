@@ -179,7 +179,8 @@ static const uint32 kMsgResetCancel = 'srcn';
 
 class SafeModeResetWindow : public BWindow {
 public:
-	SafeModeResetWindow(const BMessenger& loginView, const char* preferredLogin)
+	SafeModeResetWindow(const BMessenger& loginView, const char* preferredLogin,
+		BWindow* parent)
 		:
 		BWindow(BRect(0, 0, px(420), px(360)),
 			B_TRANSLATE("Reset administrator password"),
@@ -305,8 +306,12 @@ public:
 
 		AddCommonFilter(r5_admin_new_input_filter());
 		SetDefaultButton(fResetButton);
+		Layout(true);
 		ResizeToPreferred();
-		CenterOnScreen();
+		if (parent != NULL)
+			CenterIn(parent->Frame());
+		else
+			CenterOnScreen();
 		fPassword->MakeFocus(true);
 	}
 
@@ -784,7 +789,7 @@ LoginView::MessageReceived(BMessage* message)
 		case kForgotPassword:
 			if (r5_admin_is_local(message) && is_safe_mode()) {
 				(new SafeModeResetWindow(BMessenger(this),
-					fSelectedLogin.String()))->Show();
+					fSelectedLogin.String(), Window()))->Show();
 			}
 			break;
 		case kSafeModeResetDone:
