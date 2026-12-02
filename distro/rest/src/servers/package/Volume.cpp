@@ -623,6 +623,85 @@ Volume::HandleCommitTransactionRequest(BMessage* message)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+status_t
+Volume::CreateAdminTransaction(uid_t ownerUid, gid_t ownerGid,
+	BString& _directoryName, int64& _changeCount)
+{
+	BActivationTransaction transaction;
+	BDirectory transactionDirectory;
+	status_t error = CreateTransaction(Location(), transaction,
+		transactionDirectory);
+	if (error != B_OK)
+		return error;
+
+	transactionDirectory.SetOwner(ownerUid);
+	transactionDirectory.SetGroup(ownerGid);
+	transactionDirectory.SetPermissions(0700);
+
+	_directoryName = transaction.TransactionDirectoryName();
+	_changeCount = transaction.ChangeCount();
+	return B_OK;
+}
+
+
+void
+Volume::HandleAdminCommitTransactionRequest(BMessage* message, uid_t senderUid,
+	BMessage& _reply)
+{
+	BCommitTransactionResult result;
+	status_t error = B_OK;
+	BActivationTransaction transaction(message, &error);
+	if (error == B_OK)
+		error = transaction.InitCheck();
+
+	if (error == B_OK && senderUid != 0) {
+		// Verify that the transaction directory was created for senderUid and
+		// normalize system package files to root:root 0644 before activation.
+		RelativePath dirPath(kAdminDirectoryName,
+			transaction.TransactionDirectoryName().String());
+		BDirectory transactionDir;
+		struct stat st;
+		if (_OpenPackagesSubDirectory(dirPath, false, transactionDir) != B_OK
+			|| transactionDir.GetStat(&st) != B_OK || st.st_uid != senderUid) {
+			result.SetError(B_TRANSACTION_INTERNAL_ERROR);
+			result.SetSystemError(B_NOT_ALLOWED);
+			result.SetString1(
+				"Transaction directory does not belong to the caller.");
+			_reply.what = B_MESSAGE_COMMIT_TRANSACTION_REPLY;
+			result.AddToMessage(_reply);
+			return;
+		}
+		if (Location() == B_PACKAGE_INSTALLATION_LOCATION_SYSTEM) {
+			BEntry entry;
+			while (transactionDir.GetNextEntry(&entry) == B_OK) {
+				BNode node(&entry);
+				if (node.InitCheck() == B_OK) {
+					node.SetOwner(0);
+					node.SetGroup(0);
+					node.SetPermissions(0644);
+				}
+			}
+			transactionDir.SetOwner(0);
+			transactionDir.SetGroup(0);
+		}
+	}
+
+	PackageSet dummy;
+	_CommitTransaction(message, NULL, dummy, dummy, result);
+
+	_reply.what = B_MESSAGE_COMMIT_TRANSACTION_REPLY;
+	error = result.AddToMessage(_reply);
+	if (error != B_OK) {
+		ERROR("Volume::HandleAdminCommitTransactionRequest(): Failed to add "
+			"transaction result to reply: %s\n", strerror(error));
+	}
+}
+// SPDX-SnippetEnd
+
+
 void
 Volume::PackageJobPending()
 {

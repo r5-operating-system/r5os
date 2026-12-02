@@ -126,17 +126,61 @@ static const int32 kMsgHandoffSystemApps = 'r5hs';
 // Shared uid 0 system services that open dialogs for whichever person is at
 // the keyboard (docs/MULTIUSER.md). Every other uid 0 program — including
 // Login, input_server, the uid 0 notification_server, headless daemons, and
-// any user-launched root program (sudo #68) — stays on the desktop it
+// any user-launched root program (sudo #68/#4755) — stays on the desktop it
 // attached to.
+//
+// In addition to matching the signature, require that the team's B_APP_IMAGE
+// is that system server binary and that its parent is the system
+// launch_daemon (uid 0, parent == B_SYSTEM_TEAM, B_APP_IMAGE ==
+// /boot/system/servers/launch_daemon). That way a program started with sudo
+// that claims one of these signatures never moves to another person's desktop.
+//
+// Registrar (application/x-vnd.Be-ROST) stays on the allowlist because
+// ShutdownProcess::Do() (ShutdownProcess.cpp:748) calls
+// Registrar::App()->InitGUIContext() and shows ShutdownWindow/BAlert on
+// shutdown.
 static bool
-r5_is_shared_ui_service(const char* signature)
+r5_team_app_image_matches(team_id team, const char* expectedPath)
 {
-	if (signature == NULL)
+	image_info info;
+	int32 cookie = 0;
+	while (get_next_image_info(team, &cookie, &info) == B_OK) {
+		if (info.type == B_APP_IMAGE)
+			return strcmp(info.name, expectedPath) == 0;
+	}
+	return false;
+}
+
+
+static bool
+r5_is_shared_ui_service(const char* signature, team_id team,
+	const team_info& appTeamInfo)
+{
+	if (signature == NULL || appTeamInfo.uid != 0)
 		return false;
-	return strcmp(signature, "application/x-vnd.Be-PSRV") == 0
-		|| strcmp(signature, "application/x-vnd.Haiku-debug_server") == 0
-		|| strcmp(signature, "application/x-vnd.Haiku-bluetooth_server") == 0
-		|| strcmp(signature, "application/x-vnd.Be-ROST") == 0;
+
+	const char* expectedBinary = NULL;
+	if (strcmp(signature, "application/x-vnd.Be-PSRV") == 0)
+		expectedBinary = "/boot/system/servers/print_server";
+	else if (strcmp(signature, "application/x-vnd.Haiku-debug_server") == 0)
+		expectedBinary = "/boot/system/servers/debug_server";
+	else if (strcmp(signature, "application/x-vnd.Haiku-bluetooth_server") == 0)
+		expectedBinary = "/boot/system/servers/bluetooth_server";
+	else if (strcmp(signature, "application/x-vnd.Be-ROST") == 0)
+		expectedBinary = "/boot/system/servers/registrar";
+	else
+		return false;
+
+	if (!r5_team_app_image_matches(team, expectedBinary))
+		return false;
+
+	team_info parentInfo;
+	if (get_team_info(appTeamInfo.parent, &parentInfo) != B_OK
+		|| parentInfo.uid != 0 || parentInfo.parent != B_SYSTEM_TEAM) {
+		return false;
+	}
+	return r5_team_app_image_matches(appTeamInfo.parent,
+		"/boot/system/servers/launch_daemon");
 }
 // ServerApp::Quit() posts this to the port; the program's old ServerApp is
 // gone by then, so the relay drops it (ServerApp.cpp, kMsgAppQuit).
@@ -3715,8 +3759,10 @@ Desktop::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 					|| appTeamInfo.uid != 0) {
 					continue;
 				}
-				if (!r5_is_shared_ui_service(app->Signature()))
+				if (!r5_is_shared_ui_service(app->Signature(),
+						app->ClientTeam(), appTeamInfo)) {
 					continue;
+				}
 				AppOrigin* origin = _FindOrigin(app);
 				if (origin != NULL) {
 					origin->handOff = true;

@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+#
+# R5 sudo (unprivileged client) and sudo_server (uid 0 system service).
+
+SubDir HAIKU_TOP src preferences r5sudo ;
+
+UsePrivateHeaders app shared ;
+
+Application sudo :
+	Sudo.cpp
+	: be libr5admin.so libr5security.so [ TargetLibstdc++ ] $(TARGET_NETWORK_LIBS)
+	;
+
+Application sudo_server :
+	SudoServer.cpp
+	: be libr5admin.so libr5security.so [ TargetLibstdc++ ] $(TARGET_NETWORK_LIBS)
+	;

@@ -29,6 +29,14 @@
 #include <Path.h>
 #include <String.h>
 #include <VolumeRoster.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <AdminLock.h>
+#include <R5Admin.h>
+#include <SudoProtocol.h>
+#include <unistd.h>
+// SPDX-SnippetEnd
 
 #include "AutoLocker.h"
 #include "CopyEngine.h"
@@ -98,7 +106,7 @@ private:
 
 class WorkerThread::EntryFilter : public CopyEngine::EntryFilter {
 public:
-	EntryFilter(const char* sourceDirectory)
+	EntryFilter(const char* sourceDirectory, const char* targetDirectory)
 		:
 		fIgnorePaths(),
 		fSourceDevice(-1)
@@ -125,6 +133,29 @@ public:
 			// Accounts step 5: the marker of the live medium (Try R5). An
 			// installed R5 is not the live medium.
 			fIgnorePaths.insert("system/settings/r5-live-medium");
+
+			// Issue #68: never overwrite existing accounts or password hashes
+			// when reinstalling onto a disk that already has them.
+			if (targetDirectory != NULL) {
+				static const char* const kPreserve[] = {
+					"system/settings/etc/passwd",
+					"system/settings/etc/group",
+					"system/settings/etc/shadow",
+					NULL
+				};
+				for (int i = 0; kPreserve[i] != NULL; i++) {
+					BPath existing(targetDirectory, kPreserve[i]);
+					struct stat existStat;
+					if (existing.InitCheck() == B_OK
+						&& lstat(existing.Path(), &existStat) == 0) {
+						fIgnorePaths.insert(kPreserve[i]);
+					}
+				}
+			}
+			// When launched from a non-root administrator desktop, shadow is
+			// mode 0600 root-owned; sudo_server copies it in kMsgSudoFinishInstall.
+			if (geteuid() != 0)
+				fIgnorePaths.insert("system/settings/etc/shadow");
 // SPDX-SnippetEnd
 
 			fPackageFSRootPaths.insert("system");
@@ -616,8 +647,25 @@ WorkerThread::_PerformInstall(partition_id sourcePartitionID,
 
 	// Begin actual installation
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	if (geteuid() != 0) {
+		bool isAdmin = false;
+		bool unlocked = false;
+		r5_admin_query(isAdmin, unlocked);
+		if (!unlocked) {
+			BAlert* alert = new BAlert("Installer",
+				B_TRANSLATE("Only an administrator can install R5 Operating System."),
+				B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
+			alert->Go();
+			return _InstallationError(B_NOT_ALLOWED);
+		}
+	}
+// SPDX-SnippetEnd
+
 	ProgressReporter reporter(fOwner, new BMessage(MSG_STATUS_MESSAGE));
-	EntryFilter entryFilter(srcDirectory.Path());
+	EntryFilter entryFilter(srcDirectory.Path(), targetDirectory.Path());
 	CopyEngine engine(&reporter, &entryFilter);
 	BList unzipEngines;
 
@@ -668,6 +716,28 @@ WorkerThread::_PerformInstall(partition_id sourcePartitionID,
 		fCancelSemaphore);
 	if (err != B_OK)
 		return _InstallationError(err);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// When running as a non-root administrator from the live desktop,
+	// CopyEngine::SetOwner() cannot restore root ownership and cannot read
+	// mode-0600 /etc/shadow. Ask sudo_server (uid 0, verified via libr5admin)
+	// to mirror ownership and copy shadow if not already present on target.
+	if (geteuid() != 0) {
+		BMessage finishReq(kMsgSudoFinishInstall);
+		finishReq.AddString("source", srcDirectory.Path());
+		finishReq.AddString("target", targetDirectory.Path());
+		BMessage finishReply;
+		status_t adminErr = r5_admin_send(BMessenger(kSudoServerSignature),
+			&finishReq, &finishReply, 120 * 1000000LL);
+		if (adminErr != B_OK)
+			return _InstallationError(adminErr);
+		status_t finishStatus = finishReply.GetInt32("status", B_ERROR);
+		if (finishStatus != B_OK)
+			return _InstallationError(finishStatus);
+	}
+// SPDX-SnippetEnd
 
 	// copy selected packages
 	if (fPackages) {

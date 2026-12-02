@@ -1407,6 +1407,24 @@ own_first_home(uid_t uid, gid_t gid, home_walk_progress progress,
 	walk.progress = progress;
 	walk.cookie = cookie;
 	own_tree(kHome, walk);
+	// /boot/home/config is a packagefs mountpoint (st_dev != homeStat.st_dev),
+	// so own_tree(kHome) stops before entering it. Walk its writable settings
+	// and cache subdirectories explicitly so FirstBootPrompt's Locale settings
+	// and Key_map (plus radeon_hd_display_core_marker) are handed over to the
+	// administrator.
+	static const char* const kConfigSubdirs[] = {
+		"/boot/home/config/settings",
+		"/boot/home/config/cache",
+		NULL
+	};
+	for (int i = 0; kConfigSubdirs[i] != NULL; i++) {
+		struct stat subStat;
+		if (lstat(kConfigSubdirs[i], &subStat) == 0
+			&& S_ISDIR(subStat.st_mode)) {
+			walk.device = subStat.st_dev;
+			own_tree(kConfigSubdirs[i], walk);
+		}
+	}
 	if (progress != NULL)
 		progress(walk.count, cookie);
 
@@ -2611,6 +2629,16 @@ refresh_machine_settings_access()
 
 	mkdir(kPackageRepos, 0755);
 	chmod_settings_tree(kPackageRepos, dirMode, fileMode, owner, gid);
+
+	// Repository cache directory so administrators (and unlocked grants) can
+	// refresh package repositories without being uid 0.
+	static const char* kPackageRepoCache
+		= "/boot/system/cache/package-repositories";
+	mkdir(kPackageRepoCache, 0755);
+	chmod_settings_tree(kPackageRepoCache, dirMode, fileMode, owner, gid);
+
+	// Keep /etc/shadow readable only by uid 0.
+	chmod("/boot/system/settings/etc/shadow", 0600);
 
 	write_grant_file();
 }
