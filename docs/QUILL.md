@@ -78,9 +78,9 @@ default page size and units come from the country in the locale settings.
 - Document icons: Haiku's PDF document icon without its flag, with a label
   that names the format in white on a colour: DOCX blue, ODT green, RTF
   purple, TXT grey. At 16 and 22 pixels only the colour shows. Round 1
-  installs the TXT and RTF icons on `text/plain` and `text/rtf`
-  (`distro/mime_db/text`); the ODT and DOCX icons are made but not
-  installed.
+  installs the TXT, RTF and ODT icons on `text/plain`, `text/rtf` and
+  `application/vnd.oasis.opendocument.text` (`distro/mime_db`, copies of
+  Haiku's type files); the DOCX icon is made but waits for round 3.
 - Settings pages: Haiku's `File_Text` and `Document_Save`, no wrench.
 - `scripts/generate-quill-icons.py` writes the program icon and the document
   icons. Change the SVG or the script, then run it; do not edit the HVIF.

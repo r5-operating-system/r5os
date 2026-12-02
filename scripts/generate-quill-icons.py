@@ -11,8 +11,9 @@
 - The document icons: Haiku's PDF document icon (MIT) without its PDF flag,
   with a label at the lower right naming the format in white on a colour.
   At 16 and 22 pixels only the colour shows. Written to
-  distro/artwork/quill-document-<format>.hvif, and the text/plain and
-  text/rtf types in distro/mime_db/text get theirs.
+  distro/artwork/quill-document-<format>.hvif, and the text/plain, text/rtf
+  and OpenDocument text types in distro/mime_db get theirs (DOCX waits for
+  its translator).
 
 Haiku's PDF icon is read from the Haiku tree in git
 (haiku/src/data/mime_db/application/pdf). Run from the repository root.
@@ -29,7 +30,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 APP_SVG = ROOT / "distro" / "artwork" / "quill-icon.svg"
 APP_HVIF = ROOT / "distro" / "artwork" / "quill-icon.hvif"
 APP_RDEF = ROOT / "distro" / "apps" / "quill" / "Quill.rdef"
-MIME_DIR = ROOT / "distro" / "mime_db" / "text"
+MIME_DIR = ROOT / "distro" / "mime_db"
 
 STYLE_SOLID = 1
 STYLE_GRADIENT = 2
@@ -504,10 +505,12 @@ def main() -> None:
 		target.write_bytes(icons[name])
 		print(f"{target.name}: {len(icons[name])} bytes")
 
-	for name, kind in (("plain", "txt"), ("rtf", "rtf")):
+	for name, kind in (("text/plain", "txt"), ("text/rtf", "rtf"),
+			("application/vnd.oasis.opendocument.text", "odt")):
 		target = MIME_DIR / name
-		text = target.read_text(encoding="utf-8")
-		# text/plain has a Haiku icon (resource 5); text/rtf has none.
+		# Haiku's ODT file has no newline at its end.
+		text = target.read_text(encoding="utf-8").rstrip("\n") + "\n"
+		# text/plain and ODT have a Haiku icon; text/rtf has none.
 		found = re.search(r'resource\((\d+), "META:ICON"\)', text)
 		number = found.group(1) if found else "6"
 		block = ("// SPDX-SnippetBegin\n"
@@ -526,7 +529,7 @@ def main() -> None:
 		else:
 			text = text.rstrip("\n") + "\n\n" + block
 		target.write_text(text, encoding="utf-8", newline="\n")
-		print(f"mime_db/text/{name}: icon written")
+		print(f"mime_db/{name}: icon written")
 
 
 if __name__ == "__main__":
