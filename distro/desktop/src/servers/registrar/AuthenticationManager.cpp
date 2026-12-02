@@ -579,6 +579,12 @@ public:
 		if (!shadowFile.IsSet()) {
 			debug_printf("REG: Failed to open shadow passwd file \"%s\" for "
 				"writing: %s\n", kShadowPwdFile, strerror(errno));
+		} else {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			fchmod(fileno(shadowFile.Get()), 0600);
+// SPDX-SnippetEnd
 		}
 
 		// write users

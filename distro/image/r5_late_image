@@ -44,3 +44,23 @@ printf '%s\n' "This R5 runs from its install medium (Try R5)." \
 	"The Installer does not copy this file." > "$r5LiveMarker"
 $cp "${sPrefix}$r5LiveMarker" "${tPrefix}system/settings/r5-live-medium"
 rm -f "$r5LiveMarker"
+
+# Issue #68: root is uid 0 with home /boot/system/var/root and locked ('!')
+# in /etc/shadow from the first boot; user is uid 1001 with an empty shadow
+# password (Try R5 signs in without a password; installed R5 asks for a first
+# password). /boot/home is intentionally left owned by uid 0 so Login's
+# existing home walk runs on first Sign in and hands over both /boot/home and
+# FirstBootPrompt's Locale settings and Key_map.
+echo "R5: creating /boot/system/var/root, /boot/system/var/run, and locked shadow"
+$mkdir -p "${tPrefix}system/var/root"
+$mkdir -p "${tPrefix}system/var/run"
+$mkdir -p "${tPrefix}system/settings/etc"
+r5Shadow="$(mktemp)"
+printf 'root:!:20000:0:99999:7:::\nuser::20000:0:99999:7:::\n' > "$r5Shadow"
+chmod 600 "$r5Shadow"
+$cp "${sPrefix}$r5Shadow" "${tPrefix}system/settings/etc/shadow"
+rm -f "$r5Shadow"
+if [ -n "${fsShellCommand:-}" ]; then
+	$fsShellCommand chmod 700 "${tPrefix}system/var/root"
+	$fsShellCommand chmod 600 "${tPrefix}system/settings/etc/shadow"
+fi

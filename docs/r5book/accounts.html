@@ -48,10 +48,19 @@
 		<section class="entry" id="who">
 			<div class="entry-header"><h2 class="plain">Who your program runs as</h2></div>
 			<ul class="plain">
-				<li>Your program runs as the person who signed in, never as root. The administrator, login name
-				<code class="inline">user</code>, has a uid of 1000 or higher like everyone else.</li>
+				<li>Your program runs as the person who signed in, never as root. A new R5 image ships the
+				administrator, login name <code class="inline">user</code>, at <strong>uid 1001</strong> (home
+				<code class="inline">/boot/home</code>, groups <code class="inline">users</code> and
+				<code class="inline">admin</code>), and keeps <code class="inline">root</code> at uid 0 locked from
+				the start (<code class="inline">!</code> in <code class="inline">/etc/shadow</code>, home
+				<code class="inline">/boot/system/var/root</code>). <code class="inline">sshd</code> stays uid 1000.</li>
 				<li>Only the system services stay at uid 0: the kernel, <code class="inline">launch_daemon</code>, the
-				registrar, the network and package services, and Login itself.</li>
+				registrar, <code class="inline">package_daemon</code>, <code class="inline">sudo_server</code>, the
+				network services, and Login itself.</li>
+				<li>For privileged Terminal commands, administrators use <a href="admin-kit.html#sudo"><code class="inline">sudo</code></a>
+				(<code class="inline">sudo &lt;command&gt;</code>, <code class="inline">sudo -i</code>), which
+				authenticates through <code class="inline">libr5admin</code> without setuid. Standard accounts and the
+				guest are refused.</li>
 				<li>More than one person can be signed in at the same time (fast user switching, build 10074). Each
 				signed-in person has their own <code class="inline">app_server</code> desktop, workspaces, clipboard,
 				key store, notification server, Deskbar and Tracker. The intent is that while another person's desktop

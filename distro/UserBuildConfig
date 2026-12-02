@@ -12,13 +12,18 @@ DefineBuildProfile r5-vmware : vmware-image : "r5-os.vmdk" ;
 
 switch $(HAIKU_BUILD_PROFILE) {
 	case "r5-*" : {
-		HAIKU_ROOT_USER_NAME = user ;
-		HAIKU_ROOT_USER_REAL_NAME = "R5OS" ;
+		HAIKU_ROOT_USER_NAME = root ;
+		HAIKU_ROOT_USER_REAL_NAME = "System" ;
+		HAIKU_ROOT_USER_HOME = /boot/system/var/root ;
+		HAIKU_ROOT_USER_SHELL = /bin/sh ;
 		HAIKU_IMAGE_HOST_NAME = r5os ;
 		HAIKU_IMAGE_LABEL = "R5" ;
 		HAIKU_IMAGE_SIZE = 2048 ;
 
+		AddUserToHaikuImage user : 1001 : 100 : /boot/home : /bin/bash
+			: "R5OS" ;
 		AddGroupToHaikuImage party : 101 : user sshd ;
+		AddGroupToHaikuImage admin : 103 : user ;
 
 		AddOptionalHaikuImagePackages Welcome WebPositive Development Git ;
 		AddHaikuImageSystemPackages
