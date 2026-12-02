@@ -94,12 +94,13 @@ What no specification gives:
 - The document model, the page and table layout, and the whole interface are R5's own design.
 - Word has compatibility settings that are documented only by name, and its exact line breaking and table sizing are not specified. A `.docx` keeps its content and structure, but does not always match Word to the pixel. A set of test files saved by Word and LibreOffice decides what is good enough.
 
-## Steps (when the owner says go)
+## Rounds (owner, 2 Dec 2026)
 
-1. Document model, undo, the page view and layout on HarfBuzz and ICU, plain text in and out. The window, toolbar, menus and side panel as in the mockup. PDF Writer underline and strikeout.
-2. Styles, lists, tables, images, headers and footers, page numbers.
-3. `.docx` read and write (with the zip report), then `.odt` and `.rtf`.
-4. Spell check (with the dictionary report), find and replace, print and Save as PDF.
-5. Polish pass in light and dark, with and without the GPU, at font size 12; an R5Book page for Quill's file formats.
+Four rounds, in this order. Each round is one branch and one pull request, and ends in a Quill that can be used. Each round starts only after the owner's explicit go.
 
-Each step is one branch and one pull request. Tests: a set of `.docx` files from Word and LibreOffice opened, saved and opened again, compared by text and structure; layout tests per script (Latin, Arabic, Hebrew, CJK) at fixed sizes.
+1. **Base.** PDF Writer draws underline and strikeout. The Quill window as in the mockup: menu bar, toolbar, ruler, side panel (Text and Page), the document model with unlimited undo, the page view with margins, and the layout on HarfBuzz and ICU. Fonts, bold, italic, underline, colour, alignment, zoom, print and Save as PDF. Plain text and `.rtf` in and out.
+2. **Structure, tables and images.** Paragraph and character styles (the Styles tab), bulleted and numbered lists, headers and footers, page numbers, find and replace. Tables and images, with the Table and Image tabs of the side panel.
+3. **Word.** `.docx` read and write (with the zip report), covering everything from rounds 1 and 2. Tested with files saved by Word and LibreOffice.
+4. **Language and finish.** Spell check (English and Dutch first, with the dictionary report), hyphenation, `.odt` read and write. A pass in light and dark, with and without the GPU, at font size 12; an R5Book page; What's new; Quill in the image (which images is the owner's choice in this round).
+
+Each round is built with `scripts/build-locked.sh` and checked once at the end in VirtualBox. Tests: a set of `.docx` files from Word and LibreOffice opened, saved and opened again, compared by text and structure; layout tests per script (Latin, Arabic, Hebrew, CJK) at fixed sizes.
