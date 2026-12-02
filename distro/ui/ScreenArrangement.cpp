@@ -24,6 +24,7 @@
 
 #include "ScreenArrangement.h"
 
+#include <Bitmap.h>
 #include <ControlLook.h>
 #include <Deskbar.h>
 #include <LayoutUtils.h>
@@ -51,6 +52,13 @@ struct TileCopy {
 	bool		main;
 	bool		enabled;
 	BRect		drawn;
+	BRect		content;
+};
+
+
+struct ScreenPicture {
+	int32		id;
+	BBitmap*	bitmap;
 };
 
 
@@ -67,6 +75,7 @@ struct BScreenArrangement::Data {
 	BRect					dragFrame;
 	BPoint					dragOffset;
 	bool					placed;
+	std::vector<ScreenPicture>	pictures;
 };
 
 
@@ -164,8 +173,11 @@ BScreenArrangement::BScreenArrangement(BMessage* archive)
 
 BScreenArrangement::~BScreenArrangement()
 {
-	if (fData != NULL)
+	if (fData != NULL) {
 		delete fData->modification;
+		for (uint32 index = 0; index < fData->pictures.size(); index++)
+			delete fData->pictures[index].bitmap;
+	}
 	delete fData;
 }
 
@@ -542,6 +554,14 @@ BScreenArrangement::Draw(BRect updateRect)
 		BRect content = r5_screen_draw(this, tile.drawn, tile.enabled
 			? desktop : tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
 				B_DARKEN_1_TINT));
+		tile.content = content;
+		for (uint32 picture = 0; picture < fData->pictures.size(); picture++) {
+			const ScreenPicture& item = fData->pictures[picture];
+			if (item.id != tile.id || item.bitmap == NULL)
+				continue;
+			DrawBitmap(item.bitmap, item.bitmap->Bounds(), content,
+				B_FILTER_BITMAP_BILINEAR);
+		}
 		if (tile.main)
 			deskbar_strip(this, content);
 
@@ -582,6 +602,8 @@ BScreenArrangement::Draw(BRect updateRect)
 				(tile.drawn.left + tile.drawn.right) / 2.0f - labelWidth / 2.0f,
 				tile.drawn.bottom + u * 12.0f));
 		}
+		// The content where the screen rests, also while it is dragged.
+		tile.content.OffsetBy(placed.LeftTop() - tile.drawn.LeftTop());
 		tile.drawn = placed;
 	}
 
@@ -888,6 +910,54 @@ BScreenArrangement::PreferredSize()
 	float size = be_plain_font != NULL ? be_plain_font->Size() : 12.0f;
 	return BLayoutUtils::ComposeSize(ExplicitPreferredSize(),
 		BSize(size / 12.0f * 320.0f, size / 12.0f * 140.0f));
+}
+
+
+status_t
+BScreenArrangement::SetScreenBitmap(int32 id, const BBitmap* bitmap)
+{
+	if (fData == NULL)
+		return B_NO_MEMORY;
+	BBitmap* copy = NULL;
+	if (bitmap != NULL) {
+		copy = new(std::nothrow) BBitmap(bitmap);
+		if (copy == NULL || copy->InitCheck() != B_OK) {
+			delete copy;
+			return B_NO_MEMORY;
+		}
+	}
+	for (uint32 index = 0; index < fData->pictures.size(); index++) {
+		if (fData->pictures[index].id != id)
+			continue;
+		delete fData->pictures[index].bitmap;
+		if (copy != NULL)
+			fData->pictures[index].bitmap = copy;
+		else
+			fData->pictures.erase(fData->pictures.begin() + index);
+		Invalidate();
+		return B_OK;
+	}
+	if (copy != NULL) {
+		ScreenPicture item;
+		item.id = id;
+		item.bitmap = copy;
+		fData->pictures.push_back(item);
+		Invalidate();
+	}
+	return B_OK;
+}
+
+
+BRect
+BScreenArrangement::ScreenContentFrame(int32 id) const
+{
+	if (fData == NULL)
+		return BRect();
+	for (uint32 index = 0; index < fData->tiles.size(); index++) {
+		if (fData->tiles[index].id == id)
+			return fData->tiles[index].content;
+	}
+	return BRect();
 }
 
 

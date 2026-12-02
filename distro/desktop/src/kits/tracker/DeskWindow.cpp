@@ -83,6 +83,12 @@ All rights reserved.
 #include "TemplatesMenu.h"
 #include "Tracker.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Wallpaper.h>
+// SPDX-SnippetEnd
+
 
 const char* kShelfPath = "tracker_shelf";
 	// replicant support
@@ -241,8 +247,20 @@ BDeskWindow::BDeskWindow(LockingList<BWindow>* windowList, uint32 openFlags)
 			| B_NOT_MINIMIZABLE | B_NOT_RESIZABLE | B_ASYNCHRONOUS_CONTROLS,
 		B_ALL_WORKSPACES, false),
 	fDeskShelf(NULL),
-	fShortcutsSettings(NULL)
+	fShortcutsSettings(NULL),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	fR5Count(0)
+// SPDX-SnippetEnd
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	for (int32 index = 0; index < kR5MaxScreens; index++)
+		fR5Views[index] = NULL;
+// SPDX-SnippetEnd
+
 	// create pose view
 	BDirectory deskDir;
 // SPDX-SnippetBegin
@@ -341,6 +359,10 @@ BDeskWindow::Init(const BMessage*)
 	// BShelf then calls AddFilter on that null view.
 	if (PoseView() == NULL)
 		return;
+
+	// The window covers every screen, the icons stay on the main screen
+	// (issue #4747).
+	_R5Layout();
 // SPDX-SnippetEnd
 
 	entry_ref ref;
@@ -581,17 +603,23 @@ BDeskWindow::SaveDesktopPoseLocations()
 void
 BDeskWindow::ScreenChanged(BRect frame, color_space space)
 {
-	bool frameChanged = (frame != fOldFrame);
-
-	SaveDesktopPoseLocations();
-	fOldFrame = frame;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	// More than one screen: the main screen need not start at (0, 0).
-	MoveTo(frame.LeftTop());
+	// More than one screen: the frame app_server sends is that of the
+	// screen with most of this window, not always the main screen. The
+	// icons follow the main screen; the window covers every screen
+	// (issue #4747).
+	frame = BScreen(B_MAIN_SCREEN_ID).Frame();
+	bool frameChanged = (frame != fOldFrame);
+
+	if (PoseView() != NULL)
+		SaveDesktopPoseLocations();
+	fOldFrame = frame;
+	_R5Layout();
+	if (PoseView() == NULL)
+		return;
 // SPDX-SnippetEnd
-	ResizeTo(frame.Width(), frame.Height());
 
 	if (fBackgroundImage != NULL)
 		fBackgroundImage->ScreenChanged(frame, space);
@@ -605,6 +633,11 @@ BDeskWindow::ScreenChanged(BRect frame, color_space space)
 void
 BDeskWindow::Show()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	_R5GiveScreens();
+// SPDX-SnippetEnd
 	if (fBackgroundImage != NULL)
 		fBackgroundImage->Show(PoseView(), current_workspace());
 
@@ -647,6 +680,14 @@ BDeskWindow::MessageReceived(BMessage* message)
 			BScreen(this).SetDesktopColor(*color);
 			PoseView()->SetViewColor(*color);
 			PoseView()->SetLowColor(*color);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			for (int32 index = 1; index < fR5Count; index++) {
+				fR5Views[index]->SetViewColor(*color);
+				fR5Views[index]->Invalidate();
+			}
+// SPDX-SnippetEnd
 
 			// Notify the backgrounds app that the background changed
 			status_t initStatus;
@@ -705,3 +746,96 @@ BDeskWindow::MessageReceived(BMessage* message)
 			break;
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+void
+BDeskWindow::UpdateBackgroundImage()
+{
+	_inherited::UpdateBackgroundImage();
+		// a new BackgroundImage, which knows only the pose view
+	_R5GiveScreens();
+	if (fBackgroundImage != NULL && PoseView() != NULL)
+		fBackgroundImage->Show(PoseView(), current_workspace());
+}
+
+
+/*!	The window over the rectangle around every screen, the pose view over
+	the main screen, and one plain view on each other screen. Tracker keeps
+	icon places relative to the main screen (SavePoseLocations()), so the
+	pose view keeps that frame and its coordinates. With one screen the
+	window, the pose view and the main screen are the same rectangle, as
+	before.
+*/
+void
+BDeskWindow::_R5Layout()
+{
+	if (PoseView() == NULL)
+		return;
+
+	r5_wallpaper_screen screens[kR5MaxScreens];
+	int32 count = r5_wallpaper_screens(screens, kR5MaxScreens);
+	if (count <= 0) {
+		screens[0].frame = BScreen(this).Frame();
+		screens[0].main = true;
+		screens[0].key = "";
+		count = 1;
+	}
+	BRect mainFrame = screens[0].frame;
+	BRect all = mainFrame;
+	for (int32 index = 1; index < count; index++)
+		all = all | screens[index].frame;
+
+	// app_server keeps the desktop window at the top left of the desktop
+	// (Desktop.cpp); this asks for the same place.
+	MoveTo(all.LeftTop());
+	ResizeTo(all.Width(), all.Height());
+
+	BPoint origin = all.LeftTop();
+	PoseView()->SetResizingMode(B_FOLLOW_NONE);
+	PoseView()->MoveTo(mainFrame.LeftTop() - origin);
+	PoseView()->ResizeTo(mainFrame.Width(), mainFrame.Height());
+
+	rgb_color color = PoseView()->ViewColor();
+	for (int32 index = 1; index < kR5MaxScreens; index++) {
+		if (index < count) {
+			BRect frame = screens[index].frame;
+			frame.OffsetBy(-origin.x, -origin.y);
+			if (fR5Views[index] == NULL) {
+				// A direct child of the top view, so app_server gives it
+				// the workspace colour as it does the pose view.
+				fR5Views[index] = new BView(frame, "r5:screen",
+					B_FOLLOW_NONE, B_WILL_DRAW);
+				fR5Views[index]->SetViewColor(color);
+				AddChild(fR5Views[index]);
+			} else {
+				fR5Views[index]->MoveTo(frame.LeftTop());
+				fR5Views[index]->ResizeTo(frame.Width(), frame.Height());
+			}
+		} else if (fR5Views[index] != NULL) {
+			fR5Views[index]->RemoveSelf();
+			delete fR5Views[index];
+			fR5Views[index] = NULL;
+		}
+	}
+
+	fR5Views[0] = PoseView();
+	for (int32 index = 0; index < count; index++) {
+		fR5Frames[index] = screens[index].frame;
+		fR5Keys[index] = screens[index].key;
+	}
+	fR5Count = count;
+	_R5GiveScreens();
+}
+
+
+void
+BDeskWindow::_R5GiveScreens()
+{
+	if (fBackgroundImage == NULL || fR5Count <= 0)
+		return;
+	fBackgroundImage->R5SetScreens(fR5Views, fR5Frames, fR5Keys, fR5Count);
+}
+// SPDX-SnippetEnd

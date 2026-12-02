@@ -94,6 +94,11 @@ public:
 			void				SetEndActionEnabled(bool enabled);
 			bool				IsEndActionEnabled() const;
 
+			// Added 1 Dec 2026 (issue #4747, Wallpaper). The card under
+			// where, or -1: no card, the end card, or a scroll arrow (where
+			// a click scrolls). For a context menu on a card.
+			int32				IndexAt(BPoint where) const;
+
 	virtual	void				AttachedToWindow();
 	virtual	void				Draw(BRect updateRect);
 	virtual	void				FrameResized(float width, float height);

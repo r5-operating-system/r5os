@@ -3,8 +3,13 @@
  * SPDX-License-Identifier: MIT
  * Wallpaper page. Same Desktop attribute as Backgrounds, written here.
  * The Backgrounds program stays on the disk.
+ *
+ * Since 1 Dec 2026 (issue #4747) every screen of the extended desktop shows
+ * a wallpaper, as on Windows 11: one picture on every screen by default, a
+ * picture per screen (remembered by monitor key), and Span, one picture
+ * across all screens. The fits and the record fields are shared with
+ * Tracker in <R5Wallpaper.h>. Layout: docs/SETTINGS.md, "Wallpaper".
  */
-
 
 
 #include "SettingsFont.h"
@@ -14,9 +19,10 @@
 #include <Alert.h>
 #include <Bitmap.h>
 #include <Box.h>
+#include <Button.h>
 #include <Catalog.h>
 #include <CheckBox.h>
-#include <ColorControl.h>
+#include <ColorPreview.h>
 #include <Control.h>
 #include <Cursor.h>
 #include <Directory.h>
@@ -24,7 +30,6 @@
 #include <File.h>
 #include <FilePanel.h>
 #include <FindDirectory.h>
-#include <StringView.h>
 #include <GroupView.h>
 #include <LayoutBuilder.h>
 #include <MenuBar.h>
@@ -35,13 +40,20 @@
 #include <NodeInfo.h>
 #include <Path.h>
 #include <PopUpMenu.h>
-#include <Region.h>
 #include <Screen.h>
 #include <String.h>
-#include <TextControl.h>
+#include <StringView.h>
 #include <TranslationUtils.h>
+#include <Window.h>
 
 #include <be_apps/Tracker/Background.h>
+
+#include <CardStrip.h>
+#include <CardStripItem.h>
+#include <ColorDots.h>
+#include <ColorPicker.h>
+#include <R5Wallpaper.h>
+#include <ScreenArrangement.h>
 
 #include <OS.h>
 
@@ -51,8 +63,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <syslog.h>
+#include <unistd.h>
 
 #include <algorithm>
+#include <map>
 #include <vector>
 
 
@@ -60,30 +74,41 @@
 #define B_TRANSLATION_CONTEXT "Settings: Wallpaper"
 
 
+using BAppearanceKit::BCardStrip;
+using BAppearanceKit::BCardStripItem;
+using BAppearanceKit::BColorDots;
+using BAppearanceKit::BColorPicker;
+using BAppearanceKit::BScreenArrangement;
+using BAppearanceKit::screen_tile;
+using BPrivate::r5_wallpaper_screen;
+using namespace BPrivate;
+	// the fits of <R5Wallpaper.h>
+
+
 static const uint32 kMsgScope = 'r5ws';
 static const uint32 kMsgOtherFolder = 'r5wf';
-static const uint32 kMsgImage = 'r5wi';
-static const uint32 kMsgOtherImage = 'r5wo';
-static const uint32 kMsgPlacement = 'r5wp';
-static const uint32 kMsgOffset = 'r5xy';
+static const uint32 kMsgCard = 'r5wc';
+static const uint32 kMsgBrowse = 'r5wo';
+static const uint32 kMsgFit = 'r5wp';
 static const uint32 kMsgPreview = 'r5pv';
+static const uint32 kMsgPreviewDone = 'r5pd';
 static const uint32 kMsgOutline = 'r5ol';
-static const uint32 kMsgColor = 'r5cl';
+static const uint32 kMsgDots = 'r5cl';
+static const uint32 kMsgCustom = 'r5cu';
+static const uint32 kMsgCustomColor = 'r5cc';
+static const uint32 kMsgSwatch = 'r5sw';
 static const uint32 kMsgRefresh = 'r5rf';
-static const int32 kLeaveWorkspace = 1;
-static const int32 kLeaveImage = 2;
-static const int32 kLeavePlacement = 3;
+static const uint32 kMsgScreen = 'r5sc';
+static const uint32 kMsgSame = 'r5sa';
+static const uint32 kMsgSetFor = 'r5sf';
+static const uint32 kMsgThumbnail = 'r5th';
+static const uint32 kMsgWindowClosed = 'r5wx';
 static const uint32 kMsgDesktopColor = 'udsc';
 
 static const int32 kScopeCurrent = 0;
 static const int32 kScopeAll = 1;
 static const int32 kScopeDefault = 2;
 static const int32 kScopeFolder = 3;
-
-static const int32 kModePosition = 0;
-static const int32 kModeCenter = 1;
-static const int32 kModeScale = 2;
-static const int32 kModeTile = 3;
 
 static const char* kBgInfo = "be:bgndimginfo";
 static const char* kBgOutline = "be:bgndimginfoerasetext";
@@ -95,6 +120,20 @@ static const char* kBgSet = "be:bgndimginfoset";
 static const char* kRecentFile = "Backgrounds_settings";
 
 static const int32 kRecentLimit = 10;
+static const int32 kMaxScreens = 8;
+
+// The colours of Solid color: a row of dots as Windows offers tiles; the
+// last is Haiku's own desktop blue.
+// Twenty, so the row and "Custom color…" fit the page at 1030 wide.
+static const rgb_color kSolidColors[] = {
+	{ 27, 27, 27, 255 }, { 76, 76, 76, 255 }, { 122, 122, 122, 255 },
+	{ 179, 179, 179, 255 }, { 255, 255, 255, 255 }, { 92, 45, 145, 255 },
+	{ 142, 68, 173, 255 }, { 192, 57, 43, 255 }, { 231, 76, 60, 255 },
+	{ 230, 126, 34, 255 }, { 241, 196, 15, 255 }, { 22, 160, 133, 255 },
+	{ 39, 174, 96, 255 }, { 14, 102, 85, 255 }, { 31, 97, 141, 255 },
+	{ 46, 134, 193, 255 }, { 93, 173, 226, 255 }, { 57, 73, 171, 255 },
+	{ 109, 76, 65, 255 }, { 51, 102, 152, 255 }
+};
 
 
 class WallpaperModule;
@@ -112,50 +151,105 @@ public:
 struct BgRecord {
 	int32						workspace;
 	BString						path;
-	int32						mode;
+	int32						fit;
 	int32						x;
 	int32						y;
 	bool						outline;
 	int32						imageSet;
+	BString						screen;		// "" is every screen
 };
 
 
-class WallpaperPreview : public BView {
+// The screen picture. A click chooses a screen (BScreenArrangement); with
+// Manual a drag on a screen moves the picture (the page had X and Y fields
+// for that; owner, 1 Dec 2026: drag only).
+class ScreenPicture : public BScreenArrangement {
 public:
-								WallpaperPreview(WallpaperView* owner);
-	virtual						~WallpaperPreview();
+								ScreenPicture(WallpaperView* owner);
 
-	virtual	void				Draw(BRect updateRect);
-	virtual	void				MouseDown(BPoint point);
-	virtual	void				MouseUp(BPoint point);
-	virtual	void				MouseMoved(BPoint point, uint32 transit,
-									const BMessage* message);
+	virtual	void				MouseDown(BPoint where);
+	virtual	void				MouseMoved(BPoint where, uint32 transit,
+									const BMessage* dragMessage);
+	virtual	void				MouseUp(BPoint where);
 
-			void				SetPicture(const char* path);
-			void				SetMode(int32 mode);
-			void				SetOffset(int32 x, int32 y);
-			void				SetColor(rgb_color color);
-			void				SetDragEnabled(bool enabled);
-
-private:
-			BRect				_ScreenRect() const;
-			void				_ScreenSize(float& width, float& height) const;
+			void				SetManual(bool manual, int32 x, int32 y)
+									{ fManual = manual; fX = x; fY = y; }
+			void				SetRealSize(int32 id, float width);
 
 private:
 			WallpaperView*		fOwner;
-			BBitmap*			fBitmap;
-			BString				fPath;
-			int32				fMode;
-			float				fX;
-			float				fY;
-			rgb_color			fColor;
-			bool				fDragEnabled;
+			bool				fManual;
 			bool				fDragging;
-			BPoint				fDragStart;
-			float				fDragX;
-			float				fDragY;
-			float				fXRatio;
-			float				fYRatio;
+			int32				fX;
+			int32				fY;
+			BPoint				fStart;
+			float				fScale;
+			int32				fStartX;
+			int32				fStartY;
+			std::map<int32, float>	fRealWidths;
+};
+
+
+// The picture cards; a right click opens "Set for all screens" and "Set
+// for screen N" (Windows 11).
+class PictureStrip : public BCardStrip {
+public:
+								PictureStrip(WallpaperView* owner);
+
+	virtual	void				MouseDown(BPoint where);
+
+private:
+			WallpaperView*		fOwner;
+};
+
+
+// The colour next to Fit (Fit and Center): Haiku's colour preview, which
+// also takes a dropped colour; a click opens the dots.
+class ColorSwatch : public BPrivate::BColorPreview {
+public:
+								ColorSwatch(BMessage* message);
+
+	virtual	void				MouseDown(BPoint where);
+	virtual	void				MouseUp(BPoint where);
+
+private:
+			bigtime_t			fDown;
+};
+
+
+// The small windows of the page (the dots under the colour box, Custom
+// color): each tells the page when it closes, so the page never keeps a
+// pointer to a window that is gone.
+class PageWindow : public BWindow {
+public:
+								PageWindow(BRect frame, const char* title,
+									window_look look, uint32 flags,
+									BMessenger page, bool closeOnLeave)
+									:
+									BWindow(frame, title, look,
+										B_FLOATING_APP_WINDOW_FEEL, flags),
+									fPage(page),
+									fCloseOnLeave(closeOnLeave)
+								{
+								}
+
+	virtual	bool				QuitRequested()
+								{
+									BMessage closed(kMsgWindowClosed);
+									closed.AddPointer("window", this);
+									fPage.SendMessage(&closed);
+									return true;
+								}
+
+	virtual	void				WindowActivated(bool active)
+								{
+									if (!active && fCloseOnLeave)
+										PostMessage(B_QUIT_REQUESTED);
+								}
+
+private:
+			BMessenger			fPage;
+			bool				fCloseOnLeave;
 };
 
 
@@ -165,34 +259,50 @@ public:
 	virtual						~WallpaperView();
 
 	virtual	void				AttachedToWindow();
+	virtual	void				DetachedFromWindow();
 	virtual	void				MessageReceived(BMessage* message);
 			void				Apply();
+			void				ShowCardMenu(int32 index, BPoint where);
+			void				ShowDotsMenu(BPoint where);
 
 private:
-			void				_FillImageMenu();
+			void				_BuildCards();
+			void				_LoadThumbnails();
 			void				_MarkScope();
-			void				_MarkPlacement();
-			void				_Refresh(status_t error = B_OK,
-									int32 leaveMenu = 0);
-			void				_Apply(int32 leaveMenu);
+			void				_MarkFit();
+			void				_UpdateScreens();
+			void				_Refresh(status_t error = B_OK);
 			void				_LoadRecent();
 			void				_SaveRecent();
 			void				_AddRecent(const char* path);
 			void				_Targets();
+			void				_OpenCustom();
+			BBitmap*			_SolidCard(rgb_color color) const;
 
 			WallpaperModule*	fModule;
-			WallpaperPreview*	fPreview;
+			ScreenPicture*		fScreens;
+			BStringView*		fHint;
 			BPopUpMenu*			fWorkspaceMenu;
-			BPopUpMenu*			fImageMenu;
-			BPopUpMenu*			fPlacementMenu;
-			BTextControl*		fX;
-			BTextControl*		fY;
+			PictureStrip*		fCards;
+			BPopUpMenu*			fFitMenu;
+			BMenuField*			fFitField;
+			ColorSwatch*		fSwatch;
+			BStringView*		fManualHint;
+			BButton*			fBrowse;
+			BGroupView*			fPictureRow;
+			BGroupView*			fColorRow;
+			BColorDots*			fDots;
+			BButton*			fCustom;
+			BCheckBox*			fSame;
 			BCheckBox*			fOutline;
-			BColorControl*		fPicker;
 			BFilePanel*			fImagePanel;
 			BFilePanel*			fFolderPanel;
+			BWindow*			fCustomWindow;
+			BWindow*			fDotsWindow;
+			BColorPicker*		fPicker;
 			ImageFilter			fImageFilter;
 			std::vector<BString>	fRecent;
+			std::vector<BString>	fCardPaths;
 			bool				fAdjusting;
 };
 
@@ -211,7 +321,7 @@ public:
 			"Fixed text (AGENTS.md): translate the meaning, keep it short"); }
 	virtual	const char*			Keywords() const
 		{ return B_TRANSLATE_COMMENT("background wallpaper image color "
-			"workspace folder",
+			"workspace folder screen monitor span solid",
 			"Search words, separated by spaces. Keep the English words and "
 			"add words in your language."); }
 
@@ -221,9 +331,11 @@ public:
 	virtual	status_t			SaveSettings(SettingsContext* context);
 	virtual	status_t			RevertSettings(SettingsContext* context);
 	virtual	bool				IsModified() const;
+	virtual	bool				CanApplyDefaults() const { return fDesktop; }
+	virtual	status_t			ApplyDefaults(SettingsContext* context);
 
 			const char*			Path() const { return fPath.String(); }
-			int32				Mode() const { return fMode; }
+			int32				Fit() const { return fFit; }
 			int32				OffsetX() const { return fOffsetX; }
 			int32				OffsetY() const { return fOffsetY; }
 			bool				Outline() const { return fOutline; }
@@ -235,8 +347,29 @@ public:
 									{ return (int32)fPictures.size(); }
 			const char*			PictureAt(int32 index) const;
 
+			// The screens, the main screen first (app_server's order).
+			int32				CountScreens() const
+									{ return (int32)fScreens.size(); }
+			const r5_wallpaper_screen& ScreenAt(int32 index) const
+									{ return fScreens[index]; }
+			void				ReloadScreens();
+			// -1: every screen (the check box), else a screen index.
+			int32				Target() const { return fTarget; }
+			void				SetTarget(int32 target);
+			// What a screen shows on the current workspace.
+			bool				ScreenShows(int32 index, BString& path,
+									int32& fit, BPoint& offset) const;
+			bool				ScreenWillShow(int32 index, BString& path,
+									int32& fit, BPoint& offset) const;
+			bool				HasScreenPictures() const;
+
+			BBitmap*			Picture(const char* path);
+			BBitmap*			Thumbnail(const char* path) const;
+			void				SetThumbnail(const char* path,
+									BBitmap* bitmap);
+
 			void				SetPicture(const char* path);
-			void				SetMode(int32 mode);
+			void				SetFit(int32 fit);
 			void				SetOffset(int32 x, int32 y);
 			void				SetOutline(bool outline);
 			void				SetColor(rgb_color color);
@@ -255,15 +388,21 @@ private:
 			void				_RememberOpened();
 			void				_RestoreOpened();
 			bool				_OpenedDiffers() const;
+			int32				_FindRecord(int32 mask, const BString& key)
+									const;
 
 			WallpaperView*		fView;
 			SettingsContext*	fContext;
 			std::vector<BgRecord>	fRecords;
 			std::vector<BString>	fPictures;
+			std::vector<r5_wallpaper_screen>	fScreens;
+			std::map<BString, BBitmap*>	fPictureCache;
+			std::map<BString, BBitmap*>	fThumbnails;
 			BString				fNodePath;
 			BString				fPath;
 			int32				fScope;
-			int32				fMode;
+			int32				fTarget;
+			int32				fFit;
 			int32				fOffsetX;
 			int32				fOffsetY;
 			bool				fOutline;
@@ -276,7 +415,8 @@ private:
 			BString				fOpenedPath;
 			BString				fOpenedNode;
 			int32				fOpenedScope;
-			int32				fOpenedMode;
+			int32				fOpenedTarget;
+			int32				fOpenedFit;
 			int32				fOpenedX;
 			int32				fOpenedY;
 			bool				fOpenedOutline;
@@ -284,6 +424,9 @@ private:
 			rgb_color			fOpenedColor;
 			bool				fOpenedDesktop;
 };
+
+
+// #pragma mark - helpers
 
 
 static bool
@@ -307,19 +450,32 @@ workspace_bit()
 }
 
 
+/*!	The record a screen with \a key shows on the workspace \a mask: one for
+	that screen before one for every screen, one for this workspace alone
+	before one for more (Tracker's BackgroundImage::_R5InfoFor()). An empty
+	\a key asks for the record for every screen.
+*/
 static int32
-find_record(const std::vector<BgRecord>& records, int32 mask)
+find_record(const std::vector<BgRecord>& records, int32 mask,
+	const BString& key)
 {
-	int32 fallback = -1;
-	uint32 bit = (uint32)mask;
+	int32 best = -1;
+	int32 bestRank = 0;
 	for (int32 i = 0; i < (int32)records.size(); i++) {
 		uint32 workspace = (uint32)records[i].workspace;
-		if (workspace == bit)
-			return i;
-		if ((workspace & bit) != 0)
-			fallback = i;
+		if ((workspace & (uint32)mask) == 0)
+			continue;
+		bool forScreen = records[i].screen.Length() > 0;
+		if (forScreen && (key.Length() == 0 || records[i].screen != key))
+			continue;
+		int32 rank = (forScreen ? 2 : 0)
+			+ (workspace == (uint32)mask ? 1 : 0) + 1;
+		if (rank > bestRank) {
+			best = i;
+			bestRank = rank;
+		}
 	}
-	return fallback;
+	return best;
 }
 
 
@@ -358,6 +514,19 @@ leaf_less(const BString& left, const BString& right)
 	if (compare == 0)
 		return left.ICompare(right) < 0;
 	return compare < 0;
+}
+
+
+static bool
+system_picture(const BString& path)
+{
+	BPath artwork;
+	if (find_directory(B_SYSTEM_DATA_DIRECTORY, &artwork) != B_OK)
+		return false;
+	artwork.Append("artwork");
+	BString prefix(artwork.Path());
+	prefix << "/";
+	return path.StartsWith(prefix);
 }
 
 
@@ -411,26 +580,31 @@ read_records(BNode& node, std::vector<BgRecord>& records)
 			break;
 		BgRecord record;
 		record.path = picture != NULL ? picture : "";
-		record.workspace = (int32)B_ALL_WORKSPACES;
-		record.mode = kModePosition;
 		record.x = 0;
 		record.y = 0;
-		record.outline = true;
-		record.imageSet = 0;
 		// Find*() sets the value to 0 before it looks: a file without a
 		// field would put the picture on no workspace.
 		record.workspace = stored.GetInt32(kBgWorkspaces, index,
-			record.workspace);
-		record.mode = stored.GetInt32(kBgMode, index, record.mode);
-		record.outline = stored.GetBool(kBgOutline, index, record.outline);
-		record.imageSet = stored.GetInt32(kBgSet, index, record.imageSet);
+			(int32)B_ALL_WORKSPACES);
+		int32 mode = stored.GetInt32(kBgMode, index, R5_WALLPAPER_MANUAL);
+		if (mode < R5_WALLPAPER_MANUAL || mode > R5_WALLPAPER_TILE)
+			mode = R5_WALLPAPER_MANUAL;
+		// A record from Haiku or Backgrounds has no R5 fields: every
+		// screen, the fit of its mode.
+		record.fit = stored.GetInt32(R5_BACKGROUND_FIT, index, mode);
+		if (!BPrivate::r5_wallpaper_valid_fit(record.fit))
+			record.fit = mode;
+		record.outline = stored.GetBool(kBgOutline, index, true);
+		record.imageSet = stored.GetInt32(kBgSet, index, 0);
+		const char* screen = NULL;
+		if (stored.FindString(R5_BACKGROUND_SCREEN, index, &screen) == B_OK
+			&& screen != NULL)
+			record.screen = screen;
 		BPoint offset;
 		if (stored.FindPoint(kBgOffset, index, &offset) == B_OK) {
 			record.x = (int32)offset.x;
 			record.y = (int32)offset.y;
 		}
-		if (record.mode < kModePosition || record.mode > kModeTile)
-			record.mode = kModePosition;
 		records.push_back(record);
 	}
 	return B_OK;
@@ -447,9 +621,13 @@ write_records(BNode& node, const std::vector<BgRecord>& records, bool desktop)
 		stored.AddString(kBgPath, record.path.String());
 		stored.AddInt32(kBgWorkspaces, record.workspace);
 		stored.AddPoint(kBgOffset, BPoint(record.x, record.y));
-		stored.AddInt32(kBgMode, record.mode);
-		if (desktop)
+		stored.AddInt32(kBgMode,
+			BPrivate::r5_wallpaper_haiku_mode(record.fit));
+		if (desktop) {
 			stored.AddInt32(kBgSet, record.imageSet);
+			stored.AddInt32(R5_BACKGROUND_FIT, record.fit);
+			stored.AddString(R5_BACKGROUND_SCREEN, record.screen.String());
+		}
 	}
 
 	ssize_t flat = stored.FlattenedSize();
@@ -569,6 +747,134 @@ start_notify(bool desktop, bool custom, const char* path)
 }
 
 
+static BRect
+page_screen_frame(BWindow* window)
+{
+	return window != NULL ? BScreen(window).Frame() : BScreen().Frame();
+}
+
+
+/*!	\a picture as B_RGB32 or B_RGBA32, so the pixels can be read the same
+	way for every file type; NULL when it cannot be converted. \a copied
+	says whether the caller owns a copy.
+*/
+static BBitmap*
+readable_picture(BBitmap* picture, bool& copied)
+{
+	copied = false;
+	if (picture == NULL)
+		return NULL;
+	color_space space = picture->ColorSpace();
+	if (space == B_RGB32 || space == B_RGBA32)
+		return picture;
+	BBitmap* copy = new(std::nothrow) BBitmap(picture->Bounds(), B_RGBA32);
+	if (copy == NULL || copy->InitCheck() != B_OK
+		|| copy->ImportBits(picture) != B_OK) {
+		delete copy;
+		return NULL;
+	}
+	copied = true;
+	return copy;
+}
+
+
+/*!	A picture of \a width by \a height pixels: \a source as it shows on a
+	screen with the frame \a screen, with \a area the rectangle the fit is
+	computed in (the screen, or for Span the rectangle around all screens;
+	desktop coordinates), over \a color. The same math as Tracker
+	(<R5Wallpaper.h>); the old preview stretched "Scale to fit" while the
+	desktop cropped it. Computed on the pixels, four samples per pixel: an
+	offscreen view lost the red channel of a scaled bitmap in QEMU
+	(1 Dec 2026). NULL when there is no memory. The caller owns it.
+*/
+static BBitmap*
+render_bitmap(float width, float height, BBitmap* source, BRect screen,
+	BRect area, int32 fit, BPoint offset, rgb_color color)
+{
+	BRect bounds(0, 0, std::max(1.0f, floorf(width)) - 1,
+		std::max(1.0f, floorf(height)) - 1);
+	BBitmap* bitmap = new(std::nothrow) BBitmap(bounds, B_RGB32);
+	if (bitmap == NULL || bitmap->InitCheck() != B_OK) {
+		delete bitmap;
+		return NULL;
+	}
+	int32 outWidth = bounds.IntegerWidth() + 1;
+	int32 outHeight = bounds.IntegerHeight() + 1;
+	uint8* outBits = (uint8*)bitmap->Bits();
+	int32 outRow = bitmap->BytesPerRow();
+
+	bool copied = false;
+	BBitmap* picture = readable_picture(source, copied);
+	BRect destination;
+	int32 inWidth = 0;
+	int32 inHeight = 0;
+	const uint8* inBits = NULL;
+	int32 inRow = 0;
+	bool alpha = false;
+	if (picture != NULL && screen.Width() >= 1) {
+		destination = BPrivate::r5_wallpaper_destination(picture->Bounds(),
+			area, fit, offset);
+		inWidth = picture->Bounds().IntegerWidth() + 1;
+		inHeight = picture->Bounds().IntegerHeight() + 1;
+		inBits = (const uint8*)picture->Bits();
+		inRow = picture->BytesPerRow();
+		alpha = picture->ColorSpace() == B_RGBA32;
+	}
+	float scale = (screen.Width() + 1) / (float)outWidth;
+	float destWidth = destination.Width() + 1;
+	float destHeight = destination.Height() + 1;
+
+	for (int32 y = 0; y < outHeight; y++) {
+		uint8* out = outBits + y * outRow;
+		for (int32 x = 0; x < outWidth; x++) {
+			float red = 0, green = 0, blue = 0;
+			for (int32 sample = 0; sample < 4; sample++) {
+				// The desktop point under this sample.
+				float px = screen.left + (x + 0.25f + 0.5f * (sample & 1))
+					* scale;
+				float py = screen.top + (y + 0.25f + 0.5f * (sample >> 1))
+					* scale;
+				rgb_color pixel = color;
+				if (inBits != NULL && destWidth >= 1 && destHeight >= 1) {
+					float u = (px - destination.left) / destWidth;
+					float v = (py - destination.top) / destHeight;
+					if (fit == R5_WALLPAPER_TILE) {
+						u -= floorf(u);
+						v -= floorf(v);
+					}
+					if (u >= 0 && u < 1 && v >= 0 && v < 1) {
+						int32 sx = std::min(inWidth - 1, (int32)(u * inWidth));
+						int32 sy = std::min(inHeight - 1,
+							(int32)(v * inHeight));
+						const uint8* in = inBits + sy * inRow + sx * 4;
+						// B_RGB32 and B_RGBA32 in memory: blue, green, red,
+						// alpha.
+						float a = alpha ? in[3] / 255.0f : 1.0f;
+						pixel.blue = (uint8)(in[0] * a + color.blue * (1 - a));
+						pixel.green = (uint8)(in[1] * a
+							+ color.green * (1 - a));
+						pixel.red = (uint8)(in[2] * a + color.red * (1 - a));
+					}
+				}
+				red += pixel.red;
+				green += pixel.green;
+				blue += pixel.blue;
+			}
+			out[x * 4 + 0] = (uint8)(blue / 4);
+			out[x * 4 + 1] = (uint8)(green / 4);
+			out[x * 4 + 2] = (uint8)(red / 4);
+			out[x * 4 + 3] = 255;
+		}
+	}
+	if (copied)
+		delete picture;
+	return bitmap;
+}
+
+
+// #pragma mark - ImageFilter
+
+
 bool
 ImageFilter::Filter(const entry_ref* ref, BNode* node, struct stat_beos* stat,
 	const char* mimeType)
@@ -586,297 +892,184 @@ ImageFilter::Filter(const entry_ref* ref, BNode* node, struct stat_beos* stat,
 }
 
 
-WallpaperPreview::WallpaperPreview(WallpaperView* owner)
+// #pragma mark - ScreenPicture
+
+
+ScreenPicture::ScreenPicture(WallpaperView* owner)
 	:
-	BView("preview", B_WILL_DRAW),
+	BScreenArrangement("screens", new BMessage(kMsgScreen)),
 	fOwner(owner),
-	fBitmap(NULL),
-	fMode(kModePosition),
+	fManual(false),
+	fDragging(false),
 	fX(0),
 	fY(0),
-	fColor({255, 255, 255, 255}),
-	fDragEnabled(false),
-	fDragging(false),
-	fXRatio(1),
-	fYRatio(1)
+	fScale(1),
+	fStartX(0),
+	fStartY(0)
 {
-	SetExplicitMinSize(BSize(320, 180));
-	SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
-	SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH,
-		B_ALIGN_USE_FULL_HEIGHT));
-}
-
-
-WallpaperPreview::~WallpaperPreview()
-{
-	delete fBitmap;
+	SetDraggable(false);
 }
 
 
 void
-WallpaperPreview::SetPicture(const char* path)
+ScreenPicture::SetRealSize(int32 id, float width)
 {
-	if (path == NULL)
-		path = "";
-	if (fPath == path)
-		return;
-	fPath = path;
-	delete fBitmap;
-	fBitmap = NULL;
-	if (fPath.Length() > 0)
-		fBitmap = BTranslationUtils::GetBitmap(fPath.String());
-	Invalidate();
+	fRealWidths[id] = width;
 }
 
 
 void
-WallpaperPreview::SetMode(int32 mode)
+ScreenPicture::MouseDown(BPoint where)
 {
-	fMode = mode;
-	Invalidate();
-}
-
-
-void
-WallpaperPreview::SetOffset(int32 x, int32 y)
-{
-	fX = x;
-	fY = y;
-	Invalidate();
-}
-
-
-void
-WallpaperPreview::SetColor(rgb_color color)
-{
-	fColor = color;
-	SetViewColor(color);
-	Invalidate();
-}
-
-
-void
-WallpaperPreview::SetDragEnabled(bool enabled)
-{
-	fDragEnabled = enabled;
-}
-
-
-void
-WallpaperPreview::_ScreenSize(float& width, float& height) const
-{
-	BRect screen = Window() != NULL ? BScreen(Window()).Frame()
-		: BScreen().Frame();
-	width = screen.Width();
-	height = screen.Height();
-	if (width < 1 || height < 1) {
-		width = 1024;
-		height = 768;
-	}
-}
-
-
-BRect
-WallpaperPreview::_ScreenRect() const
-{
-	float realWidth = 1024;
-	float realHeight = 768;
-	_ScreenSize(realWidth, realHeight);
-	BRect bounds = Bounds();
-	float availWidth = bounds.Width();
-	float availHeight = bounds.Height();
-	if (availWidth < 1)
-		availWidth = 1;
-	if (availHeight < 1)
-		availHeight = 1;
-	float width = availWidth;
-	float height = width * realHeight / realWidth;
-	if (height > availHeight) {
-		height = availHeight;
-		width = height * realWidth / realHeight;
-	}
-	float left = bounds.left + (availWidth - width) / 2.0f;
-	float top = bounds.top + (availHeight - height) / 2.0f;
-	return BRect(left, top, left + width, top + height);
-}
-
-
-void
-WallpaperPreview::Draw(BRect updateRect)
-{
-	(void)updateRect;
-	SetLowColor(ui_color(B_PANEL_BACKGROUND_COLOR));
-	FillRect(Bounds(), B_SOLID_LOW);
-	BRect screen = _ScreenRect();
-	SetLowColor(fColor);
-	FillRect(screen, B_SOLID_LOW);
-	if (fBitmap != NULL) {
-		float realWidth = 1024;
-		float realHeight = 768;
-		_ScreenSize(realWidth, realHeight);
-		float xRatio = screen.Width() / realWidth;
-		float yRatio = screen.Height() / realHeight;
-		BRect bitmap = fBitmap->Bounds();
-		BRegion clip(screen);
-		ConstrainClippingRegion(&clip);
-		if (fMode == kModeScale) {
-			DrawBitmap(fBitmap, bitmap, screen);
-		} else if (fMode == kModeTile) {
-			float tileWidth = bitmap.Width() * xRatio;
-			float tileHeight = bitmap.Height() * yRatio;
-			if (tileWidth < 1)
-				tileWidth = 1;
-			if (tileHeight < 1)
-				tileHeight = 1;
-			for (float top = screen.top; top < screen.bottom; top += tileHeight) {
-				for (float left = screen.left; left < screen.right;
-					left += tileWidth) {
-					BRect dest(left, top, left + tileWidth, top + tileHeight);
-					DrawBitmap(fBitmap, bitmap, dest);
-				}
-			}
-		} else {
-			float destWidth = bitmap.Width() * xRatio;
-			float destHeight = bitmap.Height() * yRatio;
-			float left = screen.left + fX * xRatio;
-			float top = screen.top + fY * yRatio;
-			if (fMode == kModeCenter) {
-				left = screen.left + (screen.Width() - destWidth) / 2;
-				top = screen.top + (screen.Height() - destHeight) / 2;
-			}
-			BRect dest(left, top, left + destWidth, top + destHeight);
-			DrawBitmap(fBitmap, bitmap, dest);
+	if (fManual && IsEnabled()) {
+		for (int32 i = 0; i < CountScreens(); i++) {
+			screen_tile tile;
+			if (!ScreenAt(i, &tile))
+				continue;
+			BRect content = ScreenContentFrame(tile.id);
+			if (!content.IsValid() || !content.Contains(where))
+				continue;
+			float realWidth = fRealWidths.count(tile.id) > 0
+				? fRealWidths[tile.id] : content.Width();
+			fScale = realWidth / std::max(1.0f, content.Width());
+			fStart = where;
+			fStartX = fX;
+			fStartY = fY;
+			fDragging = true;
+			SetMouseEventMask(B_POINTER_EVENTS,
+				B_LOCK_WINDOW_FOCUS | B_NO_POINTER_HISTORY);
+			BCursor cursor(B_CURSOR_ID_GRABBING);
+			SetViewCursor(&cursor);
+			// A drag moves the picture; it does not choose a screen.
+			return;
 		}
-		ConstrainClippingRegion(NULL);
 	}
-	SetHighColor(tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
-		B_DARKEN_2_TINT));
-	StrokeRect(screen);
+	BScreenArrangement::MouseDown(where);
 }
 
 
 void
-WallpaperPreview::MouseDown(BPoint point)
+ScreenPicture::MouseMoved(BPoint where, uint32 transit,
+	const BMessage* dragMessage)
 {
-	BRect fitted = _ScreenRect();
-	if (!fDragEnabled || !fitted.Contains(point) || fBitmap == NULL)
+	if (!fDragging) {
+		BScreenArrangement::MouseMoved(where, transit, dragMessage);
 		return;
-	uint32 buttons = 0;
-	GetMouse(&point, &buttons);
-	if ((buttons & B_PRIMARY_MOUSE_BUTTON) == 0)
-		return;
-	float screenWidth = 1024;
-	float screenHeight = 768;
-	_ScreenSize(screenWidth, screenHeight);
-	fXRatio = fitted.Width() / screenWidth;
-	fYRatio = fitted.Height() / screenHeight;
-	if (fXRatio == 0)
-		fXRatio = 1;
-	if (fYRatio == 0)
-		fYRatio = 1;
-	fDragging = true;
-	fDragStart = point;
-	fDragX = fX;
-	fDragY = fY;
-	SetMouseEventMask(B_POINTER_EVENTS,
-		B_LOCK_WINDOW_FOCUS | B_NO_POINTER_HISTORY);
-	BCursor cursor(B_CURSOR_ID_GRABBING);
-	SetViewCursor(&cursor);
-}
-
-
-void
-WallpaperPreview::MouseUp(BPoint point)
-{
-	(void)point;
-	if (!fDragging)
-		return;
-	fDragging = false;
-	BCursor cursor(B_CURSOR_ID_GRAB);
-	SetViewCursor(&cursor);
-}
-
-
-void
-WallpaperPreview::MouseMoved(BPoint point, uint32 transit,
-	const BMessage* message)
-{
-	(void)transit;
-	(void)message;
-	if (!fDragging || fOwner == NULL)
-		return;
-	float x = fDragX + (point.x - fDragStart.x) / fXRatio;
-	float y = fDragY + (point.y - fDragStart.y) / fYRatio;
-	fX = x;
-	fY = y;
-	Invalidate();
+	}
 	BMessage update(kMsgPreview);
-	update.AddInt32("x", (int32)x);
-	update.AddInt32("y", (int32)y);
+	update.AddInt32("x", fStartX + (int32)roundf((where.x - fStart.x) * fScale));
+	update.AddInt32("y", fStartY + (int32)roundf((where.y - fStart.y) * fScale));
 	BMessenger(fOwner).SendMessage(&update);
 }
 
 
+void
+ScreenPicture::MouseUp(BPoint where)
+{
+	if (fDragging) {
+		fDragging = false;
+		BCursor cursor(B_CURSOR_ID_SYSTEM_DEFAULT);
+		SetViewCursor(&cursor);
+		BMessenger(fOwner).SendMessage(kMsgPreviewDone);
+	}
+	BScreenArrangement::MouseUp(where);
+}
+
+
+// #pragma mark - PictureStrip
+
+
+PictureStrip::PictureStrip(WallpaperView* owner)
+	:
+	BCardStrip("pictures", new BMessage(kMsgCard)),
+	fOwner(owner)
+{
+}
+
+
+void
+PictureStrip::MouseDown(BPoint where)
+{
+	uint32 buttons = 0;
+	if (Window() != NULL && Window()->CurrentMessage() != NULL)
+		Window()->CurrentMessage()->FindInt32("buttons", (int32*)&buttons);
+	if ((buttons & B_SECONDARY_MOUSE_BUTTON) != 0) {
+		int32 index = IndexAt(where);
+		if (index >= 0 && fOwner != NULL)
+			fOwner->ShowCardMenu(index, ConvertToScreen(where));
+		return;
+	}
+	BCardStrip::MouseDown(where);
+}
+
+
+// #pragma mark - ColorSwatch
+
+
+ColorSwatch::ColorSwatch(BMessage* message)
+	:
+	BPrivate::BColorPreview("swatch", NULL, message),
+	fDown(0)
+{
+}
+
+
+void
+ColorSwatch::MouseDown(BPoint where)
+{
+	fDown = system_time();
+	BPrivate::BColorPreview::MouseDown(where);
+}
+
+
+void
+ColorSwatch::MouseUp(BPoint where)
+{
+	BPrivate::BColorPreview::MouseUp(where);
+	// A short click opens the dots; a longer press drags the colour
+	// (BColorPreview starts that after 0.3 s).
+	if (fDown != 0 && system_time() - fDown < 300000
+		&& Bounds().Contains(where) && IsEnabled()) {
+		BMessage open(kMsgSwatch);
+		open.AddPoint("where", ConvertToScreen(Bounds().LeftBottom()));
+		Messenger().SendMessage(&open);
+	}
+	fDown = 0;
+}
+
+
+// #pragma mark - WallpaperView
+
+
 WallpaperView::WallpaperView(WallpaperModule* module)
 	:
-	BGroupView(B_HORIZONTAL, B_USE_DEFAULT_SPACING),
+	BGroupView("wallpaper", B_VERTICAL, B_USE_DEFAULT_SPACING),
+		// the name lets a test script reach the page with hey
 	fModule(module),
-	fPreview(NULL),
-	fWorkspaceMenu(NULL),
-	fImageMenu(NULL),
-	fPlacementMenu(NULL),
-	fX(NULL),
-	fY(NULL),
-	fOutline(NULL),
-	fPicker(NULL),
 	fImagePanel(NULL),
 	fFolderPanel(NULL),
+	fCustomWindow(NULL),
+	fDotsWindow(NULL),
+	fPicker(NULL),
 	fAdjusting(false)
 {
-	fPreview = new WallpaperPreview(this);
+	fScreens = new ScreenPicture(this);
+	fScreens->SetExplicitMinSize(BSize(B_SIZE_UNSET, 150));
+	fScreens->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, 170));
 
-	fX = new BTextControl("x", B_TRANSLATE("X:"), "", new BMessage(kMsgOffset));
-	fY = new BTextControl("y", B_TRANSLATE("Y:"), "", new BMessage(kMsgOffset));
-	fX->TextView()->SetAlignment(B_ALIGN_RIGHT);
-	fY->TextView()->SetAlignment(B_ALIGN_RIGHT);
-	fX->TextView()->SetMaxBytes(5);
-	fY->TextView()->SetMaxBytes(5);
-	for (int32 i = 0; i < 256; i++) {
-		if ((i < '0' || i > '9') && i != '-') {
-			fX->TextView()->DisallowChar(i);
-			fY->TextView()->DisallowChar(i);
-		}
-	}
-	fX->SetExplicitMaxSize(BSize(90, B_SIZE_UNSET));
-	fY->SetExplicitMaxSize(BSize(90, B_SIZE_UNSET));
-
-	BBox* previewBox = new BBox("preview");
-	previewBox->SetLabel(r5_settings_box_title(B_TRANSLATE("Preview")));
-	BGroupView* previewInner = new BGroupView(B_VERTICAL, 0);
-	previewInner->SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH,
-		B_ALIGN_USE_FULL_HEIGHT));
-	BLayoutBuilder::Group<>(previewInner)
-		.SetInsets(B_USE_DEFAULT_SPACING)
-		.Add(fPreview, 1)
-		.AddStrut(B_USE_SMALL_SPACING)
-		.AddGroup(B_HORIZONTAL)
-			.AddGlue()
-			.Add(fX)
-			.Add(fY)
-			.AddGlue()
-			.End();
-	previewBox->AddChild(previewInner);
+	fHint = new BStringView("hint", "");
+	fHint->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 
 	fWorkspaceMenu = new BPopUpMenu("workspace");
-	BMessage* all = new BMessage(kMsgScope);
-	all->AddInt32("scope", kScopeAll);
-	fWorkspaceMenu->AddItem(new BMenuItem(B_TRANSLATE("All workspaces"),
-		all));
 	BMessage* current = new BMessage(kMsgScope);
 	current->AddInt32("scope", kScopeCurrent);
 	BMenuItem* currentItem = new BMenuItem(
 		B_TRANSLATE("Current workspace"), current);
 	fWorkspaceMenu->AddItem(currentItem);
+	BMessage* all = new BMessage(kMsgScope);
+	all->AddInt32("scope", kScopeAll);
+	fWorkspaceMenu->AddItem(new BMenuItem(B_TRANSLATE("All workspaces"),
+		all));
 	currentItem->SetMarked(true);
 	fWorkspaceMenu->AddSeparatorItem();
 	BMessage* fallback = new BMessage(kMsgScope);
@@ -886,92 +1079,86 @@ WallpaperView::WallpaperView(WallpaperModule* module)
 	fWorkspaceMenu->AddItem(new BMenuItem(
 		B_TRANSLATE("Other folder" B_UTF8_ELLIPSIS),
 		new BMessage(kMsgOtherFolder)));
-
 	BMenuField* workspaceField = new BMenuField("workspace", NULL,
 		fWorkspaceMenu);
-	BBox* controlsBox = new BBox("background");
-	controlsBox->SetLabel(workspaceField);
+	workspaceField->SetExplicitMaxSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
 
-	fImageMenu = new BPopUpMenu("image");
-	BMenuField* imageField = new BMenuField("image", B_TRANSLATE("Image:"),
-		fImageMenu);
-	imageField->SetAlignment(B_ALIGN_RIGHT);
+	fCards = new PictureStrip(this);
 
-	fPlacementMenu = new BPopUpMenu("placement");
-	struct item { const char* label; int32 mode; };
+	fFitMenu = new BPopUpMenu("fit");
+	struct item { const char* label; int32 fit; };
 	const item items[] = {
-		{ B_TRANSLATE_MARK("Manual"), kModePosition },
-		{ B_TRANSLATE_MARK("Center"), kModeCenter },
-		{ B_TRANSLATE_MARK("Scale to fit"), kModeScale },
-		{ B_TRANSLATE_MARK("Tile"), kModeTile }
+		{ B_TRANSLATE_MARK("Fill"), R5_WALLPAPER_FILL },
+		{ B_TRANSLATE_MARK("Fit"), R5_WALLPAPER_FIT },
+		{ B_TRANSLATE_MARK("Stretch"), R5_WALLPAPER_STRETCH },
+		{ B_TRANSLATE_MARK("Tile"), R5_WALLPAPER_TILE },
+		{ B_TRANSLATE_MARK("Center"), R5_WALLPAPER_CENTER },
+		{ B_TRANSLATE_MARK("Span"), R5_WALLPAPER_SPAN },
+		{ B_TRANSLATE_MARK("Manual"), R5_WALLPAPER_MANUAL }
 	};
 	for (uint32 i = 0; i < sizeof(items) / sizeof(items[0]); i++) {
-		BMessage* message = new BMessage(kMsgPlacement);
-		message->AddInt32("mode", items[i].mode);
-		fPlacementMenu->AddItem(new BMenuItem(
+		BMessage* message = new BMessage(kMsgFit);
+		message->AddInt32("fit", items[i].fit);
+		fFitMenu->AddItem(new BMenuItem(
 			B_TRANSLATE_NOCOLLECT(items[i].label), message));
 	}
-	BMenuField* placementField = new BMenuField("placement",
-		B_TRANSLATE("Placement:"),
-		fPlacementMenu);
-	placementField->SetAlignment(B_ALIGN_RIGHT);
+	fFitField = new BMenuField("fit", B_TRANSLATE("Fit:"), fFitMenu);
 
+	fSwatch = new ColorSwatch(new BMessage(kMsgDots));
+	float swatch = roundf(be_plain_font->Size() * 1.6f);
+	fSwatch->SetExplicitSize(BSize(swatch * 1.6f, swatch));
+
+	fManualHint = new BStringView("manual hint",
+		B_TRANSLATE("Drag the picture on a screen to place it."));
+
+	fBrowse = new BButton("browse", B_TRANSLATE("Browse" B_UTF8_ELLIPSIS),
+		new BMessage(kMsgBrowse));
+
+	fDots = new BColorDots("dots", new BMessage(kMsgDots));
+	fDots->SetColors(kSolidColors,
+		(int32)(sizeof(kSolidColors) / sizeof(kSolidColors[0])));
+	fCustom = new BButton("custom", B_TRANSLATE("Custom color" B_UTF8_ELLIPSIS),
+		new BMessage(kMsgCustom));
+
+	fSame = new BCheckBox(B_TRANSLATE("Same picture on every screen"),
+		new BMessage(kMsgSame));
 	fOutline = new BCheckBox(B_TRANSLATE("Icon label outline"),
 		new BMessage(kMsgOutline));
-	fPicker = new BColorControl(BPoint(0, 0), B_CELLS_32x8, 8.0f, "color",
-		new BMessage(kMsgColor));
 
-	if (imageField->MenuBar() != NULL) {
-		imageField->MenuBar()->SetExplicitMaxSize(
-			BSize(280, B_SIZE_UNSET));
-	}
-	if (placementField->MenuBar() != NULL) {
-		placementField->MenuBar()->SetExplicitMaxSize(
-			BSize(280, B_SIZE_UNSET));
-	}
-	// A layout on the box itself draws under the label. One child is
-	// placed in the area below that label.
-	BGroupView* rightInner = new BGroupView(B_VERTICAL);
-	rightInner->SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH,
-		B_ALIGN_USE_FULL_HEIGHT));
-	BLayoutBuilder::Group<>(rightInner)
-		.SetInsets(B_USE_DEFAULT_SPACING, B_USE_DEFAULT_SPACING,
-			B_USE_DEFAULT_SPACING, B_USE_DEFAULT_SPACING)
-		.AddGrid(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
-			.Add(imageField->CreateLabelLayoutItem(), 0, 0)
-			.AddGroup(B_HORIZONTAL, 0, 1, 0)
-				.Add(imageField->CreateMenuBarLayoutItem(), 0.0f)
-				.AddGlue()
-				.End()
-			.Add(placementField->CreateLabelLayoutItem(), 0, 1)
-			.AddGroup(B_HORIZONTAL, 0, 1, 1)
-				.Add(placementField->CreateMenuBarLayoutItem(), 0.0f)
-				.AddGlue()
-				.End()
-			.Add(fOutline, 1, 2)
-			.End()
+	fPictureRow = new BGroupView(B_HORIZONTAL, B_USE_DEFAULT_SPACING);
+	BLayoutBuilder::Group<>(fPictureRow)
+		.Add(fFitField->CreateLabelLayoutItem())
+		.Add(fFitField->CreateMenuBarLayoutItem())
+		.Add(fSwatch)
+		.Add(fManualHint)
 		.AddGlue()
-		.Add(fPicker);
-	controlsBox->AddChild(rightInner);
-	previewBox->SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH,
-		B_ALIGN_USE_FULL_HEIGHT));
-	controlsBox->SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH,
-		B_ALIGN_USE_FULL_HEIGHT));
+		.Add(fBrowse);
 
-	// The workspace menu is the controls label, so that border starts
-	// lower than the Preview label. The strut keeps the two borders level.
-	float align = floorf(controlsBox->TopBorderOffset()
-		- previewBox->TopBorderOffset()) - 1;
-	if (align < 0)
-		align = 0;
+	fColorRow = new BGroupView(B_HORIZONTAL, B_USE_DEFAULT_SPACING);
+	BLayoutBuilder::Group<>(fColorRow)
+		.Add(fDots)
+		.Add(fCustom)
+		.AddGlue();
 
 	BLayoutBuilder::Group<>(this)
 		.SetInsets(0, 0, 0, 0)
-		.Add(controlsBox, 1)
-		.AddGroup(B_VERTICAL, 0, 1)
-			.AddStrut(align)
-			.Add(previewBox, 1)
-			.End();
+		.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING)
+			.Add(fScreens, 1)
+			.AddGroup(B_HORIZONTAL)
+				.Add(fHint)
+				.AddGlue()
+				.Add(workspaceField)
+				.End()
+			.End()
+		.Add(fCards)
+		.Add(fPictureRow)
+		.Add(fColorRow)
+		.AddGroup(B_HORIZONTAL, B_USE_BIG_SPACING)
+			.Add(fSame)
+			.Add(fOutline)
+			.AddGlue()
+			.End()
+		.AddGlue(0);
 
 	_LoadRecent();
 	Apply();
@@ -991,12 +1178,15 @@ void
 WallpaperView::_Targets()
 {
 	fWorkspaceMenu->SetTargetForItems(this);
-	fImageMenu->SetTargetForItems(this);
-	fPlacementMenu->SetTargetForItems(this);
-	fX->SetTarget(this);
-	fY->SetTarget(this);
+	fFitMenu->SetTargetForItems(this);
+	fScreens->SetTarget(this);
+	fCards->SetTarget(this);
+	fSwatch->SetTarget(this);
+	fBrowse->SetTarget(this);
+	fDots->SetTarget(this);
+	fCustom->SetTarget(this);
+	fSame->SetTarget(this);
 	fOutline->SetTarget(this);
-	fPicker->SetTarget(this);
 }
 
 
@@ -1019,6 +1209,29 @@ WallpaperView::AttachedToWindow()
 		fFolderPanel->SetButtonLabel(B_DEFAULT_BUTTON, B_TRANSLATE("Select"));
 	}
 	_Targets();
+	// The quiet text colour of the page captions (the screen picture's).
+	rgb_color quiet = mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+		ui_color(B_PANEL_TEXT_COLOR), 140);
+	fHint->SetHighColor(quiet);
+	fManualHint->SetHighColor(quiet);
+	if (fModule != NULL)
+		fModule->ReloadScreens();
+	Apply();
+	_LoadThumbnails();
+}
+
+
+void
+WallpaperView::DetachedFromWindow()
+{
+	if (fCustomWindow != NULL && fCustomWindow->Lock())
+		fCustomWindow->Quit();
+	if (fDotsWindow != NULL && fDotsWindow->Lock())
+		fDotsWindow->Quit();
+	fCustomWindow = NULL;
+	fDotsWindow = NULL;
+	fPicker = NULL;
+	BGroupView::DetachedFromWindow();
 }
 
 
@@ -1093,89 +1306,135 @@ WallpaperView::_AddRecent(const char* path)
 }
 
 
-static const char*
-item_path(BMenuItem* item)
+BBitmap*
+WallpaperView::_SolidCard(rgb_color color) const
 {
-	if (item == NULL || item->Message() == NULL)
-		return NULL;
-	const char* path = NULL;
-	if (item->Message()->FindString("path", &path) != B_OK)
-		return NULL;
-	return path != NULL ? path : "";
+	BSize size = fCards->PictureSize();
+	return render_bitmap(size.width, size.height, NULL, BRect(), BRect(), 0,
+		B_ORIGIN, color);
 }
 
 
-static BMenuItem*
-find_image_item(BMenu* menu, const char* path)
-{
-	if (path == NULL)
-		path = "";
-	for (int32 i = 0; i < menu->CountItems(); i++) {
-		const char* existing = item_path(menu->ItemAt(i));
-		if (existing != NULL && strcmp(existing, path) == 0)
-			return menu->ItemAt(i);
-	}
-	return NULL;
-}
-
-
+/*!	The cards: Solid color first (Default for a folder), then the
+	pictures, sorted by name. A picture's thumbnail comes from the module's
+	cache or from the loader thread.
+*/
 void
-WallpaperView::_FillImageMenu()
+WallpaperView::_BuildCards()
 {
-	// The menu message is delivered while the popup is still tracking.
-	// Removing items there frees the item the menu is using, and the
-	// window stops taking clicks. Items stay; the mark moves.
-	const char* noneLabel = B_TRANSLATE("None");
-	if (fModule != NULL && !fModule->IsDesktop())
-		noneLabel = B_TRANSLATE("Default");
-	const char* selected = fModule != NULL ? fModule->Path() : "";
-	if (selected == NULL)
-		selected = "";
-
-	if (fImageMenu->CountItems() == 0) {
-		BMessage* none = new BMessage(kMsgImage);
-		none->AddString("path", "");
-		fImageMenu->AddItem(new BMenuItem(noneLabel, none));
-		fImageMenu->AddSeparatorItem();
-		fImageMenu->AddSeparatorItem();
-		fImageMenu->AddItem(new BMenuItem(B_TRANSLATE("Other" B_UTF8_ELLIPSIS),
-			new BMessage(kMsgOtherImage)));
-	} else if (fImageMenu->ItemAt(0) != NULL)
-		fImageMenu->ItemAt(0)->SetLabel(noneLabel);
-
 	std::vector<BString> pictures;
 	if (fModule != NULL) {
 		for (int32 i = 0; i < fModule->PictureCount(); i++)
 			pictures.push_back(fModule->PictureAt(i));
 	}
 	std::sort(pictures.begin(), pictures.end(), leaf_less);
-	for (int32 i = 0; i < (int32)pictures.size(); i++) {
-		if (find_image_item(fImageMenu, pictures[i].String()) != NULL)
-			continue;
-		BMessage* message = new BMessage(kMsgImage);
-		message->AddString("path", pictures[i].String());
-		BPath path(pictures[i].String());
-		const char* leaf = path.InitCheck() == B_OK
-			? path.Leaf() : pictures[i].String();
-		BMenuItem* item = new BMenuItem(leaf, message);
-		int32 insertAt = 2;
-		for (; insertAt < fImageMenu->CountItems(); insertAt++) {
-			const char* existing = item_path(fImageMenu->ItemAt(insertAt));
-			if (existing == NULL || existing[0] == '\0')
-				break;
-			if (leaf_less(pictures[i], BString(existing)))
-				break;
+
+	bool rebuild = fCardPaths.size() != pictures.size() + 1;
+	for (uint32 i = 0; !rebuild && i < pictures.size(); i++)
+		rebuild = fCardPaths[i + 1] != pictures[i];
+
+	bool desktop = fModule == NULL || fModule->IsDesktop();
+	rgb_color color = fModule != NULL ? fModule->Color()
+		: make_color(51, 102, 152);
+	if (rebuild) {
+		fCards->MakeEmpty();
+		fCardPaths.clear();
+		BBitmap* solid = _SolidCard(color);
+		fCards->AddItem(new BCardStripItem(desktop
+			? B_TRANSLATE("Solid color") : B_TRANSLATE("Default"), "", solid));
+		delete solid;
+		fCardPaths.push_back("");
+		for (uint32 i = 0; i < pictures.size(); i++) {
+			BPath path(pictures[i].String());
+			const char* leaf = path.InitCheck() == B_OK
+				? path.Leaf() : pictures[i].String();
+			BBitmap* thumbnail = fModule != NULL
+				? fModule->Thumbnail(pictures[i].String()) : NULL;
+			fCards->AddItem(new BCardStripItem(leaf,
+				system_picture(pictures[i])
+					? B_TRANSLATE("System") : B_TRANSLATE("Yours"),
+				thumbnail));
+			fCardPaths.push_back(pictures[i]);
 		}
-		fImageMenu->AddItem(item, insertAt);
-		if (Window() != NULL)
-			item->SetTarget(this);
+	} else if (fCards->ItemAt(0) != NULL) {
+		BBitmap* solid = _SolidCard(color);
+		fCards->ItemAt(0)->SetPicture(solid);
+		fCards->ItemAt(0)->SetTitle(desktop
+			? B_TRANSLATE("Solid color") : B_TRANSLATE("Default"));
+		delete solid;
 	}
 
-	BMenuItem* chosen = find_image_item(fImageMenu, selected);
-	if (chosen == NULL)
-		chosen = fImageMenu->ItemAt(0);
-	if (chosen != NULL)
-		chosen->SetMarked(true);
+	const char* selected = fModule != NULL ? fModule->Path() : "";
+	int32 index = 0;
+	for (uint32 i = 1; i < fCardPaths.size(); i++) {
+		if (fCardPaths[i] == selected)
+			index = (int32)i;
+	}
+	fCards->Select(index);
+}
+
+
+struct ThumbnailJob {
+	BMessenger					target;
+	std::vector<BString>		paths;
+	float						width;
+	float						height;
+};
+
+
+static int32
+thumbnail_thread(void* data)
+{
+	ThumbnailJob* job = static_cast<ThumbnailJob*>(data);
+	for (uint32 i = 0; i < job->paths.size() && job->target.IsValid(); i++) {
+		BBitmap* picture = BTranslationUtils::GetBitmap(
+			job->paths[i].String());
+		if (picture == NULL)
+			continue;
+		BRect area(0, 0, job->width - 1, job->height - 1);
+		BBitmap* thumbnail = render_bitmap(job->width, job->height, picture,
+			area, area, R5_WALLPAPER_FILL, B_ORIGIN, make_color(0, 0, 0));
+		delete picture;
+		if (thumbnail == NULL)
+			continue;
+		BMessage message(kMsgThumbnail);
+		BMessage archive;
+		if (thumbnail->Archive(&archive) == B_OK) {
+			message.AddString("path", job->paths[i]);
+			message.AddMessage("bitmap", &archive);
+			job->target.SendMessage(&message);
+		}
+		delete thumbnail;
+	}
+	delete job;
+	return 0;
+}
+
+
+void
+WallpaperView::_LoadThumbnails()
+{
+	if (fModule == NULL)
+		return;
+	ThumbnailJob* job = new(std::nothrow) ThumbnailJob;
+	if (job == NULL)
+		return;
+	job->target = BMessenger(this);
+	BSize size = fCards->PictureSize();
+	job->width = std::max(8.0f, size.width);
+	job->height = std::max(8.0f, size.height);
+	for (int32 i = 0; i < fModule->PictureCount(); i++) {
+		if (fModule->Thumbnail(fModule->PictureAt(i)) == NULL)
+			job->paths.push_back(fModule->PictureAt(i));
+	}
+	if (job->paths.empty()) {
+		delete job;
+		return;
+	}
+	thread_id thread = spawn_thread(thumbnail_thread, "wallpaper thumbnails",
+		B_LOW_PRIORITY, job);
+	if (thread < 0 || resume_thread(thread) != B_OK)
+		delete job;
 }
 
 
@@ -1207,101 +1466,311 @@ WallpaperView::_MarkScope()
 
 
 void
-WallpaperView::_MarkPlacement()
+WallpaperView::_MarkFit()
 {
-	int32 mode = fModule != NULL ? fModule->Mode() : kModePosition;
+	int32 fit = fModule != NULL ? fModule->Fit() : R5_WALLPAPER_FILL;
 	bool desktop = fModule != NULL && fModule->IsDesktop();
-	BMenu* menu = fPlacementMenu;
-	for (int32 i = 0; i < menu->CountItems(); i++) {
-		BMenuItem* item = menu->ItemAt(i);
-		BMessage* message = item->Message();
-		int32 itemMode = kModePosition;
-		if (message != NULL)
-			message->FindInt32("mode", &itemMode);
-		item->SetMarked(itemMode == mode);
-		if (itemMode == kModeCenter || itemMode == kModeScale)
-			item->SetEnabled(desktop);
+	bool several = fModule != NULL && fModule->CountScreens() > 1;
+	for (int32 i = 0; i < fFitMenu->CountItems(); i++) {
+		BMenuItem* item = fFitMenu->ItemAt(i);
+		int32 itemFit = R5_WALLPAPER_MANUAL;
+		if (item->Message() != NULL)
+			item->Message()->FindInt32("fit", &itemFit);
+		item->SetMarked(itemFit == fit);
+		// A folder window has Haiku's Manual and Tile only; Span needs
+		// more than one screen.
+		bool enabled = desktop || itemFit == R5_WALLPAPER_MANUAL
+			|| itemFit == R5_WALLPAPER_TILE;
+		if (itemFit == R5_WALLPAPER_SPAN)
+			enabled = desktop && several;
+		item->SetEnabled(enabled);
 	}
 }
 
 
+/*!	The screen picture: the screens on one line, in the order they stand
+	on the desk (left to right), each at its own size, numbered as on the
+	Display page; each shows its picture as it is on the screen.
+*/
 void
-WallpaperView::_Refresh(status_t error, int32 leaveMenu)
+WallpaperView::_UpdateScreens()
+{
+	if (fModule == NULL)
+		return;
+	bool desktop = fModule->IsDesktop();
+	int32 count = desktop ? fModule->CountScreens() : 1;
+	if (count <= 0)
+		count = 1;
+
+	std::vector<int32> order;
+	for (int32 i = 0; i < count; i++)
+		order.push_back(i);
+	if (desktop && fModule->CountScreens() > 0) {
+		std::sort(order.begin(), order.end(), [this](int32 a, int32 b) {
+			return fModule->ScreenAt(a).frame.left
+				< fModule->ScreenAt(b).frame.left;
+		});
+	}
+
+	BRect all;
+	float tallest = 0;
+	for (int32 i = 0; i < count; i++) {
+		BRect frame = desktop && fModule->CountScreens() > 0
+			? fModule->ScreenAt(i).frame : page_screen_frame(Window());
+		tallest = std::max(tallest, frame.Height());
+		all = i == 0 ? frame : (all | frame);
+	}
+
+	screen_tile tiles[kMaxScreens];
+	float x = 0;
+	float gap = 0;
+	for (int32 n = 0; n < count && n < kMaxScreens; n++) {
+		int32 i = order[n];
+		BRect frame = desktop && fModule->CountScreens() > 0
+			? fModule->ScreenAt(i).frame : page_screen_frame(Window());
+		if (gap == 0)
+			gap = std::max(1.0f, frame.Width() * 0.04f);
+		screen_tile& tile = tiles[n];
+		tile.id = desktop && fModule->CountScreens() > 0
+			? fModule->ScreenAt(i).id : 0;
+		float top = (tallest - frame.Height()) / 2;
+		tile.frame.Set(x, top, x + frame.Width(), top + frame.Height());
+		x += frame.Width() + gap;
+		tile.name = "";
+		tile.main = desktop ? (fModule->CountScreens() > 0
+			? fModule->ScreenAt(i).main : true) : false;
+		tile.enabled = true;
+	}
+	fScreens->SetScreens(tiles, std::min(count, kMaxScreens));
+
+	int32 target = fModule->Target();
+	if (desktop && target >= 0 && target < fModule->CountScreens())
+		fScreens->SetSelected(fModule->ScreenAt(target).id);
+	else
+		fScreens->SetSelected(-1);
+
+	rgb_color color = fModule->Color();
+	for (int32 n = 0; n < count && n < kMaxScreens; n++) {
+		int32 i = order[n];
+		BString path;
+		int32 fit = R5_WALLPAPER_FILL;
+		BPoint offset;
+		BRect frame;
+		if (desktop && fModule->CountScreens() > 0) {
+			fModule->ScreenWillShow(i, path, fit, offset);
+			frame = fModule->ScreenAt(i).frame;
+		} else {
+			path = fModule->Path();
+			fit = fModule->Fit();
+			offset = BPoint(fModule->OffsetX(), fModule->OffsetY());
+			frame = page_screen_frame(Window());
+		}
+		BRect area = fit == R5_WALLPAPER_SPAN ? all : frame;
+		BBitmap* picture = path.Length() > 0
+			? fModule->Picture(path.String()) : NULL;
+		float width = 240;
+		float height = width * (frame.Height() + 1) / (frame.Width() + 1);
+		BBitmap* shown = render_bitmap(width, height, picture, frame, area,
+			fit, offset, color);
+		fScreens->SetScreenBitmap(tiles[n].id, shown);
+		fScreens->SetRealSize(tiles[n].id, frame.Width() + 1);
+		delete shown;
+	}
+	fScreens->SetManual(fModule->Fit() == R5_WALLPAPER_MANUAL
+		&& fModule->Path()[0] != '\0', fModule->OffsetX(),
+		fModule->OffsetY());
+}
+
+
+void
+WallpaperView::_Refresh(status_t error)
 {
 	BMessage refresh(kMsgRefresh);
 	if (error != B_OK)
 		refresh.AddInt32("error", error);
-	refresh.AddInt32("leave", leaveMenu);
-	if (Window() == NULL) {
-		_Apply(leaveMenu);
-		return;
-	}
-	Window()->PostMessage(&refresh, this);
+	if (Window() != NULL)
+		Window()->PostMessage(&refresh, this);
 }
 
 
 void
 WallpaperView::Apply()
 {
-	_Apply(0);
+	if (fModule == NULL)
+		return;
+	fAdjusting = true;
+	_MarkScope();
+	_MarkFit();
+	_BuildCards();
+	_UpdateScreens();
+
+	bool desktop = fModule->IsDesktop();
+	bool several = desktop && fModule->CountScreens() > 1;
+	bool solid = fModule->Path()[0] == '\0';
+	int32 fit = fModule->Fit();
+	bool span = fit == R5_WALLPAPER_SPAN;
+
+	if (!several)
+		fHint->SetText("");
+	else if (span)
+		fHint->SetText(B_TRANSLATE("One picture across all screens."));
+	else if (fModule->Target() < 0)
+		fHint->SetText(B_TRANSLATE("Select a screen to set its wallpaper."));
+	else {
+		BString text(B_TRANSLATE("Screen %number% has its own picture."));
+		BString number;
+		// The number the screen picture shows: its place in id order.
+		int32 place = 1;
+		int32 id = fModule->ScreenAt(fModule->Target()).id;
+		for (int32 i = 0; i < fModule->CountScreens(); i++) {
+			if (fModule->ScreenAt(i).id < id)
+				place++;
+		}
+		number << place;
+		text.ReplaceFirst("%number%", number);
+		fHint->SetText(text);
+	}
+
+	// With a picture: Fit and Browse…; with Solid color: the dots.
+	if (solid && desktop) {
+		if (!fPictureRow->IsHidden())
+			fPictureRow->Hide();
+		if (fColorRow->IsHidden())
+			fColorRow->Show();
+	} else {
+		if (fPictureRow->IsHidden())
+			fPictureRow->Show();
+		if (!fColorRow->IsHidden())
+			fColorRow->Hide();
+	}
+	fFitField->SetEnabled(!solid);
+	bool bars = desktop && (fit == R5_WALLPAPER_FIT
+		|| fit == R5_WALLPAPER_CENTER);
+	if (bars && fSwatch->IsHidden())
+		fSwatch->Show();
+	else if (!bars && !fSwatch->IsHidden())
+		fSwatch->Hide();
+	bool manual = !solid && fit == R5_WALLPAPER_MANUAL;
+	if (manual && fManualHint->IsHidden())
+		fManualHint->Show();
+	else if (!manual && !fManualHint->IsHidden())
+		fManualHint->Hide();
+
+	rgb_color color = fModule->Color();
+	fSwatch->SetColor(color);
+	fDots->SelectColor(color);
+	fDots->SetEnabled(desktop);
+	fCustom->SetEnabled(desktop);
+
+	fSame->SetValue(fModule->Target() < 0 ? B_CONTROL_ON : B_CONTROL_OFF);
+	fSame->SetEnabled(several && !span);
+	if (!several && !fSame->IsHidden())
+		fSame->Hide();
+	else if (several && fSame->IsHidden())
+		fSame->Show();
+	fOutline->SetValue(fModule->Outline() ? B_CONTROL_ON : B_CONTROL_OFF);
+
+	if (fPicker != NULL && fCustomWindow != NULL && fCustomWindow->Lock()) {
+		fPicker->SetValue(color);
+		fCustomWindow->Unlock();
+	}
+	fAdjusting = false;
 }
 
 
 void
-WallpaperView::_Apply(int32 leaveMenu)
+WallpaperView::ShowCardMenu(int32 index, BPoint where)
 {
-	fAdjusting = true;
-	if (leaveMenu != kLeaveImage)
-		_FillImageMenu();
-	if (leaveMenu != kLeaveWorkspace)
-		_MarkScope();
-	if (leaveMenu != kLeavePlacement)
-		_MarkPlacement();
-
-	const char* path = fModule != NULL ? fModule->Path() : "";
-	int32 mode = fModule != NULL ? fModule->Mode() : kModePosition;
-	bool hasPicture = path != NULL && path[0] != '\0';
-	bool manual = hasPicture && mode == kModePosition;
-	if (leaveMenu != kLeavePlacement)
-		fPlacementMenu->SetEnabled(hasPicture);
-	fX->SetEnabled(manual);
-	fY->SetEnabled(manual);
-	char buffer[32];
-	if (manual) {
-		snprintf(buffer, sizeof(buffer), "%" B_PRId32,
-			fModule != NULL ? fModule->OffsetX() : 0);
-		fX->SetText(buffer);
-		snprintf(buffer, sizeof(buffer), "%" B_PRId32,
-			fModule != NULL ? fModule->OffsetY() : 0);
-		fY->SetText(buffer);
-	} else {
-		fX->SetText("");
-		fY->SetText("");
+	if (fModule == NULL || !fModule->IsDesktop() || index < 0
+		|| index >= (int32)fCardPaths.size())
+		return;
+	BPopUpMenu* menu = new BPopUpMenu("set for", false, false);
+	BMessage* all = new BMessage(kMsgSetFor);
+	all->AddInt32("card", index);
+	all->AddInt32("target", -1);
+	menu->AddItem(new BMenuItem(B_TRANSLATE("Set for all screens"), all));
+	if (fModule->CountScreens() > 1) {
+		// In the numbers of the screen picture (id order).
+		std::vector<int32> byId;
+		for (int32 i = 0; i < fModule->CountScreens(); i++)
+			byId.push_back(i);
+		std::sort(byId.begin(), byId.end(), [this](int32 a, int32 b) {
+			return fModule->ScreenAt(a).id < fModule->ScreenAt(b).id;
+		});
+		for (uint32 n = 0; n < byId.size(); n++) {
+			BMessage* one = new BMessage(kMsgSetFor);
+			one->AddInt32("card", index);
+			one->AddInt32("target", byId[n]);
+			BString label(B_TRANSLATE("Set for screen %number%"));
+			BString number;
+			number << (int32)(n + 1);
+			label.ReplaceFirst("%number%", number);
+			menu->AddItem(new BMenuItem(label.String(), one));
+		}
 	}
-	fX->TextView()->MakeSelectable(manual);
-	fY->TextView()->MakeSelectable(manual);
-	fX->TextView()->MakeEditable(manual);
-	fY->TextView()->MakeEditable(manual);
+	menu->SetTargetForItems(this);
+	menu->SetAsyncAutoDestruct(true);
+	menu->Go(where, true, false, true);
+}
 
-	bool outline = fModule != NULL && fModule->Outline();
-	fOutline->SetValue(outline ? B_CONTROL_ON : B_CONTROL_OFF);
 
-	rgb_color color = {255, 255, 255, 255};
-	bool desktop = false;
-	if (fModule != NULL) {
-		color = fModule->Color();
-		desktop = fModule->IsDesktop();
+void
+WallpaperView::ShowDotsMenu(BPoint where)
+{
+	// The colour around the picture with Fit and Center: the same dots in a
+	// small window under the colour box.
+	if (fDotsWindow != NULL)
+		return;
+	BWindow* popup = new PageWindow(BRect(where.x, where.y + 4, where.x + 10,
+			where.y + 14), "", B_BORDERED_WINDOW_LOOK, B_NOT_MOVABLE
+			| B_NOT_RESIZABLE | B_AUTO_UPDATE_SIZE_LIMITS | B_CLOSE_ON_ESCAPE
+			| B_ASYNCHRONOUS_CONTROLS, BMessenger(this), true);
+	fDotsWindow = popup;
+	BColorDots* dots = new BColorDots("dots", new BMessage(kMsgDots));
+	dots->SetColors(kSolidColors,
+		(int32)(sizeof(kSolidColors) / sizeof(kSolidColors[0])));
+	if (fModule != NULL)
+		dots->SelectColor(fModule->Color());
+	dots->SetTarget(this);
+	BButton* custom = new BButton("custom",
+		B_TRANSLATE("Custom color" B_UTF8_ELLIPSIS), new BMessage(kMsgCustom));
+	custom->SetTarget(this);
+	BLayoutBuilder::Group<>(popup, B_HORIZONTAL)
+		.SetInsets(B_USE_SMALL_SPACING)
+		.Add(dots)
+		.Add(custom);
+	popup->ResizeToPreferred();
+	popup->Show();
+}
+
+
+void
+WallpaperView::_OpenCustom()
+{
+	if (fCustomWindow != NULL) {
+		if (fCustomWindow->Lock()) {
+			fCustomWindow->Activate();
+			fCustomWindow->Unlock();
+		}
+		return;
 	}
-	fPicker->SetEnabled(desktop);
-	fPicker->SetValue(color);
-
-	fPreview->SetColor(color);
-	fPreview->SetPicture(path);
-	fPreview->SetMode(mode);
-	fPreview->SetOffset(fModule != NULL ? fModule->OffsetX() : 0,
-		fModule != NULL ? fModule->OffsetY() : 0);
-	fPreview->SetDragEnabled(manual);
-	fAdjusting = false;
+	BRect frame(Window() != NULL ? Window()->Frame() : BRect(100, 100, 200,
+		200));
+	fCustomWindow = new PageWindow(BRect(frame.left + 120, frame.top + 160,
+			frame.left + 200, frame.top + 220),
+		B_TRANSLATE("Custom color"), B_FLOATING_WINDOW_LOOK, B_NOT_RESIZABLE
+			| B_NOT_ZOOMABLE | B_AUTO_UPDATE_SIZE_LIMITS
+			| B_ASYNCHRONOUS_CONTROLS | B_CLOSE_ON_ESCAPE, BMessenger(this),
+		false);
+	fPicker = new BColorPicker("picker", new BMessage(kMsgCustomColor));
+	if (fModule != NULL)
+		fPicker->SetValue(fModule->Color());
+	fPicker->SetTarget(this);
+	BLayoutBuilder::Group<>(fCustomWindow, B_VERTICAL)
+		.SetInsets(B_USE_WINDOW_SPACING)
+		.Add(fPicker);
+	fCustomWindow->ResizeToPreferred();
+	fCustomWindow->Show();
 }
 
 
@@ -1320,17 +1789,16 @@ WallpaperView::MessageReceived(BMessage* message)
 			&& size >= (ssize_t)sizeof(rgb_color)) {
 			fModule->AdoptDesktopColor(
 				*static_cast<const rgb_color*>(data));
-			_Refresh();
+			Apply();
 		}
 		return;
 	}
-	if (message->WasDropped() && fPicker->IsEnabled()) {
+	if (message->WasDropped() && fModule != NULL && fModule->IsDesktop()) {
 		const void* data = NULL;
 		ssize_t size = 0;
 		if (message->FindData("RGBColor", B_RGB_COLOR_TYPE, &data, &size)
-			== B_OK && size >= (ssize_t)sizeof(rgb_color) && fModule != NULL) {
-			rgb_color color = *static_cast<const rgb_color*>(data);
-			fModule->SetColor(color);
+			== B_OK && size >= (ssize_t)sizeof(rgb_color)) {
+			fModule->SetColor(*static_cast<const rgb_color*>(data));
 			Apply();
 			return;
 		}
@@ -1345,16 +1813,16 @@ WallpaperView::MessageReceived(BMessage* message)
 			const char* path = NULL;
 			message->FindString("path", &path);
 			status_t status = fModule->SelectScope(scope, path);
-			_Apply(kLeaveWorkspace);
+			Apply();
 			if (status != B_OK)
-				_Refresh(status, kLeaveWorkspace);
+				_Refresh(status);
 			break;
 		}
 		case kMsgOtherFolder:
 			if (fFolderPanel != NULL)
 				fFolderPanel->Show();
 			break;
-		case kMsgOtherImage:
+		case kMsgBrowse:
 			if (fImagePanel != NULL)
 				fImagePanel->Show();
 			break;
@@ -1374,36 +1842,77 @@ WallpaperView::MessageReceived(BMessage* message)
 				status_t status = fModule->SelectScope(kScopeFolder,
 					path.Path());
 				Apply();
-				if (status != B_OK) {
-					BString text(B_TRANSLATE("Could not open that folder.\n"
-						"%error%"));
-					text.ReplaceFirst("%error%", strerror(status));
-					BAlert* alert = new BAlert(B_TRANSLATE("Settings"),
-						text.String(), B_TRANSLATE("OK"), NULL, NULL,
-						B_WIDTH_AS_USUAL, B_WARNING_ALERT);
-					alert->Go(NULL);
-				}
+				if (status != B_OK)
+					_Refresh(status);
 			} else {
 				fModule->AddPicture(path.Path());
 				fModule->SetPicture(path.Path());
 				Apply();
+				_LoadThumbnails();
 			}
 			break;
 		}
-		case kMsgImage:
+		case kMsgCard:
 		{
-			const char* path = NULL;
-			if (message->FindString("path", &path) == B_OK && fModule != NULL)
-				fModule->SetPicture(path);
-			_Apply(kLeaveImage);
+			int32 index = -1;
+			if (message->FindInt32("index", &index) != B_OK || fModule == NULL
+				|| index < 0 || index >= (int32)fCardPaths.size())
+				break;
+			fModule->SetPicture(fCardPaths[index].String());
+			Apply();
 			break;
 		}
-		case kMsgPlacement:
+		case kMsgSetFor:
 		{
-			int32 mode = kModePosition;
-			if (message->FindInt32("mode", &mode) == B_OK && fModule != NULL)
-				fModule->SetMode(mode);
-			_Apply(kLeavePlacement);
+			int32 index = -1;
+			int32 target = -1;
+			if (message->FindInt32("card", &index) != B_OK
+				|| message->FindInt32("target", &target) != B_OK
+				|| fModule == NULL || index < 0
+				|| index >= (int32)fCardPaths.size())
+				break;
+			if (fModule->Fit() == R5_WALLPAPER_SPAN && target >= 0)
+				fModule->SetFit(R5_WALLPAPER_FILL);
+			fModule->SetTarget(target);
+			fModule->SetPicture(fCardPaths[index].String());
+			Apply();
+			break;
+		}
+		case kMsgScreen:
+		{
+			int32 id = -1;
+			if (message->FindInt32("be:screen", &id) != B_OK || fModule == NULL
+				|| !fModule->IsDesktop() || fModule->CountScreens() < 2
+				|| fModule->Fit() == R5_WALLPAPER_SPAN)
+				break;
+			for (int32 i = 0; i < fModule->CountScreens(); i++) {
+				if (fModule->ScreenAt(i).id == id)
+					fModule->SetTarget(i);
+			}
+			Apply();
+			break;
+		}
+		case kMsgSame:
+			if (fModule == NULL)
+				break;
+			if (fSame->Value() == B_CONTROL_ON) {
+				// The picture of the chosen screen goes on every screen.
+				BString path(fModule->Path());
+				fModule->SetTarget(-1);
+				fModule->SetPicture(path.String());
+			} else
+				fModule->SetTarget(0);
+			Apply();
+			break;
+		case kMsgFit:
+		{
+			int32 fit = R5_WALLPAPER_FILL;
+			if (message->FindInt32("fit", &fit) == B_OK && fModule != NULL) {
+				if (fit == R5_WALLPAPER_SPAN)
+					fModule->SetTarget(-1);
+				fModule->SetFit(fit);
+			}
+			Apply();
 			break;
 		}
 		case kMsgRefresh:
@@ -1421,12 +1930,6 @@ WallpaperView::MessageReceived(BMessage* message)
 			}
 			break;
 		}
-		case kMsgOffset:
-			if (fModule != NULL) {
-				fModule->SetOffset(atoi(fX->Text()), atoi(fY->Text()));
-				fPreview->SetOffset(fModule->OffsetX(), fModule->OffsetY());
-			}
-			break;
 		case kMsgPreview:
 		{
 			int32 x = 0;
@@ -1434,26 +1937,98 @@ WallpaperView::MessageReceived(BMessage* message)
 			if (message->FindInt32("x", &x) != B_OK
 				|| message->FindInt32("y", &y) != B_OK || fModule == NULL)
 				break;
-			fAdjusting = true;
-			char buffer[32];
-			snprintf(buffer, sizeof(buffer), "%" B_PRId32, x);
-			fX->SetText(buffer);
-			snprintf(buffer, sizeof(buffer), "%" B_PRId32, y);
-			fY->SetText(buffer);
-			fAdjusting = false;
 			fModule->SetOffset(x, y);
+			_UpdateScreens();
 			break;
 		}
+		case kMsgPreviewDone:
+			Apply();
+			break;
 		case kMsgOutline:
 			if (fModule != NULL)
 				fModule->SetOutline(fOutline->Value() == B_CONTROL_ON);
 			break;
-		case kMsgColor:
-			if (fModule != NULL) {
-				fModule->SetColor(fPicker->ValueAsColor());
-				fPreview->SetColor(fModule->Color());
+		case kMsgDots:
+		{
+			if (fModule == NULL)
+				break;
+			// From a row of dots (on the page or under the colour box):
+			// the index in kSolidColors. From the colour box: a dropped
+			// colour, which it already shows.
+			void* source = NULL;
+			message->FindPointer("source", &source);
+			int32 index = -1;
+			if (source != fSwatch && message->FindInt32("be:value", &index)
+					== B_OK && index >= 0 && index < (int32)(sizeof(kSolidColors)
+						/ sizeof(kSolidColors[0])))
+				fModule->SetColor(kSolidColors[index]);
+			else if (source == fSwatch)
+				fModule->SetColor(fSwatch->Color());
+			if (source != fDots && source != fSwatch && fDotsWindow != NULL)
+				fDotsWindow->PostMessage(B_QUIT_REQUESTED);
+			Apply();
+			break;
+		}
+		case kMsgSwatch:
+		{
+			BPoint where;
+			if (message->FindPoint("where", &where) == B_OK)
+				ShowDotsMenu(where);
+			break;
+		}
+		case kMsgCustom:
+			if (fDotsWindow != NULL)
+				fDotsWindow->PostMessage(B_QUIT_REQUESTED);
+			_OpenCustom();
+			break;
+		case kMsgCustomColor:
+		{
+			int32 value = 0;
+			if (fModule == NULL || message->FindInt32("be:value", &value)
+					!= B_OK)
+				break;
+			rgb_color color = make_color((value >> 24) & 0xff,
+				(value >> 16) & 0xff, (value >> 8) & 0xff);
+			fModule->SetColor(color);
+			fAdjusting = true;
+			_BuildCards();
+			_UpdateScreens();
+			fSwatch->SetColor(color);
+			fDots->SelectColor(color);
+			fAdjusting = false;
+			break;
+		}
+		case kMsgThumbnail:
+		{
+			const char* path = NULL;
+			BMessage archive;
+			if (fModule == NULL || message->FindString("path", &path) != B_OK
+				|| message->FindMessage("bitmap", &archive) != B_OK)
+				break;
+			BBitmap* bitmap = new(std::nothrow) BBitmap(&archive);
+			if (bitmap == NULL || bitmap->InitCheck() != B_OK) {
+				delete bitmap;
+				break;
+			}
+			fModule->SetThumbnail(path, bitmap);
+			for (uint32 i = 1; i < fCardPaths.size(); i++) {
+				if (fCardPaths[i] == path && fCards->ItemAt(i) != NULL)
+					fCards->ItemAt(i)->SetPicture(bitmap);
 			}
 			break;
+		}
+		case kMsgWindowClosed:
+		{
+			void* window = NULL;
+			message->FindPointer("window", &window);
+			if (window == fCustomWindow) {
+				fCustomWindow = NULL;
+				fPicker = NULL;
+			}
+			if (window == fDotsWindow)
+				fDotsWindow = NULL;
+			break;
+		}
 		default:
 			BGroupView::MessageReceived(message);
 			break;
@@ -1461,12 +2036,16 @@ WallpaperView::MessageReceived(BMessage* message)
 }
 
 
+// #pragma mark - WallpaperModule
+
+
 WallpaperModule::WallpaperModule()
 	:
 	fView(NULL),
 	fContext(NULL),
 	fScope(kScopeCurrent),
-	fMode(kModePosition),
+	fTarget(-1),
+	fFit(R5_WALLPAPER_FILL),
 	fOffsetX(0),
 	fOffsetY(0),
 	fOutline(true),
@@ -1476,7 +2055,8 @@ WallpaperModule::WallpaperModule()
 	fModified(false),
 	fHaveOpened(false),
 	fOpenedScope(kScopeCurrent),
-	fOpenedMode(kModePosition),
+	fOpenedTarget(-1),
+	fOpenedFit(R5_WALLPAPER_FILL),
 	fOpenedX(0),
 	fOpenedY(0),
 	fOpenedOutline(true),
@@ -1489,6 +2069,11 @@ WallpaperModule::WallpaperModule()
 
 WallpaperModule::~WallpaperModule()
 {
+	std::map<BString, BBitmap*>::iterator it;
+	for (it = fPictureCache.begin(); it != fPictureCache.end(); it++)
+		delete it->second;
+	for (it = fThumbnails.begin(); it != fThumbnails.end(); it++)
+		delete it->second;
 }
 
 
@@ -1506,6 +2091,7 @@ WallpaperModule::CreateView(SettingsContext* context, BRect frame)
 {
 	(void)frame;
 	fContext = context;
+	ReloadScreens();
 	fView = new WallpaperView(this);
 	return fView;
 }
@@ -1516,6 +2102,125 @@ WallpaperModule::ClearView(WallpaperView* view)
 {
 	if (fView == view)
 		fView = NULL;
+}
+
+
+void
+WallpaperModule::ReloadScreens()
+{
+	r5_wallpaper_screen screens[kMaxScreens];
+	int32 count = BPrivate::r5_wallpaper_screens(screens, kMaxScreens);
+	fScreens.clear();
+	for (int32 i = 0; i < count; i++)
+		fScreens.push_back(screens[i]);
+	if (fTarget >= (int32)fScreens.size())
+		fTarget = -1;
+}
+
+
+void
+WallpaperModule::SetTarget(int32 target)
+{
+	if (target >= (int32)fScreens.size())
+		target = -1;
+	if (fTarget == target)
+		return;
+	fTarget = target;
+	_AdoptRecord();
+}
+
+
+bool
+WallpaperModule::ScreenShows(int32 index, BString& path, int32& fit,
+	BPoint& offset) const
+{
+	path = "";
+	fit = fFit;
+	offset = B_ORIGIN;
+	if (index < 0 || index >= (int32)fScreens.size())
+		return false;
+	int32 mask = fScope == kScopeAll ? (int32)B_ALL_WORKSPACES
+		: workspace_bit();
+	int32 every = find_record(fRecords, mask, BString());
+	bool span = every >= 0 && fRecords[every].fit == R5_WALLPAPER_SPAN;
+	int32 record = span ? every : find_record(fRecords, mask,
+		fScreens[index].key);
+	if (record < 0)
+		return false;
+	path = fRecords[record].path;
+	fit = fRecords[record].fit;
+	offset = BPoint(fRecords[record].x, fRecords[record].y);
+	return true;
+}
+
+
+/*!	What a screen shows once the page's values are written: the host saves
+	after the page drew, so the stored records can be one change behind.
+	The chosen screen, every screen (the check box, or Span) shows the
+	page's values; the fit is one for all screens.
+*/
+bool
+WallpaperModule::ScreenWillShow(int32 index, BString& path, int32& fit,
+	BPoint& offset) const
+{
+	bool known = ScreenShows(index, path, fit, offset);
+	if (!fDesktop || index < 0 || index >= (int32)fScreens.size())
+		return known;
+	fit = fFit;
+	if (fFit == R5_WALLPAPER_SPAN || fTarget < 0 || fTarget == index) {
+		path = fPath;
+		offset = BPoint(fOffsetX, fOffsetY);
+		return true;
+	}
+	if (fit == R5_WALLPAPER_SPAN)
+		fit = R5_WALLPAPER_FILL;
+	return known;
+}
+
+
+bool
+WallpaperModule::HasScreenPictures() const
+{
+	int32 mask = fScope == kScopeAll ? (int32)B_ALL_WORKSPACES
+		: workspace_bit();
+	for (uint32 i = 0; i < fRecords.size(); i++) {
+		if (fRecords[i].screen.Length() > 0
+			&& ((uint32)fRecords[i].workspace & (uint32)mask) != 0)
+			return true;
+	}
+	return false;
+}
+
+
+BBitmap*
+WallpaperModule::Picture(const char* path)
+{
+	if (path == NULL || path[0] == '\0')
+		return NULL;
+	std::map<BString, BBitmap*>::iterator found = fPictureCache.find(path);
+	if (found != fPictureCache.end())
+		return found->second;
+	BBitmap* bitmap = BTranslationUtils::GetBitmap(path);
+	fPictureCache[path] = bitmap;
+	return bitmap;
+}
+
+
+BBitmap*
+WallpaperModule::Thumbnail(const char* path) const
+{
+	std::map<BString, BBitmap*>::const_iterator found = fThumbnails.find(path);
+	return found != fThumbnails.end() ? found->second : NULL;
+}
+
+
+void
+WallpaperModule::SetThumbnail(const char* path, BBitmap* bitmap)
+{
+	std::map<BString, BBitmap*>::iterator found = fThumbnails.find(path);
+	if (found != fThumbnails.end())
+		delete found->second;
+	fThumbnails[path] = bitmap;
 }
 
 
@@ -1557,32 +2262,51 @@ WallpaperModule::_ScanArtwork()
 }
 
 
+int32
+WallpaperModule::_FindRecord(int32 mask, const BString& key) const
+{
+	return find_record(fRecords, mask, key);
+}
+
+
+/*!	The values the page shows: those of the record the chosen screen (or
+	every screen) shows on this workspace. The fit is the one of the
+	record for every screen, since the fit is the same on every screen.
+*/
 void
 WallpaperModule::_AdoptRecord()
 {
 	fPath = "";
-	fMode = kModePosition;
+	fFit = fDesktop ? R5_WALLPAPER_FILL : R5_WALLPAPER_MANUAL;
 	fOffsetX = 0;
 	fOffsetY = 0;
 	fOutline = true;
 	fImageSet = 0;
 	int32 index = -1;
-	if (fDesktop)
-		index = find_record(fRecords, workspace_bit());
-	else if (!fRecords.empty())
+	int32 every = -1;
+	if (fDesktop) {
+		int32 mask = fScope == kScopeAll ? (int32)B_ALL_WORKSPACES
+			: workspace_bit();
+		every = _FindRecord(mask, BString());
+		BString key;
+		if (fTarget >= 0 && fTarget < (int32)fScreens.size())
+			key = fScreens[fTarget].key;
+		index = _FindRecord(mask, key);
+	} else if (!fRecords.empty())
 		index = 0;
+	for (uint32 i = 0; i < fRecords.size(); i++)
+		_RememberPicture(fRecords[i].path.String());
 	if (index < 0)
 		return;
 	const BgRecord& record = fRecords[index];
 	fPath = record.path;
-	fMode = record.mode;
+	fFit = every >= 0 ? fRecords[every].fit : record.fit;
 	fOffsetX = record.x;
 	fOffsetY = record.y;
 	fOutline = record.outline;
 	fImageSet = record.imageSet;
-	if (fMode < kModePosition || fMode > kModeTile)
-		fMode = kModePosition;
-	_RememberPicture(fPath.String());
+	if (!fDesktop && fFit != R5_WALLPAPER_TILE)
+		fFit = R5_WALLPAPER_MANUAL;
 }
 
 
@@ -1602,15 +2326,19 @@ WallpaperModule::_LoadNode(const char* path, bool desktop)
 	fRecords.swap(records);
 	fNodePath = path;
 	fDesktop = desktop;
-	_AdoptRecord();
-	if (desktop)
+	if (desktop) {
 		fColor = BScreen().DesktopColor();
-	else {
+		// Pictures for single screens on this workspace: the page opens
+		// on the main screen, not on "every screen".
+		fTarget = HasScreenPictures() && fScreens.size() > 1 ? 0 : -1;
+	} else {
 		fColor.red = 255;
 		fColor.green = 255;
 		fColor.blue = 255;
 		fColor.alpha = 255;
+		fTarget = -1;
 	}
+	_AdoptRecord();
 	return B_OK;
 }
 
@@ -1631,11 +2359,31 @@ WallpaperModule::LoadSettings(SettingsContext* context)
 {
 	(void)context;
 	_ScanArtwork();
+	ReloadScreens();
 	fScope = kScopeCurrent;
 	status_t status = _LoadDesktop();
 	fModified = false;
 	_RememberOpened();
 	return status;
+}
+
+
+/*!	Every record that covers some of \a mask and some other workspace is
+	cut in two, so the records for \a mask can change alone.
+*/
+static void
+split_records(std::vector<BgRecord>& records, uint32 mask)
+{
+	uint32 count = records.size();
+	for (uint32 i = 0; i < count; i++) {
+		uint32 workspace = (uint32)records[i].workspace;
+		if ((workspace & mask) == 0 || (workspace & ~mask) == 0)
+			continue;
+		BgRecord outside = records[i];
+		outside.workspace = (int32)(workspace & ~mask);
+		records[i].workspace = (int32)(workspace & mask);
+		records.push_back(outside);
+	}
 }
 
 
@@ -1649,7 +2397,7 @@ WallpaperModule::SaveSettings(SettingsContext* context)
 	std::vector<BgRecord> next = fRecords;
 	BgRecord edited;
 	edited.path = fPath;
-	edited.mode = fMode;
+	edited.fit = fFit;
 	edited.x = fOffsetX;
 	edited.y = fOffsetY;
 	edited.outline = fOutline;
@@ -1666,37 +2414,55 @@ WallpaperModule::SaveSettings(SettingsContext* context)
 			next[0].workspace = workspace;
 			next[0].imageSet = imageSet;
 		}
-	} else if (fScope == kScopeAll) {
-		if (!next.empty())
-			edited.imageSet = next[0].imageSet;
-		edited.workspace = (int32)B_ALL_WORKSPACES;
-		next.clear();
-		next.push_back(edited);
-		int32 count = count_workspaces();
-		for (int32 i = 0; i < count; i++)
-			BScreen().SetDesktopColor(fColor, i, true);
 	} else {
-		int32 mask = workspace_bit();
-		int32 index = find_record(next, mask);
-		if (index >= 0) {
-			uint32 workspace = (uint32)next[index].workspace;
-			uint32 bit = (uint32)mask;
-			if ((workspace & bit) != 0 && workspace != bit) {
-				next[index].workspace = (int32)(workspace ^ bit);
-				edited.workspace = mask;
-				edited.imageSet = next[index].imageSet;
-				next.push_back(edited);
-			} else {
-				int32 imageSet = next[index].imageSet;
-				next[index] = edited;
-				next[index].workspace = mask;
-				next[index].imageSet = imageSet;
+		uint32 mask = fScope == kScopeAll ? B_ALL_WORKSPACES
+			: (uint32)workspace_bit();
+		// Span and "every screen" are one record; a screen of its own has
+		// its key.
+		BString key;
+		if (fFit != R5_WALLPAPER_SPAN && fTarget >= 0
+			&& fTarget < (int32)fScreens.size())
+			key = fScreens[fTarget].key;
+		edited.screen = key;
+		edited.workspace = (int32)mask;
+
+		split_records(next, mask);
+		std::vector<BgRecord> kept;
+		bool placed = false;
+		for (uint32 i = 0; i < next.size(); i++) {
+			BgRecord& record = next[i];
+			bool inside = ((uint32)record.workspace & ~mask) == 0;
+			if (inside && key.Length() == 0 && record.screen.Length() > 0)
+				continue;
+				// the same picture on every screen: those go
+			if (inside && record.screen == key) {
+				if (!placed) {
+					edited.imageSet = record.imageSet;
+					record = edited;
+					placed = true;
+				} else
+					continue;
 			}
-		} else {
-			edited.workspace = mask;
-			next.push_back(edited);
+			kept.push_back(record);
 		}
-		BScreen().SetDesktopColor(fColor, true);
+		if (!placed)
+			kept.push_back(edited);
+		// One fit for every screen of these workspaces, and one outline.
+		for (uint32 i = 0; i < kept.size(); i++) {
+			if (((uint32)kept[i].workspace & ~mask) != 0)
+				continue;
+			kept[i].fit = fFit == R5_WALLPAPER_SPAN && kept[i].screen.Length() > 0
+				? R5_WALLPAPER_FILL : fFit;
+			kept[i].outline = fOutline;
+		}
+		next.swap(kept);
+
+		if (fScope == kScopeAll) {
+			int32 count = count_workspaces();
+			for (int32 i = 0; i < count; i++)
+				BScreen().SetDesktopColor(fColor, i, true);
+		} else
+			BScreen().SetDesktopColor(fColor, true);
 	}
 
 	BNode node(fNodePath.String());
@@ -1730,8 +2496,69 @@ WallpaperModule::RevertSettings(SettingsContext* context)
 	if (!fHaveOpened)
 		return B_NO_INIT;
 	_RestoreOpened();
-	status_t status = SaveSettings(context);
+	// The records as they were, written as they are (SaveSettings() would
+	// write the shown values over them).
+	BNode node(fNodePath.String());
+	status_t status = node.InitCheck();
+	if (status == B_OK)
+		status = write_records(node, fRecords, fDesktop);
+	if (status == B_OK && fDesktop) {
+		if (fScope == kScopeAll) {
+			int32 count = count_workspaces();
+			for (int32 i = 0; i < count; i++)
+				BScreen().SetDesktopColor(fColor, i, true);
+		} else
+			BScreen().SetDesktopColor(fColor, true);
+	}
+	if (status == B_OK)
+		start_notify(fDesktop, !fDesktop, fNodePath.String());
+	(void)context;
 	fModified = false;
+	if (fView != NULL)
+		fView->Apply();
+	return status;
+}
+
+
+/*!	The factory setup: the R5 picture with Fill, the same on every screen
+	and every workspace, icon labels outlined (as the image sets it on a new
+	Desktop). The desktop colour stays.
+*/
+status_t
+WallpaperModule::ApplyDefaults(SettingsContext* context)
+{
+	if (!fDesktop)
+		return B_OK;
+	fScope = kScopeAll;
+	fTarget = -1;
+	fPath = access(R5_WALLPAPER_DEFAULT_PATH, R_OK) == 0
+		? R5_WALLPAPER_DEFAULT_PATH : "";
+	_RememberPicture(fPath.String());
+	fFit = R5_WALLPAPER_FILL;
+	fOffsetX = 0;
+	fOffsetY = 0;
+	fOutline = true;
+	fImageSet = 0;
+	(void)context;
+
+	BgRecord record;
+	record.workspace = (int32)B_ALL_WORKSPACES;
+	record.path = fPath;
+	record.fit = fFit;
+	record.x = 0;
+	record.y = 0;
+	record.outline = true;
+	record.imageSet = 0;
+	std::vector<BgRecord> next;
+	next.push_back(record);
+	BNode node(fNodePath.String());
+	status_t status = node.InitCheck();
+	if (status == B_OK)
+		status = write_records(node, next, true);
+	if (status == B_OK) {
+		fRecords.swap(next);
+		start_notify(true, false, fNodePath.String());
+	}
 	if (fView != NULL)
 		fView->Apply();
 	return status;
@@ -1752,7 +2579,8 @@ WallpaperModule::_RememberOpened()
 	fOpenedPath = fPath;
 	fOpenedNode = fNodePath;
 	fOpenedScope = fScope;
-	fOpenedMode = fMode;
+	fOpenedTarget = fTarget;
+	fOpenedFit = fFit;
 	fOpenedX = fOffsetX;
 	fOpenedY = fOffsetY;
 	fOpenedOutline = fOutline;
@@ -1770,7 +2598,8 @@ WallpaperModule::_RestoreOpened()
 	fPath = fOpenedPath;
 	fNodePath = fOpenedNode;
 	fScope = fOpenedScope;
-	fMode = fOpenedMode;
+	fTarget = fOpenedTarget;
+	fFit = fOpenedFit;
 	fOffsetX = fOpenedX;
 	fOffsetY = fOpenedY;
 	fOutline = fOpenedOutline;
@@ -1786,14 +2615,12 @@ WallpaperModule::_OpenedDiffers() const
 	if (!fHaveOpened)
 		return fModified;
 	if (fPath != fOpenedPath || fNodePath != fOpenedNode
-		|| fScope != fOpenedScope || fMode != fOpenedMode
+		|| fScope != fOpenedScope || fFit != fOpenedFit
 		|| fOffsetX != fOpenedX || fOffsetY != fOpenedY
 		|| fOutline != fOpenedOutline || fImageSet != fOpenedImageSet
 		|| fDesktop != fOpenedDesktop)
 		return true;
-	if (fColor.red != fOpenedColor.red || fColor.green != fOpenedColor.green
-		|| fColor.blue != fOpenedColor.blue
-		|| fColor.alpha != fOpenedColor.alpha)
+	if (!same_color(fColor, fOpenedColor))
 		return true;
 	if (fRecords.size() != fOpenedRecords.size())
 		return true;
@@ -1801,9 +2628,10 @@ WallpaperModule::_OpenedDiffers() const
 		const BgRecord& current = fRecords[i];
 		const BgRecord& opened = fOpenedRecords[i];
 		if (current.workspace != opened.workspace || current.path != opened.path
-			|| current.mode != opened.mode || current.x != opened.x
+			|| current.fit != opened.fit || current.x != opened.x
 			|| current.y != opened.y || current.outline != opened.outline
-			|| current.imageSet != opened.imageSet)
+			|| current.imageSet != opened.imageSet
+			|| current.screen != opened.screen)
 			return true;
 	}
 	return false;
@@ -1817,7 +2645,7 @@ WallpaperModule::SelectScope(int32 scope, const char* folder)
 		&& (fScope == kScopeCurrent || fScope == kScopeAll)) {
 		if (fScope != scope) {
 			fScope = scope;
-			_Changed();
+			_AdoptRecord();
 		}
 		return B_OK;
 	}
@@ -1839,14 +2667,10 @@ WallpaperModule::SelectScope(int32 scope, const char* folder)
 	}
 	if (status != B_OK)
 		return status;
+	fScope = scope;
 	status = _LoadNode(path.Path(), desktop);
 	if (status != B_OK)
 		return status;
-	fScope = scope;
-	if (desktop && scope == kScopeAll) {
-		_Changed();
-		return B_OK;
-	}
 	fModified = false;
 	if (fContext != NULL)
 		fContext->NotifyChanged(Identifier());
@@ -1859,19 +2683,19 @@ WallpaperModule::SetPicture(const char* path)
 {
 	if (path == NULL)
 		path = "";
-	if (fPath == path)
-		return;
 	fPath = path;
 	_Changed();
 }
 
 
 void
-WallpaperModule::SetMode(int32 mode)
+WallpaperModule::SetFit(int32 fit)
 {
-	if (fMode == mode)
+	if (fFit == fit)
 		return;
-	fMode = mode;
+	fFit = fit;
+	if (fit == R5_WALLPAPER_SPAN)
+		fTarget = -1;
 	_Changed();
 }
 

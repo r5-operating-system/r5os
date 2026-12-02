@@ -240,6 +240,8 @@ void SetEmptyAction(const char* label, BMessage* message);</div>
 void SetEndActionEnabled(bool enabled);
 bool IsEndActionEnabled() const;</div>
 				<p>Added 30 Nov 2026. A dashed card after the last card, with a plus in a ring and a title, in the dash of the Theme page's &ldquo;Save as theme&hellip;&rdquo; card. A click sends <code class="inline">message</code> to the strip's target; the card is never chosen. It stays there when the strip is empty, in place of the empty card, so the way to add one is always the same card. A disabled end card is drawn faded and does nothing. A <code class="inline">NULL</code> title removes it. The Printers page uses it for &ldquo;Add a printer&rdquo;.</p></div>
+			<div class="member"><div class="sig">int32 IndexAt(BPoint where) const;</div>
+				<p>Added 1 Dec 2026. The card under a point, or -1: no card, the end card, or a scroll arrow. For a context menu on a card, such as the Wallpaper page&rsquo;s &ldquo;Set for all screens&rdquo; and &ldquo;Set for screen 2&rdquo;.</p></div>
 
 <pre class="code"><span class="k">#include</span> <span class="s">&lt;CardStrip.h&gt;</span>
 

@@ -53,6 +53,8 @@ SharedLibrary [ MultiArchDefaultGristFiles libr5ui.so ] :
 	CardStripItem.cpp
 	CardStrip.cpp
 	Themes.cpp
+	ColorDots.cpp
+	ColorPicker.cpp
 	: be libr5icons.so libr5admin.so localestub [ TargetLibstdc++ ]
 	;
 
@@ -75,4 +77,5 @@ DoCatalogs libr5ui.so :
 	CardStripItem.cpp
 	CardStrip.cpp
 	Themes.cpp
+	ColorPicker.cpp
 	;

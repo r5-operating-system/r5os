@@ -642,6 +642,23 @@ BCardStrip::MouseDown(BPoint where)
 }
 
 
+int32
+BCardStrip::IndexAt(BPoint where) const
+{
+	float zone = roundf(16 * _Unit());
+	BRect bounds = Bounds();
+	if (fScroll > 0.5f && where.x < bounds.left + 1 + zone)
+		return -1;
+	if (fScroll < _MaxScroll() - 0.5f && where.x > bounds.right - 1 - zone)
+		return -1;
+	for (int32 i = 0; i < CountItems(); i++) {
+		if (_CardFrame(i).Contains(where))
+			return i;
+	}
+	return -1;
+}
+
+
 BSize
 BCardStrip::MinSize()
 {

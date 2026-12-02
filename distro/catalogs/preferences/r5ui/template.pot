@@ -13,6 +13,10 @@ msgctxt "libr5ui: Admin lock"
 msgid "Administrator"
 msgstr ""
 
+msgctxt "libr5ui: Color picker"
+msgid "Hex:"
+msgstr ""
+
 msgctxt "libr5ui: Admin lock"
 msgid "Locked"
 msgstr ""

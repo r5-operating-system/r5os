@@ -267,6 +267,13 @@ The HDMI monitor's EDID lists 5 modes: 1920x1080 at 148.5 and 174.5 MHz, 1280x72
 | A tool tip is kept inside the screen under the pointer | Qt | Qt [QToolTip](https://doc.qt.io/qt-6/qtooltip.html); the screen is taken from the position in [qtooltip.cpp](https://codebrowser.dev/qt6/qtbase/src/widgets/kernel/qtooltip.cpp.html) (`getTipScreen()`, read for behavior only) |
 | The pointer starts in the middle of the main screen | GNOME mutter 3.16 to 3.26 | GNOME [bug 746896](https://bugzilla.gnome.org/show_bug.cgi?id=746896) "Center pointer on primary monitor on startup". Since 3.28 mutter moves the pointer out of the way of the login screen instead ([commit](https://lists.gnome.org/archives/commits-list/2018-April/msg04349.html)). For Windows and macOS no public document was found. |
 
+**Wallpaper on every screen** (issue #4747, owner 1 Dec 2026, Windows 11 behaviour):
+- **Tracker's desktop window covers every screen.** app_server keeps it at the top left of the desktop (`Desktop.cpp`, the show and move snippets; `Window.cpp` at creation); Tracker sizes it to the rectangle around all screens (`BDeskWindow::_R5Layout()`).
+- **The icons stay on the main screen.** The pose view keeps the main screen's frame and coordinates, so the icon places Tracker saves per main-screen frame do not move. Each other screen gets a plain view, a direct child of the top view, that shows its picture with `SetViewBitmap()` (`BackgroundImage::R5SetScreens()`).
+- **The colour:** app_server gives the workspace colour to every desktop-background view of that window (`RedrawBackground()` no longer stops at the first).
+- **Pictures:** a record of `be:bgndimginfo` may name a screen by monitor key; the fit may be Fit, Stretch or Span besides Haiku's four (`<R5Wallpaper.h>`; the Wallpaper page in Settings writes them, `docs/SETTINGS.md`). With Span the picture fills the rectangle around all screens and each screen shows its part; a gap is not shown.
+- **Not covered:** a click or a drop on another screen's desktop goes to that plain view, which does nothing (before, it went to no window). A new folder made with the keyboard while the pointer is on another screen goes to the main screen's free place.
+
 **Screenshot** (owner, 30 Nov):
 - By default it takes the whole desktop, every screen, as one picture. A gap between screens of different heights stays black.
 - A "Screen" menu under "Whole screen" picks one screen instead: "All screens", "Screen 1 – name", and so on. One screen is the area of that screen.

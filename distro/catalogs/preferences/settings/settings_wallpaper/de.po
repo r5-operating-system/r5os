@@ -1,71 +1,50 @@
 msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-settings_wallpaper\nLanguage: de\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
-#, fuzzy
 msgctxt "Settings: Wallpaper"
-msgid "Preview"
-msgstr "Vorschau"
+msgid "One picture across all screens."
+msgstr ""
 
-#, fuzzy
 msgctxt "Settings: Wallpaper"
-msgid "Select"
-msgstr "Auswählen"
+msgid "Stretch"
+msgstr ""
 
-#, fuzzy
 msgctxt "Settings: Wallpaper"
-msgid "Image:"
-msgstr "Bild:"
-
-#, fuzzy
-msgctxt "Settings: Wallpaper"
-msgid "X:"
-msgstr "X:"
-
-#, fuzzy
-msgctxt "Settings: Wallpaper"
-msgid "Current workspace"
-msgstr "Aktuelle Arbeitsfläche"
-
-#, fuzzy
-msgctxt "Settings: Wallpaper"
-msgid "OK"
-msgstr "OK"
-
-#, fuzzy
-msgctxt "Settings: Wallpaper"
-msgid "Other…"
-msgstr "Andere…"
+msgid "Set for screen %number%"
+msgstr ""
 
 #, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "Manual"
 msgstr "Manuell"
 
-#. Search words, separated by spaces. Keep the English words and add words in your language.
-#, fuzzy
 msgctxt "Settings: Wallpaper"
-msgid "background wallpaper image color workspace folder"
-msgstr "background wallpaper image color workspace folder hintergrund hintergrundbild bild farbe arbeitsfläche ordner"
+msgid "Set for all screens"
+msgstr ""
 
-#, fuzzy
 msgctxt "Settings: Wallpaper"
-msgid "Scale to fit"
-msgstr "Einpassen"
+msgid "Same picture on every screen"
+msgstr ""
 
-#, fuzzy
 msgctxt "Settings: Wallpaper"
-msgid "Could not open that folder.\n%error%"
-msgstr "Dieser Ordner konnte nicht geöffnet werden.\n%error%"
+msgid "Solid color"
+msgstr ""
 
-#, fuzzy
 msgctxt "Settings: Wallpaper"
-msgid "Placement:"
-msgstr "Platzierung:"
+msgid "Screen %number% has its own picture."
+msgstr ""
 
-#, fuzzy
 msgctxt "Settings: Wallpaper"
-msgid "Y:"
-msgstr "Y:"
+msgid "Custom color"
+msgstr ""
+
+msgctxt "Settings: Wallpaper"
+msgid "Custom color…"
+msgstr ""
+
+msgctxt "Settings: Wallpaper"
+msgid "Fill"
+msgstr ""
 
 #. Fixed text (AGENTS.md): translate the meaning, keep it short
 #, fuzzy
@@ -78,6 +57,10 @@ msgctxt "Settings: Wallpaper"
 msgid "Center"
 msgstr "Zentriert"
 
+msgctxt "Settings: Wallpaper"
+msgid "Browse…"
+msgstr ""
+
 #, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "Wallpaper"
@@ -85,8 +68,69 @@ msgstr "Hintergrund"
 
 #, fuzzy
 msgctxt "Settings: Wallpaper"
-msgid "Default"
-msgstr "Standard"
+msgid "Tile"
+msgstr "Gekachelt"
+
+msgctxt "Settings: Wallpaper"
+msgid "Drag the picture on a screen to place it."
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Wallpaper"
+msgid "Folder: %folder%"
+msgstr "Ordner: %folder%"
+
+#, fuzzy
+msgctxt "Settings: Wallpaper"
+msgid "Settings"
+msgstr "Einstellungen"
+
+#, fuzzy
+msgctxt "Settings: Wallpaper"
+msgid "Select"
+msgstr "Auswählen"
+
+msgctxt "Settings: Wallpaper"
+msgid "System"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Wallpaper"
+msgid "Current workspace"
+msgstr "Aktuelle Arbeitsfläche"
+
+#, fuzzy
+msgctxt "Settings: Wallpaper"
+msgid "OK"
+msgstr "OK"
+
+msgctxt "Settings: Wallpaper"
+msgid "Yours"
+msgstr ""
+
+msgctxt "Settings: Wallpaper"
+msgid "Select a screen to set its wallpaper."
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Wallpaper"
+msgid "Could not open that folder.\n%error%"
+msgstr "Dieser Ordner konnte nicht geöffnet werden.\n%error%"
+
+msgctxt "Settings: Wallpaper"
+msgid "Fit"
+msgstr ""
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+#, fuzzy
+#| msgid "background wallpaper image color workspace folder"
+msgctxt "Settings: Wallpaper"
+msgid "background wallpaper image color workspace folder screen monitor span solid"
+msgstr "background wallpaper image color workspace folder hintergrund hintergrundbild bild farbe arbeitsfläche ordner"
+
+msgctxt "Settings: Wallpaper"
+msgid "Fit:"
+msgstr ""
 
 #, fuzzy
 msgctxt "Settings: Wallpaper"
@@ -95,8 +139,8 @@ msgstr "Umriss der Symbolbeschriftung"
 
 #, fuzzy
 msgctxt "Settings: Wallpaper"
-msgid "Tile"
-msgstr "Gekachelt"
+msgid "Default"
+msgstr "Standard"
 
 #, fuzzy
 msgctxt "Settings: Wallpaper"
@@ -110,20 +154,9 @@ msgstr "Alle Arbeitsflächen"
 
 #, fuzzy
 msgctxt "Settings: Wallpaper"
-msgid "None"
-msgstr "Keine"
-
-#, fuzzy
-msgctxt "Settings: Wallpaper"
-msgid "Folder: %folder%"
-msgstr "Ordner: %folder%"
-
-#, fuzzy
-msgctxt "Settings: Wallpaper"
 msgid "Default folder"
 msgstr "Standardordner"
 
-#, fuzzy
 msgctxt "Settings: Wallpaper"
-msgid "Settings"
-msgstr "Einstellungen"
+msgid "Span"
+msgstr ""
