@@ -1,0 +1,89 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -362,7 +362,7 @@
+ dep_option(SDL_RENDER_METAL        "Enable the Metal render driver" ON "SDL_RENDER;APPLE" OFF)
+ dep_option(SDL_RENDER_GPU          "Enable the SDL_GPU render driver" ON "SDL_RENDER;SDL_GPU" OFF)
+ dep_option(SDL_VIVANTE             "Use Vivante EGL video driver" ON "${UNIX_SYS};SDL_CPU_ARM32" OFF)
+-dep_option(SDL_VULKAN              "Enable Vulkan support" ON "SDL_VIDEO;ANDROID OR APPLE OR LINUX OR FREEBSD OR OPENBSD OR WINDOWS" OFF)
++dep_option(SDL_VULKAN              "Enable Vulkan support" ON "SDL_VIDEO;ANDROID OR APPLE OR HAIKU OR LINUX OR FREEBSD OR OPENBSD OR WINDOWS" OFF)
+ dep_option(SDL_RENDER_VULKAN       "Enable the Vulkan render driver" ON "SDL_RENDER;SDL_VULKAN" OFF)
+ dep_option(SDL_METAL               "Enable Metal support" ON "APPLE" OFF)
+ set_option(SDL_OPENVR              "Use OpenVR video driver" OFF)
+@@ -2872,6 +2872,11 @@
+       sdl_link_dependency(opengl LIBS GL)
+       set(HAVE_OPENGL TRUE)
+     endif()
++
++    if(SDL_VULKAN)
++      set(SDL_VIDEO_VULKAN 1)
++      set(HAVE_VULKAN TRUE)
++    endif()
+   endif()
+ 
+   set(SDL_FILESYSTEM_HAIKU 1)
+diff --git a/src/video/SDL_vulkan_internal.h b/src/video/SDL_vulkan_internal.h
+--- a/src/video/SDL_vulkan_internal.h
++++ b/src/video/SDL_vulkan_internal.h
+@@ -47,12 +47,22 @@
+ #define VK_USE_PLATFORM_XLIB_KHR
+ #define VK_USE_PLATFORM_XCB_KHR
+ #endif
++#ifdef SDL_VIDEO_DRIVER_HAIKU
++#define VK_USE_PLATFORM_VIEW_RFIVE
++#endif
+ 
+ #define VK_NO_PROTOTYPES
+ #include "./khronos/vulkan/vulkan.h"
++#ifdef VK_USE_PLATFORM_VIEW_RFIVE
++#include <vulkan/vulkan_r5.h>
++#endif
+ 
+ #include <SDL3/SDL_vulkan.h>
+ 
++#ifdef __cplusplus
++extern "C" {
++#endif
++
+ extern const char *SDL_Vulkan_GetResultString(VkResult result);
+ 
+ extern VkExtensionProperties *SDL_Vulkan_CreateInstanceExtensionsList(
+@@ -78,6 +88,10 @@
+                                                VkInstance instance,
+                                                VkSurfaceKHR surface,
+                                                const struct VkAllocationCallbacks *allocator);
++
++#ifdef __cplusplus
++}
++#endif
+ #else
+ 
+ // No SDL Vulkan support, just include the header for typedefs
+diff --git a/src/video/haiku/SDL_bvideo.cc b/src/video/haiku/SDL_bvideo.cc
+--- a/src/video/haiku/SDL_bvideo.cc
++++ b/src/video/haiku/SDL_bvideo.cc
+@@ -26,6 +26,9 @@
+ 
+ #include "SDL_BWin.h"
+ #include <Url.h>
++#ifdef SDL_VIDEO_VULKAN
++#include "SDL_bvulkan.h"
++#endif
+ 
+ #ifdef __cplusplus
+ extern "C" {
+@@ -101,6 +104,14 @@
+     device->GL_DestroyContext = HAIKU_GL_DestroyContext;
+ #endif
+ 
++#ifdef SDL_VIDEO_VULKAN
++    device->Vulkan_LoadLibrary = HAIKU_Vulkan_LoadLibrary;
++    device->Vulkan_UnloadLibrary = HAIKU_Vulkan_UnloadLibrary;
++    device->Vulkan_GetInstanceExtensions = HAIKU_Vulkan_GetInstanceExtensions;
++    device->Vulkan_CreateSurface = HAIKU_Vulkan_CreateSurface;
++    device->Vulkan_DestroySurface = HAIKU_Vulkan_DestroySurface;
++#endif
++
+     device->SetClipboardText = HAIKU_SetClipboardText;
+     device->GetClipboardText = HAIKU_GetClipboardText;
+     device->HasClipboardText = HAIKU_HasClipboardText;

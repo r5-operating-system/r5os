@@ -1,0 +1,84 @@
+diff --git a/include/SDL2/SDL_config.h b/include/SDL2/SDL_config.h
+--- a/include/SDL2/SDL_config.h
++++ b/include/SDL2/SDL_config.h
+@@ -47,7 +47,7 @@
+ #include "SDL_config_emscripten.h"
+ #elif defined(__NGAGE__)
+ #include "SDL_config_ngage.h"
+-#elif defined(__unix__) || defined(__unix) || defined(unix)
++#elif defined(__unix__) || defined(__unix) || defined(unix) || defined(__HAIKU__)
+ #include "SDL_config_unix.h"
+ #else
+ /* This is a minimal configuration just to get SDL running on new platforms. */
+diff --git a/src/sdl2_compat.c b/src/sdl2_compat.c
+--- a/src/sdl2_compat.c
++++ b/src/sdl2_compat.c
+@@ -104,7 +104,11 @@
+ #include <sys/process.h> /* for getprogname() */
+ #endif
+ 
+-#if defined(SDL_PLATFORM_UNIX) || defined(__APPLE__)
++#ifdef SDL_PLATFORM_HAIKU
++#include <kernel/image.h>
++#endif
++
++#if defined(SDL_PLATFORM_UNIX) || defined(__APPLE__) || defined(SDL_PLATFORM_HAIKU)
+ #ifndef PATH_MAX
+ #define PATH_MAX 1024
+ #endif
+@@ -444,16 +448,23 @@
+ 
+         return false; /* didn't find it anywhere reasonable. :( */
+     }
+-#elif defined(SDL_PLATFORM_UNIX)
++#elif defined(SDL_PLATFORM_UNIX) || defined(SDL_PLATFORM_HAIKU)
+     #include <dlfcn.h>
+     #include <SDL3/SDL_dlopennote.h>
+     #ifdef __ANDROID__
+         #define SDL3_LIBNAME "libSDL3.so"
+     #else
+         #define SDL3_LIBNAME "libSDL3.so.0"
+     #endif
+     static void *Loaded_SDL3 = NULL;
+     #define LoadSDL3Library() ((Loaded_SDL3 = dlopen(SDL3_LIBNAME, RTLD_LOCAL|RTLD_NOW)) != NULL)
+     #define LookupSDL3Sym(sym) dlsym(Loaded_SDL3, sym)
+-    #define CloseSDL3Library() { if (Loaded_SDL3) { dlclose(Loaded_SDL3); Loaded_SDL3 = NULL; } }
++    #ifdef SDL_PLATFORM_HAIKU
++        /* Avoid dlclose(libSDL3.so.0) in the destructor on Haiku: unloading
++         * libGL/libGLdispatch via dlclose during exit triggers libglvnd's
++         * __glDispatchFini clientRefcount assertion. */
++        #define CloseSDL3Library() { Loaded_SDL3 = NULL; }
++    #else
++        #define CloseSDL3Library() { if (Loaded_SDL3) { dlclose(Loaded_SDL3); Loaded_SDL3 = NULL; } }
++    #endif
+     #ifdef SDL_ELF_NOTE_DLOPEN
+@@ -645,6 +649,20 @@
+         buf[0] = '\0';
+     }
+ }
++#elif defined(SDL_PLATFORM_HAIKU)
++static void OS_GetExeName(char *buf, const unsigned maxpath, bool *use_base_path)
++{
++    image_info info;
++    int32 cookie = 0;
++    buf[0] = '\0';
++    while (get_next_image_info(B_CURRENT_TEAM, &cookie, &info) == B_OK) {
++        if (info.type == B_APP_IMAGE) {
++            strlcpy(buf, info.name, maxpath);
++            *use_base_path = false;
++            break;
++        }
++    }
++}
+ #else
+ #warning Please implement this for your platform.
+ static void OS_GetExeName(char *buf, const unsigned maxpath, bool *use_base_path)
+@@ -4903,6 +4922,8 @@
+         info->subsystem = SDL2_SYSWM_X11;
+         info->info.x11.display = SDL3_GetPointerProperty(props, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, NULL);
+         info->info.x11.window = (unsigned long)SDL3_GetNumberProperty(props, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
++    } else if (SDL3_strcmp(driver, "haiku") == 0) {
++        info->subsystem = SDL2_SYSWM_HAIKU;
+     } else {
+         SDL3_SetError("Video driver '%s' has no mapping to SDL_SysWMinfo", driver);
+         info->subsystem = SDL2_SYSWM_UNKNOWN;

@@ -46,6 +46,10 @@ switch $(HAIKU_BUILD_PROFILE) {
 			vulkan_tools
 			vulkanteapot
 			vkquake2
+			libsdl3
+			libsdl3_devel
+			libsdl2
+			libsdl2_devel
 			r5servo
 			;
 

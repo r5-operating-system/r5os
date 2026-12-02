@@ -187,6 +187,22 @@ if "\tvkquake2-1.5.10-3\n" not in text:
     )
 if "\tvkquake2-1.5.10-3\n" not in text:
     sys.exit("vkquake2 pin missing")
+# R5 SDL3 (with VK_RFIVE_view_surface) and sdl2-compat replacing HaikuPorts libsdl2/libsdl3.
+for pkg, ver in (
+    ("libsdl3", "3.4.22-1"),
+    ("libsdl3_devel", "3.4.22-1"),
+    ("libsdl2", "2.32.74-1"),
+    ("libsdl2_devel", "2.32.74-1"),
+):
+    text = re.sub(r"\t%s-[0-9][^\n]*\n" % pkg, "\t%s-%s\n" % (pkg, ver), text)
+    if "\t%s-%s\n" % (pkg, ver) not in text:
+        text = text.replace(
+            "\tvkquake2-1.5.10-3\n",
+            "\tvkquake2-1.5.10-3\n\t%s-%s\n" % (pkg, ver),
+            1,
+        )
+    if "\t%s-%s\n" % (pkg, ver) not in text:
+        sys.exit("%s pin missing" % pkg)
 path.write_text(text, encoding="utf-8")
 print("pin updated")
 PY
@@ -224,6 +240,7 @@ if [[ -f "$CACHE" ]]; then
 		| grep -v -E '^(mesa|mesa_devel|mesa_swpipe|mesa_source)-22\.0\.5-3-' \
 		| grep -v -E '^vulkan_loader-1\.4\.367-1-' \
 		| grep -v -E '^mesa_radv-25\.3\.6-4-' \
+		| grep -v -E '^(libsdl2|libsdl2_devel|libsdl3|libsdl3_devel)-' \
 		> "$list"
 	cat > "$DL/r5-haikuports.repo.info" <<'EOF'
 name HaikuPorts-BuildPackages

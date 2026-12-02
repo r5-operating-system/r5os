@@ -45,6 +45,7 @@
 				<li><a href="#present">vkQueuePresentKHR</a> &mdash; How frames are presented.</li>
 				<li><a href="#modes">Present modes</a> &mdash; FIFO and Mailbox behavior.</li>
 				<li><a href="#fallback">GPU or software</a> &mdash; RADV vs. Lavapipe selection.</li>
+				<li><a href="#sdl">SDL and Vulkan</a> &mdash; Using Vulkan from SDL3 and SDL2 programs.</li>
 				<li><a href="#porting">Porting a program</a> &mdash; Adapting Vulkan apps to R5.</li>
 			</ul>
 		</nav>
@@ -159,6 +160,38 @@ VkResult result = vkCreateViewSurfaceRFIVE(instance, &amp;info, NULL, &amp;surfa
 				<div class="use-box yes"><h4>Do</h4><p>Ask each device with <code class="inline">vkGetPhysicalDeviceSurfaceSupportKHR</code> and pick one that says yes.</p></div>
 				<div class="use-box no"><h4>Don't</h4><p>Open RADV without asking. Creating the swapchain then fails with <code class="inline">VK_ERROR_INITIALIZATION_FAILED</code>; the device does not switch mid-frame.</p></div>
 			</div>
+		</section>
+
+		<section class="entry" id="sdl">
+			<div class="entry-header"><h2 class="plain">SDL and Vulkan</h2></div>
+			<p>R5 ships its own <strong>SDL3</strong> (<code class="inline">libsdl3</code>, <code class="inline">libsdl3_devel</code>)
+			with a native <code class="inline">VK_RFIVE_view_surface</code> backend, plus
+			<strong>sdl2-compat</strong> (<code class="inline">libsdl2</code>, <code class="inline">libsdl2_devel</code>)
+			so SDL2 programs run on top of SDL3 and get Vulkan support through the same path. You do not need to
+			include <code class="inline">&lt;vulkan/vulkan_r5.h&gt;</code> or touch <code class="inline">BView</code>
+			directly from an SDL program.</p>
+
+<pre class="code"><span class="k">#include</span> <span class="s">&lt;SDL3/SDL.h&gt;</span>
+<span class="k">#include</span> <span class="s">&lt;SDL3/SDL_vulkan.h&gt;</span>
+
+SDL_Window* window = SDL_CreateWindow(<span class="s">"My Vulkan App"</span>, 800, 600,
+	SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
+
+Uint32 extCount = 0;
+<span class="k">const char</span>* <span class="k">const</span>* extensions = SDL_Vulkan_GetInstanceExtensions(&amp;extCount);
+<span class="c">// Returns VK_KHR_surface and VK_RFIVE_view_surface on R5.</span>
+<span class="c">// Create your VkInstance with these extensions, then:</span>
+
+VkSurfaceKHR surface = VK_NULL_HANDLE;
+SDL_Vulkan_CreateSurface(window, instance, NULL, &amp;surface);</pre>
+
+			<p>Existing SDL2 programs using <code class="inline">SDL_Vulkan_LoadLibrary</code>,
+			<code class="inline">SDL_Vulkan_GetInstanceExtensions</code>,
+			<code class="inline">SDL_Vulkan_CreateSurface</code> and
+			<code class="inline">SDL_Vulkan_GetDrawableSize</code> work unchanged through
+			<code class="inline">libSDL2-2.0.so.0</code> (<code class="inline">sdl2-compat</code>).
+			On a supported GPU, Vulkan renders on RADV; otherwise it runs on Lavapipe. Non-Vulkan SDL programs
+			continue to work through the Haiku video, audio and input drivers as before.</p>
 		</section>
 
 		<section class="entry" id="porting">
