@@ -114,4 +114,60 @@ int			r5_admin_open_nofollow(const char* base, const char* relative,
 status_t	r5_admin_set_owner(int fd, uid_t uid, gid_t gid, mode_t mode);
 
 
+// Added 2 Dec 2026 (the administrator prompt): true when the sender may
+// change the machine now: uid 0, or a team the person at the screen said
+// Yes for (BAdminKit::BAdminRequest), or a team the administrator lock was
+// opened for. Being in group "admin" is not enough on its own: an
+// administrator's program asks first, as on other systems. Services that
+// change the machine use this; r5_admin_sender_allowed() keeps its old
+// meaning.
+bool		r5_admin_sender_elevated(const r5_admin_sender& sender);
+
+
+class BInvoker;
+
+
+namespace BAdminKit {
+
+
+// Added 2 Dec 2026. Asks the person at the screen whether this program may
+// change the computer. Sign in (Login) shows the question on its own
+// screen, over a dimmed picture of the desktop: an administrator answers
+// Yes or No, a standard account picks an administrator and types that
+// password. A Yes lasts until this program quits, or until the screen is
+// locked, the person switches or logs out. "reason" is one short sentence
+// in the program's words, shown under "Wants to:".
+class BAdminRequest {
+public:
+								BAdminRequest(const char* reason = NULL);
+								~BAdminRequest();
+
+			// Waits for the answer; call it from a thread of its own, never
+			// from a window's thread. B_OK for Yes (also at once for uid 0
+			// and for a program that already has a Yes), B_CANCELED for No,
+			// B_NOT_ALLOWED when this program may not ask (it is not on the
+			// screen that is shown, the guest, a locked screen),
+			// B_TIMED_OUT when "timeout" ran out (Sign in itself counts two
+			// minutes without an answer as No).
+			status_t			Go(bigtime_t timeout = B_INFINITE_TIMEOUT);
+			// Asks in a thread of its own and returns at once. When the
+			// answer is there, "invoker" gets its message with int32
+			// "status" (as above) added, and is deleted. B_OK when the
+			// thread started.
+			status_t			Go(BInvoker* invoker);
+
+			const char*			Reason() const;
+
+private:
+								BAdminRequest(const BAdminRequest&);
+			BAdminRequest&		operator=(const BAdminRequest&);
+
+			char*				fReason;
+			uint32				_reserved[4];
+};
+
+
+}	// namespace BAdminKit
+
+
 #endif	// R5_ADMIN_H

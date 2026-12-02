@@ -694,7 +694,8 @@ private:
 		BMessage* reply)
 	{
 		if (request->what == kMsgSudoFinishInstall) {
-			if (!r5_admin_sender_allowed(sender)) {
+			// The administrator prompt (2 Dec 2026): uid 0 or a Yes.
+			if (!r5_admin_sender_elevated(sender)) {
 				reply->AddInt32("status", B_NOT_ALLOWED);
 				reply->AddString("error",
 					"Only an administrator can install R5 Operating System.");

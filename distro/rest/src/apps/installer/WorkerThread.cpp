@@ -651,10 +651,14 @@ WorkerThread::_PerformInstall(partition_id sourcePartitionID,
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	if (geteuid() != 0) {
-		bool isAdmin = false;
-		bool unlocked = false;
-		r5_admin_query(isAdmin, unlocked);
-		if (!unlocked) {
+		// The administrator prompt (2 Dec 2026): ask the person at the
+		// screen. This is the worker's own thread, not a window's.
+		BAdminKit::BAdminRequest elevation(
+			B_TRANSLATE("Install R5 Operating System on a disk"));
+		status_t answer = elevation.Go();
+		if (answer == B_CANCELED || answer == B_TIMED_OUT)
+			return _InstallationError(B_CANCELED);
+		if (answer != B_OK) {
 			BAlert* alert = new BAlert("Installer",
 				B_TRANSLATE("Only an administrator can install R5 Operating System."),
 				B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);

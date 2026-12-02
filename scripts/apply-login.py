@@ -48,6 +48,8 @@ def copy_sources() -> None:
         "DriverAdmin.h",
         "DriverSettingsAdmin.cpp",
         "DriverSettingsAdmin.h",
+        "ElevationWindow.cpp",
+        "ElevationWindow.h",
         "Jamfile",
         "Login.rdef",
         "LockWindow.cpp",

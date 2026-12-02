@@ -10,6 +10,7 @@
 #include "DesktopWindow.h"
 #include "DriverAdmin.h"
 #include "DriverSettingsAdmin.h"
+#include "ElevationWindow.h"
 #include "HomeLock.h"
 #include "LockWindow.h"
 #include "LoginWindow.h"
@@ -39,6 +40,15 @@
 // SPDX-SnippetEnd
 #include <FindDirectory.h>
 #include <LaunchRoster.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <Bitmap.h>
+#include <MessageRunner.h>
+#include <Node.h>
+#include <fs_info.h>
+#include <package/PackageInfo.h>
+// SPDX-SnippetEnd
 #include <List.h>
 #include <OS.h>
 #include <Path.h>
@@ -183,6 +193,33 @@ is_session_job(const char* name)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+// The administrator prompt (2 Dec 2026): one question a program asked.
+struct elevation_entry {
+	int32		ticket;
+	team_id		team;
+	uid_t		uid;
+	BString		reason;
+	// B_WOULD_BLOCK while nobody answered; then B_OK, B_CANCELED,
+	// B_TIMED_OUT or B_NOT_ALLOWED.
+	status_t	result;
+	bigtime_t	finished;
+	// The person who asks is an administrator: Yes or No. Otherwise an
+	// administrator's name and password.
+	bool		administrator;
+};
+
+static const int32 kMaxElevations = 16;
+// No answer in two minutes is No.
+static const bigtime_t kElevationTimeout = 120000000LL;
+// An answer the program did not collect is dropped after this.
+static const bigtime_t kElevationKeep = 30000000LL;
+static const int32 kMaxReasonLength = 200;
+// SPDX-SnippetEnd
+
+
 LoginApp::LoginApp()
 	:
 	BApplication(kLoginAppSig),
@@ -194,7 +231,12 @@ LoginApp::LoginApp()
 	fHomeWalkThread(-1),
 	fPendingLogin(NULL),
 	fActiveUid(0),
-	fLocked(0)
+	fLocked(0),
+	fElevationWindow(NULL),
+	fNextTicket(1),
+	fShownTicket(-1),
+	fShownSince(0),
+	fElevationRunner(NULL)
 {
 }
 
@@ -206,6 +248,9 @@ LoginApp::~LoginApp()
 // SPDX-License-Identifier: MIT
 	if (fAdminPort >= 0)
 		r5_admin_port_stop(fAdminPort);
+	delete fElevationRunner;
+	for (int32 i = 0; i < fElevations.CountItems(); i++)
+		delete (struct elevation_entry*)fElevations.ItemAt(i);
 // SPDX-SnippetEnd
 }
 
@@ -249,6 +294,12 @@ LoginApp::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 			break;
 		case kMsgAdminSetDriverSetting:
 			handle_driver_settings_admin_message(request, *reply);
+			break;
+		case kMsgAdminElevate:
+			app->_ElevationRequest(request, sender, reply);
+			break;
+		case kMsgAdminElevateStatus:
+			app->_ElevationStatus(request, sender, reply);
 			break;
 		case kLogoutAction:
 		case kLockAction:
@@ -402,6 +453,14 @@ LoginApp::ReadyToRun()
 			remove_signed_in_session(stale.StringAt(i).String());
 	}
 	_SetActiveAudioUid(0);
+	// The administrator prompt: the two minutes, and grants of programs
+	// that quit.
+	{
+		BMessage* tick = login_local_message(kElevationTick);
+		fElevationRunner = new BMessageRunner(be_app_messenger, tick,
+			1000000LL);
+		delete tick;
+	}
 // SPDX-SnippetEnd
 
 	fDesktopWindow = new DesktopWindow(screen.Frame(), false);
@@ -495,6 +554,18 @@ LoginApp::MessageReceived(BMessage* message)
 		case kHomeWalkDone:
 			if (r5_admin_is_local(message))
 				_HomeWalkDone(message);
+			break;
+		case kElevationShow:
+			if (r5_admin_is_local(message))
+				_ShowNextElevation();
+			break;
+		case kElevationAnswer:
+			if (r5_admin_is_local(message))
+				_ElevationAnswer(message);
+			break;
+		case kElevationTick:
+			if (r5_admin_is_local(message))
+				_ElevationTick();
 			break;
 // SPDX-SnippetEnd
 
@@ -902,6 +973,8 @@ LoginApp::Lock(uid_t targetUid)
 	uid_t shownUid = (uid_t)atomic_get(&fActiveUid);
 	if (targetUid >= kMinPersonUid && targetUid != shownUid)
 		return;
+	// A question on screen ends as No; the lock screen takes its place.
+	_CancelElevations((uid_t)-1);
 
 	BString name;
 	uid_t lockUid = targetUid >= kMinPersonUid ? targetUid : shownUid;
@@ -958,6 +1031,7 @@ LoginApp::SwitchUser(uid_t targetUid)
 		&& (targetUid != shownUid || fLockWindow != NULL)) {
 		return;
 	}
+	_CancelElevations((uid_t)-1);
 	bigtime_t tSwitch = system_time();
 	status_t actStatus = _AppServerActivateDesktop(0);
 	syslog(LOG_DEBUG,
@@ -1101,6 +1175,8 @@ LoginApp::Logout(uid_t targetUid)
 
 	r5_session_log("logout %s (uid %d)", loggedOutName.String(),
 		(int)loggedOutUid);
+	if (loggedOutUid >= kMinPersonUid)
+		_CancelElevations(loggedOutUid);
 	if (loggedOutName.Length() > 0)
 		remove_signed_in_session(loggedOutName.String());
 
@@ -2325,6 +2401,392 @@ LoginApp::_PerformShutdown(bool reboot, bool confirm, uid_t requesterUid)
 			msg.String(), B_TRANSLATE("OK"));
 		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 		alert->Go();
+	}
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+// #pragma mark - the administrator prompt (2 Dec 2026)
+
+
+static void
+finish_elevation(elevation_entry* entry, status_t result)
+{
+	entry->result = result;
+	entry->finished = system_time();
+}
+
+
+static bool
+team_app_path(team_id team, BString& path)
+{
+	image_info info;
+	int32 cookie = 0;
+	while (get_next_image_info(team, &cookie, &info) == B_OK) {
+		if (info.type == B_APP_IMAGE) {
+			path = info.name;
+			return true;
+		}
+	}
+	return false;
+}
+
+
+// A verified publisher: the program is a file of an installed system
+// package (packagefs under /boot/system), not a file copied somewhere.
+// The publisher is the vendor written in that package.
+static bool
+program_origin(const char* path, BString& package, BString& publisher)
+{
+	if (strncmp(path, "/boot/system/", 13) != 0
+		|| strncmp(path, "/boot/system/non-packaged/", 26) == 0) {
+		return false;
+	}
+	fs_info fs;
+	if (fs_stat_dev(dev_for_path(path), &fs) != 0
+		|| strcmp(fs.fsh_name, "packagefs") != 0) {
+		return false;
+	}
+	// SYS:PACKAGE is the name and version, SYS:PACKAGE_FILE the file in
+	// the packages folder (packagefs AutoPackageAttributes).
+	BNode node(path);
+	BString packageFile;
+	if (node.ReadAttrString("SYS:PACKAGE_FILE", &packageFile) != B_OK
+		|| packageFile.Length() == 0 || packageFile.FindFirst('/') >= 0) {
+		return false;
+	}
+	package = packageFile;
+	BString packagePath("/boot/system/packages/");
+	packagePath << packageFile;
+	BPackageKit::BPackageInfo info;
+	if (info.ReadFromPackageFile(packagePath.String()) == B_OK) {
+		package.SetToFormat("%s %s", info.Name().String(),
+			info.Version().ToString().String());
+		publisher = info.Vendor();
+	}
+	if (publisher.Length() == 0)
+		publisher = package;
+	return true;
+}
+
+
+// On the admin port thread, under the looper's lock.
+void
+LoginApp::_ElevationRequest(BMessage* request, const r5_admin_sender& sender,
+	BMessage* reply)
+{
+	if (sender.uid == 0 || admin_team_has_grant(sender.team)) {
+		reply->AddInt32("error", B_OK);
+		return;
+	}
+	struct passwd* pwd = getpwuid(sender.uid);
+	if (pwd == NULL || pwd->pw_name == NULL || sender.uid < kMinPersonUid
+		|| r5_admin_is_system_guest(sender.uid)
+		|| is_guest_account(pwd->pw_name)) {
+		reply->AddInt32("error", B_NOT_ALLOWED);
+		return;
+	}
+	// Only a program of the person whose desktop is shown asks; never one
+	// running behind another person's desktop or the lock screen.
+	uid_t shownUid = (uid_t)atomic_get(&fActiveUid);
+	if (sender.uid != shownUid || atomic_get(&fLocked) != 0) {
+		reply->AddInt32("error", B_NOT_ALLOWED);
+		return;
+	}
+
+	int32 open = 0;
+	for (int32 i = 0; i < fElevations.CountItems(); i++) {
+		elevation_entry* entry = (elevation_entry*)fElevations.ItemAt(i);
+		if (entry->result != B_WOULD_BLOCK)
+			continue;
+		if (entry->team == sender.team) {
+			// One question per program.
+			reply->AddInt32("error", B_WOULD_BLOCK);
+			reply->AddInt32("ticket", entry->ticket);
+			return;
+		}
+		open++;
+	}
+	if (open >= kMaxElevations) {
+		reply->AddInt32("error", B_BUSY);
+		return;
+	}
+
+	elevation_entry* entry = new(std::nothrow) elevation_entry;
+	if (entry == NULL || !fElevations.AddItem(entry)) {
+		delete entry;
+		reply->AddInt32("error", B_NO_MEMORY);
+		return;
+	}
+	entry->ticket = fNextTicket;
+	fNextTicket = fNextTicket >= 0x7fffff00 ? 1 : fNextTicket + 1;
+	entry->team = sender.team;
+	entry->uid = sender.uid;
+	entry->reason = request->GetString("reason", "");
+	entry->reason.Truncate(kMaxReasonLength);
+	entry->result = B_WOULD_BLOCK;
+	entry->finished = 0;
+	entry->administrator = is_admin_user(pwd)
+		&& !is_disabled_user(pwd->pw_name);
+
+	reply->AddInt32("error", B_WOULD_BLOCK);
+	reply->AddInt32("ticket", entry->ticket);
+
+	BMessage* show = login_local_message(kElevationShow);
+	PostMessage(show);
+	delete show;
+}
+
+
+// On the admin port thread, under the looper's lock. Only the team that
+// asked gets the answer.
+void
+LoginApp::_ElevationStatus(BMessage* request, const r5_admin_sender& sender,
+	BMessage* reply)
+{
+	int32 ticket = request->GetInt32("ticket", -1);
+	for (int32 i = 0; i < fElevations.CountItems(); i++) {
+		elevation_entry* entry = (elevation_entry*)fElevations.ItemAt(i);
+		if (entry->ticket != ticket || entry->team != sender.team)
+			continue;
+		reply->AddInt32("error", entry->result);
+		if (entry->result != B_WOULD_BLOCK) {
+			fElevations.RemoveItem(i);
+			delete entry;
+		}
+		return;
+	}
+	reply->AddInt32("error", admin_team_has_grant(sender.team)
+		? B_OK : B_BAD_VALUE);
+}
+
+
+void
+LoginApp::_ShowNextElevation()
+{
+	if (fElevationWindow != NULL)
+		return;
+
+	elevation_entry* next = NULL;
+	for (int32 i = 0; i < fElevations.CountItems() && next == NULL; i++) {
+		elevation_entry* entry = (elevation_entry*)fElevations.ItemAt(i);
+		if (entry->result != B_WOULD_BLOCK)
+			continue;
+		team_info teamInfo;
+		if (get_team_info(entry->team, &teamInfo) != B_OK
+			|| teamInfo.uid != entry->uid) {
+			finish_elevation(entry, B_CANCELED);
+			continue;
+		}
+		if (entry->uid != (uid_t)atomic_get(&fActiveUid)
+			|| atomic_get(&fLocked) != 0) {
+			finish_elevation(entry, B_NOT_ALLOWED);
+			continue;
+		}
+		next = entry;
+	}
+	if (next == NULL)
+		return;
+
+	BString path;
+	team_app_path(next->team, path);
+	BString package;
+	BString publisher;
+	bool verified = path.Length() > 0
+		&& program_origin(path.String(), package, publisher);
+
+	BMessage info;
+	info.AddInt32("ticket", next->ticket);
+	info.AddString("program", path.Length() > 0
+		? BPath(path.String()).Leaf() : "");
+	info.AddString("path", path);
+	info.AddString("reason", next->reason);
+	info.AddString("package", package);
+	info.AddString("publisher", publisher);
+	info.AddBool("verified", verified);
+	info.AddBool("administrator", next->administrator);
+	if (!next->administrator) {
+		setpwent();
+		while (struct passwd* pwd = getpwent()) {
+			if (pwd->pw_name == NULL || !is_listed_account(pwd)
+				|| !is_admin_user(pwd) || is_disabled_user(pwd->pw_name)
+				|| is_guest_account(pwd->pw_name)) {
+				continue;
+			}
+			info.AddString("admin login", pwd->pw_name);
+			info.AddString("admin name",
+				pwd->pw_gecos != NULL && pwd->pw_gecos[0] != '\0'
+					? pwd->pw_gecos : pwd->pw_name);
+		}
+		endpwent();
+	}
+
+	// The picture of the desktop, before Sign in's own screen is shown.
+	BBitmap* picture = NULL;
+	BScreen screen;
+	if (screen.GetBitmap(&picture, false) != B_OK) {
+		delete picture;
+		picture = NULL;
+	}
+
+	status_t status = _AppServerActivateDesktop(0);
+	if (status != B_OK) {
+		syslog(LOG_ERR, "Login: administrator prompt: desktop 0: %s",
+			strerror(status));
+		delete picture;
+		finish_elevation(next, B_ERROR);
+		return;
+	}
+
+	syslog(LOG_NOTICE, "Login: %s (team %d, uid %d) asks to change the "
+		"computer", path.String(), (int)next->team, (int)next->uid);
+	r5_session_log("administrator prompt: %s", path.String());
+	fShownTicket = next->ticket;
+	fShownSince = system_time();
+	fElevationWindow = new ElevationWindow(info, picture);
+	fElevationWindow->Show();
+}
+
+
+void
+LoginApp::_ElevationAnswer(BMessage* message)
+{
+	int32 ticket = message->GetInt32("ticket", -1);
+	if (fElevationWindow == NULL || ticket != fShownTicket)
+		return;
+
+	elevation_entry* entry = NULL;
+	for (int32 i = 0; i < fElevations.CountItems(); i++) {
+		elevation_entry* item = (elevation_entry*)fElevations.ItemAt(i);
+		if (item->ticket == ticket)
+			entry = item;
+	}
+	if (entry == NULL || !message->GetBool("allowed", false)) {
+		_CloseElevation(B_CANCELED, true);
+		return;
+	}
+
+	if (!entry->administrator) {
+		// A standard account: an administrator's name and password. The
+		// password is never logged.
+		const char* name = message->GetString("name", "");
+		BString error;
+		status_t status = admin_check_password(name,
+			message->GetString("password", ""), error);
+		message->RemoveName("password");
+		if (status != B_OK) {
+			syslog(LOG_NOTICE, "Login: administrator prompt: %s not accepted",
+				name);
+			BMessage* bad = login_local_message(kLoginBad);
+			bad->AddString("text", error);
+			BMessenger(fElevationWindow).SendMessage(bad);
+			delete bad;
+			return;
+		}
+	}
+
+	team_info teamInfo;
+	if (get_team_info(entry->team, &teamInfo) != B_OK
+		|| teamInfo.uid != entry->uid) {
+		_CloseElevation(B_CANCELED, true);
+		return;
+	}
+	admin_grant_team(entry->team);
+	_CloseElevation(B_OK, true);
+}
+
+
+void
+LoginApp::_ElevationTick()
+{
+	if (fElevationWindow != NULL) {
+		elevation_entry* shown = NULL;
+		for (int32 i = 0; i < fElevations.CountItems(); i++) {
+			elevation_entry* item = (elevation_entry*)fElevations.ItemAt(i);
+			if (item->ticket == fShownTicket)
+				shown = item;
+		}
+		team_info teamInfo;
+		if (shown == NULL || get_team_info(shown->team, &teamInfo) != B_OK)
+			_CloseElevation(B_CANCELED, true);
+		else if (system_time() - fShownSince > kElevationTimeout)
+			_CloseElevation(B_TIMED_OUT, true);
+	}
+
+	bigtime_t now = system_time();
+	for (int32 i = fElevations.CountItems() - 1; i >= 0; i--) {
+		elevation_entry* entry = (elevation_entry*)fElevations.ItemAt(i);
+		team_info teamInfo;
+		if (entry->result == B_WOULD_BLOCK && entry->ticket != fShownTicket
+			&& get_team_info(entry->team, &teamInfo) != B_OK) {
+			finish_elevation(entry, B_CANCELED);
+		}
+		if (entry->result != B_WOULD_BLOCK
+			&& now - entry->finished > kElevationKeep) {
+			fElevations.RemoveItem(i);
+			delete entry;
+		}
+	}
+
+	// A Yes ends with the program.
+	admin_forget_ended_grants();
+}
+
+
+void
+LoginApp::_CloseElevation(status_t result, bool switchBack)
+{
+	for (int32 i = 0; i < fElevations.CountItems(); i++) {
+		elevation_entry* entry = (elevation_entry*)fElevations.ItemAt(i);
+		if (entry->ticket == fShownTicket && entry->result == B_WOULD_BLOCK)
+			finish_elevation(entry, result);
+	}
+	ElevationWindow* window = fElevationWindow;
+	fElevationWindow = NULL;
+	fShownTicket = -1;
+	if (window != NULL && window->Lock())
+		window->Quit();
+
+	syslog(LOG_NOTICE, "Login: administrator prompt: %s",
+		result == B_OK ? "yes" : result == B_TIMED_OUT ? "no answer" : "no");
+	r5_session_log("administrator prompt: %s",
+		result == B_OK ? "yes" : result == B_TIMED_OUT ? "no answer" : "no");
+
+	if (switchBack && atomic_get(&fLocked) == 0) {
+		uid_t uid = (uid_t)atomic_get(&fActiveUid);
+		if (uid >= kMinPersonUid)
+			_AppServerActivateDesktop(uid);
+	}
+
+	BMessage* show = login_local_message(kElevationShow);
+	PostMessage(show);
+	delete show;
+}
+
+
+// Lock, switch user and log out end the questions (of "uid", or all for
+// -1) as No. The caller switches the desktop itself.
+void
+LoginApp::_CancelElevations(uid_t uid)
+{
+	if (fElevationWindow != NULL) {
+		bool mine = uid == (uid_t)-1;
+		for (int32 i = 0; i < fElevations.CountItems() && !mine; i++) {
+			elevation_entry* entry = (elevation_entry*)fElevations.ItemAt(i);
+			mine = entry->ticket == fShownTicket && entry->uid == uid;
+		}
+		if (mine)
+			_CloseElevation(B_CANCELED, false);
+	}
+	for (int32 i = 0; i < fElevations.CountItems(); i++) {
+		elevation_entry* entry = (elevation_entry*)fElevations.ItemAt(i);
+		if (entry->result == B_WOULD_BLOCK
+			&& (uid == (uid_t)-1 || entry->uid == uid)) {
+			finish_elevation(entry, B_CANCELED);
+		}
 	}
 }
 // SPDX-SnippetEnd

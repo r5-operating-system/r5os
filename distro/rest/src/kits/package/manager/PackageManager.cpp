@@ -12,6 +12,11 @@
 
 #include <glob.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#include <Application.h>
+// SPDX-SnippetEnd
 #include <Catalog.h>
 #include <Directory.h>
 #include <package/CommitTransactionResult.h>
@@ -555,6 +560,13 @@ BPackageManager::_PreparePackageChanges(
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	if (error == B_NOT_ALLOWED || error == B_PERMISSION_DENIED) {
+		// The administrator prompt (2 Dec 2026): in Terminal (no be_app,
+		// pkgman) the way in is sudo.
+		if (be_app == NULL) {
+			DIE(error, B_TRANSLATE("Only an administrator can install or "
+				"update system packages. Use sudo, for example: sudo pkgman "
+				"install <package>"));
+		}
 		DIE(error, B_TRANSLATE("Only an administrator can install or update "
 			"system packages."));
 	}
@@ -690,6 +702,13 @@ BPackageManager::_CommitPackageChanges(Transaction& transaction)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	if (error == B_NOT_ALLOWED || error == B_PERMISSION_DENIED) {
+		// The administrator prompt (2 Dec 2026): in Terminal (no be_app,
+		// pkgman) the way in is sudo.
+		if (be_app == NULL) {
+			DIE(error, B_TRANSLATE("Only an administrator can install or "
+				"update system packages. Use sudo, for example: sudo pkgman "
+				"install <package>"));
+		}
 		DIE(error, B_TRANSLATE("Only an administrator can install or update "
 			"system packages."));
 	}

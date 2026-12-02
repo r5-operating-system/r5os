@@ -717,6 +717,23 @@ sender_is_admin(BMessage* request)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+static bool
+sender_is_root(BMessage* request)
+{
+	if (request == NULL)
+		return false;
+	if (sSenderVerified)
+		return sSenderUid == 0;
+	team_info info;
+	return get_team_info(request->ReturnAddress().Team(), &info) == B_OK
+		&& info.uid == 0;
+}
+// SPDX-SnippetEnd
+
+
 static uid_t
 first_free_person_uid()
 {
@@ -2318,15 +2335,34 @@ static const char* kUserRepoSettings =
 	"/boot/home/config/settings/Repositories_settings";
 static const char* kPackageRepos = "/boot/system/settings/package-repositories";
 
-static void
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+// The administrator prompt (2 Dec 2026): a Yes lasts until the program
+// quits. A grant ends when its team is gone, at the lock screen, when the
+// person switches or logs out (clear_admin_grants()), or on relock. The
+// "until" in the grant file is far away; readers still check it.
+static const time_t kGrantLifetime = 10 * 365 * 24 * 3600;
+
+
+static bool
 forget_expired_grants()
 {
 	time_t now = time(NULL);
+	bool changed = false;
+	team_info info;
 	for (int32 i = 0; i < kMaxAdminGrants; i++) {
-		if (sGrants[i].team > 0 && sGrants[i].until <= now)
+		if (sGrants[i].team <= 0)
+			continue;
+		if (sGrants[i].until <= now
+			|| get_team_info(sGrants[i].team, &info) != B_OK) {
 			sGrants[i].team = -1;
+			changed = true;
+		}
 	}
+	return changed;
 }
+// SPDX-SnippetEnd
 
 
 static bool
@@ -2360,7 +2396,7 @@ static void
 remember_grant(team_id team)
 {
 	forget_expired_grants();
-	time_t until = time(NULL) + kAdminGrantSeconds;
+	time_t until = time(NULL) + kGrantLifetime;
 	for (int32 i = 0; i < kMaxAdminGrants; i++) {
 		if (sGrants[i].team == team) {
 			sGrants[i].until = until;
@@ -2393,8 +2429,14 @@ sender_may_change(BMessage* request)
 	// Only a request the kernel named a sender for changes anything.
 	if (!sSenderVerified || request == NULL)
 		return false;
-	if (sender_is_admin(request))
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	// The administrator prompt: group "admin" alone is not enough. uid 0
+	// (a system service, sudo) or a team the person said Yes for.
+	if (sSenderUid == 0)
 		return true;
+	// SPDX-SnippetEnd
 	return team_has_grant(sSenderTeam);
 }
 
@@ -2600,8 +2642,14 @@ refresh_machine_settings_access()
 	// Owner is the granted Settings team. Group admin still writes. Never
 	// 0777/0666: any local uid used to be able to change machine settings
 	// for the five-minute grant.
-	mode_t dirMode = (open && owner != 0) ? 0770 : 0775;
-	mode_t fileMode = (open && owner != 0) ? 0660 : 0664;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	// The administrator prompt: without an open grant group "admin" does
+	// not write here either, so an administrator's program asks first.
+	mode_t dirMode = (open && owner != 0) ? 0770 : 0755;
+	mode_t fileMode = (open && owner != 0) ? 0660 : 0644;
+	// SPDX-SnippetEnd
 
 	mkdir(kNetworkSettings, 0755);
 	chmod_settings_tree(kNetworkSettings, dirMode, fileMode, owner, gid);
@@ -2635,7 +2683,14 @@ refresh_machine_settings_access()
 	static const char* kPackageRepoCache
 		= "/boot/system/cache/package-repositories";
 	mkdir(kPackageRepoCache, 0755);
-	chmod_settings_tree(kPackageRepoCache, dirMode, fileMode, owner, gid);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	// A cache, not a setting: HaikuDepot refreshes it when it starts.
+	// Installing from it still needs a Yes (package_daemon).
+	chmod_settings_tree(kPackageRepoCache, (open && owner != 0) ? 0770 : 0775,
+		(open && owner != 0) ? 0660 : 0664, owner, gid);
+	// SPDX-SnippetEnd
 
 	// Keep /etc/shadow readable only by uid 0.
 	chmod("/boot/system/settings/etc/shadow", 0600);
@@ -3151,7 +3206,14 @@ handle_admin_message(BMessage* request, BMessage& reply)
 		{
 			bool admin = sender_is_admin(request);
 			reply.AddBool("admin", admin);
-			reply.AddBool("unlocked", admin || team_has_grant(sender));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
+			// The administrator prompt: unlocked only for uid 0 or with a
+			// Yes, also for an administrator.
+			reply.AddBool("unlocked", sender_is_root(request)
+				|| team_has_grant(sender));
+			// SPDX-SnippetEnd
 			reply.AddInt32("error", B_OK);
 			refresh_machine_settings_access();
 			return B_OK;
@@ -3161,34 +3223,20 @@ handle_admin_message(BMessage* request, BMessage& reply)
 			const char* name = NULL;
 			request->FindString("name", &name);
 			const char* password = request->GetString("password", "");
-			struct passwd* pwd = name != NULL ? getpwnam(name) : NULL;
-			if (pwd == NULL || name == NULL || strcmp(pwd->pw_name, name) != 0)
-				status = ENOENT;
-			else if (!is_listed_account(pwd) || !is_admin_user(pwd))
-				status = B_NOT_ALLOWED;
-			else if (is_disabled_user(name))
-				status = B_NOT_ALLOWED;
-			else if (!account_password_matches(pwd, password))
-				status = B_PERMISSION_DENIED;
-			else {
+			status = admin_check_password(name, password, error);
+			if (status == B_OK) {
 				remember_grant(sender);
 				refresh_machine_settings_access();
 				reply.AddBool("unlocked", true);
 				reply.AddInt32("error", B_OK);
 				return B_OK;
 			}
-			if (status == B_PERMISSION_DENIED)
-				error = B_TRANSLATE("That password is not right.");
-			else if (status == ENOENT)
-				error = B_TRANSLATE("That account was not found.");
-			else
-				error = B_TRANSLATE("That account cannot unlock settings.");
 			break;
 		}
 		case kMsgAdminRelock:
 			forget_grant(sender);
 			refresh_machine_settings_access();
-			reply.AddBool("unlocked", sender_is_admin(request));
+			reply.AddBool("unlocked", sender_is_root(request));
 			reply.AddInt32("error", B_OK);
 			return B_OK;
 
@@ -3341,3 +3389,62 @@ admin_sender_may_change(BMessage* request)
 {
 	return sender_may_change(request);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+// The administrator prompt (2 Dec 2026).
+
+
+status_t
+admin_check_password(const char* name, const char* password, BString& error)
+{
+	error.Truncate(0);
+	struct passwd* pwd = name != NULL ? getpwnam(name) : NULL;
+	status_t status;
+	if (pwd == NULL || name == NULL || strcmp(pwd->pw_name, name) != 0)
+		status = ENOENT;
+	else if (!is_listed_account(pwd) || !is_admin_user(pwd))
+		status = B_NOT_ALLOWED;
+	else if (is_disabled_user(name))
+		status = B_NOT_ALLOWED;
+	else if (!account_password_matches(pwd, password != NULL ? password : ""))
+		status = B_PERMISSION_DENIED;
+	else
+		return B_OK;
+
+	if (status == B_PERMISSION_DENIED)
+		error = B_TRANSLATE("That password is not right.");
+	else if (status == ENOENT)
+		error = B_TRANSLATE("That account was not found.");
+	else
+		error = B_TRANSLATE("That account cannot unlock settings.");
+	return status;
+}
+
+
+void
+admin_grant_team(team_id team)
+{
+	if (team <= 0)
+		return;
+	remember_grant(team);
+	refresh_machine_settings_access();
+}
+
+
+bool
+admin_team_has_grant(team_id team)
+{
+	return team_has_grant(team);
+}
+
+
+void
+admin_forget_ended_grants()
+{
+	if (forget_expired_grants())
+		refresh_machine_settings_access();
+}
+// SPDX-SnippetEnd
