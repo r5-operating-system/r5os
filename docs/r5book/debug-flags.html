@@ -24,33 +24,33 @@
 		<section class="page-hero">
 			<span class="kit-label">Reference</span>
 			<h1>Debug flags</h1>
-			<p>The switches R5 reads from settings files and environment variables: extra logging, tests,
-			tuning, and the few normal on/off settings that live next to them. They are for developers and
-			test sticks. A normal installation needs none of them.</p>
+			<p>R5 reads these switches from settings files and environment variables. Most of them add logging,
+			run a test or tune behaviour, and a few are ordinary on/off settings that live in the same files. They
+			are meant for development and testing, and a normal installation needs none of them.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
 			<h3>What is in this page</h3>
 			<ul>
-				<li><a href="#how">How the settings files work</a> &mdash; where they live, defaults, the release default.</li>
-				<li><a href="#radeon_hd">radeon_hd</a> &mdash; GPU, compositor, Skia drawing, Lavapipe.</li>
-				<li><a href="#kernel">kernel</a> &mdash; memory, power, cache and boot reports, the syslog.</li>
-				<li><a href="#efi">efi and safe mode</a> &mdash; EFI runtime services.</li>
-				<li><a href="#audio">Audio</a> &mdash; speaker amplifiers, USB audio, HD Audio, the mixer.</li>
-				<li><a href="#network">Wi-Fi, Bluetooth and the network</a> &mdash; mt7922wifi, h2generic, WiFi_debug, discovery.</li>
-				<li><a href="#env">Environment variables</a> &mdash; Lavapipe, Mesa, tests.</li>
+				<li><a href="#how">How the settings files work</a> &mdash; Where the files live and how a missing value is read.</li>
+				<li><a href="#radeon_hd">radeon_hd</a> &mdash; The GPU, the compositor, Skia drawing and Lavapipe.</li>
+				<li><a href="#kernel">kernel</a> &mdash; Memory and power switches, boot reports and the syslog.</li>
+				<li><a href="#efi">efi and safe mode</a> &mdash; Switches for the EFI runtime services.</li>
+				<li><a href="#audio">Audio</a> &mdash; The speaker amplifiers, USB audio, HD Audio and the mixer.</li>
+				<li><a href="#network">Wi-Fi, Bluetooth and the network</a> &mdash; The Wi-Fi and Bluetooth drivers and network discovery.</li>
+				<li><a href="#env">Environment variables</a> &mdash; Variables read by Lavapipe, Mesa and R5's own programs.</li>
 			</ul>
 		</nav>
 
-		<div class="note"><strong>Test switches change behaviour.</strong> A switch marked <em>test</em> runs a test
-		or forces a failure on purpose (a GPU hang, a failed submit). Use it on a test stick, not on a machine
-		you work on.</div>
+		<div class="note">A switch marked <em>test</em> changes how the system behaves. It runs a test, or forces a
+		failure on purpose, such as a GPU hang or a failed submit. Use it on a test system, not on a machine you
+		work on.</div>
 
 		<section class="entry" id="how">
 			<div class="entry-header"><h2>How the settings files work</h2><span class="kind">Settings files</span></div>
 
 			<p>A kernel driver reads <code class="inline">~/config/settings/kernel/drivers/&lt;name&gt;</code> with
-			<code class="inline">load_driver_settings("&lt;name&gt;")</code>. One switch per line, for example
+			<code class="inline">load_driver_settings("&lt;name&gt;")</code>. Each line holds one switch, for example
 			<code class="inline">gpu_debug true</code>. A change takes effect on the next start unless the table says
 			otherwise.</p>
 
@@ -62,8 +62,9 @@
 				<tr><td>exact form</td><td>app_server, Login and the R5 DRM library read the <code>radeon_hd</code> file line by line and only understand the exact form shown, for example <code>gpu_debug true</code>. Comments and bare keys do not work there.</td></tr>
 			</table>
 
-			<p>Kinds: <em>debug</em> and <em>trace</em> only add logging; <em>test</em> runs a test or forces a failure;
-			<em>tuning</em> changes behaviour or speed; <em>feature</em> is a normal on/off setting.</p>
+			<p>The last column of each table gives the kind of switch. A <em>debug</em> or <em>trace</em> switch only
+			adds logging, and a <em>test</em> switch runs a test or forces a failure. <em>Tuning</em> changes
+			behaviour or speed. A <em>feature</em> is a normal on/off setting.</p>
 		</section>
 
 		<section class="entry" id="radeon_hd">
@@ -97,7 +98,7 @@
 				<tr><td><code>gpu_trace</code></td><td>default false</td><td>Every submit, map, buffer and ioctl line, not just a summary.</td><td>trace</td></tr>
 				<tr><td><code>gpu_submit_log</code></td><td>default false</td><td>Logs each user job with its first ring dwords.</td><td>trace</td></tr>
 				<tr><td><code>gpu_selftest</code></td><td>default false</td><td>Allows the self-test calls, and Login starts <code>/system/bin/r5-gpu-selftest</code> once per boot.</td><td>test</td></tr>
-				<tr><td><code>gpu_hang_test</code></td><td>n, default 0</td><td>After the self-test, submits <em>n</em> jobs that never finish, to prove hang detection and reset.</td><td>test</td></tr>
+				<tr><td><code>gpu_hang_test</code></td><td>n, default 0</td><td>After the self-test, submits <em>n</em> jobs that never finish, to exercise hang detection and reset.</td><td>test</td></tr>
 				<tr><td><code>gpu_isolation_test</code></td><td>true, default off</td><td>The self-test also runs the isolation and kill stages.</td><td>test</td></tr>
 			</table>
 
@@ -134,18 +135,19 @@
 			<table class="spec">
 				<tr><th>Switch</th><th>Values and default</th><th>What it does</th><th>Kind</th></tr>
 				<tr><td><code>display_core</code></td><td>default true on a release-supported GPU, false elsewhere; bare true</td><td>Starts AMD Display Core in the accelerant: every connected screen gets its EDID's preferred mode. Every connector but the panel becomes a further screen app_server can use (<code>multi_screen</code>). <code>gpu false</code> turns it off too.</td><td>feature</td></tr>
-				<tr><td><code>multi_screen</code></td><td>default true; <code>false</code> turns it off</td><td>app_server: one desktop over every screen the accelerant offers. Without further screens (no Display Core, or nothing plugged in) there is one screen, as before.</td><td>feature</td></tr>
+				<tr><td><code>multi_screen</code></td><td>default true; <code>false</code> turns it off</td><td>app_server: one desktop over every screen the accelerant offers. Without further screens (no Display Core, or nothing plugged in) there is one screen.</td><td>feature</td></tr>
 				<tr><td><code>multi_screen_place</code> <i>key</i> <i>x</i> <i>y</i></td><td>written by the Display page</td><td>Where the monitor with this key sits, relative to the main screen, on any side (negative too). app_server moves a place that overlaps or does not touch to the nearest edge.</td><td>feature</td></tr>
 				<tr><td><code>multi_screen_main</code> <i>key</i></td><td>written by the Display page</td><td>The main screen: where the Deskbar and the desktop icons are, and what <code>BScreen()</code> means.</td><td>feature</td></tr>
 				<tr><td><code>multi_screen_test_output</code> <i>w</i><code>x</code><i>h</i></td><td>off</td><td>A further screen in memory, for QEMU. It writes <code>/tmp/r5-screen-&lt;id&gt;.ppm</code>.</td><td>test</td></tr>
 				<tr><td><code>display_core_debug</code></td><td>default false, bare true</td><td>Also puts Display Core's debug lines in the syslog.</td><td>debug</td></tr>
-				<tr><td><code>display_core_dmub</code></td><td>default false, bare true</td><td>Lets Display Core use the DMUB firmware service. Off because of an open DMCUB error.</td><td>test</td></tr>
+				<tr><td><code>display_core_dmub</code></td><td>default false, bare true</td><td>Lets Display Core use the DMUB firmware service.</td><td>test</td></tr>
 				<tr><td><code>dcn_psp_dmub_first</code></td><td>default true On Selected Hardware (<code>0x15e7</code>), false elsewhere</td><td>Kernel: the PSP loads the DMCUB firmware before the GFX firmware.</td><td>feature</td></tr>
 			</table>
-			<p>Files next to <code>radeon_hd</code>, all written in place so they survive a forced power-off:
-			<code>radeon_hd_display_core_once</code> (<code>on</code> starts Display Core for one start and is then set to <code>off</code>),
-			<code>radeon_hd_display_core_marker</code> (<code>1</code> while a start runs; a start that finds <code>1</code> skips Display Core once)
-			and <code>radeon_hd_display_core_report</code> (each step of the last start).</p>
+			<p>Three more files sit next to <code>radeon_hd</code>. They are written in place, so they survive a forced
+			power-off. With <code>on</code> in <code>radeon_hd_display_core_once</code>, Display Core runs for one start,
+			and the file is then set to <code>off</code>. <code>radeon_hd_display_core_marker</code> holds <code>1</code>
+			while a start runs, and a start that finds <code>1</code> there skips Display Core once.
+			<code>radeon_hd_display_core_report</code> lists each step of the last start.</p>
 		</section>
 
 		<section class="entry" id="kernel">
@@ -213,7 +215,7 @@
 				<tr><td><code>R5_GL_TRACE</code></td><td>unset; <code>1</code></td><td>R5's EGL lines also go to stderr.</td><td>trace</td></tr>
 				<tr><td><code>LIBGL_ALWAYS_SOFTWARE</code>, <code>GALLIUM_DRIVER</code></td><td>unset</td><td>A program's own driver choice wins over R5's Zink choice.</td><td>test</td></tr>
 				<tr><td><code>R5_BLUETOOTH_PREVIEW</code></td><td>unset; <code>1</code></td><td>Adds a made-up game controller to My devices, to check the layout without a controller.</td><td>test</td></tr>
-				<tr><td><code>R5_ZINK_ZEROCOPY</code></td><td>unset; <code>0</code></td><td><code>0</code> turns off Zink's direct path into a <code>BView</code>; each frame is copied as before.</td><td>test</td></tr>
+				<tr><td><code>R5_ZINK_ZEROCOPY</code></td><td>unset; <code>0</code></td><td><code>0</code> turns off Zink's direct path into a <code>BView</code>, so each frame is copied.</td><td>test</td></tr>
 				<tr><td><code>R5_SERVO_DEBUG</code></td><td>unset; any value</td><td>A Servo page view in Aomi logs its first draw and its first frame.</td><td>debug</td></tr>
 				<tr><td><code>AOMI_LOG</code></td><td>unset; a file path</td><td>Aomi appends its log lines to that file: what a page asked and whether it was answered, never the answer.</td><td>debug</td></tr>
 				<tr><td><code>DISABLE_ASLR</code>, <code>MALLOC_OPTIONS</code></td><td>unset (from Haiku)</td><td>Turns address-space randomisation off for a team; malloc options.</td><td>debug</td></tr>

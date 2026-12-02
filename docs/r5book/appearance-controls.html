@@ -37,23 +37,23 @@
 		<section class="page-hero">
 			<span class="kit-label">libr5ui.so &middot; namespace BAppearanceKit</span>
 			<h1>Controls &amp; views</h1>
-			<p>Buttons, password fields, pixel-sharp icons, screen placement, and live input meters.</p>
+			<p>The controls that Sign in, the lock screen and the Settings pages share. Most of them are ordinary Haiku controls underneath, with R5's look and a few extra calls.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
 			<h3>What is in this page</h3>
 			<ul>
-				<li><a href="#BAccentButton">BAccentButton</a> &mdash; Primary action button in the selection accent color.</li>
-				<li><a href="#BAxisBar">BAxisBar</a> &mdash; Center-zero bar for a value from -1 to 1.</li>
+				<li><a href="#BAccentButton">BAccentButton</a> &mdash; The button for the one main action of a window.</li>
+				<li><a href="#BAxisBar">BAxisBar</a> &mdash; A bar that fills from the middle, for a value from -1 to 1.</li>
 				<li><a href="#BColorDots">BColorDots</a> &mdash; A row of colour dots, one chosen.</li>
-				<li><a href="#BColorPicker">BColorPicker</a> &mdash; A colour of one&rsquo;s own: field, hue bar and Hex.</li>
-				<li><a href="#BIconView">BIconView</a> &mdash; Displays a bitmap icon at its exact pixel size.</li>
+				<li><a href="#BColorPicker">BColorPicker</a> &mdash; Lets the person pick any colour, or type it as Hex.</li>
+				<li><a href="#BIconView">BIconView</a> &mdash; Shows an icon at its exact pixel size.</li>
 				<li><a href="#BNote">BNote</a> &mdash; A short remark in a rounded box under a form.</li>
-				<li><a href="#BPasswordControl">BPasswordControl</a> &mdash; Password field with a show/hide eye glyph.</li>
-				<li><a href="#BPasswordStrengthBar">BPasswordStrengthBar</a> &mdash; Strength hint under a new password.</li>
-				<li><a href="#BScreenArrangement">BScreenArrangement</a> &mdash; Interactive monitor layout preview.</li>
+				<li><a href="#BPasswordControl">BPasswordControl</a> &mdash; A password field with an eye that shows or hides it.</li>
+				<li><a href="#BPasswordStrengthBar">BPasswordStrengthBar</a> &mdash; Shows how strong a new password is.</li>
+				<li><a href="#BScreenArrangement">BScreenArrangement</a> &mdash; The screens in their places, to select or drag.</li>
 				<li><a href="#BTextField">BTextField</a> &mdash; One-line text field with the frame of the password field.</li>
-				<li><a href="#BTiltLevel">BTiltLevel</a> &mdash; Two-axis bubble level indicator.</li>
+				<li><a href="#BTiltLevel">BTiltLevel</a> &mdash; A spirit level for a value on two axes.</li>
 			</ul>
 		</nav>
 
@@ -66,8 +66,8 @@
 				<tr><th>Derived from</th><td>BButton</td></tr>
 				<tr><th>First user</th><td>Sign in, Unlock on the lock screen</td></tr>
 			</table>
-			<p><code class="inline">BAccentButton</code> is the one main action of a window, filled with the selection blue and a bold label one step larger than body text.</p>
-			<p>It is a <code class="inline">BButton</code>: the message, the target, <code class="inline">MakeDefault()</code>, and Enter work as usual. It is as wide as its label; for the full row, set an explicit maximum width of <code class="inline">B_SIZE_UNLIMITED</code>.</p>
+			<p><code class="inline">BAccentButton</code> is the button for the one main action of a window. It is filled with the selection blue, and its bold label is one step larger than body text.</p>
+			<p>Underneath it is a <code class="inline">BButton</code>, so the message, the target, <code class="inline">MakeDefault()</code> and Enter work as usual. The button is as wide as its label. To make it fill the row, set an explicit maximum width of <code class="inline">B_SIZE_UNLIMITED</code>.</p>
 
 			<figure class="stage">
 				<div class="shot sys" style="flex-direction:column;align-items:stretch;width:380px">
@@ -82,12 +82,12 @@
 			</figure>
 
 			<div class="use-grid">
-				<div class="use-box yes"><h4>Use it for</h4><p>The single action the window is for: Sign in, Unlock, Install.</p></div>
-				<div class="use-box no"><h4>Not for</h4><p>Every button on a row. Restart, Cancel and the like stay plain <code class="inline">BButton</code>s.</p></div>
+				<div class="use-box yes"><h4>Use it for</h4><p>The action the window exists for, such as Sign in or Install.</p></div>
+				<div class="use-box no"><h4>Not for</h4><p>Every button on a row. Restart and Cancel stay plain <code class="inline">BButton</code>s.</p></div>
 			</div>
 
 			<div class="member"><div class="sig">BAccentButton(const char* name, const char* label, BMessage* message = NULL);</div>
-				<p>38 pixels high at a 12 point font. The label is white on a dark accent and black on a light one.</p></div>
+				<p>The button is 38 pixels high at a 12 point font. Its label is white on a dark accent and black on a light one.</p></div>
 
 <pre class="code">BAppearanceKit::BAccentButton* signIn = <span class="k">new</span> BAppearanceKit::BAccentButton(
 	<span class="s">"signin"</span>, <span class="s">"Sign in"</span>, <span class="k">new</span> BMessage(kAttemptLogin));
@@ -111,8 +111,8 @@ window-&gt;SetDefaultButton(signIn);</pre>
 				<tr><th>Derived from</th><td>BView</td></tr>
 				<tr><th>First user</th><td>BGameControllerMotionView (Pitch, Roll, Yaw)</td></tr>
 			</table>
-			<p><code class="inline">BAxisBar</code> is a rounded bar for a value from -1 to 1 that fills from the middle in the accent color: to the right for positive values, to the left for negative ones, with a tick at 0.</p>
-			<p>Use it for a value with a center, such as a turn rate or a stick axis. It only shows the value: a value the user drags is a <code class="inline">BSlider</code>, and progress is a <code class="inline">BStatusBar</code>. The lines come from the panel text color so it follows dark mode, and its height is one line height.</p>
+			<p><code class="inline">BAxisBar</code> is a rounded bar for a value from -1 to 1. It fills from the middle in the accent color, to the right for a positive value and to the left for a negative one. A tick marks 0.</p>
+			<p>Use it for a value with a center, such as a turn rate or a stick axis. The bar only shows the value. For a value the user drags, use a <code class="inline">BSlider</code>; for progress, a <code class="inline">BStatusBar</code>. Its lines take the panel text color, so it follows dark mode. It is one line high.</p>
 
 			<figure class="stage">
 				<div class="shot sys" style="flex-direction:column;gap:10px;align-items:stretch;width:280px">
@@ -124,9 +124,9 @@ window-&gt;SetDefaultButton(signIn);</pre>
 
 			<div class="member"><div class="sig">BAxisBar(const char* name);</div></div>
 			<div class="member"><div class="sig">void SetValue(float value);
-float Value() const;</div><p>Clamped to -1 to 1; NaN is 0. It redraws only when the value changed.</p></div>
+float Value() const;</div><p>The value is clamped to -1 to 1, and NaN counts as 0. The bar redraws only when the value changed.</p></div>
 			<div class="member"><div class="sig">void SetEnabled(bool enabled);
-bool IsEnabled() const;</div><p>False draws the bar gray, the fill included, as a disabled control. True at first.</p></div>
+bool IsEnabled() const;</div><p>A disabled bar is drawn gray, fill and all, like any disabled control. A new bar is enabled.</p></div>
 <pre class="code">#include &lt;AxisBar.h&gt;
 
 BAppearanceKit::BAxisBar* pitch = <span class="k">new</span> BAppearanceKit::BAxisBar(<span class="s">"pitch"</span>);
@@ -148,24 +148,24 @@ pitch-&gt;SetValue(motion.rotation[0] / 360);</pre>
 				<tr><th>Derived from</th><td>BControl</td></tr>
 				<tr><th>First user</th><td>Theme (accent); Wallpaper (Solid color) is the second</td></tr>
 			</table>
-			<p><code class="inline">BColorDots</code> is a row of round colour dots of which one is chosen, with a ring round the chosen dot. The caller hands in the colours; <code class="inline">Value()</code> is the index of the chosen dot, -1 for none.</p>
-			<p>A click or the left and right arrow keys choose a dot and send the message once per change. Sizes follow the plain font. A white dot gets a thin edge so it shows on a light panel.</p>
+			<p><code class="inline">BColorDots</code> is a row of round colour dots, and a ring marks the one that is chosen. You hand in the colours. <code class="inline">Value()</code> is the index of the chosen dot, or -1 when there is none.</p>
+			<p>The person chooses a dot with a click or with the left and right arrow keys, and the message goes out once per change. The sizes follow the plain font. A white dot gets a thin edge so that it shows on a light panel.</p>
 
 			<figure class="stage">
 				<div class="shot sys" style="gap:8px"><span style="width:20px;height:20px;border-radius:50%;background:#1b1b1b;display:inline-block;"></span><span style="width:20px;height:20px;border-radius:50%;background:#7a7a7a;display:inline-block;"></span><span style="width:20px;height:20px;border-radius:50%;background:#ffffff;display:inline-block;border:1px solid #bbb;box-sizing:border-box;"></span><span style="width:20px;height:20px;border-radius:50%;background:#8e44ad;display:inline-block;"></span><span style="width:20px;height:20px;border-radius:50%;background:#c0392b;display:inline-block;"></span><span style="width:20px;height:20px;border-radius:50%;background:#e67e22;display:inline-block;"></span><span style="width:20px;height:20px;border-radius:50%;background:#f1c40f;display:inline-block;"></span><span style="width:20px;height:20px;border-radius:50%;background:#27ae60;display:inline-block;"></span><span style="width:20px;height:20px;border-radius:50%;background:#16a085;display:inline-block;"></span><span style="width:20px;height:20px;border-radius:50%;background:#2e86c1;display:inline-block;"></span><span style="width:20px;height:20px;border-radius:50%;background:#336698;display:inline-block;box-shadow:0 0 0 2px var(--panel,#e8e8e8),0 0 0 4px #336698;"></span><span style="width:20px;height:20px;border-radius:50%;background:#283593;display:inline-block;"></span></div>
-				<figcaption><span>Solid color on the Wallpaper page, the desktop blue chosen</span><span class="badge-mockup">Mockup</span></figcaption>
+				<figcaption><span>Solid color on the Wallpaper page, with the desktop blue chosen</span><span class="badge-mockup">Mockup</span></figcaption>
 			</figure>
 
 			<div class="use-grid">
-				<div class="use-box yes"><h4>Use it for</h4><p>A choice among a few colours: an accent, a solid desktop colour.</p></div>
-				<div class="use-box no"><h4>Not for</h4><p>A colour of one&rsquo;s own: that is <a href="#BColorPicker">BColorPicker</a>.</p></div>
+				<div class="use-box yes"><h4>Use it for</h4><p>A choice among a few colours, such as the accent or a solid desktop colour.</p></div>
+				<div class="use-box no"><h4>Not for</h4><p>A colour the person mixes themselves. Use <a href="#BColorPicker">BColorPicker</a> for that.</p></div>
 			</div>
 
 			<div class="member"><div class="sig">BColorDots(const char* name, BMessage* message);</div></div>
 			<div class="member"><div class="sig">void SetColors(const rgb_color* colors, int32 count);
 int32 CountColors() const;
-rgb_color ColorAt(int32 index) const;</div><p>The colours are copied. The chosen index stays when it still exists.</p></div>
-			<div class="member"><div class="sig">int32 SelectColor(rgb_color color);</div><p>Chooses the dot of that colour without a message; returns its index, or -1 when no dot has it.</p></div>
+rgb_color ColorAt(int32 index) const;</div><p>The colours are copied. The chosen index is kept if it still exists.</p></div>
+			<div class="member"><div class="sig">int32 SelectColor(rgb_color color);</div><p>Chooses the dot of that colour without sending a message. It returns the dot's index, or -1 when no dot has that colour.</p></div>
 <pre class="code">#include &lt;ColorDots.h&gt;
 
 BAppearanceKit::BColorDots* dots = <span class="k">new</span> BAppearanceKit::BColorDots(<span class="s">"dots"</span>,
@@ -188,8 +188,8 @@ dots-&gt;SelectColor(BScreen().DesktopColor());</pre>
 				<tr><th>Derived from</th><td>BControl</td></tr>
 				<tr><th>First user</th><td>Wallpaper, &ldquo;Custom color&hellip;&rdquo;</td></tr>
 			</table>
-			<p><code class="inline">BColorPicker</code> chooses a colour of one&rsquo;s own: a field of saturation and brightness for one hue, a hue bar beside it, a preview, and a Hex field.</p>
-			<p>A click or a drag in the field or the bar, or a Hex value with Enter, sends the message at once, as <code class="inline">BColorControl</code> does. There is no OK button: in Settings a change is applied at once. <code class="inline">Value()</code> is packed as <code class="inline">BColorControl</code> packs it.</p>
+			<p><code class="inline">BColorPicker</code> lets the person pick any colour. A field shows saturation and brightness for one hue, with the hue bar beside it. Next to them are a preview and a Hex field.</p>
+			<p>The message goes out at once on a click or drag in the field or the bar, and when a Hex value is entered, as with <code class="inline">BColorControl</code>. There is no OK button, because Settings applies a change at once. <code class="inline">Value()</code> is packed the way <code class="inline">BColorControl</code> packs it.</p>
 
 			<figure class="stage">
 				<div class="shot sys" style="gap:12px;align-items:flex-start">
@@ -201,13 +201,13 @@ dots-&gt;SelectColor(BScreen().DesktopColor());</pre>
 			</figure>
 
 			<div class="use-grid">
-				<div class="use-box yes"><h4>Use it for</h4><p>Any colour, picked by eye or typed as Hex.</p></div>
-				<div class="use-box no"><h4>Not for</h4><p>A short list of colours: that is <a href="#BColorDots">BColorDots</a>.</p></div>
+				<div class="use-box yes"><h4>Use it for</h4><p>Any colour, picked by eye or typed in as Hex.</p></div>
+				<div class="use-box no"><h4>Not for</h4><p>A short list of colours. That is <a href="#BColorDots">BColorDots</a>.</p></div>
 			</div>
 
 			<div class="member"><div class="sig">BColorPicker(const char* name, BMessage* message);</div></div>
 			<div class="member"><div class="sig">void SetValue(rgb_color color);
-rgb_color ValueAsColor() const;</div><p>A grey keeps the hue the bar had, so the field does not jump to red.</p></div>
+rgb_color ValueAsColor() const;</div><p>A grey has no hue of its own, so the bar keeps the hue it had and the field does not jump to red.</p></div>
 <pre class="code">#include &lt;ColorPicker.h&gt;
 
 BAppearanceKit::BColorPicker* picker = <span class="k">new</span> BAppearanceKit::BColorPicker(
@@ -237,12 +237,12 @@ picker-&gt;SetValue(BScreen().DesktopColor());</pre>
 					<span style="display:flex;flex-direction:column;align-items:center;gap:8px"><img src="../../distro/artwork/r5-symbol.svg" width="44" height="44" alt="" /><span style="font-size:11px;color:#059669;font-weight:700">Rendered at 44, drawn at 44</span></span>
 					<span style="display:flex;flex-direction:column;align-items:center;gap:8px"><canvas class="m-bad" id="stretched" width="44" height="44"></canvas><span style="font-size:11px;color:var(--redline);font-weight:700">Rendered at 40, stretched to 44</span></span>
 				</div>
-				<figcaption><span>Why it exists: a stretched bitmap gets jagged edges</span><span class="badge-mockup">Mockup</span></figcaption>
+				<figcaption><span>A bitmap that is stretched gets jagged edges</span><span class="badge-mockup">Mockup</span></figcaption>
 			</figure>
 
 			<div class="member"><div class="sig">BIconView(const char* name, const BBitmap* icon = NULL);</div></div>
 			<div class="member"><div class="sig">void SetIcon(const BBitmap* icon);
-const BBitmap* Icon() const;</div><p>The view keeps a copy and changes size with it.</p></div>
+const BBitmap* Icon() const;</div><p>The view keeps a copy of the icon and takes on its size.</p></div>
 
 <pre class="code">BBitmap* pebble = r5_vector_icon_bitmap(kR5Pebble, <span class="k">sizeof</span>(kR5Pebble), 44);
 BAppearanceKit::BIconView* logo = <span class="k">new</span> BAppearanceKit::BIconView(<span class="s">"logo"</span>, pebble);
@@ -275,14 +275,14 @@ BAppearanceKit::BIconView* logo = <span class="k">new</span> BAppearanceKit::BIc
 
 			<div class="use-grid">
 				<div class="use-box yes"><h4>Use it for</h4><p>A remark that belongs to a form, such as what happens to the guest's files.</p></div>
-				<div class="use-box no"><h4>Not for</h4><p>An error or a question: that is a <code class="inline">BAlert</code>. A long help text.</p></div>
+				<div class="use-box no"><h4>Not for</h4><p>An error or a question, which belongs in a <code class="inline">BAlert</code>. A long help text does not fit either.</p></div>
 			</div>
 
 			<div class="member"><div class="sig">BNote(const char* text);</div></div>
 			<div class="member"><div class="sig">void SetText(const char* text);
 const char* Text() const;</div></div>
-			<div class="member"><div class="sig">void SetSignInMetrics();</div><p>The plate of Sign in: a little more
-				tab colour and the line gap of the Sign in note.</p></div>
+			<div class="member"><div class="sig">void SetSignInMetrics();</div><p>Gives the note the look it has on Sign in, with a little more
+				tab colour and the line gap of that screen.</p></div>
 			<p>The preferred width is 376 mockup pixels. A note is not archived.</p>
 <pre class="code">#include &lt;Note.h&gt;
 
@@ -303,8 +303,8 @@ BAppearanceKit::BNote* note = <span class="k">new</span> BAppearanceKit::BNote(
 				<tr><th>Derived from</th><td>BControl</td></tr>
 				<tr><th>First user</th><td>Sign in and the lock screen</td></tr>
 			</table>
-			<p><code class="inline">BPasswordControl</code> is a password field with the eye glyph inside it. The open eye shows the password; the crossed-out eye hides it again.</p>
-			<p>Enter invokes the control's message, or the window's default button. The password is never archived.</p>
+			<p><code class="inline">BPasswordControl</code> is a password field with an eye inside it. A click on the open eye shows the password, and the crossed-out eye hides it again.</p>
+			<p>Enter invokes the control's message, or else the window's default button. The password is never archived.</p>
 
 			<figure class="stage">
 				<div class="shot sys">
@@ -314,7 +314,7 @@ BAppearanceKit::BNote* note = <span class="k">new</span> BAppearanceKit::BNote(
 						<div><div class="sys-field focus"><span class="text">abc</span><svg data-glyph="eye-off" stroke="#7a7a7a"></svg></div></div>
 					</div>
 				</div>
-				<figcaption><span>Empty with its placeholder, typed with focus, and shown with the eye</span><span class="badge-mockup">Mockup &middot; after the screenshots</span></figcaption>
+				<figcaption><span>The empty field shows its placeholder. Below it, a typed password is hidden, then shown with the eye.</span><span class="badge-mockup">Mockup &middot; after the screenshots</span></figcaption>
 			</figure>
 
 			<div class="member"><div class="sig">BPasswordControl(const char* name, const char* label, const char* text = NULL,
@@ -323,7 +323,7 @@ BAppearanceKit::BNote* note = <span class="k">new</span> BAppearanceKit::BNote(
 void SetText(const char* text);
 BTextView* TextView() const;</div><p>Clear the field after every attempt with <code class="inline">SetText("")</code>.</p></div>
 			<div class="member"><div class="sig">void SetPasswordRevealed(bool revealed);
-bool IsPasswordRevealed() const;</div><p>The same as a click on the eye.</p></div>
+bool IsPasswordRevealed() const;</div><p>Does what a click on the eye does.</p></div>
 			<div class="member"><div class="sig">void SetPlaceholder(const char* text);
 const char* Placeholder() const;</div><p>Gray text while the field is empty.</p></div>
 
@@ -349,15 +349,15 @@ password-&gt;SetPlaceholder(<span class="s">"Enter password"</span>);</pre>
 				<tr><th>Derived from</th><td>BView</td></tr>
 				<tr><th>First user</th><td>Add account, and the first-start screen of Sign in</td></tr>
 			</table>
-			<p><code class="inline">BPasswordStrengthBar</code> is the hint under a new password: four parts, lit from the
-			left as far as the strength goes. It draws on its view colour, so it follows dark mode. Put the line from
+			<p><code class="inline">BPasswordStrengthBar</code> is the hint under a new password. It has four parts, which light
+			up from the left as far as the strength goes. It draws on its view colour, so it follows dark mode. Put the line from
 			<code class="inline">HintFor()</code> under it in a plain <code class="inline">BStringView</code>.</p>
 			<div class="member"><div class="sig">BPasswordStrengthBar(const char* name);</div></div>
 			<div class="member"><div class="sig">void SetStrength(int32 strength);
-int32 Strength() const;</div><p>0 (empty) to 4 (strong). The bar redraws when the value changes.</p></div>
+int32 Strength() const;</div><p>The strength runs from 0 (empty) to 4 (strong). The bar redraws when it changes.</p></div>
 			<div class="member"><div class="sig">static int32 StrengthOf(const char* password);
-static const char* HintFor(int32 strength);</div><p>The strength of a password, and the line shown for it. Use
-			these instead of a rule of your own, so every window judges a password the same way.</p></div>
+static const char* HintFor(int32 strength);</div><p>Return the strength of a password and the line to show for it. Use
+			these rather than a rule of your own, and every window judges a password the same way.</p></div>
 
 <pre class="code">BAppearanceKit::BPasswordStrengthBar* bar
 	= <span class="k">new</span> BAppearanceKit::BPasswordStrengthBar(<span class="s">"strength"</span>);
@@ -380,10 +380,10 @@ hint-&gt;SetText(BAppearanceKit::BPasswordStrengthBar::HintFor(strength));</pre>
 				<tr><th>Declared in</th><td>&lt;ScreenArrangement.h&gt;</td></tr>
 				<tr><th>Library</th><td>libr5ui.so</td></tr>
 				<tr><th>Derived from</th><td>BView, BInvoker</td></tr>
-				<tr><th>First user</th><td>Display; Desktop and Deskbar next</td></tr>
+				<tr><th>First user</th><td>Display; Wallpaper</td></tr>
 			</table>
 			<p><code class="inline">BScreenArrangement</code> shows one or more screens in their places on the desk, each drawn with <a href="appearance-effects.html#functions"><code class="inline">r5_screen_draw()</code></a>.</p>
-			<p>A click, Space, or Enter sends the selection message with <code class="inline">int32 "be:screen"</code>. With dragging on, a released screen snaps against its neighbor and the modification message is sent. The view does not change the screens itself.</p>
+			<p>A click, Space or Enter sends the selection message with <code class="inline">int32 "be:screen"</code>. When dragging is on, a screen that is let go snaps against its neighbor and the modification message goes out. The view never changes the screens itself.</p>
 
 			<figure class="stage">
 				<div class="shot sys">
@@ -407,17 +407,17 @@ hint-&gt;SetText(BAppearanceKit::BPasswordStrengthBar::HintFor(strength));</pre>
 			<div class="member"><div class="sig">status_t SetScreens(const screen_tile* tiles, int32 count);
 int32 CountScreens() const;
 bool ScreenAt(int32 index, screen_tile* tile) const;</div>
-				<p>The tiles are copied. One screen is centered and keeps its shape; several are scaled together
-				so the gaps stay.</p></div>
+				<p>The tiles are copied. A single screen is centered and keeps its shape. Several screens are
+				scaled together, so the gaps between them stay.</p></div>
 			<div class="member"><div class="sig">void SetSelected(int32 id);
 int32 Selected() const;</div><p>-1 when none is selected.</p></div>
 			<div class="member"><div class="sig">void SetDraggable(bool draggable);
-void SetModificationMessage(BMessage* message);</div><p>Dragging needs two screens or more. The message is adopted.</p></div>
-			<div class="member"><div class="sig">void SetCaption(const char* caption);</div><p>A line in the lower left; NULL hides it.</p></div>
+void SetModificationMessage(BMessage* message);</div><p>Dragging needs two screens or more. The view takes ownership of the message.</p></div>
+			<div class="member"><div class="sig">void SetCaption(const char* caption);</div><p>Shows a line of text in the lower left. NULL hides it.</p></div>
 			<div class="member"><div class="sig">void SetEnabled(bool enabled);
-bool IsEnabled() const;</div><p>False ignores mouse and keys. Settings uses this when the administrator lock is closed.</p></div>
+bool IsEnabled() const;</div><p>A disabled view ignores the mouse and the keys. Settings disables it while the administrator lock is closed.</p></div>
 			<div class="member"><div class="sig">status_t SetScreenBitmap(int32 id, const BBitmap* bitmap);
-BRect ScreenContentFrame(int32 id) const;</div><p>Added 1 Dec 2026. A picture inside a screen, scaled to its glass, under the Deskbar strip and the number; the view keeps a copy and NULL removes it. The Wallpaper page shows each screen&rsquo;s wallpaper this way. <code class="inline">ScreenContentFrame()</code> is where the picture goes, valid once the screen was drawn.</p></div>
+BRect ScreenContentFrame(int32 id) const;</div><p>Puts a picture inside a screen, scaled to its glass and drawn under the Deskbar strip and the number. The view keeps a copy, and NULL removes it. The Wallpaper page shows each screen&rsquo;s wallpaper this way. <code class="inline">ScreenContentFrame()</code> returns where the picture goes, once the screen has been drawn.</p></div>
 
 			<div class="see-also">
 				<strong>See also</strong>
@@ -435,20 +435,20 @@ BRect ScreenContentFrame(int32 id) const;</div><p>Added 1 Dec 2026. A picture in
 				<tr><th>Derived from</th><td>BControl</td></tr>
 				<tr><th>First user</th><td>Users and Accounts</td></tr>
 			</table>
-			<p><code class="inline">BTextField</code> is a one-line text field with the frame of
-			<a href="#BPasswordControl">BPasswordControl</a>: the same corners, focus ring and height. Put it next
-			to a password field and the two match.</p>
+			<p><code class="inline">BTextField</code> is a text field of one line that has the frame of
+			<a href="#BPasswordControl">BPasswordControl</a>, with the same corners, focus ring and height. Next to a
+			password field, the two match.</p>
 			<p>The control's message goes out on Enter, and when the focus leaves a field whose text changed. The
 			modification message goes out on every change.</p>
 
 			<figure class="stage">
 				<div class="shot sys"><div style="display:flex;justify-content:space-between;width:300px;padding:9px 12px;border-radius:8px;border:1px solid #b8b8b8;background:#fff;color:#999"><span>Full name</span><span>/boot/home/users/anna</span></div></div>
-				<figcaption><span>Empty, with its placeholder and a hint at the right</span><span class="badge-mockup">Mockup</span></figcaption>
+				<figcaption><span>An empty field with its placeholder, and a hint at the right</span><span class="badge-mockup">Mockup</span></figcaption>
 			</figure>
 
 			<div class="use-grid">
 				<div class="use-box yes"><h4>Use it for</h4><p>A name, a path or another short value in a form.</p></div>
-				<div class="use-box no"><h4>Not for</h4><p>A password: that is <a href="#BPasswordControl">BPasswordControl</a>.</p></div>
+				<div class="use-box no"><h4>Not for</h4><p>A password. Use <a href="#BPasswordControl">BPasswordControl</a> for that.</p></div>
 			</div>
 
 			<div class="member"><div class="sig">BTextField(const char* name, BMessage* message = NULL);</div></div>
@@ -462,7 +462,7 @@ const char* RightHint() const;</div><p>Gray text at the right edge, such as the 
 				will get.</p></div>
 			<div class="member"><div class="sig">void SetModificationMessage(BMessage* message);</div></div>
 			<div class="member"><div class="sig">void SetCompact(bool compact);
-bool IsCompact() const;</div><p>A lower field that lines up with a menu field and a button on a
+bool IsCompact() const;</div><p>Makes the field lower, so that it lines up with a menu field and a button on a
 				Settings page.</p></div>
 			<p>A text field is not archived.</p>
 <pre class="code">#include &lt;TextField.h&gt;
@@ -486,8 +486,8 @@ name-&gt;SetPlaceholder(B_TRANSLATE(<span class="s">"Full name"</span>));</pre>
 				<tr><th>Derived from</th><td>BView</td></tr>
 				<tr><th>First user</th><td>BGameControllerMotionView (the Tilt of a game controller)</td></tr>
 			</table>
-			<p><code class="inline">BTiltLevel</code> is a spirit level seen from above: a circle with a cross, a small center ring, and a bubble in the accent color. <code class="inline">x</code> and <code class="inline">y</code> run from -1 to 1, left to right and top to bottom, and the bubble stays inside the circle.</p>
-			<p>Use it for a two-axis value around a center, such as tilt, balance, or stick position. It only shows the value, is square (4 to 10 line heights), and follows dark mode like <a href="#BAxisBar">BAxisBar</a>.</p>
+			<p><code class="inline">BTiltLevel</code> is a spirit level seen from above. A circle holds a cross and a small ring at the center, and the bubble is drawn in the accent color. <code class="inline">x</code> runs from -1 to 1 left to right, <code class="inline">y</code> from top to bottom, and the bubble never leaves the circle.</p>
+			<p>Use it for a value on two axes around a center, such as the tilt of a controller or the position of a stick. Like <a href="#BAxisBar">BAxisBar</a> it only shows the value and follows dark mode. The view is square, between 4 and 10 line heights wide.</p>
 
 			<figure class="stage">
 				<div class="shot sys">
@@ -499,9 +499,9 @@ name-&gt;SetPlaceholder(B_TRANSLATE(<span class="s">"Full name"</span>));</pre>
 			<div class="member"><div class="sig">BTiltLevel(const char* name);</div></div>
 			<div class="member"><div class="sig">void SetValue(float x, float y);
 float X() const;
-float Y() const;</div><p>Each clamped to -1 to 1; NaN is 0. It redraws only when the value changed.</p></div>
+float Y() const;</div><p>Both values are clamped to -1 to 1, and NaN counts as 0. The level redraws only when a value changed.</p></div>
 			<div class="member"><div class="sig">void SetEnabled(bool enabled);
-bool IsEnabled() const;</div><p>False draws the level gray, the bubble included, as a disabled control. True at first.</p></div>
+bool IsEnabled() const;</div><p>A disabled level is drawn gray, bubble and all, like any disabled control. A new level is enabled.</p></div>
 <pre class="code">#include &lt;TiltLevel.h&gt;
 
 BAppearanceKit::BTiltLevel* level = <span class="k">new</span> BAppearanceKit::BTiltLevel(<span class="s">"tilt"</span>);

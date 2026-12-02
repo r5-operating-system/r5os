@@ -24,11 +24,11 @@
 		<section class="page-hero">
 			<span class="kit-label">libr5bt.so</span>
 			<h1>The Bluetooth Kit</h1>
-			<p>R5's <code class="inline">libr5bt.so</code> is the Bluetooth panel and the controller behind it. The
-			Bluetooth page in Settings shows the panel as its page. A program can show it too, or use the
-			controller alone. It sits on top of Haiku's <code class="inline">libbluetooth</code> and
-			<code class="inline">bluetooth_server</code>, which stay as they are for Haiku programs. The code is
-			R5's own and MIT.</p>
+			<p><code class="inline">libr5bt.so</code> holds the Bluetooth panel and the controller that runs
+			behind it. The Bluetooth page in Settings is that panel. Your program can show the same panel in its
+			own window, or talk to the controller and draw nothing. The kit is built on Haiku's
+			<code class="inline">libbluetooth</code> and <code class="inline">bluetooth_server</code>, and Haiku
+			programs that use those directly keep working unchanged. The code is R5's own and MIT.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
@@ -54,10 +54,10 @@
 			<tr><th>Contract</th><td>docs/LIBR5.md</td></tr>
 		</table>
 
-		<div class="note"><strong>Nothing waits on a radio.</strong> All work with bluetooth_server and
-		libbluetooth happens on the controller's own thread. A window only sends messages and receives the
-		state. bluetooth_server is a system service from boot; if it is not running, the controller asks
-		launch_daemon once to start it.</div>
+		<div class="note">A window never waits on the radio. Every call into bluetooth_server and
+		libbluetooth is made on the controller's own thread, and the window only sends messages and gets the
+		state back. bluetooth_server starts at boot as a system service. If it is not running, the controller
+		asks launch_daemon once to start it.</div>
 
 		<section class="entry" id="view">
 			<div class="entry-header"><h2>BluetoothView</h2><span class="kind">class</span></div>
@@ -65,27 +65,30 @@
 				<tr><th>Declared in</th><td>&lt;R5Bluetooth.h&gt;</td></tr>
 				<tr><th>Derived from</th><td>BGroupView</td></tr>
 			</table>
-			<p>My devices: the paired devices, each Connected or Not connected, and beside them a panel (a
-			<code class="inline">BAppearanceKit::BCard</code>) for the one chosen, with its kind, status, Classic
-			or Low Energy, address, the battery level when the device reports it, Disconnect and Forget. A
-			headset adds <em>Use for sound</em> (its sound choice and the Media output in one click); a game
-			controller adds <em>Test buttons&hellip;</em>, which opens Settings, Game controllers (the
-			<a href="game-kit.html">Game Kit</a>) with its live picture. Under it the devices nearby, with Pair and Scan; a
-			paired device is not repeated there. The last line has no box: "Bluetooth on", the radio in use, and
-			a radio menu when there is more than one radio. It starts its own
+			<p>The whole panel in one view. At the top is My devices, the paired devices, each marked Connected
+			or Not connected. Choosing one shows its details on a card
+			(<code class="inline">BAppearanceKit::BCard</code>) beside the list: what kind of device it is, its
+			status and address, whether it is Classic or Low Energy, and its battery level if the device reports
+			one. The card has Disconnect and Forget buttons. For a headset it also has <em>Use for sound</em>,
+			which makes the headset this person's sound output in one click. For a game controller it has
+			<em>Test buttons&hellip;</em>, which opens Settings at Game controllers (the
+			<a href="game-kit.html">Game Kit</a>) with a live picture of the controller.</p>
+			<p>Below that is the list of devices nearby, with Pair and Scan. Paired devices are not repeated
+			there. The bottom line has no box around it. It holds the "Bluetooth on" switch and the radio in use,
+			and becomes a menu when the computer has more than one radio. The view starts its own
 			<code class="inline">BluetoothController</code> when it is attached to a window and stops it when it
 			is detached.</p>
 			<figure class="stage">
-				<img src="img/bluetooth-page-qemu.png" alt="The Bluetooth page in Settings" />
-				<figcaption><span>The Bluetooth page in Settings, R5 without a Bluetooth radio, 16 Nov 2026</span><span class="badge-shot">Screenshot</span></figcaption>
+				<img src="img/bluetooth-page-qemu.png" alt="The Bluetooth page in Settings on a computer without a Bluetooth radio" />
+				<figcaption><span>The Bluetooth page in Settings, on a computer without a Bluetooth radio</span><span class="badge-shot">Screenshot</span></figcaption>
 			</figure>
 			<div class="member"><div class="sig">BluetoothView(bool settingsPage = false);</div>
-				<p><code class="inline">false</code>: with window insets, for a program's window.
-				<code class="inline">true</code>: without insets, for a Settings page.</p></div>
+				<p>Pass <code class="inline">false</code> in a program's own window, where the view keeps the usual
+				window insets. A Settings page passes <code class="inline">true</code> and gets no insets.</p></div>
 			<div class="member"><div class="sig">void SetRadioSwitchAllowed(bool allowed);</div>
-				<p>The switch turns Bluetooth on or off for the whole computer. A program keeps it disabled while
-				the administrator lock (<code class="inline">r5_admin_change_allowed()</code>) is closed. Scanning
-				stays usable for everyone. On by default.</p></div>
+				<p>The switch turns Bluetooth on or off for the whole computer, so keep it disabled while the
+				administrator lock (<code class="inline">r5_admin_change_allowed()</code>) is closed. Anyone can still
+				scan. The switch is allowed by default.</p></div>
 <pre><code>#include &lt;AdminLock.h&gt;
 #include &lt;R5Bluetooth.h&gt;
 
@@ -101,14 +104,14 @@ BLayoutBuilder::Group&lt;&gt;(this, B_VERTICAL, 0)
 				<tr><th>Declared in</th><td>&lt;R5Bluetooth.h&gt;</td></tr>
 				<tr><th>Derived from</th><td>BLooper</td></tr>
 			</table>
-			<p>Reads the radios and the switch from bluetooth_server every 3 seconds, scans when asked, and
-			reports.</p>
+			<p>The controller asks bluetooth_server for the radios and the switch every 3 seconds, scans when
+			you ask it to, and sends what it finds to its target.</p>
 			<div class="member"><div class="sig">BluetoothController(const BMessenger&amp; target);</div>
-				<p><code class="inline">target</code> receives the state.</p></div>
+				<p>The state goes to <code class="inline">target</code>.</p></div>
 			<div class="member"><div class="sig">status_t Start();</div>
-				<p>Runs the looper and sends the first state. Stop it by sending it <code class="inline">B_QUIT_REQUESTED</code>.
-				Do not <code class="inline">Lock()</code> it from a window: libbluetooth's own calls have no
-				timeout.</p></div>
+				<p>Runs the looper and sends the first state. To stop it, send it <code class="inline">B_QUIT_REQUESTED</code>.
+				Never <code class="inline">Lock()</code> the controller from a window, because libbluetooth's own
+				calls have no timeout.</p></div>
 			<p>Send these to the controller:</p>
 			<table class="facts">
 				<tr><th>kMsgBluetoothScan</th><td>Look for devices nearby, about 13 seconds.</td></tr>
@@ -118,13 +121,14 @@ BLayoutBuilder::Group&lt;&gt;(this, B_VERTICAL, 0)
 				<tr><th>kMsgBluetoothRefresh</th><td>Read and send the state again.</td></tr>
 				<tr><th>kMsgBluetoothPair</th><td><code class="inline">"bdaddr"</code> (bdaddr_t),
 					<code class="inline">"name"</code> and <code class="inline">"class"</code> (uint32) of a device
-					from the scan: stop the scan and pair with it. The panel's Pair button sends it. The result
-					shows in the device's own events; there is no reply message yet.</td></tr>
+					from the scan: stop the scan and pair with it. The panel's Pair button sends it. The target
+					gets <code class="inline">kMsgBluetoothPairResult</code> when the pairing ends.</td></tr>
 			</table>
 			<p>The target receives these:</p>
 			<table class="facts">
 				<tr><th>kMsgBluetoothStateChanged</th><td>A <code class="inline">BluetoothState</code>; read it with <code class="inline">state.Unarchive(*message)</code>.</td></tr>
 				<tr><th>kMsgBluetoothRadioResult</th><td><code class="inline">"on"</code> and <code class="inline">"status"</code> (int32) after <code class="inline">kMsgBluetoothSetRadio</code>.</td></tr>
+				<tr><th>kMsgBluetoothPairResult</th><td><code class="inline">"paired"</code> (bool) and <code class="inline">"name"</code> at the end of a <code class="inline">kMsgBluetoothPair</code>.</td></tr>
 			</table>
 		</section>
 
@@ -133,127 +137,135 @@ BLayoutBuilder::Group&lt;&gt;(this, B_VERTICAL, 0)
 			<p><code class="inline">service</code> is <code class="inline">BLUETOOTH_SERVICE_STARTING</code>,
 			<code class="inline">RUNNING</code>, <code class="inline">FAILED</code> (it could not be started) or
 			<code class="inline">STOPPED</code> (it was running and is gone). <code class="inline">radioEnabled</code>
-			is the switch. <code class="inline">radios</code> lists one <code class="inline">BluetoothRadioInfo</code>
-			per radio (<code class="inline">id</code>, <code class="inline">name</code>,
-			<code class="inline">address</code>), and <code class="inline">radio</code> is the one in use, or -1.
-			<code class="inline">scanning</code> and <code class="inline">scanned</code> say whether a scan runs or
-			has finished, and <code class="inline">devices</code> lists what the last scan found.</p>
+			is the switch. There is one <code class="inline">BluetoothRadioInfo</code> in
+			<code class="inline">radios</code> for each radio, with its <code class="inline">id</code>,
+			<code class="inline">name</code> and <code class="inline">address</code>, and
+			<code class="inline">radio</code> is the one in use, or -1. <code class="inline">scanning</code> is
+			true while a scan runs and <code class="inline">scanned</code> once it has finished. What the last
+			scan found is in <code class="inline">devices</code>.</p>
 			<div class="member"><div class="sig">struct BluetoothDeviceInfo;</div>
-				<p><code class="inline">address</code>, <code class="inline">name</code> (empty when the device
-				sent none), <code class="inline">deviceClass</code> (the 24-bit class of device) and
+				<p>One device from a scan. It has an <code class="inline">address</code>, a
+				<code class="inline">name</code> that is empty when the device sent none, the 24-bit class of
+				device in <code class="inline">deviceClass</code>, and the signal strength in
 				<code class="inline">rssi</code> (dBm, or 127 when not reported). <code class="inline">Kind()</code>
-				turns the class into "Phone", "Headphones", "Mouse" and the like. <code class="inline">DisplayName()</code>
-				is the name, or the kind, or the address. <code class="inline">SignalLevel()</code> gives 0 to 4 bars
-				for <code class="inline">r5_level_glyph_draw(R5_LEVEL_SIGNAL)</code>, 10 dB per bar from -90 dBm, or
-				-1.</p></div>
+				turns the class into a word such as "Phone", "Headphones" or "Mouse". <code class="inline">DisplayName()</code>
+				returns the name if there is one, otherwise the kind, otherwise the address. For
+				<code class="inline">r5_level_glyph_draw(R5_LEVEL_SIGNAL)</code>, <code class="inline">SignalLevel()</code>
+				gives 0 to 4 bars at 10 dB per bar from -90 dBm, or -1.</p></div>
 			<div class="member"><div class="sig">struct BluetoothPairedDevice;<br>static void BluetoothState::UnarchivePaired(const BMessage&amp; archive, std::vector&lt;BluetoothPairedDevice&gt;&amp; devices);</div>
-				<p>A paired device: <code class="inline">info</code> (a <code class="inline">BluetoothDeviceInfo</code>),
-				<code class="inline">lowEnergy</code>, <code class="inline">hid</code> (LE HID over GATT),
-				<code class="inline">connected</code> and <code class="inline">battery</code> (percent, or -1; an LE
-				device with the Battery Service, or a Classic headset that sends it over HFP, while connected),
-				with <code class="inline">IsAudio()</code> and <code class="inline">IsGameController()</code> from
-				the class of device. They come in the same
-				<code class="inline">kMsgBluetoothStateChanged</code> message; read them with
-				<code class="inline">UnarchivePaired()</code>. bluetooth_server gives names and states, never
-				keys.</p></div>
+				<p>A paired device. <code class="inline">info</code> is its
+				<code class="inline">BluetoothDeviceInfo</code>. <code class="inline">lowEnergy</code>,
+				<code class="inline">hid</code> (LE HID over GATT) and <code class="inline">connected</code> are
+				flags, and <code class="inline">battery</code> is a percentage or -1. A battery level is only known
+				while the device is connected, and only for an LE device with the Battery Service or a Classic
+				headset that reports it over HFP. <code class="inline">IsAudio()</code> and
+				<code class="inline">IsGameController()</code> look at the class of device.</p>
+				<p>The paired devices arrive in the same <code class="inline">kMsgBluetoothStateChanged</code>
+				message; read them with <code class="inline">UnarchivePaired()</code>. bluetooth_server hands out
+				names and states, never keys.</p></div>
 		</section>
 
 		<section class="entry" id="switch">
 			<div class="entry-header"><h2 class="plain">The Bluetooth switch</h2></div>
-			<p>Bluetooth has no power-off command for the radio. When the switch is off, bluetooth_server writes
-			"no inquiry scan, no page scan" to every radio, so nothing can find this computer or connect to it,
-			and it refuses scans and connections, outgoing and incoming. It keeps the choice in
-			<code class="inline">B_SYSTEM_SETTINGS_DIRECTORY/bluetooth/r5_radio</code>, so it holds after a
-			restart. bluetooth_server is a system service that runs from boot; that folder is its own. Turning it on again allows scans and connections, and lets paired devices
-			connect again by themselves ("page scan" on), so a game controller comes back after sleep. It does
-			not make the computer visible to a scan of strangers.</p>
+			<p>Bluetooth itself has no command to power a radio off. When the switch is off, bluetooth_server
+			sets every radio to "no inquiry scan, no page scan", so no other device can find this computer or
+			connect to it. It also refuses scans and connections in both directions. The choice is kept in
+			<code class="inline">B_SYSTEM_SETTINGS_DIRECTORY/bluetooth/r5_radio</code>, a folder that belongs to
+			bluetooth_server, so it survives a restart.</p>
+			<p>Turning the switch on again allows scans and connections, and turns page scan back on so that
+			paired devices can reconnect by themselves. That is how a game controller comes back after sleep.
+			The computer stays invisible to scans from devices it has not paired with.</p>
 		</section>
 
 		<section class="entry" id="remote">
 			<div class="entry-header"><h2>RemoteDevice</h2><span class="kind">Bluetooth Kit, one addition</span></div>
 			<div class="member"><div class="sig">int8 GetRSSI();</div>
 				<p>The signal strength from the inquiry that found the device, in dBm, or
-				<code class="inline">HCI_RSSI_INVALID</code> (127). R5 ships it in libbluetooth.so; the other calls
-				stay as they are.</p></div>
+				<code class="inline">HCI_RSSI_INVALID</code> (127). This call is in R5's libbluetooth.so; the rest
+				of the class is Haiku's.</p></div>
 		</section>
 
 		<section class="entry" id="hid">
 			<div class="entry-header"><h2 class="plain">Game controllers, mice and keyboards</h2></div>
-			<p>A paired Bluetooth HID device (Classic Bluetooth) behaves like the same device on USB, so a
-			program needs nothing new. A game controller appears under
-			<code class="inline">/dev/joystick/bluetooth/</code> and is found by
-			<code class="inline">BJoystick::CountDevices()</code> and the Joysticks panel, with the same
-			protocol as a USB controller; buttons keep their raw numbers. A mouse and a keyboard go to
-			input_server through its own add-ons. The driver behind it, bluetooth_hid, reuses Haiku's HID parser
-			from usb_hid; bluetooth_server holds the radio connection and passes the reports on.</p>
-			<p>Pairing asks for nothing with a controller or a mouse (Just Works). A keyboard shows a window with
-			a number to type on it. A pairing that the other device starts by itself is refused: pair from the
-			panel.</p>
+			<p>A paired Classic Bluetooth HID device behaves like the same device on USB, so a program needs
+			nothing new to use it. A game controller appears under
+			<code class="inline">/dev/joystick/bluetooth/</code>, where <code class="inline">BJoystick::CountDevices()</code>
+			and the Joysticks panel find it. It speaks the same protocol as a USB controller, and its buttons keep
+			their raw numbers. Mice and keyboards reach input_server through its usual add-ons. The driver,
+			bluetooth_hid, uses Haiku's HID parser from usb_hid, while bluetooth_server holds the radio connection
+			and passes the reports on.</p>
+			<p>A controller or a mouse pairs without asking anything (Just Works). A keyboard opens a window
+			with a number to type on it. If the other device starts a pairing on its own, it is refused, so
+			pairing always starts from the panel.</p>
 			<p>Rumble, trigger effects and motion are in the <a href="game-kit.html#feel">Game Kit</a>.</p>
+		</section>
 
 		<section class="entry" id="le">
 			<div class="entry-header"><h2 class="plain">Low Energy devices</h2></div>
-			<p>A scan finds Classic and Low Energy devices together: while the Classic inquiry runs,
-			bluetooth_server also scans for LE (extended scanning where the radio has it). An LE device shows in
-			the same list once it has a name and can be connected to. Pair connects to it as the central and
-			pairs with LE Secure Connections (ECDH P-256), or with legacy pairing for an older device. A keyboard
-			that must type a number gets the same number window as a Classic keyboard; a device that shows a
-			number asks for it, or asks whether the two numbers match. A notification says when the pairing is
-			done, or that it did not work. The keys are kept by the
-			system for the whole computer, in <code class="inline">/boot/system/settings/bluetooth</code>, readable
-			by bluetooth_server only.</p>
-			<p>A mouse or keyboard with the HID service (HID over GATT) then becomes an input device like a USB
-			one: bluetooth_server reads its report map and hands its reports to the same bluetooth_hid driver as
-			Classic HID, so input_server needs nothing new. A paired device comes back by itself when it wakes
-			up.</p>
+			<p>One scan finds Classic and Low Energy devices together. While the Classic inquiry runs,
+			bluetooth_server also scans for LE, with extended scanning where the radio has it. An LE device joins
+			the same list once it has a name and accepts connections. Pair connects to it as the central and uses
+			LE Secure Connections (ECDH P-256), or legacy pairing for an older device.</p>
+			<p>A keyboard that needs a number typed on it gets the same number window as a Classic keyboard. A
+			device that shows a number asks for it to be entered, or asks whether the two numbers match. When
+			the pairing is done, or fails, a notification says so. The keys belong to the whole computer and are
+			stored in <code class="inline">/boot/system/settings/bluetooth</code>, where only bluetooth_server can
+			read them.</p>
+			<p>After pairing, a mouse or keyboard with the HID service (HID over GATT) becomes an input device
+			like a USB one. bluetooth_server reads its report map and hands the reports to bluetooth_hid, the same
+			driver Classic HID uses, so input_server needs nothing new. A paired device reconnects by itself when
+			it wakes up.</p>
 		</section>
 
 		<section class="entry" id="le-l2cap">
-			<div class="entry-header"><h2>sockaddr_l2cap_le</h2><span class="kind">struct, &lt;R5BluetoothLE.h&gt; (private for now)</span></div>
+			<div class="entry-header"><h2>sockaddr_l2cap_le</h2><span class="kind">struct, private header &lt;R5BluetoothLE.h&gt;</span></div>
 			<p>An L2CAP socket (<code class="inline">AF_BLUETOOTH</code>, <code class="inline">SOCK_SEQPACKET</code>,
 			<code class="inline">BLUETOOTH_PROTO_L2CAP</code>) that gets this address instead of
-			<code class="inline">sockaddr_l2cap</code> works on Low Energy links. Its extra fields are the channel,
-			the address type (public or random) and, for <code class="inline">connect()</code>, the mode.</p>
+			<code class="inline">sockaddr_l2cap</code> works on Low Energy links. On top of the usual fields it
+			carries the channel and the address type (public or random), and for <code class="inline">connect()</code>
+			also the mode.</p>
 			<div class="member"><div class="sig">connect(fd, &amp;address, sizeof(address)); // l2cap_psm, l2cap_mode</div>
-				<p>Opens an LE credit-based channel on a device that is already connected: mode
+				<p>Opens an LE credit-based channel to a device that is already connected. The mode is
 				<code class="inline">R5_L2CAP_MODE_LE_CREDIT</code>, or <code class="inline">R5_L2CAP_MODE_ENHANCED_CREDIT</code>
-				(the mode EATT uses, PSM 0x27). One <code class="inline">send()</code> is one message; the system
-				splits it by the credits the device gives.</p></div>
+				for the mode EATT uses (PSM 0x27). Each <code class="inline">send()</code> is one message, and the
+				system splits it up according to the credits the device grants.</p></div>
 			<div class="member"><div class="sig">bind(); listen(); accept(); // l2cap_psm 1 to 0xFF</div>
 				<p>Waits for a device to open a channel on that LE PSM.</p></div>
 			<div class="member"><div class="sig">bind(); // l2cap_cid R5_L2CAP_CID_ATT or R5_L2CAP_CID_SMP</div>
-				<p>The fixed channels of every LE link. Only bluetooth_server may hold them; an application uses
-				GATT through it.</p></div>
+				<p>Every LE link has these fixed channels. Only bluetooth_server may bind them, so an application
+				goes through bluetooth_server for GATT.</p></div>
 		</section>
 
 		<section class="entry" id="audio">
 			<div class="entry-header"><h2 class="plain">Headphones and speakers</h2><span class="kind">Media Kit</span></div>
-			<p>A Bluetooth headset is an ordinary audio output of the Media Kit, so a program needs nothing new:
-			it plays to the system mixer as always. The media add-on
-			<code class="inline">bluetooth_audio.media_addon</code> adds one output, "Bluetooth audio"
-			(<code class="inline">B_BUFFER_CONSUMER | B_PHYSICAL_OUTPUT</code>), that takes float stereo at
-			44.1 kHz from the mixer. Choose it as the audio output in Media. Its one parameter, Volume, is the
-			headset's own volume when the headset supports AVRCP absolute volume; the buttons on the headset
-			move it too.</p>
-			<p>The sound goes out as SBC, the codec every A2DP headset has, encoded by R5's own MIT encoder. R5
-			picks the best setting the headset accepts at 44.1 kHz, the rate every headset has: joint stereo, 16 blocks, 8 subbands and the highest
-			bitpool within A2DP's limit of 512 kb/s. The encoder works on the mixer's float samples directly. The
-			latency the node reports includes the delay the headset reports, so a video player keeps picture and
-			sound together. After 5 seconds of silence the stream pauses, so the headset can sleep; the next
-			sound starts it again.</p>
-			<p>Which headset is each person's own choice, in
-			<code class="inline">~/config/settings/Media/bluetooth_audio</code>. A program finds it with
-			<code class="inline">find_directory(B_USER_SETTINGS_DIRECTORY)</code>; the command
-			<code class="inline">bt_audio use XX:XX:XX:XX:XX:XX</code> sets it. With no choice, a paired headset
-			that connects plays. Either way the link must be encrypted. When sound starts, R5 connects to the chosen headset by itself.</p>
-			<div class="note"><strong>Limits.</strong> Play and pause on the headset start and stop the sound, but do not pause the program that plays. The headset is chosen with <code class="inline">bt_audio</code>; the Bluetooth page has no choice for it yet. The codec is SBC only: no AAC, aptX or LE Audio.</div>
+			<p>A Bluetooth headset is an ordinary Media Kit audio output, so a program plays to the system mixer
+			as it always has. The media add-on <code class="inline">bluetooth_audio.media_addon</code> adds one
+			output, "Bluetooth audio" (<code class="inline">B_BUFFER_CONSUMER | B_PHYSICAL_OUTPUT</code>), which
+			takes float stereo at 44.1 kHz from the mixer. It has a single parameter, Volume. When the headset
+			supports AVRCP absolute volume, that is the headset's own volume, and the buttons on the headset move
+			it as well.</p>
+			<p>The sound is sent as SBC, the codec every A2DP headset has, using R5's own MIT encoder. It runs at
+			44.1 kHz, a rate every headset accepts, with joint stereo, 16 blocks, 8 subbands and the highest
+			bitpool that fits A2DP's limit of 512 kb/s. The encoder takes the mixer's float samples directly. The
+			latency the node reports includes the delay the headset reports, so a video player can keep picture
+			and sound together. After 5 seconds of silence the stream pauses so the headset can sleep, and the
+			next sound starts it again.</p>
+			<p>Each person picks their own headset. The choice is stored in
+			<code class="inline">~/config/settings/Media/bluetooth_audio</code>, which a program finds with
+			<code class="inline">find_directory(B_USER_SETTINGS_DIRECTORY)</code>. <em>Use for sound</em> on the
+			Bluetooth page sets it and makes "Bluetooth audio" the Media output; the command
+			<code class="inline">bt_audio use XX:XX:XX:XX:XX:XX</code> sets the choice from a shell. Without a
+			choice, any paired headset that connects plays. In both cases the link must be encrypted. When sound
+			starts, R5 connects to the chosen headset by itself.</p>
+			<div class="note"><strong>Limits.</strong> Play and pause on the headset start and stop the sound, but they do not pause the program that is playing. The only codec is SBC; AAC, aptX and LE Audio are not supported.</div>
 		</section>
 
 		<section class="entry" id="settings">
 			<div class="entry-header"><h2 class="plain">Where people see it</h2></div>
-			<p>Settings, Devices, Bluetooth, the first page under Devices: the panel as a page, with its own icon
-			and the preferences wrench. Only the switch waits for the lock. The Bluetooth program shows the same panel in its own window, and the Bluetooth item in Deskbar opens it. It replaced Haiku's Bluetooth
-			preferences.</p>
+			<p>In Settings the panel is the Bluetooth page, the first page under Devices, with its own icon and
+			the preferences wrench. Only the switch waits for the administrator lock. The Bluetooth program shows
+			the same panel in a window of its own, and the Bluetooth item in Deskbar opens it. That program takes
+			the place of Haiku's Bluetooth preferences.</p>
 		</section>
 	</main>
 </div>

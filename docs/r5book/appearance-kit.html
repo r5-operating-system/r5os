@@ -26,8 +26,11 @@
 				"#BColorPicker": "appearance-controls.html#BColorPicker",
 				"#BIconView": "appearance-controls.html#BIconView",
 				"#stretched": "appearance-controls.html#BIconView",
+				"#BNote": "appearance-controls.html#BNote",
 				"#BPasswordControl": "appearance-controls.html#BPasswordControl",
+				"#BPasswordStrengthBar": "appearance-controls.html#BPasswordStrengthBar",
 				"#BScreenArrangement": "appearance-controls.html#BScreenArrangement",
+				"#BTextField": "appearance-controls.html#BTextField",
 				"#BTiltLevel": "appearance-controls.html#BTiltLevel",
 				"#BAdminLockBar": "appearance-settings.html#BAdminLockBar",
 				"#BPageHeader": "appearance-settings.html#BPageHeader",
@@ -54,16 +57,16 @@
 		<section class="page-hero">
 			<span class="kit-label">libr5ui.so</span>
 			<h1>The Appearance Kit</h1>
-			<p>The parts R5's own windows are built from: Settings, About, Display, Sign in, and the lock
-			screen. All classes live in <code class="inline">namespace BAppearanceKit</code>, follow the
-			system colors and font size, and can be archived.</p>
+			<p>R5 builds its own windows from these classes, Settings and its pages as much as Sign in and
+			the lock screen. They live in <code class="inline">namespace BAppearanceKit</code>. Each one
+			follows the system colors and font size, and each one can be archived.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
 			<h3>What is in this kit</h3>
 			<ul>
 				<li><a href="appearance-cards.html">Cards &amp; layout</a> &mdash; <code class="inline">BActionCard</code>, <code class="inline">BCard</code>, <code class="inline">BCardStrip</code>, <code class="inline">BCardStripItem</code>.</li>
-				<li><a href="appearance-controls.html">Controls &amp; views</a> &mdash; <code class="inline">BAccentButton</code>, <code class="inline">BAxisBar</code>, <code class="inline">BIconView</code>, <code class="inline">BPasswordControl</code>, <code class="inline">BScreenArrangement</code>, <code class="inline">BTiltLevel</code>.</li>
+				<li><a href="appearance-controls.html">Controls &amp; views</a> &mdash; <code class="inline">BAccentButton</code>, <code class="inline">BAxisBar</code>, <code class="inline">BColorDots</code>, <code class="inline">BColorPicker</code>, <code class="inline">BIconView</code>, <code class="inline">BNote</code>, <code class="inline">BPasswordControl</code>, <code class="inline">BPasswordStrengthBar</code>, <code class="inline">BScreenArrangement</code>, <code class="inline">BTextField</code>, <code class="inline">BTiltLevel</code>.</li>
 				<li><a href="appearance-settings.html">Settings &amp; accounts</a> &mdash; <code class="inline">BAdminLockBar</code>, <code class="inline">BPageHeader</code>, <code class="inline">BSidebar</code>, <code class="inline">BSidebarItem</code>, <code class="inline">BUserCard</code>, <code class="inline">BUserListItem</code>.</li>
 				<li><a href="appearance-effects.html">Functions &amp; effects</a> &mdash; <code class="inline">r5_screen_draw()</code>, <code class="inline">r5_avatar_draw()</code>, and window glass/shadows.</li>
 				<li><a href="appearance-themes.html">Theming</a> &mdash; themes, dark mode, the R5 Modern controls, and how a program follows them.</li>
@@ -87,22 +90,22 @@
 			<a class="kit-card" href="appearance-cards.html">
 				<span class="mono">BActionCard &middot; BCard &middot; BCardStrip &middot; BCardStripItem</span>
 				<h3>Cards &amp; layout</h3>
-				<p>Rounded containers, clickable start-page cards, and horizontal picture card strips.</p>
+				<p>Rounded panels that hold a layout. The clickable cards on a start page, and a row of picture cards to choose from.</p>
 			</a>
 			<a class="kit-card" href="appearance-controls.html">
-				<span class="mono">BAccentButton &middot; BAxisBar &middot; BIconView &middot; BPasswordControl &middot; BScreenArrangement &middot; BTiltLevel</span>
+				<span class="mono">BAccentButton &middot; BAxisBar &middot; BColorDots &middot; BColorPicker &middot; BIconView &middot; BNote &middot; BPasswordControl &middot; BPasswordStrengthBar &middot; BScreenArrangement &middot; BTextField &middot; BTiltLevel</span>
 				<h3>Controls &amp; views</h3>
-				<p>Primary action buttons, password fields, pixel-sharp icons, screen arrangement, and live input meters.</p>
+				<p>The button for the main action of a window, the text and password fields, and an icon view that stays sharp at any size. Also colour choosers, the picture of the screens, and the meters for a live input.</p>
 			</a>
 			<a class="kit-card" href="appearance-settings.html">
 				<span class="mono">BAdminLockBar &middot; BPageHeader &middot; BSidebar &middot; BSidebarItem &middot; BUserCard &middot; BUserListItem</span>
 				<h3>Settings &amp; accounts</h3>
-				<p>Settings window sidebar, page headers, administrator lock bar, and account selection cards and rows.</p>
+				<p>What the Settings window is made of: the list at the left, the title of a page and the lock bar for pages that need an administrator. The account cards and rows come from here too.</p>
 			</a>
 			<a class="kit-card" href="appearance-effects.html">
 				<span class="mono">R5UI.h &middot; WindowEffects.h</span>
 				<h3>Functions &amp; effects</h3>
-				<p>Drawing helpers for screens and avatars, plus desktop window shadow and frosted glass controls.</p>
+				<p>C calls that draw a screen or an avatar. A program also turns the window shadow and the frosted glass on or off here.</p>
 			</a>
 		</div>
 	</main>

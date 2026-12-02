@@ -52,18 +52,18 @@
 		<section class="page-hero">
 			<span class="kit-label">libr5ui.so &middot; namespace BAppearanceKit</span>
 			<h1>Settings &amp; accounts</h1>
-			<p>Navigation, headers, administrator lock controls, and user account views.</p>
+			<p>The Settings window is built from these classes: the list at the left, the title of each page and the lock for pages that need an administrator. The views that show an account, on Sign in and elsewhere, are here too.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
 			<h3>What is in this page</h3>
 			<ul>
-				<li><a href="#BAdminLockBar">BAdminLockBar</a> &mdash; Administrator lock bar and privilege helpers.</li>
-				<li><a href="#BPageHeader">BPageHeader</a> &mdash; Heading card with eyebrow, title, subtitle, and icon.</li>
-				<li><a href="#BSidebar">BSidebar</a> &mdash; Collapsible category list with search filter.</li>
+				<li><a href="#BAdminLockBar">BAdminLockBar</a> &mdash; The lock for machine settings, and the calls behind it.</li>
+				<li><a href="#BPageHeader">BPageHeader</a> &mdash; The heading at the top of a page.</li>
+				<li><a href="#BSidebar">BSidebar</a> &mdash; A list of categories that fold, with a search filter.</li>
 				<li><a href="#BSidebarItem">BSidebarItem</a> &mdash; One row inside a <code class="inline">BSidebar</code>.</li>
-				<li><a href="#BUserCard">BUserCard</a> &mdash; Compact selectable account card.</li>
-				<li><a href="#BUserListItem">BUserListItem</a> &mdash; Two-line account row for a <code class="inline">BListView</code>.</li>
+				<li><a href="#BUserCard">BUserCard</a> &mdash; A small account card that can be selected.</li>
+				<li><a href="#BUserListItem">BUserListItem</a> &mdash; An account row of two lines for a <code class="inline">BListView</code>.</li>
 			</ul>
 		</nav>
 
@@ -76,9 +76,9 @@
 				<tr><th>Derived from</th><td>BGroupView</td></tr>
 				<tr><th>First user</th><td>Time, Screen, Network, Printers, Repositories, VirtualMemory, Settings; Device Manager; Media (the calls, not the bar)</td></tr>
 			</table>
-			<p><code class="inline">BAdminLockBar</code> is the lock for machine settings. A program runs as the signed-in person; a change that needs an administrator goes to Sign in (Login), which checks the grant and makes the change.</p>
-			<p>The bar shows a label and an Unlock button. While locked, views in its window are gray. Unlock opens the administrator prompt on Sign in's own screen (<a href="admin-kit.html#BAdminRequest">BAdminRequest</a>); an administrator also starts locked, and a Yes opens the program until it quits. <code class="inline">AdminLockBar</code> is a typedef for this class, the name the preferences have always used.</p>
-			<p>It was compiled into each preference under GPL-3.0-or-later. Since November 2026 it is part of <code class="inline">libr5ui.so</code> and MIT, so any program can link it. Login, the side that checks the password, stays GPL and is reached only by messages.</p>
+			<p><code class="inline">BAdminLockBar</code> is the lock for settings that belong to the whole machine. A program runs as the signed-in person, so it cannot make such a change itself. It sends the change to Sign in (Login), which checks the grant and carries it out.</p>
+			<p>The bar shows a label and an Unlock button. While it is locked, the views in its window are gray. Unlock opens the administrator prompt on Sign in's own screen (<a href="admin-kit.html#BAdminRequest">BAdminRequest</a>). An administrator starts locked as well, and a Yes keeps the program open until it quits. <code class="inline">AdminLockBar</code> is a typedef for this class, under the name the preferences have always used.</p>
+			<p>The class is part of <code class="inline">libr5ui.so</code> and is MIT, so any program can link it. It reaches Login, the side that checks the password, only by messages.</p>
 
 			<figure class="stage">
 				<div class="shot sys" style="flex-direction:column;align-items:stretch;width:380px">
@@ -93,31 +93,32 @@
 			</figure>
 
 			<div class="use-grid">
-				<div class="use-box yes"><h4>Use it for</h4><p>A window that changes the whole computer: the clock, the screen mode, network, printers, drivers.</p></div>
-				<div class="use-box no"><h4>Not for</h4><p>The person's own settings. Those need no administrator and stay unlocked.</p></div>
+				<div class="use-box yes"><h4>Use it for</h4><p>A window that changes the whole computer, such as the clock, the screen mode or a driver.</p></div>
+				<div class="use-box no"><h4>Not for</h4><p>The person's own settings. They need no administrator and stay unlocked.</p></div>
 			</div>
 
 			<div class="member"><div class="sig">BAdminLockBar();</div>
 				<p>Put it in the window's bottom row. It asks Login when it is attached and watches the grant.</p></div>
 			<div class="member"><div class="sig">void SetExempt(BView* view, bool exempt);</div>
-				<p>Keeps one view usable while the lock is closed, for example the person's own account card in Users and Accounts.</p></div>
+				<p>Keeps one view usable while the lock is closed. The person's own account card is an example, since they may change it without an administrator.</p></div>
 			<div class="member"><div class="sig">bool AcceptsInput(BHandler* target) const;</div>
-				<p>Whether a click or key for <code class="inline">target</code> goes through now.</p></div>
+				<p>Returns true when a click or key for <code class="inline">target</code> would go through now.</p></div>
 			<div class="member"><div class="sig">status_t r5_admin_query(bool&amp; administrator, bool&amp; unlocked);
 bool r5_admin_change_allowed();</div>
-				<p>Asks Login. <code class="inline">unlocked</code> is true for uid 0 or while a grant runs (since 2 Dec 2026 not for an administrator without a Yes).
-				Both are false when Login cannot be asked.</p></div>
+				<p>Asks Login. <code class="inline">unlocked</code> is true for uid 0, or while a grant runs. An administrator
+				who has not answered Yes is locked like anyone else. Both are false when Login cannot be asked.</p></div>
 			<div class="member"><div class="sig">void r5_admin_prompt_unlock(BMessenger target);
 status_t r5_admin_unlock(const char* name, const char* password, BString&amp; error);
 status_t r5_admin_relock();</div>
-				<p>The administrator prompt (since 2 Dec 2026 on Sign in's own screen, not a window of this program), the
-				older unlock with a name and password without a window, and ending the grant. After a Yes,
-				<code class="inline">kMsgAdminLockChanged</code> goes to <code class="inline">target</code>. The password is
-				not logged.</p></div>
+				<p><code class="inline">r5_admin_prompt_unlock()</code> shows the administrator prompt on Sign in's own screen,
+				not in a window of this program. After a Yes, <code class="inline">kMsgAdminLockChanged</code> goes to
+				<code class="inline">target</code>. <code class="inline">r5_admin_unlock()</code> is the older unlock with a
+				name and password and no window, and <code class="inline">r5_admin_relock()</code> ends the grant. The
+				password is not logged.</p></div>
 			<div class="member"><div class="sig">status_t r5_admin_set_clock(unsigned long seconds);
 status_t r5_admin_set_timezone(int32 offset, const char* name);
 status_t r5_admin_set_clock_gmt(bool gmt);</div>
-				<p>The clock and the time zone, for Time and Settings.</p></div>
+				<p>Set the clock and the time zone. Time and Settings use them.</p></div>
 			<div class="member"><div class="sig">status_t r5_admin_set_driver_blocked(const char* driver, bool blocked, BString&amp; error);</div>
 				<p>Turns a packaged driver under <code class="inline">/boot/system/add-ons/kernel/</code> off or on for
 				the next start. Login refuses drivers the system needs to start. Device Manager uses it.</p></div>
@@ -125,8 +126,8 @@ status_t r5_admin_set_clock_gmt(bool gmt);</div>
 status_t r5_driver_settings_read(const char* fileName, const char* key, BString&amp; value);
 status_t r5_driver_settings_write(const char* fileName, const char* const* keys, int32 keyCount,
 	const char* lines, bool replaceFile);</div>
-				<p>Driver settings: the files a driver reads with <code class="inline">load_driver_settings()</code>.
-				The kernel reads them from the administrator's <code class="inline">config/settings/kernel/drivers</code>,
+				<p>These calls handle driver settings, the files a driver reads with
+				<code class="inline">load_driver_settings()</code>. The kernel reads them from the administrator's <code class="inline">config/settings/kernel/drivers</code>,
 				not from the signed-in person's home, so these calls always use that folder. <code class="inline">writable</code>
 				says whether this program may write there itself. <code class="inline">read</code> gives the text after
 				<code class="inline">key</code> on its line, or <code class="inline">B_NAME_NOT_FOUND</code>.
@@ -137,21 +138,21 @@ status_t r5_driver_settings_write(const char* fileName, const char* const* keys,
 			<div class="member"><div class="sig">status_t r5_admin_set_driver_setting(const char* fileName, const char* const* keys,
 	int32 keyCount, const char* lines, bool replaceFile, BString&amp; error);</div>
 				<p>The same write through Login, for a standard account with a grant. Login accepts only the
-				settings it knows, today those of Media: the buffer size (<code class="inline">play_buffer_frames</code>,
+				settings it knows, which are those of Media. They are the buffer size (<code class="inline">play_buffer_frames</code>,
 				<code class="inline">record_buffer_frames</code>) in <code class="inline">hda.settings</code> and
 				<code class="inline">usb_audio</code>, the USB channel layout, and virtual surround. Anything else is
 				refused.</p></div>
 
 			<div class="member"><div class="sig">void r5_show_shutdown_warning(bool reboot, const BMessage&amp; sessions,
 	BMessenger target, uint32 proceedWhat, bool requireUnlock = false);</div>
-				<p>The warning before a shut down or a restart while other people are signed in. It lists them and
-				how many programs each has open. <code class="inline">sessions</code> holds one
+				<p>Shows the warning before a shut down or a restart while other people are signed in. It lists
+				them, with the number of programs each one has open. <code class="inline">sessions</code> holds one
 				<code class="inline">"login"</code>, <code class="inline">"display"</code> and
 				<code class="inline">"apps"</code> per person. When the person goes on, <code class="inline">target</code>
 				gets <code class="inline">proceedWhat</code>, marked with
 				<a href="admin-kit.html#local"><code class="inline">r5_admin_mark_local()</code></a>. With
 				<code class="inline">requireUnlock</code>, as on Sign in and the lock screen, that button stays gray until
-				an administrator opens the lock. Added 25 Nov 2026.</p></div>
+				an administrator opens the lock.</p></div>
 <pre class="code"><span class="k">static const char*</span> kKeys[] = { <span class="s">"channel_layout"</span> };
 BString error;
 status_t status;
@@ -190,9 +191,9 @@ BLayoutBuilder::Group&lt;&gt;(bottomRow, B_HORIZONTAL)
 				<tr><th>Declared in</th><td>&lt;PageHeader.h&gt;</td></tr>
 				<tr><th>Library</th><td>libr5ui.so</td></tr>
 				<tr><th>Derived from</th><td>BCard</td></tr>
-				<tr><th>First user</th><td>Settings; Users &amp; Accounts is the second</td></tr>
+				<tr><th>First user</th><td>Settings</td></tr>
 			</table>
-			<p><code class="inline">BPageHeader</code> is the heading card at the top of a page: a small category line (the eyebrow), the title, a description, and an icon on the right. It draws itself and has no child views.</p>
+			<p><code class="inline">BPageHeader</code> is the heading card at the top of a page. Above the title sits a small line with the category, called the eyebrow. A description goes under the title and the page icon at the right. The card draws all of it itself and has no child views.</p>
 
 			<figure class="stage">
 				<div class="shot sys">
@@ -207,7 +208,7 @@ BLayoutBuilder::Group&lt;&gt;(bottomRow, B_HORIZONTAL)
 						</div>
 					</div>
 				</div>
-				<figcaption><span>Eyebrow, title, subtitle and the page icon</span><span class="badge-mockup">Mockup</span></figcaption>
+				<figcaption><span>A page header for Notifications</span><span class="badge-mockup">Mockup</span></figcaption>
 			</figure>
 
 			<div class="member"><div class="sig">BPageHeader(const char* name);</div></div>
@@ -215,9 +216,9 @@ BLayoutBuilder::Group&lt;&gt;(bottomRow, B_HORIZONTAL)
 void SetTitle(const char* text);
 void SetSubtitle(const char* text);
 void SetIcon(const BBitmap* icon);</div>
-				<p>An empty eyebrow hides that line without leaving a gap. The title is bold, 8 points above the
-				bold font; the subtitle is plain at 70 percent text color. Each line ends with an ellipsis when it
-				does not fit. The icon is drawn in a square of 48 units (<code class="inline">be_plain_font</code> size / 13 &times; 48); render it at exactly that size, or it is stretched and loses its sharp edges. Draw any wrench on it
+				<p>An empty eyebrow hides that line without leaving a gap. The title is bold, 8 points larger than the
+				bold font. The subtitle is plain, at 70 percent of the text color. Each line ends with an ellipsis when it
+				does not fit. The icon is drawn in a square of 48 units (<code class="inline">be_plain_font</code> size / 13 &times; 48). Render it at exactly that size, because any other size is stretched and loses its sharp edges. If the icon gets a wrench, draw it
 				before <code class="inline">SetIcon()</code>, which keeps a copy.</p></div>
 
 <pre class="code">BAppearanceKit::BPageHeader* heading = <span class="k">new</span> BAppearanceKit::BPageHeader(<span class="s">"heading"</span>);
@@ -242,7 +243,7 @@ heading-&gt;SetIcon(icon);</pre>
 				<tr><th>Derived from</th><td>BOutlineListView</td></tr>
 				<tr><th>First user</th><td>Settings, beside the page</td></tr>
 			</table>
-			<p><code class="inline">BSidebar</code> is a list of categories that fold, with one category open at a time, and a filter for search. The rows are <a href="#BSidebarItem">BSidebarItem</a>s: categories at the top level, pages under them with <code class="inline">AddUnder()</code>. Wrap it in a <code class="inline">BScrollView</code>.</p>
+			<p><code class="inline">BSidebar</code> is a list of categories that fold, one open at a time, with a filter for search. The rows are <a href="#BSidebarItem">BSidebarItem</a>s: categories at the top level, pages under them with <code class="inline">AddUnder()</code>. Wrap it in a <code class="inline">BScrollView</code>.</p>
 
 			<figure class="stage">
 				<div class="shot sys">
@@ -260,7 +261,7 @@ heading-&gt;SetIcon(icon);</pre>
 						<div class="m-row cat"><span class="hvif" style="width:20px;height:20px;font-size:6px">icon</span>Network<span class="count">3</span></div>
 					</div>
 				</div>
-				<figcaption><span>Home, a folded category with its count, the open category with a selected page and a locked page</span><span class="badge-mockup">Mockup</span></figcaption>
+				<figcaption><span>Personalization and Network are folded and show their count. System is open, with Information selected and Display locked.</span><span class="badge-mockup">Mockup</span></figcaption>
 			</figure>
 
 			<div class="member"><div class="sig">BSidebar(const char* name);</div></div>
@@ -274,10 +275,10 @@ bool SelectId(const char* id);</div>
 				It returns false when the id is missing.</p></div>
 			<div class="member"><div class="sig">void SetFilter(const char* text);
 const char* Filter() const;</div>
-				<p>Hides pages whose label and keywords do not contain the text, ignoring case, and unfolds every
-				category that still has a match. An empty filter puts every row back. Rows are hidden, not deleted.</p></div>
+				<p>Hides each page whose label and keywords do not contain the text, ignoring case, and unfolds every
+				category that still has a match. The rows are only hidden, and an empty filter brings them all back.</p></div>
 			<div class="member"><div class="sig">void SetFooter(const char* text);</div><p>A panel at the bottom of the list.</p></div>
-			<p>Up and Down move and skip a separator, Right unfolds, Left folds, Enter posts the selection message.</p>
+			<p>Up and Down move through the list and skip separators. Right unfolds a category and Left folds it. Enter posts the selection message.</p>
 
 <pre class="code">BAppearanceKit::BSidebar* list = <span class="k">new</span> BAppearanceKit::BSidebar(<span class="s">"sidebar"</span>);
 list-&gt;AddItem(home);
@@ -300,14 +301,14 @@ list-&gt;SetFilter(<span class="s">"display"</span>);</pre>
 				<tr><th>Library</th><td>libr5ui.so</td></tr>
 				<tr><th>Derived from</th><td>BListItem</td></tr>
 			</table>
-			<p>One row of a <a href="#BSidebar">BSidebar</a>: Home, a category, or a page. An empty label and an empty id make a separator, which cannot be selected.</p>
-			<p>Only a top-level row draws its icon; a page's text starts where the category name starts. The selection is a rounded rectangle in the selection blue with the text in the list background color.</p>
+			<p>One row of a <a href="#BSidebar">BSidebar</a>, which may be Home, a category or a page. A row with an empty label and an empty id is a separator and cannot be selected.</p>
+			<p>Only a top-level row draws its icon, and a page's text starts where the category name starts. A selected row gets a rounded rectangle in the selection blue, with its text in the list background color.</p>
 
 			<div class="member"><div class="sig">BSidebarItem(const char* label, const char* id, const BBitmap* icon = NULL);</div></div>
 			<div class="member"><div class="sig">void SetCount(int32 count);</div><p>Drawn on the right of a folded category.</p></div>
 			<div class="member"><div class="sig">void SetBadge(sidebar_badge badge);</div><p><code class="inline">B_SIDEBAR_BADGE_LOCKED</code> draws the small closed lock on a page that needs an administrator.</p></div>
 			<div class="member"><div class="sig">void SetEmphasized(bool bold);</div><p>A bold row, such as Home. It stays visible while a filter is active.</p></div>
-			<div class="member"><div class="sig">void SetKeywords(const char* keywords);</div><p>Extra words the filter matches, beyond the label.</p></div>
+			<div class="member"><div class="sig">void SetKeywords(const char* keywords);</div><p>Gives the filter extra words to match besides the label.</p></div>
 			<div class="member"><div class="sig">void SetIcon(const BBitmap* icon);
 const char* Label() const;
 const char* Id() const;</div></div>
@@ -331,8 +332,8 @@ home-&gt;SetEmphasized(<span class="k">true</span>);</pre>
 				<tr><th>Derived from</th><td>BControl</td></tr>
 				<tr><th>First user</th><td>Sign in, for two to four accounts</td></tr>
 			</table>
-			<p><code class="inline">BUserCard</code> is a compact account card showing the account picture, display name, and role. It sends its message when clicked, or with Space or Enter.</p>
-			<p>The selected card has a blue border. An administrator's role is bold and blue, and the picture of anyone else is gray.</p>
+			<p><code class="inline">BUserCard</code> is a small card with an account's picture, display name and role. It sends its message on a click, or when the person presses Space or Enter.</p>
+			<p>The selected card has a blue border. An administrator's role is bold and blue, while everyone else gets a gray picture.</p>
 
 			<figure class="stage">
 				<div class="shot sys">
@@ -347,13 +348,13 @@ home-&gt;SetEmphasized(<span class="k">true</span>);</pre>
 						</div>
 					</div>
 				</div>
-				<figcaption><span>Selected administrator, and a standard account</span><span class="badge-mockup">Mockup &middot; after the screenshot of Sign in</span></figcaption>
+				<figcaption><span>The administrator is selected, next to a standard account</span><span class="badge-mockup">Mockup &middot; after the screenshot of Sign in</span></figcaption>
 			</figure>
 
 			<div class="member"><div class="sig">BUserCard(const char* name, const char* login, const char* displayName,
 	const char* role, const BBitmap* avatar = NULL, BMessage* message = NULL);</div>
-				<p>Render the avatar at <a href="appearance-effects.html#functions"><code class="inline">r5_avatar_icon_side()</code></a> of the card's picture size
-				so it is drawn pixel for pixel.</p></div>
+				<p>Render the avatar at <a href="appearance-effects.html#functions"><code class="inline">r5_avatar_icon_side()</code></a> of the card's picture size,
+				and it is drawn pixel for pixel.</p></div>
 			<div class="member"><div class="sig">void SetSelected(bool selected);
 bool IsSelected() const;</div></div>
 			<div class="member"><div class="sig">void SetDisplayName(const char* displayName);
@@ -380,8 +381,8 @@ bool IsSignedIn() const;</div><p>Marks an account that has a running session, wi
 				<tr><th>Derived from</th><td>BListItem</td></tr>
 				<tr><th>First user</th><td>Sign in, for five accounts or more</td></tr>
 			</table>
-			<p><code class="inline">BUserListItem</code> is a two-line account row for a <code class="inline">BListView</code>: the picture, the name in bold, and <code class="inline">@login &middot; role</code> below it.</p>
-			<p>Only the role is blue, and only for an administrator. The selected row is light blue with a bar on the left.</p>
+			<p><code class="inline">BUserListItem</code> is an account row of two lines for a <code class="inline">BListView</code>. Next to the picture it shows the name in bold, with <code class="inline">@login &middot; role</code> below it.</p>
+			<p>The role is blue only for an administrator. A selected row is light blue, with a bar on the left.</p>
 
 			<figure class="stage">
 				<div class="shot sys">

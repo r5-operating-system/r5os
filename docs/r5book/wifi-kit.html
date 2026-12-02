@@ -24,10 +24,10 @@
 		<section class="page-hero">
 			<span class="kit-label">libr5wifi.so</span>
 			<h1>The Wi-Fi Kit</h1>
-			<p>R5's <code class="inline">libr5wifi.so</code> is the Wi-Fi panel and the state machine behind it. The
-			WiFi program puts the panel in a window; the Wi-Fi page in Settings shows the same panel as its page.
-			A program can show it too, or drive Wi-Fi without any of the panel. The code comes from air/OS and is
-			MIT.</p>
+			<p><code class="inline">libr5wifi.so</code> holds the Wi-Fi panel and the state machine that runs it.
+			The WiFi program puts that panel in a window, and the Wi-Fi page in Settings is the same panel. Your
+			program can show it as well, or drive Wi-Fi through the state machine and draw nothing. The code
+			comes from air/OS and is MIT.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
@@ -51,9 +51,9 @@
 			<tr><th>Contract</th><td>docs/LIBR5.md</td></tr>
 		</table>
 
-		<div class="note"><strong>Nothing waits on the network.</strong> All work with the adapter, net_server and
-		wpa_supplicant happens on the controller's own thread, with timeouts. A window or a Deskbar view only
-		sends messages and receives the state.</div>
+		<div class="note">A window never waits on the network. Every call to the adapter, net_server and
+		wpa_supplicant is made on the controller's own thread, with a timeout. A window or a Deskbar view only
+		sends messages and gets the state back.</div>
 
 		<section class="entry" id="view">
 			<div class="entry-header"><h2>WiFiView</h2><span class="kind">class</span></div>
@@ -61,28 +61,31 @@
 				<tr><th>Declared in</th><td>&lt;R5WiFiView.h&gt;</td></tr>
 				<tr><th>Derived from</th><td>BGroupView</td></tr>
 			</table>
-			<p>Power, the current network with its signal, known networks, other networks,
-			Join other network and Advanced. A secured network that is not saved opens
-			<code class="inline">WiFiConnectWindow</code> (declared in <code class="inline">&lt;R5WiFi.h&gt;</code>).
-			The Deskbar opens the same window through <code class="inline">r5_wifi_connect_dialog()</code>.
-			The title is "Connect to Wi-Fi". The password field is <code class="inline">BAppearanceKit::BPasswordControl</code>.
-			The window calls <code class="inline">BAppearanceKit::set_window_glass(this, true)</code> as soon as the
-			<code class="inline">BWindow</code> exists. Connect automatically starts on. The controller stores the
-			password only after the link is up, and only when that box is on. A timeout says the router was not
-			reached. The red "didn't accept this password" line, and a red border on the password
-			field, are used when the join result has <code class="inline">"key_failed"</code> set.
-			The supplicant sends that when the 4-way handshake or the SAE confirm is rejected.
-			It starts its own <code class="inline">WiFiController</code> when it is
+			<p>The whole panel in one view. From top to bottom it shows the power switch, the current network
+			with its signal, the known networks and the other networks in range. Join other network and Advanced
+			sit at the bottom. The view starts its own <code class="inline">WiFiController</code> when it is
 			attached to a window and stops it when it is detached, so a typed password does not outlive the
 			view.</p>
+			<p>Choosing a secured network that is not saved opens <code class="inline">WiFiConnectWindow</code>
+			(declared in <code class="inline">&lt;R5WiFi.h&gt;</code>), titled "Connect to Wi-Fi". Deskbar opens
+			the same window through <code class="inline">r5_wifi_connect_dialog()</code>. Its password field is a
+			<code class="inline">BAppearanceKit::BPasswordControl</code>, and the window calls
+			<code class="inline">BAppearanceKit::set_window_glass(this, true)</code> as soon as the
+			<code class="inline">BWindow</code> exists. Connect automatically is on at first. The controller saves
+			the password only once the link is up, and only when that box is checked.</p>
+			<p>If joining times out, the window says the router could not be reached. When the join result has
+			<code class="inline">"key_failed"</code> set, the window shows the red "didn't accept this password"
+			line and puts a red border on the password field. The supplicant sets it when the 4-way handshake or
+			the SAE confirm is rejected.</p>
 			<figure class="stage">
-				<img src="img/wifi-page-qemu.png" alt="The Wi-Fi page in Settings" />
-				<figcaption><span>The Wi-Fi page in Settings, R5 without a Wi-Fi adapter, 12 Nov 2026</span><span class="badge-shot">Screenshot</span></figcaption>
+				<img src="img/wifi-page-qemu.png" alt="The Wi-Fi page in Settings on a computer without a Wi-Fi adapter" />
+				<figcaption><span>The Wi-Fi page in Settings, on a computer without a Wi-Fi adapter</span><span class="badge-shot">Screenshot</span></figcaption>
 			</figure>
 			<div class="member"><div class="sig">WiFiView(bool settingsPage = false);</div>
-				<p><code class="inline">false</code>: the program's look, with the large icon and window insets, and
-				Join as the window's default button. <code class="inline">true</code>: for a Settings page, without
-				the icon or insets. The connect window has its own Connect button.</p></div>
+				<p>With <code class="inline">false</code> the view looks like the WiFi program, with the large icon,
+				window insets and Join as the window's default button. A Settings page passes
+				<code class="inline">true</code> and gets neither the icon nor the insets. The connect window always
+				has its own Connect button.</p></div>
 <pre><code>#include &lt;R5WiFiView.h&gt;
 
 BLayoutBuilder::Group&lt;&gt;(this, B_VERTICAL, 0)
@@ -95,13 +98,14 @@ BLayoutBuilder::Group&lt;&gt;(this, B_VERTICAL, 0)
 				<tr><th>Declared in</th><td>&lt;R5WiFi.h&gt;</td></tr>
 				<tr><th>Derived from</th><td>BLooper</td></tr>
 			</table>
-			<p>Watches the first wireless adapter (or the one chosen), scans, joins, forgets, and reports.</p>
+			<p>The controller watches the first wireless adapter, or the one you choose. It scans, joins and
+			forgets networks when asked, and sends the state to its target.</p>
 			<div class="member"><div class="sig">WiFiController(const BMessenger&amp; target, const char* component, bigtime_t scanInterval);</div>
-				<p><code class="inline">target</code> receives the state. <code class="inline">component</code> names
-				the caller in the debug log. <code class="inline">scanInterval</code> is how often to scan while
-				nothing asks for it.</p></div>
+				<p>The state goes to <code class="inline">target</code>. <code class="inline">component</code> is the
+				name the caller has in the debug log. <code class="inline">scanInterval</code> says how often to scan
+				when nobody has asked for a scan.</p></div>
 			<div class="member"><div class="sig">status_t Start();</div>
-				<p>Runs the looper. Stop it by sending <code class="inline">B_QUIT_REQUESTED</code> to it.</p></div>
+				<p>Runs the looper. To stop it, send it <code class="inline">B_QUIT_REQUESTED</code>.</p></div>
 			<p>Send these to the controller:</p>
 			<table class="facts">
 				<tr><th>kMsgWiFiScan</th><td>Scan now. <code class="inline">"max_age"</code> (int64): skip when the last scan is younger.</td></tr>
@@ -124,81 +128,87 @@ BLayoutBuilder::Group&lt;&gt;(this, B_VERTICAL, 0)
 			<p><code class="inline">state</code> is one of <code class="inline">WIFI_STATE_NO_ADAPTER</code>,
 			<code class="inline">OFF</code>, <code class="inline">DISCONNECTED</code>, <code class="inline">CONNECTING</code>,
 			<code class="inline">OBTAINING_ADDRESS</code>, <code class="inline">NO_INTERNET</code> and
-			<code class="inline">CONNECTED</code>. <code class="inline">current</code> is the network in use and
-			<code class="inline">networks</code> the list, one <code class="inline">WiFiNetworkInfo</code> per name:
-			<code class="inline">name</code>, <code class="inline">bars</code> (0 to 4), <code class="inline">percent</code>,
-			<code class="inline">dBm</code>, <code class="inline">secured</code>, <code class="inline">saved</code>,
-			<code class="inline">connected</code> and <code class="inline">inRange</code>. A mesh of many access
-			points with one name is one entry.</p>
+			<code class="inline">CONNECTED</code>. <code class="inline">current</code> is the network in use.
+			<code class="inline">networks</code> holds one <code class="inline">WiFiNetworkInfo</code> for each
+			network name, so a mesh of many access points with one name is a single entry. Each entry has the
+			<code class="inline">name</code>, the signal as <code class="inline">bars</code> (0 to 4),
+			<code class="inline">percent</code> and <code class="inline">dBm</code>, and the flags
+			<code class="inline">secured</code>, <code class="inline">saved</code>,
+			<code class="inline">connected</code> and <code class="inline">inRange</code>.</p>
 		</section>
 
 		<section class="entry" id="glyphs">
 			<div class="entry-header"><h2 class="plain">Glyphs</h2><span class="kind">&lt;R5WiFiGlyphs.h&gt;, header only</span></div>
-			<p>The dot and three arcs, from the same paths as the WiFi icon. They need no library, so the Deskbar
-			network icon draws them without loading the controller into Deskbar.</p>
+			<p>These functions draw the Wi-Fi dot and three arcs, using the same paths as the WiFi icon. They are
+			header only, so the Deskbar network icon can draw them without loading the controller into
+			Deskbar.</p>
 			<div class="member"><div class="sig">void DrawWiFiTrayIcon(BView* view, BRect frame, int32 bars, tray_glyph_state state, rgb_color background);</div>
-				<p><code class="inline">TRAY_GLYPH_CONNECTED</code>, <code class="inline">WEAK</code>,
+				<p>Draws the Deskbar icon. <code class="inline">state</code> is one of
+				<code class="inline">TRAY_GLYPH_CONNECTED</code>, <code class="inline">WEAK</code>,
 				<code class="inline">CONNECTING</code>, <code class="inline">DISCONNECTED</code>,
-				<code class="inline">OFF</code>, <code class="inline">NO_ADAPTER</code>.</p></div>
+				<code class="inline">OFF</code> and <code class="inline">NO_ADAPTER</code>.</p></div>
 			<div class="member"><div class="sig">void DrawWiFiSignalBars(BView* view, BRect frame, int32 bars, rgb_color foreground, rgb_color background, ...);</div>
-				<p>The signal of one network in a list.</p></div>
+				<p>Draws the signal of one network in a list.</p></div>
 			<div class="member"><div class="sig">void DrawWiFiLock(BView* view, BRect frame, rgb_color color);</div>
-				<p>The small lock of a secured network.</p></div>
+				<p>Draws the small lock shown next to a secured network.</p></div>
 		</section>
 
 		<section class="entry" id="list">
 			<div class="entry-header"><h2 class="plain">Scan results</h2><span class="kind">&lt;R5WiFiNetworkList.h&gt;, header only</span></div>
-			<p>The rules every list of networks follows, so that they all agree:
-			<code class="inline">WirelessSignalBars()</code>, <code class="inline">WirelessSignalPercent()</code>,
-			<code class="inline">WirelessSignalDBm()</code>, <code class="inline">WirelessNetworkIsSecured()</code>,
-			<code class="inline">WirelessAuthenticationLabel()</code> and
-			<code class="inline">GroupWirelessNetworks()</code>, which makes one row per name.</p>
+			<p>Every list of networks in R5 uses these helpers, so two lists never disagree about the same
+			network. <code class="inline">WirelessSignalBars()</code>,
+			<code class="inline">WirelessSignalPercent()</code> and <code class="inline">WirelessSignalDBm()</code>
+			turn a scan result into a signal strength. <code class="inline">WirelessNetworkIsSecured()</code> and
+			<code class="inline">WirelessAuthenticationLabel()</code> describe its security, and
+			<code class="inline">GroupWirelessNetworks()</code> folds the results into one row per name.</p>
 		</section>
 
 		<section class="entry" id="roster">
 			<div class="entry-header"><h2>BNetworkRoster</h2><span class="kind">Network Kit, one addition</span></div>
 			<div class="member"><div class="sig">status_t AddPersistentNetwork(const wireless_network&amp; network, const char* password);</div>
-				<p>Saves a network with its password, so net_server joins it again after a restart. The one-argument
-				call stays and saves no password. Added by air/OS; R5 ships it in libbnetapi.so. In the same change,
-				<code class="inline">GetNextPersistentNetwork()</code> advances its cookie, so a loop over the saved
-				networks ends.</p></div>
+				<p>Saves a network together with its password, so net_server joins it again after a restart. The
+				one-argument call is still there and saves no password. air/OS added this call, and R5 ships it in
+				libbnetapi.so. The same change makes <code class="inline">GetNextPersistentNetwork()</code> advance
+				its cookie, so a loop over the saved networks comes to an end.</p></div>
 		</section>
 
 		<section class="entry" id="link">
 			<div class="entry-header"><h2>The link</h2><span class="kind">WiFiLinkDetails</span></div>
-			<p>While associated, <code class="inline">WiFiState.link</code> also carries
-			<code class="inline">standard</code> (<code class="inline">"Wi-Fi 4"</code>,
-			<code class="inline">"Wi-Fi 5"</code> or <code class="inline">"Wi-Fi 6"</code>),
-			<code class="inline">width</code> (MHz), <code class="inline">streams</code> and
-			<code class="inline">rxKbps</code>. They are read with <code class="inline">Unarchive()</code>,
-			so an older reader ignores them. <code class="inline">rxKbps</code> is 0 when the driver
-			does not report a receive rate; the MT7921 driver does not, yet.
-			<code class="inline">standard</code> is what the link itself uses. A link without HT, VHT or HE
-			leaves it empty, even when the access point could do more.</p>
-			<p><code class="inline">routerStandard</code> is what the access point offers, read from its
-			beacon: <code class="inline">"Wi-Fi 4"</code>, <code class="inline">"Wi-Fi 5"</code>,
-			<code class="inline">"Wi-Fi 6"</code>, or empty. It can be newer than
-			<code class="inline">standard</code>. Show it as a detail, not as the speed of the connection.</p>
+			<p>While the adapter is associated, <code class="inline">WiFiState.link</code> also tells you how the
+			link runs. <code class="inline">standard</code> is <code class="inline">"Wi-Fi 4"</code>,
+			<code class="inline">"Wi-Fi 5"</code> or <code class="inline">"Wi-Fi 6"</code>,
+			<code class="inline">width</code> is the channel width in MHz, and there are
+			<code class="inline">streams</code> and <code class="inline">rxKbps</code>. These fields are read with
+			<code class="inline">Unarchive()</code>, so an older reader simply ignores them.
+			<code class="inline">rxKbps</code> is 0 when the driver does not report a receive rate.</p>
+			<p><code class="inline">standard</code> is what the link itself uses. A link without HT, VHT or HE
+			leaves it empty, even when the access point could do more. What the access point offers is in
+			<code class="inline">routerStandard</code>, read from its beacon: <code class="inline">"Wi-Fi 4"</code>,
+			<code class="inline">"Wi-Fi 5"</code>, <code class="inline">"Wi-Fi 6"</code> or empty. It can be newer
+			than <code class="inline">standard</code>, so show it as a detail and not as the speed of the
+			connection.</p>
 			<div class="member"><div class="sig">BString WiFiLinkLine(const WiFiLinkDetails&amp; link);</div>
-				<p><code class="inline">"Wi-Fi 6 · 600 Mbit/s"</code>. The receive rate when the driver
-				has one, otherwise the transmit rate. Empty when both are unknown.</p></div>
+				<p>Returns a line such as <code class="inline">"Wi-Fi 6 · 600 Mbit/s"</code>. It uses the receive
+				rate when the driver reports one and the transmit rate otherwise, and is empty when neither is
+				known.</p></div>
 			<div class="member"><div class="sig">status_t r5_wifi_link_line(BString&amp; line);</div>
-				<p>The same line from the associated wireless adapter, without starting a controller.
-				The Deskbar network menu shows it under the connected network. <code class="inline">B_ERROR</code>
-				when there is no adapter or nothing to show.</p></div>
+				<p>Builds the same line straight from the associated wireless adapter, without starting a
+				controller. The Deskbar network menu shows it under the connected network. Returns
+				<code class="inline">B_ERROR</code> when there is no adapter or nothing to show.</p></div>
 		</section>
 
 		<section class="entry" id="settings">
 			<div class="entry-header"><h2 class="plain">Where people see it</h2></div>
-			<p>Settings, Network, Wi-Fi: the panel as a page, with its own icon and the preferences wrench. Under
-			the network name, a joined link adds <code class="inline">Wi-Fi 6 · 600 Mbit/s</code> when the
-			driver reports a standard or a rate. The tool tip of that network adds
-			<code class="inline">Router: Wi-Fi 6</code>, and <em>Your router supports Wi-Fi 6.</em> when the
-			link uses less. The Deskbar network icon shows the arcs on a computer with a
-			Wi-Fi adapter, and its menu has <em>Wi-Fi settings&hellip;</em>, which calls
-			<a href="settings-modules.html#open-page"><code class="inline">r5_settings_open_page("wifi")</code></a>, and the same line under the connected network.
-			Without a Wi-Fi adapter the icon stays the wired one and the page says there is no adapter. The
-			WiFi program stays installed.</p>
+			<p>In Settings the panel is the Wi-Fi page under Network, with its own icon and the preferences
+			wrench. When the driver reports a standard or a rate, the joined network gets a line such as
+			<code class="inline">Wi-Fi 6 · 600 Mbit/s</code> under its name. Its tool tip adds
+			<code class="inline">Router: Wi-Fi 6</code>, and <em>Your router supports Wi-Fi 6.</em> when the link
+			uses an older standard than the router offers.</p>
+			<p>On a computer with a Wi-Fi adapter, the Deskbar network icon shows the arcs. Its menu shows the
+			same line under the connected network and has <em>Wi-Fi settings&hellip;</em>, which calls
+			<a href="settings-modules.html#open-page"><code class="inline">r5_settings_open_page("wifi")</code></a>.
+			Without a Wi-Fi adapter the icon stays the wired one and the page says there is no adapter. The WiFi
+			program is still installed as well.</p>
 		</section>
 	</main>
 </div>

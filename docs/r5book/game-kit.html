@@ -24,12 +24,11 @@
 		<section class="page-hero">
 			<span class="kit-label">libr5game.so</span>
 			<h1>The Game Kit</h1>
-			<p>R5's <code class="inline">libr5game.so</code> turns a game controller into named buttons and
-			sticks: A, B, X and Y, the two sticks and the two triggers, in the order of SDL's standard
-			gamepad, so a ported game finds them where it expects. It sits on top of Haiku's
-			<code class="inline">BJoystick</code>, which stays as it is: a program that uses
-			<code class="inline">BJoystick</code> keeps working and sees the controller's own button
-			numbers. The code is R5's own and MIT.</p>
+			<p>With <code class="inline">libr5game.so</code> a program reads a game controller by name: button A,
+			the left stick, the right trigger. The names follow SDL's standard gamepad, so a ported game finds
+			each control where it expects it. The kit is built on Haiku's <code class="inline">BJoystick</code>,
+			which is unchanged. A program that uses <code class="inline">BJoystick</code> keeps working and still
+			sees the controller's own button numbers. The code is R5's own and MIT.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
@@ -52,11 +51,11 @@
 			<tr><th>Contract</th><td>docs/LIBR5.md, docs/GAME-CONTROLLERS.md</td></tr>
 		</table>
 
-		<div class="note"><strong>How a controller gets its layout.</strong> The driver tells R5 the
-		controller's USB vendor and product ID (a USB controller from its device descriptor, a Bluetooth
-		one from its Device ID record). R5 looks that up in the community mapping database
-		SDL_GameControllerDB, which ships unmodified with R5. A controller that is not in it still works:
-		its raw buttons and axes are there, and the picture is built from what it reports.</div>
+		<div class="note">The driver gives R5 the controller's USB vendor and product ID. A USB controller
+		has them in its device descriptor, a Bluetooth one in its Device ID record. R5 looks the pair up in
+		SDL_GameControllerDB, the community mapping database, which ships with R5 unmodified. A controller
+		that is not in the database still works. Its raw buttons and axes are available, and its picture is
+		built from what it reports.</div>
 
 		<section class="entry" id="controller">
 			<div class="entry-header"><h2>BGameController</h2><span class="kind">class</span></div>
@@ -64,48 +63,51 @@
 				<tr><th>Declared in</th><td>&lt;GameController.h&gt;</td></tr>
 			</table>
 			<div class="member"><div class="sig">int32 CountDevices();<br>status_t GetDeviceName(int32 index, char* name, size_t bufferSize = B_OS_NAME_LENGTH);<br>status_t RescanDevices();</div>
-				<p>The controllers under <code class="inline">/dev/joystick</code>, by the names
+				<p>List the controllers under <code class="inline">/dev/joystick</code>. The names are the ones
 				<code class="inline">Open()</code> takes, such as <code class="inline">usb/0</code> and
-				<code class="inline">bluetooth/0</code>, the same names <code class="inline">BJoystick</code>
+				<code class="inline">bluetooth/0</code>, and match what <code class="inline">BJoystick</code>
 				lists.</p></div>
 			<div class="member"><div class="sig">status_t Open(const char* deviceName);<br>void Close();<br>status_t Update();</div>
-				<p>As with <code class="inline">BJoystick</code>: open once, then call
+				<p>These work as in <code class="inline">BJoystick</code>. Open the controller once, then call
 				<code class="inline">Update()</code> every frame and read the values.</p></div>
 			<div class="member"><div class="sig">bool IsButtonDown(game_controller_button button) const;<br>uint32 ButtonValues() const;<br>int16 AxisValue(game_controller_axis axis) const;<br>bool HasMapping() const;<br>bool HasButton(game_controller_button button) const;<br>bool HasAxis(game_controller_axis axis) const;</div>
-				<p>The standard layout. <code class="inline">B_CONTROLLER_BUTTON_A</code> is the lower face
-				button, <code class="inline">_B</code> the right one, <code class="inline">_X</code> the left
-				one and <code class="inline">_Y</code> the upper one, whatever is printed on them. Sticks run
-				from -32768 to 32767 (left and up negative), triggers from 0 to 32767. Without a mapping these
-				stay up and centered.</p></div>
+				<p>Read the controls by their place in the standard layout. <code class="inline">B_CONTROLLER_BUTTON_A</code>
+				is the lower face button, <code class="inline">_B</code> the right one, <code class="inline">_X</code>
+				the left one and <code class="inline">_Y</code> the upper one, whatever is printed on them. Sticks
+				run from -32768 to 32767, with left and up negative, and triggers from 0 to 32767. Without a mapping,
+				every button reads as up and every stick as centered.</p></div>
 			<div class="member"><div class="sig">int32 CountRawAxes() const;<br>int16 RawAxisValue(int32 index) const;<br>int32 CountRawButtons() const;<br>bool IsRawButtonDown(int32 index) const;<br>int32 CountRawHats() const;<br>uint8 RawHatValue(int32 index) const;</div>
 				<p>What the controller itself reports, in the driver's order.</p></div>
 			<div class="member"><div class="sig">const char* Name() const;<br>uint16 VendorID() const;<br>uint16 ProductID() const;<br>game_controller_connection Connection() const;<br>game_controller_family Family() const;<br>int32 BatteryLevel() const;</div>
-				<p>The product name, the IDs, USB or Bluetooth, the shape (PlayStation, Xbox, Nintendo, Sega
-				Genesis, or unknown) and the battery in percent, or -1 when the controller does not say.</p></div>
+				<p>Tell you which controller this is: its product name and IDs, whether it is connected over USB
+				or Bluetooth, and its family (PlayStation, Xbox, Nintendo, Sega Genesis or unknown).
+				<code class="inline">BatteryLevel()</code> is a percentage, or -1 when the controller does not
+				report one.</p></div>
 			<div class="member"><div class="sig">game_controller_labels LabelStyle() const;<br>static game_controller_labels LabelStyleFor(uint16 vendorID, uint16 productID);<br>static status_t SetLabelStyle(uint16 vendorID, uint16 productID, game_controller_labels labels);<br>static status_t ResetLabelStyles();</div>
-				<p>Which labels the person wants to see for this controller: Xbox letters or PlayStation
-				symbols. A game uses <code class="inline">LabelStyle()</code> to show the right button in its
-				prompts. The choice is made in Settings; only Settings calls the setters.</p></div>
+				<p>The person chooses in Settings whether a controller shows Xbox letters or PlayStation
+				symbols. A game calls <code class="inline">LabelStyle()</code> so its prompts show the same
+				labels. Only Settings calls the setters.</p></div>
 			<div class="member"><div class="sig">static status_t StartWatching(BMessenger target);<br>static status_t StopWatching(BMessenger target);</div>
-				<p><code class="inline">B_GAME_CONTROLLER_ADDED</code> and
-				<code class="inline">B_GAME_CONTROLLER_REMOVED</code>, with the string
-				<code class="inline">"device"</code>, when a controller is plugged in, paired, unplugged or
-				turned off. No polling.</p></div>
+				<p>The target gets <code class="inline">B_GAME_CONTROLLER_ADDED</code> when a controller is
+				plugged in or paired, and <code class="inline">B_GAME_CONTROLLER_REMOVED</code> when it is
+				unplugged or turned off. Both carry the device name in the string
+				<code class="inline">"device"</code>, so a program never has to poll for controllers.</p></div>
 			<div class="member"><div class="sig">static game_controller_family LayoutFor(uint16 vendorID, uint16 productID);<br>static status_t SetLayout(uint16 vendorID, uint16 productID, game_controller_family layout);</div>
-				<p>The layout the person chose for a controller model in Settings: the shape, and a fixed
-				mapping in the order that family's own controllers report their buttons.
-				<code class="inline">B_GAME_CONTROLLER_FAMILY_UNKNOWN</code> means automatic: the mapping
-				database. Only Settings calls the setter.</p></div>
+				<p>In Settings the person can pick a layout for a controller model. That sets the family, and a
+				fixed mapping in the order in which that family's own controllers report their buttons.
+				<code class="inline">B_GAME_CONTROLLER_FAMILY_UNKNOWN</code> means automatic, which uses the
+				mapping database. Only Settings calls the setter.</p></div>
 			<div class="member"><div class="sig">static status_t GetSavedMapping(uint16 vendorID, uint16 productID, char* mapping, size_t size);<br>static status_t SetSavedMapping(uint16 vendorID, uint16 productID, const char* mapping);<br>bool HasSavedMapping() const;</div>
-				<p>A setup the person made button by button with <em>Set up buttons&hellip;</em> in Settings,
-				as text in SDL's mapping keys: <code class="inline">"a:b0,b:b1,dpup:h0.1,leftx:a0,"</code>.
-				Buttons and hats are numbered as the raw calls number them, axes in the order of
-				<code class="inline">RawAxisValue()</code>; <code class="inline">+</code> and
-				<code class="inline">-</code> take half an axis, <code class="inline">~</code> turns it round.
-				<code class="inline">NULL</code> or an empty string removes it. <code class="inline">Open()</code>
-				takes a saved setup first, then a chosen layout, then the database, so a change counts from the
-				next <code class="inline">Open()</code>. Programs that use <code class="inline">BJoystick</code>
-				still see the raw buttons.</p></div>
+				<p>The person can also map a controller button by button with <em>Set up buttons&hellip;</em> in
+				Settings. The result is saved as text in SDL's mapping keys, for example
+				<code class="inline">"a:b0,b:b1,dpup:h0.1,leftx:a0,"</code>. Buttons and hats are numbered as the
+				raw calls number them, and axes follow the order of <code class="inline">RawAxisValue()</code>.
+				<code class="inline">+</code> and <code class="inline">-</code> take half an axis, and
+				<code class="inline">~</code> inverts it. Passing <code class="inline">NULL</code> or an empty
+				string removes the saved mapping.</p>
+				<p><code class="inline">Open()</code> uses a saved mapping if there is one, then a chosen layout,
+				then the database, so a change takes effect at the next <code class="inline">Open()</code>. Programs
+				that use <code class="inline">BJoystick</code> still see the raw buttons.</p></div>
 		</section>
 
 		<section class="entry" id="example">
@@ -130,40 +132,45 @@ if (pad.CountDevices() &gt; 0 &amp;&amp; pad.GetDeviceName(0, name) == B_OK
 				<tr><th>Declared in</th><td>&lt;GameControllerView.h&gt;</td></tr>
 				<tr><th>Derived from</th><td>BView</td></tr>
 			</table>
-			<p>A picture of the controller's own model, chosen by its vendor and product ID: the line drawings
-			of the Gamepad Line Art Pack (CC0) for Xbox, PlayStation and Nintendo controllers, and R5's own
-			drawing in the same style for the Sega Genesis family (the 8BitDo M30). Vector, scaled to the view,
-			in the text color, so dark mode works; no logos. While a controller is open a pressed control fills
-			with the accent color under the line, a pressed stick fills its cap, a moved stick shows a ring in
-			the accent color off centre, and the analog triggers are two small caps over the shoulders that
-			fill as far as they are pulled, with their value beside them ("L2 60%"). A controller without a
-			mapping gets a picture built from what it reports.</p>
+			<p>Shows a picture of the controller's own model, picked by its vendor and product ID. Xbox,
+			PlayStation and Nintendo controllers use the line drawings of the Gamepad Line Art Pack (CC0). The
+			Sega Genesis family (the 8BitDo M30) has a drawing of R5's own in the same style. The pictures are
+			vector drawings without logos, scaled to the view and drawn in the text color, so they work in dark
+			mode too.</p>
+			<p>While a controller is open, the picture follows it. A pressed control fills with the accent color
+			under the line, and a pressed stick fills its cap. When a stick moves, an accent ring shows how far
+			it is off centre. The analog triggers are two small caps over the shoulders that fill as far as they
+			are pulled, with the value beside them ("L2 60%"). A controller without a mapping gets a picture
+			built from what it reports.</p>
 			<div class="member"><div class="sig">status_t SetDevice(const char* deviceName);<br>BGameController* Controller();</div>
-				<p>Opens the controller and shows it live while the view is in a window; it reads the controller
-				about 60 times a second and draws only when something changed. <code class="inline">NULL</code>
-				closes it.</p></div>
+				<p>Opens the controller and shows it live while the view is in a window. The view reads the
+				controller about 60 times a second and only redraws when something changed. Pass
+				<code class="inline">NULL</code> to close it.</p></div>
 			<div class="member"><div class="sig">void SetTriggerMark(game_controller_trigger trigger, float position);</div>
-				<p>A tick across a trigger cap where a trigger effect starts, 0 to 1; below 0 removes it.</p></div>
+				<p>Draws a tick across a trigger cap at the point where a trigger effect starts, from 0 to 1. A
+				value below 0 removes it.</p></div>
 			<div class="member"><div class="sig">void SetFamily(game_controller_family family);<br>void SetLabels(game_controller_labels labels);</div>
-				<p>The still picture of a family, without a controller (PlayStation: the DualSense, Xbox: the
-				Xbox Series controller, Nintendo: the Switch Pro Controller, Sega Genesis: the M30); and the
-				labels on the face buttons of a picture built from what a controller reports
-				(<code class="inline">B_GAME_CONTROLLER_LABELS_AUTOMATIC</code>: the controller's own choice).
-				A model's picture shows what is printed on that model.</p></div>
+				<p><code class="inline">SetFamily()</code> shows the still picture of a family with no controller
+				attached. PlayStation is drawn as the DualSense, Xbox as the Xbox Series controller, Nintendo as
+				the Switch Pro Controller and Sega Genesis as the M30.</p>
+				<p><code class="inline">SetLabels()</code> sets the face-button labels on a picture that was built
+				from what a controller reports. With <code class="inline">B_GAME_CONTROLLER_LABELS_AUTOMATIC</code>
+				the controller decides. A picture of a known model always shows what is printed on that model.</p></div>
 		</section>
 
 		<section class="entry" id="picture-bitmap">
 			<div class="entry-header"><h2 class="plain">PictureBitmap()</h2><span class="kind">BGameControllerView</span></div>
 			<div class="member"><div class="sig">static BBitmap* PictureBitmap(uint16 vendorID, uint16 productID, game_controller_family family, float width, float height, rgb_color lineColor);</div>
-				<p>Added at the end (17 Nov 2026). The still drawing of a model as a new bitmap, for a card or a
-				list row: chosen as <code class="inline">SetDevice()</code> chooses it (the vendor and product ID,
-				else the family's own picture), <code class="inline">width</code> by <code class="inline">height</code>
-				pixels, transparent around the line, the line in <code class="inline">lineColor</code>, kept in shape
-				and centred. Without a model and with <code class="inline">B_GAME_CONTROLLER_FAMILY_UNKNOWN</code> a
-				plain outline. The caller owns the bitmap; <code class="inline">NULL</code> for an empty size. It
-				needs a <code class="inline">BApplication</code>, because app_server draws it. Settings uses it for the
-				cards of its <a href="appearance-cards.html#BCardStrip">BCardStrip</a> and for the gray example when no
-				controller is connected.</p></div>
+				<p>Returns the still drawing of a model as a new bitmap, for a card or a list row. The drawing is
+				picked the way <code class="inline">SetDevice()</code> picks it: by vendor and product ID, and
+				otherwise the family's own picture. With no known model and
+				<code class="inline">B_GAME_CONTROLLER_FAMILY_UNKNOWN</code> you get a plain outline. The bitmap is
+				<code class="inline">width</code> by <code class="inline">height</code> pixels and transparent around
+				the line, which is drawn in <code class="inline">lineColor</code>, centred and in proportion.</p>
+				<p>The caller owns the bitmap. An empty size returns <code class="inline">NULL</code>. The call needs
+				a <code class="inline">BApplication</code>, because app_server draws the picture. Settings uses it for
+				the cards of its <a href="appearance-cards.html#BCardStrip">BCardStrip</a> and for the gray example
+				shown when no controller is connected.</p></div>
 <pre class="code">BBitmap* picture = BGameControllerView::PictureBitmap(pad.VendorID(), pad.ProductID(),
 	pad.Family(), 56, 38, ui_color(B_DOCUMENT_TEXT_COLOR));
 <span class="c">// draw it with B_OP_ALPHA, then</span>
@@ -172,35 +179,38 @@ if (pad.CountDevices() &gt; 0 &amp;&amp; pad.GetDeviceName(0, name) == B_OK
 
 		<section class="entry" id="feel">
 			<div class="entry-header"><h2 class="plain">Rumble, triggers and motion</h2><span class="kind">BGameController</span></div>
-			<p>Added at the end of <code class="inline">BGameController</code> (17 Nov 2026). For the DualSense,
-			the DualSense Edge and the DualShock 4, over USB and Bluetooth, and rumble on any controller with
-			HID force feedback (the USB HID PID page). Also for the Switch Pro Controller (USB and
-			Bluetooth: rumble and motion), the Joy-Cons (Bluetooth: rumble), and the Xbox controllers over
-			Bluetooth and over USB (rumble, and the motors in the triggers). Ask first with the <em>Can</em>
-			and <em>Has</em> calls; a call the controller cannot do returns
-			<code class="inline">B_NOT_SUPPORTED</code>.</p>
+			<p>These calls make a controller rumble, stiffen its triggers and report its motion. The DualSense,
+			DualSense Edge and DualShock 4 support them over USB and Bluetooth. The Switch Pro Controller has
+			rumble and motion over both, and the Joy-Cons have rumble over Bluetooth. Xbox controllers, over USB
+			or Bluetooth, have rumble and the small motors in their triggers. Any controller with HID force
+			feedback (the USB HID PID page) gets rumble as well.</p>
+			<p>Check with the <em>Can</em> and <em>Has</em> calls before you use a feature. A call the controller
+			cannot do returns <code class="inline">B_NOT_SUPPORTED</code>.</p>
 			<div class="member"><div class="sig">bool CanRumble() const;<br>status_t SetRumble(float strong, float weak, bigtime_t duration);<br>status_t StopRumble();</div>
-				<p><code class="inline">strong</code> is the heavy, slow motor, <code class="inline">weak</code>
-				the light, fast one, each 0 to 1. It stops by itself after <code class="inline">duration</code>
-				microseconds; 0 keeps it until the next call. <code class="inline">Close()</code> stops it.</p></div>
+				<p><code class="inline">strong</code> drives the heavy, slow motor and <code class="inline">weak</code>
+				the light, fast one, each from 0 to 1. The rumble stops by itself after
+				<code class="inline">duration</code> microseconds. A duration of 0 keeps it going until the next
+				call, and <code class="inline">Close()</code> stops it too.</p></div>
 			<div class="member"><div class="sig">bool HasTriggerEffects() const;<br>status_t SetTriggerEffect(game_controller_trigger trigger, game_controller_trigger_effect effect, float start, float strength);</div>
-				<p>DualSense only. <code class="inline">B_CONTROLLER_TRIGGER_LEFT</code> or
-				<code class="inline">_RIGHT</code>; <code class="inline">B_TRIGGER_EFFECT_OFF</code>,
-				<code class="inline">_RESISTANCE</code> (pushes back from the start position on),
-				<code class="inline">_CLICK</code> (resists, then gives way) or
-				<code class="inline">_VIBRATION</code>. <code class="inline">start</code> is where on the pull it
-				begins, <code class="inline">strength</code> how hard, each 0 to 1.
+				<p>Only the DualSense has these. Pick the trigger with <code class="inline">B_CONTROLLER_TRIGGER_LEFT</code>
+				or <code class="inline">_RIGHT</code>. <code class="inline">_RESISTANCE</code> pushes back from the
+				start position onward, <code class="inline">_CLICK</code> resists and then gives way, and
+				<code class="inline">_VIBRATION</code> shakes the trigger. <code class="inline">B_TRIGGER_EFFECT_OFF</code>
+				removes the effect. <code class="inline">start</code> is the point on the pull where the effect
+				begins and <code class="inline">strength</code> is how hard it is, both from 0 to 1.
 				<code class="inline">Close()</code> sets both triggers free.</p></div>
 			<div class="member"><div class="sig">bool HasMotion() const;<br>status_t SetMotionEnabled(bool enabled);<br>bool IsMotionEnabled() const;<br>status_t GetMotion(game_controller_motion* motion) const;</div>
-				<p>Switch it on, call <code class="inline">Update()</code> every frame, then read the last sample:
-				<code class="inline">acceleration</code> in g (x right, y up, z toward the player),
-				<code class="inline">rotation</code> in degrees per second (pitch, yaw, roll) and the
-				<code class="inline">timestamp</code> of the report. A Switch Pro Controller uses its factory calibration when it gives one; the PlayStation controllers use a fixed scale.</p></div>
+				<p>Turn motion on, call <code class="inline">Update()</code> every frame, then read the last sample.
+				<code class="inline">acceleration</code> is in g, with x to the right, y up and z toward the
+				player. <code class="inline">rotation</code> is in degrees per second (pitch, yaw, roll), and
+				<code class="inline">timestamp</code> is the time of the report. A Switch Pro Controller uses its
+				factory calibration when it has one. The PlayStation controllers use a fixed scale.</p></div>
 			<div class="member"><div class="sig">bool HasTriggerRumble() const;<br>status_t SetTriggerRumble(float left, float right, bigtime_t duration);</div>
-				<p>The small motors in the triggers of Microsoft's Xbox controllers, each 0 to 1. They stop
-				by themselves after <code class="inline">duration</code> microseconds (0 keeps them until the next
-				call), and with <code class="inline">StopRumble()</code> and <code class="inline">Close()</code>.
-				Not the DualSense's adaptive triggers: those are <code class="inline">SetTriggerEffect()</code>.</p></div>
+				<p>Drives the small motors in the triggers of Microsoft's Xbox controllers, each from 0 to 1. They
+				stop by themselves after <code class="inline">duration</code> microseconds, or at the next call if
+				the duration is 0. <code class="inline">StopRumble()</code> and <code class="inline">Close()</code>
+				stop them as well. The DualSense's adaptive triggers are a different thing and use
+				<code class="inline">SetTriggerEffect()</code>.</p></div>
 <pre class="code">pad.SetRumble(1.0f, 0.3f, 250000);       <span class="c">// a quarter of a second</span>
 <span class="k">if</span> (pad.HasTriggerEffects())
 	pad.SetTriggerEffect(B_CONTROLLER_TRIGGER_RIGHT, B_TRIGGER_EFFECT_CLICK, 0.4f, 0.8f);
@@ -211,17 +221,18 @@ pad.Update();
 game_controller_motion motion;
 <span class="k">if</span> (pad.GetMotion(&amp;motion) == B_OK)
 	Steer(motion.rotation[1]);</pre>
-			<div class="note"><strong>Under the hood.</strong> The library builds each controller's own output
-			report (with the CRC-32 Bluetooth needs) and sends it through a new joystick driver call; the
-			report layouts were read from SDL's drivers (zlib), facts only. A DualSense or DualShock 4 over
-			Bluetooth switches to its full reports after the first one; the driver keeps the buttons working
-			for every <code class="inline">BJoystick</code> program. The same goes for a Switch Pro Controller in its full reports. An
-			Xbox controller over USB speaks Microsoft's Gaming Input Protocol, not HID; the USB driver turns
-			it into a joystick like the others.</div>
-			<div class="note"><strong>Limits.</strong> No motion on the Joy-Cons (their sensors come only in
-			a report mode that changes their buttons) or on Xbox controllers. No battery for Joy-Cons or for
-			Xbox controllers over USB. Not supported: Joy-Cons in the charging grip or as a pair, the Switch 2
-			controllers, the Elite paddles, Xbox 360 rumble, and Xbox accessories (chatpad, headset).</div>
+			<div class="note">The library builds each controller's own output report, with the CRC-32 that
+			Bluetooth needs, and sends it through a joystick driver call that R5 added. The report layouts were
+			taken from SDL's drivers (zlib) as facts only. After the first report, a DualSense or DualShock 4 over
+			Bluetooth switches to its full reports, and so does a Switch Pro Controller. The driver keeps the
+			buttons working for every <code class="inline">BJoystick</code> program when that happens. An Xbox
+			controller over USB speaks Microsoft's Gaming Input Protocol instead of HID, and the USB driver
+			turns it into a joystick like the others.</div>
+			<div class="note"><strong>Limits.</strong> The Joy-Cons and Xbox controllers report no motion. The
+			Joy-Cons only send their sensors in a report mode that changes their buttons. Joy-Cons, and Xbox
+			controllers over USB, report no battery level. R5 does not support Joy-Cons in the charging grip or
+			as a pair, the Switch 2 controllers, the Elite paddles, Xbox 360 rumble, or Xbox accessories such as
+			the chatpad and headset.</div>
 		</section>
 
 		<section class="entry" id="motion-view">
@@ -230,28 +241,33 @@ game_controller_motion motion;
 				<tr><th>Declared in</th><td>&lt;GameControllerMotionView.h&gt;</td></tr>
 				<tr><th>Derived from</th><td>BView</td></tr>
 			</table>
-			<p>The motion of a controller: a <a href="appearance-controls.html#BTiltLevel">BTiltLevel</a> for the tilt
-			and three <a href="appearance-controls.html#BAxisBar">BAxisBar</a>s for the turn, labelled Pitch, Roll
-			and Yaw. The program reads the controller; the view only shows.</p>
+			<p>Shows how a controller moves. A <a href="appearance-controls.html#BTiltLevel">BTiltLevel</a> shows
+			the tilt, and three <a href="appearance-controls.html#BAxisBar">BAxisBar</a>s labelled Pitch, Roll and
+			Yaw show the turn rate. The view does not read the controller itself; the program does that and
+			passes the samples in.</p>
 			<div class="member"><div class="sig">void SetMotion(const game_controller_motion&amp; motion);<br>void Reset();<br>void SetTurnRange(float degreesPerSecond);</div>
-				<p>A sample: the level from the acceleration's x and z, the bars full at the turn range (360
-				degrees per second unless set). <code class="inline">Reset()</code> puts everything in the
-				middle.</p></div>
+				<p><code class="inline">SetMotion()</code> shows one sample. The level follows the x and z of the
+				acceleration, and a bar is full at the turn range, which is 360 degrees per second unless you set
+				another. <code class="inline">Reset()</code> puts everything back in the middle.</p></div>
 			<div class="member"><div class="sig">void SetEnabled(bool enabled);<br>bool IsEnabled() const;</div>
-				<p>False draws the level, the bars and their labels gray, as a disabled control: an example
-				without a controller. True at first.</p></div>
+				<p>A disabled view draws the level, the bars and their labels in gray, like a disabled control.
+				Settings uses that for the example it shows without a controller. The view starts enabled.</p></div>
 		</section>
 
 		<section class="entry" id="settings">
 			<div class="entry-header"><h2 class="plain">Where people see it</h2></div>
-			<p>Settings, Devices, Game controllers: the controllers in a
-			<a href="appearance-cards.html#BCardStrip">BCardStrip</a> at the bottom, one card each with a small
-			picture from <code class="inline">PictureBitmap()</code>; above it the live test of the chosen one
-			with its layout, the button-label choice and <em>Set up buttons&hellip;</em> (a window that asks
-			the person to press each control in turn), and Rumble, Motion and Trigger feedback beside the
-			picture. Without a controller the page shows a gray example and a dashed card that opens the
-			Bluetooth page. The Bluetooth page's <em>Test buttons&hellip;</em> opens it.</p>
-			<div class="note"><strong>Limits.</strong> Swapping buttons for old programs, the lights and the touchpad are not there yet. Rumble, Motion and Trigger feedback show only for a controller that has them; an Xbox controller also gets a <em>Triggers</em> button under Rumble for the motors in its triggers. The battery shows when the controller reports it in its input report (the HID Battery Strength usage, or the own battery report of a Switch or Xbox controller over Bluetooth).</div>
+			<p>The Game controllers page in Settings, under Devices, lists the controllers in a
+			<a href="appearance-cards.html#BCardStrip">BCardStrip</a> along the bottom. Each has a card with a
+			small picture from <code class="inline">PictureBitmap()</code>. Above the strip is a live test of the
+			chosen controller, with its layout, the choice of button labels and <em>Set up buttons&hellip;</em>,
+			a window that asks the person to press each control in turn. Rumble, Motion and Trigger feedback sit
+			beside the picture, and only appear for a controller that has them. An Xbox controller also gets a
+			<em>Triggers</em> button under Rumble for the motors in its triggers.</p>
+			<p>The battery level shows when the controller puts it in its input report, either as the HID
+			Battery Strength usage or in the battery report of a Switch or Xbox controller over Bluetooth.
+			Without a controller the page shows a gray example and a dashed card that opens the Bluetooth page.
+			<em>Test buttons&hellip;</em> on the Bluetooth page opens this page.</p>
+			<div class="note"><strong>Limits.</strong> The page cannot swap buttons for older programs, and it does not set a controller's lights or use its touchpad.</div>
 		</section>
 	</main>
 </div>

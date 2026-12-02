@@ -24,22 +24,22 @@
 		<section class="page-hero">
 			<span class="kit-label">libr5security.so</span>
 			<h1>The Security Kit</h1>
-			<p>Password hashing, key derivation, authenticated encryption, wiped secret memory, and
-			cryptographic random bytes in BeOS style. All classes live in
-			<code class="inline">namespace BSecurityKit</code> and wrap unmodified
-			<strong>Monocypher 4.0.2</strong> (CC0-1.0) with no custom cryptographic primitives.</p>
+			<p>The Security Kit hashes passwords, derives keys and encrypts data so that tampering shows. It
+			keeps secrets in memory that is wiped when you are done with it, and gives you strong random bytes.
+			The classes live in <code class="inline">namespace BSecurityKit</code> and are thin wrappers around an
+			unmodified <strong>Monocypher 4.0.2</strong> (CC0-1.0); the kit adds no cryptography of its own.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
 			<h3>What is in this page</h3>
 			<ul>
-				<li><a href="#BSecureBuffer">BSecureBuffer</a> &mdash; Secret memory wiped on clear and destruction.</li>
-				<li><a href="#BRandom">BRandom</a> &mdash; Cryptographically strong random bytes.</li>
-				<li><a href="#BPasswordHash">BPasswordHash</a> &mdash; Argon2id key derivation and PHC password hashes.</li>
-				<li><a href="#BSealedData">BSealedData</a> &mdash; XChaCha20-Poly1305 authenticated encryption for buffers and files.</li>
-				<li><a href="#crypt">crypt() and r5_security_crypt()</a> &mdash; Argon2id passwords in <code class="inline">/etc/shadow</code>.</li>
-				<li><a href="#format">R5SD wire format</a> &mdash; Header, nonce, MAC, and associated data layout.</li>
-				<li><a href="#example">Example</a> &mdash; Deriving a key, sealing a secret, and opening it back.</li>
+				<li><a href="#BSecureBuffer">BSecureBuffer</a> &mdash; Memory for secrets that is wiped when you clear or delete it.</li>
+				<li><a href="#BRandom">BRandom</a> &mdash; Random bytes strong enough for keys.</li>
+				<li><a href="#BPasswordHash">BPasswordHash</a> &mdash; Argon2id for keys and stored password hashes.</li>
+				<li><a href="#BSealedData">BSealedData</a> &mdash; Encrypts a buffer or a file so that any change is detected.</li>
+				<li><a href="#crypt">crypt() and r5_security_crypt()</a> &mdash; How Argon2id passwords in <code class="inline">/etc/shadow</code> are checked.</li>
+				<li><a href="#format">R5SD wire format</a> &mdash; The bytes of a sealed blob.</li>
+				<li><a href="#example">Example</a> &mdash; Seal a secret to a file and open it again.</li>
 			</ul>
 		</nav>
 
@@ -50,161 +50,161 @@
 			<tr><th>Contract</th><td>docs/LIBR5.md, "Security Kit"</td></tr>
 		</table>
 
-		<div class="note"><strong>Key storage stays BKeyStore.</strong> To store application passwords or
-		tokens for the signed-in account, continue to use Haiku's <code class="inline">BKeyStore</code>
-		(<code class="inline">&lt;KeyStore.h&gt;</code>). R5's <code class="inline">keystore_server</code>
-		encrypts each account's key store on disk (<code class="inline">R5KS</code> v2) with a random
-		master key wrapped by a password protector (<code class="inline">R5KP</code> v1, Argon2id) and
-		unlocked by Login at Sign in. In Try R5 (the live medium) the account has no password and Login asks for
-		a key store in memory only: it works for the session and is gone at log out or shut down. An installed
-		R5 asks an account without a password to choose one before its first desktop. Otherwise, without a
-		password, the key store stays locked and returns <code class="inline">B_NOT_ALLOWED</code>. Note that machine-wide Wi-Fi
-		credentials are stored separately by <code class="inline">net_server</code> and are not in
-		<code class="inline">BKeyStore</code>.</div>
+		<div class="note">To keep a password or a token for the signed-in account, use Haiku's
+		<code class="inline">BKeyStore</code> (<code class="inline">&lt;KeyStore.h&gt;</code>), not this kit. R5's
+		<code class="inline">keystore_server</code> encrypts each account's key store on disk
+		(<code class="inline">R5KS</code> v2) with a random master key. A password protector
+		(<code class="inline">R5KP</code> v1, Argon2id) wraps that key, and Login unlocks it at Sign in. In Try R5,
+		the live medium, the account has no password, so Login asks for a key store in memory only; it lasts for
+		the session and is gone at log out or shut down. An installed R5 asks an account without a password to
+		choose one before its first desktop. A key store without a password stays locked and returns
+		<code class="inline">B_NOT_ALLOWED</code>. Wi-Fi passwords for the whole machine are not in
+		<code class="inline">BKeyStore</code>; <code class="inline">net_server</code> keeps them separately.</div>
 
 		<section class="entry" id="BSecureBuffer">
 			<div class="entry-header"><h2>BSecureBuffer</h2><span class="kind">class</span></div>
-			<p>A non-copyable byte buffer for keys, passwords, and decrypted secrets. Every
-			<code class="inline">Wipe()</code>, <code class="inline">Clear()</code>, reallocation, and
-			destruction overwrites the buffer with Monocypher's <code class="inline">crypto_wipe()</code>
-			so the compiler cannot optimize the zeroing away. Since 24 Nov 2026 each buffer has whole memory pages of
-			its own, kept out of swap with <code class="inline">mlock()</code>. That is best effort: when the system
-			refuses the lock, the buffer still works and is still wiped.</p>
+			<p>A byte buffer for keys, passwords and decrypted secrets. It cannot be copied. Whenever it is
+			wiped, cleared, reallocated or destroyed, Monocypher's <code class="inline">crypto_wipe()</code>
+			overwrites the bytes, so the compiler cannot optimize the zeroing away. Each buffer has whole memory
+			pages of its own, which <code class="inline">mlock()</code> keeps out of swap. If the system refuses the
+			lock, the buffer still works and is still wiped.</p>
 			<div class="member"><div class="sig">BSecureBuffer();
 explicit BSecureBuffer(size_t size);</div>
-				<p>Creates an empty buffer or allocates <code class="inline">size</code> zeroed bytes.
-				Check <code class="inline">InitCheck()</code> after using the sized constructor.</p></div>
+				<p>Creates an empty buffer, or one of <code class="inline">size</code> zeroed bytes. After the
+				sized constructor, check <code class="inline">InitCheck()</code>.</p></div>
 			<div class="member"><div class="sig">status_t Allocate(size_t size);
 status_t SetTo(const void* data, size_t size);</div>
-				<p>Allocates a new buffer (zeroed for <code class="inline">Allocate</code>, copied from
-				<code class="inline">data</code> for <code class="inline">SetTo</code>), then wipes and
-				frees the previous contents. Passing <code class="inline">size == 0</code> clears the
+				<p>Allocates a new buffer, then wipes and frees the old contents.
+				<code class="inline">Allocate()</code> zeroes the new bytes and <code class="inline">SetTo()</code>
+				copies them from <code class="inline">data</code>. A <code class="inline">size</code> of 0 clears the
 				buffer and returns <code class="inline">B_OK</code>.</p></div>
 			<div class="member"><div class="sig">void Wipe();
 void Clear();</div>
-				<p><code class="inline">Wipe()</code> zeroes the bytes in place while keeping the allocation.
-				<code class="inline">Clear()</code> wipes, frees, and resets size to 0.</p></div>
+				<p><code class="inline">Wipe()</code> zeroes the bytes and keeps the memory.
+				<code class="inline">Clear()</code> wipes the bytes, frees the memory and sets the size to 0.</p></div>
 			<div class="member"><div class="sig">uint8* Data();
 const uint8* Data() const;
 size_t Size() const;
 bool IsEmpty() const;</div>
-				<p>Access the raw bytes and size.</p></div>
+				<p>Give you the bytes and their number.</p></div>
 			<div class="member"><div class="sig">bool Equals(const BSecureBuffer&amp; other) const;</div>
-				<p>Constant-time byte comparison when sizes match. Returns <code class="inline">false</code>
-				when sizes differ.</p></div>
+				<p>Compares two buffers of the same size in constant time. Buffers of different sizes are never
+				equal.</p></div>
 			<div class="member"><div class="sig">static void WipeMemory(void* data, size_t size);</div>
-				<p>Wipes any caller-owned memory region (such as a stack password buffer) using
+				<p>Wipes memory that you own, such as a password buffer on the stack, with
 				<code class="inline">crypto_wipe()</code>.</p></div>
 		</section>
 
 		<section class="entry" id="BRandom">
 			<div class="entry-header"><h2>BRandom</h2><span class="kind">class</span></div>
-			<p>Fills memory with cryptographically strong random bytes read from
-			<code class="inline">/dev/urandom</code> (<code class="inline">O_CLOEXEC</code>). Handles
-			<code class="inline">EINTR</code> and partial reads. On error it wipes the destination buffer
-			and returns <code class="inline">B_IO_ERROR</code> or <code class="inline">B_ERROR</code>;
-			it never falls back to <code class="inline">rand()</code>.</p>
+			<p>Fills memory with random bytes from <code class="inline">/dev/urandom</code>, opened with
+			<code class="inline">O_CLOEXEC</code>, strong enough for keys and nonces. It retries after
+			<code class="inline">EINTR</code> and a short read. On an error it wipes the buffer and returns
+			<code class="inline">B_IO_ERROR</code> or <code class="inline">B_ERROR</code>. It never falls back to
+			<code class="inline">rand()</code>.</p>
 			<div class="member"><div class="sig">static status_t Fill(void* buffer, size_t size);
 static status_t Fill(BSecureBuffer&amp; buffer);
 static status_t Fill(BSecureBuffer&amp; buffer, size_t size);</div>
-				<p>Fills a raw buffer, an existing <code class="inline">BSecureBuffer</code>, or allocates
-				and fills a <code class="inline">BSecureBuffer</code> of <code class="inline">size</code>
-				bytes.</p></div>
+				<p>The first form fills plain memory and the second an existing <code class="inline">BSecureBuffer</code>.
+				The third allocates a <code class="inline">BSecureBuffer</code> of <code class="inline">size</code>
+				bytes and fills it.</p></div>
 		</section>
 
 		<section class="entry" id="BPasswordHash">
 			<div class="entry-header"><h2>BPasswordHash</h2><span class="kind">class</span></div>
-			<p>Argon2id (<code class="inline">CRYPTO_ARGON2_ID</code>, RFC 9106) for both key derivation
-			and password storage. Default interactive parameters are
-			<code class="inline">memoryKiB = 65536</code> (64 MiB),
-			<code class="inline">passes = 3</code>, and <code class="inline">lanes = 1</code>. The
-			Argon2 work area is wiped before being freed.</p>
+			<p>Uses Argon2id (<code class="inline">CRYPTO_ARGON2_ID</code>, RFC 9106) both to derive keys and
+			to store passwords. The default parameters, meant for a person waiting at a prompt, are
+			<code class="inline">memoryKiB = 65536</code> (64 MiB), <code class="inline">passes = 3</code> and
+			<code class="inline">lanes = 1</code>. The Argon2 work area is wiped before it is freed.</p>
 			<div class="member"><div class="sig">struct Parameters { uint32 memoryKiB; uint32 passes; uint32 lanes; };
 static Parameters DefaultParameters();</div>
-				<p>Returns the default interactive cost parameters. Stored password hashes and protectors
-				record their own parameters so cost can be raised later without breaking existing data.</p></div>
+				<p>Returns the default cost parameters. A stored password hash or protector records the parameters
+				it was made with, so a higher cost does not break existing data.</p></div>
 			<div class="member"><div class="sig">static status_t DeriveKey(const void* password, size_t passwordLength,
     const void* salt, size_t saltLength, const Parameters&amp; params,
     BSecureBuffer&amp; outKey, size_t outLength = kDefaultHashSize);</div>
-				<p>Derives <code class="inline">outLength</code> bytes (default 32) into
-				<code class="inline">outKey</code>. An overload also accepts optional
+				<p>Derives <code class="inline">outLength</code> bytes, 32 by default, into
+				<code class="inline">outKey</code>. Another overload also takes an optional
 				<code class="inline">secretKey</code> and <code class="inline">associatedData</code>.</p></div>
 			<div class="member"><div class="sig">static status_t Hash(const char* password, BString&amp; outEncoded,
     const Parameters&amp; params = DefaultParameters());</div>
-				<p>Generates a 16-byte random salt and formats a standard PHC string:
-				<code class="inline">$argon2id$v=19$m=65536,t=3,p=1$&lt;salt&gt;$&lt;hash&gt;</code>
-				(unpadded standard Base64).</p></div>
+				<p>Picks a random 16-byte salt and returns a standard PHC string,
+				<code class="inline">$argon2id$v=19$m=65536,t=3,p=1$&lt;salt&gt;$&lt;hash&gt;</code>, in standard
+				Base64 without padding.</p></div>
 			<div class="member"><div class="sig">static status_t Verify(const char* password, const char* encoded, bool* _matches);</div>
-				<p>Strictly parses <code class="inline">encoded</code>, re-derives the digest, and compares
-				in constant time. Malformed strings return <code class="inline">B_BAD_DATA</code> and set
-				<code class="inline">*_matches = false</code>.</p></div>
+				<p>Parses <code class="inline">encoded</code> strictly, derives the digest again and compares the
+				two in constant time. A malformed string returns <code class="inline">B_BAD_DATA</code> and sets
+				<code class="inline">*_matches</code> to false.</p></div>
 			<div class="member"><div class="sig">static bool NeedsRehash(const char* encoded,
     const Parameters&amp; params = DefaultParameters());</div>
-				<p>Returns <code class="inline">true</code> when <code class="inline">encoded</code> is
-				not a valid Argon2id PHC string or uses weaker parameters than
-				<code class="inline">params</code>.</p></div>
+				<p>Returns <code class="inline">true</code> when <code class="inline">encoded</code> is not a
+				valid Argon2id PHC string, or when it was made with weaker parameters than
+				<code class="inline">params</code>. Hash the password again the next time the person types it.</p></div>
 		</section>
 
 		<section class="entry" id="BSealedData">
 			<div class="entry-header"><h2>BSealedData</h2><span class="kind">class</span></div>
-			<p>Authenticated encryption using a 32-byte key and a fresh random 24-byte nonce per call
-			(XChaCha20-Poly1305 via Monocypher's <code class="inline">crypto_aead_lock</code> /
-			<code class="inline">crypto_aead_unlock</code>). Any modification to the header, nonce, MAC,
-			associated data, or ciphertext is rejected and <code class="inline">outPlaintext</code> is
+			<p>Encrypts data so that any change to it is detected. It uses XChaCha20-Poly1305 through
+			Monocypher's <code class="inline">crypto_aead_lock</code> and <code class="inline">crypto_aead_unlock</code>,
+			with a 32-byte key and a new random 24-byte nonce on every call. If any byte of the sealed data or
+			the associated data was changed, opening fails and <code class="inline">outPlaintext</code> is
 			cleared.</p>
 			<div class="member"><div class="sig">static status_t Seal(const BSecureBuffer&amp; key,
     const void* plaintext, size_t plaintextSize,
     const void* aad, size_t aadSize,
     void* outSealed, size_t outCapacity, size_t* _outSize);</div>
-				<p>Seals <code class="inline">plaintext</code> into <code class="inline">outSealed</code>
-				(which must not overlap <code class="inline">plaintext</code> and must have at least
-				<code class="inline">plaintextSize + kOverhead</code> bytes).</p></div>
+				<p>Seals <code class="inline">plaintext</code> into <code class="inline">outSealed</code>. The two
+				must not overlap, and <code class="inline">outSealed</code> needs at least
+				<code class="inline">plaintextSize + kOverhead</code> bytes.</p></div>
 			<div class="member"><div class="sig">static status_t Open(const BSecureBuffer&amp; key,
     const void* sealed, size_t sealedSize,
     const void* aad, size_t aadSize,
     BSecureBuffer&amp; outPlaintext);</div>
-				<p>Verifies the <code class="inline">R5SD</code> header and Poly1305 MAC, then decrypts
-				into <code class="inline">outPlaintext</code>. Returns <code class="inline">B_BAD_DATA</code>
-				for truncated or unknown-header input and <code class="inline">B_NOT_ALLOWED</code> on
-				authentication failure.</p></div>
+				<p>Checks the <code class="inline">R5SD</code> header and the Poly1305 MAC, then decrypts into
+				<code class="inline">outPlaintext</code>. Input that is too short or has an unknown header returns
+				<code class="inline">B_BAD_DATA</code>. Input that fails the MAC returns
+				<code class="inline">B_NOT_ALLOWED</code>.</p></div>
 			<div class="member"><div class="sig">static status_t SealToFile(const BSecureBuffer&amp; key,
     const void* plaintext, size_t plaintextSize,
     const void* aad, size_t aadSize, const char* path);
 static status_t OpenFromFile(const BSecureBuffer&amp; key, const char* path,
     const void* aad, size_t aadSize, BSecureBuffer&amp; outPlaintext);</div>
-				<p><code class="inline">SealToFile()</code> writes atomically to a sibling temporary file
-				with mode <code class="inline">0600</code> (opened with <code class="inline">O_EXCL</code> and
-				<code class="inline">O_NOFOLLOW</code>), calls <code class="inline">fsync()</code>, and
-				renames it into place; a link at <code class="inline">path</code> is replaced, not followed. <code class="inline">OpenFromFile()</code> reads a regular file and
-				passes it to <code class="inline">Open()</code>.</p></div>
+				<p><code class="inline">SealToFile()</code> replaces the file in one step. It writes a temporary
+				file of mode <code class="inline">0600</code> next to it (opened with <code class="inline">O_EXCL</code>
+				and <code class="inline">O_NOFOLLOW</code>), calls <code class="inline">fsync()</code> and renames it
+				into place. A link at <code class="inline">path</code> is replaced rather than followed.
+				<code class="inline">OpenFromFile()</code> reads a regular file and passes it to
+				<code class="inline">Open()</code>.</p></div>
 		</section>
 
 		<section class="entry" id="crypt">
 			<div class="entry-header"><h2 class="plain">crypt() and r5_security_crypt()</h2><span class="kind">function</span></div>
-			<p>A password set through Login (Add account, Change password, an administrator reset, the first-start
-			screen) is stored in <code class="inline">/etc/shadow</code> as an Argon2id PHC string,
-			<code class="inline">$argon2id$v=19$m=65536,t=3,p=1$&lt;salt&gt;$&lt;hash&gt;</code>, made with
-			<code class="inline">BPasswordHash::Hash()</code>. Older scrypt and DES hashes keep working.</p>
-			<p>libroot's <code class="inline">crypt()</code> hands a setting that starts with
-			<code class="inline">$argon2id$</code> to this library, so a program that checks a password the POSIX way
-			(<code class="inline">su</code>, <code class="inline">login</code>, <code class="inline">sshd</code>) needs no change.
-			Check for <code class="inline">NULL</code>: <code class="inline">crypt()</code> returns it when it cannot read
-			the stored hash.</p>
+			<p>Every password set through Login, whether for a new account, a changed password, a reset by an
+			administrator or the first start, is stored in <code class="inline">/etc/shadow</code> as an Argon2id
+			PHC string made with <code class="inline">BPasswordHash::Hash()</code>:
+			<code class="inline">$argon2id$v=19$m=65536,t=3,p=1$&lt;salt&gt;$&lt;hash&gt;</code>. Older scrypt and
+			DES hashes still work.</p>
+			<p>When the setting starts with <code class="inline">$argon2id$</code>, libroot's
+			<code class="inline">crypt()</code> hands it to this library. A program that checks a password the POSIX
+			way, such as <code class="inline">su</code>, <code class="inline">login</code> or
+			<code class="inline">sshd</code>, needs no change. Do check the result for <code class="inline">NULL</code>,
+			which <code class="inline">crypt()</code> returns when it cannot read the stored hash.</p>
 			<div class="member"><div class="sig">extern "C" char* r5_security_crypt(const char* key, const char* setting,
     char* buffer, size_t bufferSize);</div>
-				<p>The back end <code class="inline">crypt()</code> loads. Returns <code class="inline">buffer</code> holding
-				<code class="inline">setting</code> when <code class="inline">key</code> matches it, <code class="inline">"*"</code>
-				when it does not, or <code class="inline">NULL</code> with <code class="inline">errno</code> set when the setting
-				cannot be read or does not fit. Programs call <code class="inline">crypt()</code> or
-				<code class="inline">BPasswordHash::Verify()</code>, not this. Added 24 Nov 2026.</p></div>
+				<p>The back end that <code class="inline">crypt()</code> loads. When <code class="inline">key</code>
+				matches <code class="inline">setting</code>, it returns <code class="inline">buffer</code> holding the
+				setting; when it does not, it returns <code class="inline">"*"</code>. If the setting cannot be read or
+				does not fit, it returns <code class="inline">NULL</code> and sets <code class="inline">errno</code>.
+				Your program calls <code class="inline">crypt()</code> or <code class="inline">BPasswordHash::Verify()</code>
+				instead. Added 24 Nov 2026.</p></div>
 <pre class="code"><span class="k">const char</span>* result = crypt(typed, stored);
 <span class="k">bool</span> ok = result != NULL &amp;&amp; strcmp(result, stored) == 0;</pre>
 		</section>
 
 		<section class="entry" id="format">
 			<div class="entry-header"><h2 class="plain">R5SD wire format</h2></div>
-			<p>Every blob produced by <code class="inline">BSealedData</code> has a fixed 48-byte
-			overhead (<code class="inline">BSealedData::kOverhead</code>):</p>
+			<p>Each blob that <code class="inline">BSealedData</code> makes is 48 bytes longer than the
+			plaintext (<code class="inline">BSealedData::kOverhead</code>). Those bytes are laid out as follows.</p>
 			<table class="facts">
 				<tr><th>Bytes 0..3</th><td>ASCII magic <code class="inline">"R5SD"</code></td></tr>
 				<tr><th>Byte 4</th><td>Format version (<code class="inline">1</code>)</td></tr>
@@ -214,9 +214,9 @@ static status_t OpenFromFile(const BSecureBuffer&amp; key, const char* path,
 				<tr><th>Bytes 32..47</th><td>16-byte Poly1305 authentication tag</td></tr>
 				<tr><th>Bytes 48..</th><td>Ciphertext (same length as plaintext)</td></tr>
 			</table>
-			<p>The 8-byte header is always prepended to the caller's <code class="inline">aad</code>
-			before MAC computation, so tampering with the magic, version, or cipher ID fails
-			authentication.</p>
+			<p>Before the MAC is computed, the 8-byte header is put in front of the caller's
+			<code class="inline">aad</code>. A change to the magic, the version or the cipher ID therefore makes
+			the MAC check fail.</p>
 		</section>
 
 		<section class="entry" id="example">
