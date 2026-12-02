@@ -1167,8 +1167,8 @@ SettingsWindow::MessageReceived(BMessage* message)
 			_UpdateActions();
 			break;
 		case kMsgLockButton:
-			if (fLockAdmin)
-				break;
+			// The administrator prompt (2 Dec 2026): an administrator also
+			// opens the lock (Yes or No on Sign in's screen).
 			if (fLockOpen)
 				r5_admin_relock();
 			else
@@ -1643,9 +1643,7 @@ SettingsWindow::_ReloadLock(bool pageChanged)
 	fLockOpen = unlocked;
 	if (fLock != NULL) {
 		r5_button_set_lock(fLock, !fLockOpen, fLockButtonHeight);
-		if (fLockAdmin)
-			fLock->SetToolTip(B_TRANSLATE("Administrator"));
-		else if (fLockOpen)
+		if (fLockOpen)
 			fLock->SetToolTip(B_TRANSLATE("Lock"));
 		else
 			fLock->SetToolTip(B_TRANSLATE("Unlock"));

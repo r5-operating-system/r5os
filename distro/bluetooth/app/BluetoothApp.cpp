@@ -107,21 +107,16 @@ private:
 		bool unlocked = false;
 		r5_admin_query(administrator, unlocked);
 		fAdministrator = administrator;
-		fUnlocked = administrator || unlocked;
+		// The administrator prompt (2 Dec 2026): an administrator also
+		// starts locked and opens the lock with Yes (as in Settings).
+		fUnlocked = unlocked;
 
 		fView->SetRadioSwitchAllowed(fUnlocked);
-		// An administrator starts unlocked and needs no lock (as in
-		// Settings).
-		if (fAdministrator) {
-			if (!fLock->IsHidden(fLock))
-				fLock->Hide();
-		} else {
-			if (fLock->IsHidden(fLock))
-				fLock->Show();
-			r5_button_set_lock(fLock, !fUnlocked,
-				fLock->Frame().IsValid() ? fLock->Frame().Height()
-					: fLock->PreferredSize().Height());
-		}
+		if (fLock->IsHidden(fLock))
+			fLock->Show();
+		r5_button_set_lock(fLock, !fUnlocked,
+			fLock->Frame().IsValid() ? fLock->Frame().Height()
+				: fLock->PreferredSize().Height());
 	}
 
 	BluetoothView*		fView;

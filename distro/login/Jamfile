@@ -25,6 +25,7 @@ Application Login :
 	DriverAdmin.cpp
 	DriverSettingsAdmin.cpp
 	DriverUtils.cpp
+	ElevationWindow.cpp
 	HomeLock.cpp
 	KeyStoreCrypto.cpp
 	LockWindow.cpp
@@ -56,6 +57,7 @@ DoCatalogs Login :
 	DesktopWindow.cpp
 	DriverAdmin.cpp
 	DriverSettingsAdmin.cpp
+	ElevationWindow.cpp
 	HomeLock.cpp
 	LockWindow.cpp
 	LoginApp.cpp

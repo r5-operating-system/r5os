@@ -28,6 +28,7 @@
 
 #include <R5Admin.h>
 
+#include <new>
 #include <string.h>
 #include <unistd.h>
 
@@ -41,7 +42,6 @@ using BAppearanceKit::BAdminLockBar;
 
 static const uint32 kMsgPressUnlock = 'r5ap';
 static const uint32 kMsgRefreshLock = 'r5ar';
-static const uint32 kMsgUnlockOk = 'r5ao';
 static const uint32 kMsgWatchLock = 'r5aw';
 
 
@@ -245,84 +245,46 @@ r5_admin_set_driver_setting(const char* fileName, const char* const* keys,
 }
 
 
-class UnlockWindow : public BWindow {
-public:
-	UnlockWindow(BMessenger target)
-		:
-		BWindow(BRect(0, 0, 320, 140), B_TRANSLATE("Unlock"), B_TITLED_WINDOW,
-			B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_AUTO_UPDATE_SIZE_LIMITS
-				| B_CLOSE_ON_ESCAPE),
-		fTarget(target),
-		fName(NULL),
-		fPassword(NULL)
-	{
-		fName = new BTextControl("name", B_TRANSLATE("Administrator"), "user",
-			NULL);
-		fPassword = new BTextControl("password", B_TRANSLATE("Password"), "",
-			NULL);
-		fPassword->TextView()->HideTyping(true);
-		BButton* unlockButton = new BButton("unlock", B_TRANSLATE("Unlock"),
-			new BMessage(kMsgUnlockOk));
-
-		BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_SMALL_SPACING)
-			.SetInsets(B_USE_WINDOW_INSETS)
-			.Add(new BStringView("hint",
-				B_TRANSLATE("This changes the computer, not only your account.")))
-			.Add(fName)
-			.Add(fPassword)
-			.AddGroup(B_HORIZONTAL)
-				.AddGlue()
-				.Add(new BButton("cancel", B_TRANSLATE("Cancel"),
-					new BMessage(B_QUIT_REQUESTED)))
-				.Add(unlockButton)
-			.End();
-
-		// Enter in the password field unlocks.
-		SetDefaultButton(unlockButton);
-		fPassword->MakeFocus(true);
-		CenterOnScreen();
-	}
-
-	virtual void
-	MessageReceived(BMessage* message)
-	{
-		if (message->what != kMsgUnlockOk) {
-			BWindow::MessageReceived(message);
-			return;
-		}
-
-		BString error;
-		status_t status = r5_admin_unlock(fName->Text(), fPassword->Text(),
-			error);
-		fPassword->SetText("");
-		if (status != B_OK) {
-			BAlert* alert = new BAlert("Unlock",
-				error.Length() > 0 ? error.String() : B_TRANSLATE("Could not unlock."),
-				B_TRANSLATE("OK"));
-			alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-			alert->Go(NULL);
-			return;
-		}
-
-		fTarget.SendMessage(kMsgRefreshLock);
+// The administrator prompt (2 Dec 2026). The lock no longer asks for a
+// name and password in this program's own window, which any program could
+// copy: it asks Sign in (Login), which shows the question on its own
+// screen. A Yes is a grant for this program until it quits.
+static status_t
+elevate_thread(void* data)
+{
+	BMessenger* target = (BMessenger*)data;
+	BAdminKit::BAdminRequest request(
+		B_TRANSLATE("Change settings for the whole computer"));
+	status_t status = request.Go();
+	target->SendMessage(kMsgRefreshLock);
+	if (status == B_OK) {
 		BMessage changed(kMsgAdminLockChanged);
 		changed.AddBool("unlocked", true);
 		r5_admin_mark_local(&changed);
-		fTarget.SendMessage(&changed);
-		PostMessage(B_QUIT_REQUESTED);
+		target->SendMessage(&changed);
 	}
+	delete target;
+	return B_OK;
+}
 
-private:
-	BMessenger		fTarget;
-	BTextControl*	fName;
-	BTextControl*	fPassword;
-};
+
+static void
+start_elevation(BMessenger target)
+{
+	BMessenger* copy = new(std::nothrow) BMessenger(target);
+	if (copy == NULL)
+		return;
+	thread_id thread = spawn_thread(elevate_thread, "admin prompt",
+		B_NORMAL_PRIORITY, copy);
+	if (thread < 0 || resume_thread(thread) != B_OK)
+		delete copy;
+}
 
 
 void
 r5_admin_prompt_unlock(BMessenger target)
 {
-	(new UnlockWindow(target))->Show();
+	start_elevation(target);
 }
 
 
@@ -385,7 +347,9 @@ BAdminLockBar::DetachedFromWindow()
 bool
 BAdminLockBar::AcceptsInput(BHandler* target) const
 {
-	if (fAdmin || fUnlocked)
+	// The administrator prompt (2 Dec 2026): an administrator also starts
+	// locked; only a Yes (a grant) opens the window.
+	if (fUnlocked)
 		return true;
 
 	BView* view = dynamic_cast<BView*>(target);
@@ -412,7 +376,7 @@ BAdminLockBar::MessageReceived(BMessage* message)
 			if (fUnlocked)
 				r5_admin_relock();
 			else
-				(new UnlockWindow(BMessenger(this)))->Show();
+				start_elevation(BMessenger(this));
 			_Reload();
 			break;
 		case kMsgRefreshLock:
@@ -470,11 +434,8 @@ BAdminLockBar::_Reload()
 		reply.FindBool("unlocked", &fUnlocked);
 	}
 
-	if (fAdmin) {
-		fLabel->SetText(B_TRANSLATE("Administrator"));
-		fButton->Hide();
-	} else if (fUnlocked) {
-		fLabel->SetText(B_TRANSLATE("Unlocked for a few minutes"));
+	if (fUnlocked) {
+		fLabel->SetText(B_TRANSLATE("Unlocked"));
 		fButton->SetLabel(B_TRANSLATE("Lock"));
 		fButton->Show();
 	} else {
@@ -538,7 +499,7 @@ BAdminLockBar::_SyncControls()
 
 	fSyncing = true;
 	_Prune();
-	if (fAdmin || fUnlocked) {
+	if (fUnlocked) {
 		for (int32 i = 0; i < fForced.CountItems(); i++) {
 			BControl* control = (BControl*)fForced.ItemAt(i);
 			control->SetEnabled(true);
@@ -659,15 +620,8 @@ public:
 			{
 				if (!r5_admin_is_local(msg))
 					break;
-				// Modal like this warning: a plain titled window opened behind
-				// it (B_MODAL_APP_WINDOW_FEEL stays above the app's normal
-				// windows), so Unlock... showed nothing (QEMU, 25 Nov 2026).
-				// A modal subset window does not work here: AddToSubset()
-				// takes only normal windows, and with an empty subset the
-				// Unlock window stayed hidden.
-				UnlockWindow* unlock = new UnlockWindow(BMessenger(this));
-				unlock->SetFeel(B_MODAL_APP_WINDOW_FEEL);
-				unlock->Show();
+				// The question shows on Sign in's own screen.
+				start_elevation(BMessenger(this));
 				break;
 			}
 			case kMsgAdminLockChanged:

@@ -35,6 +35,7 @@
 				<li><a href="#why">Why not ReturnAddress()</a> &mdash; Why reply messengers cannot prove who sent a message.</li>
 				<li><a href="#service">Service side</a> &mdash; Opening an admin port and checking the sender's uid/team.</li>
 				<li><a href="#client">Client side</a> &mdash; Sending a request with <code class="inline">r5_admin_send()</code>.</li>
+				<li><a href="#BAdminRequest">BAdminRequest</a> &mdash; Asking the person at the screen: Yes or No, or an administrator's password.</li>
 				<li><a href="#services">Where it is used</a> &mdash; Login, <code class="inline">bluetooth_server</code>, the power service, <code class="inline">package_daemon</code>, <code class="inline">sudo_server</code>, and <code class="inline">libr5ui.so</code>.</li>
 				<li><a href="#sudo">Administrator at uid 1001 and sudo</a> &mdash; Running privileged commands in Terminal without setuid.</li>
 			</ul>
@@ -87,6 +88,10 @@
 				recorded in <code class="inline">/boot/system/settings/r5-guest-uid</code> (owned by uid 0, not writable by
 				group or others). An older account that is only called "guest" is not the guest. Use it, never the name,
 				before you hide something from the guest. Deskbar uses it for the guest menu. Added 24 Nov 2026.</p></div>
+			<div class="member"><div class="sig">bool r5_admin_sender_elevated(const r5_admin_sender&amp; sender);</div>
+				<p>True when the sender may change the computer now: uid 0, or a program the person at the screen said
+				Yes for (<a href="#BAdminRequest">BAdminRequest</a>, or the administrator lock). Being in the group admin
+				is not enough on its own. Use it in a service that changes the machine. Added 2 Dec 2026.</p></div>
 			<div class="member"><div class="sig">void r5_admin_port_stop(port_id port);</div>
 				<p>Deletes the port and waits for its thread. Call it without holding the lock the handler takes.</p></div>
 <pre><code>static void
@@ -115,6 +120,45 @@ r5_admin_port_start("my admin", admin_request, this, &amp;fAdminPort);</code></p
 request.AddBool("enabled", false);
 BMessage reply;
 status_t status = r5_admin_send(BMessenger(BLUETOOTH_SIGNATURE), &amp;request, &amp;reply);</code></pre>
+		</section>
+
+		<section class="entry" id="BAdminRequest">
+			<div class="entry-header"><h2>BAdminRequest</h2><span class="kind">class</span></div>
+			<p>A program that wants to change the computer asks first, the way <code class="inline">BAlert</code>
+			asks a question. Sign in shows it on its own screen, over a dimmed picture of the desktop (soft with the
+			GPU, only darker without), so no other program can draw over it or click it. An administrator answers
+			<strong>Yes</strong> or <strong>No</strong>. A standard account picks an administrator and types that
+			password. A program from an installed system package shows its publisher; any other program shows
+			"Publisher: Unknown", an orange band, and <strong>No</strong> as the default. No answer in two minutes is No.
+			A Yes lasts until the program quits, or until the screen is locked, the person switches or logs out.
+			Added 2 Dec 2026, namespace <code class="inline">BAdminKit</code>.</p>
+			<div class="member"><div class="sig">BAdminRequest(const char* reason = NULL);</div>
+				<p>One short sentence in your program's words, shown under "Wants to:" in the details.</p></div>
+			<div class="member"><div class="sig">status_t Go(bigtime_t timeout = B_INFINITE_TIMEOUT);</div>
+				<p>Waits for the answer. Call it from a thread of its own, never from a window's thread.
+				<code class="inline">B_OK</code> for Yes (at once for uid 0, or when your program already has a Yes),
+				<code class="inline">B_CANCELED</code> for No, <code class="inline">B_NOT_ALLOWED</code> when your
+				program may not ask (it is not on the desktop that is shown, the guest, a locked screen),
+				<code class="inline">B_TIMED_OUT</code>.</p></div>
+			<div class="member"><div class="sig">status_t Go(BInvoker* invoker);</div>
+				<p>Asks in a thread of its own and returns at once. With the answer, the invoker's message is sent with
+				int32 <code class="inline">"status"</code> added, and the invoker is deleted.</p></div>
+<pre><code>#include &lt;R5Admin.h&gt;
+
+BAdminKit::BAdminRequest* request
+	= new BAdminKit::BAdminRequest(B_TRANSLATE("Install a printer driver"));
+request-&gt;Go(new BInvoker(new BMessage(kMsgAnswered), this));
+delete request;	// the thread keeps its own copy
+
+// in MessageReceived():
+case kMsgAnswered:
+	if (message-&gt;GetInt32("status", B_ERROR) == B_OK)
+		_InstallDriver();	// the service now takes the request
+	break;</code></pre>
+			<div class="note"><strong>The service decides.</strong> A Yes is a grant for your program's team; the
+			service checks it with <code class="inline">r5_admin_sender_elevated()</code>. Send the change itself
+			with <code class="inline">r5_admin_send()</code>. In Terminal and over SSH there is no window:
+			use <code class="inline">sudo</code>.</div>
 		</section>
 
 		<section class="entry" id="services">

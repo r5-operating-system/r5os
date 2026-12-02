@@ -54,6 +54,11 @@
 
 // Globals
 port_id gAppServerPort;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+static AppServer* sR5AppServer = NULL;
+// SPDX-SnippetEnd
 BTokenSpace gTokenSpace;
 uint32 gAppServerSIMDFlags = 0;
 
@@ -78,6 +83,11 @@ AppServer::AppServer(status_t* status)
 // SPDX-SnippetEnd
 {
 	openlog("app_server", 0, LOG_DAEMON);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	sR5AppServer = this;
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -358,6 +368,25 @@ AppServer::_CreateDesktop(uid_t userID, const char* targetScreen,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+/*static*/ bool
+AppServer::R5ReadShownScreen(ServerBitmap* bitmap, bool drawCursor,
+	BRect bounds)
+{
+	AppServer* server = sR5AppServer;
+	if (server == NULL || bitmap == NULL)
+		return false;
+
+	// Under the desktop lock: no switch and no desktop removed meanwhile.
+	BAutolock locker(server->fDesktopLock);
+	for (int32 i = 0; i < server->fDesktops.CountItems(); i++) {
+		Desktop* desktop = server->fDesktops.ItemAt(i);
+		if (desktop->TargetScreen() == NULL && desktop->IsShown())
+			return r5_read_desktop_screen(desktop, bitmap, drawCursor, bounds);
+	}
+	return false;
+}
+
+
 status_t
 AppServer::_ActivateDesktop(Desktop* target)
 {

@@ -64,7 +64,18 @@ const uint32 kMsgAdminGetGuestEnabled = 'r5ge';
 const uint32 kMsgAdminSetGuestEnabled = 'r5gs';
 
 // How long an administrator password keeps one preference app unlocked.
+// Not used since the administrator prompt (2 Dec 2026): a grant lasts until
+// its team ends.
 static const int32 kAdminGrantSeconds = 5 * 60;
+// The administrator prompt (2 Dec 2026), on Login's admin port only; the
+// same values are in libr5admin's R5Admin.cpp (BAdminKit::BAdminRequest).
+// kMsgAdminElevate: string "reason"; replies int32 "error" B_OK (already
+// allowed), B_WOULD_BLOCK with int32 "ticket" (asked), or a refusal.
+// kMsgAdminElevateStatus: int32 "ticket"; replies "error" B_WOULD_BLOCK
+// while the person has not answered, then B_OK, B_CANCELED or
+// B_TIMED_OUT. Only the team that asked gets the answer.
+const uint32 kMsgAdminElevate = 'r5ev';
+const uint32 kMsgAdminElevateStatus = 'r5es';
 
 
 bool is_listed_account(const struct passwd* pwd);
@@ -126,6 +137,16 @@ bool admin_sender_may_change(BMessage* request);
 // requests that change something pass; a request on Login's normal
 // messenger has a reply address its sender chose, which proves nothing.
 void set_admin_sender(bool verified, uid_t uid, team_id team);
+// The administrator prompt (2 Dec 2026). The administrator check of the
+// lock: listed, in group admin, not disabled, the password matches. The
+// error text is for the person.
+status_t admin_check_password(const char* name, const char* password,
+	BString& error);
+// A Yes for "team" until it ends; also writes the grant file.
+void admin_grant_team(team_id team);
+bool admin_team_has_grant(team_id team);
+// Drops the grants of teams that ended (Login calls it now and then).
+void admin_forget_ended_grants();
 
 
 #endif
