@@ -1,3 +1,14 @@
+R5 2026.1-dev Build 10086 - You're in charge, not root
+
+Your account is no longer the all-powerful root behind the scenes. You're still the administrator and you can still do everything, but the programs you start no longer get root's full power over the system. That makes R5 a lot safer, especially when more people share one computer.
+
+Need to do something as root in Terminal? Type sudo in front of the command and enter your own password, just like on Linux or macOS. sudo -i gives you a root shell. It works over SSH and in Safe mode too. Other people on your computer get a friendly "only an administrator can do this".
+
+The same goes for installing and updating software: only an administrator can do that now. And when you reinstall R5 over an existing installation, your accounts and passwords stay as they are.
+
+A few smaller things: Print setup now shows up right away after you sign in, and the little symbols on buttons like Restart and Shut down look sharper.
+
+
 R5 2026.1-dev Build 10085 - A wallpaper on every screen
 
 Got a second monitor? Now it gets a wallpaper too. Previously only your main screen had a picture and the other one stayed a plain colour. Now every screen shows the same picture by default, just like you'd expect.
