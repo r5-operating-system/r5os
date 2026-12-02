@@ -10,6 +10,8 @@ of Haiku C++.
 - distro/translators/*     -> src/add-ons/translators/{odt,r5document,rtf,stxt}
 - distro/apps/quill        -> src/apps/quill
 - distro/fonts/noto        -> data/system/data/fonts/ttfonts (Arabic, Hebrew)
+- distro/mime_db/text      -> src/data/mime_db/text (plain and rtf, with the
+                              TXT and RTF document icons)
 
 libr5doc.so goes in both images (the plain-text translator of the minimum
 image links it). Quill and the ODT translator go in the regular image only.
@@ -73,6 +75,10 @@ def copy_sources() -> None:
             count += 1
     count += copy_tree(DISTRO / "apps" / "quill",
         HAIKU / "src" / "apps" / "quill")
+    for name in ("plain", "rtf"):
+        if copy_file(DISTRO / "mime_db" / "text" / name,
+                HAIKU / "src" / "data" / "mime_db" / "text" / name):
+            count += 1
     fonts = HAIKU / "data" / "system" / "data" / "fonts" / "ttfonts"
     for path in sorted((DISTRO / "fonts" / "noto").iterdir()):
         if path.name.startswith(("NotoSansArabic-", "NotoSansHebrew-",
