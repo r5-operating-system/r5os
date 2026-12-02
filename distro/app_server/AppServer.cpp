@@ -461,8 +461,7 @@ AppServer::R5ReadShownScreen(ServerBitmap* bitmap, bool drawCursor,
 		shown->GetDrawingEngine()->UnlockExclusiveAccess();
 	}
 	syslog(LOG_INFO, "app_server: administrator prompt picture: the desktop"
-		" in memory is black, the screen itself %s
-",
+		" in memory is black, the screen itself %s",
 		success ? (r5_bitmap_looks_black(bitmap, width, height)
 			? "is black too" : "was read") : "could not be read");
 	return true;
