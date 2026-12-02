@@ -57,7 +57,7 @@ Later, not in the first version: tracked changes and comments, footnotes, a tabl
 | Images | Translation Kit (`BTranslationUtils::GetBitmap()`), so every format R5 can open | |
 | `.docx`, `.odt` | pugixml (MIT) for the XML, a zip library (to choose: see below) | Quill's own reader and writer |
 | `.rtf`, plain text | Haiku's RTF translator code (MIT) as the reference for reading | Quill's writer |
-| Spell check | Hunspell as a separate shared library, if the licence check below allows it | the underline and the suggestions menu |
+| Spell check | Hunspell's documented dictionary format (`.aff` and `.dic`) | Quill's own MIT checker that reads those dictionaries, the underline and the suggestions menu |
 | Print and Save as PDF | `BPrintJob`, the "Save as PDF" printer (`distro/print/pdfwriter`) | the page view draws each page into the print job |
 | File dialogs, alerts | `BFilePanel`, `BAlert`, `BNotification` | |
 
@@ -70,15 +70,36 @@ Nothing in the list needs a new shared function now. If a second program needs t
 - **DuckX** (MIT, "Copyright (c) 2019 AMIR"): reads and writes paragraphs and runs. Its README names no styles, tables, images, headers or footers. Too thin to build on; useful as a reading example.
 - **minidocx** (MIT, "Copyright (c) 2022-2025 Xie Zequn", C++20): sections, paragraphs, rich text, tables, pictures, styles and lists, but **write only**, and the README says 1.0 is in beta and not for production. Not used as a dependency; Quill writes its own `.docx`, so reading and writing share one model.
 - **Save as PDF draws no underline or strikeout** (`distro/print/pdfwriter/README.R5.md`). A word processor needs both. This must be fixed in PDF Writer before Quill ships; it is part of Quill's first step, not a separate project.
-- **Hunspell** is under MPL-1.1, GPL-2.0-or-later or LGPL-2.1-or-later (the user's choice). Linked as a separate shared library under the MPL or LGPL it can sit next to MIT Quill, but `docs/LICENSING.md` asks for a report before adding it. The dictionaries have licences of their own (English from SCOWL, Dutch from OpenTaal, both permissive or BSD-like; to be confirmed per language). Report before step 4.
+- **Hunspell itself is not used.** It is under MPL-1.1, GPL-2.0-or-later or LGPL-2.1-or-later. Quill gets its own MIT checker that reads the documented Hunspell dictionary format instead, so no Hunspell code is linked. The dictionaries are data with licences of their own (English from SCOWL, Dutch from OpenTaal; to be confirmed per language). Report the dictionaries before step 4.
 - **The zip library** is not chosen yet. Candidates are zlib's own minizip (Zlib) or kuba--/zip (to be checked). Report before step 3.
+
+## Public specifications
+
+Most of Quill is built from free, public specifications, written into R5's own MIT code. Quill reads specifications, not other programs' code: no code from LibreOffice, AbiWord, Hunspell or another GPL, LGPL or MPL project is read or copied (clean room, as for the CS35L41 driver).
+
+| Area | Specification |
+|---|---|
+| `.docx` | ECMA-376 / ISO/IEC 29500 (Office Open XML), and Microsoft's own notes on where Word differs from it: [MS-OI29500] and [MS-DOCX], under the Microsoft Open Specification Promise |
+| `.odt` | OASIS OpenDocument 1.3 / ISO/IEC 26300 |
+| `.rtf` | Microsoft Rich Text Format 1.9.1 |
+| PDF | ISO 32000-2 (PDF 2.0), for the PDF Writer fix |
+| Line breaks, bidirectional text, words | Unicode UAX #14, UAX #9 and UAX #29, as implemented by ICU |
+| Paragraph line breaking | Knuth and Plass, "Breaking Paragraphs into Lines" (1981) |
+| Hyphenation | Liang's algorithm with the hyph-utf8 patterns; each language's patterns keep their own licence, reported before use |
+| Fonts | OpenType, as implemented by HarfBuzz |
+| Spell check | The Hunspell dictionary format (`hunspell(5)`) |
+
+What no specification gives:
+
+- The document model, the page and table layout, and the whole interface are R5's own design.
+- Word has compatibility settings that are documented only by name, and its exact line breaking and table sizing are not specified. A `.docx` keeps its content and structure, but does not always match Word to the pixel. A set of test files saved by Word and LibreOffice decides what is good enough.
 
 ## Steps (when the owner says go)
 
 1. Document model, undo, the page view and layout on HarfBuzz and ICU, plain text in and out. The window, toolbar, menus and side panel as in the mockup. PDF Writer underline and strikeout.
 2. Styles, lists, tables, images, headers and footers, page numbers.
 3. `.docx` read and write (with the zip report), then `.odt` and `.rtf`.
-4. Spell check (with the Hunspell report), find and replace, print and Save as PDF.
+4. Spell check (with the dictionary report), find and replace, print and Save as PDF.
 5. Polish pass in light and dark, with and without the GPU, at font size 12; an R5Book page for Quill's file formats.
 
 Each step is one branch and one pull request. Tests: a set of `.docx` files from Word and LibreOffice opened, saved and opened again, compared by text and structure; layout tests per script (Latin, Arabic, Hebrew, CJK) at fixed sizes.
