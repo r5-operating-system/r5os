@@ -35,6 +35,7 @@
 
 #include <R5Icons.h>
 #include <SegmentedControl.h>
+#include <ToolButton.h>
 #include <WindowEffects.h>
 
 #include <document/Paragraph.h>
@@ -59,6 +60,7 @@
 
 
 using BAppearanceKit::BSegmentedControl;
+using BAppearanceKit::BToolButton;
 using namespace BDocumentKit;
 
 
@@ -300,10 +302,17 @@ QuillWindow::Show()
 	BWindow::Show();
 	if (Lock()) {
 		quill_update_glass();
+		BAppearanceKit::set_view_glass(fMenuBar, true);
 		BAppearanceKit::set_view_glass(fToolbar, true);
 		BAppearanceKit::set_view_glass(fSidePanel, true);
 		BAppearanceKit::set_view_glass(fStatusLine, true);
-		BAppearanceKit::set_view_glass(fRuler, true);
+		quill_chrome_labels(fSidePanel);
+		quill_chrome_labels(fStatusLine);
+		// The ruler moves with every scroll and zoom; it draws its own
+		// background, so it is not glass.
+		// Now the views have their frames: the ruler, the side panel and the
+		// toolbar get the values of the caret.
+		_UpdateControls(false);
 		Unlock();
 	}
 }
@@ -323,7 +332,7 @@ add_item(BMenu* menu, const char* label, uint32 what, char shortcut = 0,
 void
 QuillWindow::_BuildMenu()
 {
-	fMenuBar = new BMenuBar("menu bar");
+	fMenuBar = new ChromeMenuBar("menu bar");
 
 	BMenu* menu = new BMenu(B_TRANSLATE("File"));
 	add_item(menu, B_TRANSLATE("New"), MSG_NEW, 'N');
@@ -362,6 +371,9 @@ QuillWindow::_BuildMenu()
 		B_SHIFT_KEY);
 	menu->AddSeparatorItem();
 	add_item(menu, B_TRANSLATE("Zoom in"), MSG_ZOOM_IN, '+');
+	// Shortcuts match the typed character; on most keyboards '+' needs
+	// Shift, which is "Bigger". Command and '=' zooms in as well.
+	AddShortcut('=', 0, new BMessage(MSG_ZOOM_IN));
 	add_item(menu, B_TRANSLATE("Zoom out"), MSG_ZOOM_OUT, '-');
 	add_item(menu, B_TRANSLATE("Actual size"), MSG_ZOOM_ACTUAL, '0');
 	fMenuBar->AddItem(menu);
@@ -472,39 +484,29 @@ QuillWindow::_BuildMenu()
 }
 
 
-static BButton*
-tool_button(const char* name, const char* label, uint32 what,
-	const char* tip)
-{
-	BButton* button = new BButton(name, label, new BMessage(what));
-	button->SetToolTip(tip);
-	button->SetFlags(button->Flags() & ~B_NAVIGABLE);
-	return button;
-}
-
-
-static BButton*
+// Toolbar buttons: flat, glass-friendly (BAppearanceKit::BToolButton, the
+// mockup in PR #4802), not BButton faces with a frame.
+static BToolButton*
 glyph_button(const char* name, r5_glyph glyph, uint32 what, const char* tip)
 {
-	BButton* button = tool_button(name, NULL, what, tip);
-	r5_button_set_glyph(button, glyph);
-	float side = button->PreferredSize().height;
-	button->SetExplicitSize(BSize(side, side));
+	BToolButton* button = new BToolButton(name, (int32)glyph,
+		what != 0 ? new BMessage(what) : NULL);
+	button->SetToolTip(tip);
 	return button;
 }
 
 
-static BButton*
+static BToolButton*
 letter_button(const char* name, const char* letter, uint16 face,
 	uint32 what, const char* tip)
 {
-	BButton* button = tool_button(name, letter, what, tip);
+	BToolButton* button = new BToolButton(name, letter, new BMessage(what));
 	BFont font(be_plain_font);
 	font.SetFace(face);
+	font.SetSize(be_plain_font->Size() + 1);
 	button->SetFont(&font);
-	button->SetBehavior(BButton::B_TOGGLE_BEHAVIOR);
-	float side = button->PreferredSize().height;
-	button->SetExplicitSize(BSize(side, side));
+	button->SetToggle(true);
+	button->SetToolTip(tip);
 	return button;
 }
 
@@ -544,12 +546,13 @@ QuillWindow::_BuildToolbar()
 		B_TRANSLATE("Italic"));
 	fUnderlineButton = letter_button("underline", "U", B_UNDERSCORE_FACE,
 		MSG_UNDERLINE, B_TRANSLATE("Underline"));
-	fColorButton = tool_button("color", "A", MSG_TEXT_COLOR,
-		B_TRANSLATE("Text color"));
-	float side = fColorButton->PreferredSize().height;
-	fColorButton->SetExplicitSize(BSize(side, side));
+	fColorButton = letter_button("color", "A", B_REGULAR_FACE,
+		MSG_TEXT_COLOR, B_TRANSLATE("Text color"));
+	fColorButton->SetToggle(false);
+	fColorButton->SetColorBar(make_color(0, 0, 0, 255));
 	fHighlightButton = glyph_button("highlight", R5_GLYPH_HIGHLIGHT,
 		MSG_HIGHLIGHT, B_TRANSLATE("Highlight"));
+	fHighlightButton->SetColorBar(make_color(0, 0, 0, 0));
 
 	fAlignment = new BSegmentedControl("alignment", new BMessage(MSG_ALIGN));
 	fAlignment->AddSegment(NULL, R5_GLYPH_ALIGN_LEFT);
@@ -559,17 +562,17 @@ QuillWindow::_BuildToolbar()
 	fAlignment->SetFlags(fAlignment->Flags() & ~B_NAVIGABLE);
 
 	// Lists, tables, images and find come with the next version.
-	BButton* bullets = glyph_button("bullets", R5_GLYPH_BULLETED_LIST, 0,
+	BToolButton* bullets = glyph_button("bullets", R5_GLYPH_BULLETED_LIST, 0,
 		B_TRANSLATE("Bulleted list"));
-	BButton* numbers = glyph_button("numbers", R5_GLYPH_NUMBERED_LIST, 0,
+	BToolButton* numbers = glyph_button("numbers", R5_GLYPH_NUMBERED_LIST, 0,
 		B_TRANSLATE("Numbered list"));
-	BButton* table = glyph_button("table", R5_GLYPH_TABLE, 0,
+	BToolButton* table = glyph_button("table", R5_GLYPH_TABLE, 0,
 		B_TRANSLATE("Insert table"));
-	BButton* image = glyph_button("image", R5_GLYPH_IMAGE, 0,
+	BToolButton* image = glyph_button("image", R5_GLYPH_IMAGE, 0,
 		B_TRANSLATE("Insert image"));
-	BButton* find = glyph_button("find", R5_GLYPH_SEARCH, 0,
+	BToolButton* find = glyph_button("find", R5_GLYPH_SEARCH, 0,
 		B_TRANSLATE("Find"));
-	BButton* later[] = { bullets, numbers, table, image, find };
+	BToolButton* later[] = { bullets, numbers, table, image, find };
 	for (size_t i = 0; i < sizeof(later) / sizeof(later[0]); i++)
 		later[i]->SetEnabled(false);
 	fPanelButton = glyph_button("panel", R5_GLYPH_PANEL, MSG_TOGGLE_PANEL,
@@ -633,7 +636,9 @@ mark_family(BMenu* menu, const char* family)
 void
 QuillWindow::_UpdateControls(bool scrolledOnly)
 {
-	if (!fRuler->IsHidden())
+	// IsHidden(self): a view of a window that is not shown yet counts as
+	// hidden otherwise.
+	if (!fRuler->IsHidden(fRuler))
 		fRuler->Update(fPageView, fUnits);
 	if (scrolledOnly)
 		return;
@@ -661,11 +666,13 @@ QuillWindow::_UpdateControls(bool scrolledOnly)
 	fBoldButton->SetValue((character.face & B_BOLD_FACE) != 0);
 	fItalicButton->SetValue((character.face & B_ITALIC_FACE) != 0);
 	fUnderlineButton->SetValue((character.face & B_UNDERSCORE_FACE) != 0);
+	fColorButton->SetColorBar(character.color);
+	fHighlightButton->SetColorBar(character.highlight);
 	fAlignment->SetValue(paragraph.alignment);
 	fUndoButton->SetEnabled(fHistory.CanUndo());
 	fRedoButton->SetEnabled(fHistory.CanRedo());
 
-	if (!fSidePanel->IsHidden())
+	if (!fSidePanel->IsHidden(fSidePanel))
 		fSidePanel->Update(character, paragraph, page, fUnits);
 
 	BString language;
@@ -751,7 +758,7 @@ QuillWindow::_ColorMenu(bool highlight)
 	}
 	menu->SetTargetForItems(this);
 	menu->SetAsyncAutoDestruct(true);
-	BButton* button = highlight ? fHighlightButton : fColorButton;
+	BToolButton* button = highlight ? fHighlightButton : fColorButton;
 	BPoint where = button->ConvertToScreen(button->Bounds().LeftBottom());
 	menu->Go(where, true, false, true);
 }
@@ -1120,7 +1127,11 @@ QuillWindow::_Reload()
 void
 QuillWindow::_Print(bool pdf)
 {
+	// The job name becomes the PDF's name: "Report", not "Report.odt".
 	BString title(Title());
+	int32 dot = title.FindLast('.');
+	if (dot > 0)
+		title.Truncate(dot);
 	BPrintJob job(title.String());
 	if (pdf) {
 		// The "Save as PDF" printer, whatever printer is the default.
@@ -1482,26 +1493,12 @@ QuillWindow::MessageReceived(BMessage* message)
 
 		case BAppearanceKit::B_WINDOW_EFFECTS_CHANGED:
 			quill_update_glass();
+			fMenuBar->Invalidate();
 			fToolbar->Invalidate();
 			fSidePanel->Invalidate();
 			fStatusLine->Invalidate();
 			fRuler->Invalidate();
 			break;
-		case B_COLORS_UPDATED:
-		{
-			// The glyphs take the new control text colour.
-			BButton* buttons[] = {
-				fUndoButton, fRedoButton, fHighlightButton, fPanelButton
-			};
-			r5_glyph glyphs[] = {
-				R5_GLYPH_UNDO, R5_GLYPH_REDO, R5_GLYPH_HIGHLIGHT,
-				R5_GLYPH_PANEL
-			};
-			for (int32 i = 0; i < 4; i++)
-				r5_button_set_glyph(buttons[i], glyphs[i]);
-			BWindow::MessageReceived(message);
-			break;
-		}
 
 		default:
 			BWindow::MessageReceived(message);

@@ -11,6 +11,7 @@
 // status line.
 
 #include <GroupView.h>
+#include <MenuBar.h>
 #include <View.h>
 
 #include <vector>
@@ -36,6 +37,22 @@ void quill_update_glass();
 // Fills the panel behind chrome: nothing in glass (the blur shows), the
 // theme's panel colour without it.
 void quill_fill_chrome(BView* view, BRect frame);
+
+// Text views on the chrome draw their text over the background
+// (B_OP_OVER), as menu items do, instead of filling a box of the panel
+// colour behind each line (BStringView's B_OP_COPY), which shows on glass.
+void quill_chrome_labels(BView* root);
+
+
+// The menu bar over the toolbar. On glass it draws only its titles, so the
+// blur runs from the tab down to the page as in the mockup; without glass
+// it is Haiku's menu bar.
+class ChromeMenuBar : public BMenuBar {
+public:
+								ChromeMenuBar(const char* name);
+
+	virtual	void				Draw(BRect updateRect);
+};
 
 
 // A panel of the window's chrome, laid out as a BGroupView. A hairline on

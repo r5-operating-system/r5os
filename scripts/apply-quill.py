@@ -66,13 +66,9 @@ def copy_sources() -> None:
     for name in ("odt", "r5document", "rtf", "stxt"):
         count += copy_tree(DISTRO / "translators" / name,
             HAIKU / "src" / "add-ons" / "translators" / name)
-    # The RTF translator no longer has its own converter (DocumentRTF.cpp
-    # replaced it).
-    for old in ("convert.cpp", "convert.h"):
-        stale = HAIKU / "src" / "add-ons" / "translators" / "rtf" / old
-        if stale.is_file():
-            stale.unlink()
-            count += 1
+    # The R5 RTF Jamfile no longer builds Haiku's convert.cpp, but the file
+    # stays in the shared tree: other worktrees build main, and
+    # tree-owner.sh does not put deleted files back.
     count += copy_tree(DISTRO / "apps" / "quill",
         HAIKU / "src" / "apps" / "quill")
     count += copy_tree(DISTRO / "mime_db",

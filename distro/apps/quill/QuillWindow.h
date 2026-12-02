@@ -25,6 +25,7 @@ class BMessageRunner;
 
 namespace BAppearanceKit {
 	class BSegmentedControl;
+	class BToolButton;
 }
 
 
@@ -117,17 +118,17 @@ private:
 			StatusLine*			fStatusLine;
 			PrintView*			fPrintView;
 
-			BButton*			fUndoButton;
-			BButton*			fRedoButton;
+			BAppearanceKit::BToolButton* fUndoButton;
+			BAppearanceKit::BToolButton* fRedoButton;
 			BMenuField*			fFontField;
 			BMenuField*			fSizeField;
-			BButton*			fBoldButton;
-			BButton*			fItalicButton;
-			BButton*			fUnderlineButton;
-			BButton*			fColorButton;
-			BButton*			fHighlightButton;
+			BAppearanceKit::BToolButton* fBoldButton;
+			BAppearanceKit::BToolButton* fItalicButton;
+			BAppearanceKit::BToolButton* fUnderlineButton;
+			BAppearanceKit::BToolButton* fColorButton;
+			BAppearanceKit::BToolButton* fHighlightButton;
 			BAppearanceKit::BSegmentedControl* fAlignment;
-			BButton*			fPanelButton;
+			BAppearanceKit::BToolButton* fPanelButton;
 
 			BMenuItem*			fUndoItem;
 			BMenuItem*			fRedoItem;

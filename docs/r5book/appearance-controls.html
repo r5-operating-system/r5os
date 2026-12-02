@@ -52,6 +52,7 @@
 				<li><a href="#BPasswordStrengthBar">BPasswordStrengthBar</a> &mdash; Strength hint under a new password.</li>
 				<li><a href="#BScreenArrangement">BScreenArrangement</a> &mdash; Interactive monitor layout preview.</li>
 				<li><a href="#BSegmentedControl">BSegmentedControl</a> &mdash; Choices side by side, one chosen.</li>
+				<li><a href="#BToolButton">BToolButton</a> &mdash; A flat toolbar button.</li>
 				<li><a href="#BTiltLevel">BTiltLevel</a> &mdash; Two-axis bubble level indicator.</li>
 			</ul>
 		</nav>
@@ -419,6 +420,34 @@ align-&gt;AddSegment(NULL, R5_GLYPH_ALIGN_LEFT);
 align-&gt;AddSegment(NULL, R5_GLYPH_ALIGN_CENTER);
 align-&gt;AddSegment(NULL, R5_GLYPH_ALIGN_RIGHT);
 align-&gt;AddSegment(NULL, R5_GLYPH_ALIGN_JUSTIFY);</pre>
+		</section>
+
+		<!-- BToolButton -->
+		<section class="entry" id="BToolButton">
+			<div class="entry-header"><h2>BToolButton</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;ToolButton.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>Derived from</th><td>BControl</td></tr>
+				<tr><th>First user</th><td>Quill (the toolbar)</td></tr>
+			</table>
+			<p><code class="inline">BToolButton</code> is a flat button for a toolbar: a <a href="icons-kit.html#r5_glyph">line glyph</a> or a short label, and nothing else at rest. Under the mouse it gets a soft face; pressed, or on as a toggle, a tint of the accent. It draws only with alpha, so on <a href="appearance-effects.html">glass</a> the blur shows around it, and on a plain panel it looks the same. 28 by 28 at font size 12; sizes follow the plain font.</p>
+
+			<div class="use-grid">
+				<div class="use-box yes"><h4>Use it for</h4><p>The buttons of a toolbar: undo, bold, a text colour, show the side panel.</p></div>
+				<div class="use-box no"><h4>Not for</h4><p>The main action of a window (that is a <code class="inline">BAccentButton</code>). A button in a form (that is a <code class="inline">BButton</code>).</p></div>
+			</div>
+
+			<div class="member"><div class="sig">BToolButton(const char* name, int32 glyph, BMessage* message);
+BToolButton(const char* name, const char* label, BMessage* message);</div><p>A glyph button, or a label button in the view font (set the font for B, I and U).</p></div>
+			<div class="member"><div class="sig">void SetToggle(bool toggle);</div><p>A click flips <code class="inline">Value()</code> before the message is sent.</p></div>
+			<div class="member"><div class="sig">void SetColorBar(rgb_color color);
+void RemoveColorBar();</div><p>A bar under the glyph or label in that colour; an outline when the alpha is 0.</p></div>
+<pre class="code">#include &lt;ToolButton.h&gt;
+
+BAppearanceKit::BToolButton* bold = <span class="k">new</span> BAppearanceKit::BToolButton(
+	<span class="s">"bold"</span>, <span class="s">"B"</span>, <span class="k">new</span> BMessage(kMsgBold));
+bold-&gt;SetToggle(<span class="k">true</span>);</pre>
 		</section>
 
 		<!-- BTiltLevel -->

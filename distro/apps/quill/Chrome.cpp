@@ -67,10 +67,44 @@ quill_fill_chrome(BView* view, BRect frame)
 }
 
 
+void
+quill_chrome_labels(BView* root)
+{
+	for (int32 i = 0; BView* child = root->ChildAt(i); i++) {
+		if (dynamic_cast<BStringView*>(child) != NULL)
+			child->SetDrawingMode(B_OP_OVER);
+		quill_chrome_labels(child);
+	}
+}
+
+
 static rgb_color
 hairline_color()
 {
 	return tint_color(ui_color(B_PANEL_BACKGROUND_COLOR), B_DARKEN_2_TINT);
+}
+
+
+// #pragma mark - ChromeMenuBar
+
+
+ChromeMenuBar::ChromeMenuBar(const char* name)
+	:
+	BMenuBar(name)
+{
+}
+
+
+void
+ChromeMenuBar::Draw(BRect updateRect)
+{
+	if (!quill_glass()) {
+		BMenuBar::Draw(updateRect);
+		return;
+	}
+	// app_server erased the bar at alpha 0 for the blur; the titles are
+	// drawn over it (BMenuItem uses B_OP_OVER).
+	DrawItems(updateRect);
 }
 
 
@@ -290,8 +324,11 @@ void
 Ruler::Draw(BRect updateRect)
 {
 	BRect bounds = Bounds();
-	quill_fill_chrome(this, updateRect);
+	// Not glass (QuillWindow::Show()): the whole ruler is drawn on every
+	// update, or old numbers stay after a scroll or zoom.
 	SetDrawingMode(B_OP_COPY);
+	SetHighColor(ui_color(B_PANEL_BACKGROUND_COLOR));
+	FillRect(updateRect);
 
 	BRect strip(_X(0), bounds.top + 3, _X(fSetup.width), bounds.bottom - 4);
 	SetHighColor(232, 232, 232);

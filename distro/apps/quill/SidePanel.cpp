@@ -6,10 +6,8 @@
 
 #include "SidePanel.h"
 
-#include <Box.h>
 #include <CardLayout.h>
 #include <Catalog.h>
-#include <CheckBox.h>
 #include <LayoutBuilder.h>
 #include <MenuField.h>
 #include <MenuItem.h>
@@ -98,12 +96,8 @@ enum {
 	kMsgTab			= 'sptb',
 	kMsgFont		= 'spfm',
 	kMsgSize		= 'spsz',
-	kMsgBold		= 'spbd',
-	kMsgItalic		= 'spit',
-	kMsgUnderline	= 'spul',
-	kMsgStrikeout	= 'spst',
+	kMsgStyle		= 'spsy',
 	kMsgColor		= 'spcl',
-	kMsgHighlight	= 'sphl',
 	kMsgAlign		= 'spal',
 	kMsgSpacing		= 'spls',
 	kMsgLength		= 'splg',
@@ -132,7 +126,8 @@ fill_font_menu(BMenu* menu, uint32 what, const char* chosen)
 }
 
 
-// A form label: right-aligned before its field (docs/STYLE.md).
+// A form label: right-aligned before its field, without a colon, as in
+// the mockup (PR #4802).
 static BStringView*
 label(const char* name, const char* text)
 {
@@ -140,6 +135,23 @@ label(const char* name, const char* text)
 	view->SetAlignment(B_ALIGN_RIGHT);
 	return view;
 }
+
+
+// A group heading on the panel: bold, no box (the mockup has none).
+static BStringView*
+heading(const char* name, const char* text)
+{
+	BStringView* view = new BStringView(name, text);
+	view->SetFont(be_bold_font);
+	return view;
+}
+
+
+// The faces the Style menu offers: regular, italic, bold, bold italic.
+static const uint16 kStyleFaces[] = {
+	0, B_ITALIC_FACE, B_BOLD_FACE, B_BOLD_FACE | B_ITALIC_FACE
+};
+static const int32 kStyleCount = sizeof(kStyleFaces) / sizeof(kStyleFaces[0]);
 
 
 static BTextControl*
@@ -203,18 +215,21 @@ SidePanel::_TextCard()
 	fSize = new BTextControl("size", NULL, "", new BMessage(kMsgSize));
 	fSize->SetExplicitMaxSize(BSize(be_plain_font->Size() * 5,
 		B_SIZE_UNSET));
-	fBold = new BCheckBox("bold", B_TRANSLATE("Bold"),
-		new BMessage(kMsgBold));
-	fItalic = new BCheckBox("italic", B_TRANSLATE("Italic"),
-		new BMessage(kMsgItalic));
-	fUnderline = new BCheckBox("underline", B_TRANSLATE("Underline"),
-		new BMessage(kMsgUnderline));
-	fStrikeout = new BCheckBox("strikeout", B_TRANSLATE("Strikeout"),
-		new BMessage(kMsgStrikeout));
+
+	const char* styleNames[] = {
+		B_TRANSLATE("Regular"), B_TRANSLATE("Italic"), B_TRANSLATE("Bold"),
+		B_TRANSLATE("Bold italic")
+	};
+	BPopUpMenu* styleMenu = new BPopUpMenu(styleNames[0]);
+	for (int32 i = 0; i < kStyleCount; i++) {
+		BMessage* message = new BMessage(kMsgStyle);
+		message->AddInt32("face", kStyleFaces[i]);
+		styleMenu->AddItem(new BMenuItem(styleNames[i], message));
+	}
+	fStyle = new BMenuField("style", NULL, styleMenu);
+
 	fColor = new BColorDots("color", new BMessage(kMsgColor));
 	fColor->SetColors(kTextColors, kTextColorCount);
-	fHighlight = new BColorDots("highlight", new BMessage(kMsgHighlight));
-	fHighlight->SetColors(kHighlightColors, kHighlightColorCount);
 
 	fAlignment = new BSegmentedControl("alignment", new BMessage(kMsgAlign));
 	fAlignment->AddSegment(NULL, R5_GLYPH_ALIGN_LEFT);
@@ -223,7 +238,7 @@ SidePanel::_TextCard()
 	fAlignment->AddSegment(NULL, R5_GLYPH_ALIGN_JUSTIFY);
 	fAlignment->SetEqualWidths(true);
 
-	BPopUpMenu* spacingMenu = new BPopUpMenu("spacing");
+	BPopUpMenu* spacingMenu = new BPopUpMenu("1");
 	for (int32 i = 0; i < kSpacingCount; i++) {
 		char label[16];
 		snprintf(label, sizeof(label), "%g", kSpacings[i]);
@@ -233,70 +248,49 @@ SidePanel::_TextCard()
 	}
 	fSpacing = new BMenuField("spacing", NULL, spacingMenu);
 
+	// Lists come with the next version.
+	BPopUpMenu* listMenu = new BPopUpMenu(B_TRANSLATE("None"));
+	BMenuField* list = new BMenuField("list", NULL, listMenu);
+	list->SetEnabled(false);
+
 	using namespace BDocumentKit;
 	fSpaceBefore = length_control("space before", B_PARAGRAPH_SPACE_BEFORE);
 	fSpaceAfter = length_control("space after", B_PARAGRAPH_SPACE_AFTER);
 	fLeftIndent = length_control("left indent", B_PARAGRAPH_LEFT_INDENT);
 	fRightIndent = length_control("right indent", B_PARAGRAPH_RIGHT_INDENT);
 	fFirstIndent = length_control("first indent", B_PARAGRAPH_FIRST_INDENT);
-
-	BBox* character = new BBox("character");
-	character->SetLabel(B_TRANSLATE("Character"));
-	BBox* paragraph = new BBox("paragraph");
-	paragraph->SetLabel(B_TRANSLATE("Paragraph"));
-
-	BLayoutBuilder::Grid<>(character, B_USE_SMALL_SPACING,
-			B_USE_SMALL_SPACING)
-		.SetInsets(B_USE_SMALL_SPACING, B_USE_BIG_SPACING,
-			B_USE_SMALL_SPACING, B_USE_SMALL_SPACING)
-		.AddMenuField(fFont, 0, 0, B_ALIGN_RIGHT)
-		.Add(label("size label", B_TRANSLATE("Size:")), 0, 1)
-		.Add(fSize, 1, 1)
-		.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING, 1, 2)
-			.Add(fBold)
-			.Add(fItalic)
-			.End()
-		.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING, 1, 3)
-			.Add(fUnderline)
-			.Add(fStrikeout)
-			.End()
-		.Add(label("color label", B_TRANSLATE("Color:")), 0, 4)
-		.Add(fColor, 1, 4)
-		.Add(label("highlight label", B_TRANSLATE("Highlight:")),
-			0, 5)
-		.Add(fHighlight, 1, 5);
-	fFont->SetLabel(B_TRANSLATE("Font:"));
-
-	BLayoutBuilder::Grid<>(paragraph, B_USE_SMALL_SPACING,
-			B_USE_SMALL_SPACING)
-		.SetInsets(B_USE_SMALL_SPACING, B_USE_BIG_SPACING,
-			B_USE_SMALL_SPACING, B_USE_SMALL_SPACING)
-		.Add(label("align label", B_TRANSLATE("Alignment:")), 0, 0)
-		.Add(fAlignment, 1, 0)
-		.AddMenuField(fSpacing, 0, 1, B_ALIGN_RIGHT)
-		.Add(label("before label", B_TRANSLATE("Space before:")),
-			0, 2)
-		.Add(fSpaceBefore, 1, 2)
-		.Add(label("after label", B_TRANSLATE("Space after:")),
-			0, 3)
-		.Add(fSpaceAfter, 1, 3)
-		.Add(label("left label", B_TRANSLATE("Left indent:")),
-			0, 4)
-		.Add(fLeftIndent, 1, 4)
-		.Add(label("right label", B_TRANSLATE("Right indent:")),
-			0, 5)
-		.Add(fRightIndent, 1, 5)
-		.Add(label("first label", B_TRANSLATE("First line:")),
-			0, 6)
-		.Add(fFirstIndent, 1, 6);
-	fSpacing->SetLabel(B_TRANSLATE("Line spacing:"));
+	fSpaceBefore->SetToolTip(B_TRANSLATE("Space before"));
+	fSpaceAfter->SetToolTip(B_TRANSLATE("Space after"));
+	fLeftIndent->SetToolTip(B_TRANSLATE("Left indent"));
+	fRightIndent->SetToolTip(B_TRANSLATE("Right indent"));
 
 	BView* card = new BView("text", 0);
 	card->SetViewColor(B_TRANSPARENT_COLOR);
-	BLayoutBuilder::Group<>(card, B_VERTICAL, B_USE_DEFAULT_SPACING)
-		.Add(character)
-		.Add(paragraph)
-		.AddGlue();
+	BLayoutBuilder::Grid<>(card, B_USE_SMALL_SPACING, B_USE_SMALL_SPACING)
+		.Add(heading("character", B_TRANSLATE("Character")), 0, 0, 3)
+		.Add(label("font label", B_TRANSLATE("Font")), 0, 1)
+		.Add(fFont->CreateMenuBarLayoutItem(), 1, 1, 2)
+		.Add(label("size label", B_TRANSLATE("Size")), 0, 2)
+		.Add(fSize, 1, 2)
+		.Add(fStyle->CreateMenuBarLayoutItem(), 2, 2)
+		.Add(label("color label", B_TRANSLATE("Color")), 0, 3)
+		.Add(fColor, 1, 3, 2)
+		.Add(heading("paragraph", B_TRANSLATE("Paragraph")), 0, 4, 3)
+		.Add(label("align label", B_TRANSLATE("Align")), 0, 5)
+		.Add(fAlignment, 1, 5, 2)
+		.Add(label("lines label", B_TRANSLATE("Lines")), 0, 6)
+		.Add(fSpacing->CreateMenuBarLayoutItem(), 1, 6, 2)
+		.Add(label("space label", B_TRANSLATE("Space")), 0, 7)
+		.Add(fSpaceBefore, 1, 7)
+		.Add(fSpaceAfter, 2, 7)
+		.Add(label("indent label", B_TRANSLATE("Indent")), 0, 8)
+		.Add(fLeftIndent, 1, 8)
+		.Add(fRightIndent, 2, 8)
+		.Add(label("first label", B_TRANSLATE("First line")), 0, 9)
+		.Add(fFirstIndent, 1, 9)
+		.Add(label("list label", B_TRANSLATE("List")), 0, 10)
+		.Add(list->CreateMenuBarLayoutItem(), 1, 10, 2)
+		.AddGlue(0, 11, 3);
 	return card;
 }
 
@@ -316,7 +310,7 @@ SidePanel::_PageCard()
 	BMenuItem* customItem = new BMenuItem(B_TRANSLATE("Other"), custom);
 	customItem->SetEnabled(false);
 	paperMenu->AddItem(customItem);
-	fPaper = new BMenuField("paper", B_TRANSLATE("Size:"), paperMenu);
+	fPaper = new BMenuField("paper", NULL, paperMenu);
 
 	fOrientation = new BSegmentedControl("orientation",
 		new BMessage(kMsgOrientation));
@@ -334,37 +328,24 @@ SidePanel::_PageCard()
 	for (int32 i = 0; i < 4; i++)
 		margins[i]->Message()->what = kMsgMargin;
 
-	BBox* paperBox = new BBox("paper box");
-	paperBox->SetLabel(B_TRANSLATE("Paper"));
-	BLayoutBuilder::Grid<>(paperBox, B_USE_SMALL_SPACING,
-			B_USE_SMALL_SPACING)
-		.SetInsets(B_USE_SMALL_SPACING, B_USE_BIG_SPACING,
-			B_USE_SMALL_SPACING, B_USE_SMALL_SPACING)
-		.AddMenuField(fPaper, 0, 0, B_ALIGN_RIGHT)
-		.Add(label("orientation label", B_TRANSLATE("Orientation:")), 0, 1)
-		.Add(fOrientation, 1, 1);
-
-	BBox* marginBox = new BBox("margin box");
-	marginBox->SetLabel(B_TRANSLATE("Margins"));
-	BLayoutBuilder::Grid<>(marginBox, B_USE_SMALL_SPACING,
-			B_USE_SMALL_SPACING)
-		.SetInsets(B_USE_SMALL_SPACING, B_USE_BIG_SPACING,
-			B_USE_SMALL_SPACING, B_USE_SMALL_SPACING)
-		.Add(label("top label", B_TRANSLATE("Top:")), 0, 0)
-		.Add(fTopMargin, 1, 0)
-		.Add(label("bottom label", B_TRANSLATE("Bottom:")), 0, 1)
-		.Add(fBottomMargin, 1, 1)
-		.Add(label("left label", B_TRANSLATE("Left:")), 0, 2)
-		.Add(fLeftMargin, 1, 2)
-		.Add(label("right label", B_TRANSLATE("Right:")), 0, 3)
-		.Add(fRightMargin, 1, 3);
-
 	BView* card = new BView("page", 0);
 	card->SetViewColor(B_TRANSPARENT_COLOR);
-	BLayoutBuilder::Group<>(card, B_VERTICAL, B_USE_DEFAULT_SPACING)
-		.Add(paperBox)
-		.Add(marginBox)
-		.AddGlue();
+	BLayoutBuilder::Grid<>(card, B_USE_SMALL_SPACING, B_USE_SMALL_SPACING)
+		.Add(heading("paper heading", B_TRANSLATE("Paper")), 0, 0, 2)
+		.Add(label("paper label", B_TRANSLATE("Size")), 0, 1)
+		.Add(fPaper->CreateMenuBarLayoutItem(), 1, 1)
+		.Add(label("orientation label", B_TRANSLATE("Orientation")), 0, 2)
+		.Add(fOrientation, 1, 2)
+		.Add(heading("margin heading", B_TRANSLATE("Margins")), 0, 3, 2)
+		.Add(label("top label", B_TRANSLATE("Top")), 0, 4)
+		.Add(fTopMargin, 1, 4)
+		.Add(label("bottom label", B_TRANSLATE("Bottom")), 0, 5)
+		.Add(fBottomMargin, 1, 5)
+		.Add(label("left label", B_TRANSLATE("Left")), 0, 6)
+		.Add(fLeftMargin, 1, 6)
+		.Add(label("right label", B_TRANSLATE("Right")), 0, 7)
+		.Add(fRightMargin, 1, 7)
+		.AddGlue(0, 8, 2);
 	return card;
 }
 
@@ -377,12 +358,8 @@ SidePanel::AttachedToWindow()
 	fTabs->SetTarget(this);
 	fFont->Menu()->SetTargetForItems(this);
 	fSize->SetTarget(this);
-	fBold->SetTarget(this);
-	fItalic->SetTarget(this);
-	fUnderline->SetTarget(this);
-	fStrikeout->SetTarget(this);
+	fStyle->Menu()->SetTargetForItems(this);
 	fColor->SetTarget(this);
-	fHighlight->SetTarget(this);
 	fAlignment->SetTarget(this);
 	fSpacing->Menu()->SetTargetForItems(this);
 	BTextControl* lengths[] = {
@@ -439,15 +416,12 @@ SidePanel::Update(const BDocumentKit::character_attributes& character,
 		if (strcmp(size, fSize->Text()) != 0)
 			fSize->SetText(size);
 	}
-	fBold->SetValue((character.face & B_BOLD_FACE) != 0);
-	fItalic->SetValue((character.face & B_ITALIC_FACE) != 0);
-	fUnderline->SetValue((character.face & B_UNDERSCORE_FACE) != 0);
-	fStrikeout->SetValue((character.face & B_STRIKEOUT_FACE) != 0);
+	uint16 style = character.face & (B_BOLD_FACE | B_ITALIC_FACE);
+	for (int32 i = 0; i < kStyleCount; i++) {
+		if (kStyleFaces[i] == style)
+			fStyle->Menu()->ItemAt(i)->SetMarked(true);
+	}
 	fColor->SelectColor(character.color);
-	if (character.highlight.alpha == 0)
-		fHighlight->SetValue(0);
-	else
-		fHighlight->SelectColor(character.highlight);
 
 	fAlignment->SetValue(paragraph.alignment);
 	BMenuItem* spacing = NULL;
@@ -556,31 +530,24 @@ SidePanel::MessageReceived(BMessage* message)
 			}
 			break;
 		}
-		case kMsgBold:
-		case kMsgItalic:
-		case kMsgUnderline:
-		case kMsgStrikeout:
+		case kMsgStyle:
 		{
-			uint32 what = message->what == kMsgBold ? MSG_BOLD
-				: message->what == kMsgItalic ? MSG_ITALIC
-				: message->what == kMsgUnderline ? MSG_UNDERLINE
-				: MSG_STRIKEOUT;
-			BMessage forward(what);
-			forward.AddBool("on", message->GetInt32("be:value", 0) != 0);
-			Window()->PostMessage(&forward);
+			int32 face = message->GetInt32("face", 0);
+			BMessage bold(MSG_BOLD);
+			bold.AddBool("on", (face & B_BOLD_FACE) != 0);
+			Window()->PostMessage(&bold);
+			BMessage italic(MSG_ITALIC);
+			italic.AddBool("on", (face & B_ITALIC_FACE) != 0);
+			Window()->PostMessage(&italic);
 			break;
 		}
 		case kMsgColor:
-		case kMsgHighlight:
 		{
-			BColorDots* dots = message->what == kMsgColor ? fColor
-				: fHighlight;
-			int32 index = dots->Value();
-			if (index < 0 || index >= dots->CountColors())
+			int32 index = fColor->Value();
+			if (index < 0 || index >= fColor->CountColors())
 				break;
-			BMessage forward(message->what == kMsgColor
-				? MSG_TEXT_COLOR : MSG_HIGHLIGHT);
-			forward.AddColor("color", dots->ColorAt(index));
+			BMessage forward(MSG_TEXT_COLOR);
+			forward.AddColor("color", fColor->ColorAt(index));
 			Window()->PostMessage(&forward);
 			break;
 		}

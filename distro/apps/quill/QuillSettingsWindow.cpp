@@ -15,6 +15,7 @@
 #include <MenuItem.h>
 #include <PopUpMenu.h>
 #include <Resources.h>
+#include <StringView.h>
 
 #include <R5Icons.h>
 
@@ -56,6 +57,19 @@ QuillSettingsWindow::QuillSettingsWindow()
 }
 
 
+static const float kFieldWidth = 220;
+
+
+// A bold heading over a group of settings, like a box title.
+static BStringView*
+group_heading(const char* label)
+{
+	BStringView* heading = new BStringView(NULL, label);
+	heading->SetFont(be_bold_font);
+	return heading;
+}
+
+
 BView*
 QuillSettingsWindow::_GeneralPage()
 {
@@ -94,13 +108,24 @@ QuillSettingsWindow::_GeneralPage()
 	}
 	fSize = new BMenuField("size", B_TRANSLATE("Size:"), sizeMenu);
 
+	BMenuField* fields[] = { fPaper, fUnits, fFont, fSize };
+	for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+		fields[i]->CreateMenuBarLayoutItem()->SetExplicitMaxSize(
+			BSize(kFieldWidth, B_SIZE_UNSET));
+	}
+
+	// Two groups, as in the design (PR #4802): the page of a new document,
+	// and its text.
 	BView* page = new BView("general", 0);
 	BLayoutBuilder::Grid<>(page, B_USE_SMALL_SPACING, B_USE_SMALL_SPACING)
-		.AddMenuField(fPaper, 0, 0, B_ALIGN_RIGHT)
-		.AddMenuField(fUnits, 0, 1, B_ALIGN_RIGHT)
-		.AddMenuField(fFont, 0, 2, B_ALIGN_RIGHT)
-		.AddMenuField(fSize, 0, 3, B_ALIGN_RIGHT)
-		.AddGlue(0, 4, 2);
+		.Add(group_heading(B_TRANSLATE("New documents")), 0, 0, 3)
+		.AddMenuField(fPaper, 0, 1, B_ALIGN_RIGHT)
+		.AddMenuField(fUnits, 0, 2, B_ALIGN_RIGHT)
+		.Add(group_heading(B_TRANSLATE("Text")), 0, 3, 3)
+		.AddMenuField(fFont, 0, 4, B_ALIGN_RIGHT)
+		.AddMenuField(fSize, 0, 5, B_ALIGN_RIGHT)
+		.AddGlue(2, 0, 1, 6)
+		.AddGlue(0, 6, 3);
 	return page;
 }
 
@@ -112,6 +137,7 @@ QuillSettingsWindow::_FilesPage()
 		new BMessage(kMsgAutosave));
 	BView* page = new BView("files", 0);
 	BLayoutBuilder::Group<>(page, B_VERTICAL, B_USE_SMALL_SPACING)
+		.Add(group_heading(B_TRANSLATE("Autosave")))
 		.Add(fAutosave)
 		.AddGlue();
 	return page;

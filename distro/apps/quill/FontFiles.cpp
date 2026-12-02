@@ -198,8 +198,41 @@ FontFiles::Find(const char* family, uint16_t faceBits)
 		return NULL;
 	std::map<std::string, std::vector<FontFace*> >::iterator found
 		= fFamilies.find(lower(family));
-	if (found == fFamilies.end())
-		return NULL;
+	if (found == fFamilies.end()) {
+		// Documents from other systems name fonts R5 does not have. Keep
+		// their kind (serif, sans, monospaced) instead of falling back to
+		// Noto Sans for all of them.
+		static const struct {
+			const char* name;
+			const char* replacement;
+		} kSubstitutes[] = {
+			{ "times new roman", "Noto Serif" },
+			{ "times", "Noto Serif" },
+			{ "georgia", "Noto Serif" },
+			{ "cambria", "Noto Serif" },
+			{ "liberation serif", "Noto Serif" },
+			{ "courier new", "Noto Sans Mono" },
+			{ "courier", "Noto Sans Mono" },
+			{ "consolas", "Noto Sans Mono" },
+			{ "liberation mono", "Noto Sans Mono" },
+			{ "arial", "Noto Sans" },
+			{ "helvetica", "Noto Sans" },
+			{ "calibri", "Noto Sans" },
+			{ "verdana", "Noto Sans" },
+			{ "segoe ui", "Noto Sans" },
+			{ "liberation sans", "Noto Sans" },
+		};
+		std::string name = lower(family);
+		for (size_t i = 0; i < sizeof(kSubstitutes) / sizeof(kSubstitutes[0]);
+				i++) {
+			if (name == kSubstitutes[i].name) {
+				found = fFamilies.find(lower(kSubstitutes[i].replacement));
+				break;
+			}
+		}
+		if (found == fFamilies.end())
+			return NULL;
+	}
 	return _Best(found->second, faceBits);
 }
 

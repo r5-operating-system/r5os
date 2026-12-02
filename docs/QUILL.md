@@ -60,12 +60,31 @@ Each save writes these attributes: `Title`, `Author`, `Pages`, `Words`,
 - One window per document. Opening a document that is already open brings
   its window to the front.
 
+## Window
+
+The look follows the mockup in PR #4802. The menu bar, the toolbar, the side
+panel and the status line are one glass surface (`set_view_glass()`); without
+the GPU they are the theme's panel. The toolbar buttons are
+`BAppearanceKit::BToolButton` (libr5ui): flat, a soft face under the mouse,
+the accent tint when on; A and the highlighter show the current colour in a
+bar. The menu bar is `ChromeMenuBar`, which draws only its titles on glass.
+Labels on the glass draw over it (`quill_chrome_labels()`), not in a box.
+
+The side panel has no boxes: bold headings, labels without a colon. Text tab:
+Character (Font; Size with Regular, Italic, Bold or Bold italic; Color) and
+Paragraph (Align; Lines; Space before and after; Indent left and right; First
+line; List, gray until lists come). Underline, strikeout and highlight are in
+the toolbar and the Format menu. Page tab: Paper (Size, Orientation) and
+Margins.
+
 ## Settings
 
 The settings are a flattened `BMessage` in
 `~/config/settings/Quill/Quill_settings`. The Settings window is a
-`BSettingsWindow` with two pages. General: page size (A4 or Letter), units,
-font and size for new documents. Files: "Save automatically". The page icons
+`BSettingsWindow` with two pages. General: "New documents" (page size, A4 or
+Letter, and units) and "Text" (font and size for new documents). Files:
+"Autosave" with "Save automatically". The headings are bold, the menus 220
+wide. The page icons
 are Haiku's `File_Text` and `Document_Save`, without the wrench. A change
 applies at once; Revert and Defaults follow the R5 Settings rules. The first
 default page size and units come from the country in the locale settings.
@@ -88,20 +107,39 @@ default page size and units come from the country in the locale settings.
 ## Keys
 
 Command with N, O, S, Shift+S, P, W, Q, Z, Shift+Z, X, C, V, A, B, I, U,
-L/E/R/J (alignment), ] and [ (indent), + and − (zoom), 0 (actual size),
-Shift + and Shift − (font size), comma (Settings). Option or Control with an
-arrow moves by word. Shift+Enter is a line break.
+Shift+L/E/R/J (alignment), ] and [ (indent), + or = and − (zoom), 0 (actual
+size), Shift + and Shift − (font size), comma (Settings). Option or Control
+with an arrow moves by word. Shift+Enter is a line break. A window shortcut
+matches the typed character, so on keyboards where + needs Shift, Command+=
+zooms in and Command+Shift+= makes the text bigger.
+
+## Fonts
+
+A font a document names that R5 does not have is replaced by one of the same
+kind: Times New Roman, Times, Georgia, Cambria and Liberation Serif by Noto
+Serif; Courier New, Courier, Consolas and Liberation Mono by Noto Sans Mono;
+Arial, Helvetica, Calibri, Verdana, Segoe UI and Liberation Sans by Noto Sans
+(`FontFiles::Find()`). The document keeps the name it had. Characters a font
+lacks come from the Noto fonts for their script.
 
 ## Print and PDF
 
 Print uses the Interface Kit's `BPrintJob`. Save as PDF uses the same job with
-the "Save as PDF" printer (PDF Writer). The paper size of a printed page comes
-from the printer settings, not from the document.
+the "Save as PDF" printer (PDF Writer); the job, and so the PDF, is named after
+the document without its extension. The paper size of a printed page comes
+from the printer settings, not from the document. When printing, text is drawn
+one character at a time with `DrawString(string, length, point)`: the printer
+drivers play only that form, and drop a string with a place for each
+character.
 
 ## Limits in round 1
 
 - No input methods.
 - Styles, tables, images, lists and find are shown gray.
 - ODT lists and tables come in as plain paragraphs.
-- Glass, Print and Save as PDF were built, not yet checked on a running
-  system.
+- A page break from another program (`fo:break-before="page"` in ODT) is not
+  kept; the Document Kit has no page break yet.
+- The menu bar, toolbar, side panel and status line are glass; the ruler is
+  not, because it changes with every scroll and zoom. The ruler shows numbers
+  and has no rounded track as in the mockup.
+- Print on a real printer was not tried.

@@ -91,6 +91,22 @@ QuillApp::_NewWindow(const entry_ref* ref, BDocument* document,
 	BRect screen = BScreen().Frame();
 	if (!screen.Contains(frame.LeftTop() + BPoint(40, 40)))
 		frame.OffsetTo(80, 60);
+	// The whole window fits on the screen: smaller where needed, then
+	// moved in (the tab and the border stay visible).
+	BRect usable = screen.InsetByCopy(8, 8);
+	usable.top += 24;
+	if (frame.Width() > usable.Width())
+		frame.right = frame.left + usable.Width();
+	if (frame.Height() > usable.Height())
+		frame.bottom = frame.top + usable.Height();
+	if (frame.right > usable.right)
+		frame.OffsetBy(usable.right - frame.right, 0);
+	if (frame.bottom > usable.bottom)
+		frame.OffsetBy(0, usable.bottom - frame.bottom);
+	if (frame.left < usable.left)
+		frame.OffsetBy(usable.left - frame.left, 0);
+	if (frame.top < usable.top)
+		frame.OffsetBy(0, usable.top - frame.top);
 	QuillWindow* window = new QuillWindow(frame, ref, document, format,
 		recovery);
 	fWindows++;
@@ -304,7 +320,8 @@ QuillApp::AboutRequested()
 	panel->SetDescription(B_TRANSLATE("Write letters, reports and stories "
 		"with pages that print as you see them."));
 	panel->AddInfo(B_TRANSLATE("License"), "MIT");
-	panel->AddInfo(B_TRANSLATE("Copyright"), "2026 R5OS Contributors");
+	panel->AddInfo(B_TRANSLATE("Copyright"),
+		"\xc2\xa9 2026 R5OS Contributors");
 	panel->AddInfo(B_TRANSLATE("Text shaping"), "HarfBuzz (MIT)");
 	panel->AddInfo(B_TRANSLATE("Unicode text"), "ICU (Unicode License)");
 	panel->AddInfo(B_TRANSLATE("OpenDocument"), "pugixml, miniz (MIT)");

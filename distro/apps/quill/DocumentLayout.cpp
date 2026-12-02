@@ -798,9 +798,11 @@ DocumentLayout::_TextFont(const GlyphRun& run, BFont* font) const
 	}
 	if (!found->second.first)
 		return false;
+	// The family and style already name the face. SetFace() would pick
+	// a style again from the face flags, the regular one for 0, and draw
+	// regular glyphs at bold or italic places.
 	*font = found->second.second;
 	font->SetSize(run.size);
-	font->SetFace(0);
 	return true;
 }
 
@@ -871,6 +873,7 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 				std::sort(order.begin(), order.end());
 				std::string bytes;
 				std::vector<BPoint> locations;
+				std::vector<std::pair<size_t, size_t> > pieces;
 				for (size_t g = 0; g < order.size(); g++) {
 					int32_t start = order[g].first;
 					int32_t end = g + 1 < order.size()
@@ -879,6 +882,8 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 					if (first < 0x20
 						|| text.compare(start, 3, "\xe2\x80\xa8") == 0)
 						continue;
+					pieces.push_back(std::make_pair(bytes.size(),
+						(size_t)(end - start)));
 					bytes.append(text, start, end - start);
 					locations.push_back(BPoint(x + order[g].second,
 						baseline));
@@ -886,8 +891,19 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 				if (!locations.empty()) {
 					view->SetFont(&font, B_FONT_ALL);
 					view->SetDrawingMode(B_OP_OVER);
-					view->DrawString(bytes.c_str(), bytes.size(),
-						&locations[0], locations.size());
+					if (view->IsPrinting()) {
+						// A print job records a BPicture; the printer
+						// drivers (PDF Writer too) play only a string at
+						// one place, not a string with a place for each
+						// character. Each character at its own place.
+						for (size_t p = 0; p < pieces.size(); p++) {
+							view->DrawString(bytes.c_str() + pieces[p].first,
+								pieces[p].second, locations[p]);
+						}
+					} else {
+						view->DrawString(bytes.c_str(), bytes.size(),
+							&locations[0], locations.size());
+					}
 					view->SetDrawingMode(B_OP_COPY);
 				}
 			} else

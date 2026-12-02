@@ -12,7 +12,6 @@
 
 
 class BCardLayout;
-class BCheckBox;
 class BMenu;
 class BMenuField;
 class BTextControl;
@@ -81,12 +80,8 @@ private:
 
 			BMenuField*			fFont;
 			BTextControl*		fSize;
-			BCheckBox*			fBold;
-			BCheckBox*			fItalic;
-			BCheckBox*			fUnderline;
-			BCheckBox*			fStrikeout;
+			BMenuField*			fStyle;
 			BAppearanceKit::BColorDots* fColor;
-			BAppearanceKit::BColorDots* fHighlight;
 			BAppearanceKit::BSegmentedControl* fAlignment;
 			BMenuField*			fSpacing;
 			BTextControl*		fSpaceBefore;
