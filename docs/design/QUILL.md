@@ -55,6 +55,18 @@ The BeOS way, as Haiku does it for pictures: every image translator turns its fo
 - **Quill** opens and saves only through `BTranslatorRoster`. A new format later is a new add-on, with no change to Quill.
 - **A few first, more when needed** (owner, 2 Dec 2026). The first four are plain text, RTF, DOCX and ODT. More formats (for example Markdown, HTML, or older Word and WordPerfect files) are added one add-on at a time, when there is a need. The base format grows the same way: a new field is added at the end, and an older translator keeps working.
 
+## The BeOS way (owner, 2 Dec 2026)
+
+Chosen by the owner:
+
+- **Attributes and queries.** A document carries its facts as BFS attributes: title, author, pages, words, language and status. Tracker shows them as columns, and a query finds documents by them ("every report by one author longer than ten pages"). Quill writes them on save. Every translator fills them when it reads, so a `.docx` from Word gets them too. The attribute names and the MIME type with its attribute list are part of the base format contract.
+- **Spelling for the whole system.** Spell check is a shared kit, not part of Quill: an R5 library (MIT, name proposed in round 4), with an R5Book page, that StyledEdit, Mail and any text field can use. It reads the Hunspell dictionary format (see "Public specifications").
+- **Previews in Tracker.** A translator also offers a picture of page 1, so Tracker shows a document with a small preview, as it does for pictures. Haiku's Tracker makes thumbnails only for pictures now; check its thumbnail code first and report what has to change.
+
+Not now (owner): scripting with `hey`.
+
+Done without asking, because a tidy Haiku program does them: Deskbar's Recent documents (`be_roster->AddToRecentDocuments()`), a message when the file changes outside Quill (node monitoring), `.docx` and `.odt` recognised without an extension (MIME sniffer rules), and the settings as a flattened `BMessage` in `~/config/settings`.
+
 ## Building blocks
 
 | Piece | Uses | New |
@@ -110,9 +122,9 @@ What no specification gives:
 
 Four rounds, in this order. Each round is one branch and one pull request, and ends in a Quill that can be used. Each round starts only after the owner's explicit go.
 
-1. **Base.** PDF Writer draws underline and strikeout. The Quill window as in the mockup: menu bar, toolbar, ruler, side panel (Text and Page), the document model with unlimited undo, the page view with margins, and the layout on HarfBuzz and ICU. Fonts, bold, italic, underline, colour, alignment, zoom, print and Save as PDF. The Document Kit with the base format, and the plain-text and RTF translators.
+1. **Base.** PDF Writer draws underline and strikeout. The Quill window as in the mockup: menu bar, toolbar, ruler, side panel (Text and Page), the document model with unlimited undo, the page view with margins, and the layout on HarfBuzz and ICU. Fonts, bold, italic, underline, colour, alignment, zoom, print and Save as PDF. The Document Kit with the base format, and the plain-text and RTF translators. The document attributes, Recent documents, node monitoring and the settings file.
 2. **Structure, tables and images.** Paragraph and character styles (the Styles tab), bulleted and numbered lists, headers and footers, page numbers, find and replace. Tables and images, with the Table and Image tabs of the side panel.
-3. **Word.** The DOCX translator, read and write (with the zip report), covering everything from rounds 1 and 2. Tested with files saved by Word and LibreOffice.
-4. **Language and finish.** Spell check (English and Dutch first, with the dictionary report), hyphenation, the ODT translator. A pass in light and dark, with and without the GPU, at font size 12; an R5Book page; What's new; Quill in the regular image only (owner, 2 Dec 2026); the minimum image stays without it, and its users can install Quill as a package from Appsolutely.
+3. **Word.** The DOCX translator, read and write (with the zip report), covering everything from rounds 1 and 2, with the attributes and the page 1 preview for Tracker. Tested with files saved by Word and LibreOffice.
+4. **Language and finish.** Spell check as the shared spelling kit (English and Dutch first, with the dictionary report), hyphenation, the ODT translator. A pass in light and dark, with and without the GPU, at font size 12; an R5Book page; What's new; Quill in the regular image only (owner, 2 Dec 2026); the minimum image stays without it, and its users can install Quill as a package from Appsolutely.
 
 Each round is built with `scripts/build-locked.sh` and checked once at the end in VirtualBox. Tests: a set of `.docx` files from Word and LibreOffice opened, saved and opened again, compared by text and structure; layout tests per script (Latin, Arabic, Hebrew, CJK) at fixed sizes.
