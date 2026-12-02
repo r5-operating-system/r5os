@@ -79,6 +79,13 @@ float r5_avatar_icon_side(float circleSide);</div>
 				icons at <code class="inline">roundf()</code> of their target size and re-render on
 				<code class="inline">B_FONTS_UPDATED</code>.</p></div>
 
+			<div class="member"><div class="sig">status_t r5_replace_file(const char* path, const void* data, size_t size);</div>
+				<p>Writes a whole file so that a crash or a power loss never leaves half of it. It writes
+				<code class="inline">path</code> plus <code class="inline">.tmp</code>, syncs it, and renames it over
+				<code class="inline">path</code>. On an error the temporary file is removed and
+				<code class="inline">path</code> stays as it was. <code class="inline">path</code> is absolute;
+				<code class="inline">data</code> may be <code class="inline">NULL</code> only when
+				<code class="inline">size</code> is 0. The new file has mode 0644. Added 30 Nov 2026.</p></div>
 <pre class="code"><span class="k">float</span> side = r5_avatar_icon_side(44);
 BBitmap* people = r5_mime_icon_bitmap(<span class="s">"application/x-vnd.Be-PEPL"</span>, side);
 r5_avatar_draw(<span class="k">this</span>, BRect(0, 0, 43, 43), people, <span class="k">true</span>);</pre>

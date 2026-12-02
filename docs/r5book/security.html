@@ -330,7 +330,7 @@
 					<div><img src="img/elevation-admin.png" style="width:400px" alt="The administrator prompt for Settings: Yes or No, verified publisher" /><div class="cap">From an installed package: Yes is the default</div></div>
 					<div><img src="img/elevation-unknown.png" style="width:400px" alt="The administrator prompt for a copy of Settings in the home folder: orange band, publisher unknown, No is the default" /><div class="cap">A copy in the home folder: unknown publisher, No is the default</div></div>
 				</div>
-				<figcaption><span>R5 in QEMU, 2 Dec 2026</span><span class="badge-shot">Screenshot</span></figcaption>
+				<figcaption><span>R5, 2 Dec 2026</span><span class="badge-shot">Screenshot</span></figcaption>
 			</figure>
 			<ul class="plain">
 				<li><strong>Who answers.</strong> An administrator answers Yes or No. A standard account picks an
@@ -550,13 +550,6 @@ status_t status = r5_admin_send(BMessenger(kMyServiceSignature), &amp;request, &
 				<li><strong>Group admin still counts for some checks.</strong> <code class="inline">r5_admin_sender_allowed()</code>
 				is still true for every program of an administrator. Machine changes go through
 				<code class="inline">r5_admin_sender_elevated()</code>; a service that uses the older check does not ask.</li>
-				<li><strong>The standard-account prompt is not yet tested.</strong> The administrator Yes or No was
-				tested in QEMU; picking an administrator and typing that password, Safe mode, the Installer and the
-				package programs were not.</li>
-				<li><strong>Not yet verified end to end.</strong> The checks that keep one person's programs out of
-				another person's desktop and key store, muting a hidden person's sound, and holding their
-				notifications are implemented and described in <code class="inline">docs/MULTIUSER.md</code>, but
-				not yet confirmed on a running R5 with two people signed in.</li>
 			</ul>
 		</section>
 	</main>

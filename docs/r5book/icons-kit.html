@@ -34,6 +34,7 @@
 			<ul>
 				<li><a href="#icon-bitmaps">Icon bitmaps</a> &mdash; <code class="inline">r5_icon_bitmap()</code>, vector, file, and MIME bitmaps.</li>
 				<li><a href="#icon-buttons">Icon buttons</a> &mdash; <code class="inline">r5_button_set_icon()</code> and <code class="inline">r5_button_set_lock()</code>.</li>
+				<li><a href="#r5_icon_apply_overlay">r5_icon_apply_overlay</a> &mdash; A small icon over the corner of another.</li>
 				<li><a href="#r5_glyph">r5_glyph</a> &mdash; Monochrome line glyphs (power, restart, eye, Bluetooth).</li>
 				<li><a href="#r5_level_glyph">r5_level_glyph</a> &mdash; Multi-level line glyphs (battery, volume, signal).</li>
 				<li><a href="#tray-symbols">Tray symbols</a> &mdash; How an item in the Deskbar tray draws itself in Default (R5).</li>
@@ -128,6 +129,29 @@ status_t r5_button_set_mime_icon(BButton* button, const char* type, float button
 			button or a height below 1 returns <code class="inline">B_BAD_VALUE</code>.</p>
 		</section>
 
+		<section class="entry" id="r5_icon_apply_overlay">
+			<div class="entry-header"><h2>r5_icon_apply_overlay</h2><span class="kind">function</span></div>
+			<p>Lays an icon over the lower right of another icon, the way Haiku puts the wrench on a preferences
+			icon. Use it to mark one item among others, such as the default printer.</p>
+			<div class="member"><div class="sig">status_t r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size, float fraction);</div>
+				<p><code class="inline">data</code> is an HVIF icon. It is drawn at <code class="inline">fraction</code>
+				of the icon's side and blended into <code class="inline">icon</code> with its alpha. Use 1.0 for an
+				overlay drawn for the whole icon, such as Haiku's <code class="inline">Overlay_prefs</code>; use a smaller
+				fraction for a whole icon used as a badge. <code class="inline">icon</code> must be
+				<code class="inline">B_RGBA32</code>; otherwise the call returns <code class="inline">B_BAD_VALUE</code>.
+				When <code class="inline">data</code> does not draw, it returns the error of
+				<code class="inline">BIconUtils</code>.</p></div>
+			<p>Lay the overlay before you hand the bitmap on: <code class="inline">BCardStripItem::SetPicture()</code>
+			copies it. Added 30 Nov 2026.</p>
+<pre class="code">BBitmap* picture = r5_mime_icon_bitmap(kPrinterType, side);
+r5_icon_apply_overlay(picture, kStarIcon, <span class="k">sizeof</span>(kStarIcon), 0.5f);
+item-&gt;SetPicture(picture);</pre>
+			<div class="see-also">
+				<strong>See also</strong>
+				<a href="appearance-cards.html#BCardStripItem">BCardStripItem</a>
+				<a href="#icon-bitmaps">Icon bitmaps</a>
+			</div>
+		</section>
 		<!-- glyphs -->
 		<section class="entry" id="r5_glyph">
 			<div class="entry-header"><h2>r5_glyph</h2><span class="kind">enum and functions</span></div>
@@ -174,6 +198,19 @@ status_t r5_button_set_mime_icon(BButton* button, const char* type, float button
 				<tr><td><code>R5_GLYPH_AIRPLAY</code></td><td>17</td><td>A screen open at the bottom with a triangle under it</td></tr>
 				<tr><td><code>R5_GLYPH_MAIL</code></td><td>18</td><td>An envelope</td></tr>
 				<tr><td><code>R5_GLYPH_MAIL_NEW</code></td><td>19</td><td>A smaller envelope with a filled dot (new mail)</td></tr>
+				<tr><td><code>R5_GLYPH_SUN</code></td><td>20</td><td>A ring with eight short rays (Light)</td></tr>
+				<tr><td><code>R5_GLYPH_MOON</code></td><td>21</td><td>A crescent (Dark)</td></tr>
+				<tr><td><code>R5_GLYPH_BACK</code></td><td>22</td><td>A chevron pointing left</td></tr>
+				<tr><td><code>R5_GLYPH_FORWARD</code></td><td>23</td><td>A chevron pointing right</td></tr>
+				<tr><td><code>R5_GLYPH_RELOAD</code></td><td>24</td><td>A ring open at the upper right, with an arrow head</td></tr>
+				<tr><td><code>R5_GLYPH_STAR</code></td><td>25</td><td>A five-point star (a bookmark)</td></tr>
+				<tr><td><code>R5_GLYPH_DOWNLOAD</code></td><td>26</td><td>An arrow down into a tray</td></tr>
+				<tr><td><code>R5_GLYPH_MENU</code></td><td>27</td><td>Three horizontal lines</td></tr>
+				<tr><td><code>R5_GLYPH_LOCK</code></td><td>28</td><td>A padlock</td></tr>
+				<tr><td><code>R5_GLYPH_SEARCH</code></td><td>29</td><td>A circle with a handle</td></tr>
+				<tr><td><code>R5_GLYPH_MASK</code></td><td>30</td><td>A domino mask (a private window)</td></tr>
+				<tr><td><code>R5_GLYPH_PLUS</code></td><td>31</td><td>A plus</td></tr>
+				<tr><td><code>R5_GLYPH_HOME</code></td><td>32</td><td>A house</td></tr>
 			</table>
 
 			<div class="member">

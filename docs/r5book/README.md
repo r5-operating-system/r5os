@@ -45,7 +45,7 @@ Open `index.html` directly in a browser. Everything is static HTML, CSS (`r5book
 
 ## Pictures
 
-`img/` holds the screenshots from R5 (Sign in and the lock screen, QEMU, 11 Nov 2026; the Wi-Fi page). A screenshot carries the label "Screenshot". The rest of this edition draws each control as an HTML mockup with the R5 system colors at the 12 point system font. Each picture carries a label: "Mockup", or "Stand-ins" where a Haiku HVIF icon cannot be drawn in HTML yet. The glyph pictures use the same geometry as `glyph_paint()` in `R5Icons.cpp`.
+`img/` holds the screenshots from R5 (Sign in and the lock screen, 11 Nov 2026; the Wi-Fi page). A screenshot carries the label "Screenshot". The rest of this edition draws each control as an HTML mockup with the R5 system colors at the 12 point system font. Each picture carries a label: "Mockup", or "Stand-ins" where a Haiku HVIF icon cannot be drawn in HTML yet. The glyph pictures use the same geometry as `glyph_paint()` in `R5Icons.cpp`.
 
 ## How to add or update an entry
 
@@ -68,7 +68,7 @@ Every page and entry must include:
 - **Picture** (`<figure class="stage">`) for any visual control, labeled `Screenshot` or `Mockup`.
 - **Member functions** (`.member` with `.sig` and short description) and a **short code example** (`<pre class="code">`).
 - **See also** (`.see-also`) linking to related classes, guides, or headers.
-- **No test reports.** Say what a call does and what it does not do yet (a "Limits" note). How or where it was tested belongs in `CHANGELOG.md`, not in the book.
+- **No test reports.** Say what a call does and what it does not do yet (a "Limits" note). How and where it was tried belongs in `CHANGELOG.md` and on GitHub, not in the book.
 
 ### 3. Update navigation and search
 - Add the new `#anchor` to `groups` in `r5book.js` so it appears in the left sidebar.

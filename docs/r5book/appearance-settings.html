@@ -142,6 +142,16 @@ status_t r5_driver_settings_write(const char* fileName, const char* const* keys,
 				<code class="inline">usb_audio</code>, the USB channel layout, and virtual surround. Anything else is
 				refused.</p></div>
 
+			<div class="member"><div class="sig">void r5_show_shutdown_warning(bool reboot, const BMessage&amp; sessions,
+	BMessenger target, uint32 proceedWhat, bool requireUnlock = false);</div>
+				<p>The warning before a shut down or a restart while other people are signed in. It lists them and
+				how many programs each has open. <code class="inline">sessions</code> holds one
+				<code class="inline">"login"</code>, <code class="inline">"display"</code> and
+				<code class="inline">"apps"</code> per person. When the person goes on, <code class="inline">target</code>
+				gets <code class="inline">proceedWhat</code>, marked with
+				<a href="admin-kit.html#local"><code class="inline">r5_admin_mark_local()</code></a>. With
+				<code class="inline">requireUnlock</code>, as on Sign in and the lock screen, that button stays gray until
+				an administrator opens the lock. Added 25 Nov 2026.</p></div>
 <pre class="code"><span class="k">static const char*</span> kKeys[] = { <span class="s">"channel_layout"</span> };
 BString error;
 status_t status;
@@ -337,7 +347,7 @@ home-&gt;SetEmphasized(<span class="k">true</span>);</pre>
 						</div>
 					</div>
 				</div>
-				<figcaption><span>Selected administrator, and a standard account</span><span class="badge-mockup">Mockup &middot; after the QEMU screenshot of Sign in</span></figcaption>
+				<figcaption><span>Selected administrator, and a standard account</span><span class="badge-mockup">Mockup &middot; after the screenshot of Sign in</span></figcaption>
 			</figure>
 
 			<div class="member"><div class="sig">BUserCard(const char* name, const char* login, const char* displayName,
@@ -349,6 +359,9 @@ bool IsSelected() const;</div></div>
 			<div class="member"><div class="sig">void SetDisplayName(const char* displayName);
 void SetRole(const char* role);
 void SetAvatar(const BBitmap* avatar);</div></div>
+			<div class="member"><div class="sig">void SetSignedIn(bool signedIn);
+bool IsSignedIn() const;</div><p>Marks an account that has a running session, with a green dot and
+				&ldquo;Signed in&rdquo;. Sign in and Switch user use it. Archived as <code class="inline">"r5:signedIn"</code>.</p></div>
 
 			<div class="see-also">
 				<strong>See also</strong>
@@ -378,7 +391,7 @@ void SetAvatar(const BBitmap* avatar);</div></div>
 						<div class="m-li"><div class="sys-avatar muted" style="width:32px;height:32px"><img class="people" src="../design/login-mockup/icons/people.svg" width="25" height="25" alt="" /></div><div><div class="m-name">Alex</div><div class="m-role">@alex &middot; Standard</div></div></div>
 					</div>
 				</div>
-				<figcaption><span>A selected administrator and two standard accounts</span><span class="badge-mockup">Mockup &middot; after the QEMU screenshot of Sign in</span></figcaption>
+				<figcaption><span>A selected administrator and two standard accounts</span><span class="badge-mockup">Mockup &middot; after the screenshot of Sign in</span></figcaption>
 			</figure>
 
 			<div class="member"><div class="sig">BUserListItem(const char* login, const char* displayName, const char* role,
@@ -386,6 +399,9 @@ void SetAvatar(const BBitmap* avatar);</div></div>
 			<div class="member"><div class="sig">const char* Login() const;
 const char* DisplayName() const;
 const char* Role() const;</div></div>
+			<div class="member"><div class="sig">void SetSignedIn(bool signedIn);
+bool IsSignedIn() const;</div><p>The same green dot and &ldquo;Signed in&rdquo; as on
+				<a href="#BUserCard">BUserCard</a>, for an account with a running session.</p></div>
 
 			<div class="see-also">
 				<strong>See also</strong>

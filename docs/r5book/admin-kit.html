@@ -35,6 +35,8 @@
 				<li><a href="#why">Why not ReturnAddress()</a> &mdash; Why reply messengers cannot prove who sent a message.</li>
 				<li><a href="#service">Service side</a> &mdash; Opening an admin port and checking the sender's uid/team.</li>
 				<li><a href="#client">Client side</a> &mdash; Sending a request with <code class="inline">r5_admin_send()</code>.</li>
+				<li><a href="#local">Messages within one team</a> &mdash; <code class="inline">r5_admin_mark_local()</code> and <code class="inline">r5_admin_is_local()</code>.</li>
+				<li><a href="#home-files">Files in a person's home</a> &mdash; Opening and handing over a file without following a link.</li>
 				<li><a href="#BAdminRequest">BAdminRequest</a> &mdash; Asking the person at the screen: Yes or No, or an administrator's password.</li>
 				<li><a href="#services">Where it is used</a> &mdash; Login, <code class="inline">bluetooth_server</code>, the power service, <code class="inline">package_daemon</code>, <code class="inline">sudo_server</code>, and <code class="inline">libr5ui.so</code>.</li>
 				<li><a href="#sudo">Administrator at uid 1001 and sudo</a> &mdash; Running privileged commands in Terminal without setuid.</li>
@@ -135,6 +137,63 @@ BMessage reply;
 status_t status = r5_admin_send(BMessenger(BLUETOOTH_SIGNATURE), &amp;request, &amp;reply);</code></pre>
 		</section>
 
+		<section class="entry" id="local">
+			<div class="entry-header"><h2 class="plain">Messages within one team</h2><span class="kind">functions</span></div>
+			<p>A service also posts messages to itself: from its own window, or from a
+			<code class="inline">BMessageRunner</code>. They reach the same handler as messages from other programs.
+			<code class="inline">IsSourceRemote()</code> does not tell them apart, and neither does the reply address,
+			because the sender chooses that.</p>
+			<p>So mark the message before you post it, and check the mark when it arrives. The mark is a random
+			token that only your team knows.</p>
+			<div class="member"><div class="sig">status_t r5_admin_mark_local(BMessage* message);</div>
+				<p>Adds the team's token to <code class="inline">message</code>. Returns an error when no token could
+				be made from <code class="inline">/dev/urandom</code>; then <code class="inline">r5_admin_is_local()</code>
+				is false for every message.</p></div>
+			<div class="member"><div class="sig">bool r5_admin_is_local(const BMessage* message);</div>
+				<p>True only when <code class="inline">message</code> carries this team's token. A message from another
+				team never does.</p></div>
+<pre class="code">BMessage* message = <span class="k">new</span> BMessage(kMsgShutDown);
+r5_admin_mark_local(message);
+fShutDownButton-&gt;SetMessage(message);
+
+<span class="c">// in MessageReceived()</span>
+<span class="k">case</span> kMsgShutDown:
+	<span class="k">if</span> (!r5_admin_is_local(message))
+		<span class="k">break</span>;	<span class="c">// another program sent it</span>
+	_ShutDown();
+	<span class="k">break</span>;</pre>
+			<p>Login, <code class="inline">bluetooth_server</code> and <code class="inline">keystore_server</code> use it.
+			Added 25 Nov 2026.</p>
+		</section>
+
+		<section class="entry" id="home-files">
+			<div class="entry-header"><h2 class="plain">Files in a person's home</h2><span class="kind">functions</span></div>
+			<p>A uid 0 program that writes in someone's home must not follow a link. The person owns that folder
+			and can put a link there to <code class="inline">/etc/shadow</code> or to any other system file. Open
+			and hand over files there with these two calls.</p>
+			<div class="member"><div class="sig">int r5_admin_open_nofollow(const char* base, const char* relative, int flags,
+	mode_t createMode = 0, mode_t fileMode = 0600);</div>
+				<p>Opens <code class="inline">relative</code> under the folder <code class="inline">base</code>, one part
+				at a time. It never follows a link, also not as the last part of <code class="inline">base</code>; a link
+				fails with <code class="inline">B_LINK_LIMIT</code> (<code class="inline">ELOOP</code>). With
+				<code class="inline">createMode</code> not 0, missing folders are made with that mode.
+				<code class="inline">flags</code> go to the last open; <code class="inline">O_NOFOLLOW</code>,
+				<code class="inline">O_NONBLOCK</code> and <code class="inline">O_CLOEXEC</code> are always added. Returns
+				the descriptor, or -1 with <code class="inline">errno</code> set.</p></div>
+			<div class="member"><div class="sig">status_t r5_admin_set_owner(int fd, uid_t uid, gid_t gid, mode_t mode);</div>
+				<p>Sets the owner and the mode of what <code class="inline">fd</code> has open, so the change cannot
+				follow a link either. A regular file with more than one hard link is refused with
+				<code class="inline">B_NOT_ALLOWED</code>. <code class="inline">(uid_t)-1</code> keeps the owner,
+				<code class="inline">(mode_t)-1</code> keeps the mode.</p></div>
+<pre class="code"><span class="k">int</span> fd = r5_admin_open_nofollow(home, <span class="s">"config/settings/my_settings"</span>,
+	O_WRONLY | O_CREAT | O_TRUNC, 0700, 0600);
+<span class="k">if</span> (fd &gt;= 0) {
+	write(fd, data, size);
+	r5_admin_set_owner(fd, uid, gid, 0600);
+	close(fd);
+}</pre>
+			<p>Login, Users and <code class="inline">r5-desktop</code> use them. Added 25 Nov 2026.</p>
+		</section>
 		<section class="entry" id="BAdminRequest">
 			<div class="entry-header"><h2>BAdminRequest</h2><span class="kind">class</span></div>
 			<p>A program that wants to change the computer asks first, the way <code class="inline">BAlert</code>

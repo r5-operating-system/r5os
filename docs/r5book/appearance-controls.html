@@ -48,9 +48,11 @@
 				<li><a href="#BColorDots">BColorDots</a> &mdash; A row of colour dots, one chosen.</li>
 				<li><a href="#BColorPicker">BColorPicker</a> &mdash; A colour of one&rsquo;s own: field, hue bar and Hex.</li>
 				<li><a href="#BIconView">BIconView</a> &mdash; Displays a bitmap icon at its exact pixel size.</li>
+				<li><a href="#BNote">BNote</a> &mdash; A short remark in a rounded box under a form.</li>
 				<li><a href="#BPasswordControl">BPasswordControl</a> &mdash; Password field with a show/hide eye glyph.</li>
 				<li><a href="#BPasswordStrengthBar">BPasswordStrengthBar</a> &mdash; Strength hint under a new password.</li>
 				<li><a href="#BScreenArrangement">BScreenArrangement</a> &mdash; Interactive monitor layout preview.</li>
+				<li><a href="#BTextField">BTextField</a> &mdash; One-line text field with the frame of the password field.</li>
 				<li><a href="#BTiltLevel">BTiltLevel</a> &mdash; Two-axis bubble level indicator.</li>
 			</ul>
 		</nav>
@@ -253,6 +255,45 @@ BAppearanceKit::BIconView* logo = <span class="k">new</span> BAppearanceKit::BIc
 			</div>
 		</section>
 
+		<!-- BNote -->
+		<section class="entry" id="BNote">
+			<div class="entry-header"><h2>BNote</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;Note.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>Derived from</th><td>BView</td></tr>
+				<tr><th>First user</th><td>Sign in (the guest note); Users and Accounts</td></tr>
+			</table>
+			<p><code class="inline">BNote</code> shows a sentence or two in a rounded box. The fill is the window tab
+			colour mixed into the document background, so it follows the theme. The text wraps to the width, and
+			the height follows the width.</p>
+
+			<figure class="stage">
+				<div class="shot sys"><div style="max-width:376px;padding:10px 14px;border-radius:10px;background:#f8efc6;border:1px solid #e8d27c;line-height:1.45">Files in Shared can be opened by everyone who uses this computer.</div></div>
+				<figcaption><span>A note under a form</span><span class="badge-mockup">Mockup</span></figcaption>
+			</figure>
+
+			<div class="use-grid">
+				<div class="use-box yes"><h4>Use it for</h4><p>A remark that belongs to a form, such as what happens to the guest's files.</p></div>
+				<div class="use-box no"><h4>Not for</h4><p>An error or a question: that is a <code class="inline">BAlert</code>. A long help text.</p></div>
+			</div>
+
+			<div class="member"><div class="sig">BNote(const char* text);</div></div>
+			<div class="member"><div class="sig">void SetText(const char* text);
+const char* Text() const;</div></div>
+			<div class="member"><div class="sig">void SetSignInMetrics();</div><p>The plate of Sign in: a little more
+				tab colour and the line gap of the Sign in note.</p></div>
+			<p>The preferred width is 376 mockup pixels. A note is not archived.</p>
+<pre class="code">#include &lt;Note.h&gt;
+
+BAppearanceKit::BNote* note = <span class="k">new</span> BAppearanceKit::BNote(
+	B_TRANSLATE(<span class="s">"Files in Shared can be opened by everyone who uses this computer."</span>));</pre>
+
+			<div class="see-also">
+				<strong>See also</strong>
+				<a href="#BTextField">BTextField</a>
+			</div>
+		</section>
 		<!-- BPasswordControl -->
 		<section class="entry" id="BPasswordControl">
 			<div class="entry-header"><h2>BPasswordControl</h2><span class="kind">class</span></div>
@@ -273,7 +314,7 @@ BAppearanceKit::BIconView* logo = <span class="k">new</span> BAppearanceKit::BIc
 						<div><div class="sys-field focus"><span class="text">abc</span><svg data-glyph="eye-off" stroke="#7a7a7a"></svg></div></div>
 					</div>
 				</div>
-				<figcaption><span>Empty with its placeholder, typed with focus, and shown with the eye</span><span class="badge-mockup">Mockup &middot; after the QEMU screenshots</span></figcaption>
+				<figcaption><span>Empty with its placeholder, typed with focus, and shown with the eye</span><span class="badge-mockup">Mockup &middot; after the screenshots</span></figcaption>
 			</figure>
 
 			<div class="member"><div class="sig">BPasswordControl(const char* name, const char* label, const char* text = NULL,
@@ -385,6 +426,57 @@ BRect ScreenContentFrame(int32 id) const;</div><p>Added 1 Dec 2026. A picture in
 			</div>
 		</section>
 
+		<!-- BTextField -->
+		<section class="entry" id="BTextField">
+			<div class="entry-header"><h2>BTextField</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;TextField.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>Derived from</th><td>BControl</td></tr>
+				<tr><th>First user</th><td>Users and Accounts</td></tr>
+			</table>
+			<p><code class="inline">BTextField</code> is a one-line text field with the frame of
+			<a href="#BPasswordControl">BPasswordControl</a>: the same corners, focus ring and height. Put it next
+			to a password field and the two match.</p>
+			<p>The control's message goes out on Enter, and when the focus leaves a field whose text changed. The
+			modification message goes out on every change.</p>
+
+			<figure class="stage">
+				<div class="shot sys"><div style="display:flex;justify-content:space-between;width:300px;padding:9px 12px;border-radius:8px;border:1px solid #b8b8b8;background:#fff;color:#999"><span>Full name</span><span>/boot/home/users/anna</span></div></div>
+				<figcaption><span>Empty, with its placeholder and a hint at the right</span><span class="badge-mockup">Mockup</span></figcaption>
+			</figure>
+
+			<div class="use-grid">
+				<div class="use-box yes"><h4>Use it for</h4><p>A name, a path or another short value in a form.</p></div>
+				<div class="use-box no"><h4>Not for</h4><p>A password: that is <a href="#BPasswordControl">BPasswordControl</a>.</p></div>
+			</div>
+
+			<div class="member"><div class="sig">BTextField(const char* name, BMessage* message = NULL);</div></div>
+			<div class="member"><div class="sig">const char* Text() const;
+void SetText(const char* text);
+BTextView* TextView() const;</div></div>
+			<div class="member"><div class="sig">void SetPlaceholder(const char* text);
+const char* Placeholder() const;</div><p>Gray text while the field is empty.</p></div>
+			<div class="member"><div class="sig">void SetRightHint(const char* text);
+const char* RightHint() const;</div><p>Gray text at the right edge, such as the home folder a new account
+				will get.</p></div>
+			<div class="member"><div class="sig">void SetModificationMessage(BMessage* message);</div></div>
+			<div class="member"><div class="sig">void SetCompact(bool compact);
+bool IsCompact() const;</div><p>A lower field that lines up with a menu field and a button on a
+				Settings page.</p></div>
+			<p>A text field is not archived.</p>
+<pre class="code">#include &lt;TextField.h&gt;
+
+BAppearanceKit::BTextField* name = <span class="k">new</span> BAppearanceKit::BTextField(<span class="s">"name"</span>,
+	<span class="k">new</span> BMessage(kMsgName));
+name-&gt;SetPlaceholder(B_TRANSLATE(<span class="s">"Full name"</span>));</pre>
+
+			<div class="see-also">
+				<strong>See also</strong>
+				<a href="#BPasswordControl">BPasswordControl</a>
+				<a href="#BNote">BNote</a>
+			</div>
+		</section>
 		<!-- BTiltLevel -->
 		<section class="entry" id="BTiltLevel">
 			<div class="entry-header"><h2>BTiltLevel</h2><span class="kind">class</span></div>

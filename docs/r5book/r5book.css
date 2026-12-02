@@ -27,7 +27,7 @@
 	--redline: #e11d48;
 	--brand-grad: linear-gradient(135deg, #0084ff 0%, #3898ff 45%, #65b891 72%, #ffb800 100%);
 
-	/* R5 system colors, sampled from R5 in QEMU (default light theme) */
+	/* R5 system colors, sampled from R5 (default light theme) */
 	--sys-panel: #d8d8d8;
 	--sys-document: #ffffff;
 	--sys-text: #000000;

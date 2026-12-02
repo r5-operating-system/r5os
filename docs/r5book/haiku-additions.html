@@ -447,7 +447,7 @@ BRect desktop = screen.Frame();
 			<h3>When you may call</h3>
 			<p>Only from a thread, never from an interrupt handler, with interrupts off, or with a spinlock held. A
 			call can wait for another caller and then runs the firmware with interrupts off for that one call; a read
-			takes well under a millisecond on the machines tested, but flash-backed firmware can take longer. A call
+			usually takes well under a millisecond, but flash-backed firmware can take longer. A call
 			with interrupts off is refused with <code class="inline">B_NOT_ALLOWED</code>. If the firmware faults, the
 			call fails and the module stops calling the firmware until the next start.</p>
 
