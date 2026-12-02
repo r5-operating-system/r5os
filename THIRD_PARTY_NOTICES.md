@@ -14,6 +14,13 @@ The Back, Forward, Up, and Home pictures in `libr5icons.so` are unmodified HVIF 
 
 ## Identified in this repository
 
+### SDL3 and sdl2-compat
+
+Location: build recipes and patches in `distro/sdl3/` (`build-sdl3.sh`, `patches/`, `src/video/haiku/SDL_bvulkan.{h,cc}`) and `distro/sdl2/` (`build-sdl2.sh`, `patches/haiku-support.patch`). Upstream tarballs are not stored in git; the built packages (`libsdl3-3.4.22-1-x86_64.hpkg`, `libsdl3_devel-3.4.22-1-x86_64.hpkg`, `libsdl2-2.32.74-1-x86_64.hpkg`, `libsdl2_devel-2.32.74-1-x86_64.hpkg`) are pinned by sha256 in `distro/packages/packages.sha256` and installed in `/boot/system/lib/` and `/boot/system/develop/`.
+
+- **SDL3 3.4.22** (`https://github.com/libsdl-org/SDL`, tag `release-3.4.22`): Zlib license (`Zlib`). Copyright (C) 1997-2026 Sam Lantinga `<slouken@libsdl.org>`. Built from the pinned upstream tarball with HaikuPorts' `SDL_bmodes.cc` bogus-free fix (`haiku-bmodes-free.patch`) and R5's Vulkan WSI changes (`r5-view-surface-vulkan.patch` enabling `SDL_VULKAN` on Haiku and wiring `VK_RFIVE_view_surface`, plus R5's new MIT files `SDL_bvulkan.h` and `SDL_bvulkan.cc`, Copyright 2026 R5OS Contributors). Changes inside SDL3's own files keep the Zlib license.
+- **sdl2-compat 2.32.74** (`https://github.com/libsdl-org/sdl2-compat`, tag `release-2.32.74`): Zlib license (`Zlib`). Copyright (C) 1997-2026 Sam Lantinga `<slouken@libsdl.org>`. Built from the pinned upstream tarball with `distro/sdl2/patches/haiku-support.patch` (enabling `SDL_config_unix.h`, `SDL_PLATFORM_HAIKU` dynamic loading of `libSDL3.so.0`, Haiku `OS_GetExeName` via `get_next_image_info`, `SDL_SYSWM_HAIKU` in `SDL_GetWindowWMInfo`, and skipping `dlclose(libSDL3.so.0)` in the library destructor to avoid libglvnd `__glDispatchFini` teardown assertions). Shipped as `libsdl2` so SDL2 programs run on top of R5's Vulkan-enabled SDL3 transparently.
+
 ### vkQuake2
 
 Location: the fork [r5-operating-system/vkQuake2](https://github.com/r5-operating-system/vkQuake2) (branch `r5`, forked from `https://github.com/kondrak/vkQuake2`, containing the engine fixes, the MIT R5 platform layer in `r5/`, and `r5/Makefile`), pinned by commit hash in `distro/vkquake2/vkquake2.ref`. This repository holds only the R5 packaging recipe (`distro/vkquake2/build-vkquake2.sh`), the R5-only First-Start window (`distro/vkquake2/r5_first_start.cpp`, `r5_first_start.h`), and the application resource/icon (`distro/vkquake2/vkQuake2.rdef`). The full engine source is not stored in the R5 repository; the license text is `LICENSES/GPL-2.0-or-later.txt` and `vkquake2-1.5.10-1-x86_64.hpkg` is installed in `/boot/system/apps/vkQuake2/` with its Deskbar entry in `Applications`.

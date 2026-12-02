@@ -48,6 +48,7 @@ The order is impact, not ticket number. `[x]` is done and tested where it is mea
    - [x] WPA3 (SAE): fixes after sticks 59 and 60 (19 Nov 2026). The owner joined a WPA3 network on the 5625U (reported 22 Nov 2026).
    - [x] The speakers (CS35L41, #4482): on stick 73 (22 Nov 2026) both amplifiers run the speaker-protection firmware (`DSP state 2 (running)`) with the factory calibration from EFI. The owner confirmed sound on 22 Nov 2026.
    - [ ] Backlight and brightness keys ([#4504](https://github.com/r5-operating-system/r5os/issues/4504)).
+   - [ ] Function keys: volume, mute, microphone mute, play/pause and track, keyboard backlight, display switch and airplane mode do what the symbol shows, with a short on-screen panel ([#4796](https://github.com/r5-operating-system/r5os/issues/4796)).
    - [ ] Sleep and resume (see "Platform", [#3568](https://github.com/r5-operating-system/r5os/issues/3568), Haiku #19487).
    - [ ] HiDPI and a scaling setting without breaking the layout (the old Haiku ticket #13087 was closed as won't-do in [#1469](https://github.com/r5-operating-system/r5os/issues/1469); the scaling work is R5's own).
 4. **Browser:**
@@ -260,7 +261,7 @@ The user went through the features of air/OS and RenkuOS.
   - system: the per-team syscall filter, and kernel debugger capture to a file;
   - boot: starting a 64-bit kernel from 32-bit EFI, Apple EFI firmware, a faster boot, and IO-APICs with more than 64 pins;
   - install: the Installer that erases one whole disk and sets it up for UEFI (EFI and BFS partitions, the loader on the removable-media path), and live media that stay read-only. Tested in QEMU and VirtualBox first; it never offers the disk the system runs from.
-- **Maybe, decided per item later:** the on-screen volume and brightness panel, the new Terminal, and the new MediaConverter.
+- **Maybe, decided per item later:** the new Terminal, and the new MediaConverter.
 - **Not wanted:** Quick Look, the Deskbar menu with folders, ZSnake menus, and the MCP server on the device.
 
 How they fit R5:
