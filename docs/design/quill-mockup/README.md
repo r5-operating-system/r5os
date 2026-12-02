@@ -12,6 +12,8 @@ The design is `../QUILL.md`. The main window of Quill, the R5 word processor, on
 | `quill-dark.png` | Table selected, dark, glass |
 | `quill-image-flat.png` | Image selected, light, no GPU |
 | `quill-find-dark-flat.png` | Find and replace, dark, no GPU |
+| `quill-icons.html`, `quill-icons.png` | The document icons chosen by the owner, with Haiku's current icons for comparison |
+| `haiku-icons/` | Haiku's own icons (MIT), converted from HVIF to SVG for this sheet only: StyledEdit, the text file, Word, PDF, and the PDF page without its flag (`page.svg`) |
 
 The pictures are drawn with Edge (headless) at 1280 by 846.
 

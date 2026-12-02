@@ -39,6 +39,8 @@ R5 has StyledEdit (too simple) and can run LibreOffice (not native). Quill sits 
 - **Glass.** `BAppearanceKit::set_window_glass(this, true)`. The menu bar, toolbar, ruler, side panel and status line draw with `B_OP_ALPHA`, so the blur shows through in the GPU mode with frosted glass on. In the CPU mode, Safe mode, or with glass off, they are the flat theme panel, with no blur and no shadow. Quill listens to `B_WINDOW_EFFECTS_CHANGED`.
 - **The page is never glass.** It is white paper in the document's own colours in every mode, also in dark mode, so what you see is what prints. The canvas around it follows the theme (light gray, or near-black in dark mode).
 - **Icons.** Haiku vector icons where Haiku has one; otherwise line glyphs in `libr5icons` (`r5_glyph_draw()`), added at the end of the glyph enum with a line in `docs/ICONS.md`: undo, redo, align (4), bulleted list, numbered list, table, image, highlight, panel. B, I, U and A are letters in the document font.
+- **Document icons** (owner, 2 Dec 2026): Haiku's own PDF document icon without its PDF flag, with a level label at the lower right that names the format in white on a colour: DOCX blue, ODT green, RTF purple, TXT grey. At 16 px only the colour shows. Sketch: `quill-mockup/quill-icons.html`. Haiku's own `.docx` and `.odt` icons (with a flag) were judged unclear and are replaced for these types.
+- **App icon**: open. The sketches so far (a quill on a page, the R5 pebble with a quill, the R5 pebble with a Q) were rejected; the owner is looking for a reference.
 
 ## Features, first version
 
