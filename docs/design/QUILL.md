@@ -15,6 +15,8 @@ R5 has StyledEdit (too simple) and can run LibreOffice (not native). Quill sits 
 | Where formatting lives | **One toolbar row and a side panel** that opens and closes. No ribbon |
 | More than one document | **One window per document**, the BeOS way, like StyledEdit. Tracker and Deskbar show each document on its own |
 | Text layout | **R5's own layout on HarfBuzz and ICU**, drawn with the normal Be drawing calls. No second Skia build |
+| File formats | **Translators in the Translation Kit**, one add-on per format, like the JPEG and PNG translators |
+| Document model | **A new kit, the Document Kit** (`libr5doc.so`, namespace `BDocumentKit`, MIT), shared by Quill and the translators |
 
 ## The window
 
@@ -43,6 +45,16 @@ Files: `.docx` read and write (the main format), `.odt` read and write, `.rtf` a
 
 Later, not in the first version: tracked changes and comments, footnotes, a table of contents, columns, mail merge, equations.
 
+## File formats (owner, 2 Dec 2026)
+
+The BeOS way, as Haiku does it for pictures: every image translator turns its format into one base format (the bitmap) and back. Haiku's base format for text, `B_STYLED_TEXT_FORMAT`, only knows text with fonts and colours: no pages, tables, images or styles. So R5 adds:
+
+- **An R5 base format for documents** in the Translation Kit, with its own type code and MIME type. It is a fixed contract from the first release: versioned, with new fields only added, never changed.
+- **The Document Kit**, `libr5doc.so`, namespace `BDocumentKit`, MIT, in the style of the other R5 kits (`docs/LIBR5.md`, R5Book). It holds the document model (sections, paragraphs, runs, styles, lists, tables, images, headers and footers) and reads and writes the base format. Quill and every translator link it; other programs may too. As an R5 library it follows the LibR5 rules (both images, fixed ABI, documented in `docs/LIBR5.md` and an R5Book page).
+- **One translator add-on per format**, in `/system/add-ons/Translators`: DOCX, ODT, RTF and plain text. Each one translates between its format and the R5 base format. Each one also offers `B_STYLED_TEXT_FORMAT`, so StyledEdit and any other Haiku program open a `.docx` as text with basic formatting, without knowing about Quill. Haiku's own RTF and plain-text translators (MIT) are copied into `distro/` and extended, per `AGENTS.md`.
+- **Quill** opens and saves only through `BTranslatorRoster`. A new format later is a new add-on, with no change to Quill.
+- **A few first, more when needed** (owner, 2 Dec 2026). The first four are plain text, RTF, DOCX and ODT. More formats (for example Markdown, HTML, or older Word and WordPerfect files) are added one add-on at a time, when there is a need. The base format grows the same way: a new field is added at the end, and an older translator keeps working.
+
 ## Building blocks
 
 | Piece | Uses | New |
@@ -55,13 +67,13 @@ Later, not in the first version: tracked changes and comments, footnotes, a tabl
 | Page view and text layout | HarfBuzz for shaping, ICU for line and word breaks and bidi, `BFont` and `BView::DrawString(…, escapements)` to draw. `BTextView` is too simple for pages and tables | layout engine, page view |
 | Document model, undo and redo | | new: a tree of sections, paragraphs, runs, tables and images, with styles; every change is a command, so undo is unlimited |
 | Images | Translation Kit (`BTranslationUtils::GetBitmap()`), so every format R5 can open | |
-| `.docx`, `.odt` | pugixml (MIT) for the XML, a zip library (to choose: see below) | Quill's own reader and writer |
-| `.rtf`, plain text | Haiku's RTF translator code (MIT) as the reference for reading | Quill's writer |
+| `.docx`, `.odt`, `.rtf`, plain text | The Translation Kit (`BTranslatorRoster`), pugixml (MIT) for the XML, a zip library (to choose: see below), Haiku's RTF and plain-text translators (MIT) as the starting point | one translator add-on per format, see "File formats" |
+| Document model | | the Document Kit, see "File formats" |
 | Spell check | Hunspell's documented dictionary format (`.aff` and `.dic`) | Quill's own MIT checker that reads those dictionaries, the underline and the suggestions menu |
 | Print and Save as PDF | `BPrintJob`, the "Save as PDF" printer (`distro/print/pdfwriter`) | the page view draws each page into the print job |
 | File dialogs, alerts | `BFilePanel`, `BAlert`, `BNotification` | |
 
-Nothing in the list needs a new shared function now. If a second program needs the ruler, the segmented control or the layout engine, it moves to `libr5ui` (or a new library) with a fixed ABI, per `AGENTS.md`, LibR5.
+The Document Kit is the one new shared library. If a second program needs the ruler, the segmented control or the layout engine, it moves to `libr5ui` (or a new library) with a fixed ABI, per `AGENTS.md`, LibR5.
 
 ## What was checked, and the gaps
 
@@ -98,9 +110,9 @@ What no specification gives:
 
 Four rounds, in this order. Each round is one branch and one pull request, and ends in a Quill that can be used. Each round starts only after the owner's explicit go.
 
-1. **Base.** PDF Writer draws underline and strikeout. The Quill window as in the mockup: menu bar, toolbar, ruler, side panel (Text and Page), the document model with unlimited undo, the page view with margins, and the layout on HarfBuzz and ICU. Fonts, bold, italic, underline, colour, alignment, zoom, print and Save as PDF. Plain text and `.rtf` in and out.
+1. **Base.** PDF Writer draws underline and strikeout. The Quill window as in the mockup: menu bar, toolbar, ruler, side panel (Text and Page), the document model with unlimited undo, the page view with margins, and the layout on HarfBuzz and ICU. Fonts, bold, italic, underline, colour, alignment, zoom, print and Save as PDF. The Document Kit with the base format, and the plain-text and RTF translators.
 2. **Structure, tables and images.** Paragraph and character styles (the Styles tab), bulleted and numbered lists, headers and footers, page numbers, find and replace. Tables and images, with the Table and Image tabs of the side panel.
-3. **Word.** `.docx` read and write (with the zip report), covering everything from rounds 1 and 2. Tested with files saved by Word and LibreOffice.
-4. **Language and finish.** Spell check (English and Dutch first, with the dictionary report), hyphenation, `.odt` read and write. A pass in light and dark, with and without the GPU, at font size 12; an R5Book page; What's new; Quill in the regular image only (owner, 2 Dec 2026); the minimum image stays without it, and its users can install Quill as a package from Appsolutely.
+3. **Word.** The DOCX translator, read and write (with the zip report), covering everything from rounds 1 and 2. Tested with files saved by Word and LibreOffice.
+4. **Language and finish.** Spell check (English and Dutch first, with the dictionary report), hyphenation, the ODT translator. A pass in light and dark, with and without the GPU, at font size 12; an R5Book page; What's new; Quill in the regular image only (owner, 2 Dec 2026); the minimum image stays without it, and its users can install Quill as a package from Appsolutely.
 
 Each round is built with `scripts/build-locked.sh` and checked once at the end in VirtualBox. Tests: a set of `.docx` files from Word and LibreOffice opened, saved and opened again, compared by text and structure; layout tests per script (Latin, Arabic, Hebrew, CJK) at fixed sizes.
