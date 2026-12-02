@@ -17,6 +17,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** a main screen that is not the first screen has no front-buffer fallback. Not built, not run: compile check is the stick build; the cause needs a stick with the same layout (HDMI left, Display page, several prompts) to confirm.
 - **Tested:** nothing yet (lead's instruction: no build or QEMU until asked).
 
+## 2026-12-02 - Stick 58: administrator at uid 1001, the administrator prompt, sudo and Save as PDF on real hardware (#68, #4755, #4784, #4759)
+
+- **Stick:** main `8fc0eea2c1` (PR #4784 merged), `@r5-anyboot`, `jam_exit=0`, `plant-display-core-stick.sh --default --gpu-debug`. `check-pre-stick.py` matched every binary, every boot tool (from source since #4783) and every package; the only difference was the planted `gpu_debug true` line in the radeon_hd settings, so the stick was written with `--no-source-check`. Read back with `read-stick-logs.py --boot 58` (`generated/boot-5625u-58/` of the stick worktree).
+- **Machine:** On Selected Hardware, the internal panel as main screen and an HDMI screen left of it (`multi_screen_place ... -1672 32`), RADV GPU compositor on.
+- **Passed (owner, one boot):**
+  - The pointer starts in the middle of the main screen at Sign in (#4760, second hardware run after stick 57).
+  - Both screens show a wallpaper after Sign in; Span runs one picture across both screens (#4747).
+  - `id` as `user`: uid 1001, group `admin` (#68). `sudo id` with the right password gives uid 0; a wrong password is refused; the standard account `test` gets "only an administrator can do this" (#4755).
+  - The administrator prompt (#4784): Yes/No for `user`, "Settings" with "Verified publisher", No keeps the Display page gray, Yes opens it; `test` picks `user`, types that password, and the page opens. The syslog has one `administrator prompt: yes` or `no` line per answer and no password.
+  - Deskbar Log out returns to Sign in; Deskbar Lock shows the lock screen and unlocks (#4639, closed).
+  - Deskbar About R5 and `open application/x-vnd.Haiku-About` open Settings on About R5; What's new and License info show their text (#4729, closed).
+  - Save as PDF from StyledEdit as `user` and as `test`: the owner opened both PDFs, the Chinese text is there, fonts embedded as subsets, no Helvetica (#4759, closed).
+  - The sharper Restart and Shut down glyphs look right. Shut down switched the laptop off.
+- **Bug:** the first two prompts had the dimmed, blurred desktop behind them. From the prompt of 13:57 on (Settings closed and opened again on Display) the background was plain black, and it stayed black for every later prompt in that boot. QEMU did not show this. The cause is not known yet; the administrator prompt session is looking at the read of the shown desktop under the GPU compositor.
+- **Mistake (mine):** the stick card asked for `check`. This stick does not start the GPU self-test (no `gpu_selftest true`), so `check` waited 900 s for it. Not an R5 fault; the step did not belong on this card.
+- **Not tested:** vkQuake2 (#4768 stays open; the syslog has no `sync list timeout`), Safe mode, SSH, the Installer, HaikuDepot and SoftwareUpdater, a second administrator.
+- **Script:** `read-stick-logs.py` also copies `~/Documents` (and each account's), so a file saved during the test (here the PDFs) comes back with the logs.
+
 ## 2026-12-02 - R5Book: Security architecture page
 
 - **Problem:** The security model (administrator at uid 1001, locked root, `sudo_server`, admin-only packages, shared uid 0 UI services, desktops per account) was spread over `docs/MULTIUSER.md`, `docs/LIBR5.md`, `admin-kit.html` and `accounts.html`, with no one picture for developers.
