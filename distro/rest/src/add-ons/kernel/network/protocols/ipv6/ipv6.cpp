@@ -246,13 +246,19 @@ IPv6Header::GetHeaderOffset(net_buffer* buffer, uint32 headerCode) const
 	uint8 next = header.ip6_nxt;
 
 	// these are the extension headers that might be supported one day
-	while (next != headerCode
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	// Ported from RenkuOS 203ec155d9.
+	for (uint32 extensionCount = 0; extensionCount < 16
+		&& next != headerCode
 		&& (next == IPPROTO_HOPOPTS
 			|| next == IPPROTO_ROUTING
 			|| next == IPPROTO_FRAGMENT
 			|| next == IPPROTO_ESP
 			|| next == IPPROTO_AH
-			|| next == IPPROTO_DSTOPTS)) {
+			|| next == IPPROTO_DSTOPTS); extensionCount++) {
+	// SPDX-SnippetEnd
 		struct ip6_ext extensionHeader;
 		status_t status = gBufferModule->read(buffer, offset,
 			&extensionHeader, sizeof(ip6_ext));
@@ -1611,7 +1617,12 @@ ipv6_receive_data(net_buffer* buffer)
 	if (header.ProtocolVersion() != IPV6_VERSION)
 		return B_BAD_TYPE;
 
-	uint16 packetLength = header.PayloadLength() + sizeof(ip6_hdr);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	// Ported from RenkuOS 203ec155d9.
+	uint32 packetLength = (uint32)header.PayloadLength() + sizeof(ip6_hdr);
+	// SPDX-SnippetEnd
 	if (packetLength > buffer->size)
 		return B_BAD_DATA;
 
