@@ -8,6 +8,7 @@
 
 #include <Autolock.h>
 #include <Catalog.h>
+#include <DataIO.h>
 #include <Directory.h>
 #include <File.h>
 #include <FormattingConventions.h>
@@ -16,6 +17,8 @@
 #include <Locker.h>
 #include <Message.h>
 #include <Path.h>
+
+#include <R5UI.h>
 
 #include <math.h>
 #include <stdio.h>
@@ -157,11 +160,12 @@ QuillPreferences::Save() const
 	settings.AddInt32("types version", typesVersion);
 
 	BPath path(directory.String(), QUILL_SETTINGS_FILE);
-	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	status = file.InitCheck();
-	if (status == B_OK)
-		status = settings.Flatten(&file);
-	return status;
+	BMallocIO buffer;
+	status = settings.Flatten(&buffer);
+	if (status != B_OK)
+		return status;
+	return r5_replace_file(path.Path(), buffer.Buffer(),
+		buffer.BufferLength());
 }
 
 
@@ -227,7 +231,7 @@ quill_parse_length(const char* text, int32 units, float* points)
 	value.ReplaceAll(",", ".");
 	char* end = NULL;
 	float number = strtof(value.String(), &end);
-	if (end == value.String())
+	if (end == value.String() || !isfinite(number))
 		return false;
 	// A unit typed after the number wins.
 	BString rest(end);
@@ -238,10 +242,9 @@ quill_parse_length(const char* text, int32 units, float* points)
 		units = QUILL_UNITS_INCHES;
 	else if (rest == "pt")
 		units = QUILL_UNITS_POINTS;
-	else if (rest == "mm") {
+	else if (rest == "mm")
 		*points = number * 72.0f / 25.4f;
-		return true;
-	}
-	*points = number * points_per_unit(units);
-	return true;
+	else
+		*points = number * points_per_unit(units);
+	return isfinite(*points);
 }

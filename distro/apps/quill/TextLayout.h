@@ -43,6 +43,28 @@ struct LayoutRun {
 };
 
 
+// kind matches BDocumentKit::tab_stop_kind: 0 left, 1 center, 2 right,
+// 3 decimal. Kept as an int so this header stays free of the Be API.
+struct LayoutTab {
+	float			position;
+	int32_t			kind;
+
+					LayoutTab()
+						:
+						position(0),
+						kind(0)
+					{
+					}
+
+					LayoutTab(float at, int32_t stopKind = 0)
+						:
+						position(at),
+						kind(stopKind)
+					{
+					}
+};
+
+
 struct ParagraphInput {
 	std::string		text;			// UTF-8, without a line end; U+2028
 									// breaks the line
@@ -53,7 +75,7 @@ struct ParagraphInput {
 	float			firstIndent;	// relative to the start indent
 	int32_t			alignment;
 	float			lineSpacing;	// a multiple of the font's line
-	std::vector<float> tabs;		// positions from the column's left
+	std::vector<LayoutTab> tabs;	// positions from the column's left
 	float			defaultTab;		// every so many points after them
 
 	ParagraphInput()

@@ -27,6 +27,8 @@
 #include <MessageRunner.h>
 #include <MimeType.h>
 #include <NodeInfo.h>
+
+#include <R5UI.h>
 #include <NodeMonitor.h>
 #include <Path.h>
 #include <PopUpMenu.h>
@@ -546,12 +548,12 @@ public:
 		size.AddInt32("columns",
 			std::max(1, std::min(64, atoi(fColumns->Text()))));
 		size.AddBool("header", fHeader->Value() != 0);
-		fParent->PostMessage(&size);
+		fParent.SendMessage(&size);
 		Quit();
 	}
 
 private:
-	BWindow*	fParent;
+	BMessenger	fParent;
 	BTextControl*	fRows;
 	BTextControl*	fColumns;
 	BCheckBox*	fHeader;
@@ -614,7 +616,7 @@ public:
 			return;
 		BMessage answer(fWhat);
 		answer.AddString(fField, text);
-		fParent->PostMessage(&answer);
+		fParent.SendMessage(&answer);
 		Quit();
 	}
 
@@ -624,7 +626,7 @@ private:
 		kMsgRemove	= 'arem'
 	};
 
-	BWindow*	fParent;
+	BMessenger	fParent;
 	uint32		fWhat;
 	const char*	fField;
 	BTextControl*	fText;
@@ -702,12 +704,12 @@ public:
 			bookmark->Message()->GetInt32("bookmark", 0));
 		reference.AddInt32("form",
 			form != NULL ? fForm->Menu()->IndexOf(form) : 0);
-		fParent->PostMessage(&reference);
+		fParent.SendMessage(&reference);
 		Quit();
 	}
 
 private:
-	BWindow*	fParent;
+	BMessenger	fParent;
 	BMenuField*	fBookmarks;
 	BMenuField*	fForm;
 };
@@ -1585,10 +1587,15 @@ QuillWindow::_WriteRecovery()
 			(uint64)real_time_clock_usecs(), (int32)find_thread(NULL));
 		fRecovery = BPath(directory.String(), name).Path();
 	}
-	BFile file(fRecovery.String(), B_WRITE_ONLY | B_CREATE_FILE
-		| B_ERASE_FILE);
-	if (file.InitCheck() == B_OK && fDocument->Flatten(&file) == B_OK)
-		BNodeInfo(&file).SetType(R5_DOCUMENT_MIME_TYPE);
+	BMallocIO buffer;
+	if (fDocument->Flatten(&buffer) != B_OK)
+		return;
+	if (r5_replace_file(fRecovery.String(), buffer.Buffer(),
+			buffer.BufferLength()) != B_OK)
+		return;
+	BNode node(fRecovery.String());
+	if (node.InitCheck() == B_OK)
+		BNodeInfo(&node).SetType(R5_DOCUMENT_MIME_TYPE);
 }
 
 
@@ -3580,23 +3587,26 @@ QuillWindow::_InsertChart()
 		range.start = tableAt;
 		range.start.block++;
 		range.end = range.start;
-		if (fDocument->ParagraphAt(range.start) == NULL)
-			return;
+		range.start.offset = range.end.offset = 0;
 	} else if (range.start.cell != 0 || range.start.flow == B_NOTE_FLOW)
 		return;
 	chart_format format = chart.Format();
 	float width = column_width(fDocument, range.start.section);
-	if (format.width > width) {
+	if (format.width > width && format.width > 0) {
 		format.height *= width / format.width;
 		format.width = width;
 	}
 	chart.SetFormat(format);
-	BDocumentEdit* edit = BDocumentEdit::InsertBlock(fDocument, range, &chart);
+	BDocumentEdit* edit = fDocument->ParagraphAt(range.start) != NULL
+		? BDocumentEdit::InsertBlock(fDocument, range, &chart)
+		: BDocumentEdit::InsertObject(fDocument, range.start, &chart);
 	if (edit == NULL || fPageView->Do(edit) != B_OK)
 		return;
 	document_location where = fPageView->Caret();
-	where.block--;
-	where.offset = 0;
+	if (fDocument->ParagraphAt(where) != NULL) {
+		where.block--;
+		where.offset = 0;
+	}
 	fPageView->SelectImage(where);
 	if (fSidePanel->IsHidden(fSidePanel))
 		PostMessage(MSG_TOGGLE_PANEL);

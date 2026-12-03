@@ -8,6 +8,7 @@
 
 #include <Message.h>
 
+#include <document/DocumentLimits.h>
 #include <document/Flow.h>
 #include <document/Paragraph.h>
 
@@ -19,8 +20,8 @@
 namespace BDocumentKit {
 
 
-static const int32 kMaxRows = 10000;
-static const int32 kMaxColumns = 64;
+static const int32 kMaxRows = kMaxTableRows;
+static const int32 kMaxColumns = kMaxTableColumns;
 
 
 void
@@ -109,6 +110,8 @@ BTable::BTable(int32 rows, int32 columns, float width,
 		return;
 	rows = std::max<int32>(1, std::min(rows, kMaxRows));
 	columns = std::max<int32>(1, std::min(columns, kMaxColumns));
+	if (!table_fits(rows, columns))
+		rows = std::max<int32>(1, (int32)((int64)kMaxTableCells / columns));
 	fData->rows = rows;
 	fData->columns = columns;
 	fData->widths.assign(columns, width > 0 ? width / columns : 72);
@@ -506,7 +509,7 @@ BTable::SetTo(const BMessage* archive)
 		return B_BAD_VALUE;
 	int32 rows = archive->GetInt32("rows", 0);
 	int32 columns = archive->GetInt32("columns", 0);
-	if (rows < 1 || rows > kMaxRows || columns < 1 || columns > kMaxColumns)
+	if (!table_fits(rows, columns))
 		return B_BAD_DATA;
 
 	fData->Clear();
@@ -515,7 +518,7 @@ BTable::SetTo(const BMessage* archive)
 	fData->widths.assign(columns, 72);
 	for (int32 i = 0; i < columns; i++) {
 		float width = archive->GetFloat("width", i, 72);
-		fData->widths[i] = width >= 9 && width <= 14400 ? width : 72;
+		fData->widths[i] = finite_in(width, 9, 14400) ? width : 72;
 	}
 	table_format& f = fData->format;
 	default_table_format(&f);
@@ -528,12 +531,10 @@ BTable::SetTo(const BMessage* archive)
 	f.border_color = archive->GetColor("border color", f.border_color);
 	f.header_color = archive->GetColor("header color", f.header_color);
 	f.band_color = archive->GetColor("band color", f.band_color);
-	f.border_width = archive->GetFloat("border width", f.border_width);
-	if (f.border_width < 0 || f.border_width > 12)
-		f.border_width = 0.5f;
-	f.cell_padding = archive->GetFloat("padding", f.cell_padding);
-	if (f.cell_padding < 0 || f.cell_padding > 72)
-		f.cell_padding = 4;
+	f.border_width = finite_or(archive->GetFloat("border width",
+		f.border_width), 0, 12, 0.5f);
+	f.cell_padding = finite_or(archive->GetFloat("padding", f.cell_padding),
+		0, 72, 4);
 
 	character_attributes text;
 	default_character_attributes(&text);

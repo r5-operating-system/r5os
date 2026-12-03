@@ -13,6 +13,8 @@
 
 #include <DataIO.h>
 
+#include <document/DocumentLimits.h>
+
 
 //#define TRACE_RTF
 #ifdef TRACE_RTF
@@ -34,15 +36,31 @@ static const char *kDestinationControlWords[] = {
 };
 
 static char read_char(BDataIO &stream, bool endOfFileAllowed = false);
+static void unget_char(char c);
 static int32 parse_integer(char first, BDataIO &stream, char &_last, int32 base = 10);
 
 
 using namespace RTF;
 
 
+static thread_local int sUnget = -1;
+
+
+static void
+unget_char(char c)
+{
+	sUnget = (unsigned char)c;
+}
+
+
 static char
 read_char(BDataIO &stream, bool endOfFileAllowed)
 {
+	if (sUnget >= 0) {
+		char c = (char)sUnget;
+		sUnget = -1;
+		return c;
+	}
 	char c;
 	ssize_t bytesRead = stream.Read(&c, 1);
 
@@ -180,6 +198,14 @@ Parser::Parse(Header &header)
 			switch (c) {
 				case '{':
 					openBrackets++;
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					// A file of many nested groups overflowed the stack when
+					// the group tree was walked or destroyed.
+					if (openBrackets > BDocumentKit::kMaxNestingDepth)
+						throw (status_t)B_BAD_DATA;
+					// SPDX-SnippetEnd
 					parent->AddElement(element = new Group());
 					parent = static_cast<Group *>(element);
 					break;
@@ -541,8 +567,12 @@ Text::Parse(char first, BDataIO &stream, char &last)
 		return;
 	}
 
-	const size_t kBufferSteps = 1;
-	size_t maxSize = kBufferSteps;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The buffer grew by one byte per character, so a picture's hex was
+	// quadratic. It now doubles, and stops at the styled-text cap.
+	size_t maxSize = 64;
 	char *text = fText.LockBuffer(maxSize);
 	if (text == NULL)
 		throw (status_t)B_NO_MEMORY;
@@ -554,11 +584,18 @@ Text::Parse(char first, BDataIO &stream, char &last)
 			break;
 
 		if (position >= maxSize) {
+			if (maxSize >= (size_t)BDocumentKit::kMaxStyledTextBytes)
+				throw (status_t)B_BAD_DATA;
+			size_t next = maxSize * 2;
+			if (next > (size_t)BDocumentKit::kMaxStyledTextBytes)
+				next = (size_t)BDocumentKit::kMaxStyledTextBytes;
 			fText.UnlockBuffer(position);
-			text = fText.LockBuffer(maxSize += kBufferSteps);
+			text = fText.LockBuffer(next);
 			if (text == NULL)
 				throw (status_t)B_NO_MEMORY;
+			maxSize = next;
 		}
+	// SPDX-SnippetEnd
 
 		text[position++] = c;
 
@@ -653,8 +690,16 @@ Command::Parse(char first, BDataIO &stream, char &last)
 	// (a hanging indent) came out positive.
 	bool negative = false;
 	if (c == '-') {
-		negative = true;
-		c = read_char(stream);
+		char next = read_char(stream);
+		if (isdigit((unsigned char)next)) {
+			negative = true;
+			c = next;
+		} else {
+			// \b-hello: the '-' is text, not a parameter.
+			unget_char(next);
+			last = '-';
+			return;
+		}
 	}
 	// SPDX-SnippetEnd
 

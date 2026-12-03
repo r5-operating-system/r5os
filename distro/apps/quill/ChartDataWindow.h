@@ -6,6 +6,7 @@
 #define QUILL_CHART_DATA_WINDOW_H
 
 
+#include <Messenger.h>
 #include <Window.h>
 
 #include <document/ChartBlock.h>
@@ -37,7 +38,7 @@ private:
 			void				_Read();
 			void				_UpdateButtons();
 
-			BWindow*			fParent;
+			BMessenger			fParent;
 			BDocumentKit::BChartBlock fChart;
 			BScrollView*		fScroll;
 			std::vector<BTextControl*> fFields;

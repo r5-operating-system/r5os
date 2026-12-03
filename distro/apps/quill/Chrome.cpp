@@ -768,7 +768,7 @@ StatusLine::Update(int32 page, int32 pages, int32 words,
 	if (text != fPage->Text())
 		fPage->SetText(text);
 
-	static BStringFormat wordFormat(
+	BStringFormat wordFormat(
 		B_TRANSLATE("{0, plural, one{# word} other{# words}}"));
 	text = "";
 	wordFormat.Format(text, words);
@@ -881,7 +881,7 @@ FindBar::SetCount(int32 current, int32 count)
 	else if (count == 0)
 		text = B_TRANSLATE("No results");
 	else {
-		static BStringFormat format(B_TRANSLATE(
+		BStringFormat format(B_TRANSLATE(
 			"{0, plural, other{%current of #}}"));
 		format.Format(text, count);
 		BString number;

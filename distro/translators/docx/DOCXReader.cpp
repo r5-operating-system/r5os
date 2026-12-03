@@ -9,8 +9,8 @@
  * NUMPAGES fields, tables (column widths, merged cells, header rows, shading,
  * borders), pictures, the sections with their page setup, columns, header
  * and footer, and the title, author and language. Links, bookmarks, notes,
- * tables of contents, shapes and charts come in round 4b; their text is read
- * as plain text.
+ * tables of contents, shapes and charts are read too. Tracked changes,
+ * comments and equations are named in r5:lost and left out.
  */
 
 
@@ -20,6 +20,7 @@
 #include <String.h>
 
 #include <document/ChartBlock.h>
+#include <document/DocumentLimits.h>
 #include <document/ContentsBlock.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
@@ -42,6 +43,8 @@
 #include <vector>
 
 #include "miniz.h"
+#include "ZipRead.h"
+#include <memory>
 #include "pugixml.hpp"
 
 
@@ -562,6 +565,7 @@ public:
 private:
 			BDocument&			fDocument;
 			mz_zip_archive*		fZip;
+			ZipBudget			fZipBudget;
 			BSection*			fSection;
 			BFlow*				fFlow;
 			BParagraph*			fParagraph;
@@ -637,8 +641,7 @@ Reader::_Load(const std::string& name, pugi::xml_document& xml)
 	if (fZip == NULL || name.empty())
 		return false;
 	size_t size = 0;
-	void* data = mz_zip_reader_extract_file_to_heap(fZip, name.c_str(), &size,
-		0);
+	void* data = zip_extract(fZip, name.c_str(), &fZipBudget, false, &size);
 	if (data == NULL)
 		return false;
 	pugi::xml_parse_result result = xml.load_buffer(data, size,
@@ -1366,6 +1369,11 @@ Reader::_Append(const char* text, size_t length,
 {
 	if (length == 0 || fParagraph == NULL)
 		return;
+	int32 room = kMaxParagraphChars - fParagraph->Length();
+	if (room <= 0)
+		return;
+	if ((int32)length > room)
+		length = (size_t)room;
 	// After a page or column break in the middle of a paragraph the rest
 	// is a paragraph of its own that starts on the next page or column.
 	if (fBreak != 0 && fParagraph->Length() > 0 && fFlow != NULL) {
@@ -1599,6 +1607,11 @@ void
 Reader::_RunContent(pugi::xml_node node, const TextProperties& text,
 	bool hidden)
 {
+	if (fDepth >= kMaxNestingDepth) {
+		fTooDeep = true;
+		return;
+	}
+	fDepth++;
 	for (pugi::xml_node child = node.first_child(); child;
 			child = child.next_sibling()) {
 		if (child.type() != pugi::node_element)
@@ -1658,6 +1671,7 @@ Reader::_RunContent(pugi::xml_node node, const TextProperties& text,
 		// w:footnoteRef and w:endnoteRef in a note: the layout draws its
 		// number.
 	}
+	fDepth--;
 }
 
 
@@ -1995,8 +2009,7 @@ Reader::_Picture(const char* id) const
 		return NULL;
 	const std::string& path = relationship->second.target;
 	size_t size = 0;
-	void* data = mz_zip_reader_extract_file_to_heap(fZip, path.c_str(), &size,
-		0);
+	void* data = zip_extract(fZip, path.c_str(), &fZipBudget, true, &size);
 	if (data == NULL)
 		return NULL;
 	BImageBlock* image = new(std::nothrow) BImageBlock;
@@ -2849,9 +2862,41 @@ Reader::_Note(pugi::xml_node reference, const TextProperties& text,
 	makes the entries itself, so only the levels, the switches and the
 	title are read. False when `sdt` is something else.
 */
+static void
+runs_field_parts(pugi::xml_node paragraph, std::vector<pugi::xml_node>* out)
+{
+	for (pugi::xml_node child = paragraph.first_child(); child;
+			child = child.next_sibling()) {
+		const char* name = child.name();
+		if (strcmp(name, "w:fldSimple") == 0) {
+			out->push_back(child);
+			continue;
+		}
+		pugi::xml_node run = child;
+		if (strcmp(name, "w:hyperlink") == 0 || strcmp(name, "w:ins") == 0
+			|| strcmp(name, "w:sdt") == 0)
+			run = child.child("w:r");
+		else if (strcmp(name, "w:r") != 0)
+			continue;
+		for (; run; run = run.next_sibling("w:r")) {
+			for (pugi::xml_node part = run.first_child(); part;
+					part = part.next_sibling()) {
+				if (strcmp(part.name(), "w:fldChar") == 0
+					|| strcmp(part.name(), "w:instrText") == 0)
+					out->push_back(part);
+			}
+			if (strcmp(name, "w:r") == 0)
+				break;
+		}
+	}
+}
+
+
 bool
 Reader::_Contents(pugi::xml_node sdt)
 {
+	if (fSection == NULL || fFlow != fSection->Flow(B_BODY_FLOW))
+		return false;
 	const char* gallery = sdt.child("w:sdtPr").child("w:docPartObj")
 		.child("w:docPartGallery").attribute("w:val").value();
 	if (strcmp(gallery, "Table of Contents") != 0)
@@ -2860,13 +2905,15 @@ Reader::_Contents(pugi::xml_node sdt)
 
 	// The TOC field's instruction.
 	std::string instruction;
-	pugi::xpath_node_set codes = content.select_nodes(
-		".//w:instrText | .//w:fldSimple");
-	codes.sort();
-	for (size_t i = 0; i < codes.size(); i++) {
-		pugi::xml_node code = codes[i].node();
-		instruction += strcmp(code.name(), "w:fldSimple") == 0
-			? code.attribute("w:instr").value() : code.child_value();
+	for (pugi::xml_node paragraph = content.child("w:p"); paragraph;
+			paragraph = paragraph.next_sibling("w:p")) {
+		std::vector<pugi::xml_node> codes;
+		runs_field_parts(paragraph, &codes);
+		for (size_t i = 0; i < codes.size(); i++) {
+			pugi::xml_node code = codes[i];
+			instruction += strcmp(code.name(), "w:fldSimple") == 0
+				? code.attribute("w:instr").value() : code.child_value();
+		}
 	}
 	// The title: the paragraph in the TOC Heading style before the field.
 	std::string title;
@@ -2880,9 +2927,12 @@ Reader::_Contents(pugi::xml_node sdt)
 			&& strcasecmp(found->second.name.c_str(), "TOC Heading") == 0);
 		if (!heading)
 			break;
-		pugi::xpath_node_set texts = paragraph.select_nodes(".//w:t");
-		for (size_t i = 0; i < texts.size(); i++)
-			title += texts[i].node().child_value();
+		for (pugi::xml_node run = paragraph.child("w:r"); run;
+				run = run.next_sibling("w:r")) {
+			for (pugi::xml_node text = run.child("w:t"); text;
+					text = text.next_sibling("w:t"))
+				title += text.child_value();
+		}
 		break;
 	}
 	return _AddContents(instruction, content, title);
@@ -2896,32 +2946,37 @@ Reader::_Contents(pugi::xml_node sdt)
 pugi::xml_node
 Reader::_ContentsField(pugi::xml_node paragraph, std::string* instruction)
 {
+	if (fSection == NULL || fFlow != fSection->Flow(B_BODY_FLOW))
+		return pugi::xml_node();
 	// The first field of the paragraph and its instruction.
-	pugi::xpath_node_set codes = paragraph.select_nodes(
-		".//w:fldChar | .//w:instrText");
-	// A union is not in document order by itself.
-	codes.sort();
+	std::vector<pugi::xml_node> codes;
+	runs_field_parts(paragraph, &codes);
 	size_t i = 0;
-	if (codes.size() == 0 || strcmp(codes[0].node().name(), "w:fldChar") != 0
-		|| strcmp(codes[0].node().attribute("w:fldCharType").value(),
-			"begin") != 0)
+	if (codes.size() == 0 || strcmp(codes[0].name(), "w:fldChar") != 0
+		|| strcmp(codes[0].attribute("w:fldCharType").value(), "begin") != 0)
 		return pugi::xml_node();
 	for (i = 1; i < codes.size()
-			&& strcmp(codes[i].node().name(), "w:instrText") == 0; i++)
-		*instruction += codes[i].node().child_value();
+			&& strcmp(codes[i].name(), "w:instrText") == 0; i++)
+		*instruction += codes[i].child_value();
 	std::vector<std::string> words = field_words(*instruction);
 	if (words.empty() || strcasecmp(words[0].c_str(), "TOC") != 0)
 		return pugi::xml_node();
 
-	// The paragraph where the field ends.
+	// The paragraph where the field ends. An unclosed field stops after
+	// a bounded run of paragraphs, so a crafted file cannot scan the rest.
 	int32 depth = 0;
+	int32 looked = 0;
 	for (pugi::xml_node node = paragraph; node; node = node.next_sibling()) {
 		if (node.type() != pugi::node_element)
 			continue;
-		pugi::xpath_node_set marks = node.select_nodes(".//w:fldChar");
+		if (strcmp(node.name(), "w:p") == 0 && ++looked > kMaxTocParagraphs)
+			return pugi::xml_node();
+		std::vector<pugi::xml_node> marks;
+		runs_field_parts(node, &marks);
 		for (size_t m = 0; m < marks.size(); m++) {
-			const char* type = marks[m].node().attribute("w:fldCharType")
-				.value();
+			if (strcmp(marks[m].name(), "w:fldChar") != 0)
+				continue;
+			const char* type = marks[m].attribute("w:fldCharType").value();
 			if (strcmp(type, "begin") == 0)
 				depth++;
 			else if (strcmp(type, "end") == 0 && --depth == 0)
@@ -3260,12 +3315,12 @@ Reader::_Table(pugi::xml_node node)
 		}
 	}
 
-	BTable* table = new(std::nothrow) BTable((int32)rows.size(), columns,
-		tableWidth, fBaseText.attributes);
-	if (table == NULL || table->InitCheck() != B_OK) {
-		delete table;
+	if (!table_fits((int32)rows.size(), columns))
+		return;
+	std::unique_ptr<BTable> table(new(std::nothrow) BTable((int32)rows.size(),
+		columns, tableWidth, fBaseText.attributes));
+	if (!table || table->InitCheck() != B_OK)
 		throw (status_t)B_NO_MEMORY;
-	}
 	for (int32 c = 0; c < columns; c++)
 		table->SetColumnWidth(c, widths[c]);
 
@@ -3399,7 +3454,7 @@ Reader::_Table(pugi::xml_node node)
 			table->SetCellFormat(r, c, cell);
 		}
 	}
-	_AddBlock(table);
+	_AddBlock(table.release());
 }
 
 

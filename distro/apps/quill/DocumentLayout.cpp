@@ -8,8 +8,10 @@
 
 #include "ChartDrawing.h"
 
+#include <Autolock.h>
 #include <Bitmap.h>
 #include <Catalog.h>
+#include <Locker.h>
 #include <DataIO.h>
 #include <FindDirectory.h>
 #include <Path.h>
@@ -372,6 +374,8 @@ glyph_outline(hb_font_t* font, uint32_t glyph)
 {
 	typedef std::map<std::pair<hb_font_t*, uint32_t>, BShape*> OutlineMap;
 	static OutlineMap sOutlines;
+	static BLocker sOutlineLock("quill outlines");
+	BAutolock guard(sOutlineLock);
 	std::pair<hb_font_t*, uint32_t> key(font, glyph);
 	OutlineMap::iterator found = sOutlines.find(key);
 	if (found != sOutlines.end())
@@ -409,6 +413,8 @@ DocumentLayout::~DocumentLayout()
 DocumentLayout::Fonts()
 {
 	static FontFiles* sFonts = NULL;
+	static BLocker sFontsLock("quill font files");
+	BAutolock guard(sFontsLock);
 	if (sFonts == NULL) {
 		sFonts = new FontFiles;
 		const directory_which folders[] = {
@@ -451,8 +457,10 @@ DocumentLayout::_Input(const BDocument& document,
 	input.alignment = attributes.alignment;
 	input.lineSpacing = attributes.line_spacing > 0
 		? attributes.line_spacing : 1.0f;
-	for (int32 i = 0; i < paragraph->CountTabStops(); i++)
-		input.tabs.push_back(paragraph->TabStopAt(i).position);
+	for (int32 i = 0; i < paragraph->CountTabStops(); i++) {
+		BDocumentKit::tab_stop stop = paragraph->TabStopAt(i);
+		input.tabs.push_back(LayoutTab(stop.position, stop.kind));
+	}
 
 	// A list item: the text at the level's indent, the label hanging in
 	// front of the first line.
@@ -535,8 +543,10 @@ DocumentLayout::_Input(const BDocument& document,
 	hash = hash_value(hash, input.firstIndent);
 	hash = hash_value(hash, input.alignment);
 	hash = hash_value(hash, input.lineSpacing);
-	for (size_t i = 0; i < input.tabs.size(); i++)
-		hash = hash_value(hash, input.tabs[i]);
+	for (size_t i = 0; i < input.tabs.size(); i++) {
+		hash = hash_value(hash, input.tabs[i].position);
+		hash = hash_value(hash, input.tabs[i].kind);
+	}
 	for (size_t i = 0; i < input.runs.size(); i++) {
 		const LayoutRun& run = input.runs[i];
 		hash = hash_value(hash, run.end);
@@ -1078,9 +1088,12 @@ DocumentLayout::_Layout(const BDocument& document)
 					width = column;
 				}
 				float room = textBottom() - setup.top_margin;
-				if (height > room - 12) {
-					width *= (room - 12) / height;
-					height = room - 12;
+				float fit = room - 12;
+				if (!(fit >= 1))
+					fit = 1;
+				if (height > fit) {
+					width *= fit / height;
+					height = fit;
 				}
 				if (!pageEmpty)
 					y += 6;
@@ -1115,9 +1128,12 @@ DocumentLayout::_Layout(const BDocument& document)
 					width = column;
 				}
 				float room = textBottom() - setup.top_margin;
-				if (height > room - 24) {
-					width *= (room - 24) / height;
-					height = room - 24;
+				float fit = room - 24;
+				if (!(fit >= 1))
+					fit = 1;
+				if (height > fit) {
+					width *= fit / height;
+					height = fit;
 				}
 				const char* caption = image->Caption();
 				bool hasCaption = caption != NULL && caption[0] != '\0';
@@ -2583,6 +2599,8 @@ DocumentLayout::_TextFont(const GlyphRun& run, BFont* font) const
 
 	typedef std::map<FontFace*, std::pair<bool, BFont> > FontMap;
 	static FontMap sFonts;
+	static BLocker sFontLock("quill text fonts");
+	BAutolock guard(sFontLock);
 	FontMap::iterator found = sFonts.find(face);
 	if (found == sFonts.end()) {
 		BFont candidate;

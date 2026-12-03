@@ -161,6 +161,7 @@ struct ParagraphStyle {
 	paragraph_attributes	attributes;
 	uint32					mask;
 	std::string				master;		// a section starts: its master page
+	std::vector<tab_stop>	tabs;
 };
 
 
@@ -286,7 +287,8 @@ private:
 									const paragraph_attributes& a,
 									uint32 mask,
 									const std::string& master
-										= std::string());
+										= std::string(),
+									const std::vector<tab_stop>* tabs = NULL);
 			void				_Contents(pugi::xml_node parent,
 									const BContentsBlock* contents);
 			void				_Note(pugi::xml_node parent, int32 note);
@@ -343,6 +345,7 @@ private:
 				// the master page of the next paragraph: a section starts
 			std::map<int32, std::string> fNoteCitations;
 			int32				fNoteCounts[2];
+			int32				fContentsCount;
 };
 
 
@@ -354,6 +357,7 @@ Writer::Writer(const BDocument& document)
 	fShapeCount(0)
 {
 	fNoteCounts[0] = fNoteCounts[1] = 0;
+	fContentsCount = 0;
 	fFamilies.push_back(_Family(document.DefaultAttributes()));
 
 	// One unique encoded name per style; "Standard" stays the base style.
@@ -424,19 +428,40 @@ Writer::_TextStyle(const character_attributes& a, uint32 mask)
 }
 
 
+static bool
+same_tabs(const std::vector<tab_stop>& a, const std::vector<tab_stop>& b)
+{
+	if (a.size() != b.size())
+		return false;
+	for (size_t i = 0; i < a.size(); i++) {
+		if (a[i].position != b[i].position || a[i].kind != b[i].kind)
+			return false;
+	}
+	return true;
+}
+
+
 std::string
 Writer::_ParagraphStyle(const paragraph_attributes& a, uint32 mask,
-	const std::string& master)
+	const std::string& master, const std::vector<tab_stop>* tabs)
 {
+	std::vector<tab_stop> stops;
+	if (tabs != NULL)
+		stops = *tabs;
 	size_t index = 0;
 	for (; index < fAutomatic.paragraphs.size(); index++) {
 		if (fAutomatic.paragraphs[index].mask == mask
 			&& fAutomatic.paragraphs[index].attributes == a
-			&& fAutomatic.paragraphs[index].master == master)
+			&& fAutomatic.paragraphs[index].master == master
+			&& same_tabs(fAutomatic.paragraphs[index].tabs, stops))
 			break;
 	}
 	if (index == fAutomatic.paragraphs.size()) {
-		ParagraphStyle style = { a, mask, master };
+		ParagraphStyle style;
+		style.attributes = a;
+		style.mask = mask;
+		style.master = master;
+		style.tabs = stops;
 		fAutomatic.paragraphs.push_back(style);
 	}
 	char name[16];
@@ -715,9 +740,13 @@ Writer::_Paragraph(pugi::xml_node parent, const BParagraph* paragraph)
 	if (a.list != 0)
 		mask &= ~(B_PARAGRAPH_LEFT_INDENT | B_PARAGRAPH_FIRST_INDENT);
 
+	std::vector<tab_stop> tabs;
+	for (int32 i = 0; i < paragraph->CountTabStops(); i++)
+		tabs.push_back(paragraph->TabStopAt(i));
 	pugi::xml_node p = parent.append_child("text:p");
 	p.append_attribute("text:style-name")
-		= _ParagraphStyle(a, mask, fNextMaster).c_str();
+		= _ParagraphStyle(a, mask, fNextMaster,
+			tabs.empty() ? NULL : &tabs).c_str();
 	fNextMaster.clear();
 	if (paragraph->Length() == 0) {
 		// The look of an empty paragraph is its run's; carry it in an
@@ -858,7 +887,11 @@ Writer::_Table(pugi::xml_node parent, const BTable* table)
 	snprintf(name, sizeof(name), "%sTable%d", fPrefix.c_str(), (int)index);
 	std::string tableStyle = name;
 
+	std::string master;
+	master.swap(fNextMaster);
 	pugi::xml_node node = parent.append_child("table:table");
+	if (!master.empty())
+		node.append_attribute("style:master-page-name") = master.c_str();
 	snprintf(name, sizeof(name), "Table%d", (int)++fTableCount);
 	node.append_attribute("table:name") = name;
 	node.append_attribute("table:style-name") = tableStyle.c_str();
@@ -1349,6 +1382,22 @@ Writer::_AutomaticStyles(pugi::xml_node automatic)
 				= paragraph.master.c_str();
 		}
 		_ParagraphProperties(style, paragraph.attributes, paragraph.mask);
+		if (!paragraph.tabs.empty()) {
+			pugi::xml_node stops = style.child("style:paragraph-properties")
+				.append_child("style:tab-stops");
+			static const char* kKind[] = { "left", "center", "right", "char" };
+			for (size_t t = 0; t < paragraph.tabs.size(); t++) {
+				pugi::xml_node stop = stops.append_child("style:tab-stop");
+				stop.append_attribute("style:position")
+					= points(paragraph.tabs[t].position).c_str();
+				int32 kind = paragraph.tabs[t].kind;
+				if (kind < 0 || kind > 3)
+					kind = 0;
+				stop.append_attribute("style:type") = kKind[kind];
+				if (kind == B_TAB_STOP_DECIMAL)
+					stop.append_attribute("style:char") = ".";
+			}
+		}
 	}
 	for (size_t i = 0; i < fAutomatic.text.size(); i++) {
 		const TextStyle& text = fAutomatic.text[i];
@@ -1581,9 +1630,9 @@ Writer::_Contents(pugi::xml_node parent, const BContentsBlock* contents)
 {
 	// With the headings it lists, so a program that does not make the
 	// table again shows it too.
-	static int32 sCount = 0;
 	char name[32];
-	snprintf(name, sizeof(name), "Table of Contents%d", (int)++sCount);
+	snprintf(name, sizeof(name), "Table of Contents%d",
+		(int)++fContentsCount);
 	const contents_format& format = contents->Format();
 	pugi::xml_node table = parent.append_child("text:table-of-content");
 	table.append_attribute("text:name") = name;

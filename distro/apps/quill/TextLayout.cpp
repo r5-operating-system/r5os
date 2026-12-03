@@ -423,17 +423,48 @@ ParagraphLayout::_Width(int32_t from, int32_t to, float startX) const
 		if (text[b] == '\t') {
 			float x = startX + width;
 			float stop = -1;
+			int32_t kind = 0;
 			for (size_t i = 0; i < fInput.tabs.size(); i++) {
-				if (fInput.tabs[i] > x + 0.5f) {
-					stop = fInput.tabs[i];
+				if (fInput.tabs[i].position > x + 0.5f) {
+					stop = fInput.tabs[i].position;
+					kind = fInput.tabs[i].kind;
 					break;
 				}
 			}
 			if (stop < 0) {
 				float step = fInput.defaultTab > 1 ? fInput.defaultTab : 36;
 				stop = (floorf((x + 0.5f) / step) + 1) * step;
+				kind = 0;
 			}
-			width += stop - x;
+			float following = 0;
+			if (kind != 0) {
+				int32_t end = (int32_t)fInput.text.size();
+				for (int32_t k = b + 1; k < end; k++) {
+					if (text[k] == '\t') {
+						end = k;
+						break;
+					}
+				}
+				int32_t measureEnd = end;
+				if (kind == 3) {
+					for (int32_t k = b + 1; k < end; k++) {
+						if (text[k] == '.' || text[k] == ',') {
+							measureEnd = k;
+							break;
+						}
+					}
+				}
+				for (int32_t k = b + 1; k < measureEnd; k++)
+					following += fClusterAdvance[k];
+			}
+			float pad = stop - x;
+			if (kind == 1)
+				pad -= following / 2;
+			else if (kind == 2 || kind == 3)
+				pad -= following;
+			if (pad < 0)
+				pad = 0;
+			width += pad;
 		} else
 			width += fClusterAdvance[b];
 	}

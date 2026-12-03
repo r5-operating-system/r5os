@@ -13,6 +13,7 @@
 #include <TextView.h>
 
 #include <document/ContentsBlock.h>
+#include <document/DocumentLimits.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
@@ -585,16 +586,22 @@ BDocument::GetText(const document_extent& range, BString* text) const
 	if (text == NULL)
 		return;
 	text->Truncate(0);
-	if (range.start.cell != 0 || range.start.flow == B_NOTE_FLOW) {
+	document_extent ordered = range;
+	if (compare_positions(ordered.end, ordered.start) < 0)
+		std::swap(ordered.start, ordered.end);
+	if (ordered.start.cell != 0 || ordered.start.flow == B_NOTE_FLOW) {
 		// In one cell of a table, or in one note.
-		BFlow* cell = FlowAt(range.start);
-		if (cell == NULL || range.end.cell != range.start.cell
-			|| range.end.flow != range.start.flow
-			|| range.end.note != range.start.note
-			|| (range.start.cell != 0 && range.end.block != range.start.block))
+		BFlow* cell = FlowAt(ordered.start);
+		if (cell == NULL || ordered.end.cell != ordered.start.cell
+			|| ordered.end.flow != ordered.start.flow
+			|| ordered.end.note != ordered.start.note
+			|| (ordered.start.cell != 0
+				&& ordered.end.block != ordered.start.block))
 			return;
-		int32 firstBlock = position_block(range.start);
-		int32 lastBlock = position_block(range.end);
+		int32 firstBlock = position_block(ordered.start);
+		int32 lastBlock = position_block(ordered.end);
+		if (lastBlock < firstBlock)
+			std::swap(firstBlock, lastBlock);
 		for (int32 b = firstBlock; b <= lastBlock; b++) {
 			BBlock* block = cell->BlockAt(b);
 			if (b != firstBlock)
@@ -602,28 +609,30 @@ BDocument::GetText(const document_extent& range, BString* text) const
 			if (block == NULL || block->Kind() != B_PARAGRAPH_BLOCK)
 				continue;
 			BParagraph* paragraph = static_cast<BParagraph*>(block);
-			int32 from = b == firstBlock ? range.start.offset : 0;
-			int32 to = b == lastBlock ? range.end.offset
-				: paragraph->Length();
+			int32 length = paragraph->Length();
+			int32 from = b == firstBlock ? ordered.start.offset : 0;
+			int32 to = b == lastBlock ? ordered.end.offset : length;
+			from = std::max<int32>(0, std::min(from, length));
+			to = std::max<int32>(0, std::min(to, length));
 			if (to > from)
 				text->Append(paragraph->Text() + from, to - from);
 		}
 		return;
 	}
-	int32 flow = range.start.flow;
-	int32 lastSection = flow == B_BODY_FLOW ? range.end.section
-		: range.start.section;
-	for (int32 s = range.start.section; s <= lastSection; s++) {
+	int32 flow = ordered.start.flow;
+	int32 lastSection = flow == B_BODY_FLOW ? ordered.end.section
+		: ordered.start.section;
+	for (int32 s = ordered.start.section; s <= lastSection; s++) {
 		BFlow* blocks = FlowAt(s, flow);
 		if (blocks == NULL)
 			break;
-		int32 first = s == range.start.section ? range.start.block : 0;
-		int32 last = s == range.end.section ? range.end.block
+		int32 first = s == ordered.start.section ? ordered.start.block : 0;
+		int32 last = s == ordered.end.section ? ordered.end.block
 			: blocks->CountBlocks() - 1;
 		for (int32 b = first; b <= last; b++) {
 			document_location at = { s, b, 0, flow, 0, 0 };
 			BParagraph* paragraph = ParagraphAt(at);
-			if (b != first || s != range.start.section)
+			if (b != first || s != ordered.start.section)
 				*text << '\n';
 			if (paragraph == NULL) {
 				BBlock* block = blocks->BlockAt(b);
@@ -634,11 +643,11 @@ BDocument::GetText(const document_extent& range, BString* text) const
 				continue;
 			}
 			int32 length = paragraph->Length();
-			int32 from = (s == range.start.section && b == first)
-				? std::max<int32>(0, std::min(range.start.offset, length))
+			int32 from = (s == ordered.start.section && b == first)
+				? std::max<int32>(0, std::min(ordered.start.offset, length))
 				: 0;
-			int32 to = (s == range.end.section && b == last)
-				? std::max<int32>(0, std::min(range.end.offset, length))
+			int32 to = (s == ordered.end.section && b == last)
+				? std::max<int32>(0, std::min(ordered.end.offset, length))
 				: length;
 			if (to > from)
 				text->Append(paragraph->Text() + from, to - from);
@@ -841,7 +850,7 @@ BDocument::Unflatten(BPositionIO* stream)
 	uint32 headerSize = B_BENDIAN_TO_HOST_INT32(header.header_size);
 	uint32 dataSize = B_BENDIAN_TO_HOST_INT32(header.data_size);
 	if (headerSize < sizeof(header) || headerSize > 4096
-		|| dataSize == 0 || dataSize > 512 * 1024 * 1024)
+		|| dataSize == 0 || dataSize > kMaxDocumentBytes)
 		return B_BAD_DATA;
 	// A newer header is longer; the rest of it is skipped.
 	if (headerSize > sizeof(header))
@@ -853,7 +862,10 @@ BDocument::Unflatten(BPositionIO* stream)
 	status_t status = B_BAD_DATA;
 	if (read == (ssize_t)dataSize) {
 		BMessage archive;
-		status = archive.Unflatten(data);
+		// The flattened message must not read past the bytes just read.
+		// Unflatten(const char*) trusts the size written inside the message.
+		BMemoryIO memory(data, dataSize);
+		status = archive.Unflatten(&memory);
 		if (status == B_OK)
 			status = SetTo(&archive);
 	}

@@ -198,6 +198,13 @@ public:
 									const char* name,
 									const character_attributes& attributes);
 
+	// A table, image, shape or chart at `position.block` of the flow
+	// (not in a cell, and not in a note). The index may be CountBlocks(),
+	// which puts it at the end. The selection after is that block.
+	static	BDocumentEdit*		InsertObject(const BDocument* document,
+									const document_location& position,
+									const BBlock* block);
+
 private:
 			struct Data;
 
@@ -206,6 +213,18 @@ private:
 	static	BDocumentEdit*		_SharedEdit(const BDocument* document,
 									const BDocument* changed,
 									const document_extent& selection);
+	// The body selection runs across section breaks: one undo step.
+	static	BDocumentEdit*		_ReplaceAcrossSections(
+									const BDocument* document,
+									const document_extent& range,
+									const BDocument* fragment,
+									document_edit_kind kind);
+	template<typename Make>
+	static	BDocumentEdit*		_JoinBodySections(
+									const BDocument* document,
+									const document_extent& span,
+									const document_extent& original,
+									Make make);
 
 								BDocumentEdit();
 								BDocumentEdit(const BDocumentEdit&);

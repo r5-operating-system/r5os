@@ -476,14 +476,267 @@ BDocumentEdit::~BDocumentEdit()
 }
 
 
+//! The body selection runs from one section into a later one, in paragraphs.
+static bool
+body_across_sections(const BDocument* document, const document_extent& range)
+{
+	if (document == NULL || range.start.flow != B_BODY_FLOW
+		|| range.end.flow != B_BODY_FLOW || range.start.cell != 0
+		|| range.end.cell != 0 || range.start.section == range.end.section)
+		return false;
+	if (range.start.section < 0
+		|| range.end.section >= document->CountSections())
+		return false;
+	BParagraph* first = document->ParagraphAt(range.start);
+	BParagraph* last = document->ParagraphAt(range.end);
+	return first != NULL && last != NULL && range.start.offset >= 0
+		&& range.start.offset <= first->Length() && range.end.offset >= 0
+		&& range.end.offset <= last->Length();
+}
+
+
+//! One edit per body section, joined into one undo step. `make` is called
+//! with a range that stays inside one section.
+template<typename Make>
+BDocumentEdit*
+BDocumentEdit::_JoinBodySections(const BDocument* document,
+	const document_extent& span, const document_extent& original, Make make)
+{
+	BDocumentEdit* joined = NULL;
+	for (int32 s = span.start.section; s <= span.end.section; s++) {
+		BFlow* flow = document->FlowAt(s, B_BODY_FLOW);
+		if (flow == NULL) {
+			delete joined;
+			return NULL;
+		}
+		int32 first = -1;
+		int32 last = -1;
+		for (int32 b = 0; b < flow->CountBlocks(); b++) {
+			if (flow->BlockAt(b)->Kind() != B_PARAGRAPH_BLOCK)
+				continue;
+			if (first < 0)
+				first = b;
+			last = b;
+		}
+		if (first < 0)
+			continue;
+		document_extent part = {};
+		part.start.section = part.end.section = s;
+		part.start.flow = part.end.flow = B_BODY_FLOW;
+		part.start.block = s == span.start.section ? span.start.block : first;
+		part.start.offset = s == span.start.section ? span.start.offset : 0;
+		part.end.block = s == span.end.section ? span.end.block : last;
+		if (s == span.end.section)
+			part.end.offset = span.end.offset;
+		else {
+			part.end.offset = static_cast<BParagraph*>(
+				flow->BlockAt(last))->Length();
+		}
+		if (document->ParagraphAt(part.start) == NULL) {
+			int32 b = part.start.block;
+			while (b <= last
+				&& flow->BlockAt(b)->Kind() != B_PARAGRAPH_BLOCK)
+				b++;
+			if (b > last)
+				continue;
+			part.start.block = b;
+			part.start.offset = 0;
+		}
+		if (document->ParagraphAt(part.end) == NULL) {
+			int32 b = part.end.block;
+			while (b >= part.start.block
+				&& flow->BlockAt(b)->Kind() != B_PARAGRAPH_BLOCK)
+				b--;
+			if (b < part.start.block)
+				continue;
+			part.end.block = b;
+			part.end.offset = static_cast<BParagraph*>(
+				flow->BlockAt(b))->Length();
+		}
+		if (!valid_range(document, part))
+			continue;
+		BDocumentEdit* one = make(part);
+		if (one == NULL) {
+			delete joined;
+			return NULL;
+		}
+		joined = joined == NULL ? one : BDocumentEdit::Join(joined, one);
+		if (joined == NULL)
+			return NULL;
+	}
+	if (joined != NULL && joined->fData != NULL) {
+		joined->fData->selectionBefore = original;
+		joined->fData->selectionAfter = original;
+	}
+	return joined;
+}
+
+
+//! One undo step: the sections from the start through the end become the
+//! first of them, with the text of the range replaced by `fragment`.
+/*static*/ BDocumentEdit*
+BDocumentEdit::_ReplaceAcrossSections(const BDocument* document,
+	const document_extent& range, const BDocument* fragment,
+	document_edit_kind kind)
+{
+	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	if (edit == NULL || edit->fData == NULL) {
+		delete edit;
+		return NULL;
+	}
+	Data* data = edit->fData;
+	data->kind = kind;
+	data->sections = true;
+	data->section = range.start.section;
+	data->selectionBefore = range;
+
+	BSection* joined = NULL;
+	for (int32 s = range.start.section; s <= range.end.section; s++) {
+		BSection* copy = new(std::nothrow) BSection(
+			*document->SectionAt(s));
+		if (copy == NULL) {
+			delete joined;
+			delete edit;
+			return NULL;
+		}
+		data->sectionsBefore.push_back(copy);
+		if (s == range.start.section)
+			joined = new(std::nothrow) BSection(*copy);
+	}
+	if (joined == NULL) {
+		delete edit;
+		return NULL;
+	}
+
+	BFlow* body = joined->Flow(B_BODY_FLOW);
+	for (int32 i = body->CountBlocks() - 1; i > range.start.block; i--)
+		delete body->RemoveBlock(i);
+	BParagraph* head = static_cast<BParagraph*>(
+		body->BlockAt(range.start.block));
+	if (head == NULL || head->Kind() != B_PARAGRAPH_BLOCK) {
+		delete joined;
+		delete edit;
+		return NULL;
+	}
+	head->DeleteText(range.start.offset, head->Length() - range.start.offset);
+
+	BFlow* endBody = document->SectionAt(range.end.section)->Flow(B_BODY_FLOW);
+	BParagraph* tail = static_cast<BParagraph*>(
+		endBody->BlockAt(range.end.block)->Clone());
+	if (tail == NULL) {
+		delete joined;
+		delete edit;
+		return NULL;
+	}
+	tail->DeleteText(0, range.end.offset);
+
+	std::vector<BBlock*> pieces;
+	PasteMap references(document, fragment);
+	for (int32 fs = 0; fragment != NULL && fs < fragment->CountSections();
+			fs++) {
+		BSection* from = fragment->SectionAt(fs);
+		for (int32 fb = 0; fb < from->CountBlocks(); fb++) {
+			BBlock* block = from->BlockAt(fb);
+			if (block->Kind() != B_PARAGRAPH_BLOCK && !is_object_block(block))
+				continue;
+			BBlock* copy = block->Clone();
+			if (copy == NULL)
+				continue;
+			if (fragment != document && copy->Kind() == B_PARAGRAPH_BLOCK) {
+				map_paragraph(document, fragment,
+					static_cast<BParagraph*>(copy));
+				map_references(references, static_cast<BParagraph*>(copy));
+			}
+			pieces.push_back(copy);
+		}
+	}
+
+	BParagraph* open = head;
+	for (size_t i = 0; i < pieces.size(); i++) {
+		BBlock* piece = pieces[i];
+		pieces[i] = NULL;
+		if (piece->Kind() != B_PARAGRAPH_BLOCK) {
+			body->AddBlock(piece);
+			open = NULL;
+			continue;
+		}
+		BParagraph* paragraph = static_cast<BParagraph*>(piece);
+		if (open == head && i == 0) {
+			head->Append(*paragraph);
+			delete paragraph;
+			continue;
+		}
+		body->AddBlock(paragraph);
+		open = paragraph;
+	}
+	int32 caretOffset = 0;
+	int32 caretBlock = range.start.block;
+	if (open != NULL) {
+		caretOffset = open->Length();
+		for (int32 b = 0; b < body->CountBlocks(); b++) {
+			if (body->BlockAt(b) == open)
+				caretBlock = b;
+		}
+		open->Append(*tail);
+		delete tail;
+	} else {
+		caretBlock = body->CountBlocks();
+		if (body->AddBlock(tail) != B_OK) {
+			delete tail;
+			delete joined;
+			delete edit;
+			return NULL;
+		}
+	}
+	for (int32 b = range.end.block + 1; b < endBody->CountBlocks(); b++) {
+		BBlock* copy = endBody->BlockAt(b)->Clone();
+		if (copy == NULL || body->AddBlock(copy) != B_OK) {
+			delete copy;
+			delete joined;
+			delete edit;
+			return NULL;
+		}
+	}
+	if (body->CountBlocks() == 0) {
+		BParagraph* empty = new(std::nothrow) BParagraph(
+			document->DefaultAttributes());
+		if (empty == NULL || body->AddBlock(empty) != B_OK) {
+			delete empty;
+			delete joined;
+			delete edit;
+			return NULL;
+		}
+		caretOffset = 0;
+	}
+
+	data->sectionsAfter.push_back(joined);
+	data->selectionAfter = caret(range.start.section, B_BODY_FLOW,
+		caretBlock, caretOffset);
+
+	if (references.changed != NULL) {
+		BDocumentEdit* shared = _SharedEdit(document, references.changed,
+			range);
+		if (shared == NULL) {
+			delete edit;
+			return NULL;
+		}
+		return Join(shared, edit);
+	}
+	return edit;
+}
+
+
 /*static*/ BDocumentEdit*
 BDocumentEdit::ReplaceRange(const BDocument* document,
 	const document_extent& _range, const BDocument* fragment,
 	document_edit_kind kind)
 {
 	document_extent range = ordered(_range);
-	if (!valid_range(document, range))
+	if (!valid_range(document, range)) {
+		if (body_across_sections(document, range))
+			return _ReplaceAcrossSections(document, range, fragment, kind);
 		return NULL;
+	}
 	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
@@ -598,7 +851,8 @@ BDocumentEdit::InsertText(const BDocument* document,
 	const character_attributes& attributes, document_edit_kind kind)
 {
 	document_extent range = ordered(_range);
-	if (text == NULL || !valid_range(document, range))
+	if (text == NULL || (!valid_range(document, range)
+			&& !body_across_sections(document, range)))
 		return NULL;
 	// The new paragraphs take the attributes of the one typed in: its
 	// style, its list and what was set by hand, but not a page break.
@@ -609,7 +863,12 @@ BDocumentEdit::InsertText(const BDocument* document,
 	BParagraph* endParagraph = document->ParagraphAt(range.end);
 	bool atEnd = endParagraph != NULL
 		&& range.end.offset >= endParagraph->Length();
-	page_setup setup = document->SectionAt(range.start.section)->PageSetup();
+	int32 sectionIndex = range.start.flow == B_NOTE_FLOW
+		? 0 : range.start.section;
+	BSection* pageSection = document->SectionAt(sectionIndex);
+	if (pageSection == NULL)
+		return NULL;
+	page_setup setup = pageSection->PageSetup();
 	BDocument fragment(setup, attributes);
 	if (fragment.InitCheck() != B_OK)
 		return NULL;
@@ -713,8 +972,16 @@ BDocumentEdit::SetCharacterAttributes(const BDocument* document,
 	const document_extent& range, const character_attributes& attributes,
 	uint32 mask)
 {
-	if (!valid_range(document, ordered(range)))
-		return NULL;
+	document_extent span = ordered(range);
+	if (!valid_range(document, span)) {
+		if (!body_across_sections(document, span))
+			return NULL;
+		return _JoinBodySections(document, span, range,
+			[&](const document_extent& part) {
+				return SetCharacterAttributes(document, part, attributes,
+					mask);
+			});
+	}
 	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
@@ -756,8 +1023,16 @@ BDocumentEdit::SetParagraphAttributes(const BDocument* document,
 	const document_extent& range, const paragraph_attributes& attributes,
 	uint32 mask)
 {
-	if (!valid_range(document, ordered(range)))
-		return NULL;
+	document_extent span = ordered(range);
+	if (!valid_range(document, span)) {
+		if (!body_across_sections(document, span))
+			return NULL;
+		return _JoinBodySections(document, span, range,
+			[&](const document_extent& part) {
+				return SetParagraphAttributes(document, part, attributes,
+					mask);
+			});
+	}
 	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
@@ -778,8 +1053,15 @@ BDocumentEdit::SetParagraphAttributes(const BDocument* document,
 BDocumentEdit::SetTabStops(const BDocument* document,
 	const document_extent& range, const tab_stop* stops, int32 count)
 {
-	if (!valid_range(document, ordered(range)))
-		return NULL;
+	document_extent span = ordered(range);
+	if (!valid_range(document, span)) {
+		if (!body_across_sections(document, span))
+			return NULL;
+		return _JoinBodySections(document, span, range,
+			[&](const document_extent& part) {
+				return SetTabStops(document, part, stops, count);
+			});
+	}
 	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
@@ -820,10 +1102,18 @@ BDocumentEdit::SetPageSetup(const BDocument* document, int32 index,
 BDocumentEdit::SetParagraphStyle(const BDocument* document,
 	const document_extent& range, int32 style)
 {
-	if (!valid_range(document, ordered(range))
-		|| (style != 0 && (document->FindStyle(style) == NULL
-			|| document->FindStyle(style)->Kind() != B_PARAGRAPH_STYLE_KIND)))
+	if (style != 0 && (document == NULL || document->FindStyle(style) == NULL
+		|| document->FindStyle(style)->Kind() != B_PARAGRAPH_STYLE_KIND))
 		return NULL;
+	document_extent span = ordered(range);
+	if (!valid_range(document, span)) {
+		if (!body_across_sections(document, span))
+			return NULL;
+		return _JoinBodySections(document, span, range,
+			[&](const document_extent& part) {
+				return SetParagraphStyle(document, part, style);
+			});
+	}
 	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
@@ -846,10 +1136,18 @@ BDocumentEdit::SetParagraphStyle(const BDocument* document,
 BDocumentEdit::SetCharacterStyle(const BDocument* document,
 	const document_extent& range, int32 style)
 {
-	if (!valid_range(document, ordered(range))
-		|| (style != 0 && (document->FindStyle(style) == NULL
-			|| document->FindStyle(style)->Kind() != B_CHARACTER_STYLE_KIND)))
+	if (style != 0 && (document == NULL || document->FindStyle(style) == NULL
+		|| document->FindStyle(style)->Kind() != B_CHARACTER_STYLE_KIND))
 		return NULL;
+	document_extent span = ordered(range);
+	if (!valid_range(document, span)) {
+		if (!body_across_sections(document, span))
+			return NULL;
+		return _JoinBodySections(document, span, range,
+			[&](const document_extent& part) {
+				return SetCharacterStyle(document, part, style);
+			});
+	}
 	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
@@ -955,8 +1253,38 @@ BDocumentEdit::RemoveStyle(const BDocument* document, int32 id,
 BDocumentEdit::StartList(const BDocument* document,
 	const document_extent& range, const list_format* levels, int32 count)
 {
-	if (!valid_range(document, ordered(range)))
-		return NULL;
+	document_extent span = ordered(range);
+	if (!valid_range(document, span)) {
+		if (!body_across_sections(document, span))
+			return NULL;
+		if (levels == NULL) {
+			return _JoinBodySections(document, span, range,
+				[&](const document_extent& part) {
+					return StartList(document, part, NULL, 0);
+				});
+		}
+		BDocument changed(*document);
+		int32 list = changed.AddList(levels, count);
+		if (list == 0)
+			return NULL;
+		BDocumentEdit* shared = _SharedEdit(document, &changed, range);
+		if (shared == NULL)
+			return NULL;
+		BDocumentEdit* text = _JoinBodySections(&changed, span, range,
+			[&](const document_extent& part) {
+				return SetList(&changed, part, list, 0);
+			});
+		if (text == NULL) {
+			delete shared;
+			return NULL;
+		}
+		BDocumentEdit* joined = Join(shared, text);
+		if (joined != NULL && joined->fData != NULL) {
+			joined->fData->selectionBefore = range;
+			joined->fData->selectionAfter = range;
+		}
+		return joined;
+	}
 	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
@@ -990,10 +1318,19 @@ BDocumentEdit::SetList(const BDocument* document,
 	const document_extent& range, int32 list, int32 level)
 {
 	list_format levels[B_LIST_LEVELS];
-	if (!valid_range(document, ordered(range)) || level < 0
-		|| level >= B_LIST_LEVELS
-		|| (list != 0 && document->GetList(list, levels) != B_OK))
+	if (level < 0 || level >= B_LIST_LEVELS
+		|| (list != 0 && (document == NULL
+			|| document->GetList(list, levels) != B_OK)))
 		return NULL;
+	document_extent span = ordered(range);
+	if (!valid_range(document, span)) {
+		if (!body_across_sections(document, span))
+			return NULL;
+		return _JoinBodySections(document, span, range,
+			[&](const document_extent& part) {
+				return SetList(document, part, list, level);
+			});
+	}
 	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
@@ -1018,7 +1355,12 @@ BDocumentEdit::InsertBlock(const BDocument* document,
 	if (block == NULL || range.start.cell != 0
 		|| !is_object_block(block) || !valid_range(document, range))
 		return NULL;
-	page_setup setup = document->SectionAt(range.start.section)->PageSetup();
+	int32 sectionIndex = range.start.flow == B_NOTE_FLOW
+		? 0 : range.start.section;
+	BSection* pageSection = document->SectionAt(sectionIndex);
+	if (pageSection == NULL)
+		return NULL;
+	page_setup setup = pageSection->PageSetup();
 	BDocument fragment(setup, document->DefaultAttributes());
 	if (fragment.InitCheck() != B_OK)
 		return NULL;
@@ -1045,6 +1387,38 @@ BDocumentEdit::InsertBlock(const BDocument* document,
 		data->selectionAfter.start.block--;
 		data->selectionAfter.end.block--;
 	}
+	return edit;
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::InsertObject(const BDocument* document,
+	const document_location& position, const BBlock* block)
+{
+	if (document == NULL || block == NULL || position.cell != 0
+		|| position.flow == B_NOTE_FLOW || !is_object_block(block))
+		return NULL;
+	BFlow* flow = document->FlowAt(position.section, position.flow);
+	if (flow == NULL || position.block < 0
+		|| position.block > flow->CountBlocks())
+		return NULL;
+	BBlock* copy = block->Clone();
+	if (copy == NULL)
+		return NULL;
+	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	if (edit == NULL || edit->fData == NULL) {
+		delete copy;
+		delete edit;
+		return NULL;
+	}
+	Data* data = edit->fData;
+	data->kind = B_EDIT_BLOCKS;
+	set_place(data, position);
+	data->first = position.block;
+	data->selectionBefore.start = data->selectionBefore.end = position;
+	data->selectionBefore.start.offset = data->selectionBefore.end.offset = 0;
+	data->selectionAfter = data->selectionBefore;
+	data->after.push_back(copy);
 	return edit;
 }
 

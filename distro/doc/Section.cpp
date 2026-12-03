@@ -9,6 +9,7 @@
 #include <Message.h>
 
 #include <document/Block.h>
+#include <document/DocumentLimits.h>
 #include <document/Flow.h>
 
 #include <algorithm>
@@ -176,10 +177,14 @@ BSection::SetTo(const BMessage* archive)
 		s.width = page.GetFloat("width", s.width);
 		s.height = page.GetFloat("height", s.height);
 		s.orientation = page.GetInt32("orientation", s.orientation);
-		s.top_margin = page.GetFloat("top", s.top_margin);
-		s.left_margin = page.GetFloat("left", s.left_margin);
-		s.bottom_margin = page.GetFloat("bottom", s.bottom_margin);
-		s.right_margin = page.GetFloat("right", s.right_margin);
+		s.top_margin = finite_or(page.GetFloat("top", s.top_margin),
+			0, 14400, s.top_margin);
+		s.left_margin = finite_or(page.GetFloat("left", s.left_margin),
+			0, 14400, s.left_margin);
+		s.bottom_margin = finite_or(page.GetFloat("bottom", s.bottom_margin),
+			0, 14400, s.bottom_margin);
+		s.right_margin = finite_or(page.GetFloat("right", s.right_margin),
+			0, 14400, s.right_margin);
 		s.first_page_number = page.GetInt32("first number", 0);
 		if (s.first_page_number < 0 || s.first_page_number > 100000)
 			s.first_page_number = 0;
@@ -187,10 +192,10 @@ BSection::SetTo(const BMessage* archive)
 			& (B_PAGE_HEADER | B_PAGE_FOOTER);
 		s.columns = std::max<int32>(1, std::min<int32>(4,
 			page.GetInt32("columns", 1)));
-		s.column_spacing = std::max(0.0f, std::min(144.0f,
-			page.GetFloat("column spacing", s.column_spacing)));
+		s.column_spacing = finite_or(page.GetFloat("column spacing",
+			s.column_spacing), 0, 144, s.column_spacing);
 	}
-	if (s.width < 72 || s.height < 72 || s.width > 14400 || s.height > 14400)
+	if (!finite_in(s.width, 72, 14400) || !finite_in(s.height, 72, 14400))
 		default_page_setup(&s, false);
 	fData->setup = s;
 

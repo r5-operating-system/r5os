@@ -13,6 +13,7 @@
 #include <TranslatorFormats.h>
 #include <TypeConstants.h>
 
+#include <document/DocumentLimits.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
 
@@ -132,7 +133,9 @@ read_styled_text(BPositionIO& source, BDocument& document)
 		return B_NO_TRANSLATOR;
 
 	int32 length = textHeader.header.data_size;
-	char* text = (char*)malloc(length + 1);
+	if (length < 0 || (uint32)length > kMaxStyledTextBytes)
+		return B_NO_TRANSLATOR;
+	char* text = (char*)malloc((size_t)length + 1);
 	if (text == NULL)
 		return B_NO_MEMORY;
 	if (source.Read(text, length) != length) {

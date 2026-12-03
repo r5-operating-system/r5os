@@ -6,6 +6,8 @@
 
 #include "PageView.h"
 
+#include <Alert.h>
+#include <Catalog.h>
 #include <Clipboard.h>
 #include <DataIO.h>
 #include <MessageRunner.h>
@@ -28,6 +30,10 @@
 #include <algorithm>
 
 #include "QuillDefs.h"
+
+
+#undef B_TRANSLATION_CONTEXT
+#define B_TRANSLATION_CONTEXT "PageView"
 
 
 namespace Quill {
@@ -457,16 +463,16 @@ void
 PageView::_SetCaret(const document_location& caret, bool extend,
 	bool keepGoal)
 {
-	// A selection stays in one flow: the body, or one header or footer.
+	// A selection stays in one flow: the body, or one header or footer,
+	// and in one note.
 	if (extend && (caret.flow != fAnchor.flow
+			|| caret.note != fAnchor.note
 			|| (caret.flow != BDocumentKit::B_BODY_FLOW
 				&& caret.section != fAnchor.section)))
 		return;
-	// Out of a table cell or into one, or into another table: no.
-	if (extend && caret.cell != fAnchor.cell
-		&& (caret.cell == 0 || fAnchor.cell == 0
-			|| caret.section != fAnchor.section
-			|| caret.block != fAnchor.block))
+	// Out of a table cell or into one, or into another cell: no.
+	if (extend && (caret.cell != fAnchor.cell
+			|| (caret.cell != 0 && caret.block != fAnchor.block)))
 		return;
 	_InvalidateSelection();
 	_InvalidateCaret();
@@ -611,7 +617,21 @@ PageView::OpenLink(const char* url)
 		ScrollToCaret();
 		return;
 	}
-	BUrl(url, false).OpenWithPreferredApplication(false);
+	BUrl link(url, false);
+	BString scheme(link.Protocol());
+	scheme.ToLower();
+	if (scheme == "http" || scheme == "https" || scheme == "mailto") {
+		link.OpenWithPreferredApplication(false);
+		return;
+	}
+	BString ask(B_TRANSLATE("This link opens:\n\n"));
+	ask << url << "\n\n" << B_TRANSLATE("Open it?");
+	BAlert* alert = new BAlert(B_TRANSLATE("Link"), ask.String(),
+		B_TRANSLATE("Cancel"), B_TRANSLATE("Open"), NULL,
+		B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+	alert->SetShortcut(0, B_ESCAPE);
+	if (alert->Go() == 1)
+		link.OpenWithPreferredApplication(false);
 }
 
 
@@ -871,6 +891,30 @@ PageView::_DeleteImage()
 	before.start = before.end = fCaret;
 	document_extent after;
 	after.start = after.end = fImage;
+	after.start.cell = after.end.cell = 0;
+	after.start.offset = after.end.offset = 0;
+	BDocumentKit::BFlow* flow = fDocument->FlowAt(fImage.section, fImage.flow);
+	int32 landed = -1;
+	if (flow != NULL) {
+		for (int32 b = fImage.block + 1; b < flow->CountBlocks(); b++) {
+			if (flow->BlockAt(b)->Kind() == BDocumentKit::B_PARAGRAPH_BLOCK) {
+				landed = b - 1;
+				break;
+			}
+		}
+		if (landed < 0) {
+			for (int32 b = fImage.block - 1; b >= 0; b--) {
+				if (flow->BlockAt(b)->Kind()
+						== BDocumentKit::B_PARAGRAPH_BLOCK) {
+					landed = b;
+					break;
+				}
+			}
+		}
+	}
+	if (landed < 0)
+		landed = 0;
+	after.start.block = after.end.block = landed;
 	Do(BDocumentEdit::ReplaceBlock(fDocument, fImage, NULL, before, after));
 	return true;
 }
@@ -1117,7 +1161,16 @@ PageView::KeyDown(const char* bytes, int32 numBytes)
 		}
 		case B_TAB:
 		{
-			if (fCaret.cell != 0 && !command) {
+			bool inTable = false;
+			if (fCaret.cell != 0) {
+				BDocumentKit::BFlow* host = fDocument->FlowAt(fCaret.section,
+					fCaret.flow);
+				BDocumentKit::BBlock* block = host != NULL
+					? host->BlockAt(fCaret.block) : NULL;
+				inTable = block != NULL
+					&& block->Kind() == BDocumentKit::B_TABLE_BLOCK;
+			}
+			if (inTable && !command) {
 				// In a table: the next cell, Shift+Tab the one before; Tab
 				// in the last cell adds a row.
 				document_location next = fLayout.NextCell(fCaret, shift);
@@ -1287,7 +1340,13 @@ PageView::MouseMoved(BPoint where, uint32 transit,
 		_SetCaret(position, true);
 	else {
 		// Whole words or paragraphs.
-		if (position.flow != fClickRange.start.flow)
+		if (position.flow != fClickRange.start.flow
+			|| position.note != fClickRange.start.note
+			|| position.cell != fClickRange.start.cell
+			|| (position.cell != 0
+				&& position.block != fClickRange.start.block)
+			|| (position.flow != BDocumentKit::B_BODY_FLOW
+				&& position.section != fClickRange.start.section))
 			return;
 		document_extent range = fClickMode == 2
 			? fLayout.WordAt(position) : fLayout.ParagraphAt(position);
