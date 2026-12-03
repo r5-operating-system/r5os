@@ -23,7 +23,11 @@
 #include "ntfs.h"
 
 extern "C" {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include "libntfs/attrib.h"
+// SPDX-SnippetEnd
 #include "libntfs/bootsect.h"
 #include "libntfs/dir.h"
 #include "utils/utils.h"
@@ -664,9 +668,17 @@ fs_lookup(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		node->parent_inode = directory->inode;
 	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Cached only after the lookup succeeded, so a miss is not remembered.
+	// On failure the reference from get_vnode() is given back.
 	result = entry_cache_add(_volume->id, directory->inode, name, *_vnodeID);
-	if (result != B_OK)
+	if (result != B_OK) {
+		put_vnode(_volume, *_vnodeID);
 		return result;
+	}
+	// SPDX-SnippetEnd
 
 	TRACE("fs_lookup: ID %" B_PRIdINO "\n", *_vnodeID);
 	return B_OK;
