@@ -33,6 +33,8 @@ local sources =
 	Block.cpp
 	Paragraph.cpp
 	Flow.cpp
+	Table.cpp
+	ImageBlock.cpp
 	Section.cpp
 	Style.cpp
 	Document.cpp

@@ -18,9 +18,11 @@
 #include <String.h>
 
 #include <document/Flow.h>
+#include <document/ImageBlock.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
 #include <document/Style.h>
+#include <document/Table.h>
 
 #include <algorithm>
 #include <map>
@@ -28,6 +30,7 @@
 #include <new>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <string>
 #include <vector>
 
@@ -245,6 +248,10 @@ private:
 									ParagraphProperties* paragraph,
 									int32 depth = 0);
 			void				_Body(pugi::xml_node node);
+			void				_AddBlock(BBlock* block);
+			void				_Table(pugi::xml_node node);
+			void				_CellFlow(pugi::xml_node node, BFlow* cell);
+			void				_Image(pugi::xml_node frame);
 			void				_Paragraph(pugi::xml_node node);
 			void				_Inline(pugi::xml_node node,
 									const TextProperties& text);
@@ -272,6 +279,14 @@ private:
 			bool				fTooDeep;
 			bool				fListHeader;
 			pugi::xml_node		fMaster;
+			mz_zip_archive*		fZip;
+			std::map<std::string, pugi::xml_node> fStyleNodes;
+				// every style:style by name, for tables and pictures
+			std::vector<BImageBlock*> fPendingImages;
+				// the pictures of the paragraph being read
+			BImageBlock*		fLastImage;
+				// the block before the paragraph being read, for its
+				// caption
 			std::map<std::string, std::string> fFonts;
 			StyleMap			fStyles;
 				// named styles (styles.xml) and automatic styles of both
@@ -294,7 +309,9 @@ Reader::Reader(BDocument& document)
 	fListLevel(-1),
 	fDepth(0),
 	fTooDeep(false),
-	fListHeader(false)
+	fListHeader(false),
+	fZip(NULL),
+	fLastImage(NULL)
 {
 	fBaseText.attributes = document.DefaultAttributes();
 	fBaseText.mask = B_CHARACTER_ALL;
@@ -464,6 +481,7 @@ Reader::_ReadStyles(pugi::xml_node container, StyleMap& styles, bool named)
 	for (pugi::xml_node node = container.first_child(); node;
 			node = node.next_sibling()) {
 		if (strcmp(node.name(), "style:style") == 0) {
+			fStyleNodes[node.attribute("style:name").value()] = node;
 			Style style;
 			_ReadStyle(node, style);
 			style.named = named;
@@ -792,10 +810,11 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 			fLastWasSpace = false;
 		} else if (strcmp(name, "text:note") == 0
 			|| strcmp(name, "office:annotation") == 0
-			|| strcmp(name, "text:bookmark-ref") == 0
-			|| strcmp(name, "draw:frame") == 0) {
-			// Notes, comments and frames come in later rounds.
-		} else
+			|| strcmp(name, "text:bookmark-ref") == 0) {
+			// Notes and comments come in a later round.
+		} else if (strcmp(name, "draw:frame") == 0)
+			_Image(child);
+		else
 			_Inline(child, text);
 				// links, fields, bookmarks: their text
 	}
@@ -851,6 +870,8 @@ Reader::_Paragraph(pugi::xml_node node)
 		| B_PARAGRAPH_STYLE | B_PARAGRAPH_DIRECT | B_PARAGRAPH_LIST
 		| B_PARAGRAPH_FLAGS);
 
+	BImageBlock* before = fLastImage;
+	fLastImage = NULL;
 	fLastWasSpace = true;
 	_Inline(node, text);
 	// The empty paragraph keeps the look its first character would have.
@@ -858,6 +879,491 @@ Reader::_Paragraph(pugi::xml_node node)
 		fParagraph->SetCharacterAttributes(0, 0, text.attributes,
 			B_CHARACTER_ALL | B_CHARACTER_STYLE | B_CHARACTER_DIRECT);
 	}
+
+	// A paragraph in the Caption style right after a picture is its
+	// caption.
+	const BStyle* style = fDocument.FindStyle(paragraph.attributes.style);
+	if (before != NULL && fPendingImages.empty() && style != NULL
+		&& strcmp(style->Name(), "Caption") == 0 && fFlow->CountBlocks() > 1
+		&& fFlow->BlockAt(fFlow->CountBlocks() - 1) == fParagraph
+		&& fFlow->BlockAt(fFlow->CountBlocks() - 2) == before
+		&& before->Caption()[0] == '\0') {
+		before->SetCaption(fParagraph->Text());
+		delete fFlow->RemoveBlock(fFlow->CountBlocks() - 1);
+		fParagraph = NULL;
+		return;
+	}
+
+	// Pictures in the paragraph follow it; a paragraph that held only
+	// pictures goes.
+	if (!fPendingImages.empty()) {
+		int32 alignment = paragraph.attributes.alignment;
+		if (fParagraph->Length() == 0 && fFlow->CountBlocks() > 0
+			&& fFlow->BlockAt(fFlow->CountBlocks() - 1) == fParagraph) {
+			delete fFlow->RemoveBlock(fFlow->CountBlocks() - 1);
+		}
+		fParagraph = NULL;
+		for (size_t i = 0; i < fPendingImages.size(); i++) {
+			BImageBlock* image = fPendingImages[i];
+			if (image->Format().wrap == B_IMAGE_WRAP_INLINE) {
+				image_format format = image->Format();
+				format.alignment = alignment;
+				image->SetFormat(format);
+			}
+			if (fFlow->AddBlock(image) != B_OK)
+				delete image;
+			else
+				fLastImage = image;
+		}
+		fPendingImages.clear();
+	}
+}
+
+
+void
+Reader::_AddBlock(BBlock* block)
+{
+	// The empty paragraph a new body starts with goes when a table or a
+	// picture comes first.
+	if (fFirstParagraph) {
+		fFirstParagraph = false;
+		if (fFlow->CountBlocks() == 1 && fFlow->BlockAt(0) == fParagraph
+			&& fParagraph->Length() == 0)
+			delete fFlow->RemoveBlock(0);
+	}
+	fParagraph = NULL;
+	fLastImage = NULL;
+	if (fFlow->AddBlock(block) != B_OK) {
+		delete block;
+		throw (status_t)B_NO_MEMORY;
+	}
+}
+
+
+static const char*
+mime_from_name(const char* path)
+{
+	const char* dot = strrchr(path, '.');
+	if (dot == NULL)
+		return "";
+	static const struct { const char* extension; const char* type; } kTypes[]
+		= {
+		{ ".png", "image/png" },
+		{ ".jpg", "image/jpeg" },
+		{ ".jpeg", "image/jpeg" },
+		{ ".gif", "image/gif" },
+		{ ".bmp", "image/bmp" },
+		{ ".svg", "image/svg+xml" },
+		{ ".webp", "image/webp" },
+		{ ".tif", "image/tiff" },
+		{ ".tiff", "image/tiff" }
+	};
+	for (size_t i = 0; i < sizeof(kTypes) / sizeof(kTypes[0]); i++) {
+		if (strcasecmp(dot, kTypes[i].extension) == 0)
+			return kTypes[i].type;
+	}
+	return "";
+}
+
+
+void
+Reader::_Image(pugi::xml_node frame)
+{
+	pugi::xml_node picture = frame.child("draw:image");
+	const char* path = picture.attribute("xlink:href").value();
+	if (!picture || path[0] == '\0' || fZip == NULL)
+		return;
+	if (strncmp(path, "./", 2) == 0)
+		path += 2;
+	// A picture that is only linked, not in the package, is left out.
+	size_t size = 0;
+	void* data = mz_zip_reader_extract_file_to_heap(fZip, path, &size, 0);
+	if (data == NULL)
+		return;
+	BImageBlock* image = new(std::nothrow) BImageBlock;
+	const char* mimeType = picture.attribute("draw:mime-type").value();
+	if (mimeType[0] == '\0')
+		mimeType = mime_from_name(path);
+	if (image == NULL || image->SetData(data, size, mimeType) != B_OK) {
+		mz_free(data);
+		delete image;
+		return;
+	}
+	mz_free(data);
+
+	image_format format = image->Format();
+	format.width = parse_length(frame.attribute("svg:width").value(), 144);
+	format.height = parse_length(frame.attribute("svg:height").value(), 108);
+	format.wrap = B_IMAGE_WRAP_INLINE;
+	if (strcmp(frame.attribute("text:anchor-type").value(), "as-char") != 0) {
+		format.wrap = B_IMAGE_WRAP_TOP_BOTTOM;
+		std::map<std::string, pugi::xml_node>::iterator found
+			= fStyleNodes.find(frame.attribute("draw:style-name").value());
+		if (found != fStyleNodes.end()) {
+			pugi::xml_node properties
+				= found->second.child("style:graphic-properties");
+			const char* wrap = properties.attribute("style:wrap").value();
+			const char* position
+				= properties.attribute("style:horizontal-pos").value();
+			if (strcmp(wrap, "right") == 0)
+				format.wrap = B_IMAGE_WRAP_SQUARE_LEFT;
+			else if (strcmp(wrap, "left") == 0)
+				format.wrap = B_IMAGE_WRAP_SQUARE_RIGHT;
+			else if (strcmp(wrap, "parallel") == 0
+				|| strcmp(wrap, "dynamic") == 0
+				|| strcmp(wrap, "biggest") == 0) {
+				format.wrap = strcmp(position, "right") == 0
+					? B_IMAGE_WRAP_SQUARE_RIGHT : B_IMAGE_WRAP_SQUARE_LEFT;
+			}
+		}
+	}
+	image->SetFormat(format);
+	const char* alt = frame.child("svg:desc").child_value();
+	if (alt[0] == '\0')
+		alt = frame.child("svg:title").child_value();
+	image->SetAltText(alt);
+	fPendingImages.push_back(image);
+}
+
+
+//! The blocks of a table cell, read into `cell`.
+void
+Reader::_CellFlow(pugi::xml_node node, BFlow* cell)
+{
+	BFlow* flow = fFlow;
+	BParagraph* paragraph = fParagraph;
+	bool first = fFirstParagraph;
+	int32 list = fList;
+	int32 level = fListLevel;
+	bool header = fListHeader;
+	BImageBlock* lastImage = fLastImage;
+
+	fFlow = cell;
+	cell->MakeEmpty();
+	fFirstParagraph = false;
+	fParagraph = NULL;
+	fList = 0;
+	fListLevel = -1;
+	fListHeader = false;
+	fLastImage = NULL;
+	_Body(node);
+	bool hasParagraph = false;
+	for (int32 b = 0; b < cell->CountBlocks(); b++)
+		hasParagraph = hasParagraph
+			|| cell->BlockAt(b)->Kind() == B_PARAGRAPH_BLOCK;
+	if (!hasParagraph) {
+		BParagraph* empty = new(std::nothrow) BParagraph(
+			fBaseText.attributes);
+		if (empty == NULL || cell->AddBlock(empty) != B_OK) {
+			delete empty;
+			throw (status_t)B_NO_MEMORY;
+		}
+	}
+
+	fFlow = flow;
+	fParagraph = paragraph;
+	fFirstParagraph = first;
+	fList = list;
+	fListLevel = level;
+	fListHeader = header;
+	fLastImage = lastImage;
+}
+
+
+namespace {
+
+struct CellNode {
+	pugi::xml_node	node;
+	bool			covered;
+};
+
+struct BorderInfo {
+	bool			top;
+	bool			bottom;
+	bool			left;
+	bool			right;
+	std::string		spec;
+};
+
+}
+
+
+static bool
+border_side(pugi::xml_node properties, const char* side, std::string* spec)
+{
+	const char* value = properties.attribute(side).value();
+	if (value[0] == '\0')
+		value = properties.attribute("fo:border").value();
+	if (value[0] == '\0' || strcmp(value, "none") == 0
+		|| strncmp(value, "0pt", 3) == 0 || strncmp(value, "0cm", 3) == 0
+		|| strncmp(value, "0in", 3) == 0)
+		return false;
+	if (spec->empty())
+		*spec = value;
+	return true;
+}
+
+
+void
+Reader::_Table(pugi::xml_node node)
+{
+	static const int32 kMaxColumns = 64;
+	static const int32 kMaxRows = 10000;
+	std::vector<float> widths;
+	std::vector<std::vector<CellNode> > rows;
+	int32 headerRows = 0;
+
+	struct Collect {
+		Reader*								reader;
+		std::vector<float>*					widths;
+		std::vector<std::vector<CellNode> >* rows;
+
+		void Columns(pugi::xml_node container)
+		{
+			for (pugi::xml_node child = container.first_child(); child;
+					child = child.next_sibling()) {
+				const char* name = child.name();
+				if (strcmp(name, "table:table-columns") == 0
+					|| strcmp(name, "table:table-header-columns") == 0
+					|| strcmp(name, "table:table-column-group") == 0) {
+					Columns(child);
+					continue;
+				}
+				if (strcmp(name, "table:table-column") != 0)
+					continue;
+				float width = 0;
+				std::map<std::string, pugi::xml_node>::iterator found
+					= reader->fStyleNodes.find(
+						child.attribute("table:style-name").value());
+				if (found != reader->fStyleNodes.end()) {
+					width = parse_length(found->second
+						.child("style:table-column-properties")
+						.attribute("style:column-width").value(), 0);
+				}
+				int32 repeat = child.attribute(
+					"table:number-columns-repeated").as_int(1);
+				for (int32 i = 0; i < std::max<int32>(1, repeat)
+						&& (int32)widths->size() < kMaxColumns; i++)
+					widths->push_back(width);
+			}
+		}
+
+		void Row(pugi::xml_node row)
+		{
+			std::vector<CellNode> cells;
+			for (pugi::xml_node child = row.first_child(); child;
+					child = child.next_sibling()) {
+				bool covered = strcmp(child.name(),
+					"table:covered-table-cell") == 0;
+				if (!covered && strcmp(child.name(), "table:table-cell") != 0)
+					continue;
+				int32 repeat = child.attribute(
+					"table:number-columns-repeated").as_int(1);
+				for (int32 i = 0; i < std::max<int32>(1, repeat)
+						&& (int32)cells.size() < kMaxColumns; i++) {
+					CellNode cell;
+					cell.node = child;
+					cell.covered = covered;
+					cells.push_back(cell);
+				}
+			}
+			int32 repeat = row.attribute("table:number-rows-repeated")
+				.as_int(1);
+			for (int32 i = 0; i < std::max<int32>(1, repeat)
+					&& (int32)rows->size() < kMaxRows; i++)
+				rows->push_back(cells);
+		}
+
+		void Rows(pugi::xml_node container)
+		{
+			for (pugi::xml_node child = container.first_child(); child;
+					child = child.next_sibling()) {
+				const char* name = child.name();
+				if (strcmp(name, "table:table-row") == 0)
+					Row(child);
+				else if (strcmp(name, "table:table-rows") == 0
+					|| strcmp(name, "table:table-row-group") == 0)
+					Rows(child);
+			}
+		}
+	};
+	Collect collect = { this, &widths, &rows };
+	collect.Columns(node);
+	for (pugi::xml_node child = node.first_child(); child;
+			child = child.next_sibling()) {
+		const char* name = child.name();
+		if (strcmp(name, "table:table-header-rows") == 0) {
+			size_t before = rows.size();
+			collect.Rows(child);
+			headerRows += (int32)(rows.size() - before);
+		} else if (strcmp(name, "table:table-row") == 0)
+			collect.Row(child);
+		else if (strcmp(name, "table:table-rows") == 0
+			|| strcmp(name, "table:table-row-group") == 0)
+			collect.Rows(child);
+	}
+	if (rows.empty())
+		return;
+	int32 columns = (int32)widths.size();
+	for (size_t r = 0; r < rows.size(); r++)
+		columns = std::max(columns, (int32)rows[r].size());
+	columns = std::min(std::max<int32>(columns, 1), kMaxColumns);
+
+	// Columns without a width share what the table has left.
+	float tableWidth = 0;
+	std::map<std::string, pugi::xml_node>::iterator tableStyle
+		= fStyleNodes.find(node.attribute("table:style-name").value());
+	if (tableStyle != fStyleNodes.end()) {
+		tableWidth = parse_length(tableStyle->second
+			.child("style:table-properties").attribute("style:width")
+			.value(), 0);
+	}
+	if (tableWidth <= 0) {
+		tableWidth = std::max(72.0f, fPage.width - fPage.left_margin
+			- fPage.right_margin);
+	}
+	widths.resize(columns, 0);
+	float known = 0;
+	int32 unknown = 0;
+	for (int32 c = 0; c < columns; c++) {
+		if (widths[c] > 0)
+			known += widths[c];
+		else
+			unknown++;
+	}
+	for (int32 c = 0; c < columns; c++) {
+		if (widths[c] <= 0) {
+			widths[c] = std::max(18.0f,
+				(tableWidth - known) / std::max<int32>(1, unknown));
+		}
+	}
+
+	BTable* table = new(std::nothrow) BTable((int32)rows.size(), columns,
+		tableWidth, fBaseText.attributes);
+	if (table == NULL || table->InitCheck() != B_OK) {
+		delete table;
+		throw (status_t)B_NO_MEMORY;
+	}
+	for (int32 c = 0; c < columns; c++)
+		table->SetColumnWidth(c, widths[c]);
+
+	// The cells, and what their styles say about the whole table.
+	int32 cellCount = 0;
+	int32 allSides = 0;
+	int32 bottomSide = 0;
+	std::string borderSpec;
+	std::vector<std::vector<rgb_color> > backgrounds(rows.size(),
+		std::vector<rgb_color>(columns, make_color(0, 0, 0, 0)));
+	for (size_t r = 0; r < rows.size(); r++) {
+		for (int32 c = 0; c < columns && c < (int32)rows[r].size(); c++) {
+			const CellNode& cell = rows[r][c];
+			if (cell.covered)
+				continue;
+			table_cell_format format;
+			default_table_cell_format(&format);
+			format.column_span = cell.node.attribute(
+				"table:number-columns-spanned").as_int(1);
+			format.row_span = cell.node.attribute(
+				"table:number-rows-spanned").as_int(1);
+			std::map<std::string, pugi::xml_node>::iterator found
+				= fStyleNodes.find(
+					cell.node.attribute("table:style-name").value());
+			if (found != fStyleNodes.end()) {
+				pugi::xml_node properties
+					= found->second.child("style:table-cell-properties");
+				rgb_color background;
+				if (parse_color(properties.attribute("fo:background-color")
+						.value(), &background))
+					backgrounds[r][c] = background;
+				const char* vertical
+					= properties.attribute("style:vertical-align").value();
+				if (strcmp(vertical, "middle") == 0)
+					format.vertical_alignment = B_CELL_ALIGN_MIDDLE;
+				else if (strcmp(vertical, "bottom") == 0)
+					format.vertical_alignment = B_CELL_ALIGN_BOTTOM;
+				BorderInfo border;
+				border.top = border_side(properties, "fo:border-top",
+					&borderSpec);
+				border.bottom = border_side(properties, "fo:border-bottom",
+					&borderSpec);
+				border.left = border_side(properties, "fo:border-left",
+					&borderSpec);
+				border.right = border_side(properties, "fo:border-right",
+					&borderSpec);
+				if (border.top && border.bottom && border.left
+					&& border.right)
+					allSides++;
+				if (border.bottom)
+					bottomSide++;
+			}
+			cellCount++;
+			table->SetCellFormat((int32)r, c, format);
+			_CellFlow(cell.node, table->CellAt((int32)r, c));
+		}
+	}
+
+	table_format format = table->Format();
+	format.header_rows = headerRows;
+	if (cellCount > 0 && allSides * 2 >= cellCount)
+		format.borders = B_TABLE_ALL_BORDERS;
+	else if (bottomSide > 0)
+		format.borders = B_TABLE_ROW_BORDERS;
+	else
+		format.borders = B_TABLE_NO_BORDERS;
+	if (!borderSpec.empty()) {
+		// "0.5pt solid #999999"
+		format.border_width = parse_length(borderSpec.c_str(), 0.5f);
+		size_t hash = borderSpec.find('#');
+		if (hash != std::string::npos)
+			parse_color(borderSpec.substr(hash, 7).c_str(),
+				&format.border_color);
+	}
+
+	// One colour for all header rows is the header colour; every second
+	// row of one colour, the others plain, is banded. Any other colour is
+	// the cell's own.
+	struct Same {
+		static bool Color(const rgb_color& a, const rgb_color& b)
+		{
+			return a.red == b.red && a.green == b.green && a.blue == b.blue
+				&& a.alpha == b.alpha;
+		}
+	};
+	rgb_color none = make_color(0, 0, 0, 0);
+	bool headerSame = headerRows > 0 && backgrounds[0][0].alpha != 0;
+	for (int32 r = 0; r < headerRows && headerSame; r++) {
+		for (int32 c = 0; c < columns && headerSame; c++)
+			headerSame = Same::Color(backgrounds[r][c], backgrounds[0][0]);
+	}
+	if (headerSame)
+		format.header_color = backgrounds[0][0];
+	int32 bodyRows = (int32)rows.size() - headerRows;
+	bool banded = bodyRows >= 2
+		&& backgrounds[headerRows + 1][0].alpha != 0;
+	rgb_color band = banded ? backgrounds[headerRows + 1][0] : none;
+	for (int32 r = headerRows; r < (int32)rows.size() && banded; r++) {
+		bool odd = (r - headerRows) % 2 == 1;
+		for (int32 c = 0; c < columns && banded; c++)
+			banded = Same::Color(backgrounds[r][c], odd ? band : none);
+	}
+	if (banded) {
+		format.flags |= B_TABLE_BANDED;
+		format.band_color = band;
+	}
+	table->SetFormat(format);
+	for (int32 r = 0; r < (int32)rows.size(); r++) {
+		for (int32 c = 0; c < columns; c++) {
+			if (backgrounds[r][c].alpha == 0
+				|| (r < headerRows && headerSame) || (r >= headerRows
+					&& banded))
+				continue;
+			table_cell_format cell = table->CellFormat(r, c);
+			cell.flags |= B_CELL_SHADED;
+			cell.shading = backgrounds[r][c];
+			table->SetCellFormat(r, c, cell);
+		}
+	}
+	_AddBlock(table);
 }
 
 
@@ -925,14 +1431,10 @@ Reader::_Body(pugi::xml_node node)
 			fListHeader = true;
 			_Body(child);
 			fListHeader = outer;
-		} else if (strcmp(name, "text:list-item") == 0
-			|| strcmp(name, "text:section") == 0
-			|| strcmp(name, "table:table") == 0
-			|| strcmp(name, "table:table-header-rows") == 0
-			|| strcmp(name, "table:table-rows") == 0
-			|| strcmp(name, "table:table-row") == 0
-			|| strcmp(name, "table:table-cell") == 0) {
-			// Tables come in a later round: their paragraphs.
+		} else if (strcmp(name, "table:table") == 0)
+			_Table(child);
+		else if (strcmp(name, "text:list-item") == 0
+			|| strcmp(name, "text:section") == 0) {
 			_Body(child);
 		}
 	}
@@ -954,9 +1456,16 @@ Reader::Read(const void* data, size_t size)
 	bool hasContent = _Load(&zip, "content.xml", content);
 	bool hasStyles = _Load(&zip, "styles.xml", styles);
 	bool hasMeta = _Load(&zip, "meta.xml", meta);
-	mz_zip_reader_end(&zip);
-	if (!hasContent)
+	if (!hasContent) {
+		mz_zip_reader_end(&zip);
 		return B_NO_TRANSLATOR;
+	}
+	// Open while the body is read, for its pictures.
+	fZip = &zip;
+	struct CloseZip {
+		mz_zip_archive*	zip;
+		~CloseZip() { mz_zip_reader_end(zip); }
+	} closeZip = { &zip };
 
 	pugi::xml_node contentRoot = content.child("office:document-content");
 	pugi::xml_node stylesRoot = styles.child("office:document-styles");
@@ -987,6 +1496,7 @@ Reader::Read(const void* data, size_t size)
 	if (fSection == NULL || fParagraph == NULL) {
 		delete fSection;
 		delete fParagraph;
+		fZip = NULL;
 		return B_NO_MEMORY;
 	}
 	fSection->AddBlock(fParagraph);
@@ -1015,9 +1525,26 @@ Reader::Read(const void* data, size_t size)
 			_Flow(part, fSection->Flow(kParts[i].flow));
 		}
 		fSection->SetPageSetup(page);
+
+		// The body ends with a paragraph, also after a table or picture.
+		BFlow* body = fSection->Flow(B_BODY_FLOW);
+		if (body->CountBlocks() == 0 || body->BlockAt(body->CountBlocks()
+				- 1)->Kind() != B_PARAGRAPH_BLOCK) {
+			BParagraph* last = new(std::nothrow) BParagraph(
+				fBaseText.attributes);
+			if (last == NULL || body->AddBlock(last) != B_OK) {
+				delete last;
+				throw (status_t)B_NO_MEMORY;
+			}
+		}
 	} catch (status_t status) {
+		for (size_t i = 0; i < fPendingImages.size(); i++)
+			delete fPendingImages[i];
+		fPendingImages.clear();
+		fZip = NULL;
 		return status;
 	}
+	fZip = NULL;
 	if (fTooDeep)
 		return B_BAD_DATA;
 	return B_OK;

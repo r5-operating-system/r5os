@@ -153,6 +153,54 @@ one character at a time with `DrawString(string, length, point)`: the printer
 drivers play only that form, and drop a string with a place for each
 character.
 
+## Round 2b: tables and images
+
+- **Tables.** Insert > Table… (or the table button) asks for rows, columns
+  and a header row, 3 by 3 to start, and puts the table at the caret, as wide
+  as the text column; the caret goes into the first cell. Text in a cell is
+  typed and formatted like any paragraph. Tab goes to the next cell and
+  Shift-Tab back; Tab in the last cell adds a row. Dragging from one cell to
+  another chooses cells. The Table menu and the Table tab of the side panel
+  insert rows above and below and columns left and right, delete a row, a
+  column or the table, merge the chosen cells and split a merged one. The
+  Table tab sets the size, header row, banded rows, the borders (none,
+  between rows, all), the shading of the chosen cells and their alignment
+  (left, center, right; top, middle, bottom). A row is never split over two
+  pages; rows a merged cell spans stay together. A table wider than the text
+  column is drawn narrower.
+- **Images.** Insert > Image… (or the image button) opens a file panel; any
+  picture a translator reads goes in at 96 pixels to the inch, no wider than
+  the text column. The file's bytes are kept as they are. A click chooses the
+  image (a frame with corners); Delete removes it, and Backspace at the start
+  of the paragraph after it chooses it first. The Image tab sets the size
+  (keep proportions), the wrap, a caption and an alt text, and has Replace…
+  and Reset size.
+- **The fourth tab** of the side panel follows the selection: Table while the
+  caret is in a table, Image while an image is chosen, off otherwise.
+- **Find** looks in table cells too; Replace all works there.
+- **Files.** ODT writes and reads tables (column widths, header rows, merged
+  cells, shading, borders, vertical alignment) and images (stored in
+  `Pictures/`, with the wrap, the alt text and the caption paragraph). RTF
+  writes and reads tables (`\trowd`, `\cellx`) and PNG and JPEG pictures
+  (`\pict`). Plain text gives a table's
+  cells with tabs between them.
+
+## Limits in round 2b
+
+- Text does not flow beside a square-wrapped image: the image stands on its
+  own lines, at the left or right. The wrap is kept in the document and in
+  ODT.
+- An image cannot be dragged to another place or resized with the mouse; the
+  Image tab sets the size. "Fixed on page" is not there yet.
+- Header rows are not repeated on the next page.
+- A table or image in a table cell, or in a header or footer, is kept but
+  not shown.
+- Shift with the arrows or a click does not extend a selection from the
+  body into a table or out of it; a selection over a whole table (from the
+  paragraph before to the one after) works and deletes the table with it.
+- RTF keeps only PNG and JPEG pictures and does not keep merged cells;
+  banded rows come back as cells with their own shading.
+
 ## Round 2a: styles, lists, header and footer, find
 
 - **Styles.** A new document has the standard styles of the Document Kit

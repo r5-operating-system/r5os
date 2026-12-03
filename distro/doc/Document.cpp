@@ -13,9 +13,11 @@
 #include <TextView.h>
 
 #include <document/Flow.h>
+#include <document/ImageBlock.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
 #include <document/Style.h>
+#include <document/Table.h>
 #include <document/TextRun.h>
 
 #include <unicode/ubrk.h>
@@ -354,6 +356,17 @@ BDocument::CopyRange(const document_extent& range, BDocument* fragment) const
 	BSection* first = SectionAt(r.start.section);
 	if (first == NULL || first->Flow(r.start.flow) == NULL)
 		return B_BAD_VALUE;
+	BFlow* cell = NULL;
+	if (r.start.cell != 0) {
+		// In one cell of a table: block numbers are those in the cell.
+		cell = FlowAt(r.start);
+		if (cell == NULL || r.end.cell != r.start.cell
+			|| r.end.block != r.start.block)
+			return B_BAD_VALUE;
+		r.end.section = r.start.section;
+		r.start.block = r.start.cell_block;
+		r.end.block = r.end.cell_block;
+	}
 	int32 flow = r.start.flow;
 	if (flow != B_BODY_FLOW)
 		r.end.section = r.start.section;
@@ -373,7 +386,7 @@ BDocument::CopyRange(const document_extent& range, BDocument* fragment) const
 		BSection* section = SectionAt(s);
 		if (section == NULL)
 			break;
-		BFlow* from = section->Flow(flow);
+		BFlow* from = cell != NULL ? cell : section->Flow(flow);
 		if (from == NULL)
 			break;
 		int32 firstBlock = s == r.start.section ? r.start.block : 0;
@@ -411,12 +424,60 @@ BDocument::CopyRange(const document_extent& range, BDocument* fragment) const
 }
 
 
+//! The text of a table: its cells separated by tabs, a row per line.
+static void
+append_table_text(const BTable* table, BString* text)
+{
+	for (int32 r = 0; r < table->CountRows(); r++) {
+		if (r > 0)
+			*text << '\n';
+		for (int32 c = 0; c < table->CountColumns(); c++) {
+			if (c > 0)
+				*text << '\t';
+			BFlow* cell = table->CellAt(r, c);
+			bool first = true;
+			for (int32 b = 0; b < cell->CountBlocks(); b++) {
+				BBlock* block = cell->BlockAt(b);
+				if (block->Kind() != B_PARAGRAPH_BLOCK)
+					continue;
+				if (!first)
+					*text << ' ';
+				first = false;
+				*text << static_cast<BParagraph*>(block)->Text();
+			}
+		}
+	}
+}
+
+
 void
 BDocument::GetText(const document_extent& range, BString* text) const
 {
 	if (text == NULL)
 		return;
 	text->Truncate(0);
+	if (range.start.cell != 0) {
+		// In one cell of a table.
+		BFlow* cell = FlowAt(range.start);
+		if (cell == NULL || range.end.cell != range.start.cell
+			|| range.end.block != range.start.block)
+			return;
+		for (int32 b = range.start.cell_block; b <= range.end.cell_block;
+				b++) {
+			BBlock* block = cell->BlockAt(b);
+			if (b != range.start.cell_block)
+				*text << '\n';
+			if (block == NULL || block->Kind() != B_PARAGRAPH_BLOCK)
+				continue;
+			BParagraph* paragraph = static_cast<BParagraph*>(block);
+			int32 from = b == range.start.cell_block ? range.start.offset : 0;
+			int32 to = b == range.end.cell_block ? range.end.offset
+				: paragraph->Length();
+			if (to > from)
+				text->Append(paragraph->Text() + from, to - from);
+		}
+		return;
+	}
 	int32 flow = range.start.flow;
 	int32 lastSection = flow == B_BODY_FLOW ? range.end.section
 		: range.start.section;
@@ -432,8 +493,12 @@ BDocument::GetText(const document_extent& range, BString* text) const
 			BParagraph* paragraph = ParagraphAt(at);
 			if (b != first || s != range.start.section)
 				*text << '\n';
-			if (paragraph == NULL)
+			if (paragraph == NULL) {
+				BBlock* block = blocks->BlockAt(b);
+				if (block != NULL && block->Kind() == B_TABLE_BLOCK)
+					append_table_text(static_cast<BTable*>(block), text);
 				continue;
+			}
 			int32 length = paragraph->Length();
 			int32 from = (s == range.start.section && b == first)
 				? std::max<int32>(0, std::min(range.start.offset, length))
@@ -695,8 +760,22 @@ BDocument::GetStyledText(BString* text, text_run_array** _runs) const
 			if (s != 0 || b != 0)
 				*text << '\n';
 			BParagraph* paragraph = ParagraphAt(s, b);
-			if (paragraph == NULL)
+			if (paragraph == NULL) {
+				// A table as tab-separated lines in the default look.
+				BBlock* block = section->BlockAt(b);
+				if (block->Kind() != B_TABLE_BLOCK)
+					continue;
+				Run item;
+				item.offset = text->Length();
+				if (item.font.SetFamilyAndFace(fData->text.family,
+						B_REGULAR_FACE) != B_OK)
+					item.font = *be_plain_font;
+				item.font.SetSize(fData->text.size > 0 ? fData->text.size : 11);
+				item.color = fData->text.color;
+				runs.push_back(item);
+				append_table_text(static_cast<BTable*>(block), text);
 				continue;
+			}
 			// A list item starts with its label and a space: a bullet or "1.".
 			BString label;
 			if (paragraph->Attributes().list != 0) {
@@ -803,15 +882,30 @@ BDocument::SetToStyledText(const char* text, int32 length,
 // #pragma mark - Format version 2
 
 
+//! Every flow in `flow` and in the cells of its tables.
+template<typename Visit>
+static void
+for_each_flow(BFlow* flow, Visit visit)
+{
+	visit(flow);
+	for (int32 b = 0; b < flow->CountBlocks(); b++) {
+		BBlock* block = flow->BlockAt(b);
+		if (block->Kind() != B_TABLE_BLOCK)
+			continue;
+		BTable* table = static_cast<BTable*>(block);
+		for (int32 c = 0; c < table->CountCells(); c++)
+			for_each_flow(table->CellAt(c), visit);
+	}
+}
+
+
 BParagraph*
 BDocument::ParagraphAt(const document_location& position) const
 {
-	if (position.cell != 0)
-		return NULL;
-	BFlow* flow = FlowAt(position.section, position.flow);
+	BFlow* flow = FlowAt(position);
 	if (flow == NULL)
 		return NULL;
-	BBlock* block = flow->BlockAt(position.block);
+	BBlock* block = flow->BlockAt(position_block(position));
 	if (block == NULL || block->Kind() != B_PARAGRAPH_BLOCK)
 		return NULL;
 	return static_cast<BParagraph*>(block);
@@ -826,16 +920,32 @@ BDocument::FlowAt(int32 section, int32 flow) const
 }
 
 
+BFlow*
+BDocument::FlowAt(const document_location& position) const
+{
+	BFlow* flow = FlowAt(position.section, position.flow);
+	if (flow == NULL || position.cell == 0)
+		return flow;
+	BBlock* block = flow->BlockAt(position.block);
+	if (block == NULL || block->Kind() != B_TABLE_BLOCK)
+		return NULL;
+	return static_cast<BTable*>(block)->CellAt(position.cell - 1);
+}
+
+
 void
 BDocument::_EnsureParagraphs()
 {
-	// Every flow has a paragraph, so the caret has a place in it.
+	// Every flow ends with a paragraph, so the caret has a place in it and
+	// after a table or an image.
 	static const int32 kFlows[] = { B_BODY_FLOW, B_HEADER_FLOW,
 		B_FOOTER_FLOW };
 	for (size_t i = 0; i < fData->sections.size(); i++) {
 		for (int32 f = 0; f < 3; f++) {
 			BFlow* flow = fData->sections[i]->Flow(kFlows[f]);
-			if (flow->CountBlocks() > 0)
+			int32 count = flow->CountBlocks();
+			if (count > 0
+				&& flow->BlockAt(count - 1)->Kind() == B_PARAGRAPH_BLOCK)
 				continue;
 			BParagraph* paragraph = new(std::nothrow) BParagraph(fData->text);
 			if (paragraph != NULL)
@@ -1145,11 +1255,13 @@ BDocument::_ApplyAllStyles()
 	for (size_t s = 0; s < fData->sections.size(); s++) {
 		for (int32 f = 0; f < 3; f++) {
 			BFlow* flow = fData->sections[s]->Flow(kFlows[f]);
-			for (int32 b = 0; b < flow->CountBlocks(); b++) {
-				BBlock* block = flow->BlockAt(b);
-				if (block->Kind() == B_PARAGRAPH_BLOCK)
-					ApplyStyles(static_cast<BParagraph*>(block));
-			}
+			for_each_flow(flow, [&](BFlow* each) {
+				for (int32 b = 0; b < each->CountBlocks(); b++) {
+					BBlock* block = each->BlockAt(b);
+					if (block->Kind() == B_PARAGRAPH_BLOCK)
+						ApplyStyles(static_cast<BParagraph*>(block));
+				}
+			});
 		}
 	}
 }
@@ -1296,8 +1408,8 @@ BDocument::GetListLabel(const document_location& position,
 	// Count the items of this list before it, level by level; an item on a
 	// higher level starts the deeper levels again.
 	int32 counts[B_LIST_LEVELS] = {};
-	BFlow* flow = FlowAt(position.section, position.flow);
-	for (int32 b = 0; b <= position.block; b++) {
+	BFlow* flow = FlowAt(position);
+	for (int32 b = 0; b <= position_block(position); b++) {
 		BBlock* block = flow->BlockAt(b);
 		if (block == NULL || block->Kind() != B_PARAGRAPH_BLOCK)
 			continue;

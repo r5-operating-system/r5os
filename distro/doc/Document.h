@@ -67,7 +67,8 @@ public:
 			document_position	Start() const;
 			document_position	End() const;
 
-			// The text of `range`, paragraphs separated by '\n'.
+			// The text of `range`, paragraphs separated by '\n'; a table
+			// in it gives its cells, separated by '\t', a row per line.
 			void				GetText(const document_range& range,
 									BString* text) const;
 			// Words by the Unicode word rules (UAX #29), as the status line
@@ -94,8 +95,8 @@ public:
 
 			// The part of the document in `range` as a document of its own
 			// (one section with the page of the first), for the clipboard
-			// and for ReplaceRange(). Blocks other than paragraphs are
-			// copied whole.
+			// and for ReplaceRange(). Tables and images are copied whole.
+			// A range in a table cell copies from that cell.
 			status_t			CopyRange(const document_range& range,
 									BDocument* fragment) const;
 
@@ -103,8 +104,8 @@ public:
 
 	// Format version 2.
 
-			// The paragraph at a position in any flow; NULL in a table cell
-			// or another block.
+			// The paragraph at a position in any flow, also in a table
+			// cell; NULL when the block is a table or an image.
 			BParagraph*			ParagraphAt(
 									const document_location& position) const;
 			BFlow*				FlowAt(int32 section, int32 flow) const;
@@ -153,6 +154,12 @@ public:
 									BString* text) const;
 			status_t			CopyRange(const document_extent& range,
 									BDocument* fragment) const;
+
+			// Format version 2, tables: the flow a location is in, the
+			// cell of a table when `cell` is not 0, else the body, header
+			// or footer of its section.
+			BFlow*				FlowAt(const document_location& position)
+									const;
 
 private:
 	friend class BDocumentEdit;

@@ -99,6 +99,16 @@ public:
 			// A canvas x as an x in this view's frame (for the ruler).
 			float				FrameX(float canvasX) const;
 			void				ScrollToCaret();
+			// An image chosen with a click: Delete removes it, the Image
+			// tab changes it.
+			void				SelectImage(const document_location& block);
+			bool				SelectedImage(document_location* block)
+									const;
+			// Cells chosen by dragging from one cell to another of the same
+			// table: the table's position and the corners.
+			bool				CellSelection(document_location* table,
+									int32* firstRow, int32* firstColumn,
+									int32* lastRow, int32* lastColumn) const;
 			// The hits of Find, marked on the pages; `current` darker.
 			void				SetHits(
 									const std::vector<document_extent>& hits,
@@ -115,6 +125,9 @@ private:
 			void				_DocumentChanged();
 			void				_InvalidateCaret();
 			void				_InvalidateSelection();
+			bool				_DeleteImage();
+			bool				_BlockNextTo(const document_location& caret,
+									bool forward);
 			character_attributes _AttributesAt(
 									const document_location& position) const;
 
@@ -136,6 +149,8 @@ private:
 			bool				fActive;
 			BMessageRunner*		fBlinker;
 			int32				fClickMode;		// 0 none, 1 2 3 clicks
+			bool				fImageSelected;
+			document_location	fImage;
 			document_extent		fClickRange;
 };
 

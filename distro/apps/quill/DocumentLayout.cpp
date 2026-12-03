@@ -6,17 +6,22 @@
 
 #include "DocumentLayout.h"
 
+#include <Bitmap.h>
+#include <DataIO.h>
 #include <FindDirectory.h>
 #include <Path.h>
 #include <Shape.h>
 #include <String.h>
+#include <TranslationUtils.h>
 #include <View.h>
 
 #include <document/Block.h>
 #include <document/Document.h>
 #include <document/Flow.h>
+#include <document/ImageBlock.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
+#include <document/Table.h>
 #include <document/TextRun.h>
 
 #include <hb-ot.h>
@@ -57,6 +62,12 @@ struct DocumentLayout::Box {
 	float			labelX;			// from the column's left
 	uint64_t		hash;
 	int32			firstLine;		// in fLines
+	int32			table;			// of a table or a cell: in fTables; -1
+	int32			cell;			// in a cell: its index + 1; 0
+	int32			cellBlock;
+	BRect			frame;			// of an image, on the canvas
+	int32			framePage;
+	std::shared_ptr<BBitmap> bitmap;
 };
 
 
@@ -65,8 +76,44 @@ struct DocumentLayout::LineRef {
 	int32			line;			// in the paragraph
 	int32			page;
 	float			x;				// the column's left on the canvas
+	float			right;			// the column's right
 	float			top;			// on the canvas
 	float			bottom;
+};
+
+
+struct DocumentLayout::TableInfo {
+	int32			box;
+	int32			rows;
+	int32			columns;
+	std::vector<int32> owner;		// per cell: the cell that covers it
+	std::vector<BRect> cellFrames;	// on the canvas
+	std::vector<int32> cellPage;
+	std::vector<int32> cellFirstBox;
+	std::vector<int32> cellBoxCount;
+	std::vector<int32> cellFirstLine;
+	std::vector<int32> cellLineEnd;
+	int32			firstLine;
+	int32			lineEnd;
+};
+
+
+// Drawn under the text of a page: cell shading, borders, images.
+struct DocumentLayout::Decoration {
+	enum {
+		kFill,
+		kFrame,
+		kLine,			// from the left top to the right bottom
+		kImage,
+		kCaption
+	};
+	int32			page;
+	int32			kind;
+	BRect			rect;
+	rgb_color		color;
+	float			width;
+	int32			box;			// of an image or a caption
+	std::string		text;
 };
 
 
@@ -274,15 +321,15 @@ DocumentLayout::Fonts()
 
 
 uint64_t
-DocumentLayout::_Input(const BDocument& document, int32 section,
-	int32 flow, int32 block, float width, int32 pageNumber, int32 pageCount,
-	ParagraphInput& input, std::vector<character_attributes>& runAttributes,
-	std::string& label, float& labelX, std::vector<Field>& fields)
+DocumentLayout::_Input(const BDocument& document,
+	const document_location& where, float width, int32 pageNumber,
+	int32 pageCount, ParagraphInput& input,
+	std::vector<character_attributes>& runAttributes, std::string& label,
+	float& labelX, std::vector<Field>& fields)
 {
 	using namespace BDocumentKit;
 
-	BParagraph* paragraph = static_cast<BParagraph*>(
-		document.FlowAt(section, flow)->BlockAt(block));
+	BParagraph* paragraph = document.ParagraphAt(where);
 	const character_attributes& defaults = document.DefaultAttributes();
 	const char* defaultFamily = defaults.family[0] != '\0'
 		? defaults.family : kFallbackFamily;
@@ -307,7 +354,6 @@ DocumentLayout::_Input(const BDocument& document, int32 section,
 	list_format levels[B_LIST_LEVELS];
 	if (attributes.list != 0
 		&& document.GetList(attributes.list, levels) == B_OK) {
-		document_location where = make_position(section, block, 0, flow);
 		BString text;
 		document.GetListLabel(where, &text);
 		const list_format& level = levels[attributes.list_level];
@@ -394,9 +440,14 @@ DocumentLayout::Layout(const BDocument& document)
 		if (fBoxes[i].layout != NULL)
 			old[fBoxes[i].hash] = fBoxes[i];
 	}
+	std::map<uint64_t, std::shared_ptr<BBitmap> > oldBitmaps;
+	oldBitmaps.swap(fBitmaps);
 
 	fBoxes.clear();
 	fSectionFirstBox.clear();
+	fBlockBox.clear();
+	fTables.clear();
+	fDecorations.clear();
 	fLines.clear();
 	fPages.clear();
 
@@ -415,6 +466,7 @@ DocumentLayout::Layout(const BDocument& document)
 			setup.width - setup.left_margin - setup.right_margin);
 		float bottom = setup.height - setup.bottom_margin;
 		fSectionFirstBox.push_back((int32)fBoxes.size());
+		fBlockBox.push_back(std::vector<int32>());
 
 		// Every section starts on a page of its own.
 		PageBox page;
@@ -431,6 +483,25 @@ DocumentLayout::Layout(const BDocument& document)
 		float y = setup.top_margin;
 		bool pageEmpty = true;
 
+		auto newPage = [&]() {
+			PageBox& last = fPages.back();
+			last.lineCount = (int32)fLines.size() - last.firstLine;
+			pageTop = last.frame.bottom + kPageGap;
+			PageBox next;
+			next.section = s;
+			next.setup = setup;
+			next.frame.Set((fWidth - setup.width) / 2, pageTop,
+				(fWidth + setup.width) / 2, pageTop + setup.height);
+			next.firstLine = (int32)fLines.size();
+			next.lineCount = 0;
+			next.flowFirstLine = 0;
+			next.flowLineCount = 0;
+			next.number = 1;
+			fPages.push_back(next);
+			y = setup.top_margin;
+			pageEmpty = true;
+		};
+
 		for (int32 b = 0; b < section->CountBlocks(); b++) {
 			Box box;
 			box.labelX = 0;
@@ -442,15 +513,110 @@ DocumentLayout::Layout(const BDocument& document)
 			box.groupEnd = 0;
 			box.hash = 0;
 			box.firstLine = (int32)fLines.size();
-			if (document.ParagraphAt(s, b) == NULL) {
+			box.table = -1;
+			box.cell = 0;
+			box.cellBlock = 0;
+			box.framePage = -1;
+			fBlockBox.back().push_back((int32)fBoxes.size());
+			BBlock* block = section->BlockAt(b);
+
+			if (block->Kind() == B_TABLE_BLOCK) {
+				_LayoutTable(document, static_cast<BTable*>(block), box,
+					column, bottom, old, y, pageEmpty, newPage);
+				continue;
+			}
+
+			if (block->Kind() == B_IMAGE_BLOCK) {
+				BImageBlock* image = static_cast<BImageBlock*>(block);
+				const image_format& format = image->Format();
+				float width = std::max(4.0f, format.width);
+				float height = std::max(4.0f, format.height);
+				if (width > column) {
+					height *= column / width;
+					width = column;
+				}
+				float room = bottom - setup.top_margin;
+				if (height > room - 24) {
+					width *= (room - 24) / height;
+					height = room - 24;
+				}
+				const char* caption = image->Caption();
+				bool hasCaption = caption != NULL && caption[0] != '\0';
+				float total = height + (hasCaption ? 18 : 0);
+				if (!pageEmpty)
+					y += 6;
+				if (!pageEmpty && y + total > bottom)
+					newPage();
+				float left = 0;
+				if (format.wrap == B_IMAGE_WRAP_SQUARE_RIGHT
+					|| (format.wrap != B_IMAGE_WRAP_SQUARE_LEFT
+						&& format.alignment == B_PARAGRAPH_ALIGN_RIGHT))
+					left = column - width;
+				else if (format.wrap != B_IMAGE_WRAP_SQUARE_LEFT
+					&& format.alignment == B_PARAGRAPH_ALIGN_CENTER)
+					left = (column - width) / 2;
+				const PageBox& current = fPages.back();
+				box.frame.Set(current.frame.left + setup.left_margin + left,
+					current.frame.top + y,
+					current.frame.left + setup.left_margin + left + width,
+					current.frame.top + y + height);
+				box.framePage = (int32)fPages.size() - 1;
+
+				// The picture, decoded once for as long as it is shown.
+				uint64_t key = 14695981039346656037ULL;
+				size_t size = image->DataSize();
+				const uint8* data = (const uint8*)image->Data();
+				key = hash_value(key, size);
+				size_t step = std::max<size_t>(1, size / 4096);
+				for (size_t i = 0; i < size; i += step)
+					key = hash_value(key, data[i]);
+				std::map<uint64_t, std::shared_ptr<BBitmap> >::iterator found
+					= fBitmaps.find(key);
+				if (found != fBitmaps.end())
+					box.bitmap = found->second;
+				else {
+					found = oldBitmaps.find(key);
+					if (found != oldBitmaps.end())
+						box.bitmap = found->second;
+					else if (size > 0) {
+						BMemoryIO stream(data, size);
+						box.bitmap.reset(BTranslationUtils::GetBitmap(
+							&stream));
+					}
+					fBitmaps[key] = box.bitmap;
+				}
+
+				Decoration decoration;
+				decoration.page = box.framePage;
+				decoration.kind = Decoration::kImage;
+				decoration.rect = box.frame;
+				decoration.color = make_color(0, 0, 0, 255);
+				decoration.width = 0;
+				decoration.box = (int32)fBoxes.size();
+				fDecorations.push_back(decoration);
+				if (hasCaption) {
+					decoration.kind = Decoration::kCaption;
+					decoration.rect.Set(box.frame.left - left,
+						box.frame.bottom + 2,
+						box.frame.left - left + column, box.frame.bottom + 18);
+					decoration.text = caption;
+					fDecorations.push_back(decoration);
+				}
+				y += total + 6;
+				pageEmpty = false;
+				fBoxes.push_back(box);
+				continue;
+			}
+
+			if (block->Kind() != B_PARAGRAPH_BLOCK) {
 				fBoxes.push_back(box);
 				continue;
 			}
 
 			std::vector<character_attributes> attributes;
 			ParagraphInput input;
-			uint64_t hash = _Input(document, s, B_BODY_FLOW, b, column, 0, 0,
-				input, attributes, box.label, box.labelX, box.fields);
+			uint64_t hash = _Input(document, make_position(s, b, 0), column,
+				0, 0, input, attributes, box.label, box.labelX, box.fields);
 			std::shared_ptr<ParagraphLayout> layout;
 			std::map<uint64_t, Box>::iterator found = old.find(hash);
 			if (found != old.end())
@@ -464,35 +630,21 @@ DocumentLayout::Layout(const BDocument& document)
 			box.hash = hash;
 
 			const paragraph_attributes& paragraphAttributes
-				= document.ParagraphAt(s, b)->Attributes();
+				= static_cast<BParagraph*>(block)->Attributes();
 			if (!pageEmpty)
 				y += paragraphAttributes.space_before;
 
 			for (int32 l = 0; l < layout->CountLines(); l++) {
 				const LayoutLine& line = layout->LineAt(l);
-				if (!pageEmpty && y + line.height > bottom) {
-					PageBox& last = fPages.back();
-					last.lineCount = (int32)fLines.size() - last.firstLine;
-					pageTop = last.frame.bottom + kPageGap;
-					PageBox next;
-					next.section = s;
-					next.setup = setup;
-					next.frame.Set((fWidth - setup.width) / 2, pageTop,
-						(fWidth + setup.width) / 2, pageTop + setup.height);
-					next.firstLine = (int32)fLines.size();
-					next.lineCount = 0;
-					next.flowFirstLine = 0;
-					next.flowLineCount = 0;
-					next.number = 1;
-					fPages.push_back(next);
-					y = setup.top_margin;
-				}
+				if (!pageEmpty && y + line.height > bottom)
+					newPage();
 				const PageBox& current = fPages.back();
 				LineRef ref;
 				ref.box = (int32)fBoxes.size();
 				ref.line = l;
 				ref.page = (int32)fPages.size() - 1;
 				ref.x = current.frame.left + setup.left_margin;
+				ref.right = ref.x + column;
 				ref.top = current.frame.top + y;
 				ref.bottom = ref.top + line.height;
 				fLines.push_back(ref);
@@ -513,6 +665,323 @@ DocumentLayout::Layout(const BDocument& document)
 	for (size_t i = 0; i < fBoxes.size(); i++)
 		fBoxes[i].groupEnd = fBodyLines;
 	_LayoutFlows(document, old);
+}
+
+
+float
+DocumentLayout::_LayoutParagraphs(const BDocument& document,
+	const document_location& first, int32 count, float width,
+	std::map<uint64_t, Box>& old, std::vector<Box>& boxes,
+	std::vector<float>& tops)
+{
+	using namespace BDocumentKit;
+
+	float y = 0;
+	for (int32 b = 0; b < count; b++) {
+		document_location where = first;
+		where.cell_block = b;
+		Box box;
+		box.labelX = 0;
+		box.section = first.section;
+		box.block = first.block;
+		box.flow = first.flow;
+		box.page = -1;
+		box.groupFirst = 0;
+		box.groupEnd = 0;
+		box.hash = 0;
+		box.firstLine = 0;
+		box.table = -1;
+		box.cell = first.cell;
+		box.cellBlock = b;
+		box.framePage = -1;
+		BParagraph* paragraph = document.ParagraphAt(where);
+		if (paragraph == NULL) {
+			// A nested table or an image in a cell is kept, not shown.
+			boxes.push_back(box);
+			tops.push_back(y);
+			continue;
+		}
+		std::vector<character_attributes> attributes;
+		ParagraphInput input;
+		uint64_t hash = _Input(document, where, width, 0, 0, input,
+			attributes, box.label, box.labelX, box.fields);
+		std::shared_ptr<ParagraphLayout> layout;
+		std::map<uint64_t, Box>::iterator found = old.find(hash);
+		if (found != old.end())
+			layout = found->second.layout;
+		else {
+			layout.reset(new ParagraphLayout);
+			layout->Layout(input, Fonts());
+			Box cached = box;
+			cached.layout = layout;
+			old[hash] = cached;
+		}
+		box.layout = layout;
+		box.runAttributes = attributes;
+		box.hash = hash;
+		const paragraph_attributes& paragraphAttributes
+			= paragraph->Attributes();
+		if (b > 0)
+			y += paragraphAttributes.space_before;
+		tops.push_back(y);
+		for (int32 l = 0; l < layout->CountLines(); l++)
+			y += layout->LineAt(l).height;
+		if (b + 1 < count)
+			y += paragraphAttributes.space_after;
+		boxes.push_back(box);
+	}
+	return y;
+}
+
+
+void
+DocumentLayout::_LayoutTable(const BDocument& document,
+	const BDocumentKit::BTable* table, Box& tableBox, float column,
+	float bottom, std::map<uint64_t, Box>& old, float& y, bool& pageEmpty,
+	const std::function<void()>& newPage)
+{
+	using namespace BDocumentKit;
+
+	const table_format& format = table->Format();
+	int32 rows = table->CountRows();
+	int32 columns = table->CountColumns();
+	float padding = std::max(0.0f, format.cell_padding);
+	float scale = table->Width() > column ? column / table->Width() : 1.0f;
+	std::vector<float> columnX(columns + 1, 0);
+	for (int32 c = 0; c < columns; c++)
+		columnX[c + 1] = columnX[c] + table->ColumnWidth(c) * scale;
+
+	TableInfo info;
+	info.box = (int32)fBoxes.size();
+	info.rows = rows;
+	info.columns = columns;
+	int32 cells = rows * columns;
+	info.owner.assign(cells, -1);
+	info.cellFrames.assign(cells, BRect());
+	info.cellPage.assign(cells, -1);
+	info.cellFirstBox.assign(cells, 0);
+	info.cellBoxCount.assign(cells, 0);
+	info.cellFirstLine.assign(cells, 0);
+	info.cellLineEnd.assign(cells, 0);
+	std::vector<int32> rowSpan(cells, 1);
+	std::vector<int32> columnSpan(cells, 1);
+	for (int32 r = 0; r < rows; r++) {
+		for (int32 c = 0; c < columns; c++) {
+			int32 index = r * columns + c;
+			if (info.owner[index] >= 0)
+				continue;
+			const table_cell_format& cellFormat = table->CellFormat(r, c);
+			int32 across = std::max<int32>(1,
+				std::min(cellFormat.column_span, columns - c));
+			int32 down = std::max<int32>(1,
+				std::min(cellFormat.row_span, rows - r));
+			for (int32 rr = r; rr < r + down; rr++) {
+				for (int32 cc = c; cc < c + across; cc++) {
+					if (info.owner[rr * columns + cc] < 0)
+						info.owner[rr * columns + cc] = index;
+				}
+			}
+			rowSpan[index] = down;
+			columnSpan[index] = across;
+		}
+	}
+
+	tableBox.table = (int32)fTables.size();
+	fBoxes.push_back(tableBox);
+	fTables.push_back(info);
+	int32 tableIndex = tableBox.table;
+	fTables[tableIndex].firstLine = (int32)fLines.size();
+
+	document_location cellPosition = make_position(tableBox.section,
+		tableBox.block, 0);
+	const rgb_color noColor = make_color(0, 0, 0, 0);
+	if (!pageEmpty)
+		y += 6;
+
+	int32 r0 = 0;
+	while (r0 < rows) {
+		// Rows that a cell spans stay together on one page.
+		int32 r1 = r0;
+		for (int32 r = r0; r <= r1; r++) {
+			for (int32 c = 0; c < columns; c++) {
+				int32 index = r * columns + c;
+				if (fTables[tableIndex].owner[index] == index)
+					r1 = std::max(r1, r + rowSpan[index] - 1);
+			}
+		}
+
+		// Lay out the cells of these rows.
+		int32 first = r0 * columns;
+		int32 end = (r1 + 1) * columns;
+		std::vector<std::vector<Box> > cellBoxes(end - first);
+		std::vector<std::vector<float> > cellTops(end - first);
+		std::vector<float> contentHeight(end - first, 0);
+		for (int32 index = first; index < end; index++) {
+			if (fTables[tableIndex].owner[index] != index)
+				continue;
+			int32 c = index % columns;
+			float width = std::max(12.0f, columnX[c + columnSpan[index]]
+				- columnX[c] - 2 * padding);
+			cellPosition.cell = index + 1;
+			cellPosition.cell_block = 0;
+			BFlow* flow = table->CellAt(index);
+			int32 count = flow != NULL ? flow->CountBlocks() : 0;
+			contentHeight[index - first] = _LayoutParagraphs(document,
+				cellPosition, count, width, old, cellBoxes[index - first],
+				cellTops[index - first]);
+		}
+		std::vector<float> rowHeight(r1 - r0 + 1, 2 * padding + 4);
+		for (int32 index = first; index < end; index++) {
+			if (fTables[tableIndex].owner[index] != index
+				|| rowSpan[index] != 1)
+				continue;
+			int32 r = index / columns - r0;
+			rowHeight[r] = std::max(rowHeight[r],
+				contentHeight[index - first] + 2 * padding);
+		}
+		for (int32 index = first; index < end; index++) {
+			if (fTables[tableIndex].owner[index] != index
+				|| rowSpan[index] == 1)
+				continue;
+			int32 r = index / columns - r0;
+			float have = 0;
+			for (int32 rr = r; rr < r + rowSpan[index]; rr++)
+				have += rowHeight[rr];
+			float need = contentHeight[index - first] + 2 * padding;
+			if (need > have)
+				rowHeight[r + rowSpan[index] - 1] += need - have;
+		}
+		float groupHeight = 0;
+		for (size_t r = 0; r < rowHeight.size(); r++)
+			groupHeight += rowHeight[r];
+		if (!pageEmpty && y + groupHeight > bottom)
+			newPage();
+
+		const PageBox& current = fPages.back();
+		int32 pageIndex = (int32)fPages.size() - 1;
+		float left = current.frame.left + current.setup.left_margin;
+		std::vector<float> rowTop(rowHeight.size() + 1, 0);
+		for (size_t r = 0; r < rowHeight.size(); r++)
+			rowTop[r + 1] = rowTop[r] + rowHeight[r];
+
+		for (int32 index = first; index < end; index++) {
+			TableInfo& cellInfo = fTables[tableIndex];
+			cellInfo.cellFirstBox[index] = (int32)fBoxes.size();
+			cellInfo.cellFirstLine[index] = (int32)fLines.size();
+			int32 owner = cellInfo.owner[index];
+			if (owner != index) {
+				// Covered by a spanning cell: its text is kept, not shown.
+				Box covered = tableBox;
+				covered.table = -1;
+				covered.cell = index + 1;
+				covered.cellBlock = 0;
+				BFlow* flow = table->CellAt(index);
+				int32 count = flow != NULL ? flow->CountBlocks() : 0;
+				for (int32 b = 0; b < count; b++) {
+					covered.cellBlock = b;
+					covered.firstLine = (int32)fLines.size();
+					fBoxes.push_back(covered);
+				}
+				cellInfo.cellBoxCount[index] = count;
+				cellInfo.cellLineEnd[index] = (int32)fLines.size();
+				continue;
+			}
+			int32 r = index / columns - r0;
+			int32 c = index % columns;
+			BRect frame(left + columnX[c], current.frame.top + y + rowTop[r],
+				left + columnX[c + columnSpan[index]],
+				current.frame.top + y + rowTop[r + rowSpan[index]]);
+			cellInfo.cellFrames[index] = frame;
+			cellInfo.cellPage[index] = pageIndex;
+
+			const table_cell_format& cellFormat
+				= table->CellFormat(index / columns, c);
+			float room = frame.Height() - 2 * padding
+				- contentHeight[index - first];
+			float shift = cellFormat.vertical_alignment
+				== B_CELL_ALIGN_MIDDLE ? room / 2
+				: cellFormat.vertical_alignment == B_CELL_ALIGN_BOTTOM
+					? room : 0;
+
+			// The shading under the cell.
+			int32 row = index / columns;
+			rgb_color shading = noColor;
+			if ((cellFormat.flags & B_CELL_SHADED) != 0)
+				shading = cellFormat.shading;
+			else if (row < format.header_rows)
+				shading = format.header_color;
+			else if ((format.flags & B_TABLE_BANDED) != 0
+				&& (row - format.header_rows) % 2 == 1)
+				shading = format.band_color;
+			if (shading.alpha != 0) {
+				Decoration decoration;
+				decoration.page = pageIndex;
+				decoration.kind = Decoration::kFill;
+				decoration.rect = frame;
+				decoration.color = shading;
+				decoration.width = 0;
+				decoration.box = -1;
+				fDecorations.push_back(decoration);
+			}
+
+			std::vector<Box>& boxes = cellBoxes[index - first];
+			for (size_t b = 0; b < boxes.size(); b++) {
+				Box& box = boxes[b];
+				box.firstLine = (int32)fLines.size();
+				if (box.layout != NULL) {
+					float lineY = frame.top + padding + shift
+						+ cellTops[index - first][b];
+					for (int32 l = 0; l < box.layout->CountLines(); l++) {
+						const LayoutLine& line = box.layout->LineAt(l);
+						LineRef ref;
+						ref.box = (int32)fBoxes.size();
+						ref.line = l;
+						ref.page = pageIndex;
+						ref.x = frame.left + padding;
+						ref.right = frame.right - padding;
+						ref.top = lineY;
+						ref.bottom = lineY + line.height;
+						fLines.push_back(ref);
+						lineY += line.height;
+					}
+				}
+				fBoxes.push_back(box);
+			}
+			cellInfo.cellBoxCount[index] = (int32)boxes.size();
+			cellInfo.cellLineEnd[index] = (int32)fLines.size();
+		}
+
+		// The borders over the shading.
+		for (int32 index = first; index < end; index++) {
+			const TableInfo& cellInfo = fTables[tableIndex];
+			if (cellInfo.owner[index] != index
+				|| format.borders == B_TABLE_NO_BORDERS)
+				continue;
+			Decoration decoration;
+			decoration.page = pageIndex;
+			decoration.color = format.border_color;
+			decoration.color.alpha = 255;
+			decoration.width = std::max(0.25f, format.border_width);
+			decoration.box = -1;
+			BRect frame = cellInfo.cellFrames[index];
+			if (format.borders == B_TABLE_ALL_BORDERS) {
+				decoration.kind = Decoration::kFrame;
+				decoration.rect = frame;
+				fDecorations.push_back(decoration);
+			} else if (index / columns + rowSpan[index] < rows) {
+				decoration.kind = Decoration::kLine;
+				decoration.rect.Set(frame.left, frame.bottom, frame.right,
+					frame.bottom);
+				fDecorations.push_back(decoration);
+			}
+		}
+
+		y += groupHeight;
+		pageEmpty = false;
+		r0 = r1 + 1;
+	}
+	fTables[tableIndex].lineEnd = (int32)fLines.size();
+	y += 6;
 }
 
 
@@ -555,15 +1024,20 @@ DocumentLayout::_LayoutFlows(const BDocument& document,
 				box.labelX = 0;
 				box.hash = 0;
 				box.firstLine = (int32)fLines.size();
+				box.table = -1;
+				box.cell = 0;
+				box.cellBlock = 0;
+				box.framePage = -1;
 				if (flow->BlockAt(b)->Kind() != B_PARAGRAPH_BLOCK) {
 					fBoxes.push_back(box);
 					continue;
 				}
 				std::vector<character_attributes> attributes;
 				ParagraphInput input;
-				uint64_t hash = _Input(document, page.section, kFlows[f], b,
-					column, page.number, pageCount, input, attributes,
-					box.label, box.labelX, box.fields);
+				uint64_t hash = _Input(document,
+					make_position(page.section, b, 0, kFlows[f]), column,
+					page.number, pageCount, input, attributes, box.label,
+					box.labelX, box.fields);
 				std::shared_ptr<ParagraphLayout> layout;
 				std::map<uint64_t, Box>::iterator found = old.find(hash);
 				if (found != old.end())
@@ -591,6 +1065,7 @@ DocumentLayout::_LayoutFlows(const BDocument& document,
 					ref.line = l;
 					ref.page = p;
 					ref.x = page.frame.left + setup.left_margin;
+					ref.right = ref.x + column;
 					ref.top = y;
 					ref.bottom = y + line.height;
 					fLines.push_back(ref);
@@ -658,12 +1133,136 @@ DocumentLayout::_BoxIndex(const document_location& position) const
 			return -1;
 		return index;
 	}
-	int32 index = fSectionFirstBox[position.section] + position.block;
-	if (index < 0 || index >= (int32)fBoxes.size()
-		|| fBoxes[index].section != position.section
-		|| fBoxes[index].flow != BDocumentKit::B_BODY_FLOW)
+	const std::vector<int32>& blocks = fBlockBox[position.section];
+	if (position.block < 0 || position.block >= (int32)blocks.size())
 		return -1;
-	return index;
+	int32 index = blocks[position.block];
+	if (position.cell == 0)
+		return index;
+	// In a table cell.
+	if (fBoxes[index].table < 0)
+		return -1;
+	const TableInfo& table = fTables[fBoxes[index].table];
+	int32 cell = position.cell - 1;
+	if (cell < 0 || cell >= (int32)table.cellFirstBox.size()
+		|| position.cell_block < 0
+		|| position.cell_block >= table.cellBoxCount[cell])
+		return -1;
+	return table.cellFirstBox[cell] + position.cell_block;
+}
+
+
+int32
+DocumentLayout::_CellLine(int32 tableIndex, int32 row, float x,
+	bool last) const
+{
+	const TableInfo& table = fTables[tableIndex];
+	if (row < 0 || row >= table.rows)
+		return -1;
+	int32 best = -1;
+	float bestDistance = 0;
+	for (int32 c = 0; c < table.columns; c++) {
+		int32 cell = table.owner[row * table.columns + c];
+		if (cell < 0 || table.cellLineEnd[cell] <= table.cellFirstLine[cell])
+			continue;
+		const BRect& frame = table.cellFrames[cell];
+		float distance = x < frame.left ? frame.left - x
+			: x > frame.right ? x - frame.right : 0;
+		if (best < 0 || distance < bestDistance) {
+			best = cell;
+			bestDistance = distance;
+		}
+	}
+	if (best < 0)
+		return -1;
+	return last ? table.cellLineEnd[best] - 1 : table.cellFirstLine[best];
+}
+
+
+document_location
+DocumentLayout::NextCell(const document_location& position,
+	bool backward) const
+{
+	if (position.cell == 0)
+		return position;
+	document_location where = position;
+	where.cell = 0;
+	int32 index = _BoxIndex(where);
+	if (index < 0 || fBoxes[index].table < 0)
+		return position;
+	const TableInfo& table = fTables[fBoxes[index].table];
+	int32 count = table.rows * table.columns;
+	int32 step = backward ? -1 : 1;
+	for (int32 cell = position.cell - 1 + step; cell >= 0 && cell < count;
+			cell += step) {
+		if (table.owner[cell] != cell
+			|| table.cellLineEnd[cell] <= table.cellFirstLine[cell])
+			continue;
+		return _Position(fLines[table.cellFirstLine[cell]].box, 0);
+	}
+	return position;
+}
+
+
+bool
+DocumentLayout::ImageAt(BPoint point, document_location* position) const
+{
+	for (size_t i = 0; i < fBoxes.size(); i++) {
+		const Box& box = fBoxes[i];
+		if (box.framePage < 0 || box.cell != 0 || !box.frame.Contains(point))
+			continue;
+		*position = make_position(box.section, box.block, 0);
+		return true;
+	}
+	return false;
+}
+
+
+BRect
+DocumentLayout::BlockFrame(const document_location& position) const
+{
+	document_location where = position;
+	where.cell = 0;
+	int32 index = _BoxIndex(where);
+	if (index < 0)
+		return BRect();
+	const Box& box = fBoxes[index];
+	if (box.framePage >= 0)
+		return box.frame;
+	if (box.table < 0)
+		return BRect();
+	const TableInfo& table = fTables[box.table];
+	BRect frame;
+	for (size_t i = 0; i < table.cellFrames.size(); i++) {
+		if (table.cellFrames[i].IsValid())
+			frame = frame.IsValid() ? frame | table.cellFrames[i]
+				: table.cellFrames[i];
+	}
+	return frame;
+}
+
+
+void
+DocumentLayout::GetCells(const document_location& position, int32 firstRow,
+	int32 firstColumn, int32 lastRow, int32 lastColumn,
+	std::vector<BRect>& rects) const
+{
+	rects.clear();
+	document_location where = position;
+	where.cell = 0;
+	int32 index = _BoxIndex(where);
+	if (index < 0 || fBoxes[index].table < 0)
+		return;
+	const TableInfo& table = fTables[fBoxes[index].table];
+	for (int32 r = std::max<int32>(0, firstRow);
+			r <= std::min(lastRow, table.rows - 1); r++) {
+		for (int32 c = std::max<int32>(0, firstColumn);
+				c <= std::min(lastColumn, table.columns - 1); c++) {
+			int32 cell = r * table.columns + c;
+			if (table.owner[cell] == cell && table.cellFrames[cell].IsValid())
+				rects.push_back(table.cellFrames[cell]);
+		}
+	}
 }
 
 
@@ -731,8 +1330,11 @@ DocumentLayout::_LineIndex(int32 box, int32 line) const
 document_location
 DocumentLayout::_Position(int32 box, int32 offset) const
 {
-	return make_position(fBoxes[box].section, fBoxes[box].block,
-		_DocumentOffset(box, offset), fBoxes[box].flow);
+	document_location position = make_position(fBoxes[box].section,
+		fBoxes[box].block, _DocumentOffset(box, offset), fBoxes[box].flow);
+	position.cell = fBoxes[box].cell;
+	position.cell_block = fBoxes[box].cellBlock;
+	return position;
 }
 
 
@@ -820,22 +1422,23 @@ DocumentLayout::PositionAt(BPoint point) const
 		int32 index = std::max<int32>(0, box.firstLine - 1);
 		return _AtLine(index, point.x);
 	}
-	int32 first = box.firstLine;
-	int32 last = box.firstLine + box.lineCount - 1;
-	int32 index = first;
-	if (point.y >= fLines[last].top)
-		index = last;
-	else if (point.y > fLines[first].top) {
-		int32 low = first;
-		int32 high = last;
-		while (low < high) {
-			int32 middle = (low + high + 1) / 2;
-			if (fLines[middle].top <= point.y)
-				low = middle;
-			else
-				high = middle - 1;
+	// The nearest line, first by height, then across: the cells of a table
+	// row share their height.
+	int32 index = box.firstLine;
+	float bestY = 0;
+	float bestX = 0;
+	for (int32 i = box.firstLine; i < box.firstLine + box.lineCount; i++) {
+		const LineRef& ref = fLines[i];
+		float distanceY = point.y < ref.top ? ref.top - point.y
+			: point.y >= ref.bottom ? point.y - ref.bottom + 0.01f : 0;
+		float distanceX = point.x < ref.x ? ref.x - point.x
+			: point.x > ref.right ? point.x - ref.right : 0;
+		if (i == box.firstLine || distanceY < bestY
+			|| (distanceY == bestY && distanceX < bestX)) {
+			index = i;
+			bestY = distanceY;
+			bestX = distanceX;
 		}
-		index = low;
 	}
 	return _AtLine(index, point.x);
 }
@@ -850,9 +1453,40 @@ DocumentLayout::PositionAbove(const document_location& position,
 		return position;
 	int32 index = _LineIndex(box, fBoxes[box].layout->LineFor(
 		_Offset(box, position)));
+	if (fBoxes[box].cell != 0) {
+		// In a cell: its lines, then the cell above, then the line before
+		// the table.
+		int32 table = fBoxes[_BoxIndex(make_position(position.section,
+			position.block, 0))].table;
+		const TableInfo& info = fTables[table];
+		int32 cell = position.cell - 1;
+		if (index > info.cellFirstLine[cell])
+			return _AtLine(index - 1, x);
+		int32 row = cell / info.columns;
+		int32 line = _CellLine(table, row - 1, x, true);
+		while (line < 0 && --row >= 0)
+			line = _CellLine(table, row - 1, x, true);
+		if (line >= 0)
+			return _AtLine(line, x);
+		if (info.firstLine > fBoxes[box].groupFirst)
+			return _AtLine(info.firstLine - 1, x);
+		return _Position(box, 0);
+	}
 	if (index == fBoxes[box].groupFirst)
 		return _Position(box, 0);
-	return _AtLine(index - 1, x);
+	int32 target = index - 1;
+	int32 targetBox = fLines[target].box;
+	if (fBoxes[targetBox].cell != 0) {
+		// Up into a table: its last row, the cell under x.
+		int32 table = fBoxes[_BoxIndex(make_position(fBoxes[targetBox]
+			.section, fBoxes[targetBox].block, 0))].table;
+		for (int32 row = fTables[table].rows - 1; row >= 0; row--) {
+			int32 line = _CellLine(table, row, x, true);
+			if (line >= 0)
+				return _AtLine(line, x);
+		}
+	}
+	return _AtLine(target, x);
 }
 
 
@@ -865,11 +1499,46 @@ DocumentLayout::PositionBelow(const document_location& position,
 		return position;
 	int32 index = _LineIndex(box, fBoxes[box].layout->LineFor(
 		_Offset(box, position)));
-	if (index + 1 >= fBoxes[box].groupEnd) {
-		return _Position(box, (int32)fBoxes[box].layout->Input().text
-			.size());
+	int32 end = (int32)fBoxes[box].layout->Input().text.size();
+	if (fBoxes[box].cell != 0) {
+		// In a cell: its lines, then the cell below, then the line after
+		// the table.
+		int32 table = fBoxes[_BoxIndex(make_position(position.section,
+			position.block, 0))].table;
+		const TableInfo& info = fTables[table];
+		int32 cell = position.cell - 1;
+		if (index + 1 < info.cellLineEnd[cell])
+			return _AtLine(index + 1, x);
+		int32 row = cell / info.columns;
+		// Below the rows the cell spans.
+		int32 column = cell % info.columns;
+		while (row + 1 < info.rows
+			&& info.owner[(row + 1) * info.columns + column] == cell)
+			row++;
+		for (row++; row < info.rows; row++) {
+			int32 line = _CellLine(table, row, x, false);
+			if (line >= 0)
+				return _AtLine(line, x);
+		}
+		if (info.lineEnd < fBoxes[box].groupEnd)
+			return _AtLine(info.lineEnd, x);
+		return _Position(box, end);
 	}
-	return _AtLine(index + 1, x);
+	if (index + 1 >= fBoxes[box].groupEnd)
+		return _Position(box, end);
+	int32 target = index + 1;
+	int32 targetBox = fLines[target].box;
+	if (fBoxes[targetBox].cell != 0) {
+		// Down into a table: its first row, the cell under x.
+		int32 table = fBoxes[_BoxIndex(make_position(fBoxes[targetBox]
+			.section, fBoxes[targetBox].block, 0))].table;
+		for (int32 row = 0; row < fTables[table].rows; row++) {
+			int32 line = _CellLine(table, row, x, false);
+			if (line >= 0)
+				return _AtLine(line, x);
+		}
+	}
+	return _AtLine(target, x);
 }
 
 
@@ -1157,6 +1826,80 @@ void
 DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 {
 	const PageBox& page = fPages[index];
+
+	// Cell shading, then images and captions, then borders.
+	for (int32 pass = 0; pass < 3; pass++) {
+		for (size_t i = 0; i < fDecorations.size(); i++) {
+			const Decoration& decoration = fDecorations[i];
+			if (decoration.page != index)
+				continue;
+			int32 kind = decoration.kind;
+			if ((pass == 0) != (kind == Decoration::kFill)
+				|| (pass == 1) != (kind == Decoration::kImage
+					|| kind == Decoration::kCaption))
+				continue;
+			BRect rect = decoration.rect.OffsetByCopy(-offset.x, -offset.y);
+			view->SetDrawingMode(B_OP_COPY);
+			view->SetHighColor(decoration.color);
+			switch (kind) {
+				case Decoration::kFill:
+					view->FillRect(rect);
+					break;
+				case Decoration::kFrame:
+					view->SetPenSize(decoration.width);
+					view->StrokeRect(rect);
+					view->SetPenSize(1);
+					break;
+				case Decoration::kLine:
+					view->SetPenSize(decoration.width);
+					view->StrokeLine(rect.LeftTop(), rect.RightBottom());
+					view->SetPenSize(1);
+					break;
+				case Decoration::kImage:
+				{
+					BBitmap* bitmap = fBoxes[decoration.box].bitmap.get();
+					if (bitmap != NULL) {
+						view->SetDrawingMode(B_OP_ALPHA);
+						view->SetBlendingMode(B_PIXEL_ALPHA,
+							B_ALPHA_OVERLAY);
+						view->DrawBitmap(bitmap, bitmap->Bounds(), rect,
+							B_FILTER_BITMAP_BILINEAR);
+						view->SetDrawingMode(B_OP_COPY);
+					} else {
+						// A picture no translator reads: its place.
+						view->SetHighColor(236, 238, 242);
+						view->FillRect(rect);
+						view->SetHighColor(170, 176, 186);
+						view->StrokeRect(rect);
+						view->StrokeLine(rect.LeftTop(), rect.RightBottom());
+						view->StrokeLine(rect.LeftBottom(), rect.RightTop());
+					}
+					break;
+				}
+				case Decoration::kCaption:
+				{
+					BFont font(be_plain_font);
+					font.SetFace(B_ITALIC_FACE);
+					font.SetSize(9);
+					view->SetFont(&font, B_FONT_ALL);
+					view->SetHighColor(90, 96, 106);
+					view->SetDrawingMode(B_OP_OVER);
+					float width = font.StringWidth(decoration.text.c_str());
+					const BRect& image = fBoxes[decoration.box].frame;
+					float center = (image.left + image.right) / 2 - offset.x;
+					float x = std::max(rect.left, std::min(center - width / 2,
+						rect.right - width));
+					font_height height;
+					font.GetHeight(&height);
+					view->DrawString(decoration.text.c_str(),
+						BPoint(x, rect.top + height.ascent + 2));
+					view->SetDrawingMode(B_OP_COPY);
+					break;
+				}
+			}
+		}
+	}
+
 	std::vector<int32> lines;
 	for (int32 i = page.firstLine; i < page.firstLine + page.lineCount; i++)
 		lines.push_back(i);

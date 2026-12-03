@@ -36,7 +36,8 @@ enum {
 // does not know is skipped, a field that is missing takes its default.
 enum {
 	R5_DOCUMENT_FORMAT_VERSION = 2
-	// 2: styles, lists, headers and footers, page number fields.
+	// 2: styles, lists, headers and footers, page number fields, tables
+	// and images.
 };
 
 // The BFS attributes of a document. Quill writes them on save, a translator
@@ -304,6 +305,9 @@ bool	operator==(const paragraph_attributes& a,
 bool	operator==(const page_setup& a, const page_setup& b);
 int		compare_positions(const document_position& a,
 			const document_position& b);
+// The index of the position's block in the flow it is in: `cell_block` in a
+// table cell, else `block`.
+int32	position_block(const document_location& position);
 
 // Since format version 2.
 int		compare_positions(const document_location& a,

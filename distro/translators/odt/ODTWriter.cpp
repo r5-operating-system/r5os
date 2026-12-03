@@ -17,9 +17,11 @@
 
 #include <document/Block.h>
 #include <document/Flow.h>
+#include <document/ImageBlock.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
 #include <document/Style.h>
+#include <document/Table.h>
 #include <document/TextRun.h>
 
 #include <map>
@@ -50,6 +52,10 @@ static const char* kSvg
 	= "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0";
 static const char* kMeta = "urn:oasis:names:tc:opendocument:xmlns:meta:1.0";
 static const char* kDc = "http://purl.org/dc/elements/1.1/";
+static const char* kTable = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
+static const char* kDraw
+	= "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0";
+static const char* kXlink = "http://www.w3.org/1999/xlink";
 static const char* kManifest
 	= "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0";
 
@@ -92,6 +98,9 @@ add_namespaces(pugi::xml_node root)
 	root.append_attribute("xmlns:text") = kText;
 	root.append_attribute("xmlns:fo") = kFo;
 	root.append_attribute("xmlns:svg") = kSvg;
+	root.append_attribute("xmlns:table") = kTable;
+	root.append_attribute("xmlns:draw") = kDraw;
+	root.append_attribute("xmlns:xlink") = kXlink;
 	root.append_attribute("office:version") = "1.3";
 }
 
@@ -148,13 +157,82 @@ struct ParagraphStyle {
 };
 
 
+// A cell's look as an ODF cell style.
+struct CellStyle {
+	bool				shaded;
+	rgb_color			background;
+	std::string			top;			// fo:border-top, ... or "none"
+	std::string			bottom;
+	std::string			left;
+	std::string			right;
+	float				padding;
+	int32				vertical;
+
+	bool operator==(const CellStyle& other) const
+	{
+		return shaded == other.shaded
+			&& (!shaded || (background.red == other.background.red
+				&& background.green == other.background.green
+				&& background.blue == other.background.blue))
+			&& top == other.top && bottom == other.bottom
+			&& left == other.left && right == other.right
+			&& padding == other.padding && vertical == other.vertical;
+	}
+};
+
+
+struct TableStyle {
+	float				width;
+	std::vector<float>	columns;
+};
+
+
+struct GraphicStyle {
+	int32				wrap;
+};
+
+
 // The automatic styles of one file: content.xml, or styles.xml for the
 // header and the footer.
 struct AutomaticStyles {
 	std::vector<TextStyle>		text;
 	std::vector<ParagraphStyle>	paragraphs;
 	std::vector<int32>			lists;
+	std::vector<TableStyle>		tables;
+	std::vector<CellStyle>		cells;
+	std::vector<GraphicStyle>	graphics;
 };
+
+
+// A picture of the package: Pictures/<name>.
+struct Picture {
+	std::string			path;
+	const void*			data;
+	size_t				size;
+	std::string			mimeType;
+};
+
+
+static const char*
+picture_extension(const char* mimeType)
+{
+	static const struct { const char* type; const char* extension; } kTypes[]
+		= {
+		{ "image/png", "png" },
+		{ "image/jpeg", "jpg" },
+		{ "image/gif", "gif" },
+		{ "image/bmp", "bmp" },
+		{ "image/x-bmp", "bmp" },
+		{ "image/svg+xml", "svg" },
+		{ "image/webp", "webp" },
+		{ "image/tiff", "tif" }
+	};
+	for (size_t i = 0; i < sizeof(kTypes) / sizeof(kTypes[0]); i++) {
+		if (strcmp(kTypes[i].type, mimeType) == 0)
+			return kTypes[i].extension;
+	}
+	return "bin";
+}
 
 
 class Writer {
@@ -185,6 +263,11 @@ private:
 									const BParagraph* paragraph);
 			void				_Flow(pugi::xml_node parent,
 									const BFlow* flow);
+			void				_Table(pugi::xml_node parent,
+									const BTable* table);
+			std::string			_CellStyle(const CellStyle& cell);
+			void				_Image(pugi::xml_node parent,
+									const BImageBlock* image);
 			void				_ListStyle(pugi::xml_node automatic,
 									int32 id);
 			void				_AutomaticStyles(pugi::xml_node automatic);
@@ -202,12 +285,17 @@ private:
 			std::map<int32, std::string> fStyleNames;
 			std::set<int32>		fWrittenLists;
 			std::vector<std::string> fFamilies;
+			std::vector<Picture> fPictures;
+			int32				fTableCount;
+			int32				fImageCount;
 };
 
 
 Writer::Writer(const BDocument& document)
 	:
-	fDocument(document)
+	fDocument(document),
+	fTableCount(0),
+	fImageCount(0)
 {
 	fFamilies.push_back(_Family(document.DefaultAttributes()));
 
@@ -555,6 +643,16 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 
 	for (int32 b = 0; b < flow->CountBlocks(); b++) {
 		BBlock* block = flow->BlockAt(b);
+		if (block->Kind() == B_TABLE_BLOCK
+			|| block->Kind() == B_IMAGE_BLOCK) {
+			open.clear();
+			openList = 0;
+			if (block->Kind() == B_TABLE_BLOCK)
+				_Table(parent, static_cast<const BTable*>(block));
+			else
+				_Image(parent, static_cast<const BImageBlock*>(block));
+			continue;
+		}
 		if (block->Kind() != B_PARAGRAPH_BLOCK)
 			continue;
 		const BParagraph* paragraph = static_cast<const BParagraph*>(block);
@@ -608,6 +706,189 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 		Open& current = open.back();
 		current.item = current.list.append_child("text:list-item");
 		_Paragraph(current.item, paragraph);
+	}
+}
+
+
+std::string
+Writer::_CellStyle(const CellStyle& cell)
+{
+	for (size_t i = 0; i < fAutomatic.cells.size(); i++) {
+		if (fAutomatic.cells[i] == cell) {
+			char name[16];
+			snprintf(name, sizeof(name), "C%d", (int)i + 1);
+			return fPrefix + name;
+		}
+	}
+	fAutomatic.cells.push_back(cell);
+	char name[16];
+	snprintf(name, sizeof(name), "C%d", (int)fAutomatic.cells.size());
+	return fPrefix + name;
+}
+
+
+void
+Writer::_Table(pugi::xml_node parent, const BTable* table)
+{
+	const table_format& format = table->Format();
+	TableStyle style;
+	style.width = table->Width();
+	for (int32 c = 0; c < table->CountColumns(); c++)
+		style.columns.push_back(table->ColumnWidth(c));
+	fAutomatic.tables.push_back(style);
+	int32 index = (int32)fAutomatic.tables.size();
+	char name[32];
+	snprintf(name, sizeof(name), "%sTable%d", fPrefix.c_str(), (int)index);
+	std::string tableStyle = name;
+
+	pugi::xml_node node = parent.append_child("table:table");
+	snprintf(name, sizeof(name), "Table%d", (int)++fTableCount);
+	node.append_attribute("table:name") = name;
+	node.append_attribute("table:style-name") = tableStyle.c_str();
+	for (int32 c = 0; c < table->CountColumns(); c++) {
+		snprintf(name, sizeof(name), "%s.C%d", tableStyle.c_str(),
+			(int)c + 1);
+		node.append_child("table:table-column")
+			.append_attribute("table:style-name") = name;
+	}
+
+	char border[64];
+	snprintf(border, sizeof(border), "%s solid %s",
+		points(format.border_width > 0 ? format.border_width : 0.5f).c_str(),
+		color(format.border_color).c_str());
+	int32 rows = table->CountRows();
+	pugi::xml_node header;
+	if (format.header_rows > 0)
+		header = node.append_child("table:table-header-rows");
+	for (int32 r = 0; r < rows; r++) {
+		pugi::xml_node row = (r < format.header_rows ? header : node)
+			.append_child("table:table-row");
+		for (int32 c = 0; c < table->CountColumns(); c++) {
+			// A cell under another cell's span is covered.
+			bool covered = false;
+			for (int32 rr = 0; rr <= r && !covered; rr++) {
+				for (int32 cc = 0; cc <= c && !covered; cc++) {
+					if (rr == r && cc == c)
+						continue;
+					const table_cell_format& other
+						= table->CellFormat(rr, cc);
+					covered = rr + other.row_span > r
+						&& cc + other.column_span > c;
+				}
+			}
+			if (covered) {
+				row.append_child("table:covered-table-cell");
+				continue;
+			}
+			const table_cell_format& cellFormat = table->CellFormat(r, c);
+			CellStyle cell;
+			cell.shaded = false;
+			cell.background = make_color(255, 255, 255, 255);
+			if ((cellFormat.flags & B_CELL_SHADED) != 0) {
+				cell.shaded = true;
+				cell.background = cellFormat.shading;
+			} else if (r < format.header_rows) {
+				cell.shaded = true;
+				cell.background = format.header_color;
+			} else if ((format.flags & B_TABLE_BANDED) != 0
+				&& (r - format.header_rows) % 2 == 1) {
+				cell.shaded = true;
+				cell.background = format.band_color;
+			}
+			int32 lastRow = r + cellFormat.row_span - 1;
+			cell.top = cell.bottom = cell.left = cell.right = "none";
+			if (format.borders == B_TABLE_ALL_BORDERS)
+				cell.top = cell.bottom = cell.left = cell.right = border;
+			else if (format.borders == B_TABLE_ROW_BORDERS
+				&& lastRow < rows - 1)
+				cell.bottom = border;
+			cell.padding = format.cell_padding;
+			cell.vertical = cellFormat.vertical_alignment;
+
+			pugi::xml_node cellNode = row.append_child("table:table-cell");
+			cellNode.append_attribute("table:style-name")
+				= _CellStyle(cell).c_str();
+			cellNode.append_attribute("office:value-type") = "string";
+			if (cellFormat.column_span > 1) {
+				cellNode.append_attribute("table:number-columns-spanned")
+					= (int)cellFormat.column_span;
+			}
+			if (cellFormat.row_span > 1) {
+				cellNode.append_attribute("table:number-rows-spanned")
+					= (int)cellFormat.row_span;
+			}
+			// A list in a cell is its own list there.
+			std::set<int32> lists = fWrittenLists;
+			_Flow(cellNode, table->CellAt(r, c));
+			fWrittenLists = lists;
+		}
+	}
+}
+
+
+void
+Writer::_Image(pugi::xml_node parent, const BImageBlock* image)
+{
+	const image_format& format = image->Format();
+	if (image->DataSize() == 0)
+		return;
+	char path[64];
+	snprintf(path, sizeof(path), "Pictures/image%d.%s", (int)++fImageCount,
+		picture_extension(image->MimeType()));
+	Picture picture;
+	picture.path = path;
+	picture.data = image->Data();
+	picture.size = image->DataSize();
+	picture.mimeType = image->MimeType();
+	fPictures.push_back(picture);
+
+	GraphicStyle graphic;
+	graphic.wrap = format.wrap;
+	fAutomatic.graphics.push_back(graphic);
+	char styleName[16];
+	snprintf(styleName, sizeof(styleName), "fr%d",
+		(int)fAutomatic.graphics.size());
+
+	// An inline picture sits in a paragraph of its own, aligned as the
+	// picture is; the others are anchored to that paragraph.
+	paragraph_attributes a;
+	default_paragraph_attributes(&a);
+	a.alignment = format.alignment;
+	a.space_before = 0;
+	pugi::xml_node p = parent.append_child("text:p");
+	p.append_attribute("text:style-name") = _ParagraphStyle(a,
+		B_PARAGRAPH_ALIGNMENT | B_PARAGRAPH_SPACE_BEFORE).c_str();
+	pugi::xml_node frame = p.append_child("draw:frame");
+	frame.append_attribute("draw:style-name") = (fPrefix + styleName).c_str();
+	char name[32];
+	snprintf(name, sizeof(name), "Image%d", (int)fImageCount);
+	frame.append_attribute("draw:name") = name;
+	frame.append_attribute("text:anchor-type")
+		= format.wrap == B_IMAGE_WRAP_INLINE ? "as-char" : "paragraph";
+	frame.append_attribute("svg:width") = points(format.width).c_str();
+	frame.append_attribute("svg:height") = points(format.height).c_str();
+	pugi::xml_node picture_node = frame.append_child("draw:image");
+	picture_node.append_attribute("xlink:href") = path;
+	picture_node.append_attribute("xlink:type") = "simple";
+	picture_node.append_attribute("xlink:show") = "embed";
+	picture_node.append_attribute("xlink:actuate") = "onLoad";
+	picture_node.append_attribute("draw:mime-type") = image->MimeType();
+	if (image->AltText()[0] != '\0')
+		frame.append_child("svg:desc").text() = image->AltText();
+
+	// The caption is the paragraph after it, in the Caption style.
+	if (image->Caption()[0] != '\0') {
+		const BStyle* captionStyle = fDocument.FindStyle("Caption",
+			B_PARAGRAPH_STYLE_KIND);
+		paragraph_attributes c;
+		default_paragraph_attributes(&c);
+		c.style = captionStyle != NULL ? captionStyle->ID() : 0;
+		c.alignment = format.alignment;
+		pugi::xml_node caption = parent.append_child("text:p");
+		caption.append_attribute("text:style-name") = _ParagraphStyle(c,
+			captionStyle != NULL ? B_PARAGRAPH_ALIGNMENT
+				: B_PARAGRAPH_ALL).c_str();
+		caption.text() = image->Caption();
 	}
 }
 
@@ -686,6 +967,81 @@ Writer::_AutomaticStyles(pugi::xml_node automatic)
 	}
 	for (size_t i = 0; i < fAutomatic.lists.size(); i++)
 		_ListStyle(automatic, fAutomatic.lists[i]);
+
+	static const char* kVertical[] = { "top", "middle", "bottom" };
+	for (size_t i = 0; i < fAutomatic.tables.size(); i++) {
+		const TableStyle& table = fAutomatic.tables[i];
+		char name[32];
+		snprintf(name, sizeof(name), "%sTable%d", fPrefix.c_str(),
+			(int)i + 1);
+		pugi::xml_node style = automatic.append_child("style:style");
+		style.append_attribute("style:name") = name;
+		style.append_attribute("style:family") = "table";
+		pugi::xml_node properties
+			= style.append_child("style:table-properties");
+		properties.append_attribute("style:width")
+			= points(table.width).c_str();
+		properties.append_attribute("table:align") = "left";
+		for (size_t c = 0; c < table.columns.size(); c++) {
+			char column[48];
+			snprintf(column, sizeof(column), "%s.C%d", name, (int)c + 1);
+			pugi::xml_node columnStyle = automatic.append_child("style:style");
+			columnStyle.append_attribute("style:name") = column;
+			columnStyle.append_attribute("style:family") = "table-column";
+			columnStyle.append_child("style:table-column-properties")
+				.append_attribute("style:column-width")
+					= points(table.columns[c]).c_str();
+		}
+	}
+	for (size_t i = 0; i < fAutomatic.cells.size(); i++) {
+		const CellStyle& cell = fAutomatic.cells[i];
+		char name[16];
+		snprintf(name, sizeof(name), "C%d", (int)i + 1);
+		pugi::xml_node style = automatic.append_child("style:style");
+		style.append_attribute("style:name") = (fPrefix + name).c_str();
+		style.append_attribute("style:family") = "table-cell";
+		pugi::xml_node properties
+			= style.append_child("style:table-cell-properties");
+		properties.append_attribute("fo:background-color")
+			= cell.shaded ? color(cell.background).c_str() : "transparent";
+		properties.append_attribute("fo:padding")
+			= points(cell.padding).c_str();
+		properties.append_attribute("fo:border-top") = cell.top.c_str();
+		properties.append_attribute("fo:border-bottom") = cell.bottom.c_str();
+		properties.append_attribute("fo:border-left") = cell.left.c_str();
+		properties.append_attribute("fo:border-right") = cell.right.c_str();
+		int32 vertical = cell.vertical >= 0 && cell.vertical <= 2
+			? cell.vertical : 0;
+		properties.append_attribute("style:vertical-align")
+			= kVertical[vertical];
+	}
+	for (size_t i = 0; i < fAutomatic.graphics.size(); i++) {
+		const GraphicStyle& graphic = fAutomatic.graphics[i];
+		char name[16];
+		snprintf(name, sizeof(name), "fr%d", (int)i + 1);
+		pugi::xml_node style = automatic.append_child("style:style");
+		style.append_attribute("style:name") = (fPrefix + name).c_str();
+		style.append_attribute("style:family") = "graphic";
+		pugi::xml_node properties
+			= style.append_child("style:graphic-properties");
+		// style:wrap says where the text goes: beside a picture at the
+		// left the text is at its right.
+		const char* wrap = "none";
+		const char* position = "center";
+		if (graphic.wrap == B_IMAGE_WRAP_SQUARE_LEFT) {
+			wrap = "right";
+			position = "left";
+		} else if (graphic.wrap == B_IMAGE_WRAP_SQUARE_RIGHT) {
+			wrap = "left";
+			position = "right";
+		}
+		properties.append_attribute("style:wrap") = wrap;
+		properties.append_attribute("style:vertical-pos") = "top";
+		properties.append_attribute("style:vertical-rel")
+			= graphic.wrap == B_IMAGE_WRAP_INLINE ? "baseline" : "paragraph";
+		properties.append_attribute("style:horizontal-pos") = position;
+		properties.append_attribute("style:horizontal-rel") = "paragraph";
+	}
 }
 
 
@@ -864,6 +1220,13 @@ Writer::_Manifest()
 		if (i == 0)
 			entry.append_attribute("manifest:version") = "1.3";
 	}
+	for (size_t i = 0; i < fPictures.size(); i++) {
+		pugi::xml_node entry = root.append_child("manifest:file-entry");
+		entry.append_attribute("manifest:full-path")
+			= fPictures[i].path.c_str();
+		entry.append_attribute("manifest:media-type")
+			= fPictures[i].mimeType.c_str();
+	}
 	return save(xml);
 }
 
@@ -893,6 +1256,11 @@ Writer::Write(BPositionIO& target)
 			meta.size(), MZ_DEFAULT_COMPRESSION)
 		&& mz_zip_writer_add_mem(&zip, "META-INF/manifest.xml",
 			manifest.data(), manifest.size(), MZ_DEFAULT_COMPRESSION);
+	// Pictures are mostly compressed already.
+	for (size_t i = 0; ok && i < fPictures.size(); i++) {
+		ok = mz_zip_writer_add_mem(&zip, fPictures[i].path.c_str(),
+			fPictures[i].data, fPictures[i].size, MZ_NO_COMPRESSION);
+	}
 	void* archive = NULL;
 	size_t size = 0;
 	if (ok)

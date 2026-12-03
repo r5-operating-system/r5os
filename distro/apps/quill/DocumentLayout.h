@@ -12,6 +12,7 @@
 // centred. The page view scales it to the screen; printing draws one page
 // at its own origin.
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <vector>
@@ -25,7 +26,13 @@
 #include "TextLayout.h"
 
 
+class BBitmap;
 class BView;
+
+
+namespace BDocumentKit {
+	class BTable;
+}
 
 
 namespace Quill {
@@ -105,6 +112,24 @@ public:
 			document_extent		ParagraphAt(
 									const document_location& position) const;
 
+			// The start of the next (or previous) cell of the table the
+			// position is in; the same position in the last cell.
+			document_location	NextCell(const document_location& position,
+									bool backward) const;
+			// The image under `point` on the canvas: its block.
+			bool				ImageAt(BPoint point,
+									document_location* position) const;
+			// The frame of the table or image at `position` (`block` of the
+			// body), on the canvas; an invalid rect when it is not laid out.
+			BRect				BlockFrame(const document_location& position)
+									const;
+			// The cells from (`firstRow`, `firstColumn`) to (`lastRow`,
+			// `lastColumn`) of the table at `position`, on the canvas.
+			void				GetCells(const document_location& position,
+									int32 firstRow, int32 firstColumn,
+									int32 lastRow, int32 lastColumn,
+									std::vector<BRect>& rects) const;
+
 			// The selection as rectangles on the canvas.
 			void				GetSelection(const document_extent& range,
 									std::vector<BRect>& rects) const;
@@ -121,17 +146,34 @@ private:
 			struct LineRef;
 
 			struct Field;
+			struct TableInfo;
+			struct Decoration;
 
 			// The layout input of a paragraph and its hash. A field shows
 			// its value: the page number or the page count.
 			uint64_t			_Input(const BDocument& document,
-									int32 section, int32 flow, int32 block,
+									const document_location& where,
 									float width, int32 pageNumber,
 									int32 pageCount, ParagraphInput& input,
 									std::vector<character_attributes>&
 										runAttributes,
 									std::string& label, float& labelX,
 									std::vector<Field>& fields);
+			// The paragraphs of a table cell, the boxes not yet added;
+			// returns the height of their lines.
+			float				_LayoutParagraphs(const BDocument& document,
+									const document_location& first,
+									int32 count, float width,
+									std::map<uint64_t, Box>& old,
+									std::vector<Box>& boxes,
+									std::vector<float>& tops);
+			void				_LayoutTable(const BDocument& document,
+									const BDocumentKit::BTable* table,
+									Box& tableBox, float column,
+									float bottom,
+									std::map<uint64_t, Box>& old, float& y,
+									bool& pageEmpty,
+									const std::function<void()>& newPage);
 			// The header and footer of every page.
 			void				_LayoutFlows(const BDocument& document,
 									std::map<uint64_t, Box>& old);
@@ -146,6 +188,10 @@ private:
 			int32				_BoxIndex(const document_location& position)
 									const;
 			int32				_LineIndex(int32 box, int32 line) const;
+			// The line of the cell of `table` in `row` under canvas `x`: its
+			// first or its last line; -1 when the row has none.
+			int32				_CellLine(int32 table, int32 row, float x,
+									bool last) const;
 			document_location	_Position(int32 box, int32 offset) const;
 			document_location	_AtLine(int32 lineIndex, float x) const;
 			void				_DrawShaped(BView* view, const GlyphRun& run,
@@ -155,6 +201,11 @@ private:
 
 			std::vector<Box>	fBoxes;
 			std::vector<int32>	fSectionFirstBox;
+			std::vector<std::vector<int32> > fBlockBox;
+				// section, block -> its box
+			std::vector<TableInfo> fTables;
+			std::vector<Decoration> fDecorations;
+			std::map<uint64_t, std::shared_ptr<BBitmap> > fBitmaps;
 			std::map<int32, int32> fFlowFirstBox;
 				// page * 4 + flow -> its first box
 			mutable int32		fEditPage;

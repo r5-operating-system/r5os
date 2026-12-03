@@ -46,6 +46,33 @@ enum {
 
 	// Insert
 	MSG_LINE_BREAK			= 'qlbr',
+	MSG_INSERT_TABLE		= 'qitb',	// asks the size
+	MSG_INSERT_TABLE_SIZE	= 'qits',	// int32 "rows", "columns",
+										// bool "header"
+	MSG_INSERT_IMAGE		= 'qiim',	// asks the file
+	MSG_IMAGE_FILE			= 'qiif',	// "refs"; bool "replace"
+
+	// Table: the table the caret is in
+	MSG_TABLE_ROW			= 'qtrw',	// int32 "where": 0 above, 1 below;
+										// bool "tab": the caret goes there
+	MSG_TABLE_COLUMN		= 'qtcl',	// int32 "where": 0 left, 1 right
+	MSG_TABLE_DELETE_ROW	= 'qtdr',
+	MSG_TABLE_DELETE_COLUMN	= 'qtdc',
+	MSG_TABLE_DELETE		= 'qtdt',
+	MSG_TABLE_MERGE			= 'qtmg',
+	MSG_TABLE_SPLIT			= 'qtsp',
+	MSG_TABLE_FORMAT		= 'qtfm',	// any of int32 "rows", "columns",
+										// "borders"; bool "header",
+										// "banded"; rgb "shading"
+	MSG_CELL_ALIGN			= 'qcal',	// int32 "align", "vertical"
+
+	// Image: the chosen image
+	MSG_IMAGE_FORMAT		= 'qifm',	// any of float "width", "height";
+										// bool "keep";
+										// int32 "wrap"; string "caption",
+										// "alt"
+	MSG_IMAGE_RESET_SIZE	= 'qirs',
+	MSG_IMAGE_REPLACE		= 'qirp',
 
 	// Format
 	MSG_BOLD				= 'qbld',
