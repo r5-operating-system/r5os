@@ -417,7 +417,11 @@ MessageAdapter::_R5FlattenedSize(const BMessage *from)
 			flattenedSize += (miniData ? sizeof(uint8) : sizeof(uint32));
 
 		// data size
-		flattenedSize += (miniData ? sizeof(uint8) : sizeof(size_t));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+		flattenedSize += (miniData ? sizeof(uint8) : sizeof(int32));
+// SPDX-SnippetEnd
 
 		// name length and name
 		flattenedSize += 1 + min_c(field->name_length - 1, 255);
@@ -428,8 +432,13 @@ MessageAdapter::_R5FlattenedSize(const BMessage *from)
 		else {
 			uint8 *source = data + field->offset + field->name_length;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			// the items are stored with an uint32 size before them
 			for (uint32 i = 0; i < field->count; i++) {
-				ssize_t itemSize = *(ssize_t *)source + sizeof(ssize_t);
+				ssize_t itemSize = *(uint32 *)source + sizeof(uint32);
+// SPDX-SnippetEnd
 				flattenedSize += pad_to_8(itemSize);
 				source += itemSize;
 			}
@@ -532,8 +541,12 @@ MessageAdapter::_FlattenR5Message(uint32 format, const BMessage *from,
 			*pointer = (uint8)field->data_size;
 			pointer++;
 		} else {
-			*(ssize_t *)pointer = field->data_size;
-			pointer += sizeof(ssize_t);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			*(int32 *)pointer = field->data_size;
+			pointer += sizeof(int32);
+// SPDX-SnippetEnd
 		}
 
 		// name
@@ -550,9 +563,15 @@ MessageAdapter::_FlattenR5Message(uint32 format, const BMessage *from,
 			memcpy(pointer, source, field->data_size);
 			pointer += field->data_size;
 		} else {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			// the items are stored with an uint32 size before them, as in
+			// the R5 format
 			uint8 *previous = pointer;
 			for (uint32 i = 0; i < field->count; i++) {
-				ssize_t itemSize = *(ssize_t *)source + sizeof(ssize_t);
+				ssize_t itemSize = *(uint32 *)source + sizeof(uint32);
+// SPDX-SnippetEnd
 				memcpy(pointer, source, itemSize);
 				ssize_t paddedSize = pad_to_8(itemSize);
 				memset(pointer + itemSize, 0, paddedSize - itemSize);
@@ -564,7 +583,11 @@ MessageAdapter::_FlattenR5Message(uint32 format, const BMessage *from,
 			if (flags & R5_FIELD_FLAG_MINI_DATA)
 				*fieldSize = (uint8)(pointer - previous);
 			else
-				*(ssize_t *)fieldSize = (pointer - previous);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+				*(int32 *)fieldSize = (pointer - previous);
+// SPDX-SnippetEnd
 		}
 	}
 

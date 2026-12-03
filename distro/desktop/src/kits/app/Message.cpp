@@ -2558,7 +2558,11 @@ BMessage::_SendFlattenedMessage(void* data, int32 size, port_id port,
 	} else if (magic == MESSAGE_FORMAT_R5) {
 		uint8* header = (uint8*)data;
 		header += sizeof(uint32) /* magic */ + sizeof(uint32) /* checksum */
-			+ sizeof(ssize_t) /* flattenedSize */ + sizeof(int32) /* what */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			+ sizeof(int32) /* flattenedSize */ + sizeof(int32) /* what */
+// SPDX-SnippetEnd
 			+ sizeof(uint8) /* flags */;
 		*(int32*)header = token;
 	} else if (((KMessage::Header*)data)->magic
