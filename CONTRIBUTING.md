@@ -1,0 +1,138 @@
+<!-- SPDX-License-Identifier: MIT -->
+
+# Contributing to R5
+
+Thanks for looking. R5 is a small project, and every pull request gets read by a
+person. This page covers how a change gets in, and the few rules that trip people
+up, mostly about licences.
+
+The full rulebook is [`AGENTS.md`](AGENTS.md). It is written for AI agents and
+people alike, and it wins when this page is shorter than it.
+
+## Where we'd love help most: GPU drivers
+
+If you want to write GPU drivers, you are the person we're looking for. R5 draws
+the desktop and runs Vulkan on AMD graphics through a small R5 interface in the
+kernel and RADV from Mesa. The same interface is meant for more vendors: Intel is
+next ([#4503](https://github.com/r5-operating-system/r5os/issues/4503)), then
+NVIDIA ([#4596](https://github.com/r5-operating-system/r5os/issues/4596)), and
+more AMD generations are welcome too.
+
+Start with [`docs/GPU-ARCHITECTURE.md`](docs/GPU-ARCHITECTURE.md) for the design
+and [`docs/HARDWARE-BRINGUP.md`](docs/HARDWARE-BRINGUP.md) for how we work on real
+hardware: capture what Linux does on the same machine first, then compare the
+whole R5 path against it. Open an issue or a draft pull request early, so we can
+think along before you're deep in.
+
+## You don't have to write C++
+
+Some of the most useful help isn't code:
+
+- **Testing on real hardware.** Boot R5 from a USB stick and tell us what broke.
+  Name the machine and attach the syslog. We can't buy every laptop.
+- **Bug reports.** A GitHub issue with the steps to make it happen again is worth
+  more than a long description.
+- **Translations.** R5's own programs keep theirs in `distro/catalogs/`. See
+  [`docs/TRANSLATIONS.md`](docs/TRANSLATIONS.md).
+- **Documentation.** The R5Book in `docs/r5book/` is the developer guide.
+- **Test files.** Documents, images or disk images that break something, with a
+  line on what goes wrong.
+
+## How a change gets in
+
+1. Fork `r5-operating-system/r5os`, make a branch, and open a pull request
+   against `main`.
+2. Keep it to one change. A fix, a refactor and a reformat are three pull
+   requests.
+3. The owner reviews it, sometimes with help from a second reviewer. Expect
+   questions.
+4. We build and test it ourselves (QEMU, VirtualBox or real hardware, whatever
+   the change needs) before it is merged. Kernel and driver changes get the
+   closest look.
+5. The owner merges. If a GitHub issue belongs to it, it is closed only when the
+   whole request is done and tested.
+
+Please don't send R5 changes to Haiku. Haiku does not accept AI-assisted work,
+and R5 uses it.
+
+## AI is allowed
+
+You may use AI tools, and so do we. We review the code, not how it was made. You
+are still answerable for every line you send: build it, read it, and say what you
+tested and what you didn't.
+
+## Where code goes
+
+R5 builds on the Haiku tree in `haiku/`, but you don't change files there.
+Everything R5 adds or changes lives in `distro/` and is copied into the Haiku tree
+at build time.
+
+To change a Haiku file, copy it into the matching place under `distro/`, keep its
+header and copyright, and make your change in the copy. To build, see "For
+developers" in the [README](README.md).
+
+Before you write a helper that more than one program could use, look in R5's own
+libraries first (`docs/LIBR5.md`, the headers in `distro/ui` and `distro/icons`),
+then in the Haiku kits. A new shared function goes into one of those libraries,
+added at the end, and gets a line in `docs/LIBR5.md`.
+
+## 64-bit only
+
+R5 targets 64-bit machines only: AMD64 first, then ARM64, then RISC-V 64. We
+don't work on 32-bit x86, ARM32, PowerPC or other old ports, beyond keeping the
+tree building. Please don't send changes for those, and don't remove them either.
+Code that is specific to one CPU belongs in that architecture's directory, and a
+change that works on AMD64 is not yet proven on ARM64 or RISC-V.
+
+## Licences
+
+This is where most first pull requests need a second round. The details are in
+[`docs/LICENSING.md`](docs/LICENSING.md).
+
+**A new file you write is MIT.** It starts like this:
+
+```cpp
+/*
+ * SPDX-FileCopyrightText: 2026 R5OS Contributors
+ * SPDX-License-Identifier: MIT
+ */
+```
+
+For a script, a Jamfile or anything with `#` comments, one line is enough:
+`# SPDX-License-Identifier: MIT`.
+
+**A change inside a Haiku file** keeps the file's own header, and your part is
+marked as an MIT snippet:
+
+```cpp
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+
+	... your change ...
+
+// SPDX-SnippetEnd
+```
+
+**Code from someone else keeps its own licence.** GPL stays GPL, with its `-only`
+or `-or-later` as written. Don't paste GPL code into an MIT file, and don't
+rewrite licence headers. Before you bring in a new third-party component, say in
+the pull request what it is, its licence, and who holds the copyright.
+
+**Some parts of R5 are written from public specifications only**, like the Quill
+word processor and some drivers. There we can't take code from GPL projects,
+not even ported or rewritten from it. The design document of such a part says so.
+
+## The pull request itself
+
+- **Title:** "Area - what the user gets", in plain words. For example "Network
+  kit - stricter checks on HTTP answers".
+- **Body:** what changed and why, then what you tested and where, then what you
+  didn't test.
+- **Style:** Haiku's coding style (tabs, 100 columns). Match the file you edit.
+  Don't reformat code you aren't changing.
+- **Changelog:** a change people will notice gets an entry at the top of
+  [`CHANGELOG.md`](CHANGELOG.md): the problem, what changed, its limits, and how
+  it was tested. Only claim tests that ran.
+
+That's it. If something here is unclear, ask in your pull request.
