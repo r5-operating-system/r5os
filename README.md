@@ -208,7 +208,8 @@ There's one important distinction worth making: R5 development uses AI-assisted 
 
 ## For developers
 
-Everything below is for people who build R5 or work on it.
+Everything below is for people who build R5 or work on it. If you want to
+send a change, read [`CONTRIBUTING.md`](CONTRIBUTING.md) first.
 
 ### Trying it
 

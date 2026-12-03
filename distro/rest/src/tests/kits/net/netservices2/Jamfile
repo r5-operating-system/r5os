@@ -1,0 +1,29 @@
+# R5OS modifications in this file are MIT, like the original work. They are
+# wrapped in SPDX-Snippet markers.
+#
+
+SubDir HAIKU_TOP src tests kits net netservices2 ;
+
+if $(TARGET_PACKAGING_ARCH) != x86_gcc2 {
+	# do not target the legacy platform
+	local architecture = $(TARGET_PACKAGING_ARCH) ;
+	UsePrivateHeaders netservices2 shared ;
+	# SPDX-SnippetBegin
+	# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	# SPDX-License-Identifier: MIT
+	# Ported from RenkuOS 2e7652d0d2/db7a77806e.
+	UseHeaders [ FDirName $(HAIKU_TOP) src kits network libnetservices2 ] ;
+	# SPDX-SnippetEnd
+
+	UnitTestLib netservicekit2test.so :
+		ServicesKitTestAddon.cpp
+
+		ExclusiveBorrowTest.cpp
+		HttpDebugLogger.cpp
+		HttpProtocolTest.cpp
+		TestServer.cpp
+
+		: be <$(architecture)>libnetservices2.a $(TARGET_NETWORK_LIBS) $(HAIKU_NETAPI_LIB)
+		[ TargetLibstdc++ ]
+		;
+}

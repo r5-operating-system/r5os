@@ -242,32 +242,64 @@ static mutex sReceivingProtocolLock;
 uint16
 IPv6Header::GetHeaderOffset(net_buffer* buffer, uint32 headerCode) const
 {
-	uint16 offset = sizeof(struct ip6_hdr);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	// Ported from RenkuOS 203ec155d9.
+	uint32 offset = sizeof(struct ip6_hdr);
+	uint32 packetLimit = (uint32)ntohs(header.ip6_plen) + sizeof(ip6_hdr);
 	uint8 next = header.ip6_nxt;
+	uint32 extensionCount = 0;
 
-	// these are the extension headers that might be supported one day
+	// Walk the extension headers that use the ip6_ext length form. ESP is
+	// intentionally not included: it is an upper-layer protocol, not a
+	// length-delimited IPv6 extension header.
 	while (next != headerCode
 		&& (next == IPPROTO_HOPOPTS
 			|| next == IPPROTO_ROUTING
 			|| next == IPPROTO_FRAGMENT
-			|| next == IPPROTO_ESP
 			|| next == IPPROTO_AH
 			|| next == IPPROTO_DSTOPTS)) {
+		if (extensionCount >= 16)
+			return 0;
+		extensionCount++;
+
 		struct ip6_ext extensionHeader;
 		status_t status = gBufferModule->read(buffer, offset,
 			&extensionHeader, sizeof(ip6_ext));
 		if (status != B_OK)
-			break;
+			return 0;
 
+		uint8 current = next;
 		next = extensionHeader.ip6e_nxt;
-		offset += extensionHeader.ip6e_len;
+
+		uint32 headerLength;
+		if (current == IPPROTO_FRAGMENT) {
+			headerLength = sizeof(struct ip6_frag);
+		} else if (current == IPPROTO_AH) {
+			// RFC 8200 section 5.2: AH length is in 4-octet units,
+			// not including the first two units.
+			headerLength = ((uint32)extensionHeader.ip6e_len + 2) * 4;
+		} else {
+			// RFC 8200 section 5.3: length is in 8-octet units, not
+			// including the first 8 octets.
+			headerLength = ((uint32)extensionHeader.ip6e_len + 1) * 8;
+		}
+
+		if (headerLength < sizeof(ip6_ext) || packetLimit > buffer->size
+			|| offset >= packetLimit || headerLength > packetLimit - offset
+			|| offset + headerLength > 0xffff) {
+			return 0;
+		}
+
+		offset += headerLength;
 	}
 
 	// were we looking for a specific header?
 	if (headerCode != ~0u) {
 		if (next == headerCode) {
 			// found the specific header
-			return offset;
+			return (uint16)offset;
 		}
 		// return 0 if fragement header is not present
 		return 0;
@@ -275,7 +307,8 @@ IPv6Header::GetHeaderOffset(net_buffer* buffer, uint32 headerCode) const
 
 	// the general transport layer header case
 	buffer->protocol = next;
-	return offset;
+	return (uint16)offset;
+	// SPDX-SnippetEnd
 }
 
 
@@ -631,6 +664,12 @@ send_fragments(ipv6_protocol* protocol, struct net_route* route,
 	// TODO: currently FragHeader goes always as the last one, but in theory
 	// ext. headers like AuthHeader and DestOptions should go after it.
 	uint16 headersLength = originalHeader->GetHeaderOffset(buffer);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	if (headersLength == 0)
+		return B_BAD_DATA;
+	// SPDX-SnippetEnd
 	uint16 extensionHeadersLength = headersLength
 		- sizeof(ip6_hdr) + sizeof(ip6_frag);
 	uint32 bytesLeft = buffer->size - headersLength;
@@ -1611,7 +1650,12 @@ ipv6_receive_data(net_buffer* buffer)
 	if (header.ProtocolVersion() != IPV6_VERSION)
 		return B_BAD_TYPE;
 
-	uint16 packetLength = header.PayloadLength() + sizeof(ip6_hdr);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	// Ported from RenkuOS 203ec155d9.
+	uint32 packetLength = (uint32)header.PayloadLength() + sizeof(ip6_hdr);
+	// SPDX-SnippetEnd
 	if (packetLength > buffer->size)
 		return B_BAD_DATA;
 
@@ -1653,6 +1697,12 @@ ipv6_receive_data(net_buffer* buffer)
 
 	// get the transport protocol and transport header offset
 	uint16 transportHeaderOffset = header.GetHeaderOffset(buffer);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	if (transportHeaderOffset == 0)
+		return B_BAD_DATA;
+	// SPDX-SnippetEnd
 	uint8 protocol = buffer->protocol;
 
 	// remove any trailing/padding data

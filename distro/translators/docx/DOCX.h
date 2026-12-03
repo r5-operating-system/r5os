@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2026 R5OS Contributors
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
  * Word documents (DOCX), written for R5 from ECMA-376 Part 1

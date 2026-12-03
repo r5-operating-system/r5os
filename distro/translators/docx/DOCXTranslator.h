@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2026 R5OS Contributors
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  */
 #ifndef DOCX_TRANSLATOR_H

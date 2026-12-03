@@ -1,0 +1,709 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+"""Fast policy checks for a pull request (CONTRIBUTING.md, "Checks on a pull request").
+
+Usage:
+	python3 scripts/check-pr-policy.py [--label NAME]... BASE HEAD
+
+BASE and HEAD are git revisions, for example origin/main and HEAD. The
+checks look at what HEAD changes since its merge base with BASE, and read
+every file as it is at HEAD. Only git objects are read, never the working
+tree, so it works the same in a checkout where haiku/ is a link.
+
+Checks:
+	spdx-new-file   a new code file, script or Jamfile carries an
+	                SPDX-License-Identifier (in its header, a sidecar
+	                <file>.license, or REUSE.toml).
+	spdx-snippet    an added or changed line in a file from someone else
+	                (Haiku, NTFS-3G, ...) sits between SPDX-SnippetBegin and
+	                SPDX-SnippetEnd. A file copied from haiku/ into distro/
+	                is compared with that haiku/ file.
+	haiku-tree      nothing under haiku/ changes. The label upstream-merge
+	                allows it.
+	line-endings    no file is mostly a CRLF/LF rewrite, and
+	                git diff --check finds no whitespace errors.
+
+The label third-party-import turns spdx-new-file and spdx-snippet into
+warnings, for a pull request that brings in or updates someone else's code
+as a whole (an NTFS-3G update, a new library under distro/third_party).
+
+Exit status: 0 when nothing failed, 1 when a check failed, 2 on a usage or
+git error.
+"""
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import os
+import re
+import subprocess
+import sys
+from dataclasses import dataclass, field
+
+LABEL_UPSTREAM = "upstream-merge"
+LABEL_THIRD_PARTY = "third-party-import"
+
+HEADER_LINES = 60
+
+# Files that need a licence header when they are new.
+CODE_EXTENSIONS = {
+	".c", ".cc", ".cpp", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx", ".h++",
+	".m", ".mm", ".s", ".asm", ".inc",
+	".py", ".sh", ".bash", ".pl", ".rb", ".js", ".mjs", ".ts", ".java", ".go",
+	".rs", ".rdef", ".ps1", ".psm1", ".cmake", ".mk", ".jam", ".recipe", ".awk",
+}
+CODE_NAMES = {"Jamfile", "Jamrules", "Makefile", "makefile", "GNUmakefile",
+	"CMakeLists.txt", "UserBuildConfig"}
+
+C_LIKE = {
+	".c", ".cc", ".cpp", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx", ".h++",
+	".m", ".mm", ".js", ".mjs", ".ts", ".java", ".go", ".rs", ".rdef", ".inc",
+	".css",
+}
+HASH_COMMENT = {
+	".py", ".sh", ".bash", ".pl", ".rb", ".ps1", ".psm1", ".cmake", ".mk",
+	".jam", ".recipe", ".awk", ".toml", ".yml", ".yaml", ".cfg", ".conf",
+}
+
+# A copyright notice, not the word in a sentence: "Copyright 2006", "(c) 2002",
+# "© 2018", "Copyright (c) 2000-2011", "SPDX-FileCopyrightText:".
+COPYRIGHT_RE = re.compile(
+	r"(copyright\s*(\(c\)|©)?\s*\d{4}|(\(c\)|©)\s*\d{4}|FileCopyrightText:)",
+	re.IGNORECASE)
+R5_RE = re.compile(r"R5OS|R5 Operating System", re.IGNORECASE)
+SNIPPET_BEGIN = "SPDX-SnippetBegin"
+SNIPPET_END = "SPDX-SnippetEnd"
+LICENSE_ID = "SPDX-License-Identifier:"
+
+# A file that is mostly a CRLF/LF rewrite: at least this many lines differ
+# only in their line ending, and they are more than the real changes.
+EOL_MIN_LINES = 10
+
+# A new distro/ file counts as a copy of a haiku/ file when it keeps at least
+# this share of that file's lines.
+SIMILAR = 0.5
+
+# Someone else's code kept as upstream wrote it (docs/LICENSING.md,
+# Inventory). New files there need no SPDX header, their whitespace is
+# upstream's, and an update is not R5's change.
+THIRD_PARTY_DIRS = ("distro/third_party/", "distro/fonts/")
+
+
+@dataclass
+class Finding:
+	level: str  # FAIL, WARN
+	check: str
+	path: str
+	line: int
+	message: str
+
+
+@dataclass
+class Report:
+	findings: list[Finding] = field(default_factory=list)
+	checked: dict[str, int] = field(default_factory=dict)
+	skipped_third_party: int = 0
+
+	def add(self, level, check, path, line, message):
+		self.findings.append(Finding(level, check, path, line, message))
+
+	def count(self, check):
+		self.checked[check] = self.checked.get(check, 0) + 1
+
+
+class GitError(Exception):
+	pass
+
+
+def git(*args: str, check: bool = True) -> bytes:
+	result = subprocess.run(["git", *args], stdout=subprocess.PIPE,
+		stderr=subprocess.PIPE)
+	if check and result.returncode != 0:
+		raise GitError(f"git {' '.join(args)}: "
+			+ result.stderr.decode("utf-8", "replace").strip())
+	return result.stdout
+
+
+class Blobs:
+	"""Reads files from git objects through one git cat-file --batch."""
+
+	def __init__(self):
+		self.process = subprocess.Popen(["git", "cat-file", "--batch"],
+			stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+		self.cache = {}
+
+	def get(self, rev: str, path: str) -> bytes | None:
+		key = f"{rev}:{path}"
+		if key in self.cache:
+			return self.cache[key]
+		self.process.stdin.write(key.encode("utf-8", "surrogateescape") + b"\n")
+		self.process.stdin.flush()
+		header = self.process.stdout.readline().split()
+		data = None
+		if len(header) == 3 and header[1] == b"blob":
+			data = self.process.stdout.read(int(header[2]))
+			self.process.stdout.read(1)
+		elif len(header) == 3:
+			self.process.stdout.read(int(header[2]) + 1)
+		self.cache[key] = data
+		return data
+
+	def exists(self, rev: str, path: str) -> bool:
+		return self.get(rev, path) is not None
+
+	def close(self):
+		self.process.stdin.close()
+		self.process.wait()
+
+
+def decode(data: bytes) -> str:
+	return data.decode("utf-8", "replace")
+
+
+def split_lines(text: str) -> list[str]:
+	"""Lines without their line ending (LF, CRLF or a lone CR at the end)."""
+	return [line.rstrip("\r") for line in text.split("\n")]
+
+
+def is_binary(data: bytes) -> bool:
+	return b"\0" in data[:8000]
+
+
+@dataclass
+class Change:
+	status: str  # A, M, D, R, C, T
+	path: str  # path at HEAD (old path for D)
+	old_path: str | None  # path at the merge base (A: None)
+
+
+def changed_files(base: str, head: str) -> list[Change]:
+	out = git("diff", "--name-status", "-z", "-M", "--no-color", base, head)
+	parts = out.decode("utf-8", "surrogateescape").split("\0")
+	changes = []
+	i = 0
+	while i < len(parts) and parts[i]:
+		status = parts[i][0]
+		if status in "RC":
+			changes.append(Change(status, parts[i + 2], parts[i + 1]))
+			i += 3
+		else:
+			path = parts[i + 1]
+			changes.append(Change(status, path, None if status == "A" else path))
+			i += 2
+	return changes
+
+
+def numstat(base: str, head: str, ignore_cr: bool) -> dict[str, int]:
+	"""Added lines per path at HEAD; binary files are left out."""
+	args = ["diff", "--numstat", "-z", "-M", "--no-color"]
+	if ignore_cr:
+		args.append("--ignore-cr-at-eol")
+	parts = git(*args, base, head).decode("utf-8", "surrogateescape").split("\0")
+	added = {}
+	i = 0
+	while i < len(parts) and parts[i]:
+		fields = parts[i].split("\t")
+		if fields[2] == "":
+			path = parts[i + 2]
+			i += 3
+		else:
+			path = fields[2]
+			i += 1
+		if fields[0] != "-":
+			added[path] = int(fields[0])
+	return added
+
+
+def diff_check_all(base: str, head: str) -> dict[str, list[tuple[int, str]]]:
+	"""git diff --check for the whole pull request, per path."""
+	out = git("-c", "core.whitespace=cr-at-eol", "diff", "--check", "-M",
+		"--no-color", base, head, check=False)
+	return parse_diff_check(out)
+
+
+def diff_check_pair(origin_spec: str, head_spec: str) -> list[tuple[int, str]]:
+	out = git("-c", "core.whitespace=cr-at-eol", "diff", "--check",
+		"--no-color", "--no-renames", origin_spec, head_spec, check=False)
+	results = []
+	for found in parse_diff_check(out).values():
+		results.extend(found)
+	return results
+
+
+def parse_diff_check(out: bytes) -> dict[str, list[tuple[int, str]]]:
+	results: dict[str, list[tuple[int, str]]] = {}
+	for line in out.decode("utf-8", "surrogateescape").splitlines():
+		if line.startswith("+"):
+			continue
+		match = re.match(r"^(.*?):(\d+): (.*)$", line)
+		if match:
+			results.setdefault(match.group(1), []).append(
+				(int(match.group(2)), "git diff --check: " + match.group(3)))
+	return results
+
+
+def added_lines(origin_spec: str, head_spec: str) -> list[int]:
+	"""Line numbers at HEAD that are new or changed against the origin.
+
+	A line that only gains or loses spaces or a comma or semicolon at its
+	end against a removed line of the same hunk is left out: adding an
+	item to a list changes the line before it, and that is not new work.
+	"""
+	out = decode(git("diff", "-U0", "--no-color", "--no-renames",
+		"--ignore-cr-at-eol", origin_spec, head_spec))
+	added = []
+	hunk_added: list[tuple[int, str]] = []
+	hunk_removed: set[str] = set()
+
+	def flush():
+		for number, text in hunk_added:
+			if trivial(text) not in hunk_removed:
+				added.append(number)
+		hunk_added.clear()
+		hunk_removed.clear()
+
+	new_line = 0
+	in_hunk = False
+	for line in out.split("\n"):
+		if line.startswith("@@"):
+			flush()
+			match = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
+			new_line = int(match.group(1))
+			in_hunk = True
+			continue
+		if not in_hunk:
+			continue
+		if line.startswith("+"):
+			hunk_added.append((new_line, line[1:]))
+			new_line += 1
+		elif line.startswith("-"):
+			hunk_removed.add(trivial(line[1:]))
+		elif line.startswith(" "):
+			new_line += 1
+	flush()
+	return added
+
+
+def trivial(text: str) -> str:
+	"""A line without its spaces and without a trailing comma or semicolon."""
+	return re.sub(r"\s+", "", text).rstrip(",;")
+
+
+def extension(path: str) -> str:
+	name = os.path.basename(path)
+	if name.endswith(".in"):
+		name = name[:-3]
+	return os.path.splitext(name)[1].lower()
+
+
+def needs_header(path: str, data: bytes) -> bool:
+	name = os.path.basename(path)
+	if name in CODE_NAMES or name.startswith("Jamfile"):
+		return True
+	if extension(path) in CODE_EXTENSIONS:
+		return True
+	# An executable script without an extension.
+	return "." not in name and data.startswith(b"#!")
+
+
+def code_line_flags(lines: list[str], path: str) -> list[bool]:
+	"""For each line: does it hold something other than comments and space?"""
+	ext = extension(path)
+	name = os.path.basename(path)
+	if ext in C_LIKE:
+		return c_code_lines(lines)
+	if ext in HASH_COMMENT or name in CODE_NAMES or name.startswith("Jamfile") \
+			or (lines and lines[0].startswith("#!")):
+		return [bool(line.strip()) and not line.strip().startswith("#")
+			for line in lines]
+	return [bool(line.strip()) for line in lines]
+
+
+def c_code_lines(lines: list[str]) -> list[bool]:
+	flags = []
+	in_block = False
+	for line in lines:
+		code = False
+		i = 0
+		n = len(line)
+		while i < n:
+			ch = line[i]
+			if in_block:
+				end = line.find("*/", i)
+				if end < 0:
+					i = n
+				else:
+					in_block = False
+					i = end + 2
+				continue
+			if ch in " \t\f\v":
+				i += 1
+				continue
+			if line.startswith("//", i):
+				break
+			if line.startswith("/*", i):
+				in_block = True
+				i += 2
+				continue
+			code = True
+			if ch in "\"'":
+				quote = ch
+				i += 1
+				while i < n and line[i] != quote:
+					i += 2 if line[i] == "\\" else 1
+				i += 1
+				continue
+			i += 1
+		flags.append(code)
+	return flags
+
+
+def snippet_cover(lines: list[str]) -> tuple[list[bool], list[tuple[int, str]]]:
+	"""Which lines sit inside a snippet block, and any unbalanced markers."""
+	covered = [False] * len(lines)
+	problems = []
+	open_line = 0
+	for number, line in enumerate(lines, 1):
+		if SNIPPET_BEGIN in line:
+			if open_line:
+				problems.append((number, f"{SNIPPET_BEGIN} inside the block "
+					f"that starts on line {open_line}"))
+			open_line = open_line or number
+		if open_line:
+			covered[number - 1] = True
+		if SNIPPET_END in line:
+			if not open_line:
+				problems.append((number, f"{SNIPPET_END} without a "
+					f"{SNIPPET_BEGIN} before it"))
+			open_line = 0
+	if open_line:
+		problems.append((open_line, f"{SNIPPET_BEGIN} without a {SNIPPET_END}"))
+	return covered, problems
+
+
+def header_region(lines: list[str]) -> list[str]:
+	covered, _ = snippet_cover(lines)
+	return [line for line, inside in zip(lines[:HEADER_LINES], covered)
+		if not inside]
+
+
+def has_license_id(lines: list[str]) -> bool:
+	return any(LICENSE_ID in line for line in header_region(lines))
+
+
+def r5_own(lines: list[str]) -> bool:
+	"""An R5 file: an SPDX licence line and no one else's copyright notice."""
+	return has_license_id(lines) and foreign_owner(lines) is None
+
+
+def foreign_owner(lines: list[str]) -> str | None:
+	"""The first copyright line in the header that is not R5's, if any."""
+	header = header_region(lines)
+	file_license = ""
+	for line in header:
+		if LICENSE_ID in line:
+			file_license = line.split(LICENSE_ID, 1)[1].strip(" */#-")
+	for line in header:
+		if "SPDX-SnippetCopyrightText" in line:
+			continue
+		if not COPYRIGHT_RE.search(line) or R5_RE.search(line):
+			continue
+		if "SPDX-FileCopyrightText" in line and file_license.startswith("MIT"):
+			# A REUSE header with someone's own name on an MIT file: an R5
+			# file written by an outside contributor (CONTRIBUTING.md).
+			continue
+		return line.strip(" \t*/#")
+	return None
+
+
+class HaikuTree:
+	"""The haiku/ files at the merge base, to find where a distro/ copy came from."""
+
+	def __init__(self, blobs: Blobs, merge_base: str):
+		self.blobs = blobs
+		self.merge_base = merge_base
+		self.by_name: dict[str, list[str]] = {}
+		self.object_id: dict[str, str] = {}
+		out = git("ls-tree", "-r", "-z", merge_base, "haiku/")
+		for entry in out.decode("utf-8", "surrogateescape").split("\0"):
+			if not entry:
+				continue
+			info, path = entry.split("\t", 1)
+			self.object_id[path] = info.split()[2]
+			self.by_name.setdefault(path.rsplit("/", 1)[-1], []).append(path)
+
+	def candidate(self, path: str) -> str | None:
+		"""The haiku/ file that distro/<part>/<path> would be a copy of.
+
+		First the same path under haiku/, then the haiku/ file with the
+		same name and the longest matching tail of the path (at least the
+		directory and the name).
+		"""
+		parts = path.split("/")
+		if len(parts) < 3 or parts[0] != "distro":
+			return None
+		candidates = self.by_name.get(parts[-1], [])
+		if not candidates:
+			return None
+		direct = "haiku/" + "/".join(parts[2:])
+
+		def tail(candidate):
+			other = candidate.split("/")
+			n = 0
+			while n < min(len(other), len(parts)) and other[-1 - n] == parts[-1 - n]:
+				n += 1
+			return n
+
+		best = min(candidates, key=lambda c: (c != direct, -tail(c), c))
+		if best != direct and tail(best) < 2:
+			return None
+		return best
+
+	def origin(self, path: str, data: bytes) -> str | None:
+		"""The candidate, when it shares most of its lines with the new file."""
+		best = self.candidate(path)
+		if best is None:
+			return None
+		original = self.blobs.get(self.merge_base, best)
+		if original is None or similarity(original, data) < SIMILAR:
+			return None
+		return best
+
+
+def prefetch(object_ids: list[str]) -> None:
+	"""Fetch missing objects of a partial clone in one request."""
+	if not object_ids:
+		return
+	remote = decode(git("config", "--get", "extensions.partialClone",
+		check=False)).strip()
+	if not remote:
+		promisors = decode(git("config", "--get-regexp",
+			r"^remote\..*\.promisor$", check=False)).split("\n")
+		remote = next((line.split()[0][len("remote."):-len(".promisor")]
+			for line in promisors if line.endswith(" true")), "")
+	if not remote:
+		return
+	subprocess.run(["git", "-c", "fetch.negotiationAlgorithm=noop", "fetch",
+		remote, "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no",
+		"--filter=blob:none", "--stdin"],
+		input="".join(oid + "\n" for oid in object_ids).encode(),
+		stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def similarity(original: bytes, new: bytes) -> float:
+	"""The share of the original's non-blank lines that are still in the copy."""
+	old_lines = {line.strip() for line in decode(original).splitlines()
+		if line.strip()}
+	if not old_lines:
+		return 0.0
+	new_lines = {line.strip() for line in decode(new).splitlines()}
+	return len(old_lines & new_lines) / len(old_lines)
+
+
+def reuse_globs(blobs: Blobs, head: str) -> list[str]:
+	data = blobs.get(head, "REUSE.toml")
+	if data is None:
+		return []
+	try:
+		import tomllib
+		parsed = tomllib.loads(decode(data))
+	except Exception:
+		return []
+	globs = []
+	for annotation in parsed.get("annotations", []):
+		if "SPDX-License-Identifier" not in annotation:
+			continue
+		paths = annotation.get("path", [])
+		globs.extend([paths] if isinstance(paths, str) else paths)
+	return globs
+
+
+def reuse_covers(globs: list[str], path: str) -> bool:
+	for pattern in globs:
+		if fnmatch.fnmatchcase(path, pattern.replace("**/", "*").replace("**", "*")):
+			return True
+	return False
+
+
+def check(base: str, head: str, labels: set[str]) -> Report:
+	report = Report()
+	merge_base = decode(git("merge-base", base, head)).strip()
+	changes = changed_files(merge_base, head)
+	blobs = Blobs()
+	globs = reuse_globs(blobs, head)
+	haiku = HaikuTree(blobs, merge_base)
+	# In a partial clone (CI), fetch the haiku/ files that new distro/ files
+	# may copy in one request instead of one by one.
+	prefetch([haiku.object_id[c] for c in (haiku.candidate(change.path)
+		for change in changes if change.status == "A") if c])
+	# Someone else's code brought in or updated as a whole: its own headers
+	# and whitespace stay as upstream wrote them.
+	license_level = "WARN" if LABEL_THIRD_PARTY in labels else "FAIL"
+	added_all = numstat(merge_base, head, ignore_cr=False)
+	added_real = numstat(merge_base, head, ignore_cr=True)
+	whitespace = diff_check_all(merge_base, head)
+
+	for change in changes:
+		path = change.path
+
+		# 3. Nothing under haiku/.
+		touched = [p for p in {path, change.old_path} if p]
+		if any(p == "haiku" or p.startswith("haiku/") for p in touched):
+			report.count("haiku-tree")
+			if LABEL_UPSTREAM in labels:
+				continue
+			report.add("FAIL", "haiku-tree", path, 0,
+				"changes a file under haiku/; R5 changes go in distro/ "
+				f"(an upstream merge needs the label {LABEL_UPSTREAM})")
+			continue
+
+		if change.status == "D":
+			continue
+
+		data = blobs.get(head, path)
+		if data is None or is_binary(data):
+			continue
+		lines = split_lines(decode(data))
+		head_spec = f"{head}:{path}"
+
+		if path.startswith(THIRD_PARTY_DIRS):
+			report.skipped_third_party += 1
+			continue
+
+		copied_from_haiku = False
+		origin = change.old_path
+		if origin is None and not r5_own(lines):
+			origin = haiku.origin(path, data)
+			copied_from_haiku = origin is not None
+		origin_spec = f"{merge_base}:{origin}" if origin else None
+
+		# 1. A new file carries an SPDX licence identifier.
+		if origin is None and needs_header(path, data):
+			report.count("spdx-new-file")
+			sidecar_name = path + ".license"
+			sidecar = blobs.get(head, sidecar_name)
+			ok = has_license_id(lines) or reuse_covers(globs, path) or (
+				sidecar is not None and LICENSE_ID in decode(sidecar))
+			if not ok:
+				report.add(license_level, "spdx-new-file", path, 1,
+					"new file without an SPDX-License-Identifier in its first "
+					f"{HEADER_LINES} lines (or in {os.path.basename(sidecar_name)})")
+
+		# 2. R5 lines inside someone else's file sit in snippet blocks.
+		if origin is not None and needs_header(path, data):
+			owner = foreign_owner(lines)
+			if owner is None and origin.startswith("haiku/"):
+				owner = f"a copy of {origin}"
+			if owner is not None:
+				report.count("spdx-snippet")
+				covered, problems = snippet_cover(lines)
+				# Markers that were already broken before this change make
+				# the count unreliable: warn, do not fail.
+				level = license_level
+				note = ""
+				if problems:
+					origin_data = blobs.get(merge_base, origin) or b""
+					if snippet_cover(split_lines(decode(origin_data)))[1]:
+						level = "WARN"
+						note = "; the markers in this file were already unbalanced"
+				for number, message in problems:
+					report.add(level, "spdx-snippet", path, number, message + note)
+				code = code_line_flags(lines, path)
+				missing = [n for n in added_lines(origin_spec, head_spec)
+					if n <= len(lines) and code[n - 1] and not covered[n - 1]]
+				for start, end in ranges(missing):
+					where = f"line {start}" if start == end else f"lines {start}-{end}"
+					report.add(level, "spdx-snippet", path, start,
+						f"{where} changed outside SPDX-SnippetBegin/End "
+						f"(file header: {owner[:70]}){note}")
+
+		# 4. No line-ending rewrite, and git diff --check on the changed lines.
+		report.count("line-endings")
+		if change.status != "A" and path in added_all and path in added_real:
+			eol_only = added_all[path] - added_real[path]
+			if eol_only >= EOL_MIN_LINES and eol_only > added_real[path]:
+				report.add("FAIL", "line-endings", path, 0,
+					f"{eol_only} lines differ only in CRLF/LF, "
+					f"{added_real[path]} lines really change; keep the file's "
+					"line endings")
+		if extension(path) in (".patch", ".diff"):
+			# A context line of a patch may end in a space by design.
+			found = []
+		elif copied_from_haiku:
+			found = diff_check_pair(origin_spec, head_spec)
+		else:
+			found = whitespace.get(path, [])
+		for number, message in found:
+			report.add(license_level, "line-endings", path, number, message)
+
+	blobs.close()
+	return report
+
+
+def ranges(numbers: list[int]):
+	start = prev = None
+	for n in numbers:
+		if start is None:
+			start = prev = n
+		elif n == prev + 1:
+			prev = n
+		else:
+			yield start, prev
+			start = prev = n
+	if start is not None:
+		yield start, prev
+
+
+def escape_annotation(text: str) -> str:
+	return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def main() -> int:
+	parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+	parser.add_argument("base", help="the branch the pull request goes into, "
+		"for example origin/main")
+	parser.add_argument("head", help="the pull request, for example HEAD")
+	parser.add_argument("--label", action="append", default=[],
+		help=f"a pull request label ({LABEL_UPSTREAM}, {LABEL_THIRD_PARTY}); "
+		"may be given more than once")
+	parser.add_argument("--github", action="store_true",
+		help="also print GitHub Actions annotations")
+	args = parser.parse_args()
+
+	try:
+		report = check(args.base, args.head, set(args.label))
+	except GitError as error:
+		print(f"error: {error}", file=sys.stderr)
+		return 2
+
+	for finding in report.findings:
+		where = finding.path + (f":{finding.line}" if finding.line else "")
+		print(f"{finding.level} {finding.check} {where}: {finding.message}")
+		if args.github:
+			kind = "error" if finding.level == "FAIL" else "warning"
+			line = f",line={finding.line}" if finding.line else ""
+			print(f"::{kind} file={finding.path}{line},"
+				f"title={finding.check}::{escape_annotation(finding.message)}")
+
+	failed = False
+	for name in ("spdx-new-file", "spdx-snippet", "haiku-tree", "line-endings"):
+		fails = sum(1 for f in report.findings
+			if f.check == name and f.level == "FAIL")
+		warns = sum(1 for f in report.findings
+			if f.check == name and f.level == "WARN")
+		files = report.checked.get(name, 0)
+		state = "FAIL" if fails else "PASS"
+		failed = failed or bool(fails)
+		extra = f", {warns} warnings" if warns else ""
+		print(f"{state} {name}: {files} files checked, {fails} problems{extra}")
+	if report.skipped_third_party:
+		print(f"INFO {report.skipped_third_party} files under "
+			f"{', '.join(THIRD_PARTY_DIRS)} kept as upstream wrote them, not checked")
+	if args.label:
+		print(f"INFO labels: {', '.join(sorted(set(args.label)))}")
+	return 1 if failed else 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())
