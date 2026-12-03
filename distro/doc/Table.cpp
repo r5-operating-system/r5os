@@ -1,0 +1,582 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5OS Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+
+#include <document/Table.h>
+
+#include <Message.h>
+
+#include <document/Flow.h>
+#include <document/Paragraph.h>
+
+#include <algorithm>
+#include <new>
+#include <vector>
+
+
+namespace BDocumentKit {
+
+
+static const int32 kMaxRows = 10000;
+static const int32 kMaxColumns = 64;
+
+
+void
+default_table_format(table_format* format)
+{
+	*format = table_format();
+	format->header_rows = 0;
+	format->borders = B_TABLE_ALL_BORDERS;
+	format->flags = 0;
+	format->border_color = make_color(0x99, 0x99, 0x99, 255);
+	format->header_color = make_color(0xe8, 0xee, 0xf6, 255);
+	format->band_color = make_color(0xf4, 0xf6, 0xf9, 255);
+	format->border_width = 0.5f;
+	format->cell_padding = 4;
+}
+
+
+void
+default_table_cell_format(table_cell_format* format)
+{
+	*format = table_cell_format();
+	format->flags = 0;
+	format->shading = make_color(255, 255, 255, 255);
+	format->vertical_alignment = B_CELL_ALIGN_TOP;
+	format->column_span = 1;
+	format->row_span = 1;
+}
+
+
+struct BTable::Data {
+	int32							rows;
+	int32							columns;
+	std::vector<float>				widths;
+	table_format					format;
+	std::vector<BFlow*>				cells;
+	std::vector<table_cell_format>	cellFormats;
+
+	Data()
+		:
+		rows(0),
+		columns(0)
+	{
+		default_table_format(&format);
+	}
+
+	~Data()
+	{
+		Clear();
+	}
+
+	void Clear()
+	{
+		for (size_t i = 0; i < cells.size(); i++)
+			delete cells[i];
+		cells.clear();
+		cellFormats.clear();
+	}
+};
+
+
+static BFlow*
+new_cell(const character_attributes& text)
+{
+	BFlow* flow = new(std::nothrow) BFlow;
+	if (flow == NULL)
+		return NULL;
+	BParagraph* paragraph = new(std::nothrow) BParagraph(text);
+	if (paragraph == NULL || flow->AddBlock(paragraph) != B_OK) {
+		delete paragraph;
+		delete flow;
+		return NULL;
+	}
+	return flow;
+}
+
+
+BTable::BTable(int32 rows, int32 columns, float width,
+	const character_attributes& text)
+	:
+	BBlock(B_TABLE_BLOCK),
+	fData(new(std::nothrow) Data)
+{
+	for (int32 i = 0; i < 4; i++)
+		_reserved[i] = 0;
+	if (fData == NULL)
+		return;
+	rows = std::max<int32>(1, std::min(rows, kMaxRows));
+	columns = std::max<int32>(1, std::min(columns, kMaxColumns));
+	fData->rows = rows;
+	fData->columns = columns;
+	fData->widths.assign(columns, width > 0 ? width / columns : 72);
+	table_cell_format cellFormat;
+	default_table_cell_format(&cellFormat);
+	for (int32 i = 0; i < rows * columns; i++) {
+		BFlow* cell = new_cell(text);
+		if (cell == NULL) {
+			delete fData;
+			fData = NULL;
+			return;
+		}
+		fData->cells.push_back(cell);
+		fData->cellFormats.push_back(cellFormat);
+	}
+}
+
+
+BTable::BTable(const BTable& other)
+	:
+	BBlock(B_TABLE_BLOCK),
+	fData(new(std::nothrow) Data)
+{
+	for (int32 i = 0; i < 4; i++)
+		_reserved[i] = 0;
+	if (fData == NULL || other.fData == NULL)
+		return;
+	fData->rows = other.fData->rows;
+	fData->columns = other.fData->columns;
+	fData->widths = other.fData->widths;
+	fData->format = other.fData->format;
+	fData->cellFormats = other.fData->cellFormats;
+	for (size_t i = 0; i < other.fData->cells.size(); i++) {
+		BFlow* cell = new(std::nothrow) BFlow(*other.fData->cells[i]);
+		if (cell == NULL) {
+			delete fData;
+			fData = NULL;
+			return;
+		}
+		fData->cells.push_back(cell);
+	}
+}
+
+
+BTable::~BTable()
+{
+	delete fData;
+}
+
+
+status_t
+BTable::InitCheck() const
+{
+	return fData != NULL ? B_OK : B_NO_MEMORY;
+}
+
+
+int32
+BTable::CountRows() const
+{
+	return fData != NULL ? fData->rows : 0;
+}
+
+
+int32
+BTable::CountColumns() const
+{
+	return fData != NULL ? fData->columns : 0;
+}
+
+
+int32
+BTable::CountCells() const
+{
+	return fData != NULL ? (int32)fData->cells.size() : 0;
+}
+
+
+float
+BTable::ColumnWidth(int32 column) const
+{
+	if (fData == NULL || column < 0 || column >= fData->columns)
+		return 0;
+	return fData->widths[column];
+}
+
+
+void
+BTable::SetColumnWidth(int32 column, float width)
+{
+	if (fData == NULL || column < 0 || column >= fData->columns)
+		return;
+	fData->widths[column] = std::max(9.0f, width);
+}
+
+
+float
+BTable::Width() const
+{
+	float width = 0;
+	for (int32 i = 0; fData != NULL && i < fData->columns; i++)
+		width += fData->widths[i];
+	return width;
+}
+
+
+const table_format&
+BTable::Format() const
+{
+	return fData->format;
+}
+
+
+void
+BTable::SetFormat(const table_format& format)
+{
+	fData->format = format;
+	if (fData->format.header_rows < 0)
+		fData->format.header_rows = 0;
+	if (fData->format.header_rows > fData->rows)
+		fData->format.header_rows = fData->rows;
+}
+
+
+BFlow*
+BTable::CellAt(int32 row, int32 column) const
+{
+	if (fData == NULL || row < 0 || row >= fData->rows || column < 0
+		|| column >= fData->columns)
+		return NULL;
+	return fData->cells[row * fData->columns + column];
+}
+
+
+BFlow*
+BTable::CellAt(int32 index) const
+{
+	if (fData == NULL || index < 0 || index >= (int32)fData->cells.size())
+		return NULL;
+	return fData->cells[index];
+}
+
+
+const table_cell_format&
+BTable::CellFormat(int32 row, int32 column) const
+{
+	static table_cell_format sDefault;
+	if (fData == NULL || row < 0 || row >= fData->rows || column < 0
+		|| column >= fData->columns) {
+		default_table_cell_format(&sDefault);
+		return sDefault;
+	}
+	return fData->cellFormats[row * fData->columns + column];
+}
+
+
+void
+BTable::SetCellFormat(int32 row, int32 column,
+	const table_cell_format& format)
+{
+	if (fData == NULL || row < 0 || row >= fData->rows || column < 0
+		|| column >= fData->columns)
+		return;
+	table_cell_format& cell = fData->cellFormats[row * fData->columns
+		+ column];
+	cell = format;
+	cell.column_span = std::max<int32>(1,
+		std::min(cell.column_span, fData->columns - column));
+	cell.row_span = std::max<int32>(1,
+		std::min(cell.row_span, fData->rows - row));
+}
+
+
+status_t
+BTable::InsertRow(int32 index, const character_attributes& text)
+{
+	if (fData == NULL || fData->rows >= kMaxRows)
+		return B_BAD_VALUE;
+	if (index < 0 || index > fData->rows)
+		index = fData->rows;
+	std::vector<BFlow*> cells;
+	for (int32 c = 0; c < fData->columns; c++) {
+		BFlow* cell = new_cell(text);
+		if (cell == NULL) {
+			for (size_t i = 0; i < cells.size(); i++)
+				delete cells[i];
+			return B_NO_MEMORY;
+		}
+		cells.push_back(cell);
+	}
+	int32 at = index * fData->columns;
+	fData->cells.insert(fData->cells.begin() + at, cells.begin(),
+		cells.end());
+	// The new row looks like the one it was added next to.
+	std::vector<table_cell_format> formats;
+	int32 like = index > 0 ? index - 1 : (fData->rows > 0 ? 0 : -1);
+	for (int32 c = 0; c < fData->columns; c++) {
+		table_cell_format format;
+		default_table_cell_format(&format);
+		if (like >= 0) {
+			format = fData->cellFormats[like * fData->columns + c];
+			format.column_span = 1;
+			format.row_span = 1;
+		}
+		formats.push_back(format);
+	}
+	fData->cellFormats.insert(fData->cellFormats.begin() + at,
+		formats.begin(), formats.end());
+	fData->rows++;
+	return B_OK;
+}
+
+
+status_t
+BTable::RemoveRow(int32 index)
+{
+	if (fData == NULL || fData->rows <= 1 || index < 0
+		|| index >= fData->rows)
+		return B_BAD_VALUE;
+	int32 at = index * fData->columns;
+	for (int32 c = 0; c < fData->columns; c++)
+		delete fData->cells[at + c];
+	fData->cells.erase(fData->cells.begin() + at,
+		fData->cells.begin() + at + fData->columns);
+	fData->cellFormats.erase(fData->cellFormats.begin() + at,
+		fData->cellFormats.begin() + at + fData->columns);
+	fData->rows--;
+	if (fData->format.header_rows > fData->rows)
+		fData->format.header_rows = fData->rows;
+	// Spans that ran over the row end one row earlier.
+	for (int32 r = 0; r < fData->rows; r++) {
+		for (int32 c = 0; c < fData->columns; c++) {
+			table_cell_format& format
+				= fData->cellFormats[r * fData->columns + c];
+			format.row_span = std::max<int32>(1,
+				std::min(format.row_span, fData->rows - r));
+		}
+	}
+	return B_OK;
+}
+
+
+status_t
+BTable::InsertColumn(int32 index, float width,
+	const character_attributes& text)
+{
+	if (fData == NULL || fData->columns >= kMaxColumns)
+		return B_BAD_VALUE;
+	if (index < 0 || index > fData->columns)
+		index = fData->columns;
+	std::vector<BFlow*> cells;
+	for (int32 r = 0; r < fData->rows; r++) {
+		BFlow* cell = new_cell(text);
+		if (cell == NULL) {
+			for (size_t i = 0; i < cells.size(); i++)
+				delete cells[i];
+			return B_NO_MEMORY;
+		}
+		cells.push_back(cell);
+	}
+	int32 columns = fData->columns + 1;
+	std::vector<BFlow*> newCells;
+	std::vector<table_cell_format> newFormats;
+	for (int32 r = 0; r < fData->rows; r++) {
+		for (int32 c = 0; c < columns; c++) {
+			if (c == index) {
+				newCells.push_back(cells[r]);
+				table_cell_format format;
+				default_table_cell_format(&format);
+				int32 like = index > 0 ? index - 1 : 0;
+				if (like < fData->columns) {
+					format = fData->cellFormats[r * fData->columns + like];
+					format.column_span = 1;
+					format.row_span = 1;
+				}
+				newFormats.push_back(format);
+				continue;
+			}
+			int32 old = c < index ? c : c - 1;
+			newCells.push_back(fData->cells[r * fData->columns + old]);
+			newFormats.push_back(fData->cellFormats[r * fData->columns
+				+ old]);
+		}
+	}
+	fData->cells = newCells;
+	fData->cellFormats = newFormats;
+	fData->widths.insert(fData->widths.begin() + index,
+		width > 0 ? width : 72);
+	fData->columns = columns;
+	return B_OK;
+}
+
+
+status_t
+BTable::RemoveColumn(int32 index)
+{
+	if (fData == NULL || fData->columns <= 1 || index < 0
+		|| index >= fData->columns)
+		return B_BAD_VALUE;
+	std::vector<BFlow*> newCells;
+	std::vector<table_cell_format> newFormats;
+	int32 columns = fData->columns - 1;
+	for (int32 r = 0; r < fData->rows; r++) {
+		for (int32 c = 0; c < fData->columns; c++) {
+			int32 at = r * fData->columns + c;
+			if (c == index) {
+				delete fData->cells[at];
+				continue;
+			}
+			table_cell_format format = fData->cellFormats[at];
+			int32 newColumn = c < index ? c : c - 1;
+			format.column_span = std::max<int32>(1,
+				std::min(format.column_span, columns - newColumn));
+			newCells.push_back(fData->cells[at]);
+			newFormats.push_back(format);
+		}
+	}
+	fData->cells = newCells;
+	fData->cellFormats = newFormats;
+	fData->widths.erase(fData->widths.begin() + index);
+	fData->columns = columns;
+	return B_OK;
+}
+
+
+BBlock*
+BTable::Clone() const
+{
+	BTable* copy = new(std::nothrow) BTable(*this);
+	if (copy != NULL && copy->InitCheck() != B_OK) {
+		delete copy;
+		return NULL;
+	}
+	return copy;
+}
+
+
+status_t
+BTable::Archive(BMessage* archive) const
+{
+	if (fData == NULL)
+		return B_NO_MEMORY;
+	const table_format& f = fData->format;
+	status_t status = archive->AddInt32("r5:kind", B_TABLE_BLOCK);
+	if (status == B_OK)
+		status = archive->AddInt32("rows", fData->rows);
+	if (status == B_OK)
+		status = archive->AddInt32("columns", fData->columns);
+	for (int32 i = 0; status == B_OK && i < fData->columns; i++)
+		status = archive->AddFloat("width", fData->widths[i]);
+	if (status == B_OK && f.header_rows != 0)
+		status = archive->AddInt32("header rows", f.header_rows);
+	if (status == B_OK)
+		status = archive->AddInt32("borders", f.borders);
+	if (status == B_OK && f.flags != 0)
+		status = archive->AddInt32("flags", (int32)f.flags);
+	if (status == B_OK)
+		status = archive->AddColor("border color", f.border_color);
+	if (status == B_OK)
+		status = archive->AddColor("header color", f.header_color);
+	if (status == B_OK)
+		status = archive->AddColor("band color", f.band_color);
+	if (status == B_OK)
+		status = archive->AddFloat("border width", f.border_width);
+	if (status == B_OK)
+		status = archive->AddFloat("padding", f.cell_padding);
+	for (size_t i = 0; status == B_OK && i < fData->cells.size(); i++) {
+		const table_cell_format& c = fData->cellFormats[i];
+		BMessage cell;
+		status = fData->cells[i]->Archive(&cell);
+		if (status == B_OK && c.flags != 0)
+			status = cell.AddInt32("flags", (int32)c.flags);
+		if (status == B_OK && (c.flags & B_CELL_SHADED) != 0)
+			status = cell.AddColor("shading", c.shading);
+		if (status == B_OK && c.vertical_alignment != B_CELL_ALIGN_TOP)
+			status = cell.AddInt32("valign", c.vertical_alignment);
+		if (status == B_OK && c.column_span > 1)
+			status = cell.AddInt32("column span", c.column_span);
+		if (status == B_OK && c.row_span > 1)
+			status = cell.AddInt32("row span", c.row_span);
+		if (status == B_OK)
+			status = archive->AddMessage("cell", &cell);
+	}
+	return status;
+}
+
+
+status_t
+BTable::SetTo(const BMessage* archive)
+{
+	if (fData == NULL)
+		return B_NO_MEMORY;
+	if (archive == NULL
+		|| archive->GetInt32("r5:kind", 0) != B_TABLE_BLOCK)
+		return B_BAD_VALUE;
+	int32 rows = archive->GetInt32("rows", 0);
+	int32 columns = archive->GetInt32("columns", 0);
+	if (rows < 1 || rows > kMaxRows || columns < 1 || columns > kMaxColumns)
+		return B_BAD_DATA;
+
+	fData->Clear();
+	fData->rows = rows;
+	fData->columns = columns;
+	fData->widths.assign(columns, 72);
+	for (int32 i = 0; i < columns; i++) {
+		float width = archive->GetFloat("width", i, 72);
+		fData->widths[i] = width >= 9 && width <= 14400 ? width : 72;
+	}
+	table_format& f = fData->format;
+	default_table_format(&f);
+	f.header_rows = std::max<int32>(0,
+		std::min(archive->GetInt32("header rows", 0), rows));
+	f.borders = archive->GetInt32("borders", f.borders);
+	if (f.borders < B_TABLE_NO_BORDERS || f.borders > B_TABLE_ALL_BORDERS)
+		f.borders = B_TABLE_ALL_BORDERS;
+	f.flags = (uint32)archive->GetInt32("flags", 0) & B_TABLE_BANDED;
+	f.border_color = archive->GetColor("border color", f.border_color);
+	f.header_color = archive->GetColor("header color", f.header_color);
+	f.band_color = archive->GetColor("band color", f.band_color);
+	f.border_width = archive->GetFloat("border width", f.border_width);
+	if (f.border_width < 0 || f.border_width > 12)
+		f.border_width = 0.5f;
+	f.cell_padding = archive->GetFloat("padding", f.cell_padding);
+	if (f.cell_padding < 0 || f.cell_padding > 72)
+		f.cell_padding = 4;
+
+	character_attributes text;
+	default_character_attributes(&text);
+	BMessage item;
+	for (int32 i = 0; i < rows * columns; i++) {
+		BFlow* cell = new(std::nothrow) BFlow;
+		if (cell == NULL)
+			return B_NO_MEMORY;
+		table_cell_format c;
+		default_table_cell_format(&c);
+		if (archive->FindMessage("cell", i, &item) == B_OK) {
+			cell->SetTo(&item);
+			c.flags = (uint32)item.GetInt32("flags", 0) & B_CELL_SHADED;
+			c.shading = item.GetColor("shading", c.shading);
+			c.vertical_alignment = item.GetInt32("valign", B_CELL_ALIGN_TOP);
+			if (c.vertical_alignment < B_CELL_ALIGN_TOP
+				|| c.vertical_alignment > B_CELL_ALIGN_BOTTOM)
+				c.vertical_alignment = B_CELL_ALIGN_TOP;
+			c.column_span = item.GetInt32("column span", 1);
+			c.row_span = item.GetInt32("row span", 1);
+		}
+		// A cell has a paragraph, so the caret has a place in it.
+		bool paragraph = false;
+		for (int32 b = 0; b < cell->CountBlocks(); b++) {
+			if (cell->BlockAt(b)->Kind() == B_PARAGRAPH_BLOCK)
+				paragraph = true;
+		}
+		if (!paragraph) {
+			BParagraph* empty = new(std::nothrow) BParagraph(text);
+			if (empty == NULL || cell->AddBlock(empty) != B_OK) {
+				delete empty;
+				delete cell;
+				return B_NO_MEMORY;
+			}
+		}
+		fData->cells.push_back(cell);
+		fData->cellFormats.push_back(c);
+		int32 row = i / columns;
+		int32 column = i % columns;
+		SetCellFormat(row, column, c);
+	}
+	return B_OK;
+}
+
+
+}	// namespace BDocumentKit

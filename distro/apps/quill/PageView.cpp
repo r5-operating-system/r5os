@@ -14,8 +14,10 @@
 #include <Window.h>
 
 #include <document/DocumentEdit.h>
+#include <document/Flow.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
+#include <document/Table.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -86,9 +88,11 @@ PageView::PageView(BDocument* document, BEditHistory* history)
 	fCaretVisible(true),
 	fActive(false),
 	fBlinker(NULL),
-	fClickMode(0)
+	fClickMode(0),
+	fImageSelected(false)
 {
 	fAnchor = fCaret = fDocument->StartLocation();
+	fImage = fCaret;
 	fClickRange.start = fClickRange.end = fCaret;
 	SetViewColor(B_TRANSPARENT_COLOR);
 	fLayout.Layout(*fDocument);
@@ -204,7 +208,25 @@ PageView::Draw(BRect updateRect)
 		}
 		fLayout.DrawText(this, i);
 	}
-	if (fCaretVisible && fActive && IsFocus() && !HasSelection()) {
+	if (fImageSelected) {
+		// The chosen image: a frame in the accent and its corners.
+		BRect frame = fLayout.BlockFrame(fImage);
+		if (frame.IsValid()) {
+			SetHighColor(ui_color(B_CONTROL_HIGHLIGHT_COLOR));
+			SetPenSize(1.5f / scale);
+			StrokeRect(frame);
+			SetPenSize(1);
+			float size = 3.5f / scale;
+			BPoint corners[] = { frame.LeftTop(), frame.RightTop(),
+				frame.LeftBottom(), frame.RightBottom() };
+			for (int32 i = 0; i < 4; i++) {
+				FillRect(BRect(corners[i].x - size, corners[i].y - size,
+					corners[i].x + size, corners[i].y + size));
+			}
+		}
+	}
+	if (fCaretVisible && fActive && IsFocus() && !HasSelection()
+		&& !fImageSelected && fAnchor.cell == fCaret.cell) {
 		BRect caret = fLayout.CaretRect(fCaret);
 		caret.right = caret.left + 1.0f / scale;
 		SetHighColor(0, 0, 0);
@@ -310,6 +332,11 @@ document_extent
 PageView::Selection() const
 {
 	document_extent range;
+	if (fAnchor.cell != fCaret.cell) {
+		// Cells: edits go to the caret's cell.
+		range.start = range.end = fCaret;
+		return range;
+	}
 	if (compare_positions(fAnchor, fCaret) <= 0) {
 		range.start = fAnchor;
 		range.end = fCaret;
@@ -324,7 +351,73 @@ PageView::Selection() const
 bool
 PageView::HasSelection() const
 {
-	return compare_positions(fAnchor, fCaret) != 0;
+	return fAnchor.cell == fCaret.cell
+		&& compare_positions(fAnchor, fCaret) != 0;
+}
+
+
+void
+PageView::SelectImage(const document_location& block)
+{
+	_InvalidateSelection();
+	_InvalidateCaret();
+	if (fImageSelected)
+		Invalidate(_ToView(fLayout.BlockFrame(fImage)).InsetByCopy(-6, -6));
+	fImage = block;
+	fImageSelected = fLayout.BlockFrame(block).IsValid();
+	// The caret waits in the paragraph after the image.
+	document_location after = block;
+	after.block++;
+	after.offset = 0;
+	after.cell = 0;
+	after.cell_block = 0;
+	if (fDocument->ParagraphAt(after) != NULL)
+		fAnchor = fCaret = after;
+	fTypingValid = false;
+	fGoalValid = false;
+	fHistory->BreakMerge();
+	if (fImageSelected)
+		Invalidate(_ToView(fLayout.BlockFrame(fImage)).InsetByCopy(-6, -6));
+	_SelectionChanged();
+}
+
+
+bool
+PageView::SelectedImage(document_location* block) const
+{
+	if (!fImageSelected)
+		return false;
+	if (block != NULL)
+		*block = fImage;
+	return true;
+}
+
+
+bool
+PageView::CellSelection(document_location* table, int32* firstRow,
+	int32* firstColumn, int32* lastRow, int32* lastColumn) const
+{
+	if (fAnchor.cell == 0 || fCaret.cell == 0 || fAnchor.cell == fCaret.cell)
+		return false;
+	document_location where = fCaret;
+	where.cell = 0;
+	where.cell_block = 0;
+	where.offset = 0;
+	BDocumentKit::BFlow* flow = fDocument->FlowAt(where);
+	BDocumentKit::BBlock* block = flow != NULL
+		? flow->BlockAt(where.block) : NULL;
+	if (block == NULL || block->Kind() != BDocumentKit::B_TABLE_BLOCK)
+		return false;
+	int32 columns = static_cast<BDocumentKit::BTable*>(block)
+		->CountColumns();
+	int32 a = fAnchor.cell - 1;
+	int32 b = fCaret.cell - 1;
+	*table = where;
+	*firstRow = std::min(a / columns, b / columns);
+	*lastRow = std::max(a / columns, b / columns);
+	*firstColumn = std::min(a % columns, b % columns);
+	*lastColumn = std::max(a % columns, b % columns);
+	return true;
 }
 
 
@@ -333,6 +426,10 @@ PageView::Select(const document_extent& range)
 {
 	_InvalidateSelection();
 	_InvalidateCaret();
+	if (fImageSelected) {
+		Invalidate(_ToView(fLayout.BlockFrame(fImage)).InsetByCopy(-6, -6));
+		fImageSelected = false;
+	}
 	fAnchor = range.start;
 	fCaret = range.end;
 	fTypingValid = false;
@@ -361,8 +458,18 @@ PageView::_SetCaret(const document_location& caret, bool extend,
 			|| (caret.flow != BDocumentKit::B_BODY_FLOW
 				&& caret.section != fAnchor.section)))
 		return;
+	// Out of a table cell or into one, or into another table: no.
+	if (extend && caret.cell != fAnchor.cell
+		&& (caret.cell == 0 || fAnchor.cell == 0
+			|| caret.section != fAnchor.section
+			|| caret.block != fAnchor.block))
+		return;
 	_InvalidateSelection();
 	_InvalidateCaret();
+	if (fImageSelected) {
+		Invalidate(_ToView(fLayout.BlockFrame(fImage)).InsetByCopy(-6, -6));
+		fImageSelected = false;
+	}
 	if (!extend)
 		fAnchor = caret;
 	fCaret = caret;
@@ -378,7 +485,17 @@ PageView::_SetCaret(const document_location& caret, bool extend,
 void
 PageView::_SelectionChanged()
 {
-	fLayout.GetSelection(Selection(), fSelectionRects);
+	document_location table;
+	int32 firstRow;
+	int32 firstColumn;
+	int32 lastRow;
+	int32 lastColumn;
+	if (CellSelection(&table, &firstRow, &firstColumn, &lastRow,
+			&lastColumn)) {
+		fLayout.GetCells(table, firstRow, firstColumn, lastRow, lastColumn,
+			fSelectionRects);
+	} else
+		fLayout.GetSelection(Selection(), fSelectionRects);
 	_InvalidateSelection();
 	fCaretVisible = true;
 	_InvalidateCaret();
@@ -493,6 +610,8 @@ void
 PageView::_DocumentChanged()
 {
 	_Relayout();
+	if (fImageSelected && !fLayout.BlockFrame(fImage).IsValid())
+		fImageSelected = false;
 	fLayout.GetSelection(Selection(), fSelectionRects);
 	ScrollToCaret();
 	fCaretVisible = true;
@@ -507,6 +626,7 @@ void
 PageView::DocumentReplaced()
 {
 	fAnchor = fCaret = fDocument->StartLocation();
+	fImageSelected = false;
 	fTypingValid = false;
 	fGoalValid = false;
 	_Relayout();
@@ -527,6 +647,7 @@ PageView::Do(BDocumentEdit* edit)
 		return status;
 	// The history may have merged the edit into the one before it: the
 	// selection comes from the edit it keeps.
+	fImageSelected = false;
 	const BDocumentEdit* done = fHistory->UndoEdit();
 	if (done != NULL) {
 		fAnchor = done->ExtentAfter().start;
@@ -545,6 +666,7 @@ PageView::Undo()
 	document_extent selection;
 	if (fHistory->Undo(fDocument, &selection) != B_OK)
 		return;
+	fImageSelected = false;
 	fAnchor = selection.start;
 	fCaret = selection.end;
 	fTypingValid = false;
@@ -558,6 +680,7 @@ PageView::Redo()
 	document_extent selection;
 	if (fHistory->Redo(fDocument, &selection) != B_OK)
 		return;
+	fImageSelected = false;
 	fAnchor = selection.start;
 	fCaret = selection.end;
 	fTypingValid = false;
@@ -588,10 +711,17 @@ PageView::InsertLineBreak()
 void
 PageView::DeleteBackward()
 {
+	if (_DeleteImage())
+		return;
 	document_extent range = Selection();
 	if (!HasSelection()) {
+		// At the start of a paragraph after an image: the image is chosen
+		// first. After a table nothing happens.
+		if (_BlockNextTo(fCaret, false))
+			return;
 		range.start = fLayout.PreviousCharacter(fCaret);
-		if (compare_positions(range.start, range.end) == 0)
+		if (compare_positions(range.start, range.end) == 0
+			|| range.start.cell != range.end.cell)
 			return;
 	}
 	Do(BDocumentEdit::DeleteRange(fDocument, range));
@@ -601,13 +731,58 @@ PageView::DeleteBackward()
 void
 PageView::DeleteForward()
 {
+	if (_DeleteImage())
+		return;
 	document_extent range = Selection();
 	if (!HasSelection()) {
+		if (_BlockNextTo(fCaret, true))
+			return;
 		range.end = fLayout.NextCharacter(fCaret);
-		if (compare_positions(range.start, range.end) == 0)
+		if (compare_positions(range.start, range.end) == 0
+			|| range.start.cell != range.end.cell)
 			return;
 	}
 	Do(BDocumentEdit::DeleteRange(fDocument, range));
+}
+
+
+bool
+PageView::_DeleteImage()
+{
+	if (!fImageSelected)
+		return false;
+	document_extent before;
+	before.start = before.end = fCaret;
+	document_extent after;
+	after.start = after.end = fImage;
+	Do(BDocumentEdit::ReplaceBlock(fDocument, fImage, NULL, before, after));
+	return true;
+}
+
+
+bool
+PageView::_BlockNextTo(const document_location& caret, bool forward)
+{
+	// A table or image next to the caret, at the edge of a paragraph of a
+	// flow (not in a cell): an image gets chosen, a table stays.
+	if (caret.cell != 0)
+		return false;
+	BParagraph* paragraph = fDocument->ParagraphAt(caret);
+	if (paragraph == NULL
+		|| caret.offset != (forward ? paragraph->Length() : 0))
+		return false;
+	BDocumentKit::BFlow* flow = fDocument->FlowAt(caret);
+	BDocumentKit::BBlock* block = flow != NULL
+		? flow->BlockAt(caret.block + (forward ? 1 : -1)) : NULL;
+	if (block == NULL || block->Kind() == BDocumentKit::B_PARAGRAPH_BLOCK)
+		return false;
+	if (block->Kind() == BDocumentKit::B_IMAGE_BLOCK) {
+		document_location image = caret;
+		image.block += forward ? 1 : -1;
+		image.offset = 0;
+		SelectImage(image);
+	}
+	return true;
 }
 
 
@@ -825,6 +1000,21 @@ PageView::KeyDown(const char* bytes, int32 numBytes)
 		}
 		case B_TAB:
 		{
+			if (fCaret.cell != 0 && !command) {
+				// In a table: the next cell, Shift+Tab the one before; Tab
+				// in the last cell adds a row.
+				document_location next = fLayout.NextCell(fCaret, shift);
+				if (compare_positions(next, fCaret) != 0) {
+					_SetCaret(next, false);
+					ScrollToCaret();
+				} else if (!shift) {
+					BMessage row(MSG_TABLE_ROW);
+					row.AddInt32("where", 1);
+					row.AddBool("tab", true);
+					Window()->PostMessage(&row);
+				}
+				return;
+			}
 			// Tab at the start of a list item moves it a level in,
 			// Shift+Tab a level out.
 			BParagraph* paragraph = fDocument->ParagraphAt(fCaret);
@@ -840,6 +1030,8 @@ PageView::KeyDown(const char* bytes, int32 numBytes)
 			return;
 		}
 		case B_ESCAPE:
+			if (fImageSelected)
+				_SetCaret(fCaret, false);
 			return;
 
 		case B_LEFT_ARROW:
@@ -931,6 +1123,13 @@ PageView::MouseDown(BPoint where)
 	if (Window()->CurrentMessage() != NULL) {
 		Window()->CurrentMessage()->FindInt32("clicks", &clicks);
 		Window()->CurrentMessage()->FindInt32("modifiers", &modifiers);
+	}
+	document_location image;
+	if ((modifiers & B_SHIFT_KEY) == 0
+		&& fLayout.ImageAt(_ToCanvas(where), &image)) {
+		SelectImage(image);
+		fClickMode = 0;
+		return;
 	}
 	document_location position = fLayout.PositionAt(_ToCanvas(where));
 

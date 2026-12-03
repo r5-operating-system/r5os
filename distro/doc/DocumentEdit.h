@@ -14,6 +14,7 @@
 namespace BDocumentKit {
 
 
+class BBlock;
 class BDocument;
 class BStyle;
 
@@ -26,7 +27,9 @@ enum document_edit_kind {
 	B_EDIT_PARAGRAPHS		= 5,	// alignment, spacing, indents, tabs
 	B_EDIT_PAGE				= 6,	// page size, orientation, margins
 	B_EDIT_STYLES			= 7,	// a style set, changed or removed
-	B_EDIT_LISTS			= 8		// paragraphs into or out of a list
+	B_EDIT_LISTS			= 8,	// paragraphs into or out of a list
+	B_EDIT_BLOCKS			= 9		// a table or an image added, changed
+									// or removed
 };
 
 
@@ -144,6 +147,23 @@ public:
 	// as `first` leaves it. Takes both; NULL when either is NULL.
 	static	BDocumentEdit*		Join(BDocumentEdit* first,
 									BDocumentEdit* second);
+
+	// A table or an image in place of `range`, which is not in a table
+	// cell: the text before the range stays a paragraph (unless it is
+	// empty), the text after it starts the paragraph after the block, where
+	// the caret goes.
+	static	BDocumentEdit*		InsertBlock(const BDocument* document,
+									const document_extent& range,
+									const BBlock* block);
+	// The table or image at `position` (`block` of a flow, not in a cell)
+	// becomes a copy of `block`, or goes with `block` NULL. Every change of
+	// a table or an image is one such edit. `before` and `after` are the
+	// selections for Undo and Do.
+	static	BDocumentEdit*		ReplaceBlock(const BDocument* document,
+									const document_location& position,
+									const BBlock* block,
+									const document_extent& before,
+									const document_extent& after);
 
 private:
 			struct Data;

@@ -8,6 +8,9 @@
 
 #include <Alert.h>
 #include <Application.h>
+#include <Bitmap.h>
+#include <Button.h>
+#include <CheckBox.h>
 #include <Catalog.h>
 #include <Clipboard.h>
 #include <ControlLook.h>
@@ -21,6 +24,7 @@
 #include <MenuField.h>
 #include <MenuItem.h>
 #include <MessageRunner.h>
+#include <MimeType.h>
 #include <NodeInfo.h>
 #include <NodeMonitor.h>
 #include <Path.h>
@@ -29,6 +33,7 @@
 #include <Roster.h>
 #include <ScrollView.h>
 #include <TextView.h>
+#include <TranslationUtils.h>
 #include <TranslatorFormats.h>
 #include <TranslatorRoster.h>
 #include <UnicodeChar.h>
@@ -41,9 +46,11 @@
 #include <document/Block.h>
 #include <document/DocumentEdit.h>
 #include <document/Flow.h>
+#include <document/ImageBlock.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
 #include <document/Style.h>
+#include <document/Table.h>
 #include <document/TextRun.h>
 
 #include <ctype.h>
@@ -51,6 +58,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include <stdlib.h>
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -283,6 +291,12 @@ QuillWindow::QuillWindow(BRect frame, const entry_ref* ref,
 	fWords(0),
 	fPrintView(NULL),
 	fSavePanel(NULL),
+	fImagePanel(NULL),
+	fLastObject(0),
+	fTableMenu(NULL),
+	fInsertTableItem(NULL),
+	fInsertImageItem(NULL),
+	fMergeItem(NULL),
 	fAutosaveRunner(NULL),
 	fPrintSettings(NULL)
 {
@@ -352,6 +366,7 @@ QuillWindow::~QuillWindow()
 		watch_node(&fWatched, B_STOP_WATCHING, this);
 	delete fAutosaveRunner;
 	delete fSavePanel;
+	delete fImagePanel;
 	delete fPrintSettings;
 	// The views go with the window; the page view does not use the document
 	// any more.
@@ -382,6 +397,71 @@ QuillWindow::Show()
 		Unlock();
 	}
 }
+
+
+namespace {
+
+// Insert > Table: the number of rows and columns, and a header row.
+class InsertTableWindow : public BWindow {
+public:
+	InsertTableWindow(BWindow* parent)
+		:
+		BWindow(BRect(0, 0, 10, 10), B_TRANSLATE("Insert table"),
+			B_TITLED_WINDOW_LOOK, B_MODAL_SUBSET_WINDOW_FEEL,
+			B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE
+				| B_AUTO_UPDATE_SIZE_LIMITS | B_CLOSE_ON_ESCAPE),
+		fParent(parent)
+	{
+		AddToSubset(parent);
+		fRows = new BTextControl("rows", B_TRANSLATE("Rows:"), "3", NULL);
+		fColumns = new BTextControl("columns", B_TRANSLATE("Columns:"), "3",
+			NULL);
+		fHeader = new BCheckBox("header", B_TRANSLATE("Header row"), NULL);
+		BButton* cancel = new BButton("cancel", B_TRANSLATE("Cancel"),
+			new BMessage(B_QUIT_REQUESTED));
+		BButton* insert = new BButton("insert", B_TRANSLATE("Insert"),
+			new BMessage(MSG_INSERT_TABLE_SIZE));
+		SetDefaultButton(insert);
+		BLayoutBuilder::Group<>(this, B_VERTICAL)
+			.SetInsets(B_USE_WINDOW_SPACING)
+			.AddGrid()
+				.Add(fRows->CreateLabelLayoutItem(), 0, 0)
+				.Add(fRows->CreateTextViewLayoutItem(), 1, 0)
+				.Add(fColumns->CreateLabelLayoutItem(), 0, 1)
+				.Add(fColumns->CreateTextViewLayoutItem(), 1, 1)
+				.Add(fHeader, 1, 2)
+			.End()
+			.AddGroup(B_HORIZONTAL)
+				.AddGlue()
+				.Add(cancel)
+				.Add(insert)
+			.End();
+		CenterIn(parent->Frame());
+	}
+
+	virtual void MessageReceived(BMessage* message)
+	{
+		if (message->what != MSG_INSERT_TABLE_SIZE) {
+			BWindow::MessageReceived(message);
+			return;
+		}
+		BMessage size(MSG_INSERT_TABLE_SIZE);
+		size.AddInt32("rows", std::max(1, std::min(10000, atoi(fRows->Text()))));
+		size.AddInt32("columns",
+			std::max(1, std::min(64, atoi(fColumns->Text()))));
+		size.AddBool("header", fHeader->Value() != 0);
+		fParent->PostMessage(&size);
+		Quit();
+	}
+
+private:
+	BWindow*	fParent;
+	BTextControl*	fRows;
+	BTextControl*	fColumns;
+	BCheckBox*	fHeader;
+};
+
+}	// namespace
 
 
 static BMenuItem*
@@ -453,9 +533,10 @@ QuillWindow::_BuildMenu()
 	menu = new BMenu(B_TRANSLATE("Insert"));
 	add_item(menu, B_TRANSLATE("Line break"), MSG_LINE_BREAK, B_ENTER,
 		B_SHIFT_KEY);
-	// Tables, images and page breaks come with the next version.
-	add_item(menu, B_TRANSLATE("Table" B_UTF8_ELLIPSIS), 0)->SetEnabled(false);
-	add_item(menu, B_TRANSLATE("Image" B_UTF8_ELLIPSIS), 0)->SetEnabled(false);
+	fInsertTableItem = add_item(menu, B_TRANSLATE("Table" B_UTF8_ELLIPSIS),
+		MSG_INSERT_TABLE);
+	fInsertImageItem = add_item(menu, B_TRANSLATE("Image" B_UTF8_ELLIPSIS),
+		MSG_INSERT_IMAGE);
 	fMenuBar->AddItem(menu);
 
 	menu = new BMenu(B_TRANSLATE("Format"));
@@ -544,12 +625,31 @@ QuillWindow::_BuildMenu()
 	menu->AddItem(new BMenuItem(B_TRANSLATE("Page" B_UTF8_ELLIPSIS), page));
 	fMenuBar->AddItem(menu);
 
-	// Tables come with the next version.
+	// The table the caret is in.
 	menu = new BMenu(B_TRANSLATE("Table"));
-	add_item(menu, B_TRANSLATE("Insert table" B_UTF8_ELLIPSIS), 0)
-		->SetEnabled(false);
+	add_item(menu, B_TRANSLATE("Insert table" B_UTF8_ELLIPSIS),
+		MSG_INSERT_TABLE);
+	menu->AddSeparatorItem();
+	BMenuItem* item = add_item(menu, B_TRANSLATE("Insert row above"),
+		MSG_TABLE_ROW);
+	item->Message()->AddInt32("where", 0);
+	item = add_item(menu, B_TRANSLATE("Insert row below"), MSG_TABLE_ROW);
+	item->Message()->AddInt32("where", 1);
+	item = add_item(menu, B_TRANSLATE("Insert column left"),
+		MSG_TABLE_COLUMN);
+	item->Message()->AddInt32("where", 0);
+	item = add_item(menu, B_TRANSLATE("Insert column right"),
+		MSG_TABLE_COLUMN);
+	item->Message()->AddInt32("where", 1);
+	menu->AddSeparatorItem();
+	add_item(menu, B_TRANSLATE("Delete row"), MSG_TABLE_DELETE_ROW);
+	add_item(menu, B_TRANSLATE("Delete column"), MSG_TABLE_DELETE_COLUMN);
+	add_item(menu, B_TRANSLATE("Delete table"), MSG_TABLE_DELETE);
+	menu->AddSeparatorItem();
+	fMergeItem = add_item(menu, B_TRANSLATE("Merge cells"), MSG_TABLE_MERGE);
+	add_item(menu, B_TRANSLATE("Split cell"), MSG_TABLE_SPLIT);
+	fTableMenu = menu;
 	fMenuBar->AddItem(menu);
-	menu->SetEnabled(false);
 
 	menu = new BMenu(B_TRANSLATE("Tools"));
 	add_item(menu, B_TRANSLATE("Word count"), MSG_WORD_COUNT);
@@ -650,17 +750,13 @@ QuillWindow::_BuildToolbar()
 		MSG_NUMBERS, B_TRANSLATE("Numbered list"));
 	BToolButton* bullets = fBulletsButton;
 	BToolButton* numbers = fNumbersButton;
-	// Tables and images come with the next version.
-	BToolButton* table = glyph_button("table", R5_GLYPH_TABLE, 0,
-		B_TRANSLATE("Insert table"));
-	BToolButton* image = glyph_button("image", R5_GLYPH_IMAGE, 0,
-		B_TRANSLATE("Insert image"));
+	BToolButton* table = glyph_button("table", R5_GLYPH_TABLE,
+		MSG_INSERT_TABLE, B_TRANSLATE("Insert table"));
+	BToolButton* image = glyph_button("image", R5_GLYPH_IMAGE,
+		MSG_INSERT_IMAGE, B_TRANSLATE("Insert image"));
 	fFindButton = glyph_button("find", R5_GLYPH_SEARCH, MSG_FIND,
 		B_TRANSLATE("Find and replace"));
 	BToolButton* find = fFindButton;
-	BToolButton* later[] = { table, image };
-	for (size_t i = 0; i < sizeof(later) / sizeof(later[0]); i++)
-		later[i]->SetEnabled(false);
 	fPanelButton = glyph_button("panel", R5_GLYPH_PANEL, MSG_TOGGLE_PANEL,
 		B_TRANSLATE("Side panel"));
 
@@ -780,6 +876,7 @@ QuillWindow::_UpdateControls(bool scrolledOnly)
 	fUndoButton->SetEnabled(fHistory.CanUndo());
 	fRedoButton->SetEnabled(fHistory.CanRedo());
 
+	_UpdateObject();
 	if (!fSidePanel->IsHidden(fSidePanel)) {
 		fSidePanel->Update(character, paragraph, page, fUnits);
 		fSidePanel->UpdateStyles(*fDocument, paragraph, character);
@@ -811,6 +908,21 @@ QuillWindow::MenusBeginning()
 	fCopyItem->SetEnabled(fPageView->HasSelection());
 	fPanelItem->SetMarked(!fSidePanel->IsHidden());
 	fRulerItem->SetMarked(!fRuler->IsHidden());
+
+	// The Table menu works in a table; tables and images go outside one.
+	bool inTable = fPageView->Caret().cell != 0;
+	for (int32 i = 0; i < fTableMenu->CountItems(); i++) {
+		BMenuItem* item = fTableMenu->ItemAt(i);
+		if (item->Message() == NULL)
+			continue;
+		item->SetEnabled(item->Message()->what == MSG_INSERT_TABLE
+			? !inTable : inTable);
+	}
+	fInsertTableItem->SetEnabled(!inTable);
+	fInsertImageItem->SetEnabled(!inTable);
+	document_location cells;
+	int32 a, b, d, e;
+	fMergeItem->SetEnabled(fPageView->CellSelection(&cells, &a, &b, &d, &e));
 
 	int32 listKind = _ListKind(fPageView->CurrentParagraph());
 	fBulletsItem->SetMarked(listKind == BDocumentKit::B_BULLET_LIST);
@@ -1731,6 +1843,53 @@ QuillWindow::MessageReceived(BMessage* message)
 			break;
 		}
 
+		case MSG_INSERT_TABLE:
+			if (fPageView->Caret().cell == 0)
+				(new InsertTableWindow(this))->Show();
+			break;
+		case MSG_INSERT_TABLE_SIZE:
+			_InsertTable(message->GetInt32("rows", 3),
+				message->GetInt32("columns", 3),
+				message->GetBool("header", false));
+			break;
+		case MSG_INSERT_IMAGE:
+		{
+			if (fPageView->Caret().cell != 0)
+				break;
+			if (fImagePanel == NULL) {
+				BMessenger target(this);
+				fImagePanel = new BFilePanel(B_OPEN_PANEL, &target, NULL,
+					B_FILE_NODE, false, new BMessage(MSG_IMAGE_FILE));
+			}
+			BMessage open(MSG_IMAGE_FILE);
+			fImagePanel->SetMessage(&open);
+			fImagePanel->Show();
+			break;
+		}
+		case MSG_IMAGE_FILE:
+		{
+			entry_ref ref;
+			if (message->FindRef("refs", &ref) == B_OK)
+				_InsertImage(ref, message->GetBool("replace", false));
+			break;
+		}
+		case MSG_TABLE_ROW:
+		case MSG_TABLE_COLUMN:
+		case MSG_TABLE_DELETE_ROW:
+		case MSG_TABLE_DELETE_COLUMN:
+		case MSG_TABLE_DELETE:
+		case MSG_TABLE_MERGE:
+		case MSG_TABLE_SPLIT:
+		case MSG_TABLE_FORMAT:
+		case MSG_CELL_ALIGN:
+			_TableMessage(message);
+			break;
+		case MSG_IMAGE_FORMAT:
+		case MSG_IMAGE_RESET_SIZE:
+		case MSG_IMAGE_REPLACE:
+			_ImageMessage(message);
+			break;
+
 		case MSG_SELECTION_CHANGED:
 			_UpdateControls(message->GetBool("scrolled", false));
 			break;
@@ -2047,6 +2206,594 @@ match_at(const char* text, int32 length, int32 offset, const char* needle,
 }
 
 
+// #pragma mark - tables and images
+
+
+
+
+// The cell that shows (row, column): itself, or the spanning cell that
+// covers it, as the layout counts them.
+static void
+owner_cell(const BTable* table, int32* row, int32* column)
+{
+	int32 rows = table->CountRows();
+	int32 columns = table->CountColumns();
+	*row = std::max<int32>(0, std::min(*row, rows - 1));
+	*column = std::max<int32>(0, std::min(*column, columns - 1));
+	std::vector<int32> owner(rows * columns, -1);
+	for (int32 r = 0; r < rows; r++) {
+		for (int32 c = 0; c < columns; c++) {
+			int32 index = r * columns + c;
+			if (owner[index] >= 0)
+				continue;
+			const table_cell_format& format = table->CellFormat(r, c);
+			int32 down = std::max<int32>(1,
+				std::min(format.row_span, rows - r));
+			int32 across = std::max<int32>(1,
+				std::min(format.column_span, columns - c));
+			for (int32 rr = r; rr < r + down; rr++) {
+				for (int32 cc = c; cc < c + across; cc++) {
+					if (owner[rr * columns + cc] < 0)
+						owner[rr * columns + cc] = index;
+				}
+			}
+		}
+	}
+	int32 index = owner[*row * columns + *column];
+	*row = index / columns;
+	*column = index % columns;
+}
+
+
+// The width of the text column of a section.
+static float
+column_width(const BDocument* document, int32 section)
+{
+	BSection* at = document->SectionAt(section);
+	page_setup setup;
+	if (at != NULL)
+		setup = at->PageSetup();
+	else
+		default_page_setup(&setup, false);
+	return std::max(36.0f,
+		setup.width - setup.left_margin - setup.right_margin);
+}
+
+
+// Columns wider together than the text column shrink to fit it.
+static void
+fit_columns(BTable* table, float width)
+{
+	float total = table->Width();
+	if (total <= width || total <= 0)
+		return;
+	for (int32 c = 0; c < table->CountColumns(); c++)
+		table->SetColumnWidth(c, table->ColumnWidth(c) * width / total);
+}
+
+
+bool
+QuillWindow::_CurrentTable(document_location* where, BTable** table,
+	int32* row, int32* column) const
+{
+	document_location caret = fPageView->Caret();
+	if (caret.cell == 0)
+		return false;
+	document_location at = caret;
+	at.cell = 0;
+	at.cell_block = 0;
+	at.offset = 0;
+	BFlow* flow = fDocument->FlowAt(at);
+	BBlock* block = flow != NULL ? flow->BlockAt(at.block) : NULL;
+	if (block == NULL || block->Kind() != B_TABLE_BLOCK)
+		return false;
+	*where = at;
+	*table = static_cast<BTable*>(block);
+	int32 columns = (*table)->CountColumns();
+	*row = (caret.cell - 1) / columns;
+	*column = (caret.cell - 1) % columns;
+	return true;
+}
+
+
+bool
+QuillWindow::_SelectedImage(document_location* where,
+	BImageBlock** image) const
+{
+	if (!fPageView->SelectedImage(where))
+		return false;
+	BFlow* flow = fDocument->FlowAt(*where);
+	BBlock* block = flow != NULL ? flow->BlockAt(where->block) : NULL;
+	if (block == NULL || block->Kind() != B_IMAGE_BLOCK)
+		return false;
+	*image = static_cast<BImageBlock*>(block);
+	return true;
+}
+
+
+void
+QuillWindow::_ReplaceTable(const document_location& where, BTable* copy,
+	int32 row, int32 column)
+{
+	owner_cell(copy, &row, &column);
+	document_extent before;
+	before.start = before.end = fPageView->Caret();
+	document_extent after;
+	after.start = where;
+	after.start.cell = row * copy->CountColumns() + column + 1;
+	after.start.cell_block = 0;
+	after.start.offset = 0;
+	after.end = after.start;
+	BDocumentEdit* edit = BDocumentEdit::ReplaceBlock(fDocument, where, copy,
+		before, after);
+	delete copy;
+	if (edit != NULL)
+		fPageView->Do(edit);
+}
+
+
+void
+QuillWindow::_InsertTable(int32 rows, int32 columns, bool header)
+{
+	if (fPageView->Caret().cell != 0)
+		return;
+	float width = column_width(fDocument, fPageView->CurrentSection());
+	// The columns share the width of the text column.
+	BTable table(rows, columns, width, fPageView->CurrentAttributes());
+	if (table.InitCheck() != B_OK)
+		return;
+	if (header) {
+		table_format format = table.Format();
+		format.header_rows = 1;
+		table.SetFormat(format);
+	}
+	BDocumentEdit* edit = BDocumentEdit::InsertBlock(fDocument,
+		fPageView->Selection(), &table);
+	if (edit == NULL || fPageView->Do(edit) != B_OK)
+		return;
+	// The caret goes into the first cell.
+	document_extent first;
+	first.start = fPageView->Caret();
+	first.start.block--;
+	first.start.cell = 1;
+	first.start.cell_block = 0;
+	first.start.offset = 0;
+	first.end = first.start;
+	fPageView->Select(first);
+	if (fSidePanel->IsHidden(fSidePanel))
+		PostMessage(MSG_TOGGLE_PANEL);
+	fSidePanel->SetObject(B_TABLE_BLOCK);
+	fSidePanel->ShowTab(SidePanel::kObjectTab);
+}
+
+
+// The size of a picture on the page: 96 pixels to the inch, no wider than
+// the text column.
+static bool
+natural_size(BBitmap* bitmap, float column, float* width, float* height)
+{
+	if (bitmap == NULL)
+		return false;
+	BRect bounds = bitmap->Bounds();
+	*width = (bounds.Width() + 1) * 0.75f;
+	*height = (bounds.Height() + 1) * 0.75f;
+	if (*width > column) {
+		*height *= column / *width;
+		*width = column;
+	}
+	return *width > 0 && *height > 0;
+}
+
+
+void
+QuillWindow::_InsertImage(const entry_ref& ref, bool replace)
+{
+	BFile file(&ref, B_READ_ONLY);
+	off_t size = 0;
+	if (file.InitCheck() != B_OK || file.GetSize(&size) != B_OK || size <= 0
+		|| size > 64 * 1024 * 1024)
+		return;
+	char* data = (char*)malloc(size);
+	if (data == NULL)
+		return;
+	if (file.ReadAt(0, data, size) != size) {
+		free(data);
+		return;
+	}
+	char type[B_MIME_TYPE_LENGTH] = "";
+	BNodeInfo nodeInfo(&file);
+	if (nodeInfo.GetType(type) != B_OK || type[0] == '\0') {
+		BMimeType guess;
+		if (BMimeType::GuessMimeType(&ref, &guess) == B_OK)
+			strlcpy(type, guess.Type(), sizeof(type));
+	}
+
+	float column = column_width(fDocument, fPageView->CurrentSection());
+	BMemoryIO stream(data, size);
+	BBitmap* bitmap = BTranslationUtils::GetBitmap(&stream);
+	float width;
+	float height;
+	bool readable = natural_size(bitmap, column, &width, &height);
+	delete bitmap;
+	if (!readable) {
+		free(data);
+		BAlert* alert = new BAlert(B_TRANSLATE("Insert image"),
+			B_TRANSLATE("Quill can't read this picture."),
+			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
+		alert->Go(NULL);
+		return;
+	}
+
+	document_location where;
+	BImageBlock* old;
+	if (replace && _SelectedImage(&where, &old)) {
+		// The new picture at the old width.
+		BImageBlock* copy = static_cast<BImageBlock*>(old->Clone());
+		if (copy == NULL || copy->SetData(data, size, type) != B_OK) {
+			delete copy;
+			free(data);
+			return;
+		}
+		image_format format = copy->Format();
+		format.height = format.width * height / width;
+		copy->SetFormat(format);
+		document_extent caret;
+		caret.start = caret.end = fPageView->Caret();
+		BDocumentEdit* edit = BDocumentEdit::ReplaceBlock(fDocument, where,
+			copy, caret, caret);
+		delete copy;
+		free(data);
+		if (edit != NULL && fPageView->Do(edit) == B_OK)
+			fPageView->SelectImage(where);
+		return;
+	}
+
+	if (fPageView->Caret().cell != 0) {
+		free(data);
+		return;
+	}
+	BImageBlock image;
+	status_t status = image.SetData(data, size, type);
+	free(data);
+	if (status != B_OK)
+		return;
+	image_format format = image.Format();
+	format.width = width;
+	format.height = height;
+	image.SetFormat(format);
+	BDocumentEdit* edit = BDocumentEdit::InsertBlock(fDocument,
+		fPageView->Selection(), &image);
+	if (edit == NULL || fPageView->Do(edit) != B_OK)
+		return;
+	where = fPageView->Caret();
+	where.block--;
+	where.offset = 0;
+	fPageView->SelectImage(where);
+}
+
+
+void
+QuillWindow::_TableMessage(BMessage* message)
+{
+	document_location where;
+	BTable* table;
+	int32 row;
+	int32 column;
+	if (!_CurrentTable(&where, &table, &row, &column))
+		return;
+	character_attributes text = fPageView->CurrentAttributes();
+	float width = column_width(fDocument, where.section);
+
+	// The cells it applies to: the chosen ones, or the caret's.
+	document_location selected;
+	int32 firstRow = row;
+	int32 firstColumn = column;
+	int32 lastRow = row;
+	int32 lastColumn = column;
+	bool cells = fPageView->CellSelection(&selected, &firstRow, &firstColumn,
+		&lastRow, &lastColumn);
+
+	BTable* copy = static_cast<BTable*>(table->Clone());
+	if (copy == NULL)
+		return;
+	switch (message->what) {
+		case MSG_TABLE_ROW:
+		{
+			int32 below = message->GetInt32("where", 1);
+			const table_cell_format& format = copy->CellFormat(row, column);
+			int32 index = below != 0
+				? row + std::max<int32>(1, format.row_span) : row;
+			if (copy->InsertRow(index, text) != B_OK)
+				break;
+			if (message->GetBool("tab", false)) {
+				row = index;
+				column = 0;
+			} else if (below == 0)
+				row++;
+			_ReplaceTable(where, copy, row, column);
+			return;
+		}
+		case MSG_TABLE_COLUMN:
+		{
+			int32 right = message->GetInt32("where", 1);
+			int32 index = right != 0 ? column + 1 : column;
+			if (copy->InsertColumn(index, copy->ColumnWidth(column), text)
+					!= B_OK)
+				break;
+			fit_columns(copy, width);
+			if (right == 0)
+				column++;
+			_ReplaceTable(where, copy, row, column);
+			return;
+		}
+		case MSG_TABLE_DELETE_ROW:
+		case MSG_TABLE_DELETE_COLUMN:
+		{
+			bool rows = message->what == MSG_TABLE_DELETE_ROW;
+			int32 first = rows ? firstRow : firstColumn;
+			int32 last = rows ? lastRow : lastColumn;
+			int32 count = rows ? copy->CountRows() : copy->CountColumns();
+			if (last - first + 1 >= count) {
+				// All of them: the table goes.
+				delete copy;
+				PostMessage(MSG_TABLE_DELETE);
+				return;
+			}
+			for (int32 i = last; i >= first; i--) {
+				if (rows)
+					copy->RemoveRow(i);
+				else
+					copy->RemoveColumn(i);
+			}
+			if (rows)
+				row = std::min(first, copy->CountRows() - 1);
+			else
+				column = std::min(first, copy->CountColumns() - 1);
+			_ReplaceTable(where, copy, row, column);
+			return;
+		}
+		case MSG_TABLE_DELETE:
+		{
+			delete copy;
+			document_extent before;
+			before.start = before.end = fPageView->Caret();
+			document_extent after;
+			after.start = where;
+			after.end = where;
+			BDocumentEdit* edit = BDocumentEdit::ReplaceBlock(fDocument,
+				where, NULL, before, after);
+			if (edit != NULL)
+				fPageView->Do(edit);
+			return;
+		}
+		case MSG_TABLE_MERGE:
+		{
+			if (!cells)
+				break;
+			// The text of the other cells goes into the first.
+			BFlow* into = copy->CellAt(firstRow, firstColumn);
+			for (int32 r = firstRow; r <= lastRow; r++) {
+				for (int32 c = firstColumn; c <= lastColumn; c++) {
+					table_cell_format format = copy->CellFormat(r, c);
+					format.column_span = 1;
+					format.row_span = 1;
+					copy->SetCellFormat(r, c, format);
+					if (r == firstRow && c == firstColumn)
+						continue;
+					BFlow* flow = copy->CellAt(r, c);
+					if (flow == NULL || flow->IsEmpty())
+						continue;
+					if (into->IsEmpty())
+						into->MakeEmpty();
+					for (int32 b = 0; b < flow->CountBlocks(); b++) {
+						BBlock* block = flow->BlockAt(b)->Clone();
+						if (block != NULL && into->AddBlock(block) != B_OK)
+							delete block;
+					}
+					flow->MakeEmpty();
+					flow->AddBlock(new(std::nothrow) BParagraph(text));
+				}
+			}
+			table_cell_format format = copy->CellFormat(firstRow,
+				firstColumn);
+			format.column_span = lastColumn - firstColumn + 1;
+			format.row_span = lastRow - firstRow + 1;
+			copy->SetCellFormat(firstRow, firstColumn, format);
+			_ReplaceTable(where, copy, firstRow, firstColumn);
+			return;
+		}
+		case MSG_TABLE_SPLIT:
+		{
+			table_cell_format format = copy->CellFormat(row, column);
+			if (format.column_span <= 1 && format.row_span <= 1)
+				break;
+			format.column_span = 1;
+			format.row_span = 1;
+			copy->SetCellFormat(row, column, format);
+			_ReplaceTable(where, copy, row, column);
+			return;
+		}
+		case MSG_TABLE_FORMAT:
+		{
+			int32 rows;
+			int32 columns;
+			if (message->FindInt32("rows", &rows) == B_OK
+				&& message->FindInt32("columns", &columns) == B_OK) {
+				while (copy->CountRows() < rows
+					&& copy->InsertRow(copy->CountRows(), text) == B_OK) {
+				}
+				while (copy->CountRows() > rows
+					&& copy->RemoveRow(copy->CountRows() - 1) == B_OK) {
+				}
+				while (copy->CountColumns() < columns
+					&& copy->InsertColumn(copy->CountColumns(),
+						copy->ColumnWidth(copy->CountColumns() - 1), text)
+						== B_OK) {
+				}
+				while (copy->CountColumns() > columns
+					&& copy->RemoveColumn(copy->CountColumns() - 1) == B_OK) {
+				}
+				fit_columns(copy, width);
+			}
+			table_format format = copy->Format();
+			bool on;
+			if (message->FindBool("header", &on) == B_OK)
+				format.header_rows = on ? std::max<int32>(1,
+					format.header_rows) : 0;
+			if (message->FindBool("banded", &on) == B_OK) {
+				if (on)
+					format.flags |= B_TABLE_BANDED;
+				else
+					format.flags &= ~B_TABLE_BANDED;
+			}
+			int32 borders;
+			if (message->FindInt32("borders", &borders) == B_OK
+				&& borders >= B_TABLE_NO_BORDERS
+				&& borders <= B_TABLE_ALL_BORDERS)
+				format.borders = borders;
+			copy->SetFormat(format);
+			rgb_color shading;
+			if (message->FindColor("shading", &shading) == B_OK) {
+				for (int32 r = firstRow; r <= lastRow; r++) {
+					for (int32 c = firstColumn; c <= lastColumn; c++) {
+						table_cell_format cell = copy->CellFormat(r, c);
+						if (shading.alpha == 0)
+							cell.flags &= ~B_CELL_SHADED;
+						else {
+							cell.flags |= B_CELL_SHADED;
+							cell.shading = shading;
+						}
+						copy->SetCellFormat(r, c, cell);
+					}
+				}
+			}
+			_ReplaceTable(where, copy, row, column);
+			return;
+		}
+		case MSG_CELL_ALIGN:
+		{
+			int32 align = message->GetInt32("align", 0);
+			int32 vertical = message->GetInt32("vertical", 0);
+			for (int32 r = firstRow; r <= lastRow; r++) {
+				for (int32 c = firstColumn; c <= lastColumn; c++) {
+					table_cell_format cell = copy->CellFormat(r, c);
+					cell.vertical_alignment = vertical;
+					copy->SetCellFormat(r, c, cell);
+					BFlow* flow = copy->CellAt(r, c);
+					for (int32 b = 0; flow != NULL
+							&& b < flow->CountBlocks(); b++) {
+						if (flow->BlockAt(b)->Kind() != B_PARAGRAPH_BLOCK)
+							continue;
+						BParagraph* paragraph
+							= static_cast<BParagraph*>(flow->BlockAt(b));
+						paragraph_attributes attributes
+							= paragraph->Attributes();
+						attributes.alignment = align;
+						paragraph->SetAttributes(attributes,
+							B_PARAGRAPH_ALIGNMENT);
+					}
+				}
+			}
+			_ReplaceTable(where, copy, row, column);
+			return;
+		}
+	}
+	delete copy;
+}
+
+
+void
+QuillWindow::_ImageMessage(BMessage* message)
+{
+	document_location where;
+	BImageBlock* image;
+	if (!_SelectedImage(&where, &image))
+		return;
+	if (message->what == MSG_IMAGE_REPLACE) {
+		if (fImagePanel == NULL) {
+			BMessenger target(this);
+			fImagePanel = new BFilePanel(B_OPEN_PANEL, &target, NULL,
+				B_FILE_NODE, false, new BMessage(MSG_IMAGE_FILE));
+		}
+		BMessage open(MSG_IMAGE_FILE);
+		open.AddBool("replace", true);
+		fImagePanel->SetMessage(&open);
+		fImagePanel->Show();
+		return;
+	}
+
+	BImageBlock* copy = static_cast<BImageBlock*>(image->Clone());
+	if (copy == NULL)
+		return;
+	image_format format = copy->Format();
+	if (message->what == MSG_IMAGE_RESET_SIZE) {
+		BMemoryIO stream(copy->Data(), copy->DataSize());
+		BBitmap* bitmap = BTranslationUtils::GetBitmap(&stream);
+		natural_size(bitmap, column_width(fDocument, where.section),
+			&format.width, &format.height);
+		delete bitmap;
+	} else {
+		float value;
+		if (message->FindFloat("width", &value) == B_OK && value >= 4)
+			format.width = value;
+		if (message->FindFloat("height", &value) == B_OK && value >= 4)
+			format.height = value;
+		bool keep;
+		if (message->FindBool("keep", &keep) == B_OK) {
+			if (keep)
+				format.flags |= B_IMAGE_KEEP_PROPORTIONS;
+			else
+				format.flags &= ~B_IMAGE_KEEP_PROPORTIONS;
+		}
+		int32 wrap;
+		if (message->FindInt32("wrap", &wrap) == B_OK
+			&& wrap >= B_IMAGE_WRAP_INLINE && wrap <= B_IMAGE_WRAP_TOP_BOTTOM)
+			format.wrap = wrap;
+		const char* text;
+		if (message->FindString("caption", &text) == B_OK)
+			copy->SetCaption(text);
+		if (message->FindString("alt", &text) == B_OK)
+			copy->SetAltText(text);
+	}
+	copy->SetFormat(format);
+	document_extent caret;
+	caret.start = caret.end = fPageView->Caret();
+	BDocumentEdit* edit = BDocumentEdit::ReplaceBlock(fDocument, where, copy,
+		caret, caret);
+	delete copy;
+	if (edit != NULL && fPageView->Do(edit) == B_OK)
+		fPageView->SelectImage(where);
+}
+
+
+void
+QuillWindow::_UpdateObject()
+{
+	document_location where;
+	BImageBlock* image = NULL;
+	BTable* table = NULL;
+	int32 row = 0;
+	int32 column = 0;
+	int32 object = 0;
+	if (_SelectedImage(&where, &image))
+		object = B_IMAGE_BLOCK;
+	else if (_CurrentTable(&where, &table, &row, &column))
+		object = B_TABLE_BLOCK;
+	fSidePanel->SetObject(object);
+	// A chosen image shows its tab; when it goes, Text is back.
+	if (object == B_IMAGE_BLOCK && fLastObject != B_IMAGE_BLOCK
+		&& !fSidePanel->IsHidden(fSidePanel))
+		fSidePanel->ShowTab(SidePanel::kObjectTab);
+	fLastObject = object;
+	if (fSidePanel->IsHidden(fSidePanel))
+		return;
+	if (image != NULL)
+		fSidePanel->UpdateImage(*image);
+	else if (table != NULL)
+		fSidePanel->UpdateTable(*table, row, column);
+}
+
+
 void
 QuillWindow::_FindAll()
 {
@@ -2057,12 +2804,7 @@ QuillWindow::_FindAll()
 	bool wholeWords = fFindBar->WholeWords();
 	document_location caret = fPageView->Selection().start;
 	fHit = -1;
-	for (int32 s = 0; length > 0 && s < fDocument->CountSections(); s++) {
-		BSection* section = fDocument->SectionAt(s);
-		for (int32 b = 0; b < section->CountBlocks(); b++) {
-			BParagraph* paragraph = fDocument->ParagraphAt(s, b);
-			if (paragraph == NULL)
-				continue;
+	auto search = [&](BParagraph* paragraph, const document_location& at) {
 			const char* text = paragraph->Text();
 			int32 textLength = paragraph->Length();
 			for (int32 i = 0; i < textLength; i++) {
@@ -2076,15 +2818,41 @@ QuillWindow::_FindAll()
 					|| is_word_character(character_after(text, textLength,
 						end))))
 					continue;
-				document_extent hit = {};
-				hit.start.section = hit.end.section = s;
-				hit.start.block = hit.end.block = b;
+				document_extent hit;
+				hit.start = hit.end = at;
 				hit.start.offset = i;
 				hit.end.offset = end;
 				if (fHit < 0 && compare_positions(hit.start, caret) >= 0)
 					fHit = (int32)fHits.size();
 				fHits.push_back(hit);
 				i = end - 1;
+			}
+	};
+	for (int32 s = 0; length > 0 && s < fDocument->CountSections(); s++) {
+		BSection* section = fDocument->SectionAt(s);
+		for (int32 b = 0; b < section->CountBlocks(); b++) {
+			document_location at = {};
+			at.section = s;
+			at.block = b;
+			BBlock* block = section->BlockAt(b);
+			if (block->Kind() == B_PARAGRAPH_BLOCK) {
+				search(static_cast<BParagraph*>(block), at);
+				continue;
+			}
+			if (block->Kind() != B_TABLE_BLOCK)
+				continue;
+			// The cells, one after the other.
+			BTable* table = static_cast<BTable*>(block);
+			for (int32 cell = 0; cell < table->CountCells(); cell++) {
+				BFlow* flow = table->CellAt(cell);
+				for (int32 p = 0; flow != NULL && p < flow->CountBlocks();
+						p++) {
+					if (flow->BlockAt(p)->Kind() != B_PARAGRAPH_BLOCK)
+						continue;
+					at.cell = cell + 1;
+					at.cell_block = p;
+					search(static_cast<BParagraph*>(flow->BlockAt(p)), at);
+				}
 			}
 		}
 	}
@@ -2162,6 +2930,23 @@ QuillWindow::_Replace(bool all)
 		if (!any)
 			continue;
 		BSection* section = fDocument->SectionAt(s);
+		if (fDocument->ParagraphAt(s, 0) == NULL) {
+			// Starts with a table or an image: each hit is its own step.
+			for (int32 h = (int32)hits.size() - 1; h >= 0; h--) {
+				if (hits[h].start.section != s)
+					continue;
+				BParagraph* paragraph = fDocument->ParagraphAt(
+					hits[h].start);
+				if (paragraph == NULL)
+					continue;
+				BDocumentEdit* edit = BDocumentEdit::InsertText(fDocument,
+					hits[h], with.String(), paragraph->AttributesAt(
+						hits[h].start.offset + 1), B_EDIT_INSERT);
+				if (edit != NULL)
+					fPageView->Do(edit);
+			}
+			continue;
+		}
 		document_extent whole = {};
 		whole.start.section = whole.end.section = s;
 		whole.end.block = section->CountBlocks() - 1;

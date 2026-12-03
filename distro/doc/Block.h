@@ -17,14 +17,15 @@ namespace BDocumentKit {
 
 enum block_kind {
 	B_PARAGRAPH_BLOCK	= 1,
-	// Tables, images and lists come in later rounds. A block of a kind
-	// this library does not know is kept as it was read and written back
-	// unchanged.
+	B_TABLE_BLOCK		= 2,	// BTable, format version 2
+	B_IMAGE_BLOCK		= 3,	// BImageBlock, format version 2
+	// A block of a kind this library does not know is kept as it was read
+	// and written back unchanged.
 	B_UNKNOWN_BLOCK		= 0
 };
 
 
-// One block of a section: a paragraph now; a table or an image later.
+// One block of a flow: a paragraph, a table or an image.
 class BBlock {
 public:
 	virtual						~BBlock();

@@ -24,6 +24,11 @@ class BMenuField;
 class BMenuItem;
 class BMessageRunner;
 
+namespace BDocumentKit {
+	class BImageBlock;
+	class BTable;
+}
+
 namespace BAppearanceKit {
 	class BSegmentedControl;
 	class BToolButton;
@@ -111,6 +116,25 @@ private:
 			void				_FindAll();
 			void				_FindStep(bool forward);
 			void				_Replace(bool all);
+			bool				_CurrentTable(
+									BDocumentKit::document_location* where,
+									BDocumentKit::BTable** table,
+									int32* row, int32* column) const;
+			bool				_SelectedImage(
+									BDocumentKit::document_location* where,
+									BDocumentKit::BImageBlock** image) const;
+			void				_ReplaceTable(
+									const BDocumentKit::document_location&
+										where,
+									BDocumentKit::BTable* copy, int32 row,
+									int32 column);
+			void				_InsertTable(int32 rows, int32 columns,
+									bool header);
+			void				_InsertImage(const entry_ref& ref,
+									bool replace);
+			void				_TableMessage(BMessage* message);
+			void				_ImageMessage(BMessage* message);
+			void				_UpdateObject();
 
 			BDocumentKit::BDocument* fDocument;
 			BDocumentKit::BEditHistory fHistory;
@@ -169,6 +193,12 @@ private:
 			BMenu*				fSizeMenu;
 
 			BFilePanel*			fSavePanel;
+			BFilePanel*			fImagePanel;
+			int32				fLastObject;
+			BMenu*				fTableMenu;
+			BMenuItem*			fInsertTableItem;
+			BMenuItem*			fInsertImageItem;
+			BMenuItem*			fMergeItem;
 			BMessageRunner*		fAutosaveRunner;
 			BMessage*			fPrintSettings;
 			int32				fUnits;

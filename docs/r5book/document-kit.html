@@ -42,6 +42,7 @@
 				<li><a href="#BStyle">BStyle</a> and <a href="#lists">lists</a> &mdash; Paragraph and character styles, bullets and numbers.</li>
 				<li><a href="#BParagraph">BParagraph</a> &mdash; Attributes, tab stops and runs of text.</li>
 				<li><a href="#BTextRun">BTextRun</a> and <a href="#BBlock">BBlock</a> &mdash; The parts of a section.</li>
+				<li><a href="#BTable">BTable</a> and <a href="#BImageBlock">BImageBlock</a> &mdash; Tables and pictures between the paragraphs.</li>
 				<li><a href="#BDocumentEdit">BDocumentEdit</a> &mdash; One change that can be undone.</li>
 				<li><a href="#BEditHistory">BEditHistory</a> &mdash; Undo and redo without a limit.</li>
 				<li><a href="#format">The base format</a> &mdash; R5_DOCUMENT_FORMAT, the MIME type and the attributes.</li>
@@ -169,9 +170,45 @@
 		<section class="entry" id="BBlock">
 			<div class="entry-header"><h2>BBlock</h2><span class="kind">class</span></div>
 			<table class="facts"><tr><th>Declared in</th><td>&lt;document/Block.h&gt;</td></tr></table>
-			<p>One block of a flow: a paragraph now (<code class="inline">B_PARAGRAPH_BLOCK</code>);
-			tables and images in a later version. A block of a kind this library does not know is
-			kept as it was read and written back unchanged, so an older program does not lose it.</p>
+			<p>One block of a flow: a paragraph (<code class="inline">B_PARAGRAPH_BLOCK</code>), a
+			table (<code class="inline">B_TABLE_BLOCK</code>) or an image
+			(<code class="inline">B_IMAGE_BLOCK</code>). A block of a kind this library does not know
+			is kept as it was read and written back unchanged, so an older program does not lose it.</p>
+		</section>
+
+		<section class="entry" id="BTable">
+			<div class="entry-header"><h2>BTable</h2><span class="kind">class</span></div>
+			<table class="facts"><tr><th>Declared in</th><td>&lt;document/Table.h&gt;</td></tr></table>
+			<p>Rows and columns, a width in points for each column, and a
+			<a href="#BFlow">BFlow</a> for each cell, so a cell holds paragraphs like the body.
+			A table sits in the body between paragraphs.</p>
+			<div class="member"><div class="sig">BTable(int32 rows, int32 columns, float width, const character_attributes&amp; text);</div>
+				<p>Every column <code class="inline">width</code> wide, every cell one empty paragraph in
+				the look <code class="inline">text</code>. At most 10000 rows and 64 columns;
+				<code class="inline">InitCheck()</code> tells.</p></div>
+			<div class="member"><div class="sig">int32 CountRows() const;<br>int32 CountColumns() const;<br>float ColumnWidth(int32 column) const;<br>void SetColumnWidth(int32 column, float width);<br>BFlow* CellAt(int32 row, int32 column) const;</div></div>
+			<div class="member"><div class="sig">const table_format&amp; Format() const;<br>void SetFormat(const table_format&amp; format);</div>
+				<p>Header rows, borders (none, between the rows, all), banded rows, the border, header and
+				band colours, the border width and the padding of a cell.</p></div>
+			<div class="member"><div class="sig">const table_cell_format&amp; CellFormat(int32 row, int32 column) const;<br>void SetCellFormat(int32 row, int32 column, const table_cell_format&amp; format);</div>
+				<p>A cell's own shading, its vertical alignment, and how many columns and rows it spans.
+				A cell under a span keeps its text; it is not shown.</p></div>
+			<div class="member"><div class="sig">status_t InsertRow(int32 index, const character_attributes&amp; text);<br>status_t RemoveRow(int32 index);<br>status_t InsertColumn(int32 index, float width, const character_attributes&amp; text);<br>status_t RemoveColumn(int32 index);</div>
+				<p>One row and one column always stay.</p></div>
+		</section>
+
+		<section class="entry" id="BImageBlock">
+			<div class="entry-header"><h2>BImageBlock</h2><span class="kind">class</span></div>
+			<table class="facts"><tr><th>Declared in</th><td>&lt;document/ImageBlock.h&gt;</td></tr></table>
+			<p>A picture as its file holds it: the bytes and the MIME type, so saving does not change it.
+			The program that shows the page decodes it, with the Translation Kit.</p>
+			<div class="member"><div class="sig">status_t SetData(const void* data, size_t size, const char* mimeType);<br>const void* Data() const;<br>size_t DataSize() const;<br>const char* MimeType() const;</div>
+				<p>At most 64 MB.</p></div>
+			<div class="member"><div class="sig">const image_format&amp; Format() const;<br>void SetFormat(const image_format&amp; format);</div>
+				<p>The size on the page in points, the wrap (in line, square left or right, top and
+				bottom), the alignment, and the flags <code class="inline">B_IMAGE_KEEP_PROPORTIONS</code>
+				and <code class="inline">B_IMAGE_MOVES_WITH_TEXT</code>.</p></div>
+			<div class="member"><div class="sig">const char* Caption() const;<br>void SetCaption(const char* caption);<br>const char* AltText() const;<br>void SetAltText(const char* text);</div></div>
 		</section>
 
 		<section class="entry" id="BDocumentEdit">
@@ -195,6 +232,13 @@
 				<p>One edit that does both and undoes both: one undo step. Make
 				<code class="inline">second</code> for the document as <code class="inline">first</code> leaves
 				it, for example on a copy. Takes both edits.</p></div>
+			<div class="member"><div class="sig">static BDocumentEdit* InsertBlock(const BDocument* document, const document_extent&amp; range, const BBlock* block);</div>
+				<p>A copy of a table or image in place of the range, which is not in a cell. The caret
+				goes to the start of the paragraph after it.</p></div>
+			<div class="member"><div class="sig">static BDocumentEdit* ReplaceBlock(const BDocument* document, const document_location&amp; position, const BBlock* block, const document_extent&amp; before, const document_extent&amp; after);</div>
+				<p>The table or image at <code class="inline">position</code> becomes a copy of
+				<code class="inline">block</code>, or goes when it is NULL. Change a copy of the table,
+				then replace: every change of a table or image is one undo step.</p></div>
 		</section>
 
 		<section class="entry" id="BEditHistory">

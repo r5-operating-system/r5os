@@ -13,10 +13,14 @@
 #include <DataIO.h>
 #include <String.h>
 
+#include <document/Flow.h>
+#include <document/ImageBlock.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
+#include <document/Table.h>
 #include <document/TextRun.h>
 
+#include <algorithm>
 #include <map>
 #include <math.h>
 #include <new>
@@ -175,6 +179,12 @@ private:
 			void				_AppendCodePoint(uint32 c);
 			void				_EndParagraph();
 			bool				_Skipping();
+			BFlow*				_ParagraphFlow();
+			void				_StartCell();
+			void				_EndCell();
+			void				_EndRow();
+			void				_FlushTable();
+			void				_Picture(RTF::Group* group);
 
 			BDocument&			fDocument;
 			BSection*			fSection;
@@ -185,7 +195,33 @@ private:
 			int32				fDefaultFont;
 			int32				fSkip;
 			page_setup			fPage;
+
+			// A table being read: the cells of the rows so far, and how
+			// the row definition (\trowd ... \cellx) describes them.
+			struct CellDefinition {
+				float			right;
+				bool			shaded;
+				rgb_color		shading;
+				int32			vertical;
+				bool			border;
+			};
+			CellDefinition		fNextCell;
+			std::vector<CellDefinition> fRowDefinition;
+			bool				fRowHeader;
+			std::vector<std::vector<BFlow*> > fRows;
+			std::vector<std::vector<CellDefinition> > fRowDefinitions;
+			std::vector<bool>	fRowHeaders;
+			std::vector<BFlow*>	fRowCells;
+			BFlow*				fCell;
+			bool				fInTable;
 };
+
+
+static void
+clear_cell_definition(void* definition, size_t size)
+{
+	memset(definition, 0, size);
+}
 
 
 DocumentReader::DocumentReader(RTF::Header& header, BDocument& document)
@@ -195,8 +231,12 @@ DocumentReader::DocumentReader(RTF::Header& header, BDocument& document)
 	fSection(NULL),
 	fParagraph(NULL),
 	fDefaultFont(0),
-	fSkip(0)
+	fSkip(0),
+	fRowHeader(false),
+	fCell(NULL),
+	fInTable(false)
 {
+	clear_cell_definition(&fNextCell, sizeof(fNextCell));
 	default_character_attributes(&fState.text);
 	fState.text.size = 12.0f;
 		// RTF's own default, \fs24
@@ -238,14 +278,29 @@ DocumentReader::Read()
 
 	try {
 		Work();
+		if (fCell != NULL)
+			_EndCell();
+		if (!fRowCells.empty())
+			_EndRow();
+		_FlushTable();
 	} catch (status_t status) {
+		for (size_t r = 0; r < fRows.size(); r++) {
+			for (size_t c = 0; c < fRows[r].size(); c++)
+				delete fRows[r][c];
+		}
+		for (size_t c = 0; c < fRowCells.size(); c++)
+			delete fRowCells[c];
+		delete fCell;
 		return status;
 	}
 
 	fParagraph->SetAttributes(fState.paragraph);
-	// A file ends with \par: drop the empty paragraph after it.
-	if (fSection->CountBlocks() > 1 && fParagraph->Length() == 0)
-		delete fSection->RemoveBlock(fSection->CountBlocks() - 1);
+	// A file ends with \par: drop the empty paragraph after it, unless a
+	// table or a picture is before it.
+	int32 count = fSection->CountBlocks();
+	if (count > 1 && fParagraph->Length() == 0
+		&& fSection->BlockAt(count - 2)->Kind() == B_PARAGRAPH_BLOCK)
+		delete fSection->RemoveBlock(count - 1);
 	fSection->SetPageSetup(fPage);
 	return B_OK;
 }
@@ -346,6 +401,9 @@ DocumentReader::_Append(const BString& text)
 {
 	if (text.Length() == 0)
 		return;
+	// Text outside the table after its last row ends the table.
+	if (!fInTable && fCell == NULL && !fRows.empty())
+		_FlushTable();
 	fParagraph->InsertText(fParagraph->Length(), text.String(),
 		text.Length(), fState.text);
 }
@@ -360,15 +418,283 @@ DocumentReader::_AppendCodePoint(uint32 c)
 }
 
 
+BFlow*
+DocumentReader::_ParagraphFlow()
+{
+	return fCell != NULL ? fCell : fSection->Flow(B_BODY_FLOW);
+}
+
+
 void
 DocumentReader::_EndParagraph()
 {
+	if (!fInTable && fCell == NULL && !fRows.empty())
+		_FlushTable();
 	fParagraph->SetAttributes(fState.paragraph);
 	BParagraph* next = new(std::nothrow) BParagraph(fState.text);
 	if (next == NULL)
 		throw (status_t)B_NO_MEMORY;
-	fSection->AddBlock(next);
+	_ParagraphFlow()->AddBlock(next);
 	fParagraph = next;
+}
+
+
+//! The paragraph being read goes into a new cell.
+void
+DocumentReader::_StartCell()
+{
+	if (fCell != NULL)
+		return;
+	if (fParagraph->Length() > 0)
+		_EndParagraph();
+	BFlow* body = fSection->Flow(B_BODY_FLOW);
+	int32 count = body->CountBlocks();
+	if (count > 0 && body->BlockAt(count - 1) == fParagraph)
+		body->RemoveBlock(count - 1);
+	fCell = new(std::nothrow) BFlow;
+	if (fCell == NULL || fCell->AddBlock(fParagraph) != B_OK) {
+		delete fParagraph;
+		fParagraph = NULL;
+		throw (status_t)B_NO_MEMORY;
+	}
+}
+
+
+void
+DocumentReader::_EndCell()
+{
+	if (fCell == NULL)
+		_StartCell();
+	fParagraph->SetAttributes(fState.paragraph);
+	fRowCells.push_back(fCell);
+	fCell = NULL;
+	// The next cell starts at once while the paragraphs are in the table;
+	// \row drops it when there is none.
+	fParagraph = new(std::nothrow) BParagraph(fState.text);
+	if (fParagraph == NULL)
+		throw (status_t)B_NO_MEMORY;
+	fCell = new(std::nothrow) BFlow;
+	if (fCell == NULL || fCell->AddBlock(fParagraph) != B_OK) {
+		delete fParagraph;
+		fParagraph = NULL;
+		throw (status_t)B_NO_MEMORY;
+	}
+}
+
+
+void
+DocumentReader::_EndRow()
+{
+	if (fCell != NULL) {
+		bool empty = fCell->CountBlocks() == 1
+			&& fCell->BlockAt(0) == fParagraph && fParagraph->Length() == 0;
+		if (empty) {
+			delete fCell;
+			fCell = NULL;
+		} else
+			_EndCell();
+		if (fCell != NULL) {
+			delete fCell;
+			fCell = NULL;
+		}
+		fParagraph = new(std::nothrow) BParagraph(fState.text);
+		if (fParagraph == NULL)
+			throw (status_t)B_NO_MEMORY;
+		fSection->Flow(B_BODY_FLOW)->AddBlock(fParagraph);
+	}
+	if (fRowCells.empty())
+		return;
+	fRows.push_back(fRowCells);
+	fRowCells.clear();
+	fRowDefinitions.push_back(fRowDefinition);
+	fRowHeaders.push_back(fRowHeader);
+}
+
+
+void
+DocumentReader::_FlushTable()
+{
+	if (fRows.empty())
+		return;
+	int32 rows = (int32)fRows.size();
+	int32 columns = 1;
+	size_t widest = 0;
+	for (int32 r = 0; r < rows; r++) {
+		columns = std::max(columns, (int32)fRows[r].size());
+		columns = std::max(columns, (int32)fRowDefinitions[r].size());
+		if (fRowDefinitions[r].size() > fRowDefinitions[widest].size())
+			widest = r;
+	}
+	columns = std::min<int32>(columns, 64);
+	std::vector<float> widths(columns, 0);
+	const std::vector<CellDefinition>& definition = fRowDefinitions[widest];
+	float left = 0;
+	for (int32 c = 0; c < columns; c++) {
+		if (c < (int32)definition.size() && definition[c].right > left) {
+			widths[c] = definition[c].right - left;
+			left = definition[c].right;
+		} else
+			widths[c] = 72;
+	}
+	float total = 0;
+	for (int32 c = 0; c < columns; c++)
+		total += widths[c];
+
+	BTable* table = new(std::nothrow) BTable(rows, columns, total,
+		fState.text);
+	if (table == NULL || table->InitCheck() != B_OK) {
+		delete table;
+		throw (status_t)B_NO_MEMORY;
+	}
+	table_format format = table->Format();
+	format.header_rows = 0;
+	while (format.header_rows < rows && fRowHeaders[format.header_rows])
+		format.header_rows++;
+	bool border = false;
+	for (int32 r = 0; r < rows; r++) {
+		table->SetColumnWidth(0, widths[0]);
+		for (int32 c = 0; c < columns; c++) {
+			table->SetColumnWidth(c, widths[c]);
+			if (c < (int32)fRows[r].size()) {
+				*table->CellAt(r, c) = *fRows[r][c];
+				delete fRows[r][c];
+			}
+			if (c >= (int32)fRowDefinitions[r].size())
+				continue;
+			const CellDefinition& cell = fRowDefinitions[r][c];
+			border = border || cell.border;
+			table_cell_format cellFormat = table->CellFormat(r, c);
+			if (cell.shaded) {
+				cellFormat.flags |= B_CELL_SHADED;
+				cellFormat.shading = cell.shading;
+			}
+			cellFormat.vertical_alignment = cell.vertical;
+			table->SetCellFormat(r, c, cellFormat);
+		}
+		// Cells past the definition keep their text in the last column.
+		for (int32 c = columns; c < (int32)fRows[r].size(); c++)
+			delete fRows[r][c];
+	}
+	format.borders = border ? B_TABLE_ALL_BORDERS : B_TABLE_NO_BORDERS;
+	table->SetFormat(format);
+	fRows.clear();
+	fRowDefinitions.clear();
+	fRowHeaders.clear();
+
+	// The table goes before the paragraph after it.
+	BFlow* body = fSection->Flow(B_BODY_FLOW);
+	int32 index = body->CountBlocks();
+	for (int32 b = 0; b < body->CountBlocks(); b++) {
+		if (body->BlockAt(b) == fParagraph)
+			index = b;
+	}
+	if (body->AddBlock(table, index) != B_OK) {
+		delete table;
+		throw (status_t)B_NO_MEMORY;
+	}
+}
+
+
+static int
+hex_value(char c)
+{
+	if (c >= '0' && c <= '9')
+		return c - '0';
+	if (c >= 'a' && c <= 'f')
+		return c - 'a' + 10;
+	if (c >= 'A' && c <= 'F')
+		return c - 'A' + 10;
+	return -1;
+}
+
+
+void
+DocumentReader::_Picture(RTF::Group* group)
+{
+	const char* mimeType = NULL;
+	float width = 0;
+	float height = 0;
+	float pixelWidth = 0;
+	float pixelHeight = 0;
+	float scaleX = 100;
+	float scaleY = 100;
+	BString hex;
+	for (uint32 i = 0; i < group->CountElements(); i++) {
+		RTF::Element* element = group->ElementAt(i);
+		if (RTF::Text* part = dynamic_cast<RTF::Text*>(element)) {
+			hex << part->String();
+			continue;
+		}
+		RTF::Command* command = dynamic_cast<RTF::Command*>(element);
+		if (command == NULL)
+			continue;
+		const char* name = command->Name();
+		int32 option = command->Option();
+		if (strcmp(name, "pngblip") == 0)
+			mimeType = "image/png";
+		else if (strcmp(name, "jpegblip") == 0)
+			mimeType = "image/jpeg";
+		else if (strcmp(name, "picwgoal") == 0)
+			width = option / kTwipsPerPoint;
+		else if (strcmp(name, "pichgoal") == 0)
+			height = option / kTwipsPerPoint;
+		else if (strcmp(name, "picw") == 0)
+			pixelWidth = option * 0.75f;
+		else if (strcmp(name, "pich") == 0)
+			pixelHeight = option * 0.75f;
+		else if (strcmp(name, "picscalex") == 0 && option > 0)
+			scaleX = option;
+		else if (strcmp(name, "picscaley") == 0 && option > 0)
+			scaleY = option;
+		else if (strcmp(name, "bin") == 0)
+			return;
+	}
+	// Pictures in a table cell, and other formats, are left out.
+	if (mimeType == NULL || fCell != NULL || fInTable)
+		return;
+	std::vector<uint8> bytes;
+	int high = -1;
+	for (int32 i = 0; i < hex.Length(); i++) {
+		int value = hex_value(hex[i]);
+		if (value < 0)
+			continue;
+		if (high < 0)
+			high = value;
+		else {
+			bytes.push_back((uint8)(high * 16 + value));
+			high = -1;
+		}
+	}
+	if (bytes.empty())
+		return;
+	BImageBlock* image = new(std::nothrow) BImageBlock;
+	if (image == NULL
+		|| image->SetData(&bytes[0], bytes.size(), mimeType) != B_OK) {
+		delete image;
+		return;
+	}
+	image_format format = image->Format();
+	format.width = (width > 0 ? width : pixelWidth > 0 ? pixelWidth : 144)
+		* scaleX / 100;
+	format.height = (height > 0 ? height : pixelHeight > 0 ? pixelHeight
+		: 108) * scaleY / 100;
+	format.alignment = fState.paragraph.alignment;
+	image->SetFormat(format);
+
+	// The picture stands before the paragraph it was in; text before it
+	// stays in a paragraph of its own.
+	if (!fRows.empty())
+		_FlushTable();
+	if (fParagraph->Length() > 0)
+		_EndParagraph();
+	BFlow* body = fSection->Flow(B_BODY_FLOW);
+	int32 index = body->CountBlocks();
+	for (int32 b = 0; b < body->CountBlocks(); b++) {
+		if (body->BlockAt(b) == fParagraph)
+			index = b;
+	}
+	if (body->AddBlock(image, index) != B_OK)
+		delete image;
 }
 
 
@@ -376,6 +702,16 @@ void
 DocumentReader::Group(RTF::Group* group)
 {
 	if (group->Destination() != RTF::TEXT_DESTINATION) {
+		// A picture: {\pict ...}, or Word's {\*\shppict{\pict ...}}.
+		// {\nonshppict ...} is the same picture for old readers.
+		RTF::Group* picture = NULL;
+		if (strcmp(group->Name(), "pict") == 0)
+			picture = group;
+		else if (group->FindDefinition("nonshppict") == NULL
+			&& strcmp(group->Name(), "nonshppict") != 0)
+			picture = group->FindGroup("pict");
+		if (picture != NULL)
+			_Picture(picture);
 		Skip();
 		return;
 	}
@@ -449,6 +785,59 @@ DocumentReader::Command(RTF::Command* command)
 		return;
 	}
 
+	// Tables
+	if (strcmp(name, "trowd") == 0) {
+		fRowDefinition.clear();
+		clear_cell_definition(&fNextCell, sizeof(fNextCell));
+		fRowHeader = false;
+		return;
+	}
+	if (strcmp(name, "trhdr") == 0) {
+		fRowHeader = true;
+		return;
+	}
+	if (strcmp(name, "clcbpat") == 0 && hasOption) {
+		fNextCell.shaded = option != 0;
+		if (option != 0) {
+			fNextCell.shading = Start().Color(option);
+			fNextCell.shading.alpha = 255;
+		}
+		return;
+	}
+	if (strcmp(name, "clvertalc") == 0) {
+		fNextCell.vertical = B_CELL_ALIGN_MIDDLE;
+		return;
+	}
+	if (strcmp(name, "clvertalb") == 0) {
+		fNextCell.vertical = B_CELL_ALIGN_BOTTOM;
+		return;
+	}
+	if (strcmp(name, "clbrdrt") == 0 || strcmp(name, "clbrdrb") == 0
+		|| strcmp(name, "clbrdrl") == 0 || strcmp(name, "clbrdrr") == 0) {
+		fNextCell.border = true;
+		return;
+	}
+	if (strcmp(name, "cellx") == 0 && hasOption) {
+		fNextCell.right = option / kTwipsPerPoint;
+		fRowDefinition.push_back(fNextCell);
+		clear_cell_definition(&fNextCell, sizeof(fNextCell));
+		return;
+	}
+	if (strcmp(name, "intbl") == 0) {
+		fInTable = true;
+		_StartCell();
+		return;
+	}
+	if (strcmp(name, "cell") == 0) {
+		_EndCell();
+		return;
+	}
+	if (strcmp(name, "row") == 0) {
+		_EndRow();
+		fInTable = false;
+		return;
+	}
+
 	// Character properties
 	bool on = !hasOption || option != 0;
 	if (strcmp(name, "plain") == 0) {
@@ -496,8 +885,10 @@ DocumentReader::Command(RTF::Command* command)
 	}
 
 	// Paragraph properties
-	else if (strcmp(name, "pard") == 0)
+	else if (strcmp(name, "pard") == 0) {
 		rtf_paragraph_defaults(&paragraph);
+		fInTable = false;
+	}
 	else if (strcmp(name, "ql") == 0)
 		paragraph.alignment = B_PARAGRAPH_ALIGN_LEFT;
 	else if (strcmp(name, "qc") == 0)
@@ -640,6 +1031,296 @@ twips(float points)
 }
 
 
+
+
+// The colours and fonts a document uses, collected before the text because
+// RTF declares them first.
+struct Tables {
+	std::vector<BString>						fonts;
+	std::map<rgb_color, int32, color_less>		colors;
+	const character_attributes*					defaults;
+
+	void Paragraph(const BParagraph* paragraph)
+	{
+		for (int32 r = 0; r < paragraph->CountRuns(); r++) {
+			const character_attributes& a = paragraph->RunAt(r)->Attributes();
+			BString family(a.family[0] != '\0' ? a.family : defaults->family);
+			bool found = false;
+			for (size_t f = 0; f < fonts.size() && !found; f++)
+				found = fonts[f] == family;
+			if (!found)
+				fonts.push_back(family);
+			colors.insert(std::make_pair(a.color, 0));
+			if (a.highlight.alpha != 0)
+				colors.insert(std::make_pair(a.highlight, 0));
+		}
+	}
+
+	void Flow(const BFlow* flow)
+	{
+		for (int32 b = 0; b < flow->CountBlocks(); b++) {
+			const BBlock* block = flow->BlockAt(b);
+			if (block->Kind() == B_PARAGRAPH_BLOCK)
+				Paragraph(static_cast<const BParagraph*>(block));
+			else if (block->Kind() == B_TABLE_BLOCK) {
+				const BTable* table = static_cast<const BTable*>(block);
+				const table_format& format = table->Format();
+				colors.insert(std::make_pair(format.border_color, 0));
+				colors.insert(std::make_pair(format.header_color, 0));
+				colors.insert(std::make_pair(format.band_color, 0));
+				for (int32 r = 0; r < table->CountRows(); r++) {
+					for (int32 c = 0; c < table->CountColumns(); c++) {
+						const table_cell_format& cell
+							= table->CellFormat(r, c);
+						if ((cell.flags & B_CELL_SHADED) != 0)
+							colors.insert(std::make_pair(cell.shading, 0));
+						Flow(table->CellAt(r, c));
+					}
+				}
+			}
+		}
+	}
+};
+
+
+class Writer {
+public:
+	Writer(const BDocument& document, Tables& tables, BString& out)
+		:
+		fDocument(document),
+		fTables(tables),
+		fOut(out),
+		fOpen(false)
+	{
+	}
+
+	void Flow(const BFlow* flow, int32 section);
+
+	// Ends the open paragraph; the file ends with one too.
+	void EndParagraph()
+	{
+		if (fOpen)
+			fOut << "\\par\n";
+		fOpen = false;
+	}
+
+private:
+	void _Paragraph(const BParagraph* paragraph,
+		const document_location& position, bool inTable);
+	void _Table(const BTable* table, int32 section);
+	void _Image(const BImageBlock* image);
+
+	const BDocument&	fDocument;
+	Tables&				fTables;
+	BString&			fOut;
+	bool				fOpen;
+};
+
+
+void
+Writer::_Paragraph(const BParagraph* paragraph,
+	const document_location& position, bool inTable)
+{
+	static const char* kAlignment[] = { "\\ql", "\\qc", "\\qr", "\\qj" };
+	const character_attributes& defaults = *fTables.defaults;
+	const paragraph_attributes& p = paragraph->Attributes();
+	int32 alignment = p.alignment >= 0 && p.alignment <= 3 ? p.alignment : 0;
+	fOut << "\\pard" << kAlignment[alignment];
+	if (inTable)
+		fOut << "\\intbl";
+	// A list item: its label as text and a tab, hanging at the level's
+	// indent. RTF's own lists are not written.
+	float leftIndent = p.left_indent;
+	float firstIndent = p.first_line_indent;
+	BString label;
+	list_format levels[B_LIST_LEVELS];
+	if (p.list != 0 && fDocument.GetList(p.list, levels) == B_OK) {
+		fDocument.GetListLabel(position, &label);
+		const list_format& level = levels[p.list_level];
+		leftIndent = p.left_indent + level.indent;
+		firstIndent = -level.hanging;
+	}
+	if (leftIndent != 0)
+		fOut << "\\li" << twips(leftIndent);
+	if (p.right_indent != 0)
+		fOut << "\\ri" << twips(p.right_indent);
+	if (firstIndent != 0)
+		fOut << "\\fi" << twips(firstIndent);
+	if (p.space_before != 0)
+		fOut << "\\sb" << twips(p.space_before);
+	if (p.space_after != 0)
+		fOut << "\\sa" << twips(p.space_after);
+	if (p.line_spacing != 1.0f) {
+		fOut << "\\sl" << (int32)lroundf(p.line_spacing * 240)
+			<< "\\slmult1";
+	}
+	for (int32 r = 0; r < paragraph->CountRuns(); r++) {
+		const BTextRun* run = paragraph->RunAt(r);
+		const character_attributes& a = run->Attributes();
+		// A field has no value outside the pages.
+		if (a.field != B_FIELD_NONE)
+			continue;
+		BString family(a.family[0] != '\0' ? a.family : defaults.family);
+		int32 font = 0;
+		for (size_t f = 0; f < fTables.fonts.size(); f++) {
+			if (fTables.fonts[f] == family)
+				font = f;
+		}
+		float size = a.size > 0 ? a.size : defaults.size;
+		fOut << "{\\f" << font << "\\fs" << (int32)lroundf(size * 2)
+			<< "\\cf" << fTables.colors[a.color];
+		if ((a.face & B_BOLD_FACE) != 0)
+			fOut << "\\b";
+		if ((a.face & B_ITALIC_FACE) != 0)
+			fOut << "\\i";
+		if ((a.face & B_UNDERSCORE_FACE) != 0)
+			fOut << "\\ul";
+		if ((a.face & B_STRIKEOUT_FACE) != 0)
+			fOut << "\\strike";
+		if (a.highlight.alpha != 0)
+			fOut << "\\highlight" << fTables.colors[a.highlight];
+		fOut << ' ';
+		if (!label.IsEmpty()) {
+			escape_text(fOut, label.String(), label.Length());
+			fOut << "\\tab ";
+			label.Truncate(0);
+		}
+		escape_text(fOut, run->Text(), run->Length());
+		fOut << '}';
+	}
+}
+
+
+void
+Writer::_Table(const BTable* table, int32 section)
+{
+	const table_format& format = table->Format();
+	int32 rows = table->CountRows();
+	int32 columns = table->CountColumns();
+	BString border;
+	border << "\\brdrs\\brdrw" << std::max<int32>(1,
+			twips(format.border_width > 0 ? format.border_width : 0.5f))
+		<< "\\brdrcf" << fTables.colors[format.border_color];
+	for (int32 r = 0; r < rows; r++) {
+		fOut << "\\trowd\\trgaph" << twips(format.cell_padding) << "\\trleft0";
+		if (r < format.header_rows)
+			fOut << "\\trhdr";
+		float right = 0;
+		for (int32 c = 0; c < columns; c++) {
+			const table_cell_format& cell = table->CellFormat(r, c);
+			right += table->ColumnWidth(c);
+			if (format.borders == B_TABLE_ALL_BORDERS) {
+				fOut << "\\clbrdrt" << border << "\\clbrdrl" << border
+					<< "\\clbrdrb" << border << "\\clbrdrr" << border;
+			} else if (format.borders == B_TABLE_ROW_BORDERS
+				&& r < rows - 1)
+				fOut << "\\clbrdrb" << border;
+			if ((cell.flags & B_CELL_SHADED) != 0)
+				fOut << "\\clcbpat" << fTables.colors[cell.shading];
+			else if (r < format.header_rows)
+				fOut << "\\clcbpat" << fTables.colors[format.header_color];
+			else if ((format.flags & B_TABLE_BANDED) != 0
+				&& (r - format.header_rows) % 2 == 1)
+				fOut << "\\clcbpat" << fTables.colors[format.band_color];
+			if (cell.vertical_alignment == B_CELL_ALIGN_MIDDLE)
+				fOut << "\\clvertalc";
+			else if (cell.vertical_alignment == B_CELL_ALIGN_BOTTOM)
+				fOut << "\\clvertalb";
+			fOut << "\\cellx" << twips(right);
+		}
+		fOut << '\n';
+		for (int32 c = 0; c < columns; c++) {
+			const BFlow* cell = table->CellAt(r, c);
+			bool first = true;
+			for (int32 b = 0; b < cell->CountBlocks(); b++) {
+				const BBlock* block = cell->BlockAt(b);
+				if (block->Kind() != B_PARAGRAPH_BLOCK)
+					continue;
+				if (!first)
+					fOut << "\\par\n";
+				first = false;
+				document_location position = { section, 0, 0, B_BODY_FLOW,
+					r * columns + c + 1, b };
+				_Paragraph(static_cast<const BParagraph*>(block), position,
+					true);
+			}
+			if (first)
+				fOut << "\\pard\\intbl";
+			fOut << "\\cell\n";
+		}
+		fOut << "\\row\n";
+	}
+}
+
+
+void
+Writer::_Image(const BImageBlock* image)
+{
+	// RTF readers know PNG and JPEG; other pictures are left out.
+	const char* kind = NULL;
+	if (strcmp(image->MimeType(), "image/png") == 0)
+		kind = "\\pngblip";
+	else if (strcmp(image->MimeType(), "image/jpeg") == 0)
+		kind = "\\jpegblip";
+	if (kind == NULL || image->DataSize() == 0)
+		return;
+	static const char* kAlignment[] = { "\\ql", "\\qc", "\\qr", "\\qj" };
+	const image_format& format = image->Format();
+	int32 alignment = format.alignment >= 0 && format.alignment <= 3
+		? format.alignment : 0;
+	fOut << "\\pard" << kAlignment[alignment] << "{\\pict" << kind
+		<< "\\picw" << (int32)lroundf(format.width * 4 / 3)
+		<< "\\pich" << (int32)lroundf(format.height * 4 / 3)
+		<< "\\picwgoal" << twips(format.width)
+		<< "\\pichgoal" << twips(format.height) << '\n';
+	static const char kHex[] = "0123456789abcdef";
+	const uint8* bytes = (const uint8*)image->Data();
+	size_t size = image->DataSize();
+	char line[129];
+	for (size_t i = 0; i < size; i += 64) {
+		size_t count = std::min<size_t>(64, size - i);
+		for (size_t j = 0; j < count; j++) {
+			line[j * 2] = kHex[bytes[i + j] >> 4];
+			line[j * 2 + 1] = kHex[bytes[i + j] & 0xf];
+		}
+		line[count * 2] = '\0';
+		fOut << line << '\n';
+	}
+	fOut << "}";
+	fOpen = true;
+	if (image->Caption()[0] != '\0') {
+		fOut << "\\par\n\\pard" << kAlignment[alignment] << "{\\i ";
+		escape_info(fOut, image->Caption());
+		fOut << '}';
+	}
+}
+
+
+void
+Writer::Flow(const BFlow* flow, int32 section)
+{
+	for (int32 b = 0; b < flow->CountBlocks(); b++) {
+		const BBlock* block = flow->BlockAt(b);
+		if (block->Kind() == B_TABLE_BLOCK) {
+			EndParagraph();
+			_Table(static_cast<const BTable*>(block), section);
+			continue;
+		}
+		if (block->Kind() == B_IMAGE_BLOCK) {
+			EndParagraph();
+			_Image(static_cast<const BImageBlock*>(block));
+			continue;
+		}
+		if (block->Kind() != B_PARAGRAPH_BLOCK)
+			continue;
+		EndParagraph();
+		document_location position = { section, b, 0, B_BODY_FLOW, 0, 0 };
+		_Paragraph(static_cast<const BParagraph*>(block), position, false);
+		fOpen = true;
+	}
+}
+
+
 }	// namespace
 
 
@@ -650,47 +1331,27 @@ document_to_rtf(const BDocument& document, BPositionIO& target)
 		return document.InitCheck();
 
 	// The font and colour tables come first, so collect them.
-	std::vector<BString> fonts;
-	std::map<rgb_color, int32, color_less> colors;
+	Tables tables;
 	const character_attributes& defaults = document.DefaultAttributes();
-	fonts.push_back(BString(defaults.family));
-	for (int32 s = 0; s < document.CountSections(); s++) {
-		BSection* section = document.SectionAt(s);
-		for (int32 b = 0; b < section->CountBlocks(); b++) {
-			BParagraph* paragraph = document.ParagraphAt(s, b);
-			if (paragraph == NULL)
-				continue;
-			for (int32 r = 0; r < paragraph->CountRuns(); r++) {
-				const character_attributes& a
-					= paragraph->RunAt(r)->Attributes();
-				BString family(a.family[0] != '\0' ? a.family
-					: defaults.family);
-				bool found = false;
-				for (size_t f = 0; f < fonts.size() && !found; f++)
-					found = fonts[f] == family;
-				if (!found)
-					fonts.push_back(family);
-				colors.insert(std::make_pair(a.color, 0));
-				if (a.highlight.alpha != 0)
-					colors.insert(std::make_pair(a.highlight, 0));
-			}
-		}
-	}
+	tables.defaults = &defaults;
+	tables.fonts.push_back(BString(defaults.family));
+	for (int32 s = 0; s < document.CountSections(); s++)
+		tables.Flow(document.FlowAt(s, B_BODY_FLOW));
 	// Colour 0 is "auto"; the table starts at 1.
 	int32 colorIndex = 1;
-	for (std::map<rgb_color, int32, color_less>::iterator it = colors.begin();
-			it != colors.end(); it++)
+	for (std::map<rgb_color, int32, color_less>::iterator it
+			= tables.colors.begin(); it != tables.colors.end(); it++)
 		it->second = colorIndex++;
 
 	BString out("{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1\n{\\fonttbl");
-	for (size_t f = 0; f < fonts.size(); f++) {
+	for (size_t f = 0; f < tables.fonts.size(); f++) {
 		out << "{\\f" << (int32)f << "\\fnil ";
-		escape_info(out, fonts[f].String());
+		escape_info(out, tables.fonts[f].String());
 		out << ";}";
 	}
 	out << "}\n{\\colortbl;";
-	for (std::map<rgb_color, int32, color_less>::iterator it = colors.begin();
-			it != colors.end(); it++) {
+	for (std::map<rgb_color, int32, color_less>::iterator it
+			= tables.colors.begin(); it != tables.colors.end(); it++) {
 		out << "\\red" << (int32)it->first.red << "\\green"
 			<< (int32)it->first.green << "\\blue" << (int32)it->first.blue
 			<< ';';
@@ -723,86 +1384,11 @@ document_to_rtf(const BDocument& document, BPositionIO& target)
 		out << '\n';
 	}
 
-	static const char* kAlignment[] = { "\\ql", "\\qc", "\\qr", "\\qj" };
-	bool first = true;
-	for (int32 s = 0; s < document.CountSections(); s++) {
-		BSection* section = document.SectionAt(s);
-		for (int32 b = 0; b < section->CountBlocks(); b++) {
-			BParagraph* paragraph = document.ParagraphAt(s, b);
-			if (paragraph == NULL)
-				continue;
-			if (!first)
-				out << "\\par\n";
-			first = false;
-			const paragraph_attributes& p = paragraph->Attributes();
-			int32 alignment = p.alignment >= 0 && p.alignment <= 3
-				? p.alignment : 0;
-			out << "\\pard" << kAlignment[alignment];
-			// A list item: its label as text and a tab, hanging at the
-			// level's indent. RTF's own lists are not written.
-			float leftIndent = p.left_indent;
-			float firstIndent = p.first_line_indent;
-			BString label;
-			list_format levels[B_LIST_LEVELS];
-			if (p.list != 0 && document.GetList(p.list, levels) == B_OK) {
-				document_location position = { s, b, 0, B_BODY_FLOW, 0, 0 };
-				document.GetListLabel(position, &label);
-				const list_format& level = levels[p.list_level];
-				leftIndent = p.left_indent + level.indent;
-				firstIndent = -level.hanging;
-			}
-			if (leftIndent != 0)
-				out << "\\li" << twips(leftIndent);
-			if (p.right_indent != 0)
-				out << "\\ri" << twips(p.right_indent);
-			if (firstIndent != 0)
-				out << "\\fi" << twips(firstIndent);
-			if (p.space_before != 0)
-				out << "\\sb" << twips(p.space_before);
-			if (p.space_after != 0)
-				out << "\\sa" << twips(p.space_after);
-			if (p.line_spacing != 1.0f) {
-				out << "\\sl" << (int32)lroundf(p.line_spacing * 240)
-					<< "\\slmult1";
-			}
-			for (int32 r = 0; r < paragraph->CountRuns(); r++) {
-				const BTextRun* run = paragraph->RunAt(r);
-				const character_attributes& a = run->Attributes();
-				// A field has no value outside the pages.
-				if (a.field != B_FIELD_NONE)
-					continue;
-				BString family(a.family[0] != '\0' ? a.family
-					: defaults.family);
-				int32 font = 0;
-				for (size_t f = 0; f < fonts.size(); f++) {
-					if (fonts[f] == family)
-						font = f;
-				}
-				float size = a.size > 0 ? a.size : defaults.size;
-				out << "{\\f" << font << "\\fs" << (int32)lroundf(size * 2)
-					<< "\\cf" << colors[a.color];
-				if ((a.face & B_BOLD_FACE) != 0)
-					out << "\\b";
-				if ((a.face & B_ITALIC_FACE) != 0)
-					out << "\\i";
-				if ((a.face & B_UNDERSCORE_FACE) != 0)
-					out << "\\ul";
-				if ((a.face & B_STRIKEOUT_FACE) != 0)
-					out << "\\strike";
-				if (a.highlight.alpha != 0)
-					out << "\\highlight" << colors[a.highlight];
-				out << ' ';
-				if (!label.IsEmpty()) {
-					escape_text(out, label.String(), label.Length());
-					out << "\\tab ";
-					label.Truncate(0);
-				}
-				escape_text(out, run->Text(), run->Length());
-				out << '}';
-			}
-		}
-	}
-	out << "\\par\n}\n";
+	Writer writer(document, tables, out);
+	for (int32 s = 0; s < document.CountSections(); s++)
+		writer.Flow(document.FlowAt(s, B_BODY_FLOW), s);
+	writer.EndParagraph();
+	out << "}\n";
 
 	ssize_t written = target.Write(out.String(), out.Length());
 	if (written < 0)

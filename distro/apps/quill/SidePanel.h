@@ -21,6 +21,10 @@ class BMenu;
 class BMenuField;
 class BTextControl;
 
+namespace BDocumentKit {
+	class BImageBlock;
+	class BTable;
+}
 namespace BAppearanceKit {
 	class BColorDots;
 	class BSegmentedControl;
@@ -45,9 +49,9 @@ extern const char* kHighlightColorNames[];
 extern const int32 kHighlightColorCount;
 
 
-// The panel beside the page, 280 wide: Styles (later), Text, Page, and
-// Table or Image (later), in one segmented control. Sends the window the
-// same messages as the menus.
+// The panel beside the page, 280 wide: Styles, Text, Page, and Table or
+// Image (the table the caret is in, the chosen image), in one segmented
+// control. Sends the window the same messages as the menus.
 class SidePanel : public ChromeView {
 public:
 	enum {
@@ -81,11 +85,21 @@ public:
 			int32				SelectedStyle() const;
 			// The page numbers in the footer, as MSG_PAGE_NUMBERS counts.
 			void				SetPageNumbers(int32 kind);
+			// The fourth tab: B_TABLE_BLOCK, B_IMAGE_BLOCK, or 0 (off).
+			void				SetObject(int32 kind);
+			int32				Object() const { return fObject; }
+			void				UpdateTable(
+									const BDocumentKit::BTable& table,
+									int32 row, int32 column);
+			void				UpdateImage(
+									const BDocumentKit::BImageBlock& image);
 
 private:
 			BView*				_StylesCard();
 			BView*				_TextCard();
 			BView*				_PageCard();
+			BView*				_TableCard();
+			BView*				_ImageCard();
 			void				_SetLength(BTextControl* control,
 									float points);
 			void				_SendParagraph(BTextControl* control,
@@ -123,6 +137,22 @@ private:
 
 			BDocumentKit::page_setup fPage;
 			int32				fUnits;
+			int32				fObject;
+			BTextControl*		fRows;
+			BTextControl*		fColumns;
+			BCheckBox*			fHeaderRow;
+			BCheckBox*			fBanded;
+			BMenuField*			fBorders;
+			BAppearanceKit::BColorDots* fShading;
+			BMenuField*			fCellAlign;
+			BTextControl*		fImageWidth;
+			BTextControl*		fImageHeight;
+			BCheckBox*			fKeep;
+			BMenuField*			fWrap;
+			BMenuField*			fPosition;
+			BTextControl*		fCaption;
+			BTextControl*		fAltText;
+			float				fImageRatio;
 };
 
 

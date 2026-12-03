@@ -8,7 +8,9 @@
 
 #include <Message.h>
 
+#include <document/ImageBlock.h>
 #include <document/Paragraph.h>
+#include <document/Table.h>
 
 #include <new>
 
@@ -81,6 +83,25 @@ BBlock::Instantiate(const BMessage* archive)
 			return NULL;
 		}
 		return paragraph;
+	}
+	if (kind == B_TABLE_BLOCK) {
+		character_attributes text;
+		default_character_attributes(&text);
+		BTable* table = new(std::nothrow) BTable(1, 1, 72, text);
+		if (table != NULL && (table->InitCheck() != B_OK
+				|| table->SetTo(archive) != B_OK)) {
+			delete table;
+			return NULL;
+		}
+		return table;
+	}
+	if (kind == B_IMAGE_BLOCK) {
+		BImageBlock* image = new(std::nothrow) BImageBlock;
+		if (image != NULL && image->SetTo(archive) != B_OK) {
+			delete image;
+			return NULL;
+		}
+		return image;
 	}
 	return new(std::nothrow) UnknownBlock(*archive);
 }

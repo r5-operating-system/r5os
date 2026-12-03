@@ -164,4 +164,11 @@ compare_positions(const document_location& a, const document_location& b)
 }
 
 
+int32
+position_block(const document_location& position)
+{
+	return position.cell != 0 ? position.cell_block : position.block;
+}
+
+
 }	// namespace BDocumentKit

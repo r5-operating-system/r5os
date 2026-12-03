@@ -25,7 +25,11 @@
 #include <R5Icons.h>
 #include <SegmentedControl.h>
 
+#include <document/Flow.h>
+#include <document/ImageBlock.h>
+#include <document/Paragraph.h>
 #include <document/Style.h>
+#include <document/Table.h>
 
 #include <math.h>
 #include <stdio.h>
@@ -113,8 +117,25 @@ enum {
 	kMsgParagraphStyle = 'sppy',
 	kMsgCharacterStyle = 'spcy',
 	kMsgHeaderFooter = 'sphf',
-	kMsgStartAt		= 'spst'
+	kMsgStartAt		= 'spst',
+	kMsgTableSize	= 'spts',
+	kMsgTableCheck	= 'sptc',
+	kMsgShading		= 'spsh',
+	kMsgImageSize	= 'spis',
+	kMsgKeep		= 'spkp',
+	kMsgCaption		= 'spcp'
 };
+
+
+// The shading of the Table tab (the mockup): none, then four colours.
+static const rgb_color kShadings[] = {
+	{ 255, 255, 255, 255 },
+	{ 0x0f, 0x3d, 0x66, 255 },
+	{ 0xc2, 0x41, 0x0c, 255 },
+	{ 0x15, 0x80, 0x3d, 255 },
+	{ 0x7c, 0x3a, 0xed, 255 }
+};
+static const int32 kShadingCount = sizeof(kShadings) / sizeof(kShadings[0]);
 
 
 void
@@ -284,7 +305,9 @@ length_control(const char* name, uint32 field)
 SidePanel::SidePanel()
 	:
 	ChromeView("side panel", B_VERTICAL, 0, kEdgeLeft),
-	fUnits(QUILL_UNITS_CENTIMETERS)
+	fUnits(QUILL_UNITS_CENTIMETERS),
+	fObject(0),
+	fImageRatio(0)
 {
 	BDocumentKit::default_page_setup(&fPage, false);
 	float width = roundf(280 * be_plain_font->Size() / 12);
@@ -298,7 +321,8 @@ SidePanel::SidePanel()
 	fTabs->AddSegment(B_TRANSLATE("Table"));
 	fTabs->SetEqualWidths(true);
 	fTabs->SetAccentChosen(true);
-	// Table or Image comes with the next version.
+	// Table or Image: on while the caret is in a table or an image is
+	// chosen.
 	fTabs->SetSegmentEnabled(kObjectTab, false);
 	fTabs->SetValue(kTextTab);
 
@@ -309,7 +333,8 @@ SidePanel::SidePanel()
 	fCards->AddView(_StylesCard());
 	fCards->AddView(_TextCard());
 	fCards->AddView(_PageCard());
-	fCards->AddView(new BView("object", 0));
+	fCards->AddView(_TableCard());
+	fCards->AddView(_ImageCard());
 	fCards->SetVisibleItem(kTextTab);
 
 	float scale = be_plain_font->Size() / 12;
@@ -592,6 +617,19 @@ SidePanel::AttachedToWindow()
 	fFooter->SetTarget(this);
 	fStartAt->SetTarget(this);
 	fNumbers->Menu()->SetTargetForItems(Window());
+	BTextControl* objectFields[] = {
+		fRows, fColumns, fImageWidth, fImageHeight, fCaption, fAltText
+	};
+	for (size_t i = 0; i < sizeof(objectFields) / sizeof(objectFields[0]);
+			i++)
+		objectFields[i]->SetTarget(this);
+	fHeaderRow->SetTarget(this);
+	fBanded->SetTarget(this);
+	fShading->SetTarget(this);
+	fKeep->SetTarget(this);
+	fBorders->Menu()->SetTargetForItems(Window());
+	fCellAlign->Menu()->SetTargetForItems(Window());
+	fWrap->Menu()->SetTargetForItems(Window());
 	fParagraphStyles->SetTarget(this);
 	fCharacterStyles->SetTarget(this);
 	// The List menu and the style buttons go to the window.
@@ -756,10 +794,305 @@ SidePanel::SelectedStyle() const
 void
 SidePanel::ShowTab(int32 tab)
 {
-	if (tab != kTextTab && tab != kPageTab)
+	if (tab != kTextTab && tab != kPageTab && tab != kStylesTab
+		&& (tab != kObjectTab || fObject == 0))
 		return;
 	fTabs->SetValue(tab);
-	fCards->SetVisibleItem(tab);
+	fCards->SetVisibleItem(tab == kObjectTab
+		&& fObject == BDocumentKit::B_IMAGE_BLOCK ? tab + 1 : tab);
+}
+
+
+void
+SidePanel::SetObject(int32 kind)
+{
+	if (kind == fObject)
+		return;
+	bool showing = fTabs->Value() == kObjectTab;
+	fObject = kind;
+	if (kind != 0) {
+		fTabs->SetSegmentLabel(kObjectTab,
+			kind == BDocumentKit::B_IMAGE_BLOCK
+				? B_TRANSLATE("Image") : B_TRANSLATE("Table"));
+	}
+	fTabs->SetSegmentEnabled(kObjectTab, kind != 0);
+	if (showing) {
+		if (kind == 0)
+			ShowTab(kTextTab);
+		else
+			ShowTab(kObjectTab);
+	}
+}
+
+
+static void
+set_field_text(BTextControl* control, const char* text)
+{
+	if (control->TextView()->IsFocus())
+		return;
+	if (strcmp(control->Text(), text) != 0)
+		control->SetText(text);
+}
+
+
+void
+SidePanel::UpdateTable(const BDocumentKit::BTable& table, int32 row,
+	int32 column)
+{
+	using namespace BDocumentKit;
+	BString number;
+	number << table.CountRows();
+	set_field_text(fRows, number.String());
+	number.Truncate(0);
+	number << table.CountColumns();
+	set_field_text(fColumns, number.String());
+	const table_format& format = table.Format();
+	fHeaderRow->SetValue(format.header_rows > 0);
+	fBanded->SetValue((format.flags & B_TABLE_BANDED) != 0);
+	BMenuItem* item = fBorders->Menu()->ItemAt(format.borders);
+	if (item != NULL)
+		item->SetMarked(true);
+
+	const table_cell_format& cell = table.CellFormat(row, column);
+	if ((cell.flags & B_CELL_SHADED) != 0)
+		fShading->SelectColor(cell.shading);
+	else
+		fShading->SetValue(0);
+
+	// The alignment of the cell's first paragraph and its vertical place.
+	int32 align = B_PARAGRAPH_ALIGN_LEFT;
+	BFlow* flow = table.CellAt(row, column);
+	if (flow != NULL && flow->CountBlocks() > 0
+		&& flow->BlockAt(0)->Kind() == B_PARAGRAPH_BLOCK) {
+		align = static_cast<BParagraph*>(flow->BlockAt(0))->Attributes()
+			.alignment;
+		if (align == B_PARAGRAPH_ALIGN_JUSTIFY)
+			align = B_PARAGRAPH_ALIGN_LEFT;
+	}
+	item = fCellAlign->Menu()->ItemAt(cell.vertical_alignment * 3 + align);
+	if (item != NULL)
+		item->SetMarked(true);
+}
+
+
+void
+SidePanel::UpdateImage(const BDocumentKit::BImageBlock& image)
+{
+	using namespace BDocumentKit;
+	const image_format& format = image.Format();
+	fImageRatio = format.height > 0 ? format.width / format.height : 0;
+	set_field_text(fImageWidth,
+		quill_format_length(format.width, fUnits).String());
+	set_field_text(fImageHeight,
+		quill_format_length(format.height, fUnits).String());
+	fKeep->SetValue((format.flags & B_IMAGE_KEEP_PROPORTIONS) != 0);
+	BMenuItem* item = fWrap->Menu()->ItemAt(format.wrap);
+	if (item != NULL)
+		item->SetMarked(true);
+	set_field_text(fCaption, image.Caption());
+	set_field_text(fAltText, image.AltText());
+}
+
+
+BView*
+SidePanel::_TableCard()
+{
+	using namespace BDocumentKit;
+	float scale = be_plain_font->Size() / 12;
+
+	fRows = new BTextControl("rows", NULL, "", new BMessage(kMsgTableSize));
+	fColumns = new BTextControl("columns", NULL, "",
+		new BMessage(kMsgTableSize));
+	fRows->SetToolTip(B_TRANSLATE("Rows"));
+	fColumns->SetToolTip(B_TRANSLATE("Columns"));
+	fHeaderRow = new BCheckBox("header row", B_TRANSLATE("Header row"),
+		new BMessage(kMsgTableCheck));
+	fBanded = new BCheckBox("banded", B_TRANSLATE("Banded rows"),
+		new BMessage(kMsgTableCheck));
+
+	BPopUpMenu* bordersMenu = new BPopUpMenu("borders");
+	const char* kBorders[] = {
+		B_TRANSLATE("None"), B_TRANSLATE("Between rows"), B_TRANSLATE("All")
+	};
+	for (int32 i = 0; i < 3; i++) {
+		BMessage* message = new BMessage(MSG_TABLE_FORMAT);
+		message->AddInt32("borders", i);
+		bordersMenu->AddItem(new BMenuItem(kBorders[i], message));
+	}
+	fBorders = new BMenuField("borders", NULL, bordersMenu);
+
+	fShading = new BColorDots("shading", new BMessage(kMsgShading));
+	fShading->SetColors(kShadings, kShadingCount);
+
+	BButton* rowAbove = new BButton("row above", B_TRANSLATE("Row above"),
+		new BMessage(MSG_TABLE_ROW));
+	rowAbove->Message()->AddInt32("where", 0);
+	BButton* rowBelow = new BButton("row below", B_TRANSLATE("Row below"),
+		new BMessage(MSG_TABLE_ROW));
+	rowBelow->Message()->AddInt32("where", 1);
+	BButton* columnLeft = new BButton("column left",
+		B_TRANSLATE("Column left"), new BMessage(MSG_TABLE_COLUMN));
+	columnLeft->Message()->AddInt32("where", 0);
+	BButton* columnRight = new BButton("column right",
+		B_TRANSLATE("Column right"), new BMessage(MSG_TABLE_COLUMN));
+	columnRight->Message()->AddInt32("where", 1);
+	BButton* merge = new BButton("merge", B_TRANSLATE("Merge cells"),
+		new BMessage(MSG_TABLE_MERGE));
+	BButton* split = new BButton("split", B_TRANSLATE("Split cell"),
+		new BMessage(MSG_TABLE_SPLIT));
+	BButton* buttons[] = {
+		rowAbove, rowBelow, columnLeft, columnRight, merge, split
+	};
+	for (int32 i = 0; i < 6; i++)
+		buttons[i]->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+
+	// Across, then down: left top ... right bottom.
+	BPopUpMenu* alignMenu = new BPopUpMenu("align");
+	const char* kAligns[] = {
+		B_TRANSLATE("Left, top"), B_TRANSLATE("Center, top"),
+		B_TRANSLATE("Right, top"), B_TRANSLATE("Left, middle"),
+		B_TRANSLATE("Center, middle"), B_TRANSLATE("Right, middle"),
+		B_TRANSLATE("Left, bottom"), B_TRANSLATE("Center, bottom"),
+		B_TRANSLATE("Right, bottom")
+	};
+	for (int32 i = 0; i < 9; i++) {
+		BMessage* message = new BMessage(MSG_CELL_ALIGN);
+		message->AddInt32("align", i % 3);
+		message->AddInt32("vertical", i / 3);
+		alignMenu->AddItem(new BMenuItem(kAligns[i], message));
+	}
+	fCellAlign = new BMenuField("align", NULL, alignMenu);
+
+	BView* wide[] = { fBorders, fHeaderRow, fBanded, fShading, fCellAlign };
+	for (size_t i = 0; i < sizeof(wide) / sizeof(wide[0]); i++)
+		wide[i]->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+
+	BGridLayout* table = BLayoutBuilder::Grid<>()
+		.Add(label("size label", B_TRANSLATE("Size")), 0, 0)
+		.Add(fRows, 1, 0)
+		.Add(fColumns, 2, 0)
+		.Add(label("header label", ""), 0, 1)
+		.Add(fHeaderRow, 1, 1, 2)
+		.Add(fBanded, 1, 2, 2)
+		.Add(label("borders label", B_TRANSLATE("Borders")), 0, 3)
+		.Add(fBorders, 1, 3, 2)
+		.Add(label("shading label", B_TRANSLATE("Shading")), 0, 4)
+		.Add(fShading, 1, 4, 2);
+	BGridLayout* cells = BLayoutBuilder::Grid<>()
+		.Add(rowAbove, 0, 0)
+		.Add(rowBelow, 1, 0)
+		.Add(columnLeft, 0, 1)
+		.Add(columnRight, 1, 1)
+		.Add(merge, 0, 2)
+		.Add(split, 1, 2);
+	BGridLayout* align = BLayoutBuilder::Grid<>()
+		.Add(label("align label", B_TRANSLATE("Align")), 0, 0)
+		.Add(fCellAlign, 1, 0);
+	table->SetColumnWeight(1, 1);
+	table->SetColumnWeight(2, 1);
+	cells->SetColumnWeight(0, 1);
+	cells->SetColumnWeight(1, 1);
+	align->SetColumnWeight(1, 1);
+
+	BView* card = new BView("table", 0);
+	card->SetViewColor(B_TRANSPARENT_COLOR);
+	BLayoutBuilder::Group<>(card, B_VERTICAL, roundf(12 * scale))
+		.Add(panel_box(heading("table heading", B_TRANSLATE("Table")), table))
+		.Add(panel_box(heading("cells heading", B_TRANSLATE("Cells")), cells))
+		.Add(align)
+		.AddGlue();
+	return card;
+}
+
+
+BView*
+SidePanel::_ImageCard()
+{
+	using namespace BDocumentKit;
+	float scale = be_plain_font->Size() / 12;
+
+	fImageWidth = new BTextControl("width", NULL, "",
+		new BMessage(kMsgImageSize));
+	fImageHeight = new BTextControl("height", NULL, "",
+		new BMessage(kMsgImageSize));
+	fImageWidth->SetToolTip(B_TRANSLATE("Width"));
+	fImageHeight->SetToolTip(B_TRANSLATE("Height"));
+	fKeep = new BCheckBox("keep", B_TRANSLATE("Keep proportions"),
+		new BMessage(kMsgKeep));
+
+	BPopUpMenu* wrapMenu = new BPopUpMenu("wrap");
+	const char* kWraps[] = {
+		B_TRANSLATE("In line with text"), B_TRANSLATE("Square, left"),
+		B_TRANSLATE("Square, right"), B_TRANSLATE("Top and bottom")
+	};
+	for (int32 i = 0; i < 4; i++) {
+		BMessage* message = new BMessage(MSG_IMAGE_FORMAT);
+		message->AddInt32("wrap", i);
+		wrapMenu->AddItem(new BMenuItem(kWraps[i], message));
+	}
+	fWrap = new BMenuField("wrap", NULL, wrapMenu);
+
+	// An image moves with its paragraph; a place fixed on the page comes
+	// later.
+	BPopUpMenu* positionMenu = new BPopUpMenu("position");
+	BMenuItem* moves = new BMenuItem(B_TRANSLATE("Moves with text"), NULL);
+	moves->SetMarked(true);
+	positionMenu->AddItem(moves);
+	BMenuItem* fixed = new BMenuItem(B_TRANSLATE("Fixed on page"), NULL);
+	fixed->SetEnabled(false);
+	positionMenu->AddItem(fixed);
+	fPosition = new BMenuField("position", NULL, positionMenu);
+
+	fCaption = new BTextControl("caption", NULL, "",
+		new BMessage(kMsgCaption));
+	fAltText = new BTextControl("alt text", NULL, "",
+		new BMessage(kMsgCaption));
+
+	BButton* replace = new BButton("replace",
+		B_TRANSLATE("Replace" B_UTF8_ELLIPSIS),
+		new BMessage(MSG_IMAGE_REPLACE));
+	BButton* reset = new BButton("reset", B_TRANSLATE("Reset size"),
+		new BMessage(MSG_IMAGE_RESET_SIZE));
+	replace->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	reset->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+
+	BView* wide[] = { fKeep, fWrap, fPosition, fCaption, fAltText };
+	for (size_t i = 0; i < sizeof(wide) / sizeof(wide[0]); i++)
+		wide[i]->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+
+	BGridLayout* image = BLayoutBuilder::Grid<>()
+		.Add(label("size label", B_TRANSLATE("Size")), 0, 0)
+		.Add(fImageWidth, 1, 0)
+		.Add(fImageHeight, 2, 0)
+		.Add(label("keep label", ""), 0, 1)
+		.Add(fKeep, 1, 1, 2)
+		.Add(label("wrap label", B_TRANSLATE("Wrap")), 0, 2)
+		.Add(fWrap, 1, 2, 2)
+		.Add(label("position label", B_TRANSLATE("Position")), 0, 3)
+		.Add(fPosition, 1, 3, 2);
+	BGridLayout* caption = BLayoutBuilder::Grid<>()
+		.Add(label("caption label", B_TRANSLATE("Text")), 0, 0)
+		.Add(fCaption, 1, 0)
+		.Add(label("alt label", B_TRANSLATE("Alt text")), 0, 1)
+		.Add(fAltText, 1, 1);
+	BGridLayout* buttons = BLayoutBuilder::Grid<>()
+		.Add(replace, 0, 0)
+		.Add(reset, 1, 0);
+	image->SetColumnWeight(1, 1);
+	image->SetColumnWeight(2, 1);
+	caption->SetColumnWeight(1, 1);
+	buttons->SetColumnWeight(0, 1);
+	buttons->SetColumnWeight(1, 1);
+
+	BView* card = new BView("image", 0);
+	card->SetViewColor(B_TRANSPARENT_COLOR);
+	BLayoutBuilder::Group<>(card, B_VERTICAL, roundf(12 * scale))
+		.Add(panel_box(heading("image heading", B_TRANSLATE("Image")), image))
+		.Add(panel_box(heading("caption heading", B_TRANSLATE("Caption")),
+			caption))
+		.Add(buttons)
+		.AddGlue();
+	return card;
 }
 
 
@@ -926,8 +1259,83 @@ SidePanel::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case kMsgTab:
-			fCards->SetVisibleItem(fTabs->Value());
+			fCards->SetVisibleItem(fTabs->Value() == kObjectTab
+				&& fObject == BDocumentKit::B_IMAGE_BLOCK
+					? kObjectTab + 1 : fTabs->Value());
 			break;
+
+		case kMsgTableSize:
+		{
+			int32 rows = atoi(fRows->Text());
+			int32 columns = atoi(fColumns->Text());
+			if (rows < 1 || columns < 1 || rows > 10000 || columns > 64)
+				break;
+			BMessage forward(MSG_TABLE_FORMAT);
+			forward.AddInt32("rows", rows);
+			forward.AddInt32("columns", columns);
+			Window()->PostMessage(&forward);
+			break;
+		}
+		case kMsgTableCheck:
+		{
+			BMessage forward(MSG_TABLE_FORMAT);
+			forward.AddBool("header", fHeaderRow->Value() != 0);
+			forward.AddBool("banded", fBanded->Value() != 0);
+			Window()->PostMessage(&forward);
+			break;
+		}
+		case kMsgShading:
+		{
+			int32 index = fShading->Value();
+			if (index < 0 || index >= fShading->CountColors())
+				break;
+			BMessage forward(MSG_TABLE_FORMAT);
+			rgb_color color = fShading->ColorAt(index);
+			// White is no shading.
+			if (index == 0)
+				color.alpha = 0;
+			forward.AddColor("shading", color);
+			Window()->PostMessage(&forward);
+			break;
+		}
+		case kMsgImageSize:
+		{
+			float width;
+			float height;
+			if (!quill_parse_length(fImageWidth->Text(), fUnits, &width)
+				|| !quill_parse_length(fImageHeight->Text(), fUnits, &height)
+				|| width < 4 || height < 4)
+				break;
+			BTextControl* source = NULL;
+			message->FindPointer("source", (void**)&source);
+			if (fKeep->Value() != 0 && fImageRatio > 0) {
+				// The other side follows.
+				if (source == fImageWidth)
+					height = width / fImageRatio;
+				else
+					width = height * fImageRatio;
+			}
+			BMessage forward(MSG_IMAGE_FORMAT);
+			forward.AddFloat("width", width);
+			forward.AddFloat("height", height);
+			Window()->PostMessage(&forward);
+			break;
+		}
+		case kMsgKeep:
+		{
+			BMessage forward(MSG_IMAGE_FORMAT);
+			forward.AddBool("keep", fKeep->Value() != 0);
+			Window()->PostMessage(&forward);
+			break;
+		}
+		case kMsgCaption:
+		{
+			BMessage forward(MSG_IMAGE_FORMAT);
+			forward.AddString("caption", fCaption->Text());
+			forward.AddString("alt", fAltText->Text());
+			Window()->PostMessage(&forward);
+			break;
+		}
 
 		case kMsgParagraphStyle:
 		case kMsgCharacterStyle:
