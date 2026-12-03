@@ -13,14 +13,18 @@
 #include <DataIO.h>
 #include <String.h>
 
+#include <document/ContentsBlock.h>
+#include <document/Document.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
+#include <document/Style.h>
 #include <document/Table.h>
 #include <document/TextRun.h>
 
 #include <algorithm>
+#include <ctype.h>
 #include <map>
 #include <math.h>
 #include <new>
@@ -147,6 +151,8 @@ struct ReadState {
 	character_attributes	text;
 	paragraph_attributes	paragraph;
 	int32					unicodeSkip;
+	bool					skipResult;
+		// in a field whose result is made again: its {\fldrslt}
 };
 
 
@@ -185,6 +191,14 @@ private:
 			void				_EndRow();
 			void				_FlushTable();
 			void				_Picture(RTF::Group* group);
+			void				_AppendField(int32 field, int32 target,
+									int32 form = 0);
+			void				_Field(RTF::Group* group);
+			void				_StartNote(RTF::Group* group);
+			void				_EndNote();
+			void				_NewSection();
+			void				_Break(uint32 flag);
+			paragraph_attributes _ParagraphAttributes();
 
 			BDocument&			fDocument;
 			BSection*			fSection;
@@ -214,7 +228,112 @@ private:
 			std::vector<BFlow*>	fRowCells;
 			BFlow*				fCell;
 			bool				fInTable;
+
+			// A footnote or endnote being read, and the paragraph of the
+			// body it is in.
+			BFlow*				fNote;
+			size_t				fNoteDepth;
+			BParagraph*			fNoteParagraph;
+			paragraph_attributes fNoteParagraphState;
+			// \page or \column: the break before the next paragraph.
+			uint32				fBreakFlags;
+			// After a table of contents its empty paragraph is not kept.
+			bool				fAfterContents;
 };
+
+
+//! The text of a group and its groups: a field instruction. Its switches
+//! are written \\h; a lone \h is taken too.
+static void
+field_instruction(RTF::Group* group, BString* text)
+{
+	for (uint32 i = 0; i < group->CountElements(); i++) {
+		RTF::Element* element = group->ElementAt(i);
+		if (RTF::Text* part = dynamic_cast<RTF::Text*>(element))
+			*text << part->String();
+		else if (RTF::Group* inner = dynamic_cast<RTF::Group*>(element))
+			field_instruction(inner, text);
+		else if (RTF::Command* command
+				= dynamic_cast<RTF::Command*>(element)) {
+			const char* name = command->Name();
+			if (strcmp(name, "\\") == 0)
+				*text << '\\';
+			else if (strlen(name) == 1 && isalpha((uint8)name[0]))
+				*text << '\\' << name << ' ';
+		}
+	}
+}
+
+
+//! A group {\*\name ...} or {\name ...} directly in `group`.
+static RTF::Group*
+find_destination(RTF::Group* group, const char* name)
+{
+	for (uint32 i = 0; i < group->CountElements(); i++) {
+		RTF::Group* inner = dynamic_cast<RTF::Group*>(group->ElementAt(i));
+		if (inner == NULL || inner->Name() == NULL)
+			continue;
+		if (strcmp(inner->Name(), name) == 0)
+			return inner;
+		RTF::Command* second
+			= dynamic_cast<RTF::Command*>(inner->ElementAt(1));
+		if (strcmp(inner->Name(), "*") == 0 && second != NULL
+			&& strcmp(second->Name(), name) == 0)
+			return inner;
+	}
+	return NULL;
+}
+
+
+//! The name after * in {\*\name ...}, else the group's name.
+static const char*
+destination_name(RTF::Group* group)
+{
+	const char* name = group->Name();
+	if (name == NULL || strcmp(name, "*") != 0)
+		return name != NULL ? name : "";
+	RTF::Command* second = dynamic_cast<RTF::Command*>(group->ElementAt(1));
+	return second != NULL ? second->Name() : "";
+}
+
+
+static bool
+has_command(RTF::Group* group, const char* name)
+{
+	for (uint32 i = 0; i < group->CountElements(); i++) {
+		RTF::Command* command
+			= dynamic_cast<RTF::Command*>(group->ElementAt(i));
+		if (command != NULL && strcmp(command->Name(), name) == 0)
+			return true;
+	}
+	return false;
+}
+
+
+//! The first "quoted" word of a field instruction, else the second word.
+static BString
+field_argument(const BString& instruction)
+{
+	int32 quote = instruction.FindFirst('"');
+	BString argument;
+	if (quote >= 0) {
+		int32 end = instruction.FindFirst('"', quote + 1);
+		instruction.CopyInto(argument, quote + 1,
+			(end >= 0 ? end : instruction.Length()) - quote - 1);
+		return argument;
+	}
+	BString rest(instruction);
+	rest.Trim();
+	int32 space = rest.FindFirst(' ');
+	if (space < 0)
+		return BString();
+	rest.Remove(0, space + 1);
+	rest.Trim();
+	space = rest.FindFirst(' ');
+	if (space >= 0)
+		rest.Truncate(space);
+	return rest;
+}
 
 
 static void
@@ -234,7 +353,12 @@ DocumentReader::DocumentReader(RTF::Header& header, BDocument& document)
 	fSkip(0),
 	fRowHeader(false),
 	fCell(NULL),
-	fInTable(false)
+	fInTable(false),
+	fNote(NULL),
+	fNoteDepth(0),
+	fNoteParagraph(NULL),
+	fBreakFlags(0),
+	fAfterContents(false)
 {
 	clear_cell_definition(&fNextCell, sizeof(fNextCell));
 	default_character_attributes(&fState.text);
@@ -242,6 +366,8 @@ DocumentReader::DocumentReader(RTF::Header& header, BDocument& document)
 		// RTF's own default, \fs24
 	rtf_paragraph_defaults(&fState.paragraph);
 	fState.unicodeSkip = 1;
+	fState.skipResult = false;
+	rtf_paragraph_defaults(&fNoteParagraphState);
 	default_page_setup(&fPage, false);
 }
 
@@ -283,6 +409,8 @@ DocumentReader::Read()
 		if (!fRowCells.empty())
 			_EndRow();
 		_FlushTable();
+		if (fNote != NULL)
+			_EndNote();
 	} catch (status_t status) {
 		for (size_t r = 0; r < fRows.size(); r++) {
 			for (size_t c = 0; c < fRows[r].size(); c++)
@@ -294,7 +422,7 @@ DocumentReader::Read()
 		return status;
 	}
 
-	fParagraph->SetAttributes(fState.paragraph);
+	fParagraph->SetAttributes(_ParagraphAttributes());
 	// A file ends with \par: drop the empty paragraph after it, unless a
 	// table or a picture is before it.
 	int32 count = fSection->CountBlocks();
@@ -402,10 +530,186 @@ DocumentReader::_Append(const BString& text)
 	if (text.Length() == 0)
 		return;
 	// Text outside the table after its last row ends the table.
-	if (!fInTable && fCell == NULL && !fRows.empty())
+	if (!fInTable && fCell == NULL && fNote == NULL && !fRows.empty())
 		_FlushTable();
+	fAfterContents = false;
 	fParagraph->InsertText(fParagraph->Length(), text.String(),
 		text.Length(), fState.text);
+}
+
+
+void
+DocumentReader::_AppendField(int32 field, int32 target, int32 form)
+{
+	character_attributes attributes = fState.text;
+	attributes.field = field;
+	attributes.field_target = target;
+	attributes.field_form = form;
+	attributes.link = 0;
+	if (!fInTable && fCell == NULL && fNote == NULL && !fRows.empty())
+		_FlushTable();
+	fAfterContents = false;
+	fParagraph->InsertText(fParagraph->Length(), "\xef\xbf\xbc", 3,
+		attributes);
+}
+
+
+//! The paragraph's attributes, with a \page or \column before it.
+paragraph_attributes
+DocumentReader::_ParagraphAttributes()
+{
+	paragraph_attributes attributes = fState.paragraph;
+	attributes.flags |= fBreakFlags;
+	fBreakFlags = 0;
+	return attributes;
+}
+
+
+//! {\field{\*\fldinst ...}{\fldrslt ...}}: a link keeps its result as its
+//! text; a reference and a table of contents are made again.
+void
+DocumentReader::_Field(RTF::Group* group)
+{
+	RTF::Group* instructionGroup = find_destination(group, "fldinst");
+	if (instructionGroup == NULL)
+		return;
+	BString instruction;
+	field_instruction(instructionGroup, &instruction);
+	instruction.Trim();
+	bool hasSwitch[128] = {};
+	for (int32 i = 0; i + 1 < instruction.Length(); i++) {
+		if (instruction[i] == '\\' && isalpha((uint8)instruction[i + 1]))
+			hasSwitch[(uint8)instruction[i + 1] & 127] = true;
+	}
+	BString kind(instruction);
+	int32 space = kind.FindFirst(' ');
+	if (space >= 0)
+		kind.Truncate(space);
+	kind.ToUpper();
+	BString argument = field_argument(instruction);
+
+	if (kind == "HYPERLINK" && !argument.IsEmpty()) {
+		if (hasSwitch[(uint8)'l'])
+			argument.Prepend("#");
+		fState.text.link = fDocument.AddLink(argument.String());
+	} else if ((kind == "PAGEREF" || kind == "REF") && !argument.IsEmpty()
+		&& fNote == NULL) {
+		int32 bookmark = fDocument.FindBookmark(argument.String());
+		if (bookmark == 0)
+			bookmark = fDocument.AddBookmark(argument.String());
+		int32 form = hasSwitch[(uint8)'p'] ? B_REFERENCE_DIRECTION
+			: kind == "REF" ? B_REFERENCE_TEXT : B_REFERENCE_PAGE;
+		if (bookmark != 0) {
+			_AppendField(B_FIELD_REFERENCE, bookmark, form);
+			fState.skipResult = true;
+		}
+	} else if (kind == "TOC" && fNote == NULL && fCell == NULL
+		&& !fInTable) {
+		BContentsBlock* contents = new(std::nothrow) BContentsBlock;
+		if (contents == NULL)
+			throw (status_t)B_NO_MEMORY;
+		contents_format format = contents->Format();
+		// \o "1-3": the heading levels it lists.
+		int32 dash = argument.FindFirst('-');
+		if (hasSwitch[(uint8)'o'] && dash >= 0)
+			format.levels = std::max(1, std::min(3,
+				atoi(argument.String() + dash + 1)));
+		contents->SetFormat(format);
+		if (!fRows.empty())
+			_FlushTable();
+		if (fParagraph->Length() > 0)
+			_EndParagraph();
+		BFlow* body = fSection->Flow(B_BODY_FLOW);
+		if (body->AddBlock(contents, body->CountBlocks() - 1) != B_OK) {
+			delete contents;
+			throw (status_t)B_NO_MEMORY;
+		}
+		fAfterContents = true;
+		fState.skipResult = true;
+	}
+}
+
+
+//! {\footnote ...}: its paragraphs go into a note of their own.
+void
+DocumentReader::_StartNote(RTF::Group* group)
+{
+	int32 id = fDocument.AddNote(has_command(group, "ftnalt")
+		? B_ENDNOTE : B_FOOTNOTE);
+	BFlow* flow = fDocument.NoteAt(id);
+	if (id == 0 || flow == NULL || flow->CountBlocks() == 0
+		|| flow->BlockAt(0)->Kind() != B_PARAGRAPH_BLOCK)
+		throw (status_t)B_NO_MEMORY;
+	_AppendField(B_FIELD_NOTE, id);
+	fStack.push_back(fState);
+	fNote = flow;
+	fNoteDepth = fStack.size();
+	fNoteParagraph = fParagraph;
+	fNoteParagraphState = fState.paragraph;
+	fParagraph = static_cast<BParagraph*>(flow->BlockAt(0));
+	rtf_paragraph_defaults(&fState.paragraph);
+	fState.skipResult = false;
+}
+
+
+void
+DocumentReader::_EndNote()
+{
+	fParagraph->SetAttributes(fState.paragraph);
+	int32 count = fNote->CountBlocks();
+	if (count > 1 && fParagraph->Length() == 0
+		&& fNote->BlockAt(count - 2)->Kind() == B_PARAGRAPH_BLOCK)
+		delete fNote->RemoveBlock(count - 1);
+	fParagraph = fNoteParagraph;
+	fState.paragraph = fNoteParagraphState;
+	fNote = NULL;
+	fNoteParagraph = NULL;
+}
+
+
+//! \sect: the next paragraphs start a section with the page as it is set
+//! then.
+void
+DocumentReader::_NewSection()
+{
+	if (fNote != NULL || fCell != NULL || fInTable || !fRowCells.empty()) {
+		_EndParagraph();
+		return;
+	}
+	if (!fRows.empty())
+		_FlushTable();
+	fParagraph->SetAttributes(_ParagraphAttributes());
+	int32 count = fSection->CountBlocks();
+	if (count > 1 && fParagraph->Length() == 0
+		&& fSection->BlockAt(count - 2)->Kind() == B_PARAGRAPH_BLOCK)
+		delete fSection->RemoveBlock(count - 1);
+	fSection->SetPageSetup(fPage);
+	BSection* section = new(std::nothrow) BSection(fPage);
+	BParagraph* paragraph = new(std::nothrow) BParagraph(fState.text);
+	if (section == NULL || paragraph == NULL
+		|| section->AddBlock(paragraph) != B_OK) {
+		delete section;
+		delete paragraph;
+		throw (status_t)B_NO_MEMORY;
+	}
+	fDocument.AddSection(section);
+	fSection = section;
+	fParagraph = paragraph;
+	fAfterContents = false;
+}
+
+
+//! \page and \column: a break before the next paragraph.
+void
+DocumentReader::_Break(uint32 flag)
+{
+	if (fNote != NULL || fCell != NULL || fInTable) {
+		_EndParagraph();
+		return;
+	}
+	if (fParagraph->Length() > 0)
+		_EndParagraph();
+	fBreakFlags |= flag;
 }
 
 
@@ -421,16 +725,25 @@ DocumentReader::_AppendCodePoint(uint32 c)
 BFlow*
 DocumentReader::_ParagraphFlow()
 {
-	return fCell != NULL ? fCell : fSection->Flow(B_BODY_FLOW);
+	if (fCell != NULL)
+		return fCell;
+	return fNote != NULL ? fNote : fSection->Flow(B_BODY_FLOW);
 }
 
 
 void
 DocumentReader::_EndParagraph()
 {
-	if (!fInTable && fCell == NULL && !fRows.empty())
+	if (!fInTable && fCell == NULL && fNote == NULL && !fRows.empty())
 		_FlushTable();
-	fParagraph->SetAttributes(fState.paragraph);
+	if (fAfterContents && fParagraph->Length() == 0 && fNote == NULL
+		&& fCell == NULL) {
+		// The \par after a table of contents.
+		fAfterContents = false;
+		return;
+	}
+	fParagraph->SetAttributes(fNote != NULL || fCell != NULL
+		? fState.paragraph : _ParagraphAttributes());
 	BParagraph* next = new(std::nothrow) BParagraph(fState.text);
 	if (next == NULL)
 		throw (status_t)B_NO_MEMORY;
@@ -702,6 +1015,26 @@ void
 DocumentReader::Group(RTF::Group* group)
 {
 	if (group->Destination() != RTF::TEXT_DESTINATION) {
+		const char* name = destination_name(group);
+		if (strcmp(name, "bkmkstart") == 0) {
+			BString bookmarkName = group_text(group);
+			int32 id = bookmarkName.IsEmpty() ? 0
+				: fDocument.FindBookmark(bookmarkName.String());
+			if (id == 0 && !bookmarkName.IsEmpty())
+				id = fDocument.AddBookmark(bookmarkName.String());
+			document_location place;
+			if (id != 0
+				&& fDocument.GetBookmarkLocation(id, &place) != B_OK)
+				_AppendField(B_FIELD_BOOKMARK, id);
+			Skip();
+			return;
+		}
+		if (strcmp(name, "footnote") == 0 && fNote == NULL
+			&& fCell == NULL && !fInTable) {
+			_StartNote(group);
+			fSkip = 0;
+			return;
+		}
 		// A picture: {\pict ...}, or Word's {\*\shppict{\pict ...}}.
 		// {\nonshppict ...} is the same picture for old readers.
 		RTF::Group* picture = NULL;
@@ -715,8 +1048,17 @@ DocumentReader::Group(RTF::Group* group)
 		Skip();
 		return;
 	}
+	const char* name = group->Name() != NULL ? group->Name() : "";
+	if (strcmp(name, "fldrslt") == 0 && fState.skipResult) {
+		Skip();
+		return;
+	}
 	fStack.push_back(fState);
 	fSkip = 0;
+	if (strcmp(name, "field") == 0) {
+		fState.skipResult = false;
+		_Field(group);
+	}
 }
 
 
@@ -732,6 +1074,8 @@ DocumentReader::GroupEnd(RTF::Group* group)
 	fStack.pop_back();
 	fState.paragraph = paragraph;
 	fSkip = 0;
+	if (fNote != NULL && fStack.size() < fNoteDepth)
+		_EndNote();
 }
 
 
@@ -778,10 +1122,20 @@ DocumentReader::Command(RTF::Command* command)
 			return;
 		}
 	}
-	if (strcmp(name, "par") == 0 || strcmp(name, "sect") == 0
-		|| strcmp(name, "page") == 0) {
-		// Page and section breaks come in a later round.
+	if (strcmp(name, "par") == 0) {
 		_EndParagraph();
+		return;
+	}
+	if (strcmp(name, "sect") == 0) {
+		_NewSection();
+		return;
+	}
+	if (strcmp(name, "page") == 0) {
+		_Break(B_PAGE_BREAK_BEFORE);
+		return;
+	}
+	if (strcmp(name, "column") == 0) {
+		_Break(B_COLUMN_BREAK_BEFORE);
 		return;
 	}
 
@@ -842,7 +1196,9 @@ DocumentReader::Command(RTF::Command* command)
 	bool on = !hasOption || option != 0;
 	if (strcmp(name, "plain") == 0) {
 		BString family(text.family);
+		int32 link = text.link;
 		default_character_attributes(&text);
+		text.link = link;
 		text.size = 12.0f;
 		std::map<int32, BString>::iterator font = fFonts.find(fDefaultFont);
 		strlcpy(text.family, font != fFonts.end() ? font->second.String()
@@ -889,6 +1245,8 @@ DocumentReader::Command(RTF::Command* command)
 		rtf_paragraph_defaults(&paragraph);
 		fInTable = false;
 	}
+	else if (strcmp(name, "pagebb") == 0)
+		paragraph.flags |= B_PAGE_BREAK_BEFORE;
 	else if (strcmp(name, "ql") == 0)
 		paragraph.alignment = B_PARAGRAPH_ALIGN_LEFT;
 	else if (strcmp(name, "qc") == 0)
@@ -927,8 +1285,30 @@ DocumentReader::Command(RTF::Command* command)
 		fPage.top_margin = option / kTwipsPerPoint;
 	else if (strcmp(name, "margb") == 0 && hasOption)
 		fPage.bottom_margin = option / kTwipsPerPoint;
-	else if (strcmp(name, "landscape") == 0)
+	else if (strcmp(name, "landscape") == 0
+		|| strcmp(name, "lndscpsxn") == 0)
 		fPage.orientation = B_PAGE_LANDSCAPE;
+
+	// Section
+	else if (strcmp(name, "sectd") == 0) {
+		fPage.columns = 1;
+		fPage.column_spacing = 36.0f;
+	} else if (strcmp(name, "cols") == 0 && hasOption)
+		fPage.columns = std::max<int32>(1, std::min<int32>(4, option));
+	else if (strcmp(name, "colsx") == 0 && hasOption)
+		fPage.column_spacing = std::max(0.0f, option / kTwipsPerPoint);
+	else if (strcmp(name, "pgwsxn") == 0 && hasOption)
+		fPage.width = option / kTwipsPerPoint;
+	else if (strcmp(name, "pghsxn") == 0 && hasOption)
+		fPage.height = option / kTwipsPerPoint;
+	else if (strcmp(name, "marglsxn") == 0 && hasOption)
+		fPage.left_margin = option / kTwipsPerPoint;
+	else if (strcmp(name, "margrsxn") == 0 && hasOption)
+		fPage.right_margin = option / kTwipsPerPoint;
+	else if (strcmp(name, "margtsxn") == 0 && hasOption)
+		fPage.top_margin = option / kTwipsPerPoint;
+	else if (strcmp(name, "margbsxn") == 0 && hasOption)
+		fPage.bottom_margin = option / kTwipsPerPoint;
 }
 
 
@@ -1090,7 +1470,8 @@ public:
 		fDocument(document),
 		fTables(tables),
 		fOut(out),
-		fOpen(false)
+		fOpen(false),
+		fNoteMark(false)
 	{
 	}
 
@@ -1109,11 +1490,17 @@ private:
 		const document_location& position, bool inTable);
 	void _Table(const BTable* table, int32 section);
 	void _Image(const BImageBlock* image);
+	void _Field(const character_attributes& a,
+		const document_location& position);
+	void _Note(int32 id);
+	void _Contents(const BContentsBlock* contents);
 
 	const BDocument&	fDocument;
 	Tables&				fTables;
 	BString&			fOut;
 	bool				fOpen;
+	bool				fNoteMark;
+		// the next paragraph starts with the note's number
 };
 
 
@@ -1154,12 +1541,43 @@ Writer::_Paragraph(const BParagraph* paragraph,
 		fOut << "\\sl" << (int32)lroundf(p.line_spacing * 240)
 			<< "\\slmult1";
 	}
+	if ((p.flags & B_PAGE_BREAK_BEFORE) != 0 && !inTable)
+		fOut << "\\pagebb";
+	if ((p.flags & B_COLUMN_BREAK_BEFORE) != 0 && !inTable
+		&& position.flow == B_BODY_FLOW)
+		fOut << "\\column";
+	if (fNoteMark) {
+		fOut << "{\\super\\chftn}";
+		fNoteMark = false;
+	}
+	// The runs of one link go in one HYPERLINK field.
+	int32 openLink = 0;
 	for (int32 r = 0; r < paragraph->CountRuns(); r++) {
 		const BTextRun* run = paragraph->RunAt(r);
 		const character_attributes& a = run->Attributes();
-		// A field has no value outside the pages.
-		if (a.field != B_FIELD_NONE)
+		int32 link = a.field == B_FIELD_NONE
+			&& fDocument.LinkAt(a.link) != NULL ? a.link : 0;
+		if (link != openLink) {
+			if (openLink != 0)
+				fOut << "}}";
+			openLink = link;
+			if (link != 0) {
+				const char* url = fDocument.LinkAt(link);
+				fOut << "{\\field{\\*\\fldinst HYPERLINK ";
+				if (url[0] == '#') {
+					fOut << "\\\\l \"";
+					escape_info(fOut, url + 1);
+				} else {
+					fOut << '"';
+					escape_info(fOut, url);
+				}
+				fOut << "\"}{\\fldrslt ";
+			}
+		}
+		if (a.field != B_FIELD_NONE) {
+			_Field(a, position);
 			continue;
+		}
 		BString family(a.family[0] != '\0' ? a.family : defaults.family);
 		int32 font = 0;
 		for (size_t f = 0; f < fTables.fonts.size(); f++) {
@@ -1188,6 +1606,138 @@ Writer::_Paragraph(const BParagraph* paragraph,
 		escape_text(fOut, run->Text(), run->Length());
 		fOut << '}';
 	}
+	if (openLink != 0)
+		fOut << "}}";
+}
+
+
+//! Bookmarks, references and notes; another field has no value outside
+//! the pages.
+void
+Writer::_Field(const character_attributes& a,
+	const document_location& position)
+{
+	if (a.field == B_FIELD_BOOKMARK) {
+		const char* name = fDocument.BookmarkName(a.field_target);
+		if (name == NULL)
+			return;
+		fOut << "{\\*\\bkmkstart ";
+		escape_info(fOut, name);
+		fOut << "}{\\*\\bkmkend ";
+		escape_info(fOut, name);
+		fOut << '}';
+	} else if (a.field == B_FIELD_REFERENCE) {
+		const char* name = fDocument.BookmarkName(a.field_target);
+		if (name == NULL)
+			return;
+		// The result a reader shows without making it again.
+		BString result("?");
+		document_location place;
+		bool placed = fDocument.GetBookmarkLocation(a.field_target, &place)
+			== B_OK;
+		if (a.field_form == B_REFERENCE_TEXT) {
+			fOut << "{\\field{\\*\\fldinst REF ";
+			BParagraph* target = placed ? fDocument.ParagraphAt(place)
+				: NULL;
+			if (target != NULL) {
+				result = target->Text();
+				result.ReplaceAll("\xef\xbf\xbc", "");
+			}
+		} else
+			fOut << "{\\field{\\*\\fldinst PAGEREF ";
+		escape_info(fOut, name);
+		fOut << " \\\\h";
+		if (a.field_form == B_REFERENCE_DIRECTION) {
+			fOut << " \\\\p";
+			result = placed && (place.section < position.section
+				|| (place.section == position.section
+					&& place.block <= position.block)) ? "above" : "below";
+		}
+		fOut << "}{\\fldrslt ";
+		escape_text(fOut, result.String(), result.Length());
+		fOut << "}}";
+	} else if (a.field == B_FIELD_NOTE && position.flow != B_NOTE_FLOW
+		&& fDocument.NoteAt(a.field_target) != NULL)
+		_Note(a.field_target);
+}
+
+
+//! {\footnote ...}; an endnote is \ftnalt.
+void
+Writer::_Note(int32 id)
+{
+	const BFlow* flow = fDocument.NoteAt(id);
+	fOut << "{\\super\\chftn}{\\footnote";
+	if (fDocument.NoteKind(id) == B_ENDNOTE)
+		fOut << "\\ftnalt";
+	fOut << ' ';
+	fNoteMark = true;
+	bool first = true;
+	for (int32 b = 0; b < flow->CountBlocks(); b++) {
+		const BBlock* block = flow->BlockAt(b);
+		if (block->Kind() != B_PARAGRAPH_BLOCK)
+			continue;
+		if (!first)
+			fOut << "\\par\n";
+		first = false;
+		document_location position = { 0, b, 0, B_NOTE_FLOW, 0, 0, id };
+		_Paragraph(static_cast<const BParagraph*>(block), position, false);
+	}
+	fNoteMark = false;
+	fOut << '}';
+}
+
+
+//! A TOC field, with its title and headings as the result.
+void
+Writer::_Contents(const BContentsBlock* contents)
+{
+	fOut << "\\pard{\\field{\\*\\fldinst TOC \\\\o \"1-"
+		<< contents->Format().levels << "\" \\\\h}{\\fldrslt ";
+	bool first = true;
+	if (contents->Title()[0] != '\0') {
+		escape_info(fOut, contents->Title());
+		first = false;
+	}
+	for (int32 s = 0; s < fDocument.CountSections(); s++) {
+		const BFlow* body = fDocument.FlowAt(s, B_BODY_FLOW);
+		for (int32 b = 0; b < body->CountBlocks(); b++) {
+			BParagraph* heading = fDocument.ParagraphAt(s, b);
+			const BStyle* style = heading != NULL
+				? fDocument.FindStyle(heading->Attributes().style) : NULL;
+			if (style == NULL || strncmp(style->Name(), "Heading ", 8) != 0)
+				continue;
+			int32 level = atoi(style->Name() + 8);
+			if (level < 1 || level > contents->Format().levels)
+				continue;
+			if (!first)
+				fOut << "\\par ";
+			first = false;
+			BString line(heading->Text());
+			line.ReplaceAll("\xef\xbf\xbc", "");
+			escape_text(fOut, line.String(), line.Length());
+		}
+	}
+	fOut << "}}";
+}
+
+
+//! The page of a section, as section properties.
+static void
+section_properties(BString& out, const page_setup& page)
+{
+	out << "\\sectd\\pgwsxn" << twips(page.width) << "\\pghsxn"
+		<< twips(page.height) << "\\marglsxn" << twips(page.left_margin)
+		<< "\\margrsxn" << twips(page.right_margin) << "\\margtsxn"
+		<< twips(page.top_margin) << "\\margbsxn"
+		<< twips(page.bottom_margin);
+	if (page.orientation == B_PAGE_LANDSCAPE)
+		out << "\\lndscpsxn";
+	if (page.columns > 1) {
+		out << "\\cols" << (int32)page.columns << "\\colsx"
+			<< twips(page.column_spacing);
+	}
+	out << '\n';
 }
 
 
@@ -1311,6 +1861,12 @@ Writer::Flow(const BFlow* flow, int32 section)
 			_Image(static_cast<const BImageBlock*>(block));
 			continue;
 		}
+		if (block->Kind() == B_CONTENTS_BLOCK) {
+			EndParagraph();
+			_Contents(static_cast<const BContentsBlock*>(block));
+			fOpen = true;
+			continue;
+		}
 		if (block->Kind() != B_PARAGRAPH_BLOCK)
 			continue;
 		EndParagraph();
@@ -1337,6 +1893,8 @@ document_to_rtf(const BDocument& document, BPositionIO& target)
 	tables.fonts.push_back(BString(defaults.family));
 	for (int32 s = 0; s < document.CountSections(); s++)
 		tables.Flow(document.FlowAt(s, B_BODY_FLOW));
+	for (int32 n = 0; n < document.CountNotes(); n++)
+		tables.Flow(document.NoteAt(document.NoteIDAt(n)));
 	// Colour 0 is "auto"; the table starts at 1.
 	int32 colorIndex = 1;
 	for (std::map<rgb_color, int32, color_less>::iterator it
@@ -1385,8 +1943,15 @@ document_to_rtf(const BDocument& document, BPositionIO& target)
 	}
 
 	Writer writer(document, tables, out);
-	for (int32 s = 0; s < document.CountSections(); s++)
+	for (int32 s = 0; s < document.CountSections(); s++) {
+		// Each section with its own page and columns.
+		if (s > 0) {
+			writer.EndParagraph();
+			out << "\\sect";
+		}
+		section_properties(out, document.SectionAt(s)->PageSetup());
 		writer.Flow(document.FlowAt(s, B_BODY_FLOW), s);
+	}
 	writer.EndParagraph();
 	out << "}\n";
 

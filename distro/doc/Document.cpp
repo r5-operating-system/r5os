@@ -12,6 +12,7 @@
 #include <Message.h>
 #include <TextView.h>
 
+#include <document/ContentsBlock.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
@@ -481,6 +482,59 @@ BDocument::CopyRange(const document_extent& range, BDocument* fragment) const
 }
 
 
+//! A lower-case Roman number, as endnotes are numbered.
+static BString
+roman_text(int32 value)
+{
+	static const char* kDigits[] = { "m", "cm", "d", "cd", "c", "xc", "l",
+		"xl", "x", "ix", "v", "iv", "i" };
+	static const int32 kValues[] = { 1000, 900, 500, 400, 100, 90, 50, 40,
+		10, 9, 5, 4, 1 };
+	BString text;
+	for (int32 i = 0; i < 13; i++) {
+		while (value >= kValues[i]) {
+			text << kDigits[i];
+			value -= kValues[i];
+		}
+	}
+	return text;
+}
+
+
+//! The headings a table of contents lists, a line each, indented by level.
+static void
+append_contents_text(const BDocument* document,
+	const BContentsBlock* contents, BString* text)
+{
+	bool first = true;
+	if (contents->Title()[0] != '\0') {
+		*text << contents->Title();
+		first = false;
+	}
+	for (int32 s = 0; s < document->CountSections(); s++) {
+		BSection* section = document->SectionAt(s);
+		for (int32 b = 0; b < section->CountBlocks(); b++) {
+			BParagraph* heading = document->ParagraphAt(s, b);
+			const BStyle* style = heading != NULL
+				? document->FindStyle(heading->Attributes().style) : NULL;
+			if (style == NULL || strncmp(style->Name(), "Heading ", 8) != 0)
+				continue;
+			int32 level = atoi(style->Name() + 8);
+			if (level < 1 || level > contents->Format().levels)
+				continue;
+			if (!first)
+				*text << '\n';
+			first = false;
+			for (int32 i = 1; i < level; i++)
+				*text << "  ";
+			BString line(heading->Text());
+			line.ReplaceAll("\xef\xbf\xbc", "");
+			*text << line;
+		}
+	}
+}
+
+
 //! The text of a table: its cells separated by tabs, a row per line.
 static void
 append_table_text(const BTable* table, BString* text)
@@ -814,6 +868,10 @@ BDocument::GetStyledText(BString* text, text_run_array** _runs) const
 		rgb_color		color;
 	};
 	std::vector<Run> runs;
+	// Notes by their number in the text: [1] for a footnote, [i] for an
+	// endnote; their text follows the document.
+	std::vector<std::pair<int32, BString> > notes;
+	int32 noteCounts[2] = { 0, 0 };
 	for (int32 s = 0; s < CountSections(); s++) {
 		BSection* section = SectionAt(s);
 		for (int32 b = 0; b < section->CountBlocks(); b++) {
@@ -821,8 +879,14 @@ BDocument::GetStyledText(BString* text, text_run_array** _runs) const
 				*text << '\n';
 			BParagraph* paragraph = ParagraphAt(s, b);
 			if (paragraph == NULL) {
-				// A table as tab-separated lines in the default look.
 				BBlock* block = section->BlockAt(b);
+				if (block->Kind() == B_CONTENTS_BLOCK) {
+					// A table of contents as its headings, a line each.
+					append_contents_text(this,
+						static_cast<const BContentsBlock*>(block), text);
+					continue;
+				}
+				// A table as tab-separated lines in the default look.
 				if (block->Kind() != B_TABLE_BLOCK)
 					continue;
 				Run item;
@@ -847,7 +911,27 @@ BDocument::GetStyledText(BString* text, text_run_array** _runs) const
 			for (int32 r = 0; r < paragraph->CountRuns(); r++) {
 				const BTextRun* run = paragraph->RunAt(r);
 				const character_attributes& c = run->Attributes();
-				// A field has no value outside the pages.
+				// A note is its number; another field has no value outside
+				// the pages.
+				if (c.field == B_FIELD_NOTE && NoteAt(c.field_target) != NULL) {
+					BString marker;
+					for (size_t n = 0; n < notes.size(); n++) {
+						if (notes[n].first == c.field_target)
+							marker = notes[n].second;
+					}
+					if (marker.IsEmpty()) {
+						bool endnote = NoteKind(c.field_target) == B_ENDNOTE;
+						int32 number = ++noteCounts[endnote ? 1 : 0];
+						if (endnote)
+							marker = roman_text(number);
+						else
+							marker << number;
+						notes.push_back(std::make_pair(c.field_target, marker));
+					}
+					*text << label << "[" << marker << "]";
+					label.Truncate(0);
+					continue;
+				}
 				if (c.field != B_FIELD_NONE)
 					continue;
 				Run item;
@@ -863,6 +947,23 @@ BDocument::GetStyledText(BString* text, text_run_array** _runs) const
 					runs.push_back(item);
 				*text << label << run->Text();
 				label.Truncate(0);
+			}
+		}
+	}
+	// Footnotes, then endnotes.
+	for (int32 kind = B_FOOTNOTE; kind <= B_ENDNOTE; kind++) {
+		for (size_t n = 0; n < notes.size(); n++) {
+			if (NoteKind(notes[n].first) != kind)
+				continue;
+			*text << "\n\n[" << notes[n].second << "]";
+			BFlow* flow = NoteAt(notes[n].first);
+			for (int32 b = 0; b < flow->CountBlocks(); b++) {
+				if (flow->BlockAt(b)->Kind() != B_PARAGRAPH_BLOCK)
+					continue;
+				BString line(static_cast<BParagraph*>(flow->BlockAt(b))
+					->Text());
+				line.ReplaceAll("\xef\xbf\xbc", "");
+				*text << ' ' << line;
 			}
 		}
 	}

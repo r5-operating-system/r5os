@@ -84,7 +84,8 @@ public:
 
 			// B_STYLED_TEXT_FORMAT: text and Haiku's run array. Page,
 			// paragraph attributes and highlight are not in that format; a
-			// list item starts with its label, and a field is left out.
+			// list item starts with its label, and a field is left out (a
+			// note is "[1]", its text after the document; format version 3).
 			// The caller frees *runs with BTextView::FreeRunArray(); runs may
 			// be NULL for the text alone.
 			status_t			GetStyledText(BString* text,
