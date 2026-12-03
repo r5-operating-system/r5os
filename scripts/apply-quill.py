@@ -7,14 +7,14 @@ of Haiku C++.
 
 - distro/doc               -> src/libs/r5doc, headers in headers/os/document
 - distro/third_party/*     -> src/libs/{harfbuzz,pugixml,miniz}
-- distro/translators/*     -> src/add-ons/translators/{odt,r5document,rtf,stxt}
+- distro/translators/*     -> src/add-ons/translators/{docx,odt,r5document,rtf,stxt}
 - distro/apps/quill        -> src/apps/quill
 - distro/fonts/noto        -> data/system/data/fonts/ttfonts (Arabic, Hebrew)
 - distro/mime_db           -> src/data/mime_db (text/plain, text/rtf and
                               OpenDocument text, with their document icons)
 
 libr5doc.so goes in both images (the plain-text translator of the minimum
-image links it). Quill and the ODT translator go in the regular image only.
+image links it). Quill and the ODT and DOCX translators go in the regular image only.
 """
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ def copy_sources() -> None:
     for name in ("harfbuzz", "pugixml", "miniz"):
         count += copy_tree(DISTRO / "third_party" / name,
             HAIKU / "src" / "libs" / name)
-    for name in ("odt", "r5document", "rtf", "stxt"):
+    for name in ("docx", "odt", "r5document", "rtf", "stxt"):
         count += copy_tree(DISTRO / "translators" / name,
             HAIKU / "src" / "add-ons" / "translators" / name)
     # The R5 RTF Jamfile no longer builds Haiku's convert.cpp, but the file
@@ -101,6 +101,9 @@ def patch_jams() -> None:
     insert_after(HAIKU / "src" / "add-ons" / "translators" / "Jamfile",
         "SubInclude HAIKU_TOP src add-ons translators stxt ;\n",
         "SubInclude HAIKU_TOP src add-ons translators odt ;\n", "odt")
+    insert_after(HAIKU / "src" / "add-ons" / "translators" / "Jamfile",
+        "SubInclude HAIKU_TOP src add-ons translators odt ;\n",
+        "SubInclude HAIKU_TOP src add-ons translators docx ;\n", "docx")
     insert_after(HAIKU / "src" / "apps" / "Jamfile",
         "HaikuSubInclude aomi ;\n", "HaikuSubInclude quill ;\n", "quill")
 
@@ -111,6 +114,8 @@ def patch_jams() -> None:
     insert_after(definitions / "regular", "\tAomi\n", "\tQuill\n", "Quill")
     insert_after(definitions / "regular", "\tRTFTranslator\n",
         "\tODTTranslator\n", "ODTTranslator")
+    insert_after(definitions / "regular", "\tODTTranslator\n",
+        "\tDOCXTranslator\n", "DOCXTranslator")
 
 
 def check_duplicates() -> None:
@@ -121,12 +126,14 @@ def check_duplicates() -> None:
              "SubInclude HAIKU_TOP src libs pugixml ;",
              "SubInclude HAIKU_TOP src libs miniz ;"]),
         (HAIKU / "src" / "add-ons" / "translators" / "Jamfile",
-            ["SubInclude HAIKU_TOP src add-ons translators odt ;"]),
+            ["SubInclude HAIKU_TOP src add-ons translators odt ;",
+             "SubInclude HAIKU_TOP src add-ons translators docx ;"]),
         (HAIKU / "src" / "apps" / "Jamfile", ["HaikuSubInclude quill ;"]),
     ]
     definitions = HAIKU / "build" / "jam" / "images" / "definitions"
     checks.append((definitions / "regular",
-        ["\t\t\tlibr5doc.so\n", "\tQuill\n", "\tODTTranslator\n"]))
+        ["\t\t\tlibr5doc.so\n", "\tQuill\n", "\tODTTranslator\n",
+         "\tDOCXTranslator\n"]))
     checks.append((definitions / "minimum", ["\t\t\tlibr5doc.so\n"]))
     for path, lines in checks:
         text = path.read_text(encoding="utf-8")
