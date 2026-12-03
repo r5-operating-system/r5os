@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-03 - NTFS directory removal avoids ghost links
+
+- **Problem:** removing an NTFS directory that previously held a file could panic the kernel with `ntfs_inode_close: <inode> already in cache!` ([#4822](https://github.com/r5-operating-system/r5os/issues/4822)). The Haiku vnode glue treated a cached directory vnode like an open file and created a temporary ghost hard link for it. That ghost path closes and reopens the same NTFS inode and can recurse through vnode removal while the outer remove is still in progress.
+- **What changed:** ghost hard links are now only used for files, where they preserve unlinked data for an open file. Directories do not need them. A removed directory vnode is instead marked with a separate close state only after the delete succeeds; the existing close-state path then removes the vnode, the parent name cache entry and the child `..` cache entry, and sends the entry-removed notification while the volume lock is held. The Haiku-only close-state variables are initialized before the first error exit instead of halfway through `ntfs_fuse_rm()`, and the generated ghost number is kept for partial-error paths instead of being replaced by `-1`. The old incorrect removal of the parent directory's `..` cache entry is dropped; the child directory's own `..` entry is invalidated instead. The fix is in the R5 native overlay copies of `lowntfs.c`, `lowntfs.h` and `kernel_interface.cpp`; the Haiku tree is unchanged.
+- **Limits:** this is a compile-verified correctness fix, not yet runtime-verified. The QEMU reproducer in #4822, real hardware, Windows-created volumes and the NTFS-3G 2026.11.30 update branch have not been tested with this exact change.
+- **Tested:** in a configured disposable AMD64 build tree, `jam -q -j4 ntfs` compiled and linked the NTFS kernel add-on successfully. The remaining warnings are pre-existing NTFS/Haiku warning classes (packed-member access, fuse type declarations, printf format types, unused variables and sign comparisons).
+
 ## 2026-12-03 - Policy checks on every pull request
 
 - **Problem:** R5 had no CI. On 3 Dec 2026 the first outside contributor sent six pull requests. One rewrote `CHANGELOG.md` from CRLF to LF (850 changed lines for a seven-line note), and we told him by mistake that his SPDX snippets were missing when they were there. Both are cheap to check by machine.
