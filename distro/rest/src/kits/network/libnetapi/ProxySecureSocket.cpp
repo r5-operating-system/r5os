@@ -136,7 +136,11 @@ BProxySecureSocket::Connect(const BNetworkAddress& peer, bigtime_t timeout)
 	if (httpStatus < 200 || httpStatus > 299)
 		return B_BAD_VALUE;
 
-	return _SetupConnect();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	return _SetupConnect(peer.HostName().String());
+	// SPDX-SnippetEnd
 }
 
 
