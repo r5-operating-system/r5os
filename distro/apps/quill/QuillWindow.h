@@ -11,6 +11,8 @@
 #include <String.h>
 #include <Window.h>
 
+#include <vector>
+
 #include <document/Document.h>
 #include <document/EditHistory.h>
 
@@ -32,6 +34,7 @@ namespace Quill {
 
 
 class ChromeView;
+class FindBar;
 class PageView;
 class PrintView;
 class Ruler;
@@ -96,6 +99,19 @@ private:
 			void				_ColorMenu(bool highlight);
 			void				_Zoom(int32 direction);
 
+			void				_UpdateStyleMenu(int32 style);
+			int32				_ListKind(
+									const BDocumentKit::paragraph_attributes&
+										paragraph) const;
+			void				_SetList(int32 kind, int32 number);
+			void				_SetPageNumbers(int32 kind);
+			void				_ListLevel(int32 delta);
+			void				_NewStyle();
+			void				_MatchStyle(int32 style);
+			void				_FindAll();
+			void				_FindStep(bool forward);
+			void				_Replace(bool all);
+
 			BDocumentKit::BDocument* fDocument;
 			BDocumentKit::BEditHistory fHistory;
 			entry_ref			fRef;
@@ -115,10 +131,15 @@ private:
 			Ruler*				fRuler;
 			SidePanel*			fSidePanel;
 			StatusLine*			fStatusLine;
+			FindBar*			fFindBar;
+			std::vector<BDocumentKit::document_extent> fHits;
+			int32				fHit;
+			BString				fStyleSignature;
 			PrintView*			fPrintView;
 
 			BAppearanceKit::BToolButton* fUndoButton;
 			BAppearanceKit::BToolButton* fRedoButton;
+			BMenuField*			fStyleField;
 			BMenuField*			fFontField;
 			BMenuField*			fSizeField;
 			BAppearanceKit::BToolButton* fBoldButton;
@@ -128,6 +149,9 @@ private:
 			BAppearanceKit::BToolButton* fHighlightButton;
 			BAppearanceKit::BSegmentedControl* fAlignment;
 			BAppearanceKit::BToolButton* fPanelButton;
+			BAppearanceKit::BToolButton* fBulletsButton;
+			BAppearanceKit::BToolButton* fNumbersButton;
+			BAppearanceKit::BToolButton* fFindButton;
 
 			BMenuItem*			fUndoItem;
 			BMenuItem*			fRedoItem;
@@ -139,6 +163,8 @@ private:
 			BMenuItem*			fItalicItem;
 			BMenuItem*			fUnderlineItem;
 			BMenuItem*			fStrikeoutItem;
+			BMenuItem*			fBulletsItem;
+			BMenuItem*			fNumbersItem;
 			BMenu*				fFontMenu;
 			BMenu*				fSizeMenu;
 

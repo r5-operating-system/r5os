@@ -32,7 +32,9 @@ local sources =
 	TextRun.cpp
 	Block.cpp
 	Paragraph.cpp
+	Flow.cpp
 	Section.cpp
+	Style.cpp
 	Document.cpp
 	DocumentEdit.cpp
 	EditHistory.cpp

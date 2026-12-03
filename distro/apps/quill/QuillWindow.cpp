@@ -31,21 +31,30 @@
 #include <TextView.h>
 #include <TranslatorFormats.h>
 #include <TranslatorRoster.h>
+#include <UnicodeChar.h>
 
 #include <R5Icons.h>
 #include <SegmentedControl.h>
 #include <ToolButton.h>
 #include <WindowEffects.h>
 
+#include <document/Block.h>
+#include <document/DocumentEdit.h>
+#include <document/Flow.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
+#include <document/Style.h>
+#include <document/TextRun.h>
 
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <new>
 
 #include "Chrome.h"
 #include "PageView.h"
@@ -70,6 +79,43 @@ static const int32 kZoomSteps[] = { 25, 50, 75, 100, 125, 150, 200, 300, 400 };
 static const int32 kZoomStepCount = sizeof(kZoomSteps) / sizeof(kZoomSteps[0]);
 static const char* kPdfPrinter = "Save as PDF";
 static const uint32 kMsgWindowClosed = 'qwcl';
+
+
+// The page numbers in a section's footer, as MSG_PAGE_NUMBERS counts them,
+// and the paragraph that holds them (-1 for none).
+static int32
+footer_numbers(const BDocument* document, int32 section, int32* block)
+{
+	*block = -1;
+	BFlow* flow = document->FlowAt(section, B_FOOTER_FLOW);
+	if (flow == NULL)
+		return 0;
+	for (int32 b = 0; b < flow->CountBlocks(); b++) {
+		if (flow->BlockAt(b)->Kind() != B_PARAGRAPH_BLOCK)
+			continue;
+		BParagraph* paragraph = static_cast<BParagraph*>(flow->BlockAt(b));
+		bool number = false;
+		bool count = false;
+		bool words = false;
+		for (int32 r = 0; r < paragraph->CountRuns(); r++) {
+			const BTextRun* run = paragraph->RunAt(r);
+			int32 field = run->Attributes().field;
+			if (field == B_FIELD_PAGE_NUMBER)
+				number = true;
+			else if (field == B_FIELD_PAGE_COUNT)
+				count = true;
+			else {
+				for (int32 i = 0; i < run->Length(); i++)
+					words = words || !isspace((unsigned char)run->Text()[i]);
+			}
+		}
+		if (number || count) {
+			*block = b;
+			return count ? 3 : words ? 2 : 1;
+		}
+	}
+	return 0;
+}
 
 
 // #pragma mark - PrintView
@@ -117,7 +163,19 @@ new_document()
 	default_character_attributes(&text);
 	strlcpy(text.family, preferences.fontFamily.String(), sizeof(text.family));
 	text.size = preferences.fontSize;
-	return new BDocument(setup, text);
+	BDocument* document = new BDocument(setup, text);
+	// A new document starts in Body text.
+	document->AddStandardStyles();
+	const BDocumentKit::BStyle* body = document->FindStyle("Body text",
+		BDocumentKit::B_PARAGRAPH_STYLE_KIND);
+	BParagraph* first = document->ParagraphAt(0, 0);
+	if (body != NULL && first != NULL) {
+		paragraph_attributes attributes = first->Attributes();
+		attributes.style = body->ID();
+		first->SetAttributes(attributes, BDocumentKit::B_PARAGRAPH_STYLE);
+		document->ApplyStyles(first);
+	}
+	return document;
 }
 
 
@@ -164,6 +222,9 @@ load_document(const entry_ref& ref, BDocument** _document, uint32* _format)
 		delete document;
 		return status;
 	}
+	// A document from another program has no styles yet; the standard
+	// ones are there to choose, the text keeps its look.
+	document->AddStandardStyles();
 	*_document = document;
 	return B_OK;
 }
@@ -246,10 +307,13 @@ QuillWindow::QuillWindow(BRect frame, const entry_ref* ref,
 	fRuler = new Ruler();
 	fSidePanel = new SidePanel();
 	fStatusLine = new StatusLine();
+	fFindBar = new FindBar();
+	fHit = -1;
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
 		.Add(fMenuBar)
 		.Add(toolbar)
+		.Add(fFindBar)
 		.AddGroup(B_HORIZONTAL, 0)
 			.AddGroup(B_VERTICAL, 0)
 				.Add(fRuler)
@@ -262,6 +326,7 @@ QuillWindow::QuillWindow(BRect frame, const entry_ref* ref,
 	fPrintView = new PrintView(fPageView->Layout());
 	AddChild(fPrintView);
 	fPrintView->Hide();
+	fFindBar->Hide();
 
 	if (!preferences.showPanel)
 		fSidePanel->Hide();
@@ -363,6 +428,12 @@ QuillWindow::_BuildMenu()
 	add_item(menu, B_TRANSLATE("Paste"), B_PASTE, 'V');
 	menu->AddSeparatorItem();
 	add_item(menu, B_TRANSLATE("Select all"), B_SELECT_ALL, 'A');
+	menu->AddSeparatorItem();
+	add_item(menu, B_TRANSLATE("Find and replace" B_UTF8_ELLIPSIS), MSG_FIND,
+		'F');
+	add_item(menu, B_TRANSLATE("Find next"), MSG_FIND_NEXT, 'G');
+	add_item(menu, B_TRANSLATE("Find previous"), MSG_FIND_PREVIOUS, 'G',
+		B_SHIFT_KEY);
 	fMenuBar->AddItem(menu);
 
 	menu = new BMenu(B_TRANSLATE("View"));
@@ -456,6 +527,14 @@ QuillWindow::_BuildMenu()
 	add_item(menu, B_TRANSLATE("Increase indent"), MSG_INDENT_MORE, ']');
 	add_item(menu, B_TRANSLATE("Decrease indent"), MSG_INDENT_LESS, '[');
 	menu->AddSeparatorItem();
+	fBulletsItem = add_item(menu, B_TRANSLATE("Bulleted list"), MSG_BULLETS,
+		'L', B_OPTION_KEY);
+	fNumbersItem = add_item(menu, B_TRANSLATE("Numbered list"), MSG_NUMBERS,
+		'N', B_OPTION_KEY);
+	BMessage* styles = new BMessage(MSG_PANEL_TAB);
+	styles->AddInt32("tab", SidePanel::kStylesTab);
+	menu->AddItem(new BMenuItem(B_TRANSLATE("Styles" B_UTF8_ELLIPSIS),
+		styles));
 	BMessage* paragraph = new BMessage(MSG_PANEL_TAB);
 	paragraph->AddInt32("tab", SidePanel::kTextTab);
 	menu->AddItem(new BMenuItem(B_TRANSLATE("Paragraph" B_UTF8_ELLIPSIS),
@@ -526,10 +605,9 @@ QuillWindow::_BuildToolbar()
 	fRedoButton = glyph_button("redo", R5_GLYPH_REDO, MSG_REDO,
 		B_TRANSLATE("Redo"));
 
-	// Paragraph styles come with the next version.
 	BPopUpMenu* styleMenu = new BPopUpMenu(B_TRANSLATE("Body text"));
-	BMenuField* styleField = new BMenuField("style", NULL, styleMenu);
-	styleField->SetEnabled(false);
+	fStyleField = new BMenuField("style", NULL, styleMenu);
+	BMenuField* styleField = fStyleField;
 
 	BPopUpMenu* fontMenu = new BPopUpMenu(B_TRANSLATE("Font"));
 	fill_font_menu(fontMenu, MSG_FONT_FAMILY, NULL);
@@ -566,18 +644,21 @@ QuillWindow::_BuildToolbar()
 	fAlignment->SetFlags(fAlignment->Flags() & ~B_NAVIGABLE);
 	fAlignment->SetAccentChosen(true);
 
-	// Lists, tables, images and find come with the next version.
-	BToolButton* bullets = glyph_button("bullets", R5_GLYPH_BULLETED_LIST, 0,
-		B_TRANSLATE("Bulleted list"));
-	BToolButton* numbers = glyph_button("numbers", R5_GLYPH_NUMBERED_LIST, 0,
-		B_TRANSLATE("Numbered list"));
+	fBulletsButton = glyph_button("bullets", R5_GLYPH_BULLETED_LIST,
+		MSG_BULLETS, B_TRANSLATE("Bulleted list"));
+	fNumbersButton = glyph_button("numbers", R5_GLYPH_NUMBERED_LIST,
+		MSG_NUMBERS, B_TRANSLATE("Numbered list"));
+	BToolButton* bullets = fBulletsButton;
+	BToolButton* numbers = fNumbersButton;
+	// Tables and images come with the next version.
 	BToolButton* table = glyph_button("table", R5_GLYPH_TABLE, 0,
 		B_TRANSLATE("Insert table"));
 	BToolButton* image = glyph_button("image", R5_GLYPH_IMAGE, 0,
 		B_TRANSLATE("Insert image"));
-	BToolButton* find = glyph_button("find", R5_GLYPH_SEARCH, 0,
-		B_TRANSLATE("Find"));
-	BToolButton* later[] = { bullets, numbers, table, image, find };
+	fFindButton = glyph_button("find", R5_GLYPH_SEARCH, MSG_FIND,
+		B_TRANSLATE("Find and replace"));
+	BToolButton* find = fFindButton;
+	BToolButton* later[] = { table, image };
 	for (size_t i = 0; i < sizeof(later) / sizeof(later[0]); i++)
 		later[i]->SetEnabled(false);
 	fPanelButton = glyph_button("panel", R5_GLYPH_PANEL, MSG_TOGGLE_PANEL,
@@ -691,11 +772,21 @@ QuillWindow::_UpdateControls(bool scrolledOnly)
 	fHighlightButton->SetColorBar(character.highlight);
 	fAlignment->SetValue(paragraph.alignment);
 	fPanelButton->SetValue(!fSidePanel->IsHidden(fSidePanel));
+	_UpdateStyleMenu(paragraph.style);
+	int32 listKind = _ListKind(paragraph);
+	fBulletsButton->SetValue(listKind == BDocumentKit::B_BULLET_LIST);
+	fNumbersButton->SetValue(listKind == BDocumentKit::B_NUMBERED_LIST);
+	fFindButton->SetValue(!fFindBar->IsHidden(fFindBar));
 	fUndoButton->SetEnabled(fHistory.CanUndo());
 	fRedoButton->SetEnabled(fHistory.CanRedo());
 
-	if (!fSidePanel->IsHidden(fSidePanel))
+	if (!fSidePanel->IsHidden(fSidePanel)) {
 		fSidePanel->Update(character, paragraph, page, fUnits);
+		fSidePanel->UpdateStyles(*fDocument, paragraph, character);
+		int32 block;
+		fSidePanel->SetPageNumbers(footer_numbers(fDocument,
+			fPageView->CurrentSection(), &block));
+	}
 
 	BString language;
 	const char* code = fDocument->Language();
@@ -720,6 +811,10 @@ QuillWindow::MenusBeginning()
 	fCopyItem->SetEnabled(fPageView->HasSelection());
 	fPanelItem->SetMarked(!fSidePanel->IsHidden());
 	fRulerItem->SetMarked(!fRuler->IsHidden());
+
+	int32 listKind = _ListKind(fPageView->CurrentParagraph());
+	fBulletsItem->SetMarked(listKind == BDocumentKit::B_BULLET_LIST);
+	fNumbersItem->SetMarked(listKind == BDocumentKit::B_NUMBERED_LIST);
 
 	character_attributes character = fPageView->CurrentAttributes();
 	fBoldItem->SetMarked((character.face & B_BOLD_FACE) != 0);
@@ -1015,6 +1110,8 @@ void
 QuillWindow::_DocumentChanged()
 {
 	fWords = fDocument->CountWords();
+	if (!fFindBar->IsHidden(fFindBar))
+		_FindAll();
 	// Autosave and the recovery copy wait for 3 seconds without a change.
 	delete fAutosaveRunner;
 	BMessage autosave(MSG_AUTOSAVE);
@@ -1433,6 +1530,11 @@ QuillWindow::MessageReceived(BMessage* message)
 		case MSG_INDENT_LESS:
 		{
 			paragraph_attributes attributes = fPageView->CurrentParagraph();
+			// In a list, the level changes.
+			if (attributes.list != 0) {
+				_ListLevel(message->what == MSG_INDENT_MORE ? 1 : -1);
+				break;
+			}
 			float step = message->what == MSG_INDENT_MORE ? 36 : -36;
 			attributes.left_indent = std::max(0.0f,
 				attributes.left_indent + step);
@@ -1440,6 +1542,85 @@ QuillWindow::MessageReceived(BMessage* message)
 				B_PARAGRAPH_LEFT_INDENT);
 			break;
 		}
+		case MSG_PARAGRAPH_STYLE:
+		{
+			BDocumentEdit* edit = BDocumentEdit::SetParagraphStyle(fDocument,
+				fPageView->Selection(), message->GetInt32("style", 0));
+			if (edit != NULL)
+				fPageView->Do(edit);
+			fPageView->MakeFocus(true);
+			break;
+		}
+		case MSG_CHARACTER_STYLE:
+		{
+			if (!fPageView->HasSelection())
+				break;
+			BDocumentEdit* edit = BDocumentEdit::SetCharacterStyle(fDocument,
+				fPageView->Selection(), message->GetInt32("style", 0));
+			if (edit != NULL)
+				fPageView->Do(edit);
+			fPageView->MakeFocus(true);
+			break;
+		}
+		case MSG_NEW_STYLE:
+			_NewStyle();
+			break;
+		case MSG_MATCH_STYLE:
+			_MatchStyle(message->GetInt32("style",
+				fPageView->CurrentParagraph().style));
+			break;
+		case MSG_BULLETS:
+			_SetList(_ListKind(fPageView->CurrentParagraph())
+				== BDocumentKit::B_BULLET_LIST ? -1
+					: BDocumentKit::B_BULLET_LIST,
+				BDocumentKit::B_NUMBER_DECIMAL);
+			break;
+		case MSG_NUMBERS:
+			_SetList(_ListKind(fPageView->CurrentParagraph())
+				== BDocumentKit::B_NUMBERED_LIST ? -1
+					: BDocumentKit::B_NUMBERED_LIST,
+				BDocumentKit::B_NUMBER_DECIMAL);
+			break;
+		case MSG_LIST_FORMAT:
+			_SetList(message->GetInt32("kind", -1),
+				message->GetInt32("number", BDocumentKit::B_NUMBER_DECIMAL));
+			break;
+		case MSG_LIST_LEVEL:
+			_ListLevel(message->GetInt32("delta", 1));
+			break;
+
+		case MSG_FIND:
+			if (fFindBar->IsHidden(fFindBar))
+				fFindBar->Show();
+			fFindBar->Activate();
+			_FindAll();
+			_UpdateControls(false);
+			break;
+		case MSG_FIND_CHANGED:
+			_FindAll();
+			break;
+		case MSG_FIND_NEXT:
+		case MSG_FIND_PREVIOUS:
+			if (fFindBar->IsHidden(fFindBar)) {
+				PostMessage(MSG_FIND);
+				break;
+			}
+			_FindStep(message->what == MSG_FIND_NEXT);
+			break;
+		case MSG_REPLACE:
+		case MSG_REPLACE_ALL:
+			_Replace(message->what == MSG_REPLACE_ALL);
+			break;
+		case MSG_FIND_CLOSE:
+			if (!fFindBar->IsHidden(fFindBar))
+				fFindBar->Hide();
+			fHits.clear();
+			fHit = -1;
+			fPageView->SetHits(fHits, fHit);
+			fPageView->MakeFocus(true);
+			_UpdateControls(false);
+			break;
+
 		case MSG_TAB_STOPS:
 		{
 			tab_stop stops[64];
@@ -1473,6 +1654,19 @@ QuillWindow::MessageReceived(BMessage* message)
 				setup.left_margin);
 			setup.right_margin = message->GetFloat("right_margin",
 				setup.right_margin);
+			uint32 oldFlags = setup.flags;
+			if (message->HasBool("header")) {
+				setup.flags = message->GetBool("header")
+					? setup.flags | B_PAGE_HEADER
+					: setup.flags & ~B_PAGE_HEADER;
+			}
+			if (message->HasBool("footer")) {
+				setup.flags = message->GetBool("footer")
+					? setup.flags | B_PAGE_FOOTER
+					: setup.flags & ~B_PAGE_FOOTER;
+			}
+			setup.first_page_number = message->GetInt32("first number",
+				setup.first_page_number);
 			// At least an inch of text column and of text height.
 			if (setup.width - setup.left_margin - setup.right_margin < 72
 				|| setup.height - setup.top_margin - setup.bottom_margin < 72) {
@@ -1480,14 +1674,44 @@ QuillWindow::MessageReceived(BMessage* message)
 				break;
 			}
 			fPageView->SetPageSetup(setup);
+
+			// A header or footer just turned on gets the caret; one turned
+			// off gives it back to the text.
+			document_location caret = fPageView->Caret();
+			document_extent move = {};
+			move.start.section = move.end.section = caret.section;
+			bool moved = false;
+			static const struct {
+				uint32	flag;
+				int32	flow;
+			} kParts[] = {
+				{ B_PAGE_HEADER, B_HEADER_FLOW },
+				{ B_PAGE_FOOTER, B_FOOTER_FLOW }
+			};
+			for (int32 i = 0; i < 2 && !moved; i++) {
+				bool on = (setup.flags & kParts[i].flag) != 0;
+				bool was = (oldFlags & kParts[i].flag) != 0;
+				if (on && !was) {
+					move.start.flow = move.end.flow = kParts[i].flow;
+					moved = true;
+				} else if (!on && was && caret.flow == kParts[i].flow)
+					moved = true;
+			}
+			if (moved) {
+				fPageView->Select(move);
+				fPageView->ScrollToCaret();
+			}
 			break;
 		}
+		case MSG_PAGE_NUMBERS:
+			_SetPageNumbers(message->GetInt32("kind", 0));
+			break;
 
 		case MSG_WORD_COUNT:
 		{
-			document_range all;
-			all.start = fDocument->Start();
-			all.end = fDocument->End();
+			document_extent all;
+			all.start = fDocument->StartLocation();
+			all.end = fDocument->EndLocation();
 			BString text;
 			fDocument->GetText(all, &text);
 			BString report(B_TRANSLATE("Words: %words%\nCharacters: "
@@ -1584,6 +1808,516 @@ QuillWindow::QuitRequested()
 	quill_set_preferences(preferences);
 	be_app->PostMessage(kMsgWindowClosed);
 	return true;
+}
+
+
+
+// #pragma mark - styles and lists
+
+
+void
+QuillWindow::_UpdateStyleMenu(int32 style)
+{
+	BMenu* menu = fStyleField->Menu();
+	BString signature;
+	for (int32 i = 0; i < fDocument->CountStyles(); i++) {
+		const BStyle* item = fDocument->StyleAt(i);
+		if (item->Kind() == B_PARAGRAPH_STYLE_KIND)
+			signature << item->ID() << ':' << item->Name() << ';';
+	}
+	if (signature != fStyleSignature) {
+		fStyleSignature = signature;
+		while (menu->CountItems() > 0)
+			delete menu->RemoveItem((int32)0);
+		for (int32 i = 0; i < fDocument->CountStyles(); i++) {
+			const BStyle* item = fDocument->StyleAt(i);
+			if (item->Kind() != B_PARAGRAPH_STYLE_KIND)
+				continue;
+			BMessage* message = new BMessage(MSG_PARAGRAPH_STYLE);
+			message->AddInt32("style", item->ID());
+			menu->AddItem(new BMenuItem(item->Name(), message));
+		}
+		menu->SetTargetForItems(this);
+	}
+	for (int32 i = 0; i < menu->CountItems(); i++) {
+		BMenuItem* item = menu->ItemAt(i);
+		if (item->Message()->GetInt32("style", 0) == style) {
+			item->SetMarked(true);
+			return;
+		}
+	}
+	BMenuItem* marked = menu->FindMarked();
+	if (marked != NULL)
+		marked->SetMarked(false);
+	fStyleField->MenuItem()->SetLabel(B_TRANSLATE("No style"));
+}
+
+
+int32
+QuillWindow::_ListKind(const paragraph_attributes& paragraph) const
+{
+	list_format levels[B_LIST_LEVELS];
+	if (paragraph.list == 0
+		|| fDocument->GetList(paragraph.list, levels) != B_OK)
+		return -1;
+	return levels[paragraph.list_level].kind;
+}
+
+
+void
+QuillWindow::_SetList(int32 kind, int32 number)
+{
+	document_extent range = fPageView->Selection();
+	BDocumentEdit* edit = NULL;
+	if (kind < 0)
+		edit = BDocumentEdit::StartList(fDocument, range, NULL, 0);
+	else {
+		// Right after a list of the same kind, the paragraphs join it.
+		document_location before = range.start;
+		if (compare_positions(range.end, range.start) < 0)
+			before = range.end;
+		before.offset = 0;
+		before.block--;
+		BParagraph* previous = before.block >= 0
+			? fDocument->ParagraphAt(before) : NULL;
+		list_format levels[B_LIST_LEVELS];
+		if (previous != NULL && previous->Attributes().list != 0
+			&& fDocument->GetList(previous->Attributes().list, levels)
+				== B_OK
+			&& levels[0].kind == kind
+			&& (kind == B_BULLET_LIST || levels[0].number_style == number)) {
+			edit = BDocumentEdit::SetList(fDocument, range,
+				previous->Attributes().list, 0);
+		} else {
+			default_list_format(levels, (list_kind)kind);
+			if (kind == B_NUMBERED_LIST)
+				levels[0].number_style = number;
+			edit = BDocumentEdit::StartList(fDocument, range, levels,
+				B_LIST_LEVELS);
+		}
+	}
+	if (edit != NULL)
+		fPageView->Do(edit);
+	fPageView->MakeFocus(true);
+}
+
+
+void
+QuillWindow::_ListLevel(int32 delta)
+{
+	const paragraph_attributes& paragraph = fPageView->CurrentParagraph();
+	if (paragraph.list == 0)
+		return;
+	int32 level = std::max((int32)0, std::min(paragraph.list_level + delta,
+		(int32)B_LIST_LEVELS - 1));
+	if (level == paragraph.list_level)
+		return;
+	BDocumentEdit* edit = BDocumentEdit::SetList(fDocument,
+		fPageView->Selection(), paragraph.list, level);
+	if (edit != NULL)
+		fPageView->Do(edit);
+}
+
+
+static void
+style_from_text(BStyle& style, const character_attributes& character,
+	const paragraph_attributes& paragraph)
+{
+	style.SetCharacterAttributes(character, B_CHARACTER_FAMILY
+		| B_CHARACTER_BOLD | B_CHARACTER_ITALIC | B_CHARACTER_UNDERLINE
+		| B_CHARACTER_STRIKEOUT | B_CHARACTER_SIZE | B_CHARACTER_COLOR);
+	style.SetParagraphAttributes(paragraph, B_PARAGRAPH_ALL);
+}
+
+
+void
+QuillWindow::_NewStyle()
+{
+	// A paragraph style with the look of the text at the cursor, named
+	// "Style 1", "Style 2", ...; the paragraph takes it.
+	BString name;
+	for (int32 i = 1; i < 1000; i++) {
+		name = B_TRANSLATE("Style %number%");
+		BString number;
+		number << i;
+		name.ReplaceFirst("%number%", number.String());
+		if (fDocument->FindStyle(name.String(), B_PARAGRAPH_STYLE_KIND)
+				== NULL)
+			break;
+	}
+	BStyle style(B_PARAGRAPH_STYLE_KIND, name.String());
+	style_from_text(style, fPageView->CurrentAttributes(),
+		fPageView->CurrentParagraph());
+	BDocumentEdit* edit = BDocumentEdit::SetStyle(fDocument, style,
+		fPageView->Selection());
+	if (edit == NULL || fPageView->Do(edit) != B_OK)
+		return;
+	const BStyle* added = fDocument->FindStyle(name.String(),
+		B_PARAGRAPH_STYLE_KIND);
+	if (added != NULL) {
+		edit = BDocumentEdit::SetParagraphStyle(fDocument,
+			fPageView->Selection(), added->ID());
+		if (edit != NULL)
+			fPageView->Do(edit);
+	}
+	fSidePanel->ShowTab(SidePanel::kStylesTab);
+	if (fSidePanel->IsHidden(fSidePanel))
+		PostMessage(MSG_TOGGLE_PANEL);
+}
+
+
+void
+QuillWindow::_MatchStyle(int32 id)
+{
+	// The chosen style in the Styles tab, else the style of the paragraph.
+	int32 chosen = fSidePanel->SelectedStyle();
+	if (chosen != 0)
+		id = chosen;
+	const BStyle* found = fDocument->FindStyle(id);
+	if (found == NULL || found->Kind() != B_PARAGRAPH_STYLE_KIND)
+		return;
+	BStyle style(*found);
+	style_from_text(style, fPageView->CurrentAttributes(),
+		fPageView->CurrentParagraph());
+	BDocumentEdit* edit = BDocumentEdit::SetStyle(fDocument, style,
+		fPageView->Selection());
+	if (edit != NULL)
+		fPageView->Do(edit);
+}
+
+
+// #pragma mark - find and replace
+
+
+static const uint32 kObjectCharacter = 0xfffc;	// a field
+
+
+static bool
+is_word_character(uint32 c)
+{
+	return c == '_' || BUnicodeChar::IsAlpha(c) || BUnicodeChar::IsDigit(c);
+}
+
+
+// The character that starts at `offset` or ends there.
+static uint32
+character_after(const char* text, int32 length, int32 offset)
+{
+	if (offset >= length)
+		return 0;
+	const char* c = text + offset;
+	return BUnicodeChar::FromUTF8(&c);
+}
+
+
+static uint32
+character_before(const char* text, int32 offset)
+{
+	if (offset <= 0)
+		return 0;
+	int32 start = offset - 1;
+	while (start > 0 && ((unsigned char)text[start] & 0xc0) == 0x80)
+		start--;
+	const char* c = text + start;
+	return BUnicodeChar::FromUTF8(&c);
+}
+
+
+// `needle` at `offset`, character by character: the end of the hit, or -1.
+// A field is not text, so no hit goes into one.
+static int32
+match_at(const char* text, int32 length, int32 offset, const char* needle,
+	bool matchCase)
+{
+	const char* t = text + offset;
+	const char* end = text + length;
+	const char* n = needle;
+	while (*n != '\0') {
+		if (t >= end)
+			return -1;
+		uint32 a = BUnicodeChar::FromUTF8(&t);
+		uint32 b = BUnicodeChar::FromUTF8(&n);
+		if (t > end || a == kObjectCharacter)
+			return -1;
+		if (a != b && (matchCase
+				|| BUnicodeChar::ToLower(a) != BUnicodeChar::ToLower(b)))
+			return -1;
+	}
+	return (int32)(t - text);
+}
+
+
+void
+QuillWindow::_FindAll()
+{
+	fHits.clear();
+	const char* needle = fFindBar->FindText();
+	int32 length = strlen(needle);
+	bool matchCase = fFindBar->MatchCase();
+	bool wholeWords = fFindBar->WholeWords();
+	document_location caret = fPageView->Selection().start;
+	fHit = -1;
+	for (int32 s = 0; length > 0 && s < fDocument->CountSections(); s++) {
+		BSection* section = fDocument->SectionAt(s);
+		for (int32 b = 0; b < section->CountBlocks(); b++) {
+			BParagraph* paragraph = fDocument->ParagraphAt(s, b);
+			if (paragraph == NULL)
+				continue;
+			const char* text = paragraph->Text();
+			int32 textLength = paragraph->Length();
+			for (int32 i = 0; i < textLength; i++) {
+				// Only at the start of a character.
+				if (((unsigned char)text[i] & 0xc0) == 0x80)
+					continue;
+				int32 end = match_at(text, textLength, i, needle, matchCase);
+				if (end < 0)
+					continue;
+				if (wholeWords && (is_word_character(character_before(text, i))
+					|| is_word_character(character_after(text, textLength,
+						end))))
+					continue;
+				document_extent hit = {};
+				hit.start.section = hit.end.section = s;
+				hit.start.block = hit.end.block = b;
+				hit.start.offset = i;
+				hit.end.offset = end;
+				if (fHit < 0 && compare_positions(hit.start, caret) >= 0)
+					fHit = (int32)fHits.size();
+				fHits.push_back(hit);
+				i = end - 1;
+			}
+		}
+	}
+	if (fHit < 0 && !fHits.empty())
+		fHit = 0;
+	fFindBar->SetCount(fHit, (int32)fHits.size());
+	fPageView->SetHits(fHits, fHit);
+}
+
+
+void
+QuillWindow::_FindStep(bool forward)
+{
+	if (fHits.empty()) {
+		_FindAll();
+		if (fHits.empty())
+			return;
+	}
+	int32 count = (int32)fHits.size();
+	// The first step goes to the hit the count shows.
+	document_extent selection = fPageView->Selection();
+	bool onHit = fHit >= 0 && compare_positions(selection.start,
+		fHits[fHit].start) == 0 && compare_positions(selection.end,
+		fHits[fHit].end) == 0;
+	if (onHit || fHit < 0)
+		fHit = ((fHit < 0 ? 0 : fHit) + (forward ? 1 : count - 1)) % count;
+	fPageView->Select(fHits[fHit]);
+	fPageView->ScrollToCaret();
+	fFindBar->SetCount(fHit, count);
+	fPageView->SetHits(fHits, fHit);
+}
+
+
+void
+QuillWindow::_Replace(bool all)
+{
+	if (fHits.empty())
+		return;
+	BString with = fFindBar->ReplaceText();
+	if (!all) {
+		document_extent selection = fPageView->Selection();
+		if (fHit < 0 || compare_positions(selection.start,
+				fHits[fHit].start) != 0
+			|| compare_positions(selection.end, fHits[fHit].end) != 0) {
+			_FindStep(true);
+			return;
+		}
+		fPageView->InsertText(with.String(), false);
+		_FindAll();
+		if (!fHits.empty())
+			_FindStep(true);
+		return;
+	}
+	// Every hit of a section in one step: the section's text is
+	// replaced by a copy with the replacements, so Undo takes them back
+	// at once.
+	std::vector<document_extent> hits = fHits;
+	for (int32 s = fDocument->CountSections() - 1; s >= 0; s--) {
+		BDocument copy(*fDocument);
+		bool any = false;
+		for (int32 h = (int32)hits.size() - 1; h >= 0; h--) {
+			if (hits[h].start.section != s)
+				continue;
+			BParagraph* paragraph = copy.ParagraphAt(hits[h].start);
+			if (paragraph == NULL)
+				continue;
+			character_attributes look = paragraph->AttributesAt(
+				hits[h].start.offset + 1);
+			paragraph->DeleteText(hits[h].start.offset,
+				hits[h].end.offset - hits[h].start.offset);
+			paragraph->InsertText(hits[h].start.offset, with.String(),
+				with.Length(), look);
+			any = true;
+		}
+		if (!any)
+			continue;
+		BSection* section = fDocument->SectionAt(s);
+		document_extent whole = {};
+		whole.start.section = whole.end.section = s;
+		whole.end.block = section->CountBlocks() - 1;
+		BParagraph* last = fDocument->ParagraphAt(s, whole.end.block);
+		whole.end.offset = last != NULL ? last->Length() : 0;
+		document_extent copied = whole;
+		BParagraph* copyLast = copy.ParagraphAt(s, whole.end.block);
+		copied.end.offset = copyLast != NULL ? copyLast->Length() : 0;
+		BDocument fragment(section->PageSetup(), fDocument->DefaultAttributes());
+		if (copy.CopyRange(copied, &fragment) != B_OK)
+			continue;
+		BDocumentEdit* edit = BDocumentEdit::ReplaceRange(fDocument, whole,
+			&fragment, B_EDIT_INSERT);
+		if (edit != NULL)
+			fPageView->Do(edit);
+	}
+	_FindAll();
+}
+
+
+void
+QuillWindow::_SetPageNumbers(int32 kind)
+{
+	int32 s = fPageView->CurrentSection();
+	BSection* section = fDocument->SectionAt(s);
+	if (section == NULL || kind < 0 || kind > 3)
+		return;
+	int32 block;
+	int32 current = footer_numbers(fDocument, s, &block);
+	if (kind == current)
+		return;
+
+	// Up to three edits, made on a copy one after the other and done as
+	// one: one undo step.
+	BDocument work(*fDocument);
+	BDocumentEdit* edit = NULL;
+	if (kind != 0 && (section->PageSetup().flags & B_PAGE_FOOTER) == 0) {
+		page_setup setup = section->PageSetup();
+		setup.flags |= B_PAGE_FOOTER;
+		edit = BDocumentEdit::SetPageSetup(&work, s, setup);
+		if (edit == NULL || edit->Do(&work) != B_OK) {
+			delete edit;
+			return;
+		}
+	}
+
+	// The paragraph with the numbers, an empty footer, or after the text
+	// in the footer.
+	BFlow* flow = work.FlowAt(s, B_FOOTER_FLOW);
+	if (flow == NULL) {
+		delete edit;
+		return;
+	}
+	document_extent range = {};
+	range.start.section = range.end.section = s;
+	range.start.flow = range.end.flow = B_FOOTER_FLOW;
+	bool append = false;
+	int32 last = flow->CountBlocks() - 1;
+	BBlock* lastBlock = flow->BlockAt(last);
+	BParagraph* lastParagraph = lastBlock != NULL
+		&& lastBlock->Kind() == B_PARAGRAPH_BLOCK
+		? static_cast<BParagraph*>(lastBlock) : NULL;
+	if (block >= 0) {
+		range.start.block = range.end.block = block;
+		range.end.offset = static_cast<BParagraph*>(flow->BlockAt(block))
+			->Length();
+	} else if (flow->IsEmpty()) {
+		range.end.block = last;
+		range.end.offset = lastParagraph != NULL ? lastParagraph->Length() : 0;
+	} else {
+		range.start.block = range.end.block = last;
+		range.start.offset = range.end.offset = lastParagraph != NULL
+			? lastParagraph->Length() : 0;
+		append = true;
+	}
+
+	BDocument fragment(section->PageSetup(), fDocument->DefaultAttributes());
+	BParagraph* paragraph = fragment.ParagraphAt(0, 0);
+	if (paragraph == NULL) {
+		delete edit;
+		return;
+	}
+	character_attributes look = fDocument->DefaultAttributes();
+	look.field = B_FIELD_NONE;
+	BString form;
+	if (kind == 1)
+		form = "{page}";
+	else if (kind == 2)
+		form = B_TRANSLATE("Page {page}");
+	else if (kind == 3)
+		form = B_TRANSLATE("Page {page} of {count}");
+	// The text, with a field for each placeholder.
+	int32 start = 0;
+	while (start < form.Length()) {
+		int32 next = form.FindFirst("{page}", start);
+		int32 field = B_FIELD_PAGE_NUMBER;
+		int32 length = 6;
+		int32 count = form.FindFirst("{count}", start);
+		if (count >= 0 && (next < 0 || count < next)) {
+			next = count;
+			field = B_FIELD_PAGE_COUNT;
+			length = 7;
+		}
+		if (next < 0)
+			next = form.Length();
+		if (next > start) {
+			paragraph->InsertText(paragraph->Length(), form.String() + start,
+				next - start, look);
+		}
+		if (next >= form.Length())
+			break;
+		character_attributes value = look;
+		value.field = field;
+		paragraph->InsertText(paragraph->Length(), "\xef\xbf\xbc", 3, value);
+		start = next + length;
+	}
+	if (append) {
+		BParagraph* before = new(std::nothrow) BParagraph(look);
+		if (before == NULL
+			|| fragment.SectionAt(0)->AddBlock(before, 0) != B_OK) {
+			delete before;
+			delete edit;
+			return;
+		}
+	}
+
+	BDocumentEdit* text = kind == 0
+		? BDocumentEdit::DeleteRange(&work, range)
+		: BDocumentEdit::ReplaceRange(&work, range, &fragment, B_EDIT_INSERT);
+	if (text == NULL || text->Do(&work) != B_OK) {
+		delete text;
+		delete edit;
+		return;
+	}
+	edit = edit != NULL ? BDocumentEdit::Join(edit, text) : text;
+	if (edit == NULL)
+		return;
+	if (kind == 0) {
+		fPageView->Do(edit);
+		return;
+	}
+
+	// Centred under the text.
+	document_extent line = {};
+	line.start.section = line.end.section = s;
+	line.start.flow = line.end.flow = B_FOOTER_FLOW;
+	line.start.block = line.end.block = append ? last + 1 : range.start.block;
+	paragraph_attributes centred;
+	default_paragraph_attributes(&centred);
+	centred.alignment = B_PARAGRAPH_ALIGN_CENTER;
+	BDocumentEdit* centre = BDocumentEdit::SetParagraphAttributes(&work, line,
+		centred, B_PARAGRAPH_ALIGNMENT);
+	if (centre != NULL)
+		edit = BDocumentEdit::Join(edit, centre);
+	if (edit != NULL)
+		fPageView->Do(edit);
 }
 
 

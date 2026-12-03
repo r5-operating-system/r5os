@@ -9,8 +9,12 @@
 #include <FindDirectory.h>
 #include <Path.h>
 #include <Shape.h>
+#include <String.h>
 #include <View.h>
 
+#include <document/Block.h>
+#include <document/Document.h>
+#include <document/Flow.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
 #include <document/TextRun.h>
@@ -18,6 +22,7 @@
 #include <hb-ot.h>
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <algorithm>
@@ -30,11 +35,26 @@ static const float kPageGap = 24.0f;		// points between pages
 static const char* kFallbackFamily = "Noto Serif";
 
 
+struct DocumentLayout::Field {
+	int32			start;			// in the paragraph: one U+FFFC
+	int32			length;			// its bytes in the paragraph
+	int32			layoutStart;	// in the laid-out text: its value
+	int32			layoutLength;
+};
+
+
 struct DocumentLayout::Box {
 	int32			section;
 	int32			block;
+	int32			flow;			// document_flow
+	int32			page;			// of a header or footer copy; -1
+	std::vector<Field> fields;
+	int32			groupFirst;		// the lines of its flow on its page:
+	int32			groupEnd;		// the caret moves inside them
 	std::shared_ptr<ParagraphLayout> layout;	// NULL: not a paragraph
 	std::vector<character_attributes> runAttributes;
+	std::string		label;			// of a list item: "•", "2."
+	float			labelX;			// from the column's left
 	uint64_t		hash;
 	int32			firstLine;		// in fLines
 };
@@ -92,13 +112,17 @@ layout_face(uint16 face)
 }
 
 
-static document_position
-make_position(int32 section, int32 block, int32 offset)
+static document_location
+make_position(int32 section, int32 block, int32 offset,
+	int32 flow = BDocumentKit::B_BODY_FLOW)
 {
-	document_position position;
+	document_location position;
 	position.section = section;
 	position.block = block;
 	position.offset = offset;
+	position.flow = flow;
+	position.cell = 0;
+	position.cell_block = 0;
 	return position;
 }
 
@@ -214,6 +238,8 @@ glyph_outline(hb_font_t* font, uint32_t glyph)
 
 DocumentLayout::DocumentLayout()
 	:
+	fEditPage(0),
+	fBodyLines(0),
 	fWidth(0),
 	fHeight(0)
 {
@@ -249,19 +275,20 @@ DocumentLayout::Fonts()
 
 uint64_t
 DocumentLayout::_Input(const BDocument& document, int32 section,
-	int32 block, float width, ParagraphInput& input,
-	std::vector<character_attributes>& runAttributes)
+	int32 flow, int32 block, float width, int32 pageNumber, int32 pageCount,
+	ParagraphInput& input, std::vector<character_attributes>& runAttributes,
+	std::string& label, float& labelX, std::vector<Field>& fields)
 {
 	using namespace BDocumentKit;
 
-	BParagraph* paragraph = document.ParagraphAt(section, block);
+	BParagraph* paragraph = static_cast<BParagraph*>(
+		document.FlowAt(section, flow)->BlockAt(block));
 	const character_attributes& defaults = document.DefaultAttributes();
 	const char* defaultFamily = defaults.family[0] != '\0'
 		? defaults.family : kFallbackFamily;
 	float defaultSize = defaults.size > 0 ? defaults.size : 11;
 
 	input = ParagraphInput();
-	input.text = paragraph->Text();
 	input.width = width;
 	const paragraph_attributes& attributes = paragraph->Attributes();
 	input.leftIndent = attributes.left_indent;
@@ -273,8 +300,69 @@ DocumentLayout::_Input(const BDocument& document, int32 section,
 	for (int32 i = 0; i < paragraph->CountTabStops(); i++)
 		input.tabs.push_back(paragraph->TabStopAt(i).position);
 
+	// A list item: the text at the level's indent, the label hanging in
+	// front of the first line.
+	label.clear();
+	labelX = 0;
+	list_format levels[B_LIST_LEVELS];
+	if (attributes.list != 0
+		&& document.GetList(attributes.list, levels) == B_OK) {
+		document_location where = make_position(section, block, 0, flow);
+		BString text;
+		document.GetListLabel(where, &text);
+		const list_format& level = levels[attributes.list_level];
+		input.leftIndent = attributes.left_indent + level.indent;
+		input.firstIndent = 0;
+		label = text.String();
+		labelX = input.leftIndent - level.hanging;
+	}
+
+	// The runs; a field is its value ("#" outside a page's header and
+	// footer).
+	runAttributes.clear();
+	fields.clear();
+	int32 documentOffset = 0;
+	for (int32 i = 0; i < paragraph->CountRuns(); i++) {
+		const BTextRun* textRun = paragraph->RunAt(i);
+		character_attributes look = textRun->Attributes();
+		if (look.family[0] == '\0')
+			strlcpy(look.family, defaultFamily, sizeof(look.family));
+		if (look.size <= 0)
+			look.size = defaultSize;
+		std::string piece(textRun->Text(), textRun->Length());
+		if (look.field != B_FIELD_NONE) {
+			int32 value = look.field == B_FIELD_PAGE_COUNT
+				? pageCount : pageNumber;
+			char number[16];
+			if (value > 0)
+				snprintf(number, sizeof(number), "%" B_PRId32, value);
+			else
+				strlcpy(number, "#", sizeof(number));
+			Field field;
+			field.start = documentOffset;
+			field.layoutStart = (int32)input.text.size();
+			field.layoutLength = (int32)strlen(number);
+			field.length = textRun->Length();
+			fields.push_back(field);
+			piece = number;
+		}
+		LayoutRun run;
+		run.start = (int32)input.text.size();
+		input.text += piece;
+		run.end = (int32)input.text.size();
+		run.family = look.family;
+		run.face = layout_face(look.face);
+		run.size = look.size;
+		run.language = look.language[0] != '\0'
+			? look.language : document.Language();
+		input.runs.push_back(run);
+		runAttributes.push_back(look);
+		documentOffset += textRun->Length();
+	}
+
 	uint64_t hash = 14695981039346656037ULL;
 	hash = hash_string(hash, input.text.c_str());
+	hash = hash_string(hash, label.c_str());
 	hash = hash_value(hash, width);
 	hash = hash_value(hash, input.leftIndent);
 	hash = hash_value(hash, input.rightIndent);
@@ -283,30 +371,10 @@ DocumentLayout::_Input(const BDocument& document, int32 section,
 	hash = hash_value(hash, input.lineSpacing);
 	for (size_t i = 0; i < input.tabs.size(); i++)
 		hash = hash_value(hash, input.tabs[i]);
-
-	runAttributes.clear();
-	int32 offset = 0;
-	for (int32 i = 0; i < paragraph->CountRuns(); i++) {
-		const BTextRun* textRun = paragraph->RunAt(i);
-		character_attributes look = textRun->Attributes();
-		if (look.family[0] == '\0')
-			strlcpy(look.family, defaultFamily, sizeof(look.family));
-		if (look.size <= 0)
-			look.size = defaultSize;
-		LayoutRun run;
-		run.start = offset;
-		run.end = offset + textRun->Length();
-		run.family = look.family;
-		run.face = layout_face(look.face);
-		run.size = look.size;
-		run.language = look.language[0] != '\0'
-			? look.language : document.Language();
-		input.runs.push_back(run);
-		runAttributes.push_back(look);
-		offset = run.end;
-
+	for (size_t i = 0; i < input.runs.size(); i++) {
+		const LayoutRun& run = input.runs[i];
 		hash = hash_value(hash, run.end);
-		hash = hash_string(hash, look.family);
+		hash = hash_string(hash, run.family.c_str());
 		hash = hash_value(hash, run.face);
 		hash = hash_value(hash, run.size);
 		hash = hash_string(hash, run.language.c_str());
@@ -356,14 +424,22 @@ DocumentLayout::Layout(const BDocument& document)
 			(fWidth + setup.width) / 2, pageTop + setup.height);
 		page.firstLine = (int32)fLines.size();
 		page.lineCount = 0;
+		page.flowFirstLine = 0;
+		page.flowLineCount = 0;
+		page.number = 1;
 		fPages.push_back(page);
 		float y = setup.top_margin;
 		bool pageEmpty = true;
 
 		for (int32 b = 0; b < section->CountBlocks(); b++) {
 			Box box;
+			box.labelX = 0;
 			box.section = s;
 			box.block = b;
+			box.flow = B_BODY_FLOW;
+			box.page = -1;
+			box.groupFirst = 0;
+			box.groupEnd = 0;
 			box.hash = 0;
 			box.firstLine = (int32)fLines.size();
 			if (document.ParagraphAt(s, b) == NULL) {
@@ -373,8 +449,8 @@ DocumentLayout::Layout(const BDocument& document)
 
 			std::vector<character_attributes> attributes;
 			ParagraphInput input;
-			uint64_t hash = _Input(document, s, b, column, input,
-				attributes);
+			uint64_t hash = _Input(document, s, B_BODY_FLOW, b, column, 0, 0,
+				input, attributes, box.label, box.labelX, box.fields);
 			std::shared_ptr<ParagraphLayout> layout;
 			std::map<uint64_t, Box>::iterator found = old.find(hash);
 			if (found != old.end())
@@ -405,6 +481,9 @@ DocumentLayout::Layout(const BDocument& document)
 						(fWidth + setup.width) / 2, pageTop + setup.height);
 					next.firstLine = (int32)fLines.size();
 					next.lineCount = 0;
+					next.flowFirstLine = 0;
+					next.flowLineCount = 0;
+					next.number = 1;
 					fPages.push_back(next);
 					y = setup.top_margin;
 				}
@@ -429,6 +508,115 @@ DocumentLayout::Layout(const BDocument& document)
 		pageTop = last.frame.bottom + kPageGap;
 	}
 	fHeight = pageTop;
+
+	fBodyLines = (int32)fLines.size();
+	for (size_t i = 0; i < fBoxes.size(); i++)
+		fBoxes[i].groupEnd = fBodyLines;
+	_LayoutFlows(document, old);
+}
+
+
+void
+DocumentLayout::_LayoutFlows(const BDocument& document,
+	std::map<uint64_t, Box>& old)
+{
+	using namespace BDocumentKit;
+
+	fFlowFirstBox.clear();
+	static const int32 kFlows[] = { B_HEADER_FLOW, B_FOOTER_FLOW };
+	static const uint32 kFlags[] = { B_PAGE_HEADER, B_PAGE_FOOTER };
+	int32 pageCount = (int32)fPages.size();
+	int32 number = 1;
+	for (int32 p = 0; p < pageCount; p++) {
+		PageBox& page = fPages[p];
+		const page_setup& setup = page.setup;
+		if ((p == 0 || fPages[p - 1].section != page.section)
+			&& setup.first_page_number > 0)
+			number = setup.first_page_number;
+		page.number = number++;
+		page.flowFirstLine = (int32)fLines.size();
+		float column = std::max(36.0f,
+			setup.width - setup.left_margin - setup.right_margin);
+
+		for (int32 f = 0; f < 2; f++) {
+			BFlow* flow = document.FlowAt(page.section, kFlows[f]);
+			if ((setup.flags & kFlags[f]) == 0 || flow == NULL)
+				continue;
+			int32 firstBox = (int32)fBoxes.size();
+			int32 firstLine = (int32)fLines.size();
+			fFlowFirstBox[p * 4 + kFlows[f]] = firstBox;
+			float y = 0;
+			for (int32 b = 0; b < flow->CountBlocks(); b++) {
+				Box box;
+				box.section = page.section;
+				box.block = b;
+				box.flow = kFlows[f];
+				box.page = p;
+				box.labelX = 0;
+				box.hash = 0;
+				box.firstLine = (int32)fLines.size();
+				if (flow->BlockAt(b)->Kind() != B_PARAGRAPH_BLOCK) {
+					fBoxes.push_back(box);
+					continue;
+				}
+				std::vector<character_attributes> attributes;
+				ParagraphInput input;
+				uint64_t hash = _Input(document, page.section, kFlows[f], b,
+					column, page.number, pageCount, input, attributes,
+					box.label, box.labelX, box.fields);
+				std::shared_ptr<ParagraphLayout> layout;
+				std::map<uint64_t, Box>::iterator found = old.find(hash);
+				if (found != old.end())
+					layout = found->second.layout;
+				else {
+					layout.reset(new ParagraphLayout);
+					layout->Layout(input, Fonts());
+					Box cached = box;
+					cached.layout = layout;
+					old[hash] = cached;
+				}
+				box.layout = layout;
+				box.runAttributes = attributes;
+				box.hash = hash;
+
+				const paragraph_attributes& paragraphAttributes
+					= static_cast<BParagraph*>(flow->BlockAt(b))
+						->Attributes();
+				if (b > 0)
+					y += paragraphAttributes.space_before;
+				for (int32 l = 0; l < layout->CountLines(); l++) {
+					const LayoutLine& line = layout->LineAt(l);
+					LineRef ref;
+					ref.box = (int32)fBoxes.size();
+					ref.line = l;
+					ref.page = p;
+					ref.x = page.frame.left + setup.left_margin;
+					ref.top = y;
+					ref.bottom = y + line.height;
+					fLines.push_back(ref);
+					y += line.height;
+				}
+				y += paragraphAttributes.space_after;
+				fBoxes.push_back(box);
+			}
+
+			// The header starts half an inch from the top of the page, the
+			// footer ends half an inch from the bottom; closer when the
+			// margin is smaller than an inch.
+			float top = kFlows[f] == B_HEADER_FLOW
+				? std::min(36.0f, setup.top_margin / 2)
+				: setup.height - std::min(36.0f, setup.bottom_margin / 2) - y;
+			for (int32 i = firstLine; i < (int32)fLines.size(); i++) {
+				fLines[i].top += page.frame.top + top;
+				fLines[i].bottom += page.frame.top + top;
+			}
+			for (int32 i = firstBox; i < (int32)fBoxes.size(); i++) {
+				fBoxes[i].groupFirst = firstLine;
+				fBoxes[i].groupEnd = (int32)fLines.size();
+			}
+		}
+		page.flowLineCount = (int32)fLines.size() - page.flowFirstLine;
+	}
 }
 
 
@@ -444,16 +632,92 @@ DocumentLayout::PageAt(float y) const
 
 
 int32
-DocumentLayout::_BoxIndex(const document_position& position) const
+DocumentLayout::_BoxIndex(const document_location& position) const
 {
 	if (position.section < 0
 		|| position.section >= (int32)fSectionFirstBox.size())
 		return -1;
+	if (position.flow != BDocumentKit::B_BODY_FLOW) {
+		// The copy on the page the caret went to, else the first one.
+		std::map<int32, int32>::const_iterator found
+			= fFlowFirstBox.find(fEditPage * 4 + position.flow);
+		if (found == fFlowFirstBox.end()) {
+			for (found = fFlowFirstBox.begin();
+					found != fFlowFirstBox.end(); found++) {
+				if (found->first % 4 == position.flow)
+					break;
+			}
+			if (found == fFlowFirstBox.end())
+				return -1;
+			fEditPage = found->first / 4;
+		}
+		int32 index = found->second + position.block;
+		if (position.block < 0 || index >= (int32)fBoxes.size()
+			|| fBoxes[index].flow != position.flow
+			|| fBoxes[index].page != fBoxes[found->second].page)
+			return -1;
+		return index;
+	}
 	int32 index = fSectionFirstBox[position.section] + position.block;
 	if (index < 0 || index >= (int32)fBoxes.size()
-		|| fBoxes[index].section != position.section)
+		|| fBoxes[index].section != position.section
+		|| fBoxes[index].flow != BDocumentKit::B_BODY_FLOW)
 		return -1;
 	return index;
+}
+
+
+int32
+DocumentLayout::_Offset(int32 box, const document_location& position) const
+{
+	// A field is its run in the paragraph (one U+FFFC) and its value on
+	// the page.
+	int32 shift = 0;
+	const std::vector<Field>& fields = fBoxes[box].fields;
+	for (size_t i = 0; i < fields.size(); i++) {
+		if (position.offset <= fields[i].start)
+			break;
+		if (position.offset < fields[i].start + fields[i].length)
+			return fields[i].layoutStart + fields[i].layoutLength;
+		shift += fields[i].layoutLength - fields[i].length;
+	}
+	return position.offset + shift;
+}
+
+
+int32
+DocumentLayout::_DocumentOffset(int32 box, int32 offset) const
+{
+	int32 shift = 0;
+	const std::vector<Field>& fields = fBoxes[box].fields;
+	for (size_t i = 0; i < fields.size(); i++) {
+		if (offset <= fields[i].layoutStart)
+			break;
+		if (offset < fields[i].layoutStart + fields[i].layoutLength) {
+			// Inside the value: the nearer end of the field.
+			return offset - fields[i].layoutStart
+				<= fields[i].layoutLength / 2
+				? fields[i].start : fields[i].start + fields[i].length;
+		}
+		shift += fields[i].layoutLength - fields[i].length;
+	}
+	return offset - shift;
+}
+
+
+int32
+DocumentLayout::_Length(int32 box) const
+{
+	return _DocumentOffset(box,
+		(int32)fBoxes[box].layout->Input().text.size());
+}
+
+
+bool
+DocumentLayout::_SameFlow(int32 box, int32 other) const
+{
+	return fBoxes[box].flow == fBoxes[other].flow
+		&& fBoxes[box].page == fBoxes[other].page;
 }
 
 
@@ -464,42 +728,44 @@ DocumentLayout::_LineIndex(int32 box, int32 line) const
 }
 
 
-document_position
+document_location
 DocumentLayout::_Position(int32 box, int32 offset) const
 {
-	return make_position(fBoxes[box].section, fBoxes[box].block, offset);
+	return make_position(fBoxes[box].section, fBoxes[box].block,
+		_DocumentOffset(box, offset), fBoxes[box].flow);
 }
 
 
 int32
-DocumentLayout::PageOf(const document_position& position) const
+DocumentLayout::PageOf(const document_location& position) const
 {
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
 		return 0;
-	int32 line = fBoxes[box].layout->LineFor(position.offset);
+	int32 line = fBoxes[box].layout->LineFor(_Offset(box, position));
 	return fLines[_LineIndex(box, line)].page;
 }
 
 
 BRect
-DocumentLayout::CaretRect(const document_position& position) const
+DocumentLayout::CaretRect(const document_location& position) const
 {
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
 		return BRect();
 	const ParagraphLayout& layout = *fBoxes[box].layout;
-	int32 line = layout.LineFor(position.offset);
+	int32 offset = _Offset(box, position);
+	int32 line = layout.LineFor(offset);
 	const LayoutLine& laidLine = layout.LineAt(line);
 	const LineRef& ref = fLines[_LineIndex(box, line)];
-	float x = ref.x + layout.CaretX(position.offset);
+	float x = ref.x + layout.CaretX(offset);
 	float baseline = ref.top + laidLine.baseline - laidLine.top;
 	return BRect(x, baseline - laidLine.ascent, x,
 		baseline + laidLine.descent);
 }
 
 
-document_position
+document_location
 DocumentLayout::_AtLine(int32 lineIndex, float x) const
 {
 	const LineRef& ref = fLines[lineIndex];
@@ -508,7 +774,7 @@ DocumentLayout::_AtLine(int32 lineIndex, float x) const
 }
 
 
-document_position
+document_location
 DocumentLayout::PositionAt(BPoint point) const
 {
 	if (fLines.empty())
@@ -517,6 +783,38 @@ DocumentLayout::PositionAt(BPoint point) const
 	// The nearest line on the page under the point.
 	int32 page = PageAt(point.y);
 	const PageBox& box = fPages[page];
+
+	// In the top or bottom margin of a page with a header or footer: the
+	// nearest line of it.
+	float local = point.y - box.frame.top;
+	int32 flow = -1;
+	if ((box.setup.flags & BDocumentKit::B_PAGE_HEADER) != 0
+		&& local < box.setup.top_margin)
+		flow = BDocumentKit::B_HEADER_FLOW;
+	else if ((box.setup.flags & BDocumentKit::B_PAGE_FOOTER) != 0
+		&& local > box.setup.height - box.setup.bottom_margin)
+		flow = BDocumentKit::B_FOOTER_FLOW;
+	if (flow >= 0) {
+		int32 best = -1;
+		float bestDistance = 0;
+		for (int32 i = box.flowFirstLine;
+				i < box.flowFirstLine + box.flowLineCount; i++) {
+			if (fBoxes[fLines[i].box].flow != flow)
+				continue;
+			float distance = point.y < fLines[i].top
+				? fLines[i].top - point.y
+				: point.y > fLines[i].bottom ? point.y - fLines[i].bottom
+				: 0;
+			if (best < 0 || distance < bestDistance) {
+				best = i;
+				bestDistance = distance;
+			}
+		}
+		if (best >= 0) {
+			fEditPage = page;
+			return _AtLine(best, point.x);
+		}
+	}
 	if (box.lineCount == 0) {
 		// An empty page: the line before it, else the first.
 		int32 index = std::max<int32>(0, box.firstLine - 1);
@@ -543,31 +841,31 @@ DocumentLayout::PositionAt(BPoint point) const
 }
 
 
-document_position
-DocumentLayout::PositionAbove(const document_position& position,
+document_location
+DocumentLayout::PositionAbove(const document_location& position,
 	float x) const
 {
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
 		return position;
 	int32 index = _LineIndex(box, fBoxes[box].layout->LineFor(
-		position.offset));
-	if (index == 0)
+		_Offset(box, position)));
+	if (index == fBoxes[box].groupFirst)
 		return _Position(box, 0);
 	return _AtLine(index - 1, x);
 }
 
 
-document_position
-DocumentLayout::PositionBelow(const document_position& position,
+document_location
+DocumentLayout::PositionBelow(const document_location& position,
 	float x) const
 {
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
 		return position;
 	int32 index = _LineIndex(box, fBoxes[box].layout->LineFor(
-		position.offset));
-	if (index + 1 >= (int32)fLines.size()) {
+		_Offset(box, position)));
+	if (index + 1 >= fBoxes[box].groupEnd) {
 		return _Position(box, (int32)fBoxes[box].layout->Input().text
 			.size());
 	}
@@ -575,40 +873,53 @@ DocumentLayout::PositionBelow(const document_position& position,
 }
 
 
-document_position
-DocumentLayout::LineStart(const document_position& position) const
+document_location
+DocumentLayout::LineStart(const document_location& position) const
 {
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
 		return position;
 	const ParagraphLayout& layout = *fBoxes[box].layout;
 	return _Position(box, layout.LineStartOffset(
-		layout.LineFor(position.offset)));
+		layout.LineFor(_Offset(box, position))));
 }
 
 
-document_position
-DocumentLayout::LineEnd(const document_position& position) const
+document_location
+DocumentLayout::LineEnd(const document_location& position) const
 {
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
 		return position;
 	const ParagraphLayout& layout = *fBoxes[box].layout;
 	return _Position(box, layout.LineEndOffset(
-		layout.LineFor(position.offset)));
+		layout.LineFor(_Offset(box, position))));
 }
 
 
-document_position
-DocumentLayout::NextCharacter(const document_position& position) const
+document_location
+DocumentLayout::NextCharacter(const document_location& position) const
 {
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
 		return position;
 	const ParagraphLayout& layout = *fBoxes[box].layout;
-	if (position.offset < (int32)layout.Input().text.size())
-		return _Position(box, layout.NextCharacter(position.offset));
-	for (int32 next = box + 1; next < (int32)fBoxes.size(); next++) {
+	int32 offset = _Offset(box, position);
+	if (offset < (int32)layout.Input().text.size()) {
+		document_location next = _Position(box,
+			layout.NextCharacter(offset));
+		// Over a field in one step.
+		if (next.offset <= position.offset) {
+			const std::vector<Field>& fields = fBoxes[box].fields;
+			for (size_t i = 0; i < fields.size(); i++) {
+				if (fields[i].start == position.offset)
+					next.offset = position.offset + fields[i].length;
+			}
+		}
+		return next;
+	}
+	for (int32 next = box + 1; next < (int32)fBoxes.size()
+			&& _SameFlow(box, next); next++) {
 		if (fBoxes[next].layout != NULL)
 			return _Position(next, 0);
 	}
@@ -616,16 +927,27 @@ DocumentLayout::NextCharacter(const document_position& position) const
 }
 
 
-document_position
-DocumentLayout::PreviousCharacter(const document_position& position) const
+document_location
+DocumentLayout::PreviousCharacter(const document_location& position) const
 {
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
 		return position;
 	const ParagraphLayout& layout = *fBoxes[box].layout;
-	if (position.offset > 0)
-		return _Position(box, layout.PreviousCharacter(position.offset));
-	for (int32 previous = box - 1; previous >= 0; previous--) {
+	if (position.offset > 0) {
+		document_location previous = _Position(box,
+			layout.PreviousCharacter(_Offset(box, position)));
+		if (previous.offset >= position.offset) {
+			const std::vector<Field>& fields = fBoxes[box].fields;
+			for (size_t i = 0; i < fields.size(); i++) {
+				if (fields[i].start + fields[i].length == position.offset)
+					previous.offset = fields[i].start;
+			}
+		}
+		return previous;
+	}
+	for (int32 previous = box - 1; previous >= 0 && _SameFlow(box, previous);
+			previous--) {
 		if (fBoxes[previous].layout != NULL) {
 			return _Position(previous,
 				(int32)fBoxes[previous].layout->Input().text.size());
@@ -635,51 +957,59 @@ DocumentLayout::PreviousCharacter(const document_position& position) const
 }
 
 
-document_position
-DocumentLayout::NextWord(const document_position& position) const
+document_location
+DocumentLayout::NextWord(const document_location& position) const
 {
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
 		return position;
 	const ParagraphLayout& layout = *fBoxes[box].layout;
-	if (position.offset < (int32)layout.Input().text.size())
-		return _Position(box, layout.NextWord(position.offset));
+	int32 offset = _Offset(box, position);
+	if (offset < (int32)layout.Input().text.size()) {
+		document_location next = _Position(box, layout.NextWord(offset));
+		if (next.offset > position.offset)
+			return next;
+	}
 	return NextCharacter(position);
 }
 
 
-document_position
-DocumentLayout::PreviousWord(const document_position& position) const
+document_location
+DocumentLayout::PreviousWord(const document_location& position) const
 {
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
 		return position;
 	const ParagraphLayout& layout = *fBoxes[box].layout;
-	if (position.offset > 0)
-		return _Position(box, layout.PreviousWord(position.offset));
+	if (position.offset > 0) {
+		document_location previous = _Position(box,
+			layout.PreviousWord(_Offset(box, position)));
+		if (previous.offset < position.offset)
+			return previous;
+	}
 	return PreviousCharacter(position);
 }
 
 
-document_range
-DocumentLayout::WordAt(const document_position& position) const
+document_extent
+DocumentLayout::WordAt(const document_location& position) const
 {
-	document_range range;
+	document_extent range;
 	range.start = range.end = position;
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
 		return range;
 	int32 start;
 	int32 end;
-	fBoxes[box].layout->WordAt(position.offset, &start, &end);
-	range.start.offset = start;
-	range.end.offset = end;
+	fBoxes[box].layout->WordAt(_Offset(box, position), &start, &end);
+	range.start.offset = _DocumentOffset(box, start);
+	range.end.offset = _DocumentOffset(box, end);
 	return range;
 }
 
 
 bool
-DocumentLayout::IsRightToLeft(const document_position& position) const
+DocumentLayout::IsRightToLeft(const document_location& position) const
 {
 	int32 box = _BoxIndex(position);
 	return box >= 0 && fBoxes[box].layout != NULL
@@ -687,22 +1017,22 @@ DocumentLayout::IsRightToLeft(const document_position& position) const
 }
 
 
-document_range
-DocumentLayout::ParagraphAt(const document_position& position) const
+document_extent
+DocumentLayout::ParagraphAt(const document_location& position) const
 {
-	document_range range;
+	document_extent range;
 	range.start = range.end = position;
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
 		return range;
 	range.start.offset = 0;
-	range.end.offset = (int32)fBoxes[box].layout->Input().text.size();
+	range.end.offset = _Length(box);
 	return range;
 }
 
 
 void
-DocumentLayout::GetSelection(const document_range& range,
+DocumentLayout::GetSelection(const document_extent& range,
 	std::vector<BRect>& selection) const
 {
 	selection.clear();
@@ -715,8 +1045,8 @@ DocumentLayout::GetSelection(const document_range& range,
 			continue;
 		const ParagraphLayout& layout = *fBoxes[box].layout;
 		int32 length = (int32)layout.Input().text.size();
-		int32 from = box == first ? range.start.offset : 0;
-		int32 to = box == last ? range.end.offset : length;
+		int32 from = box == first ? _Offset(box, range.start) : 0;
+		int32 to = box == last ? _Offset(box, range.end) : length;
 		std::vector<LayoutRect> rects;
 		if (to > from)
 			layout.GetSelection(from, to, rects);
@@ -827,14 +1157,38 @@ void
 DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 {
 	const PageBox& page = fPages[index];
-	for (int32 i = page.firstLine; i < page.firstLine + page.lineCount;
-			i++) {
-		const LineRef& ref = fLines[i];
+	std::vector<int32> lines;
+	for (int32 i = page.firstLine; i < page.firstLine + page.lineCount; i++)
+		lines.push_back(i);
+	for (int32 i = page.flowFirstLine;
+			i < page.flowFirstLine + page.flowLineCount; i++)
+		lines.push_back(i);
+	for (size_t n = 0; n < lines.size(); n++) {
+		const LineRef& ref = fLines[lines[n]];
 		const Box& box = fBoxes[ref.box];
 		const LayoutLine& line = box.layout->LineAt(ref.line);
 		const std::string& text = box.layout->Input().text;
 		float x = ref.x - offset.x;
 		float baseline = ref.top + line.baseline - line.top - offset.y;
+
+		// The label of a list item, in the look of its first character.
+		if (ref.line == 0 && !box.label.empty()
+			&& !box.runAttributes.empty()) {
+			const character_attributes& look = box.runAttributes[0];
+			BFont font;
+			uint16 face = look.face & (B_BOLD_FACE | B_ITALIC_FACE);
+			if (font.SetFamilyAndFace(look.family,
+					face != 0 ? face : B_REGULAR_FACE) != B_OK)
+				font = *be_plain_font;
+			font.SetSize(look.size);
+			rgb_color color = look.color;
+			color.alpha = 255;
+			view->SetHighColor(color);
+			view->SetFont(&font, B_FONT_ALL);
+			view->SetDrawingMode(B_OP_OVER);
+			view->DrawString(box.label.c_str(),
+				BPoint(x + box.labelX, baseline));
+		}
 
 		// Highlight under the text.
 		for (size_t r = 0; r < line.runs.size(); r++) {

@@ -738,12 +738,25 @@ document_to_rtf(const BDocument& document, BPositionIO& target)
 			int32 alignment = p.alignment >= 0 && p.alignment <= 3
 				? p.alignment : 0;
 			out << "\\pard" << kAlignment[alignment];
-			if (p.left_indent != 0)
-				out << "\\li" << twips(p.left_indent);
+			// A list item: its label as text and a tab, hanging at the
+			// level's indent. RTF's own lists are not written.
+			float leftIndent = p.left_indent;
+			float firstIndent = p.first_line_indent;
+			BString label;
+			list_format levels[B_LIST_LEVELS];
+			if (p.list != 0 && document.GetList(p.list, levels) == B_OK) {
+				document_location position = { s, b, 0, B_BODY_FLOW, 0, 0 };
+				document.GetListLabel(position, &label);
+				const list_format& level = levels[p.list_level];
+				leftIndent = p.left_indent + level.indent;
+				firstIndent = -level.hanging;
+			}
+			if (leftIndent != 0)
+				out << "\\li" << twips(leftIndent);
 			if (p.right_indent != 0)
 				out << "\\ri" << twips(p.right_indent);
-			if (p.first_line_indent != 0)
-				out << "\\fi" << twips(p.first_line_indent);
+			if (firstIndent != 0)
+				out << "\\fi" << twips(firstIndent);
 			if (p.space_before != 0)
 				out << "\\sb" << twips(p.space_before);
 			if (p.space_after != 0)
@@ -755,6 +768,9 @@ document_to_rtf(const BDocument& document, BPositionIO& target)
 			for (int32 r = 0; r < paragraph->CountRuns(); r++) {
 				const BTextRun* run = paragraph->RunAt(r);
 				const character_attributes& a = run->Attributes();
+				// A field has no value outside the pages.
+				if (a.field != B_FIELD_NONE)
+					continue;
 				BString family(a.family[0] != '\0' ? a.family
 					: defaults.family);
 				int32 font = 0;
@@ -776,6 +792,11 @@ document_to_rtf(const BDocument& document, BPositionIO& target)
 				if (a.highlight.alpha != 0)
 					out << "\\highlight" << colors[a.highlight];
 				out << ' ';
+				if (!label.IsEmpty()) {
+					escape_text(out, label.String(), label.Length());
+					out << "\\tab ";
+					label.Truncate(0);
+				}
 				escape_text(out, run->Text(), run->Length());
 				out << '}';
 			}

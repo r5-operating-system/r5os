@@ -6,20 +6,26 @@
 
 #include "SidePanel.h"
 
+#include <Button.h>
 #include <CardLayout.h>
 #include <CheckBox.h>
 #include <Catalog.h>
 #include <LayoutBuilder.h>
+#include <ListView.h>
 #include <MenuField.h>
 #include <MenuItem.h>
 #include <PopUpMenu.h>
+#include <ScrollView.h>
 #include <StringView.h>
 #include <TextControl.h>
+#include <TextView.h>
 #include <Window.h>
 
 #include <ColorDots.h>
 #include <R5Icons.h>
 #include <SegmentedControl.h>
+
+#include <document/Style.h>
 
 #include <math.h>
 #include <stdio.h>
@@ -103,7 +109,11 @@ enum {
 	kMsgLength		= 'splg',
 	kMsgPaper		= 'sppp',
 	kMsgOrientation	= 'spor',
-	kMsgMargin		= 'spmg'
+	kMsgMargin		= 'spmg',
+	kMsgParagraphStyle = 'sppy',
+	kMsgCharacterStyle = 'spcy',
+	kMsgHeaderFooter = 'sphf',
+	kMsgStartAt		= 'spst'
 };
 
 
@@ -128,6 +138,90 @@ fill_font_menu(BMenu* menu, uint32 what, const char* chosen)
 
 // A form label: right-aligned before its field, without a colon, as in
 // the mockup (PR #4802).
+/*!	A style in the Styles tab, shown in its own look: the name in the
+	style's font (no larger than one and a half times the panel font), and
+	the font and size in gray at the right.
+*/
+class StyleItem : public BListItem {
+public:
+	StyleItem(const BDocumentKit::BDocument& document,
+		const BDocumentKit::BStyle& style)
+		:
+		fID(style.ID()),
+		fName(style.Name())
+	{
+		using namespace BDocumentKit;
+		paragraph_attributes paragraph;
+		character_attributes look;
+		if (style.Kind() == B_PARAGRAPH_STYLE_KIND)
+			document.ResolveStyle(style.ID(), 0, &paragraph, &look);
+		else
+			document.ResolveStyle(0, style.ID(), &paragraph, &look);
+		uint16 face = look.face & (B_BOLD_FACE | B_ITALIC_FACE);
+		if (fFont.SetFamilyAndFace(look.family,
+				face != 0 ? face : B_REGULAR_FACE) != B_OK)
+			fFont = *be_plain_font;
+		fFont.SetSize(std::min(look.size * be_plain_font->Size() / 11,
+			be_plain_font->Size() * 1.5f));
+		fColor = look.color;
+		fColor.alpha = 255;
+		if (style.Kind() == B_PARAGRAPH_STYLE_KIND)
+			fDetail.SetToFormat("%s %g", look.family, look.size);
+		else if ((look.face & B_BOLD_FACE) != 0)
+			fDetail = B_TRANSLATE("Bold");
+		else if ((look.face & B_ITALIC_FACE) != 0)
+			fDetail = B_TRANSLATE("Italic");
+	}
+
+	int32 ID() const { return fID; }
+
+	virtual void Update(BView* owner, const BFont* font)
+	{
+		BListItem::Update(owner, font);
+		font_height height;
+		fFont.GetHeight(&height);
+		SetHeight(ceilf(std::max(height.ascent + height.descent,
+			font->Size() * 1.4f) + 8));
+	}
+
+	virtual void DrawItem(BView* owner, BRect frame, bool complete)
+	{
+		rgb_color base = owner->ViewColor();
+		if (IsSelected()) {
+			rgb_color tint = ui_color(B_CONTROL_HIGHLIGHT_COLOR);
+			tint.alpha = 70;
+			owner->SetDrawingMode(B_OP_ALPHA);
+			owner->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+			owner->SetHighColor(tint);
+			owner->FillRoundRect(frame.InsetByCopy(1, 1), 5, 5);
+		}
+		owner->SetDrawingMode(B_OP_OVER);
+		font_height height;
+		fFont.GetHeight(&height);
+		float baseline = floorf(frame.top + (frame.Height() + height.ascent
+			- height.descent) / 2);
+		owner->SetFont(&fFont);
+		owner->SetHighColor(fColor);
+		owner->DrawString(fName.String(), BPoint(frame.left + 8, baseline));
+		BFont small(be_plain_font);
+		small.SetSize(be_plain_font->Size() * 0.85f);
+		owner->SetFont(&small);
+		owner->SetHighColor(tint_color(ui_color(B_PANEL_TEXT_COLOR),
+			base.IsLight() ? B_LIGHTEN_1_TINT : B_DARKEN_1_TINT));
+		float width = small.StringWidth(fDetail.String());
+		owner->DrawString(fDetail.String(),
+			BPoint(frame.right - 8 - width, baseline));
+	}
+
+private:
+	int32		fID;
+	BString		fName;
+	BString		fDetail;
+	BFont		fFont;
+	rgb_color	fColor;
+};
+
+
 static BStringView*
 label(const char* name, const char* text)
 {
@@ -204,8 +298,7 @@ SidePanel::SidePanel()
 	fTabs->AddSegment(B_TRANSLATE("Table"));
 	fTabs->SetEqualWidths(true);
 	fTabs->SetAccentChosen(true);
-	// Styles, and Table or Image, come with the next version.
-	fTabs->SetSegmentEnabled(kStylesTab, false);
+	// Table or Image comes with the next version.
 	fTabs->SetSegmentEnabled(kObjectTab, false);
 	fTabs->SetValue(kTextTab);
 
@@ -213,7 +306,7 @@ SidePanel::SidePanel()
 	fCards = new BCardLayout();
 	cards->SetLayout(fCards);
 	cards->SetViewColor(B_TRANSPARENT_COLOR);
-	fCards->AddView(new BView("styles", 0));
+	fCards->AddView(_StylesCard());
 	fCards->AddView(_TextCard());
 	fCards->AddView(_PageCard());
 	fCards->AddView(new BView("object", 0));
@@ -284,10 +377,30 @@ SidePanel::_TextCard()
 	}
 	fSpacing = new BMenuField("spacing", NULL, spacingMenu);
 
-	// Lists come with the next version.
-	BMenuField* list = new BMenuField("list", NULL,
-		new BPopUpMenu(B_TRANSLATE("None")));
-	list->SetEnabled(false);
+	BPopUpMenu* listMenu = new BPopUpMenu(B_TRANSLATE("None"));
+	struct ListChoice {
+		const char*	label;
+		int32		kind;
+		int32		number;
+	};
+	const ListChoice kLists[] = {
+		{ B_TRANSLATE("None"), -1, 0 },
+		{ B_TRANSLATE("Bullets"), BDocumentKit::B_BULLET_LIST, 0 },
+		{ "1. 2. 3.", BDocumentKit::B_NUMBERED_LIST,
+			BDocumentKit::B_NUMBER_DECIMAL },
+		{ "a. b. c.", BDocumentKit::B_NUMBERED_LIST,
+			BDocumentKit::B_NUMBER_LOWER_ALPHA },
+		{ "i. ii. iii.", BDocumentKit::B_NUMBERED_LIST,
+			BDocumentKit::B_NUMBER_LOWER_ROMAN }
+	};
+	for (size_t i = 0; i < sizeof(kLists) / sizeof(kLists[0]); i++) {
+		BMessage* message = new BMessage(MSG_LIST_FORMAT);
+		message->AddInt32("kind", kLists[i].kind);
+		message->AddInt32("number", kLists[i].number);
+		listMenu->AddItem(new BMenuItem(kLists[i].label, message));
+	}
+	fList = new BMenuField("list", NULL, listMenu);
+	BMenuField* list = fList;
 
 	using namespace BDocumentKit;
 	fSpaceBefore = length_control("space before", B_PARAGRAPH_SPACE_BEFORE);
@@ -385,16 +498,29 @@ SidePanel::_PageCard()
 	fLeftMargin->SetToolTip(B_TRANSLATE("Left"));
 	fRightMargin->SetToolTip(B_TRANSLATE("Right"));
 
-	// Headers and footers come with the next version.
-	BCheckBox* header = new BCheckBox("header", B_TRANSLATE("Header"), NULL);
-	BCheckBox* footer = new BCheckBox("footer", B_TRANSLATE("Footer"), NULL);
-	BMenuField* numbers = new BMenuField("numbers", NULL,
-		new BPopUpMenu(B_TRANSLATE("Page 1 of 1")));
-	BTextControl* startAt = new BTextControl("start at", NULL, "1", NULL);
-	header->SetEnabled(false);
-	footer->SetEnabled(false);
-	numbers->SetEnabled(false);
-	startAt->SetEnabled(false);
+	BCheckBox* header = new BCheckBox("header", B_TRANSLATE("Header"),
+		new BMessage(kMsgHeaderFooter));
+	BCheckBox* footer = new BCheckBox("footer", B_TRANSLATE("Footer"),
+		new BMessage(kMsgHeaderFooter));
+	// The numbers go in the footer; the window puts them there.
+	BPopUpMenu* numbersMenu = new BPopUpMenu("numbers");
+	const char* kNumbers[] = {
+		B_TRANSLATE("None"), "1", B_TRANSLATE("Page 1"),
+		B_TRANSLATE("Page 1 of 3")
+	};
+	for (int32 i = 0; i < 4; i++) {
+		BMessage* message = new BMessage(MSG_PAGE_NUMBERS);
+		message->AddInt32("kind", i);
+		numbersMenu->AddItem(new BMenuItem(kNumbers[i], message));
+	}
+	numbersMenu->ItemAt(0)->SetMarked(true);
+	BMenuField* numbers = new BMenuField("numbers", NULL, numbersMenu);
+	BTextControl* startAt = new BTextControl("start at", NULL, "1",
+		new BMessage(kMsgStartAt));
+	fHeader = header;
+	fFooter = footer;
+	fNumbers = numbers;
+	fStartAt = startAt;
 
 	fPaper->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	// An item over two columns limits both with its own maximum.
@@ -462,6 +588,168 @@ SidePanel::AttachedToWindow()
 		lengths[i]->SetTarget(this);
 	fPaper->Menu()->SetTargetForItems(this);
 	fOrientation->SetTarget(this);
+	fHeader->SetTarget(this);
+	fFooter->SetTarget(this);
+	fStartAt->SetTarget(this);
+	fNumbers->Menu()->SetTargetForItems(Window());
+	fParagraphStyles->SetTarget(this);
+	fCharacterStyles->SetTarget(this);
+	// The List menu and the style buttons go to the window.
+}
+
+
+BView*
+SidePanel::_StylesCard()
+{
+	float scale = be_plain_font->Size() / 12;
+	fParagraphStyles = new BListView("paragraph styles");
+	fParagraphStyles->SetSelectionMessage(new BMessage(kMsgParagraphStyle));
+	fCharacterStyles = new BListView("character styles");
+	fCharacterStyles->SetSelectionMessage(new BMessage(kMsgCharacterStyle));
+	BListView* lists[] = { fParagraphStyles, fCharacterStyles };
+	for (int32 i = 0; i < 2; i++) {
+		lists[i]->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+		lists[i]->SetExplicitMinSize(BSize(B_SIZE_UNSET,
+			roundf((i == 0 ? 190 : 64) * scale)));
+	}
+
+	BButton* newStyle = new BButton("new style",
+		B_TRANSLATE("New style" B_UTF8_ELLIPSIS), new BMessage(MSG_NEW_STYLE));
+	BButton* match = new BButton("match style",
+		B_TRANSLATE("Match selection"), new BMessage(MSG_MATCH_STYLE));
+	newStyle->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	match->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	match->SetToolTip(B_TRANSLATE(
+		"The chosen paragraph style takes the look of the text at the "
+		"cursor"));
+
+	BView* card = new BView("styles", 0);
+	card->SetViewColor(B_TRANSPARENT_COLOR);
+	BLayoutBuilder::Group<>(card, B_VERTICAL, roundf(12 * scale))
+		.AddGroup(B_VERTICAL, roundf(4 * scale))
+			.Add(heading("paragraph styles heading",
+				B_TRANSLATE("Paragraph styles")))
+			.Add(fParagraphStyles)
+		.End()
+		.AddGroup(B_VERTICAL, roundf(4 * scale))
+			.Add(heading("character styles heading",
+				B_TRANSLATE("Character styles")))
+			.Add(fCharacterStyles)
+		.End()
+		.AddGrid(roundf(6 * scale), 0)
+			.Add(newStyle, 0, 0)
+			.Add(match, 1, 0)
+		.End()
+		.AddGlue();
+	return card;
+}
+
+
+static void
+fill_styles(BListView* list, const BDocumentKit::BDocument& document,
+	BDocumentKit::style_kind kind)
+{
+	for (int32 i = list->CountItems() - 1; i >= 0; i--)
+		delete list->RemoveItem(i);
+	for (int32 i = 0; i < document.CountStyles(); i++) {
+		const BDocumentKit::BStyle* style = document.StyleAt(i);
+		if (style->Kind() == kind)
+			list->AddItem(new StyleItem(document, *style));
+	}
+}
+
+
+static void
+select_style(BListView* list, int32 id)
+{
+	for (int32 i = 0; i < list->CountItems(); i++) {
+		if (static_cast<StyleItem*>(list->ItemAt(i))->ID() == id) {
+			if (list->CurrentSelection() != i)
+				list->Select(i);
+			return;
+		}
+	}
+	list->DeselectAll();
+}
+
+
+void
+SidePanel::UpdateStyles(const BDocumentKit::BDocument& document,
+	const BDocumentKit::paragraph_attributes& paragraph,
+	const BDocumentKit::character_attributes& character)
+{
+	using namespace BDocumentKit;
+	// The lists are filled again only when a style changed.
+	BMessage archive;
+	BString signature;
+	for (int32 i = 0; i < document.CountStyles(); i++) {
+		BMessage style;
+		document.StyleAt(i)->Archive(&style);
+		ssize_t size = style.FlattenedSize();
+		signature << document.StyleAt(i)->ID() << ':' << size << ':'
+			<< document.StyleAt(i)->Name() << ';';
+		char* data = new char[size];
+		if (style.Flatten(data, size) == B_OK) {
+			uint32 hash = 2166136261u;
+			for (ssize_t j = 0; j < size; j++)
+				hash = (hash ^ (uint8)data[j]) * 16777619u;
+			signature << hash << ';';
+		}
+		delete[] data;
+	}
+	signature << document.DefaultAttributes().family
+		<< document.DefaultAttributes().size;
+	BMessage* selection = fParagraphStyles->SelectionMessage();
+	BMessage* characterSelection = fCharacterStyles->SelectionMessage();
+	if (signature != fStyleSignature) {
+		fStyleSignature = signature;
+		// No messages while the lists are filled and marked.
+		fParagraphStyles->SetSelectionMessage(NULL);
+		fCharacterStyles->SetSelectionMessage(NULL);
+		fill_styles(fParagraphStyles, document, B_PARAGRAPH_STYLE_KIND);
+		fill_styles(fCharacterStyles, document, B_CHARACTER_STYLE_KIND);
+		selection = new BMessage(kMsgParagraphStyle);
+		characterSelection = new BMessage(kMsgCharacterStyle);
+	} else {
+		selection = new BMessage(*selection);
+		characterSelection = new BMessage(*characterSelection);
+		fParagraphStyles->SetSelectionMessage(NULL);
+		fCharacterStyles->SetSelectionMessage(NULL);
+	}
+	select_style(fParagraphStyles, paragraph.style);
+	select_style(fCharacterStyles, character.style);
+	fParagraphStyles->SetSelectionMessage(selection);
+	fCharacterStyles->SetSelectionMessage(characterSelection);
+
+	// The List menu: None, Bullets, or the numbers of the level.
+	int32 index = 0;
+	list_format levels[B_LIST_LEVELS];
+	if (paragraph.list != 0
+		&& document.GetList(paragraph.list, levels) == B_OK) {
+		const list_format& level = levels[paragraph.list_level];
+		if (level.kind == B_BULLET_LIST)
+			index = 1;
+		else if (level.number_style == B_NUMBER_LOWER_ALPHA
+			|| level.number_style == B_NUMBER_UPPER_ALPHA)
+			index = 3;
+		else if (level.number_style == B_NUMBER_LOWER_ROMAN
+			|| level.number_style == B_NUMBER_UPPER_ROMAN)
+			index = 4;
+		else
+			index = 2;
+	}
+	BMenuItem* item = fList->Menu()->ItemAt(index);
+	if (item != NULL)
+		item->SetMarked(true);
+}
+
+
+int32
+SidePanel::SelectedStyle() const
+{
+	StyleItem* item = static_cast<StyleItem*>(fParagraphStyles->ItemAt(
+		fParagraphStyles->CurrentSelection()));
+	return item != NULL ? item->ID() : 0;
 }
 
 
@@ -563,6 +851,21 @@ SidePanel::Update(const BDocumentKit::character_attributes& character,
 	_SetLength(fBottomMargin, page.bottom_margin);
 	_SetLength(fLeftMargin, page.left_margin);
 	_SetLength(fRightMargin, page.right_margin);
+	fHeader->SetValue((page.flags & BDocumentKit::B_PAGE_HEADER) != 0);
+	fFooter->SetValue((page.flags & BDocumentKit::B_PAGE_FOOTER) != 0);
+	BString start;
+	start << (page.first_page_number > 0 ? page.first_page_number : 1);
+	if (start != fStartAt->Text() && !fStartAt->TextView()->IsFocus())
+		fStartAt->SetText(start);
+}
+
+
+void
+SidePanel::SetPageNumbers(int32 kind)
+{
+	BMenuItem* item = fNumbers->Menu()->ItemAt(kind);
+	if (item != NULL && !item->IsMarked())
+		item->SetMarked(true);
 }
 
 
@@ -611,6 +914,9 @@ SidePanel::_SendPage()
 	message.AddFloat("bottom_margin", fPage.bottom_margin);
 	message.AddFloat("left_margin", fPage.left_margin);
 	message.AddFloat("right_margin", fPage.right_margin);
+	message.AddBool("header", fHeader->Value() != 0);
+	message.AddBool("footer", fFooter->Value() != 0);
+	message.AddInt32("first number", fPage.first_page_number);
 	Window()->PostMessage(&message);
 }
 
@@ -622,6 +928,22 @@ SidePanel::MessageReceived(BMessage* message)
 		case kMsgTab:
 			fCards->SetVisibleItem(fTabs->Value());
 			break;
+
+		case kMsgParagraphStyle:
+		case kMsgCharacterStyle:
+		{
+			bool paragraph = message->what == kMsgParagraphStyle;
+			BListView* list = paragraph ? fParagraphStyles : fCharacterStyles;
+			StyleItem* item = static_cast<StyleItem*>(list->ItemAt(
+				list->CurrentSelection()));
+			if (item == NULL)
+				break;
+			BMessage forward(paragraph ? MSG_PARAGRAPH_STYLE
+				: MSG_CHARACTER_STYLE);
+			forward.AddInt32("style", item->ID());
+			Window()->PostMessage(&forward);
+			break;
+		}
 
 		case kMsgFont:
 		{
@@ -689,6 +1011,18 @@ SidePanel::MessageReceived(BMessage* message)
 				: kPapers[index].width;
 			fPage.height = landscape ? kPapers[index].width
 				: kPapers[index].height;
+			_SendPage();
+			break;
+		}
+		case kMsgHeaderFooter:
+			_SendPage();
+			break;
+		case kMsgStartAt:
+		{
+			int32 start = atoi(fStartAt->Text());
+			if (start < 1 || start > 100000)
+				break;
+			fPage.first_page_number = start == 1 ? 0 : start;
 			_SendPage();
 			break;
 		}

@@ -74,9 +74,9 @@ main(int argc, char** argv)
 				result = 1;
 				continue;
 			}
-			BDocumentKit::document_range range;
-			range.start = document.Start();
-			range.end = document.End();
+			BDocumentKit::document_extent range;
+			range.start = document.StartLocation();
+			range.end = document.EndLocation();
 			BString text;
 			document.GetText(range, &text);
 			text.ReplaceAll("\xe2\x80\xa8", "\n");

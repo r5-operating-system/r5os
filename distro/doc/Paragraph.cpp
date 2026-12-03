@@ -55,6 +55,12 @@ apply_character(character_attributes& to, const character_attributes& from,
 		to.highlight = from.highlight;
 	if ((mask & B_CHARACTER_LANGUAGE) != 0)
 		strlcpy(to.language, from.language, sizeof(to.language));
+	if ((mask & B_CHARACTER_STYLE) != 0)
+		to.style = from.style;
+	if ((mask & B_CHARACTER_DIRECT) != 0)
+		to.direct = from.direct;
+	if ((mask & B_CHARACTER_FIELD) != 0)
+		to.field = from.field;
 	// Only bold, italic, underline and strikeout are kept in face.
 	to.face &= B_BOLD_FACE | B_ITALIC_FACE | B_UNDERSCORE_FACE
 		| B_STRIKEOUT_FACE;
@@ -126,6 +132,18 @@ BParagraph::Archive(BMessage* archive) const
 		status = archive->AddFloat("right indent", a.right_indent);
 	if (status == B_OK)
 		status = archive->AddFloat("first indent", a.first_line_indent);
+	// Version 2 fields, only when set, so a plain paragraph stays as small.
+	if (status == B_OK && a.style != 0)
+		status = archive->AddInt32("style", a.style);
+	if (status == B_OK && a.direct != 0)
+		status = archive->AddInt32("direct", (int32)a.direct);
+	if (status == B_OK && a.list != 0) {
+		status = archive->AddInt32("list", a.list);
+		if (status == B_OK)
+			status = archive->AddInt32("list level", a.list_level);
+	}
+	if (status == B_OK && a.flags != 0)
+		status = archive->AddInt32("flags", (int32)a.flags);
 	for (size_t i = 0; status == B_OK && i < fData->tabs.size(); i++) {
 		status = archive->AddFloat("tab", fData->tabs[i].position);
 		if (status == B_OK)
@@ -148,6 +166,12 @@ BParagraph::Archive(BMessage* archive) const
 			status = item.AddColor("highlight", c.highlight);
 		if (status == B_OK)
 			status = item.AddString("language", c.language);
+		if (status == B_OK && c.style != 0)
+			status = item.AddInt32("style", c.style);
+		if (status == B_OK && c.direct != 0)
+			status = item.AddInt32("direct", (int32)c.direct);
+		if (status == B_OK && c.field != B_FIELD_NONE)
+			status = item.AddInt32("field", c.field);
 		if (status == B_OK)
 			status = archive->AddMessage("run", &item);
 	}
@@ -177,6 +201,13 @@ BParagraph::SetTo(const BMessage* archive)
 	a.right_indent = archive->GetFloat("right indent", a.right_indent);
 	a.first_line_indent = archive->GetFloat("first indent",
 		a.first_line_indent);
+	a.style = archive->GetInt32("style", 0);
+	a.direct = (uint32)archive->GetInt32("direct", 0);
+	a.list = archive->GetInt32("list", 0);
+	a.list_level = std::max((int32)0, std::min(
+		archive->GetInt32("list level", 0), (int32)B_LIST_LEVELS - 1));
+	a.flags = (uint32)archive->GetInt32("flags", 0)
+		& (B_PAGE_BREAK_BEFORE | B_KEEP_WITH_NEXT);
 
 	fData->tabs.clear();
 	float position;
@@ -207,7 +238,15 @@ BParagraph::SetTo(const BMessage* archive)
 		c.highlight = item.GetColor("highlight", make_color(255, 255, 255, 0));
 		if (item.FindString("language", &value) == B_OK)
 			strlcpy(c.language, value, sizeof(c.language));
-		fData->runs.push_back(BTextRun(item.GetString("text", ""), c));
+		c.style = item.GetInt32("style", 0);
+		c.direct = (uint32)item.GetInt32("direct", 0);
+		c.field = item.GetInt32("field", B_FIELD_NONE);
+		const char* runText = item.GetString("text", "");
+		// A field is one U+FFFC in a run of its own; anything else is text.
+		if ((c.field != B_FIELD_PAGE_NUMBER && c.field != B_FIELD_PAGE_COUNT)
+			|| strcmp(runText, "\xef\xbf\xbc") != 0)
+			c.field = B_FIELD_NONE;
+		fData->runs.push_back(BTextRun(runText, c));
 	}
 	if (fData->runs.empty())
 		fData->runs.push_back(BTextRun("", base));
@@ -242,6 +281,17 @@ BParagraph::SetAttributes(const paragraph_attributes& from, uint32 mask)
 		to.right_indent = from.right_indent;
 	if ((mask & B_PARAGRAPH_FIRST_INDENT) != 0)
 		to.first_line_indent = from.first_line_indent;
+	if ((mask & B_PARAGRAPH_STYLE) != 0)
+		to.style = from.style;
+	if ((mask & B_PARAGRAPH_LIST) != 0) {
+		to.list = from.list;
+		to.list_level = std::max((int32)0,
+			std::min(from.list_level, (int32)B_LIST_LEVELS - 1));
+	}
+	if ((mask & B_PARAGRAPH_FLAGS) != 0)
+		to.flags = from.flags;
+	if ((mask & B_PARAGRAPH_DIRECT) != 0)
+		to.direct = from.direct;
 }
 
 
@@ -371,7 +421,9 @@ BParagraph::_Join()
 	for (int32 i = CountRuns() - 1; i > 0; i--) {
 		BTextRun& before = fData->runs[i - 1];
 		const BTextRun& run = fData->runs[i];
-		if (before.Attributes() == run.Attributes()) {
+		// A field stays one character long.
+		if (before.Attributes() == run.Attributes()
+			&& run.Attributes().field == B_FIELD_NONE) {
 			before.fText << run.Text();
 			fData->runs.erase(fData->runs.begin() + i);
 		}
@@ -389,15 +441,20 @@ BParagraph::InsertText(int32 offset, const char* text, int32 length,
 		length = strlen(text);
 	offset = std::max((int32)0, std::min(offset, Length()));
 	fData->textValid = false;
+	// A field is one U+FFFC; text typed next to it is plain text.
+	character_attributes look = attributes;
+	if (look.field != B_FIELD_NONE
+		&& (length != 3 || memcmp(text, "\xEF\xBF\xBC", 3) != 0))
+		look.field = B_FIELD_NONE;
 	// An empty paragraph takes the look of the typed text.
 	if (Length() == 0) {
 		fData->runs.clear();
-		fData->runs.push_back(BTextRun("", attributes));
+		fData->runs.push_back(BTextRun("", look));
 		fData->runs[0].fText.SetTo(text, length);
 		return;
 	}
 	int32 index = _SplitRunAt(offset);
-	BTextRun run("", attributes);
+	BTextRun run("", look);
 	run.fText.SetTo(text, length);
 	fData->runs.insert(fData->runs.begin() + index, run);
 	_Join();

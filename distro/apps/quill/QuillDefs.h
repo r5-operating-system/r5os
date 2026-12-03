@@ -65,6 +65,23 @@ enum {
 	MSG_INDENT_LESS			= 'qinl',
 	MSG_TAB_STOPS			= 'qtab',	// float "tab" (repeated)
 	MSG_PAGE				= 'qpag',	// page fields
+	MSG_PAGE_NUMBERS		= 'qpnm',	// "kind": 0 none, 1 "1",
+										// 2 "Page 1", 3 "Page 1 of 3"
+	MSG_PARAGRAPH_STYLE		= 'qpst',	// int32 "style"
+	MSG_CHARACTER_STYLE		= 'qcst',	// int32 "style", 0 for none
+	MSG_NEW_STYLE			= 'qnst',
+	MSG_MATCH_STYLE			= 'qmst',	// int32 "style"
+	MSG_BULLETS				= 'qbul',
+	MSG_NUMBERS				= 'qnum',
+	MSG_LIST_FORMAT			= 'qlfm',	// int32 "kind" (-1 none), "number"
+	MSG_LIST_LEVEL			= 'qlvl',	// int32 "delta"
+	MSG_FIND				= 'qfnd',
+	MSG_FIND_NEXT			= 'qfnx',
+	MSG_FIND_PREVIOUS		= 'qfpv',
+	MSG_FIND_CHANGED		= 'qfch',
+	MSG_REPLACE				= 'qrep',
+	MSG_REPLACE_ALL			= 'qrpa',
+	MSG_FIND_CLOSE			= 'qfcl',
 
 	// Tools, Help
 	MSG_WORD_COUNT			= 'qwrd',

@@ -5,7 +5,8 @@
  * Writes a Document Kit document as OpenDocument text (ODF 1.3, parts 2
  * and 3): the package with "mimetype" first and stored, the manifest,
  * content.xml with an automatic style per distinct paragraph and text
- * look, styles.xml with the default style and the page layout, and
+ * look and a list style per list, styles.xml with the default style, the
+ * document's named styles, the page layout and the header and footer, and
  * meta.xml.
  */
 
@@ -14,12 +15,16 @@
 
 #include <String.h>
 
+#include <document/Block.h>
+#include <document/Flow.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
+#include <document/Style.h>
 #include <document/TextRun.h>
 
 #include <map>
 #include <math.h>
+#include <set>
 #include <stdio.h>
 #include <string.h>
 #include <string>
@@ -110,18 +115,46 @@ save(const pugi::xml_document& xml)
 }
 
 
-static bool
-same_text(const character_attributes& a, const character_attributes& b)
+// LibreOffice's form of a style name: "Heading 1" is "Heading_20_1".
+static std::string
+encode_style_name(const char* name)
 {
-	return a == b;
+	std::string out;
+	for (const unsigned char* c = (const unsigned char*)name; *c != '\0';
+			c++) {
+		bool plain = (*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z')
+			|| *c >= 0x80 || (!out.empty() && *c >= '0' && *c <= '9');
+		if (plain)
+			out += (char)*c;
+		else {
+			char escape[8];
+			snprintf(escape, sizeof(escape), "_%x_", *c);
+			out += escape;
+		}
+	}
+	return out;
 }
 
 
-static bool
-same_paragraph(const paragraph_attributes& a, const paragraph_attributes& b)
-{
-	return a == b;
-}
+struct TextStyle {
+	character_attributes	attributes;
+	uint32					mask;
+};
+
+
+struct ParagraphStyle {
+	paragraph_attributes	attributes;
+	uint32					mask;
+};
+
+
+// The automatic styles of one file: content.xml, or styles.xml for the
+// header and the footer.
+struct AutomaticStyles {
+	std::vector<TextStyle>		text;
+	std::vector<ParagraphStyle>	paragraphs;
+	std::vector<int32>			lists;
+};
 
 
 class Writer {
@@ -132,14 +165,30 @@ public:
 
 private:
 			std::string			_Family(const character_attributes& a) const;
-			int32				_TextStyle(const character_attributes& a);
-			int32				_ParagraphStyle(const paragraph_attributes& a);
+			void				_AddFamily(const std::string& family);
+			std::string			_StyleName(int32 id) const;
+			std::string			_TextStyle(const character_attributes& a,
+									uint32 mask);
+			std::string			_ParagraphStyle(
+									const paragraph_attributes& a,
+									uint32 mask);
 			void				_TextProperties(pugi::xml_node style,
 									const character_attributes& a,
-									bool all);
+									uint32 mask);
+			void				_ParagraphProperties(pugi::xml_node style,
+									const paragraph_attributes& a,
+									uint32 mask);
 			void				_FontFaces(pugi::xml_node faces);
 			void				_Runs(pugi::xml_node paragraph,
-									const BParagraph* source);
+									const BParagraph* source, bool styled);
+			void				_Paragraph(pugi::xml_node parent,
+									const BParagraph* paragraph);
+			void				_Flow(pugi::xml_node parent,
+									const BFlow* flow);
+			void				_ListStyle(pugi::xml_node automatic,
+									int32 id);
+			void				_AutomaticStyles(pugi::xml_node automatic);
+			void				_NamedStyles(pugi::xml_node styles);
 
 			std::string			_Content();
 			std::string			_Styles();
@@ -147,8 +196,11 @@ private:
 			std::string			_Manifest();
 
 			const BDocument&	fDocument;
-			std::vector<character_attributes> fTextStyles;
-			std::vector<paragraph_attributes> fParagraphStyles;
+			AutomaticStyles		fAutomatic;
+			std::string			fPrefix;
+				// "" in content.xml, "M" in styles.xml
+			std::map<int32, std::string> fStyleNames;
+			std::set<int32>		fWrittenLists;
 			std::vector<std::string> fFamilies;
 };
 
@@ -158,6 +210,23 @@ Writer::Writer(const BDocument& document)
 	fDocument(document)
 {
 	fFamilies.push_back(_Family(document.DefaultAttributes()));
+
+	// One unique encoded name per style; "Standard" stays the base style.
+	std::set<std::string> used;
+	used.insert("Standard");
+	for (int32 i = 0; i < document.CountStyles(); i++) {
+		const BStyle* style = document.StyleAt(i);
+		std::string name = encode_style_name(style->Name());
+		if (name.empty())
+			name = "Style";
+		if (used.count(name) != 0) {
+			char suffix[16];
+			snprintf(suffix, sizeof(suffix), "_%" B_PRId32, style->ID());
+			name += suffix;
+		}
+		used.insert(name);
+		fStyleNames[style->ID()] = name;
+	}
 }
 
 
@@ -169,70 +238,119 @@ Writer::_Family(const character_attributes& a) const
 }
 
 
-int32
-Writer::_TextStyle(const character_attributes& a)
+void
+Writer::_AddFamily(const std::string& family)
 {
-	for (size_t i = 0; i < fTextStyles.size(); i++) {
-		if (same_text(fTextStyles[i], a))
-			return i + 1;
+	for (size_t i = 0; i < fFamilies.size(); i++) {
+		if (fFamilies[i] == family)
+			return;
 	}
-	fTextStyles.push_back(a);
-	std::string family = _Family(a);
-	bool known = false;
-	for (size_t i = 0; i < fFamilies.size() && !known; i++)
-		known = fFamilies[i] == family;
-	if (!known)
-		fFamilies.push_back(family);
-	return fTextStyles.size();
+	fFamilies.push_back(family);
 }
 
 
-int32
-Writer::_ParagraphStyle(const paragraph_attributes& a)
+std::string
+Writer::_StyleName(int32 id) const
 {
-	for (size_t i = 0; i < fParagraphStyles.size(); i++) {
-		if (same_paragraph(fParagraphStyles[i], a))
-			return i + 1;
+	std::map<int32, std::string>::const_iterator found
+		= fStyleNames.find(id);
+	return found != fStyleNames.end() ? found->second : std::string();
+}
+
+
+std::string
+Writer::_TextStyle(const character_attributes& a, uint32 mask)
+{
+	size_t index = 0;
+	for (; index < fAutomatic.text.size(); index++) {
+		if (fAutomatic.text[index].mask == mask
+			&& fAutomatic.text[index].attributes == a)
+			break;
 	}
-	fParagraphStyles.push_back(a);
-	return fParagraphStyles.size();
+	if (index == fAutomatic.text.size()) {
+		TextStyle style = { a, mask };
+		fAutomatic.text.push_back(style);
+		if ((mask & B_CHARACTER_FAMILY) != 0)
+			_AddFamily(_Family(a));
+	}
+	char name[16];
+	snprintf(name, sizeof(name), "T%d", (int)index + 1);
+	return fPrefix + name;
+}
+
+
+std::string
+Writer::_ParagraphStyle(const paragraph_attributes& a, uint32 mask)
+{
+	size_t index = 0;
+	for (; index < fAutomatic.paragraphs.size(); index++) {
+		if (fAutomatic.paragraphs[index].mask == mask
+			&& fAutomatic.paragraphs[index].attributes == a)
+			break;
+	}
+	if (index == fAutomatic.paragraphs.size()) {
+		ParagraphStyle style = { a, mask };
+		fAutomatic.paragraphs.push_back(style);
+	}
+	char name[16];
+	snprintf(name, sizeof(name), "P%d", (int)index + 1);
+	return fPrefix + name;
 }
 
 
 void
 Writer::_TextProperties(pugi::xml_node style, const character_attributes& a,
-	bool all)
+	uint32 mask)
 {
 	pugi::xml_node properties = style.append_child("style:text-properties");
-	std::string family = _Family(a);
-	properties.append_attribute("style:font-name") = family.c_str();
-	float size = a.size > 0 ? a.size : fDocument.DefaultAttributes().size;
-	properties.append_attribute("fo:font-size") = points(size).c_str();
-	properties.append_attribute("fo:font-weight")
-		= (a.face & B_BOLD_FACE) != 0 ? "bold" : "normal";
-	properties.append_attribute("fo:font-style")
-		= (a.face & B_ITALIC_FACE) != 0 ? "italic" : "normal";
-	if ((a.face & B_UNDERSCORE_FACE) != 0) {
-		properties.append_attribute("style:text-underline-style") = "solid";
-		properties.append_attribute("style:text-underline-width") = "auto";
-		properties.append_attribute("style:text-underline-color")
-			= "font-color";
-	} else
-		properties.append_attribute("style:text-underline-style") = "none";
-	if ((a.face & B_STRIKEOUT_FACE) != 0) {
-		properties.append_attribute("style:text-line-through-style")
-			= "solid";
-		properties.append_attribute("style:text-line-through-type")
-			= "single";
-	} else
-		properties.append_attribute("style:text-line-through-style") = "none";
-	properties.append_attribute("fo:color") = color(a.color).c_str();
-	if (a.highlight.alpha != 0) {
+	if ((mask & B_CHARACTER_FAMILY) != 0) {
+		std::string family = _Family(a);
+		properties.append_attribute("style:font-name") = family.c_str();
+	}
+	if ((mask & B_CHARACTER_SIZE) != 0) {
+		float size = a.size > 0 ? a.size : fDocument.DefaultAttributes().size;
+		properties.append_attribute("fo:font-size") = points(size).c_str();
+	}
+	if ((mask & B_CHARACTER_BOLD) != 0) {
+		properties.append_attribute("fo:font-weight")
+			= (a.face & B_BOLD_FACE) != 0 ? "bold" : "normal";
+	}
+	if ((mask & B_CHARACTER_ITALIC) != 0) {
+		properties.append_attribute("fo:font-style")
+			= (a.face & B_ITALIC_FACE) != 0 ? "italic" : "normal";
+	}
+	if ((mask & B_CHARACTER_UNDERLINE) != 0) {
+		if ((a.face & B_UNDERSCORE_FACE) != 0) {
+			properties.append_attribute("style:text-underline-style")
+				= "solid";
+			properties.append_attribute("style:text-underline-width")
+				= "auto";
+			properties.append_attribute("style:text-underline-color")
+				= "font-color";
+		} else {
+			properties.append_attribute("style:text-underline-style")
+				= "none";
+		}
+	}
+	if ((mask & B_CHARACTER_STRIKEOUT) != 0) {
+		if ((a.face & B_STRIKEOUT_FACE) != 0) {
+			properties.append_attribute("style:text-line-through-style")
+				= "solid";
+			properties.append_attribute("style:text-line-through-type")
+				= "single";
+		} else {
+			properties.append_attribute("style:text-line-through-style")
+				= "none";
+		}
+	}
+	if ((mask & B_CHARACTER_COLOR) != 0)
+		properties.append_attribute("fo:color") = color(a.color).c_str();
+	if ((mask & B_CHARACTER_HIGHLIGHT) != 0) {
 		properties.append_attribute("fo:background-color")
-			= color(a.highlight).c_str();
-	} else if (!all)
-		properties.append_attribute("fo:background-color") = "transparent";
-	if (a.language[0] != '\0') {
+			= a.highlight.alpha != 0 ? color(a.highlight).c_str()
+				: "transparent";
+	}
+	if ((mask & B_CHARACTER_LANGUAGE) != 0 && a.language[0] != '\0') {
 		std::string language(a.language);
 		std::string country;
 		size_t dash = language.find('-');
@@ -243,6 +361,52 @@ Writer::_TextProperties(pugi::xml_node style, const character_attributes& a,
 		properties.append_attribute("fo:language") = language.c_str();
 		if (!country.empty())
 			properties.append_attribute("fo:country") = country.c_str();
+	}
+}
+
+
+void
+Writer::_ParagraphProperties(pugi::xml_node style,
+	const paragraph_attributes& a, uint32 mask)
+{
+	static const char* kAlign[] = { "start", "center", "end", "justify" };
+	pugi::xml_node properties
+		= style.append_child("style:paragraph-properties");
+	if ((mask & B_PARAGRAPH_ALIGNMENT) != 0) {
+		int32 align = a.alignment >= 0 && a.alignment <= 3 ? a.alignment : 0;
+		properties.append_attribute("fo:text-align") = kAlign[align];
+	}
+	if ((mask & B_PARAGRAPH_LEFT_INDENT) != 0) {
+		properties.append_attribute("fo:margin-left")
+			= points(a.left_indent).c_str();
+	}
+	if ((mask & B_PARAGRAPH_RIGHT_INDENT) != 0) {
+		properties.append_attribute("fo:margin-right")
+			= points(a.right_indent).c_str();
+	}
+	if ((mask & B_PARAGRAPH_FIRST_INDENT) != 0) {
+		properties.append_attribute("fo:text-indent")
+			= points(a.first_line_indent).c_str();
+	}
+	if ((mask & B_PARAGRAPH_SPACE_BEFORE) != 0) {
+		properties.append_attribute("fo:margin-top")
+			= points(a.space_before).c_str();
+	}
+	if ((mask & B_PARAGRAPH_SPACE_AFTER) != 0) {
+		properties.append_attribute("fo:margin-bottom")
+			= points(a.space_after).c_str();
+	}
+	if ((mask & B_PARAGRAPH_LINE_SPACING) != 0) {
+		char percent[16];
+		snprintf(percent, sizeof(percent), "%d%%",
+			(int)lroundf(a.line_spacing * 100));
+		properties.append_attribute("fo:line-height") = percent;
+	}
+	if ((mask & B_PARAGRAPH_FLAGS) != 0) {
+		if ((a.flags & B_PAGE_BREAK_BEFORE) != 0)
+			properties.append_attribute("fo:break-before") = "page";
+		if ((a.flags & B_KEEP_WITH_NEXT) != 0)
+			properties.append_attribute("fo:keep-with-next") = "always";
 	}
 }
 
@@ -260,7 +424,8 @@ Writer::_FontFaces(pugi::xml_node faces)
 
 
 void
-Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source)
+Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source,
+	bool styled)
 {
 	bool lastWasSpace = true;
 		// a space at the start of a paragraph needs <text:s/>
@@ -268,11 +433,28 @@ Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source)
 		const BTextRun* run = source->RunAt(r);
 		if (run->Length() == 0)
 			continue;
+		const character_attributes& attributes = run->Attributes();
+		// In a styled paragraph a span holds only what was set by hand;
+		// its style, if any, is the parent.
+		bool characterStyle = !_StyleName(attributes.style).empty();
+		uint32 mask = styled || characterStyle
+			? attributes.direct & B_CHARACTER_ALL : B_CHARACTER_ALL;
 		pugi::xml_node span = paragraph.append_child("text:span");
-		char name[16];
-		snprintf(name, sizeof(name), "T%" B_PRId32,
-			_TextStyle(run->Attributes()));
-		span.append_attribute("text:style-name") = name;
+		span.append_attribute("text:style-name")
+			= _TextStyle(attributes, mask).c_str();
+
+		if (attributes.field == B_FIELD_PAGE_NUMBER) {
+			pugi::xml_node field = span.append_child("text:page-number");
+			field.append_attribute("text:select-page") = "current";
+			field.text().set("1");
+			lastWasSpace = false;
+			continue;
+		}
+		if (attributes.field == B_FIELD_PAGE_COUNT) {
+			span.append_child("text:page-count").text().set("1");
+			lastWasSpace = false;
+			continue;
+		}
 
 		std::string text;
 		int32 spaces = 0;
@@ -328,6 +510,218 @@ Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source)
 }
 
 
+void
+Writer::_Paragraph(pugi::xml_node parent, const BParagraph* paragraph)
+{
+	const paragraph_attributes& a = paragraph->Attributes();
+	std::string styleName = _StyleName(a.style);
+	bool styled = !styleName.empty();
+	// A styled paragraph holds only what was set by hand. In a list the
+	// list sets the indents.
+	uint32 mask = styled ? a.direct & (B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS)
+		: B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS;
+	if (a.list != 0)
+		mask &= ~(B_PARAGRAPH_LEFT_INDENT | B_PARAGRAPH_FIRST_INDENT);
+
+	pugi::xml_node p = parent.append_child("text:p");
+	p.append_attribute("text:style-name")
+		= _ParagraphStyle(a, mask).c_str();
+	if (paragraph->Length() == 0) {
+		// The look of an empty paragraph is its run's; carry it in an
+		// empty span so it comes back.
+		const character_attributes& run = paragraph->RunAt(0)->Attributes();
+		uint32 runMask = styled || !_StyleName(run.style).empty()
+			? run.direct & B_CHARACTER_ALL : B_CHARACTER_ALL;
+		p.append_child("text:span").append_attribute("text:style-name")
+			= _TextStyle(run, runMask).c_str();
+	} else
+		_Runs(p, paragraph, styled);
+}
+
+
+void
+Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
+{
+	if (flow == NULL)
+		return;
+
+	// The open lists: open[k] is the list at level k and its last item.
+	struct Open {
+		pugi::xml_node	list;
+		pugi::xml_node	item;
+	};
+	std::vector<Open> open;
+	int32 openList = 0;
+
+	for (int32 b = 0; b < flow->CountBlocks(); b++) {
+		BBlock* block = flow->BlockAt(b);
+		if (block->Kind() != B_PARAGRAPH_BLOCK)
+			continue;
+		const BParagraph* paragraph = static_cast<const BParagraph*>(block);
+		const paragraph_attributes& a = paragraph->Attributes();
+		if (a.list == 0 || a.list != openList) {
+			open.clear();
+			openList = 0;
+		}
+		if (a.list == 0) {
+			_Paragraph(parent, paragraph);
+			continue;
+		}
+
+		int32 level = a.list_level;
+		if (level < 0)
+			level = 0;
+		if (level >= B_LIST_LEVELS)
+			level = B_LIST_LEVELS - 1;
+		if ((int32)open.size() > level + 1)
+			open.resize(level + 1);
+		while ((int32)open.size() < level + 1) {
+			Open next;
+			if (open.empty()) {
+				next.list = parent.append_child("text:list");
+				char name[16];
+				snprintf(name, sizeof(name), "L%" B_PRId32, a.list);
+				next.list.append_attribute("text:style-name")
+					= (fPrefix + name).c_str();
+				// The same list after other paragraphs goes on counting.
+				if (fWrittenLists.count(a.list) != 0) {
+					next.list.append_attribute("text:continue-numbering")
+						= "true";
+				}
+				fWrittenLists.insert(a.list);
+				bool known = false;
+				for (size_t i = 0; i < fAutomatic.lists.size(); i++)
+					known = known || fAutomatic.lists[i] == a.list;
+				if (!known)
+					fAutomatic.lists.push_back(a.list);
+				openList = a.list;
+			} else {
+				// A deeper level without an item above it gets an item
+				// with no paragraph.
+				Open& above = open.back();
+				if (!above.item)
+					above.item = above.list.append_child("text:list-item");
+				next.list = above.item.append_child("text:list");
+			}
+			open.push_back(next);
+		}
+		Open& current = open.back();
+		current.item = current.list.append_child("text:list-item");
+		_Paragraph(current.item, paragraph);
+	}
+}
+
+
+void
+Writer::_ListStyle(pugi::xml_node automatic, int32 id)
+{
+	static const char* kFormats[] = { "1", "a", "A", "i", "I" };
+	list_format levels[B_LIST_LEVELS];
+	if (fDocument.GetList(id, levels) != B_OK)
+		return;
+	pugi::xml_node style = automatic.append_child("text:list-style");
+	char name[16];
+	snprintf(name, sizeof(name), "L%" B_PRId32, id);
+	style.append_attribute("style:name") = (fPrefix + name).c_str();
+	for (int32 i = 0; i < B_LIST_LEVELS; i++) {
+		const list_format& level = levels[i];
+		pugi::xml_node node;
+		if (level.kind == B_NUMBERED_LIST) {
+			node = style.append_child("text:list-level-style-number");
+			node.append_attribute("text:level") = (int)i + 1;
+			int32 format = level.number_style >= 0 && level.number_style <= 4
+				? level.number_style : 0;
+			node.append_attribute("style:num-format") = kFormats[format];
+			node.append_attribute("style:num-suffix") = level.text;
+			if (level.start != 1)
+				node.append_attribute("text:start-value") = (int)level.start;
+		} else {
+			node = style.append_child("text:list-level-style-bullet");
+			node.append_attribute("text:level") = (int)i + 1;
+			node.append_attribute("text:bullet-char") = level.text;
+		}
+		pugi::xml_node properties
+			= node.append_child("style:list-level-properties");
+		properties.append_attribute("text:list-level-position-and-space-mode")
+			= "label-alignment";
+		pugi::xml_node alignment
+			= properties.append_child("style:list-level-label-alignment");
+		alignment.append_attribute("text:label-followed-by") = "listtab";
+		alignment.append_attribute("text:list-tab-stop-position")
+			= points(level.indent).c_str();
+		alignment.append_attribute("fo:text-indent")
+			= points(-level.hanging).c_str();
+		alignment.append_attribute("fo:margin-left")
+			= points(level.indent).c_str();
+	}
+}
+
+
+void
+Writer::_AutomaticStyles(pugi::xml_node automatic)
+{
+	for (size_t i = 0; i < fAutomatic.paragraphs.size(); i++) {
+		const ParagraphStyle& paragraph = fAutomatic.paragraphs[i];
+		pugi::xml_node style = automatic.append_child("style:style");
+		char name[16];
+		snprintf(name, sizeof(name), "P%d", (int)i + 1);
+		style.append_attribute("style:name") = (fPrefix + name).c_str();
+		style.append_attribute("style:family") = "paragraph";
+		std::string parent = _StyleName(paragraph.attributes.style);
+		style.append_attribute("style:parent-style-name")
+			= parent.empty() ? "Standard" : parent.c_str();
+		_ParagraphProperties(style, paragraph.attributes, paragraph.mask);
+	}
+	for (size_t i = 0; i < fAutomatic.text.size(); i++) {
+		const TextStyle& text = fAutomatic.text[i];
+		pugi::xml_node style = automatic.append_child("style:style");
+		char name[16];
+		snprintf(name, sizeof(name), "T%d", (int)i + 1);
+		style.append_attribute("style:name") = (fPrefix + name).c_str();
+		style.append_attribute("style:family") = "text";
+		std::string parent = _StyleName(text.attributes.style);
+		if (!parent.empty())
+			style.append_attribute("style:parent-style-name") = parent.c_str();
+		_TextProperties(style, text.attributes, text.mask);
+	}
+	for (size_t i = 0; i < fAutomatic.lists.size(); i++)
+		_ListStyle(automatic, fAutomatic.lists[i]);
+}
+
+
+void
+Writer::_NamedStyles(pugi::xml_node styles)
+{
+	for (int32 i = 0; i < fDocument.CountStyles(); i++) {
+		const BStyle* source = fDocument.StyleAt(i);
+		bool paragraph = source->Kind() == B_PARAGRAPH_STYLE_KIND;
+		pugi::xml_node style = styles.append_child("style:style");
+		style.append_attribute("style:name")
+			= _StyleName(source->ID()).c_str();
+		style.append_attribute("style:display-name") = source->Name();
+		style.append_attribute("style:family")
+			= paragraph ? "paragraph" : "text";
+		std::string parent = _StyleName(source->BasedOn());
+		if (!parent.empty())
+			style.append_attribute("style:parent-style-name") = parent.c_str();
+		else if (paragraph)
+			style.append_attribute("style:parent-style-name") = "Standard";
+		std::string next = _StyleName(source->Next());
+		if (paragraph && !next.empty())
+			style.append_attribute("style:next-style-name") = next.c_str();
+		if (paragraph) {
+			style.append_attribute("style:class") = "text";
+			_ParagraphProperties(style, source->ParagraphAttributes(),
+				source->ParagraphMask());
+		}
+		if ((source->CharacterMask() & B_CHARACTER_FAMILY) != 0)
+			_AddFamily(_Family(source->CharacterAttributes()));
+		_TextProperties(style, source->CharacterAttributes(),
+			source->CharacterMask());
+	}
+}
+
+
 std::string
 Writer::_Content()
 {
@@ -341,66 +735,11 @@ Writer::_Content()
 	pugi::xml_node automatic = root.append_child("office:automatic-styles");
 	pugi::xml_node body = root.append_child("office:body")
 		.append_child("office:text");
-	for (int32 s = 0; s < fDocument.CountSections(); s++) {
-		BSection* section = fDocument.SectionAt(s);
-		for (int32 b = 0; b < section->CountBlocks(); b++) {
-			BParagraph* paragraph = fDocument.ParagraphAt(s, b);
-			if (paragraph == NULL)
-				continue;
-			pugi::xml_node p = body.append_child("text:p");
-			char name[16];
-			snprintf(name, sizeof(name), "P%" B_PRId32,
-				_ParagraphStyle(paragraph->Attributes()));
-			p.append_attribute("text:style-name") = name;
-			if (paragraph->Length() == 0) {
-				// The look of an empty paragraph is its run's; carry it in
-				// an empty span so it comes back.
-				snprintf(name, sizeof(name), "T%" B_PRId32,
-					_TextStyle(paragraph->RunAt(0)->Attributes()));
-				p.append_child("text:span").append_attribute(
-					"text:style-name") = name;
-			} else
-				_Runs(p, paragraph);
-		}
-	}
+	for (int32 s = 0; s < fDocument.CountSections(); s++)
+		_Flow(body, fDocument.FlowAt(s, B_BODY_FLOW));
 
 	_FontFaces(faces);
-	static const char* kAlign[] = { "start", "center", "end", "justify" };
-	for (size_t i = 0; i < fParagraphStyles.size(); i++) {
-		const paragraph_attributes& a = fParagraphStyles[i];
-		pugi::xml_node style = automatic.append_child("style:style");
-		char name[16];
-		snprintf(name, sizeof(name), "P%d", (int)i + 1);
-		style.append_attribute("style:name") = name;
-		style.append_attribute("style:family") = "paragraph";
-		style.append_attribute("style:parent-style-name") = "Standard";
-		pugi::xml_node properties
-			= style.append_child("style:paragraph-properties");
-		int32 align = a.alignment >= 0 && a.alignment <= 3 ? a.alignment : 0;
-		properties.append_attribute("fo:text-align") = kAlign[align];
-		properties.append_attribute("fo:margin-left")
-			= points(a.left_indent).c_str();
-		properties.append_attribute("fo:margin-right")
-			= points(a.right_indent).c_str();
-		properties.append_attribute("fo:text-indent")
-			= points(a.first_line_indent).c_str();
-		properties.append_attribute("fo:margin-top")
-			= points(a.space_before).c_str();
-		properties.append_attribute("fo:margin-bottom")
-			= points(a.space_after).c_str();
-		char percent[16];
-		snprintf(percent, sizeof(percent), "%d%%",
-			(int)lroundf(a.line_spacing * 100));
-		properties.append_attribute("fo:line-height") = percent;
-	}
-	for (size_t i = 0; i < fTextStyles.size(); i++) {
-		pugi::xml_node style = automatic.append_child("style:style");
-		char name[16];
-		snprintf(name, sizeof(name), "T%d", (int)i + 1);
-		style.append_attribute("style:name") = name;
-		style.append_attribute("style:family") = "text";
-		_TextProperties(style, fTextStyles[i], false);
-	}
+	_AutomaticStyles(automatic);
 	return save(xml);
 }
 
@@ -411,16 +750,24 @@ Writer::_Styles()
 	pugi::xml_document xml;
 	pugi::xml_node root = xml.append_child("office:document-styles");
 	add_namespaces(root);
-	_FontFaces(root.append_child("office:font-face-decls"));
+	pugi::xml_node faces = root.append_child("office:font-face-decls");
 
 	pugi::xml_node styles = root.append_child("office:styles");
 	pugi::xml_node defaults = styles.append_child("style:default-style");
 	defaults.append_attribute("style:family") = "paragraph";
-	_TextProperties(defaults, fDocument.DefaultAttributes(), true);
+	const character_attributes& text = fDocument.DefaultAttributes();
+	// The Document Kit's default paragraph (1.15 lines, 8 pt after) is the
+	// base of every style, so it is the default style here too.
+	paragraph_attributes paragraphDefaults;
+	default_paragraph_attributes(&paragraphDefaults);
+	_ParagraphProperties(defaults, paragraphDefaults, B_PARAGRAPH_ALL);
+	_TextProperties(defaults, text, text.highlight.alpha != 0
+		? B_CHARACTER_ALL : B_CHARACTER_ALL & ~B_CHARACTER_HIGHLIGHT);
 	pugi::xml_node standard = styles.append_child("style:style");
 	standard.append_attribute("style:name") = "Standard";
 	standard.append_attribute("style:family") = "paragraph";
 	standard.append_attribute("style:class") = "text";
+	_NamedStyles(styles);
 
 	page_setup page;
 	default_page_setup(&page, false);
@@ -449,6 +796,26 @@ Writer::_Styles()
 		.append_child("style:master-page");
 	master.append_attribute("style:name") = "Standard";
 	master.append_attribute("style:page-layout-name") = "pm1";
+
+	// The header and the footer of the first section, with their own
+	// automatic styles in this file.
+	if (fDocument.CountSections() > 0
+		&& (page.flags & (B_PAGE_HEADER | B_PAGE_FOOTER)) != 0) {
+		AutomaticStyles content = fAutomatic;
+		fAutomatic = AutomaticStyles();
+		fPrefix = "M";
+		if ((page.flags & B_PAGE_HEADER) != 0)
+			_Flow(master.append_child("style:header"),
+				fDocument.FlowAt(0, B_HEADER_FLOW));
+		if ((page.flags & B_PAGE_FOOTER) != 0)
+			_Flow(master.append_child("style:footer"),
+				fDocument.FlowAt(0, B_FOOTER_FLOW));
+		_AutomaticStyles(automatic);
+		fPrefix = "";
+		fAutomatic = content;
+	}
+
+	_FontFaces(faces);
 	return save(xml);
 }
 

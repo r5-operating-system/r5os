@@ -47,6 +47,13 @@ public:
 			void				MarkSaved();
 			bool				IsSaved() const;
 
+			// Undo() and Redo() with the selection in any flow (format
+			// version 2).
+			status_t			Undo(BDocument* document,
+									document_extent* selection);
+			status_t			Redo(BDocument* document,
+									document_extent* selection);
+
 private:
 			struct Data;
 

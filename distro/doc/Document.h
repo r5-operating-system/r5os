@@ -19,8 +19,10 @@ struct text_run_array;
 namespace BDocumentKit {
 
 
+class BFlow;
 class BParagraph;
 class BSection;
+class BStyle;
 
 
 // A document of the Document Kit: its facts (title, author, language,
@@ -80,7 +82,8 @@ public:
 			status_t			SetTo(const BMessage* archive);
 
 			// B_STYLED_TEXT_FORMAT: text and Haiku's run array. Page,
-			// paragraph attributes and highlight are not in that format.
+			// paragraph attributes and highlight are not in that format; a
+			// list item starts with its label, and a field is left out.
 			// The caller frees *runs with BTextView::FreeRunArray(); runs may
 			// be NULL for the text alone.
 			status_t			GetStyledText(BString* text,
@@ -98,7 +101,67 @@ public:
 
 			BDocument&			operator=(const BDocument& other);
 
+	// Format version 2.
+
+			// The paragraph at a position in any flow; NULL in a table cell
+			// or another block.
+			BParagraph*			ParagraphAt(
+									const document_location& position) const;
+			BFlow*				FlowAt(int32 section, int32 flow) const;
+
+			// Styles, by ID. AddStyle() gives the style a new ID and
+			// returns it (0 on error); SetStyle() replaces the style with
+			// the same ID. Paragraphs and runs keep their looks resolved;
+			// ApplyStyles() resolves one paragraph again from its styles
+			// and the fields set by hand.
+			int32				CountStyles() const;
+			const BStyle*		StyleAt(int32 index) const;
+			const BStyle*		FindStyle(int32 id) const;
+			const BStyle*		FindStyle(const char* name,
+									style_kind kind) const;
+			int32				AddStyle(const BStyle& style);
+			status_t			SetStyle(const BStyle& style);
+			status_t			RemoveStyle(int32 id);
+			// Title, Heading 1, Heading 2, Body text, Quote, Caption,
+			// Strong and Emphasis, when the document has no styles.
+			void				AddStandardStyles();
+			void				ResolveStyle(int32 paragraphStyle,
+									int32 characterStyle,
+									paragraph_attributes* paragraph,
+									character_attributes* character) const;
+			void				ApplyStyles(BParagraph* paragraph) const;
+
+			// Lists, by ID, each with B_LIST_LEVELS levels.
+			int32				CountLists() const;
+			int32				ListAt(int32 index) const;
+			int32				AddList(const list_format* levels,
+									int32 count);
+			status_t			GetList(int32 id, list_format* levels) const;
+			status_t			SetList(int32 id, const list_format* levels,
+									int32 count);
+			status_t			RemoveList(int32 id);
+			// The label of a paragraph in a list: "•", "3." or "b.";
+			// empty when it is in no list.
+			status_t			GetListLabel(
+									const document_location& paragraph,
+									BString* label) const;
+
+			// Start(), End(), GetText() and CopyRange() for any flow.
+			document_location	StartLocation() const;
+			document_location	EndLocation() const;
+			void				GetText(const document_extent& range,
+									BString* text) const;
+			status_t			CopyRange(const document_extent& range,
+									BDocument* fragment) const;
+
 private:
+	friend class BDocumentEdit;
+
+			status_t			_ArchiveShared(BMessage* archive) const;
+			status_t			_SetShared(const BMessage* archive);
+			void				_ApplyAllStyles();
+			void				_EnsureParagraphs();
+
 			struct Data;
 
 			Data*				fData;

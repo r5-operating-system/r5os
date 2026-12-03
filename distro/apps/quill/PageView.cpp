@@ -88,7 +88,7 @@ PageView::PageView(BDocument* document, BEditHistory* history)
 	fBlinker(NULL),
 	fClickMode(0)
 {
-	fAnchor = fCaret = fDocument->Start();
+	fAnchor = fCaret = fDocument->StartLocation();
 	fClickRange.start = fClickRange.end = fCaret;
 	SetViewColor(B_TRANSPARENT_COLOR);
 	fLayout.Layout(*fDocument);
@@ -186,6 +186,17 @@ PageView::Draw(BRect updateRect)
 		if (!page.frame.InsetByCopy(-4, -4).Intersects(canvas))
 			continue;
 		fLayout.DrawPaper(this, i);
+		// Find: every hit in amber, the current one darker.
+		SetHighColor(253, 230, 138);
+		for (size_t r = 0; r < fHitRects.size(); r++) {
+			if (fHitRects[r].Intersects(page.frame))
+				FillRect(fHitRects[r] & page.frame);
+		}
+		SetHighColor(245, 158, 11);
+		for (size_t r = 0; r < fCurrentHitRects.size(); r++) {
+			if (fCurrentHitRects[r].Intersects(page.frame))
+				FillRect(fCurrentHitRects[r] & page.frame);
+		}
 		SetHighColor(selection);
 		for (size_t r = 0; r < fSelectionRects.size(); r++) {
 			if (fSelectionRects[r].Intersects(page.frame))
@@ -295,10 +306,10 @@ PageView::SetZoom(int32 percent)
 // #pragma mark - selection
 
 
-document_range
+document_extent
 PageView::Selection() const
 {
-	document_range range;
+	document_extent range;
 	if (compare_positions(fAnchor, fCaret) <= 0) {
 		range.start = fAnchor;
 		range.end = fCaret;
@@ -318,7 +329,7 @@ PageView::HasSelection() const
 
 
 void
-PageView::Select(const document_range& range)
+PageView::Select(const document_extent& range)
 {
 	_InvalidateSelection();
 	_InvalidateCaret();
@@ -334,17 +345,22 @@ PageView::Select(const document_range& range)
 void
 PageView::SelectAll()
 {
-	document_range range;
-	range.start = fDocument->Start();
-	range.end = fDocument->End();
+	document_extent range;
+	range.start = fDocument->StartLocation();
+	range.end = fDocument->EndLocation();
 	Select(range);
 }
 
 
 void
-PageView::_SetCaret(const document_position& caret, bool extend,
+PageView::_SetCaret(const document_location& caret, bool extend,
 	bool keepGoal)
 {
+	// A selection stays in one flow: the body, or one header or footer.
+	if (extend && (caret.flow != fAnchor.flow
+			|| (caret.flow != BDocumentKit::B_BODY_FLOW
+				&& caret.section != fAnchor.section)))
+		return;
 	_InvalidateSelection();
 	_InvalidateCaret();
 	if (!extend)
@@ -387,10 +403,9 @@ PageView::_InvalidateCaret()
 
 
 character_attributes
-PageView::_AttributesAt(const document_position& position) const
+PageView::_AttributesAt(const document_location& position) const
 {
-	BParagraph* paragraph = fDocument->ParagraphAt(position.section,
-		position.block);
+	BParagraph* paragraph = fDocument->ParagraphAt(position);
 	character_attributes attributes = fDocument->DefaultAttributes();
 	if (paragraph != NULL)
 		attributes = paragraph->AttributesAt(position.offset);
@@ -412,10 +427,9 @@ PageView::CurrentAttributes() const
 		return _AttributesAt(fCaret);
 	}
 	// The look of the first selected character.
-	document_range range = Selection();
-	BParagraph* paragraph = fDocument->ParagraphAt(range.start.section,
-		range.start.block);
-	document_position first = range.start;
+	document_extent range = Selection();
+	BParagraph* paragraph = fDocument->ParagraphAt(range.start);
+	document_location first = range.start;
 	if (paragraph != NULL && first.offset < paragraph->Length())
 		first.offset++;
 	return _AttributesAt(first);
@@ -431,8 +445,7 @@ PageView::CurrentParagraph() const
 		BDocumentKit::default_paragraph_attributes(&sDefault);
 		sInitialized = true;
 	}
-	BParagraph* paragraph = fDocument->ParagraphAt(fCaret.section,
-		fCaret.block);
+	BParagraph* paragraph = fDocument->ParagraphAt(fCaret);
 	return paragraph != NULL ? paragraph->Attributes() : sDefault;
 }
 
@@ -440,8 +453,7 @@ PageView::CurrentParagraph() const
 int32
 PageView::CurrentTabStops(tab_stop* stops, int32 maxCount) const
 {
-	BParagraph* paragraph = fDocument->ParagraphAt(fCaret.section,
-		fCaret.block);
+	BParagraph* paragraph = fDocument->ParagraphAt(fCaret);
 	if (paragraph == NULL)
 		return 0;
 	int32 count = std::min(maxCount, paragraph->CountTabStops());
@@ -494,7 +506,7 @@ PageView::_DocumentChanged()
 void
 PageView::DocumentReplaced()
 {
-	fAnchor = fCaret = fDocument->Start();
+	fAnchor = fCaret = fDocument->StartLocation();
 	fTypingValid = false;
 	fGoalValid = false;
 	_Relayout();
@@ -517,8 +529,8 @@ PageView::Do(BDocumentEdit* edit)
 	// selection comes from the edit it keeps.
 	const BDocumentEdit* done = fHistory->UndoEdit();
 	if (done != NULL) {
-		fAnchor = done->SelectionAfter().start;
-		fCaret = done->SelectionAfter().end;
+		fAnchor = done->ExtentAfter().start;
+		fCaret = done->ExtentAfter().end;
 	}
 	fTypingValid = false;
 	fGoalValid = false;
@@ -530,7 +542,7 @@ PageView::Do(BDocumentEdit* edit)
 void
 PageView::Undo()
 {
-	document_range selection;
+	document_extent selection;
 	if (fHistory->Undo(fDocument, &selection) != B_OK)
 		return;
 	fAnchor = selection.start;
@@ -543,7 +555,7 @@ PageView::Undo()
 void
 PageView::Redo()
 {
-	document_range selection;
+	document_extent selection;
 	if (fHistory->Redo(fDocument, &selection) != B_OK)
 		return;
 	fAnchor = selection.start;
@@ -576,7 +588,7 @@ PageView::InsertLineBreak()
 void
 PageView::DeleteBackward()
 {
-	document_range range = Selection();
+	document_extent range = Selection();
 	if (!HasSelection()) {
 		range.start = fLayout.PreviousCharacter(fCaret);
 		if (compare_positions(range.start, range.end) == 0)
@@ -589,7 +601,7 @@ PageView::DeleteBackward()
 void
 PageView::DeleteForward()
 {
-	document_range range = Selection();
+	document_extent range = Selection();
 	if (!HasSelection()) {
 		range.end = fLayout.NextCharacter(fCaret);
 		if (compare_positions(range.start, range.end) == 0)
@@ -654,9 +666,9 @@ PageView::Copy()
 	if (fDocument->CopyRange(Selection(), &fragment) != B_OK)
 		return;
 
-	document_range all;
-	all.start = fragment.Start();
-	all.end = fragment.End();
+	document_extent all;
+	all.start = fragment.StartLocation();
+	all.end = fragment.EndLocation();
 	BString text;
 	fragment.GetText(all, &text);
 	BString styledText;
@@ -793,14 +805,40 @@ PageView::KeyDown(const char* bytes, int32 numBytes)
 			DeleteForward();
 			return;
 		case B_ENTER:
-			if (shift)
+		{
+			if (shift) {
 				InsertLineBreak();
-			else
-				InsertText("\n", false);
+				return;
+			}
+			// Enter in an empty list item ends the list.
+			BParagraph* paragraph = fDocument->ParagraphAt(fCaret);
+			if (!HasSelection() && paragraph != NULL
+				&& paragraph->Length() == 0
+				&& paragraph->Attributes().list != 0) {
+				BMessage leave(MSG_LIST_FORMAT);
+				leave.AddInt32("kind", -1);
+				Window()->PostMessage(&leave);
+				return;
+			}
+			InsertText("\n", false);
 			return;
+		}
 		case B_TAB:
-			InsertText("\t");
+		{
+			// Tab at the start of a list item moves it a level in,
+			// Shift+Tab a level out.
+			BParagraph* paragraph = fDocument->ParagraphAt(fCaret);
+			if (paragraph != NULL && paragraph->Attributes().list != 0
+				&& (fCaret.offset == 0 || shift || HasSelection())) {
+				BMessage level(MSG_LIST_LEVEL);
+				level.AddInt32("delta", shift ? -1 : 1);
+				Window()->PostMessage(&level);
+				return;
+			}
+			if (!shift)
+				InsertText("\t");
 			return;
+		}
 		case B_ESCAPE:
 			return;
 
@@ -812,7 +850,7 @@ PageView::KeyDown(const char* bytes, int32 numBytes)
 			if (fLayout.IsRightToLeft(fCaret))
 				forward = !forward;
 			if (HasSelection() && !shift) {
-				document_range range = Selection();
+				document_extent range = Selection();
 				_SetCaret(forward ? range.end : range.start, false);
 			} else if (forward) {
 				_SetCaret(word ? fLayout.NextWord(fCaret)
@@ -832,10 +870,10 @@ PageView::KeyDown(const char* bytes, int32 numBytes)
 				fGoalX = fLayout.CaretRect(fCaret).left;
 				fGoalValid = true;
 			}
-			document_position target;
+			document_location target;
 			if (command) {
 				target = bytes[0] == B_UP_ARROW
-					? fDocument->Start() : fDocument->End();
+					? fDocument->StartLocation() : fDocument->EndLocation();
 			} else {
 				target = bytes[0] == B_UP_ARROW
 					? fLayout.PositionAbove(fCaret, fGoalX)
@@ -847,12 +885,12 @@ PageView::KeyDown(const char* bytes, int32 numBytes)
 		}
 
 		case B_HOME:
-			_SetCaret(command ? fDocument->Start()
+			_SetCaret(command ? fDocument->StartLocation()
 				: fLayout.LineStart(fCaret), shift);
 			ScrollToCaret();
 			return;
 		case B_END:
-			_SetCaret(command ? fDocument->End()
+			_SetCaret(command ? fDocument->EndLocation()
 				: fLayout.LineEnd(fCaret), shift);
 			ScrollToCaret();
 			return;
@@ -894,7 +932,7 @@ PageView::MouseDown(BPoint where)
 		Window()->CurrentMessage()->FindInt32("clicks", &clicks);
 		Window()->CurrentMessage()->FindInt32("modifiers", &modifiers);
 	}
-	document_position position = fLayout.PositionAt(_ToCanvas(where));
+	document_location position = fLayout.PositionAt(_ToCanvas(where));
 
 	if ((modifiers & B_SHIFT_KEY) != 0) {
 		_SetCaret(position, true);
@@ -924,12 +962,14 @@ PageView::MouseMoved(BPoint where, uint32 transit,
 		BView::MouseMoved(where, transit, dragMessage);
 		return;
 	}
-	document_position position = fLayout.PositionAt(_ToCanvas(where));
+	document_location position = fLayout.PositionAt(_ToCanvas(where));
 	if (fClickMode == 1)
 		_SetCaret(position, true);
 	else {
 		// Whole words or paragraphs.
-		document_range range = fClickMode == 2
+		if (position.flow != fClickRange.start.flow)
+			return;
+		document_extent range = fClickMode == 2
 			? fLayout.WordAt(position) : fLayout.ParagraphAt(position);
 		_InvalidateSelection();
 		if (compare_positions(range.start, fClickRange.start) < 0) {
@@ -984,6 +1024,23 @@ PageView::MessageReceived(BMessage* message)
 			BView::MessageReceived(message);
 			break;
 	}
+}
+
+
+
+void
+PageView::SetHits(const std::vector<document_extent>& hits, int32 current)
+{
+	fHitRects.clear();
+	fCurrentHitRects.clear();
+	for (size_t i = 0; i < hits.size(); i++) {
+		std::vector<BRect> rects;
+		fLayout.GetSelection(hits[i], rects);
+		std::vector<BRect>& into = (int32)i == current ? fCurrentHitRects
+			: fHitRects;
+		into.insert(into.end(), rects.begin(), rects.end());
+	}
+	Invalidate();
 }
 
 

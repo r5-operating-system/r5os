@@ -85,6 +85,40 @@ BEditHistory::Do(BDocument* document, BDocumentEdit* edit)
 status_t
 BEditHistory::Undo(BDocument* document, document_range* selection)
 {
+	document_extent extent;
+	status_t status = Undo(document, &extent);
+	if (status == B_OK && selection != NULL) {
+		selection->start.section = extent.start.section;
+		selection->start.block = extent.start.block;
+		selection->start.offset = extent.start.offset;
+		selection->end.section = extent.end.section;
+		selection->end.block = extent.end.block;
+		selection->end.offset = extent.end.offset;
+	}
+	return status;
+}
+
+
+status_t
+BEditHistory::Redo(BDocument* document, document_range* selection)
+{
+	document_extent extent;
+	status_t status = Redo(document, &extent);
+	if (status == B_OK && selection != NULL) {
+		selection->start.section = extent.start.section;
+		selection->start.block = extent.start.block;
+		selection->start.offset = extent.start.offset;
+		selection->end.section = extent.end.section;
+		selection->end.block = extent.end.block;
+		selection->end.offset = extent.end.offset;
+	}
+	return status;
+}
+
+
+status_t
+BEditHistory::Undo(BDocument* document, document_extent* selection)
+{
 	if (!CanUndo())
 		return B_NOT_ALLOWED;
 	BDocumentEdit* edit = fData->edits[fData->done - 1];
@@ -94,13 +128,13 @@ BEditHistory::Undo(BDocument* document, document_range* selection)
 	fData->done--;
 	fData->mayMerge = false;
 	if (selection != NULL)
-		*selection = edit->SelectionBefore();
+		*selection = edit->ExtentBefore();
 	return B_OK;
 }
 
 
 status_t
-BEditHistory::Redo(BDocument* document, document_range* selection)
+BEditHistory::Redo(BDocument* document, document_extent* selection)
 {
 	if (!CanRedo())
 		return B_NOT_ALLOWED;
@@ -111,7 +145,7 @@ BEditHistory::Redo(BDocument* document, document_range* selection)
 	fData->done++;
 	fData->mayMerge = false;
 	if (selection != NULL)
-		*selection = edit->SelectionAfter();
+		*selection = edit->ExtentAfter();
 	return B_OK;
 }
 

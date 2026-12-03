@@ -19,7 +19,9 @@
 #include <document/DocumentDefs.h>
 
 
+class BCheckBox;
 class BSlider;
+class BTextControl;
 class BStringView;
 
 
@@ -161,6 +163,34 @@ private:
 			BView*				fZoomIn;
 };
 
+
+
+/*!	The find and replace bar under the toolbar (Command-F): find, the hit
+	count, previous and next, replace, Replace and Replace all, Match case,
+	Whole words, and close. It sends MSG_FIND_* to the window.
+*/
+class FindBar : public ChromeView {
+public:
+								FindBar();
+
+	virtual	void				AttachedToWindow();
+	virtual	void				MessageReceived(BMessage* message);
+
+			void				Activate();
+			const char*			FindText() const;
+			const char*			ReplaceText() const;
+			bool				MatchCase() const;
+			bool				WholeWords() const;
+			// "2 of 7", "No results", or nothing for an empty field.
+			void				SetCount(int32 current, int32 count);
+
+private:
+			BTextControl*		fFind;
+			BTextControl*		fReplace;
+			BStringView*		fCount;
+			BCheckBox*			fMatchCase;
+			BCheckBox*			fWholeWords;
+};
 
 }	// namespace Quill
 
