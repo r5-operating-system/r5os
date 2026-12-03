@@ -198,6 +198,15 @@ public:
 									const char* name,
 									const character_attributes& attributes);
 
+	// Spelling Kit (R5 round 5): BDocument::SetHyphenation().
+	static	BDocumentEdit*		SetHyphenation(const BDocument* document,
+									bool hyphenate,
+									const document_extent& selection);
+	// BDocument::SetLanguage(), undoable.
+	static	BDocumentEdit*		SetDocumentLanguage(
+									const BDocument* document,
+									const char* language,
+									const document_extent& selection);
 	// A table, image, shape or chart at `position.block` of the flow
 	// (not in a cell, and not in a note). The index may be CountBlocks(),
 	// which puts it at the end. The selection after is that block.

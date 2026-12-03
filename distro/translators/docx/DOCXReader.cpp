@@ -903,7 +903,8 @@ Reader::_ReadParagraph(pugi::xml_node properties,
 		uint32		flag;
 	} kFlags[] = {
 		{ "w:pageBreakBefore", B_PAGE_BREAK_BEFORE },
-		{ "w:keepNext", B_KEEP_WITH_NEXT }
+		{ "w:keepNext", B_KEEP_WITH_NEXT },
+		{ "w:suppressAutoHyphens", B_DONT_HYPHENATE }
 	};
 	for (size_t i = 0; i < sizeof(kFlags) / sizeof(kFlags[0]); i++) {
 		pugi::xml_node node = properties.child(kFlags[i].name);
@@ -3572,6 +3573,13 @@ Reader::Read(const void* data, size_t size)
 	if (_Load(_Target(fDocumentRelationships, "/numbering"), fNumberingXML))
 		_ReadNumbering(fNumberingXML.child("w:numbering"));
 	_CreateStyles();
+	// Hyphenation of the whole document (Spelling Kit, round 5).
+	pugi::xml_document settings;
+	if (_Load(_Target(fDocumentRelationships, "/settings"), settings)) {
+		pugi::xml_node hyphenation = settings.child("w:settings")
+			.child("w:autoHyphenation");
+		fDocument.SetHyphenation(hyphenation && is_on(hyphenation));
+	}
 	pugi::xml_document core;
 	std::string corePart = _Target(package, "/metadata/core-properties");
 	if (_Load(corePart.empty() ? std::string("docProps/core.xml") : corePart,

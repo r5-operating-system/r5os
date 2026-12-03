@@ -54,6 +54,7 @@ QuillPreferences::SetDefaults()
 	windowFrame = BRect(80, 60, 80 + 1100, 60 + 760);
 	showPanel = true;
 	showRuler = true;
+	checkSpelling = true;
 	zoom = 100;
 	typesVersion = 0;
 }
@@ -132,6 +133,7 @@ QuillPreferences::Load()
 	windowFrame = settings.GetRect("window frame", windowFrame);
 	showPanel = settings.GetBool("show panel", showPanel);
 	showRuler = settings.GetBool("show ruler", showRuler);
+	checkSpelling = settings.GetBool("check spelling", checkSpelling);
 	typesVersion = settings.GetInt32("types version", typesVersion);
 	zoom = settings.GetInt32("zoom", zoom);
 	if (zoom < 25 || zoom > 400)
@@ -156,6 +158,7 @@ QuillPreferences::Save() const
 	settings.AddRect("window frame", windowFrame);
 	settings.AddBool("show panel", showPanel);
 	settings.AddBool("show ruler", showRuler);
+	settings.AddBool("check spelling", checkSpelling);
 	settings.AddInt32("zoom", zoom);
 	settings.AddInt32("types version", typesVersion);
 

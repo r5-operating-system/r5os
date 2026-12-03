@@ -1,0 +1,94 @@
+# <lang> <+|-|?|=> <word> [<expected>]
+en_US + hello
+en_US + Hello
+en_US + HELLO
+en_US + walked
+en_US + walking
+en_US + unhappiness
+en_US + children
+en_US + don't
+en_US + color
+en_US - colour
+en_US + London
+en_US - london
+en_US + well-known
+en_US + received
+en_US - recieved
+en_US - definately
+en_US + definitely
+en_US + Wednesday
+en_US + it's
+en_US + doesn't
+en_US + houses
+en_US + quickly
+en_US + reorganized
+en_US - teh
+en_US ? recieved received
+en_US ? definately definitely
+en_US ? teh the
+en_US ? Recieved Received
+en_US ? acommodate accommodate
+en_US ? wierd weird
+en_GB + colour
+en_GB + organise
+en_GB + centre
+en_GB - center
+en_GB ? colur colour
+nl_NL + huis
+nl_NL + huizen
+nl_NL + verkeersbord
+nl_NL + fietsenstalling
+nl_NL + gemeentehuis
+nl_NL + Amsterdam
+nl_NL + auto's
+nl_NL + gelopen
+nl_NL + loopt
+nl_NL + ijs
+nl_NL + IJsland
+nl_NL + bijvoorbeeld
+nl_NL + zonnebrandcrème
+nl_NL + Kinderboekenweek
+nl_NL - kinderboekenweek
+nl_NL + kinderboek
+nl_NL + boekenkast
+nl_NL + fietsenmaker
+nl_NL - huisz
+nl_NL - huiz
+nl_NL - fietz
+nl_NL - verkeerbord
+nl_NL - gemeenthuis
+nl_NL ? huiz huis
+nl_NL ? bijvoorbeld bijvoorbeeld
+nl_NL ? fietz fiets
+fr_FR + maison
+fr_FR + maisons
+fr_FR + l'homme
+fr_FR + l’homme
+fr_FR + aujourd'hui
+fr_FR + chantait
+fr_FR + événement
+fr_FR + évènement
+fr_FR + qu'il
+fr_FR + Paris
+fr_FR + nénuphar
+fr_FR + nénufar
+fr_FR + porte-monnaie
+fr_FR - maisonn
+fr_FR - chantaitt
+fr_FR ? maisonn maison
+fr_FR ? évenement événement
+fr_FR + jusqu'à
+fr_FR + c'est
+fr_FR - maisone
+en_US + I
+en_US + e-mail
+en_US - wrok
+en_US ? wrok work
+en-us = hyphenation hy-phen-ation
+en-us = associate as-so-ciate
+en-us = computer com-puter
+en-gb = organisation
+nl = fietsenstalling
+nl = verkeersbord
+fr = ordinateur
+fr = développement

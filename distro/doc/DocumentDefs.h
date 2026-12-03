@@ -180,7 +180,9 @@ enum {
 	B_PAGE_BREAK_BEFORE			= 0x0001,
 	B_KEEP_WITH_NEXT			= 0x0002,
 	// Format version 3:
-	B_COLUMN_BREAK_BEFORE		= 0x0004
+	B_COLUMN_BREAK_BEFORE		= 0x0004,
+	// Not hyphenated when the document is (BDocument::Hyphenation()).
+	B_DONT_HYPHENATE			= 0x0008
 };
 
 

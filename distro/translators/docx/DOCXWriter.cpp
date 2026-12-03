@@ -912,6 +912,9 @@ Writer::_Paragraph(pugi::xml_node parent, const BParagraph* paragraph)
 			tab.append_attribute("w:pos") = twips(stop.position).c_str();
 		}
 	}
+	// After the tabs, as CT_PPrBase orders them.
+	if ((a.flags & B_DONT_HYPHENATE) != 0)
+		pPr.append_child("w:suppressAutoHyphens");
 	if ((mask & (B_PARAGRAPH_SPACE_BEFORE | B_PARAGRAPH_SPACE_AFTER
 			| B_PARAGRAPH_LINE_SPACING)) != 0) {
 		pugi::xml_node spacing = pPr.append_child("w:spacing");
@@ -2103,6 +2106,9 @@ Writer::_Settings() const
 	pugi::xml_document xml;
 	pugi::xml_node root = start_part(xml, "w:settings");
 	root.append_attribute("xmlns:w") = kW;
+	// Before the notes, as CT_Settings orders them.
+	if (fDocument.Hyphenation())
+		root.append_child("w:autoHyphenation");
 	// The separator lines of the notes, by their IDs in the notes parts.
 	for (int32 i = 0; i < 2; i++) {
 		if (!fNotesXML[i].document_element())

@@ -225,7 +225,8 @@ BParagraph::SetTo(const BMessage* archive)
 	a.list_level = std::max((int32)0, std::min(
 		archive->GetInt32("list level", 0), (int32)B_LIST_LEVELS - 1));
 	a.flags = (uint32)archive->GetInt32("flags", 0)
-		& (B_PAGE_BREAK_BEFORE | B_KEEP_WITH_NEXT | B_COLUMN_BREAK_BEFORE);
+		& (B_PAGE_BREAK_BEFORE | B_KEEP_WITH_NEXT | B_COLUMN_BREAK_BEFORE
+			| B_DONT_HYPHENATE);
 
 	fData->tabs.clear();
 	float position;

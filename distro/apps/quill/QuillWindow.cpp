@@ -43,6 +43,7 @@
 
 #include <Note.h>
 #include <R5Icons.h>
+#include <R5Spelling.h>
 #include <SegmentedControl.h>
 #include <ToolButton.h>
 #include <WindowEffects.h>
@@ -77,6 +78,7 @@
 #include "Preferences.h"
 #include "QuillDefs.h"
 #include "SidePanel.h"
+#include "Spelling.h"
 #include "Templates.h"
 
 
@@ -387,7 +389,12 @@ QuillWindow::QuillWindow(BRect frame, const entry_ref* ref,
 	fShapeMenu(NULL),
 	fMergeItem(NULL),
 	fAutosaveRunner(NULL),
-	fPrintSettings(NULL)
+	fPrintSettings(NULL),
+	fSpelling(new Spelling),
+	fSkippedWord(false),
+	fSpellingItem(NULL),
+	fHyphenationItem(NULL),
+	fLanguageMenu(NULL)
 {
 	if (ref != NULL)
 		fRef = *ref;
@@ -451,6 +458,7 @@ QuillWindow::QuillWindow(BRect frame, const entry_ref* ref,
 	fPageView->MakeFocus(true);
 	_UpdateTitle();
 	_UpdateControls(false);
+	_CheckSpelling();
 	if (fHasRef) {
 		_Watch();
 		be_roster->AddToRecentDocuments(&fRef, QUILL_SIGNATURE);
@@ -466,6 +474,7 @@ QuillWindow::~QuillWindow()
 	delete fSavePanel;
 	delete fImagePanel;
 	delete fPrintSettings;
+	delete fSpelling;
 	// The views go with the window; the page view does not use the document
 	// any more.
 	delete fDocument;
@@ -937,6 +946,15 @@ QuillWindow::_BuildMenu()
 	fMenuBar->AddItem(menu);
 
 	menu = new BMenu(B_TRANSLATE("Tools"));
+	fSpellingItem = add_item(menu,
+		B_TRANSLATE("Check spelling as you type"), MSG_CHECK_SPELLING);
+	add_item(menu, B_TRANSLATE("Next misspelling"), MSG_NEXT_MISSPELLING,
+		';');
+	fLanguageMenu = new BMenu(B_TRANSLATE("Language"));
+	menu->AddItem(fLanguageMenu);
+	fHyphenationItem = add_item(menu, B_TRANSLATE("Hyphenation"),
+		MSG_HYPHENATION);
+	menu->AddSeparatorItem();
 	add_item(menu, B_TRANSLATE("Word count"), MSG_WORD_COUNT);
 	menu->AddSeparatorItem();
 	add_item(menu, B_TRANSLATE("Settings" B_UTF8_ELLIPSIS), MSG_SETTINGS,
@@ -1170,13 +1188,8 @@ QuillWindow::_UpdateControls(bool scrolledOnly)
 			fPageView->CurrentSection(), &block));
 	}
 
-	BString language;
-	const char* code = fDocument->Language();
-	if (code != NULL && code[0] != '\0') {
-		BLanguage languageInfo(code);
-		if (languageInfo.GetName(language) != B_OK)
-			language = code;
-	}
+	// The language of the text at the caret; a click on it opens the list.
+	BString language = Spelling::LanguageName(_CaretLanguage().String());
 	fStatusLine->Update(fPageView->CurrentPage(),
 		fPageView->Layout().CountPages(), fWords, language.String(),
 		fPageView->Zoom());
@@ -1193,6 +1206,11 @@ QuillWindow::MenusBeginning()
 	fCopyItem->SetEnabled(fPageView->HasSelection());
 	fPanelItem->SetMarked(!fSidePanel->IsHidden());
 	fRulerItem->SetMarked(!fRuler->IsHidden());
+	fSpellingItem->SetMarked(quill_preferences().checkSpelling);
+	fHyphenationItem->SetMarked(fDocument->Hyphenation());
+	fLanguageMenu->RemoveItems(0, fLanguageMenu->CountItems(), true);
+	Spelling::AddLanguageItems(fLanguageMenu, _CaretLanguage().String(),
+		this);
 
 	// The Table menu works in a table; tables, images, shapes and charts
 	// go outside a table cell or a text box. A chart in a table is made
@@ -1270,6 +1288,7 @@ QuillWindow::_ApplyPreferences()
 	fUnits = preferences.units;
 	fAutosave = preferences.autosave;
 	_UpdateControls(false);
+	_CheckSpelling();
 }
 
 
@@ -1547,6 +1566,7 @@ QuillWindow::_DocumentChanged()
 	fWords = fDocument->CountWords();
 	if (!fFindBar->IsHidden(fFindBar))
 		_FindAll();
+	_CheckSpelling();
 	// Autosave and the recovery copy wait for 3 seconds without a change.
 	delete fAutosaveRunner;
 	BMessage autosave(MSG_AUTOSAVE);
@@ -1784,6 +1804,7 @@ QuillWindow::_Reload()
 	fWords = fDocument->CountWords();
 	fPageView->DocumentReplaced();
 	_UpdateControls(false);
+	_CheckSpelling();
 }
 
 
@@ -2054,6 +2075,11 @@ QuillWindow::MessageReceived(BMessage* message)
 		}
 		case MSG_PARAGRAPH:
 		{
+			bool hyphenate;
+			if (message->FindBool("hyphenate", &hyphenate) == B_OK) {
+				_HyphenateParagraphs(hyphenate);
+				break;
+			}
 			paragraph_attributes attributes = fPageView->CurrentParagraph();
 			attributes.space_before = message->GetFloat("space_before",
 				attributes.space_before);
@@ -2252,6 +2278,58 @@ QuillWindow::MessageReceived(BMessage* message)
 			_SetPageNumbers(message->GetInt32("kind", 0));
 			break;
 
+		case MSG_CHECK_SPELLING:
+		{
+			QuillPreferences preferences = quill_preferences();
+			preferences.checkSpelling = !preferences.checkSpelling;
+			quill_set_preferences(preferences);
+			// Every window follows (MSG_SETTINGS_CHANGED).
+			be_app->PostMessage(MSG_SETTINGS_CHANGED);
+			break;
+		}
+		case MSG_NEXT_MISSPELLING:
+			_NextMisspelling();
+			break;
+		case MSG_SET_LANGUAGE:
+			_SetLanguage(message->GetString("language", ""));
+			break;
+		case MSG_LANGUAGE_MENU:
+			_LanguageMenu(message->GetPoint("where", B_ORIGIN));
+			break;
+		case MSG_CONTEXT_MENU:
+			_ContextMenu(message->GetPoint("where", B_ORIGIN));
+			break;
+		case MSG_SPELL_REPLACE:
+		{
+			const char* text;
+			if (message->FindString("text", &text) == B_OK) {
+				fPageView->Select(fContextWord);
+				fPageView->InsertText(text);
+			}
+			break;
+		}
+		case BSpellingKit::B_SPELL_ADD_WORD:
+		case BSpellingKit::B_SPELL_IGNORE_WORD:
+		{
+			const char* word;
+			if (message->FindString("word", &word) != B_OK)
+				break;
+			if (message->what == BSpellingKit::B_SPELL_ADD_WORD)
+				r5_spell_add_word(word);
+			else {
+				BSpellingKit::BSpellChecker* checker
+					= fSpelling->CheckerFor(fContextLanguage.String());
+				if (checker != NULL)
+					checker->Ignore(word);
+			}
+			fSpelling->Forget();
+			_CheckSpelling();
+			break;
+		}
+		case MSG_HYPHENATION:
+			_SetHyphenation(!fDocument->Hyphenation());
+			break;
+
 		case MSG_WORD_COUNT:
 		{
 			document_extent all;
@@ -2409,6 +2487,10 @@ QuillWindow::MessageReceived(BMessage* message)
 
 		case MSG_SELECTION_CHANGED:
 			_UpdateControls(message->GetBool("scrolled", false));
+			// The word that was being typed is checked once the caret
+			// leaves it.
+			if (fSkippedWord)
+				_CheckSpelling();
 			break;
 		case MSG_DOCUMENT_CHANGED:
 			_DocumentChanged();
@@ -4094,6 +4176,200 @@ QuillWindow::_SetPageNumbers(int32 kind)
 		centred, B_PARAGRAPH_ALIGNMENT);
 	if (centre != NULL)
 		edit = BDocumentEdit::Join(edit, centre);
+	if (edit != NULL)
+		fPageView->Do(edit);
+}
+
+
+// #pragma mark - spelling
+
+
+void
+QuillWindow::_CheckSpelling()
+{
+	fSkippedWord = false;
+	if (!quill_preferences().checkSpelling) {
+		if (!fMisspellings.empty()) {
+			fMisspellings.clear();
+			fPageView->SetMisspellings(fMisspellings);
+		}
+		return;
+	}
+	document_location caret = fPageView->Caret();
+	fSkippedWord = fSpelling->Check(*fDocument,
+		fPageView->HasSelection() ? NULL : &caret, fMisspellings);
+	fPageView->SetMisspellings(fMisspellings);
+}
+
+
+void
+QuillWindow::_NextMisspelling()
+{
+	std::vector<document_extent> words;
+	fSpelling->Check(*fDocument, NULL, words);
+	if (words.empty()) {
+		BAlert* alert = new BAlert(B_TRANSLATE("Spelling"),
+			B_TRANSLATE("No misspelt words were found."), B_TRANSLATE("OK"));
+		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+		alert->Go(NULL);
+		return;
+	}
+	// The first one after the selection, else the first of the document.
+	document_location after = fPageView->Selection().end;
+	size_t next = 0;
+	for (size_t i = 0; i < words.size(); i++) {
+		if (compare_positions(words[i].start, after) >= 0) {
+			next = i;
+			break;
+		}
+	}
+	fPageView->Select(words[next]);
+	fPageView->ScrollToCaret();
+}
+
+
+BString
+QuillWindow::_CaretLanguage() const
+{
+	return Spelling::LanguageOf(*fDocument,
+		fPageView->CurrentAttributes().language);
+}
+
+
+void
+QuillWindow::_ContextMenu(BPoint where)
+{
+	BPopUpMenu* menu = new BPopUpMenu("context", false, false);
+	BString word;
+	if (!fPageView->HasSelection()
+		&& fSpelling->WordAt(*fDocument, fPageView->Caret(), &fContextWord,
+			&word, &fContextLanguage)) {
+		BSpellingKit::BSpellChecker* checker
+			= fSpelling->CheckerFor(fContextLanguage.String());
+		if (checker != NULL) {
+			checker->AddMenuItems(menu, word.String(),
+				BMessage(MSG_SPELL_REPLACE), this);
+			menu->AddSeparatorItem();
+		}
+	}
+	BMenu* languages = new BMenu(B_TRANSLATE("Language"));
+	Spelling::AddLanguageItems(languages, _CaretLanguage().String(), this);
+	menu->AddItem(languages);
+	menu->AddSeparatorItem();
+	BMenuItem* item = add_item(menu, B_TRANSLATE("Cut"), B_CUT);
+	item->SetTarget(this);
+	item->SetEnabled(fPageView->HasSelection());
+	item = add_item(menu, B_TRANSLATE("Copy"), B_COPY);
+	item->SetTarget(this);
+	item->SetEnabled(fPageView->HasSelection());
+	item = add_item(menu, B_TRANSLATE("Paste"), B_PASTE);
+	item->SetTarget(this);
+	menu->SetAsyncAutoDestruct(true);
+	menu->Go(where, true, false, true);
+}
+
+
+void
+QuillWindow::_LanguageMenu(BPoint where)
+{
+	BPopUpMenu* menu = new BPopUpMenu("language", false, false);
+	Spelling::AddLanguageItems(menu, _CaretLanguage().String(), this);
+	menu->SetAsyncAutoDestruct(true);
+	menu->Go(where, true, false, true);
+}
+
+
+void
+QuillWindow::_SetLanguage(const char* language)
+{
+	character_attributes attributes = fPageView->CurrentAttributes();
+	if (fPageView->HasSelection()) {
+		// The selection: its own language.
+		strlcpy(attributes.language, language, sizeof(attributes.language));
+		fPageView->SetCharacterAttributes(attributes, B_CHARACTER_LANGUAGE);
+	} else {
+		// No selection: the language of the document, and all its text
+		// follows it. One edit, so that one Undo puts both back.
+		document_extent selection = fPageView->Selection();
+		BDocumentEdit* edit = BDocumentEdit::SetDocumentLanguage(fDocument,
+			language, selection);
+		BDocument work(*fDocument);
+		if (edit == NULL || edit->Do(&work) != B_OK) {
+			delete edit;
+			return;
+		}
+		attributes.language[0] = '\0';
+		document_extent all;
+		all.start = work.StartLocation();
+		all.end = work.EndLocation();
+		BDocumentEdit* runs = BDocumentEdit::SetCharacterAttributes(&work,
+			all, attributes, B_CHARACTER_LANGUAGE);
+		if (runs != NULL)
+			edit = BDocumentEdit::Join(edit, runs);
+		fPageView->Do(edit);
+		// The caret stays where it was.
+		fPageView->Select(selection);
+	}
+	_CheckSpelling();
+	_UpdateControls(false);
+}
+
+
+void
+QuillWindow::_SetHyphenation(bool hyphenate)
+{
+	fPageView->Do(BDocumentEdit::SetHyphenation(fDocument, hyphenate,
+		fPageView->Selection()));
+}
+
+
+// The paragraphs of the selection, each keeping its other flags (a page
+// break before one is not copied to the others).
+void
+QuillWindow::_HyphenateParagraphs(bool hyphenate)
+{
+	document_extent selection = fPageView->Selection();
+	std::vector<document_location> paragraphs;
+	if (selection.start.cell != 0 || selection.start.flow != 0
+		|| selection.start.note != 0) {
+		paragraphs.push_back(selection.start);
+	} else {
+		for (int32 s = selection.start.section; s <= selection.end.section
+				&& s < fDocument->CountSections(); s++) {
+			int32 first = s == selection.start.section
+				? selection.start.block : 0;
+			int32 last = s == selection.end.section ? selection.end.block
+				: fDocument->SectionAt(s)->CountBlocks() - 1;
+			for (int32 b = first; b <= last; b++) {
+				document_location at = {};
+				at.section = s;
+				at.block = b;
+				paragraphs.push_back(at);
+			}
+		}
+	}
+	// Each edit is made for the document as the one before leaves it.
+	BDocument work(*fDocument);
+	BDocumentEdit* edit = NULL;
+	for (size_t i = 0; i < paragraphs.size(); i++) {
+		BParagraph* paragraph = work.ParagraphAt(paragraphs[i]);
+		if (paragraph == NULL)
+			continue;
+		paragraph_attributes attributes = paragraph->Attributes();
+		if (hyphenate)
+			attributes.flags &= ~B_DONT_HYPHENATE;
+		else
+			attributes.flags |= B_DONT_HYPHENATE;
+		document_extent range;
+		range.start = range.end = paragraphs[i];
+		BDocumentEdit* one = BDocumentEdit::SetParagraphAttributes(&work,
+			range, attributes, B_PARAGRAPH_FLAGS);
+		if (one == NULL || one->Do(&work) != B_OK) {
+			delete one;
+			continue;
+		}
+		edit = edit == NULL ? one : BDocumentEdit::Join(edit, one);
+	}
 	if (edit != NULL)
 		fPageView->Do(edit);
 }

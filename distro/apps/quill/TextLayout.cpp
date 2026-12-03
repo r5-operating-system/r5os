@@ -472,6 +472,50 @@ ParagraphLayout::_Width(int32_t from, int32_t to, float startX) const
 }
 
 
+// The width of a hyphen in the font of the character at `offset`, and its
+// glyph there.
+float
+ParagraphLayout::_HyphenAdvance(int32_t offset, uint32_t* glyph) const
+{
+	*glyph = 0;
+	for (size_t n = 0; n < fItems.size(); n++) {
+		const Item* item = fItems[n];
+		if (offset < item->start || offset >= item->end)
+			continue;
+		hb_codepoint_t found = 0;
+		if (!hb_font_get_nominal_glyph(item->font, '-', &found))
+			return 0;
+		*glyph = found;
+		return hb_font_get_glyph_h_advance(item->font, found) / 64.0f;
+	}
+	return 0;
+}
+
+
+// The last hyphenation point of the word from `wordStart` to `wordEnd`
+// where the line from `lineStart` and a hyphen still fit; -1 for none.
+int32_t
+ParagraphLayout::_HyphenPoint(int32_t lineStart, int32_t wordStart,
+	int32_t wordEnd, float startX, float available) const
+{
+	const std::vector<int32_t>& points = fInput.hyphens;
+	std::vector<int32_t>::const_iterator it = std::lower_bound(points.begin(),
+		points.end(), wordEnd);
+	while (it != points.begin()) {
+		--it;
+		int32_t point = *it;
+		if (point <= wordStart || point <= lineStart)
+			break;
+		uint32_t glyph;
+		float hyphen = _HyphenAdvance(point - 1, &glyph);
+		if (glyph != 0
+			&& _Width(lineStart, point, startX) + hyphen <= available)
+			return point;
+	}
+	return -1;
+}
+
+
 void
 ParagraphLayout::_BreakLines()
 {
@@ -487,6 +531,7 @@ ParagraphLayout::_BreakLines()
 
 		int32_t chosen = -1;
 		bool hard = false;
+		bool hyphen = false;
 		size_t firstBreak = 0;
 		while (firstBreak < fBreaks.size() && fBreaks[firstBreak] <= start)
 			firstBreak++;
@@ -506,6 +551,19 @@ ParagraphLayout::_BreakLines()
 				trimmed = previous;
 			}
 			float width = _Width(start, trimmed, startX);
+			if (width > available) {
+				// The word that does not fit, broken at a hyphenation
+				// point when the document has them (round 5).
+				int32_t wordStart = chosen >= 0 ? chosen : start;
+				int32_t point = fRtl ? -1 : _HyphenPoint(start, wordStart, b,
+					startX, available);
+				if (point > 0) {
+					chosen = point;
+					hard = false;
+					hyphen = true;
+					break;
+				}
+			}
 			if (width > available && chosen >= 0)
 				break;
 			if (width > available) {
@@ -537,7 +595,7 @@ ParagraphLayout::_BreakLines()
 		if (chosen < 0)
 			chosen = length;
 		bool last = chosen >= length;
-		_BuildLine(start, chosen, last, hard);
+		_BuildLine(start, chosen, last, hard, hyphen);
 		first = false;
 		if (last)
 			break;
@@ -550,7 +608,7 @@ ParagraphLayout::_BreakLines()
 
 void
 ParagraphLayout::_BuildLine(int32_t start, int32_t end, bool last,
-	bool hardBreak)
+	bool hardBreak, bool hyphen)
 {
 	const char* text = fInput.text.c_str();
 	int32_t length = fInput.text.size();
@@ -559,6 +617,12 @@ ParagraphLayout::_BuildLine(int32_t start, int32_t end, bool last,
 	line.start = start;
 	line.end = end;
 	line.ascent = line.descent = 0;
+	line.hyphen = false;
+	line.hyphenGlyph = 0;
+	line.hyphenX = 0;
+	float hyphenAdvance = 0;
+	if (hyphen && end > start)
+		hyphenAdvance = _HyphenAdvance(end - 1, &line.hyphenGlyph);
 	float lineGap = 0;
 
 	float firstIndent = first ? fInput.firstIndent : 0;
@@ -683,7 +747,8 @@ ParagraphLayout::_BuildLine(int32_t start, int32_t end, bool last,
 	}
 	float total = pen;
 	float visible = total - trailing;
-	float available = columnRight - columnLeft;
+	// The hyphen stays inside the column.
+	float available = columnRight - columnLeft - hyphenAdvance;
 
 	int32_t alignment = fInput.alignment;
 	bool justify = alignment == kAlignJustify && !last && !hardBreak;
@@ -753,6 +818,11 @@ ParagraphLayout::_BuildLine(int32_t start, int32_t end, bool last,
 	} else {
 		line.left = x0;
 		line.right = x0 + visible + shift;
+		if (hyphenAdvance > 0) {
+			line.hyphen = true;
+			line.hyphenX = line.right;
+			line.right += hyphenAdvance;
+		}
 	}
 	if (line.runs.empty())
 		line.left = line.right = fRtl ? columnRight : x0;

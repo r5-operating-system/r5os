@@ -671,13 +671,37 @@ Ruler::MessageReceived(BMessage* message)
 // #pragma mark - StatusLine
 
 
+namespace {
+
+// The language of the text at the caret: a click opens the list of
+// languages (MSG_LANGUAGE_MENU to the window).
+class LanguageLabel : public BStringView {
+public:
+	LanguageLabel()
+		:
+		BStringView("language", "")
+	{
+		SetToolTip(B_TRANSLATE("Language of the text"));
+	}
+
+	virtual void MouseDown(BPoint where)
+	{
+		BMessage message(MSG_LANGUAGE_MENU);
+		message.AddPoint("where", ConvertToScreen(Bounds().LeftTop()));
+		Window()->PostMessage(&message);
+	}
+};
+
+}	// namespace
+
+
 StatusLine::StatusLine()
 	:
 	ChromeView("status line", B_HORIZONTAL, 16, kEdgeTop)
 {
 	fPage = new BStringView("page", "");
 	fWords = new BStringView("words", "");
-	fLanguage = new BStringView("language", "");
+	fLanguage = new LanguageLabel();
 	BMessage* zoom = new BMessage(MSG_ZOOM_SET);
 	fZoom = new GlassSlider("zoom", zoom, 25, 400);
 	fZoom->SetModificationMessage(new BMessage(MSG_ZOOM_SET));

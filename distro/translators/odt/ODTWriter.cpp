@@ -474,7 +474,11 @@ void
 Writer::_TextProperties(pugi::xml_node style, const character_attributes& a,
 	uint32 mask)
 {
-	pugi::xml_node properties = style.append_child("style:text-properties");
+	// One text-properties element: a paragraph style may have one already
+	// for fo:hyphenate (_ParagraphProperties()).
+	pugi::xml_node properties = style.child("style:text-properties");
+	if (!properties)
+		properties = style.append_child("style:text-properties");
 	if ((mask & B_CHARACTER_FAMILY) != 0) {
 		std::string family = _Family(a);
 		properties.append_attribute("style:font-name") = family.c_str();
@@ -581,6 +585,14 @@ Writer::_ParagraphProperties(pugi::xml_node style,
 			properties.append_attribute("fo:break-before") = "column";
 		if ((a.flags & B_KEEP_WITH_NEXT) != 0)
 			properties.append_attribute("fo:keep-with-next") = "always";
+		// Hyphenation is a text property in ODF.
+		if ((a.flags & B_DONT_HYPHENATE) != 0
+			&& fDocument.Hyphenation()) {
+			pugi::xml_node text = style.child("style:text-properties");
+			if (!text)
+				text = style.append_child("style:text-properties");
+			text.append_attribute("fo:hyphenate") = "false";
+		}
 	}
 }
 
@@ -1741,6 +1753,11 @@ Writer::_Styles()
 	_ParagraphProperties(defaults, paragraphDefaults, B_PARAGRAPH_ALL);
 	_TextProperties(defaults, text, text.highlight.alpha != 0
 		? B_CHARACTER_ALL : B_CHARACTER_ALL & ~B_CHARACTER_HIGHLIGHT);
+	// The document's hyphenation is the default of every paragraph.
+	if (fDocument.Hyphenation()) {
+		defaults.child("style:text-properties")
+			.append_attribute("fo:hyphenate") = "true";
+	}
 	pugi::xml_node standard = styles.append_child("style:style");
 	standard.append_attribute("style:name") = "Standard";
 	standard.append_attribute("style:family") = "paragraph";

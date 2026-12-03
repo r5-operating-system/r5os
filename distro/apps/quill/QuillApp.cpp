@@ -335,6 +335,8 @@ QuillApp::AboutRequested()
 	panel->AddInfo(B_TRANSLATE("Unicode text"), "ICU (Unicode License)");
 	panel->AddInfo(B_TRANSLATE("OpenDocument and Word"),
 		"pugixml, miniz (MIT)");
+	panel->AddInfo(B_TRANSLATE("Dictionaries"),
+		"SCOWL, OpenTaal, Grammalecte (MPL 2.0), hyph-utf8");
 	panel->Show();
 }
 

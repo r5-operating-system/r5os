@@ -1953,4 +1953,32 @@ BDocumentEdit::InsertBookmark(const BDocument* document,
 }
 
 
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetHyphenation(const BDocument* document, bool hyphenate,
+	const document_extent& selection)
+{
+	if (document == NULL)
+		return NULL;
+	BDocument changed(*document);
+	if (changed.InitCheck() != B_OK)
+		return NULL;
+	changed.SetHyphenation(hyphenate);
+	return _SharedEdit(document, &changed, selection);
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetDocumentLanguage(const BDocument* document,
+	const char* language, const document_extent& selection)
+{
+	if (document == NULL)
+		return NULL;
+	BDocument changed(*document);
+	if (changed.InitCheck() != B_OK)
+		return NULL;
+	changed.SetLanguage(language);
+	return _SharedEdit(document, &changed, selection);
+}
+
+
 }	// namespace BDocumentKit

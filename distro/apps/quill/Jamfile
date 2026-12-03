@@ -22,6 +22,7 @@ local sources =
 	QuillSettingsWindow.cpp
 	QuillWindow.cpp
 	SidePanel.cpp
+	Spelling.cpp
 	Templates.cpp
 	TextLayout.cpp
 	;
@@ -33,7 +34,7 @@ Application Quill :
 	$(sources)
 	:
 	be tracker translation localestub
-	libr5doc.so libr5ui.so libr5icons.so
+	libr5doc.so libr5spell.so libr5ui.so libr5icons.so
 	libharfbuzz.a
 	[ BuildFeatureAttribute icu : libraries ]
 	[ TargetLibstdc++ ]
