@@ -363,6 +363,13 @@ label_to_fat(const u_char* utf8Label, uint8* fatLabel, msdosfsmount* volume)
 int
 label_from_fat(const uint8* fatLabel, u_char* utf8Label, msdosfsmount* volume)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	// Ported from RenkuOS fbde093277.
+	utf8Label[0] = '\0';
+
+	// SPDX-SnippetEnd
 	msdosfsmount* dummyVolume = NULL;
 	if (volume == NULL) {
 		volume = dummyVolume = new(std::nothrow) msdosfsmount;

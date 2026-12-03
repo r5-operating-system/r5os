@@ -591,13 +591,18 @@ dosfs_write_fs_stat(fs_volume* volume, const struct fs_info* info, uint32 mask)
 		char bpbLabel[SHORT_TO_UTF8_SIZE];
 		int length
 			= label_from_fat(buffer + labelOffset, reinterpret_cast<uchar*>(bpbLabel), fatVolume);
-		if (strncmp(bpbLabel, memoryLabel, length) == 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
+		// Ported from RenkuOS fbde093277.
+		if (length >= 0 && strcmp(bpbLabel, memoryLabel) == 0) {
 			memcpy(buffer + labelOffset, fatLabel, LABEL_LENGTH);
 		} else {
 			INFORM("wfsstat: BPB position check failed\n");
 			block_cache_set_dirty(blockCache, 0, false, -1);
 			status = B_ERROR;
 		}
+		// SPDX-SnippetEnd
 	}
 	block_cache_put(blockCache, 0);
 
@@ -625,13 +630,18 @@ dosfs_write_fs_stat(fs_volume* volume, const struct fs_info* info, uint32 mask)
 			char rootLabel[SHORT_TO_UTF8_SIZE];
 			int length = label_from_fat(label_direntry->deName, reinterpret_cast<uchar*>(rootLabel),
 				fatVolume);
-			if (strncmp(rootLabel, memoryLabel, length) == 0) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
+			// Ported from RenkuOS fbde093277.
+			if (length >= 0 && strcmp(rootLabel, memoryLabel) == 0) {
 				memcpy(label_direntry->deName, fatLabel, LABEL_LENGTH);
 			} else {
 				INFORM("wfsstat: root directory position check failed\n");
 				block_cache_set_dirty(blockCache, rootDirSector, false, -1);
 				status = B_ERROR;
 			}
+			// SPDX-SnippetEnd
 			block_cache_put(blockCache, rootDirSector);
 		}
 	} else {
