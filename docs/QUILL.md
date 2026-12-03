@@ -165,6 +165,65 @@ one character at a time with `DrawString(string, length, point)`: the printer
 drivers play only that form, and drop a string with a place for each
 character.
 
+## Round 4b: the rest of Word
+
+The DOCX translator now also reads and writes what round 3 added:
+
+- Links (`w:hyperlink` to a web address or a bookmark, and the HYPERLINK
+  field). Written as `w:hyperlink`, a web address as an external
+  relationship.
+- Bookmarks (`w:bookmarkStart`; Word's own `_GoBack` and `_Toc` marks are
+  left out). Written with a name Word accepts: letters, digits and `_`, at
+  most 40, starting with a letter.
+- Cross-references: REF (the text, or with `\p` above or below) and
+  PAGEREF. Written as those fields; Word shows the paragraph's text, and "?"
+  for a page or a direction until its fields are updated.
+- Footnotes and endnotes from `footnotes.xml` and `endnotes.xml`, with their
+  pictures; written with Word's separator lines and a space after the number.
+- Tables of contents: Word's TOC field, in its `w:sdt` or on its own; the
+  levels (`\o`), links (`\h`), page numbers (`\n` turns them off), dot
+  leaders from the entries' tab, the title from a TOC Heading paragraph.
+  Quill makes the entries itself. Written as a TOC field in a `w:sdt` with
+  the headings as entries, without page numbers; Word adds those when the
+  table is updated.
+- Text boxes, rectangles, ellipses, lines and arrows (Word 2010 shapes,
+  `wps:wsp`), with fill and line from the shape or its theme style. Written
+  inline as `wps:wsp`.
+- Charts: bar (columns), line (also area) and pie (also doughnut) charts
+  from the numbers Word caches in the chart part, with title, legend and
+  values. Written as a chart part with its numbers cached and no workbook,
+  so Word shows the chart but cannot edit its data.
+- Word's older VML drawings (`w:pict`): pictures, rectangles, ovals, lines
+  and text boxes; the picture of an embedded object (`w:object`).
+
+What will be lost: the reader lists what it could not keep as strings in
+the `r5:lost` field of the translator's extension message ("tracked
+changes", "comments", "fields", "equations", "SmartArt", "shapes",
+"drawings", "charts", "objects", "page headers"). Quill passes that message
+to `Translate()` and shows a `BNote` above the page that names them; it goes
+away after the first save.
+
+## Limits in round 4b
+
+- A shape Quill cannot draw (a star, an arrow block, a callout), a group of
+  shapes, a drawing canvas, SmartArt and equations are left out, and named
+  in the note. Shapes are read and written inline; their place on the page
+  is not kept.
+- A chart with more than 12 series keeps the first 12; scatter and other
+  chart types are left out.
+- Bookmark names change to Word's rules when written.
+- Word's TOC in its own styles (TOC 1 to 3) is not read; Quill's entries
+  take its look.
+- A saved table of contents has no page numbers, and a cross-reference to a
+  page shows "?", until Word or LibreOffice updates the fields (Word does so
+  when it prints or exports a PDF) (#4834).
+- A bookmark is a place in Quill. Written to Word it runs to the end of its
+  paragraph, so that a cross-reference to its text shows that paragraph.
+- A chart saved as DOCX keeps its numbers in the chart part only, without a
+  workbook: Word shows it, but cannot edit its data (#4835).
+- First-page and even-page headers and footers are left out and named in the
+  note (#4832).
+
 ## Round 4a: Word documents
 
 The DOCX translator (`distro/translators/docx`, `DOCXTranslator`, signature

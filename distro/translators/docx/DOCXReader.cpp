@@ -16,12 +16,16 @@
 
 #include "DOCX.h"
 
+#include <Message.h>
 #include <String.h>
 
+#include <document/ChartBlock.h>
+#include <document/ContentsBlock.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
+#include <document/ShapeBlock.h>
 #include <document/Style.h>
 #include <document/Table.h>
 
@@ -30,6 +34,7 @@
 #include <map>
 #include <math.h>
 #include <new>
+#include <set>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -448,6 +453,9 @@ struct Field {
 	int32					kind;		// document_field, for PAGE and NUMPAGES
 	bool					result;		// after w:fldChar separate
 	std::string				instruction;
+	int32					target;		// of a cross-reference: the bookmark
+	int32					form;		// reference_form
+	int32					link;		// of HYPERLINK: the link of its result
 };
 
 
@@ -502,9 +510,9 @@ private:
 			void				_FieldChar(pugi::xml_node node,
 									const TextProperties& text);
 			bool				_InFieldCode() const;
-			int32				_FieldKind(const std::string& instruction)
-									const;
-			void				_EmitField(int32 kind,
+			int32				_FieldKind(const std::string& instruction,
+									Field* details);
+			void				_EmitField(const Field& field,
 									const TextProperties& text);
 			void				_Break(uint32 flag);
 			void				_Append(const char* text, size_t length,
@@ -518,6 +526,40 @@ private:
 									ParagraphProperties* paragraph);
 			void				_Flow(pugi::xml_node node, BFlow* flow);
 
+			// Round 4b: links, bookmarks, notes, contents, shapes, charts
+			// and Word's older VML drawings.
+			int32				_Bookmark(const char* name);
+			int32				_FieldLink() const;
+			void				_ReadNotes(int32 kind);
+			void				_Note(pugi::xml_node reference,
+									const TextProperties& text, int32 kind);
+			bool				_Contents(pugi::xml_node sdt);
+			bool				_TrimFieldEnd(pugi::xml_node paragraph);
+			pugi::xml_node		_ContentsField(pugi::xml_node paragraph,
+									std::string* instruction);
+			bool				_AddContents(const std::string& instruction,
+									pugi::xml_node scope,
+									const std::string& title);
+			bool				_Color(pugi::xml_node parent,
+									rgb_color* color) const;
+			void				_ShapeLook(pugi::xml_node shape,
+									shape_format* format) const;
+			BImageBlock*		_Picture(const char* id) const;
+			void				_Shape(pugi::xml_node shape,
+									float width, float height,
+									const char* alt);
+			bool				_Chart(pugi::xml_node reference,
+									float width, float height,
+									const char* alt);
+			void				_TextBoxFlow(pugi::xml_node content,
+									BShapeBlock* shape);
+			void				_Vml(pugi::xml_node pict, bool object);
+			void				_Lose(const char* what);
+
+public:
+			const std::set<std::string>& Lost() const { return fLost; }
+
+private:
 			BDocument&			fDocument;
 			mz_zip_archive*		fZip;
 			BSection*			fSection;
@@ -551,6 +593,14 @@ private:
 			TextProperties		fBaseText;
 			ParagraphProperties	fBaseParagraph;
 			page_setup			fPage;
+			std::map<std::string, rgb_color> fThemeColors;
+			pugi::xml_document	fNotesXML[2];
+			std::map<std::string, pugi::xml_node> fNoteNodes[2];
+				// w:id -> w:footnote or w:endnote
+			Relationships		fNoteRelationships[2];
+			bool				fNotesRead[2];
+			std::set<std::string> fLost;
+				// what Quill cannot keep, for the note in its window
 };
 
 
@@ -568,6 +618,7 @@ Reader::Reader(BDocument& document)
 	fRelationships(&fDocumentRelationships),
 	fLastImage(NULL)
 {
+	fNotesRead[0] = fNotesRead[1] = false;
 	fBaseText.attributes = document.DefaultAttributes();
 	fBaseText.mask = B_CHARACTER_ALL;
 	// Without w:docDefaults Word takes 10 points and single spacing with
@@ -646,6 +697,21 @@ Reader::_ReadTheme(const std::string& part)
 		.attribute("typeface").value();
 	fMinorFont = fonts.child("a:minorFont").child("a:latin")
 		.attribute("typeface").value();
+
+	// The colour scheme, for shapes that name a theme colour.
+	pugi::xml_node scheme = xml.child("a:theme").child("a:themeElements")
+		.child("a:clrScheme");
+	for (pugi::xml_node node = scheme.first_child(); node;
+			node = node.next_sibling()) {
+		if (node.type() != pugi::node_element)
+			continue;
+		rgb_color color;
+		pugi::xml_node value = node.child("a:srgbClr");
+		const char* hex = value ? value.attribute("val").value()
+			: node.child("a:sysClr").attribute("lastClr").value();
+		if (hex_color(hex, &color))
+			fThemeColors[local_name(node.name())] = color;
+	}
 }
 
 
@@ -1247,9 +1313,15 @@ Reader::_EndSection(pugi::xml_node sectPr, bool last)
 		bool header = strcmp(node.name(), "w:headerReference") == 0;
 		bool footer = strcmp(node.name(), "w:footerReference") == 0;
 		const char* type = node.attribute("w:type").value();
-		if ((!header && !footer)
-			|| (type[0] != '\0' && strcmp(type, "default") != 0))
+		if (!header && !footer)
 			continue;
+		if (type[0] != '\0' && strcmp(type, "default") != 0) {
+			// Only the default header and footer are read.
+			if (strcmp(type, "even") == 0 || (sectPr.child("w:titlePg")
+					&& is_on(sectPr.child("w:titlePg"))))
+				_Lose("page headers");
+			continue;
+		}
 		if (header) {
 			parts.header = node.attribute("r:id").value();
 			parts.headerSet = true;
@@ -1350,32 +1422,140 @@ Reader::_InFieldCode() const
 }
 
 
-int32
-Reader::_FieldKind(const std::string& instruction) const
+// The words of a field instruction; a quoted text is one word.
+static std::vector<std::string>
+field_words(const std::string& instruction)
 {
-	size_t start = instruction.find_first_not_of(" \t");
-	if (start == std::string::npos)
+	std::vector<std::string> words;
+	size_t i = 0;
+	while (i < instruction.size()) {
+		char c = instruction[i];
+		if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+			i++;
+			continue;
+		}
+		std::string word;
+		if (c == '"') {
+			size_t end = instruction.find('"', i + 1);
+			if (end == std::string::npos)
+				end = instruction.size();
+			word = instruction.substr(i + 1, end - i - 1);
+			i = end + 1;
+		} else {
+			size_t end = instruction.find_first_of(" \t\r\n\"", i);
+			if (end == std::string::npos)
+				end = instruction.size();
+			word = instruction.substr(i, end - i);
+			i = end;
+		}
+		words.push_back(word);
+	}
+	return words;
+}
+
+
+/*!	What a field shows: PAGE and NUMPAGES, REF and PAGEREF to a bookmark
+	(with its target and form in `details`), and HYPERLINK, whose result
+	keeps its text with the link in `details`. B_FIELD_NONE for a field
+	whose result stays as text.
+*/
+int32
+Reader::_FieldKind(const std::string& instruction, Field* details)
+{
+	std::vector<std::string> words = field_words(instruction);
+	if (details != NULL) {
+		details->target = 0;
+		details->form = B_REFERENCE_PAGE;
+		details->link = 0;
+	}
+	if (words.empty())
 		return B_FIELD_NONE;
-	size_t end = instruction.find_first_of(" \t\\", start);
-	std::string name = instruction.substr(start, end == std::string::npos
-		? std::string::npos : end - start);
-	if (strcasecmp(name.c_str(), "PAGE") == 0)
+	const char* name = words[0].c_str();
+	if (strcasecmp(name, "PAGE") == 0)
 		return B_FIELD_PAGE_NUMBER;
-	if (strcasecmp(name.c_str(), "NUMPAGES") == 0
-		|| strcasecmp(name.c_str(), "SECTIONPAGES") == 0)
+	if (strcasecmp(name, "NUMPAGES") == 0
+		|| strcasecmp(name, "SECTIONPAGES") == 0)
 		return B_FIELD_PAGE_COUNT;
+	if ((strcasecmp(name, "REF") == 0 || strcasecmp(name, "PAGEREF") == 0)
+		&& words.size() > 1 && words[1][0] != '\\') {
+		int32 form = B_REFERENCE_PAGE;
+		if (strcasecmp(name, "REF") == 0) {
+			form = B_REFERENCE_TEXT;
+			for (size_t i = 2; i < words.size(); i++) {
+				if (words[i] == "\\p")
+					form = B_REFERENCE_DIRECTION;
+			}
+		}
+		if (details != NULL) {
+			details->target = _Bookmark(words[1].c_str());
+			details->form = form;
+		}
+		return B_FIELD_REFERENCE;
+	}
+	if (strcasecmp(name, "HYPERLINK") == 0) {
+		std::string url;
+		std::string place;
+		for (size_t i = 1; i < words.size(); i++) {
+			if (words[i] == "\\l" && i + 1 < words.size())
+				place = words[++i];
+			else if (words[i] == "\\o" || words[i] == "\\t")
+				i++;
+			else if (words[i][0] != '\\' && url.empty())
+				url = words[i];
+		}
+		if (!place.empty())
+			url += "#" + place;
+		if (details != NULL && !url.empty())
+			details->link = fDocument.AddLink(url.c_str());
+		return B_FIELD_NONE;
+	}
+	if (details != NULL)
+		_Lose("fields");
 	return B_FIELD_NONE;
 }
 
 
 void
-Reader::_EmitField(int32 kind, const TextProperties& text)
+Reader::_EmitField(const Field& field, const TextProperties& text)
 {
-	TextProperties field = text;
-	field.attributes.field = kind;
-	field.attributes.field_target = 0;
-	field.attributes.field_form = 0;
-	_Append("\xef\xbf\xbc", 3, field);
+	TextProperties properties = text;
+	properties.attributes.field = field.kind;
+	properties.attributes.field_target = field.kind == B_FIELD_REFERENCE
+		? field.target : 0;
+	properties.attributes.field_form = field.kind == B_FIELD_REFERENCE
+		? field.form : 0;
+	properties.attributes.link = 0;
+	_Append("\xef\xbf\xbc", 3, properties);
+}
+
+
+//! The link of the HYPERLINK field whose result is being read, or 0.
+int32
+Reader::_FieldLink() const
+{
+	for (size_t i = fFields.size(); i > 0; i--) {
+		if (fFields[i - 1].result && fFields[i - 1].link != 0)
+			return fFields[i - 1].link;
+	}
+	return 0;
+}
+
+
+//! A bookmark by its name, made when it is new; 0 for no name.
+int32
+Reader::_Bookmark(const char* name)
+{
+	if (name == NULL || name[0] == '\0')
+		return 0;
+	int32 id = fDocument.FindBookmark(name);
+	return id != 0 ? id : fDocument.AddBookmark(name);
+}
+
+
+void
+Reader::_Lose(const char* what)
+{
+	fLost.insert(what);
 }
 
 
@@ -1387,6 +1567,9 @@ Reader::_FieldChar(pugi::xml_node node, const TextProperties& text)
 		Field field;
 		field.kind = B_FIELD_NONE;
 		field.result = false;
+		field.target = 0;
+		field.form = 0;
+		field.link = 0;
 		fFields.push_back(field);
 		return;
 	}
@@ -1395,17 +1578,17 @@ Reader::_FieldChar(pugi::xml_node node, const TextProperties& text)
 	Field& field = fFields.back();
 	if (strcmp(type, "separate") == 0 || strcmp(type, "end") == 0) {
 		bool wasResult = field.result;
-		if (!field.result) {
-			field.kind = _FieldKind(field.instruction);
-			field.result = true;
-		}
 		// Only a field whose outer fields show their results is shown.
 		bool shown = true;
 		for (size_t i = 0; i + 1 < fFields.size(); i++)
 			shown = shown && fFields[i].result
 				&& fFields[i].kind == B_FIELD_NONE;
+		if (!field.result) {
+			field.kind = _FieldKind(field.instruction, shown ? &field : NULL);
+			field.result = true;
+		}
 		if (!wasResult && shown && field.kind != B_FIELD_NONE)
-			_EmitField(field.kind, text);
+			_EmitField(field, text);
 		if (strcmp(type, "end") == 0)
 			fFields.pop_back();
 	}
@@ -1451,8 +1634,20 @@ Reader::_RunContent(pugi::xml_node node, const TextProperties& text,
 			_Append("\xe2\x80\x91", 3, text);
 		else if (strcmp(name, "w:softHyphen") == 0)
 			_Append("\xc2\xad", 2, text);
+		else if (strcmp(name, "w:ptab") == 0)
+			_Append("\t", 1, text);
 		else if (strcmp(name, "w:drawing") == 0)
 			_Drawing(child);
+		else if (strcmp(name, "w:pict") == 0)
+			_Vml(child, false);
+		else if (strcmp(name, "w:object") == 0)
+			_Vml(child, true);
+		else if (strcmp(name, "w:footnoteReference") == 0)
+			_Note(child, text, B_FOOTNOTE);
+		else if (strcmp(name, "w:endnoteReference") == 0)
+			_Note(child, text, B_ENDNOTE);
+		else if (strcmp(name, "w:commentReference") == 0)
+			_Lose("comments");
 		else if (strcmp(name, "mc:AlternateContent") == 0) {
 			// Word's own form comes first; the fallback is for older
 			// programs.
@@ -1460,7 +1655,8 @@ Reader::_RunContent(pugi::xml_node node, const TextProperties& text,
 			_RunContent(choice ? choice : child.child("mc:Fallback"), text,
 				hidden);
 		}
-		// w:pict and w:object (VML), notes and comments: round 4b.
+		// w:footnoteRef and w:endnoteRef in a note: the layout draws its
+		// number.
 	}
 }
 
@@ -1483,6 +1679,9 @@ Reader::_Run(pugi::xml_node run, const TextProperties& text)
 	properties.Apply(direct);
 	properties.attributes.direct |= direct.mask & B_CHARACTER_ALL;
 	bool hidden = rPr.child("w:vanish") && is_on(rPr.child("w:vanish"));
+	int32 link = _FieldLink();
+	if (link != 0)
+		properties.attributes.link = link;
 	_RunContent(run, properties, hidden);
 }
 
@@ -1508,8 +1707,11 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 		if (strcmp(name, "w:r") == 0)
 			_Run(child, text);
 		else if (strcmp(name, "w:fldSimple") == 0) {
-			int32 kind = _FieldKind(child.attribute("w:instr").value());
-			if (kind != B_FIELD_NONE) {
+			Field field;
+			field.result = true;
+			field.kind = _FieldKind(child.attribute("w:instr").value(),
+				_InFieldCode() ? NULL : &field);
+			if (field.kind != B_FIELD_NONE) {
 				if (!_InFieldCode()) {
 					TextProperties properties = text;
 					TextProperties direct;
@@ -1517,19 +1719,65 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 					properties.Apply(direct);
 					properties.attributes.direct |= direct.mask
 						& B_CHARACTER_ALL;
-					_EmitField(kind, properties);
+					_EmitField(field, properties);
 				}
+			} else if (field.link != 0) {
+				TextProperties linked = text;
+				linked.attributes.link = field.link;
+				_Inline(child, linked);
 			} else
 				_Inline(child, text);
-		} else if (strcmp(name, "w:sdt") == 0)
+		} else if (strcmp(name, "w:hyperlink") == 0) {
+			// A link to a web address (a relationship) or to a bookmark.
+			TextProperties linked = text;
+			std::string url;
+			Relationships::const_iterator relationship
+				= fRelationships->find(child.attribute("r:id").value());
+			if (relationship != fRelationships->end()
+				&& relationship->second.external)
+				url = relationship->second.target;
+			const char* place = child.attribute("w:anchor").value();
+			if (place[0] != '\0')
+				url += std::string("#") + place;
+			linked.attributes.link = url.empty() ? 0
+				: fDocument.AddLink(url.c_str());
+			_Inline(child, linked);
+		} else if (strcmp(name, "w:bookmarkStart") == 0) {
+			// Word's own marks (the last edit, the contents entries) are
+			// left out.
+			const char* mark = child.attribute("w:name").value();
+			if (strcmp(mark, "_GoBack") == 0
+				|| strncmp(mark, "_Toc", 4) == 0 || _InFieldCode())
+				continue;
+			int32 id = _Bookmark(mark);
+			document_location place;
+			if (id != 0
+				&& fDocument.GetBookmarkLocation(id, &place) != B_OK) {
+				TextProperties field = text;
+				field.attributes.field = B_FIELD_BOOKMARK;
+				field.attributes.field_target = id;
+				field.attributes.field_form = 0;
+				field.attributes.link = 0;
+				_Append("\xef\xbf\xbc", 3, field);
+			}
+		} else if (strcmp(name, "w:ins") == 0
+			|| strcmp(name, "w:moveTo") == 0) {
+			_Lose("tracked changes");
+			_Inline(child, text);
+		} else if (strcmp(name, "w:del") == 0
+			|| strcmp(name, "w:moveFrom") == 0)
+			_Lose("tracked changes");
+		else if (strcmp(name, "w:commentRangeStart") == 0)
+			_Lose("comments");
+		else if (strcmp(name, "m:oMath") == 0
+			|| strcmp(name, "m:oMathPara") == 0)
+			_Lose("equations");
+		else if (strcmp(name, "w:sdt") == 0)
 			_Inline(child.child("w:sdtContent"), text);
 		else if (strcmp(name, "mc:AlternateContent") == 0) {
 			pugi::xml_node choice = child.child("mc:Choice");
 			_Inline(choice ? choice : child.child("mc:Fallback"), text);
-		} else if (strcmp(name, "w:hyperlink") == 0
-			|| strcmp(name, "w:smartTag") == 0
-			|| strcmp(name, "w:ins") == 0
-			|| strcmp(name, "w:moveTo") == 0
+		} else if (strcmp(name, "w:smartTag") == 0
 			|| strcmp(name, "w:customXml") == 0
 			|| strcmp(name, "w:dir") == 0
 			|| strcmp(name, "w:bdo") == 0)
@@ -1673,20 +1921,33 @@ Reader::_Paragraph(pugi::xml_node node)
 		}
 		fParagraph = NULL;
 		for (size_t i = 0; i < fPendingImages.size(); i++) {
-			BImageBlock* image = static_cast<BImageBlock*>(fPendingImages[i]);
-			bool floating = image->Format().wrap != B_IMAGE_WRAP_INLINE;
-			if (!floating) {
+			BBlock* block = fPendingImages[i];
+			BImageBlock* image = block->Kind() == B_IMAGE_BLOCK
+				? static_cast<BImageBlock*>(block) : NULL;
+			bool floating = image != NULL
+				&& image->Format().wrap != B_IMAGE_WRAP_INLINE;
+			if (image != NULL && !floating) {
 				image_format format = image->Format();
 				format.alignment = alignment;
 				image->SetFormat(format);
+			} else if (block->Kind() == B_SHAPE_BLOCK) {
+				BShapeBlock* shape = static_cast<BShapeBlock*>(block);
+				shape_format format = shape->Format();
+				format.alignment = alignment;
+				shape->SetFormat(format);
+			} else if (block->Kind() == B_CHART_BLOCK) {
+				BChartBlock* chart = static_cast<BChartBlock*>(block);
+				chart_format format = chart->Format();
+				format.alignment = alignment;
+				chart->SetFormat(format);
 			}
 			if (floating && paragraphIndex >= 0) {
-				if (fFlow->AddBlock(image, paragraphIndex) != B_OK)
-					delete image;
+				if (fFlow->AddBlock(block, paragraphIndex) != B_OK)
+					delete block;
 				else
 					paragraphIndex++;
-			} else if (fFlow->AddBlock(image) != B_OK)
-				delete image;
+			} else if (fFlow->AddBlock(block) != B_OK)
+				delete block;
 			else
 				fLastImage = image;
 		}
@@ -1723,6 +1984,33 @@ Reader::_AddBlock(BBlock* block)
 }
 
 
+//! A picture in the package by its relationship ID; NULL when it is not.
+BImageBlock*
+Reader::_Picture(const char* id) const
+{
+	Relationships::const_iterator relationship = fRelationships->find(id);
+	// A picture that is only linked, not in the package, is left out.
+	if (id == NULL || id[0] == '\0' || relationship == fRelationships->end()
+		|| relationship->second.external || fZip == NULL)
+		return NULL;
+	const std::string& path = relationship->second.target;
+	size_t size = 0;
+	void* data = mz_zip_reader_extract_file_to_heap(fZip, path.c_str(), &size,
+		0);
+	if (data == NULL)
+		return NULL;
+	BImageBlock* image = new(std::nothrow) BImageBlock;
+	if (image == NULL || image->SetData(data, size, mime_from_name(path))
+			!= B_OK) {
+		mz_free(data);
+		delete image;
+		return NULL;
+	}
+	mz_free(data);
+	return image;
+}
+
+
 void
 Reader::_Drawing(pugi::xml_node drawing)
 {
@@ -1732,37 +2020,41 @@ Reader::_Drawing(pugi::xml_node drawing)
 		frame = drawing.child("wp:anchor");
 	if (!frame)
 		return;
-	pugi::xml_node picture = frame.child("a:graphic").child("a:graphicData")
-		.child("pic:pic");
-	if (!picture)
-		return;
-		// Shapes, text boxes and charts: round 4b.
-	const char* id = picture.child("pic:blipFill").child("a:blip")
-		.attribute("r:embed").value();
-	Relationships::const_iterator relationship = fRelationships->find(id);
-	// A picture that is only linked, not in the package, is left out.
-	if (id[0] == '\0' || relationship == fRelationships->end()
-		|| relationship->second.external || fZip == NULL)
-		return;
-	const std::string& path = relationship->second.target;
-	size_t size = 0;
-	void* data = mz_zip_reader_extract_file_to_heap(fZip, path.c_str(), &size,
-		0);
-	if (data == NULL)
-		return;
-	BImageBlock* image = new(std::nothrow) BImageBlock;
-	if (image == NULL || image->SetData(data, size, mime_from_name(path))
-			!= B_OK) {
-		mz_free(data);
-		delete image;
+	pugi::xml_node extent = frame.child("wp:extent");
+	float width = std::max(1.0f, emu(extent.attribute("cx"), 144));
+	float height = std::max(1.0f, emu(extent.attribute("cy"), 108));
+	pugi::xml_node properties = frame.child("wp:docPr");
+	const char* alt = properties.attribute("descr").value();
+	if (alt[0] == '\0')
+		alt = properties.attribute("title").value();
+
+	pugi::xml_node data = frame.child("a:graphic").child("a:graphicData");
+	pugi::xml_node picture = data.child("pic:pic");
+	if (!picture) {
+		const char* uri = data.attribute("uri").value();
+		if (data.child("wps:wsp"))
+			_Shape(data.child("wps:wsp"), width, height, alt);
+		else if (data.child("c:chart")) {
+			if (!_Chart(data.child("c:chart"), width, height, alt))
+				_Lose("charts");
+		} else if (data.child("wpg:wgp") || data.child("wpc:wpc"))
+			_Lose("drawings");
+		else if (strstr(uri, "/diagram") != NULL)
+			_Lose("SmartArt");
+		else if (strstr(uri, "/chart") != NULL)
+			_Lose("charts");
+		else
+			_Lose("objects");
 		return;
 	}
-	mz_free(data);
+	BImageBlock* image = _Picture(picture.child("pic:blipFill")
+		.child("a:blip").attribute("r:embed").value());
+	if (image == NULL)
+		return;
 
 	image_format format = image->Format();
-	pugi::xml_node extent = frame.child("wp:extent");
-	format.width = std::max(1.0f, emu(extent.attribute("cx"), 144));
-	format.height = std::max(1.0f, emu(extent.attribute("cy"), 108));
+	format.width = width;
+	format.height = height;
 	format.wrap = B_IMAGE_WRAP_INLINE;
 	if (!inlined) {
 		const char* align = frame.child("wp:positionH").child_value("wp:align");
@@ -1793,12 +2085,939 @@ Reader::_Drawing(pugi::xml_node drawing)
 			format.alignment = B_PARAGRAPH_ALIGN_RIGHT;
 	}
 	image->SetFormat(format);
-	pugi::xml_node properties = frame.child("wp:docPr");
-	const char* alt = properties.attribute("descr").value();
-	if (alt[0] == '\0')
-		alt = properties.attribute("title").value();
 	image->SetAltText(alt);
 	fPendingImages.push_back(image);
+}
+
+
+// #pragma mark - shapes and charts
+
+
+static void
+to_hsl(const rgb_color& color, float* h, float* s, float* l)
+{
+	float r = color.red / 255.0f;
+	float g = color.green / 255.0f;
+	float b = color.blue / 255.0f;
+	float high = std::max(r, std::max(g, b));
+	float low = std::min(r, std::min(g, b));
+	*l = (high + low) / 2;
+	*h = *s = 0;
+	if (high == low)
+		return;
+	float d = high - low;
+	*s = *l > 0.5f ? d / (2 - high - low) : d / (high + low);
+	if (high == r)
+		*h = (g - b) / d + (g < b ? 6 : 0);
+	else if (high == g)
+		*h = (b - r) / d + 2;
+	else
+		*h = (r - g) / d + 4;
+	*h /= 6;
+}
+
+
+static float
+hue_part(float p, float q, float t)
+{
+	if (t < 0)
+		t += 1;
+	if (t > 1)
+		t -= 1;
+	if (t < 1.0f / 6)
+		return p + (q - p) * 6 * t;
+	if (t < 0.5f)
+		return q;
+	if (t < 2.0f / 3)
+		return p + (q - p) * (2.0f / 3 - t) * 6;
+	return p;
+}
+
+
+static rgb_color
+from_hsl(float h, float s, float l, uint8 alpha)
+{
+	float r = l;
+	float g = l;
+	float b = l;
+	if (s > 0) {
+		float q = l < 0.5f ? l * (1 + s) : l + s - l * s;
+		float p = 2 * l - q;
+		r = hue_part(p, q, h + 1.0f / 3);
+		g = hue_part(p, q, h);
+		b = hue_part(p, q, h - 1.0f / 3);
+	}
+	return make_color((uint8)(r * 255 + 0.5f), (uint8)(g * 255 + 0.5f),
+		(uint8)(b * 255 + 0.5f), alpha);
+}
+
+
+/*!	The DrawingML colour in `parent` (a:srgbClr, a:schemeClr, a:sysClr or
+	a:prstClr) with its changes (lumMod, lumOff, shade, tint, alpha).
+	False when `parent` has none.
+*/
+bool
+Reader::_Color(pugi::xml_node parent, rgb_color* color) const
+{
+	pugi::xml_node node;
+	rgb_color value = make_color(0, 0, 0, 255);
+	bool found = false;
+	for (node = parent.first_child(); node && !found;
+			node = node.next_sibling()) {
+		const char* name = node.name();
+		if (strcmp(name, "a:srgbClr") == 0)
+			found = hex_color(node.attribute("val").value(), &value);
+		else if (strcmp(name, "a:sysClr") == 0)
+			found = hex_color(node.attribute("lastClr").value(), &value);
+		else if (strcmp(name, "a:schemeClr") == 0) {
+			std::string scheme = node.attribute("val").value();
+			if (scheme == "tx1")
+				scheme = "dk1";
+			else if (scheme == "bg1")
+				scheme = "lt1";
+			else if (scheme == "tx2")
+				scheme = "dk2";
+			else if (scheme == "bg2")
+				scheme = "lt2";
+			std::map<std::string, rgb_color>::const_iterator theme
+				= fThemeColors.find(scheme);
+			if (theme != fThemeColors.end()) {
+				value = theme->second;
+				found = true;
+			}
+		} else if (strcmp(name, "a:prstClr") == 0) {
+			const char* preset = node.attribute("val").value();
+			found = true;
+			if (strcmp(preset, "white") == 0)
+				value = make_color(255, 255, 255, 255);
+			else if (strcmp(preset, "red") == 0)
+				value = make_color(255, 0, 0, 255);
+			else if (strcmp(preset, "green") == 0)
+				value = make_color(0, 128, 0, 255);
+			else if (strcmp(preset, "blue") == 0)
+				value = make_color(0, 0, 255, 255);
+			else if (strcmp(preset, "black") != 0)
+				found = false;
+		}
+		if (found)
+			break;
+	}
+	if (!found)
+		return false;
+
+	for (pugi::xml_node change = node.first_child(); change;
+			change = change.next_sibling()) {
+		const char* name = change.name();
+		float amount = change.attribute("val").as_int(100000) / 100000.0f;
+		if (strcmp(name, "a:alpha") == 0)
+			value.alpha = (uint8)std::min(255.0f, amount * 255 + 0.5f);
+		else if (strcmp(name, "a:shade") == 0) {
+			value.red = (uint8)(value.red * amount + 0.5f);
+			value.green = (uint8)(value.green * amount + 0.5f);
+			value.blue = (uint8)(value.blue * amount + 0.5f);
+		} else if (strcmp(name, "a:tint") == 0) {
+			value.red = (uint8)(255 - (255 - value.red) * amount + 0.5f);
+			value.green = (uint8)(255 - (255 - value.green) * amount + 0.5f);
+			value.blue = (uint8)(255 - (255 - value.blue) * amount + 0.5f);
+		} else if (strcmp(name, "a:lumMod") == 0
+			|| strcmp(name, "a:lumOff") == 0) {
+			float h, s, l;
+			to_hsl(value, &h, &s, &l);
+			if (strcmp(name, "a:lumMod") == 0)
+				l *= amount;
+			else
+				l += change.attribute("val").as_int(0) / 100000.0f;
+			l = std::max(0.0f, std::min(1.0f, l));
+			value = from_hsl(h, s, l, value.alpha);
+		}
+	}
+	*color = value;
+	return true;
+}
+
+
+//! The line and fill of a wps:wsp, from its own properties or its style.
+void
+Reader::_ShapeLook(pugi::xml_node shape, shape_format* format) const
+{
+	pugi::xml_node properties = shape.child("wps:spPr");
+	pugi::xml_node style = shape.child("wps:style");
+
+	if (properties.child("a:noFill"))
+		format->fill_color.alpha = 0;
+	else if (properties.child("a:solidFill"))
+		_Color(properties.child("a:solidFill"), &format->fill_color);
+	else if (style.child("a:fillRef")) {
+		if (style.child("a:fillRef").attribute("idx").as_int(0) == 0
+			|| !_Color(style.child("a:fillRef"), &format->fill_color))
+			format->fill_color.alpha = 0;
+	}
+
+	pugi::xml_node line = properties.child("a:ln");
+	pugi::xml_node lineStyle = style.child("a:lnRef");
+	if (line.child("a:noFill"))
+		format->line_color.alpha = 0;
+	else {
+		if (line.child("a:solidFill"))
+			_Color(line.child("a:solidFill"), &format->line_color);
+		else if (lineStyle) {
+			if (lineStyle.attribute("idx").as_int(0) == 0
+				|| !_Color(lineStyle, &format->line_color))
+				format->line_color.alpha = 0;
+		}
+		// The Office theme's lines: 0.5, 1 and 1.5 points.
+		float width = lineStyle
+			? 0.5f * std::max(1, lineStyle.attribute("idx").as_int(1))
+			: format->line_width;
+		format->line_width = emu(line.attribute("w"), width);
+		if (format->line_width <= 0)
+			format->line_width = 0.75f;
+	}
+}
+
+
+//! The paragraphs of a text box into its flow.
+void
+Reader::_TextBoxFlow(pugi::xml_node content, BShapeBlock* shape)
+{
+	// The pictures in the box stay in it, the paragraph around it keeps
+	// its own; so do the fields.
+	std::vector<BBlock*> outer;
+	outer.swap(fPendingImages);
+	std::vector<Field> fields;
+	fields.swap(fFields);
+	try {
+		_CellFlow(content, shape->Flow());
+	} catch (...) {
+		for (size_t i = 0; i < fPendingImages.size(); i++)
+			delete fPendingImages[i];
+		fPendingImages.swap(outer);
+		fFields.swap(fields);
+		delete shape;
+		throw;
+	}
+	for (size_t i = 0; i < fPendingImages.size(); i++)
+		delete fPendingImages[i];
+	fPendingImages.swap(outer);
+	fFields.swap(fields);
+}
+
+
+//! A DrawingML shape (wps:wsp): a text box, rectangle, ellipse or line.
+void
+Reader::_Shape(pugi::xml_node node, float width, float height,
+	const char* alt)
+{
+	pugi::xml_node properties = node.child("wps:spPr");
+	pugi::xml_node content = node.child("wps:txbx").child("w:txbxContent");
+	const char* geometry = properties.child("a:prstGeom").attribute("prst")
+		.value();
+	shape_kind kind;
+	if (content)
+		kind = B_SHAPE_TEXT_BOX;
+	else if (strcmp(geometry, "rect") == 0
+		|| strcmp(geometry, "roundRect") == 0
+		|| strcmp(geometry, "flowChartProcess") == 0)
+		kind = B_SHAPE_RECTANGLE;
+	else if (strcmp(geometry, "ellipse") == 0
+		|| strcmp(geometry, "flowChartConnector") == 0)
+		kind = B_SHAPE_ELLIPSE;
+	else if (strcmp(geometry, "line") == 0
+		|| strcmp(geometry, "straightConnector1") == 0) {
+		pugi::xml_node line = properties.child("a:ln");
+		const char* head = line.child("a:tailEnd").attribute("type").value();
+		const char* start = line.child("a:headEnd").attribute("type")
+			.value();
+		kind = (head[0] != '\0' && strcmp(head, "none") != 0)
+				|| (start[0] != '\0' && strcmp(start, "none") != 0)
+			? B_SHAPE_ARROW : B_SHAPE_LINE;
+	} else {
+		// A figure Quill cannot draw.
+		_Lose("shapes");
+		return;
+	}
+
+	BShapeBlock* shape = new(std::nothrow) BShapeBlock(kind,
+		fBaseText.attributes);
+	if (shape == NULL || shape->InitCheck() != B_OK) {
+		delete shape;
+		throw (status_t)B_NO_MEMORY;
+	}
+	shape_format format = shape->Format();
+	format.width = width;
+	format.height = height;
+	pugi::xml_node transform = properties.child("a:xfrm");
+	bool flipH = transform.attribute("flipH").as_bool();
+	bool flipV = transform.attribute("flipV").as_bool();
+	if ((kind == B_SHAPE_LINE || kind == B_SHAPE_ARROW) && flipH != flipV)
+		format.flags |= B_SHAPE_FLIP_LINE;
+	_ShapeLook(node, &format);
+	shape->SetFormat(format);
+	shape->SetAltText(alt);
+	if (content)
+		_TextBoxFlow(content, shape);
+	fPendingImages.push_back(shape);
+}
+
+
+// The text of a chart's c:tx or c:title: its cached string or its rich
+// text.
+static std::string
+chart_text(pugi::xml_node node)
+{
+	pugi::xml_node cache = node.child("c:strRef").child("c:strCache");
+	if (cache)
+		return cache.child("c:pt").child_value("c:v");
+	if (node.child("c:v"))
+		return node.child_value("c:v");
+	std::string text;
+	for (pugi::xml_node paragraph = node.child("c:rich").child("a:p");
+			paragraph; paragraph = paragraph.next_sibling("a:p")) {
+		if (!text.empty())
+			text += " ";
+		for (pugi::xml_node run = paragraph.child("a:r"); run;
+				run = run.next_sibling("a:r"))
+			text += run.child_value("a:t");
+	}
+	return text;
+}
+
+
+// The points of a c:cat or c:val: their cache, or their literal values.
+static pugi::xml_node
+chart_points(pugi::xml_node node)
+{
+	const char* kSources[][2] = {
+		{ "c:strRef", "c:strCache" }, { "c:numRef", "c:numCache" },
+		{ "c:multiLvlStrRef", "c:multiLvlStrCache" }
+	};
+	for (size_t i = 0; i < sizeof(kSources) / sizeof(kSources[0]); i++) {
+		pugi::xml_node cache = node.child(kSources[i][0])
+			.child(kSources[i][1]);
+		if (cache) {
+			// Of several levels of labels, the innermost.
+			if (cache.child("c:lvl"))
+				return cache.child("c:lvl");
+			return cache;
+		}
+	}
+	if (node.child("c:strLit"))
+		return node.child("c:strLit");
+	return node.child("c:numLit");
+}
+
+
+/*!	A chart part (c:chart r:id): a bar, line or pie chart from its cached
+	numbers. False when it is not one Quill can read.
+*/
+bool
+Reader::_Chart(pugi::xml_node reference, float width, float height,
+	const char* alt)
+{
+	Relationships::const_iterator relationship = fRelationships->find(
+		reference.attribute("r:id").value());
+	if (relationship == fRelationships->end()
+		|| relationship->second.external)
+		return false;
+	pugi::xml_document xml;
+	if (!_Load(relationship->second.target, xml))
+		return false;
+	pugi::xml_node chartNode = xml.child("c:chartSpace").child("c:chart");
+	pugi::xml_node plot = chartNode.child("c:plotArea");
+	pugi::xml_node group;
+	int32 kind = B_CHART_BAR;
+	for (pugi::xml_node child = plot.first_child(); child;
+			child = child.next_sibling()) {
+		const char* name = child.name();
+		if (strcmp(name, "c:barChart") == 0
+			|| strcmp(name, "c:bar3DChart") == 0)
+			kind = B_CHART_BAR;
+		else if (strcmp(name, "c:lineChart") == 0
+			|| strcmp(name, "c:line3DChart") == 0
+			|| strcmp(name, "c:areaChart") == 0)
+			kind = B_CHART_LINE;
+		else if (strcmp(name, "c:pieChart") == 0
+			|| strcmp(name, "c:pie3DChart") == 0
+			|| strcmp(name, "c:doughnutChart") == 0)
+			kind = B_CHART_PIE;
+		else
+			continue;
+		group = child;
+		break;
+	}
+	if (!group || !group.child("c:ser"))
+		return false;
+
+	std::vector<pugi::xml_node> series;
+	for (pugi::xml_node node = group.child("c:ser"); node;
+			node = node.next_sibling("c:ser"))
+		series.push_back(node);
+	pugi::xml_node labels = chart_points(series[0].child("c:cat"));
+	int32 rows = 0;
+	for (size_t s = 0; s < series.size(); s++) {
+		pugi::xml_node values = chart_points(series[s].child("c:val"));
+		rows = std::max(rows, values.child("c:ptCount").attribute("val")
+			.as_int(0));
+	}
+	rows = std::min(rows, BChartBlock::kMaxRows);
+	int32 count = std::min((int32)series.size(), BChartBlock::kMaxSeries);
+	if (rows < 1 || count < 1)
+		return false;
+
+	BChartBlock* chart = new(std::nothrow) BChartBlock;
+	if (chart == NULL || chart->InitCheck() != B_OK
+		|| chart->SetSize(rows, count) != B_OK) {
+		delete chart;
+		throw (status_t)B_NO_MEMORY;
+	}
+	for (int32 r = 0; r < rows; r++)
+		chart->SetRowLabel(r, "");
+	for (pugi::xml_node point = labels.child("c:pt"); point;
+			point = point.next_sibling("c:pt")) {
+		int32 index = point.attribute("idx").as_int(-1);
+		if (index >= 0 && index < rows)
+			chart->SetRowLabel(index, point.child_value("c:v"));
+	}
+	bool values = group.child("c:dLbls").child("c:showVal")
+		.attribute("val").as_bool();
+	for (int32 s = 0; s < count; s++) {
+		chart->SetSeriesName(s, chart_text(series[s].child("c:tx")).c_str());
+		pugi::xml_node points = chart_points(series[s].child("c:val"));
+		for (pugi::xml_node point = points.child("c:pt"); point;
+				point = point.next_sibling("c:pt")) {
+			int32 index = point.attribute("idx").as_int(-1);
+			if (index >= 0 && index < rows)
+				chart->SetValue(index, s, strtod(point.child_value("c:v"),
+					NULL));
+		}
+		pugi::xml_node labelsOn = series[s].child("c:dLbls");
+		if (labelsOn && !labelsOn.child("c:delete").attribute("val")
+				.as_bool() && labelsOn.child("c:showVal").attribute("val")
+				.as_bool())
+			values = true;
+	}
+	if ((int32)series.size() > count)
+		_Lose("charts");
+
+	chart_format format = chart->Format();
+	format.kind = kind;
+	format.width = width;
+	format.height = height;
+	format.flags = 0;
+	if (chartNode.child("c:legend"))
+		format.flags |= B_CHART_LEGEND;
+	if (values)
+		format.flags |= B_CHART_VALUES;
+	chart->SetFormat(format);
+
+	// A title without text is the name of the only series.
+	std::string title;
+	pugi::xml_node titleNode = chartNode.child("c:title");
+	if (titleNode) {
+		title = chart_text(titleNode.child("c:tx"));
+		if (title.empty() && count == 1)
+			title = chart->SeriesName(0);
+	} else if (!chartNode.child("c:autoTitleDeleted").attribute("val")
+			.as_bool() && count == 1)
+		title = chart->SeriesName(0);
+	chart->SetTitle(title.c_str());
+	chart->SetAltText(alt);
+	fPendingImages.push_back(chart);
+	return true;
+}
+
+
+// #pragma mark - VML
+
+
+// A VML length ("72pt", "1in", "2.5cm", "96px", "96"): points.
+static float
+vml_length(const std::string& value, float fallback)
+{
+	if (value.empty())
+		return fallback;
+	char* end = NULL;
+	float number = strtof(value.c_str(), &end);
+	if (end == value.c_str())
+		return fallback;
+	if (strncmp(end, "pt", 2) == 0)
+		return number;
+	if (strncmp(end, "in", 2) == 0)
+		return number * 72.0f;
+	if (strncmp(end, "cm", 2) == 0)
+		return number * 72.0f / 2.54f;
+	if (strncmp(end, "mm", 2) == 0)
+		return number * 72.0f / 25.4f;
+	if (strncmp(end, "em", 2) == 0)
+		return number * 12.0f;
+	// Pixels, also without a unit.
+	return number * 0.75f;
+}
+
+
+// One property of a VML style attribute ("width:72pt;height:36pt").
+static std::string
+vml_style(const char* style, const char* property)
+{
+	std::string text = style;
+	std::string key = std::string(property) + ":";
+	size_t start = 0;
+	while (start < text.size()) {
+		size_t end = text.find(';', start);
+		if (end == std::string::npos)
+			end = text.size();
+		std::string part = text.substr(start, end - start);
+		size_t first = part.find_first_not_of(" \t");
+		if (first != std::string::npos
+			&& part.compare(first, key.size(), key) == 0)
+			return part.substr(first + key.size());
+		start = end + 1;
+	}
+	return std::string();
+}
+
+
+// A VML colour: "#rrggbb", "#rgb" or a name, perhaps followed by
+// " [64]".
+static bool
+vml_color(const char* value, rgb_color* color)
+{
+	std::string text = value;
+	size_t space = text.find(' ');
+	if (space != std::string::npos)
+		text.erase(space);
+	if (text.empty())
+		return false;
+	if (text[0] == '#') {
+		text.erase(0, 1);
+		if (text.size() == 3) {
+			std::string wide;
+			for (size_t i = 0; i < 3; i++)
+				wide += std::string(2, text[i]);
+			text = wide;
+		}
+		return hex_color(text.c_str(), color);
+	}
+	static const struct {
+		const char*	name;
+		uint32		value;
+	} kNames[] = {
+		{ "black", 0x000000 }, { "white", 0xffffff }, { "red", 0xff0000 },
+		{ "green", 0x008000 }, { "blue", 0x0000ff }, { "yellow", 0xffff00 },
+		{ "gray", 0x808080 }, { "silver", 0xc0c0c0 }, { "navy", 0x000080 },
+		{ "maroon", 0x800000 }, { "lime", 0x00ff00 }, { "aqua", 0x00ffff },
+		{ "fuchsia", 0xff00ff }, { "olive", 0x808000 },
+		{ "purple", 0x800080 }, { "teal", 0x008080 }
+	};
+	for (size_t i = 0; i < sizeof(kNames) / sizeof(kNames[0]); i++) {
+		if (strcasecmp(text.c_str(), kNames[i].name) == 0) {
+			*color = make_color((kNames[i].value >> 16) & 0xff,
+				(kNames[i].value >> 8) & 0xff, kNames[i].value & 0xff, 255);
+			return true;
+		}
+	}
+	return false;
+}
+
+
+static bool
+vml_false(pugi::xml_attribute attribute)
+{
+	const char* value = attribute.value();
+	return strcmp(value, "f") == 0 || strcmp(value, "false") == 0;
+}
+
+
+/*!	Word's older drawings (w:pict, and the picture of an embedded object
+	in w:object): pictures, rectangles, ellipses, lines and text boxes.
+*/
+void
+Reader::_Vml(pugi::xml_node pict, bool object)
+{
+	if (object)
+		_Lose("objects");
+	for (pugi::xml_node node = pict.first_child(); node;
+			node = node.next_sibling()) {
+		if (node.type() != pugi::node_element)
+			continue;
+		const char* name = node.name();
+		if (strcmp(name, "v:group") == 0) {
+			_Lose("drawings");
+			continue;
+		}
+		bool line = strcmp(name, "v:line") == 0;
+		if (strcmp(name, "v:shape") != 0 && strcmp(name, "v:rect") != 0
+			&& strcmp(name, "v:roundrect") != 0
+			&& strcmp(name, "v:oval") != 0 && !line
+			&& strcmp(name, "v:image") != 0)
+			continue;
+
+		const char* style = node.attribute("style").value();
+		float width = vml_length(vml_style(style, "width"), 144);
+		float height = vml_length(vml_style(style, "height"), 108);
+		const char* alt = node.attribute("alt").value();
+		if (alt[0] == '\0')
+			alt = node.attribute("o:title").value();
+
+		pugi::xml_node imageData = node.child("v:imagedata");
+		const char* id = imageData.attribute("r:id").value();
+		if (id[0] == '\0')
+			id = imageData.attribute("r:pict").value();
+		if (id[0] == '\0')
+			id = node.attribute("r:id").value();
+		if (id[0] != '\0') {
+			BImageBlock* image = _Picture(id);
+			if (image == NULL)
+				continue;
+			image_format format = image->Format();
+			format.width = std::max(1.0f, width);
+			format.height = std::max(1.0f, height);
+			format.wrap = B_IMAGE_WRAP_INLINE;
+			image->SetFormat(format);
+			image->SetAltText(alt);
+			fPendingImages.push_back(image);
+			continue;
+		}
+
+		pugi::xml_node content = node.child("v:textbox")
+			.child("w:txbxContent");
+		shape_kind kind;
+		if (content)
+			kind = B_SHAPE_TEXT_BOX;
+		else if (line) {
+			const char* head = node.child("v:stroke")
+				.attribute("endarrow").value();
+			const char* start = node.child("v:stroke")
+				.attribute("startarrow").value();
+			kind = (head[0] != '\0' && strcmp(head, "none") != 0)
+					|| (start[0] != '\0' && strcmp(start, "none") != 0)
+				? B_SHAPE_ARROW : B_SHAPE_LINE;
+		} else if (strcmp(name, "v:oval") == 0)
+			kind = B_SHAPE_ELLIPSE;
+		else if (strcmp(name, "v:rect") == 0
+			|| strcmp(name, "v:roundrect") == 0)
+			kind = B_SHAPE_RECTANGLE;
+		else {
+			// A v:shape with a path of its own.
+			_Lose("shapes");
+			continue;
+		}
+
+		BShapeBlock* shape = new(std::nothrow) BShapeBlock(kind,
+			fBaseText.attributes);
+		if (shape == NULL || shape->InitCheck() != B_OK) {
+			delete shape;
+			throw (status_t)B_NO_MEMORY;
+		}
+		shape_format format = shape->Format();
+		if (line && strcmp(name, "v:line") == 0) {
+			// from="x,y" to="x,y"
+			std::string from = node.attribute("from").value();
+			std::string to = node.attribute("to").value();
+			size_t a = from.find(',');
+			size_t b = to.find(',');
+			float x1 = vml_length(from.substr(0, a), 0);
+			float y1 = a == std::string::npos ? 0
+				: vml_length(from.substr(a + 1), 0);
+			float x2 = vml_length(to.substr(0, b), 0);
+			float y2 = b == std::string::npos ? 0
+				: vml_length(to.substr(b + 1), 0);
+			format.width = fabsf(x2 - x1);
+			format.height = fabsf(y2 - y1);
+			if ((x2 - x1) * (y2 - y1) < 0)
+				format.flags |= B_SHAPE_FLIP_LINE;
+		} else {
+			format.width = width;
+			format.height = line ? 0 : height;
+		}
+		// VML draws a white fill and a black line unless it says else.
+		if (vml_false(node.attribute("filled")))
+			format.fill_color.alpha = 0;
+		else if (!vml_color(node.attribute("fillcolor").value(),
+				&format.fill_color))
+			format.fill_color = make_color(255, 255, 255, 255);
+		if (vml_false(node.attribute("stroked")))
+			format.line_color.alpha = 0;
+		else {
+			if (!vml_color(node.attribute("strokecolor").value(),
+					&format.line_color))
+				format.line_color = make_color(0, 0, 0, 255);
+			format.line_width = vml_length(
+				node.attribute("strokeweight").value(), 0.75f);
+			if (format.line_width <= 0)
+				format.line_width = 0.75f;
+		}
+		shape->SetFormat(format);
+		shape->SetAltText(alt);
+		if (content)
+			_TextBoxFlow(content, shape);
+		fPendingImages.push_back(shape);
+	}
+}
+
+
+// #pragma mark - notes and contents
+
+
+//! footnotes.xml or endnotes.xml, by w:id.
+void
+Reader::_ReadNotes(int32 kind)
+{
+	int32 index = kind == B_ENDNOTE ? 1 : 0;
+	if (fNotesRead[index])
+		return;
+	fNotesRead[index] = true;
+	std::string part = _Target(fDocumentRelationships,
+		kind == B_ENDNOTE ? "/endnotes" : "/footnotes");
+	if (!_Load(part, fNotesXML[index]))
+		return;
+	_LoadRelationships(part, fNoteRelationships[index]);
+	pugi::xml_node root = fNotesXML[index].child(kind == B_ENDNOTE
+		? "w:endnotes" : "w:footnotes");
+	const char* element = kind == B_ENDNOTE ? "w:endnote" : "w:footnote";
+	for (pugi::xml_node note = root.child(element); note;
+			note = note.next_sibling(element)) {
+		// The separator lines are the page's, not notes.
+		const char* type = note.attribute("w:type").value();
+		if (type[0] == '\0' || strcmp(type, "normal") == 0)
+			fNoteNodes[index][note.attribute("w:id").value()] = note;
+	}
+}
+
+
+//! A footnote or endnote: its text into a new note, its number here.
+void
+Reader::_Note(pugi::xml_node reference, const TextProperties& text,
+	int32 kind)
+{
+	_ReadNotes(kind);
+	int32 index = kind == B_ENDNOTE ? 1 : 0;
+	std::map<std::string, pugi::xml_node>::iterator found
+		= fNoteNodes[index].find(reference.attribute("w:id").value());
+	if (found == fNoteNodes[index].end() || fDepth >= kMaxDepth)
+		return;
+	int32 id = fDocument.AddNote((note_kind)kind);
+	BFlow* flow = fDocument.NoteAt(id);
+	if (flow == NULL)
+		return;
+
+	// The note's paragraphs, read like a table cell with the note part's
+	// relationships; a picture of the paragraph around it stays with that
+	// paragraph.
+	pugi::xml_node node = found->second;
+	fNoteNodes[index].erase(found);
+		// read once, also when the file names it twice
+	std::vector<BBlock*> outer;
+	outer.swap(fPendingImages);
+	std::vector<Field> fields;
+	fields.swap(fFields);
+	const Relationships* relationships = fRelationships;
+	fRelationships = &fNoteRelationships[index];
+	try {
+		_CellFlow(node, flow);
+	} catch (...) {
+		for (size_t i = 0; i < fPendingImages.size(); i++)
+			delete fPendingImages[i];
+		fPendingImages.swap(outer);
+		fFields.swap(fields);
+		fRelationships = relationships;
+		throw;
+	}
+	for (size_t i = 0; i < fPendingImages.size(); i++)
+		delete fPendingImages[i];
+	fPendingImages.swap(outer);
+	fFields.swap(fields);
+	fRelationships = relationships;
+	// Word puts a space between the note's number and its text.
+	if (flow->CountBlocks() > 0
+		&& flow->BlockAt(0)->Kind() == B_PARAGRAPH_BLOCK) {
+		BParagraph* first = static_cast<BParagraph*>(flow->BlockAt(0));
+		if (first->Length() > 0 && first->Text()[0] == ' ')
+			first->DeleteText(0, 1);
+	}
+
+	TextProperties field = text;
+	field.attributes.field = B_FIELD_NOTE;
+	field.attributes.field_target = id;
+	field.attributes.field_form = 0;
+	field.attributes.link = 0;
+	_Append("\xef\xbf\xbc", 3, field);
+}
+
+
+/*!	A table of contents: the w:sdt Word puts around its TOC field. Quill
+	makes the entries itself, so only the levels, the switches and the
+	title are read. False when `sdt` is something else.
+*/
+bool
+Reader::_Contents(pugi::xml_node sdt)
+{
+	const char* gallery = sdt.child("w:sdtPr").child("w:docPartObj")
+		.child("w:docPartGallery").attribute("w:val").value();
+	if (strcmp(gallery, "Table of Contents") != 0)
+		return false;
+	pugi::xml_node content = sdt.child("w:sdtContent");
+
+	// The TOC field's instruction.
+	std::string instruction;
+	pugi::xpath_node_set codes = content.select_nodes(
+		".//w:instrText | .//w:fldSimple");
+	codes.sort();
+	for (size_t i = 0; i < codes.size(); i++) {
+		pugi::xml_node code = codes[i].node();
+		instruction += strcmp(code.name(), "w:fldSimple") == 0
+			? code.attribute("w:instr").value() : code.child_value();
+	}
+	// The title: the paragraph in the TOC Heading style before the field.
+	std::string title;
+	for (pugi::xml_node paragraph = content.child("w:p"); paragraph;
+			paragraph = paragraph.next_sibling("w:p")) {
+		std::string style = paragraph.child("w:pPr").child("w:pStyle")
+			.attribute("w:val").value();
+		std::map<std::string, Style>::const_iterator found
+			= fStyles.find(style);
+		bool heading = style == "TOCHeading" || (found != fStyles.end()
+			&& strcasecmp(found->second.name.c_str(), "TOC Heading") == 0);
+		if (!heading)
+			break;
+		pugi::xpath_node_set texts = paragraph.select_nodes(".//w:t");
+		for (size_t i = 0; i < texts.size(); i++)
+			title += texts[i].node().child_value();
+		break;
+	}
+	return _AddContents(instruction, content, title);
+}
+
+
+/*!	A TOC field without the w:sdt around it, which starts in `paragraph`:
+	the last paragraph of the field, or an empty node when `paragraph`
+	starts no TOC field.
+*/
+pugi::xml_node
+Reader::_ContentsField(pugi::xml_node paragraph, std::string* instruction)
+{
+	// The first field of the paragraph and its instruction.
+	pugi::xpath_node_set codes = paragraph.select_nodes(
+		".//w:fldChar | .//w:instrText");
+	// A union is not in document order by itself.
+	codes.sort();
+	size_t i = 0;
+	if (codes.size() == 0 || strcmp(codes[0].node().name(), "w:fldChar") != 0
+		|| strcmp(codes[0].node().attribute("w:fldCharType").value(),
+			"begin") != 0)
+		return pugi::xml_node();
+	for (i = 1; i < codes.size()
+			&& strcmp(codes[i].node().name(), "w:instrText") == 0; i++)
+		*instruction += codes[i].node().child_value();
+	std::vector<std::string> words = field_words(*instruction);
+	if (words.empty() || strcasecmp(words[0].c_str(), "TOC") != 0)
+		return pugi::xml_node();
+
+	// The paragraph where the field ends.
+	int32 depth = 0;
+	for (pugi::xml_node node = paragraph; node; node = node.next_sibling()) {
+		if (node.type() != pugi::node_element)
+			continue;
+		pugi::xpath_node_set marks = node.select_nodes(".//w:fldChar");
+		for (size_t m = 0; m < marks.size(); m++) {
+			const char* type = marks[m].node().attribute("w:fldCharType")
+				.value();
+			if (strcmp(type, "begin") == 0)
+				depth++;
+			else if (strcmp(type, "end") == 0 && --depth == 0)
+				return node;
+		}
+	}
+	return pugi::xml_node();
+}
+
+
+//! Removes the runs up to the field's end mark from  paragraph when text
+//! follows that mark. Returns whether such text was left.
+bool
+Reader::_TrimFieldEnd(pugi::xml_node paragraph)
+{
+	pugi::xml_node endRun;
+	for (pugi::xml_node node = paragraph.first_child(); node;
+			node = node.next_sibling()) {
+		pugi::xpath_node_set marks = node.select_nodes(
+			".//w:fldChar[@w:fldCharType='end']");
+		if (!marks.empty() || strcmp(node.name(), "w:fldChar") == 0)
+			endRun = node;
+	}
+	if (!endRun)
+		return false;
+
+	bool text = false;
+	for (pugi::xml_node node = endRun.next_sibling(); node && !text;
+			node = node.next_sibling()) {
+		text = strcmp(node.name(), "w:t") == 0
+			|| !node.select_nodes(".//w:t").empty();
+	}
+	if (!text)
+		return false;
+
+	pugi::xml_node node = paragraph.first_child();
+	while (node) {
+		pugi::xml_node next = node.next_sibling();
+		bool done = node == endRun;
+		if (strcmp(node.name(), "w:pPr") != 0)
+			paragraph.remove_child(node);
+		if (done)
+			break;
+		node = next;
+	}
+	return true;
+}
+
+
+//! A contents block from a TOC field's instruction.
+bool
+Reader::_AddContents(const std::string& instruction, pugi::xml_node scope,
+	const std::string& title)
+{
+	std::vector<std::string> words = field_words(instruction);
+	size_t start = 0;
+	while (start < words.size() && strcasecmp(words[start].c_str(), "TOC"))
+		start++;
+	if (start == words.size())
+		return false;
+
+	BContentsBlock* contents = new(std::nothrow) BContentsBlock;
+	if (contents == NULL)
+		throw (status_t)B_NO_MEMORY;
+	contents_format format = contents->Format();
+	format.levels = 3;
+	format.flags = B_CONTENTS_PAGE_NUMBERS | B_CONTENTS_DOT_LEADERS;
+	for (size_t i = start + 1; i < words.size(); i++) {
+		if (words[i] == "\\o") {
+			// "1-3"
+			if (i + 1 < words.size() && words[i + 1][0] != '\\') {
+				std::string range = words[++i];
+				size_t dash = range.find('-');
+				int32 last = atoi(dash == std::string::npos ? range.c_str()
+					: range.c_str() + dash + 1);
+				if (last > 0)
+					format.levels = std::max(1, std::min(3, (int32)last));
+			}
+		} else if (words[i] == "\\h")
+			format.flags |= B_CONTENTS_LINKS;
+		else if (words[i] == "\\n")
+			format.flags &= ~(B_CONTENTS_PAGE_NUMBERS
+				| B_CONTENTS_DOT_LEADERS);
+	}
+	// Dot leaders: the first entry's tab, when the field's result has one.
+	pugi::xpath_node tab = scope.select_node(".//w:pPr/w:tabs/w:tab");
+	if (tab && (format.flags & B_CONTENTS_PAGE_NUMBERS) != 0) {
+		const char* leader = tab.node().attribute("w:leader").value();
+		if (leader[0] == '\0' || strcmp(leader, "none") == 0)
+			format.flags &= ~B_CONTENTS_DOT_LEADERS;
+	}
+	contents->SetFormat(format);
+
+	contents->SetTitle(title.c_str());
+	_AddBlock(contents);
+	return true;
 }
 
 
@@ -2219,13 +3438,39 @@ Reader::_Body(pugi::xml_node node)
 		if (child.type() != pugi::node_element)
 			continue;
 		const char* name = child.name();
-		if (strcmp(name, "w:p") == 0)
-			_Paragraph(child);
-		else if (strcmp(name, "w:tbl") == 0)
+		if (strcmp(name, "w:p") == 0) {
+			// A TOC field over several paragraphs is one contents block.
+			std::string instruction;
+			pugi::xml_node last = fFields.empty()
+				? _ContentsField(child, &instruction) : pugi::xml_node();
+			if (!last || !_AddContents(instruction, child, std::string())) {
+				_Paragraph(child);
+				continue;
+			}
+			// Word often ends the field in the first paragraph after the
+			// table, such as the first heading: that text is still read.
+			bool tail = _TrimFieldEnd(last);
+			for (pugi::xml_node skipped = child;; skipped = skipped
+					.next_sibling()) {
+				if (skipped == last && tail)
+					break;
+				pugi::xml_node sectPr = skipped.child("w:pPr")
+					.child("w:sectPr");
+				if (sectPr && fSection != NULL
+					&& fFlow == fSection->Flow(B_BODY_FLOW))
+					_EndSection(sectPr, false);
+				if (skipped == last)
+					break;
+			}
+			if (tail)
+				_Paragraph(last);
+			child = last;
+		} else if (strcmp(name, "w:tbl") == 0)
 			_Table(child);
-		else if (strcmp(name, "w:sdt") == 0)
-			_Body(child.child("w:sdtContent"));
-		else if (strcmp(name, "w:customXml") == 0)
+		else if (strcmp(name, "w:sdt") == 0) {
+			if (!_Contents(child))
+				_Body(child.child("w:sdtContent"));
+		} else if (strcmp(name, "w:customXml") == 0)
 			_Body(child);
 		else if (strcmp(name, "mc:AlternateContent") == 0) {
 			pugi::xml_node choice = child.child("mc:Choice");
@@ -2388,10 +3633,18 @@ Reader::Read(const void* data, size_t size)
 
 
 status_t
-docx_to_document(const void* data, size_t size, BDocument& document)
+docx_to_document(const void* data, size_t size, BDocument& document,
+	BMessage* lost)
 {
 	if (document.InitCheck() != B_OK)
 		return document.InitCheck();
 	Reader reader(document);
-	return reader.Read(data, size);
+	status_t status = reader.Read(data, size);
+	if (status == B_OK && lost != NULL) {
+		const std::set<std::string>& what = reader.Lost();
+		for (std::set<std::string>::const_iterator i = what.begin();
+				i != what.end(); i++)
+			lost->AddString(DOCX_LOST_FIELD, i->c_str());
+	}
+	return status;
 }

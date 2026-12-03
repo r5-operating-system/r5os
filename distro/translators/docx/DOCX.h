@@ -11,6 +11,7 @@
 
 
 #include <DataIO.h>
+#include <Message.h>
 
 #include <document/Document.h>
 
@@ -25,9 +26,16 @@
 // ZIP directory and that one entry.
 bool is_docx(BPositionIO& source);
 
-// The DOCX package in `data` into `document`.
+// What a document has that Quill cannot keep: one string per kind, added to
+// the translator's extension message ("tracked changes", "comments",
+// "fields", "equations", "SmartArt", "shapes", "drawings", "charts",
+// "objects", "page headers").
+#define DOCX_LOST_FIELD		"r5:lost"
+
+// The DOCX package in `data` into `document`; what is lost is added to
+// `lost` when it is not NULL.
 status_t docx_to_document(const void* data, size_t size,
-	BDocumentKit::BDocument& document);
+	BDocumentKit::BDocument& document, BMessage* lost = NULL);
 
 // `document` as a DOCX package.
 status_t document_to_docx(const BDocumentKit::BDocument& document,
