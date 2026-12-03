@@ -1,0 +1,72 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Fast policy checks on every pull request to main: SPDX headers, SPDX
+# snippets in someone else's files, nothing under haiku/, and no line-ending
+# rewrites. The logic is scripts/check-pr-policy.py, which a contributor can
+# run before pushing (CONTRIBUTING.md, "Checks on a pull request").
+#
+# pull_request, not pull_request_target: the job runs with a read-only token
+# and no secrets, also for a pull request from a fork.
+
+name: policy checks
+
+on:
+  pull_request:
+    branches: [main]
+    # The labels upstream-merge and third-party-import change what the
+    # checks allow, so adding or removing one runs them again.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: policy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  policy:
+    name: policy checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Only scripts/ is put on disk. The repository is large (haiku/ alone
+      # has 26,000 files), so the history is fetched without file contents
+      # (blob:none) and only as deep as the merge base; the script fetches
+      # the files it reads.
+      - name: Check out scripts/
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Fetch the base and the pull request down to their merge base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --no-tags --filter=blob:none --depth=50 origin "$BASE_SHA" "$HEAD_SHA"
+          for depth in 200 1000 5000; do
+            git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null && exit 0
+            git fetch --no-tags --filter=blob:none --deepen="$depth" origin "$BASE_SHA" "$HEAD_SHA"
+          done
+          git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null && exit 0
+          git fetch --no-tags --filter=blob:none --unshallow origin "$BASE_SHA" "$HEAD_SHA"
+
+      - name: Run scripts/check-pr-policy.py
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          args=()
+          IFS=',' read -r -a labels <<< "$LABELS"
+          for label in "${labels[@]}"; do
+            case "$label" in
+              upstream-merge|third-party-import) args+=(--label "$label") ;;
+            esac
+          done
+          python3 scripts/check-pr-policy.py --github "${args[@]}" "$BASE_SHA" "$HEAD_SHA"
