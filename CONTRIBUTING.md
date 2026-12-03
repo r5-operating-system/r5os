@@ -141,4 +141,36 @@ not even ported or rewritten from it. The design document of such a part says so
   [`CHANGELOG.md`](CHANGELOG.md): the problem, what changed, its limits, and how
   it was tested. Only claim tests that ran.
 
+## Checks on a pull request
+
+Every pull request to `main` runs a few fast checks ("policy checks" on the
+pull request page). They take seconds and catch what is easy to miss by hand:
+
+- **New files have a licence line.** A new code file, script or Jamfile needs an
+  `SPDX-License-Identifier` near the top (see Licences above).
+- **Your lines in someone else's file are in a snippet.** In a file with a
+  Haiku, NTFS-3G or other outside copyright header, every line you add or change
+  sits between `SPDX-SnippetBegin` and `SPDX-SnippetEnd`. When you copy a file
+  from `haiku/` into `distro/`, only the lines that differ from the Haiku file
+  count. Comments and blank lines don't.
+- **Nothing changes under `haiku/`.**
+- **Line endings stay as they were.** A file rewritten from CRLF to LF (or back)
+  fails, and so do trailing spaces and other `git diff --check` errors in your
+  lines.
+
+Each problem is shown on its file and line. Run the same script before you push:
+
+```sh
+git fetch origin
+python3 scripts/check-pr-policy.py origin/main HEAD
+```
+
+It needs only Python 3 and git, and reads git objects, not your working files,
+so commit first. Two labels change what is allowed; only the owner sets them:
+`upstream-merge` for a merge from Haiku that touches `haiku/`, and
+`third-party-import` for bringing in or updating someone else's code as a whole
+(a library update keeps upstream's lines and headers). Files under
+`distro/third_party/` and `distro/fonts/` are always taken as upstream wrote
+them.
+
 That's it. If something here is unclear, ask in your pull request.
