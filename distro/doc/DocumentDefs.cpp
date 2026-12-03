@@ -8,6 +8,8 @@
 
 #include <string.h>
 
+#include <algorithm>
+
 
 namespace BDocumentKit {
 
@@ -52,6 +54,8 @@ default_page_setup(page_setup* setup, bool letter)
 		setup->top_margin = setup->left_margin = setup->bottom_margin
 			= setup->right_margin = margin;
 	}
+	setup->columns = 1;
+	setup->column_spacing = 36;	// 1.27 cm, half an inch
 }
 
 
@@ -97,7 +101,8 @@ operator==(const character_attributes& a, const character_attributes& b)
 		&& (same_color(a.highlight, b.highlight)
 			|| (a.highlight.alpha == 0 && b.highlight.alpha == 0))
 		&& strcmp(a.language, b.language) == 0 && a.style == b.style
-		&& a.direct == b.direct && a.field == b.field;
+		&& a.direct == b.direct && a.field == b.field && a.link == b.link
+		&& a.field_target == b.field_target && a.field_form == b.field_form;
 }
 
 
@@ -128,7 +133,9 @@ operator==(const page_setup& a, const page_setup& b)
 		&& a.left_margin == b.left_margin
 		&& a.bottom_margin == b.bottom_margin
 		&& a.right_margin == b.right_margin
-		&& a.first_page_number == b.first_page_number && a.flags == b.flags;
+		&& a.first_page_number == b.first_page_number && a.flags == b.flags
+		&& std::max<int32>(1, a.columns) == std::max<int32>(1, b.columns)
+		&& a.column_spacing == b.column_spacing;
 }
 
 
@@ -152,6 +159,8 @@ compare_positions(const document_location& a, const document_location& b)
 		return a.section < b.section ? -1 : 1;
 	if (a.flow != b.flow)
 		return a.flow < b.flow ? -1 : 1;
+	if (a.note != b.note)
+		return a.note < b.note ? -1 : 1;
 	if (a.block != b.block)
 		return a.block < b.block ? -1 : 1;
 	if (a.cell != b.cell)

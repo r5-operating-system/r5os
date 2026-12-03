@@ -35,6 +35,7 @@ local sources =
 	Flow.cpp
 	Table.cpp
 	ImageBlock.cpp
+	ContentsBlock.cpp
 	Section.cpp
 	Style.cpp
 	Document.cpp

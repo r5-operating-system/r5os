@@ -11,6 +11,7 @@
 #include <document/Block.h>
 #include <document/Flow.h>
 
+#include <algorithm>
 #include <new>
 
 
@@ -136,6 +137,12 @@ BSection::Archive(BMessage* archive) const
 		status = page.AddInt32("first number", s.first_page_number);
 	if (status == B_OK && s.flags != 0)
 		status = page.AddInt32("flags", (int32)s.flags);
+	// Version 3: only more than one column.
+	if (status == B_OK && s.columns > 1) {
+		status = page.AddInt32("columns", s.columns);
+		if (status == B_OK)
+			status = page.AddFloat("column spacing", s.column_spacing);
+	}
 	if (status == B_OK)
 		status = archive->AddMessage("page", &page);
 	if (status == B_OK)
@@ -178,6 +185,10 @@ BSection::SetTo(const BMessage* archive)
 			s.first_page_number = 0;
 		s.flags = (uint32)page.GetInt32("flags", 0)
 			& (B_PAGE_HEADER | B_PAGE_FOOTER);
+		s.columns = std::max<int32>(1, std::min<int32>(4,
+			page.GetInt32("columns", 1)));
+		s.column_spacing = std::max(0.0f, std::min(144.0f,
+			page.GetFloat("column spacing", s.column_spacing)));
 	}
 	if (s.width < 72 || s.height < 72 || s.width > 14400 || s.height > 14400)
 		default_page_setup(&s, false);

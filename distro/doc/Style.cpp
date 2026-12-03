@@ -242,7 +242,7 @@ BStyle::SetTo(const BMessage* archive)
 	p.first_line_indent = archive->GetFloat("first indent",
 		p.first_line_indent);
 	p.flags = (uint32)archive->GetInt32("flags", 0)
-		& (B_PAGE_BREAK_BEFORE | B_KEEP_WITH_NEXT);
+		& (B_PAGE_BREAK_BEFORE | B_KEEP_WITH_NEXT | B_COLUMN_BREAK_BEFORE);
 	return B_OK;
 }
 

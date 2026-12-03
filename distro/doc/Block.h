@@ -19,6 +19,7 @@ enum block_kind {
 	B_PARAGRAPH_BLOCK	= 1,
 	B_TABLE_BLOCK		= 2,	// BTable, format version 2
 	B_IMAGE_BLOCK		= 3,	// BImageBlock, format version 2
+	B_CONTENTS_BLOCK	= 4,	// BContentsBlock, format version 3
 	// A block of a kind this library does not know is kept as it was read
 	// and written back unchanged.
 	B_UNKNOWN_BLOCK		= 0

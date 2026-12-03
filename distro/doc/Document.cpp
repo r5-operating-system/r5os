@@ -83,6 +83,25 @@ struct ListEntry {
 };
 
 
+struct LinkEntry {
+	int32					id;
+	BString					url;
+};
+
+
+struct BookmarkEntry {
+	int32					id;
+	BString					name;
+};
+
+
+struct NoteEntry {
+	int32					id;
+	note_kind				kind;
+	BFlow*					flow;
+};
+
+
 struct BDocument::Data {
 	BString					title;
 	BString					author;
@@ -94,13 +113,23 @@ struct BDocument::Data {
 	int32					nextStyle;
 	std::vector<ListEntry>	lists;
 	int32					nextList;
+	// Format version 3.
+	std::vector<LinkEntry>	links;
+	int32					nextLink;
+	std::vector<BookmarkEntry> bookmarks;
+	int32					nextBookmark;
+	std::vector<NoteEntry>	notes;
+	int32					nextNote;
 	// Fields of a newer writer that this library does not know.
 	BMessage				extra;
 
 	Data()
 		:
 		nextStyle(1),
-		nextList(1)
+		nextList(1),
+		nextLink(1),
+		nextBookmark(1),
+		nextNote(1)
 	{
 	}
 };
@@ -108,7 +137,8 @@ struct BDocument::Data {
 
 static const char* kKnownFields[] = { "r5:version", "title", "author",
 	"language", "status", "text", "section", "style", "next style", "list",
-	"next list", NULL };
+	"next list", "link", "next link", "bookmark", "next bookmark", "note",
+	"next note", NULL };
 
 
 static void
@@ -126,6 +156,15 @@ clear_sections(std::vector<BSection*>& sections)
 	for (size_t i = 0; i < sections.size(); i++)
 		delete sections[i];
 	sections.clear();
+}
+
+
+static void
+clear_notes(std::vector<NoteEntry>& notes)
+{
+	for (size_t i = 0; i < notes.size(); i++)
+		delete notes[i].flow;
+	notes.clear();
 }
 
 
@@ -167,6 +206,7 @@ BDocument::~BDocument()
 	if (fData != NULL) {
 		clear_sections(fData->sections);
 		clear_styles(fData->styles);
+		clear_notes(fData->notes);
 	}
 	delete fData;
 }
@@ -199,6 +239,18 @@ BDocument::operator=(const BDocument& other)
 	fData->nextStyle = other.fData->nextStyle;
 	fData->lists = other.fData->lists;
 	fData->nextList = other.fData->nextList;
+	fData->links = other.fData->links;
+	fData->nextLink = other.fData->nextLink;
+	fData->bookmarks = other.fData->bookmarks;
+	fData->nextBookmark = other.fData->nextBookmark;
+	clear_notes(fData->notes);
+	for (size_t i = 0; i < other.fData->notes.size(); i++) {
+		NoteEntry note = other.fData->notes[i];
+		note.flow = new(std::nothrow) BFlow(*note.flow);
+		if (note.flow != NULL)
+			fData->notes.push_back(note);
+	}
+	fData->nextNote = other.fData->nextNote;
 	return *this;
 }
 
@@ -352,20 +404,25 @@ BDocument::CopyRange(const document_extent& range, BDocument* fragment) const
 	document_extent r = range;
 	if (compare_positions(r.end, r.start) < 0)
 		std::swap(r.start, r.end);
+	if (r.start.flow == B_NOTE_FLOW)
+		r.start.section = r.end.section = 0;
 
 	BSection* first = SectionAt(r.start.section);
-	if (first == NULL || first->Flow(r.start.flow) == NULL)
+	if (first == NULL
+		|| (r.start.flow != B_NOTE_FLOW && first->Flow(r.start.flow) == NULL))
 		return B_BAD_VALUE;
 	BFlow* cell = NULL;
-	if (r.start.cell != 0) {
-		// In one cell of a table: block numbers are those in the cell.
+	if (r.start.cell != 0 || r.start.flow == B_NOTE_FLOW) {
+		// In one cell of a table or in one note: block numbers are those
+		// in that flow.
 		cell = FlowAt(r.start);
-		if (cell == NULL || r.end.cell != r.start.cell
-			|| r.end.block != r.start.block)
+		if (cell == NULL || r.end.flow != r.start.flow
+			|| r.end.note != r.start.note || r.end.cell != r.start.cell
+			|| (r.start.cell != 0 && r.end.block != r.start.block))
 			return B_BAD_VALUE;
 		r.end.section = r.start.section;
-		r.start.block = r.start.cell_block;
-		r.end.block = r.end.cell_block;
+		r.start.block = position_block(r.start);
+		r.end.block = position_block(r.end);
 	}
 	int32 flow = r.start.flow;
 	if (flow != B_BODY_FLOW)
@@ -456,22 +513,25 @@ BDocument::GetText(const document_extent& range, BString* text) const
 	if (text == NULL)
 		return;
 	text->Truncate(0);
-	if (range.start.cell != 0) {
-		// In one cell of a table.
+	if (range.start.cell != 0 || range.start.flow == B_NOTE_FLOW) {
+		// In one cell of a table, or in one note.
 		BFlow* cell = FlowAt(range.start);
 		if (cell == NULL || range.end.cell != range.start.cell
-			|| range.end.block != range.start.block)
+			|| range.end.flow != range.start.flow
+			|| range.end.note != range.start.note
+			|| (range.start.cell != 0 && range.end.block != range.start.block))
 			return;
-		for (int32 b = range.start.cell_block; b <= range.end.cell_block;
-				b++) {
+		int32 firstBlock = position_block(range.start);
+		int32 lastBlock = position_block(range.end);
+		for (int32 b = firstBlock; b <= lastBlock; b++) {
 			BBlock* block = cell->BlockAt(b);
-			if (b != range.start.cell_block)
+			if (b != firstBlock)
 				*text << '\n';
 			if (block == NULL || block->Kind() != B_PARAGRAPH_BLOCK)
 				continue;
 			BParagraph* paragraph = static_cast<BParagraph*>(block);
-			int32 from = b == range.start.cell_block ? range.start.offset : 0;
-			int32 to = b == range.end.cell_block ? range.end.offset
+			int32 from = b == firstBlock ? range.start.offset : 0;
+			int32 to = b == lastBlock ? range.end.offset
 				: paragraph->Length();
 			if (to > from)
 				text->Append(paragraph->Text() + from, to - from);
@@ -923,7 +983,8 @@ BDocument::FlowAt(int32 section, int32 flow) const
 BFlow*
 BDocument::FlowAt(const document_location& position) const
 {
-	BFlow* flow = FlowAt(position.section, position.flow);
+	BFlow* flow = position.flow == B_NOTE_FLOW ? NoteAt(position.note)
+		: FlowAt(position.section, position.flow);
 	if (flow == NULL || position.cell == 0)
 		return flow;
 	BBlock* block = flow->BlockAt(position.block);
@@ -951,6 +1012,16 @@ BDocument::_EnsureParagraphs()
 			if (paragraph != NULL)
 				flow->AddBlock(paragraph);
 		}
+	}
+	for (size_t i = 0; i < fData->notes.size(); i++) {
+		BFlow* flow = fData->notes[i].flow;
+		int32 count = flow->CountBlocks();
+		if (count > 0
+			&& flow->BlockAt(count - 1)->Kind() == B_PARAGRAPH_BLOCK)
+			continue;
+		BParagraph* paragraph = new(std::nothrow) BParagraph(fData->text);
+		if (paragraph != NULL)
+			flow->AddBlock(paragraph);
 	}
 }
 
@@ -1240,6 +1311,8 @@ BDocument::ApplyStyles(BParagraph* paragraph) const
 		look.style = c.style;
 		look.direct = c.direct;
 		look.field = c.field;
+		look.field_target = c.field_target;
+		look.field_form = c.field_form;
 		paragraph->SetCharacterAttributes(pieces[i].offset, pieces[i].length,
 			look, B_CHARACTER_ALL | B_CHARACTER_STYLE | B_CHARACTER_DIRECT
 				| B_CHARACTER_FIELD);
@@ -1263,6 +1336,15 @@ BDocument::_ApplyAllStyles()
 				}
 			});
 		}
+	}
+	for (size_t i = 0; i < fData->notes.size(); i++) {
+		for_each_flow(fData->notes[i].flow, [&](BFlow* each) {
+			for (int32 b = 0; b < each->CountBlocks(); b++) {
+				BBlock* block = each->BlockAt(b);
+				if (block->Kind() == B_PARAGRAPH_BLOCK)
+					ApplyStyles(static_cast<BParagraph*>(block));
+			}
+		});
 	}
 }
 
@@ -1474,6 +1556,43 @@ BDocument::_ArchiveShared(BMessage* archive) const
 	}
 	if (status == B_OK && !fData->lists.empty())
 		status = archive->AddInt32("next list", fData->nextList);
+
+	// Format version 3.
+	for (size_t i = 0; status == B_OK && i < fData->links.size(); i++) {
+		BMessage link;
+		status = link.AddInt32("id", fData->links[i].id);
+		if (status == B_OK)
+			status = link.AddString("url", fData->links[i].url);
+		if (status == B_OK)
+			status = archive->AddMessage("link", &link);
+	}
+	if (status == B_OK && !fData->links.empty())
+		status = archive->AddInt32("next link", fData->nextLink);
+	for (size_t i = 0; status == B_OK && i < fData->bookmarks.size(); i++) {
+		BMessage bookmark;
+		status = bookmark.AddInt32("id", fData->bookmarks[i].id);
+		if (status == B_OK)
+			status = bookmark.AddString("name", fData->bookmarks[i].name);
+		if (status == B_OK)
+			status = archive->AddMessage("bookmark", &bookmark);
+	}
+	if (status == B_OK && !fData->bookmarks.empty())
+		status = archive->AddInt32("next bookmark", fData->nextBookmark);
+	for (size_t i = 0; status == B_OK && i < fData->notes.size(); i++) {
+		BMessage note;
+		BMessage flow;
+		status = note.AddInt32("id", fData->notes[i].id);
+		if (status == B_OK)
+			status = note.AddInt32("kind", fData->notes[i].kind);
+		if (status == B_OK)
+			status = fData->notes[i].flow->Archive(&flow);
+		if (status == B_OK)
+			status = note.AddMessage("flow", &flow);
+		if (status == B_OK)
+			status = archive->AddMessage("note", &note);
+	}
+	if (status == B_OK && !fData->notes.empty())
+		status = archive->AddInt32("next note", fData->nextNote);
 	return status;
 }
 
@@ -1530,7 +1649,327 @@ BDocument::_SetShared(const BMessage* archive)
 	}
 	fData->nextList = std::max(fData->nextList,
 		archive->GetInt32("next list", 1));
+
+	// Format version 3.
+	fData->links.clear();
+	fData->nextLink = 1;
+	for (int32 i = 0; archive->FindMessage("link", i, &item) == B_OK; i++) {
+		LinkEntry entry;
+		entry.id = item.GetInt32("id", 0);
+		entry.url = item.GetString("url", "");
+		if (entry.id <= 0 || entry.url.IsEmpty() || LinkAt(entry.id) != NULL)
+			continue;
+		fData->links.push_back(entry);
+		fData->nextLink = std::max(fData->nextLink, entry.id + 1);
+	}
+	fData->nextLink = std::max(fData->nextLink,
+		archive->GetInt32("next link", 1));
+
+	fData->bookmarks.clear();
+	fData->nextBookmark = 1;
+	for (int32 i = 0; archive->FindMessage("bookmark", i, &item) == B_OK;
+			i++) {
+		BookmarkEntry entry;
+		entry.id = item.GetInt32("id", 0);
+		entry.name = item.GetString("name", "");
+		if (entry.id <= 0 || entry.name.IsEmpty()
+			|| BookmarkName(entry.id) != NULL)
+			continue;
+		fData->bookmarks.push_back(entry);
+		fData->nextBookmark = std::max(fData->nextBookmark, entry.id + 1);
+	}
+	fData->nextBookmark = std::max(fData->nextBookmark,
+		archive->GetInt32("next bookmark", 1));
+
+	clear_notes(fData->notes);
+	fData->nextNote = 1;
+	for (int32 i = 0; archive->FindMessage("note", i, &item) == B_OK; i++) {
+		NoteEntry entry;
+		entry.id = item.GetInt32("id", 0);
+		entry.kind = item.GetInt32("kind", B_FOOTNOTE) == B_ENDNOTE
+			? B_ENDNOTE : B_FOOTNOTE;
+		if (entry.id <= 0 || NoteAt(entry.id) != NULL)
+			continue;
+		entry.flow = new(std::nothrow) BFlow;
+		if (entry.flow == NULL)
+			return B_NO_MEMORY;
+		BMessage flow;
+		if (item.FindMessage("flow", &flow) == B_OK)
+			entry.flow->SetTo(&flow);
+		fData->notes.push_back(entry);
+		fData->nextNote = std::max(fData->nextNote, entry.id + 1);
+	}
+	fData->nextNote = std::max(fData->nextNote,
+		archive->GetInt32("next note", 1));
+	_EnsureParagraphs();
 	return B_OK;
+}
+
+
+int32
+BDocument::AddLink(const char* url)
+{
+	if (url == NULL || url[0] == '\0')
+		return 0;
+	int32 id = FindLink(url);
+	if (id != 0)
+		return id;
+	LinkEntry entry;
+	entry.id = fData->nextLink++;
+	entry.url = url;
+	fData->links.push_back(entry);
+	return entry.id;
+}
+
+
+const char*
+BDocument::LinkAt(int32 id) const
+{
+	for (size_t i = 0; i < fData->links.size(); i++) {
+		if (fData->links[i].id == id)
+			return fData->links[i].url.String();
+	}
+	return NULL;
+}
+
+
+int32
+BDocument::FindLink(const char* url) const
+{
+	if (url == NULL)
+		return 0;
+	for (size_t i = 0; i < fData->links.size(); i++) {
+		if (fData->links[i].url == url)
+			return fData->links[i].id;
+	}
+	return 0;
+}
+
+
+int32
+BDocument::AddBookmark(const char* name)
+{
+	if (name == NULL || name[0] == '\0' || FindBookmark(name) != 0)
+		return 0;
+	BookmarkEntry entry;
+	entry.id = fData->nextBookmark++;
+	entry.name = name;
+	fData->bookmarks.push_back(entry);
+	return entry.id;
+}
+
+
+const char*
+BDocument::BookmarkName(int32 id) const
+{
+	for (size_t i = 0; i < fData->bookmarks.size(); i++) {
+		if (fData->bookmarks[i].id == id)
+			return fData->bookmarks[i].name.String();
+	}
+	return NULL;
+}
+
+
+int32
+BDocument::FindBookmark(const char* name) const
+{
+	if (name == NULL)
+		return 0;
+	for (size_t i = 0; i < fData->bookmarks.size(); i++) {
+		if (fData->bookmarks[i].name == name)
+			return fData->bookmarks[i].id;
+	}
+	return 0;
+}
+
+
+//! The first run of field `kind` with `target` in a paragraph, or -1.
+static int32
+find_field(const BParagraph* paragraph, int32 kind, int32 target)
+{
+	int32 offset = 0;
+	for (int32 i = 0; i < paragraph->CountRuns(); i++) {
+		const BTextRun* run = paragraph->RunAt(i);
+		const character_attributes& c = run->Attributes();
+		if (c.field == kind && c.field_target == target)
+			return offset;
+		offset += run->Length();
+	}
+	return -1;
+}
+
+
+//! The first run of field `kind` with `target` in `flow` (its table cells
+//! too); `location` names the flow and gets the block and offset.
+static bool
+find_field_in(BFlow* flow, int32 kind, int32 target,
+	document_location* location)
+{
+	for (int32 b = 0; b < flow->CountBlocks(); b++) {
+		BBlock* block = flow->BlockAt(b);
+		if (block->Kind() == B_PARAGRAPH_BLOCK) {
+			int32 offset = find_field(static_cast<BParagraph*>(block), kind,
+				target);
+			if (offset >= 0) {
+				location->block = b;
+				location->offset = offset;
+				return true;
+			}
+			continue;
+		}
+		if (block->Kind() != B_TABLE_BLOCK)
+			continue;
+		BTable* table = static_cast<BTable*>(block);
+		for (int32 c = 0; c < table->CountCells(); c++) {
+			BFlow* cell = table->CellAt(c);
+			for (int32 cb = 0; cb < cell->CountBlocks(); cb++) {
+				BBlock* inner = cell->BlockAt(cb);
+				if (inner->Kind() != B_PARAGRAPH_BLOCK)
+					continue;
+				int32 offset = find_field(static_cast<BParagraph*>(inner),
+					kind, target);
+				if (offset >= 0) {
+					location->block = b;
+					location->cell = c + 1;
+					location->cell_block = cb;
+					location->offset = offset;
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+
+status_t
+BDocument::GetBookmarkLocation(int32 id, document_location* location) const
+{
+	if (location == NULL || BookmarkName(id) == NULL)
+		return B_BAD_VALUE;
+	static const int32 kFlows[] = { B_BODY_FLOW, B_HEADER_FLOW,
+		B_FOOTER_FLOW };
+	for (size_t s = 0; s < fData->sections.size(); s++) {
+		for (int32 f = 0; f < 3; f++) {
+			*location = document_location();
+			location->section = (int32)s;
+			location->flow = kFlows[f];
+			if (find_field_in(fData->sections[s]->Flow(kFlows[f]),
+					B_FIELD_BOOKMARK, id, location))
+				return B_OK;
+		}
+	}
+	for (size_t i = 0; i < fData->notes.size(); i++) {
+		*location = document_location();
+		location->flow = B_NOTE_FLOW;
+		location->note = fData->notes[i].id;
+		if (find_field_in(fData->notes[i].flow, B_FIELD_BOOKMARK, id,
+				location))
+			return B_OK;
+	}
+	*location = document_location();
+	return B_NAME_NOT_FOUND;
+}
+
+
+status_t
+BDocument::RemoveBookmark(int32 id)
+{
+	for (size_t i = 0; i < fData->bookmarks.size(); i++) {
+		if (fData->bookmarks[i].id == id) {
+			fData->bookmarks.erase(fData->bookmarks.begin() + i);
+			return B_OK;
+		}
+	}
+	return B_NAME_NOT_FOUND;
+}
+
+
+int32
+BDocument::CountBookmarks() const
+{
+	return (int32)fData->bookmarks.size();
+}
+
+
+int32
+BDocument::BookmarkIDAt(int32 index) const
+{
+	if (index < 0 || index >= CountBookmarks())
+		return 0;
+	return fData->bookmarks[index].id;
+}
+
+
+int32
+BDocument::AddNote(note_kind kind)
+{
+	NoteEntry entry;
+	entry.id = fData->nextNote;
+	entry.kind = kind == B_ENDNOTE ? B_ENDNOTE : B_FOOTNOTE;
+	entry.flow = new(std::nothrow) BFlow;
+	BParagraph* paragraph = new(std::nothrow) BParagraph(fData->text);
+	if (entry.flow == NULL || paragraph == NULL) {
+		delete entry.flow;
+		delete paragraph;
+		return 0;
+	}
+	entry.flow->AddBlock(paragraph);
+	fData->notes.push_back(entry);
+	fData->nextNote++;
+	return entry.id;
+}
+
+
+BFlow*
+BDocument::NoteAt(int32 id) const
+{
+	for (size_t i = 0; i < fData->notes.size(); i++) {
+		if (fData->notes[i].id == id)
+			return fData->notes[i].flow;
+	}
+	return NULL;
+}
+
+
+note_kind
+BDocument::NoteKind(int32 id) const
+{
+	for (size_t i = 0; i < fData->notes.size(); i++) {
+		if (fData->notes[i].id == id)
+			return fData->notes[i].kind;
+	}
+	return B_FOOTNOTE;
+}
+
+
+status_t
+BDocument::RemoveNote(int32 id)
+{
+	for (size_t i = 0; i < fData->notes.size(); i++) {
+		if (fData->notes[i].id == id) {
+			delete fData->notes[i].flow;
+			fData->notes.erase(fData->notes.begin() + i);
+			return B_OK;
+		}
+	}
+	return B_NAME_NOT_FOUND;
+}
+
+
+int32
+BDocument::CountNotes() const
+{
+	return (int32)fData->notes.size();
+}
+
+
+int32
+BDocument::NoteIDAt(int32 index) const
+{
+	if (index < 0 || index >= CountNotes())
+		return 0;
+	return fData->notes[index].id;
 }
 
 

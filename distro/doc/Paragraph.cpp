@@ -59,8 +59,13 @@ apply_character(character_attributes& to, const character_attributes& from,
 		to.style = from.style;
 	if ((mask & B_CHARACTER_DIRECT) != 0)
 		to.direct = from.direct;
-	if ((mask & B_CHARACTER_FIELD) != 0)
+	if ((mask & B_CHARACTER_FIELD) != 0) {
 		to.field = from.field;
+		to.field_target = from.field_target;
+		to.field_form = from.field_form;
+	}
+	if ((mask & B_CHARACTER_LINK) != 0)
+		to.link = from.link;
 	// Only bold, italic, underline and strikeout are kept in face.
 	to.face &= B_BOLD_FACE | B_ITALIC_FACE | B_UNDERSCORE_FACE
 		| B_STRIKEOUT_FACE;
@@ -172,6 +177,13 @@ BParagraph::Archive(BMessage* archive) const
 			status = item.AddInt32("direct", (int32)c.direct);
 		if (status == B_OK && c.field != B_FIELD_NONE)
 			status = item.AddInt32("field", c.field);
+		// Version 3.
+		if (status == B_OK && c.link != 0)
+			status = item.AddInt32("link", c.link);
+		if (status == B_OK && c.field_target != 0)
+			status = item.AddInt32("field target", c.field_target);
+		if (status == B_OK && c.field_form != 0)
+			status = item.AddInt32("field form", c.field_form);
 		if (status == B_OK)
 			status = archive->AddMessage("run", &item);
 	}
@@ -207,7 +219,7 @@ BParagraph::SetTo(const BMessage* archive)
 	a.list_level = std::max((int32)0, std::min(
 		archive->GetInt32("list level", 0), (int32)B_LIST_LEVELS - 1));
 	a.flags = (uint32)archive->GetInt32("flags", 0)
-		& (B_PAGE_BREAK_BEFORE | B_KEEP_WITH_NEXT);
+		& (B_PAGE_BREAK_BEFORE | B_KEEP_WITH_NEXT | B_COLUMN_BREAK_BEFORE);
 
 	fData->tabs.clear();
 	float position;
@@ -241,11 +253,20 @@ BParagraph::SetTo(const BMessage* archive)
 		c.style = item.GetInt32("style", 0);
 		c.direct = (uint32)item.GetInt32("direct", 0);
 		c.field = item.GetInt32("field", B_FIELD_NONE);
+		c.link = std::max<int32>(0, item.GetInt32("link", 0));
+		c.field_target = item.GetInt32("field target", 0);
+		c.field_form = item.GetInt32("field form", 0);
 		const char* runText = item.GetString("text", "");
 		// A field is one U+FFFC in a run of its own; anything else is text.
-		if ((c.field != B_FIELD_PAGE_NUMBER && c.field != B_FIELD_PAGE_COUNT)
+		if (c.field < B_FIELD_PAGE_NUMBER || c.field > B_FIELD_NOTE
 			|| strcmp(runText, "\xef\xbf\xbc") != 0)
 			c.field = B_FIELD_NONE;
+		if (c.field == B_FIELD_NONE || c.field == B_FIELD_PAGE_NUMBER
+			|| c.field == B_FIELD_PAGE_COUNT)
+			c.field_target = 0;
+		if (c.field != B_FIELD_REFERENCE || c.field_form < B_REFERENCE_PAGE
+			|| c.field_form > B_REFERENCE_DIRECTION)
+			c.field_form = 0;
 		fData->runs.push_back(BTextRun(runText, c));
 	}
 	if (fData->runs.empty())
