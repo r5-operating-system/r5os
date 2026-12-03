@@ -426,9 +426,8 @@ FragmentPacket::AddFragment(uint16 start, uint16 end, net_buffer* buffer,
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	if (fFragmentCount >= MAX_FRAGMENTS_PER_PACKET) {
-		// Do not let one reassembly context grow without bound. Dropping
-		// this fragment leaves a hole, so the context can never complete and
-		// will be removed by its normal timeout.
+		// Do not let one reassembly context grow without bound. The
+		// context remains bounded and is still subject to its normal timeout.
 		gBufferModule->free(buffer);
 		return B_OK;
 	}
