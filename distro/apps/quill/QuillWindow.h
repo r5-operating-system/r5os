@@ -133,6 +133,10 @@ private:
 			void				_InsertImage(const entry_ref& ref,
 									bool replace);
 			void				_TableMessage(BMessage* message);
+			void				_InsertNote(bool endnote);
+			void				_InsertColumnBreak();
+			void				_InsertContents();
+			void				_SetLink(const char* url);
 			void				_ImageMessage(BMessage* message);
 			void				_UpdateObject();
 
@@ -198,6 +202,7 @@ private:
 			BMenu*				fTableMenu;
 			BMenuItem*			fInsertTableItem;
 			BMenuItem*			fInsertImageItem;
+			BMenu*				fInsertMenu;
 			BMenuItem*			fMergeItem;
 			BMessageRunner*		fAutosaveRunner;
 			BMessage*			fPrintSettings;

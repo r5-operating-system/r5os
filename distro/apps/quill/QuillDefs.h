@@ -51,6 +51,17 @@ enum {
 										// bool "header"
 	MSG_INSERT_IMAGE		= 'qiim',	// asks the file
 	MSG_IMAGE_FILE			= 'qiif',	// "refs"; bool "replace"
+	MSG_INSERT_LINK			= 'qilk',	// asks the address
+	MSG_SET_LINK			= 'qslk',	// string "url", "" removes it
+	MSG_INSERT_BOOKMARK		= 'qibm',	// asks the name
+	MSG_BOOKMARK_NAME		= 'qbmn',	// string "name"
+	MSG_INSERT_REFERENCE	= 'qirf',	// asks the bookmark
+	MSG_REFERENCE			= 'qref',	// int32 "bookmark", "form"
+	MSG_INSERT_CONTENTS		= 'qitc',
+	MSG_INSERT_FOOTNOTE		= 'qifn',
+	MSG_INSERT_ENDNOTE		= 'qien',
+	MSG_SECTION_BREAK		= 'qsbr',
+	MSG_COLUMN_BREAK		= 'qcbr',
 
 	// Table: the table the caret is in
 	MSG_TABLE_ROW			= 'qtrw',	// int32 "where": 0 above, 1 below;

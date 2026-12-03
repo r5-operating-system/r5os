@@ -55,6 +55,10 @@ struct PageBox {
 	int32			flowFirstLine;
 	int32			flowLineCount;
 	int32			number;			// the page number it shows
+	// The footnotes at its foot, and where they start (from the page's
+	// top).
+	std::vector<int32> footnotes;
+	float			noteTop = 0;
 };
 
 
@@ -141,6 +145,10 @@ public:
 			void				DrawText(BView* view, int32 page,
 									BPoint offset = B_ORIGIN) const;
 
+			// The heading of the table of contents entry under `point`.
+			bool				ContentsEntryAt(BPoint point,
+									document_location* heading) const;
+
 private:
 			struct Box;
 			struct LineRef;
@@ -148,6 +156,26 @@ private:
 			struct Field;
 			struct TableInfo;
 			struct Decoration;
+			struct NoteLayout;
+
+			// Lays the document out once; Layout() does it again when the
+			// page numbers of headings or bookmarks changed.
+			void				_Layout(const BDocument& document);
+			// The page numbers of headings and bookmarks of this layout;
+			// true when a table of contents or a cross-reference showed
+			// others.
+			bool				_UpdatePageNumbers(const BDocument& document);
+			// The footnotes and endnotes in the order of their numbers.
+			void				_NumberNotes(const BDocument& document);
+			// The value a field shows.
+			std::string			_FieldText(const BDocument& document,
+									const document_location& where,
+									const character_attributes& look,
+									int32 pageNumber, int32 pageCount);
+			// A note's paragraphs at `width`, laid out once per pass.
+			const NoteLayout&	_NoteLayout(const BDocument& document,
+									int32 note, float width,
+									std::map<uint64_t, Box>& old);
 
 			// The layout input of a paragraph and its hash. A field shows
 			// its value: the page number or the page count.
@@ -208,6 +236,19 @@ private:
 			std::map<uint64_t, std::shared_ptr<BBitmap> > fBitmaps;
 			std::map<int32, int32> fFlowFirstBox;
 				// page * 4 + flow -> its first box
+			std::map<int32, int32> fNoteFirstBox;
+				// note -> its first box
+			std::map<int32, NoteLayout> fNoteLayouts;
+			std::map<int32, int32> fNoteNumbers;
+				// note -> its number among those of its kind
+			std::vector<int32>	fEndnotes;
+			std::map<std::pair<int32, int32>, int32> fHeadingPages;
+				// section, block -> page number, from the pass before
+			std::map<int32, int32> fBookmarkPages;
+				// bookmark -> page number, from the pass before
+			bool				fNeedsPages;
+			float				fColumnX;
+				// the column's left, from the page's left
 			mutable int32		fEditPage;
 				// the page whose header or footer the caret is in
 			int32				fBodyLines;

@@ -134,6 +134,7 @@ private:
 			BCheckBox*			fFooter;
 			BMenuField*			fNumbers;
 			BTextControl*		fStartAt;
+			BMenuField*			fColumnsField;
 
 			BDocumentKit::page_setup fPage;
 			int32				fUnits;

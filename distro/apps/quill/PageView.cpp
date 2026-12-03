@@ -11,13 +11,16 @@
 #include <MessageRunner.h>
 #include <ScrollBar.h>
 #include <TextView.h>
+#include <Url.h>
 #include <Window.h>
 
+#include <document/Block.h>
 #include <document/DocumentEdit.h>
 #include <document/Flow.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
 #include <document/Table.h>
+#include <document/TextRun.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +34,7 @@ namespace Quill {
 
 
 using BDocumentKit::BParagraph;
+using BDocumentKit::BSection;
 using BDocumentKit::compare_positions;
 
 
@@ -535,6 +539,94 @@ PageView::_AttributesAt(const document_location& position) const
 }
 
 
+int32
+PageView::LinkAt(const document_location& position,
+	document_extent* range) const
+{
+	BParagraph* paragraph = fDocument->ParagraphAt(position);
+	if (paragraph == NULL)
+		return 0;
+	// The character after the position, else the one before it.
+	int32 offset = 0;
+	int32 index = -1;
+	for (int32 i = 0; i < paragraph->CountRuns(); i++) {
+		int32 length = paragraph->RunAt(i)->Length();
+		if (position.offset < offset + length
+			|| (position.offset == offset + length
+				&& i == paragraph->CountRuns() - 1)) {
+			index = i;
+			break;
+		}
+		offset += length;
+	}
+	if (index < 0)
+		return 0;
+	int32 link = paragraph->RunAt(index)->Attributes().link;
+	if (link == 0 && position.offset == offset && index > 0) {
+		index--;
+		offset -= paragraph->RunAt(index)->Length();
+		link = paragraph->RunAt(index)->Attributes().link;
+	}
+	if (link == 0 || range == NULL)
+		return link;
+	// The runs of the same link around it.
+	int32 first = index;
+	int32 start = offset;
+	while (first > 0
+		&& paragraph->RunAt(first - 1)->Attributes().link == link) {
+		first--;
+		start -= paragraph->RunAt(first)->Length();
+	}
+	int32 end = offset;
+	for (int32 i = index; i < paragraph->CountRuns()
+			&& paragraph->RunAt(i)->Attributes().link == link; i++)
+		end += paragraph->RunAt(i)->Length();
+	range->start = range->end = position;
+	range->start.offset = start;
+	range->end.offset = end;
+	return link;
+}
+
+
+void
+PageView::OpenLink(const char* url)
+{
+	if (url == NULL || url[0] == '\0')
+		return;
+	if (url[0] == '#') {
+		document_location place;
+		int32 bookmark = fDocument->FindBookmark(url + 1);
+		if (bookmark == 0
+			|| fDocument->GetBookmarkLocation(bookmark, &place) != B_OK)
+			return;
+		document_extent range = { place, place };
+		Select(range);
+		ScrollToCaret();
+		return;
+	}
+	BUrl(url, false).OpenWithPreferredApplication(false);
+}
+
+
+bool
+PageView::_FollowLink(BPoint canvas)
+{
+	document_location heading;
+	if (fLayout.ContentsEntryAt(canvas, &heading)) {
+		document_extent range = { heading, heading };
+		Select(range);
+		ScrollToCaret();
+		return true;
+	}
+	document_location position = fLayout.PositionAt(canvas);
+	int32 link = LinkAt(position, NULL);
+	if (link == 0)
+		return false;
+	OpenLink(fDocument->LinkAt(link));
+	return true;
+}
+
+
 character_attributes
 PageView::CurrentAttributes() const
 {
@@ -719,6 +811,13 @@ PageView::DeleteBackward()
 		// first. After a table nothing happens.
 		if (_BlockNextTo(fCaret, false))
 			return;
+		// At the start of a section: its section break goes.
+		if (fCaret.flow == BDocumentKit::B_BODY_FLOW && fCaret.cell == 0
+			&& fCaret.block == 0 && fCaret.offset == 0
+			&& fCaret.section > 0) {
+			Do(BDocumentEdit::RemoveSection(fDocument, fCaret.section));
+			return;
+		}
 		range.start = fLayout.PreviousCharacter(fCaret);
 		if (compare_positions(range.start, range.end) == 0
 			|| range.start.cell != range.end.cell)
@@ -737,6 +836,16 @@ PageView::DeleteForward()
 	if (!HasSelection()) {
 		if (_BlockNextTo(fCaret, true))
 			return;
+		BSection* section = fDocument->SectionAt(fCaret.section);
+		BParagraph* paragraph = fDocument->ParagraphAt(fCaret);
+		if (fCaret.flow == BDocumentKit::B_BODY_FLOW && fCaret.cell == 0
+			&& section != NULL && paragraph != NULL
+			&& fCaret.block == section->CountBlocks() - 1
+			&& fCaret.offset == paragraph->Length()
+			&& fCaret.section + 1 < fDocument->CountSections()) {
+			Do(BDocumentEdit::RemoveSection(fDocument, fCaret.section + 1));
+			return;
+		}
 		range.end = fLayout.NextCharacter(fCaret);
 		if (compare_positions(range.start, range.end) == 0
 			|| range.start.cell != range.end.cell)
@@ -776,7 +885,8 @@ PageView::_BlockNextTo(const document_location& caret, bool forward)
 		? flow->BlockAt(caret.block + (forward ? 1 : -1)) : NULL;
 	if (block == NULL || block->Kind() == BDocumentKit::B_PARAGRAPH_BLOCK)
 		return false;
-	if (block->Kind() == BDocumentKit::B_IMAGE_BLOCK) {
+	if (block->Kind() == BDocumentKit::B_IMAGE_BLOCK
+		|| block->Kind() == BDocumentKit::B_CONTENTS_BLOCK) {
 		document_location image = caret;
 		image.block += forward ? 1 : -1;
 		image.offset = 0;
@@ -1123,6 +1233,10 @@ PageView::MouseDown(BPoint where)
 	if (Window()->CurrentMessage() != NULL) {
 		Window()->CurrentMessage()->FindInt32("clicks", &clicks);
 		Window()->CurrentMessage()->FindInt32("modifiers", &modifiers);
+	}
+	if ((modifiers & B_COMMAND_KEY) != 0 && _FollowLink(_ToCanvas(where))) {
+		fClickMode = 0;
+		return;
 	}
 	document_location image;
 	if ((modifiers & B_SHIFT_KEY) == 0

@@ -465,8 +465,11 @@ BParagraph::InsertText(int32 offset, const char* text, int32 length,
 	// A field is one U+FFFC; text typed next to it is plain text.
 	character_attributes look = attributes;
 	if (look.field != B_FIELD_NONE
-		&& (length != 3 || memcmp(text, "\xEF\xBF\xBC", 3) != 0))
+		&& (length != 3 || memcmp(text, "\xEF\xBF\xBC", 3) != 0)) {
 		look.field = B_FIELD_NONE;
+		look.field_target = 0;
+		look.field_form = 0;
+	}
 	// An empty paragraph takes the look of the typed text.
 	if (Length() == 0) {
 		fData->runs.clear();
