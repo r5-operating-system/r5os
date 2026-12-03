@@ -607,6 +607,33 @@ def install_kit_crypt() -> None:
         "kit crypt")
 
 
+def install_fat() -> None:
+    """Haiku's FAT label handling, copied as upstream left it.
+
+    The files are Haiku's after f5a64ce619 (Jim906, review 13186). That
+    tree already has 6778d8b7c85b (Matt Lacey, review 13087), so the
+    identify buffers are SHORT_TO_UTF8_SIZE. Nothing here is an R5 edit.
+    """
+    root = pathlib.Path(__file__).resolve().parents[1]
+    files = (
+        "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/direntry.h",
+        "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_conv.c",
+        "src/add-ons/kernel/file_systems/fat/debug.h",
+        "src/add-ons/kernel/file_systems/fat/encodings.cpp",
+        "src/add-ons/kernel/file_systems/fat/encodings.h",
+        "src/add-ons/kernel/file_systems/fat/encodings_bsd.cpp",
+        "src/add-ons/kernel/file_systems/fat/kernel_interface.cpp",
+        "src/add-ons/kernel/file_systems/fat/mkdos.cpp",
+        "src/add-ons/kernel/file_systems/fat/support.cpp",
+        "src/add-ons/kernel/file_systems/fat/support.h",
+        "src/tests/add-ons/kernel/file_systems/fat/Jamfile",
+        "src/tests/add-ons/kernel/file_systems/fat/fat_label.cpp",
+    )
+    for relative in files:
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "fat label")
+
+
 def install_exfat() -> None:
     """Haiku's exFAT add-on, copied so R5 can write it. The host test stays
     out of the tree that jam compiles."""
@@ -631,6 +658,7 @@ def main() -> int:
     install_rtsx()
     install_bfs_sticky()
     install_kit_crypt()
+    install_fat()
     install_exfat()
     # i2c_hid (RenkuOS b37a078925) and x86_acpi_cstates (air/OS 2c48d1ae0)
     # are listed in the native build/jam/packages/Haiku in distro/desktop.
