@@ -1705,6 +1705,15 @@ ipv6_receive_data(net_buffer* buffer)
 	if (packetLength > buffer->size)
 		return B_BAD_DATA;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+	// A multicast source is never valid (RFC 4291 2.7), and any reply or
+	// ICMP error would go to a multicast address.
+	if (IN6_IS_ADDR_MULTICAST(&header.Src()))
+		return B_BAD_DATA;
+// SPDX-SnippetEnd
+
 	// lower layers notion of Broadcast or Multicast have no relevance to us
 	buffer->msg_flags &= ~(MSG_BCAST | MSG_MCAST);
 
