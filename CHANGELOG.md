@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-03 - A debug kernel builds again
+
+- **Problem:** `scripts/build-locked.sh --debug` stopped in `distro/kernel/src/system/kernel/arch/x86/r5_direct_map.cpp`. The kernel's `string.h` turns `memset` into `__builtin_memset`. With `KDEBUG` on, `vm_page_reservation` has a constructor and a destructor, so clearing an `r5_direct_job` (it holds one) is `-Werror=class-memaccess`. Release builds do not see it: the constructor exists only in a debug kernel. [#4849](https://github.com/r5-operating-system/r5os/issues/4849).
+- **Cause:** `arch_vm_direct_map_prepare` allocated the job with `malloc` and wiped it with `memset`, including the reservation. That is the wrong way to start an object the debug kernel wants constructed.
+- **What changed:** the job has a constructor that sets its fields and the reservation count. It is placement-new'd after `malloc`, and its destructor runs before `free`, so the debug check that the reservation count is back to zero still runs. The pages were already given back before that.
+- **Tested (3 Dec 2026, WSL, AMD64):** the kernel compile line from `jam -n kernel`, with `-Werror`. The release object compiled. The same line with `KDEBUG_LEVEL` 2 (so `vm_page_reservation` has its constructor) compiled as well, and did not warn. A full `scripts/build-locked.sh --debug` image is still to be built with the other fixes. Not booted.
+- **Limits:** this is the error the debug build stopped on. A later file can still fail the same way; the full debug build is the check for that.
+
 ## 2026-12-03 - FAT volume labels keep their real name
 
 - **Problem:** the FAT driver turned a volume label into an 8.3 file name. Nine or more characters gained a dot after the eighth, and spaces were dropped. `RENKUDIAG` showed as `RENKUDIA.G`, and `mountvolume RENKUDIAG` then failed with "Volume not found".
