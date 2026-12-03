@@ -9,6 +9,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-03 - Quill round 2a: styles, lists, header and footer with page numbers, find and replace
+
+- **Problem:** Quill round 1 had only direct formatting: no named styles, no lists, no header or footer, no page numbers, and no find. The Document Kit format had no place for them.
+- **What changed:**
+  - Document Kit format version 2: paragraphs and runs carry a named style and the direct values on top of it, a list and a list level, paragraph flags, and a field (one U+FFFC in its own run). A section has a body, a header and a footer (`BFlow`); the page setup has a first page number and header and footer flags. Styles resolve through `BStyle` (based on, next style). `document_position` names the flow. Version 1 files open unchanged. Described in `docs/LIBR5.md` and the R5Book.
+  - Quill: a style menu and a Styles tab with Heading 1 to 3, Body text, Title, Quote and others; Enter after a heading goes on in its next style. Bulleted and numbered lists with levels (Tab and Shift-Tab, an empty item ends the list). Header and footer per section, edited in place, with page number fields (None, 1, Page 1, Page 1 of 3) and Start at. A find bar with replace and replace all.
+  - ODT reads and writes named styles (LibreOffice names with display names), lists (`text:list-style`, continued numbering), and the header and footer in the master page with the page number and page count fields. The default style now carries the paragraph defaults, so Body text keeps 1.15 lines and 8 pt after a save and reopen. Plain text and RTF write the list labels; RTF uses the level indent.
+- **Limits:** find looks in the body only. Start at is not kept in ODT. Page break before a paragraph is stored but not laid out. Setting page numbers takes two undo steps. RTF does not keep named styles. Tables and images are round 2b.
+- **Tested:** AMD64 build with `scripts/build-locked.sh`, QEMU with KVM on a copy of the image: the style menu, Heading 1 followed by Body text, bullets with levels, a numbered list, a typed header, the footer "Page 1 of 1", Start at 5, ODT save and reopen with styles, lists, header and footer kept, find showing "1 of 5"; after the default-style fix, Body text reopened from ODT at 1.15 lines and 8 pt after. The first boot of the last image stopped at the splash screen; a reset booted normally (not looked into further). Screenshots in `generated/quill-qemu/2a-*.png`. Not tested on hardware, not with LibreOffice or Word files.
+
 ## 2026-12-03 - Quill round 1: first QEMU runs, the window as in the mockup, glass, dark mode and review fixes (#4804)
 
 - **Problem:** the first start of Quill in QEMU (2 Dec, build of fa2770fff9) showed bold and italic drawn regular, PDFs without text, a window larger than the screen, Word fonts in Courier, and Settings without headings; those were fixed in fa2770fff9. The look still differed from the mockup (PR #4802): buttons with frames, labels in boxes, no glass at all, and after a switch to Dark the toolbar, side panel, status line and menu bar stayed light.
