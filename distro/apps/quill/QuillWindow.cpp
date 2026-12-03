@@ -39,6 +39,7 @@
 #include <TranslatorRoster.h>
 #include <UnicodeChar.h>
 
+#include <Note.h>
 #include <R5Icons.h>
 #include <SegmentedControl.h>
 #include <ToolButton.h>
@@ -272,7 +273,8 @@ is_base_format(BPositionIO& stream)
 
 
 status_t
-load_document(const entry_ref& ref, BDocument** _document, uint32* _format)
+load_document(const entry_ref& ref, BDocument** _document, uint32* _format,
+	BMessage* lost)
 {
 	BFile file(&ref, B_READ_ONLY);
 	status_t status = file.InitCheck();
@@ -289,11 +291,16 @@ load_document(const entry_ref& ref, BDocument** _document, uint32* _format)
 		status = roster->Identify(&file, NULL, &info, 0, NULL,
 			R5_DOCUMENT_FORMAT);
 		BMallocIO output;
+		BMessage extension;
 		if (status == B_OK) {
 			file.Seek(0, SEEK_SET);
-			status = roster->Translate(&file, &info, NULL, &output,
+			status = roster->Translate(&file, &info, &extension, &output,
 				R5_DOCUMENT_FORMAT);
 		}
+		const char* what;
+		for (int32 i = 0; lost != NULL && extension.FindString(
+				QUILL_LOST_FIELD, i, &what) == B_OK; i++)
+			lost->AddString(QUILL_LOST_FIELD, what);
 		if (status == B_OK) {
 			output.Seek(0, SEEK_SET);
 			status = document->Unflatten(&output);
@@ -404,10 +411,18 @@ QuillWindow::QuillWindow(BRect frame, const entry_ref* ref,
 	fFindBar = new FindBar();
 	fHit = -1;
 
+	fLostNote = new BAppearanceKit::BNote("");
+	// No layout in the box: the note's height for width would give the
+	// window's layout room to spare, which it then puts here.
+	fLostBox = new BView("lost", 0);
+	fLostBox->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+	fLostBox->AddChild(fLostNote);
+
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
 		.Add(fMenuBar)
 		.Add(toolbar)
 		.Add(fFindBar)
+		.Add(fLostBox)
 		.AddGroup(B_HORIZONTAL, 0)
 			.AddGroup(B_VERTICAL, 0)
 				.Add(fRuler)
@@ -421,6 +436,7 @@ QuillWindow::QuillWindow(BRect frame, const entry_ref* ref,
 	AddChild(fPrintView);
 	fPrintView->Hide();
 	fFindBar->Hide();
+	fLostBox->Hide();
 
 	if (!preferences.showPanel)
 		fSidePanel->Hide();
@@ -1426,6 +1442,8 @@ QuillWindow::_Write(const entry_ref& ref, uint32 format)
 	struct stat info;
 	if (file.GetStat(&info) == B_OK)
 		fSavedTime = info.st_mtim;
+	// What the file had and Quill could not keep is gone from it now.
+	_ShowLost(NULL);
 	return B_OK;
 }
 
@@ -1651,12 +1669,106 @@ QuillWindow::_NodeMonitor(BMessage* message)
 
 
 void
+QuillWindow::SetLost(const BMessage& lost)
+{
+	_ShowLost(&lost);
+}
+
+
+/*!	The note above the page: what the file had that Quill cannot keep, so
+	saving it loses them. Hidden when there is nothing.
+*/
+void
+QuillWindow::_ShowLost(const BMessage* lost)
+{
+	static const struct {
+		const char*	code;
+		const char*	text;
+	} kKinds[] = {
+		{ "tracked changes", B_TRANSLATE_MARK("tracked changes") },
+		{ "comments", B_TRANSLATE_MARK("comments") },
+		{ "fields", B_TRANSLATE_MARK("fields") },
+		{ "equations", B_TRANSLATE_MARK("equations") },
+		{ "SmartArt", B_TRANSLATE_MARK("SmartArt") },
+		{ "shapes", B_TRANSLATE_MARK("shapes") },
+		{ "drawings", B_TRANSLATE_MARK("grouped drawings") },
+		{ "charts", B_TRANSLATE_MARK("charts") },
+		{ "objects", B_TRANSLATE_MARK("embedded objects") },
+		{ "page headers", B_TRANSLATE_MARK("first-page and even-page "
+			"headers and footers") }
+	};
+	std::vector<BString> items;
+	for (size_t k = 0; k < sizeof(kKinds) / sizeof(kKinds[0]); k++) {
+		const char* code;
+		for (int32 i = 0; lost != NULL && lost->FindString(QUILL_LOST_FIELD,
+				i, &code) == B_OK; i++) {
+			if (strcmp(code, kKinds[k].code) == 0) {
+				items.push_back(B_TRANSLATE_NOCOLLECT(kKinds[k].text));
+				break;
+			}
+		}
+	}
+	if (items.empty()) {
+		if (!fLostBox->IsHidden(fLostBox))
+			fLostBox->Hide();
+		return;
+	}
+	BString list = items[0];
+	for (size_t i = 1; i < items.size(); i++) {
+		BString joined(i + 1 == items.size()
+			? B_TRANSLATE("%list% and %item%") : B_TRANSLATE("%list%, %item%"));
+		joined.ReplaceFirst("%list%", list);
+		joined.ReplaceFirst("%item%", items[i]);
+		list = joined;
+	}
+	BString text(B_TRANSLATE("This file has %list%, which Quill cannot "
+		"keep. Saving the file in Quill removes them."));
+	text.ReplaceFirst("%list%", list);
+	fLostNote->SetText(text);
+	if (fLostBox->IsHidden(fLostBox))
+		fLostBox->Show();
+	_SizeLost();
+}
+
+
+void
+QuillWindow::FrameResized(float width, float height)
+{
+	BWindow::FrameResized(width, height);
+	_SizeLost();
+}
+
+
+//! The note is only as high as its text at the window's width; its own
+//! minimum is for a narrow column and leaves a gap here.
+void
+QuillWindow::_SizeLost()
+{
+	if (fLostBox->IsHidden(fLostBox))
+		return;
+	float inset = BControlLook::ComposeSpacing(B_USE_SMALL_SPACING);
+	float width = Bounds().Width() - 2 * inset;
+	float height;
+	fLostNote->GetHeightForWidth(width, NULL, NULL, &height);
+	fLostNote->MoveTo(inset, inset);
+	fLostNote->ResizeTo(width, height);
+	float boxHeight = height + 2 * inset;
+	if (fLostBox->ExplicitMinSize().height != boxHeight) {
+		fLostBox->SetExplicitMinSize(BSize(0, boxHeight));
+		fLostBox->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, boxHeight));
+	}
+}
+
+
+void
 QuillWindow::_Reload()
 {
 	BDocument* document = NULL;
 	uint32 format;
-	if (load_document(fRef, &document, &format) != B_OK)
+	BMessage lost;
+	if (load_document(fRef, &document, &format, &lost) != B_OK)
 		return;
+	_ShowLost(&lost);
 	*fDocument = *document;
 	delete document;
 	fFormat = format;

@@ -201,7 +201,7 @@ DOCXTranslator::Translate(BPositionIO* source, const translator_info* info,
 		free(data);
 		return read < 0 ? (status_t)read : B_IO_ERROR;
 	}
-	status = docx_to_document(data, size, document);
+	status = docx_to_document(data, size, document, extension);
 	free(data);
 	if (status != B_OK)
 		return status;

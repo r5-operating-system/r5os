@@ -32,6 +32,7 @@ namespace BDocumentKit {
 }
 
 namespace BAppearanceKit {
+	class BNote;
 	class BSegmentedControl;
 	class BToolButton;
 }
@@ -51,10 +52,16 @@ class StatusLine;
 
 // A new document in the settings' page size, font and size.
 BDocumentKit::BDocument* new_document();
+// What a translator could not keep: strings in this field of the extension
+// message ("tracked changes", "comments", ...).
+#define QUILL_LOST_FIELD	"r5:lost"
+
 // Reads a file through the Translation Kit (or the base format as it is).
-// `format` is the type the file was in, for saving it back.
+// `format` is the type the file was in, for saving it back; what the file
+// has that Quill cannot keep goes into `lost` as QUILL_LOST_FIELD strings.
 status_t load_document(const entry_ref& ref,
-	BDocumentKit::BDocument** document, uint32* format);
+	BDocumentKit::BDocument** document, uint32* format,
+	BMessage* lost = NULL);
 
 
 // One document. Every document has a window of its own.
@@ -70,10 +77,15 @@ public:
 									const char* recovery = NULL);
 	virtual						~QuillWindow();
 
+			// The note above the page about what the file had that Quill
+			// cannot keep; hidden when `lost` names nothing.
+			void				SetLost(const BMessage& lost);
+
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	void				MenusBeginning();
 	virtual	bool				QuitRequested();
 	virtual	void				Show();
+	virtual	void				FrameResized(float width, float height);
 
 			bool				IsDocument(const entry_ref& ref) const;
 			bool				IsUntouched() const;
@@ -99,6 +111,8 @@ private:
 			void				_Watch();
 			void				_NodeMonitor(BMessage* message);
 			void				_Reload();
+			void				_ShowLost(const BMessage* lost);
+			void				_SizeLost();
 			void				_Print(bool pdf);
 
 			void				_Face(uint16 face, uint32 mask,
@@ -173,6 +187,8 @@ private:
 			SidePanel*			fSidePanel;
 			StatusLine*			fStatusLine;
 			FindBar*			fFindBar;
+			BAppearanceKit::BNote* fLostNote;
+			BView*				fLostBox;
 			std::vector<BDocumentKit::document_extent> fHits;
 			int32				fHit;
 			BString				fStyleSignature;
