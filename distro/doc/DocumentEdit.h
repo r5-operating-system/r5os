@@ -15,6 +15,7 @@ namespace BDocumentKit {
 
 
 class BDocument;
+class BStyle;
 
 
 enum document_edit_kind {
@@ -23,7 +24,9 @@ enum document_edit_kind {
 	B_EDIT_DELETE			= 3,
 	B_EDIT_CHARACTERS		= 4,	// font, size, bold, colour, ...
 	B_EDIT_PARAGRAPHS		= 5,	// alignment, spacing, indents, tabs
-	B_EDIT_PAGE				= 6		// page size, orientation, margins
+	B_EDIT_PAGE				= 6,	// page size, orientation, margins
+	B_EDIT_STYLES			= 7,	// a style set, changed or removed
+	B_EDIT_LISTS			= 8		// paragraphs into or out of a list
 };
 
 
@@ -67,6 +70,35 @@ public:
 									const tab_stop* stops, int32 count);
 	static	BDocumentEdit*		SetPageSetup(const BDocument* document,
 									int32 section, const page_setup& setup);
+
+	// Format version 2. A range is in one flow of one section.
+
+	// The paragraphs in `range` get the paragraph style; what was set on
+	// the paragraphs by hand goes, what was set on the text stays.
+	static	BDocumentEdit*		SetParagraphStyle(const BDocument* document,
+									const document_range& range,
+									int32 style);
+	// The text in `range` gets the character style (0: none).
+	static	BDocumentEdit*		SetCharacterStyle(const BDocument* document,
+									const document_range& range,
+									int32 style);
+	// Adds the style (ID 0) or changes the style with its ID, and gives
+	// every paragraph its new look. `selection` is kept for undo.
+	static	BDocumentEdit*		SetStyle(const BDocument* document,
+									const BStyle& style,
+									const document_range& selection);
+	static	BDocumentEdit*		RemoveStyle(const BDocument* document,
+									int32 id,
+									const document_range& selection);
+	// The paragraphs in `range` go into a new list with these levels at
+	// level 0, or with `levels` NULL out of their list.
+	static	BDocumentEdit*		StartList(const BDocument* document,
+									const document_range& range,
+									const list_format* levels, int32 count);
+	// The paragraphs in `range` go into an existing list at `level`.
+	static	BDocumentEdit*		SetList(const BDocument* document,
+									const document_range& range,
+									int32 list, int32 level);
 
 			document_edit_kind	Kind() const;
 			status_t			Do(BDocument* document) const;

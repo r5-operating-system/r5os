@@ -9,9 +9,9 @@
 #include <Message.h>
 
 #include <document/Block.h>
+#include <document/Flow.h>
 
 #include <new>
-#include <vector>
 
 
 namespace BDocumentKit {
@@ -19,7 +19,9 @@ namespace BDocumentKit {
 
 struct BSection::Data {
 	page_setup				setup;
-	std::vector<BBlock*>	blocks;
+	BFlow					body;
+	BFlow					header;
+	BFlow					footer;
 };
 
 
@@ -43,20 +45,14 @@ BSection::BSection(const BSection& other)
 	if (fData == NULL)
 		return;
 	fData->setup = other.fData->setup;
-	for (size_t i = 0; i < other.fData->blocks.size(); i++) {
-		BBlock* block = other.fData->blocks[i]->Clone();
-		if (block != NULL)
-			fData->blocks.push_back(block);
-	}
+	fData->body = other.fData->body;
+	fData->header = other.fData->header;
+	fData->footer = other.fData->footer;
 }
 
 
 BSection::~BSection()
 {
-	if (fData != NULL) {
-		for (size_t i = 0; i < fData->blocks.size(); i++)
-			delete fData->blocks[i];
-	}
 	delete fData;
 }
 
@@ -78,39 +74,43 @@ BSection::SetPageSetup(const page_setup& setup)
 int32
 BSection::CountBlocks() const
 {
-	return (int32)fData->blocks.size();
+	return fData->body.CountBlocks();
 }
 
 
 BBlock*
 BSection::BlockAt(int32 index) const
 {
-	if (index < 0 || index >= CountBlocks())
-		return NULL;
-	return fData->blocks[index];
+	return fData->body.BlockAt(index);
 }
 
 
 status_t
 BSection::AddBlock(BBlock* block, int32 index)
 {
-	if (block == NULL)
-		return B_BAD_VALUE;
-	if (index < 0 || index > CountBlocks())
-		index = CountBlocks();
-	fData->blocks.insert(fData->blocks.begin() + index, block);
-	return B_OK;
+	return fData->body.AddBlock(block, index);
 }
 
 
 BBlock*
 BSection::RemoveBlock(int32 index)
 {
-	if (index < 0 || index >= CountBlocks())
-		return NULL;
-	BBlock* block = fData->blocks[index];
-	fData->blocks.erase(fData->blocks.begin() + index);
-	return block;
+	return fData->body.RemoveBlock(index);
+}
+
+
+BFlow*
+BSection::Flow(int32 flow) const
+{
+	switch (flow) {
+		case B_BODY_FLOW:
+			return &fData->body;
+		case B_HEADER_FLOW:
+			return &fData->header;
+		case B_FOOTER_FLOW:
+			return &fData->footer;
+	}
+	return NULL;
 }
 
 
@@ -132,13 +132,26 @@ BSection::Archive(BMessage* archive) const
 		status = page.AddFloat("bottom", s.bottom_margin);
 	if (status == B_OK)
 		status = page.AddFloat("right", s.right_margin);
+	if (status == B_OK && s.first_page_number != 0)
+		status = page.AddInt32("first number", s.first_page_number);
+	if (status == B_OK && s.flags != 0)
+		status = page.AddInt32("flags", (int32)s.flags);
 	if (status == B_OK)
 		status = archive->AddMessage("page", &page);
-	for (size_t i = 0; status == B_OK && i < fData->blocks.size(); i++) {
-		BMessage block;
-		status = fData->blocks[i]->Archive(&block);
+	if (status == B_OK)
+		status = fData->body.Archive(archive);
+	// Version 2: only a header or footer with something in it.
+	if (status == B_OK && !fData->header.IsEmpty()) {
+		BMessage header;
+		status = fData->header.Archive(&header);
 		if (status == B_OK)
-			status = archive->AddMessage("block", &block);
+			status = archive->AddMessage("header", &header);
+	}
+	if (status == B_OK && !fData->footer.IsEmpty()) {
+		BMessage footer;
+		status = fData->footer.Archive(&footer);
+		if (status == B_OK)
+			status = archive->AddMessage("footer", &footer);
 	}
 	return status;
 }
@@ -160,20 +173,26 @@ BSection::SetTo(const BMessage* archive)
 		s.left_margin = page.GetFloat("left", s.left_margin);
 		s.bottom_margin = page.GetFloat("bottom", s.bottom_margin);
 		s.right_margin = page.GetFloat("right", s.right_margin);
+		s.first_page_number = page.GetInt32("first number", 0);
+		if (s.first_page_number < 0 || s.first_page_number > 100000)
+			s.first_page_number = 0;
+		s.flags = (uint32)page.GetInt32("flags", 0)
+			& (B_PAGE_HEADER | B_PAGE_FOOTER);
 	}
 	if (s.width < 72 || s.height < 72 || s.width > 14400 || s.height > 14400)
 		default_page_setup(&s, false);
 	fData->setup = s;
 
-	for (size_t i = 0; i < fData->blocks.size(); i++)
-		delete fData->blocks[i];
-	fData->blocks.clear();
-	BMessage item;
-	for (int32 i = 0; archive->FindMessage("block", i, &item) == B_OK; i++) {
-		BBlock* block = BBlock::Instantiate(&item);
-		if (block != NULL)
-			fData->blocks.push_back(block);
-	}
+	fData->body.SetTo(archive);
+	BMessage flow;
+	if (archive->FindMessage("header", &flow) == B_OK)
+		fData->header.SetTo(&flow);
+	else
+		fData->header.MakeEmpty();
+	if (archive->FindMessage("footer", &flow) == B_OK)
+		fData->footer.SetTo(&flow);
+	else
+		fData->footer.MakeEmpty();
 	return B_OK;
 }
 

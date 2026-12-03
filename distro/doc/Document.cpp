@@ -12,8 +12,10 @@
 #include <Message.h>
 #include <TextView.h>
 
+#include <document/Flow.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
+#include <document/Style.h>
 #include <document/TextRun.h>
 
 #include <unicode/ubrk.h>
@@ -29,6 +31,12 @@
 namespace BDocumentKit {
 
 
+struct ListEntry {
+	int32					id;
+	list_format				levels[B_LIST_LEVELS];
+};
+
+
 struct BDocument::Data {
 	BString					title;
 	BString					author;
@@ -36,13 +44,34 @@ struct BDocument::Data {
 	BString					status;
 	character_attributes	text;
 	std::vector<BSection*>	sections;
+	std::vector<BStyle*>	styles;
+	int32					nextStyle;
+	std::vector<ListEntry>	lists;
+	int32					nextList;
 	// Fields of a newer writer that this library does not know.
 	BMessage				extra;
+
+	Data()
+		:
+		nextStyle(1),
+		nextList(1)
+	{
+	}
 };
 
 
 static const char* kKnownFields[] = { "r5:version", "title", "author",
-	"language", "status", "text", "section", NULL };
+	"language", "status", "text", "section", "style", "next style", "list",
+	"next list", NULL };
+
+
+static void
+clear_styles(std::vector<BStyle*>& styles)
+{
+	for (size_t i = 0; i < styles.size(); i++)
+		delete styles[i];
+	styles.clear();
+}
 
 
 static void
@@ -73,6 +102,7 @@ BDocument::BDocument(const page_setup& setup,
 	}
 	section->AddBlock(paragraph);
 	fData->sections.push_back(section);
+	_EnsureParagraphs();
 }
 
 
@@ -88,8 +118,10 @@ BDocument::BDocument(const BDocument& other)
 
 BDocument::~BDocument()
 {
-	if (fData != NULL)
+	if (fData != NULL) {
 		clear_sections(fData->sections);
+		clear_styles(fData->styles);
+	}
 	delete fData;
 }
 
@@ -112,6 +144,15 @@ BDocument::operator=(const BDocument& other)
 		if (section != NULL)
 			fData->sections.push_back(section);
 	}
+	clear_styles(fData->styles);
+	for (size_t i = 0; i < other.fData->styles.size(); i++) {
+		BStyle* style = new(std::nothrow) BStyle(*other.fData->styles[i]);
+		if (style != NULL)
+			fData->styles.push_back(style);
+	}
+	fData->nextStyle = other.fData->nextStyle;
+	fData->lists = other.fData->lists;
+	fData->nextList = other.fData->nextList;
 	return *this;
 }
 
@@ -174,6 +215,7 @@ BDocument::AddSection(BSection* section, int32 index)
 	if (index < 0 || index > CountSections())
 		index = CountSections();
 	fData->sections.insert(fData->sections.begin() + index, section);
+	_EnsureParagraphs();
 	return B_OK;
 }
 
@@ -240,8 +282,16 @@ BDocument::CopyRange(const document_range& range, BDocument* fragment) const
 	BSection* first = SectionAt(r.start.section);
 	if (first == NULL)
 		return B_BAD_VALUE;
+	int32 flow = r.start.flow;
+	if (flow != B_BODY_FLOW)
+		r.end.section = r.start.section;
 	clear_sections(fragment->fData->sections);
 	fragment->fData->text = fData->text;
+	// The styles and lists go along, so a paste in another document finds
+	// its styles by name.
+	BMessage shared;
+	if (_ArchiveShared(&shared) == B_OK)
+		fragment->_SetShared(&shared);
 	BSection* out = new(std::nothrow) BSection(first->PageSetup());
 	if (out == NULL)
 		return B_NO_MEMORY;
@@ -251,11 +301,12 @@ BDocument::CopyRange(const document_range& range, BDocument* fragment) const
 		BSection* section = SectionAt(s);
 		if (section == NULL)
 			break;
+		BFlow* from = section->Flow(flow);
 		int32 firstBlock = s == r.start.section ? r.start.block : 0;
 		int32 lastBlock = s == r.end.section ? r.end.block
-			: section->CountBlocks() - 1;
+			: from->CountBlocks() - 1;
 		for (int32 b = firstBlock; b <= lastBlock; b++) {
-			BBlock* block = section->BlockAt(b);
+			BBlock* block = from->BlockAt(b);
 			if (block == NULL)
 				break;
 			BBlock* copy = block->Clone();
@@ -290,15 +341,19 @@ void
 BDocument::GetText(const document_range& range, BString* text) const
 {
 	text->Truncate(0);
-	for (int32 s = range.start.section; s <= range.end.section; s++) {
-		BSection* section = SectionAt(s);
-		if (section == NULL)
+	int32 flow = range.start.flow;
+	int32 lastSection = flow == B_BODY_FLOW ? range.end.section
+		: range.start.section;
+	for (int32 s = range.start.section; s <= lastSection; s++) {
+		BFlow* blocks = FlowAt(s, flow);
+		if (blocks == NULL)
 			break;
 		int32 first = s == range.start.section ? range.start.block : 0;
 		int32 last = s == range.end.section ? range.end.block
-			: section->CountBlocks() - 1;
+			: blocks->CountBlocks() - 1;
 		for (int32 b = first; b <= last; b++) {
-			BParagraph* paragraph = ParagraphAt(s, b);
+			document_position at = { s, b, 0, flow, 0, 0 };
+			BParagraph* paragraph = ParagraphAt(at);
 			if (b != first || s != range.start.section)
 				*text << '\n';
 			if (paragraph == NULL)
@@ -390,6 +445,8 @@ BDocument::Archive(BMessage* archive) const
 		if (status == B_OK)
 			status = archive->AddMessage("section", &section);
 	}
+	if (status == B_OK)
+		status = _ArchiveShared(archive);
 	return status;
 }
 
@@ -444,12 +501,8 @@ BDocument::SetTo(const BMessage* archive)
 			return B_NO_MEMORY;
 		fData->sections.push_back(section);
 	}
-	for (size_t i = 0; i < fData->sections.size(); i++) {
-		if (fData->sections[i]->CountBlocks() == 0) {
-			fData->sections[i]->AddBlock(
-				new(std::nothrow) BParagraph(fData->text));
-		}
-	}
+	_SetShared(archive);
+	_EnsureParagraphs();
 
 	// Keep what this version does not know, to write it back.
 	fData->extra.MakeEmpty();
@@ -651,6 +704,626 @@ BDocument::SetToStyledText(const char* text, int32 length,
 		// A run of no length would not move on.
 		start = end > start ? end : start + 1;
 	}
+	_EnsureParagraphs();
+	return B_OK;
+}
+
+
+// #pragma mark - Format version 2
+
+
+BParagraph*
+BDocument::ParagraphAt(const document_position& position) const
+{
+	if (position.cell != 0)
+		return NULL;
+	BFlow* flow = FlowAt(position.section, position.flow);
+	if (flow == NULL)
+		return NULL;
+	BBlock* block = flow->BlockAt(position.block);
+	if (block == NULL || block->Kind() != B_PARAGRAPH_BLOCK)
+		return NULL;
+	return static_cast<BParagraph*>(block);
+}
+
+
+BFlow*
+BDocument::FlowAt(int32 section, int32 flow) const
+{
+	BSection* s = SectionAt(section);
+	return s != NULL ? s->Flow(flow) : NULL;
+}
+
+
+void
+BDocument::_EnsureParagraphs()
+{
+	// Every flow has a paragraph, so the caret has a place in it.
+	static const int32 kFlows[] = { B_BODY_FLOW, B_HEADER_FLOW,
+		B_FOOTER_FLOW };
+	for (size_t i = 0; i < fData->sections.size(); i++) {
+		for (int32 f = 0; f < 3; f++) {
+			BFlow* flow = fData->sections[i]->Flow(kFlows[f]);
+			if (flow->CountBlocks() > 0)
+				continue;
+			BParagraph* paragraph = new(std::nothrow) BParagraph(fData->text);
+			if (paragraph != NULL)
+				flow->AddBlock(paragraph);
+		}
+	}
+}
+
+
+int32
+BDocument::CountStyles() const
+{
+	return (int32)fData->styles.size();
+}
+
+
+const BStyle*
+BDocument::StyleAt(int32 index) const
+{
+	if (index < 0 || index >= CountStyles())
+		return NULL;
+	return fData->styles[index];
+}
+
+
+const BStyle*
+BDocument::FindStyle(int32 id) const
+{
+	if (id == 0)
+		return NULL;
+	for (size_t i = 0; i < fData->styles.size(); i++) {
+		if (fData->styles[i]->ID() == id)
+			return fData->styles[i];
+	}
+	return NULL;
+}
+
+
+const BStyle*
+BDocument::FindStyle(const char* name, style_kind kind) const
+{
+	if (name == NULL)
+		return NULL;
+	for (size_t i = 0; i < fData->styles.size(); i++) {
+		if (fData->styles[i]->Kind() == kind
+			&& strcmp(fData->styles[i]->Name(), name) == 0)
+			return fData->styles[i];
+	}
+	return NULL;
+}
+
+
+int32
+BDocument::AddStyle(const BStyle& style)
+{
+	BStyle* copy = new(std::nothrow) BStyle(style);
+	if (copy == NULL)
+		return 0;
+	copy->_SetID(fData->nextStyle++);
+	fData->styles.push_back(copy);
+	return copy->ID();
+}
+
+
+status_t
+BDocument::SetStyle(const BStyle& style)
+{
+	for (size_t i = 0; i < fData->styles.size(); i++) {
+		if (fData->styles[i]->ID() == style.ID()) {
+			*fData->styles[i] = style;
+			return B_OK;
+		}
+	}
+	return B_NAME_NOT_FOUND;
+}
+
+
+status_t
+BDocument::RemoveStyle(int32 id)
+{
+	for (size_t i = 0; i < fData->styles.size(); i++) {
+		if (fData->styles[i]->ID() == id) {
+			delete fData->styles[i];
+			fData->styles.erase(fData->styles.begin() + i);
+			return B_OK;
+		}
+	}
+	return B_NAME_NOT_FOUND;
+}
+
+
+void
+BDocument::AddStandardStyles()
+{
+	if (!fData->styles.empty())
+		return;
+	character_attributes c;
+	default_character_attributes(&c);
+	paragraph_attributes p;
+	default_paragraph_attributes(&p);
+
+	BStyle body(B_PARAGRAPH_STYLE_KIND, "Body text");
+	int32 bodyID = AddStyle(body);
+
+	struct Heading {
+		const char*	name;
+		float		size;
+		uint16		face;
+		float		before;
+		float		after;
+	};
+	static const Heading kHeadings[] = {
+		{ "Title", 24, 0, 0, 12 },
+		{ "Heading 1", 16, B_BOLD_FACE, 12, 6 },
+		{ "Heading 2", 13, B_BOLD_FACE, 10, 4 }
+	};
+	for (size_t i = 0; i < sizeof(kHeadings) / sizeof(kHeadings[0]); i++) {
+		BStyle style(B_PARAGRAPH_STYLE_KIND, kHeadings[i].name);
+		character_attributes h = c;
+		strlcpy(h.family, "Noto Sans", sizeof(h.family));
+		h.size = kHeadings[i].size;
+		h.face = kHeadings[i].face;
+		style.SetCharacterAttributes(h, B_CHARACTER_FAMILY | B_CHARACTER_SIZE
+			| B_CHARACTER_BOLD);
+		paragraph_attributes hp = p;
+		hp.space_before = kHeadings[i].before;
+		hp.space_after = kHeadings[i].after;
+		hp.flags = B_KEEP_WITH_NEXT;
+		style.SetParagraphAttributes(hp, B_PARAGRAPH_SPACE_BEFORE
+			| B_PARAGRAPH_SPACE_AFTER | B_PARAGRAPH_FLAGS);
+		style.SetBasedOn(bodyID);
+		style.SetNext(bodyID);
+		AddStyle(style);
+	}
+
+	BStyle quote(B_PARAGRAPH_STYLE_KIND, "Quote");
+	character_attributes q = c;
+	q.face = B_ITALIC_FACE;
+	quote.SetCharacterAttributes(q, B_CHARACTER_ITALIC);
+	paragraph_attributes qp = p;
+	qp.left_indent = qp.right_indent = 28;
+	quote.SetParagraphAttributes(qp, B_PARAGRAPH_LEFT_INDENT
+		| B_PARAGRAPH_RIGHT_INDENT);
+	quote.SetBasedOn(bodyID);
+	quote.SetNext(bodyID);
+	AddStyle(quote);
+
+	BStyle caption(B_PARAGRAPH_STYLE_KIND, "Caption");
+	character_attributes cp = c;
+	strlcpy(cp.family, "Noto Sans", sizeof(cp.family));
+	cp.size = 9;
+	cp.color = make_color(85, 85, 85, 255);
+	caption.SetCharacterAttributes(cp, B_CHARACTER_FAMILY | B_CHARACTER_SIZE
+		| B_CHARACTER_COLOR);
+	caption.SetBasedOn(bodyID);
+	caption.SetNext(bodyID);
+	AddStyle(caption);
+
+	BStyle strong(B_CHARACTER_STYLE_KIND, "Strong");
+	character_attributes sc = c;
+	sc.face = B_BOLD_FACE;
+	strong.SetCharacterAttributes(sc, B_CHARACTER_BOLD);
+	AddStyle(strong);
+
+	BStyle emphasis(B_CHARACTER_STYLE_KIND, "Emphasis");
+	character_attributes ec = c;
+	ec.face = B_ITALIC_FACE;
+	emphasis.SetCharacterAttributes(ec, B_CHARACTER_ITALIC);
+	AddStyle(emphasis);
+}
+
+
+// The fields of `from` that `mask` names, into `to`; as in BParagraph.
+static void
+copy_character(character_attributes& to, const character_attributes& from,
+	uint32 mask)
+{
+	if ((mask & B_CHARACTER_FAMILY) != 0)
+		strlcpy(to.family, from.family, sizeof(to.family));
+	static const uint16 kFaces[] = { B_BOLD_FACE, B_ITALIC_FACE,
+		B_UNDERSCORE_FACE, B_STRIKEOUT_FACE };
+	static const uint32 kBits[] = { B_CHARACTER_BOLD, B_CHARACTER_ITALIC,
+		B_CHARACTER_UNDERLINE, B_CHARACTER_STRIKEOUT };
+	for (int32 i = 0; i < 4; i++) {
+		if ((mask & kBits[i]) != 0)
+			to.face = (to.face & ~kFaces[i]) | (from.face & kFaces[i]);
+	}
+	if ((mask & B_CHARACTER_SIZE) != 0)
+		to.size = from.size;
+	if ((mask & B_CHARACTER_COLOR) != 0)
+		to.color = from.color;
+	if ((mask & B_CHARACTER_HIGHLIGHT) != 0)
+		to.highlight = from.highlight;
+	if ((mask & B_CHARACTER_LANGUAGE) != 0)
+		strlcpy(to.language, from.language, sizeof(to.language));
+}
+
+
+static void
+copy_paragraph(paragraph_attributes& to, const paragraph_attributes& from,
+	uint32 mask)
+{
+	if ((mask & B_PARAGRAPH_ALIGNMENT) != 0)
+		to.alignment = from.alignment;
+	if ((mask & B_PARAGRAPH_LINE_SPACING) != 0)
+		to.line_spacing = from.line_spacing;
+	if ((mask & B_PARAGRAPH_SPACE_BEFORE) != 0)
+		to.space_before = from.space_before;
+	if ((mask & B_PARAGRAPH_SPACE_AFTER) != 0)
+		to.space_after = from.space_after;
+	if ((mask & B_PARAGRAPH_LEFT_INDENT) != 0)
+		to.left_indent = from.left_indent;
+	if ((mask & B_PARAGRAPH_RIGHT_INDENT) != 0)
+		to.right_indent = from.right_indent;
+	if ((mask & B_PARAGRAPH_FIRST_INDENT) != 0)
+		to.first_line_indent = from.first_line_indent;
+	if ((mask & B_PARAGRAPH_FLAGS) != 0)
+		to.flags = from.flags;
+}
+
+
+void
+BDocument::ResolveStyle(int32 paragraphStyle, int32 characterStyle,
+	paragraph_attributes* paragraph, character_attributes* character) const
+{
+	paragraph_attributes p;
+	default_paragraph_attributes(&p);
+	character_attributes c = fData->text;
+	c.style = 0;
+	c.direct = 0;
+	c.field = B_FIELD_NONE;
+
+	int32 ids[2] = { paragraphStyle, characterStyle };
+	for (int32 which = 0; which < 2; which++) {
+		// The chain from the root down; a loop stops after 16 steps.
+		std::vector<const BStyle*> chain;
+		const BStyle* style = FindStyle(ids[which]);
+		while (style != NULL && chain.size() < 16) {
+			chain.insert(chain.begin(), style);
+			style = FindStyle(style->BasedOn());
+		}
+		for (size_t i = 0; i < chain.size(); i++) {
+			copy_character(c, chain[i]->CharacterAttributes(),
+				chain[i]->CharacterMask());
+			if (which == 0) {
+				copy_paragraph(p, chain[i]->ParagraphAttributes(),
+					chain[i]->ParagraphMask());
+			}
+		}
+	}
+	if (paragraph != NULL)
+		*paragraph = p;
+	if (character != NULL)
+		*character = c;
+}
+
+
+void
+BDocument::ApplyStyles(BParagraph* paragraph) const
+{
+	if (paragraph == NULL)
+		return;
+	paragraph_attributes own = paragraph->Attributes();
+	bool styled = FindStyle(own.style) != NULL;
+	if (styled) {
+		paragraph_attributes p;
+		ResolveStyle(own.style, 0, &p, NULL);
+		copy_paragraph(p, own, own.direct);
+		paragraph->SetAttributes(p, B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS);
+	}
+
+	struct Piece {
+		int32					offset;
+		int32					length;
+		character_attributes	attributes;
+	};
+	std::vector<Piece> pieces;
+	int32 offset = 0;
+	for (int32 i = 0; i < paragraph->CountRuns(); i++) {
+		const BTextRun* run = paragraph->RunAt(i);
+		Piece piece = { offset, run->Length(), run->Attributes() };
+		pieces.push_back(piece);
+		offset += run->Length();
+	}
+	for (int32 i = (int32)pieces.size() - 1; i >= 0; i--) {
+		const character_attributes& c = pieces[i].attributes;
+		if (!styled && FindStyle(c.style) == NULL)
+			continue;
+		character_attributes look;
+		ResolveStyle(styled ? own.style : 0, c.style, NULL, &look);
+		copy_character(look, c, c.direct);
+		look.style = c.style;
+		look.direct = c.direct;
+		look.field = c.field;
+		paragraph->SetCharacterAttributes(pieces[i].offset, pieces[i].length,
+			look, B_CHARACTER_ALL | B_CHARACTER_STYLE | B_CHARACTER_DIRECT
+				| B_CHARACTER_FIELD);
+	}
+}
+
+
+void
+BDocument::_ApplyAllStyles()
+{
+	static const int32 kFlows[] = { B_BODY_FLOW, B_HEADER_FLOW,
+		B_FOOTER_FLOW };
+	for (size_t s = 0; s < fData->sections.size(); s++) {
+		for (int32 f = 0; f < 3; f++) {
+			BFlow* flow = fData->sections[s]->Flow(kFlows[f]);
+			for (int32 b = 0; b < flow->CountBlocks(); b++) {
+				BBlock* block = flow->BlockAt(b);
+				if (block->Kind() == B_PARAGRAPH_BLOCK)
+					ApplyStyles(static_cast<BParagraph*>(block));
+			}
+		}
+	}
+}
+
+
+int32
+BDocument::CountLists() const
+{
+	return (int32)fData->lists.size();
+}
+
+
+int32
+BDocument::ListAt(int32 index) const
+{
+	if (index < 0 || index >= CountLists())
+		return 0;
+	return fData->lists[index].id;
+}
+
+
+int32
+BDocument::AddList(const list_format* levels, int32 count)
+{
+	if (levels == NULL || count <= 0)
+		return 0;
+	ListEntry entry;
+	entry.id = fData->nextList++;
+	default_list_format(entry.levels, (list_kind)levels[0].kind);
+	for (int32 i = 0; i < count && i < B_LIST_LEVELS; i++)
+		entry.levels[i] = levels[i];
+	fData->lists.push_back(entry);
+	return entry.id;
+}
+
+
+status_t
+BDocument::GetList(int32 id, list_format* levels) const
+{
+	for (size_t i = 0; i < fData->lists.size(); i++) {
+		if (fData->lists[i].id == id) {
+			memcpy(levels, fData->lists[i].levels,
+				sizeof(fData->lists[i].levels));
+			return B_OK;
+		}
+	}
+	return B_NAME_NOT_FOUND;
+}
+
+
+status_t
+BDocument::SetList(int32 id, const list_format* levels, int32 count)
+{
+	for (size_t i = 0; i < fData->lists.size(); i++) {
+		if (fData->lists[i].id == id) {
+			for (int32 l = 0; l < count && l < B_LIST_LEVELS; l++)
+				fData->lists[i].levels[l] = levels[l];
+			return B_OK;
+		}
+	}
+	return B_NAME_NOT_FOUND;
+}
+
+
+status_t
+BDocument::RemoveList(int32 id)
+{
+	for (size_t i = 0; i < fData->lists.size(); i++) {
+		if (fData->lists[i].id == id) {
+			fData->lists.erase(fData->lists.begin() + i);
+			return B_OK;
+		}
+	}
+	return B_NAME_NOT_FOUND;
+}
+
+
+static void
+format_number(int32 value, int32 style, BString* out)
+{
+	if (value < 1 && style != B_NUMBER_DECIMAL)
+		value = 1;
+	switch (style) {
+		case B_NUMBER_LOWER_ALPHA:
+		case B_NUMBER_UPPER_ALPHA:
+		{
+			// a .. z, aa .. zz, as Word and LibreOffice.
+			char letter = (char)((style == B_NUMBER_LOWER_ALPHA ? 'a' : 'A')
+				+ (value - 1) % 26);
+			int32 repeat = (value - 1) / 26 + 1;
+			for (int32 i = 0; i < repeat && i < 16; i++)
+				*out << letter;
+			break;
+		}
+		case B_NUMBER_LOWER_ROMAN:
+		case B_NUMBER_UPPER_ROMAN:
+		{
+			static const int32 kValues[] = { 1000, 900, 500, 400, 100, 90,
+				50, 40, 10, 9, 5, 4, 1 };
+			static const char* kUpper[] = { "M", "CM", "D", "CD", "C", "XC",
+				"L", "XL", "X", "IX", "V", "IV", "I" };
+			static const char* kLower[] = { "m", "cm", "d", "cd", "c", "xc",
+				"l", "xl", "x", "ix", "v", "iv", "i" };
+			const char** digits = style == B_NUMBER_LOWER_ROMAN
+				? kLower : kUpper;
+			if (value > 3999) {
+				*out << value;
+				break;
+			}
+			for (int32 i = 0; i < 13; i++) {
+				while (value >= kValues[i]) {
+					*out << digits[i];
+					value -= kValues[i];
+				}
+			}
+			break;
+		}
+		default:
+			*out << value;
+	}
+}
+
+
+status_t
+BDocument::GetListLabel(const document_position& position,
+	BString* label) const
+{
+	label->Truncate(0);
+	BParagraph* paragraph = ParagraphAt(position);
+	if (paragraph == NULL)
+		return B_BAD_VALUE;
+	int32 list = paragraph->Attributes().list;
+	if (list == 0)
+		return B_OK;
+	list_format levels[B_LIST_LEVELS];
+	if (GetList(list, levels) != B_OK)
+		return B_OK;
+	int32 level = paragraph->Attributes().list_level;
+	const list_format& format = levels[level];
+	if (format.kind == B_BULLET_LIST) {
+		*label = format.text;
+		return B_OK;
+	}
+	// Count the items of this list before it, level by level; an item on a
+	// higher level starts the deeper levels again.
+	int32 counts[B_LIST_LEVELS] = {};
+	BFlow* flow = FlowAt(position.section, position.flow);
+	for (int32 b = 0; b <= position.block; b++) {
+		BBlock* block = flow->BlockAt(b);
+		if (block == NULL || block->Kind() != B_PARAGRAPH_BLOCK)
+			continue;
+		const paragraph_attributes& a
+			= static_cast<BParagraph*>(block)->Attributes();
+		if (a.list != list)
+			continue;
+		counts[a.list_level]++;
+		for (int32 l = a.list_level + 1; l < B_LIST_LEVELS; l++)
+			counts[l] = 0;
+	}
+	format_number(format.start + counts[level] - 1, format.number_style,
+		label);
+	*label << format.text;
+	return B_OK;
+}
+
+
+static status_t
+archive_list_level(BMessage* message, const list_format& level)
+{
+	status_t status = message->AddInt32("kind", level.kind);
+	if (status == B_OK)
+		status = message->AddInt32("number", level.number_style);
+	if (status == B_OK)
+		status = message->AddInt32("start", level.start);
+	if (status == B_OK)
+		status = message->AddString("text", level.text);
+	if (status == B_OK)
+		status = message->AddFloat("indent", level.indent);
+	if (status == B_OK)
+		status = message->AddFloat("hanging", level.hanging);
+	return status;
+}
+
+
+status_t
+BDocument::_ArchiveShared(BMessage* archive) const
+{
+	status_t status = B_OK;
+	for (size_t i = 0; status == B_OK && i < fData->styles.size(); i++) {
+		BMessage style;
+		status = fData->styles[i]->Archive(&style);
+		if (status == B_OK)
+			status = archive->AddMessage("style", &style);
+	}
+	if (status == B_OK && !fData->styles.empty())
+		status = archive->AddInt32("next style", fData->nextStyle);
+	for (size_t i = 0; status == B_OK && i < fData->lists.size(); i++) {
+		BMessage list;
+		status = list.AddInt32("id", fData->lists[i].id);
+		for (int32 l = 0; status == B_OK && l < B_LIST_LEVELS; l++) {
+			BMessage level;
+			status = archive_list_level(&level, fData->lists[i].levels[l]);
+			if (status == B_OK)
+				status = list.AddMessage("level", &level);
+		}
+		if (status == B_OK)
+			status = archive->AddMessage("list", &list);
+	}
+	if (status == B_OK && !fData->lists.empty())
+		status = archive->AddInt32("next list", fData->nextList);
+	return status;
+}
+
+
+status_t
+BDocument::_SetShared(const BMessage* archive)
+{
+	clear_styles(fData->styles);
+	fData->nextStyle = 1;
+	BMessage item;
+	for (int32 i = 0; archive->FindMessage("style", i, &item) == B_OK; i++) {
+		BStyle* style = new(std::nothrow) BStyle(B_PARAGRAPH_STYLE_KIND, "");
+		if (style == NULL)
+			return B_NO_MEMORY;
+		if (style->SetTo(&item) != B_OK || style->ID() <= 0
+			|| FindStyle(style->ID()) != NULL) {
+			delete style;
+			continue;
+		}
+		fData->styles.push_back(style);
+		fData->nextStyle = std::max(fData->nextStyle, style->ID() + 1);
+	}
+	fData->nextStyle = std::max(fData->nextStyle,
+		archive->GetInt32("next style", 1));
+
+	fData->lists.clear();
+	fData->nextList = 1;
+	for (int32 i = 0; archive->FindMessage("list", i, &item) == B_OK; i++) {
+		ListEntry entry;
+		entry.id = item.GetInt32("id", 0);
+		if (entry.id <= 0)
+			continue;
+		default_list_format(entry.levels, B_BULLET_LIST);
+		BMessage level;
+		for (int32 l = 0; l < B_LIST_LEVELS
+				&& item.FindMessage("level", l, &level) == B_OK; l++) {
+			list_format& f = entry.levels[l];
+			f.kind = level.GetInt32("kind", f.kind) == B_NUMBERED_LIST
+				? B_NUMBERED_LIST : B_BULLET_LIST;
+			f.number_style = level.GetInt32("number", f.number_style);
+			if (f.number_style < B_NUMBER_DECIMAL
+				|| f.number_style > B_NUMBER_UPPER_ROMAN)
+				f.number_style = B_NUMBER_DECIMAL;
+			f.start = level.GetInt32("start", f.start);
+			const char* text;
+			if (level.FindString("text", &text) == B_OK)
+				strlcpy(f.text, text, sizeof(f.text));
+			f.indent = level.GetFloat("indent", f.indent);
+			f.hanging = level.GetFloat("hanging", f.hanging);
+		}
+		fData->lists.push_back(entry);
+		fData->nextList = std::max(fData->nextList, entry.id + 1);
+	}
+	fData->nextList = std::max(fData->nextList,
+		archive->GetInt32("next list", 1));
 	return B_OK;
 }
 

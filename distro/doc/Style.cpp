@@ -1,0 +1,250 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5OS Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+
+#include <document/Style.h>
+
+#include <Message.h>
+#include <String.h>
+
+#include <new>
+#include <string.h>
+
+
+namespace BDocumentKit {
+
+
+struct BStyle::Data {
+	int32					id;
+	style_kind				kind;
+	BString					name;
+	int32					basedOn;
+	int32					next;
+	character_attributes	character;
+	uint32					characterMask;
+	paragraph_attributes	paragraph;
+	uint32					paragraphMask;
+};
+
+
+BStyle::BStyle(style_kind kind, const char* name)
+	:
+	fData(new(std::nothrow) Data)
+{
+	for (int32 i = 0; i < 4; i++)
+		_reserved[i] = 0;
+	if (fData == NULL)
+		return;
+	fData->id = 0;
+	fData->kind = kind;
+	fData->name = name;
+	fData->basedOn = 0;
+	fData->next = 0;
+	default_character_attributes(&fData->character);
+	fData->characterMask = 0;
+	default_paragraph_attributes(&fData->paragraph);
+	fData->paragraphMask = 0;
+}
+
+
+BStyle::BStyle(const BStyle& other)
+	:
+	fData(new(std::nothrow) Data)
+{
+	for (int32 i = 0; i < 4; i++)
+		_reserved[i] = 0;
+	if (fData != NULL && other.fData != NULL)
+		*fData = *other.fData;
+}
+
+
+BStyle::~BStyle()
+{
+	delete fData;
+}
+
+
+BStyle&
+BStyle::operator=(const BStyle& other)
+{
+	if (this != &other && fData != NULL && other.fData != NULL)
+		*fData = *other.fData;
+	return *this;
+}
+
+
+int32 BStyle::ID() const { return fData->id; }
+void BStyle::_SetID(int32 id) { fData->id = id; }
+style_kind BStyle::Kind() const { return fData->kind; }
+const char* BStyle::Name() const { return fData->name.String(); }
+void BStyle::SetName(const char* name) { fData->name = name; }
+int32 BStyle::BasedOn() const { return fData->basedOn; }
+void BStyle::SetBasedOn(int32 id) { fData->basedOn = id; }
+int32 BStyle::Next() const { return fData->next; }
+void BStyle::SetNext(int32 id) { fData->next = id; }
+
+
+const character_attributes&
+BStyle::CharacterAttributes() const
+{
+	return fData->character;
+}
+
+
+uint32
+BStyle::CharacterMask() const
+{
+	return fData->characterMask;
+}
+
+
+void
+BStyle::SetCharacterAttributes(const character_attributes& attributes,
+	uint32 mask)
+{
+	fData->character = attributes;
+	fData->character.style = 0;
+	fData->character.direct = 0;
+	fData->character.field = B_FIELD_NONE;
+	fData->characterMask = mask & B_CHARACTER_ALL;
+}
+
+
+const paragraph_attributes&
+BStyle::ParagraphAttributes() const
+{
+	return fData->paragraph;
+}
+
+
+uint32
+BStyle::ParagraphMask() const
+{
+	return fData->paragraphMask;
+}
+
+
+void
+BStyle::SetParagraphAttributes(const paragraph_attributes& attributes,
+	uint32 mask)
+{
+	fData->paragraph = attributes;
+	fData->paragraph.style = 0;
+	fData->paragraph.direct = 0;
+	fData->paragraph.list = 0;
+	fData->paragraph.list_level = 0;
+	fData->paragraphMask = mask & (B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS);
+}
+
+
+status_t
+BStyle::Archive(BMessage* archive) const
+{
+	const character_attributes& c = fData->character;
+	const paragraph_attributes& p = fData->paragraph;
+	status_t status = archive->AddInt32("id", fData->id);
+	if (status == B_OK)
+		status = archive->AddInt32("kind", fData->kind);
+	if (status == B_OK)
+		status = archive->AddString("name", fData->name);
+	if (status == B_OK)
+		status = archive->AddInt32("based on", fData->basedOn);
+	if (status == B_OK)
+		status = archive->AddInt32("next", fData->next);
+	if (status == B_OK)
+		status = archive->AddInt32("text mask", (int32)fData->characterMask);
+	if (status == B_OK)
+		status = archive->AddString("family", c.family);
+	if (status == B_OK)
+		status = archive->AddInt32("face", c.face);
+	if (status == B_OK)
+		status = archive->AddFloat("size", c.size);
+	if (status == B_OK)
+		status = archive->AddColor("color", c.color);
+	if (status == B_OK)
+		status = archive->AddColor("highlight", c.highlight);
+	if (status == B_OK)
+		status = archive->AddString("language", c.language);
+	if (fData->kind != B_PARAGRAPH_STYLE_KIND)
+		return status;
+	if (status == B_OK) {
+		status = archive->AddInt32("paragraph mask",
+			(int32)fData->paragraphMask);
+	}
+	if (status == B_OK)
+		status = archive->AddInt32("align", p.alignment);
+	if (status == B_OK)
+		status = archive->AddFloat("line spacing", p.line_spacing);
+	if (status == B_OK)
+		status = archive->AddFloat("space before", p.space_before);
+	if (status == B_OK)
+		status = archive->AddFloat("space after", p.space_after);
+	if (status == B_OK)
+		status = archive->AddFloat("left indent", p.left_indent);
+	if (status == B_OK)
+		status = archive->AddFloat("right indent", p.right_indent);
+	if (status == B_OK)
+		status = archive->AddFloat("first indent", p.first_line_indent);
+	if (status == B_OK)
+		status = archive->AddInt32("flags", (int32)p.flags);
+	return status;
+}
+
+
+status_t
+BStyle::SetTo(const BMessage* archive)
+{
+	if (fData == NULL)
+		return B_NO_MEMORY;
+	if (archive == NULL)
+		return B_BAD_VALUE;
+	int32 kind = archive->GetInt32("kind", B_PARAGRAPH_STYLE_KIND);
+	if (kind != B_PARAGRAPH_STYLE_KIND && kind != B_CHARACTER_STYLE_KIND)
+		return B_BAD_DATA;
+	fData->kind = (style_kind)kind;
+	fData->id = archive->GetInt32("id", 0);
+	fData->name = archive->GetString("name", "");
+	fData->basedOn = archive->GetInt32("based on", 0);
+	fData->next = archive->GetInt32("next", 0);
+
+	character_attributes& c = fData->character;
+	default_character_attributes(&c);
+	fData->characterMask = (uint32)archive->GetInt32("text mask", 0)
+		& B_CHARACTER_ALL;
+	const char* value;
+	if (archive->FindString("family", &value) == B_OK)
+		strlcpy(c.family, value, sizeof(c.family));
+	c.face = (uint16)archive->GetInt32("face", 0) & (B_BOLD_FACE
+		| B_ITALIC_FACE | B_UNDERSCORE_FACE | B_STRIKEOUT_FACE);
+	float size = archive->GetFloat("size", c.size);
+	if (size > 0 && size < 1000)
+		c.size = size;
+	c.color = archive->GetColor("color", c.color);
+	c.highlight = archive->GetColor("highlight", c.highlight);
+	if (archive->FindString("language", &value) == B_OK)
+		strlcpy(c.language, value, sizeof(c.language));
+
+	paragraph_attributes& p = fData->paragraph;
+	default_paragraph_attributes(&p);
+	fData->paragraphMask = (uint32)archive->GetInt32("paragraph mask", 0)
+		& (B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS);
+	p.alignment = archive->GetInt32("align", p.alignment);
+	if (p.alignment < B_PARAGRAPH_ALIGN_LEFT
+		|| p.alignment > B_PARAGRAPH_ALIGN_JUSTIFY)
+		p.alignment = B_PARAGRAPH_ALIGN_LEFT;
+	p.line_spacing = archive->GetFloat("line spacing", p.line_spacing);
+	p.space_before = archive->GetFloat("space before", p.space_before);
+	p.space_after = archive->GetFloat("space after", p.space_after);
+	p.left_indent = archive->GetFloat("left indent", p.left_indent);
+	p.right_indent = archive->GetFloat("right indent", p.right_indent);
+	p.first_line_indent = archive->GetFloat("first indent",
+		p.first_line_indent);
+	p.flags = (uint32)archive->GetInt32("flags", 0)
+		& (B_PAGE_BREAK_BEFORE | B_KEEP_WITH_NEXT);
+	return B_OK;
+}
+
+
+}	// namespace BDocumentKit

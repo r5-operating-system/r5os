@@ -18,10 +18,12 @@ namespace BDocumentKit {
 
 
 class BBlock;
+class BFlow;
 
 
-// A part of a document with one page setup, and its blocks in order.
-// Headers and footers come in a later round. A section owns its blocks.
+// A part of a document with one page setup, and its blocks in order (the
+// body), with a header and a footer for its pages. A section owns its
+// blocks. The block calls are those of the body.
 class BSection {
 public:
 								BSection(const page_setup& setup);
@@ -37,6 +39,10 @@ public:
 			status_t			AddBlock(BBlock* block, int32 index = -1);
 			// Gives the block to the caller.
 			BBlock*				RemoveBlock(int32 index);
+
+			// B_BODY_FLOW, B_HEADER_FLOW or B_FOOTER_FLOW. A header or
+			// footer that IsEmpty() is not shown.
+			BFlow*				Flow(int32 flow) const;
 
 			status_t			Archive(BMessage* archive) const;
 			status_t			SetTo(const BMessage* archive);
