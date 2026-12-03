@@ -16,6 +16,9 @@ The design is `../QUILL.md`. The main window of Quill, the R5 word processor, on
 | `quill-files-dark-flat.png` | Quill settings, Files page, dark, no GPU |
 | `quill-about-light-glass.png` | About Quill, light, glass |
 | `quill-about-dark-flat.png` | About Quill, dark, no GPU |
+| `quill-icons.html`, `quill-icons.png` | The document icons chosen by the owner, with Haiku's current icons for comparison |
+| `quill-app-icon.svg`, `quill-app-icon.html`, `quill-app-icon.png` | The app icon chosen by the owner (GPL-3.0-or-later: it uses the R5 pebble colours) |
+| `haiku-icons/` | Haiku's own icons (MIT), converted from HVIF to SVG for this sheet only: StyledEdit, the text file, Word, PDF, and the PDF page without its flag (`page.svg`) |
 
 The pictures are drawn with Edge (headless) at 1280 by 846.
 
