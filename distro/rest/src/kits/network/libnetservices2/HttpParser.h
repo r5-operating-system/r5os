@@ -126,6 +126,11 @@ class HttpBodyDecompression : public HttpBodyParser
 {
 public:
 								HttpBodyDecompression(std::unique_ptr<HttpBodyParser> bodyParser);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
+	virtual						~HttpBodyDecompression() override;
+			// SPDX-SnippetEnd
 	virtual	BodyParseResult		ParseBody(HttpBuffer& buffer, HttpTransferFunction writeToBody,
 									bool readEnd) override;
 
