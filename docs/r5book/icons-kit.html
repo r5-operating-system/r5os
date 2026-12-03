@@ -24,9 +24,9 @@
 		<section class="page-hero">
 			<span class="kit-label">libr5icons.so</span>
 			<h1>The Icons Kit</h1>
-			<p>Icons for R5 programs through public calls only: Haiku's own HVIF icons as bitmaps of the
-			size you ask for, icon buttons that line up with text buttons, and one-color line glyphs for
-			the symbols Haiku's icon set does not have.</p>
+			<p>The Icons Kit renders Haiku's own HVIF icons at exactly the size you ask for, through public calls
+			only. It also turns a button into an icon button that lines up with the text buttons beside it. For
+			the few symbols Haiku has no icon for, it draws one-color line glyphs.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
@@ -34,6 +34,7 @@
 			<ul>
 				<li><a href="#icon-bitmaps">Icon bitmaps</a> &mdash; <code class="inline">r5_icon_bitmap()</code>, vector, file, and MIME bitmaps.</li>
 				<li><a href="#icon-buttons">Icon buttons</a> &mdash; <code class="inline">r5_button_set_icon()</code> and <code class="inline">r5_button_set_lock()</code>.</li>
+				<li><a href="#r5_icon_apply_overlay">r5_icon_apply_overlay</a> &mdash; A small icon over the corner of another.</li>
 				<li><a href="#r5_glyph">r5_glyph</a> &mdash; Monochrome line glyphs (power, restart, eye, Bluetooth).</li>
 				<li><a href="#r5_level_glyph">r5_level_glyph</a> &mdash; Multi-level line glyphs (battery, volume, signal).</li>
 				<li><a href="#tray-symbols">Tray symbols</a> &mdash; How an item in the Deskbar tray draws itself in Default (R5).</li>
@@ -48,34 +49,36 @@
 			<tr><th>Long description</th><td>docs/ICONS.md</td></tr>
 		</table>
 
-		<p>Do not open Tracker's private resources or read <code class="inline">libtracker.so</code> to
-		draw an icon. Every call here goes through a public API: an HVIF buffer, a file's icon, or a MIME
-		type's icon. None of them draws the Settings preferences wrench.</p>
+		<p>Every call here takes its picture from a public source, whether that is an HVIF buffer, a file's
+		icon or a MIME type's icon. Do not open Tracker's private resources or read
+		<code class="inline">libtracker.so</code> to draw an icon. None of these calls adds the preferences
+		wrench that Settings draws on its own icons.</p>
 
 		<!-- bitmaps -->
 		<section class="entry" id="icon-bitmaps">
 			<div class="entry-header"><h2 class="plain">Icon bitmaps</h2><span class="kind">functions</span></div>
 			<p>Each call returns a new <code class="inline">B_RGBA32</code> bitmap of
 			<code class="inline">side</code> &times; <code class="inline">side</code> pixels, or
-			<code class="inline">NULL</code>. The caller deletes it. Ask for the size you will show: the
-			bitmap is rendered from the vector at that size and stays sharp.</p>
+			<code class="inline">NULL</code>, and the caller deletes it. The bitmap is rendered from the vector
+			at that size, so ask for the size you will show and the icon stays sharp.</p>
 
 			<div class="member">
 				<div class="sig">BBitmap* r5_icon_bitmap(r5_icon which, float side);</div>
-				<p>One of the predefined icons.</p>
+				<p>Returns one of the <a href="#r5_icon">predefined icons</a>.</p>
 			</div>
 			<div class="member">
 				<div class="sig">BBitmap* r5_vector_icon_bitmap(const uint8* data, size_t size, float side);</div>
-				<p>Any HVIF icon you already have, for example from a resource or an <code class="inline">.inc</code> file.</p>
+				<p>Renders an HVIF icon you already have, for example from a resource or an <code class="inline">.inc</code> file.</p>
 			</div>
 			<div class="member">
 				<div class="sig">BBitmap* r5_file_icon_bitmap(const char* path, float side);</div>
-				<p>The icon of a file or folder, through the public node API.</p>
+				<p>Reads the icon of a file or folder through the public node API.</p>
 			</div>
 			<div class="member">
 				<div class="sig">BBitmap* r5_mime_icon_bitmap(const char* type, float side);</div>
-				<p>The icon of a MIME type, for example <code class="inline">"application/x-vnd.Be-PEPL"</code>
-				for the People icon that Sign in uses as the account picture.</p>
+				<p>Returns the icon of a MIME type. Sign in, for example, asks for
+				<code class="inline">"application/x-vnd.Be-PEPL"</code> to get the People icon it shows as the account
+				picture.</p>
 			</div>
 
 <pre class="code"><span class="k">#include</span> <span class="s">&lt;R5Icons.h&gt;</span>
@@ -90,10 +93,10 @@ BBitmap* people = r5_mime_icon_bitmap(<span class="s">"application/x-vnd.Be-PEPL
 		<!-- buttons -->
 		<section class="entry" id="icon-buttons">
 			<div class="entry-header"><h2 class="plain">Icon buttons</h2><span class="kind">functions</span></div>
-			<p>A text button gets its height from the font. An icon button next to it has to use that same
-			height, or the row looks uneven. These calls make a <code class="inline">BButton</code> a square of
-			the height you pass and draw the icon inside it, one pixel clear of the border. The label is left
-			as you set it; leave it empty for an icon only, and say what it does with
+			<p>A text button takes its height from the font, and an icon button beside it has to match, or the
+			row looks uneven. These calls turn a <code class="inline">BButton</code> into a square of the height
+			you pass and draw the icon inside it, one pixel clear of the border. They do not touch the label.
+			For an icon-only button, leave the label empty and describe the action with
 			<code class="inline">SetToolTip()</code>.</p>
 
 			<figure class="stage">
@@ -109,32 +112,57 @@ BBitmap* people = r5_mime_icon_bitmap(<span class="s">"application/x-vnd.Be-PEPL
 
 			<div class="member">
 				<div class="sig">status_t r5_button_set_icon(BButton* button, r5_icon which, float buttonHeight);</div>
-				<p>A predefined icon. Pass the height of a text button on the same row, for example
+				<p>Puts a predefined icon on the button. Pass the height of a text button on the same row, such as
 				<code class="inline">revert-&gt;PreferredSize().height</code>.</p>
 			</div>
 			<div class="member">
 				<div class="sig">status_t r5_button_set_vector(BButton* button, const uint8* data, size_t size, float buttonHeight);
 status_t r5_button_set_file_icon(BButton* button, const char* path, float buttonHeight);
 status_t r5_button_set_mime_icon(BButton* button, const char* type, float buttonHeight);</div>
-				<p>The same for an HVIF buffer, a file's icon, or a MIME type's icon.</p>
+				<p>Work like <code class="inline">r5_button_set_icon()</code>, with the picture taken from an HVIF
+				buffer, a file or a MIME type.</p>
 			</div>
 			<div class="member">
 				<div class="sig">status_t r5_button_set_lock(BButton* button, bool locked, float buttonHeight);</div>
-				<p>The closed lock when <code class="inline">locked</code> is true, the open lock otherwise.
-				It does not open a password window: the caller decides what a click does.</p>
+				<p>Shows the closed lock when <code class="inline">locked</code> is true and the open lock when it
+				is false. The button only draws the lock. What a click does, such as asking for an administrator,
+				is up to the caller.</p>
 			</div>
-			<p>Each returns <code class="inline">B_OK</code> when the icon was set. A valid button is still made
-			square when the picture could not be loaded, so the row does not jump. A <code class="inline">NULL</code>
-			button or a height below 1 returns <code class="inline">B_BAD_VALUE</code>.</p>
+			<p>These calls return <code class="inline">B_OK</code> when the icon is set. If the picture cannot be
+			loaded, a valid button is still made square so that the row does not jump. A
+			<code class="inline">NULL</code> button or a height below 1 returns <code class="inline">B_BAD_VALUE</code>.</p>
 		</section>
 
+		<section class="entry" id="r5_icon_apply_overlay">
+			<div class="entry-header"><h2>r5_icon_apply_overlay</h2><span class="kind">function</span></div>
+			<p>Lays an icon over the lower right of another icon, the way Haiku puts the wrench on a preferences
+			icon. Use it to mark one item among others, such as the default printer.</p>
+			<div class="member"><div class="sig">status_t r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size, float fraction);</div>
+				<p><code class="inline">data</code> is an HVIF icon. It is drawn at <code class="inline">fraction</code>
+				of the icon's side and blended into <code class="inline">icon</code> with its alpha. An overlay that
+				was drawn to cover the whole icon, like Haiku's <code class="inline">Overlay_prefs</code>, takes 1.0.
+				A complete icon used as a badge takes a smaller fraction. <code class="inline">icon</code> must be
+				<code class="inline">B_RGBA32</code>, or the call returns <code class="inline">B_BAD_VALUE</code>. If
+				<code class="inline">data</code> cannot be drawn, you get the error from
+				<code class="inline">BIconUtils</code>.</p></div>
+			<p>Added 30 Nov 2026. Apply the overlay before you hand the bitmap on, because
+			<code class="inline">BCardStripItem::SetPicture()</code> takes a copy.</p>
+<pre class="code">BBitmap* picture = r5_mime_icon_bitmap(kPrinterType, side);
+r5_icon_apply_overlay(picture, kStarIcon, <span class="k">sizeof</span>(kStarIcon), 0.5f);
+item-&gt;SetPicture(picture);</pre>
+			<div class="see-also">
+				<strong>See also</strong>
+				<a href="appearance-cards.html#BCardStripItem">BCardStripItem</a>
+				<a href="#icon-bitmaps">Icon bitmaps</a>
+			</div>
+		</section>
 		<!-- glyphs -->
 		<section class="entry" id="r5_glyph">
 			<div class="entry-header"><h2>r5_glyph</h2><span class="kind">enum and functions</span></div>
-			<p>Haiku's icon set has no power symbol, no circular arrow, no small clock face and no eye. For
-			those, the kit draws a line glyph in code: one color, given by the caller, so it follows the text
-			color and dark mode. Glyphs are small symbols beside text. A full icon still comes from Haiku's
-			HVIF set.</p>
+			<p>Haiku's icon set has no power symbol, no circular arrow, no small clock face and no eye. The kit
+			draws these as line glyphs in code, in a single color that the caller passes, so they follow the
+			text color and dark mode. A glyph is a small symbol that sits beside text; full icons still come from
+			Haiku's HVIF set.</p>
 
 			<figure class="stage">
 				<div class="shot" style="gap:30px;color:#000">
@@ -174,23 +202,36 @@ status_t r5_button_set_mime_icon(BButton* button, const char* type, float button
 				<tr><td><code>R5_GLYPH_AIRPLAY</code></td><td>17</td><td>A screen open at the bottom with a triangle under it</td></tr>
 				<tr><td><code>R5_GLYPH_MAIL</code></td><td>18</td><td>An envelope</td></tr>
 				<tr><td><code>R5_GLYPH_MAIL_NEW</code></td><td>19</td><td>A smaller envelope with a filled dot (new mail)</td></tr>
+				<tr><td><code>R5_GLYPH_SUN</code></td><td>20</td><td>A ring with eight short rays (Light)</td></tr>
+				<tr><td><code>R5_GLYPH_MOON</code></td><td>21</td><td>A crescent (Dark)</td></tr>
+				<tr><td><code>R5_GLYPH_BACK</code></td><td>22</td><td>A chevron pointing left</td></tr>
+				<tr><td><code>R5_GLYPH_FORWARD</code></td><td>23</td><td>A chevron pointing right</td></tr>
+				<tr><td><code>R5_GLYPH_RELOAD</code></td><td>24</td><td>A ring open at the upper right, with an arrow head</td></tr>
+				<tr><td><code>R5_GLYPH_STAR</code></td><td>25</td><td>A five-point star (a bookmark)</td></tr>
+				<tr><td><code>R5_GLYPH_DOWNLOAD</code></td><td>26</td><td>An arrow down into a tray</td></tr>
+				<tr><td><code>R5_GLYPH_MENU</code></td><td>27</td><td>Three horizontal lines</td></tr>
+				<tr><td><code>R5_GLYPH_LOCK</code></td><td>28</td><td>A padlock</td></tr>
+				<tr><td><code>R5_GLYPH_SEARCH</code></td><td>29</td><td>A circle with a handle</td></tr>
+				<tr><td><code>R5_GLYPH_MASK</code></td><td>30</td><td>A domino mask (a private window)</td></tr>
+				<tr><td><code>R5_GLYPH_PLUS</code></td><td>31</td><td>A plus</td></tr>
+				<tr><td><code>R5_GLYPH_HOME</code></td><td>32</td><td>A house</td></tr>
 			</table>
 
 			<div class="member">
 				<div class="sig">void r5_glyph_draw(BView* view, r5_glyph which, BRect frame, rgb_color color);</div>
-				<p>Draws the glyph inside <code class="inline">frame</code>. The view's drawing state is the same afterwards.</p>
+				<p>Draws the glyph inside <code class="inline">frame</code> and leaves the view's drawing state as it found it.</p>
 			</div>
 			<div class="member">
 				<div class="sig">BBitmap* r5_glyph_bitmap(r5_glyph which, float side, rgb_color color);</div>
-				<p>A new <code class="inline">B_RGBA32</code> bitmap with the glyph on a transparent background.
-				The edges keep their soft coverage in the alpha channel. The caller deletes it.</p>
+				<p>Returns a new <code class="inline">B_RGBA32</code> bitmap with the glyph on a transparent
+				background, its soft edges kept in the alpha channel. The caller deletes it.</p>
 			</div>
 			<div class="member">
 				<div class="sig">status_t r5_button_set_glyph(BButton* button, r5_glyph which);</div>
-				<p>Puts the glyph before the label, in <code class="inline">B_CONTROL_TEXT_COLOR</code>, at the
-				size of the button's font. Unlike <code class="inline">r5_button_set_icon()</code>, the button keeps
-				its own width and height. Set the font first, and call it again after
-				<code class="inline">B_COLORS_UPDATED</code>.</p>
+				<p>Puts the glyph before the label, in <code class="inline">B_CONTROL_TEXT_COLOR</code> and at the
+				size of the button's font. The button keeps its own width and height, unlike with
+				<code class="inline">r5_button_set_icon()</code>. Set the font first, and call this again when
+				<code class="inline">B_COLORS_UPDATED</code> arrives.</p>
 			</div>
 
 <pre class="code">BButton* restart = <span class="k">new</span> BButton(<span class="s">"reboot"</span>, <span class="s">"Restart"</span>, <span class="k">new</span> BMessage(kRebootAction));
@@ -201,9 +242,9 @@ r5_button_set_glyph(restart, R5_GLYPH_RESTART);</pre>
 		<!-- level glyphs -->
 		<section class="entry" id="r5_level_glyph">
 			<div class="entry-header"><h2>r5_level_glyph</h2><span class="kind">enum and function</span></div>
-			<p>A signal strength or a battery charge, drawn in code from a level, in the colors the caller
-			passes. The Wi-Fi list and the Deskbar network icon draw their bars with it, so they look the
-			same. The numbers are part of the contract: a new one is added at the end.</p>
+			<p>Draws a signal strength or a battery charge from a level, in the colors the caller passes. The
+			Wi-Fi list and the Deskbar network icon both draw their bars with it, which is why they match. The
+			numbers below are fixed, and a new glyph is added at the end.</p>
 
 			<table class="spec">
 				<tr><th>Value</th><th>Number</th><th>Picture</th></tr>
@@ -222,9 +263,9 @@ r5_button_set_glyph(restart, R5_GLYPH_RESTART);</pre>
 			<div class="member">
 				<div class="sig">void r5_level_glyph_draw(BView* view, r5_level_glyph which, BRect frame, int32 level, rgb_color foreground, rgb_color background, r5_level_style style);</div>
 				<p>Draws <code class="inline">which</code> inside <code class="inline">frame</code> with
-				<code class="inline">level</code> of its four steps filled (0 to 4; other values are clamped).
-				The empty steps are a faint tint of <code class="inline">foreground</code> over
-				<code class="inline">background</code>. The view's drawing state is the same afterwards.</p>
+				<code class="inline">level</code> of its four steps filled. The level runs from 0 to 4, and other
+				values are clamped. Empty steps get a faint tint of <code class="inline">foreground</code> over
+				<code class="inline">background</code>. The view's drawing state is left as it was.</p>
 			</div>
 
 <pre class="code">r5_level_glyph_draw(<span class="k">this</span>, R5_LEVEL_SIGNAL, barsFrame, 3,
@@ -235,12 +276,12 @@ r5_button_set_glyph(restart, R5_GLYPH_RESTART);</pre>
 		<!-- tray symbols -->
 		<section class="entry" id="tray-symbols">
 			<div class="entry-header"><h2 class="plain">Tray symbols</h2><span class="kind">rule and functions</span></div>
-			<p>In the Deskbar style Default (R5), R5's own tray items draw a plain line symbol in one colour,
-			the Deskbar text colour, with 2 px lines, at the size and on the baseline of the clock. No colours of
-			their own: no green or red, no coloured fills, no bevels. A state shows in the shape: fewer arcs,
-			an empty battery, a cross through the speaker, a slash through the network, a dot on the envelope.
-			Only a warning may use a colour (a battery almost empty). In Classic (Haiku) every item keeps its own
-			icon, and application icons always stay the real Haiku icons.</p>
+			<p>In the Deskbar style Default (R5), R5's own tray items each draw a plain line symbol with 2 px
+			lines in the Deskbar text colour, at the size of the clock and on its baseline. They have no colours
+			of their own, so there is no green or red, no coloured fill and no bevel. A change of state shows in
+			the shape instead. Wi-Fi loses arcs as the signal drops, the speaker gets a cross and the envelope a
+			dot. Colour is kept for a warning, such as a battery that is almost empty. In Classic (Haiku) every
+			item keeps its own icon, and application icons are always the real Haiku icons.</p>
 
 			<div class="figure" role="img" aria-label="The tray symbols of Default (R5): Wi-Fi, volume, battery, network, Bluetooth, AirPlay and mail, and the clock">
 				<svg width="340" height="40" viewBox="0 0 340 40" aria-hidden="true">
@@ -257,17 +298,18 @@ r5_button_set_glyph(restart, R5_GLYPH_RESTART);</pre>
 			</div>
 
 			<p>Deskbar sets the style in its own process with <code class="inline">r5_set_deskbar_tray_style()</code>
-			(<code class="inline">&lt;R5UI.h&gt;</code>) and sends <code class="inline">R5_DESKBAR_TRAY_STYLE_CHANGED</code>
-			to every tray view. An item is a replicant inside Deskbar, so it reads the same value when it draws.
-			A view that does not know the message ignores it: <code class="inline">BDeskbar</code> and
-			<code class="inline">instantiate_deskbar_item</code> are unchanged, and other programs' items keep
-			drawing themselves.</p>
+			from <code class="inline">&lt;R5UI.h&gt;</code>, and sends <code class="inline">R5_DESKBAR_TRAY_STYLE_CHANGED</code>
+			to every tray view. Because a tray item is a replicant inside Deskbar, it reads the same value when
+			it draws. A view that does not know the message simply ignores it. <code class="inline">BDeskbar</code>
+			and <code class="inline">instantiate_deskbar_item</code> are unchanged, and items from other programs
+			go on drawing themselves.</p>
 
 			<div class="member">
 				<div class="sig">r5_tray_style r5_deskbar_tray_style();<br>rgb_color r5_deskbar_tray_color();</div>
-				<p><code class="inline">R5_TRAY_STYLE_CLASSIC</code> (0, the item's own icon) or
-				<code class="inline">R5_TRAY_STYLE_SYMBOLS</code> (1, a line symbol in the colour returned). Outside
-				Deskbar always classic. Link <code class="inline">libr5ui.so</code>.</p>
+				<p>Return <code class="inline">R5_TRAY_STYLE_CLASSIC</code> (0) when the item should draw its own
+				icon, or <code class="inline">R5_TRAY_STYLE_SYMBOLS</code> (1) when it should draw a line symbol in
+				the colour that <code class="inline">r5_deskbar_tray_color()</code> returns. Outside Deskbar the style
+				is always classic. These calls are in <code class="inline">libr5ui.so</code>.</p>
 			</div>
 
 <pre class="code"><span class="k">void</span>
@@ -294,8 +336,8 @@ MyTrayView::MessageReceived(BMessage* message)
 		<!-- r5_icon -->
 		<section class="entry" id="r5_icon">
 			<div class="entry-header"><h2>r5_icon</h2><span class="kind">enum</span></div>
-			<p>The predefined icons. They are the unmodified Haiku and Tracker pictures. The numbers are part
-			of the contract: a new icon is added at the end, with the next number.</p>
+			<p>The predefined icons are the unmodified Haiku and Tracker pictures. Their numbers never change,
+			and a new icon is added at the end with the next number.</p>
 
 			<figure class="stage">
 				<div class="shot">
@@ -306,7 +348,7 @@ MyTrayView::MessageReceived(BMessage* message)
 					<span class="hvif" style="width:48px;height:48px">Action_<br>Login</span>
 					<span class="hvif" style="width:48px;height:48px">Action_<br>Logout</span>
 				</div>
-				<figcaption><span>The six predefined icons at 48 pixels</span><span class="badge-mockup">Stand-ins &middot; screenshot follows</span></figcaption>
+				<figcaption><span>The six predefined icons at 48 pixels</span><span class="badge-mockup">Stand-ins</span></figcaption>
 			</figure>
 
 			<table class="spec">

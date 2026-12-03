@@ -40,13 +40,13 @@
 		<nav class="on-this-page" aria-label="On this page">
 			<h3>What is in this page</h3>
 			<ul>
-				<li><a href="#path">How a frame reaches the screen</a> &mdash; Loader, ICD, WSI, and <code class="inline">BView</code>.</li>
-				<li><a href="#surface">vkCreateViewSurfaceRFIVE</a> &mdash; Creating a surface for a <code class="inline">BView</code>.</li>
-				<li><a href="#present">vkQueuePresentKHR</a> &mdash; How frames are presented.</li>
-				<li><a href="#modes">Present modes</a> &mdash; FIFO and Mailbox behavior.</li>
-				<li><a href="#fallback">GPU or software</a> &mdash; RADV vs. Lavapipe selection.</li>
-				<li><a href="#sdl">SDL and Vulkan</a> &mdash; Using Vulkan from SDL3 and SDL2 programs.</li>
-				<li><a href="#porting">Porting a program</a> &mdash; Adapting Vulkan apps to R5.</li>
+				<li><a href="#path">How a frame reaches the screen</a> &mdash; From the swapchain to the <code class="inline">BView</code>.</li>
+				<li><a href="#surface">vkCreateViewSurfaceRFIVE</a> &mdash; Makes a surface for a <code class="inline">BView</code>.</li>
+				<li><a href="#present">vkQueuePresentKHR</a> &mdash; What present returns, and what to do about it.</li>
+				<li><a href="#modes">Present modes</a> &mdash; Which modes wait for the screen.</li>
+				<li><a href="#fallback">GPU or software</a> &mdash; When a window gets RADV and when Lavapipe.</li>
+				<li><a href="#sdl">SDL and Vulkan</a> &mdash; Vulkan from an SDL3 or SDL2 program.</li>
+				<li><a href="#porting">Porting a program</a> &mdash; Where the R5 surface goes in existing code.</li>
 			</ul>
 		</nav>
 
@@ -74,21 +74,21 @@
 					<div class="arrow">&rarr;</div>
 					<div class="box r5"><b>app_server</b><span>SetViewBitmap</span></div>
 				</div>
-				<figcaption><span>Blue is your program, green is R5. app_server redraws the last image itself after minimise, a workspace change, or when the view is uncovered.</span><span class="badge-mockup">Diagram</span></figcaption>
+				<figcaption><span>Blue is your program, green is R5. When the window comes back from being minimised or from another workspace, or the view is uncovered, app_server redraws the last image itself.</span><span class="badge-mockup">Diagram</span></figcaption>
 			</figure>
 
 			<p>Each swapchain image has its own <code class="inline">BBitmap</code>. Present copies the image into it
-			and makes it the view's bitmap. Your <code class="inline">Draw()</code> is not replaced. Lavapipe renders
-			on the CPU; RADV renders on the GPU and copies the result into the bitmap.</p>
+			and makes it the view's bitmap, so your <code class="inline">Draw()</code> stays your own. Lavapipe renders
+			on the CPU. RADV renders on the GPU and then copies the result into the bitmap.</p>
 
-			<p>When the windows are composed on the GPU and your program renders with RADV, nothing is copied:
-			present hands the swapchain image to app_server, which composes it straight into the screen, and the
-			image comes back to your swapchain once a newer one is shown. The image follows your view when it is
-			hidden, shown, moved, resized or scrolled. In the CPU mode, with Lavapipe, or when app_server does not
-			take the images, a new swapchain takes the copy path above by itself. When app_server stops taking them
-			while your swapchain runs (the switch to the CPU mode, a GPU reset), the next present returns
-			<code class="inline">VK_ERROR_OUT_OF_DATE_KHR</code>: build a new swapchain, as for a size change, and it
-			takes the copy path. Your program uses the same calls either way.</p>
+			<p>When the windows are composed on the GPU and your program renders with RADV, nothing is copied.
+			Present hands the swapchain image to app_server, which composes it straight onto the screen. The
+			image returns to your swapchain once a newer one is shown, and it follows your view wherever the view
+			goes. If app_server does not take the images, for example in the CPU mode or with Lavapipe, a new
+			swapchain uses the copy path above by itself. app_server can also stop taking them while your
+			swapchain runs, after a switch to the CPU mode or a GPU reset. The next present then returns
+			<code class="inline">VK_ERROR_OUT_OF_DATE_KHR</code>. Build a new swapchain, as you would for a size
+			change, and it takes the copy path. Your program makes the same calls either way.</p>
 		</section>
 
 		<section class="entry" id="surface">
@@ -105,9 +105,9 @@ VkResult vkCreateViewSurfaceRFIVE(VkInstance instance,
 	<span class="k">const</span> VkViewSurfaceCreateInfoRFIVE* pCreateInfo,
 	<span class="k">const</span> VkAllocationCallbacks* pAllocator, VkSurfaceKHR* pSurface);</pre>
 
-			<p>The create info carries the view and nothing else; the window is the view's window. The view must
-			already be attached to a window. The surface keeps a <code class="inline">BMessenger</code> to that window,
-			not a lock, so present may run on any thread. Destroying the surface does not destroy the view.</p>
+			<p>The create info carries only the view, which must already be attached to a window. The surface
+			uses that window. It keeps a <code class="inline">BMessenger</code> to it rather than a lock, so present
+			may run on any thread. Destroying the surface leaves the view alone.</p>
 
 <pre class="code"><span class="k">#define</span> VK_USE_PLATFORM_VIEW_RFIVE
 <span class="k">#include</span> <span class="s">&lt;vulkan/vulkan.h&gt;</span>
@@ -143,19 +143,22 @@ VkResult result = vkCreateViewSurfaceRFIVE(instance, &amp;info, NULL, &amp;surfa
 
 		<section class="entry" id="modes">
 			<div class="entry-header"><h2 class="plain">Present modes</h2></div>
-			<p><code class="inline">VK_PRESENT_MODE_FIFO_KHR</code> is the only mode offered today. It waits for the
-			screen's retrace on the present thread. Asking for a mode the query did not return fails with
-			<code class="inline">VK_ERROR_INITIALIZATION_FAILED</code>. Always pick from
-			<code class="inline">vkGetPhysicalDeviceSurfacePresentModesKHR</code>.</p>
+			<p>A view surface offers <code class="inline">VK_PRESENT_MODE_FIFO_KHR</code>,
+			<code class="inline">VK_PRESENT_MODE_MAILBOX_KHR</code> and
+			<code class="inline">VK_PRESENT_MODE_IMMEDIATE_KHR</code>. Only FIFO waits for the screen's retrace,
+			and it does so on the present thread. A mode the query did not return fails with
+			<code class="inline">VK_ERROR_INITIALIZATION_FAILED</code>, so pick from what
+			<code class="inline">vkGetPhysicalDeviceSurfacePresentModesKHR</code> returns.</p>
 		</section>
 
 		<section class="entry" id="fallback">
 			<div class="entry-header"><h2 class="plain">GPU or software</h2></div>
 			<p>Lavapipe can always present to a view. RADV says yes to
-			<code class="inline">vkGetPhysicalDeviceSurfaceSupportKHR</code> only on a supported GPU with the
-			<code class="inline">radeon_hd</code> setting <code class="inline">gpu_present</code> turned on; that
-			setting is off by default for now. When RADV says no, the window runs on Lavapipe and looks the same.
-			One line goes to the syslog the first time: <code class="inline">RADV view surface: no, window through Lavapipe</code>.</p>
+			<code class="inline">vkGetPhysicalDeviceSurfaceSupportKHR</code> only on a GPU that passed its
+			checks. There the <code class="inline">radeon_hd</code> setting <code class="inline">gpu_present</code>
+			is on unless the settings say <code class="inline">false</code>. When RADV says no, the window runs on
+			Lavapipe and looks the same. The first time that happens, the syslog gets one line:
+			<code class="inline">RADV view surface: no, window through Lavapipe</code>.</p>
 			<div class="use-grid">
 				<div class="use-box yes"><h4>Do</h4><p>Ask each device with <code class="inline">vkGetPhysicalDeviceSurfaceSupportKHR</code> and pick one that says yes.</p></div>
 				<div class="use-box no"><h4>Don't</h4><p>Open RADV without asking. Creating the swapchain then fails with <code class="inline">VK_ERROR_INITIALIZATION_FAILED</code>; the device does not switch mid-frame.</p></div>
@@ -164,12 +167,11 @@ VkResult result = vkCreateViewSurfaceRFIVE(instance, &amp;info, NULL, &amp;surfa
 
 		<section class="entry" id="sdl">
 			<div class="entry-header"><h2 class="plain">SDL and Vulkan</h2></div>
-			<p>R5 ships its own <strong>SDL3</strong> (<code class="inline">libsdl3</code>, <code class="inline">libsdl3_devel</code>)
-			with a native <code class="inline">VK_RFIVE_view_surface</code> backend, plus
-			<strong>sdl2-compat</strong> (<code class="inline">libsdl2</code>, <code class="inline">libsdl2_devel</code>)
-			so SDL2 programs run on top of SDL3 and get Vulkan support through the same path. You do not need to
-			include <code class="inline">&lt;vulkan/vulkan_r5.h&gt;</code> or touch <code class="inline">BView</code>
-			directly from an SDL program.</p>
+			<p>R5 ships its own SDL3 (<code class="inline">libsdl3</code>, <code class="inline">libsdl3_devel</code>), which
+			creates its Vulkan surfaces through <code class="inline">VK_RFIVE_view_surface</code>. It also ships
+			sdl2-compat (<code class="inline">libsdl2</code>, <code class="inline">libsdl2_devel</code>), so an SDL2
+			program runs on top of SDL3 and gets Vulkan the same way. An SDL program never has to include
+			<code class="inline">&lt;vulkan/vulkan_r5.h&gt;</code> or deal with a <code class="inline">BView</code>.</p>
 
 <pre class="code"><span class="k">#include</span> <span class="s">&lt;SDL3/SDL.h&gt;</span>
 <span class="k">#include</span> <span class="s">&lt;SDL3/SDL_vulkan.h&gt;</span>
@@ -185,24 +187,22 @@ Uint32 extCount = 0;
 VkSurfaceKHR surface = VK_NULL_HANDLE;
 SDL_Vulkan_CreateSurface(window, instance, NULL, &amp;surface);</pre>
 
-			<p>Existing SDL2 programs using <code class="inline">SDL_Vulkan_LoadLibrary</code>,
+			<p>An SDL2 program that uses <code class="inline">SDL_Vulkan_LoadLibrary</code>,
 			<code class="inline">SDL_Vulkan_GetInstanceExtensions</code>,
 			<code class="inline">SDL_Vulkan_CreateSurface</code> and
-			<code class="inline">SDL_Vulkan_GetDrawableSize</code> work unchanged through
-			<code class="inline">libSDL2-2.0.so.0</code> (<code class="inline">sdl2-compat</code>).
-			On a supported GPU, Vulkan renders on RADV; otherwise it runs on Lavapipe. Non-Vulkan SDL programs
-			continue to work through the Haiku video, audio and input drivers as before.</p>
+			<code class="inline">SDL_Vulkan_GetDrawableSize</code> works unchanged through
+			<code class="inline">libSDL2-2.0.so.0</code> from sdl2-compat. On a supported GPU it renders on RADV,
+			and on Lavapipe otherwise. SDL programs that do not use Vulkan still go through the Haiku video, audio
+			and input drivers.</p>
 		</section>
 
 		<section class="entry" id="porting">
 			<div class="entry-header"><h2 class="plain">Porting a program</h2></div>
 			<p>A ported program creates a <code class="inline">BWindow</code> and a <code class="inline">BView</code>,
 			then calls <code class="inline">vkCreateViewSurfaceRFIVE</code> where it would create a Metal or Wayland
-			surface on other systems. <code class="inline">vkcube</code> from Vulkan-Tools and VulkanTeapot do exactly
-			that. SDL, GLFW and other toolkits need a backend that does the same; it is this extension, not a second one.</p>
-			<div class="note"><strong>Coming later.</strong> <code class="inline">BVulkanView</code> in the Graphics Kit
-			will own the surface and the swapchain, call your <code class="inline">Render()</code> every frame, and
-			rebuild the swapchain on its own. It is built on this extension and is not in R5 yet.</div>
+			surface on other systems. <code class="inline">vkcube</code> from Vulkan-Tools and VulkanTeapot work that
+			way. A toolkit such as GLFW needs a backend that does the same, and that backend uses this extension
+			rather than a second one.</p>
 		</section>
 	</main>
 </div>

@@ -38,9 +38,10 @@
 		<section class="page-hero">
 			<span class="kit-label">libmidi2.so</span>
 			<h1>The MIDI 2 Kit</h1>
-			<p>R5's <code class="inline">libmidi2.so</code> sends and receives the Universal MIDI Packet (UMP) of
-			MIDI 2.0. The MIDI 1.0 calls stay; there is no second MIDI kit. Property Exchange, Profiles, per-note
-			controllers, and Endpoint and Function Block discovery are in this same kit.</p>
+			<p><code class="inline">libmidi2.so</code> lets a program send and receive MIDI 2.0's Universal MIDI
+			Packet (UMP) through Haiku's own MIDI kit. The MIDI 1.0 calls are still there, and there is no second
+			MIDI kit to learn. The rest of MIDI 2.0 lives here as well, from per-note controllers to Property
+			Exchange, Profiles and endpoint discovery.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
@@ -67,9 +68,9 @@
 			<tr><th>Check program</th><td>/system/bin/midi2test</td></tr>
 		</table>
 
-		<div class="note"><strong>One kit, two protocols.</strong> A <code class="inline">uchar</code> velocity or
-		controller is still a MIDI 1.0 message. The wide values have their own calls with a <code class="inline">2</code>
-		at the end, so a bare integer always picks the MIDI 1.0 call.</div>
+		<div class="note">Both protocols share the kit. A <code class="inline">uchar</code> velocity or
+		controller is still a MIDI 1.0 message. The wide values have their own calls, with a <code class="inline">2</code>
+		at the end of the name, so passing a bare integer always picks the MIDI 1.0 call.</div>
 
 		<!-- Sending -->
 		<section class="entry" id="sending">
@@ -78,16 +79,16 @@
 				<tr><th>Declared in</th><td>&lt;MidiProducer.h&gt;</td></tr>
 				<tr><th>Derived from</th><td>BMidiProducer</td></tr>
 			</table>
-			<p>The Haiku producer, with three calls added. Each sends one MIDI 2.0 packet; connected consumers
-			that only know MIDI 1.0 still get their 7-bit hooks.</p>
+			<p>This is Haiku's producer with three calls added. Each one sends a single MIDI 2.0 packet.
+			Connected consumers that only know MIDI 1.0 still get their 7-bit hooks.</p>
 
 			<div class="member"><div class="sig">void SprayNoteOn2(uchar channel, uchar note, uint16 velocity, bigtime_t time = 0) const;</div>
 				<p>A note-on with a 16-bit velocity, as one type 0x4 channel-voice packet.</p></div>
 			<div class="member"><div class="sig">void SprayControlChange2(uchar channel, uchar controller, uint32 value, bigtime_t time = 0) const;</div>
 				<p>A control change with a 32-bit value.</p></div>
 			<div class="member"><div class="sig">status_t SprayUMP(const uint32* ump, size_t wordCount, bigtime_t time = 0) const;</div>
-				<p>Any packet. <code class="inline">wordCount</code> is 1, 2 or 4 and must match the message type in
-				<code class="inline">ump[0]</code>; anything else is refused.</p></div>
+				<p>Sends any packet. <code class="inline">wordCount</code> is 1, 2 or 4 and must match the message type
+				in <code class="inline">ump[0]</code>, or the packet is refused.</p></div>
 
 <pre class="code">producer-&gt;SprayNoteOn(0, 60, 100);						<span class="c">// MIDI 1.0</span>
 
@@ -105,8 +106,8 @@ status_t status = producer-&gt;SprayUMP(words, 2);</pre>
 		<!-- Packet -->
 		<section class="entry" id="ump">
 			<div class="entry-header"><h2 class="plain">The Universal MIDI Packet</h2><span class="kind">&lt;Midi2Defs.h&gt;</span></div>
-			<p>A packet is one, two or four 32-bit words, native byte order. The message type in the top four
-			bits of the first word says how many.</p>
+			<p>A packet is one, two or four 32-bit words in native byte order. The message type, in the top four
+			bits of the first word, tells you how many.</p>
 
 			<figure class="stage">
 				<div style="display:flex;flex-direction:column;align-items:center">
@@ -144,13 +145,14 @@ uint8 midi2_note_on_midi1_velocity(uint16 velocity);</div>
 				<p>Value scaling as in Appendix D of the specification. A 16-bit note-on velocity becomes at least 1
 				in MIDI 1.0, so it never turns into a note-off.</p></div>
 			<div class="member"><div class="sig">int midi2_channel_voice_to_midi1(const uint32_t* words, size_t wordCount, uint8_t* out);</div>
-				<p>Turns one MIDI 2.0 channel voice packet (type 0x4, two words) into MIDI 1.0 bytes, as in
-				Appendix D of the specification. <code class="inline">out</code> holds 12 bytes. Returns the number of
-				bytes written: 3 for a note, control change or pitch bend, 2 for channel pressure, up to 8 for a
-				program change with a bank, and 12 for a registered or assignable controller (four control
-				changes). Returns 0 for a packet that has no MIDI 1.0 form, such as a per-note controller. Declared
-				in <code class="inline">&lt;Midi2Translate.h&gt;</code>, which <code class="inline">&lt;Midi2Defs.h&gt;</code>
-				includes; it is inline and needs no library.</p></div>
+				<p>Turns one MIDI 2.0 channel voice packet (type 0x4, two words) into MIDI 1.0 bytes, following
+				Appendix D of the specification. <code class="inline">out</code> must hold 12 bytes. The return value
+				is the number of bytes written. A note, control change or pitch bend takes 3, channel pressure 2, and
+				a program change with a bank up to 8. A registered or assignable controller becomes four control
+				changes, 12 bytes. A packet that has no MIDI 1.0 form, such as a per-note controller, returns 0.</p>
+				<p>The function is inline and needs no library. It is declared in
+				<code class="inline">&lt;Midi2Translate.h&gt;</code>, which <code class="inline">&lt;Midi2Defs.h&gt;</code>
+				includes.</p></div>
 		</section>
 
 		<!-- Receiving -->
@@ -160,10 +162,11 @@ uint8 midi2_note_on_midi1_velocity(uint16 velocity);</div>
 				<tr><th>Declared in</th><td>&lt;MidiConsumer.h&gt;</td></tr>
 				<tr><th>Derived from</th><td>BMidiConsumer</td></tr>
 			</table>
-			<p><code class="inline">Data()</code> gets the packet. The base <code class="inline">Data()</code> still calls
-			<code class="inline">NoteOn</code>, <code class="inline">ControlChange</code> and the other 7-bit hooks,
-			and <code class="inline">SystemExclusive</code> for a complete SysEx7. To read the full value, override
-			<code class="inline">Data()</code>, unpack the words, and return without calling the base when you handled it.</p>
+			<p>A packet arrives in <code class="inline">Data()</code>. The base class's <code class="inline">Data()</code>
+			still calls <code class="inline">NoteOn</code>, <code class="inline">ControlChange</code> and the other
+			7-bit hooks, and calls <code class="inline">SystemExclusive</code> once a SysEx7 message is complete. To
+			get the full value, override <code class="inline">Data()</code> and unpack the words yourself. When you
+			have handled the packet, return without calling the base class.</p>
 
 <pre class="code"><span class="k">void</span>
 MyConsumer::Data(uchar* data, size_t length, <span class="k">bool</span> atomic, bigtime_t time)
@@ -182,8 +185,9 @@ MyConsumer::Data(uchar* data, size_t length, <span class="k">bool</span> atomic,
 
 			<div class="member"><div class="sig">status_t midi2_ump_from_payload(const void* data, size_t length, uint32* words,
 	size_t capacity, size_t* _count);</div>
-				<p>Checks the magic (<code class="inline">B_MIDI2_UMP_MAGIC</code>), the word count, the buffer length and
-				the message type, then copies the words.</p></div>
+				<p>Copies the words out of a payload after checking that it is sound: the magic
+				(<code class="inline">B_MIDI2_UMP_MAGIC</code>) must be there, and the word count, buffer length and
+				message type must agree.</p></div>
 			<div class="member"><div class="sig">bool midi2_is_note(const uint32* words, size_t wordCount);
 uint16 midi2_note_velocity(const uint32* words, size_t wordCount);
 bool midi2_is_control(const uint32* words, size_t wordCount);
@@ -191,16 +195,18 @@ uint32 midi2_control_value(const uint32* words, size_t wordCount);</div></div>
 			<div class="member"><div class="sig">size_t midi2_sysex_packet_count(size_t length);
 status_t midi2_encode_sysex(const uint8* data, size_t length, uint32* words, ...);
 status_t midi2_sysex_payload(const uint32* words, size_t wordCount, uint8* _status, ...);</div>
-				<p>SysEx7 in type 0x3 packets: status 0 is a whole message, 1 starts, 2 continues, 3 ends. The kit joins
-				the parts per consumer and per group.</p></div>
+				<p>SysEx7 travels in type 0x3 packets. Status 0 is a whole message in one packet; 1 starts a
+				message, 2 continues it and 3 ends it. The kit joins the parts separately for each consumer and
+				group.</p></div>
 		</section>
 
 		<!-- Per-note -->
 		<section class="entry" id="per-note">
 			<div class="entry-header"><h2 class="plain">Per-note controllers</h2><span class="kind">&lt;Midi2Defs.h&gt;</span></div>
-			<p>A controller for one note, as one type 0x4 packet: registered or assignable, a controller index and a
-			32-bit value. <code class="inline">NoteOn</code> and <code class="inline">ControlChange</code> are not
-			called for it; a MIDI 1.0 program does not see it as a channel controller.</p>
+			<p>A per-note controller changes one note while it sounds. It travels as one type 0x4 packet that
+			carries the controller index, a 32-bit value, and whether the controller is registered or assignable.
+			<code class="inline">NoteOn</code> and <code class="inline">ControlChange</code> are not called for it,
+			so a MIDI 1.0 program never mistakes it for a channel controller.</p>
 			<div class="member"><div class="sig">void midi2_encode_per_note(uchar channel, uchar note, uint8 index, uint32 value,
 	bool registered, uint32 words[2]);</div></div>
 			<div class="member"><div class="sig">bool midi2_is_per_note(const uint32* words, size_t wordCount);
@@ -214,10 +220,11 @@ producer-&gt;SprayUMP(words, 2);</pre>
 		<!-- Property Exchange -->
 		<section class="entry" id="property-exchange">
 			<div class="entry-header"><h2 class="plain">Property Exchange</h2><span class="kind">&lt;Midi2Property.h&gt;</span></div>
-			<p>MIDI-CI Property Exchange: get and set a device's properties as JSON, over SysEx. The kit encodes and
-			decodes the messages, splits a large body into chunks and joins them again, and answers inquiries from a
-			small local catalog (<code class="inline">DeviceInfo</code>, <code class="inline">ChannelList</code>,
-			<code class="inline">ProgramList</code>, <code class="inline">CtrlMapList</code>).</p>
+			<p>MIDI-CI Property Exchange reads and writes a device's properties as JSON, sent over SysEx. The kit
+			encodes and decodes the messages and splits a large body into chunks, then joins them again on the
+			other side. It can also answer inquiries from a small local catalog that holds
+			<code class="inline">DeviceInfo</code>, <code class="inline">ChannelList</code>,
+			<code class="inline">ProgramList</code> and <code class="inline">CtrlMapList</code>.</p>
 
 			<table class="spec">
 				<tr><th>Sub-id</th><th>Message</th></tr>
@@ -234,9 +241,9 @@ status_t midi2_pe_decode(const uint8* payload, size_t length, midi2_pe_message* 
 	midi2_pe_message* chunks, size_t capacity, size_t* _count);
 void midi2_pe_assembly_init(midi2_pe_assembly* assembly);
 status_t midi2_pe_assembly_add(midi2_pe_assembly* assembly, const midi2_pe_message* chunk);</div>
-				<p>Pass the other device's largest SysEx as <code class="inline">maxPayload</code>, or 0 for one chunk.
-				A gap in the chunks drops the assembly.</p></div>
-			<div class="member"><div class="sig">midi2_pe_header_string(...), midi2_pe_header_number(...)</div><p>Read one field from a JSON header.</p></div>
+				<p>Pass the largest SysEx the other device accepts as <code class="inline">maxPayload</code>, or 0 to
+				send a single chunk. If a chunk goes missing, the assembly is dropped.</p></div>
+			<div class="member"><div class="sig">midi2_pe_header_string(...), midi2_pe_header_number(...)</div><p>Each reads one field from a JSON header.</p></div>
 			<div class="member"><div class="sig">void midi2_pe_catalog_init(midi2_pe_catalog* catalog);
 status_t midi2_pe_respond(midi2_pe_catalog* catalog, const midi2_pe_message* inquiry, ...,
 	midi2_pe_message* reply);</div><p>Answers one complete inquiry from the catalog.</p></div>
@@ -260,8 +267,9 @@ midi2_pe_encode(&amp;request, payload, <span class="k">sizeof</span>(payload), &
 		<!-- Profiles -->
 		<section class="entry" id="profiles">
 			<div class="entry-header"><h2 class="plain">Profiles</h2><span class="kind">&lt;Midi2Profile.h&gt;</span></div>
-			<p>MIDI-CI Profiles: ask a device which profiles it has, and switch one on or off. A profile id is five
-			bytes. The local catalog holds one standard profile, which starts disabled.</p>
+			<p>With MIDI-CI Profiles a program asks a device which profiles it has and switches one on or off. A
+			profile id is five bytes long. The local catalog holds one standard profile, which starts out
+			disabled.</p>
 			<table class="spec">
 				<tr><th>Sub-id</th><th>Message</th></tr>
 				<tr><td><code>B_MIDI2_PROFILE_INQUIRY</code> / <code>_REPLY</code></td><td>0x20 / 0x21</td></tr>
@@ -278,15 +286,15 @@ status_t midi2_profile_respond(midi2_profile_catalog* catalog, ...);</div></div>
 		<!-- Stream -->
 		<section class="entry" id="discovery">
 			<div class="entry-header"><h2 class="plain">Endpoint and Function Block discovery</h2><span class="kind">&lt;Midi2Stream.h&gt;</span></div>
-			<p>UMP Stream messages (type 0xF, four words) ask a MIDI 2.0 endpoint who it is, what its function blocks
-			are, and which protocol to use. The local endpoint is named <code class="inline">R5</code>, with one
-			bidirectional function block on group 0. It runs MIDI 1.0 protocol until a Stream Configuration message
-			selects another.</p>
+			<p>A UMP Stream message (type 0xF, four words) asks a MIDI 2.0 endpoint who it is and what function
+			blocks it has, and agrees on the protocol. The local endpoint is named <code class="inline">R5</code> and
+			has one bidirectional function block on group 0. It speaks the MIDI 1.0 protocol until a Stream
+			Configuration message selects another.</p>
 			<div class="member"><div class="sig">status_t midi2_stream_endpoint_discovery(uint8 filter, uint32 words[4]);
 status_t midi2_stream_block_discovery(uint8 block, uint8 filter, uint32 words[4]);</div>
-				<p>Filters: <code class="inline">B_MIDI2_STREAM_FILTER_INFO</code>, <code class="inline">_IDENTITY</code>,
-				<code class="inline">_NAME</code>, <code class="inline">_PRODUCT</code>, <code class="inline">_CONFIG</code>.
-				Block 0xFF asks for every block.</p></div>
+				<p>The filter says what to ask for, and is built from <code class="inline">B_MIDI2_STREAM_FILTER_INFO</code>,
+				<code class="inline">_IDENTITY</code>, <code class="inline">_NAME</code>, <code class="inline">_PRODUCT</code>
+				and <code class="inline">_CONFIG</code>. Block 0xFF asks for every block.</p></div>
 			<div class="member"><div class="sig">void midi2_endpoint_init(midi2_endpoint* endpoint);
 status_t midi2_stream_configure(midi2_endpoint* endpoint, const uint32* request);
 midi2_stream_identity(...), midi2_stream_reply(...)</div>
@@ -296,30 +304,31 @@ midi2_stream_identity(...), midi2_stream_reply(...)</div>
 		<!-- Identity -->
 		<section class="entry" id="identity">
 			<div class="entry-header"><h2 class="plain">Your program's identity</h2><span class="kind">&lt;Midi2Identity.h&gt;</span></div>
-			<p>A MIDI 2.0 program that answers discovery or Property Exchange tells the other side who made it: a
-			manufacturer SysEx ID, a family, a model and a revision. That identity is your program's, not R5's. R5
-			itself never presents itself to a MIDI device.</p>
+			<p>When a MIDI 2.0 program answers discovery or Property Exchange, it tells the other side who made
+			it, with a manufacturer SysEx ID, a family, a model and a revision. That identity belongs to your
+			program. R5 never presents itself to a MIDI device.</p>
 			<p><code class="inline">midi2_endpoint_init</code> and <code class="inline">midi2_pe_catalog_init</code> start
-			with <code class="inline">B_MIDI2_NONCOMMERCIAL_ID</code> (0x7D), the ID for educational and non-commercial
-			use. A free hobby program may keep it. A program that is published, by a company or for sale, sets its own
-			SysEx ID from the MIDI Association.</p>
+			out with <code class="inline">B_MIDI2_NONCOMMERCIAL_ID</code> (0x7D), the ID reserved for educational and
+			non-commercial use. A free hobby program may keep it. A program that a company publishes, or that is
+			sold, sets its own SysEx ID from the MIDI Association.</p>
 			<div class="member"><div class="sig">struct midi2_identity {
 	uint8 manufacturer[3];   <span class="c">// { id, 0, 0 } or { 0x00, b1, b2 }, 7-bit bytes</span>
 	uint8 family[2], model[2], revision[4];
 	const char* manufacturerName, *familyName, *modelName, *versionName;
 };</div>
-				<p>The names go into the DeviceInfo resource. They may not contain <code class="inline">"</code>,
-				<code class="inline">\</code> or control characters; <code class="inline">NULL</code> is an empty
-				name.</p></div>
+				<p>The names go into the DeviceInfo resource, so they may not contain <code class="inline">"</code>,
+				<code class="inline">\</code> or control characters. A <code class="inline">NULL</code> name is left
+				empty.</p></div>
 			<div class="member"><div class="sig">status_t midi2_endpoint_set_identity(midi2_endpoint* endpoint,
 	const midi2_identity* identity, const char* name, const char* productId);</div>
-				<p>Sets the UMP Device Identity, and the endpoint name and product instance ID unless they are
-				<code class="inline">NULL</code> (cut to 14 characters). <code class="inline">B_BAD_VALUE</code> for a
-				byte above 0x7F.</p></div>
+				<p>Sets the UMP Device Identity. It also sets the endpoint name and the product instance ID, cut to
+				14 characters, unless you pass <code class="inline">NULL</code> for them. A byte above 0x7F returns
+				<code class="inline">B_BAD_VALUE</code>.</p></div>
 			<div class="member"><div class="sig">status_t midi2_pe_catalog_set_identity(midi2_pe_catalog* catalog,
 	const midi2_identity* identity);</div>
-				<p>Writes the DeviceInfo resource of a Property Exchange catalog. <code class="inline">B_BAD_VALUE</code>
-				for a byte above 0x7F, a name that would need escaping, or a result that does not fit.</p></div>
+				<p>Writes the DeviceInfo resource of a Property Exchange catalog. It returns
+				<code class="inline">B_BAD_VALUE</code> when a byte is above 0x7F, when a name would need escaping, or
+				when the result does not fit.</p></div>
 
 <pre class="code">midi2_identity identity = {};
 identity.manufacturer[0] = 0x00;	<span class="c">// your three-byte SysEx ID</span>
@@ -342,12 +351,13 @@ midi2_pe_catalog_set_identity(&amp;catalog, &amp;identity);</pre>
 		<!-- USB -->
 		<section class="entry" id="usb">
 			<div class="entry-header"><h2 class="plain">USB MIDI 2.0 descriptors</h2><span class="kind">&lt;Midi2Usb.h&gt;</span></div>
-			<p>Write and read the USB descriptors of a MIDI 2.0 interface: the standard interface descriptor,
-			the class-specific header (version 2.0), and a Group Terminal Block (type 0x26, subtype 0x02; 0x01 is the
-			header in front of the blocks). Alternate setting 0 is the MIDI 1.0 interface; a later one is MIDI 2.0.
-			<code class="inline">usb_midi</code> selects that MIDI 2.0 alternate when a device has one, and reads the
-			Group Terminal Blocks from the device with a <code class="inline">GET_DESCRIPTOR</code> request, since they
-			are not in the configuration descriptor. Each group becomes one port.</p>
+			<p>These calls write and parse the USB descriptors of a MIDI 2.0 interface. That covers the standard
+			interface descriptor, the class-specific header (version 2.0) and the Group Terminal Block (type 0x26,
+			subtype 0x02; subtype 0x01 is the header in front of the blocks).</p>
+			<p>On a USB MIDI device, alternate setting 0 is the MIDI 1.0 interface and a later one is MIDI 2.0.
+			<code class="inline">usb_midi</code> picks the MIDI 2.0 alternate when the device has one. The Group
+			Terminal Blocks are not in the configuration descriptor, so the driver reads them from the device with
+			a <code class="inline">GET_DESCRIPTOR</code> request. Each group becomes one port.</p>
 			<div class="member"><div class="sig">status_t midi2_usb_write_interface(...);   status_t midi2_usb_parse_interface(...);
 status_t midi2_usb_write_header(...);      status_t midi2_usb_parse_header(...);
 status_t midi2_usb_write_group_terminal(...); status_t midi2_usb_parse_group_terminal(...);</div></div>
@@ -358,10 +368,10 @@ status_t midi2_usb_write_group_terminal(...); status_t midi2_usb_parse_group_ter
 			<div class="entry-header"><h2 class="plain">For driver writers</h2><span class="kind">&lt;midi_driver.h&gt;</span></div>
 			<p><code class="inline">midi_server</code> sends a packet with
 			<code class="inline">ioctl(fd, B_MIDI_WRITE_UMP, &amp;packet)</code> and reads one with
-			<code class="inline">B_MIDI_READ_UMP</code>. The argument is <code class="inline">midi_ump_packet</code>:
-			<code class="inline">word_count</code> and <code class="inline">words[4]</code>. A driver that does not
-			implement them is used as a MIDI 1.0 port, with <code class="inline">read()</code> and
-			<code class="inline">write()</code>, as before.</p>
+			<code class="inline">B_MIDI_READ_UMP</code>. The argument is a <code class="inline">midi_ump_packet</code>,
+			which holds <code class="inline">word_count</code> and <code class="inline">words[4]</code>. A driver that
+			does not implement these ioctls is used as a MIDI 1.0 port through <code class="inline">read()</code> and
+			<code class="inline">write()</code>, as in Haiku.</p>
 		</section>
 	</main>
 </div>

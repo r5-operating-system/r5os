@@ -22,10 +22,10 @@
 		<section class="page-hero">
 			<span class="kit-label">Start here</span>
 			<h1>Building on LibR5</h1>
-			<p>R5Book is the developer guide to what R5 Operating System adds next to <code class="inline">libbe</code>:
-			the LibR5 libraries, guides for building R5 apps and Settings pages, and additions to Haiku kits.
-			It follows the Be Book layout: one entry per class, with where it is declared, what it derives from,
-			and its member functions.</p>
+			<p>The R5Book covers what R5 adds next to <code class="inline">libbe</code>. Most of it is the
+			LibR5 libraries, but there are also guides for writing Settings pages and apps, and notes on what R5
+			changed in Haiku's own kits. Pages follow the Be Book: one entry per class, with its header, its
+			parent class and its member functions.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
@@ -39,30 +39,28 @@
 			</ul>
 		</nav>
 
-		<div class="note"><strong>Pictures.</strong> Most pictures in this edition are HTML mockups, drawn with
-		the R5 system colors and sizes at the 12 point system font. Sign in, the lock screen and the Wi-Fi page
-		are already screenshots taken from R5; the mockups will be replaced the same way. Each picture says
-		which one it is.</div>
+		<p>Most pictures are HTML mockups in R5's system colours at the 12 point system font. Sign in, the
+		lock screen and the Wi-Fi page are real screenshots. Each picture is labelled.</p>
 
 		<h3 id="kits">Kits</h3>
 		<div class="kit-grid">
 			<a class="kit-card" href="admin-kit.html">
 				<span class="mono">libr5admin.so &middot; &lt;R5Admin.h&gt;</span>
 				<h3>Admin Kit</h3>
-				<p>Requests that change the machine, with a sender the kernel names. Look here first for any
-				service that decides by who asks.</p>
+				<p>A service that runs as uid 0 has to know who is asking. With this kit the kernel names the
+				sender of each request, so the service never relies on what the message says about itself.</p>
 			</a>
 			<a class="kit-card" href="appearance-kit.html">
 				<span class="mono">libr5ui.so &middot; namespace BAppearanceKit</span>
 				<h3>Appearance Kit</h3>
-				<p>Cards, page headings, the Settings sidebar, the screen picture, account cards and lists,
-				the password field, the accent button, and the icon view.</p>
+				<p>The controls Settings is built from: cards, headings, the sidebar, account lists and the
+				password field. A page built with them matches the rest of the system.</p>
 			</a>
 			<a class="kit-card" href="bluetooth-kit.html">
 				<span class="mono">libr5bt.so &middot; &lt;R5Bluetooth.h&gt;</span>
 				<h3>Bluetooth Kit</h3>
-				<p>The Bluetooth page of Settings, the controller behind it, and the Bluetooth switch, for
-				any program that wants to show radios or find devices nearby.</p>
+				<p>Finds devices nearby and pairs with them. The Bluetooth page in Settings is this kit's
+				panel, and a program can show the same panel in its own window.</p>
 			</a>
 			<a class="kit-card" href="document-kit.html">
 				<span class="mono">libr5doc.so &middot; namespace BDocumentKit</span>
@@ -73,38 +71,41 @@
 			<a class="kit-card" href="game-kit.html">
 				<span class="mono">libr5game.so &middot; &lt;GameController.h&gt;</span>
 				<h3>Game Kit</h3>
-				<p>Game controllers with named buttons and sticks, their battery and button labels, plug
-				and unplug messages, and a live picture of the controller.</p>
+				<p>Reads a game controller by button name rather than by index. A program also hears when a
+				controller is plugged in or out, and can show a live picture of it, with its own button labels and
+				its battery.</p>
 			</a>
 			<a class="kit-card" href="icons-kit.html">
 				<span class="mono">libr5icons.so &middot; &lt;R5Icons.h&gt;</span>
 				<h3>Icons Kit</h3>
-				<p>Haiku's own icons as bitmaps, icon buttons that match a text button, and line glyphs such
-				as power, restart and the password eye, drawn in the text color.</p>
+				<p>Haiku's own icons, rendered at exactly the size you show them. Small symbols that Haiku has
+				no icon for, such as power and restart, are drawn as line glyphs in the text colour.</p>
 			</a>
 			<a class="kit-card" href="midi2-kit.html">
 				<span class="mono">libmidi2.so &middot; &lt;Midi2Defs.h&gt;</span>
 				<h3>MIDI 2 Kit</h3>
-				<p>MIDI 2.0 in Haiku's own MIDI kit: the Universal MIDI Packet, 16-bit velocities and 32-bit
-				controllers, Property Exchange, Profiles and endpoint discovery.</p>
+				<p>Brings MIDI 2.0 to Haiku's MIDI kit. Messages travel as Universal MIDI Packets, with 16-bit
+				velocities and 32-bit controllers, and a device can describe itself through Property Exchange,
+				Profiles and endpoint discovery.</p>
 			</a>
 			<a class="kit-card" href="power-kit.html">
 				<span class="mono">libr5power.so &middot; &lt;PowerRoster.h&gt;</span>
 				<h3>Power Kit</h3>
-				<p>The batteries, the power source, the processor's profile and sleep, with a message when
-				one of them changes, and the machine's power settings through the power service.</p>
+				<p>Tells a program about the batteries and the power source, and sends a message when they
+				change. The processor's profile, sleep and the other machine settings are changed through the power
+				service.</p>
 			</a>
 			<a class="kit-card" href="security-kit.html">
 				<span class="mono">libr5security.so &middot; &lt;R5Security.h&gt;</span>
 				<h3>Security Kit</h3>
-				<p>Argon2id password hashing and key derivation, authenticated encryption for files and
-				buffers, wiped secret memory, and cryptographic random bytes.</p>
+				<p>Hashes passwords and derives keys with Argon2id, and encrypts files and buffers so that
+				tampering shows. Secrets are kept in memory that is wiped when you free it.</p>
 			</a>
 			<a class="kit-card" href="wifi-kit.html">
 				<span class="mono">libr5wifi.so &middot; &lt;R5WiFi.h&gt;</span>
 				<h3>Wi-Fi Kit</h3>
-				<p>The Wi-Fi panel of Settings and the WiFi program, the state machine behind it, and the
-				Wi-Fi arcs, for any program that wants to show or drive Wi-Fi.</p>
+				<p>The Wi-Fi panel of Settings and of the WiFi program is a view from this kit. A program can
+				show that panel, or drive the state machine behind it without one.</p>
 			</a>
 		</div>
 
@@ -113,50 +114,51 @@
 			<a class="kit-card" href="settings-modules.html">
 				<span class="mono">SettingsModule.h &middot; Add-on</span>
 				<h3>Settings modules</h3>
-				<p>Add your own page to Settings as an add-on: its place in the list, its view, and values
-				that apply at once, with Revert, Defaults and the administrator lock.</p>
+				<p>Every Settings page is an add-on, and yours can be one too. Its values apply at once, and
+				Revert, Defaults and the administrator lock come with the window.</p>
 			</a>
 			<a class="kit-card" href="accounts.html">
 				<span class="mono">find_directory() &middot; Login</span>
 				<h3>Accounts and sessions</h3>
-				<p>Who your program runs as, where its settings go, locking and logging out, and Sign in as a
-				worked example built from LibR5.</p>
+				<p>Your program runs as the person who signed in, never as root. This guide says where its
+				settings go and what it should do when the screen locks or the person logs out. Sign in is the
+				worked example.</p>
 			</a>
 			<a class="kit-card" href="security.html">
 				<span class="mono">uid &middot; admin port &middot; desktops</span>
 				<h3>Security architecture</h3>
-				<p>The whole picture in layers: accounts, the uid 0 services, the Admin Kit, how a program
-				asks for permission, and why a window stays on its owner's screen.</p>
+				<p>How the layers fit together, from accounts and the uid 0 services up to the administrator
+				prompt. It also explains why one person's program cannot open a window on another person's desktop.</p>
 			</a>
 			<a class="kit-card" href="vulkan.html">
 				<span class="mono">VK_RFIVE_view_surface &middot; &lt;vulkan/vulkan_r5.h&gt;</span>
 				<h3>Vulkan in a window</h3>
-				<p>Draw with Vulkan into an ordinary BView, on the GPU or in software, with R5's own
-				extension, registered with Khronos.</p>
+				<p>R5 has its own Vulkan extension, registered with Khronos, for drawing into an ordinary
+				BView. It works on the GPU and in software.</p>
 			</a>
 			<a class="kit-card" href="web-content-view.html">
 				<span class="mono">BWebContentView &middot; Aomi</span>
 				<h3>Web content view</h3>
-				<p>The engine contract behind Aomi: how BWebContentView separates the R5 browser window
-				from Servo (libr5servo.so), reports HTTP/2 and navigation state, and falls back cleanly.</p>
+				<p>Aomi's window never talks to Servo (libr5servo.so) directly. It talks to BWebContentView,
+				which also reports HTTP/2 and navigation state, and falls back when the engine is missing.</p>
 			</a>
 			<a class="kit-card" href="servo-view.html">
 				<span class="mono">BServoView &middot; &lt;r5/BServoView.h&gt;</span>
 				<h3>A web page in a view</h3>
-				<p>Servo, the engine behind Aomi, in any program: a BView that loads, draws and takes
-				input, and answers what the page asks.</p>
+				<p>Any program can show a web page with Servo, the engine behind Aomi. BServoView loads the
+				page, draws it, passes it input and answers the questions the page asks.</p>
 			</a>
 			<a class="kit-card" href="translations.html">
 				<span class="mono">B_TRANSLATE &middot; DoCatalogs</span>
 				<h3>Translations</h3>
-				<p>Make every text of a program translatable, build its catalog, and let translators work in
-				Weblate, where only checked text ships.</p>
+				<p>Mark your program's texts for translation and build its catalog. Translators then work in
+				Weblate, and only text someone has checked ships.</p>
 			</a>
 			<a class="kit-card" href="guidelines.html">
 				<span class="mono">docs/STYLE.md</span>
 				<h3>Interface guidelines</h3>
-				<p>How an R5 window is put together: forms, cards, one main action, sharp icons, settings
-				that apply at once, and the words to use.</p>
+				<p>How an R5 window is put together. It starts with forms and cards, then covers the one main
+				action per window and the words to use.</p>
 			</a>
 		</div>
 
@@ -165,29 +167,30 @@
 			<a class="kit-card" href="haiku-additions.html">
 				<span class="mono">libbe.so &middot; libdevice.so &middot; decorators</span>
 				<h3>Additions to Haiku kits</h3>
-				<p>Public calls R5 added to classes Haiku already has: the clock choice, locale changes, USB
-				streams, touchpad scroll phase, USB speed, and the decorator hooks.</p>
+				<p>Calls R5 added to classes Haiku already has, such as the clock choice and USB streams.
+				Decorator authors will find the hooks R5 added here too.</p>
 			</a>
 			<a class="kit-card" href="debug-flags.html">
 				<span class="mono">settings files &middot; environment</span>
 				<h3>Debug flags</h3>
-				<p>Every logging, test and tuning switch R5 reads: the GPU, the compositor and Skia, the kernel,
-				EFI, audio, Wi-Fi and Bluetooth, with defaults and what each one does.</p>
+				<p>Every logging, test and tuning switch R5 reads from a settings file or the environment,
+				with its default and what it does. A normal installation needs none of them.</p>
 			</a>
 			<a class="kit-card" href="class-index.html">
 				<span class="mono">A &ndash; Z &middot; all libraries</span>
 				<h3>Class &amp; call index</h3>
-				<p>Alphabetical index of every class, function, struct, and constant in R5Book, with its
-				header and library.</p>
+				<p>Every class, function, struct and constant in the R5Book, A to Z, with its header and
+				library.</p>
 			</a>
 		</div>
 
 		<h3>Next to libbe, not inside it</h3>
-		<p>A Haiku program that links only <code class="inline">libbe</code> keeps working, and keeps its
-		ABI. LibR5 adds parts Haiku does not have; it does not rename or replace a <code class="inline">libbe</code>
-		call. The classes follow the Haiku conventions: a <code class="inline">B</code> prefix, archiving with
-		<code class="inline">Archive()</code> and <code class="inline">Instantiate()</code>, colors from
-		<code class="inline">ui_color()</code>, and sizes that follow the system font.</p>
+		<p>A Haiku program that links only <code class="inline">libbe</code> keeps working and keeps its
+		ABI. LibR5 adds what Haiku does not have. It never renames or replaces a <code class="inline">libbe</code>
+		call.</p>
+		<p>The classes are written the Haiku way. Names start with <code class="inline">B</code>, objects
+		archive with <code class="inline">Archive()</code> and <code class="inline">Instantiate()</code>, colours
+		come from <code class="inline">ui_color()</code>, and sizes follow the system font.</p>
 
 		<section class="entry" id="linking">
 			<div class="entry-header"><h2 class="plain">Linking a program</h2></div>
@@ -200,11 +203,13 @@
 				<tr><td><code>libr5icons.so</code></td><td><code>&lt;R5Icons.h&gt;</code></td><td><code>distro/icons</code></td><td><code>/system/lib/libr5icons.so</code></td></tr>
 				<tr><td><code>libmidi2.so</code></td><td><code>&lt;Midi2Defs.h&gt;</code></td><td><code>distro/media/headers/os/midi2</code></td><td><code>/system/lib/libmidi2.so</code></td></tr>
 				<tr><td><code>libr5power.so</code></td><td><code>&lt;PowerRoster.h&gt;</code></td><td><code>distro/power/lib</code></td><td><code>/system/lib/libr5power.so</code></td></tr>
+				<tr><td><code>libr5security.so</code></td><td><code>&lt;R5Security.h&gt;</code></td><td><code>distro/security</code></td><td><code>/system/lib/libr5security.so</code></td></tr>
 				<tr><td><code>libr5wifi.so</code></td><td><code>&lt;R5WiFi.h&gt;</code></td><td><code>distro/wifi/lib</code></td><td><code>/system/lib/libr5wifi.so</code></td></tr>
 			</table>
-			<p>All LibR5 libraries are in both the regular image and the minimum image. The soname is the file name,
-			without a version suffix, the same way <code class="inline">libbe.so</code> is named.
-			<code class="inline">libr5ui.so</code> links <code class="inline">libr5icons.so</code>.</p>
+			<p>Both the regular image and the minimum image install every LibR5 library. Like
+			<code class="inline">libbe.so</code>, the soname is just the file name, with no version suffix.
+			<code class="inline">libr5ui.so</code> links <code class="inline">libr5icons.so</code>, so a program that
+			uses the Appearance Kit links both.</p>
 <pre class="code"><span class="c"># Jamfile</span>
 Application Example :
 	Example.cpp
@@ -215,18 +220,19 @@ Application Example :
 		<section class="entry" id="rules">
 			<div class="entry-header"><h2 class="plain">Rules for LibR5</h2></div>
 			<ul class="plain">
-				<li><strong>Additive.</strong> A new function or class is added at the end. A function that
-				shipped keeps its arguments. A numbered value, such as <code class="inline">R5_ICON_HOME</code>,
-				keeps its number.</li>
+				<li><strong>Additive.</strong> New functions and classes go at the end. Once a function has
+				shipped, its arguments stay as they are, and a numbered value such as
+				<code class="inline">R5_ICON_HOME</code> keeps its number.</li>
 				<li><strong>MIT.</strong> The libraries and their headers are MIT, so any program can link them.
 				Code added to them must be MIT-compatible.</li>
 				<li><strong>Shared.</strong> A helper written for R5 and used by more than one program goes in
 				one of these libraries, with its entry in this book and in <code class="inline">docs/LIBR5.md</code>
 				in the same change.</li>
-				<li><strong>Sharp.</strong> An icon is rendered at the size it is shown and drawn pixel for pixel.
-				Stretching a bitmap by even one pixel makes its edges jagged; use <a href="appearance-controls.html#BIconView">BIconView</a>.</li>
-				<li><strong>System colors.</strong> Every color comes from <code class="inline">ui_color()</code>,
-				so a part follows the user's colors and dark mode.</li>
+				<li><strong>Sharp.</strong> Render an icon at the size it is shown and draw it pixel for pixel.
+				A bitmap stretched by a single pixel gets jagged edges. <a href="appearance-controls.html#BIconView">BIconView</a>
+				does this for you.</li>
+				<li><strong>System colours.</strong> Take every colour from <code class="inline">ui_color()</code>.
+				Then a control follows the user's colours and dark mode without extra code.</li>
 			</ul>
 		</section>
 	</main>

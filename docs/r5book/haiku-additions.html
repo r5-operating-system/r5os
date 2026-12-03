@@ -24,26 +24,26 @@
 		<section class="page-hero">
 			<span class="kit-label">Haiku kits</span>
 			<h1>Additions to Haiku kits</h1>
-			<p>Public calls R5 added to classes that Haiku already has. The rest of each class is as the Haiku Book
-			describes it. A program that uses one of these calls runs on R5, not on Haiku.</p>
+			<p>R5 adds a few public calls to classes that Haiku already has. Everything else in those classes
+			works as the Haiku Book describes it. A program that uses one of these calls needs R5 to run.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
 			<h3>What is in this page</h3>
 			<ul>
-				<li><a href="#BFormattingConventions">BFormattingConventions::CoerceFormatForClock()</a> &mdash; 12/24-hour pattern coercion.</li>
-				<li><a href="#BLocaleRoster">BLocaleRoster::ApplySettings()</a> &mdash; Applying locale changes at once.</li>
-				<li><a href="#BUSBEndpoint">BUSBEndpoint</a> &mdash; Isochronous USB stream transfers.</li>
-				<li><a href="#decorator">Decorator hooks</a> &mdash; R5 decorator ABI version and window hooks.</li>
-				<li><a href="#more-screens">BScreen with more than one screen</a> &mdash; Main screen, places and screenshots on an extended desktop.</li>
-				<li><a href="#wheel-phase">input_wheel_phase</a> &mdash; Touchpad scroll phase on wheel messages.</li>
-				<li><a href="#usb-speed">B_USB_IOCTL_GET_DEVICE_SPEED</a> &mdash; Querying negotiated USB speed.</li>
-				<li><a href="#efi">EFI variables for drivers</a> &mdash; Reading UEFI variables from a kernel driver.</li>
+				<li><a href="#BFormattingConventions">BFormattingConventions::CoerceFormatForClock()</a> &mdash; Makes a time pattern follow the 12- or 24-hour choice.</li>
+				<li><a href="#BLocaleRoster">BLocaleRoster::ApplySettings()</a> &mdash; Applies a locale change at once.</li>
+				<li><a href="#BUSBEndpoint">BUSBEndpoint</a> &mdash; Streams isochronous data from a USB device.</li>
+				<li><a href="#decorator">Decorator hooks</a> &mdash; The hooks R5 added for window frames, and their ABI version.</li>
+				<li><a href="#more-screens">BScreen with more than one screen</a> &mdash; What Haiku's screen calls mean when the desktop spans several screens.</li>
+				<li><a href="#wheel-phase">input_wheel_phase</a> &mdash; The scroll phase a touchpad adds to wheel messages.</li>
+				<li><a href="#usb-speed">B_USB_IOCTL_GET_DEVICE_SPEED</a> &mdash; Asks at which speed a USB device runs.</li>
+				<li><a href="#efi">EFI variables for drivers</a> &mdash; Lets a kernel driver read UEFI variables.</li>
 			</ul>
 		</nav>
 
-		<div class="note"><strong>Check before you call.</strong> These calls are not in Haiku. A program that should
-		also run on Haiku keeps its own fallback, or builds this part only for R5.</div>
+		<div class="note">Haiku does not have these calls. A program that should also run on Haiku needs its own
+		fallback, or builds this part for R5 only.</div>
 
 		<!-- BFormattingConventions -->
 		<section class="entry" id="BFormattingConventions">
@@ -59,10 +59,9 @@
 				rewrites a 12-hour pattern that has no AM/PM marker. With the 12-hour clock it adds AM/PM only when the
 				pattern has none.</p></div>
 
-			<p>Use it when you build or store your own ICU time pattern. A pattern you store yourself is not adjusted
-			later, so a clock that saved an English pattern kept showing 12 hours after the user chose 24. Haiku's
-			<code class="inline">GetTimeFormat()</code> already applies the choice; this call does the same for your own
-			pattern.</p>
+			<p>Call it on any ICU time pattern you build or store yourself. Haiku's
+			<code class="inline">GetTimeFormat()</code> already follows the user's choice, but a stored pattern stays as
+			it was saved. A clock that kept an English pattern went on showing 12 hours after the user picked 24.</p>
 
 <pre class="code">BFormattingConventions conventions;
 BLocale::Default()-&gt;GetFormattingConventions(&amp;conventions);
@@ -85,8 +84,8 @@ conventions.CoerceFormatForClock(pattern);	<span class="c">// a 24-hour pattern 
 				that is not in the message keeps its value.</p></div>
 
 			<p>Haiku's <code class="inline">Refresh()</code> rereads the settings file. On R5 the Locale preferences
-			broadcast a change even when the file could not be written, for example when another account owns it. A
-			running program that only calls <code class="inline">Refresh()</code> would then keep the old language,
+			broadcast a change even when they could not write the file, for example because another account owns it.
+			A running program that only calls <code class="inline">Refresh()</code> then keeps the old language,
 			country or clock. Call <code class="inline">ApplySettings()</code> after <code class="inline">Refresh()</code>,
 			so the message wins over a stale file. Deskbar, Tracker and the audio mixer do this.</p>
 
@@ -118,11 +117,11 @@ MyApp::MessageReceived(BMessage* message)
 			the system and holds what arrived until you read it. There is one stream per device.</p>
 
 			<div class="member"><div class="sig">status_t StartIsochronousStream(size_t packetSize, uint32 packetsPerTransfer = 32, uint32 transferCount = 4, size_t bufferSize = 0) const;</div>
-				<p>Starts the stream on an isochronous input endpoint: <code class="inline">transferCount</code>
-				transfers of <code class="inline">packetsPerTransfer</code> packets stay queued, and up to
-				<code class="inline">bufferSize</code> bytes are held. <code class="inline">B_BAD_VALUE</code> for an
-				endpoint or interface that does not fit, <code class="inline">B_NO_MEMORY</code> when the buffers cannot
-				be made.</p></div>
+				<p>Starts the stream on an isochronous input endpoint. The system keeps
+				<code class="inline">transferCount</code> transfers of <code class="inline">packetsPerTransfer</code>
+				packets queued and holds up to <code class="inline">bufferSize</code> bytes. The call returns
+				<code class="inline">B_BAD_VALUE</code> when the endpoint or its interface cannot carry a stream, and
+				<code class="inline">B_NO_MEMORY</code> when the buffers cannot be allocated.</p></div>
 
 			<div class="member"><div class="sig">ssize_t ReadIsochronousStream(void* data, size_t length, bigtime_t timeout) const;</div>
 				<p>Waits up to <code class="inline">timeout</code> for packets and stores them one after another, each
@@ -137,9 +136,10 @@ MyApp::MessageReceived(BMessage* message)
 	uint16 length;
 	uint16 flags;
 };</div>
-				<p><code class="inline">length</code> is the size of the data that follows.
-				<code class="inline">B_USB_STREAM_PACKET_ERROR</code>: the packet arrived with an error.
-				<code class="inline">B_USB_STREAM_PACKET_GAP</code>: packets before this one were lost.</p></div>
+				<p><code class="inline">length</code> is the size of the data that follows. In
+				<code class="inline">flags</code>, <code class="inline">B_USB_STREAM_PACKET_ERROR</code> means the packet
+				arrived with an error, and <code class="inline">B_USB_STREAM_PACKET_GAP</code> means that packets before
+				this one were lost.</p></div>
 
 <pre class="code"><span class="k">if</span> (endpoint-&gt;StartIsochronousStream(packetSize) != B_OK)
 	<span class="k">return</span>;
@@ -172,99 +172,102 @@ endpoint-&gt;StopIsochronousStream();</pre>
 				<tr><th>Declared in</th><td>src/servers/app/decorator/Decorator.h (private to app_server)</td></tr>
 				<tr><th>Installed in</th><td>/system/add-ons/decorators</td></tr>
 				<tr><th>For</th><td>Decorator add-ons, not applications</td></tr>
-				<tr><th>First user</th><td>The R5 decorator (R5 2026.1, M11 step 1)</td></tr>
+				<tr><th>First user</th><td>The R5 decorator</td></tr>
 			</table>
 
-			<p>A decorator draws the window frame: the tab, the buttons and the border. It is an add-on that subclasses
-			Haiku's <code class="inline">Decorator</code> and exports <code class="inline">instantiate_decor_addon()</code>,
-			as on Haiku. Applications do not see any of this; they keep talking to app_server through
-			<code class="inline">BWindow</code>.</p>
+			<p>A decorator draws the window frame, which is the tab, the buttons and the border. As on Haiku, it is
+			an add-on that subclasses <code class="inline">Decorator</code> and exports
+			<code class="inline">instantiate_decor_addon()</code>. Applications never see it. They keep talking to
+			app_server through <code class="inline">BWindow</code>.</p>
 
-			<p>R5 adds three hooks at the end of <code class="inline">Decorator</code>. Each has a default, so a
-			decorator only overrides the ones it needs. The rectangles hold a width per side, not a position.</p>
+			<p>R5 adds hooks at the end of <code class="inline">Decorator</code>, three in ABI version 1 and two more
+			in version 2. Each has a default, so a decorator overrides only the ones it needs. In the rectangles of
+			the first three hooks, each field is a width for that side, not a position.</p>
 
 			<div class="member"><div class="sig">virtual void GetShadowExtent(BRect* extent);</div>
 				<p>How far the window shadow reaches past the border on each side. The default is a small shadow that
-				falls down, derived from the border width. The shadow is drawn only when windows are composed on the GPU;
-				until then the value is unused.</p></div>
+				falls down, derived from the border width. Only the compositor draws shadows; without it the value is
+				unused.</p></div>
 
 			<div class="member"><div class="sig">virtual void GetGlassRegion(BRegion* region);</div>
-				<p>The part of the frame, in screen coordinates, that is frosted glass when windows are composed on the
-				GPU. The default is empty: no glass.</p></div>
+				<p>The part of the frame, in screen coordinates, that the compositor shows as frosted glass. The default
+				is empty, so the frame has no glass.</p></div>
 
 			<div class="member"><div class="sig">virtual void GetInputMargin(BRect* margin);</div>
-				<p>An area outside the border where the window can be resized, although nothing is drawn there. It is not
-				part of the footprint, does not cover the windows below, and has no pixels. The default is 0 on every
-				side. Return 0 for a side that cannot be resized (<code class="inline">B_NOT_RESIZABLE</code>,
+				<p>An area outside the border where the window can be resized, although nothing is drawn there. The
+				margin has no pixels and is not part of the footprint, so the windows below stay visible through it. The
+				default is 0 on every side. Return 0 for a side that cannot be resized (<code class="inline">B_NOT_RESIZABLE</code>,
 				<code class="inline">B_NOT_H_RESIZABLE</code>, <code class="inline">B_NOT_V_RESIZABLE</code>), and
 				classify the margin in <code class="inline">RegionAt()</code> as a border or a corner.</p></div>
 
 			<div class="member"><div class="sig">virtual int32 GetOutline(window_outline_rect* rects, int32 maxCount);</div>
-				<p>ABI 2. The window's outline with round corners: up to <code class="inline">maxCount</code>
-				rectangles in screen coordinates, the frame first and then the tabs, each with the radius of its four
-				corners in pixels (<code class="inline">leftTop</code>, <code class="inline">rightTop</code>,
-				<code class="inline">leftBottom</code>, <code class="inline">rightBottom</code>; 0 is square). Return
-				how many you wrote. The default returns 0: the window keeps its square footprint, pixel for pixel. The
-				corners outside the arc stop being part of the window, in the CPU mode as a stepped arc and on the GPU
-				anti-aliased, and the content is clipped there too. Where another rectangle (a tab) lies behind a
-				cut corner of the frame, the pixels stay the window's: the tab card of Default (R5 Modern) reaches
-				14 px under the window, so its colour shows in the window's round top corners, and the decorator
-				draws those pixels itself (they are part of its footprint).</p></div>
+				<p>ABI 2. Gives the window an outline with round corners. Fill in up to
+				<code class="inline">maxCount</code> rectangles in screen coordinates, the frame first and then the tabs,
+				each with the radius of its four corners in pixels (<code class="inline">leftTop</code>,
+				<code class="inline">rightTop</code>, <code class="inline">leftBottom</code>,
+				<code class="inline">rightBottom</code>; 0 is square), and return how many you wrote. The default returns
+				0, and the window keeps its square footprint pixel for pixel.</p>
+				<p>Outside the arc a corner is no longer part of the window, and the content is clipped there as well.
+				The CPU mode cuts it as a stepped arc; on the GPU the edge is anti-aliased. When another rectangle, such
+				as a tab, lies behind a cut corner of the frame, those pixels still belong to the window and the
+				decorator draws them. The tab card of Default (R5 Modern) reaches 14 px under the window, so its colour
+				shows in the window's round top corners.</p></div>
 
 			<div class="member"><div class="sig">virtual bool GetEdgeLine(rgb_color* color, float* width);</div>
-				<p>ABI 2. The colour and width of the line your decorator draws along the outer edge of the window.
-				When the window has round corners, app_server carries that line round the arc in the same colour, so
-				it does not stop where the corner begins. Return <code class="inline">false</code> (the default) when
-				your decorator draws no such line. The line runs round the corners of the frame, the first rectangle
-				of <code class="inline">GetOutline()</code>, not round a tab's: a tab that wants an edge draws it.
-				On the GPU the colour's alpha counts: white at alpha 191 is a light line over the window's own
+				<p>ABI 2. Reports the colour and width of the line your decorator draws along the outer edge of the
+				window. When the window has round corners, app_server carries that line round the arc in the same
+				colour, so it does not stop where the corner begins. Return <code class="inline">false</code>, the
+				default, when your decorator draws no such line. app_server only follows the corners of the frame, the
+				first rectangle of <code class="inline">GetOutline()</code>. A tab that wants an edge draws it itself.
+				On the GPU the colour's alpha is used, so white at alpha 191 gives a light line over the window's own
 				pixels.</p></div>
 
 			<div class="member"><div class="sig">bool InputMarginContains(BPoint where);</div>
-				<p>Not a hook: whether <code class="inline">where</code> lies in the input margin, outside the border,
-				or, with an outline, in a cut corner of the frame (outside the arc). app_server uses it to find the
-				window under the mouse, so the round corner of a window that can be resized is its resize corner and
-				not the window behind. Return that corner from <code class="inline">RegionAt()</code>. The cut top
-				corners of a tab still let a click through to what lies behind.</p></div>
+				<p>This one is not a hook. It tells whether <code class="inline">where</code> lies in the input margin
+				outside the border or, when the window has an outline, in a cut corner of the frame outside the arc.
+				app_server uses it to find the window under the mouse. That way the round corner of a resizable window
+				still resizes it instead of clicking the window behind. Return that corner from
+				<code class="inline">RegionAt()</code>. The cut top corners of a tab still let a click through to what
+				lies behind.</p></div>
 
 			<h3>The ABI version</h3>
-			<p>The hooks change the layout of <code class="inline">Decorator</code>, so an add-on built before them
-			would crash app_server. Every decorator add-on therefore exports the ABI version it was built with. Put
-			<code class="inline">R5_DECORATOR_ABI_EXPORT</code> in one source file of the add-on. app_server loads
-			only an add-on with the current version (<code class="inline">R5_DECORATOR_ABI_VERSION</code>, now 2).
-			Any other add-on is refused with one line in the syslog, and the default decorator is used:</p>
+			<p>The hooks change the layout of <code class="inline">Decorator</code>, and an add-on built without them
+			would crash app_server. That is why every decorator add-on exports the ABI version it was built with: put
+			<code class="inline">R5_DECORATOR_ABI_EXPORT</code> in one of its source files. app_server loads only an
+			add-on with the current version, <code class="inline">R5_DECORATOR_ABI_VERSION</code>, which is 2. It
+			refuses any other add-on with one line in the syslog and uses the default decorator instead.</p>
 <pre class="code">app_server: decorator OldDecorator refused: abi 1, need 2</pre>
-			<p>Rebuild an old decorator against the R5 headers to fix that. A new hook comes after the last one, and
-			the version goes up by one: version 2 added <code class="inline">GetOutline()</code> and
+			<p>Rebuilding an old decorator against the R5 headers fixes that. A new hook always comes after the last
+			one, and the version goes up by one each time. Version 2 added <code class="inline">GetOutline()</code> and
 			<code class="inline">GetEdgeLine()</code>.</p>
 
 			<h3>The default decorator</h3>
-			<p>On R5 the R5 decorator is the default. app_server loads it when no decorator was chosen, and
+			<p>The R5 decorator is the default on R5. app_server loads it when nobody has chosen a decorator, and
 			<code class="inline">BPrivate::DecorInfoUtility::DefaultDecorator()</code> returns it when it is installed,
-			so Defaults in Appearance picks it. <code class="inline">"Default"</code> still names Haiku's built-in
-			decorator; a program that sets it gets Haiku's look. When the R5 decorator is missing, both fall back to
-			the built-in one.</p>
+			which is why Defaults in Appearance picks it. The name <code class="inline">"Default"</code> still means
+			Haiku's built-in decorator, so a program that sets it gets Haiku's look. If the R5 decorator is missing,
+			both fall back to the built-in one.</p>
 
 			<h3>The decorators of R5 and their names</h3>
-			<p>Appearance (Look and feel, in Settings and in the separate Appearance program) lists the decorators by
-			the name in their <code class="inline">be:decor:info</code> resource, the add-ons sorted by name and
-			Haiku's built-in decorator last:</p>
+			<p>The Look and feel tab of Appearance, in Settings and in the separate Appearance program, lists each
+			decorator by the name in its <code class="inline">be:decor:info</code> resource. The add-ons are sorted
+			by name, with Haiku's built-in decorator last.</p>
 			<table class="info">
-				<tr><th>Default (R5 Modern)</th><td><code class="inline">R5ModernDecorator</code>: round corners
-				(18 px), a soft tab card behind the window, Haiku's buttons with a glass finish.</td></tr>
-				<tr><th>Default (R5)</th><td><code class="inline">R5Decorator</code>, the default: Haiku's tab and
-				buttons with a 1 px frame.</td></tr>
-				<tr><th>Classic (Haiku)</th><td>The built-in decorator (<code class="inline">"Default"</code>), exactly
+				<tr><th>Default (R5 Modern)</th><td><code class="inline">R5ModernDecorator</code> has round corners
+				(18 px) and a soft tab card behind the window. Its buttons are Haiku's, with a glass finish.</td></tr>
+				<tr><th>Default (R5)</th><td><code class="inline">R5Decorator</code> is the default. It keeps Haiku's
+				tab and buttons and draws a 1 px frame.</td></tr>
+				<tr><th>Classic (Haiku)</th><td>The built-in decorator (<code class="inline">"Default"</code>), the same
 				as in Haiku.</td></tr>
 			</table>
-			<p>Give your add-on a name the same way (<code class="inline">"name"</code> in the resource); without one
-			the file name is shown. <code class="inline">DecorInfoUtility::FindDecorator()</code> finds a decorator by
+			<p>Name your own add-on the same way, with <code class="inline">"name"</code> in the resource. Without
+			one, Appearance shows the file name. <code class="inline">DecorInfoUtility::FindDecorator()</code> finds a decorator by
 			its path, its name or its file name.</p>
 
 			<h3>Resizing by the edge</h3>
-			<p>On R5, dragging a border or a corner with the primary button resizes the window on that side, with every
-			decorator, and the resize cursor shows while the mouse is over it. Dragging the tab moves the window. A
-			window that cannot be resized in that direction is moved, as on Haiku.</p>
+			<p>On R5 you resize a window by dragging any border or corner with the primary button, whatever the
+			decorator, and the resize cursor shows while the mouse is over it. Dragging the tab moves the window. If
+			the window cannot be resized in that direction, the drag moves it, as on Haiku.</p>
 
 <pre class="code"><span class="k">#include</span> <span class="s">"DecorManager.h"</span>
 <span class="k">#include</span> <span class="s">"SATDecorator.h"</span>
@@ -307,27 +310,28 @@ instantiate_decor_addon(image_id id, <span class="k">const char</span>* name)
 			<div class="entry-header"><h2>BScreen with more than one screen</h2><span class="kind">Interface Kit (behaviour)</span></div>
 			<table class="facts">
 				<tr><th>Declared in</th><td>&lt;Screen.h&gt;</td></tr>
-				<tr><th>Calls</th><td>no new calls; Haiku's own, with more than one screen</td></tr>
+				<tr><th>Calls</th><td>Haiku's own calls, no new ones</td></tr>
 				<tr><th>Haiku Book</th><td>BScreen</td></tr>
 			</table>
 
-			<p>Haiku has one screen. R5 can show one desktop over the laptop panel and a monitor (the extended
-			desktop, opt-in with <code class="inline">multi_screen</code>). A program uses the BScreen calls it
-			already knows; this is what they mean there.</p>
+			<p>Haiku has one screen. R5 can stretch one desktop over a laptop panel and a monitor, the extended
+			desktop. It is on by default, and <code class="inline">multi_screen false</code> turns it off. A program
+			keeps using the BScreen calls it already knows. The table says what they mean when there is more than
+			one screen.</p>
 
 			<table class="spec">
 				<tr><th>Call</th><th>On an extended desktop</th></tr>
-				<tr><td><code>BScreen()</code>, <code>B_MAIN_SCREEN_ID</code></td><td>The main screen the person chose on the Display page: where the Deskbar and the desktop icons are. It need not be the laptop panel.</td></tr>
+				<tr><td><code>BScreen()</code>, <code>B_MAIN_SCREEN_ID</code></td><td>The main screen the person chose on the Display page, where the Deskbar and the desktop icons are. It need not be the laptop panel.</td></tr>
 				<tr><td><code>BScreen(window)</code></td><td>The screen that holds most of the window.</td></tr>
 				<tr><td><code>SetToNext()</code></td><td>Walks every screen that is on the desktop, the main screen first. An unplugged monitor is not in the list.</td></tr>
 				<tr><td><code>Frame()</code></td><td>The screen's place on the desktop. The desktop starts at (0, 0) at its top-left screen, so the main screen's frame need not start at (0, 0).</td></tr>
-				<tr><td><code>GetBitmap()</code>, <code>ReadBitmap()</code></td><td>Any area of the desktop, also across screens; a gap between screens of different heights reads black.</td></tr>
+				<tr><td><code>GetBitmap()</code>, <code>ReadBitmap()</code></td><td>Any area of the desktop, even one that crosses screens. A gap between screens of different heights reads black.</td></tr>
 				<tr><td><code>B_SCREEN_CHANGED</code></td><td>Every window gets it when a screen comes, goes or moves, with the frame of its own screen.</td></tr>
 			</table>
 
-			<p>So: place a window with <code class="inline">BScreen(this).Frame()</code> or
-			<code class="inline">CenterOnScreen()</code>, not at fixed coordinates; a fixed position lands on the
-			top-left screen, which may not be the main one.</p>
+			<p>Place a window with <code class="inline">BScreen(this).Frame()</code> or
+			<code class="inline">CenterOnScreen()</code>. A window at fixed coordinates lands on the top-left screen,
+			and that may not be the main one.</p>
 
 <pre class="code"><span class="c">// The whole desktop: every screen</span>
 BScreen screen;
@@ -361,9 +365,10 @@ BRect desktop = screen.Frame();
 	B_WHEEL_PHASE_CHANGED	= 2,
 	B_WHEEL_PHASE_ENDED	= 3
 };</div>
-				<p><code class="inline">BEGAN</code> when the fingers start scrolling, <code class="inline">CHANGED</code>
-				while they move, <code class="inline">ENDED</code> when they lift or start moving the pointer. The ended
-				message can have no movement at all; it only says the gesture is over. A mouse wheel sends no phase.</p></div>
+				<p>The phase is <code class="inline">BEGAN</code> when the fingers start scrolling and
+				<code class="inline">CHANGED</code> while they move. It becomes <code class="inline">ENDED</code> when they
+				lift or start moving the pointer. That last message may carry no movement at all, since it only says the
+				gesture is over. A mouse wheel sends no phase.</p></div>
 
 <pre class="code"><span class="k">case</span> B_MOUSE_WHEEL_CHANGED:
 {
@@ -391,16 +396,17 @@ BRect desktop = screen.Frame();
 			</table>
 
 			<p>Haiku's USB module does not tell a driver at which speed its device runs. R5 answers that through the
-			existing <code class="inline">usb_ioctl()</code> of the module; the module structure is unchanged. The value
+			module's existing <code class="inline">usb_ioctl()</code>, so the module structure stays the same. The value
 			is one of <code class="inline">B_USB_SPEED_LOW</code>, <code class="inline">_FULL</code>,
 			<code class="inline">_HIGH</code>, <code class="inline">_SUPER</code> and
 			<code class="inline">_SUPER_PLUS</code>. A USB audio driver needs it to size its packets: a high-speed
-			device takes eight packets per millisecond, a full-speed device one.</p>
+			device takes eight packets per millisecond and a full-speed device one.</p>
 
 			<div class="member"><div class="sig">status_t usb_ioctl(B_USB_IOCTL_GET_DEVICE_SPEED, uint32* value, sizeof(uint32));</div>
-				<p>In: the <code class="inline">usb_device</code> in <code class="inline">*value</code>. Out: its speed.
-				<code class="inline">B_BAD_VALUE</code> when the ID is not a device. On Haiku, and on R5 before build
-				10058, the call returns <code class="inline">B_DEV_INVALID_IOCTL</code>; keep a fallback.</p></div>
+				<p>Pass the <code class="inline">usb_device</code> in <code class="inline">*value</code>, and the call
+				replaces it with the device's speed. It returns <code class="inline">B_BAD_VALUE</code> when the ID is
+				not a device. On Haiku the call returns <code class="inline">B_DEV_INVALID_IOCTL</code>, so keep a
+				fallback.</p></div>
 
 <pre class="code">uint32 speed = (uint32)device;
 <span class="k">bool</span> highSpeed;
@@ -420,36 +426,38 @@ BRect desktop = screen.Frame();
 				<tr><th>For</th><td>Kernel drivers</td></tr>
 			</table>
 
-			<p>On a machine that starts through UEFI, a kernel driver can read firmware variables, for example
-			factory calibration that the vendor stores in EFI. The module is a normal kernel module, used like the
-			ACPI module: <code class="inline">get_module()</code>, the calls, <code class="inline">put_module()</code>.
+			<p>On a machine that starts through UEFI, a kernel driver can read firmware variables, such as factory
+			calibration that the vendor keeps in EFI. You use it like the ACPI module: get it with
+			<code class="inline">get_module()</code>, make your calls and release it with
+			<code class="inline">put_module()</code>.
 			The firmware runs in an address space of its own and never sees the caller's memory.</p>
 
-			<div class="note"><strong>The module may be absent.</strong> <code class="inline">get_module()</code> fails on a
-			legacy BIOS start, in safe mode, on an architecture without a backend (today only x86_64 has one), and when
-			the firmware's runtime map is unusable. A driver must work without it.</div>
+			<div class="note">A driver must also work without this module. <code class="inline">get_module()</code> fails
+			after a legacy BIOS start, in safe mode, when the firmware's runtime map is unusable, and on every
+			architecture except x86_64, which is the only one with a backend.</div>
 
 			<div class="member"><div class="sig">status_t get_variable(const char* name, const efi_vendor_guid* vendor, void* buffer, size_t* _size, uint32* _attributes);</div>
 				<p>Reads the variable <code class="inline">name</code> (UTF-8) of <code class="inline">vendor</code>.
 				<code class="inline">*_size</code> is the size of <code class="inline">buffer</code> on entry and the size
-				of the variable on return. <code class="inline">B_BUFFER_OVERFLOW</code> when the buffer is too small (the
-				size is still set); pass <code class="inline">NULL</code> and <code class="inline">*_size</code> 0 to ask
-				for the size. <code class="inline">B_ENTRY_NOT_FOUND</code> when the variable does not exist.
+				of the variable on return. When the buffer is too small the call returns
+				<code class="inline">B_BUFFER_OVERFLOW</code> and still sets the size, so pass
+				<code class="inline">NULL</code> with <code class="inline">*_size</code> 0 to ask for it. A variable that
+				does not exist gives <code class="inline">B_ENTRY_NOT_FOUND</code>.
 				<code class="inline">_attributes</code> may be <code class="inline">NULL</code>; otherwise it gets
 				<code class="inline">B_EFI_VARIABLE_NON_VOLATILE</code>, <code class="inline">_BOOTSERVICE_ACCESS</code> and
 				<code class="inline">_RUNTIME_ACCESS</code> as the firmware reports them.</p></div>
 
 			<div class="member"><div class="sig">status_t get_next_variable_name(char* name, size_t nameSize, efi_vendor_guid* vendor);</div>
 				<p>Steps through all variable names. Start with an empty <code class="inline">name</code>; each call
-				returns the next name and its vendor GUID. <code class="inline">B_ENTRY_NOT_FOUND</code> after the last
-				one.</p></div>
+				returns the next name and its vendor GUID. After the last one it returns
+				<code class="inline">B_ENTRY_NOT_FOUND</code>.</p></div>
 
 			<h3>When you may call</h3>
-			<p>Only from a thread, never from an interrupt handler, with interrupts off, or with a spinlock held. A
-			call can wait for another caller and then runs the firmware with interrupts off for that one call; a read
-			takes well under a millisecond on the machines tested, but flash-backed firmware can take longer. A call
-			with interrupts off is refused with <code class="inline">B_NOT_ALLOWED</code>. If the firmware faults, the
-			call fails and the module stops calling the firmware until the next start.</p>
+			<p>Call the module from an ordinary thread. Do not call it from an interrupt handler or while you hold a
+			spinlock; a call made with interrupts off is refused with <code class="inline">B_NOT_ALLOWED</code>. A call
+			may wait for another caller, and then runs the firmware with interrupts off for its own duration. A read
+			usually takes well under a millisecond, though flash-backed firmware can be slower. If the firmware
+			faults, the call fails and the module leaves the firmware alone until the next start.</p>
 
 <pre class="code"><span class="k">static const</span> efi_vendor_guid kGlobalVariable = { 0x8be4df61, 0x93ca, 0x11d2,
 	{ 0xaa, 0x0d, 0x00, 0xe0, 0x98, 0x03, 0x2b, 0x8c } };
@@ -466,9 +474,9 @@ efi_module_info* efi;
 	<span class="c">// no EFI runtime services: use your own defaults</span>
 }</pre>
 
-			<p>Writing variables (<code class="inline">SetVariable</code>) is not available yet. Calls are only ever
-			added at the end of <code class="inline">efi_module_info</code>, so a driver built against this version
-			keeps working.</p>
+			<p>The module does not write variables; there is no <code class="inline">SetVariable</code>. New calls
+			are only ever added at the end of <code class="inline">efi_module_info</code>, so a driver built against
+			this version keeps working.</p>
 		</section>
 	</main>
 </div>

@@ -24,20 +24,22 @@
 		<section class="page-hero">
 			<span class="kit-label">libr5admin.so</span>
 			<h1>The Admin Kit</h1>
-			<p>Some requests change the machine: an account, the clock, a driver, the Bluetooth switch. The
-			service that carries them out runs as uid 0 and must know who asks. <code class="inline">libr5admin.so</code>
-			gives it a sender that the kernel names, so no program can pretend to be another one.</p>
+			<p>A service that changes the machine, such as an account or the clock, runs as uid 0 and has to
+			know who is asking. <code class="inline">libr5admin.so</code> gives it the sender as the kernel
+			recorded it, so no program can pretend to be another one.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
 			<h3>What is in this page</h3>
 			<ul>
-				<li><a href="#why">Why not ReturnAddress()</a> &mdash; Why reply messengers cannot prove who sent a message.</li>
-				<li><a href="#service">Service side</a> &mdash; Opening an admin port and checking the sender's uid/team.</li>
+				<li><a href="#why">Why not ReturnAddress()</a> &mdash; A reply messenger cannot prove who sent a message.</li>
+				<li><a href="#service">Service side</a> &mdash; Open an admin port and check who the sender is.</li>
 				<li><a href="#client">Client side</a> &mdash; Sending a request with <code class="inline">r5_admin_send()</code>.</li>
-				<li><a href="#BAdminRequest">BAdminRequest</a> &mdash; Asking the person at the screen: Yes or No, or an administrator's password.</li>
-				<li><a href="#services">Where it is used</a> &mdash; Login, <code class="inline">bluetooth_server</code>, the power service, <code class="inline">package_daemon</code>, <code class="inline">sudo_server</code>, and <code class="inline">libr5ui.so</code>.</li>
-				<li><a href="#sudo">Administrator at uid 1001 and sudo</a> &mdash; Running privileged commands in Terminal without setuid.</li>
+				<li><a href="#local">Messages within one team</a> &mdash; <code class="inline">r5_admin_mark_local()</code> and <code class="inline">r5_admin_is_local()</code>.</li>
+				<li><a href="#home-files">Files in a person's home</a> &mdash; Opening and handing over a file without following a link.</li>
+				<li><a href="#BAdminRequest">BAdminRequest</a> &mdash; Ask the person at the screen before a machine change.</li>
+				<li><a href="#services">Where it is used</a> &mdash; The system services that take admin requests.</li>
+				<li><a href="#sudo">Administrator at uid 1001 and sudo</a> &mdash; Root commands in Terminal without setuid.</li>
 			</ul>
 		</nav>
 
@@ -49,64 +51,68 @@
 			<tr><th>Contract</th><td>docs/LIBR5.md, "Admin requests"</td></tr>
 		</table>
 
-		<div class="note"><strong>Look here first.</strong> A new service that decides by its sender (an
-		administrator, uid 0, a program with an unlock grant) uses this kit. Do not decide by
+		<div class="note">A new service that has to know who sent a request uses this kit. Do not decide by
 		<code class="inline">BMessage::ReturnAddress()</code> or <code class="inline">IsSourceRemote()</code>.</div>
 
 		<section class="entry" id="why">
 			<div class="entry-header"><h2 class="plain">Why not ReturnAddress()</h2></div>
-			<p>A <code class="inline">BMessage</code> carries a reply messenger, and the sender chooses it:
-			<code class="inline">SendMessage(message, replyTo)</code> puts any messenger there, also the one of
-			Login or of another uid 0 program. Its team says nothing about who sent the message. Until November
-			2026 Login and bluetooth_server decided by that team, so any program could act as an administrator.</p>
-			<p>The kernel records the uid, group and team of the program that wrote each message on a port, and
-			gives them to the port's reader (<code class="inline">get_port_message_info_etc()</code>). Nobody
-			can change those. The Admin Kit reads requests from a port of their own, with those values.</p>
+			<p>A <code class="inline">BMessage</code> carries a reply messenger, and the sender picks it.
+			<code class="inline">SendMessage(message, replyTo)</code> accepts any messenger, including one that
+			points at Login or another uid 0 program, so the team behind the reply address says nothing about
+			who sent the message. A service that trusts it lets any program act as an administrator.</p>
+			<p>The kernel, on the other hand, records the uid, group and team of whoever wrote each message on a
+			port, and hands them to the port's reader with <code class="inline">get_port_message_info_etc()</code>.
+			Nobody can change those values. The Admin Kit reads requests from a port of their own and passes
+			those values to the service.</p>
 		</section>
 
 		<section class="entry" id="service">
 			<div class="entry-header"><h2>Service side</h2><span class="kind">functions</span></div>
 			<div class="member"><div class="sig">status_t r5_admin_port_start(const char* name, r5_admin_handler handler, void* cookie, port_id* port);</div>
-				<p>Creates the admin port and a thread that reads it. For every request it calls
-				<code class="inline">handler(request, sender, reply, cookie)</code> on that thread, one at a time,
-				and sends <code class="inline">reply</code> back. The handler locks what it touches, for most
-				services <code class="inline">be_app</code>.</p></div>
+				<p>Creates the admin port and a thread that reads it. For each request, one at a time, the thread
+				calls <code class="inline">handler(request, sender, reply, cookie)</code> and sends
+				<code class="inline">reply</code> back. The handler locks whatever it touches, which for most
+				services is <code class="inline">be_app</code>.</p></div>
 			<div class="member"><div class="sig">struct r5_admin_sender { uid_t uid; gid_t gid; team_id team; };</div>
-				<p>The sender as the kernel saw it. Check the uid for uid 0 or the group admin, and use the team for
-				a grant.</p></div>
+				<p>The sender as the kernel saw it. The uid tells you whether this is uid 0 or a member of the group
+				admin. The team is what a grant from the administrator prompt is tied to.</p></div>
 			<div class="member"><div class="sig">bool r5_admin_port_reply(BMessage* message, port_id port);</div>
-				<p>In the service's <code class="inline">MessageReceived()</code>: answers
-				<code class="inline">R5_ADMIN_PORT_REQUEST</code> with the port, so clients can find it. Returns
+				<p>Call it in the service's <code class="inline">MessageReceived()</code>. It answers
+				<code class="inline">R5_ADMIN_PORT_REQUEST</code> with the port so clients can find it, and returns
 				false for any other message.</p></div>
 			<div class="member"><div class="sig">bool r5_admin_sender_allowed(const r5_admin_sender&amp; sender);</div>
-				<p>True when the sender may change a machine-wide setting: uid 0, a member of the group admin, or
-				a program the administrator lock was opened for (Login's grant). The same rule Login and the
-				Bluetooth switch use. Added 22 Nov 2026 for the power service.</p></div>
+				<p>True for uid 0, for any member of the group admin, and for a program the person said Yes for.
+				Login uses it when someone switches user while others are signed in. It does not ask the person, so a
+				service that changes the machine uses <code class="inline">r5_admin_sender_elevated()</code>
+				instead.</p></div>
 			<div class="member"><div class="sig">bool r5_admin_is_system_guest(uid_t uid);</div>
-				<p>True when <code class="inline">uid</code> is the guest account R5 made itself: login name
-				<code class="inline">guest</code>, home <code class="inline">/boot/home/users/guest</code>, and the uid
-				recorded in <code class="inline">/boot/system/settings/r5-guest-uid</code> (owned by uid 0, not writable by
-				group or others). An older account that is only called "guest" is not the guest. Use it, never the name,
-				before you hide something from the guest. Deskbar uses it for the guest menu. Added 24 Nov 2026.</p></div>
+				<p>True when <code class="inline">uid</code> is the guest account that R5 made itself. That account
+				has the login name <code class="inline">guest</code>, the home <code class="inline">/boot/home/users/guest</code>,
+				and the uid recorded in <code class="inline">/boot/system/settings/r5-guest-uid</code>, a file owned by
+				uid 0 that group and others cannot write. An older account that only happens to be called "guest" is
+				not the guest. Check with this call, never by the name, before you hide something from the guest.
+				Deskbar uses it for the guest menu. Added 24 Nov 2026.</p></div>
 			<div class="member"><div class="sig">bool r5_admin_sender_elevated(const r5_admin_sender&amp; sender);</div>
-				<p>True when the sender may change the computer now: uid 0, or a program the person at the screen said
-				Yes for (<a href="#BAdminRequest">BAdminRequest</a>, or the administrator lock). Being in the group admin
-				is not enough on its own. Use it in a service that changes the machine. Added 2 Dec 2026.</p></div>
+				<p>True when the sender may change the computer now. That is uid 0, or a program the person at the
+				screen said Yes for, through <a href="#BAdminRequest">BAdminRequest</a> or the administrator lock.
+				Being in the group admin is not enough on its own. Use this check in a service that changes the
+				machine. Added 2 Dec 2026.</p></div>
 			<div class="member"><div class="sig">bool r5_admin_verify_password(const char* userName, const char* password);</div>
-				<p>Verifies a person's password against <code class="inline">/etc/passwd</code> and
-				<code class="inline">/etc/shadow</code> (Argon2id via the Security Kit, or legacy scrypt/DES via
-				<code class="inline">crypt()</code> with constant-time compare). Shared by Login and
-				<code class="inline">sudo_server</code>. An empty password is accepted only on the live medium when no
-				password is set. Locked accounts (<code class="inline">!</code> or <code class="inline">*</code>) are
-				refused. Sleeps one second on failure and never logs the password. Added 2 Dec 2026 (#4786).</p></div>
+				<p>Checks a person's password against <code class="inline">/etc/passwd</code> and
+				<code class="inline">/etc/shadow</code>. Argon2id hashes go through the Security Kit; older scrypt and
+				DES hashes go through <code class="inline">crypt()</code> with a constant-time compare. Login and
+				<code class="inline">sudo_server</code> both use it. An empty password is accepted only on the live
+				medium, and only when no password is set. A locked account (<code class="inline">!</code> or
+				<code class="inline">*</code>) is refused. After a wrong password it sleeps one second, and it never
+				logs the password. Added 2 Dec 2026.</p></div>
 			<div class="member"><div class="sig">BMessageFilter* r5_admin_new_input_filter();</div>
-				<p>Returns a <code class="inline">BMessageFilter</code> (owned by the caller, passed to
-				<code class="inline">BWindow::AddCommonFilter()</code>) that refuses scripting messages and accepts
-				mouse clicks and Enter/Space key presses only while the real hardware button or key is held down on the
-				hit or focused view. Shared by Login's administrator prompt and
-				<code class="inline">keystore_server</code>'s access window. Added 2 Dec 2026 (#4786).</p></div>
+				<p>Returns a <code class="inline">BMessageFilter</code> for
+				<code class="inline">BWindow::AddCommonFilter()</code>; the caller owns it. The filter refuses
+				scripting messages. It lets a mouse click, Enter or Space through only while the real button or key
+				is held down on the view that was hit or has focus. Login's administrator prompt and
+				<code class="inline">keystore_server</code>'s access window use it. Added 2 Dec 2026.</p></div>
 			<div class="member"><div class="sig">void r5_admin_port_stop(port_id port);</div>
-				<p>Deletes the port and waits for its thread. Call it without holding the lock the handler takes.</p></div>
+				<p>Deletes the port and waits for its thread. Do not hold the lock the handler takes when you call it.</p></div>
 <pre><code>static void
 admin_request(BMessage* request, const r5_admin_sender&amp; sender,
 	BMessage* reply, void* cookie)
@@ -125,37 +131,95 @@ r5_admin_port_start("my admin", admin_request, this, &amp;fAdminPort);</code></p
 		<section class="entry" id="client">
 			<div class="entry-header"><h2>Client side</h2><span class="kind">function</span></div>
 			<div class="member"><div class="sig">status_t r5_admin_send(const BMessenger&amp; service, BMessage* request, BMessage* reply, bigtime_t timeout = 5000000);</div>
-				<p>Asks the service for its admin port, checks that the port belongs to the service's team (a port
-				with the same name made by another program gets nothing), sends the request and waits for the reply.
-				Use it instead of <code class="inline">BMessenger::SendMessage()</code> for every request that
-				changes something. A request may hold a password; the copy that was sent is cleared.</p></div>
+				<p>Asks the service for its admin port and checks that the port belongs to the service's team, so
+				a port of the same name made by another program gets nothing. Then it sends the request and waits for
+				the reply. Use it instead of <code class="inline">BMessenger::SendMessage()</code> for every request
+				that changes something. A request may hold a password; the copy that was sent is cleared.</p></div>
 <pre><code>BMessage request(BT_MSG_R5_SET_RADIO);
 request.AddBool("enabled", false);
 BMessage reply;
 status_t status = r5_admin_send(BMessenger(BLUETOOTH_SIGNATURE), &amp;request, &amp;reply);</code></pre>
 		</section>
 
+		<section class="entry" id="local">
+			<div class="entry-header"><h2 class="plain">Messages within one team</h2><span class="kind">functions</span></div>
+			<p>A service also posts messages to itself, from its own window or from a
+			<code class="inline">BMessageRunner</code>. They reach the same handler as messages from other programs,
+			and neither <code class="inline">IsSourceRemote()</code> nor the reply address tells them apart.</p>
+			<p>Mark such a message before you post it, and check the mark when it arrives. The mark is a random
+			token that only your team knows.</p>
+			<div class="member"><div class="sig">status_t r5_admin_mark_local(BMessage* message);</div>
+				<p>Adds the team's token to <code class="inline">message</code>. If no token could be made from
+				<code class="inline">/dev/urandom</code>, it returns an error, and <code class="inline">r5_admin_is_local()</code>
+				is then false for every message.</p></div>
+			<div class="member"><div class="sig">bool r5_admin_is_local(const BMessage* message);</div>
+				<p>True only when <code class="inline">message</code> carries this team's token. A message from another
+				team never does.</p></div>
+<pre class="code">BMessage* message = <span class="k">new</span> BMessage(kMsgShutDown);
+r5_admin_mark_local(message);
+fShutDownButton-&gt;SetMessage(message);
+
+<span class="c">// in MessageReceived()</span>
+<span class="k">case</span> kMsgShutDown:
+	<span class="k">if</span> (!r5_admin_is_local(message))
+		<span class="k">break</span>;	<span class="c">// another program sent it</span>
+	_ShutDown();
+	<span class="k">break</span>;</pre>
+			<p>Login, <code class="inline">bluetooth_server</code> and <code class="inline">keystore_server</code> mark
+			their own messages this way. Added 25 Nov 2026.</p>
+		</section>
+
+		<section class="entry" id="home-files">
+			<div class="entry-header"><h2 class="plain">Files in a person's home</h2><span class="kind">functions</span></div>
+			<p>A uid 0 program that writes in someone's home must not follow a link. The person owns that folder
+			and can put a link there that points to <code class="inline">/etc/shadow</code> or any other system
+			file. Use these two calls to open a file there and hand it over to its owner.</p>
+			<div class="member"><div class="sig">int r5_admin_open_nofollow(const char* base, const char* relative, int flags,
+	mode_t createMode = 0, mode_t fileMode = 0600);</div>
+				<p>Opens <code class="inline">relative</code> under the folder <code class="inline">base</code>, one part
+				at a time. It never follows a link, not even as the last part of <code class="inline">base</code>; a
+				link fails with <code class="inline">B_LINK_LIMIT</code> (<code class="inline">ELOOP</code>). When
+				<code class="inline">createMode</code> is not 0, missing folders are made with that mode. The
+				<code class="inline">flags</code> apply to the last open, and <code class="inline">O_NOFOLLOW</code>,
+				<code class="inline">O_NONBLOCK</code> and <code class="inline">O_CLOEXEC</code> are always added. Returns
+				the descriptor, or -1 with <code class="inline">errno</code> set.</p></div>
+			<div class="member"><div class="sig">status_t r5_admin_set_owner(int fd, uid_t uid, gid_t gid, mode_t mode);</div>
+				<p>Sets the owner and the mode of whatever <code class="inline">fd</code> has open, so this change
+				cannot follow a link either. A regular file with more than one hard link is refused with
+				<code class="inline">B_NOT_ALLOWED</code>. Pass <code class="inline">(uid_t)-1</code> to keep the owner
+				and <code class="inline">(mode_t)-1</code> to keep the mode.</p></div>
+<pre class="code"><span class="k">int</span> fd = r5_admin_open_nofollow(home, <span class="s">"config/settings/my_settings"</span>,
+	O_WRONLY | O_CREAT | O_TRUNC, 0700, 0600);
+<span class="k">if</span> (fd &gt;= 0) {
+	write(fd, data, size);
+	r5_admin_set_owner(fd, uid, gid, 0600);
+	close(fd);
+}</pre>
+			<p>Login and <code class="inline">r5-desktop</code> use them. Added 25 Nov 2026.</p>
+		</section>
 		<section class="entry" id="BAdminRequest">
 			<div class="entry-header"><h2>BAdminRequest</h2><span class="kind">class</span></div>
-			<p>A program that wants to change the computer asks first, the way <code class="inline">BAlert</code>
-			asks a question. Sign in shows it on its own screen, over a dimmed picture of the desktop (soft with the
-			GPU, only darker without), so no other program can draw over it or click it. An administrator answers
-			<strong>Yes</strong> or <strong>No</strong>. A standard account picks an administrator and types that
-			password. A program from an installed system package shows its publisher; any other program shows
-			"Publisher: Unknown", an orange band, and <strong>No</strong> as the default. No answer in two minutes is No.
-			A Yes lasts until the program quits, or until the screen is locked, the person switches or logs out.
-			Added 2 Dec 2026, namespace <code class="inline">BAdminKit</code>.</p>
+			<p>A program that wants to change the computer asks first, much as <code class="inline">BAlert</code>
+			asks a question. Sign in shows the request on its own screen, over a dimmed picture of the desktop that
+			is blurred when there is a GPU and only darkened without one. No other program can draw over it or
+			click it. An administrator answers <strong>Yes</strong> or <strong>No</strong>; a standard account picks
+			an administrator and types that password. A program from an installed system package shows its
+			publisher. Any other program gets "Publisher: Unknown" on an orange band, with <strong>No</strong> as
+			the default. If nobody answers within two minutes, the answer is No. A Yes lasts until the program quits,
+			or until the screen is locked or the person switches user or logs out. Added 2 Dec 2026, in the namespace
+			<code class="inline">BAdminKit</code>.</p>
 			<div class="member"><div class="sig">BAdminRequest(const char* reason = NULL);</div>
-				<p>One short sentence in your program's words, shown under "Wants to:" in the details.</p></div>
+				<p>The reason is one short sentence in your program's own words. The prompt shows it under "Wants to:"
+				in the details.</p></div>
 			<div class="member"><div class="sig">status_t Go(bigtime_t timeout = B_INFINITE_TIMEOUT);</div>
-				<p>Waits for the answer. Call it from a thread of its own, never from a window's thread.
-				<code class="inline">B_OK</code> for Yes (at once for uid 0, or when your program already has a Yes),
-				<code class="inline">B_CANCELED</code> for No, <code class="inline">B_NOT_ALLOWED</code> when your
-				program may not ask (it is not on the desktop that is shown, the guest, a locked screen),
-				<code class="inline">B_TIMED_OUT</code>.</p></div>
+				<p>Waits for the answer, so call it from a thread of its own and never from a window's thread. It
+				returns <code class="inline">B_OK</code> for Yes, at once if you are uid 0 or your program already has
+				a Yes. No gives <code class="inline">B_CANCELED</code>, and a timeout gives
+				<code class="inline">B_TIMED_OUT</code>. <code class="inline">B_NOT_ALLOWED</code> means your program
+				may not ask at all: it is not on the shown desktop, it runs as the guest, or the screen is locked.</p></div>
 			<div class="member"><div class="sig">status_t Go(BInvoker* invoker);</div>
-				<p>Asks in a thread of its own and returns at once. With the answer, the invoker's message is sent with
-				int32 <code class="inline">"status"</code> added, and the invoker is deleted.</p></div>
+				<p>Asks in a thread of its own and returns at once. When the answer comes, the invoker's message is
+				sent with an int32 <code class="inline">"status"</code> added, and the invoker is deleted.</p></div>
 <pre><code>#include &lt;R5Admin.h&gt;
 
 BAdminKit::BAdminRequest* request
@@ -168,26 +232,27 @@ case kMsgAnswered:
 	if (message-&gt;GetInt32("status", B_ERROR) == B_OK)
 		_InstallDriver();	// the service now takes the request
 	break;</code></pre>
-			<div class="note"><strong>The service decides.</strong> A Yes is a grant for your program's team; the
-			service checks it with <code class="inline">r5_admin_sender_elevated()</code>. Send the change itself
-			with <code class="inline">r5_admin_send()</code>. In Terminal and over SSH there is no window:
-			use <code class="inline">sudo</code>.</div>
+			<div class="note">The Yes only grants something to your program's team. The service still decides,
+			with <code class="inline">r5_admin_sender_elevated()</code>, so send the change itself with
+			<code class="inline">r5_admin_send()</code>. In Terminal and over SSH there is no window to ask in;
+			use <code class="inline">sudo</code> there.</div>
 		</section>
 
 		<section class="entry" id="services">
 			<div class="entry-header"><h2 class="plain">Where it is used</h2></div>
-			<p><strong>Login</strong> carries out account changes, the unlock and its grant, the clock and time zone,
-			and driver settings only on its admin port. Its normal messenger answers only the query (is this
-			program unlocked?). The administrator lock in <code class="inline">libr5ui.so</code> and Settings send
-			through <code class="inline">r5_admin_send()</code>, so a grant belongs to the program that unlocked,
-			for example Settings and every page in it.</p>
-			<p><strong>bluetooth_server</strong> takes the Bluetooth switch and the requests of bluetooth_audio
-			only on its admin port. The switch needs an administrator or a grant; the audio requests need uid 0.</p>
-			<p><strong>The power service</strong> (<code class="inline">power_daemon</code>) writes the machine's
-			power settings, the ones on the Power page, only after an admin request. Its handler checks the sender
-			with <code class="inline">r5_admin_sender_allowed()</code> and writes the file itself; the page
-			never writes it. Reading the settings and watching need no rights and go to its normal messenger.
-			A program sends through <a href="power-kit.html">BPowerRoster::SetSettings()</a>.</p>
+			<p>Login makes account changes, the unlock and its grant, the clock and time zone, and driver
+			settings only through its admin port. Its normal messenger answers just one question: is this program
+			unlocked? The administrator lock in <code class="inline">libr5ui.so</code> and Settings send through
+			<code class="inline">r5_admin_send()</code>, so a grant belongs to the program that unlocked, such as
+			Settings with every page in it.</p>
+			<p><code class="inline">bluetooth_server</code> takes the Bluetooth switch and the requests of
+			bluetooth_audio only on its admin port. The switch needs uid 0 or a Yes; the audio requests need
+			uid 0.</p>
+			<p>The power service, <code class="inline">power_daemon</code>, writes the machine's power settings
+			(the ones on the Power page) only after an admin request. Its handler checks the sender with
+			<code class="inline">r5_admin_sender_elevated()</code> and writes the file itself, so the page never
+			does. Reading the settings and watching them need no rights and go to its normal messenger. A program
+			sends a change through <a href="power-kit.html">BPowerRoster::SetSettings()</a>.</p>
 <pre><code>static void
 admin_request(BMessage* request, const r5_admin_sender&amp; sender,
 	BMessage* reply, void* cookie)
@@ -196,53 +261,50 @@ admin_request(BMessage* request, const r5_admin_sender&amp; sender,
 	status_t status;
 	if (request-&gt;what != kMsgPowerSetSettings)
 		status = B_BAD_VALUE;
-	else if (!r5_admin_sender_allowed(sender))
+	else if (!r5_admin_sender_elevated(sender))
 		status = B_PERMISSION_DENIED;
 	else
 		status = self-&gt;Policy().SetSettings(*request);
 	reply-&gt;AddInt32("status", status);
 }</code></pre>
-			<p><strong>The package service</strong> (<code class="inline">package_daemon</code>) accepts system
-			package transactions (<code class="inline">CreateTransaction</code> and
-			<code class="inline">CommitTransaction</code>) only on its admin port. It checks
-			<code class="inline">r5_admin_sender_allowed()</code>, creates the transaction directory owned by the
-			calling administrator, and refuses non-administrators with a clear message.
-			<code class="inline">HaikuDepot</code>, <code class="inline">SoftwareUpdater</code>, and
-			<code class="inline">pkgman</code> all go through <code class="inline">libpackage</code>'s
-			<code class="inline">BDaemonClient</code>.</p>
-			<p><strong>sudo_server</strong> runs commands as uid 0 for <code class="inline">sudo</code> in Terminal
-			and finishes Installer ownership handoffs when Installer is launched from a live desktop.</p>
+			<p>The package service, <code class="inline">package_daemon</code>, accepts system package
+			transactions (<code class="inline">CreateTransaction</code> and <code class="inline">CommitTransaction</code>)
+			only on its admin port. It checks the sender with <code class="inline">r5_admin_sender_elevated()</code>
+			and makes the transaction directory owned by the calling administrator. Anyone else gets a message that
+			says only an administrator can do this. HaikuDepot, SoftwareUpdater and <code class="inline">pkgman</code>
+			all reach it through <code class="inline">BDaemonClient</code> in <code class="inline">libpackage</code>.</p>
+			<p><code class="inline">sudo_server</code> runs commands as uid 0 for <code class="inline">sudo</code> in
+			Terminal. When the Installer runs from a live desktop, it also sets the owners of the installed files
+			for it.</p>
 		</section>
 
 		<section class="entry" id="sudo">
 			<div class="entry-header"><h2 class="plain">Administrator at uid 1001 and sudo</h2><span class="kind">Terminal</span></div>
-			<p>A new R5 image ships the administrator (<code class="inline">user</code>) at <strong>uid 1001</strong>
-			(home <code class="inline">/boot/home</code>, groups <code class="inline">users</code> and
-			<code class="inline">admin</code>) and keeps <code class="inline">root</code> at <strong>uid 0</strong>
-			with a locked password (<code class="inline">!</code> in <code class="inline">/etc/shadow</code>, home
-			<code class="inline">/boot/system/var/root</code>). System services (<code class="inline">launch_daemon</code>,
-			<code class="inline">registrar</code>, <code class="inline">Login</code>,
-			<code class="inline">package_daemon</code>, <code class="inline">sudo_server</code>) stay uid 0.
-			<code class="inline">sshd</code> stays uid 1000.</p>
-			<p>For administrative commands in Terminal, Safe mode, or over SSH, R5 ships its own
-			<code class="inline">/boot/system/bin/sudo</code>. It is an unprivileged binary (never setuid, because
-			Haiku's <code class="inline">runtime_loader</code> reads <code class="inline">LIBRARY_PATH</code>).
-			It sends the request through <code class="inline">r5_admin_send()</code> to
-			<code class="inline">sudo_server</code> (a headless uid 0 system service started without
-			<code class="inline">no_safemode</code>). <code class="inline">sudo_server</code> verifies that the
-			kernel-named sender is a member of group <code class="inline">admin</code> (not the guest, and not a
-			standard user with a Settings lock grant), checks that person's own password, and passes standard I/O
-			descriptors over a Unix socket (<code class="inline">SCM_RIGHTS</code>) to run the command as uid 0.
-			Passwords never appear in logs, process arguments, or the environment.</p>
+			<p>A new R5 image ships the administrator, <code class="inline">user</code>, at <strong>uid 1001</strong>,
+			with the home <code class="inline">/boot/home</code> and the groups <code class="inline">users</code> and
+			<code class="inline">admin</code>. <code class="inline">root</code> stays at <strong>uid 0</strong> with a
+			locked password (<code class="inline">!</code> in <code class="inline">/etc/shadow</code>) and the home
+			<code class="inline">/boot/system/var/root</code>. The system services, such as
+			<code class="inline">launch_daemon</code>, the registrar, Login, <code class="inline">package_daemon</code>
+			and <code class="inline">sudo_server</code>, still run as uid 0, and <code class="inline">sshd</code> is
+			uid 1000.</p>
+			<p>For root commands in Terminal, in Safe mode or over SSH, R5 has its own
+			<code class="inline">/boot/system/bin/sudo</code>. It is never setuid, because Haiku's
+			<code class="inline">runtime_loader</code> reads <code class="inline">LIBRARY_PATH</code>. Instead it
+			sends the request with <code class="inline">r5_admin_send()</code> to <code class="inline">sudo_server</code>,
+			a uid 0 service without a window that also runs in Safe mode. <code class="inline">sudo_server</code> checks
+			that the sender the kernel named is in the group <code class="inline">admin</code> and is not the guest;
+			a standard account with a Yes from the Settings lock does not qualify. It then checks that person's own
+			password, takes the standard input, output and error descriptors over a Unix socket
+			(<code class="inline">SCM_RIGHTS</code>), and runs the command as uid 0. The password never shows up in
+			a log, in the process arguments or in the environment.</p>
 <pre><code>sudo id                  # authenticate and run one command as uid 0
 sudo -i                  # start an interactive root login shell (HOME=/boot/system/var/root)
 sudo -s                  # start a root shell in the current directory
 sudo -v                  # verify credentials without running a command</code></pre>
-			<div class="note"><strong>Standard accounts and Guest.</strong> A standard account or the guest receives
-			<code class="inline">Only an administrator can do this.</code> from <code class="inline">sudo</code>,
-			and <code class="inline">Only an administrator can install or update system packages.</code> from
-			<code class="inline">pkgman</code>, <code class="inline">HaikuDepot</code>, and
-			<code class="inline">SoftwareUpdater</code>.</div>
+			<div class="note">A standard account or the guest gets <code class="inline">Only an administrator can do this.</code>
+			from <code class="inline">sudo</code>. <code class="inline">pkgman</code>, HaikuDepot and SoftwareUpdater
+			answer them with <code class="inline">Only an administrator can install or update system packages.</code></div>
 		</section>
 	</main>
 </div>

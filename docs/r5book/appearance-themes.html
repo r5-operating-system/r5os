@@ -28,11 +28,11 @@
 		<section class="page-hero">
 			<span class="kit-label">libr5ui.so &middot; namespace BAppearanceKit &middot; &lt;Themes.h&gt;</span>
 			<h1>Theming</h1>
-			<p>A theme is a saved combination of parts that already exist: the window frame, the controls, the
-			scroll bars, the Deskbar, light or dark with an accent colour, and the window effects. There is no
-			drawing engine. A program that draws with <code class="inline">be_control_look</code> and
+			<p>A program that draws with <code class="inline">be_control_look</code> and
 			<code class="inline">ui_color()</code> follows every theme, light and dark, without a line of theme
-			code.</p>
+			code. That is because a theme is not a drawing engine. It is a saved combination of parts that
+			already exist, such as the window frame, the controls and the Deskbar, together with light or dark,
+			an accent colour and the window effects.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
@@ -50,29 +50,28 @@
 
 		<section class="entry" id="rules">
 			<div class="entry-header"><h2 class="plain">For developers</h2><span class="kind">guide</span></div>
-			<p>R5 themes work the BeOS and Haiku way: the system draws the controls, and the colours are named,
-			not fixed. Do these four things and a program looks right in R5 Modern, R5 and Classic (Haiku), light
-			and dark, with the GPU and in Safe mode:</p>
+			<p>R5 themes work the way BeOS and Haiku always have. The system draws the controls, and a program
+			names its colours instead of fixing them. If a program keeps to the points below, it looks right in
+			every theme, in light and dark, and both with the GPU and in Safe mode.</p>
 			<ul>
-				<li><strong>Use the system controls.</strong> <code class="inline">BButton</code>,
+				<li>Use the system controls wherever you can: <code class="inline">BButton</code>,
 				<code class="inline">BTextControl</code>, <code class="inline">BCheckBox</code>,
-				<code class="inline">BMenuField</code>, <code class="inline">BListView</code> in a
-				<code class="inline">BScrollView</code>, <code class="inline">BSlider</code>,
-				<code class="inline">BTabView</code>. A theme changes how they are painted, never their size.</li>
-				<li><strong>Draw your own parts with <code class="inline">be_control_look</code>.</strong> A view
-				that paints a button face, a frame or a check mark itself calls the same
-				<code class="inline">BControlLook</code> method the system control calls
-				(<code class="inline">DrawButtonFrame()</code>, <code class="inline">DrawTextControlBorder()</code>,
-				<code class="inline">DrawCheckBox()</code>&hellip;), and asks it for the insets.</li>
-				<li><strong>Name colours with <code class="inline">ui_color()</code>.</strong>
-				<code class="inline">SetViewUIColor(B_PANEL_BACKGROUND_COLOR)</code>,
-				<code class="inline">SetHighUIColor(B_PANEL_TEXT_COLOR)</code>; a list or a document uses
-				<code class="inline">B_LIST_*</code> or <code class="inline">B_DOCUMENT_*</code>. Never a fixed
-				grey or white: in dark mode it stays light.</li>
-				<li><strong>Decide light or dark from the panel.</strong> When a colour of your own must differ
-				(a picture, a shade), test <code class="inline">ui_color(B_PANEL_BACKGROUND_COLOR).IsDark()</code>,
-				and draw again on <code class="inline">B_COLORS_UPDATED</code> (a view gets it, and is invalidated,
-				on its own).</li>
+				<code class="inline">BMenuField</code>, <code class="inline">BSlider</code>,
+				<code class="inline">BTabView</code>, and a <code class="inline">BListView</code> in a
+				<code class="inline">BScrollView</code>. A theme changes how they are painted but never their size.</li>
+				<li>When a view paints a button face, a frame or a check mark itself, it should call the same
+				<code class="inline">be_control_look</code> method the system control calls, such as
+				<code class="inline">DrawButtonFrame()</code>, <code class="inline">DrawTextControlBorder()</code> or
+				<code class="inline">DrawCheckBox()</code>, and ask it for the insets too.</li>
+				<li>Take every colour from <code class="inline">ui_color()</code>, for example with
+				<code class="inline">SetViewUIColor(B_PANEL_BACKGROUND_COLOR)</code> and
+				<code class="inline">SetHighUIColor(B_PANEL_TEXT_COLOR)</code>. A list or a document uses the
+				<code class="inline">B_LIST_*</code> or <code class="inline">B_DOCUMENT_*</code> colours. A fixed grey
+				or white stays light in dark mode.</li>
+				<li>Sometimes a colour of your own has to change with the mode, say in a picture or a shade. Test
+				<code class="inline">ui_color(B_PANEL_BACKGROUND_COLOR).IsDark()</code> and draw again when
+				<code class="inline">B_COLORS_UPDATED</code> arrives. A view gets that message, and is invalidated,
+				without any work on your part.</li>
 			</ul>
 <pre class="code"><span class="k">void</span>
 SwatchView::Draw(BRect updateRect)
@@ -88,8 +87,8 @@ SwatchView::Draw(BRect updateRect)
 	be_control_look-&gt;DrawButtonBackground(<span class="k">this</span>, frame, updateRect,
 		ui_color(B_CONTROL_BACKGROUND_COLOR));
 }</pre>
-			<p>A program does not link <code class="inline">libr5ui.so</code> for this. Only a program that
-			chooses a theme (Settings, a test tool) calls <a href="#api">Themes.h</a>.</p>
+			<p>None of this needs <code class="inline">libr5ui.so</code>. Only a program that chooses a theme, like
+			Settings, calls <a href="#api">Themes.h</a>.</p>
 		</section>
 
 		<section class="entry" id="parts">
@@ -102,9 +101,9 @@ SwatchView::Draw(BRect updateRect)
 				<tr><th>Mode and accent</th><td>Light or dark, and the accent: a <code class="inline">ui_color</code> set.</td></tr>
 				<tr><th>Effects</th><td>Shadow, frosted glass, animations and their strength (<a href="appearance-effects.html#window-effects">Window effects</a>).</td></tr>
 			</table>
-			<p>Built-in themes: <strong>R5 Modern</strong> and <strong>R5</strong>, light and dark, and
-			<strong>Classic (Haiku)</strong>, light only, exactly as Haiku. The default is R5, light. The user
-			chooses on the Theme page of Settings (Personalization), and can save a combination as a theme of
+			<p>R5 comes with three themes. R5 Modern and R5 each have a light and a dark mode, and Classic
+			(Haiku) is light only and looks exactly like Haiku. The default is R5, light. The user picks a theme
+			on the Theme page under Personalization in Settings, and can save any combination as a theme of
 			their own.</p>
 		</section>
 
@@ -115,38 +114,42 @@ SwatchView::Draw(BRect updateRect)
 				<tr><th>Class</th><td>BPrivate::R5ModernControlLook, on top of HaikuControlLook (like Haiku's FlatControlLook)</td></tr>
 				<tr><th>License</th><td>MIT</td></tr>
 			</table>
-			<p>Flat faces with round corners that follow the font size: buttons and fields round 7 at 12 points,
-			check boxes round 4 filled with the accent and a white tick, radio buttons a white dot on the accent,
-			boxes and tabs round 8, a selected menu item a round accent face, the scroll bar a round track with a
-			round thumb, the slider a thin round bar with a white disc. The default button is the accent with a
-			white label; a focused field has the accent line and a soft ring. Every frame and background inset is
-			Haiku's, so a window lays out the same with either look. Every colour is a
-			<code class="inline">ui_color</code>.</p>
+			<p>R5 Modern draws flat faces whose corner radius follows the font size. At 12 points, buttons and
+			fields have a radius of 7, and boxes and tabs 8. A check box has a radius of 4 and is filled with the
+			accent behind a white tick, while a radio button shows a white dot on the accent. A selected menu item
+			gets a round accent face. The scroll bar is a round track with a round thumb, and the slider is a
+			thin round bar with a white disc.</p>
+			<p>The default button is drawn in the accent with a white label, and a focused field gets an accent
+			line and a soft ring. Because every frame and background inset is the same as Haiku's, a window lays
+			out identically with either look. All colours come from <code class="inline">ui_color</code>.</p>
 			<div class="shots">
-				<img src="../design/screens/theme/controls-modern-light-live.png" alt="The R5 Modern controls, light, in QEMU" />
-				<img src="../design/screens/theme/controls-modern-dark-live.png" alt="The R5 Modern controls, dark, in QEMU" />
+				<img src="../design/screens/theme/qemu-gpu-controls-modern-light-live.png" alt="The R5 Modern controls, light" />
+				<img src="../design/screens/theme/qemu-gpu-controls-modern-dark-live.png" alt="The R5 Modern controls, dark" />
 			</div>
 		</section>
 
 		<section class="entry" id="dark">
 			<div class="entry-header"><h2 class="plain">Dark mode</h2><span class="kind">guide</span></div>
-			<p>Dark mode is a <code class="inline">ui_color</code> set: the panel <code class="inline">#1f232b</code>,
-			text <code class="inline">#e6e9ef</code>, fields <code class="inline">#15181e</code>, controls
-			<code class="inline">#2a2f39</code>, the window tab the deeper yellow <code class="inline">#e8b923</code>.
-			Every part decides with the panel colour: the controls draw with the colours they are given, the
-			decorators read the tab and border colours (Default (R5 Modern) also softens its edge line), and
-			Deskbar's Default (R5) style takes dark glass with the GPU and an opaque <code class="inline">#1c2029</code>
-			without it. In Safe mode the colours are the same, the surfaces opaque, the corners stepped.</p>
+			<p>Dark mode is simply another <code class="inline">ui_color</code> set. The panel is
+			<code class="inline">#1f232b</code> with text in <code class="inline">#e6e9ef</code>, fields are
+			<code class="inline">#15181e</code> and controls <code class="inline">#2a2f39</code>. The window tab
+			turns a deeper yellow, <code class="inline">#e8b923</code>.</p>
+			<p>Each part looks at the panel colour to decide how to draw. The controls use the colours they are
+			given. The decorators read the tab and border colours, and Default (R5 Modern) also softens its edge
+			line. Deskbar's Default (R5) style turns to dark glass with the GPU, and to an opaque
+			<code class="inline">#1c2029</code> without it. Safe mode keeps the same colours, but surfaces are
+			opaque and corners stepped.</p>
 		</section>
 
 		<section class="entry" id="live">
 			<div class="entry-header"><h2 class="plain">Live switching</h2><span class="kind">behaviour</span></div>
-			<p>A new theme reaches running programs at once. Colours always did (<code class="inline">B_COLORS_UPDATED</code>).
-			For the controls, <code class="inline">set_theme()</code> sends <code class="inline">B_COLORS_UPDATED</code>
-			with an int64 <code class="inline">"r5:control_look"</code> to every program; each program's windows
-			load the control look app_server names now and draw again. Nothing is added to the
-			<code class="inline">libbe</code> API or ABI. The previous look stays in memory until the program
-			quits, because another window may still be drawing with it.</p>
+			<p>Running programs take a new theme at once. Colours have always worked this way through
+			<code class="inline">B_COLORS_UPDATED</code>. R5 uses the same message for the controls:
+			<code class="inline">set_theme()</code> sends every program a <code class="inline">B_COLORS_UPDATED</code>
+			that carries an int64 <code class="inline">"r5:control_look"</code>, and each window then loads the
+			control look app_server now names and draws again. The <code class="inline">libbe</code> API and ABI
+			stay as they were. The old look stays in memory until the program quits, since another window may
+			still be drawing with it.</p>
 		</section>
 
 		<section class="entry" id="api">
@@ -156,29 +159,32 @@ SwatchView::Draw(BRect updateRect)
 				<tr><th>Library</th><td>libr5ui.so</td></tr>
 				<tr><th>First user</th><td>Settings, the Theme page; r5-effects-test</td></tr>
 			</table>
-			<p>A <code class="inline">theme_info</code> struct and free functions, the way Haiku has
-			<code class="inline">menu_info</code> with <code class="inline">get_menu_info()</code>.</p>
+			<p>Themes are read and set through a <code class="inline">theme_info</code> struct and free functions,
+			the same shape as Haiku's <code class="inline">menu_info</code> and <code class="inline">get_menu_info()</code>.</p>
 			<div class="member"><div class="sig">status_t get_theme(theme_info* info);</div>
-				<p>The theme in use, with what the system shows for the parts it does not hold.</p></div>
+				<p>Fills in the theme in use. For a part the theme does not hold, you get what the system shows.</p></div>
 			<div class="member"><div class="sig">status_t set_theme(const theme_info* info, uint32 parts = B_THEME_ALL_PARTS);</div>
 				<p>Applies the parts (<code class="inline">B_THEME_WINDOWS</code>, <code class="inline">B_THEME_CONTROLS</code>,
 				<code class="inline">B_THEME_SCROLL_BARS</code>, <code class="inline">B_THEME_DESKBAR</code>,
-				<code class="inline">B_THEME_COLORS</code>, <code class="inline">B_THEME_EFFECTS</code>) at once.</p></div>
+				<code class="inline">B_THEME_COLORS</code>, <code class="inline">B_THEME_EFFECTS</code>) you name, all at once.</p></div>
 			<div class="member"><div class="sig">int32 count_themes(); status_t get_theme_at(int32 index, theme_info* info);<br />status_t find_theme(const char* name, theme_info* info); bool is_built_in_theme(const char* name);</div>
-				<p>The built-in themes first, then the saved ones by name.</p></div>
+				<p>List and look up themes. The built-in themes come first, then the saved ones sorted by name.</p></div>
 			<div class="member"><div class="sig">status_t save_theme(const theme_info* info, uint32 parts); status_t remove_theme(const char* name);</div>
-				<p>A theme of the user's own; a built-in name gives <code class="inline">B_NOT_ALLOWED</code>.</p></div>
+				<p>Save or remove one of the user's own themes. Using the name of a built-in theme returns
+				<code class="inline">B_NOT_ALLOWED</code>.</p></div>
 			<div class="member"><div class="sig">bool theme_matches(const theme_info* theme, const theme_info* base);<br />status_t get_theme_colors(const theme_info* info, BMessage* colors);</div>
-				<p>Whether a theme still shows its base ("(changed)" on the page), and the colour set of a theme.</p></div>
+				<p><code class="inline">theme_matches()</code> tells whether a theme still looks like its base; the
+				Theme page adds "(changed)" when it does not. <code class="inline">get_theme_colors()</code> returns
+				the colour set of a theme.</p></div>
 			<div class="member"><div class="sig">float theme_corner_radius(enum theme_corner_kind kind);</div>
-				<p>Added 29 Nov 2026. The corner radius of the theme in use, in pixels at the current font size,
-				for a program that draws its own surfaces and wants them to follow the theme. It is 0 while the
-				parts are square (R5, Classic (Haiku)). With the R5 Modern controls, at 12 points:
-				<code class="inline">B_THEME_CORNER_PANEL</code> 10 (a window without a title, as R5's menus),
-				<code class="inline">B_THEME_CORNER_CARD</code> 8 (as <code class="inline">BCard</code> and boxes),
-				<code class="inline">B_THEME_CORNER_CONTROL</code> 7 (as buttons and fields). Ask again on
-				<code class="inline">B_COLORS_UPDATED</code>, which every window gets after a theme change.
-				The notifications use it for the card and the progress bar.</p></div>
+				<p>Added 29 Nov 2026. Returns the corner radius of the theme in use, in pixels at the current font
+				size. A program that draws its own surfaces uses it to match the theme; the notifications round
+				their card and progress bar with it. The radius is 0 when the parts are square, as in R5 and Classic
+				(Haiku). With the R5 Modern controls at 12 points, <code class="inline">B_THEME_CORNER_PANEL</code>
+				is 10, for a window without a title such as R5's menus. <code class="inline">B_THEME_CORNER_CARD</code>
+				is 8, like <code class="inline">BCard</code> and boxes, and <code class="inline">B_THEME_CORNER_CONTROL</code>
+				is 7, like buttons and fields. Ask again when <code class="inline">B_COLORS_UPDATED</code> arrives,
+				because every window gets it after a theme change.</p></div>
 <pre class="code"><span class="k">#include</span> &lt;Themes.h&gt;
 
 <span class="k">using namespace</span> BAppearanceKit;
@@ -192,8 +198,8 @@ theme_info theme;
 
 		<section class="entry" id="files">
 			<div class="entry-header"><h2 class="plain">Theme files</h2><span class="kind">format</span></div>
-			<p>A saved theme is driver settings text in <code class="inline">~/config/settings/r5/themes/</code>,
-			short enough to mail. A key that is not there is a part the theme does not hold.</p>
+			<p>A saved theme is a short driver settings file in <code class="inline">~/config/settings/r5/themes/</code>,
+			small enough to mail to someone. When a key is missing, the theme does not hold that part.</p>
 <pre class="code">name <span class="s">"Evening"</span>
 windows <span class="s">"R5ModernDecorator"</span>
 controls <span class="s">"R5ModernControlLook"</span>
