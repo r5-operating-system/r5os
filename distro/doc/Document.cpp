@@ -31,6 +31,50 @@
 namespace BDocumentKit {
 
 
+// A round 1 position is a place in the body.
+static inline document_location
+location_of(const document_position& position)
+{
+	document_location location = {};
+	location.section = position.section;
+	location.block = position.block;
+	location.offset = position.offset;
+	location.flow = B_BODY_FLOW;
+	return location;
+}
+
+
+static inline document_extent
+extent_of(const document_range& range)
+{
+	document_extent extent;
+	extent.start = location_of(range.start);
+	extent.end = location_of(range.end);
+	return extent;
+}
+
+
+static inline document_position
+position_of(const document_location& location)
+{
+	document_position position;
+	position.section = location.section;
+	position.block = location.block;
+	position.offset = location.offset;
+	return position;
+}
+
+
+static inline document_range
+range_of(const document_extent& extent)
+{
+	document_range range;
+	range.start = position_of(extent.start);
+	range.end = position_of(extent.end);
+	return range;
+}
+
+
 struct ListEntry {
 	int32					id;
 	list_format				levels[B_LIST_LEVELS];
@@ -247,15 +291,43 @@ BDocument::ParagraphAt(int32 section, int32 block) const
 document_position
 BDocument::Start() const
 {
-	document_position position = { 0, 0, 0 };
-	return position;
+	return position_of(StartLocation());
 }
 
 
 document_position
 BDocument::End() const
 {
-	document_position position = { 0, 0, 0 };
+	return position_of(EndLocation());
+}
+
+
+void
+BDocument::GetText(const document_range& range, BString* text) const
+{
+	GetText(extent_of(range), text);
+}
+
+
+status_t
+BDocument::CopyRange(const document_range& range, BDocument* fragment) const
+{
+	return CopyRange(extent_of(range), fragment);
+}
+
+
+document_location
+BDocument::StartLocation() const
+{
+	document_location position = { 0, 0, 0 };
+	return position;
+}
+
+
+document_location
+BDocument::EndLocation() const
+{
+	document_location position = { 0, 0, 0 };
 	if (CountSections() == 0)
 		return position;
 	position.section = CountSections() - 1;
@@ -269,18 +341,18 @@ BDocument::End() const
 
 
 status_t
-BDocument::CopyRange(const document_range& range, BDocument* fragment) const
+BDocument::CopyRange(const document_extent& range, BDocument* fragment) const
 {
 	if (fData == NULL || fragment == NULL || fragment->fData == NULL)
 		return B_BAD_VALUE;
 	if (CountSections() == 0)
 		return B_BAD_VALUE;
-	document_range r = range;
+	document_extent r = range;
 	if (compare_positions(r.end, r.start) < 0)
 		std::swap(r.start, r.end);
 
 	BSection* first = SectionAt(r.start.section);
-	if (first == NULL)
+	if (first == NULL || first->Flow(r.start.flow) == NULL)
 		return B_BAD_VALUE;
 	int32 flow = r.start.flow;
 	if (flow != B_BODY_FLOW)
@@ -302,6 +374,8 @@ BDocument::CopyRange(const document_range& range, BDocument* fragment) const
 		if (section == NULL)
 			break;
 		BFlow* from = section->Flow(flow);
+		if (from == NULL)
+			break;
 		int32 firstBlock = s == r.start.section ? r.start.block : 0;
 		int32 lastBlock = s == r.end.section ? r.end.block
 			: from->CountBlocks() - 1;
@@ -318,7 +392,7 @@ BDocument::CopyRange(const document_range& range, BDocument* fragment) const
 				int32 to = (s == r.end.section && b == lastBlock)
 					? std::min(r.end.offset, length) : length;
 				int32 from = (s == r.start.section && b == firstBlock)
-					? std::min(r.start.offset, length) : 0;
+					? std::max<int32>(0, std::min(r.start.offset, length)) : 0;
 				if (to < length)
 					paragraph->DeleteText(to, length - to);
 				if (from > 0)
@@ -338,8 +412,10 @@ BDocument::CopyRange(const document_range& range, BDocument* fragment) const
 
 
 void
-BDocument::GetText(const document_range& range, BString* text) const
+BDocument::GetText(const document_extent& range, BString* text) const
 {
+	if (text == NULL)
+		return;
 	text->Truncate(0);
 	int32 flow = range.start.flow;
 	int32 lastSection = flow == B_BODY_FLOW ? range.end.section
@@ -352,16 +428,19 @@ BDocument::GetText(const document_range& range, BString* text) const
 		int32 last = s == range.end.section ? range.end.block
 			: blocks->CountBlocks() - 1;
 		for (int32 b = first; b <= last; b++) {
-			document_position at = { s, b, 0, flow, 0, 0 };
+			document_location at = { s, b, 0, flow, 0, 0 };
 			BParagraph* paragraph = ParagraphAt(at);
 			if (b != first || s != range.start.section)
 				*text << '\n';
 			if (paragraph == NULL)
 				continue;
+			int32 length = paragraph->Length();
 			int32 from = (s == range.start.section && b == first)
-				? range.start.offset : 0;
+				? std::max<int32>(0, std::min(range.start.offset, length))
+				: 0;
 			int32 to = (s == range.end.section && b == last)
-				? range.end.offset : paragraph->Length();
+				? std::max<int32>(0, std::min(range.end.offset, length))
+				: length;
 			if (to > from)
 				text->Append(paragraph->Text() + from, to - from);
 		}
@@ -373,7 +452,7 @@ int32
 BDocument::CountWords() const
 {
 	BString all;
-	document_range range = { Start(), End() };
+	document_extent range = { StartLocation(), EndLocation() };
 	GetText(range, &all);
 	if (all.IsEmpty())
 		return 0;
@@ -621,7 +700,7 @@ BDocument::GetStyledText(BString* text, text_run_array** _runs) const
 			// A list item starts with its label and a space: a bullet or "1.".
 			BString label;
 			if (paragraph->Attributes().list != 0) {
-				document_position position = { s, b, 0, B_BODY_FLOW, 0, 0 };
+				document_location position = { s, b, 0, B_BODY_FLOW, 0, 0 };
 				if (GetListLabel(position, &label) == B_OK
 					&& label.Length() > 0)
 					label << ' ';
@@ -725,7 +804,7 @@ BDocument::SetToStyledText(const char* text, int32 length,
 
 
 BParagraph*
-BDocument::ParagraphAt(const document_position& position) const
+BDocument::ParagraphAt(const document_location& position) const
 {
 	if (position.cell != 0)
 		return NULL;
@@ -1195,7 +1274,7 @@ format_number(int32 value, int32 style, BString* out)
 
 
 status_t
-BDocument::GetListLabel(const document_position& position,
+BDocument::GetListLabel(const document_location& position,
 	BString* label) const
 {
 	label->Truncate(0);
@@ -1230,8 +1309,10 @@ BDocument::GetListLabel(const document_position& position,
 		for (int32 l = a.list_level + 1; l < B_LIST_LEVELS; l++)
 			counts[l] = 0;
 	}
-	format_number(format.start + counts[level] - 1, format.number_style,
-		label);
+	// In 64 bits, so a start near the top cannot wrap.
+	int64 number = (int64)format.start + counts[level] - 1;
+	number = std::max<int64>(0, std::min<int64>(number, 999999999));
+	format_number((int32)number, format.number_style, label);
 	*label << format.text;
 	return B_OK;
 }
@@ -1324,7 +1405,8 @@ BDocument::_SetShared(const BMessage* archive)
 			if (f.number_style < B_NUMBER_DECIMAL
 				|| f.number_style > B_NUMBER_UPPER_ROMAN)
 				f.number_style = B_NUMBER_DECIMAL;
-			f.start = level.GetInt32("start", f.start);
+			f.start = std::max<int32>(0, std::min<int32>(999999,
+				level.GetInt32("start", f.start)));
 			const char* text;
 			if (level.FindString("text", &text) == B_OK)
 				strlcpy(f.text, text, sizeof(f.text));

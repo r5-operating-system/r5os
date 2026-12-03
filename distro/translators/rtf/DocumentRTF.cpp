@@ -745,7 +745,7 @@ document_to_rtf(const BDocument& document, BPositionIO& target)
 			BString label;
 			list_format levels[B_LIST_LEVELS];
 			if (p.list != 0 && document.GetList(p.list, levels) == B_OK) {
-				document_position position = { s, b, 0, B_BODY_FLOW, 0, 0 };
+				document_location position = { s, b, 0, B_BODY_FLOW, 0, 0 };
 				document.GetListLabel(position, &label);
 				const list_format& level = levels[p.list_level];
 				leftIndent = p.left_indent + level.indent;

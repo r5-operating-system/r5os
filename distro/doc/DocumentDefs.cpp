@@ -137,6 +137,19 @@ compare_positions(const document_position& a, const document_position& b)
 {
 	if (a.section != b.section)
 		return a.section < b.section ? -1 : 1;
+	if (a.block != b.block)
+		return a.block < b.block ? -1 : 1;
+	if (a.offset != b.offset)
+		return a.offset < b.offset ? -1 : 1;
+	return 0;
+}
+
+
+int
+compare_positions(const document_location& a, const document_location& b)
+{
+	if (a.section != b.section)
+		return a.section < b.section ? -1 : 1;
 	if (a.flow != b.flow)
 		return a.flow < b.flow ? -1 : 1;
 	if (a.block != b.block)

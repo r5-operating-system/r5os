@@ -193,6 +193,8 @@ character.
 - A page break before a paragraph is kept in the document and in ODT, but the
   pages do not break there yet.
 - Find looks in the body text, not in the header and footer.
+- Replace all is one undo step per section.
+- RTF does not write page number fields.
 - RTF does not keep styles or the header and footer; a list item is written
   as its label and a tab, so it comes back as plain text.
 
@@ -203,7 +205,7 @@ character.
   find since round 2a).
 - ODT lists and tables come in as plain paragraphs (lists since round 2a).
 - A page break from another program (`fo:break-before="page"` in ODT) is not
-  kept; the Document Kit has no page break yet.
+  kept (since round 2a it is kept, but not laid out yet).
 - The menu bar, toolbar, side panel and status line are glass; the ruler is
   not, because it changes with every scroll and zoom.
 - The colour dots have no "own colour" dot yet (the mockup's rainbow).

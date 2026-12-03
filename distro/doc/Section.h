@@ -40,12 +40,12 @@ public:
 			// Gives the block to the caller.
 			BBlock*				RemoveBlock(int32 index);
 
-			// B_BODY_FLOW, B_HEADER_FLOW or B_FOOTER_FLOW. A header or
-			// footer that IsEmpty() is not shown.
-			BFlow*				Flow(int32 flow) const;
-
 			status_t			Archive(BMessage* archive) const;
 			status_t			SetTo(const BMessage* archive);
+
+			// Format version 2: B_BODY_FLOW, B_HEADER_FLOW or
+			// B_FOOTER_FLOW. A header or footer that IsEmpty() is not shown.
+			BFlow*				Flow(int32 flow) const;
 
 private:
 			struct Data;

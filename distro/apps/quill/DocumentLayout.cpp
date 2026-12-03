@@ -37,6 +37,7 @@ static const char* kFallbackFamily = "Noto Serif";
 
 struct DocumentLayout::Field {
 	int32			start;			// in the paragraph: one U+FFFC
+	int32			length;			// its bytes in the paragraph
 	int32			layoutStart;	// in the laid-out text: its value
 	int32			layoutLength;
 };
@@ -111,11 +112,11 @@ layout_face(uint16 face)
 }
 
 
-static document_position
+static document_location
 make_position(int32 section, int32 block, int32 offset,
 	int32 flow = BDocumentKit::B_BODY_FLOW)
 {
-	document_position position;
+	document_location position;
 	position.section = section;
 	position.block = block;
 	position.offset = offset;
@@ -306,7 +307,7 @@ DocumentLayout::_Input(const BDocument& document, int32 section,
 	list_format levels[B_LIST_LEVELS];
 	if (attributes.list != 0
 		&& document.GetList(attributes.list, levels) == B_OK) {
-		document_position where = make_position(section, block, 0, flow);
+		document_location where = make_position(section, block, 0, flow);
 		BString text;
 		document.GetListLabel(where, &text);
 		const list_format& level = levels[attributes.list_level];
@@ -341,6 +342,7 @@ DocumentLayout::_Input(const BDocument& document, int32 section,
 			field.start = documentOffset;
 			field.layoutStart = (int32)input.text.size();
 			field.layoutLength = (int32)strlen(number);
+			field.length = textRun->Length();
 			fields.push_back(field);
 			piece = number;
 		}
@@ -630,7 +632,7 @@ DocumentLayout::PageAt(float y) const
 
 
 int32
-DocumentLayout::_BoxIndex(const document_position& position) const
+DocumentLayout::_BoxIndex(const document_location& position) const
 {
 	if (position.section < 0
 		|| position.section >= (int32)fSectionFirstBox.size())
@@ -666,17 +668,18 @@ DocumentLayout::_BoxIndex(const document_position& position) const
 
 
 int32
-DocumentLayout::_Offset(int32 box, const document_position& position) const
+DocumentLayout::_Offset(int32 box, const document_location& position) const
 {
-	// A field is three bytes in the paragraph and its value on the page.
+	// A field is its run in the paragraph (one U+FFFC) and its value on
+	// the page.
 	int32 shift = 0;
 	const std::vector<Field>& fields = fBoxes[box].fields;
 	for (size_t i = 0; i < fields.size(); i++) {
 		if (position.offset <= fields[i].start)
 			break;
-		if (position.offset < fields[i].start + 3)
+		if (position.offset < fields[i].start + fields[i].length)
 			return fields[i].layoutStart + fields[i].layoutLength;
-		shift += fields[i].layoutLength - 3;
+		shift += fields[i].layoutLength - fields[i].length;
 	}
 	return position.offset + shift;
 }
@@ -694,9 +697,9 @@ DocumentLayout::_DocumentOffset(int32 box, int32 offset) const
 			// Inside the value: the nearer end of the field.
 			return offset - fields[i].layoutStart
 				<= fields[i].layoutLength / 2
-				? fields[i].start : fields[i].start + 3;
+				? fields[i].start : fields[i].start + fields[i].length;
 		}
-		shift += fields[i].layoutLength - 3;
+		shift += fields[i].layoutLength - fields[i].length;
 	}
 	return offset - shift;
 }
@@ -725,7 +728,7 @@ DocumentLayout::_LineIndex(int32 box, int32 line) const
 }
 
 
-document_position
+document_location
 DocumentLayout::_Position(int32 box, int32 offset) const
 {
 	return make_position(fBoxes[box].section, fBoxes[box].block,
@@ -734,7 +737,7 @@ DocumentLayout::_Position(int32 box, int32 offset) const
 
 
 int32
-DocumentLayout::PageOf(const document_position& position) const
+DocumentLayout::PageOf(const document_location& position) const
 {
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
@@ -745,7 +748,7 @@ DocumentLayout::PageOf(const document_position& position) const
 
 
 BRect
-DocumentLayout::CaretRect(const document_position& position) const
+DocumentLayout::CaretRect(const document_location& position) const
 {
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
@@ -762,7 +765,7 @@ DocumentLayout::CaretRect(const document_position& position) const
 }
 
 
-document_position
+document_location
 DocumentLayout::_AtLine(int32 lineIndex, float x) const
 {
 	const LineRef& ref = fLines[lineIndex];
@@ -771,7 +774,7 @@ DocumentLayout::_AtLine(int32 lineIndex, float x) const
 }
 
 
-document_position
+document_location
 DocumentLayout::PositionAt(BPoint point) const
 {
 	if (fLines.empty())
@@ -838,8 +841,8 @@ DocumentLayout::PositionAt(BPoint point) const
 }
 
 
-document_position
-DocumentLayout::PositionAbove(const document_position& position,
+document_location
+DocumentLayout::PositionAbove(const document_location& position,
 	float x) const
 {
 	int32 box = _BoxIndex(position);
@@ -853,8 +856,8 @@ DocumentLayout::PositionAbove(const document_position& position,
 }
 
 
-document_position
-DocumentLayout::PositionBelow(const document_position& position,
+document_location
+DocumentLayout::PositionBelow(const document_location& position,
 	float x) const
 {
 	int32 box = _BoxIndex(position);
@@ -870,8 +873,8 @@ DocumentLayout::PositionBelow(const document_position& position,
 }
 
 
-document_position
-DocumentLayout::LineStart(const document_position& position) const
+document_location
+DocumentLayout::LineStart(const document_location& position) const
 {
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
@@ -882,8 +885,8 @@ DocumentLayout::LineStart(const document_position& position) const
 }
 
 
-document_position
-DocumentLayout::LineEnd(const document_position& position) const
+document_location
+DocumentLayout::LineEnd(const document_location& position) const
 {
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
@@ -894,8 +897,8 @@ DocumentLayout::LineEnd(const document_position& position) const
 }
 
 
-document_position
-DocumentLayout::NextCharacter(const document_position& position) const
+document_location
+DocumentLayout::NextCharacter(const document_location& position) const
 {
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
@@ -903,11 +906,16 @@ DocumentLayout::NextCharacter(const document_position& position) const
 	const ParagraphLayout& layout = *fBoxes[box].layout;
 	int32 offset = _Offset(box, position);
 	if (offset < (int32)layout.Input().text.size()) {
-		document_position next = _Position(box,
+		document_location next = _Position(box,
 			layout.NextCharacter(offset));
 		// Over a field in one step.
-		if (next.offset <= position.offset)
-			next.offset = position.offset + 3;
+		if (next.offset <= position.offset) {
+			const std::vector<Field>& fields = fBoxes[box].fields;
+			for (size_t i = 0; i < fields.size(); i++) {
+				if (fields[i].start == position.offset)
+					next.offset = position.offset + fields[i].length;
+			}
+		}
 		return next;
 	}
 	for (int32 next = box + 1; next < (int32)fBoxes.size()
@@ -919,18 +927,23 @@ DocumentLayout::NextCharacter(const document_position& position) const
 }
 
 
-document_position
-DocumentLayout::PreviousCharacter(const document_position& position) const
+document_location
+DocumentLayout::PreviousCharacter(const document_location& position) const
 {
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
 		return position;
 	const ParagraphLayout& layout = *fBoxes[box].layout;
 	if (position.offset > 0) {
-		document_position previous = _Position(box,
+		document_location previous = _Position(box,
 			layout.PreviousCharacter(_Offset(box, position)));
-		if (previous.offset >= position.offset)
-			previous.offset = std::max<int32>(0, position.offset - 3);
+		if (previous.offset >= position.offset) {
+			const std::vector<Field>& fields = fBoxes[box].fields;
+			for (size_t i = 0; i < fields.size(); i++) {
+				if (fields[i].start + fields[i].length == position.offset)
+					previous.offset = fields[i].start;
+			}
+		}
 		return previous;
 	}
 	for (int32 previous = box - 1; previous >= 0 && _SameFlow(box, previous);
@@ -944,8 +957,8 @@ DocumentLayout::PreviousCharacter(const document_position& position) const
 }
 
 
-document_position
-DocumentLayout::NextWord(const document_position& position) const
+document_location
+DocumentLayout::NextWord(const document_location& position) const
 {
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
@@ -953,7 +966,7 @@ DocumentLayout::NextWord(const document_position& position) const
 	const ParagraphLayout& layout = *fBoxes[box].layout;
 	int32 offset = _Offset(box, position);
 	if (offset < (int32)layout.Input().text.size()) {
-		document_position next = _Position(box, layout.NextWord(offset));
+		document_location next = _Position(box, layout.NextWord(offset));
 		if (next.offset > position.offset)
 			return next;
 	}
@@ -961,15 +974,15 @@ DocumentLayout::NextWord(const document_position& position) const
 }
 
 
-document_position
-DocumentLayout::PreviousWord(const document_position& position) const
+document_location
+DocumentLayout::PreviousWord(const document_location& position) const
 {
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
 		return position;
 	const ParagraphLayout& layout = *fBoxes[box].layout;
 	if (position.offset > 0) {
-		document_position previous = _Position(box,
+		document_location previous = _Position(box,
 			layout.PreviousWord(_Offset(box, position)));
 		if (previous.offset < position.offset)
 			return previous;
@@ -978,10 +991,10 @@ DocumentLayout::PreviousWord(const document_position& position) const
 }
 
 
-document_range
-DocumentLayout::WordAt(const document_position& position) const
+document_extent
+DocumentLayout::WordAt(const document_location& position) const
 {
-	document_range range;
+	document_extent range;
 	range.start = range.end = position;
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
@@ -996,7 +1009,7 @@ DocumentLayout::WordAt(const document_position& position) const
 
 
 bool
-DocumentLayout::IsRightToLeft(const document_position& position) const
+DocumentLayout::IsRightToLeft(const document_location& position) const
 {
 	int32 box = _BoxIndex(position);
 	return box >= 0 && fBoxes[box].layout != NULL
@@ -1004,10 +1017,10 @@ DocumentLayout::IsRightToLeft(const document_position& position) const
 }
 
 
-document_range
-DocumentLayout::ParagraphAt(const document_position& position) const
+document_extent
+DocumentLayout::ParagraphAt(const document_location& position) const
 {
-	document_range range;
+	document_extent range;
 	range.start = range.end = position;
 	int32 box = _BoxIndex(position);
 	if (box < 0 || fBoxes[box].layout == NULL)
@@ -1019,7 +1032,7 @@ DocumentLayout::ParagraphAt(const document_position& position) const
 
 
 void
-DocumentLayout::GetSelection(const document_range& range,
+DocumentLayout::GetSelection(const document_extent& range,
 	std::vector<BRect>& selection) const
 {
 	selection.clear();

@@ -106,7 +106,7 @@ public:
 			// The paragraph at a position in any flow; NULL in a table cell
 			// or another block.
 			BParagraph*			ParagraphAt(
-									const document_position& position) const;
+									const document_location& position) const;
 			BFlow*				FlowAt(int32 section, int32 flow) const;
 
 			// Styles, by ID. AddStyle() gives the style a new ID and
@@ -143,8 +143,16 @@ public:
 			// The label of a paragraph in a list: "•", "3." or "b.";
 			// empty when it is in no list.
 			status_t			GetListLabel(
-									const document_position& paragraph,
+									const document_location& paragraph,
 									BString* label) const;
+
+			// Start(), End(), GetText() and CopyRange() for any flow.
+			document_location	StartLocation() const;
+			document_location	EndLocation() const;
+			void				GetText(const document_extent& range,
+									BString* text) const;
+			status_t			CopyRange(const document_extent& range,
+									BDocument* fragment) const;
 
 private:
 	friend class BDocumentEdit;

@@ -55,9 +55,9 @@ public:
 			// After the document was replaced or changed outside an edit.
 			void				DocumentReplaced();
 
-			document_range		Selection() const;
-			document_position	Caret() const { return fCaret; }
-			void				Select(const document_range& range);
+			document_extent		Selection() const;
+			document_location	Caret() const { return fCaret; }
+			void				Select(const document_extent& range);
 			void				SelectAll();
 			bool				HasSelection() const;
 
@@ -101,7 +101,7 @@ public:
 			void				ScrollToCaret();
 			// The hits of Find, marked on the pages; `current` darker.
 			void				SetHits(
-									const std::vector<document_range>& hits,
+									const std::vector<document_extent>& hits,
 									int32 current);
 
 private:
@@ -109,20 +109,20 @@ private:
 			BRect				_ToView(BRect canvas) const;
 			void				_Relayout();
 			void				_UpdateScrollBars();
-			void				_SetCaret(const document_position& caret,
+			void				_SetCaret(const document_location& caret,
 									bool extend, bool keepGoal = false);
 			void				_SelectionChanged();
 			void				_DocumentChanged();
 			void				_InvalidateCaret();
 			void				_InvalidateSelection();
 			character_attributes _AttributesAt(
-									const document_position& position) const;
+									const document_location& position) const;
 
 			BDocument*			fDocument;
 			BEditHistory*		fHistory;
 			DocumentLayout		fLayout;
-			document_position	fAnchor;
-			document_position	fCaret;
+			document_location	fAnchor;
+			document_location	fCaret;
 			std::vector<BRect>	fSelectionRects;
 			std::vector<BRect>	fHitRects;
 			std::vector<BRect>	fCurrentHitRects;
@@ -136,7 +136,7 @@ private:
 			bool				fActive;
 			BMessageRunner*		fBlinker;
 			int32				fClickMode;		// 0 none, 1 2 3 clicks
-			document_range		fClickRange;
+			document_extent		fClickRange;
 };
 
 

@@ -132,7 +132,7 @@ private:
 			SidePanel*			fSidePanel;
 			StatusLine*			fStatusLine;
 			FindBar*			fFindBar;
-			std::vector<BDocumentKit::document_range> fHits;
+			std::vector<BDocumentKit::document_extent> fHits;
 			int32				fHit;
 			BString				fStyleSignature;
 			PrintView*			fPrintView;

@@ -33,8 +33,8 @@ namespace Quill {
 
 using BDocumentKit::BDocument;
 using BDocumentKit::character_attributes;
-using BDocumentKit::document_position;
-using BDocumentKit::document_range;
+using BDocumentKit::document_location;
+using BDocumentKit::document_extent;
 using BDocumentKit::page_setup;
 
 
@@ -71,42 +71,42 @@ public:
 									{ return fPages[index]; }
 			// The page at canvas y, or the nearest one.
 			int32				PageAt(float y) const;
-			int32				PageOf(const document_position& position)
+			int32				PageOf(const document_location& position)
 									const;
 
 			// The caret's line on the canvas.
-			BRect				CaretRect(const document_position& position)
+			BRect				CaretRect(const document_location& position)
 									const;
-			document_position	PositionAt(BPoint point) const;
+			document_location	PositionAt(BPoint point) const;
 			// One line up or down, at canvas x; the same position at the
 			// first or last line.
-			document_position	PositionAbove(
-									const document_position& position,
+			document_location	PositionAbove(
+									const document_location& position,
 									float x) const;
-			document_position	PositionBelow(
-									const document_position& position,
+			document_location	PositionBelow(
+									const document_location& position,
 									float x) const;
-			document_position	LineStart(const document_position& position)
+			document_location	LineStart(const document_location& position)
 									const;
-			document_position	LineEnd(const document_position& position)
+			document_location	LineEnd(const document_location& position)
 									const;
-			document_position	NextCharacter(
-									const document_position& position) const;
-			document_position	PreviousCharacter(
-									const document_position& position) const;
-			document_position	NextWord(const document_position& position)
+			document_location	NextCharacter(
+									const document_location& position) const;
+			document_location	PreviousCharacter(
+									const document_location& position) const;
+			document_location	NextWord(const document_location& position)
 									const;
-			document_position	PreviousWord(
-									const document_position& position) const;
-			document_range		WordAt(const document_position& position)
+			document_location	PreviousWord(
+									const document_location& position) const;
+			document_extent		WordAt(const document_location& position)
 									const;
 			bool				IsRightToLeft(
-									const document_position& position) const;
-			document_range		ParagraphAt(
-									const document_position& position) const;
+									const document_location& position) const;
+			document_extent		ParagraphAt(
+									const document_location& position) const;
 
 			// The selection as rectangles on the canvas.
-			void				GetSelection(const document_range& range,
+			void				GetSelection(const document_extent& range,
 									std::vector<BRect>& rects) const;
 
 			// The white page and its edge; the canvas origin of the view is
@@ -138,16 +138,16 @@ private:
 			// Offsets in the document and in the laid-out text differ by
 			// the fields in front.
 			int32				_Offset(int32 box,
-									const document_position& position) const;
+									const document_location& position) const;
 			int32				_DocumentOffset(int32 box, int32 offset)
 									const;
 			int32				_Length(int32 box) const;
 			bool				_SameFlow(int32 box, int32 other) const;
-			int32				_BoxIndex(const document_position& position)
+			int32				_BoxIndex(const document_location& position)
 									const;
 			int32				_LineIndex(int32 box, int32 line) const;
-			document_position	_Position(int32 box, int32 offset) const;
-			document_position	_AtLine(int32 lineIndex, float x) const;
+			document_location	_Position(int32 box, int32 offset) const;
+			document_location	_AtLine(int32 lineIndex, float x) const;
 			void				_DrawShaped(BView* view, const GlyphRun& run,
 									float x, float baseline) const;
 			bool				_TextFont(const GlyphRun& run,

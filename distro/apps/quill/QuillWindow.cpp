@@ -31,6 +31,7 @@
 #include <TextView.h>
 #include <TranslatorFormats.h>
 #include <TranslatorRoster.h>
+#include <UnicodeChar.h>
 
 #include <R5Icons.h>
 #include <SegmentedControl.h>
@@ -1676,8 +1677,8 @@ QuillWindow::MessageReceived(BMessage* message)
 
 			// A header or footer just turned on gets the caret; one turned
 			// off gives it back to the text.
-			document_position caret = fPageView->Caret();
-			document_range move = {};
+			document_location caret = fPageView->Caret();
+			document_extent move = {};
 			move.start.section = move.end.section = caret.section;
 			bool moved = false;
 			static const struct {
@@ -1708,9 +1709,9 @@ QuillWindow::MessageReceived(BMessage* message)
 
 		case MSG_WORD_COUNT:
 		{
-			document_range all;
-			all.start = fDocument->Start();
-			all.end = fDocument->End();
+			document_extent all;
+			all.start = fDocument->StartLocation();
+			all.end = fDocument->EndLocation();
 			BString text;
 			fDocument->GetText(all, &text);
 			BString report(B_TRANSLATE("Words: %words%\nCharacters: "
@@ -1866,13 +1867,13 @@ QuillWindow::_ListKind(const paragraph_attributes& paragraph) const
 void
 QuillWindow::_SetList(int32 kind, int32 number)
 {
-	document_range range = fPageView->Selection();
+	document_extent range = fPageView->Selection();
 	BDocumentEdit* edit = NULL;
 	if (kind < 0)
 		edit = BDocumentEdit::StartList(fDocument, range, NULL, 0);
 	else {
 		// Right after a list of the same kind, the paragraphs join it.
-		document_position before = range.start;
+		document_location before = range.start;
 		if (compare_positions(range.end, range.start) < 0)
 			before = range.end;
 		before.offset = 0;
@@ -1988,10 +1989,61 @@ QuillWindow::_MatchStyle(int32 id)
 // #pragma mark - find and replace
 
 
+static const uint32 kObjectCharacter = 0xfffc;	// a field
+
+
 static bool
-is_word_byte(unsigned char c)
+is_word_character(uint32 c)
 {
-	return isalnum(c) || c >= 0x80 || c == '_';
+	return c == '_' || BUnicodeChar::IsAlpha(c) || BUnicodeChar::IsDigit(c);
+}
+
+
+// The character that starts at `offset` or ends there.
+static uint32
+character_after(const char* text, int32 length, int32 offset)
+{
+	if (offset >= length)
+		return 0;
+	const char* c = text + offset;
+	return BUnicodeChar::FromUTF8(&c);
+}
+
+
+static uint32
+character_before(const char* text, int32 offset)
+{
+	if (offset <= 0)
+		return 0;
+	int32 start = offset - 1;
+	while (start > 0 && ((unsigned char)text[start] & 0xc0) == 0x80)
+		start--;
+	const char* c = text + start;
+	return BUnicodeChar::FromUTF8(&c);
+}
+
+
+// `needle` at `offset`, character by character: the end of the hit, or -1.
+// A field is not text, so no hit goes into one.
+static int32
+match_at(const char* text, int32 length, int32 offset, const char* needle,
+	bool matchCase)
+{
+	const char* t = text + offset;
+	const char* end = text + length;
+	const char* n = needle;
+	while (*n != '\0') {
+		if (t >= end)
+			return -1;
+		uint32 a = BUnicodeChar::FromUTF8(&t);
+		uint32 b = BUnicodeChar::FromUTF8(&n);
+		if (t > end || a == kObjectCharacter)
+			return -1;
+		if (a != b && (matchCase
+				|| BUnicodeChar::ToLower(a) != BUnicodeChar::ToLower(b)))
+			return -1;
+	}
+	return (int32)(t - text);
 }
 
 
@@ -2003,7 +2055,7 @@ QuillWindow::_FindAll()
 	int32 length = strlen(needle);
 	bool matchCase = fFindBar->MatchCase();
 	bool wholeWords = fFindBar->WholeWords();
-	document_position caret = fPageView->Selection().start;
+	document_location caret = fPageView->Selection().start;
 	fHit = -1;
 	for (int32 s = 0; length > 0 && s < fDocument->CountSections(); s++) {
 		BSection* section = fDocument->SectionAt(s);
@@ -2013,25 +2065,26 @@ QuillWindow::_FindAll()
 				continue;
 			const char* text = paragraph->Text();
 			int32 textLength = paragraph->Length();
-			for (int32 i = 0; i + length <= textLength; i++) {
-				bool same = matchCase ? strncmp(text + i, needle, length) == 0
-					: strncasecmp(text + i, needle, length) == 0;
-				if (!same)
+			for (int32 i = 0; i < textLength; i++) {
+				// Only at the start of a character.
+				if (((unsigned char)text[i] & 0xc0) == 0x80)
 					continue;
-				if (wholeWords && ((i > 0
-						&& is_word_byte((unsigned char)text[i - 1]))
-					|| (i + length < textLength
-						&& is_word_byte((unsigned char)text[i + length]))))
+				int32 end = match_at(text, textLength, i, needle, matchCase);
+				if (end < 0)
 					continue;
-				document_range hit = {};
+				if (wholeWords && (is_word_character(character_before(text, i))
+					|| is_word_character(character_after(text, textLength,
+						end))))
+					continue;
+				document_extent hit = {};
 				hit.start.section = hit.end.section = s;
 				hit.start.block = hit.end.block = b;
 				hit.start.offset = i;
-				hit.end.offset = i + length;
+				hit.end.offset = end;
 				if (fHit < 0 && compare_positions(hit.start, caret) >= 0)
 					fHit = (int32)fHits.size();
 				fHits.push_back(hit);
-				i += length - 1;
+				i = end - 1;
 			}
 		}
 	}
@@ -2052,7 +2105,7 @@ QuillWindow::_FindStep(bool forward)
 	}
 	int32 count = (int32)fHits.size();
 	// The first step goes to the hit the count shows.
-	document_range selection = fPageView->Selection();
+	document_extent selection = fPageView->Selection();
 	bool onHit = fHit >= 0 && compare_positions(selection.start,
 		fHits[fHit].start) == 0 && compare_positions(selection.end,
 		fHits[fHit].end) == 0;
@@ -2072,7 +2125,7 @@ QuillWindow::_Replace(bool all)
 		return;
 	BString with = fFindBar->ReplaceText();
 	if (!all) {
-		document_range selection = fPageView->Selection();
+		document_extent selection = fPageView->Selection();
 		if (fHit < 0 || compare_positions(selection.start,
 				fHits[fHit].start) != 0
 			|| compare_positions(selection.end, fHits[fHit].end) != 0) {
@@ -2088,7 +2141,7 @@ QuillWindow::_Replace(bool all)
 	// Every hit of a section in one step: the section's text is
 	// replaced by a copy with the replacements, so Undo takes them back
 	// at once.
-	std::vector<document_range> hits = fHits;
+	std::vector<document_extent> hits = fHits;
 	for (int32 s = fDocument->CountSections() - 1; s >= 0; s--) {
 		BDocument copy(*fDocument);
 		bool any = false;
@@ -2109,12 +2162,12 @@ QuillWindow::_Replace(bool all)
 		if (!any)
 			continue;
 		BSection* section = fDocument->SectionAt(s);
-		document_range whole = {};
+		document_extent whole = {};
 		whole.start.section = whole.end.section = s;
 		whole.end.block = section->CountBlocks() - 1;
 		BParagraph* last = fDocument->ParagraphAt(s, whole.end.block);
 		whole.end.offset = last != NULL ? last->Length() : 0;
-		document_range copied = whole;
+		document_extent copied = whole;
 		BParagraph* copyLast = copy.ParagraphAt(s, whole.end.block);
 		copied.end.offset = copyLast != NULL ? copyLast->Length() : 0;
 		BDocument fragment(section->PageSetup(), fDocument->DefaultAttributes());
@@ -2140,16 +2193,29 @@ QuillWindow::_SetPageNumbers(int32 kind)
 	int32 current = footer_numbers(fDocument, s, &block);
 	if (kind == current)
 		return;
+
+	// Up to three edits, made on a copy one after the other and done as
+	// one: one undo step.
+	BDocument work(*fDocument);
+	BDocumentEdit* edit = NULL;
 	if (kind != 0 && (section->PageSetup().flags & B_PAGE_FOOTER) == 0) {
 		page_setup setup = section->PageSetup();
 		setup.flags |= B_PAGE_FOOTER;
-		fPageView->SetPageSetup(setup);
+		edit = BDocumentEdit::SetPageSetup(&work, s, setup);
+		if (edit == NULL || edit->Do(&work) != B_OK) {
+			delete edit;
+			return;
+		}
 	}
 
 	// The paragraph with the numbers, an empty footer, or after the text
 	// in the footer.
-	BFlow* flow = fDocument->FlowAt(s, B_FOOTER_FLOW);
-	document_range range = {};
+	BFlow* flow = work.FlowAt(s, B_FOOTER_FLOW);
+	if (flow == NULL) {
+		delete edit;
+		return;
+	}
+	document_extent range = {};
 	range.start.section = range.end.section = s;
 	range.start.flow = range.end.flow = B_FOOTER_FLOW;
 	bool append = false;
@@ -2174,8 +2240,10 @@ QuillWindow::_SetPageNumbers(int32 kind)
 
 	BDocument fragment(section->PageSetup(), fDocument->DefaultAttributes());
 	BParagraph* paragraph = fragment.ParagraphAt(0, 0);
-	if (paragraph == NULL)
+	if (paragraph == NULL) {
+		delete edit;
 		return;
+	}
 	character_attributes look = fDocument->DefaultAttributes();
 	look.field = B_FIELD_NONE;
 	BString form;
@@ -2215,30 +2283,39 @@ QuillWindow::_SetPageNumbers(int32 kind)
 		if (before == NULL
 			|| fragment.SectionAt(0)->AddBlock(before, 0) != B_OK) {
 			delete before;
+			delete edit;
 			return;
 		}
 	}
 
-	BDocumentEdit* edit = kind == 0
-		? BDocumentEdit::DeleteRange(fDocument, range)
-		: BDocumentEdit::ReplaceRange(fDocument, range, &fragment,
-			B_EDIT_INSERT);
+	BDocumentEdit* text = kind == 0
+		? BDocumentEdit::DeleteRange(&work, range)
+		: BDocumentEdit::ReplaceRange(&work, range, &fragment, B_EDIT_INSERT);
+	if (text == NULL || text->Do(&work) != B_OK) {
+		delete text;
+		delete edit;
+		return;
+	}
+	edit = edit != NULL ? BDocumentEdit::Join(edit, text) : text;
 	if (edit == NULL)
 		return;
-	fPageView->Do(edit);
-	if (kind == 0)
+	if (kind == 0) {
+		fPageView->Do(edit);
 		return;
+	}
 
 	// Centred under the text.
-	document_range line = {};
+	document_extent line = {};
 	line.start.section = line.end.section = s;
 	line.start.flow = line.end.flow = B_FOOTER_FLOW;
 	line.start.block = line.end.block = append ? last + 1 : range.start.block;
 	paragraph_attributes centred;
 	default_paragraph_attributes(&centred);
 	centred.alignment = B_PARAGRAPH_ALIGN_CENTER;
-	edit = BDocumentEdit::SetParagraphAttributes(fDocument, line, centred,
-		B_PARAGRAPH_ALIGNMENT);
+	BDocumentEdit* centre = BDocumentEdit::SetParagraphAttributes(&work, line,
+		centred, B_PARAGRAPH_ALIGNMENT);
+	if (centre != NULL)
+		edit = BDocumentEdit::Join(edit, centre);
 	if (edit != NULL)
 		fPageView->Do(edit);
 }

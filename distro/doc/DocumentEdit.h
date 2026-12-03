@@ -76,28 +76,28 @@ public:
 	// The paragraphs in `range` get the paragraph style; what was set on
 	// the paragraphs by hand goes, what was set on the text stays.
 	static	BDocumentEdit*		SetParagraphStyle(const BDocument* document,
-									const document_range& range,
+									const document_extent& range,
 									int32 style);
 	// The text in `range` gets the character style (0: none).
 	static	BDocumentEdit*		SetCharacterStyle(const BDocument* document,
-									const document_range& range,
+									const document_extent& range,
 									int32 style);
 	// Adds the style (ID 0) or changes the style with its ID, and gives
 	// every paragraph its new look. `selection` is kept for undo.
 	static	BDocumentEdit*		SetStyle(const BDocument* document,
 									const BStyle& style,
-									const document_range& selection);
+									const document_extent& selection);
 	static	BDocumentEdit*		RemoveStyle(const BDocument* document,
 									int32 id,
-									const document_range& selection);
+									const document_extent& selection);
 	// The paragraphs in `range` go into a new list with these levels at
 	// level 0, or with `levels` NULL out of their list.
 	static	BDocumentEdit*		StartList(const BDocument* document,
-									const document_range& range,
+									const document_extent& range,
 									const list_format* levels, int32 count);
 	// The paragraphs in `range` go into an existing list at `level`.
 	static	BDocumentEdit*		SetList(const BDocument* document,
-									const document_range& range,
+									const document_extent& range,
 									int32 list, int32 level);
 
 			document_edit_kind	Kind() const;
@@ -110,6 +110,40 @@ public:
 
 			const document_range& SelectionBefore() const;
 			const document_range& SelectionAfter() const;
+
+	// The round 1 calls above for any flow (format version 2).
+	static	BDocumentEdit*		ReplaceRange(const BDocument* document,
+									const document_extent& range,
+									const BDocument* fragment,
+									document_edit_kind kind = B_EDIT_INSERT);
+	static	BDocumentEdit*		InsertText(const BDocument* document,
+									const document_extent& range,
+									const char* text,
+									const character_attributes& attributes,
+									document_edit_kind kind = B_EDIT_TYPING);
+	static	BDocumentEdit*		DeleteRange(const BDocument* document,
+									const document_extent& range);
+	static	BDocumentEdit*		SetCharacterAttributes(
+									const BDocument* document,
+									const document_extent& range,
+									const character_attributes& attributes,
+									uint32 mask);
+	static	BDocumentEdit*		SetParagraphAttributes(
+									const BDocument* document,
+									const document_extent& range,
+									const paragraph_attributes& attributes,
+									uint32 mask);
+	static	BDocumentEdit*		SetTabStops(const BDocument* document,
+									const document_extent& range,
+									const tab_stop* stops, int32 count);
+			const document_extent& ExtentBefore() const;
+			const document_extent& ExtentAfter() const;
+
+	// One edit that does `first` and then `second`, and undoes them in
+	// the other order: one undo step. `second` is made for the document
+	// as `first` leaves it. Takes both; NULL when either is NULL.
+	static	BDocumentEdit*		Join(BDocumentEdit* first,
+									BDocumentEdit* second);
 
 private:
 			struct Data;

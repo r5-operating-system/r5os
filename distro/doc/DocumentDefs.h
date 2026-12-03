@@ -246,23 +246,42 @@ enum document_flow {
 };
 
 
-// A place in the text: the section, the block in it, and the byte offset
-// in the block's UTF-8 text. `flow` is the body, the header or the footer
-// of the section. In a table, `block` is the table, `cell` the cell
-// counted from 1 (0: not in a table) and `cell_block` the block in it.
+// A place in the body text: the section, the block in it, and the byte
+// offset in the block's UTF-8 text. Format version 1, kept as it shipped;
+// a document_location also names the flow.
 struct document_position {
 	int32			section;
 	int32			block;
 	int32			offset;
-	int32			flow;			// document_flow
-	int32			cell;
-	int32			cell_block;
 };
 
 
 struct document_range {
 	document_position	start;
 	document_position	end;
+};
+
+
+// A place in any flow (since format version 2): the section, the block in
+// it, and the byte offset in the block's UTF-8 text. `flow` is the body,
+// the header or the footer of the section. In a table, `block` is the
+// table, `cell` the cell counted from 1 (0: not in a table) and
+// `cell_block` the block in it.
+struct document_location {
+	int32			section;
+	int32			block;
+	int32			offset;
+	int32			flow;			// document_flow
+	int32			cell;
+	int32			cell_block;
+	int32			_reserved[2];
+};
+
+
+// Two locations in one flow.
+struct document_extent {
+	document_location	start;
+	document_location	end;
 };
 
 
@@ -285,6 +304,10 @@ bool	operator==(const paragraph_attributes& a,
 bool	operator==(const page_setup& a, const page_setup& b);
 int		compare_positions(const document_position& a,
 			const document_position& b);
+
+// Since format version 2.
+int		compare_positions(const document_location& a,
+			const document_location& b);
 
 
 }	// namespace BDocumentKit

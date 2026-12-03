@@ -22,6 +22,7 @@
 #include <document/Section.h>
 #include <document/Style.h>
 
+#include <algorithm>
 #include <map>
 #include <math.h>
 #include <new>
@@ -264,7 +265,11 @@ private:
 			std::map<std::string, int32> fLastList;
 				// list style -> its last list, for continue-numbering
 			int32				fList;
+			std::string			fListStyle;
 			int32				fListLevel;
+			int32				fDepth;
+				// of _Body() and _Inline(), against a stack overflow
+			bool				fTooDeep;
 			bool				fListHeader;
 			pugi::xml_node		fMaster;
 			std::map<std::string, std::string> fFonts;
@@ -287,6 +292,8 @@ Reader::Reader(BDocument& document)
 	fLastWasSpace(true),
 	fList(0),
 	fListLevel(-1),
+	fDepth(0),
+	fTooDeep(false),
 	fListHeader(false)
 {
 	fBaseText.attributes = document.DefaultAttributes();
@@ -662,7 +669,8 @@ Reader::_CreateList(const std::string& styleName)
 			}
 			strlcpy(format.text, node.attribute("style:num-suffix").value(),
 				sizeof(format.text));
-			format.start = node.attribute("text:start-value").as_int(1);
+			format.start = std::max(0, std::min(999999,
+				node.attribute("text:start-value").as_int(1)));
 		} else if (strcmp(node.name(), "text:list-level-style-bullet") == 0) {
 			const char* bullet = node.attribute("text:bullet-char").value();
 			if (bullet[0] != '\0')
@@ -719,9 +727,19 @@ Reader::_Append(const std::string& text, const TextProperties& properties)
 }
 
 
+// Elements in elements deeper than this make the file unreadable: real
+// documents stay far below it.
+static const int32 kMaxDepth = 256;
+
+
 void
 Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 {
+	if (fDepth >= kMaxDepth) {
+		fTooDeep = true;
+		return;
+	}
+	fDepth++;
 	for (pugi::xml_node child = node.first_child(); child;
 			child = child.next_sibling()) {
 		if (child.type() == pugi::node_pcdata
@@ -781,6 +799,7 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 			_Inline(child, text);
 				// links, fields, bookmarks: their text
 	}
+	fDepth--;
 }
 
 
@@ -864,6 +883,11 @@ Reader::_Flow(pugi::xml_node node, BFlow* flow)
 void
 Reader::_Body(pugi::xml_node node)
 {
+	if (fDepth >= kMaxDepth) {
+		fTooDeep = true;
+		return;
+	}
+	fDepth++;
 	for (pugi::xml_node child = node.first_child(); child;
 			child = child.next_sibling()) {
 		if (child.type() != pugi::node_element)
@@ -873,10 +897,13 @@ Reader::_Body(pugi::xml_node node)
 			_Paragraph(child);
 		else if (strcmp(name, "text:list") == 0) {
 			// A list at the top starts a document list, or goes on with
-			// the last one of its style.
+			// the last one of its style. A list in a list is the next
+			// level; with a list style of its own it is a list of its own
+			// at that level.
 			int32 outer = fList;
-			if (fListLevel < 0) {
-				std::string style = child.attribute("text:style-name").value();
+			std::string outerStyle = fListStyle;
+			std::string style = child.attribute("text:style-name").value();
+			if (fListLevel < 0 || (!style.empty() && style != fListStyle)) {
 				std::map<std::string, int32>::iterator last
 					= fLastList.find(style);
 				if (last != fLastList.end() && strcmp(child.attribute(
@@ -885,11 +912,13 @@ Reader::_Body(pugi::xml_node node)
 				else
 					fList = _CreateList(style);
 				fLastList[style] = fList;
+				fListStyle = style;
 			}
 			fListLevel++;
 			_Body(child);
 			fListLevel--;
 			fList = outer;
+			fListStyle = outerStyle;
 		} else if (strcmp(name, "text:list-header") == 0) {
 			// Paragraphs in a list without a label.
 			bool outer = fListHeader;
@@ -907,6 +936,7 @@ Reader::_Body(pugi::xml_node node)
 			_Body(child);
 		}
 	}
+	fDepth--;
 }
 
 
@@ -988,6 +1018,8 @@ Reader::Read(const void* data, size_t size)
 	} catch (status_t status) {
 		return status;
 	}
+	if (fTooDeep)
+		return B_BAD_DATA;
 	return B_OK;
 }
 

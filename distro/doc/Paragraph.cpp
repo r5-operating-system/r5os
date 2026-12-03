@@ -241,9 +241,12 @@ BParagraph::SetTo(const BMessage* archive)
 		c.style = item.GetInt32("style", 0);
 		c.direct = (uint32)item.GetInt32("direct", 0);
 		c.field = item.GetInt32("field", B_FIELD_NONE);
-		if (c.field != B_FIELD_PAGE_NUMBER && c.field != B_FIELD_PAGE_COUNT)
+		const char* runText = item.GetString("text", "");
+		// A field is one U+FFFC in a run of its own; anything else is text.
+		if ((c.field != B_FIELD_PAGE_NUMBER && c.field != B_FIELD_PAGE_COUNT)
+			|| strcmp(runText, "\xef\xbf\xbc") != 0)
 			c.field = B_FIELD_NONE;
-		fData->runs.push_back(BTextRun(item.GetString("text", ""), c));
+		fData->runs.push_back(BTextRun(runText, c));
 	}
 	if (fData->runs.empty())
 		fData->runs.push_back(BTextRun("", base));
