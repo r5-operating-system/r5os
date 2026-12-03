@@ -13,7 +13,11 @@
 
 #include <DataIO.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <document/DocumentLimits.h>
+// SPDX-SnippetEnd
 
 
 //#define TRACE_RTF
@@ -36,13 +40,20 @@ static const char *kDestinationControlWords[] = {
 };
 
 static char read_char(BDataIO &stream, bool endOfFileAllowed = false);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static void unget_char(char c);
+// SPDX-SnippetEnd
 static int32 parse_integer(char first, BDataIO &stream, char &_last, int32 base = 10);
 
 
 using namespace RTF;
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static thread_local int sUnget = -1;
 
 
@@ -51,16 +62,21 @@ unget_char(char c)
 {
 	sUnget = (unsigned char)c;
 }
+// SPDX-SnippetEnd
 
 
 static char
 read_char(BDataIO &stream, bool endOfFileAllowed)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (sUnget >= 0) {
 		char c = (char)sUnget;
 		sUnget = -1;
 		return c;
 	}
+	// SPDX-SnippetEnd
 	char c;
 	ssize_t bytesRead = stream.Read(&c, 1);
 
