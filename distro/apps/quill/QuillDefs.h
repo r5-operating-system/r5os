@@ -18,6 +18,10 @@
 #define QUILL_ODT_FORMAT	'ODT '
 #define QUILL_ODT_MIME		"application/vnd.oasis.opendocument.text"
 #define QUILL_RTF_FORMAT	'RTF '
+// The DOCX translator's type and MIME type (distro/translators/docx/DOCX.h).
+#define QUILL_DOCX_FORMAT	'DOCX'
+#define QUILL_DOCX_MIME		"application/vnd.openxmlformats-officedocument." \
+	"wordprocessingml.document"
 
 
 enum {

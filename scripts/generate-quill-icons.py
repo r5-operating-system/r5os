@@ -12,8 +12,8 @@
   with a label at the lower right naming the format in white on a colour.
   At 16 and 22 pixels only the colour shows. Written to
   distro/artwork/quill-document-<format>.hvif, and the text/plain, text/rtf
-  and OpenDocument text types in distro/mime_db get theirs (DOCX waits for
-  its translator).
+  OpenDocument text and Word document types in distro/mime_db get theirs
+  (DOCX since Quill round 4).
 
 Haiku's PDF icon is read from the Haiku tree in git
 (haiku/src/data/mime_db/application/pdf). Run from the repository root.
@@ -506,11 +506,13 @@ def main() -> None:
 		print(f"{target.name}: {len(icons[name])} bytes")
 
 	for name, kind in (("text/plain", "txt"), ("text/rtf", "rtf"),
-			("application/vnd.oasis.opendocument.text", "odt")):
+			("application/vnd.oasis.opendocument.text", "odt"),
+			("application/vnd.openxmlformats-officedocument."
+				"wordprocessingml.document", "docx")):
 		target = MIME_DIR / name
 		# Haiku's ODT file has no newline at its end.
 		text = target.read_text(encoding="utf-8").rstrip("\n") + "\n"
-		# text/plain and ODT have a Haiku icon; text/rtf has none.
+		# text/plain, ODT and DOCX have a Haiku icon; text/rtf has none.
 		found = re.search(r'resource\((\d+), "META:ICON"\)', text)
 		number = found.group(1) if found else "6"
 		block = ("// SPDX-SnippetBegin\n"

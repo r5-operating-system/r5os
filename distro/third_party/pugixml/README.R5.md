@@ -1,7 +1,7 @@
 # pugixml in R5
 
-pugixml, a small XML parser, for the ODT translator (`docs/QUILL.md`). The
-owner chose it on 2 Dec 2026.
+pugixml, a small XML parser, for the ODT and DOCX translators
+(`docs/QUILL.md`). The owner chose it on 2 Dec 2026.
 
 | | |
 |---|---|
@@ -9,7 +9,7 @@ owner chose it on 2 Dec 2026.
 | Version | 1.15 |
 | Archive | `pugixml-1.15.tar.gz` from the GitHub release, SHA-256 `655ade57fa703fb421c2eb9a0113b5064bddb145d415dd1f88c79353d90d511a` |
 | License | MIT (`LICENSE.md`), Copyright (c) 2006-2025 Arseny Kapoulkine |
-| Built as | a static library (`libpugixml.a`) linked into the ODT translator |
+| Built as | a static library (`libpugixml.a`) linked into the ODT and DOCX translators |
 
 ## What is here
 
