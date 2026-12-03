@@ -271,6 +271,13 @@ BNetworkCookie::SetPath(const BString& to)
 	if (to[0] != '/' || to.Length() > 4096)
 		return B_BAD_DATA;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	if (has_unsafe_cookie_character(to))
+		return B_BAD_DATA;
+	// SPDX-SnippetEnd
+
 	// Check that there aren't any "." or ".." segments in the path.
 	if (to.EndsWith("/.") || to.EndsWith("/.."))
 		return B_BAD_DATA;
@@ -503,6 +510,14 @@ BNetworkCookie::IsValid() const
 		return false;
 
 	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	if (has_unsafe_cookie_character(fPath))
+		return false;
+	// SPDX-SnippetEnd
+
 	return fInitStatus == B_OK && HasName() && HasDomain();
 }
 
