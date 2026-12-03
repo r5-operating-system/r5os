@@ -11,9 +11,11 @@ A file-by-file audit of the Haiku tree, the build packages, firmware, and genera
 New source that R5 owns — applications, services, drivers, libraries and headers — is **MIT**, when R5 has the rights to license that file. Code from someone else keeps its own license, and GPL code stays GPL.
 
 ```cpp
-// SPDX-FileCopyrightText: 2026 R5OS Contributors
+// SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 ```
+
+"R5 Operating System Contributors" is for work by the R5 team (since 3 Dec 2026; older files say "R5OS Contributors", the same group, and are not rewritten). An outside contributor puts their own name there, in a new file and in a snippet; the copyright is theirs. A change ported from another fork keeps that fork's author.
 
 ### The change of 12 Nov 2026
 
@@ -90,7 +92,7 @@ When a clearly separate R5 piece is added inside a differently licensed file, ma
 
 ```cpp
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 
 void R5OS_NewFeature()

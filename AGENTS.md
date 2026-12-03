@@ -83,7 +83,7 @@ R5 is multi-license. New R5-owned files are `MIT` with an SPDX header, so other 
 
 Do not assume the Haiku tree is all MIT. Do not drop a suitable driver only to keep a single license. Do not rewrite license headers in bulk, except by an explicit decision of the user, as on 12 Nov 2026. The file-by-file audit, REUSE lint, and About credits view are not done.
 
-When a file contains both original Haiku code and R5 changes, keep the original header and copyright. Mark the R5 portions with SPDX-Snippet tags, copyright 2026 R5OS Contributors, `MIT`. A change by another fork keeps that fork's author as the snippet copyright. In a BSD or other permissive file the R5 snippet is MIT too. A binary follows the licenses of the parts it is built from.
+When a file contains both original Haiku code and R5 changes, keep the original header and copyright. Mark the R5 portions with SPDX-Snippet tags, `MIT`: copyright 2026 R5 Operating System Contributors for work by the R5 team, or the author's own name for an outside contributor. Since 3 Dec 2026 new R5 code uses "R5 Operating System Contributors"; existing "R5OS Contributors" lines are the same group and are not rewritten. A change by another fork keeps that fork's author as the snippet copyright. In a BSD or other permissive file the R5 snippet is MIT too. A binary follows the licenses of the parts it is built from.
 
 Not relicensed on 12 Nov 2026: the VirtualBox Guest Additions patch and notices (GPL-3.0-only) and the R5 artwork and brand files (`distro/artwork/`, `r5_disk_badge.h`), which stay GPL-3.0-or-later until the user decides.
 

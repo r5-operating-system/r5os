@@ -93,7 +93,7 @@ This is where most first pull requests need a second round. The details are in
 
 ```cpp
 /*
- * SPDX-FileCopyrightText: 2026 R5OS Contributors
+ * SPDX-FileCopyrightText: 2026 Your Name
  * SPDX-License-Identifier: MIT
  */
 ```
@@ -101,18 +101,24 @@ This is where most first pull requests need a second round. The details are in
 For a script, a Jamfile or anything with `#` comments, one line is enough:
 `# SPDX-License-Identifier: MIT`.
 
+Put your own name there: the copyright is yours. "R5 Operating System
+Contributors" is what the R5 team itself uses.
+
 **A change inside a Haiku file** keeps the file's own header, and your part is
 marked as an MIT snippet:
 
 ```cpp
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 Your Name
 // SPDX-License-Identifier: MIT
 
 	... your change ...
 
 // SPDX-SnippetEnd
 ```
+
+Here too your own name goes in. A change you port from another fork keeps the
+author it had there.
 
 **Code from someone else keeps its own licence.** GPL stays GPL, with its `-only`
 or `-or-later` as written. Don't paste GPL code into an MIT file, and don't
