@@ -530,6 +530,13 @@ PageView::_AttributesAt(const document_location& position) const
 	character_attributes attributes = fDocument->DefaultAttributes();
 	if (paragraph != NULL)
 		attributes = paragraph->AttributesAt(position.offset);
+	// Text typed at the end of a link is not part of it: only inside a
+	// link does new text take the link.
+	if (attributes.link != 0 && (paragraph == NULL
+			|| position.offset >= paragraph->Length()
+			|| paragraph->AttributesAt(position.offset + 1).link
+				!= attributes.link))
+		attributes.link = 0;
 	const character_attributes& defaults = fDocument->DefaultAttributes();
 	if (attributes.family[0] == '\0')
 		strlcpy(attributes.family, defaults.family, sizeof(attributes.family));
