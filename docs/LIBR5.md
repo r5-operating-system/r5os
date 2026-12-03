@@ -20,6 +20,7 @@ The R5Book (`docs/r5book/index.html`) shows each part with a picture, what it is
 | `libr5game.so` | `<GameController.h>`, `<GameControllerView.h>`, `<GameControllerMotionView.h>` | `distro/game/lib` | Game controllers: `BGameController` (the standard layout, name, vendor and product ID, battery, button labels, plug and unplug messages, rumble, trigger effects and motion), `BGameControllerView` (the live picture) and `BGameControllerMotionView` (tilt and turn). R5's own, MIT. Both images; the mapping database only in the regular image. It links `libr5icons.so` (the PlayStation glyphs) and `libr5ui.so` (`BTiltLevel`, `BAxisBar`). See "Game Kit" below |
 | `libr5power.so` | `<PowerRoster.h>` | `distro/power/lib` | The Power Kit: `BPowerRoster` (batteries, the power source, the processor profile, sleep, the machine's power settings) and its watch message `kMsgPowerChanged`. R5's own, MIT; the battery reading is PowerStatus's former `ACPIDriverInterface`, moved here. Both images. It links `libr5admin.so` for the settings request. See "Power Kit" below |
 | `libr5doc.so` | `<document/Document.h>` and the other headers in `headers/os/document` | `distro/doc` | The Document Kit (`namespace BDocumentKit`): a text document with sections, paragraphs and runs, edits with unlimited undo, and R5's base format for documents in the Translation Kit (`R5_DOCUMENT_FORMAT`). R5's own, MIT; it uses ICU for word counts. Both images, because the plain-text translator of the minimum image links it. Quill and the plain-text, RTF, ODT and DOCX translators use it. See "Document Kit" below |
+| `libr5spell.so` | `<R5Spelling.h>` | `distro/spelling` | The Spelling Kit (`namespace BSpellingKit`): `BSpellChecker` (check a word, suggestions, the next misspelt word in a text, the menu items of a spelling menu), `BHyphenator` (where a word may be broken), the personal dictionary and the wavy underline. R5's own, MIT, from the documented Hunspell and TeX pattern formats; the dictionaries are data in the haiku package. Both images. Quill uses it. See "Spelling Kit" below |
 | `libr5security.so` | `<R5Security.h>` | `distro/security` | The Security Kit (`namespace BSecurityKit`): `BSecureBuffer` (secret memory wiped on clear/free), `BRandom` (cryptographic random bytes), `BPasswordHash` (Argon2id key derivation and PHC password hashes), and `BSealedData` (XChaCha20-Poly1305 authenticated encryption in the `R5SD` format). R5's own C++ wrapper (MIT) over unmodified Monocypher 4.0.2 (CC0-1.0). Both images. See "Security Kit" below |
 
 `scripts/apply-icons.py` and `scripts/apply-r5ui.py` copy the sources into the Haiku tree, copy the header to `headers/os/interface/`, and add the library to the regular image and the minimum image. On a running system the files are `/system/lib/libr5icons.so` and `/system/lib/libr5ui.so`. The soname is the file name, with no version suffix, the same way `libbe.so` is named.
@@ -554,7 +555,37 @@ A place in the text is a `document_position` (section, block, byte offset in the
 
 **Shapes, text boxes and charts (format version 3, round 3b, 3 Dec 2026).** A shape or a chart is a block of the body, on a line of its own like an inline picture, and goes in with `InsertBlock()` and changes with `ReplaceBlock()`, so undo stays unlimited. A `BShapeBlock` is a block with `r5:kind` 5 (`shape`, `width`, `height`, `line color` and `fill color` as packed RGBA, `line width`, `align`, `flags`, `alt`, and for a text box `text`, its flow). A `BChartBlock` is a block with `r5:kind` 6 (`chart`, `width`, `height`, `align`, `flags`, `title`, one `row` and one `series` string each, `value` doubles row by row, `alt`). The text in a text box counts in `GetText()` and `CountWords()`, and links, bookmarks and notes in it are found like those in table cells. The ODT translator writes shapes as `draw:rect`, `draw:ellipse` and `draw:line` (an arrow with the "Arrow" marker), a text box as `draw:frame` with `draw:text-box`, and a chart as an embedded ODF chart object (`Object <n>/content.xml` with its own table), and reads all of them back, also LibreOffice's own rectangles and ellipses (`draw:custom-shape`). The RTF translator leaves shapes and charts out.
 
+**Hyphenation (3 Dec 2026, round 5, no format change).** `BDocument::Hyphenation()` and `SetHyphenation()`: the layout may break words at the end of a line with a hyphen. Off by default. It is kept with the styles (`hyphenation` in the archive), so `BDocumentEdit::SetHyphenation(document, on, selection)` is one undo step like a style change. A paragraph with the flag `B_DONT_HYPHENATE` (`paragraph_attributes::flags`, mask `B_PARAGRAPH_FLAGS`) is left out. The DOCX translator reads and writes `w:autoHyphenation` in `settings.xml` and `w:suppressAutoHyphens`; the ODT translator `fo:hyphenate` in the default paragraph style and `fo:hyphenate="false"` on a paragraph. The hyphen points come from the Spelling Kit (`BHyphenator`). `BDocumentEdit::SetDocumentLanguage(document, language, selection)` changes `BDocument::SetLanguage()` as one undo step; the language is kept with the shared fields for that, in the same place of the archive as before.
+
 `scripts/apply-quill.py` copies `distro/doc` to `src/libs/r5doc` and the headers to `headers/os/document`, and adds the library to both images. Private data pointers and reserved slots in every class, as the other kits. R5Book: `document-kit.html`.
+
+## Spelling Kit
+
+`libr5spell.so` (`namespace BSpellingKit`, header `<R5Spelling.h>`, source `distro/spelling`; added 3 Dec 2026, Quill round 5) checks spelling and finds hyphenation points for any program. R5's own code, MIT, written from the documented formats (hunspell(5) for `.aff` and `.dic`, Liang's TeX patterns); no Hunspell or Hyphen code. It links `libbe` only.
+
+| Call or class | What it does |
+|---|---|
+| `r5_spell_get_languages(BMessage*)` | Every installed dictionary as a BCP 47 code in `"language"` (`"en-GB"`, `"en-US"`, `"fr-FR"`, `"nl-NL"`), sorted |
+| `r5_spell_add_word(word)`, `r5_spell_remove_word(word)` | The personal dictionary, `~/config/settings/spelling/personal`, one word per line, shared by every program. Every checker of every program sees a change within a second |
+| `r5_spell_draw_underline(view, start, width)` | The wavy line under a misspelt word, in `B_FAILURE_COLOR` (it follows light and dark), from `start` on the base line. Leaves the view's state as it was |
+| `BSpellChecker(language = NULL)` | The dictionary of a language (NULL: the first preferred language of the Locale settings). `"nl"` finds `nl-NL`, `"en"` finds `en-US`. `InitCheck()` is `B_NAME_NOT_FOUND` without a dictionary. `Language()` names the dictionary used. A dictionary is read once per process and shared by every checker of that language |
+| `Check(word, length = -1)` | True when the word is spelt right, its case included ("london" is wrong, "London" right), or in the personal dictionary, or ignored |
+| `GetSuggestions(word, list, maxCount = 5)` | Corrections, best first, in the case of the word |
+| `NextMisspelling(text, length, from, &start, &end)` | The next misspelt word from byte `from`. Words are letters and digits plus the dictionary's word characters, with an apostrophe, a hyphen or a full stop inside. Not checked: one letter, words with digits, words in capitals, web and mail addresses. "etc." is checked with its full stop |
+| `Ignore(word)` | Accepts the word until the checker is deleted |
+| `AddMenuItems(menu, word, replace, target)` | The suggestions in bold, each a copy of `replace` with the correction in `"text"` and the word in `"word"` (or "No suggestions"), a separator, then "Add to dictionary" (`B_SPELL_ADD_WORD`) and "Ignore" (`B_SPELL_IGNORE_WORD`), both with `"word"`. The program adds the word with `r5_spell_add_word()` or calls `Ignore()` |
+| `BHyphenator(language = NULL)` | The hyphenation patterns of a language (`"en"` finds US English). `GetBreaks(word, length, offsets, maxCount)` gives the byte offsets before which a plain word may be broken; the minimum letters before and after a break come from the patterns (2 and 3 in English) |
+
+Installed: English (US and UK), Dutch and French dictionaries in `/boot/system/data/spelling` (`<lang>_<COUNTRY>.aff` and `.dic`), hyphenation patterns for the same in `/boot/system/data/hyphenation` (`hyph-<lang>.pat.txt`, `.hyp.txt`, and the licence header in `licenses/`). The kit looks in every data directory (`BPathFinder`), so a dictionary in `~/config/non-packaged/data/spelling` is found too, and wins over the system's. Licences: `distro/spelling/data/README.md`.
+
+```
+Application Example :
+	Example.cpp
+	: be libr5spell.so [ TargetLibstdc++ ]
+	;
+```
+
+`scripts/apply-quill.py` copies `distro/spelling` to `src/libs/r5spell`, the header to `headers/os/interface`, the data to `data/r5`, and adds the library to both images. Private data pointers and reserved slots, as the other kits. The engine is tested on a build host with `distro/spelling/tests` (`spelltest`). R5Book: `spelling-kit.html`.
 
 ## Account picture
 

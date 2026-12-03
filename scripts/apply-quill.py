@@ -12,9 +12,12 @@ of Haiku C++.
 - distro/fonts/noto        -> data/system/data/fonts/ttfonts (Arabic, Hebrew)
 - distro/mime_db           -> src/data/mime_db (text/plain, text/rtf and
                               OpenDocument text, with their document icons)
+- distro/spelling          -> src/libs/r5spell, R5Spelling.h in
+                              headers/os/interface, the dictionaries and
+                              hyphenation patterns in data/r5 (round 5)
 
-libr5doc.so goes in both images (the plain-text translator of the minimum
-image links it). Quill and the ODT and DOCX translators go in the regular image only.
+libr5doc.so and libr5spell.so go in both images (the plain-text translator
+of the minimum image links libr5doc.so). Quill and the ODT and DOCX translators go in the regular image only.
 """
 from __future__ import annotations
 
@@ -79,6 +82,15 @@ def copy_sources() -> None:
                 "OFL-NotoSans")):
             if copy_file(path, fonts / path.name):
                 count += 1
+    spelling = DISTRO / "spelling"
+    count += copy_tree(spelling, HAIKU / "src" / "libs" / "r5spell",
+        {".cpp", ".h", ".rdef", "Jamfile"})
+    if copy_file(spelling / "R5Spelling.h",
+            HAIKU / "headers" / "os" / "interface" / "R5Spelling.h"):
+        count += 1
+    for name in ("spelling", "hyphenation"):
+        count += copy_tree(spelling / "data" / name,
+            HAIKU / "data" / "r5" / name)
     print(f"copied {count} Quill files")
 
 
@@ -95,7 +107,7 @@ def insert_after(path: pathlib.Path, anchor: str, line: str, tag: str) -> None:
 
 def patch_jams() -> None:
     libs = HAIKU / "src" / "libs" / "Jamfile"
-    for name in ("miniz", "pugixml", "harfbuzz", "r5doc"):
+    for name in ("miniz", "pugixml", "harfbuzz", "r5doc", "r5spell"):
         insert_after(libs, "SubInclude HAIKU_TOP src libs zydis ;\n",
             f"SubInclude HAIKU_TOP src libs {name} ;\n", name)
     insert_after(HAIKU / "src" / "add-ons" / "translators" / "Jamfile",
@@ -111,6 +123,8 @@ def patch_jams() -> None:
     for profile in ("regular", "minimum"):
         insert_after(definitions / profile, "\t\t\tlibr5icons.so\n",
             "\t\t\tlibr5doc.so\n", "libr5doc.so on " + profile)
+        insert_after(definitions / profile, "\t\t\tlibr5doc.so\n",
+            "\t\t\tlibr5spell.so\n", "libr5spell.so on " + profile)
     insert_after(definitions / "regular", "\tAomi\n", "\tQuill\n", "Quill")
     insert_after(definitions / "regular", "\tRTFTranslator\n",
         "\tODTTranslator\n", "ODTTranslator")
@@ -124,7 +138,8 @@ def check_duplicates() -> None:
             ["SubInclude HAIKU_TOP src libs r5doc ;",
              "SubInclude HAIKU_TOP src libs harfbuzz ;",
              "SubInclude HAIKU_TOP src libs pugixml ;",
-             "SubInclude HAIKU_TOP src libs miniz ;"]),
+             "SubInclude HAIKU_TOP src libs miniz ;",
+             "SubInclude HAIKU_TOP src libs r5spell ;"]),
         (HAIKU / "src" / "add-ons" / "translators" / "Jamfile",
             ["SubInclude HAIKU_TOP src add-ons translators odt ;",
              "SubInclude HAIKU_TOP src add-ons translators docx ;"]),
@@ -132,9 +147,10 @@ def check_duplicates() -> None:
     ]
     definitions = HAIKU / "build" / "jam" / "images" / "definitions"
     checks.append((definitions / "regular",
-        ["\t\t\tlibr5doc.so\n", "\tQuill\n", "\tODTTranslator\n",
-         "\tDOCXTranslator\n"]))
-    checks.append((definitions / "minimum", ["\t\t\tlibr5doc.so\n"]))
+        ["\t\t\tlibr5doc.so\n", "\t\t\tlibr5spell.so\n", "\tQuill\n",
+         "\tODTTranslator\n", "\tDOCXTranslator\n"]))
+    checks.append((definitions / "minimum",
+        ["\t\t\tlibr5doc.so\n", "\t\t\tlibr5spell.so\n"]))
     for path, lines in checks:
         text = path.read_text(encoding="utf-8")
         for line in lines:

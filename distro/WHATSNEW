@@ -1,3 +1,12 @@
+R5 2026.1-dev Build 10087 - Meet Quill, our own word processor
+
+Quill is a word processor made for R5. You'll find it under Applications in the Deskbar. Write letters, reports or a school assignment with styles, lists, tables, pictures, footnotes and a table of contents, and save it as an OpenDocument or Word file. Word documents you receive open in Quill too, and Quill tells you if something in the file can't come along.
+
+Quill now checks your spelling as you type, in English (US and UK), Dutch and French. A misspelt word gets a wavy red line. Right-click it for suggestions, or add the word to your own dictionary. Your dictionary is shared, so other programs will know the word as well once they start using it.
+
+The language sits at the bottom of the window. Click it to switch, for the whole document or just the text you selected. Writing a long text in narrow columns? Turn on Hyphenation in the Tools menu and Quill breaks long words neatly at the end of a line.
+
+
 R5 2026.1-dev Build 10086 - You're in charge, not root
 
 Your account is no longer the all-powerful root behind the scenes. You're still the administrator and you can still do everything, but the programs you start no longer get root's full power over the system. That makes R5 a lot safer, especially when more people share one computer.

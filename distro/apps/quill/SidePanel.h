@@ -133,6 +133,7 @@ private:
 			BTextControl*		fSpaceAfter;
 			BTextControl*		fLeftIndent;
 			BTextControl*		fRightIndent;
+			BCheckBox*			fHyphenate;
 
 			BMenuField*			fPaper;
 			BAppearanceKit::BSegmentedControl* fOrientation;
