@@ -56,7 +56,8 @@ public:
 private:
 			void				_NewWindow(const entry_ref* ref,
 									BDocument* document, uint32 format,
-									const char* recovery = NULL);
+									const char* recovery = NULL,
+									const BMessage* lost = NULL);
 			void				_InstallTypes();
 			void				_OfferRecovery();
 
@@ -83,7 +84,7 @@ QuillApp::~QuillApp()
 
 void
 QuillApp::_NewWindow(const entry_ref* ref, BDocument* document,
-	uint32 format, const char* recovery)
+	uint32 format, const char* recovery, const BMessage* lost)
 {
 	QuillPreferences preferences = quill_preferences();
 	BRect frame = preferences.windowFrame;
@@ -112,6 +113,8 @@ QuillApp::_NewWindow(const entry_ref* ref, BDocument* document,
 	QuillWindow* window = new QuillWindow(frame, ref, document, format,
 		recovery);
 	fWindows++;
+	if (lost != NULL)
+		window->SetLost(*lost);
 	window->Show();
 }
 
@@ -152,7 +155,8 @@ QuillApp::RefsReceived(BMessage* message)
 
 		BDocument* document = NULL;
 		uint32 format = 0;
-		status_t status = load_document(ref, &document, &format);
+		BMessage lost;
+		status_t status = load_document(ref, &document, &format, &lost);
 		if (status != B_OK) {
 			BString text(B_TRANSLATE("Quill could not open \"%name%\": "
 				"%error%"));
@@ -166,7 +170,7 @@ QuillApp::RefsReceived(BMessage* message)
 			alert->Go(NULL);
 			continue;
 		}
-		_NewWindow(&ref, document, format);
+		_NewWindow(&ref, document, format, NULL, &lost);
 	}
 }
 

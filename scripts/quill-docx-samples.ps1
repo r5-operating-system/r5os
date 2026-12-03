@@ -270,6 +270,98 @@ try {
 	$section.PageSetup.Orientation = 1
 	$section.PageSetup.TextColumns.SetCount(2)
 	Save-Document $d "word-sections.docx"
+
+	# 6. References (round 4b): a table of contents, a bookmark with
+	# cross-references to it, links, a footnote and an endnote.
+	$d = $word.Documents.Add()
+	$s = $word.Selection
+	$s.Style = $d.Styles.Item(-2)	# Heading 1
+	$s.TypeText("Introduction")
+	$s.TypeParagraph()
+	$s.Style = $d.Styles.Item(-1)
+	$s.TypeText("A web link: ")
+	$d.Hyperlinks.Add($s.Range, "https://example.org/", "", "",
+		"example.org") | Out-Null
+	$s.TypeText(". A footnote here")
+	$note = $d.Footnotes.Add($s.Range)
+	$note.Range.Text = "The text of the footnote."
+	$s.EndKey(6) | Out-Null
+	$s.TypeText(" and an endnote here")
+	$note = $d.Endnotes.Add($s.Range)
+	$note.Range.Text = "The text of the endnote."
+	$d.Range($d.Content.End - 1, $d.Content.End - 1).Select()
+	$s = $word.Selection
+	$s.TypeText(".")
+	$s.TypeParagraph()
+	$s.Style = $d.Styles.Item(-3)	# Heading 2
+	$s.TypeText("The target")
+	$d.Bookmarks.Add("Target", $d.Paragraphs.Last.Range) | Out-Null
+	$s.TypeParagraph()
+	$s.Style = $d.Styles.Item(-1)
+	$s.InsertBreak(7)
+	$s.Style = $d.Styles.Item(-2)
+	$s.TypeText("References")
+	$s.TypeParagraph()
+	$s.Style = $d.Styles.Item(-1)
+	$s.TypeText("Its text: ")
+	$s.InsertCrossReference(2, -1, "Target", $true)
+	$s.TypeText(", its page: ")
+	$s.InsertCrossReference(2, 7, "Target", $true)
+	$s.TypeText(", where it is: ")
+	$s.InsertCrossReference(2, 15, "Target", $true)
+	$s.TypeText(", and a link to it: ")
+	$d.Hyperlinks.Add($s.Range, "", "Target", "", "the target") | Out-Null
+	$s.TypeText(".")
+	$toc = $d.TablesOfContents.Add($d.Range(0, 0), $true, 1, 3)
+	$toc.Update()
+	Save-Document $d "word-references.docx"
+
+	# 7. Drawings (round 4b): a text box, a rectangle, an ellipse, an
+	# arrow, a star (which Quill cannot draw) and a column chart.
+	$d = $word.Documents.Add()
+	$s = $word.Selection
+	$s.TypeText("Drawings follow.")
+	$s.TypeParagraph()
+	$box = $d.Shapes.AddTextbox(1, 72, 120, 200, 50)
+	$box.TextFrame.TextRange.Text = "Text in a box"
+	$box.AlternativeText = "A text box"
+	$rectangle = $d.Shapes.AddShape(1, 72, 190, 120, 60)
+	$rectangle.Fill.ForeColor.RGB = 10092543	# yellow
+	$rectangle.Line.ForeColor.RGB = 255	# red
+	$rectangle.Line.Weight = 2
+	$d.Shapes.AddShape(9, 220, 190, 120, 60) | Out-Null
+	$arrow = $d.Shapes.AddLine(72, 270, 272, 300)
+	$arrow.Line.EndArrowheadStyle = 2
+	$d.Shapes.AddShape(92, 360, 190, 60, 60) | Out-Null
+	$s.EndKey(6) | Out-Null
+	$s.TypeText("A chart:")
+	$s.TypeParagraph()
+	$chart = $s.InlineShapes.AddChart2(-1, 51).Chart
+	$chart.ChartData.Workbook.Close()
+	$chart.HasTitle = $true
+	$chart.ChartTitle.Text = "Sales"
+	Save-Document $d "word-drawings.docx"
+
+	# 8. What Quill cannot keep: a comment, tracked changes and an
+	# equation.
+	$d = $word.Documents.Add()
+	$s = $word.Selection
+	$s.TypeText("A paragraph with a comment.")
+	$d.Comments.Add($d.Paragraphs.Item(1).Range, "A comment") | Out-Null
+	$d.Range($d.Content.End - 1, $d.Content.End - 1).Select()
+	$s = $word.Selection
+	$s.TypeParagraph()
+	$s.TypeText("An equation: ")
+	$start = $s.Start
+	$s.TypeText("a+b=c")
+	$d.OMaths.Add($d.Range($start, $s.Start)) | Out-Null
+	$d.Range($d.Content.End - 1, $d.Content.End - 1).Select()
+	$s = $word.Selection
+	$s.TypeParagraph()
+	$d.TrackRevisions = $true
+	$s.TypeText("Text typed with tracked changes on.")
+	$d.TrackRevisions = $false
+	Save-Document $d "word-lost.docx"
 } finally {
 	$word.Quit([ref]0)
 	[System.Runtime.InteropServices.Marshal]::ReleaseComObject($word) | Out-Null

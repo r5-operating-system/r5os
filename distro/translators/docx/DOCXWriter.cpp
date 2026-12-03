@@ -19,10 +19,13 @@
 #include <TranslatorFormats.h>
 #include <TranslatorRoster.h>
 
+#include <document/ChartBlock.h>
+#include <document/ContentsBlock.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
+#include <document/ShapeBlock.h>
 #include <document/Style.h>
 #include <document/Table.h>
 #include <document/TextRun.h>
@@ -33,6 +36,7 @@
 #include <new>
 #include <set>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <string>
@@ -57,6 +61,9 @@ static const char* kWP
 static const char* kA = "http://schemas.openxmlformats.org/drawingml/2006/main";
 static const char* kPic
 	= "http://schemas.openxmlformats.org/drawingml/2006/picture";
+static const char* kWPS
+	= "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
+static const char* kC = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 static const char* kRelationshipBase
 	= "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 static const char* kTypeBase
@@ -175,6 +182,7 @@ add_namespaces(pugi::xml_node root)
 	root.append_attribute("xmlns:wp") = kWP;
 	root.append_attribute("xmlns:a") = kA;
 	root.append_attribute("xmlns:pic") = kPic;
+	root.append_attribute("xmlns:wps") = kWPS;
 }
 
 
@@ -192,6 +200,7 @@ struct Relationship {
 	std::string				id;
 	std::string				type;
 	std::string				target;
+	bool					external;	// a web address
 };
 
 
@@ -220,7 +229,8 @@ public:
 
 private:
 			std::string			_AddRelationship(const char* type,
-									const std::string& target);
+									const std::string& target,
+									bool external = false);
 			void				_NameStyles();
 			std::string			_StyleID(int32 id) const;
 			int32				_NumberingID(int32 list);
@@ -252,6 +262,26 @@ private:
 			std::string			_HeaderFooter(const BFlow* flow,
 									bool header);
 
+			// Round 4b.
+			std::string			_BookmarkName(int32 id);
+			void				_Reference(pugi::xml_node paragraph,
+									const character_attributes& a,
+									uint32 mask);
+			void				_Note(pugi::xml_node paragraph,
+									const character_attributes& a,
+									uint32 mask);
+			void				_Contents(pugi::xml_node parent,
+									const BContentsBlock* contents);
+			pugi::xml_node		_Inline(pugi::xml_node parent,
+									int32 alignment, float width,
+									float height, const char* alt,
+									const char* name, const char* uri);
+			void				_Shape(pugi::xml_node parent,
+									const BShapeBlock* shape);
+			void				_Chart(pugi::xml_node parent,
+									const BChartBlock* chart);
+			std::string			_Notes(int32 kind);
+
 			std::string			_Document();
 			std::string			_Styles();
 			std::string			_Numbering();
@@ -282,6 +312,17 @@ private:
 			int32				fDrawingID;
 			int32				fHeaderCount;
 			int32				fFooterCount;
+			std::map<int32, std::string> fBookmarkNames;
+			std::set<std::string> fUsedBookmarkNames;
+			int32				fBookmarkID;
+			pugi::xml_document	fNotesXML[2];
+				// footnotes.xml and endnotes.xml
+			Relationships		fNoteRelationships[2];
+			int32				fNoteCounts[2];
+			bool				fNoNotes;
+				// in a header, footer, note or text box
+			int32				fChartCount;
+			bool				fHasContents;
 };
 
 
@@ -291,19 +332,26 @@ Writer::Writer(const BDocument& document)
 	fRelationships(&fDocumentRelationships),
 	fDrawingID(0),
 	fHeaderCount(0),
-	fFooterCount(0)
+	fFooterCount(0),
+	fBookmarkID(0),
+	fNoNotes(false),
+	fChartCount(0),
+	fHasContents(false)
 {
+	fNoteCounts[0] = fNoteCounts[1] = 0;
 	_NameStyles();
 }
 
 
 std::string
-Writer::_AddRelationship(const char* type, const std::string& target)
+Writer::_AddRelationship(const char* type, const std::string& target,
+	bool external)
 {
 	Relationship relationship;
 	relationship.id = "rId" + number((long)fRelationships->size() + 1);
 	relationship.type = std::string(kRelationshipBase) + type;
 	relationship.target = target;
+	relationship.external = external;
 	fRelationships->push_back(relationship);
 	return relationship.id;
 }
@@ -548,6 +596,9 @@ Writer::_Text(pugi::xml_node paragraph, const character_attributes& a,
 void
 Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source, bool styled)
 {
+	// A bookmark is a place in Quill. In Word it runs to the end of its
+	// paragraph, so a REF field that Word updates shows that text.
+	std::vector<std::string> openBookmarks;
 	for (int32 r = 0; r < source->CountRuns(); r++) {
 		const BTextRun* run = source->RunAt(r);
 		if (run->Length() == 0)
@@ -563,11 +614,238 @@ Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source, bool styled)
 			result.append_child("w:t").text() = "1";
 			continue;
 		}
+		if (a.field == B_FIELD_BOOKMARK) {
+			std::string name = _BookmarkName(a.field_target);
+			if (name.empty())
+				continue;
+			std::string id = number(fBookmarkID++);
+			pugi::xml_node start = paragraph.append_child("w:bookmarkStart");
+			start.append_attribute("w:id") = id.c_str();
+			start.append_attribute("w:name") = name.c_str();
+			openBookmarks.push_back(id);
+			continue;
+		}
+		if (a.field == B_FIELD_REFERENCE) {
+			_Reference(paragraph, a, mask);
+			continue;
+		}
+		if (a.field == B_FIELD_NOTE) {
+			if (!fNoNotes && fDocument.NoteAt(a.field_target) != NULL)
+				_Note(paragraph, a, mask);
+			continue;
+		}
 		if (a.field != B_FIELD_NONE)
 			continue;
-			// bookmarks, cross-references and notes: round 4b
-		_Text(paragraph, a, mask, run->Text(), run->Length());
+		const char* url = a.link != 0 ? fDocument.LinkAt(a.link) : NULL;
+		if (url == NULL || url[0] == '\0') {
+			_Text(paragraph, a, mask, run->Text(), run->Length());
+			continue;
+		}
+		// A link: to a bookmark ("#name") or a web address.
+		pugi::xml_node link = paragraph.append_child("w:hyperlink");
+		if (url[0] == '#') {
+			int32 bookmark = fDocument.FindBookmark(url + 1);
+			std::string name = bookmark != 0 ? _BookmarkName(bookmark)
+				: std::string(url + 1);
+			link.append_attribute("w:anchor") = name.c_str();
+		} else {
+			link.append_attribute("r:id") = _AddRelationship("hyperlink", url,
+				true).c_str();
+		}
+		link.append_attribute("w:history") = "1";
+		_Text(link, a, mask, run->Text(), run->Length());
 	}
+	for (size_t i = 0; i < openBookmarks.size(); i++) {
+		paragraph.append_child("w:bookmarkEnd").append_attribute("w:id")
+			= openBookmarks[i].c_str();
+	}
+}
+
+
+/*!	A bookmark's name as Word allows it: letters, digits and '_', at most
+	40, starting with a letter; each name once.
+*/
+std::string
+Writer::_BookmarkName(int32 id)
+{
+	std::map<int32, std::string>::iterator found = fBookmarkNames.find(id);
+	if (found != fBookmarkNames.end())
+		return found->second;
+	const char* source = fDocument.BookmarkName(id);
+	if (source == NULL || source[0] == '\0')
+		return std::string();
+	std::string name;
+	for (const char* c = source; *c != '\0' && name.size() < 40; c++) {
+		unsigned char ch = (unsigned char)*c;
+		if (isalnum(ch) || ch == '_')
+			name += (char)ch;
+		else if (ch < 0x80 || (ch & 0xc0) == 0xc0)
+			name += '_';
+			// one '_' for a character of several bytes
+	}
+	if (name.empty() || !isalpha((unsigned char)name[0]))
+		name = ("B" + name).substr(0, 40);
+	std::string unique = name;
+	for (int32 i = 2; fUsedBookmarkNames.count(unique) > 0; i++) {
+		std::string suffix = "_" + number(i);
+		unique = name.substr(0, 40 - suffix.size()) + suffix;
+	}
+	fUsedBookmarkNames.insert(unique);
+	fBookmarkNames[id] = unique;
+	return unique;
+}
+
+
+/*!	A cross-reference as Word's REF or PAGEREF field. Word shows what it
+	knows until its fields are updated: the text of the bookmark's paragraph,
+	or "?" for a page number or a direction.
+*/
+void
+Writer::_Reference(pugi::xml_node paragraph, const character_attributes& a,
+	uint32 mask)
+{
+	std::string name = _BookmarkName(a.field_target);
+	if (name.empty())
+		return;
+	std::string instruction;
+	if (a.field_form == B_REFERENCE_TEXT)
+		instruction = " REF " + name + " \\h ";
+	else if (a.field_form == B_REFERENCE_DIRECTION)
+		instruction = " REF " + name + " \\p \\h ";
+	else
+		instruction = " PAGEREF " + name + " \\h ";
+	std::string result = "?";
+	document_location place;
+	if (a.field_form == B_REFERENCE_TEXT
+		&& fDocument.GetBookmarkLocation(a.field_target, &place) == B_OK) {
+		BParagraph* target = fDocument.ParagraphAt(place);
+		if (target != NULL) {
+			result = target->Text();
+			for (size_t at; (at = result.find("\xef\xbf\xbc"))
+					!= std::string::npos;)
+				result.erase(at, 3);
+		}
+	}
+
+	character_attributes plain = a;
+	plain.field = B_FIELD_NONE;
+	plain.link = 0;
+	pugi::xml_node run = paragraph.append_child("w:r");
+	_RunProperties(run, plain, mask);
+	run.append_child("w:fldChar").append_attribute("w:fldCharType") = "begin";
+	run = paragraph.append_child("w:r");
+	_RunProperties(run, plain, mask);
+	pugi::xml_node code = run.append_child("w:instrText");
+	code.append_attribute("xml:space") = "preserve";
+	code.text() = instruction.c_str();
+	run = paragraph.append_child("w:r");
+	_RunProperties(run, plain, mask);
+	run.append_child("w:fldChar").append_attribute("w:fldCharType")
+		= "separate";
+	_Text(paragraph, plain, mask, result.c_str(), (int32)result.size());
+	run = paragraph.append_child("w:r");
+	_RunProperties(run, plain, mask);
+	run.append_child("w:fldChar").append_attribute("w:fldCharType") = "end";
+}
+
+
+// The superscript of a note's number, before w:lang as Word's schema
+// orders it.
+static void
+add_superscript(pugi::xml_node run)
+{
+	pugi::xml_node rPr = run.child("w:rPr");
+	if (!rPr)
+		rPr = run.prepend_child("w:rPr");
+	pugi::xml_node language = rPr.child("w:lang");
+	pugi::xml_node node = language ? rPr.insert_child_before("w:vertAlign",
+		language) : rPr.append_child("w:vertAlign");
+	node.append_attribute("w:val") = "superscript";
+}
+
+
+//! A footnote or endnote: its number here, its text in its part.
+void
+Writer::_Note(pugi::xml_node paragraph, const character_attributes& a,
+	uint32 mask)
+{
+	int32 index = fDocument.NoteKind(a.field_target) == B_ENDNOTE ? 1 : 0;
+	const char* element = index == 1 ? "w:endnote" : "w:footnote";
+	pugi::xml_node root = fNotesXML[index].document_element();
+	if (!root) {
+		// The separator lines come first, with the IDs settings.xml names.
+		root = start_part(fNotesXML[index], index == 1 ? "w:endnotes"
+			: "w:footnotes");
+		add_namespaces(root);
+		const char* kSeparators[][2] = {
+			{ "-1", "separator" }, { "0", "continuationSeparator" }
+		};
+		for (int32 i = 0; i < 2; i++) {
+			pugi::xml_node note = root.append_child(element);
+			note.append_attribute("w:type") = kSeparators[i][1];
+			note.append_attribute("w:id") = kSeparators[i][0];
+			pugi::xml_node p = note.append_child("w:p");
+			pugi::xml_node pPr = p.append_child("w:pPr");
+			pugi::xml_node spacing = pPr.append_child("w:spacing");
+			spacing.append_attribute("w:after") = "0";
+			spacing.append_attribute("w:line") = "240";
+			spacing.append_attribute("w:lineRule") = "auto";
+			p.append_child("w:r").append_child(i == 0 ? "w:separator"
+				: "w:continuationSeparator");
+		}
+	}
+	std::string id = number(++fNoteCounts[index]);
+
+	character_attributes plain = a;
+	plain.field = B_FIELD_NONE;
+	plain.link = 0;
+	pugi::xml_node run = paragraph.append_child("w:r");
+	_RunProperties(run, plain, mask);
+	add_superscript(run);
+	run.append_child(index == 1 ? "w:endnoteReference"
+		: "w:footnoteReference").append_attribute("w:id") = id.c_str();
+
+	pugi::xml_node note = root.append_child(element);
+	note.append_attribute("w:id") = id.c_str();
+	Relationships* outer = fRelationships;
+	fRelationships = &fNoteRelationships[index];
+	bool noNotes = fNoNotes;
+	fNoNotes = true;
+	_Flow(note, fDocument.NoteAt(a.field_target));
+	fNoNotes = noNotes;
+	fRelationships = outer;
+	if (!note.child("w:p"))
+		note.append_child("w:p");
+	// The note's own number starts its first paragraph, then a space, as
+	// Word writes it.
+	pugi::xml_node first = note.child("w:p");
+	pugi::xml_node pPr = first.child("w:pPr");
+	pugi::xml_node mark = pPr ? first.insert_child_after("w:r", pPr)
+		: first.prepend_child("w:r");
+	add_superscript(mark);
+	mark.append_child(index == 1 ? "w:endnoteRef" : "w:footnoteRef");
+	pugi::xml_node space = first.insert_child_after("w:r", mark);
+	pugi::xml_node t = space.append_child("w:t");
+	t.append_attribute("xml:space") = "preserve";
+	t.text() = " ";
+}
+
+
+//! footnotes.xml or endnotes.xml as a part; its relationship ID.
+std::string
+Writer::_Notes(int32 index)
+{
+	if (!fNotesXML[index].document_element())
+		return std::string();
+	Part part;
+	part.name = index == 1 ? "word/endnotes.xml" : "word/footnotes.xml";
+	part.type = std::string(kTypeBase) + (index == 1 ? "endnotes+xml"
+		: "footnotes+xml");
+	part.content = save(fNotesXML[index]);
+	part.relationships = fNoteRelationships[index];
+	fParts.push_back(part);
+	return _AddRelationship(index == 1 ? "endnotes" : "footnotes",
+		index == 1 ? "endnotes.xml" : "footnotes.xml");
 }
 
 
@@ -737,8 +1015,19 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 				b++;
 				break;
 			}
+			case B_CONTENTS_BLOCK:
+				_Contents(parent, static_cast<const BContentsBlock*>(block));
+				lastWasTable = false;
+				break;
+			case B_SHAPE_BLOCK:
+				_Shape(parent, static_cast<const BShapeBlock*>(block));
+				lastWasTable = false;
+				break;
+			case B_CHART_BLOCK:
+				_Chart(parent, static_cast<const BChartBlock*>(block));
+				lastWasTable = false;
+				break;
 			default:
-				// Contents, shapes and charts: round 4b.
 				break;
 		}
 	}
@@ -1055,6 +1344,417 @@ Writer::_Image(pugi::xml_node parent, const BImageBlock* image)
 }
 
 
+// #pragma mark - contents, shapes and charts
+
+
+/*!	The table of contents as Word's own: a TOC field in a w:sdt. Its
+	entries are the headings without page numbers; Word adds those when
+	the table is updated.
+*/
+void
+Writer::_Contents(pugi::xml_node parent, const BContentsBlock* contents)
+{
+	fHasContents = true;
+	const contents_format& format = contents->Format();
+	pugi::xml_node sdt = parent.append_child("w:sdt");
+	pugi::xml_node part = sdt.append_child("w:sdtPr")
+		.append_child("w:docPartObj");
+	set_value(part, "w:docPartGallery", "Table of Contents");
+	part.append_child("w:docPartUnique");
+	pugi::xml_node content = sdt.append_child("w:sdtContent");
+	character_attributes text = fDocument.DefaultAttributes();
+	if (contents->Title()[0] != '\0') {
+		pugi::xml_node title = content.append_child("w:p");
+		set_value(title.append_child("w:pPr"), "w:pStyle", "TOCHeading");
+		_Text(title, text, 0, contents->Title(), strlen(contents->Title()));
+	}
+
+	std::string instruction = " TOC \\o \"1-" + number(format.levels)
+		+ "\"";
+	if ((format.flags & B_CONTENTS_LINKS) != 0)
+		instruction += " \\h";
+	if ((format.flags & B_CONTENTS_PAGE_NUMBERS) == 0)
+		instruction += " \\n";
+	instruction += " \\z \\u ";
+	const page_setup& page = fDocument.SectionAt(0)->PageSetup();
+	float width = page.width - page.left_margin - page.right_margin;
+
+	std::vector<std::pair<int32, std::string> > entries;
+	for (int32 s = 0; s < fDocument.CountSections(); s++) {
+		BSection* section = fDocument.SectionAt(s);
+		for (int32 b = 0; b < section->CountBlocks(); b++) {
+			BParagraph* heading = fDocument.ParagraphAt(s, b);
+			const BStyle* style = heading != NULL
+				? fDocument.FindStyle(heading->Attributes().style) : NULL;
+			if (style == NULL || strncmp(style->Name(), "Heading ", 8) != 0)
+				continue;
+			int32 level = atoi(style->Name() + 8);
+			if (level < 1 || level > format.levels)
+				continue;
+			std::string entry(heading->Text());
+			for (size_t at; (at = entry.find("\xef\xbf\xbc"))
+					!= std::string::npos;)
+				entry.erase(at, 3);
+			entries.push_back(std::make_pair(level, entry));
+		}
+	}
+	if (entries.empty())
+		entries.push_back(std::make_pair((int32)1, std::string()));
+
+	for (size_t i = 0; i < entries.size(); i++) {
+		pugi::xml_node p = content.append_child("w:p");
+		pugi::xml_node pPr = p.append_child("w:pPr");
+		if ((format.flags & B_CONTENTS_PAGE_NUMBERS) != 0) {
+			pugi::xml_node tab = pPr.append_child("w:tabs")
+				.append_child("w:tab");
+			tab.append_attribute("w:val") = "right";
+			tab.append_attribute("w:leader")
+				= (format.flags & B_CONTENTS_DOT_LEADERS) != 0 ? "dot"
+					: "none";
+			tab.append_attribute("w:pos") = twips(width).c_str();
+		}
+		pugi::xml_node spacing = pPr.append_child("w:spacing");
+		spacing.append_attribute("w:after") = "100";
+		if (entries[i].first > 1) {
+			pPr.append_child("w:ind").append_attribute("w:left")
+				= twips((entries[i].first - 1) * 11.0f).c_str();
+		}
+		if (i == 0) {
+			pugi::xml_node run = p.append_child("w:r");
+			run.append_child("w:fldChar").append_attribute("w:fldCharType")
+				= "begin";
+			pugi::xml_node code = p.append_child("w:r")
+				.append_child("w:instrText");
+			code.append_attribute("xml:space") = "preserve";
+			code.text() = instruction.c_str();
+			p.append_child("w:r").append_child("w:fldChar")
+				.append_attribute("w:fldCharType") = "separate";
+		}
+		_Text(p, text, 0, entries[i].second.c_str(),
+			(int32)entries[i].second.size());
+		if (i + 1 == entries.size()) {
+			p.append_child("w:r").append_child("w:fldChar")
+				.append_attribute("w:fldCharType") = "end";
+		}
+	}
+}
+
+
+/*!	A drawing on a line of its own, aligned as it is: the paragraph, the
+	wp:inline frame and its a:graphicData of type `uri`, which is returned.
+*/
+pugi::xml_node
+Writer::_Inline(pugi::xml_node parent, int32 alignment, float width,
+	float height, const char* alt, const char* name, const char* uri)
+{
+	static const char* kAlignments[] = { "left", "center", "right", "both" };
+	if (alignment < 0 || alignment > 2)
+		alignment = 0;
+	int32 drawingID = ++fDrawingID;
+	pugi::xml_node p = parent.append_child("w:p");
+	pugi::xml_node pPr = p.append_child("w:pPr");
+	pugi::xml_node spacing = pPr.append_child("w:spacing");
+	spacing.append_attribute("w:before") = "0";
+	if (alignment != 0)
+		set_value(pPr, "w:jc", kAlignments[alignment]);
+	pugi::xml_node frame = p.append_child("w:r").append_child("w:drawing")
+		.append_child("wp:inline");
+	frame.append_attribute("distT") = "0";
+	frame.append_attribute("distB") = "0";
+	frame.append_attribute("distL") = "0";
+	frame.append_attribute("distR") = "0";
+	pugi::xml_node extent = frame.append_child("wp:extent");
+	extent.append_attribute("cx") = emu(width).c_str();
+	extent.append_attribute("cy") = emu(height).c_str();
+	pugi::xml_node effect = frame.append_child("wp:effectExtent");
+	effect.append_attribute("l") = "0";
+	effect.append_attribute("t") = "0";
+	effect.append_attribute("r") = "0";
+	effect.append_attribute("b") = "0";
+	pugi::xml_node properties = frame.append_child("wp:docPr");
+	properties.append_attribute("id") = number(drawingID).c_str();
+	properties.append_attribute("name")
+		= (std::string(name) + " " + number(drawingID)).c_str();
+	if (alt != NULL && alt[0] != '\0')
+		properties.append_attribute("descr") = alt;
+	frame.append_child("wp:cNvGraphicFramePr");
+	pugi::xml_node data = frame.append_child("a:graphic")
+		.append_child("a:graphicData");
+	data.append_attribute("uri") = uri;
+	return data;
+}
+
+
+static void
+add_fill(pugi::xml_node parent, const rgb_color& color)
+{
+	if (color.alpha == 0) {
+		parent.append_child("a:noFill");
+		return;
+	}
+	pugi::xml_node value = parent.append_child("a:solidFill")
+		.append_child("a:srgbClr");
+	value.append_attribute("val") = hex(color).c_str();
+	if (color.alpha < 255) {
+		value.append_child("a:alpha").append_attribute("val")
+			= number(color.alpha * 100000L / 255).c_str();
+	}
+}
+
+
+//! A shape as a Word 2010 shape (wps:wsp); a text box with its text.
+void
+Writer::_Shape(pugi::xml_node parent, const BShapeBlock* shape)
+{
+	const shape_format& format = shape->Format();
+	shape_kind kind = shape->ShapeKind();
+	bool line = kind == B_SHAPE_LINE || kind == B_SHAPE_ARROW;
+	pugi::xml_node data = _Inline(parent, format.alignment, format.width,
+		line ? std::max(0.0f, format.height) : format.height,
+		shape->AltText(), kind == B_SHAPE_TEXT_BOX ? "Text Box" : "Shape",
+		kWPS);
+	pugi::xml_node wsp = data.append_child("wps:wsp");
+	pugi::xml_node nonVisual = wsp.append_child("wps:cNvSpPr");
+	if (kind == B_SHAPE_TEXT_BOX)
+		nonVisual.append_attribute("txBox") = "1";
+	pugi::xml_node properties = wsp.append_child("wps:spPr");
+	pugi::xml_node transform = properties.append_child("a:xfrm");
+	if (line && (format.flags & B_SHAPE_FLIP_LINE) != 0)
+		transform.append_attribute("flipV") = "1";
+	pugi::xml_node offset = transform.append_child("a:off");
+	offset.append_attribute("x") = "0";
+	offset.append_attribute("y") = "0";
+	pugi::xml_node size = transform.append_child("a:ext");
+	size.append_attribute("cx") = emu(format.width).c_str();
+	size.append_attribute("cy") = emu(format.height).c_str();
+	pugi::xml_node geometry = properties.append_child("a:prstGeom");
+	geometry.append_attribute("prst") = kind == B_SHAPE_ELLIPSE ? "ellipse"
+		: line ? "line" : "rect";
+	geometry.append_child("a:avLst");
+	if (!line)
+		add_fill(properties, format.fill_color);
+	pugi::xml_node outline = properties.append_child("a:ln");
+	if (format.line_color.alpha == 0)
+		outline.append_child("a:noFill");
+	else {
+		outline.append_attribute("w") = emu(format.line_width > 0
+			? format.line_width : 0.75f).c_str();
+		add_fill(outline, format.line_color);
+		if (kind == B_SHAPE_ARROW) {
+			outline.append_child("a:tailEnd").append_attribute("type")
+				= "triangle";
+		}
+	}
+	if (kind == B_SHAPE_TEXT_BOX) {
+		pugi::xml_node content = wsp.append_child("wps:txbx")
+			.append_child("w:txbxContent");
+		bool noNotes = fNoNotes;
+		fNoNotes = true;
+		_Flow(content, shape->Flow());
+		fNoNotes = noNotes;
+		if (!content.child("w:p"))
+			content.append_child("w:p");
+	}
+	pugi::xml_node body = wsp.append_child("wps:bodyPr");
+	body.append_attribute("rot") = "0";
+	body.append_attribute("vert") = "horz";
+	body.append_attribute("wrap") = "square";
+	body.append_attribute("anchor") = "t";
+	if (kind != B_SHAPE_TEXT_BOX)
+		body.append_attribute("anchorCtr") = "0";
+}
+
+
+// A series' name, a column of labels or of values as a cached reference to
+// the chart's table ("Sheet1"), as Word writes them.
+static void
+add_chart_strings(pugi::xml_node parent, const std::string& formula,
+	const std::vector<std::string>& values)
+{
+	pugi::xml_node reference = parent.append_child("c:strRef");
+	reference.append_child("c:f").text() = formula.c_str();
+	pugi::xml_node cache = reference.append_child("c:strCache");
+	cache.append_child("c:ptCount").append_attribute("val")
+		= number((long)values.size()).c_str();
+	for (size_t i = 0; i < values.size(); i++) {
+		pugi::xml_node point = cache.append_child("c:pt");
+		point.append_attribute("idx") = number((long)i).c_str();
+		point.append_child("c:v").text() = values[i].c_str();
+	}
+}
+
+
+static void
+add_value(pugi::xml_node parent, const char* name, const char* value)
+{
+	parent.append_child(name).append_attribute("val") = value;
+}
+
+
+static void
+add_labels(pugi::xml_node parent, bool values)
+{
+	pugi::xml_node labels = parent.append_child("c:dLbls");
+	add_value(labels, "c:showLegendKey", "0");
+	add_value(labels, "c:showVal", values ? "1" : "0");
+	add_value(labels, "c:showCatName", "0");
+	add_value(labels, "c:showSerName", "0");
+	add_value(labels, "c:showPercent", "0");
+	add_value(labels, "c:showBubbleSize", "0");
+}
+
+
+//! A chart as a chart part with its numbers cached; no workbook.
+void
+Writer::_Chart(pugi::xml_node parent, const BChartBlock* chart)
+{
+	const chart_format& format = chart->Format();
+	std::string file = "chart" + number(++fChartCount) + ".xml";
+	std::string relationship = _AddRelationship("chart", "charts/" + file);
+	pugi::xml_node data = _Inline(parent, format.alignment, format.width,
+		format.height, chart->AltText(), "Chart",
+		"http://schemas.openxmlformats.org/drawingml/2006/chart");
+	pugi::xml_node reference = data.append_child("c:chart");
+	reference.append_attribute("xmlns:c") = kC;
+	reference.append_attribute("r:id") = relationship.c_str();
+
+	pugi::xml_document xml;
+	pugi::xml_node root = start_part(xml, "c:chartSpace");
+	root.append_attribute("xmlns:c") = kC;
+	root.append_attribute("xmlns:a") = kA;
+	root.append_attribute("xmlns:r") = kR;
+	add_value(root, "c:roundedCorners", "0");
+	pugi::xml_node node = root.append_child("c:chart");
+	if (chart->Title()[0] != '\0') {
+		pugi::xml_node title = node.append_child("c:title");
+		pugi::xml_node rich = title.append_child("c:tx")
+			.append_child("c:rich");
+		rich.append_child("a:bodyPr");
+		rich.append_child("a:p").append_child("a:r").append_child("a:t")
+			.text() = chart->Title();
+		add_value(title, "c:overlay", "0");
+	} else
+		add_value(node, "c:autoTitleDeleted", "1");
+
+	pugi::xml_node plot = node.append_child("c:plotArea");
+	plot.append_child("c:layout");
+	bool values = (format.flags & B_CHART_VALUES) != 0;
+	pugi::xml_node group;
+	if (format.kind == B_CHART_PIE) {
+		group = plot.append_child("c:pieChart");
+		add_value(group, "c:varyColors", "1");
+	} else if (format.kind == B_CHART_LINE) {
+		group = plot.append_child("c:lineChart");
+		add_value(group, "c:grouping", "standard");
+		add_value(group, "c:varyColors", "0");
+	} else {
+		group = plot.append_child("c:barChart");
+		add_value(group, "c:barDir", "col");
+		add_value(group, "c:grouping", "clustered");
+		add_value(group, "c:varyColors", "0");
+	}
+
+	int32 rows = chart->CountRows();
+	int32 series = format.kind == B_CHART_PIE ? 1 : chart->CountSeries();
+	std::vector<std::string> labels;
+	for (int32 r = 0; r < rows; r++)
+		labels.push_back(chart->RowLabel(r));
+	std::string last = number(rows + 1);
+	for (int32 s = 0; s < series; s++) {
+		std::string column(1, (char)('B' + s));
+		pugi::xml_node line = group.append_child("c:ser");
+		add_value(line, "c:idx", number(s).c_str());
+		add_value(line, "c:order", number(s).c_str());
+		add_chart_strings(line.append_child("c:tx"),
+			"Sheet1!$" + column + "$1",
+			std::vector<std::string>(1, chart->SeriesName(s)));
+		if (format.kind == B_CHART_BAR)
+			add_value(line, "c:invertIfNegative", "0");
+		if (format.kind == B_CHART_LINE) {
+			pugi::xml_node marker = line.append_child("c:marker");
+			add_value(marker, "c:symbol", "circle");
+		}
+		add_chart_strings(line.append_child("c:cat"),
+			"Sheet1!$A$2:$A$" + last, labels);
+		pugi::xml_node reference = line.append_child("c:val")
+			.append_child("c:numRef");
+		reference.append_child("c:f").text() = ("Sheet1!$" + column + "$2:$"
+			+ column + "$" + last).c_str();
+		pugi::xml_node cache = reference.append_child("c:numCache");
+		cache.append_child("c:formatCode").text() = "General";
+		add_value(cache, "c:ptCount", number(rows).c_str());
+		for (int32 r = 0; r < rows; r++) {
+			pugi::xml_node point = cache.append_child("c:pt");
+			point.append_attribute("idx") = number(r).c_str();
+			char value[64];
+			snprintf(value, sizeof(value), "%.15g", chart->Value(r, s));
+			point.append_child("c:v").text() = value;
+		}
+		if (format.kind == B_CHART_LINE)
+			add_value(line, "c:smooth", "0");
+	}
+	add_labels(group, values);
+	if (format.kind == B_CHART_PIE)
+		add_value(group, "c:firstSliceAng", "0");
+	else {
+		if (format.kind == B_CHART_BAR)
+			add_value(group, "c:gapWidth", "150");
+		else
+			add_value(group, "c:marker", "1");
+		add_value(group, "c:axId", "1");
+		add_value(group, "c:axId", "2");
+		pugi::xml_node categories = plot.append_child("c:catAx");
+		add_value(categories, "c:axId", "1");
+		add_value(categories.append_child("c:scaling"), "c:orientation",
+			"minMax");
+		add_value(categories, "c:delete", "0");
+		add_value(categories, "c:axPos", "b");
+		pugi::xml_node categoryFormat = categories.append_child("c:numFmt");
+		categoryFormat.append_attribute("formatCode") = "General";
+		categoryFormat.append_attribute("sourceLinked") = "1";
+		add_value(categories, "c:majorTickMark", "none");
+		add_value(categories, "c:minorTickMark", "none");
+		add_value(categories, "c:tickLblPos", "nextTo");
+		add_value(categories, "c:crossAx", "2");
+		add_value(categories, "c:crosses", "autoZero");
+		add_value(categories, "c:auto", "1");
+		add_value(categories, "c:lblAlgn", "ctr");
+		add_value(categories, "c:lblOffset", "100");
+		add_value(categories, "c:noMultiLvlLbl", "0");
+		pugi::xml_node axis = plot.append_child("c:valAx");
+		add_value(axis, "c:axId", "2");
+		add_value(axis.append_child("c:scaling"), "c:orientation", "minMax");
+		add_value(axis, "c:delete", "0");
+		add_value(axis, "c:axPos", "l");
+		axis.append_child("c:majorGridlines");
+		pugi::xml_node axisFormat = axis.append_child("c:numFmt");
+		axisFormat.append_attribute("formatCode") = "General";
+		axisFormat.append_attribute("sourceLinked") = "1";
+		add_value(axis, "c:majorTickMark", "none");
+		add_value(axis, "c:minorTickMark", "none");
+		add_value(axis, "c:tickLblPos", "nextTo");
+		add_value(axis, "c:crossAx", "1");
+		add_value(axis, "c:crosses", "autoZero");
+		add_value(axis, "c:crossBetween", "between");
+	}
+	if ((format.flags & B_CHART_LEGEND) != 0) {
+		pugi::xml_node legend = node.append_child("c:legend");
+		add_value(legend, "c:legendPos", format.kind == B_CHART_PIE ? "r"
+			: "b");
+		add_value(legend, "c:overlay", "0");
+	}
+	add_value(node, "c:plotVisOnly", "1");
+	add_value(node, "c:dispBlanksAs", "gap");
+
+	Part part;
+	part.name = "word/charts/" + file;
+	part.type = "application/vnd.openxmlformats-officedocument."
+		"drawingml.chart+xml";
+	part.content = save(xml);
+	fParts.push_back(part);
+}
+
+
 // #pragma mark - parts
 
 
@@ -1074,7 +1774,10 @@ Writer::_HeaderFooter(const BFlow* flow, bool header)
 	add_namespaces(root);
 	Relationships* outer = fRelationships;
 	fRelationships = &part.relationships;
+	bool noNotes = fNoNotes;
+	fNoNotes = true;
 	_Flow(root, flow);
+	fNoNotes = noNotes;
 	fRelationships = outer;
 	if (strcmp(root.last_child().name(), "w:p") != 0)
 		root.append_child("w:p");
@@ -1324,6 +2027,27 @@ Writer::_Styles()
 		_RunProperties(style, characters, source->CharacterMask()
 			& B_CHARACTER_ALL, false);
 	}
+
+	// The title of a table of contents, when the document has no such
+	// style of its own.
+	bool hasHeading = false;
+	for (std::map<int32, std::string>::const_iterator i = fStyleIDs.begin();
+			i != fStyleIDs.end(); i++)
+		hasHeading = hasHeading || i->second == "TOCHeading";
+	if (fHasContents && !hasHeading) {
+		pugi::xml_node style = root.append_child("w:style");
+		style.append_attribute("w:type") = "paragraph";
+		style.append_attribute("w:styleId") = "TOCHeading";
+		set_value(style, "w:name", "TOC Heading");
+		style.append_child("w:qFormat");
+		pugi::xml_node spacing = style.append_child("w:pPr")
+			.append_child("w:spacing");
+		spacing.append_attribute("w:before") = "240";
+		spacing.append_attribute("w:after") = "120";
+		pugi::xml_node rPr = style.append_child("w:rPr");
+		rPr.append_child("w:b");
+		set_value(rPr, "w:sz", "32");
+	}
 	return save(xml);
 }
 
@@ -1379,6 +2103,16 @@ Writer::_Settings() const
 	pugi::xml_document xml;
 	pugi::xml_node root = start_part(xml, "w:settings");
 	root.append_attribute("xmlns:w") = kW;
+	// The separator lines of the notes, by their IDs in the notes parts.
+	for (int32 i = 0; i < 2; i++) {
+		if (!fNotesXML[i].document_element())
+			continue;
+		pugi::xml_node properties = root.append_child(i == 1
+			? "w:endnotePr" : "w:footnotePr");
+		const char* element = i == 1 ? "w:endnote" : "w:footnote";
+		properties.append_child(element).append_attribute("w:id") = "-1";
+		properties.append_child(element).append_attribute("w:id") = "0";
+	}
 	// Word 2013 and later, so Word does not open it in compatibility mode.
 	pugi::xml_node setting = root.append_child("w:compat")
 		.append_child("w:compatSetting");
@@ -1434,6 +2168,8 @@ Writer::_Relationships(const Relationships& relationships) const
 		node.append_attribute("Id") = relationships[i].id.c_str();
 		node.append_attribute("Type") = relationships[i].type.c_str();
 		node.append_attribute("Target") = relationships[i].target.c_str();
+		if (relationships[i].external)
+			node.append_attribute("TargetMode") = "External";
 	}
 	return save(xml);
 }
@@ -1523,6 +2259,8 @@ Writer::Write(BPositionIO& target)
 	_AddRelationship("settings", "settings.xml");
 	if (!fLists.empty())
 		_AddRelationship("numbering", "numbering.xml");
+	_Notes(0);
+	_Notes(1);
 
 	Relationships package;
 	fRelationships = &package;
@@ -1534,6 +2272,7 @@ Writer::Write(BPositionIO& target)
 	core.type = "http://schemas.openxmlformats.org/package/2006/"
 		"relationships/metadata/core-properties";
 	core.target = "docProps/core.xml";
+	core.external = false;
 	package.push_back(core);
 	std::string packageRelationships = _Relationships(package);
 
@@ -1579,8 +2318,10 @@ Writer::Write(BPositionIO& target)
 		entry.data = fParts[i].content;
 		entries.push_back(entry);
 		if (!fParts[i].relationships.empty()) {
-			std::string file = fParts[i].name.substr(5);
-			entry.name = "word/_rels/" + file + ".rels";
+			// "word/charts/chart1.xml" -> "word/charts/_rels/chart1.xml.rels"
+			size_t slash = fParts[i].name.rfind('/');
+			entry.name = fParts[i].name.substr(0, slash + 1) + "_rels/"
+				+ fParts[i].name.substr(slash + 1) + ".rels";
 			entry.data = _Relationships(fParts[i].relationships);
 			entries.push_back(entry);
 		}
