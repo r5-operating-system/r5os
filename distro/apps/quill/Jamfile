@@ -11,6 +11,8 @@ SubDir HAIKU_TOP src apps quill ;
 SubDirSysHdrs [ FDirName $(HAIKU_TOP) src libs harfbuzz src ] ;
 
 local sources =
+	ChartDataWindow.cpp
+	ChartDrawing.cpp
 	Chrome.cpp
 	DocumentLayout.cpp
 	FontFiles.cpp
@@ -20,6 +22,7 @@ local sources =
 	QuillSettingsWindow.cpp
 	QuillWindow.cpp
 	SidePanel.cpp
+	Templates.cpp
 	TextLayout.cpp
 	;
 

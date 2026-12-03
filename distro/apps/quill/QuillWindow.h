@@ -25,7 +25,9 @@ class BMenuItem;
 class BMessageRunner;
 
 namespace BDocumentKit {
+	class BBlock;
 	class BImageBlock;
+	class BShapeBlock;
 	class BTable;
 }
 
@@ -139,6 +141,17 @@ private:
 			void				_SetLink(const char* url);
 			void				_ImageMessage(BMessage* message);
 			void				_UpdateObject();
+			BDocumentKit::BBlock* _SelectedBlock(
+									BDocumentKit::document_location* where,
+									int32 kind) const;
+			BDocumentKit::BShapeBlock* _CurrentShape(
+									BDocumentKit::document_location* where,
+									bool* inside) const;
+			void				_InsertShape(int32 kind);
+			void				_InsertChart();
+			void				_ShapeMessage(BMessage* message);
+			void				_ChartMessage(BMessage* message);
+			void				_SaveAsTemplate(const char* name);
 
 			BDocumentKit::BDocument* fDocument;
 			BDocumentKit::BEditHistory fHistory;
@@ -203,6 +216,7 @@ private:
 			BMenuItem*			fInsertTableItem;
 			BMenuItem*			fInsertImageItem;
 			BMenu*				fInsertMenu;
+			BMenu*				fShapeMenu;
 			BMenuItem*			fMergeItem;
 			BMessageRunner*		fAutosaveRunner;
 			BMessage*			fPrintSettings;

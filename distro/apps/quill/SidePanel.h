@@ -22,7 +22,9 @@ class BMenuField;
 class BTextControl;
 
 namespace BDocumentKit {
+	class BChartBlock;
 	class BImageBlock;
+	class BShapeBlock;
 	class BTable;
 }
 namespace BAppearanceKit {
@@ -49,9 +51,9 @@ extern const char* kHighlightColorNames[];
 extern const int32 kHighlightColorCount;
 
 
-// The panel beside the page, 280 wide: Styles, Text, Page, and Table or
-// Image (the table the caret is in, the chosen image), in one segmented
-// control. Sends the window the same messages as the menus.
+// The panel beside the page, 280 wide: Styles, Text, Page, and Table,
+// Image, Shape or Chart (the table the caret is in, the chosen object, the
+// text box the caret is in), in one segmented control. Sends the window the same messages as the menus.
 class SidePanel : public ChromeView {
 public:
 	enum {
@@ -85,7 +87,8 @@ public:
 			int32				SelectedStyle() const;
 			// The page numbers in the footer, as MSG_PAGE_NUMBERS counts.
 			void				SetPageNumbers(int32 kind);
-			// The fourth tab: B_TABLE_BLOCK, B_IMAGE_BLOCK, or 0 (off).
+			// The fourth tab: B_TABLE_BLOCK, B_IMAGE_BLOCK, B_SHAPE_BLOCK,
+			// B_CHART_BLOCK, or 0 (off).
 			void				SetObject(int32 kind);
 			int32				Object() const { return fObject; }
 			void				UpdateTable(
@@ -93,6 +96,10 @@ public:
 									int32 row, int32 column);
 			void				UpdateImage(
 									const BDocumentKit::BImageBlock& image);
+			void				UpdateShape(
+									const BDocumentKit::BShapeBlock& shape);
+			void				UpdateChart(
+									const BDocumentKit::BChartBlock& chart);
 
 private:
 			BView*				_StylesCard();
@@ -100,6 +107,9 @@ private:
 			BView*				_PageCard();
 			BView*				_TableCard();
 			BView*				_ImageCard();
+			BView*				_ShapeCard();
+			BView*				_ChartCard();
+			int32				_ObjectCard() const;
 			void				_SetLength(BTextControl* control,
 									float points);
 			void				_SendParagraph(BTextControl* control,
@@ -154,6 +164,25 @@ private:
 			BTextControl*		fCaption;
 			BTextControl*		fAltText;
 			float				fImageRatio;
+
+			BTextControl*		fShapeWidth;
+			BTextControl*		fShapeHeight;
+			BMenuField*			fShapeKind;
+			BMenuField*			fLine;
+			BAppearanceKit::BColorDots* fLineColor;
+			BAppearanceKit::BColorDots* fFill;
+			BMenuField*			fShapeAlign;
+			BCheckBox*			fFlip;
+			BTextControl*		fShapeAlt;
+
+			BMenuField*			fChartKind;
+			BTextControl*		fChartTitle;
+			BTextControl*		fChartWidth;
+			BTextControl*		fChartHeight;
+			BCheckBox*			fLegend;
+			BCheckBox*			fValues;
+			BMenuField*			fChartAlign;
+			BTextControl*		fChartAlt;
 };
 
 

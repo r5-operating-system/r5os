@@ -879,8 +879,9 @@ PageView::_DeleteImage()
 bool
 PageView::_BlockNextTo(const document_location& caret, bool forward)
 {
-	// A table or image next to the caret, at the edge of a paragraph of a
-	// flow (not in a cell): an image gets chosen, a table stays.
+	// A table or object next to the caret, at the edge of a paragraph of a
+	// flow (not in a cell): an image, shape, chart or contents gets chosen,
+	// a table stays.
 	if (caret.cell != 0)
 		return false;
 	BParagraph* paragraph = fDocument->ParagraphAt(caret);
@@ -892,8 +893,7 @@ PageView::_BlockNextTo(const document_location& caret, bool forward)
 		? flow->BlockAt(caret.block + (forward ? 1 : -1)) : NULL;
 	if (block == NULL || block->Kind() == BDocumentKit::B_PARAGRAPH_BLOCK)
 		return false;
-	if (block->Kind() == BDocumentKit::B_IMAGE_BLOCK
-		|| block->Kind() == BDocumentKit::B_CONTENTS_BLOCK) {
+	if (block->Kind() != BDocumentKit::B_TABLE_BLOCK) {
 		document_location image = caret;
 		image.block += forward ? 1 : -1;
 		image.offset = 0;

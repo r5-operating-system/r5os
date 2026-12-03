@@ -23,6 +23,10 @@
 enum {
 	// File
 	MSG_NEW					= 'qnew',
+	MSG_NEW_FROM_TEMPLATE	= 'qntp',	// shows the template chooser
+	MSG_TEMPLATE_CHOSEN		= 'qtch',	// int32 "template" or ref "refs"
+	MSG_SAVE_AS_TEMPLATE	= 'qsat',	// asks the name
+	MSG_TEMPLATE_NAME		= 'qtpn',	// string "name"
 	MSG_OPEN				= 'qopn',
 	MSG_SAVE				= 'qsav',
 	MSG_SAVE_AS				= 'qsas',
@@ -62,6 +66,9 @@ enum {
 	MSG_INSERT_ENDNOTE		= 'qien',
 	MSG_SECTION_BREAK		= 'qsbr',
 	MSG_COLUMN_BREAK		= 'qcbr',
+	MSG_INSERT_TEXT_BOX		= 'qitx',
+	MSG_INSERT_SHAPE		= 'qish',	// int32 "shape" (shape_kind)
+	MSG_INSERT_CHART		= 'qich',	// from the table the caret is in
 
 	// Table: the table the caret is in
 	MSG_TABLE_ROW			= 'qtrw',	// int32 "where": 0 above, 1 below;
@@ -84,6 +91,20 @@ enum {
 										// "alt"
 	MSG_IMAGE_RESET_SIZE	= 'qirs',
 	MSG_IMAGE_REPLACE		= 'qirp',
+
+	// Shape: the chosen shape, or the text box the caret is in
+	MSG_SHAPE_FORMAT		= 'qsfm',	// any of float "width", "height",
+										// "line width"; rgb "line", "fill"
+										// (alpha 0 for none); int32
+										// "align", "shape"; bool "flip";
+										// string "alt"
+	// Chart: the chosen chart
+	MSG_CHART_FORMAT		= 'qcfm',	// any of float "width", "height";
+										// int32 "kind", "align"; bool
+										// "legend", "values"; string
+										// "title", "alt"
+	MSG_CHART_DATA			= 'qcdt',	// shows the grid of numbers
+	MSG_CHART_DATA_SET		= 'qcds',	// message "chart": its archive
 
 	// Format
 	MSG_BOLD				= 'qbld',

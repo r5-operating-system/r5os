@@ -16,15 +16,18 @@
 #include <String.h>
 
 #include <document/Block.h>
+#include <document/ChartBlock.h>
 #include <document/ContentsBlock.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
+#include <document/ShapeBlock.h>
 #include <document/Style.h>
 #include <document/Table.h>
 #include <document/TextRun.h>
 
+#include <algorithm>
 #include <map>
 #include <math.h>
 #include <set>
@@ -54,6 +57,8 @@ static const char* kSvg
 static const char* kMeta = "urn:oasis:names:tc:opendocument:xmlns:meta:1.0";
 static const char* kDc = "http://purl.org/dc/elements/1.1/";
 static const char* kTable = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
+static const char* kChart = "urn:oasis:names:tc:opendocument:xmlns:chart:1.0";
+static const char* kChartType = "application/vnd.oasis.opendocument.chart";
 static const char* kDraw
 	= "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0";
 static const char* kXlink = "http://www.w3.org/1999/xlink";
@@ -191,6 +196,26 @@ struct TableStyle {
 
 struct GraphicStyle {
 	int32				wrap;
+	// Round 3b: a shape draws its line and fill; a text box frame its
+	// border and background; an arrow ends in the "Arrow" marker.
+	bool				shape;
+	bool				frame;
+	bool				arrow;
+	rgb_color			line;
+	rgb_color			fill;
+	float				lineWidth;
+
+	GraphicStyle()
+		:
+		wrap(B_IMAGE_WRAP_INLINE),
+		shape(false),
+		frame(false),
+		arrow(false),
+		line(make_color(0, 0, 0, 0)),
+		fill(make_color(0, 0, 0, 0)),
+		lineWidth(0)
+	{
+	}
 };
 
 
@@ -203,6 +228,14 @@ struct AutomaticStyles {
 	std::vector<TableStyle>		tables;
 	std::vector<CellStyle>		cells;
 	std::vector<GraphicStyle>	graphics;
+};
+
+
+// An embedded object of the package, such as a chart: "Object <n>/" with
+// its content.xml.
+struct EmbeddedObject {
+	std::string			path;
+	std::string			content;
 };
 
 
@@ -278,6 +311,12 @@ private:
 			std::string			_CellStyle(const CellStyle& cell);
 			void				_Image(pugi::xml_node parent,
 									const BImageBlock* image);
+			pugi::xml_node		_ObjectParagraph(pugi::xml_node parent,
+									int32 alignment);
+			void				_Shape(pugi::xml_node parent,
+									const BShapeBlock* shape);
+			void				_Chart(pugi::xml_node parent,
+									const BChartBlock* chart);
 			void				_ListStyle(pugi::xml_node automatic,
 									int32 id);
 			void				_AutomaticStyles(pugi::xml_node automatic);
@@ -296,8 +335,10 @@ private:
 			std::set<int32>		fWrittenLists;
 			std::vector<std::string> fFamilies;
 			std::vector<Picture> fPictures;
+			std::vector<EmbeddedObject> fObjects;
 			int32				fTableCount;
 			int32				fImageCount;
+			int32				fShapeCount;
 			std::string			fNextMaster;
 				// the master page of the next paragraph: a section starts
 			std::map<int32, std::string> fNoteCitations;
@@ -309,7 +350,8 @@ Writer::Writer(const BDocument& document)
 	:
 	fDocument(document),
 	fTableCount(0),
-	fImageCount(0)
+	fImageCount(0),
+	fShapeCount(0)
 {
 	fNoteCounts[0] = fNoteCounts[1] = 0;
 	fFamilies.push_back(_Family(document.DefaultAttributes()));
@@ -713,13 +755,19 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 			continue;
 		}
 		if (block->Kind() == B_TABLE_BLOCK
-			|| block->Kind() == B_IMAGE_BLOCK) {
+			|| block->Kind() == B_IMAGE_BLOCK
+			|| block->Kind() == B_SHAPE_BLOCK
+			|| block->Kind() == B_CHART_BLOCK) {
 			open.clear();
 			openList = 0;
 			if (block->Kind() == B_TABLE_BLOCK)
 				_Table(parent, static_cast<const BTable*>(block));
-			else
+			else if (block->Kind() == B_IMAGE_BLOCK)
 				_Image(parent, static_cast<const BImageBlock*>(block));
+			else if (block->Kind() == B_SHAPE_BLOCK)
+				_Shape(parent, static_cast<const BShapeBlock*>(block));
+			else
+				_Chart(parent, static_cast<const BChartBlock*>(block));
 			continue;
 		}
 		if (block->Kind() != B_PARAGRAPH_BLOCK)
@@ -962,6 +1010,282 @@ Writer::_Image(pugi::xml_node parent, const BImageBlock* image)
 }
 
 
+
+//! The paragraph of its own that holds a shape or a chart, aligned as it is.
+pugi::xml_node
+Writer::_ObjectParagraph(pugi::xml_node parent, int32 alignment)
+{
+	paragraph_attributes a;
+	default_paragraph_attributes(&a);
+	a.alignment = alignment;
+	a.space_before = 0;
+	pugi::xml_node p = parent.append_child("text:p");
+	p.append_attribute("text:style-name") = _ParagraphStyle(a,
+		B_PARAGRAPH_ALIGNMENT | B_PARAGRAPH_SPACE_BEFORE).c_str();
+	return p;
+}
+
+
+void
+Writer::_Shape(pugi::xml_node parent, const BShapeBlock* shape)
+{
+	const shape_format& format = shape->Format();
+	shape_kind kind = shape->ShapeKind();
+	GraphicStyle graphic;
+	graphic.shape = true;
+	graphic.frame = kind == B_SHAPE_TEXT_BOX;
+	graphic.arrow = kind == B_SHAPE_ARROW;
+	graphic.line = format.line_color;
+	graphic.fill = format.fill_color;
+	graphic.lineWidth = format.line_width;
+	fAutomatic.graphics.push_back(graphic);
+	char styleName[16];
+	snprintf(styleName, sizeof(styleName), "fr%d",
+		(int)fAutomatic.graphics.size());
+
+	pugi::xml_node p = _ObjectParagraph(parent, format.alignment);
+	pugi::xml_node node;
+	switch (kind) {
+		case B_SHAPE_TEXT_BOX:
+			node = p.append_child("draw:frame");
+			break;
+		case B_SHAPE_ELLIPSE:
+			node = p.append_child("draw:ellipse");
+			break;
+		case B_SHAPE_LINE:
+		case B_SHAPE_ARROW:
+			node = p.append_child("draw:line");
+			break;
+		default:
+			node = p.append_child("draw:rect");
+			break;
+	}
+	node.append_attribute("draw:style-name") = (fPrefix + styleName).c_str();
+	char name[32];
+	snprintf(name, sizeof(name), "Shape%d", (int)++fShapeCount);
+	node.append_attribute("draw:name") = name;
+	node.append_attribute("text:anchor-type") = "as-char";
+	if (kind == B_SHAPE_LINE || kind == B_SHAPE_ARROW) {
+		bool flip = (format.flags & B_SHAPE_FLIP_LINE) != 0;
+		node.append_attribute("svg:x1") = points(0).c_str();
+		node.append_attribute("svg:y1")
+			= points(flip ? format.height : 0).c_str();
+		node.append_attribute("svg:x2") = points(format.width).c_str();
+		node.append_attribute("svg:y2")
+			= points(flip ? 0 : format.height).c_str();
+	} else {
+		node.append_attribute("svg:width") = points(format.width).c_str();
+		node.append_attribute("svg:height") = points(format.height).c_str();
+	}
+	if (kind == B_SHAPE_TEXT_BOX) {
+		pugi::xml_node box = node.append_child("draw:text-box");
+		// The text in the box does not start the next section.
+		std::string master;
+		master.swap(fNextMaster);
+		_Flow(box, shape->Flow());
+		fNextMaster.swap(master);
+	}
+	if (shape->AltText()[0] != '\0')
+		node.append_child("svg:desc").text() = shape->AltText();
+}
+
+
+//! The colour of series (or pie slice) `index`, as Quill draws it.
+static rgb_color
+chart_palette(int32 index)
+{
+	static const rgb_color kColors[] = {
+		{ 0x1f, 0x6f, 0xd1, 255 }, { 0xf0, 0x8c, 0x1a, 255 },
+		{ 0x2a, 0x9d, 0x6a, 255 }, { 0xc8, 0x3e, 0x4d, 255 },
+		{ 0x7b, 0x52, 0xc7, 255 }, { 0x8a, 0x6a, 0x3c, 255 },
+		{ 0xd9, 0x6c, 0xb5, 255 }, { 0x6b, 0x7a, 0x8f, 255 }
+	};
+	int32 count = sizeof(kColors) / sizeof(kColors[0]);
+	return kColors[(index % count + count) % count];
+}
+
+
+static std::string
+cell_address(int32 column, int32 row)
+{
+	// Column 0 is A; a chart has at most 13 columns.
+	char text[32];
+	snprintf(text, sizeof(text), "$%c$%d", (char)('A' + column),
+		(int)row + 1);
+	return text;
+}
+
+
+static std::string
+cell_range(int32 firstColumn, int32 firstRow, int32 lastColumn,
+	int32 lastRow)
+{
+	return "local-table." + cell_address(firstColumn, firstRow) + ":."
+		+ cell_address(lastColumn, lastRow);
+}
+
+
+/*!	The content.xml of an ODF chart object: the chart and its own table of
+	numbers (row labels in column A, series names in row 1), as LibreOffice
+	reads and draws it.
+*/
+static std::string
+chart_object(const BChartBlock& chart)
+{
+	const chart_format& format = chart.Format();
+	int32 rows = chart.CountRows();
+	int32 series = chart.CountSeries();
+	bool pie = format.kind == B_CHART_PIE;
+	bool values = (format.flags & B_CHART_VALUES) != 0;
+
+	pugi::xml_document xml;
+	pugi::xml_node root = xml.append_child("office:document-content");
+	add_namespaces(root);
+	root.append_attribute("xmlns:chart") = kChart;
+	pugi::xml_node automatic = root.append_child("office:automatic-styles");
+	int32 styleCount = pie ? rows : series;
+	for (int32 i = 0; i < styleCount; i++) {
+		pugi::xml_node style = automatic.append_child("style:style");
+		char name[16];
+		snprintf(name, sizeof(name), "ch%d", (int)i + 1);
+		style.append_attribute("style:name") = name;
+		style.append_attribute("style:family") = "chart";
+		if (values) {
+			style.append_child("style:chart-properties")
+				.append_attribute("chart:data-label-number") = "value";
+		}
+		pugi::xml_node graphic = style.append_child(
+			"style:graphic-properties");
+		std::string colour = color(chart_palette(i));
+		graphic.append_attribute("draw:fill") = "solid";
+		graphic.append_attribute("draw:fill-color") = colour.c_str();
+		graphic.append_attribute("svg:stroke-color") = colour.c_str();
+		if (format.kind == B_CHART_LINE)
+			graphic.append_attribute("svg:stroke-width") = "2pt";
+	}
+
+	pugi::xml_node body = root.append_child("office:body")
+		.append_child("office:chart");
+	pugi::xml_node node = body.append_child("chart:chart");
+	node.append_attribute("svg:width") = points(format.width).c_str();
+	node.append_attribute("svg:height") = points(format.height).c_str();
+	node.append_attribute("chart:class") = pie ? "chart:circle"
+		: format.kind == B_CHART_LINE ? "chart:line" : "chart:bar";
+	if (chart.Title()[0] != '\0') {
+		node.append_child("chart:title").append_child("text:p").text()
+			= chart.Title();
+	}
+	if ((format.flags & B_CHART_LEGEND) != 0) {
+		node.append_child("chart:legend")
+			.append_attribute("chart:legend-position") = "bottom";
+	}
+	pugi::xml_node plot = node.append_child("chart:plot-area");
+	plot.append_attribute("table:cell-range-address")
+		= cell_range(0, 0, series, rows).c_str();
+	plot.append_attribute("chart:data-source-has-labels") = "both";
+	if (!pie) {
+		pugi::xml_node x = plot.append_child("chart:axis");
+		x.append_attribute("chart:dimension") = "x";
+		x.append_attribute("chart:name") = "primary-x";
+		x.append_child("chart:categories")
+			.append_attribute("table:cell-range-address")
+				= cell_range(0, 1, 0, rows).c_str();
+		pugi::xml_node y = plot.append_child("chart:axis");
+		y.append_attribute("chart:dimension") = "y";
+		y.append_attribute("chart:name") = "primary-y";
+		y.append_child("chart:grid").append_attribute("chart:class")
+			= "major";
+	}
+	for (int32 s = 0; s < (pie ? 1 : series); s++) {
+		pugi::xml_node line = plot.append_child("chart:series");
+		line.append_attribute("chart:values-cell-range-address")
+			= cell_range(s + 1, 1, s + 1, rows).c_str();
+		line.append_attribute("chart:label-cell-address")
+			= ("local-table." + cell_address(s + 1, 0)).c_str();
+		if (!pie) {
+			char name[16];
+			snprintf(name, sizeof(name), "ch%d", (int)s + 1);
+			line.append_attribute("chart:style-name") = name;
+		} else {
+			for (int32 r = 0; r < rows; r++) {
+				char name[16];
+				snprintf(name, sizeof(name), "ch%d", (int)r + 1);
+				line.append_child("chart:data-point")
+					.append_attribute("chart:style-name") = name;
+			}
+		}
+	}
+
+	pugi::xml_node table = node.append_child("table:table");
+	table.append_attribute("table:name") = "local-table";
+	table.append_child("table:table-header-columns")
+		.append_child("table:table-column");
+	table.append_child("table:table-columns")
+		.append_child("table:table-column")
+		.append_attribute("table:number-columns-repeated") = (int)series;
+	pugi::xml_node header = table.append_child("table:table-header-rows")
+		.append_child("table:table-row");
+	header.append_child("table:table-cell").append_child("text:p");
+	for (int32 s = 0; s < series; s++) {
+		pugi::xml_node cell = header.append_child("table:table-cell");
+		cell.append_attribute("office:value-type") = "string";
+		cell.append_child("text:p").text() = chart.SeriesName(s);
+	}
+	pugi::xml_node body_rows = table.append_child("table:table-rows");
+	for (int32 r = 0; r < rows; r++) {
+		pugi::xml_node row = body_rows.append_child("table:table-row");
+		pugi::xml_node label = row.append_child("table:table-cell");
+		label.append_attribute("office:value-type") = "string";
+		label.append_child("text:p").text() = chart.RowLabel(r);
+		for (int32 s = 0; s < series; s++) {
+			pugi::xml_node cell = row.append_child("table:table-cell");
+			char number[32];
+			snprintf(number, sizeof(number), "%.15g", chart.Value(r, s));
+			cell.append_attribute("office:value-type") = "float";
+			cell.append_attribute("office:value") = number;
+			cell.append_child("text:p").text() = number;
+		}
+	}
+	return save(xml);
+}
+
+
+void
+Writer::_Chart(pugi::xml_node parent, const BChartBlock* chart)
+{
+	const chart_format& format = chart->Format();
+	GraphicStyle graphic;
+	fAutomatic.graphics.push_back(graphic);
+	char styleName[16];
+	snprintf(styleName, sizeof(styleName), "fr%d",
+		(int)fAutomatic.graphics.size());
+
+	EmbeddedObject object;
+	char path[32];
+	snprintf(path, sizeof(path), "Object %d", (int)fObjects.size() + 1);
+	object.path = path;
+	object.content = chart_object(*chart);
+	fObjects.push_back(object);
+
+	pugi::xml_node p = _ObjectParagraph(parent, format.alignment);
+	pugi::xml_node frame = p.append_child("draw:frame");
+	frame.append_attribute("draw:style-name") = (fPrefix + styleName).c_str();
+	char name[32];
+	snprintf(name, sizeof(name), "Chart%d", (int)fObjects.size());
+	frame.append_attribute("draw:name") = name;
+	frame.append_attribute("text:anchor-type") = "as-char";
+	frame.append_attribute("svg:width") = points(format.width).c_str();
+	frame.append_attribute("svg:height") = points(format.height).c_str();
+	pugi::xml_node node = frame.append_child("draw:object");
+	node.append_attribute("xlink:href") = ("./" + object.path).c_str();
+	node.append_attribute("xlink:type") = "simple";
+	node.append_attribute("xlink:show") = "embed";
+	node.append_attribute("xlink:actuate") = "onLoad";
+	if (chart->AltText()[0] != '\0')
+		frame.append_child("svg:desc").text() = chart->AltText();
+}
+
+
 void
 Writer::_ListStyle(pugi::xml_node automatic, int32 id)
 {
@@ -1114,6 +1438,41 @@ Writer::_AutomaticStyles(pugi::xml_node automatic)
 			= graphic.wrap == B_IMAGE_WRAP_INLINE ? "baseline" : "paragraph";
 		properties.append_attribute("style:horizontal-pos") = position;
 		properties.append_attribute("style:horizontal-rel") = "paragraph";
+		if (!graphic.shape)
+			continue;
+		std::string line = color(graphic.line);
+		std::string fill = color(graphic.fill);
+		if (graphic.frame) {
+			// A text box: a frame with a border and a background.
+			std::string border = graphic.line.alpha != 0
+				&& graphic.lineWidth > 0
+				? points(graphic.lineWidth) + " solid " + line : "none";
+			properties.append_attribute("fo:border") = border.c_str();
+			properties.append_attribute("fo:padding") = "6pt";
+			properties.append_attribute("fo:background-color")
+				= graphic.fill.alpha != 0 ? fill.c_str() : "transparent";
+			properties.append_attribute("draw:fill")
+				= graphic.fill.alpha != 0 ? "solid" : "none";
+			if (graphic.fill.alpha != 0)
+				properties.append_attribute("draw:fill-color") = fill.c_str();
+			continue;
+		}
+		bool stroke = graphic.line.alpha != 0 && graphic.lineWidth > 0;
+		properties.append_attribute("draw:stroke") = stroke ? "solid" : "none";
+		if (stroke) {
+			properties.append_attribute("svg:stroke-color") = line.c_str();
+			properties.append_attribute("svg:stroke-width")
+				= points(graphic.lineWidth).c_str();
+		}
+		properties.append_attribute("draw:fill")
+			= graphic.fill.alpha != 0 ? "solid" : "none";
+		if (graphic.fill.alpha != 0)
+			properties.append_attribute("draw:fill-color") = fill.c_str();
+		if (graphic.arrow) {
+			properties.append_attribute("draw:marker-end") = "Arrow";
+			properties.append_attribute("draw:marker-end-width")
+				= points(std::max(6.0f, graphic.lineWidth * 4)).c_str();
+		}
 	}
 }
 
@@ -1337,6 +1696,11 @@ Writer::_Styles()
 	standard.append_attribute("style:name") = "Standard";
 	standard.append_attribute("style:family") = "paragraph";
 	standard.append_attribute("style:class") = "text";
+	// The head of an arrow (draw:marker-end="Arrow").
+	pugi::xml_node marker = styles.append_child("draw:marker");
+	marker.append_attribute("draw:name") = "Arrow";
+	marker.append_attribute("svg:viewBox") = "0 0 20 30";
+	marker.append_attribute("svg:d") = "M10 0l-10 30h20z";
 	_NamedStyles(styles);
 
 	page_setup page;
@@ -1435,6 +1799,17 @@ Writer::_Manifest()
 		entry.append_attribute("manifest:media-type")
 			= fPictures[i].mimeType.c_str();
 	}
+	for (size_t i = 0; i < fObjects.size(); i++) {
+		pugi::xml_node entry = root.append_child("manifest:file-entry");
+		entry.append_attribute("manifest:full-path")
+			= (fObjects[i].path + "/").c_str();
+		entry.append_attribute("manifest:media-type") = kChartType;
+		entry.append_attribute("manifest:version") = "1.3";
+		entry = root.append_child("manifest:file-entry");
+		entry.append_attribute("manifest:full-path")
+			= (fObjects[i].path + "/content.xml").c_str();
+		entry.append_attribute("manifest:media-type") = "text/xml";
+	}
 	return save(xml);
 }
 
@@ -1468,6 +1843,12 @@ Writer::Write(BPositionIO& target)
 	for (size_t i = 0; ok && i < fPictures.size(); i++) {
 		ok = mz_zip_writer_add_mem(&zip, fPictures[i].path.c_str(),
 			fPictures[i].data, fPictures[i].size, MZ_NO_COMPRESSION);
+	}
+	for (size_t i = 0; ok && i < fObjects.size(); i++) {
+		std::string path = fObjects[i].path + "/content.xml";
+		ok = mz_zip_writer_add_mem(&zip, path.c_str(),
+			fObjects[i].content.data(), fObjects[i].content.size(),
+			MZ_DEFAULT_COMPRESSION);
 	}
 	void* archive = NULL;
 	size_t size = 0;

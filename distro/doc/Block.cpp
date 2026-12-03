@@ -8,9 +8,11 @@
 
 #include <Message.h>
 
+#include <document/ChartBlock.h>
 #include <document/ContentsBlock.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
+#include <document/ShapeBlock.h>
 #include <document/Table.h>
 
 #include <new>
@@ -104,6 +106,27 @@ BBlock::Instantiate(const BMessage* archive)
 		}
 		return image;
 	}
+	if (kind == B_SHAPE_BLOCK) {
+		character_attributes text;
+		default_character_attributes(&text);
+		BShapeBlock* shape = new(std::nothrow) BShapeBlock(B_SHAPE_RECTANGLE,
+			text);
+		if (shape != NULL && (shape->InitCheck() != B_OK
+				|| shape->SetTo(archive) != B_OK)) {
+			delete shape;
+			return NULL;
+		}
+		return shape;
+	}
+	if (kind == B_CHART_BLOCK) {
+		BChartBlock* chart = new(std::nothrow) BChartBlock;
+		if (chart != NULL && (chart->InitCheck() != B_OK
+				|| chart->SetTo(archive) != B_OK)) {
+			delete chart;
+			return NULL;
+		}
+		return chart;
+	}
 	if (kind == B_CONTENTS_BLOCK) {
 		BContentsBlock* contents = new(std::nothrow) BContentsBlock;
 		if (contents != NULL && contents->SetTo(archive) != B_OK) {
@@ -113,6 +136,33 @@ BBlock::Instantiate(const BMessage* archive)
 		return contents;
 	}
 	return new(std::nothrow) UnknownBlock(*archive);
+}
+
+
+int32
+count_block_flows(const BBlock* block)
+{
+	if (block == NULL)
+		return 0;
+	if (block->Kind() == B_TABLE_BLOCK)
+		return static_cast<const BTable*>(block)->CountCells();
+	if (block->Kind() == B_SHAPE_BLOCK) {
+		const BShapeBlock* shape = static_cast<const BShapeBlock*>(block);
+		return shape->ShapeKind() == B_SHAPE_TEXT_BOX && shape->Flow() != NULL
+			? 1 : 0;
+	}
+	return 0;
+}
+
+
+BFlow*
+block_flow_at(const BBlock* block, int32 index)
+{
+	if (index < 0 || index >= count_block_flows(block))
+		return NULL;
+	if (block->Kind() == B_TABLE_BLOCK)
+		return static_cast<const BTable*>(block)->CellAt(index);
+	return static_cast<const BShapeBlock*>(block)->Flow();
 }
 
 

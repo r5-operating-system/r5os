@@ -1867,6 +1867,13 @@ Writer::Flow(const BFlow* flow, int32 section)
 			fOpen = true;
 			continue;
 		}
+		if (block->Kind() == B_SHAPE_BLOCK && count_block_flows(block) == 1) {
+			// RTF has no text boxes here: the text of one stays, as
+			// paragraphs; shapes and charts are left out.
+			EndParagraph();
+			Flow(block_flow_at(block, 0), section);
+			continue;
+		}
 		if (block->Kind() != B_PARAGRAPH_BLOCK)
 			continue;
 		EndParagraph();

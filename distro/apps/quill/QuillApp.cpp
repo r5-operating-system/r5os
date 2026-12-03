@@ -26,6 +26,7 @@
 #include "QuillDefs.h"
 #include "QuillSettingsWindow.h"
 #include "QuillWindow.h"
+#include "Templates.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -336,6 +337,29 @@ QuillApp::MessageReceived(BMessage* message)
 		case MSG_NEW:
 			_NewWindow(NULL, NULL, 0);
 			break;
+		case MSG_NEW_FROM_TEMPLATE:
+			(new TemplateWindow(BMessenger(this)))->Show();
+			break;
+		case MSG_TEMPLATE_CHOSEN:
+		{
+			// A new untitled document with the template's content.
+			BDocument* document = NULL;
+			entry_ref ref;
+			uint32 format;
+			if (message->FindRef("refs", &ref) == B_OK) {
+				if (load_document(ref, &document, &format) != B_OK) {
+					BAlert* alert = new BAlert(B_TRANSLATE("New from template"),
+						B_TRANSLATE("Quill can't read this template."),
+						B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL,
+						B_STOP_ALERT);
+					alert->Go(NULL);
+					break;
+				}
+			} else
+				document = make_template(message->GetInt32("template", 0));
+			_NewWindow(NULL, document, 0);
+			break;
+		}
 		case MSG_OPEN:
 			if (fOpenPanel == NULL) {
 				fOpenPanel = new BFilePanel(B_OPEN_PANEL, NULL, NULL, 0,
