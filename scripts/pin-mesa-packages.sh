@@ -17,6 +17,27 @@ OUT="$DL/r5-haikuports.repo"
 # shellcheck source=/dev/null
 . "$ROOT/scripts/r5-packages.sh"
 mkdir -p "$DL"
+
+# HaikuPorts current supplies these newer security-update binaries before the
+# stable build-packages collection is regenerated. Fetch exact files by hash;
+# the solver still sees them as Haiku Project packages, not R5 packages.
+hpinned=()
+fetch_haikuports_pkg() {
+	local name="$1" sha="$2"
+	if ! echo "$sha  $DL/$name" | sha256sum -c --status 2>/dev/null; then
+		curl -fL --retry 3 -o "$DL/$name" \
+			"https://eu.hpkg.haiku-os.org/haikuports/master/x86_64/current/packages/$name"
+	fi
+	echo "$sha  $DL/$name" | sha256sum -c --status
+	hpinned+=("$name")
+}
+
+fetch_haikuports_pkg openssl3-3.5.9-1-x86_64.hpkg 04691139473bf16b19f762c390f214c1f4a91d20f39b8ef6ce91d9b9d55377db
+fetch_haikuports_pkg openssl3_devel-3.5.9-1-x86_64.hpkg db0eb15d0d8a5aa5eef32a4ff3b83dbe4a9dc9ac3b9dcd5e2b867270f505a04b
+fetch_haikuports_pkg zstd-1.5.7-1-x86_64.hpkg f20c71bce2961502d021e2ae5b95c994d343346b5b89bdc6eb6da0ed1df032ea
+fetch_haikuports_pkg zstd_bin-1.5.7-1-x86_64.hpkg ffb0c6a40f0dafdfb1505062db6c5d77abcfc2e87917003f8f12a469d3b7a70d
+fetch_haikuports_pkg zstd_devel-1.5.7-1-x86_64.hpkg e3c76f26b7e97333c50af470deb61b2e14eaf6032dd63b547c4f3c672fc86782
+
 mapfile -t needed < <(r5_pkg_list image)
 if [[ "${#needed[@]}" -eq 0 ]]; then
 	echo "ERROR: no image packages in $R5_PKG_LIST" >&2
@@ -233,6 +254,29 @@ path.write_text(text, encoding="utf-8")
 print("wpa_supplicant pin")
 PY
 
+python3 - "$PIN" <<'PY'
+import pathlib, re, sys
+path = pathlib.Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+text, count = re.subn(r"\topenssl3-[^\n]+\n", "\topenssl3-3.5.9-1\n", text, count=1)
+if count != 1:
+    sys.exit("openssl3 pin not found")
+text, count = re.subn(r"\topenssl3_devel-[^\n]+\n", "\topenssl3_devel-3.5.9-1\n", text, count=1)
+if count != 1:
+    sys.exit("openssl3_devel pin not found")
+text, count = re.subn(r"\tzstd-[^\n]+\n", "\tzstd-1.5.7-1\n", text, count=1)
+if count != 1:
+    sys.exit("zstd pin not found")
+text, count = re.subn(r"\tzstd_bin-[^\n]+\n", "\tzstd_bin-1.5.7-1\n", text, count=1)
+if count != 1:
+    sys.exit("zstd_bin pin not found")
+text, count = re.subn(r"\tzstd_devel-[^\n]+\n", "\tzstd_devel-1.5.7-1\n", text, count=1)
+if count != 1:
+    sys.exit("zstd_devel pin not found")
+path.write_text(text, encoding="utf-8")
+print("network security package pins")
+PY
+
 list="$(mktemp)"
 if [[ -f "$CACHE" ]]; then
 	"$REPO_TOOL" list -f "$CACHE" \
@@ -241,6 +285,7 @@ if [[ -f "$CACHE" ]]; then
 		| grep -v -E '^vulkan_loader-1\.4\.367-1-' \
 		| grep -v -E '^mesa_radv-25\.3\.6-4-' \
 		| grep -v -E '^(libsdl2|libsdl2_devel|libsdl3|libsdl3_devel)-' \
+		| grep -v -E '^(openssl3|openssl3_devel|zstd|zstd_bin|zstd_devel)-' \
 		> "$list"
 	cat > "$DL/r5-haikuports.repo.info" <<'EOF'
 name HaikuPorts-BuildPackages
@@ -251,6 +296,9 @@ baseurl https://eu.hpkg.haiku-os.org/haikuports/master/build-packages
 identifier https://eu.hpkg.haiku-os.org/haikuports/master/build-packages/
 architecture x86_64
 EOF
+	for name in "${hpinned[@]}"; do
+		echo "$name" >> "$list"
+	done
 	"$REPO_TOOL" update -C "$DL" -q -t "$CACHE" "$OUT" "$list"
 else
 	echo "haikuports cache missing; leaving $OUT unchanged" >&2
