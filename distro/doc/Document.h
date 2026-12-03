@@ -82,7 +82,8 @@ public:
 			status_t			SetTo(const BMessage* archive);
 
 			// B_STYLED_TEXT_FORMAT: text and Haiku's run array. Page,
-			// paragraph attributes and highlight are not in that format.
+			// paragraph attributes and highlight are not in that format; a
+			// list item starts with its label, and a field is left out.
 			// The caller frees *runs with BTextView::FreeRunArray(); runs may
 			// be NULL for the text alone.
 			status_t			GetStyledText(BString* text,

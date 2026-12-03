@@ -186,6 +186,17 @@ PageView::Draw(BRect updateRect)
 		if (!page.frame.InsetByCopy(-4, -4).Intersects(canvas))
 			continue;
 		fLayout.DrawPaper(this, i);
+		// Find: every hit in amber, the current one darker.
+		SetHighColor(253, 230, 138);
+		for (size_t r = 0; r < fHitRects.size(); r++) {
+			if (fHitRects[r].Intersects(page.frame))
+				FillRect(fHitRects[r] & page.frame);
+		}
+		SetHighColor(245, 158, 11);
+		for (size_t r = 0; r < fCurrentHitRects.size(); r++) {
+			if (fCurrentHitRects[r].Intersects(page.frame))
+				FillRect(fCurrentHitRects[r] & page.frame);
+		}
 		SetHighColor(selection);
 		for (size_t r = 0; r < fSelectionRects.size(); r++) {
 			if (fSelectionRects[r].Intersects(page.frame))
@@ -345,6 +356,11 @@ void
 PageView::_SetCaret(const document_position& caret, bool extend,
 	bool keepGoal)
 {
+	// A selection stays in one flow: the body, or one header or footer.
+	if (extend && (caret.flow != fAnchor.flow
+			|| (caret.flow != BDocumentKit::B_BODY_FLOW
+				&& caret.section != fAnchor.section)))
+		return;
 	_InvalidateSelection();
 	_InvalidateCaret();
 	if (!extend)
@@ -389,8 +405,7 @@ PageView::_InvalidateCaret()
 character_attributes
 PageView::_AttributesAt(const document_position& position) const
 {
-	BParagraph* paragraph = fDocument->ParagraphAt(position.section,
-		position.block);
+	BParagraph* paragraph = fDocument->ParagraphAt(position);
 	character_attributes attributes = fDocument->DefaultAttributes();
 	if (paragraph != NULL)
 		attributes = paragraph->AttributesAt(position.offset);
@@ -413,8 +428,7 @@ PageView::CurrentAttributes() const
 	}
 	// The look of the first selected character.
 	document_range range = Selection();
-	BParagraph* paragraph = fDocument->ParagraphAt(range.start.section,
-		range.start.block);
+	BParagraph* paragraph = fDocument->ParagraphAt(range.start);
 	document_position first = range.start;
 	if (paragraph != NULL && first.offset < paragraph->Length())
 		first.offset++;
@@ -431,8 +445,7 @@ PageView::CurrentParagraph() const
 		BDocumentKit::default_paragraph_attributes(&sDefault);
 		sInitialized = true;
 	}
-	BParagraph* paragraph = fDocument->ParagraphAt(fCaret.section,
-		fCaret.block);
+	BParagraph* paragraph = fDocument->ParagraphAt(fCaret);
 	return paragraph != NULL ? paragraph->Attributes() : sDefault;
 }
 
@@ -440,8 +453,7 @@ PageView::CurrentParagraph() const
 int32
 PageView::CurrentTabStops(tab_stop* stops, int32 maxCount) const
 {
-	BParagraph* paragraph = fDocument->ParagraphAt(fCaret.section,
-		fCaret.block);
+	BParagraph* paragraph = fDocument->ParagraphAt(fCaret);
 	if (paragraph == NULL)
 		return 0;
 	int32 count = std::min(maxCount, paragraph->CountTabStops());
@@ -793,14 +805,40 @@ PageView::KeyDown(const char* bytes, int32 numBytes)
 			DeleteForward();
 			return;
 		case B_ENTER:
-			if (shift)
+		{
+			if (shift) {
 				InsertLineBreak();
-			else
-				InsertText("\n", false);
+				return;
+			}
+			// Enter in an empty list item ends the list.
+			BParagraph* paragraph = fDocument->ParagraphAt(fCaret);
+			if (!HasSelection() && paragraph != NULL
+				&& paragraph->Length() == 0
+				&& paragraph->Attributes().list != 0) {
+				BMessage leave(MSG_LIST_FORMAT);
+				leave.AddInt32("kind", -1);
+				Window()->PostMessage(&leave);
+				return;
+			}
+			InsertText("\n", false);
 			return;
+		}
 		case B_TAB:
-			InsertText("\t");
+		{
+			// Tab at the start of a list item moves it a level in,
+			// Shift+Tab a level out.
+			BParagraph* paragraph = fDocument->ParagraphAt(fCaret);
+			if (paragraph != NULL && paragraph->Attributes().list != 0
+				&& (fCaret.offset == 0 || shift || HasSelection())) {
+				BMessage level(MSG_LIST_LEVEL);
+				level.AddInt32("delta", shift ? -1 : 1);
+				Window()->PostMessage(&level);
+				return;
+			}
+			if (!shift)
+				InsertText("\t");
 			return;
+		}
 		case B_ESCAPE:
 			return;
 
@@ -929,6 +967,8 @@ PageView::MouseMoved(BPoint where, uint32 transit,
 		_SetCaret(position, true);
 	else {
 		// Whole words or paragraphs.
+		if (position.flow != fClickRange.start.flow)
+			return;
 		document_range range = fClickMode == 2
 			? fLayout.WordAt(position) : fLayout.ParagraphAt(position);
 		_InvalidateSelection();
@@ -984,6 +1024,23 @@ PageView::MessageReceived(BMessage* message)
 			BView::MessageReceived(message);
 			break;
 	}
+}
+
+
+
+void
+PageView::SetHits(const std::vector<document_range>& hits, int32 current)
+{
+	fHitRects.clear();
+	fCurrentHitRects.clear();
+	for (size_t i = 0; i < hits.size(); i++) {
+		std::vector<BRect> rects;
+		fLayout.GetSelection(hits[i], rects);
+		std::vector<BRect>& into = (int32)i == current ? fCurrentHitRects
+			: fHitRects;
+		into.insert(into.end(), rects.begin(), rects.end());
+	}
+	Invalidate();
 }
 
 

@@ -6,8 +6,10 @@
  * paragraphs and headings, spans, spaces, tabs and line breaks, the text
  * and paragraph properties of automatic, named and default styles with
  * their parents, the font face declarations, the page layout of the first
- * master page, and the title, author and language. Lists and tables come in
- * later rounds; their paragraphs are read as plain paragraphs.
+ * master page with its header and footer, page number fields, lists with
+ * their list styles, named styles as document styles, and the title, author
+ * and language. Tables come in a later round; their paragraphs are read as
+ * plain paragraphs.
  */
 
 
@@ -15,8 +17,10 @@
 
 #include <String.h>
 
+#include <document/Flow.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
+#include <document/Style.h>
 
 #include <map>
 #include <math.h>
@@ -189,6 +193,8 @@ struct ParagraphProperties {
 			a.right_indent = o.right_indent;
 		if (other.mask & B_PARAGRAPH_FIRST_INDENT)
 			a.first_line_indent = o.first_line_indent;
+		if (other.mask & B_PARAGRAPH_FLAGS)
+			a.flags = o.flags;
 		mask |= other.mask;
 	}
 };
@@ -196,8 +202,14 @@ struct ParagraphProperties {
 
 struct Style {
 	std::string				parent;
+	std::string				next;
+	std::string				displayName;
+	std::string				family;
+	bool					named;
 	TextProperties			text;
 	ParagraphProperties		paragraph;
+
+	Style() : named(false) {}
 };
 
 
@@ -215,7 +227,13 @@ private:
 									pugi::xml_document& xml);
 			void				_ReadFonts(pugi::xml_node declarations);
 			void				_ReadStyles(pugi::xml_node container,
-									StyleMap& styles);
+									StyleMap& styles, bool named);
+			void				_CreateStyles();
+			int32				_NamedStyle(const std::string& name,
+									uint32* direct, bool paragraph,
+									int32 depth = 0);
+			int32				_CreateList(const std::string& styleName);
+			void				_Flow(pugi::xml_node node, BFlow* flow);
 			void				_ReadStyle(pugi::xml_node node, Style& style);
 			void				_ReadPage(pugi::xml_node styles,
 									pugi::xml_node automatic);
@@ -236,9 +254,19 @@ private:
 
 			BDocument&			fDocument;
 			BSection*			fSection;
+			BFlow*				fFlow;
 			BParagraph*			fParagraph;
 			bool				fFirstParagraph;
 			bool				fLastWasSpace;
+			std::map<std::string, int32> fStyleIDs;
+				// named ODF style -> document style
+			std::map<std::string, pugi::xml_node> fListStyles;
+			std::map<std::string, int32> fLastList;
+				// list style -> its last list, for continue-numbering
+			int32				fList;
+			int32				fListLevel;
+			bool				fListHeader;
+			pugi::xml_node		fMaster;
 			std::map<std::string, std::string> fFonts;
 			StyleMap			fStyles;
 				// named styles (styles.xml) and automatic styles of both
@@ -253,9 +281,13 @@ Reader::Reader(BDocument& document)
 	:
 	fDocument(document),
 	fSection(NULL),
+	fFlow(NULL),
 	fParagraph(NULL),
 	fFirstParagraph(true),
-	fLastWasSpace(true)
+	fLastWasSpace(true),
+	fList(0),
+	fListLevel(-1),
+	fListHeader(false)
 {
 	fBaseText.attributes = document.DefaultAttributes();
 	fBaseText.mask = B_CHARACTER_ALL;
@@ -405,20 +437,38 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 				style.paragraph.lineHeightPoints = parse_length(value);
 			mask |= B_PARAGRAPH_LINE_SPACING;
 		}
+		const char* breakBefore = paragraph.attribute("fo:break-before")
+			.value();
+		const char* keep = paragraph.attribute("fo:keep-with-next").value();
+		if (breakBefore[0] != '\0' || keep[0] != '\0') {
+			if (strcmp(breakBefore, "page") == 0)
+				a.flags |= B_PAGE_BREAK_BEFORE;
+			if (strcmp(keep, "always") == 0)
+				a.flags |= B_KEEP_WITH_NEXT;
+			mask |= B_PARAGRAPH_FLAGS;
+		}
 	}
 }
 
 
 void
-Reader::_ReadStyles(pugi::xml_node container, StyleMap& styles)
+Reader::_ReadStyles(pugi::xml_node container, StyleMap& styles, bool named)
 {
 	for (pugi::xml_node node = container.first_child(); node;
 			node = node.next_sibling()) {
 		if (strcmp(node.name(), "style:style") == 0) {
 			Style style;
 			_ReadStyle(node, style);
+			style.named = named;
+			style.family = node.attribute("style:family").value();
+			style.next = node.attribute("style:next-style-name").value();
+			style.displayName = node.attribute("style:display-name").value();
+			if (style.displayName.empty())
+				style.displayName = node.attribute("style:name").value();
 			styles[node.attribute("style:name").value()] = style;
-		} else if (strcmp(node.name(), "style:default-style") == 0
+		} else if (strcmp(node.name(), "text:list-style") == 0)
+			fListStyles[node.attribute("style:name").value()] = node;
+		else if (strcmp(node.name(), "style:default-style") == 0
 			&& strcmp(node.attribute("style:family").value(), "paragraph")
 				== 0) {
 			_ReadStyle(node, fDefaultParagraph);
@@ -436,6 +486,7 @@ Reader::_ReadPage(pugi::xml_node styles, pugi::xml_node automatic)
 		.child("style:master-page");
 	if (master)
 		layoutName = master.attribute("style:page-layout-name").value();
+	fMaster = master;
 	pugi::xml_node layout;
 	for (pugi::xml_node node = automatic.child("style:page-layout"); node;
 			node = node.next_sibling("style:page-layout")) {
@@ -502,6 +553,153 @@ Reader::_Resolve(const std::string& name, TextProperties* text,
 }
 
 
+// The document style a style is, or the first one above an automatic style;
+// `direct` collects what the automatic styles on the way set themselves.
+int32
+Reader::_NamedStyle(const std::string& name, uint32* direct, bool paragraph,
+	int32 depth)
+{
+	if (name.empty() || depth > 32)
+		return 0;
+	std::map<std::string, int32>::iterator id = fStyleIDs.find(name);
+	if (id != fStyleIDs.end())
+		return id->second;
+	StyleMap::iterator style = fStyles.find(name);
+	if (style == fStyles.end() || style->second.named)
+		return 0;
+	*direct |= paragraph ? style->second.paragraph.mask
+		: style->second.text.mask;
+	return _NamedStyle(style->second.parent, direct, paragraph, depth + 1);
+}
+
+
+void
+Reader::_CreateStyles()
+{
+	// A style of the same name and kind is the file's from now on; the
+	// rest are added. First all of them, then what they are based on.
+	fDocument.AddStandardStyles();
+	for (StyleMap::iterator i = fStyles.begin(); i != fStyles.end(); i++) {
+		const Style& source = i->second;
+		if (!source.named || i->first == "Standard")
+			continue;
+		style_kind kind;
+		if (source.family == "paragraph")
+			kind = B_PARAGRAPH_STYLE_KIND;
+		else if (source.family == "text")
+			kind = B_CHARACTER_STYLE_KIND;
+		else
+			continue;
+		const BStyle* existing = fDocument.FindStyle(
+			source.displayName.c_str(), kind);
+		int32 id = existing != NULL ? existing->ID()
+			: fDocument.AddStyle(BStyle(kind, source.displayName.c_str()));
+		if (id > 0)
+			fStyleIDs[i->first] = id;
+	}
+	for (std::map<std::string, int32>::iterator i = fStyleIDs.begin();
+			i != fStyleIDs.end(); i++) {
+		const Style& source = fStyles[i->first];
+		const BStyle* existing = fDocument.FindStyle(i->second);
+		if (existing == NULL)
+			continue;
+		BStyle style(*existing);
+		style.SetCharacterAttributes(source.text.attributes,
+			source.text.mask);
+		if (style.Kind() == B_PARAGRAPH_STYLE_KIND) {
+			uint32 mask = source.paragraph.mask;
+			if (source.paragraph.lineHeightPoints > 0)
+				mask &= ~B_PARAGRAPH_LINE_SPACING;
+			style.SetParagraphAttributes(source.paragraph.attributes, mask);
+		}
+		std::map<std::string, int32>::iterator parent
+			= fStyleIDs.find(source.parent);
+		style.SetBasedOn(parent != fStyleIDs.end() ? parent->second : 0);
+		std::map<std::string, int32>::iterator next
+			= fStyleIDs.find(source.next);
+		style.SetNext(next != fStyleIDs.end() ? next->second : 0);
+		fDocument.SetStyle(style);
+	}
+}
+
+
+int32
+Reader::_CreateList(const std::string& styleName)
+{
+	list_format levels[B_LIST_LEVELS];
+	default_list_format(levels, B_BULLET_LIST);
+	std::map<std::string, pugi::xml_node>::iterator found
+		= fListStyles.find(styleName);
+	if (found == fListStyles.end())
+		return fDocument.AddList(levels, B_LIST_LEVELS);
+
+	list_format numbers[B_LIST_LEVELS];
+	default_list_format(numbers, B_NUMBERED_LIST);
+	for (pugi::xml_node node = found->second.first_child(); node;
+			node = node.next_sibling()) {
+		int32 level = node.attribute("text:level").as_int(0) - 1;
+		if (level < 0 || level >= B_LIST_LEVELS)
+			continue;
+		list_format& format = levels[level];
+		if (strcmp(node.name(), "text:list-level-style-number") == 0) {
+			format = numbers[level];
+			switch (node.attribute("style:num-format").value()[0]) {
+				case 'a':
+					format.number_style = B_NUMBER_LOWER_ALPHA;
+					break;
+				case 'A':
+					format.number_style = B_NUMBER_UPPER_ALPHA;
+					break;
+				case 'i':
+					format.number_style = B_NUMBER_LOWER_ROMAN;
+					break;
+				case 'I':
+					format.number_style = B_NUMBER_UPPER_ROMAN;
+					break;
+				default:
+					format.number_style = B_NUMBER_DECIMAL;
+					break;
+			}
+			strlcpy(format.text, node.attribute("style:num-suffix").value(),
+				sizeof(format.text));
+			format.start = node.attribute("text:start-value").as_int(1);
+		} else if (strcmp(node.name(), "text:list-level-style-bullet") == 0) {
+			const char* bullet = node.attribute("text:bullet-char").value();
+			if (bullet[0] != '\0')
+				strlcpy(format.text, bullet, sizeof(format.text));
+		} else
+			continue;
+
+		pugi::xml_node properties = node.child("style:list-level-properties");
+		pugi::xml_node alignment
+			= properties.child("style:list-level-label-alignment");
+		if (alignment) {
+			float margin = parse_length(
+				alignment.attribute("fo:margin-left").value(), -1);
+			if (margin >= 0) {
+				format.indent = margin;
+				format.hanging = -parse_length(
+					alignment.attribute("fo:text-indent").value(),
+					-format.hanging);
+			}
+		} else if (properties) {
+			// The older ODF 1.1 form.
+			float before = parse_length(
+				properties.attribute("text:space-before").value(), -1);
+			float width = parse_length(
+				properties.attribute("text:min-label-width").value(), 0);
+			if (before >= 0) {
+				format.indent = before + width;
+				format.hanging = width;
+			}
+		}
+		if (format.hanging < 0)
+			format.hanging = 0;
+	}
+	return fDocument.AddList(levels, B_LIST_LEVELS);
+}
+
+
 void
 Reader::_AppendSpace(const TextProperties& properties, int32 count)
 {
@@ -559,8 +757,21 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 			fLastWasSpace = true;
 		} else if (strcmp(name, "text:span") == 0) {
 			TextProperties span = text;
-			_Resolve(child.attribute("text:style-name").value(), &span, NULL);
+			std::string spanStyle = child.attribute("text:style-name").value();
+			_Resolve(spanStyle, &span, NULL);
+			uint32 direct = 0;
+			int32 id = _NamedStyle(spanStyle, &direct, false);
+			if (id != 0)
+				span.attributes.style = id;
+			span.attributes.direct |= direct & B_CHARACTER_ALL;
 			_Inline(child, span);
+		} else if (strcmp(name, "text:page-number") == 0
+			|| strcmp(name, "text:page-count") == 0) {
+			TextProperties field = text;
+			field.attributes.field = strcmp(name, "text:page-number") == 0
+				? B_FIELD_PAGE_NUMBER : B_FIELD_PAGE_COUNT;
+			_Append("\xef\xbf\xbc", field);
+			fLastWasSpace = false;
 		} else if (strcmp(name, "text:note") == 0
 			|| strcmp(name, "office:annotation") == 0
 			|| strcmp(name, "text:bookmark-ref") == 0
@@ -583,7 +794,7 @@ Reader::_Paragraph(pugi::xml_node node)
 			fBaseText.attributes);
 		if (paragraph == NULL)
 			throw (status_t)B_NO_MEMORY;
-		fSection->AddBlock(paragraph);
+		fFlow->AddBlock(paragraph);
 		fParagraph = paragraph;
 	}
 
@@ -600,14 +811,52 @@ Reader::_Paragraph(pugi::xml_node node)
 		paragraph.attributes.line_spacing
 			= paragraph.lineHeightPoints / (size * 1.2f);
 	}
-	fParagraph->SetAttributes(paragraph.attributes);
+
+	// The document style, and what the automatic style sets by hand.
+	uint32 paragraphDirect = 0;
+	uint32 textDirect = 0;
+	paragraph.attributes.style = _NamedStyle(styleName, &paragraphDirect,
+		true);
+	_NamedStyle(styleName, &textDirect, false);
+	paragraph.attributes.direct = paragraphDirect
+		& (B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS);
+	text.attributes.style = 0;
+	text.attributes.direct = textDirect & B_CHARACTER_ALL;
+	text.attributes.field = B_FIELD_NONE;
+	if (fList != 0 && !fListHeader) {
+		paragraph.attributes.list = fList;
+		paragraph.attributes.list_level = fListLevel < B_LIST_LEVELS
+			? fListLevel : B_LIST_LEVELS - 1;
+	}
+	fParagraph->SetAttributes(paragraph.attributes, B_PARAGRAPH_ALL
+		| B_PARAGRAPH_STYLE | B_PARAGRAPH_DIRECT | B_PARAGRAPH_LIST
+		| B_PARAGRAPH_FLAGS);
 
 	fLastWasSpace = true;
 	_Inline(node, text);
 	// The empty paragraph keeps the look its first character would have.
 	if (fParagraph->Length() == 0) {
 		fParagraph->SetCharacterAttributes(0, 0, text.attributes,
-			B_CHARACTER_ALL);
+			B_CHARACTER_ALL | B_CHARACTER_STYLE | B_CHARACTER_DIRECT);
+	}
+}
+
+
+void
+Reader::_Flow(pugi::xml_node node, BFlow* flow)
+{
+	// A header or footer: its paragraphs replace the empty one.
+	fFlow = flow;
+	flow->MakeEmpty();
+	fFirstParagraph = false;
+	fParagraph = NULL;
+	_Body(node);
+	if (flow->CountBlocks() == 0) {
+		BParagraph* paragraph = new(std::nothrow) BParagraph(
+			fBaseText.attributes);
+		if (paragraph == NULL)
+			throw (status_t)B_NO_MEMORY;
+		flow->AddBlock(paragraph);
 	}
 }
 
@@ -622,16 +871,39 @@ Reader::_Body(pugi::xml_node node)
 		const char* name = child.name();
 		if (strcmp(name, "text:p") == 0 || strcmp(name, "text:h") == 0)
 			_Paragraph(child);
-		else if (strcmp(name, "text:list") == 0
-			|| strcmp(name, "text:list-item") == 0
-			|| strcmp(name, "text:list-header") == 0
+		else if (strcmp(name, "text:list") == 0) {
+			// A list at the top starts a document list, or goes on with
+			// the last one of its style.
+			int32 outer = fList;
+			if (fListLevel < 0) {
+				std::string style = child.attribute("text:style-name").value();
+				std::map<std::string, int32>::iterator last
+					= fLastList.find(style);
+				if (last != fLastList.end() && strcmp(child.attribute(
+						"text:continue-numbering").value(), "true") == 0)
+					fList = last->second;
+				else
+					fList = _CreateList(style);
+				fLastList[style] = fList;
+			}
+			fListLevel++;
+			_Body(child);
+			fListLevel--;
+			fList = outer;
+		} else if (strcmp(name, "text:list-header") == 0) {
+			// Paragraphs in a list without a label.
+			bool outer = fListHeader;
+			fListHeader = true;
+			_Body(child);
+			fListHeader = outer;
+		} else if (strcmp(name, "text:list-item") == 0
 			|| strcmp(name, "text:section") == 0
 			|| strcmp(name, "table:table") == 0
 			|| strcmp(name, "table:table-header-rows") == 0
 			|| strcmp(name, "table:table-rows") == 0
 			|| strcmp(name, "table:table-row") == 0
 			|| strcmp(name, "table:table-cell") == 0) {
-			// Lists and tables come in later rounds: their paragraphs.
+			// Tables come in a later round: their paragraphs.
 			_Body(child);
 		}
 	}
@@ -660,12 +932,14 @@ Reader::Read(const void* data, size_t size)
 	pugi::xml_node stylesRoot = styles.child("office:document-styles");
 	if (hasStyles) {
 		_ReadFonts(stylesRoot.child("office:font-face-decls"));
-		_ReadStyles(stylesRoot.child("office:styles"), fStyles);
-		_ReadStyles(stylesRoot.child("office:automatic-styles"), fStyles);
+		_ReadStyles(stylesRoot.child("office:styles"), fStyles, true);
+		_ReadStyles(stylesRoot.child("office:automatic-styles"), fStyles,
+			false);
 		_ReadPage(stylesRoot, stylesRoot.child("office:automatic-styles"));
 	}
 	_ReadFonts(contentRoot.child("office:font-face-decls"));
-	_ReadStyles(contentRoot.child("office:automatic-styles"), fStyles);
+	_ReadStyles(contentRoot.child("office:automatic-styles"), fStyles, false);
+	_CreateStyles();
 	if (hasMeta) {
 		_ReadMeta(meta.child("office:document-meta").child("office:meta"));
 	}
@@ -687,9 +961,30 @@ Reader::Read(const void* data, size_t size)
 	}
 	fSection->AddBlock(fParagraph);
 	fDocument.AddSection(fSection);
+	fFlow = fSection->Flow(B_BODY_FLOW);
 
 	try {
 		_Body(contentRoot.child("office:body").child("office:text"));
+
+		// The header and footer of the first master page.
+		static const struct {
+			const char*	name;
+			int32		flow;
+			uint32		flag;
+		} kParts[] = {
+			{ "style:header", B_HEADER_FLOW, B_PAGE_HEADER },
+			{ "style:footer", B_FOOTER_FLOW, B_PAGE_FOOTER }
+		};
+		page_setup page = fSection->PageSetup();
+		for (size_t i = 0; i < sizeof(kParts) / sizeof(kParts[0]); i++) {
+			pugi::xml_node part = fMaster.child(kParts[i].name);
+			if (!part || strcmp(part.attribute("style:display").value(),
+					"false") == 0)
+				continue;
+			page.flags |= kParts[i].flag;
+			_Flow(part, fSection->Flow(kParts[i].flow));
+		}
+		fSection->SetPageSetup(page);
 	} catch (status_t status) {
 		return status;
 	}

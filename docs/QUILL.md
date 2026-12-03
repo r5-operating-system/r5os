@@ -153,11 +153,55 @@ one character at a time with `DrawString(string, length, point)`: the printer
 drivers play only that form, and drop a string with a place for each
 character.
 
+## Round 2a: styles, lists, header and footer, find
+
+- **Styles.** A new document has the standard styles of the Document Kit
+  (Body text, Title, Heading 1, Heading 2, Quote, Caption, Strong, Emphasis).
+  The style menu in the toolbar and the Styles tab of the side panel set the
+  paragraph style; the Styles tab also sets a character style. Each style is
+  shown in its own look. "New style…" makes a paragraph style from the text
+  at the caret ("Style 2", "Style 3", …) and applies it; "Match selection"
+  changes the chosen style to the look at the caret, and every paragraph with
+  that style follows. Return after a heading gives the style's next style.
+- **Lists.** Bullets and numbers from the toolbar, the Format menu
+  (Command-Option-L, Command-Option-N) and the List menu of the Text tab.
+  A new list item next to a list of the same kind joins that list. Tab at the
+  start of an item, or Indent more, goes one level down; Shift-Tab or Indent
+  less one level up; Return in an empty item ends the list.
+- **Header and footer.** The Page tab turns them on per section; the caret
+  then goes into them. A click in the top or bottom margin of a page edits
+  them. "Numbers" puts the page number in the footer, centred: "1",
+  "Page 1" or "Page 1 of 3", as fields that show each page's own number.
+  "Start at" sets the first number.
+- **Find and replace.** Command-F opens the find bar under the toolbar:
+  every hit is marked, the current one darker, with "3 of 12"; Command-G and
+  Shift-Command-G go to the next and previous one. Match case, whole words,
+  Replace and Replace all (one undo step).
+- **Files.** ODT writes and reads the named styles, lists with their list
+  styles, and the header and footer with page number fields. Plain and styled
+  text write a list item with its label ("• ", "1. ") and leave fields out;
+  RTF writes the label and a tab.
+
+## Limits in round 2a
+
+- Tables and images come in round 2b; ODT tables still come in as
+  paragraphs.
+- "New style…" has no name dialog; a style is named "Style 2" and so on.
+- The header and footer are the same on every page of a section (no first
+  page or left and right pages), and only the first section's are written to
+  ODT.
+- A page break before a paragraph is kept in the document and in ODT, but the
+  pages do not break there yet.
+- Find looks in the body text, not in the header and footer.
+- RTF does not keep styles or the header and footer; a list item is written
+  as its label and a tab, so it comes back as plain text.
+
 ## Limits in round 1
 
 - No input methods.
-- Styles, tables, images, lists and find are shown gray.
-- ODT lists and tables come in as plain paragraphs.
+- Styles, tables, images, lists and find are shown gray (styles, lists and
+  find since round 2a).
+- ODT lists and tables come in as plain paragraphs (lists since round 2a).
 - A page break from another program (`fo:break-before="page"` in ODT) is not
   kept; the Document Kit has no page break yet.
 - The menu bar, toolbar, side panel and status line are glass; the ruler is

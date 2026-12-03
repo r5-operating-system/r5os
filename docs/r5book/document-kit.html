@@ -38,7 +38,8 @@
 			<h3>What is in this page</h3>
 			<ul>
 				<li><a href="#BDocument">BDocument</a> &mdash; The document: facts, sections, text, the base format.</li>
-				<li><a href="#BSection">BSection</a> &mdash; A page setup and its blocks.</li>
+				<li><a href="#BSection">BSection</a> and <a href="#BFlow">BFlow</a> &mdash; A page setup, the body, the header and the footer.</li>
+				<li><a href="#BStyle">BStyle</a> and <a href="#lists">lists</a> &mdash; Paragraph and character styles, bullets and numbers.</li>
 				<li><a href="#BParagraph">BParagraph</a> &mdash; Attributes, tab stops and runs of text.</li>
 				<li><a href="#BTextRun">BTextRun</a> and <a href="#BBlock">BBlock</a> &mdash; The parts of a section.</li>
 				<li><a href="#BDocumentEdit">BDocumentEdit</a> &mdash; One change that can be undone.</li>
@@ -49,7 +50,7 @@
 		</nav>
 
 		<table class="facts">
-			<tr><th>Declared in</th><td>&lt;document/Document.h&gt;, &lt;document/DocumentEdit.h&gt;, &lt;document/EditHistory.h&gt;, &lt;document/Paragraph.h&gt;, &lt;document/Section.h&gt;, &lt;document/TextRun.h&gt;, &lt;document/Block.h&gt;, &lt;document/DocumentDefs.h&gt;</td></tr>
+			<tr><th>Declared in</th><td>&lt;document/Document.h&gt;, &lt;document/DocumentEdit.h&gt;, &lt;document/EditHistory.h&gt;, &lt;document/Paragraph.h&gt;, &lt;document/Section.h&gt;, &lt;document/TextRun.h&gt;, &lt;document/Block.h&gt;, &lt;document/Flow.h&gt;, &lt;document/Style.h&gt;, &lt;document/DocumentDefs.h&gt;</td></tr>
 			<tr><th>Library</th><td>libr5doc.so (link be and libr5doc.so); both images</td></tr>
 			<tr><th>Source</th><td>distro/doc</td></tr>
 			<tr><th>Contract</th><td>docs/LIBR5.md, "Document Kit"; docs/QUILL.md</td></tr>
@@ -95,8 +96,47 @@
 			<table class="facts"><tr><th>Declared in</th><td>&lt;document/Section.h&gt;</td></tr></table>
 			<p>A part of the document with one <code class="inline">page_setup</code> (paper width and
 			height as it lies, orientation, four margins) and its blocks in order. Every section starts on
-			a new page. Headers and footers come with the next version.</p>
-			<div class="member"><div class="sig">const page_setup&amp; PageSetup() const;<br>int32 CountBlocks() const; BBlock* BlockAt(int32 index) const;</div></div>
+			a new page. The page setup also holds the first page number and whether the header
+			(<code class="inline">B_PAGE_HEADER</code>) and the footer (<code class="inline">B_PAGE_FOOTER</code>)
+			are shown. <code class="inline">CountBlocks()</code> and <code class="inline">BlockAt()</code> are
+			the body.</p>
+			<div class="member"><div class="sig">const page_setup&amp; PageSetup() const;<br>int32 CountBlocks() const; BBlock* BlockAt(int32 index) const;<br>BFlow* Flow(int32 flow) const;</div>
+				<p><code class="inline">B_BODY_FLOW</code>, <code class="inline">B_HEADER_FLOW</code> or
+				<code class="inline">B_FOOTER_FLOW</code>. A <code class="inline">document_position</code> names
+				its flow, so the caret, an edit and a find work the same in all three.</p></div>
+		</section>
+
+		<section class="entry" id="BFlow">
+			<div class="entry-header"><h2>BFlow</h2><span class="kind">class</span></div>
+			<table class="facts"><tr><th>Declared in</th><td>&lt;document/Flow.h&gt;</td></tr></table>
+			<p>Blocks in order: the body, the header or the footer of a section. Every flow of a document
+			has at least one paragraph, so the caret always has a place.</p>
+			<div class="member"><div class="sig">int32 CountBlocks() const; BBlock* BlockAt(int32 index) const;<br>bool IsEmpty() const;</div></div>
+		</section>
+
+		<section class="entry" id="BStyle">
+			<div class="entry-header"><h2>BStyle</h2><span class="kind">class</span></div>
+			<table class="facts"><tr><th>Declared in</th><td>&lt;document/Style.h&gt;</td></tr></table>
+			<p>A paragraph style (<code class="inline">B_PARAGRAPH_STYLE_KIND</code>) or a character style
+			(<code class="inline">B_CHARACTER_STYLE_KIND</code>): a name, the style it is based on, the style
+			after Return, and the fields it sets, each with a mask. A paragraph or run keeps its look
+			resolved, its style, and the fields set by hand (<code class="inline">direct</code>);
+			<code class="inline">BDocument::ApplyStyles()</code> resolves it again, so a changed style
+			reaches every paragraph that uses it.</p>
+			<div class="member"><div class="sig">int32 BDocument::AddStyle(const BStyle&amp; style);<br>status_t BDocument::SetStyle(const BStyle&amp; style);<br>const BStyle* BDocument::FindStyle(const char* name, style_kind kind) const;<br>void BDocument::AddStandardStyles();</div>
+				<p>An edit that sets a style is <code class="inline">BDocumentEdit::SetParagraphStyle()</code>,
+				<code class="inline">SetCharacterStyle()</code> or, for the style itself,
+				<code class="inline">SetStyle()</code>; each one is a step in the history.</p></div>
+		</section>
+
+		<section class="entry" id="lists">
+			<div class="entry-header"><h2 class="plain">Lists</h2></div>
+			<p>A list is an ID in the document with nine levels of <code class="inline">list_format</code>:
+			bullet or number, the number style (1, a, A, i, I), the first number, the bullet or the text
+			after the number, the indent and the hanging label. A paragraph names its list and level.
+			<code class="inline">BDocument::GetListLabel()</code> gives an item's label, the way the pages
+			show it.</p>
+			<div class="member"><div class="sig">BDocumentEdit* BDocumentEdit::StartList(const BDocument* document, const document_range&amp; range, const list_format* levels, int32 count);<br>BDocumentEdit* BDocumentEdit::SetList(const BDocument* document, const document_range&amp; range, int32 list, int32 level);</div></div>
 		</section>
 
 		<section class="entry" id="BParagraph">
@@ -118,14 +158,16 @@
 			<table class="facts"><tr><th>Declared in</th><td>&lt;document/TextRun.h&gt;</td></tr></table>
 			<p>A piece of a paragraph with one look: UTF-8 text and its
 			<code class="inline">character_attributes</code> (family, face bits as in
-			<code class="inline">BFont</code>, size, colour, highlight with alpha 0 for none, language).</p>
+			<code class="inline">BFont</code>, size, colour, highlight with alpha 0 for none, language).
+			A field (<code class="inline">B_FIELD_PAGE_NUMBER</code>, <code class="inline">B_FIELD_PAGE_COUNT</code>)
+			is one U+FFFC in a run of its own; the program that lays out the pages shows its value.</p>
 		</section>
 
 		<section class="entry" id="BBlock">
 			<div class="entry-header"><h2>BBlock</h2><span class="kind">class</span></div>
 			<table class="facts"><tr><th>Declared in</th><td>&lt;document/Block.h&gt;</td></tr></table>
-			<p>One block of a section: a paragraph now (<code class="inline">B_PARAGRAPH_BLOCK</code>);
-			tables, images and lists in later versions. A block of a kind this library does not know is
+			<p>One block of a flow: a paragraph now (<code class="inline">B_PARAGRAPH_BLOCK</code>);
+			tables and images in a later version. A block of a kind this library does not know is
 			kept as it was read and written back unchanged, so an older program does not lose it.</p>
 		</section>
 

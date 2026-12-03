@@ -99,6 +99,10 @@ public:
 			// A canvas x as an x in this view's frame (for the ruler).
 			float				FrameX(float canvasX) const;
 			void				ScrollToCaret();
+			// The hits of Find, marked on the pages; `current` darker.
+			void				SetHits(
+									const std::vector<document_range>& hits,
+									int32 current);
 
 private:
 			BPoint				_ToCanvas(BPoint where) const;
@@ -120,6 +124,8 @@ private:
 			document_position	fAnchor;
 			document_position	fCaret;
 			std::vector<BRect>	fSelectionRects;
+			std::vector<BRect>	fHitRects;
+			std::vector<BRect>	fCurrentHitRects;
 			character_attributes fTypingAttributes;
 			bool				fTypingValid;
 			float				fGoalX;			// for up and down

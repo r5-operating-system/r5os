@@ -618,9 +618,20 @@ BDocument::GetStyledText(BString* text, text_run_array** _runs) const
 			BParagraph* paragraph = ParagraphAt(s, b);
 			if (paragraph == NULL)
 				continue;
+			// A list item starts with its label and a space: a bullet or "1.".
+			BString label;
+			if (paragraph->Attributes().list != 0) {
+				document_position position = { s, b, 0, B_BODY_FLOW, 0, 0 };
+				if (GetListLabel(position, &label) == B_OK
+					&& label.Length() > 0)
+					label << ' ';
+			}
 			for (int32 r = 0; r < paragraph->CountRuns(); r++) {
 				const BTextRun* run = paragraph->RunAt(r);
 				const character_attributes& c = run->Attributes();
+				// A field has no value outside the pages.
+				if (c.field != B_FIELD_NONE)
+					continue;
 				Run item;
 				item.offset = text->Length();
 				const char* family = c.family[0] != '\0' ? c.family
@@ -632,7 +643,8 @@ BDocument::GetStyledText(BString* text, text_run_array** _runs) const
 				item.color = c.color;
 				if (run->Length() > 0 || runs.empty())
 					runs.push_back(item);
-				*text << run->Text();
+				*text << label << run->Text();
+				label.Truncate(0);
 			}
 		}
 	}

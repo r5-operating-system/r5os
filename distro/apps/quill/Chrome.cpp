@@ -6,13 +6,17 @@
 
 #include "Chrome.h"
 
+#include <Button.h>
 #include <Catalog.h>
+#include <CheckBox.h>
 #include <LayoutBuilder.h>
 #include <Slider.h>
 #include <StringFormat.h>
 #include <StringView.h>
+#include <TextControl.h>
 #include <Window.h>
 
+#include <R5Icons.h>
 #include <ToolButton.h>
 #include <WindowEffects.h>
 
@@ -780,6 +784,111 @@ StatusLine::Update(int32 page, int32 pages, int32 words,
 	text << zoom << " %";
 	if (text != fZoomLabel->Text())
 		fZoomLabel->SetText(text);
+}
+
+
+
+// #pragma mark - FindBar
+
+
+static const uint32 kMsgFindOption = 'fbop';
+
+
+FindBar::FindBar()
+	:
+	ChromeView("find bar", B_HORIZONTAL, roundf(6 * be_plain_font->Size()
+		/ 12), kEdgeBottom)
+{
+	float scale = be_plain_font->Size() / 12;
+	fFind = new BTextControl("find", NULL, "", new BMessage(MSG_FIND_NEXT));
+	fFind->SetModificationMessage(new BMessage(MSG_FIND_CHANGED));
+	fFind->SetExplicitMinSize(BSize(roundf(200 * scale), B_SIZE_UNSET));
+	fCount = new BStringView("count", "");
+	fCount->SetExplicitMinSize(BSize(roundf(76 * scale), B_SIZE_UNSET));
+	BAppearanceKit::BToolButton* previous = new BAppearanceKit::BToolButton(
+		"previous", R5_GLYPH_BACK, new BMessage(MSG_FIND_PREVIOUS));
+	previous->SetToolTip(B_TRANSLATE("Previous"));
+	BAppearanceKit::BToolButton* next = new BAppearanceKit::BToolButton(
+		"next", R5_GLYPH_FORWARD, new BMessage(MSG_FIND_NEXT));
+	next->SetToolTip(B_TRANSLATE("Next"));
+	fReplace = new BTextControl("replace", NULL, "", NULL);
+	fReplace->SetExplicitMinSize(BSize(roundf(160 * scale), B_SIZE_UNSET));
+	BButton* replace = new BButton("replace button", B_TRANSLATE("Replace"),
+		new BMessage(MSG_REPLACE));
+	BButton* replaceAll = new BButton("replace all",
+		B_TRANSLATE("Replace all"), new BMessage(MSG_REPLACE_ALL));
+	fMatchCase = new BCheckBox("match case", B_TRANSLATE("Match case"),
+		new BMessage(MSG_FIND_CHANGED));
+	fWholeWords = new BCheckBox("whole words", B_TRANSLATE("Whole words"),
+		new BMessage(MSG_FIND_CHANGED));
+	BAppearanceKit::BToolButton* close = new BAppearanceKit::BToolButton(
+		"close", R5_GLYPH_CROSS, new BMessage(MSG_FIND_CLOSE));
+	close->SetToolTip(B_TRANSLATE("Close"));
+
+	BLayoutBuilder::Group<>(this)
+		.SetInsets(roundf(10 * scale), roundf(6 * scale))
+		.Add(fFind)
+		.Add(fCount)
+		.Add(previous)
+		.Add(next)
+		.Add(new ToolbarSeparator())
+		.Add(fReplace)
+		.Add(replace)
+		.Add(replaceAll)
+		.Add(new ToolbarSeparator())
+		.Add(fMatchCase)
+		.Add(fWholeWords)
+		.AddGlue()
+		.Add(close);
+}
+
+
+void
+FindBar::AttachedToWindow()
+{
+	ChromeView::AttachedToWindow();
+	// Every control speaks to the window.
+}
+
+
+void
+FindBar::MessageReceived(BMessage* message)
+{
+	ChromeView::MessageReceived(message);
+}
+
+
+void
+FindBar::Activate()
+{
+	fFind->MakeFocus(true);
+	fFind->TextView()->SelectAll();
+}
+
+
+const char* FindBar::FindText() const { return fFind->Text(); }
+const char* FindBar::ReplaceText() const { return fReplace->Text(); }
+bool FindBar::MatchCase() const { return fMatchCase->Value() != 0; }
+bool FindBar::WholeWords() const { return fWholeWords->Value() != 0; }
+
+
+void
+FindBar::SetCount(int32 current, int32 count)
+{
+	BString text;
+	if (fFind->Text()[0] == '\0')
+		text = "";
+	else if (count == 0)
+		text = B_TRANSLATE("No results");
+	else {
+		static BStringFormat format(B_TRANSLATE(
+			"{0, plural, other{%current of #}}"));
+		format.Format(text, count);
+		BString number;
+		number << current + 1;
+		text.ReplaceFirst("%current", number.String());
+	}
+	fCount->SetText(text.String());
 }
 
 

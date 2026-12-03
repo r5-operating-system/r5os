@@ -6,12 +6,17 @@
 #define QUILL_SIDE_PANEL_H
 
 
+#include <String.h>
+
+#include <document/Document.h>
 #include <document/DocumentDefs.h>
 
 #include "Chrome.h"
 
 
 class BCardLayout;
+class BCheckBox;
+class BListView;
 class BMenu;
 class BMenuField;
 class BTextControl;
@@ -65,8 +70,20 @@ public:
 										paragraph,
 									const BDocumentKit::page_setup& page,
 									int32 units);
+			// The Styles tab, the List menu and the style in use.
+			void				UpdateStyles(
+									const BDocumentKit::BDocument& document,
+									const BDocumentKit::paragraph_attributes&
+										paragraph,
+									const BDocumentKit::character_attributes&
+										character);
+			// The paragraph style chosen in the Styles tab, 0 for none.
+			int32				SelectedStyle() const;
+			// The page numbers in the footer, as MSG_PAGE_NUMBERS counts.
+			void				SetPageNumbers(int32 kind);
 
 private:
+			BView*				_StylesCard();
 			BView*				_TextCard();
 			BView*				_PageCard();
 			void				_SetLength(BTextControl* control,
@@ -84,6 +101,10 @@ private:
 			BAppearanceKit::BColorDots* fColor;
 			BAppearanceKit::BSegmentedControl* fAlignment;
 			BMenuField*			fSpacing;
+			BMenuField*			fList;
+			BListView*			fParagraphStyles;
+			BListView*			fCharacterStyles;
+			BString				fStyleSignature;
 			BTextControl*		fSpaceBefore;
 			BTextControl*		fSpaceAfter;
 			BTextControl*		fLeftIndent;
@@ -95,6 +116,10 @@ private:
 			BTextControl*		fBottomMargin;
 			BTextControl*		fLeftMargin;
 			BTextControl*		fRightMargin;
+			BCheckBox*			fHeader;
+			BCheckBox*			fFooter;
+			BMenuField*			fNumbers;
+			BTextControl*		fStartAt;
 
 			BDocumentKit::page_setup fPage;
 			int32				fUnits;

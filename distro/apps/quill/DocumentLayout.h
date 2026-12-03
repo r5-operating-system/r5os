@@ -44,6 +44,10 @@ struct PageBox {
 	BRect			frame;			// on the canvas
 	int32			firstLine;		// in the flat line list
 	int32			lineCount;
+	// The lines of the page's header and footer, after all body lines.
+	int32			flowFirstLine;
+	int32			flowLineCount;
+	int32			number;			// the page number it shows
 };
 
 
@@ -116,12 +120,29 @@ private:
 			struct Box;
 			struct LineRef;
 
-			// The layout input of a paragraph and its hash.
+			struct Field;
+
+			// The layout input of a paragraph and its hash. A field shows
+			// its value: the page number or the page count.
 			uint64_t			_Input(const BDocument& document,
-									int32 section, int32 block, float width,
-									ParagraphInput& input,
+									int32 section, int32 flow, int32 block,
+									float width, int32 pageNumber,
+									int32 pageCount, ParagraphInput& input,
 									std::vector<character_attributes>&
-										runAttributes);
+										runAttributes,
+									std::string& label, float& labelX,
+									std::vector<Field>& fields);
+			// The header and footer of every page.
+			void				_LayoutFlows(const BDocument& document,
+									std::map<uint64_t, Box>& old);
+			// Offsets in the document and in the laid-out text differ by
+			// the fields in front.
+			int32				_Offset(int32 box,
+									const document_position& position) const;
+			int32				_DocumentOffset(int32 box, int32 offset)
+									const;
+			int32				_Length(int32 box) const;
+			bool				_SameFlow(int32 box, int32 other) const;
 			int32				_BoxIndex(const document_position& position)
 									const;
 			int32				_LineIndex(int32 box, int32 line) const;
@@ -134,6 +155,11 @@ private:
 
 			std::vector<Box>	fBoxes;
 			std::vector<int32>	fSectionFirstBox;
+			std::map<int32, int32> fFlowFirstBox;
+				// page * 4 + flow -> its first box
+			mutable int32		fEditPage;
+				// the page whose header or footer the caret is in
+			int32				fBodyLines;
 			std::vector<LineRef> fLines;
 			std::vector<PageBox> fPages;
 			float				fWidth;
