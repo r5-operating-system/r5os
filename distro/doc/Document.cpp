@@ -535,6 +535,24 @@ append_contents_text(const BDocument* document,
 }
 
 
+//! The paragraphs of a text box, a line each.
+static void
+append_flow_text(const BFlow* flow, BString* text)
+{
+	bool first = true;
+	for (int32 b = 0; b < flow->CountBlocks(); b++) {
+		if (flow->BlockAt(b)->Kind() != B_PARAGRAPH_BLOCK)
+			continue;
+		if (!first)
+			*text << '\n';
+		first = false;
+		BString line(static_cast<BParagraph*>(flow->BlockAt(b))->Text());
+		line.ReplaceAll("\xef\xbf\xbc", "");
+		*text << line;
+	}
+}
+
+
 //! The text of a table: its cells separated by tabs, a row per line.
 static void
 append_table_text(const BTable* table, BString* text)
@@ -611,6 +629,8 @@ BDocument::GetText(const document_extent& range, BString* text) const
 				BBlock* block = blocks->BlockAt(b);
 				if (block != NULL && block->Kind() == B_TABLE_BLOCK)
 					append_table_text(static_cast<BTable*>(block), text);
+				else if (count_block_flows(block) == 1)
+					append_flow_text(block_flow_at(block, 0), text);
 				continue;
 			}
 			int32 length = paragraph->Length();
@@ -1043,7 +1063,7 @@ BDocument::SetToStyledText(const char* text, int32 length,
 // #pragma mark - Format version 2
 
 
-//! Every flow in `flow` and in the cells of its tables.
+//! Every flow in `flow`, in the cells of its tables and in its text boxes.
 template<typename Visit>
 static void
 for_each_flow(BFlow* flow, Visit visit)
@@ -1051,11 +1071,8 @@ for_each_flow(BFlow* flow, Visit visit)
 	visit(flow);
 	for (int32 b = 0; b < flow->CountBlocks(); b++) {
 		BBlock* block = flow->BlockAt(b);
-		if (block->Kind() != B_TABLE_BLOCK)
-			continue;
-		BTable* table = static_cast<BTable*>(block);
-		for (int32 c = 0; c < table->CountCells(); c++)
-			for_each_flow(table->CellAt(c), visit);
+		for (int32 c = 0; c < count_block_flows(block); c++)
+			for_each_flow(block_flow_at(block, c), visit);
 	}
 }
 
@@ -1088,10 +1105,7 @@ BDocument::FlowAt(const document_location& position) const
 		: FlowAt(position.section, position.flow);
 	if (flow == NULL || position.cell == 0)
 		return flow;
-	BBlock* block = flow->BlockAt(position.block);
-	if (block == NULL || block->Kind() != B_TABLE_BLOCK)
-		return NULL;
-	return static_cast<BTable*>(block)->CellAt(position.cell - 1);
+	return block_flow_at(flow->BlockAt(position.block), position.cell - 1);
 }
 
 
@@ -1918,11 +1932,8 @@ find_field_in(BFlow* flow, int32 kind, int32 target,
 			}
 			continue;
 		}
-		if (block->Kind() != B_TABLE_BLOCK)
-			continue;
-		BTable* table = static_cast<BTable*>(block);
-		for (int32 c = 0; c < table->CountCells(); c++) {
-			BFlow* cell = table->CellAt(c);
+		for (int32 c = 0; c < count_block_flows(block); c++) {
+			BFlow* cell = block_flow_at(block, c);
 			for (int32 cb = 0; cb < cell->CountBlocks(); cb++) {
 				BBlock* inner = cell->BlockAt(cb);
 				if (inner->Kind() != B_PARAGRAPH_BLOCK)

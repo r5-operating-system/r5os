@@ -17,11 +17,13 @@
 
 #include <String.h>
 
+#include <document/ChartBlock.h>
 #include <document/ContentsBlock.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
+#include <document/ShapeBlock.h>
 #include <document/Style.h>
 #include <document/Table.h>
 
@@ -258,6 +260,11 @@ private:
 			void				_Table(pugi::xml_node node);
 			void				_CellFlow(pugi::xml_node node, BFlow* cell);
 			void				_Image(pugi::xml_node frame);
+			void				_Frame(pugi::xml_node frame);
+			void				_Shape(pugi::xml_node node, int32 kind);
+			void				_TextBox(pugi::xml_node frame);
+			bool				_Chart(pugi::xml_node frame);
+			pugi::xml_node		_GraphicProperties(pugi::xml_node node);
 			void				_Paragraph(pugi::xml_node node);
 			void				_Inline(pugi::xml_node node,
 									const TextProperties& text);
@@ -292,8 +299,9 @@ private:
 			mz_zip_archive*		fZip;
 			std::map<std::string, pugi::xml_node> fStyleNodes;
 				// every style:style by name, for tables and pictures
-			std::vector<BImageBlock*> fPendingImages;
-				// the pictures of the paragraph being read
+			std::vector<BBlock*> fPendingImages;
+				// the pictures, shapes and charts of the paragraph being
+				// read
 			BImageBlock*		fLastImage;
 				// the block before the paragraph being read, for its
 				// caption
@@ -637,7 +645,7 @@ Reader::_Note(pugi::xml_node node, const TextProperties& text)
 		return;
 	// The note's paragraphs, read like a table cell; a picture of the
 	// paragraph around it stays with that paragraph.
-	std::vector<BImageBlock*> outerImages;
+	std::vector<BBlock*> outerImages;
 	outerImages.swap(fPendingImages);
 	_CellFlow(node.child("text:note-body"), flow);
 	for (size_t i = 0; i < fPendingImages.size(); i++)
@@ -979,8 +987,26 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 		else if (strcmp(name, "office:annotation") == 0) {
 			// Comments come in a later round.
 		} else if (strcmp(name, "draw:frame") == 0)
-			_Image(child);
-		else
+			_Frame(child);
+		else if (strcmp(name, "draw:rect") == 0)
+			_Shape(child, B_SHAPE_RECTANGLE);
+		else if (strcmp(name, "draw:ellipse") == 0
+			|| strcmp(name, "draw:circle") == 0)
+			_Shape(child, B_SHAPE_ELLIPSE);
+		else if (strcmp(name, "draw:line") == 0)
+			_Shape(child, B_SHAPE_LINE);
+		else if (strcmp(name, "draw:custom-shape") == 0) {
+			// LibreOffice's own rectangles and ellipses; other figures
+			// are left out.
+			const char* type = child.child("draw:enhanced-geometry")
+				.attribute("draw:type").value();
+			if (strcmp(type, "rectangle") == 0
+				|| strcmp(type, "round-rectangle") == 0)
+				_Shape(child, B_SHAPE_RECTANGLE);
+			else if (strcmp(type, "ellipse") == 0
+				|| strcmp(type, "circle") == 0)
+				_Shape(child, B_SHAPE_ELLIPSE);
+		} else
 			_Inline(child, text);
 				// links, fields, bookmarks: their text
 	}
@@ -1103,14 +1129,27 @@ Reader::_Paragraph(pugi::xml_node node)
 		}
 		fParagraph = NULL;
 		for (size_t i = 0; i < fPendingImages.size(); i++) {
-			BImageBlock* image = fPendingImages[i];
-			if (image->Format().wrap == B_IMAGE_WRAP_INLINE) {
+			BBlock* block = fPendingImages[i];
+			BImageBlock* image = block->Kind() == B_IMAGE_BLOCK
+				? static_cast<BImageBlock*>(block) : NULL;
+			if (image != NULL
+				&& image->Format().wrap == B_IMAGE_WRAP_INLINE) {
 				image_format format = image->Format();
 				format.alignment = alignment;
 				image->SetFormat(format);
+			} else if (block->Kind() == B_SHAPE_BLOCK) {
+				BShapeBlock* shape = static_cast<BShapeBlock*>(block);
+				shape_format format = shape->Format();
+				format.alignment = alignment;
+				shape->SetFormat(format);
+			} else if (block->Kind() == B_CHART_BLOCK) {
+				BChartBlock* chart = static_cast<BChartBlock*>(block);
+				chart_format format = chart->Format();
+				format.alignment = alignment;
+				chart->SetFormat(format);
 			}
-			if (fFlow->AddBlock(image) != B_OK)
-				delete image;
+			if (fFlow->AddBlock(block) != B_OK)
+				delete block;
 			else
 				fLastImage = image;
 		}
@@ -1222,6 +1261,278 @@ Reader::_Image(pugi::xml_node frame)
 		alt = frame.child("svg:title").child_value();
 	image->SetAltText(alt);
 	fPendingImages.push_back(image);
+}
+
+
+//! A frame: a text box, a chart, or a picture.
+void
+Reader::_Frame(pugi::xml_node frame)
+{
+	if (frame.child("draw:text-box")) {
+		_TextBox(frame);
+		return;
+	}
+	// A chart Quill can't read keeps its picture, when it has one.
+	if (frame.child("draw:object") && _Chart(frame))
+		return;
+	_Image(frame);
+}
+
+
+//! The graphic properties of the style of `node`, or an empty node.
+pugi::xml_node
+Reader::_GraphicProperties(pugi::xml_node node)
+{
+	std::map<std::string, pugi::xml_node>::iterator found
+		= fStyleNodes.find(node.attribute("draw:style-name").value());
+	if (found == fStyleNodes.end())
+		return pugi::xml_node();
+	return found->second.child("style:graphic-properties");
+}
+
+
+static void
+shape_look(pugi::xml_node properties, shape_format* format)
+{
+	if (!properties)
+		return;
+	const char* stroke = properties.attribute("draw:stroke").value();
+	if (strcmp(stroke, "none") == 0)
+		format->line_color.alpha = 0;
+	else {
+		parse_color(properties.attribute("svg:stroke-color").value(),
+			&format->line_color);
+		format->line_width = parse_length(
+			properties.attribute("svg:stroke-width").value(),
+			format->line_width);
+		// A hairline is drawn one pixel wide.
+		if (format->line_width <= 0)
+			format->line_width = 0.75f;
+	}
+	const char* fill = properties.attribute("draw:fill").value();
+	if (strcmp(fill, "none") == 0)
+		format->fill_color.alpha = 0;
+	else if (strcmp(fill, "solid") == 0)
+		parse_color(properties.attribute("draw:fill-color").value(),
+			&format->fill_color);
+}
+
+
+void
+Reader::_Shape(pugi::xml_node node, int32 kind)
+{
+	character_attributes text = fBaseText.attributes;
+	shape_format format;
+	default_shape_format((shape_kind)kind, &format);
+	pugi::xml_node properties = _GraphicProperties(node);
+	if (kind == B_SHAPE_LINE) {
+		float x1 = parse_length(node.attribute("svg:x1").value());
+		float y1 = parse_length(node.attribute("svg:y1").value());
+		float x2 = parse_length(node.attribute("svg:x2").value());
+		float y2 = parse_length(node.attribute("svg:y2").value());
+		format.width = fabsf(x2 - x1);
+		format.height = fabsf(y2 - y1);
+		// From the left bottom to the right top.
+		if ((x2 - x1) * (y2 - y1) < 0)
+			format.flags |= B_SHAPE_FLIP_LINE;
+		if (properties
+			&& properties.attribute("draw:marker-end").value()[0] != '\0')
+			kind = B_SHAPE_ARROW;
+	} else {
+		format.width = parse_length(node.attribute("svg:width").value(),
+			format.width);
+		format.height = parse_length(node.attribute("svg:height").value(),
+			format.height);
+	}
+	BShapeBlock* shape = new(std::nothrow) BShapeBlock((shape_kind)kind,
+		text);
+	if (shape == NULL || shape->InitCheck() != B_OK) {
+		delete shape;
+		throw (status_t)B_NO_MEMORY;
+	}
+	shape_look(properties, &format);
+	shape->SetFormat(format);
+	const char* alt = node.child("svg:desc").child_value();
+	if (alt[0] == '\0')
+		alt = node.child("svg:title").child_value();
+	shape->SetAltText(alt);
+	fPendingImages.push_back(shape);
+}
+
+
+void
+Reader::_TextBox(pugi::xml_node frame)
+{
+	BShapeBlock* shape = new(std::nothrow) BShapeBlock(B_SHAPE_TEXT_BOX,
+		fBaseText.attributes);
+	if (shape == NULL || shape->InitCheck() != B_OK) {
+		delete shape;
+		throw (status_t)B_NO_MEMORY;
+	}
+	shape_format format = shape->Format();
+	pugi::xml_node box = frame.child("draw:text-box");
+	format.width = parse_length(frame.attribute("svg:width").value(),
+		format.width);
+	format.height = parse_length(frame.attribute("svg:height").value(),
+		parse_length(box.attribute("fo:min-height").value(), format.height));
+	pugi::xml_node properties = _GraphicProperties(frame);
+	if (properties) {
+		// The border: "0.75pt solid #333333", or "none".
+		std::string border = properties.attribute("fo:border").value();
+		if (border == "none")
+			format.line_color.alpha = 0;
+		else if (!border.empty()) {
+			format.line_width = parse_length(border.c_str(),
+				format.line_width);
+			size_t hash = border.find('#');
+			if (hash != std::string::npos)
+				parse_color(border.substr(hash, 7).c_str(),
+					&format.line_color);
+		}
+		const char* fill = properties.attribute("draw:fill").value();
+		const char* background
+			= properties.attribute("fo:background-color").value();
+		if (strcmp(fill, "solid") == 0)
+			parse_color(properties.attribute("draw:fill-color").value(),
+				&format.fill_color);
+		else if (strcmp(fill, "none") == 0
+			|| strcmp(background, "transparent") == 0)
+			format.fill_color.alpha = 0;
+		else
+			parse_color(background, &format.fill_color);
+	}
+	shape->SetFormat(format);
+	const char* alt = frame.child("svg:desc").child_value();
+	shape->SetAltText(alt);
+
+	// The text of the box: its pictures stay in it, the paragraph around
+	// it keeps its own.
+	std::vector<BBlock*> outer;
+	outer.swap(fPendingImages);
+	try {
+		_CellFlow(box, shape->Flow());
+	} catch (...) {
+		fPendingImages.swap(outer);
+		delete shape;
+		throw;
+	}
+	for (size_t i = 0; i < fPendingImages.size(); i++)
+		delete fPendingImages[i];
+	fPendingImages.swap(outer);
+	fPendingImages.push_back(shape);
+}
+
+
+/*!	An ODF chart object: its class, title, legend and its own table of
+	numbers (labels in the first column, series names in the first row).
+	False when the object is not a chart Quill can read.
+*/
+bool
+Reader::_Chart(pugi::xml_node frame)
+{
+	std::string path = frame.child("draw:object").attribute("xlink:href")
+		.value();
+	if (path.compare(0, 2, "./") == 0)
+		path.erase(0, 2);
+	while (!path.empty() && path[path.size() - 1] == '/')
+		path.erase(path.size() - 1);
+	pugi::xml_document xml;
+	if (path.empty() || fZip == NULL
+		|| !_Load(fZip, (path + "/content.xml").c_str(), xml))
+		return false;
+	pugi::xml_node root = xml.child("office:document-content");
+	pugi::xml_node node = root.child("office:body").child("office:chart")
+		.child("chart:chart");
+	pugi::xml_node table = node.child("table:table");
+	if (!node || !table)
+		return false;
+
+	// The rows of the table, the header row first.
+	std::vector<pugi::xml_node> rows;
+	const char* kGroups[] = { "table:table-header-rows", "table:table-rows" };
+	for (int32 g = 0; g < 2; g++) {
+		for (pugi::xml_node row = table.child(kGroups[g])
+				.child("table:table-row"); row;
+				row = row.next_sibling("table:table-row"))
+			rows.push_back(row);
+	}
+	for (pugi::xml_node row = table.child("table:table-row"); row;
+			row = row.next_sibling("table:table-row"))
+		rows.push_back(row);
+	if (rows.size() < 2)
+		return false;
+	std::vector<std::vector<pugi::xml_node> > cells(rows.size());
+	for (size_t r = 0; r < rows.size(); r++) {
+		for (pugi::xml_node cell = rows[r].child("table:table-cell"); cell;
+				cell = cell.next_sibling("table:table-cell"))
+			cells[r].push_back(cell);
+	}
+	int32 series = (int32)cells[0].size() - 1;
+	int32 count = (int32)rows.size() - 1;
+	series = std::min(series, BChartBlock::kMaxSeries);
+	count = std::min(count, BChartBlock::kMaxRows);
+	if (series < 1 || count < 1)
+		return false;
+
+	BChartBlock* chart = new(std::nothrow) BChartBlock;
+	if (chart == NULL || chart->InitCheck() != B_OK
+		|| chart->SetSize(count, series) != B_OK) {
+		delete chart;
+		throw (status_t)B_NO_MEMORY;
+	}
+	for (int32 s = 0; s < series; s++) {
+		chart->SetSeriesName(s, cells[0][s + 1].child("text:p")
+			.child_value());
+	}
+	for (int32 r = 0; r < count; r++) {
+		const std::vector<pugi::xml_node>& row = cells[r + 1];
+		if (!row.empty())
+			chart->SetRowLabel(r, row[0].child("text:p").child_value());
+		for (int32 s = 0; s < series; s++) {
+			if ((size_t)s + 1 < row.size()) {
+				chart->SetValue(r, s, row[s + 1]
+					.attribute("office:value").as_double(0));
+			}
+		}
+	}
+
+	chart_format format = chart->Format();
+	const char* kind = node.attribute("chart:class").value();
+	format.kind = strcmp(kind, "chart:line") == 0 ? B_CHART_LINE
+		: strcmp(kind, "chart:circle") == 0 || strcmp(kind, "chart:ring") == 0
+			? B_CHART_PIE : B_CHART_BAR;
+	format.width = parse_length(frame.attribute("svg:width").value(),
+		format.width);
+	format.height = parse_length(frame.attribute("svg:height").value(),
+		format.height);
+	format.flags = 0;
+	if (node.child("chart:legend"))
+		format.flags |= B_CHART_LEGEND;
+	// Numbers on the chart: a series whose style labels its values.
+	std::map<std::string, pugi::xml_node> styles;
+	for (pugi::xml_node style = root.child("office:automatic-styles")
+			.child("style:style"); style;
+			style = style.next_sibling("style:style"))
+		styles[style.attribute("style:name").value()] = style;
+	for (pugi::xml_node line = node.child("chart:plot-area")
+			.child("chart:series"); line;
+			line = line.next_sibling("chart:series")) {
+		std::map<std::string, pugi::xml_node>::iterator found
+			= styles.find(line.attribute("chart:style-name").value());
+		const char* label = found != styles.end()
+			? found->second.child("style:chart-properties")
+				.attribute("chart:data-label-number").value() : "";
+		if (strcmp(label, "value") == 0)
+			format.flags |= B_CHART_VALUES;
+	}
+	chart->SetFormat(format);
+	chart->SetTitle(node.child("chart:title").child("text:p").child_value());
+	const char* alt = frame.child("svg:desc").child_value();
+	if (alt[0] == '\0')
+		alt = frame.child("svg:title").child_value();
+	chart->SetAltText(alt);
+	fPendingImages.push_back(chart);
+	return true;
 }
 
 

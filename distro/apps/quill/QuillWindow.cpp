@@ -44,12 +44,14 @@
 #include <WindowEffects.h>
 
 #include <document/Block.h>
+#include <document/ChartBlock.h>
 #include <document/ContentsBlock.h>
 #include <document/DocumentEdit.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
+#include <document/ShapeBlock.h>
 #include <document/Style.h>
 #include <document/Table.h>
 #include <document/TextRun.h>
@@ -65,11 +67,13 @@
 #include <algorithm>
 #include <new>
 
+#include "ChartDataWindow.h"
 #include "Chrome.h"
 #include "PageView.h"
 #include "Preferences.h"
 #include "QuillDefs.h"
 #include "SidePanel.h"
+#include "Templates.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -298,6 +302,7 @@ QuillWindow::QuillWindow(BRect frame, const entry_ref* ref,
 	fInsertTableItem(NULL),
 	fInsertImageItem(NULL),
 	fInsertMenu(NULL),
+	fShapeMenu(NULL),
 	fMergeItem(NULL),
 	fAutosaveRunner(NULL),
 	fPrintSettings(NULL)
@@ -639,6 +644,8 @@ QuillWindow::_BuildMenu()
 
 	BMenu* menu = new BMenu(B_TRANSLATE("File"));
 	add_item(menu, B_TRANSLATE("New"), MSG_NEW, 'N');
+	add_item(menu, B_TRANSLATE("New from template" B_UTF8_ELLIPSIS),
+		MSG_NEW_FROM_TEMPLATE, 'N', B_SHIFT_KEY);
 	add_item(menu, B_TRANSLATE("Open" B_UTF8_ELLIPSIS), MSG_OPEN, 'O');
 	menu->AddSeparatorItem();
 	add_item(menu, B_TRANSLATE("Save"), MSG_SAVE, 'S');
@@ -646,6 +653,8 @@ QuillWindow::_BuildMenu()
 		B_SHIFT_KEY);
 	add_item(menu, B_TRANSLATE("Save as PDF" B_UTF8_ELLIPSIS),
 		MSG_SAVE_AS_PDF);
+	add_item(menu, B_TRANSLATE("Save as template" B_UTF8_ELLIPSIS),
+		MSG_SAVE_AS_TEMPLATE);
 	menu->AddSeparatorItem();
 	add_item(menu, B_TRANSLATE("Page setup" B_UTF8_ELLIPSIS), MSG_PAGE_SETUP);
 	add_item(menu, B_TRANSLATE("Print" B_UTF8_ELLIPSIS), MSG_PRINT, 'P');
@@ -694,6 +703,19 @@ QuillWindow::_BuildMenu()
 		MSG_INSERT_TABLE);
 	fInsertImageItem = add_item(menu, B_TRANSLATE("Image" B_UTF8_ELLIPSIS),
 		MSG_INSERT_IMAGE);
+	add_item(menu, B_TRANSLATE("Text box"), MSG_INSERT_TEXT_BOX);
+	fShapeMenu = new BMenu(B_TRANSLATE("Shape"));
+	const char* kShapes[] = {
+		B_TRANSLATE("Rectangle"), B_TRANSLATE("Ellipse"), B_TRANSLATE("Line"),
+		B_TRANSLATE("Arrow")
+	};
+	for (int32 i = 0; i < 4; i++) {
+		BMessage* shape = new BMessage(MSG_INSERT_SHAPE);
+		shape->AddInt32("shape", i);
+		fShapeMenu->AddItem(new BMenuItem(kShapes[i], shape));
+	}
+	menu->AddItem(fShapeMenu);
+	add_item(menu, B_TRANSLATE("Chart"), MSG_INSERT_CHART);
 	menu->AddSeparatorItem();
 	add_item(menu, B_TRANSLATE("Link" B_UTF8_ELLIPSIS), MSG_INSERT_LINK,
 		'K');
@@ -1081,20 +1103,29 @@ QuillWindow::MenusBeginning()
 	fPanelItem->SetMarked(!fSidePanel->IsHidden());
 	fRulerItem->SetMarked(!fRuler->IsHidden());
 
-	// The Table menu works in a table; tables and images go outside one.
-	bool inTable = fPageView->Caret().cell != 0;
+	// The Table menu works in a table; tables, images, shapes and charts
+	// go outside a table cell or a text box. A chart in a table is made
+	// from its numbers and goes after it.
+	bool inCell = fPageView->Caret().cell != 0;
+	document_location tableAt;
+	BTable* currentTable;
+	int32 tableRow;
+	int32 tableColumn;
+	bool inTable = _CurrentTable(&tableAt, &currentTable, &tableRow,
+		&tableColumn);
 	for (int32 i = 0; i < fTableMenu->CountItems(); i++) {
 		BMenuItem* item = fTableMenu->ItemAt(i);
 		if (item->Message() == NULL)
 			continue;
 		item->SetEnabled(item->Message()->what == MSG_INSERT_TABLE
-			? !inTable : inTable);
+			? !inCell : inTable);
 	}
 	document_location caret = fPageView->Caret();
 	bool inBody = caret.flow == B_BODY_FLOW;
 	bool inNote = caret.flow == B_NOTE_FLOW;
-	fInsertTableItem->SetEnabled(!inTable && !inNote);
-	fInsertImageItem->SetEnabled(!inTable && !inNote);
+	fInsertTableItem->SetEnabled(!inCell && !inNote);
+	fInsertImageItem->SetEnabled(!inCell && !inNote);
+	fShapeMenu->SetEnabled(!inCell && !inNote);
 	for (int32 i = 0; i < fInsertMenu->CountItems(); i++) {
 		BMenuItem* item = fInsertMenu->ItemAt(i);
 		if (item->Message() == NULL)
@@ -1103,7 +1134,13 @@ QuillWindow::MenusBeginning()
 			case MSG_INSERT_CONTENTS:
 			case MSG_SECTION_BREAK:
 			case MSG_COLUMN_BREAK:
-				item->SetEnabled(inBody && !inTable);
+				item->SetEnabled(inBody && !inCell);
+				break;
+			case MSG_INSERT_TEXT_BOX:
+				item->SetEnabled(!inCell && !inNote);
+				break;
+			case MSG_INSERT_CHART:
+				item->SetEnabled((!inCell || inTable) && !inNote);
 				break;
 			case MSG_INSERT_FOOTNOTE:
 			case MSG_INSERT_ENDNOTE:
@@ -1607,6 +1644,7 @@ QuillWindow::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case MSG_NEW:
+		case MSG_NEW_FROM_TEMPLATE:
 		case MSG_OPEN:
 		case MSG_SETTINGS:
 		case MSG_ABOUT:
@@ -1618,6 +1656,14 @@ QuillWindow::MessageReceived(BMessage* message)
 			break;
 		case MSG_SAVE_AS:
 			_SaveAs();
+			break;
+		case MSG_SAVE_AS_TEMPLATE:
+			(new AskTextWindow(this, B_TRANSLATE("Save as template"),
+				B_TRANSLATE("Name:"), fDocument->Title(), MSG_TEMPLATE_NAME,
+				"name", false))->Show();
+			break;
+		case MSG_TEMPLATE_NAME:
+			_SaveAsTemplate(message->GetString("name", ""));
 			break;
 		case B_SAVE_REQUESTED:
 		{
@@ -2148,6 +2194,23 @@ QuillWindow::MessageReceived(BMessage* message)
 		case MSG_IMAGE_RESET_SIZE:
 		case MSG_IMAGE_REPLACE:
 			_ImageMessage(message);
+			break;
+		case MSG_INSERT_TEXT_BOX:
+			_InsertShape(B_SHAPE_TEXT_BOX);
+			break;
+		case MSG_INSERT_SHAPE:
+			_InsertShape(message->GetInt32("shape", B_SHAPE_RECTANGLE));
+			break;
+		case MSG_INSERT_CHART:
+			_InsertChart();
+			break;
+		case MSG_SHAPE_FORMAT:
+			_ShapeMessage(message);
+			break;
+		case MSG_CHART_FORMAT:
+		case MSG_CHART_DATA:
+		case MSG_CHART_DATA_SET:
+			_ChartMessage(message);
 			break;
 
 		case MSG_SELECTION_CHANGED:
@@ -3103,26 +3166,427 @@ QuillWindow::_UpdateObject()
 {
 	document_location where;
 	BImageBlock* image = NULL;
+	BChartBlock* chart = NULL;
+	BShapeBlock* shape = NULL;
 	BTable* table = NULL;
+	bool inside = false;
 	int32 row = 0;
 	int32 column = 0;
 	int32 object = 0;
 	if (_SelectedImage(&where, &image))
 		object = B_IMAGE_BLOCK;
+	else if ((chart = static_cast<BChartBlock*>(
+			_SelectedBlock(&where, B_CHART_BLOCK))) != NULL)
+		object = B_CHART_BLOCK;
+	else if ((shape = _CurrentShape(&where, &inside)) != NULL)
+		object = B_SHAPE_BLOCK;
 	else if (_CurrentTable(&where, &table, &row, &column))
 		object = B_TABLE_BLOCK;
 	fSidePanel->SetObject(object);
-	// A chosen image shows its tab; when it goes, Text is back.
-	if (object == B_IMAGE_BLOCK && fLastObject != B_IMAGE_BLOCK
+	// A chosen image, shape or chart shows its tab; when it goes, Text is
+	// back. Typing in a text box keeps the tab that is showing.
+	int32 chosen = object != B_TABLE_BLOCK && !inside ? object : 0;
+	if (chosen != 0 && fLastObject != chosen
 		&& !fSidePanel->IsHidden(fSidePanel))
 		fSidePanel->ShowTab(SidePanel::kObjectTab);
-	fLastObject = object;
+	fLastObject = chosen;
 	if (fSidePanel->IsHidden(fSidePanel))
 		return;
 	if (image != NULL)
 		fSidePanel->UpdateImage(*image);
+	else if (chart != NULL)
+		fSidePanel->UpdateChart(*chart);
+	else if (shape != NULL)
+		fSidePanel->UpdateShape(*shape);
 	else if (table != NULL)
 		fSidePanel->UpdateTable(*table, row, column);
+}
+
+
+BBlock*
+QuillWindow::_SelectedBlock(document_location* where, int32 kind) const
+{
+	if (!fPageView->SelectedImage(where))
+		return NULL;
+	BFlow* flow = fDocument->FlowAt(*where);
+	BBlock* block = flow != NULL ? flow->BlockAt(where->block) : NULL;
+	return block != NULL && block->Kind() == kind ? block : NULL;
+}
+
+
+//! The chosen shape, or the text box the caret is in (`inside`).
+BShapeBlock*
+QuillWindow::_CurrentShape(document_location* where, bool* inside) const
+{
+	*inside = false;
+	BBlock* block = _SelectedBlock(where, B_SHAPE_BLOCK);
+	if (block != NULL)
+		return static_cast<BShapeBlock*>(block);
+	document_location at = fPageView->Caret();
+	if (at.cell == 0)
+		return NULL;
+	at.cell = 0;
+	at.cell_block = 0;
+	at.offset = 0;
+	BFlow* flow = fDocument->FlowAt(at);
+	block = flow != NULL ? flow->BlockAt(at.block) : NULL;
+	if (block == NULL || block->Kind() != B_SHAPE_BLOCK)
+		return NULL;
+	*where = at;
+	*inside = true;
+	return static_cast<BShapeBlock*>(block);
+}
+
+
+void
+QuillWindow::_InsertShape(int32 kind)
+{
+	document_extent range = fPageView->Selection();
+	if (range.start.cell != 0 || range.start.flow == B_NOTE_FLOW
+		|| kind < B_SHAPE_RECTANGLE || kind > B_SHAPE_TEXT_BOX)
+		return;
+	character_attributes look = fPageView->CurrentAttributes();
+	look.link = 0;
+	BShapeBlock shape((shape_kind)kind, look);
+	if (shape.InitCheck() != B_OK)
+		return;
+	shape_format format = shape.Format();
+	float column = column_width(fDocument, range.start.section);
+	if (format.width > column) {
+		if (kind != B_SHAPE_TEXT_BOX)
+			format.height *= column / format.width;
+		format.width = column;
+	}
+	shape.SetFormat(format);
+	BDocumentEdit* edit = BDocumentEdit::InsertBlock(fDocument, range, &shape);
+	if (edit == NULL || fPageView->Do(edit) != B_OK)
+		return;
+	document_location where = fPageView->Caret();
+	where.block--;
+	where.offset = 0;
+	if (kind == B_SHAPE_TEXT_BOX) {
+		// The caret goes into the box.
+		document_extent inside;
+		inside.start = where;
+		inside.start.cell = 1;
+		inside.start.cell_block = 0;
+		inside.end = inside.start;
+		fPageView->Select(inside);
+	} else
+		fPageView->SelectImage(where);
+	if (fSidePanel->IsHidden(fSidePanel))
+		PostMessage(MSG_TOGGLE_PANEL);
+	fSidePanel->SetObject(B_SHAPE_BLOCK);
+	fSidePanel->ShowTab(SidePanel::kObjectTab);
+}
+
+
+//! The text of a table cell, its paragraphs joined by spaces.
+static BString
+cell_text(const BTable& table, int32 row, int32 column)
+{
+	BString text;
+	BFlow* flow = table.CellAt(row, column);
+	for (int32 b = 0; flow != NULL && b < flow->CountBlocks(); b++) {
+		if (flow->BlockAt(b)->Kind() != B_PARAGRAPH_BLOCK)
+			continue;
+		if (!text.IsEmpty())
+			text << ' ';
+		text << static_cast<BParagraph*>(flow->BlockAt(b))->Text();
+	}
+	text.RemoveAll("\xef\xbf\xbc");
+	text.Trim();
+	return text;
+}
+
+
+//! A number as typed in a cell: "1 250,5", "12%", "-3.2"; false for text.
+static bool
+cell_number(const BString& text, double* value)
+{
+	BString clean(text);
+	clean.RemoveAll(" ");
+	clean.RemoveAll("%");
+	clean.ReplaceAll(',', '.');
+	if (clean.IsEmpty())
+		return false;
+	char* end = NULL;
+	*value = strtod(clean.String(), &end);
+	return end != NULL && *end == '\0' && isfinite(*value);
+}
+
+
+/*!	The numbers of a table as a chart: a first row of text names the
+	series, a first column of text names the rows. False when the table has
+	no numbers.
+*/
+static bool
+chart_from_table(const BTable& table, BChartBlock* chart)
+{
+	int32 rows = table.CountRows();
+	int32 columns = table.CountColumns();
+	double value;
+	bool header = rows > 1 && table.Format().header_rows > 0;
+	if (rows > 1 && !header) {
+		header = true;
+		for (int32 c = columns > 1 ? 1 : 0; c < columns; c++) {
+			if (cell_number(cell_text(table, 0, c), &value))
+				header = false;
+		}
+	}
+	int32 firstRow = header ? 1 : 0;
+	bool labels = columns > 1;
+	for (int32 r = firstRow; labels && r < rows; r++) {
+		if (cell_number(cell_text(table, r, 0), &value))
+			labels = false;
+	}
+	int32 firstColumn = labels ? 1 : 0;
+	int32 count = std::min(rows - firstRow, BChartBlock::kMaxRows);
+	int32 series = std::min(columns - firstColumn, BChartBlock::kMaxSeries);
+	if (count < 1 || series < 1 || chart->SetSize(count, series) != B_OK)
+		return false;
+	bool numbers = false;
+	for (int32 r = 0; r < count; r++) {
+		for (int32 s = 0; s < series; s++) {
+			if (cell_number(cell_text(table, firstRow + r, firstColumn + s),
+					&value)) {
+				chart->SetValue(r, s, value);
+				numbers = true;
+			} else
+				chart->SetValue(r, s, 0);
+		}
+	}
+	for (int32 s = 0; header && s < series; s++)
+		chart->SetSeriesName(s, cell_text(table, 0, firstColumn + s));
+	for (int32 r = 0; r < count; r++) {
+		BString name = labels ? cell_text(table, firstRow + r, 0)
+			: BString() << r + 1;
+		chart->SetRowLabel(r, name);
+	}
+	if (header && labels)
+		chart->SetTitle(cell_text(table, 0, 0));
+	return numbers;
+}
+
+
+void
+QuillWindow::_InsertChart()
+{
+	BChartBlock chart;
+	if (chart.InitCheck() != B_OK)
+		return;
+	document_extent range = fPageView->Selection();
+	document_location tableAt;
+	BTable* table;
+	int32 row;
+	int32 column;
+	bool fromTable = _CurrentTable(&tableAt, &table, &row, &column);
+	if (fromTable) {
+		if (!chart_from_table(*table, &chart)) {
+			BAlert* alert = new BAlert(B_TRANSLATE("Chart"),
+				B_TRANSLATE("This table has no numbers to make a chart of."),
+				B_TRANSLATE("OK"));
+			alert->Go(NULL);
+			return;
+		}
+		// The chart goes after the table.
+		range.start = tableAt;
+		range.start.block++;
+		range.end = range.start;
+		if (fDocument->ParagraphAt(range.start) == NULL)
+			return;
+	} else if (range.start.cell != 0 || range.start.flow == B_NOTE_FLOW)
+		return;
+	chart_format format = chart.Format();
+	float width = column_width(fDocument, range.start.section);
+	if (format.width > width) {
+		format.height *= width / format.width;
+		format.width = width;
+	}
+	chart.SetFormat(format);
+	BDocumentEdit* edit = BDocumentEdit::InsertBlock(fDocument, range, &chart);
+	if (edit == NULL || fPageView->Do(edit) != B_OK)
+		return;
+	document_location where = fPageView->Caret();
+	where.block--;
+	where.offset = 0;
+	fPageView->SelectImage(where);
+	if (fSidePanel->IsHidden(fSidePanel))
+		PostMessage(MSG_TOGGLE_PANEL);
+	fSidePanel->SetObject(B_CHART_BLOCK);
+	fSidePanel->ShowTab(SidePanel::kObjectTab);
+	// A chart of sample numbers asks for the real ones.
+	if (!fromTable)
+		PostMessage(MSG_CHART_DATA);
+}
+
+
+void
+QuillWindow::_ShapeMessage(BMessage* message)
+{
+	document_location where;
+	bool inside;
+	BShapeBlock* shape = _CurrentShape(&where, &inside);
+	if (shape == NULL)
+		return;
+	BShapeBlock* copy = static_cast<BShapeBlock*>(shape->Clone());
+	if (copy == NULL)
+		return;
+	shape_format format = copy->Format();
+	float value;
+	if (message->FindFloat("width", &value) == B_OK && value >= 4)
+		format.width = value;
+	if (message->FindFloat("height", &value) == B_OK && value >= 4)
+		format.height = value;
+	if (message->FindFloat("line width", &value) == B_OK && value >= 0)
+		format.line_width = value;
+	rgb_color color;
+	if (message->FindColor("line", &color) == B_OK)
+		format.line_color = color;
+	if (message->FindColor("fill", &color) == B_OK)
+		format.fill_color = color;
+	int32 number;
+	if (message->FindInt32("align", &number) == B_OK)
+		format.alignment = number;
+	bool flip;
+	if (message->FindBool("flip", &flip) == B_OK) {
+		if (flip)
+			format.flags |= B_SHAPE_FLIP_LINE;
+		else
+			format.flags &= ~B_SHAPE_FLIP_LINE;
+	}
+	// A text box keeps its kind, so its text stays.
+	if (message->FindInt32("shape", &number) == B_OK
+		&& copy->ShapeKind() != B_SHAPE_TEXT_BOX
+		&& number >= B_SHAPE_RECTANGLE && number <= B_SHAPE_ARROW)
+		copy->SetShapeKind((shape_kind)number);
+	const char* text;
+	if (message->FindString("alt", &text) == B_OK)
+		copy->SetAltText(text);
+	copy->SetFormat(format);
+	document_extent selection = fPageView->Selection();
+	if (!inside)
+		selection.start = selection.end = fPageView->Caret();
+	BDocumentEdit* edit = BDocumentEdit::ReplaceBlock(fDocument, where, copy,
+		selection, selection);
+	delete copy;
+	if (edit != NULL && fPageView->Do(edit) == B_OK && !inside)
+		fPageView->SelectImage(where);
+}
+
+
+void
+QuillWindow::_ChartMessage(BMessage* message)
+{
+	document_location where;
+	BChartBlock* chart = static_cast<BChartBlock*>(
+		_SelectedBlock(&where, B_CHART_BLOCK));
+	if (chart == NULL)
+		return;
+	if (message->what == MSG_CHART_DATA) {
+		(new ChartDataWindow(this, *chart))->Show();
+		return;
+	}
+	BChartBlock* copy = static_cast<BChartBlock*>(chart->Clone());
+	if (copy == NULL)
+		return;
+	if (message->what == MSG_CHART_DATA_SET) {
+		// Only the numbers and their names; the look stays.
+		BMessage archive;
+		BChartBlock data;
+		if (message->FindMessage("chart", &archive) != B_OK
+			|| data.InitCheck() != B_OK || data.SetTo(&archive) != B_OK
+			|| copy->SetSize(data.CountRows(), data.CountSeries()) != B_OK) {
+			delete copy;
+			return;
+		}
+		for (int32 s = 0; s < data.CountSeries(); s++)
+			copy->SetSeriesName(s, data.SeriesName(s));
+		for (int32 r = 0; r < data.CountRows(); r++) {
+			copy->SetRowLabel(r, data.RowLabel(r));
+			for (int32 s = 0; s < data.CountSeries(); s++)
+				copy->SetValue(r, s, data.Value(r, s));
+		}
+	} else {
+		chart_format format = copy->Format();
+		float value;
+		if (message->FindFloat("width", &value) == B_OK && value >= 36)
+			format.width = value;
+		if (message->FindFloat("height", &value) == B_OK && value >= 36)
+			format.height = value;
+		int32 number;
+		if (message->FindInt32("kind", &number) == B_OK)
+			format.kind = number;
+		if (message->FindInt32("align", &number) == B_OK)
+			format.alignment = number;
+		bool on;
+		if (message->FindBool("legend", &on) == B_OK) {
+			if (on)
+				format.flags |= B_CHART_LEGEND;
+			else
+				format.flags &= ~B_CHART_LEGEND;
+		}
+		if (message->FindBool("values", &on) == B_OK) {
+			if (on)
+				format.flags |= B_CHART_VALUES;
+			else
+				format.flags &= ~B_CHART_VALUES;
+		}
+		const char* text;
+		if (message->FindString("title", &text) == B_OK)
+			copy->SetTitle(text);
+		if (message->FindString("alt", &text) == B_OK)
+			copy->SetAltText(text);
+		copy->SetFormat(format);
+	}
+	document_extent caret;
+	caret.start = caret.end = fPageView->Caret();
+	BDocumentEdit* edit = BDocumentEdit::ReplaceBlock(fDocument, where, copy,
+		caret, caret);
+	delete copy;
+	if (edit != NULL && fPageView->Do(edit) == B_OK)
+		fPageView->SelectImage(where);
+}
+
+
+void
+QuillWindow::_SaveAsTemplate(const char* name)
+{
+	BString file(name);
+	file.Trim();
+	if (file.IsEmpty())
+		return;
+	file.ReplaceAll('/', '-');
+	if (!file.IEndsWith(".odt"))
+		file << ".odt";
+	entry_ref folder;
+	status_t status = templates_directory(&folder, true);
+	BDirectory directory(&folder);
+	BEntry entry(&directory, file);
+	if (status == B_OK && entry.Exists()) {
+		BString text(B_TRANSLATE("There is already a template called "
+			"\"%name%\". Replace it?"));
+		text.ReplaceFirst("%name%", name);
+		BAlert* alert = new BAlert(B_TRANSLATE("Save as template"), text,
+			B_TRANSLATE("Cancel"), B_TRANSLATE("Replace"), NULL,
+			B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+		alert->SetShortcut(0, B_ESCAPE);
+		if (alert->Go() != 1)
+			return;
+	}
+	entry_ref ref;
+	if (status == B_OK)
+		status = entry.GetRef(&ref);
+	if (status == B_OK)
+		status = _Write(ref, QUILL_ODT_FORMAT);
+	if (status != B_OK) {
+		BString text(B_TRANSLATE("Quill could not save the template: "
+			"%error%"));
+		text.ReplaceFirst("%error%", strerror(status));
+		BAlert* alert = new BAlert(B_TRANSLATE("Save as template"), text,
+			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
+		alert->Go(NULL);
+	}
 }
 
 

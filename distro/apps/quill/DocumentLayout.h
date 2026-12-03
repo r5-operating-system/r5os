@@ -31,6 +31,7 @@ class BView;
 
 
 namespace BDocumentKit {
+	class BShapeBlock;
 	class BTable;
 }
 
@@ -187,6 +188,17 @@ private:
 										runAttributes,
 									std::string& label, float& labelX,
 									std::vector<Field>& fields);
+			// A text box (round 3b), as a table of one cell.
+			void				_LayoutTextBox(const BDocument& document,
+									const BDocumentKit::BShapeBlock* shape,
+									Box& shapeBox, float column,
+									float bottom,
+									std::map<uint64_t, Box>& old, float& y,
+									bool& pageEmpty,
+									const std::function<void()>& newPage);
+			static void			_DrawShape(BView* view,
+									const Decoration& decoration,
+									BRect rect);
 			// The paragraphs of a table cell, the boxes not yet added;
 			// returns the height of their lines.
 			float				_LayoutParagraphs(const BDocument& document,

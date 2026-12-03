@@ -32,6 +32,24 @@
 namespace BDocumentKit {
 
 
+//! A block that is inserted and replaced whole: a table, an image, a table
+//! of contents, a shape or a chart.
+static bool
+is_object_block(const BBlock* block)
+{
+	switch (block->Kind()) {
+		case B_TABLE_BLOCK:
+		case B_IMAGE_BLOCK:
+		case B_CONTENTS_BLOCK:
+		case B_SHAPE_BLOCK:
+		case B_CHART_BLOCK:
+			return true;
+		default:
+			return false;
+	}
+}
+
+
 // A round 1 position is a place in the body.
 static inline document_location
 location_of(const document_position& position)
@@ -499,9 +517,7 @@ BDocumentEdit::ReplaceRange(const BDocument* document,
 		for (int32 fb = 0; fb < from->CountBlocks(); fb++) {
 			BBlock* block = from->BlockAt(fb);
 			if (block->Kind() != B_PARAGRAPH_BLOCK
-				&& (range.start.cell != 0 || (block->Kind() != B_TABLE_BLOCK
-					&& block->Kind() != B_IMAGE_BLOCK
-					&& block->Kind() != B_CONTENTS_BLOCK)))
+				&& (range.start.cell != 0 || !is_object_block(block)))
 				continue;
 			BBlock* copy = block->Clone();
 			if (copy == NULL)
@@ -511,10 +527,9 @@ BDocumentEdit::ReplaceRange(const BDocument* document,
 					static_cast<BParagraph*>(copy));
 				map_references(references, static_cast<BParagraph*>(copy));
 			}
-			if (fragment != document && copy->Kind() == B_TABLE_BLOCK) {
-				BTable* table = static_cast<BTable*>(copy);
-				for (int32 c = 0; c < table->CountCells(); c++) {
-					BFlow* cell = table->CellAt(c);
+			if (fragment != document && count_block_flows(copy) > 0) {
+				for (int32 c = 0; c < count_block_flows(copy); c++) {
+					BFlow* cell = block_flow_at(copy, c);
 					for (int32 b = 0; b < cell->CountBlocks(); b++) {
 						if (cell->BlockAt(b)->Kind() == B_PARAGRAPH_BLOCK) {
 							map_paragraph(document, fragment,
@@ -1001,9 +1016,7 @@ BDocumentEdit::InsertBlock(const BDocument* document,
 {
 	document_extent range = ordered(_range);
 	if (block == NULL || range.start.cell != 0
-		|| (block->Kind() != B_TABLE_BLOCK && block->Kind() != B_IMAGE_BLOCK
-			&& block->Kind() != B_CONTENTS_BLOCK)
-		|| !valid_range(document, range))
+		|| !is_object_block(block) || !valid_range(document, range))
 		return NULL;
 	page_setup setup = document->SectionAt(range.start.section)->PageSetup();
 	BDocument fragment(setup, document->DefaultAttributes());
@@ -1046,9 +1059,7 @@ BDocumentEdit::ReplaceBlock(const BDocument* document,
 	BFlow* flow = document->FlowAt(position);
 	BBlock* old = flow != NULL ? flow->BlockAt(position.block) : NULL;
 	if (old == NULL || old->Kind() == B_PARAGRAPH_BLOCK
-		|| (block != NULL && block->Kind() != B_TABLE_BLOCK
-			&& block->Kind() != B_IMAGE_BLOCK
-			&& block->Kind() != B_CONTENTS_BLOCK))
+		|| (block != NULL && !is_object_block(block)))
 		return NULL;
 	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {

@@ -44,6 +44,7 @@
 				<li><a href="#BTextRun">BTextRun</a> and <a href="#BBlock">BBlock</a> &mdash; The parts of a section.</li>
 				<li><a href="#BTable">BTable</a> and <a href="#BImageBlock">BImageBlock</a> &mdash; Tables and pictures between the paragraphs.</li>
 				<li><a href="#references">Links, bookmarks and notes</a> and <a href="#BContentsBlock">BContentsBlock</a> &mdash; Cross-references, footnotes and a table of contents.</li>
+				<li><a href="#BShapeBlock">BShapeBlock</a> and <a href="#BChartBlock">BChartBlock</a> &mdash; Shapes, text boxes and charts.</li>
 				<li><a href="#BDocumentEdit">BDocumentEdit</a> &mdash; One change that can be undone.</li>
 				<li><a href="#BEditHistory">BEditHistory</a> &mdash; Undo and redo without a limit.</li>
 				<li><a href="#format">The base format</a> &mdash; R5_DOCUMENT_FORMAT, the MIME type and the attributes.</li>
@@ -176,9 +177,16 @@
 			<div class="entry-header"><h2>BBlock</h2><span class="kind">class</span></div>
 			<table class="facts"><tr><th>Declared in</th><td>&lt;document/Block.h&gt;</td></tr></table>
 			<p>One block of a flow: a paragraph (<code class="inline">B_PARAGRAPH_BLOCK</code>), a
-			table (<code class="inline">B_TABLE_BLOCK</code>) or an image
-			(<code class="inline">B_IMAGE_BLOCK</code>). A block of a kind this library does not know
+			table (<code class="inline">B_TABLE_BLOCK</code>), an image
+			(<code class="inline">B_IMAGE_BLOCK</code>), a table of contents
+			(<code class="inline">B_CONTENTS_BLOCK</code>), a shape or text box
+			(<code class="inline">B_SHAPE_BLOCK</code>) or a chart (<code class="inline">B_CHART_BLOCK</code>).
+			A block of a kind this library does not know
 			is kept as it was read and written back unchanged, so an older program does not lose it.</p>
+			<div class="member"><div class="sig">int32 count_block_flows(const BBlock* block);<br>BFlow* block_flow_at(const BBlock* block, int32 index);</div>
+				<p>The flows inside a block: the cells of a table, the text of a text box; 0 and
+				<code class="inline">NULL</code> for the others. A location in such a flow has
+				<code class="inline">cell</code> = index + 1.</p></div>
 		</section>
 
 		<section class="entry" id="BTable">
@@ -293,6 +301,37 @@
 				and <code class="inline">B_CONTENTS_LINKS</code> (an entry goes to its heading).
 				<code class="inline">default_contents_format()</code> gives three levels and all three
 				flags.</p></div>
+		</section>
+
+		<section class="entry" id="BShapeBlock">
+			<div class="entry-header"><h2>BShapeBlock</h2><span class="kind">class</span></div>
+			<table class="facts"><tr><th>Declared in</th><td>&lt;document/ShapeBlock.h&gt;</td></tr></table>
+			<p>A rectangle, ellipse, line, arrow or text box on a line of its own, like a picture in line
+			with the text. A text box keeps its text as a <a href="#BFlow">BFlow</a>; the caret is in it as in
+			a table cell (<code class="inline">cell</code> 1).</p>
+			<div class="member"><div class="sig">BShapeBlock(shape_kind kind, const character_attributes&amp; text);<br>shape_kind ShapeKind() const;<br>void SetShapeKind(shape_kind kind);<br>const shape_format&amp; Format() const;<br>void SetFormat(const shape_format&amp; format);<br>BFlow* Flow() const;<br>const char* AltText() const;<br>void SetAltText(const char* text);</div>
+				<p><code class="inline">shape_format</code> holds the width and height in points, the line
+				colour and the fill colour (alpha 0 for none), the line width, the alignment on its line, and
+				<code class="inline">B_SHAPE_FLIP_LINE</code> for a line from the left bottom to the right
+				top. <code class="inline">default_shape_format()</code> gives a kind its first look.</p></div>
+		</section>
+
+		<section class="entry" id="BChartBlock">
+			<div class="entry-header"><h2>BChartBlock</h2><span class="kind">class</span></div>
+			<table class="facts"><tr><th>Declared in</th><td>&lt;document/ChartBlock.h&gt;</td></tr></table>
+			<p>A bar, line or pie chart with its own copy of the numbers: rows with a label, series with a
+			name, and a value for each. The library keeps the numbers; the program that shows the page
+			draws the chart.</p>
+			<div class="member"><div class="sig">status_t SetSize(int32 rows, int32 series);<br>int32 CountRows() const;<br>int32 CountSeries() const;<br>const char* RowLabel(int32 row) const;<br>void SetRowLabel(int32 row, const char* label);<br>const char* SeriesName(int32 series) const;<br>void SetSeriesName(int32 series, const char* name);<br>double Value(int32 row, int32 series) const;<br>void SetValue(int32 row, int32 series, double value);</div>
+				<p>1 to <code class="inline">kMaxRows</code> (100) rows and 1 to
+				<code class="inline">kMaxSeries</code> (12) series; <code class="inline">SetSize()</code> keeps
+				the values that still fit and makes the new ones 0.</p></div>
+			<div class="member"><div class="sig">const char* Title() const;<br>void SetTitle(const char* title);<br>const chart_format&amp; Format() const;<br>void SetFormat(const chart_format&amp; format);</div>
+				<p><code class="inline">chart_format</code> holds the width and height, the kind
+				(<code class="inline">B_CHART_BAR</code>, <code class="inline">B_CHART_LINE</code>,
+				<code class="inline">B_CHART_PIE</code>), the alignment, and the flags
+				<code class="inline">B_CHART_LEGEND</code> and <code class="inline">B_CHART_VALUES</code>
+				(the numbers on the chart).</p></div>
 		</section>
 
 		<section class="entry" id="BEditHistory">

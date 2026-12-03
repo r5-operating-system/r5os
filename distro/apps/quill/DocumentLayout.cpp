@@ -6,6 +6,8 @@
 
 #include "DocumentLayout.h"
 
+#include "ChartDrawing.h"
+
 #include <Bitmap.h>
 #include <Catalog.h>
 #include <DataIO.h>
@@ -17,11 +19,13 @@
 #include <View.h>
 
 #include <document/Block.h>
+#include <document/ChartBlock.h>
 #include <document/ContentsBlock.h>
 #include <document/Document.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
+#include <document/ShapeBlock.h>
 #include <document/Section.h>
 #include <document/Style.h>
 #include <document/Table.h>
@@ -84,6 +88,7 @@ struct DocumentLayout::Box {
 	int32			framePage;
 	std::shared_ptr<BBitmap> bitmap;
 	int32			note = 0;		// of B_NOTE_FLOW
+	bool			border = false;	// a text box: chosen by its edge only
 };
 
 
@@ -130,7 +135,9 @@ struct DocumentLayout::Decoration {
 		kLine,			// from the left top to the right bottom
 		kImage,
 		kCaption,
-		kEntry			// a line of a table of contents
+		kEntry,			// a line of a table of contents
+		kShape,			// a rectangle, ellipse, line or arrow
+		kChart
 	};
 	int32			page;
 	int32			kind;
@@ -146,6 +153,12 @@ struct DocumentLayout::Decoration {
 	std::string		number;
 	bool			leader = false;
 	document_location target = {};
+	// Of a shape: its kind, fill (color is the line) and flags; of a chart,
+	// a copy of it.
+	int32			shape = 0;
+	rgb_color		fill = {};
+	uint32			flags = 0;
+	std::shared_ptr<BDocumentKit::BChartBlock> chart;
 };
 
 
@@ -618,11 +631,8 @@ DocumentLayout::_NumberNotes(const BDocument& document)
 			BBlock* block = section->BlockAt(b);
 			if (block->Kind() == B_PARAGRAPH_BLOCK)
 				number(static_cast<BParagraph*>(block));
-			if (block->Kind() != B_TABLE_BLOCK)
-				continue;
-			BTable* table = static_cast<BTable*>(block);
-			for (int32 c = 0; c < table->CountCells(); c++) {
-				BFlow* cell = table->CellAt(c);
+			for (int32 c = 0; c < count_block_flows(block); c++) {
+				BFlow* cell = block_flow_at(block, c);
 				for (int32 cb = 0; cb < cell->CountBlocks(); cb++) {
 					if (cell->BlockAt(cb)->Kind() == B_PARAGRAPH_BLOCK)
 						number(static_cast<BParagraph*>(cell->BlockAt(cb)));
@@ -1017,6 +1027,80 @@ DocumentLayout::_Layout(const BDocument& document)
 					pageEmpty = false;
 				}
 				y += 6;
+				fBoxes.push_back(box);
+				continue;
+			}
+
+			if (block->Kind() == B_SHAPE_BLOCK
+				&& static_cast<BShapeBlock*>(block)->ShapeKind()
+					== B_SHAPE_TEXT_BOX) {
+				_LayoutTextBox(document, static_cast<BShapeBlock*>(block),
+					box, column, textBottom(), old, y, pageEmpty,
+					nextColumn);
+				continue;
+			}
+
+			if (block->Kind() == B_SHAPE_BLOCK
+				|| block->Kind() == B_CHART_BLOCK) {
+				// On a line of its own, like a picture.
+				float width;
+				float height;
+				int32 alignment;
+				Decoration decoration;
+				if (block->Kind() == B_SHAPE_BLOCK) {
+					BShapeBlock* shape = static_cast<BShapeBlock*>(block);
+					const shape_format& format = shape->Format();
+					width = format.width;
+					height = format.height;
+					alignment = format.alignment;
+					decoration.kind = Decoration::kShape;
+					decoration.shape = shape->ShapeKind();
+					decoration.color = format.line_color;
+					decoration.fill = format.fill_color;
+					decoration.width = format.line_width;
+					decoration.flags = format.flags;
+				} else {
+					BChartBlock* chart = static_cast<BChartBlock*>(block);
+					const chart_format& format = chart->Format();
+					width = format.width;
+					height = format.height;
+					alignment = format.alignment;
+					decoration.kind = Decoration::kChart;
+					decoration.color = make_color(0, 0, 0, 255);
+					decoration.width = 0;
+					decoration.chart.reset(new(std::nothrow) BChartBlock(
+						*chart));
+				}
+				width = std::max(4.0f, width);
+				height = std::max(4.0f, height);
+				if (width > column) {
+					height *= column / width;
+					width = column;
+				}
+				float room = textBottom() - setup.top_margin;
+				if (height > room - 12) {
+					width *= (room - 12) / height;
+					height = room - 12;
+				}
+				if (!pageEmpty)
+					y += 6;
+				if (!pageEmpty && y + height > textBottom())
+					nextColumn();
+				float left = alignment == B_PARAGRAPH_ALIGN_RIGHT
+					? column - width : alignment == B_PARAGRAPH_ALIGN_CENTER
+						? (column - width) / 2 : 0;
+				const PageBox& current = fPages.back();
+				box.frame.Set(current.frame.left + fColumnX + left,
+					current.frame.top + y,
+					current.frame.left + fColumnX + left + width,
+					current.frame.top + y + height);
+				box.framePage = (int32)fPages.size() - 1;
+				decoration.page = box.framePage;
+				decoration.rect = box.frame;
+				decoration.box = (int32)fBoxes.size();
+				fDecorations.push_back(decoration);
+				y += height + 6;
+				pageEmpty = false;
 				fBoxes.push_back(box);
 				continue;
 			}
@@ -1516,6 +1600,118 @@ DocumentLayout::_LayoutTable(const BDocument& document,
 }
 
 
+//! A text box: one cell of text in a frame of its own size, on a line of
+//! its own. It is kept as a table of one cell, so the caret moves in it as
+//! in a table.
+void
+DocumentLayout::_LayoutTextBox(const BDocument& document,
+	const BDocumentKit::BShapeBlock* shape, Box& shapeBox, float column,
+	float bottom, std::map<uint64_t, Box>& old, float& y, bool& pageEmpty,
+	const std::function<void()>& newPage)
+{
+	using namespace BDocumentKit;
+
+	const shape_format& format = shape->Format();
+	float padding = 6 + format.line_width;
+	float width = std::max(36.0f, std::min(format.width, column));
+	TableInfo info;
+	info.box = (int32)fBoxes.size();
+	info.rows = 1;
+	info.columns = 1;
+	info.owner.assign(1, 0);
+	info.cellFrames.assign(1, BRect());
+	info.cellPage.assign(1, -1);
+	info.cellFirstBox.assign(1, 0);
+	info.cellBoxCount.assign(1, 0);
+	info.cellFirstLine.assign(1, 0);
+	info.cellLineEnd.assign(1, 0);
+	shapeBox.table = (int32)fTables.size();
+	int32 boxIndex = (int32)fBoxes.size();
+	fBoxes.push_back(shapeBox);
+	fTables.push_back(info);
+	int32 tableIndex = shapeBox.table;
+	fTables[tableIndex].firstLine = (int32)fLines.size();
+
+	document_location where = make_position(shapeBox.section,
+		shapeBox.block, 0);
+	where.cell = 1;
+	where.cell_block = 0;
+	std::vector<Box> boxes;
+	std::vector<float> tops;
+	BFlow* flow = shape->Flow();
+	float content = _LayoutParagraphs(document, where,
+		flow != NULL ? flow->CountBlocks() : 0, width - 2 * padding, old,
+		boxes, tops);
+	float height = std::max(format.height, content + 2 * padding);
+	if (!pageEmpty)
+		y += 6;
+	if (!pageEmpty && y + height > bottom)
+		newPage();
+	const PageBox& current = fPages.back();
+	int32 pageIndex = (int32)fPages.size() - 1;
+	float left = format.alignment == B_PARAGRAPH_ALIGN_RIGHT
+		? column - width : format.alignment == B_PARAGRAPH_ALIGN_CENTER
+			? (column - width) / 2 : 0;
+	BRect frame(current.frame.left + fColumnX + left, current.frame.top + y,
+		current.frame.left + fColumnX + left + width,
+		current.frame.top + y + height);
+	fBoxes[boxIndex].frame = frame;
+	fBoxes[boxIndex].framePage = pageIndex;
+	fBoxes[boxIndex].border = true;
+	fTables[tableIndex].cellFrames[0] = frame;
+	fTables[tableIndex].cellPage[0] = pageIndex;
+	fTables[tableIndex].cellFirstBox[0] = (int32)fBoxes.size();
+	fTables[tableIndex].cellFirstLine[0] = (int32)fLines.size();
+
+	if (format.fill_color.alpha != 0) {
+		Decoration decoration;
+		decoration.page = pageIndex;
+		decoration.kind = Decoration::kFill;
+		decoration.rect = frame;
+		decoration.color = format.fill_color;
+		decoration.width = 0;
+		decoration.box = -1;
+		fDecorations.push_back(decoration);
+	}
+	for (size_t b = 0; b < boxes.size(); b++) {
+		Box& box = boxes[b];
+		box.firstLine = (int32)fLines.size();
+		if (box.layout != NULL) {
+			float lineY = frame.top + padding + tops[b];
+			for (int32 l = 0; l < box.layout->CountLines(); l++) {
+				const LayoutLine& line = box.layout->LineAt(l);
+				LineRef ref;
+				ref.box = (int32)fBoxes.size();
+				ref.line = l;
+				ref.page = pageIndex;
+				ref.x = frame.left + padding;
+				ref.right = frame.right - padding;
+				ref.top = lineY;
+				ref.bottom = lineY + line.height;
+				fLines.push_back(ref);
+				lineY += line.height;
+			}
+		}
+		fBoxes.push_back(box);
+	}
+	fTables[tableIndex].cellBoxCount[0] = (int32)boxes.size();
+	fTables[tableIndex].cellLineEnd[0] = (int32)fLines.size();
+	if (format.line_color.alpha != 0 && format.line_width > 0) {
+		Decoration decoration;
+		decoration.page = pageIndex;
+		decoration.kind = Decoration::kFrame;
+		decoration.rect = frame;
+		decoration.color = format.line_color;
+		decoration.width = format.line_width;
+		decoration.box = -1;
+		fDecorations.push_back(decoration);
+	}
+	fTables[tableIndex].lineEnd = (int32)fLines.size();
+	y += height + 6;
+	pageEmpty = false;
+}
+
+
 void
 DocumentLayout::_LayoutFlows(const BDocument& document,
 	std::map<uint64_t, Box>& old)
@@ -1805,6 +2001,9 @@ DocumentLayout::ImageAt(BPoint point, document_location* position) const
 	for (size_t i = 0; i < fBoxes.size(); i++) {
 		const Box& box = fBoxes[i];
 		if (box.framePage < 0 || box.cell != 0 || !box.frame.Contains(point))
+			continue;
+		// The text of a text box takes the click; its edge chooses it.
+		if (box.border && box.frame.InsetByCopy(5, 5).Contains(point))
 			continue;
 		*position = make_position(box.section, box.block, 0);
 		return true;
@@ -2421,6 +2620,74 @@ DocumentLayout::_DrawShaped(BView* view, const GlyphRun& run, float x,
 }
 
 
+/*static*/ void
+DocumentLayout::_DrawShape(BView* view, const Decoration& decoration,
+	BRect rect)
+{
+	using namespace BDocumentKit;
+
+	view->PushState();
+	view->SetDrawingMode(B_OP_ALPHA);
+	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	float pen = std::max(0.0f, decoration.width);
+	bool stroke = decoration.color.alpha != 0 && pen > 0;
+	BRect inner = rect.InsetByCopy(pen / 2, pen / 2);
+	bool flip = (decoration.flags & B_SHAPE_FLIP_LINE) != 0;
+	BPoint start = flip ? rect.LeftBottom() : rect.LeftTop();
+	BPoint end = flip ? rect.RightTop() : rect.RightBottom();
+	view->SetPenSize(std::max(1.0f, pen));
+	view->SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
+	switch (decoration.shape) {
+		case B_SHAPE_RECTANGLE:
+			if (decoration.fill.alpha != 0) {
+				view->SetHighColor(decoration.fill);
+				view->FillRect(inner);
+			}
+			if (stroke) {
+				view->SetHighColor(decoration.color);
+				view->StrokeRect(inner);
+			}
+			break;
+		case B_SHAPE_ELLIPSE:
+			if (decoration.fill.alpha != 0) {
+				view->SetHighColor(decoration.fill);
+				view->FillEllipse(inner);
+			}
+			if (stroke) {
+				view->SetHighColor(decoration.color);
+				view->StrokeEllipse(inner);
+			}
+			break;
+		case B_SHAPE_LINE:
+		case B_SHAPE_ARROW:
+		{
+			if (!stroke)
+				break;
+			view->SetHighColor(decoration.color);
+			float length = sqrtf((end.x - start.x) * (end.x - start.x)
+				+ (end.y - start.y) * (end.y - start.y));
+			if (decoration.shape == B_SHAPE_ARROW && length > 1) {
+				// A head three pens wide and long, at least 8 points.
+				float head = std::min(length, std::max(8.0f, pen * 4));
+				float dx = (end.x - start.x) / length;
+				float dy = (end.y - start.y) / length;
+				BPoint base(end.x - dx * head, end.y - dy * head);
+				BPoint points[3] = {
+					end,
+					BPoint(base.x - dy * head / 2, base.y + dx * head / 2),
+					BPoint(base.x + dy * head / 2, base.y - dx * head / 2)
+				};
+				view->StrokeLine(start, base);
+				view->FillPolygon(points, 3);
+			} else
+				view->StrokeLine(start, end);
+			break;
+		}
+	}
+	view->PopState();
+}
+
+
 void
 DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 {
@@ -2436,7 +2703,9 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 			if ((pass == 0) != (kind == Decoration::kFill)
 				|| (pass == 1) != (kind == Decoration::kImage
 					|| kind == Decoration::kCaption
-					|| kind == Decoration::kEntry))
+					|| kind == Decoration::kEntry
+					|| kind == Decoration::kShape
+					|| kind == Decoration::kChart))
 				continue;
 			BRect rect = decoration.rect.OffsetByCopy(-offset.x, -offset.y);
 			view->SetDrawingMode(B_OP_COPY);
@@ -2476,6 +2745,13 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 					}
 					break;
 				}
+				case Decoration::kShape:
+					_DrawShape(view, decoration, rect);
+					break;
+				case Decoration::kChart:
+					if (decoration.chart != NULL)
+						draw_chart(view, rect, *decoration.chart);
+					break;
 				case Decoration::kCaption:
 				{
 					BFont font(be_plain_font);

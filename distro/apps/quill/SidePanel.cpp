@@ -25,9 +25,11 @@
 #include <R5Icons.h>
 #include <SegmentedControl.h>
 
+#include <document/ChartBlock.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
+#include <document/ShapeBlock.h>
 #include <document/Style.h>
 #include <document/Table.h>
 
@@ -124,8 +126,44 @@ enum {
 	kMsgShading		= 'spsh',
 	kMsgImageSize	= 'spis',
 	kMsgKeep		= 'spkp',
-	kMsgCaption		= 'spcp'
+	kMsgCaption		= 'spcp',
+	kMsgShapeSize	= 'spss',
+	kMsgLineColor	= 'splc',
+	kMsgFill		= 'spfl',
+	kMsgFlip		= 'spfp',
+	kMsgShapeAlt	= 'spsa',
+	kMsgChartSize	= 'spcz',
+	kMsgChartCheck	= 'spck',
+	kMsgChartText	= 'spct'
 };
+
+
+// The line and fill colours of the Shape tab: dark grey and the chart
+// colours; the fill starts with none (white) and light tints.
+static const rgb_color kLineColors[] = {
+	{ 0x33, 0x33, 0x33, 255 },
+	{ 0x1f, 0x6f, 0xd1, 255 },
+	{ 0xf0, 0x8c, 0x1a, 255 },
+	{ 0x2a, 0x9d, 0x6a, 255 },
+	{ 0xc8, 0x3e, 0x4d, 255 },
+	{ 0x7b, 0x52, 0xc7, 255 }
+};
+static const int32 kLineColorCount
+	= sizeof(kLineColors) / sizeof(kLineColors[0]);
+static const rgb_color kFillColors[] = {
+	{ 255, 255, 255, 255 },
+	{ 0xdb, 0xe9, 0xfa, 255 },
+	{ 0xfd, 0xe8, 0xcf, 255 },
+	{ 0xd8, 0xf0, 0xe4, 255 },
+	{ 0xec, 0xee, 0xf1, 255 },
+	{ 0x1f, 0x6f, 0xd1, 255 }
+};
+static const int32 kFillColorCount
+	= sizeof(kFillColors) / sizeof(kFillColors[0]);
+// The line thicknesses, points; the first is no line.
+static const float kLineWidths[] = { 0, 0.75f, 1.5f, 3 };
+static const int32 kLineWidthCount
+	= sizeof(kLineWidths) / sizeof(kLineWidths[0]);
 
 
 // The shading of the Table tab (the mockup): none, then four colours.
@@ -336,6 +374,8 @@ SidePanel::SidePanel()
 	fCards->AddView(_PageCard());
 	fCards->AddView(_TableCard());
 	fCards->AddView(_ImageCard());
+	fCards->AddView(_ShapeCard());
+	fCards->AddView(_ChartCard());
 	fCards->SetVisibleItem(kTextTab);
 
 	float scale = be_plain_font->Size() / 12;
@@ -647,6 +687,23 @@ SidePanel::AttachedToWindow()
 	fBorders->Menu()->SetTargetForItems(Window());
 	fCellAlign->Menu()->SetTargetForItems(Window());
 	fWrap->Menu()->SetTargetForItems(Window());
+	BTextControl* shapeFields[] = {
+		fShapeWidth, fShapeHeight, fShapeAlt, fChartTitle, fChartWidth,
+		fChartHeight, fChartAlt
+	};
+	for (size_t i = 0; i < sizeof(shapeFields) / sizeof(shapeFields[0]);
+			i++)
+		shapeFields[i]->SetTarget(this);
+	fLineColor->SetTarget(this);
+	fFill->SetTarget(this);
+	fFlip->SetTarget(this);
+	fLegend->SetTarget(this);
+	fValues->SetTarget(this);
+	BMenuField* shapeMenus[] = {
+		fShapeKind, fLine, fShapeAlign, fChartKind, fChartAlign
+	};
+	for (size_t i = 0; i < sizeof(shapeMenus) / sizeof(shapeMenus[0]); i++)
+		shapeMenus[i]->Menu()->SetTargetForItems(Window());
 	fParagraphStyles->SetTarget(this);
 	fCharacterStyles->SetTarget(this);
 	// The List menu and the style buttons go to the window.
@@ -815,8 +872,23 @@ SidePanel::ShowTab(int32 tab)
 		&& (tab != kObjectTab || fObject == 0))
 		return;
 	fTabs->SetValue(tab);
-	fCards->SetVisibleItem(tab == kObjectTab
-		&& fObject == BDocumentKit::B_IMAGE_BLOCK ? tab + 1 : tab);
+	fCards->SetVisibleItem(tab == kObjectTab ? _ObjectCard() : tab);
+}
+
+
+//! The card of the fourth tab for the object it shows.
+int32
+SidePanel::_ObjectCard() const
+{
+	switch (fObject) {
+		case BDocumentKit::B_IMAGE_BLOCK:
+			return kObjectTab + 1;
+		case BDocumentKit::B_SHAPE_BLOCK:
+			return kObjectTab + 2;
+		case BDocumentKit::B_CHART_BLOCK:
+			return kObjectTab + 3;
+	}
+	return kObjectTab;
 }
 
 
@@ -828,9 +900,14 @@ SidePanel::SetObject(int32 kind)
 	bool showing = fTabs->Value() == kObjectTab;
 	fObject = kind;
 	if (kind != 0) {
-		fTabs->SetSegmentLabel(kObjectTab,
-			kind == BDocumentKit::B_IMAGE_BLOCK
-				? B_TRANSLATE("Image") : B_TRANSLATE("Table"));
+		const char* name = B_TRANSLATE("Table");
+		if (kind == BDocumentKit::B_IMAGE_BLOCK)
+			name = B_TRANSLATE("Image");
+		else if (kind == BDocumentKit::B_SHAPE_BLOCK)
+			name = B_TRANSLATE("Shape");
+		else if (kind == BDocumentKit::B_CHART_BLOCK)
+			name = B_TRANSLATE("Chart");
+		fTabs->SetSegmentLabel(kObjectTab, name);
 	}
 	fTabs->SetSegmentEnabled(kObjectTab, kind != 0);
 	if (showing) {
@@ -1113,6 +1190,245 @@ SidePanel::_ImageCard()
 }
 
 
+//! A pop-up of `count` items that send `what` with int32 `field` = index.
+static BMenuField*
+choice_field(const char* name, const char* const* labels, int32 count,
+	uint32 what, const char* field)
+{
+	BPopUpMenu* menu = new BPopUpMenu(name);
+	for (int32 i = 0; i < count; i++) {
+		BMessage* message = new BMessage(what);
+		message->AddInt32(field, i);
+		menu->AddItem(new BMenuItem(labels[i], message));
+	}
+	BMenuField* control = new BMenuField(name, NULL, menu);
+	control->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	return control;
+}
+
+
+static void
+mark_choice(BMenuField* field, int32 index)
+{
+	BMenuItem* item = field->Menu()->ItemAt(index);
+	if (item != NULL && !item->IsMarked())
+		item->SetMarked(true);
+}
+
+
+BView*
+SidePanel::_ShapeCard()
+{
+	using namespace BDocumentKit;
+	float scale = be_plain_font->Size() / 12;
+
+	fShapeWidth = new BTextControl("width", NULL, "",
+		new BMessage(kMsgShapeSize));
+	fShapeHeight = new BTextControl("height", NULL, "",
+		new BMessage(kMsgShapeSize));
+	fShapeWidth->SetToolTip(B_TRANSLATE("Width"));
+	fShapeHeight->SetToolTip(B_TRANSLATE("Height"));
+	const char* kKinds[] = {
+		B_TRANSLATE("Rectangle"), B_TRANSLATE("Ellipse"), B_TRANSLATE("Line"),
+		B_TRANSLATE("Arrow"), B_TRANSLATE("Text box")
+	};
+	fShapeKind = choice_field("kind", kKinds, 5, MSG_SHAPE_FORMAT, "shape");
+	// A text box stays one, so its text stays.
+	fShapeKind->Menu()->ItemAt(B_SHAPE_TEXT_BOX)->SetEnabled(false);
+
+	BPopUpMenu* lineMenu = new BPopUpMenu("line");
+	const char* kLines[] = {
+		B_TRANSLATE("No line"), B_TRANSLATE("Thin"), B_TRANSLATE("Medium"),
+		B_TRANSLATE("Thick")
+	};
+	for (int32 i = 0; i < kLineWidthCount; i++) {
+		BMessage* message = new BMessage(MSG_SHAPE_FORMAT);
+		if (i == 0)
+			message->AddColor("line", make_color(0, 0, 0, 0));
+		else
+			message->AddFloat("line width", kLineWidths[i]);
+		lineMenu->AddItem(new BMenuItem(kLines[i], message));
+	}
+	fLine = new BMenuField("line", NULL, lineMenu);
+	fLineColor = new BColorDots("line color", new BMessage(kMsgLineColor));
+	fLineColor->SetColors(kLineColors, kLineColorCount);
+	fFill = new BColorDots("fill", new BMessage(kMsgFill));
+	fFill->SetColors(kFillColors, kFillColorCount);
+	fFlip = new BCheckBox("flip", B_TRANSLATE("From bottom to top"),
+		new BMessage(kMsgFlip));
+	const char* kAligns[] = {
+		B_TRANSLATE("Left"), B_TRANSLATE("Center"), B_TRANSLATE("Right")
+	};
+	fShapeAlign = choice_field("align", kAligns, 3, MSG_SHAPE_FORMAT,
+		"align");
+	fShapeAlt = new BTextControl("alt text", NULL, "",
+		new BMessage(kMsgShapeAlt));
+
+	BView* wide[] = { fLine, fFlip, fShapeAlt };
+	for (size_t i = 0; i < sizeof(wide) / sizeof(wide[0]); i++)
+		wide[i]->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+
+	BGridLayout* shape = BLayoutBuilder::Grid<>()
+		.Add(label("kind label", B_TRANSLATE("Kind")), 0, 0)
+		.Add(fShapeKind, 1, 0, 2)
+		.Add(label("size label", B_TRANSLATE("Size")), 0, 1)
+		.Add(fShapeWidth, 1, 1)
+		.Add(fShapeHeight, 2, 1)
+		.Add(label("align label", B_TRANSLATE("Place")), 0, 2)
+		.Add(fShapeAlign, 1, 2, 2);
+	BGridLayout* look = BLayoutBuilder::Grid<>()
+		.Add(label("line label", B_TRANSLATE("Line")), 0, 0)
+		.Add(fLine, 1, 0)
+		.Add(label("line color label", ""), 0, 1)
+		.Add(fLineColor, 1, 1)
+		.Add(label("fill label", B_TRANSLATE("Fill")), 0, 2)
+		.Add(fFill, 1, 2)
+		.Add(label("flip label", ""), 0, 3)
+		.Add(fFlip, 1, 3)
+		.Add(label("alt label", B_TRANSLATE("Alt text")), 0, 4)
+		.Add(fShapeAlt, 1, 4);
+	shape->SetColumnWeight(1, 1);
+	shape->SetColumnWeight(2, 1);
+	look->SetColumnWeight(1, 1);
+
+	BView* card = new BView("shape", 0);
+	card->SetViewColor(B_TRANSPARENT_COLOR);
+	BLayoutBuilder::Group<>(card, B_VERTICAL, roundf(12 * scale))
+		.Add(panel_box(heading("shape heading", B_TRANSLATE("Shape")), shape))
+		.Add(panel_box(heading("look heading", B_TRANSLATE("Look")), look))
+		.AddGlue();
+	return card;
+}
+
+
+BView*
+SidePanel::_ChartCard()
+{
+	using namespace BDocumentKit;
+	float scale = be_plain_font->Size() / 12;
+
+	const char* kKinds[] = {
+		B_TRANSLATE("Bars"), B_TRANSLATE("Lines"), B_TRANSLATE("Pie")
+	};
+	fChartKind = choice_field("kind", kKinds, 3, MSG_CHART_FORMAT, "kind");
+	fChartTitle = new BTextControl("title", NULL, "",
+		new BMessage(kMsgChartText));
+	fChartWidth = new BTextControl("width", NULL, "",
+		new BMessage(kMsgChartSize));
+	fChartHeight = new BTextControl("height", NULL, "",
+		new BMessage(kMsgChartSize));
+	fChartWidth->SetToolTip(B_TRANSLATE("Width"));
+	fChartHeight->SetToolTip(B_TRANSLATE("Height"));
+	fLegend = new BCheckBox("legend", B_TRANSLATE("Legend"),
+		new BMessage(kMsgChartCheck));
+	fValues = new BCheckBox("values", B_TRANSLATE("Numbers on the chart"),
+		new BMessage(kMsgChartCheck));
+	const char* kAligns[] = {
+		B_TRANSLATE("Left"), B_TRANSLATE("Center"), B_TRANSLATE("Right")
+	};
+	fChartAlign = choice_field("align", kAligns, 3, MSG_CHART_FORMAT,
+		"align");
+	fChartAlt = new BTextControl("alt text", NULL, "",
+		new BMessage(kMsgChartText));
+	BButton* data = new BButton("data", B_TRANSLATE("Edit data" B_UTF8_ELLIPSIS),
+		new BMessage(MSG_CHART_DATA));
+	data->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+
+	BView* wide[] = { fChartTitle, fLegend, fValues, fChartAlt };
+	for (size_t i = 0; i < sizeof(wide) / sizeof(wide[0]); i++)
+		wide[i]->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+
+	BGridLayout* chart = BLayoutBuilder::Grid<>()
+		.Add(label("kind label", B_TRANSLATE("Kind")), 0, 0)
+		.Add(fChartKind, 1, 0, 2)
+		.Add(label("title label", B_TRANSLATE("Title")), 0, 1)
+		.Add(fChartTitle, 1, 1, 2)
+		.Add(label("size label", B_TRANSLATE("Size")), 0, 2)
+		.Add(fChartWidth, 1, 2)
+		.Add(fChartHeight, 2, 2)
+		.Add(label("align label", B_TRANSLATE("Place")), 0, 3)
+		.Add(fChartAlign, 1, 3, 2)
+		.Add(label("show label", B_TRANSLATE("Show")), 0, 4)
+		.Add(fLegend, 1, 4, 2)
+		.Add(fValues, 1, 5, 2)
+		.Add(label("alt label", B_TRANSLATE("Alt text")), 0, 6)
+		.Add(fChartAlt, 1, 6, 2);
+	chart->SetColumnWeight(1, 1);
+	chart->SetColumnWeight(2, 1);
+
+	BView* card = new BView("chart", 0);
+	card->SetViewColor(B_TRANSPARENT_COLOR);
+	BLayoutBuilder::Group<>(card, B_VERTICAL, roundf(12 * scale))
+		.Add(panel_box(heading("chart heading", B_TRANSLATE("Chart")), chart))
+		.Add(data)
+		.AddGlue();
+	return card;
+}
+
+
+void
+SidePanel::UpdateShape(const BDocumentKit::BShapeBlock& shape)
+{
+	using namespace BDocumentKit;
+	const shape_format& format = shape.Format();
+	shape_kind kind = shape.ShapeKind();
+	set_field_text(fShapeWidth,
+		quill_format_length(format.width, fUnits).String());
+	set_field_text(fShapeHeight,
+		quill_format_length(format.height, fUnits).String());
+	mark_choice(fShapeKind, kind);
+	fShapeKind->SetEnabled(kind != B_SHAPE_TEXT_BOX);
+	mark_choice(fShapeAlign, std::min(format.alignment,
+		(int32)B_PARAGRAPH_ALIGN_RIGHT));
+
+	int32 line = 0;
+	if (format.line_color.alpha != 0) {
+		// The nearest thickness.
+		line = 1;
+		for (int32 i = 2; i < kLineWidthCount; i++) {
+			if (fabsf(kLineWidths[i] - format.line_width)
+					< fabsf(kLineWidths[line] - format.line_width))
+				line = i;
+		}
+	}
+	mark_choice(fLine, line);
+	rgb_color color = format.line_color;
+	color.alpha = 255;
+	fLineColor->SelectColor(color);
+	fLineColor->SetEnabled(format.line_color.alpha != 0);
+
+	bool closed = kind == B_SHAPE_RECTANGLE || kind == B_SHAPE_ELLIPSE
+		|| kind == B_SHAPE_TEXT_BOX;
+	fFill->SetEnabled(closed);
+	if (format.fill_color.alpha == 0)
+		fFill->SetValue(0);
+	else
+		fFill->SelectColor(format.fill_color);
+	fFlip->SetEnabled(!closed);
+	fFlip->SetValue((format.flags & B_SHAPE_FLIP_LINE) != 0);
+	set_field_text(fShapeAlt, shape.AltText());
+}
+
+
+void
+SidePanel::UpdateChart(const BDocumentKit::BChartBlock& chart)
+{
+	using namespace BDocumentKit;
+	const chart_format& format = chart.Format();
+	mark_choice(fChartKind, format.kind);
+	set_field_text(fChartTitle, chart.Title());
+	set_field_text(fChartWidth,
+		quill_format_length(format.width, fUnits).String());
+	set_field_text(fChartHeight,
+		quill_format_length(format.height, fUnits).String());
+	mark_choice(fChartAlign, std::min(format.alignment,
+		(int32)B_PARAGRAPH_ALIGN_RIGHT));
+	fLegend->SetValue((format.flags & B_CHART_LEGEND) != 0);
+	fValues->SetValue((format.flags & B_CHART_VALUES) != 0);
+	set_field_text(fChartAlt, chart.AltText());
+}
+
+
 void
 SidePanel::_SetLength(BTextControl* control, float points)
 {
@@ -1290,9 +1606,81 @@ SidePanel::MessageReceived(BMessage* message)
 	switch (message->what) {
 		case kMsgTab:
 			fCards->SetVisibleItem(fTabs->Value() == kObjectTab
-				&& fObject == BDocumentKit::B_IMAGE_BLOCK
-					? kObjectTab + 1 : fTabs->Value());
+				? _ObjectCard() : fTabs->Value());
 			break;
+
+		case kMsgShapeSize:
+		case kMsgChartSize:
+		{
+			bool shape = message->what == kMsgShapeSize;
+			float width;
+			float height;
+			if (!quill_parse_length((shape ? fShapeWidth : fChartWidth)
+					->Text(), fUnits, &width)
+				|| !quill_parse_length((shape ? fShapeHeight : fChartHeight)
+					->Text(), fUnits, &height)
+				|| width < 4 || height < 4)
+				break;
+			BMessage forward(shape ? MSG_SHAPE_FORMAT : MSG_CHART_FORMAT);
+			forward.AddFloat("width", width);
+			forward.AddFloat("height", height);
+			Window()->PostMessage(&forward);
+			break;
+		}
+		case kMsgLineColor:
+		{
+			int32 index = fLineColor->Value();
+			if (index < 0 || index >= fLineColor->CountColors())
+				break;
+			BMessage forward(MSG_SHAPE_FORMAT);
+			forward.AddColor("line", fLineColor->ColorAt(index));
+			Window()->PostMessage(&forward);
+			break;
+		}
+		case kMsgFill:
+		{
+			int32 index = fFill->Value();
+			if (index < 0 || index >= fFill->CountColors())
+				break;
+			rgb_color color = fFill->ColorAt(index);
+			// White is no fill.
+			if (index == 0)
+				color.alpha = 0;
+			BMessage forward(MSG_SHAPE_FORMAT);
+			forward.AddColor("fill", color);
+			Window()->PostMessage(&forward);
+			break;
+		}
+		case kMsgFlip:
+		{
+			BMessage forward(MSG_SHAPE_FORMAT);
+			forward.AddBool("flip", fFlip->Value() != 0);
+			Window()->PostMessage(&forward);
+			break;
+		}
+		case kMsgShapeAlt:
+		{
+			BMessage forward(MSG_SHAPE_FORMAT);
+			forward.AddString("alt", fShapeAlt->Text());
+			Window()->PostMessage(&forward);
+			break;
+		}
+		case kMsgChartCheck:
+		{
+			BMessage forward(MSG_CHART_FORMAT);
+			forward.AddBool("legend", fLegend->Value() != 0);
+			forward.AddBool("values", fValues->Value() != 0);
+			Window()->PostMessage(&forward);
+			break;
+		}
+		case kMsgChartText:
+		{
+			BMessage forward(MSG_CHART_FORMAT);
+			forward.AddString("title", fChartTitle->Text());
+			forward.AddString("alt", fChartAlt->Text());
+			Window()->PostMessage(&forward);
+			break;
+		}
 
 		case kMsgTableSize:
 		{

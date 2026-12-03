@@ -36,6 +36,8 @@ local sources =
 	Table.cpp
 	ImageBlock.cpp
 	ContentsBlock.cpp
+	ShapeBlock.cpp
+	ChartBlock.cpp
 	Section.cpp
 	Style.cpp
 	Document.cpp
