@@ -1461,6 +1461,14 @@ ipv6_send_routed_data(net_protocol* _protocol, struct net_route* route,
 	if (IN6_IS_ADDR_MULTICAST(&destination.sin6_addr))
 		buffer->msg_flags |= MSG_MCAST;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+	// The payload length is 16 bit; the header is not part of it, so with
+	// the header a packet can be larger than 0xffff (on loopback).
+	if (buffer->size > 0xffff)
+		return EMSGSIZE;
+// SPDX-SnippetEnd
 	uint16 dataLength = buffer->size;
 
 	// Add IPv6 header
@@ -1468,9 +1476,6 @@ ipv6_send_routed_data(net_protocol* _protocol, struct net_route* route,
 	NetBufferPrepend<ip6_hdr> header(buffer);
 	if (header.Status() != B_OK)
 		return header.Status();
-
-	if (buffer->size > 0xffff)
-		return EMSGSIZE;
 
 	uint32 flowinfo = 0;
 		// TODO: fill in the flow id from somewhere
