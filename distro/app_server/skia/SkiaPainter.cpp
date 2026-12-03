@@ -2879,9 +2879,13 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok)
 			to->color.alpha);
 		float dist = to->offset - from->offset;
 		if (dist > 0) {
-			for (int j = (int)from->offset; j <= (int)to->offset; j++) {
-				if (j < 0 || j > 255)
-					continue;
+			if (!(to->offset >= 0.0f) || !(from->offset < 256.0f))
+				continue;
+			int start = !(from->offset > 0.0f) ? 0
+				: (from->offset > 255.0f ? 255 : (int)from->offset);
+			int end = !(to->offset > 0.0f) ? 0
+				: (to->offset > 255.0f ? 255 : (int)to->offset);
+			for (int j = start; j <= end; j++) {
 				float f = (float)(to->offset - j) / (float)(dist + 1);
 				agg::rgba8 c = toColor.gradient(fromColor, f);
 				uint8* out = (uint8*)&colors[j];

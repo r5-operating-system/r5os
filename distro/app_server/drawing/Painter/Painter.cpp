@@ -2258,10 +2258,37 @@ Painter::_MakeGradient(const BGradient& gradient, int32 colorCount,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+/*!	Returns the index of the gradient color array (of \a arraySize entries)
+	for a color stop's \a offset.
+*/
+static inline int
+clamp_gradient_offset(float offset, int arraySize)
+{
+	if (!(offset > 0))
+		return 0;
+	if (offset > arraySize - 1)
+		return arraySize - 1;
+	return (int)offset;
+}
+// SPDX-SnippetEnd
+
+
 template<class Array>
 void
 Painter::_MakeGradient(Array& array, const BGradient& gradient) const
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	const int arraySize = (int)array.size();
+	if (arraySize <= 0)
+		return;
+// SPDX-SnippetEnd
 	for (int i = 0; i < gradient.CountColorStops() - 1; i++) {
 		BGradient::ColorStop* from = gradient.ColorStopAtFast(i);
 		BGradient::ColorStop* to = gradient.ColorStopAtFast(i + 1);
@@ -2278,7 +2305,16 @@ Painter::_MakeGradient(Array& array, const BGradient& gradient) const
 		GTRACE("Painter::_MakeGradient> dist = %f\n", dist);
 		// TODO: Review this... offset should better be on [0..1]
 		if (dist > 0) {
-			for (int j = (int)from->offset; j <= (int)to->offset; j++) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			if (!(to->offset >= 0) || !(from->offset < arraySize))
+				continue;
+			const int start = clamp_gradient_offset(from->offset, arraySize);
+			const int end = clamp_gradient_offset(to->offset, arraySize);
+			for (int j = start; j <= end; j++) {
+// SPDX-SnippetEnd
 				float f = (float)(to->offset - j) / (float)(dist + 1);
 				array[j] = toColor.gradient(fromColor, f);
 				GTRACE("Painter::_MakeGradient> array[%d](%d, %d, %d, %d)\n",
