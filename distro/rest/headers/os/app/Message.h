@@ -544,6 +544,12 @@ private:
 			status_t			_Dereference();
 
 			status_t			_ValidateMessage();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			bool				_ValidateFieldData(
+									const field_header* field) const;
+// SPDX-SnippetEnd
 
 			void				_UpdateOffsets(uint32 offset, int32 change);
 			status_t			_ResizeData(uint32 offset, int32 change);
