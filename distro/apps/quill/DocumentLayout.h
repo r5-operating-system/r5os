@@ -168,6 +168,8 @@ private:
 			bool				_UpdatePageNumbers(const BDocument& document);
 			// The footnotes and endnotes in the order of their numbers.
 			void				_NumberNotes(const BDocument& document);
+			// The hyphenation points of the words (Spelling Kit).
+	static	void				_Hyphenate(ParagraphInput& input);
 			// The value a field shows.
 			std::string			_FieldText(const BDocument& document,
 									const document_location& where,

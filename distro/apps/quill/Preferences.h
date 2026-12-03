@@ -28,6 +28,7 @@ struct QuillPreferences {
 	BRect			windowFrame;
 	bool			showPanel;
 	bool			showRuler;
+	bool			checkSpelling;	// Tools > Check spelling as you type
 	int32			zoom;			// percent
 	int32			typesVersion;	// the file types Quill set up
 
