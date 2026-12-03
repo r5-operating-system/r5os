@@ -5,6 +5,13 @@
  * This file may be used under the terms of the Be Sample Code License.
  */
 
+/*
+ * R5OS modifications in this file are MIT, like the original work. They are
+ * wrapped in SPDX-Snippet markers. The copyright and license notice above still
+ * cover the original work. The hardening changes were ported from RenkuOS.
+ */
+
+
 /*-
  * SPDX-License-Identifier: BSD-4-Clause
  *
@@ -286,6 +293,13 @@ read_label(msdosfsmount* volume, int fd, const uint8* buffer, char* label)
 		rootDirBytes = (volume->pm_rootdirsize / volume->pm_BlkPerSec) * volume->pm_BytesPerSec;
 
 	uint8* rootDirBuffer = static_cast<uint8*>(calloc(rootDirBytes, sizeof(char)));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	// Ported from RenkuOS 64bf7ced00.
+	if (rootDirBuffer == NULL)
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 	daddr_t rootDirBlock = volume->pm_rootdirblk;
 	if (fat32 == true)
 		rootDirBlock = cntobn(volume, rootDirBlock);
@@ -471,8 +485,16 @@ check_bootsector(const uint8* bootsector, FatType& _type, bool& _dos33)
 		totalSectors = read32(bootsector, 0x20);
 	uint32 reservedSectors = read16(bootsector, 0xe);
 	uint32 fatCount = bootsector[0x10];
-	uint32 dataSectors
-		= totalSectors - (reservedSectors + (fatCount * sectorsPerFat) + rootDirSectors);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	// Ported from RenkuOS 64bf7ced00.
+	uint64 metadataSectors = reservedSectors
+		+ (uint64)fatCount * sectorsPerFat + rootDirSectors;
+	if (metadataSectors >= totalSectors)
+		return B_BAD_VALUE;
+	uint32 dataSectors = totalSectors - (uint32)metadataSectors;
+	// SPDX-SnippetEnd
 	uint32 clusterCount = dataSectors / sectorsPerCluster;
 	if (clusterCount < 4085)
 		_type = fat12;
