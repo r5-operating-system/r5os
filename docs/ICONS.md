@@ -142,6 +142,18 @@ Haiku's icon set has no power symbol, no circular arrow, no clock face for a sma
 | `R5_GLYPH_MASK` | 30 | A domino mask (a private window) |
 | `R5_GLYPH_PLUS` | 31 | A plus |
 | `R5_GLYPH_HOME` | 32 | A house |
+| `R5_GLYPH_UNDO` | 33 | An arrow to the left with a hook back under it (Quill) |
+| `R5_GLYPH_REDO` | 34 | The mirror image of Undo |
+| `R5_GLYPH_ALIGN_LEFT` | 35 | Four lines, the short ones at the left |
+| `R5_GLYPH_ALIGN_CENTER` | 36 | Four lines, the short ones in the middle |
+| `R5_GLYPH_ALIGN_RIGHT` | 37 | Four lines, the short ones at the right |
+| `R5_GLYPH_ALIGN_JUSTIFY` | 38 | Four lines of the same length |
+| `R5_GLYPH_BULLETED_LIST` | 39 | Three dots, each with a line |
+| `R5_GLYPH_NUMBERED_LIST` | 40 | A 1 and a 2 beside three lines |
+| `R5_GLYPH_TABLE` | 41 | A box with two rows and a column line |
+| `R5_GLYPH_IMAGE` | 42 | A frame with a sun and hills |
+| `R5_GLYPH_HIGHLIGHT` | 43 | A marker over a line; the program draws the colour under it |
+| `R5_GLYPH_PANEL` | 44 | A window with a panel at the right |
 
 The numbers are part of the contract, the same as `r5_icon`. A new glyph is added at the end of `enum r5_glyph`, with a row in this table.
 

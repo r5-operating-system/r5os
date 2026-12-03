@@ -103,7 +103,6 @@ SEARCH on $(acpiidsFiles) = [ FDirName $(HAIKU_TOP) src data ids ] ;
 ACPIPnPHeaderGen [ FGristFiles acpipnpids.h ]
 	:  acpipnplist2h.py : $(acpiidsFiles) ;
 Application DeviceManager :
-	AboutWindow.cpp
 	BlockedDrivers.cpp
 	DeviceItem.cpp
 	DeviceManagerApp.cpp
@@ -131,7 +130,6 @@ Application DeviceManager :
 DoCatalogs DeviceManager :
 	x-vnd.R5-DeviceManager
 	:
-	AboutWindow.cpp
 	BlockedDrivers.cpp
 	DeviceItem.cpp
 	DeviceManagerApp.cpp

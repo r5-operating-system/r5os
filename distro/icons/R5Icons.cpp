@@ -736,6 +736,107 @@ glyph_paint(BView* view, r5_glyph which, BRect frame, float factor)
 			glyph_line(view, space, 18, 20, 18, 10);
 			break;
 
+		// Quill's toolbar: the stand-ins of docs/design/quill-mockup on
+		// the 24 grid.
+		case R5_GLYPH_UNDO:
+		case R5_GLYPH_REDO:
+		{
+			// An arrow to the left and a hook back under it; Redo is the
+			// mirror image.
+			bool redo = which == R5_GLYPH_REDO;
+			float m = redo ? -1 : 1;
+			float o = redo ? 24 : 0;
+			const float head[6] = { o + m * 7.5f, 6, o + m * 3, 10.5f,
+				o + m * 7.5f, 15 };
+			glyph_polygon(view, space, head, 3, false);
+			glyph_line(view, space, o + m * 3, 10.5f, o + m * 14.25f, 10.5f);
+			glyph_arc(view, space, o + m * 14.25f, 15.75f, 5.25f, 90,
+				redo ? 180 : -180);
+			glyph_line(view, space, o + m * 14.25f, 21, o + m * 10.5f, 21);
+			break;
+		}
+
+		case R5_GLYPH_ALIGN_LEFT:
+		case R5_GLYPH_ALIGN_CENTER:
+		case R5_GLYPH_ALIGN_RIGHT:
+		case R5_GLYPH_ALIGN_JUSTIFY:
+		{
+			// Four lines; the second and fourth are short and show where
+			// the text sits.
+			float shortLeft = 3;
+			float shortRight = 15;
+			if (which == R5_GLYPH_ALIGN_CENTER) {
+				shortLeft = 6;
+				shortRight = 18;
+			} else if (which == R5_GLYPH_ALIGN_RIGHT) {
+				shortLeft = 9;
+				shortRight = 21;
+			} else if (which == R5_GLYPH_ALIGN_JUSTIFY) {
+				shortLeft = 3;
+				shortRight = 21;
+			}
+			glyph_line(view, space, 3, 5, 21, 5);
+			glyph_line(view, space, shortLeft, 10, shortRight, 10);
+			glyph_line(view, space, 3, 15, 21, 15);
+			glyph_line(view, space, shortLeft, 20, shortRight, 20);
+			break;
+		}
+
+		case R5_GLYPH_BULLETED_LIST:
+		{
+			float radius = space.Size(1.6f);
+			for (int32 row = 0; row < 3; row++) {
+				float y = 6 + row * 6;
+				view->FillEllipse(space.Map(4.5f, y), radius, radius);
+				glyph_line(view, space, 9, y, 21, y);
+			}
+			break;
+		}
+
+		case R5_GLYPH_NUMBERED_LIST:
+		{
+			for (int32 row = 0; row < 3; row++)
+				glyph_line(view, space, 9, 6 + row * 6, 21, 6 + row * 6);
+			// a 1 and a 2
+			glyph_line(view, space, 4, 3.5f, 4, 9);
+			const float two[8] = { 2.5f, 14, 5.5f, 14, 2.5f, 19, 5.5f, 19 };
+			glyph_polygon(view, space, two, 4, false);
+			break;
+		}
+
+		case R5_GLYPH_TABLE:
+			glyph_box(view, space, 3, 4.5f, 21, 19.5f);
+			glyph_line(view, space, 3, 9.5f, 21, 9.5f);
+			glyph_line(view, space, 3, 14.5f, 21, 14.5f);
+			glyph_line(view, space, 9.5f, 4.5f, 9.5f, 19.5f);
+			break;
+
+		case R5_GLYPH_IMAGE:
+		{
+			glyph_box(view, space, 3, 4.5f, 21, 19.5f);
+			glyph_arc(view, space, 9, 9.75f, 1.8f, 0, 360);
+			const float hills[10] = { 3.75f, 18, 9.5f, 12.5f, 13.5f, 16,
+				16, 13.75f, 20.25f, 18 };
+			glyph_polygon(view, space, hills, 5, false);
+			break;
+		}
+
+		case R5_GLYPH_HIGHLIGHT:
+		{
+			// A marker over the line it colours; the program draws the
+			// colour under it.
+			const float pen[10] = { 14.25f, 3.75f, 20.25f, 9.75f,
+				11.25f, 18.75f, 5.25f, 18.75f, 5.25f, 12.75f };
+			glyph_polygon(view, space, pen, 5, true);
+			glyph_line(view, space, 3, 22, 21, 22);
+			break;
+		}
+
+		case R5_GLYPH_PANEL:
+			glyph_box(view, space, 3, 4, 21, 20);
+			glyph_line(view, space, 15, 4, 15, 20);
+			break;
+
 		default:
 			break;
 	}
@@ -792,7 +893,7 @@ static BBitmap*
 glyph_render(r5_glyph which, BRect paint, BRect bounds, rgb_color color)
 {
 	// The last glyph of enum r5_glyph; update it with every new glyph.
-	if (which < R5_GLYPH_POWER || which > R5_GLYPH_HOME)
+	if (which < R5_GLYPH_POWER || which > R5_GLYPH_PANEL)
 		return NULL;
 
 	int32 width = bounds.IntegerWidth() + 1;

@@ -1,0 +1,990 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5OS Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+
+#include "PageView.h"
+
+#include <Clipboard.h>
+#include <DataIO.h>
+#include <MessageRunner.h>
+#include <ScrollBar.h>
+#include <TextView.h>
+#include <Window.h>
+
+#include <document/DocumentEdit.h>
+#include <document/Paragraph.h>
+#include <document/Section.h>
+
+#include <stdlib.h>
+#include <string.h>
+
+#include <algorithm>
+
+#include "QuillDefs.h"
+
+
+namespace Quill {
+
+
+using BDocumentKit::BParagraph;
+using BDocumentKit::compare_positions;
+
+
+static const char* kRunArrayMime = "application/x-vnd.Be-text_run_array";
+static const char* kLineBreak = "\xe2\x80\xa8";		// U+2028
+
+
+static void
+apply_mask(character_attributes& target, const character_attributes& source,
+	uint32 mask)
+{
+	using namespace BDocumentKit;
+	if ((mask & B_CHARACTER_FAMILY) != 0)
+		strlcpy(target.family, source.family, sizeof(target.family));
+	if ((mask & B_CHARACTER_BOLD) != 0) {
+		target.face = (target.face & ~B_BOLD_FACE)
+			| (source.face & B_BOLD_FACE);
+	}
+	if ((mask & B_CHARACTER_ITALIC) != 0) {
+		target.face = (target.face & ~B_ITALIC_FACE)
+			| (source.face & B_ITALIC_FACE);
+	}
+	if ((mask & B_CHARACTER_UNDERLINE) != 0) {
+		target.face = (target.face & ~B_UNDERSCORE_FACE)
+			| (source.face & B_UNDERSCORE_FACE);
+	}
+	if ((mask & B_CHARACTER_STRIKEOUT) != 0) {
+		target.face = (target.face & ~B_STRIKEOUT_FACE)
+			| (source.face & B_STRIKEOUT_FACE);
+	}
+	// Plain text has no face bits set.
+	if ((target.face & ~B_REGULAR_FACE) != 0)
+		target.face &= ~B_REGULAR_FACE;
+	if ((mask & B_CHARACTER_SIZE) != 0)
+		target.size = source.size;
+	if ((mask & B_CHARACTER_COLOR) != 0)
+		target.color = source.color;
+	if ((mask & B_CHARACTER_HIGHLIGHT) != 0)
+		target.highlight = source.highlight;
+	if ((mask & B_CHARACTER_LANGUAGE) != 0)
+		strlcpy(target.language, source.language, sizeof(target.language));
+}
+
+
+PageView::PageView(BDocument* document, BEditHistory* history)
+	:
+	BView("page view", B_WILL_DRAW | B_FRAME_EVENTS | B_NAVIGABLE),
+	fDocument(document),
+	fHistory(history),
+	fTypingValid(false),
+	fGoalX(0),
+	fGoalValid(false),
+	fZoom(100),
+	fOffsetX(0),
+	fCaretVisible(true),
+	fActive(false),
+	fBlinker(NULL),
+	fClickMode(0)
+{
+	fAnchor = fCaret = fDocument->Start();
+	fClickRange.start = fClickRange.end = fCaret;
+	SetViewColor(B_TRANSPARENT_COLOR);
+	fLayout.Layout(*fDocument);
+}
+
+
+PageView::~PageView()
+{
+	delete fBlinker;
+}
+
+
+void
+PageView::AttachedToWindow()
+{
+	BView::AttachedToWindow();
+	delete fBlinker;
+	BMessage blink(MSG_CARET_BLINK);
+	fBlinker = new BMessageRunner(BMessenger(this), &blink, 500000);
+	_UpdateScrollBars();
+}
+
+
+void
+PageView::DetachedFromWindow()
+{
+	delete fBlinker;
+	fBlinker = NULL;
+	BView::DetachedFromWindow();
+}
+
+
+float
+PageView::Scale() const
+{
+	// 100 % is the page at its size on a 96 dpi screen.
+	return fZoom / 100.0f * 96.0f / 72.0f;
+}
+
+
+float
+PageView::FrameX(float canvasX) const
+{
+	return fOffsetX + canvasX * Scale() - Bounds().left;
+}
+
+
+BPoint
+PageView::_ToCanvas(BPoint where) const
+{
+	float scale = Scale();
+	return BPoint((where.x - fOffsetX) / scale, where.y / scale);
+}
+
+
+BRect
+PageView::_ToView(BRect canvas) const
+{
+	float scale = Scale();
+	return BRect(fOffsetX + canvas.left * scale, canvas.top * scale,
+		fOffsetX + canvas.right * scale, canvas.bottom * scale);
+}
+
+
+// #pragma mark - drawing
+
+
+void
+PageView::Draw(BRect updateRect)
+{
+	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
+	SetHighColor(tint_color(panel, B_DARKEN_1_TINT));
+	FillRect(updateRect);
+
+	float scale = Scale();
+	BRect canvas((updateRect.left - fOffsetX) / scale,
+		updateRect.top / scale, (updateRect.right - fOffsetX) / scale,
+		updateRect.bottom / scale);
+
+	rgb_color selection;
+	if (fActive && IsFocus()) {
+		// The accent, light enough to read black text through.
+		rgb_color accent = ui_color(B_CONTROL_HIGHLIGHT_COLOR);
+		selection = make_color(255 - (255 - accent.red) * 2 / 5,
+			255 - (255 - accent.green) * 2 / 5,
+			255 - (255 - accent.blue) * 2 / 5);
+	} else
+		selection = make_color(222, 222, 222);
+
+	PushState();
+	SetOrigin(fOffsetX, 0);
+	SetScale(scale);
+	for (int32 i = 0; i < fLayout.CountPages(); i++) {
+		const PageBox& page = fLayout.PageAt(i);
+		if (!page.frame.InsetByCopy(-4, -4).Intersects(canvas))
+			continue;
+		fLayout.DrawPaper(this, i);
+		SetHighColor(selection);
+		for (size_t r = 0; r < fSelectionRects.size(); r++) {
+			if (fSelectionRects[r].Intersects(page.frame))
+				FillRect(fSelectionRects[r] & page.frame);
+		}
+		fLayout.DrawText(this, i);
+	}
+	if (fCaretVisible && fActive && IsFocus() && !HasSelection()) {
+		BRect caret = fLayout.CaretRect(fCaret);
+		caret.right = caret.left + 1.0f / scale;
+		SetHighColor(0, 0, 0);
+		FillRect(caret);
+	}
+	PopState();
+}
+
+
+void
+PageView::FrameResized(float width, float height)
+{
+	BView::FrameResized(width, height);
+	_UpdateScrollBars();
+	Invalidate();
+}
+
+
+void
+PageView::_UpdateScrollBars()
+{
+	float scale = Scale();
+	float width = fLayout.Width() * scale;
+	float height = fLayout.Height() * scale;
+	BRect bounds = Bounds();
+	fOffsetX = std::max(0.0f, floorf((bounds.Width() - width) / 2));
+
+	BScrollBar* bar = ScrollBar(B_HORIZONTAL);
+	if (bar != NULL) {
+		float range = std::max(0.0f, width - bounds.Width());
+		bar->SetRange(0, range);
+		bar->SetProportion(width > 0
+			? std::min(1.0f, bounds.Width() / width) : 1.0f);
+		bar->SetSteps(24, std::max(24.0f, bounds.Width() * 0.9f));
+	}
+	bar = ScrollBar(B_VERTICAL);
+	if (bar != NULL) {
+		float range = std::max(0.0f, height - bounds.Height());
+		bar->SetRange(0, range);
+		bar->SetProportion(height > 0
+			? std::min(1.0f, bounds.Height() / height) : 1.0f);
+		bar->SetSteps(24, std::max(24.0f, bounds.Height() * 0.9f));
+	}
+}
+
+
+void
+PageView::ScrollTo(BPoint where)
+{
+	BView::ScrollTo(where);
+	// The ruler follows the page.
+	if (Window() != NULL) {
+		BMessage notice(MSG_SELECTION_CHANGED);
+		notice.AddBool("scrolled", true);
+		Window()->PostMessage(&notice);
+	}
+}
+
+
+void
+PageView::ScrollToCaret()
+{
+	BRect caret = _ToView(fLayout.CaretRect(fCaret));
+	BRect bounds = Bounds();
+	BPoint to = bounds.LeftTop();
+	if (caret.top < bounds.top + 8)
+		to.y = caret.top - 8;
+	else if (caret.bottom > bounds.bottom - 8)
+		to.y = caret.bottom + 8 - bounds.Height();
+	if (caret.left < bounds.left + 8)
+		to.x = caret.left - 8;
+	else if (caret.right > bounds.right - 8)
+		to.x = caret.right + 8 - bounds.Width();
+
+	float scale = Scale();
+	to.x = std::max(0.0f, std::min(to.x,
+		fLayout.Width() * scale - bounds.Width()));
+	to.y = std::max(0.0f, std::min(to.y,
+		fLayout.Height() * scale - bounds.Height()));
+	if (to != bounds.LeftTop())
+		ScrollTo(to);
+}
+
+
+void
+PageView::SetZoom(int32 percent)
+{
+	percent = std::max<int32>(25, std::min<int32>(400, percent));
+	if (percent == fZoom)
+		return;
+	fZoom = percent;
+	_UpdateScrollBars();
+	ScrollToCaret();
+	Invalidate();
+	_SelectionChanged();
+}
+
+
+// #pragma mark - selection
+
+
+document_range
+PageView::Selection() const
+{
+	document_range range;
+	if (compare_positions(fAnchor, fCaret) <= 0) {
+		range.start = fAnchor;
+		range.end = fCaret;
+	} else {
+		range.start = fCaret;
+		range.end = fAnchor;
+	}
+	return range;
+}
+
+
+bool
+PageView::HasSelection() const
+{
+	return compare_positions(fAnchor, fCaret) != 0;
+}
+
+
+void
+PageView::Select(const document_range& range)
+{
+	_InvalidateSelection();
+	_InvalidateCaret();
+	fAnchor = range.start;
+	fCaret = range.end;
+	fTypingValid = false;
+	fGoalValid = false;
+	fHistory->BreakMerge();
+	_SelectionChanged();
+}
+
+
+void
+PageView::SelectAll()
+{
+	document_range range;
+	range.start = fDocument->Start();
+	range.end = fDocument->End();
+	Select(range);
+}
+
+
+void
+PageView::_SetCaret(const document_position& caret, bool extend,
+	bool keepGoal)
+{
+	_InvalidateSelection();
+	_InvalidateCaret();
+	if (!extend)
+		fAnchor = caret;
+	fCaret = caret;
+	if (!keepGoal)
+		fGoalValid = false;
+	fTypingValid = false;
+	fHistory->BreakMerge();
+	fCaretVisible = true;
+	_SelectionChanged();
+}
+
+
+void
+PageView::_SelectionChanged()
+{
+	fLayout.GetSelection(Selection(), fSelectionRects);
+	_InvalidateSelection();
+	fCaretVisible = true;
+	_InvalidateCaret();
+	if (Window() != NULL)
+		Window()->PostMessage(MSG_SELECTION_CHANGED);
+}
+
+
+void
+PageView::_InvalidateSelection()
+{
+	for (size_t i = 0; i < fSelectionRects.size(); i++)
+		Invalidate(_ToView(fSelectionRects[i]).InsetByCopy(-2, -2));
+}
+
+
+void
+PageView::_InvalidateCaret()
+{
+	Invalidate(_ToView(fLayout.CaretRect(fCaret)).InsetByCopy(-3, -2));
+}
+
+
+character_attributes
+PageView::_AttributesAt(const document_position& position) const
+{
+	BParagraph* paragraph = fDocument->ParagraphAt(position.section,
+		position.block);
+	character_attributes attributes = fDocument->DefaultAttributes();
+	if (paragraph != NULL)
+		attributes = paragraph->AttributesAt(position.offset);
+	const character_attributes& defaults = fDocument->DefaultAttributes();
+	if (attributes.family[0] == '\0')
+		strlcpy(attributes.family, defaults.family, sizeof(attributes.family));
+	if (attributes.size <= 0)
+		attributes.size = defaults.size;
+	return attributes;
+}
+
+
+character_attributes
+PageView::CurrentAttributes() const
+{
+	if (!HasSelection()) {
+		if (fTypingValid)
+			return fTypingAttributes;
+		return _AttributesAt(fCaret);
+	}
+	// The look of the first selected character.
+	document_range range = Selection();
+	BParagraph* paragraph = fDocument->ParagraphAt(range.start.section,
+		range.start.block);
+	document_position first = range.start;
+	if (paragraph != NULL && first.offset < paragraph->Length())
+		first.offset++;
+	return _AttributesAt(first);
+}
+
+
+const paragraph_attributes&
+PageView::CurrentParagraph() const
+{
+	static paragraph_attributes sDefault;
+	static bool sInitialized = false;
+	if (!sInitialized) {
+		BDocumentKit::default_paragraph_attributes(&sDefault);
+		sInitialized = true;
+	}
+	BParagraph* paragraph = fDocument->ParagraphAt(fCaret.section,
+		fCaret.block);
+	return paragraph != NULL ? paragraph->Attributes() : sDefault;
+}
+
+
+int32
+PageView::CurrentTabStops(tab_stop* stops, int32 maxCount) const
+{
+	BParagraph* paragraph = fDocument->ParagraphAt(fCaret.section,
+		fCaret.block);
+	if (paragraph == NULL)
+		return 0;
+	int32 count = std::min(maxCount, paragraph->CountTabStops());
+	for (int32 i = 0; i < count; i++)
+		stops[i] = paragraph->TabStopAt(i);
+	return count;
+}
+
+
+int32
+PageView::CurrentSection() const
+{
+	return fCaret.section;
+}
+
+
+int32
+PageView::CurrentPage() const
+{
+	return fLayout.PageOf(fCaret);
+}
+
+
+// #pragma mark - edits
+
+
+void
+PageView::_Relayout()
+{
+	fLayout.Layout(*fDocument);
+	_UpdateScrollBars();
+	Invalidate();
+}
+
+
+void
+PageView::_DocumentChanged()
+{
+	_Relayout();
+	fLayout.GetSelection(Selection(), fSelectionRects);
+	ScrollToCaret();
+	fCaretVisible = true;
+	if (Window() != NULL) {
+		Window()->PostMessage(MSG_DOCUMENT_CHANGED);
+		Window()->PostMessage(MSG_SELECTION_CHANGED);
+	}
+}
+
+
+void
+PageView::DocumentReplaced()
+{
+	fAnchor = fCaret = fDocument->Start();
+	fTypingValid = false;
+	fGoalValid = false;
+	_Relayout();
+	fLayout.GetSelection(Selection(), fSelectionRects);
+	ScrollTo(B_ORIGIN);
+	if (Window() != NULL)
+		Window()->PostMessage(MSG_SELECTION_CHANGED);
+}
+
+
+status_t
+PageView::Do(BDocumentEdit* edit)
+{
+	if (edit == NULL)
+		return B_BAD_VALUE;
+	status_t status = fHistory->Do(fDocument, edit);
+	if (status != B_OK)
+		return status;
+	// The history may have merged the edit into the one before it: the
+	// selection comes from the edit it keeps.
+	const BDocumentEdit* done = fHistory->UndoEdit();
+	if (done != NULL) {
+		fAnchor = done->SelectionAfter().start;
+		fCaret = done->SelectionAfter().end;
+	}
+	fTypingValid = false;
+	fGoalValid = false;
+	_DocumentChanged();
+	return B_OK;
+}
+
+
+void
+PageView::Undo()
+{
+	document_range selection;
+	if (fHistory->Undo(fDocument, &selection) != B_OK)
+		return;
+	fAnchor = selection.start;
+	fCaret = selection.end;
+	fTypingValid = false;
+	_DocumentChanged();
+}
+
+
+void
+PageView::Redo()
+{
+	document_range selection;
+	if (fHistory->Redo(fDocument, &selection) != B_OK)
+		return;
+	fAnchor = selection.start;
+	fCaret = selection.end;
+	fTypingValid = false;
+	_DocumentChanged();
+}
+
+
+void
+PageView::InsertText(const char* text, bool typing)
+{
+	character_attributes attributes = CurrentAttributes();
+	if (HasSelection())
+		attributes = _AttributesAt(Selection().start);
+	if (fTypingValid)
+		attributes = fTypingAttributes;
+	Do(BDocumentEdit::InsertText(fDocument, Selection(), text, attributes,
+		typing ? BDocumentKit::B_EDIT_TYPING : BDocumentKit::B_EDIT_INSERT));
+}
+
+
+void
+PageView::InsertLineBreak()
+{
+	InsertText(kLineBreak, false);
+}
+
+
+void
+PageView::DeleteBackward()
+{
+	document_range range = Selection();
+	if (!HasSelection()) {
+		range.start = fLayout.PreviousCharacter(fCaret);
+		if (compare_positions(range.start, range.end) == 0)
+			return;
+	}
+	Do(BDocumentEdit::DeleteRange(fDocument, range));
+}
+
+
+void
+PageView::DeleteForward()
+{
+	document_range range = Selection();
+	if (!HasSelection()) {
+		range.end = fLayout.NextCharacter(fCaret);
+		if (compare_positions(range.start, range.end) == 0)
+			return;
+	}
+	Do(BDocumentEdit::DeleteRange(fDocument, range));
+}
+
+
+void
+PageView::SetCharacterAttributes(const character_attributes& attributes,
+	uint32 mask)
+{
+	if (!HasSelection()) {
+		// No selection: the look of what is typed next.
+		character_attributes typing = CurrentAttributes();
+		apply_mask(typing, attributes, mask);
+		fTypingAttributes = typing;
+		fTypingValid = true;
+		if (Window() != NULL)
+			Window()->PostMessage(MSG_SELECTION_CHANGED);
+		return;
+	}
+	Do(BDocumentEdit::SetCharacterAttributes(fDocument, Selection(),
+		attributes, mask));
+}
+
+
+void
+PageView::SetParagraphAttributes(const paragraph_attributes& attributes,
+	uint32 mask)
+{
+	Do(BDocumentEdit::SetParagraphAttributes(fDocument, Selection(),
+		attributes, mask));
+}
+
+
+void
+PageView::SetTabStops(const tab_stop* stops, int32 count)
+{
+	Do(BDocumentEdit::SetTabStops(fDocument, Selection(), stops, count));
+}
+
+
+void
+PageView::SetPageSetup(const page_setup& setup)
+{
+	Do(BDocumentEdit::SetPageSetup(fDocument, CurrentSection(), setup));
+}
+
+
+// #pragma mark - clipboard
+
+
+void
+PageView::Copy()
+{
+	if (!HasSelection())
+		return;
+	BDocument fragment(fDocument->SectionAt(fCaret.section)->PageSetup(),
+		fDocument->DefaultAttributes());
+	if (fDocument->CopyRange(Selection(), &fragment) != B_OK)
+		return;
+
+	document_range all;
+	all.start = fragment.Start();
+	all.end = fragment.End();
+	BString text;
+	fragment.GetText(all, &text);
+	BString styledText;
+	text_run_array* runs = NULL;
+	fragment.GetStyledText(&styledText, &runs);
+	BMallocIO flattened;
+	status_t flattenStatus = fragment.Flatten(&flattened);
+
+	if (!be_clipboard->Lock())
+		return;
+	be_clipboard->Clear();
+	BMessage* clip = be_clipboard->Data();
+	if (clip != NULL) {
+		clip->AddData("text/plain", B_MIME_TYPE, text.String(),
+			text.Length());
+		if (runs != NULL) {
+			int32 size = 0;
+			void* data = BTextView::FlattenRunArray(runs, &size);
+			if (data != NULL) {
+				clip->AddData(kRunArrayMime, B_MIME_TYPE, data, size);
+				free(data);
+			}
+		}
+		if (flattenStatus == B_OK) {
+			clip->AddData(R5_DOCUMENT_MIME_TYPE, B_MIME_TYPE,
+				flattened.Buffer(), flattened.BufferLength());
+		}
+		be_clipboard->Commit();
+	}
+	be_clipboard->Unlock();
+	BTextView::FreeRunArray(runs);
+}
+
+
+void
+PageView::Cut()
+{
+	if (!HasSelection())
+		return;
+	Copy();
+	Do(BDocumentEdit::DeleteRange(fDocument, Selection()));
+}
+
+
+void
+PageView::Paste()
+{
+	if (!be_clipboard->Lock())
+		return;
+	BMessage* clip = be_clipboard->Data();
+	const void* data = NULL;
+	ssize_t size = 0;
+	BDocument fragment(fDocument->SectionAt(fCaret.section)->PageSetup(),
+		CurrentAttributes());
+	bool haveFragment = false;
+	BString plain;
+
+	if (clip != NULL) {
+		// The richest kind first: a document, styled text, plain text.
+		if (clip->FindData(R5_DOCUMENT_MIME_TYPE, B_MIME_TYPE, &data, &size)
+				== B_OK) {
+			BMemoryIO io(data, size);
+			haveFragment = fragment.Unflatten(&io) == B_OK;
+		}
+		const void* textData = NULL;
+		ssize_t textSize = 0;
+		if (clip->FindData("text/plain", B_MIME_TYPE, &textData, &textSize)
+				== B_OK)
+			plain.SetTo((const char*)textData, textSize);
+		if (!haveFragment && plain.Length() > 0
+			&& clip->FindData(kRunArrayMime, B_MIME_TYPE, &data, &size)
+				== B_OK) {
+			int32 runSize = size;
+			text_run_array* runs = BTextView::UnflattenRunArray(data,
+				&runSize);
+			if (runs != NULL) {
+				haveFragment = fragment.SetToStyledText(plain.String(),
+					plain.Length(), runs) == B_OK;
+				BTextView::FreeRunArray(runs);
+			}
+		}
+	}
+	be_clipboard->Unlock();
+
+	if (haveFragment) {
+		Do(BDocumentEdit::ReplaceRange(fDocument, Selection(), &fragment,
+			BDocumentKit::B_EDIT_INSERT));
+	} else if (plain.Length() > 0) {
+		plain.ReplaceAll("\r\n", "\n");
+		InsertText(plain.String(), false);
+	}
+}
+
+
+// #pragma mark - input
+
+
+void
+PageView::MakeFocus(bool focus)
+{
+	BView::MakeFocus(focus);
+	fCaretVisible = true;
+	_InvalidateCaret();
+	_InvalidateSelection();
+}
+
+
+void
+PageView::WindowActivated(bool active)
+{
+	BView::WindowActivated(active);
+	fActive = active;
+	fCaretVisible = true;
+	_InvalidateCaret();
+	_InvalidateSelection();
+}
+
+
+void
+PageView::KeyDown(const char* bytes, int32 numBytes)
+{
+	int32 modifiers = 0;
+	if (Window()->CurrentMessage() != NULL)
+		Window()->CurrentMessage()->FindInt32("modifiers", &modifiers);
+	bool shift = (modifiers & B_SHIFT_KEY) != 0;
+	bool word = (modifiers & (B_CONTROL_KEY | B_OPTION_KEY)) != 0;
+	bool command = (modifiers & B_COMMAND_KEY) != 0;
+
+	switch (bytes[0]) {
+		case B_BACKSPACE:
+			DeleteBackward();
+			return;
+		case B_DELETE:
+			DeleteForward();
+			return;
+		case B_ENTER:
+			if (shift)
+				InsertLineBreak();
+			else
+				InsertText("\n", false);
+			return;
+		case B_TAB:
+			InsertText("\t");
+			return;
+		case B_ESCAPE:
+			return;
+
+		case B_LEFT_ARROW:
+		case B_RIGHT_ARROW:
+		{
+			bool forward = bytes[0] == B_RIGHT_ARROW;
+			// In a right-to-left paragraph left goes forward.
+			if (fLayout.IsRightToLeft(fCaret))
+				forward = !forward;
+			if (HasSelection() && !shift) {
+				document_range range = Selection();
+				_SetCaret(forward ? range.end : range.start, false);
+			} else if (forward) {
+				_SetCaret(word ? fLayout.NextWord(fCaret)
+					: fLayout.NextCharacter(fCaret), shift);
+			} else {
+				_SetCaret(word ? fLayout.PreviousWord(fCaret)
+					: fLayout.PreviousCharacter(fCaret), shift);
+			}
+			ScrollToCaret();
+			return;
+		}
+
+		case B_UP_ARROW:
+		case B_DOWN_ARROW:
+		{
+			if (!fGoalValid) {
+				fGoalX = fLayout.CaretRect(fCaret).left;
+				fGoalValid = true;
+			}
+			document_position target;
+			if (command) {
+				target = bytes[0] == B_UP_ARROW
+					? fDocument->Start() : fDocument->End();
+			} else {
+				target = bytes[0] == B_UP_ARROW
+					? fLayout.PositionAbove(fCaret, fGoalX)
+					: fLayout.PositionBelow(fCaret, fGoalX);
+			}
+			_SetCaret(target, shift, !command);
+			ScrollToCaret();
+			return;
+		}
+
+		case B_HOME:
+			_SetCaret(command ? fDocument->Start()
+				: fLayout.LineStart(fCaret), shift);
+			ScrollToCaret();
+			return;
+		case B_END:
+			_SetCaret(command ? fDocument->End()
+				: fLayout.LineEnd(fCaret), shift);
+			ScrollToCaret();
+			return;
+
+		case B_PAGE_UP:
+		case B_PAGE_DOWN:
+		{
+			float page = Bounds().Height() / Scale();
+			BRect caret = fLayout.CaretRect(fCaret);
+			BPoint target(caret.left, (caret.top + caret.bottom) / 2
+				+ (bytes[0] == B_PAGE_UP ? -page : page));
+			_SetCaret(fLayout.PositionAt(target), shift);
+			ScrollToCaret();
+			return;
+		}
+
+		default:
+			break;
+	}
+
+	if ((uint8)bytes[0] < 0x20 || command) {
+		BView::KeyDown(bytes, numBytes);
+		return;
+	}
+	BString text(bytes, numBytes);
+	InsertText(text.String());
+}
+
+
+void
+PageView::MouseDown(BPoint where)
+{
+	if (!IsFocus())
+		MakeFocus(true);
+
+	int32 clicks = 1;
+	int32 modifiers = 0;
+	if (Window()->CurrentMessage() != NULL) {
+		Window()->CurrentMessage()->FindInt32("clicks", &clicks);
+		Window()->CurrentMessage()->FindInt32("modifiers", &modifiers);
+	}
+	document_position position = fLayout.PositionAt(_ToCanvas(where));
+
+	if ((modifiers & B_SHIFT_KEY) != 0) {
+		_SetCaret(position, true);
+		fClickMode = 1;
+	} else if (clicks == 2) {
+		fClickRange = fLayout.WordAt(position);
+		Select(fClickRange);
+		fClickMode = 2;
+	} else if (clicks >= 3) {
+		fClickRange = fLayout.ParagraphAt(position);
+		Select(fClickRange);
+		fClickMode = 3;
+	} else {
+		_SetCaret(position, false);
+		fClickMode = 1;
+	}
+	SetMouseEventMask(B_POINTER_EVENTS,
+		B_LOCK_WINDOW_FOCUS | B_NO_POINTER_HISTORY);
+}
+
+
+void
+PageView::MouseMoved(BPoint where, uint32 transit,
+	const BMessage* dragMessage)
+{
+	if (fClickMode == 0) {
+		BView::MouseMoved(where, transit, dragMessage);
+		return;
+	}
+	document_position position = fLayout.PositionAt(_ToCanvas(where));
+	if (fClickMode == 1)
+		_SetCaret(position, true);
+	else {
+		// Whole words or paragraphs.
+		document_range range = fClickMode == 2
+			? fLayout.WordAt(position) : fLayout.ParagraphAt(position);
+		_InvalidateSelection();
+		if (compare_positions(range.start, fClickRange.start) < 0) {
+			fAnchor = fClickRange.end;
+			fCaret = range.start;
+		} else {
+			fAnchor = fClickRange.start;
+			fCaret = range.end;
+		}
+		_SelectionChanged();
+	}
+
+	// Scroll while dragging outside.
+	BRect bounds = Bounds();
+	if (!bounds.Contains(where)) {
+		BPoint to = bounds.LeftTop();
+		if (where.y < bounds.top)
+			to.y -= std::min(40.0f, bounds.top - where.y);
+		else if (where.y > bounds.bottom)
+			to.y += std::min(40.0f, where.y - bounds.bottom);
+		float scale = Scale();
+		to.y = std::max(0.0f, std::min(to.y,
+			fLayout.Height() * scale - bounds.Height()));
+		if (to != bounds.LeftTop())
+			ScrollTo(to);
+	}
+}
+
+
+void
+PageView::MouseUp(BPoint where)
+{
+	fClickMode = 0;
+	BView::MouseUp(where);
+}
+
+
+void
+PageView::MessageReceived(BMessage* message)
+{
+	switch (message->what) {
+		case MSG_CARET_BLINK:
+			if (!HasSelection() && IsFocus() && fActive) {
+				fCaretVisible = !fCaretVisible;
+				_InvalidateCaret();
+			}
+			break;
+		case B_COLORS_UPDATED:
+			Invalidate();
+			break;
+		default:
+			BView::MessageReceived(message);
+			break;
+	}
+}
+
+
+}	// namespace Quill

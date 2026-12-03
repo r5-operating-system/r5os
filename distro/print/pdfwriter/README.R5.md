@@ -8,8 +8,11 @@ The driver of the "Save as PDF" printer (issue #4725, `docs/PRINTERS.md`).
   project's own README.
 - PDFlib Lite, which PDF Writer was written for, is not open source and is
   not used. `PDFlibHaru.cpp` gives PDF Writer the PDFlib calls it uses, on
-  libharu 2.4.6 (`distro/print/libharu`, Zlib). Patterns, underline and
-  strikeout are not drawn; see the header of `PDFlibHaru.h`.
+  libharu 2.4.6 (`distro/print/libharu`, Zlib). Patterns are not drawn;
+  see the header of `PDFlibHaru.h`.
+- Underline and strikeout are drawn by `PDFWriter::DrawString()` as a
+  line at the place and width the screen uses (`SkiaText.cpp`,
+  `_DrawTextLines()`), from the start to the end of the string.
 - Text goes to the font as UTF-8 and the TrueType font is embedded, so every
   script that font contains comes out as text. A font libharu cannot embed
   (Type 1, OpenType CFF, including the CFF2 Noto Sans CJK JP file) is drawn

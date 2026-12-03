@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<!--
+  SPDX-FileCopyrightText: 2026 R5OS Contributors
+  SPDX-License-Identifier: MIT
+-->
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Document Kit</title>
+	<link rel="preconnect" href="https://fonts.googleapis.com" />
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
+	<link rel="stylesheet" href="r5book.css" />
+</head>
+<body data-page="document">
+
+<div class="book">
+	<aside class="toc"></aside>
+
+	<main class="page">
+		<div class="breadcrumb"><a href="index.html">R5Book</a> &rsaquo; <a href="index.html#kits">Kits</a> &rsaquo; Document Kit</div>
+
+		<section class="page-hero">
+			<span class="kit-label">libr5doc.so &middot; namespace BDocumentKit</span>
+			<h1>The Document Kit</h1>
+			<p>R5's <code class="inline">libr5doc.so</code> holds a text document the way a word processor
+			sees it: sections with a page each, paragraphs with their alignment and spacing, and runs of
+			text with a font, a size, a colour and a highlight. Every change is an edit that can be undone,
+			without a limit. The kit also defines R5's base format for documents in the Translation Kit, as
+			the bitmap is the base format for pictures: a translator turns its own format (ODT, RTF, plain
+			text) into this one and back, so a program reads every format through
+			<code class="inline">BTranslatorRoster</code>. Quill is the first program; the translators are
+			the second. R5's own code, MIT.</p>
+		</section>
+
+		<nav class="on-this-page" aria-label="On this page">
+			<h3>What is in this page</h3>
+			<ul>
+				<li><a href="#BDocument">BDocument</a> &mdash; The document: facts, sections, text, the base format.</li>
+				<li><a href="#BSection">BSection</a> &mdash; A page setup and its blocks.</li>
+				<li><a href="#BParagraph">BParagraph</a> &mdash; Attributes, tab stops and runs of text.</li>
+				<li><a href="#BTextRun">BTextRun</a> and <a href="#BBlock">BBlock</a> &mdash; The parts of a section.</li>
+				<li><a href="#BDocumentEdit">BDocumentEdit</a> &mdash; One change that can be undone.</li>
+				<li><a href="#BEditHistory">BEditHistory</a> &mdash; Undo and redo without a limit.</li>
+				<li><a href="#format">The base format</a> &mdash; R5_DOCUMENT_FORMAT, the MIME type and the attributes.</li>
+				<li><a href="#example">Example</a> &mdash; Open any document, make a word bold, save it as ODT.</li>
+			</ul>
+		</nav>
+
+		<table class="facts">
+			<tr><th>Declared in</th><td>&lt;document/Document.h&gt;, &lt;document/DocumentEdit.h&gt;, &lt;document/EditHistory.h&gt;, &lt;document/Paragraph.h&gt;, &lt;document/Section.h&gt;, &lt;document/TextRun.h&gt;, &lt;document/Block.h&gt;, &lt;document/DocumentDefs.h&gt;</td></tr>
+			<tr><th>Library</th><td>libr5doc.so (link be and libr5doc.so); both images</td></tr>
+			<tr><th>Source</th><td>distro/doc</td></tr>
+			<tr><th>Contract</th><td>docs/LIBR5.md, "Document Kit"; docs/QUILL.md</td></tr>
+		</table>
+
+		<div class="note"><strong>Positions are bytes.</strong> A place in the text is a
+		<code class="inline">document_position</code>: the section, the block in it and the byte offset in
+		the block's UTF-8 text. A range is two positions. Lengths (sizes, indents, margins) are points,
+		1/72 inch. Characters and words follow the Unicode rules (UAX #29) through ICU.</div>
+
+		<section class="entry" id="BDocument">
+			<div class="entry-header"><h2>BDocument</h2><span class="kind">class</span></div>
+			<table class="facts"><tr><th>Declared in</th><td>&lt;document/Document.h&gt;</td></tr></table>
+			<div class="member"><div class="sig">BDocument(const page_setup&amp; setup, const character_attributes&amp; text);<br>BDocument(const BDocument&amp; other);</div>
+				<p>A document with one section of that page and one empty paragraph in the look of
+				<code class="inline">text</code>. <code class="inline">default_page_setup()</code> gives A4
+				or Letter; <code class="inline">default_character_attributes()</code> the standard look.</p></div>
+			<div class="member"><div class="sig">const char* Title() const; void SetTitle(const char* title);<br>Author(), Language(), Status() and their setters</div>
+				<p>The document's facts. They are saved as BFS attributes too (see <a href="#format">the base format</a>).</p></div>
+			<div class="member"><div class="sig">const character_attributes&amp; DefaultAttributes() const;</div>
+				<p>The look of text where a run leaves a field empty: an empty family, a size of 0.</p></div>
+			<div class="member"><div class="sig">int32 CountSections() const;<br>BSection* SectionAt(int32 index) const;<br>BParagraph* ParagraphAt(int32 section, int32 block) const;<br>document_position Start() const; document_position End() const;</div>
+				<p>The parts of the document. <code class="inline">ParagraphAt()</code> is NULL for a block
+				that is not a paragraph. Change the document through <a href="#BDocumentEdit">edits</a>, so
+				undo knows about it.</p></div>
+			<div class="member"><div class="sig">void GetText(const document_range&amp; range, BString* text) const;<br>int32 CountWords() const;</div>
+				<p>The plain text, paragraphs separated by a line feed, and the number of words by the Unicode
+				word rules.</p></div>
+			<div class="member"><div class="sig">status_t Flatten(BPositionIO* stream) const;<br>status_t Unflatten(BPositionIO* stream);</div>
+				<p>The <a href="#format">base format</a>. <code class="inline">Unflatten()</code> reads every
+				version; a field it does not know is skipped.</p></div>
+			<div class="member"><div class="sig">status_t GetStyledText(BString* text, text_run_array** runs) const;<br>status_t SetToStyledText(const char* text, int32 length, const text_run_array* runs);</div>
+				<p>Haiku's styled text, as <code class="inline">BTextView</code> and StyledEdit use it. Pages,
+				paragraph attributes and the highlight are not in that format. Free the runs with
+				<code class="inline">BTextView::FreeRunArray()</code>.</p></div>
+			<div class="member"><div class="sig">status_t CopyRange(const document_range&amp; range, BDocument* fragment) const;</div>
+				<p>The part in the range as a document of its own: for the clipboard, and for
+				<code class="inline">BDocumentEdit::ReplaceRange()</code>.</p></div>
+		</section>
+
+		<section class="entry" id="BSection">
+			<div class="entry-header"><h2>BSection</h2><span class="kind">class</span></div>
+			<table class="facts"><tr><th>Declared in</th><td>&lt;document/Section.h&gt;</td></tr></table>
+			<p>A part of the document with one <code class="inline">page_setup</code> (paper width and
+			height as it lies, orientation, four margins) and its blocks in order. Every section starts on
+			a new page. Headers and footers come with the next version.</p>
+			<div class="member"><div class="sig">const page_setup&amp; PageSetup() const;<br>int32 CountBlocks() const; BBlock* BlockAt(int32 index) const;</div></div>
+		</section>
+
+		<section class="entry" id="BParagraph">
+			<div class="entry-header"><h2>BParagraph</h2><span class="kind">class</span></div>
+			<table class="facts"><tr><th>Declared in</th><td>&lt;document/Paragraph.h&gt;</td></tr><tr><th>Derived from</th><td>BBlock</td></tr></table>
+			<p>A paragraph: its <code class="inline">paragraph_attributes</code> (alignment, line spacing,
+			space before and after, left, right and first-line indent), its tab stops, and its text as
+			runs. It always has at least one run, also when it is empty, so the look of the next typed
+			character is known. Neighbouring runs with the same look are joined. A forced line break inside
+			the paragraph is U+2028.</p>
+			<div class="member"><div class="sig">const char* Text() const; int32 Length() const;<br>int32 CountRuns() const; const BTextRun* RunAt(int32 index) const;<br>const character_attributes&amp; AttributesAt(int32 offset) const;</div>
+				<p><code class="inline">AttributesAt()</code> at a run boundary gives the run before it,
+				where typing continues.</p></div>
+			<div class="member"><div class="sig">const paragraph_attributes&amp; Attributes() const;<br>int32 CountTabStops() const; tab_stop TabStopAt(int32 index) const;</div></div>
+		</section>
+
+		<section class="entry" id="BTextRun">
+			<div class="entry-header"><h2>BTextRun</h2><span class="kind">class</span></div>
+			<table class="facts"><tr><th>Declared in</th><td>&lt;document/TextRun.h&gt;</td></tr></table>
+			<p>A piece of a paragraph with one look: UTF-8 text and its
+			<code class="inline">character_attributes</code> (family, face bits as in
+			<code class="inline">BFont</code>, size, colour, highlight with alpha 0 for none, language).</p>
+		</section>
+
+		<section class="entry" id="BBlock">
+			<div class="entry-header"><h2>BBlock</h2><span class="kind">class</span></div>
+			<table class="facts"><tr><th>Declared in</th><td>&lt;document/Block.h&gt;</td></tr></table>
+			<p>One block of a section: a paragraph now (<code class="inline">B_PARAGRAPH_BLOCK</code>);
+			tables, images and lists in later versions. A block of a kind this library does not know is
+			kept as it was read and written back unchanged, so an older program does not lose it.</p>
+		</section>
+
+		<section class="entry" id="BDocumentEdit">
+			<div class="entry-header"><h2>BDocumentEdit</h2><span class="kind">class</span></div>
+			<table class="facts"><tr><th>Declared in</th><td>&lt;document/DocumentEdit.h&gt;</td></tr></table>
+			<p>One change that can be undone. A static call makes it from the document as it is now; give
+			it to <a href="#BEditHistory">BEditHistory::Do()</a>, which applies and keeps it. Each edit
+			keeps the blocks and the selection before and after, so it can be done and undone any number
+			of times. A call returns NULL when the range is not in the document.</p>
+			<div class="member"><div class="sig">static BDocumentEdit* InsertText(const BDocument* document, const document_range&amp; range, const char* text, const character_attributes&amp; attributes, document_edit_kind kind = B_EDIT_TYPING);</div>
+				<p>Replaces the range with the text; a line feed starts a new paragraph.</p></div>
+			<div class="member"><div class="sig">static BDocumentEdit* DeleteRange(const BDocument* document, const document_range&amp; range);<br>static BDocumentEdit* ReplaceRange(const BDocument* document, const document_range&amp; range, const BDocument* fragment, document_edit_kind kind = B_EDIT_INSERT);</div></div>
+			<div class="member"><div class="sig">static BDocumentEdit* SetCharacterAttributes(const BDocument* document, const document_range&amp; range, const character_attributes&amp; attributes, uint32 mask);<br>static BDocumentEdit* SetParagraphAttributes(..., const paragraph_attributes&amp; attributes, uint32 mask);<br>static BDocumentEdit* SetTabStops(..., const tab_stop* stops, int32 count);<br>static BDocumentEdit* SetPageSetup(const BDocument* document, int32 section, const page_setup&amp; setup);</div>
+				<p>The mask names the fields that change (<code class="inline">B_CHARACTER_BOLD</code>,
+				<code class="inline">B_CHARACTER_SIZE</code>, <code class="inline">B_PARAGRAPH_ALIGNMENT</code>,
+				&hellip;); the others stay as they are in every run or paragraph of the range.</p></div>
+			<div class="member"><div class="sig">const document_range&amp; SelectionBefore() const;<br>const document_range&amp; SelectionAfter() const;</div></div>
+		</section>
+
+		<section class="entry" id="BEditHistory">
+			<div class="entry-header"><h2>BEditHistory</h2><span class="kind">class</span></div>
+			<table class="facts"><tr><th>Declared in</th><td>&lt;document/EditHistory.h&gt;</td></tr></table>
+			<p>The edits of one document, for Undo and Redo without a limit. Typing in one word joins into
+			one step; <code class="inline">BreakMerge()</code> (the caret moved) starts a new one. The
+			history ends when the window closes.</p>
+			<div class="member"><div class="sig">status_t Do(BDocument* document, BDocumentEdit* edit);<br>status_t Undo(BDocument* document, document_range* selection = NULL);<br>status_t Redo(BDocument* document, document_range* selection = NULL);<br>bool CanUndo() const; bool CanRedo() const;</div>
+				<p><code class="inline">Do()</code> takes the edit. Undo and Redo give the selection to show.</p></div>
+			<div class="member"><div class="sig">void MarkSaved(); bool IsSaved() const;</div>
+				<p>Whether the document is as it was saved, also after undoing back to that point.</p></div>
+		</section>
+
+		<section class="entry" id="format">
+			<div class="entry-header"><h2 class="plain">The base format</h2></div>
+			<table class="spec">
+				<tr><th>What</th><th>Value</th></tr>
+				<tr><td>Translation Kit type</td><td><code>R5_DOCUMENT_FORMAT</code>, <code>'R5DC'</code></td></tr>
+				<tr><td>MIME type, extension</td><td><code>application/x-vnd.R5-document</code>, <code>.r5doc</code></td></tr>
+				<tr><td>Stream</td><td>A 16-byte big-endian header (<code>r5_document_header</code>: magic, header size, version, data size), then the flattened <code>BMessage</code> of the document</td></tr>
+				<tr><td>Attributes</td><td><code>Document:Title</code>, <code>Document:Author</code>, <code>Document:Language</code>, <code>Document:Status</code> (strings), <code>Document:Pages</code>, <code>Document:Words</code> (int32)</td></tr>
+			</table>
+			<p>The format is a fixed contract: new fields are only added, never changed, and a reader skips
+			a field it does not know. A translator for a document format offers this type next to
+			<code class="inline">B_STYLED_TEXT_FORMAT</code>, so StyledEdit still opens the file as styled
+			text. In R5 the plain-text, RTF and ODT translators read and write it.</p>
+		</section>
+
+		<section class="entry" id="example">
+			<div class="entry-header"><h2 class="plain">Example</h2></div>
+			<p>Read any document the translators know, make the first word bold, and save it as ODT.</p>
+<pre><code>#include &lt;DataIO.h&gt;
+#include &lt;File.h&gt;
+#include &lt;string.h&gt;
+#include &lt;TranslatorRoster.h&gt;
+#include &lt;document/Document.h&gt;
+#include &lt;document/DocumentEdit.h&gt;
+#include &lt;document/EditHistory.h&gt;
+
+using namespace BDocumentKit;
+
+status_t
+make_first_word_bold(BFile&amp; in, BFile&amp; out)
+{
+	BTranslatorRoster* roster = BTranslatorRoster::Default();
+	BMallocIO base;
+	status_t status = roster-&gt;Translate(&amp;in, NULL, NULL, &amp;base,
+		R5_DOCUMENT_FORMAT);
+	if (status != B_OK)
+		return status;
+
+	page_setup setup;
+	default_page_setup(&amp;setup, false);
+	character_attributes text;
+	default_character_attributes(&amp;text);
+	BDocument document(setup, text);
+	base.Seek(0, SEEK_SET);
+	if ((status = document.Unflatten(&amp;base)) != B_OK)
+		return status;
+
+	document_range word;
+	word.start = document.Start();
+	word.end = word.start;
+	BParagraph* first = document.ParagraphAt(0, 0);
+	const char* space = strchr(first-&gt;Text(), ' ');
+	word.end.offset = space != NULL ? space - first-&gt;Text() : first-&gt;Length();
+
+	character_attributes bold = text;
+	bold.face = B_BOLD_FACE;
+	BEditHistory history;
+	history.Do(&amp;document, BDocumentEdit::SetCharacterAttributes(&amp;document,
+		word, bold, B_CHARACTER_BOLD));
+
+	BMallocIO changed;
+	document.Flatten(&amp;changed);
+	changed.Seek(0, SEEK_SET);
+	return roster-&gt;Translate(&amp;changed, NULL, NULL, &amp;out, 'ODT ');
+}</code></pre>
+			<p>Link <code class="inline">be translation libr5doc.so</code>.</p>
+			<div class="note"><strong>Limits of this version.</strong> Paragraphs and text only: styles,
+			lists, tables, images, headers and footers come with the next versions of Quill. An ODT file's
+			lists and tables are read as plain paragraphs.</div>
+		</section>
+	</main>
+</div>
+<script src="r5book.js"></script>
+</body>
+</html>

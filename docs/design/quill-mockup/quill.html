@@ -164,6 +164,46 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
 .slider i{position:absolute;left:0;top:0;bottom:0;width:45%;border-radius:2px;background:var(--accent)}
 .slider b{position:absolute;left:45%;top:50%;width:14px;height:14px;margin:-7px;border-radius:50%;background:var(--ctl);border:1px solid var(--cline);box-sizing:border-box}
 
+/* second windows: Quill settings (BSettingsWindow) and About Quill (BAboutPanel) */
+.dlg{display:none;position:absolute;flex-direction:column;z-index:5}
+.scene-general #w-settings,.scene-files #w-settings,.scene-about #w-about{display:flex}
+.scene-general .win>.wbody,.scene-files .win>.wbody,.scene-about .win>.wbody{filter:saturate(.9)}
+.dlg .wbody{box-shadow:0 18px 50px rgba(10,20,40,.40)}
+/* the settings window is opaque in every mode, like R5's Settings: a form stays on the panel */
+.glass #w-settings .wbody{background:var(--panel);backdrop-filter:none}
+#w-settings{left:250px;top:120px;width:780px;height:470px}
+.sw{flex:1;display:flex;gap:14px;padding:12px;min-height:0;font-size:12.5px}
+.slist{width:200px;flex:none;background:var(--list);border:1px solid var(--cline);box-sizing:border-box;padding:6px}
+.slist div{height:var(--h);display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:7px;font-size:12.5px}
+.slist div.on{background:var(--accent);color:#fff}
+.slist svg.hk{flex:none}
+.sright{flex:1;display:flex;flex-direction:column;gap:12px;min-width:0}
+.phead{display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--list);border:1px solid var(--hair);border-radius:8px}
+.phead .t{flex:1}
+.phead small{display:block;color:var(--sub);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.phead strong{display:block;font-size:17px;font-weight:700;margin:1px 0}
+.phead span{color:var(--sub)}
+.phead svg.hk{display:block}
+.spage{flex:1;display:none}
+.scene-general #sp-general,.scene-files #sp-files{display:block}
+.spage .box:first-child{margin-top:2px}
+.spage .form{grid-template-columns:110px 220px}
+.spage .box+.box{margin-top:18px}
+.sbtns{display:flex;justify-content:flex-end;gap:6px}
+.sbtns .btn{width:96px}
+#w-about{left:390px;top:150px;width:500px;height:auto}
+.ab{flex:1;display:flex;flex-direction:column;gap:12px;padding:14px;font-size:12.5px}
+.acard{background:var(--list);border:1px solid var(--hair);border-radius:8px;padding:16px 18px}
+.glass .acard{background:color-mix(in srgb,var(--list) 78%,transparent)}
+.ahead{display:flex;align-items:center;gap:16px}
+.ahead svg{width:56px;height:56px;flex:none}
+.ahead .name{font-size:25px;font-weight:700;line-height:1.1}
+.ahead .ver{color:var(--sub);margin-top:4px}
+.aline{margin-top:12px}
+.agrid{display:grid;grid-template-columns:1fr 1fr;gap:12px 24px}
+.agrid b{display:block;font-weight:600}
+.agrid span{color:var(--sub)}
+
 /* design notes */
 .callout{position:absolute;background:#fff8d6;border:1px solid #d9b400;padding:8px 10px;font-size:11.5px;line-height:1.45;width:230px;color:#3d3200;z-index:9;font-family:'Manrope',sans-serif}
 .clean .callout{display:none}
@@ -172,7 +212,7 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
 <body>
 <div class="bar">
   <b>Scene</b>
-  <button data-scene="text">Text</button><button data-scene="styles">Styles</button><button data-scene="table">Table</button><button data-scene="image">Image</button><button data-scene="page">Page</button><button data-scene="find">Find and replace</button>
+  <button data-scene="text">Text</button><button data-scene="styles">Styles</button><button data-scene="table">Table</button><button data-scene="image">Image</button><button data-scene="page">Page</button><button data-scene="find">Find and replace</button><button data-scene="general">Settings: General</button><button data-scene="files">Settings: Files</button><button data-scene="about">About Quill</button>
   <b>Mode</b><button data-mode="light">Light</button><button data-mode="dark">Dark</button>
   <b>Effects</b><button data-fx="glass">Glass (GPU)</button><button data-fx="flat">No GPU</button>
   <b>Notes</b><button data-notes="notes">Notes</button><button data-notes="clean">Clean</button>
@@ -379,6 +419,75 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
   </div>
  </div>
 
+ <div class="win dlg" id="w-settings">
+  <div class="wtab"><span class="box"></span><span>Quill settings</span><span class="box zoom"></span></div>
+  <div class="wbody">
+   <div class="sw">
+    <div class="slist">
+     <div id="sl-general"><svg class="hk" viewBox="0 0 36 36" width="18" height="18"><path d="M8 3h14l7 7v23H8z" fill="#fdfdf8" stroke="#3a3a3a" stroke-width="1.2" stroke-linejoin="round"/><path d="M22 3v7h7" fill="#e6e1c8" stroke="#3a3a3a" stroke-width="1.2" stroke-linejoin="round"/><path d="M12 15h13M12 19h13M12 23h13M12 27h9" stroke="#4b7fd1" stroke-width="1.6" stroke-linecap="round"/></svg>General</div>
+     <div id="sl-files"><svg class="hk" viewBox="0 0 36 36" width="18" height="18"><path d="M6 3h14l7 7v23H6z" fill="#fdfdf8" stroke="#3a3a3a" stroke-width="1.2" stroke-linejoin="round"/><path d="M20 3v7h7" fill="#e6e1c8" stroke="#3a3a3a" stroke-width="1.2" stroke-linejoin="round"/><path d="M22 16v9h-4l7 8 7-8h-4v-9z" fill="#3fae49" stroke="#1d5e23" stroke-width="1.2" stroke-linejoin="round"/></svg>Files</div>
+    </div>
+    <div class="sright">
+     <div class="phead"><div class="t"><small>Quill</small><strong id="ph-title">General</strong><span id="ph-sub">Page and text for new documents</span></div>
+      <span id="ph-icon"><svg class="hk" viewBox="0 0 36 36" width="36" height="36"><path d="M8 3h14l7 7v23H8z" fill="#fdfdf8" stroke="#3a3a3a" stroke-width="1.2" stroke-linejoin="round"/><path d="M22 3v7h7" fill="#e6e1c8" stroke="#3a3a3a" stroke-width="1.2" stroke-linejoin="round"/><path d="M12 15h13M12 19h13M12 23h13M12 27h9" stroke="#4b7fd1" stroke-width="1.6" stroke-linecap="round"/></svg></span></div>
+     <div class="spage" id="sp-general">
+      <div class="box"><b>New documents</b>
+       <div class="form">
+        <span class="l">Page size</span><span class="dd">A4</span>
+        <span class="l">Units</span><span class="dd">Centimetres</span>
+       </div>
+      </div>
+      <div class="box"><b>Text</b>
+       <div class="form">
+        <span class="l">Font</span><span class="dd">Source Serif 4</span>
+        <span class="l">Size</span><span class="dd">11 pt</span>
+       </div>
+      </div>
+     </div>
+     <div class="spage" id="sp-files">
+      <div class="box"><b>Saving</b>
+       <div class="form">
+        <span class="l">Format</span><span class="dd">OpenDocument (.odt)</span>
+       </div>
+      </div>
+      <div class="box"><b>Autosave</b>
+       <div class="form">
+        <span></span><span class="chk on">Save automatically</span>
+       </div>
+      </div>
+     </div>
+     <div class="grow"></div>
+     <div class="sbtns"><span class="btn">Revert</span><span class="btn">Defaults</span></div>
+    </div>
+   </div>
+  </div>
+ </div>
+
+ <div class="win dlg" id="w-about">
+  <div class="wtab"><span class="box"></span><span>About Quill</span><span class="box zoom"></span></div>
+  <div class="wbody">
+   <div class="ab">
+    <div class="acard">
+     <div class="ahead">
+      <svg viewBox="0 0 56 56"><rect x="6" y="4" width="36" height="46" rx="3" fill="#fff" stroke="#9aa3b0"/><path d="M13 16h20M13 22h20M13 28h14" stroke="#b4bcc8" stroke-width="2" stroke-linecap="round"/><path d="M50 6C36 10 28 22 25 40l4-1c4-12 11-22 21-33z" fill="#0084ff"/><path d="M25 40l-2 7" stroke="#141414" stroke-width="2" stroke-linecap="round"/></svg>
+      <div><div class="name">Quill</div><div class="ver">Version 1.0 • Part of R5 Operating System</div></div>
+     </div>
+     <div class="aline">A word processor for letters, reports and books.</div>
+    </div>
+    <div class="acard agrid">
+     <div><b>License</b><span>MIT</span></div>
+     <div><b>Copyright</b><span>© 2026 R5OS Contributors</span></div>
+     <div><b>Text shaping</b><span>HarfBuzz (MIT)</span></div>
+     <div><b>Unicode</b><span>ICU (Unicode License)</span></div>
+     <div><b>OpenDocument</b><span>pugixml and miniz (MIT)</span></div>
+    </div>
+   </div>
+  </div>
+ </div>
+
+ <div class="callout" id="c-settings" style="left:1045px;top:140px;width:200px">Quill settings (Command-comma): the frame of R5's Settings, shared with Aomi (<b>BSettingsWindow</b>). Opaque in every mode. A change applies at once. Haiku icons File_Text and Document_Save, no wrench.</div>
+ <div class="callout" id="c-about" style="left:905px;top:170px;width:200px">About Quill (Help): <b>BAboutPanel</b>, two <b>BCard</b>s (<b>B_CARD_DOCUMENT</b>) on the theme colours, glass behind them in the GPU mode. Device Manager uses the same class.</div>
+
  <div class="callout" style="left:420px;top:44px">Menu bar (<b>BMenuBar</b>) with every command and its Command shortcut. One toolbar row under it; every control is 28 high.</div>
  <div class="callout" style="left:930px;top:250px">Side panel, 280 wide, opened and closed with the panel button. The fourth tab follows the selection: Table or Image. Labels right-aligned (docs/STYLE.md).</div>
  <div class="callout" style="left:110px;top:430px;width:180px">The page is always white paper in the document's own colours, opaque in every mode. Only the chrome around it is glass.</div>
@@ -388,9 +497,19 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
 <script>
 const desk=document.getElementById('desk');
 const state={scene:'text',mode:'light',fx:'glass',notes:'notes'};
-const paneOf={text:'text',styles:'styles',page:'page',table:'table',image:'image',find:'text'};
-const tabOf={text:'text',styles:'styles',page:'page',table:'ctx',image:'ctx',find:'text'};
+const paneOf={text:'text',styles:'styles',page:'page',table:'table',image:'image',find:'text',general:'text',files:'text',about:'text'};
+const tabOf={text:'text',styles:'styles',page:'page',table:'ctx',image:'ctx',find:'text',general:'text',files:'text',about:'text'};
+const pageHead={general:['General','Page and text for new documents'],files:['Files','How Quill saves your documents']};
 function apply(){
+  if(pageHead[state.scene]){
+    document.getElementById('ph-title').textContent=pageHead[state.scene][0];
+    document.getElementById('ph-sub').textContent=pageHead[state.scene][1];
+    document.getElementById('ph-icon').innerHTML=document.querySelector(state.scene==='files'?'#sl-files svg':'#sl-general svg').outerHTML.replace(/width="18" height="18"/,'width="36" height="36"');
+    document.getElementById('sl-general').classList.toggle('on',state.scene==='general');
+    document.getElementById('sl-files').classList.toggle('on',state.scene==='files');
+  }
+  document.getElementById('c-settings').style.display=pageHead[state.scene]?'':'none';
+  document.getElementById('c-about').style.display=state.scene==='about'?'':'none';
   desk.className='desk '+state.mode+' '+(state.fx==='glass'?'glass':'flat')+(state.notes==='clean'?' clean':'')+' scene-'+state.scene;
   document.getElementById('ctx').textContent=state.scene==='image'?'Image':'Table';
   document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id==='p-'+paneOf[state.scene]));

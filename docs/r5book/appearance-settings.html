@@ -58,14 +58,38 @@
 		<nav class="on-this-page" aria-label="On this page">
 			<h3>What is in this page</h3>
 			<ul>
+				<li><a href="#BAboutPanel">BAboutPanel</a> &mdash; A program's About window in the look of About R5.</li>
 				<li><a href="#BAdminLockBar">BAdminLockBar</a> &mdash; The lock for machine settings, and the calls behind it.</li>
 				<li><a href="#BPageHeader">BPageHeader</a> &mdash; The heading at the top of a page.</li>
+				<li><a href="#BSettingsWindow">BSettingsWindow</a> &mdash; A program's own settings window in the Settings frame.</li>
 				<li><a href="#BSidebar">BSidebar</a> &mdash; A list of categories that fold, with a search filter.</li>
 				<li><a href="#BSidebarItem">BSidebarItem</a> &mdash; One row inside a <code class="inline">BSidebar</code>.</li>
 				<li><a href="#BUserCard">BUserCard</a> &mdash; A small account card that can be selected.</li>
 				<li><a href="#BUserListItem">BUserListItem</a> &mdash; An account row of two lines for a <code class="inline">BListView</code>.</li>
 			</ul>
 		</nav>
+
+		<!-- BAboutPanel -->
+		<section class="entry" id="BAboutPanel">
+			<div class="entry-header"><h2>BAboutPanel</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;AboutPanel.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>Derived from</th><td>BWindow</td></tr>
+				<tr><th>First user</th><td>Device Manager; Quill is the second</td></tr>
+			</table>
+			<p><code class="inline">BAboutPanel</code> is a program's About window in the look of About R5: a document card with the program's icon, its name, "Version x.y &bull; Part of R5 Operating System" from the version resource, and one line on what it is; under it a card of label and value cells, two to a row (the licence, the copyright, the credits). Theme colours, and glass behind the cards in the GPU mode. Haiku's <code class="inline">BAboutWindow</code> keeps its own look and name.</p>
+			<div class="member"><div class="sig">BAboutPanel(const char* appName, const char* signature);</div><p>The name is shown and in the title; the signature finds the icon and the version.</p></div>
+			<div class="member"><div class="sig">void SetDescription(const char* description);
+void AddInfo(const char* label, const char* value);</div></div>
+<pre class="code">#include &lt;AboutPanel.h&gt;
+
+BAppearanceKit::BAboutPanel* about = <span class="k">new</span> BAppearanceKit::BAboutPanel(<span class="s">"Quill"</span>,
+	<span class="s">"application/x-vnd.R5-Quill"</span>);
+about-&gt;SetDescription(B_TRANSLATE(<span class="s">"Write letters, reports and stories."</span>));
+about-&gt;AddInfo(B_TRANSLATE(<span class="s">"License"</span>), <span class="s">"MIT"</span>);
+about-&gt;Show();</pre>
+		</section>
 
 		<!-- BAdminLockBar -->
 		<section class="entry" id="BAdminLockBar">
@@ -232,6 +256,28 @@ heading-&gt;SetIcon(icon);</pre>
 				<a href="appearance-cards.html#BCard">BCard</a>
 				<a href="settings-modules.html">Settings modules</a>
 			</div>
+		</section>
+
+		<!-- BSettingsWindow -->
+		<section class="entry" id="BSettingsWindow">
+			<div class="entry-header"><h2>BSettingsWindow</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;SettingsWindow.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>Derived from</th><td>BWindow</td></tr>
+				<tr><th>First user</th><td>Aomi; Quill is the second</td></tr>
+			</table>
+			<p><code class="inline">BSettingsWindow</code> is a program's own settings window in the frame of R5's Settings: the pages in a <a href="#BSidebar">BSidebar</a> on the left, the <a href="#BPageHeader">page heading</a> beside it, one page at a time under the heading, and Revert and Defaults at the bottom right. A change applies at once; there is no Save button. Not for a page of the Settings program itself: that is a <a href="settings-modules.html">module</a>.</p>
+			<div class="member"><div class="sig">BSettingsWindow(const char* title, const char* eyebrow);</div><p>The eyebrow is the small line over the page title, usually the program's name.</p></div>
+			<div class="member"><div class="sig">status_t AddPage(const char* id, const char* label, const char* description, BView* page);
+status_t SelectPage(const char* id);
+const char* CurrentPage() const;</div><p>The window owns the page view.</p></div>
+			<div class="member"><div class="sig">void SetRevertEnabled(bool enabled);
+void SetDefaultsEnabled(bool enabled);</div></div>
+			<div class="member"><div class="sig">virtual void Revert();
+virtual void Defaults();
+virtual void PageSelected(const char* id);
+virtual BBitmap* PageIcon(const char* id, float side);</div><p>The hooks. <code class="inline">PageIcon()</code> returns a new bitmap for the list and the heading; the default is the program's icon. No preferences wrench: that is only for the Settings program.</p></div>
 		</section>
 
 		<!-- BSidebar -->

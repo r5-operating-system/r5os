@@ -1,0 +1,56 @@
+SubDir HAIKU_TOP src add-ons translators rtf ;
+
+# It's called RTF-Translator (with a dash) to differentiate it from the
+# RTFTranslator that comes with Gobe Productive (that doesn't support
+# STXT or plain text files output).
+
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) shared ] ;
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+# R5 (Quill round 1): every conversion goes through a Document Kit document
+# (libr5doc.so); DocumentText.cpp is shared with the plain text and ODT
+# translators.
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) r5document ] ;
+SEARCH_SOURCE += [ FDirName $(SUBDIR) $(DOTDOT) r5document ] ;
+# SPDX-SnippetEnd
+
+UsePrivateHeaders shared storage ;
+
+AddResources RTFTranslator : RTFTranslator.rdef ;
+
+local architectureObject ;
+for architectureObject in [ MultiArchSubDirSetup ] {
+	on $(architectureObject) {
+		Translator [ MultiArchDefaultGristFiles RTFTranslator ] :
+			main.cpp
+			ConfigView.cpp
+
+			DocumentRTF.cpp
+			DocumentText.cpp
+			RTF.cpp
+			RTFTranslator.cpp
+
+			: be translation libr5doc.so [ TargetLibstdc++ ]
+			[ MultiArchDefaultGristFiles libtranslatorsutils.a ]
+			[ TargetLibsupc++ ] localestub
+			: true
+		;
+		# SPDX-SnippetBegin
+		# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		# SPDX-License-Identifier: MIT
+		# After Translator: its Object rule sets SEARCH from SEARCH_SOURCE.
+		SEARCH on [ FGristFiles DocumentText.cpp ]
+			= [ FDirName $(SUBDIR) $(DOTDOT) r5document ] ;
+		# SPDX-SnippetEnd
+	}
+}
+
+DoCatalogs RTFTranslator :
+	x-vnd.Haiku-RTFTranslator
+	:
+	main.cpp
+	RTFTranslator.cpp
+	ConfigView.cpp
+;

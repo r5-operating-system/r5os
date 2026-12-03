@@ -28,6 +28,7 @@
 #include "ColorDots.h"
 
 #include <InterfaceDefs.h>
+#include <LayoutUtils.h>
 #include <Message.h>
 #include <Window.h>
 
@@ -227,7 +228,8 @@ BColorDots::MinSize()
 BSize
 BColorDots::MaxSize()
 {
-	return PreferredSize();
+	// An explicit maximum (a row that fills its column) wins.
+	return BLayoutUtils::ComposeSize(ExplicitMaxSize(), PreferredSize());
 }
 
 
@@ -236,6 +238,7 @@ BColorDots::Draw(BRect updateRect)
 {
 	(void)updateRect;
 	SetDrawingMode(B_OP_ALPHA);
+	SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
 	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
 	for (int32 i = 0; i < CountColors(); i++) {
 		BRect dot = _Dot(i);

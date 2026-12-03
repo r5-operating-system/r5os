@@ -317,7 +317,14 @@ local settingsFonts = [ Glob $(settingsFontDir) : *.ttf *.txt ] ;
 AddFilesToPackage data settings fonts : $(settingsFonts) ;
 
 local uiFontDir = [ FDirName $(HAIKU_TOP) data system data fonts ttfonts ] ;
-local uiFonts = [ Glob $(uiFontDir) : manrope-*.ttf *.txt ] ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+# Noto Sans Arabic and Hebrew (OFL-1.1, distro/fonts/noto, Quill round 1):
+# the Noto package has neither script.
+local uiFonts = [ Glob $(uiFontDir)
+	: manrope-*.ttf NotoSansArabic-*.ttf NotoSansHebrew-*.ttf *.txt ] ;
+# SPDX-SnippetEnd
 AddFilesToPackage data fonts ttfonts : $(uiFonts) ;
 
 # keymaps
@@ -554,6 +561,16 @@ for linkTarget in $(DESKBAR_APPLICATIONS) {
 }
 AddSymlinkToPackage data deskbar menu Applications
 	: ../../../../apps/Aomi : "Aomi (experimental)" ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+# Quill, the R5 word processor (docs/QUILL.md). Only where the image has
+# it (the regular image), so the minimum image has no dangling link.
+if Quill in $(SYSTEM_APPS) {
+	AddSymlinkToPackage data deskbar menu Applications
+		: ../../../../apps/Quill : Quill ;
+}
+# SPDX-SnippetEnd
 
 # "Desktop applets" links
 AddDirectoryToPackage data deskbar menu Desktop\ applets

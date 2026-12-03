@@ -104,6 +104,19 @@ The Document Kit is the one new shared library. If a second program needs the ru
 - **Hunspell itself is not used.** It is under MPL-1.1, GPL-2.0-or-later or LGPL-2.1-or-later. The shared spelling kit is R5's own MIT code that reads the documented Hunspell dictionary format instead, so no Hunspell code is linked. The dictionaries are data with licences of their own (English from SCOWL, Dutch from OpenTaal; to be confirmed per language). Report the dictionaries before round 4.
 - **The zip library** is not chosen yet. Candidates are zlib's own minizip (Zlib) or kuba--/zip (to be checked). Report before step 3.
 
+## Round 1 decisions (owner, 2 Dec 2026)
+
+Made in the question dialog before any code of round 1.
+
+- **Shared classes in `libr5ui`.** The Theme page's segmented control moves to `libr5ui` as `BAppearanceKit::BSegmentedControl`; the Theme page and Quill use it. The settings window frame becomes `BAppearanceKit::BSettingsWindow`, and Aomi moves onto it. About Quill uses a new `BAppearanceKit::BAboutPanel` (Device Manager already had this look privately and moves onto it). Haiku's `BAboutWindow` keeps its name and is not changed.
+- **Drawing shaped text.** Runs that HarfBuzz maps one character to one glyph are drawn with `DrawString()` and escapements, so they stay sharp and stay text in a PDF. Runs that HarfBuzz shapes (Arabic joining, ligatures, marks) are drawn as `BShape` outlines from HarfBuzz.
+- **The Document Kit** holds the model and the edits: `BDocument`, `BSection`, `BBlock`, `BParagraph`, `BTextRun`, `BDocumentEdit` and `BEditHistory` (unlimited undo).
+- **The base format** is a flattened `BMessage` tree behind a 16-byte header: type code `'R5DC'`, MIME type `application/x-vnd.R5-document`, extension `.r5doc`. The attributes are `Document:Title`, `Document:Author`, `Document:Pages`, `Document:Words`, `Document:Language` and `Document:Status`.
+- **ODT moves into round 1** and is the default format for saving. No MIT library in C++ reads and writes ODT, so the translator is written from OpenDocument 1.3 on pugixml (MIT) and miniz (MIT), which DOCX reuses in round 3.
+- **Autosave** saves the file itself 3 seconds after the last change (no setting; the Files page has only the check box). An untitled document gets a recovery copy in `~/config/settings/Quill`, offered after a crash. There is no other safety net: as in Word, the undo history ends when the window closes.
+- **Settings page icons** are Haiku icons: General is `File_Text`, Files is `Document_Save`.
+- **Toolbar glyphs.** Undo, redo, the four alignments, bulleted list, numbered list, table, image, highlight and panel are new line glyphs at the end of `r5_glyph`. Find uses `R5_GLYPH_SEARCH`.
+
 ## Public specifications
 
 Most of Quill is built from free, public specifications, written into R5's own MIT code. Quill reads specifications, not other programs' code: no code from LibreOffice, AbiWord, Hunspell or another GPL, LGPL or MPL project is read or copied (clean room, as for the CS35L41 driver).
@@ -129,9 +142,9 @@ What no specification gives:
 
 Four rounds, in this order. Each round is one branch and one pull request, and ends in a Quill that can be used. Each round starts only after the owner's explicit go.
 
-1. **Base.** PDF Writer draws underline and strikeout. The Quill window as in the mockup: menu bar, toolbar, ruler, side panel (Text and Page), the document model with unlimited undo, the page view with margins, and the layout on HarfBuzz and ICU. Fonts, bold, italic, underline, colour, alignment, zoom, print and Save as PDF. The Quill settings window and About Quill. The Document Kit with the base format, and the plain-text and RTF translators. The document attributes, Recent documents, node monitoring and the settings file.
+1. **Base.** PDF Writer draws underline and strikeout. The Quill window as in the mockup: menu bar, toolbar, ruler, side panel (Text and Page), the document model with unlimited undo, the page view with margins, and the layout on HarfBuzz and ICU. Fonts, bold, italic, underline, colour, alignment, zoom, print and Save as PDF. The Quill settings window and About Quill. The Document Kit with the base format, and the plain-text, RTF and ODT translators (ODT is the default format for saving). The document attributes, Recent documents, node monitoring and the settings file.
 2. **Structure, tables and images.** Paragraph and character styles (the Styles tab), bulleted and numbered lists, headers and footers, page numbers, find and replace. Tables and images, with the Table and Image tabs of the side panel.
 3. **Word.** The DOCX translator, read and write (with the zip report), covering everything from rounds 1 and 2, with the attributes and the page 1 preview for Tracker. Tested with files saved by Word and LibreOffice.
-4. **Language and finish.** Spell check as the shared spelling kit (English and Dutch first, with the dictionary report), hyphenation, the ODT translator. A pass in light and dark, with and without the GPU, at font size 12; an R5Book page; What's new; Quill in the regular image only (owner, 2 Dec 2026); the minimum image stays without it, and its users can install Quill as a package from Appsolutely.
+4. **Language and finish.** Spell check as the shared spelling kit (English and Dutch first, with the dictionary report), hyphenation. A pass in light and dark, with and without the GPU, at font size 12; an R5Book page; What's new; Quill in the regular image only (owner, 2 Dec 2026); the minimum image stays without it, and its users can install Quill as a package from Appsolutely.
 
 Each round is built with `scripts/build-locked.sh` and checked once at the end in VirtualBox. Tests: a set of `.docx` files from Word and LibreOffice opened, saved and opened again, compared by text and structure; layout tests per script (Latin, Arabic, Hebrew, CJK) at fixed sizes.
