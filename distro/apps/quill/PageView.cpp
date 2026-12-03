@@ -9,6 +9,7 @@
 #include <Clipboard.h>
 #include <DataIO.h>
 #include <MessageRunner.h>
+#include <R5Spelling.h>
 #include <ScrollBar.h>
 #include <TextView.h>
 #include <Url.h>
@@ -211,6 +212,14 @@ PageView::Draw(BRect updateRect)
 				FillRect(fSelectionRects[r] & page.frame);
 		}
 		fLayout.DrawText(this, i);
+		// Spelling: a wavy line under the bottom of each misspelt word.
+		for (size_t r = 0; r < fMisspellingRects.size(); r++) {
+			const BRect& word = fMisspellingRects[r];
+			if (word.Intersects(page.frame)) {
+				r5_spell_draw_underline(this,
+					BPoint(word.left, word.bottom - 3.5f), word.Width());
+			}
+		}
 	}
 	if (fImageSelected) {
 		// The chosen image: a frame in the accent and its corners.
@@ -700,6 +709,7 @@ void
 PageView::_Relayout()
 {
 	fLayout.Layout(*fDocument);
+	_MisspellingRects();
 	_UpdateScrollBars();
 	Invalidate();
 }
@@ -708,6 +718,9 @@ PageView::_Relayout()
 void
 PageView::_DocumentChanged()
 {
+	// The window checks the changed text again (MSG_DOCUMENT_CHANGED); the
+	// old places no longer fit it.
+	fMisspellings.clear();
 	_Relayout();
 	if (fImageSelected && !fLayout.BlockFrame(fImage).IsValid())
 		fImageSelected = false;
@@ -728,6 +741,7 @@ PageView::DocumentReplaced()
 	fImageSelected = false;
 	fTypingValid = false;
 	fGoalValid = false;
+	fMisspellings.clear();
 	_Relayout();
 	fLayout.GetSelection(Selection(), fSelectionRects);
 	ScrollTo(B_ORIGIN);
@@ -1241,6 +1255,23 @@ PageView::MouseDown(BPoint where)
 		Window()->CurrentMessage()->FindInt32("clicks", &clicks);
 		Window()->CurrentMessage()->FindInt32("modifiers", &modifiers);
 	}
+	int32 buttons = 0;
+	if (Window()->CurrentMessage() != NULL)
+		Window()->CurrentMessage()->FindInt32("buttons", &buttons);
+	if ((buttons & B_SECONDARY_MOUSE_BUTTON) != 0) {
+		// The context menu: at the click, unless it is in the selection.
+		document_location position = fLayout.PositionAt(_ToCanvas(where));
+		document_extent selection = Selection();
+		if (!HasSelection() || compare_positions(position, selection.start) < 0
+			|| compare_positions(position, selection.end) > 0) {
+			_SetCaret(position, false);
+		}
+		fClickMode = 0;
+		BMessage menu(MSG_CONTEXT_MENU);
+		menu.AddPoint("where", ConvertToScreen(where));
+		Window()->PostMessage(&menu);
+		return;
+	}
 	if ((modifiers & B_COMMAND_KEY) != 0 && _FollowLink(_ToCanvas(where))) {
 		fClickMode = 0;
 		return;
@@ -1361,6 +1392,28 @@ PageView::SetHits(const std::vector<document_extent>& hits, int32 current)
 		into.insert(into.end(), rects.begin(), rects.end());
 	}
 	Invalidate();
+}
+
+
+void
+PageView::SetMisspellings(const std::vector<document_extent>& words)
+{
+	fMisspellings = words;
+	_MisspellingRects();
+	Invalidate();
+}
+
+
+void
+PageView::_MisspellingRects()
+{
+	fMisspellingRects.clear();
+	for (size_t i = 0; i < fMisspellings.size(); i++) {
+		std::vector<BRect> rects;
+		fLayout.GetSelection(fMisspellings[i], rects);
+		fMisspellingRects.insert(fMisspellingRects.end(), rects.begin(),
+			rects.end());
+	}
 }
 
 

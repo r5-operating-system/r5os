@@ -121,6 +121,8 @@ struct BDocument::Data {
 	int32					nextBookmark;
 	std::vector<NoteEntry>	notes;
 	int32					nextNote;
+	// Round 5: words may be broken at the end of a line.
+	bool					hyphenation;
 	// Fields of a newer writer that this library does not know.
 	BMessage				extra;
 
@@ -130,7 +132,8 @@ struct BDocument::Data {
 		nextList(1),
 		nextLink(1),
 		nextBookmark(1),
-		nextNote(1)
+		nextNote(1),
+		hyphenation(false)
 	{
 	}
 };
@@ -139,7 +142,7 @@ struct BDocument::Data {
 static const char* kKnownFields[] = { "r5:version", "title", "author",
 	"language", "status", "text", "section", "style", "next style", "list",
 	"next list", "link", "next link", "bookmark", "next bookmark", "note",
-	"next note", NULL };
+	"next note", "hyphenation", NULL };
 
 
 static void
@@ -222,6 +225,7 @@ BDocument::operator=(const BDocument& other)
 	fData->author = other.fData->author;
 	fData->language = other.fData->language;
 	fData->status = other.fData->status;
+	fData->hyphenation = other.fData->hyphenation;
 	fData->text = other.fData->text;
 	fData->extra = other.fData->extra;
 	clear_sections(fData->sections);
@@ -274,6 +278,9 @@ void BDocument::SetLanguage(const char* language)
 	{ fData->language = language; }
 const char* BDocument::Status() const { return fData->status.String(); }
 void BDocument::SetStatus(const char* status) { fData->status = status; }
+bool BDocument::Hyphenation() const { return fData->hyphenation; }
+void BDocument::SetHyphenation(bool hyphenate)
+	{ fData->hyphenation = hyphenate; }
 
 
 const character_attributes&
@@ -708,8 +715,7 @@ BDocument::Archive(BMessage* archive) const
 		status = archive->AddString("title", fData->title);
 	if (status == B_OK)
 		status = archive->AddString("author", fData->author);
-	if (status == B_OK)
-		status = archive->AddString("language", fData->language);
+	// "language" is written by _ArchiveShared(), at this same level.
 	if (status == B_OK)
 		status = archive->AddString("status", fData->status);
 	BMessage text;
@@ -1649,6 +1655,14 @@ status_t
 BDocument::_ArchiveShared(BMessage* archive) const
 {
 	status_t status = B_OK;
+	// With the styles, so that BDocumentEdit::SetHyphenation() is undone
+	// like a style change.
+	if (fData->hyphenation)
+		status = archive->AddBool("hyphenation", true);
+	// The language too, so that BDocumentEdit::SetDocumentLanguage() is
+	// undone. The base format keeps it where it always was.
+	if (status == B_OK)
+		status = archive->AddString("language", fData->language);
 	for (size_t i = 0; status == B_OK && i < fData->styles.size(); i++) {
 		BMessage style;
 		status = fData->styles[i]->Archive(&style);
@@ -1715,6 +1729,8 @@ BDocument::_ArchiveShared(BMessage* archive) const
 status_t
 BDocument::_SetShared(const BMessage* archive)
 {
+	fData->hyphenation = archive->GetBool("hyphenation", false);
+	fData->language = archive->GetString("language", "");
 	clear_styles(fData->styles);
 	fData->nextStyle = 1;
 	BMessage item;

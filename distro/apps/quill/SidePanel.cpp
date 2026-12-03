@@ -119,6 +119,7 @@ enum {
 	kMsgParagraphStyle = 'sppy',
 	kMsgCharacterStyle = 'spcy',
 	kMsgHeaderFooter = 'sphf',
+	kMsgHyphenate	= 'sphy',
 	kMsgStartAt		= 'spst',
 	kMsgColumns		= 'spcn',
 	kMsgTableSize	= 'spts',
@@ -477,6 +478,8 @@ SidePanel::_TextCard()
 	fSpaceAfter->SetToolTip(B_TRANSLATE("Space after"));
 	fLeftIndent->SetToolTip(B_TRANSLATE("Left indent"));
 	fRightIndent->SetToolTip(B_TRANSLATE("Right indent"));
+	fHyphenate = new BCheckBox("hyphenate",
+		B_TRANSLATE("Hyphenate this paragraph"), new BMessage(kMsgHyphenate));
 
 	// The fields fill their column, as in the mockup; a menu field is
 	// otherwise only as wide as its longest item.
@@ -507,7 +510,8 @@ SidePanel::_TextCard()
 		.Add(fLeftIndent, 1, 3)
 		.Add(fRightIndent, 2, 3)
 		.Add(label("list label", B_TRANSLATE("List")), 0, 4)
-		.Add(list, 1, 4, 2);
+		.Add(list, 1, 4, 2)
+		.Add(fHyphenate, 1, 5, 2);
 	character->SetColumnWeight(1, 1);
 	character->SetColumnWeight(2, 1);
 	paragraph->SetColumnWeight(1, 1);
@@ -661,6 +665,7 @@ SidePanel::AttachedToWindow()
 	fColor->SetTarget(this);
 	fAlignment->SetTarget(this);
 	fSpacing->Menu()->SetTargetForItems(this);
+	fHyphenate->SetTarget(this);
 	BTextControl* lengths[] = {
 		fSpaceBefore, fSpaceAfter, fLeftIndent, fRightIndent,
 		fTopMargin, fBottomMargin, fLeftMargin, fRightMargin
@@ -1477,6 +1482,8 @@ SidePanel::Update(const BDocumentKit::character_attributes& character,
 	fColor->SelectColor(character.color);
 
 	fAlignment->SetValue(paragraph.alignment);
+	fHyphenate->SetValue((paragraph.flags & BDocumentKit::B_DONT_HYPHENATE) == 0
+		? B_CONTROL_ON : B_CONTROL_OFF);
 	BMenuItem* spacing = NULL;
 	for (int32 i = 0; i < kSpacingCount; i++) {
 		if (fabsf(kSpacings[i] - paragraph.line_spacing) < 0.01f)
@@ -1843,6 +1850,16 @@ SidePanel::MessageReceived(BMessage* message)
 		case kMsgHeaderFooter:
 			_SendPage();
 			break;
+		case kMsgHyphenate:
+		{
+			// Only words of this paragraph; the document's choice is
+			// Tools > Hyphenation.
+			BMessage paragraph(MSG_PARAGRAPH);
+			paragraph.AddBool("hyphenate",
+				fHyphenate->Value() == B_CONTROL_ON);
+			Window()->PostMessage(&paragraph);
+			break;
+		}
 		case kMsgColumns:
 			fPage.columns = message->GetInt32("columns", 1);
 			_SendPage();

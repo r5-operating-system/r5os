@@ -15,7 +15,9 @@
 #include <Path.h>
 #include <Shape.h>
 #include <String.h>
+#include <R5Spelling.h>
 #include <TranslationUtils.h>
+#include <UnicodeChar.h>
 #include <View.h>
 
 #include <document/Block.h>
@@ -526,6 +528,12 @@ DocumentLayout::_Input(const BDocument& document,
 		documentOffset += textRun->Length();
 	}
 
+	// Hyphenation points, when the document has hyphenation and this
+	// paragraph does not turn it off.
+	if (document.Hyphenation()
+		&& (attributes.flags & B_DONT_HYPHENATE) == 0)
+		_Hyphenate(input);
+
 	uint64_t hash = 14695981039346656037ULL;
 	hash = hash_string(hash, input.text.c_str());
 	hash = hash_string(hash, label.c_str());
@@ -535,6 +543,8 @@ DocumentLayout::_Input(const BDocument& document,
 	hash = hash_value(hash, input.firstIndent);
 	hash = hash_value(hash, input.alignment);
 	hash = hash_value(hash, input.lineSpacing);
+	for (size_t i = 0; i < input.hyphens.size(); i++)
+		hash = hash_value(hash, input.hyphens[i]);
 	for (size_t i = 0; i < input.tabs.size(); i++)
 		hash = hash_value(hash, input.tabs[i]);
 	for (size_t i = 0; i < input.runs.size(); i++) {
@@ -546,6 +556,67 @@ DocumentLayout::_Input(const BDocument& document,
 		hash = hash_string(hash, run.language.c_str());
 	}
 	return hash;
+}
+
+
+// The places where the words of `input` may be broken, each word in the
+// language of its run (BSpellingKit::BHyphenator; none for a language
+// without patterns).
+/*static*/ void
+DocumentLayout::_Hyphenate(ParagraphInput& input)
+{
+	typedef std::map<std::string, BSpellingKit::BHyphenator*> HyphenatorMap;
+	static HyphenatorMap sHyphenators;
+
+	const char* text = input.text.c_str();
+	int32 length = (int32)input.text.size();
+	size_t runIndex = 0;
+	int32 offset = 0;
+	while (offset < length) {
+		const char* scan = text + offset;
+		uint32 c = BUnicodeChar::FromUTF8(&scan);
+		if (!BUnicodeChar::IsAlpha(c)) {
+			offset = scan - text;
+			continue;
+		}
+		int32 start = offset;
+		int32 end = scan - text;
+		while (end < length) {
+			const char* next = text + end;
+			uint32 d = BUnicodeChar::FromUTF8(&next);
+			if (!BUnicodeChar::IsAlpha(d) && d != 0x27 && d != 0x2019)
+				break;
+			end = next - text;
+		}
+		offset = end;
+		// Short words are never broken.
+		if (end - start < 5)
+			continue;
+		while (runIndex + 1 < input.runs.size()
+			&& input.runs[runIndex].end <= start) {
+			runIndex++;
+		}
+		const std::string& language = input.runs[runIndex].language;
+		HyphenatorMap::iterator found = sHyphenators.find(language);
+		if (found == sHyphenators.end()) {
+			BSpellingKit::BHyphenator* hyphenator
+				= new BSpellingKit::BHyphenator(
+					language.empty() ? NULL : language.c_str());
+			if (hyphenator->InitCheck() != B_OK) {
+				delete hyphenator;
+				hyphenator = NULL;
+			}
+			found = sHyphenators.insert(
+				std::make_pair(language, hyphenator)).first;
+		}
+		if (found->second == NULL)
+			continue;
+		int32 points[64];
+		int32 count = found->second->GetBreaks(text + start, end - start,
+			points, 64);
+		for (int32 i = 0; i < count; i++)
+			input.hyphens.push_back(start + points[i]);
+	}
 }
 
 
@@ -2956,6 +3027,32 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 				float y = baseline - position / 64.0f;
 				view->FillRect(BRect(x + run.left, y, x + run.right,
 					y + thickness));
+			}
+		}
+
+		// A word broken at the end of the line: the hyphen, in the look of
+		// the last character.
+		if (line.hyphen && !line.runs.empty()) {
+			const GlyphRun& last = line.runs.back();
+			const character_attributes& look
+				= box.runAttributes[last.runIndex];
+			rgb_color color = look.color;
+			color.alpha = 255;
+			view->SetHighColor(look.link != 0 ? kLinkColor : color);
+			BFont font;
+			if (last.simple && _TextFont(last, &font)) {
+				view->SetFont(&font, B_FONT_ALL);
+				view->SetDrawingMode(B_OP_OVER);
+				view->DrawString("-", BPoint(x + line.hyphenX, lineBaseline));
+				view->SetDrawingMode(B_OP_COPY);
+			} else {
+				GlyphRun hyphen = last;
+				hyphen.glyphs.assign(1, line.hyphenGlyph);
+				hyphen.clusters.assign(1, last.end);
+				hyphen.x.assign(1, line.hyphenX);
+				hyphen.y.assign(1, 0.0f);
+				hyphen.advances.assign(1, 0.0f);
+				_DrawShaped(view, hyphen, x, lineBaseline);
 			}
 		}
 	}

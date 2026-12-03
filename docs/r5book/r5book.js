@@ -227,6 +227,17 @@
 					],
 				},
 				{
+					file: "spelling-kit.html",
+					label: "Spelling Kit",
+					items: [
+						["spelling-kit.html#BSpellChecker", "BSpellChecker"],
+						["spelling-kit.html#BHyphenator", "BHyphenator"],
+						["spelling-kit.html#functions", "Functions"],
+						["spelling-kit.html#data", "Dictionaries"],
+						["spelling-kit.html#example", "Example"],
+					],
+				},
+				{
 					file: "wifi-kit.html",
 					label: "Wi-Fi Kit",
 					items: [
@@ -485,6 +496,8 @@
 		{ name: "BRandom", kind: "class", where: "Security Kit", header: "<R5Security.h>", lib: "libr5security.so", href: "security-kit.html#BRandom", desc: "Cryptographically strong random bytes from /dev/urandom." },
 		{ name: "BPasswordHash", kind: "class", where: "Security Kit", header: "<R5Security.h>", lib: "libr5security.so", href: "security-kit.html#BPasswordHash", desc: "Argon2id key derivation and PHC password hashing/verification." },
 		{ name: "BSealedData", kind: "class", where: "Security Kit", header: "<R5Security.h>", lib: "libr5security.so", href: "security-kit.html#BSealedData", desc: "Authenticated encryption (XChaCha20-Poly1305) for buffers and files." },
+		{ name: "BSpellChecker", kind: "class", where: "Spelling Kit", header: "<R5Spelling.h>", lib: "libr5spell.so", href: "spelling-kit.html#BSpellChecker", desc: "Checks words against a dictionary and suggests corrections." },
+		{ name: "BHyphenator", kind: "class", where: "Spelling Kit", header: "<R5Spelling.h>", lib: "libr5spell.so", href: "spelling-kit.html#BHyphenator", desc: "Finds where a word may be hyphenated." },
 		// Guides & concepts
 		{ name: "Accounts & sessions", kind: "guide", where: "Guides", header: "", lib: "", href: "accounts.html", desc: "User uid, home folders, admin changes, lock and log out, Try R5, the guest and Shared." },
 		{ name: "Security architecture", kind: "guide", where: "Guides", header: "", lib: "", href: "security.html", desc: "The layers: kernel, accounts, uid 0 services, Admin Kit, asking, desktops, limits." },
