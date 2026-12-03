@@ -37,6 +37,7 @@ fetch_haikuports_pkg openssl3_devel-3.5.9-1-x86_64.hpkg db0eb15d0d8a5aa5eef32a4f
 fetch_haikuports_pkg zstd-1.5.7-1-x86_64.hpkg f20c71bce2961502d021e2ae5b95c994d343346b5b89bdc6eb6da0ed1df032ea
 fetch_haikuports_pkg zstd_bin-1.5.7-1-x86_64.hpkg ffb0c6a40f0dafdfb1505062db6c5d77abcfc2e87917003f8f12a469d3b7a70d
 fetch_haikuports_pkg zstd_devel-1.5.7-1-x86_64.hpkg e3c76f26b7e97333c50af470deb61b2e14eaf6032dd63b547c4f3c672fc86782
+fetch_haikuports_pkg openssh-10.6p2-2-x86_64.hpkg c79b4ae84038e7ccdae811a5125a97c8c64602110fb9d539825fe6fa1e3e18a1
 
 mapfile -t needed < <(r5_pkg_list image)
 if [[ "${#needed[@]}" -eq 0 ]]; then
@@ -273,6 +274,9 @@ if count != 1:
 text, count = re.subn(r"\tzstd_devel-[^\n]+\n", "\tzstd_devel-1.5.7-1\n", text, count=1)
 if count != 1:
     sys.exit("zstd_devel pin not found")
+text, count = re.subn(r"\topenssh-[^\n]+\n", "\topenssh-10.6p2-2\n", text, count=1)
+if count != 1:
+    sys.exit("openssh pin not found")
 path.write_text(text, encoding="utf-8")
 print("network security package pins")
 PY
@@ -285,7 +289,7 @@ if [[ -f "$CACHE" ]]; then
 		| grep -v -E '^vulkan_loader-1\.4\.367-1-' \
 		| grep -v -E '^mesa_radv-25\.3\.6-4-' \
 		| grep -v -E '^(libsdl2|libsdl2_devel|libsdl3|libsdl3_devel)-' \
-		| grep -v -E '^(openssl3|openssl3_devel|zstd|zstd_bin|zstd_devel)-' \
+		| grep -v -E '^(openssl3|openssl3_devel|zstd|zstd_bin|zstd_devel|openssh)-' \
 		> "$list"
 	cat > "$DL/r5-haikuports.repo.info" <<'EOF'
 name HaikuPorts-BuildPackages
