@@ -14,6 +14,7 @@
  */
 
 
+#include <new>
 #include <stdlib.h>
 #include <string.h>
 
@@ -65,7 +66,34 @@ struct r5_direct_job {
 	vm_page_reservation	reservation;
 	bool				reserved;
 	bool				filled;
+
+	r5_direct_job()
+		:
+		pages(NULL),
+		created(NULL),
+		capacity(0),
+		count(0),
+		tables(0),
+		reserved(false),
+		filled(false)
+	{
+		// KDEBUG gives vm_page_reservation a constructor, so memset of this
+		// job is a hard error (-Wclass-memaccess). The constructor zeroes
+		// count only in that build; set it here for both.
+		reservation.count = 0;
+	}
 };
+
+
+static void
+r5_direct_job_free(r5_direct_job* job)
+{
+	if (job == NULL)
+		return;
+	// The debug destructor of vm_page_reservation asserts count == 0.
+	job->~r5_direct_job();
+	free(job);
+}
 
 struct r5_owned_table {
 	phys_addr_t	phys;
@@ -637,16 +665,16 @@ arch_vm_direct_map_prepare(size_t bytes, uint32 tables, void** cookie)
 	// `tables` is the number of 2 MiB direct-map regions the pages fall in.
 	// One split consumes one page-table page. Reserving one page per buffer
 	// page holds back as much RAM as the buffer.
-	r5_direct_job* job = (r5_direct_job*)malloc(sizeof(r5_direct_job));
-	if (job == NULL)
+	void* memory = malloc(sizeof(r5_direct_job));
+	if (memory == NULL)
 		return B_NO_MEMORY;
-	memset(job, 0, sizeof(r5_direct_job));
+	r5_direct_job* job = new(memory) r5_direct_job();
 	job->pages = (phys_addr_t*)malloc(sizeof(phys_addr_t) * pages);
 	job->created = (uint8*)malloc(pages);
 	if (job->pages == NULL || job->created == NULL) {
 		free(job->pages);
 		free(job->created);
-		free(job);
+		r5_direct_job_free(job);
 		return B_NO_MEMORY;
 	}
 	memset(job->created, 0, pages);
@@ -675,9 +703,10 @@ arch_vm_direct_map_prepare(size_t bytes, uint32 tables, void** cookie)
 			r5_ref_unaccount(pages, tables);
 		}
 		vm_page_unreserve_pages(&job->reservation);
+		job->reserved = false;
 		free(job->pages);
 		free(job->created);
-		free(job);
+		r5_direct_job_free(job);
 		return status;
 	}
 
@@ -700,7 +729,7 @@ arch_vm_direct_map_finish(void* cookie)
 		vm_page_unreserve_pages(&job->reservation);
 	free(job->pages);
 	free(job->created);
-	free(job);
+	r5_direct_job_free(job);
 }
 
 
