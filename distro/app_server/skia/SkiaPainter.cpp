@@ -1935,15 +1935,20 @@ SkiaPainter::DrawShape(int32 opCount, const uint32* opList, int32 ptCount,
 	CHECK_CLIPPING
 
 	SkPathBuilder builder;
+	const BPoint* pointsEnd = points + max_c(ptCount, 0);
 	for (int32 i = 0; i < opCount; i++) {
 		uint32 op = opList[i] & 0xFF000000;
 		if ((op & OP_MOVETO) != 0) {
+			if (pointsEnd - points < 1)
+				return BRect();
 			builder.moveTo(points->x * scale + offset.x,
 				points->y * scale + offset.y);
 			points++;
 		}
 		if ((op & OP_LINETO) != 0) {
 			int32 count = opList[i] & 0x00FFFFFF;
+			if (pointsEnd - points < count)
+				return BRect();
 			while (count--) {
 				builder.lineTo(points->x * scale + offset.x,
 					points->y * scale + offset.y);
@@ -1952,7 +1957,9 @@ SkiaPainter::DrawShape(int32 opCount, const uint32* opList, int32 ptCount,
 		}
 		if ((op & OP_BEZIERTO) != 0) {
 			int32 count = opList[i] & 0x00FFFFFF;
-			while (count) {
+			if (pointsEnd - points < count)
+				return BRect();
+			for (int32 curves = count / 3; curves > 0; curves--) {
 				builder.cubicTo(points[0].x * scale + offset.x,
 					points[0].y * scale + offset.y,
 					points[1].x * scale + offset.x,
@@ -1960,18 +1967,20 @@ SkiaPainter::DrawShape(int32 opCount, const uint32* opList, int32 ptCount,
 					points[2].x * scale + offset.x,
 					points[2].y * scale + offset.y);
 				points += 3;
-				count -= 3;
 			}
+			points += count % 3;
 		}
 		if ((op & OP_LARGE_ARC_TO_CW) != 0 || (op & OP_LARGE_ARC_TO_CCW) != 0
 			|| (op & OP_SMALL_ARC_TO_CW) != 0
 			|| (op & OP_SMALL_ARC_TO_CCW) != 0) {
 			int32 count = opList[i] & 0x00FFFFFF;
+			if (pointsEnd - points < count)
+				return BRect();
 			bool large = (op & (OP_LARGE_ARC_TO_CW | OP_LARGE_ARC_TO_CCW))
 				!= 0;
 			bool sweep = (op & (OP_SMALL_ARC_TO_CW | OP_LARGE_ARC_TO_CW))
 				!= 0;
-			while (count > 0) {
+			while (count >= 3) {
 				// AGG's arc_to() takes the angle in radians, Skia in degrees;
 				// the SVG sweep flag 1 is Skia's clockwise
 				builder.arcTo(SkPoint::Make(points[0].x * scale,
@@ -1985,6 +1994,7 @@ SkiaPainter::DrawShape(int32 opCount, const uint32* opList, int32 ptCount,
 				points += 3;
 				count -= 3;
 			}
+			points += count;
 		}
 		if ((op & OP_CLOSE) != 0)
 			builder.close();

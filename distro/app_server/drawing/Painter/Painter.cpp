@@ -1799,9 +1799,21 @@ Painter::_IterateShapeData(const int32& opCount, const uint32* opList,
 	// it would be nice to use BShape data directly (write
 	// an AGG "VertexSource" adaptor)
 	fPath.remove_all();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+	// the counts come from the client: do not read past the points
+	const BPoint* pointsEnd = points + max_c(ptCount, 0);
+// SPDX-SnippetEnd
 	for (int32 i = 0; i < opCount; i++) {
 		uint32 op = opList[i] & 0xFF000000;
 		if ((op & OP_MOVETO) != 0) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			if (pointsEnd - points < 1)
+				return;
+// SPDX-SnippetEnd
 			fPath.move_to(
 				points->x * viewScale + viewToScreenOffset.x,
 				points->y * viewScale + viewToScreenOffset.y);
@@ -1810,6 +1822,12 @@ Painter::_IterateShapeData(const int32& opCount, const uint32* opList,
 
 		if ((op & OP_LINETO) != 0) {
 			int32 count = opList[i] & 0x00FFFFFF;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			if (pointsEnd - points < count)
+				return;
+// SPDX-SnippetEnd
 			while (count--) {
 				fPath.line_to(
 					points->x * viewScale + viewToScreenOffset.x,
@@ -1820,7 +1838,13 @@ Painter::_IterateShapeData(const int32& opCount, const uint32* opList,
 
 		if ((op & OP_BEZIERTO) != 0) {
 			int32 count = opList[i] & 0x00FFFFFF;
-			while (count) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			if (pointsEnd - points < count)
+				return;
+			for (int32 curves = count / 3; curves > 0; curves--) {
+// SPDX-SnippetEnd
 				fPath.curve4(
 					points[0].x * viewScale + viewToScreenOffset.x,
 					points[0].y * viewScale + viewToScreenOffset.y,
@@ -1829,15 +1853,25 @@ Painter::_IterateShapeData(const int32& opCount, const uint32* opList,
 					points[2].x * viewScale + viewToScreenOffset.x,
 					points[2].y * viewScale + viewToScreenOffset.y);
 				points += 3;
-				count -= 3;
 			}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			points += count % 3;
+// SPDX-SnippetEnd
 		}
 
 		if ((op & OP_LARGE_ARC_TO_CW) != 0 || (op & OP_LARGE_ARC_TO_CCW) != 0
 			|| (op & OP_SMALL_ARC_TO_CW) != 0
 			|| (op & OP_SMALL_ARC_TO_CCW) != 0) {
 			int32 count = opList[i] & 0x00FFFFFF;
-			while (count > 0) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			if (pointsEnd - points < count)
+				return;
+			while (count >= 3) {
+// SPDX-SnippetEnd
 				fPath.arc_to(
 					points[0].x * viewScale,
 					points[0].y * viewScale,
@@ -1849,6 +1883,11 @@ Painter::_IterateShapeData(const int32& opCount, const uint32* opList,
 				points += 3;
 				count -= 3;
 			}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			points += count;
+// SPDX-SnippetEnd
 		}
 
 		if ((op & OP_CLOSE) != 0)

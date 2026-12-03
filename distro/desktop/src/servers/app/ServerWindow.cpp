@@ -4271,7 +4271,11 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<int32>(&token);
 
 			BReference<ServerPicture> appendPicture(App()->GetPicture(token), true);
-			if (appendPicture != NULL) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			if (appendPicture != NULL && appendPicture.Get() != picture) {
+// SPDX-SnippetEnd
 				//picture->SyncState(fCurrentView);
 				appendPicture->AppendPicture(picture);
 			}
