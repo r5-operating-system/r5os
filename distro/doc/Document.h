@@ -193,6 +193,13 @@ public:
 			int32				CountNotes() const;
 			int32				NoteIDAt(int32 index) const;
 
+	// Spelling Kit (R5 round 5): the layout may break words at the end of a
+	// line with a hyphen (BSpellingKit::BHyphenator). Off by default, as in
+	// Word and LibreOffice; a paragraph with B_DONT_HYPHENATE is left out.
+
+			bool				Hyphenation() const;
+			void				SetHyphenation(bool hyphenate);
+
 private:
 	friend class BDocumentEdit;
 

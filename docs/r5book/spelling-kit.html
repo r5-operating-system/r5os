@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<!--
+  SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+  SPDX-License-Identifier: MIT
+-->
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Spelling Kit</title>
+	<link rel="preconnect" href="https://fonts.googleapis.com" />
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
+	<link rel="stylesheet" href="r5book.css" />
+</head>
+<body data-page="spelling">
+
+<div class="book">
+	<aside class="toc"></aside>
+
+	<main class="page">
+		<div class="breadcrumb"><a href="index.html">R5Book</a> &rsaquo; <a href="index.html#kits">Kits</a> &rsaquo; Spelling Kit</div>
+
+		<section class="page-hero">
+			<span class="kit-label">libr5spell.so</span>
+			<h1>The Spelling Kit</h1>
+			<p>The Spelling Kit checks spelling and finds the places where a word may be hyphenated. Any
+			program can use it: a text editor, a mail program, a chat window. One personal dictionary is
+			shared by every program. The classes live in <code class="inline">namespace BSpellingKit</code>.
+			The code is R5's own, written from the documented Hunspell dictionary format and Liang's TeX
+			hyphenation patterns.</p>
+		</section>
+
+		<nav class="on-this-page" aria-label="On this page">
+			<h3>What is in this page</h3>
+			<ul>
+				<li><a href="#BSpellChecker">BSpellChecker</a> &mdash; Checks words and suggests corrections.</li>
+				<li><a href="#BHyphenator">BHyphenator</a> &mdash; Where a word may be broken at the end of a line.</li>
+				<li><a href="#functions">Functions</a> &mdash; Installed languages, the personal dictionary, the wavy line.</li>
+				<li><a href="#data">Dictionaries</a> &mdash; What is installed and where a program can add one.</li>
+				<li><a href="#example">Example</a> &mdash; Underline misspelt words and offer corrections.</li>
+			</ul>
+		</nav>
+
+		<table class="facts">
+			<tr><th>Declared in</th><td>&lt;R5Spelling.h&gt; (namespace BSpellingKit)</td></tr>
+			<tr><th>Library</th><td>libr5spell.so (link be and libr5spell.so), in the regular and the minimum image</td></tr>
+			<tr><th>Source</th><td>distro/spelling (MIT)</td></tr>
+			<tr><th>Contract</th><td>docs/LIBR5.md, "Spelling Kit"</td></tr>
+		</table>
+
+		<section class="entry" id="BSpellChecker">
+			<div class="entry-header"><h2>BSpellChecker</h2><span class="kind">class</span></div>
+			<p>The dictionary of one language. A dictionary is read once per program and shared by every
+			checker of that language, so creating a checker is cheap after the first one.</p>
+			<div class="member"><div class="sig">BSpellChecker(const char* language = NULL);
+status_t InitCheck() const;
+const char* Language() const;</div>
+				<p><code class="inline">language</code> is a BCP 47 code such as <code class="inline">"nl-NL"</code>.
+				<code class="inline">"nl"</code> finds Dutch of the Netherlands and <code class="inline">"en"</code>
+				finds US English. <code class="inline">NULL</code> takes the first preferred language of the Locale
+				settings. <code class="inline">InitCheck()</code> returns <code class="inline">B_NAME_NOT_FOUND</code>
+				when no dictionary fits. <code class="inline">Language()</code> names the dictionary in use.</p></div>
+			<div class="member"><div class="sig">bool Check(const char* word, int32 length = -1) const;</div>
+				<p>True when the word is spelt right, including its case ("london" is wrong, "London" right), when
+				it is in the personal dictionary, or when it was ignored.</p></div>
+			<div class="member"><div class="sig">status_t GetSuggestions(const char* word, BStringList* suggestions,
+    int32 maxCount = 5) const;</div>
+				<p>Corrections, best first, written in the case of the word.</p></div>
+			<div class="member"><div class="sig">bool NextMisspelling(const char* text, int32 length, int32 from,
+    int32* start, int32* end) const;</div>
+				<p>Finds the next misspelt word from byte <code class="inline">from</code> and returns its bytes in
+				<code class="inline">*start</code> and <code class="inline">*end</code>. A word is letters and digits,
+				plus an apostrophe, a hyphen or a full stop inside it. One letter, words with digits, words in
+				capitals and web or mail addresses are not checked. "etc." is checked with its full stop.</p></div>
+			<div class="member"><div class="sig">void Ignore(const char* word);</div>
+				<p>Accepts the word until the checker is deleted.</p></div>
+			<div class="member"><div class="sig">status_t AddMenuItems(BMenu* menu, const char* word,
+    const BMessage&amp; replace, BHandler* target);</div>
+				<p>Adds the suggestions in bold, a separator, then "Add to dictionary" and "Ignore". Each suggestion
+				sends a copy of <code class="inline">replace</code> with the correction in
+				<code class="inline">"text"</code> and the word in <code class="inline">"word"</code>. Without
+				suggestions the menu says "No suggestions". The last two send
+				<code class="inline">B_SPELL_ADD_WORD</code> and <code class="inline">B_SPELL_IGNORE_WORD</code> with
+				<code class="inline">"word"</code>; your handler calls <code class="inline">r5_spell_add_word()</code>
+				or <code class="inline">Ignore()</code>.</p></div>
+		</section>
+
+		<section class="entry" id="BHyphenator">
+			<div class="entry-header"><h2>BHyphenator</h2><span class="kind">class</span></div>
+			<p>The hyphenation patterns of one language, read once per program like a dictionary.</p>
+			<div class="member"><div class="sig">BHyphenator(const char* language = NULL);
+status_t InitCheck() const;
+const char* Language() const;</div>
+				<p>The same language rules as <code class="inline">BSpellChecker</code>; <code class="inline">"en"</code>
+				finds US English.</p></div>
+			<div class="member"><div class="sig">int32 GetBreaks(const char* word, int32 length, int32* offsets,
+    int32 maxCount) const;</div>
+				<p>Fills <code class="inline">offsets</code> with the byte offsets before which a plain word may be
+				broken, and returns how many there are. The patterns say how many letters must stay before and
+				after a break: two and three in English.</p></div>
+		</section>
+
+		<section class="entry" id="functions">
+			<div class="entry-header"><h2 class="plain">Functions</h2></div>
+			<div class="member"><div class="sig">status_t r5_spell_get_languages(BMessage* languages);</div>
+				<p>Every installed dictionary as a BCP 47 code in <code class="inline">"language"</code>, sorted:
+				<code class="inline">"en-GB"</code>, <code class="inline">"en-US"</code>,
+				<code class="inline">"fr-FR"</code>, <code class="inline">"nl-NL"</code>.</p></div>
+			<div class="member"><div class="sig">status_t r5_spell_add_word(const char* word);
+status_t r5_spell_remove_word(const char* word);</div>
+				<p>The personal dictionary, <code class="inline">~/config/settings/spelling/personal</code>, one word
+				per line. Every checker in every program sees a change within a second.</p></div>
+			<div class="member"><div class="sig">void r5_spell_draw_underline(BView* view, BPoint start, float width);</div>
+				<p>Draws the wavy line under a misspelt word from <code class="inline">start</code> on the base line,
+				in <code class="inline">B_FAILURE_COLOR</code>, so it follows light and dark. The view's drawing
+				state is left as it was.</p></div>
+		</section>
+
+		<section class="entry" id="data">
+			<div class="entry-header"><h2 class="plain">Dictionaries</h2></div>
+			<p>R5 installs English (US and UK), Dutch and French dictionaries in
+			<code class="inline">/boot/system/data/spelling</code>, and hyphenation patterns for the same languages
+			in <code class="inline">/boot/system/data/hyphenation</code>. The kit looks in every data directory, so
+			a Hunspell dictionary (<code class="inline">&lt;lang&gt;_&lt;COUNTRY&gt;.aff</code> and
+			<code class="inline">.dic</code>) put in <code class="inline">~/config/non-packaged/data/spelling</code>
+			is found too, and wins over the system's. Each dictionary keeps its own licence; About R5 lists
+			them.</p>
+		</section>
+
+		<section class="entry" id="example">
+			<div class="entry-header"><h2 class="plain">Example</h2></div>
+<pre><code>#include &lt;R5Spelling.h&gt;
+
+using namespace BSpellingKit;
+
+// In Draw(): underline every misspelt word of one line of text.
+BSpellChecker checker("en-US");
+if (checker.InitCheck() == B_OK) {
+	int32 start, end, from = 0;
+	while (checker.NextMisspelling(text, length, from, &amp;start, &amp;end)) {
+		float x = left + StringWidth(text, start);
+		float width = StringWidth(text + start, end - start);
+		r5_spell_draw_underline(this, BPoint(x, baseline), width);
+		from = end;
+	}
+}
+
+// On a right click: offer corrections.
+BPopUpMenu* menu = new BPopUpMenu("spelling", false, false);
+checker.AddMenuItems(menu, word, BMessage(kMsgReplaceWord), this);
+menu-&gt;Go(ConvertToScreen(where), true, false, true);</code></pre>
+<pre><code>Application Example :
+	Example.cpp
+	: be libr5spell.so [ TargetLibstdc++ ]
+	;</code></pre>
+		</section>
+	</main>
+</div>
+
+<script src="r5book.js"></script>
+</body>
+</html>

@@ -119,11 +119,16 @@ public:
 			void				SetHits(
 									const std::vector<document_extent>& hits,
 									int32 current);
+			// The misspelt words, underlined in red on screen only.
+			void				SetMisspellings(
+									const std::vector<document_extent>&
+										words);
 
 private:
 			BPoint				_ToCanvas(BPoint where) const;
 			BRect				_ToView(BRect canvas) const;
 			void				_Relayout();
+			void				_MisspellingRects();
 			void				_UpdateScrollBars();
 			void				_SetCaret(const document_location& caret,
 									bool extend, bool keepGoal = false);
@@ -147,6 +152,8 @@ private:
 			std::vector<BRect>	fSelectionRects;
 			std::vector<BRect>	fHitRects;
 			std::vector<BRect>	fCurrentHitRects;
+			std::vector<document_extent> fMisspellings;
+			std::vector<BRect>	fMisspellingRects;
 			character_attributes fTypingAttributes;
 			bool				fTypingValid;
 			float				fGoalX;			// for up and down

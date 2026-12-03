@@ -370,6 +370,20 @@ Quill, the R5 word processor, and its translators (`docs/QUILL.md`). Quill, `lib
 
 Each project's license text ships next to its files (`COPYING`, `LICENSE.md`, `LICENSE`, `OFL-NotoSansArabic.txt`, `OFL-NotoSansHebrew.txt`), and each folder has a `README.R5.md` with version, archive and SHA-256. The fonts are installed in `/system/data/fonts/ttfonts` with their OFL texts. Quill's own program icon (`distro/artwork/quill-icon.svg`) is R5 artwork, GPL-3.0-or-later. Quill's About window names HarfBuzz, ICU, pugixml and miniz. No source offer is required.
 
+### Spelling Kit dictionaries and hyphenation patterns
+
+The Spelling Kit (`libr5spell.so`, `distro/spelling`) is R5's own code, MIT, copyright 2026 R5 Operating System Contributors. It reads the documented Hunspell and TeX pattern formats; no Hunspell or Hyphen code is compiled in or was used. The data files below are shipped unmodified in `/boot/system/data/spelling` and `/boot/system/data/hyphenation`, each with its licence file in a `licenses` folder next to it. Loading them does not change the licence of the kit or of the programs that use it. Details and versions: `distro/spelling/data/README.md`.
+
+| Data | Project | License |
+|---|---|---|
+| `en_US`, `en_GB` (`en_GB-ise`) | SCOWL 2026.02.25, Copyright 2000-2026 Kevin Atkinson; affix file after Ispell, Copyright 1993 Geoff Kuenning | SCOWL licence (MIT-like); BSD for the affix file |
+| `nl_NL` | OpenTaal 2.20.19, Stichting OpenTaal | BSD-3-Clause (chosen of BSD-3-Clause or CC-BY-3.0) |
+| `fr_FR` ("toutes variantes") | Grammalecte 7.7, Olivier R. and contributors | MPL-2.0; the files are their own source form; licence text `LICENSES/MPL-2.0.txt` and in the image as `MPL v2.0` |
+| `hyph-en-us` | hyph-utf8, Copyright 1990, 2004, 2005 Gerard D.C. Kuiken | permissive (copying and distribution permitted with the copyright notice) |
+| `hyph-en-gb` | hyph-utf8, Copyright 1992, 1996, 2005, 2016 Dominik Wujastyk, Graham Toal | MIT |
+| `hyph-nl` | hyph-utf8, Copyright 1996 Piet Tutelaers | MIT |
+| `hyph-fr` | hyph-utf8, Copyright 1994-2002 Daniel Flipo, Bernard Gaulle, 2016 Arthur Reutenauer | MIT |
+
 ## Built outside this repository, not in the image
 
 ### VirtualBox Guest Additions 7.2.22

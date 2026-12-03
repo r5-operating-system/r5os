@@ -47,6 +47,7 @@ class PageView;
 class PrintView;
 class Ruler;
 class SidePanel;
+class Spelling;
 class StatusLine;
 
 
@@ -166,6 +167,14 @@ private:
 			void				_ShapeMessage(BMessage* message);
 			void				_ChartMessage(BMessage* message);
 			void				_SaveAsTemplate(const char* name);
+			void				_CheckSpelling();
+			void				_NextMisspelling();
+			void				_ContextMenu(BPoint where);
+			void				_LanguageMenu(BPoint where);
+			void				_SetLanguage(const char* language);
+			void				_SetHyphenation(bool hyphenate);
+			void				_HyphenateParagraphs(bool hyphenate);
+			BString				_CaretLanguage() const;
 
 			BDocumentKit::BDocument* fDocument;
 			BDocumentKit::BEditHistory fHistory;
@@ -238,6 +247,15 @@ private:
 			BMessage*			fPrintSettings;
 			int32				fUnits;
 			bool				fAutosave;
+
+			Spelling*			fSpelling;
+			bool				fSkippedWord;
+			std::vector<BDocumentKit::document_extent> fMisspellings;
+			BDocumentKit::document_extent fContextWord;
+			BString				fContextLanguage;
+			BMenuItem*			fSpellingItem;
+			BMenuItem*			fHyphenationItem;
+			BMenu*				fLanguageMenu;
 };
 
 

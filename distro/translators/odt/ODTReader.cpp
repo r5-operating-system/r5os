@@ -215,8 +215,9 @@ struct Style {
 	bool					named;
 	TextProperties			text;
 	ParagraphProperties		paragraph;
+	int32					hyphenate;		// fo:hyphenate: -1 not set
 
-	Style() : named(false) {}
+	Style() : named(false), hyphenate(-1) {}
 };
 
 
@@ -254,6 +255,8 @@ private:
 			void				_Resolve(const std::string& name,
 									TextProperties* text,
 									ParagraphProperties* paragraph,
+									int32 depth = 0);
+			int32				_Hyphenate(const std::string& name,
 									int32 depth = 0);
 			void				_Body(pugi::xml_node node);
 			void				_AddBlock(BBlock* block);
@@ -368,6 +371,9 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 	style.parent = node.attribute("style:parent-style-name").value();
 
 	pugi::xml_node text = node.child("style:text-properties");
+	const char* hyphenate = text.attribute("fo:hyphenate").value();
+	if (hyphenate[0] != '\0')
+		style.hyphenate = strcmp(hyphenate, "true") == 0 ? 1 : 0;
 	if (text) {
 		character_attributes& a = style.text.attributes;
 		uint32& mask = style.text.mask;
@@ -720,6 +726,22 @@ Reader::_Resolve(const std::string& name, TextProperties* text,
 }
 
 
+// fo:hyphenate of a paragraph style, from its parents and the default
+// paragraph: 1 true, 0 false, -1 not set.
+int32
+Reader::_Hyphenate(const std::string& name, int32 depth)
+{
+	if (name.empty() || depth > 32)
+		return fDefaultParagraph.hyphenate;
+	StyleMap::iterator style = fStyles.find(name);
+	if (style == fStyles.end())
+		return fDefaultParagraph.hyphenate;
+	if (style->second.hyphenate >= 0)
+		return style->second.hyphenate;
+	return _Hyphenate(style->second.parent, depth + 1);
+}
+
+
 // The document style a style is, or the first one above an automatic style;
 // `direct` collects what the automatic styles on the way set themselves.
 int32
@@ -1069,6 +1091,9 @@ Reader::_Paragraph(pugi::xml_node node)
 	paragraph.attributes.line_spacing = 1.0f;
 	paragraph.Apply(fDefaultParagraph.paragraph);
 	_Resolve(styleName, &text, &paragraph);
+	// fo:hyphenate="false" in a document that is hyphenated.
+	if (fDocument.Hyphenation() && _Hyphenate(styleName) == 0)
+		paragraph.attributes.flags |= B_DONT_HYPHENATE;
 	if (paragraph.lineHeightPoints > 0) {
 		float size = text.attributes.size > 0 ? text.attributes.size : 12.0f;
 		paragraph.attributes.line_spacing
@@ -1993,6 +2018,13 @@ Reader::Read(const void* data, size_t size)
 	}
 	_ReadFonts(contentRoot.child("office:font-face-decls"));
 	_ReadStyles(contentRoot.child("office:automatic-styles"), fStyles, false);
+	// Hyphenation of the whole document: the default paragraph's, else the
+	// Standard style's.
+	int32 hyphenate = fDefaultParagraph.hyphenate;
+	StyleMap::iterator standard = fStyles.find("Standard");
+	if (standard != fStyles.end() && standard->second.hyphenate >= 0)
+		hyphenate = standard->second.hyphenate;
+	fDocument.SetHyphenation(hyphenate == 1);
 	_CreateStyles();
 	if (hasMeta) {
 		_ReadMeta(meta.child("office:document-meta").child("office:meta"));

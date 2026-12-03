@@ -165,6 +165,47 @@ one character at a time with `DrawString(string, length, point)`: the printer
 drivers play only that form, and drop a string with a place for each
 character.
 
+## Round 5: spelling and hyphenation
+
+- Spelling as you type, with the Spelling Kit (`libr5spell.so`,
+  `docs/LIBR5.md`, "Spelling Kit"): a wavy red line under a misspelt word in
+  the body and in table cells. The word being typed is checked when the
+  caret leaves it. Tools, "Check spelling as you type" turns it off; the
+  choice is kept in Quill's settings.
+- A right click on a misspelt word: the suggestions in bold, Add to
+  dictionary, Ignore, Language, then Cut, Copy and Paste. Add to dictionary
+  writes the personal dictionary that every program shares; Ignore lasts
+  until the window is closed.
+- Tools, "Next misspelling" (Command-;) selects the next misspelt word after
+  the caret, and wraps round to the start once.
+- Language: every paragraph is checked in its language. Tools, Language and
+  the context menu set it: with a selection, for the selected text; without
+  one, for the whole document. "Do not check" (`zxx`) leaves text unchecked.
+  The language at the caret is in the status bar; a click there opens the
+  same list. Word and ODF documents keep the language (`w:lang`,
+  `fo:language` and `fo:country`).
+- Hyphenation: Tools, Hyphenation turns it on for the document. A paragraph
+  can be left out with "Hyphenate this paragraph" in the Text tab's
+  Paragraph box. A word of five letters or more may be broken at the end of a
+  line; the hyphen is drawn, but it is not in the text. Word: `w:autoHyphenation`
+  in the settings and `w:suppressAutoHyphens` on a paragraph. ODF:
+  `fo:hyphenate` (true in the default style, false on a paragraph left out).
+- Dictionaries: English (US and UK), Dutch and French (all variants), with
+  hyphenation patterns for each. Their licences are in About R5 and in
+  `distro/spelling/data/README.md`.
+
+## Limits in round 5
+
+- No German yet (owner, 3 Dec 2026); other languages need a dictionary in
+  `~/config/non-packaged/data/spelling`.
+- Text in headers, footers, notes, text boxes and shapes is not checked.
+- No grammar check, no autocorrect, no thesaurus.
+- Hyphenation is not done in right-to-left text. A line takes the last
+  hyphenation point that fits; lines are not balanced.
+- Word's hyphenation zone, the limit on hyphens in a row and manual
+  (optional) hyphens are not read or written.
+- StyledEdit and Mail do not use the kit yet (#4803).
+
 ## Round 4b: the rest of Word
 
 The DOCX translator now also reads and writes what round 3 added:

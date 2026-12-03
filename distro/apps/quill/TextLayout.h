@@ -55,6 +55,8 @@ struct ParagraphInput {
 	float			lineSpacing;	// a multiple of the font's line
 	std::vector<float> tabs;		// positions from the column's left
 	float			defaultTab;		// every so many points after them
+	std::vector<int32_t> hyphens;	// where a word may be broken with a
+									// hyphen (bytes, ascending)
 
 	ParagraphInput()
 		:
@@ -96,8 +98,13 @@ struct LayoutLine {
 	float			height;			// line spacing included
 	float			baseline;		// from the paragraph's top
 	float			left;			// of the text, after alignment
-	float			right;
+	float			right;			// the hyphen included
 	std::vector<GlyphRun> runs;
+	// A word broken at the end of the line: the hyphen after the last
+	// run, a glyph of that run's font.
+	bool			hyphen;
+	uint32_t		hyphenGlyph;
+	float			hyphenX;
 };
 
 
@@ -165,8 +172,14 @@ private:
 			float				_Width(int32_t from, int32_t to,
 									float startX) const;
 			void				_BreakLines();
+			float				_HyphenAdvance(int32_t offset,
+									uint32_t* glyph) const;
+			int32_t				_HyphenPoint(int32_t lineStart,
+									int32_t wordStart, int32_t wordEnd,
+									float startX, float available) const;
 			void				_BuildLine(int32_t start, int32_t end,
-									bool last, bool hardBreak);
+									bool last, bool hardBreak,
+									bool hyphen = false);
 			void				_CaretStops(const LayoutLine& line,
 									std::vector<CaretStop>& stops) const;
 			int32_t				_Utf16(int32_t byte) const;

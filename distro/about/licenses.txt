@@ -64,6 +64,30 @@ Cryptographic primitives in the R5 Security Kit (libr5security.so), by Loup Vail
 License: CC0-1.0
 Source: https://monocypher.org
 
+# English dictionaries
+Spelling for English (US and UK) in the R5 Spelling Kit: SCOWL 2026.02.25 word lists by Kevin Atkinson and others, with an affix file after Ispell by Geoff Kuenning.
+
+License: SCOWL licence (MIT-like), BSD
+Source: https://wordlist.aspell.net
+
+# Dutch dictionary
+Spelling for Dutch in the R5 Spelling Kit: OpenTaal 2.20.19, by Stichting OpenTaal.
+
+License: BSD-3-Clause
+Source: https://github.com/OpenTaal/opentaal-hunspell
+
+# French dictionary
+Spelling for French in the R5 Spelling Kit: Grammalecte 7.7, all spellings, by Olivier R. and contributors. Unmodified; the files are their own source.
+
+License: MPL-2.0
+Source: https://grammalecte.net
+
+# Hyphenation patterns
+Hyphenation for English (US and UK), Dutch and French in the R5 Spelling Kit, from hyph-utf8: Gerard D.C. Kuiken (US English), Dominik Wujastyk and Graham Toal (UK English), Piet Tutelaers (Dutch), Daniel Flipo, Bernard Gaulle and Arthur Reutenauer (French).
+
+License: MIT, and a permissive licence for the US English patterns
+Source: https://ctan.org/pkg/hyph-utf8
+
 # Servo
 Web engine for Aomi (libr5servo.so): Servo 0.8.0, SpiderMonkey 153 (mozjs), WebRender 0.70.1, Stylo 0.23.0, and their Rust dependencies. Source offer: pinned versions, the changes and the build script are in github.com/r5-operating-system/servo-haiku.
 

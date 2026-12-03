@@ -148,6 +148,14 @@ enum {
 
 	// Tools, Help
 	MSG_WORD_COUNT			= 'qwrd',
+	MSG_CHECK_SPELLING		= 'qspl',	// Check spelling as you type
+	MSG_NEXT_MISSPELLING	= 'qspn',
+	MSG_SET_LANGUAGE		= 'qlng',	// string "language", "" the
+										// document's, "zxx" not checked
+	MSG_LANGUAGE_MENU		= 'qlgm',	// point "where" (screen)
+	MSG_HYPHENATION			= 'qhyp',	// the document's hyphenation
+	MSG_SPELL_REPLACE		= 'qsrp',	// string "text"
+	MSG_CONTEXT_MENU		= 'qctx',	// point "where" (screen)
 	MSG_SETTINGS			= 'qset',
 	MSG_ABOUT				= 'qabt',
 

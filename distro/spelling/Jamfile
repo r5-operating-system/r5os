@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# libr5spell.so, the Spelling Kit (docs/LIBR5.md). The dictionaries and the
+# hyphenation patterns are in the haiku package (data/spelling,
+# data/hyphenation); scripts/apply-quill.py copies them to data/r5.
+
+SubDir HAIKU_TOP src libs r5spell ;
+
+# The signature by which the Locale Kit finds this library's catalog.
+AddResources [ MultiArchDefaultGristFiles libr5spell.so ] : libr5spell.rdef ;
+
+SharedLibrary [ MultiArchDefaultGristFiles libr5spell.so ] :
+	AffixDictionary.cpp
+	HyphenPatterns.cpp
+	SpellChecker.cpp
+	: be localestub [ TargetLibstdc++ ]
+	;
+
+DoCatalogs libr5spell.so :
+	x-vnd.R5OS-libr5spell
+	:
+	SpellChecker.cpp
+	;
