@@ -877,10 +877,18 @@ status_t
 BMessage::Unflatten(const void* flatBuffer, size_t flatBufferSize)
 {
 	DEBUG_FUNCTION_ENTER;
-	if (flatBuffer == NULL)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// Same guard as the system copy: Haiku's 5946f05 reads the format word
+	// before it looks at the size.
+	if (flatBuffer == NULL || flatBufferSize < sizeof(uint32)
+		|| flatBufferSize > SSIZE_MAX)
 		return B_BAD_VALUE;
 
-	uint32 format = *(uint32*)flatBuffer;
+	uint32 format;
+	memcpy(&format, flatBuffer, sizeof(uint32));
+// SPDX-SnippetEnd
 	if (format != MESSAGE_FORMAT_HAIKU) {
 		return BPrivate::MessageAdapter::Unflatten(format, this, flatBuffer,
 			(ssize_t)flatBufferSize);

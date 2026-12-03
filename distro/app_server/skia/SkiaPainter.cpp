@@ -1935,20 +1935,34 @@ SkiaPainter::DrawShape(int32 opCount, const uint32* opList, int32 ptCount,
 	CHECK_CLIPPING
 
 	SkPathBuilder builder;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+	// The counts come from the client: do not read past the points, and a
+	// bezier or arc count that is not a multiple of 3 must still end.
 	const BPoint* pointsEnd = points + max_c(ptCount, 0);
+// SPDX-SnippetEnd
 	for (int32 i = 0; i < opCount; i++) {
 		uint32 op = opList[i] & 0xFF000000;
 		if ((op & OP_MOVETO) != 0) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
 			if (pointsEnd - points < 1)
 				return BRect();
+// SPDX-SnippetEnd
 			builder.moveTo(points->x * scale + offset.x,
 				points->y * scale + offset.y);
 			points++;
 		}
 		if ((op & OP_LINETO) != 0) {
 			int32 count = opList[i] & 0x00FFFFFF;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
 			if (pointsEnd - points < count)
 				return BRect();
+// SPDX-SnippetEnd
 			while (count--) {
 				builder.lineTo(points->x * scale + offset.x,
 					points->y * scale + offset.y);
@@ -1957,9 +1971,13 @@ SkiaPainter::DrawShape(int32 opCount, const uint32* opList, int32 ptCount,
 		}
 		if ((op & OP_BEZIERTO) != 0) {
 			int32 count = opList[i] & 0x00FFFFFF;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
 			if (pointsEnd - points < count)
 				return BRect();
 			for (int32 curves = count / 3; curves > 0; curves--) {
+// SPDX-SnippetEnd
 				builder.cubicTo(points[0].x * scale + offset.x,
 					points[0].y * scale + offset.y,
 					points[1].x * scale + offset.x,
@@ -1968,19 +1986,31 @@ SkiaPainter::DrawShape(int32 opCount, const uint32* opList, int32 ptCount,
 					points[2].y * scale + offset.y);
 				points += 3;
 			}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
 			points += count % 3;
+// SPDX-SnippetEnd
 		}
 		if ((op & OP_LARGE_ARC_TO_CW) != 0 || (op & OP_LARGE_ARC_TO_CCW) != 0
 			|| (op & OP_SMALL_ARC_TO_CW) != 0
 			|| (op & OP_SMALL_ARC_TO_CCW) != 0) {
 			int32 count = opList[i] & 0x00FFFFFF;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
 			if (pointsEnd - points < count)
 				return BRect();
+// SPDX-SnippetEnd
 			bool large = (op & (OP_LARGE_ARC_TO_CW | OP_LARGE_ARC_TO_CCW))
 				!= 0;
 			bool sweep = (op & (OP_SMALL_ARC_TO_CW | OP_LARGE_ARC_TO_CW))
 				!= 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
 			while (count >= 3) {
+// SPDX-SnippetEnd
 				// AGG's arc_to() takes the angle in radians, Skia in degrees;
 				// the SVG sweep flag 1 is Skia's clockwise
 				builder.arcTo(SkPoint::Make(points[0].x * scale,
@@ -1994,7 +2024,11 @@ SkiaPainter::DrawShape(int32 opCount, const uint32* opList, int32 ptCount,
 				points += 3;
 				count -= 3;
 			}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
 			points += count;
+// SPDX-SnippetEnd
 		}
 		if ((op & OP_CLOSE) != 0)
 			builder.close();
@@ -2889,12 +2923,20 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok)
 			to->color.alpha);
 		float dist = to->offset - from->offset;
 		if (dist > 0) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			// Skip a segment that lies entirely outside the ramp, including
+			// NaN. Clamp each end before the cast so a huge offset is not
+			// undefined, then walk only that range.
 			if (!(to->offset >= 0.0f) || !(from->offset < 256.0f))
 				continue;
 			int start = !(from->offset > 0.0f) ? 0
 				: (from->offset > 255.0f ? 255 : (int)from->offset);
 			int end = !(to->offset > 0.0f) ? 0
 				: (to->offset > 255.0f ? 255 : (int)to->offset);
+// SPDX-SnippetEnd
 			for (int j = start; j <= end; j++) {
 				float f = (float)(to->offset - j) / (float)(dist + 1);
 				agg::rgba8 c = toColor.gradient(fromColor, f);
@@ -2910,10 +2952,16 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok)
 	BGradient::ColorStop* last = gradient.ColorStopAtFast(stops - 1);
 	for (int j = 0; j < 256; j++) {
 		BGradient::ColorStop* stop = NULL;
-		if (j < (int)first->offset)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+		// Compare in float. Casting a huge or NaN stop offset to int is
+		// undefined, and the loop is already only the 256 ramp entries.
+		if (first->offset > (float)j)
 			stop = first;
-		else if (j > (int)last->offset)
+		else if ((float)j > last->offset)
 			stop = last;
+// SPDX-SnippetEnd
 		if (stop == NULL)
 			continue;
 		uint8* out = (uint8*)&colors[j];

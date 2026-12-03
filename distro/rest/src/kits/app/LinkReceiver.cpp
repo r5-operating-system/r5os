@@ -305,15 +305,21 @@ LinkReceiver::Read(void *data, ssize_t passedSize)
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 		// Only take an area LinkSender made and transferred to us, of the
 		// size needed.
 		area_info areaInfo;
-		if (get_area_info(sourceArea, &areaInfo) < B_OK
-			|| areaInfo.team != BPrivate::current_team()
-			|| strcmp(areaInfo.name, "LinkSenderArea") != 0
-			|| areaInfo.size < (size_t)passedSize) {
+		status_t areaStatus = get_area_info(sourceArea, &areaInfo);
+		bool ours = areaStatus == B_OK
+			&& areaInfo.team == BPrivate::current_team()
+			&& strcmp(areaInfo.name, "LinkSenderArea") == 0;
+		if (!ours || areaInfo.size < (size_t)passedSize) {
 			fReadError = B_BAD_VALUE;
+			// The area was transferred to this team. Refusing it must
+			// still delete it, or a short area leaks in app_server.
+			if (ours)
+				delete_area(sourceArea);
 		}
 // SPDX-SnippetEnd
 
