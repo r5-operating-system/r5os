@@ -812,7 +812,7 @@ tcp_error_received(net_error error, net_error_data* errorData, net_buffer* data)
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS 203ec155d9.
-	if (headerLength < sizeof(tcp_header) || headerLength > data->size)
+	if (headerLength < sizeof(tcp_header))
 	// SPDX-SnippetEnd
 		return B_BAD_DATA;
 

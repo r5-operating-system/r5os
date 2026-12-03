@@ -59,6 +59,12 @@
 
 #define MAX_HASH_FRAGMENTS 		64
 	// slots in the fragment packet's hash
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+#define MAX_FRAGMENTS_PER_PACKET	64
+	// fragments kept for one reassembly context
+// SPDX-SnippetEnd
 #define FRAGMENT_TIMEOUT		60000000LL
 	// discard fragment after 60 seconds
 
@@ -101,6 +107,11 @@ private:
 			bool				fReceivedLastFragment;
 			int32				fBytesLeft;
 			FragmentList		fFragments;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			uint32				fFragmentCount;
+// SPDX-SnippetEnd
 			net_timer			fTimer;
 };
 
@@ -258,6 +269,11 @@ FragmentPacket::FragmentPacket(const ipv4_packet_key& key)
 	fReceivedLastFragment(false),
 	fBytesLeft(IP_MAXPACKET)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	fFragmentCount = 0;
+// SPDX-SnippetEnd
 	gStackModule->init_timer(&fTimer, FragmentPacket::StaleTimer, this);
 }
 
@@ -282,10 +298,15 @@ FragmentPacket::AddFragment(uint16 start, uint16 end, net_buffer* buffer,
 	// restart the timer
 	gStackModule->set_timer(&fTimer, FRAGMENT_TIMEOUT);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (start >= end) {
-		// invalid fragment
-		return B_BAD_DATA;
+		// invalid fragment; consume it rather than leaking the buffer
+		gBufferModule->free(buffer);
+		return B_OK;
 	}
+	// SPDX-SnippetEnd
 
 	// Search for a position in the list to insert the fragment
 
@@ -327,6 +348,16 @@ FragmentPacket::AddFragment(uint16 start, uint16 end, net_buffer* buffer,
 		gBufferModule->remove_trailer(buffer, end - next->fragment.start);
 		end = next->fragment.start;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	if (start >= end) {
+		// The overlapping parts already contain this fragment's data.
+		gBufferModule->free(buffer);
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
 
 	// Now try if we can already merge the fragments together
 
@@ -391,11 +422,28 @@ FragmentPacket::AddFragment(uint16 start, uint16 end, net_buffer* buffer,
 
 	// We couldn't merge the fragments, so we need to add it as is
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	if (fFragmentCount >= MAX_FRAGMENTS_PER_PACKET) {
+		// Do not let one reassembly context grow without bound. Dropping
+		// this fragment leaves a hole, so the context can never complete and
+		// will be removed by its normal timeout.
+		gBufferModule->free(buffer);
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
+
 	TRACE("    new fragment: %p, bytes %d-%d", buffer, start, end);
 
 	buffer->fragment.start = start;
 	buffer->fragment.end = end;
 	fFragments.InsertBefore(next, buffer);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	fFragmentCount++;
+	// SPDX-SnippetEnd
 
 	// update length of the hole, if any
 	fBytesLeft -= end - start;
