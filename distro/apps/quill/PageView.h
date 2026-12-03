@@ -99,6 +99,12 @@ public:
 			// A canvas x as an x in this view's frame (for the ruler).
 			float				FrameX(float canvasX) const;
 			void				ScrollToCaret();
+			// The link under the caret (0: none) and the text it covers.
+			int32				LinkAt(const document_location& position,
+									document_extent* range) const;
+			// A URL in its program; "#name" moves the caret to that
+			// bookmark.
+			void				OpenLink(const char* url);
 			// An image chosen with a click: Delete removes it, the Image
 			// tab changes it.
 			void				SelectImage(const document_location& block);
@@ -130,6 +136,8 @@ private:
 									bool forward);
 			character_attributes _AttributesAt(
 									const document_location& position) const;
+			// Command and click: a link or a table of contents entry.
+			bool				_FollowLink(BPoint canvas);
 
 			BDocument*			fDocument;
 			BEditHistory*		fHistory;

@@ -44,6 +44,7 @@
 #include <WindowEffects.h>
 
 #include <document/Block.h>
+#include <document/ContentsBlock.h>
 #include <document/DocumentEdit.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
@@ -296,6 +297,7 @@ QuillWindow::QuillWindow(BRect frame, const entry_ref* ref,
 	fTableMenu(NULL),
 	fInsertTableItem(NULL),
 	fInsertImageItem(NULL),
+	fInsertMenu(NULL),
 	fMergeItem(NULL),
 	fAutosaveRunner(NULL),
 	fPrintSettings(NULL)
@@ -461,6 +463,161 @@ private:
 	BCheckBox*	fHeader;
 };
 
+
+// Insert > Link and Insert > Bookmark: one line of text. The window gets
+// `what` with the text as `field`; a link that is there can go.
+class AskTextWindow : public BWindow {
+public:
+	AskTextWindow(BWindow* parent, const char* title, const char* label,
+		const char* text, uint32 what, const char* field, bool remove)
+		:
+		BWindow(BRect(0, 0, 10, 10), title, B_TITLED_WINDOW_LOOK,
+			B_MODAL_SUBSET_WINDOW_FEEL,
+			B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE
+				| B_AUTO_UPDATE_SIZE_LIMITS | B_CLOSE_ON_ESCAPE),
+		fParent(parent),
+		fWhat(what),
+		fField(field)
+	{
+		AddToSubset(parent);
+		fText = new BTextControl("text", label, text, NULL);
+		fText->TextView()->SetExplicitMinSize(BSize(
+			be_plain_font->StringWidth("m") * 28, B_SIZE_UNSET));
+		BButton* cancel = new BButton("cancel", B_TRANSLATE("Cancel"),
+			new BMessage(B_QUIT_REQUESTED));
+		BButton* ok = new BButton("ok", B_TRANSLATE("OK"),
+			new BMessage(kMsgOK));
+		BButton* removeButton = new BButton("remove",
+			B_TRANSLATE("Remove link"), new BMessage(kMsgRemove));
+		SetDefaultButton(ok);
+		BLayoutBuilder::Group<>(this, B_VERTICAL)
+			.SetInsets(B_USE_WINDOW_SPACING)
+			.AddGrid()
+				.Add(fText->CreateLabelLayoutItem(), 0, 0)
+				.Add(fText->CreateTextViewLayoutItem(), 1, 0)
+			.End()
+			.AddGroup(B_HORIZONTAL)
+				.Add(removeButton)
+				.AddGlue()
+				.Add(cancel)
+				.Add(ok)
+			.End();
+		if (!remove)
+			removeButton->Hide();
+		fText->MakeFocus(true);
+		CenterIn(parent->Frame());
+	}
+
+	virtual void MessageReceived(BMessage* message)
+	{
+		if (message->what != kMsgOK && message->what != kMsgRemove) {
+			BWindow::MessageReceived(message);
+			return;
+		}
+		BString text = message->what == kMsgOK ? fText->Text() : "";
+		text.Trim();
+		if (message->what == kMsgOK && text.IsEmpty())
+			return;
+		BMessage answer(fWhat);
+		answer.AddString(fField, text);
+		fParent->PostMessage(&answer);
+		Quit();
+	}
+
+private:
+	enum {
+		kMsgOK		= 'aok ',
+		kMsgRemove	= 'arem'
+	};
+
+	BWindow*	fParent;
+	uint32		fWhat;
+	const char*	fField;
+	BTextControl*	fText;
+};
+
+
+// Insert > Cross-reference: a bookmark, and what to show of it.
+class ReferenceWindow : public BWindow {
+public:
+	ReferenceWindow(BWindow* parent, const BDocument* document)
+		:
+		BWindow(BRect(0, 0, 10, 10), B_TRANSLATE("Insert cross-reference"),
+			B_TITLED_WINDOW_LOOK, B_MODAL_SUBSET_WINDOW_FEEL,
+			B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE
+				| B_AUTO_UPDATE_SIZE_LIMITS | B_CLOSE_ON_ESCAPE),
+		fParent(parent)
+	{
+		AddToSubset(parent);
+		BPopUpMenu* bookmarks = new BPopUpMenu(B_TRANSLATE("None"));
+		for (int32 i = 0; i < document->CountBookmarks(); i++) {
+			int32 id = document->BookmarkIDAt(i);
+			document_location place;
+			if (document->GetBookmarkLocation(id, &place) != B_OK)
+				continue;
+			BMessage* message = new BMessage('rbkm');
+			message->AddInt32("bookmark", id);
+			bookmarks->AddItem(new BMenuItem(document->BookmarkName(id),
+				message));
+		}
+		if (bookmarks->CountItems() > 0)
+			bookmarks->ItemAt(0)->SetMarked(true);
+		fBookmarks = new BMenuField("bookmark", B_TRANSLATE("Bookmark:"),
+			bookmarks);
+		BPopUpMenu* forms = new BPopUpMenu("form");
+		const char* kForms[] = { B_TRANSLATE("Page number"),
+			B_TRANSLATE("Text"), B_TRANSLATE("Above or below") };
+		for (int32 i = 0; i < 3; i++)
+			forms->AddItem(new BMenuItem(kForms[i], NULL));
+		forms->ItemAt(0)->SetMarked(true);
+		fForm = new BMenuField("form", B_TRANSLATE("Show:"), forms);
+		BButton* cancel = new BButton("cancel", B_TRANSLATE("Cancel"),
+			new BMessage(B_QUIT_REQUESTED));
+		BButton* insert = new BButton("insert", B_TRANSLATE("Insert"),
+			new BMessage(MSG_REFERENCE));
+		insert->SetEnabled(bookmarks->CountItems() > 0);
+		SetDefaultButton(insert);
+		BLayoutBuilder::Group<>(this, B_VERTICAL)
+			.SetInsets(B_USE_WINDOW_SPACING)
+			.AddGrid()
+				.Add(fBookmarks->CreateLabelLayoutItem(), 0, 0)
+				.Add(fBookmarks->CreateMenuBarLayoutItem(), 1, 0)
+				.Add(fForm->CreateLabelLayoutItem(), 0, 1)
+				.Add(fForm->CreateMenuBarLayoutItem(), 1, 1)
+			.End()
+			.AddGroup(B_HORIZONTAL)
+				.AddGlue()
+				.Add(cancel)
+				.Add(insert)
+			.End();
+		CenterIn(parent->Frame());
+	}
+
+	virtual void MessageReceived(BMessage* message)
+	{
+		if (message->what != MSG_REFERENCE) {
+			BWindow::MessageReceived(message);
+			return;
+		}
+		BMenuItem* bookmark = fBookmarks->Menu()->FindMarked();
+		BMenuItem* form = fForm->Menu()->FindMarked();
+		if (bookmark == NULL || bookmark->Message() == NULL)
+			return;
+		BMessage reference(MSG_REFERENCE);
+		reference.AddInt32("bookmark",
+			bookmark->Message()->GetInt32("bookmark", 0));
+		reference.AddInt32("form",
+			form != NULL ? fForm->Menu()->IndexOf(form) : 0);
+		fParent->PostMessage(&reference);
+		Quit();
+	}
+
+private:
+	BWindow*	fParent;
+	BMenuField*	fBookmarks;
+	BMenuField*	fForm;
+};
+
 }	// namespace
 
 
@@ -537,6 +694,21 @@ QuillWindow::_BuildMenu()
 		MSG_INSERT_TABLE);
 	fInsertImageItem = add_item(menu, B_TRANSLATE("Image" B_UTF8_ELLIPSIS),
 		MSG_INSERT_IMAGE);
+	menu->AddSeparatorItem();
+	add_item(menu, B_TRANSLATE("Link" B_UTF8_ELLIPSIS), MSG_INSERT_LINK,
+		'K');
+	add_item(menu, B_TRANSLATE("Bookmark" B_UTF8_ELLIPSIS),
+		MSG_INSERT_BOOKMARK);
+	add_item(menu, B_TRANSLATE("Cross-reference" B_UTF8_ELLIPSIS),
+		MSG_INSERT_REFERENCE);
+	add_item(menu, B_TRANSLATE("Table of contents"), MSG_INSERT_CONTENTS);
+	menu->AddSeparatorItem();
+	add_item(menu, B_TRANSLATE("Footnote"), MSG_INSERT_FOOTNOTE);
+	add_item(menu, B_TRANSLATE("Endnote"), MSG_INSERT_ENDNOTE);
+	menu->AddSeparatorItem();
+	add_item(menu, B_TRANSLATE("Section break"), MSG_SECTION_BREAK);
+	add_item(menu, B_TRANSLATE("Column break"), MSG_COLUMN_BREAK);
+	fInsertMenu = menu;
 	fMenuBar->AddItem(menu);
 
 	menu = new BMenu(B_TRANSLATE("Format"));
@@ -918,8 +1090,27 @@ QuillWindow::MenusBeginning()
 		item->SetEnabled(item->Message()->what == MSG_INSERT_TABLE
 			? !inTable : inTable);
 	}
-	fInsertTableItem->SetEnabled(!inTable);
-	fInsertImageItem->SetEnabled(!inTable);
+	document_location caret = fPageView->Caret();
+	bool inBody = caret.flow == B_BODY_FLOW;
+	bool inNote = caret.flow == B_NOTE_FLOW;
+	fInsertTableItem->SetEnabled(!inTable && !inNote);
+	fInsertImageItem->SetEnabled(!inTable && !inNote);
+	for (int32 i = 0; i < fInsertMenu->CountItems(); i++) {
+		BMenuItem* item = fInsertMenu->ItemAt(i);
+		if (item->Message() == NULL)
+			continue;
+		switch (item->Message()->what) {
+			case MSG_INSERT_CONTENTS:
+			case MSG_SECTION_BREAK:
+			case MSG_COLUMN_BREAK:
+				item->SetEnabled(inBody && !inTable);
+				break;
+			case MSG_INSERT_FOOTNOTE:
+			case MSG_INSERT_ENDNOTE:
+				item->SetEnabled(!inNote);
+				break;
+		}
+	}
 	document_location cells;
 	int32 a, b, d, e;
 	fMergeItem->SetEnabled(fPageView->CellSelection(&cells, &a, &b, &d, &e));
@@ -1779,6 +1970,8 @@ QuillWindow::MessageReceived(BMessage* message)
 			}
 			setup.first_page_number = message->GetInt32("first number",
 				setup.first_page_number);
+			setup.columns = std::max<int32>(1, std::min<int32>(4,
+				message->GetInt32("columns", setup.columns)));
 			// At least an inch of text column and of text height.
 			if (setup.width - setup.left_margin - setup.right_margin < 72
 				|| setup.height - setup.top_margin - setup.bottom_margin < 72) {
@@ -1873,6 +2066,73 @@ QuillWindow::MessageReceived(BMessage* message)
 				_InsertImage(ref, message->GetBool("replace", false));
 			break;
 		}
+
+		case MSG_INSERT_LINK:
+		{
+			// The link under the caret, to change or remove.
+			document_extent range;
+			int32 link = fPageView->LinkAt(fPageView->Caret(), &range);
+			const char* url = link != 0 ? fDocument->LinkAt(link) : NULL;
+			if (link == 0 && !fPageView->HasSelection())
+				break;
+			(new AskTextWindow(this, B_TRANSLATE("Link"),
+				B_TRANSLATE("Address:"), url != NULL ? url : "https://",
+				MSG_SET_LINK, "url", link != 0))->Show();
+			break;
+		}
+		case MSG_SET_LINK:
+			_SetLink(message->GetString("url", ""));
+			break;
+		case MSG_INSERT_BOOKMARK:
+			(new AskTextWindow(this, B_TRANSLATE("Bookmark"),
+				B_TRANSLATE("Name:"), "", MSG_BOOKMARK_NAME, "name",
+				false))->Show();
+			break;
+		case MSG_BOOKMARK_NAME:
+		{
+			const char* name = message->GetString("name", "");
+			BDocumentEdit* edit = BDocumentEdit::InsertBookmark(fDocument,
+				fPageView->Selection(), name, fPageView->CurrentAttributes());
+			if (edit == NULL) {
+				BAlert* alert = new BAlert(B_TRANSLATE("Bookmark"),
+					B_TRANSLATE("This document already has a bookmark with "
+						"this name."), B_TRANSLATE("OK"));
+				alert->Go(NULL);
+				break;
+			}
+			fPageView->Do(edit);
+			break;
+		}
+		case MSG_INSERT_REFERENCE:
+			(new ReferenceWindow(this, fDocument))->Show();
+			break;
+		case MSG_REFERENCE:
+		{
+			character_attributes look = fPageView->CurrentAttributes();
+			look.field = B_FIELD_REFERENCE;
+			look.field_target = message->GetInt32("bookmark", 0);
+			look.field_form = message->GetInt32("form", B_REFERENCE_PAGE);
+			look.link = 0;
+			fPageView->Do(BDocumentEdit::InsertText(fDocument,
+				fPageView->Selection(), "\xEF\xBF\xBC", look,
+				B_EDIT_INSERT));
+			break;
+		}
+		case MSG_INSERT_CONTENTS:
+			_InsertContents();
+			break;
+		case MSG_INSERT_FOOTNOTE:
+		case MSG_INSERT_ENDNOTE:
+			_InsertNote(message->what == MSG_INSERT_ENDNOTE);
+			break;
+		case MSG_SECTION_BREAK:
+			fPageView->Do(BDocumentEdit::InsertSection(fDocument,
+				fPageView->Selection().start));
+			fPageView->ScrollToCaret();
+			break;
+		case MSG_COLUMN_BREAK:
+			_InsertColumnBreak();
+			break;
 		case MSG_TABLE_ROW:
 		case MSG_TABLE_COLUMN:
 		case MSG_TABLE_DELETE_ROW:
@@ -2255,8 +2515,15 @@ column_width(const BDocument* document, int32 section)
 		setup = at->PageSetup();
 	else
 		default_page_setup(&setup, false);
-	return std::max(36.0f,
+	float width = std::max(36.0f,
 		setup.width - setup.left_margin - setup.right_margin);
+	// One column of the text.
+	int32 columns = std::max<int32>(1, std::min<int32>(4, setup.columns));
+	if (columns > 1) {
+		width = std::max(36.0f, (width - std::max(0.0f, setup.column_spacing)
+			* (columns - 1)) / columns);
+	}
+	return width;
 }
 
 
@@ -2329,6 +2596,71 @@ QuillWindow::_ReplaceTable(const document_location& where, BTable* copy,
 	delete copy;
 	if (edit != NULL)
 		fPageView->Do(edit);
+}
+
+
+void
+QuillWindow::_InsertNote(bool endnote)
+{
+	if (fPageView->Caret().flow == B_NOTE_FLOW)
+		return;
+	character_attributes look = fPageView->CurrentAttributes();
+	look.link = 0;
+	if (fPageView->Do(BDocumentEdit::InsertNote(fDocument,
+			fPageView->Selection(), endnote ? B_ENDNOTE : B_FOOTNOTE,
+			look)) == B_OK)
+		fPageView->ScrollToCaret();
+}
+
+
+void
+QuillWindow::_InsertColumnBreak()
+{
+	// A new paragraph at the caret that starts the next column.
+	document_extent range = fPageView->Selection();
+	if (range.start.flow != B_BODY_FLOW || range.start.cell != 0)
+		return;
+	BDocumentEdit* split = BDocumentEdit::InsertText(fDocument, range, "\n",
+		fPageView->CurrentAttributes(), B_EDIT_INSERT);
+	if (split == NULL)
+		return;
+	BDocument after(*fDocument);
+	if (split->Do(&after) != B_OK) {
+		delete split;
+		return;
+	}
+	paragraph_attributes attributes;
+	attributes.flags = B_COLUMN_BREAK_BEFORE;
+	BParagraph* paragraph = after.ParagraphAt(split->ExtentAfter().start);
+	if (paragraph != NULL)
+		attributes.flags |= paragraph->Attributes().flags;
+	BDocumentEdit* mark = BDocumentEdit::SetParagraphAttributes(&after,
+		split->ExtentAfter(), attributes, B_PARAGRAPH_FLAGS);
+	fPageView->Do(BDocumentEdit::Join(split, mark));
+}
+
+
+void
+QuillWindow::_InsertContents()
+{
+	document_extent range = fPageView->Selection();
+	if (range.start.flow != B_BODY_FLOW || range.start.cell != 0)
+		return;
+	BContentsBlock contents;
+	contents.SetTitle(B_TRANSLATE("Contents"));
+	fPageView->Do(BDocumentEdit::InsertBlock(fDocument, range, &contents));
+}
+
+
+void
+QuillWindow::_SetLink(const char* url)
+{
+	// No selection: the whole link under the caret.
+	document_extent range = fPageView->Selection();
+	if (!fPageView->HasSelection()
+		&& fPageView->LinkAt(fPageView->Caret(), &range) == 0)
+		return;
+	fPageView->Do(BDocumentEdit::SetLink(fDocument, range, url));
 }
 
 

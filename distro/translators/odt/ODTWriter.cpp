@@ -16,6 +16,7 @@
 #include <String.h>
 
 #include <document/Block.h>
+#include <document/ContentsBlock.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
@@ -154,6 +155,7 @@ struct TextStyle {
 struct ParagraphStyle {
 	paragraph_attributes	attributes;
 	uint32					mask;
+	std::string				master;		// a section starts: its master page
 };
 
 
@@ -249,7 +251,15 @@ private:
 									uint32 mask);
 			std::string			_ParagraphStyle(
 									const paragraph_attributes& a,
-									uint32 mask);
+									uint32 mask,
+									const std::string& master
+										= std::string());
+			void				_Contents(pugi::xml_node parent,
+									const BContentsBlock* contents);
+			void				_Note(pugi::xml_node parent, int32 note);
+			void				_PageLayout(pugi::xml_node automatic,
+									const char* name,
+									const page_setup& page);
 			void				_TextProperties(pugi::xml_node style,
 									const character_attributes& a,
 									uint32 mask);
@@ -288,6 +298,10 @@ private:
 			std::vector<Picture> fPictures;
 			int32				fTableCount;
 			int32				fImageCount;
+			std::string			fNextMaster;
+				// the master page of the next paragraph: a section starts
+			std::map<int32, std::string> fNoteCitations;
+			int32				fNoteCounts[2];
 };
 
 
@@ -297,6 +311,7 @@ Writer::Writer(const BDocument& document)
 	fTableCount(0),
 	fImageCount(0)
 {
+	fNoteCounts[0] = fNoteCounts[1] = 0;
 	fFamilies.push_back(_Family(document.DefaultAttributes()));
 
 	// One unique encoded name per style; "Standard" stays the base style.
@@ -368,16 +383,18 @@ Writer::_TextStyle(const character_attributes& a, uint32 mask)
 
 
 std::string
-Writer::_ParagraphStyle(const paragraph_attributes& a, uint32 mask)
+Writer::_ParagraphStyle(const paragraph_attributes& a, uint32 mask,
+	const std::string& master)
 {
 	size_t index = 0;
 	for (; index < fAutomatic.paragraphs.size(); index++) {
 		if (fAutomatic.paragraphs[index].mask == mask
-			&& fAutomatic.paragraphs[index].attributes == a)
+			&& fAutomatic.paragraphs[index].attributes == a
+			&& fAutomatic.paragraphs[index].master == master)
 			break;
 	}
 	if (index == fAutomatic.paragraphs.size()) {
-		ParagraphStyle style = { a, mask };
+		ParagraphStyle style = { a, mask, master };
 		fAutomatic.paragraphs.push_back(style);
 	}
 	char name[16];
@@ -493,6 +510,8 @@ Writer::_ParagraphProperties(pugi::xml_node style,
 	if ((mask & B_PARAGRAPH_FLAGS) != 0) {
 		if ((a.flags & B_PAGE_BREAK_BEFORE) != 0)
 			properties.append_attribute("fo:break-before") = "page";
+		else if ((a.flags & B_COLUMN_BREAK_BEFORE) != 0)
+			properties.append_attribute("fo:break-before") = "column";
 		if ((a.flags & B_KEEP_WITH_NEXT) != 0)
 			properties.append_attribute("fo:keep-with-next") = "always";
 	}
@@ -517,17 +536,30 @@ Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source,
 {
 	bool lastWasSpace = true;
 		// a space at the start of a paragraph needs <text:s/>
+	// Runs of one link go in one <text:a>.
+	pugi::xml_node container = paragraph;
+	int32 openLink = 0;
 	for (int32 r = 0; r < source->CountRuns(); r++) {
 		const BTextRun* run = source->RunAt(r);
 		if (run->Length() == 0)
 			continue;
 		const character_attributes& attributes = run->Attributes();
+		if (attributes.link != openLink) {
+			const char* url = fDocument.LinkAt(attributes.link);
+			openLink = url != NULL ? attributes.link : 0;
+			container = paragraph;
+			if (openLink != 0) {
+				container = paragraph.append_child("text:a");
+				container.append_attribute("xlink:type") = "simple";
+				container.append_attribute("xlink:href") = url;
+			}
+		}
 		// In a styled paragraph a span holds only what was set by hand;
 		// its style, if any, is the parent.
 		bool characterStyle = !_StyleName(attributes.style).empty();
 		uint32 mask = styled || characterStyle
 			? attributes.direct & B_CHARACTER_ALL : B_CHARACTER_ALL;
-		pugi::xml_node span = paragraph.append_child("text:span");
+		pugi::xml_node span = container.append_child("text:span");
 		span.append_attribute("text:style-name")
 			= _TextStyle(attributes, mask).c_str();
 
@@ -540,6 +572,36 @@ Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source,
 		}
 		if (attributes.field == B_FIELD_PAGE_COUNT) {
 			span.append_child("text:page-count").text().set("1");
+			lastWasSpace = false;
+			continue;
+		}
+		if (attributes.field == B_FIELD_BOOKMARK) {
+			const char* name = fDocument.BookmarkName(attributes.field_target);
+			if (name != NULL) {
+				span.append_child("text:bookmark")
+					.append_attribute("text:name") = name;
+			}
+			continue;
+		}
+		if (attributes.field == B_FIELD_REFERENCE) {
+			static const char* kFormats[] = { "page", "text", "direction" };
+			const char* name = fDocument.BookmarkName(attributes.field_target);
+			int32 form = attributes.field_form >= 0
+				&& attributes.field_form <= 2 ? attributes.field_form : 0;
+			if (name != NULL) {
+				pugi::xml_node reference
+					= span.append_child("text:bookmark-ref");
+				reference.append_attribute("text:reference-format")
+					= kFormats[form];
+				reference.append_attribute("text:ref-name") = name;
+				reference.text().set("?");
+				lastWasSpace = false;
+			}
+			continue;
+		}
+		if (attributes.field == B_FIELD_NOTE) {
+			if (fPrefix.empty() && fDocument.NoteAt(attributes.field_target))
+				_Note(span, attributes.field_target);
 			lastWasSpace = false;
 			continue;
 		}
@@ -613,7 +675,8 @@ Writer::_Paragraph(pugi::xml_node parent, const BParagraph* paragraph)
 
 	pugi::xml_node p = parent.append_child("text:p");
 	p.append_attribute("text:style-name")
-		= _ParagraphStyle(a, mask).c_str();
+		= _ParagraphStyle(a, mask, fNextMaster).c_str();
+	fNextMaster.clear();
 	if (paragraph->Length() == 0) {
 		// The look of an empty paragraph is its run's; carry it in an
 		// empty span so it comes back.
@@ -643,6 +706,12 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 
 	for (int32 b = 0; b < flow->CountBlocks(); b++) {
 		BBlock* block = flow->BlockAt(b);
+		if (block->Kind() == B_CONTENTS_BLOCK) {
+			open.clear();
+			openList = 0;
+			_Contents(parent, static_cast<const BContentsBlock*>(block));
+			continue;
+		}
 		if (block->Kind() == B_TABLE_BLOCK
 			|| block->Kind() == B_IMAGE_BLOCK) {
 			open.clear();
@@ -951,6 +1020,10 @@ Writer::_AutomaticStyles(pugi::xml_node automatic)
 		std::string parent = _StyleName(paragraph.attributes.style);
 		style.append_attribute("style:parent-style-name")
 			= parent.empty() ? "Standard" : parent.c_str();
+		if (!paragraph.master.empty()) {
+			style.append_attribute("style:master-page-name")
+				= paragraph.master.c_str();
+		}
 		_ParagraphProperties(style, paragraph.attributes, paragraph.mask);
 	}
 	for (size_t i = 0; i < fAutomatic.text.size(); i++) {
@@ -1078,6 +1151,139 @@ Writer::_NamedStyles(pugi::xml_node styles)
 }
 
 
+void
+Writer::_PageLayout(pugi::xml_node automatic, const char* name,
+	const page_setup& page)
+{
+	pugi::xml_node layout = automatic.append_child("style:page-layout");
+	layout.append_attribute("style:name") = name;
+	pugi::xml_node properties
+		= layout.append_child("style:page-layout-properties");
+	properties.append_attribute("fo:page-width") = points(page.width).c_str();
+	properties.append_attribute("fo:page-height")
+		= points(page.height).c_str();
+	properties.append_attribute("style:print-orientation")
+		= page.orientation == B_PAGE_LANDSCAPE ? "landscape" : "portrait";
+	properties.append_attribute("fo:margin-top")
+		= points(page.top_margin).c_str();
+	properties.append_attribute("fo:margin-bottom")
+		= points(page.bottom_margin).c_str();
+	properties.append_attribute("fo:margin-left")
+		= points(page.left_margin).c_str();
+	properties.append_attribute("fo:margin-right")
+		= points(page.right_margin).c_str();
+	if (page.columns > 1) {
+		pugi::xml_node columns = properties.append_child("style:columns");
+		columns.append_attribute("fo:column-count") = (int)page.columns;
+		columns.append_attribute("fo:column-gap")
+			= points(page.column_spacing).c_str();
+	}
+}
+
+
+void
+Writer::_Note(pugi::xml_node parent, int32 id)
+{
+	bool endnote = fDocument.NoteKind(id) == B_ENDNOTE;
+	std::map<int32, std::string>::iterator found = fNoteCitations.find(id);
+	std::string citation;
+	if (found != fNoteCitations.end())
+		citation = found->second;
+	else {
+		int32 number = ++fNoteCounts[endnote ? 1 : 0];
+		static const char* kDigits[] = { "m", "cm", "d", "cd", "c", "xc",
+			"l", "xl", "x", "ix", "v", "iv", "i" };
+		static const int32 kValues[] = { 1000, 900, 500, 400, 100, 90, 50,
+			40, 10, 9, 5, 4, 1 };
+		if (endnote) {
+			for (int32 i = 0; i < 13; i++) {
+				while (number >= kValues[i]) {
+					citation += kDigits[i];
+					number -= kValues[i];
+				}
+			}
+		} else
+			citation = std::to_string(number);
+		fNoteCitations[id] = citation;
+	}
+	pugi::xml_node note = parent.append_child("text:note");
+	char name[32];
+	snprintf(name, sizeof(name), "%s%d", endnote ? "edn" : "ftn", (int)id);
+	note.append_attribute("text:id") = name;
+	note.append_attribute("text:note-class") = endnote ? "endnote"
+		: "footnote";
+	note.append_child("text:note-citation").text().set(citation.c_str());
+	_Flow(note.append_child("text:note-body"), fDocument.NoteAt(id));
+}
+
+
+void
+Writer::_Contents(pugi::xml_node parent, const BContentsBlock* contents)
+{
+	// With the headings it lists, so a program that does not make the
+	// table again shows it too.
+	static int32 sCount = 0;
+	char name[32];
+	snprintf(name, sizeof(name), "Table of Contents%d", (int)++sCount);
+	const contents_format& format = contents->Format();
+	pugi::xml_node table = parent.append_child("text:table-of-content");
+	table.append_attribute("text:name") = name;
+	table.append_attribute("text:protected") = "true";
+	pugi::xml_node source = table.append_child("text:table-of-content-source");
+	source.append_attribute("text:outline-level") = (int)format.levels;
+	source.append_attribute("text:use-index-source-styles") = "true";
+	if ((format.flags & B_CONTENTS_LINKS) == 0)
+		source.append_attribute("text:use-outline-level") = "false";
+	source.append_child("text:index-title-template").text().set(
+		contents->Title());
+	for (int32 level = 1; level <= format.levels; level++) {
+		char headingName[16];
+		snprintf(headingName, sizeof(headingName), "Heading %d", (int)level);
+		const BStyle* style = fDocument.FindStyle(headingName,
+			B_PARAGRAPH_STYLE_KIND);
+		if (style == NULL)
+			continue;
+		pugi::xml_node styles = source.append_child(
+			"text:index-source-styles");
+		styles.append_attribute("text:outline-level") = (int)level;
+		styles.append_child("text:index-source-style")
+			.append_attribute("text:style-name")
+				= _StyleName(style->ID()).c_str();
+	}
+	pugi::xml_node body = table.append_child("text:index-body");
+	if (contents->Title()[0] != '\0') {
+		pugi::xml_node title = body.append_child("text:index-title");
+		title.append_attribute("text:name") = (std::string(name) + "_Head")
+			.c_str();
+		title.append_child("text:p").text().set(contents->Title());
+	}
+	for (int32 s = 0; s < fDocument.CountSections(); s++) {
+		BSection* section = fDocument.SectionAt(s);
+		for (int32 b = 0; b < section->CountBlocks(); b++) {
+			BParagraph* heading = fDocument.ParagraphAt(s, b);
+			const BStyle* style = heading != NULL
+				? fDocument.FindStyle(heading->Attributes().style) : NULL;
+			if (style == NULL || strncmp(style->Name(), "Heading ", 8) != 0)
+				continue;
+			int32 level = atoi(style->Name() + 8);
+			if (level < 1 || level > format.levels)
+				continue;
+			std::string text(heading->Text());
+			for (size_t at; (at = text.find("\xef\xbf\xbc"))
+					!= std::string::npos;)
+				text.erase(at, 3);
+			pugi::xml_node entry = body.append_child("text:p");
+			paragraph_attributes indent;
+			default_paragraph_attributes(&indent);
+			indent.left_indent = (level - 1) * 18.0f;
+			entry.append_attribute("text:style-name") = _ParagraphStyle(
+				indent, B_PARAGRAPH_LEFT_INDENT).c_str();
+			entry.text().set(text.c_str());
+		}
+	}
+}
+
+
 std::string
 Writer::_Content()
 {
@@ -1091,8 +1297,16 @@ Writer::_Content()
 	pugi::xml_node automatic = root.append_child("office:automatic-styles");
 	pugi::xml_node body = root.append_child("office:body")
 		.append_child("office:text");
-	for (int32 s = 0; s < fDocument.CountSections(); s++)
+	for (int32 s = 0; s < fDocument.CountSections(); s++) {
+		// A section after the first starts on its own master page.
+		if (s > 0) {
+			char master[16];
+			snprintf(master, sizeof(master), "S%d", (int)s + 1);
+			fNextMaster = master;
+		}
 		_Flow(body, fDocument.FlowAt(s, B_BODY_FLOW));
+	}
+	fNextMaster.clear();
 
 	_FontFaces(faces);
 	_AutomaticStyles(automatic);
@@ -1130,46 +1344,40 @@ Writer::_Styles()
 	if (fDocument.CountSections() > 0)
 		page = fDocument.SectionAt(0)->PageSetup();
 	pugi::xml_node automatic = root.append_child("office:automatic-styles");
-	pugi::xml_node layout = automatic.append_child("style:page-layout");
-	layout.append_attribute("style:name") = "pm1";
-	pugi::xml_node properties
-		= layout.append_child("style:page-layout-properties");
-	properties.append_attribute("fo:page-width") = points(page.width).c_str();
-	properties.append_attribute("fo:page-height")
-		= points(page.height).c_str();
-	properties.append_attribute("style:print-orientation")
-		= page.orientation == B_PAGE_LANDSCAPE ? "landscape" : "portrait";
-	properties.append_attribute("fo:margin-top")
-		= points(page.top_margin).c_str();
-	properties.append_attribute("fo:margin-bottom")
-		= points(page.bottom_margin).c_str();
-	properties.append_attribute("fo:margin-left")
-		= points(page.left_margin).c_str();
-	properties.append_attribute("fo:margin-right")
-		= points(page.right_margin).c_str();
+	pugi::xml_node masters = root.append_child("office:master-styles");
 
-	pugi::xml_node master = root.append_child("office:master-styles")
-		.append_child("style:master-page");
-	master.append_attribute("style:name") = "Standard";
-	master.append_attribute("style:page-layout-name") = "pm1";
-
-	// The header and the footer of the first section, with their own
-	// automatic styles in this file.
-	if (fDocument.CountSections() > 0
-		&& (page.flags & (B_PAGE_HEADER | B_PAGE_FOOTER)) != 0) {
-		AutomaticStyles content = fAutomatic;
-		fAutomatic = AutomaticStyles();
-		fPrefix = "M";
-		if ((page.flags & B_PAGE_HEADER) != 0)
+	// A page layout and a master page for each section, the first one
+	// "Standard"; the headers and footers with their own automatic styles
+	// in this file.
+	AutomaticStyles content = fAutomatic;
+	fAutomatic = AutomaticStyles();
+	fPrefix = "M";
+	int32 sections = std::max<int32>(1, fDocument.CountSections());
+	for (int32 s = 0; s < sections; s++) {
+		page_setup sectionPage = page;
+		if (s < fDocument.CountSections())
+			sectionPage = fDocument.SectionAt(s)->PageSetup();
+		char layoutName[16];
+		snprintf(layoutName, sizeof(layoutName), "pm%d", (int)s + 1);
+		_PageLayout(automatic, layoutName, sectionPage);
+		char masterName[16];
+		snprintf(masterName, sizeof(masterName), "S%d", (int)s + 1);
+		pugi::xml_node master = masters.append_child("style:master-page");
+		master.append_attribute("style:name") = s == 0 ? "Standard"
+			: masterName;
+		master.append_attribute("style:page-layout-name") = layoutName;
+		if (s >= fDocument.CountSections())
+			continue;
+		if ((sectionPage.flags & B_PAGE_HEADER) != 0)
 			_Flow(master.append_child("style:header"),
-				fDocument.FlowAt(0, B_HEADER_FLOW));
-		if ((page.flags & B_PAGE_FOOTER) != 0)
+				fDocument.FlowAt(s, B_HEADER_FLOW));
+		if ((sectionPage.flags & B_PAGE_FOOTER) != 0)
 			_Flow(master.append_child("style:footer"),
-				fDocument.FlowAt(0, B_FOOTER_FLOW));
-		_AutomaticStyles(automatic);
-		fPrefix = "";
-		fAutomatic = content;
+				fDocument.FlowAt(s, B_FOOTER_FLOW));
 	}
+	_AutomaticStyles(automatic);
+	fPrefix = "";
+	fAutomatic = content;
 
 	_FontFaces(faces);
 	return save(xml);

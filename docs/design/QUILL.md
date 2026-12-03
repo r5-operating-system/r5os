@@ -117,6 +117,17 @@ Made in the question dialog before any code of round 1.
 - **Settings page icons** are Haiku icons: General is `File_Text`, Files is `Document_Save`.
 - **Toolbar glyphs.** Undo, redo, the four alignments, bulleted list, numbered list, table, image, highlight and panel are new line glyphs at the end of `r5_glyph`. Find uses `R5_GLYPH_SEARCH`.
 
+## Round 3 decisions (owner, 3 Dec 2026)
+
+Made in the question dialog before any code of round 3.
+
+- **Two pull requests.** 3a: columns, sections, links, bookmarks, cross-references, the table of contents, footnotes and endnotes. 3b: text boxes and shapes, charts, templates. 3b starts after 3a is merged.
+- **The table of contents is always up to date.** It keeps only its title and look; its entries are made from the heading styles each time the pages are laid out, with page numbers from that layout.
+- **A chart keeps its own copy of the numbers,** edited in a small grid (round 3b).
+- **Built from the plan, without a mockup.** Screenshots go in the pull request.
+
+What 3a does in Quill: Insert > Link… (Command+K), Bookmark…, Cross-reference…, Table of contents, Footnote, Endnote, Section break and Column break; the Page tab has Columns (1 to 3). Command+click follows a link or a contents entry. A link is set in a small dialog, not in a Link tab of the side panel as first planned: one field and a Remove button did not need a tab.
+
 ## Public specifications
 
 Most of Quill is built from free, public specifications, written into R5's own MIT code. Quill reads specifications, not other programs' code: no code from LibreOffice, AbiWord, Hunspell or another GPL, LGPL or MPL project is read or copied (clean room, as for the CS35L41 driver).

@@ -43,6 +43,7 @@
 				<li><a href="#BParagraph">BParagraph</a> &mdash; Attributes, tab stops and runs of text.</li>
 				<li><a href="#BTextRun">BTextRun</a> and <a href="#BBlock">BBlock</a> &mdash; The parts of a section.</li>
 				<li><a href="#BTable">BTable</a> and <a href="#BImageBlock">BImageBlock</a> &mdash; Tables and pictures between the paragraphs.</li>
+				<li><a href="#references">Links, bookmarks and notes</a> and <a href="#BContentsBlock">BContentsBlock</a> &mdash; Cross-references, footnotes and a table of contents.</li>
 				<li><a href="#BDocumentEdit">BDocumentEdit</a> &mdash; One change that can be undone.</li>
 				<li><a href="#BEditHistory">BEditHistory</a> &mdash; Undo and redo without a limit.</li>
 				<li><a href="#format">The base format</a> &mdash; R5_DOCUMENT_FORMAT, the MIME type and the attributes.</li>
@@ -51,7 +52,7 @@
 		</nav>
 
 		<table class="facts">
-			<tr><th>Declared in</th><td>&lt;document/Document.h&gt;, &lt;document/DocumentEdit.h&gt;, &lt;document/EditHistory.h&gt;, &lt;document/Paragraph.h&gt;, &lt;document/Section.h&gt;, &lt;document/TextRun.h&gt;, &lt;document/Block.h&gt;, &lt;document/Flow.h&gt;, &lt;document/Style.h&gt;, &lt;document/DocumentDefs.h&gt;</td></tr>
+			<tr><th>Declared in</th><td>&lt;document/Document.h&gt;, &lt;document/DocumentEdit.h&gt;, &lt;document/EditHistory.h&gt;, &lt;document/Paragraph.h&gt;, &lt;document/Section.h&gt;, &lt;document/TextRun.h&gt;, &lt;document/Block.h&gt;, &lt;document/Flow.h&gt;, &lt;document/Style.h&gt;, &lt;document/ContentsBlock.h&gt;, &lt;document/DocumentDefs.h&gt;</td></tr>
 			<tr><th>Library</th><td>libr5doc.so (link be and libr5doc.so); both images</td></tr>
 			<tr><th>Source</th><td>distro/doc</td></tr>
 			<tr><th>Contract</th><td>docs/LIBR5.md, "Document Kit"; docs/QUILL.md</td></tr>
@@ -102,7 +103,11 @@
 			height as it lies, orientation, four margins) and its blocks in order. Every section starts on
 			a new page. The page setup also holds the first page number and whether the header
 			(<code class="inline">B_PAGE_HEADER</code>) and the footer (<code class="inline">B_PAGE_FOOTER</code>)
-			are shown. <code class="inline">CountBlocks()</code> and <code class="inline">BlockAt()</code> are
+			are shown, and since format version 3 the number of columns of the body (1 to 4,
+			<code class="inline">columns</code>) and the space between them
+			(<code class="inline">column_spacing</code>). A paragraph with
+			<code class="inline">B_COLUMN_BREAK_BEFORE</code> starts in the next column.
+			<code class="inline">CountBlocks()</code> and <code class="inline">BlockAt()</code> are
 			the body.</p>
 			<div class="member"><div class="sig">const page_setup&amp; PageSetup() const;<br>int32 CountBlocks() const; BBlock* BlockAt(int32 index) const;<br>BFlow* Flow(int32 flow) const;</div>
 				<p><code class="inline">B_BODY_FLOW</code>, <code class="inline">B_HEADER_FLOW</code> or
@@ -239,6 +244,55 @@
 				<p>The table or image at <code class="inline">position</code> becomes a copy of
 				<code class="inline">block</code>, or goes when it is NULL. Change a copy of the table,
 				then replace: every change of a table or image is one undo step.</p></div>
+			<div class="member"><div class="sig">static BDocumentEdit* InsertSection(const BDocument* document, const document_location&amp; position);<br>static BDocumentEdit* RemoveSection(const BDocument* document, int32 section);</div>
+				<p>A section break: the body from the paragraph at <code class="inline">position</code> on
+				becomes a new section with the same page setup, which a program can then change. Removing
+				it joins the section to the one before, which keeps its page setup.</p></div>
+			<div class="member"><div class="sig">static BDocumentEdit* SetLink(const BDocument* document, const document_extent&amp; range, const char* url);<br>static BDocumentEdit* InsertBookmark(const BDocument* document, const document_extent&amp; range, const char* name, const character_attributes&amp; attributes);<br>static BDocumentEdit* InsertNote(const BDocument* document, const document_extent&amp; range, note_kind kind, const character_attributes&amp; attributes);</div>
+				<p>See <a href="#references">links, bookmarks and notes</a>. A NULL URL removes the link.
+				<code class="inline">InsertBookmark()</code> returns NULL when a bookmark of that name is
+				already in the text. <code class="inline">InsertNote()</code> puts the caret in the new note.</p></div>
+		</section>
+
+		<section class="entry" id="references">
+			<div class="entry-header"><h2 class="plain">Links, bookmarks and notes</h2></div>
+			<p>Format version 3. These are kept with the styles and lists, by ID, and change with an edit
+			like a style change, so undo covers them. Copy and paste between documents take them along.</p>
+			<div class="member"><div class="sig">int32 AddLink(const char* url);<br>const char* LinkAt(int32 id) const;<br>int32 FindLink(const char* url) const;</div>
+				<p>A link is an ID in <code class="inline">character_attributes::link</code> on the runs it
+				covers (mask <code class="inline">B_CHARACTER_LINK</code>). The URL is a web or file address,
+				or <code class="inline">"#name"</code> for a bookmark.</p></div>
+			<div class="member"><div class="sig">int32 AddBookmark(const char* name);<br>const char* BookmarkName(int32 id) const;<br>int32 FindBookmark(const char* name) const;<br>status_t GetBookmarkLocation(int32 id, document_location* location) const;<br>status_t RemoveBookmark(int32 id);<br>int32 CountBookmarks() const; int32 BookmarkIDAt(int32 index) const;</div>
+				<p>A bookmark is a name and a <code class="inline">B_FIELD_BOOKMARK</code> run at its place,
+				which shows nothing. A cross-reference is a <code class="inline">B_FIELD_REFERENCE</code> run
+				with the bookmark ID in <code class="inline">field_target</code>; its
+				<code class="inline">field_form</code> says what it shows: the page
+				(<code class="inline">B_REFERENCE_PAGE</code>), the text of the bookmark's paragraph
+				(<code class="inline">B_REFERENCE_TEXT</code>) or "above" or "below"
+				(<code class="inline">B_REFERENCE_DIRECTION</code>).</p></div>
+			<div class="member"><div class="sig">int32 AddNote(note_kind kind);<br>BFlow* NoteAt(int32 id) const;<br>note_kind NoteKind(int32 id) const;<br>status_t RemoveNote(int32 id);<br>int32 CountNotes() const; int32 NoteIDAt(int32 index) const;</div>
+				<p>A footnote (<code class="inline">B_FOOTNOTE</code>) or an endnote
+				(<code class="inline">B_ENDNOTE</code>) is a <code class="inline">B_FIELD_NOTE</code> run in
+				the text and a flow of its own. A <code class="inline">document_location</code> with flow
+				<code class="inline">B_NOTE_FLOW</code> and the ID in <code class="inline">note</code> is a
+				place in it. The number is the note's place among the note runs of its kind; Quill shows
+				footnotes as 1, 2, 3 at the foot of the page and endnotes as i, ii, iii after the last
+				section.</p></div>
+		</section>
+
+		<section class="entry" id="BContentsBlock">
+			<div class="entry-header"><h2>BContentsBlock</h2><span class="kind">class</span></div>
+			<table class="facts"><tr><th>Declared in</th><td>&lt;document/ContentsBlock.h&gt;</td></tr></table>
+			<p>A table of contents, a block of the body (<code class="inline">B_CONTENTS_BLOCK</code>). It
+			keeps only a title and how it looks. The program that lays out the pages makes its entries
+			from the paragraphs in the styles Heading 1 to Heading <em>levels</em>, every time, so the
+			table is always up to date.</p>
+			<div class="member"><div class="sig">const char* Title() const;<br>void SetTitle(const char* title);<br>const contents_format&amp; Format() const;<br>void SetFormat(const contents_format&amp; format);</div>
+				<p><code class="inline">levels</code> is 1 to 3; the flags are
+				<code class="inline">B_CONTENTS_PAGE_NUMBERS</code>, <code class="inline">B_CONTENTS_DOT_LEADERS</code>
+				and <code class="inline">B_CONTENTS_LINKS</code> (an entry goes to its heading).
+				<code class="inline">default_contents_format()</code> gives three levels and all three
+				flags.</p></div>
 		</section>
 
 		<section class="entry" id="BEditHistory">

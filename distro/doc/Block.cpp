@@ -8,6 +8,7 @@
 
 #include <Message.h>
 
+#include <document/ContentsBlock.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
 #include <document/Table.h>
@@ -102,6 +103,14 @@ BBlock::Instantiate(const BMessage* archive)
 			return NULL;
 		}
 		return image;
+	}
+	if (kind == B_CONTENTS_BLOCK) {
+		BContentsBlock* contents = new(std::nothrow) BContentsBlock;
+		if (contents != NULL && contents->SetTo(archive) != B_OK) {
+			delete contents;
+			return NULL;
+		}
+		return contents;
 	}
 	return new(std::nothrow) UnknownBlock(*archive);
 }

@@ -82,6 +82,7 @@ struct BDocumentEdit::Data {
 	int32					flow;
 	int32					table;		// the table block of a cell, or -1
 	int32					cell;		// counted from 1; 0: not in a cell
+	int32					note;		// of B_NOTE_FLOW
 	int32					first;
 	std::vector<BBlock*>	before;
 	std::vector<BBlock*>	after;
@@ -98,6 +99,10 @@ struct BDocumentEdit::Data {
 	document_range			rangeAfter;
 	BString					typed;
 	std::vector<BDocumentEdit*> parts;	// a joined edit
+	// Format version 3: whole sections, from `section` on.
+	bool					sections;
+	std::vector<BSection*>	sectionsBefore;
+	std::vector<BSection*>	sectionsAfter;
 
 	Data()
 		:
@@ -106,10 +111,12 @@ struct BDocumentEdit::Data {
 		flow(B_BODY_FLOW),
 		table(-1),
 		cell(0),
+		note(0),
 		first(0),
 		page(false),
 		shared(false),
-		restyle(false)
+		restyle(false),
+		sections(false)
 	{
 	}
 
@@ -121,6 +128,10 @@ struct BDocumentEdit::Data {
 			delete after[i];
 		for (size_t i = 0; i < parts.size(); i++)
 			delete parts[i];
+		for (size_t i = 0; i < sectionsBefore.size(); i++)
+			delete sectionsBefore[i];
+		for (size_t i = 0; i < sectionsAfter.size(); i++)
+			delete sectionsAfter[i];
 	}
 };
 
@@ -172,6 +183,7 @@ set_place(EditData* data, const document_location& where)
 	data->flow = where.flow;
 	data->table = where.cell != 0 ? where.block : -1;
 	data->cell = where.cell;
+	data->note = where.flow == B_NOTE_FLOW ? where.note : 0;
 	data->first = position_block(where);
 }
 
@@ -185,6 +197,7 @@ place_flow(const BDocument* document, const EditData* data)
 	where.flow = data->flow;
 	where.block = data->table;
 	where.cell = data->table >= 0 ? data->cell : 0;
+	where.note = data->note;
 	return document->FlowAt(where);
 }
 
@@ -196,6 +209,7 @@ valid_range(const BDocument* document, const document_extent& range)
 {
 	if (document == NULL || range.start.section != range.end.section
 		|| range.start.flow != range.end.flow
+		|| range.start.note != range.end.note
 		|| range.start.cell != range.end.cell
 		|| (range.start.cell != 0 && range.start.block != range.end.block))
 		return false;
@@ -234,6 +248,171 @@ map_style(const BDocument* document, const BDocument* fragment, int32 id,
 		return id;
 	const BStyle* named = document->FindStyle(theirs->Name(), kind);
 	return named != NULL ? named->ID() : 0;
+}
+
+
+/*!	What a paste brings that the document does not have yet: links,
+	bookmarks and notes go into a copy of the document, which the edit then
+	takes as its new shared state.
+*/
+struct PasteMap {
+	const BDocument*		document;
+	const BDocument*		fragment;
+	BDocument*				changed;
+	std::vector<std::pair<int32, int32> > bookmarks;
+	std::vector<std::pair<int32, int32> > notes;
+
+	PasteMap(const BDocument* document, const BDocument* fragment)
+		:
+		document(document),
+		fragment(fragment),
+		changed(NULL)
+	{
+	}
+
+	~PasteMap()
+	{
+		delete changed;
+	}
+
+	const BDocument* Current() const
+	{
+		return changed != NULL ? changed : document;
+	}
+
+	BDocument* Changed()
+	{
+		if (changed == NULL)
+			changed = new(std::nothrow) BDocument(*document);
+		return changed;
+	}
+
+	static int32 Find(const std::vector<std::pair<int32, int32> >& map,
+		int32 id)
+	{
+		for (size_t i = 0; i < map.size(); i++) {
+			if (map[i].first == id)
+				return map[i].second;
+		}
+		return 0;
+	}
+
+	int32 Link(int32 id)
+	{
+		if (id == 0)
+			return 0;
+		const char* url = fragment->LinkAt(id);
+		if (url == NULL)
+			return Current()->LinkAt(id) != NULL ? id : 0;
+		int32 own = Current()->FindLink(url);
+		if (own == 0 && Changed() != NULL)
+			own = changed->AddLink(url);
+		return own;
+	}
+
+	//! A bookmark of the fragment as one of the document: the same one
+	//! when the name is the same, else a new one; 0 when the document has
+	//! another bookmark of that name.
+	int32 Bookmark(int32 id, bool place)
+	{
+		int32 mapped = Find(bookmarks, id);
+		if (mapped != 0)
+			return mapped;
+		const char* name = fragment->BookmarkName(id);
+		if (name == NULL)
+			return Current()->BookmarkName(id) != NULL ? id : 0;
+		int32 own = Current()->FindBookmark(name);
+		if (own == id || (own != 0 && !place))
+			return own;
+		if (own != 0)
+			return 0;
+		if (Changed() == NULL)
+			return 0;
+		own = changed->AddBookmark(name);
+		bookmarks.push_back(std::make_pair(id, own));
+		return own;
+	}
+
+	//! A note of the fragment: the same note when the document has it with
+	//! the same text, else a new note with the fragment's text.
+	int32 Note(int32 id)
+	{
+		int32 mapped = Find(notes, id);
+		if (mapped != 0)
+			return mapped;
+		BFlow* theirs = fragment->NoteAt(id);
+		BFlow* own = Current()->NoteAt(id);
+		if (theirs == NULL)
+			return own != NULL ? id : 0;
+		if (own != NULL && same_text(theirs, own))
+			return id;
+		if (Changed() == NULL)
+			return 0;
+		int32 added = changed->AddNote(fragment->NoteKind(id));
+		BFlow* flow = changed->NoteAt(added);
+		if (flow == NULL)
+			return 0;
+		*flow = *theirs;
+		notes.push_back(std::make_pair(id, added));
+		return added;
+	}
+
+	static bool same_text(const BFlow* a, const BFlow* b)
+	{
+		if (a->CountBlocks() != b->CountBlocks())
+			return false;
+		for (int32 i = 0; i < a->CountBlocks(); i++) {
+			BBlock* x = a->BlockAt(i);
+			BBlock* y = b->BlockAt(i);
+			if (x->Kind() != y->Kind())
+				return false;
+			if (x->Kind() == B_PARAGRAPH_BLOCK
+				&& strcmp(static_cast<BParagraph*>(x)->Text(),
+					static_cast<BParagraph*>(y)->Text()) != 0)
+				return false;
+		}
+		return true;
+	}
+};
+
+
+//! Links, bookmarks, cross-references and notes of a pasted paragraph as
+//! those of the document; a field that cannot be kept goes.
+static void
+map_references(PasteMap& map, BParagraph* paragraph)
+{
+	for (int32 i = paragraph->CountRuns() - 1; i >= 0; i--) {
+		int32 offset = 0;
+		for (int32 j = 0; j < i; j++)
+			offset += paragraph->RunAt(j)->Length();
+		const BTextRun* run = paragraph->RunAt(i);
+		character_attributes c = run->Attributes();
+		int32 length = run->Length();
+		if (length <= 0)
+			continue;
+		character_attributes mapped = c;
+		mapped.link = map.Link(c.link);
+		bool drop = false;
+		switch (c.field) {
+			case B_FIELD_BOOKMARK:
+				mapped.field_target = map.Bookmark(c.field_target, true);
+				drop = mapped.field_target == 0;
+				break;
+			case B_FIELD_REFERENCE:
+				mapped.field_target = map.Bookmark(c.field_target, false);
+				break;
+			case B_FIELD_NOTE:
+				mapped.field_target = map.Note(c.field_target);
+				drop = mapped.field_target == 0;
+				break;
+		}
+		if (drop)
+			paragraph->DeleteText(offset, length);
+		else if (mapped != c) {
+			paragraph->SetCharacterAttributes(offset, length, mapped,
+				B_CHARACTER_FIELD | B_CHARACTER_LINK);
+		}
+	}
 }
 
 
@@ -313,6 +492,7 @@ BDocumentEdit::ReplaceRange(const BDocument* document,
 	// and lists of this document. Tables and images go in whole, but not
 	// into a table cell.
 	std::vector<BBlock*> pieces;
+	PasteMap references(document, fragment);
 	for (int32 fs = 0; fragment != NULL && fs < fragment->CountSections();
 			fs++) {
 		BSection* from = fragment->SectionAt(fs);
@@ -320,7 +500,8 @@ BDocumentEdit::ReplaceRange(const BDocument* document,
 			BBlock* block = from->BlockAt(fb);
 			if (block->Kind() != B_PARAGRAPH_BLOCK
 				&& (range.start.cell != 0 || (block->Kind() != B_TABLE_BLOCK
-					&& block->Kind() != B_IMAGE_BLOCK)))
+					&& block->Kind() != B_IMAGE_BLOCK
+					&& block->Kind() != B_CONTENTS_BLOCK)))
 				continue;
 			BBlock* copy = block->Clone();
 			if (copy == NULL)
@@ -328,6 +509,7 @@ BDocumentEdit::ReplaceRange(const BDocument* document,
 			if (fragment != document && copy->Kind() == B_PARAGRAPH_BLOCK) {
 				map_paragraph(document, fragment,
 					static_cast<BParagraph*>(copy));
+				map_references(references, static_cast<BParagraph*>(copy));
 			}
 			if (fragment != document && copy->Kind() == B_TABLE_BLOCK) {
 				BTable* table = static_cast<BTable*>(copy);
@@ -336,6 +518,8 @@ BDocumentEdit::ReplaceRange(const BDocument* document,
 					for (int32 b = 0; b < cell->CountBlocks(); b++) {
 						if (cell->BlockAt(b)->Kind() == B_PARAGRAPH_BLOCK) {
 							map_paragraph(document, fragment,
+								static_cast<BParagraph*>(cell->BlockAt(b)));
+							map_references(references,
 								static_cast<BParagraph*>(cell->BlockAt(b)));
 						}
 					}
@@ -379,6 +563,16 @@ BDocumentEdit::ReplaceRange(const BDocument* document,
 	data->after.push_back(open);
 	int32 caretBlock = firstBlock + (int32)data->after.size() - 1;
 	data->selectionAfter = caret_in(range.start, caretBlock, caretOffset);
+	if (references.changed != NULL) {
+		// The paste brought links, bookmarks or notes.
+		if (document->_ArchiveShared(&data->sharedBefore) != B_OK
+			|| references.changed->_ArchiveShared(&data->sharedAfter)
+				!= B_OK) {
+			delete edit;
+			return NULL;
+		}
+		data->shared = true;
+	}
 	return edit;
 }
 
@@ -807,7 +1001,8 @@ BDocumentEdit::InsertBlock(const BDocument* document,
 {
 	document_extent range = ordered(_range);
 	if (block == NULL || range.start.cell != 0
-		|| (block->Kind() != B_TABLE_BLOCK && block->Kind() != B_IMAGE_BLOCK)
+		|| (block->Kind() != B_TABLE_BLOCK && block->Kind() != B_IMAGE_BLOCK
+			&& block->Kind() != B_CONTENTS_BLOCK)
 		|| !valid_range(document, range))
 		return NULL;
 	page_setup setup = document->SectionAt(range.start.section)->PageSetup();
@@ -852,7 +1047,8 @@ BDocumentEdit::ReplaceBlock(const BDocument* document,
 	BBlock* old = flow != NULL ? flow->BlockAt(position.block) : NULL;
 	if (old == NULL || old->Kind() == B_PARAGRAPH_BLOCK
 		|| (block != NULL && block->Kind() != B_TABLE_BLOCK
-			&& block->Kind() != B_IMAGE_BLOCK))
+			&& block->Kind() != B_IMAGE_BLOCK
+			&& block->Kind() != B_CONTENTS_BLOCK))
 		return NULL;
 	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
@@ -914,6 +1110,31 @@ swap_blocks(BDocument* document, const EditData* data, int32 first,
 }
 
 
+//! Sections `remove` at `first` give way to copies of `add`.
+static status_t
+swap_sections(BDocument* document, int32 first,
+	const std::vector<BSection*>& remove, const std::vector<BSection*>& add)
+{
+	if (first < 0 || first + (int32)remove.size() > document->CountSections())
+		return B_BAD_VALUE;
+	std::vector<BSection*> copies;
+	for (size_t i = 0; i < add.size(); i++) {
+		BSection* copy = new(std::nothrow) BSection(*add[i]);
+		if (copy == NULL) {
+			for (size_t j = 0; j < copies.size(); j++)
+				delete copies[j];
+			return B_NO_MEMORY;
+		}
+		copies.push_back(copy);
+	}
+	for (size_t i = 0; i < remove.size(); i++)
+		delete document->RemoveSection(first);
+	for (size_t i = 0; i < copies.size(); i++)
+		document->AddSection(copies[i], first + (int32)i);
+	return B_OK;
+}
+
+
 status_t
 BDocumentEdit::Do(BDocument* document) const
 {
@@ -936,6 +1157,10 @@ BDocumentEdit::Do(BDocument* document) const
 			return B_BAD_VALUE;
 		section->SetPageSetup(fData->pageAfter);
 		return B_OK;
+	}
+	if (fData->sections) {
+		return swap_sections(document, fData->section, fData->sectionsBefore,
+			fData->sectionsAfter);
 	}
 	if (fData->shared)
 		document->_SetShared(&fData->sharedAfter);
@@ -967,6 +1192,10 @@ BDocumentEdit::Undo(BDocument* document) const
 		section->SetPageSetup(fData->pageBefore);
 		return B_OK;
 	}
+	if (fData->sections) {
+		return swap_sections(document, fData->section, fData->sectionsAfter,
+			fData->sectionsBefore);
+	}
 	status_t status = swap_blocks(document, fData, fData->first,
 		fData->after, fData->before);
 	if (fData->shared)
@@ -987,6 +1216,7 @@ BDocumentEdit::Merge(const BDocumentEdit* next)
 	if (fData->kind != B_EDIT_TYPING || other->kind != B_EDIT_TYPING
 		|| fData->section != other->section || fData->flow != other->flow
 		|| fData->table != other->table || fData->cell != other->cell
+		|| fData->note != other->note || fData->shared || other->shared
 		|| fData->first != other->first
 		|| fData->after.size() != 1 || other->before.size() != 1
 		|| other->after.size() != 1
@@ -1111,6 +1341,229 @@ BDocumentEdit::Join(BDocumentEdit* first, BDocumentEdit* second)
 	edit->fData->selectionAfter = second->fData->selectionAfter;
 	edit->fData->parts.push_back(first);
 	edit->fData->parts.push_back(second);
+	return edit;
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::_SharedEdit(const BDocument* document,
+	const BDocument* changed, const document_extent& selection)
+{
+	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	if (edit == NULL || edit->fData == NULL) {
+		delete edit;
+		return NULL;
+	}
+	Data* data = edit->fData;
+	if (document->_ArchiveShared(&data->sharedBefore) != B_OK
+		|| changed->_ArchiveShared(&data->sharedAfter) != B_OK) {
+		delete edit;
+		return NULL;
+	}
+	data->kind = B_EDIT_REFERENCES;
+	data->shared = true;
+	data->selectionBefore = data->selectionAfter = selection;
+	return edit;
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::InsertSection(const BDocument* document,
+	const document_location& position)
+{
+	if (document == NULL || position.flow != B_BODY_FLOW
+		|| position.cell != 0)
+		return NULL;
+	BParagraph* paragraph = document->ParagraphAt(position);
+	if (paragraph == NULL || position.offset < 0
+		|| position.offset > paragraph->Length())
+		return NULL;
+	BSection* section = document->SectionAt(position.section);
+	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	if (edit == NULL || edit->fData == NULL) {
+		delete edit;
+		return NULL;
+	}
+	Data* data = edit->fData;
+	BSection* old = new(std::nothrow) BSection(*section);
+	BSection* head = new(std::nothrow) BSection(*section);
+	BSection* tail = new(std::nothrow) BSection(*section);
+	if (old == NULL || head == NULL || tail == NULL) {
+		delete old;
+		delete head;
+		delete tail;
+		delete edit;
+		return NULL;
+	}
+	data->sectionsBefore.push_back(old);
+	data->sectionsAfter.push_back(head);
+	data->sectionsAfter.push_back(tail);
+
+	// The head ends with the text before the break, the tail starts with
+	// the text after it.
+	BFlow* headBody = head->Flow(B_BODY_FLOW);
+	for (int32 i = headBody->CountBlocks() - 1; i > position.block; i--)
+		delete headBody->RemoveBlock(i);
+	BParagraph* end = static_cast<BParagraph*>(
+		headBody->BlockAt(position.block));
+	end->DeleteText(position.offset, end->Length() - position.offset);
+	BFlow* tailBody = tail->Flow(B_BODY_FLOW);
+	for (int32 i = 0; i < position.block; i++)
+		delete tailBody->RemoveBlock(0);
+	BParagraph* start = static_cast<BParagraph*>(tailBody->BlockAt(0));
+	start->DeleteText(0, position.offset);
+	paragraph_attributes a = start->Attributes();
+	a.flags &= ~(B_PAGE_BREAK_BEFORE | B_COLUMN_BREAK_BEFORE);
+	start->SetAttributes(a, B_PARAGRAPH_FLAGS);
+	// Page numbers go on from the section before.
+	page_setup setup = tail->PageSetup();
+	setup.first_page_number = 0;
+	tail->SetPageSetup(setup);
+
+	data->kind = B_EDIT_SECTIONS;
+	data->sections = true;
+	data->section = position.section;
+	data->selectionBefore.start = data->selectionBefore.end = position;
+	data->selectionAfter = caret(position.section + 1, B_BODY_FLOW, 0, 0);
+	return edit;
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::RemoveSection(const BDocument* document, int32 index)
+{
+	if (document == NULL || index < 1 || index >= document->CountSections())
+		return NULL;
+	BSection* previous = document->SectionAt(index - 1);
+	BSection* section = document->SectionAt(index);
+	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	if (edit == NULL || edit->fData == NULL) {
+		delete edit;
+		return NULL;
+	}
+	Data* data = edit->fData;
+	BSection* oldPrevious = new(std::nothrow) BSection(*previous);
+	BSection* oldSection = new(std::nothrow) BSection(*section);
+	BSection* joined = new(std::nothrow) BSection(*previous);
+	if (oldPrevious == NULL || oldSection == NULL || joined == NULL) {
+		delete oldPrevious;
+		delete oldSection;
+		delete joined;
+		delete edit;
+		return NULL;
+	}
+	data->sectionsBefore.push_back(oldPrevious);
+	data->sectionsBefore.push_back(oldSection);
+	data->sectionsAfter.push_back(joined);
+	BFlow* body = joined->Flow(B_BODY_FLOW);
+	int32 count = body->CountBlocks();
+	BFlow* from = section->Flow(B_BODY_FLOW);
+	for (int32 b = 0; b < from->CountBlocks(); b++) {
+		BBlock* copy = from->BlockAt(b)->Clone();
+		if (copy == NULL || body->AddBlock(copy) != B_OK) {
+			delete copy;
+			delete edit;
+			return NULL;
+		}
+	}
+	data->kind = B_EDIT_SECTIONS;
+	data->sections = true;
+	data->section = index - 1;
+	data->selectionBefore = caret(index, B_BODY_FLOW, 0, 0);
+	data->selectionAfter = caret(index - 1, B_BODY_FLOW, count, 0);
+	return edit;
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::InsertNote(const BDocument* document,
+	const document_extent& range, note_kind kind,
+	const character_attributes& attributes)
+{
+	if (!valid_range(document, ordered(range)) || range.start.flow
+			== B_NOTE_FLOW)
+		return NULL;
+	BDocument changed(*document);
+	int32 id = changed.AddNote(kind);
+	if (id == 0)
+		return NULL;
+	character_attributes c = attributes;
+	c.field = B_FIELD_NOTE;
+	c.field_target = id;
+	c.field_form = 0;
+	c.link = 0;
+	BDocumentEdit* edit = Join(_SharedEdit(document, &changed, range),
+		InsertText(&changed, range, "\xEF\xBF\xBC", c, B_EDIT_INSERT));
+	if (edit == NULL)
+		return NULL;
+	edit->fData->kind = B_EDIT_REFERENCES;
+	document_extent inNote = {};
+	inNote.start.flow = inNote.end.flow = B_NOTE_FLOW;
+	inNote.start.note = inNote.end.note = id;
+	edit->fData->selectionAfter = inNote;
+	return edit;
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetLink(const BDocument* document,
+	const document_extent& range, const char* url)
+{
+	if (!valid_range(document, ordered(range)))
+		return NULL;
+	character_attributes c;
+	default_character_attributes(&c);
+	if (url == NULL || url[0] == '\0') {
+		c.link = 0;
+		return SetCharacterAttributes(document, range, c, B_CHARACTER_LINK);
+	}
+	c.link = document->FindLink(url);
+	if (c.link != 0)
+		return SetCharacterAttributes(document, range, c, B_CHARACTER_LINK);
+	BDocument changed(*document);
+	c.link = changed.AddLink(url);
+	if (c.link == 0)
+		return NULL;
+	BDocumentEdit* edit = Join(_SharedEdit(document, &changed, range),
+		SetCharacterAttributes(&changed, range, c, B_CHARACTER_LINK));
+	if (edit != NULL)
+		edit->fData->kind = B_EDIT_REFERENCES;
+	return edit;
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::InsertBookmark(const BDocument* document,
+	const document_extent& range, const char* name,
+	const character_attributes& attributes)
+{
+	document_extent at = ordered(range);
+	at.end = at.start;
+	if (name == NULL || name[0] == '\0' || !valid_range(document, at))
+		return NULL;
+	character_attributes c = attributes;
+	c.field = B_FIELD_BOOKMARK;
+	c.field_form = 0;
+	c.link = 0;
+	document_location place;
+	c.field_target = document->FindBookmark(name);
+	BDocumentEdit* edit = NULL;
+	if (c.field_target != 0) {
+		// A name in use stays with its place; one whose place went is
+		// used again.
+		if (document->GetBookmarkLocation(c.field_target, &place) == B_OK)
+			return NULL;
+		edit = InsertText(document, at, "\xEF\xBF\xBC", c, B_EDIT_INSERT);
+	} else {
+		BDocument changed(*document);
+		c.field_target = changed.AddBookmark(name);
+		if (c.field_target == 0)
+			return NULL;
+		edit = Join(_SharedEdit(document, &changed, range),
+			InsertText(&changed, at, "\xEF\xBF\xBC", c, B_EDIT_INSERT));
+	}
+	if (edit != NULL)
+		edit->fData->kind = B_EDIT_REFERENCES;
 	return edit;
 }
 

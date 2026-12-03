@@ -35,9 +35,11 @@ enum {
 // The version this library writes. A reader takes every version; a field it
 // does not know is skipped, a field that is missing takes its default.
 enum {
-	R5_DOCUMENT_FORMAT_VERSION = 2
+	R5_DOCUMENT_FORMAT_VERSION = 3
 	// 2: styles, lists, headers and footers, page number fields, tables
 	// and images.
+	// 3: columns, links, bookmarks, cross-references, footnotes and
+	// endnotes, tables of contents.
 };
 
 // The BFS attributes of a document. Quill writes them on save, a translator
@@ -99,7 +101,13 @@ struct character_attributes {
 									// which a style does not change
 	int32			field;			// document_field; the run's text is
 									// then one U+FFFC
-	uint32			_reserved[5];
+	// Format version 3:
+	int32			link;			// link ID (BDocument::LinkAt()), 0 none
+	int32			field_target;	// of B_FIELD_REFERENCE: a bookmark ID;
+									// of B_FIELD_NOTE and B_FIELD_BOOKMARK:
+									// the note or bookmark ID
+	int32			field_form;		// of B_FIELD_REFERENCE: reference_form
+	uint32			_reserved[2];
 };
 
 
@@ -118,7 +126,9 @@ enum {
 	// Format version 2; not part of B_CHARACTER_ALL.
 	B_CHARACTER_STYLE		= 0x0200,
 	B_CHARACTER_DIRECT		= 0x0400,
-	B_CHARACTER_FIELD		= 0x0800
+	B_CHARACTER_FIELD		= 0x0800,	// field, field_target, field_form
+	// Format version 3; not part of B_CHARACTER_ALL.
+	B_CHARACTER_LINK		= 0x1000
 };
 
 
@@ -126,7 +136,25 @@ enum {
 enum document_field {
 	B_FIELD_NONE			= 0,
 	B_FIELD_PAGE_NUMBER		= 1,
-	B_FIELD_PAGE_COUNT		= 2
+	B_FIELD_PAGE_COUNT		= 2,
+	// Format version 3:
+	B_FIELD_BOOKMARK		= 3,	// a named place; shows nothing
+	B_FIELD_REFERENCE		= 4,	// shows something of a bookmark
+	B_FIELD_NOTE			= 5		// the number of a footnote or endnote
+};
+
+
+// What a cross-reference (B_FIELD_REFERENCE) shows of its bookmark.
+enum reference_form {
+	B_REFERENCE_PAGE		= 0,	// the page number
+	B_REFERENCE_TEXT		= 1,	// the text of its paragraph
+	B_REFERENCE_DIRECTION	= 2		// "above" or "below"
+};
+
+
+enum note_kind {
+	B_FOOTNOTE				= 0,	// at the foot of its page
+	B_ENDNOTE				= 1		// at the end of the document
 };
 
 
@@ -150,7 +178,9 @@ struct paragraph_attributes {
 
 enum {
 	B_PAGE_BREAK_BEFORE			= 0x0001,
-	B_KEEP_WITH_NEXT			= 0x0002
+	B_KEEP_WITH_NEXT			= 0x0002,
+	// Format version 3:
+	B_COLUMN_BREAK_BEFORE		= 0x0004
 };
 
 
@@ -229,7 +259,10 @@ struct page_setup {
 	// Format version 2:
 	int32			first_page_number;	// 0: on from the section before
 	uint32			flags;			// B_PAGE_HEADER, B_PAGE_FOOTER
-	uint32			_reserved[6];
+	// Format version 3:
+	int32			columns;		// of the body text, 1 to 4
+	float			column_spacing;	// between columns
+	uint32			_reserved[4];
 };
 
 
@@ -243,7 +276,11 @@ enum {
 enum document_flow {
 	B_BODY_FLOW			= 0,
 	B_HEADER_FLOW		= 1,
-	B_FOOTER_FLOW		= 2
+	B_FOOTER_FLOW		= 2,
+	// Format version 3: the text of a footnote or endnote, which
+	// document_location::note names. It belongs to the document, not to a
+	// section.
+	B_NOTE_FLOW			= 3
 };
 
 
@@ -267,7 +304,8 @@ struct document_range {
 // it, and the byte offset in the block's UTF-8 text. `flow` is the body,
 // the header or the footer of the section. In a table, `block` is the
 // table, `cell` the cell counted from 1 (0: not in a table) and
-// `cell_block` the block in it.
+// `cell_block` the block in it. In a footnote or endnote, `flow` is
+// B_NOTE_FLOW and `note` its ID; `section` is then not used.
 struct document_location {
 	int32			section;
 	int32			block;
@@ -275,7 +313,9 @@ struct document_location {
 	int32			flow;			// document_flow
 	int32			cell;
 	int32			cell_block;
-	int32			_reserved[2];
+	int32			note;			// of B_NOTE_FLOW: the note ID (format
+									// version 3)
+	int32			_reserved[1];
 };
 
 

@@ -9,6 +9,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-03 - Quill round 3a: columns, sections, links, notes and a table of contents
+
+- **Problem:** after round 2b Quill had one page setup for the whole document, one column, no links, no footnotes and no table of contents; ODT and RTF files with these lost them on opening.
+- **What changed:**
+  - Document Kit, format version 3: sections with their own page setup and up to four columns (`page_setup::columns`, `column_spacing`), `B_COLUMN_BREAK_BEFORE`; links, bookmarks and footnotes and endnotes kept with the styles (`AddLink()`, `AddBookmark()`, `AddNote()` and the rest); fields `B_FIELD_BOOKMARK`, `B_FIELD_REFERENCE` (page, text, above/below) and `B_FIELD_NOTE`; a note is a flow of its own (`B_NOTE_FLOW`); `BContentsBlock` (`r5:kind` 4) keeps only its title and look. New edits: `InsertSection`, `RemoveSection`, `InsertNote`, `SetLink`, `InsertBookmark`. Paste carries links, bookmarks and notes into another document. `GetStyledText()` writes a note as `[1]` with its text after the document. A version 2 file reads as before.
+  - Quill: Insert > Link… (Command+K), Bookmark…, Cross-reference…, Table of contents, Footnote, Endnote, Section break, Column break; Columns (1 to 3) in the Page tab. Layout runs twice so the table of contents and page references show the right pages. Footnotes are reserved at the foot of their page, endnotes follow the last section (i, ii, iii). Command+click follows a link or a contents entry; Backspace at the start of a section removes its break.
+  - ODT writes and reads `text:a`, `text:bookmark`, `text:bookmark-ref`, `text:note`, `text:table-of-content`, `style:columns`, the column break and a master page per section (with its own header and footer). RTF writes and reads HYPERLINK, PAGEREF, REF and TOC fields, `\bkmkstart`, `\footnote` (`\ftnalt` for endnotes), `\sect` with section page and `\cols`, `\page`, `\pagebb` and `\column`.
+- **Deviation from the plan:** the link is set in a small dialog (URL field and Remove link), not in a Link tab of the side panel.
+- **Mistake and fix:** in the QEMU test, text typed after the end of a link (also in the next paragraph and section) became part of the link. Now new text takes a link only when the caret is inside it. This fix is syntax-checked only; it was not in the tested build.
+- **Limits:** a footnote is not split across pages; a footnote in a table cell gets no reserved space; a selection over a section break cannot be deleted in one go (as before); the table of contents in ODT is written with its entries but without page numbers; RTF notes and contents inside tables are not read.
+- **Tested:** syntax check of the Document Kit, Quill, ODT and RTF sources; AMD64 build with `scripts/build-locked.sh` (jam and Mesa exit 0); QEMU with KVM on a copy of the image: Insert > Table of contents, a Heading 1 entry with its page number, a footnote at the foot of page 1, a link set with Command+K, a section break to page 2, Columns 2 in the Page tab with a column break, saved as ODT and opened again with all of these intact (screenshots in `generated/quill-qemu/3a-*.png`). Not tested: bookmarks, cross-references, endnotes, Command+click on a link, RTF save and open, files from LibreOffice or Word.
+
 ## 2026-12-03 - Quill round 2b: tables and images
 
 - **Problem:** after round 2a Quill had no tables and no pictures; ODT tables came in as loose paragraphs and pictures were dropped.

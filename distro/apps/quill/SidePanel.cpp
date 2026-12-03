@@ -118,6 +118,7 @@ enum {
 	kMsgCharacterStyle = 'spcy',
 	kMsgHeaderFooter = 'sphf',
 	kMsgStartAt		= 'spst',
+	kMsgColumns		= 'spcn',
 	kMsgTableSize	= 'spts',
 	kMsgTableCheck	= 'sptc',
 	kMsgShading		= 'spsh',
@@ -547,7 +548,20 @@ SidePanel::_PageCard()
 	fNumbers = numbers;
 	fStartAt = startAt;
 
+	// The columns of the text: one to three.
+	BPopUpMenu* columnsMenu = new BPopUpMenu("columns");
+	for (int32 i = 1; i <= 3; i++) {
+		BMessage* message = new BMessage(kMsgColumns);
+		message->AddInt32("columns", i);
+		BString text;
+		text << i;
+		columnsMenu->AddItem(new BMenuItem(text, message));
+	}
+	columnsMenu->ItemAt(0)->SetMarked(true);
+	fColumnsField = new BMenuField("columns", NULL, columnsMenu);
+
 	fPaper->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	fColumnsField->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	// An item over two columns limits both with its own maximum.
 	BView* wide[] = { numbers, startAt, header, footer };
 	for (size_t i = 0; i < sizeof(wide) / sizeof(wide[0]); i++)
@@ -557,7 +571,9 @@ SidePanel::_PageCard()
 		.Add(label("paper label", B_TRANSLATE("Size")), 0, 0)
 		.Add(fPaper, 1, 0, 2)
 		.Add(label("turn label", B_TRANSLATE("Turn")), 0, 1)
-		.Add(fOrientation, 1, 1, 2);
+		.Add(fOrientation, 1, 1, 2)
+		.Add(label("columns label", B_TRANSLATE("Columns")), 0, 2)
+		.Add(fColumnsField, 1, 2, 2);
 	BGridLayout* margin = BLayoutBuilder::Grid<>()
 		.Add(label("top label", B_TRANSLATE("Top")), 0, 0)
 		.Add(fTopMargin, 1, 0)
@@ -612,6 +628,7 @@ SidePanel::AttachedToWindow()
 	for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++)
 		lengths[i]->SetTarget(this);
 	fPaper->Menu()->SetTargetForItems(this);
+	fColumnsField->Menu()->SetTargetForItems(this);
 	fOrientation->SetTarget(this);
 	fHeader->SetTarget(this);
 	fFooter->SetTarget(this);
@@ -1190,6 +1207,18 @@ SidePanel::Update(const BDocumentKit::character_attributes& character,
 	start << (page.first_page_number > 0 ? page.first_page_number : 1);
 	if (start != fStartAt->Text() && !fStartAt->TextView()->IsFocus())
 		fStartAt->SetText(start);
+	int32 columns = std::max<int32>(1, std::min<int32>(4, page.columns));
+	BMenuItem* columnsItem = fColumnsField->Menu()->ItemAt(columns - 1);
+	if (columnsItem != NULL)
+		columnsItem->SetMarked(true);
+	else {
+		BMenuItem* marked = fColumnsField->Menu()->FindMarked();
+		if (marked != NULL)
+			marked->SetMarked(false);
+		BString text;
+		text << columns;
+		fColumnsField->MenuItem()->SetLabel(text);
+	}
 }
 
 
@@ -1250,6 +1279,7 @@ SidePanel::_SendPage()
 	message.AddBool("header", fHeader->Value() != 0);
 	message.AddBool("footer", fFooter->Value() != 0);
 	message.AddInt32("first number", fPage.first_page_number);
+	message.AddInt32("columns", std::max<int32>(1, fPage.columns));
 	Window()->PostMessage(&message);
 }
 
@@ -1423,6 +1453,10 @@ SidePanel::MessageReceived(BMessage* message)
 			break;
 		}
 		case kMsgHeaderFooter:
+			_SendPage();
+			break;
+		case kMsgColumns:
+			fPage.columns = message->GetInt32("columns", 1);
 			_SendPage();
 			break;
 		case kMsgStartAt:

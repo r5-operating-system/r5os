@@ -17,6 +17,7 @@
 
 #include <String.h>
 
+#include <document/ContentsBlock.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
@@ -241,6 +242,11 @@ private:
 			void				_ReadStyle(pugi::xml_node node, Style& style);
 			void				_ReadPage(pugi::xml_node styles,
 									pugi::xml_node automatic);
+			page_setup			_PageLayout(const std::string& name) const;
+			void				_Note(pugi::xml_node node,
+									const TextProperties& text);
+			void				_Contents(pugi::xml_node node);
+			int32				_Bookmark(const char* name);
 			void				_ReadMeta(pugi::xml_node meta);
 
 			void				_Resolve(const std::string& name,
@@ -279,6 +285,10 @@ private:
 			bool				fTooDeep;
 			bool				fListHeader;
 			pugi::xml_node		fMaster;
+			std::map<std::string, pugi::xml_node> fMasters;
+			pugi::xml_node		fLayouts;
+				// styles.xml's automatic styles: the page layouts
+			std::vector<std::string> fSectionMasters;
 			mz_zip_archive*		fZip;
 			std::map<std::string, pugi::xml_node> fStyleNodes;
 				// every style:style by name, for tables and pictures
@@ -467,6 +477,8 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 		if (breakBefore[0] != '\0' || keep[0] != '\0') {
 			if (strcmp(breakBefore, "page") == 0)
 				a.flags |= B_PAGE_BREAK_BEFORE;
+			else if (strcmp(breakBefore, "column") == 0)
+				a.flags |= B_COLUMN_BREAK_BEFORE;
 			if (strcmp(keep, "always") == 0)
 				a.flags |= B_KEEP_WITH_NEXT;
 			mask |= B_PARAGRAPH_FLAGS;
@@ -512,6 +524,11 @@ Reader::_ReadPage(pugi::xml_node styles, pugi::xml_node automatic)
 	if (master)
 		layoutName = master.attribute("style:page-layout-name").value();
 	fMaster = master;
+	fLayouts = automatic;
+	for (pugi::xml_node node = styles.child("office:master-styles")
+			.child("style:master-page"); node;
+			node = node.next_sibling("style:master-page"))
+		fMasters[node.attribute("style:name").value()] = node;
 	pugi::xml_node layout;
 	for (pugi::xml_node node = automatic.child("style:page-layout"); node;
 			node = node.next_sibling("style:page-layout")) {
@@ -539,6 +556,123 @@ Reader::_ReadPage(pugi::xml_node styles, pugi::xml_node automatic)
 	fPage.orientation = strcmp(
 		properties.attribute("style:print-orientation").value(), "landscape")
 		== 0 ? B_PAGE_LANDSCAPE : B_PAGE_PORTRAIT;
+	pugi::xml_node columns = properties.child("style:columns");
+	if (columns) {
+		fPage.columns = std::max(1, std::min(4,
+			columns.attribute("fo:column-count").as_int(1)));
+		fPage.column_spacing = parse_length(
+			columns.attribute("fo:column-gap").value(),
+			fPage.column_spacing);
+	}
+}
+
+
+//! The page setup of a master page: fPage with its page layout.
+page_setup
+Reader::_PageLayout(const std::string& masterName) const
+{
+	page_setup page = fPage;
+	std::map<std::string, pugi::xml_node>::const_iterator master
+		= fMasters.find(masterName);
+	if (master == fMasters.end())
+		return page;
+	std::string layoutName
+		= master->second.attribute("style:page-layout-name").value();
+	pugi::xml_node properties;
+	for (pugi::xml_node node = fLayouts.child("style:page-layout"); node;
+			node = node.next_sibling("style:page-layout")) {
+		if (layoutName == node.attribute("style:name").value()) {
+			properties = node.child("style:page-layout-properties");
+			break;
+		}
+	}
+	if (!properties)
+		return page;
+	page.width = parse_length(properties.attribute("fo:page-width").value(),
+		page.width);
+	page.height = parse_length(properties.attribute("fo:page-height").value(),
+		page.height);
+	page.top_margin = parse_length(
+		properties.attribute("fo:margin-top").value(), page.top_margin);
+	page.bottom_margin = parse_length(
+		properties.attribute("fo:margin-bottom").value(), page.bottom_margin);
+	page.left_margin = parse_length(
+		properties.attribute("fo:margin-left").value(), page.left_margin);
+	page.right_margin = parse_length(
+		properties.attribute("fo:margin-right").value(), page.right_margin);
+	page.orientation = strcmp(
+		properties.attribute("style:print-orientation").value(), "landscape")
+		== 0 ? B_PAGE_LANDSCAPE : B_PAGE_PORTRAIT;
+	pugi::xml_node columns = properties.child("style:columns");
+	page.columns = std::max(1, std::min(4,
+		columns.attribute("fo:column-count").as_int(1)));
+	if (columns) {
+		page.column_spacing = parse_length(
+			columns.attribute("fo:column-gap").value(), page.column_spacing);
+	}
+	page.flags = 0;
+	page.first_page_number = 0;
+	return page;
+}
+
+
+int32
+Reader::_Bookmark(const char* name)
+{
+	if (name == NULL || name[0] == '\0')
+		return 0;
+	int32 id = fDocument.FindBookmark(name);
+	return id != 0 ? id : fDocument.AddBookmark(name);
+}
+
+
+void
+Reader::_Note(pugi::xml_node node, const TextProperties& text)
+{
+	int32 id = fDocument.AddNote(strcmp(
+		node.attribute("text:note-class").value(), "endnote") == 0
+			? B_ENDNOTE : B_FOOTNOTE);
+	BFlow* flow = fDocument.NoteAt(id);
+	if (flow == NULL)
+		return;
+	// The note's paragraphs, read like a table cell; a picture of the
+	// paragraph around it stays with that paragraph.
+	std::vector<BImageBlock*> outerImages;
+	outerImages.swap(fPendingImages);
+	_CellFlow(node.child("text:note-body"), flow);
+	for (size_t i = 0; i < fPendingImages.size(); i++)
+		delete fPendingImages[i];
+	fPendingImages.swap(outerImages);
+
+	TextProperties field = text;
+	field.attributes.field = B_FIELD_NOTE;
+	field.attributes.field_target = id;
+	field.attributes.link = 0;
+	_Append("\xef\xbf\xbc", field);
+	fLastWasSpace = false;
+}
+
+
+void
+Reader::_Contents(pugi::xml_node node)
+{
+	BContentsBlock* contents = new(std::nothrow) BContentsBlock;
+	if (contents == NULL)
+		throw (status_t)B_NO_MEMORY;
+	pugi::xml_node source = node.child("text:table-of-content-source");
+	contents_format format = contents->Format();
+	format.levels = std::max(1, std::min(3,
+		source.attribute("text:outline-level").as_int(3)));
+	contents->SetFormat(format);
+	std::string title = source.child("text:index-title-template")
+		.child_value();
+	if (title.empty()) {
+		pugi::xml_node heading = node.child("text:index-body")
+			.child("text:index-title").child("text:p");
+		title = heading.text().get();
+	}
+	contents->SetTitle(title.c_str());
+	_AddBlock(contents);
 }
 
 
@@ -808,10 +942,42 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 				? B_FIELD_PAGE_NUMBER : B_FIELD_PAGE_COUNT;
 			_Append("\xef\xbf\xbc", field);
 			fLastWasSpace = false;
-		} else if (strcmp(name, "text:note") == 0
-			|| strcmp(name, "office:annotation") == 0
-			|| strcmp(name, "text:bookmark-ref") == 0) {
-			// Notes and comments come in a later round.
+		} else if (strcmp(name, "text:a") == 0) {
+			TextProperties linked = text;
+			const char* href = child.attribute("xlink:href").value();
+			linked.attributes.link = href[0] != '\0'
+				? fDocument.AddLink(href) : 0;
+			_Inline(child, linked);
+		} else if (strcmp(name, "text:bookmark") == 0
+			|| strcmp(name, "text:bookmark-start") == 0) {
+			int32 id = _Bookmark(child.attribute("text:name").value());
+			document_location place;
+			if (id != 0
+				&& fDocument.GetBookmarkLocation(id, &place) != B_OK) {
+				TextProperties field = text;
+				field.attributes.field = B_FIELD_BOOKMARK;
+				field.attributes.field_target = id;
+				field.attributes.link = 0;
+				_Append("\xef\xbf\xbc", field);
+			}
+		} else if (strcmp(name, "text:bookmark-ref") == 0) {
+			int32 id = _Bookmark(child.attribute("text:ref-name").value());
+			const char* format
+				= child.attribute("text:reference-format").value();
+			if (id != 0) {
+				TextProperties field = text;
+				field.attributes.field = B_FIELD_REFERENCE;
+				field.attributes.field_target = id;
+				field.attributes.field_form = strcmp(format, "text") == 0
+					? B_REFERENCE_TEXT : strcmp(format, "direction") == 0
+						? B_REFERENCE_DIRECTION : B_REFERENCE_PAGE;
+				_Append("\xef\xbf\xbc", field);
+				fLastWasSpace = false;
+			}
+		} else if (strcmp(name, "text:note") == 0)
+			_Note(child, text);
+		else if (strcmp(name, "office:annotation") == 0) {
+			// Comments come in a later round.
 		} else if (strcmp(name, "draw:frame") == 0)
 			_Image(child);
 		else
@@ -825,6 +991,39 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 void
 Reader::_Paragraph(pugi::xml_node node)
 {
+	// A paragraph in the body whose style names a master page starts a
+	// section with that page.
+	std::map<std::string, pugi::xml_node>::iterator styleNode
+		= fStyleNodes.find(node.attribute("text:style-name").value());
+	const char* masterName = styleNode != fStyleNodes.end()
+		? styleNode->second.attribute("style:master-page-name").value() : "";
+	if (masterName[0] != '\0' && fSection != NULL
+		&& fFlow == fSection->Flow(B_BODY_FLOW) && fList == 0
+		&& !(fFlow->CountBlocks() == 1 && fFirstParagraph)) {
+		BSection* section = new(std::nothrow) BSection(
+			_PageLayout(masterName));
+		BParagraph* first = new(std::nothrow) BParagraph(
+			fBaseText.attributes);
+		if (section == NULL || first == NULL
+			|| section->AddBlock(first) != B_OK) {
+			delete section;
+			delete first;
+			throw (status_t)B_NO_MEMORY;
+		}
+		fDocument.AddSection(section);
+		fSection = section;
+		fSectionMasters.push_back(masterName);
+		fFlow = section->Flow(B_BODY_FLOW);
+		fParagraph = first;
+		fFirstParagraph = true;
+		fLastImage = NULL;
+	} else if (masterName[0] != '\0' && fFirstParagraph && fSection != NULL
+		&& fDocument.CountSections() == 1 && !fSectionMasters.empty()
+		&& fFlow == fSection->Flow(B_BODY_FLOW)) {
+		// The first paragraph names the master page of the first section.
+		fSection->SetPageSetup(_PageLayout(masterName));
+		fSectionMasters[0] = masterName;
+	}
 	if (fFirstParagraph)
 		fFirstParagraph = false;
 	else {
@@ -1433,6 +1632,11 @@ Reader::_Body(pugi::xml_node node)
 			fListHeader = outer;
 		} else if (strcmp(name, "table:table") == 0)
 			_Table(child);
+		else if (strcmp(name, "text:table-of-content") == 0) {
+			if (fFlow != NULL && fSection != NULL
+				&& fFlow == fSection->Flow(B_BODY_FLOW))
+				_Contents(child);
+		}
 		else if (strcmp(name, "text:list-item") == 0
 			|| strcmp(name, "text:section") == 0) {
 			_Body(child);
@@ -1502,6 +1706,7 @@ Reader::Read(const void* data, size_t size)
 	fSection->AddBlock(fParagraph);
 	fDocument.AddSection(fSection);
 	fFlow = fSection->Flow(B_BODY_FLOW);
+	fSectionMasters.push_back(std::string());
 
 	try {
 		_Body(contentRoot.child("office:body").child("office:text"));
@@ -1515,26 +1720,34 @@ Reader::Read(const void* data, size_t size)
 			{ "style:header", B_HEADER_FLOW, B_PAGE_HEADER },
 			{ "style:footer", B_FOOTER_FLOW, B_PAGE_FOOTER }
 		};
-		page_setup page = fSection->PageSetup();
-		for (size_t i = 0; i < sizeof(kParts) / sizeof(kParts[0]); i++) {
-			pugi::xml_node part = fMaster.child(kParts[i].name);
-			if (!part || strcmp(part.attribute("style:display").value(),
-					"false") == 0)
-				continue;
-			page.flags |= kParts[i].flag;
-			_Flow(part, fSection->Flow(kParts[i].flow));
-		}
-		fSection->SetPageSetup(page);
+		for (int32 s = 0; s < fDocument.CountSections(); s++) {
+			BSection* section = fDocument.SectionAt(s);
+			pugi::xml_node master = fMaster;
+			if (s < (int32)fSectionMasters.size()
+				&& !fSectionMasters[s].empty())
+				master = fMasters[fSectionMasters[s]];
+			page_setup page = section->PageSetup();
+			for (size_t i = 0; i < sizeof(kParts) / sizeof(kParts[0]); i++) {
+				pugi::xml_node part = master.child(kParts[i].name);
+				if (!part || strcmp(part.attribute("style:display").value(),
+						"false") == 0)
+					continue;
+				page.flags |= kParts[i].flag;
+				_Flow(part, section->Flow(kParts[i].flow));
+			}
+			section->SetPageSetup(page);
 
-		// The body ends with a paragraph, also after a table or picture.
-		BFlow* body = fSection->Flow(B_BODY_FLOW);
-		if (body->CountBlocks() == 0 || body->BlockAt(body->CountBlocks()
-				- 1)->Kind() != B_PARAGRAPH_BLOCK) {
-			BParagraph* last = new(std::nothrow) BParagraph(
-				fBaseText.attributes);
-			if (last == NULL || body->AddBlock(last) != B_OK) {
-				delete last;
-				throw (status_t)B_NO_MEMORY;
+			// The body ends with a paragraph, also after a table or
+			// picture.
+			BFlow* body = section->Flow(B_BODY_FLOW);
+			if (body->CountBlocks() == 0 || body->BlockAt(body->CountBlocks()
+					- 1)->Kind() != B_PARAGRAPH_BLOCK) {
+				BParagraph* last = new(std::nothrow) BParagraph(
+					fBaseText.attributes);
+				if (last == NULL || body->AddBlock(last) != B_OK) {
+					delete last;
+					throw (status_t)B_NO_MEMORY;
+				}
 			}
 		}
 	} catch (status_t status) {

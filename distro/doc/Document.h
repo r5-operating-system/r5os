@@ -84,7 +84,8 @@ public:
 
 			// B_STYLED_TEXT_FORMAT: text and Haiku's run array. Page,
 			// paragraph attributes and highlight are not in that format; a
-			// list item starts with its label, and a field is left out.
+			// list item starts with its label, and a field is left out (a
+			// note is "[1]", its text after the document; format version 3).
 			// The caller frees *runs with BTextView::FreeRunArray(); runs may
 			// be NULL for the text alone.
 			status_t			GetStyledText(BString* text,
@@ -160,6 +161,37 @@ public:
 			// or footer of its section.
 			BFlow*				FlowAt(const document_location& position)
 									const;
+
+	// Format version 3. Links, bookmarks and notes are kept with the styles
+	// and lists; a change of them is a BDocumentEdit like a style change.
+
+			// Links, by ID: a URL, or "#name" for a bookmark. AddLink()
+			// returns the ID the URL already has, or a new one (0 on
+			// error); FindLink() returns 0 when the URL has none.
+			int32				AddLink(const char* url);
+			const char*			LinkAt(int32 id) const;
+			int32				FindLink(const char* url) const;
+
+			// Bookmarks, by ID: a name. The place of a bookmark is its
+			// B_FIELD_BOOKMARK run (BDocumentEdit::InsertBookmark()).
+			int32				AddBookmark(const char* name);
+			const char*			BookmarkName(int32 id) const;
+			int32				FindBookmark(const char* name) const;
+			status_t			GetBookmarkLocation(int32 id,
+									document_location* location) const;
+			status_t			RemoveBookmark(int32 id);
+			int32				CountBookmarks() const;
+			int32				BookmarkIDAt(int32 index) const;
+
+			// Footnotes and endnotes, by ID: each a flow of its own
+			// (B_NOTE_FLOW) with at least one paragraph. Its number is its
+			// place among the B_FIELD_NOTE runs of its kind.
+			int32				AddNote(note_kind kind);
+			BFlow*				NoteAt(int32 id) const;
+			note_kind			NoteKind(int32 id) const;
+			status_t			RemoveNote(int32 id);
+			int32				CountNotes() const;
+			int32				NoteIDAt(int32 index) const;
 
 private:
 	friend class BDocumentEdit;

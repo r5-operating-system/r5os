@@ -28,8 +28,11 @@ enum document_edit_kind {
 	B_EDIT_PAGE				= 6,	// page size, orientation, margins
 	B_EDIT_STYLES			= 7,	// a style set, changed or removed
 	B_EDIT_LISTS			= 8,	// paragraphs into or out of a list
-	B_EDIT_BLOCKS			= 9		// a table or an image added, changed
+	B_EDIT_BLOCKS			= 9,	// a table or an image added, changed
 									// or removed
+	// Format version 3:
+	B_EDIT_SECTIONS			= 10,	// a section break added or removed
+	B_EDIT_REFERENCES		= 11	// a link, bookmark or note added
 };
 
 
@@ -165,8 +168,44 @@ public:
 									const document_extent& before,
 									const document_extent& after);
 
+	// Format version 3.
+
+	// A section break at `position` in the body (not in a table cell):
+	// the text after it starts a new section with the same page setup,
+	// on a new page; the caret goes there.
+	static	BDocumentEdit*		InsertSection(const BDocument* document,
+									const document_location& position);
+	// The section break before section `section` (1 or more) goes: its
+	// body joins the section before, which keeps its page setup.
+	static	BDocumentEdit*		RemoveSection(const BDocument* document,
+									int32 section);
+	// A footnote or endnote: its number (a B_FIELD_NOTE run with
+	// `attributes`) in place of `range`, and an empty note, where the
+	// caret goes.
+	static	BDocumentEdit*		InsertNote(const BDocument* document,
+									const document_extent& range,
+									note_kind kind,
+									const character_attributes& attributes);
+	// The text in `range` links to `url` (a URL, or "#name" for a
+	// bookmark); NULL or "" removes the link.
+	static	BDocumentEdit*		SetLink(const BDocument* document,
+									const document_extent& range,
+									const char* url);
+	// A bookmark named `name` at the start of `range`; NULL when the
+	// document has a bookmark of that name in its text.
+	static	BDocumentEdit*		InsertBookmark(const BDocument* document,
+									const document_extent& range,
+									const char* name,
+									const character_attributes& attributes);
+
 private:
 			struct Data;
+
+	// An edit of the links, bookmarks, notes, styles and lists alone: from
+	// those of `document` to those of `changed`.
+	static	BDocumentEdit*		_SharedEdit(const BDocument* document,
+									const BDocument* changed,
+									const document_extent& selection);
 
 								BDocumentEdit();
 								BDocumentEdit(const BDocumentEdit&);

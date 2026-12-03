@@ -7,6 +7,7 @@
 #include "DocumentLayout.h"
 
 #include <Bitmap.h>
+#include <Catalog.h>
 #include <DataIO.h>
 #include <FindDirectory.h>
 #include <Path.h>
@@ -16,11 +17,13 @@
 #include <View.h>
 
 #include <document/Block.h>
+#include <document/ContentsBlock.h>
 #include <document/Document.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
+#include <document/Style.h>
 #include <document/Table.h>
 #include <document/TextRun.h>
 
@@ -28,9 +31,15 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <algorithm>
+#include <set>
+
+
+#undef B_TRANSLATION_CONTEXT
+#define B_TRANSLATION_CONTEXT "DocumentLayout"
 
 
 namespace Quill {
@@ -38,6 +47,10 @@ namespace Quill {
 
 static const float kPageGap = 24.0f;		// points between pages
 static const char* kFallbackFamily = "Noto Serif";
+static const float kNoteGap = 12.0f;		// above the first footnote
+static const float kNoteSpacing = 3.0f;		// between notes
+static const float kNoteIndent = 14.0f;		// the text after its number
+static const rgb_color kLinkColor = { 0, 102, 204, 255 };
 
 
 struct DocumentLayout::Field {
@@ -45,6 +58,8 @@ struct DocumentLayout::Field {
 	int32			length;			// its bytes in the paragraph
 	int32			layoutStart;	// in the laid-out text: its value
 	int32			layoutLength;
+	int32			kind;			// document_field
+	int32			target;			// its bookmark or note
 };
 
 
@@ -68,6 +83,15 @@ struct DocumentLayout::Box {
 	BRect			frame;			// of an image, on the canvas
 	int32			framePage;
 	std::shared_ptr<BBitmap> bitmap;
+	int32			note = 0;		// of B_NOTE_FLOW
+};
+
+
+struct DocumentLayout::NoteLayout {
+	std::vector<Box> boxes;
+	std::vector<float> tops;
+	float			height;
+	float			width;
 };
 
 
@@ -105,7 +129,8 @@ struct DocumentLayout::Decoration {
 		kFrame,
 		kLine,			// from the left top to the right bottom
 		kImage,
-		kCaption
+		kCaption,
+		kEntry			// a line of a table of contents
 	};
 	int32			page;
 	int32			kind;
@@ -114,6 +139,13 @@ struct DocumentLayout::Decoration {
 	float			width;
 	int32			box;			// of an image or a caption
 	std::string		text;
+	// Of an entry: its look, its page number, and its heading.
+	std::string		family;
+	uint16			face = 0;
+	float			size = 0;
+	std::string		number;
+	bool			leader = false;
+	document_location target = {};
 };
 
 
@@ -170,7 +202,69 @@ make_position(int32 section, int32 block, int32 offset,
 	position.flow = flow;
 	position.cell = 0;
 	position.cell_block = 0;
+	position.note = 0;
 	return position;
+}
+
+
+//! N for a paragraph in the style "Heading N", else 0.
+static int32
+heading_level(const BDocument& document,
+	const BDocumentKit::BParagraph* paragraph)
+{
+	const BDocumentKit::BStyle* style
+		= document.FindStyle(paragraph->Attributes().style);
+	if (style == NULL || strncmp(style->Name(), "Heading ", 8) != 0)
+		return 0;
+	int32 level = atoi(style->Name() + 8);
+	return level >= 1 && level <= 9 ? level : 0;
+}
+
+
+//! The text of a paragraph without its fields, trimmed, at most `limit`
+//! bytes.
+static std::string
+plain_text(const BDocumentKit::BParagraph* paragraph, size_t limit)
+{
+	std::string text;
+	const char* bytes = paragraph->Text();
+	for (int32 i = 0; bytes[i] != '\0'; i++) {
+		if (strncmp(bytes + i, "\xef\xbf\xbc", 3) == 0) {
+			i += 2;
+			continue;
+		}
+		text += bytes[i] == '\t' ? ' ' : bytes[i];
+	}
+	size_t first = text.find_first_not_of(' ');
+	if (first == std::string::npos)
+		return std::string();
+	text = text.substr(first, text.find_last_not_of(' ') - first + 1);
+	if (text.size() > limit) {
+		size_t end = limit;
+		while (end > 0 && (text[end] & 0xc0) == 0x80)
+			end--;
+		text = text.substr(0, end) + "\xe2\x80\xa6";
+	}
+	return text;
+}
+
+
+static std::string
+roman_number(int32 value)
+{
+	static const struct { int32 value; const char* text; } kDigits[] = {
+		{ 1000, "m" }, { 900, "cm" }, { 500, "d" }, { 400, "cd" },
+		{ 100, "c" }, { 90, "xc" }, { 50, "l" }, { 40, "xl" }, { 10, "x" },
+		{ 9, "ix" }, { 5, "v" }, { 4, "iv" }, { 1, "i" }
+	};
+	std::string text;
+	for (size_t i = 0; i < sizeof(kDigits) / sizeof(kDigits[0]); i++) {
+		while (value >= kDigits[i].value) {
+			text += kDigits[i].text;
+			value -= kDigits[i].value;
+		}
+	}
+	return text;
 }
 
 
@@ -361,6 +455,17 @@ DocumentLayout::_Input(const BDocument& document,
 		input.firstIndent = 0;
 		label = text.String();
 		labelX = input.leftIndent - level.hanging;
+	} else if (where.flow == B_NOTE_FLOW && where.block == 0) {
+		// A note starts with its number.
+		std::map<int32, int32>::const_iterator number
+			= fNoteNumbers.find(where.note);
+		if (number != fNoteNumbers.end()) {
+			label = document.NoteKind(where.note) == B_ENDNOTE
+				? roman_number(number->second)
+				: std::to_string(number->second);
+			labelX = input.leftIndent;
+			input.firstIndent = std::max(input.firstIndent, kNoteIndent);
+		}
 	}
 
 	// The runs; a field is its value ("#" outside a page's header and
@@ -377,20 +482,22 @@ DocumentLayout::_Input(const BDocument& document,
 			look.size = defaultSize;
 		std::string piece(textRun->Text(), textRun->Length());
 		if (look.field != B_FIELD_NONE) {
-			int32 value = look.field == B_FIELD_PAGE_COUNT
-				? pageCount : pageNumber;
-			char number[16];
-			if (value > 0)
-				snprintf(number, sizeof(number), "%" B_PRId32, value);
-			else
-				strlcpy(number, "#", sizeof(number));
+			document_location at = where;
+			at.offset = documentOffset;
+			std::string value = _FieldText(document, at, look, pageNumber,
+				pageCount);
+			// A note number is drawn smaller and raised.
+			if (look.field == B_FIELD_NOTE)
+				look.size *= 0.65f;
 			Field field;
 			field.start = documentOffset;
 			field.layoutStart = (int32)input.text.size();
-			field.layoutLength = (int32)strlen(number);
+			field.layoutLength = (int32)value.size();
 			field.length = textRun->Length();
+			field.kind = look.field;
+			field.target = look.field_target;
 			fields.push_back(field);
-			piece = number;
+			piece = value;
 		}
 		LayoutRun run;
 		run.start = (int32)input.text.size();
@@ -429,8 +536,177 @@ DocumentLayout::_Input(const BDocument& document,
 }
 
 
+std::string
+DocumentLayout::_FieldText(const BDocument& document,
+	const document_location& where, const character_attributes& look,
+	int32 pageNumber, int32 pageCount)
+{
+	using namespace BDocumentKit;
+
+	switch (look.field) {
+		case B_FIELD_PAGE_NUMBER:
+		case B_FIELD_PAGE_COUNT:
+		{
+			int32 value = look.field == B_FIELD_PAGE_COUNT
+				? pageCount : pageNumber;
+			return value > 0 ? std::to_string(value) : std::string("#");
+		}
+		case B_FIELD_BOOKMARK:
+			// A place in the text, not shown: a zero width space.
+			return "\xe2\x80\x8b";
+		case B_FIELD_NOTE:
+		{
+			std::map<int32, int32>::const_iterator found
+				= fNoteNumbers.find(look.field_target);
+			if (found == fNoteNumbers.end())
+				return "?";
+			return document.NoteKind(look.field_target) == B_ENDNOTE
+				? roman_number(found->second)
+				: std::to_string(found->second);
+		}
+		case B_FIELD_REFERENCE:
+		{
+			document_location at;
+			if (document.GetBookmarkLocation(look.field_target, &at) != B_OK)
+				return "?";
+			if (look.field_form == B_REFERENCE_TEXT) {
+				BParagraph* paragraph = document.ParagraphAt(at);
+				std::string text = paragraph != NULL
+					? plain_text(paragraph, 80) : std::string();
+				return text.empty() ? std::string("?") : text;
+			}
+			if (look.field_form == B_REFERENCE_DIRECTION) {
+				return compare_positions(at, where) < 0
+					? B_TRANSLATE("above") : B_TRANSLATE("below");
+			}
+			fNeedsPages = true;
+			std::map<int32, int32>::const_iterator found
+				= fBookmarkPages.find(look.field_target);
+			return found != fBookmarkPages.end()
+				? std::to_string(found->second) : std::string("#");
+		}
+	}
+	return "#";
+}
+
+
+void
+DocumentLayout::_NumberNotes(const BDocument& document)
+{
+	using namespace BDocumentKit;
+
+	fNoteNumbers.clear();
+	fEndnotes.clear();
+	int32 counts[2] = { 0, 0 };
+	auto number = [&](BParagraph* paragraph) {
+		for (int32 r = 0; r < paragraph->CountRuns(); r++) {
+			const character_attributes& c = paragraph->RunAt(r)->Attributes();
+			if (c.field != B_FIELD_NOTE
+				|| document.NoteAt(c.field_target) == NULL
+				|| fNoteNumbers.find(c.field_target) != fNoteNumbers.end())
+				continue;
+			int32 kind = document.NoteKind(c.field_target) == B_ENDNOTE
+				? 1 : 0;
+			fNoteNumbers[c.field_target] = ++counts[kind];
+			if (kind == 1)
+				fEndnotes.push_back(c.field_target);
+		}
+	};
+	for (int32 s = 0; s < document.CountSections(); s++) {
+		BSection* section = document.SectionAt(s);
+		for (int32 b = 0; b < section->CountBlocks(); b++) {
+			BBlock* block = section->BlockAt(b);
+			if (block->Kind() == B_PARAGRAPH_BLOCK)
+				number(static_cast<BParagraph*>(block));
+			if (block->Kind() != B_TABLE_BLOCK)
+				continue;
+			BTable* table = static_cast<BTable*>(block);
+			for (int32 c = 0; c < table->CountCells(); c++) {
+				BFlow* cell = table->CellAt(c);
+				for (int32 cb = 0; cb < cell->CountBlocks(); cb++) {
+					if (cell->BlockAt(cb)->Kind() == B_PARAGRAPH_BLOCK)
+						number(static_cast<BParagraph*>(cell->BlockAt(cb)));
+				}
+			}
+		}
+	}
+}
+
+
+const DocumentLayout::NoteLayout&
+DocumentLayout::_NoteLayout(const BDocument& document, int32 note,
+	float width, std::map<uint64_t, Box>& old)
+{
+	std::map<int32, NoteLayout>::iterator found = fNoteLayouts.find(note);
+	if (found != fNoteLayouts.end() && found->second.width == width)
+		return found->second;
+	NoteLayout& layout = fNoteLayouts[note];
+	layout.boxes.clear();
+	layout.tops.clear();
+	layout.width = width;
+	document_location first = make_position(0, 0, 0,
+		BDocumentKit::B_NOTE_FLOW);
+	first.note = note;
+	BDocumentKit::BFlow* flow = document.NoteAt(note);
+	layout.height = _LayoutParagraphs(document, first,
+		flow != NULL ? flow->CountBlocks() : 0, width, old, layout.boxes,
+		layout.tops);
+	return layout;
+}
+
+
+bool
+DocumentLayout::_UpdatePageNumbers(const BDocument& document)
+{
+	using namespace BDocumentKit;
+
+	std::map<std::pair<int32, int32>, int32> headings;
+	std::map<int32, int32> bookmarks;
+	for (size_t i = 0; i < fBoxes.size(); i++) {
+		const Box& box = fBoxes[i];
+		if (box.layout == NULL || box.layout->CountLines() == 0
+			|| box.firstLine >= (int32)fLines.size())
+			continue;
+		for (size_t f = 0; f < box.fields.size(); f++) {
+			const Field& field = box.fields[f];
+			if (field.kind != B_FIELD_BOOKMARK
+				|| bookmarks.find(field.target) != bookmarks.end())
+				continue;
+			int32 line = box.layout->LineFor(field.layoutStart);
+			bookmarks[field.target]
+				= fPages[fLines[box.firstLine + line].page].number;
+		}
+		if (box.flow != B_BODY_FLOW || box.cell != 0)
+			continue;
+		BParagraph* paragraph = document.ParagraphAt(box.section, box.block);
+		if (paragraph != NULL && heading_level(document, paragraph) > 0) {
+			headings[std::make_pair(box.section, box.block)]
+				= fPages[fLines[box.firstLine].page].number;
+		}
+	}
+	bool changed = fNeedsPages
+		&& (headings != fHeadingPages || bookmarks != fBookmarkPages);
+	fHeadingPages.swap(headings);
+	fBookmarkPages.swap(bookmarks);
+	return changed;
+}
+
+
 void
 DocumentLayout::Layout(const BDocument& document)
+{
+	_Layout(document);
+	// A table of contents or a cross-reference shows page numbers of this
+	// layout: once more when they moved.
+	if (_UpdatePageNumbers(document)) {
+		_Layout(document);
+		_UpdatePageNumbers(document);
+	}
+}
+
+
+void
+DocumentLayout::_Layout(const BDocument& document)
 {
 	using namespace BDocumentKit;
 
@@ -450,6 +726,12 @@ DocumentLayout::Layout(const BDocument& document)
 	fDecorations.clear();
 	fLines.clear();
 	fPages.clear();
+	fNoteFirstBox.clear();
+	fNoteLayouts.clear();
+	fNeedsPages = false;
+	_NumberNotes(document);
+	std::set<int32> placedNotes;
+	int32 endnoteFirstLine = -1;
 
 	float maxWidth = 0;
 	for (int32 s = 0; s < document.CountSections(); s++) {
@@ -462,9 +744,20 @@ DocumentLayout::Layout(const BDocument& document)
 	for (int32 s = 0; s < document.CountSections(); s++) {
 		BSection* section = document.SectionAt(s);
 		page_setup setup = section->PageSetup();
-		float column = std::max(36.0f,
+		float textWidth = std::max(36.0f,
 			setup.width - setup.left_margin - setup.right_margin);
+		// Columns of the same width, `spacing` apart.
+		int32 columns = std::max<int32>(1, std::min<int32>(4,
+			setup.columns));
+		float spacing = columns > 1 ? std::max(0.0f, setup.column_spacing)
+			: 0.0f;
+		float column = std::max(36.0f,
+			(textWidth - spacing * (columns - 1)) / columns);
+		int32 columnIndex = 0;
+		fColumnX = setup.left_margin;
 		float bottom = setup.height - setup.bottom_margin;
+		// The footnotes of the page, from the bottom of its text.
+		float noteHeight = 0;
 		fSectionFirstBox.push_back((int32)fBoxes.size());
 		fBlockBox.push_back(std::vector<int32>());
 
@@ -486,6 +779,7 @@ DocumentLayout::Layout(const BDocument& document)
 		auto newPage = [&]() {
 			PageBox& last = fPages.back();
 			last.lineCount = (int32)fLines.size() - last.firstLine;
+			last.noteTop = bottom - noteHeight + kNoteGap;
 			pageTop = last.frame.bottom + kPageGap;
 			PageBox next;
 			next.section = s;
@@ -500,6 +794,79 @@ DocumentLayout::Layout(const BDocument& document)
 			fPages.push_back(next);
 			y = setup.top_margin;
 			pageEmpty = true;
+			columnIndex = 0;
+			fColumnX = setup.left_margin;
+			noteHeight = 0;
+		};
+		// The next column, or the first column of a new page.
+		auto nextColumn = [&]() {
+			if (columnIndex + 1 >= columns) {
+				newPage();
+				return;
+			}
+			columnIndex++;
+			fColumnX = setup.left_margin + columnIndex * (column + spacing);
+			y = setup.top_margin;
+			pageEmpty = true;
+		};
+		auto textBottom = [&]() { return bottom - noteHeight; };
+		// The footnotes `box` refers to on its line `line` go on the
+		// current page: their height, not yet added.
+		auto lineNotes = [&](const Box& box, int32 line,
+				std::vector<int32>& notes) {
+			float need = 0;
+			const LayoutLine& laid = box.layout->LineAt(line);
+			for (size_t f = 0; f < box.fields.size(); f++) {
+				const Field& field = box.fields[f];
+				if (field.kind != B_FIELD_NOTE
+					|| field.layoutStart < laid.start
+					|| field.layoutStart >= laid.end
+					|| document.NoteKind(field.target) != B_FOOTNOTE
+					|| fNoteNumbers.find(field.target) == fNoteNumbers.end()
+					|| placedNotes.count(field.target) != 0
+					|| std::find(notes.begin(), notes.end(), field.target)
+						!= notes.end())
+					continue;
+				notes.push_back(field.target);
+				need += _NoteLayout(document, field.target, textWidth, old)
+					.height + kNoteSpacing;
+			}
+			if (need > 0 && noteHeight == 0)
+				need += kNoteGap;
+			return need;
+		};
+		auto addNotes = [&](const std::vector<int32>& notes, float need) {
+			for (size_t n = 0; n < notes.size(); n++) {
+				fPages.back().footnotes.push_back(notes[n]);
+				placedNotes.insert(notes[n]);
+			}
+			noteHeight += need;
+		};
+		// The lines of a paragraph box, from y on.
+		auto placeLines = [&](Box& box) {
+			for (int32 l = 0; l < box.layout->CountLines(); l++) {
+				const LayoutLine& line = box.layout->LineAt(l);
+				std::vector<int32> notes;
+				float need = lineNotes(box, l, notes);
+				if (!pageEmpty && y + line.height > textBottom() - need) {
+					nextColumn();
+					notes.clear();
+					need = lineNotes(box, l, notes);
+				}
+				const PageBox& current = fPages.back();
+				LineRef ref;
+				ref.box = (int32)fBoxes.size();
+				ref.line = l;
+				ref.page = (int32)fPages.size() - 1;
+				ref.x = current.frame.left + fColumnX;
+				ref.right = ref.x + column;
+				ref.top = current.frame.top + y;
+				ref.bottom = ref.top + line.height;
+				fLines.push_back(ref);
+				addNotes(notes, need);
+				y += line.height;
+				pageEmpty = false;
+			}
 		};
 
 		for (int32 b = 0; b < section->CountBlocks(); b++) {
@@ -521,8 +888,136 @@ DocumentLayout::Layout(const BDocument& document)
 			BBlock* block = section->BlockAt(b);
 
 			if (block->Kind() == B_TABLE_BLOCK) {
+				int32 firstTableBox = (int32)fBoxes.size();
 				_LayoutTable(document, static_cast<BTable*>(block), box,
-					column, bottom, old, y, pageEmpty, newPage);
+					column, textBottom(), old, y, pageEmpty, nextColumn);
+				// Footnotes in the cells go on the page of their cell.
+				for (int32 i = firstTableBox; i < (int32)fBoxes.size(); i++) {
+					Box& cellBox = fBoxes[i];
+					if (cellBox.layout == NULL)
+						continue;
+					for (int32 l = 0; l < cellBox.layout->CountLines(); l++) {
+						std::vector<int32> notes;
+						float need = lineNotes(cellBox, l, notes);
+						if (notes.empty())
+							continue;
+						int32 page = fLines[cellBox.firstLine + l].page;
+						for (size_t n = 0; n < notes.size(); n++) {
+							fPages[page].footnotes.push_back(notes[n]);
+							placedNotes.insert(notes[n]);
+						}
+						if (page == (int32)fPages.size() - 1)
+							noteHeight += need;
+					}
+				}
+				continue;
+			}
+
+			if (block->Kind() == B_CONTENTS_BLOCK) {
+				// The headings of the document, a line each, with the page
+				// number of the layout before.
+				BContentsBlock* contents = static_cast<BContentsBlock*>(block);
+				const contents_format& format = contents->Format();
+				character_attributes base = document.DefaultAttributes();
+				if (base.family[0] == '\0')
+					strlcpy(base.family, kFallbackFamily, sizeof(base.family));
+				float size = base.size > 0 ? base.size : 11;
+				if ((format.flags & B_CONTENTS_PAGE_NUMBERS) != 0)
+					fNeedsPages = true;
+				struct Entry {
+					std::string text;
+					int32 level;
+					document_location target;
+				};
+				std::vector<Entry> entries;
+				document_location none = {};
+				none.section = -1;
+				const char* title = contents->Title();
+				if (title != NULL && title[0] != '\0') {
+					Entry entry = { title, 0, none };
+					entries.push_back(entry);
+				}
+				size_t headings = entries.size();
+				for (int32 hs = 0; hs < document.CountSections(); hs++) {
+					BSection* other = document.SectionAt(hs);
+					for (int32 hb = 0; hb < other->CountBlocks(); hb++) {
+						BBlock* candidate = other->BlockAt(hb);
+						if (candidate->Kind() != B_PARAGRAPH_BLOCK)
+							continue;
+						BParagraph* heading
+							= static_cast<BParagraph*>(candidate);
+						int32 level = heading_level(document, heading);
+						if (level == 0 || level > format.levels)
+							continue;
+						Entry entry = { plain_text(heading, 200), level,
+							make_position(hs, hb, 0) };
+						if (!entry.text.empty())
+							entries.push_back(entry);
+					}
+				}
+				if (entries.size() == headings) {
+					Entry entry = { B_TRANSLATE("No headings yet"), 1,
+						none };
+					entries.push_back(entry);
+				}
+				if (!pageEmpty)
+					y += 6;
+				box.framePage = -1;
+				for (size_t e = 0; e < entries.size(); e++) {
+					const Entry& entry = entries[e];
+					float entrySize = entry.level == 0 ? size * 1.3f : size;
+					float height = ceilf(entrySize * 1.6f);
+					if (!pageEmpty && y + height > textBottom())
+						nextColumn();
+					const PageBox& current = fPages.back();
+					Decoration decoration;
+					decoration.page = (int32)fPages.size() - 1;
+					decoration.kind = Decoration::kEntry;
+					float indent = entry.level > 1
+						? (entry.level - 1) * 18.0f : 0;
+					decoration.rect.Set(current.frame.left + fColumnX + indent,
+						current.frame.top + y,
+						current.frame.left + fColumnX + column,
+						current.frame.top + y + height);
+					decoration.color = base.color;
+					decoration.color.alpha = 255;
+					decoration.width = 0;
+					decoration.box = (int32)fBoxes.size();
+					decoration.text = entry.text;
+					decoration.family = base.family;
+					decoration.face = entry.level <= 1 ? B_BOLD_FACE : 0;
+					decoration.size = entrySize;
+					decoration.target = entry.target;
+					if (e >= headings && entry.level > 0
+						&& entry.target.flow == B_BODY_FLOW
+						&& (format.flags & B_CONTENTS_PAGE_NUMBERS) != 0
+						&& e < entries.size()) {
+						std::map<std::pair<int32, int32>, int32>::iterator
+							page = fHeadingPages.find(std::make_pair(
+								entry.target.section, entry.target.block));
+						bool known = page != fHeadingPages.end();
+						decoration.number = known
+							? std::to_string(page->second) : "#";
+						decoration.leader
+							= (format.flags & B_CONTENTS_DOT_LEADERS) != 0;
+					}
+					if ((format.flags & B_CONTENTS_LINKS) == 0)
+						decoration.target.section = -1;
+					fDecorations.push_back(decoration);
+					BRect frame(current.frame.left + fColumnX,
+						decoration.rect.top,
+						current.frame.left + fColumnX + column,
+						decoration.rect.bottom);
+					if (box.framePage < 0) {
+						box.framePage = decoration.page;
+						box.frame = frame;
+					} else if (box.framePage == decoration.page)
+						box.frame = box.frame | frame;
+					y += height;
+					pageEmpty = false;
+				}
+				y += 6;
+				fBoxes.push_back(box);
 				continue;
 			}
 
@@ -535,7 +1030,7 @@ DocumentLayout::Layout(const BDocument& document)
 					height *= column / width;
 					width = column;
 				}
-				float room = bottom - setup.top_margin;
+				float room = textBottom() - setup.top_margin;
 				if (height > room - 24) {
 					width *= (room - 24) / height;
 					height = room - 24;
@@ -545,8 +1040,8 @@ DocumentLayout::Layout(const BDocument& document)
 				float total = height + (hasCaption ? 18 : 0);
 				if (!pageEmpty)
 					y += 6;
-				if (!pageEmpty && y + total > bottom)
-					newPage();
+				if (!pageEmpty && y + total > textBottom())
+					nextColumn();
 				float left = 0;
 				if (format.wrap == B_IMAGE_WRAP_SQUARE_RIGHT
 					|| (format.wrap != B_IMAGE_WRAP_SQUARE_LEFT
@@ -556,9 +1051,9 @@ DocumentLayout::Layout(const BDocument& document)
 					&& format.alignment == B_PARAGRAPH_ALIGN_CENTER)
 					left = (column - width) / 2;
 				const PageBox& current = fPages.back();
-				box.frame.Set(current.frame.left + setup.left_margin + left,
+				box.frame.Set(current.frame.left + fColumnX + left,
 					current.frame.top + y,
-					current.frame.left + setup.left_margin + left + width,
+					current.frame.left + fColumnX + left + width,
 					current.frame.top + y + height);
 				box.framePage = (int32)fPages.size() - 1;
 
@@ -631,39 +1126,71 @@ DocumentLayout::Layout(const BDocument& document)
 
 			const paragraph_attributes& paragraphAttributes
 				= static_cast<BParagraph*>(block)->Attributes();
+			if ((paragraphAttributes.flags & B_PAGE_BREAK_BEFORE) != 0
+				&& (!pageEmpty || columnIndex > 0))
+				newPage();
+			else if ((paragraphAttributes.flags & B_COLUMN_BREAK_BEFORE) != 0
+				&& !pageEmpty)
+				nextColumn();
 			if (!pageEmpty)
 				y += paragraphAttributes.space_before;
-
-			for (int32 l = 0; l < layout->CountLines(); l++) {
-				const LayoutLine& line = layout->LineAt(l);
-				if (!pageEmpty && y + line.height > bottom)
-					newPage();
-				const PageBox& current = fPages.back();
-				LineRef ref;
-				ref.box = (int32)fBoxes.size();
-				ref.line = l;
-				ref.page = (int32)fPages.size() - 1;
-				ref.x = current.frame.left + setup.left_margin;
-				ref.right = ref.x + column;
-				ref.top = current.frame.top + y;
-				ref.bottom = ref.top + line.height;
-				fLines.push_back(ref);
-				y += line.height;
-				pageEmpty = false;
-			}
+			placeLines(box);
 			y += paragraphAttributes.space_after;
 			fBoxes.push_back(box);
 		}
 
+		// The endnotes after the text of the last section.
+		if (s == document.CountSections() - 1 && !fEndnotes.empty()) {
+			endnoteFirstLine = (int32)fLines.size();
+			y += kNoteGap;
+			if (!pageEmpty && y + 24 > textBottom())
+				nextColumn();
+			const PageBox& current = fPages.back();
+			Decoration rule;
+			rule.page = (int32)fPages.size() - 1;
+			rule.kind = Decoration::kLine;
+			rule.rect.Set(current.frame.left + fColumnX,
+				current.frame.top + y - kNoteGap / 2,
+				current.frame.left + fColumnX + column / 3,
+				current.frame.top + y - kNoteGap / 2);
+			rule.color = make_color(150, 150, 150, 255);
+			rule.width = 0.5f;
+			rule.box = -1;
+			fDecorations.push_back(rule);
+			for (size_t n = 0; n < fEndnotes.size(); n++) {
+				const NoteLayout& note = _NoteLayout(document, fEndnotes[n],
+					column, old);
+				fNoteFirstBox[fEndnotes[n]] = (int32)fBoxes.size();
+				int32 noteFirstLine = (int32)fLines.size();
+				int32 noteFirstBox = (int32)fBoxes.size();
+				for (size_t b = 0; b < note.boxes.size(); b++) {
+					Box noteBox = note.boxes[b];
+					noteBox.firstLine = (int32)fLines.size();
+					if (noteBox.layout != NULL)
+						placeLines(noteBox);
+					fBoxes.push_back(noteBox);
+				}
+				for (int32 i = noteFirstBox; i < (int32)fBoxes.size(); i++) {
+					fBoxes[i].groupFirst = noteFirstLine;
+					fBoxes[i].groupEnd = (int32)fLines.size();
+				}
+				y += kNoteSpacing;
+			}
+		}
+
 		PageBox& last = fPages.back();
 		last.lineCount = (int32)fLines.size() - last.firstLine;
+		last.noteTop = bottom - noteHeight + kNoteGap;
 		pageTop = last.frame.bottom + kPageGap;
 	}
 	fHeight = pageTop;
 
 	fBodyLines = (int32)fLines.size();
-	for (size_t i = 0; i < fBoxes.size(); i++)
-		fBoxes[i].groupEnd = fBodyLines;
+	int32 bodyEnd = endnoteFirstLine >= 0 ? endnoteFirstLine : fBodyLines;
+	for (size_t i = 0; i < fBoxes.size(); i++) {
+		if (fBoxes[i].flow == B_BODY_FLOW)
+			fBoxes[i].groupEnd = bodyEnd;
+	}
 	_LayoutFlows(document, old);
 }
 
@@ -679,12 +1206,16 @@ DocumentLayout::_LayoutParagraphs(const BDocument& document,
 	float y = 0;
 	for (int32 b = 0; b < count; b++) {
 		document_location where = first;
-		where.cell_block = b;
+		if (first.cell != 0)
+			where.cell_block = b;
+		else
+			where.block = b;
 		Box box;
 		box.labelX = 0;
 		box.section = first.section;
-		box.block = first.block;
+		box.block = where.block;
 		box.flow = first.flow;
+		box.note = first.note;
 		box.page = -1;
 		box.groupFirst = 0;
 		box.groupEnd = 0;
@@ -692,7 +1223,7 @@ DocumentLayout::_LayoutParagraphs(const BDocument& document,
 		box.firstLine = 0;
 		box.table = -1;
 		box.cell = first.cell;
-		box.cellBlock = b;
+		box.cellBlock = first.cell != 0 ? b : 0;
 		box.framePage = -1;
 		BParagraph* paragraph = document.ParagraphAt(where);
 		if (paragraph == NULL) {
@@ -859,7 +1390,7 @@ DocumentLayout::_LayoutTable(const BDocument& document,
 
 		const PageBox& current = fPages.back();
 		int32 pageIndex = (int32)fPages.size() - 1;
-		float left = current.frame.left + current.setup.left_margin;
+		float left = current.frame.left + fColumnX;
 		std::vector<float> rowTop(rowHeight.size() + 1, 0);
 		for (size_t r = 0; r < rowHeight.size(); r++)
 			rowTop[r + 1] = rowTop[r] + rowHeight[r];
@@ -1090,6 +1621,58 @@ DocumentLayout::_LayoutFlows(const BDocument& document,
 				fBoxes[i].groupEnd = (int32)fLines.size();
 			}
 		}
+
+		// The footnotes at the foot of the page, under a short rule.
+		if (!page.footnotes.empty()) {
+			float textWidth = std::max(36.0f,
+				setup.width - setup.left_margin - setup.right_margin);
+			float y = page.frame.top + page.noteTop;
+			Decoration rule;
+			rule.page = p;
+			rule.kind = Decoration::kLine;
+			rule.rect.Set(page.frame.left + setup.left_margin,
+				y - kNoteGap / 2, page.frame.left + setup.left_margin
+					+ textWidth / 3, y - kNoteGap / 2);
+			rule.color = make_color(150, 150, 150, 255);
+			rule.width = 0.5f;
+			rule.box = -1;
+			fDecorations.push_back(rule);
+			for (size_t n = 0; n < page.footnotes.size(); n++) {
+				int32 id = page.footnotes[n];
+				const NoteLayout& note = _NoteLayout(document, id, textWidth,
+					old);
+				fNoteFirstBox[id] = (int32)fBoxes.size();
+				int32 firstBox = (int32)fBoxes.size();
+				int32 firstLine = (int32)fLines.size();
+				for (size_t b = 0; b < note.boxes.size(); b++) {
+					Box box = note.boxes[b];
+					box.page = p;
+					box.firstLine = (int32)fLines.size();
+					if (box.layout != NULL) {
+						float lineY = y + note.tops[b];
+						for (int32 l = 0; l < box.layout->CountLines(); l++) {
+							const LayoutLine& line = box.layout->LineAt(l);
+							LineRef ref;
+							ref.box = (int32)fBoxes.size();
+							ref.line = l;
+							ref.page = p;
+							ref.x = page.frame.left + setup.left_margin;
+							ref.right = ref.x + textWidth;
+							ref.top = lineY;
+							ref.bottom = lineY + line.height;
+							fLines.push_back(ref);
+							lineY += line.height;
+						}
+					}
+					fBoxes.push_back(box);
+				}
+				for (int32 i = firstBox; i < (int32)fBoxes.size(); i++) {
+					fBoxes[i].groupFirst = firstLine;
+					fBoxes[i].groupEnd = (int32)fLines.size();
+				}
+				y += note.height + kNoteSpacing;
+			}
+		}
 		page.flowLineCount = (int32)fLines.size() - page.flowFirstLine;
 	}
 }
@@ -1109,6 +1692,18 @@ DocumentLayout::PageAt(float y) const
 int32
 DocumentLayout::_BoxIndex(const document_location& position) const
 {
+	if (position.flow == BDocumentKit::B_NOTE_FLOW) {
+		std::map<int32, int32>::const_iterator found
+			= fNoteFirstBox.find(position.note);
+		if (found == fNoteFirstBox.end() || position.cell != 0)
+			return -1;
+		int32 index = found->second + position.block;
+		if (position.block < 0 || index >= (int32)fBoxes.size()
+			|| fBoxes[index].flow != BDocumentKit::B_NOTE_FLOW
+			|| fBoxes[index].note != position.note)
+			return -1;
+		return index;
+	}
 	if (position.section < 0
 		|| position.section >= (int32)fSectionFirstBox.size())
 		return -1;
@@ -1316,7 +1911,8 @@ bool
 DocumentLayout::_SameFlow(int32 box, int32 other) const
 {
 	return fBoxes[box].flow == fBoxes[other].flow
-		&& fBoxes[box].page == fBoxes[other].page;
+		&& fBoxes[box].page == fBoxes[other].page
+		&& fBoxes[box].note == fBoxes[other].note;
 }
 
 
@@ -1334,6 +1930,7 @@ DocumentLayout::_Position(int32 box, int32 offset) const
 		fBoxes[box].block, _DocumentOffset(box, offset), fBoxes[box].flow);
 	position.cell = fBoxes[box].cell;
 	position.cell_block = fBoxes[box].cellBlock;
+	position.note = fBoxes[box].note;
 	return position;
 }
 
@@ -1396,6 +1993,8 @@ DocumentLayout::PositionAt(BPoint point) const
 	else if ((box.setup.flags & BDocumentKit::B_PAGE_FOOTER) != 0
 		&& local > box.setup.height - box.setup.bottom_margin)
 		flow = BDocumentKit::B_FOOTER_FLOW;
+	else if (!box.footnotes.empty() && local >= box.noteTop - kNoteGap / 2)
+		flow = BDocumentKit::B_NOTE_FLOW;
 	if (flow >= 0) {
 		int32 best = -1;
 		float bestDistance = 0;
@@ -1836,7 +2435,8 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 			int32 kind = decoration.kind;
 			if ((pass == 0) != (kind == Decoration::kFill)
 				|| (pass == 1) != (kind == Decoration::kImage
-					|| kind == Decoration::kCaption))
+					|| kind == Decoration::kCaption
+					|| kind == Decoration::kEntry))
 				continue;
 			BRect rect = decoration.rect.OffsetByCopy(-offset.x, -offset.y);
 			view->SetDrawingMode(B_OP_COPY);
@@ -1896,6 +2496,47 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 					view->SetDrawingMode(B_OP_COPY);
 					break;
 				}
+				case Decoration::kEntry:
+				{
+					BFont font;
+					if (font.SetFamilyAndFace(decoration.family.c_str(),
+							decoration.face != 0 ? decoration.face
+								: B_REGULAR_FACE) != B_OK)
+						font = *be_plain_font;
+					font.SetSize(decoration.size);
+					view->SetFont(&font, B_FONT_ALL);
+					view->SetDrawingMode(B_OP_OVER);
+					font_height height;
+					font.GetHeight(&height);
+					float baseline = rect.top + (rect.Height() - height.ascent
+						- height.descent) / 2 + height.ascent;
+					float numberWidth = decoration.number.empty() ? 0
+						: font.StringWidth(decoration.number.c_str());
+					BString text(decoration.text.c_str());
+					font.TruncateString(&text, B_TRUNCATE_END,
+						std::max(12.0f, rect.Width() - numberWidth - 16));
+					view->DrawString(text.String(),
+						BPoint(rect.left, baseline));
+					if (numberWidth > 0) {
+						float right = rect.right - numberWidth;
+						view->DrawString(decoration.number.c_str(),
+							BPoint(right, baseline));
+						float textEnd = rect.left
+							+ font.StringWidth(text.String());
+						float dot = font.StringWidth(" .");
+						int32 count = dot > 0
+							? (int32)((right - 4 - textEnd - 4) / dot) : 0;
+						if (decoration.leader && count > 0) {
+							std::string dots;
+							for (int32 d = 0; d < count; d++)
+								dots += " .";
+							view->DrawString(dots.c_str(),
+								BPoint(right - 4 - count * dot, baseline));
+						}
+					}
+					view->SetDrawingMode(B_OP_COPY);
+					break;
+				}
 			}
 		}
 	}
@@ -1947,13 +2588,21 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 				x + run.right, baseline + line.descent));
 		}
 
+		float lineBaseline = baseline;
 		for (size_t r = 0; r < line.runs.size(); r++) {
 			const GlyphRun& run = line.runs[r];
 			const character_attributes& look
 				= box.runAttributes[run.runIndex];
 			rgb_color color = look.color;
 			color.alpha = 255;
+			// A link in the link colour, underlined; a note number raised.
+			if (look.link != 0)
+				color = kLinkColor;
 			view->SetHighColor(color);
+			baseline = look.field == BDocumentKit::B_FIELD_NOTE
+				? lineBaseline - look.size * 0.55f : lineBaseline;
+			uint16 face = look.face
+				| (look.link != 0 ? B_UNDERSCORE_FACE : 0);
 
 			BFont font;
 			if (run.simple && _TextFont(run, &font)) {
@@ -2007,11 +2656,11 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 				_DrawShaped(view, run, x, baseline);
 
 			// Underline and strikeout from the font's own metrics.
-			if ((look.face & (B_UNDERSCORE_FACE | B_STRIKEOUT_FACE)) == 0)
+			if ((face & (B_UNDERSCORE_FACE | B_STRIKEOUT_FACE)) == 0)
 				continue;
 			hb_position_t position = 0;
 			hb_position_t size = 0;
-			if ((look.face & B_UNDERSCORE_FACE) != 0) {
+			if ((face & B_UNDERSCORE_FACE) != 0) {
 				hb_ot_metrics_get_position_with_fallback(run.font,
 					HB_OT_METRICS_TAG_UNDERLINE_OFFSET, &position);
 				hb_ot_metrics_get_position_with_fallback(run.font,
@@ -2021,7 +2670,7 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 				view->FillRect(BRect(x + run.left, y, x + run.right,
 					y + thickness));
 			}
-			if ((look.face & B_STRIKEOUT_FACE) != 0) {
+			if ((face & B_STRIKEOUT_FACE) != 0) {
 				hb_ot_metrics_get_position_with_fallback(run.font,
 					HB_OT_METRICS_TAG_STRIKEOUT_OFFSET, &position);
 				hb_ot_metrics_get_position_with_fallback(run.font,
@@ -2033,6 +2682,23 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 			}
 		}
 	}
+}
+
+
+bool
+DocumentLayout::ContentsEntryAt(BPoint point,
+	document_location* heading) const
+{
+	for (size_t i = 0; i < fDecorations.size(); i++) {
+		const Decoration& decoration = fDecorations[i];
+		if (decoration.kind != Decoration::kEntry
+			|| decoration.target.section < 0
+			|| !decoration.rect.Contains(point))
+			continue;
+		*heading = decoration.target;
+		return true;
+	}
+	return false;
 }
 
 
