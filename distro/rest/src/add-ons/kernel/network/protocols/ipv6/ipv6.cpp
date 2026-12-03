@@ -64,6 +64,12 @@
 	// slots in the fragment packet's hash
 #define FRAGMENT_TIMEOUT		60000000LL
 	// discard fragment after 60 seconds [RFC 2460]
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+#define MAX_FRAGMENT_PACKETS	512
+	// packets being reassembled at the same time
+// SPDX-SnippetEnd
 
 
 struct IPv6Header {
@@ -110,6 +116,11 @@ public:
 			FragmentPacket*&	HashTableLink() { return fNext; }
 
 	static	void				StaleTimer(struct net_timer* timer, void* data);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+	static	void				DeleteRemoved(FragmentPacket* packet);
+// SPDX-SnippetEnd
 
 private:
 			FragmentPacket*		fNext;
@@ -537,6 +548,25 @@ FragmentPacket::StaleTimer(struct net_timer* timer, void* data)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+/*!	Deletes a \a packet that the caller removed from sFragmentHash, holding
+	sFragmentLock. If the packet's timer hook already runs, it waits for that
+	lock, and it deletes the packet itself.
+*/
+/*static*/ void
+FragmentPacket::DeleteRemoved(FragmentPacket* packet)
+{
+	gStackModule->cancel_timer(&packet->fTimer);
+	if (gStackModule->is_timer_running(&packet->fTimer))
+		return;
+
+	delete packet;
+}
+// SPDX-SnippetEnd
+
+
 //	#pragma mark -
 
 
@@ -601,6 +631,13 @@ reassemble_fragments(const IPv6Header &header, net_buffer** _buffer,
 
 	FragmentPacket* packet = sFragmentHash.Lookup(key);
 	if (packet == NULL) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+		if (sFragmentHash.CountElements() >= MAX_FRAGMENT_PACKETS)
+			return B_NO_MEMORY;
+// SPDX-SnippetEnd
+
 		// New fragment packet
 		packet = new (std::nothrow) FragmentPacket(key);
 		if (packet == NULL)
@@ -635,7 +672,11 @@ reassemble_fragments(const IPv6Header &header, net_buffer** _buffer,
 			// anymore
 
 		status = packet->Reassemble(buffer);
-		delete packet;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+		FragmentPacket::DeleteRemoved(packet);
+// SPDX-SnippetEnd
 
 		// _buffer does not change
 		return status;

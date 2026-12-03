@@ -67,6 +67,12 @@
 // SPDX-SnippetEnd
 #define FRAGMENT_TIMEOUT		60000000LL
 	// discard fragment after 60 seconds
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+#define MAX_FRAGMENT_PACKETS	512
+	// packets being reassembled at the same time
+// SPDX-SnippetEnd
 
 
 typedef DoublyLinkedList<struct net_buffer,
@@ -99,6 +105,11 @@ public:
 			FragmentPacket*&	HashTableLink() { return fNext; }
 
 	static	void				StaleTimer(struct net_timer* timer, void* data);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+	static	void				DeleteRemoved(FragmentPacket* packet);
+// SPDX-SnippetEnd
 
 private:
 			FragmentPacket*		fNext;
@@ -225,12 +236,6 @@ static RawSocketList sRawSockets;
 static mutex sRawSocketsLock;
 static mutex sFragmentLock;
 static FragmentTable sFragmentHash;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-// Ported from RenkuOS 203ec155d9.
-static uint32 sFragmentPacketCount;
-// SPDX-SnippetEnd
 static mutex sMulticastGroupsLock;
 
 typedef MultiHashTable<MulticastStateHash> MulticastState;
@@ -502,13 +507,6 @@ FragmentPacket::StaleTimer(struct net_timer* timer, void* data)
 
 	MutexLocker locker(&sFragmentLock);
 	sFragmentHash.Remove(packet);
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
-	// Ported from RenkuOS 203ec155d9.
-	if (sFragmentPacketCount > 0)
-		sFragmentPacketCount--;
-	// SPDX-SnippetEnd
 	locker.Unlock();
 
 	if (!packet->fFragments.IsEmpty()) {
@@ -519,6 +517,25 @@ FragmentPacket::StaleTimer(struct net_timer* timer, void* data)
 
 	delete packet;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+/*!	Deletes a \a packet that the caller removed from sFragmentHash, holding
+	sFragmentLock. If the packet's timer hook already runs, it waits for that
+	lock, and it deletes the packet itself.
+*/
+/*static*/ void
+FragmentPacket::DeleteRemoved(FragmentPacket* packet)
+{
+	gStackModule->cancel_timer(&packet->fTimer);
+	if (gStackModule->is_timer_running(&packet->fTimer))
+		return;
+
+	delete packet;
+}
+// SPDX-SnippetEnd
 
 
 //	#pragma mark -
@@ -618,13 +635,12 @@ reassemble_fragments(const ipv4_header &header, net_buffer** _buffer)
 	FragmentPacket* packet = sFragmentHash.Lookup(key);
 	if (packet == NULL) {
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-SnippetCopyrightText: 2026 wainohito
 		// SPDX-License-Identifier: MIT
-		// Ported from RenkuOS 203ec155d9.
-		if (sFragmentPacketCount >= MAX_HASH_FRAGMENTS)
+		if (sFragmentHash.CountElements() >= MAX_FRAGMENT_PACKETS)
 			return B_NO_MEMORY;
-
 		// SPDX-SnippetEnd
+
 		// New fragment packet
 		packet = new (std::nothrow) FragmentPacket(key);
 		if (packet == NULL)
@@ -636,12 +652,6 @@ reassemble_fragments(const ipv4_header &header, net_buffer** _buffer)
 			delete packet;
 			return status;
 		}
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-		// SPDX-License-Identifier: MIT
-		// Ported from RenkuOS 203ec155d9.
-		sFragmentPacketCount++;
-		// SPDX-SnippetEnd
 	}
 
 	uint16 fragmentOffset = header.FragmentOffset();
@@ -662,18 +672,15 @@ reassemble_fragments(const ipv4_header &header, net_buffer** _buffer)
 
 	if (packet->IsComplete()) {
 		sFragmentHash.Remove(packet);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-		// SPDX-License-Identifier: MIT
-		// Ported from RenkuOS 203ec155d9.
-		if (sFragmentPacketCount > 0)
-			sFragmentPacketCount--;
-		// SPDX-SnippetEnd
 			// no matter if reassembling succeeds, we won't need this packet
 			// anymore
 
 		status = packet->Reassemble(buffer);
-		delete packet;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+		FragmentPacket::DeleteRemoved(packet);
+// SPDX-SnippetEnd
 
 		// _buffer does not change
 		return status;
