@@ -35,7 +35,8 @@ static const uint32 kMsgSudoRun = 'r5SR';
 
 // Installer helper: mirror uid/gid ownership from source volume to target
 // volume and copy /system/settings/etc/shadow (mode 0600, 0:0) if missing on
-// target. Requires r5_admin_sender_allowed(sender).
+// target. Requires r5_admin_sender_elevated(sender): uid 0, or a team
+// that got a Yes from the administrator prompt.
 static const uint32 kMsgSudoFinishInstall = 'r5SI';
 
 

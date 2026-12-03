@@ -82,7 +82,7 @@ The image goes back to `vkAcquireNextImageKHR` only after app_server has finishe
 
 ## 4. Present modes
 
-FIFO is the only mode M7 offers. `vkGetPhysicalDeviceSurfacePresentModesKHR` returns one entry, `VK_PRESENT_MODE_FIFO_KHR`. MAILBOX and IMMEDIATE are not offered. They wait for M8, when app_server draws on the GPU. A swapchain that asks for a mode this query did not return fails with `VK_ERROR_INITIALIZATION_FAILED`.
+`vkGetPhysicalDeviceSurfacePresentModesKHR` returns three modes: `VK_PRESENT_MODE_FIFO_KHR`, `VK_PRESENT_MODE_MAILBOX_KHR` and `VK_PRESENT_MODE_IMMEDIATE_KHR`. Only FIFO waits for the display; MAILBOX and IMMEDIATE present at once, without the retrace wait. A swapchain that asks for a mode this query did not return fails with `VK_ERROR_INITIALIZATION_FAILED`.
 
 FIFO waits for the display on the present thread, not on the window thread. The wait is `BScreen::WaitForRetrace` for the screen that holds the window, with a timeout of one refresh. That is what keeps a new frame from replacing the one the display has not finished. `SetViewBitmap` is what makes the pixels visible, including on a later redraw. It is not the pace. If the retrace wait cannot be started, the present still shows the bitmap, and the next FIFO present waits out whatever is left of the refresh measured from the previous present.
 
@@ -90,7 +90,7 @@ FIFO waits for the display on the present thread, not on the window thread. The 
 
 Lavapipe always reports that it can present to a view surface. That answer is true only for a software device. RADV lists `VK_KHR_surface` only when `RADV_USE_WSI_PLATFORM` is set. That define includes `VK_USE_PLATFORM_VIEW_RFIVE`, the same way Lavapipe does. RADV's answer stays false until step 5 reads the `radeon_hd` setting `gpu_present` and the present path can be built. The query is `vkGetPhysicalDeviceSurfaceSupportKHR`. `r5-wsi-test` and `VulkanTeapot --window` then pick a device that supports the surface, in vkcube's order: discrete, integrated, virtual, then CPU. `vkcube` already uses that order.
 
-`gpu_present` defaults to false, so a window is on Lavapipe until the setting is turned on. `gpu_present_fail true` forces the RADV answer to false, so the fallback can be tested. It stays off except in that test.
+When the settings do not name `gpu_present`, the GPU's availability bit decides (`R5_GPU_CAP_AVAILABLE`, `docs/GPU-ARCHITECTURE.md`): on a GPU that passed its checks RADV presents into the window, and elsewhere the window is on Lavapipe. `gpu_present false` keeps every window on Lavapipe; `gpu_present true` asks for RADV. `gpu_present_fail true` forces the RADV answer to false, so the fallback can be tested. It stays off except in that test.
 
 The first time RADV refuses a view surface, one syslog line says `RADV view surface: no, window through Lavapipe`. There is no dialog. The window looks the same. The line is not repeated for later frames in that process.
 
@@ -182,7 +182,7 @@ typedef struct VkIcdSurfaceViewRFIVE {
 |---|---|
 | `vkGetPhysicalDeviceSurfaceSupportKHR` | `VK_TRUE` for every graphics queue. `VK_FALSE` for a queue that is not graphics. |
 | Formats | `VK_FORMAT_B8G8R8A8_UNORM` and `VK_FORMAT_B8G8R8A8_SRGB`, each with `VK_COLOR_SPACE_SRGB_NONLINEAR_KHR`. A `B_RGBA32` bitmap is BGRA in memory. |
-| Present modes | `VK_PRESENT_MODE_FIFO_KHR` only. |
+| Present modes | `VK_PRESENT_MODE_FIFO_KHR`, `VK_PRESENT_MODE_MAILBOX_KHR`, `VK_PRESENT_MODE_IMMEDIATE_KHR`. Only FIFO waits for retrace. |
 | `currentExtent` | The view's bounds in pixels. Width is `IntegerWidth() + 1`. Height is `IntegerHeight() + 1`. |
 | `minImageExtent` | 1×1 |
 | `maxImageExtent` | The current extent. A larger image waits for a new swapchain after the view grows. |
@@ -277,9 +277,9 @@ Step 1 adds `vulkan_r5.h`, R5's copy of `vk_icd.h`, and the loader recipe. The l
 
 ### Settings
 
-Both keys live in the `radeon_hd` driver settings, with the other GPU keys. Both default to off.
+Both keys live in the `radeon_hd` driver settings, with the other GPU keys.
 
-- `gpu_present true` lets RADV present into a window. Off, a program that asks for a view surface gets Lavapipe.
+- `gpu_present` follows the GPU's availability bit when the file does not name it: on for a GPU that passed its checks, off elsewhere. `gpu_present false` turns it off; a program that asks for a view surface then gets Lavapipe.
 - `gpu_present_fail true` makes the RADV present path fail, so the fallback can be shown. It is never on outside that test.
 
 The stick file is `distro/graphics/boot/radeon_hd`. It keeps the M6 lines `gfx9_vmids true`, `gfx9_vmid_per_file true` and `gfx9_pasid_map true`. `boot2.sh` writes those three lines again, then `gpu_present true` and `gpu_present_fail true`. Stick 34 left them out. The isolation stage then refused `VA_MAP` and `vkCreateDevice` returned -2.
