@@ -23,6 +23,11 @@
 #include "ntfs.h"
 
 extern "C" {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "libntfs/attrib.h"
+// SPDX-SnippetEnd
 #include "libntfs/bootsect.h"
 #include "libntfs/dir.h"
 #include "utils/utils.h"
@@ -36,6 +41,37 @@ extern "C" {
 #endif
 #define CALLED()		TRACE("CALLED %s\n", __PRETTY_FUNCTION__)
 #define ERROR(X...)		dprintf("ntfs: error: " X)
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/* The parent recorded in the vnode is lost when the vnode is rebuilt from
+ * the inode number alone (an entry-cache hit does not call fs_lookup). ".."
+ * then asks for inode -1. The directory's own FILE_NAME attribute still
+ * names its parent, including after an open file in it was deleted.
+ */
+static u64
+ntfs_file_name_parent(ntfs_inode* ni)
+{
+	if (ni == NULL || ni->mft_no == FILE_root)
+		return (u64)-1;
+
+	u64 parent = (u64)-1;
+	ntfs_attr_search_ctx* ctx = ntfs_attr_get_search_ctx(ni, NULL);
+	if (ctx == NULL)
+		return parent;
+
+	if (ntfs_attr_lookup(AT_FILE_NAME, AT_UNNAMED, 0, CASE_SENSITIVE, 0, NULL,
+			0, ctx) == 0) {
+		FILE_NAME_ATTR* name = (FILE_NAME_ATTR*)((u8*)ctx->attr
+			+ le16_to_cpu(ctx->attr->value_offset));
+		parent = MREF_LE(name->parent_directory);
+	}
+	ntfs_attr_put_search_ctx(ctx);
+	return parent;
+}
+// SPDX-SnippetEnd
 
 
 struct identify_cookie {
@@ -341,6 +377,12 @@ fs_init_vnode(fs_volume* _volume, ino_t parent, ino_t nid, vnode** _vnode, bool 
 		return errno;
 
 	node->inode = nid;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (parent == (u64)-1)
+		parent = ntfs_file_name_parent(ni);
+	// SPDX-SnippetEnd
 	node->parent_inode = parent;
 	node->uid = statbuf.st_uid;
 	node->gid = statbuf.st_gid;
@@ -570,7 +612,23 @@ fs_lookup(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	} else if (strcmp(name, "..") == 0) {
 		if (directory->inode == FILE_root)
 			return ENOENT;
-		*_vnodeID = directory->parent_inode;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		u64 parent = directory->parent_inode;
+		if (parent == (u64)-1) {
+			ntfs_inode* ni = ntfs_inode_open(volume->ntfs, directory->inode);
+			if (ni != NULL) {
+				parent = ntfs_file_name_parent(ni);
+				ntfs_inode_close(ni);
+			}
+			if (parent != (u64)-1)
+				directory->parent_inode = parent;
+		}
+		if (parent == (u64)-1)
+			return ENOENT;
+		*_vnodeID = parent;
+		// SPDX-SnippetEnd
 	} else {
 		u64 inode = ntfs_fuse_inode_lookup(&volume->lowntfs, directory->inode, name);
 		if (inode == (u64)-1)
@@ -578,17 +636,49 @@ fs_lookup(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		*_vnodeID = inode;
 	}
 
-	result = entry_cache_add(_volume->id, directory->inode, name, *_vnodeID);
-	if (result != B_OK)
-		return result;
-
 	vnode* node = NULL;
 	result = get_vnode(_volume, *_vnodeID, (void**)&node);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A remembered parent can name a file that was deleted while open. The
+	// directory's FILE_NAME attribute still names the real parent.
+	if (result != B_OK && strcmp(name, "..") == 0) {
+		ntfs_inode* ni = ntfs_inode_open(volume->ntfs, directory->inode);
+		u64 diskParent = (u64)-1;
+		if (ni != NULL) {
+			diskParent = ntfs_file_name_parent(ni);
+			ntfs_inode_close(ni);
+		}
+		if (diskParent != (u64)-1 && diskParent != (u64)*_vnodeID) {
+			*_vnodeID = diskParent;
+			directory->parent_inode = diskParent;
+			result = get_vnode(_volume, *_vnodeID, (void**)&node);
+		}
+	}
+	// SPDX-SnippetEnd
 	if (result != B_OK)
 		return result;
 
-	if (node->parent_inode == (u64)-1)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A lookup of ".." must not record the child as the parent's parent.
+	if (strcmp(name, "..") != 0 && node->parent_inode == (u64)-1)
 		node->parent_inode = directory->inode;
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Cached only after the lookup succeeded, so a miss is not remembered.
+	// On failure the reference from get_vnode() is given back.
+	result = entry_cache_add(_volume->id, directory->inode, name, *_vnodeID);
+	if (result != B_OK) {
+		put_vnode(_volume, *_vnodeID);
+		return result;
+	}
+	// SPDX-SnippetEnd
 
 	TRACE("fs_lookup: ID %" B_PRIdINO "\n", *_vnodeID);
 	return B_OK;
