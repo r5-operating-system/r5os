@@ -40,6 +40,11 @@ Some of the most useful help isn't code:
 
 ## How a change gets in
 
+**Talk to us first about bigger changes to the interface.** A new look for
+Tracker, the Deskbar, Settings or another part of the desktop starts as an
+issue, and the design is worked out with the owner before anyone writes code.
+That saves you weeks of work on something we may not take.
+
 1. Fork `r5-operating-system/r5os`, make a branch, and open a pull request
    against `main`.
 2. Keep it to one change. A fix, a refactor and a reformat are three pull
