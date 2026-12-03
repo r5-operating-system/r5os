@@ -362,8 +362,8 @@ Quill, the R5 word processor, and its translators (`docs/QUILL.md`). Quill, `lib
 |---|---|---|
 | `distro/third_party/harfbuzz` (static, in Quill) | HarfBuzz 14.2.0, text shaping. Copyright holders in its `COPYING` and `AUTHORS`; `src/COPYING.ms-use` Microsoft | MIT-Modern-Variant; MIT for `COPYING.ms-use` |
 | ICU (linked, `icu` build feature) | Unicode, Inc. and others | Unicode-3.0 |
-| `distro/third_party/pugixml` (static, in the ODT translator) | pugixml 1.15, Copyright (c) 2006-2025 Arseny Kapoulkine | MIT |
-| `distro/third_party/miniz` (static, in the ODT translator) | miniz 3.0.2, Copyright 2013-2014 RAD Game Tools and Valve Software, Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC | MIT |
+| `distro/third_party/pugixml` (static, in the ODT and DOCX translators) | pugixml 1.15, Copyright (c) 2006-2025 Arseny Kapoulkine | MIT |
+| `distro/third_party/miniz` (static, in the ODT and DOCX translators) | miniz 3.0.2, Copyright 2013-2014 RAD Game Tools and Valve Software, Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC | MIT |
 | `distro/fonts/noto`: Noto Sans Arabic 2.013 and Noto Sans Hebrew 3.001, Regular and Bold, unmodified | Copyright 2022 The Noto Project Authors | OFL-1.1 |
 | Settings page icons in `distro/apps/quill/Quill.rdef` (`File_Text`, `Document_Save`, unmodified HVIF; `Document_Save` from `darealshinji/haiku-icons`) | Copyright 2007-2026 Haiku, Inc. | MIT |
 | Document icons for text, RTF and ODT files (`distro/mime_db`, `distro/artwork/quill-document-*.hvif`): Haiku's PDF document icon without its flag, with an R5 label | Copyright Haiku, Inc.; label 2026 R5OS Contributors | MIT |

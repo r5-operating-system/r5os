@@ -1,0 +1,276 @@
+# SPDX-FileCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+#
+# Quill round 4: Word test files. Drives Microsoft Word on Windows (COM) to
+# write a set of .docx files into generated/quill-docx, each with a PDF of
+# how Word lays it out. With -Check, opens the .docx files Quill wrote
+# (generated/quill-docx/up/*.docx) in Word and writes a PDF of each, so a
+# file Word cannot open shows up as an error.
+#
+# Built-in styles are chosen by Word's constants, not by name, so the script
+# works in a Word of any language.
+
+param(
+	[string]$OutDir = (Join-Path $PSScriptRoot "..\generated\quill-docx"),
+	[string]$Picture = (Join-Path $PSScriptRoot `
+		"..\distro\artwork\boot_splash\icons-src\png\1.png"),
+	[switch]$Check
+)
+
+$ErrorActionPreference = 'Stop'
+New-Item -ItemType Directory -Force $OutDir | Out-Null
+$OutDir = (Resolve-Path $OutDir).Path
+$Picture = (Resolve-Path $Picture).Path
+
+$word = New-Object -ComObject Word.Application
+$word.Visible = $false
+$word.DisplayAlerts = 0
+
+function Save-Document($document, [string]$name) {
+	[string]$path = Join-Path $OutDir $name
+	$document.SaveAs2($path, 16)
+	$pdf = [IO.Path]::ChangeExtension($path, ".pdf")
+	$document.ExportAsFixedFormat($pdf, 17)
+	$document.Close([ref]0)
+	Write-Output "wrote $path"
+}
+
+# A built-in document property; PowerShell cannot reach them directly.
+function Set-Property($document, [string]$name, [string]$value) {
+	$properties = $document.BuiltInDocumentProperties
+	$property = [System.__ComObject].InvokeMember("Item", "GetProperty",
+		$null, $properties, @($name))
+	[System.__ComObject].InvokeMember("Value", "SetProperty", $null,
+		$property, @($value)) | Out-Null
+}
+
+# Types `text` and keeps its range; Set-Formats gives each range its look
+# afterwards. Formatting as it is typed would carry on into the next text.
+$script:pending = @()
+function Add-Run($document, [string]$text, [scriptblock]$format) {
+	$selection = $word.Selection
+	$start = $selection.Start
+	$selection.TypeText($text)
+	if ($format -ne $null) {
+		$script:pending += ,@($start, $selection.Start, $format)
+	}
+}
+
+function Set-Formats($document) {
+	foreach ($item in $script:pending) {
+		& $item[2] $document.Range($item[0], $item[1])
+	}
+	$script:pending = @()
+}
+
+try {
+	if ($Check) {
+		$files = Get-ChildItem (Join-Path $OutDir "up") -Filter *.docx
+		foreach ($file in $files) {
+			try {
+				$document = $word.Documents.Open($file.FullName, $false, $true,
+					$false)
+				$pdf = [IO.Path]::ChangeExtension($file.FullName, ".pdf")
+				$document.ExportAsFixedFormat($pdf, 17)
+				$pages = $document.ComputeStatistics(2)
+				$document.Close([ref]0)
+				Write-Output "ok $($file.Name): $pages pages"
+			} catch {
+				Write-Output "FAILED $($file.Name): $($_.Exception.Message)"
+			}
+		}
+		return
+	}
+
+	# 1. Text: character and paragraph properties, tabs, breaks, the
+	# title and author.
+	$d = $word.Documents.Add()
+	Set-Property $d "Title" "Quill text test"
+	Set-Property $d "Author" "R5 Tester"
+	$s = $word.Selection
+	Add-Run $d "Plain text, " $null
+	Add-Run $d "bold" { param($r) $r.Font.Bold = 1 }
+	Add-Run $d ", " $null
+	Add-Run $d "italic" { param($r) $r.Font.Italic = 1 }
+	Add-Run $d ", " $null
+	Add-Run $d "underlined" { param($r) $r.Font.Underline = 1 }
+	Add-Run $d ", " $null
+	Add-Run $d "struck out" { param($r) $r.Font.StrikeThrough = 1 }
+	Add-Run $d ", " $null
+	Add-Run $d "red" { param($r) $r.Font.Color = 255 }
+	Add-Run $d ", " $null
+	Add-Run $d "highlighted" { param($r) $r.HighlightColorIndex = 7 }
+	Add-Run $d ", " $null
+	Add-Run $d "18 point" { param($r) $r.Font.Size = 18 }
+	Add-Run $d " and " $null
+	Add-Run $d "Courier New" { param($r) $r.Font.Name = "Courier New" }
+	Add-Run $d "." $null
+	Set-Formats $d
+	$s.TypeParagraph()
+	$s.ParagraphFormat.Alignment = 1
+	$s.TypeText("Centred.")
+	$s.TypeParagraph()
+	$s.ParagraphFormat.Alignment = 2
+	$s.TypeText("Right.")
+	$s.TypeParagraph()
+	$s.ParagraphFormat.Alignment = 3
+	$s.TypeText("Justified text that runs over more than one line, so the " +
+		"spacing between the words can be seen to stretch. It goes on a " +
+		"little longer to be sure of it.")
+	$s.TypeParagraph()
+	$s.ParagraphFormat.Alignment = 0
+	$s.ParagraphFormat.LeftIndent = 36
+	$s.ParagraphFormat.FirstLineIndent = 18
+	$s.ParagraphFormat.SpaceBefore = 12
+	$s.ParagraphFormat.SpaceAfter = 12
+	$s.ParagraphFormat.LineSpacingRule = 1
+	$s.TypeText("Indented 36 points, first line 18 more, 12 points before " +
+		"and after, one and a half lines apart. Long enough to wrap onto a " +
+		"second line.")
+	$s.TypeParagraph()
+	$s.ParagraphFormat.Reset()
+	$s.ParagraphFormat.TabStops.Add(144, 1) | Out-Null
+	$s.ParagraphFormat.TabStops.Add(288, 2) | Out-Null
+	$s.TypeText("Tab:`tcentre`tright")
+	$s.TypeParagraph()
+	$s.ParagraphFormat.TabStops.ClearAll()
+	$s.TypeText("Before a line break")
+	$s.InsertBreak(6)
+	$s.TypeText("after it.")
+	$s.TypeParagraph()
+	$s.InsertBreak(7)
+	$s.TypeText("On page 2.")
+	Save-Document $d "word-text.docx"
+
+	# 2. Styles, lists, header and footer with page numbers.
+	$d = $word.Documents.Add()
+	$s = $word.Selection
+	$s.Style = $d.Styles.Item(-63)	# Title
+	$s.TypeText("Styles and lists")
+	$s.TypeParagraph()
+	$s.Style = $d.Styles.Item(-2)	# Heading 1
+	$s.TypeText("Heading one")
+	$s.TypeParagraph()
+	$s.Style = $d.Styles.Item(-1)	# Normal
+	$s.TypeText("Body text under the heading.")
+	$s.TypeParagraph()
+	$s.Style = $d.Styles.Item(-3)	# Heading 2
+	$s.TypeText("Heading two")
+	$s.TypeParagraph()
+	$s.Style = $d.Styles.Item(-181)	# Quote
+	$s.TypeText("A quote in the Quote style.")
+	$s.TypeParagraph()
+	$s.Style = $d.Styles.Item(-1)
+	$s.Range.ListFormat.ApplyBulletDefault()
+	$s.TypeText("First bullet")
+	$s.TypeParagraph()
+	$s.TypeText("Second bullet")
+	$s.TypeParagraph()
+	$s.Range.ListFormat.RemoveNumbers()
+	$s.TypeText("Between the lists.")
+	$s.TypeParagraph()
+	# An outline list: the default number list has one level only.
+	$outline = $word.ListGalleries.Item(3).ListTemplates.Item(1)
+	$s.Range.ListFormat.ApplyListTemplate($outline)
+	$s.TypeText("First number")
+	$s.TypeParagraph()
+	$s.TypeText("Second number")
+	$s.TypeParagraph()
+	$s.Range.ListFormat.ListIndent()
+	$s.TypeText("Number one level down")
+	$s.TypeParagraph()
+	$s.Range.ListFormat.ListOutdent()
+	$s.TypeText("Third number")
+	$s.TypeParagraph()
+	$s.Range.ListFormat.RemoveNumbers()
+	$s.TypeText("After the list.")
+	$section = $d.Sections.Item(1)
+	$section.Headers.Item(1).Range.Text = "Header of the styles test"
+	$footer = $section.Footers.Item(1)
+	$footer.Range.Text = "Page  of "
+	# A range of the footer itself; the later field goes in first.
+	$start = $footer.Range.Start
+	$place = $footer.Range
+	$place.SetRange($start + 9, $start + 9)
+	$footer.Range.Fields.Add($place, 26) | Out-Null
+	$place = $footer.Range
+	$place.SetRange($start + 5, $start + 5)
+	$footer.Range.Fields.Add($place, 33) | Out-Null
+	$footer.Range.ParagraphFormat.Alignment = 1
+	Save-Document $d "word-styles.docx"
+
+	# 3. Tables: header row, merged cells, shading, borders, alignment.
+	$d = $word.Documents.Add()
+	$s = $word.Selection
+	$s.TypeText("A table:")
+	$s.TypeParagraph()
+	$t = $d.Tables.Add($s.Range, 4, 3)
+	$t.Borders.Enable = 1
+	for ($r = 1; $r -le 4; $r++) {
+		for ($c = 1; $c -le 3; $c++) {
+			$t.Cell($r, $c).Range.Text = "R$r C$c"
+		}
+	}
+	$t.Rows.Item(1).HeadingFormat = -1
+	$t.Rows.Item(1).Shading.BackgroundPatternColor = 15132390	# light grey
+	$t.Cell(3, 1).Shading.BackgroundPatternColor = 10092543	# yellow
+	$t.Cell(3, 2).VerticalAlignment = 1
+	$t.Cell(3, 3).Merge($t.Cell(4, 3))
+	$t.Cell(2, 1).Merge($t.Cell(2, 2))
+	$t.Cell(2, 1).Range.Text = "Two columns"
+	$t.Cell(3, 3).Range.Text = "Two rows"
+	$s.EndKey(6) | Out-Null
+	$s.TypeParagraph()
+	$s.TypeText("After the table.")
+	Save-Document $d "word-tables.docx"
+
+	# 4. Pictures: inline with a caption, and one at the right with text
+	# beside it.
+	$d = $word.Documents.Add()
+	$s = $word.Selection
+	$s.TypeText("An inline picture:")
+	$s.TypeParagraph()
+	$s.ParagraphFormat.Alignment = 1
+	$inline = $s.InlineShapes.AddPicture($Picture)
+	$inline.Width = 96
+	$inline.Height = 96
+	$inline.AlternativeText = "The R5 pebble"
+	$s.TypeParagraph()
+	$s.Style = $d.Styles.Item(-35)	# Caption
+	$s.ParagraphFormat.Alignment = 1
+	$s.TypeText("The picture's caption")
+	$s.TypeParagraph()
+	$s.Style = $d.Styles.Item(-1)
+	$s.TypeText("A paragraph with a picture at its right that the text " +
+		"runs beside. It goes on for a while so that it wraps round the " +
+		"picture on more than one line, as text beside a picture does in a " +
+		"letter or a report.")
+	# An inline picture at the start of that paragraph, made a floating
+	# one: anchored to this paragraph (an Anchor range passed to
+	# Shapes.AddPicture is lost on the way through COM).
+	$start = $d.Paragraphs.Last.Range.Start
+	$place = $d.Range($start, $start)
+	$floating = $d.InlineShapes.AddPicture($Picture, $false, $true, $place)
+	$floating.Width = 72
+	$floating.Height = 72
+	$shape = $floating.ConvertToShape()
+	$shape.WrapFormat.Type = 0
+	$shape.Left = -999996
+	$shape.Top = 0
+	Save-Document $d "word-pictures.docx"
+
+	# 5. Sections: a landscape section in two columns after a portrait one.
+	$d = $word.Documents.Add()
+	$s = $word.Selection
+	$s.TypeText("Section one, portrait.")
+	$s.TypeParagraph()
+	$s.InsertBreak(2)
+	$s.TypeText("Section two, landscape, in two columns. " * 30)
+	$section = $d.Sections.Item(2)
+	$section.PageSetup.Orientation = 1
+	$section.PageSetup.TextColumns.SetCount(2)
+	Save-Document $d "word-sections.docx"
+} finally {
+	$word.Quit([ref]0)
+	[System.Runtime.InteropServices.Marshal]::ReleaseComObject($word) | Out-Null
+}

@@ -2612,10 +2612,11 @@ DocumentLayout::_DrawShaped(BView* view, const GlyphRun& run, float x,
 		BShape* shape = glyph_outline(run.font, run.glyphs[i]);
 		if (shape->Bounds().Width() <= 0)
 			continue;
-		view->PushState();
-		view->SetOrigin(x + run.x[i], baseline - run.y[i]);
+		// app_server draws a shape from the pen location, and scales it
+		// by the scale of the current state only: no PushState() here, so
+		// the page scale applies.
+		view->MovePenTo(x + run.x[i], baseline - run.y[i]);
 		view->FillShape(shape);
-		view->PopState();
 	}
 }
 

@@ -9,6 +9,7 @@
 #include <Alert.h>
 #include <Application.h>
 #include <Bitmap.h>
+#include <BitmapStream.h>
 #include <Button.h>
 #include <CheckBox.h>
 #include <Catalog.h>
@@ -163,6 +164,74 @@ private:
 };
 
 
+// #pragma mark - preview
+
+
+// Page 1 as Tracker's preview: a 128 by 128 WebP picture in Media:Thumbnail.
+// Tracker (Thumbnails.cpp) shows it while Media:Thumbnail:CreationTime is
+// later than the file's modification time, for any type of file.
+static void
+write_preview(BFile& file, const DocumentLayout& layout)
+{
+	if (layout.CountPages() == 0)
+		return;
+	const float kSize = 128;
+		// Tracker's largest icon, the size it keeps a thumbnail at
+	BRect page = layout.PageAt(0).frame;
+	if (!page.IsValid() || page.Width() < 1 || page.Height() < 1)
+		return;
+	float scale = (kSize - 2) / std::max(page.Width(), page.Height());
+
+	BBitmap bitmap(BRect(0, 0, kSize - 1, kSize - 1), B_RGBA32, true);
+	if (bitmap.InitCheck() != B_OK)
+		return;
+	memset(bitmap.Bits(), 0, bitmap.BitsLength());
+	BView* view = new(std::nothrow) BView(bitmap.Bounds(), "preview",
+		B_FOLLOW_NONE, B_WILL_DRAW);
+	if (view == NULL)
+		return;
+	bitmap.AddChild(view);
+	if (bitmap.Lock()) {
+		float left = floorf((kSize - page.Width() * scale) / 2);
+		float top = floorf((kSize - page.Height() * scale) / 2);
+		view->SetOrigin(left - page.left * scale, top - page.top * scale);
+		view->SetScale(scale);
+		view->SetHighColor(255, 255, 255);
+		view->FillRect(page);
+		layout.DrawText(view, 0);
+		view->SetScale(1);
+		view->SetOrigin(0, 0);
+		view->SetHighColor(160, 160, 160);
+		view->StrokeRect(BRect(left, top, left + floorf(page.Width() * scale),
+			top + floorf(page.Height() * scale)));
+		view->Sync();
+		bitmap.RemoveChild(view);
+		bitmap.Unlock();
+	}
+	delete view;
+
+	BBitmap* pointer = &bitmap;
+	BBitmapStream stream(pointer);
+	BMallocIO webp;
+	status_t status = BTranslatorRoster::Default()->Translate(&stream, NULL,
+		NULL, &webp, B_WEBP_FORMAT);
+	stream.DetachBitmap(&pointer);
+	if (status != B_OK)
+		return;
+	if (file.WriteAttr("Media:Thumbnail", B_RAW_TYPE, 0, webp.Buffer(),
+			webp.BufferLength()) != (ssize_t)webp.BufferLength())
+		return;
+	// Tracker wants the creation time after the modification time, both in
+	// seconds; writing attributes does not change the modification time.
+	time_t modified;
+	if (file.GetModificationTime(&modified) != B_OK)
+		return;
+	int64 created = (int64)modified + 1;
+	file.WriteAttr("Media:Thumbnail:CreationTime", B_TIME_TYPE, 0, &created,
+		sizeof(created));
+}
+
+
 // #pragma mark - documents
 
 
@@ -249,6 +318,8 @@ mime_for_format(uint32 format)
 	switch (format) {
 		case QUILL_ODT_FORMAT:
 			return QUILL_ODT_MIME;
+		case QUILL_DOCX_FORMAT:
+			return QUILL_DOCX_MIME;
 		case QUILL_RTF_FORMAT:
 			return "text/rtf";
 		case B_TRANSLATOR_TEXT:
@@ -268,6 +339,8 @@ format_for_name(BString& name)
 	lower.ToLower();
 	if (lower.EndsWith(".odt"))
 		return QUILL_ODT_FORMAT;
+	if (lower.EndsWith(".docx"))
+		return QUILL_DOCX_FORMAT;
 	if (lower.EndsWith(".rtf"))
 		return QUILL_RTF_FORMAT;
 	if (lower.EndsWith(".txt") || lower.EndsWith(".text"))
@@ -1287,6 +1360,7 @@ QuillWindow::_CanSaveInPlace() const
 		return false;
 	switch (fFormat) {
 		case QUILL_ODT_FORMAT:
+		case QUILL_DOCX_FORMAT:
 		case QUILL_RTF_FORMAT:
 		case B_TRANSLATOR_TEXT:
 		case R5_DOCUMENT_FORMAT:
@@ -1347,6 +1421,7 @@ QuillWindow::_Write(const entry_ref& ref, uint32 format)
 	BString documentStatus(fDocument->Status());
 	file.WriteAttrString(R5_DOCUMENT_ATTR_STATUS, &documentStatus);
 	file.Sync();
+	write_preview(file, fPageView->Layout());
 
 	struct stat info;
 	if (file.GetStat(&info) == B_OK)

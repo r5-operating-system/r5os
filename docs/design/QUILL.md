@@ -130,6 +130,16 @@ What 3a does in Quill: Insert > Link… (Command+K), Bookmark…, Cross-referenc
 
 What 3b does in Quill: Insert > Text box, Shape (rectangle, ellipse, line, arrow) and Chart. A shape or chart sits on a line of its own, like a picture in line with the text; a click chooses it and the side panel shows a Shape or Chart tab (size, place, line, fill, kind, title, legend, numbers on the chart, alt text). Wrapping text around a shape, or a shape in front of the text, is not part of 3b. The caret goes into a text box as into a table cell. Chart with the caret in a table makes the chart from that table's numbers (a first row of text names the series, a first column of text names the rows) and puts it after the table; otherwise the chart starts with sample numbers and opens its grid. "Edit data…" in the Chart tab opens the grid again. Quill draws charts in fixed paper colours, R5 blue first, so the screen, print and PDF match; they do not follow the theme, as the plan first said. File > New from template… (Shift+Command+N) shows Blank, Letter, CV and Report as cards, then the person's own templates; File > Save as template… saves the document as ODT in `~/config/settings/Quill/Templates`. The four built-in templates are made in code (so they are translated), not read from ODT files in the system folder as planned. RTF leaves shapes and charts out.
 
+## Round 4 decisions (owner, 3 Dec 2026)
+
+Made in the question dialog before any code of round 4.
+
+- **Two pull requests:** 4a (DOCX for everything of rounds 1 and 2, the attributes, the page 1 preview) and 4b (DOCX for round 3, Word's older VML shapes, and the note about what will be lost).
+- **Test files are made with Word** on the build machine, by a script that saves a set of `.docx` files and opens Quill's files to check them.
+- **Quill writes the Tracker preview** (`Media:Thumbnail`, page 1) when it saves. A translator that makes the preview by itself needs the layout in a shared library; that is a later round.
+- **ODT stays the default format for saving.** DOCX becomes the default once the DOCX translator is mature enough.
+- **Zip:** no new library. DOCX uses miniz (MIT), already in the tree for ODT.
+
 ## Public specifications
 
 Most of Quill is built from free, public specifications, written into R5's own MIT code. Quill reads specifications, not other programs' code: no code from LibreOffice, AbiWord, Hunspell or another GPL, LGPL or MPL project is read or copied (clean room, as for the CS35L41 driver).

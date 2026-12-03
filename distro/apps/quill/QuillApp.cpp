@@ -38,7 +38,8 @@ using BDocumentKit::BDocument;
 
 
 static const uint32 kMsgWindowClosed = 'qwcl';
-static const int32 kTypesVersion = 1;
+// 2: .docx too (round 4).
+static const int32 kTypesVersion = 2;
 
 
 class QuillApp : public BApplication {
@@ -297,7 +298,7 @@ install_type(const char* type, const char* description,
 void
 QuillApp::_InstallTypes()
 {
-	// Once: Quill's own types, and .rtf opens in Quill. Plain text stays
+	// Once: Quill's own types, and .rtf and .docx open in Quill. Plain text stays
 	// with StyledEdit. A choice the person made later is kept.
 	QuillPreferences preferences = quill_preferences();
 	if (preferences.typesVersion >= kTypesVersion)
@@ -308,6 +309,9 @@ QuillApp::_InstallTypes()
 		"0.70 (\"PK\\003\\004\") [30] "
 		"(\"mimetypeapplication/vnd.oasis.opendocument.text\")", true);
 	install_type("text/rtf", B_TRANSLATE("Rich text"), "rtf", NULL, true);
+	install_type(QUILL_DOCX_MIME, B_TRANSLATE("Word document"), "docx",
+		"0.50 (\"PK\\003\\004\") [0:8192] (\"word/document.xml\" | \"word/\")",
+		true);
 	preferences.typesVersion = kTypesVersion;
 	quill_set_preferences(preferences);
 }

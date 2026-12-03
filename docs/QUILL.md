@@ -14,8 +14,9 @@ The developer side (the Document Kit, `libr5doc.so`) is in `docs/LIBR5.md`,
 | Quill | `distro/apps/quill`, `/system/apps/Quill` | regular |
 | Document Kit `libr5doc.so` | `distro/doc`, headers `<document/…>` | both (the plain text translator links it) |
 | ODT translator | `distro/translators/odt` | regular |
+| DOCX translator (round 4a) | `distro/translators/docx` | regular |
 | Plain text and RTF translators, now on the Document Kit | `distro/translators/{stxt,rtf,r5document}` | as before |
-| HarfBuzz, pugixml, miniz (static) | `distro/third_party` | inside Quill and the ODT translator |
+| HarfBuzz, pugixml, miniz (static) | `distro/third_party` | inside Quill and the ODT and DOCX translators |
 | Noto Sans Arabic and Hebrew | `distro/fonts/noto` | both (`haiku` package) |
 
 `scripts/apply-quill.py` copies these into the tree and adds the Jam lines.
@@ -28,13 +29,15 @@ No string patch of Haiku C++. The layout test `QuillLayoutTest`
   of its own. The base format is the Document Kit's (`R5DC`, a 16-byte
   header and a flattened `BMessage`); Quill reads it directly.
 - The default format is ODT. Save as picks the format by the extension the
-  person types (`.odt`, `.rtf`, `.txt`, `.r5doc`); no extension gives ODT and
-  adds `.odt`.
+  person types (`.odt`, `.docx`, `.rtf`, `.txt`, `.r5doc`); no extension
+  gives ODT and adds `.odt`. DOCX becomes the default once the DOCX
+  translator is mature enough (owner, 3 Dec 2026).
 - Save writes back in the format the file was opened in. When no translator
   writes that format, Save opens Save as.
 - `.txt` keeps the text only. ODT lists and tables are read as plain
   paragraphs in round 1.
-- `.rtf` opens in Quill (Quill is the preferred program of `text/rtf`).
+- `.rtf` and `.docx` open in Quill (Quill is the preferred program of
+  `text/rtf` and of the Word document type).
   `.txt` stays with StyledEdit.
 
 ## Types and attributes
@@ -47,6 +50,15 @@ Tracker can show the columns.
 
 Each save writes these attributes: `Title`, `Author`, `Pages`, `Words`,
 `Language`, `Status` (names in `<document/DocumentDefs.h>`, `R5_DOCUMENT_ATTR_*`).
+
+Since round 4a (`typesVersion` 2) Quill also installs
+`application/vnd.openxmlformats-officedocument.wordprocessingml.document`
+(`.docx`) with a sniffer and makes itself its preferred program. Each save
+also writes page 1 as Tracker's preview: a 128 by 128 WebP picture in
+`Media:Thumbnail`, with `Media:Thumbnail:CreationTime` one second after the
+file's modification time, which is how Tracker (`Thumbnails.cpp`) knows the
+picture is current. Tracker needs no change; a `.docx` from elsewhere gets
+its preview the first time Quill saves it.
 
 ## Saving and recovery
 
@@ -152,6 +164,65 @@ from the printer settings, not from the document. When printing, text is drawn
 one character at a time with `DrawString(string, length, point)`: the printer
 drivers play only that form, and drop a string with a place for each
 character.
+
+## Round 4a: Word documents
+
+The DOCX translator (`distro/translators/docx`, `DOCXTranslator`, signature
+`application/x-vnd.R5-DOCXTranslator`) reads and writes Word documents
+(ECMA-376 Part 1, transitional, as Word saves them) to and from the base
+format, on pugixml and miniz like the ODT translator. It covers rounds 1 and
+2 and part of 3a:
+
+- Text: runs with font, bold, italic, underline, strikeout, size, colour,
+  highlight (Word's named colours, any other as shading), language; tabs,
+  line breaks, page and column breaks.
+- Paragraphs: alignment, spacing, line spacing, indents, tab stops, keep
+  with next, page break before.
+- Styles: `w:docDefaults` and Normal are the document's defaults; the other
+  paragraph and character styles become document styles, matched to the
+  standard ones by name in any case ("heading 1" is Heading 1). Written
+  back under Word's IDs and names, Heading N with its outline level.
+- Lists from `numbering.xml` (bullets, the five number styles, start,
+  indents), written back one `w:num` per list.
+- PAGE and NUMPAGES fields (`w:fldSimple` and `w:fldChar`); any other field
+  shows the result Word stored.
+- Tables: column widths, merged cells both ways (`w:gridSpan`, `w:vMerge`),
+  header rows, shading, borders from the table or its style, vertical
+  alignment, cell padding. In a cell, as in Word, the spacing of the
+  document defaults does not count: the table style's, or none (no space
+  after, single lines), unless Normal sets its own.
+- Pictures: inline and anchored (`wp:inline`, `wp:anchor`), size, wrap,
+  alternative text, a Caption paragraph after a picture as its caption.
+  A floating picture comes before the paragraph it is anchored in, so that
+  paragraph runs beside it, and is written back inside that paragraph.
+  A picture Word cannot read (WebP, SVG) is written as PNG.
+- Sections (also in round 4a, cheap with the rest): every `w:sectPr` with
+  page size, orientation, margins, first page number, columns, and the
+  default header and footer; a section without its own takes the one before,
+  as in Word.
+- Title, author and language from and to `docProps/core.xml`.
+
+Word test files: `scripts/quill-docx-samples.ps1` drives Word on Windows to
+write a set of `.docx` files and their PDFs into `generated/quill-docx`;
+with `-Check` it opens the files Quill wrote in Word.
+
+## Limits in round 4a
+
+- Links, bookmarks, cross-references, footnotes and endnotes, tables of
+  contents, text boxes, shapes, charts and Word's older VML pictures are
+  round 4b. A link is read and written as its text; a bookmark, reference
+  or note field is left out when written.
+- Only the default header and footer; the first-page and even-page ones are
+  not read.
+- Tracked changes: deleted text is left out, inserted text kept; comments
+  are left out. The "what will be lost" bar is round 4b.
+- Hidden text (`w:vanish`) is left out.
+- Word's contextual spacing (no space between list items in List
+  Paragraph) is not read: list items keep the space after a paragraph.
+- Text does not run beside a floating picture (the round 2b limit); the
+  picture stands on its own lines at the right or left.
+- A number format beyond the five (ordinal, Chinese and others) reads as
+  1, 2, 3; a label with more than one number ("1.1") keeps only the last.
 
 ## Round 2b: tables and images
 
