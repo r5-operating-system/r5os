@@ -38,6 +38,10 @@ fetch_haikuports_pkg zstd-1.5.7-1-x86_64.hpkg f20c71bce2961502d021e2ae5b95c994d3
 fetch_haikuports_pkg zstd_bin-1.5.7-1-x86_64.hpkg ffb0c6a40f0dafdfb1505062db6c5d77abcfc2e87917003f8f12a469d3b7a70d
 fetch_haikuports_pkg zstd_devel-1.5.7-1-x86_64.hpkg e3c76f26b7e97333c50af470deb61b2e14eaf6032dd63b547c4f3c672fc86782
 fetch_haikuports_pkg openssh-10.6p2-2-x86_64.hpkg c79b4ae84038e7ccdae811a5125a97c8c64602110fb9d539825fe6fa1e3e18a1
+# OpenSSH 10.6p2 requires lib:libedit>=0.0.78. The build-packages pin is
+# libedit 20230828, which is older than that soname.
+fetch_haikuports_pkg libedit-20260512_3.1-1-x86_64.hpkg 28223979fe346853aee30f79d97061cb2337e89dbe208ec96575053cb5618c85
+fetch_haikuports_pkg libedit_devel-20260512_3.1-1-x86_64.hpkg 05a4f0bcbfb7954d84491d963b06cda26bac8ec119cdfb4cc4a2c519627333da
 
 mapfile -t needed < <(r5_pkg_list image)
 if [[ "${#needed[@]}" -eq 0 ]]; then
@@ -277,6 +281,12 @@ if count != 1:
 text, count = re.subn(r"\topenssh-[^\n]+\n", "\topenssh-10.6p2-2\n", text, count=1)
 if count != 1:
     sys.exit("openssh pin not found")
+text, count = re.subn(r"\tlibedit-[^\n]+\n", "\tlibedit-20260512_3.1-1\n", text, count=1)
+if count != 1:
+    sys.exit("libedit pin not found")
+text, count = re.subn(r"\tlibedit_devel-[^\n]+\n", "\tlibedit_devel-20260512_3.1-1\n", text, count=1)
+if count != 1:
+    sys.exit("libedit_devel pin not found")
 path.write_text(text, encoding="utf-8")
 print("network security package pins")
 PY
@@ -289,7 +299,7 @@ if [[ -f "$CACHE" ]]; then
 		| grep -v -E '^vulkan_loader-1\.4\.367-1-' \
 		| grep -v -E '^mesa_radv-25\.3\.6-4-' \
 		| grep -v -E '^(libsdl2|libsdl2_devel|libsdl3|libsdl3_devel)-' \
-		| grep -v -E '^(openssl3|openssl3_devel|zstd|zstd_bin|zstd_devel|openssh)-' \
+		| grep -v -E '^(openssl3|openssl3_devel|zstd|zstd_bin|zstd_devel|openssh|libedit|libedit_devel)-' \
 		> "$list"
 	cat > "$DL/r5-haikuports.repo.info" <<'EOF'
 name HaikuPorts-BuildPackages
