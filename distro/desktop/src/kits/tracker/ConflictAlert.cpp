@@ -214,12 +214,16 @@ ConflictAlert::ConflictAlert(const BEntry& incoming, const BEntry& existing,
 	BString in(B_TRANSLATE("In %folder"));
 	in.ReplaceFirst("%folder", folder_name(existing));
 
-	if (moreConflicts > 0) {
+	if (moreConflicts != 0) {
+		// a negative count: inside a merged folder, the number is not known
 		static BStringFormat format(B_TRANSLATE("{0, plural,"
 			"one{Do the same for the other file}"
 			"other{Do the same for the other # files}}"));
 		BString label;
-		format.Format(label, moreConflicts);
+		if (moreConflicts > 0)
+			format.Format(label, moreConflicts);
+		else
+			label = B_TRANSLATE("Do the same for the other files");
 		fForAll = new BCheckBox("forAll", label.String(), NULL);
 		fForAll->SetValue(B_CONTROL_ON);
 	}
@@ -259,6 +263,8 @@ ConflictAlert::ConflictAlert(const BEntry& incoming, const BEntry& existing,
 		text->AddView(3, fForAll);
 
 	SetDefaultButton(replaceButton);
+	// the layout knows the size only now; centre after it
+	ResizeToPreferred();
 	CenterOnScreen();
 }
 

@@ -181,6 +181,12 @@ ConflictCheckResult PreFlightNameCheck(BObjectList<entry_ref, true>* srcList,
 status_t CheckName(uint32 moveMode, const BEntry* srcEntry,
 	const BDirectory* destDir, int32& remainingConflicts,
 	ConflictCheckResult& conflictResolution, BString& keepBothName);
+// The file `name` in `destDir`, inside a folder that is merged: ask as for
+// a file at the top (TRACKER-2027.md, 3c). `newName` is set for Keep both.
+static CopyLoopControl::OverwriteMode AskInMergedFolder(const BEntry* srcEntry,
+	const char* name, const BDirectory* destDir, char* newName);
+// MoveTask's answer so far, for the files inside merged folders.
+static __thread ConflictCheckResult* sMergeResolution = NULL;
 // SPDX-SnippetEnd
 void CopyAttributes(CopyLoopControl* control, BNode* srcNode,
 	BNode* destNode, void* buffer, size_t bufsize);
@@ -1162,6 +1168,11 @@ MoveTask(BObjectList<entry_ref, true>* srcList, BEntry* destEntry, BList* pointL
 // SPDX-SnippetEnd
 
 	if (result == B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		sMergeResolution = &conflictCheckResult;
+// SPDX-SnippetEnd
 		int32 numItems = srcList->CountItems();
 		for (int32 i = 0; i < numItems; i++) {
 			BPoint* loc = (BPoint*)-1;
@@ -1282,6 +1293,11 @@ MoveTask(BObjectList<entry_ref, true>* srcList, BEntry* destEntry, BList* pointL
 			if (result != B_OK)
 				break;
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		sMergeResolution = NULL;
+// SPDX-SnippetEnd
 	}
 
 	// duplicates of srcList, destFolder were created - dispose them
@@ -1389,7 +1405,22 @@ CopyFileChecked(BEntry* srcFile, StatStruct* srcStat, BDirectory* destDir,
 
 	BEntry conflictingEntry;
 	if (destDir->FindEntry(destName, &conflictingEntry) == B_OK) {
-		switch (loopControl->OverwriteOnConflict(srcFile, destName, destDir, false, false)) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		char keepBothName[B_FILE_NAME_LENGTH] = "";
+		CopyLoopControl::OverwriteMode mode = sMergeResolution != NULL
+			? AskInMergedFolder(srcFile, destName, destDir, keepBothName)
+			: loopControl->OverwriteOnConflict(srcFile, destName, destDir,
+				false, false);
+		if (keepBothName[0] != '\0') {
+			strlcpy(destName, keepBothName, sizeof(destName));
+			undo.UpdateEntry(srcFile, destName);
+			mode = TrackerCopyLoopControl::kMerge;
+				// nothing to remove: the new name is free
+		}
+		switch (mode) {
+// SPDX-SnippetEnd
 			case TrackerCopyLoopControl::kSkip:
 				// we are about to ignore this entire directory
 // SPDX-SnippetBegin
@@ -1976,10 +2007,22 @@ RecursiveMove(BEntry* entry, BDirectory* destDir, CopyLoopControl* loopControl)
 					current.Remove();
 				} else {
 					name = current.Name();
-					if (loopControl->OverwriteOnConflict(&current, name, &subDir, true, false)
-							!= TrackerCopyLoopControl::kSkip) {
-						MoveError::FailOnError(current.MoveTo(&subDir, NULL, true));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					char keepBothName[B_FILE_NAME_LENGTH] = "";
+					CopyLoopControl::OverwriteMode mode
+						= sMergeResolution != NULL
+							? AskInMergedFolder(&current, name, &subDir,
+								keepBothName)
+							: loopControl->OverwriteOnConflict(&current, name,
+								&subDir, true, false);
+					if (mode != TrackerCopyLoopControl::kSkip) {
+						MoveError::FailOnError(current.MoveTo(&subDir,
+							keepBothName[0] != '\0' ? keepBothName : NULL,
+							true));
 					}
+// SPDX-SnippetEnd
 				}
 			}
 		}
@@ -2441,6 +2484,64 @@ FileStatToString(StatStruct* stat, char* buffer, int32 length)
 	snprintf(buffer, length, "\n\t(%s %s)", size.String(), when.String());
 // SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static CopyLoopControl::OverwriteMode
+AskInMergedFolder(const BEntry* srcEntry, const char* name,
+	const BDirectory* destDir, char* newName)
+{
+	newName[0] = '\0';
+
+	BEntry existing;
+	if (destDir->FindEntry(name, &existing) != B_OK
+		|| existing.IsDirectory() || srcEntry->IsDirectory()) {
+		// no conflict, or a folder: merged as before
+		return CopyLoopControl::kReplace;
+	}
+
+	ConflictCheckResult& resolution = *sMergeResolution;
+	bool keepBoth = resolution == kKeepBothAll;
+	if (resolution == kSkipAll)
+		return CopyLoopControl::kSkip;
+	if (resolution != kReplaceAll && !keepBoth) {
+		bool forAll = false;
+		// how many more files clash is not known before the folder is read
+		ConflictAlert* alert = new ConflictAlert(*srcEntry, existing, -1);
+		switch (alert->Go(&forAll)) {
+			case kConflictSkip:
+				if (forAll)
+					resolution = kSkipAll;
+				return CopyLoopControl::kSkip;
+			case kConflictKeepBoth:
+				keepBoth = true;
+				if (forAll)
+					resolution = kKeepBothAll;
+				break;
+			case kConflictReplace:
+				if (forAll)
+					resolution = kReplaceAll;
+				break;
+			case kConflictStop:
+			default:
+				resolution = kCanceled;
+				throw (status_t)kUserCanceled;
+		}
+	}
+
+	if (keepBoth) {
+		strlcpy(newName, name, B_FILE_NAME_LENGTH);
+		BString suffix(" ");
+		suffix << B_TRANSLATE_COMMENT("copy", "filename copy");
+		FSMakeOriginalName(newName, destDir, suffix);
+	}
+	return CopyLoopControl::kReplace;
+}
+
+
+// SPDX-SnippetEnd
 
 
 status_t
