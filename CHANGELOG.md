@@ -9,6 +9,69 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-04 - Kernel: write-combining no longer leaves a 2 MiB write-back translation behind (#4646)
+
+- Problem: since `6605980bd38` (26 Nov, batched shootdowns),
+  `r5_direct_install_locked()` split a 2 MiB physical-map page and stored the
+  write-combined 4 KiB entry before the only TLB shootdown of the call.
+  Another CPU could still hold the 2 MiB write-back translation for an
+  address whose 4 KiB entry already said write-combining. The AMD and Intel
+  TLB notes call that undefined (Linux quotes them in `__split_large_page()`).
+  Restoring write-back had the same window the other way round: a table
+  could become a 2 MiB entry again before the shootdown. Research:
+  `generated/research-4dec/01-write-combining.md`.
+- What changed (`r5_direct_map.cpp`): every apply and release now runs in
+  this order, with `sDirectLock` held across all of it. (1) Split every
+  2 MiB page the call needs, copying the large page's attributes; no type
+  changes. (2) One global shootdown. (3) Store the 4 KiB types; nothing is
+  promoted. (4) One global shootdown; the caller then runs the existing
+  `clflush` and maps the area. (5) Only a release or a failed add promotes a
+  table back to 2 MiB, after step 4, and the table is freed after one more
+  shootdown. A call that promotes nothing sends no third shootdown. There is
+  no shootdown per 2 MiB piece: a 64 MiB switch is two. `_SplitLargePage()`
+  and the area `Flush()` are unchanged. The promote pass now looks at every
+  table this code allocated whose counter is 0, so a table left split when
+  a batch hit its 32-table cap is picked up later.
+- Clone (`vm_clone_area()`): the source pages are noted and the direct-map
+  reference is taken before any write-combined entry of the new area is
+  stored; the area is mapped only when that worked. If the source became
+  write-combined between the first look and the lock, the clone drops its
+  locks, prepares, and locks again, so it no longer maps write-back over a
+  write-combined physical map.
+- Delete: `arch_vm_unset_memory_type()` no longer prints
+  `remove_memory_type_range(): no range known` for a RAM area. Those areas
+  were typed in the page tables, not with an MTRR. A device area without a
+  range is still reported, and a RAM area typed with
+  `vm_set_area_memory_type()` still has its range removed.
+- Self-test (`r5_wc_direct_map_test true`, `/system/bin/r5_wc_gtt`): one
+  reader thread per other CPU loads every page under test through the
+  physical map while the types change, and a wrong value fails the check.
+  A 64 MiB area is switched to write-combining and back. Every apply and
+  release logs its shootdowns while the check runs, and more than 3 in one
+  call fails it. The `ok (N areas)` line is unchanged.
+- `gfx9_wc_gtt` stays on by default on the reference GPU, as since M13. The
+  GFX9 ring contract is not touched. Research note: the report's line that
+  `gfx9_wc_gtt` stays off is wrong.
+- #4645 and #4647 did not happen on this tree (see the report); this change
+  keeps #4647's one-shootdown-per-call shape, and the clone order above
+  covers what #4645 asked for.
+- Tested: QEMU on 4 Dec 2026 (KVM, `-cpu host`, `-smp 4`, 4 GiB, an
+  own copy of the image built from this tree, `r5_wc_direct_map_test true`):
+  `smp: found 4 cpus`, `using PAT`, 3 readers, 22202311 passes, 0 wrong
+  reads, at most 2 shootdowns per call, the 64 MiB area 2 shootdowns to
+  write-combining and 2 back (42 ms and 48 ms), `wc direct map ok (32
+  areas)`, no `no range known` line, no panic, and the desktop after Sign
+  in. Serial log and screenshot: `generated/wc-4646/`. The 48-area
+  `r5_wc_gtt` run was not done in QEMU.
+- Not tested: the reference machine. The stick boot is still to come: one
+  boot with `gfx9_wc_gtt` at its default and one with `gfx9_wc_gtt false`;
+  both reach the desktop, write scratch `0xDEADBEEF` and shut down without
+  the caps lock blinking; `r5_wc_gtt` prints PASS and `wc direct map ok
+  (48 areas)`, a GTT buffer of at least 64 MiB switches without a
+  shootdown per 2 MiB piece and without `no range known`, and a second
+  `r5_wc_gtt` after the buffer is gone still passes. QEMU cannot show a
+  machine check or a hang on real hardware.
+
 ## 2026-12-04 - app_server skips the Mesa shader-cache census unless debugging
 
 - Problem: `skia_warm_up()` walked the Mesa shader-cache directory before and
