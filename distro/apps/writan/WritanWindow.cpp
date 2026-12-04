@@ -1471,8 +1471,12 @@ WritanWindow::_Write(const entry_ref& ref, uint32 format)
 	BPositionIO* output = &source;
 	if (format != R5_DOCUMENT_FORMAT) {
 		source.Seek(0, SEEK_SET);
-		status = BTranslatorRoster::Default()->Translate(&source, NULL, NULL,
-			&translated, format);
+		// The pages of the headings and bookmarks, so a table of contents
+		// and a page cross-reference are saved with their numbers (#4834).
+		BMessage extension;
+		fPageView->Layout().AddPageNumbers(&extension);
+		status = BTranslatorRoster::Default()->Translate(&source, NULL,
+			&extension, &translated, format);
 		if (status != B_OK)
 			return status;
 		output = &translated;

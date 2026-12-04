@@ -60,6 +60,19 @@ enum {
 #define R5_DOCUMENT_ATTR_LANGUAGE	"Document:Language"		// B_STRING_TYPE
 #define R5_DOCUMENT_ATTR_STATUS		"Document:Status"		// B_STRING_TYPE
 
+// Page numbers a program that lays the document out hands to a writing
+// translator in the extension message of Translate() (4 Dec 2026), so a
+// table of contents and a page cross-reference are saved with their
+// numbers. Three B_INT32_TYPE arrays of the same length for the headings of
+// the body (section, block in it, the page number shown there), and two for
+// the bookmarks (bookmark ID, page number). A translator that finds none
+// writes the fields without a number, as before.
+#define R5_DOCUMENT_PAGES_HEADING_SECTION	"r5:heading section"
+#define R5_DOCUMENT_PAGES_HEADING_BLOCK		"r5:heading block"
+#define R5_DOCUMENT_PAGES_HEADING_PAGE		"r5:heading page"
+#define R5_DOCUMENT_PAGES_BOOKMARK			"r5:bookmark"
+#define R5_DOCUMENT_PAGES_BOOKMARK_PAGE		"r5:bookmark page"
+
 
 // The 16 bytes in front of the flattened document, big-endian, as the
 // stream header of B_STYLED_TEXT_FORMAT.

@@ -170,6 +170,7 @@ struct ParagraphStyle {
 	uint32					mask;
 	std::string				master;		// a section starts: its master page
 	std::vector<tab_stop>	tabs;
+	bool					leader = false;	// dots before each tab stop
 };
 
 
@@ -288,6 +289,8 @@ class Writer {
 public:
 								Writer(const BDocument& document);
 
+			// The page numbers Writan laid out (R5_DOCUMENT_PAGES_*).
+			void				SetPages(const BMessage* pages);
 			status_t			Write(BPositionIO& target);
 
 private:
@@ -301,7 +304,8 @@ private:
 									uint32 mask,
 									const std::string& master
 										= std::string(),
-									const std::vector<tab_stop>* tabs = NULL);
+									const std::vector<tab_stop>* tabs = NULL,
+									bool leader = false);
 			void				_Contents(pugi::xml_node parent,
 									const BContentsBlock* contents);
 			void				_Note(pugi::xml_node parent, int32 note);
@@ -384,6 +388,9 @@ private:
 				// the automatic styles kept markup names, for the file
 				// being written
 			int32				fWatermarkCount;
+			std::map<std::pair<int32, int32>, int32> fHeadingPages;
+				// section, block -> the page number shown there
+			std::map<int32, int32> fBookmarkPages;
 };
 
 
@@ -492,7 +499,7 @@ same_tabs(const std::vector<tab_stop>& a, const std::vector<tab_stop>& b)
 
 std::string
 Writer::_ParagraphStyle(const paragraph_attributes& a, uint32 mask,
-	const std::string& master, const std::vector<tab_stop>* tabs)
+	const std::string& master, const std::vector<tab_stop>* tabs, bool leader)
 {
 	std::vector<tab_stop> stops;
 	if (tabs != NULL)
@@ -502,7 +509,8 @@ Writer::_ParagraphStyle(const paragraph_attributes& a, uint32 mask,
 		if (fAutomatic.paragraphs[index].mask == mask
 			&& fAutomatic.paragraphs[index].attributes == a
 			&& fAutomatic.paragraphs[index].master == master
-			&& same_tabs(fAutomatic.paragraphs[index].tabs, stops))
+			&& same_tabs(fAutomatic.paragraphs[index].tabs, stops)
+			&& fAutomatic.paragraphs[index].leader == leader)
 			break;
 	}
 	if (index == fAutomatic.paragraphs.size()) {
@@ -511,6 +519,7 @@ Writer::_ParagraphStyle(const paragraph_attributes& a, uint32 mask,
 		style.mask = mask;
 		style.master = master;
 		style.tabs = stops;
+		style.leader = leader;
 		fAutomatic.paragraphs.push_back(style);
 	}
 	char name[16];
@@ -876,7 +885,14 @@ Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source,
 				reference.append_attribute("text:reference-format")
 					= kFormats[form];
 				reference.append_attribute("text:ref-name") = name;
-				reference.text().set("?");
+				// The page Writan laid out, else "?" until LibreOffice
+				// updates the field (#4834).
+				std::map<int32, int32>::const_iterator page
+					= fBookmarkPages.find(attributes.field_target);
+				if (form == B_REFERENCE_PAGE && page != fBookmarkPages.end())
+					reference.text().set((int)page->second);
+				else
+					reference.text().set("?");
 				lastWasSpace = false;
 			}
 			continue;
@@ -1701,6 +1717,10 @@ Writer::_AutomaticStyles(pugi::xml_node automatic)
 				stop.append_attribute("style:type") = kKind[kind];
 				if (kind == B_TAB_STOP_DECIMAL)
 					stop.append_attribute("style:char") = ".";
+				if (paragraph.leader) {
+					stop.append_attribute("style:leader-style") = "dotted";
+					stop.append_attribute("style:leader-text") = ".";
+				}
 			}
 		}
 	}
@@ -2243,6 +2263,45 @@ Writer::_Contents(pugi::xml_node parent, const BContentsBlock* contents)
 		source.append_attribute("text:use-outline-level") = "false";
 	source.append_child("text:index-title-template").text().set(
 		contents->Title());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+// SPDX-License-Identifier: MIT
+	// An entry per level as LibreOffice makes it: the text, a right tab
+	// with dots and the page number (the entry template of craft-libs
+	// odf/src/text/writer/indexes.rs).
+	bool numbers = (format.flags & B_CONTENTS_PAGE_NUMBERS) != 0;
+	bool dots = (format.flags & B_CONTENTS_DOT_LEADERS) != 0;
+	const page_setup& page = fDocument.SectionAt(0)->PageSetup();
+	float width = page.width - page.left_margin - page.right_margin;
+	std::vector<std::string> levelStyles;
+	for (int32 level = 1; level <= format.levels; level++) {
+		paragraph_attributes indent;
+		default_paragraph_attributes(&indent);
+		indent.left_indent = (level - 1) * 18.0f;
+		std::vector<tab_stop> stops;
+		if (numbers) {
+			// LibreOffice counts a tab from the indent.
+			tab_stop stop = { width - indent.left_indent, B_TAB_STOP_RIGHT };
+			stops.push_back(stop);
+		}
+		levelStyles.push_back(_ParagraphStyle(indent, B_PARAGRAPH_LEFT_INDENT,
+			std::string(), &stops, dots));
+		pugi::xml_node entryTemplate = source.append_child(
+			"text:table-of-content-entry-template");
+		entryTemplate.append_attribute("text:outline-level") = (int)level;
+		entryTemplate.append_attribute("text:style-name")
+			= levelStyles.back().c_str();
+		entryTemplate.append_child("text:index-entry-text");
+		if (numbers) {
+			pugi::xml_node tab = entryTemplate.append_child(
+				"text:index-entry-tab-stop");
+			tab.append_attribute("style:type") = "right";
+			if (dots)
+				tab.append_attribute("style:leader-char") = ".";
+			entryTemplate.append_child("text:index-entry-page-number");
+		}
+	}
+// SPDX-SnippetEnd
 	for (int32 level = 1; level <= format.levels; level++) {
 		char headingName[16];
 		snprintf(headingName, sizeof(headingName), "Heading %d", (int)level);
@@ -2280,12 +2339,17 @@ Writer::_Contents(pugi::xml_node parent, const BContentsBlock* contents)
 					!= std::string::npos;)
 				text.erase(at, 3);
 			pugi::xml_node entry = body.append_child("text:p");
-			paragraph_attributes indent;
-			default_paragraph_attributes(&indent);
-			indent.left_indent = (level - 1) * 18.0f;
-			entry.append_attribute("text:style-name") = _ParagraphStyle(
-				indent, B_PARAGRAPH_LEFT_INDENT).c_str();
-			entry.text().set(text.c_str());
+			entry.append_attribute("text:style-name")
+				= levelStyles[level - 1].c_str();
+			entry.append_child(pugi::node_pcdata).set_value(text.c_str());
+			std::map<std::pair<int32, int32>, int32>::const_iterator shown
+				= fHeadingPages.find(std::make_pair(s, b));
+			if (numbers && shown != fHeadingPages.end()) {
+				// The page Writan laid out (#4834).
+				entry.append_child("text:tab");
+				entry.append_child(pugi::node_pcdata).set_value(
+					std::to_string(shown->second).c_str());
+			}
 		}
 	}
 }
@@ -2749,14 +2813,41 @@ Writer::Write(BPositionIO& target)
 }
 
 
+
+
+void
+Writer::SetPages(const BMessage* pages)
+{
+	if (pages == NULL)
+		return;
+	int32 section;
+	int32 block;
+	int32 page;
+	for (int32 i = 0; pages->FindInt32(R5_DOCUMENT_PAGES_HEADING_SECTION, i,
+				&section) == B_OK
+			&& pages->FindInt32(R5_DOCUMENT_PAGES_HEADING_BLOCK, i, &block)
+				== B_OK
+			&& pages->FindInt32(R5_DOCUMENT_PAGES_HEADING_PAGE, i, &page)
+				== B_OK; i++)
+		fHeadingPages[std::make_pair(section, block)] = page;
+	int32 bookmark;
+	for (int32 i = 0; pages->FindInt32(R5_DOCUMENT_PAGES_BOOKMARK, i,
+				&bookmark) == B_OK
+			&& pages->FindInt32(R5_DOCUMENT_PAGES_BOOKMARK_PAGE, i, &page)
+				== B_OK; i++)
+		fBookmarkPages[bookmark] = page;
+}
+
 }	// namespace
 
 
 status_t
-document_to_odt(const BDocument& document, BPositionIO& target)
+document_to_odt(const BDocument& document, BPositionIO& target,
+	const BMessage* pages)
 {
 	if (document.InitCheck() != B_OK)
 		return document.InitCheck();
 	Writer writer(document);
+	writer.SetPages(pages);
 	return writer.Write(target);
 }

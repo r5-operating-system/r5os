@@ -256,6 +256,8 @@ class Writer {
 public:
 								Writer(const BDocument& document);
 
+			// The page numbers Writan laid out (R5_DOCUMENT_PAGES_*).
+			void				SetPages(const BMessage* pages);
 			status_t			Write(BPositionIO& target);
 
 private:
@@ -393,6 +395,9 @@ private:
 				// in a header, footer, note or text box
 			int32				fChartCount;
 			bool				fHasContents;
+			std::map<std::pair<int32, int32>, int32> fHeadingPages;
+				// section, block -> the page number shown there
+			std::map<int32, int32> fBookmarkPages;
 			int32				fRevisionID;
 			std::map<int32, std::string> fCommentIDs;
 				// document comment -> w:id
@@ -1028,6 +1033,10 @@ Writer::_Reference(pugi::xml_node paragraph, const character_attributes& a,
 		instruction = " PAGEREF " + name + " \\h ";
 	std::string result = "?";
 	document_location place;
+	std::map<int32, int32>::const_iterator page
+		= fBookmarkPages.find(a.field_target);
+	if (a.field_form == B_REFERENCE_PAGE && page != fBookmarkPages.end())
+		result = number(page->second);
 	if (a.field_form == B_REFERENCE_TEXT
 		&& fDocument.GetBookmarkLocation(a.field_target, &place) == B_OK) {
 		BParagraph* target = fDocument.ParagraphAt(place);
@@ -1791,8 +1800,9 @@ Writer::_Image(pugi::xml_node parent, const BImageBlock* image)
 
 
 /*!	The table of contents as Word's own: a TOC field in a w:sdt. Its
-	entries are the headings without page numbers; Word adds those when
-	the table is updated.
+	entries are the headings, with the page numbers Writan laid out when it
+	handed them in (SetPages()); Word keeps them until the table is
+	updated.
 */
 void
 Writer::_Contents(pugi::xml_node parent, const BContentsBlock* contents)
@@ -1822,7 +1832,14 @@ Writer::_Contents(pugi::xml_node parent, const BContentsBlock* contents)
 	const page_setup& page = fDocument.SectionAt(0)->PageSetup();
 	float width = page.width - page.left_margin - page.right_margin;
 
-	std::vector<std::pair<int32, std::string> > entries;
+	// The level, the text and the page number shown (empty when Writan
+	// did not say), as Word stores the last result of the field.
+	struct Entry {
+		int32		level;
+		std::string	text;
+		std::string	page;
+	};
+	std::vector<Entry> entries;
 	for (int32 s = 0; s < fDocument.CountSections(); s++) {
 		BSection* section = fDocument.SectionAt(s);
 		for (int32 b = 0; b < section->CountBlocks(); b++) {
@@ -1838,11 +1855,18 @@ Writer::_Contents(pugi::xml_node parent, const BContentsBlock* contents)
 			for (size_t at; (at = entry.find("\xef\xbf\xbc"))
 					!= std::string::npos;)
 				entry.erase(at, 3);
-			entries.push_back(std::make_pair(level, entry));
+			Entry item = { level, entry, std::string() };
+			std::map<std::pair<int32, int32>, int32>::const_iterator page
+				= fHeadingPages.find(std::make_pair(s, b));
+			if (page != fHeadingPages.end())
+				item.page = number(page->second);
+			entries.push_back(item);
 		}
 	}
-	if (entries.empty())
-		entries.push_back(std::make_pair((int32)1, std::string()));
+	if (entries.empty()) {
+		Entry empty = { 1, std::string(), std::string() };
+		entries.push_back(empty);
+	}
 
 	for (size_t i = 0; i < entries.size(); i++) {
 		pugi::xml_node p = content.append_child("w:p");
@@ -1858,9 +1882,9 @@ Writer::_Contents(pugi::xml_node parent, const BContentsBlock* contents)
 		}
 		pugi::xml_node spacing = pPr.append_child("w:spacing");
 		spacing.append_attribute("w:after") = "100";
-		if (entries[i].first > 1) {
+		if (entries[i].level > 1) {
 			pPr.append_child("w:ind").append_attribute("w:left")
-				= twips((entries[i].first - 1) * 11.0f).c_str();
+				= twips((entries[i].level - 1) * 11.0f).c_str();
 		}
 		if (i == 0) {
 			pugi::xml_node run = p.append_child("w:r");
@@ -1873,8 +1897,15 @@ Writer::_Contents(pugi::xml_node parent, const BContentsBlock* contents)
 			p.append_child("w:r").append_child("w:fldChar")
 				.append_attribute("w:fldCharType") = "separate";
 		}
-		_Text(p, text, 0, entries[i].second.c_str(),
-			(int32)entries[i].second.size());
+		_Text(p, text, 0, entries[i].text.c_str(),
+			(int32)entries[i].text.size());
+		// The tab with its leader and the page Writan laid out (#4834).
+		if ((format.flags & B_CONTENTS_PAGE_NUMBERS) != 0
+			&& !entries[i].page.empty()) {
+			p.append_child("w:r").append_child("w:tab");
+			_Text(p, text, 0, entries[i].page.c_str(),
+				(int32)entries[i].page.size());
+		}
 		if (i + 1 == entries.size()) {
 			p.append_child("w:r").append_child("w:fldChar")
 				.append_attribute("w:fldCharType") = "end";
@@ -3667,11 +3698,37 @@ Writer::Write(BPositionIO& target)
 }	// namespace
 
 
+void
+Writer::SetPages(const BMessage* pages)
+{
+	if (pages == NULL)
+		return;
+	int32 section;
+	int32 block;
+	int32 page;
+	for (int32 i = 0; pages->FindInt32(R5_DOCUMENT_PAGES_HEADING_SECTION, i,
+				&section) == B_OK
+			&& pages->FindInt32(R5_DOCUMENT_PAGES_HEADING_BLOCK, i, &block)
+				== B_OK
+			&& pages->FindInt32(R5_DOCUMENT_PAGES_HEADING_PAGE, i, &page)
+				== B_OK; i++)
+		fHeadingPages[std::make_pair(section, block)] = page;
+	int32 bookmark;
+	for (int32 i = 0; pages->FindInt32(R5_DOCUMENT_PAGES_BOOKMARK, i,
+				&bookmark) == B_OK
+			&& pages->FindInt32(R5_DOCUMENT_PAGES_BOOKMARK_PAGE, i, &page)
+				== B_OK; i++)
+		fBookmarkPages[bookmark] = page;
+}
+
+
 status_t
-document_to_docx(const BDocument& document, BPositionIO& target)
+document_to_docx(const BDocument& document, BPositionIO& target,
+	const BMessage* pages)
 {
 	if (document.InitCheck() != B_OK)
 		return document.InitCheck();
 	Writer writer(document);
+	writer.SetPages(pages);
 	return writer.Write(target);
 }

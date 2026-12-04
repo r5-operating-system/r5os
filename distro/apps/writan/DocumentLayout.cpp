@@ -3375,11 +3375,15 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 						int32 count = dot > 0
 							? (int32)((right - 4 - textEnd - 4) / dot) : 0;
 						if (decoration.leader && count > 0) {
-							std::string dots;
-							for (int32 d = 0; d < count; d++)
-								dots += " .";
-							view->DrawString(dots.c_str(),
-								BPoint(right - 4 - count * dot, baseline));
+							// Each dot at its own place, counted back from
+							// the number: one string of dots is laid out with
+							// the advances of the zoomed font, which add up
+							// past the number (#4837).
+							float period = font.StringWidth(".");
+							for (int32 d = 0; d < count; d++) {
+								view->DrawString(".", BPoint(right - 4
+									- d * dot - period, baseline));
+							}
 						}
 					}
 					view->SetDrawingMode(B_OP_COPY);
@@ -3566,6 +3570,25 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 				_DrawShaped(view, hyphen, x, lineBaseline);
 			}
 		}
+	}
+}
+
+
+void
+DocumentLayout::AddPageNumbers(BMessage* extension) const
+{
+	if (extension == NULL)
+		return;
+	for (std::map<std::pair<int32, int32>, int32>::const_iterator i
+			= fHeadingPages.begin(); i != fHeadingPages.end(); i++) {
+		extension->AddInt32(R5_DOCUMENT_PAGES_HEADING_SECTION, i->first.first);
+		extension->AddInt32(R5_DOCUMENT_PAGES_HEADING_BLOCK, i->first.second);
+		extension->AddInt32(R5_DOCUMENT_PAGES_HEADING_PAGE, i->second);
+	}
+	for (std::map<int32, int32>::const_iterator i = fBookmarkPages.begin();
+			i != fBookmarkPages.end(); i++) {
+		extension->AddInt32(R5_DOCUMENT_PAGES_BOOKMARK, i->first);
+		extension->AddInt32(R5_DOCUMENT_PAGES_BOOKMARK_PAGE, i->second);
 	}
 }
 

@@ -18,6 +18,7 @@
 #include <vector>
 
 #include <Font.h>
+#include <Message.h>
 #include <Rect.h>
 
 #include <document/Document.h>
@@ -157,6 +158,10 @@ public:
 			// The heading of the table of contents entry under `point`.
 			bool				ContentsEntryAt(BPoint point,
 									document_location* heading) const;
+
+			// The page numbers of the body's headings and of the bookmarks,
+			// as R5_DOCUMENT_PAGES_* fields for a writing translator.
+			void				AddPageNumbers(BMessage* extension) const;
 
 private:
 			struct Box;

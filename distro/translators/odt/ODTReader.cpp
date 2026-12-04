@@ -852,6 +852,18 @@ Reader::_Contents(pugi::xml_node node)
 	contents_format format = contents->Format();
 	format.levels = std::max(1, std::min(3,
 		source.attribute("text:outline-level").as_int(3)));
+	// The first level's entry template says whether the entries have page
+	// numbers and dots before them; without a template, the defaults.
+	pugi::xml_node entry = source.child("text:table-of-content-entry-template");
+	if (entry) {
+		pugi::xml_node tab = entry.child("text:index-entry-tab-stop");
+		format.flags &= ~(B_CONTENTS_PAGE_NUMBERS | B_CONTENTS_DOT_LEADERS);
+		if (entry.child("text:index-entry-page-number"))
+			format.flags |= B_CONTENTS_PAGE_NUMBERS;
+		const char* leader = tab.attribute("style:leader-char").value();
+		if (tab && leader[0] != '\0' && strcmp(leader, " ") != 0)
+			format.flags |= B_CONTENTS_DOT_LEADERS;
+	}
 	contents->SetFormat(format);
 	std::string title = source.child("text:index-title-template")
 		.child_value();
