@@ -7,9 +7,13 @@
 
 #include "SLAACClient.h"
 #include "IPv6Dad.h"
+#include "DHCPv6Client.h"
+
+#include <Autolock.h>
 
 #include <arpa/inet.h>
 #include <errno.h>
+#include <pthread.h>
 #include <fcntl.h>
 #include <net/if.h>
 #include <netinet/icmp6.h>
@@ -21,16 +25,20 @@
 #include <syslog.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
 
 #include <atomic>
 
+#include <FindDirectory.h>
 #include <Message.h>
 #include <NetworkAddress.h>
 #include <NetworkInterface.h>
 #include <NetworkRoute.h>
 #include <OS.h>
+#include <Path.h>
+#include <SHA256.h>
 #include <String.h>
 
 #include "NetServer.h"
@@ -40,6 +48,131 @@ static const int kMaxSolicits = 3;
 static const bigtime_t kSolicitInterval = 4000000;
 static const bigtime_t kRetryInterval = 60000000;
 static const uint8 kRdnsOption = 25;
+static const bigtime_t kRouterFlagsLifetime = 1800000000LL;
+	// MaxRtrAdvInterval at most (RFC 4861 section 6.2.1): the M and O flags
+	// of a router that is not a default router count this long after its RA.
+
+
+static int
+router_preference(uint8 flags)
+{
+	switch (flags & ND_RA_FLAG_RTPREF_MASK) {
+		case ND_RA_FLAG_RTPREF_HIGH:
+			return 1;
+		case ND_RA_FLAG_RTPREF_LOW:
+			return -1;
+		default:
+			// RFC 4191: the reserved value is treated as medium preference.
+			return 0;
+	}
+}
+
+
+static bool
+read_privacy_key(const BString& path, uint8 key[32])
+{
+	int fd = open(path.String(), O_RDONLY);
+	if (fd < 0)
+		return false;
+	size_t have = 0;
+	while (have < 32) {
+		ssize_t bytes = read(fd, key + have, 32 - have);
+		if (bytes < 0 && errno == EINTR)
+			continue;
+		if (bytes <= 0)
+			break;
+		have += bytes;
+	}
+	close(fd);
+	return have == 32;
+}
+
+
+static bool
+write_privacy_key(int fd, const uint8 key[32])
+{
+	size_t written = 0;
+	while (written < 32) {
+		ssize_t bytes = write(fd, key + written, 32 - written);
+		if (bytes < 0 && errno == EINTR)
+			continue;
+		if (bytes <= 0)
+			return false;
+		written += bytes;
+	}
+	return true;
+}
+
+
+// RFC 7217 stable privacy addresses need a secret that survives reboots but
+// is not derived from the MAC address. net_server owns this system-scope key;
+// it is never sent on the wire. Every network card's SLAACClient runs in this
+// one process, so a process lock keeps two cards from making two keys at the
+// first boot. The key is written to a temporary file and renamed into place:
+// BFS has no hard links, so link() cannot be used for this.
+static pthread_mutex_t sPrivacyKeyLock = PTHREAD_MUTEX_INITIALIZER;
+
+
+static bool
+load_or_create_privacy_key(uint8 key[32])
+{
+	BPath base;
+	if (find_directory(B_SYSTEM_SETTINGS_DIRECTORY, &base) != B_OK)
+		return false;
+
+	BString directory = base.Path();
+	directory << "/network";
+	mkdir(directory.String(), 0755);
+
+	BString path = directory;
+	path << "/ipv6_privacy_key";
+
+	pthread_mutex_lock(&sPrivacyKeyLock);
+	bool result = read_privacy_key(path, key);
+	if (!result) {
+		uint8 newKey[32];
+		BString temporary = path;
+		temporary << ".new";
+		int fd = -1;
+		if (getentropy(newKey, sizeof(newKey)) == 0) {
+			fd = open(temporary.String(), O_WRONLY | O_CREAT | O_TRUNC,
+				0600);
+		}
+		if (fd >= 0) {
+			bool written = write_privacy_key(fd, newKey);
+			if (written && fsync(fd) != 0)
+				written = false;
+			if (close(fd) != 0)
+				written = false;
+			if (written && rename(temporary.String(), path.String()) == 0)
+				result = read_privacy_key(path, key);
+			else
+				unlink(temporary.String());
+		}
+		if (!result) {
+			syslog(LOG_ERR, "slaac: no IPv6 privacy key in %s: %s\n",
+				path.String(), strerror(errno));
+		}
+	}
+	pthread_mutex_unlock(&sPrivacyKeyLock);
+	return result;
+}
+
+
+static bool
+is_reserved_interface_id(const in6_addr& address)
+{
+	const uint8* iid = &address.s6_addr[8];
+	static const uint8 zero[8] = {};
+	if (memcmp(iid, zero, sizeof(zero)) == 0)
+		return true;
+
+	// RFC 5453 reserved anycast identifiers fdff:ffff:ffff:ff80
+	// through fdff:ffff:ffff:ffff.
+	return iid[0] == 0xfd && iid[1] == 0xff && iid[2] == 0xff
+		&& iid[3] == 0xff && iid[4] == 0xff && iid[5] == 0xff
+		&& iid[6] == 0xff && iid[7] >= 0x80;
+}
 
 
 SLAACClient::SLAACClient(BMessenger target, const char* device)
@@ -50,12 +183,16 @@ SLAACClient::SLAACClient(BMessenger target, const char* device)
 	fWakeRead(-1),
 	fWakeWrite(-1),
 	fStop(0),
+	fDHCPv6Lock("slaac dhcpv6"),
+	fDHCPv6Client(NULL),
+	fHavePrivacyKey(false),
 	fHaveMAC(false),
 	fHaveDefaultRoute(false),
-	fRouterUntil(0)
+	fPublishedRaFlags(-1)
 {
 	memset(fMAC, 0, sizeof(fMAC));
 	memset(&fDefaultGateway, 0, sizeof(fDefaultGateway));
+	memset(fRouters, 0, sizeof(fRouters));
 	memset(fPrefixes, 0, sizeof(fPrefixes));
 
 	int pipeFds[2];
@@ -73,6 +210,7 @@ SLAACClient::SLAACClient(BMessenger target, const char* device)
 		memcpy(fMAC, link.LinkLevelAddress(), sizeof(fMAC));
 		fHaveMAC = true;
 	}
+	fHavePrivacyKey = load_or_create_privacy_key(fPrivacyKey);
 }
 
 
@@ -118,6 +256,20 @@ SLAACClient::~SLAACClient()
 		close(fWakeWrite);
 	fWakeRead = -1;
 	fWakeWrite = -1;
+}
+
+
+void
+SLAACClient::SetDHCPv6Client(DHCPv6Client* client)
+{
+	BAutolock lock(fDHCPv6Lock);
+	fDHCPv6Client = client;
+	// A client made again (the link went down and up) gets the flags that
+	// were already published; _PublishRouterFlags() only sends changes.
+	if (client != NULL && fPublishedRaFlags >= 0) {
+		client->SetRouterAdvertisementFlags((fPublishedRaFlags & 4) != 0,
+			(fPublishedRaFlags & 1) != 0, (fPublishedRaFlags & 2) != 0);
+	}
 }
 
 
@@ -199,9 +351,26 @@ SLAACClient::_EnsureLinkLocal(BNetworkInterface& interface)
 
 
 void
-SLAACClient::_BuildSlaacAddress(const in6_addr& prefix, in6_addr& out) const
+SLAACClient::_BuildSlaacAddress(const in6_addr& prefix, in6_addr& out,
+	uint8 dadCounter) const
 {
 	out = prefix;
+	if (fHavePrivacyKey) {
+		// RFC 7217: the interface identifier is a hash of the prefix, the
+		// local interface name, the DAD retry counter, and a secret key. It
+		// is stable on this network but does not expose the MAC address.
+		SHA256 hash;
+		hash.Init();
+		hash.Update(&prefix, sizeof(prefix));
+		hash.Update(Device(), strlen(Device()));
+		hash.Update(&dadCounter, sizeof(dadCounter));
+		hash.Update(fPrivacyKey, sizeof(fPrivacyKey));
+		memcpy(&out.s6_addr[8], hash.Digest(), 8);
+		return;
+	}
+
+	// If the key cannot be created, keep the historical EUI-64 behavior
+	// rather than disabling SLAAC.
 	out.s6_addr[8] = fMAC[0] ^ 0x02;
 	out.s6_addr[9] = fMAC[1];
 	out.s6_addr[10] = fMAC[2];
@@ -341,6 +510,12 @@ SLAACClient::_ApplyDefaultRoute(const sockaddr_in6& from, uint32 ifIndex)
 			removed = true;
 	}
 	status_t routeStatus = routeInterface.AddDefaultRoute(gateway);
+	if (routeStatus == B_FILE_EXISTS) {
+		// A default route from before (net_server was restarted) is still
+		// there. Replace it with the router chosen now.
+		routeInterface.RemoveDefaultRoute(AF_INET6);
+		routeStatus = routeInterface.AddDefaultRoute(gateway);
+	}
 	if (routeStatus != B_OK) {
 		if (removed)
 			fHaveDefaultRoute = false;
@@ -349,6 +524,7 @@ SLAACClient::_ApplyDefaultRoute(const sockaddr_in6& from, uint32 ifIndex)
 		return routeStatus;
 	}
 	fDefaultGateway = gatewayAddr;
+	fHaveDefaultRoute = true;
 	syslog(LOG_INFO, "slaac %s: default route via %s%%%" B_PRIu32 "\n",
 		Device(), _ToString(gatewayAddr.sin6_addr).String(),
 		gatewayAddr.sin6_scope_id);
@@ -367,9 +543,143 @@ SLAACClient::_RemoveDefaultRoute(const char* why)
 	route.SetFlags(RTF_STATIC | RTF_DEFAULT | RTF_GATEWAY);
 	routeInterface.RemoveRoute(AF_INET6, route);
 	fHaveDefaultRoute = false;
-	fRouterUntil = 0;
 	syslog(LOG_INFO, "slaac %s: route via %s removed (%s)\n", Device(),
 		_ToString(fDefaultGateway.sin6_addr).String(), why);
+}
+
+
+int
+SLAACClient::_FindRouter(const sockaddr_in6& router) const
+{
+	for (int32 i = 0; i < (int32)B_COUNT_OF(fRouters); i++) {
+		if (!fRouters[i].inUse)
+			continue;
+		if (memcmp(&fRouters[i].address.sin6_addr, &router.sin6_addr,
+				sizeof(router.sin6_addr)) == 0
+			&& fRouters[i].address.sin6_scope_id == router.sin6_scope_id)
+			return i;
+	}
+	return -1;
+}
+
+
+int
+SLAACClient::_BestRouter() const
+{
+	bigtime_t now = system_time();
+	int current = fHaveDefaultRoute ? _FindRouter(fDefaultGateway) : -1;
+	if (current >= 0 && fRouters[current].inUse
+		&& now < fRouters[current].validUntil) {
+		// Keep a working router unless another router advertises a strictly
+		// higher preference. This avoids flapping between equal routers.
+		int best = current;
+		for (int32 i = 0; i < (int32)B_COUNT_OF(fRouters); i++) {
+			if (fRouters[i].inUse && now < fRouters[i].validUntil
+				&& fRouters[i].preference > fRouters[best].preference)
+				best = i;
+		}
+		return best;
+	}
+
+	int best = -1;
+	for (int32 i = 0; i < (int32)B_COUNT_OF(fRouters); i++) {
+		if (!fRouters[i].inUse || now >= fRouters[i].validUntil)
+			continue;
+		if (best < 0 || fRouters[i].preference > fRouters[best].preference)
+			best = i;
+	}
+	return best;
+}
+
+
+void
+SLAACClient::_SelectDefaultRouter(uint32 ifIndex, const char* why)
+{
+	int best = _BestRouter();
+	if (best >= 0) {
+		if (_ApplyDefaultRoute(fRouters[best].address, ifIndex) == B_OK)
+			return;
+		syslog(LOG_ERR, "slaac %s: selecting router failed after %s\n",
+			Device(), why);
+		return;
+	}
+	_RemoveDefaultRoute(why);
+}
+
+
+void
+SLAACClient::_UpdateRouter(const sockaddr_in6& from, uint16 lifetime,
+	uint8 flags, uint32 ifIndex)
+{
+	sockaddr_in6 router = from;
+	if (IN6_IS_ADDR_LINKLOCAL(&router.sin6_addr) && router.sin6_scope_id == 0)
+		router.sin6_scope_id = ifIndex;
+
+	// One table for both uses. A router lifetime of 0 only says the router
+	// is not a default router; its M and O flags still count (RFC 4861
+	// section 4.2), so the record stays, with its own expiry.
+	bigtime_t now = system_time();
+	int index = _FindRouter(router);
+	bool wasDefault = index >= 0 && fRouters[index].validUntil > now;
+	if (index < 0) {
+		for (int32 i = 0; i < (int32)B_COUNT_OF(fRouters); i++) {
+			if (!fRouters[i].inUse) {
+				index = i;
+				break;
+			}
+		}
+	}
+	if (index < 0) {
+		syslog(LOG_ERR, "slaac %s: router table full\n", Device());
+		return;
+	}
+
+	RouterRecord& record = fRouters[index];
+	bigtime_t routerLifetime = (bigtime_t)lifetime * 1000000;
+	record.address = router;
+	record.validUntil = lifetime != 0 ? now + routerLifetime : 0;
+	record.flagsUntil = now + (routerLifetime > kRouterFlagsLifetime
+		? routerLifetime : kRouterFlagsLifetime);
+	record.preference = router_preference(flags);
+	record.managed = (flags & ND_RA_FLAG_MANAGED) != 0;
+	record.other = (flags & ND_RA_FLAG_OTHER) != 0;
+	record.inUse = true;
+
+	if (lifetime == 0 && wasDefault) {
+		syslog(LOG_INFO, "slaac %s: router %s withdrawn\n", Device(),
+			_ToString(router.sin6_addr).String());
+		_SelectDefaultRouter(ifIndex, "RA lifetime 0");
+	} else if (lifetime != 0)
+		_SelectDefaultRouter(ifIndex, "router update");
+	_PublishRouterFlags();
+}
+
+
+void
+SLAACClient::_ExpireRouters()
+{
+	bigtime_t now = system_time();
+	bool routeExpired = false;
+	bool flagsExpired = false;
+	for (int32 i = 0; i < (int32)B_COUNT_OF(fRouters); i++) {
+		RouterRecord& record = fRouters[i];
+		if (!record.inUse)
+			continue;
+		if (record.validUntil != 0 && now >= record.validUntil) {
+			syslog(LOG_INFO, "slaac %s: router %s lifetime ended\n", Device(),
+				_ToString(record.address.sin6_addr).String());
+			record.validUntil = 0;
+			routeExpired = true;
+		}
+		if (now >= record.flagsUntil) {
+			record.inUse = false;
+			flagsExpired = true;
+		}
+	}
+	if (routeExpired)
+		_SelectDefaultRouter(0, "router lifetime ended");
+	if (flagsExpired)
+		_PublishRouterFlags();
 }
 
 
@@ -416,9 +726,6 @@ void
 SLAACClient::_ExpirePrefixes()
 {
 	bigtime_t now = system_time();
-	// The router lifetime ends like a prefix does (RFC 4861 section 6.3.4).
-	if (fHaveDefaultRoute && fRouterUntil != 0 && now >= fRouterUntil)
-		_RemoveDefaultRoute("router lifetime ended");
 	for (int32 i = 0; i < 8; i++) {
 		if (!fPrefixes[i].inUse || fPrefixes[i].validUntil == 0)
 			continue;
@@ -428,6 +735,38 @@ SLAACClient::_ExpirePrefixes()
 			_ToString(fPrefixes[i].prefix).String(), fPrefixes[i].length);
 		_WithdrawPrefix(fPrefixes[i]);
 	}
+}
+
+
+void
+SLAACClient::_PublishRouterFlags()
+{
+	bool seen = false;
+	bool managed = false;
+	bool other = false;
+	bigtime_t now = system_time();
+	for (int32 i = 0; i < (int32)B_COUNT_OF(fRouters); i++) {
+		const RouterRecord& record = fRouters[i];
+		if (!record.inUse || now >= record.flagsUntil)
+			continue;
+		seen = true;
+		managed |= record.managed;
+		other |= record.other;
+	}
+
+	// Bits 0 and 1 are the Managed and Other flags of all routers together.
+	// Bit 2 says that at least one router is known; 0 means no RA yet.
+	int32 flags = seen ? 4 | (managed ? 1 : 0) | (other ? 2 : 0) : 0;
+	// Hold the lock while calling the client. AutoconfigLooper clears the
+	// pointer under it before deleting the client.
+	BAutolock lock(fDHCPv6Lock);
+	if (flags == fPublishedRaFlags)
+		return;
+	fPublishedRaFlags = flags;
+	syslog(LOG_INFO, "slaac %s: routers say M=%d O=%d (%s)\n", Device(),
+		managed, other, seen ? "known" : "none");
+	if (fDHCPv6Client != NULL)
+		fDHCPv6Client->SetRouterAdvertisementFlags(seen, managed, other);
 }
 
 
@@ -570,46 +909,72 @@ SLAACClient::_ApplyPrefix(const in6_addr& rawPrefix, uint8 length, uint8 flags,
 	if (!autonomous || _Stopped())
 		return _Stopped() ? B_CANCELED : B_OK;
 
-	in6_addr global;
-	_BuildSlaacAddress(prefix, global);
-	slot->address = global;
-	if (slot->haveAddress || r5_ipv6_has_address(Device(), global)) {
+	if (slot->haveAddress)
+		return B_OK;
+
+	// RFC 7217 section 6: on a DAD collision, try the next counter. Each
+	// address is added as tentative, checked, then promoted (#4881).
+	BNetworkInterface interface(Device());
+	BNetworkAddress mask(AF_INET6, "ffff:ffff:ffff:ffff::", (uint16)0,
+		B_UNCONFIGURED_ADDRESS_FAMILIES);
+	uint8 attempts = fHavePrivacyKey ? 3 : 1;
+	for (uint8 dadCounter = 0; dadCounter < attempts; dadCounter++) {
+		in6_addr global;
+		_BuildSlaacAddress(prefix, global, dadCounter);
+		if (is_reserved_interface_id(global))
+			continue;
+		if (r5_ipv6_has_address(Device(), global)) {
+			slot->address = global;
+			slot->haveAddress = true;
+			return B_OK;
+		}
+
+		BNetworkAddress address(global, 0);
+		BNetworkInterfaceAddress slotAddress;
+		slotAddress.SetAddress(address);
+		slotAddress.SetMask(mask);
+		slotAddress.SetFlags(IFAF_TENTATIVE);
+		status_t status = interface.AddAddress(slotAddress);
+		if (status != B_OK && status != B_FILE_EXISTS) {
+			syslog(LOG_ERR, "slaac %s: add tentative %s failed: %s\n",
+				Device(), _ToString(global).String(), strerror(status));
+			return status;
+		}
+
+		status_t dad = r5_ipv6_dad_until(Device(), ifIndex, fMAC, global,
+			&fStop);
+		if (dad != B_OK) {
+			status_t removed = interface.RemoveAddress(address);
+			if (removed != B_OK) {
+				syslog(LOG_ERR, "slaac %s: remove tentative %s failed: %s\n",
+					Device(), _ToString(global).String(), strerror(removed));
+			}
+			if (dad == B_NAME_IN_USE) {
+				syslog(LOG_INFO, "slaac %s: %s in use, trying the next "
+					"address\n", Device(), _ToString(global).String());
+				continue;
+			}
+			return dad;
+		}
+
+		slotAddress.SetFlags(0);
+		status = interface.SetAddress(slotAddress);
+		if (status != B_OK) {
+			syslog(LOG_ERR, "slaac %s: promote %s failed: %s\n", Device(),
+				_ToString(global).String(), strerror(status));
+			interface.RemoveAddress(address);
+			return status;
+		}
+		slot->address = global;
 		slot->haveAddress = true;
+		syslog(LOG_INFO, "slaac %s: %s\n", Device(),
+			_ToString(global).String());
 		return B_OK;
 	}
 
-	BNetworkInterface interface(Device());
-	BNetworkAddress address(global, 0);
-	BNetworkAddress mask(AF_INET6, "ffff:ffff:ffff:ffff::", (uint16)0,
-		B_UNCONFIGURED_ADDRESS_FAMILIES);
-	BNetworkInterfaceAddress slotAddress;
-	slotAddress.SetAddress(address);
-	slotAddress.SetMask(mask);
-	slotAddress.SetFlags(IFAF_TENTATIVE);
-	status_t status = interface.AddAddress(slotAddress);
-	if (status != B_OK && status != B_FILE_EXISTS) {
-		syslog(LOG_ERR, "slaac %s: add tentative %s failed: %s\n", Device(),
-			_ToString(global).String(), strerror(status));
-		return status;
-	}
-
-	status_t dad = r5_ipv6_dad_until(Device(), ifIndex, fMAC, global, &fStop);
-	if (dad != B_OK) {
-		interface.RemoveAddress(address);
-		return dad;
-	}
-
-	slotAddress.SetFlags(0);
-	status = interface.SetAddress(slotAddress);
-	if (status != B_OK) {
-		syslog(LOG_ERR, "slaac %s: promote %s failed: %s\n", Device(),
-			_ToString(global).String(), strerror(status));
-		interface.RemoveAddress(address);
-		return status;
-	}
-	slot->haveAddress = true;
-	syslog(LOG_INFO, "slaac %s: %s\n", Device(), _ToString(global).String());
-	return B_OK;
+	syslog(LOG_ERR, "slaac %s: no free address for %s/%u\n", Device(),
+		_ToString(prefix).String(), length);
+	return B_NAME_IN_USE;
 }
 
 
@@ -671,6 +1036,7 @@ SLAACClient::_ApplyAdvert(const uint8* buffer, ssize_t bytes,
 	uint8 raFlags = ra->nd_ra_flags_reserved;
 	bool managed = (raFlags & ND_RA_FLAG_MANAGED) != 0;
 	bool other = (raFlags & ND_RA_FLAG_OTHER) != 0;
+	_UpdateRouter(from, lifetime, raFlags, ifIndex);
 
 	while (option + 2 <= end) {
 		uint8 type = option[0];
@@ -742,27 +1108,6 @@ SLAACClient::_ApplyAdvert(const uint8* buffer, ssize_t bytes,
 			(managed || other) ? "should run" : "may be absent");
 	}
 
-	sockaddr_in6 router = from;
-	if (IN6_IS_ADDR_LINKLOCAL(&router.sin6_addr) && router.sin6_scope_id == 0)
-		router.sin6_scope_id = ifIndex;
-	bool sameRouter = fHaveDefaultRoute
-		&& memcmp(&fDefaultGateway.sin6_addr, &router.sin6_addr,
-			sizeof(router.sin6_addr)) == 0
-		&& fDefaultGateway.sin6_scope_id == router.sin6_scope_id;
-	if (lifetime == 0) {
-		// Only the router that is our gateway can take the route away.
-		if (sameRouter)
-			_RemoveDefaultRoute("RA lifetime 0");
-	} else {
-		// A second router does not replace a working one; it may take over
-		// once the first one's lifetime has ended.
-		if (!fHaveDefaultRoute || sameRouter) {
-			if (_ApplyDefaultRoute(from, ifIndex) == B_OK) {
-				fHaveDefaultRoute = true;
-				fRouterUntil = system_time() + (bigtime_t)lifetime * 1000000;
-			}
-		}
-	}
 	(void)addedAddress;
 
 	return havePrefix ? B_OK : B_BAD_VALUE;
@@ -836,6 +1181,7 @@ SLAACClient::_Run()
 	bool configured = false;
 
 	while (!_Stopped()) {
+		_ExpireRouters();
 		_ExpirePrefixes();
 		bigtime_t now = system_time();
 		if (now >= nextSolicit && (!configured || solicits < kMaxSolicits)) {
