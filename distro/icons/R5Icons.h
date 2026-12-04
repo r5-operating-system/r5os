@@ -143,7 +143,7 @@ enum r5_glyph {
 	R5_GLYPH_MASK = 30,
 	R5_GLYPH_PLUS = 31,
 	R5_GLYPH_HOME = 32,
-	// Quill's toolbar (docs/design/QUILL.md), any editor may use them.
+	// Writan's toolbar (docs/design/WRITAN.md), any editor may use them.
 	R5_GLYPH_UNDO = 33,
 	R5_GLYPH_REDO = 34,
 	R5_GLYPH_ALIGN_LEFT = 35,

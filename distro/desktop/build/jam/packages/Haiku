@@ -320,7 +320,7 @@ local uiFontDir = [ FDirName $(HAIKU_TOP) data system data fonts ttfonts ] ;
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
-# Noto Sans Arabic and Hebrew (OFL-1.1, distro/fonts/noto, Quill round 1):
+# Noto Sans Arabic and Hebrew (OFL-1.1, distro/fonts/noto, Writan round 1):
 # the Noto package has neither script.
 local uiFonts = [ Glob $(uiFontDir)
 	: manrope-*.ttf NotoSansArabic-*.ttf NotoSansHebrew-*.ttf *.txt ] ;
@@ -564,11 +564,11 @@ AddSymlinkToPackage data deskbar menu Applications
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
-# Quill, the R5 word processor (docs/QUILL.md). Only where the image has
+# Writan, the R5 word processor (docs/WRITAN.md). Only where the image has
 # it (the regular image), so the minimum image has no dangling link.
-if Quill in $(SYSTEM_APPS) {
+if Writan in $(SYSTEM_APPS) {
 	AddSymlinkToPackage data deskbar menu Applications
-		: ../../../../apps/Quill : Quill ;
+		: ../../../../apps/Writan : Writan ;
 }
 # SPDX-SnippetEnd
 
@@ -636,7 +636,7 @@ CopyDirectoryToPackage documentation
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 # R5: the dictionaries and hyphenation patterns of the Spelling Kit
-# (libr5spell.so), with their licences. scripts/apply-quill.py copies them
+# (libr5spell.so), with their licences. scripts/apply-writan.py copies them
 # from distro/spelling/data to data/r5.
 CopyDirectoryToPackage data
 	: [ FDirName $(HAIKU_TOP) data r5 spelling ]

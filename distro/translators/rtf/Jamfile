@@ -9,7 +9,7 @@ SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) shared ] ;
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
-# R5 (Quill round 1): every conversion goes through a Document Kit document
+# R5 (Writan round 1): every conversion goes through a Document Kit document
 # (libr5doc.so); DocumentText.cpp is shared with the plain text and ODT
 # translators.
 SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) r5document ] ;

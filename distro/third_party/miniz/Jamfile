@@ -22,7 +22,7 @@
 
 # miniz 3.0.2 (MIT, LICENSE, README.R5.md) as a static library for the ODT
 # translator: the ZIP container of an OpenDocument file.
-# scripts/apply-quill.py copies this folder to src/libs/miniz.
+# scripts/apply-writan.py copies this folder to src/libs/miniz.
 SubDir HAIKU_TOP src libs miniz ;
 
 SubDirCcFlags -w ;

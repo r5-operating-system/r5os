@@ -333,7 +333,7 @@ private:
 			std::string			_Comments();
 			std::string			_CommentsExtended();
 
-			// What Quill keeps as read, and the watermark.
+			// What Writan keeps as read, and the watermark.
 			std::string			_FreeName(const char* folder,
 									const char* stem, int32& counter,
 									const char* extension) const;
@@ -849,7 +849,7 @@ Writer::_TextRun(pugi::xml_node paragraph, const character_attributes& a,
 void
 Writer::_Runs(pugi::xml_node outer, const BParagraph* source, bool styled)
 {
-	// A bookmark is a place in Quill. In Word it runs to the end of its
+	// A bookmark is a place in Writan. In Word it runs to the end of its
 	// paragraph, so a REF field that Word updates shows that text.
 	std::vector<std::string> openBookmarks;
 	// A content control kept as read holds the runs up to its end.
@@ -2940,10 +2940,10 @@ Writer::_Settings() const
 // SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
 // SPDX-License-Identifier: MIT
 // craft-libs crates/docx/src/write/settings_merge.rs (OWNED, ORDER, merge,
-// merge_compat): the settings part as read, with the settings Quill writes
+// merge_compat): the settings part as read, with the settings Writan writes
 // itself taken from `generated` and put where CT_Settings orders them.
 
-// What Quill reads and writes in w:settings.
+// What Writan reads and writes in w:settings.
 static const char* kOwnedSettings[] = {
 	"w:trackRevisions", "w:autoHyphenation", "w:evenAndOddHeaders",
 	"w:footnotePr", "w:endnotePr", NULL
@@ -3041,7 +3041,7 @@ Writer::_MergedSettings(const pugi::xml_document& generated) const
 	for (size_t i = 0; i < gone.size(); i++)
 		root.remove_child(gone[i]);
 
-	// In w:compat Quill only sets the compatibility mode.
+	// In w:compat Writan only sets the compatibility mode.
 	pugi::xml_node compat = root.child("w:compat");
 	if (compat) {
 		for (pugi::xml_node setting = compat.child("w:compatSetting");
@@ -3598,7 +3598,7 @@ Writer::Write(BPositionIO& target)
 		}
 	}
 
-	// The parts kept as read, under their own names; a part Quill writes
+	// The parts kept as read, under their own names; a part Writan writes
 	// itself wins.
 	std::set<std::string> taken;
 	for (size_t i = 0; i < entries.size(); i++)
