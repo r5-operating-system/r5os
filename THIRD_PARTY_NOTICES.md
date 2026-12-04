@@ -385,6 +385,7 @@ The Spelling Kit (`libr5spell.so`, `distro/spelling`) is R5's own code, MIT, cop
 | `hyph-en-gb` | hyph-utf8, Copyright 1992, 1996, 2005, 2016 Dominik Wujastyk, Graham Toal | MIT |
 | `hyph-nl` | hyph-utf8, Copyright 1996 Piet Tutelaers | MIT |
 | `hyph-fr` | hyph-utf8, Copyright 1994-2002 Daniel Flipo, Bernard Gaulle, 2016 Arthur Reutenauer | MIT |
+| `hyph-de-1996` | hyph-utf8, Copyright (c) 2013-2024 Stephan Hennig, Werner Lemberg, Günter Milde, Sander van Geloven, Georg Pfeiffer, Gisbert W. Selke, Tobias Wendorf, Keno Wehr | MIT |
 
 ## Built outside this repository, not in the image
 
