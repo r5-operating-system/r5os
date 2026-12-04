@@ -294,23 +294,23 @@ DHCPv6Client::_OpenSocket(uint32& ifIndex)
 	local.sin6_scope_id = ifIndex;
 	r5_ipv6_link_local(Device(), local.sin6_addr);
 
-	if (bind(socket, reinterpret_cast<sockaddr*>(&local), sizeof(local)) < 0) {
-		// ipv6_bind() does not find a link-local address with a scope in
-		// is_local_address() and answers B_ERROR. Bind to :: on this device
-		// instead, as the DAD code does; SO_REUSEPORT lets a second card's
-		// client bind port 546 too.
-		syslog(LOG_INFO, "dhcpv6 %s: bind to link-local: %s, using ::\n",
-			Device(), strerror(errno));
-		int reuse = 1;
-		setsockopt(socket, SOL_SOCKET, SO_REUSEPORT, &reuse, sizeof(reuse));
-		memset(&local.sin6_addr, 0, sizeof(local.sin6_addr));
+	// The link-local address is tentative until its DAD has finished, and
+	// ipv6_bind() refuses a tentative address (B_ERROR). Wait for DAD; a
+	// socket bound to :: would send from :: and never get an answer.
+	status_t bound = B_ERROR;
+	for (int32 i = 0; i < 300 && !_Stopped(); i++) {
 		if (bind(socket, reinterpret_cast<sockaddr*>(&local), sizeof(local))
-				< 0) {
-			syslog(LOG_ERR, "dhcpv6 %s: bind: %s\n", Device(),
-				strerror(errno));
-			close(socket);
-			return -1;
+				== 0) {
+			bound = B_OK;
+			break;
 		}
+		bound = errno;
+		snooze(100000);
+	}
+	if (bound != B_OK) {
+		syslog(LOG_ERR, "dhcpv6 %s: bind: %s\n", Device(), strerror(bound));
+		close(socket);
+		return -1;
 	}
 
 	ipv6_mreq membership;
