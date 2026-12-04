@@ -9,6 +9,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-04 - Tracker reads many directory names per call
+
+- Problem: filling a Tracker folder asked the file system for one name at a
+  time. `CachedEntryIterator::GetNextDirents()` called through with a count
+  of 1 while it filled its buffer.
+- What changed: the cache fill asks for as many names as still fit, and walks
+  every record that call returned. `AddPosesTask` logs how long it took
+  (`R5 speed: tracker poses`). The caller still receives one name at a time.
+- Limits: not measured, and not run on the reference machine. The time until
+  a window title appears is not this number.
+
 ## 2026-12-04 - File systems and network: fixes from Janos Szenfner
 
 - Problem: open pull requests from Janos Szenfner fixed real checks in the
