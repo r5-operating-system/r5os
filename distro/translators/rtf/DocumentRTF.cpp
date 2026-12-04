@@ -1162,6 +1162,8 @@ DocumentReader::Command(RTF::Command* command)
 		fSkip = fState.unicodeSkip;
 		return;
 	}
+	// Only a \u right after a high half completes the pair.
+	fPendingHigh = 0;
 	if (strcmp(name, "'") == 0) {
 		if (!_Skipping())
 			_AppendCodePoint(code_page_1252(option));
@@ -1403,6 +1405,8 @@ DocumentReader::Text(RTF::Text* part)
 		i += size;
 		if (_Skipping())
 			continue;
+		// Text between two \u halves: they are not a pair.
+		fPendingHigh = 0;
 		append_code_point(out, c);
 	}
 	_Append(out);

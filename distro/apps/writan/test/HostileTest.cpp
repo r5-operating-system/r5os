@@ -197,6 +197,13 @@ check_utf8(const char* path, const char* name)
 		printf("FAIL %s lost the emoji (%s)\n", name, got.String());
 		return false;
 	}
+	// The lone high half after b and the lone low half after c are two
+	// halves with text between them, not a pair.
+	if (got.FindFirst("bcd") < 0) {
+		printf("FAIL %s joined halves across text (%s)\n", name,
+			got.String());
+		return false;
+	}
 	printf("ok %s\n", name);
 	return true;
 }
