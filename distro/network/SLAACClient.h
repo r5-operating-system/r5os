@@ -10,6 +10,8 @@
 
 #include <NetworkInterface.h>
 #include <OS.h>
+
+#include <atomic>
 #include <netinet/in.h>
 
 
@@ -60,7 +62,7 @@ private:
 			int					fSocket;
 			int					fWakeRead;
 			int					fWakeWrite;
-			volatile int32		fStop;
+			std::atomic<int32>	fStop;
 			uint8				fMAC[6];
 			bool				fHaveMAC;
 			bool				fHaveDefaultRoute;
