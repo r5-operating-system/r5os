@@ -9,6 +9,27 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-04 - File cache reads ahead on a sequential read
+
+- Problem: a sequential read filled only the pages the caller asked for.
+  `cache_prefetch_vnode()` added the size to the offset in a signed `off_t`,
+  so a size of `~0UL` wrapped and was never clamped to the file.
+- What changed: after a sequential read the cache starts an asynchronous read
+  of the next 128 KiB, and skips that when free pages are already low. The
+  prefetch size is clamped to the bytes left in the file before it is rounded
+  to pages. `r5_speed_stats` counts disk, zero and copy-on-write faults, and
+  the read-ahead calls. It is off unless the kernel settings say
+  `r5_speed_stats true`. The file is read once when the file cache finishes
+  init, not on the fault path. `scripts/speed2-measure.py` is the QEMU timing
+  run. `launch_speedup` stays out of the image: Haiku removed it in 2006
+  because it reads whole files while the program waits, and it does not link
+  (`node_ref` is in `libbe`).
+- Limits: not run on the reference machine. One QEMU boot (KVM, host CPU,
+  12 CPUs) printed the counters and a read-ahead count past 6400. The suite
+  did not finish: `app_server` crashed while closing a window. No before/after
+  number for boot, program start or the file copy. ARM64 and RISC-V were not
+  built.
+
 ## 2026-12-04 - File systems and network: fixes from Janos Szenfner
 
 - Problem: open pull requests from Janos Szenfner fixed real checks in the
