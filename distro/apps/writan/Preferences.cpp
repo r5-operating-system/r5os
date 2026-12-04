@@ -16,6 +16,7 @@
 #include <Locale.h>
 #include <Locker.h>
 #include <Message.h>
+#include <NumberFormat.h>
 #include <Path.h>
 
 #include <R5UI.h>
@@ -93,6 +94,25 @@ writan_set_preferences(const WritanPreferences& preferences)
 		sPreferences = new WritanPreferences;
 	*sPreferences = preferences;
 	sPreferences->Save();
+}
+
+
+WritanPreferences
+writan_change_preferences(
+	const std::function<void(WritanPreferences&)>& change)
+{
+	BAutolock _(sLock);
+	if (sPreferences == NULL) {
+		sPreferences = new WritanPreferences;
+		sPreferences->Load();
+	}
+	WritanPreferences changed = *sPreferences;
+	change(changed);
+	if (changed != *sPreferences) {
+		*sPreferences = changed;
+		sPreferences->Save();
+	}
+	return changed;
 }
 
 
@@ -282,6 +302,21 @@ writan_unit_label(int32 units)
 
 
 BString
+writan_format_point_size(float size, bool withUnit)
+{
+	BString text;
+	if (BNumberFormat().Format(text, (double)size) != B_OK) {
+		char buffer[32];
+		snprintf(buffer, sizeof(buffer), "%g", size);
+		text = buffer;
+	}
+	if (withUnit)
+		text << " " << writan_unit_label(WRITAN_UNITS_POINTS);
+	return text;
+}
+
+
+BString
 writan_format_length(float points, int32 units)
 {
 	float value = points / points_per_unit(units);
@@ -316,9 +351,10 @@ writan_parse_length(const char* text, int32 units, float* points)
 		units = WRITAN_UNITS_INCHES;
 	else if (rest == "pt")
 		units = WRITAN_UNITS_POINTS;
-	else if (rest == "mm")
+	else if (rest == "mm") {
 		*points = number * 72.0f / 25.4f;
-	else
-		*points = number * points_per_unit(units);
+		return isfinite(*points);
+	}
+	*points = number * points_per_unit(units);
 	return isfinite(*points);
 }

@@ -14,6 +14,8 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <set>
+#include <utility>
 
 
 namespace Writan {
@@ -77,6 +79,22 @@ void
 FontFiles::AddDirectory(const char* path)
 {
 	std::lock_guard<std::recursive_mutex> guard(fLock);
+	std::set<std::pair<dev_t, ino_t> > visited;
+	_AddDirectory(path, visited);
+}
+
+
+/*!	Reads one folder. \a visited holds the folders read so far, so a link
+	back to a parent folder is not followed round and round.
+*/
+void
+FontFiles::_AddDirectory(const char* path,
+	std::set<std::pair<dev_t, ino_t> >& visited)
+{
+	struct stat self;
+	if (stat(path, &self) != 0
+		|| !visited.insert(std::make_pair(self.st_dev, self.st_ino)).second)
+		return;
 	DIR* directory = opendir(path);
 	if (directory == NULL)
 		return;
@@ -95,7 +113,7 @@ FontFiles::AddDirectory(const char* path)
 		if (stat(full.c_str(), &info) != 0)
 			continue;
 		if (S_ISDIR(info.st_mode))
-			AddDirectory(full.c_str());
+			_AddDirectory(full.c_str(), visited);
 		else if (ends_with(entries[i].c_str(), ".ttf")
 			|| ends_with(entries[i].c_str(), ".otf")
 			|| ends_with(entries[i].c_str(), ".ttc")
@@ -251,6 +269,32 @@ FontFiles::HasGlyph(FontFace* face, uint32_t codePoint)
 }
 
 
+/*!	Like HasGlyph(), but a face that is not loaded yet is opened only for
+	the question and closed again: looking for a fallback goes through
+	every font file, and keeping them all would hold every font in memory.
+*/
+bool
+FontFiles::_ProbeGlyph(FontFace* face, uint32_t codePoint)
+{
+	if (face == NULL)
+		return false;
+	if (face->face != NULL)
+		return HasGlyph(face, codePoint);
+	hb_blob_t* blob = hb_blob_create_from_file_or_fail(face->path.c_str());
+	if (blob == NULL)
+		return false;
+	hb_face_t* probe = hb_face_create(blob, face->index);
+	hb_blob_destroy(blob);
+	hb_font_t* font = hb_font_create(probe);
+	hb_codepoint_t glyph;
+	bool found = hb_font_get_nominal_glyph(font, codePoint, &glyph)
+		&& glyph != 0;
+	hb_font_destroy(font);
+	hb_face_destroy(probe);
+	return found;
+}
+
+
 FontFace*
 FontFiles::Fallback(uint32_t codePoint, uint16_t faceBits)
 {
@@ -297,7 +341,7 @@ FontFiles::Fallback(uint32_t codePoint, uint16_t faceBits)
 			result = face;
 	}
 	for (size_t i = 0; i < fFaces.size() && result == NULL; i++) {
-		if (HasGlyph(fFaces[i], codePoint))
+		if (_ProbeGlyph(fFaces[i], codePoint))
 			result = fFaces[i];
 	}
 	fFallbacks[key] = result;

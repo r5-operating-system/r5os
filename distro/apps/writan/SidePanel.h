@@ -19,6 +19,7 @@ class BCheckBox;
 class BListView;
 class BMenu;
 class BMenuField;
+class BSpinner;
 class BTextControl;
 
 namespace BDocumentKit {
@@ -147,15 +148,17 @@ private:
 			BCheckBox*			fHeader;
 			BCheckBox*			fFooter;
 			BMenuField*			fNumbers;
-			BTextControl*		fStartAt;
+			BSpinner*			fStartAt;
 			BMenuField*			fColumnsField;
 			BTextControl*		fColumnSpacing;
 
 			BDocumentKit::page_setup fPage;
 			int32				fUnits;
 			int32				fObject;
-			BTextControl*		fRows;
-			BTextControl*		fColumns;
+			BSpinner*			fRows;
+			BSpinner*			fColumns;
+			int32				fTableRows;
+			int32				fTableColumns;
 			BCheckBox*			fHeaderRow;
 			BCheckBox*			fBanded;
 			BMenuField*			fBorders;

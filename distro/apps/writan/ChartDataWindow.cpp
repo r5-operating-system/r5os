@@ -10,6 +10,7 @@
 #include <Catalog.h>
 #include <GridLayout.h>
 #include <LayoutBuilder.h>
+#include <NumberFormat.h>
 #include <ScrollView.h>
 #include <String.h>
 #include <TextControl.h>
@@ -41,25 +42,56 @@ enum {
 };
 
 
+//! A number with the decimal separator of the person's language.
 static BString
 number_text(double value)
 {
 	char text[32];
 	snprintf(text, sizeof(text), "%.10g", value);
-	return BString(text);
+	BString result(text);
+	BString decimal = BNumberFormat().GetSeparator(B_DECIMAL_SEPARATOR);
+	if (!decimal.IsEmpty() && decimal != ".")
+		result.ReplaceFirst(".", decimal);
+	return result;
 }
 
 
-//! A number as people type it: a decimal comma or point, spaces ignored.
-static double
-parse_number(const char* text)
+/*!	A number as people type it in their language: its decimal separator,
+	its digit grouping ("1,234.5" or "1.234,5"), spaces ignored. Returns
+	false for text that is not a number; an empty field is 0.
+*/
+static bool
+parse_number(const char* text, double* _value)
 {
+	BNumberFormat format;
+	BString decimal = format.GetSeparator(B_DECIMAL_SEPARATOR);
+	BString grouping = format.GetSeparator(B_GROUPING_SEPARATOR);
+	if (decimal.IsEmpty())
+		decimal = ".";
+
 	BString clean(text);
 	clean.RemoveAll(" ");
-	clean.ReplaceAll(',', '.');
+	clean.RemoveAll("\xc2\xa0");
+		// no-break space
+	clean.RemoveAll("\xe2\x80\xaf");
+		// narrow no-break space, the grouping of some languages
+	if (clean.IsEmpty()) {
+		*_value = 0;
+		return true;
+	}
+	if (!grouping.IsEmpty() && grouping != decimal)
+		clean.RemoveAll(grouping);
+	if (decimal != ".") {
+		if (clean.FindFirst('.') >= 0)
+			return false;
+		clean.ReplaceAll(decimal, ".");
+	}
 	char* end = NULL;
 	double value = strtod(clean.String(), &end);
-	return end != clean.String() && isfinite(value) ? value : 0;
+	if (end == clean.String() || *end != '\0' || !isfinite(value))
+		return false;
+	*_value = value;
+	return true;
 }
 
 
@@ -172,18 +204,36 @@ ChartDataWindow::_Build()
 }
 
 
-void
+/*!	Reads the fields into the chart. A field that is not a number is
+	marked and keeps its text; then this returns false and the chart is
+	not changed for that field.
+*/
+bool
 ChartDataWindow::_Read()
 {
 	int32 rows = fChart.CountRows();
 	int32 series = fChart.CountSeries();
+	BTextControl* firstInvalid = NULL;
 	for (int32 s = 0; s < series; s++)
 		fChart.SetSeriesName(s, _Field(-1, s)->Text());
 	for (int32 r = 0; r < rows; r++) {
 		fChart.SetRowLabel(r, _Field(r, -1)->Text());
-		for (int32 s = 0; s < series; s++)
-			fChart.SetValue(r, s, parse_number(_Field(r, s)->Text()));
+		for (int32 s = 0; s < series; s++) {
+			BTextControl* field = _Field(r, s);
+			double value;
+			bool valid = parse_number(field->Text(), &value);
+			field->MarkAsInvalid(!valid);
+			if (valid)
+				fChart.SetValue(r, s, value);
+			else if (firstInvalid == NULL)
+				firstInvalid = field;
+		}
 	}
+	if (firstInvalid != NULL) {
+		firstInvalid->MakeFocus(true);
+		return false;
+	}
+	return true;
 }
 
 
@@ -206,7 +256,8 @@ ChartDataWindow::MessageReceived(BMessage* message)
 		case kMsgAddSeries:
 		case kMsgRemoveSeries:
 		{
-			_Read();
+			if (!_Read())
+				break;
 			int32 rows = fChart.CountRows();
 			int32 series = fChart.CountSeries();
 			if (message->what == kMsgAddRow)
@@ -223,7 +274,8 @@ ChartDataWindow::MessageReceived(BMessage* message)
 		}
 		case kMsgDone:
 		{
-			_Read();
+			if (!_Read())
+				break;
 			BMessage archive;
 			if (fChart.Archive(&archive) != B_OK)
 				break;

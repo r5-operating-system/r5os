@@ -40,7 +40,8 @@ private:
 			void				_ShowAutoCorrect(
 									const WritanPreferences& preferences);
 			void				_Show(const WritanPreferences& preferences);
-			void				_Apply(const WritanPreferences& preferences);
+			void				_Apply(const std::function<
+									void(WritanPreferences&)>& change);
 
 			WritanPreferences	fOriginal;
 			BMenuField*			fPaper;

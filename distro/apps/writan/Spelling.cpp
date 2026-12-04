@@ -6,8 +6,10 @@
 
 #include "Spelling.h"
 
+#include <Autolock.h>
 #include <Catalog.h>
 #include <Language.h>
+#include <Locker.h>
 #include <Menu.h>
 #include <MenuItem.h>
 #include <Message.h>
@@ -103,13 +105,31 @@ Spelling::LanguageOf(const BDocument& document, const char* own)
 }
 
 
+/*!	The language of the system's spelling checker. Asked once: this runs on
+	every caret move, and a BSpellChecker loads its dictionary.
+*/
+BString
+Spelling::_SystemLanguage()
+{
+	static BLocker sLock("writan system language");
+	static BString sLanguage;
+	static bool sKnown = false;
+	BAutolock locker(sLock);
+	if (!sKnown) {
+		BSpellChecker checker;
+		sLanguage = checker.Language();
+		sKnown = true;
+	}
+	return sLanguage;
+}
+
+
 BString
 Spelling::LanguageName(const char* code)
 {
 	BString system;
 	if (code == NULL || code[0] == '\0') {
-		BSpellChecker checker;
-		system = checker.Language();
+		system = _SystemLanguage();
 		if (system.IsEmpty())
 			return BString();
 		code = system.String();
@@ -129,10 +149,8 @@ Spelling::AddLanguageItems(BMenu* menu, const char* current,
 	BHandler* target)
 {
 	BString wanted(current != NULL ? current : "");
-	if (wanted.IsEmpty()) {
-		BSpellChecker system;
-		wanted = system.Language();
-	}
+	if (wanted.IsEmpty())
+		wanted = _SystemLanguage();
 	BMessage languages;
 	r5_spell_get_languages(&languages);
 	const char* code;
