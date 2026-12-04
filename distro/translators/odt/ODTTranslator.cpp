@@ -208,7 +208,7 @@ ODTTranslator::Translate(BPositionIO* source, const translator_info* info,
 		status = document.Unflatten(source);
 		if (status != B_OK)
 			return status;
-		return document_to_odt(document, *target);
+		return document_to_odt(document, *target, extension);
 	}
 	if (outType != BDocumentKit::R5_DOCUMENT_FORMAT)
 		return B_NO_TRANSLATOR;

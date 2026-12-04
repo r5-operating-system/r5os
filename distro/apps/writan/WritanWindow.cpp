@@ -79,7 +79,9 @@
 #include "Preferences.h"
 #include "WritanDefs.h"
 #include "SidePanel.h"
+#include "CaseChange.h"
 #include "Spelling.h"
+#include "SymbolWindow.h"
 #include "Templates.h"
 
 
@@ -388,6 +390,8 @@ WritanWindow::WritanWindow(BRect frame, const entry_ref* ref,
 	fInsertTableItem(NULL),
 	fInsertImageItem(NULL),
 	fInsertMenu(NULL),
+	fLayoutMenu(NULL),
+	fColumnsMenu(NULL),
 	fShapeMenu(NULL),
 	fMergeItem(NULL),
 	fAutosaveRunner(NULL),
@@ -479,6 +483,8 @@ WritanWindow::~WritanWindow()
 	delete fImagePanel;
 	delete fPrintSettings;
 	delete fSpelling;
+	if (fSymbols.IsValid())
+		fSymbols.SendMessage(B_QUIT_REQUESTED);
 	// The views go with the window; the page view does not use the document
 	// any more.
 	delete fDocument;
@@ -832,8 +838,7 @@ WritanWindow::_BuildMenu()
 	add_item(menu, B_TRANSLATE("Footnote"), MSG_INSERT_FOOTNOTE);
 	add_item(menu, B_TRANSLATE("Endnote"), MSG_INSERT_ENDNOTE);
 	menu->AddSeparatorItem();
-	add_item(menu, B_TRANSLATE("Section break"), MSG_SECTION_BREAK);
-	add_item(menu, B_TRANSLATE("Column break"), MSG_COLUMN_BREAK);
+	add_item(menu, B_TRANSLATE("Symbol" B_UTF8_ELLIPSIS), MSG_INSERT_SYMBOL);
 	fInsertMenu = menu;
 	fMenuBar->AddItem(menu);
 
@@ -878,6 +883,18 @@ WritanWindow::_BuildMenu()
 			kHighlightColorNames[i], "SidePanel", NULL), message));
 	}
 	menu->AddItem(highlights);
+	BMenu* changeCase = new BMenu(B_TRANSLATE("Change case"));
+	const char* kCases[] = {
+		B_TRANSLATE("Sentence case."), B_TRANSLATE("lowercase"),
+		B_TRANSLATE("UPPERCASE"), B_TRANSLATE("Capitalize Each Word"),
+		B_TRANSLATE("tOGGLE cASE")
+	};
+	for (int32 i = 0; i < 5; i++) {
+		BMessage* message = new BMessage(MSG_CHANGE_CASE);
+		message->AddInt32("case", i);
+		changeCase->AddItem(new BMenuItem(kCases[i], message));
+	}
+	menu->AddItem(changeCase);
 	menu->AddSeparatorItem();
 
 	BMenu* align = new BMenu(B_TRANSLATE("Alignment"));
@@ -918,9 +935,34 @@ WritanWindow::_BuildMenu()
 	paragraph->AddInt32("tab", SidePanel::kTextTab);
 	menu->AddItem(new BMenuItem(B_TRANSLATE("Paragraph" B_UTF8_ELLIPSIS),
 		paragraph));
+	fMenuBar->AddItem(menu);
+
+	// Round 7: Layout, as in Word: columns, breaks and the page.
+	menu = new BMenu(B_TRANSLATE("Layout"));
+	BMenu* columns = new BMenu(B_TRANSLATE("Columns"));
+	const char* kColumns[] = {
+		B_TRANSLATE("One"), B_TRANSLATE("Two"), B_TRANSLATE("Three")
+	};
+	for (int32 i = 0; i < 3; i++) {
+		BMessage* message = new BMessage(MSG_COLUMNS);
+		message->AddInt32("columns", i + 1);
+		columns->AddItem(new BMenuItem(kColumns[i], message));
+	}
+	columns->AddSeparatorItem();
+	BMessage* moreColumns = new BMessage(MSG_PANEL_TAB);
+	moreColumns->AddInt32("tab", SidePanel::kPageTab);
+	columns->AddItem(new BMenuItem(B_TRANSLATE("More columns" B_UTF8_ELLIPSIS),
+		moreColumns));
+	fColumnsMenu = columns;
+	menu->AddItem(columns);
+	menu->AddSeparatorItem();
+	add_item(menu, B_TRANSLATE("Section break"), MSG_SECTION_BREAK);
+	add_item(menu, B_TRANSLATE("Column break"), MSG_COLUMN_BREAK);
+	menu->AddSeparatorItem();
 	BMessage* page = new BMessage(MSG_PANEL_TAB);
 	page->AddInt32("tab", SidePanel::kPageTab);
 	menu->AddItem(new BMenuItem(B_TRANSLATE("Page" B_UTF8_ELLIPSIS), page));
+	fLayoutMenu = menu;
 	fMenuBar->AddItem(menu);
 
 	// The table the caret is in.
@@ -980,6 +1022,9 @@ WritanWindow::_BuildMenu()
 	fHyphenationItem = add_item(menu, B_TRANSLATE("Hyphenation"),
 		MSG_HYPHENATION);
 	menu->AddSeparatorItem();
+	BMenuItem* autoCorrect = add_item(menu,
+		B_TRANSLATE("AutoCorrect options" B_UTF8_ELLIPSIS), MSG_SETTINGS);
+	autoCorrect->Message()->AddString("page", "autocorrect");
 	add_item(menu, B_TRANSLATE("Word count"), MSG_WORD_COUNT);
 	menu->AddSeparatorItem();
 	add_item(menu, B_TRANSLATE("Settings" B_UTF8_ELLIPSIS), MSG_SETTINGS,
@@ -1285,8 +1330,12 @@ WritanWindow::MenusBeginning()
 	fInsertTableItem->SetEnabled(!inCell && !inNote);
 	fInsertImageItem->SetEnabled(!inCell && !inNote);
 	fShapeMenu->SetEnabled(!inCell && !inNote);
-	for (int32 i = 0; i < fInsertMenu->CountItems(); i++) {
-		BMenuItem* item = fInsertMenu->ItemAt(i);
+	BMenu* menus[] = { fInsertMenu, fLayoutMenu };
+	for (int32 i = 0; i < fInsertMenu->CountItems()
+			+ fLayoutMenu->CountItems(); i++) {
+		BMenuItem* item = i < fInsertMenu->CountItems()
+			? menus[0]->ItemAt(i)
+			: menus[1]->ItemAt(i - fInsertMenu->CountItems());
 		if (item->Message() == NULL)
 			continue;
 		switch (item->Message()->what) {
@@ -1310,6 +1359,13 @@ WritanWindow::MenusBeginning()
 	document_location cells;
 	int32 a, b, d, e;
 	fMergeItem->SetEnabled(fPageView->CellSelection(&cells, &a, &b, &d, &e));
+	// The columns of the section at the caret.
+	int32 currentSection = fPageView->CurrentSection();
+	if (currentSection >= 0 && currentSection < fDocument->CountSections()) {
+		int32 count = fDocument->SectionAt(currentSection)->PageSetup().columns;
+		for (int32 i = 0; i < 3; i++)
+			fColumnsMenu->ItemAt(i)->SetMarked(i + 1 == std::max<int32>(1, count));
+	}
 
 	int32 listKind = _ListKind(fPageView->CurrentParagraph());
 	fBulletsItem->SetMarked(listKind == BDocumentKit::B_BULLET_LIST);
@@ -1471,8 +1527,12 @@ WritanWindow::_Write(const entry_ref& ref, uint32 format)
 	BPositionIO* output = &source;
 	if (format != R5_DOCUMENT_FORMAT) {
 		source.Seek(0, SEEK_SET);
-		status = BTranslatorRoster::Default()->Translate(&source, NULL, NULL,
-			&translated, format);
+		// The pages of the headings and bookmarks, so a table of contents
+		// and a page cross-reference are saved with their numbers (#4834).
+		BMessage extension;
+		fPageView->Layout().AddPageNumbers(&extension);
+		status = BTranslatorRoster::Default()->Translate(&source, NULL,
+			&extension, &translated, format);
 		if (status != B_OK)
 			return status;
 		output = &translated;
@@ -1772,6 +1832,8 @@ WritanWindow::_ShowLost(const BMessage* lost)
 		{ "page headers", B_TRANSLATE_MARK("first-page and even-page "
 			"headers and footers") },
 		{ "pictures", B_TRANSLATE_MARK("pictures") },
+		{ "picture positions", B_TRANSLATE_MARK("pictures centered or at the "
+			"bottom of the page") },
 		{ "table rows", B_TRANSLATE_MARK("table rows over the limit") },
 		{ "parts", B_TRANSLATE_MARK("parts too large to open") }
 	};
@@ -2537,6 +2599,56 @@ WritanWindow::MessageReceived(BMessage* message)
 		case MSG_INSERT_CONTENTS:
 			_InsertContents();
 			break;
+		case MSG_COLUMNS:
+		{
+			int32 section = fPageView->CurrentSection();
+			if (section < 0 || section >= fDocument->CountSections())
+				break;
+			BDocumentKit::page_setup setup
+				= fDocument->SectionAt(section)->PageSetup();
+			setup.columns = message->GetInt32("columns", 1);
+			if (setup.columns > 1 && setup.column_spacing <= 0)
+				setup.column_spacing = 36;
+					// Word's 1.27 cm
+			fPageView->SetPageSetup(setup);
+			break;
+		}
+		case MSG_CHANGE_CASE:
+			fPageView->ChangeCase(message->GetInt32("case",
+				WRITAN_CASE_SENTENCE));
+			break;
+		case MSG_INSERT_SYMBOL:
+			if (message->GetBool("closed", false)) {
+				fSymbols = BMessenger();
+				break;
+			}
+			if (fSymbols.IsValid()) {
+				BLooper* looper;
+				BWindow* symbols = dynamic_cast<BWindow*>(
+					fSymbols.Target(&looper) != NULL ? looper : NULL);
+				if (symbols != NULL && symbols->Lock()) {
+					symbols->Activate();
+					symbols->Unlock();
+				}
+			} else {
+				BString family(fPageView->CurrentAttributes().family);
+				if (family.IsEmpty())
+					family = fDocument->DefaultAttributes().family;
+				SymbolWindow* symbols = new SymbolWindow(this,
+					family.String());
+				fSymbols = BMessenger(symbols);
+				symbols->Show();
+			}
+			break;
+		case MSG_SYMBOL:
+		{
+			const char* text;
+			if (message->FindString("text", &text) == B_OK) {
+				fPageView->InsertText(text, false);
+				fPageView->ScrollToCaret();
+			}
+			break;
+		}
 		case MSG_INSERT_FOOTNOTE:
 		case MSG_INSERT_ENDNOTE:
 			_InsertNote(message->what == MSG_INSERT_ENDNOTE);
@@ -3137,6 +3249,26 @@ WritanWindow::_InsertTable(int32 rows, int32 columns, bool header)
 }
 
 
+// The offsets of a floating picture with its frame at `frame` (round 7),
+// from what `format` says they are relative to.
+static void
+image_offsets(const image_format& format, const BRect& page,
+	const BRect& frame, BPoint anchor, const page_setup& setup, float* x,
+	float* y)
+{
+	*x = frame.left - page.left;
+	*y = frame.top - page.top;
+	if (format.horizontal == B_IMAGE_RELATIVE_MARGIN)
+		*x -= setup.left_margin;
+	else if (format.horizontal == B_IMAGE_RELATIVE_PARAGRAPH)
+		*x -= anchor.x;
+	if (format.vertical == B_IMAGE_RELATIVE_MARGIN)
+		*y -= setup.top_margin;
+	else if (format.vertical == B_IMAGE_RELATIVE_PARAGRAPH)
+		*y -= anchor.y;
+}
+
+
 // The size of a picture on the page: 96 pixels to the inch, no wider than
 // the text column.
 static bool
@@ -3516,9 +3648,82 @@ WritanWindow::_ImageMessage(BMessage* message)
 				format.flags &= ~B_IMAGE_KEEP_PROPORTIONS;
 		}
 		int32 wrap;
-		if (message->FindInt32("wrap", &wrap) == B_OK
-			&& wrap >= B_IMAGE_WRAP_INLINE && wrap <= B_IMAGE_WRAP_TOP_BOTTOM)
+		bool hasWrap = message->FindInt32("wrap", &wrap) == B_OK
+			&& wrap >= B_IMAGE_WRAP_INLINE && wrap <= B_IMAGE_WRAP_IN_FRONT;
+		int32 side;
+		bool hasSide = message->FindInt32("side", &side) == B_OK
+			&& side >= B_IMAGE_SIDE_BOTH && side <= B_IMAGE_SIDE_LARGEST;
+		// The old square left and square right become Square, with the
+		// text on the other side, when the wrap is chosen again.
+		if ((hasWrap || hasSide)
+			&& (format.wrap == B_IMAGE_WRAP_SQUARE_LEFT
+				|| format.wrap == B_IMAGE_WRAP_SQUARE_RIGHT)) {
+			bool atLeft = format.wrap == B_IMAGE_WRAP_SQUARE_LEFT;
+			format.side = atLeft ? B_IMAGE_SIDE_RIGHT : B_IMAGE_SIDE_LEFT;
+			format.alignment = atLeft ? B_PARAGRAPH_ALIGN_LEFT
+				: B_PARAGRAPH_ALIGN_RIGHT;
+			format.wrap = B_IMAGE_WRAP_SQUARE;
+		}
+		if (hasWrap)
 			format.wrap = wrap;
+		if (hasSide)
+			format.side = side;
+
+		// Where a floating picture is (round 7). A drag, another Relative
+		// to, or Fix position on page keep it where it is on the page and
+		// work out the offsets from that; an offset typed in is taken as
+		// it is.
+		BRect page;
+		BRect frame;
+		BPoint anchor;
+		page_setup setup;
+		bool placed = fPageView->Layout().ImagePlace(where, &page, &frame,
+			&anchor, &setup);
+		bool keepPlace = false;
+		BRect moved;
+		if (message->FindRect("frame", &moved) == B_OK) {
+			frame = moved;
+			keepPlace = true;
+		}
+		int32 relative;
+		if (message->FindInt32("horizontal", &relative) == B_OK
+			&& relative >= B_IMAGE_RELATIVE_PARAGRAPH
+			&& relative <= B_IMAGE_RELATIVE_PAGE) {
+			format.horizontal = relative;
+			keepPlace = true;
+		}
+		if (message->FindInt32("vertical", &relative) == B_OK
+			&& relative >= B_IMAGE_RELATIVE_PARAGRAPH
+			&& relative <= B_IMAGE_RELATIVE_PAGE) {
+			format.vertical = relative;
+			keepPlace = true;
+		}
+		bool fixed;
+		if (message->FindBool("fixed", &fixed) == B_OK) {
+			format.vertical = fixed ? B_IMAGE_RELATIVE_PAGE
+				: B_IMAGE_RELATIVE_PARAGRAPH;
+			if (fixed)
+				format.flags &= ~B_IMAGE_MOVES_WITH_TEXT;
+			else
+				format.flags |= B_IMAGE_MOVES_WITH_TEXT;
+			keepPlace = true;
+		}
+		if (keepPlace && placed) {
+			image_offsets(format, page, frame, anchor, setup, &format.x,
+				&format.y);
+			format.flags |= B_IMAGE_POSITIONED;
+			format.flags &= ~B_IMAGE_ALIGNED;
+		}
+		float offset;
+		if (message->FindFloat("x", &offset) == B_OK) {
+			format.x = offset;
+			format.flags |= B_IMAGE_POSITIONED;
+			format.flags &= ~B_IMAGE_ALIGNED;
+		}
+		if (message->FindFloat("y", &offset) == B_OK) {
+			format.y = offset;
+			format.flags |= B_IMAGE_POSITIONED;
+		}
 		const char* text;
 		if (message->FindString("caption", &text) == B_OK)
 			copy->SetCaption(text);
@@ -3567,9 +3772,21 @@ WritanWindow::_UpdateObject()
 	fLastObject = chosen;
 	if (fSidePanel->IsHidden(fSidePanel))
 		return;
-	if (image != NULL)
-		fSidePanel->UpdateImage(*image);
-	else if (chart != NULL)
+	if (image != NULL) {
+		// Where it is, from what Horizontal and Vertical are relative to.
+		const image_format& format = image->Format();
+		float x = format.x;
+		float y = format.y;
+		BRect page;
+		BRect frame;
+		BPoint anchor;
+		page_setup setup;
+		if ((format.flags & B_IMAGE_POSITIONED) == 0
+			&& fPageView->Layout().ImagePlace(where, &page, &frame, &anchor,
+				&setup))
+			image_offsets(format, page, frame, anchor, setup, &x, &y);
+		fSidePanel->UpdateImage(*image, x, y);
+	} else if (chart != NULL)
 		fSidePanel->UpdateChart(*chart);
 	else if (shape != NULL)
 		fSidePanel->UpdateShape(*shape);

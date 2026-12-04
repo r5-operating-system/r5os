@@ -38,6 +38,139 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   - #3814: no change. Since the W46 fix for Haiku #15444 every name in icon view is refitted to the same width (30 × "M"), whatever the Name column is; the owner chose to keep that (4 Dec 2026) over following the Name column as Haiku's unmerged review 11692 does.
 - **Tested (QEMU, AMD64, same two runs as the Tracker 2027 entry above):** #3588: PageDown moves the selection one page in list view (`[` → `b2sum` → `beep`) and PageUp goes back (`base64`); End in icon view reaches the last files (`zipnote` … `znew`). #3493: links to home, `/boot/system` and `config` show MyLink, SysLink and ConfLink. #3814: all icon labels in the test folder have the same width. #3481: `pkgman uninstall vkquake2` with `/system/packages` open; Tracker kept drawing the window and did not crash.
 - **Not tested:** #3214: the image has no picture file, so the inode-reuse case did not run. #1873: the guest script stopped on a decimal window frame before the ActivityMonitor step (fixed in the script, not rerun). ARM64 and RISC-V not tested.
+## 2026-12-04 - Writan round 7: floating pictures, TOC page numbers, Layout menu, AutoCorrect, Symbol, German hyphenation (build 10092)
+
+- **Problem:** a floating picture from Word stood on its own lines (#4831); a table of contents saved by Writan had no page numbers and its dot leader ran past the number (#4834, #4837); Writan had no Layout menu, no newspaper columns, no Change case, no Insert > Symbol and no AutoCorrect; German had no hyphenation. Round 7 of `generated/WRITAN-ROUND7-PROMPT.md`, parts a to e and the patterns of h.
+- **What changed:**
+  - Floating pictures (#4831): Document Kit format version 6. `image_format` has the wraps Square, Tight, Behind text and In front of text next to In line and Top and bottom, the side the text runs on, what the place is measured from (column, margin, page; paragraph, margin, page) and the offsets, in the same size of struct. The layout leaves the picture's room beside it (9 pt, Word's distance), follows the opaque pixels of a picture with alpha for Tight (craft-libs `alpha_outline`), draws Behind under and In front over the text. The Picture panel has Wrap text, the side, Move with text or Fix position on page, Relative to and the distances; a floating picture can be dragged. DOCX `wp:anchor` and ODT `draw:frame` are read and written (craft-libs `anchor_float`, `float_of`, `frame_of`).
+  - Page numbers on save (#4834): Writan hands the pages of its headings and bookmarks to the DOCX and ODT translators (`R5_DOCUMENT_PAGES_*` in the extension message); a saved table of contents and a PAGEREF field carry them. The dot leader is drawn dot by dot back from the number (#4837).
+  - Layout menu: columns One, Two, Three, More columns…, and Breaks (page, column, section). Format > Change case (Sentence case., lowercase, UPPERCASE, Capitalize Each Word, tOGGLE cASE) with ICU word and sentence breaks. Insert > Symbol: Haiku CharacterMap's views in a floating window, with recently used symbols.
+  - AutoCorrect (WordCraft `autocorrect.rs`, `autoformat.rs`): a Settings page with the replacement list and smart quotes in the language of the text (ICU delimiters, so „so“ in German and «ainsi» in French). One Undo takes the correction back.
+  - German hyphenation: `hyph-de-1996` from hyph-utf8 (MIT). The German dictionary waits for a source that is not GPL (igerman98 is GPL only since 2016).
+  - Writan has a translation catalog now (`distro/catalogs/apps/writan`): 301 texts per language come from Haiku's CharacterMap catalogs; the 59 round 7 texts have AI drafts in nl, de and fr, marked fuzzy.
+- **Found in testing and fixed:** two compile errors (`MSG_COLUMNS` had the same code as `MSG_TEXT_COLOR`; a missing namespace). The ODT reader put a floating picture after its paragraph, so it was measured from the paragraph below; it now goes before it, as in the DOCX reader. The ODT writer left a floating picture in an empty paragraph; it now moves into the paragraph after it, as LibreOffice anchors it.
+- **Found in the self-review and fixed:** AutoCorrect turned "i.e." into "I.e."; one letter before a period is not replaced now. Two floating pictures in a row left one empty paragraph in ODT. The Symbol and AutoCorrect lists had fixed pixel widths; they follow the font now.
+- **Tested (4 Dec 2026, AMD64):** `scripts/build-locked.sh`, jam_exit=0. QEMU on a private image copy, `scripts/writan-roundtrip-qemu.py` with three self-made samples in `generated/writan-round7/samples` (a DOCX with a TOC, every wrap and a two-column section; an ODT with every wrap; an ODT with two columns and a picture): each opened, saved as DOCX and as ODT through File > Save as, and both opened again. Screenshots: the TOC with numbers 2, 2, 3, 3, 4 and dots that stop before them; text beside a Square picture and along the round edge of a Tight one; the picture in a column of a two-column page; the same after the round trip. The saved DOCX has the six anchors with their wraps and behindDoc; the saved ODT has `wrap-contour` and the offsets. After the self-review fixes, a build and a third run: the saved ODT files have no paragraph left that holds only a picture, every window answered within 3 s after a warm-up start (the log lists each), and the screenshots are the same as before. Screenshots in `generated/writan-round7/qemu2` and `qemu3` (not in git); the image copy was deleted after each run.
+- **Mistakes on the way:** the first run looked like a DOCX that would not open; the run then typed the file name into the document. It was the first start of Writan after the boot (later the same file opened in 3 s). The test now starts Writan once before the first sample and logs how long each window takes.
+- **Not tested:** Word and LibreOffice on Windows (not installed here), so whether Word places the saved pictures and page numbers the same way is not proven. Dragging a picture with the mouse, the Picture panel's position fields, Change case, AutoCorrect while typing, the Symbol window and German hyphenation were not driven in the QEMU run (built, not shown working). The Settings page and the Layout menu were not opened in a screenshot. Real Word files with floating pictures were not used (no files from the owner's disk).
+- **Limits:** see "Limits in round 7" in `docs/WRITAN.md` (one side of a picture per line, text before a picture on the same page does not run around it, shapes and text boxes stay inline #4836, vertical alignment read as top). Equations and the `.doc` translator move to round 8. In ODT, a heading is a TOC entry only with a named "Heading N" style, as before.
+
+## 2026-12-04 - Kernel: small fixes from the December audit (V4, A8, A4, A5, I1+D1, I2 step 1)
+
+- Problem: the kernel audit of 4 Dec (`KERNEL-AUDIT-2026-12.md`, checked
+  against `origin/main` 00cd6ab2fd) found six small faults. V4: the 64-bit
+  paging `Init` returned `B_ERROR` after it succeeded and `vm_init` dropped
+  the value. A8: every kernel entry and exit called `system_time()` through
+  a function pointer. A4: no `lfence` on the kernel-mode interrupt branch
+  (no `swapgs`) or after the syscall `swapgs`. A5: no canonical check before
+  `sysretq`. I1+D1: moving an MSI/MSI-X interrupt to another CPU only
+  changed a copy in memory, so the device kept the CPU from configure time,
+  and every vector after the first of an allocation had a NULL pointer. I2:
+  every NVMe completion woke all waiting threads of the disk.
+- What changed: `Init` returns `B_OK` and `vm_init` panics with the failing
+  step. The kernel's `system_time()` reads the TSC directly (`lfence;
+  rdtsc`, patched to `rdtscp` by `ALTCODEPATCH_TAG_RDTSCP`); user space keeps
+  the pointer, the thread-time seqlock is untouched. `lfence` after the CPL
+  branch and after the syscall `swapgs`. A non-canonical RIP leaves through
+  `iretq`, and every `iretq` to user mode turns a non-canonical RIP into 0
+  (`GUARD_USER_RETURN_IP()`): `iretq` itself faults in kernel mode with the
+  user's GS base, which a signal handler could trigger before; now the
+  thread gets SIGSEGV. `msi.cpp` and `msi.h` are now copies in
+  `distro/kernel`: each vector has its own address, and a move calls a hook
+  the PCI bus manager sets after configure (MSI-X entry `start + index`
+  masked while rewritten; single-vector MSI address register). A
+  multi-message MSI vector does not move alone; `arch_int_assign_to_cpu()`
+  reports where it stays. A move logs `msi: vector N moved from cpu A to
+  cpu B`. `nvme_disk.cpp` is a copy in `distro/kernel`: one condition
+  variable per queue, the handler wakes only a queue whose completion queue
+  has a new entry (lock-free look), and a poller that takes other requests'
+  completions wakes their threads. New test `/bin/r5_sysret_test`.
+  `qemu-stability-tests.py` takes `STAB_NVME=<MiB>`; the guest scripts are
+  `scripts/kernel-audit-guest.sh` and `scripts/kernel-audit-root.sh`.
+  `docs/KERNEL.md`, "Kernel entry, MSI moves and NVMe completions".
+- Limits: still one MSI-X vector for all NVMe queues (per-queue vectors are
+  the next step). The `sysretq` check cannot trigger in R5 today (user space
+  ends 2 MiB below the boundary); it is a guard. A thread with a
+  non-canonical RIP sees fault address 0, not the bad value. The NVMe
+  vector in QEMU stayed on CPU 0 (no rebalance in 61 s of load), so a move
+  under disk load was not seen. A4 and A5 matter on Intel; QEMU cannot show
+  the speculation fix. No speed measurement (A8, I2).
+- Test: two builds with `scripts/build-locked.sh` (exit 0, the second only
+  added the move log line). One QEMU boot on a copy, KVM, `-cpu
+  host,+smap,+smep`, `-smp 4`, 512 MiB emulated NVMe: desktop reached, no
+  panic, no debugger. `arch_altcodepatch_replace found 2 altcodepatches for
+  tag 7` (both TSC reads patched to `rdtscp`). `r5_sysret_test PASS`: RIP
+  0x0000800000001000, 0x8000000000000000 and 0xffff800000001000 from a
+  signal handler each ended in SIGSEGV in the child. NVMe on MSI-X
+  (vector 24): 4 rounds of 4 parallel 64 MiB readers (130 to 248 MB/s) plus
+  a 4 MiB write that read back the same, with 3 CPU burners; no `timed out
+  waiting for interrupt`, no polling mode. `msi: vector 25 moved from cpu 0
+  to cpu 1` and `vector 27 ... to cpu 2` (virtio rng and net, MSI-X, at
+  handler install); the boot went on. Logs in
+  `generated/kernel-audit-qemu-2026-12-04/`. Not tested: the 5625U and the
+  X1 (MSI moves on real hardware with per-CPU counts, NVMe throughput, A4
+  and A5 on Intel), ARM64 and RISC-V (only the `vm_init` check is shared).
+
+## 2026-12-04 - IPv6: several routers, DHCPv6 that follows them, and addresses without the MAC (#4865, #4866, #4868, Janos Szenfner)
+
+- Problem: `SLAACClient` kept one router, so every advertisement could move the default route, and a router going away left no fallback. DHCPv6 ran on every link, also where the routers said M=0 O=0 or where there was no router at all. The global SLAAC address was built from the MAC address. Janos's three pull requests addressed this; they conflicted with each other and with #4881, and two review points were open. Testing them also found that DHCPv6 had never worked in R5: its socket bound the link-local address while that address was still tentative, `ipv6_bind()` answered `B_ERROR` ("bind: General system error", also on `main`), and the client stopped.
+- Change, taken from Janos's pull requests with his name on the commits, then fixed here:
+  - One router table in `SLAACClient` (8 entries) for both uses. The default route goes to the router with the highest RFC 4191 preference and stays on an equal one; a router that ends its lifetime or sends lifetime 0 is dropped as a default router. A router with lifetime 0 still counts for the M and O flags (RFC 4861 section 4.2), for 1800 seconds after its last advertisement; #4865 had dropped those routers, and the owner's LAN only has such routers.
+  - The flags of all routers together go to `DHCPv6Client`: nothing before the first advertisement or with M=0 O=0, Information-Request with M=0 O=1, Solicit only with M=1. A lease that is installed keeps renewing whatever the flags say. A DHCPv6 client that is made again gets the flags already known.
+  - Stable privacy addresses (RFC 7217): SHA-256 of the prefix, the interface name, a counter and a 32-byte key in `/boot/system/settings/network/ipv6_privacy_key`. Each candidate is added tentative, checked with DAD, then promoted; on a collision the next counter is tried, up to three. Reserved interface IDs are skipped. #4866 made the key with `link()`, which BFS does not support (`B_UNSUPPORTED`), so no key was ever made and the MAC address stayed in use; a process lock and `rename()` replace it.
+  - DHCPv6 now retries the bind for up to 30 seconds, until DAD of the link-local address has finished.
+  - After a net_server restart, an old default route no longer blocks the new one (`B_FILE_EXISTS`): it is replaced.
+  - The net_server `Jamfile` in `distro/rest` adds `libroot` for SHA-256; `apply-ipv6.py` and `apply-zeroconf.py` no longer patch it.
+- Tested (4 Dec 2026, AMD64): three builds with `scripts/build-locked.sh` (exit 0) and three QEMU boots with KVM on a private image copy, one e1000 on a socket network with three scripted routers and a DHCPv6 server (`generated/ipv6-test.py`). The first two boots found the `link()` key, the bind failure and the route after a restart. The third boot: the first privacy address was claimed by the test, R5 logged "in use, trying the next address" and took the next one; the default route went to fe80::2, then to fe80::3 (high preference), then back to fe80::2 when fe80::3 sent lifetime 0; with M=1 from a lifetime-0 router DHCPv6 sent Solicit and Request and installed 2001:db8:1::100; after the router said M=0 the lease still renewed twice; after a net_server restart the same privacy address and the default route came back. No panic.
+- Limits: QEMU only, with routers and a server played by a script; no real LAN, no VirtualBox bridged run, no hardware. The key is made once per system; the RFC 7217 counter is not stored, so after a collision the address can change once the colliding host is gone. A router table of 8 that is full ignores further routers (logged). ARM64 and RISC-V not tested.
+
+## 2026-12-04 - Ethernet drivers copy ioctl buffers with user_memcpy (SMAP)
+
+- Problem: the SMAP audit (`generated/research-4dec/04-smap.md`) found that
+  the control hooks of usb_ecm, usb_ncm and usb_rndis, and the multicast
+  ioctls of virtio_net, load and store through the ioctl buffer directly.
+  The network stack passes kernel memory, so a normal boot does not hit it;
+  a program that opens `/dev/net/...` and calls the ioctl passes a user
+  pointer, and under SMAP the kernel enters the debugger. A look at the
+  other ethernet drivers in the image found the same in usb_davicom
+  (address, frame size, non-blocking, promiscuous, multicast, link state,
+  link-state semaphore), etherpci (address, non-blocking, multicast) and
+  wb840 (address, non-blocking, frame size; it also printed the address
+  back out of the caller's buffer). The FreeBSD compat layer
+  (`device_hooks.c`) already used `user_memcpy`.
+- What changed: those seven drivers are now copies in `distro/kernel`
+  (original licence kept; etherpci is Be Sample Code), installed by
+  `install_usb_stability()` in `scripts/apply-kernel-bugs.py`. Every ioctl
+  that reads or writes the caller's buffer copies it with `user_memcpy` into
+  or out of a kernel copy, checks the length, and returns `B_BAD_ADDRESS`
+  on a failed copy. No `IS_USER_ADDRESS` gate: the stack calls with kernel
+  addresses, which `user_memcpy` accepts, and `_user_ioctl` already rejects
+  a kernel address from a program. R5 lines are SPDX snippets (MIT).
+- `DHCPClient` now checks that the link address is 6 bytes before it copies
+  the MAC, the same check `NetServer` makes
+  (`generated/research-4dec/05-crashes.md`). Another length returns
+  `B_BAD_VALUE`.
+- Test: `distro/tests/kernel/ether_ioctl_test.cpp` (built by
+  `scripts/build-stability-tests.sh`) calls GETADDR, GETFRAMESIZE,
+  GET_LINK_STATE, ADDMULTI and REMMULTI on every `/dev/net` device with an
+  mmap'd user page, then the same calls on an unmapped page.
+  `scripts/qemu-stability-tests.py` got `STAB_CPU`; the run used
+  `scripts/ether-ioctl-root.sh` and `scripts/ether-ioctl-guest.sh`.
+- Tested: one build (`build-locked.sh`, all seven drivers compiled) and one
+  QEMU/KVM boot, `-cpu host,+smap,+smep`, virtio-net, usernet. Serial log
+  shows `enable SMEP` and `enable SMAP`. As root and again as the signed-in
+  user: all calls succeed on `/dev/net/virtio/0`, and the unmapped page
+  returns `Bad address` for each call. No SMAP violation, no panic, no
+  debugger. DHCP gave 10.0.2.15 before and after the test. Log:
+  `generated/smap-fix-4dec/`.
+- Limits: only virtio_net ran. usb_ecm, usb_ncm, usb_rndis, usb_davicom,
+  etherpci and wb840 are compiled, not run (QEMU's `usb-net` emulates
+  RNDIS/ECM but was not in this run). The ping in the session script
+  failed with "Operation not allowed": a standard account may not open a
+  raw socket; the address stayed, but traffic after the test was not
+  proven. The test was not run against the old drivers to show the fault.
+  The USB bulk path (`queue_bulk` with a user buffer in Read/Write) was not
+  followed. Not run on the 5625U.
 
 ## 2026-12-04 - Tracker reads many directory names per call
 

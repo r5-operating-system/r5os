@@ -93,6 +93,8 @@ public:
 			void				Cut();
 			void				Copy();
 			void				Paste();
+			// Format, Change case on the selection, or the word at the caret.
+			void				ChangeCase(int32 kind);
 
 			int32				Zoom() const { return fZoom; }
 			// The zoom the person chose. Zoom() may be lower while comment
@@ -159,6 +161,11 @@ private:
 			BPoint				_ToCanvas(BPoint where) const;
 			BRect				_ToView(BRect canvas) const;
 			void				_Relayout();
+			// Round 7: AutoCorrect on the word before the caret, after a space
+			// or punctuation was typed (or before Enter), as an undo step of
+			// its own.
+			void				_AutoCorrect(bool onEnter);
+			BString				_LanguageAtCaret() const;
 			void				_MisspellingRects();
 			void				_UpdateScrollBars();
 			void				_SetCaret(const document_location& caret,
@@ -214,7 +221,9 @@ private:
 			bool				fCaretVisible;
 			bool				fActive;
 			BMessageRunner*		fBlinker;
-			int32				fClickMode;		// 0 none, 1 2 3 clicks
+			int32				fClickMode;		// 0 none, 1 2 3 clicks, kMovingImage
+			BPoint				fMoveStart;		// on the canvas
+			BPoint				fMoveDelta;
 			bool				fImageSelected;
 			document_location	fImage;
 			document_extent		fClickRange;
