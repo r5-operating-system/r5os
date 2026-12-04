@@ -157,7 +157,7 @@ Haiku's icon set has no power symbol, no circular arrow, no clock face for a sma
 
 The numbers are part of the contract, the same as `r5_icon`. A new glyph is added at the end of `enum r5_glyph`, with a row in this table.
 
-The tray glyphs (Bluetooth, Wi-Fi, Volume, Network, AirPlay, Mail) are drawn with a line of 1.6 on the 24 grid, one weight for the Deskbar tray; the other glyphs with 2 to 2.2 (23 Nov 2026).
+The tray glyphs (Bluetooth, Wi-Fi, Volume, Network, AirPlay, Mail) are drawn with a line of 1.6 on the 24 grid, one weight for the Deskbar tray; the other glyphs with 2.2 (23 Nov 2026).
 
 A glyph is painted four times as large into a bitmap and then averaged down, so rings and slanted lines are smooth at button size (2 Dec 2026). The line keeps the weight of the grid, at least one pixel. The glyph is moved so its center lies on a pixel center when the line is an odd number of pixels wide, and straight horizontal and vertical lines are put on the pixel grid, so they stay sharp. The arrow head of `R5_GLYPH_RESTART` is a filled triangle. A glyph drawn straight into a view, when the bitmap cannot be made, is not snapped.
 
@@ -191,9 +191,17 @@ The numbers are part of the contract, the same as `r5_glyph`. A new level glyph 
 
 - `r5_level_glyph_draw(view, which, frame, level, foreground, background, style)` draws into a view, with `level` of the four steps filled; a level below 0 or above 4 is clamped. The view's state is the same afterwards.
 
+`DrawWiFiSignalBars()` in `<R5WiFiGlyphs.h>` calls it with `R5_LEVEL_SIGNAL`; its bars are the same pixels as before the move. `libr5wifi.so` and NetworkStatus link `libr5icons.so` for it.
+
+```cpp
+r5_level_glyph_draw(this, R5_LEVEL_BATTERY, frame, 3,
+	ui_color(B_LIST_ITEM_TEXT_COLOR), ui_color(B_LIST_BACKGROUND_COLOR),
+	R5_LEVEL_STYLE_NORMAL);
+```
+
 ## Tray symbols
 
-Added 22 Nov 2026 for the Deskbar style Default (R5) (`docs/design/DESKBAR-STYLES.md`, step 5). In Default (R5), R5's own tray items draw a plain line symbol in one colour, the Deskbar text colour (`#1d2a40` on the light glass), with 2 px lines on the 24 grid (a pen of 2 units, the stroke of the mockup), at the size of the item and on the baseline of the clock. No colours of their own: no green, no red, no coloured fills, no bevels. A state shows in the shape: fewer arcs, an empty battery, a cross through the speaker, a slash through the network, a dot on the envelope. Only a warning may use a colour: the battery under 15 % that is not charging is drawn in `B_FAILURE_COLOR`. In Classic (Haiku) every tray item draws its own icon as before. Application icons are never changed: they stay the real Haiku icons.
+Added 22 Nov 2026 for the Deskbar style Default (R5) (`docs/design/DESKBAR-STYLES.md`, step 5). In Default (R5), R5's own tray items draw a plain line symbol in one colour, the Deskbar text colour (`#1d2a40` on the light glass), with the tray line of 1.6 on the 24 grid (see Line glyphs), at the size of the item and on the baseline of the clock. No colours of their own: no green, no red, no coloured fills, no bevels. A state shows in the shape: fewer arcs, an empty battery, a cross through the speaker, a slash through the network, a dot on the envelope. Only a warning may use a colour: the battery under 15 % that is not charging is drawn in `B_FAILURE_COLOR`. In Classic (Haiku) every tray item draws its own icon as before. Application icons are never changed: they stay the real Haiku icons.
 
 How an item knows the style: Deskbar sets it in its own process with `r5_set_deskbar_tray_style()` (`<R5UI.h>`, libr5ui), and sends `R5_DESKBAR_TRAY_STYLE_CHANGED` (`'r5ts'`, with int32 `"style"` and the colour `"color"`) to every tray view when it changes. A tray item is a replicant inside Deskbar, so it reads the same value with `r5_deskbar_tray_style()` and `r5_deskbar_tray_color()` when it draws; outside Deskbar (in its own program) the style is always classic. A view that does not know the message ignores it, as any `BView` does, so `BDeskbar` and `instantiate_deskbar_item` are unchanged and other programs' items keep drawing themselves.
 
@@ -233,12 +241,19 @@ MyTrayView::MessageReceived(BMessage* message)
 
 Such an item links `libr5ui.so` and `libr5icons.so`. A program for Haiku that does not do this keeps its own icon in every style.
 
-`DrawWiFiSignalBars()` in `<R5WiFiGlyphs.h>` calls it with `R5_LEVEL_SIGNAL`; its bars are the same pixels as before the move. `libr5wifi.so` and NetworkStatus link `libr5icons.so` for it.
-
-```cpp
-r5_level_glyph_draw(this, R5_LEVEL_BATTERY, frame, 3,
-	ui_color(B_LIST_ITEM_TEXT_COLOR), ui_color(B_LIST_BACKGROUND_COLOR),
-	R5_LEVEL_STYLE_NORMAL);
-```
+## The Settings application icon
 
 The Settings application icon is the R5 wave pebble from About R5, with the preferences wrench (the last two shapes of Tracker's preferences-folder icon) drawn on it. `scripts/join-settings-icon.py` builds that HVIF into `Settings.rdef`. The Home row in the list uses the pebble alone. The wrench on a page icon is still drawn by Settings when the page is shown.
+
+## Document icons
+
+Added 4 Dec 2026 (owner). The document icons of Writan are the base for every R5 document icon. A new document type that R5 gives its own icon uses the same look.
+
+- The sheet is Haiku's own PDF document icon (`src/data/mime_db/application/pdf`, MIT) with its PDF flag left out; the rest of its shapes are unchanged.
+- A level label at the lower right names the format in white capitals on one colour.
+- At 16 and 22 pixels only the colour of the label shows, without letters.
+- One colour per format. Taken so far: DOCX blue `#2B6CD6`, ODT green `#1F9D55`, RTF purple `#7C5CC4`, TXT grey `#6B7280`. A new format takes a colour that is not in this list yet, and gets a line here.
+
+The four icons are generated, not drawn by hand: `scripts/generate-writan-icons.py` reads Haiku's PDF icon from git and writes the HVIF files to `distro/artwork/writan-document-*.hvif`. Add a new format to that script's `DOCUMENTS` table instead of drawing a second icon. The sketch with Haiku's old icons beside them is `docs/design/writan-mockup/writan-icons.png`. Like the rest of `distro/artwork/`, these files are GPL-3.0-or-later.
+
+These are document icons, not the line glyphs above, and they do not get the preferences wrench.

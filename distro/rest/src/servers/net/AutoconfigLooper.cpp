@@ -18,15 +18,43 @@
 #include "AutoconfigLooper.h"
 
 #include <errno.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+// SPDX-License-Identifier: MIT
+#include <arpa/inet.h>
+// SPDX-SnippetEnd
+
 #include <net/if_dl.h>
 #include <net/if_media.h>
 #include <net/if_types.h>
 #include <stdio.h>
 #include <sys/socket.h>
 #include <sys/sockio.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+// SPDX-License-Identifier: MIT
+#include <syslog.h>
+#include <sys/time.h>
+#include <unistd.h>
+// SPDX-SnippetEnd
 
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+// SPDX-License-Identifier: MIT
+#include <NetworkDevice.h>
+// SPDX-SnippetEnd
 #include <NetworkInterface.h>
 #include <NetworkNotifications.h>
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <arp_control.h>
+#include <string.h>
+#include <syscalls.h>
+// SPDX-SnippetEnd
+
 
 #include "DHCPClient.h"
 // SPDX-SnippetBegin
@@ -39,6 +67,58 @@
 
 
 static const uint32 kMsgReadyToRun = 'rdyr';
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const int kLinkLocalCandidateCount = 10;
+
+
+// RFC 3927: try random addresses from the non-reserved part of
+// 169.254.0.0/16. The kernel ARP module sends the probes and listens for
+// answers (a program cannot bind to ARP frames while the ARP module does),
+// and announces the address it found free.
+static status_t
+probe_ipv4_link_local(const char* deviceName, in_addr_t& result)
+{
+	BNetworkDevice device(deviceName);
+	uint32 index = device.Index();
+	if (index == 0)
+		return B_DEVICE_NOT_FOUND;
+
+	for (int attempt = 0; attempt < kLinkLocalCandidateCount; attempt++) {
+		uint8 random[2];
+		do {
+			if (getentropy(random, sizeof(random)) != 0)
+				return B_ERROR;
+		} while (random[0] == 0 || random[0] == 255);
+		// 169.254.0.0/16 minus its first and last /24. Rejecting those
+		// two octets keeps the candidate uniform over the RFC 3927 range.
+		uint32 host = (uint32)random[0] << 8 | random[1];
+		in_addr_t candidate = htonl(0xa9fe0000 | host);
+
+		arp_control control;
+		memset(&control, 0, sizeof(control));
+		control.address = candidate;
+		control.cookie = index;
+		status_t status = _kern_generic_syscall(ARP_SYSCALLS,
+			ARP_PROBE_ADDRESS, &control, sizeof(control));
+		if (status == B_OK) {
+			result = candidate;
+			return B_OK;
+		}
+		if (status != B_NAME_IN_USE)
+			return status;
+
+		syslog(LOG_INFO, "%s: IPv4 link-local candidate in use, retrying\n",
+			deviceName);
+	}
+
+	return B_NAME_IN_USE;
+}
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -154,8 +234,15 @@ AutoconfigLooper::_ConfigureIPv4()
 	int32 flags = interface.Flags() & ~IFF_AUTO_CONFIGURED;
 	interface.SetFlags(flags | IFF_CONFIGURING);
 
-	if (fCurrentClient->Start() == B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// EINPROGRESS: a negotiation is already running (the link came back
+	// during it). It reports its own result.
+	status_t status = fCurrentClient->Start();
+	if (status == B_OK || status == EINPROGRESS)
 		return;
+	// SPDX-SnippetEnd
 
 	_ConfigureIPv4Failed();
 }
@@ -164,7 +251,13 @@ AutoconfigLooper::_ConfigureIPv4()
 void
 AutoconfigLooper::_ConfigureIPv4Failed()
 {
-	_RemoveClient();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The DHCP client is kept: it tries again later (RFC 3927 section 1.9),
+	// and a lease it gets replaces the link-local address. It is removed
+	// when the link goes down.
+	// SPDX-SnippetEnd
 
 	puts("DHCP failed miserably!");
 
@@ -182,28 +275,34 @@ AutoconfigLooper::_ConfigureIPv4Failed()
 	message.AddString("device", fDevice.String());
 	message.AddBool("auto_configured", true);
 
-	BNetworkAddress link;
-	uint8 last = 56;
-	if (interface.GetHardwareAddress(link) == B_OK) {
-		// choose IP address depending on the MAC address, if available
-		uint8* mac = link.LinkLevelAddress();
-		last = mac[0] ^ mac[1] ^ mac[2] ^ mac[3] ^ mac[4] ^ mac[5];
-		if (last > 253)
-			last = 253;
-		else if (last == 0)
-			last = 1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
+	in_addr_t linkLocal;
+	status_t probe = probe_ipv4_link_local(fDevice.String(), linkLocal);
+	if (probe != B_OK) {
+		syslog(LOG_ERR, "%s: IPv4 link-local probing failed: %s\n",
+			fDevice.String(), strerror(probe));
+		return;
 	}
 
-	// IANA defined the default autoconfig network (for when a DHCP request
-	// fails for some reason) as being 169.254.0.0/255.255.0.0. We are only
-	// generating the last octet but we could also use the 2 last octets if
-	// wanted.
-	char string[64];
-	snprintf(string, sizeof(string), "169.254.0.%u", last);
+	char string[INET_ADDRSTRLEN];
+	if (inet_ntop(AF_INET, &linkLocal, string, sizeof(string)) == NULL) {
+		syslog(LOG_ERR, "%s: IPv4 link-local address could not be printed\n",
+			fDevice.String());
+		return;
+	}
+	// SPDX-SnippetEnd
 
 	BMessage address;
 	address.AddInt32("family", AF_INET);
 	address.AddString("address", string);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
+	address.AddString("mask", "255.255.0.0");
+	address.AddString("broadcast", "169.254.255.255");
+	// SPDX-SnippetEnd
 	message.AddMessage("address", &address);
 
 	fTarget.SendMessage(&message);

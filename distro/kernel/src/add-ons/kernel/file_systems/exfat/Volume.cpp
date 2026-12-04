@@ -79,12 +79,21 @@ exfat_super_block::IsValid()
 {
 	if (!IsMagicValid())
 		return false;
-	if (signature != 0xaa55)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
+	// Ported from RenkuOS 35f5845182.
+	if (B_LENDIAN_TO_HOST_INT16(signature) != 0xaa55)
 		return false;
 	if (jump_boot[0] != 0xeb || jump_boot[1] != 0x76 || jump_boot[2] != 0x90)
 		return false;
 	if (version_minor != 0 || version_major != 1)
 		return false;
+	if (FatCount() == 0 || FatCount() > 2)
+		return false;
+	if (NumBlocks() == 0 || FatLength() == 0)
+		return false;
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
@@ -99,7 +108,12 @@ exfat_super_block::IsValid()
 		return false;
 	if (FirstFatBlock() >= FirstDataBlock())
 		return false;
-	if ((uint64)FirstFatBlock() + FatLength() > FirstDataBlock())
+	if ((uint64)FatLength() * FatCount()
+			> (uint64)FirstDataBlock() - FirstFatBlock())
+		return false;
+	uint64 fatEntries = (uint64)FatLength() * (1ULL << BlockShift())
+		/ sizeof(cluster_t);
+	if (fatEntries < (uint64)clusters + EXFAT_FIRST_DATA_CLUSTER)
 		return false;
 	if ((uint64)FirstDataBlock()
 			+ ((uint64)clusters << blocks_per_cluster_shift) > NumBlocks())
@@ -215,6 +229,14 @@ Volume::Mount(const char* deviceName, uint32 flags)
 	if (status != B_OK)
 		return status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
+	// Ported from RenkuOS 35f5845182.
+	if (fSuperBlock.NumBlocks()
+			> ((((uint64)1 << 63) - 1) >> fSuperBlock.BlockShift()))
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 	off_t partitionSize = (off_t)fSuperBlock.NumBlocks()
 		<< fSuperBlock.BlockShift();
 	if (deviceSize < partitionSize)
@@ -343,6 +365,13 @@ Volume::NextCluster(cluster_t _cluster)
 	CachedBlock block(this);
 	fsblock_t blockNum = SuperBlock().FirstFatBlock()
 		+ _cluster / clusterPerBlock;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
+	// Ported from RenkuOS 35f5845182.
+	if (blockNum >= (uint64)SuperBlock().FirstFatBlock() + SuperBlock().FatLength())
+		return 0;
+	// SPDX-SnippetEnd
 	cluster_t *cluster = (cluster_t *)block.SetTo(blockNum);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -351,9 +380,19 @@ Volume::NextCluster(cluster_t _cluster)
 		return 0;
 	// SPDX-SnippetEnd
 	cluster += _cluster % clusterPerBlock;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
+	// Ported from RenkuOS 35f5845182.
+	cluster_t next = B_LENDIAN_TO_HOST_INT32(*cluster);
 	TRACE("Volume::NextCluster() cluster %" B_PRIu32 " next %" B_PRIu32 "\n",
-		_cluster, B_LENDIAN_TO_HOST_INT32(*cluster));
-	return B_LENDIAN_TO_HOST_INT32(*cluster);
+		_cluster, next);
+	if (next != EXFAT_CLUSTER_END
+		&& (next < EXFAT_FIRST_DATA_CLUSTER
+			|| (next - EXFAT_FIRST_DATA_CLUSTER) >= SuperBlock().ClusterCount()))
+		return 0;
+	return next;
+	// SPDX-SnippetEnd
 }
 
 

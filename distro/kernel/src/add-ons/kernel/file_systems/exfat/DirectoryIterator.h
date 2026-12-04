@@ -63,6 +63,12 @@ private:
 			Inode* 				fInode;
 			CachedBlock			fBlock;
 			struct exfat_entry*	fCurrent;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+			// SPDX-License-Identifier: MIT
+			// Ported from RenkuOS 35f5845182.
+			uint32				fClusterChainCount;
+			// SPDX-SnippetEnd
 };
 
 
