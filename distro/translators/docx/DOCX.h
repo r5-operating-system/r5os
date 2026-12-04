@@ -37,9 +37,12 @@ bool is_docx(BPositionIO& source);
 status_t docx_to_document(const void* data, size_t size,
 	BDocumentKit::BDocument& document, BMessage* lost = NULL);
 
-// `document` as a DOCX package.
+// `document` as a DOCX package. `pages`, when not NULL, holds the page
+// numbers a program laid out (R5_DOCUMENT_PAGES_* in
+// <document/DocumentDefs.h>): the table of contents and the page
+// cross-references are written with them.
 status_t document_to_docx(const BDocumentKit::BDocument& document,
-	BPositionIO& target);
+	BPositionIO& target, const BMessage* pages = NULL);
 
 
 #endif	// DOCX_H

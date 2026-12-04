@@ -381,11 +381,17 @@ WritanApp::MessageReceived(BMessage* message)
 				BWindow* window = NULL;
 				fSettings.Target((BLooper**)&window);
 				if (window != NULL && window->Lock()) {
+					BAppearanceKit::BSettingsWindow* settings
+						= dynamic_cast<BAppearanceKit::BSettingsWindow*>(window);
+					if (settings != NULL && message->HasString("page"))
+						settings->SelectPage(message->GetString("page", ""));
 					window->Activate();
 					window->Unlock();
 				}
 			} else {
 				WritanSettingsWindow* window = new WritanSettingsWindow();
+				if (message->HasString("page"))
+					window->SelectPage(message->GetString("page", ""));
 				fSettings = BMessenger(window);
 				window->Show();
 			}

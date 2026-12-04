@@ -61,6 +61,11 @@ WritanPreferences::SetDefaults()
 	typesVersion = 0;
 	author = "";
 	showComments = true;
+	recentSymbols = "";
+	replaceText = true;
+	smartQuotes = true;
+	autoCorrectEntries.clear();
+	autoCorrectRemoved.clear();
 }
 
 
@@ -141,6 +146,24 @@ WritanPreferences::Load()
 	typesVersion = settings.GetInt32("types version", typesVersion);
 	author = settings.GetString("author", author.String());
 	showComments = settings.GetBool("show comments", showComments);
+	recentSymbols = settings.GetString("recent symbols",
+		recentSymbols.String());
+	replaceText = settings.GetBool("replace text", replaceText);
+	smartQuotes = settings.GetBool("smart quotes", smartQuotes);
+	autoCorrectEntries.clear();
+	const char* from;
+	const char* to;
+	for (int32 i = 0; settings.FindString("autocorrect from", i, &from) == B_OK
+			&& settings.FindString("autocorrect to", i, &to) == B_OK
+			&& i < 10000; i++) {
+		if (from[0] != 0)
+			autoCorrectEntries.push_back(std::make_pair(BString(from),
+				BString(to)));
+	}
+	autoCorrectRemoved.clear();
+	for (int32 i = 0; settings.FindString("autocorrect removed", i, &from)
+			== B_OK && i < 10000; i++)
+		autoCorrectRemoved.push_back(from);
 	zoom = settings.GetInt32("zoom", zoom);
 	if (zoom < 25 || zoom > 400)
 		zoom = 100;
@@ -169,6 +192,15 @@ WritanPreferences::Save() const
 	settings.AddInt32("types version", typesVersion);
 	settings.AddString("author", author);
 	settings.AddBool("show comments", showComments);
+	settings.AddString("recent symbols", recentSymbols);
+	settings.AddBool("replace text", replaceText);
+	settings.AddBool("smart quotes", smartQuotes);
+	for (size_t i = 0; i < autoCorrectEntries.size(); i++) {
+		settings.AddString("autocorrect from", autoCorrectEntries[i].first);
+		settings.AddString("autocorrect to", autoCorrectEntries[i].second);
+	}
+	for (size_t i = 0; i < autoCorrectRemoved.size(); i++)
+		settings.AddString("autocorrect removed", autoCorrectRemoved[i]);
 
 	BPath path(directory.String(), WRITAN_SETTINGS_FILE);
 	BMallocIO buffer;
@@ -186,7 +218,11 @@ WritanPreferences::operator==(const WritanPreferences& other) const
 	// The settings window compares only what it shows.
 	return letter == other.letter && units == other.units
 		&& fontFamily == other.fontFamily && fontSize == other.fontSize
-		&& autosave == other.autosave && author == other.author;
+		&& autosave == other.autosave && author == other.author
+		&& replaceText == other.replaceText
+		&& smartQuotes == other.smartQuotes
+		&& autoCorrectEntries == other.autoCorrectEntries
+		&& autoCorrectRemoved == other.autoCorrectRemoved;
 }
 
 

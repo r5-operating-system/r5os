@@ -25,6 +25,7 @@
 #include <document/Block.h>
 #include <document/DocumentEdit.h>
 #include <document/Flow.h>
+#include <document/ImageBlock.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
 #include <document/Table.h>
@@ -38,6 +39,8 @@
 
 #include <algorithm>
 
+#include "AutoCorrect.h"
+#include "CaseChange.h"
 #include "Preferences.h"
 #include "WritanDefs.h"
 
@@ -54,6 +57,8 @@ using BDocumentKit::BSection;
 using BDocumentKit::compare_positions;
 
 
+// fClickMode while a floating picture is dragged (round 7).
+static const int32 kMovingImage = 4;
 static const char* kRunArrayMime = "application/x-vnd.Be-text_run_array";
 static const char* kLineBreak = "\xe2\x80\xa8";		// U+2028
 
@@ -283,6 +288,12 @@ PageView::Draw(BRect updateRect)
 			for (int32 i = 0; i < 4; i++) {
 				FillRect(BRect(corners[i].x - size, corners[i].y - size,
 					corners[i].x + size, corners[i].y + size));
+			}
+			// Where a dragged picture goes (round 7).
+			if (fClickMode == kMovingImage && fMoveDelta != B_ORIGIN) {
+				SetPenSize(1.0f / scale);
+				StrokeRect(frame.OffsetByCopy(fMoveDelta), B_MIXED_COLORS);
+				SetPenSize(1);
 			}
 		}
 	}
@@ -1235,6 +1246,40 @@ PageView::Paste()
 }
 
 
+void
+PageView::ChangeCase(int32 kind)
+{
+	document_extent range = Selection();
+	if (!HasSelection()) {
+		// As in Word: the word at the caret.
+		range = fLayout.WordAt(fCaret);
+		if (compare_positions(range.start, range.end) == 0)
+			return;
+	}
+	BDocument fragment(fDocument->SectionAt(range.start.section)->PageSetup(),
+		CurrentAttributes());
+	if (fDocument->CopyRange(range, &fragment) != B_OK)
+		return;
+	writan_change_case(fragment, kind, fDocument->Language());
+
+	status_t status;
+	if (fDocument->TrackChanges()) {
+		status = Do(BDocumentEdit::TrackedReplaceRange(fDocument, range,
+			&fragment, writan_author().String(), time(NULL)));
+	} else {
+		status = Do(BDocumentEdit::ReplaceRange(fDocument, range, &fragment,
+			BDocumentKit::B_EDIT_INSERT));
+	}
+	if (status != B_OK)
+		return;
+	// The changed text stays chosen, as in Word.
+	document_extent changed;
+	changed.start = range.start;
+	changed.end = fCaret;
+	Select(changed);
+}
+
+
 // #pragma mark - input
 
 
@@ -1292,6 +1337,7 @@ PageView::KeyDown(const char* bytes, int32 numBytes)
 				Window()->PostMessage(&leave);
 				return;
 			}
+			_AutoCorrect(true);
 			InsertText("\n", false);
 			return;
 		}
@@ -1414,7 +1460,81 @@ PageView::KeyDown(const char* bytes, int32 numBytes)
 		return;
 	}
 	BString text(bytes, numBytes);
+	WritanPreferences preferences = writan_preferences();
+	if (numBytes == 1 && (bytes[0] == '"' || bytes[0] == '\'')
+		&& preferences.smartQuotes) {
+		// Smart quotes in the language of the text (round 7).
+		BParagraph* paragraph = fDocument->ParagraphAt(Selection().start);
+		std::string before;
+		if (paragraph != NULL) {
+			before.assign(paragraph->Text(), std::min(paragraph->Length(),
+				std::max<int32>(0, Selection().start.offset)));
+		}
+		text = writan_smart_quote(before, bytes[0],
+			_LanguageAtCaret().String()).c_str();
+	}
 	InsertText(text.String());
+	if (numBytes == 1 && strchr(" ,.;:!?", bytes[0]) != NULL)
+		_AutoCorrect(false);
+}
+
+
+BString
+PageView::_LanguageAtCaret() const
+{
+	BString language(CurrentAttributes().language);
+	if (language.IsEmpty() && fDocument->Language() != NULL)
+		language = fDocument->Language();
+	return language;
+}
+
+
+/*!	"Replace text as you type": the correction is an edit of its own after
+	the typed space or punctuation, so one Undo takes it back and leaves
+	what was typed (WordCraft's AutoCorrect, AutoCorrect.cpp).
+*/
+void
+PageView::_AutoCorrect(bool onEnter)
+{
+	if (HasSelection())
+		return;
+	BParagraph* paragraph = fDocument->ParagraphAt(fCaret);
+	if (paragraph == NULL || fCaret.offset <= 0
+		|| fCaret.offset > paragraph->Length())
+		return;
+	std::string before(paragraph->Text(), fCaret.offset);
+	int32 from;
+	int32 end;
+	std::string to;
+	if (!writan_autocorrect(writan_preferences(), before, onEnter,
+			_LanguageAtCaret().String(), &from, &end, &to))
+		return;
+
+	int32 trigger = fCaret.offset - end;
+	document_extent word;
+	word.start = word.end = fCaret;
+	word.start.offset = from;
+	word.end.offset = end;
+	character_attributes attributes = _AttributesAt(word.start);
+	fHistory->BreakMerge();
+	status_t status;
+	if (fDocument->TrackChanges()) {
+		status = Do(BDocumentEdit::TrackedInsertText(fDocument, word,
+			to.c_str(), attributes, writan_author().String(), time(NULL),
+			BDocumentKit::B_EDIT_INSERT));
+	} else {
+		status = Do(BDocumentEdit::InsertText(fDocument, word, to.c_str(),
+			attributes, BDocumentKit::B_EDIT_INSERT));
+	}
+	if (status != B_OK)
+		return;
+	// The caret back after what was typed (the edit leaves it after the
+	// replacement); the next typing is a new step.
+	document_location caret = fCaret;
+	caret.offset += trigger;
+	document_extent after = { caret, caret };
+	Select(after);
+	fHistory->BreakMerge();
 }
 
 
@@ -1473,6 +1593,19 @@ PageView::MouseDown(BPoint where)
 		&& fLayout.ImageAt(_ToCanvas(where), &image)) {
 		SelectImage(image);
 		fClickMode = 0;
+		// A floating picture moves where it is dragged (round 7).
+		BDocumentKit::BSection* section = fDocument->SectionAt(image.section);
+		BDocumentKit::BBlock* block = section != NULL
+			? section->BlockAt(image.block) : NULL;
+		if (block != NULL && block->Kind() == BDocumentKit::B_IMAGE_BLOCK
+			&& static_cast<BDocumentKit::BImageBlock*>(block)->Format().wrap
+				!= BDocumentKit::B_IMAGE_WRAP_INLINE) {
+			fClickMode = kMovingImage;
+			fMoveStart = _ToCanvas(where);
+			fMoveDelta = B_ORIGIN;
+			SetMouseEventMask(B_POINTER_EVENTS,
+				B_LOCK_WINDOW_FOCUS | B_NO_POINTER_HISTORY);
+		}
 		return;
 	}
 	document_location position = fLayout.PositionAt(_ToCanvas(where));
@@ -1503,6 +1636,15 @@ PageView::MouseMoved(BPoint where, uint32 transit,
 {
 	if (fClickMode == 0) {
 		BView::MouseMoved(where, transit, dragMessage);
+		return;
+	}
+	if (fClickMode == kMovingImage) {
+		BRect frame = fLayout.BlockFrame(fImage);
+		if (!frame.IsValid())
+			return;
+		Invalidate(_ToView(frame.OffsetByCopy(fMoveDelta)).InsetByCopy(-2, -2));
+		fMoveDelta = _ToCanvas(where) - fMoveStart;
+		Invalidate(_ToView(frame.OffsetByCopy(fMoveDelta)).InsetByCopy(-2, -2));
 		return;
 	}
 	document_location position = fLayout.PositionAt(_ToCanvas(where));
@@ -1551,6 +1693,19 @@ PageView::MouseMoved(BPoint where, uint32 transit,
 void
 PageView::MouseUp(BPoint where)
 {
+	if (fClickMode == kMovingImage) {
+		// The picture's new frame, on the canvas; a click is no move.
+		BRect frame = fLayout.BlockFrame(fImage);
+		if (frame.IsValid() && (fabsf(fMoveDelta.x) > 2
+				|| fabsf(fMoveDelta.y) > 2)) {
+			Invalidate(_ToView(frame.OffsetByCopy(fMoveDelta))
+				.InsetByCopy(-2, -2));
+			BMessage move(MSG_IMAGE_FORMAT);
+			move.AddRect("frame", frame.OffsetByCopy(fMoveDelta));
+			Window()->PostMessage(&move);
+		}
+		fMoveDelta = B_ORIGIN;
+	}
 	fClickMode = 0;
 	BView::MouseUp(where);
 }
