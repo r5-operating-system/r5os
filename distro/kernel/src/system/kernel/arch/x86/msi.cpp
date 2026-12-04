@@ -195,6 +195,11 @@ msi_assign_interrupt_to_cpu(uint32 irq, int32 cpu)
 		return config.fCPU;
 	}
 
+	if (config.fHook != NULL && config.fCPU != cpu) {
+		// Moves are rare (rebalance); the line is the evidence on hardware.
+		dprintf("msi: vector %" B_PRIu32 " moved from cpu %" B_PRId32
+			" to cpu %" B_PRId32 "\n", irq, config.fCPU, cpu);
+	}
 	config.fCurrentAddress = address;
 	config.fCPU = cpu;
 	if (config.fAddress != NULL)

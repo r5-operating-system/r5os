@@ -601,17 +601,29 @@ poll_qpair(qpair_info* qpinfo, const status_t& status)
 
 
 static void
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 await_status(nvme_disk_driver_info* info, qpair_info* qpinfo, status_t& status)
+// SPDX-SnippetEnd
 {
 	CALLED();
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	struct nvme_qpair* qpair = qpinfo->qpair;
+// SPDX-SnippetEnd
 	ConditionVariableEntry entry;
 	int timeouts = 0;
 	while (status == EINPROGRESS) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		qpinfo->interrupt.Add(&entry);
 
 		poll_qpair(qpinfo, status);
+// SPDX-SnippetEnd
 
 		if (status != EINPROGRESS)
 			return;
@@ -639,7 +651,11 @@ await_status(nvme_disk_driver_info* info, qpair_info* qpinfo, status_t& status)
 			}
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		poll_qpair(qpinfo, status);
+// SPDX-SnippetEnd
 	}
 }
 
@@ -721,7 +737,11 @@ do_nvme_io_request(nvme_disk_driver_info* info, nvme_io_request* request)
 		return ret;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	await_status(info, qpinfo, request->status);
+// SPDX-SnippetEnd
 
 	if (request->status != B_OK) {
 		TRACE_ERROR("%s at LBA %" B_PRIdOFF " of %" B_PRIuSIZE
@@ -1071,7 +1091,11 @@ nvme_disk_flush(nvme_disk_driver_info* info)
 	if (ret != 0)
 		return ret;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	await_status(info, qpinfo, status);
+// SPDX-SnippetEnd
 	return status;
 }
 
@@ -1138,7 +1162,11 @@ nvme_disk_trim(nvme_disk_driver_info* info, fs_trim_data* trimData)
 			(nvme_cmd_cb)io_finished_callback, &status) != 0)
 		return B_IO_ERROR;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	await_status(info, qpair, status);
+// SPDX-SnippetEnd
 	if (status != B_OK)
 		return status;
 

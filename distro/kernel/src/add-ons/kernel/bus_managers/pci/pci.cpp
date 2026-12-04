@@ -2595,10 +2595,10 @@ PCI::ConfigureMSIX(PCIDev *device, uint32 count, uint32 *startVector)
 #if defined(__i386__) || defined(__x86_64__)
 		vectorAddress = msi_vector_address(info->start_vector + index);
 #endif
-// SPDX-SnippetEnd
 		*(entry + 3) |= PCI_msix_vctrl_mask;
 		*entry++ = vectorAddress & 0xffffffff;
 		*entry++ = vectorAddress >> 32;
+// SPDX-SnippetEnd
 		*entry++ = data_value++;
 		*entry &= ~PCI_msix_vctrl_mask;
 	}
