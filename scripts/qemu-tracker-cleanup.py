@@ -176,6 +176,12 @@ def main():
         debug + "/settings": "debug_server",
         "myfs/home/trtest": "trtest",
     }
+    # TRTEST_EXTRA: one more file for the guest, planted as /boot/home/<name>
+    extra = os.environ.get("TRTEST_EXTRA")
+    if extra:
+        name = os.path.basename(extra)
+        shutil.copyfile(extra, os.path.join(stage, name))
+        planted["myfs/home/" + name] = name
     commands = ["mkdir myfs/home/config/settings/kernel", "mkdir " + drivers,
                 "mkdir " + boot, "mkdir myfs/home/config/settings/system",
                 "mkdir " + debug]

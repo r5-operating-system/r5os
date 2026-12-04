@@ -1,0 +1,144 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * A test helper for scripts/tracker-conflict-guest.sh: drives Tracker's copy
+ * without a mouse drag, through the same messages a person causes.
+ *
+ *   trcopy select WINDOW PATH...   select these files in that Tracker window
+ *   trcopy copy WINDOW DESTDIR     File > Copy to DESTDIR (kCopySelectionTo)
+ *   trcopy move WINDOW DESTDIR     File > Move to DESTDIR (kMoveSelectionTo)
+ *   trcopy asking                  prints 1 while the conflict window is open
+ *   trcopy answer N [all]          presses a button of the conflict window:
+ *                                  0 Stop, 1 Skip, 2 Keep both, 3 Replace;
+ *                                  "all" leaves "Do the same..." as it is,
+ *                                  without it the box is cleared first
+ *
+ * Built on the host with the cross compiler:
+ *   x86_64-unknown-haiku-g++ -O2 scripts/trcopy.cpp -o trcopy -lbe
+ */
+
+
+#include <Entry.h>
+#include <Message.h>
+#include <Messenger.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+
+static const char* kTracker = "application/x-vnd.Be-TRAK";
+static const char* kConflictTitle = "File already there";
+static const uint32 kCopySelectionTo = 'Tcsl';
+static const uint32 kMoveSelectionTo = 'Tmsl';
+static const uint32 kConflictAnswer = 'R5ca';
+
+
+static BMessenger
+window_messenger(const char* title)
+{
+	BMessage get(B_GET_PROPERTY);
+	get.AddSpecifier("Messenger");
+	get.AddSpecifier("Window", title);
+	BMessage reply;
+	BMessenger window;
+	if (BMessenger(kTracker).SendMessage(&get, &reply, 5000000, 5000000)
+			== B_OK) {
+		reply.FindMessenger("result", &window);
+	}
+	return window;
+}
+
+
+static int
+select_files(const char* title, int count, char** paths)
+{
+	BMessage set(B_SET_PROPERTY);
+	for (int i = 0; i < count; i++) {
+		entry_ref ref;
+		if (get_ref_for_path(paths[i], &ref) != B_OK) {
+			fprintf(stderr, "trcopy: no file %s\n", paths[i]);
+			return 1;
+		}
+		set.AddRef("data", &ref);
+	}
+	set.AddSpecifier("Selection");
+	set.AddSpecifier("Poses");
+	set.AddSpecifier("Window", title);
+	BMessage reply;
+	status_t status = BMessenger(kTracker).SendMessage(&set, &reply,
+		5000000, 5000000);
+	int32 error = B_OK;
+	reply.FindInt32("error", &error);
+	printf("select: %s\n", strerror(status != B_OK ? status : error));
+	return status == B_OK && error == B_OK ? 0 : 1;
+}
+
+
+static int
+copy_into(const char* title, const char* folder, bool move)
+{
+	entry_ref ref;
+	if (get_ref_for_path(folder, &ref) != B_OK) {
+		fprintf(stderr, "trcopy: no folder %s\n", folder);
+		return 1;
+	}
+	BMessenger window = window_messenger(title);
+	if (!window.IsValid()) {
+		fprintf(stderr, "trcopy: no window %s\n", title);
+		return 1;
+	}
+	BMessage message(move ? kMoveSelectionTo : kCopySelectionTo);
+	message.AddRef("refs", &ref);
+	status_t status = window.SendMessage(&message);
+	printf("%s: %s\n", move ? "move" : "copy", strerror(status));
+	return status == B_OK ? 0 : 1;
+}
+
+
+static int
+answer(int32 button, bool forAll)
+{
+	BMessenger window = window_messenger(kConflictTitle);
+	if (!window.IsValid()) {
+		fprintf(stderr, "trcopy: no conflict window\n");
+		return 1;
+	}
+	if (!forAll) {
+		// the check box "Do the same for the other files", if there is one
+		BMessage clear(B_SET_PROPERTY);
+		clear.AddInt32("data", 0);
+		clear.AddSpecifier("Value");
+		// the window hands "View" to its top view, which finds it by name
+		clear.AddSpecifier("View", "forAll");
+		BMessage reply;
+		window.SendMessage(&clear, &reply, 5000000, 5000000);
+	}
+	BMessage message(kConflictAnswer);
+	message.AddInt32("answer", button);
+	status_t status = window.SendMessage(&message);
+	printf("answer %d: %s\n", (int)button, strerror(status));
+	return status == B_OK ? 0 : 1;
+}
+
+
+int
+main(int argc, char** argv)
+{
+	if (argc >= 4 && strcmp(argv[1], "select") == 0)
+		return select_files(argv[2], argc - 3, argv + 3);
+	if (argc == 4 && strcmp(argv[1], "copy") == 0)
+		return copy_into(argv[2], argv[3], false);
+	if (argc == 4 && strcmp(argv[1], "move") == 0)
+		return copy_into(argv[2], argv[3], true);
+	if (argc == 2 && strcmp(argv[1], "asking") == 0) {
+		printf("%d\n", window_messenger(kConflictTitle).IsValid() ? 1 : 0);
+		return 0;
+	}
+	if (argc >= 3 && strcmp(argv[1], "answer") == 0)
+		return answer(atoi(argv[2]), argc > 3 && strcmp(argv[3], "all") == 0);
+
+	fprintf(stderr, "usage: see the top of scripts/trcopy.cpp\n");
+	return 2;
+}
