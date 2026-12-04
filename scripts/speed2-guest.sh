@@ -36,7 +36,7 @@ mkdir -p /speed2
 mounted=no
 i=0
 while [ "$i" -lt 20 ]; do
-	if mount 2>/dev/null | grep -q ' /speed2 '; then
+	if "$BIN" volumes 2>/dev/null | grep -q "name=speed2 "; then
 		mounted=yes
 		break
 	fi
@@ -88,6 +88,17 @@ say "tracker-warm-begin"
 "$BIN" launch TrackerWarm application/x-vnd.Be-TRAK 60000 many-copy \
 	/boot/system/Tracker "$HOME_TEST/many-copy"
 
+say "tracker-close-begin"
+for w in many many-copy; do
+	hey Tracker quit Window "$w" >/dev/null 2>&1
+	say "tracker-close $w $?"
+done
+sleep 2
+for round in 1 2 3; do
+	"$BIN" launch StyledEdit application/x-vnd.Haiku-StyledEdit 60000 "" \
+		/boot/system/apps/StyledEdit
+	"$BIN" quit StyledEdit application/x-vnd.Haiku-StyledEdit
+done
 if [ "$mounted" = yes ]; then
 	say "mkbig-begin"
 	"$BIN" mkbig /speed2/big.bin 1073741824
@@ -113,5 +124,13 @@ grep -E "compose median|opened launch|launch speedup|prefetch|R5 speed|gpu draw 
 	say "syslog $line"
 done
 
+grep -iE "app_server|debug_server|segment violation|crash" /var/log/syslog \
+	2>/dev/null | tail -30 | while IFS= read -r line; do
+	say "crashcheck $line"
+done
+ps 2>/dev/null | grep -q "servers/app_server" && say "app_server alive" || say "app_server gone"
+ls /boot/home/Desktop 2>/dev/null | grep -i report | while IFS= read -r line; do
+	say "report $line"
+done
 sync
 say done
