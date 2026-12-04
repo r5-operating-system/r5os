@@ -58,6 +58,7 @@ static const uint16 kStatusSuccess = 0;
 static const uint16 kStatusUnspecFail = 1;
 static const uint16 kStatusNoAddrsAvail = 2;
 static const uint16 kStatusNoBinding = 3;
+static const size_t kClientDuidSize = 10;
 
 // _HandleReply results besides B_OK and errors.
 static const status_t kGotAdvertise = 1;
@@ -121,6 +122,57 @@ append_option(uint8* out, size_t& used, size_t cap, uint16 code,
 }
 
 
+static void
+build_client_duid(const uint8 mac[6], uint8 duid[kClientDuidSize])
+{
+	uint16 duidType = htons(3);
+	uint16 hwType = htons(1);
+	memcpy(duid, &duidType, 2);
+	memcpy(duid + 2, &hwType, 2);
+	memcpy(duid + 4, mac, 6);
+}
+
+
+/*!	RFC 8415 section 16.1: every new exchange gets a transaction ID that
+	cannot easily be guessed; retransmissions keep the ID they started with.
+*/
+static uint32
+random_transaction_id()
+{
+	uint32 value = 0;
+	if (getentropy(&value, sizeof(value)) == 0)
+		return value & 0x00ffffff;
+
+	return ((uint32)system_time() ^ (uint32)find_thread(NULL)
+		^ (uint32)getpid()) & 0x00ffffff;
+}
+
+
+static bool
+valid_lease_address(const in6_addr& address)
+{
+	return !IN6_IS_ADDR_UNSPECIFIED(&address)
+		&& !IN6_IS_ADDR_LOOPBACK(&address)
+		&& !IN6_IS_ADDR_MULTICAST(&address)
+		&& !IN6_IS_ADDR_LINKLOCAL(&address)
+		&& !IN6_IS_ADDR_V4MAPPED(&address)
+		&& !IN6_IS_ADDR_V4COMPAT(&address);
+}
+
+
+static bool
+valid_dns_address(const in6_addr& address)
+{
+	// Link-local DNS servers are valid: NetServer adds the interface zone
+	// before writing them to resolv.conf.
+	return !IN6_IS_ADDR_UNSPECIFIED(&address)
+		&& !IN6_IS_ADDR_LOOPBACK(&address)
+		&& !IN6_IS_ADDR_MULTICAST(&address)
+		&& !IN6_IS_ADDR_V4MAPPED(&address)
+		&& !IN6_IS_ADDR_V4COMPAT(&address);
+}
+
+
 DHCPv6Client::DHCPv6Client(BMessenger target, const char* device)
 	:
 	AutoconfigClient("dhcpv6", target, device),
@@ -161,8 +213,7 @@ DHCPv6Client::DHCPv6Client(BMessenger target, const char* device)
 		memcpy(fMAC, link.LinkLevelAddress(), sizeof(fMAC));
 		fHaveMAC = true;
 	}
-	fTransaction = ((uint32)system_time() ^ (uint32)find_thread(NULL))
-		& 0x00ffffff;
+	fTransaction = random_transaction_id();
 }
 
 
@@ -345,8 +396,11 @@ static uint16
 read_status(const uint8* data, uint16 length, const char* device,
 	const char* where)
 {
-	if (length < 2)
-		return kStatusSuccess;
+	if (length < 2) {
+		syslog(LOG_ERR, "dhcpv6 %s: malformed %s status option\n", device,
+			where);
+		return kStatusUnspecFail;
+	}
 	uint16 code;
 	memcpy(&code, data, 2);
 	code = ntohs(code);
@@ -371,12 +425,8 @@ DHCPv6Client::_BuildSolicit(uint8* out, size_t outSize, uint8 type)
 	out[3] = fTransaction & 0xff;
 	size_t used = 4;
 
-	uint8 duid[10];
-	uint16 duidType = htons(3);
-	uint16 hwType = htons(1);
-	memcpy(duid, &duidType, 2);
-	memcpy(duid + 2, &hwType, 2);
-	memcpy(duid + 4, fMAC, 6);
+	uint8 duid[kClientDuidSize];
+	build_client_duid(fMAC, duid);
 	if (!append_option(out, used, outSize, kOptClientId, duid, sizeof(duid)))
 		return -1;
 
@@ -462,6 +512,11 @@ DHCPv6Client::_HandleReply(const uint8* packet, ssize_t bytes, uint32 ifIndex)
 		return kIgnored;
 	uint8 serverId[sizeof(fServerId)];
 	uint16 serverIdLength = 0;
+	uint8 clientId[kClientDuidSize];
+	uint16 clientIdLength = 0;
+	uint8 expectedClientId[kClientDuidSize];
+	build_client_duid(fMAC, expectedClientId);
+	memset(clientId, 0, sizeof(clientId));
 	bool noBinding = false;
 
 	const uint8* option = packet + 4;
@@ -476,6 +531,7 @@ DHCPv6Client::_HandleReply(const uint8* packet, ssize_t bytes, uint32 ifIndex)
 	BMessage resolver(kMsgConfigureResolver);
 	int32 nameservers = 0;
 	bool failed = false;
+	bool malformed = false;
 
 	while (option + 4 <= end) {
 		uint16 code;
@@ -485,12 +541,18 @@ DHCPv6Client::_HandleReply(const uint8* packet, ssize_t bytes, uint32 ifIndex)
 		code = ntohs(code);
 		length = ntohs(length);
 		const uint8* data = option + 4;
-		if (data + length > end)
+		if (data + length > end) {
+			malformed = true;
 			break;
+		}
 
 		if (code == kOptStatusCode) {
 			if (read_status(data, length, Device(), "reply") != kStatusSuccess)
 				failed = true;
+		} else if (code == kOptClientId) {
+			clientIdLength = length;
+			if (length <= sizeof(clientId))
+				memcpy(clientId, data, length);
 		} else if (code == kOptServerId && length <= sizeof(serverId)) {
 			memcpy(serverId, data, length);
 			serverIdLength = length;
@@ -542,12 +604,28 @@ DHCPv6Client::_HandleReply(const uint8* packet, ssize_t bytes, uint32 ifIndex)
 						}
 					}
 					if (!addrFailed) {
-						memcpy(&leased, inner + 4, 16);
-						memcpy(&preferred, inner + 20, 4);
-						memcpy(&valid, inner + 24, 4);
-						preferred = ntohl(preferred);
-						valid = ntohl(valid);
-						haveAddress = true;
+						in6_addr candidate;
+						uint32 candidatePreferred;
+						uint32 candidateValid;
+						memcpy(&candidate, inner + 4, 16);
+						memcpy(&candidatePreferred, inner + 20, 4);
+						memcpy(&candidateValid, inner + 24, 4);
+						candidatePreferred = ntohl(candidatePreferred);
+						candidateValid = ntohl(candidateValid);
+						if (!valid_lease_address(candidate)) {
+							syslog(LOG_ERR, "dhcpv6 %s: non-unicast IA address ignored\n",
+								Device());
+						} else if (candidatePreferred > candidateValid) {
+							// RFC 8415: preferred above valid discards the address.
+							syslog(LOG_ERR, "dhcpv6 %s: IA address preferred %" B_PRIu32
+								" > valid %" B_PRIu32 " ignored\n", Device(),
+								candidatePreferred, candidateValid);
+						} else {
+							leased = candidate;
+							preferred = candidatePreferred;
+							valid = candidateValid;
+							haveAddress = true;
+						}
 					}
 				}
 				inner += 4 + innerLength;
@@ -564,6 +642,8 @@ DHCPv6Client::_HandleReply(const uint8* packet, ssize_t bytes, uint32 ifIndex)
 			for (uint16 offset = 0; offset + 16 <= length; offset += 16) {
 				in6_addr dns;
 				memcpy(&dns, data + offset, 16);
+				if (!valid_dns_address(dns))
+					continue;
 				char text[INET6_ADDRSTRLEN];
 				if (inet_ntop(AF_INET6, &dns, text, sizeof(text)) != NULL) {
 					resolver.AddString("nameserver", text);
@@ -573,6 +653,27 @@ DHCPv6Client::_HandleReply(const uint8* packet, ssize_t bytes, uint32 ifIndex)
 		}
 
 		option += 4 + length;
+	}
+
+	if (malformed) {
+		syslog(LOG_INFO, "dhcpv6 %s: truncated option, packet ignored\n",
+			Device());
+		return kIgnored;
+	}
+
+	// RFC 8415 sections 16.3 and 16.10: Advertise and Reply must carry the
+	// server DUID and echo this client's DUID. Without both checks any host
+	// that can guess the 24-bit transaction ID could install a lease or DNS.
+	if (serverIdLength == 0) {
+		syslog(LOG_INFO, "dhcpv6 %s: type %u without server ID ignored\n",
+			Device(), type);
+		return kIgnored;
+	}
+	if (clientIdLength != kClientDuidSize
+		|| memcmp(clientId, expectedClientId, kClientDuidSize) != 0) {
+		syslog(LOG_INFO, "dhcpv6 %s: type %u with another client ID ignored\n",
+			Device(), type);
+		return kIgnored;
 	}
 
 	// A Reply has to come from the server we are talking to. Rebind is the
@@ -820,9 +921,11 @@ DHCPv6Client::_Run()
 				retransmit_limits(type, initial, maximum);
 				bool fresh = type != fExchange;
 				if (fresh) {
-					fTransaction = (fTransaction + 1) & 0x00ffffff;
-					if (fTransaction == 0)
-						fTransaction = 1;
+					uint32 transaction;
+					do {
+						transaction = random_transaction_id();
+					} while (transaction == fTransaction);
+					fTransaction = transaction;
 					fExchange = type;
 					rt = initial;
 					requestTries = 0;
