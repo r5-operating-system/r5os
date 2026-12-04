@@ -736,7 +736,7 @@ glyph_paint(BView* view, r5_glyph which, BRect frame, float factor)
 			glyph_line(view, space, 18, 20, 18, 10);
 			break;
 
-		// Quill's toolbar: the stand-ins of docs/design/quill-mockup on
+		// Writan's toolbar: the stand-ins of docs/design/writan-mockup on
 		// the 24 grid.
 		case R5_GLYPH_UNDO:
 		case R5_GLYPH_REDO:

@@ -343,7 +343,7 @@ private:
 			void				_AutomaticStyles(pugi::xml_node automatic);
 			void				_NamedStyles(pugi::xml_node styles);
 
-			// What Quill keeps as read, and the watermark.
+			// What Writan keeps as read, and the watermark.
 			bool				_KeptMarkup(pugi::xml_node parent, int32 id);
 			bool				_Taken(const std::string& path) const;
 			void				_Watermark(pugi::xml_node header,
@@ -1377,7 +1377,7 @@ Writer::_Shape(pugi::xml_node parent, const BShapeBlock* shape)
 }
 
 
-//! The colour of series (or pie slice) `index`, as Quill draws it.
+//! The colour of series (or pie slice) `index`, as Writan draws it.
 static rgb_color
 chart_palette(int32 index)
 {
@@ -2577,7 +2577,7 @@ Writer::_Meta()
 	root.append_attribute("xmlns:dc") = kDc;
 	root.append_attribute("office:version") = "1.3";
 	pugi::xml_node meta = root.append_child("office:meta");
-	meta.append_child("meta:generator").text().set("R5 Quill");
+	meta.append_child("meta:generator").text().set("R5 Writan");
 	if (fDocument.Title()[0] != '\0')
 		meta.append_child("dc:title").text().set(fDocument.Title());
 	if (fDocument.Author()[0] != '\0') {

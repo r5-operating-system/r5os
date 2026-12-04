@@ -1,7 +1,7 @@
 # miniz in R5
 
 miniz, a small zlib and ZIP library, for the ODT and DOCX translators: an
-OpenDocument file and a Word document are ZIP archives (`docs/QUILL.md`).
+OpenDocument file and a Word document are ZIP archives (`docs/WRITAN.md`).
 The owner chose it on 2 Dec 2026.
 
 | | |
@@ -19,7 +19,7 @@ and `LICENSE` are unchanged. Added: this file and `Jamfile`.
 
 ## The R5 change in miniz.c (4 Dec 2026, #4864)
 
-Word did not open the ODT files Quill wrote. Two details of the ZIP that
+Word did not open the ODT files Writan wrote. Two details of the ZIP that
 miniz writes differed from what Word accepts:
 
 - **Version 20.** A stored (uncompressed) entry said "version needed to

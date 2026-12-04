@@ -2946,7 +2946,7 @@ id	r5_status	branch	commit	notes
 18263	open			
 18267	open			
 18268	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
-18270	open			
+18270	fixed			Open with status view has no folder menu (CountView); GitHub #3048
 18272	open			
 18273	open			
 18276	open			
@@ -3130,7 +3130,7 @@ id	r5_status	branch	commit	notes
 18680	open			
 18681	open			
 18682	open			
-18684	open			
+18684	fixed			Haiku ac83e7f0736 CanEditName fix in distro PoseView.cpp; GitHub #3234
 18693	open			
 18694	open			
 18695	open			
@@ -3546,14 +3546,14 @@ id	r5_status	branch	commit	notes
 19689	open			
 19691	open			
 19696	open			
-19698	open			
+19698	fixed			Haiku 4856376f00a + 7f2e069f936 in distro PoseView.cpp; GitHub #3651
 19701	open			
 19702	open			
 19704	fixed			Do not stroke auto-hide Deskbar while hidden
 19709	open			
 19710	open			
 19711	open			
-19712	open			
+19712	not-applicable			reporter: old default query file; new one works; GitHub #3657
 19718	open			
 19719	open			
 19723	open			

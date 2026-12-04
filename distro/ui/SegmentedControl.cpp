@@ -21,8 +21,8 @@
  * THE SOFTWARE.
  *
  * The drawing is the Mode and Arrows control of the Theme page
- * (ThemeModule.cpp, 23 Nov 2026), moved here when Quill became its second
- * user (docs/design/QUILL.md, round 1 decisions).
+ * (ThemeModule.cpp, 23 Nov 2026), moved here when Writan became its second
+ * user (docs/design/WRITAN.md, round 1 decisions).
  */
 
 

@@ -23,8 +23,8 @@
 SubDir HAIKU_TOP src add-ons translators docx ;
 
 # Word documents (DOCX) to and from the Document Kit's base format, from
-# ECMA-376 Part 1, on pugixml and miniz (both MIT, src/libs). Quill round 4.
-# scripts/apply-quill.py copies this folder to src/add-ons/translators/docx.
+# ECMA-376 Part 1, on pugixml and miniz (both MIT, src/libs). Writan round 4.
+# scripts/apply-writan.py copies this folder to src/add-ons/translators/docx.
 
 SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) r5document ] ;
 SubDirHdrs [ FDirName $(HAIKU_TOP) src libs pugixml ] ;

@@ -7,11 +7,11 @@
 | `odt` | `src/add-ons/translators/odt` | R5 (MIT), written from OASIS ODF 1.3 |
 | `r5document` | `src/add-ons/translators/r5document` | R5 (MIT): `DocumentText.cpp`, compiled into all three |
 
-`scripts/apply-quill.py` copies them into the tree (Quill round 1,
-`docs/QUILL.md`).
+`scripts/apply-writan.py` copies them into the tree (Writan round 1,
+`docs/WRITAN.md`).
 
 All three read and write the base format of the Document Kit (`R5DC`,
-`application/x-vnd.R5-document`, `docs/LIBR5.md`). That is how Quill opens
+`application/x-vnd.R5-document`, `docs/LIBR5.md`). That is how Writan opens
 and saves files: only through `BTranslatorRoster`.
 
 - Plain text: R5DC to plain text and Be styled text, and both into R5DC

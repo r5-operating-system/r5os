@@ -5,9 +5,13 @@
  * AMD64 only. A write-combined RAM mapping must not keep a write-back
  * translation of the same page in the kernel physical map (Intel SDM vol. 3,
  * memory-type aliasing; AMD APM vol. 2). This is the per-buffer path of
- * Linux set_pages_array_wc() in arch/x86/mm/pat/set_memory.c: split a 2 MiB
- * direct-map page, change those 4 KiB entries, shoot the TLB down, and
- * restore write-back on the last release. A TTM-style pool
+ * Linux set_pages_array_wc() in arch/x86/mm/pat/set_memory.c, batched per
+ * call: split every 2 MiB direct-map page the call needs with unchanged
+ * attributes, shoot the TLB down, change the 4 KiB entries, shoot the TLB
+ * down again, and restore write-back on the last release. A 2 MiB entry
+ * comes back only after that second shootdown, and its table is freed only
+ * after a third. A CPU never holds a 2 MiB and a 4 KiB translation of one
+ * address with different types (Linux __split_large_page()). A TTM-style pool
  * (drivers/gpu/drm/ttm/ttm_pool.c) still needs that change when it fills,
  * and must not return a write-combined page to the general allocator.
  * ARM64, RISC-V and 32-bit x86 keep the empty hooks in vm.cpp.
@@ -116,6 +120,11 @@ static uint32 sOwnedCount = 0;
 static uint32 sOwnedSlots = 0;
 static uint32 sOwnedReserved = 0;
 static mutex sDirectLock = MUTEX_INITIALIZER("r5 direct map");
+// The self-test counts the shootdowns of each apply. sShootdowns only
+// changes under sDirectLock.
+static int32 sShootdowns = 0;
+static int32 sTrace = 0;
+static int32 sTraceMax = 0;
 
 
 static uint32
@@ -390,6 +399,7 @@ r5_owned_remove(phys_addr_t table)
 static void
 r5_direct_shootdown()
 {
+	sShootdowns++;
 	smp_broadcast_ici(SMP_MSG_GLOBAL_INVALIDATE_PAGES, 0, 0, 0, NULL,
 		SMP_MSG_FLAG_SYNC);
 }
@@ -435,10 +445,15 @@ r5_refuse_1gb(X86VMTranslationMap64Bit* kernelMap, addr_t va)
 }
 
 
+/*!	Step 5, second half. The tables in \a collapsed were replaced by 2 MiB
+	entries after the shootdown that followed the last 4 KiB change. A CPU
+	can still walk them, so one more shootdown runs before they are freed.
+	A call that promoted nothing sends nothing here.
+*/
 static void
-r5_direct_finish_batch(bool changed, r5_collapsed_list* collapsed)
+r5_direct_finish_batch(r5_collapsed_list* collapsed)
 {
-	if (changed || collapsed->count > 0)
+	if (collapsed->count > 0)
 		r5_direct_shootdown();
 	for (uint32 i = 0; i < collapsed->count; i++)
 		r5_free_table(collapsed->tables[i]);
@@ -446,19 +461,112 @@ r5_direct_finish_batch(bool changed, r5_collapsed_list* collapsed)
 }
 
 
-/*!	The caller holds sDirectLock and kernelMap->Lock() (with CPU pinned).
- *	A 2 MiB direct-map page is split before one 4 KiB entry changes.
- *	Write-back is restored in place, and a table this code allocated is
- *	collapsed in O(1) when its active non-WB counter drops to 0.
- *	TLB shootdown and freeing collapsed tables happen once per batch after
- *	kernelMap->Unlock().
- */
-static status_t
-r5_direct_install_locked(X86VMTranslationMap64Bit* kernelMap, phys_addr_t phys,
-	uint32 type, vm_page_reservation* reservation, bool* changed,
-	r5_collapsed_list* collapsed)
+static void
+r5_direct_trace(const char* what, uint32 pages, int32 before)
 {
-	if (phys >= KERNEL_PMAP_SIZE || vm_lookup_page(phys / B_PAGE_SIZE) == NULL)
+	if (atomic_get(&sTrace) == 0)
+		return;
+	int32 used = sShootdowns - before;
+	if (used > sTraceMax)
+		sTraceMax = used;
+	dprintf("R5 VM: wc direct map %s %" B_PRIu32 " pages, %" B_PRId32
+		" shootdowns\n", what, pages, used);
+}
+
+
+static bool
+r5_direct_ram(phys_addr_t phys)
+{
+	return phys < KERNEL_PMAP_SIZE
+		&& vm_lookup_page(phys / B_PAGE_SIZE) != NULL;
+}
+
+
+static uint64*
+r5_direct_pde_locked(X86VMTranslationMap64Bit* kernelMap, addr_t va)
+{
+	int32 dummy = 0;
+	uint64* pde = X86PagingMethod64Bit::PageDirectoryEntryForAddress(
+		kernelMap->PagingStructures64Bit()->VirtualPMLTop(), va, true,
+		false, NULL,
+		X86PagingMethod64Bit::Method()->KernelPhysicalPageMapper(), dummy);
+	if (pde == NULL || (*pde & X86_64_PDE_PRESENT) == 0)
+		return NULL;
+	return pde;
+}
+
+
+/*!	Step 1. The caller holds sDirectLock and kernelMap->Lock() (with CPU
+	pinned). The 2 MiB physical-map page that holds \a phys becomes a table
+	of 512 4 KiB entries with the same frames and the same attributes. No
+	memory type changes here, so a CPU that still holds the 2 MiB
+	translation agrees with the table. The caller shoots the TLB down once,
+	after the whole batch, before any 4 KiB type changes (Linux
+	__split_large_page() and its flush_tlb_all()).
+*/
+static status_t
+r5_direct_split_locked(X86VMTranslationMap64Bit* kernelMap, phys_addr_t phys,
+	vm_page_reservation* reservation, bool* changed)
+{
+	if (!r5_direct_ram(phys))
+		return B_OK;
+
+	addr_t va = (addr_t)KERNEL_PMAP_BASE + (addr_t)phys;
+	if (r5_refuse_1gb(kernelMap, va))
+		return B_NOT_SUPPORTED;
+
+	uint64* pde = r5_direct_pde_locked(kernelMap, va);
+	if (pde == NULL || (*pde & X86_64_PDE_LARGE_PAGE) == 0)
+		return B_OK;
+	if (reservation == NULL || reservation->count == 0
+		|| sOwnedCount >= sOwnedSlots) {
+		return B_NO_MEMORY;
+	}
+
+	uint64 oldPDE = *pde;
+	vm_page* page = vm_page_allocate_page(reservation,
+		PAGE_STATE_WIRED | VM_PAGE_ALLOC_CLEAR);
+	DEBUG_PAGE_ACCESS_END(page);
+	phys_addr_t tablePhys
+		= (phys_addr_t)page->physical_page_number * B_PAGE_SIZE;
+	uint64* table = (uint64*)((addr_t)KERNEL_PMAP_BASE + (addr_t)tablePhys);
+
+	phys_addr_t basePA = oldPDE & X86_64_PDE_LARGE_ADDRESS_MASK;
+	uint64 pteFlags = (oldPDE & (X86_64_PTE_PRESENT | X86_64_PTE_WRITABLE
+			| X86_64_PTE_USER | X86_64_PTE_WRITE_THROUGH
+			| X86_64_PTE_CACHING_DISABLED | X86_64_PTE_ACCESSED
+			| X86_64_PTE_DIRTY | X86_64_PTE_GLOBAL
+			| X86_64_PTE_NOT_EXECUTABLE))
+		| ((oldPDE & X86_64_PDE_PAT) != 0 ? X86_64_PTE_PAT : 0);
+	for (uint32 i = 0; i < k64BitTableEntryCount; i++) {
+		table[i] = ((basePA + (phys_addr_t)i * B_PAGE_SIZE)
+				& X86_64_PTE_ADDRESS_MASK)
+			| pteFlags;
+	}
+	memory_write_barrier();
+	X86PagingMethod64Bit::SetTableEntry(pde,
+		(tablePhys & X86_64_PDE_ADDRESS_MASK)
+			| X86_64_PDE_PRESENT | X86_64_PDE_WRITABLE | X86_64_PDE_USER);
+	*changed = true;
+	r5_owned_table* owned = r5_owned_add(tablePhys);
+	if (owned != NULL && (oldPDE & X86_64_PDE_MEMORY_TYPE_MASK) != 0)
+		owned->active = k64BitTableEntryCount;
+	return B_OK;
+}
+
+
+/*!	Step 3, and the write-back store of a release. The caller holds
+	sDirectLock and kernelMap->Lock() (with CPU pinned). One 4 KiB entry
+	gets \a type. Step 1 has split its 2 MiB page and the TLB was shot down
+	after that, so a page that is still a 2 MiB entry here is refused for a
+	type that is not write-back. Nothing is promoted here. The caller shoots
+	the TLB down after the whole batch.
+*/
+static status_t
+r5_direct_set_type_locked(X86VMTranslationMap64Bit* kernelMap,
+	phys_addr_t phys, uint32 type, bool* changed)
+{
+	if (!r5_direct_ram(phys))
 		return B_OK;
 
 	bool toWriteBack = type == 0 || type == B_WRITE_BACK_MEMORY;
@@ -466,69 +574,29 @@ r5_direct_install_locked(X86VMTranslationMap64Bit* kernelMap, phys_addr_t phys,
 		arch_vm_flush_memory_type_range((addr_t)phys, B_PAGE_SIZE);
 
 	addr_t va = (addr_t)KERNEL_PMAP_BASE + (addr_t)phys;
-	int32 dummy = 0;
-
 	if (r5_refuse_1gb(kernelMap, va))
 		return B_NOT_SUPPORTED;
 
-	uint64* pde = X86PagingMethod64Bit::PageDirectoryEntryForAddress(
-		kernelMap->PagingStructures64Bit()->VirtualPMLTop(), va, true,
-		false, NULL,
-		X86PagingMethod64Bit::Method()->KernelPhysicalPageMapper(), dummy);
-	if (pde == NULL || (*pde & X86_64_PDE_PRESENT) == 0)
+	uint64* pde = r5_direct_pde_locked(kernelMap, va);
+	if (pde == NULL)
 		return B_OK;
 
-	uint64* table = NULL;
-	r5_owned_table* owned = NULL;
 	if ((*pde & X86_64_PDE_LARGE_PAGE) != 0) {
-		if (toWriteBack) {
-			uint64 value = (*pde & ~X86_64_PDE_MEMORY_TYPE_MASK)
-				| X86PagingMethod64Bit::MemoryTypeToPageDirectoryEntryFlags(
-					B_WRITE_BACK_MEMORY);
-			if (value != *pde) {
-				X86PagingMethod64Bit::SetTableEntry(pde, value);
-				*changed = true;
-			}
-			return B_OK;
+		if (!toWriteBack)
+			return B_ERROR;
+		uint64 value = (*pde & ~X86_64_PDE_MEMORY_TYPE_MASK)
+			| X86PagingMethod64Bit::MemoryTypeToPageDirectoryEntryFlags(
+				B_WRITE_BACK_MEMORY);
+		if (value != *pde) {
+			X86PagingMethod64Bit::SetTableEntry(pde, value);
+			*changed = true;
 		}
-		if (reservation == NULL || reservation->count == 0
-			|| sOwnedCount >= sOwnedSlots) {
-			return B_NO_MEMORY;
-		}
-
-		uint64 oldPDE = *pde;
-		vm_page* page = vm_page_allocate_page(reservation,
-			PAGE_STATE_WIRED | VM_PAGE_ALLOC_CLEAR);
-		DEBUG_PAGE_ACCESS_END(page);
-		phys_addr_t tablePhys
-			= (phys_addr_t)page->physical_page_number * B_PAGE_SIZE;
-		table = (uint64*)((addr_t)KERNEL_PMAP_BASE + (addr_t)tablePhys);
-
-		phys_addr_t basePA = oldPDE & X86_64_PDE_LARGE_ADDRESS_MASK;
-		uint64 pteFlags = (oldPDE & (X86_64_PTE_PRESENT | X86_64_PTE_WRITABLE
-				| X86_64_PTE_USER | X86_64_PTE_WRITE_THROUGH
-				| X86_64_PTE_CACHING_DISABLED | X86_64_PTE_ACCESSED
-				| X86_64_PTE_DIRTY | X86_64_PTE_GLOBAL
-				| X86_64_PTE_NOT_EXECUTABLE))
-			| ((oldPDE & X86_64_PDE_PAT) != 0 ? X86_64_PTE_PAT : 0);
-		for (uint32 i = 0; i < k64BitTableEntryCount; i++) {
-			table[i] = ((basePA + (phys_addr_t)i * B_PAGE_SIZE)
-					& X86_64_PTE_ADDRESS_MASK)
-				| pteFlags;
-		}
-		memory_write_barrier();
-		X86PagingMethod64Bit::SetTableEntry(pde,
-			(tablePhys & X86_64_PDE_ADDRESS_MASK)
-				| X86_64_PDE_PRESENT | X86_64_PDE_WRITABLE | X86_64_PDE_USER);
-		*changed = true;
-		owned = r5_owned_add(tablePhys);
-		if (owned != NULL && (oldPDE & X86_64_PDE_MEMORY_TYPE_MASK) != 0)
-			owned->active = k64BitTableEntryCount;
-	} else {
-		phys_addr_t tablePhys = *pde & X86_64_PDE_ADDRESS_MASK;
-		table = (uint64*)((addr_t)KERNEL_PMAP_BASE + (addr_t)tablePhys);
-		owned = r5_owned_find(tablePhys);
+		return B_OK;
 	}
+
+	phys_addr_t tablePhys = *pde & X86_64_PDE_ADDRESS_MASK;
+	uint64* table = (uint64*)((addr_t)KERNEL_PMAP_BASE + (addr_t)tablePhys);
+	r5_owned_table* owned = r5_owned_find(tablePhys);
 
 	uint64* pte = &table[(va >> 12) & (k64BitTableEntryCount - 1)];
 	uint64 oldPte = *pte;
@@ -547,53 +615,77 @@ r5_direct_install_locked(X86VMTranslationMap64Bit* kernelMap, phys_addr_t phys,
 				owned->active--;
 		}
 	}
+	return B_OK;
+}
 
-	// When the O(1) active counter drops to 0, re-verify all 512 PTEs
-	// (present, WB memory type, uniform protection, contiguous 4 KiB pages
-	// from a 2 MiB-aligned base) before collapsing back to a 2 MiB PDE.
-	// If collapsed->count hits kCap in one batch, this table stays split as
-	// valid 4 KiB WB PTEs until a later restore.
-	if (toWriteBack && owned != NULL && owned->active == 0
-		&& collapsed->count < r5_collapsed_list::kCap) {
-		phys_addr_t tablePhys = owned->phys;
+
+/*!	Step 5, first half. The caller holds sDirectLock and kernelMap->Lock()
+	(with CPU pinned), and has shot the TLB down after its last 4 KiB
+	change. A table this code allocated whose non-write-back counter is 0
+	is checked again in full (present, write-back, one protection,
+	contiguous frames from a 2 MiB-aligned base) and replaced by a 2 MiB
+	entry. Every CPU now holds only write-back 4 KiB translations for it,
+	which agree with that entry. The table goes into \a collapsed and is
+	freed by r5_direct_finish_batch() after one more shootdown. When
+	\a collapsed is full, the rest stay split as valid write-back tables
+	until a later call.
+*/
+static void
+r5_direct_promote_locked(X86VMTranslationMap64Bit* kernelMap,
+	r5_collapsed_list* collapsed)
+{
+	const uint64 kProtMask = X86_64_PTE_PRESENT | X86_64_PTE_WRITABLE
+		| X86_64_PTE_USER | X86_64_PTE_GLOBAL | X86_64_PTE_NOT_EXECUTABLE;
+
+	// r5_owned_remove() moves the last entry into the removed slot. Walking
+	// down from the end means that entry was already looked at.
+	for (uint32 i = sOwnedCount; i-- > 0
+			&& collapsed->count < r5_collapsed_list::kCap;) {
+		if (sOwned[i].active != 0)
+			continue;
+		phys_addr_t tablePhys = sOwned[i].phys;
+		uint64* table
+			= (uint64*)((addr_t)KERNEL_PMAP_BASE + (addr_t)tablePhys);
 		phys_addr_t basePA = table[0] & X86_64_PTE_ADDRESS_MASK;
-		const uint64 kProtMask = X86_64_PTE_PRESENT | X86_64_PTE_WRITABLE
-			| X86_64_PTE_USER | X86_64_PTE_GLOBAL | X86_64_PTE_NOT_EXECUTABLE;
 		uint64 prot0 = table[0] & kProtMask;
 		bool canCollapse = (prot0 & X86_64_PTE_PRESENT) != 0
-			&& (basePA & (2ull * 1024 * 1024 - 1)) == 0;
-		for (uint32 i = 0; canCollapse && i < k64BitTableEntryCount; i++) {
-			uint64 entry = table[i];
+			&& (basePA & (2ull * 1024 * 1024 - 1)) == 0
+			&& basePA < KERNEL_PMAP_SIZE;
+		for (uint32 j = 0; canCollapse && j < k64BitTableEntryCount; j++) {
+			uint64 entry = table[j];
 			if ((entry & X86_64_PTE_MEMORY_TYPE_MASK) != 0
 				|| (entry & kProtMask) != prot0
 				|| (entry & X86_64_PTE_ADDRESS_MASK)
-					!= basePA + (phys_addr_t)i * B_PAGE_SIZE) {
+					!= basePA + (phys_addr_t)j * B_PAGE_SIZE) {
 				canCollapse = false;
 			}
 		}
-		if (canCollapse) {
-			uint64 large = (basePA & X86_64_PDE_LARGE_ADDRESS_MASK)
-				| X86_64_PDE_LARGE_PAGE
-				| (prot0 & ~X86_64_PTE_PAT)
-				| X86_64_PDE_ACCESSED | X86_64_PDE_DIRTY;
-			X86PagingMethod64Bit::SetTableEntry(pde, large);
-			r5_owned_remove(tablePhys);
-			collapsed->tables[collapsed->count++] = tablePhys;
-			*changed = true;
-		}
-	}
+		if (!canCollapse)
+			continue;
 
-	return B_OK;
+		uint64* pde = r5_direct_pde_locked(kernelMap,
+			(addr_t)KERNEL_PMAP_BASE + (addr_t)basePA);
+		if (pde == NULL || (*pde & X86_64_PDE_LARGE_PAGE) != 0
+			|| (*pde & X86_64_PDE_ADDRESS_MASK) != tablePhys) {
+			continue;
+		}
+		uint64 large = (basePA & X86_64_PDE_LARGE_ADDRESS_MASK)
+			| X86_64_PDE_LARGE_PAGE
+			| (prot0 & ~X86_64_PTE_PAT)
+			| X86_64_PDE_ACCESSED | X86_64_PDE_DIRTY;
+		X86PagingMethod64Bit::SetTableEntry(pde, large);
+		r5_owned_remove(tablePhys);
+		collapsed->tables[collapsed->count++] = tablePhys;
+	}
 }
 
 
 static status_t
 r5_direct_add(X86VMTranslationMap64Bit* kernelMap, phys_addr_t phys,
-	uint32 type, vm_page_reservation* reservation, bool* created, bool* changed,
-	r5_collapsed_list* collapsed)
+	uint32 type, bool* created, bool* changed)
 {
 	*created = false;
-	if (phys >= KERNEL_PMAP_SIZE || vm_lookup_page(phys / B_PAGE_SIZE) == NULL)
+	if (!r5_direct_ram(phys))
 		return B_OK;
 
 	r5_ref* entry = r5_ref_find(phys / B_PAGE_SIZE, true);
@@ -603,8 +695,8 @@ r5_direct_add(X86VMTranslationMap64Bit* kernelMap, phys_addr_t phys,
 		return B_BUSY;
 	}
 	if (entry->count == 0) {
-		status_t status = r5_direct_install_locked(kernelMap, phys, type,
-			reservation, changed, collapsed);
+		status_t status = r5_direct_set_type_locked(kernelMap, phys, type,
+			changed);
 		if (status != B_OK) {
 			r5_ref_drop_slot(entry);
 			return status;
@@ -619,10 +711,10 @@ r5_direct_add(X86VMTranslationMap64Bit* kernelMap, phys_addr_t phys,
 
 static status_t
 r5_direct_drop(X86VMTranslationMap64Bit* kernelMap, phys_addr_t phys,
-	bool* created, bool* changed, r5_collapsed_list* collapsed)
+	bool* created, bool* changed)
 {
 	*created = false;
-	if (phys >= KERNEL_PMAP_SIZE || vm_lookup_page(phys / B_PAGE_SIZE) == NULL)
+	if (!r5_direct_ram(phys))
 		return B_OK;
 
 	r5_ref* entry = r5_ref_find(phys / B_PAGE_SIZE, false);
@@ -634,14 +726,58 @@ r5_direct_drop(X86VMTranslationMap64Bit* kernelMap, phys_addr_t phys,
 		return B_OK;
 	}
 
-	status_t status = r5_direct_install_locked(kernelMap, phys,
-		B_WRITE_BACK_MEMORY, NULL, changed, collapsed);
+	status_t status = r5_direct_set_type_locked(kernelMap, phys,
+		B_WRITE_BACK_MEMORY, changed);
 	if (status != B_OK)
 		return status;
 	entry->count = 0;
 	r5_ref_drop_slot(entry);
 	*created = true;
 	return B_OK;
+}
+
+
+/*!	Steps 1 and 2 for a batch of pages. Returns with the TLB shot down if
+	anything was split.
+*/
+static status_t
+r5_direct_split_batch(X86VMTranslationMap64Bit* kernelMap,
+	const phys_addr_t* pages, uint32 count, vm_page_reservation* reservation)
+{
+	status_t status = B_OK;
+	bool changed = false;
+	kernelMap->Lock();
+	{
+		ThreadCPUPinner pinner(thread_get_current_thread());
+		for (uint32 i = 0; i < count && status == B_OK; i++) {
+			status = r5_direct_split_locked(kernelMap, pages[i], reservation,
+				&changed);
+		}
+		memory_write_barrier();
+	}
+	kernelMap->Unlock();
+	if (changed)
+		r5_direct_shootdown();
+	return status;
+}
+
+
+/*!	Step 5 for one call: promote, then r5_direct_finish_batch() shoots the
+	TLB down and frees what was promoted.
+*/
+static void
+r5_direct_promote_batch(X86VMTranslationMap64Bit* kernelMap)
+{
+	r5_collapsed_list collapsed;
+	collapsed.count = 0;
+	kernelMap->Lock();
+	{
+		ThreadCPUPinner pinner(thread_get_current_thread());
+		r5_direct_promote_locked(kernelMap, &collapsed);
+		memory_write_barrier();
+	}
+	kernelMap->Unlock();
+	r5_direct_finish_batch(&collapsed);
 }
 
 
@@ -824,49 +960,69 @@ arch_vm_direct_map_apply(VMArea* area, uint32 type, uint32 oldType, void* cookie
 	if (!adding && (oldType == 0 || oldType == B_WRITE_BACK_MEMORY))
 		return B_OK;
 
+	// sDirectLock is held across all steps, so no other call sees a table
+	// between the split and the type change.
 	MutexLocker locker(sDirectLock);
 	memset(job->created, 0, count);
 	X86VMTranslationMap64Bit* kernelMap = static_cast<X86VMTranslationMap64Bit*>(
 		VMAddressSpace::Kernel()->TranslationMap());
-	bool changed = false;
-	r5_collapsed_list collapsed;
-	collapsed.count = 0;
+	int32 shootdowns = sShootdowns;
 
-	kernelMap->Lock();
-	{
-		ThreadCPUPinner pinner(thread_get_current_thread());
-		for (uint32 i = 0; i < count; i++) {
-			bool created = false;
-			if (adding) {
-				status = r5_direct_add(kernelMap, job->pages[i], type,
-					job->reserved ? &job->reservation : NULL, &created,
-					&changed, &collapsed);
-			} else {
-				status = r5_direct_drop(kernelMap, job->pages[i], &created,
-					&changed, &collapsed);
-			}
-			job->created[i] = created ? 1 : 0;
-			if (status != B_OK) {
-				for (uint32 j = 0; j < i; j++) {
-					if (job->created[j] == 0)
-						continue;
-					bool ignored = false;
-					if (adding) {
-						r5_direct_drop(kernelMap, job->pages[j], &ignored,
-							&changed, &collapsed);
-					} else {
-						r5_direct_add(kernelMap, job->pages[j], oldType,
-							job->reserved ? &job->reservation : NULL, &ignored,
-							&changed, &collapsed);
-					}
-				}
-				break;
-			}
-		}
-		memory_write_barrier();
+	// Steps 1 and 2: split with unchanged attributes, one shootdown.
+	if (adding) {
+		status = r5_direct_split_batch(kernelMap, job->pages, count,
+			job->reserved ? &job->reservation : NULL);
 	}
-	kernelMap->Unlock();
-	r5_direct_finish_batch(changed, &collapsed);
+
+	// Step 3: the 4 KiB types (write-back for a release). Nothing is
+	// promoted here.
+	if (status == B_OK) {
+		bool changed = false;
+		kernelMap->Lock();
+		{
+			ThreadCPUPinner pinner(thread_get_current_thread());
+			for (uint32 i = 0; i < count; i++) {
+				bool created = false;
+				if (adding) {
+					status = r5_direct_add(kernelMap, job->pages[i], type,
+						&created, &changed);
+				} else {
+					status = r5_direct_drop(kernelMap, job->pages[i],
+						&created, &changed);
+				}
+				job->created[i] = created ? 1 : 0;
+				if (status != B_OK) {
+					for (uint32 j = 0; j < i; j++) {
+						if (job->created[j] == 0)
+							continue;
+						bool ignored = false;
+						if (adding) {
+							r5_direct_drop(kernelMap, job->pages[j], &ignored,
+								&changed);
+						} else {
+							r5_direct_add(kernelMap, job->pages[j], oldType,
+								&ignored, &changed);
+						}
+					}
+					break;
+				}
+			}
+			memory_write_barrier();
+		}
+		kernelMap->Unlock();
+
+		// Step 4: one shootdown. The caller then runs clflush
+		// (arch_vm_direct_map_flush()) and maps the area.
+		if (changed)
+			r5_direct_shootdown();
+	}
+
+	// Step 5: only a release or a failed add leaves a table without a
+	// write-combined entry. Promote after step 4, shoot down, then free.
+	if (!adding || status != B_OK)
+		r5_direct_promote_batch(kernelMap);
+
+	r5_direct_trace(adding ? "wc apply" : "wb apply", count, shootdowns);
 	return status;
 }
 
@@ -932,16 +1088,15 @@ arch_vm_direct_map_release_range(VMArea* area, addr_t base, size_t size)
 		X86VMTranslationMap64Bit* kernelMap
 			= static_cast<X86VMTranslationMap64Bit*>(
 				VMAddressSpace::Kernel()->TranslationMap());
+		int32 shootdowns = sShootdowns;
 		bool changed = false;
-		r5_collapsed_list collapsed;
-		collapsed.count = 0;
 		kernelMap->Lock();
 		{
 			ThreadCPUPinner pinner(thread_get_current_thread());
 			for (uint32 i = 0; i < count; i++) {
 				bool created = false;
 				status_t status = r5_direct_drop(kernelMap, sReleaseBatch[i],
-					&created, &changed, &collapsed);
+					&created, &changed);
 				if (status != B_OK && atomic_add(&sReleaseFail, 1) < 4) {
 					dprintf("R5 VM: wc direct map release failed %#"
 						B_PRIxPHYSADDR " status 0x%" B_PRIx32 "\n",
@@ -951,7 +1106,12 @@ arch_vm_direct_map_release_range(VMArea* area, addr_t base, size_t size)
 			memory_write_barrier();
 		}
 		kernelMap->Unlock();
-		r5_direct_finish_batch(changed, &collapsed);
+		// Step 4 of a release: one shootdown for the write-back stores.
+		if (changed)
+			r5_direct_shootdown();
+		// Step 5: promote, one shootdown, then free.
+		r5_direct_promote_batch(kernelMap);
+		r5_direct_trace("release", count, shootdowns);
 	}
 }
 
@@ -1101,9 +1261,94 @@ r5_wc_fill(addr_t base, size_t bytes, bool check)
 }
 
 
+/*!	Readers on the other CPUs. While the test changes a type, each reader
+	keeps loading every probed page through the physical map, so its TLB
+	holds those translations (2 MiB or 4 KiB) during the change. The test
+	writes the pages before it publishes them and does not write them
+	again, so every load must return the pattern. sProbeCount and the
+	entries below it are written by the test thread only. Retracting sets
+	the count to 0 and bumps sProbeGen before any entry is rewritten or a
+	page is freed. A reader that sees a wrong value counts it only when
+	sProbeGen is unchanged.
+*/
+struct r5_wc_probe {
+	addr_t	va;
+	uint64	expect;
+};
+
+static const uint32 kProbeSlots = 16384;
+static const uint32 kMaxReaders = 15;
+static r5_wc_probe* sProbes = NULL;
+static int32 sProbeCount = 0;
+static int32 sProbeGen = 0;
+static int32 sProbeStop = 0;
+static int32 sProbeBad = 0;
+static int32 sProbePasses = 0;
+
+
+static status_t
+r5_wc_reader(void* /*data*/)
+{
+	while (atomic_get(&sProbeStop) == 0) {
+		int32 gen = atomic_get(&sProbeGen);
+		int32 count = atomic_get(&sProbeCount);
+		for (int32 i = 0; i < count; i++) {
+			volatile r5_wc_probe* probe = &sProbes[i];
+			addr_t va = probe->va;
+			uint64 expect = probe->expect;
+			uint64 value = *(volatile uint64*)va;
+			if (value != expect && atomic_get(&sProbeGen) == gen
+				&& atomic_add(&sProbeBad, 1) < 4) {
+				dprintf("R5 VM: wc direct map reader cpu %" B_PRId32
+					" read %#" B_PRIx64 " at %#" B_PRIxADDR ", want %#"
+					B_PRIx64 "\n", smp_get_current_cpu(), value, va, expect);
+			}
+		}
+		atomic_add(&sProbePasses, 1);
+		if (count == 0)
+			thread_yield();
+	}
+	return B_OK;
+}
+
+
+static void
+r5_wc_probe_retract()
+{
+	atomic_set(&sProbeCount, 0);
+	atomic_add(&sProbeGen, 1);
+}
+
+
+/*!	Publishes every page of a filled kernel area, while it is still
+	write-back, through its physical-map address.
+*/
+static void
+r5_wc_probe_add(addr_t base, size_t bytes)
+{
+	if (sProbes == NULL)
+		return;
+	uint32 count = (uint32)atomic_get(&sProbeCount);
+	uint32 pages = (uint32)(bytes / B_PAGE_SIZE);
+	for (uint32 i = 0; i < pages && count < kProbeSlots; i++) {
+		phys_addr_t phys;
+		if (r5_virt_phys(base + (addr_t)i * B_PAGE_SIZE, &phys) != B_OK
+			|| phys >= KERNEL_PMAP_SIZE) {
+			continue;
+		}
+		sProbes[count].va = (addr_t)KERNEL_PMAP_BASE + (addr_t)phys;
+		sProbes[count].expect = r5_wc_word(i);
+		count++;
+	}
+	memory_write_barrier();
+	atomic_set(&sProbeCount, (int32)count);
+}
+
+
 static void
 r5_wc_delete(area_id* ids, uint32 count)
 {
+	r5_wc_probe_retract();
 	for (uint32 i = 0; i < count; i++) {
 		if (ids[i] >= 0)
 			vm_delete_area(VMAddressSpace::KernelID(), ids[i], true);
@@ -1140,8 +1385,9 @@ r5_wc_wave(uint32 count, uint32 seed)
 			r5_wc_delete(ids, count);
 			return B_ERROR;
 		}
-		if (r5_wc_fill((addr_t)bases[i], sizes[i], false) != B_OK
-			|| vm_set_area_page_memory_type(ids[i], B_WRITE_COMBINING_MEMORY)
+		r5_wc_fill((addr_t)bases[i], sizes[i], false);
+		r5_wc_probe_add((addr_t)bases[i], sizes[i]);
+		if (vm_set_area_page_memory_type(ids[i], B_WRITE_COMBINING_MEMORY)
 				!= B_OK
 			|| r5_wc_fill((addr_t)bases[i], sizes[i], true) != B_OK
 			|| r5_virt_phys((addr_t)bases[i], &phys[i]) != B_OK
@@ -1224,6 +1470,100 @@ r5_wc_clone()
 }
 
 
+/*!	One 64 MiB area: 32 or 33 physical-map pages are split in one call,
+	while the readers load every page of it.
+*/
+static status_t
+r5_wc_big()
+{
+	const size_t kBytes = 64 * 1024 * 1024;
+	void* base = NULL;
+	area_id id = create_area("r5 wc direct 64m", &base, B_ANY_KERNEL_ADDRESS,
+		kBytes, B_FULL_LOCK, B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA);
+	if (id < 0 || base == NULL) {
+		dprintf("R5 VM: wc direct map FAIL at step big_create\n");
+		return B_ERROR;
+	}
+	r5_wc_fill((addr_t)base, kBytes, false);
+	r5_wc_probe_add((addr_t)base, kBytes);
+
+	phys_addr_t first = 0;
+	phys_addr_t last = 0;
+	bigtime_t start = system_time();
+	status_t status = vm_set_area_page_memory_type(id,
+		B_WRITE_COMBINING_MEMORY);
+	bigtime_t wcTime = system_time() - start;
+	if (status != B_OK
+		|| r5_wc_fill((addr_t)base, kBytes, true) != B_OK
+		|| r5_virt_phys((addr_t)base, &first) != B_OK
+		|| r5_virt_phys((addr_t)base + kBytes - B_PAGE_SIZE, &last) != B_OK
+		|| r5_direct_expect(first, true) != B_OK
+		|| r5_direct_expect(last, true) != B_OK) {
+		dprintf("R5 VM: wc direct map FAIL at step big_wc\n");
+		r5_wc_delete(&id, 1);
+		return B_ERROR;
+	}
+
+	start = system_time();
+	status = vm_set_area_page_memory_type(id, B_WRITE_BACK_MEMORY);
+	bigtime_t wbTime = system_time() - start;
+	if (status != B_OK
+		|| r5_wc_fill((addr_t)base, kBytes, true) != B_OK
+		|| r5_direct_expect(first, false) != B_OK
+		|| r5_direct_expect(last, false) != B_OK) {
+		dprintf("R5 VM: wc direct map FAIL at step big_wb\n");
+		r5_wc_delete(&id, 1);
+		return B_ERROR;
+	}
+	dprintf("R5 VM: wc direct map 64 MiB: wc %" B_PRId64 " us, wb %" B_PRId64
+		" us\n", wcTime, wbTime);
+	r5_wc_delete(&id, 1);
+	return B_OK;
+}
+
+
+static uint32
+r5_wc_readers_start(thread_id* threads)
+{
+	sProbes = (r5_wc_probe*)calloc(kProbeSlots, sizeof(r5_wc_probe));
+	atomic_set(&sProbeCount, 0);
+	atomic_set(&sProbeStop, 0);
+	atomic_set(&sProbeBad, 0);
+	atomic_set(&sProbePasses, 0);
+	if (sProbes == NULL)
+		return 0;
+
+	int32 cpus = smp_get_num_cpus();
+	uint32 want = cpus > 1 ? (uint32)(cpus - 1) : 0;
+	if (want > kMaxReaders)
+		want = kMaxReaders;
+	uint32 started = 0;
+	for (uint32 i = 0; i < want; i++) {
+		thread_id thread = spawn_kernel_thread(&r5_wc_reader,
+			"r5 wc direct map reader", B_NORMAL_PRIORITY, NULL);
+		if (thread < 0)
+			break;
+		threads[started++] = thread;
+		resume_thread(thread);
+	}
+	return started;
+}
+
+
+static void
+r5_wc_readers_stop(thread_id* threads, uint32 count)
+{
+	r5_wc_probe_retract();
+	atomic_set(&sProbeStop, 1);
+	for (uint32 i = 0; i < count; i++) {
+		status_t result;
+		wait_for_thread(threads[i], &result);
+	}
+	free(sProbes);
+	sProbes = NULL;
+}
+
+
 extern "C" status_t
 r5_wc_direct_map_selftest(int rounds)
 {
@@ -1240,6 +1580,14 @@ r5_wc_direct_map_selftest(int rounds)
 	if (rounds < 1)
 		rounds = 1;
 
+	{
+		MutexLocker locker(sDirectLock);
+		sTraceMax = 0;
+		atomic_set(&sTrace, 1);
+	}
+	thread_id readers[kMaxReaders];
+	uint32 readerCount = r5_wc_readers_start(readers);
+
 	uint32 wave = rounds >= 16 ? 16 : (uint32)rounds;
 	uint32 done = 0;
 	status_t status = B_OK;
@@ -1251,7 +1599,32 @@ r5_wc_direct_map_selftest(int rounds)
 		done += count;
 	}
 	if (status == B_OK)
+		status = r5_wc_big();
+	if (status == B_OK)
 		status = r5_wc_clone();
+
+	r5_wc_readers_stop(readers, readerCount);
+	int32 most = 0;
+	{
+		MutexLocker locker(sDirectLock);
+		atomic_set(&sTrace, 0);
+		most = sTraceMax;
+	}
+	int32 bad = atomic_get(&sProbeBad);
+	dprintf("R5 VM: wc direct map readers %" B_PRIu32 ", passes %" B_PRId32
+		", bad %" B_PRId32 ", at most %" B_PRId32 " shootdowns per call\n",
+		readerCount, atomic_get(&sProbePasses), bad, most);
+	if (status == B_OK && bad != 0) {
+		dprintf("R5 VM: wc direct map FAIL at step readers\n");
+		status = B_ERROR;
+	}
+	// A call that splits sends two, a release that promotes two, and a
+	// failed add three. More means a shootdown per page or per 2 MiB is
+	// back.
+	if (status == B_OK && most > 3) {
+		dprintf("R5 VM: wc direct map FAIL at step shootdowns\n");
+		status = B_ERROR;
+	}
 	if (status == B_OK) {
 		dprintf("R5 VM: wc direct map ok (%u areas)\n", (unsigned)rounds);
 	}

@@ -354,23 +354,23 @@ Location: built from Linux 7.2.11 (`drivers/gpu/drm/amd/display`, commit `a2de78
 
 No GPL file of the Linux tree is compiled or copied; Linux's own glue (`amdgpu_dm`) is not used. The licence text, unmodified: `LICENSES/AMD-Display-Core-MIT.txt`. A release ships it with this list. No source offer is required. AMD does not endorse R5.
 
-### Quill and the Document Kit
+### Writan and the Document Kit
 
-Quill, the R5 word processor, and its translators (`docs/QUILL.md`). Quill, `libr5doc.so` and the translators' own code are MIT, copyright 2026 R5OS Contributors. Nothing GPL, LGPL or MPL is compiled in.
+Writan, the R5 word processor, and its translators (`docs/WRITAN.md`). Writan, `libr5doc.so` and the translators' own code are MIT, copyright 2026 R5OS Contributors. Nothing GPL, LGPL or MPL is compiled in.
 
 | Piece | Project | License |
 |---|---|---|
-| `distro/third_party/harfbuzz` (static, in Quill) | HarfBuzz 14.2.0, text shaping. Copyright holders in its `COPYING` and `AUTHORS`; `src/COPYING.ms-use` Microsoft | MIT-Modern-Variant; MIT for `COPYING.ms-use` |
+| `distro/third_party/harfbuzz` (static, in Writan) | HarfBuzz 14.2.0, text shaping. Copyright holders in its `COPYING` and `AUTHORS`; `src/COPYING.ms-use` Microsoft | MIT-Modern-Variant; MIT for `COPYING.ms-use` |
 | ICU (linked, `icu` build feature) | Unicode, Inc. and others | Unicode-3.0 |
 | `distro/third_party/pugixml` (static, in the ODT and DOCX translators) | pugixml 1.15, Copyright (c) 2006-2025 Arseny Kapoulkine | MIT |
 | `distro/third_party/miniz` (static, in the ODT and DOCX translators) | miniz 3.0.2, Copyright 2013-2014 RAD Game Tools and Valve Software, Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC | MIT |
 | ZIP local headers in the ODT writer, and the `mc:AlternateContent` fallback rule in the DOCX reader | [WordCraft](https://github.com/storytold/wordcraft) commit `2d9790c3743bd565f8708f85b448b69c93a739bd` (4 Dec 2026). MIT chosen from MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the WordCraft contributors. Translated from `crates/validate/tests/common/raw_zip.rs` and the choice/fallback rule in `crates/docx/tests/it/fixtures.rs`. No Rust, and no WordCraft brand, fonts or UI. Text: `LICENSES/WordCraft-MIT.txt` | MIT |
 | Parts and markup kept as read, Word settings merge, watermark, right-to-left paragraphs, ODT list labels and row heights in the DOCX and ODT translators | [craft-libs](https://github.com/storytold/craft-libs) commit `5299d8d97dc04648dff735d1bd6f60bd18f10b35`, the commit WordCraft pins (4 Dec 2026). MIT chosen from MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the craft-libs contributors. Translated from `crates/docx/src/read/embed.rs`, `read/story/vml.rs`, `write/settings_merge.rs`, `write/watermark.rs`, `write/bidi.rs`, `crates/odf/src/text/kept.rs`, `styles.rs`, `writer.rs`, `writer/tables.rs`, `writer/drawing.rs`, `body/drawing.rs`, `frames.rs` and `crates/wordmodel/src/kept.rs`, `settings.rs`, `bidi.rs`. No Rust or Cargo, and no brand, fonts, assets or UI. Text: `LICENSES/craft-libs-MIT.txt` | MIT |
 | `distro/fonts/noto`: Noto Sans Arabic 2.013 and Noto Sans Hebrew 3.001, Regular and Bold, unmodified | Copyright 2022 The Noto Project Authors | OFL-1.1 |
-| Settings page icons in `distro/apps/quill/Quill.rdef` (`File_Text`, `Document_Save`, unmodified HVIF; `Document_Save` from `darealshinji/haiku-icons`) | Copyright 2007-2026 Haiku, Inc. | MIT |
-| Document icons for text, RTF and ODT files (`distro/mime_db`, `distro/artwork/quill-document-*.hvif`): Haiku's PDF document icon without its flag, with an R5 label | Copyright Haiku, Inc.; label 2026 R5OS Contributors | MIT |
+| Settings page icons in `distro/apps/writan/Writan.rdef` (`File_Text`, `Document_Save`, unmodified HVIF; `Document_Save` from `darealshinji/haiku-icons`) | Copyright 2007-2026 Haiku, Inc. | MIT |
+| Document icons for text, RTF, ODT and DOCX files (`distro/mime_db`, `distro/artwork/writan-document-*.hvif`): Haiku's PDF document icon without its flag, with an R5 label | Copyright Haiku, Inc.; label 2026 R5OS Contributors | MIT |
 
-Each project's license text ships next to its files (`COPYING`, `LICENSE.md`, `LICENSE`, `OFL-NotoSansArabic.txt`, `OFL-NotoSansHebrew.txt`), and each folder has a `README.R5.md` with version, archive and SHA-256. The fonts are installed in `/system/data/fonts/ttfonts` with their OFL texts. Quill's own program icon (`distro/artwork/quill-icon.svg`) is R5 artwork, GPL-3.0-or-later. Quill's About window names HarfBuzz, ICU, pugixml and miniz. No source offer is required.
+Each project's license text ships next to its files (`COPYING`, `LICENSE.md`, `LICENSE`, `OFL-NotoSansArabic.txt`, `OFL-NotoSansHebrew.txt`), and each folder has a `README.R5.md` with version, archive and SHA-256. The fonts are installed in `/system/data/fonts/ttfonts` with their OFL texts. Writan's own program icon (`distro/artwork/writan-icon.svg`) is R5 artwork, GPL-3.0-or-later. Writan's About window names HarfBuzz, ICU, pugixml and miniz. No source offer is required.
 
 ### Spelling Kit dictionaries and hyphenation patterns
 
@@ -415,6 +415,7 @@ libdrm 2.4.124 is built in this tree and installed as `libdrm.so.2` and `libdrm_
 ### Manrope
 
 Location: `distro/fonts/manrope`. Installed on the image at `data/settings/fonts` and loaded by Settings only.
+
 
 | Piece | Project | License |
 |---|---|---|

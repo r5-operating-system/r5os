@@ -20,7 +20,7 @@ resource(5, "META:EXTENS") message(234) {
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 // Haiku's PDF document icon without its flag, with a DOCX label
-// (scripts/generate-quill-icons.py).
+// (scripts/generate-writan-icons.py).
 resource(6, "META:ICON") #'VICN' array {
 	$"6E6369660C0200160338D2F73CD163BF82B23B84A94B88504870C900E7BDFFFF"
 	$"EB0501020106023E49240000000000003CAAAA4940004A3000FFF4F4F47CFFC0"
