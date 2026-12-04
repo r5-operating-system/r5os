@@ -83,7 +83,7 @@ DocumentRefFilter::_CollectTypes()
 			continue;
 		bool writesDocument = false;
 		for (int32 o = 0; o < outputCount; o++) {
-			if (outputs[o].type == R5_DOCUMENT_FORMAT)
+			if (outputs[o].type == BDocumentKit::R5_DOCUMENT_FORMAT)
 				writesDocument = true;
 		}
 		if (!writesDocument)

@@ -6,6 +6,11 @@
 
 #include "PageView.h"
 
+// ICU before the locale kit: FormattingConventions.h names ICU's
+// namespace only when ICU has not.
+#include <unicode/ubrk.h>
+#include <unicode/utext.h>
+
 #include <Alert.h>
 #include <Button.h>
 #include <Beep.h>
@@ -44,8 +49,6 @@
 #include <algorithm>
 #include <map>
 
-#include <unicode/ubrk.h>
-#include <unicode/utext.h>
 
 #include "AutoCorrect.h"
 #include "CaseChange.h"

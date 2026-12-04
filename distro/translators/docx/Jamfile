@@ -48,7 +48,6 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			: be translation libr5doc.so libpugixml.a libminiz.a localestub
 			[ MultiArchDefaultGristFiles libtranslatorsutils.a ]
 			[ TargetLibstdc++ ]
-			: true
 		;
 		# After Translator: its Object rule sets SEARCH from SEARCH_SOURCE.
 		SEARCH on [ FGristFiles DocumentConfigView.cpp DocumentText.cpp ]
