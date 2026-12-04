@@ -913,14 +913,26 @@ DHCPClient::_GotMessage(dhcp_state& state, dhcp_message* message,
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			// SPDX-License-Identifier: MIT
 			if (type == DHCP_ACK) {
-				// TODO: we might want to configure the stuff, don't we?
+				// Renewals reuse the configuration built from the original
+				// offer. Replace the lease-dependent fields with the values
+				// in this ACK while preserving anything the server did not
+				// repeat, then net_server applies the complete configuration
+				// again when the negotiation finishes.
 				BMessage address;
+				if (fConfiguration.FindMessage("address", &address) != B_OK) {
+					address.AddString("family", "inet");
+					address.AddString("address",
+						_AddressToString(fAssignedAddress));
+				}
+				address.RemoveName("mask");
+				address.RemoveName("gateway");
+				address.RemoveName("broadcast");
 				fResolverConfiguration.MakeEmpty();
 				_ParseOptions(*message, address, fResolverConfiguration,
 					receivedSize);
+				fConfiguration.RemoveName("address");
+				fConfiguration.AddMessage("address", &address);
 			// SPDX-SnippetEnd
-					// TODO: currently, only lease time and DNS is updated this
-					// way
 
 				// our address request has been acknowledged
 				state = BOUND;
