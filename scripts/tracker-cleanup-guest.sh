@@ -173,7 +173,7 @@ sleep 6
 f=$(frame packages)
 note "3481 window frame: $f"
 if [ -n "$f" ]; then
-	set -- $f
+	set -- $(echo "$f" | sed 's/[.][0-9]*//g')
 	cx=$(( ($1 + $3) / 2 )); cy=$(( ($2 + $4) / 2 ))
 	say "click $cx $cy"; sleep 2
 	say "click $((cx + 40)) $((cy + 30))"; sleep 3
@@ -190,7 +190,7 @@ f=$(hey application/x-vnd.Haiku-ActivityMonitor get Frame of Window 0 \
 note "1873 ActivityMonitor frame: $f"
 shot 1873-monitor
 if [ -n "$f" ]; then
-	set -- $f
+	set -- $(echo "$f" | sed 's/[.][0-9]*//g')
 	# the dragger: the 7 by 7 handle at the lower right of the activity view
 	say "drag $(($3 - 4)) $(($4 - 4)) 420 420"; sleep 6
 	shot 1873-dropped
