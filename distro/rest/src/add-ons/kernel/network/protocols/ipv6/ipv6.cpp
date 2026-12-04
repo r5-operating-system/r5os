@@ -1911,12 +1911,16 @@ ipv6_process_ancillary_data_no_container(net_protocol* _protocol,
 		if (gBufferModule->stored_header_length(buffer)
 				>= (int)sizeof(ip6_hdr)) {
 			IPv6Header header;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			if (gBufferModule->restore_header(buffer, 0,
 					&header, sizeof(ip6_hdr)) == B_OK
-				&& header.ProtocolVersion() != IPV6_VERSION) {
+				&& header.ProtocolVersion() == IPV6_VERSION) {
 				// header is OK, take hoplimit from it
 				hopLimit = header.header.ip6_hlim;
 			}
+// SPDX-SnippetEnd
 		}
 
 		cmsghdr* messageHeader = (cmsghdr*)((char*)msgControl + bytesWritten);
