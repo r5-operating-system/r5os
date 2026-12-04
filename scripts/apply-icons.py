@@ -107,6 +107,29 @@ def apply_icons(haiku: pathlib.Path | None = None) -> None:
         replace_once(minimum, "\tnotification_server\n",
             "\tnotification_server\n\tr5_thumbnailer\n",
             "r5_thumbnailer in SYSTEM_SERVERS")
+    # One frame of a video for its thumbnail; regular image, with the other
+    # translators.
+    frame = tree / "src" / "add-ons" / "translators" / "r5videoframe"
+    frame.mkdir(parents=True, exist_ok=True)
+    for name in ("Jamfile", "VideoFrameTranslator.cpp",
+            "VideoFrameTranslator.rdef"):
+        shutil.copy2(SRC / "videoframe" / name, frame / name)
+    print("copied r5videoframe")
+    translators_jam = tree / "src" / "add-ons" / "translators" / "Jamfile"
+    frame_line = "SubInclude HAIKU_TOP src add-ons translators r5videoframe ;\n"
+    if frame_line in translators_jam.read_text(encoding="utf-8"):
+        print("already translators Jamfile (r5videoframe)")
+    else:
+        replace_once(translators_jam,
+            "SubInclude HAIKU_TOP src add-ons translators webp ;\n",
+            "SubInclude HAIKU_TOP src add-ons translators webp ;\n"
+            + frame_line, "r5videoframe jam")
+    if "\tVideoFrameTranslator\n" in regular.read_text(encoding="utf-8"):
+        print("already regular (VideoFrameTranslator)")
+    else:
+        replace_once(regular, "\tWebPTranslator@libwebp\n",
+            "\tWebPTranslator@libwebp\n\tVideoFrameTranslator\n",
+            "VideoFrameTranslator image")
 
     lib_line ="\t\t\tlibpackage.so\n"
     lib_insert = "\t\t\tlibpackage.so\n\t\t\tlibr5icons.so\n"

@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "DocumentText.h"
+#include "EmbeddedPicture.h"
 #include "ODT.h"
 
 
@@ -70,6 +71,15 @@ static const translation_format sOutputFormats[] = {
 		ODT_OUT_CAPABILITY,
 		ODT_MIME_TYPE,
 		"OpenDocument text"
+	},
+	// The picture of the first page inside the file, for thumbnails
+	{
+		B_TRANSLATOR_BITMAP,
+		B_TRANSLATOR_BITMAP,
+		0.3,
+		0.3,
+		"image/x-be-bitmap",
+		"Be Bitmap Format"
 	}
 };
 
@@ -143,7 +153,8 @@ ODTTranslator::Identify(BPositionIO* source, const translation_format* format,
 
 	info->group = B_TRANSLATOR_TEXT;
 	if (is_odt(head, read)) {
-		if (outType != BDocumentKit::R5_DOCUMENT_FORMAT)
+		if (outType != BDocumentKit::R5_DOCUMENT_FORMAT
+			&& outType != B_TRANSLATOR_BITMAP)
 			return B_NO_TRANSLATOR;
 		info->type = ODT_FORMAT;
 		info->quality = ODT_IN_QUALITY;
@@ -173,6 +184,14 @@ ODTTranslator::Translate(BPositionIO* source, const translator_info* info,
 		return B_BAD_VALUE;
 	if (outType == 0)
 		outType = BDocumentKit::R5_DOCUMENT_FORMAT;
+
+	if (outType == B_TRANSLATOR_BITMAP) {
+		static const char* const kPictures[] = {
+			"Thumbnails/thumbnail.png",
+			NULL
+		};
+		return embedded_picture_to_bitmap(source, kPictures, target);
+	}
 
 	BDocumentKit::page_setup setup;
 	BDocumentKit::default_page_setup(&setup, false);

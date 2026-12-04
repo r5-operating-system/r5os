@@ -416,6 +416,14 @@ protected:
 	virtual void FitValue(BString* result, const BPoseView*);
 	virtual int64 ReadValue();
 	virtual float PreferredWidth(const BPoseView*) const;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+private:
+	int32 fFolderState;
+		// folder_size_state of a folder (FolderSizes.h)
+// SPDX-SnippetEnd
 };
 
 

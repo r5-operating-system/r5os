@@ -110,6 +110,11 @@ All rights reserved.
 #include "Tracker.h"
 #include "TrackerString.h"
 #include "WidgetAttributeText.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "FolderSizes.h"
+// SPDX-SnippetEnd
 #include "WidthBuffer.h"
 
 
@@ -1413,6 +1418,14 @@ BPoseView::AddPoses(Model* model)
 	// the entries that it adds
 
 	// Desktop poses are added either in FilePanelPriv or DesktopPoseView
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// a window opened again counts its folders again
+	if (TargetModel() != NULL)
+		FolderSizes::ForgetChildrenOf(TargetModel()->NodeRef());
+// SPDX-SnippetEnd
 
 	// adding volumes is all there is to do for root directory
 	if (TargetModel()->IsRoot()) {
@@ -6298,6 +6311,21 @@ BPoseView::AttributeChanged(const BMessage* message)
 	const char* attrName;
 	if (message->FindString("attr", &attrName) != B_OK)
 		attrName = NULL;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A folder's own stat changes when something in it is added or removed:
+	// count it again. The notice Tracker sends when a count is done keeps
+	// it, and the count line shows the new total.
+	if (attrName == NULL) {
+		if (message->HasBool(kFolderSizeNoticeField)) {
+			if (fCountView != NULL)
+				fCountView->Invalidate();
+		} else
+			FolderSizes::Forget(&itemNode);
+	}
+// SPDX-SnippetEnd
 
 	Model* targetModel = TargetModel();
 	if (ContainerWindow()->ShouldHaveDraggableFolderIcon() && targetModel != NULL

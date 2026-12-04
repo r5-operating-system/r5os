@@ -68,6 +68,11 @@ All rights reserved.
 
 #include "Attributes.h"
 #include "FSUtils.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "FolderSizes.h"
+// SPDX-SnippetEnd
 #include "Model.h"
 #include "OpenWithWindow.h"
 #include "MimeTypes.h"
@@ -1039,6 +1044,11 @@ SizeAttributeText::SizeAttributeText(const Model* model,
 	const BColumn* column)
 	:
 	ScalarAttributeText(model, column)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	, fFolderState(kFolderSizeNotCounted)
+// SPDX-SnippetEnd
 {
 }
 
@@ -1054,6 +1064,18 @@ SizeAttributeText::ReadValue()
 		fValueIsDefined = volume.Capacity() != 0;
 		return volume.Capacity();
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// a folder shows the size of what is in it (TRACKER-2027.md, 2)
+	if (fModel->IsDirectory() && !fModel->IsVolume()) {
+		off_t size = 0;
+		fFolderState = FolderSizes::Get(fModel, &size);
+		fValueIsDefined = fFolderState == kFolderSizeKnown;
+		return fValueIsDefined ? size : kUnknownSize;
+	}
+// SPDX-SnippetEnd
 
 	if (fModel->IsDirectory() || fModel->IsQuery()
 		|| fModel->IsQueryTemplate() || fModel->IsSymLink()
@@ -1076,8 +1098,18 @@ SizeAttributeText::FitValue(BString* outString, const BPoseView* poseView)
 
 	fOldWidth = fColumn->Width();
 	if (!fValueIsDefined) {
-		*outString = "-";
-		fTruncatedWidth = poseView->StringWidth("-");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// "…" while a folder is counted, "–" where it is not
+		if (fModel->IsDirectory() && fFolderState == kFolderSizeCounting)
+			*outString = B_UTF8_ELLIPSIS;
+		else if (fModel->IsDirectory() && !fModel->IsVolume())
+			*outString = "â";
+		else
+			*outString = "-";
+		fTruncatedWidth = poseView->StringWidth(outString->String());
+// SPDX-SnippetEnd
 	} else
 		fTruncatedWidth = TruncFileSize(outString, fValue, poseView, fOldWidth);
 	fDirty = false;
