@@ -38,3 +38,14 @@ Application WritanHostileTest :
 	libr5doc.so
 	[ TargetLibstdc++ ]
 	;
+
+# A second program for the scripted QEMU run (scripts/writan-review-drag-guest.sh):
+# a drag source and input method events. Not in the image:
+#	jam -q WritanGuestTool
+UsePrivateHeaders app ;
+Application WritanGuestTool :
+	GuestTool.cpp
+	:
+	be
+	[ TargetLibsupc++ ]
+	;
