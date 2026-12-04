@@ -190,12 +190,13 @@ ParagraphLayout::_Analyse(FontFiles& fonts)
 	int32_t length16 = fUtf16.size();
 
 	// Bidirectional levels (UAX #9); the first strong character sets the
-	// paragraph's direction.
+	// paragraph's direction, unless the paragraph sets it.
 	UErrorCode error = U_ZERO_ERROR;
 	if (fBidi == NULL)
 		fBidi = ubidi_open();
 	UBiDi* bidi = (UBiDi*)fBidi;
-	ubidi_setPara(bidi, utf16, length16, UBIDI_DEFAULT_LTR, NULL, &error);
+	ubidi_setPara(bidi, utf16, length16,
+		fInput.rightToLeft ? 1 : UBIDI_DEFAULT_LTR, NULL, &error);
 	fRtl = U_SUCCESS(error) && (ubidi_getParaLevel(bidi) & 1) != 0;
 	fLevels.assign(length + 1, fRtl ? 1 : 0);
 	if (U_SUCCESS(error) && length16 > 0) {

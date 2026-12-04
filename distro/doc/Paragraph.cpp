@@ -259,7 +259,7 @@ BParagraph::SetTo(const BMessage* archive)
 		archive->GetInt32("list level", 0), (int32)B_LIST_LEVELS - 1));
 	a.flags = (uint32)archive->GetInt32("flags", 0)
 		& (B_PAGE_BREAK_BEFORE | B_KEEP_WITH_NEXT | B_COLUMN_BREAK_BEFORE
-			| B_DONT_HYPHENATE | B_CONTEXTUAL_SPACING);
+			| B_DONT_HYPHENATE | B_CONTEXTUAL_SPACING | B_RIGHT_TO_LEFT);
 	a.change = std::max<int32>(0, archive->GetInt32("change", 0));
 	a.shading = archive->GetColor("shading", make_color(0, 0, 0, 0));
 	a.border = (uint32)archive->GetInt32("border", 0)
@@ -316,7 +316,7 @@ BParagraph::SetTo(const BMessage* archive)
 		c.position = item.GetFloat("position", 0);
 		const char* runText = item.GetString("text", "");
 		// A field is one U+FFFC in a run of its own; anything else is text.
-		if (c.field < B_FIELD_PAGE_NUMBER || c.field > B_FIELD_FILE_NAME
+		if (c.field < B_FIELD_PAGE_NUMBER || c.field > B_FIELD_KEPT_END
 			|| strcmp(runText, "\xef\xbf\xbc") != 0)
 			c.field = B_FIELD_NONE;
 		if (c.field == B_FIELD_NONE || c.field == B_FIELD_PAGE_NUMBER

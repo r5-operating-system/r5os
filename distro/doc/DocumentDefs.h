@@ -47,7 +47,8 @@ enum {
 	// 5: hidden text, capitals, character spacing and position,
 	// contextual spacing, paragraph borders and shading, first-page and
 	// even-page headers and footers, more fields, list patterns,
-	// subject and keywords, a row's height.
+	// subject and keywords, a row's height; what a translator kept as
+	// read, right-to-left paragraphs and a watermark.
 };
 
 // The BFS attributes of a document. Quill writes them on save, a translator
@@ -182,7 +183,28 @@ enum document_field {
 	B_FIELD_TIME			= 9,
 	B_FIELD_AUTHOR			= 10,
 	B_FIELD_TITLE			= 11,
-	B_FIELD_FILE_NAME		= 12
+	B_FIELD_FILE_NAME		= 12,
+	// Format version 5: something a translator read and kept as it was
+	// (BDocument::AddKept(); field_target is its ID). B_FIELD_KEPT shows
+	// the kept text. B_FIELD_KEPT_START and B_FIELD_KEPT_END show nothing:
+	// the text between them is a Word field's result, a content control or
+	// a form field the person can still edit.
+	B_FIELD_KEPT			= 13,
+	B_FIELD_KEPT_START		= 14,
+	B_FIELD_KEPT_END		= 15
+};
+
+
+// What a kept piece is (format version 5, BDocument::AddKept()).
+enum {
+	B_KEPT_BLOCK			= 0x0001,	// it stands for a whole paragraph
+										// (or, as a range, whole paragraphs)
+	B_KEPT_EQUATION			= 0x0002,	// an equation: "docx" Office Math,
+										// "odt" MathML
+	B_KEPT_FIELD			= 0x0004,	// a range: a field and its result
+	B_KEPT_CONTROL			= 0x0008,	// a range: a content control
+	B_KEPT_FORM				= 0x0010	// a form field: a check box or a
+										// list shows its value as the text
 };
 
 
@@ -248,7 +270,10 @@ enum {
 	B_DONT_HYPHENATE			= 0x0008,
 	// Format version 5: space before and after is dropped between two
 	// paragraphs of the same style that both have this flag.
-	B_CONTEXTUAL_SPACING		= 0x0010
+	B_CONTEXTUAL_SPACING		= 0x0010,
+	// Format version 5: the paragraph runs from right to left, whatever
+	// its first letter, and its alignment is mirrored.
+	B_RIGHT_TO_LEFT				= 0x0020
 };
 
 
@@ -365,6 +390,24 @@ enum {
 };
 
 
+// A text watermark behind the text of every page (format version 5,
+// BDocument::SetWatermark()).
+struct watermark_format {
+	font_family		family;			// "" takes the document default
+	rgb_color		color;			// alpha below 255 is see-through
+	float			width;			// of the box the text is stretched
+	float			height;			// to, points; 0 for one that fits
+									// the page
+	uint32			flags;			// B_WATERMARK_DIAGONAL
+	uint32			_reserved[4];
+};
+
+
+enum {
+	B_WATERMARK_DIAGONAL	= 0x0001	// from lower left to upper right
+};
+
+
 // The flows of a section: the body, and the header and footer on its pages.
 enum document_flow {
 	B_BODY_FLOW			= 0,
@@ -433,6 +476,8 @@ void	default_page_setup(page_setup* setup, bool letter);
 // A bullet list ("•", "◦", "▪") or a numbered list ("1.", "a.", "i."),
 // nine levels.
 void	default_list_format(list_format* levels, list_kind kind);
+// Format version 5: light gray, see-through, diagonal, as large as fits.
+void	default_watermark_format(watermark_format* format);
 
 bool	operator==(const character_attributes& a,
 			const character_attributes& b);

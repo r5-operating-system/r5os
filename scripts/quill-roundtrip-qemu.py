@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+"""Boot a private image copy and round-trip Word samples through Quill.
+
+Every .docx in <samples> is opened in Quill, saved as DOCX and as ODT, and
+both are opened again (scripts/quill-roundtrip-guest.sh). The files Quill
+saved (q-<name>.docx and q-<name>.odt, through File > Save as) are
+copied to <out-dir>/up, where quill-docx-samples.ps1 -Check
+-CheckDir finds them. Does not call scripts/run-qemu-r5.sh and does not
+stop another QEMU. The image copy and the stage are removed at the end.
+
+Usage: quill-roundtrip-qemu.py <image> <out-dir> <samples>
+"""
+
+import glob
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_spec = importlib.util.spec_from_file_location(
+    "quill_hostile", os.path.join(ROOT, "scripts", "quill-hostile-qemu.py"))
+hostile = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(hostile)
+GUEST = os.path.join(ROOT, "scripts", "quill-roundtrip-guest.sh")
+# Characters of a file name as QEMU key codes; letters and digits are
+# their own.
+KEYS = {"-": "minus", ".": "dot", "_": "shift+minus"}
+
+
+def main():
+    if len(sys.argv) < 4:
+        print(__doc__)
+        return 2
+    source = sys.argv[1]
+    out = os.path.abspath(sys.argv[2])
+    samples = sorted(glob.glob(os.path.join(sys.argv[3], "*.docx")))
+    up = os.path.join(out, "up")
+    os.makedirs(up, exist_ok=True)
+    image = os.path.join("/tmp", "quill-roundtrip.image")
+    stage = os.path.join("/tmp", "quill-roundtrip-stage")
+    serial = os.path.join(out, "serial.log")
+    qmp_path = os.path.join("/tmp", "quill-roundtrip-qmp.sock")
+    for name in (serial, qmp_path):
+        if os.path.exists(name):
+            os.remove(name)
+    if os.path.isdir(stage):
+        shutil.rmtree(stage)
+    os.makedirs(stage)
+    print("copying", source)
+    shutil.copyfile(source, image)
+    with open(GUEST, newline="") as handle:
+        guest = handle.read().replace("\r\n", "\n")
+    with open(os.path.join(stage, "quilltest"), "w", newline="\n") as handle:
+        handle.write(guest)
+    with open(os.path.join(stage, "UserBootscript"), "w",
+              newline="\n") as handle:
+        handle.write("#!/bin/sh\n/bin/sh /boot/home/quilltest &\n")
+    boot = "myfs/home/config/settings/boot"
+    cmds = [
+        "mkdir myfs/home/config/settings",
+        "mkdir " + boot,
+        "mkdir myfs/home/rt",
+        "rm " + boot + "/UserBootscript",
+        "rm myfs/home/quilltest",
+        "cp :%s/quilltest myfs/home/quilltest" % stage,
+        "cp :%s/UserBootscript %s/UserBootscript" % (stage, boot),
+    ]
+    for sample in samples:
+        cmds.append("cp :%s myfs/home/rt/%s"
+                    % (sample, os.path.basename(sample)))
+    text = hostile.bfs(image, cmds)
+    if "Unmounting FS failed" in text:
+        print(text[-2000:])
+        return 1
+    print("planted", len(samples), "samples")
+    qemu = subprocess.Popen([
+        "qemu-system-x86_64", "-name", "R5-quill-roundtrip",
+        "-machine", "pc,accel=kvm", "-cpu", "host", "-m", "3072",
+        "-smp", "4", "-display", "none",
+        "-drive", "file=%s,format=raw,if=ide,index=0,media=disk" % image,
+        "-vga", "std", "-usb", "-device", "usb-tablet",
+        "-serial", "file:" + serial,
+        "-qmp", "unix:%s,server,nowait" % qmp_path],
+        stdout=subprocess.DEVNULL,
+        stderr=open(os.path.join(out, "qemu.err"), "w"))
+    code = 1
+    done = False
+    try:
+        qmp = None
+        for _ in range(200):
+            try:
+                qmp = hostile.Qmp(qmp_path)
+                break
+            except OSError:
+                time.sleep(0.1)
+        if qmp is None:
+            print("FAIL qmp")
+            return 1
+        seen = 0
+        started = False
+        next_enter = time.time() + 25
+        deadline = time.time() + 2400
+        while time.time() < deadline:
+            time.sleep(0.4)
+            if not started and time.time() >= next_enter:
+                qmp.keys("ret")
+                next_enter = time.time() + 20
+            try:
+                with open(serial, errors="replace") as handle:
+                    text = handle.read()
+                if not text.endswith("\n"):
+                    cut = text.rfind("\n")
+                    text = text[:cut + 1] if cut >= 0 else ""
+                lines = [line.strip() for line in text.splitlines()
+                         if "quill" in line.lower()
+                         or "runtime_loader" in line
+                         or "Error" in line or "error" in line]
+            except OSError:
+                lines = []
+            for line in lines[seen:]:
+                seen += 1
+                print(line, flush=True)
+                if "quill:" not in line:
+                    continue
+                words = line[line.index("quill:") + 6:].split()
+                if not words:
+                    continue
+                if words[0] == "start":
+                    started = True
+                elif words[0] == "shot" and len(words) > 1:
+                    qmp.shot(os.path.join(out, words[1] + ".ppm"))
+                elif words[0] == "key" and len(words) > 1:
+                    qmp.keys(words[1])
+                elif words[0] == "type" and len(words) > 1:
+                    for char in words[1]:
+                        qmp.keys(KEYS.get(char, char))
+                        time.sleep(0.05)
+                elif words[0] == "done":
+                    done = True
+                    deadline = time.time()
+            if qemu.poll() is not None:
+                break
+        code = 0 if started and done else 1
+    finally:
+        if qemu.poll() is None:
+            qemu.terminate()
+            try:
+                qemu.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                qemu.kill()
+        # What Quill saved (q-*), out of the image before it goes.
+        listing = hostile.bfs(image, ["ls myfs/home/rt"])
+        for name in sorted(set(listing.split())):
+            if name.startswith("q-") and (name.endswith(".docx")
+                                          or name.endswith(".odt")):
+                hostile.bfs(image, ["cp myfs/home/rt/%s :%s/%s"
+                                    % (name, up, name)])
+        print("copied out:", sorted(os.listdir(up)))
+        if os.path.isfile(image):
+            os.remove(image)
+        if os.path.isdir(stage):
+            shutil.rmtree(stage, ignore_errors=True)
+        print("removed image copy")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

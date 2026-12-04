@@ -28,6 +28,7 @@
 #include <document/ChartBlock.h>
 #include <document/ContentsBlock.h>
 #include <document/Document.h>
+#include <document/DocumentLimits.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
@@ -598,6 +599,8 @@ DocumentLayout::_Input(const BDocument& document,
 	input.alignment = attributes.alignment;
 	input.lineSpacing = attributes.line_spacing > 0
 		? attributes.line_spacing : 1.0f;
+	input.rightToLeft
+		= (attributes.flags & BDocumentKit::B_RIGHT_TO_LEFT) != 0;
 	for (int32 i = 0; i < paragraph->CountTabStops(); i++) {
 		BDocumentKit::tab_stop stop = paragraph->TabStopAt(i);
 		input.tabs.push_back(LayoutTab(stop.position, stop.kind));
@@ -735,6 +738,7 @@ DocumentLayout::_Input(const BDocument& document,
 	hash = hash_value(hash, input.firstIndent);
 	hash = hash_value(hash, input.alignment);
 	hash = hash_value(hash, input.lineSpacing);
+	hash = hash_value(hash, input.rightToLeft ? 1 : 0);
 	for (size_t i = 0; i < input.hyphens.size(); i++)
 		hash = hash_value(hash, input.hyphens[i]);
 	for (size_t i = 0; i < input.tabs.size(); i++) {
@@ -875,16 +879,26 @@ DocumentLayout::_FieldText(const BDocument& document,
 				? std::string(title) : std::string();
 		}
 		case B_FIELD_FILE_NAME:
-		{
-			const char* title = document.Title();
-			return title != NULL && title[0] != '\0'
-				? std::string(title) : std::string("Document");
-		}
+			return fFileName;
 		case B_FIELD_BOOKMARK:
 		case B_FIELD_COMMENT_START:
 		case B_FIELD_COMMENT_END:
+		case B_FIELD_KEPT_START:
+		case B_FIELD_KEPT_END:
 			// A place in the text, not shown: a zero width space.
 			return "\xe2\x80\x8b";
+		case B_FIELD_KEPT:
+		{
+			// An equation, a check box or something else the file had:
+			// the text it was read with.
+			BString text;
+			if (document.GetKept(look.field_target, &text, NULL) != B_OK
+				|| text.IsEmpty())
+				return "\xe2\x80\x8b";
+			text.ReplaceAll('\n', ' ');
+			return std::string(text.String(),
+				utf8_prefix(text.String(), text.Length(), 4096));
+		}
 		case B_FIELD_NOTE:
 		{
 			std::map<int32, int32>::const_iterator found
@@ -1070,6 +1084,7 @@ DocumentLayout::_Layout(const BDocument& document)
 	fNoteFirstBox.clear();
 	fNoteLayouts.clear();
 	fNeedsPages = false;
+	fWatermark = document.Watermark(&fWatermarkFormat);
 	_NumberNotes(document);
 	std::set<int32> placedNotes;
 	int32 endnoteFirstLine = -1;
@@ -2162,7 +2177,6 @@ DocumentLayout::_LayoutFlows(const BDocument& document,
 	using namespace BDocumentKit;
 
 	fFlowFirstBox.clear();
-	static const int32 kFlows[] = { B_HEADER_FLOW, B_FOOTER_FLOW };
 	static const uint32 kFlags[] = { B_PAGE_HEADER, B_PAGE_FOOTER };
 	auto flowForPage = [](const page_setup& setup, bool firstPage, bool even,
 			bool header) -> int32 {
@@ -3066,6 +3080,59 @@ DocumentLayout::DrawPaper(BView* view, int32 index) const
 	view->SetDrawingMode(B_OP_COPY);
 	view->SetHighColor(255, 255, 255);
 	view->FillRect(frame);
+	if (!fWatermark.empty())
+		_DrawWatermark(view, frame);
+}
+
+
+//! The document's watermark, behind the text: stretched to its box, or to
+//! half the page's diagonal (half its width when level), centred.
+void
+DocumentLayout::_DrawWatermark(BView* view, BRect page) const
+{
+	using namespace BDocumentKit;
+
+	bool diagonal = (fWatermarkFormat.flags & B_WATERMARK_DIAGONAL) != 0;
+	float across = diagonal ? sqrtf(page.Width() * page.Width()
+		+ page.Height() * page.Height()) : page.Width();
+	float width = fWatermarkFormat.width > 0 ? fWatermarkFormat.width
+		: std::max(36.0f, across * 0.5f);
+	BFont font;
+	if (fWatermarkFormat.family[0] == '\0'
+		|| font.SetFamilyAndStyle(fWatermarkFormat.family, NULL) != B_OK)
+		font.SetFamilyAndStyle("Noto Sans", "Regular");
+	font.SetSize(100);
+	float measured = font.StringWidth(fWatermark.c_str());
+	if (measured <= 0)
+		return;
+	float size = std::min(400.0f, 100 * width / measured);
+	if (fWatermarkFormat.height > 0)
+		size = std::min(size, fWatermarkFormat.height);
+	font.SetSize(size);
+	font.SetRotation(diagonal ? 45 : 0);
+	measured = font.StringWidth(fWatermark.c_str());
+	font_height height;
+	font.GetHeight(&height);
+	float angle = diagonal ? (float)M_PI / 4 : 0;
+	float dx = cosf(angle);
+	float dy = -sinf(angle);
+	// From the middle back half the text, then down half its cap height,
+	// across the line.
+	float drop = (height.ascent * 0.7f) / 2;
+	BPoint center((page.left + page.right) / 2, (page.top + page.bottom) / 2);
+	BPoint start(center.x - dx * measured / 2 - dy * drop,
+		center.y - dy * measured / 2 + dx * drop);
+
+	view->PushState();
+	view->SetDrawingMode(B_OP_ALPHA);
+	view->SetBlendingMode(B_CONSTANT_ALPHA, B_ALPHA_OVERLAY);
+	rgb_color color = fWatermarkFormat.color;
+	if (color.alpha == 0)
+		color.alpha = 255;
+	view->SetHighColor(color);
+	view->SetFont(&font);
+	view->DrawString(fWatermark.c_str(), start);
+	view->PopState();
 }
 
 

@@ -92,11 +92,14 @@ struct ParagraphInput {
 	float			defaultTab;		// every so many points after them
 	std::vector<int32_t> hyphens;	// where a word may be broken with a
 									// hyphen (bytes, ascending)
+	bool			rightToLeft;	// the paragraph's direction is set;
+									// else its first strong letter's
 
 	ParagraphInput()
 		:
 		width(400), leftIndent(0), rightIndent(0), firstIndent(0),
-		alignment(kAlignLeft), lineSpacing(1.0f), defaultTab(36)
+		alignment(kAlignLeft), lineSpacing(1.0f), defaultTab(36),
+		rightToLeft(false)
 	{
 	}
 };

@@ -112,6 +112,12 @@ ZIP local headers in OpenDocument files Quill writes, and the fallback picture f
 License: MIT
 Source: https://github.com/storytold/wordcraft
 
+# craft-libs
+How Quill keeps the parts of Word and OpenDocument files it does not read, merges Word's settings, and reads and writes watermarks, right-to-left paragraphs and OpenDocument list labels and row heights. Translated to C++, no Rust. Taken under MIT from MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the craft-libs contributors. Commit 5299d8d97dc04648dff735d1bd6f60bd18f10b35.
+
+License: MIT
+Source: https://github.com/storytold/craft-libs
+
 # vkQuake2
 Quake II on Vulkan (vkQuake2 1.5.10, id Software Quake II v3.21, Krzysztof Kondrak, and AMD Vulkan Memory Allocator). Source offer: fork branch r5 pinned in distro/vkquake2/vkquake2.ref and build script in distro/vkquake2/build-vkquake2.sh.
 

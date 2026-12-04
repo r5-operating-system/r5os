@@ -74,6 +74,10 @@ public:
 			// Lays the whole document out again; a paragraph that did not
 			// change keeps its lines.
 			void				Layout(const BDocument& document);
+			// The name the file-name field shows; the program knows it,
+			// the document does not.
+			void				SetFileName(const char* name)
+									{ fFileName = name != NULL ? name : ""; }
 
 			float				Width() const { return fWidth; }
 
@@ -205,6 +209,8 @@ private:
 			static void			_DrawShape(BView* view,
 									const Decoration& decoration,
 									BRect rect);
+			void				_DrawWatermark(BView* view,
+									BRect page) const;
 			// The paragraphs of a table cell, the boxes not yet added;
 			// returns the height of their lines.
 			float				_LayoutParagraphs(const BDocument& document,
@@ -263,6 +269,9 @@ private:
 				// note -> its first box
 			std::map<int32, NoteLayout> fNoteLayouts;
 			std::map<int32, int32> fNoteNumbers;
+			std::string			fFileName;
+			std::string			fWatermark;
+			BDocumentKit::watermark_format fWatermarkFormat;
 				// note -> its number among those of its kind
 			std::vector<int32>	fEndnotes;
 			std::map<std::pair<int32, int32>, int32> fHeadingPages;

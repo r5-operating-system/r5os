@@ -85,6 +85,17 @@ default_list_format(list_format* levels, list_kind kind)
 }
 
 
+void
+default_watermark_format(watermark_format* format)
+{
+	*format = watermark_format();
+	format->color = make_color(192, 192, 192, 128);
+	format->width = 0;
+	format->height = 0;
+	format->flags = B_WATERMARK_DIAGONAL;
+}
+
+
 static bool
 same_color(const rgb_color& a, const rgb_color& b)
 {

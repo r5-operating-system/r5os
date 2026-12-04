@@ -142,6 +142,8 @@ public:
 			bool				ShowComments() const
 									{ return fShowComments; }
 			void				SetShowComments(bool show);
+			// What a file-name field shows.
+			void				SetFileName(const char* name);
 			// A comment on the selection (the word at the caret), its card
 			// open for typing.
 			void				NewComment();

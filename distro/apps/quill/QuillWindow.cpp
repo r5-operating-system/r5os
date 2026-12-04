@@ -1136,6 +1136,7 @@ QuillWindow::_UpdateTitle()
 	else
 		title = B_TRANSLATE("Untitled");
 	SetTitle(title);
+	fPageView->SetFileName(title);
 }
 
 

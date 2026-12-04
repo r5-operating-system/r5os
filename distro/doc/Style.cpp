@@ -266,7 +266,7 @@ BStyle::SetTo(const BMessage* archive)
 		p.first_line_indent);
 	p.flags = (uint32)archive->GetInt32("flags", 0)
 		& (B_PAGE_BREAK_BEFORE | B_KEEP_WITH_NEXT | B_COLUMN_BREAK_BEFORE
-			| B_DONT_HYPHENATE | B_CONTEXTUAL_SPACING);
+			| B_DONT_HYPHENATE | B_CONTEXTUAL_SPACING | B_RIGHT_TO_LEFT);
 	p.shading = archive->GetColor("shading", make_color(0, 0, 0, 0));
 	p.border = (uint32)archive->GetInt32("border", 0)
 		& (B_BORDER_TOP | B_BORDER_LEFT | B_BORDER_BOTTOM | B_BORDER_RIGHT);

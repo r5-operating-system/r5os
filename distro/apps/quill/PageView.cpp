@@ -804,6 +804,14 @@ PageView::CurrentPage() const
 
 
 void
+PageView::SetFileName(const char* name)
+{
+	fLayout.SetFileName(name);
+	_Relayout();
+}
+
+
+void
 PageView::_Relayout()
 {
 	fLayout.Layout(*fDocument);
