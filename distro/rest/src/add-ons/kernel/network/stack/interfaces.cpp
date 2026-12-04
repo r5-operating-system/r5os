@@ -229,6 +229,15 @@ InterfaceAddress::SetTo(const ifaliasreq& request)
 		status = SetDestination((const sockaddr*)&request.ifra_broadaddr);
 	if (status == B_OK)
 		status = SetMask((const sockaddr*)&request.ifra_mask);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (status == B_OK) {
+		const uint32 kUserFlags = IFAF_AUTO_CONFIGURED | IFAF_CONFIGURING
+			| IFAF_TENTATIVE;
+		flags = (flags & ~kUserFlags) | (request.ifra_flags & kUserFlags);
+	}
+// SPDX-SnippetEnd
 
 	return status;
 }
@@ -872,6 +881,39 @@ Interface::Control(net_domain* domain, int32 option, ifreq& request,
 					(sockaddr*)&aliasRequest.ifra_destination);
 			}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (status == B_OK) {
+				const uint32 kUserFlags = IFAF_AUTO_CONFIGURED
+					| IFAF_CONFIGURING | IFAF_TENTATIVE;
+				bool wasTentative = (address->flags & IFAF_TENTATIVE) != 0;
+				address->flags = (address->flags & ~kUserFlags)
+					| (aliasRequest.ifra_flags & kUserFlags);
+				bool isTentative = (address->flags & IFAF_TENTATIVE) != 0;
+				if (wasTentative && !isTentative && address->local != NULL) {
+					domain_datalink* datalink = DomainDatalink(domain->family);
+					if (datalink != NULL && datalink->first_protocol != NULL) {
+						status = datalink->first_protocol->module->change_address(
+							datalink->first_protocol, address, SIOCAIFADDR,
+							NULL, address->local);
+					}
+					if (status == B_OK) {
+						address->AddDefaultRoutes(SIOCSIFADDR);
+						if (domain->family == AF_INET6) {
+							extern void r5_rebind_ipv6_offlink_routes(
+								Interface* interface,
+								net_domain_private* domain,
+								InterfaceAddress* source);
+							r5_rebind_ipv6_offlink_routes(this,
+								(net_domain_private*)domain, address);
+						}
+						notify_interface_changed(this);
+					}
+				}
+			}
+// SPDX-SnippetEnd
+
 			address->ReleaseReference();
 			return status;
 		}
@@ -1031,6 +1073,18 @@ Interface::CreateDomainDatalinkIfNeeded(net_domain* domain)
 	fDatalinkTable.Insert(datalink);
 
 	status_t status = get_domain_datalink_protocols(this, domain);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (status == B_OK && (flags & IFF_UP) != 0
+		&& datalink->first_info != NULL
+		&& datalink->first_info->interface_up != NULL) {
+		// If the interface is already up (e.g. from IPv4) when a domain
+		// datalink is created on demand, bring the new datalink up so
+		// ipv6_datagram caches hardware_address before DAD sends from ::.
+		status = datalink->first_info->interface_up(datalink->first_protocol);
+	}
+// SPDX-SnippetEnd
 	if (status == B_OK)
 		return B_OK;
 
@@ -1345,16 +1399,19 @@ add_interface_address(Interface* interface, net_domain_private* domain,
 			interface->RemoveAddress(address);
 	}
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	if (status == B_OK) {
-		// SIOCAIFADDR / ADD_ALIAS used to skip this; IPv6 SLAAC then had
-		// no RTF_LOCAL host route, so ping to the ULA went off-link.
-		address->AddDefaultRoutes(SIOCSIFADDR);
-		if (domain->family == AF_INET6) {
-			extern void r5_rebind_ipv6_offlink_routes(Interface* interface,
-				net_domain_private* domain, InterfaceAddress* source);
-			r5_rebind_ipv6_offlink_routes(interface, domain, address);
+		if ((address->flags & IFAF_TENTATIVE) == 0) {
+			// SIOCAIFADDR / ADD_ALIAS used to skip this; IPv6 SLAAC then had
+			// no RTF_LOCAL host route, so ping to the ULA went off-link.
+			// Tentative addresses stay off routes until DAD clears IFAF_TENTATIVE.
+			address->AddDefaultRoutes(SIOCSIFADDR);
+			if (domain->family == AF_INET6) {
+				extern void r5_rebind_ipv6_offlink_routes(Interface* interface,
+					net_domain_private* domain, InterfaceAddress* source);
+				r5_rebind_ipv6_offlink_routes(interface, domain, address);
+			}
 		}
 // SPDX-SnippetEnd
 		notify_interface_changed(interface);

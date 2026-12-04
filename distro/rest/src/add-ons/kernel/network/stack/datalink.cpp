@@ -506,6 +506,15 @@ datalink_is_local_address(net_domain* domain, const struct sockaddr* address,
 	uint32 matchedType = 0;
 
 	InterfaceAddress* interfaceAddress = get_interface_address(address);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (interfaceAddress != NULL
+		&& (interfaceAddress->flags & IFAF_TENTATIVE) != 0) {
+		interfaceAddress->ReleaseReference();
+		interfaceAddress = NULL;
+	}
+// SPDX-SnippetEnd
 	if (interfaceAddress == NULL) {
 		// Check for matching broadcast address
 		if ((domain->address_module->flags

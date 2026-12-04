@@ -1441,7 +1441,8 @@ ipv6_prefer_nonlocal_source(net_interface* interface, sockaddr_in6& source,
 
 	net_interface_address* address = NULL;
 	while (sDatalinkModule->get_next_interface_address(interface, &address)) {
-		if (address->local == NULL || address->local->sa_family != AF_INET6)
+		if (address->local == NULL || address->local->sa_family != AF_INET6
+			|| (address->flags & IFAF_TENTATIVE) != 0)
 			continue;
 		const sockaddr_in6* local
 			= (const sockaddr_in6*)address->local;
