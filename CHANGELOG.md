@@ -9,6 +9,44 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-04 - Writan: fixes from the code review (A1-A32, B1-B34, C1-C27)
+
+- Problem: the code review of 4 Dec (`generated/WRITAN-REVIEW-4DEC.md`)
+  listed 93 findings. High: autosave wrote over ODT/DOCX/RTF/TXT files
+  even when content was lost (A2); saving truncated the file before writing
+  (A3); Save as overwrote a file whose name got the extension (A4); tracked
+  typing copied the whole document (B6); no I-beam, input methods,
+  auto-scroll or drag and drop (B23-B26); a zip part read twice was not
+  counted and a part named `document.xml` anywhere got the main-part cap
+  (C1, C2); STYL run counts were trusted (C3); RTF `\u` surrogate pairs
+  became invalid UTF-8 (C4); DOCX and ODT wrote control characters into
+  XML (C5, C6); infinite or huge lengths reached the writers' `lroundf`
+  (C7); no limit on sections, and each section parsed its header again
+  (C8).
+- What changed: three commits, one per area. Saving goes through
+  `r5_replace_file()`; autosave writes over the file only for R5
+  documents or ODT/DOCX with nothing lost, otherwise a recovery copy and a
+  question on close. Word's alignment keys Cmd+L/E/R/J. Tracked edits copy
+  only the touched blocks. PageView: I-beam and link cursor, input
+  methods (B_INPUT_METHOD_AWARE), auto-scroll with a `BMessageRunner`, drag
+  and drop of the selection (move, or copy with Control or Option) and of
+  text, pictures and files from elsewhere. Zip budget counts every unpack
+  and takes the main part by name. New `BDocumentKit::unflatten_run_array()`
+  checks a run array before `BTextView::UnflattenRunArray()`. New
+  `BEditHistory::UndoStep()`/`RedoStep()`. `kMaxSections` 1000. Lengths
+  finite and clamped (`Measure.h`), `pugi::format_skip_control_chars` in
+  both writers, RTF joins surrogate pairs. DOCX and ODT translators are
+  `BaseTranslator`s with a config view; RTF no longer makes its own
+  `BApplication`. Kept part names that leave the package are not written
+  (`ZipName.h`). Hostile samples for C1-C8 in
+  `distro/apps/writan/test/hostile`, with checks in `WritanHostileTest`.
+- Not done: B8 (incremental relayout, needs per-block layout checkpoints,
+  its own round); B31 (a reason for a NULL edit, API choice for the owner);
+  A29 (FontFiles stays portable for the host layout test).
+- Mistake: a read-only `git show`/`git log` was run from WSL on the shared
+  tree, against the rule; it changed nothing that was checked afterwards.
+- Tested: see the report of this round (build and QEMU result below).
+
 ## 2026-12-04 - Writan round 7: floating pictures, TOC page numbers, Layout menu, AutoCorrect, Symbol, German hyphenation (build 10092)
 
 - **Problem:** a floating picture from Word stood on its own lines (#4831); a table of contents saved by Writan had no page numbers and its dot leader ran past the number (#4834, #4837); Writan had no Layout menu, no newspaper columns, no Change case, no Insert > Symbol and no AutoCorrect; German had no hyphenation. Round 7 of `generated/WRITAN-ROUND7-PROMPT.md`, parts a to e and the patterns of h.

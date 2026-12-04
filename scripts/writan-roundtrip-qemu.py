@@ -11,6 +11,10 @@ copied to <out-dir>/up, where writan-docx-samples.ps1 -Check
 stop another QEMU. The image copy and the stage are removed at the end.
 
 Usage: writan-roundtrip-qemu.py <image> <out-dir> <samples>
+
+R5_WRITAN_GUEST names another guest script (writan-review-guest.sh), and
+R5_WRITAN_TEST a WritanHostileTest binary, planted with the hostile set in
+/boot/home/hostile. The samples may be .docx, .odt and .rtf.
 """
 
 import glob
@@ -26,7 +30,9 @@ _spec = importlib.util.spec_from_file_location(
     "writan_hostile", os.path.join(ROOT, "scripts", "writan-hostile-qemu.py"))
 hostile = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(hostile)
-GUEST = os.path.join(ROOT, "scripts", "writan-roundtrip-guest.sh")
+GUEST = os.environ.get("R5_WRITAN_GUEST",
+    os.path.join(ROOT, "scripts", "writan-roundtrip-guest.sh"))
+TEST = os.environ.get("R5_WRITAN_TEST", "")
 # Characters of a file name as QEMU key codes; letters and digits are
 # their own.
 KEYS = {"-": "minus", ".": "dot", "_": "shift+minus"}
@@ -38,8 +44,8 @@ def main():
         return 2
     source = sys.argv[1]
     out = os.path.abspath(sys.argv[2])
-    samples = sorted(glob.glob(os.path.join(sys.argv[3], "*.docx"))
-                     + glob.glob(os.path.join(sys.argv[3], "*.odt")))
+    samples = sorted(sum((glob.glob(os.path.join(sys.argv[3], pattern))
+        for pattern in ("*.docx", "*.odt", "*.rtf")), []))
     up = os.path.join(out, "up")
     os.makedirs(up, exist_ok=True)
     image = os.path.join("/tmp", "writan-roundtrip.image")
@@ -74,6 +80,12 @@ def main():
     for sample in samples:
         cmds.append("cp :%s myfs/home/rt/%s"
                     % (sample, os.path.basename(sample)))
+    if TEST:
+        cmds += ["mkdir myfs/home/hostile", "rm myfs/home/WritanHostileTest",
+                 "cp :%s myfs/home/WritanHostileTest" % TEST]
+        for name in sorted(os.listdir(hostile.HOSTILE)):
+            cmds.append("cp :%s/%s myfs/home/hostile/%s"
+                        % (hostile.HOSTILE, name, name))
     text = hostile.bfs(image, cmds)
     if "Unmounting FS failed" in text:
         print(text[-2000:])
@@ -137,6 +149,11 @@ def main():
                     qmp.shot(os.path.join(out, words[1] + ".ppm"))
                 elif words[0] == "key" and len(words) > 1:
                     qmp.keys(words[1])
+                elif words[0] == "click" and len(words) > 2:
+                    qmp.click(words[1], words[2],
+                              words[3] if len(words) > 3 else None)
+                elif words[0] == "drag" and len(words) > 4:
+                    qmp.drag(words[1], words[2], words[3], words[4])
                 elif words[0] == "type" and len(words) > 1:
                     for char in words[1]:
                         qmp.keys(KEYS.get(char, char))

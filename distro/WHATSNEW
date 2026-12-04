@@ -1,3 +1,13 @@
+R5 2026.1-dev Build 10093 - Writan keeps your work safe
+
+Writan now saves the careful way. It writes the new version next to your file and only then swaps them, so a crash or a full disk can't leave you with half a document. When a Word or OpenDocument file holds something Writan can't keep, automatic saving no longer writes over it. Your changes go to a safe copy, and Writan asks when you close the window.
+
+You can drag text around now. Select a few words and drag them somewhere else in the document, or hold Control to drag a copy. Drop text, a picture or a file from another program right onto the page. Drag past the edge of the window and the page scrolls along with you.
+
+The pointer turns into a text cursor over the page, and into a hand over a link when you hold Command. Typing with an input method, for Japanese or Chinese for example, shows the words as you compose them. Align left, center, right and justify have Word's shortcuts: Command with L, E, R and J.
+
+Opening a damaged or deliberately broken document is safer too. Strange sizes, endless sections, broken emoji in RTF files and oversized pictures are now caught, and a file Writan saves never contains characters Word refuses.
+
 R5 2026.1-dev Build 10092 - Pictures that text flows around
 
 In Writan, a picture can now float on the page, the way it does in Word. Choose Square or Tight and the text runs beside it. Tight hugs the shape of a picture with a see-through background. Put a picture behind the text, like a light background image, or in front of it. Drag a picture to move it, or set exactly where it sits on the page in the side panel. Word and OpenDocument files keep all of this when you open and save them.
