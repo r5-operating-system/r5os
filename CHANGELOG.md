@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-04 - IPv6: router advertisements must have hop limit 255 (#4870, Janos Szenfner)
+
+- Problem: `SLAACClient` took a router advertisement whatever its hop limit when the raw socket did not hand over the IPv6 header, so an advertisement routed from off the link was not refused (RFC 4861 section 6.1.2).
+- Changed: Janos' PR asks for `IPV6_RECVHOPLIMIT` on the SLAAC socket and refuses an advertisement unless the hop limit is 255, also when it is unknown. R5 change on top: the message type is checked first. The socket gets every ICMPv6 message (MLD with hop limit 1, echo replies with 64), and each of those was logged as "RA ignored". The link-local check moved after the type check for the same reason.
+- Needs the kernel fix of #4879 (below): before it the hop limit was always 64 and every advertisement was refused.
+- Tested: VirtualBox bridged on a home LAN (4 Dec), with #4879 and the earlier check order: the routers' advertisements were taken and the ULA prefix applied; the "RA ignored: hop limit 1/64" lines were the other ICMPv6 messages. The reordered checks were not booted again. No real hardware.
+
 ## 2026-12-04 - IPv6: duplicate address detection runs, and programs get the real hop limit (#4879)
 
 - Problem: testing #4857 and #4870 on a LAN (VirtualBox bridged, 4 Dec) showed two kernel gaps. DAD for the link-local address could not send its Neighbor Solicitation from `::` (`NS send: General system error`), so no address was ever checked; on `main` this was hidden because net_server added the link-local address first and `SLAACClient` then skipped DAD. And `IPV6_RECVHOPLIMIT` always returned 64: `clone_buffer()` starts from a buffer with an empty first node, so `append_cloned_data()` never took over the stored IPv6 header, and `ipv6_process_ancillary_data_no_container()` compared the version the wrong way round.
