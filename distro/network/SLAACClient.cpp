@@ -599,6 +599,24 @@ SLAACClient::_ApplyAdvert(const uint8* buffer, ssize_t bytes,
 	if (bytes < (ssize_t)sizeof(struct nd_router_advert))
 		return B_BAD_VALUE;
 
+	const uint8* data = buffer;
+	ssize_t length = bytes;
+	bool haveHeader = length >= 40 && (data[0] >> 4) == 6;
+	if (haveHeader) {
+		hopLimit = data[7];
+		data += 40;
+		length -= 40;
+	}
+	if (length < (ssize_t)sizeof(struct nd_router_advert))
+		return B_BAD_VALUE;
+
+	// The socket gets every ICMPv6 message (MLD with hop limit 1, echo
+	// with 64, ...), so the checks below are only for advertisements.
+	const struct nd_router_advert* ra
+		= reinterpret_cast<const struct nd_router_advert*>(data);
+	if (ra->nd_ra_type != ND_ROUTER_ADVERT || ra->nd_ra_code != 0)
+		return B_BAD_VALUE;
+
 	// RFC 4861 section 6.1.2: a router advertisement comes from a link-local
 	// address with hop limit 255, so it cannot have been routed here.
 	if (!IN6_IS_ADDR_LINKLOCAL(&from.sin6_addr)) {
@@ -606,33 +624,16 @@ SLAACClient::_ApplyAdvert(const uint8* buffer, ssize_t bytes,
 			Device(), _ToString(from.sin6_addr).String());
 		return B_BAD_VALUE;
 	}
-
-	const uint8* data = buffer;
-	ssize_t length = bytes;
-	bool haveHeader = length >= 40 && (data[0] >> 4) == 6;
-	if (haveHeader)
-		hopLimit = data[7];
 	if (hopLimit != 255) {
 		if (hopLimit >= 0) {
-			syslog(LOG_INFO, "slaac %s: RA ignored: hop limit %d\n", Device(),
-				hopLimit);
+			syslog(LOG_INFO, "slaac %s: RA from %s ignored: hop limit %d\n",
+				Device(), _ToString(from.sin6_addr).String(), hopLimit);
 		} else {
-			syslog(LOG_INFO, "slaac %s: RA ignored: hop limit unknown\n",
-				Device());
+			syslog(LOG_INFO, "slaac %s: RA from %s ignored: hop limit "
+				"unknown\n", Device(), _ToString(from.sin6_addr).String());
 		}
 		return B_BAD_VALUE;
 	}
-	if (haveHeader) {
-		data += 40;
-		length -= 40;
-	}
-	if (length < (ssize_t)sizeof(struct nd_router_advert))
-		return B_BAD_VALUE;
-
-	const struct nd_router_advert* ra
-		= reinterpret_cast<const struct nd_router_advert*>(data);
-	if (ra->nd_ra_type != ND_ROUTER_ADVERT || ra->nd_ra_code != 0)
-		return B_BAD_VALUE;
 
 	uint16 lifetime = ntohs(ra->nd_ra_router_lifetime);
 	syslog(LOG_INFO, "slaac %s: RA from %s lifetime=%u M=%d O=%d\n",
