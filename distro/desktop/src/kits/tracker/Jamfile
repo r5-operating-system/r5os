@@ -83,6 +83,11 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			QueryPoseView.cpp
 			RecentItems.cpp
 			RegExp.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+			RenameMany.cpp
+# SPDX-SnippetEnd
 			SelectionWindow.cpp
 			Settings.cpp
 			SettingsViews.cpp
@@ -161,6 +166,11 @@ DoCatalogs libtracker.so :
 	QueryContainerWindow.cpp
 	QueryPoseView.cpp
 	RegExp.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	RenameMany.cpp
+# SPDX-SnippetEnd
 	SelectionWindow.cpp
 	SettingsViews.cpp
 	Shortcuts.cpp

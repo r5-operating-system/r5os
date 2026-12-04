@@ -114,6 +114,7 @@ All rights reserved.
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include "FolderSizes.h"
+#include "RenameMany.h"
 // SPDX-SnippetEnd
 #include "WidthBuffer.h"
 
@@ -2785,6 +2786,14 @@ BPoseView::MessageReceived(BMessage* message)
 			if (pose == NULL)
 				break;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// several files: one name for all of them (TRACKER-2027.md, 3b)
+			if (CountSelected() > 1)
+				rename_many_begin(this);
+// SPDX-SnippetEnd
+
 			BPoint poseLoc;
 			if (ViewMode() == kListMode)
 				poseLoc = BPoint(0, CurrentPoseList()->IndexOf(pose) * fListElemHeight);
@@ -2792,9 +2801,31 @@ BPoseView::MessageReceived(BMessage* message)
 				poseLoc = pose->Location(this);
 
 			pose->EditFirstWidget(poseLoc, this);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// the name could not be edited (a read-only disk): nothing to do
+			if (ActivePose() == NULL)
+				rename_many_end(this);
+// SPDX-SnippetEnd
 			break;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kRenameManyChanged:
+		{
+			BView* scrollView = FindView("BorderView");
+			BTextView* textView = scrollView != NULL
+				? dynamic_cast<BTextView*>(
+					scrollView->FindView("WidgetTextView")) : NULL;
+			if (textView != NULL)
+				rename_many_update_hint(this, textView->Text());
+			break;
+		}
+
+// SPDX-SnippetEnd
 		case kOpenParentDir:
 			OpenParent();
 			break;
