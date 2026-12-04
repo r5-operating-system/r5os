@@ -315,7 +315,35 @@ EOF
 	done
 	"$REPO_TOOL" update -C "$DL" -q -t "$CACHE" "$OUT" "$list"
 else
-	echo "haikuports cache missing; leaving $OUT unchanged" >&2
+	# The extracted repository cache is not always on disk. The repo file
+	# from the last successful pin still lists every other package, so
+	# rebuild it from that list and the security packages fetched above.
+	echo "haikuports cache missing; updating $OUT from itself" >&2
+	if [[ -f "$OUT" ]]; then
+		"$REPO_TOOL" list -f "$OUT" \
+			| sed -n 's/^[[:space:]]*\(.*\.hpkg\)$/\1/p' \
+			| grep -v -E '^(mesa|mesa_devel|mesa_swpipe|mesa_source)-22\.0\.5-3-' \
+			| grep -v -E '^vulkan_loader-1\.4\.367-1-' \
+			| grep -v -E '^mesa_radv-25\.3\.6-4-' \
+			| grep -v -E '^(libsdl2|libsdl2_devel|libsdl3|libsdl3_devel)-' \
+			| grep -v -E '^(openssl3|openssl3_devel|zstd|zstd_bin|zstd_devel|openssh|libedit|libedit_devel)-' \
+			> "$list"
+		cat > "$DL/r5-haikuports.repo.new.info" <<'EOF'
+name HaikuPorts-BuildPackages
+vendor "Haiku Project"
+summary "The HaikuPorts/Build-Packages repository"
+priority 1
+baseurl https://eu.hpkg.haiku-os.org/haikuports/master/build-packages
+identifier https://eu.hpkg.haiku-os.org/haikuports/master/build-packages/
+architecture x86_64
+EOF
+		for name in "${hpinned[@]}"; do
+			echo "$name" >> "$list"
+		done
+		updated="$DL/r5-haikuports.repo.new"
+		"$REPO_TOOL" update -C "$DL" -q -t "$OUT" "$updated" "$list"
+		mv -f "$updated" "$OUT"
+	fi
 fi
 rm -f "$list"
 
