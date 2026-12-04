@@ -12,6 +12,7 @@ SRC = ROOT / "distro" / "icons"
 FILES = (
     "Jamfile",
     "R5Icons.cpp",
+    "R5Thumbnails.cpp",
     "R5Icons.h",
     "standard_icons.inc",
     "lock_icons.inc",
@@ -82,7 +83,32 @@ def apply_icons(haiku: pathlib.Path | None = None) -> None:
             "SYSTEM_BIN += userguide quicktour welcome ;\n" + bin_line,
             "r5_level_glyph_test image")
 
-    lib_line = "\t\t\tlibpackage.so\n"
+    # The thumbnail helper Tracker starts when there is work (docs/ICONS.md,
+    # "Thumbnails"). In the minimum image, which the regular one includes,
+    # as Tracker is in both.
+    helper = tree / "src" / "servers" / "r5_thumbnailer"
+    helper.mkdir(parents=True, exist_ok=True)
+    for name in ("Jamfile", "Thumbnailer.cpp", "Thumbnailer.rdef"):
+        shutil.copy2(SRC / "thumbnailer" / name, helper / name)
+    print("copied r5_thumbnailer")
+    servers_jam = tree / "src" / "servers" / "Jamfile"
+    helper_line = "SubInclude HAIKU_TOP src servers r5_thumbnailer ;\n"
+    if helper_line in servers_jam.read_text(encoding="utf-8"):
+        print("already src/servers/Jamfile (r5_thumbnailer)")
+    else:
+        replace_once(servers_jam,
+            "SubInclude HAIKU_TOP src servers registrar ;\n",
+            "SubInclude HAIKU_TOP src servers registrar ;\n" + helper_line,
+            "r5_thumbnailer jam")
+    minimum = tree / "build" / "jam" / "images" / "definitions" / "minimum"
+    if "\tr5_thumbnailer\n" in minimum.read_text(encoding="utf-8"):
+        print("already minimum (r5_thumbnailer)")
+    else:
+        replace_once(minimum, "\tnotification_server\n",
+            "\tnotification_server\n\tr5_thumbnailer\n",
+            "r5_thumbnailer in SYSTEM_SERVERS")
+
+    lib_line ="\t\t\tlibpackage.so\n"
     lib_insert = "\t\t\tlibpackage.so\n\t\t\tlibr5icons.so\n"
     for profile in ("regular", "minimum"):
         replace_once(

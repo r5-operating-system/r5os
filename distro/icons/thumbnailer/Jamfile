@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The thumbnail helper for Tracker (docs/ICONS.md, "Thumbnails").
+SubDir HAIKU_TOP src servers r5_thumbnailer ;
+
+AddResources r5_thumbnailer : Thumbnailer.rdef ;
+
+Application r5_thumbnailer :
+	Thumbnailer.cpp
+	: be media translation libr5icons.so [ TargetLibstdc++ ]
+	;
