@@ -24,16 +24,14 @@
 #include <Application.h>
 #include <GradientLinear.h>
 #include <OS.h>
+#include <image.h>
 #include <Picture.h>
 #include <View.h>
 #include <Window.h>
 
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 
 static const char* kChildSignature = "application/x-vnd.R5-app-quit-stress";
@@ -150,7 +148,9 @@ kill_after_draw_thread(void* data)
 		snooze(1000);
 	}
 	// kill_team(B_CURRENT_TEAM) does nothing: there is no team 0
-	kill(getpid(), SIGKILL);
+	thread_info info;
+	get_thread_info(find_thread(NULL), &info);
+	kill_team(info.team);
 	return B_OK;
 }
 
@@ -324,15 +324,27 @@ private:
 // #pragma mark - driver
 
 
-static pid_t
+/*!	Starts this program again as a new team, the way Tracker and Terminal
+	start programs. Returns its main thread, which has the team's id.
+*/
+static thread_id
 start_self(const char* self, const char* mode, const char* argument)
 {
-	pid_t pid = fork();
-	if (pid == 0) {
-		execl(self, self, mode, argument, (char*)NULL);
-		_exit(127);
-	}
-	return pid;
+	const char* args[] = { self, mode, argument, NULL };
+	thread_id thread = load_image(3, args, (const char**)environ);
+	if (thread >= B_OK)
+		resume_thread(thread);
+	return thread;
+}
+
+
+/*!	Ends a team that start_self() started, and waits until it is gone. */
+static void
+stop_team(thread_id thread)
+{
+	kill_team(thread);
+	status_t result;
+	wait_for_thread(thread, &result);
 }
 
 
@@ -357,7 +369,7 @@ main(int argc, char** argv)
 	int rounds = argc > 1 ? atoi(argv[1]) : 300;
 	int parallel = argc > 2 ? atoi(argv[2]) : 4;
 	int maxSeconds = argc > 3 ? atoi(argv[3]) : 900;
-	bool blocker = !(argc > 4 && strcmp(argv[4], "--no-blocker") == 0);
+	bool useBlocker = !(argc > 4 && strcmp(argv[4], "--no-blocker") == 0);
 	if (parallel < 1)
 		parallel = 1;
 	if (parallel > 32)
@@ -369,16 +381,16 @@ main(int argc, char** argv)
 		return 1;
 	}
 
-	pid_t blockerPid = -1;
-	if (blocker) {
-		blockerPid = start_self(argv[0], "--blocker", "4500");
+	thread_id blocker = -1;
+	if (useBlocker) {
+		blocker = start_self(argv[0], "--blocker", "4500");
 		// let it calibrate its draw
 		snooze(20000000);
 	}
 
 	bigtime_t start = system_time();
 	bigtime_t end = start + maxSeconds * 1000000LL;
-	pid_t running[32];
+	thread_id running[32];
 	bigtime_t started[32];
 	for (int i = 0; i < parallel; i++)
 		running[i] = -1;
@@ -390,9 +402,11 @@ main(int argc, char** argv)
 	while ((launched < rounds || finished < launched) && !appServerGone) {
 		for (int i = 0; i < parallel; i++) {
 			if (running[i] > 0) {
-				int status;
-				pid_t done = waitpid(running[i], &status, WNOHANG);
-				if (done == running[i]) {
+				status_t result;
+				status_t status = wait_for_thread_etc(running[i],
+					B_RELATIVE_TIMEOUT, 0, &result);
+				if (status != B_WOULD_BLOCK && status != B_TIMED_OUT
+					&& status != B_INTERRUPTED) {
 					running[i] = -1;
 					finished++;
 					if (finished % 25 == 0) {
@@ -401,10 +415,9 @@ main(int argc, char** argv)
 						fflush(stdout);
 					}
 				} else if (system_time() - started[i] > 300000000LL) {
-					printf("app_quit_stress: team %d hung for 300 s\n",
-						(int)running[i]);
-					kill(running[i], SIGKILL);
-					waitpid(running[i], &status, 0);
+					printf("app_quit_stress: team %" B_PRId32 " hung for "
+						"300 s\n", running[i]);
+					stop_team(running[i]);
 					running[i] = -1;
 					finished++;
 					hung++;
@@ -431,11 +444,8 @@ main(int argc, char** argv)
 		snooze(20000);
 	}
 
-	if (blockerPid > 0) {
-		kill(blockerPid, SIGKILL);
-		int status;
-		waitpid(blockerPid, &status, 0);
-	}
+	if (blocker >= B_OK)
+		stop_team(blocker);
 
 	// every ServerApp of a finished client must end once nothing blocks
 	int32 stale = 0;
@@ -453,7 +463,7 @@ main(int argc, char** argv)
 	printf("%s app_quit_stress: %d teams in %.1f s, %d parallel, blocker %s, "
 		"hung %d, stale ServerApps %" B_PRId32 ", app_server %" B_PRId32
 		" -> %" B_PRId32 "\n", pass ? "PASS" : "FAIL", finished,
-		(system_time() - start) / 1000000.0, parallel, blocker ? "on" : "off",
+		(system_time() - start) / 1000000.0, parallel, useBlocker ? "on" : "off",
 		hung, stale, appServer, appServerNow);
 	fflush(stdout);
 	return pass ? 0 : 1;
