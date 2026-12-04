@@ -193,6 +193,7 @@ private:
 			void				_Shape(FontFiles& fonts);
 			float				_Width(int32_t from, int32_t to,
 									float startX) const;
+			void				_CacheTabSpans();
 			void				_BreakLines();
 			float				_HyphenAdvance(int32_t offset,
 									uint32_t* glyph) const;
@@ -218,6 +219,11 @@ private:
 			std::vector<Item*>	fItems;
 			std::vector<float>	fClusterAdvance;	// per byte, at a
 													// cluster's first byte
+			// Width from each tab to the next tab, and to the decimal mark,
+			// filled once after shaping.
+			std::vector<int32_t> fTabByte;
+			std::vector<float>	fTabToNext;
+			std::vector<float>	fTabToDecimal;
 			std::vector<LayoutLine> fLines;
 			float				fHeight;
 			void*				fBidi;			// UBiDi

@@ -210,7 +210,7 @@ ODTTranslator::Translate(BPositionIO* source, const translator_info* info,
 		free(data);
 		return B_NO_TRANSLATOR;
 	}
-	status = odt_to_document(data, size, document);
+	status = odt_to_document(data, size, document, extension);
 	free(data);
 	if (status != B_OK)
 		return status;

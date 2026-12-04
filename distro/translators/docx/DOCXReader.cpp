@@ -560,7 +560,14 @@ private:
 			void				_Lose(const char* what);
 
 public:
-			const std::set<std::string>& Lost() const { return fLost; }
+			const std::set<std::string>& Lost() const
+			{
+				if (fZipBudget.SkippedImage())
+					fLost.insert("pictures");
+				if (fZipBudget.SkippedPart())
+					fLost.insert("parts");
+				return fLost;
+			}
 
 private:
 			BDocument&			fDocument;
@@ -603,7 +610,7 @@ private:
 				// w:id -> w:footnote or w:endnote
 			Relationships		fNoteRelationships[2];
 			bool				fNotesRead[2];
-			std::set<std::string> fLost;
+			mutable std::set<std::string> fLost;
 				// what Quill cannot keep, for the note in its window
 };
 
@@ -1373,8 +1380,12 @@ Reader::_Append(const char* text, size_t length,
 	int32 room = kMaxParagraphChars - fParagraph->Length();
 	if (room <= 0)
 		return;
-	if ((int32)length > room)
-		length = (size_t)room;
+	int32 use = (int32)std::min(length, (size_t)kMaxParagraphChars);
+	if (use > room)
+		use = utf8_prefix(text, use, room);
+	if (use <= 0)
+		return;
+	length = (size_t)use;
 	// After a page or column break in the middle of a paragraph the rest
 	// is a paragraph of its own that starts on the next page or column.
 	if (fBreak != 0 && fParagraph->Length() > 0 && fFlow != NULL) {
@@ -3316,6 +3327,13 @@ Reader::_Table(pugi::xml_node node)
 		}
 	}
 
+	if (columns > 0 && (int64)rows.size() * columns > kMaxTableCells) {
+		int32 keep = (int32)(kMaxTableCells / columns);
+		if (keep < 1)
+			return;
+		rows.resize(keep);
+		_Lose("table rows");
+	}
 	if (!table_fits((int32)rows.size(), columns))
 		return;
 	std::unique_ptr<BTable> table(new(std::nothrow) BTable((int32)rows.size(),

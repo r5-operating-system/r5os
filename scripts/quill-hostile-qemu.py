@@ -94,6 +94,26 @@ class Qmp:
                 {"type": "key", "data": {"down": False, "key": {
                     "type": "qcode", "data": modifier}}}]})
 
+    def drag(self, x1, y1, x2, y2):
+        def move(x, y):
+            ax = int(float(x) * 32767 / (SCREEN_W - 1))
+            ay = int(float(y) * 32767 / (SCREEN_H - 1))
+            self.call("input-send-event", {"events": [
+                {"type": "abs", "data": {"axis": "x", "value": ax}},
+                {"type": "abs", "data": {"axis": "y", "value": ay}}]})
+        move(x1, y1)
+        time.sleep(0.15)
+        self.call("input-send-event", {"events": [
+            {"type": "btn", "data": {"down": True, "button": "left"}}]})
+        time.sleep(0.1)
+        for step in range(1, 6):
+            x = float(x1) + (float(x2) - float(x1)) * step / 5
+            y = float(y1) + (float(y2) - float(y1)) * step / 5
+            move(x, y)
+            time.sleep(0.05)
+        self.call("input-send-event", {"events": [
+            {"type": "btn", "data": {"down": False, "button": "left"}}]})
+
     def shot(self, path):
         # QEMU writes the dump on the Linux side. A path on /mnt/c is a
         # normal file and is fine; the socket is not.
@@ -208,6 +228,8 @@ def main():
                     started = True
                 elif verb == "shot" and len(words) > 1:
                     qmp.shot(os.path.join(out, words[1] + ".ppm"))
+                elif verb == "drag" and len(words) > 4:
+                    qmp.drag(words[1], words[2], words[3], words[4])
                 elif verb == "click" and len(words) > 2:
                     modifier = words[3] if len(words) > 3 else None
                     qmp.click(words[1], words[2], modifier)

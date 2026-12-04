@@ -13,6 +13,7 @@
 #include <DataIO.h>
 #include <Directory.h>
 #include <File.h>
+#include <Message.h>
 #include <OS.h>
 #include <Path.h>
 #include <String.h>
@@ -21,14 +22,17 @@
 
 #include <document/Block.h>
 #include <document/Document.h>
+#include <document/ImageBlock.h>
 #include <document/DocumentEdit.h>
 #include <document/Flow.h>
 #include <document/DocumentLimits.h>
 #include <document/EditHistory.h>
 #include <document/Paragraph.h>
 #include <document/Table.h>
+#include <document/TextRun.h>
 
 #include <setjmp.h>
+#include <string>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -405,6 +409,310 @@ check_styled_text()
 }
 
 
+static const char*
+cell_text(const BTable* table, int32 row, int32 column)
+{
+	BFlow* flow = table != NULL ? table->CellAt(row, column) : NULL;
+	BBlock* block = flow != NULL && flow->CountBlocks() > 0
+		? flow->BlockAt(0) : NULL;
+	if (block == NULL || block->Kind() != B_PARAGRAPH_BLOCK)
+		return "";
+	BParagraph* paragraph = static_cast<BParagraph*>(block);
+	if (paragraph->CountRuns() < 1)
+		return "";
+	return paragraph->RunAt(0)->Text();
+}
+
+
+static bool
+check_table_roundtrip()
+{
+	character_attributes text;
+	default_character_attributes(&text);
+	const int32 fileRows = 5000;
+	const int32 fileColumns = 11;
+	BMessage archive;
+	if (archive.AddInt32("r5:kind", B_TABLE_BLOCK) != B_OK
+		|| archive.AddInt32("rows", fileRows) != B_OK
+		|| archive.AddInt32("columns", fileColumns) != B_OK)
+		return false;
+	BFlow first;
+	BParagraph* keep = new(std::nothrow) BParagraph(text);
+	if (keep == NULL || first.AddBlock(keep) != B_OK) {
+		delete keep;
+		return false;
+	}
+	keep->InsertText(0, "keep", 4, text);
+	BMessage cell;
+	if (first.Archive(&cell) != B_OK)
+		return false;
+	BMessage empty;
+	for (int32 i = 0; i < fileRows * fileColumns; i++) {
+		if (archive.AddMessage("cell", i == 0 ? &cell : &empty) != B_OK)
+			return false;
+	}
+	BTable loaded(1, 1, 72, text);
+	if (loaded.SetTo(&archive) != B_OK) {
+		printf("FAIL 5000x11 table refused\n");
+		return false;
+	}
+	int32 keepRows = (int32)(kMaxTableCells / fileColumns);
+	if (loaded.CountRows() != keepRows || loaded.CountColumns() != fileColumns
+		|| strcmp(cell_text(&loaded, 0, 0), "keep") != 0) {
+		printf("FAIL 5000x11 clipped to %ld x %ld\n",
+			(long)loaded.CountRows(), (long)loaded.CountColumns());
+		return false;
+	}
+	if (loaded.InsertColumn(loaded.CountColumns(), 72, text) == B_OK
+		|| loaded.InsertRow(loaded.CountRows(), text) == B_OK) {
+		printf("FAIL insert grew a full table\n");
+		return false;
+	}
+	BTable small(10, 10, 200, text);
+	if (small.InsertColumn(small.CountColumns(), 20, text) != B_OK
+		|| small.CountColumns() != 11) {
+		printf("FAIL insert column under the cap\n");
+		return false;
+	}
+
+	BMessage huge;
+	huge.AddInt32("r5:kind", B_TABLE_BLOCK);
+	huge.AddInt32("rows", 10000);
+	huge.AddInt32("columns", 64);
+	BMessage oneCell;
+	huge.AddMessage("cell", &oneCell);
+	BTable bomb(1, 1, 72, text);
+	if (bomb.SetTo(&huge) == B_OK) {
+		printf("FAIL amplified table accepted\n");
+		return false;
+	}
+
+	page_setup setup;
+	default_page_setup(&setup, false);
+	BDocument document(setup, text);
+	BEditHistory history;
+	BDocumentEdit* edit = BDocumentEdit::InsertObject(&document,
+		document.StartLocation(), &loaded);
+	if (edit == NULL || history.Do(&document, edit) != B_OK)
+		return false;
+	BMallocIO flat;
+	if (document.Flatten(&flat) != B_OK)
+		return false;
+	flat.Seek(0, SEEK_SET);
+	BDocument again(setup, text);
+	if (again.Unflatten(&flat) != B_OK)
+		return false;
+	BBlock* block = again.FlowAt(0, B_BODY_FLOW)->BlockAt(0);
+	if (block == NULL || block->Kind() != B_TABLE_BLOCK) {
+		printf("FAIL reopened document lost the table\n");
+		return false;
+	}
+	BTable* table = static_cast<BTable*>(block);
+	if (table->CountRows() != keepRows || table->CountColumns() != fileColumns
+		|| strcmp(cell_text(table, 0, 0), "keep") != 0) {
+		printf("FAIL reopened table %ld x %ld\n",
+			(long)table->CountRows(), (long)table->CountColumns());
+		return false;
+	}
+	printf("ok 5000x11 kept %ld rows\n", (long)keepRows);
+	return true;
+}
+
+
+static bool
+check_docx_table(const char* path)
+{
+	BFile file(path, B_READ_ONLY);
+	if (file.InitCheck() != B_OK) {
+		printf("FAIL table-2000x26.docx missing\n");
+		return false;
+	}
+	BMessage extension;
+	BMallocIO out;
+	status_t status = BTranslatorRoster::Default()->Translate(&file, NULL,
+		&extension, &out, R5_DOCUMENT_FORMAT);
+	if (status != B_OK) {
+		printf("FAIL table-2000x26.docx error 0x%lx\n",
+			(unsigned long)status);
+		return false;
+	}
+	out.Seek(0, SEEK_SET);
+	page_setup setup;
+	default_page_setup(&setup, false);
+	character_attributes text;
+	default_character_attributes(&text);
+	BDocument document(setup, text);
+	if (document.Unflatten(&out) != B_OK)
+		return false;
+	BTable* table = NULL;
+	BFlow* flow = document.FlowAt(0, B_BODY_FLOW);
+	for (int32 b = 0; flow != NULL && b < flow->CountBlocks(); b++) {
+		if (flow->BlockAt(b)->Kind() == B_TABLE_BLOCK)
+			table = static_cast<BTable*>(flow->BlockAt(b));
+	}
+	int32 keepRows = (int32)(kMaxTableCells / 26);
+	if (table == NULL || table->CountColumns() != 26
+		|| table->CountRows() != keepRows
+		|| strcmp(cell_text(table, 0, 0), "a") != 0) {
+		printf("FAIL docx table %s\n",
+			table == NULL ? "missing" : "wrong size");
+		return false;
+	}
+	bool noted = false;
+	const char* what;
+	for (int32 i = 0; extension.FindString("r5:lost", i, &what) == B_OK; i++) {
+		if (strcmp(what, "table rows") == 0)
+			noted = true;
+	}
+	if (!noted) {
+		printf("FAIL docx table rows not noted\n");
+		return false;
+	}
+	printf("ok table-2000x26.docx kept %ld rows\n", (long)keepRows);
+	return true;
+}
+
+
+static bool
+document_text(const BDocument& document, BString* text)
+{
+	document.GetText(document_extent{ document.StartLocation(),
+		document.EndLocation() }, text);
+	return true;
+}
+
+
+static bool
+check_delete_objects()
+{
+	page_setup setup;
+	default_page_setup(&setup, false);
+	character_attributes text;
+	default_character_attributes(&text);
+	BEditHistory history;
+
+	BDocument starts(setup, text);
+	BTable table(2, 2, 200, text);
+	BDocumentEdit* object = BDocumentEdit::InsertObject(&starts,
+		starts.StartLocation(), &table);
+	if (object == NULL || history.Do(&starts, object) != B_OK)
+		return false;
+	document_location after = starts.EndLocation();
+	after.offset = 0;
+	BDocumentEdit* typed = BDocumentEdit::InsertText(&starts,
+		caret_range(after), "After the table", text);
+	if (typed == NULL || history.Do(&starts, typed) != B_OK)
+		return false;
+	document_extent all;
+	all.start = starts.StartLocation();
+	all.end = starts.EndLocation();
+	BDocumentEdit* removed = BDocumentEdit::DeleteRange(&starts, all);
+	if (removed == NULL || history.Do(&starts, removed) != B_OK) {
+		printf("FAIL delete document that starts with a table\n");
+		return false;
+	}
+	BString got;
+	document_text(starts, &got);
+	BBlock* first = starts.FlowAt(0, B_BODY_FLOW)->BlockAt(0);
+	if (got.Length() != 0 || starts.CountSections() != 1
+		|| first == NULL || first->Kind() != B_PARAGRAPH_BLOCK) {
+		printf("FAIL table-start delete left \"%s\"\n", got.String());
+		return false;
+	}
+
+	BDocument ends(setup, text);
+	typed = BDocumentEdit::InsertText(&ends,
+		caret_range(ends.StartLocation()), "Before the picture", text);
+	if (typed == NULL || history.Do(&ends, typed) != B_OK)
+		return false;
+	BImageBlock image;
+	document_location pictureAt = ends.EndLocation();
+	pictureAt.offset = 0;
+	pictureAt.block = ends.FlowAt(0, B_BODY_FLOW)->CountBlocks();
+	object = BDocumentEdit::InsertObject(&ends, pictureAt, &image);
+	if (object == NULL || history.Do(&ends, object) != B_OK)
+		return false;
+	all.start = ends.StartLocation();
+	all.end = ends.EndLocation();
+	removed = BDocumentEdit::DeleteRange(&ends, all);
+	if (removed == NULL || history.Do(&ends, removed) != B_OK) {
+		printf("FAIL delete document that ends with a picture\n");
+		return false;
+	}
+	document_text(ends, &got);
+	first = ends.FlowAt(0, B_BODY_FLOW)->BlockAt(0);
+	bool picture = false;
+	BFlow* endFlow = ends.FlowAt(0, B_BODY_FLOW);
+	for (int32 b = 0; b < endFlow->CountBlocks(); b++) {
+		if (endFlow->BlockAt(b)->Kind() == B_IMAGE_BLOCK)
+			picture = true;
+	}
+	if (picture || strstr(got.String(), "Before") != NULL
+		|| first == NULL || first->Kind() != B_PARAGRAPH_BLOCK) {
+		printf("FAIL picture-end delete left \"%s\"\n", got.String());
+		return false;
+	}
+
+	BDocument across(setup, text);
+	object = BDocumentEdit::InsertObject(&across, across.StartLocation(),
+		&table);
+	if (object == NULL || history.Do(&across, object) != B_OK)
+		return false;
+	after = across.EndLocation();
+	after.offset = 0;
+	typed = BDocumentEdit::InsertText(&across, caret_range(after), "one",
+		text);
+	if (typed == NULL || history.Do(&across, typed) != B_OK)
+		return false;
+	BDocumentEdit* split = BDocumentEdit::InsertSection(&across,
+		across.EndLocation());
+	if (split == NULL || history.Do(&across, split) != B_OK)
+		return false;
+	document_location second = across.EndLocation();
+	second.offset = 0;
+	typed = BDocumentEdit::InsertText(&across, caret_range(second), "two",
+		text);
+	if (typed == NULL || history.Do(&across, typed) != B_OK)
+		return false;
+	all.start = across.StartLocation();
+	all.end = across.EndLocation();
+	removed = BDocumentEdit::DeleteRange(&across, all);
+	if (removed == NULL || history.Do(&across, removed) != B_OK) {
+		printf("FAIL delete across sections from a table\n");
+		return false;
+	}
+	document_text(across, &got);
+	if (across.CountSections() != 1 || got.Length() != 0) {
+		printf("FAIL cross-section delete left \"%s\"\n", got.String());
+		return false;
+	}
+	printf("ok delete around objects\n");
+	return true;
+}
+
+
+static bool
+check_utf8_clip()
+{
+	character_attributes text;
+	default_character_attributes(&text);
+	BParagraph paragraph(text);
+	std::string bytes;
+	bytes.push_back('a');
+	while ((int32)bytes.size() < kMaxParagraphChars + 8)
+		bytes.append("\xC3\xA9");
+	paragraph.InsertText(0, bytes.data(), (int32)bytes.size(), text);
+	if (paragraph.Length() != kMaxParagraphChars - 1
+		|| paragraph.CountRuns() < 1
+		|| paragraph.RunAt(0)->Text()[paragraph.Length() - 1] != '\xA9') {
+		printf("FAIL utf-8 clip length %ld\n", (long)paragraph.Length());
+		return false;
+	}
+	printf("ok utf-8 clip\n");
+	return true;
+}
+
+
 static bool
 write_file(const BDocument& document, const char* path)
 {
@@ -458,6 +766,41 @@ write_ui_files(const char* dir)
 	BPath linkPath(dir, "filelink.r5doc");
 	if (!write_file(linkDoc, linkPath.Path()))
 		return false;
+
+	BDocument tableStart(setup, text);
+	BTable leading(2, 2, 400, text);
+	BDocumentEdit* object = BDocumentEdit::InsertObject(&tableStart,
+		tableStart.StartLocation(), &leading);
+	if (object == NULL || history.Do(&tableStart, object) != B_OK)
+		return false;
+	document_location afterTable = tableStart.EndLocation();
+	afterTable.offset = 0;
+	BDocumentEdit* after = BDocumentEdit::InsertText(&tableStart,
+		caret_range(afterTable), "After the table", text);
+	if (after == NULL || history.Do(&tableStart, after) != B_OK)
+		return false;
+	BPath tablePath(dir, "table-start.r5doc");
+	if (!write_file(tableStart, tablePath.Path()))
+		return false;
+
+	BDocument cells(setup, text);
+	BTable grid(2, 2, 400, text);
+	BFlow* left = grid.CellAt(0, 0);
+	BFlow* right = grid.CellAt(0, 1);
+	if (left == NULL || right == NULL)
+		return false;
+	static_cast<BParagraph*>(left->BlockAt(0))->InsertText(0, "Left", 4,
+		text);
+	static_cast<BParagraph*>(right->BlockAt(0))->InsertText(0, "Right", 5,
+		text);
+	object = BDocumentEdit::InsertObject(&cells, cells.StartLocation(),
+		&grid);
+	if (object == NULL || history.Do(&cells, object) != B_OK)
+		return false;
+	BPath cellsPath(dir, "cells.r5doc");
+	if (!write_file(cells, cellsPath.Path()))
+		return false;
+
 	printf("ok ui files\n");
 	return true;
 }
@@ -477,7 +820,7 @@ main(int argc, char** argv)
 		"deep.odt", "deep.docx", "deep.rtf",
 		"spaces.odt", "repeat-rows.odt",
 		"rows-10001.rtf", "toc-open.docx",
-		"oversized.r5doc",
+		"oversized.r5doc", "table-2000x26.docx",
 		NULL
 	};
 	bool ok = true;
@@ -490,6 +833,12 @@ main(int argc, char** argv)
 	if (!check_dash(dash.Path()))
 		ok = false;
 	if (!check_nan() || !check_select_all() || !check_styled_text())
+		ok = false;
+	if (!check_table_roundtrip() || !check_delete_objects()
+		|| !check_utf8_clip())
+		ok = false;
+	BPath docxTable(dir, "table-2000x26.docx");
+	if (!check_docx_table(docxTable.Path()))
 		ok = false;
 	if (!write_ui_files(dir))
 		ok = false;

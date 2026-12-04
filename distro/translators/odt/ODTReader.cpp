@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <map>
 #include <memory>
+#include <set>
 #include <math.h>
 #include <new>
 #include <stdlib.h>
@@ -245,8 +246,18 @@ public:
 								Reader(BDocument& document);
 
 			status_t			Read(const void* data, size_t size);
+			const std::set<std::string>& Lost() const
+			{
+				if (fZipBudget.SkippedImage())
+					fLost.insert("pictures");
+				if (fZipBudget.SkippedPart())
+					fLost.insert("parts");
+				return fLost;
+			}
 
 private:
+			void				_Lose(const char* what)
+									{ fLost.insert(what); }
 			bool				_Load(mz_zip_archive* zip, const char* name,
 									pugi::xml_document& xml);
 			void				_ReadFonts(pugi::xml_node declarations);
@@ -317,6 +328,7 @@ private:
 			std::vector<std::string> fSectionMasters;
 			mz_zip_archive*		fZip;
 			ZipBudget			fZipBudget;
+			mutable std::set<std::string> fLost;
 			std::map<std::string, pugi::xml_node> fStyleNodes;
 				// every style:style by name, for tables and pictures
 			std::vector<BBlock*> fPendingImages;
@@ -955,7 +967,9 @@ Reader::_Append(const std::string& text, const TextProperties& properties)
 		return;
 	int32 length = (int32)text.size();
 	if (length > room)
-		length = room;
+		length = utf8_prefix(text.c_str(), length, room);
+	if (length <= 0)
+		return;
 	fParagraph->InsertText(fParagraph->Length(), text.c_str(), length,
 		properties.attributes);
 }
@@ -1700,7 +1714,19 @@ border_side(pugi::xml_node properties, const char* side, std::string* spec)
 void
 Reader::_Table(pugi::xml_node node)
 {
-	const char* masterName = node.attribute("style:master-page-name").value();
+	// ODF keeps the master page on the table's style. Quill used to write
+	// it on the table element; that still counts.
+	const char* masterName = "";
+	const char* styleName = node.attribute("table:style-name").value();
+	if (styleName[0] != '\0') {
+		std::map<std::string, pugi::xml_node>::const_iterator styleNode
+			= fStyleNodes.find(styleName);
+		if (styleNode != fStyleNodes.end())
+			masterName = styleNode->second.attribute(
+				"style:master-page-name").value();
+	}
+	if (masterName[0] == '\0')
+		masterName = node.attribute("style:master-page-name").value();
 	if (masterName[0] != '\0' && fSection != NULL && fFlow != NULL
 		&& fFlow == fSection->Flow(B_BODY_FLOW)) {
 		// A table that starts a section carries the master page. The same
@@ -1874,6 +1900,13 @@ Reader::_Table(pugi::xml_node node)
 		}
 	}
 
+	if (columns > 0 && (int64)rows.size() * columns > kMaxTableCells) {
+		int32 keep = (int32)(kMaxTableCells / columns);
+		if (keep < 1)
+			return;
+		rows.resize(keep);
+		_Lose("table rows");
+	}
 	if (!table_fits((int32)rows.size(), columns))
 		return;
 	std::unique_ptr<BTable> table(new(std::nothrow) BTable((int32)rows.size(),
@@ -2214,8 +2247,23 @@ Reader::Read(const void* data, size_t size)
 status_t
 odt_to_document(const void* data, size_t size, BDocument& document)
 {
+	return odt_to_document(data, size, document, NULL);
+}
+
+
+status_t
+odt_to_document(const void* data, size_t size, BDocument& document,
+	BMessage* lost)
+{
 	if (document.InitCheck() != B_OK)
 		return document.InitCheck();
 	Reader reader(document);
-	return reader.Read(data, size);
+	status_t status = reader.Read(data, size);
+	if (status == B_OK && lost != NULL) {
+		const std::set<std::string>& what = reader.Lost();
+		for (std::set<std::string>::const_iterator i = what.begin();
+				i != what.end(); i++)
+			lost->AddString("r5:lost", i->c_str());
+	}
+	return status;
 }

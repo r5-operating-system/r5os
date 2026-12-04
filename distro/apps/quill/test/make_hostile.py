@@ -128,6 +128,14 @@ def main():
     rows = b"\\trowd\\cell\\row" * 10001
     write("rows-10001.rtf", b"{\\rtf1 " + rows + b"}")
 
+    # 2000 by 26 is 52000 cells, past the 50000 cap. The reader keeps the
+    # first rows and the text in them.
+    cell = "<w:tc><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc>"
+    row = "<w:tr>" + cell * 26 + "</w:tr>"
+    grid = "<w:tblGrid>" + "<w:gridCol w:w=\"500\"/>" * 26 + "</w:tblGrid>"
+    write("table-2000x26.docx", docx(docx_body(
+        "<w:tbl>" + grid + row * 2000 + "</w:tbl>")))
+
     paragraphs = "<w:p><w:r><w:t>x</w:t></w:r></w:p>" * 300
     write("toc-open.docx", docx(docx_body(
         '<w:p><w:r><w:fldChar w:fldCharType="begin"/>'

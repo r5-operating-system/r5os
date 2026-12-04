@@ -288,7 +288,7 @@ BTable::SetCellFormat(int32 row, int32 column,
 status_t
 BTable::InsertRow(int32 index, const character_attributes& text)
 {
-	if (fData == NULL || fData->rows >= kMaxRows)
+	if (fData == NULL || !table_fits(fData->rows + 1, fData->columns))
 		return B_BAD_VALUE;
 	if (index < 0 || index > fData->rows)
 		index = fData->rows;
@@ -358,7 +358,7 @@ status_t
 BTable::InsertColumn(int32 index, float width,
 	const character_attributes& text)
 {
-	if (fData == NULL || fData->columns >= kMaxColumns)
+	if (fData == NULL || !table_fits(fData->rows, fData->columns + 1))
 		return B_BAD_VALUE;
 	if (index < 0 || index > fData->columns)
 		index = fData->columns;
@@ -507,9 +507,29 @@ BTable::SetTo(const BMessage* archive)
 	if (archive == NULL
 		|| archive->GetInt32("r5:kind", 0) != B_TABLE_BLOCK)
 		return B_BAD_VALUE;
-	int32 rows = archive->GetInt32("rows", 0);
-	int32 columns = archive->GetInt32("columns", 0);
-	if (!table_fits(rows, columns))
+	int32 fileRows = archive->GetInt32("rows", 0);
+	int32 fileColumns = archive->GetInt32("columns", 0);
+	if (fileRows < 1 || fileColumns < 1)
+		return B_BAD_DATA;
+	// An archive that names far more cells than it holds would fill the
+	// rest with empty ones. That is the amplification case, and it is
+	// refused. A real table that is only past the cell cap is clipped.
+	int32 present = 0;
+	BMessage probe;
+	while (archive->FindMessage("cell", present, &probe) == B_OK)
+		present++;
+	const int64 kMaxClaim = 0x7fffffffffffffffLL;
+	if ((int64)fileRows > kMaxClaim / fileColumns)
+		return B_BAD_DATA;
+	int64 claimed = (int64)fileRows * (int64)fileColumns;
+	if (claimed > present && (int64)present * 8 < claimed)
+		return B_BAD_DATA;
+
+	int32 columns = std::min(fileColumns, kMaxTableColumns);
+	int32 rows = std::min(fileRows, kMaxTableRows);
+	if ((int64)rows * columns > kMaxTableCells)
+		rows = (int32)(kMaxTableCells / columns);
+	if (rows < 1)
 		return B_BAD_DATA;
 
 	fData->Clear();
@@ -539,42 +559,45 @@ BTable::SetTo(const BMessage* archive)
 	character_attributes text;
 	default_character_attributes(&text);
 	BMessage item;
-	for (int32 i = 0; i < rows * columns; i++) {
-		BFlow* cell = new(std::nothrow) BFlow;
-		if (cell == NULL)
-			return B_NO_MEMORY;
-		table_cell_format c;
-		default_table_cell_format(&c);
-		if (archive->FindMessage("cell", i, &item) == B_OK) {
-			cell->SetTo(&item);
-			c.flags = (uint32)item.GetInt32("flags", 0) & B_CELL_SHADED;
-			c.shading = item.GetColor("shading", c.shading);
-			c.vertical_alignment = item.GetInt32("valign", B_CELL_ALIGN_TOP);
-			if (c.vertical_alignment < B_CELL_ALIGN_TOP
-				|| c.vertical_alignment > B_CELL_ALIGN_BOTTOM)
-				c.vertical_alignment = B_CELL_ALIGN_TOP;
-			c.column_span = item.GetInt32("column span", 1);
-			c.row_span = item.GetInt32("row span", 1);
-		}
-		// A cell has a paragraph, so the caret has a place in it.
-		bool paragraph = false;
-		for (int32 b = 0; b < cell->CountBlocks(); b++) {
-			if (cell->BlockAt(b)->Kind() == B_PARAGRAPH_BLOCK)
-				paragraph = true;
-		}
-		if (!paragraph) {
-			BParagraph* empty = new(std::nothrow) BParagraph(text);
-			if (empty == NULL || cell->AddBlock(empty) != B_OK) {
-				delete empty;
-				delete cell;
+	for (int32 r = 0; r < rows; r++) {
+		for (int32 column = 0; column < columns; column++) {
+			BFlow* cell = new(std::nothrow) BFlow;
+			if (cell == NULL)
 				return B_NO_MEMORY;
+			table_cell_format c;
+			default_table_cell_format(&c);
+			int64 src = (int64)r * fileColumns + column;
+			if (src >= 0 && src < present
+				&& archive->FindMessage("cell", (int32)src, &item) == B_OK) {
+				cell->SetTo(&item);
+				c.flags = (uint32)item.GetInt32("flags", 0) & B_CELL_SHADED;
+				c.shading = item.GetColor("shading", c.shading);
+				c.vertical_alignment = item.GetInt32("valign",
+					B_CELL_ALIGN_TOP);
+				if (c.vertical_alignment < B_CELL_ALIGN_TOP
+					|| c.vertical_alignment > B_CELL_ALIGN_BOTTOM)
+					c.vertical_alignment = B_CELL_ALIGN_TOP;
+				c.column_span = item.GetInt32("column span", 1);
+				c.row_span = item.GetInt32("row span", 1);
 			}
+			// A cell has a paragraph, so the caret has a place in it.
+			bool paragraph = false;
+			for (int32 b = 0; b < cell->CountBlocks(); b++) {
+				if (cell->BlockAt(b)->Kind() == B_PARAGRAPH_BLOCK)
+					paragraph = true;
+			}
+			if (!paragraph) {
+				BParagraph* empty = new(std::nothrow) BParagraph(text);
+				if (empty == NULL || cell->AddBlock(empty) != B_OK) {
+					delete empty;
+					delete cell;
+					return B_NO_MEMORY;
+				}
+			}
+			fData->cells.push_back(cell);
+			fData->cellFormats.push_back(c);
+			SetCellFormat(r, column, c);
 		}
-		fData->cells.push_back(cell);
-		fData->cellFormats.push_back(c);
-		int32 row = i / columns;
-		int32 column = i % columns;
-		SetCellFormat(row, column, c);
 	}
 	return B_OK;
 }

@@ -476,22 +476,41 @@ BDocumentEdit::~BDocumentEdit()
 }
 
 
-//! The body selection runs from one section into a later one, in paragraphs.
+//! A body caret in a paragraph, or on an object block (a table, a picture).
+static bool
+body_block_at(const BDocument* document, const document_location& where,
+	BBlock** block)
+{
+	if (document == NULL || where.flow != B_BODY_FLOW || where.cell != 0
+		|| where.section < 0 || where.section >= document->CountSections())
+		return false;
+	BSection* section = document->SectionAt(where.section);
+	BFlow* flow = section != NULL ? section->Flow(B_BODY_FLOW) : NULL;
+	BBlock* found = flow != NULL ? flow->BlockAt(where.block) : NULL;
+	if (found == NULL)
+		return false;
+	if (found->Kind() == B_PARAGRAPH_BLOCK) {
+		BParagraph* paragraph = static_cast<BParagraph*>(found);
+		if (where.offset < 0 || where.offset > paragraph->Length())
+			return false;
+	} else if (!is_object_block(found) || where.offset != 0)
+		return false;
+	if (block != NULL)
+		*block = found;
+	return true;
+}
+
+
+//! The body selection runs from one section into a later one.
 static bool
 body_across_sections(const BDocument* document, const document_extent& range)
 {
 	if (document == NULL || range.start.flow != B_BODY_FLOW
 		|| range.end.flow != B_BODY_FLOW || range.start.cell != 0
-		|| range.end.cell != 0 || range.start.section == range.end.section)
+		|| range.end.cell != 0 || range.start.section >= range.end.section)
 		return false;
-	if (range.start.section < 0
-		|| range.end.section >= document->CountSections())
-		return false;
-	BParagraph* first = document->ParagraphAt(range.start);
-	BParagraph* last = document->ParagraphAt(range.end);
-	return first != NULL && last != NULL && range.start.offset >= 0
-		&& range.start.offset <= first->Length() && range.end.offset >= 0
-		&& range.end.offset <= last->Length();
+	return body_block_at(document, range.start, NULL)
+		&& body_block_at(document, range.end, NULL);
 }
 
 
@@ -609,26 +628,37 @@ BDocumentEdit::_ReplaceAcrossSections(const BDocument* document,
 	}
 
 	BFlow* body = joined->Flow(B_BODY_FLOW);
-	for (int32 i = body->CountBlocks() - 1; i > range.start.block; i--)
+	BBlock* startBlock = body->BlockAt(range.start.block);
+	bool startParagraph = startBlock != NULL
+		&& startBlock->Kind() == B_PARAGRAPH_BLOCK;
+	int32 dropFrom = startParagraph ? range.start.block + 1
+		: range.start.block;
+	for (int32 i = body->CountBlocks() - 1; i >= dropFrom; i--)
 		delete body->RemoveBlock(i);
-	BParagraph* head = static_cast<BParagraph*>(
-		body->BlockAt(range.start.block));
-	if (head == NULL || head->Kind() != B_PARAGRAPH_BLOCK) {
-		delete joined;
-		delete edit;
-		return NULL;
+	BParagraph* head = NULL;
+	if (startParagraph) {
+		head = static_cast<BParagraph*>(body->BlockAt(range.start.block));
+		if (head == NULL) {
+			delete joined;
+			delete edit;
+			return NULL;
+		}
+		head->DeleteText(range.start.offset,
+			head->Length() - range.start.offset);
 	}
-	head->DeleteText(range.start.offset, head->Length() - range.start.offset);
 
 	BFlow* endBody = document->SectionAt(range.end.section)->Flow(B_BODY_FLOW);
-	BParagraph* tail = static_cast<BParagraph*>(
-		endBody->BlockAt(range.end.block)->Clone());
-	if (tail == NULL) {
-		delete joined;
-		delete edit;
-		return NULL;
+	BBlock* endBlock = endBody->BlockAt(range.end.block);
+	BParagraph* tail = NULL;
+	if (endBlock != NULL && endBlock->Kind() == B_PARAGRAPH_BLOCK) {
+		tail = static_cast<BParagraph*>(endBlock->Clone());
+		if (tail == NULL) {
+			delete joined;
+			delete edit;
+			return NULL;
+		}
+		tail->DeleteText(0, range.end.offset);
 	}
-	tail->DeleteText(0, range.end.offset);
 
 	std::vector<BBlock*> pieces;
 	PasteMap references(document, fragment);
@@ -647,6 +677,23 @@ BDocumentEdit::_ReplaceAcrossSections(const BDocument* document,
 					static_cast<BParagraph*>(copy));
 				map_references(references, static_cast<BParagraph*>(copy));
 			}
+			if (fragment != document && count_block_flows(copy) > 0) {
+				for (int32 c = 0; c < count_block_flows(copy); c++) {
+					BFlow* cell = block_flow_at(copy, c);
+					if (cell == NULL)
+						continue;
+					for (int32 b = 0; b < cell->CountBlocks(); b++) {
+						if (cell->BlockAt(b)->Kind() == B_PARAGRAPH_BLOCK) {
+							map_paragraph(document, fragment,
+								static_cast<BParagraph*>(
+									cell->BlockAt(b)));
+							map_references(references,
+								static_cast<BParagraph*>(
+									cell->BlockAt(b)));
+						}
+					}
+				}
+			}
 			pieces.push_back(copy);
 		}
 	}
@@ -661,7 +708,7 @@ BDocumentEdit::_ReplaceAcrossSections(const BDocument* document,
 			continue;
 		}
 		BParagraph* paragraph = static_cast<BParagraph*>(piece);
-		if (open == head && i == 0) {
+		if (head != NULL && open == head && i == 0) {
 			head->Append(*paragraph);
 			delete paragraph;
 			continue;
@@ -677,9 +724,11 @@ BDocumentEdit::_ReplaceAcrossSections(const BDocument* document,
 			if (body->BlockAt(b) == open)
 				caretBlock = b;
 		}
-		open->Append(*tail);
-		delete tail;
-	} else {
+		if (tail != NULL) {
+			open->Append(*tail);
+			delete tail;
+		}
+	} else if (tail != NULL) {
 		caretBlock = body->CountBlocks();
 		if (body->AddBlock(tail) != B_OK) {
 			delete tail;
@@ -735,7 +784,15 @@ BDocumentEdit::ReplaceRange(const BDocument* document,
 	if (!valid_range(document, range)) {
 		if (body_across_sections(document, range))
 			return _ReplaceAcrossSections(document, range, fragment, kind);
-		return NULL;
+		BBlock* startBlock = NULL;
+		BBlock* endBlock = NULL;
+		if (range.start.section != range.end.section
+			|| range.start.flow != B_BODY_FLOW
+			|| !body_block_at(document, range.start, &startBlock)
+			|| !body_block_at(document, range.end, &endBlock)
+			|| (startBlock->Kind() == B_PARAGRAPH_BLOCK
+				&& endBlock->Kind() == B_PARAGRAPH_BLOCK))
+			return NULL;
 	}
 	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
@@ -752,12 +809,28 @@ BDocumentEdit::ReplaceRange(const BDocument* document,
 	for (int32 b = firstBlock; b <= lastBlock; b++)
 		data->before.push_back(flow->BlockAt(b)->Clone());
 
-	BParagraph* head = static_cast<BParagraph*>(
-		document->ParagraphAt(range.start)->Clone());
-	head->DeleteText(range.start.offset, head->Length() - range.start.offset);
-	BParagraph* tail = static_cast<BParagraph*>(
-		document->ParagraphAt(range.end)->Clone());
-	tail->DeleteText(0, range.end.offset);
+	BBlock* startBlock = flow->BlockAt(range.start.block);
+	BBlock* endBlock = flow->BlockAt(range.end.block);
+	BParagraph* head = NULL;
+	if (startBlock != NULL && startBlock->Kind() == B_PARAGRAPH_BLOCK) {
+		head = static_cast<BParagraph*>(startBlock->Clone());
+		if (head == NULL) {
+			delete edit;
+			return NULL;
+		}
+		head->DeleteText(range.start.offset,
+			head->Length() - range.start.offset);
+	}
+	BParagraph* tail = NULL;
+	if (endBlock != NULL && endBlock->Kind() == B_PARAGRAPH_BLOCK) {
+		tail = static_cast<BParagraph*>(endBlock->Clone());
+		if (tail == NULL) {
+			delete head;
+			delete edit;
+			return NULL;
+		}
+		tail->DeleteText(0, range.end.offset);
+	}
 
 	// The blocks of the fragment, in order, the paragraphs with the styles
 	// and lists of this document. Tables and images go in whole, but not
@@ -783,6 +856,8 @@ BDocumentEdit::ReplaceRange(const BDocument* document,
 			if (fragment != document && count_block_flows(copy) > 0) {
 				for (int32 c = 0; c < count_block_flows(copy); c++) {
 					BFlow* cell = block_flow_at(copy, c);
+					if (cell == NULL)
+						continue;
 					for (int32 b = 0; b < cell->CountBlocks(); b++) {
 						if (cell->BlockAt(b)->Kind() == B_PARAGRAPH_BLOCK) {
 							map_paragraph(document, fragment,
@@ -811,7 +886,7 @@ BDocumentEdit::ReplaceRange(const BDocument* document,
 			continue;
 		}
 		BParagraph* paragraph = static_cast<BParagraph*>(piece);
-		if (open == head && i == 0) {
+		if (head != NULL && open == head && i == 0) {
 			head->Append(*paragraph);
 			delete paragraph;
 			continue;
@@ -821,15 +896,29 @@ BDocumentEdit::ReplaceRange(const BDocument* document,
 		open = paragraph;
 	}
 	int32 caretOffset = 0;
-	if (open == NULL)
+	if (open == NULL && tail == NULL) {
+		if (data->after.empty()) {
+			open = new(std::nothrow) BParagraph(
+				document->DefaultAttributes());
+			if (open == NULL) {
+				delete edit;
+				return NULL;
+			}
+		}
+	} else if (open == NULL)
 		open = tail;
 	else {
 		caretOffset = open->Length();
-		open->Append(*tail);
-		delete tail;
+		if (tail != NULL) {
+			open->Append(*tail);
+			delete tail;
+		}
 	}
-	data->after.push_back(open);
+	if (open != NULL)
+		data->after.push_back(open);
 	int32 caretBlock = firstBlock + (int32)data->after.size() - 1;
+	if (caretBlock < 0)
+		caretBlock = 0;
 	data->selectionAfter = caret_in(range.start, caretBlock, caretOffset);
 	if (references.changed != NULL) {
 		// The paste brought links, bookmarks or notes.

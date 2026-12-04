@@ -7,6 +7,7 @@
 #include "PageView.h"
 
 #include <Alert.h>
+#include <Button.h>
 #include <Catalog.h>
 #include <Clipboard.h>
 #include <DataIO.h>
@@ -25,6 +26,7 @@
 #include <document/Table.h>
 #include <document/TextRun.h>
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -479,9 +481,15 @@ PageView::_SetCaret(const document_location& caret, bool extend,
 			|| (caret.flow != BDocumentKit::B_BODY_FLOW
 				&& caret.section != fAnchor.section)))
 		return;
-	// Out of a table cell or into one, or into another cell: no.
-	if (extend && (caret.cell != fAnchor.cell
-			|| (caret.cell != 0 && caret.block != fAnchor.block)))
+	// Several cells of one table, in one section. Not from the body into
+	// a cell, and not into a different block that also uses cell numbers.
+	if (extend && caret.cell != fAnchor.cell) {
+		if (caret.cell == 0 || fAnchor.cell == 0
+			|| caret.block != fAnchor.block
+			|| caret.section != fAnchor.section
+			|| caret.flow != fAnchor.flow)
+			return;
+	} else if (extend && caret.cell != 0 && caret.block != fAnchor.block)
 		return;
 	_InvalidateSelection();
 	_InvalidateCaret();
@@ -634,11 +642,30 @@ PageView::OpenLink(const char* url)
 		return;
 	}
 	BString ask(B_TRANSLATE("This link opens:\n\n"));
-	ask << url << "\n\n" << B_TRANSLATE("Open it?");
+	const int32 kShown = 240;
+	int32 shown = 0;
+	int32 i = 0;
+	for (; url[i] != '\0' && shown < kShown; i++) {
+		unsigned char c = (unsigned char)url[i];
+		if (c < 0x20 || c == 0x7f) {
+			char hex[8];
+			snprintf(hex, sizeof(hex), "\\x%02x", c);
+			ask << hex;
+			shown += 4;
+		} else {
+			ask << (char)c;
+			shown++;
+		}
+	}
+	if (url[i] != '\0')
+		ask << "...";
+	ask << "\n\n" << B_TRANSLATE("Open it?");
 	BAlert* alert = new BAlert(B_TRANSLATE("Link"), ask.String(),
 		B_TRANSLATE("Cancel"), B_TRANSLATE("Open"), NULL,
 		B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 	alert->SetShortcut(0, B_ESCAPE);
+	alert->ButtonAt(1)->MakeDefault(false);
+	alert->ButtonAt(0)->MakeDefault(true);
 	if (alert->Go() == 1)
 		link.OpenWithPreferredApplication(false);
 }

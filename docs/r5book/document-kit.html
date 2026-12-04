@@ -417,9 +417,12 @@ make_first_word_bold(BFile&amp; in, BFile&amp; out)
 }</code></pre>
 			<p>Link <code class="inline">be translation libr5doc.so</code>.</p>
 			<div class="note"><strong>What a file may hold.</strong> A document from anywhere is clipped
-			rather than trusted: the archive is at most 512 MB, one zip part 32 MB, a table 10000 rows
-			by 64 columns, and nesting stops at 256. A link that is not http, https or mailto asks
-			before it opens. Delete, typing and formatting work across section breaks.</div>
+			rather than trusted: the archive is at most 512 MB, the Word or OpenDocument main part
+			128 MB, any other zip part 32 MB, and a table 10000 rows by 64 columns and 50000 cells.
+			Rows past that are left out and the table stays. Nesting stops at 256. A link that is
+			not http, https or mailto asks before it opens, and Cancel is the default. Delete,
+			typing and formatting work across section breaks, including when the selection starts
+			on a table or ends on a picture.</div>
 		</section>
 	</main>
 </div>

@@ -1722,7 +1722,10 @@ QuillWindow::_ShowLost(const BMessage* lost)
 		{ "charts", B_TRANSLATE_MARK("charts") },
 		{ "objects", B_TRANSLATE_MARK("embedded objects") },
 		{ "page headers", B_TRANSLATE_MARK("first-page and even-page "
-			"headers and footers") }
+			"headers and footers") },
+		{ "pictures", B_TRANSLATE_MARK("pictures") },
+		{ "table rows", B_TRANSLATE_MARK("table rows past the limit") },
+		{ "parts", B_TRANSLATE_MARK("parts of the file that were too large") }
 	};
 	std::vector<BString> items;
 	for (size_t k = 0; k < sizeof(kKinds) / sizeof(kKinds[0]); k++) {

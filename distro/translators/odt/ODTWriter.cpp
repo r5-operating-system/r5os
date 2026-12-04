@@ -192,6 +192,7 @@ struct CellStyle {
 struct TableStyle {
 	float				width;
 	std::vector<float>	columns;
+	std::string			master;
 };
 
 
@@ -893,17 +894,16 @@ Writer::_Table(pugi::xml_node parent, const BTable* table)
 	style.width = table->Width();
 	for (int32 c = 0; c < table->CountColumns(); c++)
 		style.columns.push_back(table->ColumnWidth(c));
+	std::string master;
+	master.swap(fNextMaster);
+	style.master = master;
 	fAutomatic.tables.push_back(style);
 	int32 index = (int32)fAutomatic.tables.size();
 	char name[32];
 	snprintf(name, sizeof(name), "%sTable%d", fPrefix.c_str(), (int)index);
 	std::string tableStyle = name;
 
-	std::string master;
-	master.swap(fNextMaster);
 	pugi::xml_node node = parent.append_child("table:table");
-	if (!master.empty())
-		node.append_attribute("style:master-page-name") = master.c_str();
 	snprintf(name, sizeof(name), "Table%d", (int)++fTableCount);
 	node.append_attribute("table:name") = name;
 	node.append_attribute("table:style-name") = tableStyle.c_str();
@@ -1435,6 +1435,9 @@ Writer::_AutomaticStyles(pugi::xml_node automatic)
 		pugi::xml_node style = automatic.append_child("style:style");
 		style.append_attribute("style:name") = name;
 		style.append_attribute("style:family") = "table";
+		if (!table.master.empty())
+			style.append_attribute("style:master-page-name")
+				= table.master.c_str();
 		pugi::xml_node properties
 			= style.append_child("style:table-properties");
 		properties.append_attribute("style:width")

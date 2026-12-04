@@ -477,7 +477,9 @@ BParagraph::InsertText(int32 offset, const char* text, int32 length,
 	if (room <= 0)
 		return;
 	if (length > room)
-		length = room;
+		length = utf8_prefix(text, length, room);
+	if (length <= 0)
+		return;
 	offset = std::max((int32)0, std::min(offset, Length()));
 	fData->textValid = false;
 	// A field is one U+FFFC; text typed next to it is plain text.

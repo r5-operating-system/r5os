@@ -24,8 +24,11 @@ namespace BDocumentKit {
 const uint32	kMaxDocumentBytes = 512u * 1024u * 1024u;
 const uint32	kMaxStyledTextBytes = 64u * 1024u * 1024u;
 const uint64	kMaxZipPartBytes = 32ull * 1024ull * 1024ull;
+// document.xml and content.xml. A long Word table is larger than the
+// other parts, and it does not share the picture budget.
+const uint64	kMaxZipMainBytes = 128ull * 1024ull * 1024ull;
 const uint64	kMaxZipImageBytes = 64ull * 1024ull * 1024ull;
-const uint64	kMaxZipTotalBytes = 128ull * 1024ull * 1024ull;
+const uint64	kMaxZipTotalBytes = 256ull * 1024ull * 1024ull;
 const int32		kMaxNestingDepth = 256;
 const int32		kMaxFlowDepth = 16;
 const int32		kMaxTableRows = 10000;
@@ -69,6 +72,21 @@ table_fits(int32 rows, int32 columns)
 		|| columns > kMaxTableColumns)
 		return false;
 	return (int64)rows * (int64)columns <= (int64)kMaxTableCells;
+}
+
+
+// `room` bytes of `text` that end on a character. A cap in the middle of
+// a UTF-8 sequence stops before that sequence.
+inline int32
+utf8_prefix(const char* text, int32 length, int32 room)
+{
+	if (text == NULL || length <= 0 || room <= 0)
+		return 0;
+	if (length <= room)
+		return length;
+	while (room > 0 && ((uint8)text[room] & 0xc0) == 0x80)
+		room--;
+	return room;
 }
 
 
