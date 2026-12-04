@@ -9,6 +9,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-04 - Settings: wired network input is validated
+
+- Problem: the Connections page visually marked bad addresses but could still
+  save them, manual DNS text was not checked, DNS writes went straight over
+  `resolv.conf`, and plugging in or removing an adapter did not update the list.
+- Change: manual IPv4/IPv6 addresses, masks, routers, DNS servers, zones, and
+  the search domain are validated before they are written. IPv4 masks must be
+  contiguous and an IPv4 router must be inside the configured subnet. DNS is
+  written through a temporary file and rename. Interface hotplug notifications
+  refresh the list, and apply failures appear on the page.
+- Tested: `ConnectionsModule.cpp` cross-compiled for x86_64. Not booted;
+  hotplug, invalid-input, and atomic-write interruption behavior are not
+  runtime-tested yet.
+
 ## 2026-12-04 - Writan round 7: floating pictures, TOC page numbers, Layout menu, AutoCorrect, Symbol, German hyphenation (build 10092)
 
 - **Problem:** a floating picture from Word stood on its own lines (#4831); a table of contents saved by Writan had no page numbers and its dot leader ran past the number (#4834, #4837); Writan had no Layout menu, no newspaper columns, no Change case, no Insert > Symbol and no AutoCorrect; German had no hyphenation. Round 7 of `generated/WRITAN-ROUND7-PROMPT.md`, parts a to e and the patterns of h.

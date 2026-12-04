@@ -39,6 +39,7 @@
 #include <NetworkAddress.h>
 #include <NetworkDevice.h>
 #include <NetworkInterface.h>
+#include <NetworkNotifications.h>
 #include <NetworkRoster.h>
 #include <NetworkSettings.h>
 #include <Path.h>
@@ -48,11 +49,16 @@
 #include <StringList.h>
 #include <StringView.h>
 #include <TextControl.h>
+#include <TextView.h>
 #include <Window.h>
 
 #include <net/if.h>
 #include <net/if_media.h>
+#include <ctype.h>
+#include <errno.h>
+#include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <vector>
 
@@ -201,10 +207,97 @@ read_address(const char* name, int family)
 }
 
 
+static bool
+valid_address_text(int family, const BString& text, BNetworkAddress* result)
+{
+	BNetworkAddress address;
+	if (text.IsEmpty() || address.SetTo(family, text, (char*)NULL,
+			B_NO_ADDRESS_RESOLUTION) != B_OK || address.IsEmpty())
+		return false;
+	if (result != NULL)
+		*result = address;
+	return true;
+}
+
+
+static bool
+valid_ipv4_netmask(const BNetworkAddress& mask)
+{
+	if (mask.Family() != AF_INET)
+		return false;
+	const sockaddr_in& in = (const sockaddr_in&)mask.SockAddr();
+	uint32 bits = ntohl(in.sin_addr.s_addr);
+	uint32 inverse = ~bits;
+	return (inverse & (inverse + 1)) == 0;
+}
+
+
+static bool
+valid_ipv6_netmask(const BNetworkAddress& mask)
+{
+	if (mask.Family() != AF_INET6)
+		return false;
+	const sockaddr_in6& in6 = (const sockaddr_in6&)mask.SockAddr();
+	bool zero = false;
+	for (int i = 0; i < 16; i++) {
+		uint8 byte = in6.sin6_addr.s6_addr[i];
+		for (int bit = 7; bit >= 0; bit--) {
+			bool one = (byte & (1 << bit)) != 0;
+			if (one && zero)
+				return false;
+			if (!one)
+				zero = true;
+		}
+	}
+	return true;
+}
+
+
+static status_t
+validate_address_setup(int family, const AddressSetup& setup)
+{
+	if (setup.mode != kModeManual)
+		return B_OK;
+
+	BNetworkAddress address;
+	BNetworkAddress mask;
+	if (!valid_address_text(family, setup.address, &address)
+		|| !valid_address_text(family, setup.mask, &mask))
+		return B_BAD_VALUE;
+
+	if (family == AF_INET && !valid_ipv4_netmask(mask))
+		return B_BAD_VALUE;
+	if (family == AF_INET6 && !valid_ipv6_netmask(mask))
+		return B_BAD_VALUE;
+
+	BNetworkAddress router;
+	if (!setup.router.IsEmpty()) {
+		if (!valid_address_text(family, setup.router, &router))
+			return B_BAD_VALUE;
+		if (family == AF_INET) {
+			const sockaddr_in& addressIn = (const sockaddr_in&)address.SockAddr();
+			const sockaddr_in& maskIn = (const sockaddr_in&)mask.SockAddr();
+			const sockaddr_in& routerIn = (const sockaddr_in&)router.SockAddr();
+			uint32 network = ntohl(addressIn.sin_addr.s_addr)
+				& ntohl(maskIn.sin_addr.s_addr);
+			uint32 routerNetwork = ntohl(routerIn.sin_addr.s_addr)
+				& ntohl(maskIn.sin_addr.s_addr);
+			if (network != routerNetwork)
+				return B_BAD_VALUE;
+		}
+	}
+	return B_OK;
+}
+
+
 // InterfaceAddressView::_UpdateSettings() of the Network program.
 static status_t
 apply_address(const char* name, int family, const AddressSetup& setup)
 {
+	status_t valid = validate_address_setup(family, setup);
+	if (valid != B_OK)
+		return valid;
+
 	BNetworkSettings settings;
 	BMessage message;
 	settings.GetInterface(name, message);
@@ -226,14 +319,15 @@ apply_address(const char* name, int family, const AddressSetup& setup)
 	address.Broadcast().Unset();
 	address.Gateway().Unset();
 	if (setup.mode == kModeManual) {
-		address.Address().SetTo(family, setup.address, (char*)NULL,
-			B_NO_ADDRESS_RESOLUTION);
-		address.Mask().SetTo(family, setup.mask, (char*)NULL,
-			B_NO_ADDRESS_RESOLUTION);
-		if (!setup.router.IsEmpty()) {
-			address.Gateway().SetTo(family, setup.router, (char*)NULL,
-				B_NO_ADDRESS_RESOLUTION);
-		}
+		if (address.Address().SetTo(family, setup.address, (char*)NULL,
+				B_NO_ADDRESS_RESOLUTION) != B_OK
+			|| address.Mask().SetTo(family, setup.mask, (char*)NULL,
+				B_NO_ADDRESS_RESOLUTION) != B_OK)
+			return B_BAD_VALUE;
+		if (!setup.router.IsEmpty()
+			&& address.Gateway().SetTo(family, setup.router, (char*)NULL,
+				B_NO_ADDRESS_RESOLUTION) != B_OK)
+			return B_BAD_VALUE;
 	}
 
 	if (index >= 0)
@@ -329,38 +423,139 @@ read_dns()
 
 // "# Static DNS Only" keeps net_server from changing the servers (Haiku's
 // convention). Without it, DHCP and router advertisements fill the file.
+static bool
+valid_dns_server(const BString& text)
+{
+	BString server = text;
+	server.Trim();
+	if (server.IsEmpty() || server.Length() > 255)
+		return false;
+
+	// inetntop accepts the numeric address, not a zone suffix. Validate the
+	// zone separately: the resolver needs it on a link-local server.
+	BString address = server;
+	int32 zone = address.FindFirst('%');
+	if (zone >= 0) {
+		if (zone == 0 || zone == address.Length() - 1)
+			return false;
+		BString zoneText = address.String() + zone + 1;
+		if (zoneText.FindFirst('%') >= 0 || zoneText.Length() > 63)
+			return false;
+		for (int32 i = 0; i < zoneText.Length(); i++) {
+			unsigned char c = (unsigned char)zoneText[i];
+			if (c <= ' ' || c == 0x7f)
+				return false;
+		}
+		address.Truncate(zone);
+	}
+
+	BNetworkAddress parsed;
+	return parsed.SetTo(AF_INET, address, (char*)NULL,
+			B_NO_ADDRESS_RESOLUTION) == B_OK
+		|| parsed.SetTo(AF_INET6, address, (char*)NULL,
+			B_NO_ADDRESS_RESOLUTION) == B_OK;
+}
+
+
+static bool
+valid_dns_domain(const BString& domain)
+{
+	if (domain.IsEmpty())
+		return true;
+	if (domain.Length() > 253)
+		return false;
+	for (int32 i = 0; i < domain.Length(); i++) {
+		unsigned char c = (unsigned char)domain[i];
+		if (c <= ' ' || c == 0x7f)
+			return false;
+	}
+	return true;
+}
+
+
+static status_t
+validate_dns(const DnsSetup& dns, BStringList* serverList)
+{
+	if (!valid_dns_domain(dns.domain))
+		return B_BAD_VALUE;
+
+	serverList->MakeEmpty();
+	if (!dns.manual)
+		return B_OK;
+
+	BStringList servers;
+	dns.servers.Split(",", true, servers);
+	for (int32 i = 0; i < servers.CountStrings(); i++) {
+		BString server = servers.StringAt(i);
+		server.Trim();
+		if (server.IsEmpty())
+			continue;
+		if (!valid_dns_server(server))
+			return B_BAD_VALUE;
+		bool duplicate = false;
+		for (int32 j = 0; j < serverList->CountStrings(); j++) {
+			if (server == serverList->StringAt(j))
+				duplicate = true;
+		}
+		if (!duplicate)
+			serverList->Add(server);
+		if (serverList->CountStrings() > 8)
+			return B_BAD_VALUE;
+	}
+	return B_OK;
+}
+
+
 static status_t
 apply_dns(const DnsSetup& dns)
 {
+	BStringList servers;
+	status_t status = validate_dns(dns, &servers);
+	if (status != B_OK)
+		return status;
+
 	BString content;
 	if (dns.manual) {
 		content << "# Static DNS Only\n";
-		BStringList servers;
-		dns.servers.Split(",", true, servers);
-		for (int32 i = 0; i < servers.CountStrings(); i++) {
-			BString server = servers.StringAt(i);
-			if (server.Trim().Length() > 0)
-				content << "nameserver\t" << server << "\n";
-		}
+		for (int32 i = 0; i < servers.CountStrings(); i++)
+			content << "nameserver\t" << servers.StringAt(i) << "\n";
 		if (dns.domain.Length() > 0)
 			content << "domain\t" << dns.domain << "\n";
 	} else
 		content << "# Dynamic DNS entries\n# may be altered by DHCP\n";
 
 	BPath path;
-	status_t status = resolv_path(path);
+	status = resolv_path(path);
 	if (status != B_OK)
 		return status;
-	BFile file(path.Path(), B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
+
+	BString temporary = path.Path();
+	temporary << ".tmp";
+	BFile file(temporary.String(), B_CREATE_FILE | B_ERASE_FILE
+		| B_WRITE_ONLY);
 	status = file.InitCheck();
 	if (status != B_OK)
 		return status;
 	ssize_t bytes = file.Write(content.String(), content.Length());
+	if (bytes >= 0)
+		status = file.Sync();
 	if (bytes < 0)
-		return bytes;
-	return bytes == content.Length() ? B_OK : B_ERROR;
+		status = bytes;
+	else if (bytes != content.Length())
+		status = B_ERROR;
+	if (status != B_OK) {
+		file.Unset();
+		unlink(temporary.String());
+		return status;
+	}
+	file.Unset();
+	if (rename(temporary.String(), path.Path()) != 0) {
+		status = errno;
+		unlink(temporary.String());
+		return status;
+	}
+	return B_OK;
 }
-
 
 static bool
 is_wireless(const char* name)
@@ -434,6 +629,40 @@ hardware_of(const char* name)
 	if (interface.GetHardwareAddress(link) == B_OK && !link.IsEmpty())
 		driver << " · " << link.ToString();
 	return driver;
+}
+
+
+static void
+enumerate_interfaces(std::vector<InterfaceSetup>& setups)
+{
+	setups.clear();
+	BNetworkRoster& roster = BNetworkRoster::Default();
+	BNetworkInterface interface;
+	uint32 cookie = 0;
+	while (roster.GetNextInterface(&cookie, interface) == B_OK) {
+		if ((interface.Flags() & IFF_LOOPBACK) != 0)
+			continue;
+		InterfaceSetup setup;
+		setup.name = interface.Name();
+		setup.up = (interface.Flags() & IFF_UP) != 0;
+		setup.ipv4 = read_address(setup.name, AF_INET);
+		setup.ipv6 = read_address(setup.name, AF_INET6);
+		setups.push_back(setup);
+	}
+}
+
+
+static bool
+find_interface(const std::vector<InterfaceSetup>& setups, const BString& name,
+	InterfaceSetup& found)
+{
+	for (size_t i = 0; i < setups.size(); i++) {
+		if (setups[i].name == name) {
+			found = setups[i];
+			return true;
+		}
+	}
+	return false;
 }
 
 
@@ -648,6 +877,8 @@ public:
 			const InterfaceSetup& InterfaceAt(int32 index) const
 									{ return fCurrent[index]; }
 			const InterfaceSetup* Find(const char* name) const;
+			void				RefreshInterfaces();
+			const BString&		Problem() const { return fProblem; }
 			const DnsSetup&		Dns() const { return fDns; }
 			bool				Deskbar() const { return fDeskbar; }
 
@@ -669,6 +900,7 @@ private:
 			std::vector<InterfaceSetup> fOpened;
 			DnsSetup			fDns;
 			DnsSetup			fDnsOpened;
+			BString				fProblem;
 			bool				fDeskbar;
 			bool				fDeskbarOpened;
 };
@@ -699,6 +931,7 @@ private:
 			void				_FillList();
 			void				_ShowSelected();
 			void				_ShowLive();
+			void				_ShowProblem();
 			void				_UpdateEnabled();
 			void				_ShowManualRows(const InterfaceSetup& setup);
 			void				_ReadFields(int family, AddressSetup& setup);
@@ -734,6 +967,7 @@ private:
 
 			ValueField*			fServers;
 			ValueField*			fDomain;
+			BTextView*			fProblem;
 			BButton*			fEditDns;
 };
 
@@ -873,6 +1107,9 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 		.Add(domainLabel, 0, 1)
 		.Add(fDomain, 1, 1);
 
+	fProblem = network_hint("");
+	fProblem->Hide();
+
 	IPAddressControl* fields[] = { fAddress4, fMask4, fRouter4, fAddress6,
 		fMask6, fRouter6 };
 	for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
@@ -900,6 +1137,7 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 				.Add(box6, 1)
 				.End()
 			.Add(boxDns)
+			.Add(fProblem)
 			.AddGlue()
 			.End();
 }
@@ -994,6 +1232,10 @@ ConnectionsView::AttachedToWindow()
 	fApply4->SetTarget(this);
 	fApply6->SetTarget(this);
 	fEditDns->SetTarget(this);
+	if (start_watching_network(B_WATCH_NETWORK_INTERFACE_CHANGES
+			| B_WATCH_NETWORK_LINK_CHANGES, this) != B_OK
+		&& fModule->Context() != NULL)
+		fModule->Context()->Log("Connections: network watching failed");
 	Reload();
 
 	BMessage tick(kMsgTick);
@@ -1025,6 +1267,7 @@ ConnectionsView::AllAttached()
 void
 ConnectionsView::DetachedFromWindow()
 {
+	stop_watching_network(this);
 	delete fTicker;
 	fTicker = NULL;
 	BGroupView::DetachedFromWindow();
@@ -1037,6 +1280,7 @@ ConnectionsView::Reload()
 	fDeskbar->SetValue(fModule->Deskbar() ? B_CONTROL_ON : B_CONTROL_OFF);
 	_FillList();
 	_ShowSelected();
+	_ShowProblem();
 }
 
 
@@ -1203,6 +1447,22 @@ ConnectionsView::_ShowLive()
 	DnsSetup dns = read_dns();
 	fServers->SetText(dns.servers);
 	fDomain->SetText(dns.domain);
+	_ShowProblem();
+}
+
+
+void
+ConnectionsView::_ShowProblem()
+{
+	BString text = fModule->Problem();
+	if (text != fProblem->Text()) {
+		fProblem->SetText(text);
+		BFont font(be_plain_font);
+		font.SetSize(be_plain_font->Size() * 0.9f);
+		rgb_color color = ui_color(B_FAILURE_COLOR);
+		fProblem->SetFontAndColor(&font, B_FONT_ALL, &color);
+	}
+	show_view(fProblem, !text.IsEmpty());
 }
 
 
@@ -1385,6 +1645,20 @@ ConnectionsView::MessageReceived(BMessage* message)
 			break;
 		}
 
+		case B_NETWORK_MONITOR:
+		{
+			int32 opcode = 0;
+			if (message->FindInt32("opcode", &opcode) != B_OK)
+				break;
+			if (opcode == B_NETWORK_INTERFACE_ADDED
+				|| opcode == B_NETWORK_INTERFACE_REMOVED)
+				fModule->RefreshInterfaces();
+			else if (opcode == B_NETWORK_INTERFACE_CHANGED
+				|| opcode == B_NETWORK_DEVICE_LINK_CHANGED)
+				_ShowLive();
+			break;
+		}
+
 		default:
 			BGroupView::MessageReceived(message);
 			break;
@@ -1426,25 +1700,38 @@ ConnectionsModule::Find(const char* name) const
 }
 
 
+void
+ConnectionsModule::RefreshInterfaces()
+{
+	std::vector<InterfaceSetup> discovered;
+	enumerate_interfaces(discovered);
+
+	std::vector<InterfaceSetup> current;
+	std::vector<InterfaceSetup> active;
+	std::vector<InterfaceSetup> opened;
+	for (size_t i = 0; i < discovered.size(); i++) {
+		const InterfaceSetup& fresh = discovered[i];
+		InterfaceSetup kept;
+		current.push_back(find_interface(fCurrent, fresh.name, kept)
+			? kept : fresh);
+		active.push_back(find_interface(fActive, fresh.name, kept)
+			? kept : fresh);
+		opened.push_back(find_interface(fOpened, fresh.name, kept)
+			? kept : fresh);
+	}
+	fCurrent = current;
+	fActive = active;
+	fOpened = opened;
+	if (fView != NULL)
+		fView->Reload();
+}
+
+
 status_t
 ConnectionsModule::LoadSettings(SettingsContext* context)
 {
 	fContext = context;
-	fCurrent.clear();
-
-	BNetworkRoster& roster = BNetworkRoster::Default();
-	BNetworkInterface interface;
-	uint32 cookie = 0;
-	while (roster.GetNextInterface(&cookie, interface) == B_OK) {
-		if ((interface.Flags() & IFF_LOOPBACK) != 0)
-			continue;
-		InterfaceSetup setup;
-		setup.name = interface.Name();
-		setup.up = (interface.Flags() & IFF_UP) != 0;
-		setup.ipv4 = read_address(setup.name, AF_INET);
-		setup.ipv6 = read_address(setup.name, AF_INET6);
-		fCurrent.push_back(setup);
-	}
+	enumerate_interfaces(fCurrent);
 	fActive = fCurrent;
 	fOpened = fCurrent;
 	fDns = read_dns();
@@ -1471,21 +1758,45 @@ status_t
 ConnectionsModule::_Apply(const InterfaceSetup& from, const InterfaceSetup& to)
 {
 	status_t status = B_OK;
-	if (from.up != to.up)
+	const char* subject = NULL;
+	if (from.up != to.up) {
 		status = apply_up(to.name, to.up);
-	if (status == B_OK && from.ipv4 != to.ipv4)
+		subject = "interface state";
+	}
+	if (status == B_OK && from.ipv4 != to.ipv4) {
 		status = apply_address(to.name, AF_INET, to.ipv4);
-	if (status == B_OK && from.ipv6 != to.ipv6)
+		subject = "IPv4 settings";
+	}
+	if (status == B_OK && from.ipv6 != to.ipv6) {
 		status = apply_address(to.name, AF_INET6, to.ipv6);
-	if (status != B_OK && fContext != NULL) {
+		subject = "IPv6 settings";
+	}
+
+	if (status == B_OK) {
+		fProblem = "";
+		return B_OK;
+	}
+
+	if (status == B_BAD_VALUE && strcmp(subject, "IPv4 settings") == 0) {
+		fProblem = B_TRANSLATE("The IPv4 address, subnet mask, or router "
+			"is invalid.");
+	} else if (status == B_BAD_VALUE
+		&& strcmp(subject, "IPv6 settings") == 0) {
+		fProblem = B_TRANSLATE("The IPv6 address, prefix mask, or router "
+			"is invalid.");
+	} else {
+		fProblem = B_TRANSLATE("Could not apply the network settings: %error%");
+		fProblem.ReplaceFirst("%error%", strerror(status));
+	}
+
+	if (fContext != NULL) {
 		BString line;
-		line.SetToFormat("Connections: %s: %s", to.name.String(),
-			strerror(status));
+		line.SetToFormat("Connections: %s: %s: %s", to.name.String(),
+			subject != NULL ? subject : "settings", strerror(status));
 		fContext->Log(line.String());
 	}
 	return status;
 }
-
 
 void
 ConnectionsModule::_Changed()
@@ -1527,7 +1838,16 @@ ConnectionsModule::UserEditedDns(const DnsSetup& dns)
 	fDns = dns;
 	if (fContext != NULL && fContext->AdminChangeAllowed()) {
 		status_t status = apply_dns(dns);
-		if (status != B_OK && fContext != NULL) {
+		if (status == B_OK) {
+			fProblem = "";
+		} else {
+			if (status == B_BAD_VALUE) {
+				fProblem = B_TRANSLATE("The DNS server addresses or search "
+					"domain are invalid.");
+			} else {
+				fProblem = B_TRANSLATE("Could not write the DNS settings: %error%");
+				fProblem.ReplaceFirst("%error%", strerror(status));
+			}
 			BString line;
 			line.SetToFormat("Connections: resolv.conf: %s", strerror(status));
 			fContext->Log(line.String());
