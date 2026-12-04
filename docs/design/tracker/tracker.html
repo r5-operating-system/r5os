@@ -70,7 +70,7 @@ body{margin:0;font-family:'Noto Sans',system-ui,sans-serif;font-size:12px;backgr
 .ghost{font-style:italic;color:var(--accent);line-height:15px}
 .it.sel .ghost{color:#fff}
 .eye{position:absolute;right:2px;bottom:2px;width:24px;height:24px;border-radius:12px;background:rgba(20,20,20,.72);border:1.5px solid #fff;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.4);z-index:2}
-.eye svg{width:14px;height:14px;fill:none;stroke:#fff;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.eye svg{width:14px;height:14px;fill:none;stroke:#fff;stroke-width:1.5;stroke-linecap:square;stroke-linejoin:miter}
 .eye.ring{outline:2px solid var(--accent);outline-offset:2px}
 .cursor{position:absolute;width:0;height:0;z-index:4;border-left:7px solid #000;border-top:0 solid transparent}
 .row .eye{padding:0 !important;flex:none;position:static;width:18px;height:18px;margin-left:auto;margin-right:6px}
@@ -177,7 +177,7 @@ const page = (label, color, extra = "") => `<div class="page">${extra}<b></b>${[
 const pdfPage = page("PDF", "#D63A2F", `<div style="position:absolute;left:5px;right:6px;top:14px;height:0"></div>`);
 const docPage = (l, c) => page(l, c, `<div style="position:absolute;left:5px;right:6px;top:30px;height:14px;background:linear-gradient(135deg,#7fb3e6,#2f5d4a)"></div>`);
 const video = (src, d) => `<div class="vid">${img(src, 78, 46)}<span class="strip"></span><span class="dur">${d}</span></div>`;
-const EYE = `<svg viewBox="0 0 16 16"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>`;
+const EYE = `<svg viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="9" height="9"/><path d="M10.5 5.5V1.5h-9v9h4"/></svg>`;
 const svg = {
 	pause: `<svg viewBox="0 0 12 12"><path d="M4 2v8M8 2v8"/></svg>`,
 	stop: `<svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7"/></svg>`,
@@ -294,7 +294,7 @@ conflict: {
 	<div class="note" style="left:940px;top:240px">Keep both names the new file “Lake copy.jpg”. Esc is Stop: what is already copied stays. A folder that exists is merged; only files ask.</div>`,
 },
 hover: {
-	title: "Preview: the eye button on hover",
+	title: "Preview: the zoom button on hover",
 	html: () => photosWindow(60, 50, 560, 470, {eye: 4, count: "10 items"}) + `
 	<div class="win" style="left:680px;top:200px;width:520px;height:260px">${tab("Documents")}
 	<div class="wbody"><div class="menubar"><span>File</span><span>Window</span><span>Attributes</span></div>
@@ -304,8 +304,8 @@ hover: {
 	<div class="row" style="background:rgba(0,132,255,.07)"><img src="${IC("doc-pdf")}"><span class="c1" style="padding-left:0;width:273px;display:flex;align-items:center">Invoice 0412.pdf<span class="eye">${EYE}</span></span><span class="c2">240 KB</span></div>
 	<div class="row"><img src="${IC("doc-odt")}"><span class="c1" style="padding-left:0;width:273px">Minutes.odt</span><span class="c2">88 KB</span></div>
 	${vs}</div>${foot("3 items")}</div></div>
-	<div class="note" style="left:60px;top:540px">Rest the mouse on a file and a round eye button appears on it. Click the eye: the preview opens. Clicking the file itself still selects it, as always. Space does the same for the selected file.</div>
-	<div class="note" style="left:680px;top:480px">In list view the eye sits at the end of the name. On a touch screen, where there is no hover, the eye shows on the selected file.</div>`,
+	<div class="note" style="left:60px;top:540px">Rest the mouse on a file and a round button with the two squares of the zoom box appears on it. Click it: the preview opens. Clicking the file itself still selects it, as always. Space does the same for the selected file.</div>
+	<div class="note" style="left:680px;top:480px">In list view the button sits at the end of the name. On a touch screen, where there is no hover, it shows on the selected file.</div>`,
 },
 rename: {
 	title: "Rename many files: F2 on a selection",
