@@ -5,6 +5,13 @@
  * This file may be used under the terms of the Be Sample Code License.
  */
 
+/*
+ * R5OS modifications in this file are MIT, like the original work. They are
+ * wrapped in SPDX-Snippet markers. The copyright and license notice above still
+ * cover the original work. The hardening changes were ported from RenkuOS.
+ */
+
+
 /*-
  * SPDX-License-Identifier: BSD-4-Clause
  *
@@ -584,13 +591,18 @@ dosfs_write_fs_stat(fs_volume* volume, const struct fs_info* info, uint32 mask)
 		char bpbLabel[SHORT_TO_UTF8_SIZE];
 		int length
 			= label_from_fat(buffer + labelOffset, reinterpret_cast<uchar*>(bpbLabel), fatVolume);
-		if (strncmp(bpbLabel, memoryLabel, length) == 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+		// SPDX-License-Identifier: MIT
+		// Ported from RenkuOS fbde093277.
+		if (length >= 0 && strcmp(bpbLabel, memoryLabel) == 0) {
 			memcpy(buffer + labelOffset, fatLabel, LABEL_LENGTH);
 		} else {
 			INFORM("wfsstat: BPB position check failed\n");
 			block_cache_set_dirty(blockCache, 0, false, -1);
 			status = B_ERROR;
 		}
+		// SPDX-SnippetEnd
 	}
 	block_cache_put(blockCache, 0);
 
@@ -602,22 +614,34 @@ dosfs_write_fs_stat(fs_volume* volume, const struct fs_info* info, uint32 mask)
 			rootDirSector = cntobn(fatVolume, fatVolume->pm_rootdirblk);
 		rootDirSector = BLOCK_TO_SECTOR(fatVolume, rootDirSector);
 		daddr_t dirOffset = bsdVolume->mnt_volentry * sizeof(direntry);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+		// SPDX-License-Identifier: MIT
+		// Ported from RenkuOS 64bf7ced00.
+		uint32 offsetInSector = dirOffset % fatVolume->pm_BytesPerSec;
 		rootDirSector += dirOffset / fatVolume->pm_BytesPerSec;
 
 		status = block_cache_get_writable_etc(blockCache, rootDirSector, -1,
 			reinterpret_cast<void**>(&rootDirBuffer));
 		if (status == B_OK) {
-			direntry* label_direntry = reinterpret_cast<direntry*>(rootDirBuffer + dirOffset);
+			direntry* label_direntry
+				= reinterpret_cast<direntry*>(rootDirBuffer + offsetInSector);
+		// SPDX-SnippetEnd
 			char rootLabel[SHORT_TO_UTF8_SIZE];
 			int length = label_from_fat(label_direntry->deName, reinterpret_cast<uchar*>(rootLabel),
 				fatVolume);
-			if (strncmp(rootLabel, memoryLabel, length) == 0) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+			// SPDX-License-Identifier: MIT
+			// Ported from RenkuOS fbde093277.
+			if (length >= 0 && strcmp(rootLabel, memoryLabel) == 0) {
 				memcpy(label_direntry->deName, fatLabel, LABEL_LENGTH);
 			} else {
 				INFORM("wfsstat: root directory position check failed\n");
 				block_cache_set_dirty(blockCache, rootDirSector, false, -1);
 				status = B_ERROR;
 			}
+			// SPDX-SnippetEnd
 			block_cache_put(blockCache, rootDirSector);
 		}
 	} else {

@@ -9,6 +9,93 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-04 - File systems and network: fixes from Janos Szenfner
+
+- Problem: open pull requests from Janos Szenfner fixed real checks in the
+  file-system drivers and in the DHCP client, and updated OpenSSL, zstd and
+  OpenSSH. Taken in one branch after review, with his commits left as his.
+- Came in: ext2 metadata (#4842), exFAT metadata (#4843, R5's write support
+  and the skip of an unknown critical secondary stay), FAT boot sector and
+  label offset (#4844), UDF directory entries (#4845), ISO 9660 volume and
+  directory checks (#4846), UDF block-size fallback (#4847), btrfs superblock
+  and arithmetic (#4851), XFS device size and root inode (#4852), FAT label
+  compare (#4853), OpenSSL 3.5.9 and zstd 1.5.7 (#4854), OpenSSH 10.6p2
+  (#4855), DHCP renewal and IPv4 link-local (#4872). Settings Connections
+  (#4856) was not taken. #4848 and the IPv6 pull requests were not in this
+  round.
+- Fixed here, on top of his commits: snippet copyright is his. exFAT still
+  declares the directory entry count. A FAT with no table is refused. The XFS
+  size check refuses a zero block size and a negative device size before it
+  divides. The DHCP lease timer is cleared before it is replaced, and a
+  negative delay is clamped. The ARP probe waits one second. OpenSSH 10.6p2
+  needs libedit 0.0.78, so the pin is libedit 20260512_3.1, and the image
+  repository is rebuilt when the HaikuPorts cache file is not on disk.
+  OpenSSL 3.5.9 requires libzstd >= 1.5.7, which is why zstd moved. zstd
+  1.5.7 does not fix CVE-2026-124851 (that fix is 1.6.0).
+- OpenSSL 3.5 before 3.5.9: CVE-2026-84782, CVE-2026-35189, CVE-2026-35191,
+  CVE-2026-42772, CVE-2026-54872, CVE-2026-54873, CVE-2026-54875,
+  CVE-2026-72897, CVE-2026-75804, CVE-2026-75805, CVE-2026-75806,
+  CVE-2026-77696, CVE-2026-84784, and from 3.5.8 also CVE-2026-18798 and
+  CVE-2026-14456. CVE-2026-84783 is OpenSSL 4.0 only. OpenSSH 10.5 and
+  10.6p2: CVE-2026-106583, CVE-2026-106555, CVE-2026-106553, CVE-2026-106585,
+  CVE-2026-106552, CVE-2026-106586, CVE-2026-106582, CVE-2026-106587,
+  CVE-2026-106584. CVE-2026-123158 is musl without PAM. CVE-2026-106588 and
+  CVE-2026-106589 do not apply.
+- Tested (4 Dec 2026, AMD64): `scripts/build-locked.sh` from this worktree,
+  jam exit 0. QEMU with KVM on a private copy of the image, not
+  `scripts/run-qemu-r5.sh`. One boot mounted ext2, exFAT, btrfs, ISO 9660
+  and UDF and read a file on each (the exFAT file was written in the guest;
+  FUSE on the host is not allowed to write the image). A second boot attached
+  damaged copies: no panic and no hang. The ext2 directory with a record
+  length of 0 listed as "Bad data". FAT, exFAT, XFS, ISO 9660 and UDF were
+  not mounted. btrfs was still named from a backup superblock and was not
+  mounted. QEMU's user network gave 10.0.2.15 with a lease of 86400 seconds.
+  A later boot, with a small DHCP server and a 40 second lease, kept
+  10.1.1.20 and answered further requests for that address. `openssl version`
+  was OpenSSL 3.5.9. `openssl s_client` to example.com negotiated TLS 1.3 and
+  verified the certificate. `ssh -V` was OpenSSH_10.6p2.
+- Limits of that first run: no real hardware and no LAN. QEMU's user network
+  cannot shorten its lease. WebPositive was started headless; the page load
+  was not confirmed. The `zstd` command is not in the image. Four items
+  failed in that run; all four were checked again against `main` below.
+- Compared with `main` (4 Dec 2026, AMD64): `origin/main` 8abfa6ca89d was
+  built with `scripts/build-locked.sh` from a separate worktree, then this
+  branch, and both images were booted once with the same root launch job
+  (`generated/janos-compare.py`, same disks, private image copies, logs in
+  `generated/janos-qemu/main-*` and `batch-*`). Both images gave the same
+  result for every item, so none of the four is a regression:
+  - FAT: the 16 MiB test disk was made with `mkfs.fat -F 32` but has only
+    32,232 clusters. R5, like Haiku and Windows, decides the FAT type by the
+    cluster count, so it reads that disk as FAT16 and finds no label and no
+    root directory. A valid 64 MiB FAT32 disk (129,022 clusters, label
+    R5FAT) is named R5FAT and `mount -t fat` reads `folder/hello.txt` on
+    main and on this branch. The 16 MiB disk fails the same way on both
+    ("Invalid Argument").
+  - XFS: the image does not ship the `xfs` add-on (it is not in
+    `SYSTEM_ADD_ONS_FILE_SYSTEMS`), so `mount -t xfs` says "No such device"
+    on main too. The XFS change compiles but is not tested in the guest.
+  - sshd: `sshd` needs an absolute path, which the first script did not
+    give. More important, the package's first-boot step (host keys and the
+    `sshd` user) did not run in a guest that nobody signed in to: the
+    transaction waits in `packages/administrative`, so `sshd` says "no
+    hostkeys available". With `ssh-keygen -A` and `useradd sshd` done by the
+    test script, OpenSSH 10.6p2 starts and `ssh user@localhost` logs in with
+    a key on both images. The `main` image here also carried OpenSSH 10.6p2
+    and OpenSSL 3.5.9: the shared WSL tree keeps this branch's HaikuPorts
+    pins after its build, and `main`'s pin script does not reset them. So
+    10.4p1 itself was not booted in this comparison.
+  - IPv4 link-local: the DHCP client never reports a failure. When
+    SELECTING times out it moves to REBINDING, then to INIT, and starts a
+    new DISCOVER round, so the fallback that sets the 169.254 address is
+    never reached. The second NIC stayed "configuring" for 180 seconds on
+    main and on this branch. That loop is old Haiku code and is not changed
+    here; the new probing code was not exercised.
+  - DHCP renewal with a 40 second lease: this branch renewed 8 times in the
+    window, main 4 times, both keeping 10.1.1.20.
+- Not tested: a real LAN, real hardware, a first boot that is signed in
+  to (where the package step should make the host keys), and XFS in the
+  guest.
+
 ## 2026-12-04 - Quill: Word and OpenDocument keep more (round 2)
 
 - **Problem:** a Word or OpenDocument file lost what Quill does not read when it was opened and saved again: equations, content controls, form fields, fields Quill does not know, custom XML, document variables, building blocks, a watermark, right-to-left paragraphs. ODT did not read or write the "1.1" list pattern or a row height. The inventory in `docs/QUILL.md` said "delegated" where it should name what craft-libs does. Round 1 was never built or booted.
