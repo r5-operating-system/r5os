@@ -147,7 +147,11 @@ public:
 uint32
 ServerBitmap::BitsLength() const
 {
-	int64 length = fBytesPerRow * fHeight;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+	int64 length = (int64)fBytesPerRow * fHeight;
+// SPDX-SnippetEnd
 	return (length > 0 && length <= UINT32_MAX) ? (uint32)length : 0;
 }
 

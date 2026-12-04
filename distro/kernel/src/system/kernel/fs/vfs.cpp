@@ -2115,6 +2115,15 @@ get_dir_path_and_leaf(char* path, char* filename)
 		if (strlcpy(filename, last, B_FILE_NAME_LENGTH) >= B_FILE_NAME_LENGTH)
 			return B_NAME_TOO_LONG;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+		// "./" is one character longer than a one character leaf: it must
+		// still fit the B_PATH_NAME_LENGTH buffer of every caller.
+		if ((size_t)(last - path) + 3 > B_PATH_NAME_LENGTH)
+			return B_NAME_TOO_LONG;
+// SPDX-SnippetEnd
+
 		last[0] = '.';
 		last[1] = '/';
 		last[2] = '\0';

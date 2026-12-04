@@ -45,6 +45,17 @@ Tracker, the Deskbar, Settings or another part of the desktop starts as an
 issue, and the design is worked out with the owner before anyone writes code.
 That saves you weeks of work on something we may not take.
 
+**We decide what we work on, and when.** R5 has its own plans, and we look at
+pull requests from outside when they fit in. That can take a week or more.
+Anything that isn't a clear bug fix, such as a new feature, a large import from
+another project or a package update, starts as an issue. The code follows once
+we've said yes.
+
+**A few at a time, and tested.** Keep at most three pull requests open at once.
+Build each one with `scripts/build-locked.sh`, boot it in QEMU, and say in the
+body what you tried before and after the change. We may close pull requests
+beyond that, or ones without a test, and ask you to send them again later.
+
 1. Fork `r5-operating-system/r5os`, make a branch, and open a pull request
    against `main`.
 2. Keep it to one change. A fix, a refactor and a reformat are three pull

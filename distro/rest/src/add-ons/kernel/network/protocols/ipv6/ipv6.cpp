@@ -64,6 +64,12 @@
 	// slots in the fragment packet's hash
 #define FRAGMENT_TIMEOUT		60000000LL
 	// discard fragment after 60 seconds [RFC 2460]
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+#define MAX_FRAGMENT_PACKETS	512
+	// packets being reassembled at the same time
+// SPDX-SnippetEnd
 
 
 struct IPv6Header {
@@ -110,6 +116,11 @@ public:
 			FragmentPacket*&	HashTableLink() { return fNext; }
 
 	static	void				StaleTimer(struct net_timer* timer, void* data);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+	static	void				DeleteRemoved(FragmentPacket* packet);
+// SPDX-SnippetEnd
 
 private:
 			FragmentPacket*		fNext;
@@ -537,6 +548,25 @@ FragmentPacket::StaleTimer(struct net_timer* timer, void* data)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+/*!	Deletes a \a packet that the caller removed from sFragmentHash, holding
+	sFragmentLock. If the packet's timer hook already runs, it waits for that
+	lock, and it deletes the packet itself.
+*/
+/*static*/ void
+FragmentPacket::DeleteRemoved(FragmentPacket* packet)
+{
+	gStackModule->cancel_timer(&packet->fTimer);
+	if (gStackModule->is_timer_running(&packet->fTimer))
+		return;
+
+	delete packet;
+}
+// SPDX-SnippetEnd
+
+
 //	#pragma mark -
 
 
@@ -601,6 +631,13 @@ reassemble_fragments(const IPv6Header &header, net_buffer** _buffer,
 
 	FragmentPacket* packet = sFragmentHash.Lookup(key);
 	if (packet == NULL) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+		if (sFragmentHash.CountElements() >= MAX_FRAGMENT_PACKETS)
+			return B_NO_MEMORY;
+// SPDX-SnippetEnd
+
 		// New fragment packet
 		packet = new (std::nothrow) FragmentPacket(key);
 		if (packet == NULL)
@@ -635,7 +672,11 @@ reassemble_fragments(const IPv6Header &header, net_buffer** _buffer,
 			// anymore
 
 		status = packet->Reassemble(buffer);
-		delete packet;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+		FragmentPacket::DeleteRemoved(packet);
+// SPDX-SnippetEnd
 
 		// _buffer does not change
 		return status;
@@ -1461,6 +1502,14 @@ ipv6_send_routed_data(net_protocol* _protocol, struct net_route* route,
 	if (IN6_IS_ADDR_MULTICAST(&destination.sin6_addr))
 		buffer->msg_flags |= MSG_MCAST;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+	// The payload length is 16 bit; the header is not part of it, so with
+	// the header a packet can be larger than 0xffff (on loopback).
+	if (buffer->size > 0xffff)
+		return EMSGSIZE;
+// SPDX-SnippetEnd
 	uint16 dataLength = buffer->size;
 
 	// Add IPv6 header
@@ -1468,9 +1517,6 @@ ipv6_send_routed_data(net_protocol* _protocol, struct net_route* route,
 	NetBufferPrepend<ip6_hdr> header(buffer);
 	if (header.Status() != B_OK)
 		return header.Status();
-
-	if (buffer->size > 0xffff)
-		return EMSGSIZE;
 
 	uint32 flowinfo = 0;
 		// TODO: fill in the flow id from somewhere
@@ -1658,6 +1704,15 @@ ipv6_receive_data(net_buffer* buffer)
 	// SPDX-SnippetEnd
 	if (packetLength > buffer->size)
 		return B_BAD_DATA;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+	// A multicast source is never valid (RFC 4291 2.7), and any reply or
+	// ICMP error would go to a multicast address.
+	if (IN6_IS_ADDR_MULTICAST(&header.Src()))
+		return B_BAD_DATA;
+// SPDX-SnippetEnd
 
 	// lower layers notion of Broadcast or Multicast have no relevance to us
 	buffer->msg_flags &= ~(MSG_BCAST | MSG_MCAST);
