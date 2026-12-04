@@ -498,24 +498,40 @@ control_routes(struct net_interface* _interface, net_domain* domain,
 			if (domain->family == AF_INET6 && address != NULL) {
 				RecursiveLocker addressLocker(interface->Lock());
 				size_t count = interface->CountAddresses();
+				InterfaceAddress* nonTentative = NULL;
 				for (size_t i = 0; i < count; i++) {
 					InterfaceAddress* candidate = interface->AddressAt(i);
 					if (candidate == NULL)
 						continue;
 					if (candidate->local != NULL
-						&& candidate->local->sa_family == AF_INET6) {
+						&& candidate->local->sa_family == AF_INET6
+						&& (candidate->flags & IFAF_TENTATIVE) == 0) {
 						const sockaddr_in6* local
 							= (const sockaddr_in6*)candidate->local;
 						if (!IN6_IS_ADDR_LINKLOCAL(&local->sin6_addr)
 							&& !r5_ipv6_unspecified(local->sin6_addr)
 							&& !r5_ipv6_loopback(local->sin6_addr)
 							&& !IN6_IS_ADDR_MULTICAST(&local->sin6_addr)) {
+							if (nonTentative != NULL)
+								nonTentative->ReleaseReference();
 							address->ReleaseReference();
 							address = candidate;
+							nonTentative = NULL;
 							break;
+						}
+						if (nonTentative == NULL) {
+							nonTentative = candidate;
+							continue;
 						}
 					}
 					candidate->ReleaseReference();
+				}
+				if (nonTentative != NULL) {
+					if ((address->flags & IFAF_TENTATIVE) != 0) {
+						address->ReleaseReference();
+						address = nonTentative;
+					} else
+						nonTentative->ReleaseReference();
 				}
 			}
 // SPDX-SnippetEnd
@@ -949,7 +965,8 @@ r5_rebind_ipv6_offlink_routes(Interface* interface, net_domain_private* domain,
 	InterfaceAddress* source)
 {
 	if (interface == NULL || domain == NULL || source == NULL
-		|| source->local == NULL || domain->family != AF_INET6)
+		|| source->local == NULL || domain->family != AF_INET6
+		|| (source->flags & IFAF_TENTATIVE) != 0)
 		return;
 	if (r5_ipv6_source_needs_upgrade(source->local))
 		return;

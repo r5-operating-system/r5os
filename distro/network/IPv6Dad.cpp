@@ -10,6 +10,7 @@
 
 #include <arpa/inet.h>
 #include <errno.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <netinet6/in6.h>
 #include <string.h>
@@ -30,6 +31,8 @@ static bool
 slot_link_local(const BNetworkInterfaceAddress& slot, in6_addr& out)
 {
 	if (slot.Address().Family() != AF_INET6)
+		return false;
+	if ((slot.Flags() & IFAF_TENTATIVE) != 0)
 		return false;
 	const sockaddr_in6& in6
 		= *reinterpret_cast<const sockaddr_in6*>(&slot.Address().SockAddr());
@@ -231,7 +234,7 @@ r5_ipv6_dad_until(const char* device, uint32 ifIndex, const uint8* /*mac*/,
 			slice = 200000;
 		int ready = wait_readable(socket, slice);
 		if (ready == 0)
-			break;
+			continue;
 		if (ready < 0) {
 			if (errno == EINTR)
 				continue;
