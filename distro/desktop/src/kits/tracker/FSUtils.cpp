@@ -2167,6 +2167,14 @@ MoveItem(BEntry* entry, BDirectory* destDir, BPoint* loc, uint32 moveMode,
 		} else {
 			bool removeSource = moveMode == kMoveSelectionTo;
 			bool makeOriginalName = (moveMode == kDuplicateSelection);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Keep both: the copy gets the name Duplicate would give it, which
+			// is the free name CheckName() chose (TRACKER-2027.md, 3c).
+			if (newName != NULL)
+				makeOriginalName = true;
+// SPDX-SnippetEnd
 			if (S_ISDIR(statbuf.st_mode)) {
 				CopyFolder(entry, destDir, loopControl, loc, makeOriginalName, undo, removeSource);
 			} else {
