@@ -9,6 +9,68 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-04 - File cache reads ahead on a sequential read
+
+- Problem: a sequential read filled only the pages the caller asked for.
+  `cache_prefetch_vnode()` added the size to the offset in a signed `off_t`,
+  so a size of `~0UL` wrapped and was never clamped to the file.
+- What changed: `file_cache_read()` remembers in `file_cache_ref` where the
+  last read of the file ended (`r5_next_read`) and how far the read-ahead has
+  gone (`r5_ahead_end`). A read that continues the previous one and crosses
+  into the last half of that window starts an asynchronous read of the next
+  128 KiB. A file read in small pieces costs one read-ahead per 128 KiB, not
+  one per read. The read-ahead runs after `cache_io()` returns, with no cache
+  lock and no page reservation held, and is skipped when free pages are
+  already low. The prefetch size is clamped to the bytes left in the file
+  before it is rounded to pages. `r5_speed_stats` counts disk, zero and
+  copy-on-write faults, and the read-ahead calls. It is off unless the kernel
+  settings say `r5_speed_stats true`. The file is read once when the file
+  cache finishes init, not on the fault path. `scripts/speed2-measure.py` is
+  the QEMU timing run. `launch_speedup` stays out of the image: Haiku removed
+  it in 2006 because it reads whole files while the program waits, and it
+  does not link (`node_ref` is in `libbe`).
+- First read: no read-ahead on the first read of a file, also not at offset
+  0. Tracker, the MIME sniffer and the icon code open many files and read only
+  the first few KiB. A 128 KiB read-ahead for each would multiply the disk
+  reads when a big folder opens. A file that is read on gets its read-ahead
+  from the second read in a row. One large first read needs none.
+- Review fixes (same day, before merge): the first version started the
+  read-ahead inside `do_cache_io()` after every sequential read, so each small
+  read reserved pages and called `vfs_get_vnode_cache()` even when the next
+  128 KiB was already cached. It unlocked the cache in the middle of that
+  function while its own page reservation was still held. It used
+  `last_access`, which starts at 0 and is only updated when a read misses the
+  cache, so the first read at offset 0 counted as sequential and cached reads
+  stopped counting. The R5 lines in `file_cache.cpp` and `vm.cpp` were not all
+  inside SPDX snippets.
+- Tested (QEMU, KVM, host CPU, 12 CPUs, 4 GB, `scripts/speed2-measure.py`,
+  one `scripts/build-locked.sh` build with this branch and the Tracker
+  directory batch, and one of the base `d7eaa88`): the base booted twice and
+  ran the whole guest script (three programs started and quit twice, 1000
+  files made, walked and copied, two Tracker windows on them opened and
+  closed, StyledEdit opened and closed three more times); `app_server` stayed
+  up both times. This branch booted once, counted 12800 read-aheads, and then
+  `app_server` stopped in the debugger shortly after the desktop came up:
+  `double free` in `BTokenSpace::RemoveToken()` from `remove_view_tokens()`
+  in the `ServerWindow` destructor. That is the open app_server bug GitHub
+  #3933 (Haiku #20293, double free when windows close), the same place as the
+  first boot of the first version. No path from the read-ahead to that heap
+  error was found: the read-ahead uses the `PrecacheIO` path that mmap
+  prefetch already uses, and `app_server` and `libbe` load from packagefs,
+  which does not use the file cache. Two crashes with read-ahead against two
+  clean boots without it is not proof either way; it may only change the
+  timing of the window race.
+- Limits: not run on the reference machine. The 1 GB file copy did not run
+  (the guest script's mount check used `mount`, which does not list volumes
+  here, and the test account could not write to the data disk; both are fixed
+  in the scripts, not re-run). No before/after speed number. ARM64 and RISC-V
+  were not built.
+- Test scripts: `speed2-guest.sh` finds the data disk through `speed2
+  volumes`, closes the two Tracker windows, opens and closes StyledEdit three
+  more times, and reports app_server lines from the syslog and whether
+  `app_server` still runs. The mount job makes the data disk writable for the
+  test account.
+
 ## 2026-12-04 - Kernel: write-combining no longer leaves a 2 MiB write-back translation behind (#4646)
 
 - Problem: since `6605980bd38` (26 Nov, batched shootdowns),
