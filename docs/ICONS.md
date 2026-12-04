@@ -142,7 +142,7 @@ Haiku's icon set has no power symbol, no circular arrow, no clock face for a sma
 | `R5_GLYPH_MASK` | 30 | A domino mask (a private window) |
 | `R5_GLYPH_PLUS` | 31 | A plus |
 | `R5_GLYPH_HOME` | 32 | A house |
-| `R5_GLYPH_UNDO` | 33 | An arrow to the left with a hook back under it (Quill) |
+| `R5_GLYPH_UNDO` | 33 | An arrow to the left with a hook back under it (Writan) |
 | `R5_GLYPH_REDO` | 34 | The mirror image of Undo |
 | `R5_GLYPH_ALIGN_LEFT` | 35 | Four lines, the short ones at the left |
 | `R5_GLYPH_ALIGN_CENTER` | 36 | Four lines, the short ones in the middle |

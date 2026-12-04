@@ -76,7 +76,7 @@
 				<tr><th>Declared in</th><td>&lt;AboutPanel.h&gt;</td></tr>
 				<tr><th>Library</th><td>libr5ui.so</td></tr>
 				<tr><th>Derived from</th><td>BWindow</td></tr>
-				<tr><th>First user</th><td>Device Manager; Quill is the second</td></tr>
+				<tr><th>First user</th><td>Device Manager; Writan is the second</td></tr>
 			</table>
 			<p><code class="inline">BAboutPanel</code> is a program's About window in the look of About R5: a document card with the program's icon, its name, "Version x.y &bull; Part of R5 Operating System" from the version resource, and one line on what it is; under it a card of label and value cells, two to a row (the licence, the copyright, the credits). Theme colours, and glass behind the cards in the GPU mode. Haiku's <code class="inline">BAboutWindow</code> keeps its own look and name.</p>
 			<div class="member"><div class="sig">BAboutPanel(const char* appName, const char* signature);</div><p>The name is shown and in the title; the signature finds the icon and the version.</p></div>
@@ -84,8 +84,8 @@
 void AddInfo(const char* label, const char* value);</div></div>
 <pre class="code">#include &lt;AboutPanel.h&gt;
 
-BAppearanceKit::BAboutPanel* about = <span class="k">new</span> BAppearanceKit::BAboutPanel(<span class="s">"Quill"</span>,
-	<span class="s">"application/x-vnd.R5-Quill"</span>);
+BAppearanceKit::BAboutPanel* about = <span class="k">new</span> BAppearanceKit::BAboutPanel(<span class="s">"Writan"</span>,
+	<span class="s">"application/x-vnd.R5-Writan"</span>);
 about-&gt;SetDescription(B_TRANSLATE(<span class="s">"Write letters, reports and stories."</span>));
 about-&gt;AddInfo(B_TRANSLATE(<span class="s">"License"</span>), <span class="s">"MIT"</span>);
 about-&gt;Show();</pre>
@@ -265,7 +265,7 @@ heading-&gt;SetIcon(icon);</pre>
 				<tr><th>Declared in</th><td>&lt;SettingsWindow.h&gt;</td></tr>
 				<tr><th>Library</th><td>libr5ui.so</td></tr>
 				<tr><th>Derived from</th><td>BWindow</td></tr>
-				<tr><th>First user</th><td>Aomi; Quill is the second</td></tr>
+				<tr><th>First user</th><td>Aomi; Writan is the second</td></tr>
 			</table>
 			<p><code class="inline">BSettingsWindow</code> is a program's own settings window in the frame of R5's Settings: the pages in a <a href="#BSidebar">BSidebar</a> on the left, the <a href="#BPageHeader">page heading</a> beside it, one page at a time under the heading, and Revert and Defaults at the bottom right. A change applies at once; there is no Save button. Not for a page of the Settings program itself: that is a <a href="settings-modules.html">module</a>.</p>
 			<div class="member"><div class="sig">BSettingsWindow(const char* title, const char* eyebrow);</div><p>The eyebrow is the small line over the page title, usually the program's name.</p></div>

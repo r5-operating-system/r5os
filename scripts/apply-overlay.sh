@@ -116,8 +116,8 @@ for patch in apply-deskbar-bugs.py apply-tracker-desktop.py apply-ui-shell.py ap
 		python3 "$ROOT/scripts/$patch" "$ROOT/haiku"
 	fi
 done
-# Quill and the Document Kit (docs/QUILL.md); after apply-r5ui.py.
-python3 "$ROOT/scripts/apply-quill.py" "$ROOT/haiku"
+# Writan and the Document Kit (docs/WRITAN.md); after apply-r5ui.py.
+python3 "$ROOT/scripts/apply-writan.py" "$ROOT/haiku"
 # Translations of R5's own programs (distro/catalogs, docs/TRANSLATIONS.md).
 python3 "$ROOT/scripts/catalogs.py" apply "$ROOT/haiku" "$ROOT"
 sans="$ROOT/haiku/headers/private/kernel/boot/images-sans-tm.h"

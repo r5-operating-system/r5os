@@ -55,6 +55,6 @@ The mockups for both are private design canvases of the owner, linked from the b
 
 The design for fast user switching (25 Nov 2026), with the owner's choices, the research with file and line, the steps and the open questions. The mockup is built on the shipped Sign in and lock windows. Not built yet.
 
-## `QUILL.md` and `quill-mockup/`
+## `WRITAN.md` and `writan-mockup/`
 
-The design for Quill, the R5 word processor (2 Dec 2026): the owner's choices (one toolbar row and a side panel, one window per document, R5's own text layout on HarfBuzz), the building blocks with the gaps found, and the steps. Not built yet.
+The design for Writan, the R5 word processor (2 Dec 2026): the owner's choices (one toolbar row and a side panel, one window per document, R5's own text layout on HarfBuzz), the building blocks with the gaps found, and the steps. Not built yet.

@@ -22,7 +22,7 @@
  *
  * The About window of Device Manager (distro/apps/devicemanager,
  * AboutWindow.cpp, Nov 2026), in the look of About R5, moved here when
- * Quill became its second user (docs/design/QUILL.md, round 1 decisions).
+ * Writan became its second user (docs/design/WRITAN.md, round 1 decisions).
  */
 
 

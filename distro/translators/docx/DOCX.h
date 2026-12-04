@@ -26,7 +26,7 @@
 // ZIP directory and that one entry.
 bool is_docx(BPositionIO& source);
 
-// What a document has that Quill cannot keep: one string per kind, added to
+// What a document has that Writan cannot keep: one string per kind, added to
 // the translator's extension message ("tracked changes", "comments",
 // "fields", "equations", "SmartArt", "shapes", "drawings", "charts",
 // "objects", "page headers").

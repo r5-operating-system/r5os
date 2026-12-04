@@ -1,0 +1,20 @@
+<!--
+  SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+  SPDX-License-Identifier: GPL-3.0-or-later
+  Writan app icon, owner's choice 4 Dec 2026 (docs/design/WRITAN.md, "Icon").
+  Made by build_writan_svg.py. The bar uses the R5 pebble colours
+  (distro/artwork/brand-kit/r5-symbol.svg), so this file is GPL-3.0-or-later like
+  distro/artwork/. The word is Manrope, W in Bold and ritan in Regular (distro/fonts/manrope,
+  OFL-1.1, R5's brand font),
+  turned into outlines; the OFL allows that in artwork.
+  Small icon, 32 px and below: the bar only.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="512" height="512">
+<defs><linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="75.98" y1="22.58" x2="151.40" y2="224.28"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#f6f6f7"/><stop offset="1" stop-color="#e8e8eb"/></linearGradient><linearGradient id="bar" gradientUnits="userSpaceOnUse" x1="193.53" y1="52.36" x2="210.41" y2="167.94"><stop offset="0" stop-color="#0084ff"/><stop offset=".45" stop-color="#3898ff"/><stop offset=".72" stop-color="#65b891"/><stop offset="1" stop-color="#ffb800"/></linearGradient><linearGradient id="side" gradientUnits="userSpaceOnUse" x1="204.27" y1="53.37" x2="221.39" y2="167.56"><stop offset="0" stop-color="#005fbf"/><stop offset=".45" stop-color="#2a6fc0"/><stop offset=".72" stop-color="#4a8a6c"/><stop offset="1" stop-color="#c78f00"/></linearGradient><linearGradient id="sbar" gradientUnits="userSpaceOnUse" x1="119.36" y1="44.82" x2="137.42" y2="197.25"><stop offset="0" stop-color="#0084ff"/><stop offset=".45" stop-color="#3898ff"/><stop offset=".72" stop-color="#65b891"/><stop offset="1" stop-color="#ffb800"/></linearGradient><linearGradient id="sside" gradientUnits="userSpaceOnUse" x1="134.69" y1="46.53" x2="153.40" y2="197.24"><stop offset="0" stop-color="#005fbf"/><stop offset=".45" stop-color="#2a6fc0"/><stop offset=".72" stop-color="#4a8a6c"/><stop offset="1" stop-color="#c78f00"/></linearGradient></defs>
+<path d="M 33.95,33.50 L 203.21,21.12 C 211.44,20.52 219.11,26.65 220.40,34.87 L 246.90,203.52 C 248.37,212.88 242.52,221.59 233.77,222.94 L 52.77,250.74 C 42.65,252.30 33.72,245.19 32.90,234.92 L 18.15,50.86 C 17.43,41.94 24.53,34.19 33.95,33.50 Z" fill="#000" opacity=".16"/>
+<path d="M 31.57,30.68 L 200.92,18.47 C 208.64,17.92 215.83,23.67 217.03,31.36 L 243.31,199.73 C 244.68,208.49 239.18,216.63 230.97,217.87 L 49.99,245.28 C 40.51,246.72 32.15,240.06 31.38,230.46 L 16.75,46.90 C 16.08,38.56 22.74,31.31 31.57,30.68 Z" fill="#000" opacity=".22"/>
+<path d="M 27.96,25.95 L 199.29,13.91 C 206.49,13.41 213.20,18.77 214.31,25.93 L 240.70,195.80 C 241.97,203.96 236.83,211.52 229.17,212.66 L 46.07,240.00 C 37.22,241.32 29.43,235.12 28.72,226.18 L 14.11,41.01 C 13.49,33.26 19.72,26.53 27.96,25.95 Z" fill="url(#tile)" stroke="#000" stroke-opacity=".12" stroke-width="1"/>
+<path d="M 98.07,55.47 L 130.43,52.78 L 149.91,212.16 L 115.85,217.08 Z" fill="#000" opacity=".12"/>
+<path d="M 100.92,53.24 L 128.19,51.00 L 147.15,206.98 L 118.47,211.07 Z" fill="#000" opacity=".2"/>
+<path d="M 106.25,45.87 L 132.34,43.79 L 151.05,195.37 L 123.65,199.16 Z" fill="url(#sbar)"/>
+</svg>

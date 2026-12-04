@@ -2,8 +2,8 @@
 
 The Noto package R5 installs has Latin, Greek, Cyrillic and Thai, and the
 CJK package Japanese, but no Arabic or Hebrew. Without these two, Arabic and
-Hebrew text shows as boxes everywhere, in Quill too. The owner chose on
-2 Dec 2026 to add them (Quill round 1).
+Hebrew text shows as boxes everywhere, in Writan too. The owner chose on
+2 Dec 2026 to add them (Writan round 1).
 
 | | |
 |---|---|
@@ -16,5 +16,5 @@ Hebrew text shows as boxes everywhere, in Quill too. The owner chose on
 ## What is here
 
 From each archive, `full/ttf/*-Regular.ttf` and `*-Bold.ttf`, unchanged, and
-its `OFL.txt` under a name of its own. `scripts/apply-quill.py` copies them to
+its `OFL.txt` under a name of its own. `scripts/apply-writan.py` copies them to
 `data/system/data/fonts/ttfonts` in the tree.

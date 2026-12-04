@@ -1,3 +1,9 @@
+R5 2026.1-dev Build 10091 - Quill is now called Writan
+
+Our word processor has a new name: Writan. It comes from the Old English word for writing, and it has a new icon to match, its name on a white page with a colourful text cursor next to it.
+
+While we were at it, Writan learned to talk a bit more like the word processor you already know. Buttons and messages now use the names Word uses, like "Data labels" and "Move with text". When you close a document, it asks "Do you want to save changes?". The title bar shows "Writan - " and the name of your file, and a new document is simply called Document.
+
 R5 2026.1-dev Build 10090 - Word and OpenDocument files keep more
 
 Quill now keeps more of a Word file and an OpenDocument file. A first page can have its own header and footer, and even pages can too. Hidden text stays in the file. Small capitals, the space between letters, and text raised or lowered above the line come across. A paragraph can have a border and a tint. The date, the time, the author, the title and the file name can be fields, so they update instead of being typed once.

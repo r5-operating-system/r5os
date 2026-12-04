@@ -2,7 +2,7 @@
  * SPDX-FileCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
  *
- * Written from the RTF 1.9.1 specification for R5 (Quill round 1). No code
+ * Written from the RTF 1.9.1 specification for R5 (Writan round 1). No code
  * from another RTF reader or writer.
  */
 
