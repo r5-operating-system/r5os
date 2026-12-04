@@ -4,7 +4,7 @@
  */
 
 /*
- * R5OS modifications in this file are MIT, like the original work. They are
+ * Janos Szenfner's modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work. The hardening changes were ported from RenkuOS.
  */
@@ -107,7 +107,7 @@ DirectoryIterator::Get(char* name, size_t* _nameLength, ino_t* _id)
 		return B_IO_ERROR;
 
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS a345d71a9a.
 	status_t blockStatus = _CheckBlock(block);
@@ -183,7 +183,7 @@ DirectoryIterator::Next()
 		return B_IO_ERROR;
 
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS a345d71a9a.
 	status_t blockStatus = _CheckBlock(block);
@@ -377,7 +377,7 @@ DirectoryIterator::RemoveEntry(Transaction& transaction)
 
 	uint8* block = cached.SetToWritable(transaction, fPhysicalBlock);
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS a345d71a9a.
 	if (block == NULL)
@@ -408,7 +408,7 @@ DirectoryIterator::RemoveEntry(Transaction& transaction)
 
 		dirEntry = (ext2_dir_entry*)&block[fDisplacement];
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 		// SPDX-License-Identifier: MIT
 		// Ported from RenkuOS a345d71a9a.
 		memmove(&block[fPreviousDisplacement], &block[fDisplacement],
@@ -435,7 +435,7 @@ DirectoryIterator::RemoveEntry(Transaction& transaction)
 
 		memcpy(buffer, dirEntry->name, (uint32)dirEntry->name_length);
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 		// SPDX-License-Identifier: MIT
 		// Ported from RenkuOS a345d71a9a.
 		buffer[dirEntry->name_length] = '\0';
@@ -476,7 +476,7 @@ DirectoryIterator::ChangeEntry(Transaction& transaction, ino_t id,
 		return B_IO_ERROR;
 
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS a345d71a9a.
 	status_t blockStatus = _CheckBlock(block);
@@ -504,7 +504,7 @@ DirectoryIterator::_AllocateBestEntryInBlock(uint8 nameLength, uint16& pos,
 	CachedBlock cached(fVolume);
 	const uint8* block = cached.SetTo(fPhysicalBlock);
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS a345d71a9a.
 	if (block == NULL)
@@ -577,7 +577,7 @@ DirectoryIterator::_AddEntry(Transaction& transaction, const char* name,
 	if (block == NULL)
 		return B_IO_ERROR;
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS a345d71a9a.
 
@@ -700,7 +700,7 @@ DirectoryIterator::_SplitIndexedBlock(Transaction& transaction,
 	HTree htree(fVolume, fDirectory);
 	status = htree.PrepareForHash();
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS a345d71a9a.
 	if (status != B_OK)
@@ -951,7 +951,7 @@ DirectoryIterator::_CheckBlock(const uint8* buffer)
 			TRACE("DirectoryIterator::_CheckBlock(): invalid "
 				"dirEntry pos %d\n", pos);
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 			// SPDX-License-Identifier: MIT
 			// Ported from RenkuOS a345d71a9a.
 			return B_BAD_DATA;

@@ -6,7 +6,7 @@
  */
 
 /*
- * R5OS modifications in this file are MIT, like the original work. They are
+ * Janos Szenfner's modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work. The hardening changes were ported from RenkuOS.
  */
@@ -207,7 +207,7 @@ Attribute::Read(attr_cookie* cookie, off_t pos, uint8* buffer, size_t* _length)
 	size_t length = *_length;
 	const uint8* start = (uint8 *)fBlock.Block();
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS a345d71a9a.
 	ext2_xattr_entry* entry = fBlockEntry != NULL ? fBlockEntry : fBodyEntry;
@@ -274,7 +274,7 @@ Attribute::_Find(const char* name, int32 index)
 		
 		if (blockNum != 0) {
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 			// SPDX-License-Identifier: MIT
 			// Ported from RenkuOS a345d71a9a.
 			const uint8* blockData = fBlock.SetTo(blockNum);
@@ -299,7 +299,7 @@ Attribute::_Find(const char* name, int32 index)
 	// then, search in the attribute directory
 	if (fInode->Node().ExtendedAttributesBlock() != 0) {
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 		// SPDX-License-Identifier: MIT
 		// Ported from RenkuOS a345d71a9a.
 		const uint8* blockData = fBlock.SetTo(
@@ -322,7 +322,7 @@ Attribute::_FindAttributeBody(const uint8* start, const uint8* end,
 {
 	TRACE("_FindAttributeBody %p %p %s\n", start, end, name);
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS a345d71a9a.
 	if (end - start < (ptrdiff_t)sizeof(uint32))
@@ -341,7 +341,7 @@ Attribute::_FindAttributeBlock(const uint8* start, const uint8* end, const char*
 {
 	TRACE("_FindAttributeBlock %p %p %s\n", start, end, name);
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS a345d71a9a.
 	if (end - start < (ptrdiff_t)sizeof(ext2_xattr_header))
@@ -366,7 +366,7 @@ Attribute::_FindAttribute(const uint8* start, const uint8* end, const char* name
 	int32 i = 0;
 	while (start < end) {
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 		// SPDX-License-Identifier: MIT
 		// Ported from RenkuOS a345d71a9a.
 		ptrdiff_t remaining = end - start;
@@ -391,7 +391,7 @@ Attribute::_FindAttribute(const uint8* start, const uint8* end, const char* name
 			return B_OK;
 		}
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 		// SPDX-License-Identifier: MIT
 		// Ported from RenkuOS a345d71a9a.
 		start += entryLength;

@@ -6,7 +6,7 @@
  */
 
 /*
- * R5OS modifications in this file are MIT, like the original work. They are
+ * Janos Szenfner's modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work. The hardening changes were ported from RenkuOS.
  */
@@ -330,7 +330,7 @@ parse_rock_ridge(iso9660_volume* volume, iso9660_inode* node, char* buffer,
 		if (length == 0)
 			break;
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 		// SPDX-License-Identifier: MIT
 		// Ported from RenkuOS c9d97b1520.
 		if (length < 4 || buffer + length > end)
@@ -344,7 +344,7 @@ parse_rock_ridge(iso9660_volume* volume, iso9660_inode* node, char* buffer,
 				uint8 bytePos = 3;
 				TRACE(("RR: found PX, length %u\n", length));
 				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 				// SPDX-License-Identifier: MIT
 				// Ported from RenkuOS c9d97b1520.
 				if (length < 36)
@@ -395,7 +395,7 @@ parse_rock_ridge(iso9660_volume* volume, iso9660_inode* node, char* buffer,
 			{
 				uint8 bytePos = 3;
 				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 				// SPDX-License-Identifier: MIT
 				// Ported from RenkuOS c9d97b1520.
 				uint32 addPos = 0;
@@ -408,7 +408,7 @@ parse_rock_ridge(iso9660_volume* volume, iso9660_inode* node, char* buffer,
 				TRACE(("Current length is %u\n", slNameSize));
 				//kernel_debugger("");
 				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 				// SPDX-License-Identifier: MIT
 				// Ported from RenkuOS c9d97b1520.
 				if (length < 5)
@@ -424,7 +424,7 @@ parse_rock_ridge(iso9660_volume* volume, iso9660_inode* node, char* buffer,
 #endif
 				while (!slDone && bytePos < length) {
 					// SPDX-SnippetBegin
-					// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+					// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 					// SPDX-License-Identifier: MIT
 					// Ported from RenkuOS c9d97b1520.
 					if (bytePos + 2 > length)
@@ -541,7 +541,7 @@ parse_rock_ridge(iso9660_volume* volume, iso9660_inode* node, char* buffer,
 				uint16 oldEnd = altNameSize;
 
 				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 				// SPDX-License-Identifier: MIT
 				// Ported from RenkuOS c9d97b1520.
 				if (length < 5)
@@ -587,7 +587,7 @@ parse_rock_ridge(iso9660_volume* volume, iso9660_inode* node, char* buffer,
 				// Reinitialize the node with the information at the
 				// "." entry of the pointed to directory data
 				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 				// SPDX-License-Identifier: MIT
 				// Ported from RenkuOS c9d97b1520.
 				if (length < 12)
@@ -729,7 +729,7 @@ ISOMount(const char *path, uint32 flags, iso9660_volume **_newVolume,
 
 				InitVolDesc(volume, buffer);
 				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 				// SPDX-License-Identifier: MIT
 				// Ported from RenkuOS c9d97b1520.
 				strlcpy(volume->devicePath, path, sizeof(volume->devicePath));
@@ -849,7 +849,7 @@ ISOReadDirEnt(iso9660_volume *volume, dircookie *cookie, struct dirent *dirent,
 
 		if (blockData != NULL && totalRead < cookie->totalSize) {
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 			// SPDX-License-Identifier: MIT
 			// Ported from RenkuOS c9d97b1520.
 			uint8 recordLength = (uint8)blockData[cookie->pos];
@@ -878,7 +878,7 @@ ISOReadDirEnt(iso9660_volume *volume, dircookie *cookie, struct dirent *dirent,
 				dirent->d_reclen = offsetof(struct dirent, d_name) + node.name_length + 1;
 
 				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 				// SPDX-License-Identifier: MIT
 				// Ported from RenkuOS c9d97b1520.
 				if (node.name_length < nameBufferSize) {
@@ -938,7 +938,7 @@ InitNode(iso9660_volume* volume, iso9660_inode* node, char* buffer,
 	if (recordLength == 0)
 		return B_ENTRY_NOT_FOUND;
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS c9d97b1520.
 	if (recordLength < 33)
@@ -994,7 +994,7 @@ InitNode(iso9660_volume* volume, iso9660_inode* node, char* buffer,
 	nameLength = *(uint8*)buffer;
 	buffer++;
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS c9d97b1520.
 	if (nameLength > (size_t)(end - buffer))

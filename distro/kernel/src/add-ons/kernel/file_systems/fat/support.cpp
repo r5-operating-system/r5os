@@ -6,7 +6,7 @@
  */
 
 /*
- * R5OS modifications in this file are MIT, like the original work. They are
+ * Janos Szenfner's modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work. The hardening changes were ported from RenkuOS.
  */
@@ -294,7 +294,7 @@ read_label(msdosfsmount* volume, int fd, const uint8* buffer, char* label)
 
 	uint8* rootDirBuffer = static_cast<uint8*>(calloc(rootDirBytes, sizeof(char)));
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS 64bf7ced00.
 	if (rootDirBuffer == NULL)
@@ -486,12 +486,14 @@ check_bootsector(const uint8* bootsector, FatType& _type, bool& _dos33)
 	uint32 reservedSectors = read16(bootsector, 0xe);
 	uint32 fatCount = bootsector[0x10];
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS 64bf7ced00.
 	uint64 metadataSectors = reservedSectors
 		+ (uint64)fatCount * sectorsPerFat + rootDirSectors;
-	if (metadataSectors >= totalSectors)
+	// A boot sector with no FAT is not a volume. The subtraction below
+	// only rejects a metadata area that is already larger than the disk.
+	if (fatCount == 0 || metadataSectors >= totalSectors)
 		return B_BAD_VALUE;
 	uint32 dataSectors = totalSectors - (uint32)metadataSectors;
 	// SPDX-SnippetEnd

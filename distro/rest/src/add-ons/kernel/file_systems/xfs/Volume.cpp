@@ -4,7 +4,7 @@
  * All rights reserved. Distributed under the terms of the MIT License.
  */
 /*
- * R5OS modifications in this file are MIT, like the original work. They are
+ * Janos Szenfner's modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work. The hardening changes were ported from RenkuOS.
  */
@@ -124,12 +124,14 @@ Volume::Mount(const char *deviceName, uint32 flags)
 	}
 
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS d48e25bc96.
 	uint64 blockCount = fSuperBlock.TotalBlocks();
-	if (blockCount > UINT64_MAX / fSuperBlock.BlockSize()
-		|| blockCount * fSuperBlock.BlockSize() > (uint64)diskSize) {
+	uint32 blockSize = fSuperBlock.BlockSize();
+	if (blockSize == 0 || diskSize < 0
+		|| blockCount > UINT64_MAX / blockSize
+		|| blockCount * blockSize > (uint64)diskSize) {
 		ERROR("Volume::Mount(): filesystem size exceeds device size");
 		return B_BAD_VALUE;
 	}
@@ -142,7 +144,7 @@ Volume::Mount(const char *deviceName, uint32 flags)
 	if (rootInode == NULL)
 		return B_NO_MEMORY;
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS d48e25bc96.
 	ObjectDeleter<Inode> rootInodeDeleter(rootInode);
@@ -155,7 +157,7 @@ Volume::Mount(const char *deviceName, uint32 flags)
 	status = publish_vnode(FSVolume(), Root(),
 		(void*)rootInode, &gxfsVnodeOps, rootInode->Mode(), 0);
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS d48e25bc96.
 	if (status != B_OK)

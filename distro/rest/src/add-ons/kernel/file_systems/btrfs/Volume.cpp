@@ -7,7 +7,7 @@
  * This file may be used under the terms of the MIT License.
  */
 /*
- * R5OS modifications in this file are MIT, like the original work. They are
+ * Janos Szenfner's modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work. The hardening changes were ported from RenkuOS.
  */
@@ -62,7 +62,7 @@ btrfs_super_block::IsValid() const
 		return false;
 
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS 7f1551be77.
 	if (BlockSize() < SectorSize() || BlockSize() > 65536
@@ -444,7 +444,7 @@ Volume::Unmount()
 	delete fRootTree;
 	delete fExtentTree;
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS 7f1551be77.
 	delete fChunk;
@@ -458,7 +458,7 @@ Volume::Unmount()
 	fRootTree = NULL;
 	fExtentTree = NULL;
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS 7f1551be77.
 	fChunk = NULL;

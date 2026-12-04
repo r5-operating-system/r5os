@@ -6,7 +6,7 @@
  */
 
 /*
- * R5OS modifications in this file are MIT, like the original work. They are
+ * Janos Szenfner's modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work. The hardening changes were ported from RenkuOS.
  */
@@ -35,7 +35,7 @@ DirectoryIterator::GetNextEntry(char *name, uint32 *length, ino_t *id)
 
 	status_t status = B_OK;
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS ef54b9e7bc.
 	uint32 nameCapacity = *length;
@@ -68,7 +68,7 @@ DirectoryIterator::GetNextEntry(char *name, uint32 *length, ino_t *id)
 		if (!status && entryLength >= sizeof(file_id_descriptor)
 			&& entry->tag().init_check(block) == B_OK) {
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 			// SPDX-License-Identifier: MIT
 			// Ported from RenkuOS ef54b9e7bc.
 			uint32 structureLength = 38 + (uint32)entry->id_length()

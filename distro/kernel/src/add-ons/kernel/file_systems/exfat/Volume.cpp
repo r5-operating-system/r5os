@@ -80,7 +80,7 @@ exfat_super_block::IsValid()
 	if (!IsMagicValid())
 		return false;
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS 35f5845182.
 	if (B_LENDIAN_TO_HOST_INT16(signature) != 0xaa55)
@@ -230,7 +230,7 @@ Volume::Mount(const char* deviceName, uint32 flags)
 		return status;
 
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS 35f5845182.
 	if (fSuperBlock.NumBlocks()
@@ -366,7 +366,7 @@ Volume::NextCluster(cluster_t _cluster)
 	fsblock_t blockNum = SuperBlock().FirstFatBlock()
 		+ _cluster / clusterPerBlock;
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS 35f5845182.
 	if (blockNum >= (uint64)SuperBlock().FirstFatBlock() + SuperBlock().FatLength())
@@ -381,7 +381,7 @@ Volume::NextCluster(cluster_t _cluster)
 	// SPDX-SnippetEnd
 	cluster += _cluster % clusterPerBlock;
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS 35f5845182.
 	cluster_t next = B_LENDIAN_TO_HOST_INT32(*cluster);

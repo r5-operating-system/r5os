@@ -364,7 +364,7 @@ int
 label_from_fat(const uint8* fatLabel, u_char* utf8Label, msdosfsmount* volume)
 {
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS fbde093277.
 	utf8Label[0] = '\0';

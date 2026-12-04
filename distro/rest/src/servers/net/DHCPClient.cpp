@@ -9,7 +9,7 @@
  */
 
 /*
- * R5OS modifications in this file are MIT, like the original work. They are
+ * Janos Szenfner's modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work.
  */
@@ -655,7 +655,7 @@ socket_timeout::Shift(int socket, bigtime_t stateMaxTime, const char* device)
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 // SPDX-License-Identifier: MIT
 static void
 replace_string_field(BMessage& target, BMessage& source, const char* name)
@@ -702,8 +702,7 @@ DHCPClient::DHCPClient(BMessenger target, const char* device)
 	fRebindingTime(0),
 	fLeaseTime(0),
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	fRenewalDuration(0),
 	fRebindingDuration(0),
@@ -857,7 +856,7 @@ DHCPClient::_Negotiate()
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	if (fLeaseDuration == 0)
 		fLeaseDuration = 60 * 1000000LL;
@@ -892,7 +891,7 @@ DHCPClient::_Negotiate()
 	reply.MakeEmpty();
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	fResolverConfiguration.RemoveName("device");
 	// SPDX-SnippetEnd
@@ -1134,10 +1133,16 @@ DHCPClient::_RestartLease(bigtime_t leaseTime)
 	BMessage lease(kMsgLeaseTime);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	delete fRunner;
-	fRunner = new BMessageRunner(this, &lease, leaseTime - system_time(), 1);
+	fRunner = NULL;
+	bigtime_t delay = leaseTime - system_time();
+	// Negotiation can outlast a short renewal. A negative interval is not
+	// a delay; renew on the next turn of the looper instead.
+	if (delay < 1000)
+		delay = 1000;
+	fRunner = new BMessageRunner(this, &lease, delay, 1);
 	// SPDX-SnippetEnd
 }
 

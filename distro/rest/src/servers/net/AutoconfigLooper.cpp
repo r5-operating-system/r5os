@@ -8,7 +8,7 @@
  */
 
 /*
- * R5OS modifications in this file are MIT, like the original work. They are
+ * Janos Szenfner's modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work.
  */
@@ -19,7 +19,7 @@
 
 #include <errno.h>
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 // SPDX-License-Identifier: MIT
 #include <arpa/inet.h>
 // SPDX-SnippetEnd
@@ -31,7 +31,7 @@
 #include <sys/socket.h>
 #include <sys/sockio.h>
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 // SPDX-License-Identifier: MIT
 #include <syslog.h>
 #include <sys/time.h>
@@ -40,7 +40,7 @@
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 // SPDX-License-Identifier: MIT
 #include <NetworkDevice.h>
 // SPDX-SnippetEnd
@@ -48,7 +48,7 @@
 #include <NetworkNotifications.h>
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 // SPDX-License-Identifier: MIT
 #include <ethernet.h>
 // SPDX-SnippetEnd
@@ -68,7 +68,7 @@ static const uint32 kMsgReadyToRun = 'rdyr';
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 // SPDX-License-Identifier: MIT
 struct ethernet_arp_packet {
 	uint16		hardware_type;
@@ -85,7 +85,8 @@ struct ethernet_arp_packet {
 static const uint16 kArpHardwareEthernet = 1;
 static const uint16 kArpRequest = 1;
 static const uint16 kArpReply = 2;
-static const bigtime_t kArpProbeWindow = 250000LL;
+// RFC 3927 PROBE_MIN. A shorter window misses a reply on a real link.
+static const bigtime_t kArpProbeWindow = 1000000LL;
 static const int kArpProbeCount = 3;
 static const int kLinkLocalCandidateCount = 10;
 
@@ -433,7 +434,7 @@ AutoconfigLooper::_ConfigureIPv4Failed()
 	message.AddBool("auto_configured", true);
 
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	in_addr_t linkLocal;
 	status_t probe = probe_ipv4_link_local(fDevice.String(), linkLocal);
@@ -443,15 +444,19 @@ AutoconfigLooper::_ConfigureIPv4Failed()
 		return;
 	}
 
-	char string[64];
-	strlcpy(string, inet_ntoa(*(in_addr*)&linkLocal), sizeof(string));
+	char string[INET_ADDRSTRLEN];
+	if (inet_ntop(AF_INET, &linkLocal, string, sizeof(string)) == NULL) {
+		syslog(LOG_ERR, "%s: IPv4 link-local address could not be printed\n",
+			fDevice.String());
+		return;
+	}
 	// SPDX-SnippetEnd
 
 	BMessage address;
 	address.AddInt32("family", AF_INET);
 	address.AddString("address", string);
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	address.AddString("mask", "255.255.0.0");
 	address.AddString("broadcast", "169.254.255.255");

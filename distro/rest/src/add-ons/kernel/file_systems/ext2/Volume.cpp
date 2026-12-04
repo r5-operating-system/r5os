@@ -5,7 +5,7 @@
  */
 
 /*
- * R5OS modifications in this file are MIT, like the original work. They are
+ * Janos Szenfner's modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work. The hardening changes were ported from RenkuOS.
  */
@@ -59,7 +59,7 @@ bool
 ext2_super_block::IsValid()
 {
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS a345d71a9a.
 	bool has64bits = (IncompatibleFeatures()
@@ -91,7 +91,7 @@ Volume::Volume(fs_volume* volume)
 	:
 	fFSVolume(volume),
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS a345d71a9a.
 	fDevice(-1),
@@ -125,7 +125,7 @@ Volume::~Volume()
 	TRACE("Volume destructor.\n");
 	delete fBlockAllocator;
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS a345d71a9a.
 	if (fGroupBlocks != NULL && fGroupsPerBlock != 0) {
@@ -251,7 +251,7 @@ Volume::Mount(const char* deviceName, uint32 flags)
 		return B_UNSUPPORTED;
 	}
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS a345d71a9a.
 
@@ -287,7 +287,7 @@ Volume::Mount(const char* deviceName, uint32 flags)
 		fGroupsPerBlock, fFirstDataBlock, fGroupDescriptorSize);
 
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS a345d71a9a.
 	uint64 blockCount64 = ((uint64)fNumGroups + fGroupsPerBlock - 1)
@@ -313,7 +313,7 @@ Volume::Mount(const char* deviceName, uint32 flags)
 	if (status != B_OK)
 		return status;
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS a345d71a9a.
 	if (totalBlocks > ((((uint64)1 << 63) - 1) >> BlockShift())) {
@@ -444,7 +444,7 @@ status_t
 Volume::GetInodeBlock(ino_t id, off_t& block)
 {
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS a345d71a9a.
 	if (id <= 0 || (uint64)id > fNumInodes || fSuperBlock.InodesPerGroup() == 0)
@@ -572,7 +572,7 @@ status_t
 Volume::GetBlockGroup(int32 index, ext2_block_group** _group)
 {
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS a345d71a9a.
 	if (index < 0 || (uint32)index >= fNumGroups)
@@ -615,7 +615,7 @@ status_t
 Volume::WriteBlockGroup(Transaction& transaction, int32 index)
 {
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS a345d71a9a.
 	if (index < 0 || (uint32)index >= fNumGroups)
