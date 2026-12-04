@@ -20,6 +20,9 @@ public:
 
 	virtual	status_t			Start();
 
+			void				SetRouterAdvertisementFlags(bool seen,
+									bool managed, bool other);
+
 private:
 	static	status_t			_Thread(void* data);
 			status_t			_Run();
@@ -40,6 +43,7 @@ private:
 			int					fWakeRead;
 			int					fWakeWrite;
 			std::atomic<int32>	fStop;
+			std::atomic<int32>	fRaFlags;
 			uint8				fMAC[6];
 			uint32				fTransaction;
 			uint8				fExchange;

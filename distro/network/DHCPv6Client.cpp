@@ -36,7 +36,6 @@
 
 static const uint16 kClientPort = 546;
 static const uint16 kServerPort = 547;
-static const int kMaxTries = 3;
 
 static const uint8 kSolicit = 1;
 static const uint8 kAdvertise = 2;
@@ -130,6 +129,7 @@ DHCPv6Client::DHCPv6Client(BMessenger target, const char* device)
 	fWakeRead(-1),
 	fWakeWrite(-1),
 	fStop(0),
+	fRaFlags(0),
 	fTransaction(0),
 	fExchange(0),
 	fServerIdLength(0),
@@ -218,6 +218,18 @@ DHCPv6Client::~DHCPv6Client()
 		close(fWakeWrite);
 	fWakeRead = -1;
 	fWakeWrite = -1;
+}
+
+
+void
+DHCPv6Client::SetRouterAdvertisementFlags(bool seen, bool managed, bool other)
+{
+	// Bit 0/1 are the RA Managed/Other flags. Bit 2 records that a router
+	// advertisement is active, because M=0/O=0 is a real routing state and
+	// not merely the initial "unknown" state.
+	int32 flags = (seen ? 4 : 0) | (managed ? 1 : 0) | (other ? 2 : 0);
+	fRaFlags.store(flags, std::memory_order_release);
+	_Wake();
 }
 
 
@@ -709,9 +721,8 @@ DHCPv6Client::_Run()
 	// exchange takes a new id. Solicit backs off to one try an hour, so a
 	// LAN without a DHCPv6 server (SLAAC only, or QEMU) stays quiet.
 	uint8 phase = kSolicit;
-	int32 solicitTries = 0;
+	int32 appliedRaFlags = -1;
 	int32 requestTries = 0;
-	bool askedForInformation = false;
 	bool requestAgain = false;
 	bigtime_t nextSend = 0;
 	bigtime_t rt = 0;
@@ -721,6 +732,17 @@ DHCPv6Client::_Run()
 
 	while (!_Stopped()) {
 		bigtime_t now = system_time();
+		int32 raFlags = fRaFlags.load(std::memory_order_acquire);
+		if (raFlags != appliedRaFlags) {
+			// A new RA state takes effect immediately. Without this reset a
+			// client that was quietly waiting for the first RA could remain
+			// asleep until its one-hour fallback timer expired.
+			appliedRaFlags = raFlags;
+			fExchange = 0;
+			phase = kSolicit;
+			requestAgain = false;
+			nextSend = now;
+		}
 		if (fInstalled && fValid != 0 && fValid != 0xffffffff) {
 			bigtime_t expireAt = fLeaseStart + (bigtime_t)fValid * kSecond;
 			if (now >= expireAt) {
@@ -737,9 +759,16 @@ DHCPv6Client::_Run()
 
 		if (now >= nextSend) {
 			uint8 type = 0;
+			bool raSeen = (raFlags & 4) != 0;
+			bool managed = (raFlags & 1) != 0;
+			bool other = (raFlags & 2) != 0;
+
 			if (fInstalled && requestAgain) {
 				type = kRequest;
 			} else if (fInstalled) {
+				// An installed lease keeps its T1/T2 lifecycle even if a
+				// later RA clears M. The valid lifetime, not the newest RA
+				// flags, decides when this lease stops being renewed.
 				if (fT1 != 0xffffffff) {
 					bigtime_t renewAt = fLeaseStart
 						+ (bigtime_t)fT1 * kSecond;
@@ -750,10 +779,15 @@ DHCPv6Client::_Run()
 					else if (now >= renewAt)
 						type = kRenew;
 				}
-			} else if (solicitTries >= kMaxTries && phase == kSolicit
-				&& !askedForInformation) {
+			} else if (!raSeen || (!managed && !other)) {
+				// RFC 4861/8415: the router advertisements decide whether
+				// DHCPv6 runs at all. Do not solicit on SLAAC-only or
+				// router-less links, and do not guess before the first RA.
+				type = 0;
+			} else if (!managed) {
+				// M=0/O=1 is stateless DHCPv6: ask for configuration such
+				// as DNS, but never ask for an IA_NA address.
 				type = kInformationRequest;
-				askedForInformation = true;
 			} else
 				type = phase;
 
@@ -788,8 +822,6 @@ DHCPv6Client::_Run()
 				ssize_t length = _BuildSolicit(packet, sizeof(packet), type);
 				if (length > 0)
 					_Send(socket, ifIndex, packet, (size_t)length);
-				if (type == kSolicit)
-					solicitTries++;
 				if (type == kRequest)
 					requestTries++;
 				nextSend = now + jittered(rt);

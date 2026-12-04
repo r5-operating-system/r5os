@@ -8,11 +8,15 @@
 
 #include "AutoconfigClient.h"
 
+#include <Locker.h>
 #include <NetworkInterface.h>
 #include <OS.h>
 
 #include <atomic>
 #include <netinet/in.h>
+
+
+class DHCPv6Client;
 
 
 class SLAACClient : public AutoconfigClient {
@@ -23,11 +27,19 @@ public:
 
 	virtual	status_t			Start();
 
+			void				SetDHCPv6Client(DHCPv6Client* client);
+
 private:
 			struct RouterRecord {
 				sockaddr_in6	address;
 				bigtime_t		validUntil;
+					// end of the default-router lifetime; 0 when the
+					// router is not a default router (lifetime 0)
+				bigtime_t		flagsUntil;
+					// how long its M and O flags count
 				int8			preference;
+				bool			managed;
+				bool			other;
 				bool			inUse;
 			};
 
@@ -59,6 +71,7 @@ private:
 			bool				_Stopped() const;
 			void				_Wake();
 			void				_ExpirePrefixes();
+			void				_PublishRouterFlags();
 			void				_WithdrawPrefix(PrefixRecord& record);
 			status_t			_ApplyPrefix(const in6_addr& prefix,
 									uint8 length, uint8 flags, uint32 valid,
@@ -68,6 +81,7 @@ private:
 			int					_BestRouter() const;
 			void				_UpdateRouter(const sockaddr_in6& router,
 									uint16 lifetime, uint8 flags, uint32 ifIndex);
+				// also keeps the router's M and O flags
 			void				_ExpireRouters();
 			void				_SelectDefaultRouter(uint32 ifIndex,
 									const char* why);
@@ -77,12 +91,16 @@ private:
 			int					fWakeRead;
 			int					fWakeWrite;
 			std::atomic<int32>	fStop;
+			BLocker				fDHCPv6Lock;
+			DHCPv6Client*		fDHCPv6Client;
+				// both guarded by fDHCPv6Lock, with fPublishedRaFlags
 			uint8				fMAC[6];
 			bool				fHaveMAC;
 			bool				fHaveDefaultRoute;
 			sockaddr_in6		fDefaultGateway;
-			RouterRecord		fRouters[4];
+			RouterRecord		fRouters[8];
 			PrefixRecord		fPrefixes[8];
+			int32				fPublishedRaFlags;
 };
 
 

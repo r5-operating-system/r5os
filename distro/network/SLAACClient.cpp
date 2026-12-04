@@ -7,6 +7,9 @@
 
 #include "SLAACClient.h"
 #include "IPv6Dad.h"
+#include "DHCPv6Client.h"
+
+#include <Autolock.h>
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -40,6 +43,9 @@ static const int kMaxSolicits = 3;
 static const bigtime_t kSolicitInterval = 4000000;
 static const bigtime_t kRetryInterval = 60000000;
 static const uint8 kRdnsOption = 25;
+static const bigtime_t kRouterFlagsLifetime = 1800000000LL;
+	// MaxRtrAdvInterval at most (RFC 4861 section 6.2.1): the M and O flags
+	// of a router that is not a default router count this long after its RA.
 
 
 static int
@@ -65,8 +71,11 @@ SLAACClient::SLAACClient(BMessenger target, const char* device)
 	fWakeRead(-1),
 	fWakeWrite(-1),
 	fStop(0),
+	fDHCPv6Lock("slaac dhcpv6"),
+	fDHCPv6Client(NULL),
 	fHaveMAC(false),
-	fHaveDefaultRoute(false)
+	fHaveDefaultRoute(false),
+	fPublishedRaFlags(-1)
 {
 	memset(fMAC, 0, sizeof(fMAC));
 	memset(&fDefaultGateway, 0, sizeof(fDefaultGateway));
@@ -133,6 +142,20 @@ SLAACClient::~SLAACClient()
 		close(fWakeWrite);
 	fWakeRead = -1;
 	fWakeWrite = -1;
+}
+
+
+void
+SLAACClient::SetDHCPv6Client(DHCPv6Client* client)
+{
+	BAutolock lock(fDHCPv6Lock);
+	fDHCPv6Client = client;
+	// A client made again (the link went down and up) gets the flags that
+	// were already published; _PublishRouterFlags() only sends changes.
+	if (client != NULL && fPublishedRaFlags >= 0) {
+		client->SetRouterAdvertisementFlags((fPublishedRaFlags & 4) != 0,
+			(fPublishedRaFlags & 1) != 0, (fPublishedRaFlags & 2) != 0);
+	}
 }
 
 
@@ -391,7 +414,7 @@ SLAACClient::_RemoveDefaultRoute(const char* why)
 int
 SLAACClient::_FindRouter(const sockaddr_in6& router) const
 {
-	for (int32 i = 0; i < 4; i++) {
+	for (int32 i = 0; i < (int32)B_COUNT_OF(fRouters); i++) {
 		if (!fRouters[i].inUse)
 			continue;
 		if (memcmp(&fRouters[i].address.sin6_addr, &router.sin6_addr,
@@ -413,7 +436,7 @@ SLAACClient::_BestRouter() const
 		// Keep a working router unless another router advertises a strictly
 		// higher preference. This avoids flapping between equal routers.
 		int best = current;
-		for (int32 i = 0; i < 4; i++) {
+		for (int32 i = 0; i < (int32)B_COUNT_OF(fRouters); i++) {
 			if (fRouters[i].inUse && now < fRouters[i].validUntil
 				&& fRouters[i].preference > fRouters[best].preference)
 				best = i;
@@ -422,7 +445,7 @@ SLAACClient::_BestRouter() const
 	}
 
 	int best = -1;
-	for (int32 i = 0; i < 4; i++) {
+	for (int32 i = 0; i < (int32)B_COUNT_OF(fRouters); i++) {
 		if (!fRouters[i].inUse || now >= fRouters[i].validUntil)
 			continue;
 		if (best < 0 || fRouters[i].preference > fRouters[best].preference)
@@ -455,19 +478,14 @@ SLAACClient::_UpdateRouter(const sockaddr_in6& from, uint16 lifetime,
 	if (IN6_IS_ADDR_LINKLOCAL(&router.sin6_addr) && router.sin6_scope_id == 0)
 		router.sin6_scope_id = ifIndex;
 
+	// One table for both uses. A router lifetime of 0 only says the router
+	// is not a default router; its M and O flags still count (RFC 4861
+	// section 4.2), so the record stays, with its own expiry.
+	bigtime_t now = system_time();
 	int index = _FindRouter(router);
-	if (lifetime == 0) {
-		if (index >= 0) {
-			fRouters[index].inUse = false;
-			syslog(LOG_INFO, "slaac %s: router %s withdrawn\n", Device(),
-				_ToString(router.sin6_addr).String());
-			_SelectDefaultRouter(ifIndex, "RA lifetime 0");
-		}
-		return;
-	}
-
+	bool wasDefault = index >= 0 && fRouters[index].validUntil > now;
 	if (index < 0) {
-		for (int32 i = 0; i < 4; i++) {
+		for (int32 i = 0; i < (int32)B_COUNT_OF(fRouters); i++) {
 			if (!fRouters[i].inUse) {
 				index = i;
 				break;
@@ -479,12 +497,24 @@ SLAACClient::_UpdateRouter(const sockaddr_in6& from, uint16 lifetime,
 		return;
 	}
 
-	fRouters[index].address = router;
-	fRouters[index].validUntil = system_time()
-		+ (bigtime_t)lifetime * 1000000;
-	fRouters[index].preference = router_preference(flags);
-	fRouters[index].inUse = true;
-	_SelectDefaultRouter(ifIndex, "router update");
+	RouterRecord& record = fRouters[index];
+	bigtime_t routerLifetime = (bigtime_t)lifetime * 1000000;
+	record.address = router;
+	record.validUntil = lifetime != 0 ? now + routerLifetime : 0;
+	record.flagsUntil = now + (routerLifetime > kRouterFlagsLifetime
+		? routerLifetime : kRouterFlagsLifetime);
+	record.preference = router_preference(flags);
+	record.managed = (flags & ND_RA_FLAG_MANAGED) != 0;
+	record.other = (flags & ND_RA_FLAG_OTHER) != 0;
+	record.inUse = true;
+
+	if (lifetime == 0 && wasDefault) {
+		syslog(LOG_INFO, "slaac %s: router %s withdrawn\n", Device(),
+			_ToString(router.sin6_addr).String());
+		_SelectDefaultRouter(ifIndex, "RA lifetime 0");
+	} else if (lifetime != 0)
+		_SelectDefaultRouter(ifIndex, "router update");
+	_PublishRouterFlags();
 }
 
 
@@ -492,17 +522,27 @@ void
 SLAACClient::_ExpireRouters()
 {
 	bigtime_t now = system_time();
-	bool expired = false;
-	for (int32 i = 0; i < 4; i++) {
-		if (!fRouters[i].inUse || now < fRouters[i].validUntil)
+	bool routeExpired = false;
+	bool flagsExpired = false;
+	for (int32 i = 0; i < (int32)B_COUNT_OF(fRouters); i++) {
+		RouterRecord& record = fRouters[i];
+		if (!record.inUse)
 			continue;
-		syslog(LOG_INFO, "slaac %s: router %s lifetime ended\n", Device(),
-			_ToString(fRouters[i].address.sin6_addr).String());
-		fRouters[i].inUse = false;
-		expired = true;
+		if (record.validUntil != 0 && now >= record.validUntil) {
+			syslog(LOG_INFO, "slaac %s: router %s lifetime ended\n", Device(),
+				_ToString(record.address.sin6_addr).String());
+			record.validUntil = 0;
+			routeExpired = true;
+		}
+		if (now >= record.flagsUntil) {
+			record.inUse = false;
+			flagsExpired = true;
+		}
 	}
-	if (expired)
+	if (routeExpired)
 		_SelectDefaultRouter(0, "router lifetime ended");
+	if (flagsExpired)
+		_PublishRouterFlags();
 }
 
 
@@ -558,6 +598,38 @@ SLAACClient::_ExpirePrefixes()
 			_ToString(fPrefixes[i].prefix).String(), fPrefixes[i].length);
 		_WithdrawPrefix(fPrefixes[i]);
 	}
+}
+
+
+void
+SLAACClient::_PublishRouterFlags()
+{
+	bool seen = false;
+	bool managed = false;
+	bool other = false;
+	bigtime_t now = system_time();
+	for (int32 i = 0; i < (int32)B_COUNT_OF(fRouters); i++) {
+		const RouterRecord& record = fRouters[i];
+		if (!record.inUse || now >= record.flagsUntil)
+			continue;
+		seen = true;
+		managed |= record.managed;
+		other |= record.other;
+	}
+
+	// Bits 0 and 1 are the Managed and Other flags of all routers together.
+	// Bit 2 says that at least one router is known; 0 means no RA yet.
+	int32 flags = seen ? 4 | (managed ? 1 : 0) | (other ? 2 : 0) : 0;
+	// Hold the lock while calling the client. AutoconfigLooper clears the
+	// pointer under it before deleting the client.
+	BAutolock lock(fDHCPv6Lock);
+	if (flags == fPublishedRaFlags)
+		return;
+	fPublishedRaFlags = flags;
+	syslog(LOG_INFO, "slaac %s: routers say M=%d O=%d (%s)\n", Device(),
+		managed, other, seen ? "known" : "none");
+	if (fDHCPv6Client != NULL)
+		fDHCPv6Client->SetRouterAdvertisementFlags(seen, managed, other);
 }
 
 
@@ -801,6 +873,7 @@ SLAACClient::_ApplyAdvert(const uint8* buffer, ssize_t bytes,
 	uint8 raFlags = ra->nd_ra_flags_reserved;
 	bool managed = (raFlags & ND_RA_FLAG_MANAGED) != 0;
 	bool other = (raFlags & ND_RA_FLAG_OTHER) != 0;
+	_UpdateRouter(from, lifetime, raFlags, ifIndex);
 
 	while (option + 2 <= end) {
 		uint8 type = option[0];
@@ -872,7 +945,6 @@ SLAACClient::_ApplyAdvert(const uint8* buffer, ssize_t bytes,
 			(managed || other) ? "should run" : "may be absent");
 	}
 
-	_UpdateRouter(from, lifetime, raFlags, ifIndex);
 	(void)addedAddress;
 
 	return havePrefix ? B_OK : B_BAD_VALUE;
