@@ -1441,7 +1441,8 @@ ipv6_prefer_nonlocal_source(net_interface* interface, sockaddr_in6& source,
 
 	net_interface_address* address = NULL;
 	while (sDatalinkModule->get_next_interface_address(interface, &address)) {
-		if (address->local == NULL || address->local->sa_family != AF_INET6)
+		if (address->local == NULL || address->local->sa_family != AF_INET6
+			|| (address->flags & IFAF_TENTATIVE) != 0)
 			continue;
 		const sockaddr_in6* local
 			= (const sockaddr_in6*)address->local;
@@ -1911,12 +1912,16 @@ ipv6_process_ancillary_data_no_container(net_protocol* _protocol,
 		if (gBufferModule->stored_header_length(buffer)
 				>= (int)sizeof(ip6_hdr)) {
 			IPv6Header header;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			if (gBufferModule->restore_header(buffer, 0,
 					&header, sizeof(ip6_hdr)) == B_OK
-				&& header.ProtocolVersion() != IPV6_VERSION) {
+				&& header.ProtocolVersion() == IPV6_VERSION) {
 				// header is OK, take hoplimit from it
 				hopLimit = header.header.ip6_hlim;
 			}
+// SPDX-SnippetEnd
 		}
 
 		cmsghdr* messageHeader = (cmsghdr*)((char*)msgControl + bytesWritten);

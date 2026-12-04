@@ -127,11 +127,38 @@ struct CommentEntry {
 };
 
 
+// Format version 5.
+struct KeptMarkup {
+	BString					format;
+	BString					markup;
+	BString					links;
+};
+
+
+struct KeptEntry {
+	int32					id;
+	BString					text;
+	uint32					flags;
+	std::vector<KeptMarkup>	markup;
+};
+
+
+struct KeptPart {
+	BString					format;
+	BString					path;
+	BString					type;
+	BString					reference;
+	std::vector<char>		data;
+};
+
+
 struct BDocument::Data {
 	BString					title;
 	BString					author;
 	BString					language;
 	BString					status;
+	BString					subject;
+	BString					keywords;
 	character_attributes	text;
 	std::vector<BSection*>	sections;
 	std::vector<BStyle*>	styles;
@@ -153,6 +180,12 @@ struct BDocument::Data {
 	int32					nextChange;
 	std::vector<CommentEntry> comments;
 	int32					nextComment;
+	// Format version 5.
+	std::vector<KeptEntry>	kept;
+	int32					nextKept;
+	std::vector<KeptPart>	keptParts;
+	BString					watermark;
+	watermark_format		watermarkFormat;
 	// Fields of a newer writer that this library does not know.
 	BMessage				extra;
 
@@ -166,17 +199,36 @@ struct BDocument::Data {
 		hyphenation(false),
 		trackChanges(false),
 		nextChange(1),
-		nextComment(1)
+		nextComment(1),
+		nextKept(1)
 	{
+		default_watermark_format(&watermarkFormat);
+	}
+
+	uint64 KeptBytes() const
+	{
+		uint64 bytes = 0;
+		for (size_t i = 0; i < kept.size(); i++) {
+			bytes += kept[i].text.Length();
+			for (size_t m = 0; m < kept[i].markup.size(); m++) {
+				bytes += kept[i].markup[m].markup.Length()
+					+ kept[i].markup[m].links.Length();
+			}
+		}
+		for (size_t i = 0; i < keptParts.size(); i++)
+			bytes += keptParts[i].data.size();
+		return bytes;
 	}
 };
 
 
 static const char* kKnownFields[] = { "r5:version", "title", "author",
-	"language", "status", "text", "section", "style", "next style", "list",
+	"language", "status", "subject", "keywords", "text", "section", "style",
+	"next style", "list",
 	"next list", "link", "next link", "bookmark", "next bookmark", "note",
 	"next note", "hyphenation", "track changes", "change", "next change",
-	"comment", "next comment", NULL };
+	"comment", "next comment", "kept", "next kept", "kept part", "watermark",
+	NULL };
 
 
 static void
@@ -259,12 +311,19 @@ BDocument::operator=(const BDocument& other)
 	fData->author = other.fData->author;
 	fData->language = other.fData->language;
 	fData->status = other.fData->status;
+	fData->subject = other.fData->subject;
+	fData->keywords = other.fData->keywords;
 	fData->hyphenation = other.fData->hyphenation;
 	fData->trackChanges = other.fData->trackChanges;
 	fData->changes = other.fData->changes;
 	fData->nextChange = other.fData->nextChange;
 	fData->comments = other.fData->comments;
 	fData->nextComment = other.fData->nextComment;
+	fData->kept = other.fData->kept;
+	fData->nextKept = other.fData->nextKept;
+	fData->keptParts = other.fData->keptParts;
+	fData->watermark = other.fData->watermark;
+	fData->watermarkFormat = other.fData->watermarkFormat;
 	fData->text = other.fData->text;
 	fData->extra = other.fData->extra;
 	clear_sections(fData->sections);
@@ -317,6 +376,11 @@ void BDocument::SetLanguage(const char* language)
 	{ fData->language = language; }
 const char* BDocument::Status() const { return fData->status.String(); }
 void BDocument::SetStatus(const char* status) { fData->status = status; }
+const char* BDocument::Subject() const { return fData->subject.String(); }
+void BDocument::SetSubject(const char* subject) { fData->subject = subject; }
+const char* BDocument::Keywords() const { return fData->keywords.String(); }
+void BDocument::SetKeywords(const char* keywords)
+	{ fData->keywords = keywords; }
 bool BDocument::Hyphenation() const { return fData->hyphenation; }
 void BDocument::SetHyphenation(bool hyphenate)
 	{ fData->hyphenation = hyphenate; }
@@ -758,6 +822,12 @@ archive_text(BMessage* message, const character_attributes& c)
 		status = message->AddColor("color", c.color);
 	if (status == B_OK)
 		status = message->AddString("language", c.language);
+	if (status == B_OK && c.flags != 0)
+		status = message->AddInt32("char flags", (int32)c.flags);
+	if (status == B_OK && c.spacing != 0)
+		status = message->AddFloat("spacing", c.spacing);
+	if (status == B_OK && c.position != 0)
+		status = message->AddFloat("position", c.position);
 	return status;
 }
 
@@ -781,6 +851,10 @@ BDocument::Archive(BMessage* archive) const
 	// "language" is written by _ArchiveShared(), at this same level.
 	if (status == B_OK)
 		status = archive->AddString("status", fData->status);
+	if (status == B_OK && fData->subject.Length() > 0)
+		status = archive->AddString("subject", fData->subject);
+	if (status == B_OK && fData->keywords.Length() > 0)
+		status = archive->AddString("keywords", fData->keywords);
 	BMessage text;
 	if (status == B_OK)
 		status = archive_text(&text, fData->text);
@@ -791,6 +865,42 @@ BDocument::Archive(BMessage* archive) const
 		status = fData->sections[i]->Archive(&section);
 		if (status == B_OK)
 			status = archive->AddMessage("section", &section);
+	}
+	// Format version 5. The parts stay out of _ArchiveShared(), so that an
+	// undo step does not copy them.
+	for (size_t i = 0; status == B_OK && i < fData->keptParts.size(); i++) {
+		const KeptPart& part = fData->keptParts[i];
+		BMessage item;
+		status = item.AddString("format", part.format);
+		if (status == B_OK)
+			status = item.AddString("path", part.path);
+		if (status == B_OK)
+			status = item.AddString("type", part.type);
+		if (status == B_OK)
+			status = item.AddString("reference", part.reference);
+		if (status == B_OK) {
+			status = item.AddData("data", B_RAW_TYPE,
+				part.data.empty() ? "" : &part.data[0], part.data.size());
+		}
+		if (status == B_OK)
+			status = archive->AddMessage("kept part", &item);
+	}
+	if (status == B_OK && fData->watermark.Length() > 0) {
+		const watermark_format& format = fData->watermarkFormat;
+		BMessage item;
+		status = item.AddString("text", fData->watermark);
+		if (status == B_OK)
+			status = item.AddString("family", format.family);
+		if (status == B_OK)
+			status = item.AddColor("color", format.color);
+		if (status == B_OK)
+			status = item.AddFloat("width", format.width);
+		if (status == B_OK)
+			status = item.AddFloat("height", format.height);
+		if (status == B_OK)
+			status = item.AddInt32("flags", (int32)format.flags);
+		if (status == B_OK)
+			status = archive->AddMessage("watermark", &item);
 	}
 	if (status == B_OK)
 		status = _ArchiveShared(archive);
@@ -810,6 +920,8 @@ BDocument::SetTo(const BMessage* archive)
 	fData->author = archive->GetString("author", "");
 	fData->language = archive->GetString("language", "");
 	fData->status = archive->GetString("status", "");
+	fData->subject = archive->GetString("subject", "");
+	fData->keywords = archive->GetString("keywords", "");
 	default_character_attributes(&fData->text);
 	BMessage text;
 	if (archive->FindMessage("text", &text) == B_OK) {
@@ -825,6 +937,10 @@ BDocument::SetTo(const BMessage* archive)
 		c.color = text.GetColor("color", c.color);
 		if (text.FindString("language", &value) == B_OK)
 			strlcpy(c.language, value, sizeof(c.language));
+		c.flags = (uint32)text.GetInt32("char flags", 0)
+			& (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS | B_CHAR_ALL_CAPS);
+		c.spacing = text.GetFloat("spacing", 0);
+		c.position = text.GetFloat("position", 0);
 	}
 
 	clear_sections(fData->sections);
@@ -850,6 +966,33 @@ BDocument::SetTo(const BMessage* archive)
 	}
 	_SetShared(archive);
 	_EnsureParagraphs();
+
+	// Format version 5.
+	fData->keptParts.clear();
+	for (int32 i = 0; archive->FindMessage("kept part", i, &item) == B_OK;
+			i++) {
+		const void* data;
+		ssize_t size;
+		if (item.FindData("data", B_RAW_TYPE, &data, &size) != B_OK)
+			continue;
+		AddKeptPart(item.GetString("format", ""), item.GetString("path", ""),
+			item.GetString("type", ""), item.GetString("reference", ""), data,
+			size);
+	}
+	fData->watermark = "";
+	default_watermark_format(&fData->watermarkFormat);
+	if (archive->FindMessage("watermark", &item) == B_OK) {
+		watermark_format format;
+		default_watermark_format(&format);
+		strlcpy(format.family, item.GetString("family", ""),
+			sizeof(format.family));
+		format.color = item.GetColor("color", format.color);
+		format.width = finite_or(item.GetFloat("width", 0), 0, 4000, 0);
+		format.height = finite_or(item.GetFloat("height", 0), 0, 4000, 0);
+		format.flags = (uint32)item.GetInt32("flags", 0)
+			& B_WATERMARK_DIAGONAL;
+		SetWatermark(item.GetString("text", ""), &format);
+	}
 
 	// Keep what this version does not know, to write it back.
 	fData->extra.MakeEmpty();
@@ -1625,6 +1768,11 @@ format_number(int32 value, int32 style, BString* out)
 				*out << letter;
 			break;
 		}
+		case B_NUMBER_DECIMAL_ZERO:
+			if (value >= 0 && value < 10)
+				*out << '0';
+			*out << value;
+			break;
 		case B_NUMBER_LOWER_ROMAN:
 		case B_NUMBER_UPPER_ROMAN:
 		{
@@ -1693,6 +1841,21 @@ BDocument::GetListLabel(const document_location& position,
 	// In 64 bits, so a start near the top cannot wrap.
 	int64 number = (int64)format.start + counts[level] - 1;
 	number = std::max<int64>(0, std::min<int64>(number, 999999999));
+	if (format.pattern[0] != '\0') {
+		for (const char* p = format.pattern; *p != '\0'; p++) {
+			if (p[0] == '%' && p[1] >= '1' && p[1] <= '9') {
+				int32 which = p[1] - '1';
+				const list_format& part = levels[which];
+				int64 partNumber = (int64)part.start + counts[which] - 1;
+				partNumber = std::max<int64>(0,
+					std::min<int64>(partNumber, 999999999));
+				format_number((int32)partNumber, part.number_style, label);
+				p++;
+			} else
+				label->Append(p, 1);
+		}
+		return B_OK;
+	}
 	format_number((int32)number, format.number_style, label);
 	*label << format.text;
 	return B_OK;
@@ -1713,6 +1876,8 @@ archive_list_level(BMessage* message, const list_format& level)
 		status = message->AddFloat("indent", level.indent);
 	if (status == B_OK)
 		status = message->AddFloat("hanging", level.hanging);
+	if (status == B_OK && level.pattern[0] != '\0')
+		status = message->AddString("pattern", level.pattern);
 	return status;
 }
 
@@ -1845,6 +2010,31 @@ BDocument::_ArchiveShared(BMessage* archive) const
 	}
 	if (status == B_OK && !fData->comments.empty())
 		status = archive->AddInt32("next comment", fData->nextComment);
+
+	// Format version 5.
+	for (size_t i = 0; status == B_OK && i < fData->kept.size(); i++) {
+		const KeptEntry& entry = fData->kept[i];
+		BMessage kept;
+		status = kept.AddInt32("id", entry.id);
+		if (status == B_OK)
+			status = kept.AddString("text", entry.text);
+		if (status == B_OK)
+			status = kept.AddInt32("flags", (int32)entry.flags);
+		for (size_t m = 0; status == B_OK && m < entry.markup.size(); m++) {
+			BMessage markup;
+			status = markup.AddString("format", entry.markup[m].format);
+			if (status == B_OK)
+				status = markup.AddString("markup", entry.markup[m].markup);
+			if (status == B_OK && entry.markup[m].links.Length() > 0)
+				status = markup.AddString("links", entry.markup[m].links);
+			if (status == B_OK)
+				status = kept.AddMessage("markup", &markup);
+		}
+		if (status == B_OK)
+			status = archive->AddMessage("kept", &kept);
+	}
+	if (status == B_OK && !fData->kept.empty())
+		status = archive->AddInt32("next kept", fData->nextKept);
 	return status;
 }
 
@@ -1888,13 +2078,15 @@ BDocument::_SetShared(const BMessage* archive)
 				? B_NUMBERED_LIST : B_BULLET_LIST;
 			f.number_style = level.GetInt32("number", f.number_style);
 			if (f.number_style < B_NUMBER_DECIMAL
-				|| f.number_style > B_NUMBER_UPPER_ROMAN)
+				|| f.number_style > B_NUMBER_DECIMAL_ZERO)
 				f.number_style = B_NUMBER_DECIMAL;
 			f.start = std::max<int32>(0, std::min<int32>(999999,
 				level.GetInt32("start", f.start)));
 			const char* text;
 			if (level.FindString("text", &text) == B_OK)
 				strlcpy(f.text, text, sizeof(f.text));
+			if (level.FindString("pattern", &text) == B_OK)
+				strlcpy(f.pattern, text, sizeof(f.pattern));
 			f.indent = level.GetFloat("indent", f.indent);
 			f.hanging = level.GetFloat("hanging", f.hanging);
 		}
@@ -2014,6 +2206,40 @@ BDocument::_SetShared(const BMessage* archive)
 	}
 	fData->nextComment = std::max(fData->nextComment,
 		archive->GetInt32("next comment", 1));
+
+	// Format version 5.
+	fData->kept.clear();
+	fData->nextKept = 1;
+	uint64 keptBytes = 0;
+	for (int32 i = 0; archive->FindMessage("kept", i, &item) == B_OK; i++) {
+		KeptEntry entry;
+		entry.id = item.GetInt32("id", 0);
+		if (entry.id <= 0)
+			continue;
+		entry.text = item.GetString("text", "");
+		entry.flags = (uint32)item.GetInt32("flags", 0)
+			& (B_KEPT_BLOCK | B_KEPT_EQUATION | B_KEPT_FIELD | B_KEPT_CONTROL
+				| B_KEPT_FORM);
+		keptBytes += entry.text.Length();
+		BMessage markup;
+		for (int32 m = 0; item.FindMessage("markup", m, &markup) == B_OK;
+				m++) {
+			KeptMarkup kept;
+			kept.format = markup.GetString("format", "");
+			kept.markup = markup.GetString("markup", "");
+			kept.links = markup.GetString("links", "");
+			if (kept.format.IsEmpty())
+				continue;
+			keptBytes += kept.markup.Length() + kept.links.Length();
+			entry.markup.push_back(kept);
+		}
+		if (keptBytes > kMaxKeptBytes)
+			break;
+		fData->kept.push_back(entry);
+		fData->nextKept = std::max(fData->nextKept, entry.id + 1);
+	}
+	fData->nextKept = std::max(fData->nextKept,
+		archive->GetInt32("next kept", 1));
 	_EnsureParagraphs();
 	return B_OK;
 }
@@ -2592,6 +2818,239 @@ BDocument::GetCommentExtent(int32 id, document_extent* extent) const
 	// The end is after its run, so the extent covers it.
 	extent->end.offset += 3;
 	return B_OK;
+}
+
+
+// #pragma mark - kept as read (format version 5)
+
+
+static KeptEntry*
+find_kept(std::vector<KeptEntry>& kept, int32 id)
+{
+	for (size_t i = 0; i < kept.size(); i++) {
+		if (kept[i].id == id)
+			return &kept[i];
+	}
+	return NULL;
+}
+
+
+int32
+BDocument::AddKept(const char* text, uint32 flags)
+{
+	if (text == NULL)
+		text = "";
+	if (fData->KeptBytes() + strlen(text) > kMaxKeptBytes)
+		return 0;
+	KeptEntry entry;
+	entry.id = fData->nextKept++;
+	entry.text = text;
+	entry.flags = flags & (B_KEPT_BLOCK | B_KEPT_EQUATION | B_KEPT_FIELD
+		| B_KEPT_CONTROL | B_KEPT_FORM);
+	fData->kept.push_back(entry);
+	return entry.id;
+}
+
+
+status_t
+BDocument::GetKept(int32 id, BString* text, uint32* flags) const
+{
+	KeptEntry* entry = find_kept(fData->kept, id);
+	if (entry == NULL)
+		return B_BAD_VALUE;
+	if (text != NULL)
+		*text = entry->text;
+	if (flags != NULL)
+		*flags = entry->flags;
+	return B_OK;
+}
+
+
+status_t
+BDocument::SetKeptMarkup(int32 id, const char* format, const char* markup,
+	const char* links)
+{
+	KeptEntry* entry = find_kept(fData->kept, id);
+	if (entry == NULL || format == NULL || format[0] == '\0')
+		return B_BAD_VALUE;
+	if (markup == NULL)
+		markup = "";
+	if (links == NULL)
+		links = "";
+	if (fData->KeptBytes() + strlen(markup) + strlen(links) > kMaxKeptBytes)
+		return B_NO_MEMORY;
+	for (size_t i = 0; i < entry->markup.size(); i++) {
+		if (entry->markup[i].format == format) {
+			entry->markup[i].markup = markup;
+			entry->markup[i].links = links;
+			return B_OK;
+		}
+	}
+	KeptMarkup kept;
+	kept.format = format;
+	kept.markup = markup;
+	kept.links = links;
+	entry->markup.push_back(kept);
+	return B_OK;
+}
+
+
+bool
+BDocument::GetKeptMarkup(int32 id, const char* format, BString* markup,
+	BString* links) const
+{
+	KeptEntry* entry = find_kept(fData->kept, id);
+	if (entry == NULL || format == NULL)
+		return false;
+	for (size_t i = 0; i < entry->markup.size(); i++) {
+		if (entry->markup[i].format == format) {
+			if (markup != NULL)
+				*markup = entry->markup[i].markup;
+			if (links != NULL)
+				*links = entry->markup[i].links;
+			return true;
+		}
+	}
+	return false;
+}
+
+
+int32
+BDocument::CopyKept(const BDocument& other, int32 id)
+{
+	if (&other == this)
+		return id;
+	KeptEntry* entry = find_kept(other.fData->kept, id);
+	if (entry == NULL)
+		return 0;
+	int32 copy = AddKept(entry->text, entry->flags);
+	for (size_t i = 0; copy != 0 && i < entry->markup.size(); i++) {
+		SetKeptMarkup(copy, entry->markup[i].format,
+			entry->markup[i].markup, entry->markup[i].links);
+	}
+	return copy;
+}
+
+
+status_t
+BDocument::RemoveKept(int32 id)
+{
+	for (size_t i = 0; i < fData->kept.size(); i++) {
+		if (fData->kept[i].id == id) {
+			fData->kept.erase(fData->kept.begin() + i);
+			return B_OK;
+		}
+	}
+	return B_NAME_NOT_FOUND;
+}
+
+
+int32
+BDocument::CountKept() const
+{
+	return (int32)fData->kept.size();
+}
+
+
+int32
+BDocument::KeptIDAt(int32 index) const
+{
+	if (index < 0 || index >= (int32)fData->kept.size())
+		return 0;
+	return fData->kept[index].id;
+}
+
+
+status_t
+BDocument::AddKeptPart(const char* format, const char* path,
+	const char* type, const char* reference, const void* data, size_t size)
+{
+	if (format == NULL || format[0] == '\0' || path == NULL
+		|| path[0] == '\0' || (data == NULL && size > 0))
+		return B_BAD_VALUE;
+	size_t at = fData->keptParts.size();
+	uint64 bytes = fData->KeptBytes();
+	for (size_t i = 0; i < fData->keptParts.size(); i++) {
+		if (fData->keptParts[i].format == format
+			&& fData->keptParts[i].path == path) {
+			at = i;
+			bytes -= fData->keptParts[i].data.size();
+		}
+	}
+	if (bytes + size > kMaxKeptBytes
+		|| (at == fData->keptParts.size()
+			&& (int32)fData->keptParts.size() >= kMaxKeptParts))
+		return B_NO_MEMORY;
+	KeptPart part;
+	part.format = format;
+	part.path = path;
+	part.type = type != NULL ? type : "";
+	part.reference = reference != NULL ? reference : "";
+	part.data.assign((const char*)data, (const char*)data + size);
+	if (at == fData->keptParts.size())
+		fData->keptParts.push_back(part);
+	else
+		fData->keptParts[at] = part;
+	return B_OK;
+}
+
+
+int32
+BDocument::CountKeptParts() const
+{
+	return (int32)fData->keptParts.size();
+}
+
+
+status_t
+BDocument::GetKeptPart(int32 index, BString* format, BString* path,
+	BString* type, BString* reference, const void** data, size_t* size) const
+{
+	if (index < 0 || index >= (int32)fData->keptParts.size())
+		return B_BAD_INDEX;
+	const KeptPart& part = fData->keptParts[index];
+	if (format != NULL)
+		*format = part.format;
+	if (path != NULL)
+		*path = part.path;
+	if (type != NULL)
+		*type = part.type;
+	if (reference != NULL)
+		*reference = part.reference;
+	if (data != NULL)
+		*data = part.data.empty() ? NULL : &part.data[0];
+	if (size != NULL)
+		*size = part.data.size();
+	return B_OK;
+}
+
+
+void
+BDocument::RemoveKeptParts()
+{
+	fData->keptParts.clear();
+}
+
+
+const char*
+BDocument::Watermark(watermark_format* format) const
+{
+	if (format != NULL)
+		*format = fData->watermarkFormat;
+	return fData->watermark.String();
+}
+
+
+void
+BDocument::SetWatermark(const char* text, const watermark_format* format)
+{
+	fData->watermark = text != NULL ? text : "";
+	// One line across the page.
+	fData->watermark.ReplaceAll('\n', ' ');
+	fData->watermark.Truncate(utf8_prefix(fData->watermark.String(),
+		fData->watermark.Length(), 1024));
+	if (format != NULL)
+		fData->watermarkFormat = *format;
 }
 
 

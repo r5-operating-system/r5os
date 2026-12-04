@@ -24,6 +24,8 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+#include <atomic>
+
 #include <Message.h>
 #include <NetworkAddress.h>
 #include <NetworkInterface.h>
@@ -77,7 +79,7 @@ SLAACClient::SLAACClient(BMessenger target, const char* device)
 bool
 SLAACClient::_Stopped() const
 {
-	return fStop != 0;
+	return fStop.load(std::memory_order_acquire) != 0;
 }
 
 
@@ -93,7 +95,7 @@ SLAACClient::_Wake()
 
 SLAACClient::~SLAACClient()
 {
-	fStop = 1;
+	fStop.store(1, std::memory_order_release);
 	_Wake();
 	thread_id thread = fThread;
 	if (thread != -1) {
@@ -167,17 +169,6 @@ SLAACClient::_EnsureLinkLocal(BNetworkInterface& interface)
 	uint32 ifIndex = interface.Index();
 	if (ifIndex == 0)
 		ifIndex = if_nametoindex(Device());
-	// Only another node holding the address stops us. DAD runs before the
-	// interface has any IPv6 address, so its socket may fail (no source to
-	// send from); that is not a collision, and refusing the link-local
-	// address would turn IPv6 off on the link (QEMU, link-local only LANs).
-	status_t dad = r5_ipv6_dad_until(Device(), ifIndex, fMAC, raw, &fStop);
-	if (dad == B_NAME_IN_USE || dad == B_CANCELED)
-		return dad;
-	if (dad != B_OK) {
-		syslog(LOG_INFO, "slaac %s: DAD could not run (%s); adding the "
-			"link-local address\n", Device(), strerror(dad));
-	}
 
 	BNetworkAddress local(raw, 0);
 	BNetworkAddress mask(AF_INET6, "ffff:ffff:ffff:ffff::", (uint16)0,
@@ -185,7 +176,25 @@ SLAACClient::_EnsureLinkLocal(BNetworkInterface& interface)
 	BNetworkInterfaceAddress address;
 	address.SetAddress(local);
 	address.SetMask(mask);
-	return interface.AddAddress(address);
+	address.SetFlags(IFAF_TENTATIVE);
+	status_t addStatus = interface.AddAddress(address);
+	if (addStatus != B_OK && addStatus != B_FILE_EXISTS)
+		return addStatus;
+
+	// RFC 4862: the link-local address stays tentative (cannot be used as a
+	// source or answer NDP) until DAD probes from :: and hears no collision.
+	status_t dad = r5_ipv6_dad_until(Device(), ifIndex, fMAC, raw, &fStop);
+	if (dad == B_NAME_IN_USE || dad == B_CANCELED) {
+		interface.RemoveAddress(local);
+		return dad;
+	}
+	if (dad != B_OK) {
+		syslog(LOG_INFO, "slaac %s: DAD could not run (%s); promoting the "
+			"link-local address\n", Device(), strerror(dad));
+	}
+
+	address.SetFlags(0);
+	return interface.SetAddress(address);
 }
 
 
@@ -569,10 +578,6 @@ SLAACClient::_ApplyPrefix(const in6_addr& rawPrefix, uint8 length, uint8 flags,
 		return B_OK;
 	}
 
-	status_t dad = r5_ipv6_dad_until(Device(), ifIndex, fMAC, global, &fStop);
-	if (dad != B_OK)
-		return dad;
-
 	BNetworkInterface interface(Device());
 	BNetworkAddress address(global, 0);
 	BNetworkAddress mask(AF_INET6, "ffff:ffff:ffff:ffff::", (uint16)0,
@@ -580,10 +585,26 @@ SLAACClient::_ApplyPrefix(const in6_addr& rawPrefix, uint8 length, uint8 flags,
 	BNetworkInterfaceAddress slotAddress;
 	slotAddress.SetAddress(address);
 	slotAddress.SetMask(mask);
+	slotAddress.SetFlags(IFAF_TENTATIVE);
 	status_t status = interface.AddAddress(slotAddress);
 	if (status != B_OK && status != B_FILE_EXISTS) {
-		syslog(LOG_ERR, "slaac %s: add %s failed: %s\n", Device(),
+		syslog(LOG_ERR, "slaac %s: add tentative %s failed: %s\n", Device(),
 			_ToString(global).String(), strerror(status));
+		return status;
+	}
+
+	status_t dad = r5_ipv6_dad_until(Device(), ifIndex, fMAC, global, &fStop);
+	if (dad != B_OK) {
+		interface.RemoveAddress(address);
+		return dad;
+	}
+
+	slotAddress.SetFlags(0);
+	status = interface.SetAddress(slotAddress);
+	if (status != B_OK) {
+		syslog(LOG_ERR, "slaac %s: promote %s failed: %s\n", Device(),
+			_ToString(global).String(), strerror(status));
+		interface.RemoveAddress(address);
 		return status;
 	}
 	slot->haveAddress = true;
@@ -594,39 +615,46 @@ SLAACClient::_ApplyPrefix(const in6_addr& rawPrefix, uint8 length, uint8 flags,
 
 status_t
 SLAACClient::_ApplyAdvert(const uint8* buffer, ssize_t bytes,
-	const sockaddr_in6& from, uint32 ifIndex)
+	const sockaddr_in6& from, uint32 ifIndex, int hopLimit)
 {
 	if (bytes < (ssize_t)sizeof(struct nd_router_advert))
 		return B_BAD_VALUE;
 
-	// RFC 4861 section 6.1.2: a router advertisement comes from a link-local
-	// address with hop limit 255, so it cannot have been routed here. The
-	// hop limit can only be checked when the raw socket hands us the IPv6
-	// header.
-	if (!IN6_IS_ADDR_LINKLOCAL(&from.sin6_addr)) {
-		syslog(LOG_INFO, "slaac %s: RA from %s ignored: not link-local\n",
-			Device(), _ToString(from.sin6_addr).String());
-		return B_BAD_VALUE;
-	}
-
 	const uint8* data = buffer;
 	ssize_t length = bytes;
-	if (length >= 40 && (data[0] >> 4) == 6) {
-		if (data[7] != 255) {
-			syslog(LOG_INFO, "slaac %s: RA ignored: hop limit %u\n", Device(),
-				data[7]);
-			return B_BAD_VALUE;
-		}
+	bool haveHeader = length >= 40 && (data[0] >> 4) == 6;
+	if (haveHeader) {
+		hopLimit = data[7];
 		data += 40;
 		length -= 40;
 	}
 	if (length < (ssize_t)sizeof(struct nd_router_advert))
 		return B_BAD_VALUE;
 
+	// The socket gets every ICMPv6 message (MLD with hop limit 1, echo
+	// with 64, ...), so the checks below are only for advertisements.
 	const struct nd_router_advert* ra
 		= reinterpret_cast<const struct nd_router_advert*>(data);
 	if (ra->nd_ra_type != ND_ROUTER_ADVERT || ra->nd_ra_code != 0)
 		return B_BAD_VALUE;
+
+	// RFC 4861 section 6.1.2: a router advertisement comes from a link-local
+	// address with hop limit 255, so it cannot have been routed here.
+	if (!IN6_IS_ADDR_LINKLOCAL(&from.sin6_addr)) {
+		syslog(LOG_INFO, "slaac %s: RA from %s ignored: not link-local\n",
+			Device(), _ToString(from.sin6_addr).String());
+		return B_BAD_VALUE;
+	}
+	if (hopLimit != 255) {
+		if (hopLimit >= 0) {
+			syslog(LOG_INFO, "slaac %s: RA from %s ignored: hop limit %d\n",
+				Device(), _ToString(from.sin6_addr).String(), hopLimit);
+		} else {
+			syslog(LOG_INFO, "slaac %s: RA from %s ignored: hop limit "
+				"unknown\n", Device(), _ToString(from.sin6_addr).String());
+		}
+		return B_BAD_VALUE;
+	}
 
 	uint16 lifetime = ntohs(ra->nd_ra_router_lifetime);
 	syslog(LOG_INFO, "slaac %s: RA from %s lifetime=%u M=%d O=%d\n",
@@ -741,6 +769,23 @@ SLAACClient::_ApplyAdvert(const uint8* buffer, ssize_t bytes,
 }
 
 
+static int
+hoplimit_from_msghdr(msghdr* header)
+{
+	for (cmsghdr* control = CMSG_FIRSTHDR(header); control != NULL;
+		control = CMSG_NXTHDR(header, control)) {
+		if (control->cmsg_level == IPPROTO_IPV6
+			&& control->cmsg_type == IPV6_HOPLIMIT
+			&& control->cmsg_len >= CMSG_LEN(sizeof(int))) {
+			int value;
+			memcpy(&value, CMSG_DATA(control), sizeof(value));
+			return value;
+		}
+	}
+	return -1;
+}
+
+
 status_t
 SLAACClient::_Run()
 {
@@ -766,6 +811,17 @@ SLAACClient::_Run()
 		return errno;
 	}
 	fSocket = socket;
+
+	int receiveHopLimit = 1;
+	if (setsockopt(socket, IPPROTO_IPV6, IPV6_RECVHOPLIMIT,
+			&receiveHopLimit, sizeof(receiveHopLimit)) < 0) {
+		status_t error = errno;
+		syslog(LOG_ERR, "slaac %s: IPV6_RECVHOPLIMIT failed: %s\n",
+			Device(), strerror(error));
+		close(socket);
+		fSocket = -1;
+		return error;
+	}
 
 	uint32 ifIndex = interface.Index();
 	if (ifIndex == 0)
@@ -824,10 +880,20 @@ SLAACClient::_Run()
 			continue;
 
 		uint8 packet[1280];
+		uint8 controlBuffer[256];
 		sockaddr_in6 from;
-		socklen_t fromLen = sizeof(from);
-		ssize_t bytes = recvfrom(socket, packet, sizeof(packet), 0,
-			reinterpret_cast<sockaddr*>(&from), &fromLen);
+		iovec vector;
+		vector.iov_base = packet;
+		vector.iov_len = sizeof(packet);
+		msghdr header;
+		memset(&header, 0, sizeof(header));
+		header.msg_name = &from;
+		header.msg_namelen = sizeof(from);
+		header.msg_iov = &vector;
+		header.msg_iovlen = 1;
+		header.msg_control = controlBuffer;
+		header.msg_controllen = sizeof(controlBuffer);
+		ssize_t bytes = recvmsg(socket, &header, 0);
 		if (bytes < 0) {
 			if (errno != EAGAIN && errno != EINTR && errno != ETIMEDOUT)
 				syslog(LOG_ERR, "slaac %s: recv: %s\n", Device(),
@@ -835,7 +901,8 @@ SLAACClient::_Run()
 			continue;
 		}
 
-		status = _ApplyAdvert(packet, bytes, from, ifIndex);
+		status = _ApplyAdvert(packet, bytes, from, ifIndex,
+			hoplimit_from_msghdr(&header));
 		if (status == B_OK) {
 			configured = true;
 			solicits = kMaxSolicits;

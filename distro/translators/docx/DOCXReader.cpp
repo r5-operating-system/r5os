@@ -350,6 +350,16 @@ struct TextProperties {
 			a.highlight = o.highlight;
 		if (other.mask & B_CHARACTER_LANGUAGE)
 			strlcpy(a.language, o.language, sizeof(a.language));
+		if (other.mask & B_CHARACTER_FLAGS) {
+			a.flags = (a.flags & ~(B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS
+					| B_CHAR_ALL_CAPS))
+				| (o.flags & (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS
+					| B_CHAR_ALL_CAPS));
+		}
+		if (other.mask & B_CHARACTER_SPACING)
+			a.spacing = o.spacing;
+		if (other.mask & B_CHARACTER_POSITION)
+			a.position = o.position;
 		mask |= other.mask;
 	}
 };
@@ -404,6 +414,13 @@ struct ParagraphProperties {
 			a.right_indent = o.right_indent;
 		if (other.mask & B_PARAGRAPH_FIRST_INDENT)
 			a.first_line_indent = o.first_line_indent;
+		if (other.mask & B_PARAGRAPH_SHADING)
+			a.shading = o.shading;
+		if (other.mask & B_PARAGRAPH_BORDER) {
+			a.border = o.border;
+			a.border_color = o.border_color;
+			a.border_width = o.border_width;
+		}
 		a.flags = (a.flags & ~other.flagMask) | (o.flags & other.flagMask);
 		flagMask |= other.flagMask;
 		mask |= other.mask;
@@ -468,8 +485,16 @@ struct Field {
 struct SectionParts {
 	std::string				header;		// relationship IDs, "" for none
 	std::string				footer;
+	std::string				headerFirst;
+	std::string				footerFirst;
+	std::string				headerEven;
+	std::string				footerEven;
 	bool					headerSet;
 	bool					footerSet;
+	bool					headerFirstSet;
+	bool					footerFirstSet;
+	bool					headerEvenSet;
+	bool					footerEvenSet;
 };
 
 
@@ -569,6 +594,33 @@ private:
 			void				_CommentMark(const char* wordID,
 									const TextProperties& text, bool start);
 
+			// Format version 5: what Quill does not read, kept as read.
+			void				_ReadContentTypes();
+			std::string			_ContentType(const std::string& part) const;
+			bool				_KeepPart(const std::string& part,
+									const char* reference);
+			bool				_KeepPartTree(const std::string& root,
+									const char* reference);
+			void				_KeepUnread(pugi::xml_node main,
+									const Relationships& package);
+			void				_KeepSettings(const std::string& part);
+			int32				_KeepMarkup(pugi::xml_node first,
+									pugi::xml_node last, const char* text,
+									uint32 flags);
+			void				_AppendKept(int32 id, int32 field,
+									const TextProperties& text);
+			bool				_KeepField(pugi::xml_node begin,
+									pugi::xml_node* last,
+									const TextProperties& text);
+			bool				_KeepSimpleField(pugi::xml_node field,
+									const TextProperties& text);
+			void				_KeepEquation(pugi::xml_node node,
+									const TextProperties& text);
+			void				_KeepControl(pugi::xml_node sdt,
+									const TextProperties& text);
+			bool				_KeepBlockControl(pugi::xml_node sdt);
+			bool				_Watermark(pugi::xml_node shape);
+
 public:
 			const std::set<std::string>& Lost() const
 			{
@@ -620,6 +672,7 @@ private:
 				// w:id -> w:footnote or w:endnote
 			Relationships		fNoteRelationships[2];
 			bool				fNotesRead[2];
+			bool				fEvenPages;
 			mutable std::set<std::string> fLost;
 				// what Quill cannot keep, for the note in its window
 			std::string			fLastChangeKey;
@@ -631,6 +684,16 @@ private:
 			std::set<int32>		fReplies;
 			std::set<int32>		fCommentsStarted;
 			std::set<int32>		fCommentsEnded;
+			std::map<std::string, std::string> fDefaultTypes;
+				// [Content_Types].xml: extension -> type
+			std::map<std::string, std::string> fOverrideTypes;
+				// lower-case part name -> type
+			std::set<std::string> fKeptParts;
+				// lower-case
+			std::string			fMainPart;
+			int32				fPendingKept;
+				// a block content control whose start goes into the next
+				// paragraph
 };
 
 
@@ -647,9 +710,11 @@ Reader::Reader(BDocument& document)
 	fTooDeep(false),
 	fRelationships(&fDocumentRelationships),
 	fLastImage(NULL),
-	fLastChange(0)
+	fLastChange(0),
+	fPendingKept(0)
 {
 	fNotesRead[0] = fNotesRead[1] = false;
+	fEvenPages = false;
 	fBaseText.attributes = document.DefaultAttributes();
 	fBaseText.mask = B_CHARACTER_ALL;
 	// Without w:docDefaults Word takes 10 points and single spacing with
@@ -849,6 +914,30 @@ Reader::_ReadText(pugi::xml_node properties, TextProperties& text)
 		strlcpy(a.language, language, sizeof(a.language));
 		text.mask |= B_CHARACTER_LANGUAGE;
 	}
+
+	pugi::xml_node characterSpacing = properties.child("w:spacing");
+	if (characterSpacing) {
+		a.spacing = twips(characterSpacing.attribute("w:val"), 0);
+		text.mask |= B_CHARACTER_SPACING;
+	}
+	pugi::xml_node raised = properties.child("w:position");
+	if (raised) {
+		a.position = raised.attribute("w:val").as_float(0) / 2.0f;
+		text.mask |= B_CHARACTER_POSITION;
+	}
+	if (properties.child("w:caps") && is_on(properties.child("w:caps"))) {
+		a.flags |= B_CHAR_ALL_CAPS;
+		text.mask |= B_CHARACTER_FLAGS;
+	}
+	if (properties.child("w:smallCaps")
+		&& is_on(properties.child("w:smallCaps"))) {
+		a.flags |= B_CHAR_SMALL_CAPS;
+		text.mask |= B_CHARACTER_FLAGS;
+	}
+	if (properties.child("w:vanish") && is_on(properties.child("w:vanish"))) {
+		a.flags |= B_CHAR_HIDDEN;
+		text.mask |= B_CHARACTER_FLAGS;
+	}
 }
 
 
@@ -898,6 +987,63 @@ Reader::_ReadParagraph(pugi::xml_node properties,
 			a.line_spacing = 1.0f;
 		}
 		paragraph.mask |= B_PARAGRAPH_LINE_SPACING;
+	}
+	if (properties.child("w:contextualSpacing")
+		&& is_on(properties.child("w:contextualSpacing"))) {
+		a.flags |= B_CONTEXTUAL_SPACING;
+		paragraph.flagMask |= B_CONTEXTUAL_SPACING;
+		paragraph.mask |= B_PARAGRAPH_FLAGS;
+	}
+	// A right-to-left paragraph; its w:jc "left" is its start, as Quill's
+	// alignment is.
+	if (properties.child("w:bidi")) {
+		if (is_on(properties.child("w:bidi")))
+			a.flags |= B_RIGHT_TO_LEFT;
+		else
+			a.flags &= ~B_RIGHT_TO_LEFT;
+		paragraph.flagMask |= B_RIGHT_TO_LEFT;
+		paragraph.mask |= B_PARAGRAPH_FLAGS;
+	}
+
+	pugi::xml_node shade = properties.child("w:shd");
+	if (shade) {
+		rgb_color fill;
+		if (hex_color(shade.attribute("w:fill").value(), &fill)) {
+			a.shading = fill;
+			paragraph.mask |= B_PARAGRAPH_SHADING;
+		}
+	}
+	pugi::xml_node borders = properties.child("w:pBdr");
+	if (borders) {
+		static const struct {
+			const char*	name;
+			uint32		bit;
+		} kSides[] = {
+			{ "w:top", B_BORDER_TOP },
+			{ "w:left", B_BORDER_LEFT },
+			{ "w:bottom", B_BORDER_BOTTOM },
+			{ "w:right", B_BORDER_RIGHT }
+		};
+		for (size_t i = 0; i < sizeof(kSides) / sizeof(kSides[0]); i++) {
+			pugi::xml_node side = borders.child(kSides[i].name);
+			if (!side)
+				continue;
+			const char* val = side.attribute("w:val").value();
+			if (strcmp(val, "nil") == 0 || strcmp(val, "none") == 0)
+				continue;
+			a.border |= kSides[i].bit;
+			float sideWidth = side.attribute("w:sz").as_float(4) / 8.0f;
+			if (a.border_width <= 0)
+				a.border_width = sideWidth;
+			rgb_color ink;
+			if (hex_color(side.attribute("w:color").value(), &ink))
+				a.border_color = ink;
+		}
+		if (a.border != 0) {
+			if (a.border_color.alpha == 0)
+				a.border_color = make_color(0, 0, 0, 255);
+			paragraph.mask |= B_PARAGRAPH_BORDER;
+		}
 	}
 
 	pugi::xml_node indent = properties.child("w:ind");
@@ -1043,6 +1189,12 @@ Reader::_ReadMeta(pugi::xml_node core)
 	const char* language = child_local(core, "language").child_value();
 	if (language[0] != '\0')
 		fDocument.SetLanguage(language);
+	const char* subject = child_local(core, "subject").child_value();
+	if (subject[0] != '\0')
+		fDocument.SetSubject(subject);
+	const char* keywords = child_local(core, "keywords").child_value();
+	if (keywords[0] != '\0')
+		fDocument.SetKeywords(keywords);
 }
 
 
@@ -1249,8 +1401,11 @@ Reader::_List(int32 numbering)
 				format.number_style = B_NUMBER_LOWER_ROMAN;
 			else if (strcmp(kind, "upperRoman") == 0)
 				format.number_style = B_NUMBER_UPPER_ROMAN;
+			else if (strcmp(kind, "decimalZero") == 0)
+				format.number_style = B_NUMBER_DECIMAL_ZERO;
 			else
 				format.number_style = B_NUMBER_DECIMAL;
+			strlcpy(format.pattern, text, sizeof(format.pattern));
 			// "%1." -> "."; what comes before the last number is left out.
 			const char* suffix = text;
 			for (const char* c = text; *c != '\0'; c++) {
@@ -1325,6 +1480,8 @@ Reader::_PageSetup(pugi::xml_node sectPr) const
 		columns.attribute("w:num").as_int(1)));
 	page.column_spacing = twips(columns.attribute("w:space"), 36);
 	page.flags = 0;
+	if (sectPr.child("w:titlePg") && is_on(sectPr.child("w:titlePg")))
+		page.flags |= B_PAGE_TITLE;
 	return page;
 }
 
@@ -1339,6 +1496,8 @@ Reader::_EndSection(pugi::xml_node sectPr, bool last)
 
 	SectionParts parts;
 	parts.headerSet = parts.footerSet = false;
+	parts.headerFirstSet = parts.footerFirstSet = false;
+	parts.headerEvenSet = parts.footerEvenSet = false;
 	for (pugi::xml_node node = sectPr.first_child(); node;
 			node = node.next_sibling()) {
 		bool header = strcmp(node.name(), "w:headerReference") == 0;
@@ -1346,27 +1505,48 @@ Reader::_EndSection(pugi::xml_node sectPr, bool last)
 		const char* type = node.attribute("w:type").value();
 		if (!header && !footer)
 			continue;
-		if (type[0] != '\0' && strcmp(type, "default") != 0) {
-			// Only the default header and footer are read.
-			if (strcmp(type, "even") == 0 || (sectPr.child("w:titlePg")
-					&& is_on(sectPr.child("w:titlePg"))))
-				_Lose("page headers");
-			continue;
-		}
+		const char* id = node.attribute("r:id").value();
+		bool first = strcmp(type, "first") == 0;
+		bool even = strcmp(type, "even") == 0;
 		if (header) {
-			parts.header = node.attribute("r:id").value();
-			parts.headerSet = true;
+			if (first) {
+				parts.headerFirst = id;
+				parts.headerFirstSet = true;
+			} else if (even) {
+				parts.headerEven = id;
+				parts.headerEvenSet = true;
+			} else {
+				parts.header = id;
+				parts.headerSet = true;
+			}
 		} else {
-			parts.footer = node.attribute("r:id").value();
-			parts.footerSet = true;
+			if (first) {
+				parts.footerFirst = id;
+				parts.footerFirstSet = true;
+			} else if (even) {
+				parts.footerEven = id;
+				parts.footerEvenSet = true;
+			} else {
+				parts.footer = id;
+				parts.footerSet = true;
+			}
 		}
 	}
 	// A section without its own header or footer has the one before.
 	if (!fSectionParts.empty()) {
+		const SectionParts& previous = fSectionParts.back();
 		if (!parts.headerSet)
-			parts.header = fSectionParts.back().header;
+			parts.header = previous.header;
 		if (!parts.footerSet)
-			parts.footer = fSectionParts.back().footer;
+			parts.footer = previous.footer;
+		if (!parts.headerFirstSet)
+			parts.headerFirst = previous.headerFirst;
+		if (!parts.footerFirstSet)
+			parts.footerFirst = previous.footerFirst;
+		if (!parts.headerEvenSet)
+			parts.headerEven = previous.headerEven;
+		if (!parts.footerEvenSet)
+			parts.footerEven = previous.footerEven;
 	}
 	fSectionParts.push_back(parts);
 	if (last)
@@ -1516,6 +1696,16 @@ Reader::_FieldKind(const std::string& instruction, Field* details)
 	if (strcasecmp(name, "NUMPAGES") == 0
 		|| strcasecmp(name, "SECTIONPAGES") == 0)
 		return B_FIELD_PAGE_COUNT;
+	if (strcasecmp(name, "DATE") == 0)
+		return B_FIELD_DATE;
+	if (strcasecmp(name, "TIME") == 0)
+		return B_FIELD_TIME;
+	if (strcasecmp(name, "AUTHOR") == 0)
+		return B_FIELD_AUTHOR;
+	if (strcasecmp(name, "TITLE") == 0)
+		return B_FIELD_TITLE;
+	if (strcasecmp(name, "FILENAME") == 0)
+		return B_FIELD_FILE_NAME;
 	if ((strcasecmp(name, "REF") == 0 || strcasecmp(name, "PAGEREF") == 0)
 		&& words.size() > 1 && words[1][0] != '\\') {
 		int32 form = B_REFERENCE_PAGE;
@@ -1635,6 +1825,45 @@ Reader::_FieldChar(pugi::xml_node node, const TextProperties& text)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the WordCraft contributors
+// SPDX-License-Identifier: MIT
+// WordCraft crates/docx/tests/it/fixtures.rs: when the choice cannot be
+// drawn, the fallback picture is the one to show.
+static bool
+xml_has_local(pugi::xml_node node, const char* local)
+{
+	for (pugi::xml_node child = node.first_child(); child;
+			child = child.next_sibling()) {
+		const char* name = child.name();
+		const char* colon = strrchr(name, ':');
+		if (strcmp(colon != NULL ? colon + 1 : name, local) == 0)
+			return true;
+		if (xml_has_local(child, local))
+			return true;
+	}
+	return false;
+}
+
+
+static pugi::xml_node
+alternate_part(pugi::xml_node alternate)
+{
+	pugi::xml_node choice = alternate.child("mc:Choice");
+	pugi::xml_node fallback = alternate.child("mc:Fallback");
+	if (!choice)
+		return fallback ? fallback : alternate;
+	bool drawn = xml_has_local(choice, "t") || xml_has_local(choice, "blip")
+		|| xml_has_local(choice, "imagedata");
+	bool picture = fallback && (xml_has_local(fallback, "blip")
+		|| xml_has_local(fallback, "imagedata"));
+	if (!drawn && picture)
+		return fallback;
+	return choice;
+}
+// SPDX-SnippetEnd
+
+
 void
 Reader::_RunContent(pugi::xml_node node, const TextProperties& text,
 	bool hidden)
@@ -1658,7 +1887,7 @@ Reader::_RunContent(pugi::xml_node node, const TextProperties& text,
 				fFields.back().instruction += child.child_value();
 			continue;
 		}
-		if (hidden || _InFieldCode())
+		if (_InFieldCode())
 			continue;
 		if (strcmp(name, "w:t") == 0 || strcmp(name, "w:delText") == 0) {
 			const char* value = child.child_value();
@@ -1698,11 +1927,7 @@ Reader::_RunContent(pugi::xml_node node, const TextProperties& text,
 			_CommentMark(id, text, false);
 		}
 		else if (strcmp(name, "mc:AlternateContent") == 0) {
-			// Word's own form comes first; the fallback is for older
-			// programs.
-			pugi::xml_node choice = child.child("mc:Choice");
-			_RunContent(choice ? choice : child.child("mc:Fallback"), text,
-				hidden);
+			_RunContent(alternate_part(child), text, hidden);
 		}
 		// w:footnoteRef and w:endnoteRef in a note: the layout draws its
 		// number.
@@ -1727,7 +1952,8 @@ Reader::_Run(pugi::xml_node run, const TextProperties& text)
 	TextProperties direct;
 	_ReadText(rPr, direct);
 	properties.Apply(direct);
-	properties.attributes.direct |= direct.mask & B_CHARACTER_ALL;
+	properties.attributes.direct |= direct.mask & (B_CHARACTER_ALL
+		| B_CHARACTER_FLAGS | B_CHARACTER_SPACING | B_CHARACTER_POSITION);
 	bool hidden = rPr.child("w:vanish") && is_on(rPr.child("w:vanish"));
 	pugi::xml_node formatChange = rPr.child("w:rPrChange");
 	if (formatChange) {
@@ -1748,7 +1974,8 @@ Reader::_Run(pugi::xml_node run, const TextProperties& text)
 		TextProperties oldDirect;
 		_ReadText(old, oldDirect);
 		before.Apply(oldDirect);
-		before.attributes.direct = oldDirect.mask & B_CHARACTER_ALL;
+		before.attributes.direct = oldDirect.mask & (B_CHARACTER_ALL
+			| B_CHARACTER_FLAGS | B_CHARACTER_SPACING | B_CHARACTER_POSITION);
 		before.attributes.change = 0;
 		int32 change = _FormatChange(formatChange,
 			properties.attributes.change);
@@ -1780,9 +2007,18 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 		if (child.type() != pugi::node_element)
 			continue;
 		const char* name = child.name();
-		if (strcmp(name, "w:r") == 0)
+		if (strcmp(name, "w:r") == 0) {
+			pugi::xml_node last;
+			if (fFields.empty() && strcmp(child.child("w:fldChar")
+					.attribute("w:fldCharType").value(), "begin") == 0
+				&& _KeepField(child, &last, text)) {
+				child = last;
+				continue;
+			}
 			_Run(child, text);
-		else if (strcmp(name, "w:fldSimple") == 0) {
+		} else if (strcmp(name, "w:fldSimple") == 0) {
+			if (!_InFieldCode() && _KeepSimpleField(child, text))
+				continue;
 			Field field;
 			field.result = true;
 			field.kind = _FieldKind(child.attribute("w:instr").value(),
@@ -1853,13 +2089,13 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 		else if (strcmp(name, "w:commentRangeEnd") == 0)
 			_CommentMark(child.attribute("w:id").value(), text, false);
 		else if (strcmp(name, "m:oMath") == 0
-			|| strcmp(name, "m:oMathPara") == 0)
-			_Lose("equations");
-		else if (strcmp(name, "w:sdt") == 0)
-			_Inline(child.child("w:sdtContent"), text);
+			|| strcmp(name, "m:oMathPara") == 0) {
+			if (!_InFieldCode())
+				_KeepEquation(child, text);
+		} else if (strcmp(name, "w:sdt") == 0)
+			_KeepControl(child, text);
 		else if (strcmp(name, "mc:AlternateContent") == 0) {
-			pugi::xml_node choice = child.child("mc:Choice");
-			_Inline(choice ? choice : child.child("mc:Fallback"), text);
+			_Inline(alternate_part(child), text);
 		} else if (strcmp(name, "w:smartTag") == 0
 			|| strcmp(name, "w:customXml") == 0
 			|| strcmp(name, "w:dir") == 0
@@ -1985,7 +2221,8 @@ Reader::_Paragraph(pugi::xml_node node)
 	}
 	fParagraph->SetAttributes(paragraph.attributes, B_PARAGRAPH_ALL
 		| B_PARAGRAPH_STYLE | B_PARAGRAPH_DIRECT | B_PARAGRAPH_LIST
-		| B_PARAGRAPH_FLAGS | B_PARAGRAPH_CHANGE);
+		| B_PARAGRAPH_FLAGS | B_PARAGRAPH_CHANGE | B_PARAGRAPH_SHADING
+		| B_PARAGRAPH_BORDER);
 	if (!paragraph.tabs.empty()) {
 		std::vector<tab_stop> stops;
 		for (size_t i = 0; i < paragraph.tabs.size(); i++) {
@@ -2006,6 +2243,10 @@ Reader::_Paragraph(pugi::xml_node node)
 
 	BImageBlock* before = fLastImage;
 	fLastImage = NULL;
+	if (fPendingKept != 0) {
+		_AppendKept(fPendingKept, B_FIELD_KEPT_START, text);
+		fPendingKept = 0;
+	}
 	_Inline(node, text);
 	// The empty paragraph keeps the look of its paragraph mark.
 	if (fParagraph != NULL && fParagraph->Length() == 0) {
@@ -2768,6 +3009,8 @@ Reader::_Vml(pugi::xml_node pict, bool object)
 			_Lose("drawings");
 			continue;
 		}
+		if (strcmp(name, "v:shape") == 0 && _Watermark(node))
+			continue;
 		bool line = strcmp(name, "v:line") == 0;
 		if (strcmp(name, "v:shape") != 0 && strcmp(name, "v:rect") != 0
 			&& strcmp(name, "v:roundrect") != 0
@@ -3046,6 +3289,686 @@ Reader::_CommentMark(const char* wordID, const TextProperties& text,
 	mark.attributes.change = 0;
 	_Append("\xef\xbf\xbc", 3, mark);
 }
+
+
+// #pragma mark - kept as read (format version 5)
+
+
+static std::string
+lower_case(const std::string& text)
+{
+	std::string result = text;
+	for (size_t i = 0; i < result.size(); i++)
+		result[i] = tolower((unsigned char)result[i]);
+	return result;
+}
+
+
+struct MarkupWriter : pugi::xml_writer {
+	std::string	text;
+
+	virtual void write(const void* data, size_t size)
+	{
+		text.append((const char*)data, size);
+	}
+};
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+// SPDX-License-Identifier: MIT
+// craft-libs crates/docx/src/read/embed.rs (HANDLED_RELS, keep_unmodelled,
+// keep_part_tree, keep_part, rel_ids): what the package holds that Quill
+// neither reads nor writes goes back as it was, with every part it
+// reaches.
+
+// Relationship types (their last part) that Quill reads into the document
+// or writes itself, or that a part only names by ID: not kept as parts.
+static const char* kHandledRelationships[] = {
+	"officeDocument", "core-properties", "extended-properties", "styles",
+	"numbering", "settings", "footnotes", "endnotes", "comments",
+	"commentsExtended", "commentsIds", "commentsExtensible", "vbaProject",
+	"vbaData", "keyMapCustomizations", "attachedToolbars", "header",
+	"footer", "image", "hyperlink", "oleObject", "package", "chart",
+	"chartEx", "chartUserShapes", "diagramData", "diagramDrawing",
+	"diagramLayout", "diagramQuickStyle", "diagramColors", "video", "audio",
+	"media", "control", "subDocument", "ink", "attachedTemplate", NULL
+};
+
+
+static std::string
+relationship_tail(const std::string& type)
+{
+	size_t slash = type.rfind('/');
+	return slash == std::string::npos ? type : type.substr(slash + 1);
+}
+
+
+static bool
+handled_relationship(const std::string& type)
+{
+	std::string tail = relationship_tail(type);
+	for (int32 i = 0; kHandledRelationships[i] != NULL; i++) {
+		if (tail == kHandledRelationships[i])
+			return true;
+	}
+	return false;
+}
+
+
+//! An attribute that holds a relationship ID: r:id, r:embed, r:link,
+//! r:pict, r:dm and the others, and VML's o:relid.
+static bool
+is_relationship_attribute(const char* name)
+{
+	return strncmp(name, "r:", 2) == 0 || strcmp(name, "o:relid") == 0;
+}
+
+
+static void
+relationship_ids(pugi::xml_node node, std::set<std::string>& ids,
+	int32 depth)
+{
+	if (depth > kMaxNestingDepth)
+		return;
+	for (pugi::xml_attribute attribute = node.first_attribute(); attribute;
+			attribute = attribute.next_attribute()) {
+		if (is_relationship_attribute(attribute.name()))
+			ids.insert(attribute.value());
+	}
+	for (pugi::xml_node child = node.first_child(); child;
+			child = child.next_sibling()) {
+		if (child.type() == pugi::node_element)
+			relationship_ids(child, ids, depth + 1);
+	}
+}
+
+
+void
+Reader::_ReadContentTypes()
+{
+	pugi::xml_document xml;
+	if (!_Load("[Content_Types].xml", xml))
+		return;
+	pugi::xml_node root = xml.child("Types");
+	for (pugi::xml_node node = root.child("Default"); node;
+			node = node.next_sibling("Default")) {
+		fDefaultTypes[lower_case(node.attribute("Extension").value())]
+			= node.attribute("ContentType").value();
+	}
+	for (pugi::xml_node node = root.child("Override"); node;
+			node = node.next_sibling("Override")) {
+		std::string name = node.attribute("PartName").value();
+		if (!name.empty() && name[0] == '/')
+			name.erase(0, 1);
+		fOverrideTypes[lower_case(name)]
+			= node.attribute("ContentType").value();
+	}
+}
+
+
+std::string
+Reader::_ContentType(const std::string& part) const
+{
+	std::string name = lower_case(part);
+	std::map<std::string, std::string>::const_iterator found
+		= fOverrideTypes.find(name);
+	if (found != fOverrideTypes.end())
+		return found->second;
+	size_t dot = name.rfind('.');
+	if (dot != std::string::npos && name.find('/', dot) == std::string::npos) {
+		found = fDefaultTypes.find(name.substr(dot + 1));
+		if (found != fDefaultTypes.end())
+			return found->second;
+	}
+	return "application/octet-stream";
+}
+
+
+//! One part's bytes and content type, not its relationships. A part that
+//! is kept already only takes `reference` when it had none.
+bool
+Reader::_KeepPart(const std::string& part, const char* reference)
+{
+	std::string name = lower_case(part);
+	if (fKeptParts.count(name) != 0) {
+		if (reference == NULL || reference[0] == '\0')
+			return true;
+		for (int32 i = 0; i < fDocument.CountKeptParts(); i++) {
+			BString format;
+			BString path;
+			BString type;
+			BString old;
+			const void* data;
+			size_t size;
+			if (fDocument.GetKeptPart(i, &format, &path, &type, &old, &data,
+					&size) != B_OK || format != "docx"
+				|| lower_case(path.String()) != name || old.Length() > 0)
+				continue;
+			std::string copy((const char*)data, size);
+			fDocument.AddKeptPart("docx", path.String(), type.String(),
+				reference, copy.data(), copy.size());
+			break;
+		}
+		return true;
+	}
+	if (part.empty() || part[0] == '/' || part.find("..") != std::string::npos
+		|| name == "[content_types].xml" || name == lower_case(fMainPart))
+		return false;
+	size_t size = 0;
+	void* data = zip_extract(fZip, part.c_str(), &fZipBudget, false, &size);
+	if (data == NULL)
+		return false;
+	std::string type = ends_with(name, ".rels") ? std::string()
+		: _ContentType(part);
+	status_t status = fDocument.AddKeptPart("docx", part.c_str(),
+		type.c_str(), reference != NULL ? reference : "", data, size);
+	mz_free(data);
+	if (status != B_OK) {
+		_Lose("parts");
+		return false;
+	}
+	fKeptParts.insert(name);
+	return true;
+}
+
+
+//! Part `root` and every part it reaches through its relationships, with
+//! their relationship parts. False when `root` cannot be kept.
+bool
+Reader::_KeepPartTree(const std::string& root, const char* reference)
+{
+	if (ends_with(lower_case(root), ".rels"))
+		return false;
+	bool known = fKeptParts.count(lower_case(root)) != 0;
+	if (!_KeepPart(root, reference))
+		return false;
+	if (known)
+		return true;
+	std::vector<std::string> todo(1, root);
+	while (!todo.empty()) {
+		std::string part = todo.back();
+		todo.pop_back();
+		Relationships relationships;
+		_LoadRelationships(part, relationships);
+		if (relationships.empty())
+			continue;
+		std::string folder = folder_of(part);
+		_KeepPart(folder + "_rels/" + part.substr(folder.size()) + ".rels",
+			"");
+		for (Relationships::const_iterator i = relationships.begin();
+				i != relationships.end(); i++) {
+			if (i->second.external
+				|| fKeptParts.count(lower_case(i->second.target)) != 0)
+				continue;
+			if (_KeepPart(i->second.target, ""))
+				todo.push_back(i->second.target);
+		}
+	}
+	return true;
+}
+
+
+/*!	The parts the package and the main document relate to that Quill does
+	not read: web settings, the font table, the theme, custom XML, building
+	blocks (the glossary), a thumbnail and others. A relationship the main
+	document names by ID goes with that element, or not at all.
+*/
+void
+Reader::_KeepUnread(pugi::xml_node main, const Relationships& package)
+{
+	std::set<std::string> referenced;
+	relationship_ids(main, referenced, 0);
+	struct Owner {
+		const Relationships*	relationships;
+		const char*				prefix;
+	} owners[] = {
+		{ &package, "P" },
+		{ &fDocumentRelationships, "D" }
+	};
+	bool glossary = false;
+	for (int32 o = 0; o < 2; o++) {
+		const Relationships& relationships = *owners[o].relationships;
+		for (Relationships::const_iterator i = relationships.begin();
+				i != relationships.end(); i++) {
+			const Relationship& relationship = i->second;
+			if (relationship.external || handled_relationship(relationship.type)
+				|| relationship.type.find_first_of("\t\r\n")
+					!= std::string::npos
+				|| (o == 1 && referenced.count(i->first) != 0))
+				continue;
+			if (relationship_tail(relationship.type) == "glossaryDocument") {
+				if (glossary)
+					continue;
+				glossary = true;
+			}
+			std::string reference = std::string(owners[o].prefix) + "\t"
+				+ relationship.type;
+			_KeepPartTree(relationship.target, reference.c_str());
+		}
+	}
+}
+// SPDX-SnippetEnd
+
+
+//! The settings part as read, which the writer merges its own settings
+//! into, with the relationships of its own (an attached template, a mail
+//! merge source) and the parts they reach.
+void
+Reader::_KeepSettings(const std::string& part)
+{
+	if (!part.empty())
+		_KeepPartTree(part, "settings");
+}
+
+
+//! The sibling nodes `first` to `last` as read, with the namespaces of
+//! their part, and the parts they refer to; the ID of the kept piece, or 0.
+int32
+Reader::_KeepMarkup(pugi::xml_node first, pugi::xml_node last,
+	const char* text, uint32 flags)
+{
+	pugi::xml_document kept;
+	pugi::xml_node root = kept.append_child("r5:kept");
+	pugi::xml_node source = first.root().first_child();
+	while (source && source.type() != pugi::node_element)
+		source = source.next_sibling();
+	for (pugi::xml_attribute attribute = source.first_attribute(); attribute;
+			attribute = attribute.next_attribute()) {
+		if (strncmp(attribute.name(), "xmlns", 5) == 0
+			|| strcmp(attribute.name(), "mc:Ignorable") == 0)
+			root.append_copy(attribute);
+	}
+	for (pugi::xml_node node = first; node; node = node.next_sibling()) {
+		root.append_copy(node);
+		if (node == last)
+			break;
+	}
+	// Bookmarks and comments are Quill's to write.
+	std::vector<pugi::xml_node> marks;
+	struct Marks : pugi::xml_tree_walker {
+		std::vector<pugi::xml_node>* marks;
+
+		virtual bool for_each(pugi::xml_node& node)
+		{
+			const char* name = node.name();
+			if (strcmp(name, "w:bookmarkStart") == 0
+				|| strcmp(name, "w:bookmarkEnd") == 0
+				|| strcmp(name, "w:commentRangeStart") == 0
+				|| strcmp(name, "w:commentRangeEnd") == 0
+				|| strcmp(name, "w:commentReference") == 0)
+				marks->push_back(node);
+			return true;
+		}
+	} walker;
+	walker.marks = &marks;
+	root.traverse(walker);
+	for (size_t i = 0; i < marks.size(); i++)
+		marks[i].parent().remove_child(marks[i]);
+
+	// The parts it refers to, by the relationships of the part it is in.
+	std::set<std::string> ids;
+	relationship_ids(root, ids, 0);
+	std::string links;
+	for (std::set<std::string>::const_iterator i = ids.begin();
+			i != ids.end(); i++) {
+		Relationships::const_iterator found = fRelationships->find(*i);
+		if (found == fRelationships->end()
+			|| i->find_first_of("\t\r\n") != std::string::npos
+			|| found->second.type.find_first_of("\t\r\n") != std::string::npos
+			|| found->second.target.find_first_of("\t\r\n")
+				!= std::string::npos)
+			return 0;
+		if (!found->second.external
+			&& !_KeepPartTree(found->second.target, ""))
+			return 0;
+		links += *i + "\t" + found->second.type + "\t"
+			+ found->second.target + "\t"
+			+ (found->second.external ? "1" : "0") + "\n";
+	}
+	MarkupWriter writer;
+	root.print(writer, "", pugi::format_raw, pugi::encoding_utf8);
+	int32 id = fDocument.AddKept(text, flags);
+	if (id == 0)
+		return 0;
+	if (fDocument.SetKeptMarkup(id, "docx", writer.text.c_str(),
+			links.c_str()) != B_OK) {
+		fDocument.RemoveKept(id);
+		return 0;
+	}
+	return id;
+}
+
+
+void
+Reader::_AppendKept(int32 id, int32 field, const TextProperties& text)
+{
+	TextProperties mark = text;
+	mark.attributes.field = field;
+	mark.attributes.field_target = id;
+	mark.attributes.field_form = 0;
+	mark.attributes.link = 0;
+	_Append("\xef\xbf\xbc", 3, mark);
+}
+
+
+//! The text of every `element` in `node`, in order.
+static void
+element_text(pugi::xml_node node, const char* element, std::string& text,
+	int32 depth)
+{
+	if (depth > kMaxNestingDepth)
+		return;
+	for (pugi::xml_node child = node.first_child(); child;
+			child = child.next_sibling()) {
+		if (child.type() != pugi::node_element)
+			continue;
+		if (strcmp(child.name(), element) == 0)
+			text += child.child_value();
+		else
+			element_text(child, element, text, depth + 1);
+	}
+}
+
+
+// Fields that Quill reads into the document; any other is kept as read.
+static bool
+field_read(const std::string& instruction)
+{
+	std::vector<std::string> words = field_words(instruction);
+	if (words.empty())
+		return true;
+	static const char* kRead[] = { "PAGE", "NUMPAGES", "SECTIONPAGES",
+		"DATE", "TIME", "AUTHOR", "TITLE", "FILENAME", "HYPERLINK", "TOC",
+		NULL };
+	for (int32 i = 0; kRead[i] != NULL; i++) {
+		if (strcasecmp(words[0].c_str(), kRead[i]) == 0)
+			return true;
+	}
+	return (strcasecmp(words[0].c_str(), "REF") == 0
+			|| strcasecmp(words[0].c_str(), "PAGEREF") == 0)
+		&& words.size() > 1 && words[1][0] != '\\';
+}
+
+
+// What the runs of a field hold, from its w:fldChar begin.
+struct FieldScan {
+	int32			depth;
+	bool			separated;
+	bool			ended;
+	std::string		instruction;
+	std::string		result;
+
+	FieldScan() : depth(0), separated(false), ended(false) {}
+
+	void Scan(pugi::xml_node node, int32 level)
+	{
+		if (ended || level > kMaxNestingDepth)
+			return;
+		const char* name = node.name();
+		if (strcmp(name, "w:fldChar") == 0) {
+			const char* type = node.attribute("w:fldCharType").value();
+			if (strcmp(type, "begin") == 0)
+				depth++;
+			else if (strcmp(type, "separate") == 0 && depth == 1)
+				separated = true;
+			else if (strcmp(type, "end") == 0 && --depth <= 0)
+				ended = true;
+			return;
+		}
+		if (strcmp(name, "w:instrText") == 0) {
+			if (depth == 1 && !separated)
+				instruction += node.child_value();
+			return;
+		}
+		if (strcmp(name, "w:t") == 0) {
+			if (depth >= 1 && separated)
+				result += node.child_value();
+			return;
+		}
+		for (pugi::xml_node child = node.first_child(); child && !ended;
+				child = child.next_sibling()) {
+			if (child.type() == pugi::node_element)
+				Scan(child, level + 1);
+		}
+	}
+};
+
+
+/*!	A field that Quill does not read, from the run with its w:fldChar
+	begin to the run with its end in the same paragraph: one piece that
+	shows its result, a form field's value or a check box.
+*/
+bool
+Reader::_KeepField(pugi::xml_node begin, pugi::xml_node* last,
+	const TextProperties& text)
+{
+	FieldScan scan;
+	pugi::xml_node end;
+	int32 count = 0;
+	for (pugi::xml_node node = begin; node && count < 10000;
+			node = node.next_sibling(), count++) {
+		if (node.type() != pugi::node_element)
+			continue;
+		scan.Scan(node, 0);
+		if (scan.ended) {
+			end = node;
+			break;
+		}
+	}
+	if (!end || field_read(scan.instruction))
+		return false;
+	std::vector<std::string> words = field_words(scan.instruction);
+	std::string kind = words.empty() ? std::string() : words[0];
+	uint32 flags = B_KEPT_FIELD;
+	std::string shown = scan.result;
+	pugi::xml_node form = begin.child("w:fldChar").child("w:ffData");
+	if (strcasecmp(kind.c_str(), "FORMTEXT") == 0)
+		flags = B_KEPT_FORM;
+	else if (strcasecmp(kind.c_str(), "FORMCHECKBOX") == 0) {
+		flags = B_KEPT_FORM;
+		pugi::xml_node box = form.child("w:checkBox");
+		pugi::xml_node checked = box.child("w:checked");
+		if (!checked)
+			checked = box.child("w:default");
+		bool on = checked && (checked == box.child("w:checked")
+			? is_on(checked) : checked.attribute("w:val").as_int(0) != 0);
+		shown = on ? "\xe2\x98\x92" : "\xe2\x98\x90";
+	} else if (strcasecmp(kind.c_str(), "FORMDROPDOWN") == 0) {
+		flags = B_KEPT_FORM;
+		pugi::xml_node list = form.child("w:ddList");
+		int32 index = list.child("w:result")
+			? list.child("w:result").attribute("w:val").as_int(0)
+			: list.child("w:default").attribute("w:val").as_int(0);
+		shown.clear();
+		for (pugi::xml_node entry = list.child("w:listEntry"); entry;
+				entry = entry.next_sibling("w:listEntry"), index--) {
+			if (index == 0) {
+				shown = entry.attribute("w:val").value();
+				break;
+			}
+		}
+	}
+	TextProperties properties = text;
+	TextProperties direct;
+	_ReadText(begin.child("w:rPr"), direct);
+	properties.Apply(direct);
+	properties.attributes.direct |= direct.mask & B_CHARACTER_ALL;
+	int32 id = _KeepMarkup(begin, end, shown.c_str(), flags);
+	if (id == 0)
+		return false;
+	_AppendKept(id, B_FIELD_KEPT, properties);
+	*last = end;
+	return true;
+}
+
+
+bool
+Reader::_KeepSimpleField(pugi::xml_node field, const TextProperties& text)
+{
+	if (field_read(field.attribute("w:instr").value()))
+		return false;
+	std::string shown;
+	element_text(field, "w:t", shown, 0);
+	TextProperties properties = text;
+	TextProperties direct;
+	_ReadText(field.child("w:r").child("w:rPr"), direct);
+	properties.Apply(direct);
+	properties.attributes.direct |= direct.mask & B_CHARACTER_ALL;
+	int32 id = _KeepMarkup(field, field, shown.c_str(), B_KEPT_FIELD);
+	if (id == 0)
+		return false;
+	_AppendKept(id, B_FIELD_KEPT, properties);
+	return true;
+}
+
+
+//! An equation (Office Math, m:oMath or m:oMathPara): its text is shown.
+void
+Reader::_KeepEquation(pugi::xml_node node, const TextProperties& text)
+{
+	std::string shown;
+	element_text(node, "m:t", shown, 0);
+	int32 id = _KeepMarkup(node, node, shown.c_str(), B_KEPT_EQUATION);
+	if (id == 0) {
+		_Lose("equations");
+		return;
+	}
+	_AppendKept(id, B_FIELD_KEPT, text);
+}
+
+
+//! A content control in a paragraph: its properties are kept, its content
+//! is read and stays editable.
+void
+Reader::_KeepControl(pugi::xml_node sdt, const TextProperties& text)
+{
+	pugi::xml_node content = sdt.child("w:sdtContent");
+	pugi::xml_node properties = sdt.child("w:sdtPr");
+	pugi::xml_node end = sdt.child("w:sdtEndPr");
+	int32 id = 0;
+	if (properties && !_InFieldCode()) {
+		id = _KeepMarkup(properties, end ? end : properties, "",
+			B_KEPT_CONTROL);
+	}
+	if (id != 0)
+		_AppendKept(id, B_FIELD_KEPT_START, text);
+	_Inline(content, text);
+	if (id != 0)
+		_AppendKept(id, B_FIELD_KEPT_END, text);
+}
+
+
+//! A content control around paragraphs; false when it does not start and
+//! end with a paragraph, and its content is read as it was.
+bool
+Reader::_KeepBlockControl(pugi::xml_node sdt)
+{
+	pugi::xml_node content = sdt.child("w:sdtContent");
+	pugi::xml_node properties = sdt.child("w:sdtPr");
+	pugi::xml_node first;
+	pugi::xml_node last;
+	for (pugi::xml_node child = content.first_child(); child;
+			child = child.next_sibling()) {
+		if (child.type() != pugi::node_element)
+			continue;
+		if (!first)
+			first = child;
+		last = child;
+	}
+	if (!properties || !first || strcmp(first.name(), "w:p") != 0
+		|| strcmp(last.name(), "w:p") != 0 || !fFields.empty()
+		|| fPendingKept != 0)
+		return false;
+	// A watermark is the document's, not a control.
+	if (strcmp(properties.child("w:docPartObj").child("w:docPartGallery")
+			.attribute("w:val").value(), "Watermarks") == 0)
+		return false;
+	pugi::xml_node end = sdt.child("w:sdtEndPr");
+	int32 id = _KeepMarkup(properties, end ? end : properties, "",
+		B_KEPT_CONTROL | B_KEPT_BLOCK);
+	if (id == 0)
+		return false;
+	fPendingKept = id;
+	_Body(content);
+	if (fPendingKept == id) {
+		fPendingKept = 0;
+		return true;
+	}
+	BParagraph* paragraph = fParagraph;
+	for (int32 b = fFlow->CountBlocks() - 1; paragraph == NULL && b >= 0;
+			b--) {
+		if (fFlow->BlockAt(b)->Kind() == B_PARAGRAPH_BLOCK)
+			paragraph = static_cast<BParagraph*>(fFlow->BlockAt(b));
+	}
+	if (paragraph != NULL) {
+		character_attributes mark = fBaseText.attributes;
+		mark.field = B_FIELD_KEPT_END;
+		mark.field_target = id;
+		mark.field_form = 0;
+		mark.link = 0;
+		mark.change = 0;
+		paragraph->InsertText(paragraph->Length(), "\xef\xbf\xbc", 3, mark);
+	}
+	return true;
+}
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+// SPDX-License-Identifier: MIT
+// craft-libs crates/docx/src/read/story/vml.rs (vml_watermark): Word's
+// watermark is a VML text shape in the header, named PowerPlusWaterMark-
+// Object, or one placed absolutely in the middle of the margins.
+bool
+Reader::_Watermark(pugi::xml_node shape)
+{
+	pugi::xml_node path = shape.child("v:textpath");
+	if (!path || vml_false(path.attribute("on")))
+		return false;
+	const char* style = shape.attribute("style").value();
+	bool word = strncmp(shape.attribute("id").value(),
+		"PowerPlusWaterMarkObject", 24) == 0;
+	bool placed = strcasecmp(vml_style(style, "position").c_str(),
+			"absolute") == 0
+		&& strcasecmp(vml_style(style, "mso-position-horizontal").c_str(),
+			"center") == 0
+		&& strcasecmp(vml_style(style, "mso-position-vertical").c_str(),
+			"center") == 0;
+	if (!word && !placed)
+		return false;
+	std::string text = path.attribute("string").value();
+	if (text.find_first_not_of(" \t\r\n") == std::string::npos)
+		return false;
+	watermark_format format;
+	default_watermark_format(&format);
+	std::string family = vml_style(path.attribute("style").value(),
+		"font-family");
+	if (family.size() >= 2 && (family[0] == '"' || family[0] == '\'')
+		&& family[family.size() - 1] == family[0])
+		family = family.substr(1, family.size() - 2);
+	strlcpy(format.family, family.c_str(), sizeof(format.family));
+	rgb_color color;
+	if (vml_color(shape.attribute("fillcolor").value(), &color))
+		format.color = color;
+	float opacity = 1;
+	std::string value = shape.child("v:fill").attribute("opacity").value();
+	if (!value.empty()) {
+		opacity = value[value.size() - 1] == 'f'
+			? atof(value.c_str()) / 65536.0f : atof(value.c_str());
+	}
+	format.color.alpha = opacity < 1 ? 128 : 255;
+	format.width = std::min(4000.0f, vml_length(vml_style(style, "width"), 0));
+	format.height = std::min(4000.0f,
+		vml_length(vml_style(style, "height"), 0));
+	std::string rotation = vml_style(style, "rotation");
+	format.flags = !rotation.empty() && atof(rotation.c_str()) != 0
+		? B_WATERMARK_DIAGONAL : 0;
+	fDocument.SetWatermark(text.substr(0, utf8_prefix(text.c_str(),
+		text.size(), 800)).c_str(), &format);
+	return true;
+}
+// SPDX-SnippetEnd
 
 
 //! footnotes.xml or endnotes.xml, by w:id.
@@ -3513,6 +4436,8 @@ Reader::_Table(pugi::xml_node node)
 	int32 headerRows = 0;
 	bool headerDone = false;
 	int32 columns = (int32)widths.size();
+	std::vector<float> rowHeights;
+	std::vector<bool> rowMayBreak;
 	for (pugi::xml_node row = node.child("w:tr");
 			row && (int32)rows.size() < kMaxRows;
 			row = row.next_sibling("w:tr")) {
@@ -3522,6 +4447,13 @@ Reader::_Table(pugi::xml_node node)
 			headerRows++;
 		else
 			headerDone = true;
+		float rowHeight = 0;
+		pugi::xml_node trHeight = rowProperties.child("w:trHeight");
+		if (trHeight)
+			rowHeight = std::max(0.0f, twips(trHeight.attribute("w:val"), 0));
+		rowHeights.push_back(rowHeight);
+		pugi::xml_node cantSplit = rowProperties.child("w:cantSplit");
+		rowMayBreak.push_back(!(cantSplit && is_on(cantSplit)));
 		int32 column = std::max(0, rowProperties.child("w:gridBefore")
 			.attribute("w:val").as_int(0));
 		std::vector<CellNode> cells;
@@ -3726,6 +4658,13 @@ Reader::_Table(pugi::xml_node node)
 		format.band_color = band;
 	}
 	table->SetFormat(format);
+	for (int32 r = 0; r < table->CountRows() && r < (int32)rowHeights.size();
+			r++) {
+		if (rowHeights[r] > 0)
+			table->SetRowHeight(r, rowHeights[r]);
+		if (!rowMayBreak[r])
+			table->SetRowMayBreak(r, false);
+	}
 	for (int32 r = 0; r < (int32)rows.size(); r++) {
 		for (int32 c = 0; c < columns; c++) {
 			if (backgrounds[r][c].alpha == 0
@@ -3806,14 +4745,12 @@ Reader::_Body(pugi::xml_node node)
 		} else if (strcmp(name, "w:tbl") == 0)
 			_Table(child);
 		else if (strcmp(name, "w:sdt") == 0) {
-			if (!_Contents(child))
+			if (!_Contents(child) && !_KeepBlockControl(child))
 				_Body(child.child("w:sdtContent"));
 		} else if (strcmp(name, "w:customXml") == 0)
 			_Body(child);
-		else if (strcmp(name, "mc:AlternateContent") == 0) {
-			pugi::xml_node choice = child.child("mc:Choice");
-			_Body(choice ? choice : child.child("mc:Fallback"));
-		}
+		else if (strcmp(name, "mc:AlternateContent") == 0)
+			_Body(alternate_part(child));
 	}
 	fDepth--;
 }
@@ -3847,6 +4784,10 @@ Reader::Read(const void* data, size_t size)
 	if (!_Load(main, content))
 		return B_NO_TRANSLATOR;
 	_LoadRelationships(main, fDocumentRelationships);
+	fMainPart = main;
+	_ReadContentTypes();
+	fMainPart = main;
+	_ReadContentTypes();
 
 	_ReadTheme(_Target(fDocumentRelationships, "/theme"));
 	pugi::xml_document styles;
@@ -3864,6 +4805,9 @@ Reader::Read(const void* data, size_t size)
 		pugi::xml_node track = settings.child("w:settings")
 			.child("w:trackRevisions");
 		fDocument.SetTrackChanges(track && is_on(track));
+		pugi::xml_node even = settings.child("w:settings")
+			.child("w:evenAndOddHeaders");
+		fEvenPages = even && is_on(even);
 	}
 	_ReadComments();
 	pugi::xml_document core;
@@ -3920,9 +4864,16 @@ Reader::Read(const void* data, size_t size)
 			};
 			Part kParts[] = {
 				{ &parts.header, "w:hdr", B_HEADER_FLOW, B_PAGE_HEADER },
-				{ &parts.footer, "w:ftr", B_FOOTER_FLOW, B_PAGE_FOOTER }
+				{ &parts.footer, "w:ftr", B_FOOTER_FLOW, B_PAGE_FOOTER },
+				{ &parts.headerFirst, "w:hdr", B_HEADER_FIRST_FLOW,
+					B_PAGE_TITLE },
+				{ &parts.footerFirst, "w:ftr", B_FOOTER_FIRST_FLOW,
+					B_PAGE_TITLE },
+				{ &parts.headerEven, "w:hdr", B_HEADER_EVEN_FLOW,
+					B_PAGE_EVEN },
+				{ &parts.footerEven, "w:ftr", B_FOOTER_EVEN_FLOW, B_PAGE_EVEN }
 			};
-			for (int32 i = 0; i < 2; i++) {
+			for (int32 i = 0; i < 6; i++) {
 				if (kParts[i].id->empty())
 					continue;
 				Relationships::const_iterator relationship
@@ -3950,6 +4901,8 @@ Reader::Read(const void* data, size_t size)
 				if (!empty)
 					page.flags |= kParts[i].flag;
 			}
+			if (fEvenPages)
+				page.flags |= B_PAGE_EVEN;
 			section->SetPageSetup(page);
 
 			// The body ends with a paragraph, also after a table or
@@ -3974,6 +4927,13 @@ Reader::Read(const void* data, size_t size)
 	}
 	if (fTooDeep)
 		return B_BAD_DATA;
+
+	// What Quill does not read goes back as it was when the document is
+	// saved as a Word document again.
+	_KeepUnread(content.document_element(), package);
+	_KeepSettings(_Target(fDocumentRelationships, "/settings"));
+	_KeepPart(corePart.empty() ? "docProps/core.xml" : corePart, "core");
+	_KeepPart(_Target(package, "/extended-properties"), "app");
 	return B_OK;
 }
 

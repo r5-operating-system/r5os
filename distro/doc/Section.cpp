@@ -24,6 +24,10 @@ struct BSection::Data {
 	BFlow					body;
 	BFlow					header;
 	BFlow					footer;
+	BFlow					headerFirst;
+	BFlow					footerFirst;
+	BFlow					headerEven;
+	BFlow					footerEven;
 };
 
 
@@ -50,6 +54,10 @@ BSection::BSection(const BSection& other)
 	fData->body = other.fData->body;
 	fData->header = other.fData->header;
 	fData->footer = other.fData->footer;
+	fData->headerFirst = other.fData->headerFirst;
+	fData->footerFirst = other.fData->footerFirst;
+	fData->headerEven = other.fData->headerEven;
+	fData->footerEven = other.fData->footerEven;
 }
 
 
@@ -111,6 +119,14 @@ BSection::Flow(int32 flow) const
 			return &fData->header;
 		case B_FOOTER_FLOW:
 			return &fData->footer;
+		case B_HEADER_FIRST_FLOW:
+			return &fData->headerFirst;
+		case B_FOOTER_FIRST_FLOW:
+			return &fData->footerFirst;
+		case B_HEADER_EVEN_FLOW:
+			return &fData->headerEven;
+		case B_FOOTER_EVEN_FLOW:
+			return &fData->footerEven;
 	}
 	return NULL;
 }
@@ -161,6 +177,31 @@ BSection::Archive(BMessage* archive) const
 		if (status == B_OK)
 			status = archive->AddMessage("footer", &footer);
 	}
+	// Version 5: the first page, and the even pages.
+	if (status == B_OK && !fData->headerFirst.IsEmpty()) {
+		BMessage header;
+		status = fData->headerFirst.Archive(&header);
+		if (status == B_OK)
+			status = archive->AddMessage("header first", &header);
+	}
+	if (status == B_OK && !fData->footerFirst.IsEmpty()) {
+		BMessage footer;
+		status = fData->footerFirst.Archive(&footer);
+		if (status == B_OK)
+			status = archive->AddMessage("footer first", &footer);
+	}
+	if (status == B_OK && !fData->headerEven.IsEmpty()) {
+		BMessage header;
+		status = fData->headerEven.Archive(&header);
+		if (status == B_OK)
+			status = archive->AddMessage("header even", &header);
+	}
+	if (status == B_OK && !fData->footerEven.IsEmpty()) {
+		BMessage footer;
+		status = fData->footerEven.Archive(&footer);
+		if (status == B_OK)
+			status = archive->AddMessage("footer even", &footer);
+	}
 	return status;
 }
 
@@ -189,7 +230,7 @@ BSection::SetTo(const BMessage* archive)
 		if (s.first_page_number < 0 || s.first_page_number > 100000)
 			s.first_page_number = 0;
 		s.flags = (uint32)page.GetInt32("flags", 0)
-			& (B_PAGE_HEADER | B_PAGE_FOOTER);
+			& (B_PAGE_HEADER | B_PAGE_FOOTER | B_PAGE_TITLE | B_PAGE_EVEN);
 		s.columns = std::max<int32>(1, std::min<int32>(4,
 			page.GetInt32("columns", 1)));
 		s.column_spacing = finite_or(page.GetFloat("column spacing",
@@ -209,6 +250,22 @@ BSection::SetTo(const BMessage* archive)
 		fData->footer.SetTo(&flow);
 	else
 		fData->footer.MakeEmpty();
+	if (archive->FindMessage("header first", &flow) == B_OK)
+		fData->headerFirst.SetTo(&flow);
+	else
+		fData->headerFirst.MakeEmpty();
+	if (archive->FindMessage("footer first", &flow) == B_OK)
+		fData->footerFirst.SetTo(&flow);
+	else
+		fData->footerFirst.MakeEmpty();
+	if (archive->FindMessage("header even", &flow) == B_OK)
+		fData->headerEven.SetTo(&flow);
+	else
+		fData->headerEven.MakeEmpty();
+	if (archive->FindMessage("footer even", &flow) == B_OK)
+		fData->footerEven.SetTo(&flow);
+	else
+		fData->footerEven.MakeEmpty();
 	return B_OK;
 }
 

@@ -127,6 +127,7 @@ PageView::PageView(BDocument* document, BEditHistory* history)
 	fGoalX(0),
 	fGoalValid(false),
 	fZoom(100),
+	fPreferredZoom(100),
 	fOffsetX(0),
 	fCaretVisible(true),
 	fActive(false),
@@ -300,8 +301,12 @@ void
 PageView::FrameResized(float width, float height)
 {
 	BView::FrameResized(width, height);
+	int32 zoom = fZoom;
+	_FitComments();
 	_UpdateScrollBars();
 	Invalidate();
+	if (fZoom != zoom)
+		_SelectionChanged();
 }
 
 
@@ -376,9 +381,13 @@ void
 PageView::SetZoom(int32 percent)
 {
 	percent = std::max<int32>(25, std::min<int32>(400, percent));
+	// The status slider is set to the fitted zoom and reports that value
+	// back. That is not a new choice.
 	if (percent == fZoom)
 		return;
+	fPreferredZoom = percent;
 	fZoom = percent;
+	_FitComments();
 	_UpdateScrollBars();
 	ScrollToCaret();
 	Invalidate();
@@ -792,6 +801,14 @@ PageView::CurrentPage() const
 
 
 // #pragma mark - edits
+
+
+void
+PageView::SetFileName(const char* name)
+{
+	fLayout.SetFileName(name);
+	_Relayout();
+}
 
 
 void
@@ -1729,6 +1746,32 @@ comment_time(time_t when)
 }
 
 
+void
+PageView::_FitComments()
+{
+	// Without comments the page is centred, or scrolled, as before.
+	if (!fShowComments || fCards->empty()) {
+		if (fZoom != fPreferredZoom)
+			fZoom = fPreferredZoom;
+		return;
+	}
+	float canvas = _CanvasWidth();
+	float view = Bounds().Width();
+	if (!(canvas > 1.0f) || !(view > 8.0f))
+		return;
+	// The person's zoom, unless the page and the margin do not fit: then
+	// the width of both of them fills the view (Fit width).
+	float chosen = fPreferredZoom / 100.0f * 96.0f / 72.0f;
+	int32 zoom = fPreferredZoom;
+	if (canvas * chosen > view - 2.0f) {
+		float fit = (view - 2.0f) / canvas * 100.0f * 72.0f / 96.0f;
+		zoom = (int32)floorf(fit);
+		zoom = std::max<int32>(25, std::min<int32>(400, zoom));
+	}
+	fZoom = zoom;
+}
+
+
 float
 PageView::_CanvasWidth() const
 {
@@ -1853,6 +1896,7 @@ PageView::_LayoutComments()
 			card.editor.OffsetBy(card.frame.left, top);
 		bottom = card.frame.bottom;
 	}
+	_FitComments();
 }
 
 
@@ -1962,6 +2006,7 @@ PageView::SetShowComments(bool show)
 		_FinishEditor(true);
 	fShowComments = show;
 	_LayoutComments();
+	_FitComments();
 	_UpdateScrollBars();
 	Invalidate();
 }

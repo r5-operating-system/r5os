@@ -14,10 +14,16 @@ param(
 	[string]$OutDir = (Join-Path $PSScriptRoot "..\generated\quill-docx"),
 	[string]$Picture = (Join-Path $PSScriptRoot `
 		"..\distro\artwork\boot_splash\icons-src\png\1.png"),
-	[switch]$Check
+	[switch]$Check,
+	# What -Check opens; the default is -OutDir\up. -CheckDir -OutDir
+	# counts the same things in Word's own samples, to compare.
+	[string]$CheckDir = "",
+	# Opens every .odt in -OutDir (a ZIP-flag probe). Not a sample.
+	[switch]$ZipProbe
 )
 
 $ErrorActionPreference = 'Stop'
+$script:userName = $null
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
 $Picture = (Resolve-Path $Picture).Path
@@ -64,8 +70,26 @@ function Set-Formats($document) {
 }
 
 try {
+	if ($ZipProbe) {
+		$files = Get-ChildItem $OutDir -Filter *.odt
+		foreach ($file in $files) {
+			try {
+				$document = $word.Documents.Open($file.FullName, $false, $true,
+					$false)
+				$pages = $document.ComputeStatistics(2)
+				$document.Close([ref]0)
+				Write-Output "ok $($file.Name): $pages pages"
+			} catch {
+				Write-Output "FAILED $($file.Name): $($_.Exception.Message)"
+			}
+		}
+		return
+	}
+
 	if ($Check) {
-		$files = Get-ChildItem (Join-Path $OutDir "up") -Filter *.docx
+		if ($CheckDir -eq "") { $CheckDir = Join-Path $OutDir "up" }
+		# The .odt files are ones Quill saved: Word must open them (#4864).
+		$files = Get-ChildItem (Join-Path $CheckDir "*") -Include *.docx, *.odt
 		foreach ($file in $files) {
 			try {
 				$document = $word.Documents.Open($file.FullName, $false, $true,
@@ -80,15 +104,59 @@ try {
 				foreach ($comment in $document.Comments) {
 					if ($comment.Done) { $resolved++ }
 				}
+				# Round 2 of Word and OpenDocument: what must be kept.
+				$header = $document.Sections.Item(1).Headers.Item(1)
+				$rightToLeft = 0
+				foreach ($paragraph in $document.Paragraphs) {
+					if ($paragraph.ReadingOrder -eq 0) { $rightToLeft++ }
+				}
+				# The first page's and even pages' headers, when there are.
+				$setup = $document.Sections.Item(1).PageSetup
+				$pages2 = ""
+				if ($setup.DifferentFirstPageHeaderFooter) {
+					$text = $document.Sections.Item(1).Headers.Item(2).Range.Text
+					$pages2 += ", first header '$($text.Trim())'"
+				}
+				if ($setup.OddAndEvenPagesHeaderFooter) {
+					$text = $document.Sections.Item(1).Headers.Item(3).Range.Text
+					$pages2 += ", even header '$($text.Trim())'"
+				}
+				$shapeNames = @()
+				for ($i = 1; $i -le $header.Shapes.Count; $i++) {
+					try {
+						$shape = $header.Shapes.Item($i)
+						$shapeNames += "$($shape.Name)/$($shape.Type)"
+					} catch {
+						$shapeNames += "?$i"
+					}
+				}
+				if ($shapeNames.Count -gt 0) {
+					$pages2 += ", header shapes: $($shapeNames -join ' ')"
+				}
+				$kept = ("$($document.Fields.Count) fields, " +
+					"$($document.OMaths.Count) equations, " +
+					"$($document.ContentControls.Count) controls, " +
+					"$($document.FormFields.Count) form fields, " +
+					"$($document.Variables.Count) variables, " +
+					"$($document.CustomXMLParts.Count) XML parts, " +
+					"$($header.Shapes.Count) header shapes, " +
+					"$rightToLeft right-to-left paragraphs$pages2")
 				$document.Close([ref]0)
 				Write-Output ("ok $($file.Name): $pages pages, $revisions " +
-					"changes, $comments comments ($resolved resolved)")
+					"changes, $comments comments ($resolved resolved), $kept")
 			} catch {
 				Write-Output "FAILED $($file.Name): $($_.Exception.Message)"
 			}
 		}
 		return
 	}
+
+	# Word puts its user name in every file it saves (last modified by),
+	# and signed in to Office the account's name: a test name instead.
+	$script:userName = $word.UserName
+	$script:useLocal = $word.Options.UseLocalUserInfo
+	$word.Options.UseLocalUserInfo = $true
+	$word.UserName = "R5 Tester"
 
 	# 1. Text: character and paragraph properties, tabs, breaks, the
 	# title and author.
@@ -420,7 +488,259 @@ try {
 	$d.TrackRevisions = $true
 	Set-Property $d "Author" "R5 Tester"
 	Save-Document $d "word-review.docx"
+
+	# 10. Round 1: hidden text, capitals, spacing, raised text, contextual
+	# spacing, a border and shading, first and even headers, fields, a
+	# "1.1" list, subject and keywords, and a row height.
+	$d = $word.Documents.Add()
+	Set-Property $d "Title" "Quill format test"
+	Set-Property $d "Author" "R5 Tester"
+	Set-Property $d "Subject" "Formats Quill keeps"
+	Set-Property $d "Keywords" "quill, docx, odt"
+	$s = $word.Selection
+	Add-Run $d "Shown, " $null
+	Add-Run $d "hidden" { param($r) $r.Font.Hidden = 1 }
+	Add-Run $d ", " $null
+	Add-Run $d "Small Capitals" { param($r) $r.Font.SmallCaps = 1 }
+	Add-Run $d ", " $null
+	Add-Run $d "capitals" { param($r) $r.Font.AllCaps = 1 }
+	Add-Run $d ", " $null
+	Add-Run $d "spaced out" { param($r) $r.Font.Spacing = 3 }
+	Add-Run $d ", " $null
+	Add-Run $d "raised" { param($r) $r.Font.Position = 4 }
+	Add-Run $d " and " $null
+	Add-Run $d "lowered" { param($r) $r.Font.Position = -3 }
+	Add-Run $d "." $null
+	Set-Formats $d
+	$s.TypeParagraph()
+	# Contextual spacing is a style setting in Word's interface.
+	$close = $d.Styles.Add("Quill close", 1)
+	$close.ParagraphFormat.SpaceAfter = 18
+	$close.NoSpaceBetweenParagraphsOfSameStyle = $true
+	$s.Style = $close
+	$s.TypeText("Two paragraphs with no space between them,")
+	$s.TypeParagraph()
+	$s.TypeText("because they have the same style.")
+	$s.TypeParagraph()
+	$s.Style = $d.Styles.Item(-1)
+	# The border and tint go on at the end: the next paragraph would take
+	# them over, and taking them off there takes them off this one too.
+	$s.TypeText("A paragraph with a border and a grey tint.")
+	$s.TypeParagraph()
+	$s.TypeText("Date: ")
+	$s.Fields.Add($s.Range, 31) | Out-Null	# DATE
+	$s.EndKey(6) | Out-Null
+	$s.TypeText(", time: ")
+	$s.Fields.Add($s.Range, 32) | Out-Null	# TIME
+	$s.EndKey(6) | Out-Null
+	$s.TypeText(", author: ")
+	$s.Fields.Add($s.Range, 17) | Out-Null	# AUTHOR
+	$s.EndKey(6) | Out-Null
+	$s.TypeText(", title: ")
+	$s.Fields.Add($s.Range, 15) | Out-Null	# TITLE
+	$s.EndKey(6) | Out-Null
+	$s.TypeText(", file: ")
+	$s.Fields.Add($s.Range, 29) | Out-Null	# FILENAME
+	$s.EndKey(6) | Out-Null
+	$s.TypeText(".")
+	$s.TypeParagraph()
+	# A list whose second level counts 1.1, 1.2.
+	$template = $d.ListTemplates.Add($true)
+	$template.ListLevels.Item(1).NumberFormat = "%1."
+	$template.ListLevels.Item(1).NumberStyle = 0
+	$template.ListLevels.Item(2).NumberFormat = "%1.%2"
+	$template.ListLevels.Item(2).NumberStyle = 0
+	$s.Range.ListFormat.ApplyListTemplate($template, $false)
+	$s.TypeText("Chapter")
+	$s.TypeParagraph()
+	$s.Range.ListFormat.ListIndent()
+	$s.TypeText("Part 1.1")
+	$s.TypeParagraph()
+	$s.TypeText("Part 1.2")
+	$s.TypeParagraph()
+	$s.Range.ListFormat.RemoveNumbers()
+	$t = $d.Tables.Add($s.Range, 3, 2)
+	$t.Borders.Enable = 1
+	for ($r = 1; $r -le 3; $r++) {
+		$t.Cell($r, 1).Range.Text = "Row $r"
+	}
+	$t.Rows.Item(2).HeightRule = 1	# at least
+	$t.Rows.Item(2).Height = 54
+	$t.Rows.Item(2).AllowBreakAcrossPages = 0
+	$t.Cell(2, 2).Range.Text = "At least 54 points, not split"
+	$s.EndKey(6) | Out-Null
+	$s.TypeParagraph()
+	$s.InsertBreak(7)
+	$s.TypeText("Page 2 has the even header.")
+	$s.InsertBreak(7)
+	$s.TypeText("Page 3 has the odd header.")
+	$d.PageSetup.DifferentFirstPageHeaderFooter = -1
+	$d.PageSetup.OddAndEvenPagesHeaderFooter = -1
+	$section = $d.Sections.Item(1)
+	$section.Headers.Item(1).Range.Text = "Odd page header"
+	$section.Headers.Item(2).Range.Text = "First page header"
+	$section.Headers.Item(3).Range.Text = "Even page header"
+	foreach ($paragraph in $d.Paragraphs) {
+		if ($paragraph.Range.Text.StartsWith("A paragraph with a border")) {
+			$paragraph.Borders.Enable = 1
+			$paragraph.Shading.BackgroundPatternColor = 15132390
+		}
+	}
+	Save-Document $d "word-format.docx"
+
+	# 11. Round 1: an object Quill cannot read, with only a fallback
+	# picture. Word writes none of its own for a plain picture, so the
+	# saved file is edited: the picture becomes the fallback of a choice
+	# that needs a namespace no reader knows.
+	$d = $word.Documents.Add()
+	$s = $word.Selection
+	$s.TypeText("An object with only a fallback picture:")
+	$s.TypeParagraph()
+	$inline = $s.InlineShapes.AddPicture($Picture)
+	$inline.Width = 96
+	$inline.Height = 96
+	$s.TypeParagraph()
+	$s.TypeText("After it.")
+	Save-Document $d "word-fallback.docx"
+	$path = Join-Path $OutDir "word-fallback.docx"
+	Add-Type -AssemblyName System.IO.Compression.FileSystem
+	$zip = [IO.Compression.ZipFile]::Open($path, "Update")
+	try {
+		$entry = $zip.GetEntry("word/document.xml")
+		$reader = New-Object IO.StreamReader($entry.Open())
+		$xml = $reader.ReadToEnd()
+		$reader.Close()
+		$start = $xml.IndexOf("<w:drawing>")
+		$end = $xml.IndexOf("</w:drawing>") + "</w:drawing>".Length
+		if ($start -lt 0 -or $end -lt $start) {
+			throw "word-fallback.docx: no w:drawing to wrap"
+		}
+		$drawing = $xml.Substring($start, $end - $start)
+		$xml = $xml.Substring(0, $start) + "<mc:AlternateContent>" +
+			"<mc:Choice Requires=`"r5t`"><r5t:object/></mc:Choice>" +
+			"<mc:Fallback>" + $drawing + "</mc:Fallback>" +
+			"</mc:AlternateContent>" + $xml.Substring($end)
+		$xml = $xml.Replace("<w:document ",
+			"<w:document xmlns:r5t=`"urn:r5os:quill-test`" ")
+		$entry.Delete()
+		$entry = $zip.CreateEntry("word/document.xml")
+		$writer = New-Object IO.StreamWriter($entry.Open(),
+			(New-Object Text.UTF8Encoding($false)))
+		$writer.Write($xml)
+		$writer.Close()
+	} finally {
+		$zip.Dispose()
+	}
+	# Word must still open it, and shows the fallback.
+	$d = $word.Documents.Open($path, $false, $true, $false)
+	$d.ExportAsFixedFormat([IO.Path]::ChangeExtension($path, ".pdf"), 17)
+	$d.Close([ref]0)
+	Write-Output "edited $path"
+
+	# 12. Round 2: what Quill keeps without understanding it: an
+	# equation, content controls, form fields, a field Quill does not
+	# read, a watermark and a right-to-left paragraph.
+	$d = $word.Documents.Add()
+	Set-Property $d "Author" "R5 Tester"
+	$s = $word.Selection
+	$s.TypeText("An equation: ")
+	$start = $s.Start
+	$s.TypeText("a^2+b^2=c^2")
+	$math = $d.OMaths.Add($d.Range($start, $s.Start))
+	$math.OMaths.Item(1).BuildUp()
+	$s.EndKey(6) | Out-Null
+	$s.TypeParagraph()
+	# The text is typed first; controls and fields go in afterwards, the
+	# last first, so the places before them stay where they are. Typing
+	# after a control at the end of the document would type into it.
+	$s.TypeText("A text control: ")
+	$name = $s.Start
+	$s.TypeText("type here")
+	$nameEnd = $s.Start
+	$s.TypeText(", a check box: ")
+	$tick = $s.Start
+	$s.TypeText(".")
+	$s.TypeParagraph()
+	$blockStart = $s.Start
+	$s.TypeText("Two paragraphs in one rich text control,")
+	$s.TypeParagraph()
+	$s.TypeText("which stay editable.")
+	$blockEnd = $s.Start
+	$s.TypeParagraph()
+	$s.TypeText("Form fields: ")
+	$text = $s.Start
+	$s.TypeText(", ")
+	$ticked = $s.Start
+	$s.TypeText(", ")
+	$choice = $s.Start
+	$s.TypeText(". A field Quill does not read: ")
+	$property = $s.Start
+	$s.TypeText(".")
+	$s.TypeParagraph()
+	$d.Fields.Add($d.Range($property, $property), -1,
+		"DOCPROPERTY Subject", $false) | Out-Null
+	$field = $d.FormFields.Add($d.Range($choice, $choice), 83)	# drop-down
+	$field.DropDown.ListEntries.Add("First") | Out-Null
+	$field.DropDown.ListEntries.Add("Second") | Out-Null
+	$field.DropDown.Value = 2
+	$field = $d.FormFields.Add($d.Range($ticked, $ticked), 71)	# check box
+	$field.CheckBox.Value = $true
+	$field = $d.FormFields.Add($d.Range($text, $text), 70)	# text input
+	$field.Result = "filled in"
+	$block = $d.ContentControls.Add(0, $d.Range($blockStart, $blockEnd))
+	$block.Title = "Block"
+	$box = $d.ContentControls.Add(8, $d.Range($tick, $tick))
+	$box.Checked = $true
+	$control = $d.ContentControls.Add(1, $d.Range($name, $nameEnd))
+	$control.Title = "Name"
+	$control.Tag = "name"
+	$d.Range($d.Content.End - 1, $d.Content.End - 1).Select()
+	$s = $word.Selection
+	# Hebrew "shalom olam" (hello world), right to left.
+	$hebrew = -join ([char[]](0x05E9, 0x05DC, 0x05D5, 0x05DD, 0x20,
+		0x05E2, 0x05D5, 0x05DC, 0x05DD))
+	$s.TypeText("$hebrew 123")
+	$d.Paragraphs.Last.ReadingOrder = 0
+	Set-Property $d "Subject" "Kept test"
+	$d.Fields.Update() | Out-Null
+	# The diagonal "draft" watermark, Word's own building block
+	# (wdTypeWatermarks is 8; the seventh is DRAFT 1 in every language).
+	$word.Templates.LoadBuildingBlocks()
+	$watermark = $null
+	foreach ($t in $word.Templates) {
+		$entries = $t.BuildingBlockEntries
+		$found = 0
+		for ($k = 1; $k -le $entries.Count -and $watermark -eq $null; $k++) {
+			if ($entries.Item($k).Type.Index -eq 8) {
+				$found++
+				if ($found -eq 7) { $watermark = $entries.Item($k) }
+			}
+		}
+	}
+	if ($watermark -eq $null) { throw "no watermark building block" }
+	$header = $d.Sections.Item(1).Headers.Item(1)
+	$watermark.Insert($header.Range, $true) | Out-Null
+	Save-Document $d "word-kept.docx"
+
+	# 13. Round 2: parts of the package Quill does not read: a custom XML
+	# part, a document variable and a custom property, which must come
+	# back unchanged when Quill saves the file as DOCX.
+	$d = $word.Documents.Add()
+	Set-Property $d "Author" "R5 Tester"
+	$s = $word.Selection
+	$s.TypeText("This document carries parts Quill does not read.")
+	$d.CustomXMLParts.Add(
+		"<r5:test xmlns:r5=`"urn:r5os:quill-test`">kept</r5:test>") | Out-Null
+	$d.Variables.Add("R5Kept", "a document variable") | Out-Null
+	$custom = $d.CustomDocumentProperties
+	[System.__ComObject].InvokeMember("Add", "InvokeMethod", $null, $custom,
+		@("R5Kept", $false, 4, "a custom property")) | Out-Null
+	Save-Document $d "word-unread.docx"
 } finally {
+	if ($script:userName -ne $null) {
+		$word.UserName = $script:userName
+		$word.Options.UseLocalUserInfo = $script:useLocal
+	}
 	$word.Quit([ref]0)
 	[System.Runtime.InteropServices.Marshal]::ReleaseComObject($word) | Out-Null
 }

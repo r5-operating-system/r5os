@@ -280,6 +280,7 @@ struct PasteMap {
 	BDocument*				changed;
 	std::vector<std::pair<int32, int32> > bookmarks;
 	std::vector<std::pair<int32, int32> > notes;
+	std::vector<std::pair<int32, int32> > kept;
 
 	PasteMap(const BDocument* document, const BDocument* fragment)
 		:
@@ -376,6 +377,44 @@ struct PasteMap {
 		return added;
 	}
 
+	//! A kept piece of the fragment (format version 5): the same one when
+	//! the document has it as it is, else a copy.
+	int32 Kept(int32 id)
+	{
+		int32 mapped = Find(kept, id);
+		if (mapped != 0)
+			return mapped;
+		BString theirs;
+		uint32 theirFlags;
+		if (fragment->GetKept(id, &theirs, &theirFlags) != B_OK)
+			return Current()->GetKept(id, NULL, NULL) == B_OK ? id : 0;
+		BString own;
+		uint32 ownFlags;
+		if (Current()->GetKept(id, &own, &ownFlags) == B_OK && own == theirs
+			&& ownFlags == theirFlags && same_kept(fragment, Current(), id))
+			return id;
+		if (Changed() == NULL)
+			return 0;
+		int32 added = changed->CopyKept(*fragment, id);
+		if (added != 0)
+			kept.push_back(std::make_pair(id, added));
+		return added;
+	}
+
+	static bool same_kept(const BDocument* a, const BDocument* b, int32 id)
+	{
+		static const char* kFormats[] = { "docx", "odt" };
+		for (int32 i = 0; i < 2; i++) {
+			BString x;
+			BString y;
+			bool hasX = a->GetKeptMarkup(id, kFormats[i], &x);
+			bool hasY = b->GetKeptMarkup(id, kFormats[i], &y);
+			if (hasX != hasY || x != y)
+				return false;
+		}
+		return true;
+	}
+
 	static bool same_text(const BFlow* a, const BFlow* b)
 	{
 		if (a->CountBlocks() != b->CountBlocks())
@@ -428,6 +467,17 @@ map_references(PasteMap& map, BParagraph* paragraph, bool keepReview)
 			case B_FIELD_COMMENT_START:
 			case B_FIELD_COMMENT_END:
 				drop = !keepReview;
+				break;
+			// What a translator kept goes along; when it cannot, a kept
+			// piece leaves its text, and a range only its text.
+			case B_FIELD_KEPT:
+			case B_FIELD_KEPT_START:
+			case B_FIELD_KEPT_END:
+				mapped.field_target = map.Kept(c.field_target);
+				if (mapped.field_target == 0) {
+					mapped.field = B_FIELD_NONE;
+					drop = c.field != B_FIELD_KEPT;
+				}
 				break;
 		}
 		if (drop)

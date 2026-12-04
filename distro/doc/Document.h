@@ -49,6 +49,12 @@ public:
 			void				SetLanguage(const char* language);
 			const char*			Status() const;
 			void				SetStatus(const char* status);
+			// Format version 5. A document's subject and keywords, as
+			// Word's core properties and ODF's meta.xml keep them.
+			const char*			Subject() const;
+			void				SetSubject(const char* subject);
+			const char*			Keywords() const;
+			void				SetKeywords(const char* keywords);
 
 			// The look of text where a run leaves a field empty.
 			const character_attributes& DefaultAttributes() const;
@@ -253,6 +259,57 @@ public:
 			// reply or a comment whose runs are gone.
 			status_t			GetCommentExtent(int32 id,
 									document_extent* extent) const;
+
+	// Format version 5: what a translator read and this kit has no place
+	// for, kept so that saving in the same format writes it back. A
+	// program shows the text and leaves the rest alone.
+
+			// A kept piece, by ID: the text it shows and what it is
+			// (B_KEPT_BLOCK, B_KEPT_EQUATION, B_KEPT_FIELD, B_KEPT_CONTROL,
+			// B_KEPT_FORM). On the text it is a B_FIELD_KEPT run, or a
+			// B_FIELD_KEPT_START and a B_FIELD_KEPT_END run around text
+			// the person can edit; field_target is the ID. Returns 0 when
+			// the kept material is past kMaxKeptBytes.
+			int32				AddKept(const char* text, uint32 flags);
+			status_t			GetKept(int32 id, BString* text,
+									uint32* flags) const;
+			// Its markup in one format ("docx", "odt"), as the translator
+			// of that format read it, and the package parts it refers to
+			// (`links`: the translator's own notation). A writer of a
+			// format the piece has no markup for writes the text.
+			status_t			SetKeptMarkup(int32 id, const char* format,
+									const char* markup,
+									const char* links = NULL);
+			bool				GetKeptMarkup(int32 id, const char* format,
+									BString* markup,
+									BString* links = NULL) const;
+			// A copy of a kept piece of `other`, with a new ID here.
+			int32				CopyKept(const BDocument& other, int32 id);
+			status_t			RemoveKept(int32 id);
+			int32				CountKept() const;
+			int32				KeptIDAt(int32 index) const;
+
+			// Files of a package the translator of `format` does not read,
+			// kept as read: the path in the package, a media type, how the
+			// package refers to it (`reference`, the translator's own
+			// notation) and the bytes. Adding a path that is there replaces
+			// it. B_NO_MEMORY past kMaxKeptBytes.
+			status_t			AddKeptPart(const char* format,
+									const char* path, const char* type,
+									const char* reference, const void* data,
+									size_t size);
+			int32				CountKeptParts() const;
+			status_t			GetKeptPart(int32 index, BString* format,
+									BString* path, BString* type,
+									BString* reference, const void** data,
+									size_t* size) const;
+			void				RemoveKeptParts();
+
+			// A text watermark behind every page; an empty text is none.
+			const char*			Watermark(
+									watermark_format* format = NULL) const;
+			void				SetWatermark(const char* text,
+									const watermark_format* format = NULL);
 
 private:
 	friend class BDocumentEdit;

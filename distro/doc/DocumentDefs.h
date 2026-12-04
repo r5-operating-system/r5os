@@ -5,7 +5,10 @@
  * The Document Kit (libr5doc.so, namespace BDocumentKit): the constants and
  * plain structures of the R5 base format for documents. This is a fixed
  * contract (docs/LIBR5.md, "Document Kit"): values are only added, never
- * changed, and a structure grows only into its reserved words.
+ * changed. A structure grows into its reserved words. Format version 5
+ * also adds fields after those words, because one reserved word cannot
+ * hold character spacing and position, or a paragraph border. Quill is
+ * not in production, so that growth is still allowed.
  */
 #ifndef _R5_DOCUMENT_DEFS_H
 #define _R5_DOCUMENT_DEFS_H
@@ -35,12 +38,17 @@ enum {
 // The version this library writes. A reader takes every version; a field it
 // does not know is skipped, a field that is missing takes its default.
 enum {
-	R5_DOCUMENT_FORMAT_VERSION = 4
+	R5_DOCUMENT_FORMAT_VERSION = 5
 	// 2: styles, lists, headers and footers, page number fields, tables
 	// and images.
 	// 3: columns, links, bookmarks, cross-references, footnotes and
 	// endnotes, tables of contents.
 	// 4: tracked changes and comments.
+	// 5: hidden text, capitals, character spacing and position,
+	// contextual spacing, paragraph borders and shading, first-page and
+	// even-page headers and footers, more fields, list patterns,
+	// subject and keywords, a row's height; what a translator kept as
+	// read, right-to-left paragraphs and a watermark.
 };
 
 // The BFS attributes of a document. Quill writes them on save, a translator
@@ -112,6 +120,12 @@ struct character_attributes {
 	int32			change;			// tracked change ID
 									// (BDocument::GetChange()), 0 none
 	uint32			_reserved[1];
+	// Format version 5:
+	uint32			flags;			// B_CHAR_HIDDEN, B_CHAR_SMALL_CAPS,
+									// B_CHAR_ALL_CAPS
+	float			spacing;		// extra points after each character
+	float			position;		// points above the baseline; negative
+									// is lowered
 };
 
 
@@ -134,7 +148,19 @@ enum {
 	// Format version 3; not part of B_CHARACTER_ALL.
 	B_CHARACTER_LINK		= 0x1000,
 	// Format version 4; not part of B_CHARACTER_ALL.
-	B_CHARACTER_CHANGE		= 0x2000
+	B_CHARACTER_CHANGE		= 0x2000,
+	// Format version 5; not part of B_CHARACTER_ALL.
+	B_CHARACTER_FLAGS		= 0x4000,	// flags
+	B_CHARACTER_SPACING		= 0x8000,
+	B_CHARACTER_POSITION	= 0x10000
+};
+
+
+// Format version 5. On character_attributes::flags.
+enum {
+	B_CHAR_HIDDEN			= 0x0001,	// kept, not drawn
+	B_CHAR_SMALL_CAPS		= 0x0002,
+	B_CHAR_ALL_CAPS			= 0x0004
 };
 
 
@@ -150,7 +176,35 @@ enum document_field {
 	// Format version 4: where the text of a comment begins and ends
 	// (field_target: the comment ID); they show nothing.
 	B_FIELD_COMMENT_START	= 6,
-	B_FIELD_COMMENT_END		= 7
+	B_FIELD_COMMENT_END		= 7,
+	// Format version 5. The layout fills these in; a writer stores the
+	// field, not the text it showed.
+	B_FIELD_DATE			= 8,
+	B_FIELD_TIME			= 9,
+	B_FIELD_AUTHOR			= 10,
+	B_FIELD_TITLE			= 11,
+	B_FIELD_FILE_NAME		= 12,
+	// Format version 5: something a translator read and kept as it was
+	// (BDocument::AddKept(); field_target is its ID). B_FIELD_KEPT shows
+	// the kept text. B_FIELD_KEPT_START and B_FIELD_KEPT_END show nothing:
+	// the text between them is a Word field's result, a content control or
+	// a form field the person can still edit.
+	B_FIELD_KEPT			= 13,
+	B_FIELD_KEPT_START		= 14,
+	B_FIELD_KEPT_END		= 15
+};
+
+
+// What a kept piece is (format version 5, BDocument::AddKept()).
+enum {
+	B_KEPT_BLOCK			= 0x0001,	// it stands for a whole paragraph
+										// (or, as a range, whole paragraphs)
+	B_KEPT_EQUATION			= 0x0002,	// an equation: "docx" Office Math,
+										// "odt" MathML
+	B_KEPT_FIELD			= 0x0004,	// a range: a field and its result
+	B_KEPT_CONTROL			= 0x0008,	// a range: a content control
+	B_KEPT_FORM				= 0x0010	// a form field: a check box or a
+										// list shows its value as the text
 };
 
 
@@ -199,6 +253,11 @@ struct paragraph_attributes {
 									// its end was added or deleted, or its
 									// look changed; 0 none
 	uint32			_reserved[2];
+	// Format version 5:
+	rgb_color		shading;		// alpha 0: none
+	uint32			border;			// B_BORDER_*
+	rgb_color		border_color;
+	float			border_width;	// points; 0 with a border means a hairline
 };
 
 
@@ -208,7 +267,22 @@ enum {
 	// Format version 3:
 	B_COLUMN_BREAK_BEFORE		= 0x0004,
 	// Not hyphenated when the document is (BDocument::Hyphenation()).
-	B_DONT_HYPHENATE			= 0x0008
+	B_DONT_HYPHENATE			= 0x0008,
+	// Format version 5: space before and after is dropped between two
+	// paragraphs of the same style that both have this flag.
+	B_CONTEXTUAL_SPACING		= 0x0010,
+	// Format version 5: the paragraph runs from right to left, whatever
+	// its first letter, and its alignment is mirrored.
+	B_RIGHT_TO_LEFT				= 0x0020
+};
+
+
+// Which sides of a paragraph have a border (format version 5).
+enum {
+	B_BORDER_TOP				= 0x0001,
+	B_BORDER_LEFT				= 0x0002,
+	B_BORDER_BOTTOM				= 0x0004,
+	B_BORDER_RIGHT				= 0x0008
 };
 
 
@@ -228,7 +302,10 @@ enum {
 	B_PARAGRAPH_FLAGS			= 0x0200,
 	B_PARAGRAPH_DIRECT			= 0x0400,
 	// Format version 4; not part of B_PARAGRAPH_ALL.
-	B_PARAGRAPH_CHANGE			= 0x0800
+	B_PARAGRAPH_CHANGE			= 0x0800,
+	// Format version 5; not part of B_PARAGRAPH_ALL.
+	B_PARAGRAPH_SHADING			= 0x1000,
+	B_PARAGRAPH_BORDER			= 0x2000	// border, border_color, border_width
 };
 
 
@@ -249,7 +326,9 @@ enum number_style {
 	B_NUMBER_LOWER_ALPHA		= 1,	// a, b, c
 	B_NUMBER_UPPER_ALPHA		= 2,	// A, B, C
 	B_NUMBER_LOWER_ROMAN		= 3,	// i, ii, iii
-	B_NUMBER_UPPER_ROMAN		= 4		// I, II, III
+	B_NUMBER_UPPER_ROMAN		= 4,	// I, II, III
+	// Format version 5:
+	B_NUMBER_DECIMAL_ZERO		= 5		// 01, 02, ... 10
 };
 
 
@@ -267,7 +346,11 @@ struct list_format {
 									// the number ("." for "1.")
 	float			indent;			// of the text, from the left margin
 	float			hanging;		// of the label, back from indent
-	uint32			_reserved[8];
+	// Format version 5, in what was reserved (the struct stays the same
+	// size): a label such as "%1.%2.". Empty means the number of this
+	// level, then `text`.
+	char			pattern[24];
+	uint32			_reserved[2];
 };
 
 
@@ -298,7 +381,30 @@ struct page_setup {
 
 enum {
 	B_PAGE_HEADER		= 0x0001,	// the pages show the section's header
-	B_PAGE_FOOTER		= 0x0002	// and its footer
+	B_PAGE_FOOTER		= 0x0002,	// and its footer
+	// Format version 5:
+	B_PAGE_TITLE		= 0x0004,	// the first page uses the first-page
+									// header and footer
+	B_PAGE_EVEN			= 0x0008	// an even page uses the even header
+									// and footer
+};
+
+
+// A text watermark behind the text of every page (format version 5,
+// BDocument::SetWatermark()).
+struct watermark_format {
+	font_family		family;			// "" takes the document default
+	rgb_color		color;			// alpha below 255 is see-through
+	float			width;			// of the box the text is stretched
+	float			height;			// to, points; 0 for one that fits
+									// the page
+	uint32			flags;			// B_WATERMARK_DIAGONAL
+	uint32			_reserved[4];
+};
+
+
+enum {
+	B_WATERMARK_DIAGONAL	= 0x0001	// from lower left to upper right
 };
 
 
@@ -310,7 +416,12 @@ enum document_flow {
 	// Format version 3: the text of a footnote or endnote, which
 	// document_location::note names. It belongs to the document, not to a
 	// section.
-	B_NOTE_FLOW			= 3
+	B_NOTE_FLOW			= 3,
+	// Format version 5: the first page of a section, and its even pages.
+	B_HEADER_FIRST_FLOW	= 4,
+	B_FOOTER_FIRST_FLOW	= 5,
+	B_HEADER_EVEN_FLOW	= 6,
+	B_FOOTER_EVEN_FLOW	= 7
 };
 
 
@@ -365,6 +476,8 @@ void	default_page_setup(page_setup* setup, bool letter);
 // A bullet list ("•", "◦", "▪") or a numbered list ("1.", "a.", "i."),
 // nine levels.
 void	default_list_format(list_format* levels, list_kind kind);
+// Format version 5: light gray, see-through, diagonal, as large as fits.
+void	default_watermark_format(watermark_format* format);
 
 bool	operator==(const character_attributes& a,
 			const character_attributes& b);

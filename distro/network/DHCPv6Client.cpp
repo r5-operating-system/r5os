@@ -23,6 +23,8 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+#include <atomic>
+
 #include <Message.h>
 #include <NetworkAddress.h>
 #include <NetworkInterface.h>
@@ -167,7 +169,7 @@ DHCPv6Client::DHCPv6Client(BMessenger target, const char* device)
 bool
 DHCPv6Client::_Stopped() const
 {
-	return fStop != 0;
+	return fStop.load(std::memory_order_acquire) != 0;
 }
 
 
@@ -198,7 +200,7 @@ DHCPv6Client::_ForgetLease()
 
 DHCPv6Client::~DHCPv6Client()
 {
-	fStop = 1;
+	fStop.store(1, std::memory_order_release);
 	_Wake();
 	thread_id thread = fThread;
 	if (thread != -1) {
@@ -630,11 +632,6 @@ DHCPv6Client::_HandleReply(const uint8* packet, ssize_t bytes, uint32 ifIndex)
 				" T2=%" B_PRIu32 " valid=%" B_PRIu32 "\n", Device(), text,
 				fT1, fT2, fValid);
 		} else {
-			status_t dad = r5_ipv6_dad_until(Device(), ifIndex, fMAC, leased,
-				&fStop);
-			if (dad != B_OK)
-				return dad;
-
 			BNetworkInterface interface(Device());
 			BNetworkAddress address(leased, 0);
 			BNetworkAddress mask(AF_INET6,
@@ -643,10 +640,27 @@ DHCPv6Client::_HandleReply(const uint8* packet, ssize_t bytes, uint32 ifIndex)
 			BNetworkInterfaceAddress slot;
 			slot.SetAddress(address);
 			slot.SetMask(mask);
+			slot.SetFlags(IFAF_TENTATIVE);
 			status_t status = interface.AddAddress(slot);
-			if (status != B_OK) {
-				syslog(LOG_ERR, "dhcpv6 %s: add address failed: %s\n",
+			if (status != B_OK && status != B_FILE_EXISTS) {
+				syslog(LOG_ERR, "dhcpv6 %s: add tentative address failed: %s\n",
 					Device(), strerror(status));
+				return status;
+			}
+
+			status_t dad = r5_ipv6_dad_until(Device(), ifIndex, fMAC, leased,
+				&fStop);
+			if (dad != B_OK) {
+				interface.RemoveAddress(address);
+				return dad;
+			}
+
+			slot.SetFlags(0);
+			status = interface.SetAddress(slot);
+			if (status != B_OK) {
+				syslog(LOG_ERR, "dhcpv6 %s: promote address failed: %s\n",
+					Device(), strerror(status));
+				interface.RemoveAddress(address);
 				return status;
 			}
 			fInstalled = true;
