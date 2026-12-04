@@ -38,6 +38,7 @@ cd "$HAIKU/generated.x86_64"
 jobs="${R5_JAM_JOBS:-$(nproc)}"
 profile="@r5-raw"
 kdebug_level=0
+extra=()
 for arg in "$@"; do
 	case "$arg" in
 		--debug|@r5-debug)
@@ -46,6 +47,9 @@ for arg in "$@"; do
 			;;
 		@r5-*)
 			profile="$arg"
+			;;
+		*)
+			extra+=("$arg")
 			;;
 	esac
 done
@@ -60,8 +64,8 @@ if ! cmp -s "$tmp_kdebug" "$kdebug_hdr" 2>/dev/null; then
 else
 	rm -f "$tmp_kdebug"
 fi
-echo "jam jobs=$jobs profile=$profile kdebug_level=$kdebug_level"
-jam -q -j"$jobs" "$profile"
+echo "jam jobs=$jobs profile=$profile kdebug_level=$kdebug_level extra=${extra[*]:-}"
+jam -q -j"$jobs" "$profile" "${extra[@]}"
 jam_exit=$?
 echo jam_exit=$jam_exit
 if [[ "$jam_exit" -eq 0 ]]; then

@@ -9,6 +9,7 @@
 #include <Message.h>
 
 #include <document/Block.h>
+#include <document/DocumentLimits.h>
 #include <document/Paragraph.h>
 
 #include <new>
@@ -140,6 +141,36 @@ BFlow::Archive(BMessage* archive) const
 }
 
 
+namespace {
+
+// How deep SetTo is on this thread. A table cell and a text box call it
+// again. A hostile file of nested tables stops here instead of in the stack.
+thread_local int32 sFlowDepth = 0;
+
+
+struct FlowDepth {
+	bool entered;
+
+	FlowDepth()
+		:
+		entered(false)
+	{
+		if (sFlowDepth >= kMaxFlowDepth)
+			return;
+		sFlowDepth++;
+		entered = true;
+	}
+
+	~FlowDepth()
+	{
+		if (entered)
+			sFlowDepth--;
+	}
+};
+
+}	// namespace
+
+
 status_t
 BFlow::SetTo(const BMessage* archive)
 {
@@ -147,6 +178,9 @@ BFlow::SetTo(const BMessage* archive)
 		return B_NO_MEMORY;
 	if (archive == NULL)
 		return B_BAD_VALUE;
+	FlowDepth depth;
+	if (!depth.entered)
+		return B_BAD_DATA;
 	MakeEmpty();
 	BMessage item;
 	for (int32 i = 0; archive->FindMessage("block", i, &item) == B_OK; i++) {

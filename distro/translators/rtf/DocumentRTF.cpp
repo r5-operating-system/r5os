@@ -14,6 +14,7 @@
 #include <String.h>
 
 #include <document/ContentsBlock.h>
+#include <document/DocumentLimits.h>
 #include <document/Document.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
@@ -817,6 +818,12 @@ DocumentReader::_EndRow()
 	}
 	if (fRowCells.empty())
 		return;
+	if ((int32)fRows.size() >= BDocumentKit::kMaxTableRows) {
+		for (size_t c = 0; c < fRowCells.size(); c++)
+			delete fRowCells[c];
+		fRowCells.clear();
+		return;
+	}
 	fRows.push_back(fRowCells);
 	fRowCells.clear();
 	fRowDefinitions.push_back(fRowDefinition);
@@ -859,6 +866,8 @@ DocumentReader::_FlushTable()
 		delete table;
 		throw (status_t)B_NO_MEMORY;
 	}
+	int32 keptRows = table->CountRows();
+	int32 keptColumns = table->CountColumns();
 	table_format format = table->Format();
 	format.header_rows = 0;
 	while (format.header_rows < rows && fRowHeaders[format.header_rows])
@@ -867,9 +876,11 @@ DocumentReader::_FlushTable()
 	for (int32 r = 0; r < rows; r++) {
 		table->SetColumnWidth(0, widths[0]);
 		for (int32 c = 0; c < columns; c++) {
-			table->SetColumnWidth(c, widths[c]);
+			if (c < keptColumns)
+				table->SetColumnWidth(c, widths[c]);
 			if (c < (int32)fRows[r].size()) {
-				*table->CellAt(r, c) = *fRows[r][c];
+				if (r < keptRows && c < keptColumns && table->CellAt(r, c) != NULL)
+					*table->CellAt(r, c) = *fRows[r][c];
 				delete fRows[r][c];
 			}
 			if (c >= (int32)fRowDefinitions[r].size())
@@ -1140,6 +1151,10 @@ DocumentReader::Command(RTF::Command* command)
 	}
 
 	// Tables
+	if (fNote != NULL && (strcmp(name, "trowd") == 0
+			|| strcmp(name, "intbl") == 0 || strcmp(name, "cell") == 0
+			|| strcmp(name, "row") == 0))
+		return;
 	if (strcmp(name, "trowd") == 0) {
 		fRowDefinition.clear();
 		clear_cell_definition(&fNextCell, sizeof(fNextCell));
@@ -1442,7 +1457,11 @@ struct Tables {
 			const BBlock* block = flow->BlockAt(b);
 			if (block->Kind() == B_PARAGRAPH_BLOCK)
 				Paragraph(static_cast<const BParagraph*>(block));
-			else if (block->Kind() == B_TABLE_BLOCK) {
+			else if (block->Kind() == B_SHAPE_BLOCK
+				&& count_block_flows(block) > 0) {
+				for (int32 c = 0; c < count_block_flows(block); c++)
+					Flow(block_flow_at(block, c));
+			} else if (block->Kind() == B_TABLE_BLOCK) {
 				const BTable* table = static_cast<const BTable*>(block);
 				const table_format& format = table->Format();
 				colors.insert(std::make_pair(format.border_color, 0));
@@ -1488,7 +1507,7 @@ public:
 private:
 	void _Paragraph(const BParagraph* paragraph,
 		const document_location& position, bool inTable);
-	void _Table(const BTable* table, int32 section);
+	void _Table(const BTable* table, int32 section, int32 block);
 	void _Image(const BImageBlock* image);
 	void _Field(const character_attributes& a,
 		const document_location& position);
@@ -1742,7 +1761,7 @@ section_properties(BString& out, const page_setup& page)
 
 
 void
-Writer::_Table(const BTable* table, int32 section)
+Writer::_Table(const BTable* table, int32 section, int32 block)
 {
 	const table_format& format = table->Format();
 	int32 rows = table->CountRows();
@@ -1783,15 +1802,15 @@ Writer::_Table(const BTable* table, int32 section)
 			const BFlow* cell = table->CellAt(r, c);
 			bool first = true;
 			for (int32 b = 0; b < cell->CountBlocks(); b++) {
-				const BBlock* block = cell->BlockAt(b);
-				if (block->Kind() != B_PARAGRAPH_BLOCK)
+				const BBlock* item = cell->BlockAt(b);
+				if (item->Kind() != B_PARAGRAPH_BLOCK)
 					continue;
 				if (!first)
 					fOut << "\\par\n";
 				first = false;
-				document_location position = { section, 0, 0, B_BODY_FLOW,
+				document_location position = { section, block, 0, B_BODY_FLOW,
 					r * columns + c + 1, b };
-				_Paragraph(static_cast<const BParagraph*>(block), position,
+				_Paragraph(static_cast<const BParagraph*>(item), position,
 					true);
 			}
 			if (first)
@@ -1853,7 +1872,7 @@ Writer::Flow(const BFlow* flow, int32 section)
 		const BBlock* block = flow->BlockAt(b);
 		if (block->Kind() == B_TABLE_BLOCK) {
 			EndParagraph();
-			_Table(static_cast<const BTable*>(block), section);
+			_Table(static_cast<const BTable*>(block), section, b);
 			continue;
 		}
 		if (block->Kind() == B_IMAGE_BLOCK) {

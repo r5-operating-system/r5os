@@ -40,7 +40,9 @@ enum {
 
 // The look of a whole table.
 struct table_format {
-	int32			header_rows;	// repeated on every page it runs onto
+	int32			header_rows;	// the first rows, drawn as a header.
+									// Repeating them on the next page is
+									// up to the layout. Quill does not yet.
 	int32			borders;		// table_borders
 	uint32			flags;			// B_TABLE_BANDED
 	rgb_color		border_color;

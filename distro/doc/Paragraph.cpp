@@ -8,6 +8,7 @@
 
 #include <Message.h>
 
+#include <document/DocumentLimits.h>
 #include <document/TextRun.h>
 
 #include <algorithm>
@@ -206,13 +207,18 @@ BParagraph::SetTo(const BMessage* archive)
 	if (a.alignment < B_PARAGRAPH_ALIGN_LEFT
 		|| a.alignment > B_PARAGRAPH_ALIGN_JUSTIFY)
 		a.alignment = B_PARAGRAPH_ALIGN_LEFT;
-	a.line_spacing = archive->GetFloat("line spacing", a.line_spacing);
-	a.space_before = archive->GetFloat("space before", a.space_before);
-	a.space_after = archive->GetFloat("space after", a.space_after);
-	a.left_indent = archive->GetFloat("left indent", a.left_indent);
-	a.right_indent = archive->GetFloat("right indent", a.right_indent);
-	a.first_line_indent = archive->GetFloat("first indent",
-		a.first_line_indent);
+	a.line_spacing = finite_or(archive->GetFloat("line spacing",
+		a.line_spacing), 0.1f, 100.0f, 1.0f);
+	a.space_before = finite_or(archive->GetFloat("space before",
+		a.space_before), 0, 1440, 0);
+	a.space_after = finite_or(archive->GetFloat("space after",
+		a.space_after), 0, 1440, 0);
+	a.left_indent = finite_or(archive->GetFloat("left indent",
+		a.left_indent), -1440, 14400, 0);
+	a.right_indent = finite_or(archive->GetFloat("right indent",
+		a.right_indent), -1440, 14400, 0);
+	a.first_line_indent = finite_or(archive->GetFloat("first indent",
+		a.first_line_indent), -1440, 14400, 0);
 	a.style = archive->GetInt32("style", 0);
 	a.direct = (uint32)archive->GetInt32("direct", 0);
 	a.list = archive->GetInt32("list", 0);
@@ -228,6 +234,12 @@ BParagraph::SetTo(const BMessage* archive)
 		tab_stop stop;
 		stop.position = position;
 		stop.kind = archive->GetInt32("tab kind", i, B_TAB_STOP_LEFT);
+		if (!finite_in(stop.position, -1440, 14400))
+			continue;
+		if (stop.kind < B_TAB_STOP_LEFT || stop.kind > B_TAB_STOP_DECIMAL)
+			stop.kind = B_TAB_STOP_LEFT;
+		if ((int32)fData->tabs.size() >= kMaxTabStops)
+			break;
 		fData->tabs.push_back(stop);
 	}
 
@@ -245,7 +257,7 @@ BParagraph::SetTo(const BMessage* archive)
 		c.face = (uint16)item.GetInt32("face", 0) & (B_BOLD_FACE
 			| B_ITALIC_FACE | B_UNDERSCORE_FACE | B_STRIKEOUT_FACE);
 		c.size = item.GetFloat("size", c.size);
-		if (c.size <= 0)
+		if (!finite_in(c.size, 1, 1638))
 			c.size = base.size;
 		c.color = item.GetColor("color", c.color);
 		c.highlight = item.GetColor("highlight", make_color(255, 255, 255, 0));
@@ -461,6 +473,13 @@ BParagraph::InsertText(int32 offset, const char* text, int32 length,
 		return;
 	if (length < 0)
 		length = strlen(text);
+	int32 room = kMaxParagraphChars - Length();
+	if (room <= 0)
+		return;
+	if (length > room)
+		length = utf8_prefix(text, length, room);
+	if (length <= 0)
+		return;
 	offset = std::max((int32)0, std::min(offset, Length()));
 	fData->textValid = false;
 	// A field is one U+FFFC; text typed next to it is plain text.

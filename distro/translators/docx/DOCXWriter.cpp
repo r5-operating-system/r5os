@@ -8,8 +8,8 @@
  * numbering.xml, tabs, page and column breaks, PAGE and NUMPAGES fields,
  * tables, pictures, a section per section with its page, columns, header
  * and footer, and the title, author and language. Links, bookmarks,
- * references, notes, tables of contents, shapes and charts come in round
- * 4b; a link is written as its text.
+ * references, notes, tables of contents, shapes and charts are written
+ * too. Tracked changes and comments are left out.
  */
 
 

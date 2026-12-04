@@ -18,6 +18,7 @@
 #include <String.h>
 
 #include <document/ChartBlock.h>
+#include <document/DocumentLimits.h>
 #include <document/ContentsBlock.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
@@ -29,6 +30,8 @@
 
 #include <algorithm>
 #include <map>
+#include <memory>
+#include <set>
 #include <math.h>
 #include <new>
 #include <stdlib.h>
@@ -38,6 +41,7 @@
 #include <vector>
 
 #include "miniz.h"
+#include "ZipRead.h"
 #include "pugixml.hpp"
 
 
@@ -177,8 +181,17 @@ struct ParagraphProperties {
 	float					lineHeightPoints;
 		// fo:line-height as a length, made a multiple once the size is
 		// known
+	std::vector<tab_stop>	tabs;
+	bool					hasTabs;
 
-	ParagraphProperties() : attributes(), mask(0), lineHeightPoints(0) {}
+	ParagraphProperties()
+		:
+		attributes(),
+		mask(0),
+		lineHeightPoints(0),
+		hasTabs(false)
+	{
+	}
 
 	void Apply(const ParagraphProperties& other)
 	{
@@ -202,6 +215,10 @@ struct ParagraphProperties {
 			a.first_line_indent = o.first_line_indent;
 		if (other.mask & B_PARAGRAPH_FLAGS)
 			a.flags = o.flags;
+		if (other.hasTabs) {
+			tabs = other.tabs;
+			hasTabs = true;
+		}
 		mask |= other.mask;
 	}
 };
@@ -229,8 +246,18 @@ public:
 								Reader(BDocument& document);
 
 			status_t			Read(const void* data, size_t size);
+			const std::set<std::string>& Lost() const
+			{
+				if (fZipBudget.SkippedImage())
+					fLost.insert("pictures");
+				if (fZipBudget.SkippedPart())
+					fLost.insert("parts");
+				return fLost;
+			}
 
 private:
+			void				_Lose(const char* what)
+									{ fLost.insert(what); }
 			bool				_Load(mz_zip_archive* zip, const char* name,
 									pugi::xml_document& xml);
 			void				_ReadFonts(pugi::xml_node declarations);
@@ -300,6 +327,8 @@ private:
 				// styles.xml's automatic styles: the page layouts
 			std::vector<std::string> fSectionMasters;
 			mz_zip_archive*		fZip;
+			ZipBudget			fZipBudget;
+			mutable std::set<std::string> fLost;
 			std::map<std::string, pugi::xml_node> fStyleNodes;
 				// every style:style by name, for tables and pictures
 			std::vector<BBlock*> fPendingImages;
@@ -344,7 +373,7 @@ bool
 Reader::_Load(mz_zip_archive* zip, const char* name, pugi::xml_document& xml)
 {
 	size_t size = 0;
-	void* data = mz_zip_reader_extract_file_to_heap(zip, name, &size, 0);
+	void* data = zip_extract(zip, name, &fZipBudget, false, &size);
 	if (data == NULL)
 		return false;
 	pugi::xml_parse_result result = xml.load_buffer(data, size,
@@ -471,6 +500,29 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 			if (value[0] != '\0' && strchr(value, '%') == NULL) {
 				*kLengths[i].field = parse_length(value);
 				mask |= kLengths[i].bit;
+			}
+		}
+		pugi::xml_node stops = paragraph.child("style:tab-stops");
+		if (stops) {
+			style.paragraph.tabs.clear();
+			style.paragraph.hasTabs = true;
+			for (pugi::xml_node stop = stops.child("style:tab-stop"); stop
+					&& (int32)style.paragraph.tabs.size() < kMaxTabStops;
+					stop = stop.next_sibling("style:tab-stop")) {
+				tab_stop tab;
+				tab.position = parse_length(
+					stop.attribute("style:position").value(), 0);
+				if (!finite_in(tab.position, -1440, 14400))
+					continue;
+				const char* type = stop.attribute("style:type").value();
+				tab.kind = B_TAB_STOP_LEFT;
+				if (strcmp(type, "center") == 0)
+					tab.kind = B_TAB_STOP_CENTER;
+				else if (strcmp(type, "right") == 0)
+					tab.kind = B_TAB_STOP_RIGHT;
+				else if (strcmp(type, "char") == 0)
+					tab.kind = B_TAB_STOP_DECIMAL;
+				style.paragraph.tabs.push_back(tab);
 			}
 		}
 		value = paragraph.attribute("fo:line-height").value();
@@ -893,6 +945,12 @@ Reader::_CreateList(const std::string& styleName)
 void
 Reader::_AppendSpace(const TextProperties& properties, int32 count)
 {
+	count = clamp_count(count, kMaxSpaceRun);
+	if (count <= 0 || fParagraph == NULL)
+		return;
+	int32 room = kMaxParagraphChars - fParagraph->Length();
+	if (count > room)
+		count = room;
 	if (count <= 0)
 		return;
 	_Append(std::string(count, ' '), properties);
@@ -904,14 +962,22 @@ Reader::_Append(const std::string& text, const TextProperties& properties)
 {
 	if (text.empty() || fParagraph == NULL)
 		return;
-	fParagraph->InsertText(fParagraph->Length(), text.c_str(), text.size(),
+	int32 room = kMaxParagraphChars - fParagraph->Length();
+	if (room <= 0)
+		return;
+	int32 length = (int32)text.size();
+	if (length > room)
+		length = utf8_prefix(text.c_str(), length, room);
+	if (length <= 0)
+		return;
+	fParagraph->InsertText(fParagraph->Length(), text.c_str(), length,
 		properties.attributes);
 }
 
 
 // Elements in elements deeper than this make the file unreadable: real
 // documents stay far below it.
-static const int32 kMaxDepth = 256;
+static const int32 kMaxDepth = kMaxNestingDepth;
 
 
 void
@@ -947,7 +1013,9 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 		const char* name = child.name();
 		if (strcmp(name, "text:s") == 0) {
 			int32 count = child.attribute("text:c").as_int(1);
-			_AppendSpace(text, count < 1 ? 1 : count);
+			if (count < 1)
+				count = 1;
+			_AppendSpace(text, count);
 			fLastWasSpace = false;
 		} else if (strcmp(name, "text:tab") == 0) {
 			_Append("\t", text);
@@ -1119,6 +1187,10 @@ Reader::_Paragraph(pugi::xml_node node)
 	fParagraph->SetAttributes(paragraph.attributes, B_PARAGRAPH_ALL
 		| B_PARAGRAPH_STYLE | B_PARAGRAPH_DIRECT | B_PARAGRAPH_LIST
 		| B_PARAGRAPH_FLAGS);
+	if (paragraph.hasTabs && !paragraph.tabs.empty()) {
+		fParagraph->SetTabStops(&paragraph.tabs[0],
+			(int32)paragraph.tabs.size());
+	}
 
 	BImageBlock* before = fLastImage;
 	fLastImage = NULL;
@@ -1240,7 +1312,7 @@ Reader::_Image(pugi::xml_node frame)
 		path += 2;
 	// A picture that is only linked, not in the package, is left out.
 	size_t size = 0;
-	void* data = mz_zip_reader_extract_file_to_heap(fZip, path, &size, 0);
+	void* data = zip_extract(fZip, path, &fZipBudget, true, &size);
 	if (data == NULL)
 		return;
 	BImageBlock* image = new(std::nothrow) BImageBlock;
@@ -1642,8 +1714,49 @@ border_side(pugi::xml_node properties, const char* side, std::string* spec)
 void
 Reader::_Table(pugi::xml_node node)
 {
-	static const int32 kMaxColumns = 64;
-	static const int32 kMaxRows = 10000;
+	// ODF keeps the master page on the table's style. Quill used to write
+	// it on the table element; that still counts.
+	const char* masterName = "";
+	const char* styleName = node.attribute("table:style-name").value();
+	if (styleName[0] != '\0') {
+		std::map<std::string, pugi::xml_node>::const_iterator styleNode
+			= fStyleNodes.find(styleName);
+		if (styleNode != fStyleNodes.end())
+			masterName = styleNode->second.attribute(
+				"style:master-page-name").value();
+	}
+	if (masterName[0] == '\0')
+		masterName = node.attribute("style:master-page-name").value();
+	if (masterName[0] != '\0' && fSection != NULL && fFlow != NULL
+		&& fFlow == fSection->Flow(B_BODY_FLOW)) {
+		// A table that starts a section carries the master page. The same
+		// rule as a paragraph: the first one sets this section, a later
+		// one starts the next.
+		if (!(fFlow->CountBlocks() == 1 && fFirstParagraph)) {
+			BSection* section = new(std::nothrow) BSection(
+				_PageLayout(masterName));
+			BParagraph* first = new(std::nothrow) BParagraph(
+				fBaseText.attributes);
+			if (section == NULL || first == NULL
+				|| section->AddBlock(first) != B_OK) {
+				delete section;
+				delete first;
+				throw (status_t)B_NO_MEMORY;
+			}
+			fDocument.AddSection(section);
+			fSection = section;
+			fSectionMasters.push_back(masterName);
+			fFlow = section->Flow(B_BODY_FLOW);
+			fParagraph = first;
+			fFirstParagraph = true;
+		} else if (fDocument.CountSections() == 1) {
+			fSection->SetPageSetup(_PageLayout(masterName));
+			if (!fSectionMasters.empty())
+				fSectionMasters[0] = masterName;
+		}
+	}
+	static const int32 kMaxColumns = kMaxTableColumns;
+	static const int32 kMaxRows = kMaxTableRows;
 	std::vector<float> widths;
 	std::vector<std::vector<CellNode> > rows;
 	int32 headerRows = 0;
@@ -1653,15 +1766,19 @@ Reader::_Table(pugi::xml_node node)
 		std::vector<float>*					widths;
 		std::vector<std::vector<CellNode> >* rows;
 
-		void Columns(pugi::xml_node container)
+		void Columns(pugi::xml_node container, int32 depth)
 		{
+			if (depth > kMaxDepth) {
+				reader->fTooDeep = true;
+				return;
+			}
 			for (pugi::xml_node child = container.first_child(); child;
 					child = child.next_sibling()) {
 				const char* name = child.name();
 				if (strcmp(name, "table:table-columns") == 0
 					|| strcmp(name, "table:table-header-columns") == 0
 					|| strcmp(name, "table:table-column-group") == 0) {
-					Columns(child);
+					Columns(child, depth + 1);
 					continue;
 				}
 				if (strcmp(name, "table:table-column") != 0)
@@ -1704,13 +1821,23 @@ Reader::_Table(pugi::xml_node node)
 			}
 			int32 repeat = row.attribute("table:number-rows-repeated")
 				.as_int(1);
-			for (int32 i = 0; i < std::max<int32>(1, repeat)
-					&& (int32)rows->size() < kMaxRows; i++)
+			repeat = std::max<int32>(1, repeat);
+			for (int32 i = 0; i < repeat && (int32)rows->size() < kMaxRows;
+					i++) {
+				int64 cellsAfter = (int64)(rows->size() + 1)
+					* std::max<int64>(1, (int64)cells.size());
+				if (cellsAfter > kMaxTableCells)
+					break;
 				rows->push_back(cells);
+			}
 		}
 
-		void Rows(pugi::xml_node container)
+		void Rows(pugi::xml_node container, int32 depth)
 		{
+			if (depth > kMaxDepth) {
+				reader->fTooDeep = true;
+				return;
+			}
 			for (pugi::xml_node child = container.first_child(); child;
 					child = child.next_sibling()) {
 				const char* name = child.name();
@@ -1718,24 +1845,24 @@ Reader::_Table(pugi::xml_node node)
 					Row(child);
 				else if (strcmp(name, "table:table-rows") == 0
 					|| strcmp(name, "table:table-row-group") == 0)
-					Rows(child);
+					Rows(child, depth + 1);
 			}
 		}
 	};
 	Collect collect = { this, &widths, &rows };
-	collect.Columns(node);
+	collect.Columns(node, 0);
 	for (pugi::xml_node child = node.first_child(); child;
 			child = child.next_sibling()) {
 		const char* name = child.name();
 		if (strcmp(name, "table:table-header-rows") == 0) {
 			size_t before = rows.size();
-			collect.Rows(child);
+			collect.Rows(child, 1);
 			headerRows += (int32)(rows.size() - before);
 		} else if (strcmp(name, "table:table-row") == 0)
 			collect.Row(child);
 		else if (strcmp(name, "table:table-rows") == 0
 			|| strcmp(name, "table:table-row-group") == 0)
-			collect.Rows(child);
+			collect.Rows(child, 1);
 	}
 	if (rows.empty())
 		return;
@@ -1773,12 +1900,19 @@ Reader::_Table(pugi::xml_node node)
 		}
 	}
 
-	BTable* table = new(std::nothrow) BTable((int32)rows.size(), columns,
-		tableWidth, fBaseText.attributes);
-	if (table == NULL || table->InitCheck() != B_OK) {
-		delete table;
-		throw (status_t)B_NO_MEMORY;
+	if (columns > 0 && (int64)rows.size() * columns > kMaxTableCells) {
+		int32 keep = (int32)(kMaxTableCells / columns);
+		if (keep < 1)
+			return;
+		rows.resize(keep);
+		_Lose("table rows");
 	}
+	if (!table_fits((int32)rows.size(), columns))
+		return;
+	std::unique_ptr<BTable> table(new(std::nothrow) BTable((int32)rows.size(),
+		columns, tableWidth, fBaseText.attributes));
+	if (!table || table->InitCheck() != B_OK)
+		throw (status_t)B_NO_MEMORY;
 	for (int32 c = 0; c < columns; c++)
 		table->SetColumnWidth(c, widths[c]);
 
@@ -1898,7 +2032,7 @@ Reader::_Table(pugi::xml_node node)
 			table->SetCellFormat(r, c, cell);
 		}
 	}
-	_AddBlock(table);
+	_AddBlock(table.release());
 }
 
 
@@ -2113,8 +2247,23 @@ Reader::Read(const void* data, size_t size)
 status_t
 odt_to_document(const void* data, size_t size, BDocument& document)
 {
+	return odt_to_document(data, size, document, NULL);
+}
+
+
+status_t
+odt_to_document(const void* data, size_t size, BDocument& document,
+	BMessage* lost)
+{
 	if (document.InitCheck() != B_OK)
 		return document.InitCheck();
 	Reader reader(document);
-	return reader.Read(data, size);
+	status_t status = reader.Read(data, size);
+	if (status == B_OK && lost != NULL) {
+		const std::set<std::string>& what = reader.Lost();
+		for (std::set<std::string>::const_iterator i = what.begin();
+				i != what.end(); i++)
+			lost->AddString("r5:lost", i->c_str());
+	}
+	return status;
 }

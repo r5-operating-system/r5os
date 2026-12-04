@@ -10,6 +10,7 @@
 
 
 #include <DataIO.h>
+#include <Message.h>
 
 #include <document/Document.h>
 
@@ -25,6 +26,11 @@ bool is_odt(const void* data, size_t size);
 // The ODT package in `data` into `document`.
 status_t odt_to_document(const void* data, size_t size,
 	BDocumentKit::BDocument& document);
+
+// The same, and what was left out ("table rows", "pictures", "parts")
+// added to `lost` when it is not NULL. The three-argument call is unchanged.
+status_t odt_to_document(const void* data, size_t size,
+	BDocumentKit::BDocument& document, BMessage* lost);
 
 // `document` as an ODT package.
 status_t document_to_odt(const BDocumentKit::BDocument& document,

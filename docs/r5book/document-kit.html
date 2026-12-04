@@ -28,7 +28,7 @@
 			sees it: sections with a page each, paragraphs with their alignment and spacing, and runs of
 			text with a font, a size, a colour and a highlight. Every change is an edit that can be undone,
 			without a limit. The kit also defines R5's base format for documents in the Translation Kit, as
-			the bitmap is the base format for pictures: a translator turns its own format (ODT, RTF, plain
+			the bitmap is the base format for pictures: a translator turns its own format (ODT, DOCX, RTF, plain
 			text) into this one and back, so a program reads every format through
 			<code class="inline">BTranslatorRoster</code>. Quill is the first program; the translators are
 			the second. R5's own code, MIT.</p>
@@ -53,7 +53,7 @@
 		</nav>
 
 		<table class="facts">
-			<tr><th>Declared in</th><td>&lt;document/Document.h&gt;, &lt;document/DocumentEdit.h&gt;, &lt;document/EditHistory.h&gt;, &lt;document/Paragraph.h&gt;, &lt;document/Section.h&gt;, &lt;document/TextRun.h&gt;, &lt;document/Block.h&gt;, &lt;document/Flow.h&gt;, &lt;document/Style.h&gt;, &lt;document/ContentsBlock.h&gt;, &lt;document/DocumentDefs.h&gt;</td></tr>
+			<tr><th>Declared in</th><td>&lt;document/Document.h&gt;, &lt;document/DocumentEdit.h&gt;, &lt;document/EditHistory.h&gt;, &lt;document/Paragraph.h&gt;, &lt;document/Section.h&gt;, &lt;document/TextRun.h&gt;, &lt;document/Block.h&gt;, &lt;document/Flow.h&gt;, &lt;document/Style.h&gt;, &lt;document/Table.h&gt;, &lt;document/ImageBlock.h&gt;, &lt;document/ContentsBlock.h&gt;, &lt;document/ShapeBlock.h&gt;, &lt;document/ChartBlock.h&gt;, &lt;document/DocumentLimits.h&gt;, &lt;document/DocumentDefs.h&gt;</td></tr>
 			<tr><th>Library</th><td>libr5doc.so (link be and libr5doc.so); both images</td></tr>
 			<tr><th>Source</th><td>distro/doc</td></tr>
 			<tr><th>Contract</th><td>docs/LIBR5.md, "Document Kit"; docs/QUILL.md</td></tr>
@@ -248,6 +248,10 @@
 			<div class="member"><div class="sig">static BDocumentEdit* InsertBlock(const BDocument* document, const document_extent&amp; range, const BBlock* block);</div>
 				<p>A copy of a table or image in place of the range, which is not in a cell. The caret
 				goes to the start of the paragraph after it.</p></div>
+			<div class="member"><div class="sig">static BDocumentEdit* InsertObject(const BDocument* document, const document_location&amp; position, const BBlock* block);</div>
+				<p>A copy of a table, image, contents block, shape or chart at
+				<code class="inline">position.block</code> of that flow, including at the end when
+				the next block is not a paragraph. Not in a cell and not in a note.</p></div>
 			<div class="member"><div class="sig">static BDocumentEdit* ReplaceBlock(const BDocument* document, const document_location&amp; position, const BBlock* block, const document_extent&amp; before, const document_extent&amp; after);</div>
 				<p>The table or image at <code class="inline">position</code> becomes a copy of
 				<code class="inline">block</code>, or goes when it is NULL. Change a copy of the table,
@@ -412,9 +416,13 @@ make_first_word_bold(BFile&amp; in, BFile&amp; out)
 	return roster-&gt;Translate(&amp;changed, NULL, NULL, &amp;out, 'ODT ');
 }</code></pre>
 			<p>Link <code class="inline">be translation libr5doc.so</code>.</p>
-			<div class="note"><strong>Limits of this version.</strong> Paragraphs and text only: styles,
-			lists, tables, images, headers and footers come with the next versions of Quill. An ODT file's
-			lists and tables are read as plain paragraphs.</div>
+			<div class="note"><strong>What a file may hold.</strong> A document from anywhere is clipped
+			rather than trusted: the archive is at most 512 MB, the Word or OpenDocument main part
+			128 MB, any other zip part 32 MB, and a table 10000 rows by 64 columns and 50000 cells.
+			Rows past that are left out and the table stays. Nesting stops at 256. A link that is
+			not http, https or mailto asks before it opens, and Cancel is the default. Delete,
+			typing and formatting work across section breaks, including when the selection starts
+			on a table or ends on a picture.</div>
 		</section>
 	</main>
 </div>

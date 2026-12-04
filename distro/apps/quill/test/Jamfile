@@ -28,3 +28,13 @@ Application QuillLayoutTest :
 	[ BuildFeatureAttribute icu : libraries ]
 	[ TargetLibstdc++ ]
 	;
+
+# Opens the hostile files in this directory and fuzzes each reader for
+# 60 seconds. Not in the image: jam -q QuillHostileTest, then run it on R5.
+Application QuillHostileTest :
+	HostileTest.cpp
+	:
+	be translation
+	libr5doc.so
+	[ TargetLibstdc++ ]
+	;

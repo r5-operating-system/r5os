@@ -411,6 +411,46 @@ ParagraphLayout::_Shape(FontFiles& fonts)
 	}
 	hb_buffer_destroy(buffer);
 	(void)fonts;
+	_CacheTabSpans();
+}
+
+
+void
+ParagraphLayout::_CacheTabSpans()
+{
+	fTabByte.clear();
+	fTabToNext.clear();
+	fTabToDecimal.clear();
+	const char* text = fInput.text.c_str();
+	int32_t length = (int32_t)fInput.text.size();
+	int32_t advances = (int32_t)fClusterAdvance.size();
+	for (int32_t b = 0; b < length; b++) {
+		if (text[b] != '\t')
+			continue;
+		int32_t end = length;
+		for (int32_t k = b + 1; k < length; k++) {
+			if (text[k] == '\t') {
+				end = k;
+				break;
+			}
+		}
+		float toNext = 0;
+		float toDecimal = 0;
+		bool decimal = false;
+		for (int32_t k = b + 1; k < end && k < advances; k++) {
+			float width = fClusterAdvance[k];
+			toNext += width;
+			if (!decimal && (text[k] == '.' || text[k] == ','))
+				decimal = true;
+			if (!decimal)
+				toDecimal += width;
+		}
+		if (!decimal)
+			toDecimal = toNext;
+		fTabByte.push_back(b);
+		fTabToNext.push_back(toNext);
+		fTabToDecimal.push_back(toDecimal);
+	}
 }
 
 
@@ -423,17 +463,37 @@ ParagraphLayout::_Width(int32_t from, int32_t to, float startX) const
 		if (text[b] == '\t') {
 			float x = startX + width;
 			float stop = -1;
+			int32_t kind = 0;
 			for (size_t i = 0; i < fInput.tabs.size(); i++) {
-				if (fInput.tabs[i] > x + 0.5f) {
-					stop = fInput.tabs[i];
+				if (fInput.tabs[i].position > x + 0.5f) {
+					stop = fInput.tabs[i].position;
+					kind = fInput.tabs[i].kind;
 					break;
 				}
 			}
 			if (stop < 0) {
 				float step = fInput.defaultTab > 1 ? fInput.defaultTab : 36;
 				stop = (floorf((x + 0.5f) / step) + 1) * step;
+				kind = 0;
 			}
-			width += stop - x;
+			float following = 0;
+			if (kind != 0) {
+				std::vector<int32_t>::const_iterator it = std::lower_bound(
+					fTabByte.begin(), fTabByte.end(), b);
+				if (it != fTabByte.end() && *it == b) {
+					size_t index = (size_t)(it - fTabByte.begin());
+					following = kind == 3 ? fTabToDecimal[index]
+						: fTabToNext[index];
+				}
+			}
+			float pad = stop - x;
+			if (kind == 1)
+				pad -= following / 2;
+			else if (kind == 2 || kind == 3)
+				pad -= following;
+			if (pad < 0)
+				pad = 0;
+			width += pad;
 		} else
 			width += fClusterAdvance[b];
 	}

@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 #include <map>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -87,6 +88,7 @@ private:
 			std::map<std::string, hb_font_t*> fFonts;
 			std::map<uint64_t, FontFace*> fFallbacks;
 				// code point and bold and italic, to the face found
+			mutable std::recursive_mutex fLock;
 };
 
 
