@@ -119,6 +119,19 @@ BitmapManager::CreateBitmap(ClientMemoryAllocator* allocator,
 		bitmap = NULL;
 	}
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A huge width makes the bytes per row wrap to a small value, and
+	// BitsLength() multiplies in 32 bits, so check both in 64 bits. The width
+	// limit (8 bytes per pixel at most) was pointed out by Kevin Adams
+	// (RenkuOS).
+	if (bitmap != NULL && (bitmap->Width() > INT32_MAX / 8
+			|| (int64)bitmap->BytesPerRow() * bitmap->Height() > INT32_MAX)) {
+		delete bitmap;
+		bitmap = NULL;
+	}
+// SPDX-SnippetEnd
 	if (bitmap == NULL) {
 		if (overlayToken != NULL)
 			hwInterface.ReleaseOverlayChannel(overlayToken);
