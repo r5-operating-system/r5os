@@ -1,3 +1,16 @@
+R5 2026.1-dev Build 10089 - Fewer crashes, safer drives and network
+
+A program that misbehaves can no longer take your desktop down with it. If one sends R5 nonsense, like a shape that can't exist or a picture far too wide to draw, R5 now just says no. A damaged image file no longer crashes the program that opens it either.
+
+Windows drives now use the newest NTFS code. Deleting a folder on one can no longer crash your computer, and after you delete a file, its folder still knows where it belongs. A FAT stick with a long name, or a space in it, finally shows that name.
+
+Web pages, cookies and secure connections are checked more carefully now, and so is everything R5 hears from the network when it gets an address. Janos Szenfner did much of this work. Thank you, Janos.
+
+On IPv6, R5 first checks that no other device on your network is already using an address before it takes it. And it ignores router announcements that don't come from your own network.
+
+Games and programs made with SDL 2 or SDL 3 can now draw with Vulkan in an R5 window.
+
+
 R5 2026.1-dev Build 10088 - Review documents together in Quill
 
 Working on a text with someone else? Turn on Track changes in Quill's new Review menu. Everything you type shows up underlined in your own colour, and what you delete stays visible, struck through, until someone accepts or rejects it. A thin bar in the margin shows where something changed. Even a change of font or layout is kept, so nothing slips by.
