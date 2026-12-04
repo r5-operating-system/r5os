@@ -1,0 +1,335 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tracker 2027 mockup</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:'Noto Sans',system-ui,sans-serif;font-size:12px;background:#0f172a}
+.bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px 12px;background:#0f172a;color:#cbd5e1;font-size:12.5px}
+.bar b{margin:0 4px 0 12px;color:#94a3b8}
+.bar button{font:inherit;padding:4px 10px;border:1px solid #475569;background:#1e293b;color:#e2e8f0;cursor:pointer}
+.bar button.on{background:#0084ff;border-color:#0084ff;color:#fff}
+.shot .bar{display:none}
+
+/* R5 Modern light (A1) and dark (A2), docs/design/THEMING.md */
+.desk{--panel:#eef1f5;--glass:rgba(238,241,245,.70);--text:#141414;--sub:#5b6270;--doc:#fff;--hair:#d3d8df;
+ --ctl:#f7f8fa;--cline:#b4bcc8;--frame:#9aa3b0;--tab:#ffd42e;--tabtext:#141414;--accent:#0084ff;
+ --sel:#dbe9fb;--seltext:#141414;--bar:#0084ff;--track:#dfe4ea;--muted:#8a919c;
+ position:relative;width:1280px;height:800px;overflow:hidden;color:var(--text);
+ background:url(../../../distro/artwork/r5-wallpaper.jpg) center/cover,#9cc0ee}
+.desk.dark{--panel:#1f232b;--glass:rgba(31,35,43,.70);--text:#e6e9ef;--sub:#a3abb8;--doc:#1b1f26;--hair:#353b46;
+ --ctl:#2a2f39;--cline:#454c59;--frame:#4a515e;--tab:#e8b923;--tabtext:#1a1a1a;--accent:#287fda;
+ --sel:#24456e;--seltext:#fff;--bar:#287fda;--track:#333a46;--muted:#7d8592;
+ background:linear-gradient(rgba(5,10,20,.55),rgba(5,10,20,.55)),url(../../../distro/artwork/r5-wallpaper.jpg) center/cover,#1b2a44}
+
+/* window: Haiku tab + 1 px line */
+.win{position:absolute;display:flex;flex-direction:column}
+.wtab{align-self:flex-start;display:flex;align-items:center;gap:8px;height:23px;padding:0 6px;box-sizing:border-box;
+ background:var(--tab);color:var(--tabtext);border:1px solid var(--frame);border-bottom:none;font-weight:700;white-space:nowrap}
+.wtab .box{width:12px;height:12px;border:1px solid rgba(0,0,0,.55);background:linear-gradient(135deg,#fff8d0,#e8c020);box-sizing:border-box}
+.wtab .zoom{margin-left:14px;position:relative}
+.wtab .zoom::after{content:"";position:absolute;left:-1px;top:-1px;width:7px;height:7px;border:1px solid rgba(0,0,0,.55);background:#fff8d0}
+.wtab img{width:14px;height:14px;margin-right:-3px}
+.wbody{flex:1;display:flex;flex-direction:column;border:1px solid var(--frame);background:var(--panel);min-height:0;overflow:hidden}
+.glass .wbody{background:var(--glass);backdrop-filter:blur(22px) saturate(1.25)}
+.glass .win{filter:drop-shadow(0 12px 28px rgba(10,20,40,.38))}
+.inactive .wtab{background:#e6e3d8;color:#666}
+.dark .inactive .wtab{background:#4a4f59;color:#bbb}
+
+.menubar{display:flex;height:21px;align-items:center;padding:0 3px;border-bottom:1px solid var(--hair);flex:none}
+.menubar span{padding:0 8px}
+.doc{flex:1;background:var(--doc);position:relative;overflow:hidden;min-height:0}
+.foot{display:flex;height:15px;flex:none;border-top:1px solid var(--hair);font-size:11px}
+.count{padding:0 8px;line-height:15px;border-right:1px solid var(--hair);white-space:nowrap;color:var(--text)}
+.hscroll{flex:1;background:var(--track);margin:3px 4px;border-radius:5px}
+.vscroll{position:absolute;right:0;top:0;bottom:0;width:13px;background:var(--panel);border-left:1px solid var(--hair)}
+.vscroll i{position:absolute;left:3px;right:3px;top:6px;height:30%;border-radius:4px;background:var(--cline)}
+
+/* icon view */
+.icons{display:flex;flex-wrap:wrap;align-content:flex-start;gap:10px 6px;padding:14px 22px 14px 12px}
+.it{width:92px;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}
+.th{width:80px;height:68px;display:flex;align-items:flex-end;justify-content:center;position:relative}
+.th img.ic{width:56px;height:56px}
+.th .ph{max-width:78px;max-height:64px;box-shadow:0 1px 3px rgba(0,0,0,.35);border:1px solid rgba(0,0,0,.25);display:block}
+.th .page{width:46px;height:62px;background:#fff;border:1px solid rgba(0,0,0,.3);box-shadow:0 1px 3px rgba(0,0,0,.3);position:relative;overflow:hidden}
+.page i{position:absolute;left:5px;right:6px;height:2px;background:#9aa3ad}
+.page b{position:absolute;left:5px;right:14px;top:6px;height:4px;background:#2b2f36}
+.lbl{position:absolute;right:4px;bottom:-3px;font-size:8.5px;font-weight:700;color:#fff;padding:0 5px;border-radius:7px;line-height:13px;border:1.5px solid #000}
+.vid{position:relative}
+.vid .dur{position:absolute;right:3px;bottom:3px;background:rgba(0,0,0,.7);color:#fff;font-size:9.5px;padding:0 4px;border-radius:3px;line-height:13px}
+.vid .strip{position:absolute;left:0;top:0;bottom:0;width:6px;background:repeating-linear-gradient(#111 0 3px,#ddd 3px 5px,#111 5px 7px);opacity:.85}
+.nm{max-width:92px;padding:0 3px;line-height:15px;overflow-wrap:anywhere}
+.it.sel .nm{background:var(--accent);color:#fff;border-radius:2px}
+.it.sel .th{filter:brightness(.82)}
+.dark .it.sel .th{filter:brightness(.75)}
+.edit{background:var(--doc);color:var(--text);border:1px solid var(--accent);box-shadow:0 0 0 2px rgba(0,132,255,.25);padding:0 3px;line-height:15px;white-space:nowrap}
+.caret{display:inline-block;width:1px;height:12px;background:var(--text);vertical-align:-2px}
+.ghost{font-style:italic;color:var(--accent);line-height:15px}
+.it.sel .ghost{color:#fff}
+.hint{position:absolute;background:var(--panel);border:1px solid var(--frame);padding:3px 8px;box-shadow:0 3px 8px rgba(0,0,0,.25);white-space:nowrap;z-index:3}
+
+/* list view */
+.cols{display:flex;height:17px;border-bottom:1px solid var(--hair);background:var(--panel);flex:none}
+.cols span,.row span{padding:0 8px;box-sizing:border-box;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cols span{border-right:1px solid var(--hair);line-height:17px}
+.row{display:flex;height:20px;align-items:center}
+.row img{width:16px;height:16px;margin:0 5px 0 6px;flex:none}
+.row.sel{background:var(--sel);color:var(--seltext)}
+.c1{width:250px}.row .c1{width:223px}.c2{width:100px;text-align:right}.c3{width:170px}.c4{width:150px}
+.calc{color:var(--muted)}
+.sortm{float:right;color:var(--sub)}
+
+/* controls */
+.btn{height:24px;padding:0 13px;display:inline-flex;align-items:center;border:1px solid var(--cline);background:var(--ctl);border-radius:4px;white-space:nowrap;box-sizing:border-box}
+.btn.acc{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.ib{width:24px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--cline);background:var(--ctl);border-radius:4px;box-sizing:border-box}
+.ib svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.chk{display:inline-flex;align-items:center;gap:6px}
+.chk i{width:13px;height:13px;border:1px solid var(--cline);background:var(--doc);border-radius:3px;display:inline-flex;align-items:center;justify-content:center}
+.chk i.on{background:var(--accent);border-color:var(--accent)}
+.chk i.on::after{content:"";width:3px;height:6px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg) translateY(-1px)}
+
+/* preview */
+.pv .stage{flex:1;margin:10px 10px 0;display:flex;align-items:center;justify-content:center;background:var(--doc);border:1px solid var(--hair);overflow:hidden;min-height:0}
+.glass .pv .stage{background:rgba(0,0,0,.10)}
+.glass.dark .pv .stage{background:rgba(0,0,0,.28)}
+.pv .pbar{display:flex;align-items:center;gap:8px;height:42px;padding:0 10px;flex:none}
+.pv .meta{flex:1;color:var(--sub);white-space:nowrap}
+.pv .meta b{color:var(--text)}
+.sheet{background:#fff;color:#222;width:440px;height:600px;margin-top:40px;box-shadow:0 2px 10px rgba(0,0,0,.35);padding:46px 50px;box-sizing:border-box;font-family:Georgia,serif;font-size:10px;line-height:1.55;flex:none}
+.sheet h1{font-size:20px;margin:0 0 4px;font-weight:700}
+.sheet h2{font-size:12px;margin:14px 0 4px}
+.sheet p{margin:0 0 7px}
+
+/* status window */
+.job{display:grid;grid-template-columns:34px 1fr auto;gap:2px 10px;align-items:center;padding:9px 10px;border-bottom:1px solid var(--hair)}
+.job img{width:32px;height:32px;grid-row:span 2}
+.job .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.job .s{color:var(--sub);font-size:11px}
+.job .btns{grid-row:span 2;display:flex;gap:4px}
+.pbarx{height:8px;border-radius:4px;background:var(--track);overflow:hidden;margin:3px 0 1px}
+.pbarx i{display:block;height:100%;background:var(--bar)}
+.wait .pbarx i{background:transparent}
+.wait .t{color:var(--sub)}
+
+/* alert */
+.alert{position:absolute;display:flex;border:1px solid var(--frame);background:var(--panel);box-shadow:0 14px 40px rgba(10,20,40,.45)}
+.glass .alert{background:var(--glass);backdrop-filter:blur(22px) saturate(1.25)}
+.alert .stripe{width:46px;background:rgba(0,0,0,.08);display:flex;justify-content:center;padding-top:12px;flex:none}
+.dark .alert .stripe{background:rgba(0,0,0,.25)}
+.alert .stripe img{width:32px;height:32px}
+.alert .ab{padding:14px 16px 12px;display:flex;flex-direction:column;gap:10px;flex:1}
+.cmp{display:grid;grid-template-columns:56px 1fr;gap:8px 12px;align-items:center}
+.cmp .ph{width:56px;height:42px;border:1px solid rgba(0,0,0,.25);display:block;object-fit:cover}
+.newer{display:inline-block;margin-left:6px;padding:0 6px;border-radius:7px;background:var(--accent);color:#fff;font-size:10.5px;font-weight:700;line-height:15px}
+.row2{display:flex;align-items:center;gap:6px}
+.grow{flex:1}
+
+.note{position:absolute;max-width:240px;background:#fffbe6;color:#3b3200;border:1px solid #e0c650;padding:6px 9px;font-size:11.5px;line-height:1.35;box-shadow:0 3px 10px rgba(0,0,0,.25);z-index:9}
+.clean .note{display:none}
+.scene{display:none}
+</style>
+</head>
+<body>
+<div class="bar" id="bar"></div>
+<div id="desk" class="desk"></div>
+<script>
+const IC = n => `haiku-icons/${n}.svg`;
+// stand-in photos (SVG), so the mockup needs no picture files
+function photo(sky1, sky2, sun, hill, hill2, water, w = 160, h = 120) {
+	const s = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 120' width='${w}' height='${h}' preserveAspectRatio='xMidYMid slice'>
+	<defs><linearGradient id='a' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='${sky1}'/><stop offset='1' stop-color='${sky2}'/></linearGradient>
+	<linearGradient id='b' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='${water}'/><stop offset='1' stop-color='${hill2}'/></linearGradient></defs>
+	<rect width='160' height='120' fill='url(#a)'/><circle cx='112' cy='40' r='13' fill='${sun}' opacity='.9'/>
+	<path d='M0 78 L28 50 L48 64 L76 34 L104 66 L124 54 L160 76 L160 120 L0 120Z' fill='${hill}'/>
+	<path d='M0 88 L40 70 L80 84 L120 72 L160 86 L160 120 L0 120Z' fill='${hill2}'/>
+	<rect y='92' width='160' height='28' fill='url(#b)' opacity='.92'/></svg>`;
+	return "data:image/svg+xml," + encodeURIComponent(s);
+}
+const P = {
+	lake: photo('#7fb3e6', '#dbe9f6', '#fff6c8', '#5b7f9a', '#2f5d4a', '#6fa6cf'),
+	sunset: photo('#f6a15a', '#fbe0a8', '#fff1b0', '#8a4a5c', '#3d2a3a', '#e98d5d'),
+	forest: photo('#a8d3a0', '#eef6df', '#ffffe0', '#4f7d3c', '#2c4a26', '#7aa67a'),
+	night: photo('#1b2440', '#41507a', '#f2f0d8', '#2a2f45', '#151826', '#384a78'),
+	snow: photo('#b9d4ee', '#f4f8fc', '#ffffff', '#e8eef4', '#9fb3c6', '#c8dcef'),
+	beach: photo('#6cc4e8', '#d8f1fb', '#fffbe0', '#e8d29a', '#d9bf7f', '#39a6c8'),
+	city: photo('#f0b8a0', '#f9e2c8', '#fff', '#6c6f80', '#3e4150', '#8c8fa2'),
+	field: photo('#89c4f4', '#e2f1fb', '#fffbd0', '#c9b44a', '#8a9a3a', '#b8c860'),
+	wall: "../../../distro/artwork/r5-wallpaper.jpg",
+};
+const tab = (t, extra = "") => `<div class="wtab"><span class="box"></span>${extra}<span>${t}</span><span class="box zoom"></span></div>`;
+const vs = `<div class="vscroll"><i></i></div>`;
+const foot = c => `<div class="foot"><span class="count">${c}</span><span class="hscroll"></span></div>`;
+const it = (thumb, name, cls = "") => `<div class="it ${cls}"><div class="th">${thumb}</div><div class="nm">${name}</div></div>`;
+const img = (src, w, h) => `<img class="ph" src="${src}" style="width:${w}px;height:${h}px;object-fit:cover">`;
+const icon = n => `<img class="ic" src="${IC(n)}">`;
+const page = (label, color, extra = "") => `<div class="page">${extra}<b></b>${[16,21,26,31,36,41,46,51].map((t,i)=>`<i style="top:${t}px;${i%3==2?'right:16px':''}"></i>`).join("")}<span class="lbl" style="background:${color}">${label}</span></div>`;
+const pdfPage = page("PDF", "#D63A2F", `<div style="position:absolute;left:5px;right:6px;top:14px;height:0"></div>`);
+const docPage = (l, c) => page(l, c, `<div style="position:absolute;left:5px;right:6px;top:30px;height:14px;background:linear-gradient(135deg,#7fb3e6,#2f5d4a)"></div>`);
+const video = (src, d) => `<div class="vid">${img(src, 78, 46)}<span class="strip"></span><span class="dur">${d}</span></div>`;
+const svg = {
+	pause: `<svg viewBox="0 0 12 12"><path d="M4 2v8M8 2v8"/></svg>`,
+	stop: `<svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7"/></svg>`,
+	up: `<svg viewBox="0 0 12 12"><path d="M6 10V2M2.5 5.5 6 2l3.5 3.5"/></svg>`,
+	prev: `<svg viewBox="0 0 12 12"><path d="M7.5 2 3.5 6l4 4"/></svg>`,
+	next: `<svg viewBox="0 0 12 12"><path d="M4.5 2l4 4-4 4"/></svg>`,
+};
+const ib = k => `<span class="ib">${svg[k]}</span>`;
+
+function photosWindow(x, y, w, h, opts = {}) {
+	const names = ["Beach.jpg", "City at dusk.jpg", "Field.jpg", "Forest.jpg", "Lake.jpg", "Night sky.jpg", "Snow.jpg", "Sunset.jpg", "Trip.mp4", "Route.pdf"];
+	const srcs = [P.beach, P.city, P.field, P.forest, P.lake, P.night, P.snow, P.sunset];
+	let items = "";
+	names.forEach((n, i) => {
+		let th = i < 8 ? img(srcs[i], 78, 58) : i == 8 ? video(P.wall, "2:14") : pdfPage;
+		let cls = "";
+		let label = n;
+		if (opts.sel && opts.sel.includes(i)) cls = "sel";
+		if (opts.rename && i < 8) {
+			cls = "sel";
+			const num = i + 1;
+			label = i == 0 ? `<span class="edit">Holiday<span class="caret"></span></span>` : `<span class="ghost">Holiday ${num}.jpg</span>`;
+		}
+		items += it(th, label, cls);
+	});
+	return `<div class="win ${opts.inactive ? "inactive" : ""}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px">${tab("Holiday 2026")}
+	<div class="wbody"><div class="menubar"><span>File</span><span>Window</span></div>
+	<div class="doc"><div class="icons">${items}</div>${vs}</div>${foot(opts.count || "10 items")}</div></div>`;
+}
+
+const scenes = {
+preview: {
+	title: "Quick preview: a photo",
+	html: () => photosWindow(40, 40, 450, 560, {sel: [4], inactive: true, count: "1 of 10 items selected · 3.1 MB"}) + `
+	<div class="win pv" style="left:470px;top:130px;width:770px;height:620px">${tab("Lake.jpg")}
+	<div class="wbody"><div class="stage"><img src="${P.lake}" style="width:100%;height:100%;object-fit:contain;display:block"></div>
+	<div class="pbar">${ib("prev")}${ib("next")}<span class="meta"><b>5 of 10</b> &nbsp;·&nbsp; 4032 × 3024 &nbsp;·&nbsp; 3.1 MB &nbsp;·&nbsp; 2 Dec 2026, 09:15</span><span class="btn acc">Open with ShowImage</span></div></div></div>
+	<div class="note" style="left:960px;top:40px">Space on a selected file opens this window; Space or Esc closes it. Left and right step through the files of the folder (or the selection, when more than one is selected).</div>`,
+},
+previewdoc: {
+	title: "Quick preview: a Writan document",
+	html: () => `
+	<div class="win inactive" style="left:40px;top:40px;width:470px;height:430px">${tab("Documents")}
+	<div class="wbody"><div class="menubar"><span>File</span><span>Window</span></div>
+	<div class="doc"><div class="icons">${it(docPage("DOCX", "#2B6CD6"), "Annual report.docx", "sel")}${it(docPage("ODT", "#1F9D55"), "Minutes.odt")}${it(pdfPage, "Invoice 0412.pdf")}${it(icon("folder"), "Old")}${it(icon("zip"), "Backup.zip")}${it(icon("text"), "notes.txt")}</div>${vs}</div>${foot("1 of 6 items selected · 1.2 MB")}</div></div>
+	<div class="win pv" style="left:540px;top:60px;width:700px;height:700px">${tab("Annual report.docx")}
+	<div class="wbody"><div class="stage" style="align-items:flex-start;position:relative"><div class="sheet"><h1>Annual report 2026</h1><div style="color:#666;margin-bottom:12px">Board of the R5 community garden</div>
+	<h2>1. The year in short</h2><p>We planted forty new beds and opened the garden to two schools. Membership grew from 112 to 168 people, and the waiting list is gone for the first time since 2019.</p>
+	<div style="height:120px;background:linear-gradient(135deg,#a8d3a0,#4f7d3c);margin:10px 0"></div><p style="font-style:italic;color:#666;font-size:9px">The new beds in June.</p>
+	<h2>2. Money</h2><p>Income came from membership fees, the plant market and a grant from the town. We ended the year with a small surplus, which goes to the new greenhouse.</p></div>
+	<div style="position:absolute;right:4px;top:4px;bottom:4px;width:8px;border-radius:4px;background:var(--track)"><i style="display:block;height:12%;border-radius:4px;background:var(--cline)"></i></div></div>
+	<div class="pbar">${ib("prev")}${ib("next")}<span class="meta"><b>1 of 6</b> &nbsp;·&nbsp; 12 pages &nbsp;·&nbsp; 3,410 words &nbsp;·&nbsp; 1.2 MB</span><span class="btn acc">Open with Writan</span></div></div></div>
+	<div class="note" style="left:40px;top:500px">Documents scroll through all pages. Pages and words come from the attributes Writan writes on save.</div>`,
+},
+foldersize: {
+	title: "Folder size in list view",
+	html: () => {
+		const rows = [
+			["folder", "config", "412 MB", "Today, 08:02", "Folder"],
+			["folder", "Desktop", "18.4 MB", "Yesterday, 17:40", "Folder"],
+			["folder", "Documents", "2.3 GB", "2 Dec 2026, 11:20", "Folder", 1],
+			["folder", "Downloads", "<span class=calc>…</span>", "Today, 10:05", "Folder"],
+			["folder", "Music", "14.8 GB", "28 Nov 2026, 21:12", "Folder", 1],
+			["folder", "Pictures", "9.6 GB", "2 Dec 2026, 09:15", "Folder"],
+			["folder", "Videos", "31.2 GB", "19 Nov 2026, 20:44", "Folder"],
+			["zip", "Backup 2025.zip", "4.1 GB", "1 Jan 2026, 12:00", "ZIP archive"],
+			["text", "groceries.txt", "1 KB", "Today, 07:58", "Plain text file"],
+			["doc-pdf", "Route.pdf", "880 KB", "30 Nov 2026, 15:31", "PDF document"],
+			["doc-docx", "Annual report.docx", "1.2 MB", "2 Dec 2026, 11:18", "Word document"],
+		];
+		const r = rows.map(x => `<div class="row ${x[5] ? "sel" : ""}"><img src="${IC(x[0])}"><span class="c1" style="padding-left:0">${x[1]}</span><span class="c2">${x[2]}</span><span class="c3">${x[3]}</span><span class="c4">${x[4]}</span></div>`).join("");
+		return `<div class="win" style="left:150px;top:70px;width:760px;height:430px">${tab("home")}
+		<div class="wbody"><div class="menubar"><span>File</span><span>Window</span><span>Attributes</span></div>
+		<div class="cols"><span class="c1">Name <span class="sortm">▲</span></span><span class="c2">Size</span><span class="c3">Modified</span><span class="c4">Kind</span></div>
+		<div class="doc">${r}${vs}</div>${foot("2 of 11 items selected · 17.1 GB")}</div></div>
+		<div class="note" style="left:930px;top:150px">Folder sizes fill in by themselves in the background; "…" while a folder is still being counted. Sorting by Size sorts folders too. Off in Tracker settings: "Show folder sizes".</div>
+		<div class="note" style="left:930px;top:420px">The count line adds the size of what is selected, folders included.</div>`;
+	},
+},
+zip: {
+	title: "A zip opens as a folder, and the copy queue",
+	html: () => {
+		const rows = [
+			["folder", "Spain", "1.4 GB", "Folder"], ["folder", "Portugal", "820 MB", "Folder"],
+			["image", "Cover.jpg", "2.9 MB", "JPEG image"], ["image", "Map.png", "1.1 MB", "PNG image"],
+			["doc-pdf", "Tickets.pdf", "240 KB", "PDF document"], ["text", "Read me.txt", "2 KB", "Plain text file"]];
+		const r = rows.map((x, i) => `<div class="row ${i == 0 ? "sel" : ""}"><img src="${IC(x[0])}"><span class="c1" style="padding-left:0;width:194px">${x[1]}</span><span class="c2">${x[2]}</span><span class="c4">${x[3]}</span></div>`).join("");
+		return `<div class="win" style="left:60px;top:50px;width:520px;height:330px">${tab("Photos 2025.zip")}
+		<div class="wbody"><div class="menubar"><span>File</span><span>Window</span><span>Attributes</span></div>
+		<div class="cols"><span class="c1" style="width:221px">Name <span class="sortm">▲</span></span><span class="c2">Size</span><span class="c4">Kind</span></div>
+		<div class="doc">${r}${vs}</div>${foot(`<img src="${IC("zip")}" style="width:12px;height:12px;vertical-align:-2px;margin-right:4px">6 items · read-only`)}</div></div>
+		<div class="win" style="left:640px;top:250px;width:520px;height:256px">${tab("Tracker status")}
+		<div class="wbody">
+		<div class="job"><img src="${IC("folder")}"><div><div class="t">Copying “Spain” to USB stick</div><div class="pbarx"><i style="width:62%"></i></div></div><div class="btns">${ib("pause")}${ib("stop")}</div><div class="s">880 MB of 1.4 GB · 41 MB/s · about 15 seconds left</div></div>
+		<div class="job"><img src="${IC("folder")}"><div><div class="t">Moving 4 items to Pictures</div><div class="pbarx"><i style="width:28%"></i></div></div><div class="btns">${ib("pause")}${ib("stop")}</div><div class="s">1.1 GB of 3.9 GB · 380 MB/s</div></div>
+		<div class="job wait"><img src="${IC("folder")}"><div><div class="t">Copying 2 items to Documents</div><div class="pbarx"><i></i></div></div><div class="btns">${ib("up")}${ib("stop")}</div><div class="s">Waiting for “Moving 4 items” (same disk)</div></div>
+		</div></div>
+		<div class="note" style="left:60px;top:400px">The zip window looks like any folder; the zip mark and "read-only" in the count line say what it is. Drag items out to unpack them; File has "Extract all…".</div>
+		<div class="note" style="left:640px;top:530px">One Tracker status window. Jobs on the same disk wait their turn; the arrow moves a waiting job to the front. A copy to another disk starts at once.</div>`;
+	},
+},
+conflict: {
+	title: "The question when a file already exists",
+	html: () => photosWindow(40, 40, 560, 520, {inactive: true}) + `
+	<div class="alert" style="left:420px;top:230px;width:500px">
+	<div class="stripe"><img src="${IC("image")}"></div><div class="ab">
+	<div><b>“Lake.jpg” is already in Pictures.</b></div>
+	<div class="cmp"><img class="ph" src="${P.lake}" style="filter:saturate(.7)"><div>In Pictures<br><span style="color:var(--sub)">3.1 MB · 28 Nov 2026, 14:02</span></div>
+	<img class="ph" src="${P.lake}"><div>The one you are copying<span class="newer">Newer</span><br><span style="color:var(--sub)">3.4 MB · 2 Dec 2026, 09:15</span></div></div>
+	<span class="chk"><i class="on"></i>Do the same for the other 12 files</span>
+	<div class="row2"><span class="btn">Stop</span><span class="grow"></span><span class="btn">Skip</span><span class="btn">Keep both</span><span class="btn acc">Replace</span></div>
+	</div></div>
+	<div class="note" style="left:940px;top:240px">Keep both names the new file “Lake copy.jpg”. Esc is Stop: what is already copied stays. A folder that exists is merged; only files ask.</div>`,
+},
+rename: {
+	title: "Rename many files: F2 on a selection",
+	html: () => photosWindow(50, 60, 840, 470, {rename: true, count: "8 of 10 items selected · 24.6 MB"}) + `
+	<div class="hint" style="left:70px;top:218px">8 files: Holiday 1.jpg … Holiday 8.jpg · Enter renames, Esc cancels</div>
+	<div class="note" style="left:920px;top:90px">F2 with several files selected edits the first name. What you type is used for all, with a number in the window's order. The extension stays. A # in the text sets where the number goes and its digits: “IMG_###” gives IMG_001.</div>
+	<div class="note" style="left:920px;top:260px">The other selected names show the result while you type. Edit > Undo puts all eight back in one step.</div>`,
+},
+thumbs: {
+	title: "More thumbnails",
+	html: () => `
+	<div class="win" style="left:120px;top:50px;width:720px;height:470px">${tab("Downloads")}
+	<div class="wbody"><div class="menubar"><span>File</span><span>Window</span></div>
+	<div class="doc"><div class="icons">
+	${it(pdfPage, "Route.pdf")}${it(pdfPage, "Invoice 0412.pdf")}${it(docPage("DOCX", "#2B6CD6"), "Annual report.docx")}${it(docPage("ODT", "#1F9D55"), "Minutes.odt")}
+	${it(video(P.wall, "2:14"), "Trip.mp4")}${it(video(P.sunset, "0:48"), "Sunset.webm")}${it(video(P.night, "1:12:03"), "Talk.mkv")}${it(img(P.beach, 78, 58), "Beach.jpg")}${it(icon("audio"), "Podcast.mp3")}
+	${it(icon("zip"), "Photos 2025.zip")}${it(icon("folder"), "Old")}${it(icon("text"), "notes.txt")}
+	</div>${vs}</div>${foot("12 items")}</div></div>
+	<div class="note" style="left:870px;top:70px">PDF: the first page. Writan documents: the first page as Writan draws it. Video: a frame a little way in, with the length.</div>
+	<div class="note" style="left:870px;top:200px">A thumbnail keeps the format label of its icon, so a PDF and a Word file still look different.</div>
+	<div class="note" style="left:870px;top:310px">Made in the background by a helper, never in Tracker itself. On BFS it is kept in the file; on NTFS, FAT and exFAT in a cache in your home; on network shares there are none.</div>`,
+},
+};
+
+const desk = document.getElementById("desk");
+const bar = document.getElementById("bar");
+let state = {scene: "preview", mode: "light", fx: "glass", notes: "notes"};
+function parse() {
+	const h = location.hash.slice(1).split("-");
+	if (h[0] && scenes[h[0]]) state.scene = h[0];
+	if (h[1]) state.mode = h[1];
+	if (h[2]) state.fx = h[2];
+	if (h[3]) state.notes = h[3];
+	if (h.includes("shot")) document.body.classList.add("shot");
+}
+function render() {
+	desk.className = `desk ${state.mode} ${state.fx} ${state.notes}`;
+	desk.innerHTML = scenes[state.scene].html();
+	bar.innerHTML = "<b>Scene</b>" + Object.keys(scenes).map(k => `<button data-k="scene" data-v="${k}" class="${state.scene == k ? "on" : ""}">${scenes[k].title}</button>`).join("")
+		+ "<b>Mode</b>" + ["light", "dark"].map(v => `<button data-k="mode" data-v="${v}" class="${state.mode == v ? "on" : ""}">${v}</button>`).join("")
+		+ "<b>Effects</b>" + [["glass", "Glass (GPU)"], ["flat", "No GPU"]].map(v => `<button data-k="fx" data-v="${v[0]}" class="${state.fx == v[0] ? "on" : ""}">${v[1]}</button>`).join("")
+		+ "<b>Notes</b>" + ["notes", "clean"].map(v => `<button data-k="notes" data-v="${v}" class="${state.notes == v ? "on" : ""}">${v}</button>`).join("");
+}
+bar.onclick = e => { const b = e.target.closest("button"); if (!b) return; state[b.dataset.k] = b.dataset.v;
+	location.hash = [state.scene, state.mode, state.fx, state.notes].join("-"); };
+window.onhashchange = () => { parse(); render(); };
+parse(); render();
+</script>
+</body>
+</html>
