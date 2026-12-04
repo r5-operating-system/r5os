@@ -1,0 +1,80 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Planted as /boot/home/writantest. The host watches /dev/dprintf for "writan:".
+mkdir /tmp/writantest.lock 2>/dev/null || exit 0
+echo "writan: start" > /dev/dprintf
+sleep 2
+screenmode 1280 800 32 >/dev/null 2>&1
+
+chmod 755 /boot/home/WritanHostileTest 2>/dev/null
+ls -l /boot/home/WritanHostileTest /boot/home/hostile > /dev/dprintf 2>&1
+/boot/home/WritanHostileTest /boot/home/hostile > /dev/dprintf 2>&1
+echo "writan: test-exit $?" > /dev/dprintf
+
+# One window at a time, so a click lands on the document and not on
+# the one behind it.
+hey application/x-vnd.R5-Writan QUIT >/dev/null 2>&1
+sleep 1
+/boot/system/apps/Writan /boot/home/hostile/cells.r5doc &
+sleep 5
+echo "writan: drag 250 250 520 250" > /dev/dprintf
+sleep 2
+echo "writan: shot cells-selected" > /dev/dprintf
+sleep 1
+echo "writan: click 310 48" > /dev/dprintf
+sleep 1
+echo "writan: shot cells-menu" > /dev/dprintf
+sleep 1
+# Press and release on the words Merge cells.
+echo "writan: drag 356 330 356 343" > /dev/dprintf
+sleep 2
+echo "writan: shot cells-merged" > /dev/dprintf
+sleep 1
+
+hey application/x-vnd.R5-Writan QUIT >/dev/null 2>&1
+sleep 1
+/boot/system/apps/Writan /boot/home/hostile/table-start.r5doc &
+sleep 5
+echo "writan: key alt+a" > /dev/dprintf
+sleep 2
+echo "writan: key delete" > /dev/dprintf
+sleep 2
+echo "writan: shot table-delete" > /dev/dprintf
+sleep 1
+
+hey application/x-vnd.R5-Writan QUIT >/dev/null 2>&1
+sleep 1
+/boot/system/apps/Writan /boot/home/hostile/sections.r5doc &
+sleep 5
+# Select all is the command key, which is Alt on this keyboard.
+echo "writan: key alt+a" > /dev/dprintf
+sleep 2
+echo "writan: key delete" > /dev/dprintf
+sleep 2
+echo "writan: shot after-delete" > /dev/dprintf
+sleep 2
+
+hey application/x-vnd.R5-Writan QUIT >/dev/null 2>&1
+sleep 1
+/boot/system/apps/Writan /boot/home/hostile/filelink.r5doc &
+sleep 4
+echo "writan: shot two-windows" > /dev/dprintf
+sleep 2
+echo "writan: click 260 190 alt" > /dev/dprintf
+sleep 2
+echo "writan: shot link-alert" > /dev/dprintf
+sleep 2
+echo "writan: key esc" > /dev/dprintf
+sleep 1
+
+if [ -f /boot/home/hostile/word.docx ]; then
+	hey application/x-vnd.R5-Writan QUIT >/dev/null 2>&1
+	sleep 1
+	/boot/system/apps/Writan /boot/home/hostile/word.docx &
+	sleep 4
+	echo "writan: shot word" > /dev/dprintf
+	sleep 2
+fi
+
+echo "writan: done" > /dev/dprintf

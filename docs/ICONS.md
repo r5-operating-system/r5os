@@ -142,7 +142,7 @@ Haiku's icon set has no power symbol, no circular arrow, no clock face for a sma
 | `R5_GLYPH_MASK` | 30 | A domino mask (a private window) |
 | `R5_GLYPH_PLUS` | 31 | A plus |
 | `R5_GLYPH_HOME` | 32 | A house |
-| `R5_GLYPH_UNDO` | 33 | An arrow to the left with a hook back under it (Quill) |
+| `R5_GLYPH_UNDO` | 33 | An arrow to the left with a hook back under it (Writan) |
 | `R5_GLYPH_REDO` | 34 | The mirror image of Undo |
 | `R5_GLYPH_ALIGN_LEFT` | 35 | Four lines, the short ones at the left |
 | `R5_GLYPH_ALIGN_CENTER` | 36 | Four lines, the short ones in the middle |
@@ -254,6 +254,6 @@ Added 4 Dec 2026 (owner). The document icons of Writan are the base for every R5
 - At 16 and 22 pixels only the colour of the label shows, without letters.
 - One colour per format. Taken so far: DOCX blue `#2B6CD6`, ODT green `#1F9D55`, RTF purple `#7C5CC4`, TXT grey `#6B7280`. A new format takes a colour that is not in this list yet, and gets a line here.
 
-The four icons are generated, not drawn by hand: `scripts/generate-quill-icons.py` reads Haiku's PDF icon from git and writes the HVIF files to `distro/artwork/` (the Writan rename moves these to `writan-*` names). Add a new format to that script's `DOCUMENTS` table instead of drawing a second icon. The sketch with Haiku's old icons beside them is `docs/design/quill-mockup/quill-icons.png`. Like the rest of `distro/artwork/`, these files are GPL-3.0-or-later.
+The four icons are generated, not drawn by hand: `scripts/generate-writan-icons.py` reads Haiku's PDF icon from git and writes the HVIF files to `distro/artwork/writan-document-*.hvif`. Add a new format to that script's `DOCUMENTS` table instead of drawing a second icon. The sketch with Haiku's old icons beside them is `docs/design/writan-mockup/writan-icons.png`. Unlike the rest of `distro/artwork/`, these files are MIT: Haiku's MIT icon with an R5 label (`docs/LICENSING.md`).
 
 These are document icons, not the line glyphs above, and they do not get the preferences wrench.

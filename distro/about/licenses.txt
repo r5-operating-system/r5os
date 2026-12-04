@@ -107,13 +107,13 @@ License: Zlib, BSD-3-Clause, BSD-2-Clause, MIT, ISC, Apache-2.0, OpenSSL, BSL-1.
 Source: https://github.com/r5-operating-system/r5os
 
 # WordCraft
-ZIP local headers in OpenDocument files Quill writes, and the fallback picture for an object Quill cannot draw. Taken under MIT from MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the WordCraft contributors. Commit 2d9790c3743bd565f8708f85b448b69c93a739bd.
+ZIP local headers in OpenDocument files Writan writes, and the fallback picture for an object Writan cannot draw. Taken under MIT from MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the WordCraft contributors. Commit 2d9790c3743bd565f8708f85b448b69c93a739bd.
 
 License: MIT
 Source: https://github.com/storytold/wordcraft
 
 # craft-libs
-How Quill keeps the parts of Word and OpenDocument files it does not read, merges Word's settings, and reads and writes watermarks, right-to-left paragraphs and OpenDocument list labels and row heights. Translated to C++, no Rust. Taken under MIT from MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the craft-libs contributors. Commit 5299d8d97dc04648dff735d1bd6f60bd18f10b35.
+How Writan keeps the parts of Word and OpenDocument files it does not read, merges Word's settings, and reads and writes watermarks, right-to-left paragraphs and OpenDocument list labels and row heights. Translated to C++, no Rust. Taken under MIT from MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the craft-libs contributors. Commit 5299d8d97dc04648dff735d1bd6f60bd18f10b35.
 
 License: MIT
 Source: https://github.com/storytold/craft-libs

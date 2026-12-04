@@ -43,7 +43,7 @@ enum segmented_control_size {
 // the chosen index. A click or the left and right arrow keys choose a
 // segment and send the message once per change. The chosen label uses the
 // chosen font, by default the view's font in bold. Sizes follow the plain
-// font. First user: Mode and Arrows on the Theme page; Quill is the second.
+// font. First user: Mode and Arrows on the Theme page; Writan is the second.
 class BSegmentedControl : public BControl {
 public:
 								BSegmentedControl(const char* name,
@@ -72,7 +72,7 @@ public:
 			void				SetEqualWidths(bool equal);
 			// The chosen segment filled with the accent, its glyph and
 			// label white, the segments divided by a line, in a box 28
-			// high at font size 12 (Quill's toolbar and side panel). Off:
+			// high at font size 12 (Writan's toolbar and side panel). Off:
 			// the well with a light chosen face (the Theme page).
 			void				SetAccentChosen(bool accent);
 			bool				IsAccentChosen() const;
