@@ -1447,11 +1447,11 @@ BContainerWindow::MessageReceived(BMessage* message)
 			// the selected folders, or every folder in view
 			BPoseView* poseView = PoseView();
 			PoseList* poses = poseView->SelectionList();
-			if (poses == NULL || poses->CountItems() == 0)
-				poses = poseView->CurrentPoseList();
-			int32 count = poses != NULL ? poses->CountItems() : 0;
+			bool all = poses == NULL || poses->CountItems() == 0;
+			int32 count = all ? poseView->CountItems() : poses->CountItems();
 			for (int32 i = 0; i < count; i++) {
-				Model* model = poses->ItemAt(i)->TargetModel();
+				BPose* pose = all ? poseView->PoseAtIndex(i) : poses->ItemAt(i);
+				Model* model = pose != NULL ? pose->TargetModel() : NULL;
 				if (model == NULL || !model->IsDirectory())
 					continue;
 				FolderSizes::Forget(model->NodeRef());

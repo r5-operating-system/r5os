@@ -88,10 +88,10 @@ rename_many_begin(BPoseView* view)
 	sIsFolder.clear();
 
 	// the selected files in the window's order
-	PoseList* poses = view->CurrentPoseList();
-	for (int32 i = 0; i < poses->CountItems(); i++) {
-		BPose* pose = poses->ItemAt(i);
-		if (!pose->IsSelected())
+	int32 count = view->CountItems();
+	for (int32 i = 0; i < count; i++) {
+		BPose* pose = view->PoseAtIndex(i);
+		if (pose == NULL || !pose->IsSelected())
 			continue;
 		Model* model = pose->TargetModel();
 		if (model == NULL || model->IsVolume() || model->IsRoot()

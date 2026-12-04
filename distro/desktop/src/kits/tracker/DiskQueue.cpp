@@ -18,6 +18,11 @@
 #include "StatusWindow.h"
 
 
+// the value FSUtils.cpp gives kUserCanceled, so a stop while waiting is
+// handled as any other stop
+static const status_t kUserCanceled = B_ERRORS_END + 1;
+
+
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "StatusWindow"
 
