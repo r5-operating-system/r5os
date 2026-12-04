@@ -37,6 +37,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <driver_settings.h>
+#include <vm/VMCache.h>
 #ifdef __x86_64__
 #	include "paging/64bit/X86PagingMethod64Bit.h"
 #	include "paging/64bit/X86PagingStructures64Bit.h"
@@ -757,8 +758,12 @@ add_memory_type_range(area_id areaID, uint64 base, uint64 size, uint32 type,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static void
-remove_memory_type_range(area_id areaID)
+remove_memory_type_range(area_id areaID, bool quiet)
+// SPDX-SnippetEnd
 {
 	MutexLocker locker(sMemoryTypeLock);
 
@@ -773,7 +778,11 @@ remove_memory_type_range(area_id areaID)
 		delete range;
 
 		update_mtrrs();
-	} else {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	} else if (!quiet) {
+// SPDX-SnippetEnd
 		dprintf("remove_memory_type_range(): no range known for area %" B_PRId32
 			"\n", areaID);
 	}
@@ -1246,7 +1255,17 @@ arch_vm_unset_memory_type(struct VMArea *area)
 	if (area->MemoryType() == 0)
 		return;
 
-	remove_memory_type_range(area->id);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A RAM area typed by vm_set_area_page_memory_type(), or a clone of
+	// one, changed page tables and the physical map, not an MTRR, so it has
+	// no range and its delete stays quiet. A RAM area that a driver typed
+	// with vm_set_area_memory_type() still has its range removed. A device
+	// area without a range is still reported.
+	remove_memory_type_range(area->id,
+		area->cache_type != CACHE_TYPE_DEVICE);
+// SPDX-SnippetEnd
 }
 
 

@@ -2693,6 +2693,45 @@ vm_area_put_locked_cache(VMCache* cache)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A fully locked or contiguous RAM area with a type other than write-back
+	has its pages in the kernel physical map with that type too, so a clone
+	of it takes its own direct-map reference.
+*/
+static bool
+r5_clone_direct_ram(uint32 cacheType, uint32 memoryType, uint32 wiring)
+{
+	return cacheType != CACHE_TYPE_DEVICE && memoryType != 0
+		&& memoryType != B_WRITE_BACK_MEMORY
+		&& (wiring == B_FULL_LOCK || wiring == B_CONTIGUOUS);
+}
+
+
+/*!	prepare() allocates, so it runs without the address-space locks. malloc
+	under that lock can deadlock on the kernel heap.
+*/
+static status_t
+r5_clone_direct_prepare(area_id sourceID, size_t sourceSize, void** cookie)
+{
+	uint32 tables = 1;
+	// One page-table page per 2 MiB region, counted before the write lock.
+	const size_t kRegionBytes = 32768;
+	void* bits = malloc(kRegionBytes);
+	if (bits != NULL) {
+		AddressSpaceReadLocker regionLocker;
+		VMArea* regionArea = NULL;
+		if (regionLocker.SetFromArea(sourceID, regionArea) == B_OK)
+			tables = r5_wc_count_regions(regionArea, bits, kRegionBytes);
+		free(bits);
+	} else
+		tables = (uint32)(sourceSize / B_PAGE_SIZE);
+	return arch_vm_direct_map_prepare(sourceSize, tables, cookie);
+}
+// SPDX-SnippetEnd
+
+
 area_id
 vm_clone_area(team_id team, const char* name, void** address,
 	uint32 addressSpec, uint32 protection, uint32 mapping, area_id sourceID,
@@ -2747,44 +2786,44 @@ vm_clone_area(team_id team, const char* name, void** address,
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	// A write-combined RAM clone must take its own direct-map reference.
-	// prepare() allocates before the address-space lock. malloc under that
-	// lock can deadlock on the kernel heap.
 	struct DirectMapFinish {
 		void* cookie;
 		DirectMapFinish() : cookie(NULL) {}
 		~DirectMapFinish() { arch_vm_direct_map_finish(cookie); }
 	} directFinish;
-	bool directRam = sourceCacheType != CACHE_TYPE_DEVICE
-		&& sourceMemoryType != 0
-		&& sourceMemoryType != B_WRITE_BACK_MEMORY
-		&& (sourceWiring == B_FULL_LOCK || sourceWiring == B_CONTIGUOUS);
-	if (directRam) {
-		uint32 tables = 1;
-		// One page-table page per 2 MiB region, counted before the write lock.
-		const size_t kRegionBytes = 32768;
-		void* bits = malloc(kRegionBytes);
-		if (bits != NULL) {
-			AddressSpaceReadLocker regionLocker;
-			VMArea* regionArea = NULL;
-			if (regionLocker.SetFromArea(sourceID, regionArea) == B_OK)
-				tables = r5_wc_count_regions(regionArea, bits, kRegionBytes);
-			free(bits);
-		} else
-			tables = (uint32)(sourceSize / B_PAGE_SIZE);
-		status = arch_vm_direct_map_prepare(sourceSize, tables,
+	if (r5_clone_direct_ram(sourceCacheType, sourceMemoryType, sourceWiring)) {
+		status = r5_clone_direct_prepare(sourceID, sourceSize,
+			&directFinish.cookie);
+		if (status != B_OK)
+			return status;
+	}
+
+	// The type was sampled under a lock that is gone now. If the source
+	// became write-combined in that gap, prepare and lock again, so the
+	// clone never maps write-back over a write-combined physical map.
+	VMArea* sourceArea = NULL;
+	for (;;) {
+		status = locker.Lock();
+		if (status != B_OK)
+			return status;
+
+		sourceArea = lookup_area(sourceAddressSpace, sourceID);
+		if (sourceArea == NULL)
+			return B_BAD_VALUE;
+
+		if (directFinish.cookie != NULL
+			|| !r5_clone_direct_ram(sourceArea->cache_type,
+				sourceArea->MemoryType(), sourceArea->wiring)) {
+			break;
+		}
+		sourceSize = sourceArea->Size();
+		locker.Unlock();
+		status = r5_clone_direct_prepare(sourceID, sourceSize,
 			&directFinish.cookie);
 		if (status != B_OK)
 			return status;
 	}
 // SPDX-SnippetEnd
-
-	status = locker.Lock();
-	if (status != B_OK)
-		return status;
-
-	VMArea* sourceArea = lookup_area(sourceAddressSpace, sourceID);
-	if (sourceArea == NULL)
-		return B_BAD_VALUE;
 
 	if (!kernel && (sourceArea->protection & B_KERNEL_AREA) != 0)
 		return B_NOT_ALLOWED;
@@ -2923,12 +2962,26 @@ vm_clone_area(team_id team, const char* name, void** address,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+			// The source pages are noted and the direct-map reference is
+			// taken before any write-combined entry of the new area is
+			// stored. The area is mapped only when that worked.
 			bool inheritDirect = directFinish.cookie != NULL
-				&& sourceArea->cache_type != CACHE_TYPE_DEVICE
-				&& sourceArea->MemoryType() != 0
-				&& sourceArea->MemoryType() != B_WRITE_BACK_MEMORY;
-			if (inheritDirect)
+				&& r5_clone_direct_ram(sourceArea->cache_type,
+					sourceArea->MemoryType(), sourceArea->wiring);
+			if (inheritDirect) {
+				status = arch_vm_direct_map_note(sourceArea,
+					directFinish.cookie);
+				if (status == B_OK) {
+					status = arch_vm_direct_map_apply(newArea,
+						sourceArea->MemoryType(), 0, directFinish.cookie);
+				}
+				if (status != B_OK) {
+					cacheLocker.Unlock();
+					delete_area(targetAddressSpace, newArea, false, false);
+					return status;
+				}
 				newArea->SetMemoryType(sourceArea->MemoryType());
+			}
 // SPDX-SnippetEnd
 			VMTranslationMap* map = targetAddressSpace->TranslationMap();
 			size_t reservePages = map->MaxPagesNeededToMap(
@@ -3032,24 +3085,6 @@ vm_clone_area(team_id team, const char* name, void** address,
 			// TODO: B_FULL_LOCK means that all pages are locked. We are not
 			// ensuring that!
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-			if (inheritDirect) {
-				status = arch_vm_direct_map_apply(newArea,
-					sourceArea->MemoryType(), 0, directFinish.cookie);
-				if (status != B_OK) {
-					newArea->SetMemoryType(0);
-					map->Lock();
-					map->ProtectArea(newArea, newArea->protection);
-					map->Unlock();
-					vm_page_unreserve_pages(&reservation);
-					cacheLocker.Unlock();
-					delete_area(targetAddressSpace, newArea, false, false);
-					return status;
-				}
-			}
-// SPDX-SnippetEnd
 			vm_page_unreserve_pages(&reservation);
 		}
 	}
