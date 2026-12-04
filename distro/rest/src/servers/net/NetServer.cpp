@@ -453,6 +453,15 @@ NetServer::_TestForInterface(const char* name)
 status_t
 NetServer::_RemoveInterface(const char* name)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Stop DHCP/SLAAC/DHCPv6 while the interface entry still exists. Their
+	// destructors withdraw the addresses and routes they own; a removed USB
+	// or CardBus device must not leave those clients running.
+	_QuitLooperForDevice(name);
+// SPDX-SnippetEnd
+
 	BNetworkRoster& roster = BNetworkRoster::Default();
 	status_t status = roster.RemoveInterface(name);
 	if (status != B_OK) {
@@ -468,6 +477,15 @@ NetServer::_RemoveInterface(const char* name)
 status_t
 NetServer::_DisableInterface(const char* name)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A user-disabled interface is not merely down: automatic configuration
+	// has to stop as well. Do this before IFF_UP is cleared so a DHCP
+	// release can still use the interface.
+	_QuitLooperForDevice(name);
+// SPDX-SnippetEnd
+
 	BNetworkInterface interface(name);
 	int32 flags = interface.Flags();
 
