@@ -464,6 +464,7 @@ SkiaPainter::DrawString(const char* string, uint32 length, BPoint baseLine,
 		-fTarget->Left(), -fTarget->Top()));
 	if (coverage == nullptr)
 		return touched;
+	fTarget->AddPendingBytes(bounds.width(), bounds.height());
 	// Painter's SolidPatternGuard: text uses the high colour
 	Source source;
 	source.forceSolidHigh = true;

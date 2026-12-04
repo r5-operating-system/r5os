@@ -112,13 +112,19 @@ struct ScopedProfile {
 
 //! A texture from CPU memory (counted for the step 5c profile).
 static sk_sp<SkImage>
-upload_texture(skgpu::graphite::Recorder* recorder, sk_sp<SkImage> image)
+upload_texture(SkiaTarget* target, sk_sp<SkImage> image)
 {
 	SkiaGpu::Profile(SkiaGpu::kCountUpload);
 	bigtime_t start = SkiaGpu::Debug() ? system_time() : 0;
-	sk_sp<SkImage> result = SkImages::TextureFromImage(recorder, image.get());
+	sk_sp<SkImage> result = SkImages::TextureFromImage(target->Recorder(),
+		image.get());
 	if (start != 0)
 		SkiaGpu::Profile(SkiaGpu::kTimeUpload, system_time() - start);
+	// 4 Dec 2026: the texture and its staging copy stay until the run
+	if (result != nullptr) {
+		target->AddPendingBytes(image->width(), image->height());
+		target->AddPendingBytes(image->width(), image->height());
+	}
 	return result;
 }
 
@@ -292,6 +298,7 @@ SkiaTarget::LeakGpu()
 	for (size_t i = 0; i < fGradients.size(); i++)
 		(void)fGradients[i].image.release();
 	fGradients.clear();
+	fPendingBytes = 0;
 }
 
 
@@ -425,6 +432,8 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 		if (fSurface != nullptr && fWidth > 0 && fHeight > 0) {
 			old = fSurface->makeImageSnapshot(SkIRect::MakeWH(fWidth,
 				fHeight));
+			if (old != nullptr)
+				AddPendingBytes(fWidth, fHeight);
 		}
 		if (image.IsSet() && initialBits == NULL) {
 			// a new image has no defined pixels: transparent, as the
@@ -435,6 +444,8 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 			SkPixmap pixmap(target_info(width, height), initialBits,
 				bytesPerRow);
 			surface->writePixels(pixmap, 0, 0);
+			// 4 Dec 2026: the staging copy stays until the run
+			AddPendingBytes(width, height);
 		}
 		if (old != nullptr) {
 			SkPaint copy;
@@ -464,6 +475,8 @@ SkiaTarget::Upload(const uint8* bits, uint32 bytesPerRow)
 		return false;
 	SkPixmap pixmap(target_info(fWidth, fHeight), bits, bytesPerRow);
 	fSurface->writePixels(pixmap, 0, 0);
+	// 4 Dec 2026: the staging copy stays until the run
+	AddPendingBytes(fWidth, fHeight);
 	return true;
 }
 
@@ -538,6 +551,7 @@ SkiaTarget::DropGpu()
 	fTextures.clear();
 	fTextureBytes = 0;
 	fGradients.clear();
+	fPendingBytes = 0;
 	if (fGpu != NULL && fRecorder != NULL)
 		fGpu->DeleteRecorder(fRecorder);
 	fRecorder = NULL;
@@ -730,7 +744,7 @@ SkiaTarget::GradientImage(const SkBitmap& colors)
 			return gradient.image;
 		}
 	}
-	sk_sp<SkImage> image = upload_texture(fRecorder, colors.asImage());
+	sk_sp<SkImage> image = upload_texture(this, colors.asImage());
 	if (image == nullptr || length > kGradientLargest)
 		return image;
 	if (fGradients.size() >= kGradientCount) {
@@ -895,9 +909,20 @@ SkiaTarget::Snap(BRegion& screenDamage, bigtime_t* _firstDraw)
 	if (_firstDraw != NULL)
 		*_firstDraw = fFirstDraw;
 	fRecorded = false;
+	// 4 Dec 2026: what was drawn so far goes into this run
+	fPendingBytes = 0;
+	fThrottleOff = false;
 	if (fRecorder == NULL)
 		return nullptr;
 	return fRecorder->snap();
+}
+
+
+void
+SkiaTarget::AddPendingBytes(int32 width, int32 height)
+{
+	if (width > 0 && height > 0)
+		fPendingBytes += (size_t)width * (size_t)height * 4;
 }
 
 
@@ -1272,6 +1297,7 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 		-fTarget->Left(), -fTarget->Top()));
 	if (dst == nullptr)
 		return false;
+	fTarget->AddPendingBytes(bounds.width(), bounds.height());
 
 	SkMatrix at = SkMatrix::Translate((float)bounds.fLeft,
 		(float)bounds.fTop);
@@ -1409,8 +1435,7 @@ SkiaPainter::_MaskShader(const SkIRect& bounds)
 	}
 	delete[] full;
 	pixels.setImmutable();
-	sk_sp<SkImage> image = upload_texture(fTarget->Recorder(),
-		pixels.asImage());
+	sk_sp<SkImage> image = upload_texture(fTarget, pixels.asImage());
 	if (image == nullptr)
 		return nullptr;
 	SkMatrix at = SkMatrix::Translate((float)bounds.fLeft,
@@ -1646,6 +1671,7 @@ SkiaPainter::_DrawCoverage(const SkRect& deviceBounds, const SkPath* path,
 		-fTarget->Left(), -fTarget->Top()));
 	if (coverage == nullptr)
 		return BRect(0, 0, -1, -1);
+	fTarget->AddPendingBytes(bounds.width(), bounds.height());
 
 	Source source;
 	if (gradient != NULL) {
@@ -2459,6 +2485,8 @@ SkiaPainter::CopyRegion(const BRegion& region, int32 xOffset, int32 yOffset,
 			continue;
 		copies[i].image = fTarget->Surface()->makeImageSnapshot(
 			src.makeOffset(-fTarget->Left(), -fTarget->Top()));
+		if (copies[i].image != nullptr)
+			fTarget->AddPendingBytes(src.width(), src.height());
 		copies[i].to = src.makeOffset(xOffset, yOffset);
 	}
 	SkPaint paint;
@@ -2576,7 +2604,7 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 			nullptr);
 		if (raster == nullptr)
 			return touched;
-		image = upload_texture(fTarget->Recorder(), raster);
+		image = upload_texture(fTarget, raster);
 	} else {
 		SkBitmap pixels;
 		if (!pixels.tryAllocPixels(target_info(width, height)))
@@ -2607,7 +2635,7 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 			}
 		}
 		pixels.setImmutable();
-		image = upload_texture(fTarget->Recorder(), pixels.asImage());
+		image = upload_texture(fTarget, pixels.asImage());
 	}
 	if (image == nullptr)
 		return touched;
@@ -2788,6 +2816,8 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 		return touched;
 	sk_sp<SkImage> coverage = fTarget->Scratch()->makeImageSnapshot(
 		ibounds.makeOffset(-fTarget->Left(), -fTarget->Top()));
+	if (coverage != nullptr)
+		fTarget->AddPendingBytes(ibounds.width(), ibounds.height());
 	_Composite(ibounds, coverage, source);
 	return touched;
 }

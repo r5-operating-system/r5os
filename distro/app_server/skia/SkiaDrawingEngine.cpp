@@ -251,14 +251,18 @@ public:
 		// update, and an update held longer than 100 ms, wake as before,
 		// so the input latency stays.
 		bool held = false;
+		bool overLimit = false;
 		if (fLocked) {
 			if (fDirty.CountRects() > 0 && fEngine->fPixelBitmap != NULL)
 				fEngine->fPixelBitmap->PixelsChanged();
 			held = fEngine->fTarget->Held(system_time());
+			overLimit = fEngine->_OverPendingLimit();
 			fEngine->fTarget->Unlock();
 		}
 		if (!held)
 			fEngine->_Wake();
+		if (overLimit)
+			fEngine->_WaitForPending();
 	}
 
 	bool IsDirty() const
@@ -415,6 +419,64 @@ SkiaDrawingEngine::_Wake()
 {
 	if (fGpu != NULL && fOnGpu)
 		fGpu->Wake();
+}
+
+
+/*!	Under the target's lock. 4 Dec 2026 (QEMU, Lavapipe): a program that
+	drew one picture of hundreds of full-window gradients after another
+	ran app_server out of the guest's 4 GB within seconds. Each of those
+	draws makes a copy of the destination, a GPU image that Graphite
+	allocates at the snap and frees after the run; the drawing went on
+	while the CPU device still ran the run before, so the copies of the
+	next picture piled up without a bound. Painter draws synchronously.
+*/
+bool
+SkiaDrawingEngine::_OverPendingLimit() const
+{
+	return fOnGpu && fGpu != NULL && !fTarget->ThrottleOff()
+		&& fTarget->PendingBytes() > fGpu->PendingLimit();
+}
+
+
+/*!	Without the target's lock: waits for the run that takes this target's
+	drawing, as a read point does (ReadBitmap(), skia_offscreen_sync()).
+	A nested drawing call (the lock still held) and the thread of the run
+	itself do not wait.
+	The wait goes on as long as runs finish: on Lavapipe one run can take
+	longer than any fixed timeout, and giving up then let the next run grow
+	(QEMU, 4 Dec 2026: the first version gave up after 2 s and app_server
+	still ran out of memory). It ends when no run finishes for 5 s: the
+	caller may hold its window's parallel access (ServerWindow), and a run
+	that delivers to this window waits for that lock when a move or resize
+	(SetBuffer(), a write lock) is queued behind it. A wait that ends
+	without a run that took this target's drawing (that case, the compose
+	waiting for the windows, a target without an image that no run snaps)
+	turns the wait off until the next snap, so a blocked run costs one
+	wait, not one per call.
+*/
+void
+SkiaDrawingEngine::_WaitForPending()
+{
+	static const bigtime_t kStuckWait = 5000000;
+	if (fGpu == NULL || fTarget->IsLockedByCaller() || fGpu->IsRunThread())
+		return;
+	status_t status;
+	while (true) {
+		int64 done = fGpu->DoneTicket();
+		status = fGpu->Finish(kStuckWait);
+		if (status != B_TIMED_OUT || fGpu->DoneTicket() == done)
+			break;
+	}
+	if (!fTarget->Lock())
+		return;
+	size_t pending = fTarget->PendingBytes();
+	if (pending > fGpu->PendingLimit()) {
+		fTarget->SetThrottleOff();
+		syslog(LOG_INFO, "app_server: gpu draw wait for the GPU ended "
+			"without a run (%s), %zu MB pending\n", strerror(status),
+			pending >> 20);
+	}
+	fTarget->Unlock();
 }
 
 

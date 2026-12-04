@@ -148,6 +148,26 @@ public:
 			void				AddDamage(const BRect& screen);
 			void				MarkDrawn();
 
+	// 4 Dec 2026 (app_server out of memory under Skia): GPU memory that
+	// the drawing since the last Snap() holds until its run is done, under
+	// the lock. Every copy of the destination or of the coverage image,
+	// and every texture made from CPU memory, is a new GPU image that
+	// Graphite only allocates at the snap and frees after the run; a
+	// program that draws faster than the GPU runs (DrawPicture() of
+	// hundreds of full-window gradients on Lavapipe) made them without a
+	// bound. Over SkiaGpu::PendingLimit() the drawing thread waits for a
+	// run (SkiaDrawingEngine::Draw), as Painter draws synchronously.
+			void				AddPendingBytes(int32 width, int32 height);
+			size_t				PendingBytes() const
+									{ return fPendingBytes; }
+	// After a wait that did not end in a run (a timeout, a blocked
+	// compose), no further wait until the next Snap().
+			void				SetThrottleOff() { fThrottleOff = true; }
+			bool				ThrottleOff() const { return fThrottleOff; }
+	// The calling thread still holds the lock (a nested drawing call).
+			bool				IsLockedByCaller() const
+									{ return fLock.IsLocked(); }
+
 	// SkiaGpu::RunWork, under the lock.
 			bool				HasWork() const { return fRecorded; }
 	// A window inside BeginUpdate()..EndUpdate() (Haiku turns copy to
@@ -230,6 +250,8 @@ protected:
 			};
 			std::vector<Gradient>	fGradients;
 			size_t				fTextureBytes = 0;
+			size_t				fPendingBytes = 0;
+			bool				fThrottleOff = false;
 };
 
 
