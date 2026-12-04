@@ -845,6 +845,11 @@ msgctxt "WritanSettingsWindow"
 msgid "Size"
 msgstr ""
 
+#. The line under a report's title
+msgctxt "Templates"
+msgid "%name% · %date%"
+msgstr ""
+
 msgctxt "WritanWindow"
 msgid "One"
 msgstr ""
@@ -1057,6 +1062,10 @@ msgctxt "WritanWindow"
 msgid "Insert row below"
 msgstr ""
 
+msgctxt "WritanWindow"
+msgid "A file called \"%name%\" already exists. Replace it?"
+msgstr ""
+
 msgctxt "SidePanel"
 msgid "Height"
 msgstr ""
@@ -1089,6 +1098,10 @@ msgctxt "WritanWindow"
 msgid "Shape"
 msgstr ""
 
+msgctxt "WritanWindow"
+msgid "Save as PDF"
+msgstr ""
+
 msgctxt "SidePanel"
 msgid "Header row"
 msgstr ""
@@ -1119,6 +1132,10 @@ msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Supplement punctuation"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Couldn't recover a document: %error%. The copy is kept in \"%path%\"."
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -1454,11 +1471,11 @@ msgid "Gujarati"
 msgstr ""
 
 msgctxt "SidePanel"
-msgid "Align"
+msgid "Arrow"
 msgstr ""
 
 msgctxt "SidePanel"
-msgid "Arrow"
+msgid "Align"
 msgstr ""
 
 msgctxt "WritanApp"
@@ -1474,11 +1491,11 @@ msgid "Symbols for legacy computing"
 msgstr ""
 
 msgctxt "SidePanel"
-msgid "Rows"
+msgid "Thin"
 msgstr ""
 
 msgctxt "SidePanel"
-msgid "Thin"
+msgid "Rows"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -1595,6 +1612,10 @@ msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Dogra"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "There is no printer that saves PDF files. Add one with the \"Save as PDF\" type in Printers."
 msgstr ""
 
 msgctxt "UnicodeBlocks"

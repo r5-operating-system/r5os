@@ -9,6 +9,8 @@ SubDir HAIKU_TOP src apps writan ;
 # folder to src/apps/writan.
 
 SubDirSysHdrs [ FDirName $(HAIKU_TOP) src libs harfbuzz src ] ;
+# BSpinner, as the Settings pages use it.
+UsePrivateHeaders interface ;
 
 local sources =
 	ChartDataWindow.cpp
@@ -18,6 +20,7 @@ local sources =
 	CharacterView.cpp
 	Chrome.cpp
 	DocumentLayout.cpp
+	FileFilters.cpp
 	FontFiles.cpp
 	PageView.cpp
 	Preferences.cpp

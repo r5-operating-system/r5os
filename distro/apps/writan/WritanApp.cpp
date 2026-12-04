@@ -18,10 +18,13 @@
 #include <Path.h>
 #include <Screen.h>
 
+#include <string.h>
+
 #include <AboutPanel.h>
 
 #include <document/Document.h>
 
+#include "FileFilters.h"
 #include "Preferences.h"
 #include "WritanDefs.h"
 #include "WritanSettingsWindow.h"
@@ -122,10 +125,22 @@ WritanApp::_NewWindow(const entry_ref* ref, BDocument* document,
 void
 WritanApp::ArgvReceived(int32 argc, char** argv)
 {
+	// A relative path is from the folder the command ran in, as in
+	// StyledEdit.
+	const char* cwd = NULL;
+	BMessage* message = CurrentMessage();
+	if (message != NULL)
+		message->FindString("cwd", &cwd);
 	BMessage refs(B_REFS_RECEIVED);
 	for (int32 i = 1; i < argc; i++) {
+		BPath path;
+		if (argv[i][0] != '/' && cwd != NULL && cwd[0] != '\0')
+			path.SetTo(cwd, argv[i]);
+		else
+			path.SetTo(argv[i]);
 		entry_ref ref;
-		if (get_ref_for_path(argv[i], &ref) == B_OK)
+		if (path.InitCheck() == B_OK
+			&& get_ref_for_path(path.Path(), &ref) == B_OK)
 			refs.AddRef("refs", &ref);
 	}
 	RefsReceived(&refs);
@@ -222,14 +237,28 @@ WritanApp::_OfferRecovery()
 		const char* file = copies.GetString("path", i, NULL);
 		if (file == NULL)
 			continue;
+		if (!open) {
+			BEntry(file).Remove();
+			continue;
+		}
 		entry_ref ref;
 		BDocument* document = NULL;
 		uint32 format;
-		if (open && get_ref_for_path(file, &ref) == B_OK
-			&& load_document(ref, &document, &format) == B_OK)
+		status_t status = get_ref_for_path(file, &ref);
+		if (status == B_OK)
+			status = load_document(ref, &document, &format);
+		if (status == B_OK) {
 			_NewWindow(NULL, document, 0, file);
-		else
-			BEntry(file).Remove();
+			continue;
+		}
+		// The copy stays where it is, for another try or by hand.
+		BString text(B_TRANSLATE("Couldn't recover a document: %error%. "
+			"The copy is kept in \"%path%\"."));
+		text.ReplaceFirst("%error%", strerror(status));
+		text.ReplaceFirst("%path%", file);
+		BAlert* failed = new BAlert(B_TRANSLATE("Writan"), text,
+			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
+		failed->Go();
 	}
 }
 
@@ -315,8 +344,9 @@ WritanApp::_InstallTypes()
 	install_type(WRITAN_DOCX_MIME, B_TRANSLATE("Word document"), "docx",
 		"0.50 (\"PK\\003\\004\") [0:8192] (\"word/document.xml\" | \"word/\")",
 		true);
-	preferences.typesVersion = kTypesVersion;
-	writan_set_preferences(preferences);
+	writan_change_preferences([](WritanPreferences& preferences) {
+		preferences.typesVersion = kTypesVersion;
+	});
 }
 
 
@@ -328,7 +358,7 @@ WritanApp::AboutRequested()
 	panel->SetDescription(B_TRANSLATE("A native word processor."));
 	panel->AddInfo(B_TRANSLATE("License"), "MIT");
 	panel->AddInfo(B_TRANSLATE("Copyright"),
-		"\xc2\xa9 2026 R5OS Contributors");
+		"\xc2\xa9 2026 R5 Operating System Contributors");
 	panel->AddInfo(B_TRANSLATE("Text shaping"), "HarfBuzz (MIT)");
 	panel->AddInfo(B_TRANSLATE("Unicode text"), "ICU (Unicode License)");
 	panel->AddInfo(B_TRANSLATE("OpenDocument and Word"),
@@ -372,22 +402,25 @@ WritanApp::MessageReceived(BMessage* message)
 		case MSG_OPEN:
 			if (fOpenPanel == NULL) {
 				fOpenPanel = new BFilePanel(B_OPEN_PANEL, NULL, NULL, 0,
-					true);
+					true, NULL, document_ref_filter());
 			}
 			fOpenPanel->Show();
 			break;
 		case MSG_SETTINGS:
-			if (fSettings.IsValid()) {
-				BWindow* window = NULL;
-				fSettings.Target((BLooper**)&window);
-				if (window != NULL && window->Lock()) {
-					BAppearanceKit::BSettingsWindow* settings
-						= dynamic_cast<BAppearanceKit::BSettingsWindow*>(window);
-					if (settings != NULL && message->HasString("page"))
-						settings->SelectPage(message->GetString("page", ""));
+			if (fSettings.LockTarget()) {
+				// Locked: the window can't quit between finding it and
+				// bringing it to the front.
+				BLooper* looper = NULL;
+				fSettings.Target(&looper);
+				BWindow* window = dynamic_cast<BWindow*>(looper);
+				BAppearanceKit::BSettingsWindow* settings
+					= dynamic_cast<BAppearanceKit::BSettingsWindow*>(looper);
+				if (settings != NULL && message->HasString("page"))
+					settings->SelectPage(message->GetString("page", ""));
+				if (window != NULL)
 					window->Activate();
-					window->Unlock();
-				}
+				if (looper != NULL)
+					looper->Unlock();
 			} else {
 				WritanSettingsWindow* window = new WritanSettingsWindow();
 				if (message->HasString("page"))

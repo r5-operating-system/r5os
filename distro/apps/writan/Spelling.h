@@ -72,6 +72,8 @@ public:
 private:
 			typedef std::vector<std::pair<int32, int32> > Ranges;
 
+	static	BString				_SystemLanguage();
+
 			void				_Paragraph(
 									const BDocumentKit::BDocument& document,
 									const BDocumentKit::BParagraph* paragraph,

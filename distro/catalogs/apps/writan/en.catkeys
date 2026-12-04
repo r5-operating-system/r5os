@@ -1,4 +1,4 @@
-1	english	application/x-vnd.R5-Writan	3465433967
+1	english	application/x-vnd.R5-Writan	3051727572
 Latin extended E	UnicodeBlocks		Latin extended E
 Javanese	UnicodeBlocks		Javanese
 Link	PageView		Link
@@ -210,6 +210,7 @@ Center	WritanWindow		Center
 Page 1 of 3	SidePanel		Page 1 of 3
 Tai Le	UnicodeBlocks		Tai Le
 Size	WritanSettingsWindow		Size
+%name% · %date%	Templates	The line under a report's title	%name% · %date%
 One	WritanWindow		One
 Chart	SidePanel		Chart
 New style…	SidePanel		New style…
@@ -263,6 +264,7 @@ Profile	Templates		Profile
 tracked changes	WritanWindow		tracked changes
 Look	SidePanel		Look
 Insert row below	WritanWindow		Insert row below
+A file called \"%name%\" already exists. Replace it?	WritanWindow		A file called \"%name%\" already exists. Replace it?
 Height	SidePanel		Height
 Contents	WritanWindow		Contents
 Bhaiksuki	UnicodeBlocks		Bhaiksuki
@@ -271,6 +273,7 @@ Find next	WritanWindow		Find next
 Transport and map symbols	UnicodeBlocks		Transport and map symbols
 Dictionaries	WritanApp		Dictionaries
 Shape	WritanWindow		Shape
+Save as PDF	WritanWindow		Save as PDF
 Header row	SidePanel		Header row
 Cross-reference…	WritanWindow		Cross-reference…
 Cyrillic extended C	UnicodeBlocks		Cyrillic extended C
@@ -279,6 +282,7 @@ Cut	WritanWindow		Cut
 Styles	SidePanel		Styles
 Private use area	UnicodeBlocks		Private use area
 Supplement punctuation	UnicodeBlocks		Supplement punctuation
+Couldn't recover a document: %error%. The copy is kept in \"%path%\".	WritanApp		Couldn't recover a document: %error%. The copy is kept in \"%path%\".
 Lycian	UnicodeBlocks		Lycian
 Section break	WritanWindow		Section break
 Find previous	WritanWindow		Find previous
@@ -362,13 +366,13 @@ Thaana	UnicodeBlocks		Thaana
 first-page and even-page headers and footers	WritanWindow		first-page and even-page headers and footers
 Byzantine musical symbols	UnicodeBlocks		Byzantine musical symbols
 Gujarati	UnicodeBlocks		Gujarati
-Align	SidePanel		Align
 Arrow	SidePanel		Arrow
+Align	SidePanel		Align
 Rich text	WritanApp		Rich text
 Writan can't read this template.	WritanApp		Writan can't read this template.
 Symbols for legacy computing	UnicodeBlocks		Symbols for legacy computing
-Rows	SidePanel		Rows
 Thin	SidePanel		Thin
+Rows	SidePanel		Rows
 Elbasan	UnicodeBlocks		Elbasan
 Next misspelling	WritanWindow		Next misspelling
 Don't check	Spelling		Don't check
@@ -398,6 +402,7 @@ Tirhuta	UnicodeBlocks		Tirhuta
 Miscellaneous mathematical symbols B	UnicodeBlocks		Miscellaneous mathematical symbols B
 Undo	WritanWindow		Undo
 Dogra	UnicodeBlocks		Dogra
+There is no printer that saves PDF files. Add one with the \"Save as PDF\" type in Printers.	WritanWindow		There is no printer that saves PDF files. Add one with the \"Save as PDF\" type in Printers.
 Arabic supplement	UnicodeBlocks		Arabic supplement
 Hanunoo	UnicodeBlocks		Hanunoo
 Left, middle	SidePanel		Left, middle

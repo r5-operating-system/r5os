@@ -80,6 +80,13 @@ decode(const char* text, int32_t length, int32_t offset, uint32_t* _c)
 		}
 		c = (c << 6) | (b[i] & 0x3f);
 	}
+	// Overlong forms, surrogates and values past U+10FFFF read as U+FFFD,
+	// as in HarfBuzz.
+	static const uint32_t kMinimum[5] = { 0, 0, 0x80, 0x800, 0x10000 };
+	if (c < kMinimum[size] || c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff)) {
+		*_c = 0xfffd;
+		return 1;
+	}
 	*_c = c;
 	return size;
 }
@@ -532,6 +539,8 @@ ParagraphLayout::_HyphenAdvance(int32_t offset, uint32_t* glyph) const
 		const Item* item = fItems[n];
 		if (offset < item->start || offset >= item->end)
 			continue;
+		if (item->font == NULL)
+			return 0;
 		hb_codepoint_t found = 0;
 		if (!hb_font_get_nominal_glyph(item->font, '-', &found))
 			return 0;
@@ -585,9 +594,12 @@ ParagraphLayout::_BreakLines()
 		int32_t chosen = -1;
 		bool hard = false;
 		bool hyphen = false;
-		size_t firstBreak = 0;
-		while (firstBreak < fBreaks.size() && fBreaks[firstBreak] <= start)
-			firstBreak++;
+		size_t firstBreak = std::upper_bound(fBreaks.begin(), fBreaks.end(),
+			start) - fBreaks.begin();
+		// The width is carried forward from one break to the next, so a
+		// long paragraph is measured once per line, not once per word.
+		int32_t measuredTo = start;
+		float measured = 0;
 		for (size_t i = firstBreak; i < fBreaks.size(); i++) {
 			int32_t b = fBreaks[i];
 			// Spaces at the end of a line do not count.
@@ -603,7 +615,13 @@ ParagraphLayout::_BreakLines()
 					break;
 				trimmed = previous;
 			}
-			float width = _Width(start, trimmed, startX);
+			if (trimmed < measuredTo) {
+				measuredTo = start;
+				measured = 0;
+			}
+			measured += _Width(measuredTo, trimmed, startX + measured);
+			measuredTo = trimmed;
+			float width = measured;
 			if (width > available) {
 				// The word that does not fit, broken at a hyphenation
 				// point when the document has them (round 5).
@@ -622,10 +640,14 @@ ParagraphLayout::_BreakLines()
 			if (width > available) {
 				// One word wider than the line: break between characters.
 				int32_t fit = -1;
+				int32_t widthTo = start;
+				float widthSoFar = 0;
 				for (int32_t g = start + 1; g < b; g++) {
 					if (!fGrapheme[g])
 						continue;
-					if (_Width(start, g, startX) > available)
+					widthSoFar += _Width(widthTo, g, startX + widthSoFar);
+					widthTo = g;
+					if (widthSoFar > available)
 						break;
 					fit = g;
 				}
@@ -798,10 +820,29 @@ ParagraphLayout::_BuildLine(int32_t start, int32_t end, bool last,
 			run.start = pieceFrom;
 			run.end = pieceTo;
 			run.left = pen;
-			for (size_t g = 0; g < item->info.size(); g++) {
+			// Clusters are monotone within an item (MONOTONE_CHARACTERS):
+			// rising left to right, falling for right to left. Find the
+			// first glyph of the piece instead of walking the whole item.
+			size_t firstGlyph = 0;
+			{
+				size_t low = 0;
+				size_t high = item->info.size();
+				while (low < high) {
+					size_t middle = low + (high - low) / 2;
+					int32_t cluster = item->info[middle].cluster;
+					bool before = run.rtl ? cluster >= pieceTo
+						: cluster < pieceFrom;
+					if (before)
+						low = middle + 1;
+					else
+						high = middle;
+				}
+				firstGlyph = low;
+			}
+			for (size_t g = firstGlyph; g < item->info.size(); g++) {
 				int32_t cluster = item->info[g].cluster;
 				if (cluster < pieceFrom || cluster >= pieceTo)
-					continue;
+					break;
 				uint32_t c;
 				decode(text, length, cluster, &c);
 				float advance = item->position[g].x_advance / 64.0f;

@@ -44,6 +44,7 @@
 #include <string>
 #include <vector>
 
+#include "Measure.h"
 #include "miniz.h"
 #include "ZipRead.h"
 #include <memory>
@@ -59,9 +60,9 @@ using namespace BDocumentKit;
 static size_t
 read_at(void* opaque, mz_uint64 offset, void* buffer, size_t size)
 {
-	BPositionIO* source = (BPositionIO*)opaque;
-	ssize_t read = source->ReadAt((off_t)offset, buffer, size);
-	return read < 0 ? 0 : (size_t)read;
+	BPositionIO* source = static_cast<BPositionIO*>(opaque);
+	ssize_t read = source->ReadAt(static_cast<off_t>(offset), buffer, size);
+	return read < 0 ? 0 : static_cast<size_t>(read);
 }
 
 
@@ -101,7 +102,7 @@ is_docx(BPositionIO& source)
 	memset(&zip, 0, sizeof(zip));
 	zip.m_pRead = read_at;
 	zip.m_pIO_opaque = &source;
-	if (!mz_zip_reader_init(&zip, (mz_uint64)size, 0))
+	if (!mz_zip_reader_init(&zip, static_cast<mz_uint64>(size), 0))
 		return false;
 	bool result = false;
 	int index = mz_zip_reader_locate_file(&zip, "[Content_Types].xml", NULL, 0);
@@ -111,7 +112,7 @@ is_docx(BPositionIO& source)
 		size_t length = 0;
 		void* types = mz_zip_reader_extract_to_heap(&zip, index, &length, 0);
 		if (types != NULL) {
-			result = names_word_main_part((const char*)types, length);
+			result = names_word_main_part(reinterpret_cast<const char*>(types), length);
 			mz_free(types);
 		}
 	}
@@ -137,9 +138,20 @@ is_on(pugi::xml_node node)
 }
 
 
-// A measure in twentieths of a point.
+static float twips_value(pugi::xml_attribute attribute, float fallback);
+
+
+// A measure in twentieths of a point; `fallback` for one that is not
+// finite or past the largest page.
 static float
 twips(pugi::xml_attribute attribute, float fallback)
+{
+	return finite_measure(twips_value(attribute, fallback), fallback);
+}
+
+
+static float
+twips_value(pugi::xml_attribute attribute, float fallback)
 {
 	const char* value = attribute.value();
 	if (value[0] == '\0')
@@ -167,7 +179,8 @@ emu(pugi::xml_attribute attribute, float fallback)
 	const char* value = attribute.value();
 	if (value[0] == '\0')
 		return fallback;
-	return (float)(strtod(value, NULL) / 12700.0);
+	return finite_measure(static_cast<float>(strtod(value, NULL) / 12700.0),
+		fallback);
 }
 
 
@@ -177,7 +190,7 @@ hex_color(const char* value, rgb_color* color)
 	if (value == NULL || strlen(value) != 6)
 		return false;
 	for (int i = 0; i < 6; i++) {
-		if (!isxdigit((unsigned char)value[i]))
+		if (!isxdigit(static_cast<unsigned char>(value[i])))
 			return false;
 	}
 	unsigned long number = strtoul(value, NULL, 16);
@@ -867,7 +880,8 @@ Reader::_ReadText(pugi::xml_node properties, TextProperties& text)
 	pugi::xml_node size = properties.child("w:sz");
 	if (size) {
 		float halfPoints = size.attribute("w:val").as_float(0);
-		if (halfPoints > 0) {
+		// ST_HpsMeasure: at most 3276 half points.
+		if (halfPoints > 0 && halfPoints <= 3276) {
 			a.size = halfPoints / 2;
 			text.mask |= B_CHARACTER_SIZE;
 		}
@@ -1221,8 +1235,8 @@ static std::string
 display_name(const std::string& name)
 {
 	std::string result = name;
-	if (!result.empty() && islower((unsigned char)result[0]))
-		result[0] = toupper((unsigned char)result[0]);
+	if (!result.empty() && islower(static_cast<unsigned char>(result[0])))
+		result[0] = toupper(static_cast<unsigned char>(result[0]));
 	return result;
 }
 
@@ -1327,7 +1341,7 @@ static std::string
 bullet_text(const char* text, pugi::xml_node level)
 {
 	std::string bullet = text;
-	const unsigned char* c = (const unsigned char*)text;
+	const unsigned char* c = reinterpret_cast<const unsigned char*>(text);
 	if (c[0] == 0xef && (c[1] == 0x80 || c[1] == 0x81 || c[1] == 0x82
 			|| c[1] == 0x83)) {
 		uint32 code = ((c[0] & 0x0f) << 12) | ((c[1] & 0x3f) << 6)
@@ -1409,7 +1423,7 @@ Reader::_List(int32 numbering)
 			// "%1." -> "."; what comes before the last number is left out.
 			const char* suffix = text;
 			for (const char* c = text; *c != '\0'; c++) {
-				if (c[0] == '%' && isdigit((unsigned char)c[1]))
+				if (c[0] == '%' && isdigit(static_cast<unsigned char>(c[1])))
 					suffix = c + 2;
 			}
 			strlcpy(format.text, suffix, sizeof(format.text));
@@ -1551,6 +1565,11 @@ Reader::_EndSection(pugi::xml_node sectPr, bool last)
 	fSectionParts.push_back(parts);
 	if (last)
 		return;
+	if (fDocument.CountSections() >= kMaxSections) {
+		// The rest goes on in the last section.
+		_Lose("sections");
+		return;
+	}
 
 	BSection* section = new(std::nothrow) BSection(fSection->PageSetup());
 	BParagraph* first = new(std::nothrow) BParagraph(fBaseText.attributes);
@@ -1580,12 +1599,12 @@ Reader::_Append(const char* text, size_t length,
 	int32 room = kMaxParagraphChars - fParagraph->Length();
 	if (room <= 0)
 		return;
-	int32 use = (int32)std::min(length, (size_t)kMaxParagraphChars);
+	int32 use = static_cast<int32>(std::min(length, static_cast<size_t>(kMaxParagraphChars)));
 	if (use > room)
 		use = utf8_prefix(text, use, room);
 	if (use <= 0)
 		return;
-	length = (size_t)use;
+	length = static_cast<size_t>(use);
 	// After a page or column break in the middle of a paragraph the rest
 	// is a paragraph of its own that starts on the next page or column.
 	if (fBreak != 0 && fParagraph->Length() > 0 && fFlow != NULL) {
@@ -2238,7 +2257,7 @@ Reader::_Paragraph(pugi::xml_node node)
 			}
 		};
 		std::sort(stops.begin(), stops.end(), ByPosition());
-		fParagraph->SetTabStops(&stops[0], (int32)stops.size());
+		fParagraph->SetTabStops(&stops[0], static_cast<int32>(stops.size()));
 	}
 
 	BImageBlock* before = fLastImage;
@@ -2477,8 +2496,8 @@ Reader::_Drawing(pugi::xml_node drawing)
 				else if (strstr(from, "argin") != NULL)
 					relative = B_IMAGE_RELATIVE_MARGIN;
 				const char* align = child.child_value("wp:align");
-				float offset = (float)(strtod(child.child_value("wp:posOffset"),
-					NULL) / 12700.0);
+				float offset = finite_measure(static_cast<float>(strtod(
+					child.child_value("wp:posOffset"), NULL) / 12700.0), 0);
 				if (across) {
 					format.horizontal = relative;
 					format.x = offset;
@@ -2568,8 +2587,8 @@ from_hsl(float h, float s, float l, uint8 alpha)
 		g = hue_part(p, q, h);
 		b = hue_part(p, q, h - 1.0f / 3);
 	}
-	return make_color((uint8)(r * 255 + 0.5f), (uint8)(g * 255 + 0.5f),
-		(uint8)(b * 255 + 0.5f), alpha);
+	return make_color(static_cast<uint8>(r * 255 + 0.5f), static_cast<uint8>(g * 255 + 0.5f),
+		static_cast<uint8>(b * 255 + 0.5f), alpha);
 }
 
 
@@ -2631,15 +2650,15 @@ Reader::_Color(pugi::xml_node parent, rgb_color* color) const
 		const char* name = change.name();
 		float amount = change.attribute("val").as_int(100000) / 100000.0f;
 		if (strcmp(name, "a:alpha") == 0)
-			value.alpha = (uint8)std::min(255.0f, amount * 255 + 0.5f);
+			value.alpha = static_cast<uint8>(std::min(255.0f, amount * 255 + 0.5f));
 		else if (strcmp(name, "a:shade") == 0) {
-			value.red = (uint8)(value.red * amount + 0.5f);
-			value.green = (uint8)(value.green * amount + 0.5f);
-			value.blue = (uint8)(value.blue * amount + 0.5f);
+			value.red = static_cast<uint8>(value.red * amount + 0.5f);
+			value.green = static_cast<uint8>(value.green * amount + 0.5f);
+			value.blue = static_cast<uint8>(value.blue * amount + 0.5f);
 		} else if (strcmp(name, "a:tint") == 0) {
-			value.red = (uint8)(255 - (255 - value.red) * amount + 0.5f);
-			value.green = (uint8)(255 - (255 - value.green) * amount + 0.5f);
-			value.blue = (uint8)(255 - (255 - value.blue) * amount + 0.5f);
+			value.red = static_cast<uint8>(255 - (255 - value.red) * amount + 0.5f);
+			value.green = static_cast<uint8>(255 - (255 - value.green) * amount + 0.5f);
+			value.blue = static_cast<uint8>(255 - (255 - value.blue) * amount + 0.5f);
 		} else if (strcmp(name, "a:lumMod") == 0
 			|| strcmp(name, "a:lumOff") == 0) {
 			float h, s, l;
@@ -2881,7 +2900,7 @@ Reader::_Chart(pugi::xml_node reference, float width, float height,
 			.as_int(0));
 	}
 	rows = std::min(rows, BChartBlock::kMaxRows);
-	int32 count = std::min((int32)series.size(), BChartBlock::kMaxSeries);
+	int32 count = std::min(static_cast<int32>(series.size()), BChartBlock::kMaxSeries);
 	if (rows < 1 || count < 1)
 		return false;
 
@@ -2917,7 +2936,7 @@ Reader::_Chart(pugi::xml_node reference, float width, float height,
 				.as_bool())
 			values = true;
 	}
-	if ((int32)series.size() > count)
+	if (static_cast<int32>(series.size()) > count)
 		_Lose("charts");
 
 	chart_format format = chart->Format();
@@ -3198,7 +3217,7 @@ utc_time(const struct tm& parts)
 		+ parts.tm_mday - 1;
 	int32 dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100
 		+ dayOfYear;
-	int64 days = (int64)era * 146097 + dayOfEra - 719468;
+	int64 days = static_cast<int64>(era) * 146097 + dayOfEra - 719468;
 	return (time_t)(days * 86400 + parts.tm_hour * 3600 + parts.tm_min * 60
 		+ parts.tm_sec);
 }
@@ -3356,7 +3375,7 @@ lower_case(const std::string& text)
 {
 	std::string result = text;
 	for (size_t i = 0; i < result.size(); i++)
-		result[i] = tolower((unsigned char)result[i]);
+		result[i] = tolower(static_cast<unsigned char>(result[i]));
 	return result;
 }
 
@@ -3366,7 +3385,7 @@ struct MarkupWriter : pugi::xml_writer {
 
 	virtual void write(const void* data, size_t size)
 	{
-		text.append((const char*)data, size);
+		text.append(reinterpret_cast<const char*>(data), size);
 	}
 };
 
@@ -3502,7 +3521,7 @@ Reader::_KeepPart(const std::string& part, const char* reference)
 					&size) != B_OK || format != "docx"
 				|| lower_case(path.String()) != name || old.Length() > 0)
 				continue;
-			std::string copy((const char*)data, size);
+			std::string copy(reinterpret_cast<const char*>(data), size);
 			fDocument.AddKeptPart("docx", path.String(), type.String(),
 				reference, copy.data(), copy.size());
 			break;
@@ -4092,6 +4111,9 @@ Reader::_Note(pugi::xml_node reference, const TextProperties& text,
 		fRelationships = relationships;
 		throw;
 	}
+	// A note holds text only: a picture in it is named in r5:lost.
+	if (!fPendingImages.empty())
+		_Lose("pictures in notes");
 	for (size_t i = 0; i < fPendingImages.size(); i++)
 		delete fPendingImages[i];
 	fPendingImages.swap(outer);
@@ -4309,7 +4331,7 @@ Reader::_AddContents(const std::string& instruction, pugi::xml_node scope,
 				int32 last = atoi(dash == std::string::npos ? range.c_str()
 					: range.c_str() + dash + 1);
 				if (last > 0)
-					format.levels = std::max(1, std::min(3, (int32)last));
+					format.levels = std::max(1, std::min(3, static_cast<int32>(last)));
 			}
 		} else if (words[i] == "\\h")
 			format.flags |= B_CONTENTS_LINKS;
@@ -4484,7 +4506,7 @@ Reader::_Table(pugi::xml_node node)
 
 	std::vector<float> widths;
 	for (pugi::xml_node column = node.child("w:tblGrid").child("w:gridCol");
-			column && (int32)widths.size() < kMaxColumns;
+			column && static_cast<int32>(widths.size()) < kMaxColumns;
 			column = column.next_sibling("w:gridCol"))
 		widths.push_back(std::max(0.0f, twips(column.attribute("w:w"), 0)));
 
@@ -4492,11 +4514,11 @@ Reader::_Table(pugi::xml_node node)
 	std::vector<std::vector<CellNode> > rows;
 	int32 headerRows = 0;
 	bool headerDone = false;
-	int32 columns = (int32)widths.size();
+	int32 columns = static_cast<int32>(widths.size());
 	std::vector<float> rowHeights;
 	std::vector<bool> rowMayBreak;
 	for (pugi::xml_node row = node.child("w:tr");
-			row && (int32)rows.size() < kMaxRows;
+			row && static_cast<int32>(rows.size()) < kMaxRows;
 			row = row.next_sibling("w:tr")) {
 		pugi::xml_node rowProperties = row.child("w:trPr");
 		if (!headerDone && rowProperties.child("w:tblHeader")
@@ -4580,16 +4602,16 @@ Reader::_Table(pugi::xml_node node)
 		}
 	}
 
-	if (columns > 0 && (int64)rows.size() * columns > kMaxTableCells) {
-		int32 keep = (int32)(kMaxTableCells / columns);
+	if (columns > 0 && static_cast<int64>(rows.size()) * columns > kMaxTableCells) {
+		int32 keep = static_cast<int32>(kMaxTableCells / columns);
 		if (keep < 1)
 			return;
 		rows.resize(keep);
 		_Lose("table rows");
 	}
-	if (!table_fits((int32)rows.size(), columns))
+	if (!table_fits(static_cast<int32>(rows.size()), columns))
 		return;
-	std::unique_ptr<BTable> table(new(std::nothrow) BTable((int32)rows.size(),
+	std::unique_ptr<BTable> table(new(std::nothrow) BTable(static_cast<int32>(rows.size()),
 		columns, tableWidth, fBaseText.attributes));
 	if (!table || table->InitCheck() != B_OK)
 		throw (status_t)B_NO_MEMORY;
@@ -4612,7 +4634,7 @@ Reader::_Table(pugi::xml_node node)
 				origin[r][c] = top;
 			} else {
 				cell.merge = cell.merge == 2 ? 0 : cell.merge;
-				origin[r][c] = (int32)r;
+				origin[r][c] = static_cast<int32>(r);
 			}
 		}
 	}
@@ -4624,7 +4646,7 @@ Reader::_Table(pugi::xml_node node)
 		for (size_t i = 0; i < rows[r].size(); i++) {
 			const CellNode& cell = rows[r][i];
 			int32 c = cell.column;
-			if (origin[r][c] != (int32)r)
+			if (origin[r][c] != static_cast<int32>(r))
 				continue;
 			pugi::xml_node properties = cell.node.child("w:tcPr");
 			table_cell_format format;
@@ -4641,13 +4663,13 @@ Reader::_Table(pugi::xml_node node)
 			if (hex_color(properties.child("w:shd").attribute("w:fill").value(),
 					&background))
 				backgrounds[r][c] = background;
-			table->SetCellFormat((int32)r, c, format);
-			_CellFlow(cell.node, table->CellAt((int32)r, c));
+			table->SetCellFormat(static_cast<int32>(r), c, format);
+			_CellFlow(cell.node, table->CellAt(static_cast<int32>(r), c));
 		}
 	}
 
 	table_format format = table->Format();
-	format.header_rows = std::min(headerRows, (int32)rows.size());
+	format.header_rows = std::min(headerRows, static_cast<int32>(rows.size()));
 	bool outside = border_on(borders.child("w:top"))
 		|| border_on(borders.child("w:bottom"));
 	if (border_on(borders.child("w:insideH"))
@@ -4700,10 +4722,10 @@ Reader::_Table(pugi::xml_node node)
 		format.header_color = backgrounds[0][0];
 	else if (header > 0)
 		format.header_color = make_color(255, 255, 255, 0);
-	int32 bodyRows = (int32)rows.size() - header;
+	int32 bodyRows = static_cast<int32>(rows.size()) - header;
 	bool banded = bodyRows >= 2 && backgrounds[header + 1][0].alpha != 0;
 	rgb_color band = banded ? backgrounds[header + 1][0] : none;
-	for (int32 r = header; r < (int32)rows.size() && banded; r++) {
+	for (int32 r = header; r < static_cast<int32>(rows.size()) && banded; r++) {
 		bool odd = (r - header) % 2 == 1;
 		for (int32 c = 0; c < columns && banded; c++) {
 			banded = origin[r][c] != r
@@ -4715,14 +4737,14 @@ Reader::_Table(pugi::xml_node node)
 		format.band_color = band;
 	}
 	table->SetFormat(format);
-	for (int32 r = 0; r < table->CountRows() && r < (int32)rowHeights.size();
+	for (int32 r = 0; r < table->CountRows() && r < static_cast<int32>(rowHeights.size());
 			r++) {
 		if (rowHeights[r] > 0)
 			table->SetRowHeight(r, rowHeights[r]);
 		if (!rowMayBreak[r])
 			table->SetRowMayBreak(r, false);
 	}
-	for (int32 r = 0; r < (int32)rows.size(); r++) {
+	for (int32 r = 0; r < static_cast<int32>(rows.size()); r++) {
 		for (int32 c = 0; c < columns; c++) {
 			if (backgrounds[r][c].alpha == 0
 				|| (r < header && headerSame) || (r >= header && banded))
@@ -4838,11 +4860,10 @@ Reader::Read(const void* data, size_t size)
 	if (main.empty())
 		main = "word/document.xml";
 	pugi::xml_document content;
+	fZipBudget.SetMainPart(main.c_str());
 	if (!_Load(main, content))
 		return B_NO_TRANSLATOR;
 	_LoadRelationships(main, fDocumentRelationships);
-	fMainPart = main;
-	_ReadContentTypes();
 	fMainPart = main;
 	_ReadContentTypes();
 
@@ -4906,7 +4927,9 @@ Reader::Read(const void* data, size_t size)
 		_EndSection(lastSection, true);
 
 		// The headers and footers, each with its own relationships for
-		// its pictures.
+		// its pictures. A part is read once; the sections after the
+		// first that name it get a copy.
+		std::map<std::string, BFlow> readParts;
 		for (int32 s = 0; s < fDocument.CountSections(); s++) {
 			BSection* section = fDocument.SectionAt(s);
 			fSection = section;
@@ -4938,17 +4961,24 @@ Reader::Read(const void* data, size_t size)
 				if (relationship == fDocumentRelationships.end()
 					|| relationship->second.external)
 					continue;
-				pugi::xml_document part;
-				if (!_Load(relationship->second.target, part))
-					continue;
-				Relationships partRelationships;
-				_LoadRelationships(relationship->second.target,
-					partRelationships);
-				fRelationships = &partRelationships;
-				fFields.clear();
-				_Flow(part.child(kParts[i].root),
-					section->Flow(kParts[i].flow));
-				fRelationships = &fDocumentRelationships;
+				const std::string& target = relationship->second.target;
+				std::map<std::string, BFlow>::const_iterator done
+					= readParts.find(target);
+				if (done != readParts.end())
+					*section->Flow(kParts[i].flow) = done->second;
+				else {
+					pugi::xml_document part;
+					if (!_Load(target, part))
+						continue;
+					Relationships partRelationships;
+					_LoadRelationships(target, partRelationships);
+					fRelationships = &partRelationships;
+					fFields.clear();
+					_Flow(part.child(kParts[i].root),
+						section->Flow(kParts[i].flow));
+					fRelationships = &fDocumentRelationships;
+					readParts[target] = *section->Flow(kParts[i].flow);
+				}
 				// An empty header or footer is no header or footer.
 				BFlow* flow = section->Flow(kParts[i].flow);
 				bool empty = flow->CountBlocks() == 1

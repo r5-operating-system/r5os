@@ -31,10 +31,12 @@ write_all(BPositionIO& target, const void* data, size_t size)
 	ssize_t written = target.Write(data, size);
 	if (written < 0)
 		return written;
-	return (size_t)written == size ? B_OK : B_IO_ERROR;
+	return static_cast<size_t>(written) == size ? B_OK : B_IO_ERROR;
 }
 
 
+// The rest of `source`, at most kMaxStyledTextBytes: a larger text is
+// refused, not cut, and an int32 length cannot overflow.
 static status_t
 read_rest(BPositionIO& source, BString* text)
 {
@@ -45,8 +47,24 @@ read_rest(BPositionIO& source, BString* text)
 			return read;
 		if (read == 0)
 			return B_OK;
+		if (static_cast<uint64>(text->Length()) + read > kMaxStyledTextBytes)
+			return B_FILE_TOO_LARGE;
 		text->Append(buffer, read);
 	}
+}
+
+
+// Skips what a newer header has after the part this code knows, as
+// Haiku's STXT translator does.
+static bool
+skip_header_rest(BPositionIO& source, int32 headerSize, size_t known)
+{
+	if (headerSize < 0 || static_cast<size_t>(headerSize) < known
+		|| headerSize > 4096)
+		return false;
+	if (static_cast<size_t>(headerSize) > known)
+		source.Seek(headerSize - known, SEEK_CUR);
+	return true;
 }
 
 
@@ -57,7 +75,7 @@ is_document_stream(BPositionIO& stream)
 	stream.Seek(0, SEEK_SET);
 	ssize_t read = stream.Read(&header, sizeof(header));
 	stream.Seek(0, SEEK_SET);
-	return read == (ssize_t)sizeof(header)
+	return read == static_cast<ssize_t>(sizeof(header))
 		&& B_BENDIAN_TO_HOST_INT32(header.magic) == R5_DOCUMENT_FORMAT;
 }
 
@@ -119,23 +137,29 @@ read_styled_text(BPositionIO& source, BDocument& document)
 	TranslatorStyledTextStreamHeader streamHeader;
 	TranslatorStyledTextTextHeader textHeader;
 	if (source.Read(&streamHeader, sizeof(streamHeader))
-			!= (ssize_t)sizeof(streamHeader)
-		|| source.Read(&textHeader, sizeof(textHeader))
-			!= (ssize_t)sizeof(textHeader))
+			!= static_cast<ssize_t>(sizeof(streamHeader)))
 		return B_NO_TRANSLATOR;
 	swap_data(B_UINT32_TYPE, &streamHeader, sizeof(streamHeader),
 		B_SWAP_BENDIAN_TO_HOST);
+	if (!skip_header_rest(source, streamHeader.header.header_size,
+			sizeof(streamHeader))
+		|| source.Read(&textHeader, sizeof(textHeader))
+			!= static_cast<ssize_t>(sizeof(textHeader)))
+		return B_NO_TRANSLATOR;
 	swap_data(B_UINT32_TYPE, &textHeader, sizeof(textHeader),
 		B_SWAP_BENDIAN_TO_HOST);
+	if (!skip_header_rest(source, textHeader.header.header_size,
+			sizeof(textHeader)))
+		return B_NO_TRANSLATOR;
 	if (streamHeader.header.magic != B_STYLED_TEXT_FORMAT
 		|| textHeader.header.magic != 'TEXT'
 		|| textHeader.header.data_size < 0)
 		return B_NO_TRANSLATOR;
 
 	int32 length = textHeader.header.data_size;
-	if (length < 0 || (uint32)length > kMaxStyledTextBytes)
+	if (length < 0 || static_cast<uint32>(length) > kMaxStyledTextBytes)
 		return B_NO_TRANSLATOR;
-	char* text = (char*)malloc((size_t)length + 1);
+	char* text = static_cast<char*>(malloc(static_cast<size_t>(length) + 1));
 	if (text == NULL)
 		return B_NO_MEMORY;
 	if (source.Read(text, length) != length) {
@@ -147,17 +171,20 @@ read_styled_text(BPositionIO& source, BDocument& document)
 	text_run_array* runs = NULL;
 	TranslatorStyledTextStyleHeader styleHeader;
 	if (source.Read(&styleHeader, sizeof(styleHeader))
-			== (ssize_t)sizeof(styleHeader)) {
+			== static_cast<ssize_t>(sizeof(styleHeader))) {
 		swap_data(B_UINT32_TYPE, &styleHeader, sizeof(styleHeader),
 			B_SWAP_BENDIAN_TO_HOST);
 		if (styleHeader.header.magic == 'STYL'
+			&& skip_header_rest(source, styleHeader.header.header_size,
+				sizeof(styleHeader))
 			&& styleHeader.header.data_size > 0
 			&& styleHeader.header.data_size < 16 * 1024 * 1024) {
 			void* flat = malloc(styleHeader.header.data_size);
 			if (flat != NULL && source.Read(flat,
 					styleHeader.header.data_size)
 					== styleHeader.header.data_size)
-				runs = BTextView::UnflattenRunArray(flat);
+				runs = unflatten_run_array(flat,
+					styleHeader.header.data_size);
 			free(flat);
 		}
 	}

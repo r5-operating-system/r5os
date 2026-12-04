@@ -73,7 +73,8 @@ translate(const char* path, BMallocIO* out)
 static bool
 within_caps(const BDocument& document)
 {
-	if (document.CountSections() < 1 || document.CountSections() > 256)
+	if (document.CountSections() < 1
+		|| document.CountSections() > kMaxSections)
 		return false;
 	for (int32 s = 0; s < document.CountSections(); s++) {
 		BFlow* flow = document.FlowAt(s, B_BODY_FLOW);
@@ -133,6 +134,114 @@ open_one(const char* path, const char* name)
 		return false;
 	}
 	printf("ok %s clipped\n", name);
+	return true;
+}
+
+
+static bool
+open_document(const char* path, BDocument& document)
+{
+	BMallocIO out;
+	if (translate(path, &out) != B_OK)
+		return false;
+	out.Seek(0, SEEK_SET);
+	return document.Unflatten(&out) == B_OK;
+}
+
+
+static bool
+valid_utf8(const char* text)
+{
+	const unsigned char* c = reinterpret_cast<const unsigned char*>(text);
+	while (*c != 0) {
+		int32 extra = *c < 0x80 ? 0 : (*c & 0xe0) == 0xc0 ? 1
+			: (*c & 0xf0) == 0xe0 ? 2 : (*c & 0xf8) == 0xf0 ? 3 : -1;
+		if (extra < 0 || (extra == 1 && *c < 0xc2))
+			return false;
+		// ED A0..BF is a surrogate half written as UTF-8.
+		if (*c == 0xed && (c[1] & 0xe0) == 0xa0)
+			return false;
+		for (int32 i = 1; i <= extra; i++) {
+			if ((c[i] & 0xc0) != 0x80)
+				return false;
+		}
+		c += extra + 1;
+	}
+	return true;
+}
+
+
+// C4: RTF \u surrogate pairs are joined, lone halves dropped.
+static bool
+check_utf8(const char* path, const char* name)
+{
+	page_setup setup;
+	default_page_setup(&setup, false);
+	character_attributes text;
+	default_character_attributes(&text);
+	BDocument document(setup, text);
+	if (!open_document(path, document)) {
+		printf("FAIL %s did not open\n", name);
+		return false;
+	}
+	BString got;
+	document_extent range;
+	range.start = document.StartLocation();
+	range.end = document.EndLocation();
+	document.GetText(range, &got);
+	if (!valid_utf8(got.String())) {
+		printf("FAIL %s invalid UTF-8\n", name);
+		return false;
+	}
+	if (got.FindFirst("a\xf0\x9f\x98\x80" "b") < 0) {
+		printf("FAIL %s lost the emoji (%s)\n", name, got.String());
+		return false;
+	}
+	// The lone high half after b and the lone low half after c are two
+	// halves with text between them, not a pair.
+	if (got.FindFirst("bcd") < 0) {
+		printf("FAIL %s joined halves across text (%s)\n", name,
+			got.String());
+		return false;
+	}
+	printf("ok %s\n", name);
+	return true;
+}
+
+
+// C5-C7: a document with control characters or wild lengths is saved as
+// DOCX and ODT, and each saved file opens again.
+static bool
+check_save(const char* path, const char* name)
+{
+	BMallocIO document;
+	status_t status = translate(path, &document);
+	if (status != B_OK) {
+		printf("ok %s error 0x%lx\n", name, (unsigned long)status);
+		return true;
+	}
+	const uint32 formats[] = { 'DOCX', 'ODT ' };
+	for (int32 i = 0; i < 2; i++) {
+		document.Seek(0, SEEK_SET);
+		BMallocIO saved;
+		status = BTranslatorRoster::Default()->Translate(&document, NULL,
+			NULL, &saved, formats[i]);
+		if (status != B_OK) {
+			printf("FAIL %s save %d 0x%lx\n", name, static_cast<int>(i),
+				(unsigned long)status);
+			return false;
+		}
+		saved.Seek(0, SEEK_SET);
+		BMallocIO again;
+		status = BTranslatorRoster::Default()->Translate(&saved, NULL, NULL,
+			&again, R5_DOCUMENT_FORMAT);
+		if (status != B_OK) {
+			printf("FAIL %s reopen %d 0x%lx\n", name, static_cast<int>(i),
+				(unsigned long)status);
+			return false;
+		}
+	}
+	printf("ok %s saved\n", name);
 	return true;
 }
 
@@ -821,6 +930,9 @@ main(int argc, char** argv)
 		"spaces.odt", "repeat-rows.odt",
 		"rows-10001.rtf", "toc-open.docx",
 		"oversized.r5doc", "table-2000x26.docx",
+		"dupe-image.docx", "fake-main.docx", "styl-count.stxt",
+		"surrogates.rtf", "control.rtf", "lengths.docx", "lengths.odt",
+		"sections.docx", "sections.odt",
 		NULL
 	};
 	bool ok = true;
@@ -840,6 +952,16 @@ main(int argc, char** argv)
 	BPath docxTable(dir, "table-2000x26.docx");
 	if (!check_docx_table(docxTable.Path()))
 		ok = false;
+	BPath surrogates(dir, "surrogates.rtf");
+	if (!check_utf8(surrogates.Path(), "surrogates.rtf"))
+		ok = false;
+	const char* saved[] = { "control.rtf", "lengths.docx", "lengths.odt",
+		NULL };
+	for (int32 i = 0; saved[i] != NULL; i++) {
+		BPath path(dir, saved[i]);
+		if (!check_save(path.Path(), saved[i]))
+			ok = false;
+	}
 	if (!write_ui_files(dir))
 		ok = false;
 

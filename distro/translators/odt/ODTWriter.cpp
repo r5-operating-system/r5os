@@ -38,6 +38,8 @@
 #include <time.h>
 #include <vector>
 
+#include "Measure.h"
+#include "ZipName.h"
 #include "miniz.h"
 #include "pugixml.hpp"
 
@@ -124,7 +126,7 @@ struct StringWriter : pugi::xml_writer {
 
 	virtual void write(const void* data, size_t size)
 	{
-		text.append((const char*)data, size);
+		text.append(reinterpret_cast<const char*>(data), size);
 	}
 };
 
@@ -133,7 +135,9 @@ static std::string
 save(const pugi::xml_document& xml)
 {
 	StringWriter writer;
-	xml.save(writer, "", pugi::format_raw, pugi::encoding_utf8);
+	// No control characters: XML 1.0 has no form of them.
+	xml.save(writer, "", pugi::format_raw | pugi::format_skip_control_chars,
+		pugi::encoding_utf8);
 	return writer.text;
 }
 
@@ -143,7 +147,7 @@ static std::string
 encode_style_name(const char* name)
 {
 	std::string out;
-	for (const unsigned char* c = (const unsigned char*)name; *c != '\0';
+	for (const unsigned char* c = reinterpret_cast<const unsigned char*>(name); *c != '\0';
 			c++) {
 		bool plain = (*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z')
 			|| *c >= 0x80 || (!out.empty() && *c >= '0' && *c <= '9');
@@ -492,7 +496,7 @@ Writer::_TextStyle(const character_attributes& a, uint32 mask)
 			_AddFamily(_Family(a));
 	}
 	char name[16];
-	snprintf(name, sizeof(name), "T%d", (int)index + 1);
+	snprintf(name, sizeof(name), "T%d", static_cast<int>(index) + 1);
 	return fPrefix + name;
 }
 
@@ -536,7 +540,7 @@ Writer::_ParagraphStyle(const paragraph_attributes& a, uint32 mask,
 		fAutomatic.paragraphs.push_back(style);
 	}
 	char name[16];
-	snprintf(name, sizeof(name), "P%d", (int)index + 1);
+	snprintf(name, sizeof(name), "P%d", static_cast<int>(index) + 1);
 	return fPrefix + name;
 }
 
@@ -664,7 +668,7 @@ Writer::_ParagraphProperties(pugi::xml_node style,
 	if ((mask & B_PARAGRAPH_LINE_SPACING) != 0) {
 		char percent[16];
 		snprintf(percent, sizeof(percent), "%d%%",
-			(int)lroundf(a.line_spacing * 100));
+			static_cast<int>(round_measure(a.line_spacing * 100)));
 		properties.append_attribute("fo:line-height") = percent;
 	}
 	if ((mask & B_PARAGRAPH_FLAGS) != 0 && (a.flags & B_CONTEXTUAL_SPACING) != 0)
@@ -903,7 +907,7 @@ Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source,
 				std::map<int32, int32>::const_iterator page
 					= fBookmarkPages.find(attributes.field_target);
 				if (form == B_REFERENCE_PAGE && page != fBookmarkPages.end())
-					reference.text().set((int)page->second);
+					reference.text().set(static_cast<int>(page->second));
 				else
 					reference.text().set("?");
 				lastWasSpace = false;
@@ -1091,7 +1095,7 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 				pugi::xml_node last = parent.last_child();
 				_Image(parent, image);
 				if (image->Format().wrap != B_IMAGE_WRAP_INLINE
-					&& image->Caption()[0] == ' '
+					&& image->Caption()[0] == '\0'
 					&& parent.last_child() != last) {
 					floatingHolder = parent.last_child();
 					// Floating pictures one after the other share it.
@@ -1130,9 +1134,9 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 			level = 0;
 		if (level >= B_LIST_LEVELS)
 			level = B_LIST_LEVELS - 1;
-		if ((int32)open.size() > level + 1)
+		if (static_cast<int32>(open.size()) > level + 1)
 			open.resize(level + 1);
-		while ((int32)open.size() < level + 1) {
+		while (static_cast<int32>(open.size()) < level + 1) {
 			Open next;
 			if (open.empty()) {
 				next.list = parent.append_child("text:list");
@@ -1175,13 +1179,13 @@ Writer::_CellStyle(const CellStyle& cell)
 	for (size_t i = 0; i < fAutomatic.cells.size(); i++) {
 		if (fAutomatic.cells[i] == cell) {
 			char name[16];
-			snprintf(name, sizeof(name), "C%d", (int)i + 1);
+			snprintf(name, sizeof(name), "C%d", static_cast<int>(i) + 1);
 			return fPrefix + name;
 		}
 	}
 	fAutomatic.cells.push_back(cell);
 	char name[16];
-	snprintf(name, sizeof(name), "C%d", (int)fAutomatic.cells.size());
+	snprintf(name, sizeof(name), "C%d", static_cast<int>(fAutomatic.cells.size()));
 	return fPrefix + name;
 }
 
@@ -1202,9 +1206,9 @@ Writer::_Table(pugi::xml_node parent, const BTable* table)
 	master.swap(fNextMaster);
 	style.master = master;
 	fAutomatic.tables.push_back(style);
-	int32 index = (int32)fAutomatic.tables.size();
+	int32 index = static_cast<int32>(fAutomatic.tables.size());
 	char name[32];
-	snprintf(name, sizeof(name), "%sTable%d", fPrefix.c_str(), (int)index);
+	snprintf(name, sizeof(name), "%sTable%d", fPrefix.c_str(), static_cast<int>(index));
 	std::string tableStyle = name;
 
 	pugi::xml_node node = parent.append_child("table:table");
@@ -1213,7 +1217,7 @@ Writer::_Table(pugi::xml_node parent, const BTable* table)
 	node.append_attribute("table:style-name") = tableStyle.c_str();
 	for (int32 c = 0; c < table->CountColumns(); c++) {
 		snprintf(name, sizeof(name), "%s.C%d", tableStyle.c_str(),
-			(int)c + 1);
+			static_cast<int>(c) + 1);
 		node.append_child("table:table-column")
 			.append_attribute("table:style-name") = name;
 	}
@@ -1231,7 +1235,7 @@ Writer::_Table(pugi::xml_node parent, const BTable* table)
 			.append_child("table:table-row");
 		if (table->RowHeight(r) > 0 || !table->RowMayBreak(r)) {
 			snprintf(name, sizeof(name), "%s.R%d", tableStyle.c_str(),
-				(int)r + 1);
+				static_cast<int>(r) + 1);
 			row.append_attribute("table:style-name") = name;
 		}
 		for (int32 c = 0; c < table->CountColumns(); c++) {
@@ -1282,11 +1286,11 @@ Writer::_Table(pugi::xml_node parent, const BTable* table)
 			cellNode.append_attribute("office:value-type") = "string";
 			if (cellFormat.column_span > 1) {
 				cellNode.append_attribute("table:number-columns-spanned")
-					= (int)cellFormat.column_span;
+					= static_cast<int>(cellFormat.column_span);
 			}
 			if (cellFormat.row_span > 1) {
 				cellNode.append_attribute("table:number-rows-spanned")
-					= (int)cellFormat.row_span;
+					= static_cast<int>(cellFormat.row_span);
 			}
 			// A list in a cell is its own list there.
 			std::set<int32> lists = fWrittenLists;
@@ -1326,7 +1330,7 @@ Writer::_Image(pugi::xml_node parent, const BImageBlock* image)
 	fAutomatic.graphics.push_back(graphic);
 	char styleName[16];
 	snprintf(styleName, sizeof(styleName), "fr%d",
-		(int)fAutomatic.graphics.size());
+		static_cast<int>(fAutomatic.graphics.size()));
 
 	// An inline picture sits in a paragraph of its own, aligned as the
 	// picture is; the others are anchored to that paragraph.
@@ -1340,7 +1344,7 @@ Writer::_Image(pugi::xml_node parent, const BImageBlock* image)
 	pugi::xml_node frame = p.append_child("draw:frame");
 	frame.append_attribute("draw:style-name") = (fPrefix + styleName).c_str();
 	char name[32];
-	snprintf(name, sizeof(name), "Image%d", (int)fImageCount);
+	snprintf(name, sizeof(name), "Image%d", static_cast<int>(fImageCount));
 	frame.append_attribute("draw:name") = name;
 	frame.append_attribute("text:anchor-type")
 		= format.wrap == B_IMAGE_WRAP_INLINE ? "as-char" : "paragraph";
@@ -1409,7 +1413,7 @@ Writer::_Shape(pugi::xml_node parent, const BShapeBlock* shape)
 	fAutomatic.graphics.push_back(graphic);
 	char styleName[16];
 	snprintf(styleName, sizeof(styleName), "fr%d",
-		(int)fAutomatic.graphics.size());
+		static_cast<int>(fAutomatic.graphics.size()));
 
 	pugi::xml_node p = _ObjectParagraph(parent, format.alignment);
 	pugi::xml_node node;
@@ -1478,8 +1482,8 @@ cell_address(int32 column, int32 row)
 {
 	// Column 0 is A; a chart has at most 13 columns.
 	char text[32];
-	snprintf(text, sizeof(text), "$%c$%d", (char)('A' + column),
-		(int)row + 1);
+	snprintf(text, sizeof(text), "$%c$%d", static_cast<char>('A' + column),
+		static_cast<int>(row) + 1);
 	return text;
 }
 
@@ -1515,7 +1519,7 @@ chart_object(const BChartBlock& chart)
 	for (int32 i = 0; i < styleCount; i++) {
 		pugi::xml_node style = automatic.append_child("style:style");
 		char name[16];
-		snprintf(name, sizeof(name), "ch%d", (int)i + 1);
+		snprintf(name, sizeof(name), "ch%d", static_cast<int>(i) + 1);
 		style.append_attribute("style:name") = name;
 		style.append_attribute("style:family") = "chart";
 		if (values) {
@@ -1572,12 +1576,12 @@ chart_object(const BChartBlock& chart)
 			= ("local-table." + cell_address(s + 1, 0)).c_str();
 		if (!pie) {
 			char name[16];
-			snprintf(name, sizeof(name), "ch%d", (int)s + 1);
+			snprintf(name, sizeof(name), "ch%d", static_cast<int>(s) + 1);
 			line.append_attribute("chart:style-name") = name;
 		} else {
 			for (int32 r = 0; r < rows; r++) {
 				char name[16];
-				snprintf(name, sizeof(name), "ch%d", (int)r + 1);
+				snprintf(name, sizeof(name), "ch%d", static_cast<int>(r) + 1);
 				line.append_child("chart:data-point")
 					.append_attribute("chart:style-name") = name;
 			}
@@ -1590,7 +1594,7 @@ chart_object(const BChartBlock& chart)
 		.append_child("table:table-column");
 	table.append_child("table:table-columns")
 		.append_child("table:table-column")
-		.append_attribute("table:number-columns-repeated") = (int)series;
+		.append_attribute("table:number-columns-repeated") = static_cast<int>(series);
 	pugi::xml_node header = table.append_child("table:table-header-rows")
 		.append_child("table:table-row");
 	header.append_child("table:table-cell").append_child("text:p");
@@ -1626,11 +1630,11 @@ Writer::_Chart(pugi::xml_node parent, const BChartBlock* chart)
 	fAutomatic.graphics.push_back(graphic);
 	char styleName[16];
 	snprintf(styleName, sizeof(styleName), "fr%d",
-		(int)fAutomatic.graphics.size());
+		static_cast<int>(fAutomatic.graphics.size()));
 
 	EmbeddedObject object;
 	char path[32];
-	int32 index = (int32)fObjects.size();
+	int32 index = static_cast<int32>(fObjects.size());
 	do {
 		snprintf(path, sizeof(path), "Object %d", (int)++index);
 	} while (_Taken(path));
@@ -1642,7 +1646,7 @@ Writer::_Chart(pugi::xml_node parent, const BChartBlock* chart)
 	pugi::xml_node frame = p.append_child("draw:frame");
 	frame.append_attribute("draw:style-name") = (fPrefix + styleName).c_str();
 	char name[32];
-	snprintf(name, sizeof(name), "Chart%d", (int)fObjects.size());
+	snprintf(name, sizeof(name), "Chart%d", static_cast<int>(fObjects.size()));
 	frame.append_attribute("draw:name") = name;
 	frame.append_attribute("text:anchor-type") = "as-char";
 	frame.append_attribute("svg:width") = points(format.width).c_str();
@@ -1709,7 +1713,7 @@ Writer::_ListStyle(pugi::xml_node automatic, int32 id)
 		pugi::xml_node node;
 		if (level.kind == B_NUMBERED_LIST) {
 			node = style.append_child("text:list-level-style-number");
-			node.append_attribute("text:level") = (int)i + 1;
+			node.append_attribute("text:level") = static_cast<int>(i) + 1;
 			int32 format = level.number_style >= 0
 				&& level.number_style <= B_NUMBER_DECIMAL_ZERO
 				? level.number_style : 0;
@@ -1723,14 +1727,14 @@ Writer::_ListStyle(pugi::xml_node automatic, int32 id)
 					node.append_attribute("style:num-prefix") = prefix.c_str();
 				node.append_attribute("style:num-suffix") = suffix.c_str();
 				if (shown > 1)
-					node.append_attribute("text:display-levels") = (int)shown;
+					node.append_attribute("text:display-levels") = static_cast<int>(shown);
 			} else
 				node.append_attribute("style:num-suffix") = level.text;
 			if (level.start != 1)
-				node.append_attribute("text:start-value") = (int)level.start;
+				node.append_attribute("text:start-value") = static_cast<int>(level.start);
 		} else {
 			node = style.append_child("text:list-level-style-bullet");
-			node.append_attribute("text:level") = (int)i + 1;
+			node.append_attribute("text:level") = static_cast<int>(i) + 1;
 			node.append_attribute("text:bullet-char") = level.text;
 		}
 		pugi::xml_node properties
@@ -1811,7 +1815,7 @@ Writer::_AutomaticStyles(pugi::xml_node automatic)
 		const ParagraphStyle& paragraph = fAutomatic.paragraphs[i];
 		pugi::xml_node style = automatic.append_child("style:style");
 		char name[16];
-		snprintf(name, sizeof(name), "P%d", (int)i + 1);
+		snprintf(name, sizeof(name), "P%d", static_cast<int>(i) + 1);
 		style.append_attribute("style:name") = (fPrefix + name).c_str();
 		style.append_attribute("style:family") = "paragraph";
 		std::string parent = _StyleName(paragraph.attributes.style);
@@ -1847,7 +1851,7 @@ Writer::_AutomaticStyles(pugi::xml_node automatic)
 		const TextStyle& text = fAutomatic.text[i];
 		pugi::xml_node style = automatic.append_child("style:style");
 		char name[16];
-		snprintf(name, sizeof(name), "T%d", (int)i + 1);
+		snprintf(name, sizeof(name), "T%d", static_cast<int>(i) + 1);
 		style.append_attribute("style:name") = (fPrefix + name).c_str();
 		style.append_attribute("style:family") = "text";
 		std::string parent = _StyleName(text.attributes.style);
@@ -1863,7 +1867,7 @@ Writer::_AutomaticStyles(pugi::xml_node automatic)
 		const TableStyle& table = fAutomatic.tables[i];
 		char name[32];
 		snprintf(name, sizeof(name), "%sTable%d", fPrefix.c_str(),
-			(int)i + 1);
+			static_cast<int>(i) + 1);
 		pugi::xml_node style = automatic.append_child("style:style");
 		style.append_attribute("style:name") = name;
 		style.append_attribute("style:family") = "table";
@@ -1877,7 +1881,7 @@ Writer::_AutomaticStyles(pugi::xml_node automatic)
 		properties.append_attribute("table:align") = "left";
 		for (size_t c = 0; c < table.columns.size(); c++) {
 			char column[48];
-			snprintf(column, sizeof(column), "%s.C%d", name, (int)c + 1);
+			snprintf(column, sizeof(column), "%s.C%d", name, static_cast<int>(c) + 1);
 			pugi::xml_node columnStyle = automatic.append_child("style:style");
 			columnStyle.append_attribute("style:name") = column;
 			columnStyle.append_attribute("style:family") = "table-column";
@@ -1897,7 +1901,7 @@ Writer::_AutomaticStyles(pugi::xml_node automatic)
 			if (table.rowHeights[r] <= 0 && mayBreak)
 				continue;
 			char row[48];
-			snprintf(row, sizeof(row), "%s.R%d", name, (int)r + 1);
+			snprintf(row, sizeof(row), "%s.R%d", name, static_cast<int>(r) + 1);
 			pugi::xml_node rowStyle = automatic.append_child("style:style");
 			rowStyle.append_attribute("style:name") = row;
 			rowStyle.append_attribute("style:family") = "table-row";
@@ -1915,7 +1919,7 @@ Writer::_AutomaticStyles(pugi::xml_node automatic)
 	for (size_t i = 0; i < fAutomatic.cells.size(); i++) {
 		const CellStyle& cell = fAutomatic.cells[i];
 		char name[16];
-		snprintf(name, sizeof(name), "C%d", (int)i + 1);
+		snprintf(name, sizeof(name), "C%d", static_cast<int>(i) + 1);
 		pugi::xml_node style = automatic.append_child("style:style");
 		style.append_attribute("style:name") = (fPrefix + name).c_str();
 		style.append_attribute("style:family") = "table-cell";
@@ -1937,7 +1941,7 @@ Writer::_AutomaticStyles(pugi::xml_node automatic)
 	for (size_t i = 0; i < fAutomatic.graphics.size(); i++) {
 		const GraphicStyle& graphic = fAutomatic.graphics[i];
 		char name[16];
-		snprintf(name, sizeof(name), "fr%d", (int)i + 1);
+		snprintf(name, sizeof(name), "fr%d", static_cast<int>(i) + 1);
 		pugi::xml_node style = automatic.append_child("style:style");
 		style.append_attribute("style:name") = (fPrefix + name).c_str();
 		style.append_attribute("style:family") = "graphic";
@@ -2127,7 +2131,7 @@ Writer::_KeptMarkup(pugi::xml_node parent, int32 id)
 		return false;
 
 	char prefix[32];
-	snprintf(prefix, sizeof(prefix), "%sK%d_", fPrefix.c_str(), (int)id);
+	snprintf(prefix, sizeof(prefix), "%sK%d_", fPrefix.c_str(), static_cast<int>(id));
 	std::map<std::string, std::string> renamed;
 	pugi::xml_node styles = kept.child("r5:styles");
 	for (pugi::xml_node style = styles.first_child(); style;
@@ -2198,7 +2202,7 @@ Writer::_Watermark(pugi::xml_node header, const page_setup& page)
 		: std::max(36.0f, std::min(2000.0f, across * 0.5f));
 	float height = format.height > 0 ? std::min(4000.0f, format.height)
 		: std::max(12.0f, std::min(400.0f,
-			width / (0.55f * std::max(1, (int)characters))));
+			width / (0.55f * std::max(1, static_cast<int>(characters)))));
 	float areaWidth = page.width - page.left_margin - page.right_margin;
 	float areaHeight = page.height - page.top_margin - page.bottom_margin;
 	if (areaWidth <= 0)
@@ -2214,7 +2218,7 @@ Writer::_Watermark(pugi::xml_node header, const page_setup& page)
 	fAutomatic.graphics.push_back(graphic);
 	char styleName[16];
 	snprintf(styleName, sizeof(styleName), "fr%d",
-		(int)fAutomatic.graphics.size());
+		static_cast<int>(fAutomatic.graphics.size()));
 
 	pugi::xml_node paragraph = header.child("text:p");
 	if (!paragraph)
@@ -2231,7 +2235,7 @@ Writer::_Watermark(pugi::xml_node header, const page_setup& page)
 	shape.append_attribute("svg:height") = points(height).c_str();
 	if (diagonal) {
 		// The corner that ends up where the centre stays put.
-		float angle = (float)M_PI / 4;
+		float angle = static_cast<float>(M_PI) / 4;
 		float halfWidth = width / 2;
 		float halfHeight = height / 2;
 		float tx = x + halfWidth - (cosf(angle) * halfWidth
@@ -2326,7 +2330,7 @@ Writer::_PageLayout(pugi::xml_node automatic, const char* name,
 		= points(page.right_margin).c_str();
 	if (page.columns > 1) {
 		pugi::xml_node columns = properties.append_child("style:columns");
-		columns.append_attribute("fo:column-count") = (int)page.columns;
+		columns.append_attribute("fo:column-count") = static_cast<int>(page.columns);
 		columns.append_attribute("fo:column-gap")
 			= points(page.column_spacing).c_str();
 	}
@@ -2360,7 +2364,7 @@ Writer::_Note(pugi::xml_node parent, int32 id)
 	}
 	pugi::xml_node note = parent.append_child("text:note");
 	char name[32];
-	snprintf(name, sizeof(name), "%s%d", endnote ? "edn" : "ftn", (int)id);
+	snprintf(name, sizeof(name), "%s%d", endnote ? "edn" : "ftn", static_cast<int>(id));
 	note.append_attribute("text:id") = name;
 	note.append_attribute("text:note-class") = endnote ? "endnote"
 		: "footnote";
@@ -2382,7 +2386,7 @@ Writer::_Contents(pugi::xml_node parent, const BContentsBlock* contents)
 	table.append_attribute("text:name") = name;
 	table.append_attribute("text:protected") = "true";
 	pugi::xml_node source = table.append_child("text:table-of-content-source");
-	source.append_attribute("text:outline-level") = (int)format.levels;
+	source.append_attribute("text:outline-level") = static_cast<int>(format.levels);
 	source.append_attribute("text:use-index-source-styles") = "true";
 	if ((format.flags & B_CONTENTS_LINKS) == 0)
 		source.append_attribute("text:use-outline-level") = "false";
@@ -2413,7 +2417,7 @@ Writer::_Contents(pugi::xml_node parent, const BContentsBlock* contents)
 			std::string(), &stops, dots));
 		pugi::xml_node entryTemplate = source.append_child(
 			"text:table-of-content-entry-template");
-		entryTemplate.append_attribute("text:outline-level") = (int)level;
+		entryTemplate.append_attribute("text:outline-level") = static_cast<int>(level);
 		entryTemplate.append_attribute("text:style-name")
 			= levelStyles.back().c_str();
 		entryTemplate.append_child("text:index-entry-text");
@@ -2429,14 +2433,14 @@ Writer::_Contents(pugi::xml_node parent, const BContentsBlock* contents)
 // SPDX-SnippetEnd
 	for (int32 level = 1; level <= format.levels; level++) {
 		char headingName[16];
-		snprintf(headingName, sizeof(headingName), "Heading %d", (int)level);
+		snprintf(headingName, sizeof(headingName), "Heading %d", static_cast<int>(level));
 		const BStyle* style = fDocument.FindStyle(headingName,
 			B_PARAGRAPH_STYLE_KIND);
 		if (style == NULL)
 			continue;
 		pugi::xml_node styles = source.append_child(
 			"text:index-source-styles");
-		styles.append_attribute("text:outline-level") = (int)level;
+		styles.append_attribute("text:outline-level") = static_cast<int>(level);
 		styles.append_child("text:index-source-style")
 			.append_attribute("text:style-name")
 				= _StyleName(style->ID()).c_str();
@@ -2555,7 +2559,7 @@ Writer::_Annotation(pugi::xml_node parent, const character_attributes& a)
 			&resolved) != B_OK)
 		return;
 	char name[32];
-	snprintf(name, sizeof(name), "__Annotation__%d", (int)a.field_target);
+	snprintf(name, sizeof(name), "__Annotation__%d", static_cast<int>(a.field_target));
 	if (a.field == B_FIELD_COMMENT_END) {
 		parent.append_child("office:annotation-end")
 			.append_attribute("office:name") = name;
@@ -2577,7 +2581,7 @@ Writer::_Annotation(pugi::xml_node parent, const character_attributes& a)
 			continue;
 		char replyName[32];
 		snprintf(replyName, sizeof(replyName), "__Annotation__%d",
-			(int)reply);
+			static_cast<int>(reply));
 		pugi::xml_node node = parent.append_child("office:annotation");
 		node.append_attribute("office:name") = replyName;
 		node.append_attribute("loext:parent-name") = name;
@@ -2593,7 +2597,7 @@ first_master_name(int32 index)
 	if (index == 0)
 		return "First_20_Page";
 	char name[16];
-	snprintf(name, sizeof(name), "S%dF", (int)index + 1);
+	snprintf(name, sizeof(name), "S%dF", static_cast<int>(index) + 1);
 	return name;
 }
 
@@ -2618,7 +2622,7 @@ Writer::_Content()
 			fNextMaster = first_master_name(s);
 		else if (s > 0) {
 			char master[16];
-			snprintf(master, sizeof(master), "S%d", (int)s + 1);
+			snprintf(master, sizeof(master), "S%d", static_cast<int>(s) + 1);
 			fNextMaster = master;
 		}
 		_Flow(body, fDocument.FlowAt(s, B_BODY_FLOW));
@@ -2696,10 +2700,10 @@ Writer::_Styles()
 		if (s < fDocument.CountSections())
 			sectionPage = fDocument.SectionAt(s)->PageSetup();
 		char layoutName[16];
-		snprintf(layoutName, sizeof(layoutName), "pm%d", (int)s + 1);
+		snprintf(layoutName, sizeof(layoutName), "pm%d", static_cast<int>(s) + 1);
 		_PageLayout(automatic, layoutName, sectionPage);
 		char masterName[16];
-		snprintf(masterName, sizeof(masterName), "S%d", (int)s + 1);
+		snprintf(masterName, sizeof(masterName), "S%d", static_cast<int>(s) + 1);
 		pugi::xml_node master = masters.append_child("style:master-page");
 		master.append_attribute("style:name") = s == 0 ? "Standard"
 			: masterName;
@@ -2902,7 +2906,18 @@ Writer::Write(BPositionIO& target)
 			MZ_DEFAULT_LEVEL | packed, 0, 0, NULL, NULL, 0, NULL, 0);
 	}
 	// SPDX-SnippetEnd
-	// The entries kept as read; a folder only has its manifest line.
+	// The entries kept as read; a folder only has its manifest line. A
+	// name that leaves the package, or one already written, is left out.
+	std::set<std::string> taken;
+	taken.insert("mimetype");
+	taken.insert("content.xml");
+	taken.insert("styles.xml");
+	taken.insert("meta.xml");
+	taken.insert("META-INF/manifest.xml");
+	for (size_t i = 0; i < fPictures.size(); i++)
+		taken.insert(fPictures[i].path);
+	for (size_t i = 0; i < fObjects.size(); i++)
+		taken.insert(fObjects[i].path + "/content.xml");
 	for (int32 i = 0; ok && i < fDocument.CountKeptParts(); i++) {
 		BString format;
 		BString path;
@@ -2910,11 +2925,13 @@ Writer::Write(BPositionIO& target)
 		size_t size;
 		if (fDocument.GetKeptPart(i, &format, &path, NULL, NULL, &data,
 				&size) != B_OK || format != "odt"
-			|| path.ByteAt(path.Length() - 1) == '/')
+			|| path.ByteAt(path.Length() - 1) == '/'
+			|| !is_safe_part_name(path.String())
+			|| !taken.insert(path.String()).second)
 			continue;
 		mz_uint flags = packed;
 		for (int32 c = 0; c < path.Length(); c++) {
-			if ((uint8)path.ByteAt(c) >= 0x80)
+			if (static_cast<uint8>(path.ByteAt(c)) >= 0x80)
 				flags &= ~MZ_ZIP_FLAG_ASCII_FILENAME;
 		}
 		ok = mz_zip_writer_add_mem_ex_v2(&zip, path.String(),
@@ -2934,7 +2951,7 @@ Writer::Write(BPositionIO& target)
 	mz_free(archive);
 	if (written < 0)
 		return written;
-	return (size_t)written == size ? B_OK : B_IO_ERROR;
+	return static_cast<size_t>(written) == size ? B_OK : B_IO_ERROR;
 }
 
 

@@ -6,14 +6,23 @@
 
 #include "PageView.h"
 
+// ICU before the locale kit: FormattingConventions.h names ICU's
+// namespace only when ICU has not.
+#include <unicode/ubrk.h>
+#include <unicode/utext.h>
+
 #include <Alert.h>
 #include <Button.h>
 #include <Beep.h>
 #include <Catalog.h>
+#include <Application.h>
 #include <Clipboard.h>
+#include <Cursor.h>
 #include <DataIO.h>
 #include <DateTimeFormat.h>
+#include <Input.h>
 #include <MenuItem.h>
+#include <MimeType.h>
 #include <MessageRunner.h>
 #include <PopUpMenu.h>
 #include <R5Spelling.h>
@@ -38,6 +47,8 @@
 #include <time.h>
 
 #include <algorithm>
+#include <map>
+
 
 #include "AutoCorrect.h"
 #include "CaseChange.h"
@@ -59,6 +70,9 @@ using BDocumentKit::compare_positions;
 
 // fClickMode while a floating picture is dragged (round 7).
 static const int32 kMovingImage = 4;
+// fClickMode after a click in the selection: a drag, or a click when
+// the mouse does not move.
+static const int32 kMaybeDrag = 5;
 static const char* kRunArrayMime = "application/x-vnd.Be-text_run_array";
 static const char* kLineBreak = "\xe2\x80\xa8";		// U+2028
 
@@ -70,6 +84,7 @@ struct PageView::CommentCard {
 		BString				author;
 		BString				when;
 		std::vector<BString> lines;
+		rgb_color			color;		// of its author
 		float				top;		// from the card's top
 		float				textTop;
 		float				textBottom;
@@ -83,6 +98,8 @@ struct PageView::CommentCard {
 	float				pageRight;
 	std::vector<Entry>	entries;
 	BRect				editor;			// on the canvas; invalid: none
+	document_extent		range;			// in the text, when hasRange
+	bool				hasRange;
 };
 
 
@@ -125,7 +142,8 @@ apply_mask(character_attributes& target, const character_attributes& source,
 
 PageView::PageView(BDocument* document, BEditHistory* history)
 	:
-	BView("page view", B_WILL_DRAW | B_FRAME_EVENTS | B_NAVIGABLE),
+	BView("page view", B_WILL_DRAW | B_FRAME_EVENTS | B_NAVIGABLE
+		| B_INPUT_METHOD_AWARE),
 	fDocument(document),
 	fHistory(history),
 	fTypingValid(false),
@@ -144,11 +162,17 @@ PageView::PageView(BDocument* document, BEditHistory* history)
 	fChosenComment(0),
 	fEditor(NULL),
 	fEditorComment(0),
-	fEditorMode(0)
+	fEditorMode(0),
+	fEditorEdit(NULL),
+	fDropShown(false),
+	fScrollRunner(NULL),
+	fCursorKind(-1)
 {
 	fAnchor = fCaret = fDocument->StartLocation();
 	fImage = fCaret;
 	fClickRange.start = fClickRange.end = fCaret;
+	fDragRange = fClickRange;
+	fDropPosition = fCaret;
 	SetViewColor(B_TRANSPARENT_COLOR);
 	fLayout.Layout(*fDocument);
 	_LayoutComments();
@@ -158,6 +182,7 @@ PageView::PageView(BDocument* document, BEditHistory* history)
 PageView::~PageView()
 {
 	delete fBlinker;
+	delete fScrollRunner;
 	delete fCards;
 }
 
@@ -178,6 +203,7 @@ PageView::DetachedFromWindow()
 {
 	delete fBlinker;
 	fBlinker = NULL;
+	_StopAutoScroll();
 	BView::DetachedFromWindow();
 }
 
@@ -217,6 +243,17 @@ PageView::_ToView(BRect canvas) const
 // #pragma mark - drawing
 
 
+static void
+visible_rects(const std::vector<BRect>& rects, const BRect& area,
+	std::vector<BRect>& visible)
+{
+	for (size_t i = 0; i < rects.size(); i++) {
+		if (rects[i].Intersects(area))
+			visible.push_back(rects[i]);
+	}
+}
+
+
 void
 PageView::Draw(BRect updateRect)
 {
@@ -236,8 +273,21 @@ PageView::Draw(BRect updateRect)
 		selection = make_color(255 - (255 - accent.red) * 2 / 5,
 			255 - (255 - accent.green) * 2 / 5,
 			255 - (255 - accent.blue) * 2 / 5);
-	} else
-		selection = make_color(222, 222, 222);
+	} else {
+		// Inactive: the same accent, much paler.
+		rgb_color accent = ui_color(B_CONTROL_HIGHLIGHT_COLOR);
+		selection = mix_color(accent, make_color(255, 255, 255), 200);
+	}
+
+	// Only the marks in the area to draw are tested against the pages.
+	std::vector<BRect> hits;
+	std::vector<BRect> currentHits;
+	std::vector<BRect> selected;
+	std::vector<BRect> misspelt;
+	visible_rects(fHitRects, canvas, hits);
+	visible_rects(fCurrentHitRects, canvas, currentHits);
+	visible_rects(fSelectionRects, canvas, selected);
+	visible_rects(fMisspellingRects, canvas.InsetByCopy(0, -4), misspelt);
 
 	PushState();
 	SetOrigin(fOffsetX, 0);
@@ -249,24 +299,24 @@ PageView::Draw(BRect updateRect)
 		fLayout.DrawPaper(this, i);
 		// Find: every hit in amber, the current one darker.
 		SetHighColor(253, 230, 138);
-		for (size_t r = 0; r < fHitRects.size(); r++) {
-			if (fHitRects[r].Intersects(page.frame))
-				FillRect(fHitRects[r] & page.frame);
+		for (size_t r = 0; r < hits.size(); r++) {
+			if (hits[r].Intersects(page.frame))
+				FillRect(hits[r] & page.frame);
 		}
 		SetHighColor(245, 158, 11);
-		for (size_t r = 0; r < fCurrentHitRects.size(); r++) {
-			if (fCurrentHitRects[r].Intersects(page.frame))
-				FillRect(fCurrentHitRects[r] & page.frame);
+		for (size_t r = 0; r < currentHits.size(); r++) {
+			if (currentHits[r].Intersects(page.frame))
+				FillRect(currentHits[r] & page.frame);
 		}
 		SetHighColor(selection);
-		for (size_t r = 0; r < fSelectionRects.size(); r++) {
-			if (fSelectionRects[r].Intersects(page.frame))
-				FillRect(fSelectionRects[r] & page.frame);
+		for (size_t r = 0; r < selected.size(); r++) {
+			if (selected[r].Intersects(page.frame))
+				FillRect(selected[r] & page.frame);
 		}
 		fLayout.DrawText(this, i);
 		// Spelling: a wavy line under the bottom of each misspelt word.
-		for (size_t r = 0; r < fMisspellingRects.size(); r++) {
-			const BRect& word = fMisspellingRects[r];
+		for (size_t r = 0; r < misspelt.size(); r++) {
+			const BRect& word = misspelt[r];
 			if (word.Intersects(page.frame)) {
 				r5_spell_draw_underline(this,
 					BPoint(word.left, word.bottom - 3.5f), word.Width());
@@ -301,7 +351,34 @@ PageView::Draw(BRect updateRect)
 		&& !fImageSelected && fAnchor.cell == fCaret.cell) {
 		BRect caret = fLayout.CaretRect(fCaret);
 		caret.right = caret.left + 1.0f / scale;
-		SetHighColor(0, 0, 0);
+		// Inverted, as BTextView draws it: seen on any text colour and on
+		// a selection or a highlight.
+		InvertRect(caret);
+	}
+	if (!fInputText.IsEmpty() && IsFocus()) {
+		// An input method's text before it is confirmed, at the caret,
+		// underlined.
+		BRect caret = fLayout.CaretRect(fCaret);
+		BFont font(be_plain_font);
+		font.SetSize(std::max(1.0f, caret.Height() * 0.75f));
+		font_height height;
+		font.GetHeight(&height);
+		float width = font.StringWidth(fInputText.String());
+		BRect area(caret.left, caret.top, caret.left + width, caret.bottom);
+		SetHighColor(ui_color(B_DOCUMENT_BACKGROUND_COLOR));
+		FillRect(area);
+		SetFont(&font);
+		SetHighColor(ui_color(B_DOCUMENT_TEXT_COLOR));
+		float baseline = caret.bottom - height.descent;
+		DrawString(fInputText.String(), BPoint(caret.left, baseline));
+		StrokeLine(BPoint(caret.left, baseline + 1),
+			BPoint(caret.left + width, baseline + 1));
+	}
+	if (fDropShown) {
+		// Where a drag would land.
+		BRect caret = fLayout.CaretRect(fDropPosition);
+		caret.right = caret.left + 2.0f / scale;
+		SetHighColor(ui_color(B_CONTROL_HIGHLIGHT_COLOR));
 		FillRect(caret);
 	}
 	PopState();
@@ -605,6 +682,17 @@ void
 PageView::_InvalidateCaret()
 {
 	Invalidate(_ToView(fLayout.CaretRect(fCaret)).InsetByCopy(-3, -2));
+}
+
+
+/*!	Only the drop caret is drawn again while something is dragged over the
+	page, as BTextView::_DragCaret() does: a whole page on every mouse move
+	made the window fall seconds behind, and a drop seemed to come late.
+*/
+void
+PageView::_InvalidateDropCaret()
+{
+	Invalidate(_ToView(fLayout.CaretRect(fDropPosition)).InsetByCopy(-3, -2));
 }
 
 
@@ -1136,6 +1224,31 @@ PageView::Copy()
 {
 	if (!HasSelection())
 		return;
+	BMessage selection;
+	_AddSelectionData(&selection);
+	if (!be_clipboard->Lock())
+		return;
+	be_clipboard->Clear();
+	BMessage* clip = be_clipboard->Data();
+	if (clip != NULL) {
+		char* name;
+		type_code type;
+		for (int32 i = 0; selection.GetInfo(B_MIME_TYPE, i, &name, &type)
+				== B_OK; i++) {
+			const void* data;
+			ssize_t size;
+			if (selection.FindData(name, B_MIME_TYPE, &data, &size) == B_OK)
+				clip->AddData(name, B_MIME_TYPE, data, size);
+		}
+		be_clipboard->Commit();
+	}
+	be_clipboard->Unlock();
+}
+
+
+void
+PageView::_AddSelectionData(BMessage* data) const
+{
 	BDocument fragment(fDocument->SectionAt(fCaret.section)->PageSetup(),
 		fDocument->DefaultAttributes());
 	if (fDocument->CopyRange(Selection(), &fragment) != B_OK)
@@ -1152,28 +1265,19 @@ PageView::Copy()
 	BMallocIO flattened;
 	status_t flattenStatus = fragment.Flatten(&flattened);
 
-	if (!be_clipboard->Lock())
-		return;
-	be_clipboard->Clear();
-	BMessage* clip = be_clipboard->Data();
-	if (clip != NULL) {
-		clip->AddData("text/plain", B_MIME_TYPE, text.String(),
-			text.Length());
-		if (runs != NULL) {
-			int32 size = 0;
-			void* data = BTextView::FlattenRunArray(runs, &size);
-			if (data != NULL) {
-				clip->AddData(kRunArrayMime, B_MIME_TYPE, data, size);
-				free(data);
-			}
+	data->AddData("text/plain", B_MIME_TYPE, text.String(), text.Length());
+	if (runs != NULL) {
+		int32 size = 0;
+		void* flat = BTextView::FlattenRunArray(runs, &size);
+		if (flat != NULL) {
+			data->AddData(kRunArrayMime, B_MIME_TYPE, flat, size);
+			free(flat);
 		}
-		if (flattenStatus == B_OK) {
-			clip->AddData(R5_DOCUMENT_MIME_TYPE, B_MIME_TYPE,
-				flattened.Buffer(), flattened.BufferLength());
-		}
-		be_clipboard->Commit();
 	}
-	be_clipboard->Unlock();
+	if (flattenStatus == B_OK) {
+		data->AddData(R5_DOCUMENT_MIME_TYPE, B_MIME_TYPE,
+			flattened.Buffer(), flattened.BufferLength());
+	}
 	BTextView::FreeRunArray(runs);
 }
 
@@ -1198,7 +1302,17 @@ PageView::Paste()
 {
 	if (!be_clipboard->Lock())
 		return;
-	BMessage* clip = be_clipboard->Data();
+	BMessage clip;
+	if (be_clipboard->Data() != NULL)
+		clip = *be_clipboard->Data();
+	be_clipboard->Unlock();
+	_InsertData(&clip);
+}
+
+
+void
+PageView::_InsertData(const BMessage* clip)
+{
 	const void* data = NULL;
 	ssize_t size = 0;
 	BDocument fragment(fDocument->SectionAt(fCaret.section)->PageSetup(),
@@ -1221,9 +1335,8 @@ PageView::Paste()
 		if (!haveFragment && plain.Length() > 0
 			&& clip->FindData(kRunArrayMime, B_MIME_TYPE, &data, &size)
 				== B_OK) {
-			int32 runSize = size;
-			text_run_array* runs = BTextView::UnflattenRunArray(data,
-				&runSize);
+			text_run_array* runs = BDocumentKit::unflatten_run_array(data,
+				size);
 			if (runs != NULL) {
 				haveFragment = fragment.SetToStyledText(plain.String(),
 					plain.Length(), runs) == B_OK;
@@ -1231,7 +1344,6 @@ PageView::Paste()
 			}
 		}
 	}
-	be_clipboard->Unlock();
 
 	if (haveFragment && fDocument->TrackChanges()) {
 		Do(BDocumentEdit::TrackedReplaceRange(fDocument, Selection(),
@@ -1286,6 +1398,8 @@ PageView::ChangeCase(int32 kind)
 void
 PageView::MakeFocus(bool focus)
 {
+	if (!focus)
+		_CancelInputMethod();
 	BView::MakeFocus(focus);
 	fCaretVisible = true;
 	_InvalidateCaret();
@@ -1543,6 +1657,7 @@ PageView::MouseDown(BPoint where)
 {
 	if (!IsFocus())
 		MakeFocus(true);
+	_CancelInputMethod();
 
 	int32 clicks = 1;
 	int32 modifiers = 0;
@@ -1621,6 +1736,13 @@ PageView::MouseDown(BPoint where)
 		fClickRange = fLayout.ParagraphAt(position);
 		Select(fClickRange);
 		fClickMode = 3;
+	} else if (HasSelection()
+		&& compare_positions(position, Selection().start) >= 0
+		&& compare_positions(position, Selection().end) <= 0) {
+		// In the selection: a drag, or a click when the mouse does not
+		// move (MouseUp()).
+		fDragStart = where;
+		fClickMode = kMaybeDrag;
 	} else {
 		_SetCaret(position, false);
 		fClickMode = 1;
@@ -1635,6 +1757,24 @@ PageView::MouseMoved(BPoint where, uint32 transit,
 	const BMessage* dragMessage)
 {
 	if (fClickMode == 0) {
+		// A drag over the page shows where it would land.
+		bool showDrop = dragMessage != NULL && transit != B_EXITED_VIEW
+			&& transit != B_OUTSIDE_VIEW;
+		if (showDrop || fDropShown) {
+			document_location position = showDrop
+				? fLayout.PositionAt(_ToCanvas(where)) : fDropPosition;
+			if (showDrop != fDropShown
+				|| compare_positions(position, fDropPosition) != 0) {
+				if (fDropShown)
+					_InvalidateDropCaret();
+				fDropShown = showDrop;
+				fDropPosition = position;
+				if (fDropShown)
+					_InvalidateDropCaret();
+			}
+		}
+		if (dragMessage == NULL)
+			_UpdateCursor(where);
 		BView::MouseMoved(where, transit, dragMessage);
 		return;
 	}
@@ -1647,6 +1787,30 @@ PageView::MouseMoved(BPoint where, uint32 transit,
 		Invalidate(_ToView(frame.OffsetByCopy(fMoveDelta)).InsetByCopy(-2, -2));
 		return;
 	}
+	if (fClickMode == kMaybeDrag) {
+		BPoint moved = where - fDragStart;
+		if (fabsf(moved.x) > 4 || fabsf(moved.y) > 4) {
+			fClickMode = 0;
+			_StartDrag(where);
+		}
+		return;
+	}
+	if (_ExtendSelection(where)) {
+		// Outside the view: the selection goes on growing while the
+		// mouse stays there, as in BTextView.
+		if (fScrollRunner == NULL) {
+			BMessage scroll(MSG_AUTO_SCROLL);
+			fScrollRunner = new BMessageRunner(BMessenger(this), &scroll,
+				50000);
+		}
+	} else
+		_StopAutoScroll();
+}
+
+
+bool
+PageView::_ExtendSelection(BPoint where)
+{
 	document_location position = fLayout.PositionAt(_ToCanvas(where));
 	if (fClickMode == 1)
 		_SetCaret(position, true);
@@ -1659,7 +1823,7 @@ PageView::MouseMoved(BPoint where, uint32 transit,
 				&& position.block != fClickRange.start.block)
 			|| (position.flow != BDocumentKit::B_BODY_FLOW
 				&& position.section != fClickRange.start.section))
-			return;
+			return !Bounds().Contains(where);
 		document_extent range = fClickMode == 2
 			? fLayout.WordAt(position) : fLayout.ParagraphAt(position);
 		_InvalidateSelection();
@@ -1686,7 +1850,17 @@ PageView::MouseMoved(BPoint where, uint32 transit,
 			fLayout.Height() * scale - bounds.Height()));
 		if (to != bounds.LeftTop())
 			ScrollTo(to);
+		return true;
 	}
+	return false;
+}
+
+
+void
+PageView::_StopAutoScroll()
+{
+	delete fScrollRunner;
+	fScrollRunner = NULL;
 }
 
 
@@ -1705,15 +1879,316 @@ PageView::MouseUp(BPoint where)
 			Window()->PostMessage(&move);
 		}
 		fMoveDelta = B_ORIGIN;
+	} else if (fClickMode == kMaybeDrag) {
+		// A click in the selection that did not drag: the caret goes there.
+		_SetCaret(fLayout.PositionAt(_ToCanvas(where)), false);
 	}
 	fClickMode = 0;
+	_StopAutoScroll();
 	BView::MouseUp(where);
+}
+
+
+void
+PageView::_UpdateCursor(BPoint where)
+{
+	BPoint canvas = _ToCanvas(where);
+	int32 kind = 0;
+	document_location image;
+	bool onPage = false;
+	for (int32 i = 0; i < fLayout.CountPages() && !onPage; i++)
+		onPage = fLayout.PageAt(i).frame.Contains(canvas);
+	if (onPage && _CardAt(canvas) == 0 && !fLayout.ImageAt(canvas, &image)) {
+		kind = 1;
+		// Command and click follows a link (_FollowLink()).
+		document_location heading;
+		if ((modifiers() & B_COMMAND_KEY) != 0
+			&& (fLayout.ContentsEntryAt(canvas, &heading)
+				|| LinkAt(fLayout.PositionAt(canvas), NULL) != 0)) {
+			kind = 2;
+		}
+	}
+	if (kind == fCursorKind)
+		return;
+	fCursorKind = kind;
+	BCursor cursor(kind == 1 ? B_CURSOR_ID_I_BEAM
+		: kind == 2 ? B_CURSOR_ID_FOLLOW_LINK : B_CURSOR_ID_SYSTEM_DEFAULT);
+	SetViewCursor(&cursor);
+}
+
+
+void
+PageView::_StartDrag(BPoint where)
+{
+	BMessage drag(B_MIME_DATA);
+	_AddSelectionData(&drag);
+	drag.AddPointer("writan:source", this);
+	fDragRange = Selection();
+	BRect frame;
+	for (size_t i = 0; i < fSelectionRects.size(); i++)
+		frame = frame.IsValid() ? frame | _ToView(fSelectionRects[i])
+			: _ToView(fSelectionRects[i]);
+	if (!frame.IsValid())
+		frame.Set(where.x - 8, where.y - 8, where.x + 8, where.y + 8);
+	DragMessage(&drag, frame & Bounds(), this);
+}
+
+
+void
+PageView::_Dropped(BMessage* message)
+{
+	if (fDropShown)
+		_InvalidateDropCaret();
+	fDropShown = false;
+	BPoint point = message->DropPoint();
+	ConvertFromScreen(&point);
+	document_location position = fLayout.PositionAt(_ToCanvas(point));
+
+	// Files: a picture goes in at the drop, any other file is opened.
+	entry_ref ref;
+	bool hadFiles = false;
+	for (int32 i = 0; message->FindRef("refs", i, &ref) == B_OK; i++) {
+		hadFiles = true;
+		BMimeType type;
+		bool picture = BMimeType::GuessMimeType(&ref, &type) == B_OK
+			&& strncmp(type.Type(), "image/", 6) == 0;
+		if (picture && position.cell == 0) {
+			_SetCaret(position, false);
+			BMessage insert(MSG_IMAGE_FILE);
+			insert.AddRef("refs", &ref);
+			Window()->PostMessage(&insert);
+		} else if (!picture) {
+			BMessage open(B_REFS_RECEIVED);
+			open.AddRef("refs", &ref);
+			be_app->PostMessage(&open);
+		}
+	}
+	if (hadFiles)
+		return;
+
+	// A drag out of this page moves the text; with Control or Option it
+	// is copied.
+	void* source = NULL;
+	if (!message->IsSourceRemote()
+		&& message->FindPointer("writan:source", &source) == B_OK
+		&& source == this
+		&& (modifiers() & (B_CONTROL_KEY | B_OPTION_KEY)) == 0) {
+		_MoveRange(fDragRange, position);
+		return;
+	}
+	document_extent at = { position, position };
+	Select(at);
+	_InsertData(message);
+}
+
+
+static bool
+same_container(const document_location& a, const document_location& b)
+{
+	return a.section == b.section && a.flow == b.flow && a.note == b.note
+		&& a.cell == b.cell && (a.cell == 0 || a.block == b.block);
+}
+
+
+/*!	Where `position`, after `range`, is once the text of `range` is gone;
+	false when that is not plain to see (another section).
+*/
+static bool
+position_after_delete(const document_location& position,
+	const document_extent& range, document_location* moved)
+{
+	if (!same_container(position, range.end)
+		|| !same_container(range.start, range.end)) {
+		return false;
+	}
+	*moved = position;
+	bool inCell = position.cell != 0;
+	int32 index = inCell ? position.cell_block : position.block;
+	int32 endIndex = inCell ? range.end.cell_block : range.end.block;
+	int32 startIndex = inCell ? range.start.cell_block : range.start.block;
+	if (index == endIndex) {
+		moved->offset = range.start.offset + position.offset
+			- range.end.offset;
+		index = startIndex;
+	} else
+		index -= endIndex - startIndex;
+	if (inCell)
+		moved->cell_block = index;
+	else
+		moved->block = index;
+	return true;
+}
+
+
+/*!	The text of `range` moved to `to`, as one undo step. The moved text is
+	selected after it.
+*/
+void
+PageView::_MoveRange(const document_extent& range,
+	const document_location& to)
+{
+	if (compare_positions(to, range.start) >= 0
+		&& compare_positions(to, range.end) <= 0) {
+		// Dropped onto itself.
+		document_extent at = { to, to };
+		Select(at);
+		return;
+	}
+	BDocument fragment(fDocument->SectionAt(range.start.section)->PageSetup(),
+		fDocument->DefaultAttributes());
+	if (fDocument->CopyRange(range, &fragment) != B_OK)
+		return;
+	bool tracked = fDocument->TrackChanges();
+	BString author = writan_author();
+	time_t when = time(NULL);
+	document_extent at = { to, to };
+	bool before = compare_positions(to, range.start) < 0;
+
+	// The edit that comes second leaves the positions of the first one
+	// alone: before the text, it is deleted first; after it, inserted
+	// first. The second is made for the document as the first leaves it.
+	BDocumentEdit* first;
+	if (before) {
+		first = tracked ? BDocumentEdit::TrackedDeleteRange(fDocument, range,
+				author.String(), when)
+			: BDocumentEdit::DeleteRange(fDocument, range);
+	} else {
+		first = tracked ? BDocumentEdit::TrackedReplaceRange(fDocument, at,
+				&fragment, author.String(), when)
+			: BDocumentEdit::ReplaceRange(fDocument, at, &fragment,
+				BDocumentKit::B_EDIT_INSERT);
+	}
+	if (first == NULL || first->Do(fDocument) != B_OK) {
+		delete first;
+		return;
+	}
+	BDocumentEdit* second;
+	if (before) {
+		second = tracked ? BDocumentEdit::TrackedReplaceRange(fDocument, at,
+				&fragment, author.String(), when)
+			: BDocumentEdit::ReplaceRange(fDocument, at, &fragment,
+				BDocumentKit::B_EDIT_INSERT);
+	} else {
+		second = tracked ? BDocumentEdit::TrackedDeleteRange(fDocument,
+				range, author.String(), when)
+			: BDocumentEdit::DeleteRange(fDocument, range);
+	}
+	document_extent inserted = before && second != NULL
+		? second->ExtentAfter() : first->ExtentAfter();
+	if (first->Undo(fDocument) != B_OK) {
+		// Out of memory half way: the document is as `first` left it and
+		// no step of the history matches it any more.
+		delete first;
+		delete second;
+		fHistory->Clear();
+		_DocumentChanged();
+		return;
+	}
+	BDocumentEdit* joined = BDocumentEdit::Join(first, second);
+	if (joined == NULL)
+		return;
+	fHistory->BreakMerge();
+	if (Do(joined) != B_OK)
+		return;
+	// The moved text, selected.
+	document_extent moved = { to, inserted.end };
+	if (!before && !tracked
+		&& (!position_after_delete(to, range, &moved.start)
+			|| !position_after_delete(inserted.end, range, &moved.end))) {
+		return;
+	}
+	Select(moved);
+}
+
+
+void
+PageView::_InputMethod(BMessage* message)
+{
+	int32 opcode = 0;
+	if (message->FindInt32("be:opcode", &opcode) != B_OK)
+		return;
+	switch (opcode) {
+		case B_INPUT_METHOD_STARTED:
+			message->FindMessenger("be:reply_to", &fInputMethod);
+			fInputText = "";
+			break;
+		case B_INPUT_METHOD_STOPPED:
+			fInputMethod = BMessenger();
+			fInputText = "";
+			Invalidate();
+			break;
+		case B_INPUT_METHOD_CHANGED:
+		{
+			const char* text = message->GetString("be:string", "");
+			if (message->GetBool("be:confirmed", false)) {
+				fInputText = "";
+				if (text[0] != '\0')
+					InsertText(text, true);
+			} else
+				fInputText = text;
+			Invalidate();
+			break;
+		}
+		case B_INPUT_METHOD_LOCATION_REQUEST:
+		{
+			if (!fInputMethod.IsValid())
+				break;
+			// Where each character of the text not yet confirmed is.
+			float scale = Scale();
+			BRect caret = _ToView(fLayout.CaretRect(fCaret));
+			BFont font(be_plain_font);
+			font.SetSize(std::max(1.0f,
+				fLayout.CaretRect(fCaret).Height() * 0.75f));
+			BMessage reply(B_INPUT_METHOD_EVENT);
+			reply.AddInt32("be:opcode", B_INPUT_METHOD_LOCATION_REQUEST);
+			int32 length = fInputText.Length();
+			for (int32 offset = 0; offset < length || offset == 0;) {
+				BString before;
+				fInputText.CopyInto(before, 0, offset);
+				BPoint where(caret.left + font.StringWidth(before) * scale,
+					caret.top);
+				ConvertToScreen(&where);
+				reply.AddPoint("be:location_reply", where);
+				reply.AddFloat("be:height_reply", caret.Height());
+				if (offset >= length)
+					break;
+				offset++;
+				while (offset < length
+					&& (fInputText.ByteAt(offset) & 0xc0) == 0x80)
+					offset++;
+			}
+			fInputMethod.SendMessage(&reply);
+			break;
+		}
+	}
+}
+
+
+void
+PageView::_CancelInputMethod()
+{
+	if (!fInputMethod.IsValid())
+		return;
+	if (!fInputText.IsEmpty()) {
+		BMessage stop(B_INPUT_METHOD_EVENT);
+		stop.AddInt32("be:opcode", B_INPUT_METHOD_STOPPED);
+		fInputMethod.SendMessage(&stop);
+	}
+	fInputMethod = BMessenger();
+	fInputText = "";
+	Invalidate();
 }
 
 
 void
 PageView::MessageReceived(BMessage* message)
 {
+	// A dropped message first, whatever it is, as in BTextView.
+	if (message->WasDropped()) {
+		_Dropped(message);
+		return;
+	}
+
 	switch (message->what) {
 		case MSG_CARET_BLINK:
 			if (!HasSelection() && IsFocus() && fActive) {
@@ -1724,6 +2199,22 @@ PageView::MessageReceived(BMessage* message)
 		case B_COLORS_UPDATED:
 			Invalidate();
 			break;
+		case B_INPUT_METHOD_EVENT:
+			_InputMethod(message);
+			break;
+		case MSG_AUTO_SCROLL:
+		{
+			BPoint where;
+			uint32 buttons = 0;
+			GetMouse(&where, &buttons, false);
+			if (buttons == 0 || fClickMode < 1 || fClickMode > 3) {
+				_StopAutoScroll();
+				break;
+			}
+			if (!_ExtendSelection(where))
+				_StopAutoScroll();
+			break;
+		}
 		case MSG_EDIT_COMMENT:
 			EditComment(message->GetInt32("id", 0));
 			break;
@@ -1792,11 +2283,19 @@ PageView::_MisspellingRects()
 // #pragma mark - review (round 6)
 
 
-static const float kCardGap = 18;		// from the page's right edge
-static const float kCardWidth = 210;
-static const float kCardPad = 7;
-static const float kCardNameSize = 9;
-static const float kCardTextSize = 9.5f;
+// The card's sizes follow the system font (12 points is 1).
+static float
+card_scale()
+{
+	return be_plain_font->Size() / 12.0f;
+}
+
+
+static float card_gap() { return 18 * card_scale(); }	// from the page
+static float card_width() { return 210 * card_scale(); }
+static float card_pad() { return 7 * card_scale(); }
+static float card_name_size() { return 9 * card_scale(); }
+static float card_text_size() { return 9.5f * card_scale(); }
 static const float kCardEditorLines = 3;
 
 
@@ -1849,6 +2348,47 @@ private:
 };
 
 
+/*!	A word wider than the card, broken between graphemes: every full line
+	goes into `lines`, and the rest is returned.
+*/
+static BString
+break_long_word(const BFont& font, const BString& word, float width,
+	std::vector<BString>& lines)
+{
+	UErrorCode status = U_ZERO_ERROR;
+	UText* text = utext_openUTF8(NULL, word.String(), word.Length(),
+		&status);
+	UBreakIterator* breaks = ubrk_open(UBRK_CHARACTER, NULL, NULL, 0,
+		&status);
+	if (U_SUCCESS(status))
+		ubrk_setUText(breaks, text, &status);
+	if (U_FAILURE(status)) {
+		ubrk_close(breaks);
+		utext_close(text);
+		return word;
+	}
+	int32 start = 0;
+	int32 fits = -1;
+	for (int32 end = ubrk_following(breaks, 0); end != UBRK_DONE;
+			end = ubrk_next(breaks)) {
+		BString piece;
+		word.CopyInto(piece, start, end - start);
+		if (fits > start && font.StringWidth(piece) > width) {
+			BString line;
+			word.CopyInto(line, start, fits - start);
+			lines.push_back(line);
+			start = fits;
+		}
+		fits = end;
+	}
+	ubrk_close(breaks);
+	utext_close(text);
+	BString rest;
+	word.CopyInto(rest, start, word.Length() - start);
+	return rest;
+}
+
+
 static void
 wrap_text(const BFont& font, const char* text, float width,
 	std::vector<BString>& lines)
@@ -1880,6 +2420,8 @@ wrap_text(const BFont& font, const char* text, float width,
 				line = word;
 			} else
 				line = longer;
+			if (font.StringWidth(line) > width)
+				line = break_long_word(font, line, width, lines);
 			at = space + 1;
 		}
 		lines.push_back(line);
@@ -1947,9 +2489,9 @@ PageView::_LayoutComments()
 	if (!fShowComments)
 		return;
 	BFont name(be_bold_font);
-	name.SetSize(kCardNameSize);
+	name.SetSize(card_name_size());
 	BFont text(be_plain_font);
-	text.SetSize(kCardTextSize);
+	text.SetSize(card_text_size());
 	font_height nameHeight;
 	name.GetHeight(&nameHeight);
 	font_height textHeight;
@@ -1958,7 +2500,18 @@ PageView::_LayoutComments()
 		+ nameHeight.leading) + 1;
 	float textLine = ceilf(textHeight.ascent + textHeight.descent
 		+ textHeight.leading);
-	float textWidth = kCardWidth - 2 * kCardPad - 3;
+	float textWidth = card_width() - 2 * card_pad() - 3;
+
+	// The replies of each comment, found once: not a pass over all
+	// comments for each one.
+	std::map<int32, std::vector<int32> > replies;
+	for (int32 r = 0; r < fDocument->CountComments(); r++) {
+		int32 reply = fDocument->CommentIDAt(r);
+		int32 replyParent = 0;
+		if (fDocument->GetComment(reply, NULL, NULL, NULL, &replyParent,
+				NULL) == B_OK && replyParent != 0)
+			replies[replyParent].push_back(reply);
+	}
 
 	for (int32 i = 0; i < fDocument->CountComments(); i++) {
 		int32 id = fDocument->CommentIDAt(i);
@@ -1977,7 +2530,9 @@ PageView::_LayoutComments()
 			fDocument->AuthorIndex(author));
 		card.editor = BRect();
 		document_extent range;
-		if (fDocument->GetCommentExtent(id, &range) == B_OK) {
+		card.hasRange = fDocument->GetCommentExtent(id, &range) == B_OK;
+		card.range = range;
+		if (card.hasRange) {
 			card.anchor = fLayout.CaretRect(range.start);
 			const PageBox& page = fLayout.PageAt(std::max<int32>(0,
 				fLayout.PageOf(range.start)));
@@ -1991,14 +2546,11 @@ PageView::_LayoutComments()
 
 		// The comment, then its replies.
 		std::vector<int32> ids(1, id);
-		for (int32 r = 0; r < fDocument->CountComments(); r++) {
-			int32 reply = fDocument->CommentIDAt(r);
-			int32 replyParent = 0;
-			if (fDocument->GetComment(reply, NULL, NULL, NULL, &replyParent,
-					NULL) == B_OK && replyParent == id)
-				ids.push_back(reply);
-		}
-		float y = kCardPad;
+		std::map<int32, std::vector<int32> >::const_iterator own
+			= replies.find(id);
+		if (own != replies.end())
+			ids.insert(ids.end(), own->second.begin(), own->second.end());
+		float y = card_pad();
 		for (size_t e = 0; e < ids.size(); e++) {
 			CommentCard::Entry entry;
 			entry.id = ids[e];
@@ -2007,14 +2559,16 @@ PageView::_LayoutComments()
 			fDocument->GetComment(ids[e], &entry.author, &entryWhen,
 				&entryText, NULL, NULL);
 			entry.when = comment_time(entryWhen);
+			entry.color = DocumentLayout::AuthorColor(
+				fDocument->AuthorIndex(entry.author));
 			entry.top = y;
 			y += nameLine;
 			entry.textTop = y;
 			bool editing = fEditor != NULL && fEditorComment == ids[e]
 				&& (fEditorMode == 1 || fEditorMode == 2);
 			if (editing) {
-				card.editor = BRect(kCardPad + 3, y,
-					kCardWidth - kCardPad, y + kCardEditorLines * textLine);
+				card.editor = BRect(card_pad() + 3, y,
+					card_width() - card_pad(), y + kCardEditorLines * textLine);
 				y = card.editor.bottom;
 			} else {
 				wrap_text(text, entryText.String(), textWidth, entry.lines);
@@ -2025,13 +2579,13 @@ PageView::_LayoutComments()
 			card.entries.push_back(entry);
 		}
 		if (fEditor != NULL && fEditorComment == id && fEditorMode == 3) {
-			card.editor = BRect(kCardPad + 3, y, kCardWidth - kCardPad,
+			card.editor = BRect(card_pad() + 3, y, card_width() - card_pad(),
 				y + kCardEditorLines * textLine);
 			y = card.editor.bottom + 6;
 		}
-		float height = y - 6 + kCardPad;
-		card.frame = BRect(card.pageRight + kCardGap, 0,
-			card.pageRight + kCardGap + kCardWidth, height);
+		float height = y - 6 + card_pad();
+		card.frame = BRect(card.pageRight + card_gap(), 0,
+			card.pageRight + card_gap() + card_width(), height);
 		fCards->push_back(card);
 	}
 
@@ -2059,13 +2613,36 @@ PageView::_DrawComments(BRect canvas)
 {
 	if (fCards->empty())
 		return;
-	int32 current = CurrentComment();
+	// As CurrentComment(), from the ranges the cards keep: drawing does not
+	// look through the document.
+	int32 current = 0;
+	int32 parent = 0;
+	if (fChosenComment != 0 && fDocument->GetComment(fChosenComment, NULL,
+			NULL, NULL, &parent, NULL) == B_OK)
+		current = fChosenComment;
+	bool chosenOne = current != 0;
+	document_extent best;
+	for (size_t i = 0; !chosenOne && i < fCards->size(); i++) {
+		const CommentCard& card = (*fCards)[i];
+		const document_extent& range = card.range;
+		if (!card.hasRange || range.start.flow != fCaret.flow
+			|| range.start.section != fCaret.section
+			|| range.start.cell != fCaret.cell
+			|| range.start.note != fCaret.note
+			|| compare_positions(range.start, fCaret) > 0
+			|| compare_positions(fCaret, range.end) > 0)
+			continue;
+		if (current == 0 || compare_positions(range.start, best.start) > 0) {
+			current = card.id;
+			best = range;
+		}
+	}
 	BFont name(be_bold_font);
-	name.SetSize(kCardNameSize);
+	name.SetSize(card_name_size());
 	BFont small(be_plain_font);
-	small.SetSize(kCardNameSize - 1);
+	small.SetSize(card_name_size() - 1);
 	BFont text(be_plain_font);
-	text.SetSize(kCardTextSize);
+	text.SetSize(card_text_size());
 	font_height nameHeight;
 	name.GetHeight(&nameHeight);
 	font_height textHeight;
@@ -2073,6 +2650,15 @@ PageView::_DrawComments(BRect canvas)
 	float textLine = ceilf(textHeight.ascent + textHeight.descent
 		+ textHeight.leading);
 	float scale = Scale();
+	// The cards sit beside the pages, on the panel: in the document
+	// colours, so that they follow a dark look.
+	rgb_color paper = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
+	rgb_color ink = ui_color(B_DOCUMENT_TEXT_COLOR);
+	rgb_color faint = mix_color(ink, paper, 128);
+	rgb_color resolvedPaper = tint_color(paper, paper.IsLight()
+		? B_DARKEN_1_TINT : B_LIGHTEN_1_TINT);
+	rgb_color border = tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+		B_DARKEN_2_TINT);
 	SetDrawingMode(B_OP_OVER);
 	for (size_t i = 0; i < fCards->size(); i++) {
 		const CommentCard& card = (*fCards)[i];
@@ -2083,7 +2669,7 @@ PageView::_DrawComments(BRect canvas)
 		// The thin line from the text to the card.
 		rgb_color line = card.color;
 		if (card.resolved || !chosen)
-			line = mix_color(line, make_color(255, 255, 255), 110);
+			line = mix_color(line, paper, 110);
 		SetHighColor(line);
 		SetPenSize((chosen ? 1.5f : 1.0f) / scale);
 		BPoint from(card.anchor.left, card.anchor.bottom);
@@ -2092,11 +2678,9 @@ PageView::_DrawComments(BRect canvas)
 		StrokeLine(corner, BPoint(card.frame.left, card.frame.top + 9));
 
 		// The card.
-		SetHighColor(card.resolved ? make_color(244, 244, 244)
-			: make_color(255, 255, 255));
+		SetHighColor(card.resolved ? resolvedPaper : paper);
 		FillRect(card.frame);
-		SetHighColor(chosen ? ui_color(B_CONTROL_HIGHLIGHT_COLOR)
-			: make_color(206, 206, 206));
+		SetHighColor(chosen ? ui_color(B_CONTROL_HIGHLIGHT_COLOR) : border);
 		SetPenSize((chosen ? 2.0f : 1.0f) / scale);
 		StrokeRect(card.frame);
 		SetPenSize(1);
@@ -2106,29 +2690,26 @@ PageView::_DrawComments(BRect canvas)
 
 		for (size_t e = 0; e < card.entries.size(); e++) {
 			const CommentCard::Entry& entry = card.entries[e];
-			float left = card.frame.left + kCardPad + 3;
+			float left = card.frame.left + card_pad() + 3;
 			float baseline = card.frame.top + entry.top + nameHeight.ascent;
 			SetFont(&name);
 			// Each name in its author's colour; a reply's may differ.
-			SetHighColor(card.resolved ? make_color(120, 120, 120)
-				: DocumentLayout::AuthorColor(
-					fDocument->AuthorIndex(entry.author)));
+			SetHighColor(card.resolved ? faint : entry.color);
 			BString who = entry.author;
-			name.TruncateString(&who, B_TRUNCATE_END, kCardWidth * 0.55f);
+			name.TruncateString(&who, B_TRUNCATE_END, card_width() * 0.55f);
 			DrawString(who.String(), BPoint(left, baseline));
 			SetFont(&small);
-			SetHighColor(128, 128, 128);
+			SetHighColor(faint);
 			BString when = entry.when;
 			// A resolved comment says so in place of its time.
 			if (e == 0 && card.resolved)
 				when = B_TRANSLATE("Resolved");
 			small.TruncateString(&when, B_TRUNCATE_BEGINNING,
-				kCardWidth * 0.42f);
-			DrawString(when.String(), BPoint(card.frame.right - kCardPad
+				card_width() * 0.42f);
+			DrawString(when.String(), BPoint(card.frame.right - card_pad()
 				- small.StringWidth(when.String()), baseline));
 			SetFont(&text);
-			SetHighColor(card.resolved ? make_color(120, 120, 120)
-				: make_color(34, 34, 34));
+			SetHighColor(card.resolved ? faint : ink);
 			for (size_t l = 0; l < entry.lines.size(); l++) {
 				DrawString(entry.lines[l].String(), BPoint(left,
 					card.frame.top + entry.textTop + l * textLine
@@ -2224,6 +2805,7 @@ PageView::NewComment()
 	}
 	fEditorRange = range;
 	_StartEditor(id, 1);
+	fEditorEdit = fHistory->UndoEdit();
 }
 
 
@@ -2372,7 +2954,7 @@ PageView::_PlaceEditor()
 		fEditor->MoveTo(frame.LeftTop());
 		fEditor->ResizeTo(frame.Width(), frame.Height());
 		BFont font(be_plain_font);
-		font.SetSize(kCardTextSize * Scale());
+		font.SetSize(card_text_size() * Scale());
 		fEditor->SetFontAndColor(&font);
 		fEditor->SetTextRect(fEditor->Bounds().InsetByCopy(2, 2));
 		return;
@@ -2392,8 +2974,10 @@ PageView::_FinishEditor(bool keep)
 	fEditor = NULL;
 	int32 id = fEditorComment;
 	int32 mode = fEditorMode;
+	const BDocumentEdit* made = fEditorEdit;
 	fEditorComment = 0;
 	fEditorMode = 0;
+	fEditorEdit = NULL;
 	editor->RemoveSelf();
 	delete editor;
 	MakeFocus(true);
@@ -2401,14 +2985,20 @@ PageView::_FinishEditor(bool keep)
 	switch (mode) {
 		case 1:
 			// The empty comment made the card; the comment with its text is
-			// one step of undo.
-			Undo();
+			// one step of undo. When something else was done since, undo
+			// would take that back instead: the empty comment is removed.
+			if (made != NULL && fHistory->UndoEdit() == made)
+				Undo();
+			else if (fDocument->GetComment(id, NULL, NULL, NULL, NULL, NULL)
+					== B_OK) {
+				Do(BDocumentEdit::RemoveComment(fDocument, id, Selection()));
+			}
 			if (keep && !text.IsEmpty()) {
-				int32 made = 0;
+				int32 added = 0;
 				if (Do(BDocumentEdit::InsertComment(fDocument, fEditorRange,
 						writan_author().String(), time(NULL), text.String(),
-						&made)) == B_OK)
-					fChosenComment = made;
+						&added)) == B_OK)
+					fChosenComment = added;
 			}
 			break;
 		case 2:

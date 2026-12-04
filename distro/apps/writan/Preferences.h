@@ -9,6 +9,7 @@
 #include <Rect.h>
 #include <String.h>
 
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -65,6 +66,11 @@ struct WritanPreferences {
 // own thread). Setting them saves them.
 WritanPreferences writan_preferences();
 void writan_set_preferences(const WritanPreferences& preferences);
+// Changes the settings under their lock and saves them; returns the result.
+// Use it to change some fields: a window that set the whole struct would
+// undo what another window changed meanwhile.
+WritanPreferences writan_change_preferences(
+	const std::function<void(WritanPreferences&)>& change);
 
 // The folder of Writan's settings and recovery copies; created.
 status_t writan_settings_directory(BString* path, const char* sub = NULL);
@@ -74,6 +80,9 @@ status_t writan_settings_directory(BString* path, const char* sub = NULL);
 BString writan_format_length(float points, int32 units);
 bool writan_parse_length(const char* text, int32 units, float* points);
 const char* writan_unit_label(int32 units);
+// A font size as the person's language writes numbers ("10,5" in Dutch),
+// with " pt" after it when `withUnit`.
+BString writan_format_point_size(float size, bool withUnit);
 
 // The name on new changes and comments: the setting, else the full name of
 // the signed-in account, else its login name.

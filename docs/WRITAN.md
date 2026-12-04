@@ -63,7 +63,15 @@ its preview the first time Writan saves it.
 ## Saving and recovery
 
 - With "Save automatically" on (the default), a document with a file is saved
-  3 seconds after the last change. There is no other safety copy.
+  3 seconds after the last change, over the file only when nothing is lost:
+  an R5 document, or an ODT or DOCX file whose "can't keep" note is empty.
+  Otherwise the change goes to a recovery copy, and closing asks whether to
+  save (code review of 4 Dec 2026, A2).
+- Every save goes through `r5_replace_file()`: the new file is written next
+  to the old one and replaces it in one step, with the old file's own
+  attributes and permissions. A crash or a full disk leaves the old file.
+- Save as asks before replacing a file when Writan added the extension to
+  the typed name.
 - An untitled document gets a recovery copy in
   `~/config/settings/Writan/recovery` 3 seconds after the last change. It is
   removed when the document is saved or closed without saving. On the next
@@ -144,7 +152,8 @@ default page size and units come from the country in the locale settings.
 ## Keys
 
 Command with N, O, S, Shift+S, P, W, Q, Z, Shift+Z, X, C, V, A, B, I, U,
-Shift+L/E/R/J (alignment), ] and [ (indent), + or = and − (zoom), 0 (actual
+L/E/R/J (alignment, as in Word), Shift+E (Track changes), Shift+R (ruler),
+] and [ (indent), + or = and − (zoom), 0 (actual
 size), Shift + and Shift − (font size), comma (Settings). Option or Control
 with an arrow moves by word. Shift+Enter is a line break. A window shortcut
 matches the typed character, so on keyboards where + needs Shift, Command+=
@@ -330,6 +339,35 @@ before this pull request; "this PR" is new here.
 | Charts you can edit in Word | a chart block, no workbook | the chart, not the workbook | the chart | the chart | the chart | `odf/src/text/writer/charts.rs`, `docx/src/chart_spec.rs` | left out (#4835): not a small addition |
 | ODT package Word can open | n/a | n/a | deflate, version 20, sizes in the local header | n/a | stored `mimetype` first, version 20, sizes in the local header, ASCII names | `odf/src/text/package.rs` (the package); WordCraft `crates/validate/tests/common/raw_zip.rs` | done in this PR (round 1 commit); the Word test is in `CHANGELOG.md` |
 | Comment cards inside the default window | n/a | n/a | n/a | n/a | n/a | n/a (the window is Writan's) | done in this PR (round 1 commit); the screenshot is in `CHANGELOG.md` |
+
+## Code review of 4 Dec 2026
+
+`generated/WRITAN-REVIEW-4DEC.md` listed 93 findings in the window (A),
+the layout and Document Kit (B) and the translators (C). Fixed in three
+commits, except:
+
+- B8, incremental relayout after an edit: needs layout checkpoints per
+  block, its own round. A long document still lays out whole after each
+  change.
+- B31, a reason when an edit factory returns NULL: an API choice (an
+  out-parameter on every factory, or one `LastError()`), left to the owner.
+- A29: `FontFiles.cpp` stays portable C++ (no `BDirectory`, `BLocker`),
+  because the layout test also runs on the build host.
+
+What the page does now: an I-beam over a page and a link cursor with
+Command over a link; input methods (the text being composed is drawn at
+the caret, in the system font, not yet the document font); dragging past
+the edge scrolls; a selection can be dragged and dropped (moved inside
+the document, copied with Control or Option, or into another program),
+and text, pictures and files can be dropped in. While something is
+dragged over the page only the drop caret is drawn again, as in
+`BTextView::_DragCaret()`. Comment cards and the inactive selection use
+the system colours.
+
+The DOCX and ODT translators are `BaseTranslator`s with a settings view in
+DataTranslations. The hostile samples for C1-C8 are in
+`distro/apps/writan/test/hostile` (`make_hostile.py`), opened by
+`WritanHostileTest`.
 
 ## Limits in round 6
 

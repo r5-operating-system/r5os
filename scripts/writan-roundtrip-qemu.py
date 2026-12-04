@@ -11,6 +11,11 @@ copied to <out-dir>/up, where writan-docx-samples.ps1 -Check
 stop another QEMU. The image copy and the stage are removed at the end.
 
 Usage: writan-roundtrip-qemu.py <image> <out-dir> <samples>
+
+R5_WRITAN_GUEST names another guest script (writan-review-guest.sh), and
+R5_WRITAN_TEST a WritanHostileTest binary, planted with the hostile set in
+/boot/home/hostile. R5_WRITAN_TOOL plants WritanGuestTool. The samples may
+be .docx, .odt, .rtf and .png.
 """
 
 import glob
@@ -26,7 +31,44 @@ _spec = importlib.util.spec_from_file_location(
     "writan_hostile", os.path.join(ROOT, "scripts", "writan-hostile-qemu.py"))
 hostile = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(hostile)
-GUEST = os.path.join(ROOT, "scripts", "writan-roundtrip-guest.sh")
+GUEST = os.environ.get("R5_WRITAN_GUEST",
+    os.path.join(ROOT, "scripts", "writan-roundtrip-guest.sh"))
+TEST = os.environ.get("R5_WRITAN_TEST", "")
+TOOL = os.environ.get("R5_WRITAN_TOOL", "")
+
+
+def pointer(qmp, x, y):
+    ax = int(float(x) * 32767 / (hostile.SCREEN_W - 1))
+    ay = int(float(y) * 32767 / (hostile.SCREEN_H - 1))
+    qmp.call("input-send-event", {"events": [
+        {"type": "abs", "data": {"axis": "x", "value": ax}},
+        {"type": "abs", "data": {"axis": "y", "value": ay}}]})
+
+
+def button(qmp, down):
+    qmp.call("input-send-event", {"events": [
+        {"type": "btn", "data": {"down": down, "button": "left"}}]})
+
+
+def key(qmp, name, down):
+    qmp.call("input-send-event", {"events": [
+        {"type": "key", "data": {"down": down, "key": {
+            "type": "qcode", "data": name}}}]})
+
+
+def slow_drag(qmp, x1, y1, x2, y2):
+    # A drag a person makes: press, a short wait, small steps, a wait over
+    # the target, release.
+    pointer(qmp, x1, y1)
+    time.sleep(0.3)
+    button(qmp, True)
+    time.sleep(0.3)
+    for step in range(1, 21):
+        pointer(qmp, float(x1) + (float(x2) - float(x1)) * step / 20,
+                float(y1) + (float(y2) - float(y1)) * step / 20)
+        time.sleep(0.08)
+    time.sleep(0.6)
+    button(qmp, False)
 # Characters of a file name as QEMU key codes; letters and digits are
 # their own.
 KEYS = {"-": "minus", ".": "dot", "_": "shift+minus"}
@@ -38,8 +80,8 @@ def main():
         return 2
     source = sys.argv[1]
     out = os.path.abspath(sys.argv[2])
-    samples = sorted(glob.glob(os.path.join(sys.argv[3], "*.docx"))
-                     + glob.glob(os.path.join(sys.argv[3], "*.odt")))
+    samples = sorted(sum((glob.glob(os.path.join(sys.argv[3], pattern))
+        for pattern in ("*.docx", "*.odt", "*.rtf", "*.png")), []))
     up = os.path.join(out, "up")
     os.makedirs(up, exist_ok=True)
     image = os.path.join("/tmp", "writan-roundtrip.image")
@@ -74,6 +116,15 @@ def main():
     for sample in samples:
         cmds.append("cp :%s myfs/home/rt/%s"
                     % (sample, os.path.basename(sample)))
+    if TOOL:
+        cmds += ["rm myfs/home/WritanGuestTool",
+                 "cp :%s myfs/home/WritanGuestTool" % TOOL]
+    if TEST:
+        cmds += ["mkdir myfs/home/hostile", "rm myfs/home/WritanHostileTest",
+                 "cp :%s myfs/home/WritanHostileTest" % TEST]
+        for name in sorted(os.listdir(hostile.HOSTILE)):
+            cmds.append("cp :%s/%s myfs/home/hostile/%s"
+                        % (hostile.HOSTILE, name, name))
     text = hostile.bfs(image, cmds)
     if "Unmounting FS failed" in text:
         print(text[-2000:])
@@ -137,6 +188,25 @@ def main():
                     qmp.shot(os.path.join(out, words[1] + ".ppm"))
                 elif words[0] == "key" and len(words) > 1:
                     qmp.keys(words[1])
+                elif words[0] == "click" and len(words) > 2:
+                    qmp.click(words[1], words[2],
+                              words[3] if len(words) > 3 else None)
+                elif words[0] == "drag" and len(words) > 4:
+                    qmp.drag(words[1], words[2], words[3], words[4])
+                elif words[0] == "slowdrag" and len(words) > 4:
+                    slow_drag(qmp, words[1], words[2], words[3], words[4])
+                elif words[0] == "move" and len(words) > 2:
+                    pointer(qmp, words[1], words[2])
+                elif words[0] == "press" and len(words) > 2:
+                    pointer(qmp, words[1], words[2])
+                    time.sleep(0.2)
+                    button(qmp, True)
+                elif words[0] == "release":
+                    button(qmp, False)
+                elif words[0] == "keydown" and len(words) > 1:
+                    key(qmp, words[1], True)
+                elif words[0] == "keyup" and len(words) > 1:
+                    key(qmp, words[1], False)
                 elif words[0] == "type" and len(words) > 1:
                     for char in words[1]:
                         qmp.keys(KEYS.get(char, char))

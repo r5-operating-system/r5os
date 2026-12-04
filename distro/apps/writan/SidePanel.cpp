@@ -18,6 +18,7 @@
 #include <ScrollView.h>
 #include <StringView.h>
 #include <TextControl.h>
+#include <Spinner.h>
 #include <TextView.h>
 #include <Window.h>
 
@@ -26,6 +27,7 @@
 #include <SegmentedControl.h>
 
 #include <document/ChartBlock.h>
+#include <document/DocumentLimits.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
@@ -59,6 +61,9 @@ const float kFontSizes[] = {
 	8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72
 };
 const int32 kFontSizeCount = sizeof(kFontSizes) / sizeof(kFontSizes[0]);
+
+// The highest number a document may start its page numbers at.
+static const int32 kMaxFirstPageNumber = 100000;
 
 // The colours of the document, not of the chrome: they print as they show.
 // The five of the mockup (PR #4802).
@@ -351,6 +356,8 @@ SidePanel::SidePanel()
 	ChromeView("side panel", B_VERTICAL, 0, kEdgeLeft),
 	fUnits(WRITAN_UNITS_CENTIMETERS),
 	fObject(0),
+	fTableRows(0),
+	fTableColumns(0),
 	fImageRatio(0)
 {
 	BDocumentKit::default_page_setup(&fPage, false);
@@ -400,13 +407,13 @@ SidePanel::_TextCard()
 	fill_font_menu(fontMenu, kMsgFont, NULL);
 	fFont = new BMenuField("font", NULL, fontMenu);
 
-	BPopUpMenu* sizeMenu = new BPopUpMenu("11 pt");
+	BPopUpMenu* sizeMenu = new BPopUpMenu(
+		writan_format_point_size(11, true));
 	for (int32 i = 0; i < kFontSizeCount; i++) {
-		char text[16];
-		snprintf(text, sizeof(text), "%g pt", kFontSizes[i]);
 		BMessage* message = new BMessage(kMsgSize);
 		message->AddFloat("size", kFontSizes[i]);
-		sizeMenu->AddItem(new BMenuItem(text, message));
+		sizeMenu->AddItem(new BMenuItem(
+			writan_format_point_size(kFontSizes[i], true), message));
 	}
 	fSize = new BMenuField("size", NULL, sizeMenu);
 
@@ -589,8 +596,10 @@ SidePanel::_PageCard()
 	}
 	numbersMenu->ItemAt(0)->SetMarked(true);
 	BMenuField* numbers = new BMenuField("numbers", NULL, numbersMenu);
-	BTextControl* startAt = new BTextControl("start at", NULL, "1",
+	BSpinner* startAt = new BSpinner("start at", NULL,
 		new BMessage(kMsgStartAt));
+	startAt->SetRange(1, kMaxFirstPageNumber);
+	startAt->SetValue(1);
 	fHeader = header;
 	fFooter = footer;
 	fNumbers = numbers;
@@ -689,9 +698,10 @@ SidePanel::AttachedToWindow()
 	fFooter->SetTarget(this);
 	fStartAt->SetTarget(this);
 	fNumbers->Menu()->SetTargetForItems(Window());
+	fRows->SetTarget(this);
+	fColumns->SetTarget(this);
 	BTextControl* objectFields[] = {
-		fRows, fColumns, fImageWidth, fImageHeight, fCaption, fAltText,
-		fImageX, fImageY
+		fImageWidth, fImageHeight, fCaption, fAltText, fImageX, fImageY
 	};
 	for (size_t i = 0; i < sizeof(objectFields) / sizeof(objectFields[0]);
 			i++)
@@ -967,12 +977,15 @@ SidePanel::UpdateTable(const BDocumentKit::BTable& table, int32 row,
 	int32 column)
 {
 	using namespace BDocumentKit;
-	BString number;
-	number << table.CountRows();
-	set_field_text(fRows, number.String());
-	number.Truncate(0);
-	number << table.CountColumns();
-	set_field_text(fColumns, number.String());
+	// Setting a spinner sends its message; kMsgTableSize ignores the size
+	// the table has already.
+	fTableRows = table.CountRows();
+	fTableColumns = table.CountColumns();
+	if (!fRows->TextView()->IsFocus() && fRows->Value() != fTableRows)
+		fRows->SetValue(fTableRows);
+	if (!fColumns->TextView()->IsFocus()
+		&& fColumns->Value() != fTableColumns)
+		fColumns->SetValue(fTableColumns);
 	const table_format& format = table.Format();
 	fHeaderRow->SetValue(format.header_rows > 0);
 	fBanded->SetValue((format.flags & B_TABLE_BANDED) != 0);
@@ -1056,9 +1069,10 @@ SidePanel::_TableCard()
 	using namespace BDocumentKit;
 	float scale = be_plain_font->Size() / 12;
 
-	fRows = new BTextControl("rows", NULL, "", new BMessage(kMsgTableSize));
-	fColumns = new BTextControl("columns", NULL, "",
-		new BMessage(kMsgTableSize));
+	fRows = new BSpinner("rows", NULL, new BMessage(kMsgTableSize));
+	fRows->SetRange(1, kMaxTableRows);
+	fColumns = new BSpinner("columns", NULL, new BMessage(kMsgTableSize));
+	fColumns->SetRange(1, kMaxTableColumns);
 	fRows->SetToolTip(B_TRANSLATE("Rows"));
 	fColumns->SetToolTip(B_TRANSLATE("Columns"));
 	fHeaderRow = new BCheckBox("header row", B_TRANSLATE("Header row"),
@@ -1571,8 +1585,7 @@ SidePanel::Update(const BDocumentKit::character_attributes& character,
 		// A family R5 does not have keeps its name, as in the toolbar.
 		fFont->MenuItem()->SetLabel(character.family);
 	}
-	char size[16];
-	snprintf(size, sizeof(size), "%g pt", character.size);
+	BString size = writan_format_point_size(character.size, true);
 	BMenuItem* sizeItem = fSize->Menu()->FindItem(size);
 	if (sizeItem != NULL)
 		sizeItem->SetMarked(true);
@@ -1634,10 +1647,9 @@ SidePanel::Update(const BDocumentKit::character_attributes& character,
 	_SetLength(fRightMargin, page.right_margin);
 	fHeader->SetValue((page.flags & BDocumentKit::B_PAGE_HEADER) != 0);
 	fFooter->SetValue((page.flags & BDocumentKit::B_PAGE_FOOTER) != 0);
-	BString start;
-	start << (page.first_page_number > 0 ? page.first_page_number : 1);
-	if (start != fStartAt->Text() && !fStartAt->TextView()->IsFocus())
-		fStartAt->SetText(start);
+	int32 first = page.first_page_number > 0 ? page.first_page_number : 1;
+	if (first != fStartAt->Value() && !fStartAt->TextView()->IsFocus())
+		fStartAt->SetValue(first);
 	_SetLength(fColumnSpacing, page.column_spacing);
 	fColumnSpacing->SetEnabled(page.columns > 1);
 	int32 columns = std::max<int32>(1, std::min<int32>(4, page.columns));
@@ -1801,9 +1813,9 @@ SidePanel::MessageReceived(BMessage* message)
 
 		case kMsgTableSize:
 		{
-			int32 rows = atoi(fRows->Text());
-			int32 columns = atoi(fColumns->Text());
-			if (rows < 1 || columns < 1 || rows > 10000 || columns > 64)
+			int32 rows = fRows->Value();
+			int32 columns = fColumns->Value();
+			if (rows == fTableRows && columns == fTableColumns)
 				break;
 			BMessage forward(MSG_TABLE_FORMAT);
 			forward.AddInt32("rows", rows);
@@ -1992,8 +2004,10 @@ SidePanel::MessageReceived(BMessage* message)
 			break;
 		case kMsgStartAt:
 		{
-			int32 start = atoi(fStartAt->Text());
-			if (start < 1 || start > 100000)
+			int32 start = fStartAt->Value();
+			int32 current = fPage.first_page_number > 0
+				? fPage.first_page_number : 1;
+			if (start == current)
 				break;
 			fPage.first_page_number = start == 1 ? 0 : start;
 			_SendPage();

@@ -35,7 +35,7 @@ public:
 private:
 			BTextControl*&		_Field(int32 row, int32 series);
 			void				_Build();
-			void				_Read();
+			bool				_Read();
 			void				_UpdateButtons();
 
 			BMessenger			fParent;

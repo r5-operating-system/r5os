@@ -15,6 +15,7 @@
 #include <document/ContentsBlock.h>
 #include <document/DocumentLimits.h>
 #include <document/Flow.h>
+#include <document/ListNumbering.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
@@ -26,6 +27,7 @@
 #include <unicode/utext.h>
 
 #include <algorithm>
+#include <map>
 #include <new>
 #include <stdlib.h>
 #include <string.h>
@@ -222,6 +224,37 @@ struct BDocument::Data {
 };
 
 
+// Ids read from a file stay far below INT32_MAX, so id + 1 and the next
+// id never overflow, however many objects are added later.
+static const int32 kMaxDocumentId = 0x3fffffff;
+
+
+static bool
+valid_id(int32 id)
+{
+	return id > 0 && id <= kMaxDocumentId;
+}
+
+
+static int32
+clamp_next_id(int32 next)
+{
+	return std::max<int32>(1, std::min<int32>(next, kMaxDocumentId + 1));
+}
+
+
+template<typename Entry>
+static bool
+has_id(const std::vector<Entry>& entries, int32 id)
+{
+	for (size_t i = 0; i < entries.size(); i++) {
+		if (entries[i].id == id)
+			return true;
+	}
+	return false;
+}
+
+
 static const char* kKnownFields[] = { "r5:version", "title", "author",
 	"language", "status", "subject", "keywords", "text", "section", "style",
 	"next style", "list",
@@ -326,18 +359,25 @@ BDocument::operator=(const BDocument& other)
 	fData->watermarkFormat = other.fData->watermarkFormat;
 	fData->text = other.fData->text;
 	fData->extra = other.fData->extra;
+	bool failed = false;
 	clear_sections(fData->sections);
 	for (size_t i = 0; i < other.fData->sections.size(); i++) {
 		BSection* section
 			= new(std::nothrow) BSection(*other.fData->sections[i]);
-		if (section != NULL)
-			fData->sections.push_back(section);
+		if (section == NULL) {
+			failed = true;
+			break;
+		}
+		fData->sections.push_back(section);
 	}
 	clear_styles(fData->styles);
-	for (size_t i = 0; i < other.fData->styles.size(); i++) {
+	for (size_t i = 0; !failed && i < other.fData->styles.size(); i++) {
 		BStyle* style = new(std::nothrow) BStyle(*other.fData->styles[i]);
-		if (style != NULL)
-			fData->styles.push_back(style);
+		if (style == NULL) {
+			failed = true;
+			break;
+		}
+		fData->styles.push_back(style);
 	}
 	fData->nextStyle = other.fData->nextStyle;
 	fData->lists = other.fData->lists;
@@ -347,14 +387,55 @@ BDocument::operator=(const BDocument& other)
 	fData->bookmarks = other.fData->bookmarks;
 	fData->nextBookmark = other.fData->nextBookmark;
 	clear_notes(fData->notes);
-	for (size_t i = 0; i < other.fData->notes.size(); i++) {
+	for (size_t i = 0; !failed && i < other.fData->notes.size(); i++) {
 		NoteEntry note = other.fData->notes[i];
 		note.flow = new(std::nothrow) BFlow(*note.flow);
-		if (note.flow != NULL)
-			fData->notes.push_back(note);
+		if (note.flow == NULL) {
+			failed = true;
+			break;
+		}
+		fData->notes.push_back(note);
 	}
 	fData->nextNote = other.fData->nextNote;
+	if (failed) {
+		// Not a half copy: InitCheck() reports B_NO_MEMORY.
+		clear_sections(fData->sections);
+		clear_styles(fData->styles);
+		clear_notes(fData->notes);
+	}
 	return *this;
+}
+
+
+// The layout of BTextView::FlattenRunArray() (Be Book, "BTextView"): a
+// 12 byte header (magic 'Ali!', version 0, count) and 148 bytes a run.
+static const size_t kFlattenedRunsHeader = 12;
+static const size_t kFlattenedRunSize = 148;
+static const int32 kMaxFlattenedRuns = 1000000;
+
+
+text_run_array*
+unflatten_run_array(const void* data, size_t size)
+{
+	if (data == NULL || size < kFlattenedRunsHeader)
+		return NULL;
+	const uint8* bytes = static_cast<const uint8*>(data);
+	uint32 magic;
+	uint32 version;
+	int32 count;
+	memcpy(&magic, bytes, 4);
+	memcpy(&version, bytes + 4, 4);
+	memcpy(&count, bytes + 8, 4);
+	magic = B_BENDIAN_TO_HOST_INT32(magic);
+	version = B_BENDIAN_TO_HOST_INT32(version);
+	count = B_BENDIAN_TO_HOST_INT32(count);
+	if (magic != 'Ali!' || version != 0 || count < 0
+		|| count > kMaxFlattenedRuns
+		|| (size - kFlattenedRunsHeader) / kFlattenedRunSize
+			< static_cast<size_t>(count)) {
+		return NULL;
+	}
+	return BTextView::UnflattenRunArray(data);
 }
 
 
@@ -394,6 +475,48 @@ BDocument::_CopyReview(const BDocument& other)
 	fData->nextChange = other.fData->nextChange;
 	fData->comments = other.fData->comments;
 	fData->nextComment = other.fData->nextComment;
+}
+
+
+status_t
+BDocument::_CopyShared(const BDocument& other)
+{
+	if (this == &other)
+		return B_OK;
+	if (fData == NULL || other.fData == NULL)
+		return B_NO_MEMORY;
+	fData->language = other.fData->language;
+	fData->hyphenation = other.fData->hyphenation;
+	fData->trackChanges = other.fData->trackChanges;
+	fData->changes = other.fData->changes;
+	fData->nextChange = other.fData->nextChange;
+	fData->comments = other.fData->comments;
+	fData->nextComment = other.fData->nextComment;
+	fData->text = other.fData->text;
+	clear_styles(fData->styles);
+	for (size_t i = 0; i < other.fData->styles.size(); i++) {
+		BStyle* style = new(std::nothrow) BStyle(*other.fData->styles[i]);
+		if (style == NULL)
+			return B_NO_MEMORY;
+		fData->styles.push_back(style);
+	}
+	fData->nextStyle = other.fData->nextStyle;
+	fData->lists = other.fData->lists;
+	fData->nextList = other.fData->nextList;
+	fData->links = other.fData->links;
+	fData->nextLink = other.fData->nextLink;
+	fData->bookmarks = other.fData->bookmarks;
+	fData->nextBookmark = other.fData->nextBookmark;
+	clear_notes(fData->notes);
+	for (size_t i = 0; i < other.fData->notes.size(); i++) {
+		NoteEntry note = other.fData->notes[i];
+		note.flow = new(std::nothrow) BFlow(*note.flow);
+		if (note.flow == NULL)
+			return B_NO_MEMORY;
+		fData->notes.push_back(note);
+	}
+	fData->nextNote = other.fData->nextNote;
+	return B_OK;
 }
 
 
@@ -931,16 +1054,14 @@ BDocument::SetTo(const BMessage* archive)
 			strlcpy(c.family, value, sizeof(c.family));
 		c.face = (uint16)text.GetInt32("face", 0) & (B_BOLD_FACE
 			| B_ITALIC_FACE | B_UNDERSCORE_FACE | B_STRIKEOUT_FACE);
-		float size = text.GetFloat("size", c.size);
-		if (size > 0)
-			c.size = size;
+		c.size = finite_or(text.GetFloat("size", c.size), 1, 1638, c.size);
 		c.color = text.GetColor("color", c.color);
 		if (text.FindString("language", &value) == B_OK)
 			strlcpy(c.language, value, sizeof(c.language));
 		c.flags = (uint32)text.GetInt32("char flags", 0)
 			& (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS | B_CHAR_ALL_CAPS);
-		c.spacing = text.GetFloat("spacing", 0);
-		c.position = text.GetFloat("position", 0);
+		c.spacing = finite_or(text.GetFloat("spacing", 0), -100, 100, 0);
+		c.position = finite_or(text.GetFloat("position", 0), -1638, 1638, 0);
 	}
 
 	clear_sections(fData->sections);
@@ -1029,13 +1150,17 @@ BDocument::Flatten(BPositionIO* stream) const
 	ssize_t size = archive.FlattenedSize();
 	if (size < 0)
 		return size;
+	// Unflatten() refuses more than this: such a file could not be opened
+	// again.
+	if (static_cast<uint64>(size) > kMaxDocumentBytes)
+		return B_FILE_TOO_LARGE;
 	r5_document_header header;
 	header.magic = B_HOST_TO_BENDIAN_INT32(R5_DOCUMENT_FORMAT);
 	header.header_size = B_HOST_TO_BENDIAN_INT32(sizeof(header));
 	header.version = B_HOST_TO_BENDIAN_INT32(R5_DOCUMENT_FORMAT_VERSION);
-	header.data_size = B_HOST_TO_BENDIAN_INT32((uint32)size);
+	header.data_size = B_HOST_TO_BENDIAN_INT32(static_cast<uint32>(size));
 	ssize_t written = stream->Write(&header, sizeof(header));
-	if (written != (ssize_t)sizeof(header))
+	if (written != static_cast<ssize_t>(sizeof(header)))
 		return written < 0 ? written : B_IO_ERROR;
 	return archive.Flatten(stream);
 }
@@ -1046,7 +1171,7 @@ BDocument::Unflatten(BPositionIO* stream)
 {
 	r5_document_header header;
 	ssize_t read = stream->Read(&header, sizeof(header));
-	if (read != (ssize_t)sizeof(header))
+	if (read != static_cast<ssize_t>(sizeof(header)))
 		return read < 0 ? read : B_BAD_DATA;
 	if (B_BENDIAN_TO_HOST_INT32(header.magic) != R5_DOCUMENT_FORMAT)
 		return B_BAD_TYPE;
@@ -1058,7 +1183,7 @@ BDocument::Unflatten(BPositionIO* stream)
 	// A newer header is longer; the rest of it is skipped.
 	if (headerSize > sizeof(header))
 		stream->Seek(headerSize - sizeof(header), SEEK_CUR);
-	char* data = (char*)malloc(dataSize);
+	char* data = static_cast<char*>(malloc(dataSize));
 	if (data == NULL)
 		return B_NO_MEMORY;
 	read = stream->Read(data, dataSize);
@@ -1654,9 +1779,11 @@ void
 BDocument::_ApplyAllStyles()
 {
 	static const int32 kFlows[] = { B_BODY_FLOW, B_HEADER_FLOW,
-		B_FOOTER_FLOW };
+		B_FOOTER_FLOW, B_HEADER_FIRST_FLOW, B_FOOTER_FIRST_FLOW,
+		B_HEADER_EVEN_FLOW, B_FOOTER_EVEN_FLOW };
 	for (size_t s = 0; s < fData->sections.size(); s++) {
-		for (int32 f = 0; f < 3; f++) {
+		for (int32 f = 0; f < (int32)(sizeof(kFlows) / sizeof(kFlows[0]));
+				f++) {
 			BFlow* flow = fData->sections[s]->Flow(kFlows[f]);
 			for_each_flow(flow, [&](BFlow* each) {
 				for (int32 b = 0; b < each->CountBlocks(); b++) {
@@ -1802,6 +1929,11 @@ format_number(int32 value, int32 style, BString* out)
 }
 
 
+static void count_list_item(int32* counts, int32 level);
+static void list_label(const list_format* levels, const int32* counts,
+	int32 level, BString* label);
+
+
 status_t
 BDocument::GetListLabel(const document_location& position,
 	BString* label) const
@@ -1834,10 +1966,33 @@ BDocument::GetListLabel(const document_location& position,
 			= static_cast<BParagraph*>(block)->Attributes();
 		if (a.list != list)
 			continue;
-		counts[a.list_level]++;
-		for (int32 l = a.list_level + 1; l < B_LIST_LEVELS; l++)
-			counts[l] = 0;
+		count_list_item(counts, a.list_level);
 	}
+	list_label(levels, counts, level, label);
+	return B_OK;
+}
+
+
+/*!	One more item on `level`: an item on a higher level starts the deeper
+	levels again.
+*/
+static void
+count_list_item(int32* counts, int32 level)
+{
+	if (level < 0 || level >= B_LIST_LEVELS)
+		return;
+	counts[level]++;
+	for (int32 l = level + 1; l < B_LIST_LEVELS; l++)
+		counts[l] = 0;
+}
+
+
+//! The label of a numbered item on `level`, from the items counted so far.
+static void
+list_label(const list_format* levels, const int32* counts, int32 level,
+	BString* label)
+{
+	const list_format& format = levels[level];
 	// In 64 bits, so a start near the top cannot wrap.
 	int64 number = (int64)format.start + counts[level] - 1;
 	number = std::max<int64>(0, std::min<int64>(number, 999999999));
@@ -1854,10 +2009,109 @@ BDocument::GetListLabel(const document_location& position,
 			} else
 				label->Append(p, 1);
 		}
-		return B_OK;
+		return;
 	}
 	format_number((int32)number, format.number_style, label);
 	*label << format.text;
+}
+
+
+// #pragma mark - BListNumbering
+
+
+struct BListNumbering::Data {
+	struct FlowCount {
+		int32						block;	// the last one counted; -1
+		std::map<int32, std::vector<int32> > counts;
+			// list ID to its count on each level
+	};
+
+	const BDocument*				document;
+	std::map<const BFlow*, FlowCount> flows;
+};
+
+
+BListNumbering::BListNumbering(const BDocument* document)
+	:
+	fData(new(std::nothrow) Data)
+{
+	if (fData != NULL)
+		fData->document = document;
+}
+
+
+BListNumbering::~BListNumbering()
+{
+	delete fData;
+}
+
+
+status_t
+BListNumbering::InitCheck() const
+{
+	return fData != NULL && fData->document != NULL ? B_OK : B_NO_INIT;
+}
+
+
+void
+BListNumbering::Reset()
+{
+	if (fData != NULL)
+		fData->flows.clear();
+}
+
+
+status_t
+BListNumbering::GetLabel(const document_location& position, BString* label)
+{
+	if (label == NULL)
+		return B_BAD_VALUE;
+	label->Truncate(0);
+	if (InitCheck() != B_OK)
+		return B_NO_INIT;
+	const BDocument* document = fData->document;
+	BParagraph* paragraph = document->ParagraphAt(position);
+	BFlow* flow = document->FlowAt(position);
+	if (paragraph == NULL || flow == NULL)
+		return B_BAD_VALUE;
+	int32 list = paragraph->Attributes().list;
+	if (list == 0)
+		return B_OK;
+	list_format levels[B_LIST_LEVELS];
+	if (document->GetList(list, levels) != B_OK)
+		return B_OK;
+	int32 level = paragraph->Attributes().list_level;
+	if (level < 0 || level >= B_LIST_LEVELS)
+		return B_BAD_VALUE;
+	if (levels[level].kind == B_BULLET_LIST) {
+		*label = levels[level].text;
+		return B_OK;
+	}
+
+	// Counted on from the last paragraph asked in this flow; from the top
+	// again when an earlier one is asked.
+	int32 block = position_block(position);
+	Data::FlowCount& state = fData->flows[flow];
+	if (state.counts.empty() || block <= state.block) {
+		state.counts.clear();
+		state.block = -1;
+	}
+	for (int32 b = state.block + 1; b <= block; b++) {
+		BBlock* item = flow->BlockAt(b);
+		if (item == NULL || item->Kind() != B_PARAGRAPH_BLOCK)
+			continue;
+		const paragraph_attributes& a
+			= static_cast<BParagraph*>(item)->Attributes();
+		if (a.list == 0)
+			continue;
+		std::vector<int32>& counts = state.counts[a.list];
+		counts.resize(B_LIST_LEVELS, 0);
+		count_list_item(&counts[0], a.list_level);
+	}
+	state.block = block;
+	std::vector<int32>& counts = state.counts[list];
+	counts.resize(B_LIST_LEVELS, 0);
+	list_label(levels, &counts[0], level, label);
 	return B_OK;
 }
 
@@ -2051,7 +2305,7 @@ BDocument::_SetShared(const BMessage* archive)
 		BStyle* style = new(std::nothrow) BStyle(B_PARAGRAPH_STYLE_KIND, "");
 		if (style == NULL)
 			return B_NO_MEMORY;
-		if (style->SetTo(&item) != B_OK || style->ID() <= 0
+		if (style->SetTo(&item) != B_OK || !valid_id(style->ID())
 			|| FindStyle(style->ID()) != NULL) {
 			delete style;
 			continue;
@@ -2060,14 +2314,14 @@ BDocument::_SetShared(const BMessage* archive)
 		fData->nextStyle = std::max(fData->nextStyle, style->ID() + 1);
 	}
 	fData->nextStyle = std::max(fData->nextStyle,
-		archive->GetInt32("next style", 1));
+		clamp_next_id(archive->GetInt32("next style", 1)));
 
 	fData->lists.clear();
 	fData->nextList = 1;
 	for (int32 i = 0; archive->FindMessage("list", i, &item) == B_OK; i++) {
 		ListEntry entry;
 		entry.id = item.GetInt32("id", 0);
-		if (entry.id <= 0)
+		if (!valid_id(entry.id) || has_id(fData->lists, entry.id))
 			continue;
 		default_list_format(entry.levels, B_BULLET_LIST);
 		BMessage level;
@@ -2087,14 +2341,16 @@ BDocument::_SetShared(const BMessage* archive)
 				strlcpy(f.text, text, sizeof(f.text));
 			if (level.FindString("pattern", &text) == B_OK)
 				strlcpy(f.pattern, text, sizeof(f.pattern));
-			f.indent = level.GetFloat("indent", f.indent);
-			f.hanging = level.GetFloat("hanging", f.hanging);
+			f.indent = finite_or(level.GetFloat("indent", f.indent), -1440,
+				14400, f.indent);
+			f.hanging = finite_or(level.GetFloat("hanging", f.hanging),
+				-1440, 14400, f.hanging);
 		}
 		fData->lists.push_back(entry);
 		fData->nextList = std::max(fData->nextList, entry.id + 1);
 	}
 	fData->nextList = std::max(fData->nextList,
-		archive->GetInt32("next list", 1));
+		clamp_next_id(archive->GetInt32("next list", 1)));
 
 	// Format version 3.
 	fData->links.clear();
@@ -2103,13 +2359,13 @@ BDocument::_SetShared(const BMessage* archive)
 		LinkEntry entry;
 		entry.id = item.GetInt32("id", 0);
 		entry.url = item.GetString("url", "");
-		if (entry.id <= 0 || entry.url.IsEmpty() || LinkAt(entry.id) != NULL)
+		if (!valid_id(entry.id) || entry.url.IsEmpty() || LinkAt(entry.id) != NULL)
 			continue;
 		fData->links.push_back(entry);
 		fData->nextLink = std::max(fData->nextLink, entry.id + 1);
 	}
 	fData->nextLink = std::max(fData->nextLink,
-		archive->GetInt32("next link", 1));
+		clamp_next_id(archive->GetInt32("next link", 1)));
 
 	fData->bookmarks.clear();
 	fData->nextBookmark = 1;
@@ -2118,14 +2374,14 @@ BDocument::_SetShared(const BMessage* archive)
 		BookmarkEntry entry;
 		entry.id = item.GetInt32("id", 0);
 		entry.name = item.GetString("name", "");
-		if (entry.id <= 0 || entry.name.IsEmpty()
+		if (!valid_id(entry.id) || entry.name.IsEmpty()
 			|| BookmarkName(entry.id) != NULL)
 			continue;
 		fData->bookmarks.push_back(entry);
 		fData->nextBookmark = std::max(fData->nextBookmark, entry.id + 1);
 	}
 	fData->nextBookmark = std::max(fData->nextBookmark,
-		archive->GetInt32("next bookmark", 1));
+		clamp_next_id(archive->GetInt32("next bookmark", 1)));
 
 	clear_notes(fData->notes);
 	fData->nextNote = 1;
@@ -2134,7 +2390,7 @@ BDocument::_SetShared(const BMessage* archive)
 		entry.id = item.GetInt32("id", 0);
 		entry.kind = item.GetInt32("kind", B_FOOTNOTE) == B_ENDNOTE
 			? B_ENDNOTE : B_FOOTNOTE;
-		if (entry.id <= 0 || NoteAt(entry.id) != NULL)
+		if (!valid_id(entry.id) || NoteAt(entry.id) != NULL)
 			continue;
 		entry.flow = new(std::nothrow) BFlow;
 		if (entry.flow == NULL)
@@ -2146,7 +2402,7 @@ BDocument::_SetShared(const BMessage* archive)
 		fData->nextNote = std::max(fData->nextNote, entry.id + 1);
 	}
 	fData->nextNote = std::max(fData->nextNote,
-		archive->GetInt32("next note", 1));
+		clamp_next_id(archive->GetInt32("next note", 1)));
 
 	// Format version 4.
 	fData->trackChanges = archive->GetBool("track changes", false);
@@ -2158,7 +2414,8 @@ BDocument::_SetShared(const BMessage* archive)
 		entry.id = item.GetInt32("id", 0);
 		entry.what = (uint32)item.GetInt32("what", 0)
 			& (B_CHANGE_INSERT | B_CHANGE_DELETE | B_CHANGE_FORMAT);
-		if (entry.id <= 0 || entry.what == 0)
+		if (!valid_id(entry.id) || entry.what == 0
+			|| has_id(fData->changes, entry.id))
 			continue;
 		entry.author = item.GetString("author", "");
 		entry.when = (time_t)item.GetInt64("when", 0);
@@ -2187,14 +2444,14 @@ BDocument::_SetShared(const BMessage* archive)
 		fData->nextChange = std::max(fData->nextChange, entry.id + 1);
 	}
 	fData->nextChange = std::max(fData->nextChange,
-		archive->GetInt32("next change", 1));
+		clamp_next_id(archive->GetInt32("next change", 1)));
 	fData->comments.clear();
 	fData->nextComment = 1;
 	for (int32 i = 0; archive->FindMessage("comment", i, &item) == B_OK;
 			i++) {
 		CommentEntry entry;
 		entry.id = item.GetInt32("id", 0);
-		if (entry.id <= 0)
+		if (!valid_id(entry.id) || has_id(fData->comments, entry.id))
 			continue;
 		entry.author = item.GetString("author", "");
 		entry.when = (time_t)item.GetInt64("when", 0);
@@ -2205,7 +2462,7 @@ BDocument::_SetShared(const BMessage* archive)
 		fData->nextComment = std::max(fData->nextComment, entry.id + 1);
 	}
 	fData->nextComment = std::max(fData->nextComment,
-		archive->GetInt32("next comment", 1));
+		clamp_next_id(archive->GetInt32("next comment", 1)));
 
 	// Format version 5.
 	fData->kept.clear();
@@ -2214,7 +2471,7 @@ BDocument::_SetShared(const BMessage* archive)
 	for (int32 i = 0; archive->FindMessage("kept", i, &item) == B_OK; i++) {
 		KeptEntry entry;
 		entry.id = item.GetInt32("id", 0);
-		if (entry.id <= 0)
+		if (!valid_id(entry.id) || has_id(fData->kept, entry.id))
 			continue;
 		entry.text = item.GetString("text", "");
 		entry.flags = (uint32)item.GetInt32("flags", 0)
@@ -2384,9 +2641,11 @@ BDocument::GetBookmarkLocation(int32 id, document_location* location) const
 	if (location == NULL || BookmarkName(id) == NULL)
 		return B_BAD_VALUE;
 	static const int32 kFlows[] = { B_BODY_FLOW, B_HEADER_FLOW,
-		B_FOOTER_FLOW };
+		B_FOOTER_FLOW, B_HEADER_FIRST_FLOW, B_FOOTER_FIRST_FLOW,
+		B_HEADER_EVEN_FLOW, B_FOOTER_EVEN_FLOW };
 	for (size_t s = 0; s < fData->sections.size(); s++) {
-		for (int32 f = 0; f < 3; f++) {
+		for (int32 f = 0; f < (int32)(sizeof(kFlows) / sizeof(kFlows[0]));
+				f++) {
 			*location = document_location();
 			location->section = (int32)s;
 			location->flow = kFlows[f];
@@ -2782,9 +3041,11 @@ find_field_anywhere(const std::vector<BSection*>& sections,
 	document_location* location)
 {
 	static const int32 kFlows[] = { B_BODY_FLOW, B_HEADER_FLOW,
-		B_FOOTER_FLOW };
+		B_FOOTER_FLOW, B_HEADER_FIRST_FLOW, B_FOOTER_FIRST_FLOW,
+		B_HEADER_EVEN_FLOW, B_FOOTER_EVEN_FLOW };
 	for (size_t s = 0; s < sections.size(); s++) {
-		for (int32 f = 0; f < 3; f++) {
+		for (int32 f = 0; f < (int32)(sizeof(kFlows) / sizeof(kFlows[0]));
+				f++) {
 			*location = document_location();
 			location->section = (int32)s;
 			location->flow = kFlows[f];

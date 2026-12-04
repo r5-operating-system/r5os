@@ -9,6 +9,88 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-04 - Writan: fixes from the code review (A1-A32, B1-B34, C1-C27)
+
+- Problem: the code review of 4 Dec (`generated/WRITAN-REVIEW-4DEC.md`)
+  listed 93 findings. High: autosave wrote over ODT/DOCX/RTF/TXT files
+  even when content was lost (A2); saving truncated the file before writing
+  (A3); Save as overwrote a file whose name got the extension (A4); tracked
+  typing copied the whole document (B6); no I-beam, input methods,
+  auto-scroll or drag and drop (B23-B26); a zip part read twice was not
+  counted and a part named `document.xml` anywhere got the main-part cap
+  (C1, C2); STYL run counts were trusted (C3); RTF `\u` surrogate pairs
+  became invalid UTF-8 (C4); DOCX and ODT wrote control characters into
+  XML (C5, C6); infinite or huge lengths reached the writers' `lroundf`
+  (C7); no limit on sections, and each section parsed its header again
+  (C8).
+- What changed: three commits, one per area. Saving goes through
+  `r5_replace_file()`; autosave writes over the file only for R5
+  documents or ODT/DOCX with nothing lost, otherwise a recovery copy and a
+  question on close. Word's alignment keys Cmd+L/E/R/J. Tracked edits copy
+  only the touched blocks. PageView: I-beam and link cursor, input
+  methods (B_INPUT_METHOD_AWARE), auto-scroll with a `BMessageRunner`, drag
+  and drop of the selection (move, or copy with Control or Option) and of
+  text, pictures and files from elsewhere. Zip budget counts every unpack
+  and takes the main part by name. New `BDocumentKit::unflatten_run_array()`
+  checks a run array before `BTextView::UnflattenRunArray()`. New
+  `BEditHistory::UndoStep()`/`RedoStep()`. `kMaxSections` 1000. Lengths
+  finite and clamped (`Measure.h`), `pugi::format_skip_control_chars` in
+  both writers, RTF joins surrogate pairs. DOCX and ODT translators are
+  `BaseTranslator`s with a config view; RTF no longer makes its own
+  `BApplication`. Kept part names that leave the package are not written
+  (`ZipName.h`). Hostile samples for C1-C8 in
+  `distro/apps/writan/test/hostile`, with checks in `WritanHostileTest`.
+- Not done: B8 (incremental relayout, needs per-block layout checkpoints,
+  its own round); B31 (a reason for a NULL edit, API choice for the owner);
+  A29 (FontFiles stays portable for the host layout test).
+- Mistake: a read-only `git show`/`git log` was run from WSL on the shared
+  tree, against the rule; it changed nothing that was checked afterwards.
+- Rebased on round 7 (#4912): its floating-picture offset from DOCX is
+  clamped too, its new casts are C++ casts, and a NUL byte in an ODT
+  writer character literal is `'\0'`. The first build found three compile
+  errors (ICU include order in PageView, a namespace in FileFilters, and
+  the DOCX/ODT translators linked as executables without `main()`); fixed.
+  The QEMU run found that RTF joined a lone high `\u` half with a low half
+  later in the text; fixed (any other text or command clears it) and
+  checked in WritanHostileTest and booted in the second run below.
+- Tested: one AMD64 build (`build-locked.sh`, jam 0) and one scripted
+  QEMU boot on a copy of that image (`writan-roundtrip-qemu.py` with
+  `writan-review-guest.sh`). WritanHostileTest passed, the C1-C8 samples
+  included, with 60 s fuzzing per reader (0 hangs). Writan opened every
+  hostile sample (pictures past the budget show as placeholders with the
+  "can't keep" note; sections.docx stops at 1000 sections). A Word-made
+  DOCX, and Word's ODT and RTF of it, opened; text typed with Track
+  changes on was underlined in colour with a change bar, saved as DOCX
+  and ODT, and opened again. On Windows the 12 saved files parse as XML
+  without control characters, each holds the tracked insertion (w:ins,
+  text:changed-region), and Word opens all 6 DOCX files and sees it.
+- Second scripted QEMU boot (`writan-review-drag-guest.sh`, with
+  `WritanGuestTool` from `distro/apps/writan/test` as a second program and
+  as a sender of `B_INPUT_METHOD_EVENT`, the way the input server sends
+  it). Passed: WritanHostileTest with the RTF pair fix (a lone half shows
+  as a box, the text after it stays); the I-beam over the page and the
+  pointing hand over a link with Command; an input method composition
+  drawn underlined at the caret and inserted when confirmed (limit: drawn
+  in the system font, not the document font).
+  Failed: dragging the selection, a text and a file drop from another
+  program; the auto-scroll shot proved nothing. Each drop showed up
+  seconds late. Cause: on every mouse move of a drag `PageView` invalidated
+  the whole view to move its drop caret, so in QEMU the window fell
+  seconds behind. Fixed as `BTextView::_DragCaret()` does it: only the old
+  and the new drop caret are drawn again, and a dropped message is handled
+  before the switch in `MessageReceived()`.
+- Third scripted QEMU boot (same script, a Control copy added), on a new
+  build (jam 0). Passed: the selection moved to where it was dropped (it
+  showed between 3 and 6 s after the release in QEMU, the copy with
+  Control within 3 s); "dropped words" from another program went in at
+  the drop point; a PNG file dropped from another program went in as a
+  picture; holding the mouse below the page while selecting scrolled to
+  the end of page 2; WritanHostileTest, the RTF emoji, the cursors and the
+  input method as in the second boot. Screenshots in
+  `generated/writan-review-fixes/run3`. No real hardware.
+- Merged with main after that boot: the DOCX and ODT translators keep
+  their BaseTranslator form and take main's thumbnail picture output.
+  Compiled and linked (jam 0); the thumbnails were not booted with it.
 ## 2026-12-04 - Tracker 2027, steps 1 to 4: thumbnails, folder sizes, copy queue, rename many
 
 - **Problem:** the Tracker 2027 design (`docs/design/TRACKER-2027.md`, PR #4904; issues #4900 to #4903) asks for more thumbnails, folder sizes, one copy queue with one conflict question, and renaming many files at once.

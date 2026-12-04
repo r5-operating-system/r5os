@@ -117,6 +117,20 @@ BEditHistory::Redo(BDocument* document, document_range* selection)
 
 
 status_t
+BEditHistory::UndoStep(BDocument* document)
+{
+	return Undo(document, static_cast<document_extent*>(NULL));
+}
+
+
+status_t
+BEditHistory::RedoStep(BDocument* document)
+{
+	return Redo(document, static_cast<document_extent*>(NULL));
+}
+
+
+status_t
 BEditHistory::Undo(BDocument* document, document_extent* selection)
 {
 	if (!CanUndo())

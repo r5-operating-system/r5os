@@ -9,10 +9,13 @@
 // Portable C++ (no Be API), so the layout test also runs on the build host.
 
 #include <stdint.h>
+#include <sys/types.h>
 
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <hb.h>
@@ -77,7 +80,12 @@ public:
 									{ return (int32_t)fFaces.size(); }
 
 private:
+			void				_AddDirectory(const char* path,
+									std::set<std::pair<dev_t, ino_t> >&
+										visited);
 			void				_AddFile(const char* path);
+			bool				_ProbeGlyph(FontFace* face,
+									uint32_t codePoint);
 			bool				_Load(FontFace* face);
 			FontFace*			_Best(const std::vector<FontFace*>& list,
 									uint16_t face);
