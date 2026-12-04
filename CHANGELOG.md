@@ -9,6 +9,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-04 - app_server skips the Mesa shader-cache census unless debugging
+
+- Problem: `skia_warm_up()` walked the Mesa shader-cache directory before and
+  after the timed warm-up. The walk is not drawing. A large cache delays the
+  return from warm-up.
+- What changed: the walk runs only when Skia debugging is on. The software
+  path stays installed. The timed warm-up itself is unchanged.
+- Limits: not measured, and not run on the reference machine.
+
 ## 2026-12-04 - File systems and network: fixes from Janos Szenfner
 
 - Problem: open pull requests from Janos Szenfner fixed real checks in the
