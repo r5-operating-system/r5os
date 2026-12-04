@@ -69,12 +69,12 @@ body{margin:0;font-family:'Noto Sans',system-ui,sans-serif;font-size:12px;backgr
 .caret{display:inline-block;width:1px;height:12px;background:var(--text);vertical-align:-2px}
 .ghost{font-style:italic;color:var(--accent);line-height:15px}
 .it.sel .ghost{color:#fff}
-.eye{position:absolute;right:2px;bottom:2px;width:24px;height:24px;border-radius:12px;background:rgba(20,20,20,.72);border:1.5px solid #fff;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.4);z-index:2}
-.eye svg{width:14px;height:14px;fill:none;stroke:#fff;stroke-width:1.5;stroke-linecap:square;stroke-linejoin:miter}
-.eye.ring{outline:2px solid var(--accent);outline-offset:2px}
+.eye{position:absolute;right:3px;bottom:3px;width:20px;height:20px;display:flex;align-items:center;justify-content:center;z-index:2;filter:drop-shadow(0 0 1px rgba(0,0,0,.9)) drop-shadow(0 1px 2px rgba(0,0,0,.6))}
+.eye svg{width:18px;height:18px;fill:none;stroke:#fff;stroke-width:1.5;stroke-linecap:square;stroke-linejoin:miter}
+.eye.ring{}
 .cursor{position:absolute;width:0;height:0;z-index:4;border-left:7px solid #000;border-top:0 solid transparent}
-.row .eye{padding:0 !important;flex:none;position:static;width:18px;height:18px;margin-left:auto;margin-right:6px}
-.row .eye svg{width:11px;height:11px}
+.row .eye{padding:0 !important;flex:none;position:static;width:16px;height:16px;margin-left:auto;margin-right:6px;filter:none}
+.row .eye svg{width:14px;height:14px;stroke:var(--text)}
 .tip{position:absolute;background:#2b2f36;color:#fff;padding:2px 7px;border-radius:3px;font-size:11px;white-space:nowrap;z-index:5}
 .hint{position:absolute;background:var(--panel);border:1px solid var(--frame);padding:3px 8px;box-shadow:0 3px 8px rgba(0,0,0,.25);white-space:nowrap;z-index:3}
 
@@ -304,7 +304,7 @@ hover: {
 	<div class="row" style="background:rgba(0,132,255,.07)"><img src="${IC("doc-pdf")}"><span class="c1" style="padding-left:0;width:273px;display:flex;align-items:center">Invoice 0412.pdf<span class="eye">${EYE}</span></span><span class="c2">240 KB</span></div>
 	<div class="row"><img src="${IC("doc-odt")}"><span class="c1" style="padding-left:0;width:273px">Minutes.odt</span><span class="c2">88 KB</span></div>
 	${vs}</div>${foot("3 items")}</div></div>
-	<div class="note" style="left:60px;top:540px">Rest the mouse on a file and a round button with the two squares of the zoom box appears on it. Click it: the preview opens. Clicking the file itself still selects it, as always. Space does the same for the selected file.</div>
+	<div class="note" style="left:60px;top:540px">Rest the mouse on a file and the two squares of the zoom box appear on it. Click it: the preview opens. Clicking the file itself still selects it, as always. Space does the same for the selected file.</div>
 	<div class="note" style="left:680px;top:480px">In list view the button sits at the end of the name. On a touch screen, where there is no hover, it shows on the selected file.</div>`,
 },
 rename: {

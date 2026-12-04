@@ -29,13 +29,13 @@ Tracker keeps its Haiku and BeOS feel. In #4821 the owner rejected a Finder-styl
 | 7 | PDF engine | PDFium (BSD-3-Clause), as a translator, after a license report |
 | 8 | Thumbnails on other disks | Cache for NTFS, FAT and exFAT; none on network shares |
 | 9 | Documents in quick preview | Text with its styles now, real pages once Writan's layout is a shared library |
-| 10 | How someone who doesn't know Space finds the preview | A preview button on the file under the mouse: the two squares of the BeOS zoom box, as an outline (owner, after first seeing an eye). Space stays as the shortcut; no menu item and no hint line |
+| 10 | How someone who doesn't know Space finds the preview | A preview button on the file under the mouse: the two squares of the BeOS zoom box, as an outline without a plate (owner, after first seeing an eye and then a round button). Space stays as the shortcut; no menu item and no hint line |
 
 ## 1. Quick preview
 
 ### What the person sees and does
 
-- Rest the mouse on a file: a small round **preview button** appears on its icon, with the two squares of the zoom box in the tab drawn as an outline (in list view, at the end of the name), with the tooltip "Preview (Space)". Click it and the preview opens. Clicking the file itself still selects it, as always. On a touch screen, where there is no hover, the button shows on the selected file. The button is how anyone finds the preview; Space is the shortcut for people who know it.
+- Rest the mouse on a file: a **preview button** appears on its icon: the two squares of the zoom box in the tab, drawn as an outline, without a plate. On a picture the lines are white with a thin dark edge so they show on any colour; in list view they are in the text colour (in list view, at the end of the name), with the tooltip "Preview (Space)". Click it and the preview opens. Clicking the file itself still selects it, as always. On a touch screen, where there is no hover, the button shows on the selected file. The button is how anyone finds the preview; Space is the shortcut for people who know it.
 - Or select a file and press **Space**. A window opens with the yellow tab and the file's name. It shows the file large: a picture, a video that plays, a PDF page by page, a text file, or a document as text with its styles.
 - The bar at the bottom has **‹ ›**, "5 of 10", what the file is (size in pixels, length, pages and words, size and date), and one main button, **Open with <app>**: the file's preferred application, as Tracker's Open would choose.
 - **Space** or **Esc** closes the window. **←** and **→** (and the ‹ › buttons) step through the files of the folder. With more than one file selected, they step through the selection only. The selection in Tracker moves along, so closing leaves the last file selected.
