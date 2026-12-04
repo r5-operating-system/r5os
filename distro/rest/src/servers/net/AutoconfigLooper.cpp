@@ -8,7 +8,7 @@
  */
 
 /*
- * Janos Szenfner's modifications in this file are MIT, like the original work. They are
+ * R5OS modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work.
  */
