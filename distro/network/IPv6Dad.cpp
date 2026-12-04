@@ -17,6 +17,8 @@
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+
+#include <atomic>
 #include <unistd.h>
 
 #include <NetworkInterface.h>
@@ -132,7 +134,7 @@ r5_ipv6_dad(const char* device, uint32 ifIndex, const uint8* mac,
 
 status_t
 r5_ipv6_dad_until(const char* device, uint32 ifIndex, const uint8* /*mac*/,
-	const in6_addr& tentative, const volatile int32* stop)
+	const in6_addr& tentative, const std::atomic<int32>* stop)
 {
 	int socket = ::socket(AF_INET6, SOCK_RAW, IPPROTO_ICMPV6);
 	if (socket < 0) {
@@ -222,7 +224,7 @@ r5_ipv6_dad_until(const char* device, uint32 ifIndex, const uint8* /*mac*/,
 	int ioError = 0;
 
 	while (system_time() < deadline) {
-		if (stop != NULL && *stop != 0) {
+		if (stop != NULL && stop->load(std::memory_order_acquire) != 0) {
 			close(socket);
 			return B_CANCELED;
 		}

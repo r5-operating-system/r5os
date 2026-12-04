@@ -24,6 +24,8 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+#include <atomic>
+
 #include <Message.h>
 #include <NetworkAddress.h>
 #include <NetworkInterface.h>
@@ -77,7 +79,7 @@ SLAACClient::SLAACClient(BMessenger target, const char* device)
 bool
 SLAACClient::_Stopped() const
 {
-	return fStop != 0;
+	return fStop.load(std::memory_order_acquire) != 0;
 }
 
 
@@ -93,7 +95,7 @@ SLAACClient::_Wake()
 
 SLAACClient::~SLAACClient()
 {
-	fStop = 1;
+	fStop.store(1, std::memory_order_release);
 	_Wake();
 	thread_id thread = fThread;
 	if (thread != -1) {

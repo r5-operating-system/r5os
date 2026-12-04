@@ -23,6 +23,8 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+#include <atomic>
+
 #include <Message.h>
 #include <NetworkAddress.h>
 #include <NetworkInterface.h>
@@ -167,7 +169,7 @@ DHCPv6Client::DHCPv6Client(BMessenger target, const char* device)
 bool
 DHCPv6Client::_Stopped() const
 {
-	return fStop != 0;
+	return fStop.load(std::memory_order_acquire) != 0;
 }
 
 
@@ -198,7 +200,7 @@ DHCPv6Client::_ForgetLease()
 
 DHCPv6Client::~DHCPv6Client()
 {
-	fStop = 1;
+	fStop.store(1, std::memory_order_release);
 	_Wake();
 	thread_id thread = fThread;
 	if (thread != -1) {
