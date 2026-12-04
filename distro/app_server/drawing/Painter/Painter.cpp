@@ -1799,9 +1799,21 @@ Painter::_IterateShapeData(const int32& opCount, const uint32* opList,
 	// it would be nice to use BShape data directly (write
 	// an AGG "VertexSource" adaptor)
 	fPath.remove_all();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+	// the counts come from the client: do not read past the points
+	const BPoint* pointsEnd = points + max_c(ptCount, 0);
+// SPDX-SnippetEnd
 	for (int32 i = 0; i < opCount; i++) {
 		uint32 op = opList[i] & 0xFF000000;
 		if ((op & OP_MOVETO) != 0) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			if (pointsEnd - points < 1)
+				return;
+// SPDX-SnippetEnd
 			fPath.move_to(
 				points->x * viewScale + viewToScreenOffset.x,
 				points->y * viewScale + viewToScreenOffset.y);
@@ -1810,6 +1822,12 @@ Painter::_IterateShapeData(const int32& opCount, const uint32* opList,
 
 		if ((op & OP_LINETO) != 0) {
 			int32 count = opList[i] & 0x00FFFFFF;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			if (pointsEnd - points < count)
+				return;
+// SPDX-SnippetEnd
 			while (count--) {
 				fPath.line_to(
 					points->x * viewScale + viewToScreenOffset.x,
@@ -1820,7 +1838,13 @@ Painter::_IterateShapeData(const int32& opCount, const uint32* opList,
 
 		if ((op & OP_BEZIERTO) != 0) {
 			int32 count = opList[i] & 0x00FFFFFF;
-			while (count) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			if (pointsEnd - points < count)
+				return;
+			for (int32 curves = count / 3; curves > 0; curves--) {
+// SPDX-SnippetEnd
 				fPath.curve4(
 					points[0].x * viewScale + viewToScreenOffset.x,
 					points[0].y * viewScale + viewToScreenOffset.y,
@@ -1829,15 +1853,25 @@ Painter::_IterateShapeData(const int32& opCount, const uint32* opList,
 					points[2].x * viewScale + viewToScreenOffset.x,
 					points[2].y * viewScale + viewToScreenOffset.y);
 				points += 3;
-				count -= 3;
 			}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			points += count % 3;
+// SPDX-SnippetEnd
 		}
 
 		if ((op & OP_LARGE_ARC_TO_CW) != 0 || (op & OP_LARGE_ARC_TO_CCW) != 0
 			|| (op & OP_SMALL_ARC_TO_CW) != 0
 			|| (op & OP_SMALL_ARC_TO_CCW) != 0) {
 			int32 count = opList[i] & 0x00FFFFFF;
-			while (count > 0) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			if (pointsEnd - points < count)
+				return;
+			while (count >= 3) {
+// SPDX-SnippetEnd
 				fPath.arc_to(
 					points[0].x * viewScale,
 					points[0].y * viewScale,
@@ -1849,6 +1883,11 @@ Painter::_IterateShapeData(const int32& opCount, const uint32* opList,
 				points += 3;
 				count -= 3;
 			}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			points += count;
+// SPDX-SnippetEnd
 		}
 
 		if ((op & OP_CLOSE) != 0)
@@ -2258,10 +2297,37 @@ Painter::_MakeGradient(const BGradient& gradient, int32 colorCount,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+/*!	Returns the index of the gradient color array (of \a arraySize entries)
+	for a color stop's \a offset.
+*/
+static inline int
+clamp_gradient_offset(float offset, int arraySize)
+{
+	if (!(offset > 0))
+		return 0;
+	if (offset > arraySize - 1)
+		return arraySize - 1;
+	return (int)offset;
+}
+// SPDX-SnippetEnd
+
+
 template<class Array>
 void
 Painter::_MakeGradient(Array& array, const BGradient& gradient) const
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	const int arraySize = (int)array.size();
+	if (arraySize <= 0)
+		return;
+// SPDX-SnippetEnd
 	for (int i = 0; i < gradient.CountColorStops() - 1; i++) {
 		BGradient::ColorStop* from = gradient.ColorStopAtFast(i);
 		BGradient::ColorStop* to = gradient.ColorStopAtFast(i + 1);
@@ -2278,7 +2344,16 @@ Painter::_MakeGradient(Array& array, const BGradient& gradient) const
 		GTRACE("Painter::_MakeGradient> dist = %f\n", dist);
 		// TODO: Review this... offset should better be on [0..1]
 		if (dist > 0) {
-			for (int j = (int)from->offset; j <= (int)to->offset; j++) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			if (!(to->offset >= 0) || !(from->offset < arraySize))
+				continue;
+			const int start = clamp_gradient_offset(from->offset, arraySize);
+			const int end = clamp_gradient_offset(to->offset, arraySize);
+			for (int j = start; j <= end; j++) {
+// SPDX-SnippetEnd
 				float f = (float)(to->offset - j) / (float)(dist + 1);
 				array[j] = toColor.gradient(fromColor, f);
 				GTRACE("Painter::_MakeGradient> array[%d](%d, %d, %d, %d)\n",

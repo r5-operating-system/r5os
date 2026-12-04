@@ -43,6 +43,11 @@ All rights reserved.
 #include <Window.h>
 
 #include <fs_attr.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+#include <new>
+// SPDX-SnippetEnd
 
 #include "BackgroundImage.h"
 
@@ -82,12 +87,22 @@ BackgroundImage::GetBackgroundImage(const BNode* node, bool isDesktop)
 		return NULL;
 
 	BMessage container;
-	char* buffer = new char[info.size];
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+	char* buffer = new(std::nothrow) char[info.size];
+	if (buffer == NULL)
+		return NULL;
+// SPDX-SnippetEnd
 
 	status_t error = node->ReadAttr(kBackgroundImageInfo, info.type, 0,
 		buffer, (size_t)info.size);
 	if (error == info.size)
-		error = container.Unflatten(buffer);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+		error = container.Unflatten(buffer, (size_t)info.size);
+// SPDX-SnippetEnd
 
 	delete[] buffer;
 
