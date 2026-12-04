@@ -20,6 +20,12 @@
 #include <string.h>
 #include <unistd.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+#include <Autolock.h>
+// SPDX-SnippetEnd
+
 #include <vesa/vesa_info.h>
 
 #include "drawing_support.h"
@@ -67,7 +73,12 @@ HWInterface::HWInterface()
 	fR5MainLeft(0),
 	fR5MainTop(0),
 // SPDX-SnippetEnd
-	fListeners(20)
+	fListeners(20),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+	fListenerLock("hw interface listener lock")
+// SPDX-SnippetEnd
 {
 }
 
@@ -527,6 +538,11 @@ HWInterface::ShowFloatingOverlays()
 bool
 HWInterface::AddListener(HWInterfaceListener* listener)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+	BAutolock _(fListenerLock);
+// SPDX-SnippetEnd
 	if (listener && !fListeners.HasItem(listener))
 		return fListeners.AddItem(listener);
 	return false;
@@ -536,6 +552,11 @@ HWInterface::AddListener(HWInterfaceListener* listener)
 void
 HWInterface::RemoveListener(HWInterfaceListener* listener)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+	BAutolock _(fListenerLock);
+// SPDX-SnippetEnd
 	fListeners.RemoveItem(listener);
 }
 
@@ -1153,7 +1174,15 @@ HWInterface::_AdoptDragBitmap()
 void
 HWInterface::_NotifyFrameBufferChanged()
 {
-	BList listeners(fListeners);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+	BList listeners;
+	{
+		BAutolock _(fListenerLock);
+		listeners = fListeners;
+	}
+// SPDX-SnippetEnd
 	int32 count = listeners.CountItems();
 	for (int32 i = 0; i < count; i++) {
 		HWInterfaceListener* listener
@@ -1166,7 +1195,15 @@ HWInterface::_NotifyFrameBufferChanged()
 void
 HWInterface::_NotifyScreenChanged()
 {
-	BList listeners(fListeners);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+	BList listeners;
+	{
+		BAutolock _(fListenerLock);
+		listeners = fListeners;
+	}
+// SPDX-SnippetEnd
 	int32 count = listeners.CountItems();
 	for (int32 i = 0; i < count; i++) {
 		HWInterfaceListener* listener

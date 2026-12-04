@@ -751,7 +751,12 @@ TRoster::HandleSetSignature(BMessage* request)
 	const char* signature;
 	if (request->FindInt32("team", &team) != B_OK)
 		error = B_BAD_VALUE;
-	if (request->FindString("signature", &signature) != B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+	if (request->FindString("signature", &signature) != B_OK
+		|| strlen(signature) >= B_MIME_TYPE_LENGTH)
+// SPDX-SnippetEnd
 		error = B_BAD_VALUE;
 	// find the app and set the signature
 // SPDX-SnippetBegin

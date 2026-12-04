@@ -309,6 +309,13 @@ protected:
 
 private:
 			BList				fListeners;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			BLocker				fListenerLock;
+				// ServerWindows add and remove listeners from their own
+				// threads
+// SPDX-SnippetEnd
 };
 
 #endif // HW_INTERFACE_H

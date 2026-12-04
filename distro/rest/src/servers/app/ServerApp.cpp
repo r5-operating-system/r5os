@@ -2338,14 +2338,22 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<float>(&size);
 			link.Read<uint8>(&spacing);
 			int32 numStrings;
-			if (link.Read<int32>(&numStrings) != B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			if (link.Read<int32>(&numStrings) != B_OK || numStrings < 0) {
+// SPDX-SnippetEnd
 				// this results in a B_BAD_VALUE return
 				numStrings = 0;
 				size = 0.0f;
 			}
 
 			BStackOrHeapArray<float, 64> widthArray(numStrings);
-			BStackOrHeapArray<int32, 64> lengthArray(numStrings);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			BStackOrHeapArray<size_t, 64> lengthArray(numStrings);
+// SPDX-SnippetEnd
 			BStackOrHeapArray<char*, 64> stringArray(numStrings);
 			if (!widthArray.IsValid() || !lengthArray.IsValid()
 				|| !stringArray.IsValid()) {
@@ -2355,9 +2363,20 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			}
 
 			for (int32 i = 0; i < numStrings; i++) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
 				// This version of ReadString allocates the strings, we free
-				// them below
-				link.ReadString(&stringArray[i], (size_t *)&lengthArray[i]);
+				// them below. It writes a size_t length, and leaves the
+				// string alone when it fails.
+				stringArray[i] = NULL;
+				lengthArray[i] = 0;
+				if (link.ReadString(&stringArray[i], &lengthArray[i]) != B_OK) {
+					free(stringArray[i]);
+					stringArray[i] = NULL;
+					lengthArray[i] = 0;
+				}
+// SPDX-SnippetEnd
 			}
 
 			ServerFont font;
@@ -2370,7 +2389,11 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				font.SetSpacing(spacing);
 
 				for (int32 i = 0; i < numStrings; i++) {
-					if (!stringArray[i] || lengthArray[i] <= 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+					if (!stringArray[i] || lengthArray[i] == 0)
+// SPDX-SnippetEnd
 						widthArray[i] = 0.0;
 					else {
 						widthArray[i] = font.StringWidth(stringArray[i],
@@ -2653,11 +2676,22 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<float>(&falseBoldWidth);
 			link.Read<uint32>(&flags);
 
-			int32 numChars, numBytes;
-			link.Read<int32>(&numChars);
-			link.Read<int32>(&numBytes);
-
-			BStackOrHeapArray<char, 256> charArray(numBytes);
+			int32 numChars = 0, numBytes = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read<int32>(&numChars) != B_OK
+				|| link.Read<int32>(&numBytes) != B_OK
+				|| numChars < 0 || (uint32)numBytes >= INT32_MAX) {
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
+			// one more byte to terminate the characters, so that reading
+			// them stops in the array
+			BStackOrHeapArray<char, 256> charArray(numBytes + 1);
+// SPDX-SnippetEnd
 			BStackOrHeapArray<BShape*, 64> shapes(numChars);
 			if (!charArray.IsValid() || !shapes.IsValid()) {
 				fLink.StartMessage(B_NO_MEMORY);
@@ -2666,6 +2700,11 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			}
 
 			link.Read(charArray, numBytes);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			charArray[numBytes] = '\0';
+// SPDX-SnippetEnd
 
 			ServerFont font;
 			status_t status = font.SetFamilyAndStyle(familyID, styleID,
@@ -2711,11 +2750,22 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<uint16>(&familyID);
 			link.Read<uint16>(&styleID);
 
-			int32 numChars, numBytes;
-			link.Read<int32>(&numChars);
-			link.Read<int32>(&numBytes);
-
-			BStackOrHeapArray<char, 256> charArray(numBytes);
+			int32 numChars = 0, numBytes = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read<int32>(&numChars) != B_OK
+				|| link.Read<int32>(&numBytes) != B_OK
+				|| numChars < 0 || (uint32)numBytes >= INT32_MAX) {
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
+			// one more byte to terminate the characters, so that reading
+			// them stops in the array
+			BStackOrHeapArray<char, 256> charArray(numBytes + 1);
+// SPDX-SnippetEnd
 			BStackOrHeapArray<bool, 256> hasArray(numChars);
 			if (!charArray.IsValid() || !hasArray.IsValid()) {
 				fLink.StartMessage(B_NO_MEMORY);
@@ -2724,6 +2774,11 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			}
 
 			link.Read(charArray, numBytes);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			charArray[numBytes] = '\0';
+// SPDX-SnippetEnd
 
 			bool useFallbacks;
 			link.Read<bool>(&useFallbacks);
@@ -2762,13 +2817,23 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<uint16>(&familyID);
 			link.Read<uint16>(&styleID);
 
-			int32 numChars;
-			link.Read<int32>(&numChars);
-
-			uint32 numBytes;
-			link.Read<uint32>(&numBytes);
-
-			BStackOrHeapArray<char, 256> charArray(numBytes);
+			int32 numChars = 0;
+			uint32 numBytes = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read<int32>(&numChars) != B_OK
+				|| link.Read<uint32>(&numBytes) != B_OK
+				|| numChars < 0 || (uint32)numBytes >= INT32_MAX) {
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
+			// one more byte to terminate the characters, so that reading
+			// them stops in the array
+			BStackOrHeapArray<char, 256> charArray(numBytes + 1);
+// SPDX-SnippetEnd
 			BStackOrHeapArray<edge_info, 64> edgeArray(numChars);
 			if (!charArray.IsValid() || !edgeArray.IsValid()) {
 				fLink.StartMessage(B_NO_MEMORY);
@@ -2777,6 +2842,11 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			}
 
 			link.Read(charArray, numBytes);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			charArray[numBytes] = '\0';
+// SPDX-SnippetEnd
 
 			ServerFont font;
 			status_t status = font.SetFamilyAndStyle(familyID, styleID,
@@ -2836,13 +2906,23 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			bool wantsOffsets;
 			link.Read<bool>(&wantsOffsets);
 
-			int32 numChars;
-			link.Read<int32>(&numChars);
-
-			uint32 numBytes;
-			link.Read<uint32>(&numBytes);
-
-			BStackOrHeapArray<char, 256> charArray(numBytes);
+			int32 numChars = 0;
+			uint32 numBytes = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read<int32>(&numChars) != B_OK
+				|| link.Read<uint32>(&numBytes) != B_OK
+				|| numChars < 0 || (uint32)numBytes >= INT32_MAX) {
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
+			// one more byte to terminate the characters, so that reading
+			// them stops in the array
+			BStackOrHeapArray<char, 256> charArray(numBytes + 1);
+// SPDX-SnippetEnd
 			BStackOrHeapArray<BPoint, 64> escapements(numChars);
 			BPoint* offsets = NULL;
 			if (wantsOffsets)
@@ -2857,6 +2937,11 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			}
 
 			link.Read(charArray, numBytes);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			charArray[numBytes] = '\0';
+// SPDX-SnippetEnd
 
 			ServerFont font;
 			status_t status = font.SetFamilyAndStyle(familyID, styleID,
@@ -2927,13 +3012,23 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<float>(&delta.nonspace);
 			link.Read<float>(&delta.space);
 
-			int32 numChars;
-			link.Read<int32>(&numChars);
-
-			uint32 numBytes;
-			link.Read<uint32>(&numBytes);
-
-			BStackOrHeapArray<char, 256> charArray(numBytes);
+			int32 numChars = 0;
+			uint32 numBytes = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read<int32>(&numChars) != B_OK
+				|| link.Read<uint32>(&numBytes) != B_OK
+				|| numChars < 0 || (uint32)numBytes >= INT32_MAX) {
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
+			// one more byte to terminate the characters, so that reading
+			// them stops in the array
+			BStackOrHeapArray<char, 256> charArray(numBytes + 1);
+// SPDX-SnippetEnd
 			BStackOrHeapArray<float, 64> escapements(numChars);
 			if (!charArray.IsValid() || !escapements.IsValid()) {
 				fLink.StartMessage(B_NO_MEMORY);
@@ -2942,6 +3037,11 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			}
 
 			link.Read(charArray, numBytes);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			charArray[numBytes] = '\0';
+// SPDX-SnippetEnd
 
 			// figure out escapements
 
@@ -3016,13 +3116,23 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			escapement_delta delta;
 			link.Read<escapement_delta>(&delta);
 
-			int32 numChars;
-			link.Read<int32>(&numChars);
-
-			uint32 numBytes;
-			link.Read<uint32>(&numBytes);
-
-			BStackOrHeapArray<char, 256> charArray(numBytes);
+			int32 numChars = 0;
+			uint32 numBytes = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read<int32>(&numChars) != B_OK
+				|| link.Read<uint32>(&numBytes) != B_OK
+				|| numChars < 0 || (uint32)numBytes >= INT32_MAX) {
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
+			// one more byte to terminate the characters, so that reading
+			// them stops in the array
+			BStackOrHeapArray<char, 256> charArray(numBytes + 1);
+// SPDX-SnippetEnd
 			BStackOrHeapArray<BRect, 64> rectArray(numChars);
 			if (!charArray.IsValid() || !rectArray.IsValid()) {
 				fLink.StartMessage(B_NO_MEMORY);
@@ -3031,6 +3141,11 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			}
 
 			link.Read(charArray, numBytes);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+			charArray[numBytes] = '\0';
+// SPDX-SnippetEnd
 
 			// figure out escapements
 

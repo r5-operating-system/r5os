@@ -325,7 +325,11 @@ InputServerStream::_MessageFromPort(BMessage** _message, bigtime_t timeout)
 		return B_OK;
 	}
 
-	status_t status = message->Unflatten((const char*)buffer);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+	status_t status = message->Unflatten(buffer, bufferSize);
+// SPDX-SnippetEnd
 	delete[] buffer;
 
 	if (status != B_OK) {
