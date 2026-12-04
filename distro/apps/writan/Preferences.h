@@ -9,6 +9,9 @@
 #include <Rect.h>
 #include <String.h>
 
+#include <utility>
+#include <vector>
+
 
 enum writan_units {
 	WRITAN_UNITS_CENTIMETERS	= 0,
@@ -38,6 +41,13 @@ struct WritanPreferences {
 	// Round 7: Insert, Symbol: the symbols used last, newest first (UTF-8,
 	// at most 16).
 	BString			recentSymbols;
+	// Round 7: Tools, AutoCorrect options. The person's own entries
+	// (added, or in place of a built-in one) and the built-in ones they
+	// deleted.
+	bool			replaceText;
+	bool			smartQuotes;
+	std::vector<std::pair<BString, BString> > autoCorrectEntries;
+	std::vector<BString> autoCorrectRemoved;
 
 					WritanPreferences();
 

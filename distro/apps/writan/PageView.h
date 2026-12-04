@@ -161,6 +161,11 @@ private:
 			BPoint				_ToCanvas(BPoint where) const;
 			BRect				_ToView(BRect canvas) const;
 			void				_Relayout();
+			// Round 7: AutoCorrect on the word before the caret, after a space
+			// or punctuation was typed (or before Enter), as an undo step of
+			// its own.
+			void				_AutoCorrect(bool onEnter);
+			BString				_LanguageAtCaret() const;
 			void				_MisspellingRects();
 			void				_UpdateScrollBars();
 			void				_SetCaret(const document_location& caret,

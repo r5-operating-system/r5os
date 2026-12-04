@@ -38,6 +38,7 @@
 
 #include <algorithm>
 
+#include "AutoCorrect.h"
 #include "CaseChange.h"
 #include "Preferences.h"
 #include "WritanDefs.h"
@@ -1327,6 +1328,7 @@ PageView::KeyDown(const char* bytes, int32 numBytes)
 				Window()->PostMessage(&leave);
 				return;
 			}
+			_AutoCorrect(true);
 			InsertText("\n", false);
 			return;
 		}
@@ -1449,7 +1451,81 @@ PageView::KeyDown(const char* bytes, int32 numBytes)
 		return;
 	}
 	BString text(bytes, numBytes);
+	WritanPreferences preferences = writan_preferences();
+	if (numBytes == 1 && (bytes[0] == '"' || bytes[0] == '\'')
+		&& preferences.smartQuotes) {
+		// Smart quotes in the language of the text (round 7).
+		BParagraph* paragraph = fDocument->ParagraphAt(Selection().start);
+		std::string before;
+		if (paragraph != NULL) {
+			before.assign(paragraph->Text(), std::min(paragraph->Length(),
+				std::max<int32>(0, Selection().start.offset)));
+		}
+		text = writan_smart_quote(before, bytes[0],
+			_LanguageAtCaret().String()).c_str();
+	}
 	InsertText(text.String());
+	if (numBytes == 1 && strchr(" ,.;:!?", bytes[0]) != NULL)
+		_AutoCorrect(false);
+}
+
+
+BString
+PageView::_LanguageAtCaret() const
+{
+	BString language(CurrentAttributes().language);
+	if (language.IsEmpty() && fDocument->Language() != NULL)
+		language = fDocument->Language();
+	return language;
+}
+
+
+/*!	"Replace text as you type": the correction is an edit of its own after
+	the typed space or punctuation, so one Undo takes it back and leaves
+	what was typed (WordCraft's AutoCorrect, AutoCorrect.cpp).
+*/
+void
+PageView::_AutoCorrect(bool onEnter)
+{
+	if (HasSelection())
+		return;
+	BParagraph* paragraph = fDocument->ParagraphAt(fCaret);
+	if (paragraph == NULL || fCaret.offset <= 0
+		|| fCaret.offset > paragraph->Length())
+		return;
+	std::string before(paragraph->Text(), fCaret.offset);
+	int32 from;
+	int32 end;
+	std::string to;
+	if (!writan_autocorrect(writan_preferences(), before, onEnter,
+			_LanguageAtCaret().String(), &from, &end, &to))
+		return;
+
+	int32 trigger = fCaret.offset - end;
+	document_extent word;
+	word.start = word.end = fCaret;
+	word.start.offset = from;
+	word.end.offset = end;
+	character_attributes attributes = _AttributesAt(word.start);
+	fHistory->BreakMerge();
+	status_t status;
+	if (fDocument->TrackChanges()) {
+		status = Do(BDocumentEdit::TrackedInsertText(fDocument, word,
+			to.c_str(), attributes, writan_author().String(), time(NULL),
+			BDocumentKit::B_EDIT_INSERT));
+	} else {
+		status = Do(BDocumentEdit::InsertText(fDocument, word, to.c_str(),
+			attributes, BDocumentKit::B_EDIT_INSERT));
+	}
+	if (status != B_OK)
+		return;
+	// The caret back after what was typed (the edit leaves it after the
+	// replacement); the next typing is a new step.
+	document_location caret = fCaret;
+	caret.offset += trigger;
+	document_extent after = { caret, caret };
+	Select(after);
+	fHistory->BreakMerge();
 }
 
 

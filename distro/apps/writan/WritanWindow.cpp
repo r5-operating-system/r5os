@@ -998,6 +998,9 @@ WritanWindow::_BuildMenu()
 	fHyphenationItem = add_item(menu, B_TRANSLATE("Hyphenation"),
 		MSG_HYPHENATION);
 	menu->AddSeparatorItem();
+	BMenuItem* autoCorrect = add_item(menu,
+		B_TRANSLATE("AutoCorrect options" B_UTF8_ELLIPSIS), MSG_SETTINGS);
+	autoCorrect->Message()->AddString("page", "autocorrect");
 	add_item(menu, B_TRANSLATE("Word count"), MSG_WORD_COUNT);
 	menu->AddSeparatorItem();
 	add_item(menu, B_TRANSLATE("Settings" B_UTF8_ELLIPSIS), MSG_SETTINGS,
