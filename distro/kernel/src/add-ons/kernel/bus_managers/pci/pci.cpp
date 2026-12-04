@@ -2241,6 +2241,76 @@ PCI::SetPowerstate(uint8 domain, uint8 bus, uint8 _device, uint8 function,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#if defined(__i386__) || defined(__x86_64__)
+/*!	R5: called by the kernel (msi_assign_interrupt_to_cpu()) with interrupts
+	off when an MSI vector moves to another CPU. Writes the new address to the
+	device. Only the address changes; the data (the vector) stays.
+*/
+static bool
+pci_msi_retarget(void* cookie, uint32 index, uint64 address)
+{
+	PCIDev* device = (PCIDev*)cookie;
+	msi_info* info = &device->msi;
+
+	// All vectors of a multi-message MSI share one address; one of them
+	// cannot move alone.
+	if (index != 0 || info->configured_count != 1)
+		return false;
+
+	uint8 offset = info->capability_offset;
+	bool is64Bit = (info->control_value & PCI_msi_control_64bit) != 0;
+	bool canMask = (info->control_value & PCI_msi_control_vector) != 0;
+	uint16 maskOffset = offset + (is64Bit ? PCI_msi_mask : PCI_msi_mask - 4);
+	uint32 mask = 0;
+	if (canMask) {
+		mask = gPCI->ReadConfig(device, maskOffset, 4);
+		gPCI->WriteConfig(device, maskOffset, 4, mask | 1);
+	}
+
+	// One 32-bit write: the high half of an x86 MSI address is 0.
+	gPCI->WriteConfig(device, offset + PCI_msi_address, 4,
+		address & 0xffffffff);
+	if (is64Bit) {
+		gPCI->WriteConfig(device, offset + PCI_msi_address_high, 4,
+			address >> 32);
+	}
+
+	if (canMask)
+		gPCI->WriteConfig(device, maskOffset, 4, mask);
+
+	info->address_value = address;
+	return true;
+}
+
+
+/*!	R5: as pci_msi_retarget(), for the MSI-X table entry start + \a index.
+	The entry is masked while it is rewritten; an interrupt in that time is
+	held in the pending bits and sent to the new CPU on unmask.
+*/
+static bool
+pci_msix_retarget(void* cookie, uint32 index, uint64 address)
+{
+	PCIDev* device = (PCIDev*)cookie;
+	msix_info* info = &device->msix;
+	if (index >= info->configured_count || info->table_address == 0)
+		return false;
+
+	volatile uint32* entry = (uint32*)(info->table_address + 16 * index);
+	uint32 control = entry[3];
+	entry[3] = control | PCI_msix_vctrl_mask;
+	entry[0] = address & 0xffffffff;
+	entry[1] = address >> 32;
+	// Read back so the writes reach the device before the unmask.
+	(void)entry[0];
+	entry[3] = control;
+	return true;
+}
+#endif
+// SPDX-SnippetEnd
+
 //#pragma mark - MSI
 
 uint32
@@ -2283,6 +2353,16 @@ PCI::ConfigureMSI(PCIDev *device, uint32 count, uint32 *startVector)
 	if (result != B_OK)
 		return result;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#if defined(__i386__) || defined(__x86_64__)
+	// R5: the address of the first vector as it is now, in case it moved
+	// before the device was set up.
+	info->address_value = msi_vector_address(info->start_vector);
+#endif
+// SPDX-SnippetEnd
+
 	uint8 offset = info->capability_offset;
 	WriteConfig(device, offset + PCI_msi_address, 4,
 		info->address_value & 0xffffffff);
@@ -2299,6 +2379,15 @@ PCI::ConfigureMSI(PCIDev *device, uint32 count, uint32 *startVector)
 	WriteConfig(device, offset + PCI_msi_control, 2, info->control_value);
 
 	info->configured_count = count;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#if defined(__i386__) || defined(__x86_64__)
+	// R5: a move of a vector now reaches the device.
+	msi_set_retarget_hook(info->start_vector, count, &pci_msi_retarget,
+		device);
+#endif
+// SPDX-SnippetEnd
 	*startVector = info->start_vector;
 	return B_OK;
 }
@@ -2322,6 +2411,14 @@ PCI::UnconfigureMSI(PCIDev *device)
 	if (info->configured_count == 0)
 		return B_NO_INIT;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#if defined(__i386__) || defined(__x86_64__)
+	msi_set_retarget_hook(info->start_vector, info->configured_count, NULL,
+		NULL);
+#endif
+// SPDX-SnippetEnd
 	msi_free_vectors(info->configured_count, info->start_vector);
 
 	info->control_value &= ~PCI_msi_control_mme_mask;
@@ -2490,14 +2587,33 @@ PCI::ConfigureMSIX(PCIDev *device, uint32 count, uint32 *startVector)
 	uint32 data_value = info->data_value;
 	for (uint32 index = 0; index < count; index++) {
 		volatile uint32 *entry = (uint32*)(info->table_address + 16 * index);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// R5: each vector its own address (D1), as it is now.
+		uint64 vectorAddress = info->address_value;
+#if defined(__i386__) || defined(__x86_64__)
+		vectorAddress = msi_vector_address(info->start_vector + index);
+#endif
+// SPDX-SnippetEnd
 		*(entry + 3) |= PCI_msix_vctrl_mask;
-		*entry++ = info->address_value & 0xffffffff;
-		*entry++ = info->address_value >> 32;
+		*entry++ = vectorAddress & 0xffffffff;
+		*entry++ = vectorAddress >> 32;
 		*entry++ = data_value++;
 		*entry &= ~PCI_msix_vctrl_mask;
 	}
 
 	info->configured_count = count;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#if defined(__i386__) || defined(__x86_64__)
+	// R5: a move of a vector now reaches its table entry.
+	msi_set_retarget_hook(info->start_vector, count, &pci_msix_retarget,
+		device);
+#endif
+// SPDX-SnippetEnd
+
 	*startVector = info->start_vector;
 	dprintf("msix configured for %" B_PRIu32 " vectors\n", count);
 	return B_OK;
@@ -2673,6 +2789,15 @@ PCI::_UnconfigureMSIX(PCIDev *device)
 	if (info->configured_count == 0)
 		return B_NO_INIT;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#if defined(__i386__) || defined(__x86_64__)
+	// R5: no move may touch the table once it starts going away.
+	msi_set_retarget_hook(info->start_vector, info->configured_count, NULL,
+		NULL);
+#endif
+// SPDX-SnippetEnd
 	// disable msi-x generation
 	info->control_value &= ~PCI_msix_control_enable;
 	WriteConfig(device, info->capability_offset + PCI_msix_control, 2,
