@@ -8,7 +8,7 @@ UsePrivateHeaders shared ;
 Application QuickPreview :
 	PreviewWindow.cpp
 	QuickPreviewApp.cpp
-	: be media translation libr5ui.so libr5icons.so localestub libshared.a
+	: be media translation libr5ui.so libr5icons.so localestub shared
 		[ TargetLibstdc++ ]
 	: QuickPreview.rdef
 ;

@@ -38,6 +38,8 @@ public:
 								PreviewWindow(BRect frame);
 	virtual						~PreviewWindow();
 
+			// The window's thread, with the window locked: post the
+			// B_REFS_RECEIVED message to the window.
 			void				SetFiles(const BMessage* refsReceived);
 
 	// The frame the window had when it was last closed, or `fallback`.

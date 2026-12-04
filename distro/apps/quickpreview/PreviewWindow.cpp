@@ -200,9 +200,9 @@ private:
 // #pragma mark - PreviewBar
 
 
-// The bar at the bottom, on glass: ‹ ›, the place in the folder and the
-// details, and Open with. It draws its own text over the glass with
-// B_OP_ALPHA (docs/LIBR5.md, "Window effects").
+// The bar at the bottom: ‹ ›, the place in the folder and the details, and
+// Open with. It draws its own text with B_OP_ALPHA, so it looks the same on
+// the panel colour as on glass (docs/LIBR5.md, "Window effects").
 class PreviewBar : public BView {
 public:
 	PreviewBar(BButton* previous, BButton* next, BButton* open)
@@ -218,12 +218,6 @@ public:
 			.Add(next)
 			.AddGlue()
 			.Add(open);
-	}
-
-	virtual void AttachedToWindow()
-	{
-		BView::AttachedToWindow();
-		BAppearanceKit::set_view_glass(this, true);
 	}
 
 	void SetText(const BString& place, const BString& details)
@@ -350,7 +344,9 @@ PreviewWindow::PreviewWindow(BRect frame)
 
 	fPrevious = new BButton("previous", "", new BMessage(kMsgPrevious));
 	fNext = new BButton("next", "", new BMessage(kMsgNext));
-	float height = fPrevious->PreferredSize().Height();
+	// as tall as a button with a label on the same row
+	BButton probe("probe", "Open", NULL);
+	float height = probe.PreferredSize().Height();
 	r5_button_set_icon(fPrevious, R5_ICON_BACK, height);
 	r5_button_set_icon(fNext, R5_ICON_FORWARD, height);
 	fPrevious->SetToolTip(B_TRANSLATE("Previous file"));
@@ -428,6 +424,9 @@ PreviewWindow::MessageReceived(BMessage* message)
 			break;
 		case kMsgLoaded:
 			_Loaded(message);
+			break;
+		case B_REFS_RECEIVED:
+			SetFiles(message);
 			break;
 		default:
 			BWindow::MessageReceived(message);
@@ -614,7 +613,7 @@ PreviewWindow::_LoadThread(void* data)
 
 		char description[B_MIME_TYPE_LENGTH];
 		if (mime.GetShortDescription(description) == B_OK)
-			result.AddString("kind", description);
+			result.AddString("description", description);
 		result.AddString("type", type);
 	}
 
@@ -714,7 +713,7 @@ PreviewWindow::_Loaded(BMessage* message)
 			B_TRANSLATE("{0, plural, one{# word} other{# words}}"), words));
 	}
 	if (kind == kOther)
-		details = join_details(details, message->GetString("kind", ""));
+		details = join_details(details, message->GetString("description", ""));
 
 	char size[128];
 	if (kind == kFolder) {

@@ -45,9 +45,10 @@ shot qp-desktop
 mkdir -p $d/c-folder
 printf 'Quick Preview\n\nA plain text file, shown as text.\nSecond line.\n' \
 	> $d/a-notes.txt
-pic=$(find /boot/system/data -name '*.png' -size +8k 2> /dev/null | head -1)
-[ -n "$pic" ] && cp "$pic" $d/b-picture.png
-note "picture from: $pic"
+# a picture: the screen itself (the image has no picture file)
+screenshot -s $d/b-picture.png > /dev/null 2>&1
+[ -f $d/b-picture.png ] || screenshot $d/b-picture.png > /dev/null 2>&1
+note "picture: $(ls -l $d/b-picture.png 2>&1)"
 echo one > $d/c-folder/one.txt
 echo two > $d/c-folder/two.txt
 dd if=/dev/urandom of=$d/d-blob bs=1024 count=8 2> /dev/null
@@ -73,7 +74,7 @@ shot qp-other
 say "key left"; sleep 3
 say "key left"; sleep 3
 say "key left"; sleep 5
-note "left x3 -> $(title) (want a-notes.txt); tracker selection: $(selected)"
+note "left x3 -> $(title) (want c-folder, folders come first); tracker selection: $(selected)"
 shot qp-text
 say "key spc"; sleep 4
 note "space again closes: running=$(running) (want no)"
@@ -81,12 +82,13 @@ note "space again closes: running=$(running) (want no)"
 # ---- more than one file: only those -------------------------------------
 note "select two: $($tc select qp $d/a-notes.txt $d/c-folder)"
 say "key spc"; sleep 6
-note "two: $(title)"
+note "two: $(title) (want c-folder)"
+shot qp-two-folder
 say "key right"; sleep 5
-note "two, right -> $(title) (want c-folder)"
-shot qp-folder
+note "two, right -> $(title) (want a-notes.txt)"
+shot qp-two-text
 say "key right"; sleep 4
-note "two, right at the end -> $(title) (want c-folder)"
+note "two, right at the end -> $(title) (want a-notes.txt)"
 say "key esc"; sleep 4
 note "esc closes: running=$(running) (want no)"
 
@@ -103,12 +105,12 @@ if [ -n "$f" ]; then
 	set -- $f
 	# list view (Window > List view), then rest on the first rows
 	say "keys alt 3"; sleep 3
-	say "move $(($1 + 60)) $(($2 + 52))"; sleep 3
+	say "move $(($1 + 60)) $(($2 + 86))"; sleep 3
 	shot qp-hover-list-1
-	say "move $(($1 + 60)) $(($2 + 70))"; sleep 3
+	say "move $(($1 + 60)) $(($2 + 103))"; sleep 3
 	shot qp-hover-list-2
 	say "keys alt 1"; sleep 3
-	say "move $(($1 + 40)) $(($2 + 50))"; sleep 3
+	say "move $(($1 + 45)) $(($2 + 110))"; sleep 3
 	shot qp-hover-icon
 fi
 note "tracker: $(if hey $T get Window 0 > /dev/null 2>&1; then echo alive; else echo gone; fi)"

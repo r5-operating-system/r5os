@@ -38,7 +38,8 @@ public:
 
 	virtual void RefsReceived(BMessage* message)
 	{
-		_Window()->SetFiles(message);
+		// the window takes the files in its own thread
+		_Window()->PostMessage(message);
 	}
 
 	virtual void ReadyToRun()
