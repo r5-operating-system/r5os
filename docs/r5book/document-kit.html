@@ -321,6 +321,42 @@
 				and <code class="inline">RemoveComment()</code>.</p></div>
 		</section>
 
+		<section class="entry" id="kept">
+			<div class="entry-header"><h2 class="plain">Kept as read, right to left, watermark</h2></div>
+			<p>Format version 5. What a translator reads and the kit has no place for is kept, so that
+			saving in the same format writes it back: an equation, a field the kit does not know, a Word
+			content control or form field, and the parts of the package nobody reads. A program shows the
+			text of a kept piece and leaves the rest alone.</p>
+			<div class="member"><div class="sig">int32 AddKept(const char* text, uint32 flags);<br>status_t GetKept(int32 id, BString* text, uint32* flags) const;<br>status_t RemoveKept(int32 id);<br>int32 CountKept() const;<br>int32 KeptIDAt(int32 index) const;</div>
+				<p>A kept piece is the text it shows and what it is: <code class="inline">B_KEPT_EQUATION</code>,
+				<code class="inline">B_KEPT_FIELD</code>, <code class="inline">B_KEPT_CONTROL</code>,
+				<code class="inline">B_KEPT_FORM</code>, and <code class="inline">B_KEPT_BLOCK</code> when it
+				stands for whole paragraphs. On the text it is one U+FFFC run with
+				<code class="inline">B_FIELD_KEPT</code>, which shows the kept text, or a
+				<code class="inline">B_FIELD_KEPT_START</code> and a <code class="inline">B_FIELD_KEPT_END</code>
+				run, which show nothing, around text the person can edit. <code class="inline">field_target</code>
+				is the ID. <code class="inline">AddKept()</code> returns 0 past
+				<code class="inline">kMaxKeptBytes</code>.</p></div>
+			<div class="member"><div class="sig">status_t SetKeptMarkup(int32 id, const char* format, const char* markup, const char* links = NULL);<br>bool GetKeptMarkup(int32 id, const char* format, BString* markup, BString* links = NULL) const;<br>int32 CopyKept(const BDocument&amp; other, int32 id);</div>
+				<p>The markup of a piece in one format (<code class="inline">"docx"</code>,
+				<code class="inline">"odt"</code>), in the notation of that translator. A writer of a format
+				the piece has no markup for writes its text. <code class="inline">CopyKept()</code> copies a
+				piece of another document, as a paste does.</p></div>
+			<div class="member"><div class="sig">status_t AddKeptPart(const char* format, const char* path, const char* type, const char* reference, const void* data, size_t size);<br>int32 CountKeptParts() const;<br>status_t GetKeptPart(int32 index, BString* format, BString* path, BString* type, BString* reference, const void** data, size_t* size) const;<br>void RemoveKeptParts();</div>
+				<p>A file of a package the translator of <em>format</em> does not read: its path, media type,
+				how the package refers to it, and its bytes. A path that is there is replaced. All kept
+				material stays under <code class="inline">kMaxKeptBytes</code> (64 MiB) and
+				<code class="inline">kMaxKeptParts</code> (1000).</p></div>
+			<div class="member"><div class="sig">B_RIGHT_TO_LEFT</div>
+				<p>A paragraph flag: the paragraph runs from right to left.</p></div>
+			<div class="member"><div class="sig">const char* Watermark(watermark_format* format = NULL) const;<br>void SetWatermark(const char* text, const watermark_format* format = NULL);</div>
+				<p>One line of text behind every page; an empty text is none.
+				<code class="inline">watermark_format</code> holds the family, the colour (alpha below 255 is
+				half see-through), the width and height in points (0 is automatic) and
+				<code class="inline">B_WATERMARK_DIAGONAL</code>. <code class="inline">default_watermark_format()</code>
+				gives light grey, half see-through and diagonal.</p></div>
+		</section>
+
 		<section class="entry" id="BContentsBlock">
 			<div class="entry-header"><h2>BContentsBlock</h2><span class="kind">class</span></div>
 			<table class="facts"><tr><th>Declared in</th><td>&lt;document/ContentsBlock.h&gt;</td></tr></table>
@@ -388,6 +424,14 @@
 				<tr><td>Stream</td><td>A 16-byte big-endian header (<code>r5_document_header</code>: magic, header size, version, data size), then the flattened <code>BMessage</code> of the document</td></tr>
 				<tr><td>Attributes</td><td><code>Document:Title</code>, <code>Document:Author</code>, <code>Document:Language</code>, <code>Document:Status</code> (strings), <code>Document:Pages</code>, <code>Document:Words</code> (int32)</td></tr>
 			</table>
+			<p>Format version 5 adds hidden text, small capitals and capitals, character spacing and
+			position, contextual spacing, a paragraph border and shading, a different header and footer
+			for the first page and for even pages, fields for the date, the time, the author, the title
+			and the file name, list labels such as 1.1, a document's subject and keywords, a row
+			height, what a translator kept as read, right-to-left paragraphs and a
+			<a href="#kept">watermark</a>. A reader of an older file leaves the new fields at their defaults. The character and
+			paragraph structs grew past their reserved words for this, because those words could not hold
+			the new facts. Quill is not in production, so that growth is still allowed.</p>
 			<p>The format is a fixed contract: new fields are only added, never changed, and a reader skips
 			a field it does not know. A translator for a document format offers this type next to
 			<code class="inline">B_STYLED_TEXT_FORMAT</code>, so StyledEdit still opens the file as styled

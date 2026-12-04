@@ -1,3 +1,11 @@
+R5 2026.1-dev Build 10090 - Word and OpenDocument files keep more
+
+Quill now keeps more of a Word file and an OpenDocument file. A first page can have its own header and footer, and even pages can too. Hidden text stays in the file. Small capitals, the space between letters, and text raised or lowered above the line come across. A paragraph can have a border and a tint. The date, the time, the author, the title and the file name can be fields, so they update instead of being typed once.
+
+Lists can count 1.1, and a table row can have a height of its own. Word now opens the OpenDocument files Quill saves. Comment notes sit with the page. In the usual window, with the side panel open, the page and the notes shrink together until every note is on screen.
+
+What Quill can't show yet, it leaves alone. Open a Word file, change a word and save it as Word again, and equations, form fields, fill-in boxes, charts and other parts Quill doesn't read are still there. The same goes for an OpenDocument file saved as OpenDocument. You see the text of an equation or a box, and you can still type in a box. A watermark such as "Draft" behind every page comes across, and so do paragraphs that run from right to left, as in Arabic or Hebrew.
+
 R5 2026.1-dev Build 10089 - Fewer crashes, safer drives and network
 
 A program that misbehaves can no longer take your desktop down with it. If one sends R5 nonsense, like a shape that can't exist or a picture far too wide to draw, R5 now just says no. A damaged image file no longer crashes the program that opens it either.

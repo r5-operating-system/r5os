@@ -17,7 +17,9 @@
 #include <Path.h>
 #include <Shape.h>
 #include <String.h>
+#include <UnicodeChar.h>
 #include <R5Spelling.h>
+#include <time.h>
 #include <TranslationUtils.h>
 #include <UnicodeChar.h>
 #include <View.h>
@@ -26,6 +28,7 @@
 #include <document/ChartBlock.h>
 #include <document/ContentsBlock.h>
 #include <document/Document.h>
+#include <document/DocumentLimits.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
@@ -210,6 +213,136 @@ layout_face(uint16 face)
 	if ((face & B_ITALIC_FACE) != 0)
 		bits |= kItalicFace;
 	return bits;
+}
+
+
+static bool
+same_contextual(const BDocumentKit::BBlock* before,
+	const BDocumentKit::BBlock* after)
+{
+	using namespace BDocumentKit;
+	if (before == NULL || after == NULL)
+		return false;
+	if (before->Kind() != B_PARAGRAPH_BLOCK
+		|| after->Kind() != B_PARAGRAPH_BLOCK)
+		return false;
+	const paragraph_attributes& a
+		= static_cast<const BParagraph*>(before)->Attributes();
+	const paragraph_attributes& b
+		= static_cast<const BParagraph*>(after)->Attributes();
+	return (a.flags & B_CONTEXTUAL_SPACING) != 0
+		&& (b.flags & B_CONTEXTUAL_SPACING) != 0
+		&& a.style != 0 && a.style == b.style;
+}
+
+
+static void
+utf8_put(std::string* out, uint32 c)
+{
+	if (c < 0x80) {
+		*out += (char)c;
+		return;
+	}
+	if (c < 0x800) {
+		*out += (char)(0xc0 | (c >> 6));
+		*out += (char)(0x80 | (c & 0x3f));
+		return;
+	}
+	if (c < 0x10000) {
+		*out += (char)(0xe0 | (c >> 12));
+		*out += (char)(0x80 | ((c >> 6) & 0x3f));
+		*out += (char)(0x80 | (c & 0x3f));
+		return;
+	}
+	*out += (char)(0xf0 | (c >> 18));
+	*out += (char)(0x80 | ((c >> 12) & 0x3f));
+	*out += (char)(0x80 | ((c >> 6) & 0x3f));
+	*out += (char)(0x80 | (c & 0x3f));
+}
+
+
+static uint32
+utf8_get(const char* text, int32 length, int32 offset, int32* used)
+{
+	const uint8* b = (const uint8*)text + offset;
+	int32 left = length - offset;
+	if (left <= 0 || b[0] < 0x80) {
+		*used = 1;
+		return left > 0 ? b[0] : 0;
+	}
+	int32 size = 0;
+	uint32 c = 0;
+	if ((b[0] & 0xe0) == 0xc0) {
+		size = 2;
+		c = b[0] & 0x1f;
+	} else if ((b[0] & 0xf0) == 0xe0) {
+		size = 3;
+		c = b[0] & 0x0f;
+	} else if ((b[0] & 0xf8) == 0xf0) {
+		size = 4;
+		c = b[0] & 0x07;
+	} else {
+		*used = 1;
+		return 0xfffd;
+	}
+	if (size > left) {
+		*used = 1;
+		return 0xfffd;
+	}
+	for (int32 i = 1; i < size; i++) {
+		if ((b[i] & 0xc0) != 0x80) {
+			*used = 1;
+			return 0xfffd;
+		}
+		c = (c << 6) | (b[i] & 0x3f);
+	}
+	*used = size;
+	return c;
+}
+
+
+// One slice of a run after capitals are applied. `small` is drawn smaller.
+struct CapsPiece {
+	std::string		text;
+	bool			small;
+};
+
+
+static void
+caps_pieces(const std::string& piece, uint32 flags, std::vector<CapsPiece>* out)
+{
+	bool all = (flags & BDocumentKit::B_CHAR_ALL_CAPS) != 0;
+	bool small = (flags & BDocumentKit::B_CHAR_SMALL_CAPS) != 0 && !all;
+	if (!all && !small) {
+		CapsPiece whole;
+		whole.text = piece;
+		whole.small = false;
+		out->push_back(whole);
+		return;
+	}
+	CapsPiece current;
+	current.small = false;
+	bool have = false;
+	int32 length = (int32)piece.size();
+	for (int32 i = 0; i < length;) {
+		int32 used = 1;
+		uint32 c = utf8_get(piece.c_str(), length, i, &used);
+		i += used;
+		uint32 upper = BUnicodeChar::ToUpper(c);
+		bool lower = small && upper != c
+			&& BUnicodeChar::ToLower(c) == c;
+		if (!have) {
+			current.small = lower;
+			have = true;
+		} else if (current.small != lower) {
+			out->push_back(current);
+			current.text.clear();
+			current.small = lower;
+		}
+		utf8_put(&current.text, all || lower ? upper : c);
+	}
+	if (have)
+		out->push_back(current);
 }
 
 
@@ -466,6 +599,8 @@ DocumentLayout::_Input(const BDocument& document,
 	input.alignment = attributes.alignment;
 	input.lineSpacing = attributes.line_spacing > 0
 		? attributes.line_spacing : 1.0f;
+	input.rightToLeft
+		= (attributes.flags & BDocumentKit::B_RIGHT_TO_LEFT) != 0;
 	for (int32 i = 0; i < paragraph->CountTabStops(); i++) {
 		BDocumentKit::tab_stop stop = paragraph->TabStopAt(i);
 		input.tabs.push_back(LayoutTab(stop.position, stop.kind));
@@ -511,6 +646,10 @@ DocumentLayout::_Input(const BDocument& document,
 		if (look.size <= 0)
 			look.size = defaultSize;
 		std::string piece(textRun->Text(), textRun->Length());
+		if ((look.flags & B_CHAR_HIDDEN) != 0) {
+			documentOffset += textRun->Length();
+			continue;
+		}
 		if (look.field != B_FIELD_NONE) {
 			document_location at = where;
 			at.offset = documentOffset;
@@ -529,16 +668,6 @@ DocumentLayout::_Input(const BDocument& document,
 			fields.push_back(field);
 			piece = value;
 		}
-		LayoutRun run;
-		run.start = (int32)input.text.size();
-		input.text += piece;
-		run.end = (int32)input.text.size();
-		run.family = look.family;
-		run.face = layout_face(look.face);
-		run.size = look.size;
-		run.language = look.language[0] != '\0'
-			? look.language : document.Language();
-		input.runs.push_back(run);
 		// A tracked change in the colour of its author: inserted text
 		// underlined, deleted text struck through. Text with an open
 		// comment on it is highlighted.
@@ -567,7 +696,30 @@ DocumentLayout::_Input(const BDocument& document,
 				}
 			}
 		}
-		runAttributes.push_back(look);
+		std::vector<CapsPiece> pieces;
+		caps_pieces(piece, look.flags, &pieces);
+		int32 layoutStart = (int32)input.text.size();
+		for (size_t p = 0; p < pieces.size(); p++) {
+			LayoutRun run;
+			run.start = (int32)input.text.size();
+			input.text += pieces[p].text;
+			run.end = (int32)input.text.size();
+			run.family = look.family;
+			run.face = layout_face(look.face);
+			run.size = pieces[p].small ? look.size * 0.8f : look.size;
+			run.language = look.language[0] != '\0'
+				? look.language : document.Language();
+			run.spacing = look.spacing;
+			run.position = look.position;
+			input.runs.push_back(run);
+			character_attributes shown = look;
+			shown.size = run.size;
+			runAttributes.push_back(shown);
+		}
+		if (look.field != B_FIELD_NONE && !fields.empty()) {
+			fields.back().layoutLength
+				= (int32)input.text.size() - layoutStart;
+		}
 		documentOffset += textRun->Length();
 	}
 
@@ -586,6 +738,7 @@ DocumentLayout::_Input(const BDocument& document,
 	hash = hash_value(hash, input.firstIndent);
 	hash = hash_value(hash, input.alignment);
 	hash = hash_value(hash, input.lineSpacing);
+	hash = hash_value(hash, input.rightToLeft ? 1 : 0);
 	for (size_t i = 0; i < input.hyphens.size(); i++)
 		hash = hash_value(hash, input.hyphens[i]);
 	for (size_t i = 0; i < input.tabs.size(); i++) {
@@ -598,6 +751,8 @@ DocumentLayout::_Input(const BDocument& document,
 		hash = hash_string(hash, run.family.c_str());
 		hash = hash_value(hash, run.face);
 		hash = hash_value(hash, run.size);
+		hash = hash_value(hash, run.spacing);
+		hash = hash_value(hash, run.position);
 		hash = hash_string(hash, run.language.c_str());
 	}
 	return hash;
@@ -699,11 +854,51 @@ DocumentLayout::_FieldText(const BDocument& document,
 				? pageCount : pageNumber;
 			return value > 0 ? std::to_string(value) : std::string("#");
 		}
+		case B_FIELD_DATE:
+		case B_FIELD_TIME:
+		{
+			time_t now = time(NULL);
+			struct tm localTime;
+			localtime_r(&now, &localTime);
+			char buffer[32];
+			strftime(buffer, sizeof(buffer),
+				look.field == B_FIELD_DATE ? "%Y-%m-%d" : "%H:%M",
+				&localTime);
+			return buffer;
+		}
+		case B_FIELD_AUTHOR:
+		{
+			const char* author = document.Author();
+			return author != NULL && author[0] != '\0'
+				? std::string(author) : std::string();
+		}
+		case B_FIELD_TITLE:
+		{
+			const char* title = document.Title();
+			return title != NULL && title[0] != '\0'
+				? std::string(title) : std::string();
+		}
+		case B_FIELD_FILE_NAME:
+			return fFileName;
 		case B_FIELD_BOOKMARK:
 		case B_FIELD_COMMENT_START:
 		case B_FIELD_COMMENT_END:
+		case B_FIELD_KEPT_START:
+		case B_FIELD_KEPT_END:
 			// A place in the text, not shown: a zero width space.
 			return "\xe2\x80\x8b";
+		case B_FIELD_KEPT:
+		{
+			// An equation, a check box or something else the file had:
+			// the text it was read with.
+			BString text;
+			if (document.GetKept(look.field_target, &text, NULL) != B_OK
+				|| text.IsEmpty())
+				return "\xe2\x80\x8b";
+			text.ReplaceAll('\n', ' ');
+			return std::string(text.String(),
+				utf8_prefix(text.String(), text.Length(), 4096));
+		}
 		case B_FIELD_NOTE:
 		{
 			std::map<int32, int32>::const_iterator found
@@ -889,6 +1084,7 @@ DocumentLayout::_Layout(const BDocument& document)
 	fNoteFirstBox.clear();
 	fNoteLayouts.clear();
 	fNeedsPages = false;
+	fWatermark = document.Watermark(&fWatermarkFormat);
 	_NumberNotes(document);
 	std::set<int32> placedNotes;
 	int32 endnoteFirstLine = -1;
@@ -1027,6 +1223,9 @@ DocumentLayout::_Layout(const BDocument& document)
 				y += line.height;
 				pageEmpty = false;
 			}
+			BParagraph* paragraph = document.ParagraphAt(make_position(
+				box.section, box.block, 0, box.flow));
+			_ParagraphChrome(paragraph, (int32)fBoxes.size());
 		};
 
 		for (int32 b = 0; b < section->CountBlocks(); b++) {
@@ -1373,10 +1572,14 @@ DocumentLayout::_Layout(const BDocument& document)
 			else if ((paragraphAttributes.flags & B_COLUMN_BREAK_BEFORE) != 0
 				&& !pageEmpty)
 				nextColumn();
-			if (!pageEmpty)
+			BBlock* previous = b > 0 ? section->BlockAt(b - 1) : NULL;
+			BBlock* next = b + 1 < section->CountBlocks()
+				? section->BlockAt(b + 1) : NULL;
+			if (!pageEmpty && !same_contextual(previous, block))
 				y += paragraphAttributes.space_before;
 			placeLines(box);
-			y += paragraphAttributes.space_after;
+			if (!same_contextual(block, next))
+				y += paragraphAttributes.space_after;
 			fBoxes.push_back(box);
 		}
 
@@ -1494,12 +1697,17 @@ DocumentLayout::_LayoutParagraphs(const BDocument& document,
 		box.hash = hash;
 		const paragraph_attributes& paragraphAttributes
 			= paragraph->Attributes();
-		if (b > 0)
+		BFlow* cellFlow = document.FlowAt(where);
+		BBlock* previous = cellFlow != NULL && b > 0
+			? cellFlow->BlockAt(b - 1) : NULL;
+		BBlock* next = cellFlow != NULL && b + 1 < count
+			? cellFlow->BlockAt(b + 1) : NULL;
+		if (b > 0 && !same_contextual(previous, paragraph))
 			y += paragraphAttributes.space_before;
 		tops.push_back(y);
 		for (int32 l = 0; l < layout->CountLines(); l++)
 			y += layout->LineAt(l).height;
-		if (b + 1 < count)
+		if (b + 1 < count && !same_contextual(paragraph, next))
 			y += paragraphAttributes.space_after;
 		boxes.push_back(box);
 	}
@@ -1624,6 +1832,11 @@ DocumentLayout::_LayoutTable(const BDocument& document,
 			if (need > have)
 				rowHeight[r + rowSpan[index] - 1] += need - have;
 		}
+		for (size_t r = 0; r < rowHeight.size(); r++) {
+			float asked = table->RowHeight((int32)r + r0);
+			if (asked > rowHeight[r])
+				rowHeight[r] = asked;
+		}
 		float groupHeight = 0;
 		for (size_t r = 0; r < rowHeight.size(); r++)
 			groupHeight += rowHeight[r];
@@ -1717,6 +1930,12 @@ DocumentLayout::_LayoutTable(const BDocument& document,
 						fLines.push_back(ref);
 						lineY += line.height;
 					}
+					document_location at = make_position(box.section,
+						box.block, 0, box.flow);
+					at.cell = box.cell;
+					at.cell_block = box.cellBlock;
+					_ParagraphChrome(document.ParagraphAt(at),
+						(int32)fBoxes.size());
 				}
 				fBoxes.push_back(box);
 			}
@@ -1871,14 +2090,109 @@ DocumentLayout::_LayoutTextBox(const BDocument& document,
 
 
 void
+DocumentLayout::_ParagraphChrome(const BDocumentKit::BParagraph* paragraph,
+	int32 boxIndex)
+{
+	using namespace BDocumentKit;
+	if (paragraph == NULL)
+		return;
+	const paragraph_attributes& a = paragraph->Attributes();
+	if (a.shading.alpha == 0 && a.border == 0)
+		return;
+
+	int32 page = -1;
+	BRect rect;
+	bool open = false;
+	auto flush = [&]() {
+		if (!open)
+			return;
+		if (a.shading.alpha != 0) {
+			Decoration fill;
+			fill.page = page;
+			fill.kind = Decoration::kFill;
+			fill.rect = rect;
+			fill.color = a.shading;
+			fill.width = 0;
+			fill.box = -1;
+			fDecorations.push_back(fill);
+		}
+		float width = a.border_width > 0 ? a.border_width : 0.5f;
+		rgb_color ink = a.border_color.alpha != 0
+			? a.border_color : make_color(0, 0, 0, 255);
+		struct Side {
+			uint32	bit;
+			bool	horizontal;
+			bool	end;
+		};
+		static const Side kSides[] = {
+			{ B_BORDER_TOP, true, false },
+			{ B_BORDER_BOTTOM, true, true },
+			{ B_BORDER_LEFT, false, false },
+			{ B_BORDER_RIGHT, false, true }
+		};
+		for (size_t s = 0; s < sizeof(kSides) / sizeof(kSides[0]); s++) {
+			if ((a.border & kSides[s].bit) == 0)
+				continue;
+			Decoration line;
+			line.page = page;
+			line.kind = Decoration::kLine;
+			line.color = ink;
+			line.width = width;
+			line.box = -1;
+			if (kSides[s].horizontal) {
+				float y = kSides[s].end ? rect.bottom : rect.top;
+				line.rect.Set(rect.left, y, rect.right, y);
+			} else {
+				float x = kSides[s].end ? rect.right : rect.left;
+				line.rect.Set(x, rect.top, x, rect.bottom);
+			}
+			fDecorations.push_back(line);
+		}
+		open = false;
+	};
+	for (size_t i = 0; i < fLines.size(); i++) {
+		const LineRef& ref = fLines[i];
+		if (ref.box != boxIndex)
+			continue;
+		if (!open || ref.page != page) {
+			flush();
+			page = ref.page;
+			rect.Set(ref.x, ref.top, ref.right, ref.bottom);
+			open = true;
+		} else {
+			rect.left = std::min(rect.left, ref.x);
+			rect.right = std::max(rect.right, ref.right);
+			rect.top = std::min(rect.top, ref.top);
+			rect.bottom = std::max(rect.bottom, ref.bottom);
+		}
+	}
+	flush();
+}
+
+
+void
 DocumentLayout::_LayoutFlows(const BDocument& document,
 	std::map<uint64_t, Box>& old)
 {
 	using namespace BDocumentKit;
 
 	fFlowFirstBox.clear();
-	static const int32 kFlows[] = { B_HEADER_FLOW, B_FOOTER_FLOW };
 	static const uint32 kFlags[] = { B_PAGE_HEADER, B_PAGE_FOOTER };
+	auto flowForPage = [](const page_setup& setup, bool firstPage, bool even,
+			bool header) -> int32 {
+		if (header) {
+			if ((setup.flags & B_PAGE_TITLE) != 0 && firstPage)
+				return B_HEADER_FIRST_FLOW;
+			if ((setup.flags & B_PAGE_EVEN) != 0 && even)
+				return B_HEADER_EVEN_FLOW;
+			return B_HEADER_FLOW;
+		}
+		if ((setup.flags & B_PAGE_TITLE) != 0 && firstPage)
+			return B_FOOTER_FIRST_FLOW;
+		if ((setup.flags & B_PAGE_EVEN) != 0 && even)
+			return B_FOOTER_EVEN_FLOW;
+		return B_FOOTER_FLOW;
+	};
 	int32 pageCount = (int32)fPages.size();
 	int32 number = 1;
 	for (int32 p = 0; p < pageCount; p++) {
@@ -1892,19 +2206,28 @@ DocumentLayout::_LayoutFlows(const BDocument& document,
 		float column = std::max(36.0f,
 			setup.width - setup.left_margin - setup.right_margin);
 
+		bool firstPage = p == 0 || fPages[p - 1].section != page.section;
+		bool evenPage = (page.number % 2) == 0;
 		for (int32 f = 0; f < 2; f++) {
-			BFlow* flow = document.FlowAt(page.section, kFlows[f]);
-			if ((setup.flags & kFlags[f]) == 0 || flow == NULL)
+			int32 flowId = flowForPage(setup, firstPage, evenPage, f == 0);
+			bool enabled = (setup.flags & kFlags[f]) != 0;
+			if (flowId == B_HEADER_FIRST_FLOW || flowId == B_FOOTER_FIRST_FLOW)
+				enabled = (setup.flags & B_PAGE_TITLE) != 0;
+			else if (flowId == B_HEADER_EVEN_FLOW
+				|| flowId == B_FOOTER_EVEN_FLOW)
+				enabled = (setup.flags & B_PAGE_EVEN) != 0;
+			BFlow* flow = document.FlowAt(page.section, flowId);
+			if (!enabled || flow == NULL)
 				continue;
 			int32 firstBox = (int32)fBoxes.size();
 			int32 firstLine = (int32)fLines.size();
-			fFlowFirstBox[p * 4 + kFlows[f]] = firstBox;
+			fFlowFirstBox[p * 8 + flowId] = firstBox;
 			float y = 0;
 			for (int32 b = 0; b < flow->CountBlocks(); b++) {
 				Box box;
 				box.section = page.section;
 				box.block = b;
-				box.flow = kFlows[f];
+				box.flow = flowId;
 				box.page = p;
 				box.labelX = 0;
 				box.hash = 0;
@@ -1920,7 +2243,7 @@ DocumentLayout::_LayoutFlows(const BDocument& document,
 				std::vector<character_attributes> attributes;
 				ParagraphInput input;
 				uint64_t hash = _Input(document,
-					make_position(page.section, b, 0, kFlows[f]), column,
+					make_position(page.section, b, 0, flowId), column,
 					page.number, pageCount, input, attributes, box.label,
 					box.labelX, box.fields);
 				std::shared_ptr<ParagraphLayout> layout;
@@ -1942,7 +2265,11 @@ DocumentLayout::_LayoutFlows(const BDocument& document,
 				const paragraph_attributes& paragraphAttributes
 					= static_cast<BParagraph*>(flow->BlockAt(b))
 						->Attributes();
-				if (b > 0)
+				BBlock* previous = b > 0 ? flow->BlockAt(b - 1) : NULL;
+				BBlock* next = b + 1 < flow->CountBlocks()
+					? flow->BlockAt(b + 1) : NULL;
+				BBlock* current = flow->BlockAt(b);
+				if (b > 0 && !same_contextual(previous, current))
 					y += paragraphAttributes.space_before;
 				for (int32 l = 0; l < layout->CountLines(); l++) {
 					const LayoutLine& line = layout->LineAt(l);
@@ -1957,14 +2284,18 @@ DocumentLayout::_LayoutFlows(const BDocument& document,
 					fLines.push_back(ref);
 					y += line.height;
 				}
-				y += paragraphAttributes.space_after;
+				if (!same_contextual(current, next))
+					y += paragraphAttributes.space_after;
 				fBoxes.push_back(box);
 			}
 
 			// The header starts half an inch from the top of the page, the
 			// footer ends half an inch from the bottom; closer when the
 			// margin is smaller than an inch.
-			float top = kFlows[f] == B_HEADER_FLOW
+			bool isHeader = flowId == B_HEADER_FLOW
+				|| flowId == B_HEADER_FIRST_FLOW
+				|| flowId == B_HEADER_EVEN_FLOW;
+			float top = isHeader
 				? std::min(36.0f, setup.top_margin / 2)
 				: setup.height - std::min(36.0f, setup.bottom_margin / 2) - y;
 			for (int32 i = firstLine; i < (int32)fLines.size(); i++) {
@@ -1974,6 +2305,9 @@ DocumentLayout::_LayoutFlows(const BDocument& document,
 			for (int32 i = firstBox; i < (int32)fBoxes.size(); i++) {
 				fBoxes[i].groupFirst = firstLine;
 				fBoxes[i].groupEnd = (int32)fLines.size();
+				BParagraph* paragraph = document.ParagraphAt(make_position(
+					fBoxes[i].section, fBoxes[i].block, 0, fBoxes[i].flow));
+				_ParagraphChrome(paragraph, i);
 			}
 		}
 
@@ -2065,16 +2399,16 @@ DocumentLayout::_BoxIndex(const document_location& position) const
 	if (position.flow != BDocumentKit::B_BODY_FLOW) {
 		// The copy on the page the caret went to, else the first one.
 		std::map<int32, int32>::const_iterator found
-			= fFlowFirstBox.find(fEditPage * 4 + position.flow);
+			= fFlowFirstBox.find(fEditPage * 8 + position.flow);
 		if (found == fFlowFirstBox.end()) {
 			for (found = fFlowFirstBox.begin();
 					found != fFlowFirstBox.end(); found++) {
-				if (found->first % 4 == position.flow)
+				if (found->first % 8 == position.flow)
 					break;
 			}
 			if (found == fFlowFirstBox.end())
 				return -1;
-			fEditPage = found->first / 4;
+			fEditPage = found->first / 8;
 		}
 		int32 index = found->second + position.block;
 		if (position.block < 0 || index >= (int32)fBoxes.size()
@@ -2345,12 +2679,35 @@ DocumentLayout::PositionAt(BPoint point) const
 	// nearest line of it.
 	float local = point.y - box.frame.top;
 	int32 flow = -1;
-	if ((box.setup.flags & BDocumentKit::B_PAGE_HEADER) != 0
-		&& local < box.setup.top_margin)
-		flow = BDocumentKit::B_HEADER_FLOW;
-	else if ((box.setup.flags & BDocumentKit::B_PAGE_FOOTER) != 0
-		&& local > box.setup.height - box.setup.bottom_margin)
-		flow = BDocumentKit::B_FOOTER_FLOW;
+	bool firstPage = page == 0 || fPages[page - 1].section != box.section;
+	bool evenPage = (box.number % 2) == 0;
+	if (local < box.setup.top_margin) {
+		int32 candidate = BDocumentKit::B_HEADER_FLOW;
+		uint32 flag = BDocumentKit::B_PAGE_HEADER;
+		if ((box.setup.flags & BDocumentKit::B_PAGE_TITLE) != 0 && firstPage) {
+			candidate = BDocumentKit::B_HEADER_FIRST_FLOW;
+			flag = BDocumentKit::B_PAGE_TITLE;
+		} else if ((box.setup.flags & BDocumentKit::B_PAGE_EVEN) != 0
+			&& evenPage) {
+			candidate = BDocumentKit::B_HEADER_EVEN_FLOW;
+			flag = BDocumentKit::B_PAGE_EVEN;
+		}
+		if ((box.setup.flags & flag) != 0)
+			flow = candidate;
+	} else if (local > box.setup.height - box.setup.bottom_margin) {
+		int32 candidate = BDocumentKit::B_FOOTER_FLOW;
+		uint32 flag = BDocumentKit::B_PAGE_FOOTER;
+		if ((box.setup.flags & BDocumentKit::B_PAGE_TITLE) != 0 && firstPage) {
+			candidate = BDocumentKit::B_FOOTER_FIRST_FLOW;
+			flag = BDocumentKit::B_PAGE_TITLE;
+		} else if ((box.setup.flags & BDocumentKit::B_PAGE_EVEN) != 0
+			&& evenPage) {
+			candidate = BDocumentKit::B_FOOTER_EVEN_FLOW;
+			flag = BDocumentKit::B_PAGE_EVEN;
+		}
+		if ((box.setup.flags & flag) != 0)
+			flow = candidate;
+	}
 	else if (!box.footnotes.empty() && local >= box.noteTop - kNoteGap / 2)
 		flow = BDocumentKit::B_NOTE_FLOW;
 	if (flow >= 0) {
@@ -2723,6 +3080,59 @@ DocumentLayout::DrawPaper(BView* view, int32 index) const
 	view->SetDrawingMode(B_OP_COPY);
 	view->SetHighColor(255, 255, 255);
 	view->FillRect(frame);
+	if (!fWatermark.empty())
+		_DrawWatermark(view, frame);
+}
+
+
+//! The document's watermark, behind the text: stretched to its box, or to
+//! half the page's diagonal (half its width when level), centred.
+void
+DocumentLayout::_DrawWatermark(BView* view, BRect page) const
+{
+	using namespace BDocumentKit;
+
+	bool diagonal = (fWatermarkFormat.flags & B_WATERMARK_DIAGONAL) != 0;
+	float across = diagonal ? sqrtf(page.Width() * page.Width()
+		+ page.Height() * page.Height()) : page.Width();
+	float width = fWatermarkFormat.width > 0 ? fWatermarkFormat.width
+		: std::max(36.0f, across * 0.5f);
+	BFont font;
+	if (fWatermarkFormat.family[0] == '\0'
+		|| font.SetFamilyAndStyle(fWatermarkFormat.family, NULL) != B_OK)
+		font.SetFamilyAndStyle("Noto Sans", "Regular");
+	font.SetSize(100);
+	float measured = font.StringWidth(fWatermark.c_str());
+	if (measured <= 0)
+		return;
+	float size = std::min(400.0f, 100 * width / measured);
+	if (fWatermarkFormat.height > 0)
+		size = std::min(size, fWatermarkFormat.height);
+	font.SetSize(size);
+	font.SetRotation(diagonal ? 45 : 0);
+	measured = font.StringWidth(fWatermark.c_str());
+	font_height height;
+	font.GetHeight(&height);
+	float angle = diagonal ? (float)M_PI / 4 : 0;
+	float dx = cosf(angle);
+	float dy = -sinf(angle);
+	// From the middle back half the text, then down half its cap height,
+	// across the line.
+	float drop = (height.ascent * 0.7f) / 2;
+	BPoint center((page.left + page.right) / 2, (page.top + page.bottom) / 2);
+	BPoint start(center.x - dx * measured / 2 - dy * drop,
+		center.y - dy * measured / 2 + dx * drop);
+
+	view->PushState();
+	view->SetDrawingMode(B_OP_ALPHA);
+	view->SetBlendingMode(B_CONSTANT_ALPHA, B_ALPHA_OVERLAY);
+	rgb_color color = fWatermarkFormat.color;
+	if (color.alpha == 0)
+		color.alpha = 255;
+	view->SetHighColor(color);
+	view->SetFont(&font);
+	view->DrawString(fWatermark.c_str(), start);
+	view->PopState();
 }
 
 

@@ -200,6 +200,66 @@ character.
   resolved comments. The "what will be lost" note no longer names tracked
   changes or comments.
 
+## What a normal document keeps
+
+Read from the Document Kit and the DOCX and ODT translators (4 Dec 2026).
+The craft-libs column names the file of
+[craft-libs](https://github.com/storytold/craft-libs) at
+`5299d8d97dc04648dff735d1bd6f60bd18f10b35` (the commit
+[WordCraft](https://github.com/storytold/wordcraft) pins; WordCraft's own
+`crates/docx` only wraps it) that does the same, and what it does. Paths
+are under `crates/`. Word stays the reference. "Done" was in `main`
+before this pull request; "this PR" is new here.
+
+| Feature | Document Kit | DOCX read | DOCX write | ODT read | ODT write | craft-libs | Status |
+|---|---|---|---|---|---|---|---|
+| Kept as read: package parts Quill does not read | `AddKeptPart()` (format v5) | every part the package or document relates to that Quill does not read, with what it reaches; settings, core and app properties merged | written back under their own names, relationships and content types again; Quill's own parts take free names | every entry but the text, styles, meta, pictures, objects and thumbnail | written back with their manifest lines | `docx/src/read/embed.rs` and `write/embed.rs` (keep the unmodelled parts and their tree), `write/settings_merge.rs` (settings merged), `wordmodel/src/kept.rs`, `odf/src/text/kept.rs` | this PR |
+| Kept as read: markup in the text | `AddKept()`, `SetKeptMarkup()`, fields 13 to 15 | fields Quill does not read, equations, content controls, form fields | as read, relationships made again | equations, fields Quill does not read, text inputs | as read, with the automatic styles they name | `wordmodel/src/kept.rs` (kept paragraphs and runs), `odf/src/text/kept.rs` (their styles) | this PR. From one format to the other the shown text is written |
+| Paragraphs, runs, bold, italic, underline, colour, size | yes | yes | yes | yes | yes | `docx/src/read/props.rs`, `write/props.rs`, `odf/src/text/styles.rs`, `writer/props.rs`: run and paragraph properties | done |
+| Styles and lists (1. a. i.) | yes | yes | yes | yes | yes | `docx/src/read/styles.rs`, `write/styles.rs`, `wordmodel/src/numbering.rs`: styles and numbering | done |
+| List label "1.1" (`%1.%2.`) and 01, 02 | pattern and `B_NUMBER_DECIMAL_ZERO` | yes | yes | `text:display-levels`, `style:num-prefix`, "01, 02, 03, ..." | yes | `wordmodel/src/numbering.rs` (level text), `odf/src/text/styles.rs` (display levels) | DOCX done; ODT this PR |
+| Tables, merged cells, header rows, cell shading | yes | yes | yes | yes | yes | `wordmodel/src/table.rs`, `odf/src/text/body/tables.rs`, `writer/tables.rs` | done |
+| Row height, row that may not break | `RowHeight`, `RowMayBreak` | yes | yes | `style:row-height`, `style:min-row-height`, `fo:keep-together` | `style:min-row-height`, `fo:keep-together` | `wordmodel/src/props/table_props.rs`, `odf/src/text/writer/tables.rs` | DOCX done; ODT this PR |
+| Nested table drawn | kept, not drawn | kept | kept | kept | kept | `wordmodel/src/table.rs` (a cell holds blocks) | left out: layout, the same later round as floating pictures |
+| Pictures | yes | yes | yes | yes | yes | `docx/src/read/story/drawing.rs`, `write/story/drawing.rs`, `odf/src/text/frames.rs` | done |
+| Theme fonts (major, minor) | the family name | resolved to a name | the name, not the token | n/a | n/a | `docx/src/fonts.rs`, `write/font_table.rs` | done on read |
+| Hidden text, small caps, all caps | flags | yes | yes | `text:display`, `fo:font-variant`, `fo:text-transform` | yes | `wordmodel/src/props/char_props.rs` | done |
+| Character spacing, raised and lowered text | `spacing`, `position` | yes | yes | `fo:letter-spacing`, `style:text-position` | yes | `wordmodel/src/props/char_props.rs` | done |
+| Contextual spacing | flag | `w:contextualSpacing` | yes | `style:contextual-spacing` | yes | `wordmodel/src/props/para_props.rs` | done |
+| Paragraph border and shading | yes | `w:pBdr`, `w:shd` | yes | `fo:border*`, `fo:background-color` | yes | `wordmodel/src/props/para_props.rs` | done |
+| Header and footer, first and even pages | four flows, `B_PAGE_TITLE`, `B_PAGE_EVEN` | `titlePg`, type first and even, `evenAndOddHeaders` | yes | `header-first`, `header-left` and the footers; a first-page master page whose `style:next-style-name` is the section's | `header-left` and its footer; the first page as its own master page, because Word refuses a file with `style:header-first` | `wordmodel/src/section.rs`, `odf/src/text/page_parts.rs`, `odf/src/text/import.rs` (`first_pages`); craft-libs writes `header-first`, Word wins | done |
+| Page number, page count, date, time, author, title, file name | seven fields | yes | yes | `text:page-number` and the matching elements | yes | `docx/src/read/story/fields.rs`, `write/story/field.rs`, `odf/src/text/fields.rs` | done |
+| Other fields (REF to a mark, SEQ, DOCPROPERTY, ...) | kept markup, `B_KEPT_FIELD` | `w:fldSimple` and `w:fldChar` begin to end in one paragraph | as read | the other ODF field elements (sequence, variables, chapter, document statistics, ...) | as read | `docx/src/read/story/fields.rs`, `wordmodel/src/fields.rs` (parse and update them) | this PR, kept and shown with their last result; Quill does not update them |
+| Subject and keywords | `Subject()`, `Keywords()` | `dc:subject`, `cp:keywords` | yes | `dc:subject`, `meta:keyword` | yes | `docx/src/read/meta.rs`, `write/props.rs` | done |
+| Links, bookmarks, notes, contents | yes | yes | yes | yes | yes | `wordmodel/src/link.rs`, `odf/src/text/body/notes.rs`, `body/indexes.rs`, `docx/src/read/toc.rs` | done |
+| Tracked changes and comments in the body | yes | yes | yes | yes, with the ODF limits below | yes | `wordmodel/src/review.rs`, `odf/src/text/body/tracked.rs`, `writer/tracked.rs` | done (round 6) |
+| Tracked changes on tables, images, sections | no | dropped | no | no | no | `wordmodel/src/review.rs` (changes on rows and cells) | left out: the kit has no change on a block |
+| Moved text kept as a move | no | `w:moveFrom` / `w:moveTo` become delete and insert | written as delete and insert | ODF has no move | no | `wordmodel/src/review.rs` (move ranges) | left out: Word still round-trips the text; a move needs a new change kind |
+| Comments in headers, footers, notes, text boxes | the runs can sit there | read where the reader walks | not written there | not written there | no | `wordmodel/src/review.rs` | left out: the comment part of our writer does not attach them there |
+| Deleted paragraph break, paragraph look change (ODF) | the kit can hold them | yes | yes | ODF has no place for the look before, or for a deleted break | no | `odf/src/text/writer/tracked.rs` (same ODF limit) | left out for ODF; Word drops ODF tracked changes |
+| Equations (Office Math, ODF formula) | kept markup, `B_KEPT_EQUATION`, the text shown | `m:oMath`, `m:oMathPara` | as read | `draw:frame` with a MathML object, its folder and replacement picture | as read | `docx/src/read/math.rs`, `write/math.rs`, `wordmodel/src/eq.rs` (an equation model with layout) | this PR: kept and shown as text; Quill does not draw or edit them |
+| Content controls (`w:sdt`) | kept markup, `B_FIELD_KEPT_START`/`END`, `B_KEPT_CONTROL` | in a paragraph and around paragraphs; the content stays editable | `w:sdtPr` and `w:sdtEndPr` as read around the content | ODF has none | the content as text | `docx/src/read/sdt.rs`, `write/sdt.rs`, `wordmodel/src/control.rs` | this PR. Around a table or a cell left out: the kit marks paragraphs |
+| Building blocks (glossary) | kept part | the glossary part and its tree | written back | n/a | n/a | `docx/src/read/glossary.rs`, `write/glossary.rs` | this PR, as a kept part; Quill does not show them |
+| Watermark | `SetWatermark()`, `watermark_format` | VML text shape (`PowerPlusWaterMarkObject`, or centred in the margins) in a header | VML text shape in every header, with the full shape type Word writes (with only the path, as craft-libs writes it, Word counts a second, empty shape) | fontwork `draw:custom-shape` named `PowerPlusWaterMarkObject` | the same in every header | `docx/src/write/watermark.rs`, `read/story/vml.rs`, `odf/src/text/writer/drawing.rs`, `body/drawing.rs`, `wordmodel/src/settings.rs` (`Watermark::frame`) | this PR. Quill draws it behind the text; a picture watermark is left out |
+| Right-to-left text (bidi) | `B_RIGHT_TO_LEFT`; the layout uses it as the paragraph level | `w:bidi` | `w:bidi`, and `w:rtl` with `w:lang w:bidi` on Arabic and Hebrew runs | `style:writing-mode="rl-tb"` | yes | `docx/src/write/bidi.rs`, `wordmodel/src/bidi.rs` | this PR |
+| Form fields (legacy and ODF text inputs) | kept markup, `B_KEPT_FORM` | `FORMTEXT`, `FORMCHECKBOX`, `FORMDROPDOWN` with `w:ffData`; the value or box shown | as read | `text:text-input`, `text:drop-down` | as read | `wordmodel/src/legacy_form.rs`, `odf/src/text/forms.rs` | this PR, kept and shown; not fillable in Quill. ODF `draw:control` left out: it lives in `office:forms`, a later round |
+| SmartArt and diagrams | the fallback picture | `mc:AlternateContent` fallback; the diagram parts are not read | not written | n/a | n/a | `docx/src/read/diagram.rs`, `smart_art.rs`, `wordmodel/src/smart_art.rs` (laid out and drawn) | left out: drawing SmartArt is a layout engine of its own |
+| WordArt | the fallback picture | `mc:AlternateContent` fallback | not written | n/a | n/a | `docx/src/read/wordart.rs`, `write/wordart.rs`, `wordmodel/src/wordart.rs` | left out: shaped text needs the shape layout round (#4836) |
+| Charts read | a chart block | bar, line, pie with their data | yes | `chart:` objects | yes | `docx/src/read/chart.rs` and `read/chart/*.rs` (many more chart kinds drawn), `odf/src/text/chart.rs` | done for the three kinds; more kinds left out (#4835) |
+| Shape, SmartArt, equation, chart we cannot draw | the fallback picture, when Word stored one | `mc:AlternateContent`: a choice with no text and no picture uses the fallback picture | we do not write those objects | n/a | n/a | `docx/tests/it/fixtures.rs` | done (round 1) |
+| Freeform shapes | no | the fallback picture | no | no | no | `docx/src/read/freeform.rs`, `wordmodel/src/freeform.rs`, `odf/src/text/path.rs` | left out: a path shape needs the shape round (#4836) |
+| Floating position and wrap | wrap flags, inline position | read | written | read | written | `wordmodel/src/position.rs`, `wrap.rs`, `odf/src/text/frames.rs` | left out (#4831, #4836), as asked; these files are the source for that round |
+| Bibliography | no | citations as their field result (kept) | as read | n/a | n/a | `docx/src/bibliography.rs`, `write/bibliography.rs` | the `CITATION` and `BIBLIOGRAPHY` fields and the sources part are kept (this PR); a source list editor is left out |
+| Mail merge | no | `w:mailMerge` kept in the settings with its relationships | as read | n/a | n/a | `docx/src/write/mail_merge.rs` | kept (this PR); running a merge is left out |
+| Encrypted DOCX | no | refused | no | n/a | n/a | `docx/src/crypt.rs` (Agile encryption, AES and SHA-512) | left out: needs a password prompt and a reviewed crypto library |
+| ODF data styles and table formulas | no | n/a | n/a | the field and cell text | the text | `odf/src/text/datastyle.rs`, `cell_formula.rs` | data styles kept with the fields that name them (this PR); cell formulas left out: the kit has no cell value |
+| Flat ODT (`.fodt`) | the same document | n/a | n/a | no | no | `odf/src/text/flat_doc.rs` | left out: the reader takes a ZIP; a second entry point is a later round |
+| `text:section` | no section object | n/a | n/a | walked | no | `odf/src/text/body.rs` | left out: the kit has no text section |
+| Charts you can edit in Word | a chart block, no workbook | the chart, not the workbook | the chart | the chart | the chart | `odf/src/text/writer/charts.rs`, `docx/src/chart_spec.rs` | left out (#4835): not a small addition |
+| Page numbers in a saved table of contents | the contents block | the field, not a frozen number | the field | the field | the field | `docx/src/write/story/toc.rs`, `odf/src/text/writer/indexes.rs` | left out (#4834): not a small addition |
+| ODT package Word can open | n/a | n/a | deflate, version 20, sizes in the local header | n/a | stored `mimetype` first, version 20, sizes in the local header, ASCII names | `odf/src/text/package.rs` (the package); WordCraft `crates/validate/tests/common/raw_zip.rs` | done in this PR (round 1 commit); the Word test is in `CHANGELOG.md` |
+| Comment cards inside the default window | n/a | n/a | n/a | n/a | n/a | n/a (the window is Quill's) | done in this PR (round 1 commit); the screenshot is in `CHANGELOG.md` |
+
 ## Limits in round 6
 
 - Changes to tables, images and sections are not tracked; text and look in
@@ -215,8 +275,12 @@ character.
   opened in LibreOffice. Word drops ODF changes when it opens a file, and it
   does not open the ODT files Quill writes (a ZIP detail from round 1,
   #4864).
-- A comment card can be outside the window when it is narrow; scroll right
-  or hide the side panel.
+- With comments shown, the page and the comment margin are one unit. When
+  they fit in the view they stay at the chosen zoom and are centred
+  together. When they do not, Quill lowers the zoom until every card is
+  inside the view, including the default window with the side panel open.
+  Hiding the comments puts the chosen zoom back. Without comments the page
+  is unchanged.
 
 ## Round 5: spelling and hyphenation
 

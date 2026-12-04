@@ -1136,6 +1136,7 @@ QuillWindow::_UpdateTitle()
 	else
 		title = B_TRANSLATE("Untitled");
 	SetTitle(title);
+	fPageView->SetFileName(title);
 }
 
 
@@ -2638,7 +2639,7 @@ QuillWindow::QuitRequested()
 
 	QuillPreferences preferences = quill_preferences();
 	preferences.windowFrame = Frame();
-	preferences.zoom = fPageView->Zoom();
+	preferences.zoom = fPageView->PreferredZoom();
 	quill_set_preferences(preferences);
 	be_app->PostMessage(kMsgWindowClosed);
 	return true;

@@ -6081,7 +6081,14 @@ static mz_bool mz_zip_writer_create_local_dir_header(mz_zip_archive *pZip, mz_ui
     (void)pZip;
     memset(pDst, 0, MZ_ZIP_LOCAL_DIR_HEADER_SIZE);
     MZ_WRITE_LE32(pDst + MZ_ZIP_LDH_SIG_OFS, MZ_ZIP_LOCAL_DIR_HEADER_SIG);
-    MZ_WRITE_LE16(pDst + MZ_ZIP_LDH_VERSION_NEEDED_OFS, method ? 20 : 0);
+    /* SPDX-SnippetBegin
+       SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+       SPDX-License-Identifier: MIT */
+    /* Stored used to say version 0. Word refuses an OpenDocument package
+       whose first entry (the uncompressed mimetype) says that; 20 is the
+       version it accepts, for a stored entry as well as a deflated one. */
+    MZ_WRITE_LE16(pDst + MZ_ZIP_LDH_VERSION_NEEDED_OFS, 20);
+    /* SPDX-SnippetEnd */
     MZ_WRITE_LE16(pDst + MZ_ZIP_LDH_BIT_FLAG_OFS, bit_flags);
     MZ_WRITE_LE16(pDst + MZ_ZIP_LDH_METHOD_OFS, method);
     MZ_WRITE_LE16(pDst + MZ_ZIP_LDH_FILE_TIME_OFS, dos_time);
@@ -6103,7 +6110,11 @@ static mz_bool mz_zip_writer_create_central_dir_header(mz_zip_archive *pZip, mz_
     (void)pZip;
     memset(pDst, 0, MZ_ZIP_CENTRAL_DIR_HEADER_SIZE);
     MZ_WRITE_LE32(pDst + MZ_ZIP_CDH_SIG_OFS, MZ_ZIP_CENTRAL_DIR_HEADER_SIG);
-    MZ_WRITE_LE16(pDst + MZ_ZIP_CDH_VERSION_NEEDED_OFS, method ? 20 : 0);
+    /* SPDX-SnippetBegin
+       SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+       SPDX-License-Identifier: MIT */
+    MZ_WRITE_LE16(pDst + MZ_ZIP_CDH_VERSION_NEEDED_OFS, 20);
+    /* SPDX-SnippetEnd */
     MZ_WRITE_LE16(pDst + MZ_ZIP_CDH_BIT_FLAG_OFS, bit_flags);
     MZ_WRITE_LE16(pDst + MZ_ZIP_CDH_METHOD_OFS, method);
     MZ_WRITE_LE16(pDst + MZ_ZIP_CDH_FILE_TIME_OFS, dos_time);
@@ -6221,8 +6232,16 @@ mz_bool mz_zip_writer_add_mem_ex_v2(mz_zip_archive *pZip, const char *pArchive_n
     if ((int)level_and_flags < 0)
         level_and_flags = MZ_DEFAULT_LEVEL;
 
-    if (uncomp_size || (buf_size && !(level_and_flags & MZ_ZIP_FLAG_COMPRESSED_DATA)))
+    /* SPDX-SnippetBegin
+       SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+       SPDX-License-Identifier: MIT */
+    /* Real sizes in the local header: no data descriptor. The flag is
+       documented for this call; previously only the read-callback path
+       honoured it. */
+    if (!(level_and_flags & MZ_ZIP_FLAG_WRITE_HEADER_SET_SIZE)
+        && (uncomp_size || (buf_size && !(level_and_flags & MZ_ZIP_FLAG_COMPRESSED_DATA))))
         bit_flags |= MZ_ZIP_LDH_BIT_FLAG_HAS_LOCATOR;
+    /* SPDX-SnippetEnd */
 
     if (!(level_and_flags & MZ_ZIP_FLAG_ASCII_FILENAME))
         bit_flags |= MZ_ZIP_GENERAL_PURPOSE_BIT_FLAG_UTF8;
@@ -6440,7 +6459,11 @@ mz_bool mz_zip_writer_add_mem_ex_v2(mz_zip_archive *pZip, const char *pArchive_n
     pZip->m_pFree(pZip->m_pAlloc_opaque, pComp);
     pComp = NULL;
 
-    if (uncomp_size)
+    /* SPDX-SnippetBegin
+       SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+       SPDX-License-Identifier: MIT */
+    if (uncomp_size && !(level_and_flags & MZ_ZIP_FLAG_WRITE_HEADER_SET_SIZE))
+    /* SPDX-SnippetEnd */
     {
         mz_uint8 local_dir_footer[MZ_ZIP_DATA_DESCRIPTER_SIZE64];
         mz_uint32 local_dir_footer_size = MZ_ZIP_DATA_DESCRIPTER_SIZE32;
@@ -6469,6 +6492,25 @@ mz_bool mz_zip_writer_add_mem_ex_v2(mz_zip_archive *pZip, const char *pArchive_n
 
         cur_archive_file_ofs += local_dir_footer_size;
     }
+
+    /* SPDX-SnippetBegin
+       SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+       SPDX-License-Identifier: MIT */
+    if ((level_and_flags & MZ_ZIP_FLAG_WRITE_HEADER_SET_SIZE) != 0)
+    {
+        mz_uint16 header_extra = (mz_uint16)user_extra_data_len;
+        if (pExtra_data != NULL)
+            header_extra = (mz_uint16)(extra_size + user_extra_data_len);
+        if (!mz_zip_writer_create_local_dir_header(pZip, local_dir_header,
+                (mz_uint16)archive_name_size, header_extra, uncomp_size,
+                comp_size, uncomp_crc32, method, bit_flags, dos_time, dos_date))
+            return mz_zip_set_error(pZip, MZ_ZIP_INTERNAL_ERROR);
+        if (pZip->m_pWrite(pZip->m_pIO_opaque, local_dir_header_ofs,
+                local_dir_header, sizeof(local_dir_header))
+                != sizeof(local_dir_header))
+            return mz_zip_set_error(pZip, MZ_ZIP_FILE_WRITE_FAILED);
+    }
+    /* SPDX-SnippetEnd */
 
     if (pExtra_data != NULL)
     {

@@ -172,6 +172,16 @@ struct TextProperties {
 			a.highlight = o.highlight;
 		if (other.mask & B_CHARACTER_LANGUAGE)
 			strlcpy(a.language, o.language, sizeof(a.language));
+		if (other.mask & B_CHARACTER_FLAGS) {
+			a.flags = (a.flags & ~(B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS
+					| B_CHAR_ALL_CAPS))
+				| (o.flags & (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS
+					| B_CHAR_ALL_CAPS));
+		}
+		if (other.mask & B_CHARACTER_SPACING)
+			a.spacing = o.spacing;
+		if (other.mask & B_CHARACTER_POSITION)
+			a.position = o.position;
 		mask |= other.mask;
 	}
 };
@@ -217,6 +227,13 @@ struct ParagraphProperties {
 			a.first_line_indent = o.first_line_indent;
 		if (other.mask & B_PARAGRAPH_FLAGS)
 			a.flags = o.flags;
+		if (other.mask & B_PARAGRAPH_SHADING)
+			a.shading = o.shading;
+		if (other.mask & B_PARAGRAPH_BORDER) {
+			a.border = o.border;
+			a.border_color = o.border_color;
+			a.border_width = o.border_width;
+		}
 		if (other.hasTabs) {
 			tabs = other.tabs;
 			hasTabs = true;
@@ -313,6 +330,22 @@ private:
 			void				_CommentMark(int32 id,
 									const TextProperties& text, bool start);
 
+			// What Quill keeps as read, and the watermark.
+			void				_ReadManifest();
+			void				_ReadAutomatic(pugi::xml_node container);
+			bool				_KeepEntry(const std::string& path);
+			void				_KeepTree(const std::string& folder);
+			void				_KeepUnread();
+			int32				_KeepMarkup(pugi::xml_node node,
+									const char* text, uint32 flags);
+			void				_AppendKept(int32 id,
+									const TextProperties& text);
+			bool				_KeepEquation(pugi::xml_node frame,
+									const TextProperties& text);
+			bool				_KeepField(pugi::xml_node node,
+									const TextProperties& text);
+			bool				_Watermark(pugi::xml_node shape);
+
 			BDocument&			fDocument;
 			BSection*			fSection;
 			BFlow*				fFlow;
@@ -361,6 +394,11 @@ private:
 				// between text:change-start and text:change-end
 			std::map<std::string, int32> fAnnotations;
 				// office:name -> document comment
+			std::map<std::string, std::string> fManifest;
+				// full path -> media type
+			std::set<std::string> fKeptEntries;
+			std::map<std::string, pugi::xml_node> fAutomaticNodes;
+				// the automatic styles and data styles by name
 };
 
 
@@ -486,6 +524,32 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 			strlcpy(a.language, language.c_str(), sizeof(a.language));
 			mask |= B_CHARACTER_LANGUAGE;
 		}
+		value = text.attribute("fo:letter-spacing").value();
+		if (value[0] != '\0' && strcmp(value, "normal") != 0) {
+			a.spacing = parse_length(value, 0);
+			mask |= B_CHARACTER_SPACING;
+		}
+		value = text.attribute("fo:text-transform").value();
+		if (strcmp(value, "uppercase") == 0) {
+			a.flags |= B_CHAR_ALL_CAPS;
+			mask |= B_CHARACTER_FLAGS;
+		}
+		value = text.attribute("fo:font-variant").value();
+		if (strcmp(value, "small-caps") == 0) {
+			a.flags |= B_CHAR_SMALL_CAPS;
+			mask |= B_CHARACTER_FLAGS;
+		}
+		value = text.attribute("text:display").value();
+		if (strcmp(value, "none") == 0) {
+			a.flags |= B_CHAR_HIDDEN;
+			mask |= B_CHARACTER_FLAGS;
+		}
+		value = text.attribute("style:text-position").value();
+		if (value[0] != '\0' && strchr(value, '%') != NULL) {
+			a.position = a.size > 0 ? a.size * (float)atof(value) / 100.0f
+				: (float)atof(value) / 100.0f * 12.0f;
+			mask |= B_CHARACTER_POSITION;
+		}
 	}
 
 	pugi::xml_node paragraph = node.child("style:paragraph-properties");
@@ -519,6 +583,48 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 				mask |= kLengths[i].bit;
 			}
 		}
+		value = paragraph.attribute("style:contextual-spacing").value();
+		if (strcmp(value, "true") == 0) {
+			a.flags |= B_CONTEXTUAL_SPACING;
+			mask |= B_PARAGRAPH_FLAGS;
+		}
+		// A paragraph from right to left ("rl-tb", or "rl").
+		value = paragraph.attribute("style:writing-mode").value();
+		if (strncmp(value, "rl", 2) == 0) {
+			a.flags |= B_RIGHT_TO_LEFT;
+			mask |= B_PARAGRAPH_FLAGS;
+		}
+		value = paragraph.attribute("fo:background-color").value();
+		if (value[0] != '\0' && strcmp(value, "transparent") != 0
+			&& parse_color(value, &a.shading))
+			mask |= B_PARAGRAPH_SHADING;
+		static const struct {
+			const char*	name;
+			uint32		bit;
+		} kSides[] = {
+			{ "fo:border-top", B_BORDER_TOP },
+			{ "fo:border-left", B_BORDER_LEFT },
+			{ "fo:border-bottom", B_BORDER_BOTTOM },
+			{ "fo:border-right", B_BORDER_RIGHT }
+		};
+		const char* box = paragraph.attribute("fo:border").value();
+		if (box[0] != '\0' && strcmp(box, "none") != 0) {
+			a.border = B_BORDER_TOP | B_BORDER_LEFT | B_BORDER_BOTTOM
+				| B_BORDER_RIGHT;
+			a.border_width = parse_length(box, 0.5f);
+			mask |= B_PARAGRAPH_BORDER;
+		}
+		for (size_t i = 0; i < sizeof(kSides) / sizeof(kSides[0]); i++) {
+			const char* side = paragraph.attribute(kSides[i].name).value();
+			if (side[0] == '\0' || strcmp(side, "none") == 0)
+				continue;
+			a.border |= kSides[i].bit;
+			if (a.border_width <= 0)
+				a.border_width = parse_length(side, 0.5f);
+			mask |= B_PARAGRAPH_BORDER;
+		}
+		if (a.border != 0 && a.border_color.alpha == 0)
+			a.border_color = make_color(0, 0, 0, 255);
 		pugi::xml_node stops = paragraph.child("style:tab-stops");
 		if (stops) {
 			style.paragraph.tabs.clear();
@@ -775,6 +881,21 @@ Reader::_ReadMeta(pugi::xml_node meta)
 	const char* language = meta.child("dc:language").text().get();
 	if (language[0] != '\0')
 		fDocument.SetLanguage(language);
+	const char* subject = meta.child("dc:subject").text().get();
+	if (subject[0] != '\0')
+		fDocument.SetSubject(subject);
+	BString keywords;
+	for (pugi::xml_node keyword = meta.child("meta:keyword"); keyword;
+			keyword = keyword.next_sibling("meta:keyword")) {
+		const char* word = keyword.text().get();
+		if (word[0] == '\0')
+			continue;
+		if (keywords.Length() > 0)
+			keywords << ", ";
+		keywords << word;
+	}
+	if (keywords.Length() > 0)
+		fDocument.SetKeywords(keywords.String());
 }
 
 
@@ -914,12 +1035,38 @@ Reader::_CreateList(const std::string& styleName)
 				case 'I':
 					format.number_style = B_NUMBER_UPPER_ROMAN;
 					break;
+				case '0':
+					// LibreOffice's "01, 02, 03, ...".
+					format.number_style = B_NUMBER_DECIMAL_ZERO;
+					break;
 				default:
 					format.number_style = B_NUMBER_DECIMAL;
 					break;
 			}
 			strlcpy(format.text, node.attribute("style:num-suffix").value(),
 				sizeof(format.text));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+// SPDX-License-Identifier: MIT
+			// craft-libs crates/odf/src/text/styles.rs (list_level): the
+			// levels shown, and the text before the number. "1.1." is two
+			// levels with "." after; ODF puts "." between the numbers.
+			int32 shown = std::max(1, std::min(level + 1,
+				node.attribute("text:display-levels").as_int(1)));
+			const char* prefix = node.attribute("style:num-prefix").value();
+			if (shown > 1 || prefix[0] != '\0') {
+				std::string pattern = prefix;
+				for (int32 l = level + 1 - shown; l <= level; l++) {
+					if (l > level + 1 - shown)
+						pattern += ".";
+					pattern += "%";
+					pattern += (char)('1' + l);
+				}
+				pattern += format.text;
+				strlcpy(format.pattern, pattern.c_str(),
+					sizeof(format.pattern));
+			}
+// SPDX-SnippetEnd
 			format.start = std::max(0, std::min(999999,
 				node.attribute("text:start-value").as_int(1)));
 		} else if (strcmp(node.name(), "text:list-level-style-bullet") == 0) {
@@ -1054,10 +1201,27 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 			span.attributes.direct |= direct & B_CHARACTER_ALL;
 			_Inline(child, span);
 		} else if (strcmp(name, "text:page-number") == 0
-			|| strcmp(name, "text:page-count") == 0) {
+			|| strcmp(name, "text:page-count") == 0
+			|| strcmp(name, "text:date") == 0
+			|| strcmp(name, "text:time") == 0
+			|| strcmp(name, "text:author-name") == 0
+			|| strcmp(name, "text:title") == 0
+			|| strcmp(name, "text:file-name") == 0) {
 			TextProperties field = text;
-			field.attributes.field = strcmp(name, "text:page-number") == 0
-				? B_FIELD_PAGE_NUMBER : B_FIELD_PAGE_COUNT;
+			if (strcmp(name, "text:page-number") == 0)
+				field.attributes.field = B_FIELD_PAGE_NUMBER;
+			else if (strcmp(name, "text:page-count") == 0)
+				field.attributes.field = B_FIELD_PAGE_COUNT;
+			else if (strcmp(name, "text:date") == 0)
+				field.attributes.field = B_FIELD_DATE;
+			else if (strcmp(name, "text:time") == 0)
+				field.attributes.field = B_FIELD_TIME;
+			else if (strcmp(name, "text:author-name") == 0)
+				field.attributes.field = B_FIELD_AUTHOR;
+			else if (strcmp(name, "text:title") == 0)
+				field.attributes.field = B_FIELD_TITLE;
+			else
+				field.attributes.field = B_FIELD_FILE_NAME;
 			_Append("\xef\xbf\xbc", field);
 			fLastWasSpace = false;
 		} else if (strcmp(name, "text:a") == 0) {
@@ -1129,9 +1293,15 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 						_Inline(part, deleted);
 				}
 			}
-		} else if (strcmp(name, "draw:frame") == 0)
-			_Frame(child);
-		else if (strcmp(name, "draw:rect") == 0)
+		} else if (strcmp(name, "draw:frame") == 0) {
+			if (!_KeepEquation(child, text))
+				_Frame(child);
+		} else if (_KeepField(child, text)) {
+			// a field Quill does not read, kept as read
+		} else if (strcmp(name, "draw:custom-shape") == 0
+			&& _Watermark(child)) {
+			// the document's watermark
+		} else if (strcmp(name, "draw:rect") == 0)
 			_Shape(child, B_SHAPE_RECTANGLE);
 		else if (strcmp(name, "draw:ellipse") == 0
 			|| strcmp(name, "draw:circle") == 0)
@@ -1239,7 +1409,7 @@ Reader::_Paragraph(pugi::xml_node node)
 	}
 	fParagraph->SetAttributes(paragraph.attributes, B_PARAGRAPH_ALL
 		| B_PARAGRAPH_STYLE | B_PARAGRAPH_DIRECT | B_PARAGRAPH_LIST
-		| B_PARAGRAPH_FLAGS);
+		| B_PARAGRAPH_FLAGS | B_PARAGRAPH_SHADING | B_PARAGRAPH_BORDER);
 	if (paragraph.hasTabs && !paragraph.tabs.empty()) {
 		fParagraph->SetTabStops(&paragraph.tabs[0],
 			(int32)paragraph.tabs.size());
@@ -1829,6 +1999,7 @@ Reader::_Table(pugi::xml_node node)
 		Reader*								reader;
 		std::vector<float>*					widths;
 		std::vector<std::vector<CellNode> >* rows;
+		std::vector<pugi::xml_node>*		rowNodes;
 
 		void Columns(pugi::xml_node container, int32 depth)
 		{
@@ -1893,6 +2064,7 @@ Reader::_Table(pugi::xml_node node)
 				if (cellsAfter > kMaxTableCells)
 					break;
 				rows->push_back(cells);
+				rowNodes->push_back(row);
 			}
 		}
 
@@ -1913,7 +2085,8 @@ Reader::_Table(pugi::xml_node node)
 			}
 		}
 	};
-	Collect collect = { this, &widths, &rows };
+	std::vector<pugi::xml_node> rowNodes;
+	Collect collect = { this, &widths, &rows, &rowNodes };
 	collect.Columns(node, 0);
 	for (pugi::xml_node child = node.first_child(); child;
 			child = child.next_sibling()) {
@@ -1979,6 +2152,33 @@ Reader::_Table(pugi::xml_node node)
 		throw (status_t)B_NO_MEMORY;
 	for (int32 c = 0; c < columns; c++)
 		table->SetColumnWidth(c, widths[c]);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+// SPDX-License-Identifier: MIT
+	// craft-libs crates/odf/src/text/styles.rs (table-row-properties): a
+	// row's height, exact or at least, and a row kept on one page. The kit
+	// holds a least height, as Word's "at least".
+	for (size_t r = 0; r < rows.size() && r < rowNodes.size(); r++) {
+		std::map<std::string, pugi::xml_node>::iterator found
+			= fStyleNodes.find(rowNodes[r].attribute("table:style-name")
+				.value());
+		if (found == fStyleNodes.end())
+			continue;
+		pugi::xml_node properties
+			= found->second.child("style:table-row-properties");
+		float height = parse_length(
+			properties.attribute("style:row-height").value(), 0);
+		if (height <= 0) {
+			height = parse_length(
+				properties.attribute("style:min-row-height").value(), 0);
+		}
+		if (height > 0 && height < 5000)
+			table->SetRowHeight((int32)r, height);
+		if (strcmp(properties.attribute("fo:keep-together").value(),
+				"always") == 0)
+			table->SetRowMayBreak((int32)r, false);
+	}
+// SPDX-SnippetEnd
 
 	// The cells, and what their styles say about the whole table.
 	int32 cellCount = 0;
@@ -2248,6 +2448,447 @@ paragraph_text(pugi::xml_node node)
 }
 
 
+// #pragma mark - kept as read
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+// SPDX-License-Identifier: MIT
+// craft-libs crates/odf/src/text/kept.rs (defs: the automatic styles kept
+// markup names) and crates/wordmodel/src/kept.rs: what the package and the
+// text hold that Quill does not read goes back as it was when the document
+// is saved as OpenDocument again.
+
+void
+Reader::_ReadManifest()
+{
+	pugi::xml_document xml;
+	if (fZip == NULL || !_Load(fZip, "META-INF/manifest.xml", xml))
+		return;
+	for (pugi::xml_node entry = xml.document_element()
+				.child("manifest:file-entry"); entry;
+			entry = entry.next_sibling("manifest:file-entry")) {
+		const char* path = entry.attribute("manifest:full-path").value();
+		const char* type = entry.attribute("manifest:media-type").value();
+		if (path[0] != '\0' && strpbrk(type, "\t\r\n") == NULL)
+			fManifest[path] = type;
+	}
+}
+
+
+void
+Reader::_ReadAutomatic(pugi::xml_node container)
+{
+	for (pugi::xml_node node = container.first_child(); node;
+			node = node.next_sibling()) {
+		const char* name = node.attribute("style:name").value();
+		if (name[0] != '\0' && fAutomaticNodes.count(name) == 0)
+			fAutomaticNodes[name] = node;
+	}
+}
+
+
+//! One entry of the package as it is, with its media type; a folder only
+//! has its manifest line.
+bool
+Reader::_KeepEntry(const std::string& path)
+{
+	if (fKeptEntries.count(path) != 0)
+		return true;
+	if (path.empty() || path[0] == '/' || path.find("..") != std::string::npos
+		|| strpbrk(path.c_str(), "\t\r\n") != NULL || fZip == NULL)
+		return false;
+	std::map<std::string, std::string>::const_iterator type
+		= fManifest.find(path);
+	std::string mediaType = type != fManifest.end() ? type->second
+		: std::string();
+	status_t status;
+	if (path[path.size() - 1] == '/') {
+		if (type == fManifest.end())
+			return false;
+		status = fDocument.AddKeptPart("odt", path.c_str(),
+			mediaType.c_str(), "", NULL, 0);
+	} else {
+		size_t size = 0;
+		void* data = zip_extract(fZip, path.c_str(), &fZipBudget, false,
+			&size);
+		if (data == NULL)
+			return false;
+		status = fDocument.AddKeptPart("odt", path.c_str(),
+			mediaType.c_str(), "", data, size);
+		mz_free(data);
+	}
+	if (status != B_OK) {
+		_Lose("parts");
+		return false;
+	}
+	fKeptEntries.insert(path);
+	return true;
+}
+
+
+//! Every entry under `folder` ("Object 1/"), and the folder.
+void
+Reader::_KeepTree(const std::string& folder)
+{
+	_KeepEntry(folder);
+	mz_uint count = mz_zip_reader_get_num_files(fZip);
+	for (mz_uint i = 0; i < count; i++) {
+		char name[512];
+		if (mz_zip_reader_get_filename(fZip, i, name, sizeof(name)) == 0
+			|| mz_zip_reader_is_file_a_directory(fZip, i)
+			|| strncmp(name, folder.c_str(), folder.size()) != 0)
+			continue;
+		_KeepEntry(name);
+	}
+}
+
+
+/*!	The entries Quill neither reads nor writes: the settings, the
+	toolbars, the RDF metadata, macros and others. Pictures and objects go
+	with the element that shows them; a thumbnail and a signature would no
+	longer match the text.
+*/
+void
+Reader::_KeepUnread()
+{
+	if (fZip == NULL)
+		return;
+	static const char* kOwn[] = { "mimetype", "content.xml", "styles.xml",
+		"meta.xml", NULL };
+	static const char* kLeft[] = { "Pictures/", "Thumbnails/",
+		"ObjectReplacements/", "Object ", "META-INF/", NULL };
+	mz_uint count = mz_zip_reader_get_num_files(fZip);
+	for (mz_uint i = 0; i < count; i++) {
+		char name[512];
+		if (mz_zip_reader_get_filename(fZip, i, name, sizeof(name)) == 0
+			|| mz_zip_reader_is_file_a_directory(fZip, i))
+			continue;
+		bool skip = false;
+		for (int32 k = 0; kOwn[k] != NULL && !skip; k++)
+			skip = strcmp(name, kOwn[k]) == 0;
+		for (int32 k = 0; kLeft[k] != NULL && !skip; k++)
+			skip = strncmp(name, kLeft[k], strlen(kLeft[k])) == 0;
+		if (!skip)
+			_KeepEntry(name);
+	}
+	// The manifest lines of the folders they are in.
+	for (std::map<std::string, std::string>::const_iterator i
+			= fManifest.begin(); i != fManifest.end(); i++) {
+		const std::string& folder = i->first;
+		if (folder.size() < 2 || folder[folder.size() - 1] != '/')
+			continue;
+		for (std::set<std::string>::const_iterator kept
+				= fKeptEntries.begin(); kept != fKeptEntries.end(); kept++) {
+			if (kept->size() > folder.size()
+				&& kept->compare(0, folder.size(), folder) == 0) {
+				_KeepEntry(folder);
+				break;
+			}
+		}
+	}
+}
+
+
+static bool
+ends_with(const char* text, const char* end)
+{
+	size_t length = strlen(text);
+	size_t endLength = strlen(end);
+	return length >= endLength
+		&& strcmp(text + length - endLength, end) == 0;
+}
+
+
+//! The names of the styles `node` and what is under it name.
+static void
+style_names(pugi::xml_node node, std::set<std::string>& names, int32 depth)
+{
+	if (depth > kMaxNestingDepth)
+		return;
+	for (pugi::xml_attribute attribute = node.first_attribute(); attribute;
+			attribute = attribute.next_attribute()) {
+		if (ends_with(attribute.name(), "style-name")
+			|| strcmp(attribute.name(), "style:list-style-name") == 0)
+			names.insert(attribute.value());
+	}
+	for (pugi::xml_node child = node.first_child(); child;
+			child = child.next_sibling()) {
+		if (child.type() == pugi::node_element)
+			style_names(child, names, depth + 1);
+	}
+}
+
+
+struct KeptWriter : pugi::xml_writer {
+	std::string	text;
+
+	virtual void write(const void* data, size_t size)
+	{
+		text.append((const char*)data, size);
+	}
+};
+
+
+/*!	`node` as read, with the namespaces of its file and the automatic
+	styles it names (in r5:styles); the ID of the kept piece, or 0.
+*/
+int32
+Reader::_KeepMarkup(pugi::xml_node node, const char* text, uint32 flags)
+{
+	pugi::xml_document kept;
+	pugi::xml_node root = kept.append_child("r5:kept");
+	pugi::xml_node source = node.root().first_child();
+	while (source && source.type() != pugi::node_element)
+		source = source.next_sibling();
+	for (pugi::xml_attribute attribute = source.first_attribute(); attribute;
+			attribute = attribute.next_attribute()) {
+		if (strncmp(attribute.name(), "xmlns", 5) == 0)
+			root.append_copy(attribute);
+	}
+	root.append_copy(node);
+
+	// The automatic styles it names, and those they name in turn.
+	std::set<std::string> names;
+	std::set<std::string> copied;
+	style_names(node, names, 0);
+	pugi::xml_node styles;
+	while (!names.empty()) {
+		std::string name = *names.begin();
+		names.erase(names.begin());
+		std::map<std::string, pugi::xml_node>::const_iterator found
+			= fAutomaticNodes.find(name);
+		if (found == fAutomaticNodes.end() || copied.count(name) != 0)
+			continue;
+		copied.insert(name);
+		if (!styles)
+			styles = root.append_child("r5:styles");
+		styles.append_copy(found->second);
+		std::set<std::string> more;
+		style_names(found->second, more, 0);
+		for (std::set<std::string>::const_iterator i = more.begin();
+				i != more.end(); i++) {
+			if (copied.count(*i) == 0)
+				names.insert(*i);
+		}
+	}
+
+	// The package entries it shows.
+	pugi::xpath_node_set links = node.select_nodes(".//@xlink:href");
+	for (size_t i = 0; i < links.size(); i++) {
+		std::string path = links[i].attribute().value();
+		if (path.compare(0, 2, "./") == 0)
+			path.erase(0, 2);
+		if (path.empty() || path.find(':') != std::string::npos
+			|| path[0] == '#')
+			continue;
+		if (path[path.size() - 1] == '/')
+			path.erase(path.size() - 1);
+		if (!_KeepEntry(path))
+			_KeepTree(path + "/");
+	}
+
+	KeptWriter writer;
+	root.print(writer, "", pugi::format_raw, pugi::encoding_utf8);
+	int32 id = fDocument.AddKept(text, flags);
+	if (id == 0)
+		return 0;
+	if (fDocument.SetKeptMarkup(id, "odt", writer.text.c_str(), "") != B_OK) {
+		fDocument.RemoveKept(id);
+		return 0;
+	}
+	return id;
+}
+
+
+void
+Reader::_AppendKept(int32 id, const TextProperties& text)
+{
+	TextProperties mark = text;
+	mark.attributes.field = B_FIELD_KEPT;
+	mark.attributes.field_target = id;
+	mark.attributes.field_form = 0;
+	_Append("\xef\xbf\xbc", mark);
+	fLastWasSpace = false;
+}
+
+
+//! The local name of an element: "math" of "math:math" and of "math".
+static const char*
+local_name(pugi::xml_node node)
+{
+	const char* colon = strchr(node.name(), ':');
+	return colon != NULL ? colon + 1 : node.name();
+}
+
+
+//! The text of a formula: its StarMath annotation, else its MathML text.
+static void
+formula_text(pugi::xml_node node, std::string& text, int32 depth)
+{
+	if (depth > kMaxNestingDepth)
+		return;
+	for (pugi::xml_node child = node.first_child(); child;
+			child = child.next_sibling()) {
+		if (child.type() == pugi::node_pcdata)
+			text += child.value();
+		else if (child.type() == pugi::node_element
+			&& strcmp(local_name(child), "annotation") != 0)
+			formula_text(child, text, depth + 1);
+	}
+}
+
+
+//! A formula (an embedded MathML object) in a frame; shown as its text.
+bool
+Reader::_KeepEquation(pugi::xml_node frame, const TextProperties& text)
+{
+	pugi::xml_node object = frame.child("draw:object");
+	if (!object || fZip == NULL)
+		return false;
+	std::string path = object.attribute("xlink:href").value();
+	if (path.compare(0, 2, "./") == 0)
+		path.erase(0, 2);
+	if (!path.empty() && path[path.size() - 1] == '/')
+		path.erase(path.size() - 1);
+	if (path.empty() || path[0] == '/' || path.find("..") != std::string::npos)
+		return false;
+	pugi::xml_document xml;
+	if (!_Load(fZip, (path + "/content.xml").c_str(), xml))
+		return false;
+	pugi::xml_node math = xml.document_element();
+	if (strcmp(local_name(math), "math") != 0)
+		return false;
+	std::string shown;
+	pugi::xml_node semantics = math.first_element_by_path(
+		strchr(math.name(), ':') != NULL ? "math:semantics" : "semantics");
+	for (pugi::xml_node child = semantics.first_child(); child;
+			child = child.next_sibling()) {
+		if (strcmp(local_name(child), "annotation") == 0)
+			shown = child.child_value();
+	}
+	if (shown.empty())
+		formula_text(math, shown, 0);
+	int32 id = _KeepMarkup(frame, shown.c_str(), B_KEPT_EQUATION);
+	if (id == 0) {
+		_Lose("equations");
+		return false;
+	}
+	_AppendKept(id, text);
+	return true;
+}
+
+
+//! A field Quill does not read (ODF 1.3 part 3, 7.3 to 7.9): kept as read,
+//! showing its text. A text input and a list are a form's.
+bool
+Reader::_KeepField(pugi::xml_node node, const TextProperties& text)
+{
+	static const char* kFields[] = { "text:sequence", "text:sequence-ref",
+		"text:variable-get", "text:variable-set", "text:variable-input",
+		"text:user-field-get", "text:user-field-input", "text:user-defined",
+		"text:expression", "text:chapter", "text:subject", "text:keywords",
+		"text:description", "text:initial-creator", "text:creation-date",
+		"text:creation-time", "text:editing-cycles", "text:editing-duration",
+		"text:print-date", "text:print-time", "text:printed-by",
+		"text:modification-date", "text:modification-time", "text:creator",
+		"text:author-initials", "text:sender-firstname",
+		"text:sender-lastname", "text:sender-initials", "text:sender-title",
+		"text:sender-position", "text:sender-email", "text:sender-company",
+		"text:conditional-text", "text:hidden-text", "text:placeholder",
+		"text:database-display", "text:database-name",
+		"text:database-row-number", "text:reference-ref", "text:note-ref",
+		"text:bibliography-mark", "text:table-formula", "text:word-count",
+		"text:character-count", "text:paragraph-count",
+		"text:page-count-range", "text:table-count", "text:image-count",
+		"text:object-count", "text:page-variable-get",
+		"text:page-variable-set", "text:page-continuation",
+		"text:template-name", "text:sheet-name", "text:dde-connection",
+		"text:measure", "text:execute-macro", "text:script", NULL };
+	static const char* kForms[] = { "text:text-input", "text:drop-down",
+		NULL };
+	const char* name = node.name();
+	uint32 flags = 0;
+	for (int32 i = 0; kFields[i] != NULL && flags == 0; i++) {
+		if (strcmp(name, kFields[i]) == 0)
+			flags = B_KEPT_FIELD;
+	}
+	for (int32 i = 0; kForms[i] != NULL && flags == 0; i++) {
+		if (strcmp(name, kForms[i]) == 0)
+			flags = B_KEPT_FORM;
+	}
+	if (flags == 0)
+		return false;
+	std::string shown;
+	formula_text(node, shown, 0);
+	int32 id = _KeepMarkup(node, shown.c_str(), flags);
+	if (id == 0)
+		return false;
+	_AppendKept(id, text);
+	return true;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+// SPDX-License-Identifier: MIT
+// craft-libs crates/odf/src/text/body/drawing.rs (start_shape,
+// take_watermark) and crates/odf/src/text/frames.rs (watermark_look):
+// LibreOffice's and Word's watermark is a fontwork shape named
+// PowerPlusWaterMarkObject in the header; its text, font, fill, size and
+// turn are the document's watermark.
+bool
+Reader::_Watermark(pugi::xml_node shape)
+{
+	if (strncmp(shape.attribute("draw:name").value(),
+			"PowerPlusWaterMarkObject", 24) != 0)
+		return false;
+	std::string text = paragraph_text(shape);
+	size_t first = text.find_first_not_of(" \t\n");
+	if (first == std::string::npos)
+		return false;
+	text = text.substr(first, text.find_last_not_of(" \t\n") - first + 1);
+
+	watermark_format format;
+	default_watermark_format(&format);
+	pugi::xml_node span = shape.child("text:p").child("text:span");
+	if (span) {
+		TextProperties look;
+		look.mask = 0;
+		_Resolve(span.attribute("text:style-name").value(), &look, NULL);
+		if ((look.mask & B_CHARACTER_FAMILY) != 0) {
+			strlcpy(format.family, look.attributes.family,
+				sizeof(format.family));
+		}
+	}
+	pugi::xml_node properties = _GraphicProperties(shape);
+	rgb_color fill;
+	if (parse_color(properties.attribute("draw:fill-color").value(), &fill))
+		format.color = fill;
+	const char* opacity = properties.attribute("draw:opacity").value();
+	format.color.alpha = opacity[0] != '\0' && atof(opacity) < 100
+		? 128 : 255;
+	format.width = std::min(4000.0f,
+		parse_length(shape.attribute("svg:width").value(), 0));
+	format.height = std::min(4000.0f,
+		parse_length(shape.attribute("svg:height").value(), 0));
+	const char* transform = shape.attribute("draw:transform").value();
+	const char* rotate = strstr(transform, "rotate");
+	float angle = 0;
+	if (rotate != NULL) {
+		rotate = strchr(rotate, '(');
+		if (rotate != NULL)
+			angle = fmodf(fabsf(atof(rotate + 1)), 2 * (float)M_PI);
+	}
+	format.flags = angle > 0.02f && angle < 2 * (float)M_PI - 0.02f
+		? B_WATERMARK_DIAGONAL : 0;
+	fDocument.SetWatermark(text.c_str(), &format);
+	return true;
+}
+// SPDX-SnippetEnd
+
+
 void
 Reader::_ReadChanges(pugi::xml_node changes)
 {
@@ -2374,6 +3015,9 @@ Reader::Read(const void* data, size_t size)
 
 	pugi::xml_node contentRoot = content.child("office:document-content");
 	pugi::xml_node stylesRoot = styles.child("office:document-styles");
+	_ReadManifest();
+	_ReadAutomatic(contentRoot.child("office:automatic-styles"));
+	_ReadAutomatic(stylesRoot.child("office:automatic-styles"));
 	if (hasStyles) {
 		_ReadFonts(stylesRoot.child("office:font-face-decls"));
 		_ReadStyles(stylesRoot.child("office:styles"), fStyles, true);
@@ -2428,7 +3072,11 @@ Reader::Read(const void* data, size_t size)
 			uint32		flag;
 		} kParts[] = {
 			{ "style:header", B_HEADER_FLOW, B_PAGE_HEADER },
-			{ "style:footer", B_FOOTER_FLOW, B_PAGE_FOOTER }
+			{ "style:footer", B_FOOTER_FLOW, B_PAGE_FOOTER },
+			{ "style:header-first", B_HEADER_FIRST_FLOW, B_PAGE_TITLE },
+			{ "style:footer-first", B_FOOTER_FIRST_FLOW, B_PAGE_TITLE },
+			{ "style:header-left", B_HEADER_EVEN_FLOW, B_PAGE_EVEN },
+			{ "style:footer-left", B_FOOTER_EVEN_FLOW, B_PAGE_EVEN }
 		};
 		for (int32 s = 0; s < fDocument.CountSections(); s++) {
 			BSection* section = fDocument.SectionAt(s);
@@ -2437,6 +3085,25 @@ Reader::Read(const void* data, size_t size)
 				&& !fSectionMasters[s].empty())
 				master = fMasters[fSectionMasters[s]];
 			page_setup page = section->PageSetup();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+// SPDX-License-Identifier: MIT
+			// craft-libs crates/odf/src/text/import.rs (first_pages): a
+			// master page whose next one is another holds the first page's
+			// header and footer; the next one holds the others.
+			pugi::xml_node first;
+			const char* next = master.attribute("style:next-style-name")
+				.value();
+			if (next[0] != '\0'
+				&& strcmp(next, master.attribute("style:name").value()) != 0) {
+				std::map<std::string, pugi::xml_node>::const_iterator found
+					= fMasters.find(next);
+				if (found != fMasters.end()) {
+					first = master;
+					master = found->second;
+				}
+			}
+// SPDX-SnippetEnd
 			for (size_t i = 0; i < sizeof(kParts) / sizeof(kParts[0]); i++) {
 				pugi::xml_node part = master.child(kParts[i].name);
 				if (!part || strcmp(part.attribute("style:display").value(),
@@ -2444,6 +3111,24 @@ Reader::Read(const void* data, size_t size)
 					continue;
 				page.flags |= kParts[i].flag;
 				_Flow(part, section->Flow(kParts[i].flow));
+			}
+			if (first) {
+				page.flags |= B_PAGE_TITLE;
+				static const struct {
+					const char*	name;
+					int32		flow;
+				} kFirst[] = {
+					{ "style:header", B_HEADER_FIRST_FLOW },
+					{ "style:footer", B_FOOTER_FIRST_FLOW }
+				};
+				for (size_t i = 0; i < sizeof(kFirst) / sizeof(kFirst[0]);
+						i++) {
+					pugi::xml_node part = first.child(kFirst[i].name);
+					if (!part || strcmp(part.attribute("style:display")
+							.value(), "false") == 0)
+						continue;
+					_Flow(part, section->Flow(kFirst[i].flow));
+				}
 			}
 			section->SetPageSetup(page);
 
@@ -2467,6 +3152,7 @@ Reader::Read(const void* data, size_t size)
 		fZip = NULL;
 		return status;
 	}
+	_KeepUnread();
 	fZip = NULL;
 	if (fTooDeep)
 		return B_BAD_DATA;

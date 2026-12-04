@@ -38,6 +38,8 @@ struct ParagraphLayout::Item {
 	float			ascent;
 	float			descent;
 	float			lineGap;
+	float			spacing;
+	float			baseline;
 	bool			simple;
 	std::vector<hb_glyph_info_t> info;		// visual order
 	std::vector<hb_glyph_position_t> position;
@@ -188,12 +190,13 @@ ParagraphLayout::_Analyse(FontFiles& fonts)
 	int32_t length16 = fUtf16.size();
 
 	// Bidirectional levels (UAX #9); the first strong character sets the
-	// paragraph's direction.
+	// paragraph's direction, unless the paragraph sets it.
 	UErrorCode error = U_ZERO_ERROR;
 	if (fBidi == NULL)
 		fBidi = ubidi_open();
 	UBiDi* bidi = (UBiDi*)fBidi;
-	ubidi_setPara(bidi, utf16, length16, UBIDI_DEFAULT_LTR, NULL, &error);
+	ubidi_setPara(bidi, utf16, length16,
+		fInput.rightToLeft ? 1 : UBIDI_DEFAULT_LTR, NULL, &error);
 	fRtl = U_SUCCESS(error) && (ubidi_getParaLevel(bidi) & 1) != 0;
 	fLevels.assign(length + 1, fRtl ? 1 : 0);
 	if (U_SUCCESS(error) && length16 > 0) {
@@ -328,6 +331,8 @@ ParagraphLayout::_Analyse(FontFiles& fonts)
 			item->face = face;
 			item->size = run.size > 0 ? run.size : 11;
 			item->faceBits = run.face;
+			item->spacing = run.spacing;
+			item->baseline = run.position;
 			item->font = face != NULL
 				? fonts.Font(face, item->size, run.face) : NULL;
 			item->ascent = item->descent = item->lineGap = 0;
@@ -377,6 +382,19 @@ ParagraphLayout::_Shape(FontFiles& fonts)
 		hb_glyph_position_t* position = hb_buffer_get_glyph_positions(buffer,
 			NULL);
 		item->info.assign(info, info + count);
+		if (count > 0 && (item->spacing != 0 || item->baseline != 0)) {
+			int32_t seen = -1;
+			int32_t extra = (int32_t)lroundf(item->spacing * 64.0f);
+			int32_t raise = (int32_t)lroundf(item->baseline * 64.0f);
+			for (unsigned int g = 0; g < count; g++) {
+				if (raise != 0)
+					position[g].y_offset += raise;
+				if (extra != 0 && (int32_t)info[g].cluster != seen) {
+					position[g].x_advance += extra;
+					seen = (int32_t)info[g].cluster;
+				}
+			}
+		}
 		item->position.assign(position, position + count);
 
 		// Simple: each character its own nominal glyph, no offsets.

@@ -30,6 +30,7 @@
 #include <document/Table.h>
 #include <document/TextRun.h>
 
+#include <algorithm>
 #include <ctype.h>
 #include <map>
 #include <time.h>
@@ -194,6 +195,35 @@ set_value(pugi::xml_node node, const char* name, const std::string& value)
 }
 
 
+static std::string
+lower_case(const char* text)
+{
+	std::string lower = text;
+	for (size_t i = 0; i < lower.size(); i++)
+		lower[i] = tolower((unsigned char)lower[i]);
+	return lower;
+}
+
+
+static bool
+ends_with(const std::string& text, const char* end)
+{
+	size_t length = strlen(end);
+	return text.size() >= length
+		&& text.compare(text.size() - length, length, end) == 0;
+}
+
+
+//! A package path as a part in "word/" names it.
+static std::string
+from_word_folder(const std::string& path)
+{
+	if (path.compare(0, 5, "word/") == 0)
+		return path.substr(5);
+	return "../" + path;
+}
+
+
 // #pragma mark - writer
 
 
@@ -248,6 +278,10 @@ private:
 									const character_attributes& a,
 									uint32 mask, const char* text,
 									int32 length);
+			void				_TextRun(pugi::xml_node paragraph,
+									const character_attributes& a,
+									uint32 mask, const char* text,
+									int32 length, const char* rtl);
 			void				_Runs(pugi::xml_node paragraph,
 									const BParagraph* source, bool styled);
 			pugi::xml_node		_Paragraph(pugi::xml_node parent,
@@ -299,10 +333,25 @@ private:
 			std::string			_Comments();
 			std::string			_CommentsExtended();
 
+			// What Quill keeps as read, and the watermark.
+			std::string			_FreeName(const char* folder,
+									const char* stem, int32& counter,
+									const char* extension) const;
+			bool				_KeptMarkup(pugi::xml_node parent,
+									int32 id);
+			bool				_KeptPart(const char* reference,
+									std::string* path,
+									std::string* data) const;
+			void				_KeptRelationships(char owner);
+			void				_Watermark(pugi::xml_node root);
+
 			std::string			_Document();
 			std::string			_Styles();
 			std::string			_Numbering();
 			std::string			_Settings() const;
+			std::string			_MergedSettings(
+									const pugi::xml_document& generated)
+									const;
 			std::string			_Core() const;
 			std::string			_App() const;
 			std::string			_ContentTypes() const;
@@ -325,6 +374,10 @@ private:
 			std::vector<Media>	fMedia;
 			std::vector<std::string> fHeaderIDs;
 			std::vector<std::string> fFooterIDs;
+			std::vector<std::string> fHeaderFirstIDs;
+			std::vector<std::string> fFooterFirstIDs;
+			std::vector<std::string> fHeaderEvenIDs;
+			std::vector<std::string> fFooterEvenIDs;
 				// per section, "" for none
 			int32				fDrawingID;
 			int32				fHeaderCount;
@@ -344,6 +397,14 @@ private:
 			std::map<int32, std::string> fCommentIDs;
 				// document comment -> w:id
 			std::vector<int32>	fCommentOrder;
+			std::set<std::string> fKeptNames;
+				// lower case; the writer's own parts take other names
+			std::vector<std::pair<std::string, std::string> > fKeptTypes;
+				// kept part -> content type
+			int32				fMediaCount;
+			int32				fWatermarkCount;
+			bool				fRightToLeft;
+				// the paragraph being written runs right to left
 };
 
 
@@ -358,9 +419,19 @@ Writer::Writer(const BDocument& document)
 	fNoNotes(false),
 	fChartCount(0),
 	fHasContents(false),
-	fRevisionID(1)
+	fRevisionID(1),
+	fMediaCount(0),
+	fWatermarkCount(0),
+	fRightToLeft(false)
 {
 	fNoteCounts[0] = fNoteCounts[1] = 0;
+	for (int32 i = 0; i < fDocument.CountKeptParts(); i++) {
+		BString format;
+		BString path;
+		if (fDocument.GetKeptPart(i, &format, &path, NULL, NULL, NULL, NULL)
+				== B_OK && format == "docx")
+			fKeptNames.insert(lower_case(path.String()));
+	}
 	_NameStyles();
 }
 
@@ -447,8 +518,10 @@ Writer::_NumberingID(int32 list)
 uint32
 Writer::_RunMask(const character_attributes& a, bool styled) const
 {
-	if (styled || (a.style != 0 && !_StyleID(a.style).empty()))
-		return a.direct & B_CHARACTER_ALL;
+	if (styled || (a.style != 0 && !_StyleID(a.style).empty())) {
+		return a.direct & (B_CHARACTER_ALL | B_CHARACTER_FLAGS
+			| B_CHARACTER_SPACING | B_CHARACTER_POSITION);
+	}
 	const character_attributes& d = fDocument.DefaultAttributes();
 	uint32 mask = 0;
 	if (a.family[0] != '\0' && strcmp(a.family, d.family) != 0)
@@ -467,6 +540,14 @@ Writer::_RunMask(const character_attributes& a, bool styled) const
 		mask |= B_CHARACTER_COLOR;
 	if (!same_color(a.highlight, d.highlight))
 		mask |= B_CHARACTER_HIGHLIGHT;
+	if ((a.flags & (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS | B_CHAR_ALL_CAPS))
+			!= (d.flags & (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS
+				| B_CHAR_ALL_CAPS)))
+		mask |= B_CHARACTER_FLAGS;
+	if (a.spacing != d.spacing)
+		mask |= B_CHARACTER_SPACING;
+	if (a.position != d.position)
+		mask |= B_CHARACTER_POSITION;
 	if (strcmp(a.language, d.language) != 0 && a.language[0] != '\0')
 		mask |= B_CHARACTER_LANGUAGE;
 	return mask;
@@ -489,6 +570,8 @@ Writer::_RunProperties(pugi::xml_node parent, const character_attributes& a,
 		fonts.append_attribute("w:hAnsi") = a.family;
 		fonts.append_attribute("w:cs") = a.family;
 	}
+	// In the order of CT_RPr (ECMA-376 Part 1, 17.3.2.28): Word does not
+	// read an element that is out of place.
 	struct Face {
 		const char*	name;
 		uint32		mask;
@@ -496,8 +579,7 @@ Writer::_RunProperties(pugi::xml_node parent, const character_attributes& a,
 	};
 	static const Face kFaces[] = {
 		{ "w:b", B_CHARACTER_BOLD, B_BOLD_FACE },
-		{ "w:i", B_CHARACTER_ITALIC, B_ITALIC_FACE },
-		{ "w:strike", B_CHARACTER_STRIKEOUT, B_STRIKEOUT_FACE }
+		{ "w:i", B_CHARACTER_ITALIC, B_ITALIC_FACE }
 	};
 	for (size_t i = 0; i < sizeof(kFaces) / sizeof(kFaces[0]); i++) {
 		if ((mask & kFaces[i].mask) == 0)
@@ -506,8 +588,25 @@ Writer::_RunProperties(pugi::xml_node parent, const character_attributes& a,
 		if ((a.face & kFaces[i].face) == 0)
 			node.append_attribute("w:val") = "0";
 	}
+	if ((mask & B_CHARACTER_FLAGS) != 0) {
+		if ((a.flags & B_CHAR_ALL_CAPS) != 0)
+			rPr.append_child("w:caps");
+		if ((a.flags & B_CHAR_SMALL_CAPS) != 0)
+			rPr.append_child("w:smallCaps");
+	}
+	if ((mask & B_CHARACTER_STRIKEOUT) != 0) {
+		pugi::xml_node node = rPr.append_child("w:strike");
+		if ((a.face & B_STRIKEOUT_FACE) == 0)
+			node.append_attribute("w:val") = "0";
+	}
+	if ((mask & B_CHARACTER_FLAGS) != 0 && (a.flags & B_CHAR_HIDDEN) != 0)
+		rPr.append_child("w:vanish");
 	if ((mask & B_CHARACTER_COLOR) != 0)
 		set_value(rPr, "w:color", hex(a.color));
+	if ((mask & B_CHARACTER_SPACING) != 0)
+		set_value(rPr, "w:spacing", twips(a.spacing));
+	if ((mask & B_CHARACTER_POSITION) != 0)
+		set_value(rPr, "w:position", number(lroundf(a.position * 2)));
 	if ((mask & B_CHARACTER_SIZE) != 0 && a.size > 0) {
 		std::string size = number(lroundf(a.size * 2));
 		set_value(rPr, "w:sz", size);
@@ -571,12 +670,144 @@ Writer::_ParagraphProperties(pugi::xml_node pPr, const paragraph_attributes& a,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+// SPDX-License-Identifier: MIT
+// craft-libs crates/wordmodel/src/bidi.rs (is_rtl_script) and
+// crates/docx/src/write/bidi.rs: Word orders the letters of a run by its
+// w:rtl, so right-to-left text goes in runs of its own that say so, with
+// the language Word expects for its script.
+static bool
+is_rtl_script(uint32 c)
+{
+	return (c >= 0x0590 && c <= 0x08ff) || (c >= 0xfb1d && c <= 0xfdff)
+		|| (c >= 0xfe70 && c <= 0xfeff) || (c >= 0x10800 && c <= 0x10fff)
+		|| (c >= 0x1e800 && c <= 0x1efff);
+}
+
+
+static const char*
+rtl_language(uint32 c)
+{
+	if ((c >= 0x0590 && c <= 0x05ff) || (c >= 0xfb1d && c <= 0xfb4f))
+		return "he-IL";
+	if ((c >= 0x0600 && c <= 0x06ff) || (c >= 0x0750 && c <= 0x077f)
+		|| (c >= 0x0870 && c <= 0x08ff) || (c >= 0xfb50 && c <= 0xfdff)
+		|| (c >= 0xfe70 && c <= 0xfeff))
+		return "ar-SA";
+	if (c >= 0x0700 && c <= 0x074f)
+		return "syr-SY";
+	if (c >= 0x0780 && c <= 0x07bf)
+		return "dv-MV";
+	return NULL;
+}
+// SPDX-SnippetEnd
+
+
+static int32
+utf8_next(const char* text, int32 length, int32 i, uint32* c)
+{
+	unsigned char b = (unsigned char)text[i];
+	int32 size = b < 0x80 ? 1 : b < 0xe0 ? 2 : b < 0xf0 ? 3 : 4;
+	if (i + size > length)
+		size = 1;
+	*c = size == 1 ? b : b & (0xff >> (size + 1));
+	for (int32 k = 1; k < size; k++)
+		*c = (*c << 6) | ((unsigned char)text[i + k] & 0x3f);
+	return size;
+}
+
+
+/*!	A run of text. In a paragraph with right-to-left letters, the
+	right-to-left pieces are runs of their own with w:rtl; a letter of
+	neither direction (a space, a digit, a full stop) goes with the letters
+	on both sides of it when they agree, else with the paragraph.
+*/
 void
 Writer::_Text(pugi::xml_node paragraph, const character_attributes& a,
 	uint32 mask, const char* text, int32 length)
 {
+	bool any = false;
+	for (int32 i = 0; i < length && !any;) {
+		uint32 c;
+		i += utf8_next(text, length, i, &c);
+		any = is_rtl_script(c);
+	}
+	if (!any) {
+		_TextRun(paragraph, a, mask, text, length, NULL);
+		return;
+	}
+	// 1 right to left, 0 left to right, -1 neither.
+	std::vector<int32> starts;
+	std::vector<int8> kinds;
+	std::vector<uint32> characters;
+	for (int32 i = 0; i < length;) {
+		uint32 c;
+		starts.push_back(i);
+		i += utf8_next(text, length, i, &c);
+		characters.push_back(c);
+		bool letter = c >= 0x80 || isalpha((int)c);
+		kinds.push_back(is_rtl_script(c) ? 1 : letter && c != 0xa0
+			&& c != 0x2028 && c != 0xfffc && !(c >= 0x2000 && c <= 0x206f)
+			? 0 : -1);
+	}
+	size_t count = kinds.size();
+	std::vector<int8> resolved(kinds);
+	int8 base = fRightToLeft ? 1 : 0;
+	for (size_t i = 0; i < count; i++) {
+		if (kinds[i] >= 0)
+			continue;
+		int8 before = -1;
+		for (size_t k = i; k > 0 && before < 0; k--)
+			before = kinds[k - 1];
+		int8 after = -1;
+		for (size_t k = i + 1; k < count && after < 0; k++)
+			after = kinds[k];
+		resolved[i] = before >= 0 && before == after ? before : base;
+	}
+	size_t first = 0;
+	while (first < count) {
+		size_t end = first + 1;
+		while (end < count && resolved[end] == resolved[first])
+			end++;
+		int32 from = starts[first];
+		int32 to = end < count ? starts[end] : length;
+		const char* language = NULL;
+		if (resolved[first] == 1) {
+			for (size_t k = first; k < end && language == NULL; k++)
+				language = rtl_language(characters[k]);
+			if (language == NULL)
+				language = "";
+		}
+		_TextRun(paragraph, a, mask, text + from, to - from, language);
+		first = end;
+	}
+}
+
+
+//! One w:r; `rtl` is NULL for left to right, else the language of its
+//! right-to-left letters ("" for none known).
+void
+Writer::_TextRun(pugi::xml_node paragraph, const character_attributes& a,
+	uint32 mask, const char* text, int32 length, const char* rtl)
+{
 	pugi::xml_node run = paragraph.append_child("w:r");
 	_RunProperties(run, a, mask);
+	if (rtl != NULL) {
+		pugi::xml_node rPr = run.child("w:rPr");
+		if (!rPr)
+			rPr = run.prepend_child("w:rPr");
+		pugi::xml_node language = rPr.child("w:lang");
+		if (language)
+			rPr.insert_child_before("w:rtl", language);
+		else
+			rPr.append_child("w:rtl");
+		if (rtl[0] != '\0') {
+			if (!language)
+				language = rPr.append_child("w:lang");
+			language.append_attribute("w:bidi") = rtl;
+		}
+	}
 	std::string pending;
 	struct Flush {
 		static void Text(pugi::xml_node run, std::string& pending)
@@ -616,21 +847,71 @@ Writer::_Text(pugi::xml_node paragraph, const character_attributes& a,
 
 
 void
-Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source, bool styled)
+Writer::_Runs(pugi::xml_node outer, const BParagraph* source, bool styled)
 {
 	// A bookmark is a place in Quill. In Word it runs to the end of its
 	// paragraph, so a REF field that Word updates shows that text.
 	std::vector<std::string> openBookmarks;
+	// A content control kept as read holds the runs up to its end.
+	pugi::xml_node paragraph = outer;
+	int32 control = 0;
 	for (int32 r = 0; r < source->CountRuns(); r++) {
 		const BTextRun* run = source->RunAt(r);
 		if (run->Length() == 0)
 			continue;
 		const character_attributes& a = run->Attributes();
 		uint32 mask = _RunMask(a, styled);
-		if (a.field == B_FIELD_PAGE_NUMBER || a.field == B_FIELD_PAGE_COUNT) {
+		if (a.field == B_FIELD_KEPT) {
+			pugi::xml_node into = _ChangeWrapper(paragraph, a.change);
+			BString text;
+			if (!_KeptMarkup(into, a.field_target)
+				&& fDocument.GetKept(a.field_target, &text, NULL) == B_OK
+				&& text.Length() > 0)
+				_Text(into, a, mask, text.String(), text.Length());
+			continue;
+		}
+		if (a.field == B_FIELD_KEPT_START || a.field == B_FIELD_KEPT_END) {
+			uint32 flags = 0;
+			if (fDocument.GetKept(a.field_target, NULL, &flags) != B_OK
+				|| (flags & B_KEPT_BLOCK) != 0)
+				continue;
+			if (a.field == B_FIELD_KEPT_START && control == 0) {
+				pugi::xml_node sdt = outer.append_child("w:sdt");
+				if (_KeptMarkup(sdt, a.field_target)) {
+					paragraph = sdt.append_child("w:sdtContent");
+					control = a.field_target;
+				} else
+					outer.remove_child(sdt);
+			} else if (a.field == B_FIELD_KEPT_END
+				&& control == a.field_target) {
+				paragraph = outer;
+				control = 0;
+			}
+			continue;
+		}
+		if (a.field == B_FIELD_PAGE_NUMBER || a.field == B_FIELD_PAGE_COUNT
+			|| a.field == B_FIELD_DATE || a.field == B_FIELD_TIME
+			|| a.field == B_FIELD_AUTHOR || a.field == B_FIELD_TITLE
+			|| a.field == B_FIELD_FILE_NAME) {
+			static const struct {
+				int32		field;
+				const char*	instruction;
+			} kFields[] = {
+				{ B_FIELD_PAGE_NUMBER, " PAGE \\* MERGEFORMAT " },
+				{ B_FIELD_PAGE_COUNT, " NUMPAGES \\* MERGEFORMAT " },
+				{ B_FIELD_DATE, " DATE \\@ \"yyyy-MM-dd\" " },
+				{ B_FIELD_TIME, " TIME \\@ \"HH:mm\" " },
+				{ B_FIELD_AUTHOR, " AUTHOR " },
+				{ B_FIELD_TITLE, " TITLE " },
+				{ B_FIELD_FILE_NAME, " FILENAME " }
+			};
+			const char* instruction = kFields[0].instruction;
+			for (size_t i = 0; i < sizeof(kFields) / sizeof(kFields[0]); i++) {
+				if (kFields[i].field == a.field)
+					instruction = kFields[i].instruction;
+			}
 			pugi::xml_node field = paragraph.append_child("w:fldSimple");
-			field.append_attribute("w:instr") = a.field == B_FIELD_PAGE_NUMBER
-				? " PAGE \\* MERGEFORMAT " : " NUMPAGES \\* MERGEFORMAT ";
+			field.append_attribute("w:instr") = instruction;
 			pugi::xml_node result = field.append_child("w:r");
 			_RunProperties(result, a, mask);
 			result.append_child("w:t").text() = "1";
@@ -687,7 +968,7 @@ Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source, bool styled)
 		_FormatChange(into.last_child(), a, styled);
 	}
 	for (size_t i = 0; i < openBookmarks.size(); i++) {
-		paragraph.append_child("w:bookmarkEnd").append_attribute("w:id")
+		outer.append_child("w:bookmarkEnd").append_attribute("w:id")
 			= openBookmarks[i].c_str();
 	}
 }
@@ -895,9 +1176,10 @@ Writer::_ParagraphLook(pugi::xml_node pPr, const BParagraph* paragraph,
 	// the document's defaults (w:pPrDefault). In a list the list sets the
 	// indents.
 	uint32 mask;
-	if (styled)
-		mask = a.direct & (B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS);
-	else {
+	if (styled) {
+		mask = a.direct & (B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS
+			| B_PARAGRAPH_SHADING | B_PARAGRAPH_BORDER);
+	} else {
 		paragraph_attributes d;
 		default_paragraph_attributes(&d);
 		mask = 0;
@@ -915,8 +1197,13 @@ Writer::_ParagraphLook(pugi::xml_node pPr, const BParagraph* paragraph,
 			mask |= B_PARAGRAPH_RIGHT_INDENT;
 		if (a.first_line_indent != d.first_line_indent)
 			mask |= B_PARAGRAPH_FIRST_INDENT;
-		if ((a.flags & (B_KEEP_WITH_NEXT | B_PAGE_BREAK_BEFORE)) != 0)
+		if ((a.flags & (B_KEEP_WITH_NEXT | B_PAGE_BREAK_BEFORE
+				| B_CONTEXTUAL_SPACING)) != 0)
 			mask |= B_PARAGRAPH_FLAGS;
+		if (a.shading.alpha != 0)
+			mask |= B_PARAGRAPH_SHADING;
+		if (a.border != 0)
+			mask |= B_PARAGRAPH_BORDER;
 	}
 	if (a.list != 0)
 		mask &= ~(B_PARAGRAPH_LEFT_INDENT | B_PARAGRAPH_FIRST_INDENT);
@@ -929,6 +1216,38 @@ Writer::_ParagraphLook(pugi::xml_node pPr, const BParagraph* paragraph,
 		set_value(numbering, "w:ilvl", number(std::max<int32>(0,
 			std::min<int32>(B_LIST_LEVELS - 1, a.list_level))));
 		set_value(numbering, "w:numId", number(_NumberingID(a.list)));
+	}
+	// w:pBdr and w:shd before the tabs, as CT_PPrBase orders them.
+	if ((mask & B_PARAGRAPH_BORDER) != 0 && a.border != 0) {
+		pugi::xml_node borders = pPr.append_child("w:pBdr");
+		static const struct {
+			const char*	name;
+			uint32		bit;
+		} kSides[] = {
+			{ "w:top", B_BORDER_TOP },
+			{ "w:left", B_BORDER_LEFT },
+			{ "w:bottom", B_BORDER_BOTTOM },
+			{ "w:right", B_BORDER_RIGHT }
+		};
+		std::string width = number(std::max<int32>(2,
+			(int32)lroundf((a.border_width > 0 ? a.border_width : 0.5f) * 8)));
+		rgb_color ink = a.border_color.alpha != 0
+			? a.border_color : make_color(0, 0, 0, 255);
+		for (size_t i = 0; i < sizeof(kSides) / sizeof(kSides[0]); i++) {
+			if ((a.border & kSides[i].bit) == 0)
+				continue;
+			pugi::xml_node side = borders.append_child(kSides[i].name);
+			side.append_attribute("w:val") = "single";
+			side.append_attribute("w:sz") = width.c_str();
+			side.append_attribute("w:space") = "1";
+			side.append_attribute("w:color") = hex(ink).c_str();
+		}
+	}
+	if ((mask & B_PARAGRAPH_SHADING) != 0 && a.shading.alpha != 0) {
+		pugi::xml_node shade = pPr.append_child("w:shd");
+		shade.append_attribute("w:val") = "clear";
+		shade.append_attribute("w:color") = "auto";
+		shade.append_attribute("w:fill") = hex(a.shading).c_str();
 	}
 	if (paragraph->CountTabStops() > 0) {
 		static const char* kKinds[] = { "left", "center", "right", "decimal" };
@@ -944,6 +1263,8 @@ Writer::_ParagraphLook(pugi::xml_node pPr, const BParagraph* paragraph,
 	// After the tabs, as CT_PPrBase orders them.
 	if ((a.flags & B_DONT_HYPHENATE) != 0)
 		pPr.append_child("w:suppressAutoHyphens");
+	if ((a.flags & B_RIGHT_TO_LEFT) != 0)
+		pPr.append_child("w:bidi");
 	if ((mask & (B_PARAGRAPH_SPACE_BEFORE | B_PARAGRAPH_SPACE_AFTER
 			| B_PARAGRAPH_LINE_SPACING)) != 0) {
 		pugi::xml_node spacing = pPr.append_child("w:spacing");
@@ -974,6 +1295,8 @@ Writer::_ParagraphLook(pugi::xml_node pPr, const BParagraph* paragraph,
 			}
 		}
 	}
+	if ((a.flags & B_CONTEXTUAL_SPACING) != 0)
+		pPr.append_child("w:contextualSpacing");
 	if ((mask & B_PARAGRAPH_ALIGNMENT) != 0) {
 		static const char* kAlignments[] = { "left", "center", "right", "both" };
 		set_value(pPr, "w:jc", kAlignments[a.alignment >= 0
@@ -1026,7 +1349,11 @@ Writer::_Paragraph(pugi::xml_node parent, const BParagraph* paragraph)
 		p.append_child("w:r").append_child("w:br")
 			.append_attribute("w:type") = "column";
 	}
+	// A text box in a run writes paragraphs of its own.
+	bool rightToLeft = fRightToLeft;
+	fRightToLeft = (a.flags & B_RIGHT_TO_LEFT) != 0;
 	_Runs(p, paragraph, styled);
+	fRightToLeft = rightToLeft;
 	return p;
 }
 
@@ -1040,13 +1367,50 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 	if (flow == NULL)
 		return;
 	bool lastWasTable = false;
+	// Content controls kept as read around paragraphs: their ID and the
+	// node they were opened in.
+	std::vector<std::pair<int32, pugi::xml_node> > controls;
 	for (int32 b = 0; b < flow->CountBlocks(); b++) {
 		const BBlock* block = flow->BlockAt(b);
 		switch (block->Kind()) {
 			case B_PARAGRAPH_BLOCK:
-				_Paragraph(parent, static_cast<const BParagraph*>(block));
+			{
+				const BParagraph* paragraph
+					= static_cast<const BParagraph*>(block);
+				int32 start = 0;
+				int32 end = 0;
+				for (int32 r = 0; r < paragraph->CountRuns(); r++) {
+					const character_attributes& a
+						= paragraph->RunAt(r)->Attributes();
+					uint32 flags = 0;
+					if ((a.field != B_FIELD_KEPT_START
+							&& a.field != B_FIELD_KEPT_END)
+						|| fDocument.GetKept(a.field_target, NULL, &flags)
+							!= B_OK
+						|| (flags & B_KEPT_BLOCK) == 0)
+						continue;
+					if (a.field == B_FIELD_KEPT_START && start == 0)
+						start = a.field_target;
+					else if (a.field == B_FIELD_KEPT_END)
+						end = a.field_target;
+				}
+				if (start != 0) {
+					pugi::xml_node sdt = parent.append_child("w:sdt");
+					if (_KeptMarkup(sdt, start)) {
+						controls.push_back(std::make_pair(start, parent));
+						parent = sdt.append_child("w:sdtContent");
+					} else
+						parent.remove_child(sdt);
+				}
+				_Paragraph(parent, paragraph);
+				if (end != 0 && !controls.empty()
+					&& controls.back().first == end) {
+					parent = controls.back().second;
+					controls.pop_back();
+				}
 				lastWasTable = false;
 				break;
+			}
 			case B_TABLE_BLOCK:
 				// Word joins two tables with nothing between them.
 				if (lastWasTable)
@@ -1158,8 +1522,20 @@ Writer::_Table(pugi::xml_node parent, const BTable* table)
 
 	for (int32 r = 0; r < rows; r++) {
 		pugi::xml_node row = node.append_child("w:tr");
-		if (r < format.header_rows)
-			row.append_child("w:trPr").append_child("w:tblHeader");
+		float rowHeight = table->RowHeight(r);
+		bool mayBreak = table->RowMayBreak(r);
+		if (r < format.header_rows || rowHeight > 0 || !mayBreak) {
+			pugi::xml_node trPr = row.append_child("w:trPr");
+			if (r < format.header_rows)
+				trPr.append_child("w:tblHeader");
+			if (rowHeight > 0) {
+				pugi::xml_node height = trPr.append_child("w:trHeight");
+				height.append_attribute("w:val") = twips(rowHeight).c_str();
+				height.append_attribute("w:hRule") = "atLeast";
+			}
+			if (!mayBreak)
+				trPr.append_child("w:cantSplit");
+		}
 		for (int32 c = 0; c < columns; c++) {
 			// The cell whose span covers this place, if not this one.
 			int32 originRow = r;
@@ -1291,8 +1667,8 @@ Writer::_Image(pugi::xml_node parent, const BImageBlock* image)
 		extension = "png";
 	else
 		return;
-	std::string file = "image" + number((long)fMedia.size() + 1) + "."
-		+ extension;
+	std::string file = _FreeName("word/media/", "image", fMediaCount,
+		(std::string(".") + extension).c_str());
 	media.name = "word/media/" + file;
 	fMedia.push_back(media);
 	std::string relationship = _AddRelationship("image", "media/" + file);
@@ -1676,7 +2052,8 @@ void
 Writer::_Chart(pugi::xml_node parent, const BChartBlock* chart)
 {
 	const chart_format& format = chart->Format();
-	std::string file = "chart" + number(++fChartCount) + ".xml";
+	std::string file = _FreeName("word/charts/", "chart", fChartCount,
+		".xml");
 	std::string relationship = _AddRelationship("chart", "charts/" + file);
 	pugi::xml_node data = _Inline(parent, format.alignment, format.width,
 		format.height, chart->AltText(), "Chart",
@@ -1822,6 +2199,328 @@ Writer::_Chart(pugi::xml_node parent, const BChartBlock* chart)
 }
 
 
+// #pragma mark - kept as read
+
+
+//! "<stem><n><extension>" with the next n that no kept part in `folder`
+//! uses.
+std::string
+Writer::_FreeName(const char* folder, const char* stem, int32& counter,
+	const char* extension) const
+{
+	std::string file;
+	do {
+		file = stem + number(++counter) + extension;
+	} while (fKeptNames.count(lower_case((folder + file).c_str())) != 0);
+	return file;
+}
+
+
+//! The kept part with `reference`: false when there is none.
+bool
+Writer::_KeptPart(const char* reference, std::string* path,
+	std::string* data) const
+{
+	for (int32 i = 0; i < fDocument.CountKeptParts(); i++) {
+		BString format;
+		BString name;
+		BString kind;
+		const void* bytes;
+		size_t size;
+		if (fDocument.GetKeptPart(i, &format, &name, NULL, &kind, &bytes,
+				&size) != B_OK || format != "docx" || kind != reference)
+			continue;
+		if (path != NULL)
+			*path = name.String();
+		if (data != NULL)
+			data->assign((const char*)bytes, size);
+		return true;
+	}
+	return false;
+}
+
+
+//! The namespaces of `kept` (the root it was read with) on the root of
+//! the part being written, and its mc:Ignorable prefixes. A prefix the
+//! part uses for another namespace is declared on `nodes` themselves.
+static void
+merge_namespaces(pugi::xml_node root, pugi::xml_node kept,
+	const std::vector<pugi::xml_node>& nodes)
+{
+	for (pugi::xml_attribute attribute = kept.first_attribute(); attribute;
+			attribute = attribute.next_attribute()) {
+		const char* name = attribute.name();
+		if (strncmp(name, "xmlns", 5) != 0)
+			continue;
+		pugi::xml_attribute own = root.attribute(name);
+		if (!own)
+			root.append_attribute(name) = attribute.value();
+		else if (strcmp(own.value(), attribute.value()) != 0) {
+			for (size_t i = 0; i < nodes.size(); i++) {
+				pugi::xml_node node = nodes[i];
+				if (!node.attribute(name))
+					node.append_attribute(name) = attribute.value();
+			}
+		}
+	}
+	const char* ignorable = kept.attribute("mc:Ignorable").value();
+	if (ignorable[0] == '\0' || !root.attribute("xmlns:mc"))
+		return;
+	pugi::xml_attribute own = root.attribute("mc:Ignorable");
+	if (!own)
+		own = root.append_attribute("mc:Ignorable");
+	std::string list = own.value();
+	std::string word;
+	for (const char* c = ignorable; ; c++) {
+		if (*c != ' ' && *c != '\t' && *c != '\0') {
+			word += *c;
+			continue;
+		}
+		if (!word.empty() && (" " + list + " ").find(" " + word + " ")
+				== std::string::npos)
+			list += (list.empty() ? "" : " ") + word;
+		word.clear();
+		if (*c == '\0')
+			break;
+	}
+	own = list.c_str();
+}
+
+
+/*!	A kept piece's Word markup, as read, into `parent`: the parts it
+	refers to get relationships of the part being written. False when it
+	has no Word markup (it came from another format).
+*/
+bool
+Writer::_KeptMarkup(pugi::xml_node parent, int32 id)
+{
+	BString markup;
+	BString links;
+	if (!fDocument.GetKeptMarkup(id, "docx", &markup, &links))
+		return false;
+	pugi::xml_document xml;
+	if (!xml.load_buffer(markup.String(), markup.Length(),
+			pugi::parse_default | pugi::parse_ws_pcdata,
+			pugi::encoding_utf8))
+		return false;
+	pugi::xml_node kept = xml.document_element();
+	if (!kept)
+		return false;
+
+	// "id\ttype\ttarget\texternal" per line.
+	std::map<std::string, std::string> ids;
+	const char* line = links.String();
+	while (*line != '\0') {
+		const char* next = strchr(line, '\n');
+		std::string entry = next != NULL ? std::string(line, next - line)
+			: std::string(line);
+		line = next != NULL ? next + 1 : line + entry.size();
+		size_t first = entry.find('\t');
+		size_t second = first == std::string::npos ? first
+			: entry.find('\t', first + 1);
+		size_t third = second == std::string::npos ? second
+			: entry.find('\t', second + 1);
+		if (third == std::string::npos)
+			return false;
+		Relationship relationship;
+		relationship.id = "rId" + number((long)fRelationships->size() + 1);
+		relationship.type = entry.substr(first + 1, second - first - 1);
+		relationship.external = entry.substr(third + 1) == "1";
+		std::string target = entry.substr(second + 1, third - second - 1);
+		relationship.target = relationship.external ? target
+			: from_word_folder(target);
+		fRelationships->push_back(relationship);
+		ids[entry.substr(0, first)] = relationship.id;
+	}
+	struct Ids : pugi::xml_tree_walker {
+		std::map<std::string, std::string>* ids;
+
+		virtual bool for_each(pugi::xml_node& node)
+		{
+			for (pugi::xml_attribute attribute = node.first_attribute();
+					attribute; attribute = attribute.next_attribute()) {
+				const char* name = attribute.name();
+				if (strncmp(name, "r:", 2) != 0
+					&& strcmp(name, "o:relid") != 0)
+					continue;
+				std::map<std::string, std::string>::const_iterator found
+					= ids->find(attribute.value());
+				if (found != ids->end())
+					attribute = found->second.c_str();
+			}
+			return true;
+		}
+	} walker;
+	walker.ids = &ids;
+	kept.traverse(walker);
+
+	std::vector<pugi::xml_node> nodes;
+	for (pugi::xml_node child = kept.first_child(); child;
+			child = child.next_sibling())
+		nodes.push_back(parent.append_copy(child));
+	pugi::xml_node root = parent.root().first_child();
+	while (root && root.type() != pugi::node_element)
+		root = root.next_sibling();
+	merge_namespaces(root, kept, nodes);
+	return true;
+}
+
+
+//! The kept parts the package (`owner` 'P') or the main document ('D')
+//! related to, related again with their type.
+void
+Writer::_KeptRelationships(char owner)
+{
+	for (int32 i = 0; i < fDocument.CountKeptParts(); i++) {
+		BString format;
+		BString path;
+		BString reference;
+		if (fDocument.GetKeptPart(i, &format, &path, NULL, &reference, NULL,
+				NULL) != B_OK || format != "docx"
+			|| reference.Length() < 3 || reference[0] != owner
+			|| reference[1] != '\t')
+			continue;
+		Relationship relationship;
+		relationship.id = "rId" + number((long)fRelationships->size() + 1);
+		relationship.type = reference.String() + 2;
+		relationship.target = owner == 'P' ? std::string(path.String())
+			: from_word_folder(path.String());
+		relationship.external = false;
+		fRelationships->push_back(relationship);
+	}
+}
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+// SPDX-License-Identifier: MIT
+// craft-libs crates/docx/src/write/watermark.rs (run) and
+// crates/wordmodel/src/settings.rs (Watermark::frame): the watermark is a
+// VML text shape in each header, which Word draws behind every page. Two
+// straight subpaths give the text its height; with one Word draws nothing.
+void
+Writer::_Watermark(pugi::xml_node root)
+{
+	watermark_format format;
+	std::string text = fDocument.Watermark(&format);
+	if (text.find_first_not_of(" \t") == std::string::npos
+		|| fDocument.CountSections() == 0)
+		return;
+	size_t end = std::min(text.size(), (size_t)800);
+	while (end < text.size() && (text[end] & 0xc0) == 0x80)
+		end--;
+	text.resize(end);
+	int32 characters = 0;
+	for (size_t i = 0; i < text.size(); i++) {
+		if ((text[i] & 0xc0) != 0x80)
+			characters++;
+	}
+
+	const page_setup& page = fDocument.SectionAt(0)->PageSetup();
+	float pageWidth = std::max(72.0f, std::min(4000.0f, page.width));
+	float pageHeight = std::max(72.0f, std::min(4000.0f, page.height));
+	bool diagonal = (format.flags & B_WATERMARK_DIAGONAL) != 0;
+	float across = diagonal ? sqrtf(pageWidth * pageWidth
+		+ pageHeight * pageHeight) : pageWidth;
+	float width = format.width > 0 ? std::min(4000.0f, format.width)
+		: std::max(36.0f, std::min(2000.0f, across * 0.5f));
+	float height = format.height > 0 ? std::min(4000.0f, format.height)
+		: std::max(12.0f, std::min(400.0f,
+			width / (0.55f * std::max(1, (int)characters))));
+	char style[512];
+	snprintf(style, sizeof(style), "position:absolute;margin-left:0;"
+		"margin-top:0;width:%.1fpt;height:%.1fpt;%sz-index:-251654144;"
+		"mso-position-horizontal:center;"
+		"mso-position-horizontal-relative:margin;"
+		"mso-position-vertical:center;mso-position-vertical-relative:margin",
+		width, height, diagonal ? "rotation:315;" : "");
+
+	// The characters a quoted CSS string cannot carry are escaped.
+	std::string font;
+	for (const char* c = format.family; *c != '\0'; c++) {
+		if ((unsigned char)*c < 0x20)
+			continue;
+		if (*c == '"')
+			font += "\\22 ";
+		else if (*c == ';')
+			font += "\\3b ";
+		else if (*c == ':')
+			font += "\\3a ";
+		else if (*c == '\\')
+			font += "\\5c ";
+		else
+			font += *c;
+	}
+	if (font.find_first_not_of(' ') == std::string::npos)
+		font = "Calibri";
+
+	if (!root.attribute("xmlns:v"))
+		root.append_attribute("xmlns:v") = "urn:schemas-microsoft-com:vml";
+	if (!root.attribute("xmlns:o")) {
+		root.append_attribute("xmlns:o")
+			= "urn:schemas-microsoft-com:office:office";
+	}
+	pugi::xml_node paragraph = root.child("w:p");
+	if (!paragraph)
+		paragraph = root.prepend_child("w:p");
+	pugi::xml_node properties = paragraph.child("w:pPr");
+	pugi::xml_node run = properties
+		? paragraph.insert_child_after("w:r", properties)
+		: paragraph.prepend_child("w:r");
+	run.append_child("w:rPr").append_child("w:noProof");
+	pugi::xml_node picture = run.append_child("w:pict");
+	// The shape type as Word writes it. With only the path (as in
+	// craft-libs) Word counts a second, empty shape in the header.
+	pugi::xml_node type = picture.append_child("v:shapetype");
+	type.append_attribute("id") = "_x0000_t136";
+	type.append_attribute("coordsize") = "21600,21600";
+	type.append_attribute("o:spt") = "136";
+	type.append_attribute("adj") = "10800";
+	type.append_attribute("path") = "m@7,l@8,m@5,21600l@6,21600e";
+	static const char* kFormulas[] = {
+		"sum #0 0 10800", "prod #0 2 1", "sum 21600 0 @1", "sum 0 0 @2",
+		"sum 21600 0 @3", "if @0 @3 0", "if @0 21600 @1", "if @0 0 @2",
+		"if @0 @4 21600", "mid @5 @6", "mid @8 @5", "mid @7 @8",
+		"mid @6 @7", "sum @6 0 @5"
+	};
+	pugi::xml_node formulas = type.append_child("v:formulas");
+	for (size_t i = 0; i < sizeof(kFormulas) / sizeof(kFormulas[0]); i++)
+		formulas.append_child("v:f").append_attribute("eqn") = kFormulas[i];
+	pugi::xml_node typePath = type.append_child("v:path");
+	typePath.append_attribute("textpathok") = "t";
+	typePath.append_attribute("o:connecttype") = "custom";
+	typePath.append_attribute("o:connectlocs")
+		= "@9,0;@10,10800;@11,21600;@12,10800";
+	typePath.append_attribute("o:connectangles") = "270,180,90,0";
+	pugi::xml_node path = type.append_child("v:textpath");
+	path.append_attribute("on") = "t";
+	path.append_attribute("fitshape") = "t";
+	pugi::xml_node handle = type.append_child("v:handles")
+		.append_child("v:h");
+	handle.append_attribute("position") = "#0,bottomRight";
+	handle.append_attribute("xrange") = "6629,14971";
+	pugi::xml_node lock = type.append_child("o:lock");
+	lock.append_attribute("v:ext") = "edit";
+	lock.append_attribute("text") = "t";
+	lock.append_attribute("shapetype") = "t";
+	pugi::xml_node shape = picture.append_child("v:shape");
+	shape.append_attribute("id") = ("PowerPlusWaterMarkObject"
+		+ number(++fWatermarkCount)).c_str();
+	shape.append_attribute("type") = "#_x0000_t136";
+	shape.append_attribute("style") = style;
+	shape.append_attribute("o:allowincell") = "f";
+	shape.append_attribute("fillcolor") = ("#" + hex(format.color)).c_str();
+	shape.append_attribute("stroked") = "f";
+	if (format.color.alpha < 255)
+		shape.append_child("v:fill").append_attribute("opacity") = ".5";
+	pugi::xml_node textPath = shape.append_child("v:textpath");
+	textPath.append_attribute("style") = ("font-family:\"" + font
+		+ "\";font-size:1pt").c_str();
+	textPath.append_attribute("string") = text.c_str();
+}
+// SPDX-SnippetEnd
+
+
 // #pragma mark - parts
 
 
@@ -1829,9 +2528,8 @@ std::string
 Writer::_HeaderFooter(const BFlow* flow, bool header)
 {
 	Part part;
-	int32 index = header ? ++fHeaderCount : ++fFooterCount;
-	std::string file = std::string(header ? "header" : "footer")
-		+ number(index) + ".xml";
+	std::string file = _FreeName("word/", header ? "header" : "footer",
+		header ? fHeaderCount : fFooterCount, ".xml");
 	part.name = "word/" + file;
 	part.type = std::string(kTypeBase) + (header ? "header+xml"
 		: "footer+xml");
@@ -1848,6 +2546,8 @@ Writer::_HeaderFooter(const BFlow* flow, bool header)
 	fRelationships = outer;
 	if (strcmp(root.last_child().name(), "w:p") != 0)
 		root.append_child("w:p");
+	if (header)
+		_Watermark(root);
 	part.content = save(xml);
 	fParts.push_back(part);
 	return _AddRelationship(header ? "header" : "footer", file);
@@ -1858,16 +2558,29 @@ void
 Writer::_SectionProperties(pugi::xml_node sectPr, int32 index)
 {
 	const page_setup& page = fDocument.SectionAt(index)->PageSetup();
-	if (!fHeaderIDs[index].empty()) {
-		pugi::xml_node reference = sectPr.append_child("w:headerReference");
-		reference.append_attribute("w:type") = "default";
-		reference.append_attribute("r:id") = fHeaderIDs[index].c_str();
+	struct Reference {
+		const std::vector<std::string>*	ids;
+		const char*						element;
+		const char*						type;
+	};
+	Reference references[] = {
+		{ &fHeaderFirstIDs, "w:headerReference", "first" },
+		{ &fFooterFirstIDs, "w:footerReference", "first" },
+		{ &fHeaderEvenIDs, "w:headerReference", "even" },
+		{ &fFooterEvenIDs, "w:footerReference", "even" },
+		{ &fHeaderIDs, "w:headerReference", "default" },
+		{ &fFooterIDs, "w:footerReference", "default" }
+	};
+	for (size_t i = 0; i < sizeof(references) / sizeof(references[0]); i++) {
+		if ((*references[i].ids)[index].empty())
+			continue;
+		pugi::xml_node reference = sectPr.append_child(references[i].element);
+		reference.append_attribute("w:type") = references[i].type;
+		reference.append_attribute("r:id")
+			= (*references[i].ids)[index].c_str();
 	}
-	if (!fFooterIDs[index].empty()) {
-		pugi::xml_node reference = sectPr.append_child("w:footerReference");
-		reference.append_attribute("w:type") = "default";
-		reference.append_attribute("r:id") = fFooterIDs[index].c_str();
-	}
+	if ((page.flags & B_PAGE_TITLE) != 0)
+		sectPr.append_child("w:titlePg");
 	pugi::xml_node size = sectPr.append_child("w:pgSz");
 	size.append_attribute("w:w") = twips(page.width).c_str();
 	size.append_attribute("w:h") = twips(page.height).c_str();
@@ -1904,9 +2617,14 @@ Writer::_Document()
 	// section without its own takes the one before.
 	fHeaderIDs.assign(sections, std::string());
 	fFooterIDs.assign(sections, std::string());
+	fHeaderFirstIDs.assign(sections, std::string());
+	fFooterFirstIDs.assign(sections, std::string());
+	fHeaderEvenIDs.assign(sections, std::string());
+	fFooterEvenIDs.assign(sections, std::string());
 	std::string emptyHeader;
 	std::string emptyFooter;
-	bool hadHeader = false;
+	// A watermark is in the headers: every section gets one.
+	bool hadHeader = fDocument.Watermark()[0] != '\0';
 	bool hadFooter = false;
 	for (int32 s = 0; s < sections; s++) {
 		const BSection* section = fDocument.SectionAt(s);
@@ -1926,6 +2644,18 @@ Writer::_Document()
 			if (emptyFooter.empty())
 				emptyFooter = _HeaderFooter(NULL, false);
 			fFooterIDs[s] = emptyFooter;
+		}
+		if ((flags & B_PAGE_TITLE) != 0) {
+			BFlow* header = section->Flow(B_HEADER_FIRST_FLOW);
+			fHeaderFirstIDs[s] = _HeaderFooter(header, true);
+			BFlow* footer = section->Flow(B_FOOTER_FIRST_FLOW);
+			fFooterFirstIDs[s] = _HeaderFooter(footer, false);
+		}
+		if ((flags & B_PAGE_EVEN) != 0) {
+			BFlow* header = section->Flow(B_HEADER_EVEN_FLOW);
+			fHeaderEvenIDs[s] = _HeaderFooter(header, true);
+			BFlow* footer = section->Flow(B_FOOTER_EVEN_FLOW);
+			fFooterEvenIDs[s] = _HeaderFooter(footer, false);
 		}
 	}
 
@@ -2094,7 +2824,8 @@ Writer::_Styles()
 		character_attributes characters = source->CharacterAttributes();
 		characters.style = 0;
 		_RunProperties(style, characters, source->CharacterMask()
-			& B_CHARACTER_ALL, false);
+			& (B_CHARACTER_ALL | B_CHARACTER_FLAGS | B_CHARACTER_SPACING
+				| B_CHARACTER_POSITION), false);
 	}
 
 	// The title of a table of contents, when the document has no such
@@ -2128,7 +2859,7 @@ Writer::_Numbering()
 	pugi::xml_node root = start_part(xml, "w:numbering");
 	root.append_attribute("xmlns:w") = kW;
 	static const char* kFormats[] = { "decimal", "lowerLetter", "upperLetter",
-		"lowerRoman", "upperRoman" };
+		"lowerRoman", "upperRoman", "decimalZero" };
 	for (size_t i = 0; i < fLists.size(); i++) {
 		list_format levels[B_LIST_LEVELS];
 		if (fDocument.GetList(fLists[i], levels) != B_OK)
@@ -2144,11 +2875,13 @@ Writer::_Numbering()
 			set_value(level, "w:start", number(numbered ? format.start : 1));
 			set_value(level, "w:numFmt", numbered
 				? kFormats[format.number_style >= 0
-					&& format.number_style <= 4 ? format.number_style : 0]
+					&& format.number_style <= 5 ? format.number_style : 0]
 				: "bullet");
 			std::string text(format.text, strnlen(format.text,
 				sizeof(format.text)));
-			std::string label = numbered ? "%" + number(l + 1) + text : text;
+			std::string label = format.pattern[0] != '\0'
+				? std::string(format.pattern) : numbered
+				? "%" + number(l + 1) + text : text;
 			set_value(level, "w:lvlText", label);
 			set_value(level, "w:lvlJc", "left");
 			pugi::xml_node indent = level.append_child("w:pPr")
@@ -2175,6 +2908,12 @@ Writer::_Settings() const
 	// Before the notes, as CT_Settings orders them.
 	if (fDocument.TrackChanges())
 		root.append_child("w:trackRevisions");
+	for (int32 s = 0; s < fDocument.CountSections(); s++) {
+		if ((fDocument.SectionAt(s)->PageSetup().flags & B_PAGE_EVEN) != 0) {
+			root.append_child("w:evenAndOddHeaders");
+			break;
+		}
+	}
 	if (fDocument.Hyphenation())
 		root.append_child("w:autoHyphenation");
 	// The separator lines of the notes, by their IDs in the notes parts.
@@ -2193,7 +2932,185 @@ Writer::_Settings() const
 	setting.append_attribute("w:name") = "compatibilityMode";
 	setting.append_attribute("w:uri") = "http://schemas.microsoft.com/office/word";
 	setting.append_attribute("w:val") = "15";
+	return _MergedSettings(xml);
+}
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+// SPDX-License-Identifier: MIT
+// craft-libs crates/docx/src/write/settings_merge.rs (OWNED, ORDER, merge,
+// merge_compat): the settings part as read, with the settings Quill writes
+// itself taken from `generated` and put where CT_Settings orders them.
+
+// What Quill reads and writes in w:settings.
+static const char* kOwnedSettings[] = {
+	"w:trackRevisions", "w:autoHyphenation", "w:evenAndOddHeaders",
+	"w:footnotePr", "w:endnotePr", NULL
+};
+
+// CT_Settings (ECMA-376 17.15.1.78), in order.
+static const char* kSettingsOrder[] = {
+	"w:writeProtection", "w:view", "w:zoom", "w:removePersonalInformation",
+	"w:removeDateAndTime", "w:doNotDisplayPageBoundaries",
+	"w:displayBackgroundShape", "w:printPostScriptOverText",
+	"w:printFractionalCharacterWidth", "w:printFormsData",
+	"w:embedTrueTypeFonts", "w:embedSystemFonts", "w:saveSubsetFonts",
+	"w:saveFormsData", "w:mirrorMargins", "w:alignBordersAndEdges",
+	"w:bordersDoNotSurroundHeader", "w:bordersDoNotSurroundFooter",
+	"w:gutterAtTop", "w:hideSpellingErrors", "w:hideGrammaticalErrors",
+	"w:activeWritingStyle", "w:proofState", "w:formsDesign",
+	"w:attachedTemplate", "w:linkStyles", "w:stylePaneFormatFilter",
+	"w:stylePaneSortMethod", "w:documentType", "w:mailMerge",
+	"w:revisionView", "w:trackRevisions", "w:doNotTrackMoves",
+	"w:doNotTrackFormatting", "w:documentProtection",
+	"w:autoFormatOverride", "w:styleLockTheme", "w:styleLockQFSet",
+	"w:defaultTabStop", "w:autoHyphenation", "w:consecutiveHyphenLimit",
+	"w:hyphenationZone", "w:doNotHyphenateCaps", "w:showEnvelope",
+	"w:summaryLength", "w:clickAndTypeStyle", "w:defaultTableStyle",
+	"w:evenAndOddHeaders", "w:bookFoldRevPrinting", "w:bookFoldPrinting",
+	"w:bookFoldPrintingSheets", "w:drawingGridHorizontalSpacing",
+	"w:drawingGridVerticalSpacing", "w:displayHorizontalDrawingGridEvery",
+	"w:displayVerticalDrawingGridEvery",
+	"w:doNotUseMarginsForDrawingGridOrigin", "w:drawingGridHorizontalOrigin",
+	"w:drawingGridVerticalOrigin", "w:doNotShadeFormData",
+	"w:noPunctuationKerning", "w:characterSpacingControl",
+	"w:printTwoOnOne", "w:strictFirstAndLastChars", "w:noLineBreaksAfter",
+	"w:noLineBreaksBefore", "w:savePreviewPicture",
+	"w:doNotValidateAgainstSchema", "w:saveInvalidXml",
+	"w:ignoreMixedContent", "w:alwaysShowPlaceholderText",
+	"w:doNotDemarcateInvalidXml", "w:saveXmlDataOnly",
+	"w:useXSLTWhenSaving", "w:saveThroughXslt", "w:showXMLTags",
+	"w:alwaysMergeEmptyNamespace", "w:updateFields", "w:hdrShapeDefaults",
+	"w:footnotePr", "w:endnotePr", "w:compat", "w:docVars", "w:rsids",
+	"m:mathPr", "w:attachedSchema", "w:themeFontLang", "w:clrSchemeMapping",
+	"w:doNotIncludeSubdocsInStats", "w:doNotAutoCompressPictures",
+	"w:forceUpgrade", "w:captions", "w:readModeInkLockDown",
+	"w:smartTagType", "sl:schemaLibrary", "w:shapeDefaults",
+	"w:doNotEmbedSmartTags", "w:decimalSymbol", "w:listSeparator", NULL
+};
+
+
+static bool
+in_list(const char* name, const char* const* list)
+{
+	for (int32 i = 0; list[i] != NULL; i++) {
+		if (strcmp(name, list[i]) == 0)
+			return true;
+	}
+	return false;
+}
+
+
+static int32
+settings_rank(const char* name)
+{
+	int32 i = 0;
+	for (; kSettingsOrder[i] != NULL; i++) {
+		if (strcmp(name, kSettingsOrder[i]) == 0)
+			break;
+	}
+	return i;
+}
+
+
+std::string
+Writer::_MergedSettings(const pugi::xml_document& generated) const
+{
+	std::string path;
+	std::string data;
+	pugi::xml_document xml;
+	if (!_KeptPart("settings", &path, &data)
+		|| lower_case(path.c_str()) != "word/settings.xml"
+		|| !xml.load_buffer(data.data(), data.size(),
+			pugi::parse_default | pugi::parse_declaration
+				| pugi::parse_ws_pcdata, pugi::encoding_utf8))
+		return save(generated);
+	pugi::xml_node root = xml.document_element();
+	if (strcmp(root.name(), "w:settings") != 0
+		|| strcmp(root.attribute("xmlns:w").value(), kW) != 0)
+		return save(generated);
+	pugi::xml_node own = generated.document_element();
+
+	std::vector<pugi::xml_node> gone;
+	for (pugi::xml_node child = root.first_child(); child;
+			child = child.next_sibling()) {
+		if (in_list(child.name(), kOwnedSettings))
+			gone.push_back(child);
+	}
+	for (size_t i = 0; i < gone.size(); i++)
+		root.remove_child(gone[i]);
+
+	// In w:compat Quill only sets the compatibility mode.
+	pugi::xml_node compat = root.child("w:compat");
+	if (compat) {
+		for (pugi::xml_node setting = compat.child("w:compatSetting");
+				setting; setting = setting.next_sibling("w:compatSetting")) {
+			if (strcmp(setting.attribute("w:name").value(),
+					"compatibilityMode") == 0) {
+				compat.remove_child(setting);
+				break;
+			}
+		}
+		compat.append_copy(own.child("w:compat").child("w:compatSetting"));
+	}
+	for (pugi::xml_node child = own.first_child(); child;
+			child = child.next_sibling()) {
+		if (compat && strcmp(child.name(), "w:compat") == 0)
+			continue;
+		int32 rank = settings_rank(child.name());
+		pugi::xml_node before = root.first_child();
+		while (before && (before.type() != pugi::node_element
+				|| settings_rank(before.name()) <= rank))
+			before = before.next_sibling();
+		if (before)
+			root.insert_copy_before(child, before);
+		else
+			root.append_copy(child);
+	}
 	return save(xml);
+}
+// SPDX-SnippetEnd
+
+
+/*!	A metadata part as read (`reference` "core" or "app"), without the
+	elements in `owned`, which come from `generated`.
+*/
+static std::string
+merged_properties(const std::string& data, const pugi::xml_document& generated,
+	const char* const* owned)
+{
+	pugi::xml_document xml;
+	pugi::xml_node own = generated.document_element();
+	if (!xml.load_buffer(data.data(), data.size(),
+			pugi::parse_default | pugi::parse_ws_pcdata, pugi::encoding_utf8)
+		|| strcmp(xml.document_element().name(), own.name()) != 0)
+		return save(generated);
+	pugi::xml_node root = xml.document_element();
+	std::vector<pugi::xml_node> gone;
+	for (pugi::xml_node child = root.first_child(); child;
+			child = child.next_sibling()) {
+		if (child.type() == pugi::node_element
+			&& in_list(child.name(), owned))
+			gone.push_back(child);
+	}
+	for (size_t i = 0; i < gone.size(); i++)
+		root.remove_child(gone[i]);
+	for (pugi::xml_attribute attribute = own.first_attribute(); attribute;
+			attribute = attribute.next_attribute()) {
+		if (!root.attribute(attribute.name()))
+			root.append_attribute(attribute.name()) = attribute.value();
+	}
+	for (pugi::xml_node child = own.first_child(); child;
+			child = child.next_sibling())
+		root.append_copy(child);
+	pugi::xml_document out;
+	pugi::xml_node declaration = out.append_child(pugi::node_declaration);
+	declaration.append_attribute("version") = "1.0";
+	declaration.append_attribute("encoding") = "UTF-8";
+	declaration.append_attribute("standalone") = "yes";
+	out.append_copy(root);
+	return save(out);
 }
 
 
@@ -2214,6 +3131,15 @@ Writer::_Core() const
 		root.append_child("dc:creator").text() = fDocument.Author();
 	if (fDocument.Language()[0] != '\0')
 		root.append_child("dc:language").text() = fDocument.Language();
+	if (fDocument.Subject()[0] != '\0')
+		root.append_child("dc:subject").text() = fDocument.Subject();
+	if (fDocument.Keywords()[0] != '\0')
+		root.append_child("cp:keywords").text() = fDocument.Keywords();
+	static const char* kOwned[] = { "dc:title", "dc:creator", "dc:language",
+		"dc:subject", "cp:keywords", NULL };
+	std::string kept;
+	if (_KeptPart("core", NULL, &kept))
+		return merged_properties(kept, xml, kOwned);
 	return save(xml);
 }
 
@@ -2226,6 +3152,13 @@ Writer::_App() const
 	root.append_attribute("xmlns") = "http://schemas.openxmlformats.org/"
 		"officeDocument/2006/extended-properties";
 	root.append_child("Application").text() = "R5 Operating System";
+	// Counts that no longer hold after an edit go; Word counts again.
+	static const char* kOwned[] = { "Application", "AppVersion", "Pages",
+		"Words", "Characters", "CharactersWithSpaces", "Lines", "Paragraphs",
+		"TotalTime", NULL };
+	std::string kept;
+	if (_KeptPart("app", NULL, &kept))
+		return merged_properties(kept, xml, kOwned);
 	return save(xml);
 }
 
@@ -2309,6 +3242,8 @@ Writer::_ContentTypes() const
 		"application/vnd.openxmlformats-package.core-properties+xml");
 	Override::Add(root, "docProps/app.xml",
 		"application/vnd.openxmlformats-officedocument.extended-properties+xml");
+	for (size_t i = 0; i < fKeptTypes.size(); i++)
+		Override::Add(root, fKeptTypes[i].first, fKeptTypes[i].second);
 	return save(xml);
 }
 
@@ -2594,6 +3529,7 @@ Writer::Write(BPositionIO& target)
 		extended.external = false;
 		fRelationships->push_back(extended);
 	}
+	_KeptRelationships('D');
 
 	Relationships package;
 	fRelationships = &package;
@@ -2607,6 +3543,9 @@ Writer::Write(BPositionIO& target)
 	core.target = "docProps/core.xml";
 	core.external = false;
 	package.push_back(core);
+	fRelationships = &package;
+	_KeptRelationships('P');
+	fRelationships = &fDocumentRelationships;
 	std::string packageRelationships = _Relationships(package);
 
 	struct Entry {
@@ -2618,7 +3557,6 @@ Writer::Write(BPositionIO& target)
 	Entry entry;
 	entry.compress = true;
 	entry.name = "[Content_Types].xml";
-	entry.data = _ContentTypes();
 	entries.push_back(entry);
 	entry.name = "_rels/.rels";
 	entry.data = packageRelationships;
@@ -2660,22 +3598,54 @@ Writer::Write(BPositionIO& target)
 		}
 	}
 
+	// The parts kept as read, under their own names; a part Quill writes
+	// itself wins.
+	std::set<std::string> taken;
+	for (size_t i = 0; i < entries.size(); i++)
+		taken.insert(lower_case(entries[i].name.c_str()));
+	for (size_t i = 0; i < fMedia.size(); i++)
+		taken.insert(lower_case(fMedia[i].name.c_str()));
+	for (int32 i = 0; i < fDocument.CountKeptParts(); i++) {
+		BString format;
+		BString path;
+		BString type;
+		BString reference;
+		const void* data;
+		size_t size;
+		if (fDocument.GetKeptPart(i, &format, &path, &type, &reference, &data,
+				&size) != B_OK || format != "docx" || reference == "core"
+			|| reference == "app" || reference == "settings"
+			|| taken.count(lower_case(path.String())) != 0)
+			continue;
+		taken.insert(lower_case(path.String()));
+		entry.name = path.String();
+		entry.data.assign(data != NULL ? (const char*)data : "", size);
+		entries.push_back(entry);
+		if (type.Length() > 0 && !ends_with(lower_case(path.String()), ".rels"))
+			fKeptTypes.push_back(std::make_pair(entry.name, type.String()));
+	}
+	entries[0].data = _ContentTypes();
+
 	mz_zip_archive zip;
 	memset(&zip, 0, sizeof(zip));
 	if (!mz_zip_writer_init_heap(&zip, 0, 64 * 1024))
 		return B_NO_MEMORY;
+	// Names are ASCII. Sizes go in the local header. Deflate already says
+	// version 20, which is why Word opens a DOCX from before this change;
+	// a stored entry used to say version 0, and that is what Word refuses
+	// (an ODT mimetype). Pictures stay deflated at the fastest level.
+	const mz_uint packed = MZ_ZIP_FLAG_WRITE_HEADER_SET_SIZE
+		| MZ_ZIP_FLAG_ASCII_FILENAME;
 	bool ok = true;
 	for (size_t i = 0; ok && i < entries.size(); i++) {
-		ok = mz_zip_writer_add_mem(&zip, entries[i].name.c_str(),
-			entries[i].data.data(), entries[i].data.size(),
-			MZ_DEFAULT_COMPRESSION);
+		ok = mz_zip_writer_add_mem_ex_v2(&zip, entries[i].name.c_str(),
+			entries[i].data.data(), entries[i].data.size(), NULL, 0,
+			MZ_DEFAULT_LEVEL | packed, 0, 0, NULL, NULL, 0, NULL, 0);
 	}
-	// Pictures are mostly compressed already, so the fastest level. Not
-	// stored: miniz writes a stored entry with a data descriptor and
-	// version 0, and Word calls such a package damaged.
 	for (size_t i = 0; ok && i < fMedia.size(); i++) {
-		ok = mz_zip_writer_add_mem(&zip, fMedia[i].name.c_str(),
-			fMedia[i].data.data(), fMedia[i].data.size(), MZ_BEST_SPEED);
+		ok = mz_zip_writer_add_mem_ex_v2(&zip, fMedia[i].name.c_str(),
+			fMedia[i].data.data(), fMedia[i].data.size(), NULL, 0,
+			MZ_BEST_SPEED | packed, 0, 0, NULL, NULL, 0, NULL, 0);
 	}
 	void* archive = NULL;
 	size_t size = 0;
