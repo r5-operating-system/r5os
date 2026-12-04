@@ -11,64 +11,69 @@
 
 #include <document/DocumentLimits.h>
 
-#include <cstring>
-#include <set>
 #include <string>
+#include <strings.h>
 
 #include "miniz.h"
 
 
-struct ZipBudget {
-	mutable uint64					used;
-	mutable bool					skippedImage;
-	mutable bool					skippedPart;
-	mutable std::set<std::string>	seen;
-
+class ZipBudget {
+public:
 	ZipBudget()
 		:
-		used(0),
-		skippedImage(false),
-		skippedPart(false)
+		fUsed(0),
+		fSkippedImage(false),
+		fSkippedPart(false),
+		fMainTaken(false)
 	{
 	}
 
-	bool SkippedImage() const { return skippedImage; }
-	bool SkippedPart() const { return skippedPart; }
+	// The package's main part (content.xml, the officeDocument target),
+	// named by the reader: it may be larger than the other parts and is
+	// not counted in the total the first time it is unpacked.
+	void SetMainPart(const char* name)
+	{
+		fMainPart = name != NULL ? name : "";
+		fMainTaken = false;
+	}
 
+	bool SkippedImage() const { return fSkippedImage; }
+	bool SkippedPart() const { return fSkippedPart; }
+
+	// Every unpacking counts, also of a part unpacked before: the
+	// document keeps a copy each time.
 	bool Allow(uint64 uncompressed, bool image, const char* name) const
 	{
 		using namespace BDocumentKit;
-		bool main = false;
-		if (name != NULL && name[0] != '\0') {
-			const char* base = name;
-			for (const char* p = name; *p != '\0'; p++) {
-				if (*p == '/' || *p == '\\')
-					base = p + 1;
-			}
-			main = strcmp(base, "document.xml") == 0
-				|| strcmp(base, "content.xml") == 0;
-			if (!seen.insert(std::string(name)).second)
-				return true;
-		}
+		bool main = !image && !fMainTaken && name != NULL
+			&& !fMainPart.empty()
+			&& strcasecmp(name, fMainPart.c_str()) == 0;
 		uint64 cap = image ? kMaxZipImageBytes
 			: (main ? kMaxZipMainBytes : kMaxZipPartBytes);
 		bool over = uncompressed > cap;
-		if (!over && !main && (used > kMaxZipTotalBytes
-				|| uncompressed > kMaxZipTotalBytes - used))
+		if (!over && !main && (fUsed > kMaxZipTotalBytes
+				|| uncompressed > kMaxZipTotalBytes - fUsed))
 			over = true;
 		if (over) {
-			if (name != NULL)
-				seen.erase(std::string(name));
 			if (image)
-				skippedImage = true;
+				fSkippedImage = true;
 			else if (!main)
-				skippedPart = true;
+				fSkippedPart = true;
 			return false;
 		}
-		if (!main)
-			used += uncompressed;
+		if (main)
+			fMainTaken = true;
+		else
+			fUsed += uncompressed;
 		return true;
 	}
+
+private:
+	mutable uint64		fUsed;
+	mutable bool		fSkippedImage;
+	mutable bool		fSkippedPart;
+	std::string			fMainPart;
+	mutable bool		fMainTaken;
 };
 
 

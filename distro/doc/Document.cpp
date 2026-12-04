@@ -407,6 +407,38 @@ BDocument::operator=(const BDocument& other)
 }
 
 
+// The layout of BTextView::FlattenRunArray() (Be Book, "BTextView"): a
+// 12 byte header (magic 'Ali!', version 0, count) and 148 bytes a run.
+static const size_t kFlattenedRunsHeader = 12;
+static const size_t kFlattenedRunSize = 148;
+static const int32 kMaxFlattenedRuns = 1000000;
+
+
+text_run_array*
+unflatten_run_array(const void* data, size_t size)
+{
+	if (data == NULL || size < kFlattenedRunsHeader)
+		return NULL;
+	const uint8* bytes = static_cast<const uint8*>(data);
+	uint32 magic;
+	uint32 version;
+	int32 count;
+	memcpy(&magic, bytes, 4);
+	memcpy(&version, bytes + 4, 4);
+	memcpy(&count, bytes + 8, 4);
+	magic = B_BENDIAN_TO_HOST_INT32(magic);
+	version = B_BENDIAN_TO_HOST_INT32(version);
+	count = B_BENDIAN_TO_HOST_INT32(count);
+	if (magic != 'Ali!' || version != 0 || count < 0
+		|| count > kMaxFlattenedRuns
+		|| (size - kFlattenedRunsHeader) / kFlattenedRunSize
+			< static_cast<size_t>(count)) {
+		return NULL;
+	}
+	return BTextView::UnflattenRunArray(data);
+}
+
+
 status_t
 BDocument::InitCheck() const
 {

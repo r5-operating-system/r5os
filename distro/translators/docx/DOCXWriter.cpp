@@ -44,6 +44,8 @@
 #include <string>
 #include <vector>
 
+#include "Measure.h"
+#include "ZipName.h"
 #include "miniz.h"
 #include "pugixml.hpp"
 
@@ -87,14 +89,14 @@ number(long value)
 static std::string
 twips(float points)
 {
-	return number(lroundf(points * 20));
+	return number(round_measure(points * 20));
 }
 
 
 static std::string
 emu(float points)
 {
-	return number(lroundf(points * 12700));
+	return number(round_measure(points * 12700));
 }
 
 
@@ -150,7 +152,7 @@ struct StringWriter : pugi::xml_writer {
 
 	virtual void write(const void* data, size_t size)
 	{
-		text.append((const char*)data, size);
+		text.append(reinterpret_cast<const char*>(data), size);
 	}
 };
 
@@ -159,7 +161,9 @@ static std::string
 save(const pugi::xml_document& xml)
 {
 	StringWriter writer;
-	xml.save(writer, "", pugi::format_raw,
+	// No control characters: XML 1.0 has no form of them, and Word refuses
+	// the file.
+	xml.save(writer, "", pugi::format_raw | pugi::format_skip_control_chars,
 		pugi::encoding_utf8);
 	return writer.text;
 }
@@ -200,7 +204,7 @@ lower_case(const char* text)
 {
 	std::string lower = text;
 	for (size_t i = 0; i < lower.size(); i++)
-		lower[i] = tolower((unsigned char)lower[i]);
+		lower[i] = tolower(static_cast<unsigned char>(lower[i]));
 	return lower;
 }
 
@@ -446,7 +450,7 @@ Writer::_AddRelationship(const char* type, const std::string& target,
 	bool external)
 {
 	Relationship relationship;
-	relationship.id = "rId" + number((long)fRelationships->size() + 1);
+	relationship.id = "rId" + number(static_cast<long>(fRelationships->size()) + 1);
 	relationship.type = std::string(kRelationshipBase) + type;
 	relationship.target = target;
 	relationship.external = external;
@@ -509,7 +513,7 @@ Writer::_NumberingID(int32 list)
 	if (found != fNumbering.end())
 		return found->second;
 	fLists.push_back(list);
-	int32 id = (int32)fLists.size();
+	int32 id = static_cast<int32>(fLists.size());
 	fNumbering[list] = id;
 	return id;
 }
@@ -611,9 +615,9 @@ Writer::_RunProperties(pugi::xml_node parent, const character_attributes& a,
 	if ((mask & B_CHARACTER_SPACING) != 0)
 		set_value(rPr, "w:spacing", twips(a.spacing));
 	if ((mask & B_CHARACTER_POSITION) != 0)
-		set_value(rPr, "w:position", number(lroundf(a.position * 2)));
+		set_value(rPr, "w:position", number(round_measure(a.position * 2)));
 	if ((mask & B_CHARACTER_SIZE) != 0 && a.size > 0) {
-		std::string size = number(lroundf(a.size * 2));
+		std::string size = number(round_measure(a.size * 2));
 		set_value(rPr, "w:sz", size);
 		set_value(rPr, "w:szCs", size);
 	}
@@ -712,7 +716,7 @@ rtl_language(uint32 c)
 static int32
 utf8_next(const char* text, int32 length, int32 i, uint32* c)
 {
-	unsigned char b = (unsigned char)text[i];
+	unsigned char b = static_cast<unsigned char>(text[i]);
 	int32 size = b < 0x80 ? 1 : b < 0xe0 ? 2 : b < 0xf0 ? 3 : 4;
 	if (i + size > length)
 		size = 1;
@@ -751,7 +755,7 @@ Writer::_Text(pugi::xml_node paragraph, const character_attributes& a,
 		starts.push_back(i);
 		i += utf8_next(text, length, i, &c);
 		characters.push_back(c);
-		bool letter = c >= 0x80 || isalpha((int)c);
+		bool letter = c >= 0x80 || isalpha(static_cast<int>(c));
 		kinds.push_back(is_rtl_script(c) ? 1 : letter && c != 0xa0
 			&& c != 0x2028 && c != 0xfffc && !(c >= 0x2000 && c <= 0x206f)
 			? 0 : -1);
@@ -826,26 +830,26 @@ Writer::_TextRun(pugi::xml_node paragraph, const character_attributes& a,
 		}
 	};
 	for (int32 i = 0; i < length; i++) {
-		unsigned char c = (unsigned char)text[i];
+		unsigned char c = static_cast<unsigned char>(text[i]);
 		if (c == '\t') {
 			Flush::Text(run, pending);
 			run.append_child("w:tab");
 		} else if (c == '\n' || (c == 0xe2 && i + 2 < length
-				&& (unsigned char)text[i + 1] == 0x80
-				&& (unsigned char)text[i + 2] == 0xa8)) {
+				&& static_cast<unsigned char>(text[i + 1]) == 0x80
+				&& static_cast<unsigned char>(text[i + 2]) == 0xa8)) {
 			Flush::Text(run, pending);
 			run.append_child("w:br");
 			if (c != '\n')
 				i += 2;
 		} else if (c == 0xef && i + 2 < length
-			&& (unsigned char)text[i + 1] == 0xbf
-			&& (unsigned char)text[i + 2] == 0xbc) {
+			&& static_cast<unsigned char>(text[i + 1]) == 0xbf
+			&& static_cast<unsigned char>(text[i + 2]) == 0xbc) {
 			// A U+FFFC that is no field holds nothing.
 			i += 2;
 		} else if (c < 0x20) {
 			// Not allowed in XML 1.0.
 		} else
-			pending += (char)c;
+			pending += static_cast<char>(c);
 	}
 	Flush::Text(run, pending);
 }
@@ -995,12 +999,12 @@ Writer::_BookmarkName(int32 id)
 	for (const char* c = source; *c != '\0' && name.size() < 40; c++) {
 		unsigned char ch = (unsigned char)*c;
 		if (isalnum(ch) || ch == '_')
-			name += (char)ch;
+			name += static_cast<char>(ch);
 		else if (ch < 0x80 || (ch & 0xc0) == 0xc0)
 			name += '_';
 			// one '_' for a character of several bytes
 	}
-	if (name.empty() || !isalpha((unsigned char)name[0]))
+	if (name.empty() || !isalpha(static_cast<unsigned char>(name[0])))
 		name = ("B" + name).substr(0, 40);
 	std::string unique = name;
 	for (int32 i = 2; fUsedBookmarkNames.count(unique) > 0; i++) {
@@ -1063,7 +1067,7 @@ Writer::_Reference(pugi::xml_node paragraph, const character_attributes& a,
 	_RunProperties(run, plain, mask);
 	run.append_child("w:fldChar").append_attribute("w:fldCharType")
 		= "separate";
-	_Text(paragraph, plain, mask, result.c_str(), (int32)result.size());
+	_Text(paragraph, plain, mask, result.c_str(), static_cast<int32>(result.size()));
 	run = paragraph.append_child("w:r");
 	_RunProperties(run, plain, mask);
 	run.append_child("w:fldChar").append_attribute("w:fldCharType") = "end";
@@ -1239,7 +1243,7 @@ Writer::_ParagraphLook(pugi::xml_node pPr, const BParagraph* paragraph,
 			{ "w:right", B_BORDER_RIGHT }
 		};
 		std::string width = number(std::max<int32>(2,
-			(int32)lroundf((a.border_width > 0 ? a.border_width : 0.5f) * 8)));
+			static_cast<int32>(round_measure((a.border_width > 0 ? a.border_width : 0.5f) * 8))));
 		rgb_color ink = a.border_color.alpha != 0
 			? a.border_color : make_color(0, 0, 0, 255);
 		for (size_t i = 0; i < sizeof(kSides) / sizeof(kSides[0]); i++) {
@@ -1283,7 +1287,7 @@ Writer::_ParagraphLook(pugi::xml_node pPr, const BParagraph* paragraph,
 			spacing.append_attribute("w:after") = twips(a.space_after).c_str();
 		if ((mask & B_PARAGRAPH_LINE_SPACING) != 0) {
 			spacing.append_attribute("w:line")
-				= number(lroundf(a.line_spacing * 240)).c_str();
+				= number(round_measure(a.line_spacing * 240)).c_str();
 			spacing.append_attribute("w:lineRule") = "auto";
 		}
 	}
@@ -1480,7 +1484,7 @@ add_border(pugi::xml_node borders, const char* side, const table_format& format)
 	pugi::xml_node border = borders.append_child(side);
 	border.append_attribute("w:val") = "single";
 	border.append_attribute("w:sz") = number(std::max(2L,
-		lroundf((format.border_width > 0 ? format.border_width : 0.5f) * 8)))
+		round_measure((format.border_width > 0 ? format.border_width : 0.5f) * 8)))
 		.c_str();
 	border.append_attribute("w:space") = "0";
 	border.append_attribute("w:color") = hex(format.border_color).c_str();
@@ -1657,7 +1661,7 @@ convert_to_png(const void* data, size_t size, std::string& png)
 	if (roster->Translate(&bitmap, NULL, NULL, &result, B_PNG_FORMAT) != B_OK
 		|| result.BufferLength() == 0)
 		return false;
-	png.assign((const char*)result.Buffer(), result.BufferLength());
+	png.assign(reinterpret_cast<const char*>(result.Buffer()), result.BufferLength());
 	return true;
 }
 
@@ -1671,7 +1675,7 @@ Writer::_Image(pugi::xml_node parent, const BImageBlock* image)
 	Media media;
 	const char* extension = picture_extension(image->MimeType());
 	if (extension != NULL)
-		media.data.assign((const char*)image->Data(), image->DataSize());
+		media.data.assign(reinterpret_cast<const char*>(image->Data()), image->DataSize());
 	else if (convert_to_png(image->Data(), image->DataSize(), media.data))
 		extension = "png";
 	else
@@ -1941,13 +1945,13 @@ Writer::_Contents(pugi::xml_node parent, const BContentsBlock* contents)
 				.append_attribute("w:fldCharType") = "separate";
 		}
 		_Text(p, text, 0, entries[i].text.c_str(),
-			(int32)entries[i].text.size());
+			static_cast<int32>(entries[i].text.size()));
 		// The tab with its leader and the page Writan laid out (#4834).
 		if ((format.flags & B_CONTENTS_PAGE_NUMBERS) != 0
 			&& !entries[i].page.empty()) {
 			p.append_child("w:r").append_child("w:tab");
 			_Text(p, text, 0, entries[i].page.c_str(),
-				(int32)entries[i].page.size());
+				static_cast<int32>(entries[i].page.size()));
 		}
 		if (i + 1 == entries.size()) {
 			p.append_child("w:r").append_child("w:fldChar")
@@ -2092,10 +2096,10 @@ add_chart_strings(pugi::xml_node parent, const std::string& formula,
 	reference.append_child("c:f").text() = formula.c_str();
 	pugi::xml_node cache = reference.append_child("c:strCache");
 	cache.append_child("c:ptCount").append_attribute("val")
-		= number((long)values.size()).c_str();
+		= number(static_cast<long>(values.size())).c_str();
 	for (size_t i = 0; i < values.size(); i++) {
 		pugi::xml_node point = cache.append_child("c:pt");
-		point.append_attribute("idx") = number((long)i).c_str();
+		point.append_attribute("idx") = number(static_cast<long>(i)).c_str();
 		point.append_child("c:v").text() = values[i].c_str();
 	}
 }
@@ -2179,7 +2183,7 @@ Writer::_Chart(pugi::xml_node parent, const BChartBlock* chart)
 		labels.push_back(chart->RowLabel(r));
 	std::string last = number(rows + 1);
 	for (int32 s = 0; s < series; s++) {
-		std::string column(1, (char)('B' + s));
+		std::string column(1, static_cast<char>('B' + s));
 		pugi::xml_node line = group.append_child("c:ser");
 		add_value(line, "c:idx", number(s).c_str());
 		add_value(line, "c:order", number(s).c_str());
@@ -2307,7 +2311,7 @@ Writer::_KeptPart(const char* reference, std::string* path,
 		if (path != NULL)
 			*path = name.String();
 		if (data != NULL)
-			data->assign((const char*)bytes, size);
+			data->assign(reinterpret_cast<const char*>(bytes), size);
 		return true;
 	}
 	return false;
@@ -2397,7 +2401,7 @@ Writer::_KeptMarkup(pugi::xml_node parent, int32 id)
 		if (third == std::string::npos)
 			return false;
 		Relationship relationship;
-		relationship.id = "rId" + number((long)fRelationships->size() + 1);
+		relationship.id = "rId" + number(static_cast<long>(fRelationships->size()) + 1);
 		relationship.type = entry.substr(first + 1, second - first - 1);
 		relationship.external = entry.substr(third + 1) == "1";
 		std::string target = entry.substr(second + 1, third - second - 1);
@@ -2455,7 +2459,7 @@ Writer::_KeptRelationships(char owner)
 			|| reference[1] != '\t')
 			continue;
 		Relationship relationship;
-		relationship.id = "rId" + number((long)fRelationships->size() + 1);
+		relationship.id = "rId" + number(static_cast<long>(fRelationships->size()) + 1);
 		relationship.type = reference.String() + 2;
 		relationship.target = owner == 'P' ? std::string(path.String())
 			: from_word_folder(path.String());
@@ -2500,7 +2504,7 @@ Writer::_Watermark(pugi::xml_node root)
 		: std::max(36.0f, std::min(2000.0f, across * 0.5f));
 	float height = format.height > 0 ? std::min(4000.0f, format.height)
 		: std::max(12.0f, std::min(400.0f,
-			width / (0.55f * std::max(1, (int)characters))));
+			width / (0.55f * std::max(1, static_cast<int>(characters)))));
 	char style[512];
 	snprintf(style, sizeof(style), "position:absolute;margin-left:0;"
 		"margin-top:0;width:%.1fpt;height:%.1fpt;%sz-index:-251654144;"
@@ -2783,7 +2787,7 @@ Writer::_Styles()
 	pugi::xml_node spacing = pPr.append_child("w:spacing");
 	spacing.append_attribute("w:after") = twips(paragraph.space_after).c_str();
 	spacing.append_attribute("w:line")
-		= number(lroundf(paragraph.line_spacing * 240)).c_str();
+		= number(round_measure(paragraph.line_spacing * 240)).c_str();
 	spacing.append_attribute("w:lineRule") = "auto";
 
 	pugi::xml_node normal = root.append_child("w:style");
@@ -2859,7 +2863,7 @@ Writer::_Styles()
 					s.append_attribute("w:after") = twips(a.space_after).c_str();
 				if ((mask & B_PARAGRAPH_LINE_SPACING) != 0) {
 					s.append_attribute("w:line")
-						= number(lroundf(a.line_spacing * 240)).c_str();
+						= number(round_measure(a.line_spacing * 240)).c_str();
 					s.append_attribute("w:lineRule") = "auto";
 				}
 			}
@@ -2939,7 +2943,7 @@ Writer::_Numbering()
 		if (fDocument.GetList(fLists[i], levels) != B_OK)
 			default_list_format(levels, B_BULLET_LIST);
 		pugi::xml_node abstract = root.append_child("w:abstractNum");
-		abstract.append_attribute("w:abstractNumId") = number((long)i).c_str();
+		abstract.append_attribute("w:abstractNumId") = number(static_cast<long>(i)).c_str();
 		set_value(abstract, "w:multiLevelType", "hybridMultilevel");
 		for (int32 l = 0; l < B_LIST_LEVELS; l++) {
 			const list_format& format = levels[l];
@@ -2966,8 +2970,8 @@ Writer::_Numbering()
 	}
 	for (size_t i = 0; i < fLists.size(); i++) {
 		pugi::xml_node num = root.append_child("w:num");
-		num.append_attribute("w:numId") = number((long)i + 1).c_str();
-		set_value(num, "w:abstractNumId", number((long)i));
+		num.append_attribute("w:numId") = number(static_cast<long>(i) + 1).c_str();
+		set_value(num, "w:abstractNumId", number(static_cast<long>(i)));
 	}
 	return save(xml);
 }
@@ -3404,7 +3408,7 @@ Writer::_CommentID(int32 id)
 	std::map<int32, std::string>::iterator found = fCommentIDs.find(id);
 	if (found != fCommentIDs.end())
 		return found->second;
-	std::string word = number((long)fCommentIDs.size());
+	std::string word = number(static_cast<long>(fCommentIDs.size()));
 	fCommentIDs[id] = word;
 	fCommentOrder.push_back(id);
 	return word;
@@ -3463,11 +3467,11 @@ initials(const BString& name)
 	std::string result;
 	bool next = true;
 	for (int32 i = 0; i < name.Length() && result.size() < 8; i++) {
-		unsigned char c = (unsigned char)name[i];
+		unsigned char c = static_cast<unsigned char>(name[i]);
 		if (c == ' ')
 			next = true;
 		else if (next && c < 0x80) {
-			result += (char)toupper(c);
+			result += static_cast<char>(toupper(c));
 			next = false;
 		} else
 			next = false;
@@ -3487,6 +3491,10 @@ Writer::_Comments()
 	add_namespaces(root);
 	root.append_attribute("xmlns:w14")
 		= "http://schemas.microsoft.com/office/word/2010/wordml";
+	// w14 is not in ECMA-376: a reader without it skips the paraIds.
+	root.append_attribute("xmlns:mc")
+		= "http://schemas.openxmlformats.org/markup-compatibility/2006";
+	root.append_attribute("mc:Ignorable") = "w14";
 	for (size_t i = 0; i < fCommentOrder.size(); i++) {
 		BString author;
 		BString text;
@@ -3522,7 +3530,7 @@ Writer::_Comments()
 			start = end + 1;
 		} while (start <= all.size());
 		p.prepend_attribute("w14:textId") = "77777777";
-		p.prepend_attribute("w14:paraId") = para_id((int32)i).c_str();
+		p.prepend_attribute("w14:paraId") = para_id(static_cast<int32>(i)).c_str();
 	}
 	return save(xml);
 }
@@ -3545,12 +3553,12 @@ Writer::_CommentsExtended()
 		fDocument.GetComment(fCommentOrder[i], NULL, NULL, NULL, &parent,
 			&resolved);
 		pugi::xml_node node = root.append_child("w15:commentEx");
-		node.append_attribute("w15:paraId") = para_id((int32)i).c_str();
+		node.append_attribute("w15:paraId") = para_id(static_cast<int32>(i)).c_str();
 		if (parent != 0) {
 			for (size_t p = 0; p < fCommentOrder.size(); p++) {
 				if (fCommentOrder[p] == parent) {
 					node.append_attribute("w15:paraIdParent")
-						= para_id((int32)p).c_str();
+						= para_id(static_cast<int32>(p)).c_str();
 					break;
 				}
 			}
@@ -3596,7 +3604,7 @@ Writer::Write(BPositionIO& target)
 		part.content = _CommentsExtended();
 		fParts.push_back(part);
 		Relationship extended;
-		extended.id = "rId" + number((long)fRelationships->size() + 1);
+		extended.id = "rId" + number(static_cast<long>(fRelationships->size()) + 1);
 		extended.type = "http://schemas.microsoft.com/office/2011/"
 			"relationships/commentsExtended";
 		extended.target = "commentsExtended.xml";
@@ -3689,11 +3697,12 @@ Writer::Write(BPositionIO& target)
 		if (fDocument.GetKeptPart(i, &format, &path, &type, &reference, &data,
 				&size) != B_OK || format != "docx" || reference == "core"
 			|| reference == "app" || reference == "settings"
+			|| !is_safe_part_name(path.String())
 			|| taken.count(lower_case(path.String())) != 0)
 			continue;
 		taken.insert(lower_case(path.String()));
 		entry.name = path.String();
-		entry.data.assign(data != NULL ? (const char*)data : "", size);
+		entry.data.assign(data != NULL ? reinterpret_cast<const char*>(data) : "", size);
 		entries.push_back(entry);
 		if (type.Length() > 0 && !ends_with(lower_case(path.String()), ".rels"))
 			fKeptTypes.push_back(std::make_pair(entry.name, type.String()));
@@ -3734,7 +3743,7 @@ Writer::Write(BPositionIO& target)
 	mz_free(archive);
 	if (written < 0)
 		return written;
-	return (size_t)written == size ? B_OK : B_IO_ERROR;
+	return static_cast<size_t>(written) == size ? B_OK : B_IO_ERROR;
 }
 
 

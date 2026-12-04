@@ -38,6 +38,8 @@ const int32		kMaxSpaceRun = 4096;
 const int32		kMaxParagraphChars = 1024 * 1024;
 const int32		kMaxTocParagraphs = 256;
 const int32		kMaxTabStops = 64;
+// Sections of one document (a translator reads the rest into the last).
+const int32		kMaxSections = 1000;
 // What a translator keeps of a file as it was read (BDocument::AddKept(),
 // AddKeptPart()): markup and package parts together.
 const uint64	kMaxKeptBytes = 64ull * 1024ull * 1024ull;

@@ -1321,9 +1321,8 @@ PageView::_InsertData(const BMessage* clip)
 		if (!haveFragment && plain.Length() > 0
 			&& clip->FindData(kRunArrayMime, B_MIME_TYPE, &data, &size)
 				== B_OK) {
-			int32 runSize = size;
-			text_run_array* runs = BTextView::UnflattenRunArray(data,
-				&runSize);
+			text_run_array* runs = BDocumentKit::unflatten_run_array(data,
+				size);
 			if (runs != NULL) {
 				haveFragment = fragment.SetToStyledText(plain.String(),
 					plain.Length(), runs) == B_OK;

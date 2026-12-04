@@ -333,6 +333,14 @@ private:
 };
 
 
+// Added 4 Dec 2026. A text_run_array from `size` bytes of flattened runs
+// (BTextView::FlattenRunArray(), the "text_run_array" of the clipboard and
+// of styled text), or NULL when they are not that. The number of runs is
+// checked against `size` first, which BTextView::UnflattenRunArray() does
+// not. Free it with BTextView::FreeRunArray().
+text_run_array*		unflatten_run_array(const void* data, size_t size);
+
+
 }	// namespace BDocumentKit
 
 

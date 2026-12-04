@@ -8,6 +8,7 @@
 
 
 #include "DocumentRTF.h"
+#include "Measure.h"
 
 #include <ByteOrder.h>
 #include <DataIO.h>
@@ -54,6 +55,9 @@ append_code_point(BString& string, uint32 c)
 {
 	char bytes[4];
 	int32 length = 1;
+	// A surrogate on its own is not a character: UTF-8 has no form of it.
+	if (c >= 0xd800 && c <= 0xdfff)
+		return;
 	if (c < 0x80)
 		bytes[0] = c;
 	else if (c < 0x800) {
@@ -74,6 +78,33 @@ append_code_point(BString& string, uint32 c)
 	} else
 		return;
 	string.Append(bytes, length);
+}
+
+
+/*!	One \u value (a signed 16-bit UTF-16 unit) into a code point: a pair
+	of surrogates becomes one character (every emoji), a lone surrogate is
+	dropped. True when `_c` is a character to add.
+*/
+static bool
+join_utf16(uint32* pendingHigh, int32 option, uint32* _c)
+{
+	uint32 c = static_cast<uint32>(option < 0 ? option + 65536 : option)
+		& 0xffff;
+	if (c >= 0xd800 && c <= 0xdbff) {
+		*pendingHigh = c;
+		return false;
+	}
+	if (c >= 0xdc00 && c <= 0xdfff) {
+		uint32 high = *pendingHigh;
+		*pendingHigh = 0;
+		if (high == 0)
+			return false;
+		*_c = 0x10000 + ((high - 0xd800) << 10) + (c - 0xdc00);
+		return true;
+	}
+	*pendingHigh = 0;
+	*_c = c;
+	return true;
 }
 
 
@@ -209,6 +240,7 @@ private:
 			std::map<int32, BString> fFonts;
 			int32				fDefaultFont;
 			int32				fSkip;
+			uint32				fPendingHigh;	// of a \u pair
 			page_setup			fPage;
 
 			// A table being read: the cells of the rows so far, and how
@@ -352,6 +384,7 @@ DocumentReader::DocumentReader(RTF::Header& header, BDocument& document)
 	fParagraph(NULL),
 	fDefaultFont(0),
 	fSkip(0),
+	fPendingHigh(0),
 	fRowHeader(false),
 	fCell(NULL),
 	fInTable(false),
@@ -453,6 +486,11 @@ DocumentReader::_ReadFonts(RTF::Group* group)
 			if (strcmp(command->Name(), "f") == 0) {
 				number = command->Option();
 				name = "";
+			} else if (strcmp(command->Name(), "'") == 0
+				&& command->HasOption() && command->Option() > 0
+				&& command->Option() < 0x80) {
+				// A hex character, such as the ';' a name may hold.
+				name << static_cast<char>(command->Option());
 			}
 			continue;
 		}
@@ -479,15 +517,17 @@ static BString
 group_text(RTF::Group* group)
 {
 	BString text;
+	uint32 pendingHigh = 0;
 	for (uint32 i = 0; i < group->CountElements(); i++) {
 		RTF::Element* element = group->ElementAt(i);
 		if (RTF::Text* part = dynamic_cast<RTF::Text*>(element))
 			text << part->String();
 		else if (RTF::Command* command
 				= dynamic_cast<RTF::Command*>(element)) {
+			uint32 c;
 			if (strcmp(command->Name(), "u") == 0 && command->HasOption()) {
-				int32 c = command->Option();
-				append_code_point(text, c < 0 ? c + 65536 : c);
+				if (join_utf16(&pendingHigh, command->Option(), &c))
+					append_code_point(text, c);
 			} else if (strcmp(command->Name(), "'") == 0)
 				append_code_point(text, code_page_1252(command->Option()));
 		}
@@ -845,7 +885,22 @@ DocumentReader::_FlushTable()
 		if (fRowDefinitions[r].size() > fRowDefinitions[widest].size())
 			widest = r;
 	}
-	columns = std::min<int32>(columns, 64);
+	columns = std::min<int32>(columns, BDocumentKit::kMaxTableColumns);
+	// More cells than a table holds: the rows after them are left out, as
+	// the DOCX reader does, not the whole file.
+	if (static_cast<int64>(rows) * columns > BDocumentKit::kMaxTableCells) {
+		int32 keep = std::max<int32>(1, BDocumentKit::kMaxTableCells / columns);
+		for (int32 r = keep; r < rows; r++) {
+			for (size_t c = 0; c < fRows[r].size(); c++)
+				delete fRows[r][c];
+		}
+		fRows.resize(keep);
+		fRowDefinitions.resize(keep);
+		fRowHeaders.resize(keep);
+		rows = keep;
+		if (widest >= static_cast<size_t>(keep))
+			widest = 0;
+	}
 	std::vector<float> widths(columns, 0);
 	const std::vector<CellDefinition>& definition = fRowDefinitions[widest];
 	float left = 0;
@@ -1101,7 +1156,9 @@ DocumentReader::Command(RTF::Command* command)
 
 	// Text
 	if (strcmp(name, "u") == 0 && hasOption) {
-		_AppendCodePoint(option < 0 ? option + 65536 : option);
+		uint32 c;
+		if (join_utf16(&fPendingHigh, option, &c))
+			_AppendCodePoint(c);
 		fSkip = fState.unicodeSkip;
 		return;
 	}
@@ -1422,7 +1479,7 @@ escape_info(BString& out, const char* text)
 static int32
 twips(float points)
 {
-	return (int32)lroundf(points * kTwipsPerPoint);
+	return (int32)round_measure(points * kTwipsPerPoint);
 }
 
 
@@ -1557,7 +1614,7 @@ Writer::_Paragraph(const BParagraph* paragraph,
 	if (p.space_after != 0)
 		fOut << "\\sa" << twips(p.space_after);
 	if (p.line_spacing != 1.0f) {
-		fOut << "\\sl" << (int32)lroundf(p.line_spacing * 240)
+		fOut << "\\sl" << (int32)round_measure(p.line_spacing * 240)
 			<< "\\slmult1";
 	}
 	if ((p.flags & B_PAGE_BREAK_BEFORE) != 0 && !inTable)
@@ -1604,7 +1661,7 @@ Writer::_Paragraph(const BParagraph* paragraph,
 				font = f;
 		}
 		float size = a.size > 0 ? a.size : defaults.size;
-		fOut << "{\\f" << font << "\\fs" << (int32)lroundf(size * 2)
+		fOut << "{\\f" << font << "\\fs" << (int32)round_measure(size * 2)
 			<< "\\cf" << fTables.colors[a.color];
 		if ((a.face & B_BOLD_FACE) != 0)
 			fOut << "\\b";
@@ -1838,8 +1895,8 @@ Writer::_Image(const BImageBlock* image)
 	int32 alignment = format.alignment >= 0 && format.alignment <= 3
 		? format.alignment : 0;
 	fOut << "\\pard" << kAlignment[alignment] << "{\\pict" << kind
-		<< "\\picw" << (int32)lroundf(format.width * 4 / 3)
-		<< "\\pich" << (int32)lroundf(format.height * 4 / 3)
+		<< "\\picw" << (int32)round_measure(format.width * 4 / 3)
+		<< "\\pich" << (int32)round_measure(format.height * 4 / 3)
 		<< "\\picwgoal" << twips(format.width)
 		<< "\\pichgoal" << twips(format.height) << '\n';
 	static const char kHex[] = "0123456789abcdef";
@@ -1930,8 +1987,12 @@ document_to_rtf(const BDocument& document, BPositionIO& target)
 	BString out("{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1\n{\\fonttbl");
 	for (size_t f = 0; f < tables.fonts.size(); f++) {
 		out << "{\\f" << (int32)f << "\\fnil ";
-		escape_info(out, tables.fonts[f].String());
-		out << ";}";
+		// ';' ends the name in the font table; one in the name is
+		// written as a hex character.
+		BString name;
+		escape_info(name, tables.fonts[f].String());
+		name.ReplaceAll(";", "\\'3b");
+		out << name << ";}";
 	}
 	out << "}\n{\\colortbl;";
 	for (std::map<rgb_color, int32, color_less>::iterator it

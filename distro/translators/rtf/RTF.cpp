@@ -17,6 +17,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <document/DocumentLimits.h>
+
+#include <new>
 // SPDX-SnippetEnd
 
 
@@ -106,7 +108,16 @@ parse_integer(char first, BDataIO &stream, char &_last, int32 base)
 		int32 pos = 0;
 		for (; pos < base; pos++) {
 			if (kDigits[pos] == tolower(digit)) {
-				integer = integer * base + pos;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// A number past INT32_MAX stays there: no overflow, and
+				// its negation (\fi-...) is still an int32.
+				if (integer > (INT32_MAX - pos) / base)
+					integer = INT32_MAX;
+				else
+					integer = integer * base + pos;
+				// SPDX-SnippetEnd
 				count++;
 				break;
 			}
@@ -190,6 +201,13 @@ Parser::Identify()
 status_t
 Parser::Parse(Header &header)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A character pushed back by an earlier file on this thread is not
+	// part of this one.
+	sUnget = -1;
+	// SPDX-SnippetEnd
 	if (!fIdentified && Identify() != B_OK)
 		return B_BAD_TYPE;
 
@@ -264,6 +282,13 @@ Parser::Parse(Header &header)
 		}
 	} catch (status_t status) {
 		return status;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	} catch (const std::bad_alloc&) {
+		// Out of memory must not end the application that asked.
+		return B_NO_MEMORY;
+// SPDX-SnippetEnd
 	}
 
 	return B_OK;
@@ -734,8 +759,12 @@ Command::Parse(char first, BDataIO &stream, char &last)
 		// decimal
 		if (isdigit(c)) {
 			int32 option = parse_integer(c, stream, last);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
+			// The sign (see above).
 			SetOption(negative ? -option : option);
-				// R5: the sign (see above)
+			// SPDX-SnippetEnd
 		}
 
 		// a space delimiter is eaten up by the command
