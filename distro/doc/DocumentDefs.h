@@ -38,7 +38,7 @@ enum {
 // The version this library writes. A reader takes every version; a field it
 // does not know is skipped, a field that is missing takes its default.
 enum {
-	R5_DOCUMENT_FORMAT_VERSION = 5
+	R5_DOCUMENT_FORMAT_VERSION = 6
 	// 2: styles, lists, headers and footers, page number fields, tables
 	// and images.
 	// 3: columns, links, bookmarks, cross-references, footnotes and
@@ -49,6 +49,8 @@ enum {
 	// even-page headers and footers, more fields, list patterns,
 	// subject and keywords, a row's height; what a translator kept as
 	// read, right-to-left paragraphs and a watermark.
+	// 6: floating pictures: square, tight, behind and in front of the
+	// text, placed relative to the paragraph, the margins or the page.
 };
 
 // The BFS attributes of a document. Writan writes them on save, a translator

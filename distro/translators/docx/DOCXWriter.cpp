@@ -1708,25 +1708,43 @@ Writer::_Image(pugi::xml_node parent, const BImageBlock* image)
 		frame.append_attribute("simplePos") = "0";
 		frame.append_attribute("relativeHeight")
 			= number(251658240L + drawingID).c_str();
-		frame.append_attribute("behindDoc") = "0";
+		frame.append_attribute("behindDoc")
+			= format.wrap == B_IMAGE_WRAP_BEHIND ? "1" : "0";
 		frame.append_attribute("locked") = "0";
 		frame.append_attribute("layoutInCell") = "1";
 		frame.append_attribute("allowOverlap") = "1";
 		pugi::xml_node position = frame.append_child("wp:simplePos");
 		position.append_attribute("x") = "0";
 		position.append_attribute("y") = "0";
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+		// SPDX-License-Identifier: MIT
+		// The place (craft-libs docx/src/write/story/drawing.rs): an
+		// alignment across, or an offset, from what it is relative to.
+		static const char* kAcross[] = { "column", "margin", "page" };
+		static const char* kDown[] = { "paragraph", "margin", "page" };
+		bool positioned = (format.flags & B_IMAGE_POSITIONED) != 0;
 		pugi::xml_node horizontal = frame.append_child("wp:positionH");
-		horizontal.append_attribute("relativeFrom") = "column";
-		const char* align = "left";
-		if (format.wrap == B_IMAGE_WRAP_SQUARE_RIGHT)
-			align = "right";
-		else if (format.wrap == B_IMAGE_WRAP_TOP_BOTTOM)
-			align = alignment == 1 ? "center" : alignment == 2 ? "right"
-				: "left";
-		horizontal.append_child("wp:align").text() = align;
+		horizontal.append_attribute("relativeFrom")
+			= kAcross[positioned ? format.horizontal : 0];
+		if (positioned && (format.flags & B_IMAGE_ALIGNED) == 0)
+			horizontal.append_child("wp:posOffset").text()
+				= emu(format.x).c_str();
+		else {
+			const char* align = alignment == 1 ? "center"
+				: alignment == 2 ? "right" : "left";
+			if (format.wrap == B_IMAGE_WRAP_SQUARE_RIGHT)
+				align = "right";
+			else if (format.wrap == B_IMAGE_WRAP_SQUARE_LEFT)
+				align = "left";
+			horizontal.append_child("wp:align").text() = align;
+		}
 		pugi::xml_node vertical = frame.append_child("wp:positionV");
-		vertical.append_attribute("relativeFrom") = "paragraph";
-		vertical.append_child("wp:posOffset").text() = "0";
+		vertical.append_attribute("relativeFrom")
+			= kDown[positioned ? format.vertical : 0];
+		vertical.append_child("wp:posOffset").text()
+			= positioned ? emu(format.y).c_str() : "0";
+		// SPDX-SnippetEnd
 	}
 	pugi::xml_node extent = frame.append_child("wp:extent");
 	extent.append_attribute("cx") = cx.c_str();
@@ -1737,12 +1755,37 @@ Writer::_Image(pugi::xml_node parent, const BImageBlock* image)
 	effect.append_attribute("r") = "0";
 	effect.append_attribute("b") = "0";
 	if (!inlined) {
+		static const char* kSides[] = { "bothSides", "left", "right",
+			"largest" };
+		const char* side = kSides[format.side];
+		if (format.wrap == B_IMAGE_WRAP_SQUARE_LEFT)
+			side = "right";
+		else if (format.wrap == B_IMAGE_WRAP_SQUARE_RIGHT)
+			side = "left";
 		if (format.wrap == B_IMAGE_WRAP_TOP_BOTTOM)
 			frame.append_child("wp:wrapTopAndBottom");
-		else {
+		else if (format.wrap == B_IMAGE_WRAP_BEHIND
+			|| format.wrap == B_IMAGE_WRAP_IN_FRONT)
+			frame.append_child("wp:wrapNone");
+		else if (format.wrap == B_IMAGE_WRAP_TIGHT) {
+			// The schema needs a polygon: the picture's rectangle, which
+			// readers take as "follow the picture" (craft-libs).
+			pugi::xml_node tight = frame.append_child("wp:wrapTight");
+			tight.append_attribute("wrapText") = side;
+			pugi::xml_node polygon = tight.append_child("wp:wrapPolygon");
+			polygon.append_attribute("edited") = "0";
+			static const char* kPoints[][2] = { { "0", "0" },
+				{ "0", "21600" }, { "21600", "21600" }, { "21600", "0" },
+				{ "0", "0" } };
+			for (int32 i = 0; i < 5; i++) {
+				pugi::xml_node point = polygon.append_child(
+					i == 0 ? "wp:start" : "wp:lineTo");
+				point.append_attribute("x") = kPoints[i][0];
+				point.append_attribute("y") = kPoints[i][1];
+			}
+		} else
 			frame.append_child("wp:wrapSquare").append_attribute("wrapText")
-				= "bothSides";
-		}
+				= side;
 	}
 	pugi::xml_node properties = frame.append_child("wp:docPr");
 	properties.append_attribute("id") = number(drawingID).c_str();

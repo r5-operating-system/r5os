@@ -25,6 +25,7 @@
 #include <document/Block.h>
 #include <document/DocumentEdit.h>
 #include <document/Flow.h>
+#include <document/ImageBlock.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
 #include <document/Table.h>
@@ -56,6 +57,8 @@ using BDocumentKit::BSection;
 using BDocumentKit::compare_positions;
 
 
+// fClickMode while a floating picture is dragged (round 7).
+static const int32 kMovingImage = 4;
 static const char* kRunArrayMime = "application/x-vnd.Be-text_run_array";
 static const char* kLineBreak = "\xe2\x80\xa8";		// U+2028
 
@@ -285,6 +288,12 @@ PageView::Draw(BRect updateRect)
 			for (int32 i = 0; i < 4; i++) {
 				FillRect(BRect(corners[i].x - size, corners[i].y - size,
 					corners[i].x + size, corners[i].y + size));
+			}
+			// Where a dragged picture goes (round 7).
+			if (fClickMode == kMovingImage && fMoveDelta != B_ORIGIN) {
+				SetPenSize(1.0f / scale);
+				StrokeRect(frame.OffsetByCopy(fMoveDelta), B_MIXED_COLORS);
+				SetPenSize(1);
 			}
 		}
 	}
@@ -1584,6 +1593,19 @@ PageView::MouseDown(BPoint where)
 		&& fLayout.ImageAt(_ToCanvas(where), &image)) {
 		SelectImage(image);
 		fClickMode = 0;
+		// A floating picture moves where it is dragged (round 7).
+		BDocumentKit::BSection* section = fDocument->SectionAt(image.section);
+		BDocumentKit::BBlock* block = section != NULL
+			? section->BlockAt(image.block) : NULL;
+		if (block != NULL && block->Kind() == BDocumentKit::B_IMAGE_BLOCK
+			&& static_cast<BDocumentKit::BImageBlock*>(block)->Format().wrap
+				!= BDocumentKit::B_IMAGE_WRAP_INLINE) {
+			fClickMode = kMovingImage;
+			fMoveStart = _ToCanvas(where);
+			fMoveDelta = B_ORIGIN;
+			SetMouseEventMask(B_POINTER_EVENTS,
+				B_LOCK_WINDOW_FOCUS | B_NO_POINTER_HISTORY);
+		}
 		return;
 	}
 	document_location position = fLayout.PositionAt(_ToCanvas(where));
@@ -1614,6 +1636,15 @@ PageView::MouseMoved(BPoint where, uint32 transit,
 {
 	if (fClickMode == 0) {
 		BView::MouseMoved(where, transit, dragMessage);
+		return;
+	}
+	if (fClickMode == kMovingImage) {
+		BRect frame = fLayout.BlockFrame(fImage);
+		if (!frame.IsValid())
+			return;
+		Invalidate(_ToView(frame.OffsetByCopy(fMoveDelta)).InsetByCopy(-2, -2));
+		fMoveDelta = _ToCanvas(where) - fMoveStart;
+		Invalidate(_ToView(frame.OffsetByCopy(fMoveDelta)).InsetByCopy(-2, -2));
 		return;
 	}
 	document_location position = fLayout.PositionAt(_ToCanvas(where));
@@ -1662,6 +1693,19 @@ PageView::MouseMoved(BPoint where, uint32 transit,
 void
 PageView::MouseUp(BPoint where)
 {
+	if (fClickMode == kMovingImage) {
+		// The picture's new frame, on the canvas; a click is no move.
+		BRect frame = fLayout.BlockFrame(fImage);
+		if (frame.IsValid() && (fabsf(fMoveDelta.x) > 2
+				|| fabsf(fMoveDelta.y) > 2)) {
+			Invalidate(_ToView(frame.OffsetByCopy(fMoveDelta))
+				.InsetByCopy(-2, -2));
+			BMessage move(MSG_IMAGE_FORMAT);
+			move.AddRect("frame", frame.OffsetByCopy(fMoveDelta));
+			Window()->PostMessage(&move);
+		}
+		fMoveDelta = B_ORIGIN;
+	}
 	fClickMode = 0;
 	BView::MouseUp(where);
 }

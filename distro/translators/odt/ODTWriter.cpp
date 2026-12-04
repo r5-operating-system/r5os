@@ -209,6 +209,13 @@ struct TableStyle {
 
 struct GraphicStyle {
 	int32				wrap;
+	// Round 7: a floating picture's place, as in its image_format.
+	bool				picture;
+	int32				side;
+	int32				horizontal;
+	int32				vertical;
+	int32				alignment;
+	uint32				flags;
 	// Round 3b: a shape draws its line and fill; a text box frame its
 	// border and background; an arrow ends in the "Arrow" marker.
 	bool				shape;
@@ -222,6 +229,12 @@ struct GraphicStyle {
 	GraphicStyle()
 		:
 		wrap(B_IMAGE_WRAP_INLINE),
+		picture(false),
+		side(B_IMAGE_SIDE_BOTH),
+		horizontal(B_IMAGE_RELATIVE_PARAGRAPH),
+		vertical(B_IMAGE_RELATIVE_PARAGRAPH),
+		alignment(B_PARAGRAPH_ALIGN_LEFT),
+		flags(0),
 		shape(false),
 		frame(false),
 		arrow(false),
@@ -1264,6 +1277,12 @@ Writer::_Image(pugi::xml_node parent, const BImageBlock* image)
 
 	GraphicStyle graphic;
 	graphic.wrap = format.wrap;
+	graphic.picture = true;
+	graphic.side = format.side;
+	graphic.horizontal = format.horizontal;
+	graphic.vertical = format.vertical;
+	graphic.alignment = format.alignment;
+	graphic.flags = format.flags;
 	fAutomatic.graphics.push_back(graphic);
 	char styleName[16];
 	snprintf(styleName, sizeof(styleName), "fr%d",
@@ -1285,6 +1304,12 @@ Writer::_Image(pugi::xml_node parent, const BImageBlock* image)
 	frame.append_attribute("draw:name") = name;
 	frame.append_attribute("text:anchor-type")
 		= format.wrap == B_IMAGE_WRAP_INLINE ? "as-char" : "paragraph";
+	if (format.wrap != B_IMAGE_WRAP_INLINE
+		&& (format.flags & B_IMAGE_POSITIONED) != 0) {
+		if ((format.flags & B_IMAGE_ALIGNED) == 0)
+			frame.append_attribute("svg:x") = points(format.x).c_str();
+		frame.append_attribute("svg:y") = points(format.y).c_str();
+	}
 	frame.append_attribute("svg:width") = points(format.width).c_str();
 	frame.append_attribute("svg:height") = points(format.height).c_str();
 	pugi::xml_node picture_node = frame.append_child("draw:image");
@@ -1685,6 +1710,60 @@ Writer::_ListStyle(pugi::xml_node automatic, int32 id)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+// SPDX-License-Identifier: MIT
+// A floating picture's wrap and place in its graphic style (round 7;
+// craft-libs odf/src/text/frames.rs, frame_of()).
+static void
+floating_picture(pugi::xml_node properties, const GraphicStyle& graphic)
+{
+	static const char* kSides[] = { "parallel", "left", "right", "dynamic" };
+	const char* wrap = kSides[graphic.side >= 0 && graphic.side <= 3
+		? graphic.side : 0];
+	if (graphic.wrap == B_IMAGE_WRAP_TOP_BOTTOM)
+		wrap = "none";
+	else if (graphic.wrap == B_IMAGE_WRAP_BEHIND
+		|| graphic.wrap == B_IMAGE_WRAP_IN_FRONT)
+		wrap = "run-through";
+	properties.append_attribute("style:wrap") = wrap;
+	if (graphic.wrap == B_IMAGE_WRAP_BEHIND)
+		properties.append_attribute("style:run-through") = "background";
+	else if (graphic.wrap == B_IMAGE_WRAP_IN_FRONT)
+		properties.append_attribute("style:run-through") = "foreground";
+	else if (graphic.wrap == B_IMAGE_WRAP_TIGHT) {
+		properties.append_attribute("style:wrap-contour") = "true";
+		properties.append_attribute("style:wrap-contour-mode") = "outside";
+	}
+
+	static const char* kAcross[] = { "paragraph-content", "page-content",
+		"page" };
+	static const char* kDown[] = { "paragraph", "page-content", "page" };
+	static const char* kAlignments[] = { "left", "center", "right" };
+	bool positioned = (graphic.flags & B_IMAGE_POSITIONED) != 0;
+	bool aligned = !positioned || (graphic.flags & B_IMAGE_ALIGNED) != 0;
+	int32 alignment = graphic.alignment >= 0 && graphic.alignment <= 2
+		? graphic.alignment : 0;
+	properties.append_attribute("style:horizontal-pos")
+		= aligned ? kAlignments[alignment] : "from-left";
+	properties.append_attribute("style:horizontal-rel")
+		= kAcross[positioned ? graphic.horizontal : 0];
+	properties.append_attribute("style:vertical-pos")
+		= positioned ? "from-top" : "top";
+	properties.append_attribute("style:vertical-rel")
+		= kDown[positioned ? graphic.vertical : 0];
+	// Word's distance from the text beside it.
+	if (graphic.wrap != B_IMAGE_WRAP_BEHIND
+		&& graphic.wrap != B_IMAGE_WRAP_IN_FRONT) {
+		properties.append_attribute("fo:margin-left") = "9pt";
+		properties.append_attribute("fo:margin-right") = "9pt";
+	}
+	if ((graphic.flags & B_IMAGE_MOVES_WITH_TEXT) == 0)
+		properties.append_attribute("style:flow-with-text") = "false";
+}
+// SPDX-SnippetEnd
+
+
 void
 Writer::_AutomaticStyles(pugi::xml_node automatic)
 {
@@ -1850,6 +1929,12 @@ Writer::_AutomaticStyles(pugi::xml_node automatic)
 			continue;
 		}
 // SPDX-SnippetEnd
+		if (graphic.picture && graphic.wrap != B_IMAGE_WRAP_INLINE
+			&& graphic.wrap != B_IMAGE_WRAP_SQUARE_LEFT
+			&& graphic.wrap != B_IMAGE_WRAP_SQUARE_RIGHT) {
+			floating_picture(properties, graphic);
+			continue;
+		}
 		// style:wrap says where the text goes: beside a picture at the
 		// left the text is at its right.
 		const char* wrap = "none";

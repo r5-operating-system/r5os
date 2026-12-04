@@ -94,8 +94,11 @@ public:
 			void				UpdateTable(
 									const BDocumentKit::BTable& table,
 									int32 row, int32 column);
+			// `x` and `y`: where a floating picture is, from what its
+			// Horizontal and Vertical are relative to.
 			void				UpdateImage(
-									const BDocumentKit::BImageBlock& image);
+									const BDocumentKit::BImageBlock& image,
+									float x, float y);
 			void				UpdateShape(
 									const BDocumentKit::BShapeBlock& shape);
 			void				UpdateChart(
@@ -162,6 +165,11 @@ private:
 			BTextControl*		fImageHeight;
 			BCheckBox*			fKeep;
 			BMenuField*			fWrap;
+			BMenuField*			fWrapSide;
+			BMenuField*			fHorizontal;
+			BMenuField*			fVertical;
+			BTextControl*		fImageX;
+			BTextControl*		fImageY;
 			BMenuField*			fPosition;
 			BTextControl*		fCaption;
 			BTextControl*		fAltText;

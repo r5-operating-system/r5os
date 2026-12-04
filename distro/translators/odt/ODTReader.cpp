@@ -1576,27 +1576,82 @@ Reader::_Image(pugi::xml_node frame)
 	format.width = parse_length(frame.attribute("svg:width").value(), 144);
 	format.height = parse_length(frame.attribute("svg:height").value(), 108);
 	format.wrap = B_IMAGE_WRAP_INLINE;
-	if (strcmp(frame.attribute("text:anchor-type").value(), "as-char") != 0) {
-		format.wrap = B_IMAGE_WRAP_TOP_BOTTOM;
+	const char* anchor = frame.attribute("text:anchor-type").value();
+	if (anchor[0] != '\0' && strcmp(anchor, "as-char") != 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+		// SPDX-License-Identifier: MIT
+		// The wrap and the place (craft-libs odf/src/text/frames.rs,
+		// float_of()).
+		pugi::xml_node properties;
 		std::map<std::string, pugi::xml_node>::iterator found
 			= fStyleNodes.find(frame.attribute("draw:style-name").value());
-		if (found != fStyleNodes.end()) {
-			pugi::xml_node properties
-				= found->second.child("style:graphic-properties");
-			const char* wrap = properties.attribute("style:wrap").value();
-			const char* position
-				= properties.attribute("style:horizontal-pos").value();
-			if (strcmp(wrap, "right") == 0)
-				format.wrap = B_IMAGE_WRAP_SQUARE_LEFT;
-			else if (strcmp(wrap, "left") == 0)
-				format.wrap = B_IMAGE_WRAP_SQUARE_RIGHT;
-			else if (strcmp(wrap, "parallel") == 0
-				|| strcmp(wrap, "dynamic") == 0
-				|| strcmp(wrap, "biggest") == 0) {
-				format.wrap = strcmp(position, "right") == 0
-					? B_IMAGE_WRAP_SQUARE_RIGHT : B_IMAGE_WRAP_SQUARE_LEFT;
-			}
-		}
+		if (found != fStyleNodes.end())
+			properties = found->second.child("style:graphic-properties");
+		const char* wrap = properties.attribute("style:wrap").value();
+		bool page = strcmp(anchor, "page") == 0;
+		format.wrap = B_IMAGE_WRAP_SQUARE;
+		format.side = B_IMAGE_SIDE_BOTH;
+		if (strcmp(wrap, "left") == 0)
+			format.side = B_IMAGE_SIDE_LEFT;
+		else if (strcmp(wrap, "right") == 0)
+			format.side = B_IMAGE_SIDE_RIGHT;
+		else if (strcmp(wrap, "dynamic") == 0
+			|| strcmp(wrap, "biggest") == 0)
+			format.side = B_IMAGE_SIDE_LARGEST;
+		else if (strcmp(wrap, "run-through") == 0) {
+			format.wrap = strcmp(properties.attribute("style:run-through")
+				.value(), "background") == 0
+				? B_IMAGE_WRAP_BEHIND : B_IMAGE_WRAP_IN_FRONT;
+		} else if (strcmp(wrap, "none") == 0)
+			format.wrap = B_IMAGE_WRAP_TOP_BOTTOM;
+		if (format.wrap == B_IMAGE_WRAP_SQUARE
+			&& strcmp(properties.attribute("style:wrap-contour").value(),
+				"true") == 0)
+			format.wrap = B_IMAGE_WRAP_TIGHT;
+
+		const char* across = properties.attribute("style:horizontal-rel")
+			.value();
+		if (strcmp(across, "page") == 0
+			|| (page && across[0] == '\0'))
+			format.horizontal = B_IMAGE_RELATIVE_PAGE;
+		else if (strncmp(across, "page", 4) == 0 || page)
+			format.horizontal = B_IMAGE_RELATIVE_MARGIN;
+		const char* down = properties.attribute("style:vertical-rel").value();
+		if (strcmp(down, "page") == 0 || (page && down[0] == '\0'))
+			format.vertical = B_IMAGE_RELATIVE_PAGE;
+		else if (strcmp(down, "page-content") == 0 || page)
+			format.vertical = B_IMAGE_RELATIVE_MARGIN;
+		if (format.vertical == B_IMAGE_RELATIVE_PAGE)
+			format.flags &= ~B_IMAGE_MOVES_WITH_TEXT;
+
+		format.flags |= B_IMAGE_POSITIONED;
+		const char* x = frame.attribute("svg:x").value();
+		if (x[0] == '\0')
+			x = properties.attribute("svg:x").value();
+		const char* y = frame.attribute("svg:y").value();
+		if (y[0] == '\0')
+			y = properties.attribute("svg:y").value();
+		const char* position = properties.attribute("style:horizontal-pos")
+			.value();
+		if (position[0] != '\0' && strcmp(position, "from-left") != 0) {
+			format.flags |= B_IMAGE_ALIGNED;
+			if (strcmp(position, "center") == 0)
+				format.alignment = B_PARAGRAPH_ALIGN_CENTER;
+			else if (strcmp(position, "right") == 0
+				|| strcmp(position, "outside") == 0)
+				format.alignment = B_PARAGRAPH_ALIGN_RIGHT;
+			else
+				format.alignment = B_PARAGRAPH_ALIGN_LEFT;
+		} else
+			format.x = parse_length(x, 0);
+		const char* vertical = properties.attribute("style:vertical-pos")
+			.value();
+		if (vertical[0] == '\0' || strcmp(vertical, "from-top") == 0)
+			format.y = parse_length(y, 0);
+		else if (strcmp(vertical, "top") != 0)
+			_Lose("picture positions");
+		// SPDX-SnippetEnd
 	}
 	image->SetFormat(format);
 	const char* alt = frame.child("svg:desc").child_value();

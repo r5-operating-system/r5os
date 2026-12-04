@@ -137,6 +137,12 @@ public:
 			// body), on the canvas; an invalid rect when it is not laid out.
 			BRect				BlockFrame(const document_location& position)
 									const;
+			// Of the image at `position` (round 7): the frame of its page and
+			// its own on the canvas, the left of its column and the top of its
+			// place in the text from the page's edges, and the page's setup.
+			bool				ImagePlace(const document_location& position,
+									BRect* page, BRect* frame, BPoint* anchor,
+									BDocumentKit::page_setup* setup) const;
 			// The cells from (`firstRow`, `firstColumn`) to (`lastRow`,
 			// `lastColumn`) of the table at `position`, on the canvas.
 			void				GetCells(const document_location& position,
@@ -211,6 +217,9 @@ private:
 									std::map<uint64_t, Box>& old, float& y,
 									bool& pageEmpty,
 									const std::function<void()>& newPage);
+			void				_DrawImage(BView* view,
+									const Decoration& decoration,
+									BRect rect) const;
 			static void			_DrawShape(BView* view,
 									const Decoration& decoration,
 									BRect rect);

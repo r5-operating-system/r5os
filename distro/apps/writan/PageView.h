@@ -221,7 +221,9 @@ private:
 			bool				fCaretVisible;
 			bool				fActive;
 			BMessageRunner*		fBlinker;
-			int32				fClickMode;		// 0 none, 1 2 3 clicks
+			int32				fClickMode;		// 0 none, 1 2 3 clicks, kMovingImage
+			BPoint				fMoveStart;		// on the canvas
+			BPoint				fMoveDelta;
 			bool				fImageSelected;
 			document_location	fImage;
 			document_extent		fClickRange;

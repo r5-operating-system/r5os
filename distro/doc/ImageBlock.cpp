@@ -140,8 +140,22 @@ BImageBlock::SetFormat(const image_format& format)
 	if (fData->format.height < 1)
 		fData->format.height = 1;
 	if (fData->format.wrap < B_IMAGE_WRAP_INLINE
-		|| fData->format.wrap > B_IMAGE_WRAP_TOP_BOTTOM)
+		|| fData->format.wrap > B_IMAGE_WRAP_IN_FRONT)
 		fData->format.wrap = B_IMAGE_WRAP_INLINE;
+	image_format& f = fData->format;
+	if (f.horizontal < B_IMAGE_RELATIVE_PARAGRAPH
+		|| f.horizontal > B_IMAGE_RELATIVE_PAGE)
+		f.horizontal = B_IMAGE_RELATIVE_PARAGRAPH;
+	if (f.vertical < B_IMAGE_RELATIVE_PARAGRAPH
+		|| f.vertical > B_IMAGE_RELATIVE_PAGE)
+		f.vertical = B_IMAGE_RELATIVE_PARAGRAPH;
+	if (f.side < B_IMAGE_SIDE_BOTH || f.side > B_IMAGE_SIDE_LARGEST)
+		f.side = B_IMAGE_SIDE_BOTH;
+	// Within the largest page there is, and a bit.
+	if (!(f.x >= -14400 && f.x <= 14400))
+		f.x = 0;
+	if (!(f.y >= -14400 && f.y <= 14400))
+		f.y = 0;
 }
 
 
@@ -208,6 +222,17 @@ BImageBlock::Archive(BMessage* archive) const
 		status = archive->AddInt32("align", f.alignment);
 	if (status == B_OK)
 		status = archive->AddInt32("flags", (int32)f.flags);
+	// Format version 6.
+	if (status == B_OK && f.horizontal != B_IMAGE_RELATIVE_PARAGRAPH)
+		status = archive->AddInt32("horizontal", f.horizontal);
+	if (status == B_OK && f.vertical != B_IMAGE_RELATIVE_PARAGRAPH)
+		status = archive->AddInt32("vertical", f.vertical);
+	if (status == B_OK && (f.flags & B_IMAGE_POSITIONED) != 0)
+		status = archive->AddFloat("x", f.x);
+	if (status == B_OK && (f.flags & B_IMAGE_POSITIONED) != 0)
+		status = archive->AddFloat("y", f.y);
+	if (status == B_OK && f.side != B_IMAGE_SIDE_BOTH)
+		status = archive->AddInt32("side", f.side);
 	if (status == B_OK && !fData->caption.IsEmpty())
 		status = archive->AddString("caption", fData->caption);
 	if (status == B_OK && !fData->altText.IsEmpty())
@@ -245,7 +270,14 @@ BImageBlock::SetTo(const BMessage* archive)
 		|| f.alignment > B_PARAGRAPH_ALIGN_JUSTIFY)
 		f.alignment = B_PARAGRAPH_ALIGN_LEFT;
 	f.flags = (uint32)archive->GetInt32("flags", (int32)f.flags)
-		& (B_IMAGE_KEEP_PROPORTIONS | B_IMAGE_MOVES_WITH_TEXT);
+		& (B_IMAGE_KEEP_PROPORTIONS | B_IMAGE_MOVES_WITH_TEXT
+			| B_IMAGE_POSITIONED | B_IMAGE_ALIGNED);
+	f.horizontal = archive->GetInt32("horizontal",
+		B_IMAGE_RELATIVE_PARAGRAPH);
+	f.vertical = archive->GetInt32("vertical", B_IMAGE_RELATIVE_PARAGRAPH);
+	f.x = archive->GetFloat("x", 0);
+	f.y = archive->GetFloat("y", 0);
+	f.side = archive->GetInt32("side", B_IMAGE_SIDE_BOTH);
 	SetFormat(f);
 	fData->caption = archive->GetString("caption", "");
 	fData->altText = archive->GetString("alt", "");

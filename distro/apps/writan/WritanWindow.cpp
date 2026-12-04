@@ -1832,6 +1832,8 @@ WritanWindow::_ShowLost(const BMessage* lost)
 		{ "page headers", B_TRANSLATE_MARK("first-page and even-page "
 			"headers and footers") },
 		{ "pictures", B_TRANSLATE_MARK("pictures") },
+		{ "picture positions", B_TRANSLATE_MARK("pictures centered or at the "
+			"bottom of the page") },
 		{ "table rows", B_TRANSLATE_MARK("table rows over the limit") },
 		{ "parts", B_TRANSLATE_MARK("parts too large to open") }
 	};
@@ -3247,6 +3249,26 @@ WritanWindow::_InsertTable(int32 rows, int32 columns, bool header)
 }
 
 
+// The offsets of a floating picture with its frame at `frame` (round 7),
+// from what `format` says they are relative to.
+static void
+image_offsets(const image_format& format, const BRect& page,
+	const BRect& frame, BPoint anchor, const page_setup& setup, float* x,
+	float* y)
+{
+	*x = frame.left - page.left;
+	*y = frame.top - page.top;
+	if (format.horizontal == B_IMAGE_RELATIVE_MARGIN)
+		*x -= setup.left_margin;
+	else if (format.horizontal == B_IMAGE_RELATIVE_PARAGRAPH)
+		*x -= anchor.x;
+	if (format.vertical == B_IMAGE_RELATIVE_MARGIN)
+		*y -= setup.top_margin;
+	else if (format.vertical == B_IMAGE_RELATIVE_PARAGRAPH)
+		*y -= anchor.y;
+}
+
+
 // The size of a picture on the page: 96 pixels to the inch, no wider than
 // the text column.
 static bool
@@ -3626,9 +3648,82 @@ WritanWindow::_ImageMessage(BMessage* message)
 				format.flags &= ~B_IMAGE_KEEP_PROPORTIONS;
 		}
 		int32 wrap;
-		if (message->FindInt32("wrap", &wrap) == B_OK
-			&& wrap >= B_IMAGE_WRAP_INLINE && wrap <= B_IMAGE_WRAP_TOP_BOTTOM)
+		bool hasWrap = message->FindInt32("wrap", &wrap) == B_OK
+			&& wrap >= B_IMAGE_WRAP_INLINE && wrap <= B_IMAGE_WRAP_IN_FRONT;
+		int32 side;
+		bool hasSide = message->FindInt32("side", &side) == B_OK
+			&& side >= B_IMAGE_SIDE_BOTH && side <= B_IMAGE_SIDE_LARGEST;
+		// The old square left and square right become Square, with the
+		// text on the other side, when the wrap is chosen again.
+		if ((hasWrap || hasSide)
+			&& (format.wrap == B_IMAGE_WRAP_SQUARE_LEFT
+				|| format.wrap == B_IMAGE_WRAP_SQUARE_RIGHT)) {
+			bool atLeft = format.wrap == B_IMAGE_WRAP_SQUARE_LEFT;
+			format.side = atLeft ? B_IMAGE_SIDE_RIGHT : B_IMAGE_SIDE_LEFT;
+			format.alignment = atLeft ? B_PARAGRAPH_ALIGN_LEFT
+				: B_PARAGRAPH_ALIGN_RIGHT;
+			format.wrap = B_IMAGE_WRAP_SQUARE;
+		}
+		if (hasWrap)
 			format.wrap = wrap;
+		if (hasSide)
+			format.side = side;
+
+		// Where a floating picture is (round 7). A drag, another Relative
+		// to, or Fix position on page keep it where it is on the page and
+		// work out the offsets from that; an offset typed in is taken as
+		// it is.
+		BRect page;
+		BRect frame;
+		BPoint anchor;
+		page_setup setup;
+		bool placed = fPageView->Layout().ImagePlace(where, &page, &frame,
+			&anchor, &setup);
+		bool keepPlace = false;
+		BRect moved;
+		if (message->FindRect("frame", &moved) == B_OK) {
+			frame = moved;
+			keepPlace = true;
+		}
+		int32 relative;
+		if (message->FindInt32("horizontal", &relative) == B_OK
+			&& relative >= B_IMAGE_RELATIVE_PARAGRAPH
+			&& relative <= B_IMAGE_RELATIVE_PAGE) {
+			format.horizontal = relative;
+			keepPlace = true;
+		}
+		if (message->FindInt32("vertical", &relative) == B_OK
+			&& relative >= B_IMAGE_RELATIVE_PARAGRAPH
+			&& relative <= B_IMAGE_RELATIVE_PAGE) {
+			format.vertical = relative;
+			keepPlace = true;
+		}
+		bool fixed;
+		if (message->FindBool("fixed", &fixed) == B_OK) {
+			format.vertical = fixed ? B_IMAGE_RELATIVE_PAGE
+				: B_IMAGE_RELATIVE_PARAGRAPH;
+			if (fixed)
+				format.flags &= ~B_IMAGE_MOVES_WITH_TEXT;
+			else
+				format.flags |= B_IMAGE_MOVES_WITH_TEXT;
+			keepPlace = true;
+		}
+		if (keepPlace && placed) {
+			image_offsets(format, page, frame, anchor, setup, &format.x,
+				&format.y);
+			format.flags |= B_IMAGE_POSITIONED;
+			format.flags &= ~B_IMAGE_ALIGNED;
+		}
+		float offset;
+		if (message->FindFloat("x", &offset) == B_OK) {
+			format.x = offset;
+			format.flags |= B_IMAGE_POSITIONED;
+			format.flags &= ~B_IMAGE_ALIGNED;
+		}
+		if (message->FindFloat("y", &offset) == B_OK) {
+			format.y = offset;
+			format.flags |= B_IMAGE_POSITIONED;
+		}
 		const char* text;
 		if (message->FindString("caption", &text) == B_OK)
 			copy->SetCaption(text);
@@ -3677,9 +3772,21 @@ WritanWindow::_UpdateObject()
 	fLastObject = chosen;
 	if (fSidePanel->IsHidden(fSidePanel))
 		return;
-	if (image != NULL)
-		fSidePanel->UpdateImage(*image);
-	else if (chart != NULL)
+	if (image != NULL) {
+		// Where it is, from what Horizontal and Vertical are relative to.
+		const image_format& format = image->Format();
+		float x = format.x;
+		float y = format.y;
+		BRect page;
+		BRect frame;
+		BPoint anchor;
+		page_setup setup;
+		if ((format.flags & B_IMAGE_POSITIONED) == 0
+			&& fPageView->Layout().ImagePlace(where, &page, &frame, &anchor,
+				&setup))
+			image_offsets(format, page, frame, anchor, setup, &x, &y);
+		fSidePanel->UpdateImage(*image, x, y);
+	} else if (chart != NULL)
 		fSidePanel->UpdateChart(*chart);
 	else if (shape != NULL)
 		fSidePanel->UpdateShape(*shape);

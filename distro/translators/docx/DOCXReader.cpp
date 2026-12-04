@@ -2421,32 +2421,89 @@ Reader::_Drawing(pugi::xml_node drawing)
 	format.height = height;
 	format.wrap = B_IMAGE_WRAP_INLINE;
 	if (!inlined) {
-		const char* align = frame.child("wp:positionH").child_value("wp:align");
-		if (frame.child("wp:wrapTopAndBottom"))
-			format.wrap = B_IMAGE_WRAP_TOP_BOTTOM;
-		else if (frame.child("wp:wrapNone"))
-			format.wrap = B_IMAGE_WRAP_TOP_BOTTOM;
-		else {
-			const char* side = frame.child("wp:wrapSquare")
-				.attribute("wrapText").value();
-			if (side[0] == '\0') {
-				side = frame.child("wp:wrapTight").attribute("wrapText")
-					.value();
-			}
-			if (side[0] == '\0') {
-				side = frame.child("wp:wrapThrough").attribute("wrapText")
-					.value();
-			}
-			// Text at the left only: the picture is at the right.
-			if (strcmp(side, "left") == 0 || strcmp(align, "right") == 0)
-				format.wrap = B_IMAGE_WRAP_SQUARE_RIGHT;
-			else
-				format.wrap = B_IMAGE_WRAP_SQUARE_LEFT;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+		// SPDX-License-Identifier: MIT
+		// The wrap, its sides and the place (craft-libs
+		// docx/src/read/story/drawing.rs, anchor_float()). Word wraps a
+		// position relative to the page's size in mc:AlternateContent; its
+		// Fallback has the same place as an offset.
+		std::vector<pugi::xml_node> children;
+		for (pugi::xml_node child = frame.first_child(); child;
+				child = child.next_sibling()) {
+			if (strcmp(child.name(), "mc:AlternateContent") == 0) {
+				pugi::xml_node fallback = child.child("mc:Fallback");
+				for (pugi::xml_node inner = fallback.first_child(); inner;
+						inner = inner.next_sibling())
+					children.push_back(inner);
+			} else
+				children.push_back(child);
 		}
-		if (strcmp(align, "center") == 0)
-			format.alignment = B_PARAGRAPH_ALIGN_CENTER;
-		else if (strcmp(align, "right") == 0)
-			format.alignment = B_PARAGRAPH_ALIGN_RIGHT;
+		const char* behindDoc = frame.attribute("behindDoc").value();
+		bool behind = strcmp(behindDoc, "1") == 0
+			|| strcasecmp(behindDoc, "true") == 0
+			|| strcasecmp(behindDoc, "on") == 0;
+		format.wrap = B_IMAGE_WRAP_SQUARE;
+		format.flags |= B_IMAGE_POSITIONED;
+		for (size_t i = 0; i < children.size(); i++) {
+			pugi::xml_node child = children[i];
+			const char* name = child.name();
+			if (strcmp(name, "wp:wrapSquare") == 0
+				|| strcmp(name, "wp:wrapTight") == 0
+				|| strcmp(name, "wp:wrapThrough") == 0) {
+				format.wrap = strcmp(name, "wp:wrapSquare") == 0
+					? B_IMAGE_WRAP_SQUARE : B_IMAGE_WRAP_TIGHT;
+				const char* side = child.attribute("wrapText").value();
+				if (strcasecmp(side, "left") == 0)
+					format.side = B_IMAGE_SIDE_LEFT;
+				else if (strcasecmp(side, "right") == 0)
+					format.side = B_IMAGE_SIDE_RIGHT;
+				else if (strcasecmp(side, "largest") == 0)
+					format.side = B_IMAGE_SIDE_LARGEST;
+				else
+					format.side = B_IMAGE_SIDE_BOTH;
+			} else if (strcmp(name, "wp:wrapTopAndBottom") == 0)
+				format.wrap = B_IMAGE_WRAP_TOP_BOTTOM;
+			else if (strcmp(name, "wp:wrapNone") == 0) {
+				format.wrap = behind ? B_IMAGE_WRAP_BEHIND
+					: B_IMAGE_WRAP_IN_FRONT;
+			} else if (strcmp(name, "wp:positionH") == 0
+				|| strcmp(name, "wp:positionV") == 0) {
+				bool across = strcmp(name, "wp:positionH") == 0;
+				const char* from = child.attribute("relativeFrom").value();
+				int32 relative = B_IMAGE_RELATIVE_PARAGRAPH;
+				if (strcmp(from, "page") == 0)
+					relative = B_IMAGE_RELATIVE_PAGE;
+				else if (strstr(from, "argin") != NULL)
+					relative = B_IMAGE_RELATIVE_MARGIN;
+				const char* align = child.child_value("wp:align");
+				float offset = (float)(strtod(child.child_value("wp:posOffset"),
+					NULL) / 12700.0);
+				if (across) {
+					format.horizontal = relative;
+					format.x = offset;
+					if (align[0] != '\0') {
+						format.flags |= B_IMAGE_ALIGNED;
+						if (strcmp(align, "center") == 0)
+							format.alignment = B_PARAGRAPH_ALIGN_CENTER;
+						else if (strcmp(align, "right") == 0
+							|| strcmp(align, "outside") == 0)
+							format.alignment = B_PARAGRAPH_ALIGN_RIGHT;
+						else
+							format.alignment = B_PARAGRAPH_ALIGN_LEFT;
+					}
+				} else {
+					format.vertical = relative;
+					format.y = offset;
+					// Down by an alignment: only at the top.
+					if (align[0] != '\0' && strcmp(align, "top") != 0)
+						_Lose("picture positions");
+				}
+			}
+		}
+		if (format.vertical == B_IMAGE_RELATIVE_PAGE)
+			format.flags &= ~B_IMAGE_MOVES_WITH_TEXT;
+		// SPDX-SnippetEnd
 	}
 	image->SetFormat(format);
 	image->SetAltText(alt);
