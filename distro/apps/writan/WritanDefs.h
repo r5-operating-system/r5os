@@ -166,6 +166,7 @@ enum {
 	MSG_AUTOSAVE			= 'qats',
 	MSG_PANEL_TAB			= 'qptb',
 	MSG_CARET_BLINK			= 'qblk',
+	MSG_AUTO_SCROLL			= 'qasc',
 
 	// Round 6: Review.
 	MSG_TRACK_CHANGES		= 'qtrk',

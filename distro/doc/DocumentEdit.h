@@ -325,6 +325,17 @@ private:
 									const document_extent& selectionBefore,
 									const document_extent& selectionAfter,
 									document_edit_kind kind);
+	// Like _FlowEdit(), with the new blocks given (the edit takes them,
+	// also when it fails) and `shared` a copy of the shared fields only
+	// (BDocument::_CopyShared()).
+	static	BDocumentEdit*		_BlocksEdit(const BDocument* document,
+									const BDocument* shared,
+									const document_location& where,
+									int32 first, int32 countBefore,
+									BBlock* const* after, int32 countAfter,
+									const document_extent& selectionBefore,
+									const document_extent& selectionAfter,
+									document_edit_kind kind);
 	static	BDocumentEdit*		_InsertText(const BDocument* document,
 									const document_extent& range,
 									const char* text,

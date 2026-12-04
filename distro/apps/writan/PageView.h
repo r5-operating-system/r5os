@@ -6,6 +6,8 @@
 #define WRITAN_PAGE_VIEW_H
 
 
+#include <Messenger.h>
+#include <String.h>
 #include <View.h>
 
 #include <document/Document.h>
@@ -182,6 +184,23 @@ private:
 			// Command and click: a link or a table of contents entry.
 			bool				_FollowLink(BPoint canvas);
 
+			// The selection as text/plain, styled text and an R5 document,
+			// for the clipboard and for a drag.
+			void				_AddSelectionData(BMessage* data) const;
+			// The richest kind in `data` in place of the selection.
+			void				_InsertData(const BMessage* data);
+			// Mouse selection to `where`, scrolling when it is outside;
+			// true when it is.
+			bool				_ExtendSelection(BPoint where);
+			void				_StopAutoScroll();
+			void				_UpdateCursor(BPoint where);
+			void				_StartDrag(BPoint where);
+			void				_Dropped(BMessage* message);
+			void				_MoveRange(const document_extent& range,
+									const document_location& to);
+			void				_InputMethod(BMessage* message);
+			void				_CancelInputMethod();
+
 			struct CommentCard;
 			// The canvas: the pages and, with comments shown, the margin.
 			float				_CanvasWidth() const;
@@ -221,7 +240,8 @@ private:
 			bool				fCaretVisible;
 			bool				fActive;
 			BMessageRunner*		fBlinker;
-			int32				fClickMode;		// 0 none, 1 2 3 clicks, kMovingImage
+			int32				fClickMode;		// 0 none, 1 2 3 clicks,
+												// kMovingImage, kMaybeDrag
 			BPoint				fMoveStart;		// on the canvas
 			BPoint				fMoveDelta;
 			bool				fImageSelected;
@@ -233,7 +253,19 @@ private:
 			BTextView*			fEditor;
 			int32				fEditorComment;
 			int32				fEditorMode;	// 1 new, 2 edit, 3 reply
+			const BDocumentKit::BDocumentEdit* fEditorEdit;
+				// of a new comment: the edit that made it empty
 			document_extent		fEditorRange;	// of a new comment
+			// Drag and drop.
+			BPoint				fDragStart;
+			document_extent		fDragRange;
+			bool				fDropShown;
+			document_location	fDropPosition;
+			BMessageRunner*		fScrollRunner;
+			int32				fCursorKind;
+			// An input method's text not yet confirmed, and the method.
+			BString				fInputText;
+			BMessenger			fInputMethod;
 };
 
 

@@ -321,6 +321,10 @@ private:
 			// The tracked changes, comments and their switch of `other`
 			// (round 6).
 			void				_CopyReview(const BDocument& other);
+			// The fields _ArchiveShared() writes and the default text of
+			// `other`, without its sections and kept parts: all that an edit
+			// of a few blocks needs beside them.
+			status_t			_CopyShared(const BDocument& other);
 
 			struct Data;
 

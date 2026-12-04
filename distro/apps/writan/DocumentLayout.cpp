@@ -29,6 +29,7 @@
 #include <document/ContentsBlock.h>
 #include <document/Document.h>
 #include <document/DocumentLimits.h>
+#include <document/ListNumbering.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
@@ -46,6 +47,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <new>
 #include <set>
 
 
@@ -186,7 +188,7 @@ struct DocumentLayout::Decoration {
 static uint64_t
 hash_bytes(uint64_t hash, const void* data, size_t size)
 {
-	const uint8_t* bytes = (const uint8_t*)data;
+	const uint8_t* bytes = static_cast<const uint8_t*>(data);
 	for (size_t i = 0; i < size; i++) {
 		hash ^= bytes[i];
 		hash *= 1099511628211ULL;
@@ -278,6 +280,110 @@ static uint64_t
 hash_string(uint64_t hash, const char* text)
 {
 	return hash_bytes(hash, text, strlen(text) + 1);
+}
+
+
+// FNV-1a over all of `data`, eight bytes at a time.
+static uint64_t
+hash_all_bytes(const uint8* data, size_t size)
+{
+	uint64_t hash = hash_value(14695981039346656037ULL, size);
+	size_t i = 0;
+	for (; i + 8 <= size; i += 8) {
+		uint64_t word;
+		memcpy(&word, data + i, sizeof(word));
+		hash ^= word;
+		hash *= 1099511628211ULL;
+	}
+	return hash_bytes(hash, data + i, size - i);
+}
+
+
+/*!	`bitmap`, no larger than a picture of `width` by `height` points needs
+	at the largest zoom (400 %, at 96 dpi); a larger picture is scaled down
+	with bilinear filtering. Takes `bitmap`.
+*/
+static BBitmap*
+shown_bitmap(BBitmap* bitmap, float width, float height)
+{
+	if (bitmap == NULL || bitmap->InitCheck() != B_OK)
+		return bitmap;
+	static const float kMostPixelsPerPoint = 4.0f * 96.0f / 72.0f;
+	float most = ceilf(std::max(width, height) * kMostPixelsPerPoint);
+	BRect source = bitmap->Bounds();
+	float longest = std::max(source.Width(), source.Height()) + 1;
+	if (most < 1 || longest <= most)
+		return bitmap;
+	float factor = most / longest;
+	BRect target(0, 0, std::max(0.0f, floorf((source.Width() + 1) * factor) - 1),
+		std::max(0.0f, floorf((source.Height() + 1) * factor) - 1));
+	BBitmap* scaled = new(std::nothrow) BBitmap(target,
+		B_BITMAP_ACCEPTS_VIEWS, B_RGBA32);
+	if (scaled == NULL || scaled->InitCheck() != B_OK || !scaled->Lock()) {
+		delete scaled;
+		return bitmap;
+	}
+	BView* view = new(std::nothrow) BView(target, "scale", B_FOLLOW_NONE, 0);
+	if (view == NULL) {
+		scaled->Unlock();
+		delete scaled;
+		return bitmap;
+	}
+	scaled->AddChild(view);
+	view->SetDrawingMode(B_OP_COPY);
+	view->DrawBitmap(bitmap, source, target, B_FILTER_BITMAP_BILINEAR);
+	view->Sync();
+	scaled->RemoveChild(view);
+	scaled->Unlock();
+	delete view;
+	delete bitmap;
+	return scaled;
+}
+
+
+static bool
+same_runs(const LayoutRun& a, const LayoutRun& b)
+{
+	return a.start == b.start && a.end == b.end && a.family == b.family
+		&& a.face == b.face && a.size == b.size && a.language == b.language
+		&& a.spacing == b.spacing && a.position == b.position;
+}
+
+
+/*!	A cached paragraph is used again only when its input is the same, not
+	only its hash.
+*/
+static bool
+same_paragraph(const std::shared_ptr<ParagraphLayout>& layout,
+	const std::string& cachedLabel, const ParagraphInput& input,
+	const std::string& label)
+{
+	if (layout == NULL || cachedLabel != label)
+		return false;
+	const ParagraphInput& old = layout->Input();
+	if (old.text != input.text || old.width != input.width
+		|| old.leftIndent != input.leftIndent
+		|| old.rightIndent != input.rightIndent
+		|| old.firstIndent != input.firstIndent
+		|| old.alignment != input.alignment
+		|| old.lineSpacing != input.lineSpacing
+		|| old.defaultTab != input.defaultTab
+		|| old.rightToLeft != input.rightToLeft
+		|| old.hyphens != input.hyphens
+		|| old.tabs.size() != input.tabs.size()
+		|| old.runs.size() != input.runs.size()) {
+		return false;
+	}
+	for (size_t i = 0; i < input.tabs.size(); i++) {
+		if (old.tabs[i].position != input.tabs[i].position
+			|| old.tabs[i].kind != input.tabs[i].kind)
+			return false;
+	}
+	for (size_t i = 0; i < input.runs.size(); i++) {
+		if (!same_runs(old.runs[i], input.runs[i]))
+			return false;
+	}
+	return true;
 }
 
 
@@ -378,6 +484,14 @@ utf8_get(const char* text, int32 length, int32 offset, int32* used)
 }
 
 
+//! The bytes `c` takes in UTF-8.
+static int32
+utf8_size(uint32 c)
+{
+	return c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+}
+
+
 // One slice of a run after capitals are applied. `small` is drawn smaller.
 struct CapsPiece {
 	std::string		text;
@@ -406,6 +520,10 @@ caps_pieces(const std::string& piece, uint32 flags, std::vector<CapsPiece>* out)
 		uint32 c = utf8_get(piece.c_str(), length, i, &used);
 		i += used;
 		uint32 upper = BUnicodeChar::ToUpper(c);
+		// A capital that takes another number of bytes would move every
+		// offset after it: the letter stays as it is.
+		if (utf8_size(upper) != used)
+			upper = c;
 		bool lower = small && upper != c
 			&& BUnicodeChar::ToLower(c) == c;
 		if (!have) {
@@ -416,7 +534,13 @@ caps_pieces(const std::string& piece, uint32 flags, std::vector<CapsPiece>* out)
 			current.text.clear();
 			current.small = lower;
 		}
-		utf8_put(&current.text, all || lower ? upper : c);
+		uint32 shown = all || lower ? upper : c;
+		if (utf8_size(shown) == used)
+			utf8_put(&current.text, shown);
+		else {
+			// A byte that is not UTF-8 stays itself, for the same reason.
+			current.text.append(piece, i - used, used);
+		}
 	}
 	if (have)
 		out->push_back(current);
@@ -617,7 +741,8 @@ DocumentLayout::DocumentLayout()
 	fBodyLines(0),
 	fWidth(0),
 	fParagraphChange(0),
-	fHeight(0)
+	fHeight(0),
+	fNumbering(NULL)
 {
 }
 
@@ -691,7 +816,10 @@ DocumentLayout::_Input(const BDocument& document,
 	if (attributes.list != 0
 		&& document.GetList(attributes.list, levels) == B_OK) {
 		BString text;
-		document.GetListLabel(where, &text);
+		if (fNumbering != NULL)
+			fNumbering->GetLabel(where, &text);
+		else
+			document.GetListLabel(where, &text);
 		const list_format& level = levels[attributes.list_level];
 		input.leftIndent = attributes.left_indent + level.indent;
 		input.firstIndent = 0;
@@ -724,6 +852,16 @@ DocumentLayout::_Input(const BDocument& document,
 			look.size = defaultSize;
 		std::string piece(textRun->Text(), textRun->Length());
 		if ((look.flags & B_CHAR_HIDDEN) != 0) {
+			// Hidden text has no place on the page: an entry of no length,
+			// so _Offset() and _DocumentOffset() step over it.
+			Field hidden;
+			hidden.start = documentOffset;
+			hidden.layoutStart = (int32)input.text.size();
+			hidden.layoutLength = 0;
+			hidden.length = textRun->Length();
+			hidden.kind = B_FIELD_NONE;
+			hidden.target = 0;
+			fields.push_back(hidden);
 			documentOffset += textRun->Length();
 			continue;
 		}
@@ -1127,6 +1265,10 @@ DocumentLayout::Layout(const BDocument& document)
 			&& document.GetCommentExtent(id, &range) == B_OK)
 			fComments.push_back(std::make_pair(id, range));
 	}
+	// The document does not change during the layout: its list items are
+	// counted once, in both passes.
+	BDocumentKit::BListNumbering numbering(&document);
+	fNumbering = numbering.InitCheck() == B_OK ? &numbering : NULL;
 	_Layout(document);
 	// A table of contents or a cross-reference shows page numbers of this
 	// layout: once more when they moved.
@@ -1134,6 +1276,7 @@ DocumentLayout::Layout(const BDocument& document)
 		_Layout(document);
 		_UpdatePageNumbers(document);
 	}
+	fNumbering = NULL;
 }
 
 
@@ -1632,13 +1775,13 @@ DocumentLayout::_Layout(const BDocument& document)
 				box.anchor.Set(fColumnX, y);
 
 				// The picture, decoded once for as long as it is shown.
-				uint64_t key = 14695981039346656037ULL;
+				// Every byte counts: two pictures that differ only
+				// in a few bytes are not mixed up.
 				size_t size = image->DataSize();
-				const uint8* data = (const uint8*)image->Data();
-				key = hash_value(key, size);
-				size_t step = std::max<size_t>(1, size / 4096);
-				for (size_t i = 0; i < size; i += step)
-					key = hash_value(key, data[i]);
+				const uint8* data = static_cast<const uint8*>(image->Data());
+				uint64_t key = hash_all_bytes(data, size);
+				key = hash_value(key, width);
+				key = hash_value(key, height);
 				std::map<uint64_t, std::shared_ptr<BBitmap> >::iterator found
 					= fBitmaps.find(key);
 				if (found != fBitmaps.end())
@@ -1649,8 +1792,9 @@ DocumentLayout::_Layout(const BDocument& document)
 						box.bitmap = found->second;
 					else if (size > 0) {
 						BMemoryIO stream(data, size);
-						box.bitmap.reset(BTranslationUtils::GetBitmap(
-							&stream));
+						box.bitmap.reset(shown_bitmap(
+							BTranslationUtils::GetBitmap(&stream), width,
+							height));
 					}
 					fBitmaps[key] = box.bitmap;
 				}
@@ -1729,7 +1873,8 @@ DocumentLayout::_Layout(const BDocument& document)
 				0, 0, input, attributes, box.label, box.labelX, box.fields);
 			std::shared_ptr<ParagraphLayout> layout;
 			std::map<uint64_t, Box>::iterator found = old.find(hash);
-			if (found != old.end())
+			if (found != old.end() && same_paragraph(found->second.layout,
+					found->second.label, input, box.label))
 				layout = found->second.layout;
 			else {
 				layout.reset(new ParagraphLayout);
@@ -1896,7 +2041,8 @@ DocumentLayout::_LayoutParagraphs(const BDocument& document,
 			attributes, box.label, box.labelX, box.fields);
 		std::shared_ptr<ParagraphLayout> layout;
 		std::map<uint64_t, Box>::iterator found = old.find(hash);
-		if (found != old.end())
+		if (found != old.end() && same_paragraph(found->second.layout,
+				found->second.label, input, box.label))
 			layout = found->second.layout;
 		else {
 			layout.reset(new ParagraphLayout);
@@ -2462,7 +2608,8 @@ DocumentLayout::_LayoutFlows(const BDocument& document,
 					box.labelX, box.fields);
 				std::shared_ptr<ParagraphLayout> layout;
 				std::map<uint64_t, Box>::iterator found = old.find(hash);
-				if (found != old.end())
+				if (found != old.end() && same_paragraph(found->second.layout,
+						found->second.label, input, box.label))
 					layout = found->second.layout;
 				else {
 					layout.reset(new ParagraphLayout);

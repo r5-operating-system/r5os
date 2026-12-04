@@ -32,6 +32,7 @@ class BView;
 
 
 namespace BDocumentKit {
+	class BListNumbering;
 	class BShapeBlock;
 	class BTable;
 }
@@ -306,6 +307,8 @@ private:
 			std::vector<std::pair<int32, document_extent> > fComments;
 			int32				fParagraphChange;
 			float				fHeight;
+			// The list labels of one Layout(), counted once per flow.
+			BDocumentKit::BListNumbering* fNumbering;
 };
 
 
