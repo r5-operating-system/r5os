@@ -55,6 +55,67 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   memory problem in the Skia path, not this race. Not run on the reference
   machine. Logs: `generated/as-3933/`.
 
+## 2026-12-04 - IPv6: several routers, DHCPv6 that follows them, and addresses without the MAC (#4865, #4866, #4868, Janos Szenfner)
+
+- Problem: `SLAACClient` kept one router, so every advertisement could move the default route, and a router going away left no fallback. DHCPv6 ran on every link, also where the routers said M=0 O=0 or where there was no router at all. The global SLAAC address was built from the MAC address. Janos's three pull requests addressed this; they conflicted with each other and with #4881, and two review points were open. Testing them also found that DHCPv6 had never worked in R5: its socket bound the link-local address while that address was still tentative, `ipv6_bind()` answered `B_ERROR` ("bind: General system error", also on `main`), and the client stopped.
+- Change, taken from Janos's pull requests with his name on the commits, then fixed here:
+  - One router table in `SLAACClient` (8 entries) for both uses. The default route goes to the router with the highest RFC 4191 preference and stays on an equal one; a router that ends its lifetime or sends lifetime 0 is dropped as a default router. A router with lifetime 0 still counts for the M and O flags (RFC 4861 section 4.2), for 1800 seconds after its last advertisement; #4865 had dropped those routers, and the owner's LAN only has such routers.
+  - The flags of all routers together go to `DHCPv6Client`: nothing before the first advertisement or with M=0 O=0, Information-Request with M=0 O=1, Solicit only with M=1. A lease that is installed keeps renewing whatever the flags say. A DHCPv6 client that is made again gets the flags already known.
+  - Stable privacy addresses (RFC 7217): SHA-256 of the prefix, the interface name, a counter and a 32-byte key in `/boot/system/settings/network/ipv6_privacy_key`. Each candidate is added tentative, checked with DAD, then promoted; on a collision the next counter is tried, up to three. Reserved interface IDs are skipped. #4866 made the key with `link()`, which BFS does not support (`B_UNSUPPORTED`), so no key was ever made and the MAC address stayed in use; a process lock and `rename()` replace it.
+  - DHCPv6 now retries the bind for up to 30 seconds, until DAD of the link-local address has finished.
+  - After a net_server restart, an old default route no longer blocks the new one (`B_FILE_EXISTS`): it is replaced.
+  - The net_server `Jamfile` in `distro/rest` adds `libroot` for SHA-256; `apply-ipv6.py` and `apply-zeroconf.py` no longer patch it.
+- Tested (4 Dec 2026, AMD64): three builds with `scripts/build-locked.sh` (exit 0) and three QEMU boots with KVM on a private image copy, one e1000 on a socket network with three scripted routers and a DHCPv6 server (`generated/ipv6-test.py`). The first two boots found the `link()` key, the bind failure and the route after a restart. The third boot: the first privacy address was claimed by the test, R5 logged "in use, trying the next address" and took the next one; the default route went to fe80::2, then to fe80::3 (high preference), then back to fe80::2 when fe80::3 sent lifetime 0; with M=1 from a lifetime-0 router DHCPv6 sent Solicit and Request and installed 2001:db8:1::100; after the router said M=0 the lease still renewed twice; after a net_server restart the same privacy address and the default route came back. No panic.
+- Limits: QEMU only, with routers and a server played by a script; no real LAN, no VirtualBox bridged run, no hardware. The key is made once per system; the RFC 7217 counter is not stored, so after a collision the address can change once the colliding host is gone. A router table of 8 that is full ignores further routers (logged). ARM64 and RISC-V not tested.
+
+## 2026-12-04 - Ethernet drivers copy ioctl buffers with user_memcpy (SMAP)
+
+- Problem: the SMAP audit (`generated/research-4dec/04-smap.md`) found that
+  the control hooks of usb_ecm, usb_ncm and usb_rndis, and the multicast
+  ioctls of virtio_net, load and store through the ioctl buffer directly.
+  The network stack passes kernel memory, so a normal boot does not hit it;
+  a program that opens `/dev/net/...` and calls the ioctl passes a user
+  pointer, and under SMAP the kernel enters the debugger. A look at the
+  other ethernet drivers in the image found the same in usb_davicom
+  (address, frame size, non-blocking, promiscuous, multicast, link state,
+  link-state semaphore), etherpci (address, non-blocking, multicast) and
+  wb840 (address, non-blocking, frame size; it also printed the address
+  back out of the caller's buffer). The FreeBSD compat layer
+  (`device_hooks.c`) already used `user_memcpy`.
+- What changed: those seven drivers are now copies in `distro/kernel`
+  (original licence kept; etherpci is Be Sample Code), installed by
+  `install_usb_stability()` in `scripts/apply-kernel-bugs.py`. Every ioctl
+  that reads or writes the caller's buffer copies it with `user_memcpy` into
+  or out of a kernel copy, checks the length, and returns `B_BAD_ADDRESS`
+  on a failed copy. No `IS_USER_ADDRESS` gate: the stack calls with kernel
+  addresses, which `user_memcpy` accepts, and `_user_ioctl` already rejects
+  a kernel address from a program. R5 lines are SPDX snippets (MIT).
+- `DHCPClient` now checks that the link address is 6 bytes before it copies
+  the MAC, the same check `NetServer` makes
+  (`generated/research-4dec/05-crashes.md`). Another length returns
+  `B_BAD_VALUE`.
+- Test: `distro/tests/kernel/ether_ioctl_test.cpp` (built by
+  `scripts/build-stability-tests.sh`) calls GETADDR, GETFRAMESIZE,
+  GET_LINK_STATE, ADDMULTI and REMMULTI on every `/dev/net` device with an
+  mmap'd user page, then the same calls on an unmapped page.
+  `scripts/qemu-stability-tests.py` got `STAB_CPU`; the run used
+  `scripts/ether-ioctl-root.sh` and `scripts/ether-ioctl-guest.sh`.
+- Tested: one build (`build-locked.sh`, all seven drivers compiled) and one
+  QEMU/KVM boot, `-cpu host,+smap,+smep`, virtio-net, usernet. Serial log
+  shows `enable SMEP` and `enable SMAP`. As root and again as the signed-in
+  user: all calls succeed on `/dev/net/virtio/0`, and the unmapped page
+  returns `Bad address` for each call. No SMAP violation, no panic, no
+  debugger. DHCP gave 10.0.2.15 before and after the test. Log:
+  `generated/smap-fix-4dec/`.
+- Limits: only virtio_net ran. usb_ecm, usb_ncm, usb_rndis, usb_davicom,
+  etherpci and wb840 are compiled, not run (QEMU's `usb-net` emulates
+  RNDIS/ECM but was not in this run). The ping in the session script
+  failed with "Operation not allowed": a standard account may not open a
+  raw socket; the address stayed, but traffic after the test was not
+  proven. The test was not run against the old drivers to show the fault.
+  The USB bulk path (`queue_bulk` with a user buffer in Read/Write) was not
+  followed. Not run on the 5625U.
+
 ## 2026-12-04 - Tracker reads many directory names per call
 
 - Problem: filling a Tracker folder asked the file system for one name at a

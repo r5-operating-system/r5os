@@ -486,6 +486,13 @@ def install_usb_stability() -> None:
         "src/add-ons/kernel/bus_managers/usb/usb.cpp",
         "headers/os/drivers/usb/R5USBSpeed.h",
         "src/add-ons/kernel/drivers/network/ether/usb_ecm/ECMDevice.cpp",
+        # R5: ethernet ioctl buffers through user_memcpy (SMAP)
+        "src/add-ons/kernel/drivers/network/ether/usb_ncm/NCMDevice.cpp",
+        "src/add-ons/kernel/drivers/network/ether/usb_rndis/RNDISDevice.cpp",
+        "src/add-ons/kernel/drivers/network/ether/usb_davicom/DavicomDevice.cpp",
+        "src/add-ons/kernel/drivers/network/ether/virtio/virtio_net.cpp",
+        "src/add-ons/kernel/drivers/network/ether/etherpci/etherpci.c",
+        "src/add-ons/kernel/drivers/network/ether/wb840/device.c",
     )
     for relative in files:
         source = source_root / relative

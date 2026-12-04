@@ -17,6 +17,8 @@ Optional, for another round of tests with the same harness:
   STAB_ROOT   a script run as root by a launch job once the volumes are
               mounted (for calls that need root)
   STAB_DEADLINE  seconds from boot before the run is stopped
+  STAB_CPU    the QEMU -cpu value instead of "host", e.g.
+              "host,+smap,+smep"
 """
 
 import json
@@ -192,7 +194,7 @@ def main():
                    "file=%s,format=raw,if=ide,index=1,media=disk" % disk2]
     qemu = subprocess.Popen([
         "qemu-system-x86_64", "-name", "R5-stab",
-        "-machine", "pc,accel=kvm", "-cpu", "host", "-m", "4096",
+        "-machine", "pc,accel=kvm", "-cpu", os.environ.get("STAB_CPU", "host"), "-m", "4096",
         "-smp", "4", "-display", "none"] + drives + [
         "-vga", "std", "-usb", "-device", "usb-tablet",
         "-object", "rng-random,id=rng0,filename=/dev/urandom",
