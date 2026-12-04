@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+SubDir HAIKU_TOP src apps quickpreview ;
+
+UsePrivateHeaders shared ;
+
+Application QuickPreview :
+	PreviewWindow.cpp
+	QuickPreviewApp.cpp
+	: be media translation libr5ui.so libr5icons.so localestub libshared.a
+		[ TargetLibstdc++ ]
+	: QuickPreview.rdef
+;
+
+DoCatalogs QuickPreview :
+	x-vnd.R5-QuickPreview
+	:
+	PreviewWindow.cpp
+	;

@@ -3,7 +3,7 @@
 
 # Tracker 2027
 
-Design, 4 Dec 2026. This covers four Tracker improvements the owner chose to design first: quick preview, folder size, file work (a zip as a folder, renaming many files at once, the copy queue and its conflict question) and more thumbnails. Nothing here is built. A build starts only when the owner says "bouw het".
+Design, 4 Dec 2026. This covers four Tracker improvements the owner chose to design first: quick preview, folder size, file work (a zip as a folder, renaming many files at once, the copy queue and its conflict question) and more thumbnails. The owner said "bouw het" on 4 Dec 2026. Steps 1 to 4 landed in #4915; step 5 (Quick Preview) is described under section 1, "Built so far". Step 6 is not built.
 
 Mockups: `tracker/` (light and dark, glass and no GPU, font 12). `tracker/tracker.html` shows every state; the PNGs are drawn from it.
 
@@ -44,6 +44,12 @@ Tracker keeps its Haiku and BeOS feel. In #4821 the owner rejected a Finder-styl
 - A folder shows its icon, its size (from section 2) and how many items it has. A file the preview cannot show gets its icon and details: the same window, never an error.
 - A video plays with sound from the start. A click pauses it, and the bar gets a position slider. Audio is a cover (or the icon) with the same slider.
 - Writan documents, ODT, DOCX and RTF first appear as text with their styles (bold, headings, lists) in a white column. Once Writan's page layout is in a shared library (a Writan round, `docs/design/QUILL.md`, "Quill writes the Tracker preview"), the preview shows the real pages, as in `previewdoc-dark-glass.png`.
+
+### Built so far
+
+4 Dec 2026, step 5: the program, Space in a Tracker window (also on the Desktop and in open and save panels, which share `BPoseView`), the preview button on the file under the mouse, ‹ › and the arrows, the place in the window ("5 of 10"), the details line, Open with and Enter, Space and Esc to close, the remembered window size, and the Tracker selection following the preview. Pictures, a video's first frame (the video frame translator), text, documents as styled text, folders and anything else as its icon with details.
+
+Not yet: video and audio playback (a video shows its frame and length, audio its icon and length), PDF pages (they wait for the PDFium translator), the button on the selected file for a touch screen (Haiku has no call that says a touch screen is the only pointer), and the folder size for a folder reached with the arrows (Tracker passes it only for the file the preview opens with; the item count is always there).
 
 ### Where it lives
 

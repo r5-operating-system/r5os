@@ -118,6 +118,9 @@ for patch in apply-deskbar-bugs.py apply-tracker-desktop.py apply-ui-shell.py ap
 done
 # Writan and the Document Kit (docs/WRITAN.md); after apply-r5ui.py.
 python3 "$ROOT/scripts/apply-writan.py" "$ROOT/haiku"
+# Quick Preview (docs/design/TRACKER-2027.md); after Aomi and Writan, whose
+# lines it follows.
+python3 "$ROOT/scripts/apply-quickpreview.py" "$ROOT/haiku"
 # Translations of R5's own programs (distro/catalogs, docs/TRANSLATIONS.md).
 python3 "$ROOT/scripts/catalogs.py" apply "$ROOT/haiku" "$ROOT"
 sans="$ROOT/haiku/headers/private/kernel/boot/images-sans-tm.h"

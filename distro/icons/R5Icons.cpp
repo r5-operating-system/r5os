@@ -837,6 +837,15 @@ glyph_paint(BView* view, r5_glyph which, BRect frame, float factor)
 			glyph_line(view, space, 15, 4, 15, 20);
 			break;
 
+		case R5_GLYPH_PREVIEW:
+			// the back square, only where the front one does not cover it
+			glyph_line(view, space, 3.5f, 3.5f, 14.5f, 3.5f);
+			glyph_line(view, space, 14.5f, 3.5f, 14.5f, 9.5f);
+			glyph_line(view, space, 3.5f, 3.5f, 3.5f, 14.5f);
+			glyph_line(view, space, 3.5f, 14.5f, 9.5f, 14.5f);
+			glyph_box(view, space, 9.5f, 9.5f, 20.5f, 20.5f);
+			break;
+
 		default:
 			break;
 	}
@@ -893,7 +902,7 @@ static BBitmap*
 glyph_render(r5_glyph which, BRect paint, BRect bounds, rgb_color color)
 {
 	// The last glyph of enum r5_glyph; update it with every new glyph.
-	if (which < R5_GLYPH_POWER || which > R5_GLYPH_PANEL)
+	if (which < R5_GLYPH_POWER || which > R5_GLYPH_PREVIEW)
 		return NULL;
 
 	int32 width = bounds.IntegerWidth() + 1;
