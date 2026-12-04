@@ -259,18 +259,30 @@ ServerWindow::~ServerWindow()
 	// and AS_R5_SET_VIEW_GLASS or AS_R5_SHARE_IMAGES would find a deleted
 	// view. Under the all-windows lock, which those handlers hold for
 	// their lookup.
+	// GitHub #3933: the tokens go even if the lock fails; left behind,
+	// they would point the app's lookups at deleted views. The app waits
+	// for this window (~ServerApp), so its token space is still there.
 	if (App() != NULL && fWindow.IsSet() && fWindow->TopView() != NULL
-		&& fDesktop != NULL && fDesktop->LockAllWindows()) {
+		&& fDesktop != NULL) {
+		bool locked = fDesktop->LockAllWindows();
 		remove_view_tokens(App()->ViewTokens(), fWindow->TopView());
 		// M11 fourth review: and its shared views end, before the app
 		// (and its token space) can go.
 		if (Compositor* compositor = fDesktop->GetCompositor())
 			compositor->ShareWindowGone(fWindow.Get());
-		fDesktop->UnlockAllWindows();
+		if (locked)
+			fDesktop->UnlockAllWindows();
 	}
 // SPDX-SnippetEnd
 
-	if (!fWindow->IsOffscreenWindow()) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// GitHub #3933: ServerApp::_CreateWindow() deletes a window whose Init()
+	// failed before it made its Window; there is nothing to take off the
+	// desktop then.
+	if (fWindow.IsSet() && !fWindow->IsOffscreenWindow()) {
+// SPDX-SnippetEnd
 		fWindowAddedToDesktop = false;
 		fDesktop->RemoveWindow(fWindow.Get());
 		fDesktop = NULL;

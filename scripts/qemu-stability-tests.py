@@ -17,6 +17,7 @@ Optional, for another round of tests with the same harness:
   STAB_FILES  the programs to plant from TESTS, space-separated
   STAB_ROOT   a script run as root by a launch job once the volumes are
               mounted (for calls that need root)
+  STAB_DEADLINE  seconds from boot before the run is stopped
   STAB_CPU    the QEMU -cpu value instead of "host", e.g.
               "host,+smap,+smep"
 """
@@ -217,7 +218,10 @@ def main():
         clicks = [(120, 912, 584), (135, 640, 474), (180, 912, 584),
                   (195, 640, 474)]
         seen = 0
-        deadline = time.time() + int(seconds) + 900
+        # STAB_DEADLINE: seconds from boot for a guest script that runs
+        # longer than the stress time plus 15 minutes
+        deadline = time.time() + int(
+            os.environ.get("STAB_DEADLINE", int(seconds) + 900))
         while time.time() < deadline and qemu.poll() is None:
             time.sleep(0.5)
             if not started:

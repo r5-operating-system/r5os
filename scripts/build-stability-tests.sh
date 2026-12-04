@@ -7,6 +7,8 @@
 #                                  (GitHub #3012)
 #   window_stress                  many windows opened and closed quickly
 #                                  (GitHub #3933, #3409)
+#   app_quit_stress                apps quit while app_server still closes
+#                                  their windows (GitHub #3933)
 #   time_test                      time without a system call (performance
 #                                  phase 3, scripts/perf3-guest.sh)
 #   ether_ioctl_test               ethernet ioctls with user buffers (SMAP,
@@ -35,5 +37,8 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/kernel/ether_ioctl_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/window_stress" \
 	"$WIN/distro/tests/app_server/window_stress.cpp" \
+	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/app_quit_stress" \
+	"$WIN/distro/tests/app_server/app_quit_stress.cpp" \
 	-L"$LIBS/kits" -lbe
 ls -l "$OUT"

@@ -207,6 +207,59 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   `generated/kernel-audit-qemu-2026-12-04/`. Not tested: the 5625U and the
   X1 (MSI moves on real hardware with per-CPU counts, NVMe throughput, A4
   and A5 on Intel), ARM64 and RISC-V (only the `vm_init` check is shared).
+## 2026-12-04 - app_server: an app no longer goes while its windows are still closing (#3933)
+
+- Problem: app_server stopped with "double free" in
+  `BTokenSpace::RemoveToken` <- `remove_view_tokens` <- `~ServerWindow`
+  (twice on 4 Dec in QEMU, shortly after the desktop came up). `~ServerApp`
+  waited only 3 s for each of its windows; on a timeout it logged
+  "ServerWindow doesn't respond!" and went on, freeing the app and with it
+  its view token space. `~ServerWindow` first takes the all-windows lock
+  (R5, M11 review), then removes the view tokens and only then takes itself
+  off the app's window list. A window that waited more than 3 s for that
+  lock (any thread holding the desktop read lock that long) then erased
+  tokens from a freed map. Upstream Haiku has the same 3 s timeout. The
+  kernel read-ahead (#4891) most likely only changed the timing; which
+  thread held the lock in the 4 Dec runs is not known.
+- What changed: `~ServerApp` (`distro/rest/.../ServerApp.cpp`) waits until
+  its window list is empty. A window that takes longer than 3 s is logged
+  once ("ServerWindow doesn't respond after 3 s, still waiting") and waited
+  for. `~ServerWindow` removes the view tokens even when the all-windows
+  lock fails, and no longer dereferences an unset `fWindow` when
+  `ServerApp::_CreateWindow()` deletes a window whose `Init()` failed.
+  No API or libbe change.
+- Test: new `distro/tests/app_server/app_quit_stress` (built by
+  `scripts/build-stability-tests.sh`) and `scripts/app-quit-stress-guest.sh`
+  for `scripts/qemu-stability-tests.py` (new `STAB_DEADLINE`). Client teams
+  open 2 to 5 windows with 40 nested views each and quit in four ways
+  (normal quit, windows closed from other threads, `_exit()`, killed while
+  drawing). A blocker team keeps the desktop read lock busy with long
+  picture draws, so a closing window waits longer than 3 s.
+- Tested, QEMU (KVM), after merging main with the Skia memory fix (#4917),
+  one build, the final test (Haiku team calls, 300 s limit, blocker picture
+  of 256 ops), 4 Dec 2026:
+  - Painter (`gpu_draw false`): PASS, 150 teams with the blocker (1.0 s per
+    draw) in 36 s, 200 without in 8 s, `window_stress` PASS (7550 windows
+    in 120 s). No team hung, no ServerApp of a finished client left,
+    app_server the same team (112) from start to end. 5 windows took
+    longer than 3 s while their app quit.
+  - Skia on Lavapipe: PASS, 150 teams with the blocker (11.6 s per draw)
+    in 540 s, 200 without in 24 s, `window_stress` PASS (1284 windows in
+    120 s). No team hung, no stale ServerApp, app_server the same team
+    (112), no out-of-memory message. 75 windows took longer than 3 s while
+    their app quit; before this change each of those freed the app under a
+    running window.
+  - An earlier Painter run of a first test version (4 Dec) also kept
+    app_server up, with 122 slow windows; that version's FAIL came from
+    the test itself (`kill_team(B_CURRENT_TEAM)` does nothing, 180 s
+    limit too short), both fixed.
+- Seen, not part of this fix: at the end of the Painter run a Lavapipe
+  worker thread stopped with a segment violation in `libvulkan_lvp.so`
+  (no app_server frame in the stack), right after `window_stress` ended.
+  The run had already passed; which team the thread belonged to is not in
+  the log. Not reproduced.
+- Not tested: RADV, the reference machine. Logs: `generated/as-3933/`
+  (`run2-painter`, `run2-skia`).
 
 ## 2026-12-04 - IPv6: several routers, DHCPv6 that follows them, and addresses without the MAC (#4865, #4866, #4868, Janos Szenfner)
 
