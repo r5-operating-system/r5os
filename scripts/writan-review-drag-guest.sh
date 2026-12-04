@@ -86,6 +86,15 @@ say slowdrag 230 300 262 597
 sleep 3
 say shot drag-moved
 sleep 1
+# With Control the moved words (still selected) are copied to "Tab:".
+say keydown ctrl
+sleep 1
+say slowdrag 300 597 207 543
+sleep 1
+say keyup ctrl
+sleep 2
+say shot drag-copied
+sleep 1
 
 # Another program drags text, then a picture file, onto the page.
 $TOOL source $RT/pic.png > /dev/dprintf 2>&1 &

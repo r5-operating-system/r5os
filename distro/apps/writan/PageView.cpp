@@ -685,6 +685,17 @@ PageView::_InvalidateCaret()
 }
 
 
+/*!	Only the drop caret is drawn again while something is dragged over the
+	page, as BTextView::_DragCaret() does: a whole page on every mouse move
+	made the window fall seconds behind, and a drop seemed to come late.
+*/
+void
+PageView::_InvalidateDropCaret()
+{
+	Invalidate(_ToView(fLayout.CaretRect(fDropPosition)).InsetByCopy(-3, -2));
+}
+
+
 character_attributes
 PageView::_AttributesAt(const document_location& position) const
 {
@@ -1750,10 +1761,17 @@ PageView::MouseMoved(BPoint where, uint32 transit,
 		bool showDrop = dragMessage != NULL && transit != B_EXITED_VIEW
 			&& transit != B_OUTSIDE_VIEW;
 		if (showDrop || fDropShown) {
-			fDropShown = showDrop;
-			if (showDrop)
-				fDropPosition = fLayout.PositionAt(_ToCanvas(where));
-			Invalidate();
+			document_location position = showDrop
+				? fLayout.PositionAt(_ToCanvas(where)) : fDropPosition;
+			if (showDrop != fDropShown
+				|| compare_positions(position, fDropPosition) != 0) {
+				if (fDropShown)
+					_InvalidateDropCaret();
+				fDropShown = showDrop;
+				fDropPosition = position;
+				if (fDropShown)
+					_InvalidateDropCaret();
+			}
 		}
 		if (dragMessage == NULL)
 			_UpdateCursor(where);
@@ -1919,8 +1937,9 @@ PageView::_StartDrag(BPoint where)
 void
 PageView::_Dropped(BMessage* message)
 {
+	if (fDropShown)
+		_InvalidateDropCaret();
 	fDropShown = false;
-	Invalidate();
 	BPoint point = message->DropPoint();
 	ConvertFromScreen(&point);
 	document_location position = fLayout.PositionAt(_ToCanvas(point));
@@ -2164,6 +2183,12 @@ PageView::_CancelInputMethod()
 void
 PageView::MessageReceived(BMessage* message)
 {
+	// A dropped message first, whatever it is, as in BTextView.
+	if (message->WasDropped()) {
+		_Dropped(message);
+		return;
+	}
+
 	switch (message->what) {
 		case MSG_CARET_BLINK:
 			if (!HasSelection() && IsFocus() && fActive) {
@@ -2210,10 +2235,6 @@ PageView::MessageReceived(BMessage* message)
 			_FinishEditor(false);
 			break;
 		default:
-			if (message->WasDropped()) {
-				_Dropped(message);
-				break;
-			}
 			BView::MessageReceived(message);
 			break;
 	}

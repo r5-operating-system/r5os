@@ -175,6 +175,7 @@ private:
 			void				_SelectionChanged();
 			void				_DocumentChanged();
 			void				_InvalidateCaret();
+			void				_InvalidateDropCaret();
 			void				_InvalidateSelection();
 			bool				_DeleteImage();
 			bool				_BlockNextTo(const document_location& caret,
