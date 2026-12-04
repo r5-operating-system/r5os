@@ -54,16 +54,47 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   10.1.1.20 and answered further requests for that address. `openssl version`
   was OpenSSL 3.5.9. `openssl s_client` to example.com negotiated TLS 1.3 and
   verified the certificate. `ssh -V` was OpenSSH_10.6p2.
-- Limits: no real hardware and no LAN. QEMU's user network cannot shorten
-  its lease, so that renewal was not observed. The second NIC, with no DHCP
-  server, stayed "configuring" and did not show a 169.254 address before the
-  boot ended. The FAT volume was recognised and not mounted, and its name
-  was the generic size string, not R5FAT, so the file on it was not read.
-  XFS was not recognised, including an image without metadata CRCs. `sshd`
-  refused to start without an absolute path, and `ssh` to localhost was
-  refused. WebPositive was started headless; the page load was not confirmed.
-  The `zstd` command is not in the image. The lead session still has to try
-  this on a real LAN.
+- Limits of that first run: no real hardware and no LAN. QEMU's user network
+  cannot shorten its lease. WebPositive was started headless; the page load
+  was not confirmed. The `zstd` command is not in the image. Four items
+  failed in that run; all four were checked again against `main` below.
+- Compared with `main` (4 Dec 2026, AMD64): `origin/main` 8abfa6ca89d was
+  built with `scripts/build-locked.sh` from a separate worktree, then this
+  branch, and both images were booted once with the same root launch job
+  (`generated/janos-compare.py`, same disks, private image copies, logs in
+  `generated/janos-qemu/main-*` and `batch-*`). Both images gave the same
+  result for every item, so none of the four is a regression:
+  - FAT: the 16 MiB test disk was made with `mkfs.fat -F 32` but has only
+    32,232 clusters. R5, like Haiku and Windows, decides the FAT type by the
+    cluster count, so it reads that disk as FAT16 and finds no label and no
+    root directory. A valid 64 MiB FAT32 disk (129,022 clusters, label
+    R5FAT) is named R5FAT and `mount -t fat` reads `folder/hello.txt` on
+    main and on this branch. The 16 MiB disk fails the same way on both
+    ("Invalid Argument").
+  - XFS: the image does not ship the `xfs` add-on (it is not in
+    `SYSTEM_ADD_ONS_FILE_SYSTEMS`), so `mount -t xfs` says "No such device"
+    on main too. The XFS change compiles but is not tested in the guest.
+  - sshd: `sshd` needs an absolute path, which the first script did not
+    give. More important, the package's first-boot step (host keys and the
+    `sshd` user) did not run in a guest that nobody signed in to: the
+    transaction waits in `packages/administrative`, so `sshd` says "no
+    hostkeys available". With `ssh-keygen -A` and `useradd sshd` done by the
+    test script, OpenSSH 10.6p2 starts and `ssh user@localhost` logs in with
+    a key on both images. The `main` image here also carried OpenSSH 10.6p2
+    and OpenSSL 3.5.9: the shared WSL tree keeps this branch's HaikuPorts
+    pins after its build, and `main`'s pin script does not reset them. So
+    10.4p1 itself was not booted in this comparison.
+  - IPv4 link-local: the DHCP client never reports a failure. When
+    SELECTING times out it moves to REBINDING, then to INIT, and starts a
+    new DISCOVER round, so the fallback that sets the 169.254 address is
+    never reached. The second NIC stayed "configuring" for 180 seconds on
+    main and on this branch. That loop is old Haiku code and is not changed
+    here; the new probing code was not exercised.
+  - DHCP renewal with a 40 second lease: this branch renewed 8 times in the
+    window, main 4 times, both keeping 10.1.1.20.
+- Not tested: a real LAN, real hardware, a first boot that is signed in
+  to (where the package step should make the host keys), and XFS in the
+  guest.
 
 ## 2026-12-04 - app_server: a very wide bitmap no longer writes past its buffer
 
