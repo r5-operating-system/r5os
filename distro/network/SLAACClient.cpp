@@ -13,6 +13,7 @@
 
 #include <arpa/inet.h>
 #include <errno.h>
+#include <pthread.h>
 #include <fcntl.h>
 #include <net/if.h>
 #include <netinet/icmp6.h>
@@ -105,9 +106,13 @@ write_privacy_key(int fd, const uint8 key[32])
 
 // RFC 7217 stable privacy addresses need a secret that survives reboots but
 // is not derived from the MAC address. net_server owns this system-scope key;
-// it is never sent on the wire. Creation goes through a temporary file and an
-// atomic rename, then the final file is read back: when two interfaces race at
-// first boot, both use the key that won the rename instead of different keys.
+// it is never sent on the wire. Every network card's SLAACClient runs in this
+// one process, so a process lock keeps two cards from making two keys at the
+// first boot. The key is written to a temporary file and renamed into place:
+// BFS has no hard links, so link() cannot be used for this.
+static pthread_mutex_t sPrivacyKeyLock = PTHREAD_MUTEX_INITIALIZER;
+
+
 static bool
 load_or_create_privacy_key(uint8 key[32])
 {
@@ -121,42 +126,36 @@ load_or_create_privacy_key(uint8 key[32])
 
 	BString path = directory;
 	path << "/ipv6_privacy_key";
-	if (read_privacy_key(path, key))
-		return true;
 
-	uint8 newKey[32];
-	if (getentropy(newKey, sizeof(newKey)) != 0)
-		return false;
-
-	static int32 sTempKeyCounter;
-	BString temporary = directory;
-	temporary << "/.ipv6_privacy_key." << getpid() << "."
-		<< atomic_add(&sTempKeyCounter, 1);
-	int fd = open(temporary.String(), O_WRONLY | O_CREAT | O_EXCL, 0600);
-	if (fd < 0)
-		return false;
-	bool written = write_privacy_key(fd, newKey);
-	if (written && fsync(fd) != 0)
-		written = false;
-	if (close(fd) != 0)
-		written = false;
-	if (!written) {
-		unlink(temporary.String());
-		return false;
+	pthread_mutex_lock(&sPrivacyKeyLock);
+	bool result = read_privacy_key(path, key);
+	if (!result) {
+		uint8 newKey[32];
+		BString temporary = path;
+		temporary << ".new";
+		int fd = -1;
+		if (getentropy(newKey, sizeof(newKey)) == 0) {
+			fd = open(temporary.String(), O_WRONLY | O_CREAT | O_TRUNC,
+				0600);
+		}
+		if (fd >= 0) {
+			bool written = write_privacy_key(fd, newKey);
+			if (written && fsync(fd) != 0)
+				written = false;
+			if (close(fd) != 0)
+				written = false;
+			if (written && rename(temporary.String(), path.String()) == 0)
+				result = read_privacy_key(path, key);
+			else
+				unlink(temporary.String());
+		}
+		if (!result) {
+			syslog(LOG_ERR, "slaac: no IPv6 privacy key in %s: %s\n",
+				path.String(), strerror(errno));
+		}
 	}
-
-	// link(2), unlike rename(2), fails when another creator already won.
-	// That makes the winning key unambiguous. Both losers then read the
-	// existing file below, so every interface on the system uses one key.
-	if (link(temporary.String(), path.String()) != 0) {
-		int error = errno;
-		unlink(temporary.String());
-		if (error != EEXIST)
-			return false;
-	} else
-		unlink(temporary.String());
-
-	return read_privacy_key(path, key);
+	pthread_mutex_unlock(&sPrivacyKeyLock);
+	return result;
 }
 
 
@@ -511,6 +510,12 @@ SLAACClient::_ApplyDefaultRoute(const sockaddr_in6& from, uint32 ifIndex)
 			removed = true;
 	}
 	status_t routeStatus = routeInterface.AddDefaultRoute(gateway);
+	if (routeStatus == B_FILE_EXISTS) {
+		// A default route from before (net_server was restarted) is still
+		// there. Replace it with the router chosen now.
+		routeInterface.RemoveDefaultRoute(AF_INET6);
+		routeStatus = routeInterface.AddDefaultRoute(gateway);
+	}
 	if (routeStatus != B_OK) {
 		if (removed)
 			fHaveDefaultRoute = false;
@@ -939,7 +944,11 @@ SLAACClient::_ApplyPrefix(const in6_addr& rawPrefix, uint8 length, uint8 flags,
 		status_t dad = r5_ipv6_dad_until(Device(), ifIndex, fMAC, global,
 			&fStop);
 		if (dad != B_OK) {
-			interface.RemoveAddress(address);
+			status_t removed = interface.RemoveAddress(address);
+			if (removed != B_OK) {
+				syslog(LOG_ERR, "slaac %s: remove tentative %s failed: %s\n",
+					Device(), _ToString(global).String(), strerror(removed));
+			}
 			if (dad == B_NAME_IN_USE) {
 				syslog(LOG_INFO, "slaac %s: %s in use, trying the next "
 					"address\n", Device(), _ToString(global).String());
