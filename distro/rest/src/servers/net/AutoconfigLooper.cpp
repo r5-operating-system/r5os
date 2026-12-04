@@ -229,13 +229,15 @@ probe_ipv4_link_local(const char* deviceName, in_addr_t& result)
 
 	for (int attempt = 0; attempt < kLinkLocalCandidateCount; attempt++) {
 		uint8 random[2];
-		if (getentropy(random, sizeof(random)) != 0) {
-			close(socket);
-			return B_ERROR;
-		}
-		// 169.254.0.0/16 minus its first and last /24. The third octet is
-		// 1 through 254, the fourth is unrestricted.
-		uint32 host = (uint32)(1 + random[0] % 254) << 8 | random[1];
+		do {
+			if (getentropy(random, sizeof(random)) != 0) {
+				close(socket);
+				return B_ERROR;
+			}
+		} while (random[0] == 0 || random[0] == 255);
+		// 169.254.0.0/16 minus its first and last /24. Rejecting those
+		// two octets keeps the candidate uniform over the RFC 3927 range.
+		uint32 host = (uint32)random[0] << 8 | random[1];
 		in_addr_t candidate = htonl(0xa9fe0000 | host);
 
 		// Drop packets that arrived before this candidate's probe window.
@@ -263,6 +265,18 @@ probe_ipv4_link_local(const char* deviceName, in_addr_t& result)
 			return status;
 		}
 		if (!conflict) {
+			// Announce the new address twice, as RFC 3927 section 2.3
+			// specifies, before configuring it on the interface.
+			for (int announcement = 0; announcement < 2; announcement++) {
+				status = send_arp(socket, index, mac, candidate, candidate,
+					kArpRequest);
+				if (status != B_OK) {
+					close(socket);
+					return status;
+				}
+				if (announcement == 0)
+					snooze(2000000);
+			}
 			result = candidate;
 			close(socket);
 			return B_OK;
