@@ -9,6 +9,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-04 - app_server: a very wide bitmap no longer writes past its buffer
+
+- Problem: after the RenkuOS import (#4862), `BitmapManager::CreateBitmap()` still
+  accepted a width near 1 billion pixels. `get_bytes_per_row()` then wraps to a
+  small row size (`4 * 1073741888` gives 256), the buffer is small, and drawing
+  writes as if the bitmap were that wide. `ServerBitmap::BitsLength()` also
+  multiplies bytes per row and height in 32 bits before it widens the result.
+  Kevin Adams pointed out the width case in a review of RenkuOS/Source#891.
+- Change: `CreateBitmap()` refuses a width above `INT32_MAX / 8` and a size whose
+  bytes per row times height, counted in 64 bits, is above `INT32_MAX`. The
+  client gets the normal failure for a bitmap that cannot be made.
+- Tested: not built or booted; the stick build is the compile check.
+
 ## 2026-12-04 - Quill round 6: tracked changes and comments
 
 - **Problem:** Quill could not track changes or hold comments, and the DOCX reader dropped Word's deleted text and comments (named in the "what will be lost" note) (`docs/design/QUILL.md`, step 6).
