@@ -9,6 +9,54 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-04 - Ethernet drivers copy ioctl buffers with user_memcpy (SMAP)
+
+- Problem: the SMAP audit (`generated/research-4dec/04-smap.md`) found that
+  the control hooks of usb_ecm, usb_ncm and usb_rndis, and the multicast
+  ioctls of virtio_net, load and store through the ioctl buffer directly.
+  The network stack passes kernel memory, so a normal boot does not hit it;
+  a program that opens `/dev/net/...` and calls the ioctl passes a user
+  pointer, and under SMAP the kernel enters the debugger. A look at the
+  other ethernet drivers in the image found the same in usb_davicom
+  (address, frame size, non-blocking, promiscuous, multicast, link state,
+  link-state semaphore), etherpci (address, non-blocking, multicast) and
+  wb840 (address, non-blocking, frame size; it also printed the address
+  back out of the caller's buffer). The FreeBSD compat layer
+  (`device_hooks.c`) already used `user_memcpy`.
+- What changed: those seven drivers are now copies in `distro/kernel`
+  (original licence kept; etherpci is Be Sample Code), installed by
+  `install_usb_stability()` in `scripts/apply-kernel-bugs.py`. Every ioctl
+  that reads or writes the caller's buffer copies it with `user_memcpy` into
+  or out of a kernel copy, checks the length, and returns `B_BAD_ADDRESS`
+  on a failed copy. No `IS_USER_ADDRESS` gate: the stack calls with kernel
+  addresses, which `user_memcpy` accepts, and `_user_ioctl` already rejects
+  a kernel address from a program. R5 lines are SPDX snippets (MIT).
+- `DHCPClient` now checks that the link address is 6 bytes before it copies
+  the MAC, the same check `NetServer` makes
+  (`generated/research-4dec/05-crashes.md`). Another length returns
+  `B_BAD_VALUE`.
+- Test: `distro/tests/kernel/ether_ioctl_test.cpp` (built by
+  `scripts/build-stability-tests.sh`) calls GETADDR, GETFRAMESIZE,
+  GET_LINK_STATE, ADDMULTI and REMMULTI on every `/dev/net` device with an
+  mmap'd user page, then the same calls on an unmapped page.
+  `scripts/qemu-stability-tests.py` got `STAB_CPU`; the run used
+  `scripts/ether-ioctl-root.sh` and `scripts/ether-ioctl-guest.sh`.
+- Tested: one build (`build-locked.sh`, all seven drivers compiled) and one
+  QEMU/KVM boot, `-cpu host,+smap,+smep`, virtio-net, usernet. Serial log
+  shows `enable SMEP` and `enable SMAP`. As root and again as the signed-in
+  user: all calls succeed on `/dev/net/virtio/0`, and the unmapped page
+  returns `Bad address` for each call. No SMAP violation, no panic, no
+  debugger. DHCP gave 10.0.2.15 before and after the test. Log:
+  `generated/smap-fix-4dec/`.
+- Limits: only virtio_net ran. usb_ecm, usb_ncm, usb_rndis, usb_davicom,
+  etherpci and wb840 are compiled, not run (QEMU's `usb-net` emulates
+  RNDIS/ECM but was not in this run). The ping in the session script
+  failed with "Operation not allowed": a standard account may not open a
+  raw socket; the address stayed, but traffic after the test was not
+  proven. The test was not run against the old drivers to show the fault.
+  The USB bulk path (`queue_bulk` with a user buffer in Read/Write) was not
+  followed. Not run on the 5625U.
+
 ## 2026-12-04 - Tracker reads many directory names per call
 
 - Problem: filling a Tracker folder asked the file system for one name at a
