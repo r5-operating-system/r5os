@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 # Planted as /boot/home/writantest by writan-roundtrip-qemu.py. Opens every
-# Word sample in /boot/home/rt in Writan, saves it with File > Save as as
+# Word and ODT sample in /boot/home/rt in Writan, saves it with File > Save as as
 # q-<name>.docx and q-<name>.odt next to it, and opens both again. The
 # host watches /dev/dprintf for "writan:" and takes the screenshots, presses
 # the keys and types the names.
@@ -50,8 +50,10 @@ open_and_shoot() {
 	sleep 2
 }
 
-for file in $RT/word-*.docx; do
-	base=$(basename "$file" .docx)
+for file in $RT/word-*.docx $RT/odt-*.odt; do
+	[ -f "$file" ] || continue
+	base=$(basename "$file")
+	base=${base%.*}
 	quit_writan
 	open_and_shoot "$file" "$base-open"
 	save_as "q-$base.docx" "$base-panel-docx"
