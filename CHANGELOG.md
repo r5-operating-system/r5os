@@ -153,23 +153,31 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   (normal quit, windows closed from other threads, `_exit()`, killed while
   drawing). A blocker team keeps the desktop read lock busy with long
   picture draws, so a closing window waits longer than 3 s.
-- Tested, QEMU (KVM), Painter (`gpu_draw false`): app_server stayed the
-  same team through 92 teams with the blocker (7.4 s per draw), 128 without,
-  and `window_stress` (PASS, 7505 windows in 120 s). The syslog shows 122
-  windows that took longer than 3 s while their app quit; before this
-  change each of those freed the app under a running window. No ServerApp
-  of a finished client was left. The test reported FAIL for its own
-  reasons: one quit mode called `kill_team(B_CURRENT_TEAM)`, which does
-  nothing (there is no team 0), so those clients never ended; and with the
-  blocker the clients were slower than the 180 s limit. Both are fixed in
-  the test (kill with `SIGKILL`, 300 s, shorter blocker draws), and that
-  version has not run under Painter.
-- Not tested: Skia on Lavapipe. In both Skia runs app_server ran the guest
-  out of memory (4 GB) within seconds of the blocker's repeated gradient
-  picture draws (2048 ops, then 256 ops at 0.8 s per draw), was killed and
-  restarted, so the test never reached its clients. That is a separate
-  memory problem in the Skia path, not this race. Not run on the reference
-  machine. Logs: `generated/as-3933/`.
+- Tested, QEMU (KVM), after merging main with the Skia memory fix (#4917),
+  one build, the final test (Haiku team calls, 300 s limit, blocker picture
+  of 256 ops), 4 Dec 2026:
+  - Painter (`gpu_draw false`): PASS, 150 teams with the blocker (1.0 s per
+    draw) in 36 s, 200 without in 8 s, `window_stress` PASS (7550 windows
+    in 120 s). No team hung, no ServerApp of a finished client left,
+    app_server the same team (112) from start to end. 5 windows took
+    longer than 3 s while their app quit.
+  - Skia on Lavapipe: PASS, 150 teams with the blocker (11.6 s per draw)
+    in 540 s, 200 without in 24 s, `window_stress` PASS (1284 windows in
+    120 s). No team hung, no stale ServerApp, app_server the same team
+    (112), no out-of-memory message. 75 windows took longer than 3 s while
+    their app quit; before this change each of those freed the app under a
+    running window.
+  - An earlier Painter run of a first test version (4 Dec) also kept
+    app_server up, with 122 slow windows; that version's FAIL came from
+    the test itself (`kill_team(B_CURRENT_TEAM)` does nothing, 180 s
+    limit too short), both fixed.
+- Seen, not part of this fix: at the end of the Painter run a Lavapipe
+  worker thread stopped with a segment violation in `libvulkan_lvp.so`
+  (no app_server frame in the stack), right after `window_stress` ended.
+  The run had already passed; which team the thread belonged to is not in
+  the log. Not reproduced.
+- Not tested: RADV, the reference machine. Logs: `generated/as-3933/`
+  (`run2-painter`, `run2-skia`).
 
 ## 2026-12-04 - IPv6: several routers, DHCPv6 that follows them, and addresses without the MAC (#4865, #4866, #4868, Janos Szenfner)
 
