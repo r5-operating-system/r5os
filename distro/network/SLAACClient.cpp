@@ -167,17 +167,6 @@ SLAACClient::_EnsureLinkLocal(BNetworkInterface& interface)
 	uint32 ifIndex = interface.Index();
 	if (ifIndex == 0)
 		ifIndex = if_nametoindex(Device());
-	// Only another node holding the address stops us. DAD runs before the
-	// interface has any IPv6 address, so its socket may fail (no source to
-	// send from); that is not a collision, and refusing the link-local
-	// address would turn IPv6 off on the link (QEMU, link-local only LANs).
-	status_t dad = r5_ipv6_dad_until(Device(), ifIndex, fMAC, raw, &fStop);
-	if (dad == B_NAME_IN_USE || dad == B_CANCELED)
-		return dad;
-	if (dad != B_OK) {
-		syslog(LOG_INFO, "slaac %s: DAD could not run (%s); adding the "
-			"link-local address\n", Device(), strerror(dad));
-	}
 
 	BNetworkAddress local(raw, 0);
 	BNetworkAddress mask(AF_INET6, "ffff:ffff:ffff:ffff::", (uint16)0,
@@ -185,7 +174,25 @@ SLAACClient::_EnsureLinkLocal(BNetworkInterface& interface)
 	BNetworkInterfaceAddress address;
 	address.SetAddress(local);
 	address.SetMask(mask);
-	return interface.AddAddress(address);
+	address.SetFlags(IFAF_TENTATIVE);
+	status_t addStatus = interface.AddAddress(address);
+	if (addStatus != B_OK && addStatus != B_FILE_EXISTS)
+		return addStatus;
+
+	// RFC 4862: the link-local address stays tentative (cannot be used as a
+	// source or answer NDP) until DAD probes from :: and hears no collision.
+	status_t dad = r5_ipv6_dad_until(Device(), ifIndex, fMAC, raw, &fStop);
+	if (dad == B_NAME_IN_USE || dad == B_CANCELED) {
+		interface.RemoveAddress(local);
+		return dad;
+	}
+	if (dad != B_OK) {
+		syslog(LOG_INFO, "slaac %s: DAD could not run (%s); promoting the "
+			"link-local address\n", Device(), strerror(dad));
+	}
+
+	address.SetFlags(0);
+	return interface.SetAddress(address);
 }
 
 
@@ -569,10 +576,6 @@ SLAACClient::_ApplyPrefix(const in6_addr& rawPrefix, uint8 length, uint8 flags,
 		return B_OK;
 	}
 
-	status_t dad = r5_ipv6_dad_until(Device(), ifIndex, fMAC, global, &fStop);
-	if (dad != B_OK)
-		return dad;
-
 	BNetworkInterface interface(Device());
 	BNetworkAddress address(global, 0);
 	BNetworkAddress mask(AF_INET6, "ffff:ffff:ffff:ffff::", (uint16)0,
@@ -580,10 +583,26 @@ SLAACClient::_ApplyPrefix(const in6_addr& rawPrefix, uint8 length, uint8 flags,
 	BNetworkInterfaceAddress slotAddress;
 	slotAddress.SetAddress(address);
 	slotAddress.SetMask(mask);
+	slotAddress.SetFlags(IFAF_TENTATIVE);
 	status_t status = interface.AddAddress(slotAddress);
 	if (status != B_OK && status != B_FILE_EXISTS) {
-		syslog(LOG_ERR, "slaac %s: add %s failed: %s\n", Device(),
+		syslog(LOG_ERR, "slaac %s: add tentative %s failed: %s\n", Device(),
 			_ToString(global).String(), strerror(status));
+		return status;
+	}
+
+	status_t dad = r5_ipv6_dad_until(Device(), ifIndex, fMAC, global, &fStop);
+	if (dad != B_OK) {
+		interface.RemoveAddress(address);
+		return dad;
+	}
+
+	slotAddress.SetFlags(0);
+	status = interface.SetAddress(slotAddress);
+	if (status != B_OK) {
+		syslog(LOG_ERR, "slaac %s: promote %s failed: %s\n", Device(),
+			_ToString(global).String(), strerror(status));
+		interface.RemoveAddress(address);
 		return status;
 	}
 	slot->haveAddress = true;

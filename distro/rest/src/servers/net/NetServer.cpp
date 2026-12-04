@@ -535,14 +535,6 @@ NetServer::_ConfigureInterface(BMessage& message)
 		}
 	}
 
-	// Set up IPv6 Link Local address (based on MAC, if not loopback)
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-	_ConfigureIPv6LinkLocal(name);
-// SPDX-SnippetEnd
-
 	BMessage addressMessage;
 	for (int32 index = 0; message.FindMessage("address", index,
 			&addressMessage) == B_OK; index++) {
@@ -661,10 +653,15 @@ NetServer::_ConfigureInterface(BMessage& message)
 	}
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	if (!sawIPv6)
 		autoIPv6 = true;
+	// For automatic IPv6, SLAACClient adds the link-local address as tentative,
+	// runs RFC 4862 DAD, and promotes it only if unique. Static/disabled IPv6
+	// keeps immediate link-local assignment.
+	if (!autoIPv6)
+		_ConfigureIPv6LinkLocal(name);
 	if (startAutoConfig || autoIPv6) {
 // SPDX-SnippetEnd
 		// start auto configuration
