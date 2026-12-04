@@ -189,6 +189,10 @@ private:
 			void				_Init();
 			bool				_Gpu() const;
 			void				_Wake();
+			// 4 Dec 2026: wait for a run when the drawing since the last
+			// one holds too much GPU memory (SkiaTarget::PendingBytes())
+			bool				_OverPendingLimit() const;
+			void				_WaitForPending();
 
 private:
 			SkiaPainter*		fSkia;
