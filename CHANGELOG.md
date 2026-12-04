@@ -52,7 +52,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   the DOCX/ODT translators linked as executables without `main()`); fixed.
   The QEMU run found that RTF joined a lone high `\u` half with a low half
   later in the text; fixed (any other text or command clears it) and
-  checked in WritanHostileTest, compiled, not booted again.
+  checked in WritanHostileTest and booted in the second run below.
 - Tested: one AMD64 build (`build-locked.sh`, jam 0) and one scripted
   QEMU boot on a copy of that image (`writan-roundtrip-qemu.py` with
   `writan-review-guest.sh`). WritanHostileTest passed, the C1-C8 samples
@@ -64,10 +64,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   and ODT, and opened again. On Windows the 12 saved files parse as XML
   without control characters, each holds the tracked insertion (w:ins,
   text:changed-region), and Word opens all 6 DOCX files and sees it.
-  Not tested: drag and drop (the scripted drag started beside the
-  selection and made a new selection instead), input methods, the link
-  cursor with Command, auto-scroll; the RTF pair fix after the boot. No
-  real hardware.
+- Second scripted QEMU boot (`writan-review-drag-guest.sh`, with
+  `WritanGuestTool` from `distro/apps/writan/test` as a second program and
+  as a sender of `B_INPUT_METHOD_EVENT`, the way the input server sends
+  it). Passed: WritanHostileTest with the RTF pair fix (a lone half shows
+  as a box, the text after it stays); the I-beam over the page and the
+  pointing hand over a link with Command; an input method composition
+  drawn underlined at the caret and inserted when confirmed (limit: drawn
+  in the system font, not the document font).
+  Failed, so not tested as working and left out of What's new: dragging
+  the selection, a text and a file drop from another program, and
+  auto-scroll. The drop arrives only at the next mouse press, at a stale
+  drop caret; the auto-scroll shot scrolled, but after that late drop, so
+  it proves nothing. Cause not found yet (suspect: the mouse event mask
+  set in `PageView::MouseDown` around `DragMessage`). Follow-up. No real
+  hardware.
 
 ## 2026-12-04 - Writan round 7: floating pictures, TOC page numbers, Layout menu, AutoCorrect, Symbol, German hyphenation (build 10092)
 
