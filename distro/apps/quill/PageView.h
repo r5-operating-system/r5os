@@ -15,6 +15,7 @@
 
 
 class BMessageRunner;
+class BTextView;
 
 
 namespace Quill {
@@ -124,6 +125,31 @@ public:
 									const std::vector<document_extent>&
 										words);
 
+			// Round 6: tracked changes. With tracking on, typing, deleting,
+			// pasting and formatting are tracked under quill_author().
+			void				SetTrackChanges(bool track);
+			// The changes in the selection, or the one at the caret.
+			void				ReviewChange(bool accept);
+			void				ReviewAllChanges(bool accept);
+			// Selects the next (or previous) change; false at the end.
+			bool				NextChange(bool forward);
+
+			// Round 6: comments, as cards in a margin to the right of the
+			// page.
+			bool				ShowComments() const
+									{ return fShowComments; }
+			void				SetShowComments(bool show);
+			// A comment on the selection (the word at the caret), its card
+			// open for typing.
+			void				NewComment();
+			// The comment at the caret or chosen in the margin; 0: none.
+			int32				CurrentComment() const;
+			void				EditComment(int32 id);
+			void				ReplyToComment(int32 id);
+			void				SetCommentResolved(int32 id, bool resolved);
+			void				DeleteComment(int32 id);
+			bool				NextComment(bool forward);
+
 private:
 			BPoint				_ToCanvas(BPoint where) const;
 			BRect				_ToView(BRect canvas) const;
@@ -143,6 +169,22 @@ private:
 									const document_location& position) const;
 			// Command and click: a link or a table of contents entry.
 			bool				_FollowLink(BPoint canvas);
+
+			struct CommentCard;
+			// The canvas: the pages and, with comments shown, the margin.
+			float				_CanvasWidth() const;
+			void				_LayoutComments();
+			void				_DrawComments(BRect canvas);
+			int32				_CardAt(BPoint canvas) const;
+			void				_CommentMenu(int32 id, BPoint screen);
+			void				_StartEditor(int32 id, int32 mode);
+			void				_PlaceEditor();
+			void				_FinishEditor(bool keep);
+			// Changes the selection keeps (review), in the order of the
+			// text.
+			void				_ChangeRanges(
+									std::vector<document_extent>& ranges)
+									const;
 
 			BDocument*			fDocument;
 			BEditHistory*		fHistory;
@@ -167,6 +209,13 @@ private:
 			bool				fImageSelected;
 			document_location	fImage;
 			document_extent		fClickRange;
+			bool				fShowComments;
+			std::vector<CommentCard>* fCards;
+			int32				fChosenComment;
+			BTextView*			fEditor;
+			int32				fEditorComment;
+			int32				fEditorMode;	// 1 new, 2 edit, 3 reply
+			document_extent		fEditorRange;	// of a new comment
 };
 
 

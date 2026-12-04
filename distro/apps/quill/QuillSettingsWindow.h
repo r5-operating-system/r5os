@@ -13,6 +13,7 @@
 
 class BCheckBox;
 class BMenuField;
+class BTextControl;
 
 
 namespace Quill {
@@ -42,6 +43,7 @@ private:
 			BMenuField*			fFont;
 			BMenuField*			fSize;
 			BCheckBox*			fAutosave;
+			BTextControl*		fAuthor;
 };
 
 

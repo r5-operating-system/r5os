@@ -31,6 +31,10 @@ struct QuillPreferences {
 	bool			checkSpelling;	// Tools > Check spelling as you type
 	int32			zoom;			// percent
 	int32			typesVersion;	// the file types Quill set up
+	// Round 6: the name on tracked changes and comments ("": the full name
+	// of the account), and the comment margin (Review > Show comments).
+	BString			author;
+	bool			showComments;
 
 					QuillPreferences();
 
@@ -57,6 +61,11 @@ status_t quill_settings_directory(BString* path, const char* sub = NULL);
 BString quill_format_length(float points, int32 units);
 bool quill_parse_length(const char* text, int32 units, float* points);
 const char* quill_unit_label(int32 units);
+
+// The name on new changes and comments: the setting, else the full name of
+// the signed-in account, else its login name.
+BString quill_account_name();
+BString quill_author();
 
 
 #endif	// QUILL_PREFERENCES_H

@@ -32,6 +32,7 @@
 
 #include <ctype.h>
 #include <map>
+#include <time.h>
 #include <math.h>
 #include <new>
 #include <set>
@@ -282,6 +283,22 @@ private:
 									const BChartBlock* chart);
 			std::string			_Notes(int32 kind);
 
+			// Round 6: tracked changes and comments.
+			void				_ParagraphLook(pugi::xml_node pPr,
+									const BParagraph* paragraph,
+									const paragraph_attributes& a);
+			void				_Revision(pugi::xml_node node, int32 change);
+			pugi::xml_node		_ChangeWrapper(pugi::xml_node parent,
+									int32 change);
+			void				_FormatChange(pugi::xml_node run,
+									const character_attributes& a,
+									bool styled);
+			void				_CommentMark(pugi::xml_node paragraph,
+									const character_attributes& a);
+			std::string			_CommentID(int32 id);
+			std::string			_Comments();
+			std::string			_CommentsExtended();
+
 			std::string			_Document();
 			std::string			_Styles();
 			std::string			_Numbering();
@@ -323,6 +340,10 @@ private:
 				// in a header, footer, note or text box
 			int32				fChartCount;
 			bool				fHasContents;
+			int32				fRevisionID;
+			std::map<int32, std::string> fCommentIDs;
+				// document comment -> w:id
+			std::vector<int32>	fCommentOrder;
 };
 
 
@@ -336,7 +357,8 @@ Writer::Writer(const BDocument& document)
 	fBookmarkID(0),
 	fNoNotes(false),
 	fChartCount(0),
-	fHasContents(false)
+	fHasContents(false),
+	fRevisionID(1)
 {
 	fNoteCounts[0] = fNoteCounts[1] = 0;
 	_NameStyles();
@@ -634,11 +656,18 @@ Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source, bool styled)
 				_Note(paragraph, a, mask);
 			continue;
 		}
+		if (a.field == B_FIELD_COMMENT_START
+			|| a.field == B_FIELD_COMMENT_END) {
+			_CommentMark(paragraph, a);
+			continue;
+		}
 		if (a.field != B_FIELD_NONE)
 			continue;
 		const char* url = a.link != 0 ? fDocument.LinkAt(a.link) : NULL;
 		if (url == NULL || url[0] == '\0') {
-			_Text(paragraph, a, mask, run->Text(), run->Length());
+			pugi::xml_node into = _ChangeWrapper(paragraph, a.change);
+			_Text(into, a, mask, run->Text(), run->Length());
+			_FormatChange(into.last_child(), a, styled);
 			continue;
 		}
 		// A link: to a bookmark ("#name") or a web address.
@@ -653,7 +682,9 @@ Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source, bool styled)
 				true).c_str();
 		}
 		link.append_attribute("w:history") = "1";
-		_Text(link, a, mask, run->Text(), run->Length());
+		pugi::xml_node into = _ChangeWrapper(link, a.change);
+		_Text(into, a, mask, run->Text(), run->Length());
+		_FormatChange(into.last_child(), a, styled);
 	}
 	for (size_t i = 0; i < openBookmarks.size(); i++) {
 		paragraph.append_child("w:bookmarkEnd").append_attribute("w:id")
@@ -849,10 +880,10 @@ Writer::_Notes(int32 index)
 }
 
 
-pugi::xml_node
-Writer::_Paragraph(pugi::xml_node parent, const BParagraph* paragraph)
+void
+Writer::_ParagraphLook(pugi::xml_node pPr, const BParagraph* paragraph,
+	const paragraph_attributes& a)
 {
-	const paragraph_attributes& a = paragraph->Attributes();
 	std::string style = a.style != 0 ? _StyleID(a.style) : "";
 	const BStyle* paragraphStyle = fDocument.FindStyle(a.style);
 	if (paragraphStyle == NULL
@@ -890,8 +921,6 @@ Writer::_Paragraph(pugi::xml_node parent, const BParagraph* paragraph)
 	if (a.list != 0)
 		mask &= ~(B_PARAGRAPH_LEFT_INDENT | B_PARAGRAPH_FIRST_INDENT);
 
-	pugi::xml_node p = parent.append_child("w:p");
-	pugi::xml_node pPr = p.append_child("w:pPr");
 	if (styled)
 		set_value(pPr, "w:pStyle", style);
 	_ParagraphProperties(pPr, a, mask & B_PARAGRAPH_FLAGS, styled);
@@ -950,10 +979,45 @@ Writer::_Paragraph(pugi::xml_node parent, const BParagraph* paragraph)
 		set_value(pPr, "w:jc", kAlignments[a.alignment >= 0
 			&& a.alignment <= 3 ? a.alignment : 0]);
 	}
+}
+
+
+pugi::xml_node
+Writer::_Paragraph(pugi::xml_node parent, const BParagraph* paragraph)
+{
+	const paragraph_attributes& a = paragraph->Attributes();
+	const BStyle* paragraphStyle = fDocument.FindStyle(a.style);
+	bool styled = a.style != 0 && !_StyleID(a.style).empty()
+		&& paragraphStyle != NULL
+		&& paragraphStyle->Kind() == B_PARAGRAPH_STYLE_KIND;
+	pugi::xml_node p = parent.append_child("w:p");
+	pugi::xml_node pPr = p.append_child("w:pPr");
+	_ParagraphLook(pPr, paragraph, a);
 	// The look of an empty paragraph is its mark's.
 	if (paragraph->Length() == 0 && paragraph->CountRuns() > 0) {
 		const character_attributes& run = paragraph->RunAt(0)->Attributes();
 		_RunProperties(pPr, run, _RunMask(run, styled), false);
+	}
+	// Round 6: a tracked change of the paragraph's end (the mark), first in
+	// its w:rPr; a change of its look after everything else.
+	uint32 what = 0;
+	BString author;
+	if (a.change != 0
+		&& fDocument.GetChange(a.change, &what, &author, NULL) == B_OK) {
+		if ((what & (B_CHANGE_INSERT | B_CHANGE_DELETE)) != 0) {
+			pugi::xml_node mark = pPr.child("w:rPr");
+			if (!mark)
+				mark = pPr.append_child("w:rPr");
+			_Revision(mark.prepend_child((what & B_CHANGE_DELETE) != 0
+				? "w:del" : "w:ins"), a.change);
+		}
+		paragraph_attributes before;
+		if ((what & B_CHANGE_FORMAT) != 0
+			&& fDocument.GetChangeFormat(a.change, &before)) {
+			pugi::xml_node change = pPr.append_child("w:pPrChange");
+			_Revision(change, a.change);
+			_ParagraphLook(change.append_child("w:pPr"), paragraph, before);
+		}
 	}
 	if (!pPr.first_child())
 		p.remove_child(pPr);
@@ -1882,7 +1946,9 @@ Writer::_Document()
 		pugi::xml_node pPr = last.child("w:pPr");
 		if (!pPr)
 			pPr = last.prepend_child("w:pPr");
-		_SectionProperties(pPr.append_child("w:sectPr"), s);
+		pugi::xml_node change = pPr.child("w:pPrChange");
+		_SectionProperties(change ? pPr.insert_child_before("w:sectPr",
+			change) : pPr.append_child("w:sectPr"), s);
 	}
 	if (sections == 0)
 		body.append_child("w:p");
@@ -2107,6 +2173,8 @@ Writer::_Settings() const
 	pugi::xml_node root = start_part(xml, "w:settings");
 	root.append_attribute("xmlns:w") = kW;
 	// Before the notes, as CT_Settings orders them.
+	if (fDocument.TrackChanges())
+		root.append_child("w:trackRevisions");
 	if (fDocument.Hyphenation())
 		root.append_child("w:autoHyphenation");
 	// The separator lines of the notes, by their IDs in the notes parts.
@@ -2245,6 +2313,245 @@ Writer::_ContentTypes() const
 }
 
 
+// #pragma mark - tracked changes and comments (round 6)
+
+
+static std::string
+iso_time(time_t when)
+{
+	if (when <= 0)
+		when = time(NULL);
+	struct tm parts;
+	gmtime_r(&when, &parts);
+	char text[32];
+	strftime(text, sizeof(text), "%Y-%m-%dT%H:%M:%SZ", &parts);
+	return text;
+}
+
+
+//! w:id, w:author and w:date of a revision.
+void
+Writer::_Revision(pugi::xml_node node, int32 change)
+{
+	BString author;
+	time_t when = 0;
+	fDocument.GetChange(change, NULL, &author, &when);
+	node.append_attribute("w:id") = number(fRevisionID++).c_str();
+	node.append_attribute("w:author") = author.String();
+	node.append_attribute("w:date") = iso_time(when).c_str();
+}
+
+
+//! Where the runs of text with `change` go: in a w:ins or w:del of their
+//! own, else `parent`.
+pugi::xml_node
+Writer::_ChangeWrapper(pugi::xml_node parent, int32 change)
+{
+	uint32 what = 0;
+	if (change == 0
+		|| fDocument.GetChange(change, &what, NULL, NULL) != B_OK
+		|| (what & (B_CHANGE_INSERT | B_CHANGE_DELETE)) == 0)
+		return parent;
+	pugi::xml_node wrapper = parent.append_child(
+		(what & B_CHANGE_DELETE) != 0 ? "w:del" : "w:ins");
+	_Revision(wrapper, change);
+	return wrapper;
+}
+
+
+//! A run's deleted text is w:delText; a change of its look is a
+//! w:rPrChange with the look before, last in its w:rPr.
+void
+Writer::_FormatChange(pugi::xml_node run, const character_attributes& a,
+	bool styled)
+{
+	uint32 what = 0;
+	if (!run || a.change == 0
+		|| fDocument.GetChange(a.change, &what, NULL, NULL) != B_OK)
+		return;
+	if ((what & B_CHANGE_DELETE) != 0) {
+		for (pugi::xml_node t = run.child("w:t"); t;
+				t = t.next_sibling("w:t"))
+			t.set_name("w:delText");
+	}
+	character_attributes before;
+	if ((what & B_CHANGE_FORMAT) == 0
+		|| !fDocument.GetChangeFormat(a.change, &before))
+		return;
+	pugi::xml_node rPr = run.child("w:rPr");
+	if (!rPr)
+		rPr = run.prepend_child("w:rPr");
+	pugi::xml_node change = rPr.append_child("w:rPrChange");
+	_Revision(change, a.change);
+	_RunProperties(change, before, _RunMask(before, styled));
+	if (!change.child("w:rPr"))
+		change.append_child("w:rPr");
+}
+
+
+std::string
+Writer::_CommentID(int32 id)
+{
+	std::map<int32, std::string>::iterator found = fCommentIDs.find(id);
+	if (found != fCommentIDs.end())
+		return found->second;
+	std::string word = number((long)fCommentIDs.size());
+	fCommentIDs[id] = word;
+	fCommentOrder.push_back(id);
+	return word;
+}
+
+
+/*!	The start or end of a comment. Word marks each reply as its parent; the
+	end is followed by a reference to each.
+*/
+void
+Writer::_CommentMark(pugi::xml_node paragraph, const character_attributes& a)
+{
+	// Word has no comments in headers, footers, notes or text boxes.
+	if (fNoNotes || fDocument.GetComment(a.field_target, NULL, NULL, NULL,
+			NULL, NULL) != B_OK)
+		return;
+	std::vector<int32> ids(1, a.field_target);
+	for (int32 i = 0; i < fDocument.CountComments(); i++) {
+		int32 reply = fDocument.CommentIDAt(i);
+		int32 parent = 0;
+		if (fDocument.GetComment(reply, NULL, NULL, NULL, &parent, NULL)
+				== B_OK && parent == a.field_target)
+			ids.push_back(reply);
+	}
+	bool start = a.field == B_FIELD_COMMENT_START;
+	for (size_t i = 0; i < ids.size(); i++) {
+		paragraph.append_child(start ? "w:commentRangeStart"
+			: "w:commentRangeEnd").append_attribute("w:id")
+			= _CommentID(ids[i]).c_str();
+	}
+	if (start)
+		return;
+	for (size_t i = 0; i < ids.size(); i++) {
+		pugi::xml_node run = paragraph.append_child("w:r");
+		set_value(run.append_child("w:rPr"), "w:rStyle",
+			"CommentReference");
+		run.append_child("w:commentReference").append_attribute("w:id")
+			= _CommentID(ids[i]).c_str();
+	}
+}
+
+
+static std::string
+para_id(int32 index)
+{
+	// Below 0x80000000, as Word wants it.
+	char text[16];
+	snprintf(text, sizeof(text), "%08X", 0x10000000 + index);
+	return text;
+}
+
+
+static std::string
+initials(const BString& name)
+{
+	std::string result;
+	bool next = true;
+	for (int32 i = 0; i < name.Length() && result.size() < 8; i++) {
+		unsigned char c = (unsigned char)name[i];
+		if (c == ' ')
+			next = true;
+		else if (next && c < 0x80) {
+			result += (char)toupper(c);
+			next = false;
+		} else
+			next = false;
+	}
+	return result;
+}
+
+
+//! comments.xml: each comment that has its place in the body.
+std::string
+Writer::_Comments()
+{
+	if (fCommentOrder.empty())
+		return std::string();
+	pugi::xml_document xml;
+	pugi::xml_node root = start_part(xml, "w:comments");
+	add_namespaces(root);
+	root.append_attribute("xmlns:w14")
+		= "http://schemas.microsoft.com/office/word/2010/wordml";
+	for (size_t i = 0; i < fCommentOrder.size(); i++) {
+		BString author;
+		BString text;
+		time_t when = 0;
+		fDocument.GetComment(fCommentOrder[i], &author, &when, &text, NULL,
+			NULL);
+		pugi::xml_node comment = root.append_child("w:comment");
+		comment.append_attribute("w:id") = _CommentID(fCommentOrder[i])
+			.c_str();
+		comment.append_attribute("w:author") = author.String();
+		comment.append_attribute("w:date") = iso_time(when).c_str();
+		comment.append_attribute("w:initials") = initials(author).c_str();
+		// One paragraph per line; the last one carries the comment's
+		// paraId.
+		std::string all = text.String();
+		size_t start = 0;
+		pugi::xml_node p;
+		do {
+			size_t end = all.find('\n', start);
+			if (end == std::string::npos)
+				end = all.size();
+			p = comment.append_child("w:p");
+			set_value(p.append_child("w:pPr"), "w:pStyle", "CommentText");
+			if (start == 0) {
+				pugi::xml_node mark = p.append_child("w:r");
+				set_value(mark.append_child("w:rPr"), "w:rStyle",
+					"CommentReference");
+				mark.append_child("w:annotationRef");
+			}
+			pugi::xml_node t = p.append_child("w:r").append_child("w:t");
+			t.append_attribute("xml:space") = "preserve";
+			t.text() = all.substr(start, end - start).c_str();
+			start = end + 1;
+		} while (start <= all.size());
+		p.prepend_attribute("w14:textId") = "77777777";
+		p.prepend_attribute("w14:paraId") = para_id((int32)i).c_str();
+	}
+	return save(xml);
+}
+
+
+//! commentsExtended.xml: replies and resolved comments (Word 2013).
+std::string
+Writer::_CommentsExtended()
+{
+	pugi::xml_document xml;
+	pugi::xml_node root = start_part(xml, "w15:commentsEx");
+	root.append_attribute("xmlns:w15")
+		= "http://schemas.microsoft.com/office/word/2012/wordml";
+	root.append_attribute("xmlns:mc")
+		= "http://schemas.openxmlformats.org/markup-compatibility/2006";
+	root.append_attribute("mc:Ignorable") = "w15";
+	for (size_t i = 0; i < fCommentOrder.size(); i++) {
+		int32 parent = 0;
+		bool resolved = false;
+		fDocument.GetComment(fCommentOrder[i], NULL, NULL, NULL, &parent,
+			&resolved);
+		pugi::xml_node node = root.append_child("w15:commentEx");
+		node.append_attribute("w15:paraId") = para_id((int32)i).c_str();
+		if (parent != 0) {
+			for (size_t p = 0; p < fCommentOrder.size(); p++) {
+				if (fCommentOrder[p] == parent) {
+					node.append_attribute("w15:paraIdParent")
+						= para_id((int32)p).c_str();
+					break;
+				}
+			}
+		}
+		node.append_attribute("w15:done") = resolved ? "1" : "0";
+	}
+	return save(xml);
+}
+
+
 status_t
 Writer::Write(BPositionIO& target)
 {
@@ -2267,6 +2574,26 @@ Writer::Write(BPositionIO& target)
 		_AddRelationship("numbering", "numbering.xml");
 	_Notes(0);
 	_Notes(1);
+	std::string comments = _Comments();
+	if (!comments.empty()) {
+		Part part;
+		part.name = "word/comments.xml";
+		part.type = std::string(kTypeBase) + "comments+xml";
+		part.content = comments;
+		fParts.push_back(part);
+		_AddRelationship("comments", "comments.xml");
+		part.name = "word/commentsExtended.xml";
+		part.type = std::string(kTypeBase) + "commentsExtended+xml";
+		part.content = _CommentsExtended();
+		fParts.push_back(part);
+		Relationship extended;
+		extended.id = "rId" + number((long)fRelationships->size() + 1);
+		extended.type = "http://schemas.microsoft.com/office/2011/"
+			"relationships/commentsExtended";
+		extended.target = "commentsExtended.xml";
+		extended.external = false;
+		fRelationships->push_back(extended);
+	}
 
 	Relationships package;
 	fRelationships = &package;

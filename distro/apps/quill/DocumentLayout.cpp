@@ -57,6 +57,10 @@ static const float kNoteGap = 12.0f;		// above the first footnote
 static const float kNoteSpacing = 3.0f;		// between notes
 static const float kNoteIndent = 14.0f;		// the text after its number
 static const rgb_color kLinkColor = { 0, 102, 204, 255 };
+// Round 6: tracked changes and comments on the page.
+static const rgb_color kChangeBarColor = { 96, 96, 96, 255 };
+static const rgb_color kCommentColor = { 255, 236, 166, 255 };
+static const float kChangeBarGap = 14;
 
 
 struct DocumentLayout::Field {
@@ -91,6 +95,7 @@ struct DocumentLayout::Box {
 	std::shared_ptr<BBitmap> bitmap;
 	int32			note = 0;		// of B_NOTE_FLOW
 	bool			border = false;	// a text box: chosen by its edge only
+	int32			paragraphChange = 0;	// a tracked change of its end
 };
 
 
@@ -397,6 +402,7 @@ DocumentLayout::DocumentLayout()
 	fEditPage(0),
 	fBodyLines(0),
 	fWidth(0),
+	fParagraphChange(0),
 	fHeight(0)
 {
 }
@@ -447,6 +453,7 @@ DocumentLayout::_Input(const BDocument& document,
 	input = ParagraphInput();
 	input.width = width;
 	const paragraph_attributes& attributes = paragraph->Attributes();
+	fParagraphChange = attributes.change;
 	input.leftIndent = attributes.left_indent;
 	input.rightIndent = attributes.right_indent;
 	input.firstIndent = attributes.first_line_indent;
@@ -524,6 +531,34 @@ DocumentLayout::_Input(const BDocument& document,
 		run.language = look.language[0] != '\0'
 			? look.language : document.Language();
 		input.runs.push_back(run);
+		// A tracked change in the colour of its author: inserted text
+		// underlined, deleted text struck through. Text with an open
+		// comment on it is highlighted.
+		if (look.change != 0) {
+			uint32 what = 0;
+			BString author;
+			if (document.GetChange(look.change, &what, &author, NULL)
+					== B_OK
+				&& (what & (B_CHANGE_INSERT | B_CHANGE_DELETE)) != 0) {
+				look.color = AuthorColor(document.AuthorIndex(author));
+				look.face |= (what & B_CHANGE_DELETE) != 0
+					? B_STRIKEOUT_FACE : B_UNDERSCORE_FACE;
+			}
+		}
+		if (look.highlight.alpha == 0 && !fComments.empty()) {
+			document_location at = where;
+			at.offset = documentOffset;
+			for (size_t c = 0; c < fComments.size(); c++) {
+				const document_extent& range = fComments[c].second;
+				if (range.start.flow == at.flow && range.start.cell == at.cell
+					&& range.start.note == at.note
+					&& compare_positions(range.start, at) <= 0
+					&& compare_positions(at, range.end) < 0) {
+					look.highlight = kCommentColor;
+					break;
+				}
+			}
+		}
 		runAttributes.push_back(look);
 		documentOffset += textRun->Length();
 	}
@@ -620,6 +655,25 @@ DocumentLayout::_Hyphenate(ParagraphInput& input)
 }
 
 
+/*static*/ rgb_color
+DocumentLayout::AuthorColor(int32 index)
+{
+	// Dark enough to read on white, apart from each other.
+	static const rgb_color kColors[] = {
+		{ 185, 28, 28, 255 },	// red
+		{ 29, 78, 216, 255 },	// blue
+		{ 21, 128, 61, 255 },	// green
+		{ 126, 34, 206, 255 },	// purple
+		{ 194, 65, 12, 255 },	// orange
+		{ 15, 118, 110, 255 },	// teal
+		{ 190, 24, 93, 255 },	// pink
+		{ 113, 63, 18, 255 }	// brown
+	};
+	int32 count = sizeof(kColors) / sizeof(kColors[0]);
+	return kColors[(index < 0 ? 0 : index) % count];
+}
+
+
 std::string
 DocumentLayout::_FieldText(const BDocument& document,
 	const document_location& where, const character_attributes& look,
@@ -636,6 +690,8 @@ DocumentLayout::_FieldText(const BDocument& document,
 			return value > 0 ? std::to_string(value) : std::string("#");
 		}
 		case B_FIELD_BOOKMARK:
+		case B_FIELD_COMMENT_START:
+		case B_FIELD_COMMENT_END:
 			// A place in the text, not shown: a zero width space.
 			return "\xe2\x80\x8b";
 		case B_FIELD_NOTE:
@@ -776,6 +832,19 @@ DocumentLayout::_UpdatePageNumbers(const BDocument& document)
 void
 DocumentLayout::Layout(const BDocument& document)
 {
+	// The open comments, highlighted in the text.
+	fComments.clear();
+	for (int32 i = 0; i < document.CountComments(); i++) {
+		int32 id = document.CommentIDAt(i);
+		int32 parent = 0;
+		bool resolved = false;
+		document_extent range;
+		if (document.GetComment(id, NULL, NULL, NULL, &parent, &resolved)
+				== B_OK
+			&& parent == 0 && !resolved
+			&& document.GetCommentExtent(id, &range) == B_OK)
+			fComments.push_back(std::make_pair(id, range));
+	}
 	_Layout(document);
 	// A table of contents or a cross-reference shows page numbers of this
 	// layout: once more when they moved.
@@ -1277,6 +1346,7 @@ DocumentLayout::_Layout(const BDocument& document)
 			}
 			box.layout = layout;
 			box.runAttributes = attributes;
+			box.paragraphChange = fParagraphChange;
 			box.hash = hash;
 
 			const paragraph_attributes& paragraphAttributes
@@ -1404,6 +1474,7 @@ DocumentLayout::_LayoutParagraphs(const BDocument& document,
 		}
 		box.layout = layout;
 		box.runAttributes = attributes;
+		box.paragraphChange = fParagraphChange;
 		box.hash = hash;
 		const paragraph_attributes& paragraphAttributes
 			= paragraph->Attributes();
@@ -1849,6 +1920,7 @@ DocumentLayout::_LayoutFlows(const BDocument& document,
 				}
 				box.layout = layout;
 				box.runAttributes = attributes;
+				box.paragraphChange = fParagraphChange;
 				box.hash = hash;
 
 				const paragraph_attributes& paragraphAttributes
@@ -2920,6 +2992,17 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 			view->SetDrawingMode(B_OP_OVER);
 			view->DrawString(box.label.c_str(),
 				BPoint(x + box.labelX, baseline));
+		}
+
+		// A tracked change on the line: a bar in the margin to its left.
+		bool changed = box.paragraphChange != 0
+			&& ref.line == box.layout->CountLines() - 1;
+		for (size_t r = 0; r < line.runs.size() && !changed; r++)
+			changed = box.runAttributes[line.runs[r].runIndex].change != 0;
+		if (changed) {
+			view->SetHighColor(kChangeBarColor);
+			view->FillRect(BRect(x - kChangeBarGap, ref.top - offset.y,
+				x - kChangeBarGap + 1.5f, ref.bottom - offset.y));
 		}
 
 		// Highlight under the text.

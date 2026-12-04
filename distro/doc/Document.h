@@ -8,6 +8,8 @@
 
 #include <String.h>
 
+#include <time.h>
+
 #include <document/DocumentDefs.h>
 
 
@@ -200,6 +202,58 @@ public:
 			bool				Hyphenation() const;
 			void				SetHyphenation(bool hyphenate);
 
+	// Format version 4 (R5 round 6): tracked changes and comments. They are
+	// kept with the styles and lists, so a change of them is a
+	// BDocumentEdit like a style change.
+
+			// Whether a program records what is typed, deleted and
+			// formatted as tracked changes (BDocumentEdit::Tracked...()).
+			bool				TrackChanges() const;
+			void				SetTrackChanges(bool track);
+
+			// Tracked changes, by ID: who made it and when, and what it did
+			// (B_CHANGE_INSERT, B_CHANGE_DELETE, B_CHANGE_FORMAT). The text
+			// and the paragraphs it touched carry the ID in `change`.
+			int32				AddChange(uint32 what, const char* author,
+									time_t when);
+			status_t			GetChange(int32 id, uint32* what,
+									BString* author, time_t* when) const;
+			status_t			SetChangeKind(int32 id, uint32 what);
+			// The look before a format change, of text or of a paragraph.
+			status_t			SetChangeFormat(int32 id,
+									const character_attributes& before);
+			status_t			SetChangeFormat(int32 id,
+									const paragraph_attributes& before);
+			bool				GetChangeFormat(int32 id,
+									character_attributes* before) const;
+			bool				GetChangeFormat(int32 id,
+									paragraph_attributes* before) const;
+			status_t			RemoveChange(int32 id);
+			int32				CountChanges() const;
+			int32				ChangeIDAt(int32 index) const;
+			// Every author of a change or a comment, in the order they
+			// first appear: a program gives each one a colour by its place.
+			int32				AuthorIndex(const char* author) const;
+
+			// Comments, by ID: plain text, one paragraph per line, by an
+			// author at a time. A comment on the text has a
+			// B_FIELD_COMMENT_START and a B_FIELD_COMMENT_END run; a reply
+			// has `parent`, the comment it answers, and no runs.
+			int32				AddComment(const char* author, time_t when,
+									const char* text, int32 parent = 0);
+			status_t			GetComment(int32 id, BString* author,
+									time_t* when, BString* text,
+									int32* parent, bool* resolved) const;
+			status_t			SetCommentText(int32 id, const char* text);
+			status_t			SetCommentResolved(int32 id, bool resolved);
+			status_t			RemoveComment(int32 id);
+			int32				CountComments() const;
+			int32				CommentIDAt(int32 index) const;
+			// From its start run to its end run; B_NAME_NOT_FOUND for a
+			// reply or a comment whose runs are gone.
+			status_t			GetCommentExtent(int32 id,
+									document_extent* extent) const;
+
 private:
 	friend class BDocumentEdit;
 
@@ -207,6 +261,9 @@ private:
 			status_t			_SetShared(const BMessage* archive);
 			void				_ApplyAllStyles();
 			void				_EnsureParagraphs();
+			// The tracked changes, comments and their switch of `other`
+			// (round 6).
+			void				_CopyReview(const BDocument& other);
 
 			struct Data;
 

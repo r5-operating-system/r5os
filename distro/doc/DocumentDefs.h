@@ -35,11 +35,12 @@ enum {
 // The version this library writes. A reader takes every version; a field it
 // does not know is skipped, a field that is missing takes its default.
 enum {
-	R5_DOCUMENT_FORMAT_VERSION = 3
+	R5_DOCUMENT_FORMAT_VERSION = 4
 	// 2: styles, lists, headers and footers, page number fields, tables
 	// and images.
 	// 3: columns, links, bookmarks, cross-references, footnotes and
 	// endnotes, tables of contents.
+	// 4: tracked changes and comments.
 };
 
 // The BFS attributes of a document. Quill writes them on save, a translator
@@ -107,7 +108,10 @@ struct character_attributes {
 									// of B_FIELD_NOTE and B_FIELD_BOOKMARK:
 									// the note or bookmark ID
 	int32			field_form;		// of B_FIELD_REFERENCE: reference_form
-	uint32			_reserved[2];
+	// Format version 4:
+	int32			change;			// tracked change ID
+									// (BDocument::GetChange()), 0 none
+	uint32			_reserved[1];
 };
 
 
@@ -128,7 +132,9 @@ enum {
 	B_CHARACTER_DIRECT		= 0x0400,
 	B_CHARACTER_FIELD		= 0x0800,	// field, field_target, field_form
 	// Format version 3; not part of B_CHARACTER_ALL.
-	B_CHARACTER_LINK		= 0x1000
+	B_CHARACTER_LINK		= 0x1000,
+	// Format version 4; not part of B_CHARACTER_ALL.
+	B_CHARACTER_CHANGE		= 0x2000
 };
 
 
@@ -140,7 +146,23 @@ enum document_field {
 	// Format version 3:
 	B_FIELD_BOOKMARK		= 3,	// a named place; shows nothing
 	B_FIELD_REFERENCE		= 4,	// shows something of a bookmark
-	B_FIELD_NOTE			= 5		// the number of a footnote or endnote
+	B_FIELD_NOTE			= 5,	// the number of a footnote or endnote
+	// Format version 4: where the text of a comment begins and ends
+	// (field_target: the comment ID); they show nothing.
+	B_FIELD_COMMENT_START	= 6,
+	B_FIELD_COMMENT_END		= 7
+};
+
+
+// What a tracked change did (format version 4). A change can be an
+// insertion or a deletion, and a change of format as well.
+enum {
+	B_CHANGE_INSERT			= 0x0001,	// the text, or the paragraph end, was
+										// added
+	B_CHANGE_DELETE			= 0x0002,	// it was deleted; it stays until the
+										// change is accepted
+	B_CHANGE_FORMAT			= 0x0004	// its look changed; the change keeps
+										// the look before
 };
 
 
@@ -172,7 +194,11 @@ struct paragraph_attributes {
 	int32			list;			// list ID, 0 for none
 	int32			list_level;		// 0 to B_LIST_LEVELS - 1
 	uint32			flags;			// B_PAGE_BREAK_BEFORE, B_KEEP_WITH_NEXT
-	uint32			_reserved[3];
+	// Format version 4:
+	int32			change;			// tracked change ID of the paragraph:
+									// its end was added or deleted, or its
+									// look changed; 0 none
+	uint32			_reserved[2];
 };
 
 
@@ -200,7 +226,9 @@ enum {
 	B_PARAGRAPH_STYLE			= 0x0080,
 	B_PARAGRAPH_LIST			= 0x0100,	// list and list_level
 	B_PARAGRAPH_FLAGS			= 0x0200,
-	B_PARAGRAPH_DIRECT			= 0x0400
+	B_PARAGRAPH_DIRECT			= 0x0400,
+	// Format version 4; not part of B_PARAGRAPH_ALL.
+	B_PARAGRAPH_CHANGE			= 0x0800
 };
 
 

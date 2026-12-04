@@ -34,6 +34,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <string>
+#include <time.h>
 #include <vector>
 
 #include "miniz.h"
@@ -107,6 +108,12 @@ add_namespaces(pugi::xml_node root)
 	root.append_attribute("xmlns:table") = kTable;
 	root.append_attribute("xmlns:draw") = kDraw;
 	root.append_attribute("xmlns:xlink") = kXlink;
+	// Round 6: the author of a change or comment; LibreOffice's replies
+	// and resolved comments.
+	root.append_attribute("xmlns:dc") = kDc;
+	root.append_attribute("xmlns:loext")
+		= "urn:org:documentfoundation:names:experimental:office:xmlns:"
+			"loext:1.0";
 	root.append_attribute("office:version") = "1.3";
 }
 
@@ -304,6 +311,12 @@ private:
 									const BParagraph* source, bool styled);
 			void				_Paragraph(pugi::xml_node parent,
 									const BParagraph* paragraph);
+
+			// Round 6: tracked changes and comments.
+			std::string			_ChangeRegion(int32 change, uint32 what,
+									pugi::xml_node* kind = NULL);
+			void				_Annotation(pugi::xml_node parent,
+									const character_attributes& a);
 			void				_Flow(pugi::xml_node parent,
 									const BFlow* flow);
 			void				_Table(pugi::xml_node parent,
@@ -343,6 +356,13 @@ private:
 				// the master page of the next paragraph: a section starts
 			std::map<int32, std::string> fNoteCitations;
 			int32				fNoteCounts[2];
+			pugi::xml_document	fChangesXML;
+				// text:tracked-changes, put first in office:text
+			int32				fRegionCount;
+			std::string			fPendingEnd;
+			pugi::xml_node		fPendingStart;
+				// an inserted paragraph end: its change ends in the next
+				// paragraph
 };
 
 
@@ -351,9 +371,11 @@ Writer::Writer(const BDocument& document)
 	fDocument(document),
 	fTableCount(0),
 	fImageCount(0),
-	fShapeCount(0)
+	fShapeCount(0),
+	fRegionCount(0)
 {
 	fNoteCounts[0] = fNoteCounts[1] = 0;
+	fChangesXML.append_child("text:tracked-changes");
 	fFamilies.push_back(_Family(document.DefaultAttributes()));
 
 	// One unique encoded name per style; "Standard" stays the base style.
@@ -593,11 +615,25 @@ Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source,
 	// Runs of one link go in one <text:a>.
 	pugi::xml_node container = paragraph;
 	int32 openLink = 0;
+	// Round 6: an insertion or a change of look between its marks; deleted
+	// text in its region, with a mark here. Not in styles.xml.
+	bool tracking = fPrefix.empty();
+	int32 openChange = 0;
+	std::string openRegion;
+	int32 deletedChange = 0;
+	pugi::xml_node deletedParagraph;
+	bool deletedSpace = true;
 	for (int32 r = 0; r < source->CountRuns(); r++) {
 		const BTextRun* run = source->RunAt(r);
 		if (run->Length() == 0)
 			continue;
 		const character_attributes& attributes = run->Attributes();
+		if (attributes.field == B_FIELD_COMMENT_START
+			|| attributes.field == B_FIELD_COMMENT_END) {
+			if (tracking)
+				_Annotation(container, attributes);
+			continue;
+		}
 		if (attributes.link != openLink) {
 			const char* url = fDocument.LinkAt(attributes.link);
 			openLink = url != NULL ? attributes.link : 0;
@@ -608,12 +644,54 @@ Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source,
 				container.append_attribute("xlink:href") = url;
 			}
 		}
+		uint32 what = 0;
+		if (tracking && attributes.change != 0)
+			fDocument.GetChange(attributes.change, &what, NULL, NULL);
+		bool deleted = (what & B_CHANGE_DELETE) != 0
+			&& attributes.field == B_FIELD_NONE;
+		int32 marked = !deleted
+			&& (what & (B_CHANGE_INSERT | B_CHANGE_FORMAT)) != 0
+			? attributes.change : 0;
+		if (marked != openChange) {
+			if (openChange != 0) {
+				container.append_child("text:change-end")
+					.append_attribute("text:change-id") = openRegion.c_str();
+			}
+			if (marked != 0) {
+				openRegion = _ChangeRegion(marked,
+					(what & B_CHANGE_INSERT) != 0 ? B_CHANGE_INSERT
+						: B_CHANGE_FORMAT);
+				container.append_child("text:change-start")
+					.append_attribute("text:change-id") = openRegion.c_str();
+			}
+			openChange = marked;
+		}
+		pugi::xml_node target = container;
+		bool mainSpace = lastWasSpace;
+		if (deleted) {
+			if (deletedChange != attributes.change || !deletedParagraph) {
+				pugi::xml_node deletion;
+				std::string region = _ChangeRegion(attributes.change,
+					B_CHANGE_DELETE, &deletion);
+				container.append_child("text:change")
+					.append_attribute("text:change-id") = region.c_str();
+				deletedParagraph = deletion.append_child("text:p");
+				deletedChange = attributes.change;
+				deletedSpace = true;
+			}
+			target = deletedParagraph;
+			lastWasSpace = deletedSpace;
+		} else {
+			deletedChange = 0;
+			deletedParagraph = pugi::xml_node();
+		}
+
 		// In a styled paragraph a span holds only what was set by hand;
 		// its style, if any, is the parent.
 		bool characterStyle = !_StyleName(attributes.style).empty();
 		uint32 mask = styled || characterStyle
 			? attributes.direct & B_CHARACTER_ALL : B_CHARACTER_ALL;
-		pugi::xml_node span = container.append_child("text:span");
+		pugi::xml_node span = target.append_child("text:span");
 		span.append_attribute("text:style-name")
 			= _TextStyle(attributes, mask).c_str();
 
@@ -710,6 +788,14 @@ Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source,
 		}
 		if (!text.empty())
 			span.append_child(pugi::node_pcdata).set_value(text.c_str());
+		if (deleted) {
+			deletedSpace = lastWasSpace;
+			lastWasSpace = mainSpace;
+		}
+	}
+	if (openChange != 0) {
+		container.append_child("text:change-end")
+			.append_attribute("text:change-id") = openRegion.c_str();
 	}
 }
 
@@ -731,6 +817,14 @@ Writer::_Paragraph(pugi::xml_node parent, const BParagraph* paragraph)
 	p.append_attribute("text:style-name")
 		= _ParagraphStyle(a, mask, fNextMaster).c_str();
 	fNextMaster.clear();
+	// An inserted paragraph end before this paragraph: its change ends
+	// here.
+	if (!fPendingEnd.empty() && fPrefix.empty()) {
+		p.append_child("text:change-end").append_attribute("text:change-id")
+			= fPendingEnd.c_str();
+		fPendingEnd.clear();
+		fPendingStart = pugi::xml_node();
+	}
 	if (paragraph->Length() == 0) {
 		// The look of an empty paragraph is its run's; carry it in an
 		// empty span so it comes back.
@@ -741,6 +835,14 @@ Writer::_Paragraph(pugi::xml_node parent, const BParagraph* paragraph)
 			= _TextStyle(run, runMask).c_str();
 	} else
 		_Runs(p, paragraph, styled);
+	uint32 what = 0;
+	if (fPrefix.empty() && a.change != 0
+		&& fDocument.GetChange(a.change, &what, NULL, NULL) == B_OK
+		&& (what & B_CHANGE_INSERT) != 0 && fPendingEnd.empty()) {
+		fPendingEnd = _ChangeRegion(a.change, B_CHANGE_INSERT);
+		fPendingStart = p.append_child("text:change-start");
+		fPendingStart.append_attribute("text:change-id") = fPendingEnd.c_str();
+	}
 }
 
 
@@ -1655,6 +1757,112 @@ Writer::_Contents(pugi::xml_node parent, const BContentsBlock* contents)
 }
 
 
+// #pragma mark - tracked changes and comments (round 6)
+
+
+static std::string
+odf_time(time_t when)
+{
+	if (when <= 0)
+		when = time(NULL);
+	struct tm parts;
+	gmtime_r(&when, &parts);
+	char text[32];
+	strftime(text, sizeof(text), "%Y-%m-%dT%H:%M:%S", &parts);
+	return text;
+}
+
+
+//! A text:changed-region for `change`; its ID. `kind` is the insertion,
+//! deletion or format change in it.
+std::string
+Writer::_ChangeRegion(int32 change, uint32 what, pugi::xml_node* kind)
+{
+	char id[16];
+	snprintf(id, sizeof(id), "ct%d", (int)++fRegionCount);
+	BString author;
+	time_t when = 0;
+	fDocument.GetChange(change, NULL, &author, &when);
+	pugi::xml_node region = fChangesXML.document_element()
+		.append_child("text:changed-region");
+	region.append_attribute("xml:id") = id;
+	region.append_attribute("text:id") = id;
+	pugi::xml_node node = region.append_child(what == B_CHANGE_DELETE
+		? "text:deletion" : what == B_CHANGE_INSERT ? "text:insertion"
+			: "text:format-change");
+	pugi::xml_node info = node.append_child("office:change-info");
+	info.append_child("dc:creator").text().set(author.String());
+	info.append_child("dc:date").text().set(odf_time(when).c_str());
+	if (kind != NULL)
+		*kind = node;
+	return id;
+}
+
+
+static void
+annotation_content(pugi::xml_node annotation, const BString& author,
+	time_t when, const BString& text)
+{
+	annotation.append_child("dc:creator").text().set(author.String());
+	annotation.append_child("dc:date").text().set(odf_time(when).c_str());
+	std::string all = text.String();
+	size_t start = 0;
+	do {
+		size_t end = all.find('\n', start);
+		if (end == std::string::npos)
+			end = all.size();
+		annotation.append_child("text:p").text().set(
+			all.substr(start, end - start).c_str());
+		start = end + 1;
+	} while (start <= all.size());
+}
+
+
+/*!	A comment as office:annotation with its replies after it
+	(loext:parent-name), and its end.
+*/
+void
+Writer::_Annotation(pugi::xml_node parent, const character_attributes& a)
+{
+	BString author;
+	BString text;
+	time_t when = 0;
+	bool resolved = false;
+	if (fDocument.GetComment(a.field_target, &author, &when, &text, NULL,
+			&resolved) != B_OK)
+		return;
+	char name[32];
+	snprintf(name, sizeof(name), "__Annotation__%d", (int)a.field_target);
+	if (a.field == B_FIELD_COMMENT_END) {
+		parent.append_child("office:annotation-end")
+			.append_attribute("office:name") = name;
+		return;
+	}
+	pugi::xml_node annotation = parent.append_child("office:annotation");
+	annotation.append_attribute("office:name") = name;
+	if (resolved)
+		annotation.append_attribute("loext:resolved") = "true";
+	annotation_content(annotation, author, when, text);
+	for (int32 i = 0; i < fDocument.CountComments(); i++) {
+		int32 reply = fDocument.CommentIDAt(i);
+		int32 replyParent = 0;
+		BString replyAuthor;
+		BString replyText;
+		time_t replyWhen = 0;
+		if (fDocument.GetComment(reply, &replyAuthor, &replyWhen, &replyText,
+				&replyParent, NULL) != B_OK || replyParent != a.field_target)
+			continue;
+		char replyName[32];
+		snprintf(replyName, sizeof(replyName), "__Annotation__%d",
+			(int)reply);
+		pugi::xml_node node = parent.append_child("office:annotation");
+		node.append_attribute("office:name") = replyName;
+		node.append_attribute("loext:parent-name") = name;
+		annotation_content(node, replyAuthor, replyWhen, replyText);
+	}
+}
+
+
 std::string
 Writer::_Content()
 {
@@ -1678,6 +1886,17 @@ Writer::_Content()
 		_Flow(body, fDocument.FlowAt(s, B_BODY_FLOW));
 	}
 	fNextMaster.clear();
+	// An inserted paragraph end at the end of the text has no paragraph to
+	// end in.
+	if (!fPendingEnd.empty() && fPendingStart)
+		fPendingStart.parent().remove_child(fPendingStart);
+	fPendingEnd.clear();
+	pugi::xml_node changes = fChangesXML.document_element();
+	if (fDocument.TrackChanges() || changes.first_child()) {
+		changes.append_attribute("text:track-changes")
+			= fDocument.TrackChanges() ? "true" : "false";
+		body.prepend_copy(changes);
+	}
 
 	_FontFaces(faces);
 	_AutomaticStyles(automatic);

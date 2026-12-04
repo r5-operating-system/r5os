@@ -1,3 +1,12 @@
+R5 2026.1-dev Build 10088 - Review documents together in Quill
+
+Working on a text with someone else? Turn on Track changes in Quill's new Review menu. Everything you type shows up underlined in your own colour, and what you delete stays visible, struck through, until someone accepts or rejects it. A thin bar in the margin shows where something changed. Even a change of font or layout is kept, so nothing slips by.
+
+Want to say something about a sentence without changing it? Select it and choose New comment. Your note appears in a card next to the page, right at the height of the text it is about. Others can reply to it, and once the point is settled you mark it resolved.
+
+Changes and comments come along when you save as a Word or OpenDocument file, and the ones in documents you receive show up in Quill as well. Your name on them is the name of your account. You can change it in Quill's settings.
+
+
 R5 2026.1-dev Build 10087 - Meet Quill, our own word processor
 
 Quill is a word processor made for R5. You'll find it under Applications in the Deskbar. Write letters, reports or a school assignment with styles, lists, tables, pictures, footnotes and a table of contents, and save it as an OpenDocument or Word file. Word documents you receive open in Quill too, and Quill tells you if something in the file can't come along.

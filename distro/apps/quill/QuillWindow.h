@@ -171,6 +171,7 @@ private:
 			void				_NextMisspelling();
 			void				_ContextMenu(BPoint where);
 			void				_LanguageMenu(BPoint where);
+			bool				_ChangeHere() const;
 			void				_SetLanguage(const char* language);
 			void				_SetHyphenation(bool hyphenate);
 			void				_HyphenateParagraphs(bool hyphenate);
@@ -256,6 +257,9 @@ private:
 			BMenuItem*			fSpellingItem;
 			BMenuItem*			fHyphenationItem;
 			BMenu*				fLanguageMenu;
+			// Round 6: Review.
+			BMenuItem*			fTrackItem;
+			BMenuItem*			fShowCommentsItem;
 };
 
 

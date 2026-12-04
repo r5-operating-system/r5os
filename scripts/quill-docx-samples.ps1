@@ -73,8 +73,16 @@ try {
 				$pdf = [IO.Path]::ChangeExtension($file.FullName, ".pdf")
 				$document.ExportAsFixedFormat($pdf, 17)
 				$pages = $document.ComputeStatistics(2)
+				# Round 6: what Word sees of the changes and comments.
+				$revisions = $document.Revisions.Count
+				$comments = $document.Comments.Count
+				$resolved = 0
+				foreach ($comment in $document.Comments) {
+					if ($comment.Done) { $resolved++ }
+				}
 				$document.Close([ref]0)
-				Write-Output "ok $($file.Name): $pages pages"
+				Write-Output ("ok $($file.Name): $pages pages, $revisions " +
+					"changes, $comments comments ($resolved resolved)")
 			} catch {
 				Write-Output "FAILED $($file.Name): $($_.Exception.Message)"
 			}
@@ -362,6 +370,56 @@ try {
 	$s.TypeText("Text typed with tracked changes on.")
 	$d.TrackRevisions = $false
 	Save-Document $d "word-lost.docx"
+
+	# 9. Round 6: tracked changes and comments by two authors, a reply and
+	# a resolved comment.
+	$d = $word.Documents.Add()
+	$s = $word.Selection
+	$s.TypeText("The first paragraph stays as it was written.")
+	$s.TypeParagraph()
+	$s.TypeText("Some words in this paragraph will be deleted later.")
+	$s.TypeParagraph()
+	$s.TypeText("This sentence gets a new look.")
+	$s.TypeParagraph()
+	$s.TypeText("The last paragraph has two comments.")
+	# The author name is a Word setting: put it back afterwards.
+	# Signed in to Office, Word takes the account's name unless told to use
+	# the local one.
+	$userName = $word.UserName
+	$useLocal = $word.Options.UseLocalUserInfo
+	$word.Options.UseLocalUserInfo = $true
+	$word.UserName = "Ada Reviewer"
+	$d.TrackRevisions = $true
+	$r = $d.Paragraphs.Item(1).Range
+	$r.SetRange($r.End - 2, $r.End - 2)
+	$r.InsertAfter(" and gets new words")
+	$r = $d.Paragraphs.Item(2).Range
+	$r.SetRange($r.Start + 5, $r.Start + 11)
+	$r.Delete() | Out-Null
+	$d.Paragraphs.Item(3).Range.Font.Bold = 1
+	$word.UserName = "Ben Editor"
+	$r = $d.Paragraphs.Item(4).Range
+	$r.InsertParagraphAfter()
+	$d.Paragraphs.Item(5).Range.InsertBefore("Ben added this paragraph.")
+	$d.TrackRevisions = $false
+	$word.UserName = $userName
+	$word.Options.UseLocalUserInfo = $useLocal
+	$r = $d.Paragraphs.Item(4).Range
+	$first = $d.Comments.Add($d.Range($r.Start, $r.Start + 8),
+		"Is this the right word?")
+	$first.Author = "Ada Reviewer"
+	$first.Initial = "AR"
+	$reply = $first.Replies.Add($first.Scope, "Yes, I think so.")
+	$reply.Author = "Ben Editor"
+	$reply.Initial = "BE"
+	$second = $d.Comments.Add($d.Range($r.Start + 13, $r.Start + 26),
+		"Settled.")
+	$second.Author = "Ben Editor"
+	$second.Initial = "BE"
+	$second.Done = $true
+	$d.TrackRevisions = $true
+	Set-Property $d "Author" "R5 Tester"
+	Save-Document $d "word-review.docx"
 } finally {
 	$word.Quit([ref]0)
 	[System.Runtime.InteropServices.Marshal]::ReleaseComObject($word) | Out-Null

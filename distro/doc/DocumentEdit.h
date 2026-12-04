@@ -8,6 +8,8 @@
 
 #include <SupportDefs.h>
 
+#include <time.h>
+
 #include <document/DocumentDefs.h>
 
 
@@ -32,7 +34,10 @@ enum document_edit_kind {
 									// or removed
 	// Format version 3:
 	B_EDIT_SECTIONS			= 10,	// a section break added or removed
-	B_EDIT_REFERENCES		= 11	// a link, bookmark or note added
+	B_EDIT_REFERENCES		= 11,	// a link, bookmark or note added
+	// Format version 4:
+	B_EDIT_REVIEW			= 12	// tracked changes accepted or rejected,
+									// comments added, changed or removed
 };
 
 
@@ -208,6 +213,81 @@ public:
 									const char* language,
 									const document_extent& selection);
 
+	// Format version 4 (R5 round 6): tracked changes and comments.
+
+	// BDocument::SetTrackChanges(), undoable.
+	static	BDocumentEdit*		SetTrackChanges(const BDocument* document,
+									bool track,
+									const document_extent& selection);
+	// Typing and pasting as a tracked change: the new text and the new
+	// paragraph ends are an insertion by `author`. Text typed next to the
+	// author's own insertion joins it. A selection is deleted first, as
+	// TrackedDeleteRange() does, and the new text follows it.
+	static	BDocumentEdit*		TrackedInsertText(const BDocument* document,
+									const document_extent& range,
+									const char* text,
+									const character_attributes& attributes,
+									const char* author, time_t when,
+									document_edit_kind kind = B_EDIT_TYPING);
+	static	BDocumentEdit*		TrackedReplaceRange(
+									const BDocument* document,
+									const document_extent& range,
+									const BDocument* fragment,
+									const char* author, time_t when);
+	// Deleting as a tracked change: the text and the paragraph ends stay,
+	// marked as deleted, until the change is accepted. The author's own
+	// insertions are deleted at once. Tables and pictures in the range
+	// stay as they are. The caret goes to the start of the range, or with
+	// `forward` (the Delete key) to its end.
+	static	BDocumentEdit*		TrackedDeleteRange(const BDocument* document,
+									const document_extent& range,
+									const char* author, time_t when,
+									bool forward = false);
+	// Takes an edit that changes the look of text or paragraphs
+	// (SetCharacterAttributes(), SetParagraphAttributes(), the style and
+	// list calls) and returns one that also records the look before as a
+	// format change by `author`. An edit that changes more than the look
+	// comes back as it is.
+	static	BDocumentEdit*		TrackFormat(const BDocument* document,
+									BDocumentEdit* edit, const char* author,
+									time_t when);
+	// Accepts or rejects every tracked change that the range touches (at a
+	// caret: the change there), everywhere it is in that flow. Accepting
+	// an insertion or a change of look keeps it; accepting a deletion
+	// removes the text. Rejecting does the opposite. NULL when there is no
+	// change.
+	static	BDocumentEdit*		AcceptChanges(const BDocument* document,
+									const document_extent& range);
+	static	BDocumentEdit*		RejectChanges(const BDocument* document,
+									const document_extent& range);
+	// Every tracked change of the document: the body, headers, footers,
+	// notes and table cells.
+	static	BDocumentEdit*		AcceptAllChanges(const BDocument* document,
+									const document_extent& selection);
+	static	BDocumentEdit*		RejectAllChanges(const BDocument* document,
+									const document_extent& selection);
+	// A comment on the text of `range` (at a caret: a point). `*_id` gets
+	// its ID.
+	static	BDocumentEdit*		InsertComment(const BDocument* document,
+									const document_extent& range,
+									const char* author, time_t when,
+									const char* text, int32* _id = NULL);
+	static	BDocumentEdit*		ReplyToComment(const BDocument* document,
+									int32 parent, const char* author,
+									time_t when, const char* text,
+									const document_extent& selection,
+									int32* _id = NULL);
+	static	BDocumentEdit*		SetCommentText(const BDocument* document,
+									int32 id, const char* text,
+									const document_extent& selection);
+	static	BDocumentEdit*		SetCommentResolved(const BDocument* document,
+									int32 id, bool resolved,
+									const document_extent& selection);
+	// The comment, its replies, and its runs in the text.
+	static	BDocumentEdit*		RemoveComment(const BDocument* document,
+									int32 id,
+									const document_extent& selection);
+
 private:
 			struct Data;
 
@@ -216,6 +296,32 @@ private:
 	static	BDocumentEdit*		_SharedEdit(const BDocument* document,
 									const BDocument* changed,
 									const document_extent& selection);
+	// Blocks `first` to `first + countBefore` of the flow of `where` in
+	// `document` give way to `first` to `first + countAfter` of the same
+	// flow in `changed`, with the shared fields of both (round 6).
+	static	BDocumentEdit*		_FlowEdit(const BDocument* document,
+									const BDocument* changed,
+									const document_location& where,
+									int32 first, int32 countBefore,
+									int32 countAfter,
+									const document_extent& selectionBefore,
+									const document_extent& selectionAfter,
+									document_edit_kind kind);
+	static	BDocumentEdit*		_InsertText(const BDocument* document,
+									const document_extent& range,
+									const char* text,
+									const character_attributes& attributes,
+									document_edit_kind kind);
+			// ReplaceRange(); `keepReview` keeps the tracked changes and
+			// comment runs of `fragment`, which a paste drops.
+	static	BDocumentEdit*		_ReplaceRange(const BDocument* document,
+									const document_extent& range,
+									const BDocument* fragment,
+									document_edit_kind kind,
+									bool keepReview);
+	static	BDocumentEdit*		_Review(const BDocument* document,
+									const document_extent& range,
+									bool accept, bool all);
 
 								BDocumentEdit();
 								BDocumentEdit(const BDocumentEdit&);

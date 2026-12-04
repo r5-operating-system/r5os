@@ -31,8 +31,10 @@
 #include <map>
 #include <math.h>
 #include <new>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <strings.h>
 #include <string>
 #include <vector>
@@ -276,6 +278,14 @@ private:
 			void				_AppendSpace(const TextProperties& properties,
 									int32 count);
 
+			// Round 6: tracked changes and comments.
+			void				_ReadChanges(pugi::xml_node changes);
+			int32				_RegionChange(const char* id);
+			void				_Annotation(pugi::xml_node node,
+									const TextProperties& text);
+			void				_CommentMark(int32 id,
+									const TextProperties& text, bool start);
+
 			BDocument&			fDocument;
 			BSection*			fSection;
 			BFlow*				fFlow;
@@ -315,6 +325,13 @@ private:
 			Style				fDefaultParagraph;
 			TextProperties		fBaseText;
 			page_setup			fPage;
+			std::map<std::string, pugi::xml_node> fRegions;
+				// text:changed-region by its ID
+			std::map<std::string, int32> fRegionChanges;
+			std::vector<std::string> fOpenRegions;
+				// between text:change-start and text:change-end
+			std::map<std::string, int32> fAnnotations;
+				// office:name -> document comment
 };
 
 
@@ -904,8 +921,11 @@ Reader::_Append(const std::string& text, const TextProperties& properties)
 {
 	if (text.empty() || fParagraph == NULL)
 		return;
+	character_attributes attributes = properties.attributes;
+	if (attributes.change == 0 && !fOpenRegions.empty())
+		attributes.change = _RegionChange(fOpenRegions.back().c_str());
 	fParagraph->InsertText(fParagraph->Length(), text.c_str(), text.size(),
-		properties.attributes);
+		attributes);
 }
 
 
@@ -1006,8 +1026,41 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 			}
 		} else if (strcmp(name, "text:note") == 0)
 			_Note(child, text);
-		else if (strcmp(name, "office:annotation") == 0) {
-			// Comments come in a later round.
+		else if (strcmp(name, "office:annotation") == 0)
+			_Annotation(child, text);
+		else if (strcmp(name, "office:annotation-end") == 0) {
+			std::map<std::string, int32>::iterator found
+				= fAnnotations.find(child.attribute("office:name").value());
+			if (found != fAnnotations.end())
+				_CommentMark(found->second, text, false);
+		} else if (strcmp(name, "text:change-start") == 0) {
+			std::string id = child.attribute("text:change-id").value();
+			if (_RegionChange(id.c_str()) != 0)
+				fOpenRegions.push_back(id);
+		} else if (strcmp(name, "text:change-end") == 0) {
+			std::string id = child.attribute("text:change-id").value();
+			std::vector<std::string>::iterator open = std::find(
+				fOpenRegions.begin(), fOpenRegions.end(), id);
+			if (open != fOpenRegions.end())
+				fOpenRegions.erase(open);
+		} else if (strcmp(name, "text:change") == 0) {
+			// Text that was taken out: it is in its region. A paragraph
+			// break in it is not kept.
+			const char* id = child.attribute("text:change-id").value();
+			int32 change = _RegionChange(id);
+			std::map<std::string, pugi::xml_node>::iterator region
+				= fRegions.find(id);
+			if (change != 0 && region != fRegions.end()) {
+				TextProperties deleted = text;
+				deleted.attributes.change = change;
+				pugi::xml_node deletion = region->second.child("text:deletion");
+				for (pugi::xml_node part = deletion.first_child(); part;
+						part = part.next_sibling()) {
+					if (strcmp(part.name(), "text:p") == 0
+						|| strcmp(part.name(), "text:h") == 0)
+						_Inline(part, deleted);
+				}
+			}
 		} else if (strcmp(name, "draw:frame") == 0)
 			_Frame(child);
 		else if (strcmp(name, "draw:rect") == 0)
@@ -1124,6 +1177,17 @@ Reader::_Paragraph(pugi::xml_node node)
 	fLastImage = NULL;
 	fLastWasSpace = true;
 	_Inline(node, text);
+	for (size_t i = fOpenRegions.size(); i-- > 0;) {
+		std::map<std::string, pugi::xml_node>::iterator region
+			= fRegions.find(fOpenRegions[i]);
+		if (region != fRegions.end()
+			&& region->second.child("text:insertion")) {
+			paragraph_attributes attributes = fParagraph->Attributes();
+			attributes.change = _RegionChange(fOpenRegions[i].c_str());
+			fParagraph->SetAttributes(attributes, B_PARAGRAPH_CHANGE);
+			break;
+		}
+	}
 	// The empty paragraph keeps the look its first character would have.
 	if (fParagraph->Length() == 0) {
 		fParagraph->SetCharacterAttributes(0, 0, text.attributes,
@@ -1982,6 +2046,173 @@ Reader::_Body(pugi::xml_node node)
 }
 
 
+// #pragma mark - tracked changes and comments (round 6)
+
+
+//! The seconds since 1970 of a UTC date (timegm() is not in every libc).
+static time_t
+utc_time(const struct tm& parts)
+{
+	int32 year = parts.tm_year + 1900;
+	int32 month = parts.tm_mon + 1;
+	year -= month <= 2 ? 1 : 0;
+	int32 era = (year >= 0 ? year : year - 399) / 400;
+	int32 yearOfEra = year - era * 400;
+	int32 dayOfYear = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5
+		+ parts.tm_mday - 1;
+	int32 dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100
+		+ dayOfYear;
+	int64 days = (int64)era * 146097 + dayOfEra - 719468;
+	return (time_t)(days * 86400 + parts.tm_hour * 3600 + parts.tm_min * 60
+		+ parts.tm_sec);
+}
+
+
+//! "2026-12-04T10:20:00" as a time; 0 when it is not one.
+static time_t
+parse_time(const char* text)
+{
+	struct tm parts;
+	memset(&parts, 0, sizeof(parts));
+	if (sscanf(text, "%d-%d-%dT%d:%d:%d", &parts.tm_year, &parts.tm_mon,
+			&parts.tm_mday, &parts.tm_hour, &parts.tm_min, &parts.tm_sec) < 3)
+		return 0;
+	parts.tm_year -= 1900;
+	parts.tm_mon -= 1;
+	return utc_time(parts);
+}
+
+
+//! The text of the paragraphs in `node`, one per line.
+static std::string
+paragraph_text(pugi::xml_node node)
+{
+	std::string text;
+	bool first = true;
+	pugi::xpath_node_set paragraphs = node.select_nodes(".//text:p");
+	for (size_t i = 0; i < paragraphs.size(); i++) {
+		if (!first)
+			text += "\n";
+		first = false;
+		pugi::xml_node p = paragraphs[i].node();
+		for (pugi::xml_node piece = p.first_child(); piece;
+				piece = piece.next_sibling()) {
+			if (piece.type() == pugi::node_pcdata)
+				text += piece.value();
+			else if (strcmp(piece.name(), "text:s") == 0)
+				text.append(std::max(1, piece.attribute("text:c").as_int(1)),
+					' ');
+			else if (strcmp(piece.name(), "text:tab") == 0)
+				text += "\t";
+			else if (strcmp(piece.name(), "text:line-break") == 0)
+				text += "\n";
+			else
+				text += piece.text().get();
+		}
+	}
+	return text;
+}
+
+
+void
+Reader::_ReadChanges(pugi::xml_node changes)
+{
+	if (!changes)
+		return;
+	fDocument.SetTrackChanges(strcmp(changes.attribute(
+		"text:track-changes").value(), "false") != 0);
+	for (pugi::xml_node region = changes.child("text:changed-region");
+			region; region = region.next_sibling("text:changed-region")) {
+		const char* id = region.attribute("text:id").value();
+		if (id[0] == '\0')
+			id = region.attribute("xml:id").value();
+		if (id[0] != '\0')
+			fRegions[id] = region;
+	}
+}
+
+
+//! The change of a region, made when it is first used.
+int32
+Reader::_RegionChange(const char* id)
+{
+	std::map<std::string, int32>::iterator found = fRegionChanges.find(id);
+	if (found != fRegionChanges.end())
+		return found->second;
+	std::map<std::string, pugi::xml_node>::iterator region
+		= fRegions.find(id);
+	if (region == fRegions.end())
+		return 0;
+	uint32 what = 0;
+	pugi::xml_node kind;
+	if ((kind = region->second.child("text:insertion")))
+		what = B_CHANGE_INSERT;
+	else if ((kind = region->second.child("text:deletion")))
+		what = B_CHANGE_DELETE;
+	else if ((kind = region->second.child("text:format-change")))
+		what = B_CHANGE_FORMAT;
+	else
+		return 0;
+	pugi::xml_node info = kind.child("office:change-info");
+	int32 change = fDocument.AddChange(what,
+		info.child_value("dc:creator"),
+		parse_time(info.child_value("dc:date")));
+	fRegionChanges[id] = change;
+	return change;
+}
+
+
+/*!	A comment; LibreOffice marks a reply with loext:parent-name and a
+	resolved comment with loext:resolved.
+*/
+void
+Reader::_Annotation(pugi::xml_node node, const TextProperties& text)
+{
+	int32 parent = 0;
+	const char* parentName = node.attribute("loext:parent-name").value();
+	if (parentName[0] != '\0') {
+		std::map<std::string, int32>::iterator found
+			= fAnnotations.find(parentName);
+		if (found != fAnnotations.end())
+			parent = found->second;
+	}
+	int32 id = fDocument.AddComment(node.child_value("dc:creator"),
+		parse_time(node.child_value("dc:date")),
+		paragraph_text(node).c_str(), parent);
+	if (id == 0)
+		return;
+	if (strcmp(node.attribute("loext:resolved").value(), "true") == 0)
+		fDocument.SetCommentResolved(id, true);
+	const char* name = node.attribute("office:name").value();
+	if (name[0] != '\0')
+		fAnnotations[name] = id;
+	if (parent != 0)
+		return;
+	_CommentMark(id, text, true);
+	// Without a name there is no end: a comment at one place.
+	if (name[0] == '\0')
+		_CommentMark(id, text, false);
+}
+
+
+void
+Reader::_CommentMark(int32 id, const TextProperties& text, bool start)
+{
+	TextProperties mark = text;
+	mark.attributes.field = start ? B_FIELD_COMMENT_START
+		: B_FIELD_COMMENT_END;
+	mark.attributes.field_target = id;
+	mark.attributes.field_form = 0;
+	mark.attributes.link = 0;
+	mark.attributes.change = 0;
+	if (fParagraph != NULL) {
+		// Not part of a change that is open.
+		fParagraph->InsertText(fParagraph->Length(), "\xef\xbf\xbc", 3,
+			mark.attributes);
+	}
+}
+
+
 status_t
 Reader::Read(const void* data, size_t size)
 {
@@ -2052,6 +2283,8 @@ Reader::Read(const void* data, size_t size)
 	fSectionMasters.push_back(std::string());
 
 	try {
+		_ReadChanges(contentRoot.child("office:body").child("office:text")
+			.child("text:tracked-changes"));
 		_Body(contentRoot.child("office:body").child("office:text"));
 
 		// The header and footer of the first master page.

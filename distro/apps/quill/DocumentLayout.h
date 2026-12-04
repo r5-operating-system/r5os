@@ -76,6 +76,10 @@ public:
 			void				Layout(const BDocument& document);
 
 			float				Width() const { return fWidth; }
+
+			// Round 6: the colour of the changes and comments of an author
+			// (BDocument::AuthorIndex()), on the white page.
+	static	rgb_color			AuthorColor(int32 index);
 			float				Height() const { return fHeight; }
 			int32				CountPages() const
 									{ return (int32)fPages.size(); }
@@ -269,6 +273,10 @@ private:
 			std::vector<LineRef> fLines;
 			std::vector<PageBox> fPages;
 			float				fWidth;
+			// Round 6: the open comments, highlighted in the text; the
+			// change of the paragraph _Input() read last.
+			std::vector<std::pair<int32, document_extent> > fComments;
+			int32				fParagraphChange;
 			float				fHeight;
 };
 
