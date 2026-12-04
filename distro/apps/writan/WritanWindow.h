@@ -245,6 +245,8 @@ private:
 			BMenuItem*			fInsertTableItem;
 			BMenuItem*			fInsertImageItem;
 			BMenu*				fInsertMenu;
+			BMenu*				fLayoutMenu;
+			BMenu*				fColumnsMenu;
 			BMessenger			fSymbols;
 				// the Insert, Symbol window while it is open
 			BMenu*				fShapeMenu;

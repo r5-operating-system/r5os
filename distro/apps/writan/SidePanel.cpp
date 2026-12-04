@@ -606,6 +606,10 @@ SidePanel::_PageCard()
 	}
 	columnsMenu->ItemAt(0)->SetMarked(true);
 	fColumnsField = new BMenuField("columns", NULL, columnsMenu);
+	// Round 7: the space between the columns, as in Word's Columns dialog.
+	fColumnSpacing = length_control("column spacing", 4);
+	fColumnSpacing->Message()->what = kMsgMargin;
+	fColumnSpacing->SetToolTip(B_TRANSLATE("Spacing"));
 
 	fPaper->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	fColumnsField->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
@@ -620,7 +624,9 @@ SidePanel::_PageCard()
 		.Add(label("turn label", B_TRANSLATE("Orientation")), 0, 1)
 		.Add(fOrientation, 1, 1, 2)
 		.Add(label("columns label", B_TRANSLATE("Columns")), 0, 2)
-		.Add(fColumnsField, 1, 2, 2);
+		.Add(fColumnsField, 1, 2, 2)
+		.Add(label("spacing label", B_TRANSLATE("Spacing")), 0, 3)
+		.Add(fColumnSpacing, 1, 3);
 	BGridLayout* margin = BLayoutBuilder::Grid<>()
 		.Add(label("top label", B_TRANSLATE("Top")), 0, 0)
 		.Add(fTopMargin, 1, 0)
@@ -671,7 +677,7 @@ SidePanel::AttachedToWindow()
 	fHyphenate->SetTarget(this);
 	BTextControl* lengths[] = {
 		fSpaceBefore, fSpaceAfter, fLeftIndent, fRightIndent,
-		fTopMargin, fBottomMargin, fLeftMargin, fRightMargin
+		fTopMargin, fBottomMargin, fLeftMargin, fRightMargin, fColumnSpacing
 	};
 	for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++)
 		lengths[i]->SetTarget(this);
@@ -1531,6 +1537,8 @@ SidePanel::Update(const BDocumentKit::character_attributes& character,
 	start << (page.first_page_number > 0 ? page.first_page_number : 1);
 	if (start != fStartAt->Text() && !fStartAt->TextView()->IsFocus())
 		fStartAt->SetText(start);
+	_SetLength(fColumnSpacing, page.column_spacing);
+	fColumnSpacing->SetEnabled(page.columns > 1);
 	int32 columns = std::max<int32>(1, std::min<int32>(4, page.columns));
 	BMenuItem* columnsItem = fColumnsField->Menu()->ItemAt(columns - 1);
 	if (columnsItem != NULL)
@@ -1863,6 +1871,9 @@ SidePanel::MessageReceived(BMessage* message)
 		}
 		case kMsgColumns:
 			fPage.columns = message->GetInt32("columns", 1);
+			if (fPage.columns > 1 && fPage.column_spacing <= 0)
+				fPage.column_spacing = 36;
+					// Word's 1.27 cm
 			_SendPage();
 			break;
 		case kMsgStartAt:
@@ -1907,6 +1918,9 @@ SidePanel::MessageReceived(BMessage* message)
 					break;
 				case 3:
 					fPage.right_margin = points;
+					break;
+				case 4:
+					fPage.column_spacing = points;
 					break;
 			}
 			_SendPage();

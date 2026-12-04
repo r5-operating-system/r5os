@@ -146,6 +146,7 @@ private:
 			BMenuField*			fNumbers;
 			BTextControl*		fStartAt;
 			BMenuField*			fColumnsField;
+			BTextControl*		fColumnSpacing;
 
 			BDocumentKit::page_setup fPage;
 			int32				fUnits;

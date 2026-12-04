@@ -390,6 +390,8 @@ WritanWindow::WritanWindow(BRect frame, const entry_ref* ref,
 	fInsertTableItem(NULL),
 	fInsertImageItem(NULL),
 	fInsertMenu(NULL),
+	fLayoutMenu(NULL),
+	fColumnsMenu(NULL),
 	fShapeMenu(NULL),
 	fMergeItem(NULL),
 	fAutosaveRunner(NULL),
@@ -837,9 +839,6 @@ WritanWindow::_BuildMenu()
 	add_item(menu, B_TRANSLATE("Endnote"), MSG_INSERT_ENDNOTE);
 	menu->AddSeparatorItem();
 	add_item(menu, B_TRANSLATE("Symbol" B_UTF8_ELLIPSIS), MSG_INSERT_SYMBOL);
-	menu->AddSeparatorItem();
-	add_item(menu, B_TRANSLATE("Section break"), MSG_SECTION_BREAK);
-	add_item(menu, B_TRANSLATE("Column break"), MSG_COLUMN_BREAK);
 	fInsertMenu = menu;
 	fMenuBar->AddItem(menu);
 
@@ -936,9 +935,34 @@ WritanWindow::_BuildMenu()
 	paragraph->AddInt32("tab", SidePanel::kTextTab);
 	menu->AddItem(new BMenuItem(B_TRANSLATE("Paragraph" B_UTF8_ELLIPSIS),
 		paragraph));
+	fMenuBar->AddItem(menu);
+
+	// Round 7: Layout, as in Word: columns, breaks and the page.
+	menu = new BMenu(B_TRANSLATE("Layout"));
+	BMenu* columns = new BMenu(B_TRANSLATE("Columns"));
+	const char* kColumns[] = {
+		B_TRANSLATE("One"), B_TRANSLATE("Two"), B_TRANSLATE("Three")
+	};
+	for (int32 i = 0; i < 3; i++) {
+		BMessage* message = new BMessage(MSG_COLUMNS);
+		message->AddInt32("columns", i + 1);
+		columns->AddItem(new BMenuItem(kColumns[i], message));
+	}
+	columns->AddSeparatorItem();
+	BMessage* moreColumns = new BMessage(MSG_PANEL_TAB);
+	moreColumns->AddInt32("tab", SidePanel::kPageTab);
+	columns->AddItem(new BMenuItem(B_TRANSLATE("More columns" B_UTF8_ELLIPSIS),
+		moreColumns));
+	fColumnsMenu = columns;
+	menu->AddItem(columns);
+	menu->AddSeparatorItem();
+	add_item(menu, B_TRANSLATE("Section break"), MSG_SECTION_BREAK);
+	add_item(menu, B_TRANSLATE("Column break"), MSG_COLUMN_BREAK);
+	menu->AddSeparatorItem();
 	BMessage* page = new BMessage(MSG_PANEL_TAB);
 	page->AddInt32("tab", SidePanel::kPageTab);
 	menu->AddItem(new BMenuItem(B_TRANSLATE("Page" B_UTF8_ELLIPSIS), page));
+	fLayoutMenu = menu;
 	fMenuBar->AddItem(menu);
 
 	// The table the caret is in.
@@ -1306,8 +1330,12 @@ WritanWindow::MenusBeginning()
 	fInsertTableItem->SetEnabled(!inCell && !inNote);
 	fInsertImageItem->SetEnabled(!inCell && !inNote);
 	fShapeMenu->SetEnabled(!inCell && !inNote);
-	for (int32 i = 0; i < fInsertMenu->CountItems(); i++) {
-		BMenuItem* item = fInsertMenu->ItemAt(i);
+	BMenu* menus[] = { fInsertMenu, fLayoutMenu };
+	for (int32 i = 0; i < fInsertMenu->CountItems()
+			+ fLayoutMenu->CountItems(); i++) {
+		BMenuItem* item = i < fInsertMenu->CountItems()
+			? menus[0]->ItemAt(i)
+			: menus[1]->ItemAt(i - fInsertMenu->CountItems());
 		if (item->Message() == NULL)
 			continue;
 		switch (item->Message()->what) {
@@ -1331,6 +1359,13 @@ WritanWindow::MenusBeginning()
 	document_location cells;
 	int32 a, b, d, e;
 	fMergeItem->SetEnabled(fPageView->CellSelection(&cells, &a, &b, &d, &e));
+	// The columns of the section at the caret.
+	int32 currentSection = fPageView->CurrentSection();
+	if (currentSection >= 0 && currentSection < fDocument->CountSections()) {
+		int32 count = fDocument->SectionAt(currentSection)->PageSetup().columns;
+		for (int32 i = 0; i < 3; i++)
+			fColumnsMenu->ItemAt(i)->SetMarked(i + 1 == std::max<int32>(1, count));
+	}
 
 	int32 listKind = _ListKind(fPageView->CurrentParagraph());
 	fBulletsItem->SetMarked(listKind == BDocumentKit::B_BULLET_LIST);
@@ -2562,6 +2597,20 @@ WritanWindow::MessageReceived(BMessage* message)
 		case MSG_INSERT_CONTENTS:
 			_InsertContents();
 			break;
+		case MSG_COLUMNS:
+		{
+			int32 section = fPageView->CurrentSection();
+			if (section < 0 || section >= fDocument->CountSections())
+				break;
+			BDocumentKit::page_setup setup
+				= fDocument->SectionAt(section)->PageSetup();
+			setup.columns = message->GetInt32("columns", 1);
+			if (setup.columns > 1 && setup.column_spacing <= 0)
+				setup.column_spacing = 36;
+					// Word's 1.27 cm
+			fPageView->SetPageSetup(setup);
+			break;
+		}
 		case MSG_CHANGE_CASE:
 			fPageView->ChangeCase(message->GetInt32("case",
 				WRITAN_CASE_SENTENCE));
