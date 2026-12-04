@@ -145,6 +145,22 @@ public:
 	// (M11 decision 14: late is not a failure), B_ERROR once the GPU
 	// drawing is off.
 			status_t			Finish(bigtime_t timeout = 5000000);
+	// 4 Dec 2026 (app_server out of memory under Skia): the GPU memory a
+	// target's drawing may hold between two runs (SkiaTarget::
+	// PendingBytes()) before its drawing thread waits for a run. A quarter
+	// of the recorder budget, at least 64 MB.
+			size_t				PendingLimit() const;
+	// The last ticket a finished run covered: it grows with every run, so
+	// a waiter can tell a slow run from one that does not finish.
+			int64				DoneTicket()
+									{ return atomic_get64(&fDone); }
+	// The calling thread is the one that calls RunWork() (the draw
+	// thread, or the compose thread without one): it never waits for a
+	// run itself.
+			bool				IsRunThread() const
+									{ return find_thread(NULL)
+										== fRunThread; }
+
 	// Start splash, compose thread: Finish() without the wait. The ticket
 	// is done once the run that covers everything recorded before the
 	// call has finished (or the GPU drawing is off).
@@ -291,6 +307,8 @@ private:
 			int32				fAbandoned;
 			// 5625U stick, boot 1: the GPU's own memory sets the budgets
 			size_t				fRecorderBudget;
+			// the thread that called RunWork() last, -1 before the first
+	volatile thread_id			fRunThread;
 			void				(*fWake)(void*);
 			void*				fWakeCookie;
 			// one wake until RunWork() starts

@@ -139,6 +139,78 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - Tested (4 Dec 2026, AMD64): three builds with `scripts/build-locked.sh` (exit 0) and three QEMU boots with KVM on a private image copy, one e1000 on a socket network with three scripted routers and a DHCPv6 server (`generated/ipv6-test.py`). The first two boots found the `link()` key, the bind failure and the route after a restart. The third boot: the first privacy address was claimed by the test, R5 logged "in use, trying the next address" and took the next one; the default route went to fe80::2, then to fe80::3 (high preference), then back to fe80::2 when fe80::3 sent lifetime 0; with M=1 from a lifetime-0 router DHCPv6 sent Solicit and Request and installed 2001:db8:1::100; after the router said M=0 the lease still renewed twice; after a net_server restart the same privacy address and the default route came back. No panic.
 - Limits: QEMU only, with routers and a server played by a script; no real LAN, no VirtualBox bridged run, no hardware. The key is made once per system; the RFC 7217 counter is not stored, so after a collision the address can change once the colliding host is gone. A router table of 8 that is full ignores further routers (logged). ARM64 and RISC-V not tested.
 
+## 2026-12-04 - Skia drawing waits for the GPU instead of running app_server out of memory
+
+- Problem: with Skia on Lavapipe (`gpu_draw true`,
+  `gpu_compositor_lavapipe true`) the blocker of `app_quit_stress`, which
+  replays a `BPicture` of full-window `FillRect(bounds, BGradientLinear)`
+  plus thick `StrokeEllipse` again and again, made app_server use up the
+  guest's 4 GB within seconds ("VMAnonymousCache::Fault(): Failed to
+  reserve 4096 bytes", "low resource memory"; app_server killed and
+  restarted). Seen twice in QEMU on 4 Dec 2026, with 2048 and with 256
+  ops per picture. Painter ran the same draws for 15 minutes.
+- Cause (desk review of `AS_VIEW_DRAW_PICTURE` down to Graphite):
+  `ServerPicture::Play()` itself allocates nothing that stays (Painter
+  plays the same picture). In `SkiaPainter`, a diagonal gradient is drawn
+  with the R5 blend shader, which needs a copy of the destination
+  (`_Composite()`: `makeImageSnapshot()` of the drawn bounds, here the
+  whole window, 2.5 MB). Graphite allocates such a copy as a new GPU image
+  when the recording is snapped and frees it only after the run; nothing
+  in a recording reuses it. The same holds for the coverage copies
+  (`_DrawCoverage()`, path text, text coverage), `CopyRegion()`, the old
+  image on a resize, every texture uploaded from CPU memory (gradient
+  ramps, alpha masks, bitmaps) and the staging copy of `writePixels()`
+  (an offscreen bitmap after a read point, a new window image). The drawing thread never waited for the
+  GPU, and on Lavapipe a run of hundreds of full-window shader passes
+  takes seconds, so the copies of the next pictures piled up without a
+  bound (about 640 MB per 256-op picture). Lavapipe's GPU memory is
+  system memory. The caches (`fGradients`, `fTextures`, Graphite's
+  resource budgets) are bounded and were not the cause.
+- What changed: `SkiaTarget` counts the GPU memory its drawing since the
+  last snap holds (`AddPendingBytes()` at every copy and upload, reset in
+  `Snap()`). When a drawing call leaves it above `SkiaGpu::PendingLimit()`
+  (a quarter of the recorder budget, at least 64 MB), the drawing thread
+  waits for the run that takes it (`SkiaGpu::Finish()`, the same wait as a
+  read point), after the target's lock is released. The wait goes on as
+  long as runs finish and ends only when no run finishes for 5 s. A nested
+  drawing call and the thread that runs the work do not wait; a wait that
+  ends without that run (no run for 5 s, the compose waiting for the
+  windows, a window move queued behind the caller's parallel access) turns
+  the wait off until the next snap and logs "gpu draw wait for the GPU
+  ended without a run". Painter draws synchronously, so a program sees the
+  same behaviour; only a program that out-draws the GPU slows down to its
+  pace.
+- Mistake: the first version waited at most 2 s and then turned the wait
+  off until the next snap. In the first QEMU run app_server still ran out
+  of memory within 10 s ("Failed to reserve 4096 bytes", `abort()` in
+  app_server, restarted as a new team): on Lavapipe one run of the
+  blocker's work takes longer than 2 s, so every timeout let the next run
+  grow. The wait now follows the runs instead of a fixed time.
+- Limits: the copy of the destination per gradient fill stays (the R5
+  shader needs it); a direct path for opaque gradients in `B_OP_COPY` is a
+  separate optimisation. Because the work is no longer deferred, the real
+  cost on Lavapipe shows: one 2048-op picture takes 49.4 s (Painter 7.4 s;
+  before this change a 256-op picture "took" 0.8 s while its work piled
+  up). A wait lets a window inside `BeginUpdate()` be snapped mid-update,
+  as `Finish()` already did. RADV not tested.
+  Found in passing, not changed: `DrawBitmap()`'s path coverage calls
+  `fTarget->Scratch()->makeImageSnapshot()` without checking `Scratch()`
+  for NULL (a window of width 0).
+- Tested (QEMU, 4 GB, Skia on Lavapipe: `gpu_draw true`,
+  `gpu_compositor_lavapipe true`; second run, with the fixed wait):
+  `app_quit_stress --blocker` with 2048 ops per picture for 5 minutes.
+  app_server stayed the same team (116) the whole run; its RAM (`listarea`
+  as root, every 10 s) rose to 1166 MB while the blocker started (Graphite
+  and Lavapipe caches) and then stayed flat at 1166-1167 MB for 5 minutes
+  and through `window_stress`. No "Failed to reserve", no "low resource",
+  no "wait ended without a run" line, no debug report. `window_stress` (120 s,
+  4 threads) passed, but made only 12 windows in 126 s (2 in the first
+  70 s); likely the blocker picture that app_server still played after its
+  team was killed (it holds the desktop read lock), not proven. Logs and
+  screenshots in `generated/skia-mem/` (not in git).
+
+
+
 ## 2026-12-04 - Ethernet drivers copy ioctl buffers with user_memcpy (SMAP)
 
 - Problem: the SMAP audit (`generated/research-4dec/04-smap.md`) found that
