@@ -1462,21 +1462,34 @@ Reader::_Paragraph(pugi::xml_node node)
 		return;
 	}
 
-	// Pictures in the paragraph follow it; a paragraph that held only
-	// pictures goes.
+	// Inline pictures in the paragraph follow it; floating ones go before
+	// it, so its text runs beside them, measured from its top. A
+	// paragraph that held only pictures goes.
 	if (!fPendingImages.empty()) {
 		int32 alignment = paragraph.attributes.alignment;
-		if (fParagraph->Length() == 0 && fFlow->CountBlocks() > 0
+		int32 paragraphIndex = -1;
+		if (fFlow->CountBlocks() > 0
 			&& fFlow->BlockAt(fFlow->CountBlocks() - 1) == fParagraph) {
-			delete fFlow->RemoveBlock(fFlow->CountBlocks() - 1);
+			if (fParagraph->Length() == 0)
+				delete fFlow->RemoveBlock(fFlow->CountBlocks() - 1);
+			else
+				paragraphIndex = fFlow->CountBlocks() - 1;
 		}
 		fParagraph = NULL;
 		for (size_t i = 0; i < fPendingImages.size(); i++) {
 			BBlock* block = fPendingImages[i];
 			BImageBlock* image = block->Kind() == B_IMAGE_BLOCK
 				? static_cast<BImageBlock*>(block) : NULL;
-			if (image != NULL
-				&& image->Format().wrap == B_IMAGE_WRAP_INLINE) {
+			bool floating = image != NULL
+				&& image->Format().wrap != B_IMAGE_WRAP_INLINE;
+			if (floating && paragraphIndex >= 0) {
+				if (fFlow->AddBlock(block, paragraphIndex) != B_OK)
+					delete block;
+				else
+					paragraphIndex++;
+				continue;
+			}
+			if (image != NULL && !floating) {
 				image_format format = image->Format();
 				format.alignment = alignment;
 				image->SetFormat(format);

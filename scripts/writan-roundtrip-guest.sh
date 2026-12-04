@@ -40,15 +40,37 @@ save_as() {
 	fi
 }
 
+# Until the document window answers (its looper is free once the file is
+# laid out), at most 90 seconds; the time it took goes to the log.
+wait_for_window() {
+	start=$(date +%s)
+	n=0
+	while [ $n -lt 90 ]; do
+		if hey $WRITAN get Title of Window 0 2>/dev/null 				| grep -q "Writan - "; then
+			break
+		fi
+		sleep 1
+		n=$((n + 1))
+	done
+	echo "writan: ready $1 $(($(date +%s) - start))s" > /dev/dprintf
+}
+
 open_and_shoot() {
 	/boot/system/apps/Writan "$1" &
-	sleep 7
+	wait_for_window "$2"
+	sleep 3
 	echo "writan: shot $2" > /dev/dprintf
 	# Under QEMU a window sometimes draws only after the first shot.
 	sleep 15
 	echo "writan: shot $2-late" > /dev/dprintf
 	sleep 2
 }
+
+# The first start after the boot is slow (fonts, dictionaries): once
+# without a file, so the first sample is not measured with it.
+/boot/system/apps/Writan &
+wait_for_window warm-up
+quit_writan
 
 for file in $RT/word-*.docx $RT/odt-*.odt; do
 	[ -f "$file" ] || continue

@@ -1047,9 +1047,15 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 	};
 	std::vector<Open> open;
 	int32 openList = 0;
+	// The paragraph that holds a floating picture just written; the
+	// picture moves into the paragraph after it, as LibreOffice anchors
+	// it, so that no empty paragraph is left.
+	pugi::xml_node floatingHolder;
 
 	for (int32 b = 0; b < flow->CountBlocks(); b++) {
 		BBlock* block = flow->BlockAt(b);
+		pugi::xml_node holder = floatingHolder;
+		floatingHolder = pugi::xml_node();
 		if (block->Kind() == B_CONTENTS_BLOCK) {
 			open.clear();
 			openList = 0;
@@ -1064,8 +1070,16 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 			openList = 0;
 			if (block->Kind() == B_TABLE_BLOCK)
 				_Table(parent, static_cast<const BTable*>(block));
-			else if (block->Kind() == B_IMAGE_BLOCK)
-				_Image(parent, static_cast<const BImageBlock*>(block));
+			else if (block->Kind() == B_IMAGE_BLOCK) {
+				const BImageBlock* image
+					= static_cast<const BImageBlock*>(block);
+				pugi::xml_node last = parent.last_child();
+				_Image(parent, image);
+				if (image->Format().wrap != B_IMAGE_WRAP_INLINE
+					&& image->Caption()[0] == ' '
+					&& parent.last_child() != last)
+					floatingHolder = parent.last_child();
+			}
 			else if (block->Kind() == B_SHAPE_BLOCK)
 				_Shape(parent, static_cast<const BShapeBlock*>(block));
 			else
@@ -1081,7 +1095,16 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 			openList = 0;
 		}
 		if (a.list == 0) {
+			pugi::xml_node last = parent.last_child();
 			_Paragraph(parent, paragraph);
+			pugi::xml_node written = parent.last_child();
+			pugi::xml_node frame = holder.child("draw:frame");
+			if (holder && frame && written != last && written != holder
+				&& (strcmp(written.name(), "text:p") == 0
+					|| strcmp(written.name(), "text:h") == 0)) {
+				written.prepend_move(frame);
+				parent.remove_child(holder);
+			}
 			continue;
 		}
 
