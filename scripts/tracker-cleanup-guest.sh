@@ -101,6 +101,7 @@ cp "$pic" /boot/home/thumbtest/photo.jpg
 open /boot/home/thumbtest; sleep 6
 say "keys alt 1"; sleep 10         # icon view; the thumbnail job runs
 shot 3214-photo
+note "2027 photo thumbnail attributes: $(listattr /boot/home/thumbtest/photo.jpg 2> /dev/null | grep -c Media:Thumbnail)"
 first=$(ls -i /boot/home/thumbtest/photo.jpg | awk '{print $1}')
 rm /boot/home/thumbtest/photo.jpg; sleep 1
 reused=no
@@ -118,6 +119,43 @@ note "3214 photo inode $first, inode reused: $reused"
 sleep 4
 shot 3214-after
 close_window thumbtest
+
+# ---- Tracker 2027, step 2: folder sizes --------------------------------------
+mkdir -p /boot/home/sizetest/big /boot/home/sizetest/small
+dd if=/dev/zero of=/boot/home/sizetest/big/blob bs=1048576 count=20 \
+	2> /dev/null
+echo small > /boot/home/sizetest/small/note.txt
+open /boot/home/sizetest; sleep 6
+say "keys alt 3"; sleep 10        # list view; the sizes are counted
+shot 2027-foldersize
+say "keys alt a"; sleep 3         # the count line adds the selection size
+shot 2027-foldersize-selection
+note "2027 folder sizes: du big $(du -sk /boot/home/sizetest/big | cut -f1) KB"
+close_window sizetest
+
+# ---- Tracker 2027, step 4: rename many --------------------------------------
+mkdir -p /boot/home/renametest
+for f in a.txt b.txt c.jpg d.txt e.png; do echo "$f" > "/boot/home/renametest/$f"; done
+open /boot/home/renametest; sleep 6
+say "keys alt 3"; sleep 4
+say "keys alt a"; sleep 2
+say "key f2"; sleep 2
+shot 2027-rename-field
+for k in t r i p; do say "key $k"; sleep 1; done
+shot 2027-rename-hint
+say "key ret"; sleep 4
+shot 2027-rename-done
+note "2027 rename: $(ls /boot/home/renametest | tr '\n' ' ')"
+say "keys alt z"; sleep 4         # one undo step puts all back
+note "2027 rename undo: $(ls /boot/home/renametest | tr '\n' ' ')"
+close_window renametest
+
+# ---- Tracker 2027, step 1: thumbnails on a disk without attributes ----------
+# The helper and the cache: the photo from #3214 again, thumbnail made by
+# r5_thumbnailer; the cache path is only used off BFS, so here we check the
+# helper ran and wrote the attribute.
+note "2027 thumbnailer: $(roster 2> /dev/null | grep -c R5-Thumbnailer) running"
+note "2027 cache: $(ls /boot/home/config/cache/thumbnails 2> /dev/null | wc -l) files"
 
 # ---- #3481: Tracker while packages are removed -------------------------------
 open /system/packages; sleep 8
