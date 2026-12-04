@@ -184,7 +184,12 @@ enum {
 	MSG_REPLY_COMMENT		= 'qrcm',	// int32 "id"
 	MSG_RESOLVE_COMMENT		= 'qrsc',	// int32 "id", bool "resolved"
 	MSG_COMMENT_DONE		= 'qcmd',
-	MSG_COMMENT_CANCEL		= 'qcmc'
+	MSG_COMMENT_CANCEL		= 'qcmc',
+	// Round 7
+	MSG_CHANGE_CASE			= 'qcas',	// int32 "case", writan_case
+	MSG_INSERT_SYMBOL		= 'qsym',	// opens the symbol window
+	MSG_SYMBOL				= 'qsyc',	// string "text": put it at the caret
+	MSG_COLUMNS				= 'qclm'	// int32 "columns" of the current section
 };
 
 

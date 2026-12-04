@@ -170,6 +170,7 @@ struct ParagraphStyle {
 	uint32					mask;
 	std::string				master;		// a section starts: its master page
 	std::vector<tab_stop>	tabs;
+	bool					leader = false;	// dots before each tab stop
 };
 
 
@@ -208,6 +209,13 @@ struct TableStyle {
 
 struct GraphicStyle {
 	int32				wrap;
+	// Round 7: a floating picture's place, as in its image_format.
+	bool				picture;
+	int32				side;
+	int32				horizontal;
+	int32				vertical;
+	int32				alignment;
+	uint32				flags;
 	// Round 3b: a shape draws its line and fill; a text box frame its
 	// border and background; an arrow ends in the "Arrow" marker.
 	bool				shape;
@@ -221,6 +229,12 @@ struct GraphicStyle {
 	GraphicStyle()
 		:
 		wrap(B_IMAGE_WRAP_INLINE),
+		picture(false),
+		side(B_IMAGE_SIDE_BOTH),
+		horizontal(B_IMAGE_RELATIVE_PARAGRAPH),
+		vertical(B_IMAGE_RELATIVE_PARAGRAPH),
+		alignment(B_PARAGRAPH_ALIGN_LEFT),
+		flags(0),
 		shape(false),
 		frame(false),
 		arrow(false),
@@ -288,6 +302,8 @@ class Writer {
 public:
 								Writer(const BDocument& document);
 
+			// The page numbers Writan laid out (R5_DOCUMENT_PAGES_*).
+			void				SetPages(const BMessage* pages);
 			status_t			Write(BPositionIO& target);
 
 private:
@@ -301,7 +317,8 @@ private:
 									uint32 mask,
 									const std::string& master
 										= std::string(),
-									const std::vector<tab_stop>* tabs = NULL);
+									const std::vector<tab_stop>* tabs = NULL,
+									bool leader = false);
 			void				_Contents(pugi::xml_node parent,
 									const BContentsBlock* contents);
 			void				_Note(pugi::xml_node parent, int32 note);
@@ -384,6 +401,9 @@ private:
 				// the automatic styles kept markup names, for the file
 				// being written
 			int32				fWatermarkCount;
+			std::map<std::pair<int32, int32>, int32> fHeadingPages;
+				// section, block -> the page number shown there
+			std::map<int32, int32> fBookmarkPages;
 };
 
 
@@ -492,7 +512,7 @@ same_tabs(const std::vector<tab_stop>& a, const std::vector<tab_stop>& b)
 
 std::string
 Writer::_ParagraphStyle(const paragraph_attributes& a, uint32 mask,
-	const std::string& master, const std::vector<tab_stop>* tabs)
+	const std::string& master, const std::vector<tab_stop>* tabs, bool leader)
 {
 	std::vector<tab_stop> stops;
 	if (tabs != NULL)
@@ -502,7 +522,8 @@ Writer::_ParagraphStyle(const paragraph_attributes& a, uint32 mask,
 		if (fAutomatic.paragraphs[index].mask == mask
 			&& fAutomatic.paragraphs[index].attributes == a
 			&& fAutomatic.paragraphs[index].master == master
-			&& same_tabs(fAutomatic.paragraphs[index].tabs, stops))
+			&& same_tabs(fAutomatic.paragraphs[index].tabs, stops)
+			&& fAutomatic.paragraphs[index].leader == leader)
 			break;
 	}
 	if (index == fAutomatic.paragraphs.size()) {
@@ -511,6 +532,7 @@ Writer::_ParagraphStyle(const paragraph_attributes& a, uint32 mask,
 		style.mask = mask;
 		style.master = master;
 		style.tabs = stops;
+		style.leader = leader;
 		fAutomatic.paragraphs.push_back(style);
 	}
 	char name[16];
@@ -876,7 +898,14 @@ Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source,
 				reference.append_attribute("text:reference-format")
 					= kFormats[form];
 				reference.append_attribute("text:ref-name") = name;
-				reference.text().set("?");
+				// The page Writan laid out, else "?" until LibreOffice
+				// updates the field (#4834).
+				std::map<int32, int32>::const_iterator page
+					= fBookmarkPages.find(attributes.field_target);
+				if (form == B_REFERENCE_PAGE && page != fBookmarkPages.end())
+					reference.text().set((int)page->second);
+				else
+					reference.text().set("?");
 				lastWasSpace = false;
 			}
 			continue;
@@ -1005,6 +1034,21 @@ Writer::_Paragraph(pugi::xml_node parent, const BParagraph* paragraph)
 }
 
 
+// Moves the frames of `from` to the start of `to`, in their order; false
+// when `from` has none.
+static bool
+move_frames(pugi::xml_node from, pugi::xml_node to)
+{
+	std::vector<pugi::xml_node> frames;
+	for (pugi::xml_node frame = from.child("draw:frame"); frame;
+			frame = frame.next_sibling("draw:frame"))
+		frames.push_back(frame);
+	for (size_t i = frames.size(); i > 0; i--)
+		to.prepend_move(frames[i - 1]);
+	return !frames.empty();
+}
+
+
 void
 Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 {
@@ -1018,9 +1062,15 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 	};
 	std::vector<Open> open;
 	int32 openList = 0;
+	// The paragraph that holds a floating picture just written; the
+	// picture moves into the paragraph after it, as LibreOffice anchors
+	// it, so that no empty paragraph is left.
+	pugi::xml_node floatingHolder;
 
 	for (int32 b = 0; b < flow->CountBlocks(); b++) {
 		BBlock* block = flow->BlockAt(b);
+		pugi::xml_node holder = floatingHolder;
+		floatingHolder = pugi::xml_node();
 		if (block->Kind() == B_CONTENTS_BLOCK) {
 			open.clear();
 			openList = 0;
@@ -1035,8 +1085,20 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 			openList = 0;
 			if (block->Kind() == B_TABLE_BLOCK)
 				_Table(parent, static_cast<const BTable*>(block));
-			else if (block->Kind() == B_IMAGE_BLOCK)
-				_Image(parent, static_cast<const BImageBlock*>(block));
+			else if (block->Kind() == B_IMAGE_BLOCK) {
+				const BImageBlock* image
+					= static_cast<const BImageBlock*>(block);
+				pugi::xml_node last = parent.last_child();
+				_Image(parent, image);
+				if (image->Format().wrap != B_IMAGE_WRAP_INLINE
+					&& image->Caption()[0] == ' '
+					&& parent.last_child() != last) {
+					floatingHolder = parent.last_child();
+					// Floating pictures one after the other share it.
+					if (holder && move_frames(holder, floatingHolder))
+						parent.remove_child(holder);
+				}
+			}
 			else if (block->Kind() == B_SHAPE_BLOCK)
 				_Shape(parent, static_cast<const BShapeBlock*>(block));
 			else
@@ -1052,7 +1114,14 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 			openList = 0;
 		}
 		if (a.list == 0) {
+			pugi::xml_node last = parent.last_child();
 			_Paragraph(parent, paragraph);
+			pugi::xml_node written = parent.last_child();
+			if (holder && written != last && written != holder
+				&& (strcmp(written.name(), "text:p") == 0
+					|| strcmp(written.name(), "text:h") == 0)
+				&& move_frames(holder, written))
+				parent.remove_child(holder);
 			continue;
 		}
 
@@ -1248,6 +1317,12 @@ Writer::_Image(pugi::xml_node parent, const BImageBlock* image)
 
 	GraphicStyle graphic;
 	graphic.wrap = format.wrap;
+	graphic.picture = true;
+	graphic.side = format.side;
+	graphic.horizontal = format.horizontal;
+	graphic.vertical = format.vertical;
+	graphic.alignment = format.alignment;
+	graphic.flags = format.flags;
 	fAutomatic.graphics.push_back(graphic);
 	char styleName[16];
 	snprintf(styleName, sizeof(styleName), "fr%d",
@@ -1269,6 +1344,12 @@ Writer::_Image(pugi::xml_node parent, const BImageBlock* image)
 	frame.append_attribute("draw:name") = name;
 	frame.append_attribute("text:anchor-type")
 		= format.wrap == B_IMAGE_WRAP_INLINE ? "as-char" : "paragraph";
+	if (format.wrap != B_IMAGE_WRAP_INLINE
+		&& (format.flags & B_IMAGE_POSITIONED) != 0) {
+		if ((format.flags & B_IMAGE_ALIGNED) == 0)
+			frame.append_attribute("svg:x") = points(format.x).c_str();
+		frame.append_attribute("svg:y") = points(format.y).c_str();
+	}
 	frame.append_attribute("svg:width") = points(format.width).c_str();
 	frame.append_attribute("svg:height") = points(format.height).c_str();
 	pugi::xml_node picture_node = frame.append_child("draw:image");
@@ -1669,6 +1750,60 @@ Writer::_ListStyle(pugi::xml_node automatic, int32 id)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+// SPDX-License-Identifier: MIT
+// A floating picture's wrap and place in its graphic style (round 7;
+// craft-libs odf/src/text/frames.rs, frame_of()).
+static void
+floating_picture(pugi::xml_node properties, const GraphicStyle& graphic)
+{
+	static const char* kSides[] = { "parallel", "left", "right", "dynamic" };
+	const char* wrap = kSides[graphic.side >= 0 && graphic.side <= 3
+		? graphic.side : 0];
+	if (graphic.wrap == B_IMAGE_WRAP_TOP_BOTTOM)
+		wrap = "none";
+	else if (graphic.wrap == B_IMAGE_WRAP_BEHIND
+		|| graphic.wrap == B_IMAGE_WRAP_IN_FRONT)
+		wrap = "run-through";
+	properties.append_attribute("style:wrap") = wrap;
+	if (graphic.wrap == B_IMAGE_WRAP_BEHIND)
+		properties.append_attribute("style:run-through") = "background";
+	else if (graphic.wrap == B_IMAGE_WRAP_IN_FRONT)
+		properties.append_attribute("style:run-through") = "foreground";
+	else if (graphic.wrap == B_IMAGE_WRAP_TIGHT) {
+		properties.append_attribute("style:wrap-contour") = "true";
+		properties.append_attribute("style:wrap-contour-mode") = "outside";
+	}
+
+	static const char* kAcross[] = { "paragraph-content", "page-content",
+		"page" };
+	static const char* kDown[] = { "paragraph", "page-content", "page" };
+	static const char* kAlignments[] = { "left", "center", "right" };
+	bool positioned = (graphic.flags & B_IMAGE_POSITIONED) != 0;
+	bool aligned = !positioned || (graphic.flags & B_IMAGE_ALIGNED) != 0;
+	int32 alignment = graphic.alignment >= 0 && graphic.alignment <= 2
+		? graphic.alignment : 0;
+	properties.append_attribute("style:horizontal-pos")
+		= aligned ? kAlignments[alignment] : "from-left";
+	properties.append_attribute("style:horizontal-rel")
+		= kAcross[positioned ? graphic.horizontal : 0];
+	properties.append_attribute("style:vertical-pos")
+		= positioned ? "from-top" : "top";
+	properties.append_attribute("style:vertical-rel")
+		= kDown[positioned ? graphic.vertical : 0];
+	// Word's distance from the text beside it.
+	if (graphic.wrap != B_IMAGE_WRAP_BEHIND
+		&& graphic.wrap != B_IMAGE_WRAP_IN_FRONT) {
+		properties.append_attribute("fo:margin-left") = "9pt";
+		properties.append_attribute("fo:margin-right") = "9pt";
+	}
+	if ((graphic.flags & B_IMAGE_MOVES_WITH_TEXT) == 0)
+		properties.append_attribute("style:flow-with-text") = "false";
+}
+// SPDX-SnippetEnd
+
+
 void
 Writer::_AutomaticStyles(pugi::xml_node automatic)
 {
@@ -1701,6 +1836,10 @@ Writer::_AutomaticStyles(pugi::xml_node automatic)
 				stop.append_attribute("style:type") = kKind[kind];
 				if (kind == B_TAB_STOP_DECIMAL)
 					stop.append_attribute("style:char") = ".";
+				if (paragraph.leader) {
+					stop.append_attribute("style:leader-style") = "dotted";
+					stop.append_attribute("style:leader-text") = ".";
+				}
 			}
 		}
 	}
@@ -1830,6 +1969,12 @@ Writer::_AutomaticStyles(pugi::xml_node automatic)
 			continue;
 		}
 // SPDX-SnippetEnd
+		if (graphic.picture && graphic.wrap != B_IMAGE_WRAP_INLINE
+			&& graphic.wrap != B_IMAGE_WRAP_SQUARE_LEFT
+			&& graphic.wrap != B_IMAGE_WRAP_SQUARE_RIGHT) {
+			floating_picture(properties, graphic);
+			continue;
+		}
 		// style:wrap says where the text goes: beside a picture at the
 		// left the text is at its right.
 		const char* wrap = "none";
@@ -2243,6 +2388,45 @@ Writer::_Contents(pugi::xml_node parent, const BContentsBlock* contents)
 		source.append_attribute("text:use-outline-level") = "false";
 	source.append_child("text:index-title-template").text().set(
 		contents->Title());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+// SPDX-License-Identifier: MIT
+	// An entry per level as LibreOffice makes it: the text, a right tab
+	// with dots and the page number (the entry template of craft-libs
+	// odf/src/text/writer/indexes.rs).
+	bool numbers = (format.flags & B_CONTENTS_PAGE_NUMBERS) != 0;
+	bool dots = (format.flags & B_CONTENTS_DOT_LEADERS) != 0;
+	const page_setup& page = fDocument.SectionAt(0)->PageSetup();
+	float width = page.width - page.left_margin - page.right_margin;
+	std::vector<std::string> levelStyles;
+	for (int32 level = 1; level <= format.levels; level++) {
+		paragraph_attributes indent;
+		default_paragraph_attributes(&indent);
+		indent.left_indent = (level - 1) * 18.0f;
+		std::vector<tab_stop> stops;
+		if (numbers) {
+			// LibreOffice counts a tab from the indent.
+			tab_stop stop = { width - indent.left_indent, B_TAB_STOP_RIGHT };
+			stops.push_back(stop);
+		}
+		levelStyles.push_back(_ParagraphStyle(indent, B_PARAGRAPH_LEFT_INDENT,
+			std::string(), &stops, dots));
+		pugi::xml_node entryTemplate = source.append_child(
+			"text:table-of-content-entry-template");
+		entryTemplate.append_attribute("text:outline-level") = (int)level;
+		entryTemplate.append_attribute("text:style-name")
+			= levelStyles.back().c_str();
+		entryTemplate.append_child("text:index-entry-text");
+		if (numbers) {
+			pugi::xml_node tab = entryTemplate.append_child(
+				"text:index-entry-tab-stop");
+			tab.append_attribute("style:type") = "right";
+			if (dots)
+				tab.append_attribute("style:leader-char") = ".";
+			entryTemplate.append_child("text:index-entry-page-number");
+		}
+	}
+// SPDX-SnippetEnd
 	for (int32 level = 1; level <= format.levels; level++) {
 		char headingName[16];
 		snprintf(headingName, sizeof(headingName), "Heading %d", (int)level);
@@ -2280,12 +2464,17 @@ Writer::_Contents(pugi::xml_node parent, const BContentsBlock* contents)
 					!= std::string::npos;)
 				text.erase(at, 3);
 			pugi::xml_node entry = body.append_child("text:p");
-			paragraph_attributes indent;
-			default_paragraph_attributes(&indent);
-			indent.left_indent = (level - 1) * 18.0f;
-			entry.append_attribute("text:style-name") = _ParagraphStyle(
-				indent, B_PARAGRAPH_LEFT_INDENT).c_str();
-			entry.text().set(text.c_str());
+			entry.append_attribute("text:style-name")
+				= levelStyles[level - 1].c_str();
+			entry.append_child(pugi::node_pcdata).set_value(text.c_str());
+			std::map<std::pair<int32, int32>, int32>::const_iterator shown
+				= fHeadingPages.find(std::make_pair(s, b));
+			if (numbers && shown != fHeadingPages.end()) {
+				// The page Writan laid out (#4834).
+				entry.append_child("text:tab");
+				entry.append_child(pugi::node_pcdata).set_value(
+					std::to_string(shown->second).c_str());
+			}
 		}
 	}
 }
@@ -2749,14 +2938,41 @@ Writer::Write(BPositionIO& target)
 }
 
 
+
+
+void
+Writer::SetPages(const BMessage* pages)
+{
+	if (pages == NULL)
+		return;
+	int32 section;
+	int32 block;
+	int32 page;
+	for (int32 i = 0; pages->FindInt32(R5_DOCUMENT_PAGES_HEADING_SECTION, i,
+				&section) == B_OK
+			&& pages->FindInt32(R5_DOCUMENT_PAGES_HEADING_BLOCK, i, &block)
+				== B_OK
+			&& pages->FindInt32(R5_DOCUMENT_PAGES_HEADING_PAGE, i, &page)
+				== B_OK; i++)
+		fHeadingPages[std::make_pair(section, block)] = page;
+	int32 bookmark;
+	for (int32 i = 0; pages->FindInt32(R5_DOCUMENT_PAGES_BOOKMARK, i,
+				&bookmark) == B_OK
+			&& pages->FindInt32(R5_DOCUMENT_PAGES_BOOKMARK_PAGE, i, &page)
+				== B_OK; i++)
+		fBookmarkPages[bookmark] = page;
+}
+
 }	// namespace
 
 
 status_t
-document_to_odt(const BDocument& document, BPositionIO& target)
+document_to_odt(const BDocument& document, BPositionIO& target,
+	const BMessage* pages)
 {
 	if (document.InitCheck() != B_OK)
 		return document.InitCheck();
 	Writer writer(document);
+	writer.SetPages(pages);
 	return writer.Write(target);
 }

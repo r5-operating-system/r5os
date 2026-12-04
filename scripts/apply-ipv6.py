@@ -45,32 +45,6 @@ def copy_sources() -> None:
         print(f"copied {name} -> {dest}")
 
 
-def patch_jam() -> None:
-    replace_once(
-        HAIKU / "src" / "servers" / "net" / "Jamfile",
-        "	DHCPClient.cpp\n"
-        "	Services.cpp\n",
-        "	DHCPClient.cpp\n"
-        "	SLAACClient.cpp\n"
-        "	IPv6Dad.cpp\n"
-        "	DHCPv6Client.cpp\n"
-        "	Services.cpp\n",
-        "SLAACClient jam",
-        optional=True,
-    )
-    replace_once(
-        HAIKU / "src" / "servers" / "net" / "Jamfile",
-        "	SLAACClient.cpp\n"
-        "	Services.cpp\n",
-        "	SLAACClient.cpp\n"
-        "	IPv6Dad.cpp\n"
-        "	DHCPv6Client.cpp\n"
-        "	Services.cpp\n",
-        "DAD DHCPv6 jam",
-        optional=True,
-    )
-
-
 def patch_looper() -> None:
     header = HAIKU / "src" / "servers" / "net" / "AutoconfigLooper.h"
     replace_once(
@@ -1628,7 +1602,6 @@ def patch_ping6_optional_pktinfo() -> None:
 
 def main() -> int:
     copy_sources()
-    patch_jam()
     patch_looper()
     patch_looper_families()
     patch_net_server()

@@ -1,15 +1,15 @@
 # R5OS modifications in this file are MIT, like the original Haiku Jamfile.
-# The source list already has the R5 files that scripts/apply-ipv6.py
-# (SLAACClient, IPv6Dad, DHCPv6Client) and scripts/apply-zeroconf.py
-# (MdnsService) used to add; those scripts see this line and skip the file.
+# The R5 source files (SLAACClient, IPv6Dad, DHCPv6Client, MdnsService) are
+# listed here; no apply script changes this file any more.
 # All R5 changes are wrapped in SPDX-Snippet markers.
 
 SubDir HAIKU_TOP src servers net ;
 
-UsePrivateHeaders app net shared storage ;
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
+# libroot: SLAACClient uses SHA256 for stable privacy addresses (RFC 7217).
+UsePrivateHeaders app net shared storage libroot ;
 # <syscalls.h>: AutoconfigLooper asks the ARP module to probe a link-local
 # address through _kern_generic_syscall(), as the arp command does.
 UsePrivateSystemHeaders ;

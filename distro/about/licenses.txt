@@ -83,7 +83,7 @@ License: MPL-2.0
 Source: https://grammalecte.net
 
 # Hyphenation patterns
-Hyphenation for English (US and UK), Dutch and French in the R5 Spelling Kit, from hyph-utf8: Gerard D.C. Kuiken (US English), Dominik Wujastyk and Graham Toal (UK English), Piet Tutelaers (Dutch), Daniel Flipo, Bernard Gaulle and Arthur Reutenauer (French).
+Hyphenation for English (US and UK), Dutch, French and German in the R5 Spelling Kit, from hyph-utf8: Gerard D.C. Kuiken (US English), Dominik Wujastyk and Graham Toal (UK English), Piet Tutelaers (Dutch), Daniel Flipo, Bernard Gaulle and Arthur Reutenauer (French), Stephan Hennig, Werner Lemberg, Günter Milde, Sander van Geloven, Georg Pfeiffer, Gisbert W. Selke, Tobias Wendorf and Keno Wehr (German).
 
 License: MIT, and a permissive licence for the US English patterns
 Source: https://ctan.org/pkg/hyph-utf8
@@ -107,13 +107,13 @@ License: Zlib, BSD-3-Clause, BSD-2-Clause, MIT, ISC, Apache-2.0, OpenSSL, BSL-1.
 Source: https://github.com/r5-operating-system/r5os
 
 # WordCraft
-ZIP local headers in OpenDocument files Writan writes, and the fallback picture for an object Writan cannot draw. Taken under MIT from MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the WordCraft contributors. Commit 2d9790c3743bd565f8708f85b448b69c93a739bd.
+ZIP local headers in OpenDocument files Writan writes, the fallback picture for an object Writan cannot draw, and AutoCorrect with smart quotes. Taken under MIT from MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the WordCraft contributors. Commit 2d9790c3743bd565f8708f85b448b69c93a739bd.
 
 License: MIT
 Source: https://github.com/storytold/wordcraft
 
 # craft-libs
-How Writan keeps the parts of Word and OpenDocument files it does not read, merges Word's settings, and reads and writes watermarks, right-to-left paragraphs and OpenDocument list labels and row heights. Translated to C++, no Rust. Taken under MIT from MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the craft-libs contributors. Commit 5299d8d97dc04648dff735d1bd6f60bd18f10b35.
+How Writan keeps the parts of Word and OpenDocument files it does not read, merges Word's settings, and reads and writes watermarks, right-to-left paragraphs, OpenDocument list labels and row heights, and floating pictures with text around them. Translated to C++, no Rust. Taken under MIT from MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the craft-libs contributors. Commit 5299d8d97dc04648dff735d1bd6f60bd18f10b35.
 
 License: MIT
 Source: https://github.com/storytold/craft-libs

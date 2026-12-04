@@ -3400,7 +3400,9 @@ handle_admin_message(BMessage* request, BMessage& reply)
 			bool allowRemove = false;
 			if (strcmp(target, "network/interfaces") == 0
 				|| strcmp(target, "network/wireless_networks") == 0
-				|| strcmp(target, "network/services") == 0) {
+				|| strcmp(target, "network/services") == 0
+				// DNS of Settings, Connections (4 Dec 2026)
+				|| strcmp(target, "network/resolv.conf") == 0) {
 				mkdir(kNetworkSettings, 0755);
 				fullPath.SetToFormat("/boot/system/settings/%s", target);
 			} else if (strcmp(target, "Repositories_settings") == 0) {

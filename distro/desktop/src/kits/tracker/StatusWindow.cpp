@@ -64,6 +64,11 @@ All rights reserved.
 #include "StatusWindow.h"
 #include "StringForSize.h"
 #include "DeskWindow.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "DiskQueue.h"
+// SPDX-SnippetEnd
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -159,6 +164,21 @@ TCustomButton::Draw(BRect updateRect)
 		if (Value() == B_CONTROL_ON)
 			updateRect.OffsetBy(1, 1);
 		FillRect(updateRect);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	} else if (dynamic_cast<BStatusView*>(Parent()) != NULL
+		&& DiskQueue::IsWaiting(
+			dynamic_cast<BStatusView*>(Parent())->Thread())) {
+		// a waiting job: ↑ runs it next (TRACKER-2027.md, 3c)
+		BRect bounds = Bounds().InsetByCopy(8, 7);
+		if (Value() == B_CONTROL_ON)
+			bounds.OffsetBy(1, 1);
+		SetHighUIColor(B_CONTROL_TEXT_COLOR);
+		FillTriangle(BPoint(bounds.left, bounds.bottom),
+			BPoint((bounds.left + bounds.right) / 2, bounds.top),
+			BPoint(bounds.right, bounds.bottom));
+// SPDX-SnippetEnd
 	} else {
 		updateRect = Bounds();
 		updateRect.InsetBy(9, 7);
@@ -196,6 +216,26 @@ public:
 
 	virtual void Pulse()
 	{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		for (int32 i = 0; i < CountChildren(); i++) {
+			BStatusView* view = dynamic_cast<BStatusView*>(ChildAt(i));
+			if (view == NULL)
+				continue;
+			bool waiting = DiskQueue::IsWaiting(view->Thread());
+			bool was = fWaiting.find(view->Thread()) != fWaiting.end();
+			if (waiting || was) {
+				view->Invalidate();
+				for (int32 j = 0; j < view->CountChildren(); j++)
+					view->ChildAt(j)->Invalidate();
+			}
+			if (waiting)
+				fWaiting.insert(view->Thread());
+			else
+				fWaiting.erase(view->Thread());
+		}
+// SPDX-SnippetEnd
 		bigtime_t now = system_time();
 		if (sShowSpeed
 			&& sLastEstimatedFinishSpeedToggleTime + kShowSpeedInterval
@@ -209,6 +249,13 @@ public:
 			sLastEstimatedFinishSpeedToggleTime = now;
 		}
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+private:
+	std::set<thread_id>	fWaiting;
+// SPDX-SnippetEnd
 };
 
 
@@ -703,6 +750,15 @@ BStatusView::Draw(BRect updateRect)
 		DrawString(B_TRANSLATE("Paused: click to resume or stop"), tp);
 		return;
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BString waitingFor;
+	if (DiskQueue::IsWaiting(Thread(), &waitingFor)) {
+		DrawString(waitingFor.String(), tp);
+		return;
+	}
+// SPDX-SnippetEnd
 
 	BFont font;
 	GetFont(&font);
@@ -929,7 +985,15 @@ void
 BStatusView::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		case kPauseButton:
+			if (DiskQueue::IsWaiting(Thread())) {
+				DiskQueue::MoveToFront(Thread());
+				break;
+			}
+// SPDX-SnippetEnd
 			fIsPaused = !fIsPaused;
 			fPauseButton->SetValue(fIsPaused ? B_CONTROL_ON : B_CONTROL_OFF);
 			if (fBytesPerSecond != 0.0) {

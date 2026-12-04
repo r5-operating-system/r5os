@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Boot a private image copy and round-trip Word samples through Writan.
 
-Every .docx in <samples> is opened in Writan, saved as DOCX and as ODT, and
+Every .docx and .odt in <samples> is opened in Writan, saved as DOCX and as ODT, and
 both are opened again (scripts/writan-roundtrip-guest.sh). The files Writan
 saved (q-<name>.docx and q-<name>.odt, through File > Save as) are
 copied to <out-dir>/up, where writan-docx-samples.ps1 -Check
@@ -38,7 +38,8 @@ def main():
         return 2
     source = sys.argv[1]
     out = os.path.abspath(sys.argv[2])
-    samples = sorted(glob.glob(os.path.join(sys.argv[3], "*.docx")))
+    samples = sorted(glob.glob(os.path.join(sys.argv[3], "*.docx"))
+                     + glob.glob(os.path.join(sys.argv[3], "*.odt")))
     up = os.path.join(out, "up")
     os.makedirs(up, exist_ok=True)
     image = os.path.join("/tmp", "writan-roundtrip.image")
