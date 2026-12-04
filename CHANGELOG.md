@@ -9,6 +9,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-04 - Tracker reads many directory names per call
+
+- Problem: filling a Tracker folder asked the file system for one name at a
+  time. `CachedEntryIterator::GetNextDirents()` called through with a count
+  of 1 while it filled its buffer.
+- What changed: the cache fill asks for as many names as still fit, and walks
+  every record that call returned. A normal folder goes through
+  `CachedDirectoryEntryList` (40 names per fill, sorted by inode), so one call
+  into the file system now returns up to 40 names. BFS `read_dir` returns as
+  many as fit. `AddPosesTask` still takes one name at a time, but from that
+  cache, not from the file system.
+- Review fixes (same day, before merge): the timing line in `AddPosesTask`
+  (`R5 speed: tracker poses`) went to the syslog for every folder and is
+  removed, with `<syslog.h>` and two stray blank lines, so `PoseView.cpp` is
+  unchanged. The `EntryIterator.cpp` change is inside an SPDX snippet instead
+  of a note among the includes.
+- Limits: not measured, and not run on the reference machine.
+
 ## 2026-12-04 - Kernel: write-combining no longer leaves a 2 MiB write-back translation behind (#4646)
 
 - Problem: since `6605980bd38` (26 Nov, batched shootdowns),
