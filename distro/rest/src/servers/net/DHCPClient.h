@@ -79,6 +79,11 @@ private:
 			bool				_TimeoutShift(int socket, dhcp_state& state,
 									socket_timeout& timeout);
 			void				_RestartLease(bigtime_t lease);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				_RemoveLease();
+			// SPDX-SnippetEnd
 
 	static	BString				_AddressToString(const uint8* data);
 	static 	BString				_AddressToString(in_addr_t address);
@@ -92,6 +97,11 @@ private:
 			BString				fHostName;
 			uint32				fTransactionID;
 			in_addr_t			fAssignedAddress;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool				fLeaseInstalled;
+			// SPDX-SnippetEnd
 			BNetworkAddress		fServer;
 			bigtime_t			fStartTime;
 			bigtime_t			fRequestTime;

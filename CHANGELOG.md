@@ -9,6 +9,33 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-04 - Network: interface shutdown stops automatic configuration
+
+- Problem: removing a device under `/dev/net` or using a disabled interface
+  did not stop its autoconfiguration looper. DHCP, SLAAC and DHCPv6 workers
+  could continue after the interface was gone or explicitly disabled. The
+  DHCP client also sent a release but left the released IPv4 address and
+  its default route behind, a NACK did not remove the rejected lease, and
+  an expired lease could remain when the link-local fallback took over.
+  Teardown could wait forever because the DHCP worker used unbounded
+  synchronous replies from net_server.
+- What changed: interface removal and disable now stop the interface's
+  autoconfiguration looper before the interface is removed or brought
+  down. The DHCP client tracks whether its lease is installed, removes
+  that address and default route on teardown, NACK and expiry, and uses
+  bounded net_server reply waits so teardown cannot deadlock behind that
+  worker. Lease renewal times restart only after a successful negotiation,
+  so a failed renewal does not extend the old lease. net_server's reply
+  status is now read as a status value instead of treating the presence of
+  the reply field as success.
+- Limits: resolver state is unchanged; per-interface resolver ownership is
+  the maintainer's design area. Statically configured routes are not
+  tracked separately from DHCP routes beyond the existing interface state.
+  No disable/enable cycle, USB hot-removal, DHCP NACK, lease-expiry or
+  link-local fallback test ran on a live system.
+- Test: AMD64 `jam -q -j4 net_server` rebuilt the changed objects and
+  linked `net_server`. No full image build or QEMU boot.
+
 ## 2026-12-04 - Writan round 7: floating pictures, TOC page numbers, Layout menu, AutoCorrect, Symbol, German hyphenation (build 10092)
 
 - **Problem:** a floating picture from Word stood on its own lines (#4831); a table of contents saved by Writan had no page numbers and its dot leader ran past the number (#4834, #4837); Writan had no Layout menu, no newspaper columns, no Change case, no Insert > Symbol and no AutoCorrect; German had no hyphenation. Round 7 of `generated/WRITAN-ROUND7-PROMPT.md`, parts a to e and the patterns of h.
