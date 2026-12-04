@@ -8,9 +8,18 @@
  * BNetworkSettings (net_server applies them), on and off through
  * BNetworkInterface, the way the Network program does it. A manual address
  * waits for Apply. Wi-Fi opens the Wi-Fi page.
+ *
+ * A manual address and the DNS servers are checked before they are applied;
+ * what is wrong, and a change that failed, shows in one line under the DNS
+ * box. resolv.conf is replaced through r5_replace_file(). While the page is
+ * open it follows the network monitor, so a card that is plugged in or out
+ * appears or goes at once.
  */
 
 
+
+#include <R5Admin.h>
+#include <R5UI.h>
 
 #include "NetworkPage.h"
 #include "SettingsFont.h"
@@ -39,6 +48,7 @@
 #include <NetworkAddress.h>
 #include <NetworkDevice.h>
 #include <NetworkInterface.h>
+#include <NetworkNotifications.h>
 #include <NetworkRoster.h>
 #include <NetworkSettings.h>
 #include <Path.h>
@@ -48,14 +58,21 @@
 #include <StringList.h>
 #include <StringView.h>
 #include <TextControl.h>
+#include <TextView.h>
 #include <Window.h>
 
+#include <arpa/inet.h>
+#include <ctype.h>
 #include <net/if.h>
 #include <net/if_media.h>
+#include <netinet/in.h>
+#include <resolv.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <vector>
 
+#include "AccountAdmin.h"
 #include "IPAddressControl.h"
 #include "MediaTypes.h"
 
@@ -80,6 +97,8 @@ static const uint32 kMsgDnsChosen = 'cndc';
 static const uint32 kMsgTick = 'cntk';
 static const uint32 kMsgDeskbar = 'cndb';
 
+// Login writes the machine settings (kMsgAdminWriteMachineFile).
+static const char* kLoginSignature = "application/x-vnd.Haiku-Login";
 static const char* kNetworkStatusSignature
 	= "application/x-vnd.Haiku-NetworkStatus";
 
@@ -144,7 +163,7 @@ struct InterfaceSetup {
 struct DnsSetup {
 	bool		manual;
 	BString		servers;	// comma separated
-	BString		domain;
+	BString		domain;		// the search domains, comma separated
 
 	DnsSetup()
 		:
@@ -164,6 +183,394 @@ struct DnsSetup {
 		return !(*this == other);
 	}
 };
+
+
+// #pragma mark - checks
+
+
+// The field a problem is in, so the page can mark it.
+enum {
+	kFieldNone = 0,
+	kFieldAddress,
+	kFieldMask,
+	kFieldRouter,
+	kFieldServers,
+	kFieldDomain
+};
+
+
+static BString
+quoted(const char* format, const BString& text)
+{
+	BString line(format);
+	line.ReplaceFirst("%text%", text);
+	return line;
+}
+
+
+static uint32
+ipv4_host(const in_addr& address)
+{
+	return ntohl(address.s_addr);
+}
+
+
+// 0.0.0.0, 127.x, multicast and 240.x and up (which holds the broadcast
+// 255.255.255.255) are not the address of a machine.
+static bool
+ipv4_usable(uint32 host)
+{
+	uint8 first = host >> 24;
+	return host != 0 && first != 127 && first < 224;
+}
+
+
+static bool
+ipv6_unspecified(const in6_addr& address)
+{
+	for (int i = 0; i < 16; i++) {
+		if (address.s6_addr[i] != 0)
+			return false;
+	}
+	return true;
+}
+
+
+static bool
+ipv6_usable(const in6_addr& address)
+{
+	if (ipv6_unspecified(address) || address.s6_addr[0] == 0xff)
+		return false;
+	// ::1
+	for (int i = 0; i < 15; i++) {
+		if (address.s6_addr[i] != 0)
+			return true;
+	}
+	return address.s6_addr[15] != 1;
+}
+
+
+// The number of leading ones, or -1 when a one follows a zero.
+static int32
+mask_prefix(const uint8* bytes, size_t length)
+{
+	int32 prefix = 0;
+	bool zero = false;
+	for (size_t i = 0; i < length; i++) {
+		for (int bit = 7; bit >= 0; bit--) {
+			bool one = (bytes[i] & (1 << bit)) != 0;
+			if (one && zero)
+				return -1;
+			if (one)
+				prefix++;
+			else
+				zero = true;
+		}
+	}
+	return prefix;
+}
+
+
+// A manual address before Apply. inet_pton() takes only the full form:
+// "192.168.1" or "10.1" are refused, which BNetworkAddress would read as
+// another address. On a problem, `problem` says what is wrong in words and
+// `field` which field it is.
+static bool
+check_address(int family, const AddressSetup& setup, BString& problem,
+	int32& field)
+{
+	problem = "";
+	field = kFieldNone;
+	if (setup.mode != kModeManual)
+		return true;
+
+	bool ipv4 = family == AF_INET;
+	if (setup.address.IsEmpty()) {
+		field = kFieldAddress;
+		problem = B_TRANSLATE("Type the address of this computer.");
+		return false;
+	}
+	if (setup.mask.IsEmpty()) {
+		field = kFieldMask;
+		problem = ipv4 ? B_TRANSLATE("Type the subnet mask.")
+			: B_TRANSLATE("Type the netmask.");
+		return false;
+	}
+
+	if (ipv4) {
+		in_addr address;
+		in_addr mask;
+		in_addr router;
+		if (inet_pton(AF_INET, setup.address, &address) != 1) {
+			field = kFieldAddress;
+			problem = quoted(B_TRANSLATE("“%text%” is not an IPv4 address."),
+				setup.address);
+			return false;
+		}
+		if (inet_pton(AF_INET, setup.mask, &mask) != 1) {
+			field = kFieldMask;
+			problem = quoted(B_TRANSLATE("“%text%” is not a subnet mask."),
+				setup.mask);
+			return false;
+		}
+		int32 prefix = mask_prefix((const uint8*)&mask.s_addr, 4);
+		if (prefix < 1) {
+			field = kFieldMask;
+			problem = quoted(B_TRANSLATE("“%text%” is not a subnet mask."),
+				setup.mask);
+			return false;
+		}
+
+		uint32 host = ipv4_host(address);
+		uint32 bits = ipv4_host(mask);
+		uint32 network = host & bits;
+		uint32 broadcast = network | ~bits;
+		// /31 and /32 have no network or broadcast address (RFC 3021)
+		bool ends = prefix <= 30;
+		if (!ipv4_usable(host)
+			|| (ends && (host == network || host == broadcast))) {
+			field = kFieldAddress;
+			problem = quoted(B_TRANSLATE("“%text%” can't be the address of "
+				"this computer."), setup.address);
+			return false;
+		}
+
+		if (setup.router.IsEmpty())
+			return true;
+		if (inet_pton(AF_INET, setup.router, &router) != 1
+			|| !ipv4_usable(ipv4_host(router))) {
+			field = kFieldRouter;
+			problem = quoted(B_TRANSLATE("“%text%” is not a router address."),
+				setup.router);
+			return false;
+		}
+		uint32 gateway = ipv4_host(router);
+		if ((gateway & bits) != network
+			|| (ends && (gateway == network || gateway == broadcast))) {
+			field = kFieldRouter;
+			problem = B_TRANSLATE("The router has to be on the same network as "
+				"the address.");
+			return false;
+		}
+		if (gateway == host) {
+			field = kFieldRouter;
+			problem = B_TRANSLATE("The router can't have the same address as "
+				"this computer.");
+			return false;
+		}
+		return true;
+	}
+
+	in6_addr address;
+	in6_addr mask;
+	in6_addr router;
+	if (inet_pton(AF_INET6, setup.address, &address) != 1) {
+		field = kFieldAddress;
+		problem = quoted(B_TRANSLATE("“%text%” is not an IPv6 address."),
+			setup.address);
+		return false;
+	}
+	if (inet_pton(AF_INET6, setup.mask, &mask) != 1
+		|| mask_prefix(mask.s6_addr, 16) < 1) {
+		field = kFieldMask;
+		problem = quoted(B_TRANSLATE("“%text%” is not a netmask."), setup.mask);
+		return false;
+	}
+	if (!ipv6_usable(address)) {
+		field = kFieldAddress;
+		problem = quoted(B_TRANSLATE("“%text%” can't be the address of "
+			"this computer."), setup.address);
+		return false;
+	}
+	if (setup.router.IsEmpty())
+		return true;
+	// An IPv6 router is often link-local (fe80::), outside the prefix.
+	if (inet_pton(AF_INET6, setup.router, &router) != 1
+		|| !ipv6_usable(router)) {
+		field = kFieldRouter;
+		problem = quoted(B_TRANSLATE("“%text%” is not a router address."),
+			setup.router);
+		return false;
+	}
+	if (memcmp(&router, &address, sizeof(address)) == 0) {
+		field = kFieldRouter;
+		problem = B_TRANSLATE("The router can't have the same address as "
+			"this computer.");
+		return false;
+	}
+	return true;
+}
+
+
+// The entries of a list typed with commas, spaces or both, trimmed.
+static void
+split_entries(const BString& text, BStringList& entries)
+{
+	BString copy(text);
+	copy.ReplaceSet(" \t\r\n;", ',');
+	BStringList pieces;
+	copy.Split(",", true, pieces);
+	entries.MakeEmpty();
+	for (int32 i = 0; i < pieces.CountStrings(); i++) {
+		BString piece = pieces.StringAt(i);
+		if (piece.Trim().Length() > 0)
+			entries.Add(piece);
+	}
+}
+
+
+// An IPv4 or IPv6 address. An IPv6 link-local server needs the card as a
+// zone after "%" (fe80::1%3); the resolver reads it with getaddrinfo().
+static bool
+valid_dns_server(const BString& server)
+{
+	BString address(server);
+	int32 percent = address.FindFirst('%');
+	if (percent >= 0) {
+		BString zone;
+		address.CopyInto(zone, percent + 1, address.Length() - percent - 1);
+		address.Truncate(percent);
+		if (zone.IsEmpty() || zone.Length() >= IF_NAMESIZE)
+			return false;
+		for (int32 i = 0; i < zone.Length(); i++) {
+			char c = zone[i];
+			if (!isalnum((unsigned char)c) && c != '.' && c != '_'
+				&& c != '-' && c != '/')
+				return false;
+		}
+		in6_addr in6;
+		return inet_pton(AF_INET6, address, &in6) == 1
+			&& in6.s6_addr[0] == 0xfe && (in6.s6_addr[1] & 0xc0) == 0x80;
+	}
+
+	in_addr in;
+	if (inet_pton(AF_INET, address, &in) == 1) {
+		uint32 host = ipv4_host(in);
+		// 127.0.0.1 is allowed: a resolver on this computer
+		return host != 0 && (host >> 24) < 224;
+	}
+	in6_addr in6;
+	return inet_pton(AF_INET6, address, &in6) == 1
+		&& !ipv6_unspecified(in6) && in6.s6_addr[0] != 0xff;
+}
+
+
+// A host name: labels of letters, digits and hyphens, 63 at most, not
+// starting or ending with a hyphen; 253 in all, one dot at the end allowed.
+static bool
+valid_domain(const BString& domain)
+{
+	BString name(domain);
+	if (name.EndsWith("."))
+		name.Truncate(name.Length() - 1);
+	if (name.IsEmpty() || name.Length() > 253)
+		return false;
+	int32 label = 0;
+	for (int32 i = 0; i <= name.Length(); i++) {
+		char c = i < name.Length() ? name[i] : '.';
+		if (c == '.') {
+			if (label == 0 || name[i - 1] == '-')
+				return false;
+			label = 0;
+			continue;
+		}
+		if (!isalnum((unsigned char)c) && c != '-')
+			return false;
+		if (c == '-' && label == 0)
+			return false;
+		if (++label > 63)
+			return false;
+	}
+	return true;
+}
+
+
+static bool
+contains(const BStringList& list, const BString& text, bool anyCase)
+{
+	for (int32 i = 0; i < list.CountStrings(); i++) {
+		if (anyCase ? list.StringAt(i).ICompare(text) == 0
+				: list.StringAt(i) == text)
+			return true;
+	}
+	return false;
+}
+
+
+// Manual DNS before it is written. A server or domain typed twice is kept
+// once. The resolver reads MAXNS servers and MAXDNSRCH search domains, which
+// it keeps together in defdname (resolv.h); more is refused.
+static bool
+check_dns(const DnsSetup& dns, BStringList& servers, BStringList& domains,
+	BString& problem, int32& field)
+{
+	problem = "";
+	field = kFieldNone;
+	servers.MakeEmpty();
+	domains.MakeEmpty();
+	if (!dns.manual)
+		return true;
+
+	BStringList entries;
+	split_entries(dns.servers, entries);
+	for (int32 i = 0; i < entries.CountStrings(); i++) {
+		const BString& server = entries.StringAt(i);
+		if (!valid_dns_server(server)) {
+			field = kFieldServers;
+			problem = quoted(B_TRANSLATE("“%text%” is not a DNS server "
+				"address."), server);
+			return false;
+		}
+		if (!contains(servers, server, true))
+			servers.Add(server);
+	}
+	if (servers.CountStrings() == 0) {
+		field = kFieldServers;
+		problem = B_TRANSLATE("Type at least one DNS server.");
+		return false;
+	}
+	if (servers.CountStrings() > MAXNS) {
+		field = kFieldServers;
+		problem.SetToFormat("%d", MAXNS);
+		problem = quoted(B_TRANSLATE("You can use up to %text% DNS servers."),
+			problem);
+		return false;
+	}
+
+	split_entries(dns.domain, entries);
+	int32 length = 0;
+	for (int32 i = 0; i < entries.CountStrings(); i++) {
+		const BString& domain = entries.StringAt(i);
+		if (!valid_domain(domain)) {
+			field = kFieldDomain;
+			problem = quoted(B_TRANSLATE("“%text%” is not a domain name."),
+				domain);
+			return false;
+		}
+		if (contains(domains, domain, true))
+			continue;
+		domains.Add(domain);
+		length += domain.Length() + 1;
+	}
+	if (domains.CountStrings() > MAXDNSRCH
+		|| length > (int32)sizeof(((struct __res_state*)NULL)->defdname)) {
+		field = kFieldDomain;
+		problem.SetToFormat("%d", MAXDNSRCH);
+		problem = quoted(B_TRANSLATE("You can use up to %text% search "
+			"domains."), problem);
+		return false;
+	}
+	return true;
+}
+
+
+static BString
+error_line(const char* format, status_t status)
+{
+	BString line(format);
+	line.ReplaceFirst("%error%", strerror(status));
+	return line;
+}
 
 
 // #pragma mark - settings
@@ -318,9 +725,12 @@ read_dns()
 			if (!dns.servers.IsEmpty())
 				dns.servers << ", ";
 			dns.servers << value;
-		} else if (line.StartsWith("domain ")) {
+		} else if (line.StartsWith("domain ") || line.StartsWith("search ")) {
+			// the resolver takes the last of the two lines
 			line.CopyInto(value, 7, line.Length() - 7);
-			dns.domain = value.Trim();
+			BStringList domains;
+			split_entries(value, domains);
+			dns.domain = domains.Join(", ");
 		}
 	}
 	return dns;
@@ -332,33 +742,50 @@ read_dns()
 static status_t
 apply_dns(const DnsSetup& dns)
 {
+	BStringList servers;
+	BStringList domains;
+	BString problem;
+	int32 field;
+	if (!check_dns(dns, servers, domains, problem, field))
+		return B_BAD_VALUE;
+
 	BString content;
 	if (dns.manual) {
 		content << "# Static DNS Only\n";
-		BStringList servers;
-		dns.servers.Split(",", true, servers);
-		for (int32 i = 0; i < servers.CountStrings(); i++) {
-			BString server = servers.StringAt(i);
-			if (server.Trim().Length() > 0)
-				content << "nameserver\t" << server << "\n";
-		}
-		if (dns.domain.Length() > 0)
-			content << "domain\t" << dns.domain << "\n";
+		for (int32 i = 0; i < servers.CountStrings(); i++)
+			content << "nameserver\t" << servers.StringAt(i) << "\n";
+		if (domains.CountStrings() == 1)
+			content << "domain\t" << domains.StringAt(0) << "\n";
+		else if (domains.CountStrings() > 1)
+			content << "search\t" << domains.Join(" ") << "\n";
 	} else
 		content << "# Dynamic DNS entries\n# may be altered by DHCP\n";
 
-	BPath path;
-	status_t status = resolv_path(path);
+	// The folder is root's (#4786). As uid 0 the file is replaced here;
+	// otherwise Login writes it for this program while the lock is open, as
+	// BNetworkSettings does with the interfaces. Both write a temporary
+	// file beside it, sync it and rename it over the old one, so a reader
+	// never sees half a file.
+	if (geteuid() == 0) {
+		BPath path;
+		status_t status = resolv_path(path);
+		if (status != B_OK)
+			return status;
+		return r5_replace_file(path.Path(), content.String(),
+			(size_t)content.Length());
+	}
+
+	BMessage request(kMsgAdminWriteMachineFile);
+	request.AddString("target", "network/resolv.conf");
+	request.AddData("data", B_RAW_TYPE, content.String(), content.Length());
+	BMessenger login(kLoginSignature);
+	if (!login.IsValid())
+		return B_PERMISSION_DENIED;
+	BMessage reply;
+	status_t status = r5_admin_send(login, &request, &reply);
 	if (status != B_OK)
 		return status;
-	BFile file(path.Path(), B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
-	status = file.InitCheck();
-	if (status != B_OK)
-		return status;
-	ssize_t bytes = file.Write(content.String(), content.Length());
-	if (bytes < 0)
-		return bytes;
-	return bytes == content.Length() ? B_OK : B_ERROR;
+	return reply.GetInt32("error", B_PERMISSION_DENIED);
 }
 
 
@@ -536,14 +963,18 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 
 private:
+			void				_ShowHint(const char* text, bool problem);
+
 			BTextControl*		fServers;
 			BTextControl*		fDomain;
+			BStringView*		fHint;
 			BMessenger			fTarget;
 };
 
 
 static const uint32 kMsgDnsSave = 'cnds';
 static const uint32 kMsgDnsNetwork = 'cndn';
+static const uint32 kMsgDnsTyped = 'cndt';
 
 
 DnsWindow::DnsWindow(const DnsSetup& dns, const BMessenger& target)
@@ -554,8 +985,14 @@ DnsWindow::DnsWindow(const DnsSetup& dns, const BMessenger& target)
 {
 	fServers = new BTextControl("servers", B_TRANSLATE("Servers:"), dns.servers, NULL);
 	fDomain = new BTextControl("domain", B_TRANSLATE("Search domain:"), dns.domain, NULL);
-	BStringView* hint = new BStringView("hint",
-		B_TRANSLATE("Separate the servers with a comma."));
+	fServers->SetModificationMessage(new BMessage(kMsgDnsTyped));
+	fDomain->SetModificationMessage(new BMessage(kMsgDnsTyped));
+	// the hint, or what is wrong; long text ends in "…" and keeps the width
+	fHint = new BStringView("hint", "");
+	fHint->SetTruncation(B_TRUNCATE_END);
+	fHint->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
+	BStringView* hint = fHint;
+	_ShowHint(NULL, false);
 	BButton* network = new BButton("network",
 		B_TRANSLATE("Use the network's servers"),
 		new BMessage(kMsgDnsNetwork));
@@ -590,9 +1027,34 @@ void
 DnsWindow::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
+		case kMsgDnsTyped:
+			fServers->MarkAsInvalid(false);
+			fDomain->MarkAsInvalid(false);
+			_ShowHint(NULL, false);
+			break;
+
 		case kMsgDnsSave:
 		case kMsgDnsNetwork:
 		{
+			if (message->what == kMsgDnsSave) {
+				// stays open on a mistake, so nothing typed is lost
+				DnsSetup dns;
+				dns.manual = true;
+				dns.servers = fServers->Text();
+				dns.domain = fDomain->Text();
+				BStringList servers;
+				BStringList domains;
+				BString problem;
+				int32 field;
+				if (!check_dns(dns, servers, domains, problem, field)) {
+					BTextControl* wrong = field == kFieldDomain
+						? fDomain : fServers;
+					wrong->MarkAsInvalid(true);
+					wrong->MakeFocus(true);
+					_ShowHint(problem, true);
+					break;
+				}
+			}
 			BMessage chosen(kMsgDnsChosen);
 			chosen.AddBool("manual", message->what == kMsgDnsSave);
 			chosen.AddString("servers", fServers->Text());
@@ -605,6 +1067,19 @@ DnsWindow::MessageReceived(BMessage* message)
 			BWindow::MessageReceived(message);
 			break;
 	}
+}
+
+
+void
+DnsWindow::_ShowHint(const char* text, bool problem)
+{
+	if (text == NULL)
+		text = B_TRANSLATE("Separate the servers with a comma.");
+	fHint->SetText(text);
+	fHint->SetToolTip(problem ? text : NULL);
+	fHint->SetHighColor(problem ? ui_color(B_FAILURE_COLOR)
+		: ui_color(B_PANEL_TEXT_COLOR));
+	fHint->Invalidate();
 }
 
 
@@ -657,9 +1132,14 @@ public:
 			void				UserEditedDns(const DnsSetup& dns);
 			void				UserEditedDeskbar(bool show);
 
+			// A card was plugged in or out: the list follows, and what was
+			// changed on the other cards stays.
+			void				RefreshInterfaces();
+
 private:
 			status_t			_Apply(const InterfaceSetup& from,
 									const InterfaceSetup& to);
+			void				_Report(status_t status, const char* format);
 			void				_Changed();
 
 			SettingsContext*	fContext;
@@ -685,6 +1165,9 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 
 			void				Reload();
+			void				SyncList();
+			// One line under DNS; empty clears it.
+			void				ShowProblem(const char* text);
 
 private:
 			BBox*				_Box(const char* name, const char* title,
@@ -708,6 +1191,8 @@ private:
 			ConnectionsModule*	fModule;
 			BString				fSelected;
 			BMessageRunner*		fTicker;
+			bool				fWatching;
+			BTextView*			fProblem;
 
 			BListView*			fList;
 			BCheckBox*			fDeskbar;
@@ -742,7 +1227,8 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 	:
 	BGroupView("connections", B_HORIZONTAL),
 	fModule(module),
-	fTicker(NULL)
+	fTicker(NULL),
+	fWatching(false)
 {
 	float u = network_unit();
 	BGridView* grid;
@@ -755,10 +1241,18 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 	BScrollView* scroll = new BScrollView("connections scroll", fList, 0,
 		false, false);
 	grid->GridLayout()->AddView(scroll, 0, 0);
+	// What is wrong, or what failed, under the list: the room the list
+	// leaves free, so the page does not grow (it fits 1030 by 610). It
+	// wraps instead of being cut off.
+	fProblem = network_hint("");
+	grid->GridLayout()->AddView(fProblem, 0, 1);
 	// the Network program's switch, in the room the list leaves free
 	fDeskbar = new BCheckBox("deskbar", B_TRANSLATE("Show in Deskbar"),
 		new BMessage(kMsgDeskbar));
-	grid->GridLayout()->AddView(fDeskbar, 0, 1);
+	grid->GridLayout()->AddView(fDeskbar, 0, 2);
+	grid->GridLayout()->SetRowWeight(0, 1);
+	grid->GridLayout()->SetRowWeight(1, 0);
+	grid->GridLayout()->SetRowWeight(2, 0);
 	listBox->SetExplicitMinSize(BSize(u * 196, B_SIZE_UNSET));
 	listBox->SetExplicitMaxSize(BSize(u * 196, B_SIZE_UNLIMITED));
 
@@ -998,6 +1492,18 @@ ConnectionsView::AttachedToWindow()
 
 	BMessage tick(kMsgTick);
 	fTicker = new BMessageRunner(BMessenger(this), &tick, 2000000);
+
+	// a card plugged in or out, a cable, an address that changed
+	status_t status = start_watching_network(
+		B_WATCH_NETWORK_INTERFACE_CHANGES | B_WATCH_NETWORK_LINK_CHANGES,
+		this);
+	fWatching = status == B_OK;
+	if (!fWatching && fModule->Context() != NULL) {
+		BString line;
+		line.SetToFormat("Connections: start_watching_network: %s",
+			strerror(status));
+		fModule->Context()->Log(line.String());
+	}
 }
 
 
@@ -1027,6 +1533,10 @@ ConnectionsView::DetachedFromWindow()
 {
 	delete fTicker;
 	fTicker = NULL;
+	if (fWatching) {
+		stop_watching_network(this);
+		fWatching = false;
+	}
 	BGroupView::DetachedFromWindow();
 }
 
@@ -1035,8 +1545,64 @@ void
 ConnectionsView::Reload()
 {
 	fDeskbar->SetValue(fModule->Deskbar() ? B_CONTROL_ON : B_CONTROL_OFF);
+	ShowProblem(NULL);
 	_FillList();
 	_ShowSelected();
+}
+
+
+// Only the rows of cards that came or went change; the card that is shown
+// stays as it is, with what was typed in it, unless it was taken out.
+void
+ConnectionsView::SyncList()
+{
+	for (int32 i = fList->CountItems() - 1; i >= 0; i--) {
+		ConnectionItem* row = dynamic_cast<ConnectionItem*>(fList->ItemAt(i));
+		if (row != NULL && fModule->Find(row->Name()) == NULL)
+			delete fList->RemoveItem(i);
+	}
+	for (int32 i = 0; i < fModule->CountInterfaces(); i++) {
+		const InterfaceSetup& setup = fModule->InterfaceAt(i);
+		ConnectionItem* row = dynamic_cast<ConnectionItem*>(
+			fList->ItemAt(i));
+		if (row != NULL && setup.name == row->Name())
+			continue;
+		ConnectionItem* item = new ConnectionItem(setup.name,
+			kind_of(setup.name));
+		item->SetStatus(status_of(setup.name, true),
+			is_connected(setup.name));
+		fList->AddItem(item, i);
+	}
+
+	if (fList->CurrentSelection() < 0) {
+		int32 select = -1;
+		for (int32 i = 0; i < fModule->CountInterfaces(); i++) {
+			if (select < 0 || !is_wireless(fModule->InterfaceAt(i).name)) {
+				select = i;
+				if (!is_wireless(fModule->InterfaceAt(i).name))
+					break;
+			}
+		}
+		if (select >= 0)
+			fList->Select(select);
+	}
+	_ShowLive();
+}
+
+
+void
+ConnectionsView::ShowProblem(const char* text)
+{
+	if (text == NULL)
+		text = "";
+	if (strcmp(fProblem->Text(), text) == 0)
+		return;
+	fProblem->SetText(text);
+	BFont font(be_plain_font);
+	font.SetSize(be_plain_font->Size() * 0.9f);
+	rgb_color color = ui_color(B_FAILURE_COLOR);
+	fProblem->SetFontAndColor(&font, B_FONT_ALL, &color);
+	fProblem->InvalidateLayout();
 }
 
 
@@ -1288,6 +1854,8 @@ ConnectionsView::MessageReceived(BMessage* message)
 					fModule->Context()->OpenPage("wifi");
 				return;
 			}
+			if (item != NULL && fSelected != item->Name())
+				ShowProblem(NULL);
 			_ShowSelected();
 			break;
 		}
@@ -1295,6 +1863,21 @@ ConnectionsView::MessageReceived(BMessage* message)
 		case kMsgTick:
 			_ShowLive();
 			break;
+
+		case B_NETWORK_MONITOR:
+		{
+			int32 opcode;
+			if (message->FindInt32("opcode", &opcode) != B_OK)
+				break;
+			if (opcode == B_NETWORK_INTERFACE_ADDED
+				|| opcode == B_NETWORK_INTERFACE_REMOVED) {
+				fModule->RefreshInterfaces();
+				SyncList();
+			} else if (opcode == B_NETWORK_INTERFACE_CHANGED
+				|| opcode == B_NETWORK_DEVICE_LINK_CHANGED)
+				_ShowLive();
+			break;
+		}
 
 		case kMsgDeskbar:
 			fModule->UserEditedDeskbar(fDeskbar->Value() == B_CONTROL_ON);
@@ -1357,6 +1940,22 @@ ConnectionsView::MessageReceived(BMessage* message)
 			AddressSetup& address = family == AF_INET ? setup.ipv4 : setup.ipv6;
 			_ReadFields(family, address);
 			address.mode = kModeManual;
+
+			// nothing is applied while a field is wrong; the field is
+			// marked and the line says why
+			BString problem;
+			int32 field;
+			if (!check_address(family, address, problem, field)) {
+				bool ipv4 = family == AF_INET;
+				IPAddressControl* wrong = field == kFieldMask
+					? (ipv4 ? fMask4 : fMask6)
+					: field == kFieldRouter ? (ipv4 ? fRouter4 : fRouter6)
+					: (ipv4 ? fAddress4 : fAddress6);
+				wrong->MarkAsInvalid(true);
+				wrong->MakeFocus(true);
+				ShowProblem(problem);
+				break;
+			}
 			fModule->UserEdited(setup, true);
 			_ShowSelected();
 			break;
@@ -1426,12 +2025,10 @@ ConnectionsModule::Find(const char* name) const
 }
 
 
-status_t
-ConnectionsModule::LoadSettings(SettingsContext* context)
+static void
+read_interfaces(std::vector<InterfaceSetup>& setups)
 {
-	fContext = context;
-	fCurrent.clear();
-
+	setups.clear();
 	BNetworkRoster& roster = BNetworkRoster::Default();
 	BNetworkInterface interface;
 	uint32 cookie = 0;
@@ -1443,8 +2040,28 @@ ConnectionsModule::LoadSettings(SettingsContext* context)
 		setup.up = (interface.Flags() & IFF_UP) != 0;
 		setup.ipv4 = read_address(setup.name, AF_INET);
 		setup.ipv6 = read_address(setup.name, AF_INET6);
-		fCurrent.push_back(setup);
+		setups.push_back(setup);
 	}
+}
+
+
+// The entry of `name` in `from`, or `fresh` for a card that is new.
+static const InterfaceSetup&
+kept_or(const std::vector<InterfaceSetup>& from, const InterfaceSetup& fresh)
+{
+	for (size_t i = 0; i < from.size(); i++) {
+		if (from[i].name == fresh.name)
+			return from[i];
+	}
+	return fresh;
+}
+
+
+status_t
+ConnectionsModule::LoadSettings(SettingsContext* context)
+{
+	fContext = context;
+	read_interfaces(fCurrent);
 	fActive = fCurrent;
 	fOpened = fCurrent;
 	fDns = read_dns();
@@ -1487,6 +2104,42 @@ ConnectionsModule::_Apply(const InterfaceSetup& from, const InterfaceSetup& to)
 }
 
 
+// A failure shows on the page in words; success clears the line.
+void
+ConnectionsModule::_Report(status_t status, const char* format)
+{
+	if (fView == NULL)
+		return;
+	if (status == B_OK)
+		fView->ShowProblem(NULL);
+	else
+		fView->ShowProblem(error_line(format, status));
+}
+
+
+// Every list keeps its entries for the cards that stay, in the order of
+// the roster; a card that is new starts as it is configured, and a card
+// that is gone leaves all three, so Revert does not touch it.
+void
+ConnectionsModule::RefreshInterfaces()
+{
+	std::vector<InterfaceSetup> found;
+	read_interfaces(found);
+	std::vector<InterfaceSetup> current;
+	std::vector<InterfaceSetup> active;
+	std::vector<InterfaceSetup> opened;
+	for (size_t i = 0; i < found.size(); i++) {
+		current.push_back(kept_or(fCurrent, found[i]));
+		active.push_back(kept_or(fActive, found[i]));
+		opened.push_back(kept_or(fOpened, found[i]));
+	}
+	fCurrent = current;
+	fActive = active;
+	fOpened = opened;
+	_Changed();
+}
+
+
 void
 ConnectionsModule::_Changed()
 {
@@ -1502,9 +2155,13 @@ ConnectionsModule::UserEdited(const InterfaceSetup& setup, bool apply)
 		if (fCurrent[i].name != setup.name)
 			continue;
 		fCurrent[i] = setup;
-		if (apply && fContext != NULL && fContext->AdminChangeAllowed()
-			&& _Apply(fActive[i], setup) == B_OK)
-			fActive[i] = setup;
+		if (apply && fContext != NULL && fContext->AdminChangeAllowed()) {
+			status_t status = _Apply(fActive[i], setup);
+			if (status == B_OK)
+				fActive[i] = setup;
+			_Report(status, B_TRANSLATE("Couldn't apply the change: "
+				"%error%."));
+		}
 		break;
 	}
 	_Changed();
@@ -1514,9 +2171,13 @@ ConnectionsModule::UserEdited(const InterfaceSetup& setup, bool apply)
 void
 ConnectionsModule::UserEditedDeskbar(bool show)
 {
-	if (fContext != NULL && fContext->AdminChangeAllowed()
-		&& apply_deskbar(show) == B_OK)
-		fDeskbar = show;
+	if (fContext != NULL && fContext->AdminChangeAllowed()) {
+		status_t status = apply_deskbar(show);
+		if (status == B_OK)
+			fDeskbar = show;
+		_Report(status, B_TRANSLATE("Couldn't change the Deskbar icon: "
+			"%error%."));
+	}
 	_Changed();
 }
 
@@ -1527,11 +2188,13 @@ ConnectionsModule::UserEditedDns(const DnsSetup& dns)
 	fDns = dns;
 	if (fContext != NULL && fContext->AdminChangeAllowed()) {
 		status_t status = apply_dns(dns);
-		if (status != B_OK && fContext != NULL) {
+		if (status != B_OK) {
 			BString line;
 			line.SetToFormat("Connections: resolv.conf: %s", strerror(status));
 			fContext->Log(line.String());
 		}
+		_Report(status, B_TRANSLATE("Couldn't save the DNS servers: "
+			"%error%."));
 	}
 	_Changed();
 }
