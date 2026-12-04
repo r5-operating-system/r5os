@@ -9,6 +9,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-04 - Tracker: PageUp and PageDown, symlink names, a stale thumbnail
+
+- **Problem:** four Tracker reports from the triage of 4 Dec 2026.
+  - #3588 (Haiku #19466): in list view PageDown jumped to the last file and PageUp did nothing; End in icon view scrolled only one page. `FirstVisiblePose()` and `LastVisiblePose()` asked `FindPose()` at x = `fListOffset`, which lies outside the icon and name rects, so no pose was found. `ScrollView(B_END)` set the scroll bar to its big step instead of the end of its range.
+  - #3214 (Haiku #18637): a new file could show the thumbnail of a deleted one. The thumbnail job caches the bitmap by `node_ref`; when the file is deleted while its model's icon source is not yet `kNode`, `Model::~Model` and `IconCache::Deleting()` skip that entry, and a new file with the same inode shows it.
+  - #3493: a symlink to a folder with a localized name showed the target's name (a link to home showed "home"): `Model::CacheLocalizedName()` traversed the link.
+  - #3814 (Haiku #20038): icon labels took the list view's Name column width for some icons and the full width for others.
+- **What changed:**
+  - `PoseView.cpp`: the first and last visible pose in list view come from the row index (y / `fListElemHeight`, clamped to the list); End scrolls to the end of the range (`GetRange()`).
+  - `IconCache::NodeRemoved()` (new, Tracker-internal; `IconCache.h` copied into `distro/` with its Haiku header) drops a node's cache entry whatever its icon source; `BPoseView` calls it on every `B_ENTRY_REMOVED`.
+  - `Model.cpp`: a symlink keeps its own name; it no longer takes a localized name.
+  - #3814: no change. Since the W46 fix for Haiku #15444 every name in icon view is refitted to the same width (30 × "M"), whatever the Name column is; the owner chose to keep that (4 Dec 2026) over following the Name column as Haiku's unmerged review 11692 does.
+- **Not tested:** nothing is built yet. The owner stopped the build (builds are to be bundled); the four fixes, the #3814 check and the crash checks #1873 (ActivityMonitor replicant on the Desktop) and #3481 (Tracker while packages are removed) wait for the next combined build. `scripts/qemu-tracker-cleanup.py` with `scripts/tracker-cleanup-guest.sh` is the scripted QEMU run for all six; it has not run yet. ARM64 and RISC-V not tested.
+
 ## 2026-12-04 - Tracker reads many directory names per call
 
 - Problem: filling a Tracker folder asked the file system for one name at a

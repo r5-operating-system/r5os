@@ -665,9 +665,17 @@ Model::CacheLocalizedName()
 {
 	if (!fLocalizedNameIsCached) {
 		fLocalizedNameIsCached = true;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// #3493: a symlink keeps its own name; traversing gave it the
+		// localized name of its target (a link to home showed "home").
+		if (IsSymLink())
+			return;
 		if (BLocaleRoster::Default()->GetLocalizedFileName(
-				fLocalizedName, fEntryRef, true) == B_OK)
+				fLocalizedName, fEntryRef, false) == B_OK)
 			fHasLocalizedName = true;
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
