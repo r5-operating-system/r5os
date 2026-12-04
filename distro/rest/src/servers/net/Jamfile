@@ -2,7 +2,7 @@
 # The source list already has the R5 files that scripts/apply-ipv6.py
 # (SLAACClient, IPv6Dad, DHCPv6Client) and scripts/apply-zeroconf.py
 # (MdnsService) used to add; those scripts see this line and skip the file.
-# Other R5 changes are wrapped in SPDX-Snippet markers.
+# All R5 changes are wrapped in SPDX-Snippet markers.
 
 SubDir HAIKU_TOP src servers net ;
 
@@ -34,11 +34,19 @@ Application net_server :
 	AutoconfigClient.cpp
 	AutoconfigLooper.cpp
 	DHCPClient.cpp
+	# SPDX-SnippetBegin
+	# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	# SPDX-License-Identifier: MIT
 	SLAACClient.cpp
 	IPv6Dad.cpp
 	DHCPv6Client.cpp
+	# SPDX-SnippetEnd
 	Services.cpp
+	# SPDX-SnippetBegin
+	# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	# SPDX-License-Identifier: MIT
 	MdnsService.cpp
+	# SPDX-SnippetEnd
 
 	: be network bnetapi [ TargetLibstdc++ ] shared
 	# for PPP
