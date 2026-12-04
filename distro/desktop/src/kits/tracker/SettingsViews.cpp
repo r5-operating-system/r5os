@@ -731,9 +731,8 @@ WindowsSettingsView::IsDefaultable() const
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		|| settings.ShowFolderSizes() != kDefaultShowFolderSizes
+		|| settings.ShowFolderSizes() != kDefaultShowFolderSizes;
 // SPDX-SnippetEnd
-		;
 }
 
 
@@ -867,9 +866,8 @@ WindowsSettingsView::IsRevertable() const
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		|| fShowFolderSizes != settings.ShowFolderSizes()
+		|| fShowFolderSizes != settings.ShowFolderSizes();
 // SPDX-SnippetEnd
-		;
 }
 
 
