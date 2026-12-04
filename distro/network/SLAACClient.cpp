@@ -24,16 +24,20 @@
 #include <syslog.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
 
 #include <atomic>
 
+#include <FindDirectory.h>
 #include <Message.h>
 #include <NetworkAddress.h>
 #include <NetworkInterface.h>
 #include <NetworkRoute.h>
 #include <OS.h>
+#include <Path.h>
+#include <SHA256.h>
 #include <String.h>
 
 #include "NetServer.h"
@@ -63,6 +67,115 @@ router_preference(uint8 flags)
 }
 
 
+static bool
+read_privacy_key(const BString& path, uint8 key[32])
+{
+	int fd = open(path.String(), O_RDONLY);
+	if (fd < 0)
+		return false;
+	size_t have = 0;
+	while (have < 32) {
+		ssize_t bytes = read(fd, key + have, 32 - have);
+		if (bytes < 0 && errno == EINTR)
+			continue;
+		if (bytes <= 0)
+			break;
+		have += bytes;
+	}
+	close(fd);
+	return have == 32;
+}
+
+
+static bool
+write_privacy_key(int fd, const uint8 key[32])
+{
+	size_t written = 0;
+	while (written < 32) {
+		ssize_t bytes = write(fd, key + written, 32 - written);
+		if (bytes < 0 && errno == EINTR)
+			continue;
+		if (bytes <= 0)
+			return false;
+		written += bytes;
+	}
+	return true;
+}
+
+
+// RFC 7217 stable privacy addresses need a secret that survives reboots but
+// is not derived from the MAC address. net_server owns this system-scope key;
+// it is never sent on the wire. Creation goes through a temporary file and an
+// atomic rename, then the final file is read back: when two interfaces race at
+// first boot, both use the key that won the rename instead of different keys.
+static bool
+load_or_create_privacy_key(uint8 key[32])
+{
+	BPath base;
+	if (find_directory(B_SYSTEM_SETTINGS_DIRECTORY, &base) != B_OK)
+		return false;
+
+	BString directory = base.Path();
+	directory << "/network";
+	mkdir(directory.String(), 0755);
+
+	BString path = directory;
+	path << "/ipv6_privacy_key";
+	if (read_privacy_key(path, key))
+		return true;
+
+	uint8 newKey[32];
+	if (getentropy(newKey, sizeof(newKey)) != 0)
+		return false;
+
+	static int32 sTempKeyCounter;
+	BString temporary = directory;
+	temporary << "/.ipv6_privacy_key." << getpid() << "."
+		<< atomic_add(&sTempKeyCounter, 1);
+	int fd = open(temporary.String(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+	if (fd < 0)
+		return false;
+	bool written = write_privacy_key(fd, newKey);
+	if (written && fsync(fd) != 0)
+		written = false;
+	if (close(fd) != 0)
+		written = false;
+	if (!written) {
+		unlink(temporary.String());
+		return false;
+	}
+
+	// link(2), unlike rename(2), fails when another creator already won.
+	// That makes the winning key unambiguous. Both losers then read the
+	// existing file below, so every interface on the system uses one key.
+	if (link(temporary.String(), path.String()) != 0) {
+		int error = errno;
+		unlink(temporary.String());
+		if (error != EEXIST)
+			return false;
+	} else
+		unlink(temporary.String());
+
+	return read_privacy_key(path, key);
+}
+
+
+static bool
+is_reserved_interface_id(const in6_addr& address)
+{
+	const uint8* iid = &address.s6_addr[8];
+	static const uint8 zero[8] = {};
+	if (memcmp(iid, zero, sizeof(zero)) == 0)
+		return true;
+
+	// RFC 5453 reserved anycast identifiers fdff:ffff:ffff:ff80
+	// through fdff:ffff:ffff:ffff.
+	return iid[0] == 0xfd && iid[1] == 0xff && iid[2] == 0xff
+		&& iid[3] == 0xff && iid[4] == 0xff && iid[5] == 0xff
+		&& iid[6] == 0xff && iid[7] >= 0x80;
+}
+
+
 SLAACClient::SLAACClient(BMessenger target, const char* device)
 	:
 	AutoconfigClient("slaac", target, device),
@@ -73,6 +186,7 @@ SLAACClient::SLAACClient(BMessenger target, const char* device)
 	fStop(0),
 	fDHCPv6Lock("slaac dhcpv6"),
 	fDHCPv6Client(NULL),
+	fHavePrivacyKey(false),
 	fHaveMAC(false),
 	fHaveDefaultRoute(false),
 	fPublishedRaFlags(-1)
@@ -97,6 +211,7 @@ SLAACClient::SLAACClient(BMessenger target, const char* device)
 		memcpy(fMAC, link.LinkLevelAddress(), sizeof(fMAC));
 		fHaveMAC = true;
 	}
+	fHavePrivacyKey = load_or_create_privacy_key(fPrivacyKey);
 }
 
 
@@ -237,9 +352,26 @@ SLAACClient::_EnsureLinkLocal(BNetworkInterface& interface)
 
 
 void
-SLAACClient::_BuildSlaacAddress(const in6_addr& prefix, in6_addr& out) const
+SLAACClient::_BuildSlaacAddress(const in6_addr& prefix, in6_addr& out,
+	uint8 dadCounter) const
 {
 	out = prefix;
+	if (fHavePrivacyKey) {
+		// RFC 7217: the interface identifier is a hash of the prefix, the
+		// local interface name, the DAD retry counter, and a secret key. It
+		// is stable on this network but does not expose the MAC address.
+		SHA256 hash;
+		hash.Init();
+		hash.Update(&prefix, sizeof(prefix));
+		hash.Update(Device(), strlen(Device()));
+		hash.Update(&dadCounter, sizeof(dadCounter));
+		hash.Update(fPrivacyKey, sizeof(fPrivacyKey));
+		memcpy(&out.s6_addr[8], hash.Digest(), 8);
+		return;
+	}
+
+	// If the key cannot be created, keep the historical EUI-64 behavior
+	// rather than disabling SLAAC.
 	out.s6_addr[8] = fMAC[0] ^ 0x02;
 	out.s6_addr[9] = fMAC[1];
 	out.s6_addr[10] = fMAC[2];
@@ -772,46 +904,68 @@ SLAACClient::_ApplyPrefix(const in6_addr& rawPrefix, uint8 length, uint8 flags,
 	if (!autonomous || _Stopped())
 		return _Stopped() ? B_CANCELED : B_OK;
 
-	in6_addr global;
-	_BuildSlaacAddress(prefix, global);
-	slot->address = global;
-	if (slot->haveAddress || r5_ipv6_has_address(Device(), global)) {
+	if (slot->haveAddress)
+		return B_OK;
+
+	// RFC 7217 section 6: on a DAD collision, try the next counter. Each
+	// address is added as tentative, checked, then promoted (#4881).
+	BNetworkInterface interface(Device());
+	BNetworkAddress mask(AF_INET6, "ffff:ffff:ffff:ffff::", (uint16)0,
+		B_UNCONFIGURED_ADDRESS_FAMILIES);
+	uint8 attempts = fHavePrivacyKey ? 3 : 1;
+	for (uint8 dadCounter = 0; dadCounter < attempts; dadCounter++) {
+		in6_addr global;
+		_BuildSlaacAddress(prefix, global, dadCounter);
+		if (is_reserved_interface_id(global))
+			continue;
+		if (r5_ipv6_has_address(Device(), global)) {
+			slot->address = global;
+			slot->haveAddress = true;
+			return B_OK;
+		}
+
+		BNetworkAddress address(global, 0);
+		BNetworkInterfaceAddress slotAddress;
+		slotAddress.SetAddress(address);
+		slotAddress.SetMask(mask);
+		slotAddress.SetFlags(IFAF_TENTATIVE);
+		status_t status = interface.AddAddress(slotAddress);
+		if (status != B_OK && status != B_FILE_EXISTS) {
+			syslog(LOG_ERR, "slaac %s: add tentative %s failed: %s\n",
+				Device(), _ToString(global).String(), strerror(status));
+			return status;
+		}
+
+		status_t dad = r5_ipv6_dad_until(Device(), ifIndex, fMAC, global,
+			&fStop);
+		if (dad != B_OK) {
+			interface.RemoveAddress(address);
+			if (dad == B_NAME_IN_USE) {
+				syslog(LOG_INFO, "slaac %s: %s in use, trying the next "
+					"address\n", Device(), _ToString(global).String());
+				continue;
+			}
+			return dad;
+		}
+
+		slotAddress.SetFlags(0);
+		status = interface.SetAddress(slotAddress);
+		if (status != B_OK) {
+			syslog(LOG_ERR, "slaac %s: promote %s failed: %s\n", Device(),
+				_ToString(global).String(), strerror(status));
+			interface.RemoveAddress(address);
+			return status;
+		}
+		slot->address = global;
 		slot->haveAddress = true;
+		syslog(LOG_INFO, "slaac %s: %s\n", Device(),
+			_ToString(global).String());
 		return B_OK;
 	}
 
-	BNetworkInterface interface(Device());
-	BNetworkAddress address(global, 0);
-	BNetworkAddress mask(AF_INET6, "ffff:ffff:ffff:ffff::", (uint16)0,
-		B_UNCONFIGURED_ADDRESS_FAMILIES);
-	BNetworkInterfaceAddress slotAddress;
-	slotAddress.SetAddress(address);
-	slotAddress.SetMask(mask);
-	slotAddress.SetFlags(IFAF_TENTATIVE);
-	status_t status = interface.AddAddress(slotAddress);
-	if (status != B_OK && status != B_FILE_EXISTS) {
-		syslog(LOG_ERR, "slaac %s: add tentative %s failed: %s\n", Device(),
-			_ToString(global).String(), strerror(status));
-		return status;
-	}
-
-	status_t dad = r5_ipv6_dad_until(Device(), ifIndex, fMAC, global, &fStop);
-	if (dad != B_OK) {
-		interface.RemoveAddress(address);
-		return dad;
-	}
-
-	slotAddress.SetFlags(0);
-	status = interface.SetAddress(slotAddress);
-	if (status != B_OK) {
-		syslog(LOG_ERR, "slaac %s: promote %s failed: %s\n", Device(),
-			_ToString(global).String(), strerror(status));
-		interface.RemoveAddress(address);
-		return status;
-	}
-	slot->haveAddress = true;
-	syslog(LOG_INFO, "slaac %s: %s\n", Device(), _ToString(global).String());
-	return B_OK;
+	syslog(LOG_ERR, "slaac %s: no free address for %s/%u\n", Device(),
+		_ToString(prefix).String(), length);
+	return B_NAME_IN_USE;
 }
 
 

@@ -68,15 +68,6 @@ def patch_netresolv_jam() -> None:
     )
 
 
-def patch_net_server_jam() -> None:
-    replace_once(
-        HAIKU / "src" / "servers" / "net" / "Jamfile",
-        "\tServices.cpp\n",
-        "\tServices.cpp\n\tMdnsService.cpp\n",
-        "Haiku #1042 net_server jam",
-    )
-
-
 def patch_print_jams() -> None:
     replace_once(
         HAIKU / "src" / "add-ons" / "print" / "drivers" / "Jamfile",
@@ -301,7 +292,6 @@ def main() -> int:
         raise SystemExit(f"missing {SRC} or {AIRPRINT}")
     copy_sources()
     patch_netresolv_jam()
-    patch_net_server_jam()
     patch_print_jams()
     patch_getaddrinfo()
     patch_net_server()

@@ -66,7 +66,7 @@ private:
 			void				_ApplyResolver(BMessage& resolver,
 									int32 nameservers);
 			void				_BuildSlaacAddress(const in6_addr& prefix,
-									in6_addr& out) const;
+									in6_addr& out, uint8 dadCounter) const;
 			BString				_ToString(const in6_addr& address) const;
 			bool				_Stopped() const;
 			void				_Wake();
@@ -95,6 +95,8 @@ private:
 			DHCPv6Client*		fDHCPv6Client;
 				// both guarded by fDHCPv6Lock, with fPublishedRaFlags
 			uint8				fMAC[6];
+			uint8				fPrivacyKey[32];
+			bool				fHavePrivacyKey;
 			bool				fHaveMAC;
 			bool				fHaveDefaultRoute;
 			sockaddr_in6		fDefaultGateway;
