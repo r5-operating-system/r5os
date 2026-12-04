@@ -30,7 +30,10 @@ HAIKU = "/home/nickr/r5os/haiku"
 BFS = (HAIKU + "/generated.x86_64/objects/linux/x86_64/release/tools/"
        "bfs_shell/bfs_shell")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GUEST = os.path.join(ROOT, "scripts", "tracker-cleanup-guest.sh")
+# TRTEST_GUEST picks another guest script, such as
+# scripts/tracker-conflict-guest.sh.
+GUEST = os.environ.get("TRTEST_GUEST") or os.path.join(
+    ROOT, "scripts", "tracker-cleanup-guest.sh")
 
 
 def bfs(image, commands):
@@ -102,12 +105,20 @@ class Qmp:
         self.call("input-send-event", events=[
             {"type": "btn", "data": {"button": "left", "down": True}}])
         time.sleep(0.5)
-        for step in range(1, 21):
-            self.move(x1 + (x2 - x1) * step / 20, y1 + (y2 - y1) * step / 20)
-            time.sleep(0.05)
-        time.sleep(0.5)
+        # a few small steps first: Tracker starts the drag only after the
+        # pointer has moved, and must have started it before the release
+        for step in range(1, 6):
+            self.move(x1 + 2 * step, y1 + 2 * step)
+            time.sleep(0.2)
+        time.sleep(1.0)
+        for step in range(1, 31):
+            self.move(x1 + (x2 - x1) * step / 30, y1 + (y2 - y1) * step / 30)
+            time.sleep(0.08)
+        time.sleep(1.5)
         self.call("input-send-event", events=[
             {"type": "btn", "data": {"button": "left", "down": False}}])
+        time.sleep(0.3)
+        self.move(x2 + 3, y2 + 3)
 
     def dump(self, path):
         self.call("screendump", filename=path)
