@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
+
+SubDir HAIKU_TOP src apps writan ;
+
+# Writan, the R5 word processor (docs/WRITAN.md). Text layout on HarfBuzz
+# (static, src/libs/harfbuzz) and ICU; documents through the Document Kit
+# (libr5doc.so) and the Translation Kit. scripts/apply-writan.py copies this
+# folder to src/apps/writan.
+
+SubDirSysHdrs [ FDirName $(HAIKU_TOP) src libs harfbuzz src ] ;
+
+local sources =
+	ChartDataWindow.cpp
+	ChartDrawing.cpp
+	Chrome.cpp
+	DocumentLayout.cpp
+	FontFiles.cpp
+	PageView.cpp
+	Preferences.cpp
+	WritanApp.cpp
+	WritanSettingsWindow.cpp
+	WritanWindow.cpp
+	SidePanel.cpp
+	Spelling.cpp
+	Templates.cpp
+	TextLayout.cpp
+	;
+
+UseBuildFeatureHeaders icu ;
+Includes [ FGristFiles $(sources) ] : [ BuildFeatureAttribute icu : headers ] ;
+
+Application Writan :
+	$(sources)
+	:
+	be tracker translation localestub
+	libr5doc.so libr5spell.so libr5ui.so libr5icons.so
+	libharfbuzz.a
+	[ BuildFeatureAttribute icu : libraries ]
+	[ TargetLibstdc++ ]
+	:
+	Writan.rdef
+	;
+
+DoCatalogs Writan :
+	application/x-vnd.R5-Writan
+	:
+	$(sources)
+	;
+
+SubInclude HAIKU_TOP src apps writan test ;

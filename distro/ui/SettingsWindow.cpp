@@ -21,8 +21,8 @@
  * THE SOFTWARE.
  *
  * The frame of Aomi's settings window (distro/apps/aomi/AomiSettings.cpp,
- * Nov 2026), moved here when Quill became its second user
- * (docs/design/QUILL.md, round 1 decisions).
+ * Nov 2026), moved here when Writan became its second user
+ * (docs/design/WRITAN.md, round 1 decisions).
  */
 
 

@@ -38,7 +38,7 @@ namespace BAppearanceKit {
 // glyph shows a current colour (text colour, highlight). Value() is
 // B_CONTROL_ON or B_CONTROL_OFF; a click on a toggle flips it before the
 // message is sent. 28 by 28 at font size 12; sizes follow the plain font.
-// First user: the Quill toolbar.
+// First user: the Writan toolbar.
 class BToolButton : public BControl {
 public:
 								BToolButton(const char* name, int32 glyph,

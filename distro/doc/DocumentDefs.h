@@ -7,7 +7,7 @@
  * contract (docs/LIBR5.md, "Document Kit"): values are only added, never
  * changed. A structure grows into its reserved words. Format version 5
  * also adds fields after those words, because one reserved word cannot
- * hold character spacing and position, or a paragraph border. Quill is
+ * hold character spacing and position, or a paragraph border. Writan is
  * not in production, so that growth is still allowed.
  */
 #ifndef _R5_DOCUMENT_DEFS_H
@@ -51,7 +51,7 @@ enum {
 	// read, right-to-left paragraphs and a watermark.
 };
 
-// The BFS attributes of a document. Quill writes them on save, a translator
+// The BFS attributes of a document. Writan writes them on save, a translator
 // when it reads. Tracker shows them as columns and a query finds them.
 #define R5_DOCUMENT_ATTR_TITLE		"Document:Title"		// B_STRING_TYPE
 #define R5_DOCUMENT_ATTR_AUTHOR		"Document:Author"		// B_STRING_TYPE

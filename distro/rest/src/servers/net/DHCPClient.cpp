@@ -53,6 +53,12 @@
 #define AS_USECS(t) (1000000 * t)
 
 #define MAX_RETRIES			5
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// After a DISCOVER round without an answer, try again this much later.
+#define FAILED_RETRY_DELAY	60		// secs
+// SPDX-SnippetEnd
 
 enum message_opcode {
 	BOOT_REQUEST = 1,
@@ -847,9 +853,19 @@ DHCPClient::_Negotiate()
 
 	status_t status = B_OK;
 	while (state != BOUND && fNegotiateThread != -1) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// _TimeoutShift() moves a timed-out SELECTING to REBINDING, so the
+		// state alone never shows that a whole DISCOVER round went
+		// unanswered, and the loop ran forever. Remember where the
+		// transition started instead.
+		dhcp_state previous = state;
 		status = _StateTransition(socket, state);
-		if (status != B_OK && (state == SELECTING || state == REBOOTING))
+		if (status != B_OK && (previous == INIT || state == SELECTING
+				|| state == REBOOTING))
 			break;
+		// SPDX-SnippetEnd
 	}
 
 	close(socket);
@@ -875,6 +891,13 @@ DHCPClient::_Negotiate()
 
 	fStatus = status;
 	if (status != B_OK) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Keep looking for a DHCP server. The looper may configure a
+		// link-local address meanwhile; a later lease replaces it.
+		_RestartLease(system_time() + AS_USECS(FAILED_RETRY_DELAY));
+		// SPDX-SnippetEnd
 		// If we were asked to quit, don't inform the looper that we failed.
 		if (fNegotiateThread != -1)
 			Looper()->PostMessage(kMsgAutoConfigureFailed, Looper(), this);

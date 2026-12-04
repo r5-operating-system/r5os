@@ -594,7 +594,7 @@ private:
 			void				_CommentMark(const char* wordID,
 									const TextProperties& text, bool start);
 
-			// Format version 5: what Quill does not read, kept as read.
+			// Format version 5: what Writan does not read, kept as read.
 			void				_ReadContentTypes();
 			std::string			_ContentType(const std::string& part) const;
 			bool				_KeepPart(const std::string& part,
@@ -674,7 +674,7 @@ private:
 			bool				fNotesRead[2];
 			bool				fEvenPages;
 			mutable std::set<std::string> fLost;
-				// what Quill cannot keep, for the note in its window
+				// what Writan cannot keep, for the note in its window
 			std::string			fLastChangeKey;
 			int32				fLastChange;
 				// a run of insertions or deletions of one author and time
@@ -994,7 +994,7 @@ Reader::_ReadParagraph(pugi::xml_node properties,
 		paragraph.flagMask |= B_CONTEXTUAL_SPACING;
 		paragraph.mask |= B_PARAGRAPH_FLAGS;
 	}
-	// A right-to-left paragraph; its w:jc "left" is its start, as Quill's
+	// A right-to-left paragraph; its w:jc "left" is its start, as Writan's
 	// alignment is.
 	if (properties.child("w:bidi")) {
 		if (is_on(properties.child("w:bidi")))
@@ -2696,7 +2696,7 @@ Reader::_Shape(pugi::xml_node node, float width, float height,
 				|| (start[0] != '\0' && strcmp(start, "none") != 0)
 			? B_SHAPE_ARROW : B_SHAPE_LINE;
 	} else {
-		// A figure Quill cannot draw.
+		// A figure Writan cannot draw.
 		_Lose("shapes");
 		return;
 	}
@@ -2772,7 +2772,7 @@ chart_points(pugi::xml_node node)
 
 
 /*!	A chart part (c:chart r:id): a bar, line or pie chart from its cached
-	numbers. False when it is not one Quill can read.
+	numbers. False when it is not one Writan can read.
 */
 bool
 Reader::_Chart(pugi::xml_node reference, float width, float height,
@@ -3318,11 +3318,11 @@ struct MarkupWriter : pugi::xml_writer {
 // SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
 // SPDX-License-Identifier: MIT
 // craft-libs crates/docx/src/read/embed.rs (HANDLED_RELS, keep_unmodelled,
-// keep_part_tree, keep_part, rel_ids): what the package holds that Quill
+// keep_part_tree, keep_part, rel_ids): what the package holds that Writan
 // neither reads nor writes goes back as it was, with every part it
 // reaches.
 
-// Relationship types (their last part) that Quill reads into the document
+// Relationship types (their last part) that Writan reads into the document
 // or writes itself, or that a part only names by ID: not kept as parts.
 static const char* kHandledRelationships[] = {
 	"officeDocument", "core-properties", "extended-properties", "styles",
@@ -3509,7 +3509,7 @@ Reader::_KeepPartTree(const std::string& root, const char* reference)
 }
 
 
-/*!	The parts the package and the main document relate to that Quill does
+/*!	The parts the package and the main document relate to that Writan does
 	not read: web settings, the font table, the theme, custom XML, building
 	blocks (the glossary), a thumbnail and others. A relationship the main
 	document names by ID goes with that element, or not at all.
@@ -3584,7 +3584,7 @@ Reader::_KeepMarkup(pugi::xml_node first, pugi::xml_node last,
 		if (node == last)
 			break;
 	}
-	// Bookmarks and comments are Quill's to write.
+	// Bookmarks and comments are Writan's to write.
 	std::vector<pugi::xml_node> marks;
 	struct Marks : pugi::xml_tree_walker {
 		std::vector<pugi::xml_node>* marks;
@@ -3671,7 +3671,7 @@ element_text(pugi::xml_node node, const char* element, std::string& text,
 }
 
 
-// Fields that Quill reads into the document; any other is kept as read.
+// Fields that Writan reads into the document; any other is kept as read.
 static bool
 field_read(const std::string& instruction)
 {
@@ -3735,7 +3735,7 @@ struct FieldScan {
 };
 
 
-/*!	A field that Quill does not read, from the run with its w:fldChar
+/*!	A field that Writan does not read, from the run with its w:fldChar
 	begin to the run with its end in the same paragraph: one piece that
 	shows its result, a form field's value or a check box.
 */
@@ -4057,7 +4057,7 @@ Reader::_Note(pugi::xml_node reference, const TextProperties& text,
 }
 
 
-/*!	A table of contents: the w:sdt Word puts around its TOC field. Quill
+/*!	A table of contents: the w:sdt Word puts around its TOC field. Writan
 	makes the entries itself, so only the levels, the switches and the
 	title are read. False when `sdt` is something else.
 */
@@ -4928,7 +4928,7 @@ Reader::Read(const void* data, size_t size)
 	if (fTooDeep)
 		return B_BAD_DATA;
 
-	// What Quill does not read goes back as it was when the document is
+	// What Writan does not read goes back as it was when the document is
 	// saved as a Word document again.
 	_KeepUnread(content.document_element(), package);
 	_KeepSettings(_Target(fDocumentRelationships, "/settings"));

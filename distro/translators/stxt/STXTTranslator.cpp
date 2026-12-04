@@ -50,7 +50,7 @@ using namespace std;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-// R5 (Quill round 1): the base format of the Document Kit, read into plain
+// R5 (Writan round 1): the base format of the Document Kit, read into plain
 // and styled text and written from them.
 #define R5DC_IN_QUALITY 0.6
 #define R5DC_IN_CAPABILITY 0.5
