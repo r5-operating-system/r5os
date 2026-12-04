@@ -38,6 +38,7 @@
 
 #include <algorithm>
 
+#include "CaseChange.h"
 #include "Preferences.h"
 #include "WritanDefs.h"
 
@@ -1232,6 +1233,40 @@ PageView::Paste()
 		plain.ReplaceAll("\r\n", "\n");
 		InsertText(plain.String(), false);
 	}
+}
+
+
+void
+PageView::ChangeCase(int32 kind)
+{
+	document_extent range = Selection();
+	if (!HasSelection()) {
+		// As in Word: the word at the caret.
+		range = fLayout.WordAt(fCaret);
+		if (compare_positions(range.start, range.end) == 0)
+			return;
+	}
+	BDocument fragment(fDocument->SectionAt(range.start.section)->PageSetup(),
+		CurrentAttributes());
+	if (fDocument->CopyRange(range, &fragment) != B_OK)
+		return;
+	writan_change_case(fragment, kind, fDocument->Language());
+
+	status_t status;
+	if (fDocument->TrackChanges()) {
+		status = Do(BDocumentEdit::TrackedReplaceRange(fDocument, range,
+			&fragment, writan_author().String(), time(NULL)));
+	} else {
+		status = Do(BDocumentEdit::ReplaceRange(fDocument, range, &fragment,
+			BDocumentKit::B_EDIT_INSERT));
+	}
+	if (status != B_OK)
+		return;
+	// The changed text stays chosen, as in Word.
+	document_extent changed;
+	changed.start = range.start;
+	changed.end = fCaret;
+	Select(changed);
 }
 
 

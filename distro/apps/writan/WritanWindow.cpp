@@ -79,7 +79,9 @@
 #include "Preferences.h"
 #include "WritanDefs.h"
 #include "SidePanel.h"
+#include "CaseChange.h"
 #include "Spelling.h"
+#include "SymbolWindow.h"
 #include "Templates.h"
 
 
@@ -479,6 +481,8 @@ WritanWindow::~WritanWindow()
 	delete fImagePanel;
 	delete fPrintSettings;
 	delete fSpelling;
+	if (fSymbols.IsValid())
+		fSymbols.SendMessage(B_QUIT_REQUESTED);
 	// The views go with the window; the page view does not use the document
 	// any more.
 	delete fDocument;
@@ -832,6 +836,8 @@ WritanWindow::_BuildMenu()
 	add_item(menu, B_TRANSLATE("Footnote"), MSG_INSERT_FOOTNOTE);
 	add_item(menu, B_TRANSLATE("Endnote"), MSG_INSERT_ENDNOTE);
 	menu->AddSeparatorItem();
+	add_item(menu, B_TRANSLATE("Symbol" B_UTF8_ELLIPSIS), MSG_INSERT_SYMBOL);
+	menu->AddSeparatorItem();
 	add_item(menu, B_TRANSLATE("Section break"), MSG_SECTION_BREAK);
 	add_item(menu, B_TRANSLATE("Column break"), MSG_COLUMN_BREAK);
 	fInsertMenu = menu;
@@ -878,6 +884,18 @@ WritanWindow::_BuildMenu()
 			kHighlightColorNames[i], "SidePanel", NULL), message));
 	}
 	menu->AddItem(highlights);
+	BMenu* changeCase = new BMenu(B_TRANSLATE("Change case"));
+	const char* kCases[] = {
+		B_TRANSLATE("Sentence case."), B_TRANSLATE("lowercase"),
+		B_TRANSLATE("UPPERCASE"), B_TRANSLATE("Capitalize Each Word"),
+		B_TRANSLATE("tOGGLE cASE")
+	};
+	for (int32 i = 0; i < 5; i++) {
+		BMessage* message = new BMessage(MSG_CHANGE_CASE);
+		message->AddInt32("case", i);
+		changeCase->AddItem(new BMenuItem(kCases[i], message));
+	}
+	menu->AddItem(changeCase);
 	menu->AddSeparatorItem();
 
 	BMenu* align = new BMenu(B_TRANSLATE("Alignment"));
@@ -2541,6 +2559,42 @@ WritanWindow::MessageReceived(BMessage* message)
 		case MSG_INSERT_CONTENTS:
 			_InsertContents();
 			break;
+		case MSG_CHANGE_CASE:
+			fPageView->ChangeCase(message->GetInt32("case",
+				WRITAN_CASE_SENTENCE));
+			break;
+		case MSG_INSERT_SYMBOL:
+			if (message->GetBool("closed", false)) {
+				fSymbols = BMessenger();
+				break;
+			}
+			if (fSymbols.IsValid()) {
+				BLooper* looper;
+				BWindow* symbols = dynamic_cast<BWindow*>(
+					fSymbols.Target(&looper) != NULL ? looper : NULL);
+				if (symbols != NULL && symbols->Lock()) {
+					symbols->Activate();
+					symbols->Unlock();
+				}
+			} else {
+				BString family(fPageView->CurrentAttributes().family);
+				if (family.IsEmpty())
+					family = fDocument->DefaultAttributes().family;
+				SymbolWindow* symbols = new SymbolWindow(this,
+					family.String());
+				fSymbols = BMessenger(symbols);
+				symbols->Show();
+			}
+			break;
+		case MSG_SYMBOL:
+		{
+			const char* text;
+			if (message->FindString("text", &text) == B_OK) {
+				fPageView->InsertText(text, false);
+				fPageView->ScrollToCaret();
+			}
+			break;
+		}
 		case MSG_INSERT_FOOTNOTE:
 		case MSG_INSERT_ENDNOTE:
 			_InsertNote(message->what == MSG_INSERT_ENDNOTE);

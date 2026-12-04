@@ -12,7 +12,9 @@ SubDirSysHdrs [ FDirName $(HAIKU_TOP) src libs harfbuzz src ] ;
 
 local sources =
 	ChartDataWindow.cpp
+	CaseChange.cpp
 	ChartDrawing.cpp
+	CharacterView.cpp
 	Chrome.cpp
 	DocumentLayout.cpp
 	FontFiles.cpp
@@ -23,8 +25,11 @@ local sources =
 	WritanWindow.cpp
 	SidePanel.cpp
 	Spelling.cpp
+	SymbolWindow.cpp
 	Templates.cpp
 	TextLayout.cpp
+	UnicodeBlocks.cpp
+	UnicodeBlockView.cpp
 	;
 
 UseBuildFeatureHeaders icu ;

@@ -35,6 +35,9 @@ struct WritanPreferences {
 	// of the account), and the comment margin (Review > Show comments).
 	BString			author;
 	bool			showComments;
+	// Round 7: Insert, Symbol: the symbols used last, newest first (UTF-8,
+	// at most 16).
+	BString			recentSymbols;
 
 					WritanPreferences();
 

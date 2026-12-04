@@ -93,6 +93,8 @@ public:
 			void				Cut();
 			void				Copy();
 			void				Paste();
+			// Format, Change case on the selection, or the word at the caret.
+			void				ChangeCase(int32 kind);
 
 			int32				Zoom() const { return fZoom; }
 			// The zoom the person chose. Zoom() may be lower while comment

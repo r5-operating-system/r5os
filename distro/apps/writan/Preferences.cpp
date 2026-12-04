@@ -61,6 +61,7 @@ WritanPreferences::SetDefaults()
 	typesVersion = 0;
 	author = "";
 	showComments = true;
+	recentSymbols = "";
 }
 
 
@@ -141,6 +142,8 @@ WritanPreferences::Load()
 	typesVersion = settings.GetInt32("types version", typesVersion);
 	author = settings.GetString("author", author.String());
 	showComments = settings.GetBool("show comments", showComments);
+	recentSymbols = settings.GetString("recent symbols",
+		recentSymbols.String());
 	zoom = settings.GetInt32("zoom", zoom);
 	if (zoom < 25 || zoom > 400)
 		zoom = 100;
@@ -169,6 +172,7 @@ WritanPreferences::Save() const
 	settings.AddInt32("types version", typesVersion);
 	settings.AddString("author", author);
 	settings.AddBool("show comments", showComments);
+	settings.AddString("recent symbols", recentSymbols);
 
 	BPath path(directory.String(), WRITAN_SETTINGS_FILE);
 	BMallocIO buffer;
