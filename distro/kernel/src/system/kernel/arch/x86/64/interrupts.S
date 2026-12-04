@@ -112,6 +112,30 @@
 	addl	$1, THREAD_time_seq(%r12);
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5: sets ZF when the user RIP in the iframe at RBP is canonical (48-bit;
+// with 5-level paging a user RIP is still below USER_TOP). Clobbers RAX, RCX.
+#define TEST_IFRAME_IP_CANONICAL()								\
+	movq	IFRAME_ip(%rbp), %rax;								\
+	movq	%rax, %rcx;											\
+	shlq	$16, %rcx;											\
+	sarq	$16, %rcx;											\
+	cmpq	%rax, %rcx;
+
+// R5: IRETQ to a non-canonical RIP raises #GP in kernel mode, after the GS
+// base of the user is back, which the kernel cannot handle. A user RIP that
+// is not canonical (a signal frame, a debugger) becomes 0 instead: never
+// mapped (USER_BASE is above it), so the thread takes an ordinary page
+// fault in user mode and gets SIGSEGV. Needs RBP = iframe. Clobbers RAX, RCX.
+#define GUARD_USER_RETURN_IP()									\
+	TEST_IFRAME_IP_CANONICAL()									\
+	je		8f;													\
+	movq	$0, IFRAME_ip(%rbp);								\
+  8:
+// SPDX-SnippetEnd
+
 #define STOP_USER_DEBUGGING()									\
 	testl	$(THREAD_FLAGS_BREAKPOINTS_INSTALLED				\
 			| THREAD_FLAGS_SINGLE_STEP), THREAD_flags(%r12);	\
@@ -208,6 +232,13 @@ STATIC_FUNCTION(intr_bottom):
 	// Coming from user-mode requires special handling.
 	testl	$3, 24(%rsp)
 	jnz		intr_bottom_user
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// R5: no speculation past the CPL test with the GS base of the user
+	// (swapgs, CVE-2019-1125). The user path has its lfence after swapgs.
+	lfence
+// SPDX-SnippetEnd
 
 	// Push the rest of the interrupt frame to the stack.
 	PUSH_IFRAME_BOTTOM(IFRAME_TYPE_OTHER)
@@ -321,6 +352,11 @@ STATIC_FUNCTION(intr_bottom_user):
 	CODEPATCH_END(ALTCODEPATCH_TAG_XRSTOR)
 	movq	%rbp, %rsp
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	GUARD_USER_RETURN_IP()
+// SPDX-SnippetEnd
 	// Restore the saved registers.
 	RESTORE_IFRAME()
 
@@ -354,6 +390,11 @@ STATIC_FUNCTION(intr_bottom_user):
 	CODEPATCH_END(ALTCODEPATCH_TAG_XRSTOR)
 	movq	%rbp, %rsp
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	GUARD_USER_RETURN_IP()
+// SPDX-SnippetEnd
 	// Restore the saved registers.
 	RESTORE_IFRAME()
 
@@ -378,6 +419,12 @@ FUNCTION(x86_64_syscall_entry):
 	// scratch space to store the user stack pointer in before we can push it
 	// to the stack.
 	swapgs
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// R5: GS is used right below; no speculation with the old GS base.
+	lfence
+// SPDX-SnippetEnd
 	movq	%rsp, %gs:ARCH_THREAD_user_rsp
 	movq	%gs:ARCH_THREAD_syscall_rsp, %rsp
 
@@ -487,6 +534,16 @@ FUNCTION(x86_64_syscall_entry):
 
 	CLEAR_FPU_STATE()
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// R5: SYSRET loads RCX into RIP. On Intel a non-canonical RCX raises #GP
+	// in kernel mode with the user RSP already loaded. Such a RIP returns
+	// through IRETQ, where GUARD_USER_RETURN_IP() handles it.
+	TEST_IFRAME_IP_CANONICAL()
+	jne		.Liret
+// SPDX-SnippetEnd
+
 	// Restore the iframe and RCX/R11 for SYSRET.
 	RESTORE_IFRAME()
 	pop		%rcx
@@ -569,6 +626,11 @@ FUNCTION(x86_64_syscall_entry):
 	fxrstorq	(%rdi)
 	CODEPATCH_END(ALTCODEPATCH_TAG_XRSTOR)
 .Liret:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	GUARD_USER_RETURN_IP()
+// SPDX-SnippetEnd
 	// Restore the saved registers.
 	RESTORE_IFRAME()
 
@@ -648,6 +710,11 @@ FUNCTION(x86_return_to_userland):
 
 	CLEAR_FPU_STATE()
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	GUARD_USER_RETURN_IP()
+// SPDX-SnippetEnd
 	// Restore the frame and return.
 	RESTORE_IFRAME()
 	swapgs
@@ -672,6 +739,11 @@ FUNCTION(x86_return_to_userland):
 1:
 	CLEAR_FPU_STATE()
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	GUARD_USER_RETURN_IP()
+// SPDX-SnippetEnd
 	// Restore the frame and return.
 	RESTORE_IFRAME()
 	swapgs

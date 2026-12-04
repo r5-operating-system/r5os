@@ -9,6 +9,62 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-04 - Kernel: small fixes from the December audit (V4, A8, A4, A5, I1+D1, I2 step 1)
+
+- Problem: the kernel audit of 4 Dec (`KERNEL-AUDIT-2026-12.md`, checked
+  against `origin/main` 00cd6ab2fd) found six small faults. V4: the 64-bit
+  paging `Init` returned `B_ERROR` after it succeeded and `vm_init` dropped
+  the value. A8: every kernel entry and exit called `system_time()` through
+  a function pointer. A4: no `lfence` on the kernel-mode interrupt branch
+  (no `swapgs`) or after the syscall `swapgs`. A5: no canonical check before
+  `sysretq`. I1+D1: moving an MSI/MSI-X interrupt to another CPU only
+  changed a copy in memory, so the device kept the CPU from configure time,
+  and every vector after the first of an allocation had a NULL pointer. I2:
+  every NVMe completion woke all waiting threads of the disk.
+- What changed: `Init` returns `B_OK` and `vm_init` panics with the failing
+  step. The kernel's `system_time()` reads the TSC directly (`lfence;
+  rdtsc`, patched to `rdtscp` by `ALTCODEPATCH_TAG_RDTSCP`); user space keeps
+  the pointer, the thread-time seqlock is untouched. `lfence` after the CPL
+  branch and after the syscall `swapgs`. A non-canonical RIP leaves through
+  `iretq`, and every `iretq` to user mode turns a non-canonical RIP into 0
+  (`GUARD_USER_RETURN_IP()`): `iretq` itself faults in kernel mode with the
+  user's GS base, which a signal handler could trigger before; now the
+  thread gets SIGSEGV. `msi.cpp` and `msi.h` are now copies in
+  `distro/kernel`: each vector has its own address, and a move calls a hook
+  the PCI bus manager sets after configure (MSI-X entry `start + index`
+  masked while rewritten; single-vector MSI address register). A
+  multi-message MSI vector does not move alone; `arch_int_assign_to_cpu()`
+  reports where it stays. A move logs `msi: vector N moved from cpu A to
+  cpu B`. `nvme_disk.cpp` is a copy in `distro/kernel`: one condition
+  variable per queue, the handler wakes only a queue whose completion queue
+  has a new entry (lock-free look), and a poller that takes other requests'
+  completions wakes their threads. New test `/bin/r5_sysret_test`.
+  `qemu-stability-tests.py` takes `STAB_NVME=<MiB>`; the guest scripts are
+  `scripts/kernel-audit-guest.sh` and `scripts/kernel-audit-root.sh`.
+  `docs/KERNEL.md`, "Kernel entry, MSI moves and NVMe completions".
+- Limits: still one MSI-X vector for all NVMe queues (per-queue vectors are
+  the next step). The `sysretq` check cannot trigger in R5 today (user space
+  ends 2 MiB below the boundary); it is a guard. A thread with a
+  non-canonical RIP sees fault address 0, not the bad value. The NVMe
+  vector in QEMU stayed on CPU 0 (no rebalance in 61 s of load), so a move
+  under disk load was not seen. A4 and A5 matter on Intel; QEMU cannot show
+  the speculation fix. No speed measurement (A8, I2).
+- Test: two builds with `scripts/build-locked.sh` (exit 0, the second only
+  added the move log line). One QEMU boot on a copy, KVM, `-cpu
+  host,+smap,+smep`, `-smp 4`, 512 MiB emulated NVMe: desktop reached, no
+  panic, no debugger. `arch_altcodepatch_replace found 2 altcodepatches for
+  tag 7` (both TSC reads patched to `rdtscp`). `r5_sysret_test PASS`: RIP
+  0x0000800000001000, 0x8000000000000000 and 0xffff800000001000 from a
+  signal handler each ended in SIGSEGV in the child. NVMe on MSI-X
+  (vector 24): 4 rounds of 4 parallel 64 MiB readers (130 to 248 MB/s) plus
+  a 4 MiB write that read back the same, with 3 CPU burners; no `timed out
+  waiting for interrupt`, no polling mode. `msi: vector 25 moved from cpu 0
+  to cpu 1` and `vector 27 ... to cpu 2` (virtio rng and net, MSI-X, at
+  handler install); the boot went on. Logs in
+  `generated/kernel-audit-qemu-2026-12-04/`. Not tested: the 5625U and the
+  X1 (MSI moves on real hardware with per-CPU counts, NVMe throughput, A4
+  and A5 on Intel), ARM64 and RISC-V (only the `vm_init` check is shared).
+
 ## 2026-12-04 - IPv6: several routers, DHCPv6 that follows them, and addresses without the MAC (#4865, #4866, #4868, Janos Szenfner)
 
 - Problem: `SLAACClient` kept one router, so every advertisement could move the default route, and a router going away left no fallback. DHCPv6 ran on every link, also where the routers said M=0 O=0 or where there was no router at all. The global SLAAC address was built from the MAC address. Janos's three pull requests addressed this; they conflicted with each other and with #4881, and two review points were open. Testing them also found that DHCPv6 had never worked in R5: its socket bound the link-local address while that address was still tentative, `ipv6_bind()` answered `B_ERROR` ("bind: General system error", also on `main`), and the client stopped.

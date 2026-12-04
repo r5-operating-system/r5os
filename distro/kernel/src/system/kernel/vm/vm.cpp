@@ -4054,8 +4054,20 @@ vm_init(kernel_args* args)
 	status_t err = 0;
 
 	TRACE(("vm_init: entry\n"));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// R5: a failure here leaves no usable page tables; stop with a clear
+	// message instead of carrying on.
 	err = arch_vm_translation_map_init(args, &sPhysicalPageMapper);
+	if (err != B_OK) {
+		panic("vm_init: arch_vm_translation_map_init failed: %s\n",
+			strerror(err));
+	}
 	err = arch_vm_init(args);
+	if (err != B_OK)
+		panic("vm_init: arch_vm_init failed: %s\n", strerror(err));
+// SPDX-SnippetEnd
 
 	// initialize some globals
 	vm_page_init_num_pages(args);
