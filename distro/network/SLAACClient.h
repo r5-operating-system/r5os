@@ -38,7 +38,8 @@ private:
 			status_t			_BindAndJoin(int socket, uint32 ifIndex);
 			status_t			_SendSolicit(int socket, uint32 ifIndex);
 			status_t			_ApplyAdvert(const uint8* buffer, ssize_t bytes,
-									const sockaddr_in6& from, uint32 ifIndex);
+									const sockaddr_in6& from, uint32 ifIndex,
+									int hopLimit);
 			status_t			_ApplyDefaultRoute(const sockaddr_in6& from,
 									uint32 ifIndex);
 			void				_ApplyResolver(BMessage& resolver,

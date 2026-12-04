@@ -594,15 +594,13 @@ SLAACClient::_ApplyPrefix(const in6_addr& rawPrefix, uint8 length, uint8 flags,
 
 status_t
 SLAACClient::_ApplyAdvert(const uint8* buffer, ssize_t bytes,
-	const sockaddr_in6& from, uint32 ifIndex)
+	const sockaddr_in6& from, uint32 ifIndex, int hopLimit)
 {
 	if (bytes < (ssize_t)sizeof(struct nd_router_advert))
 		return B_BAD_VALUE;
 
 	// RFC 4861 section 6.1.2: a router advertisement comes from a link-local
-	// address with hop limit 255, so it cannot have been routed here. The
-	// hop limit can only be checked when the raw socket hands us the IPv6
-	// header.
+	// address with hop limit 255, so it cannot have been routed here.
 	if (!IN6_IS_ADDR_LINKLOCAL(&from.sin6_addr)) {
 		syslog(LOG_INFO, "slaac %s: RA from %s ignored: not link-local\n",
 			Device(), _ToString(from.sin6_addr).String());
@@ -611,12 +609,20 @@ SLAACClient::_ApplyAdvert(const uint8* buffer, ssize_t bytes,
 
 	const uint8* data = buffer;
 	ssize_t length = bytes;
-	if (length >= 40 && (data[0] >> 4) == 6) {
-		if (data[7] != 255) {
-			syslog(LOG_INFO, "slaac %s: RA ignored: hop limit %u\n", Device(),
-				data[7]);
-			return B_BAD_VALUE;
+	bool haveHeader = length >= 40 && (data[0] >> 4) == 6;
+	if (haveHeader)
+		hopLimit = data[7];
+	if (hopLimit != 255) {
+		if (hopLimit >= 0) {
+			syslog(LOG_INFO, "slaac %s: RA ignored: hop limit %d\n", Device(),
+				hopLimit);
+		} else {
+			syslog(LOG_INFO, "slaac %s: RA ignored: hop limit unknown\n",
+				Device());
 		}
+		return B_BAD_VALUE;
+	}
+	if (haveHeader) {
 		data += 40;
 		length -= 40;
 	}
@@ -741,6 +747,23 @@ SLAACClient::_ApplyAdvert(const uint8* buffer, ssize_t bytes,
 }
 
 
+static int
+hoplimit_from_msghdr(msghdr* header)
+{
+	for (cmsghdr* control = CMSG_FIRSTHDR(header); control != NULL;
+		control = CMSG_NXTHDR(header, control)) {
+		if (control->cmsg_level == IPPROTO_IPV6
+			&& control->cmsg_type == IPV6_HOPLIMIT
+			&& control->cmsg_len >= CMSG_LEN(sizeof(int))) {
+			int value;
+			memcpy(&value, CMSG_DATA(control), sizeof(value));
+			return value;
+		}
+	}
+	return -1;
+}
+
+
 status_t
 SLAACClient::_Run()
 {
@@ -766,6 +789,17 @@ SLAACClient::_Run()
 		return errno;
 	}
 	fSocket = socket;
+
+	int receiveHopLimit = 1;
+	if (setsockopt(socket, IPPROTO_IPV6, IPV6_RECVHOPLIMIT,
+			&receiveHopLimit, sizeof(receiveHopLimit)) < 0) {
+		status_t error = errno;
+		syslog(LOG_ERR, "slaac %s: IPV6_RECVHOPLIMIT failed: %s\n",
+			Device(), strerror(error));
+		close(socket);
+		fSocket = -1;
+		return error;
+	}
 
 	uint32 ifIndex = interface.Index();
 	if (ifIndex == 0)
@@ -824,10 +858,20 @@ SLAACClient::_Run()
 			continue;
 
 		uint8 packet[1280];
+		uint8 controlBuffer[256];
 		sockaddr_in6 from;
-		socklen_t fromLen = sizeof(from);
-		ssize_t bytes = recvfrom(socket, packet, sizeof(packet), 0,
-			reinterpret_cast<sockaddr*>(&from), &fromLen);
+		iovec vector;
+		vector.iov_base = packet;
+		vector.iov_len = sizeof(packet);
+		msghdr header;
+		memset(&header, 0, sizeof(header));
+		header.msg_name = &from;
+		header.msg_namelen = sizeof(from);
+		header.msg_iov = &vector;
+		header.msg_iovlen = 1;
+		header.msg_control = controlBuffer;
+		header.msg_controllen = sizeof(controlBuffer);
+		ssize_t bytes = recvmsg(socket, &header, 0);
 		if (bytes < 0) {
 			if (errno != EAGAIN && errno != EINTR && errno != ETIMEDOUT)
 				syslog(LOG_ERR, "slaac %s: recv: %s\n", Device(),
@@ -835,7 +879,8 @@ SLAACClient::_Run()
 			continue;
 		}
 
-		status = _ApplyAdvert(packet, bytes, from, ifIndex);
+		status = _ApplyAdvert(packet, bytes, from, ifIndex,
+			hoplimit_from_msghdr(&header));
 		if (status == B_OK) {
 			configured = true;
 			solicits = kMaxSolicits;
