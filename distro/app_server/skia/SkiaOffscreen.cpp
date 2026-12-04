@@ -164,7 +164,10 @@ skia_warm_up()
 	mesaCacheDir[0] = '\0';
 	int32 cacheFilesBefore = 0;
 	uint64 cacheBytesBefore = 0;
-	if (inParts) {
+	// Walking the shader-cache directory is a census for the log. It is not
+	// part of drawing. Do it only when Skia debugging is on, so a large
+	// cache does not delay the first frame.
+	if (inParts && SkiaGpu::Debug()) {
 		if (find_directory(B_SYSTEM_CACHE_DIRECTORY, -1, false, mesaCacheDir,
 				sizeof(mesaCacheDir)) == B_OK) {
 			strlcat(mesaCacheDir, "/app_server/mesa", sizeof(mesaCacheDir));
@@ -274,7 +277,7 @@ skia_warm_up()
 	if (inParts) {
 		int32 cacheFilesAfter = 0;
 		uint64 cacheBytesAfter = 0;
-		if (mesaCacheDir[0] != '\0')
+		if (mesaCacheDir[0] != '\0' && SkiaGpu::Debug())
 			measure_mesa_cache(mesaCacheDir, cacheFilesAfter, cacheBytesAfter);
 		// "warm-up", so the checks that read the line above skip this one
 		fprintf(stderr, "app_server: gpu draw warm-up parts %" B_PRId32
