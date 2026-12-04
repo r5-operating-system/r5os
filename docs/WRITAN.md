@@ -356,15 +356,13 @@ commits, except:
 
 What the page does now: an I-beam over a page and a link cursor with
 Command over a link; input methods (the text being composed is drawn at
-the caret, in the system font, not yet the document font). Comment cards
-and the inactive selection use the system colours.
-
-Written but not working yet (QEMU run of 4 Dec 2026): dragging a
-selection (move, copy with Control or Option, into another program),
-dropping text, pictures and files from another program, and auto-scroll
-while selecting past the edge. A drop arrives late, at the next mouse
-press, and lands at the wrong place; auto-scroll was not shown on its
-own. A follow-up fixes this.
+the caret, in the system font, not yet the document font); dragging past
+the edge scrolls; a selection can be dragged and dropped (moved inside
+the document, copied with Control or Option, or into another program),
+and text, pictures and files can be dropped in. While something is
+dragged over the page only the drop caret is drawn again, as in
+`BTextView::_DragCaret()`. Comment cards and the inactive selection use
+the system colours.
 
 The DOCX and ODT translators are `BaseTranslator`s with a settings view in
 DataTranslations. The hostile samples for C1-C8 are in

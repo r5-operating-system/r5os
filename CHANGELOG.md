@@ -72,13 +72,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   pointing hand over a link with Command; an input method composition
   drawn underlined at the caret and inserted when confirmed (limit: drawn
   in the system font, not the document font).
-  Failed, so not tested as working and left out of What's new: dragging
-  the selection, a text and a file drop from another program, and
-  auto-scroll. The drop arrives only at the next mouse press, at a stale
-  drop caret; the auto-scroll shot scrolled, but after that late drop, so
-  it proves nothing. Cause not found yet (suspect: the mouse event mask
-  set in `PageView::MouseDown` around `DragMessage`). Follow-up. No real
-  hardware.
+  Failed: dragging the selection, a text and a file drop from another
+  program; the auto-scroll shot proved nothing. Each drop showed up
+  seconds late. Cause: on every mouse move of a drag `PageView` invalidated
+  the whole view to move its drop caret, so in QEMU the window fell
+  seconds behind. Fixed as `BTextView::_DragCaret()` does it: only the old
+  and the new drop caret are drawn again, and a dropped message is handled
+  before the switch in `MessageReceived()`.
+- Third scripted QEMU boot (same script, a Control copy added), on a new
+  build (jam 0). Passed: the selection moved to where it was dropped (it
+  showed between 3 and 6 s after the release in QEMU, the copy with
+  Control within 3 s); "dropped words" from another program went in at
+  the drop point; a PNG file dropped from another program went in as a
+  picture; holding the mouse below the page while selecting scrolled to
+  the end of page 2; WritanHostileTest, the RTF emoji, the cursors and the
+  input method as in the second boot. Screenshots in
+  `generated/writan-review-fixes/run3`. No real hardware.
 
 ## 2026-12-04 - Writan round 7: floating pictures, TOC page numbers, Layout menu, AutoCorrect, Symbol, German hyphenation (build 10092)
 
