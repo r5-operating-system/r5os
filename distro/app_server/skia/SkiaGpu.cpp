@@ -751,6 +751,7 @@ SkiaGpu::SkiaGpu()
 	fShutDown(false),
 	fAbandoned(0),
 	fRecorderBudget(RecorderOptions::kDefaultRecorderBudget),
+	fRunThread(-1),
 	fWake(NULL),
 	fWakeCookie(NULL),
 	fWakeRequested(0),
@@ -1351,6 +1352,9 @@ SkiaGpu::_RunFenceBroken()
 bool
 SkiaGpu::RunWork(const char** _reason)
 {
+	// 4 Dec 2026: a drawing call on the thread that runs the work (none
+	// today) must never wait for a run (SkiaDrawingEngine::Draw)
+	fRunThread = find_thread(NULL);
 	BAutolock _(fLock);
 	// a target that records from now on wakes the thread again
 	atomic_set(&fWakeRequested, 0);
@@ -1712,6 +1716,14 @@ SkiaGpu::RunWork(const char** _reason)
 		atomic_set64(&fDone, ticket);
 	_ReleaseWaiters();
 	return ok;
+}
+
+
+size_t
+SkiaGpu::PendingLimit() const
+{
+	static const size_t kMinimumPending = 64 * 1024 * 1024;
+	return std::max(fRecorderBudget / 4, kMinimumPending);
 }
 
 

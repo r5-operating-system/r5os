@@ -803,6 +803,10 @@ Link `libr5ui.so`. `r5-effects-test theme list|get`, `theme <name> [light|dark]`
 
 `libr5icons.so`, `<R5Icons.h>`, added 30 Nov 2026 (issue #4725): `status_t r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size, float fraction)` blends an HVIF overlay over the lower right of a `B_RGBA32` icon at `fraction` of its side, as the preferences wrench. `docs/ICONS.md`, "Overlays".
 
+## Thumbnails
+
+`libr5icons.so`, `<R5Icons.h>`, added 4 Dec 2026 (Tracker 2027): `BBitmap* r5_file_thumbnail_bitmap(const char* path, float side)` returns a file's stored thumbnail as a square bitmap, or `NULL` when there is none (show `r5_file_icon_bitmap()` then); `status_t r5_file_set_thumbnail(const char* path, const BBitmap* bitmap)` stores one, in Haiku's `Media:Thumbnail` attributes or, on a disk without attributes, in `~/config/cache/thumbnails`. `docs/ICONS.md`, "Thumbnails".
+
 ## Level glyphs
 
 `libr5icons.so`, `<R5Icons.h>`. The full contract with the pictures is in `docs/ICONS.md` ("Level glyphs"); the R5Book page is `docs/r5book/icons-kit.html#r5_level_glyph`.

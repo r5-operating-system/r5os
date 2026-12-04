@@ -1,0 +1,3 @@
+SPDX-FileCopyrightText: 2021-2022 Haiku, Inc.
+SPDX-License-Identifier: MIT
+Copied from Haiku src/kits/tracker; the original header stays in the file.

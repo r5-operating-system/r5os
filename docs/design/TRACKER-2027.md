@@ -188,7 +188,7 @@ In Tracker. The count is `FSRecursiveCalcSize()`, which Get info already uses. A
   - **PDF translator** on PDFium (BSD-3-Clause, Google). Translator code R5, MIT. Before it is added: the license report (`AGENTS.md`, "Licensing"; `THIRD_PARTY_NOTICES.md`).
   - The **ODT and DOCX translators** also offer `B_TRANSLATOR_BITMAP` from the picture inside the file (miniz, already linked).
   - **Video**: a translator that gives one frame through the Media Kit (`BMediaFile`, `BMediaTrack::SeekToTime()`, `ReadFrames()`).
-- A shared call so other programs show the same pictures: **`r5_file_thumbnail_bitmap(path, side)`** in `libr5icons` (`R5Icons.h`). It returns the thumbnail from the attribute or the cache, or the file's icon when there is none. It never makes one. Users: Tracker's conflict question, Quick Preview, the open and save panels, Appsolutely. Added at the end, described in `docs/ICONS.md` and `docs/LIBR5.md` in the same change.
+- A shared call so other programs show the same pictures: **`r5_file_thumbnail_bitmap(path, side)`** in `libr5icons` (`R5Icons.h`). It returns the thumbnail from the attribute or the cache, or `NULL` when there is none, so the caller shows the icon (changed 4 Dec 2026 while building: Tracker must tell the two apart). It never makes one. Users: Tracker's conflict question, Quick Preview, the open and save panels, Appsolutely. Added at the end, described in `docs/ICONS.md` and `docs/LIBR5.md` in the same change.
 
 ### Inventory
 
