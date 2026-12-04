@@ -49,6 +49,12 @@ public:
 			void				SetLanguage(const char* language);
 			const char*			Status() const;
 			void				SetStatus(const char* status);
+			// Format version 5. A document's subject and keywords, as
+			// Word's core properties and ODF's meta.xml keep them.
+			const char*			Subject() const;
+			void				SetSubject(const char* subject);
+			const char*			Keywords() const;
+			void				SetKeywords(const char* keywords);
 
 			// The look of text where a run leaves a field empty.
 			const character_attributes& DefaultAttributes() const;

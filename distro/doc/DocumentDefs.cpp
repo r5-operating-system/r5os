@@ -103,7 +103,8 @@ operator==(const character_attributes& a, const character_attributes& b)
 		&& strcmp(a.language, b.language) == 0 && a.style == b.style
 		&& a.direct == b.direct && a.field == b.field && a.link == b.link
 		&& a.field_target == b.field_target && a.field_form == b.field_form
-		&& a.change == b.change;
+		&& a.change == b.change && a.flags == b.flags
+		&& a.spacing == b.spacing && a.position == b.position;
 }
 
 
@@ -123,7 +124,9 @@ operator==(const paragraph_attributes& a, const paragraph_attributes& b)
 		&& a.first_line_indent == b.first_line_indent && a.style == b.style
 		&& a.direct == b.direct && a.list == b.list
 		&& a.list_level == b.list_level && a.flags == b.flags
-		&& a.change == b.change;
+		&& a.change == b.change && same_color(a.shading, b.shading)
+		&& a.border == b.border && same_color(a.border_color, b.border_color)
+		&& a.border_width == b.border_width;
 }
 
 

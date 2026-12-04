@@ -58,6 +58,8 @@ struct BTable::Data {
 	table_format					format;
 	std::vector<BFlow*>				cells;
 	std::vector<table_cell_format>	cellFormats;
+	std::vector<float>				rowHeight;
+	std::vector<bool>				rowMayBreak;
 
 	Data()
 		:
@@ -144,6 +146,8 @@ BTable::BTable(const BTable& other)
 	fData->widths = other.fData->widths;
 	fData->format = other.fData->format;
 	fData->cellFormats = other.fData->cellFormats;
+	fData->rowHeight = other.fData->rowHeight;
+	fData->rowMayBreak = other.fData->rowMayBreak;
 	for (size_t i = 0; i < other.fData->cells.size(); i++) {
 		BFlow* cell = new(std::nothrow) BFlow(*other.fData->cells[i]);
 		if (cell == NULL) {
@@ -320,6 +324,12 @@ BTable::InsertRow(int32 index, const character_attributes& text)
 	}
 	fData->cellFormats.insert(fData->cellFormats.begin() + at,
 		formats.begin(), formats.end());
+	if ((int32)fData->rowHeight.size() < fData->rows)
+		fData->rowHeight.resize(fData->rows, 0);
+	if ((int32)fData->rowMayBreak.size() < fData->rows)
+		fData->rowMayBreak.resize(fData->rows, true);
+	fData->rowHeight.insert(fData->rowHeight.begin() + index, 0);
+	fData->rowMayBreak.insert(fData->rowMayBreak.begin() + index, true);
 	fData->rows++;
 	return B_OK;
 }
@@ -338,6 +348,10 @@ BTable::RemoveRow(int32 index)
 		fData->cells.begin() + at + fData->columns);
 	fData->cellFormats.erase(fData->cellFormats.begin() + at,
 		fData->cellFormats.begin() + at + fData->columns);
+	if (index < (int32)fData->rowHeight.size())
+		fData->rowHeight.erase(fData->rowHeight.begin() + index);
+	if (index < (int32)fData->rowMayBreak.size())
+		fData->rowMayBreak.erase(fData->rowMayBreak.begin() + index);
 	fData->rows--;
 	if (fData->format.header_rows > fData->rows)
 		fData->format.header_rows = fData->rows;
@@ -478,6 +492,25 @@ BTable::Archive(BMessage* archive) const
 		status = archive->AddFloat("border width", f.border_width);
 	if (status == B_OK)
 		status = archive->AddFloat("padding", f.cell_padding);
+	bool anyHeight = false;
+	for (int32 i = 0; i < fData->rows && i < (int32)fData->rowHeight.size();
+			i++) {
+		if (fData->rowHeight[i] > 0)
+			anyHeight = true;
+	}
+	if (anyHeight) {
+		for (int32 i = 0; status == B_OK && i < fData->rows; i++) {
+			float height = i < (int32)fData->rowHeight.size()
+				? fData->rowHeight[i] : 0;
+			status = archive->AddFloat("row height", height);
+		}
+	}
+	for (int32 i = 0; status == B_OK && i < fData->rows; i++) {
+		bool may = i >= (int32)fData->rowMayBreak.size()
+			|| fData->rowMayBreak[i];
+		if (!may)
+			status = archive->AddInt32("row no break", i);
+	}
 	for (size_t i = 0; status == B_OK && i < fData->cells.size(); i++) {
 		const table_cell_format& c = fData->cellFormats[i];
 		BMessage cell;
@@ -555,6 +588,19 @@ BTable::SetTo(const BMessage* archive)
 		f.border_width), 0, 12, 0.5f);
 	f.cell_padding = finite_or(archive->GetFloat("padding", f.cell_padding),
 		0, 72, 4);
+	fData->rowHeight.assign(rows, 0);
+	fData->rowMayBreak.assign(rows, true);
+	for (int32 i = 0; i < rows; i++) {
+		float height = archive->GetFloat("row height", i, 0);
+		if (finite_in(height, 0, 14400))
+			fData->rowHeight[i] = height;
+	}
+	int32 noBreak;
+	for (int32 i = 0; archive->FindInt32("row no break", i, &noBreak) == B_OK;
+			i++) {
+		if (noBreak >= 0 && noBreak < rows)
+			fData->rowMayBreak[noBreak] = false;
+	}
 
 	character_attributes text;
 	default_character_attributes(&text);
@@ -600,6 +646,48 @@ BTable::SetTo(const BMessage* archive)
 		}
 	}
 	return B_OK;
+}
+
+
+float
+BTable::RowHeight(int32 row) const
+{
+	if (fData == NULL || row < 0 || row >= (int32)fData->rowHeight.size())
+		return 0;
+	return fData->rowHeight[row];
+}
+
+
+void
+BTable::SetRowHeight(int32 row, float height)
+{
+	if (fData == NULL || row < 0 || row >= fData->rows)
+		return;
+	if ((int32)fData->rowHeight.size() < fData->rows)
+		fData->rowHeight.resize(fData->rows, 0);
+	if (!finite_in(height, 0, 14400))
+		height = 0;
+	fData->rowHeight[row] = height;
+}
+
+
+bool
+BTable::RowMayBreak(int32 row) const
+{
+	if (fData == NULL || row < 0 || row >= (int32)fData->rowMayBreak.size())
+		return true;
+	return fData->rowMayBreak[row];
+}
+
+
+void
+BTable::SetRowMayBreak(int32 row, bool may)
+{
+	if (fData == NULL || row < 0 || row >= fData->rows)
+		return;
+	if ((int32)fData->rowMayBreak.size() < fData->rows)
+		fData->rowMayBreak.resize(fData->rows, true);
+	fData->rowMayBreak[row] = may;
 }
 
 

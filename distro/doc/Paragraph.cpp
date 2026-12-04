@@ -69,6 +69,16 @@ apply_character(character_attributes& to, const character_attributes& from,
 		to.link = from.link;
 	if ((mask & B_CHARACTER_CHANGE) != 0)
 		to.change = from.change;
+	if ((mask & B_CHARACTER_FLAGS) != 0) {
+		to.flags = (to.flags & ~(B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS
+				| B_CHAR_ALL_CAPS))
+			| (from.flags & (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS
+				| B_CHAR_ALL_CAPS));
+	}
+	if ((mask & B_CHARACTER_SPACING) != 0)
+		to.spacing = from.spacing;
+	if ((mask & B_CHARACTER_POSITION) != 0)
+		to.position = from.position;
 	// Only bold, italic, underline and strikeout are kept in face.
 	to.face &= B_BOLD_FACE | B_ITALIC_FACE | B_UNDERSCORE_FACE
 		| B_STRIKEOUT_FACE;
@@ -155,6 +165,15 @@ BParagraph::Archive(BMessage* archive) const
 	// Version 4.
 	if (status == B_OK && a.change != 0)
 		status = archive->AddInt32("change", a.change);
+	if (status == B_OK && a.shading.alpha != 0)
+		status = archive->AddColor("shading", a.shading);
+	if (status == B_OK && a.border != 0) {
+		status = archive->AddInt32("border", (int32)a.border);
+		if (status == B_OK)
+			status = archive->AddColor("border color", a.border_color);
+		if (status == B_OK)
+			status = archive->AddFloat("border width", a.border_width);
+	}
 	for (size_t i = 0; status == B_OK && i < fData->tabs.size(); i++) {
 		status = archive->AddFloat("tab", fData->tabs[i].position);
 		if (status == B_OK)
@@ -193,6 +212,12 @@ BParagraph::Archive(BMessage* archive) const
 		// Version 4.
 		if (status == B_OK && c.change != 0)
 			status = item.AddInt32("change", c.change);
+		if (status == B_OK && c.flags != 0)
+			status = item.AddInt32("char flags", (int32)c.flags);
+		if (status == B_OK && c.spacing != 0)
+			status = item.AddFloat("spacing", c.spacing);
+		if (status == B_OK && c.position != 0)
+			status = item.AddFloat("position", c.position);
 		if (status == B_OK)
 			status = archive->AddMessage("run", &item);
 	}
@@ -234,8 +259,14 @@ BParagraph::SetTo(const BMessage* archive)
 		archive->GetInt32("list level", 0), (int32)B_LIST_LEVELS - 1));
 	a.flags = (uint32)archive->GetInt32("flags", 0)
 		& (B_PAGE_BREAK_BEFORE | B_KEEP_WITH_NEXT | B_COLUMN_BREAK_BEFORE
-			| B_DONT_HYPHENATE);
+			| B_DONT_HYPHENATE | B_CONTEXTUAL_SPACING);
 	a.change = std::max<int32>(0, archive->GetInt32("change", 0));
+	a.shading = archive->GetColor("shading", make_color(0, 0, 0, 0));
+	a.border = (uint32)archive->GetInt32("border", 0)
+		& (B_BORDER_TOP | B_BORDER_LEFT | B_BORDER_BOTTOM | B_BORDER_RIGHT);
+	a.border_color = archive->GetColor("border color",
+		make_color(0, 0, 0, 255));
+	a.border_width = archive->GetFloat("border width", 0);
 
 	fData->tabs.clear();
 	float position;
@@ -279,9 +310,13 @@ BParagraph::SetTo(const BMessage* archive)
 		c.field_target = item.GetInt32("field target", 0);
 		c.field_form = item.GetInt32("field form", 0);
 		c.change = std::max<int32>(0, item.GetInt32("change", 0));
+		c.flags = (uint32)item.GetInt32("char flags", 0)
+			& (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS | B_CHAR_ALL_CAPS);
+		c.spacing = item.GetFloat("spacing", 0);
+		c.position = item.GetFloat("position", 0);
 		const char* runText = item.GetString("text", "");
 		// A field is one U+FFFC in a run of its own; anything else is text.
-		if (c.field < B_FIELD_PAGE_NUMBER || c.field > B_FIELD_COMMENT_END
+		if (c.field < B_FIELD_PAGE_NUMBER || c.field > B_FIELD_FILE_NAME
 			|| strcmp(runText, "\xef\xbf\xbc") != 0)
 			c.field = B_FIELD_NONE;
 		if (c.field == B_FIELD_NONE || c.field == B_FIELD_PAGE_NUMBER
@@ -338,6 +373,14 @@ BParagraph::SetAttributes(const paragraph_attributes& from, uint32 mask)
 		to.direct = from.direct;
 	if ((mask & B_PARAGRAPH_CHANGE) != 0)
 		to.change = from.change;
+	if ((mask & B_PARAGRAPH_SHADING) != 0)
+		to.shading = from.shading;
+	if ((mask & B_PARAGRAPH_BORDER) != 0) {
+		to.border = from.border
+			& (B_BORDER_TOP | B_BORDER_LEFT | B_BORDER_BOTTOM | B_BORDER_RIGHT);
+		to.border_color = from.border_color;
+		to.border_width = from.border_width;
+	}
 }
 
 

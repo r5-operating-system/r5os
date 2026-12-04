@@ -350,6 +350,16 @@ struct TextProperties {
 			a.highlight = o.highlight;
 		if (other.mask & B_CHARACTER_LANGUAGE)
 			strlcpy(a.language, o.language, sizeof(a.language));
+		if (other.mask & B_CHARACTER_FLAGS) {
+			a.flags = (a.flags & ~(B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS
+					| B_CHAR_ALL_CAPS))
+				| (o.flags & (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS
+					| B_CHAR_ALL_CAPS));
+		}
+		if (other.mask & B_CHARACTER_SPACING)
+			a.spacing = o.spacing;
+		if (other.mask & B_CHARACTER_POSITION)
+			a.position = o.position;
 		mask |= other.mask;
 	}
 };
@@ -404,6 +414,13 @@ struct ParagraphProperties {
 			a.right_indent = o.right_indent;
 		if (other.mask & B_PARAGRAPH_FIRST_INDENT)
 			a.first_line_indent = o.first_line_indent;
+		if (other.mask & B_PARAGRAPH_SHADING)
+			a.shading = o.shading;
+		if (other.mask & B_PARAGRAPH_BORDER) {
+			a.border = o.border;
+			a.border_color = o.border_color;
+			a.border_width = o.border_width;
+		}
 		a.flags = (a.flags & ~other.flagMask) | (o.flags & other.flagMask);
 		flagMask |= other.flagMask;
 		mask |= other.mask;
@@ -468,8 +485,16 @@ struct Field {
 struct SectionParts {
 	std::string				header;		// relationship IDs, "" for none
 	std::string				footer;
+	std::string				headerFirst;
+	std::string				footerFirst;
+	std::string				headerEven;
+	std::string				footerEven;
 	bool					headerSet;
 	bool					footerSet;
+	bool					headerFirstSet;
+	bool					footerFirstSet;
+	bool					headerEvenSet;
+	bool					footerEvenSet;
 };
 
 
@@ -620,6 +645,7 @@ private:
 				// w:id -> w:footnote or w:endnote
 			Relationships		fNoteRelationships[2];
 			bool				fNotesRead[2];
+			bool				fEvenPages;
 			mutable std::set<std::string> fLost;
 				// what Quill cannot keep, for the note in its window
 			std::string			fLastChangeKey;
@@ -650,6 +676,7 @@ Reader::Reader(BDocument& document)
 	fLastChange(0)
 {
 	fNotesRead[0] = fNotesRead[1] = false;
+	fEvenPages = false;
 	fBaseText.attributes = document.DefaultAttributes();
 	fBaseText.mask = B_CHARACTER_ALL;
 	// Without w:docDefaults Word takes 10 points and single spacing with
@@ -849,6 +876,30 @@ Reader::_ReadText(pugi::xml_node properties, TextProperties& text)
 		strlcpy(a.language, language, sizeof(a.language));
 		text.mask |= B_CHARACTER_LANGUAGE;
 	}
+
+	pugi::xml_node characterSpacing = properties.child("w:spacing");
+	if (characterSpacing) {
+		a.spacing = twips(characterSpacing.attribute("w:val"), 0);
+		text.mask |= B_CHARACTER_SPACING;
+	}
+	pugi::xml_node raised = properties.child("w:position");
+	if (raised) {
+		a.position = raised.attribute("w:val").as_float(0) / 2.0f;
+		text.mask |= B_CHARACTER_POSITION;
+	}
+	if (properties.child("w:caps") && is_on(properties.child("w:caps"))) {
+		a.flags |= B_CHAR_ALL_CAPS;
+		text.mask |= B_CHARACTER_FLAGS;
+	}
+	if (properties.child("w:smallCaps")
+		&& is_on(properties.child("w:smallCaps"))) {
+		a.flags |= B_CHAR_SMALL_CAPS;
+		text.mask |= B_CHARACTER_FLAGS;
+	}
+	if (properties.child("w:vanish") && is_on(properties.child("w:vanish"))) {
+		a.flags |= B_CHAR_HIDDEN;
+		text.mask |= B_CHARACTER_FLAGS;
+	}
 }
 
 
@@ -898,6 +949,52 @@ Reader::_ReadParagraph(pugi::xml_node properties,
 			a.line_spacing = 1.0f;
 		}
 		paragraph.mask |= B_PARAGRAPH_LINE_SPACING;
+	}
+	if (properties.child("w:contextualSpacing")
+		&& is_on(properties.child("w:contextualSpacing"))) {
+		a.flags |= B_CONTEXTUAL_SPACING;
+		paragraph.flagMask |= B_CONTEXTUAL_SPACING;
+	}
+
+	pugi::xml_node shade = properties.child("w:shd");
+	if (shade) {
+		rgb_color fill;
+		if (hex_color(shade.attribute("w:fill").value(), &fill)) {
+			a.shading = fill;
+			paragraph.mask |= B_PARAGRAPH_SHADING;
+		}
+	}
+	pugi::xml_node borders = properties.child("w:pBdr");
+	if (borders) {
+		static const struct {
+			const char*	name;
+			uint32		bit;
+		} kSides[] = {
+			{ "w:top", B_BORDER_TOP },
+			{ "w:left", B_BORDER_LEFT },
+			{ "w:bottom", B_BORDER_BOTTOM },
+			{ "w:right", B_BORDER_RIGHT }
+		};
+		for (size_t i = 0; i < sizeof(kSides) / sizeof(kSides[0]); i++) {
+			pugi::xml_node side = borders.child(kSides[i].name);
+			if (!side)
+				continue;
+			const char* val = side.attribute("w:val").value();
+			if (strcmp(val, "nil") == 0 || strcmp(val, "none") == 0)
+				continue;
+			a.border |= kSides[i].bit;
+			float sideWidth = side.attribute("w:sz").as_float(4) / 8.0f;
+			if (a.border_width <= 0)
+				a.border_width = sideWidth;
+			rgb_color ink;
+			if (hex_color(side.attribute("w:color").value(), &ink))
+				a.border_color = ink;
+		}
+		if (a.border != 0) {
+			if (a.border_color.alpha == 0)
+				a.border_color = make_color(0, 0, 0, 255);
+			paragraph.mask |= B_PARAGRAPH_BORDER;
+		}
 	}
 
 	pugi::xml_node indent = properties.child("w:ind");
@@ -1043,6 +1140,12 @@ Reader::_ReadMeta(pugi::xml_node core)
 	const char* language = child_local(core, "language").child_value();
 	if (language[0] != '\0')
 		fDocument.SetLanguage(language);
+	const char* subject = child_local(core, "subject").child_value();
+	if (subject[0] != '\0')
+		fDocument.SetSubject(subject);
+	const char* keywords = child_local(core, "keywords").child_value();
+	if (keywords[0] != '\0')
+		fDocument.SetKeywords(keywords);
 }
 
 
@@ -1249,8 +1352,11 @@ Reader::_List(int32 numbering)
 				format.number_style = B_NUMBER_LOWER_ROMAN;
 			else if (strcmp(kind, "upperRoman") == 0)
 				format.number_style = B_NUMBER_UPPER_ROMAN;
+			else if (strcmp(kind, "decimalZero") == 0)
+				format.number_style = B_NUMBER_DECIMAL_ZERO;
 			else
 				format.number_style = B_NUMBER_DECIMAL;
+			strlcpy(format.pattern, text, sizeof(format.pattern));
 			// "%1." -> "."; what comes before the last number is left out.
 			const char* suffix = text;
 			for (const char* c = text; *c != '\0'; c++) {
@@ -1325,6 +1431,8 @@ Reader::_PageSetup(pugi::xml_node sectPr) const
 		columns.attribute("w:num").as_int(1)));
 	page.column_spacing = twips(columns.attribute("w:space"), 36);
 	page.flags = 0;
+	if (sectPr.child("w:titlePg") && is_on(sectPr.child("w:titlePg")))
+		page.flags |= B_PAGE_TITLE;
 	return page;
 }
 
@@ -1339,6 +1447,8 @@ Reader::_EndSection(pugi::xml_node sectPr, bool last)
 
 	SectionParts parts;
 	parts.headerSet = parts.footerSet = false;
+	parts.headerFirstSet = parts.footerFirstSet = false;
+	parts.headerEvenSet = parts.footerEvenSet = false;
 	for (pugi::xml_node node = sectPr.first_child(); node;
 			node = node.next_sibling()) {
 		bool header = strcmp(node.name(), "w:headerReference") == 0;
@@ -1346,27 +1456,48 @@ Reader::_EndSection(pugi::xml_node sectPr, bool last)
 		const char* type = node.attribute("w:type").value();
 		if (!header && !footer)
 			continue;
-		if (type[0] != '\0' && strcmp(type, "default") != 0) {
-			// Only the default header and footer are read.
-			if (strcmp(type, "even") == 0 || (sectPr.child("w:titlePg")
-					&& is_on(sectPr.child("w:titlePg"))))
-				_Lose("page headers");
-			continue;
-		}
+		const char* id = node.attribute("r:id").value();
+		bool first = strcmp(type, "first") == 0;
+		bool even = strcmp(type, "even") == 0;
 		if (header) {
-			parts.header = node.attribute("r:id").value();
-			parts.headerSet = true;
+			if (first) {
+				parts.headerFirst = id;
+				parts.headerFirstSet = true;
+			} else if (even) {
+				parts.headerEven = id;
+				parts.headerEvenSet = true;
+			} else {
+				parts.header = id;
+				parts.headerSet = true;
+			}
 		} else {
-			parts.footer = node.attribute("r:id").value();
-			parts.footerSet = true;
+			if (first) {
+				parts.footerFirst = id;
+				parts.footerFirstSet = true;
+			} else if (even) {
+				parts.footerEven = id;
+				parts.footerEvenSet = true;
+			} else {
+				parts.footer = id;
+				parts.footerSet = true;
+			}
 		}
 	}
 	// A section without its own header or footer has the one before.
 	if (!fSectionParts.empty()) {
+		const SectionParts& previous = fSectionParts.back();
 		if (!parts.headerSet)
-			parts.header = fSectionParts.back().header;
+			parts.header = previous.header;
 		if (!parts.footerSet)
-			parts.footer = fSectionParts.back().footer;
+			parts.footer = previous.footer;
+		if (!parts.headerFirstSet)
+			parts.headerFirst = previous.headerFirst;
+		if (!parts.footerFirstSet)
+			parts.footerFirst = previous.footerFirst;
+		if (!parts.headerEvenSet)
+			parts.headerEven = previous.headerEven;
+		if (!parts.footerEvenSet)
+			parts.footerEven = previous.footerEven;
 	}
 	fSectionParts.push_back(parts);
 	if (last)
@@ -1516,6 +1647,16 @@ Reader::_FieldKind(const std::string& instruction, Field* details)
 	if (strcasecmp(name, "NUMPAGES") == 0
 		|| strcasecmp(name, "SECTIONPAGES") == 0)
 		return B_FIELD_PAGE_COUNT;
+	if (strcasecmp(name, "DATE") == 0)
+		return B_FIELD_DATE;
+	if (strcasecmp(name, "TIME") == 0)
+		return B_FIELD_TIME;
+	if (strcasecmp(name, "AUTHOR") == 0)
+		return B_FIELD_AUTHOR;
+	if (strcasecmp(name, "TITLE") == 0)
+		return B_FIELD_TITLE;
+	if (strcasecmp(name, "FILENAME") == 0)
+		return B_FIELD_FILE_NAME;
 	if ((strcasecmp(name, "REF") == 0 || strcasecmp(name, "PAGEREF") == 0)
 		&& words.size() > 1 && words[1][0] != '\\') {
 		int32 form = B_REFERENCE_PAGE;
@@ -1635,6 +1776,45 @@ Reader::_FieldChar(pugi::xml_node node, const TextProperties& text)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the WordCraft contributors
+// SPDX-License-Identifier: MIT
+// WordCraft crates/docx/tests/it/fixtures.rs: when the choice cannot be
+// drawn, the fallback picture is the one to show.
+static bool
+xml_has_local(pugi::xml_node node, const char* local)
+{
+	for (pugi::xml_node child = node.first_child(); child;
+			child = child.next_sibling()) {
+		const char* name = child.name();
+		const char* colon = strrchr(name, ':');
+		if (strcmp(colon != NULL ? colon + 1 : name, local) == 0)
+			return true;
+		if (xml_has_local(child, local))
+			return true;
+	}
+	return false;
+}
+
+
+static pugi::xml_node
+alternate_part(pugi::xml_node alternate)
+{
+	pugi::xml_node choice = alternate.child("mc:Choice");
+	pugi::xml_node fallback = alternate.child("mc:Fallback");
+	if (!choice)
+		return fallback ? fallback : alternate;
+	bool drawn = xml_has_local(choice, "t") || xml_has_local(choice, "blip")
+		|| xml_has_local(choice, "imagedata");
+	bool picture = fallback && (xml_has_local(fallback, "blip")
+		|| xml_has_local(fallback, "imagedata"));
+	if (!drawn && picture)
+		return fallback;
+	return choice;
+}
+// SPDX-SnippetEnd
+
+
 void
 Reader::_RunContent(pugi::xml_node node, const TextProperties& text,
 	bool hidden)
@@ -1658,7 +1838,7 @@ Reader::_RunContent(pugi::xml_node node, const TextProperties& text,
 				fFields.back().instruction += child.child_value();
 			continue;
 		}
-		if (hidden || _InFieldCode())
+		if (_InFieldCode())
 			continue;
 		if (strcmp(name, "w:t") == 0 || strcmp(name, "w:delText") == 0) {
 			const char* value = child.child_value();
@@ -1698,11 +1878,7 @@ Reader::_RunContent(pugi::xml_node node, const TextProperties& text,
 			_CommentMark(id, text, false);
 		}
 		else if (strcmp(name, "mc:AlternateContent") == 0) {
-			// Word's own form comes first; the fallback is for older
-			// programs.
-			pugi::xml_node choice = child.child("mc:Choice");
-			_RunContent(choice ? choice : child.child("mc:Fallback"), text,
-				hidden);
+			_RunContent(alternate_part(child), text, hidden);
 		}
 		// w:footnoteRef and w:endnoteRef in a note: the layout draws its
 		// number.
@@ -1727,7 +1903,8 @@ Reader::_Run(pugi::xml_node run, const TextProperties& text)
 	TextProperties direct;
 	_ReadText(rPr, direct);
 	properties.Apply(direct);
-	properties.attributes.direct |= direct.mask & B_CHARACTER_ALL;
+	properties.attributes.direct |= direct.mask & (B_CHARACTER_ALL
+		| B_CHARACTER_FLAGS | B_CHARACTER_SPACING | B_CHARACTER_POSITION);
 	bool hidden = rPr.child("w:vanish") && is_on(rPr.child("w:vanish"));
 	pugi::xml_node formatChange = rPr.child("w:rPrChange");
 	if (formatChange) {
@@ -1748,7 +1925,8 @@ Reader::_Run(pugi::xml_node run, const TextProperties& text)
 		TextProperties oldDirect;
 		_ReadText(old, oldDirect);
 		before.Apply(oldDirect);
-		before.attributes.direct = oldDirect.mask & B_CHARACTER_ALL;
+		before.attributes.direct = oldDirect.mask & (B_CHARACTER_ALL
+			| B_CHARACTER_FLAGS | B_CHARACTER_SPACING | B_CHARACTER_POSITION);
 		before.attributes.change = 0;
 		int32 change = _FormatChange(formatChange,
 			properties.attributes.change);
@@ -1858,8 +2036,7 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 		else if (strcmp(name, "w:sdt") == 0)
 			_Inline(child.child("w:sdtContent"), text);
 		else if (strcmp(name, "mc:AlternateContent") == 0) {
-			pugi::xml_node choice = child.child("mc:Choice");
-			_Inline(choice ? choice : child.child("mc:Fallback"), text);
+			_Inline(alternate_part(child), text);
 		} else if (strcmp(name, "w:smartTag") == 0
 			|| strcmp(name, "w:customXml") == 0
 			|| strcmp(name, "w:dir") == 0
@@ -1985,7 +2162,8 @@ Reader::_Paragraph(pugi::xml_node node)
 	}
 	fParagraph->SetAttributes(paragraph.attributes, B_PARAGRAPH_ALL
 		| B_PARAGRAPH_STYLE | B_PARAGRAPH_DIRECT | B_PARAGRAPH_LIST
-		| B_PARAGRAPH_FLAGS | B_PARAGRAPH_CHANGE);
+		| B_PARAGRAPH_FLAGS | B_PARAGRAPH_CHANGE | B_PARAGRAPH_SHADING
+		| B_PARAGRAPH_BORDER);
 	if (!paragraph.tabs.empty()) {
 		std::vector<tab_stop> stops;
 		for (size_t i = 0; i < paragraph.tabs.size(); i++) {
@@ -3513,6 +3691,8 @@ Reader::_Table(pugi::xml_node node)
 	int32 headerRows = 0;
 	bool headerDone = false;
 	int32 columns = (int32)widths.size();
+	std::vector<float> rowHeights;
+	std::vector<bool> rowMayBreak;
 	for (pugi::xml_node row = node.child("w:tr");
 			row && (int32)rows.size() < kMaxRows;
 			row = row.next_sibling("w:tr")) {
@@ -3522,6 +3702,13 @@ Reader::_Table(pugi::xml_node node)
 			headerRows++;
 		else
 			headerDone = true;
+		float rowHeight = 0;
+		pugi::xml_node trHeight = rowProperties.child("w:trHeight");
+		if (trHeight)
+			rowHeight = std::max(0.0f, twips(trHeight.attribute("w:val"), 0));
+		rowHeights.push_back(rowHeight);
+		pugi::xml_node cantSplit = rowProperties.child("w:cantSplit");
+		rowMayBreak.push_back(!(cantSplit && is_on(cantSplit)));
 		int32 column = std::max(0, rowProperties.child("w:gridBefore")
 			.attribute("w:val").as_int(0));
 		std::vector<CellNode> cells;
@@ -3726,6 +3913,13 @@ Reader::_Table(pugi::xml_node node)
 		format.band_color = band;
 	}
 	table->SetFormat(format);
+	for (int32 r = 0; r < table->CountRows() && r < (int32)rowHeights.size();
+			r++) {
+		if (rowHeights[r] > 0)
+			table->SetRowHeight(r, rowHeights[r]);
+		if (!rowMayBreak[r])
+			table->SetRowMayBreak(r, false);
+	}
 	for (int32 r = 0; r < (int32)rows.size(); r++) {
 		for (int32 c = 0; c < columns; c++) {
 			if (backgrounds[r][c].alpha == 0
@@ -3810,10 +4004,8 @@ Reader::_Body(pugi::xml_node node)
 				_Body(child.child("w:sdtContent"));
 		} else if (strcmp(name, "w:customXml") == 0)
 			_Body(child);
-		else if (strcmp(name, "mc:AlternateContent") == 0) {
-			pugi::xml_node choice = child.child("mc:Choice");
-			_Body(choice ? choice : child.child("mc:Fallback"));
-		}
+		else if (strcmp(name, "mc:AlternateContent") == 0)
+			_Body(alternate_part(child));
 	}
 	fDepth--;
 }
@@ -3864,6 +4056,9 @@ Reader::Read(const void* data, size_t size)
 		pugi::xml_node track = settings.child("w:settings")
 			.child("w:trackRevisions");
 		fDocument.SetTrackChanges(track && is_on(track));
+		pugi::xml_node even = settings.child("w:settings")
+			.child("w:evenAndOddHeaders");
+		fEvenPages = even && is_on(even);
 	}
 	_ReadComments();
 	pugi::xml_document core;
@@ -3920,9 +4115,16 @@ Reader::Read(const void* data, size_t size)
 			};
 			Part kParts[] = {
 				{ &parts.header, "w:hdr", B_HEADER_FLOW, B_PAGE_HEADER },
-				{ &parts.footer, "w:ftr", B_FOOTER_FLOW, B_PAGE_FOOTER }
+				{ &parts.footer, "w:ftr", B_FOOTER_FLOW, B_PAGE_FOOTER },
+				{ &parts.headerFirst, "w:hdr", B_HEADER_FIRST_FLOW,
+					B_PAGE_TITLE },
+				{ &parts.footerFirst, "w:ftr", B_FOOTER_FIRST_FLOW,
+					B_PAGE_TITLE },
+				{ &parts.headerEven, "w:hdr", B_HEADER_EVEN_FLOW,
+					B_PAGE_EVEN },
+				{ &parts.footerEven, "w:ftr", B_FOOTER_EVEN_FLOW, B_PAGE_EVEN }
 			};
-			for (int32 i = 0; i < 2; i++) {
+			for (int32 i = 0; i < 6; i++) {
 				if (kParts[i].id->empty())
 					continue;
 				Relationships::const_iterator relationship
@@ -3950,6 +4152,8 @@ Reader::Read(const void* data, size_t size)
 				if (!empty)
 					page.flags |= kParts[i].flag;
 			}
+			if (fEvenPages)
+				page.flags |= B_PAGE_EVEN;
 			section->SetPageSetup(page);
 
 			// The body ends with a paragraph, also after a table or

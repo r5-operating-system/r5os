@@ -325,6 +325,10 @@ private:
 			std::vector<Media>	fMedia;
 			std::vector<std::string> fHeaderIDs;
 			std::vector<std::string> fFooterIDs;
+			std::vector<std::string> fHeaderFirstIDs;
+			std::vector<std::string> fFooterFirstIDs;
+			std::vector<std::string> fHeaderEvenIDs;
+			std::vector<std::string> fFooterEvenIDs;
 				// per section, "" for none
 			int32				fDrawingID;
 			int32				fHeaderCount;
@@ -447,8 +451,10 @@ Writer::_NumberingID(int32 list)
 uint32
 Writer::_RunMask(const character_attributes& a, bool styled) const
 {
-	if (styled || (a.style != 0 && !_StyleID(a.style).empty()))
-		return a.direct & B_CHARACTER_ALL;
+	if (styled || (a.style != 0 && !_StyleID(a.style).empty())) {
+		return a.direct & (B_CHARACTER_ALL | B_CHARACTER_FLAGS
+			| B_CHARACTER_SPACING | B_CHARACTER_POSITION);
+	}
 	const character_attributes& d = fDocument.DefaultAttributes();
 	uint32 mask = 0;
 	if (a.family[0] != '\0' && strcmp(a.family, d.family) != 0)
@@ -467,6 +473,14 @@ Writer::_RunMask(const character_attributes& a, bool styled) const
 		mask |= B_CHARACTER_COLOR;
 	if (!same_color(a.highlight, d.highlight))
 		mask |= B_CHARACTER_HIGHLIGHT;
+	if ((a.flags & (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS | B_CHAR_ALL_CAPS))
+			!= (d.flags & (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS
+				| B_CHAR_ALL_CAPS)))
+		mask |= B_CHARACTER_FLAGS;
+	if (a.spacing != d.spacing)
+		mask |= B_CHARACTER_SPACING;
+	if (a.position != d.position)
+		mask |= B_CHARACTER_POSITION;
 	if (strcmp(a.language, d.language) != 0 && a.language[0] != '\0')
 		mask |= B_CHARACTER_LANGUAGE;
 	return mask;
@@ -544,6 +558,18 @@ Writer::_RunProperties(pugi::xml_node parent, const character_attributes& a,
 	}
 	if ((mask & B_CHARACTER_LANGUAGE) != 0 && a.language[0] != '\0')
 		set_value(rPr, "w:lang", a.language);
+	if ((mask & B_CHARACTER_FLAGS) != 0) {
+		if ((a.flags & B_CHAR_ALL_CAPS) != 0)
+			rPr.append_child("w:caps");
+		if ((a.flags & B_CHAR_SMALL_CAPS) != 0)
+			rPr.append_child("w:smallCaps");
+		if ((a.flags & B_CHAR_HIDDEN) != 0)
+			rPr.append_child("w:vanish");
+	}
+	if ((mask & B_CHARACTER_SPACING) != 0)
+		set_value(rPr, "w:spacing", twips(a.spacing));
+	if ((mask & B_CHARACTER_POSITION) != 0)
+		set_value(rPr, "w:position", number(lroundf(a.position * 2)));
 	if (!rPr.first_child())
 		parent.remove_child(rPr);
 }
@@ -627,10 +653,29 @@ Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source, bool styled)
 			continue;
 		const character_attributes& a = run->Attributes();
 		uint32 mask = _RunMask(a, styled);
-		if (a.field == B_FIELD_PAGE_NUMBER || a.field == B_FIELD_PAGE_COUNT) {
+		if (a.field == B_FIELD_PAGE_NUMBER || a.field == B_FIELD_PAGE_COUNT
+			|| a.field == B_FIELD_DATE || a.field == B_FIELD_TIME
+			|| a.field == B_FIELD_AUTHOR || a.field == B_FIELD_TITLE
+			|| a.field == B_FIELD_FILE_NAME) {
+			static const struct {
+				int32		field;
+				const char*	instruction;
+			} kFields[] = {
+				{ B_FIELD_PAGE_NUMBER, " PAGE \\* MERGEFORMAT " },
+				{ B_FIELD_PAGE_COUNT, " NUMPAGES \\* MERGEFORMAT " },
+				{ B_FIELD_DATE, " DATE \\@ \"yyyy-MM-dd\" " },
+				{ B_FIELD_TIME, " TIME \\@ \"HH:mm\" " },
+				{ B_FIELD_AUTHOR, " AUTHOR " },
+				{ B_FIELD_TITLE, " TITLE " },
+				{ B_FIELD_FILE_NAME, " FILENAME " }
+			};
+			const char* instruction = kFields[0].instruction;
+			for (size_t i = 0; i < sizeof(kFields) / sizeof(kFields[0]); i++) {
+				if (kFields[i].field == a.field)
+					instruction = kFields[i].instruction;
+			}
 			pugi::xml_node field = paragraph.append_child("w:fldSimple");
-			field.append_attribute("w:instr") = a.field == B_FIELD_PAGE_NUMBER
-				? " PAGE \\* MERGEFORMAT " : " NUMPAGES \\* MERGEFORMAT ";
+			field.append_attribute("w:instr") = instruction;
 			pugi::xml_node result = field.append_child("w:r");
 			_RunProperties(result, a, mask);
 			result.append_child("w:t").text() = "1";
@@ -895,9 +940,10 @@ Writer::_ParagraphLook(pugi::xml_node pPr, const BParagraph* paragraph,
 	// the document's defaults (w:pPrDefault). In a list the list sets the
 	// indents.
 	uint32 mask;
-	if (styled)
-		mask = a.direct & (B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS);
-	else {
+	if (styled) {
+		mask = a.direct & (B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS
+			| B_PARAGRAPH_SHADING | B_PARAGRAPH_BORDER);
+	} else {
 		paragraph_attributes d;
 		default_paragraph_attributes(&d);
 		mask = 0;
@@ -915,8 +961,13 @@ Writer::_ParagraphLook(pugi::xml_node pPr, const BParagraph* paragraph,
 			mask |= B_PARAGRAPH_RIGHT_INDENT;
 		if (a.first_line_indent != d.first_line_indent)
 			mask |= B_PARAGRAPH_FIRST_INDENT;
-		if ((a.flags & (B_KEEP_WITH_NEXT | B_PAGE_BREAK_BEFORE)) != 0)
+		if ((a.flags & (B_KEEP_WITH_NEXT | B_PAGE_BREAK_BEFORE
+				| B_CONTEXTUAL_SPACING)) != 0)
 			mask |= B_PARAGRAPH_FLAGS;
+		if (a.shading.alpha != 0)
+			mask |= B_PARAGRAPH_SHADING;
+		if (a.border != 0)
+			mask |= B_PARAGRAPH_BORDER;
 	}
 	if (a.list != 0)
 		mask &= ~(B_PARAGRAPH_LEFT_INDENT | B_PARAGRAPH_FIRST_INDENT);
@@ -972,6 +1023,39 @@ Writer::_ParagraphLook(pugi::xml_node pPr, const BParagraph* paragraph,
 				indent.append_attribute("w:firstLine")
 					= twips(a.first_line_indent).c_str();
 			}
+		}
+	}
+	if ((a.flags & B_CONTEXTUAL_SPACING) != 0)
+		pPr.append_child("w:contextualSpacing");
+	if ((mask & B_PARAGRAPH_SHADING) != 0 && a.shading.alpha != 0) {
+		pugi::xml_node shade = pPr.append_child("w:shd");
+		shade.append_attribute("w:val") = "clear";
+		shade.append_attribute("w:color") = "auto";
+		shade.append_attribute("w:fill") = hex(a.shading).c_str();
+	}
+	if ((mask & B_PARAGRAPH_BORDER) != 0 && a.border != 0) {
+		pugi::xml_node borders = pPr.append_child("w:pBdr");
+		static const struct {
+			const char*	name;
+			uint32		bit;
+		} kSides[] = {
+			{ "w:top", B_BORDER_TOP },
+			{ "w:left", B_BORDER_LEFT },
+			{ "w:bottom", B_BORDER_BOTTOM },
+			{ "w:right", B_BORDER_RIGHT }
+		};
+		std::string width = number(std::max<int32>(2,
+			(int32)lroundf((a.border_width > 0 ? a.border_width : 0.5f) * 8)));
+		rgb_color ink = a.border_color.alpha != 0
+			? a.border_color : make_color(0, 0, 0, 255);
+		for (size_t i = 0; i < sizeof(kSides) / sizeof(kSides[0]); i++) {
+			if ((a.border & kSides[i].bit) == 0)
+				continue;
+			pugi::xml_node side = borders.append_child(kSides[i].name);
+			side.append_attribute("w:val") = "single";
+			side.append_attribute("w:sz") = width.c_str();
+			side.append_attribute("w:space") = "1";
+			side.append_attribute("w:color") = hex(ink).c_str();
 		}
 	}
 	if ((mask & B_PARAGRAPH_ALIGNMENT) != 0) {
@@ -1158,8 +1242,20 @@ Writer::_Table(pugi::xml_node parent, const BTable* table)
 
 	for (int32 r = 0; r < rows; r++) {
 		pugi::xml_node row = node.append_child("w:tr");
-		if (r < format.header_rows)
-			row.append_child("w:trPr").append_child("w:tblHeader");
+		float rowHeight = table->RowHeight(r);
+		bool mayBreak = table->RowMayBreak(r);
+		if (r < format.header_rows || rowHeight > 0 || !mayBreak) {
+			pugi::xml_node trPr = row.append_child("w:trPr");
+			if (r < format.header_rows)
+				trPr.append_child("w:tblHeader");
+			if (rowHeight > 0) {
+				pugi::xml_node height = trPr.append_child("w:trHeight");
+				height.append_attribute("w:val") = twips(rowHeight).c_str();
+				height.append_attribute("w:hRule") = "atLeast";
+			}
+			if (!mayBreak)
+				trPr.append_child("w:cantSplit");
+		}
 		for (int32 c = 0; c < columns; c++) {
 			// The cell whose span covers this place, if not this one.
 			int32 originRow = r;
@@ -1858,16 +1954,29 @@ void
 Writer::_SectionProperties(pugi::xml_node sectPr, int32 index)
 {
 	const page_setup& page = fDocument.SectionAt(index)->PageSetup();
-	if (!fHeaderIDs[index].empty()) {
-		pugi::xml_node reference = sectPr.append_child("w:headerReference");
-		reference.append_attribute("w:type") = "default";
-		reference.append_attribute("r:id") = fHeaderIDs[index].c_str();
+	struct Reference {
+		const std::vector<std::string>*	ids;
+		const char*						element;
+		const char*						type;
+	};
+	Reference references[] = {
+		{ &fHeaderFirstIDs, "w:headerReference", "first" },
+		{ &fFooterFirstIDs, "w:footerReference", "first" },
+		{ &fHeaderEvenIDs, "w:headerReference", "even" },
+		{ &fFooterEvenIDs, "w:footerReference", "even" },
+		{ &fHeaderIDs, "w:headerReference", "default" },
+		{ &fFooterIDs, "w:footerReference", "default" }
+	};
+	for (size_t i = 0; i < sizeof(references) / sizeof(references[0]); i++) {
+		if ((*references[i].ids)[index].empty())
+			continue;
+		pugi::xml_node reference = sectPr.append_child(references[i].element);
+		reference.append_attribute("w:type") = references[i].type;
+		reference.append_attribute("r:id")
+			= (*references[i].ids)[index].c_str();
 	}
-	if (!fFooterIDs[index].empty()) {
-		pugi::xml_node reference = sectPr.append_child("w:footerReference");
-		reference.append_attribute("w:type") = "default";
-		reference.append_attribute("r:id") = fFooterIDs[index].c_str();
-	}
+	if ((page.flags & B_PAGE_TITLE) != 0)
+		sectPr.append_child("w:titlePg");
 	pugi::xml_node size = sectPr.append_child("w:pgSz");
 	size.append_attribute("w:w") = twips(page.width).c_str();
 	size.append_attribute("w:h") = twips(page.height).c_str();
@@ -1904,6 +2013,10 @@ Writer::_Document()
 	// section without its own takes the one before.
 	fHeaderIDs.assign(sections, std::string());
 	fFooterIDs.assign(sections, std::string());
+	fHeaderFirstIDs.assign(sections, std::string());
+	fFooterFirstIDs.assign(sections, std::string());
+	fHeaderEvenIDs.assign(sections, std::string());
+	fFooterEvenIDs.assign(sections, std::string());
 	std::string emptyHeader;
 	std::string emptyFooter;
 	bool hadHeader = false;
@@ -1926,6 +2039,18 @@ Writer::_Document()
 			if (emptyFooter.empty())
 				emptyFooter = _HeaderFooter(NULL, false);
 			fFooterIDs[s] = emptyFooter;
+		}
+		if ((flags & B_PAGE_TITLE) != 0) {
+			BFlow* header = section->Flow(B_HEADER_FIRST_FLOW);
+			fHeaderFirstIDs[s] = _HeaderFooter(header, true);
+			BFlow* footer = section->Flow(B_FOOTER_FIRST_FLOW);
+			fFooterFirstIDs[s] = _HeaderFooter(footer, false);
+		}
+		if ((flags & B_PAGE_EVEN) != 0) {
+			BFlow* header = section->Flow(B_HEADER_EVEN_FLOW);
+			fHeaderEvenIDs[s] = _HeaderFooter(header, true);
+			BFlow* footer = section->Flow(B_FOOTER_EVEN_FLOW);
+			fFooterEvenIDs[s] = _HeaderFooter(footer, false);
 		}
 	}
 
@@ -2094,7 +2219,8 @@ Writer::_Styles()
 		character_attributes characters = source->CharacterAttributes();
 		characters.style = 0;
 		_RunProperties(style, characters, source->CharacterMask()
-			& B_CHARACTER_ALL, false);
+			& (B_CHARACTER_ALL | B_CHARACTER_FLAGS | B_CHARACTER_SPACING
+				| B_CHARACTER_POSITION), false);
 	}
 
 	// The title of a table of contents, when the document has no such
@@ -2128,7 +2254,7 @@ Writer::_Numbering()
 	pugi::xml_node root = start_part(xml, "w:numbering");
 	root.append_attribute("xmlns:w") = kW;
 	static const char* kFormats[] = { "decimal", "lowerLetter", "upperLetter",
-		"lowerRoman", "upperRoman" };
+		"lowerRoman", "upperRoman", "decimalZero" };
 	for (size_t i = 0; i < fLists.size(); i++) {
 		list_format levels[B_LIST_LEVELS];
 		if (fDocument.GetList(fLists[i], levels) != B_OK)
@@ -2144,11 +2270,13 @@ Writer::_Numbering()
 			set_value(level, "w:start", number(numbered ? format.start : 1));
 			set_value(level, "w:numFmt", numbered
 				? kFormats[format.number_style >= 0
-					&& format.number_style <= 4 ? format.number_style : 0]
+					&& format.number_style <= 5 ? format.number_style : 0]
 				: "bullet");
 			std::string text(format.text, strnlen(format.text,
 				sizeof(format.text)));
-			std::string label = numbered ? "%" + number(l + 1) + text : text;
+			std::string label = format.pattern[0] != '\0'
+				? std::string(format.pattern) : numbered
+				? "%" + number(l + 1) + text : text;
 			set_value(level, "w:lvlText", label);
 			set_value(level, "w:lvlJc", "left");
 			pugi::xml_node indent = level.append_child("w:pPr")
@@ -2175,6 +2303,12 @@ Writer::_Settings() const
 	// Before the notes, as CT_Settings orders them.
 	if (fDocument.TrackChanges())
 		root.append_child("w:trackRevisions");
+	for (int32 s = 0; s < fDocument.CountSections(); s++) {
+		if ((fDocument.SectionAt(s)->PageSetup().flags & B_PAGE_EVEN) != 0) {
+			root.append_child("w:evenAndOddHeaders");
+			break;
+		}
+	}
 	if (fDocument.Hyphenation())
 		root.append_child("w:autoHyphenation");
 	// The separator lines of the notes, by their IDs in the notes parts.
@@ -2214,6 +2348,10 @@ Writer::_Core() const
 		root.append_child("dc:creator").text() = fDocument.Author();
 	if (fDocument.Language()[0] != '\0')
 		root.append_child("dc:language").text() = fDocument.Language();
+	if (fDocument.Subject()[0] != '\0')
+		root.append_child("dc:subject").text() = fDocument.Subject();
+	if (fDocument.Keywords()[0] != '\0')
+		root.append_child("cp:keywords").text() = fDocument.Keywords();
 	return save(xml);
 }
 
@@ -2664,18 +2802,22 @@ Writer::Write(BPositionIO& target)
 	memset(&zip, 0, sizeof(zip));
 	if (!mz_zip_writer_init_heap(&zip, 0, 64 * 1024))
 		return B_NO_MEMORY;
+	// Names are ASCII. Sizes go in the local header. Deflate already says
+	// version 20, which is why Word opens a DOCX from before this change;
+	// a stored entry used to say version 0, and that is what Word refuses
+	// (an ODT mimetype). Pictures stay deflated at the fastest level.
+	const mz_uint packed = MZ_ZIP_FLAG_WRITE_HEADER_SET_SIZE
+		| MZ_ZIP_FLAG_ASCII_FILENAME;
 	bool ok = true;
 	for (size_t i = 0; ok && i < entries.size(); i++) {
-		ok = mz_zip_writer_add_mem(&zip, entries[i].name.c_str(),
-			entries[i].data.data(), entries[i].data.size(),
-			MZ_DEFAULT_COMPRESSION);
+		ok = mz_zip_writer_add_mem_ex_v2(&zip, entries[i].name.c_str(),
+			entries[i].data.data(), entries[i].data.size(), NULL, 0,
+			MZ_DEFAULT_LEVEL | packed, 0, 0, NULL, NULL, 0, NULL, 0);
 	}
-	// Pictures are mostly compressed already, so the fastest level. Not
-	// stored: miniz writes a stored entry with a data descriptor and
-	// version 0, and Word calls such a package damaged.
 	for (size_t i = 0; ok && i < fMedia.size(); i++) {
-		ok = mz_zip_writer_add_mem(&zip, fMedia[i].name.c_str(),
-			fMedia[i].data.data(), fMedia[i].data.size(), MZ_BEST_SPEED);
+		ok = mz_zip_writer_add_mem_ex_v2(&zip, fMedia[i].name.c_str(),
+			fMedia[i].data.data(), fMedia[i].data.size(), NULL, 0,
+			MZ_BEST_SPEED | packed, 0, 0, NULL, NULL, 0, NULL, 0);
 	}
 	void* archive = NULL;
 	size_t size = 0;

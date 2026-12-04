@@ -172,6 +172,16 @@ struct TextProperties {
 			a.highlight = o.highlight;
 		if (other.mask & B_CHARACTER_LANGUAGE)
 			strlcpy(a.language, o.language, sizeof(a.language));
+		if (other.mask & B_CHARACTER_FLAGS) {
+			a.flags = (a.flags & ~(B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS
+					| B_CHAR_ALL_CAPS))
+				| (o.flags & (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS
+					| B_CHAR_ALL_CAPS));
+		}
+		if (other.mask & B_CHARACTER_SPACING)
+			a.spacing = o.spacing;
+		if (other.mask & B_CHARACTER_POSITION)
+			a.position = o.position;
 		mask |= other.mask;
 	}
 };
@@ -217,6 +227,13 @@ struct ParagraphProperties {
 			a.first_line_indent = o.first_line_indent;
 		if (other.mask & B_PARAGRAPH_FLAGS)
 			a.flags = o.flags;
+		if (other.mask & B_PARAGRAPH_SHADING)
+			a.shading = o.shading;
+		if (other.mask & B_PARAGRAPH_BORDER) {
+			a.border = o.border;
+			a.border_color = o.border_color;
+			a.border_width = o.border_width;
+		}
 		if (other.hasTabs) {
 			tabs = other.tabs;
 			hasTabs = true;
@@ -486,6 +503,32 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 			strlcpy(a.language, language.c_str(), sizeof(a.language));
 			mask |= B_CHARACTER_LANGUAGE;
 		}
+		value = text.attribute("fo:letter-spacing").value();
+		if (value[0] != '\0' && strcmp(value, "normal") != 0) {
+			a.spacing = parse_length(value, 0);
+			mask |= B_CHARACTER_SPACING;
+		}
+		value = text.attribute("fo:text-transform").value();
+		if (strcmp(value, "uppercase") == 0) {
+			a.flags |= B_CHAR_ALL_CAPS;
+			mask |= B_CHARACTER_FLAGS;
+		}
+		value = text.attribute("fo:font-variant").value();
+		if (strcmp(value, "small-caps") == 0) {
+			a.flags |= B_CHAR_SMALL_CAPS;
+			mask |= B_CHARACTER_FLAGS;
+		}
+		value = text.attribute("text:display").value();
+		if (strcmp(value, "none") == 0) {
+			a.flags |= B_CHAR_HIDDEN;
+			mask |= B_CHARACTER_FLAGS;
+		}
+		value = text.attribute("style:text-position").value();
+		if (value[0] != '\0' && strchr(value, '%') != NULL) {
+			a.position = a.size > 0 ? a.size * (float)atof(value) / 100.0f
+				: (float)atof(value) / 100.0f * 12.0f;
+			mask |= B_CHARACTER_POSITION;
+		}
 	}
 
 	pugi::xml_node paragraph = node.child("style:paragraph-properties");
@@ -519,6 +562,42 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 				mask |= kLengths[i].bit;
 			}
 		}
+		value = paragraph.attribute("style:contextual-spacing").value();
+		if (strcmp(value, "true") == 0) {
+			a.flags |= B_CONTEXTUAL_SPACING;
+			mask |= B_PARAGRAPH_FLAGS;
+		}
+		value = paragraph.attribute("fo:background-color").value();
+		if (value[0] != '\0' && strcmp(value, "transparent") != 0
+			&& parse_color(value, &a.shading))
+			mask |= B_PARAGRAPH_SHADING;
+		static const struct {
+			const char*	name;
+			uint32		bit;
+		} kSides[] = {
+			{ "fo:border-top", B_BORDER_TOP },
+			{ "fo:border-left", B_BORDER_LEFT },
+			{ "fo:border-bottom", B_BORDER_BOTTOM },
+			{ "fo:border-right", B_BORDER_RIGHT }
+		};
+		const char* box = paragraph.attribute("fo:border").value();
+		if (box[0] != '\0' && strcmp(box, "none") != 0) {
+			a.border = B_BORDER_TOP | B_BORDER_LEFT | B_BORDER_BOTTOM
+				| B_BORDER_RIGHT;
+			a.border_width = parse_length(box, 0.5f);
+			mask |= B_PARAGRAPH_BORDER;
+		}
+		for (size_t i = 0; i < sizeof(kSides) / sizeof(kSides[0]); i++) {
+			const char* side = paragraph.attribute(kSides[i].name).value();
+			if (side[0] == '\0' || strcmp(side, "none") == 0)
+				continue;
+			a.border |= kSides[i].bit;
+			if (a.border_width <= 0)
+				a.border_width = parse_length(side, 0.5f);
+			mask |= B_PARAGRAPH_BORDER;
+		}
+		if (a.border != 0 && a.border_color.alpha == 0)
+			a.border_color = make_color(0, 0, 0, 255);
 		pugi::xml_node stops = paragraph.child("style:tab-stops");
 		if (stops) {
 			style.paragraph.tabs.clear();
@@ -775,6 +854,21 @@ Reader::_ReadMeta(pugi::xml_node meta)
 	const char* language = meta.child("dc:language").text().get();
 	if (language[0] != '\0')
 		fDocument.SetLanguage(language);
+	const char* subject = meta.child("dc:subject").text().get();
+	if (subject[0] != '\0')
+		fDocument.SetSubject(subject);
+	BString keywords;
+	for (pugi::xml_node keyword = meta.child("meta:keyword"); keyword;
+			keyword = keyword.next_sibling("meta:keyword")) {
+		const char* word = keyword.text().get();
+		if (word[0] == '\0')
+			continue;
+		if (keywords.Length() > 0)
+			keywords << ", ";
+		keywords << word;
+	}
+	if (keywords.Length() > 0)
+		fDocument.SetKeywords(keywords.String());
 }
 
 
@@ -1054,10 +1148,27 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 			span.attributes.direct |= direct & B_CHARACTER_ALL;
 			_Inline(child, span);
 		} else if (strcmp(name, "text:page-number") == 0
-			|| strcmp(name, "text:page-count") == 0) {
+			|| strcmp(name, "text:page-count") == 0
+			|| strcmp(name, "text:date") == 0
+			|| strcmp(name, "text:time") == 0
+			|| strcmp(name, "text:author-name") == 0
+			|| strcmp(name, "text:title") == 0
+			|| strcmp(name, "text:file-name") == 0) {
 			TextProperties field = text;
-			field.attributes.field = strcmp(name, "text:page-number") == 0
-				? B_FIELD_PAGE_NUMBER : B_FIELD_PAGE_COUNT;
+			if (strcmp(name, "text:page-number") == 0)
+				field.attributes.field = B_FIELD_PAGE_NUMBER;
+			else if (strcmp(name, "text:page-count") == 0)
+				field.attributes.field = B_FIELD_PAGE_COUNT;
+			else if (strcmp(name, "text:date") == 0)
+				field.attributes.field = B_FIELD_DATE;
+			else if (strcmp(name, "text:time") == 0)
+				field.attributes.field = B_FIELD_TIME;
+			else if (strcmp(name, "text:author-name") == 0)
+				field.attributes.field = B_FIELD_AUTHOR;
+			else if (strcmp(name, "text:title") == 0)
+				field.attributes.field = B_FIELD_TITLE;
+			else
+				field.attributes.field = B_FIELD_FILE_NAME;
 			_Append("\xef\xbf\xbc", field);
 			fLastWasSpace = false;
 		} else if (strcmp(name, "text:a") == 0) {
@@ -1239,7 +1350,7 @@ Reader::_Paragraph(pugi::xml_node node)
 	}
 	fParagraph->SetAttributes(paragraph.attributes, B_PARAGRAPH_ALL
 		| B_PARAGRAPH_STYLE | B_PARAGRAPH_DIRECT | B_PARAGRAPH_LIST
-		| B_PARAGRAPH_FLAGS);
+		| B_PARAGRAPH_FLAGS | B_PARAGRAPH_SHADING | B_PARAGRAPH_BORDER);
 	if (paragraph.hasTabs && !paragraph.tabs.empty()) {
 		fParagraph->SetTabStops(&paragraph.tabs[0],
 			(int32)paragraph.tabs.size());
@@ -2428,7 +2539,11 @@ Reader::Read(const void* data, size_t size)
 			uint32		flag;
 		} kParts[] = {
 			{ "style:header", B_HEADER_FLOW, B_PAGE_HEADER },
-			{ "style:footer", B_FOOTER_FLOW, B_PAGE_FOOTER }
+			{ "style:footer", B_FOOTER_FLOW, B_PAGE_FOOTER },
+			{ "style:header-first", B_HEADER_FIRST_FLOW, B_PAGE_TITLE },
+			{ "style:footer-first", B_FOOTER_FIRST_FLOW, B_PAGE_TITLE },
+			{ "style:header-left", B_HEADER_EVEN_FLOW, B_PAGE_EVEN },
+			{ "style:footer-left", B_FOOTER_EVEN_FLOW, B_PAGE_EVEN }
 		};
 		for (int32 s = 0; s < fDocument.CountSections(); s++) {
 			BSection* section = fDocument.SectionAt(s);

@@ -117,6 +117,14 @@ public:
 	virtual	status_t			Archive(BMessage* archive) const;
 			status_t			SetTo(const BMessage* archive);
 
+			// Format version 5. A height of 0 is automatic. A row that
+			// may not break stays on one page; Quill already keeps a row
+			// together, and the flag is kept for Word.
+			float				RowHeight(int32 row) const;
+			void				SetRowHeight(int32 row, float height);
+			bool				RowMayBreak(int32 row) const;
+			void				SetRowMayBreak(int32 row, bool may);
+
 private:
 			BTable&				operator=(const BTable&);
 

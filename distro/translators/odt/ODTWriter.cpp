@@ -549,6 +549,24 @@ Writer::_TextProperties(pugi::xml_node style, const character_attributes& a,
 			= a.highlight.alpha != 0 ? color(a.highlight).c_str()
 				: "transparent";
 	}
+	if ((mask & B_CHARACTER_FLAGS) != 0) {
+		if ((a.flags & B_CHAR_ALL_CAPS) != 0)
+			properties.append_attribute("fo:text-transform") = "uppercase";
+		if ((a.flags & B_CHAR_SMALL_CAPS) != 0)
+			properties.append_attribute("fo:font-variant") = "small-caps";
+		if ((a.flags & B_CHAR_HIDDEN) != 0)
+			properties.append_attribute("text:display") = "none";
+	}
+	if ((mask & B_CHARACTER_SPACING) != 0) {
+		properties.append_attribute("fo:letter-spacing")
+			= points(a.spacing).c_str();
+	}
+	if ((mask & B_CHARACTER_POSITION) != 0 && a.size > 0) {
+		char raised[32];
+		snprintf(raised, sizeof(raised), "%.0f%%",
+			a.position / a.size * 100.0f);
+		properties.append_attribute("style:text-position") = raised;
+	}
 	if ((mask & B_CHARACTER_LANGUAGE) != 0 && a.language[0] != '\0') {
 		std::string language(a.language);
 		std::string country;
@@ -600,6 +618,31 @@ Writer::_ParagraphProperties(pugi::xml_node style,
 		snprintf(percent, sizeof(percent), "%d%%",
 			(int)lroundf(a.line_spacing * 100));
 		properties.append_attribute("fo:line-height") = percent;
+	}
+	if ((mask & B_PARAGRAPH_FLAGS) != 0 && (a.flags & B_CONTEXTUAL_SPACING) != 0)
+		properties.append_attribute("style:contextual-spacing") = "true";
+	if ((mask & B_PARAGRAPH_SHADING) != 0 && a.shading.alpha != 0) {
+		properties.append_attribute("fo:background-color")
+			= color(a.shading).c_str();
+	}
+	if ((mask & B_PARAGRAPH_BORDER) != 0 && a.border != 0) {
+		float width = a.border_width > 0 ? a.border_width : 0.5f;
+		rgb_color ink = a.border_color.alpha != 0
+			? a.border_color : make_color(0, 0, 0, 255);
+		std::string spec = points(width) + " solid " + color(ink);
+		if (a.border == (B_BORDER_TOP | B_BORDER_LEFT | B_BORDER_BOTTOM
+				| B_BORDER_RIGHT))
+			properties.append_attribute("fo:border") = spec.c_str();
+		else {
+			if ((a.border & B_BORDER_TOP) != 0)
+				properties.append_attribute("fo:border-top") = spec.c_str();
+			if ((a.border & B_BORDER_LEFT) != 0)
+				properties.append_attribute("fo:border-left") = spec.c_str();
+			if ((a.border & B_BORDER_BOTTOM) != 0)
+				properties.append_attribute("fo:border-bottom") = spec.c_str();
+			if ((a.border & B_BORDER_RIGHT) != 0)
+				properties.append_attribute("fo:border-right") = spec.c_str();
+		}
 	}
 	if ((mask & B_PARAGRAPH_FLAGS) != 0) {
 		if ((a.flags & B_PAGE_BREAK_BEFORE) != 0)
@@ -716,7 +759,10 @@ Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source,
 		// its style, if any, is the parent.
 		bool characterStyle = !_StyleName(attributes.style).empty();
 		uint32 mask = styled || characterStyle
-			? attributes.direct & B_CHARACTER_ALL : B_CHARACTER_ALL;
+			? attributes.direct & (B_CHARACTER_ALL | B_CHARACTER_FLAGS
+				| B_CHARACTER_SPACING | B_CHARACTER_POSITION)
+			: B_CHARACTER_ALL | B_CHARACTER_FLAGS | B_CHARACTER_SPACING
+				| B_CHARACTER_POSITION;
 		pugi::xml_node span = target.append_child("text:span");
 		span.append_attribute("text:style-name")
 			= _TextStyle(attributes, mask).c_str();
@@ -728,8 +774,24 @@ Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source,
 			lastWasSpace = false;
 			continue;
 		}
-		if (attributes.field == B_FIELD_PAGE_COUNT) {
-			span.append_child("text:page-count").text().set("1");
+		if (attributes.field == B_FIELD_PAGE_COUNT
+			|| attributes.field == B_FIELD_DATE
+			|| attributes.field == B_FIELD_TIME
+			|| attributes.field == B_FIELD_AUTHOR
+			|| attributes.field == B_FIELD_TITLE
+			|| attributes.field == B_FIELD_FILE_NAME) {
+			const char* element = "text:page-count";
+			if (attributes.field == B_FIELD_DATE)
+				element = "text:date";
+			else if (attributes.field == B_FIELD_TIME)
+				element = "text:time";
+			else if (attributes.field == B_FIELD_AUTHOR)
+				element = "text:author-name";
+			else if (attributes.field == B_FIELD_TITLE)
+				element = "text:title";
+			else if (attributes.field == B_FIELD_FILE_NAME)
+				element = "text:file-name";
+			span.append_child(element).text().set("1");
 			lastWasSpace = false;
 			continue;
 		}
@@ -834,8 +896,10 @@ Writer::_Paragraph(pugi::xml_node parent, const BParagraph* paragraph)
 	bool styled = !styleName.empty();
 	// A styled paragraph holds only what was set by hand. In a list the
 	// list sets the indents.
-	uint32 mask = styled ? a.direct & (B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS)
-		: B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS;
+	uint32 mask = styled ? a.direct & (B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS
+			| B_PARAGRAPH_SHADING | B_PARAGRAPH_BORDER)
+		: B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS | B_PARAGRAPH_SHADING
+			| B_PARAGRAPH_BORDER;
 	if (a.list != 0)
 		mask &= ~(B_PARAGRAPH_LEFT_INDENT | B_PARAGRAPH_FIRST_INDENT);
 
@@ -860,7 +924,10 @@ Writer::_Paragraph(pugi::xml_node parent, const BParagraph* paragraph)
 		// empty span so it comes back.
 		const character_attributes& run = paragraph->RunAt(0)->Attributes();
 		uint32 runMask = styled || !_StyleName(run.style).empty()
-			? run.direct & B_CHARACTER_ALL : B_CHARACTER_ALL;
+			? run.direct & (B_CHARACTER_ALL | B_CHARACTER_FLAGS
+				| B_CHARACTER_SPACING | B_CHARACTER_POSITION)
+			: B_CHARACTER_ALL | B_CHARACTER_FLAGS | B_CHARACTER_SPACING
+				| B_CHARACTER_POSITION;
 		p.append_child("text:span").append_attribute("text:style-name")
 			= _TextStyle(run, runMask).c_str();
 	} else
@@ -2026,6 +2093,18 @@ Writer::_Styles()
 		if ((sectionPage.flags & B_PAGE_FOOTER) != 0)
 			_Flow(master.append_child("style:footer"),
 				fDocument.FlowAt(s, B_FOOTER_FLOW));
+		if ((sectionPage.flags & B_PAGE_TITLE) != 0) {
+			_Flow(master.append_child("style:header-first"),
+				fDocument.FlowAt(s, B_HEADER_FIRST_FLOW));
+			_Flow(master.append_child("style:footer-first"),
+				fDocument.FlowAt(s, B_FOOTER_FIRST_FLOW));
+		}
+		if ((sectionPage.flags & B_PAGE_EVEN) != 0) {
+			_Flow(master.append_child("style:header-left"),
+				fDocument.FlowAt(s, B_HEADER_EVEN_FLOW));
+			_Flow(master.append_child("style:footer-left"),
+				fDocument.FlowAt(s, B_FOOTER_EVEN_FLOW));
+		}
 	}
 	_AutomaticStyles(automatic);
 	fPrefix = "";
@@ -2056,6 +2135,23 @@ Writer::_Meta()
 	}
 	if (fDocument.Language()[0] != '\0')
 		meta.append_child("dc:language").text().set(fDocument.Language());
+	if (fDocument.Subject()[0] != '\0')
+		meta.append_child("dc:subject").text().set(fDocument.Subject());
+	if (fDocument.Keywords()[0] != '\0') {
+		BString words(fDocument.Keywords());
+		int32 start = 0;
+		while (start < words.Length()) {
+			int32 comma = words.FindFirst(',', start);
+			if (comma < 0)
+				comma = words.Length();
+			BString word;
+			words.CopyInto(word, start, comma - start);
+			word.Trim();
+			if (word.Length() > 0)
+				meta.append_child("meta:keyword").text().set(word.String());
+			start = comma + 1;
+		}
+	}
 	return save(xml);
 }
 
@@ -2116,28 +2212,44 @@ Writer::Write(BPositionIO& target)
 	if (!mz_zip_writer_init_heap(&zip, 0, 64 * 1024))
 		return B_NO_MEMORY;
 	// "mimetype" first and stored, so the type is readable at a fixed
-	// place (ODF 1.3 part 2, 3.3).
-	bool ok = mz_zip_writer_add_mem(&zip, "mimetype", ODT_MIME_TYPE,
-			strlen(ODT_MIME_TYPE), MZ_NO_COMPRESSION)
-		&& mz_zip_writer_add_mem(&zip, "content.xml", content.data(),
-			content.size(), MZ_DEFAULT_COMPRESSION)
-		&& mz_zip_writer_add_mem(&zip, "styles.xml", styles.data(),
-			styles.size(), MZ_DEFAULT_COMPRESSION)
-		&& mz_zip_writer_add_mem(&zip, "meta.xml", meta.data(),
-			meta.size(), MZ_DEFAULT_COMPRESSION)
-		&& mz_zip_writer_add_mem(&zip, "META-INF/manifest.xml",
-			manifest.data(), manifest.size(), MZ_DEFAULT_COMPRESSION);
+	// place (ODF 1.3 part 2, 3.3). Every name here is ASCII. The local
+	// header carries the real sizes. Word refuses a stored entry whose
+	// version-needed field is 0; miniz now writes 20.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the WordCraft contributors
+	// SPDX-License-Identifier: MIT
+	// WordCraft crates/validate/tests/common/raw_zip.rs writes a stored
+	// entry at version 20 with the sizes in the local header.
+	const mz_uint packed = MZ_ZIP_FLAG_WRITE_HEADER_SET_SIZE
+		| MZ_ZIP_FLAG_ASCII_FILENAME;
+	bool ok = mz_zip_writer_add_mem_ex_v2(&zip, "mimetype", ODT_MIME_TYPE,
+			strlen(ODT_MIME_TYPE), NULL, 0, MZ_NO_COMPRESSION | packed,
+			0, 0, NULL, NULL, 0, NULL, 0)
+		&& mz_zip_writer_add_mem_ex_v2(&zip, "content.xml", content.data(),
+			content.size(), NULL, 0, MZ_DEFAULT_LEVEL | packed,
+			0, 0, NULL, NULL, 0, NULL, 0)
+		&& mz_zip_writer_add_mem_ex_v2(&zip, "styles.xml", styles.data(),
+			styles.size(), NULL, 0, MZ_DEFAULT_LEVEL | packed,
+			0, 0, NULL, NULL, 0, NULL, 0)
+		&& mz_zip_writer_add_mem_ex_v2(&zip, "meta.xml", meta.data(),
+			meta.size(), NULL, 0, MZ_DEFAULT_LEVEL | packed,
+			0, 0, NULL, NULL, 0, NULL, 0)
+		&& mz_zip_writer_add_mem_ex_v2(&zip, "META-INF/manifest.xml",
+			manifest.data(), manifest.size(), NULL, 0,
+			MZ_DEFAULT_LEVEL | packed, 0, 0, NULL, NULL, 0, NULL, 0);
 	// Pictures are mostly compressed already.
 	for (size_t i = 0; ok && i < fPictures.size(); i++) {
-		ok = mz_zip_writer_add_mem(&zip, fPictures[i].path.c_str(),
-			fPictures[i].data, fPictures[i].size, MZ_NO_COMPRESSION);
+		ok = mz_zip_writer_add_mem_ex_v2(&zip, fPictures[i].path.c_str(),
+			fPictures[i].data, fPictures[i].size, NULL, 0,
+			MZ_NO_COMPRESSION | packed, 0, 0, NULL, NULL, 0, NULL, 0);
 	}
 	for (size_t i = 0; ok && i < fObjects.size(); i++) {
 		std::string path = fObjects[i].path + "/content.xml";
-		ok = mz_zip_writer_add_mem(&zip, path.c_str(),
-			fObjects[i].content.data(), fObjects[i].content.size(),
-			MZ_DEFAULT_COMPRESSION);
+		ok = mz_zip_writer_add_mem_ex_v2(&zip, path.c_str(),
+			fObjects[i].content.data(), fObjects[i].content.size(), NULL, 0,
+			MZ_DEFAULT_LEVEL | packed, 0, 0, NULL, NULL, 0, NULL, 0);
 	}
+	// SPDX-SnippetEnd
 	void* archive = NULL;
 	size_t size = 0;
 	if (ok)

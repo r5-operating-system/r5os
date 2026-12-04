@@ -388,6 +388,13 @@
 				<tr><td>Stream</td><td>A 16-byte big-endian header (<code>r5_document_header</code>: magic, header size, version, data size), then the flattened <code>BMessage</code> of the document</td></tr>
 				<tr><td>Attributes</td><td><code>Document:Title</code>, <code>Document:Author</code>, <code>Document:Language</code>, <code>Document:Status</code> (strings), <code>Document:Pages</code>, <code>Document:Words</code> (int32)</td></tr>
 			</table>
+			<p>Format version 5 adds hidden text, small capitals and capitals, character spacing and
+			position, contextual spacing, a paragraph border and shading, a different header and footer
+			for the first page and for even pages, fields for the date, the time, the author, the title
+			and the file name, list labels such as 1.1, a document's subject and keywords, and a row
+			height. A reader of an older file leaves the new fields at their defaults. The character and
+			paragraph structs grew past their reserved words for this, because those words could not hold
+			the new facts. Quill is not in production, so that growth is still allowed.</p>
 			<p>The format is a fixed contract: new fields are only added, never changed, and a reader skips
 			a field it does not know. A translator for a document format offers this type next to
 			<code class="inline">B_STYLED_TEXT_FORMAT</code>, so StyledEdit still opens the file as styled

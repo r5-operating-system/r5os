@@ -167,6 +167,12 @@ BStyle::Archive(BMessage* archive) const
 		status = archive->AddColor("highlight", c.highlight);
 	if (status == B_OK)
 		status = archive->AddString("language", c.language);
+	if (status == B_OK && c.flags != 0)
+		status = archive->AddInt32("char flags", (int32)c.flags);
+	if (status == B_OK && c.spacing != 0)
+		status = archive->AddFloat("spacing", c.spacing);
+	if (status == B_OK && c.position != 0)
+		status = archive->AddFloat("position", c.position);
 	if (fData->kind != B_PARAGRAPH_STYLE_KIND)
 		return status;
 	if (status == B_OK) {
@@ -189,6 +195,15 @@ BStyle::Archive(BMessage* archive) const
 		status = archive->AddFloat("first indent", p.first_line_indent);
 	if (status == B_OK)
 		status = archive->AddInt32("flags", (int32)p.flags);
+	if (status == B_OK && p.shading.alpha != 0)
+		status = archive->AddColor("shading", p.shading);
+	if (status == B_OK && p.border != 0) {
+		status = archive->AddInt32("border", (int32)p.border);
+		if (status == B_OK)
+			status = archive->AddColor("border color", p.border_color);
+		if (status == B_OK)
+			status = archive->AddFloat("border width", p.border_width);
+	}
 	return status;
 }
 
@@ -212,7 +227,9 @@ BStyle::SetTo(const BMessage* archive)
 	character_attributes& c = fData->character;
 	default_character_attributes(&c);
 	fData->characterMask = (uint32)archive->GetInt32("text mask", 0)
-		& B_CHARACTER_ALL;
+		& (B_CHARACTER_ALL | B_CHARACTER_STYLE | B_CHARACTER_DIRECT
+			| B_CHARACTER_FIELD | B_CHARACTER_LINK | B_CHARACTER_CHANGE
+			| B_CHARACTER_FLAGS | B_CHARACTER_SPACING | B_CHARACTER_POSITION);
 	const char* value;
 	if (archive->FindString("family", &value) == B_OK)
 		strlcpy(c.family, value, sizeof(c.family));
@@ -225,11 +242,17 @@ BStyle::SetTo(const BMessage* archive)
 	c.highlight = archive->GetColor("highlight", c.highlight);
 	if (archive->FindString("language", &value) == B_OK)
 		strlcpy(c.language, value, sizeof(c.language));
+	c.flags = (uint32)archive->GetInt32("char flags", 0)
+		& (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS | B_CHAR_ALL_CAPS);
+	c.spacing = archive->GetFloat("spacing", 0);
+	c.position = archive->GetFloat("position", 0);
 
 	paragraph_attributes& p = fData->paragraph;
 	default_paragraph_attributes(&p);
 	fData->paragraphMask = (uint32)archive->GetInt32("paragraph mask", 0)
-		& (B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS);
+		& (B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS | B_PARAGRAPH_STYLE
+			| B_PARAGRAPH_LIST | B_PARAGRAPH_DIRECT | B_PARAGRAPH_CHANGE
+			| B_PARAGRAPH_SHADING | B_PARAGRAPH_BORDER);
 	p.alignment = archive->GetInt32("align", p.alignment);
 	if (p.alignment < B_PARAGRAPH_ALIGN_LEFT
 		|| p.alignment > B_PARAGRAPH_ALIGN_JUSTIFY)
@@ -243,7 +266,13 @@ BStyle::SetTo(const BMessage* archive)
 		p.first_line_indent);
 	p.flags = (uint32)archive->GetInt32("flags", 0)
 		& (B_PAGE_BREAK_BEFORE | B_KEEP_WITH_NEXT | B_COLUMN_BREAK_BEFORE
-			| B_DONT_HYPHENATE);
+			| B_DONT_HYPHENATE | B_CONTEXTUAL_SPACING);
+	p.shading = archive->GetColor("shading", make_color(0, 0, 0, 0));
+	p.border = (uint32)archive->GetInt32("border", 0)
+		& (B_BORDER_TOP | B_BORDER_LEFT | B_BORDER_BOTTOM | B_BORDER_RIGHT);
+	p.border_color = archive->GetColor("border color",
+		make_color(0, 0, 0, 255));
+	p.border_width = archive->GetFloat("border width", 0);
 	return B_OK;
 }
 

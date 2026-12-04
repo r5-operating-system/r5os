@@ -200,6 +200,51 @@ character.
   resolved comments. The "what will be lost" note no longer names tracked
   changes or comments.
 
+## What a normal document keeps
+
+Read from the Document Kit and the DOCX and ODT translators (4 Dec 2026).
+"WordCraft" is the in-tree code of
+[WordCraft](https://github.com/storytold/wordcraft) at
+`2d9790c3743bd565f8708f85b448b69c93a739bd`. Its `crates/docx` and
+`crates/formats` delegate the real parser to craft-libs, which is not in
+the allowed trees, so that column says "delegated" unless a file in
+WordCraft itself shows the behaviour. Word stays the reference.
+
+| Feature | Document Kit | DOCX read | DOCX write | ODT read | ODT write | WordCraft | This change |
+|---|---|---|---|---|---|---|---|
+| Paragraphs, runs, bold, italic, underline, colour, size | yes | yes | yes | yes | yes | delegated | already |
+| Styles and lists (1. a. i.) | yes | yes | yes | yes | yes | delegated | already |
+| List label "1.1" (`%1.%2.`) and 01, 02 | pattern and `B_NUMBER_DECIMAL_ZERO` | yes | yes | no | no | delegated | DOCX in this change; ODT list styles left out |
+| Tables, merged cells, header rows, cell shading | yes | yes | yes | yes | yes | delegated | already |
+| Row height, row that may not break | `RowHeight`, `RowMayBreak` | yes | yes | no | no | delegated | DOCX in this change; ODT left out |
+| Nested table drawn | kept, not drawn | kept | kept | kept | kept | delegated | left out: layout, same family as floating pictures |
+| Pictures | yes | yes | yes | yes | yes | delegated | already |
+| Theme fonts (major, minor) | the family name | resolved to a name | the name, not the token | n/a | n/a | delegated | already on read |
+| Hidden text, small caps, all caps | flags | yes | yes | `text:display`, `fo:font-variant`, `fo:text-transform` | yes | delegated | this change |
+| Character spacing, raised and lowered text | `spacing`, `position` | yes | yes | `fo:letter-spacing`, `style:text-position` | yes | delegated | this change |
+| Contextual spacing | flag | `w:contextualSpacing` | yes | `style:contextual-spacing` | yes | delegated | this change |
+| Paragraph border and shading | yes | `w:pBdr`, `w:shd` | yes | `fo:border*`, `fo:background-color` | yes | delegated | this change |
+| Header and footer | yes | default | yes | `style:header`, `style:footer` | yes | delegated | already |
+| First-page and even-page header and footer | four flows, `B_PAGE_TITLE`, `B_PAGE_EVEN` | `titlePg`, type first and even, `evenAndOddHeaders` | yes | `header-first`, `header-left` and the footers | yes | delegated | this change |
+| Page number and page count | yes | yes | yes | yes | yes | delegated | already |
+| Date, time, author, title, file name | five fields | yes | yes | `text:date` and the matching elements | yes | delegated | this change |
+| Subject and keywords | `Subject()`, `Keywords()` | `dc:subject`, `cp:keywords` | yes | `dc:subject`, `meta:keyword` | yes | delegated | this change |
+| Links, bookmarks, notes, contents | yes | yes | yes | yes | yes | delegated | already |
+| Tracked changes and comments in the body | yes | yes | yes | yes, with the ODF limits below | yes | delegated | already (round 6) |
+| Tracked changes on tables, images, sections | no | dropped | no | no | no | delegated | left out: the kit has no change on a block |
+| Moved text kept as a move | no | `w:moveFrom` / `w:moveTo` become delete and insert | written as delete and insert | ODF has no move | no | delegated | left out: Word still round-trips the text; a move id needs a new change kind |
+| Comments in headers, footers, notes, text boxes | the runs can sit there | read where the reader walks | not written there | not written there | no | delegated | left out: Word's comment part does not attach them there in the writer we have |
+| Deleted paragraph break, paragraph look change (ODF) | the kit can hold them | yes | yes | ODF has no place for the look before, or for a deleted break | no | delegated | left out for ODF; Word drops ODF tracked changes |
+| Shape, SmartArt, equation, chart we cannot draw | the fallback picture, when Word stored one | `mc:AlternateContent`: a choice with no text and no picture uses the fallback picture | we do not write those objects | n/a | n/a | `crates/docx/tests/it/fixtures.rs` | this change, read only |
+| Charts you can edit in Word | a chart block, no workbook | the chart, not the workbook | the chart | the chart | the chart | delegated | left out (#4835): not a small addition |
+| Page numbers in a saved table of contents | the contents block | the field, not a frozen number | the field | the field | the field | delegated | left out (#4834): not a small addition |
+| Text beside a floating picture | wrap flags, layout does not flow around | read | written | read | written | delegated | left out (#4831), as asked |
+| Where a shape sits on the page | inline, on its own line | read as inline | written inline | read as inline | written inline | delegated | left out (#4836), as asked |
+| Flat ODT (`.fodt`) | the same document | n/a | n/a | no | no | `export_flat` is a wrapper | left out: the reader would have to accept office XML that is not a ZIP |
+| `text:section`, figure and table numbers (`text:sequence`) | no section object, no sequence field | n/a | n/a | walked or skipped with the lost note | no | delegated | left out |
+| ODT package Word can open | n/a | n/a | deflate, version 20, sizes in the local header | n/a | stored `mimetype` first, version 20, sizes in the local header, ASCII names | `crates/validate/tests/common/raw_zip.rs` | this change. Word opened synthetic packages; a file Quill itself saved is not opened yet |
+| Comment cards inside the default window | n/a | n/a | n/a | n/a | n/a | n/a (UI is Quill's) | this change, not booted |
+
 ## Limits in round 6
 
 - Changes to tables, images and sections are not tracked; text and look in
@@ -215,8 +260,12 @@ character.
   opened in LibreOffice. Word drops ODF changes when it opens a file, and it
   does not open the ODT files Quill writes (a ZIP detail from round 1,
   #4864).
-- A comment card can be outside the window when it is narrow; scroll right
-  or hide the side panel.
+- With comments shown, the page and the comment margin are one unit. When
+  they fit in the view they stay at the chosen zoom and are centred
+  together. When they do not, Quill lowers the zoom until every card is
+  inside the view, including the default window with the side panel open.
+  Hiding the comments puts the chosen zoom back. Without comments the page
+  is unchanged.
 
 ## Round 5: spelling and hyphenation
 

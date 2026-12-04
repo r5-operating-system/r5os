@@ -95,6 +95,9 @@ public:
 			void				Paste();
 
 			int32				Zoom() const { return fZoom; }
+			// The zoom the person chose. Zoom() may be lower while comment
+			// cards are fitted to the window.
+			int32				PreferredZoom() const { return fPreferredZoom; }
 			void				SetZoom(int32 percent);
 			float				Scale() const;
 			// A canvas x as an x in this view's frame (for the ruler).
@@ -173,6 +176,9 @@ private:
 			struct CommentCard;
 			// The canvas: the pages and, with comments shown, the margin.
 			float				_CanvasWidth() const;
+			// Page and comment margin as one width. When they do not fit,
+			// the zoom comes down so the cards stay on screen.
+			void				_FitComments();
 			void				_LayoutComments();
 			void				_DrawComments(BRect canvas);
 			int32				_CardAt(BPoint canvas) const;
@@ -201,6 +207,7 @@ private:
 			float				fGoalX;			// for up and down
 			bool				fGoalValid;
 			int32				fZoom;
+			int32				fPreferredZoom;
 			float				fOffsetX;
 			bool				fCaretVisible;
 			bool				fActive;

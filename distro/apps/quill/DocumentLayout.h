@@ -223,6 +223,11 @@ private:
 			// The header and footer of every page.
 			void				_LayoutFlows(const BDocument& document,
 									std::map<uint64_t, Box>& old);
+			// Shading and borders of a paragraph, from the lines of
+			// `boxIndex`.
+			void				_ParagraphChrome(
+									const BDocumentKit::BParagraph* paragraph,
+									int32 boxIndex);
 			// Offsets in the document and in the laid-out text differ by
 			// the fields in front.
 			int32				_Offset(int32 box,

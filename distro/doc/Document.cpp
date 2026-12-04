@@ -132,6 +132,8 @@ struct BDocument::Data {
 	BString					author;
 	BString					language;
 	BString					status;
+	BString					subject;
+	BString					keywords;
 	character_attributes	text;
 	std::vector<BSection*>	sections;
 	std::vector<BStyle*>	styles;
@@ -173,7 +175,8 @@ struct BDocument::Data {
 
 
 static const char* kKnownFields[] = { "r5:version", "title", "author",
-	"language", "status", "text", "section", "style", "next style", "list",
+	"language", "status", "subject", "keywords", "text", "section", "style",
+	"next style", "list",
 	"next list", "link", "next link", "bookmark", "next bookmark", "note",
 	"next note", "hyphenation", "track changes", "change", "next change",
 	"comment", "next comment", NULL };
@@ -259,6 +262,8 @@ BDocument::operator=(const BDocument& other)
 	fData->author = other.fData->author;
 	fData->language = other.fData->language;
 	fData->status = other.fData->status;
+	fData->subject = other.fData->subject;
+	fData->keywords = other.fData->keywords;
 	fData->hyphenation = other.fData->hyphenation;
 	fData->trackChanges = other.fData->trackChanges;
 	fData->changes = other.fData->changes;
@@ -317,6 +322,11 @@ void BDocument::SetLanguage(const char* language)
 	{ fData->language = language; }
 const char* BDocument::Status() const { return fData->status.String(); }
 void BDocument::SetStatus(const char* status) { fData->status = status; }
+const char* BDocument::Subject() const { return fData->subject.String(); }
+void BDocument::SetSubject(const char* subject) { fData->subject = subject; }
+const char* BDocument::Keywords() const { return fData->keywords.String(); }
+void BDocument::SetKeywords(const char* keywords)
+	{ fData->keywords = keywords; }
 bool BDocument::Hyphenation() const { return fData->hyphenation; }
 void BDocument::SetHyphenation(bool hyphenate)
 	{ fData->hyphenation = hyphenate; }
@@ -758,6 +768,12 @@ archive_text(BMessage* message, const character_attributes& c)
 		status = message->AddColor("color", c.color);
 	if (status == B_OK)
 		status = message->AddString("language", c.language);
+	if (status == B_OK && c.flags != 0)
+		status = message->AddInt32("char flags", (int32)c.flags);
+	if (status == B_OK && c.spacing != 0)
+		status = message->AddFloat("spacing", c.spacing);
+	if (status == B_OK && c.position != 0)
+		status = message->AddFloat("position", c.position);
 	return status;
 }
 
@@ -781,6 +797,10 @@ BDocument::Archive(BMessage* archive) const
 	// "language" is written by _ArchiveShared(), at this same level.
 	if (status == B_OK)
 		status = archive->AddString("status", fData->status);
+	if (status == B_OK && fData->subject.Length() > 0)
+		status = archive->AddString("subject", fData->subject);
+	if (status == B_OK && fData->keywords.Length() > 0)
+		status = archive->AddString("keywords", fData->keywords);
 	BMessage text;
 	if (status == B_OK)
 		status = archive_text(&text, fData->text);
@@ -810,6 +830,8 @@ BDocument::SetTo(const BMessage* archive)
 	fData->author = archive->GetString("author", "");
 	fData->language = archive->GetString("language", "");
 	fData->status = archive->GetString("status", "");
+	fData->subject = archive->GetString("subject", "");
+	fData->keywords = archive->GetString("keywords", "");
 	default_character_attributes(&fData->text);
 	BMessage text;
 	if (archive->FindMessage("text", &text) == B_OK) {
@@ -825,6 +847,10 @@ BDocument::SetTo(const BMessage* archive)
 		c.color = text.GetColor("color", c.color);
 		if (text.FindString("language", &value) == B_OK)
 			strlcpy(c.language, value, sizeof(c.language));
+		c.flags = (uint32)text.GetInt32("char flags", 0)
+			& (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS | B_CHAR_ALL_CAPS);
+		c.spacing = text.GetFloat("spacing", 0);
+		c.position = text.GetFloat("position", 0);
 	}
 
 	clear_sections(fData->sections);
@@ -1625,6 +1651,11 @@ format_number(int32 value, int32 style, BString* out)
 				*out << letter;
 			break;
 		}
+		case B_NUMBER_DECIMAL_ZERO:
+			if (value >= 0 && value < 10)
+				*out << '0';
+			*out << value;
+			break;
 		case B_NUMBER_LOWER_ROMAN:
 		case B_NUMBER_UPPER_ROMAN:
 		{
@@ -1693,6 +1724,21 @@ BDocument::GetListLabel(const document_location& position,
 	// In 64 bits, so a start near the top cannot wrap.
 	int64 number = (int64)format.start + counts[level] - 1;
 	number = std::max<int64>(0, std::min<int64>(number, 999999999));
+	if (format.pattern[0] != '\0') {
+		for (const char* p = format.pattern; *p != '\0'; p++) {
+			if (p[0] == '%' && p[1] >= '1' && p[1] <= '9') {
+				int32 which = p[1] - '1';
+				const list_format& part = levels[which];
+				int64 partNumber = (int64)part.start + counts[which] - 1;
+				partNumber = std::max<int64>(0,
+					std::min<int64>(partNumber, 999999999));
+				format_number((int32)partNumber, part.number_style, label);
+				p++;
+			} else
+				label->Append(p, 1);
+		}
+		return B_OK;
+	}
 	format_number((int32)number, format.number_style, label);
 	*label << format.text;
 	return B_OK;
@@ -1713,6 +1759,8 @@ archive_list_level(BMessage* message, const list_format& level)
 		status = message->AddFloat("indent", level.indent);
 	if (status == B_OK)
 		status = message->AddFloat("hanging", level.hanging);
+	if (status == B_OK && level.pattern[0] != '\0')
+		status = message->AddString("pattern", level.pattern);
 	return status;
 }
 
@@ -1888,13 +1936,15 @@ BDocument::_SetShared(const BMessage* archive)
 				? B_NUMBERED_LIST : B_BULLET_LIST;
 			f.number_style = level.GetInt32("number", f.number_style);
 			if (f.number_style < B_NUMBER_DECIMAL
-				|| f.number_style > B_NUMBER_UPPER_ROMAN)
+				|| f.number_style > B_NUMBER_DECIMAL_ZERO)
 				f.number_style = B_NUMBER_DECIMAL;
 			f.start = std::max<int32>(0, std::min<int32>(999999,
 				level.GetInt32("start", f.start)));
 			const char* text;
 			if (level.FindString("text", &text) == B_OK)
 				strlcpy(f.text, text, sizeof(f.text));
+			if (level.FindString("pattern", &text) == B_OK)
+				strlcpy(f.pattern, text, sizeof(f.pattern));
 			f.indent = level.GetFloat("indent", f.indent);
 			f.hanging = level.GetFloat("hanging", f.hanging);
 		}

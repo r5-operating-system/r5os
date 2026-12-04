@@ -14,7 +14,9 @@ param(
 	[string]$OutDir = (Join-Path $PSScriptRoot "..\generated\quill-docx"),
 	[string]$Picture = (Join-Path $PSScriptRoot `
 		"..\distro\artwork\boot_splash\icons-src\png\1.png"),
-	[switch]$Check
+	[switch]$Check,
+	# Opens every .odt in -OutDir (a ZIP-flag probe). Not a sample.
+	[switch]$ZipProbe
 )
 
 $ErrorActionPreference = 'Stop'
@@ -64,6 +66,22 @@ function Set-Formats($document) {
 }
 
 try {
+	if ($ZipProbe) {
+		$files = Get-ChildItem $OutDir -Filter *.odt
+		foreach ($file in $files) {
+			try {
+				$document = $word.Documents.Open($file.FullName, $false, $true,
+					$false)
+				$pages = $document.ComputeStatistics(2)
+				$document.Close([ref]0)
+				Write-Output "ok $($file.Name): $pages pages"
+			} catch {
+				Write-Output "FAILED $($file.Name): $($_.Exception.Message)"
+			}
+		}
+		return
+	}
+
 	if ($Check) {
 		$files = Get-ChildItem (Join-Path $OutDir "up") -Filter *.docx
 		foreach ($file in $files) {

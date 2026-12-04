@@ -3,7 +3,9 @@
  * SPDX-License-Identifier: MIT
  *
  * OpenDocument text, written for R5 from the OASIS Open Document Format
- * 1.3 specification (Part 3: Schema). No code from another ODF program.
+ * 1.3 specification (Part 3: Schema). The ZIP local headers follow
+ * WordCraft crates/validate/tests/common/raw_zip.rs (version 20, sizes in
+ * the header). That part is marked in ODTWriter.cpp.
  */
 #ifndef ODT_H
 #define ODT_H

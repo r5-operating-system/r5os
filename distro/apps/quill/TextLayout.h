@@ -40,6 +40,19 @@ struct LayoutRun {
 	uint16_t		face;			// kBoldFace, kItalicFace, ...
 	float			size;			// points
 	std::string		language;		// BCP 47, "" for none
+	float			spacing;		// extra points after each character
+	float			position;		// points above the baseline
+
+					LayoutRun()
+						:
+						start(0),
+						end(0),
+						face(0),
+						size(0),
+						spacing(0),
+						position(0)
+					{
+					}
 };
 
 
