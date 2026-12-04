@@ -32,15 +32,6 @@ names are registered trademarks or trademarks of their respective holders.
 All rights reserved.
 */
 
-/*
- * SPDX-SnippetBegin
- * SPDX-License-Identifier: MIT
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * The directory cache asks the file system for as many names as fit,
- * instead of one name per call.
- * SPDX-SnippetEnd
- */
-
 
 #include <Debug.h>
 #include <Entry.h>
@@ -274,6 +265,10 @@ CachedEntryIterator::GetNextDirents(struct dirent* ent, size_t size,
 		fCurrentDirent = fDirentBuffer;
 		int32 bufferRemain = kDirentBufferSize;
 		for (fNumEntries = 0; fNumEntries < fCacheSize; ) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// R5: ask for as many names as still fit, not one per call.
 			int32 want = fCacheSize - fNumEntries;
 			int32 got = fIterator->GetNextDirents(fCurrentDirent,
 				bufferRemain, want);
@@ -299,6 +294,7 @@ CachedEntryIterator::GetNextDirents(struct dirent* ent, size_t size,
 			}
 			if (stop)
 				break;
+// SPDX-SnippetEnd
 
 			if ((size_t)bufferRemain
 					< (offsetof(struct dirent, d_name) + B_FILE_NAME_LENGTH)) {

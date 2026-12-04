@@ -43,7 +43,6 @@ All rights reserved.
 #include "PoseView.h"
 
 #include <algorithm>
-#include <syslog.h>
 #include <functional>
 #include <map>
 
@@ -1518,7 +1517,6 @@ BPoseView::AddPosesTask(void* castToParams)
 	// AddPosesTask reads a bunch of models and passes them off to
 	// the pose placing and drawing routine.
 
-	bigtime_t addStarted = system_time();
 	AddPosesParams* params = (AddPosesParams*)castToParams;
 	BMessenger target(params->target);
 	entry_ref ref(params->ref);
@@ -1571,13 +1569,11 @@ BPoseView::AddPosesTask(void* castToParams)
 			node_ref itemNode;
 
 			int32 count = container->GetNextDirents(eptr, 1024, 1);
-
 			if (count <= 0 && modelChunkIndex == -1)
 				break;
 
 			if (count > 0) {
 				ASSERT(count == 1);
-
 
 				if ((!hideDotFiles && (!strcmp(eptr->d_name, ".")
 					|| !strcmp(eptr->d_name, "..")))
@@ -1706,12 +1702,6 @@ BPoseView::AddPosesTask(void* castToParams)
 	}
 
 	ASSERT(modelChunkIndex == -1);
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	syslog(LOG_INFO, "R5 speed: tracker poses \"%s\" %" B_PRId64 " us",
-		ref.name, system_time() - addStarted);
-	// SPDX-SnippetEnd
 
 	delete posesResult;
 
