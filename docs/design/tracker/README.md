@@ -9,6 +9,7 @@ The design is `../TRACKER-2027.md`. Tracker on a 1280 by 800 screen, font 12, in
 |---|---|
 | `tracker.html` | Every state. The bar at the top picks the scene, Light or Dark, Glass (GPU) or No GPU, and Notes or Clean. A hash opens a state directly, for example `tracker.html#zip-dark-flat-clean` |
 | `preview-light-glass.png`, `preview-dark-flat.png` | Quick preview of a photo |
+| `hover-light-glass.png`, `hover-dark-flat.png` | The eye button on the file under the mouse, in icon view and list view (choice 10) |
 | `previewdoc-dark-glass.png` | Quick preview of a Writan document, with real pages (the later stage; the first version shows the text with its styles) |
 | `foldersize-light-flat.png`, `foldersize-dark-glass.png` | Folder sizes in list view and the selection total |
 | `zip-light-glass.png`, `zip-dark-flat.png` | A zip opened as a folder, and the copy queue with a waiting job |

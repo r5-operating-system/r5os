@@ -69,6 +69,13 @@ body{margin:0;font-family:'Noto Sans',system-ui,sans-serif;font-size:12px;backgr
 .caret{display:inline-block;width:1px;height:12px;background:var(--text);vertical-align:-2px}
 .ghost{font-style:italic;color:var(--accent);line-height:15px}
 .it.sel .ghost{color:#fff}
+.eye{position:absolute;right:2px;bottom:2px;width:24px;height:24px;border-radius:12px;background:rgba(20,20,20,.72);border:1.5px solid #fff;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.4);z-index:2}
+.eye svg{width:14px;height:14px;fill:none;stroke:#fff;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.eye.ring{outline:2px solid var(--accent);outline-offset:2px}
+.cursor{position:absolute;width:0;height:0;z-index:4;border-left:7px solid #000;border-top:0 solid transparent}
+.row .eye{padding:0 !important;flex:none;position:static;width:18px;height:18px;margin-left:auto;margin-right:6px}
+.row .eye svg{width:11px;height:11px}
+.tip{position:absolute;background:#2b2f36;color:#fff;padding:2px 7px;border-radius:3px;font-size:11px;white-space:nowrap;z-index:5}
 .hint{position:absolute;background:var(--panel);border:1px solid var(--frame);padding:3px 8px;box-shadow:0 3px 8px rgba(0,0,0,.25);white-space:nowrap;z-index:3}
 
 /* list view */
@@ -170,6 +177,7 @@ const page = (label, color, extra = "") => `<div class="page">${extra}<b></b>${[
 const pdfPage = page("PDF", "#D63A2F", `<div style="position:absolute;left:5px;right:6px;top:14px;height:0"></div>`);
 const docPage = (l, c) => page(l, c, `<div style="position:absolute;left:5px;right:6px;top:30px;height:14px;background:linear-gradient(135deg,#7fb3e6,#2f5d4a)"></div>`);
 const video = (src, d) => `<div class="vid">${img(src, 78, 46)}<span class="strip"></span><span class="dur">${d}</span></div>`;
+const EYE = `<svg viewBox="0 0 16 16"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>`;
 const svg = {
 	pause: `<svg viewBox="0 0 12 12"><path d="M4 2v8M8 2v8"/></svg>`,
 	stop: `<svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7"/></svg>`,
@@ -188,6 +196,7 @@ function photosWindow(x, y, w, h, opts = {}) {
 		let cls = "";
 		let label = n;
 		if (opts.sel && opts.sel.includes(i)) cls = "sel";
+		if (opts.eye === i) th = `<span style="position:relative;display:inline-block">${th}<span class="eye ring">${EYE}</span><span class="tip" style="left:30px;top:92px">Preview (Space)</span></span>`;
 		if (opts.rename && i < 8) {
 			cls = "sel";
 			const num = i + 1;
@@ -283,6 +292,20 @@ conflict: {
 	<div class="row2"><span class="btn">Stop</span><span class="grow"></span><span class="btn">Skip</span><span class="btn">Keep both</span><span class="btn acc">Replace</span></div>
 	</div></div>
 	<div class="note" style="left:940px;top:240px">Keep both names the new file “Lake copy.jpg”. Esc is Stop: what is already copied stays. A folder that exists is merged; only files ask.</div>`,
+},
+hover: {
+	title: "Preview: the eye button on hover",
+	html: () => photosWindow(60, 50, 560, 470, {eye: 4, count: "10 items"}) + `
+	<div class="win" style="left:680px;top:200px;width:520px;height:260px">${tab("Documents")}
+	<div class="wbody"><div class="menubar"><span>File</span><span>Window</span><span>Attributes</span></div>
+	<div class="cols"><span class="c1" style="width:300px">Name <span class="sortm">▲</span></span><span class="c2">Size</span></div>
+	<div class="doc">
+	<div class="row"><img src="${IC("doc-docx")}"><span class="c1" style="padding-left:0;width:273px">Annual report.docx</span><span class="c2">1.2 MB</span></div>
+	<div class="row" style="background:rgba(0,132,255,.07)"><img src="${IC("doc-pdf")}"><span class="c1" style="padding-left:0;width:273px;display:flex;align-items:center">Invoice 0412.pdf<span class="eye">${EYE}</span></span><span class="c2">240 KB</span></div>
+	<div class="row"><img src="${IC("doc-odt")}"><span class="c1" style="padding-left:0;width:273px">Minutes.odt</span><span class="c2">88 KB</span></div>
+	${vs}</div>${foot("3 items")}</div></div>
+	<div class="note" style="left:60px;top:540px">Rest the mouse on a file and a round eye button appears on it. Click the eye: the preview opens. Clicking the file itself still selects it, as always. Space does the same for the selected file.</div>
+	<div class="note" style="left:680px;top:480px">In list view the eye sits at the end of the name. On a touch screen, where there is no hover, the eye shows on the selected file.</div>`,
 },
 rename: {
 	title: "Rename many files: F2 on a selection",

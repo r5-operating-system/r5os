@@ -29,12 +29,14 @@ Tracker keeps its Haiku and BeOS feel. In #4821 the owner rejected a Finder-styl
 | 7 | PDF engine | PDFium (BSD-3-Clause), as a translator, after a license report |
 | 8 | Thumbnails on other disks | Cache for NTFS, FAT and exFAT; none on network shares |
 | 9 | Documents in quick preview | Text with its styles now, real pages once Writan's layout is a shared library |
+| 10 | How someone who doesn't know Space finds the preview | An eye button on the file under the mouse. Space stays as the shortcut; no menu item and no hint line |
 
 ## 1. Quick preview
 
 ### What the person sees and does
 
-- Select a file and press **Space**. A window opens with the yellow tab and the file's name. It shows the file large: a picture, a video that plays, a PDF page by page, a text file, or a document as text with its styles.
+- Rest the mouse on a file: a small round **eye button** appears on its icon (in list view, at the end of the name), with the tooltip "Preview (Space)". Click the eye and the preview opens. Clicking the file itself still selects it, as always. On a touch screen, where there is no hover, the eye shows on the selected file. The eye is how anyone finds the preview; Space is the shortcut for people who know it.
+- Or select a file and press **Space**. A window opens with the yellow tab and the file's name. It shows the file large: a picture, a video that plays, a PDF page by page, a text file, or a document as text with its styles.
 - The bar at the bottom has **‹ ›**, "5 of 10", what the file is (size in pixels, length, pages and words, size and date), and one main button, **Open with <app>**: the file's preferred application, as Tracker's Open would choose.
 - **Space** or **Esc** closes the window. **←** and **→** (and the ‹ › buttons) step through the files of the folder. With more than one file selected, they step through the selection only. The selection in Tracker moves along, so closing leaves the last file selected.
 - **Enter** does what Open with does. The window can be moved and resized, and remembers its size.
@@ -51,6 +53,7 @@ A small program, **Quick Preview** (signature `application/x-vnd.R5-QuickPreview
 
 | Piece | Existing class or call | Gap |
 |---|---|---|
+| Eye button on hover | `BPose` drawing and `BPoseView::MouseMoved()` (hover is already tracked for the drag outline); the eye is a line glyph drawn with libr5icons' line glyph rules (`docs/ICONS.md`, "Line glyphs") | Draw the eye on the pose under the mouse (and on the selected pose with a touch screen), hit-test its click before the pose's own click, tooltip |
 | Space in a Tracker window | `BPoseView::KeyDown()` (`distro/desktop/src/kits/tracker/PoseView.cpp`). Space today only feeds type-ahead filtering | Space when type-ahead is empty: send the selection to Quick Preview |
 | The window, tab, glass | `BWindow`, `BAppearanceKit::set_window_glass()` (libr5ui) | none |
 | ‹ › buttons, Open with | `BButton` with `r5_button_set_icon()` (libr5icons, `R5_ICON_BACK`, `R5_ICON_FORWARD`); `BAccentButton` (libr5ui) for the main button | none |
