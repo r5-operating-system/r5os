@@ -76,6 +76,7 @@ FontFiles::~FontFiles()
 void
 FontFiles::AddDirectory(const char* path)
 {
+	std::lock_guard<std::recursive_mutex> guard(fLock);
 	DIR* directory = opendir(path);
 	if (directory == NULL)
 		return;
@@ -194,6 +195,7 @@ FontFiles::_Best(const std::vector<FontFace*>& list, uint16_t faceBits)
 FontFace*
 FontFiles::Find(const char* family, uint16_t faceBits)
 {
+	std::lock_guard<std::recursive_mutex> guard(fLock);
 	if (family == NULL)
 		return NULL;
 	std::map<std::string, std::vector<FontFace*> >::iterator found
@@ -240,6 +242,7 @@ FontFiles::Find(const char* family, uint16_t faceBits)
 bool
 FontFiles::HasGlyph(FontFace* face, uint32_t codePoint)
 {
+	std::lock_guard<std::recursive_mutex> guard(fLock);
 	if (face == NULL || !_Load(face))
 		return false;
 	hb_font_t* font = Font(face, 12, 0);
@@ -251,6 +254,7 @@ FontFiles::HasGlyph(FontFace* face, uint32_t codePoint)
 FontFace*
 FontFiles::Fallback(uint32_t codePoint, uint16_t faceBits)
 {
+	std::lock_guard<std::recursive_mutex> guard(fLock);
 	uint64_t key = ((uint64_t)codePoint << 8)
 		| (faceBits & (kBoldFace | kItalicFace));
 	std::map<uint64_t, FontFace*>::iterator cached = fFallbacks.find(key);
@@ -304,6 +308,7 @@ FontFiles::Fallback(uint32_t codePoint, uint16_t faceBits)
 hb_font_t*
 FontFiles::Font(FontFace* face, float size, uint16_t faceBits)
 {
+	std::lock_guard<std::recursive_mutex> guard(fLock);
 	if (face == NULL || !_Load(face))
 		return NULL;
 	bool bold = (faceBits & kBoldFace) != 0;

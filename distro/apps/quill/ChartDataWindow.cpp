@@ -229,7 +229,7 @@ ChartDataWindow::MessageReceived(BMessage* message)
 				break;
 			BMessage data(MSG_CHART_DATA_SET);
 			data.AddMessage("chart", &archive);
-			fParent->PostMessage(&data);
+			fParent.SendMessage(&data);
 			Quit();
 			break;
 		}

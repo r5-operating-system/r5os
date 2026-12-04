@@ -213,7 +213,8 @@ character.
   insertion.
 - The ODF changes and LibreOffice's replies and resolved comments were not
   opened in LibreOffice. Word drops ODF changes when it opens a file, and it
-  does not open the ODT files Quill writes (a ZIP detail from round 1).
+  does not open the ODT files Quill writes (a ZIP detail from round 1,
+  #4864).
 - A comment card can be outside the window when it is narrow; scroll right
   or hide the side panel.
 

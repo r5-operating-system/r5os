@@ -193,11 +193,21 @@ draw_chart(BView* view, BRect frame, const BChartBlock& chart)
 	double high = 0;
 	for (int32 r = 0; r < rows; r++) {
 		for (int32 s = 0; s < series; s++) {
-			low = std::min(low, chart.Value(r, s));
-			high = std::max(high, chart.Value(r, s));
+			double value = chart.Value(r, s);
+			if (!isfinite(value))
+				continue;
+			low = std::min(low, value);
+			high = std::max(high, value);
 		}
 	}
-	double step = axis_step(std::max(high - low, 1e-9));
+	double span = high - low;
+	if (!isfinite(span) || span > 1e12)
+		span = 1;
+	double step = axis_step(std::max(span, 1e-9));
+	if (!isfinite(step) || step <= 0) {
+		view->PopState();
+		return;
+	}
 	double top = ceil(high / step) * step;
 	double bottom = floor(low / step) * step;
 	if (top <= bottom)

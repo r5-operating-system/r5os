@@ -89,7 +89,12 @@ BImageBlock::SetData(const void* data, size_t size, const char* mimeType)
 	if ((data == NULL && size > 0) || size > kMaxImageSize)
 		return B_BAD_VALUE;
 	try {
-		fData->data.assign((const uint8*)data, (const uint8*)data + size);
+		if (size == 0)
+			fData->data.clear();
+		else {
+			fData->data.assign((const uint8*)data,
+				(const uint8*)data + size);
+		}
 	} catch (...) {
 		return B_NO_MEMORY;
 	}
@@ -189,7 +194,7 @@ BImageBlock::Archive(BMessage* archive) const
 		return B_NO_MEMORY;
 	const image_format& f = fData->format;
 	status_t status = archive->AddInt32("r5:kind", B_IMAGE_BLOCK);
-	if (status == B_OK)
+	if (status == B_OK && DataSize() > 0)
 		status = archive->AddData("data", B_RAW_TYPE, Data(), DataSize());
 	if (status == B_OK)
 		status = archive->AddString("mime", fData->mimeType);

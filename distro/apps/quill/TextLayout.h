@@ -43,6 +43,28 @@ struct LayoutRun {
 };
 
 
+// kind matches BDocumentKit::tab_stop_kind: 0 left, 1 center, 2 right,
+// 3 decimal. Kept as an int so this header stays free of the Be API.
+struct LayoutTab {
+	float			position;
+	int32_t			kind;
+
+					LayoutTab()
+						:
+						position(0),
+						kind(0)
+					{
+					}
+
+					LayoutTab(float at, int32_t stopKind = 0)
+						:
+						position(at),
+						kind(stopKind)
+					{
+					}
+};
+
+
 struct ParagraphInput {
 	std::string		text;			// UTF-8, without a line end; U+2028
 									// breaks the line
@@ -53,7 +75,7 @@ struct ParagraphInput {
 	float			firstIndent;	// relative to the start indent
 	int32_t			alignment;
 	float			lineSpacing;	// a multiple of the font's line
-	std::vector<float> tabs;		// positions from the column's left
+	std::vector<LayoutTab> tabs;	// positions from the column's left
 	float			defaultTab;		// every so many points after them
 	std::vector<int32_t> hyphens;	// where a word may be broken with a
 									// hyphen (bytes, ascending)
@@ -171,6 +193,7 @@ private:
 			void				_Shape(FontFiles& fonts);
 			float				_Width(int32_t from, int32_t to,
 									float startX) const;
+			void				_CacheTabSpans();
 			void				_BreakLines();
 			float				_HyphenAdvance(int32_t offset,
 									uint32_t* glyph) const;
@@ -196,6 +219,11 @@ private:
 			std::vector<Item*>	fItems;
 			std::vector<float>	fClusterAdvance;	// per byte, at a
 													// cluster's first byte
+			// Width from each tab to the next tab, and to the decimal mark,
+			// filled once after shaping.
+			std::vector<int32_t> fTabByte;
+			std::vector<float>	fTabToNext;
+			std::vector<float>	fTabToDecimal;
 			std::vector<LayoutLine> fLines;
 			float				fHeight;
 			void*				fBidi;			// UBiDi
