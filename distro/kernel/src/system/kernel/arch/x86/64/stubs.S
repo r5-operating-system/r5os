@@ -19,6 +19,15 @@ FUNCTION(_clac):
 	clac
 FUNCTION_END(_clac)
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5: replaces "lfence; rdtsc" in the kernel's system_time()
+FUNCTION(_rdtscp):
+	rdtscp
+FUNCTION_END(_rdtscp)
+// SPDX-SnippetEnd
+
 FUNCTION(_xsave):
 	xsave64		(%rdi)
 FUNCTION_END(_xsave)

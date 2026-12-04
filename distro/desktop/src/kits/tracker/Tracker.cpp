@@ -83,6 +83,11 @@ namespace BPrivate {
 #include <tracker_private.h>
 
 #include "Attributes.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "FolderSizes.h"
+// SPDX-SnippetEnd
 #include "AutoLock.h"
 #include "Background.h"
 #include "BackgroundImage.h"
@@ -737,6 +742,40 @@ TTracker::MessageReceived(BMessage* message)
 			}
 			break;
 		}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kFolderSizeReady:
+		{
+			// a folder size was counted: every window that shows that
+			// folder reads it again, as on a stat change
+			node_ref folder;
+			if (message->FindNodeRef("node", &folder) != B_OK)
+				break;
+			BMessage notice(B_NODE_MONITOR);
+			notice.AddInt32("opcode", B_STAT_CHANGED);
+			notice.AddInt32("device", folder.device);
+			notice.AddInt64("node", folder.node);
+			notice.AddInt32("fields", B_STAT_SIZE);
+			notice.AddBool(kFolderSizeNoticeField, true);
+
+			AutoLock<WindowList> lock(&fWindowList);
+			int32 count = fWindowList.CountItems();
+			for (int32 index = 0; index < count; index++) {
+				BContainerWindow* window = dynamic_cast<BContainerWindow*>(
+					fWindowList.ItemAt(index));
+				if (window == NULL)
+					continue;
+				AutoLock<BWindow> windowLock(window);
+				if (!windowLock.IsLocked() || window->PoseView() == NULL)
+					continue;
+				if (window->PoseView()->FindPose(&folder) != NULL)
+					window->PostMessage(&notice, window->PoseView());
+			}
+			break;
+		}
+// SPDX-SnippetEnd
 
 		default:
 			_inherited::MessageReceived(message);

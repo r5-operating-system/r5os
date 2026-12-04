@@ -30,6 +30,11 @@ static const bool kDefaultSortFolderNamesFirst = true;
 static const bool kDefaultHideDotFiles = false;
 static const bool kDefaultTypeAheadFiltering = false;
 static const bool kDefaultGenerateImageThumbnails = true;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const bool kDefaultShowFolderSizes = true;
+// SPDX-SnippetEnd
 
 static const int32 kDefaultRecentApplications = 10;
 static const int32 kDefaultRecentDocuments = 10;

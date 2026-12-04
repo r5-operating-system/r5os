@@ -1279,6 +1279,18 @@ IconCache::Deleting(const Model* model)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+IconCache::NodeRemoved(const node_ref* node)
+{
+	AutoLock<SimpleIconCache> lock(&fNodeCache);
+	fNodeCache.Deleting(node);
+}
+// SPDX-SnippetEnd
+
+
 void
 IconCache::Removing(const Model* model)
 {

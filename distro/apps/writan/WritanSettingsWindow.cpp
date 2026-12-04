@@ -8,8 +8,11 @@
 
 #include <Application.h>
 #include <Bitmap.h>
+#include <Button.h>
 #include <Catalog.h>
 #include <CheckBox.h>
+#include <ColumnListView.h>
+#include <ColumnTypes.h>
 #include <LayoutBuilder.h>
 #include <MenuField.h>
 #include <MenuItem.h>
@@ -20,9 +23,14 @@
 
 #include <R5Icons.h>
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
+#include <utility>
+#include <vector>
+
+#include "AutoCorrect.h"
 #include "WritanDefs.h"
 #include "SidePanel.h"
 
@@ -40,7 +48,13 @@ enum {
 	kMsgFont		= 'qsFn',
 	kMsgSize		= 'qsSz',
 	kMsgAutosave	= 'qsAs',
-	kMsgAuthor		= 'qsAu'
+	kMsgAuthor		= 'qsAu',
+	kMsgReplaceText	= 'qsRt',
+	kMsgSmartQuotes	= 'qsSq',
+	kMsgEntry		= 'qsEn',
+	kMsgAdd			= 'qsAd',
+	kMsgDelete		= 'qsDl',
+	kMsgChosen		= 'qsCh'
 };
 
 
@@ -55,6 +69,9 @@ WritanSettingsWindow::WritanSettingsWindow()
 		_GeneralPage());
 	AddPage("files", B_TRANSLATE("Files"),
 		B_TRANSLATE("Saving"), _FilesPage());
+	AddPage("autocorrect", B_TRANSLATE("AutoCorrect"),
+		B_TRANSLATE("Replace text as you type and smart quotes"),
+		_AutoCorrectPage());
 	_Show(fOriginal);
 }
 
@@ -156,6 +173,99 @@ WritanSettingsWindow::_FilesPage()
 }
 
 
+// Round 7: Word's AutoCorrect tab and its "AutoFormat As You Type" quotes.
+BView*
+WritanSettingsWindow::_AutoCorrectPage()
+{
+	fReplaceText = new BCheckBox("replace text",
+		B_TRANSLATE("Replace text as you type"),
+		new BMessage(kMsgReplaceText));
+	fReplace = new BTextControl("replace", B_TRANSLATE("Replace"), "",
+		new BMessage(kMsgAdd));
+	fReplace->SetModificationMessage(new BMessage(kMsgEntry));
+	fWith = new BTextControl("with", B_TRANSLATE("With"), "",
+		new BMessage(kMsgAdd));
+	fWith->SetModificationMessage(new BMessage(kMsgEntry));
+	fAdd = new BButton("add", B_TRANSLATE("Add"), new BMessage(kMsgAdd));
+	fDelete = new BButton("delete", B_TRANSLATE("Delete"),
+		new BMessage(kMsgDelete));
+
+	fList = new BColumnListView("list", B_NAVIGABLE, B_FANCY_BORDER, true);
+	fList->SetSelectionMode(B_SINGLE_SELECTION_LIST);
+	fList->SetSelectionMessage(new BMessage(kMsgChosen));
+	// The widths follow the font, as in Haiku's own column lists.
+	float em = be_plain_font->StringWidth("M");
+	fList->AddColumn(new BStringColumn(B_TRANSLATE("Replace"), em * 12,
+		em * 5, em * 34, B_TRUNCATE_END), 0);
+	fList->AddColumn(new BStringColumn(B_TRANSLATE("With"), em * 20, em * 5,
+		em * 68, B_TRUNCATE_END), 1);
+	font_height height;
+	be_plain_font->GetHeight(&height);
+	fList->SetExplicitMinSize(BSize(B_SIZE_UNSET,
+		ceilf(height.ascent + height.descent + height.leading) * 9));
+
+	fSmartQuotes = new BCheckBox("smart quotes",
+		B_TRANSLATE("\"Straight quotes\" with \xe2\x80\x9csmart quotes\xe2\x80\x9d"),
+		new BMessage(kMsgSmartQuotes));
+
+	BView* page = new BView("autocorrect", 0);
+	BLayoutBuilder::Group<>(page, B_VERTICAL, B_USE_SMALL_SPACING)
+		.Add(group_heading(B_TRANSLATE("AutoCorrect")))
+		.Add(fReplaceText)
+		.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
+			.Add(fReplace)
+			.Add(fWith)
+			.Add(fAdd)
+			.Add(fDelete)
+		.End()
+		.Add(fList, 1)
+		.AddStrut(B_USE_DEFAULT_SPACING)
+		.Add(group_heading(B_TRANSLATE("AutoFormat as you type")))
+		.Add(fSmartQuotes);
+	return page;
+}
+
+
+void
+WritanSettingsWindow::_ShowAutoCorrect(const WritanPreferences& preferences)
+{
+	fReplaceText->SetValue(preferences.replaceText);
+	fSmartQuotes->SetValue(preferences.smartQuotes);
+
+	BString chosen;
+	BRow* selected = fList->CurrentSelection();
+	if (selected != NULL)
+		chosen = ((BStringField*)selected->GetField(0))->String();
+	fList->Clear();
+	std::vector<AutoCorrectEntry> list = writan_autocorrect_list(preferences);
+	for (size_t i = 0; i < list.size(); i++) {
+		BRow* row = new BRow();
+		row->SetField(new BStringField(list[i].from.String()), 0);
+		row->SetField(new BStringField(list[i].to.String()), 1);
+		fList->AddRow(row);
+		if (list[i].from == chosen)
+			fList->AddToSelection(row);
+	}
+
+	bool known = false;
+	for (size_t i = 0; i < list.size(); i++) {
+		if (list[i].from == fReplace->Text())
+			known = true;
+	}
+	// As in Word: Add becomes Replace for a word already in the list.
+	fAdd->SetLabel(known ? B_TRANSLATE("Replace") : B_TRANSLATE("Add"));
+	fAdd->SetEnabled(fReplace->Text()[0] != '\0');
+	fDelete->SetEnabled(fList->CurrentSelection() != NULL);
+	bool enabled = preferences.replaceText;
+	fReplace->SetEnabled(enabled);
+	fWith->SetEnabled(enabled);
+	if (!enabled) {
+		fAdd->SetEnabled(false);
+		fDelete->SetEnabled(false);
+	}
+}
+
+
 static void
 mark(BMenuField* field, int32 index)
 {
@@ -184,6 +294,7 @@ WritanSettingsWindow::_Show(const WritanPreferences& preferences)
 		: preferences.author;
 	if (!fAuthor->TextView()->IsFocus() && author != fAuthor->Text())
 		fAuthor->SetText(author);
+	_ShowAutoCorrect(preferences);
 
 	WritanPreferences defaults;
 	SetRevertEnabled(preferences != fOriginal);
@@ -227,6 +338,77 @@ WritanSettingsWindow::MessageReceived(BMessage* message)
 			preferences.autosave = fAutosave->Value() == B_CONTROL_ON;
 			_Apply(preferences);
 			break;
+		case kMsgReplaceText:
+			preferences.replaceText = fReplaceText->Value() == B_CONTROL_ON;
+			_Apply(preferences);
+			break;
+		case kMsgSmartQuotes:
+			preferences.smartQuotes = fSmartQuotes->Value() == B_CONTROL_ON;
+			_Apply(preferences);
+			break;
+		case kMsgEntry:
+			_ShowAutoCorrect(preferences);
+			break;
+		case kMsgChosen:
+		{
+			BRow* row = fList->CurrentSelection();
+			if (row != NULL) {
+				fReplace->SetText(
+					((BStringField*)row->GetField(0))->String());
+				fWith->SetText(((BStringField*)row->GetField(1))->String());
+			}
+			_ShowAutoCorrect(preferences);
+			break;
+		}
+		case kMsgAdd:
+		{
+			BString from(fReplace->Text());
+			BString to(fWith->Text());
+			if (from.IsEmpty() || from.Length() > 255 || to.Length() > 2000
+				|| from.FindFirst('\n') >= 0 || to.FindFirst('\n') >= 0)
+				break;
+			std::vector<std::pair<BString, BString> >& entries
+				= preferences.autoCorrectEntries;
+			for (size_t i = 0; i < entries.size(); i++) {
+				if (entries[i].first == from) {
+					entries.erase(entries.begin() + i);
+					break;
+				}
+			}
+			if (entries.size() < 10000)
+				entries.push_back(std::make_pair(from, to));
+			_Apply(preferences);
+			break;
+		}
+		case kMsgDelete:
+		{
+			BRow* row = fList->CurrentSelection();
+			if (row == NULL)
+				break;
+			BString from(((BStringField*)row->GetField(0))->String());
+			std::vector<std::pair<BString, BString> >& entries
+				= preferences.autoCorrectEntries;
+			bool own = false;
+			for (size_t i = 0; i < entries.size(); i++) {
+				if (entries[i].first == from) {
+					entries.erase(entries.begin() + i);
+					own = true;
+					break;
+				}
+			}
+			// A built-in entry stays deleted; one of the person's that
+			// replaced a built-in one gives that one back.
+			std::vector<AutoCorrectEntry> list
+				= writan_autocorrect_list(preferences);
+			for (size_t i = 0; i < list.size(); i++) {
+				if (list[i].from == from && list[i].builtIn && !own)
+					preferences.autoCorrectRemoved.push_back(from);
+			}
+			fReplace->SetText("");
+			fWith->SetText("");
+			_Apply(preferences);
+			break;
+		}
 		case kMsgAuthor:
 		{
 			BString author = fAuthor->Text();
@@ -256,6 +438,10 @@ WritanSettingsWindow::Revert()
 	preferences.fontSize = fOriginal.fontSize;
 	preferences.autosave = fOriginal.autosave;
 	preferences.author = fOriginal.author;
+	preferences.replaceText = fOriginal.replaceText;
+	preferences.smartQuotes = fOriginal.smartQuotes;
+	preferences.autoCorrectEntries = fOriginal.autoCorrectEntries;
+	preferences.autoCorrectRemoved = fOriginal.autoCorrectRemoved;
 	_Apply(preferences);
 }
 
@@ -271,6 +457,10 @@ WritanSettingsWindow::Defaults()
 	preferences.fontSize = defaults.fontSize;
 	preferences.autosave = defaults.autosave;
 	preferences.author = defaults.author;
+	preferences.replaceText = defaults.replaceText;
+	preferences.smartQuotes = defaults.smartQuotes;
+	preferences.autoCorrectEntries = defaults.autoCorrectEntries;
+	preferences.autoCorrectRemoved = defaults.autoCorrectRemoved;
 	_Apply(preferences);
 }
 

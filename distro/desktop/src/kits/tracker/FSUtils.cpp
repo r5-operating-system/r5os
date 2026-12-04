@@ -96,6 +96,12 @@ respective holders. All rights reserved.
 #include "FindPanel.h"
 #include "FSUndoRedo.h"
 #include "FSUtils.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "ConflictAlert.h"
+#include "DiskQueue.h"
+// SPDX-SnippetEnd
 #include "InfoWindow.h"
 #include "MimeTypes.h"
 #include "OverrideAlert.h"
@@ -125,7 +131,12 @@ enum ConflictCheckResult {
 	kSkipAll,
 	kReplace,
 	kReplaceAll,
-	kNoConflicts
+	kNoConflicts,
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	kKeepBothAll
+// SPDX-SnippetEnd
 };
 
 
@@ -164,9 +175,19 @@ status_t MoveItem(BEntry* entry, BDirectory* destDir, BPoint* loc,
 	CopyLoopControl* loopControl);
 ConflictCheckResult PreFlightNameCheck(BObjectList<entry_ref, true>* srcList,
 	const BDirectory* destDir, int32* collisionCount, uint32 moveMode);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t CheckName(uint32 moveMode, const BEntry* srcEntry,
-	const BDirectory* destDir, bool multipleCollisions,
-	ConflictCheckResult &);
+	const BDirectory* destDir, int32& remainingConflicts,
+	ConflictCheckResult& conflictResolution, BString& keepBothName);
+// The file `name` in `destDir`, inside a folder that is merged: ask as for
+// a file at the top (TRACKER-2027.md, 3c). `newName` is set for Keep both.
+static CopyLoopControl::OverwriteMode AskInMergedFolder(const BEntry* srcEntry,
+	const char* name, const BDirectory* destDir, char* newName);
+// MoveTask's answer so far, for the files inside merged folders.
+static __thread ConflictCheckResult* sMergeResolution = NULL;
+// SPDX-SnippetEnd
 void CopyAttributes(CopyLoopControl* control, BNode* srcNode,
 	BNode* destNode, void* buffer, size_t bufsize);
 void CopyPoseLocation(BNode* src, BNode* dest);
@@ -184,22 +205,12 @@ static const char* kDeleteConfirmationStr =
 	B_TRANSLATE_MARK("Are you sure you want to delete the "
 	"selected item(s)? This operation cannot be reverted.");
 
-static const char* kReplaceStr =
-	B_TRANSLATE_MARK("You are trying to replace the item:\n"
-	"\t%name%dest\n"
-	"with:\n"
-	"\t%name%src\n\n"
-	"Would you like to replace it with the one you are %movemode?");
-
-static const char* kDirectoryReplaceStr =
-	B_TRANSLATE_MARK("An item named \"%name\" already exists in "
-	"this folder, and may contain\nitems with the same names. Would you like "
-	"to replace them with those contained in the folder you are %verb?");
-
-static const char* kSymLinkReplaceStr =
-	B_TRANSLATE_MARK("An item named \"%name\" already exists in this "
-	"folder. Would you like to replace it with the symbolic link you are "
-	"creating?");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5 removed the Haiku lines that were here: the old replace questions
+// (ConflictAlert asks now, TRACKER-2027.md, 3c).
+// SPDX-SnippetEnd
 
 static const char* kNoFreeSpace =
 	B_TRANSLATE_MARK("Sorry, there is not enough free space on the "
@@ -216,12 +227,6 @@ static const char* kFolderErrorString =
 static const char* kFileDeleteErrorString =
 	B_TRANSLATE_MARK("There was an error deleting \"%name\""
 	":\n\t%error");
-
-static const char* kReplaceManyStr =
-	B_TRANSLATE_MARK("Some items already exist in this folder with "
-	"the same names as the items you are %verb.\n \nWould you like to "
-	"replace them with the ones you are %verb or be prompted for each "
-	"one?");
 
 static const char* kFindAlternativeStr =
 	B_TRANSLATE_MARK("Would you like to find some other suitable "
@@ -1138,7 +1143,36 @@ MoveTask(BObjectList<entry_ref, true>* srcList, BEntry* destEntry, BList* pointL
 
 	loopControl.SetSourceList(srcList);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// One job at a time per disk (TRACKER-2027.md, 3c): wait while an
+	// earlier job uses the source or target disk. A link touches no data.
+	DiskQueueTicket ticket(find_thread(NULL));
+	if (result == B_OK && moveMode != kCreateLink
+		&& moveMode != kCreateRelativeLink) {
+		std::set<dev_t> devices;
+		devices.insert(destRef.device);
+		for (int32 i = 0; i < srcList->CountItems(); i++)
+			devices.insert(srcList->ItemAt(i)->device);
+		static BStringFormat moving(B_TRANSLATE("{0, plural,"
+			"one{Moving # item} other{Moving # items}}"));
+		static BStringFormat copying(B_TRANSLATE("{0, plural,"
+			"one{Copying # item} other{Copying # items}}"));
+		BString title;
+		(moveMode == kMoveSelectionTo ? moving : copying).Format(title,
+			srcList->CountItems());
+		if (ticket.Enter(devices, title.String()) != B_OK)
+			result = kUserCanceled;
+	}
+// SPDX-SnippetEnd
+
 	if (result == B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		sMergeResolution = &conflictCheckResult;
+// SPDX-SnippetEnd
 		int32 numItems = srcList->CountItems();
 		for (int32 i = 0; i < numItems; i++) {
 			BPoint* loc = (BPoint*)-1;
@@ -1211,8 +1245,15 @@ MoveTask(BObjectList<entry_ref, true>* srcList, BEntry* destEntry, BList* pointL
 			}
 
 			// resolve name collisions and hierarchy problems
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			BString keepBothName;
 			if (CheckName(moveMode, &sourceEntry, &destDir,
-					collisionCount > 1, conflictCheckResult) != B_OK) {
+					collisionCount, conflictCheckResult, keepBothName)
+					!= B_OK) {
+// SPDX-SnippetEnd
+
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -1242,10 +1283,21 @@ MoveTask(BObjectList<entry_ref, true>* srcList, BEntry* destEntry, BList* pointL
 			if (pointList != NULL)
 				loc = (BPoint*)pointList->ItemAt(i);
 
-			result = MoveItem(&sourceEntry, &destDir, loc, moveMode, NULL, undo, &loopControl);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			result = MoveItem(&sourceEntry, &destDir, loc, moveMode,
+				keepBothName.IsEmpty() ? NULL : keepBothName.String(), undo,
+				&loopControl);
+// SPDX-SnippetEnd
 			if (result != B_OK)
 				break;
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		sMergeResolution = NULL;
+// SPDX-SnippetEnd
 	}
 
 	// duplicates of srcList, destFolder were created - dispose them
@@ -1353,7 +1405,22 @@ CopyFileChecked(BEntry* srcFile, StatStruct* srcStat, BDirectory* destDir,
 
 	BEntry conflictingEntry;
 	if (destDir->FindEntry(destName, &conflictingEntry) == B_OK) {
-		switch (loopControl->OverwriteOnConflict(srcFile, destName, destDir, false, false)) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		char keepBothName[B_FILE_NAME_LENGTH] = "";
+		CopyLoopControl::OverwriteMode mode = sMergeResolution != NULL
+			? AskInMergedFolder(srcFile, destName, destDir, keepBothName)
+			: loopControl->OverwriteOnConflict(srcFile, destName, destDir,
+				false, false);
+		if (keepBothName[0] != '\0') {
+			strlcpy(destName, keepBothName, sizeof(destName));
+			undo.UpdateEntry(srcFile, destName);
+			mode = TrackerCopyLoopControl::kMerge;
+				// nothing to remove: the new name is free
+		}
+		switch (mode) {
+// SPDX-SnippetEnd
 			case TrackerCopyLoopControl::kSkip:
 				// we are about to ignore this entire directory
 // SPDX-SnippetBegin
@@ -1940,10 +2007,22 @@ RecursiveMove(BEntry* entry, BDirectory* destDir, CopyLoopControl* loopControl)
 					current.Remove();
 				} else {
 					name = current.Name();
-					if (loopControl->OverwriteOnConflict(&current, name, &subDir, true, false)
-							!= TrackerCopyLoopControl::kSkip) {
-						MoveError::FailOnError(current.MoveTo(&subDir, NULL, true));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					char keepBothName[B_FILE_NAME_LENGTH] = "";
+					CopyLoopControl::OverwriteMode mode
+						= sMergeResolution != NULL
+							? AskInMergedFolder(&current, name, &subDir,
+								keepBothName)
+							: loopControl->OverwriteOnConflict(&current, name,
+								&subDir, true, false);
+					if (mode != TrackerCopyLoopControl::kSkip) {
+						MoveError::FailOnError(current.MoveTo(&subDir,
+							keepBothName[0] != '\0' ? keepBothName : NULL,
+							true));
 					}
+// SPDX-SnippetEnd
 				}
 			}
 		}
@@ -2088,6 +2167,14 @@ MoveItem(BEntry* entry, BDirectory* destDir, BPoint* loc, uint32 moveMode,
 		} else {
 			bool removeSource = moveMode == kMoveSelectionTo;
 			bool makeOriginalName = (moveMode == kDuplicateSelection);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Keep both: the copy gets the name Duplicate would give it, which
+			// is the free name CheckName() chose (TRACKER-2027.md, 3c).
+			if (newName != NULL)
+				makeOriginalName = true;
+// SPDX-SnippetEnd
 			if (S_ISDIR(statbuf.st_mode)) {
 				CopyFolder(entry, destDir, loopControl, loc, makeOriginalName, undo, removeSource);
 			} else {
@@ -2371,38 +2458,14 @@ PreFlightNameCheck(BObjectList<entry_ref, true>* srcList, const BDirectory* dest
 			(*collisionCount)++;
 	}
 
-	// prompt user only if there is more than one collision, otherwise the
-	// single collision case will be handled as a "Prompt" case by CheckName
-	if (*collisionCount > 1) {
-		const char* verb = (moveMode == kMoveSelectionTo)
-			? B_TRANSLATE("moving") : B_TRANSLATE("copying");
-		BString replaceMsg(B_TRANSLATE_NOCOLLECT(kReplaceManyStr));
-		replaceMsg.ReplaceAll("%verb", verb);
-
-		BAlert* alert = new BAlert();
-		alert->SetText(replaceMsg.String());
-		alert->AddButton(B_TRANSLATE("Cancel"));
-		alert->AddButton(B_TRANSLATE("Prompt"));
-		alert->AddButton(B_TRANSLATE("Skip all"));
-		alert->AddButton(B_TRANSLATE("Replace all"));
-		alert->SetShortcut(0, B_ESCAPE);
-		switch (alert->Go()) {
-			case 0:
-				return kCanceled;
-
-			case 1:
-				// user selected "Prompt"
-				return kPrompt;
-
-			case 2:
-				// user selected "Skip all"
-				return kSkipAll;
-
-			case 3:
-				// user selected "Replace all"
-				return kReplaceAll;
-		}
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// R5: no question here. Each file asks when its turn comes, with "Do
+	// the same for the other N files" (TRACKER-2027.md, 3c).
+	if (*collisionCount > 0)
+		return kPrompt;
+// SPDX-SnippetEnd
 
 	return kNoConflicts;
 }
@@ -2431,11 +2494,79 @@ FileStatToString(StatStruct* stat, char* buffer, int32 length)
 }
 
 
-status_t
-CheckName(uint32 moveMode, const BEntry* sourceEntry,
-	const BDirectory* destDir, bool multipleCollisions,
-	ConflictCheckResult& conflictResolution)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static CopyLoopControl::OverwriteMode
+AskInMergedFolder(const BEntry* srcEntry, const char* name,
+	const BDirectory* destDir, char* newName)
 {
+	newName[0] = '\0';
+
+	BEntry existing;
+	if (destDir->FindEntry(name, &existing) != B_OK
+		|| existing.IsDirectory() || srcEntry->IsDirectory()) {
+		// no conflict, or a folder: merged as before
+		return CopyLoopControl::kReplace;
+	}
+
+	ConflictCheckResult& resolution = *sMergeResolution;
+	bool keepBoth = resolution == kKeepBothAll;
+	if (resolution == kSkipAll)
+		return CopyLoopControl::kSkip;
+	if (resolution != kReplaceAll && !keepBoth) {
+		bool forAll = false;
+		// how many more files clash is not known before the folder is read
+		ConflictAlert* alert = new ConflictAlert(*srcEntry, existing, -1);
+		switch (alert->Go(&forAll)) {
+			case kConflictSkip:
+				if (forAll)
+					resolution = kSkipAll;
+				return CopyLoopControl::kSkip;
+			case kConflictKeepBoth:
+				keepBoth = true;
+				if (forAll)
+					resolution = kKeepBothAll;
+				break;
+			case kConflictReplace:
+				if (forAll)
+					resolution = kReplaceAll;
+				break;
+			case kConflictStop:
+			default:
+				resolution = kCanceled;
+				throw (status_t)kUserCanceled;
+		}
+	}
+
+	if (keepBoth) {
+		strlcpy(newName, name, B_FILE_NAME_LENGTH);
+		BString suffix(" ");
+		suffix << B_TRANSLATE_COMMENT("copy", "filename copy");
+		FSMakeOriginalName(newName, destDir, suffix);
+	}
+	return CopyLoopControl::kReplace;
+}
+
+
+// SPDX-SnippetEnd
+
+
+status_t
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+CheckName(uint32 moveMode, const BEntry* sourceEntry,
+	const BDirectory* destDir, int32& remainingConflicts,
+	ConflictCheckResult& conflictResolution, BString& keepBothName)
+// SPDX-SnippetEnd
+{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	keepBothName = "";
+// SPDX-SnippetEnd
+
 	if (moveMode == kDuplicateSelection) {
 		// when duplicating, we will never have a conflict
 		return B_OK;
@@ -2518,118 +2649,55 @@ CheckName(uint32 moveMode, const BEntry* sourceEntry,
 		return B_ERROR;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Folders are merged without a question; only files ask.
+	if (sourceIsDirectory && destIsDir)
+		return B_OK;
+
+	if (remainingConflicts > 0)
+		remainingConflicts--;
+
 	if (conflictResolution == kSkipAll)
 		return B_ERROR;
 
-	if (conflictResolution != kReplaceAll) {
-		// prompt user to determine whether to replace or not
-		BString replaceMsg;
-
-		if (moveMode == kCreateLink || moveMode == kCreateRelativeLink) {
-			replaceMsg.SetTo(B_TRANSLATE_NOCOLLECT(kSymLinkReplaceStr));
-			replaceMsg.ReplaceFirst("%name", name);
-		} else if (sourceEntry->IsDirectory()) {
-			replaceMsg.SetTo(B_TRANSLATE_NOCOLLECT(kDirectoryReplaceStr));
-			replaceMsg.ReplaceFirst("%name", name);
-			replaceMsg.ReplaceFirst("%verb",
-				moveMode == kMoveSelectionTo
-				? B_TRANSLATE("moving")
-				: B_TRANSLATE("copying"));
-		} else {
-			char sourceBuffer[96], destBuffer[96];
-			StatStruct statBuffer;
-
-			if (!sourceEntry->IsDirectory()
-				&& sourceEntry->GetStat(&statBuffer) == B_OK) {
-				FileStatToString(&statBuffer, sourceBuffer, 96);
-			} else
-				sourceBuffer[0] = '\0';
-
-			if (!entry.IsDirectory() && entry.GetStat(&statBuffer) == B_OK)
-				FileStatToString(&statBuffer, destBuffer, 96);
-			else
-				destBuffer[0] = '\0';
-
-			replaceMsg.SetTo(B_TRANSLATE_NOCOLLECT(kReplaceStr));
-			replaceMsg.ReplaceAll("%name", name);
-			replaceMsg.ReplaceFirst("%dest", destBuffer);
-			replaceMsg.ReplaceFirst("%src", sourceBuffer);
-			replaceMsg.ReplaceFirst("%movemode", moveMode == kMoveSelectionTo
-				? B_TRANSLATE("moving") : B_TRANSLATE("copying"));
-		}
-
-		// special case single collision (don't need Replace All shortcut)
-		BAlert* alert;
-		if (multipleCollisions || sourceIsDirectory) {
-			alert = new BAlert();
-			alert->SetText(replaceMsg.String());
-			alert->AddButton(B_TRANSLATE("Skip"));
-			alert->AddButton(B_TRANSLATE("Skip all"));
-			alert->AddButton(B_TRANSLATE("Replace"));
-			alert->AddButton(B_TRANSLATE("Replace all"));
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-			alert->AddButton(B_TRANSLATE("Cancel"));
-			alert->SetShortcut(4, B_ESCAPE);
-// SPDX-SnippetEnd
-			switch (alert->Go()) {
-				case 0:
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-// R5OS removed the Haiku lines that were here.
-// SPDX-SnippetEnd
-					return B_ERROR;
-				case 1:
+	bool keepBoth = conflictResolution == kKeepBothAll;
+	if (conflictResolution != kReplaceAll && !keepBoth) {
+		bool forAll = false;
+		ConflictAlert* alert = new ConflictAlert(*sourceEntry, entry,
+			remainingConflicts);
+		switch (alert->Go(&forAll)) {
+			case kConflictSkip:
+				if (forAll)
 					conflictResolution = kSkipAll;
-					return B_ERROR;
-				case 2:
-					conflictResolution = kReplace;
-					break;
-				case 3:
-					conflictResolution = kReplaceAll;
-					break;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-				default:
-					conflictResolution = kCanceled;
-					return B_ERROR;
-// SPDX-SnippetEnd
-			}
-		} else {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-			alert = new BAlert();
-			alert->SetText(replaceMsg.String());
-			alert->AddButton(B_TRANSLATE("Skip"));
-			alert->AddButton(B_TRANSLATE("Replace"));
-			alert->AddButton(B_TRANSLATE("Cancel"));
-			alert->SetShortcut(2, B_ESCAPE);
-// SPDX-SnippetEnd
-			switch (alert->Go()) {
-				case 0:
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-// R5OS removed the Haiku lines that were here.
-// SPDX-SnippetEnd
-					return B_ERROR;
-				case 1:
-					conflictResolution = kReplace;
-					break;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-				default:
-					conflictResolution = kCanceled;
-					return B_ERROR;
-// SPDX-SnippetEnd
-			}
+				return B_ERROR;
+			case kConflictKeepBoth:
+				keepBoth = true;
+				if (forAll)
+					conflictResolution = kKeepBothAll;
+				break;
+			case kConflictReplace:
+				conflictResolution = forAll ? kReplaceAll : kReplace;
+				break;
+			case kConflictStop:
+			default:
+				conflictResolution = kCanceled;
+				return B_ERROR;
 		}
 	}
+
+	if (keepBoth) {
+		// "Lake copy.jpg", then "Lake copy 2.jpg", as Duplicate names it
+		char newName[B_FILE_NAME_LENGTH];
+		strlcpy(newName, name, sizeof(newName));
+		BString suffix(" ");
+		suffix << B_TRANSLATE_COMMENT("copy", "filename copy");
+		FSMakeOriginalName(newName, destDir, suffix);
+		keepBothName = newName;
+		return B_OK;
+	}
+// SPDX-SnippetEnd
 
 	// delete destination item
 	if (destIsDir)
@@ -3292,6 +3360,20 @@ empty_trash(void*)
 
 	if (status == B_OK) {
 		loopControl.Init(totalCount, totalCount);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// empty trash waits for a copy on the same disks (TRACKER-2027.md)
+		std::set<dev_t> devices;
+		volumeRoster.Rewind();
+		while (volumeRoster.GetNextVolume(&volume) == B_OK) {
+			if (!volume.IsReadOnly() && volume.IsPersistent())
+				devices.insert(volume.Device());
+		}
+		DiskQueueTicket ticket(find_thread(NULL));
+		if (ticket.Enter(devices, B_TRANSLATE("Emptying Trash")) != B_OK)
+			return B_OK;
+// SPDX-SnippetEnd
 
 		volumeRoster.Rewind();
 		while (volumeRoster.GetNextVolume(&volume) == B_OK) {

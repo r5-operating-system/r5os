@@ -35,8 +35,11 @@ status_t odt_to_document(const void* data, size_t size,
 	BDocumentKit::BDocument& document, BMessage* lost);
 
 // `document` as an ODT package.
+// `pages`, when not NULL, holds the page numbers a program laid out
+// (R5_DOCUMENT_PAGES_* in <document/DocumentDefs.h>): the table of contents
+// and the page cross-references are written with them.
 status_t document_to_odt(const BDocumentKit::BDocument& document,
-	BPositionIO& target);
+	BPositionIO& target, const BMessage* pages = NULL);
 
 
 #endif	// ODT_H

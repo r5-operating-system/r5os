@@ -9,6 +9,122 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-04 - Tracker 2027, steps 1 to 4: thumbnails, folder sizes, copy queue, rename many
+
+- **Problem:** the Tracker 2027 design (`docs/design/TRACKER-2027.md`, PR #4904; issues #4900 to #4903) asks for more thumbnails, folder sizes, one copy queue with one conflict question, and renaming many files at once.
+- **What changed:**
+  - **Thumbnails (step 1).** New public calls in `libr5icons.so`: `r5_file_thumbnail_bitmap()` and `r5_file_set_thumbnail()` (`R5Thumbnails.cpp`; `docs/ICONS.md` "Thumbnails", `docs/LIBR5.md`, R5Book `icons-kit.html`). They store a thumbnail in Haiku's `Media:Thumbnail` attributes on BFS, in `~/config/cache/thumbnails` (WebP, pruned at 512 MB) on disks without attributes, and nowhere on network shares. The thumbnail now comes from a helper, `r5_thumbnailer` (`application/x-vnd.R5-Thumbnailer`, `distro/icons/thumbnailer`), so a broken file can only crash the helper. A file that crashed it is not tried again. The helper adds the coloured format label to document thumbnails and a film edge and length to video. Tracker sends the helper the file paths instead of running its own job queue, reads the cache, and asks for thumbnails of every type that a translator can turn into a picture. A new video frame translator (`distro/icons/videoframe`, Media Kit, frame at 10 %, at most 30 s). The ODT and DOCX translators give the first-page picture stored inside the file (`EmbeddedPicture.h`). The setting is now "Show thumbnails".
+  - **Changed while building:** `r5_file_thumbnail_bitmap()` returns `NULL` when there is no thumbnail, not the icon as the design said, so Tracker can tell the two apart. The design doc says so.
+  - **Folder sizes (step 2).** `FolderSizes.cpp` (Tracker-internal) counts folders with `FSRecursiveCalcSize()` on a lowest-priority thread, the last-asked folders first. List view shows "…" while a folder is counted. Network shares and read-only disks show "–", and so does a failed count. The count line adds the size of the selection. A folder is counted again when it changes, when its window opens again, and with File > Recalculate folder size. The new setting "Show folder sizes" is in Tracker settings, Windows, and is on by default.
+  - **Copy queue and conflict question (step 3).** `DiskQueue.cpp`: copy, move and empty-trash jobs on the same disk run one at a time. A waiting job shows "Waiting for '…' (same disk)" with ↑ in place of Pause; Stop removes it. `ConflictAlert.cpp` replaces the Prompt / Skip all / Replace all alerts. It shows both files with thumbnail, size, date and "Newer", the buttons Stop, Skip, Keep both and Replace (the default), and "Do the same for the other N files". Folders are merged without a question.
+  - **Rename many (step 4).** `RenameMany.cpp`: F2 with several files selected names all of them, in window order, each keeping its extension. A `#` sets where the number goes and how many digits it has. A taken name skips that number. The count line shows the hint. `RenameManyUndo` (`FSUndoRedo`) makes it one undo step.
+- **Limits:** the PDF translator (PDFium) waits for its license report and the owner's decision. Rename many shows its hint in the count line; the italic preview of the other names under the field is not done. Gray "–" and "…" are drawn in the normal text colour. Steps 5 (Quick Preview) and 6 (zip as a folder) are not started.
+- **Mistakes found by the build and the run:** the first combined build failed on three files: `RenameMany.cpp` and `ContainerWindow.cpp` called the protected `BPoseView::CurrentPoseList()` (now the public `CountItems()` and `PoseAtIndex()`), and `DiskQueue.cpp` used `kUserCanceled`, which only `FSUtils.cpp` defines (now a local constant with the same value). The count line showed "Â·" for the middle dot because the source held it double-encoded; it is plain UTF-8 now.
+- **Tested (QEMU, AMD64, two scripted boots with `scripts/qemu-tracker-cleanup.py`; shots and notes in `generated/tracker-2027-qemu/`):** folder sizes work: list view shows big 20.0 MiB and small 4.0 KiB, and selecting both adds the size to the count line. Rename many works: a.txt … e.png became trip 1.txt … trip 5.png, each with its own extension, and one Edit > Undo put all five names back. No crash report in either run.
+- **Found in review, fixed before the PR:** folders are merged without a question, but a file inside a merged folder with the same name was replaced without asking (Haiku's `CopyLoopControl::OverwriteOnConflict()` answers Replace). Such a file now gets the same conflict question, in the copy path (`CopyFileChecked()`) and the move path (`RecursiveMove()`), and shares "Do the same for the other files" with the files at the top. The conflict window was centred before the layout knew its size; it is sized first now.
+- **Tested, conflict question (QEMU, AMD64, `scripts/tracker-conflict-guest.sh` with `scripts/trcopy.cpp`):** a QMP mouse drag does not reach Tracker as a drag, so the copy was started with File > Copy to's own message (`kCopySelectionTo`) and the buttons got the message they send. The window shows both files with picture, size and date, and Stop, Skip, Keep both and Replace (checked on the screenshots). Replace and Skip work for a file at the top and for a file inside a merged folder (the other file in that folder is copied). Keep both leaves the old file and adds "same.txt copy", as Duplicate names it. With two clashes, Replace with "Do the same for the other file" answers for the file inside the merged folder without a second question. The sources stay, and Tracker stayed up.
+- **Found by that test, fixed:** Keep both did not work when copying: Haiku's `MoveItem()` uses a new name only for a move on the same disk, so the copy took the old name and asked again about the same file. A copy with a new name now gets the name Duplicate gives.
+- **Not tested:** thumbnails (step 1): the image has no picture file to start from, so the helper never ran. The copy queue (two jobs on one disk). #1873: the ActivityMonitor replicant needs a mouse drag, which does not reach the app in QEMU. The count line is narrow, so the rename hint and the selection size are cut off ("…es, Esc cancels"). ARM64 and RISC-V not tested.
+
+## 2026-12-04 - Tracker: PageUp and PageDown, symlink names, a stale thumbnail
+
+- **Problem:** four Tracker reports from the triage of 4 Dec 2026.
+  - #3588 (Haiku #19466): in list view PageDown jumped to the last file and PageUp did nothing; End in icon view scrolled only one page. `FirstVisiblePose()` and `LastVisiblePose()` asked `FindPose()` at x = `fListOffset`, which lies outside the icon and name rects, so no pose was found. `ScrollView(B_END)` set the scroll bar to its big step instead of the end of its range.
+  - #3214 (Haiku #18637): a new file could show the thumbnail of a deleted one. The thumbnail job caches the bitmap by `node_ref`; when the file is deleted while its model's icon source is not yet `kNode`, `Model::~Model` and `IconCache::Deleting()` skip that entry, and a new file with the same inode shows it.
+  - #3493: a symlink to a folder with a localized name showed the target's name (a link to home showed "home"): `Model::CacheLocalizedName()` traversed the link.
+  - #3814 (Haiku #20038): icon labels took the list view's Name column width for some icons and the full width for others.
+- **What changed:**
+  - `PoseView.cpp`: the first and last visible pose in list view come from the row index (y / `fListElemHeight`, clamped to the list); End scrolls to the end of the range (`GetRange()`).
+  - `IconCache::NodeRemoved()` (new, Tracker-internal; `IconCache.h` copied into `distro/` with its Haiku header) drops a node's cache entry whatever its icon source; `BPoseView` calls it on every `B_ENTRY_REMOVED`.
+  - `Model.cpp`: a symlink keeps its own name; it no longer takes a localized name.
+  - #3814: no change. Since the W46 fix for Haiku #15444 every name in icon view is refitted to the same width (30 × "M"), whatever the Name column is; the owner chose to keep that (4 Dec 2026) over following the Name column as Haiku's unmerged review 11692 does.
+- **Tested (QEMU, AMD64, same two runs as the Tracker 2027 entry above):** #3588: PageDown moves the selection one page in list view (`[` → `b2sum` → `beep`) and PageUp goes back (`base64`); End in icon view reaches the last files (`zipnote` … `znew`). #3493: links to home, `/boot/system` and `config` show MyLink, SysLink and ConfLink. #3814: all icon labels in the test folder have the same width. #3481: `pkgman uninstall vkquake2` with `/system/packages` open; Tracker kept drawing the window and did not crash.
+- **Not tested:** #3214: the image has no picture file, so the inode-reuse case did not run. #1873: the guest script stopped on a decimal window frame before the ActivityMonitor step (fixed in the script, not rerun). ARM64 and RISC-V not tested.
+## 2026-12-04 - Settings, Connections: checks before applying, a safe DNS write, adapters that come and go (after #4856, Janos Szenfner)
+
+- Problem: in manual mode the page applied whatever was typed. A wrong address, a mask with holes or a router on another network went to the interface, and the only trace was a line in the log. The DNS window wrote `resolv.conf` in place, so a crash halfway left a broken file. The list of connections was read once, so an adapter plugged in while the page was open did not show up. And since #4786 (2 Dec 2026) `/boot/system/settings/network` belongs to root, while Settings runs as the signed-in person: every DNS save failed with "Permission denied", and only the log said so. Janos proposed the first three in #4856; this is a new implementation on `main`, not a merge of that branch.
+- What changed (`distro/settings/ConnectionsModule.cpp`):
+  - Apply checks the IPv4 or IPv6 address, mask and router first. The address and router are parsed with `inet_pton`. The mask has to be contiguous (and the prefix at least 1). An IPv4 address may not be the network or broadcast address, the router has to be in the same subnet, and the router may not be the computer's own address. An IPv6 router may be link-local. The wrong field is marked with `BTextControl::MarkAsInvalid()` and gets the focus; nothing is applied.
+  - The DNS window checks before it closes. Servers are IPv4 or IPv6, with a zone (`%if`) only on a link-local address. Search domains are LDH names of at most 253 characters. Spaces, commas and semicolons all separate entries, duplicates are dropped, and the resolver limits hold: `MAXNS` (3) servers, `MAXDNSRCH` (6) domains, and the 256 bytes of `defdname`. On an error the window stays open and says which entry is wrong. One domain is written as `domain`, more than one as `search`, and both are read back.
+  - `resolv.conf` is written in one go. As root it uses `r5_replace_file()` (temporary file in the same folder, sync, rename). As a signed-in person the page sends the file to Login with the existing machine-file admin request (`r5_admin_send()`, 'r5mw'), which writes `.tmp`, fsyncs, sets root 0644 and renames. `network/resolv.conf` is added to Login's allowlist in `distro/users/AccountAdmin.cpp`; the link line of `settings_connections` gets `libr5admin.so`.
+  - While the page is open it watches the network with `start_watching_network()` (interfaces added, removed and changed, link changes), the same way Haiku's Network preferences and NetworkStatus do. A new adapter gets a row, a removed one loses it, and a link change updates the status. The watch stops when the page closes.
+  - A failure shows on the page as one red line under the list of connections: a wrong field, an apply that failed, a DNS save that failed, or a Deskbar icon that could not be changed. It clears when you type or pick another connection. The layout is unchanged and there are no new buttons.
+  - 19 new texts, added to the nl, de and fr catalogs in `distro/catalogs` as fuzzy AI drafts for a translator to check.
+- Tested (4 Dec 2026, AMD64): two builds with `scripts/build-locked.sh` (exit 0) and two QEMU boots with KVM on a private image copy, signed in as a standard person with the lock opened. Screenshots in `generated/connections-checks/boot1` and `boot2`. Boot 1: the page fits 1030x610; a bad IPv4 address, a router outside the subnet and a mask with holes are refused with the field marked; a bad DNS server is refused in the window; the DNS save showed "Permission denied" on the page, which led to the Login route; an xhci usb-net adapter added through the QEMU monitor showed up in the list as soon as its interface came up, and its row disappeared when the device was removed. In boot 1 the problem line sat under the DNS box and made manual mode scroll; it moved under the list. Boot 2: manual mode fits without a scrollbar; the router check shows its line under the list; saving "9.9.9.9 1.1.1.1 9.9.9.9" with domains "example.org lan" closed the window without an error, and the page showed two servers and both domains.
+- Limits: the file Login wrote in boot 2 was not read back. The QEMU monitor stopped the machine hard, and everything the guest wrote after the sign-in (the syslog too) was lost, so the copy taken afterwards still held the DHCP file. net_server did not bring up the hot-added USB adapter by itself; the interface was brought up by hand with `ifconfig`, so the test covers the page and not net_server. After IPv4 went Off and back to Automatic in boot 1, DHCP stayed at 0.0.0.0 until the next boot (net_server, not this page). QEMU usernet only: no LAN, no hardware, no Wi-Fi. ARM64 and RISC-V not tested.
+
+## 2026-12-04 - Writan round 7: floating pictures, TOC page numbers, Layout menu, AutoCorrect, Symbol, German hyphenation (build 10092)
+
+- **Problem:** a floating picture from Word stood on its own lines (#4831); a table of contents saved by Writan had no page numbers and its dot leader ran past the number (#4834, #4837); Writan had no Layout menu, no newspaper columns, no Change case, no Insert > Symbol and no AutoCorrect; German had no hyphenation. Round 7 of `generated/WRITAN-ROUND7-PROMPT.md`, parts a to e and the patterns of h.
+- **What changed:**
+  - Floating pictures (#4831): Document Kit format version 6. `image_format` has the wraps Square, Tight, Behind text and In front of text next to In line and Top and bottom, the side the text runs on, what the place is measured from (column, margin, page; paragraph, margin, page) and the offsets, in the same size of struct. The layout leaves the picture's room beside it (9 pt, Word's distance), follows the opaque pixels of a picture with alpha for Tight (craft-libs `alpha_outline`), draws Behind under and In front over the text. The Picture panel has Wrap text, the side, Move with text or Fix position on page, Relative to and the distances; a floating picture can be dragged. DOCX `wp:anchor` and ODT `draw:frame` are read and written (craft-libs `anchor_float`, `float_of`, `frame_of`).
+  - Page numbers on save (#4834): Writan hands the pages of its headings and bookmarks to the DOCX and ODT translators (`R5_DOCUMENT_PAGES_*` in the extension message); a saved table of contents and a PAGEREF field carry them. The dot leader is drawn dot by dot back from the number (#4837).
+  - Layout menu: columns One, Two, Three, More columns…, and Breaks (page, column, section). Format > Change case (Sentence case., lowercase, UPPERCASE, Capitalize Each Word, tOGGLE cASE) with ICU word and sentence breaks. Insert > Symbol: Haiku CharacterMap's views in a floating window, with recently used symbols.
+  - AutoCorrect (WordCraft `autocorrect.rs`, `autoformat.rs`): a Settings page with the replacement list and smart quotes in the language of the text (ICU delimiters, so „so“ in German and «ainsi» in French). One Undo takes the correction back.
+  - German hyphenation: `hyph-de-1996` from hyph-utf8 (MIT). The German dictionary waits for a source that is not GPL (igerman98 is GPL only since 2016).
+  - Writan has a translation catalog now (`distro/catalogs/apps/writan`): 301 texts per language come from Haiku's CharacterMap catalogs; the 59 round 7 texts have AI drafts in nl, de and fr, marked fuzzy.
+- **Found in testing and fixed:** two compile errors (`MSG_COLUMNS` had the same code as `MSG_TEXT_COLOR`; a missing namespace). The ODT reader put a floating picture after its paragraph, so it was measured from the paragraph below; it now goes before it, as in the DOCX reader. The ODT writer left a floating picture in an empty paragraph; it now moves into the paragraph after it, as LibreOffice anchors it.
+- **Found in the self-review and fixed:** AutoCorrect turned "i.e." into "I.e."; one letter before a period is not replaced now. Two floating pictures in a row left one empty paragraph in ODT. The Symbol and AutoCorrect lists had fixed pixel widths; they follow the font now.
+- **Tested (4 Dec 2026, AMD64):** `scripts/build-locked.sh`, jam_exit=0. QEMU on a private image copy, `scripts/writan-roundtrip-qemu.py` with three self-made samples in `generated/writan-round7/samples` (a DOCX with a TOC, every wrap and a two-column section; an ODT with every wrap; an ODT with two columns and a picture): each opened, saved as DOCX and as ODT through File > Save as, and both opened again. Screenshots: the TOC with numbers 2, 2, 3, 3, 4 and dots that stop before them; text beside a Square picture and along the round edge of a Tight one; the picture in a column of a two-column page; the same after the round trip. The saved DOCX has the six anchors with their wraps and behindDoc; the saved ODT has `wrap-contour` and the offsets. After the self-review fixes, a build and a third run: the saved ODT files have no paragraph left that holds only a picture, every window answered within 3 s after a warm-up start (the log lists each), and the screenshots are the same as before. Screenshots in `generated/writan-round7/qemu2` and `qemu3` (not in git); the image copy was deleted after each run.
+- **Mistakes on the way:** the first run looked like a DOCX that would not open; the run then typed the file name into the document. It was the first start of Writan after the boot (later the same file opened in 3 s). The test now starts Writan once before the first sample and logs how long each window takes.
+- **Not tested:** Word and LibreOffice on Windows (not installed here), so whether Word places the saved pictures and page numbers the same way is not proven. Dragging a picture with the mouse, the Picture panel's position fields, Change case, AutoCorrect while typing, the Symbol window and German hyphenation were not driven in the QEMU run (built, not shown working). The Settings page and the Layout menu were not opened in a screenshot. Real Word files with floating pictures were not used (no files from the owner's disk).
+- **Limits:** see "Limits in round 7" in `docs/WRITAN.md` (one side of a picture per line, text before a picture on the same page does not run around it, shapes and text boxes stay inline #4836, vertical alignment read as top). Equations and the `.doc` translator move to round 8. In ODT, a heading is a TOC entry only with a named "Heading N" style, as before.
+
+## 2026-12-04 - Kernel: small fixes from the December audit (V4, A8, A4, A5, I1+D1, I2 step 1)
+
+- Problem: the kernel audit of 4 Dec (`KERNEL-AUDIT-2026-12.md`, checked
+  against `origin/main` 00cd6ab2fd) found six small faults. V4: the 64-bit
+  paging `Init` returned `B_ERROR` after it succeeded and `vm_init` dropped
+  the value. A8: every kernel entry and exit called `system_time()` through
+  a function pointer. A4: no `lfence` on the kernel-mode interrupt branch
+  (no `swapgs`) or after the syscall `swapgs`. A5: no canonical check before
+  `sysretq`. I1+D1: moving an MSI/MSI-X interrupt to another CPU only
+  changed a copy in memory, so the device kept the CPU from configure time,
+  and every vector after the first of an allocation had a NULL pointer. I2:
+  every NVMe completion woke all waiting threads of the disk.
+- What changed: `Init` returns `B_OK` and `vm_init` panics with the failing
+  step. The kernel's `system_time()` reads the TSC directly (`lfence;
+  rdtsc`, patched to `rdtscp` by `ALTCODEPATCH_TAG_RDTSCP`); user space keeps
+  the pointer, the thread-time seqlock is untouched. `lfence` after the CPL
+  branch and after the syscall `swapgs`. A non-canonical RIP leaves through
+  `iretq`, and every `iretq` to user mode turns a non-canonical RIP into 0
+  (`GUARD_USER_RETURN_IP()`): `iretq` itself faults in kernel mode with the
+  user's GS base, which a signal handler could trigger before; now the
+  thread gets SIGSEGV. `msi.cpp` and `msi.h` are now copies in
+  `distro/kernel`: each vector has its own address, and a move calls a hook
+  the PCI bus manager sets after configure (MSI-X entry `start + index`
+  masked while rewritten; single-vector MSI address register). A
+  multi-message MSI vector does not move alone; `arch_int_assign_to_cpu()`
+  reports where it stays. A move logs `msi: vector N moved from cpu A to
+  cpu B`. `nvme_disk.cpp` is a copy in `distro/kernel`: one condition
+  variable per queue, the handler wakes only a queue whose completion queue
+  has a new entry (lock-free look), and a poller that takes other requests'
+  completions wakes their threads. New test `/bin/r5_sysret_test`.
+  `qemu-stability-tests.py` takes `STAB_NVME=<MiB>`; the guest scripts are
+  `scripts/kernel-audit-guest.sh` and `scripts/kernel-audit-root.sh`.
+  `docs/KERNEL.md`, "Kernel entry, MSI moves and NVMe completions".
+- Limits: still one MSI-X vector for all NVMe queues (per-queue vectors are
+  the next step). The `sysretq` check cannot trigger in R5 today (user space
+  ends 2 MiB below the boundary); it is a guard. A thread with a
+  non-canonical RIP sees fault address 0, not the bad value. The NVMe
+  vector in QEMU stayed on CPU 0 (no rebalance in 61 s of load), so a move
+  under disk load was not seen. A4 and A5 matter on Intel; QEMU cannot show
+  the speculation fix. No speed measurement (A8, I2).
+- Test: two builds with `scripts/build-locked.sh` (exit 0, the second only
+  added the move log line). One QEMU boot on a copy, KVM, `-cpu
+  host,+smap,+smep`, `-smp 4`, 512 MiB emulated NVMe: desktop reached, no
+  panic, no debugger. `arch_altcodepatch_replace found 2 altcodepatches for
+  tag 7` (both TSC reads patched to `rdtscp`). `r5_sysret_test PASS`: RIP
+  0x0000800000001000, 0x8000000000000000 and 0xffff800000001000 from a
+  signal handler each ended in SIGSEGV in the child. NVMe on MSI-X
+  (vector 24): 4 rounds of 4 parallel 64 MiB readers (130 to 248 MB/s) plus
+  a 4 MiB write that read back the same, with 3 CPU burners; no `timed out
+  waiting for interrupt`, no polling mode. `msi: vector 25 moved from cpu 0
+  to cpu 1` and `vector 27 ... to cpu 2` (virtio rng and net, MSI-X, at
+  handler install); the boot went on. Logs in
+  `generated/kernel-audit-qemu-2026-12-04/`. Not tested: the 5625U and the
+  X1 (MSI moves on real hardware with per-CPU counts, NVMe throughput, A4
+  and A5 on Intel), ARM64 and RISC-V (only the `vm_init` check is shared).
 ## 2026-12-04 - app_server: an app no longer goes while its windows are still closing (#3933)
 
 - Problem: app_server stopped with "double free" in

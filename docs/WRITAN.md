@@ -114,9 +114,10 @@ and the zoom: minus, a slider 110 wide, plus and the percentage.
 
 The settings are a flattened `BMessage` in
 `~/config/settings/Writan/Writan_settings`. The Settings window is a
-`BSettingsWindow` with two pages. General: "New documents" (page size, A4 or
+`BSettingsWindow` with three pages. General: "New documents" (page size, A4 or
 Letter, and units) and "Text" (font and size for new documents). Files:
-"Autosave" with "Save automatically". The headings are bold, the menus 220
+"Autosave" with "Save automatically". AutoCorrect (round 7): "Replace text as
+you type", the replacement list, and smart quotes. The headings are bold, the menus 220
 wide. The page icons
 are Haiku's `File_Text` and `Document_Save`, without the wrench. A change
 applies at once; Revert and Defaults follow the R5 Settings rules. The first
@@ -167,6 +168,71 @@ from the printer settings, not from the document. When printing, text is drawn
 one character at a time with `DrawString(string, length, point)`: the printer
 drivers play only that form, and drop a string with a place for each
 character.
+
+## Round 7: contents page numbers, case, symbols, AutoCorrect, columns, floating pictures
+
+- **Saved tables of contents.** A table of contents saved to Word or
+  OpenDocument carries the page number of each heading after a right tab
+  with a dotted leader, and a page reference (`PAGEREF`, `text:bookmark-ref`)
+  carries its page. Writan's layout hands the numbers to the translator in
+  the `ioExtension` message (`R5_DOCUMENT_PAGES_HEADING_*`,
+  `R5_DOCUMENT_PAGES_BOOKMARK*`, `docs/LIBR5.md`); nothing new is stored.
+  The dotted leader on the page stops before the number (#4837).
+- **Format, Change case.** Sentence case., lowercase, UPPERCASE, Capitalize
+  Each Word and tOGGLE cASE, on the selection or the word at the caret, in
+  the paragraph's language (ICU). One undo step.
+- **Insert, Symbol….** A window with the recently used symbols first (16,
+  kept in Writan's settings), a search field, Haiku CharacterMap's block
+  list and grid (copied, `CharacterView`, `UnicodeBlockView`,
+  `UnicodeBlocks`), the name and code of the chosen character, Close and
+  Insert. A double click inserts.
+- **AutoCorrect.** Tools, AutoCorrect options… opens the third page of
+  Writan Settings: "Replace text as you type", the list (Replace, With) with
+  Add and Delete, and AutoFormat as you type, `"Straight quotes" with
+  “smart quotes”`. The rules and the built-in list are WordCraft's
+  (`AutoCorrect.cpp`); the quotes of each language come from ICU (CLDR):
+  „…“ in German, «…» in French, “…” in English and Dutch. A correction is
+  one undo step of its own: Undo puts the typed word back.
+- **Layout menu.** As in Word: Columns (One, Two, Three, More columns…),
+  Section break, Column break and Page…, which left Insert and Format. The
+  Page tab of the side panel has Spacing under Columns.
+- **Floating pictures.** The Image tab has Word's six wraps (In line with
+  text, Square, Tight, Top and bottom, Behind text, In front of text), Wrap
+  text (Both sides, Left only, Right only, Largest only), Position (Move with
+  text, Fix position on page), and Horizontal and Vertical: what the place is
+  relative to (Column, Margin, Page across; Paragraph, Margin, Page down)
+  and the distance. A floating picture is dragged to a new place. Text runs
+  beside it with Word's 9 points on each side; Tight follows the picture's
+  opaque pixels (craft-libs `alpha_outline`). Behind text is drawn under the
+  text and a click on the text over it goes to the text; In front of text is
+  drawn over it. Document format version 6 (`image_format`).
+- **German hyphenation.** hyph-de-1996 (hyph-utf8, MIT) in the Spelling Kit
+  for every German language code. No German dictionary: igerman98 is GPL
+  only since 20161207.
+
+## Limits in round 7
+
+- A line runs on one side of a floating picture, the side with more room;
+  Both sides and Largest only are the same. Word runs text on both sides of
+  a picture in the middle of a column.
+- A floating picture moves the text after its place in the document only:
+  text before it on the same page does not run around it. Tables do not run
+  around pictures.
+- A paragraph is laid out around the pictures from where it starts; when its
+  lines go on to the next column or page, they keep the width they had.
+- A picture dragged stays on its page; it is not moved to another page.
+- Down, only an offset is read: a picture centred or at the bottom by an
+  alignment comes in at the top, and the "what will be lost" note says so.
+- Tight follows the opaque pixels of a PNG or another picture with alpha. A
+  JPEG has no alpha and wraps as Square. Word's own wrap polygon is not
+  read; the polygon written is the picture's rectangle.
+- Floating shapes, text boxes and charts keep their old behaviour (#4836).
+- Undo after an AutoCorrect correction puts the word back and selects it.
+- French guillemets get no no-break space inside them.
+- The Symbol window uses the document's font as it was when it opened.
+- The AutoCorrect page icon is Haiku's `File_Text`.
+- Parts f (equations) and g (`.doc`) are not in this round: both are ports
+  of several thousand lines, moved to round 8 by the owner (4 Dec 2026).
 
 ## Round 6: tracked changes and comments
 
@@ -240,7 +306,7 @@ before this pull request; "this PR" is new here.
 | Moved text kept as a move | no | `w:moveFrom` / `w:moveTo` become delete and insert | written as delete and insert | ODF has no move | no | `wordmodel/src/review.rs` (move ranges) | left out: Word still round-trips the text; a move needs a new change kind |
 | Comments in headers, footers, notes, text boxes | the runs can sit there | read where the reader walks | not written there | not written there | no | `wordmodel/src/review.rs` | left out: the comment part of our writer does not attach them there |
 | Deleted paragraph break, paragraph look change (ODF) | the kit can hold them | yes | yes | ODF has no place for the look before, or for a deleted break | no | `odf/src/text/writer/tracked.rs` (same ODF limit) | left out for ODF; Word drops ODF tracked changes |
-| Equations (Office Math, ODF formula) | kept markup, `B_KEPT_EQUATION`, the text shown | `m:oMath`, `m:oMathPara` | as read | `draw:frame` with a MathML object, its folder and replacement picture | as read | `docx/src/read/math.rs`, `write/math.rs`, `wordmodel/src/eq.rs` (an equation model with layout) | this PR: kept and shown as text; Writan does not draw or edit them |
+| Equations (Office Math, ODF formula) | kept markup, `B_KEPT_EQUATION`, the text shown | `m:oMath`, `m:oMathPara` | as read | `draw:frame` with a MathML object, its folder and replacement picture | as read | `docx/src/read/math.rs`, `write/math.rs`, `wordmodel/src/eq.rs` (an equation model with layout) | kept and shown as text; drawing and editing moved to round 8 (owner, 4 Dec 2026), with Noto Sans Math (OFL-1.1, approved) |
 | Content controls (`w:sdt`) | kept markup, `B_FIELD_KEPT_START`/`END`, `B_KEPT_CONTROL` | in a paragraph and around paragraphs; the content stays editable | `w:sdtPr` and `w:sdtEndPr` as read around the content | ODF has none | the content as text | `docx/src/read/sdt.rs`, `write/sdt.rs`, `wordmodel/src/control.rs` | this PR. Around a table or a cell left out: the kit marks paragraphs |
 | Building blocks (glossary) | kept part | the glossary part and its tree | written back | n/a | n/a | `docx/src/read/glossary.rs`, `write/glossary.rs` | this PR, as a kept part; Writan does not show them |
 | Watermark | `SetWatermark()`, `watermark_format` | VML text shape (`PowerPlusWaterMarkObject`, or centred in the margins) in a header | VML text shape in every header, with the full shape type Word writes (with only the path, as craft-libs writes it, Word counts a second, empty shape) | fontwork `draw:custom-shape` named `PowerPlusWaterMarkObject` | the same in every header | `docx/src/write/watermark.rs`, `read/story/vml.rs`, `odf/src/text/writer/drawing.rs`, `body/drawing.rs`, `wordmodel/src/settings.rs` (`Watermark::frame`) | this PR. Writan draws it behind the text; a picture watermark is left out |
@@ -251,7 +317,10 @@ before this pull request; "this PR" is new here.
 | Charts read | a chart block | bar, line, pie with their data | yes | `chart:` objects | yes | `docx/src/read/chart.rs` and `read/chart/*.rs` (many more chart kinds drawn), `odf/src/text/chart.rs` | done for the three kinds; more kinds left out (#4835) |
 | Shape, SmartArt, equation, chart we cannot draw | the fallback picture, when Word stored one | `mc:AlternateContent`: a choice with no text and no picture uses the fallback picture | we do not write those objects | n/a | n/a | `docx/tests/it/fixtures.rs` | done (round 1) |
 | Freeform shapes | no | the fallback picture | no | no | no | `docx/src/read/freeform.rs`, `wordmodel/src/freeform.rs`, `odf/src/text/path.rs` | left out: a path shape needs the shape round (#4836) |
-| Floating position and wrap | wrap flags, inline position | read | written | read | written | `wordmodel/src/position.rs`, `wrap.rs`, `odf/src/text/frames.rs` | left out (#4831, #4836), as asked; these files are the source for that round |
+| Floating pictures: place and wrap | `image_format` (format v6): six wraps, the sides, relative to column or paragraph, margin or page, offsets or an alignment across | `wp:anchor`: `wrapSquare`, `wrapTight`, `wrapThrough` (as Tight), `wrapTopAndBottom`, `wrapNone` with `behindDoc`, `wrapText`, `positionH` and `positionV` (`posOffset`, `align`), the `mc:AlternateContent` fallback | yes; Tight with the picture's rectangle as `wp:wrapPolygon` | `draw:frame` with `svg:x`, `svg:y`, `style:wrap` (and `run-through` with `style:run-through`), `style:wrap-contour`, `style:horizontal-pos`/`-rel`, `style:vertical-pos`/`-rel` | yes | `docx/src/read/story/drawing.rs` (`anchor_float`), `write/story/drawing.rs`, `odf/src/text/frames.rs` (`float_of`, `frame_of`), `wordmodel/src/wrap.rs` (`alpha_outline`) | round 7 (#4831). Floating shapes, text boxes and charts stay where they were (#4836) |
+| Page numbers in a saved table of contents and page references | the numbers are not stored: Writan's layout hands them to the translator when it saves | the field result | the page of each heading after a right tab with dots; `PAGEREF` results | the field result | `text:table-of-content-entry-template` with `text:index-entry-page-number`, the numbers in the entries, `text:bookmark-ref` results | `docx/src/write/story/toc.rs`, `odf/src/text/writer/indexes.rs` | round 7 (#4834, #4837) |
+| Newspaper columns | `page_setup` `columns`, `column_spacing` (v3) | `w:cols` | yes | `style:columns` | yes | `wordmodel/src/section.rs` | done; round 7 adds the Layout menu and Spacing |
+| Word 97-2003 `.doc` | n/a | n/a | n/a | n/a | n/a | `doc-binary`, `cfb` | left out of round 7, to round 8 (owner, 4 Dec 2026) |
 | Bibliography | no | citations as their field result (kept) | as read | n/a | n/a | `docx/src/bibliography.rs`, `write/bibliography.rs` | the `CITATION` and `BIBLIOGRAPHY` fields and the sources part are kept (this PR); a source list editor is left out |
 | Mail merge | no | `w:mailMerge` kept in the settings with its relationships | as read | n/a | n/a | `docx/src/write/mail_merge.rs` | kept (this PR); running a merge is left out |
 | Encrypted DOCX | no | refused | no | n/a | n/a | `docx/src/crypt.rs` (Agile encryption, AES and SHA-512) | left out: needs a password prompt and a reviewed crypto library |
@@ -259,7 +328,6 @@ before this pull request; "this PR" is new here.
 | Flat ODT (`.fodt`) | the same document | n/a | n/a | no | no | `odf/src/text/flat_doc.rs` | left out: the reader takes a ZIP; a second entry point is a later round |
 | `text:section` | no section object | n/a | n/a | walked | no | `odf/src/text/body.rs` | left out: the kit has no text section |
 | Charts you can edit in Word | a chart block, no workbook | the chart, not the workbook | the chart | the chart | the chart | `odf/src/text/writer/charts.rs`, `docx/src/chart_spec.rs` | left out (#4835): not a small addition |
-| Page numbers in a saved table of contents | the contents block | the field, not a frozen number | the field | the field | the field | `docx/src/write/story/toc.rs`, `odf/src/text/writer/indexes.rs` | left out (#4834): not a small addition |
 | ODT package Word can open | n/a | n/a | deflate, version 20, sizes in the local header | n/a | stored `mimetype` first, version 20, sizes in the local header, ASCII names | `odf/src/text/package.rs` (the package); WordCraft `crates/validate/tests/common/raw_zip.rs` | done in this PR (round 1 commit); the Word test is in `CHANGELOG.md` |
 | Comment cards inside the default window | n/a | n/a | n/a | n/a | n/a | n/a (the window is Writan's) | done in this PR (round 1 commit); the screenshot is in `CHANGELOG.md` |
 

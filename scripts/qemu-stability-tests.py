@@ -12,6 +12,7 @@ Prints the guest's "stab:" lines and saves the screenshots it asks for.
 Usage: qemu-stability-tests.py IMAGE OUT TESTS [stress-seconds]
 
 Optional, for another round of tests with the same harness:
+  STAB_NVME   size in MiB of an empty emulated NVMe disk to attach
   STAB_GUEST  the guest script instead of scripts/stability-guest.sh
   STAB_FILES  the programs to plant from TESTS, space-separated
   STAB_ROOT   a script run as root by a launch job once the volumes are
@@ -192,6 +193,13 @@ def main():
         shutil.copyfile(os.environ["STAB_DISK2"], disk2)
         drives += ["-drive",
                    "file=%s,format=raw,if=ide,index=1,media=disk" % disk2]
+    if os.environ.get("STAB_NVME"):
+        # STAB_NVME=<MiB>: an empty emulated NVMe disk for I/O load tests
+        nvme = os.path.join(out, "nvme.img")
+        with open(nvme, "wb") as handle:
+            handle.truncate(int(os.environ["STAB_NVME"]) * 1024 * 1024)
+        drives += ["-drive", "file=%s,format=raw,if=none,id=nvm0" % nvme,
+                   "-device", "nvme,serial=r5nvme0,drive=nvm0"]
     qemu = subprocess.Popen([
         "qemu-system-x86_64", "-name", "R5-stab",
         "-machine", "pc,accel=kvm", "-cpu", os.environ.get("STAB_CPU", "host"), "-m", "4096",

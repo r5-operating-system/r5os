@@ -128,6 +128,7 @@ enum {
 	kMsgImageSize	= 'spis',
 	kMsgKeep		= 'spkp',
 	kMsgCaption		= 'spcp',
+	kMsgImageOffset	= 'spio',
 	kMsgShapeSize	= 'spss',
 	kMsgLineColor	= 'splc',
 	kMsgFill		= 'spfl',
@@ -606,6 +607,10 @@ SidePanel::_PageCard()
 	}
 	columnsMenu->ItemAt(0)->SetMarked(true);
 	fColumnsField = new BMenuField("columns", NULL, columnsMenu);
+	// Round 7: the space between the columns, as in Word's Columns dialog.
+	fColumnSpacing = length_control("column spacing", 4);
+	fColumnSpacing->Message()->what = kMsgMargin;
+	fColumnSpacing->SetToolTip(B_TRANSLATE("Spacing"));
 
 	fPaper->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	fColumnsField->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
@@ -620,7 +625,9 @@ SidePanel::_PageCard()
 		.Add(label("turn label", B_TRANSLATE("Orientation")), 0, 1)
 		.Add(fOrientation, 1, 1, 2)
 		.Add(label("columns label", B_TRANSLATE("Columns")), 0, 2)
-		.Add(fColumnsField, 1, 2, 2);
+		.Add(fColumnsField, 1, 2, 2)
+		.Add(label("spacing label", B_TRANSLATE("Spacing")), 0, 3)
+		.Add(fColumnSpacing, 1, 3);
 	BGridLayout* margin = BLayoutBuilder::Grid<>()
 		.Add(label("top label", B_TRANSLATE("Top")), 0, 0)
 		.Add(fTopMargin, 1, 0)
@@ -671,7 +678,7 @@ SidePanel::AttachedToWindow()
 	fHyphenate->SetTarget(this);
 	BTextControl* lengths[] = {
 		fSpaceBefore, fSpaceAfter, fLeftIndent, fRightIndent,
-		fTopMargin, fBottomMargin, fLeftMargin, fRightMargin
+		fTopMargin, fBottomMargin, fLeftMargin, fRightMargin, fColumnSpacing
 	};
 	for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++)
 		lengths[i]->SetTarget(this);
@@ -683,7 +690,8 @@ SidePanel::AttachedToWindow()
 	fStartAt->SetTarget(this);
 	fNumbers->Menu()->SetTargetForItems(Window());
 	BTextControl* objectFields[] = {
-		fRows, fColumns, fImageWidth, fImageHeight, fCaption, fAltText
+		fRows, fColumns, fImageWidth, fImageHeight, fCaption, fAltText,
+		fImageX, fImageY
 	};
 	for (size_t i = 0; i < sizeof(objectFields) / sizeof(objectFields[0]);
 			i++)
@@ -695,6 +703,10 @@ SidePanel::AttachedToWindow()
 	fBorders->Menu()->SetTargetForItems(Window());
 	fCellAlign->Menu()->SetTargetForItems(Window());
 	fWrap->Menu()->SetTargetForItems(Window());
+	fWrapSide->Menu()->SetTargetForItems(Window());
+	fPosition->Menu()->SetTargetForItems(Window());
+	fHorizontal->Menu()->SetTargetForItems(Window());
+	fVertical->Menu()->SetTargetForItems(Window());
 	BTextControl* shapeFields[] = {
 		fShapeWidth, fShapeHeight, fShapeAlt, fChartTitle, fChartWidth,
 		fChartHeight, fChartAlt
@@ -925,6 +937,21 @@ SidePanel::SetObject(int32 kind)
 }
 
 
+// Marks the item of `menu` whose message has `value` in `field`.
+static void
+mark_value(BMenu* menu, const char* field, int32 value)
+{
+	for (int32 i = 0; i < menu->CountItems(); i++) {
+		BMenuItem* item = menu->ItemAt(i);
+		if (item->Message() != NULL
+			&& item->Message()->GetInt32(field, -1) == value) {
+			item->SetMarked(true);
+			return;
+		}
+	}
+}
+
+
 static void
 set_field_text(BTextControl* control, const char* text)
 {
@@ -976,7 +1003,8 @@ SidePanel::UpdateTable(const BDocumentKit::BTable& table, int32 row,
 
 
 void
-SidePanel::UpdateImage(const BDocumentKit::BImageBlock& image)
+SidePanel::UpdateImage(const BDocumentKit::BImageBlock& image, float x,
+	float y)
 {
 	using namespace BDocumentKit;
 	const image_format& format = image.Format();
@@ -986,9 +1014,37 @@ SidePanel::UpdateImage(const BDocumentKit::BImageBlock& image)
 	set_field_text(fImageHeight,
 		writan_format_length(format.height, fUnits).String());
 	fKeep->SetValue((format.flags & B_IMAGE_KEEP_PROPORTIONS) != 0);
-	BMenuItem* item = fWrap->Menu()->ItemAt(format.wrap);
+	// The old square left and square right are Square, with the text on
+	// the other side.
+	int32 wrap = format.wrap;
+	int32 side = format.side;
+	if (wrap == B_IMAGE_WRAP_SQUARE_LEFT) {
+		wrap = B_IMAGE_WRAP_SQUARE;
+		side = B_IMAGE_SIDE_RIGHT;
+	} else if (wrap == B_IMAGE_WRAP_SQUARE_RIGHT) {
+		wrap = B_IMAGE_WRAP_SQUARE;
+		side = B_IMAGE_SIDE_LEFT;
+	}
+	mark_value(fWrap->Menu(), "wrap", wrap);
+	mark_value(fWrapSide->Menu(), "side", side);
+	fWrapSide->SetEnabled(wrap == B_IMAGE_WRAP_SQUARE
+		|| wrap == B_IMAGE_WRAP_TIGHT);
+	bool floating = wrap != B_IMAGE_WRAP_INLINE;
+	bool fixed = format.vertical == B_IMAGE_RELATIVE_PAGE;
+	BMenuItem* item = fPosition->Menu()->ItemAt(fixed ? 1 : 0);
 	if (item != NULL)
 		item->SetMarked(true);
+	mark_value(fHorizontal->Menu(), "horizontal", format.horizontal);
+	mark_value(fVertical->Menu(), "vertical", format.vertical);
+	set_field_text(fImageX, writan_format_length(x, fUnits).String());
+	set_field_text(fImageY, writan_format_length(y, fUnits).String());
+	BView* place[] = { fPosition, fHorizontal, fVertical, fImageX, fImageY };
+	for (size_t i = 0; i < sizeof(place) / sizeof(place[0]); i++) {
+		if (BMenuField* field = dynamic_cast<BMenuField*>(place[i]))
+			field->SetEnabled(floating);
+		else if (BControl* control = dynamic_cast<BControl*>(place[i]))
+			control->SetEnabled(floating);
+	}
 	set_field_text(fCaption, image.Caption());
 	set_field_text(fAltText, image.AltText());
 }
@@ -1120,28 +1176,70 @@ SidePanel::_ImageCard()
 	fKeep = new BCheckBox("keep", B_TRANSLATE("Lock aspect ratio"),
 		new BMessage(kMsgKeep));
 
+	// Word's six (round 7).
 	BPopUpMenu* wrapMenu = new BPopUpMenu("wrap");
 	const char* kWraps[] = {
-		B_TRANSLATE("In line with text"), B_TRANSLATE("Square, left"),
-		B_TRANSLATE("Square, right"), B_TRANSLATE("Top and bottom")
+		B_TRANSLATE("In line with text"), B_TRANSLATE("Square"),
+		B_TRANSLATE("Tight"), B_TRANSLATE("Top and bottom"),
+		B_TRANSLATE("Behind text"), B_TRANSLATE("In front of text")
 	};
-	for (int32 i = 0; i < 4; i++) {
+	const int32 kWrapValues[] = {
+		B_IMAGE_WRAP_INLINE, B_IMAGE_WRAP_SQUARE, B_IMAGE_WRAP_TIGHT,
+		B_IMAGE_WRAP_TOP_BOTTOM, B_IMAGE_WRAP_BEHIND, B_IMAGE_WRAP_IN_FRONT
+	};
+	for (int32 i = 0; i < 6; i++) {
 		BMessage* message = new BMessage(MSG_IMAGE_FORMAT);
-		message->AddInt32("wrap", i);
+		message->AddInt32("wrap", kWrapValues[i]);
 		wrapMenu->AddItem(new BMenuItem(kWraps[i], message));
 	}
 	fWrap = new BMenuField("wrap", NULL, wrapMenu);
 
-	// An image moves with its paragraph; a place fixed on the page comes
-	// later.
+	BPopUpMenu* sideMenu = new BPopUpMenu("wrap text");
+	const char* kSides[] = {
+		B_TRANSLATE("Both sides"), B_TRANSLATE("Left only"),
+		B_TRANSLATE("Right only"), B_TRANSLATE("Largest only")
+	};
+	for (int32 i = 0; i < 4; i++) {
+		BMessage* message = new BMessage(MSG_IMAGE_FORMAT);
+		message->AddInt32("side", i);
+		sideMenu->AddItem(new BMenuItem(kSides[i], message));
+	}
+	fWrapSide = new BMenuField("wrap text", NULL, sideMenu);
+
 	BPopUpMenu* positionMenu = new BPopUpMenu("position");
-	BMenuItem* moves = new BMenuItem(B_TRANSLATE("Move with text"), NULL);
-	moves->SetMarked(true);
-	positionMenu->AddItem(moves);
-	BMenuItem* fixed = new BMenuItem(B_TRANSLATE("Fix position on page"), NULL);
-	fixed->SetEnabled(false);
-	positionMenu->AddItem(fixed);
+	BMessage* moves = new BMessage(MSG_IMAGE_FORMAT);
+	moves->AddBool("fixed", false);
+	positionMenu->AddItem(new BMenuItem(B_TRANSLATE("Move with text"),
+		moves));
+	BMessage* fixed = new BMessage(MSG_IMAGE_FORMAT);
+	fixed->AddBool("fixed", true);
+	positionMenu->AddItem(new BMenuItem(B_TRANSLATE("Fix position on page"),
+		fixed));
 	fPosition = new BMenuField("position", NULL, positionMenu);
+
+	// Relative to: Word's names, Column across and Paragraph down.
+	BPopUpMenu* horizontalMenu = new BPopUpMenu("horizontal");
+	BPopUpMenu* verticalMenu = new BPopUpMenu("vertical");
+	const char* kHorizontal[] = {
+		B_TRANSLATE("Column"), B_TRANSLATE("Margin"), B_TRANSLATE("Page")
+	};
+	const char* kVertical[] = {
+		B_TRANSLATE("Paragraph"), B_TRANSLATE("Margin"), B_TRANSLATE("Page")
+	};
+	for (int32 i = 0; i < 3; i++) {
+		BMessage* message = new BMessage(MSG_IMAGE_FORMAT);
+		message->AddInt32("horizontal", i);
+		horizontalMenu->AddItem(new BMenuItem(kHorizontal[i], message));
+		message = new BMessage(MSG_IMAGE_FORMAT);
+		message->AddInt32("vertical", i);
+		verticalMenu->AddItem(new BMenuItem(kVertical[i], message));
+	}
+	fHorizontal = new BMenuField("horizontal", NULL, horizontalMenu);
+	fVertical = new BMenuField("vertical", NULL, verticalMenu);
+	fImageX = new BTextControl("x", NULL, "", new BMessage(kMsgImageOffset));
+	fImageY = new BTextControl("y", NULL, "", new BMessage(kMsgImageOffset));
+	fImageX->SetToolTip(B_TRANSLATE("Distance from the left"));
+	fImageY->SetToolTip(B_TRANSLATE("Distance from the top"));
 
 	fCaption = new BTextControl("caption", NULL, "",
 		new BMessage(kMsgCaption));
@@ -1156,7 +1254,8 @@ SidePanel::_ImageCard()
 	replace->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	reset->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 
-	BView* wide[] = { fKeep, fWrap, fPosition, fCaption, fAltText };
+	BView* wide[] = { fKeep, fWrap, fWrapSide, fPosition, fHorizontal,
+		fVertical, fCaption, fAltText };
 	for (size_t i = 0; i < sizeof(wide) / sizeof(wide[0]); i++)
 		wide[i]->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 
@@ -1168,8 +1267,16 @@ SidePanel::_ImageCard()
 		.Add(fKeep, 1, 1, 2)
 		.Add(label("wrap label", B_TRANSLATE("Wrap")), 0, 2)
 		.Add(fWrap, 1, 2, 2)
-		.Add(label("position label", B_TRANSLATE("Position")), 0, 3)
-		.Add(fPosition, 1, 3, 2);
+		.Add(label("wrap text label", B_TRANSLATE("Wrap text")), 0, 3)
+		.Add(fWrapSide, 1, 3, 2)
+		.Add(label("position label", B_TRANSLATE("Position")), 0, 4)
+		.Add(fPosition, 1, 4, 2)
+		.Add(label("horizontal label", B_TRANSLATE("Horizontal")), 0, 5)
+		.Add(fHorizontal, 1, 5)
+		.Add(fImageX, 2, 5)
+		.Add(label("vertical label", B_TRANSLATE("Vertical")), 0, 6)
+		.Add(fVertical, 1, 6)
+		.Add(fImageY, 2, 6);
 	BGridLayout* caption = BLayoutBuilder::Grid<>()
 		.Add(label("caption label", B_TRANSLATE("Text")), 0, 0)
 		.Add(fCaption, 1, 0)
@@ -1531,6 +1638,8 @@ SidePanel::Update(const BDocumentKit::character_attributes& character,
 	start << (page.first_page_number > 0 ? page.first_page_number : 1);
 	if (start != fStartAt->Text() && !fStartAt->TextView()->IsFocus())
 		fStartAt->SetText(start);
+	_SetLength(fColumnSpacing, page.column_spacing);
+	fColumnSpacing->SetEnabled(page.columns > 1);
 	int32 columns = std::max<int32>(1, std::min<int32>(4, page.columns));
 	BMenuItem* columnsItem = fColumnsField->Menu()->ItemAt(columns - 1);
 	if (columnsItem != NULL)
@@ -1747,6 +1856,19 @@ SidePanel::MessageReceived(BMessage* message)
 			Window()->PostMessage(&forward);
 			break;
 		}
+		case kMsgImageOffset:
+		{
+			float x;
+			float y;
+			if (!writan_parse_length(fImageX->Text(), fUnits, &x)
+				|| !writan_parse_length(fImageY->Text(), fUnits, &y))
+				break;
+			BMessage forward(MSG_IMAGE_FORMAT);
+			forward.AddFloat("x", x);
+			forward.AddFloat("y", y);
+			Window()->PostMessage(&forward);
+			break;
+		}
 		case kMsgKeep:
 		{
 			BMessage forward(MSG_IMAGE_FORMAT);
@@ -1863,6 +1985,9 @@ SidePanel::MessageReceived(BMessage* message)
 		}
 		case kMsgColumns:
 			fPage.columns = message->GetInt32("columns", 1);
+			if (fPage.columns > 1 && fPage.column_spacing <= 0)
+				fPage.column_spacing = 36;
+					// Word's 1.27 cm
 			_SendPage();
 			break;
 		case kMsgStartAt:
@@ -1907,6 +2032,9 @@ SidePanel::MessageReceived(BMessage* message)
 					break;
 				case 3:
 					fPage.right_margin = points;
+					break;
+				case 4:
+					fPage.column_spacing = points;
 					break;
 			}
 			_SendPage();

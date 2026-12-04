@@ -691,6 +691,11 @@ BHyphenator::BHyphenator(const char* language)
 		name = "hyph-" + primary;
 	else if (primary == "en" && files.find("hyph-en-us") != files.end())
 		name = "hyph-en-us";
+	else if (primary == "de" && files.find("hyph-de-1996") != files.end()) {
+		// German in today's spelling (1996, reformed 2006); hyph-utf8
+		// names it after the reform.
+		name = "hyph-de-1996";
+	}
 	if (name.empty())
 		return;
 	fData->language = name.substr(5);

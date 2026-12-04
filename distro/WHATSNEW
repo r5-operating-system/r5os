@@ -1,3 +1,15 @@
+R5 2026.1-dev Build 10092 - Pictures that text flows around
+
+In Writan, a picture can now float on the page, the way it does in Word. Choose Square or Tight and the text runs beside it. Tight hugs the shape of a picture with a see-through background. Put a picture behind the text, like a light background image, or in front of it. Drag a picture to move it, or set exactly where it sits on the page in the side panel. Word and OpenDocument files keep all of this when you open and save them.
+
+A table of contents now keeps its page numbers when you save it for Word or LibreOffice. The dotted line in it stops neatly before the number. Page references keep their numbers too.
+
+There's a new Layout menu with columns, section breaks and page setup, where Word keeps them. Format, Change case turns a selection into UPPERCASE, lowercase, Sentence case and more. Insert, Symbol finds any character by name and keeps the ones you used last at the top.
+
+Writan now fixes common typos as you type and turns straight quotes into curly ones, the right ones for your language: „so“ in German and «ainsi» in French. Changed your mind? Undo puts back what you typed. You'll find the list under Tools, AutoCorrect options.
+
+German words can now be hyphenated at the end of a line.
+
 R5 2026.1-dev Build 10091 - Quill is now called Writan
 
 Our word processor has a new name: Writan. It comes from the Old English word for writing, and it has a new icon to match: a white page with a colourful text cursor on it.

@@ -8,18 +8,13 @@ msgstr "Uit"
 
 #, fuzzy
 msgctxt "Settings: Connections"
-msgid "Not connected"
-msgstr "Niet verbonden"
-
-#, fuzzy
-msgctxt "Settings: Connections"
 msgid "Address:"
 msgstr "Adres:"
 
 #, fuzzy
 msgctxt "Settings: Connections"
-msgid "Servers:"
-msgstr "Servers:"
+msgid "Couldn't change the Deskbar icon: %error%."
+msgstr "Het Deskbar-pictogram kon niet worden gewijzigd: %error%."
 
 #, fuzzy
 msgctxt "Settings: Connections"
@@ -28,8 +23,13 @@ msgstr "Tonen in Deskbar"
 
 #, fuzzy
 msgctxt "Settings: Connections"
-msgid "Hardware:"
-msgstr "Hardware:"
+msgid "Couldn't apply the change: %error%."
+msgstr "De wijziging kon niet worden doorgevoerd: %error%."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "“%text%” is not a DNS server address."
+msgstr "“%text%” is geen adres van een DNS-server."
 
 #, fuzzy
 msgctxt "Settings: Connections"
@@ -43,8 +43,8 @@ msgstr "Ethernet"
 
 #, fuzzy
 msgctxt "Settings: Connections"
-msgid "Addresses:"
-msgstr "Adressen:"
+msgid "“%text%” is not an IPv4 address."
+msgstr "“%text%” is geen IPv4-adres."
 
 #, fuzzy
 msgctxt "Settings: Connections"
@@ -63,13 +63,8 @@ msgstr "USB-Ethernet"
 
 #, fuzzy
 msgctxt "Settings: Connections"
-msgid "Connections"
-msgstr "Verbindingen"
-
-#, fuzzy
-msgctxt "Settings: Connections"
-msgid "Automatic uses router advertisements (SLAAC) and DHCPv6."
-msgstr "Automatisch gebruikt routeraankondigingen (SLAAC) en DHCPv6."
+msgid "“%text%” is not an IPv6 address."
+msgstr "“%text%” is geen IPv6-adres."
 
 #, fuzzy
 msgctxt "Settings: Connections"
@@ -78,13 +73,18 @@ msgstr "Opslaan"
 
 #, fuzzy
 msgctxt "Settings: Connections"
-msgid "Separate the servers with a comma."
-msgstr "Scheid de servers met een komma."
+msgid "Automatic uses router advertisements (SLAAC) and DHCPv6."
+msgstr "Automatisch gebruikt routeraankondigingen (SLAAC) en DHCPv6."
 
 #, fuzzy
 msgctxt "Settings: Connections"
 msgid "Search domain:"
 msgstr "Zoekdomein:"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Separate the servers with a comma."
+msgstr "Scheid de servers met een komma."
 
 #, fuzzy
 msgctxt "Settings: Connections"
@@ -98,28 +98,13 @@ msgstr "Bewerken…"
 
 #, fuzzy
 msgctxt "Settings: Connections"
-msgid "Router:"
-msgstr "Router:"
-
-#, fuzzy
-msgctxt "Settings: Connections"
 msgid "Use the network's servers"
 msgstr "De servers van het netwerk gebruiken"
 
 #, fuzzy
 msgctxt "Settings: Connections"
-msgid "Wi-Fi"
-msgstr "Wi-Fi"
-
-#, fuzzy
-msgctxt "Settings: Connections"
 msgid "Cable unplugged"
 msgstr "Kabel losgekoppeld"
-
-#, fuzzy
-msgctxt "Settings: Connections"
-msgid "Automatic"
-msgstr "Automatisch"
 
 #. Search words, separated by spaces. Keep the English words and add words in your language.
 #, fuzzy
@@ -129,8 +114,108 @@ msgstr "network ethernet ip ipv4 ipv6 dhcp dns address router netwerk adres kabe
 
 #, fuzzy
 msgctxt "Settings: Connections"
+msgid "You can use up to %text% search domains."
+msgstr "Je kunt maximaal %text% zoekdomeinen gebruiken."
+
+#, fuzzy
+msgctxt "Settings: Connections"
 msgid "Apply"
 msgstr "Toepassen"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Subnet mask:"
+msgstr "Subnetmasker:"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "“%text%” is not a domain name."
+msgstr "“%text%” is geen domeinnaam."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Cancel"
+msgstr "Annuleren"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Couldn't save the DNS servers: %error%."
+msgstr "De DNS-servers konden niet worden bewaard: %error%."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Not connected"
+msgstr "Niet verbonden"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Type the address of this computer."
+msgstr "Typ het adres van deze computer."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Servers:"
+msgstr "Servers:"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Type the subnet mask."
+msgstr "Typ het subnetmasker."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "The router has to be on the same network as the address."
+msgstr "De router moet in hetzelfde netwerk zitten als het adres."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Type at least one DNS server."
+msgstr "Typ minstens één DNS-server."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Hardware:"
+msgstr "Hardware:"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Addresses:"
+msgstr "Adressen:"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "“%text%” is not a router address."
+msgstr "“%text%” is geen routeradres."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "“%text%” can't be the address of this computer."
+msgstr "“%text%” kan niet het adres van deze computer zijn."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Connections"
+msgstr "Verbindingen"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "“%text%” is not a subnet mask."
+msgstr "“%text%” is geen subnetmasker."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Router:"
+msgstr "Router:"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Automatic"
+msgstr "Automatisch"
 
 #, fuzzy
 msgctxt "Settings: Connections"
@@ -139,8 +224,13 @@ msgstr "Verbonden met “%name%”"
 
 #, fuzzy
 msgctxt "Settings: Connections"
-msgid "Subnet mask:"
-msgstr "Subnetmasker:"
+msgid "You can use up to %text% DNS servers."
+msgstr "Je kunt maximaal %text% DNS-servers gebruiken."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "The router can't have the same address as this computer."
+msgstr "De router kan niet hetzelfde adres hebben als deze computer."
 
 #, fuzzy
 msgctxt "Settings: Connections"
@@ -159,5 +249,10 @@ msgstr "Handmatig"
 
 #, fuzzy
 msgctxt "Settings: Connections"
-msgid "Cancel"
-msgstr "Annuleren"
+msgid "“%text%” is not a netmask."
+msgstr "“%text%” is geen netmasker."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Type the netmask."
+msgstr "Typ het netmasker."
