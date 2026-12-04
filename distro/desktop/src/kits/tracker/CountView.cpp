@@ -322,7 +322,7 @@ BCountView::Draw(BRect updateRect)
 // SPDX-License-Identifier: MIT
 			BString size = selection_size(fPoseView);
 			if (!size.IsEmpty())
-				itemString << " Â· " << size;
+				itemString << " · " << size;
 // SPDX-SnippetEnd
 		}
 	}

@@ -17,25 +17,25 @@ shot() { sleep 3; say "shot $1"; sleep 3; }
 note() { echo "$*" >> "$out/notes.txt"; }
 frame() {
 	# "BRect(l, t, r, b)" of a Tracker window, as four numbers
-	hey -s $T get Frame of Window "$1" 2> /dev/null \
+	hey $T get Frame of Window "$1" 2> /dev/null \
 		| sed -n 's/.*BRect(\([^)]*\)).*/\1/p' | tr -d ',' | head -1
 }
 selection() {
-	hey -s $T get Selection of Poses of Window "$1" 2> /dev/null \
+	hey $T get Selection of Poses of Window "$1" 2> /dev/null \
 		| tr '\n' ' ' | sed 's/  */ /g'
 }
 tracker_alive() {
-	if hey -s $T get Window 0 > /dev/null 2>&1; then
+	if hey $T get Window 0 > /dev/null 2>&1; then
 		echo alive
 	else
 		echo gone
 	fi
 }
-close_window() { hey -s $T quit Window "$1" > /dev/null 2>&1; sleep 2; }
+close_window() { hey $T quit Window "$1" > /dev/null 2>&1; sleep 2; }
 
 say start
 n=0
-while [ $n -lt 40 ] && ! hey -s application/x-vnd.Be-TSKB get Frame of \
+while [ $n -lt 40 ] && ! hey application/x-vnd.Be-TSKB get Frame of \
 		Window 0 > /dev/null 2>&1; do
 	sleep 2; n=$((n + 1))
 done
@@ -43,7 +43,7 @@ sleep 15
 note "start $(date)"
 
 # ---- #3588: PageUp, PageDown, End -------------------------------------------
-open /boot/system/bin; sleep 8
+open /boot/system/bin; sleep 20     # 500 files: wait until drawn
 say "keys alt 3"; sleep 4          # list view
 say "key home"; sleep 2
 shot 3588-list-home
@@ -93,8 +93,9 @@ shot 3814-icon-end
 close_window labeltest
 
 # ---- #3214: an old thumbnail on a new file ----------------------------------
-pic=$(find /boot/system/data -name '*.jpg' 2> /dev/null | head -1)
-[ -z "$pic" ] && pic=$(find /boot/system/data -name '*.png' 2> /dev/null | head -1)
+pic=$(find /boot/system -name '*.jpg' 2> /dev/null | head -1)
+[ -z "$pic" ] && pic=$(find /boot/system -name '*.png' -size +20k 2> /dev/null | head -1)
+[ -z "$pic" ] && pic=$(find /boot/system -name '*.png' 2> /dev/null | head -1)
 note "3214 picture: $pic"
 mkdir -p /boot/home/thumbtest
 cp "$pic" /boot/home/thumbtest/photo.jpg
@@ -184,7 +185,7 @@ close_window packages
 # ---- #1873: an ActivityMonitor replicant on the Desktop ----------------------
 /boot/system/apps/ActivityMonitor > /dev/null 2>&1 &
 sleep 8
-f=$(hey -s application/x-vnd.Haiku-ActivityMonitor get Frame of Window 0 \
+f=$(hey application/x-vnd.Haiku-ActivityMonitor get Frame of Window 0 \
 	2> /dev/null | sed -n 's/.*BRect(\([^)]*\)).*/\1/p' | tr -d ',' | head -1)
 note "1873 ActivityMonitor frame: $f"
 shot 1873-monitor
@@ -193,7 +194,7 @@ if [ -n "$f" ]; then
 	# the dragger: the 7 by 7 handle at the lower right of the activity view
 	say "drag $(($3 - 4)) $(($4 - 4)) 420 420"; sleep 6
 	shot 1873-dropped
-	hey -s application/x-vnd.Haiku-ActivityMonitor quit > /dev/null 2>&1
+	hey application/x-vnd.Haiku-ActivityMonitor quit > /dev/null 2>&1
 	sleep 3
 	shot 1873-replicant
 	say "rclick 416 416"; sleep 3
