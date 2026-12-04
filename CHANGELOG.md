@@ -45,7 +45,29 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   A29 (FontFiles stays portable for the host layout test).
 - Mistake: a read-only `git show`/`git log` was run from WSL on the shared
   tree, against the rule; it changed nothing that was checked afterwards.
-- Tested: see the report of this round (build and QEMU result below).
+- Rebased on round 7 (#4912): its floating-picture offset from DOCX is
+  clamped too, its new casts are C++ casts, and a NUL byte in an ODT
+  writer character literal is `'\0'`. The first build found three compile
+  errors (ICU include order in PageView, a namespace in FileFilters, and
+  the DOCX/ODT translators linked as executables without `main()`); fixed.
+  The QEMU run found that RTF joined a lone high `\u` half with a low half
+  later in the text; fixed (any other text or command clears it) and
+  checked in WritanHostileTest, compiled, not booted again.
+- Tested: one AMD64 build (`build-locked.sh`, jam 0) and one scripted
+  QEMU boot on a copy of that image (`writan-roundtrip-qemu.py` with
+  `writan-review-guest.sh`). WritanHostileTest passed, the C1-C8 samples
+  included, with 60 s fuzzing per reader (0 hangs). Writan opened every
+  hostile sample (pictures past the budget show as placeholders with the
+  "can't keep" note; sections.docx stops at 1000 sections). A Word-made
+  DOCX, and Word's ODT and RTF of it, opened; text typed with Track
+  changes on was underlined in colour with a change bar, saved as DOCX
+  and ODT, and opened again. On Windows the 12 saved files parse as XML
+  without control characters, each holds the tracked insertion (w:ins,
+  text:changed-region), and Word opens all 6 DOCX files and sees it.
+  Not tested: drag and drop (the scripted drag started beside the
+  selection and made a new selection instead), input methods, the link
+  cursor with Command, auto-scroll; the RTF pair fix after the boot. No
+  real hardware.
 
 ## 2026-12-04 - Writan round 7: floating pictures, TOC page numbers, Layout menu, AutoCorrect, Symbol, German hyphenation (build 10092)
 
