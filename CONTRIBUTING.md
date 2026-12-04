@@ -141,7 +141,7 @@ or `-or-later` as written. Don't paste GPL code into an MIT file, and don't
 rewrite licence headers. Before you bring in a new third-party component, say in
 the pull request what it is, its licence, and who holds the copyright.
 
-**Some parts of R5 are written from public specifications only**, like the Quill
+**Some parts of R5 are written from public specifications only**, like the Writan
 word processor and some drivers. There we can't take code from GPL projects,
 not even ported or rewritten from it. The design document of such a part says so.
 

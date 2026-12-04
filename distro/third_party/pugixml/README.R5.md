@@ -1,7 +1,7 @@
 # pugixml in R5
 
 pugixml, a small XML parser, for the ODT and DOCX translators
-(`docs/QUILL.md`). The owner chose it on 2 Dec 2026.
+(`docs/WRITAN.md`). The owner chose it on 2 Dec 2026.
 
 | | |
 |---|---|

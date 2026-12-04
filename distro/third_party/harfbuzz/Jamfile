@@ -22,8 +22,8 @@
 
 # HarfBuzz 14.2.0 (MIT-Modern-Variant, COPYING, README.R5.md), built from
 # its single-file amalgamation with the built-in Unicode data: no FreeType,
-# Graphite, GLib or ICU. A static library for Quill's text layout.
-# scripts/apply-quill.py copies this folder to src/libs/harfbuzz.
+# Graphite, GLib or ICU. A static library for Writan's text layout.
+# scripts/apply-writan.py copies this folder to src/libs/harfbuzz.
 SubDir HAIKU_TOP src libs harfbuzz ;
 
 SEARCH_SOURCE += [ FDirName $(SUBDIR) src ] ;

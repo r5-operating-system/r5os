@@ -6,7 +6,7 @@ are data, unmodified upstream files, each under its own licence (the
 code is R5's own (MIT) and reads the documented formats; no Hunspell or
 Hyphen code is used.
 
-`scripts/apply-quill.py` copies `spelling/` and `hyphenation/` to
+`scripts/apply-writan.py` copies `spelling/` and `hyphenation/` to
 `data/r5` in the Haiku tree; the haiku package installs them in
 `/boot/system/data/spelling` and `/boot/system/data/hyphenation`.
 

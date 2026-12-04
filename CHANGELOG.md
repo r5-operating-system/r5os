@@ -9,6 +9,148 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-04 - Ethernet drivers copy ioctl buffers with user_memcpy (SMAP)
+
+- Problem: the SMAP audit (`generated/research-4dec/04-smap.md`) found that
+  the control hooks of usb_ecm, usb_ncm and usb_rndis, and the multicast
+  ioctls of virtio_net, load and store through the ioctl buffer directly.
+  The network stack passes kernel memory, so a normal boot does not hit it;
+  a program that opens `/dev/net/...` and calls the ioctl passes a user
+  pointer, and under SMAP the kernel enters the debugger. A look at the
+  other ethernet drivers in the image found the same in usb_davicom
+  (address, frame size, non-blocking, promiscuous, multicast, link state,
+  link-state semaphore), etherpci (address, non-blocking, multicast) and
+  wb840 (address, non-blocking, frame size; it also printed the address
+  back out of the caller's buffer). The FreeBSD compat layer
+  (`device_hooks.c`) already used `user_memcpy`.
+- What changed: those seven drivers are now copies in `distro/kernel`
+  (original licence kept; etherpci is Be Sample Code), installed by
+  `install_usb_stability()` in `scripts/apply-kernel-bugs.py`. Every ioctl
+  that reads or writes the caller's buffer copies it with `user_memcpy` into
+  or out of a kernel copy, checks the length, and returns `B_BAD_ADDRESS`
+  on a failed copy. No `IS_USER_ADDRESS` gate: the stack calls with kernel
+  addresses, which `user_memcpy` accepts, and `_user_ioctl` already rejects
+  a kernel address from a program. R5 lines are SPDX snippets (MIT).
+- `DHCPClient` now checks that the link address is 6 bytes before it copies
+  the MAC, the same check `NetServer` makes
+  (`generated/research-4dec/05-crashes.md`). Another length returns
+  `B_BAD_VALUE`.
+- Test: `distro/tests/kernel/ether_ioctl_test.cpp` (built by
+  `scripts/build-stability-tests.sh`) calls GETADDR, GETFRAMESIZE,
+  GET_LINK_STATE, ADDMULTI and REMMULTI on every `/dev/net` device with an
+  mmap'd user page, then the same calls on an unmapped page.
+  `scripts/qemu-stability-tests.py` got `STAB_CPU`; the run used
+  `scripts/ether-ioctl-root.sh` and `scripts/ether-ioctl-guest.sh`.
+- Tested: one build (`build-locked.sh`, all seven drivers compiled) and one
+  QEMU/KVM boot, `-cpu host,+smap,+smep`, virtio-net, usernet. Serial log
+  shows `enable SMEP` and `enable SMAP`. As root and again as the signed-in
+  user: all calls succeed on `/dev/net/virtio/0`, and the unmapped page
+  returns `Bad address` for each call. No SMAP violation, no panic, no
+  debugger. DHCP gave 10.0.2.15 before and after the test. Log:
+  `generated/smap-fix-4dec/`.
+- Limits: only virtio_net ran. usb_ecm, usb_ncm, usb_rndis, usb_davicom,
+  etherpci and wb840 are compiled, not run (QEMU's `usb-net` emulates
+  RNDIS/ECM but was not in this run). The ping in the session script
+  failed with "Operation not allowed": a standard account may not open a
+  raw socket; the address stayed, but traffic after the test was not
+  proven. The test was not run against the old drivers to show the fault.
+  The USB bulk path (`queue_bulk` with a user buffer in Read/Write) was not
+  followed. Not run on the 5625U.
+
+## 2026-12-04 - Tracker reads many directory names per call
+
+- Problem: filling a Tracker folder asked the file system for one name at a
+  time. `CachedEntryIterator::GetNextDirents()` called through with a count
+  of 1 while it filled its buffer.
+- What changed: the cache fill asks for as many names as still fit, and walks
+  every record that call returned. A normal folder goes through
+  `CachedDirectoryEntryList` (40 names per fill, sorted by inode), so one call
+  into the file system now returns up to 40 names. BFS `read_dir` returns as
+  many as fit. `AddPosesTask` still takes one name at a time, but from that
+  cache, not from the file system.
+- Review fixes (same day, before merge): the timing line in `AddPosesTask`
+  (`R5 speed: tracker poses`) went to the syslog for every folder and is
+  removed, with `<syslog.h>` and two stray blank lines, so `PoseView.cpp` is
+  unchanged. The `EntryIterator.cpp` change is inside an SPDX snippet instead
+  of a note among the includes.
+- Limits: not measured, and not run on the reference machine.
+
+## 2026-12-04 - Kernel: write-combining no longer leaves a 2 MiB write-back translation behind (#4646)
+
+- Problem: since `6605980bd38` (26 Nov, batched shootdowns),
+  `r5_direct_install_locked()` split a 2 MiB physical-map page and stored the
+  write-combined 4 KiB entry before the only TLB shootdown of the call.
+  Another CPU could still hold the 2 MiB write-back translation for an
+  address whose 4 KiB entry already said write-combining. The AMD and Intel
+  TLB notes call that undefined (Linux quotes them in `__split_large_page()`).
+  Restoring write-back had the same window the other way round: a table
+  could become a 2 MiB entry again before the shootdown. Research:
+  `generated/research-4dec/01-write-combining.md`.
+- What changed (`r5_direct_map.cpp`): every apply and release now runs in
+  this order, with `sDirectLock` held across all of it. (1) Split every
+  2 MiB page the call needs, copying the large page's attributes; no type
+  changes. (2) One global shootdown. (3) Store the 4 KiB types; nothing is
+  promoted. (4) One global shootdown; the caller then runs the existing
+  `clflush` and maps the area. (5) Only a release or a failed add promotes a
+  table back to 2 MiB, after step 4, and the table is freed after one more
+  shootdown. A call that promotes nothing sends no third shootdown. There is
+  no shootdown per 2 MiB piece: a 64 MiB switch is two. `_SplitLargePage()`
+  and the area `Flush()` are unchanged. The promote pass now looks at every
+  table this code allocated whose counter is 0, so a table left split when
+  a batch hit its 32-table cap is picked up later.
+- Clone (`vm_clone_area()`): the source pages are noted and the direct-map
+  reference is taken before any write-combined entry of the new area is
+  stored; the area is mapped only when that worked. If the source became
+  write-combined between the first look and the lock, the clone drops its
+  locks, prepares, and locks again, so it no longer maps write-back over a
+  write-combined physical map.
+- Delete: `arch_vm_unset_memory_type()` no longer prints
+  `remove_memory_type_range(): no range known` for a RAM area. Those areas
+  were typed in the page tables, not with an MTRR. A device area without a
+  range is still reported, and a RAM area typed with
+  `vm_set_area_memory_type()` still has its range removed.
+- Self-test (`r5_wc_direct_map_test true`, `/system/bin/r5_wc_gtt`): one
+  reader thread per other CPU loads every page under test through the
+  physical map while the types change, and a wrong value fails the check.
+  A 64 MiB area is switched to write-combining and back. Every apply and
+  release logs its shootdowns while the check runs, and more than 3 in one
+  call fails it. The `ok (N areas)` line is unchanged.
+- `gfx9_wc_gtt` stays on by default on the reference GPU, as since M13. The
+  GFX9 ring contract is not touched. Research note: the report's line that
+  `gfx9_wc_gtt` stays off is wrong.
+- #4645 and #4647 did not happen on this tree (see the report); this change
+  keeps #4647's one-shootdown-per-call shape, and the clone order above
+  covers what #4645 asked for.
+- Tested: QEMU on 4 Dec 2026 (KVM, `-cpu host`, `-smp 4`, 4 GiB, an
+  own copy of the image built from this tree, `r5_wc_direct_map_test true`):
+  `smp: found 4 cpus`, `using PAT`, 3 readers, 22202311 passes, 0 wrong
+  reads, at most 2 shootdowns per call, the 64 MiB area 2 shootdowns to
+  write-combining and 2 back (42 ms and 48 ms), `wc direct map ok (32
+  areas)`, no `no range known` line, no panic, and the desktop after Sign
+  in. Serial log and screenshot: `generated/wc-4646/`. The 48-area
+  `r5_wc_gtt` run was not done in QEMU.
+- Not tested: the reference machine. The stick boot is still to come: one
+  boot with `gfx9_wc_gtt` at its default and one with `gfx9_wc_gtt false`;
+  both reach the desktop, write scratch `0xDEADBEEF` and shut down without
+  the caps lock blinking; `r5_wc_gtt` prints PASS and `wc direct map ok
+  (48 areas)`, a GTT buffer of at least 64 MiB switches without a
+  shootdown per 2 MiB piece and without `no range known`, and a second
+  `r5_wc_gtt` after the buffer is gone still passes. QEMU cannot show a
+  machine check or a hang on real hardware.
+
+## 2026-12-04 - Quill is now called Writan, with a new icon and Word's wording
+
+- **Problem:** the owner renamed the word processor from Quill to Writan (Old English *wrītan*, "to write"), with a new icon, and went through its interface texts with Word's names in mind (4 Dec 2026).
+- **What changed:**
+  - The name, everywhere outside history: `distro/apps/quill` is `distro/apps/writan`; `WritanApp`, `WritanWindow`, `WritanSettingsWindow`, `WritanPreferences`, `WritanDefs.h`; signature `application/x-vnd.R5-Writan` (test: `application/x-vnd.R5-WritanHostileTest`); settings `~/config/settings/Writan/Writan_settings`; the scripts (`apply-writan.py`, `generate-writan-icons.py`, `writan-docx-samples.ps1`, `writan-guest.sh`, `writan-hostile-qemu.py`, `writan-roundtrip-qemu.py`, `writan-roundtrip-guest.sh`) and the hook in `apply-overlay.sh`; `docs/WRITAN.md`, `docs/design/WRITAN.md` and its mockup folder, R5Book, `docs/LIBR5.md`, the image list, About R5's credits and the notices. The Document Kit (`libr5doc`) keeps its name. No migration: Quill was not in production. Older CHANGELOG entries, the archived weeks and older What's new sections still say Quill.
+  - The icon: a white tile in perspective with one text bar in the R5 pebble colours, its shadow to the lower left; no black outline. The owner first chose the word "Writan" in Manrope beside the bar from 48 pixels up, then, after seeing the small version on screen, the bar alone at every size. `scripts/build_writan_svg.py` writes `distro/artwork/writan-icon.svg` and `writan-icon-flat.svg`; `scripts/generate-writan-icons.py` writes `writan-icon.hvif` (862 bytes) and the `.rdef` icon from the same flat paths, each shape with HVIF's perspective transformer (`TRANSFORMER_TYPE_PERSPECTIVE`, the design's matrix rescaled to 64 units). The old `quill-icon.*` is removed; the four document icons are only renamed (`writan-document-*.hvif`, same bytes).
+  - Interface texts, as decided with the owner (G1: Word's names, G2: contractions): "Do you want to save changes to …?" with Don't save, Cancel, Save; "Writan closed unexpectedly. Recover … unsaved documents?" with Discard and Recover; "… was changed in another program. Reload it? Your changes here will be lost." with Keep mine and Reload; "Writan can't keep …. They will be removed when you save."; "The spelling check is complete."; "Open this link?"; "Couldn't open/save …"; "Put numbers in the table to make a chart."; "A bookmark with this name already exists."; About: "A native word processor."; settings pages "Page size, units, default font and author name" and "Saving"; side panel: Update style to match selection, Data labels, Fix position on page, Move with text, Orientation, Line spacing, Spacing, Type, Align, Lock aspect ratio, Reset, Insert above/below/left/right; Strikethrough; Don't check; "There's already a template called …"; lost items "parts too large to open", "table rows over the limit", "unsupported file type"; template prompts in Word's bracket style ("[Type your summary here]").
+  - Window title: "Writan - <file name>" for a saved document, "Writan - Document" for a new one, and "Writan - Document 2" and on for the next new ones of the session, like Word (a number is not used again). The window had no unsaved-changes mark, so none was added. The close question and the PDF name use the document name without "Writan -".
+  - No catkeys: `distro/catalogs` has no Quill catalog yet, so there was nothing to update.
+- **Tested (4 Dec 2026, AMD64):** `scripts/build-locked.sh`, jam_exit=0, no warnings in Writan. QEMU on a private image copy: `scripts/writan-roundtrip-qemu.py` with `word-text.docx` opened it in Writan, saved it as DOCX (8444 bytes) and ODT (3591 bytes) and opened both again; the title was "Writan - q-word-text.docx". A second run read "Writan - Document" and "Writan - Document 2" with `hey`, found `application/x-vnd.r5-writan` (name Writan, preferred app `application/x-vnd.R5-Writan`) in the MIME database, Writan in `/boot/system/apps` and the Deskbar Applications menu, and `BEOS:ICON` of 2527 bytes on the program (the HVIF with the word). A later run on a private copy showed the icon in Tracker at 16 and 32 pixels as designed: the tile in perspective, the bar in the pebble colours, the shadow lower left. The bar-only icon the owner then chose is exactly those shapes (same styles, paths and transformer bytes, without the LOD split; checked by comparing the two HVIFs), so it was not booted again. A screenshot showed "Line spacing" cut off in the side panel; the label column now grows to its widest label.
+- **Mistakes on the way:** the rename turned `"quill:" + 6` into `"writan:" + 6` in the two QEMU helpers (one character short); they now use `len("writan:")`. One test run used an image another worktree had just built in the shared tree (it still had Quill); tests now run on a copy taken right after this build.
+- **Not tested:** the bar-only icon itself on screen, and any size above 32 pixels (the HVIF parses: 6 styles, 7 paths, 7 shapes, every byte read); the other twelve Word samples, Word on Windows, real hardware, ARM64, RISC-V. One QEMU boot stopped in app_server (`mutex->owner == -1` in `ServerWindow::~ServerWindow`, while signing in); it was on the other worktree's image and is not in this change.
+
 ## 2026-12-04 - Network: a link-local address when there is no DHCP server
 
 - Problem: a network port without a DHCP server stayed "configuring" for

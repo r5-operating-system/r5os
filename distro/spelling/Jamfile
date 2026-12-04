@@ -3,7 +3,7 @@
 #
 # libr5spell.so, the Spelling Kit (docs/LIBR5.md). The dictionaries and the
 # hyphenation patterns are in the haiku package (data/spelling,
-# data/hyphenation); scripts/apply-quill.py copies them to data/r5.
+# data/hyphenation); scripts/apply-writan.py copies them to data/r5.
 
 SubDir HAIKU_TOP src libs r5spell ;
 

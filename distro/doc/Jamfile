@@ -24,7 +24,7 @@ SubDir HAIKU_TOP src libs r5doc ;
 
 # libr5doc.so: the Document Kit (BDocumentKit, docs/LIBR5.md). The headers
 # are in headers/os/document and included as <document/Document.h>.
-# scripts/apply-quill.py copies this folder to src/libs/r5doc. Both images
+# scripts/apply-writan.py copies this folder to src/libs/r5doc. Both images
 # install the library, like the other R5 libraries.
 
 local sources =
