@@ -2496,8 +2496,8 @@ Reader::_Drawing(pugi::xml_node drawing)
 				else if (strstr(from, "argin") != NULL)
 					relative = B_IMAGE_RELATIVE_MARGIN;
 				const char* align = child.child_value("wp:align");
-				float offset = (float)(strtod(child.child_value("wp:posOffset"),
-					NULL) / 12700.0);
+				float offset = finite_measure(static_cast<float>(strtod(
+					child.child_value("wp:posOffset"), NULL) / 12700.0), 0);
 				if (across) {
 					format.horizontal = relative;
 					format.x = offset;

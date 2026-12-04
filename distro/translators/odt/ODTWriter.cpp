@@ -907,7 +907,7 @@ Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source,
 				std::map<int32, int32>::const_iterator page
 					= fBookmarkPages.find(attributes.field_target);
 				if (form == B_REFERENCE_PAGE && page != fBookmarkPages.end())
-					reference.text().set((int)page->second);
+					reference.text().set(static_cast<int>(page->second));
 				else
 					reference.text().set("?");
 				lastWasSpace = false;
@@ -1095,7 +1095,7 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 				pugi::xml_node last = parent.last_child();
 				_Image(parent, image);
 				if (image->Format().wrap != B_IMAGE_WRAP_INLINE
-					&& image->Caption()[0] == ' '
+					&& image->Caption()[0] == '\0'
 					&& parent.last_child() != last) {
 					floatingHolder = parent.last_child();
 					// Floating pictures one after the other share it.
@@ -2417,7 +2417,7 @@ Writer::_Contents(pugi::xml_node parent, const BContentsBlock* contents)
 			std::string(), &stops, dots));
 		pugi::xml_node entryTemplate = source.append_child(
 			"text:table-of-content-entry-template");
-		entryTemplate.append_attribute("text:outline-level") = (int)level;
+		entryTemplate.append_attribute("text:outline-level") = static_cast<int>(level);
 		entryTemplate.append_attribute("text:style-name")
 			= levelStyles.back().c_str();
 		entryTemplate.append_child("text:index-entry-text");
