@@ -30,7 +30,7 @@
 			without a limit. The kit also defines R5's base format for documents in the Translation Kit, as
 			the bitmap is the base format for pictures: a translator turns its own format (ODT, DOCX, RTF, plain
 			text) into this one and back, so a program reads every format through
-			<code class="inline">BTranslatorRoster</code>. Quill is the first program; the translators are
+			<code class="inline">BTranslatorRoster</code>. Writan is the first program; the translators are
 			the second. R5's own code, MIT.</p>
 		</section>
 
@@ -56,7 +56,7 @@
 			<tr><th>Declared in</th><td>&lt;document/Document.h&gt;, &lt;document/DocumentEdit.h&gt;, &lt;document/EditHistory.h&gt;, &lt;document/Paragraph.h&gt;, &lt;document/Section.h&gt;, &lt;document/TextRun.h&gt;, &lt;document/Block.h&gt;, &lt;document/Flow.h&gt;, &lt;document/Style.h&gt;, &lt;document/Table.h&gt;, &lt;document/ImageBlock.h&gt;, &lt;document/ContentsBlock.h&gt;, &lt;document/ShapeBlock.h&gt;, &lt;document/ChartBlock.h&gt;, &lt;document/DocumentLimits.h&gt;, &lt;document/DocumentDefs.h&gt;</td></tr>
 			<tr><th>Library</th><td>libr5doc.so (link be and libr5doc.so); both images</td></tr>
 			<tr><th>Source</th><td>distro/doc</td></tr>
-			<tr><th>Contract</th><td>docs/LIBR5.md, "Document Kit"; docs/QUILL.md</td></tr>
+			<tr><th>Contract</th><td>docs/LIBR5.md, "Document Kit"; docs/WRITAN.md</td></tr>
 		</table>
 
 		<div class="note"><strong>Positions are bytes.</strong> A place in the text is a
@@ -287,7 +287,7 @@
 				(<code class="inline">B_ENDNOTE</code>) is a <code class="inline">B_FIELD_NOTE</code> run in
 				the text and a flow of its own. A <code class="inline">document_location</code> with flow
 				<code class="inline">B_NOTE_FLOW</code> and the ID in <code class="inline">note</code> is a
-				place in it. The number is the note's place among the note runs of its kind; Quill shows
+				place in it. The number is the note's place among the note runs of its kind; Writan shows
 				footnotes as 1, 2, 3 at the foot of the page and endnotes as i, ii, iii after the last
 				section.</p></div>
 		</section>
@@ -431,7 +431,7 @@
 			height, what a translator kept as read, right-to-left paragraphs and a
 			<a href="#kept">watermark</a>. A reader of an older file leaves the new fields at their defaults. The character and
 			paragraph structs grew past their reserved words for this, because those words could not hold
-			the new facts. Quill is not in production, so that growth is still allowed.</p>
+			the new facts. Writan is not in production, so that growth is still allowed.</p>
 			<p>The format is a fixed contract: new fields are only added, never changed, and a reader skips
 			a field it does not know. A translator for a document format offers this type next to
 			<code class="inline">B_STYLED_TEXT_FORMAT</code>, so StyledEdit still opens the file as styled

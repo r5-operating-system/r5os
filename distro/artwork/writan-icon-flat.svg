@@ -1,0 +1,18 @@
+<!--
+  SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+  SPDX-License-Identifier: GPL-3.0-or-later
+  Writan app icon, owner's choice 4 Dec 2026 (docs/design/WRITAN.md, "App icon").
+  Made by scripts/build_writan_svg.py. The bar uses the R5 pebble colours
+  (distro/artwork/brand-kit/r5-symbol.svg), so this file is GPL-3.0-or-later like
+  distro/artwork/.
+  Perspective (flat 200x200 -> 256 box): 1.07921, 0.0736674, 13, -0.064935, 0.985433, 27, 0.000389613, -0.000377752, 1
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10 -10 220 220" width="512" height="512">
+<defs><linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="60.00" y1="0.00" x2="110.00" y2="200.00"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#f6f6f7"/><stop offset="1" stop-color="#e8e8eb"/></linearGradient><linearGradient id="bar" gradientUnits="userSpaceOnUse" x1="100.00" y1="26.00" x2="100.00" y2="174.00"><stop offset="0" stop-color="#0084ff"/><stop offset=".45" stop-color="#3898ff"/><stop offset=".72" stop-color="#65b891"/><stop offset="1" stop-color="#ffb800"/></linearGradient></defs>
+<path d="M 19.00,8.00 L 189.00,8.00 C 197.84,8.00 205.00,15.16 205.00,24.00 L 205.00,194.00 C 205.00,202.84 197.84,210.00 189.00,210.00 L 19.00,210.00 C 10.16,210.00 3.00,202.84 3.00,194.00 L 3.00,24.00 C 3.00,15.16 10.16,8.00 19.00,8.00 Z" fill="#000" opacity=".16"/>
+<path d="M 17.00,5.00 L 187.00,5.00 C 195.28,5.00 202.00,11.72 202.00,20.00 L 202.00,190.00 C 202.00,198.28 195.28,205.00 187.00,205.00 L 17.00,205.00 C 8.72,205.00 2.00,198.28 2.00,190.00 L 2.00,20.00 C 2.00,11.72 8.72,5.00 17.00,5.00 Z" fill="#000" opacity=".22"/>
+<path d="M 14.00,0.00 L 186.00,0.00 C 193.73,0.00 200.00,6.27 200.00,14.00 L 200.00,186.00 C 200.00,193.73 193.73,200.00 186.00,200.00 L 14.00,200.00 C 6.27,200.00 0.00,193.73 0.00,186.00 L 0.00,14.00 C 0.00,6.27 6.27,0.00 14.00,0.00 Z" fill="url(#tile)" stroke="#000" stroke-opacity=".12" stroke-width="1"/>
+<path d="M 78.00,35.00 L 110.00,35.00 L 110.00,189.00 L 78.00,189.00 Z" fill="#000" opacity=".12"/>
+<path d="M 81.00,33.00 L 108.00,33.00 L 108.00,184.00 L 81.00,184.00 Z" fill="#000" opacity=".2"/>
+<path d="M 87.00,26.00 L 113.00,26.00 L 113.00,174.00 L 87.00,174.00 Z" fill="url(#bar)"/>
+</svg>

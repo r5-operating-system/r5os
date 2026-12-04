@@ -193,7 +193,7 @@ RTFTranslator::OutputFormats(int32 *_outCount) const
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-// R5 (Quill round 1): every conversion goes through a Document Kit
+// R5 (Writan round 1): every conversion goes through a Document Kit
 // document, so RTF reads \u text, paragraph formats and highlight, and RTF
 // is written with \u instead of raw UTF-8. The base format R5DC is read and
 // written too.

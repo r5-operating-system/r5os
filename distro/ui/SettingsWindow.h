@@ -39,7 +39,7 @@ namespace BAppearanceKit {
 // and Defaults at the bottom right. A change applies at once; there is no
 // Save button. The window is opaque, like Settings: a form stays on the
 // panel. Not for a page of the Settings program itself: that is a module
-// (R5Book, Settings modules). First user: Aomi; Quill is the second.
+// (R5Book, Settings modules). First user: Aomi; Writan is the second.
 //
 // The program fills each page and keeps the values. The window calls the
 // hooks: Revert() and Defaults() when their button is pressed,

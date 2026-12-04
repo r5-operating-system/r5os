@@ -42,7 +42,7 @@ enum {
 struct table_format {
 	int32			header_rows;	// the first rows, drawn as a header.
 									// Repeating them on the next page is
-									// up to the layout. Quill does not yet.
+									// up to the layout. Writan does not yet.
 	int32			borders;		// table_borders
 	uint32			flags;			// B_TABLE_BANDED
 	rgb_color		border_color;
@@ -118,7 +118,7 @@ public:
 			status_t			SetTo(const BMessage* archive);
 
 			// Format version 5. A height of 0 is automatic. A row that
-			// may not break stays on one page; Quill already keeps a row
+			// may not break stays on one page; Writan already keeps a row
 			// together, and the flag is kept for Word.
 			float				RowHeight(int32 row) const;
 			void				SetRowHeight(int32 row, float height);

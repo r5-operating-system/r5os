@@ -37,7 +37,7 @@ namespace BAppearanceKit {
 // what it is; under it a card of label and value cells, two to a row (the
 // licence, the copyright, the credits). Theme colours; glass behind the
 // cards in the GPU mode. Not Haiku's BAboutWindow, which keeps its own look
-// and name. First user: Device Manager; Quill is the second.
+// and name. First user: Device Manager; Writan is the second.
 class BAboutPanel : public BWindow {
 public:
 								// appName is shown and in the title

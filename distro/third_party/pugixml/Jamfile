@@ -21,7 +21,7 @@
 # THE SOFTWARE.
 
 # pugixml 1.15 (MIT, LICENSE.md, README.R5.md) as a static library for the
-# ODT translator. scripts/apply-quill.py copies this folder to
+# ODT translator. scripts/apply-writan.py copies this folder to
 # src/libs/pugixml.
 SubDir HAIKU_TOP src libs pugixml ;
 

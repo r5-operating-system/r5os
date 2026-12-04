@@ -330,7 +330,7 @@ private:
 			void				_CommentMark(int32 id,
 									const TextProperties& text, bool start);
 
-			// What Quill keeps as read, and the watermark.
+			// What Writan keeps as read, and the watermark.
 			void				_ReadManifest();
 			void				_ReadAutomatic(pugi::xml_node container);
 			bool				_KeepEntry(const std::string& path);
@@ -1297,7 +1297,7 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 			if (!_KeepEquation(child, text))
 				_Frame(child);
 		} else if (_KeepField(child, text)) {
-			// a field Quill does not read, kept as read
+			// a field Writan does not read, kept as read
 		} else if (strcmp(name, "draw:custom-shape") == 0
 			&& _Watermark(child)) {
 			// the document's watermark
@@ -1603,7 +1603,7 @@ Reader::_Frame(pugi::xml_node frame)
 		_TextBox(frame);
 		return;
 	}
-	// A chart Quill can't read keeps its picture, when it has one.
+	// A chart Writan can't read keeps its picture, when it has one.
 	if (frame.child("draw:object") && _Chart(frame))
 		return;
 	_Image(frame);
@@ -1756,7 +1756,7 @@ Reader::_TextBox(pugi::xml_node frame)
 
 /*!	An ODF chart object: its class, title, legend and its own table of
 	numbers (labels in the first column, series names in the first row).
-	False when the object is not a chart Quill can read.
+	False when the object is not a chart Writan can read.
 */
 bool
 Reader::_Chart(pugi::xml_node frame)
@@ -1948,7 +1948,7 @@ border_side(pugi::xml_node properties, const char* side, std::string* spec)
 void
 Reader::_Table(pugi::xml_node node)
 {
-	// ODF keeps the master page on the table's style. Quill used to write
+	// ODF keeps the master page on the table's style. Writan used to write
 	// it on the table element; that still counts.
 	const char* masterName = "";
 	const char* styleName = node.attribute("table:style-name").value();
@@ -2456,7 +2456,7 @@ paragraph_text(pugi::xml_node node)
 // SPDX-License-Identifier: MIT
 // craft-libs crates/odf/src/text/kept.rs (defs: the automatic styles kept
 // markup names) and crates/wordmodel/src/kept.rs: what the package and the
-// text hold that Quill does not read goes back as it was when the document
+// text hold that Writan does not read goes back as it was when the document
 // is saved as OpenDocument again.
 
 void
@@ -2544,7 +2544,7 @@ Reader::_KeepTree(const std::string& folder)
 }
 
 
-/*!	The entries Quill neither reads nor writes: the settings, the
+/*!	The entries Writan neither reads nor writes: the settings, the
 	toolbars, the RDF metadata, macros and others. Pictures and objects go
 	with the element that shows them; a thumbnail and a signature would no
 	longer match the text.
@@ -2779,7 +2779,7 @@ Reader::_KeepEquation(pugi::xml_node frame, const TextProperties& text)
 }
 
 
-//! A field Quill does not read (ODF 1.3 part 3, 7.3 to 7.9): kept as read,
+//! A field Writan does not read (ODF 1.3 part 3, 7.3 to 7.9): kept as read,
 //! showing its text. A text input and a list are a form's.
 bool
 Reader::_KeepField(pugi::xml_node node, const TextProperties& text)
