@@ -2713,7 +2713,7 @@ DocumentLayout::ImageAt(BPoint point, document_location* position) const
 		if (box.border && box.frame.InsetByCopy(5, 5).Contains(point))
 			continue;
 		// A picture behind the text: the text over it takes the click.
-		if (box.imageWrap == B_IMAGE_WRAP_BEHIND) {
+		if (box.imageWrap == BDocumentKit::B_IMAGE_WRAP_BEHIND) {
 			bool text = false;
 			for (size_t l = 0; l < fLines.size() && !text; l++) {
 				const LineRef& line = fLines[l];

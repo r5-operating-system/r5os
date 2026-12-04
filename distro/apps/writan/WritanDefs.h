@@ -189,7 +189,7 @@ enum {
 	MSG_CHANGE_CASE			= 'qcas',	// int32 "case", writan_case
 	MSG_INSERT_SYMBOL		= 'qsym',	// opens the symbol window
 	MSG_SYMBOL				= 'qsyc',	// string "text": put it at the caret
-	MSG_COLUMNS				= 'qcol'	// int32 "columns" of the current section
+	MSG_COLUMNS				= 'qclm'	// int32 "columns" of the current section
 };
 
 
