@@ -9,6 +9,46 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-04 - Network: a link-local address when there is no DHCP server
+
+- Problem: a network port without a DHCP server stayed "configuring" for
+  ever. `DHCPClient` never reported a failure: when SELECTING timed out,
+  `_TimeoutShift()` moved it to REBINDING, then INIT, and a new DISCOVER
+  round began. So the link-local fallback in
+  `AutoconfigLooper::_ConfigureIPv4Failed()` was never called (old Haiku
+  code, same on `main` before this change). The ARP probing from #4872 could
+  not work either: its `AF_LINK` socket binds to ARP frames, which the ARP
+  module already holds, so `bind()` failed with `B_ERROR` ("General system
+  error").
+- Change: a DISCOVER round with no answer (about 90 seconds) now reports a
+  failure. The DHCP client is kept and tries again a minute later, so a
+  lease that comes later replaces the link-local address. A negotiation that
+  is still running is not counted as a failure when the link comes back.
+  The ARP module has a new call, `ARP_PROBE_ADDRESS` (`arp_control.h`,
+  function 7, root only): it sends three probes one second apart, fails with
+  `B_NAME_IN_USE` when another host uses or probes the address, and
+  announces it twice when it is free (RFC 3927). net_server picks a random
+  address in 169.254.1.0 to 169.254.254.255 and asks the ARP module, up to
+  ten times. The socket code from #4872 is gone. `arp.cpp`, `arp_control.h`
+  and the net_server `Jamfile` are now copies in `distro/rest`; the Jamfile
+  adds `UsePrivateSystemHeaders` for `<syscalls.h>` and already lists the
+  files `apply-ipv6.py` and `apply-zeroconf.py` used to add, so those
+  scripts skip it.
+- Tested (4 Dec 2026, AMD64): `scripts/build-locked.sh`, jam exit 0. QEMU
+  with KVM on a private image copy, two e1000 ports on socket networks
+  (`generated/linklocal-test.py`). Port 0 had a DHCP server and kept
+  10.1.1.20. Port 1 had none: after the DHCP round failed, a test neighbour
+  answered the first probe (169.254.34.102), net_server logged "candidate in
+  use, retrying", and 169.254.94.187 was probed three times, announced and
+  set with mask 255.255.0.0 and broadcast 169.254.255.255. When a DHCP
+  server for port 1 started later, the next round gave 10.2.2.20, which
+  replaced the link-local address. An earlier build with only the DHCP
+  change showed the `bind()` failure above.
+- Limits: no real LAN and no real hardware. A link-local address is not
+  defended after it is set (RFC 3927 section 2.5). After the switch to the
+  DHCP address, mDNS on that port logged "Address already in use" when it
+  joined again; that was not looked at.
+
 ## 2026-12-04 - File systems and network: fixes from Janos Szenfner
 
 - Problem: open pull requests from Janos Szenfner fixed real checks in the

@@ -1,0 +1,46 @@
+# R5OS modifications in this file are MIT, like the original Haiku Jamfile.
+# The source list already has the R5 files that scripts/apply-ipv6.py
+# (SLAACClient, IPv6Dad, DHCPv6Client) and scripts/apply-zeroconf.py
+# (MdnsService) used to add; those scripts see this line and skip the file.
+# Other R5 changes are wrapped in SPDX-Snippet markers.
+
+SubDir HAIKU_TOP src servers net ;
+
+UsePrivateHeaders app net shared storage ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# <syscalls.h>: AutoconfigLooper asks the ARP module to probe a link-local
+# address through _kern_generic_syscall(), as the arp command does.
+UsePrivateSystemHeaders ;
+# SPDX-SnippetEnd
+
+UseHeaders [ FDirName $(HAIKU_TOP) src libs compat ] : true ;
+UseHeaders [ FDirName $(HAIKU_TOP) src libs compat freebsd_wlan ] : true ;
+UseHeaders [ FDirName $(HAIKU_TOP) headers os add-ons network_settings ]
+	: true ;
+
+#UseHeaders [ FDirName $(HAIKU_TOP) src add-ons kernel network ppp shared libppp headers ] ;
+#UseHeaders [ FDirName $(HAIKU_TOP) src add-ons kernel network ppp shared libkernelppp headers ] ;
+#UseHeaders [ FDirName $(HAIKU_TOP) src tests kits net DialUpPreflet ] ;
+
+SubDirCcFlags $(defines) ;
+SubDirC++Flags $(defines) ;
+
+AddResources net_server : net_server.rdef ;
+
+Application net_server :
+	NetServer.cpp
+	AutoconfigClient.cpp
+	AutoconfigLooper.cpp
+	DHCPClient.cpp
+	SLAACClient.cpp
+	IPv6Dad.cpp
+	DHCPv6Client.cpp
+	Services.cpp
+	MdnsService.cpp
+
+	: be network bnetapi [ TargetLibstdc++ ] shared
+	# for PPP
+	#libppp.a
+;
