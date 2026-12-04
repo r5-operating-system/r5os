@@ -291,13 +291,9 @@ wb840_control (void* cookie, uint32 op, void* arg, size_t len)
 			print_address(&data->MAC_Address);
 			return user_memcpy(arg, &data->MAC_Address,
 				sizeof(data->MAC_Address));
-			// SPDX-SnippetEnd
 
 		case ETHER_NONBLOCK:
 		{
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			int32 value;
 			LOG(("ETHER_NON_BLOCK\n"));
 			if (len < sizeof(value))
@@ -306,21 +302,17 @@ wb840_control (void* cookie, uint32 op, void* arg, size_t len)
 				return B_BAD_ADDRESS;
 			data->blockFlag = value ? B_TIMEOUT : 0;
 			return B_OK;
-			// SPDX-SnippetEnd
 		}
 
 		case ETHER_GETFRAMESIZE:
 		{
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			uint32 frameSize = WB_MAX_FRAMELEN;
 			LOG(("ETHER_GETFRAMESIZE\n"));
 			if (len < sizeof(frameSize))
 				return B_BAD_VALUE;
 			return user_memcpy(arg, &frameSize, sizeof(frameSize));
-			// SPDX-SnippetEnd
 		}
+			// SPDX-SnippetEnd
 			
 		case ETHER_GET_LINK_STATE:
 		{
