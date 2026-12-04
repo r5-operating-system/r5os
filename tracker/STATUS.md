@@ -4,21 +4,21 @@ Gegenereerd door `scripts/tracker-report.py`. Niet met de hand bewerken.
 
 | R5-status | Aantal |
 |---|---|
-| open | 3661 |
+| open | 3657 |
 | in-progress | 8 |
-| fixed | 158 |
+| fixed | 161 |
 | wontfix | 0 |
-| not-applicable | 109 |
+| not-applicable | 110 |
 | **totaal in tracker** | **3936** |
 | open bij Haiku (laatste import) | 3936 |
 
-Nog open in R5OS: **2373** bugs, **1244** enhancements, rest overig (van 3669 open/bezig).
+Nog open in R5OS: **2369** bugs, **1244** enhancements, rest overig (van 3665 open/bezig).
 
 ## Type
 
 | Type | Aantal |
 |---|---|
-| bug | 2373 |
+| bug | 2369 |
 | enhancement | 1244 |
 | task | 52 |
 
@@ -26,7 +26,7 @@ Nog open in R5OS: **2373** bugs, **1244** enhancements, rest overig (van 3669 op
 
 | Priority | Aantal |
 |---|---|
-| normal | 3392 |
+| normal | 3388 |
 | low | 247 |
 | high | 28 |
 | critical | 1 |
@@ -36,7 +36,7 @@ Nog open in R5OS: **2373** bugs, **1244** enhancements, rest overig (van 3669 op
 
 | Milestone | Aantal |
 |---|---|
-| Unscheduled | 2907 |
+| Unscheduled | 2903 |
 | R1 | 414 |
 | R1.1 | 296 |
 | R1/beta7 | 25 |
@@ -47,7 +47,7 @@ Nog open in R5OS: **2373** bugs, **1244** enhancements, rest overig (van 3669 op
 
 | Component | Aantal |
 |---|---|
-| Applications/Tracker | 170 |
+| Applications/Tracker | 168 |
 | Servers/app_server | 161 |
 | Kits/Interface Kit | 152 |
 | System/Kernel | 149 |
@@ -165,7 +165,7 @@ Nog open in R5OS: **2373** bugs, **1244** enhancements, rest overig (van 3669 op
 | [#16002](https://dev.haiku-os.org/ticket/16002) | new | Applications/Mail | Mail: Untranslated strings | claude/issues-2-prefs |
 | [#16057](https://dev.haiku-os.org/ticket/16057) | new | Servers/media_addon_server | "multi_audio audio output" occupies whole CPU indefinitely |  |
 | [#16103](https://dev.haiku-os.org/ticket/16103) | new | Preferences/Printers | [Printers] Make default changes "No pending jobs" text | claude/issues-2-prefs |
-| … | | | *78 meer in r5-status.tsv* | |
+| … | | | *81 meer in r5-status.tsv* | |
 
 ## Nog open (eerste 80)
 
@@ -251,5 +251,5 @@ Nog open in R5OS: **2373** bugs, **1244** enhancements, rest overig (van 3669 op
 | [#2532](https://dev.haiku-os.org/ticket/2532) | assigned | Drivers/Graphics/NeoMagic | broken Video/Audio on Dell Latitude LS [NeoMagic chipset] |  |
 | [#2551](https://dev.haiku-os.org/ticket/2551) | assigned | Applications/Tracker | [Tracker]: Copy To shows wrong content of Desktop directory when selecting a bfs volume on a usb stick |  |
 | [#2615](https://dev.haiku-os.org/ticket/2615) | assigned | Kits/Interface Kit | Improved keyboard navigation with triggers |  |
-| … | | | *3581 meer in r5-status.tsv* | |
+| … | | | *3577 meer in r5-status.tsv* | |
 
