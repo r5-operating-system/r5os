@@ -3831,7 +3831,7 @@ id	r5_status	branch	commit	notes
 20289	open			
 20290	open			
 20292	open			
-20293	open			
+20293	fixed	main	7566a1804ac	app_server: ~ServerApp waits for all its windows (GitHub #3933, PR #4910); app_quit_stress PASS in QEMU (Painter, Skia on Lavapipe)
 20294	open			
 20295	open			
 20296	open			
