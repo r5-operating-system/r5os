@@ -98,6 +98,14 @@ private:
 			bigtime_t			fRenewalTime;
 			bigtime_t			fRebindingTime;
 			bigtime_t			fLeaseTime;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
+			bigtime_t			fRenewalDuration;
+			bigtime_t			fRebindingDuration;
+			bigtime_t			fLeaseDuration;
+			// SPDX-SnippetEnd
 			status_t			fStatus;
 };
 

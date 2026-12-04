@@ -436,6 +436,12 @@ AutoconfigLooper::_ConfigureIPv4Failed()
 	BMessage address;
 	address.AddInt32("family", AF_INET);
 	address.AddString("address", string);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	address.AddString("mask", "255.255.0.0");
+	address.AddString("broadcast", "169.254.255.255");
+	// SPDX-SnippetEnd
 	message.AddMessage("address", &address);
 
 	fTarget.SendMessage(&message);

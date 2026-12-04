@@ -654,6 +654,39 @@ socket_timeout::Shift(int socket, bigtime_t stateMaxTime, const char* device)
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+static void
+replace_string_field(BMessage& target, BMessage& source, const char* name)
+{
+	if (!source.HasString(name))
+		return;
+
+	target.RemoveName(name);
+	const char* value = NULL;
+	for (int32 index = 0; source.FindString(name, index, &value) == B_OK;
+		index++) {
+		target.AddString(name, value);
+	}
+}
+
+
+static void
+replace_int32_field(BMessage& target, BMessage& source, const char* name)
+{
+	if (!source.HasInt32(name))
+		return;
+
+	int32 value;
+	if (source.FindInt32(name, &value) != B_OK)
+		return;
+	target.RemoveName(name);
+	target.AddInt32(name, value);
+}
+// SPDX-SnippetEnd
+
+
 DHCPClient::DHCPClient(BMessenger target, const char* device)
 	:
 	AutoconfigClient("dhcp", target, device),
@@ -667,7 +700,15 @@ DHCPClient::DHCPClient(BMessenger target, const char* device)
 	fRequestTime(0),
 	fRenewalTime(0),
 	fRebindingTime(0),
-	fLeaseTime(0)
+	fLeaseTime(0),
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	fRenewalDuration(0),
+	fRebindingDuration(0),
+	fLeaseDuration(0)
+	// SPDX-SnippetEnd
 {
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
@@ -805,8 +846,6 @@ DHCPClient::_Negotiate()
 		return errno;
 	}
 
-	bigtime_t previousLeaseTime = fLeaseTime;
-
 	status_t status = B_OK;
 	while (state != BOUND && fNegotiateThread != -1) {
 		status = _StateTransition(socket, state);
@@ -816,23 +855,23 @@ DHCPClient::_Negotiate()
 
 	close(socket);
 
-	if (fLeaseTime == 0)
-		fLeaseTime = previousLeaseTime;
-	if (fLeaseTime == 0)
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-		// SPDX-License-Identifier: MIT
-		fLeaseTime = 60 * 1000000LL;
-		// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	if (fLeaseDuration == 0)
+		fLeaseDuration = 60 * 1000000LL;
+	if (fRenewalDuration == 0 || fRenewalDuration >= fLeaseDuration)
+		fRenewalDuration = fLeaseDuration / 2;
+	if (fRebindingDuration == 0 || fRebindingDuration <= fRenewalDuration
+		|| fRebindingDuration >= fLeaseDuration) {
+		fRebindingDuration = fLeaseDuration * 7 / 8;
+	}
 
-	if (fRenewalTime == 0)
-		fRenewalTime = fLeaseTime / 2;
-	if (fRebindingTime == 0)
-		fRebindingTime = fLeaseTime * 7 / 8;
-	fLeaseTime += fRequestTime;
-	fRenewalTime += fRequestTime;
-	fRebindingTime += fRequestTime;
+	fLeaseTime = fRequestTime + fLeaseDuration;
+	fRenewalTime = fRequestTime + fRenewalDuration;
+	fRebindingTime = fRequestTime + fRebindingDuration;
+	// SPDX-SnippetEnd
 	_RestartLease(fRenewalTime);
 
 	fStatus = status;
@@ -851,6 +890,12 @@ DHCPClient::_Negotiate()
 
 	// configure resolver
 	reply.MakeEmpty();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	fResolverConfiguration.RemoveName("device");
+	// SPDX-SnippetEnd
 	fResolverConfiguration.AddString("device", Device());
 	status = Target().SendMessage(&fResolverConfiguration, &reply);
 	if (status == B_OK)
@@ -913,25 +958,36 @@ DHCPClient::_GotMessage(dhcp_state& state, dhcp_message* message,
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			// SPDX-License-Identifier: MIT
 			if (type == DHCP_ACK) {
-				// Renewals reuse the configuration built from the original
-				// offer. Replace the lease-dependent fields with the values
-				// in this ACK while preserving anything the server did not
-				// repeat, then net_server applies the complete configuration
-				// again when the negotiation finishes.
+				if (message->your_address != fAssignedAddress)
+					return B_BAD_VALUE;
+
+				// Parse the ACK into separate messages first. A repeated
+				// option replaces the old lease's value, while an omitted
+				// option keeps the value from the original offer. This also
+				// avoids duplicate BMessage fields on every renewal.
+				BMessage ackAddress;
+				BMessage ackResolver(kMsgConfigureResolver);
+				_ParseOptions(*message, ackAddress, ackResolver,
+					receivedSize);
+
 				BMessage address;
 				if (fConfiguration.FindMessage("address", &address) != B_OK) {
 					address.AddString("family", "inet");
 					address.AddString("address",
 						_AddressToString(fAssignedAddress));
 				}
-				address.RemoveName("mask");
-				address.RemoveName("gateway");
-				address.RemoveName("broadcast");
-				fResolverConfiguration.MakeEmpty();
-				_ParseOptions(*message, address, fResolverConfiguration,
-					receivedSize);
+				replace_string_field(address, ackAddress, "mask");
+				replace_string_field(address, ackAddress, "gateway");
+				replace_string_field(address, ackAddress, "broadcast");
 				fConfiguration.RemoveName("address");
 				fConfiguration.AddMessage("address", &address);
+
+				replace_string_field(fResolverConfiguration, ackResolver,
+					"nameserver");
+				replace_int32_field(fResolverConfiguration, ackResolver,
+					"nameserver_count");
+				replace_string_field(fResolverConfiguration, ackResolver,
+					"domain");
 			// SPDX-SnippetEnd
 
 				// our address request has been acknowledged
@@ -945,13 +1001,16 @@ DHCPClient::_GotMessage(dhcp_state& state, dhcp_message* message,
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			// SPDX-License-Identifier: MIT
 			if (type == DHCP_NACK) {
-			// SPDX-SnippetEnd
 				// server reject our request on previous assigned address
 				// back to square one...
 				fAssignedAddress = 0;
+				fLeaseDuration = 0;
+				fRenewalDuration = 0;
+				fRebindingDuration = 0;
 				state = INIT;
 				return B_OK;
 			}
+			// SPDX-SnippetEnd
 
 		default:
 			return B_BAD_VALUE;
@@ -1073,7 +1132,13 @@ DHCPClient::_RestartLease(bigtime_t leaseTime)
 		return;
 
 	BMessage lease(kMsgLeaseTime);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	delete fRunner;
 	fRunner = new BMessageRunner(this, &lease, leaseTime - system_time(), 1);
+	// SPDX-SnippetEnd
 }
 
 
@@ -1198,7 +1263,7 @@ DHCPClient::_ParseOptions(dhcp_message& message, BMessage& address,
 				if (lease == 0)
 					lease = 60;
 				syslog(LOG_DEBUG, "  lease time: %lu seconds\n", lease);
-				fLeaseTime = (bigtime_t)lease * 1000000LL;
+				fLeaseDuration = (bigtime_t)lease * 1000000LL;
 				break;
 			}
 			case OPTION_RENEWAL_TIME:
@@ -1209,7 +1274,7 @@ DHCPClient::_ParseOptions(dhcp_message& message, BMessage& address,
 				memcpy(&renewal, data, sizeof(renewal));
 				renewal = ntohl(renewal);
 				syslog(LOG_DEBUG, "  renewal time: %lu seconds\n", renewal);
-				fRenewalTime = (bigtime_t)renewal * 1000000LL;
+				fRenewalDuration = (bigtime_t)renewal * 1000000LL;
 				break;
 			}
 			case OPTION_REBINDING_TIME:
@@ -1220,7 +1285,7 @@ DHCPClient::_ParseOptions(dhcp_message& message, BMessage& address,
 				memcpy(&rebinding, data, sizeof(rebinding));
 				rebinding = ntohl(rebinding);
 				syslog(LOG_DEBUG, "  rebinding time: %lu seconds\n", rebinding);
-				fRebindingTime = (bigtime_t)rebinding * 1000000LL;
+				fRebindingDuration = (bigtime_t)rebinding * 1000000LL;
 				break;
 			}
 			// SPDX-SnippetEnd
