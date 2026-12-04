@@ -9,6 +9,30 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-04 - Network: DHCPv6 answers are checked before use
+
+- Problem: the DHCPv6 client checked the message type and transaction ID,
+  but it did not require the server DUID or the echoed client DUID that
+  RFC 8415 sections 16.3 and 16.10 require. New transaction IDs were also
+  only incremented, so the next 24-bit ID was easy to predict. A malformed
+  option could be partly used, a status option shorter than two bytes was
+  read as success, and an IA address was accepted even when it was not a
+  usable unicast address or its preferred lifetime was above its valid
+  lifetime.
+- What changed: Advertise and Reply messages without a Server Identifier,
+  without the client's own Client Identifier, or with a truncated top-level
+  option are ignored. Each new exchange gets a random transaction ID;
+  retransmissions keep the same ID. Malformed status options fail instead
+  of succeeding. Unspecified, loopback, multicast, link-local and IPv4-mapped
+  or IPv4-compatible IA addresses are ignored, as are addresses whose
+  preferred lifetime is greater than their valid lifetime. Unusable DNS
+  server addresses are skipped; link-local DNS servers remain valid.
+- Limits: this validates the messages the client uses; it does not yet
+  check every option combination RFC 8415 allows in each message type. No
+  DHCPv6 server, relay, malicious-packet, renewal, or real-LAN test ran.
+- Test: AMD64 `jam -q -j4 net_server` rebuilt the DHCPv6 objects and
+  linked `net_server`. No full image build or QEMU boot.
+
 ## 2026-12-04 - Writan round 7: floating pictures, TOC page numbers, Layout menu, AutoCorrect, Symbol, German hyphenation (build 10092)
 
 - **Problem:** a floating picture from Word stood on its own lines (#4831); a table of contents saved by Writan had no page numbers and its dot leader ran past the number (#4834, #4837); Writan had no Layout menu, no newspaper columns, no Change case, no Insert > Symbol and no AutoCorrect; German had no hyphenation. Round 7 of `generated/WRITAN-ROUND7-PROMPT.md`, parts a to e and the patterns of h.
