@@ -101,6 +101,10 @@ struct DocumentLayout::Box {
 	int32			note = 0;		// of B_NOTE_FLOW
 	bool			border = false;	// a text box: chosen by its edge only
 	int32			paragraphChange = 0;	// a tracked change of its end
+	// Of an image (round 7): its wrap, and where it stood in the text: the
+	// left of its column and the top of its place, from the page's edges.
+	int32			imageWrap = 0;
+	BPoint			anchor;
 };
 
 
@@ -171,6 +175,8 @@ struct DocumentLayout::Decoration {
 	rgb_color		fill = {};
 	uint32			flags = 0;
 	std::shared_ptr<BDocumentKit::BChartBlock> chart;
+	// Of an image: drawn over the text (In front of text).
+	bool			front = false;
 };
 
 
@@ -195,6 +201,77 @@ hash_value(uint64_t hash, const T& value)
 {
 	return hash_bytes(hash, &value, sizeof(value));
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+// SPDX-License-Identifier: MIT
+// The outline Tight wrapping follows: a picture's opaque pixels, the first
+// and last opaque cell of each row of a grid of at most 48 rows laid over
+// it (craft-libs wordmodel/src/wrap.rs, alpha_outline()). `rect` is the
+// picture with `beside` on either side and `caption` below it; `rows` gets
+// a band for each row that has opaque pixels, `beside` wider each way. A
+// picture without alpha keeps its rectangle (no rows).
+static void
+tight_rows(const BBitmap& bitmap, const BRect& rect, float beside,
+	float caption, std::vector<BRect>& rows)
+{
+	rows.clear();
+	if (bitmap.ColorSpace() != B_RGBA32)
+		return;
+	const int32 kGrid = 48;
+	int32 width = bitmap.Bounds().IntegerWidth() + 1;
+	int32 height = bitmap.Bounds().IntegerHeight() + 1;
+	if (width < 1 || height < 1)
+		return;
+	const uint8* bits = (const uint8*)bitmap.Bits();
+	int32 stride = bitmap.BytesPerRow();
+	int32 grid = std::min(kGrid, height);
+	int32 xStep = std::max<int32>(1, width / (kGrid * 2));
+	float pictureLeft = rect.left + beside;
+	float pictureWidth = rect.Width() - 2 * beside;
+	float pictureHeight = rect.Height() - caption;
+	bool full = true;
+	for (int32 g = 0; g < grid; g++) {
+		int32 rowFrom = g * height / grid;
+		int32 rowTo = std::max(rowFrom + 1, (g + 1) * height / grid);
+		int32 yStep = std::max<int32>(1, (rowTo - rowFrom) / 4);
+		int32 first = -1;
+		int32 last = -1;
+		for (int32 row = rowFrom; row < rowTo; row += yStep) {
+			const uint8* line = bits + row * stride;
+			for (int32 x = 0; x < width; x += xStep) {
+				// B_RGBA32 is B, G, R, A.
+				if (line[x * 4 + 3] < 16)
+					continue;
+				if (first < 0 || x < first)
+					first = x;
+				if (x > last)
+					last = x;
+			}
+		}
+		float top = rect.top + pictureHeight * g / grid;
+		float bottom = rect.top + pictureHeight * (g + 1) / grid;
+		if (first < 0) {
+			full = false;
+			continue;
+		}
+		if (first > xStep || last + 2 * xStep < width)
+			full = false;
+		rows.push_back(BRect(
+			pictureLeft + pictureWidth * first / width - beside, top,
+			pictureLeft + pictureWidth * (last + xStep) / width + beside,
+			bottom));
+	}
+	if (full) {
+		rows.clear();
+		return;
+	}
+	if (caption > 0)
+		rows.push_back(BRect(rect.left, rect.top + pictureHeight, rect.right,
+			rect.bottom));
+}
+// SPDX-SnippetEnd
 
 
 static uint64_t
@@ -1096,6 +1173,15 @@ DocumentLayout::_Layout(const BDocument& document)
 	}
 	fWidth = maxWidth + 2 * kPageGap;
 
+	// The floating pictures that text runs beside (round 7), on the page and
+	// from its left and top edges.
+	struct Floating {
+		int32			page;
+		BRect			rect;
+		std::vector<BRect> rows;	// of a tight one: its outline
+	};
+	std::vector<Floating> floats;
+
 	float pageTop = kPageGap;
 	for (int32 s = 0; s < document.CountSections(); s++) {
 		BSection* section = document.SectionAt(s);
@@ -1462,9 +1548,18 @@ DocumentLayout::_Layout(const BDocument& document)
 				const image_format& format = image->Format();
 				float width = std::max(4.0f, format.width);
 				float height = std::max(4.0f, format.height);
-				if (width > column) {
-					height *= column / width;
-					width = column;
+				// Round 7: a floating picture is placed on the page and
+				// takes no room in the text; the text beside it leaves room
+				// for it (square, tight, top and bottom) or not (behind, in
+				// front). A top-and-bottom picture without a place of its
+				// own stays in the text, as before.
+				bool positioned = (format.flags & B_IMAGE_POSITIONED) != 0;
+				bool floating = format.wrap != B_IMAGE_WRAP_INLINE
+					&& (format.wrap != B_IMAGE_WRAP_TOP_BOTTOM || positioned);
+				float widest = floating ? textWidth : column;
+				if (width > widest) {
+					height *= widest / width;
+					width = widest;
 				}
 				float room = textBottom() - setup.top_margin;
 				float fit = room - 24;
@@ -1477,9 +1572,11 @@ DocumentLayout::_Layout(const BDocument& document)
 				const char* caption = image->Caption();
 				bool hasCaption = caption != NULL && caption[0] != '\0';
 				float total = height + (hasCaption ? 18 : 0);
-				if (!pageEmpty)
+				if (!floating && !pageEmpty)
 					y += 6;
-				if (!pageEmpty && y + total > textBottom())
+				if (!pageEmpty && y + total > textBottom()
+					&& (!floating || !positioned
+						|| format.vertical == B_IMAGE_RELATIVE_PARAGRAPH))
 					nextColumn();
 				float left = 0;
 				if (format.wrap == B_IMAGE_WRAP_SQUARE_RIGHT
@@ -1489,12 +1586,50 @@ DocumentLayout::_Layout(const BDocument& document)
 				else if (format.wrap != B_IMAGE_WRAP_SQUARE_LEFT
 					&& format.alignment == B_PARAGRAPH_ALIGN_CENTER)
 					left = (column - width) / 2;
+				// From the page's left and top edges.
+				float pictureX = fColumnX + left;
+				float pictureY = y;
+				if (floating && positioned) {
+					float areaLeft = fColumnX;
+					float areaWidth = column;
+					if (format.horizontal == B_IMAGE_RELATIVE_PAGE) {
+						areaLeft = 0;
+						areaWidth = setup.width;
+					} else if (format.horizontal == B_IMAGE_RELATIVE_MARGIN) {
+						areaLeft = setup.left_margin;
+						areaWidth = textWidth;
+					}
+					if ((format.flags & B_IMAGE_ALIGNED) == 0)
+						pictureX = areaLeft + format.x;
+					else if (format.alignment == B_PARAGRAPH_ALIGN_RIGHT)
+						pictureX = areaLeft + areaWidth - width;
+					else if (format.alignment == B_PARAGRAPH_ALIGN_CENTER)
+						pictureX = areaLeft + (areaWidth - width) / 2;
+					else
+						pictureX = areaLeft;
+					if (format.vertical == B_IMAGE_RELATIVE_PAGE)
+						pictureY = format.y;
+					else if (format.vertical == B_IMAGE_RELATIVE_MARGIN)
+						pictureY = setup.top_margin + format.y;
+					else
+						pictureY = y + format.y;
+				}
+				if (floating) {
+					// On the page, all of it.
+					pictureX = std::max(0.0f, std::min(pictureX,
+						setup.width - width));
+					pictureY = std::max(0.0f, std::min(pictureY,
+						setup.height - total));
+				}
+				left = pictureX - fColumnX;
 				const PageBox& current = fPages.back();
-				box.frame.Set(current.frame.left + fColumnX + left,
-					current.frame.top + y,
-					current.frame.left + fColumnX + left + width,
-					current.frame.top + y + height);
+				box.frame.Set(current.frame.left + pictureX,
+					current.frame.top + pictureY,
+					current.frame.left + pictureX + width,
+					current.frame.top + pictureY + height);
 				box.framePage = (int32)fPages.size() - 1;
+				box.imageWrap = format.wrap;
+				box.anchor.Set(fColumnX, y);
 
 				// The picture, decoded once for as long as it is shown.
 				uint64_t key = 14695981039346656037ULL;
@@ -1527,17 +1662,58 @@ DocumentLayout::_Layout(const BDocument& document)
 				decoration.color = make_color(0, 0, 0, 255);
 				decoration.width = 0;
 				decoration.box = (int32)fBoxes.size();
+				decoration.front = format.wrap == B_IMAGE_WRAP_IN_FRONT;
 				fDecorations.push_back(decoration);
+				decoration.front = false;
 				if (hasCaption) {
 					decoration.kind = Decoration::kCaption;
-					decoration.rect.Set(box.frame.left - left,
-						box.frame.bottom + 2,
-						box.frame.left - left + column, box.frame.bottom + 18);
+					if (floating)
+						decoration.rect.Set(box.frame.left,
+							box.frame.bottom + 2, box.frame.right,
+							box.frame.bottom + 18);
+					else
+						decoration.rect.Set(box.frame.left - left,
+							box.frame.bottom + 2, box.frame.left - left
+								+ column, box.frame.bottom + 18);
 					decoration.text = caption;
 					fDecorations.push_back(decoration);
 				}
-				y += total + 6;
-				pageEmpty = false;
+				if (!floating) {
+					y += total + 6;
+					pageEmpty = false;
+				} else if (format.wrap != B_IMAGE_WRAP_BEHIND
+					&& format.wrap != B_IMAGE_WRAP_IN_FRONT) {
+					// The room the text leaves it, Word's distance from
+					// the text: 9 points beside it (wp:anchor distL and
+					// distR), none above and below.
+					const float kBeside = 9;
+					Floating room;
+					room.page = box.framePage;
+					room.rect.Set(pictureX - kBeside, pictureY,
+						pictureX + width + kBeside, pictureY + total);
+					if (format.wrap == B_IMAGE_WRAP_TIGHT
+						&& box.bitmap != NULL)
+						tight_rows(*box.bitmap, room.rect, kBeside,
+							hasCaption ? 18 : 0, room.rows);
+					// No text on the side the wrap leaves empty.
+					bool noLeft = format.wrap == B_IMAGE_WRAP_TOP_BOTTOM
+						|| format.wrap == B_IMAGE_WRAP_SQUARE_LEFT
+						|| (format.wrap != B_IMAGE_WRAP_SQUARE_RIGHT
+							&& format.side == B_IMAGE_SIDE_RIGHT);
+					bool noRight = format.wrap == B_IMAGE_WRAP_TOP_BOTTOM
+						|| format.wrap == B_IMAGE_WRAP_SQUARE_RIGHT
+						|| (format.wrap != B_IMAGE_WRAP_SQUARE_LEFT
+							&& format.side == B_IMAGE_SIDE_LEFT);
+					for (size_t r = 0; r <= room.rows.size(); r++) {
+						BRect& rect = r < room.rows.size() ? room.rows[r]
+							: room.rect;
+						if (noLeft)
+							rect.left = -1e6f;
+						if (noRight)
+							rect.right = 1e6f;
+					}
+					floats.push_back(room);
+				}
 				fBoxes.push_back(box);
 				continue;
 			}
@@ -1577,6 +1753,44 @@ DocumentLayout::_Layout(const BDocument& document)
 				? section->BlockAt(b + 1) : NULL;
 			if (!pageEmpty && !same_contextual(previous, block))
 				y += paragraphAttributes.space_before;
+			// Beside the floating pictures of the page (round 7): laid out
+			// again with the room they take, from where the paragraph starts.
+			std::vector<LayoutExclusion> rooms;
+			for (size_t f = 0; f < floats.size(); f++) {
+				if (floats[f].page != (int32)fPages.size() - 1)
+					continue;
+				const std::vector<BRect>& rows = floats[f].rows;
+				size_t count = rows.empty() ? 1 : rows.size();
+				for (size_t r = 0; r < count; r++) {
+					const BRect& rect = rows.empty() ? floats[f].rect : rows[r];
+					if (rect.bottom <= y || rect.top >= textBottom())
+						continue;
+					LayoutExclusion room;
+					room.top = rect.top - y;
+					room.bottom = rect.bottom - y;
+					room.left = rect.left - fColumnX;
+					room.right = rect.right - fColumnX;
+					rooms.push_back(room);
+				}
+			}
+			if (!rooms.empty()) {
+				input.exclusions = rooms;
+				uint64_t wrapped = hash;
+				for (size_t r = 0; r < rooms.size(); r++) {
+					wrapped = hash_value(wrapped, rooms[r].top);
+					wrapped = hash_value(wrapped, rooms[r].bottom);
+					wrapped = hash_value(wrapped, rooms[r].left);
+					wrapped = hash_value(wrapped, rooms[r].right);
+				}
+				std::map<uint64_t, Box>::iterator again = old.find(wrapped);
+				if (again != old.end())
+					box.layout = again->second.layout;
+				else {
+					box.layout.reset(new ParagraphLayout);
+					box.layout->Layout(input, Fonts());
+				}
+				box.hash = wrapped;
+			}
 			placeLines(box);
 			if (!same_contextual(block, next))
 				y += paragraphAttributes.space_after;
@@ -2498,10 +2712,41 @@ DocumentLayout::ImageAt(BPoint point, document_location* position) const
 		// The text of a text box takes the click; its edge chooses it.
 		if (box.border && box.frame.InsetByCopy(5, 5).Contains(point))
 			continue;
+		// A picture behind the text: the text over it takes the click.
+		if (box.imageWrap == BDocumentKit::B_IMAGE_WRAP_BEHIND) {
+			bool text = false;
+			for (size_t l = 0; l < fLines.size() && !text; l++) {
+				const LineRef& line = fLines[l];
+				text = point.x >= line.x && point.x <= line.right
+					&& point.y >= line.top && point.y <= line.bottom;
+			}
+			if (text)
+				continue;
+		}
 		*position = make_position(box.section, box.block, 0);
 		return true;
 	}
 	return false;
+}
+
+
+bool
+DocumentLayout::ImagePlace(const document_location& position, BRect* page,
+	BRect* frame, BPoint* anchor, page_setup* setup) const
+{
+	document_location where = position;
+	where.cell = 0;
+	int32 index = _BoxIndex(where);
+	if (index < 0 || fBoxes[index].framePage < 0
+		|| fBoxes[index].framePage >= (int32)fPages.size())
+		return false;
+	const Box& box = fBoxes[index];
+	const PageBox& pageBox = fPages[box.framePage];
+	*page = pageBox.frame;
+	*frame = box.frame;
+	*anchor = box.anchor;
+	*setup = pageBox.setup;
+	return true;
 }
 
 
@@ -3269,7 +3514,7 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 	for (int32 pass = 0; pass < 3; pass++) {
 		for (size_t i = 0; i < fDecorations.size(); i++) {
 			const Decoration& decoration = fDecorations[i];
-			if (decoration.page != index)
+			if (decoration.page != index || decoration.front)
 				continue;
 			int32 kind = decoration.kind;
 			if ((pass == 0) != (kind == Decoration::kFill)
@@ -3297,26 +3542,8 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 					view->SetPenSize(1);
 					break;
 				case Decoration::kImage:
-				{
-					BBitmap* bitmap = fBoxes[decoration.box].bitmap.get();
-					if (bitmap != NULL) {
-						view->SetDrawingMode(B_OP_ALPHA);
-						view->SetBlendingMode(B_PIXEL_ALPHA,
-							B_ALPHA_OVERLAY);
-						view->DrawBitmap(bitmap, bitmap->Bounds(), rect,
-							B_FILTER_BITMAP_BILINEAR);
-						view->SetDrawingMode(B_OP_COPY);
-					} else {
-						// A picture no translator reads: its place.
-						view->SetHighColor(236, 238, 242);
-						view->FillRect(rect);
-						view->SetHighColor(170, 176, 186);
-						view->StrokeRect(rect);
-						view->StrokeLine(rect.LeftTop(), rect.RightBottom());
-						view->StrokeLine(rect.LeftBottom(), rect.RightTop());
-					}
+					_DrawImage(view, decoration, rect);
 					break;
-				}
 				case Decoration::kShape:
 					_DrawShape(view, decoration, rect);
 					break;
@@ -3375,11 +3602,15 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 						int32 count = dot > 0
 							? (int32)((right - 4 - textEnd - 4) / dot) : 0;
 						if (decoration.leader && count > 0) {
-							std::string dots;
-							for (int32 d = 0; d < count; d++)
-								dots += " .";
-							view->DrawString(dots.c_str(),
-								BPoint(right - 4 - count * dot, baseline));
+							// Each dot at its own place, counted back from
+							// the number: one string of dots is laid out with
+							// the advances of the zoomed font, which add up
+							// past the number (#4837).
+							float period = font.StringWidth(".");
+							for (int32 d = 0; d < count; d++) {
+								view->DrawString(".", BPoint(right - 4
+									- d * dot - period, baseline));
+							}
 						}
 					}
 					view->SetDrawingMode(B_OP_COPY);
@@ -3566,6 +3797,56 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 				_DrawShaped(view, hyphen, x, lineBaseline);
 			}
 		}
+	}
+
+	// Pictures in front of the text (round 7).
+	for (size_t i = 0; i < fDecorations.size(); i++) {
+		const Decoration& decoration = fDecorations[i];
+		if (decoration.page == index && decoration.front)
+			_DrawImage(view, decoration,
+				decoration.rect.OffsetByCopy(-offset.x, -offset.y));
+	}
+}
+
+
+void
+DocumentLayout::_DrawImage(BView* view, const Decoration& decoration,
+	BRect rect) const
+{
+	BBitmap* bitmap = fBoxes[decoration.box].bitmap.get();
+	if (bitmap != NULL) {
+		view->SetDrawingMode(B_OP_ALPHA);
+		view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		view->DrawBitmap(bitmap, bitmap->Bounds(), rect,
+			B_FILTER_BITMAP_BILINEAR);
+		view->SetDrawingMode(B_OP_COPY);
+	} else {
+		// A picture no translator reads: its place.
+		view->SetHighColor(236, 238, 242);
+		view->FillRect(rect);
+		view->SetHighColor(170, 176, 186);
+		view->StrokeRect(rect);
+		view->StrokeLine(rect.LeftTop(), rect.RightBottom());
+		view->StrokeLine(rect.LeftBottom(), rect.RightTop());
+	}
+}
+
+
+void
+DocumentLayout::AddPageNumbers(BMessage* extension) const
+{
+	if (extension == NULL)
+		return;
+	for (std::map<std::pair<int32, int32>, int32>::const_iterator i
+			= fHeadingPages.begin(); i != fHeadingPages.end(); i++) {
+		extension->AddInt32(R5_DOCUMENT_PAGES_HEADING_SECTION, i->first.first);
+		extension->AddInt32(R5_DOCUMENT_PAGES_HEADING_BLOCK, i->first.second);
+		extension->AddInt32(R5_DOCUMENT_PAGES_HEADING_PAGE, i->second);
+	}
+	for (std::map<int32, int32>::const_iterator i = fBookmarkPages.begin();
+			i != fBookmarkPages.end(); i++) {
+		extension->AddInt32(R5_DOCUMENT_PAGES_BOOKMARK, i->first);
+		extension->AddInt32(R5_DOCUMENT_PAGES_BOOKMARK_PAGE, i->second);
 	}
 }
 

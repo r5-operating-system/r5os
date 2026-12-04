@@ -107,6 +107,9 @@ ParagraphLayout::ParagraphLayout()
 	:
 	fRtl(false),
 	fHeight(0),
+	fLineLeft(0),
+	fLineRight(0),
+	fLineSkip(0),
 	fBidi(NULL)
 {
 }
@@ -575,6 +578,9 @@ ParagraphLayout::_BreakLines()
 		float available = fInput.width - fInput.leftIndent
 			- fInput.rightIndent - firstIndent;
 		float startX = fInput.leftIndent + (fRtl ? 0 : firstIndent);
+		_Exclusions(firstIndent);
+		available -= fLineLeft + fLineRight;
+		startX += fLineLeft;
 
 		int32_t chosen = -1;
 		bool hard = false;
@@ -653,6 +659,63 @@ ParagraphLayout::_BreakLines()
 }
 
 
+// The room the floating pictures leave the next line (round 7): which side
+// it runs on, and how far down it moves when neither side has room. The
+// line's height is not known before it is built; the one before, or the
+// paragraph's first font, stands in for it.
+void
+ParagraphLayout::_Exclusions(float firstIndent)
+{
+	fLineLeft = fLineRight = fLineSkip = 0;
+	if (fInput.exclusions.empty())
+		return;
+
+	float textLeft = fInput.leftIndent + (fRtl ? 0 : firstIndent);
+	float textRight = fInput.width - fInput.rightIndent
+		- (fRtl ? firstIndent : 0);
+	float estimate;
+	if (!fLines.empty())
+		estimate = fLines.back().height;
+	else {
+		float size = fInput.runs.empty() || fInput.runs[0].size <= 0
+			? 11 : fInput.runs[0].size;
+		estimate = size * 1.2f
+			* (fInput.lineSpacing > 0 ? fInput.lineSpacing : 1);
+	}
+	// Narrower than this, a line moves below the picture.
+	const float kNarrowest = 36;
+
+	float skip = 0;
+	for (int32_t pass = 0; pass < 64; pass++) {
+		float top = fHeight + skip;
+		float bottom = top + estimate;
+		float left = textLeft;
+		float right = textRight;
+		float below = -1;
+		for (size_t i = 0; i < fInput.exclusions.size(); i++) {
+			const LayoutExclusion& room = fInput.exclusions[i];
+			if (room.bottom <= top || room.top >= bottom
+				|| room.right <= left || room.left >= right)
+				continue;
+			if (textRight - room.right >= room.left - textLeft)
+				left = std::max(left, room.right);
+			else
+				right = std::min(right, room.left);
+			if (below < 0 || room.bottom < below)
+				below = room.bottom;
+		}
+		if (right - left >= kNarrowest || below < 0) {
+			fLineLeft = left - textLeft;
+			fLineRight = textRight - right;
+			fLineSkip = skip;
+			return;
+		}
+		skip = below - fHeight;
+	}
+	fLineSkip = skip;
+}
+
+
 void
 ParagraphLayout::_BuildLine(int32_t start, int32_t end, bool last,
 	bool hardBreak, bool hyphen)
@@ -676,6 +739,8 @@ ParagraphLayout::_BuildLine(int32_t start, int32_t end, bool last,
 	float columnLeft = fInput.leftIndent + (fRtl ? 0 : firstIndent);
 	float columnRight = fInput.width - fInput.rightIndent
 		- (fRtl ? firstIndent : 0);
+	columnLeft += fLineLeft;
+	columnRight -= fLineRight;
 
 	// Visual runs of the line (UAX #9, L1 and L2).
 	std::vector<std::pair<int32_t, int32_t> > visual;
@@ -878,6 +943,9 @@ ParagraphLayout::_BuildLine(int32_t start, int32_t end, bool last,
 	line.height = natural * (fInput.lineSpacing > 0 ? fInput.lineSpacing : 1);
 	line.top = fHeight;
 	line.baseline = line.top + line.ascent + lineGap / 2;
+	// Below a floating picture that left no room beside it.
+	line.height += fLineSkip;
+	line.baseline += fLineSkip;
 	fHeight += line.height;
 	fLines.push_back(line);
 }

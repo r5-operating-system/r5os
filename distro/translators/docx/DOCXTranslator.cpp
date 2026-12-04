@@ -182,7 +182,7 @@ DOCXTranslator::Translate(BPositionIO* source, const translator_info* info,
 		status = document.Unflatten(source);
 		if (status != B_OK)
 			return status;
-		return document_to_docx(document, *target);
+		return document_to_docx(document, *target, extension);
 	}
 	if (outType != BDocumentKit::R5_DOCUMENT_FORMAT)
 		return B_NO_TRANSLATOR;

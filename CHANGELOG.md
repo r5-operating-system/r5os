@@ -22,6 +22,79 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - Tested (4 Dec 2026, AMD64): two builds with `scripts/build-locked.sh` (exit 0) and two QEMU boots with KVM on a private image copy, signed in as a standard person with the lock opened. Screenshots in `generated/connections-checks/boot1` and `boot2`. Boot 1: the page fits 1030x610; a bad IPv4 address, a router outside the subnet and a mask with holes are refused with the field marked; a bad DNS server is refused in the window; the DNS save showed "Permission denied" on the page, which led to the Login route; an xhci usb-net adapter added through the QEMU monitor showed up in the list as soon as its interface came up, and its row disappeared when the device was removed. In boot 1 the problem line sat under the DNS box and made manual mode scroll; it moved under the list. Boot 2: manual mode fits without a scrollbar; the router check shows its line under the list; saving "9.9.9.9 1.1.1.1 9.9.9.9" with domains "example.org lan" closed the window without an error, and the page showed two servers and both domains.
 - Limits: the file Login wrote in boot 2 was not read back. The QEMU monitor stopped the machine hard, and everything the guest wrote after the sign-in (the syslog too) was lost, so the copy taken afterwards still held the DHCP file. net_server did not bring up the hot-added USB adapter by itself; the interface was brought up by hand with `ifconfig`, so the test covers the page and not net_server. After IPv4 went Off and back to Automatic in boot 1, DHCP stayed at 0.0.0.0 until the next boot (net_server, not this page). QEMU usernet only: no LAN, no hardware, no Wi-Fi. ARM64 and RISC-V not tested.
 
+## 2026-12-04 - Writan round 7: floating pictures, TOC page numbers, Layout menu, AutoCorrect, Symbol, German hyphenation (build 10092)
+
+- **Problem:** a floating picture from Word stood on its own lines (#4831); a table of contents saved by Writan had no page numbers and its dot leader ran past the number (#4834, #4837); Writan had no Layout menu, no newspaper columns, no Change case, no Insert > Symbol and no AutoCorrect; German had no hyphenation. Round 7 of `generated/WRITAN-ROUND7-PROMPT.md`, parts a to e and the patterns of h.
+- **What changed:**
+  - Floating pictures (#4831): Document Kit format version 6. `image_format` has the wraps Square, Tight, Behind text and In front of text next to In line and Top and bottom, the side the text runs on, what the place is measured from (column, margin, page; paragraph, margin, page) and the offsets, in the same size of struct. The layout leaves the picture's room beside it (9 pt, Word's distance), follows the opaque pixels of a picture with alpha for Tight (craft-libs `alpha_outline`), draws Behind under and In front over the text. The Picture panel has Wrap text, the side, Move with text or Fix position on page, Relative to and the distances; a floating picture can be dragged. DOCX `wp:anchor` and ODT `draw:frame` are read and written (craft-libs `anchor_float`, `float_of`, `frame_of`).
+  - Page numbers on save (#4834): Writan hands the pages of its headings and bookmarks to the DOCX and ODT translators (`R5_DOCUMENT_PAGES_*` in the extension message); a saved table of contents and a PAGEREF field carry them. The dot leader is drawn dot by dot back from the number (#4837).
+  - Layout menu: columns One, Two, Three, More columns…, and Breaks (page, column, section). Format > Change case (Sentence case., lowercase, UPPERCASE, Capitalize Each Word, tOGGLE cASE) with ICU word and sentence breaks. Insert > Symbol: Haiku CharacterMap's views in a floating window, with recently used symbols.
+  - AutoCorrect (WordCraft `autocorrect.rs`, `autoformat.rs`): a Settings page with the replacement list and smart quotes in the language of the text (ICU delimiters, so „so“ in German and «ainsi» in French). One Undo takes the correction back.
+  - German hyphenation: `hyph-de-1996` from hyph-utf8 (MIT). The German dictionary waits for a source that is not GPL (igerman98 is GPL only since 2016).
+  - Writan has a translation catalog now (`distro/catalogs/apps/writan`): 301 texts per language come from Haiku's CharacterMap catalogs; the 59 round 7 texts have AI drafts in nl, de and fr, marked fuzzy.
+- **Found in testing and fixed:** two compile errors (`MSG_COLUMNS` had the same code as `MSG_TEXT_COLOR`; a missing namespace). The ODT reader put a floating picture after its paragraph, so it was measured from the paragraph below; it now goes before it, as in the DOCX reader. The ODT writer left a floating picture in an empty paragraph; it now moves into the paragraph after it, as LibreOffice anchors it.
+- **Found in the self-review and fixed:** AutoCorrect turned "i.e." into "I.e."; one letter before a period is not replaced now. Two floating pictures in a row left one empty paragraph in ODT. The Symbol and AutoCorrect lists had fixed pixel widths; they follow the font now.
+- **Tested (4 Dec 2026, AMD64):** `scripts/build-locked.sh`, jam_exit=0. QEMU on a private image copy, `scripts/writan-roundtrip-qemu.py` with three self-made samples in `generated/writan-round7/samples` (a DOCX with a TOC, every wrap and a two-column section; an ODT with every wrap; an ODT with two columns and a picture): each opened, saved as DOCX and as ODT through File > Save as, and both opened again. Screenshots: the TOC with numbers 2, 2, 3, 3, 4 and dots that stop before them; text beside a Square picture and along the round edge of a Tight one; the picture in a column of a two-column page; the same after the round trip. The saved DOCX has the six anchors with their wraps and behindDoc; the saved ODT has `wrap-contour` and the offsets. After the self-review fixes, a build and a third run: the saved ODT files have no paragraph left that holds only a picture, every window answered within 3 s after a warm-up start (the log lists each), and the screenshots are the same as before. Screenshots in `generated/writan-round7/qemu2` and `qemu3` (not in git); the image copy was deleted after each run.
+- **Mistakes on the way:** the first run looked like a DOCX that would not open; the run then typed the file name into the document. It was the first start of Writan after the boot (later the same file opened in 3 s). The test now starts Writan once before the first sample and logs how long each window takes.
+- **Not tested:** Word and LibreOffice on Windows (not installed here), so whether Word places the saved pictures and page numbers the same way is not proven. Dragging a picture with the mouse, the Picture panel's position fields, Change case, AutoCorrect while typing, the Symbol window and German hyphenation were not driven in the QEMU run (built, not shown working). The Settings page and the Layout menu were not opened in a screenshot. Real Word files with floating pictures were not used (no files from the owner's disk).
+- **Limits:** see "Limits in round 7" in `docs/WRITAN.md` (one side of a picture per line, text before a picture on the same page does not run around it, shapes and text boxes stay inline #4836, vertical alignment read as top). Equations and the `.doc` translator move to round 8. In ODT, a heading is a TOC entry only with a named "Heading N" style, as before.
+
+## 2026-12-04 - Kernel: small fixes from the December audit (V4, A8, A4, A5, I1+D1, I2 step 1)
+
+- Problem: the kernel audit of 4 Dec (`KERNEL-AUDIT-2026-12.md`, checked
+  against `origin/main` 00cd6ab2fd) found six small faults. V4: the 64-bit
+  paging `Init` returned `B_ERROR` after it succeeded and `vm_init` dropped
+  the value. A8: every kernel entry and exit called `system_time()` through
+  a function pointer. A4: no `lfence` on the kernel-mode interrupt branch
+  (no `swapgs`) or after the syscall `swapgs`. A5: no canonical check before
+  `sysretq`. I1+D1: moving an MSI/MSI-X interrupt to another CPU only
+  changed a copy in memory, so the device kept the CPU from configure time,
+  and every vector after the first of an allocation had a NULL pointer. I2:
+  every NVMe completion woke all waiting threads of the disk.
+- What changed: `Init` returns `B_OK` and `vm_init` panics with the failing
+  step. The kernel's `system_time()` reads the TSC directly (`lfence;
+  rdtsc`, patched to `rdtscp` by `ALTCODEPATCH_TAG_RDTSCP`); user space keeps
+  the pointer, the thread-time seqlock is untouched. `lfence` after the CPL
+  branch and after the syscall `swapgs`. A non-canonical RIP leaves through
+  `iretq`, and every `iretq` to user mode turns a non-canonical RIP into 0
+  (`GUARD_USER_RETURN_IP()`): `iretq` itself faults in kernel mode with the
+  user's GS base, which a signal handler could trigger before; now the
+  thread gets SIGSEGV. `msi.cpp` and `msi.h` are now copies in
+  `distro/kernel`: each vector has its own address, and a move calls a hook
+  the PCI bus manager sets after configure (MSI-X entry `start + index`
+  masked while rewritten; single-vector MSI address register). A
+  multi-message MSI vector does not move alone; `arch_int_assign_to_cpu()`
+  reports where it stays. A move logs `msi: vector N moved from cpu A to
+  cpu B`. `nvme_disk.cpp` is a copy in `distro/kernel`: one condition
+  variable per queue, the handler wakes only a queue whose completion queue
+  has a new entry (lock-free look), and a poller that takes other requests'
+  completions wakes their threads. New test `/bin/r5_sysret_test`.
+  `qemu-stability-tests.py` takes `STAB_NVME=<MiB>`; the guest scripts are
+  `scripts/kernel-audit-guest.sh` and `scripts/kernel-audit-root.sh`.
+  `docs/KERNEL.md`, "Kernel entry, MSI moves and NVMe completions".
+- Limits: still one MSI-X vector for all NVMe queues (per-queue vectors are
+  the next step). The `sysretq` check cannot trigger in R5 today (user space
+  ends 2 MiB below the boundary); it is a guard. A thread with a
+  non-canonical RIP sees fault address 0, not the bad value. The NVMe
+  vector in QEMU stayed on CPU 0 (no rebalance in 61 s of load), so a move
+  under disk load was not seen. A4 and A5 matter on Intel; QEMU cannot show
+  the speculation fix. No speed measurement (A8, I2).
+- Test: two builds with `scripts/build-locked.sh` (exit 0, the second only
+  added the move log line). One QEMU boot on a copy, KVM, `-cpu
+  host,+smap,+smep`, `-smp 4`, 512 MiB emulated NVMe: desktop reached, no
+  panic, no debugger. `arch_altcodepatch_replace found 2 altcodepatches for
+  tag 7` (both TSC reads patched to `rdtscp`). `r5_sysret_test PASS`: RIP
+  0x0000800000001000, 0x8000000000000000 and 0xffff800000001000 from a
+  signal handler each ended in SIGSEGV in the child. NVMe on MSI-X
+  (vector 24): 4 rounds of 4 parallel 64 MiB readers (130 to 248 MB/s) plus
+  a 4 MiB write that read back the same, with 3 CPU burners; no `timed out
+  waiting for interrupt`, no polling mode. `msi: vector 25 moved from cpu 0
+  to cpu 1` and `vector 27 ... to cpu 2` (virtio rng and net, MSI-X, at
+  handler install); the boot went on. Logs in
+  `generated/kernel-audit-qemu-2026-12-04/`. Not tested: the 5625U and the
+  X1 (MSI moves on real hardware with per-CPU counts, NVMe throughput, A4
+  and A5 on Intel), ARM64 and RISC-V (only the `vm_init` check is shared).
+
 ## 2026-12-04 - IPv6: several routers, DHCPv6 that follows them, and addresses without the MAC (#4865, #4866, #4868, Janos Szenfner)
 
 - Problem: `SLAACClient` kept one router, so every advertisement could move the default route, and a router going away left no fallback. DHCPv6 ran on every link, also where the routers said M=0 O=0 or where there was no router at all. The global SLAAC address was built from the MAC address. Janos's three pull requests addressed this; they conflicted with each other and with #4881, and two review points were open. Testing them also found that DHCPv6 had never worked in R5: its socket bound the link-local address while that address was still tentative, `ipv6_bind()` answered `B_ERROR` ("bind: General system error", also on `main`), and the client stopped.

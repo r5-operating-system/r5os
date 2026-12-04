@@ -507,7 +507,13 @@ arch_int_assign_to_cpu(int32 irq, int32 cpu)
 			break;
 
 		case IRQ_SOURCE_MSI:
-			msi_assign_interrupt_to_cpu(irq, cpu);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// R5: the device is moved too; a vector that cannot move alone
+			// stays, and the caller records where it really is.
+			cpu = msi_assign_interrupt_to_cpu(irq, cpu);
+// SPDX-SnippetEnd
 			break;
 
 		default:
