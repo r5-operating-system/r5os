@@ -24,6 +24,13 @@ public:
 	virtual	status_t			Start();
 
 private:
+			struct RouterRecord {
+				sockaddr_in6	address;
+				bigtime_t		validUntil;
+				int8			preference;
+				bool			inUse;
+			};
+
 			struct PrefixRecord {
 				in6_addr		prefix;
 				in6_addr		address;
@@ -57,6 +64,13 @@ private:
 									uint8 length, uint8 flags, uint32 valid,
 									uint32 ifIndex);
 			void				_RemoveDefaultRoute(const char* why);
+			int					_FindRouter(const sockaddr_in6& router) const;
+			int					_BestRouter() const;
+			void				_UpdateRouter(const sockaddr_in6& router,
+									uint16 lifetime, uint8 flags, uint32 ifIndex);
+			void				_ExpireRouters();
+			void				_SelectDefaultRouter(uint32 ifIndex,
+									const char* why);
 
 			thread_id			fThread;
 			int					fSocket;
@@ -67,8 +81,7 @@ private:
 			bool				fHaveMAC;
 			bool				fHaveDefaultRoute;
 			sockaddr_in6		fDefaultGateway;
-			bigtime_t			fRouterUntil;
-				// when the router lifetime of fDefaultGateway ends
+			RouterRecord		fRouters[4];
 			PrefixRecord		fPrefixes[8];
 };
 

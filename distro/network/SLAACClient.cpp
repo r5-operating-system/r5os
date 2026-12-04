@@ -42,6 +42,21 @@ static const bigtime_t kRetryInterval = 60000000;
 static const uint8 kRdnsOption = 25;
 
 
+static int
+router_preference(uint8 flags)
+{
+	switch (flags & ND_RA_FLAG_RTPREF_MASK) {
+		case ND_RA_FLAG_RTPREF_HIGH:
+			return 1;
+		case ND_RA_FLAG_RTPREF_LOW:
+			return -1;
+		default:
+			// RFC 4191: the reserved value is treated as medium preference.
+			return 0;
+	}
+}
+
+
 SLAACClient::SLAACClient(BMessenger target, const char* device)
 	:
 	AutoconfigClient("slaac", target, device),
@@ -51,11 +66,11 @@ SLAACClient::SLAACClient(BMessenger target, const char* device)
 	fWakeWrite(-1),
 	fStop(0),
 	fHaveMAC(false),
-	fHaveDefaultRoute(false),
-	fRouterUntil(0)
+	fHaveDefaultRoute(false)
 {
 	memset(fMAC, 0, sizeof(fMAC));
 	memset(&fDefaultGateway, 0, sizeof(fDefaultGateway));
+	memset(fRouters, 0, sizeof(fRouters));
 	memset(fPrefixes, 0, sizeof(fPrefixes));
 
 	int pipeFds[2];
@@ -349,6 +364,7 @@ SLAACClient::_ApplyDefaultRoute(const sockaddr_in6& from, uint32 ifIndex)
 		return routeStatus;
 	}
 	fDefaultGateway = gatewayAddr;
+	fHaveDefaultRoute = true;
 	syslog(LOG_INFO, "slaac %s: default route via %s%%%" B_PRIu32 "\n",
 		Device(), _ToString(gatewayAddr.sin6_addr).String(),
 		gatewayAddr.sin6_scope_id);
@@ -367,9 +383,126 @@ SLAACClient::_RemoveDefaultRoute(const char* why)
 	route.SetFlags(RTF_STATIC | RTF_DEFAULT | RTF_GATEWAY);
 	routeInterface.RemoveRoute(AF_INET6, route);
 	fHaveDefaultRoute = false;
-	fRouterUntil = 0;
 	syslog(LOG_INFO, "slaac %s: route via %s removed (%s)\n", Device(),
 		_ToString(fDefaultGateway.sin6_addr).String(), why);
+}
+
+
+int
+SLAACClient::_FindRouter(const sockaddr_in6& router) const
+{
+	for (int32 i = 0; i < 4; i++) {
+		if (!fRouters[i].inUse)
+			continue;
+		if (memcmp(&fRouters[i].address.sin6_addr, &router.sin6_addr,
+				sizeof(router.sin6_addr)) == 0
+			&& fRouters[i].address.sin6_scope_id == router.sin6_scope_id)
+			return i;
+	}
+	return -1;
+}
+
+
+int
+SLAACClient::_BestRouter() const
+{
+	bigtime_t now = system_time();
+	int current = fHaveDefaultRoute ? _FindRouter(fDefaultGateway) : -1;
+	if (current >= 0 && fRouters[current].inUse
+		&& now < fRouters[current].validUntil) {
+		// Keep a working router unless another router advertises a strictly
+		// higher preference. This avoids flapping between equal routers.
+		int best = current;
+		for (int32 i = 0; i < 4; i++) {
+			if (fRouters[i].inUse && now < fRouters[i].validUntil
+				&& fRouters[i].preference > fRouters[best].preference)
+				best = i;
+		}
+		return best;
+	}
+
+	int best = -1;
+	for (int32 i = 0; i < 4; i++) {
+		if (!fRouters[i].inUse || now >= fRouters[i].validUntil)
+			continue;
+		if (best < 0 || fRouters[i].preference > fRouters[best].preference)
+			best = i;
+	}
+	return best;
+}
+
+
+void
+SLAACClient::_SelectDefaultRouter(uint32 ifIndex, const char* why)
+{
+	int best = _BestRouter();
+	if (best >= 0) {
+		if (_ApplyDefaultRoute(fRouters[best].address, ifIndex) == B_OK)
+			return;
+		syslog(LOG_ERR, "slaac %s: selecting router failed after %s\n",
+			Device(), why);
+		return;
+	}
+	_RemoveDefaultRoute(why);
+}
+
+
+void
+SLAACClient::_UpdateRouter(const sockaddr_in6& from, uint16 lifetime,
+	uint8 flags, uint32 ifIndex)
+{
+	sockaddr_in6 router = from;
+	if (IN6_IS_ADDR_LINKLOCAL(&router.sin6_addr) && router.sin6_scope_id == 0)
+		router.sin6_scope_id = ifIndex;
+
+	int index = _FindRouter(router);
+	if (lifetime == 0) {
+		if (index >= 0) {
+			fRouters[index].inUse = false;
+			syslog(LOG_INFO, "slaac %s: router %s withdrawn\n", Device(),
+				_ToString(router.sin6_addr).String());
+			_SelectDefaultRouter(ifIndex, "RA lifetime 0");
+		}
+		return;
+	}
+
+	if (index < 0) {
+		for (int32 i = 0; i < 4; i++) {
+			if (!fRouters[i].inUse) {
+				index = i;
+				break;
+			}
+		}
+	}
+	if (index < 0) {
+		syslog(LOG_ERR, "slaac %s: router table full\n", Device());
+		return;
+	}
+
+	fRouters[index].address = router;
+	fRouters[index].validUntil = system_time()
+		+ (bigtime_t)lifetime * 1000000;
+	fRouters[index].preference = router_preference(flags);
+	fRouters[index].inUse = true;
+	_SelectDefaultRouter(ifIndex, "router update");
+}
+
+
+void
+SLAACClient::_ExpireRouters()
+{
+	bigtime_t now = system_time();
+	bool expired = false;
+	for (int32 i = 0; i < 4; i++) {
+		if (!fRouters[i].inUse || now < fRouters[i].validUntil)
+			continue;
+		syslog(LOG_INFO, "slaac %s: router %s lifetime ended\n", Device(),
+			_ToString(fRouters[i].address.sin6_addr).String());
+		fRouters[i].inUse = false;
+		expired = true;
+	}
+	if (expired)
+		_SelectDefaultRouter(0, "router lifetime ended");
 }
 
 
@@ -416,9 +549,6 @@ void
 SLAACClient::_ExpirePrefixes()
 {
 	bigtime_t now = system_time();
-	// The router lifetime ends like a prefix does (RFC 4861 section 6.3.4).
-	if (fHaveDefaultRoute && fRouterUntil != 0 && now >= fRouterUntil)
-		_RemoveDefaultRoute("router lifetime ended");
 	for (int32 i = 0; i < 8; i++) {
 		if (!fPrefixes[i].inUse || fPrefixes[i].validUntil == 0)
 			continue;
@@ -742,27 +872,7 @@ SLAACClient::_ApplyAdvert(const uint8* buffer, ssize_t bytes,
 			(managed || other) ? "should run" : "may be absent");
 	}
 
-	sockaddr_in6 router = from;
-	if (IN6_IS_ADDR_LINKLOCAL(&router.sin6_addr) && router.sin6_scope_id == 0)
-		router.sin6_scope_id = ifIndex;
-	bool sameRouter = fHaveDefaultRoute
-		&& memcmp(&fDefaultGateway.sin6_addr, &router.sin6_addr,
-			sizeof(router.sin6_addr)) == 0
-		&& fDefaultGateway.sin6_scope_id == router.sin6_scope_id;
-	if (lifetime == 0) {
-		// Only the router that is our gateway can take the route away.
-		if (sameRouter)
-			_RemoveDefaultRoute("RA lifetime 0");
-	} else {
-		// A second router does not replace a working one; it may take over
-		// once the first one's lifetime has ended.
-		if (!fHaveDefaultRoute || sameRouter) {
-			if (_ApplyDefaultRoute(from, ifIndex) == B_OK) {
-				fHaveDefaultRoute = true;
-				fRouterUntil = system_time() + (bigtime_t)lifetime * 1000000;
-			}
-		}
-	}
+	_UpdateRouter(from, lifetime, raFlags, ifIndex);
 	(void)addedAddress;
 
 	return havePrefix ? B_OK : B_BAD_VALUE;
@@ -836,6 +946,7 @@ SLAACClient::_Run()
 	bool configured = false;
 
 	while (!_Stopped()) {
+		_ExpireRouters();
 		_ExpirePrefixes();
 		bigtime_t now = system_time();
 		if (now >= nextSolicit && (!configured || solicits < kMaxSolicits)) {
