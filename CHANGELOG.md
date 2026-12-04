@@ -88,6 +88,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   the end of page 2; WritanHostileTest, the RTF emoji, the cursors and the
   input method as in the second boot. Screenshots in
   `generated/writan-review-fixes/run3`. No real hardware.
+- Merged with main after that boot: the DOCX and ODT translators keep
+  their BaseTranslator form and take main's thumbnail picture output.
+  Compiled and linked (jam 0); the thumbnails were not booted with it.
 ## 2026-12-04 - Tracker 2027, steps 1 to 4: thumbnails, folder sizes, copy queue, rename many
 
 - **Problem:** the Tracker 2027 design (`docs/design/TRACKER-2027.md`, PR #4904; issues #4900 to #4903) asks for more thumbnails, folder sizes, one copy queue with one conflict question, and renaming many files at once.
