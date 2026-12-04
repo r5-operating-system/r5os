@@ -18,15 +18,6 @@
 #include <file_cache.h>
 #include <generic_syscall.h>
 #include <low_resource_manager.h>
-
-/*
- * SPDX-SnippetBegin
- * SPDX-License-Identifier: MIT
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * R5: cache_prefetch_vnode clamps the request without a signed overflow,
- * and a sequential read starts an asynchronous read of the next 128 KiB.
- * SPDX-SnippetEnd
- */
 #include <thread.h>
 #include <util/AutoLock.h>
 #include <util/kernel_cpp.h>
@@ -61,6 +52,14 @@ struct file_cache_ref {
 		//	write vs. read)
 	int32			last_access_index;
 	uint16			disabled_count;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// R5 read-ahead: end of the last read (-1 before the first one), and
+	// how far the read-ahead has been started. Both under the cache lock.
+	off_t			r5_next_read;
+	off_t			r5_ahead_end;
+// SPDX-SnippetEnd
 
 	inline void SetLastAccess(int32 index, off_t access, bool isWrite)
 	{
@@ -768,38 +767,6 @@ satisfy_cache_io(file_cache_ref* ref, cache_func function,
 }
 
 
-static int32 sR5ReadAhead;
-static bigtime_t sR5ReadAheadReport;
-
-extern "C" bool r5_speed_stats_on(void);
-extern "C" void r5_speed_stats_init(void);
-
-static void
-schedule_readahead(file_cache_ref* ref, off_t from)
-{
-	if (from < 0)
-		return;
-	if (low_resource_state(B_KERNEL_RESOURCE_PAGES) != B_NO_LOW_RESOURCE)
-		return;
-
-	const size_t ahead = (size_t)MAX_IO_VECS * B_PAGE_SIZE;
-	struct vnode* vnode = ref->vnode;
-	ref->cache->Unlock();
-	cache_prefetch_vnode(vnode, from, ahead);
-
-	int32 count = atomic_add(&sR5ReadAhead, 1);
-	if (r5_speed_stats_on() && (count % 256) == 0) {
-		bigtime_t now = system_time();
-		if (now - sR5ReadAheadReport >= 30000000LL) {
-			sR5ReadAheadReport = now;
-			dprintf("R5 speed: readahead %" B_PRId32 "\n", count);
-		}
-	}
-
-	ref->cache->Lock();
-}
-
-
 static status_t
 do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
 	size_t* _size, bool doWrite)
@@ -834,12 +801,6 @@ do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
 		pagesUnreserver(&reservation);
 
 	AutoLocker<VMCache> locker(cache);
-
-	int32 previousAccess = ref->last_access_index - 1;
-	if (previousAccess < 0)
-		previousAccess = LAST_ACCESSES - 1;
-	const off_t previousEnd = ref->LastAccess(previousAccess, false);
-	const bool sequential = !doWrite && useBuffer && previousEnd == startOffset;
 
 	ModifiedPageQueue* modifiedQueue = NULL;
 	if (doWrite) {
@@ -987,8 +948,6 @@ do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
 
 			if (bytesLeft <= bytesInPage) {
 				// we've read the last page, so we're done!
-				if (sequential)
-					schedule_readahead(ref, startOffset + (off_t)size);
 				return B_OK;
 			}
 
@@ -1033,8 +992,6 @@ do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
 		lastLeft, useBuffer, &reservation, 0);
 	if (status != B_OK)
 		return partial(status);
-	if (sequential)
-		schedule_readahead(ref, startOffset + (off_t)size);
 	return B_OK;
 }
 
@@ -1141,6 +1098,61 @@ file_cache_control(const char* subsystem, uint32 function, void* buffer,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static int32 sR5ReadAhead;
+static bigtime_t sR5ReadAheadReport;
+
+extern "C" bool r5_speed_stats_on(void);
+extern "C" void r5_speed_stats_init(void);
+
+
+/*!	Called after a read through the cache, without locks or a page
+	reservation held. A read that continues the previous one, and crosses into
+	the last half of the window read ahead so far, starts an asynchronous read
+	of the next 128 KiB. The first read of a file does not count as
+	sequential: Tracker and the MIME sniffer open many files and read only the
+	first few KiB, and a read-ahead for each of them would multiply the disk
+	reads when a big folder opens.
+*/
+static void
+r5_read_ahead(file_cache_ref* ref, off_t offset, size_t bytes)
+{
+	const off_t window = (off_t)MAX_IO_VECS * B_PAGE_SIZE;
+	const off_t end = offset + (off_t)bytes;
+	off_t from = -1;
+
+	ref->cache->Lock();
+	const bool sequential = ref->r5_next_read == offset;
+	ref->r5_next_read = end;
+	if (!sequential)
+		ref->r5_ahead_end = 0;
+	else if (end > ref->r5_ahead_end - window / 2
+		&& end < ref->cache->virtual_end
+		&& low_resource_state(B_KERNEL_RESOURCE_PAGES) == B_NO_LOW_RESOURCE) {
+		from = max_c(end, ref->r5_ahead_end);
+		ref->r5_ahead_end = from + window;
+	}
+	ref->cache->Unlock();
+
+	if (from < 0)
+		return;
+
+	cache_prefetch_vnode(ref->vnode, from, (size_t)window);
+
+	int32 count = atomic_add(&sR5ReadAhead, 1);
+	if (r5_speed_stats_on() && (count % 256) == 0) {
+		bigtime_t now = system_time();
+		if (now - sR5ReadAheadReport >= 30000000LL) {
+			sR5ReadAheadReport = now;
+			dprintf("R5 speed: readahead %" B_PRId32 "\n", count);
+		}
+	}
+}
+// SPDX-SnippetEnd
+
+
 //	#pragma mark - private kernel API
 
 
@@ -1161,6 +1173,9 @@ cache_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size)
 	file_cache_ref* ref = ((VMVnodeCache*)cache)->FileCacheRef();
 	off_t fileSize = cache->virtual_end;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	// size is unsigned. Adding it to offset in a signed off_t wraps a
 	// request of ~0UL, so the old comparison never clamped it.
 	if (offset < 0)
@@ -1172,6 +1187,7 @@ cache_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size)
 	off_t remain = fileSize - offset;
 	if (size > (uint64)remain)
 		size = (size_t)remain;
+// SPDX-SnippetEnd
 
 	// "offset" and "size" are always aligned to B_PAGE_SIZE,
 	offset = ROUNDDOWN(offset, B_PAGE_SIZE);
@@ -1307,7 +1323,11 @@ file_cache_init_post_boot_device(void)
 {
 	// ToDo: get cache module out of driver settings
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	r5_speed_stats_init();
+// SPDX-SnippetEnd
 	if (get_module("file_cache/launch_speedup/v1",
 			(module_info**)&sCacheModule) == B_OK) {
 		dprintf("** opened launch speedup: %" B_PRId64 "\n", system_time());
@@ -1354,6 +1374,12 @@ file_cache_create(dev_t mountID, ino_t vnodeID, off_t size)
 	memset(ref->last_access, 0, sizeof(ref->last_access));
 	ref->last_access_index = 0;
 	ref->disabled_count = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	ref->r5_next_read = -1;
+	ref->r5_ahead_end = 0;
+// SPDX-SnippetEnd
 
 	// TODO: delay VMCache creation until data is
 	//	requested/written for the first time? Listing lots of
@@ -1517,7 +1543,14 @@ file_cache_read(void* _cacheRef, off_t offset, void* buffer,
 		return error;
 	}
 
-	return cache_io(ref, offset, (addr_t)buffer, _size, false);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status_t status = cache_io(ref, offset, (addr_t)buffer, _size, false);
+	if (status == B_OK && *_size > 0)
+		r5_read_ahead(ref, offset, *_size);
+	return status;
+// SPDX-SnippetEnd
 }
 
 

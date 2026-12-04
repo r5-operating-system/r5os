@@ -39,7 +39,11 @@
 #include <condition_variable.h>
 #include <console.h>
 #include <debug.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <driver_settings.h>
+// SPDX-SnippetEnd
 #include <file_cache.h>
 #include <fs/fd.h>
 #include <heap.h>
@@ -4237,7 +4241,11 @@ vm_page_fault(addr_t address, addr_t faultAddress, bool isWrite, bool isExecute,
 	status_t status = B_OK;
 	*newIP = 0;
 	atomic_add((int32*)&sPageFaults, 1);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	r5_speed_report();
+// SPDX-SnippetEnd
 
 	if (IS_KERNEL_ADDRESS(pageAddress)) {
 		addressSpace = VMAddressSpace::GetKernel();
@@ -4488,7 +4496,11 @@ fault_get_page(PageFaultContext& context)
 			cache->MarkPageUnbusy(page);
 
 			DEBUG_PAGE_ACCESS_END(page);
-			r5_speed_count_fault(&sR5DiskFaults);
+			// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		r5_speed_count_fault(&sR5DiskFaults);
+		// SPDX-SnippetEnd
 
 			// Since we needed to unlock everything temporarily, the area
 			// situation might have changed. So we need to restart the whole
@@ -4518,7 +4530,11 @@ fault_get_page(PageFaultContext& context)
 		// insert the new page into our cache
 		cache->InsertPage(page, context.cacheOffset);
 		context.pageAllocated = true;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		r5_speed_count_fault(&sR5ZeroFaults);
+		// SPDX-SnippetEnd
 	} else if (page->Cache() != context.topCache && context.isWrite) {
 		// We have a page that has the data we want, but in the wrong cache
 		// object so we need to copy it and stick it into the top cache.
@@ -4546,7 +4562,11 @@ fault_get_page(PageFaultContext& context)
 		// insert the new page into our cache
 		context.topCache->InsertPage(page, context.cacheOffset);
 		context.pageAllocated = true;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		r5_speed_count_fault(&sR5CowFaults);
+		// SPDX-SnippetEnd
 	} else
 		DEBUG_PAGE_ACCESS_START(page);
 
