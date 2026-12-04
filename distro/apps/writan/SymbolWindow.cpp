@@ -99,7 +99,10 @@ SymbolWindow::SymbolWindow(BWindow* document, const char* fontFamily)
 	fBlocks->SetSelectionMessage(new BMessage(kMsgBlock));
 	BScrollView* blocksScroll = new BScrollView("blocks scroll", fBlocks, 0,
 		false, true);
-	blocksScroll->SetExplicitPreferredSize(BSize(200, B_SIZE_UNSET));
+	// Wide enough for most block names, in the font of the list.
+	blocksScroll->SetExplicitPreferredSize(BSize(
+		be_plain_font->StringWidth("Supplemental arrows A") + 40,
+		B_SIZE_UNSET));
 
 	fCharacters = new CharacterView("characters");
 	fCharacters->SetTarget(this, kMsgHover);

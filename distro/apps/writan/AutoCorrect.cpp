@@ -311,7 +311,11 @@ writan_autocorrect(const WritanPreferences& preferences,
 
 	bool english = language == NULL || language[0] == '\0'
 		|| strncasecmp(language, "en", 2) == 0;
-	if (replacement(preferences, word, english, to)) {
+	// R5: one letter before a period is the start of "i.e." or an initial,
+	// not the word "i" (Word keeps such exceptions too).
+	bool initial = !onEnter && before[before.size() - 1] == '.'
+		&& icu::UnicodeString::fromUTF8(word).countChar32() == 1;
+	if (!initial && replacement(preferences, word, english, to)) {
 		*from = (int32)start;
 		return true;
 	}

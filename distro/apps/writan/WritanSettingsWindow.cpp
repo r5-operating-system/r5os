@@ -23,6 +23,7 @@
 
 #include <R5Icons.h>
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -192,11 +193,16 @@ WritanSettingsWindow::_AutoCorrectPage()
 	fList = new BColumnListView("list", B_NAVIGABLE, B_FANCY_BORDER, true);
 	fList->SetSelectionMode(B_SINGLE_SELECTION_LIST);
 	fList->SetSelectionMessage(new BMessage(kMsgChosen));
-	fList->AddColumn(new BStringColumn(B_TRANSLATE("Replace"), 140, 60, 400,
-		B_TRUNCATE_END), 0);
-	fList->AddColumn(new BStringColumn(B_TRANSLATE("With"), 240, 60, 800,
-		B_TRUNCATE_END), 1);
-	fList->SetExplicitMinSize(BSize(B_SIZE_UNSET, 180));
+	// The widths follow the font, as in Haiku's own column lists.
+	float em = be_plain_font->StringWidth("M");
+	fList->AddColumn(new BStringColumn(B_TRANSLATE("Replace"), em * 12,
+		em * 5, em * 34, B_TRUNCATE_END), 0);
+	fList->AddColumn(new BStringColumn(B_TRANSLATE("With"), em * 20, em * 5,
+		em * 68, B_TRUNCATE_END), 1);
+	font_height height;
+	be_plain_font->GetHeight(&height);
+	fList->SetExplicitMinSize(BSize(B_SIZE_UNSET,
+		ceilf(height.ascent + height.descent + height.leading) * 9));
 
 	fSmartQuotes = new BCheckBox("smart quotes",
 		B_TRANSLATE("\"Straight quotes\" with \xe2\x80\x9csmart quotes\xe2\x80\x9d"),

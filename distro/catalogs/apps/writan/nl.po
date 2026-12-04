@@ -573,9 +573,10 @@ msgctxt "Chrome"
 msgid "No results"
 msgstr ""
 
+#, fuzzy
 msgctxt "WritanSettingsWindow"
 msgid "\"Straight quotes\" with “smart quotes”"
-msgstr ""
+msgstr "\"Rechte aanhalingstekens\" door “slimme aanhalingstekens”"
 
 msgctxt "UnicodeBlocks"
 msgid "Gothic"

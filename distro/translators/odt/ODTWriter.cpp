@@ -1034,6 +1034,21 @@ Writer::_Paragraph(pugi::xml_node parent, const BParagraph* paragraph)
 }
 
 
+// Moves the frames of `from` to the start of `to`, in their order; false
+// when `from` has none.
+static bool
+move_frames(pugi::xml_node from, pugi::xml_node to)
+{
+	std::vector<pugi::xml_node> frames;
+	for (pugi::xml_node frame = from.child("draw:frame"); frame;
+			frame = frame.next_sibling("draw:frame"))
+		frames.push_back(frame);
+	for (size_t i = frames.size(); i > 0; i--)
+		to.prepend_move(frames[i - 1]);
+	return !frames.empty();
+}
+
+
 void
 Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 {
@@ -1077,8 +1092,12 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 				_Image(parent, image);
 				if (image->Format().wrap != B_IMAGE_WRAP_INLINE
 					&& image->Caption()[0] == ' '
-					&& parent.last_child() != last)
+					&& parent.last_child() != last) {
 					floatingHolder = parent.last_child();
+					// Floating pictures one after the other share it.
+					if (holder && move_frames(holder, floatingHolder))
+						parent.remove_child(holder);
+				}
 			}
 			else if (block->Kind() == B_SHAPE_BLOCK)
 				_Shape(parent, static_cast<const BShapeBlock*>(block));
@@ -1098,13 +1117,11 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 			pugi::xml_node last = parent.last_child();
 			_Paragraph(parent, paragraph);
 			pugi::xml_node written = parent.last_child();
-			pugi::xml_node frame = holder.child("draw:frame");
-			if (holder && frame && written != last && written != holder
+			if (holder && written != last && written != holder
 				&& (strcmp(written.name(), "text:p") == 0
-					|| strcmp(written.name(), "text:h") == 0)) {
-				written.prepend_move(frame);
+					|| strcmp(written.name(), "text:h") == 0)
+				&& move_frames(holder, written))
 				parent.remove_child(holder);
-			}
 			continue;
 		}
 
