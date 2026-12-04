@@ -108,6 +108,7 @@ extern addr_t _xsave;
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 extern addr_t _xsavec;
+extern addr_t _rdtscp;
 extern addr_t _xrstor;
 extern addr_t _vzeroall;
 extern addr_t _vzeroupper;
@@ -2024,6 +2025,16 @@ arch_cpu_init_post_vm(kernel_args* args)
 	// else fpu gets set up in smp code
 
 #ifdef __x86_64__
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// R5: the kernel's system_time() reads the TSC with rdtscp when the CPU
+	// has it, without a function pointer (system_time.cpp). Interrupts are
+	// still off and the other CPUs wait, as for the SMAP patch below.
+	if (x86_check_feature(IA32_FEATURE_AMD_EXT_RDTSCP, FEATURE_EXT_AMD))
+		arch_altcodepatch_replace(ALTCODEPATCH_TAG_RDTSCP, &_rdtscp, 3);
+// SPDX-SnippetEnd
+
 	// if available enable SMEP (Supervisor Memory Execution Protection)
 	if (x86_check_feature(IA32_FEATURE_SMEP, FEATURE_7_EBX)) {
 		if (!get_safemode_boolean(B_SAFEMODE_DISABLE_SMEP_SMAP, false)) {

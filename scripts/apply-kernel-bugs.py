@@ -55,6 +55,13 @@ def install_kernel_sources() -> None:
         "headers/private/system/arch/x86_64/arch_real_time_data.h",
         "src/system/kernel/arch/x86/arch_real_time_clock.cpp",
         "src/add-ons/kernel/bus_managers/pci/pci.cpp",
+        # R5: moving an MSI or MSI-X vector reaches the device, every vector
+        # of an allocation on its own (docs/KERNEL.md, "MSI moves")
+        "headers/private/kernel/arch/x86/msi.h",
+        "src/system/kernel/arch/x86/msi.cpp",
+        # R5: the NVMe interrupt wakes only the threads of a queue with a
+        # new completion (docs/KERNEL.md, "NVMe completions")
+        "src/add-ons/kernel/drivers/disk/nvme/nvme_disk.cpp",
         # R5: the AC state is read at start and on every read (stick 74)
         "src/add-ons/kernel/drivers/power/acpi_ac/acpi_ac.cpp",
         "src/add-ons/kernel/busses/pci/ecam/ECAMPCIControllerACPI.cpp",
@@ -326,7 +333,8 @@ def install_pstate() -> None:
         HAIKU / "src/bin/r5_string_fuzz.cpp",
         "string fuzz",
     )
-    for test in ("r5_fpu_test", "r5_timer_test", "r5_usercopy_test", "r5_wc_gtt"):
+    for test in ("r5_fpu_test", "r5_timer_test", "r5_usercopy_test", "r5_wc_gtt",
+            "r5_sysret_test"):
         install_file(
             root / f"distro/cpu/{test}.cpp",
             HAIKU / f"src/bin/{test}.cpp",
@@ -424,6 +432,13 @@ def install_pstate() -> None:
         "image bins amd64 tests",
     )
     insert_once(
+        HAIKU / "build/jam/images/definitions/minimum",
+        "\t\tr5_fpu_test\n",
+        "\t\tr5_fpu_test\n\t\tr5_sysret_test\n",
+        "\t\tr5_sysret_test\n",
+        "image bins sysret test",
+    )
+    insert_once(
         HAIKU / "src/bin/Jamfile",
         "\t\tr5_fpu_test.cpp\n",
         "\t\tr5_fpu_test.cpp\n\t\tr5_wc_gtt.cpp\n",
@@ -486,6 +501,13 @@ def install_usb_stability() -> None:
         "src/add-ons/kernel/bus_managers/usb/usb.cpp",
         "headers/os/drivers/usb/R5USBSpeed.h",
         "src/add-ons/kernel/drivers/network/ether/usb_ecm/ECMDevice.cpp",
+        # R5: ethernet ioctl buffers through user_memcpy (SMAP)
+        "src/add-ons/kernel/drivers/network/ether/usb_ncm/NCMDevice.cpp",
+        "src/add-ons/kernel/drivers/network/ether/usb_rndis/RNDISDevice.cpp",
+        "src/add-ons/kernel/drivers/network/ether/usb_davicom/DavicomDevice.cpp",
+        "src/add-ons/kernel/drivers/network/ether/virtio/virtio_net.cpp",
+        "src/add-ons/kernel/drivers/network/ether/etherpci/etherpci.c",
+        "src/add-ons/kernel/drivers/network/ether/wb840/device.c",
     )
     for relative in files:
         source = source_root / relative

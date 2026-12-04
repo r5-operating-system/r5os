@@ -194,6 +194,8 @@ AutoconfigLooper::_RemoveDHCPv6()
 	if (fDHCPv6Client == NULL)
 		return;
 
+	if (fSLAACClient != NULL)
+		fSLAACClient->SetDHCPv6Client(NULL);
 	delete fDHCPv6Client;
 	fDHCPv6Client = NULL;
 }
@@ -207,12 +209,12 @@ AutoconfigLooper::_ConfigureIPv6()
 		AddHandler(fSLAACClient);
 	}
 
-	fSLAACClient->Start();
-
 	if (fDHCPv6Client == NULL) {
 		fDHCPv6Client = new DHCPv6Client(fTarget, fDevice.String());
 		AddHandler(fDHCPv6Client);
 	}
+	fSLAACClient->SetDHCPv6Client(fDHCPv6Client);
+	fSLAACClient->Start();
 	fDHCPv6Client->Start();
 // SPDX-SnippetEnd
 }
