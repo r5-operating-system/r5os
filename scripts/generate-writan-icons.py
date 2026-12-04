@@ -7,9 +7,9 @@
   R5 pebble colours): distro/artwork/writan-icon.hvif and the vector_icon of
   distro/apps/writan/Writan.rdef, in a GPL-3.0-or-later snippet. The flat
   paths come from scripts/build_writan_svg.py (the same geometry as
-  distro/artwork/writan-icon*.svg), each shape with HVIF's perspective
-  transformer. LOD scale shows the word from 48 pixels and only the large bar
-  below that. No black outline: the owner's choice.
+  distro/artwork/writan-icon.svg), each shape with HVIF's perspective
+  transformer. One drawing for every size. No black outline: the owner's
+  choice.
 - The document icons: Haiku's PDF document icon (MIT) without its PDF flag,
   with a label at the lower right naming the format in white on a colour.
   At 16 and 22 pixels only the colour shows. Written to
@@ -208,9 +208,8 @@ def perspective(matrix: tuple, scale: float) -> bytes:
 
 
 def build_app_icon() -> bytes:
-	"""The flat paths of the design with HVIF's perspective transformer on
-	every shape. LOD scale: the word from 48 pixels (scale 0.75), the large
-	bar below that."""
+	"""The flat paths of the design, every shape with HVIF's perspective
+	transformer. One drawing for every size."""
 	design = build_writan_svg
 	scale = 64.0 / design.S
 	pebble = [(0.0, (0x00, 0x84, 0xFF)), (0.45, (0x38, 0x98, 0xFF)),
@@ -219,49 +218,32 @@ def build_app_icon() -> bytes:
 		solid(0x00, 0x00, 0x00, 41),                               # 0 .16
 		solid(0x00, 0x00, 0x00, 56),                               # 1 .22
 		solid(0x00, 0x00, 0x00, 31),                               # 2 .12
-		gradient(linear((60, 0), (110, 200), scale),
+		gradient(linear(*design.TILE_GRADIENT, scale),
 			[(0.0, (0xFF, 0xFF, 0xFF)), (0.55, (0xF6, 0xF6, 0xF7)),
 			(1.0, (0xE8, 0xE8, 0xEB))]),                          # 3 tile
-		solid(0x23, 0x23, 0x23),                                   # 4 word
-		solid(0x00, 0x00, 0x00, 51),                               # 5 .2
-		gradient(linear((174, 40), (174, 156), scale), pebble),    # 6 bar
-		gradient(linear((100, 26), (100, 174), scale), pebble),    # 7 small
+		solid(0x00, 0x00, 0x00, 51),                               # 4 .2
+		gradient(linear(*design.BAR_GRADIENT, scale), pebble),     # 5 bar
 	]
 	transform = perspective(design.M, scale)
-	large = (0.75 - 0.02, 4.0)
-	small = (0.0, 0.75 - 0.02)
 	paths = []
 	shapes = []
 
-	def add(style: int, subpaths: list, lod: tuple | None = None) -> None:
+	def add(style: int, subpaths: list) -> None:
 		indices = []
 		for subpath in subpaths:
 			indices.append(len(paths))
 			paths.append(path_bytes(subpath_points(subpath, scale), True))
-		flags = SHAPE_FLAG_TRANSFORMERS
-		extra = b""
-		if lod is not None:
-			flags |= SHAPE_FLAG_LOD
-			extra += bytes([int(round(lod[0] * 63.75)),
-				int(round(lod[1] * 63.75))])
-		extra += bytes([1]) + transform
-		shapes.append(bytes([SHAPE_PATH, style, len(indices), *indices, flags])
-			+ extra)
+		shapes.append(bytes([SHAPE_PATH, style, len(indices), *indices,
+			SHAPE_FLAG_TRANSFORMERS, 1]) + transform)
 
 	add(0, design.shadow_far)
 	add(1, design.shadow_near)
 	# The tile's thin line (.12) is the outer half of its stroke.
 	add(2, design.rrect(-0.5, -0.5, 200.5, 200.5, 14.5))
 	add(3, design.tile)
-	add(4, design.word, large)
-	add(2, design.bar_shadow_soft, large)
-	add(5, design.bar_shadow, large)
-	add(6, design.bar, large)
-	add(2, design.small_shadow_soft, small)
-	add(5, design.small_shadow, small)
-	add(7, design.small_bar, small)
-	if len(paths) > 255:
-		raise SystemExit("writan icon: more than 255 paths")
+	add(2, design.bar_shadow_soft)
+	add(4, design.bar_shadow)
+	add(5, design.bar)
 	return hvif(styles, paths, shapes)
 
 

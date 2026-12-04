@@ -124,9 +124,8 @@ default page size and units come from the country in the locale settings.
 
 ## Icons
 
-- Program icon (4 Dec 2026): the word "Writan" in Manrope on a white tile
-  in perspective, with a text bar in the pebble colours after the n; at 32
-  and 16 pixels only a large bar (`distro/artwork/writan-icon*.svg`,
+- Program icon (4 Dec 2026): a white tile in perspective with one text bar
+  in the pebble colours, at every size (`distro/artwork/writan-icon.svg`,
   GPL-3.0-or-later because it uses the pebble colours; design in
   `docs/design/WRITAN.md`).
 - Document icons: Haiku's PDF document icon without its flag, with a label
@@ -136,9 +135,9 @@ default page size and units come from the country in the locale settings.
   `application/vnd.oasis.opendocument.text` (`distro/mime_db`, copies of
   Haiku's type files); the DOCX icon is made but waits for round 3.
 - Settings pages: Haiku's `File_Text` and `Document_Save`, no wrench.
-- `scripts/build_writan_svg.py` writes the three SVGs of the program icon;
+- `scripts/build_writan_svg.py` writes the two SVGs of the program icon;
   `scripts/generate-writan-icons.py` writes its HVIF from the same flat
-  paths (HVIF's perspective transformer, LOD scale) and the document icons.
+  paths (HVIF's perspective transformer) and the document icons.
   Change a script, then run both; do not edit the HVIF.
 
 ## Keys

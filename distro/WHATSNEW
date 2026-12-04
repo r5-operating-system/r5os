@@ -1,6 +1,6 @@
 R5 2026.1-dev Build 10091 - Quill is now called Writan
 
-Our word processor has a new name: Writan. It comes from the Old English word for writing, and it has a new icon to match, its name on a white page with a colourful text cursor next to it.
+Our word processor has a new name: Writan. It comes from the Old English word for writing, and it has a new icon to match: a white page with a colourful text cursor on it.
 
 While we were at it, Writan learned to talk a bit more like the word processor you already know. Buttons and messages now use the names Word uses, like "Data labels" and "Move with text". When you close a document, it asks "Do you want to save changes?". The title bar shows "Writan - " and the name of your file, and a new document is simply called Document.
 

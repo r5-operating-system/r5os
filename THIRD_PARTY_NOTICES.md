@@ -416,7 +416,6 @@ libdrm 2.4.124 is built in this tree and installed as `libdrm.so.2` and `libdrm_
 
 Location: `distro/fonts/manrope`. Installed on the image at `data/settings/fonts` and loaded by Settings only.
 
-Also used for the word "Writan" in Writan's program icon (`distro/artwork/writan-icon*`, `scripts/build_writan_svg.py`), the W in Manrope Bold and "ritan" in Manrope Regular, turned into outlines. The OFL allows that in artwork; the icon itself is R5 artwork, GPL-3.0-or-later.
 
 | Piece | Project | License |
 |---|---|---|

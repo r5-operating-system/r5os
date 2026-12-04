@@ -41,7 +41,7 @@ License: GPL-3.0-only
 Source: https://www.virtualbox.org
 
 # Manrope
-Interface typeface designed by Mikhail Sharanda. Writan's icon spells its name in Manrope.
+Interface typeface designed by Mikhail Sharanda.
 
 License: OFL-1.1
 Source: https://github.com/googlefonts/manrope
