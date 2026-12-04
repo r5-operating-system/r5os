@@ -10,6 +10,8 @@
 
 #include <NetworkInterface.h>
 #include <OS.h>
+
+#include <atomic>
 #include <netinet/in.h>
 
 
@@ -38,7 +40,8 @@ private:
 			status_t			_BindAndJoin(int socket, uint32 ifIndex);
 			status_t			_SendSolicit(int socket, uint32 ifIndex);
 			status_t			_ApplyAdvert(const uint8* buffer, ssize_t bytes,
-									const sockaddr_in6& from, uint32 ifIndex);
+									const sockaddr_in6& from, uint32 ifIndex,
+									int hopLimit);
 			status_t			_ApplyDefaultRoute(const sockaddr_in6& from,
 									uint32 ifIndex);
 			void				_ApplyResolver(BMessage& resolver,
@@ -59,7 +62,7 @@ private:
 			int					fSocket;
 			int					fWakeRead;
 			int					fWakeWrite;
-			volatile int32		fStop;
+			std::atomic<int32>	fStop;
 			uint8				fMAC[6];
 			bool				fHaveMAC;
 			bool				fHaveDefaultRoute;
