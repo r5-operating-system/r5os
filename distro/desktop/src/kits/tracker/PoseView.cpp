@@ -110,6 +110,12 @@ All rights reserved.
 #include "Tracker.h"
 #include "TrackerString.h"
 #include "WidgetAttributeText.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "FolderSizes.h"
+#include "RenameMany.h"
+// SPDX-SnippetEnd
 #include "WidthBuffer.h"
 
 
@@ -1216,8 +1222,17 @@ BPoseView::ScrollView(int32 type)
 			fVScrollBar->SetValue(0);
 			break;
 		case B_END:
-			fVScrollBar->SetValue(max);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		{
+			// #3588: the end of the range, not one big step from the top
+			float rangeMin, rangeMax;
+			fVScrollBar->GetRange(&rangeMin, &rangeMax);
+			fVScrollBar->SetValue(rangeMax);
 			break;
+		}
+// SPDX-SnippetEnd
 		case B_PAGE_UP:
 			fVScrollBar->SetValue(fVScrollBar->Value() - max);
 			break;
@@ -1404,6 +1419,14 @@ BPoseView::AddPoses(Model* model)
 	// the entries that it adds
 
 	// Desktop poses are added either in FilePanelPriv or DesktopPoseView
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// a window opened again counts its folders again
+	if (TargetModel() != NULL)
+		FolderSizes::ForgetChildrenOf(TargetModel()->NodeRef());
+// SPDX-SnippetEnd
 
 	// adding volumes is all there is to do for root directory
 	if (TargetModel()->IsRoot()) {
@@ -2763,6 +2786,14 @@ BPoseView::MessageReceived(BMessage* message)
 			if (pose == NULL)
 				break;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// several files: one name for all of them (TRACKER-2027.md, 3b)
+			if (CountSelected() > 1)
+				rename_many_begin(this);
+// SPDX-SnippetEnd
+
 			BPoint poseLoc;
 			if (ViewMode() == kListMode)
 				poseLoc = BPoint(0, CurrentPoseList()->IndexOf(pose) * fListElemHeight);
@@ -2770,9 +2801,31 @@ BPoseView::MessageReceived(BMessage* message)
 				poseLoc = pose->Location(this);
 
 			pose->EditFirstWidget(poseLoc, this);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// the name could not be edited (a read-only disk): nothing to do
+			if (ActivePose() == NULL)
+				rename_many_end(this);
+// SPDX-SnippetEnd
 			break;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kRenameManyChanged:
+		{
+			BView* scrollView = FindView("BorderView");
+			BTextView* textView = scrollView != NULL
+				? dynamic_cast<BTextView*>(
+					scrollView->FindView("WidgetTextView")) : NULL;
+			if (textView != NULL)
+				rename_many_update_hint(this, textView->Text());
+			break;
+		}
+
+// SPDX-SnippetEnd
 		case kOpenParentDir:
 			OpenParent();
 			break;
@@ -5907,6 +5960,14 @@ BPoseView::FSNotification(const BMessage* message)
 					Window()->Close();
 				}
 			} else {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// #3214: a thumbnail job may have cached a bitmap for this
+				// node before its model's icon source became kNode; Model's
+				// destructor would skip it then.
+				IconCache::sIconCache->NodeRemoved(&itemNode);
+// SPDX-SnippetEnd
 				int32 index;
 				BPose* pose = fPoseList->FindPose(&itemNode, &index);
 				if (pose == NULL) {
@@ -6281,6 +6342,21 @@ BPoseView::AttributeChanged(const BMessage* message)
 	const char* attrName;
 	if (message->FindString("attr", &attrName) != B_OK)
 		attrName = NULL;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A folder's own stat changes when something in it is added or removed:
+	// count it again. The notice Tracker sends when a count is done keeps
+	// it, and the count line shows the new total.
+	if (attrName == NULL) {
+		if (message->HasBool(kFolderSizeNoticeField)) {
+			if (fCountView != NULL)
+				fCountView->Invalidate();
+		} else
+			FolderSizes::Forget(&itemNode);
+	}
+// SPDX-SnippetEnd
 
 	Model* targetModel = TargetModel();
 	if (ContainerWindow()->ShouldHaveDraggableFolderIcon() && targetModel != NULL
@@ -8715,12 +8791,39 @@ BPoseView::FindPose(BPoint where, int32* poseIndex) const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// #3588: FindPose() at x = fListOffset lies outside the icon and name
+// rects, so it found nothing. A list row is fListElemHeight high, so the
+// pose at a height is the one at that row, clamped to the list.
+static BPose*
+pose_at_list_row(const PoseList* list, float y, float rowHeight,
+	int32* _index)
+{
+	int32 count = list->CountItems();
+	if (count == 0 || rowHeight <= 0)
+		return NULL;
+
+	int32 index = (int32)floorf(y / rowHeight);
+	if (index < 0)
+		index = 0;
+	if (index >= count)
+		index = count - 1;
+
+	if (_index != NULL)
+		*_index = index;
+	return list->ItemAt(index);
+}
+
+
 BPose*
 BPoseView::FirstVisiblePose(int32* _index) const
 {
 	ASSERT(ViewMode() == kListMode);
 
-	return FindPose(BPoint(fListOffset, Bounds().top + fListElemHeight - 1), _index);
+	return pose_at_list_row(CurrentPoseList(),
+		Bounds().top + fListElemHeight - 1, fListElemHeight, _index);
 }
 
 
@@ -8730,15 +8833,10 @@ BPoseView::LastVisiblePose(int32* _index) const
 	ASSERT(ViewMode() == kListMode);
 
 	float poseY = Bounds().top + Frame().Height() - fListElemHeight + 2;
-	BPose* pose = FindPose(BPoint(fListOffset, poseY), _index);
-	if (pose == NULL) {
-		// Just get the last one
-		pose = CurrentPoseList()->LastItem();
-		if (_index != NULL)
-			*_index = CurrentPoseList()->CountItems() - 1;
-	}
-	return pose;
+	return pose_at_list_row(CurrentPoseList(), poseY, fListElemHeight,
+		_index);
 }
+// SPDX-SnippetEnd
 
 
 void

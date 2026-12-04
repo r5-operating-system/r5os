@@ -35,6 +35,7 @@
 				<li><a href="#icon-bitmaps">Icon bitmaps</a> &mdash; <code class="inline">r5_icon_bitmap()</code>, vector, file, and MIME bitmaps.</li>
 				<li><a href="#icon-buttons">Icon buttons</a> &mdash; <code class="inline">r5_button_set_icon()</code> and <code class="inline">r5_button_set_lock()</code>.</li>
 				<li><a href="#r5_icon_apply_overlay">r5_icon_apply_overlay</a> &mdash; A small icon over the corner of another.</li>
+				<li><a href="#r5_file_thumbnail_bitmap">r5_file_thumbnail_bitmap</a> &mdash; The picture of a file's contents, stored once for every program.</li>
 				<li><a href="#r5_glyph">r5_glyph</a> &mdash; Monochrome line glyphs (power, restart, eye, Bluetooth).</li>
 				<li><a href="#r5_level_glyph">r5_level_glyph</a> &mdash; Multi-level line glyphs (battery, volume, signal).</li>
 				<li><a href="#tray-symbols">Tray symbols</a> &mdash; How an item in the Deskbar tray draws itself in Default (R5).</li>
@@ -153,6 +154,36 @@ item-&gt;SetPicture(picture);</pre>
 			<div class="see-also">
 				<strong>See also</strong>
 				<a href="appearance-cards.html#BCardStripItem">BCardStripItem</a>
+				<a href="#icon-bitmaps">Icon bitmaps</a>
+			</div>
+		</section>
+		<section class="entry" id="r5_file_thumbnail_bitmap">
+			<div class="entry-header"><h2>r5_file_thumbnail_bitmap, r5_file_set_thumbnail</h2><span class="kind">function</span></div>
+			<p>A small picture of what is inside a file: the photo itself, the first page of a document, a frame of
+			a video. Tracker shows it in place of the icon. Every program reads and writes the same store.</p>
+			<div class="member"><div class="sig">BBitmap* r5_file_thumbnail_bitmap(const char* path, float side);</div>
+				<p>Returns a square <code class="inline">B_RGBA32</code> bitmap of <code class="inline">side</code>
+				pixels with the stored thumbnail, scaled and centred. When the file has none, or the file changed
+				after the thumbnail was made, you get <code class="inline">NULL</code>; show its ordinary icon then,
+				from <code class="inline">r5_file_icon_bitmap()</code>. You own the bitmap.</p></div>
+			<div class="member"><div class="sig">status_t r5_file_set_thumbnail(const char* path, const BBitmap* bitmap);</div>
+				<p>Stores <code class="inline">bitmap</code>, scaled down to at most 128 pixels and saved as WebP. On a
+				disk with attributes it goes into Haiku's <code class="inline">Media:Thumbnail</code> attributes, so
+				Haiku programs see it too. On a disk without them, such as a FAT stick, it goes into
+				<code class="inline">~/config/cache/thumbnails</code>. On a network share nothing is stored and the
+				call returns <code class="inline">B_NOT_SUPPORTED</code>.</p></div>
+			<p>Added 4 Dec 2026. These calls keep and find thumbnails; they do not make them. Decode the file
+			yourself, for example with a translator, and hand the bitmap over.</p>
+<pre class="code">BBitmap* picture = BTranslationUtils::GetBitmap(path);
+<span class="k">if</span> (picture != NULL)
+	r5_file_set_thumbnail(path, picture);
+<span class="k">delete</span> picture;
+
+BBitmap* picture = r5_file_thumbnail_bitmap(path, 64);
+<span class="k">if</span> (picture == NULL)
+	picture = r5_file_icon_bitmap(path, 64);</pre>
+			<div class="see-also">
+				<strong>See also</strong>
 				<a href="#icon-bitmaps">Icon bitmaps</a>
 			</div>
 		</section>
