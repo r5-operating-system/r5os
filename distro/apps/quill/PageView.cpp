@@ -8,10 +8,14 @@
 
 #include <Alert.h>
 #include <Button.h>
+#include <Beep.h>
 #include <Catalog.h>
 #include <Clipboard.h>
 #include <DataIO.h>
+#include <DateTimeFormat.h>
+#include <MenuItem.h>
 #include <MessageRunner.h>
+#include <PopUpMenu.h>
 #include <R5Spelling.h>
 #include <ScrollBar.h>
 #include <TextView.h>
@@ -26,12 +30,15 @@
 #include <document/Table.h>
 #include <document/TextRun.h>
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <algorithm>
 
+#include "Preferences.h"
 #include "QuillDefs.h"
 
 
@@ -49,6 +56,29 @@ using BDocumentKit::compare_positions;
 
 static const char* kRunArrayMime = "application/x-vnd.Be-text_run_array";
 static const char* kLineBreak = "\xe2\x80\xa8";		// U+2028
+
+
+// Round 6: a comment and its replies in the margin.
+struct PageView::CommentCard {
+	struct Entry {
+		int32				id;
+		BString				author;
+		BString				when;
+		std::vector<BString> lines;
+		float				top;		// from the card's top
+		float				textTop;
+		float				textBottom;
+	};
+
+	int32				id;
+	rgb_color			color;
+	bool				resolved;
+	BRect				frame;			// on the canvas
+	BRect				anchor;			// the caret rect of its start
+	float				pageRight;
+	std::vector<Entry>	entries;
+	BRect				editor;			// on the canvas; invalid: none
+};
 
 
 static void
@@ -102,19 +132,27 @@ PageView::PageView(BDocument* document, BEditHistory* history)
 	fActive(false),
 	fBlinker(NULL),
 	fClickMode(0),
-	fImageSelected(false)
+	fImageSelected(false),
+	fShowComments(quill_preferences().showComments),
+	fCards(new std::vector<CommentCard>),
+	fChosenComment(0),
+	fEditor(NULL),
+	fEditorComment(0),
+	fEditorMode(0)
 {
 	fAnchor = fCaret = fDocument->StartLocation();
 	fImage = fCaret;
 	fClickRange.start = fClickRange.end = fCaret;
 	SetViewColor(B_TRANSPARENT_COLOR);
 	fLayout.Layout(*fDocument);
+	_LayoutComments();
 }
 
 
 PageView::~PageView()
 {
 	delete fBlinker;
+	delete fCards;
 }
 
 
@@ -229,6 +267,7 @@ PageView::Draw(BRect updateRect)
 			}
 		}
 	}
+	_DrawComments(canvas);
 	if (fImageSelected) {
 		// The chosen image: a frame in the accent and its corners.
 		BRect frame = fLayout.BlockFrame(fImage);
@@ -270,7 +309,7 @@ void
 PageView::_UpdateScrollBars()
 {
 	float scale = Scale();
-	float width = fLayout.Width() * scale;
+	float width = _CanvasWidth() * scale;
 	float height = fLayout.Height() * scale;
 	BRect bounds = Bounds();
 	fOffsetX = std::max(0.0f, floorf((bounds.Width() - width) / 2));
@@ -291,6 +330,7 @@ PageView::_UpdateScrollBars()
 			? std::min(1.0f, bounds.Height() / height) : 1.0f);
 		bar->SetSteps(24, std::max(24.0f, bounds.Height() * 0.9f));
 	}
+	_PlaceEditor();
 }
 
 
@@ -324,7 +364,7 @@ PageView::ScrollToCaret()
 
 	float scale = Scale();
 	to.x = std::max(0.0f, std::min(to.x,
-		fLayout.Width() * scale - bounds.Width()));
+		_CanvasWidth() * scale - bounds.Width()));
 	to.y = std::max(0.0f, std::min(to.y,
 		fLayout.Height() * scale - bounds.Height()));
 	if (to != bounds.LeftTop())
@@ -524,6 +564,8 @@ PageView::_SelectionChanged()
 	} else
 		fLayout.GetSelection(Selection(), fSelectionRects);
 	_InvalidateSelection();
+	for (size_t i = 0; i < fCards->size(); i++)
+		Invalidate(_ToView((*fCards)[i].frame).InsetByCopy(-3, -3));
 	fCaretVisible = true;
 	_InvalidateCaret();
 	if (Window() != NULL)
@@ -756,6 +798,7 @@ void
 PageView::_Relayout()
 {
 	fLayout.Layout(*fDocument);
+	_LayoutComments();
 	_MisspellingRects();
 	_UpdateScrollBars();
 	Invalidate();
@@ -802,6 +845,16 @@ PageView::Do(BDocumentEdit* edit)
 {
 	if (edit == NULL)
 		return B_BAD_VALUE;
+	if (fDocument->TrackChanges()) {
+		// Round 6: a change of look is tracked too.
+		BDocumentKit::document_edit_kind kind = edit->Kind();
+		if (kind == BDocumentKit::B_EDIT_CHARACTERS
+			|| kind == BDocumentKit::B_EDIT_PARAGRAPHS
+			|| kind == BDocumentKit::B_EDIT_LISTS) {
+			edit = BDocumentEdit::TrackFormat(fDocument, edit,
+				quill_author().String(), time(NULL));
+		}
+	}
 	status_t status = fHistory->Do(fDocument, edit);
 	if (status != B_OK)
 		return status;
@@ -856,8 +909,15 @@ PageView::InsertText(const char* text, bool typing)
 		attributes = _AttributesAt(Selection().start);
 	if (fTypingValid)
 		attributes = fTypingAttributes;
+	BDocumentKit::document_edit_kind kind = typing
+		? BDocumentKit::B_EDIT_TYPING : BDocumentKit::B_EDIT_INSERT;
+	if (fDocument->TrackChanges()) {
+		Do(BDocumentEdit::TrackedInsertText(fDocument, Selection(), text,
+			attributes, quill_author().String(), time(NULL), kind));
+		return;
+	}
 	Do(BDocumentEdit::InsertText(fDocument, Selection(), text, attributes,
-		typing ? BDocumentKit::B_EDIT_TYPING : BDocumentKit::B_EDIT_INSERT));
+		kind));
 }
 
 
@@ -891,6 +951,11 @@ PageView::DeleteBackward()
 			|| range.start.cell != range.end.cell)
 			return;
 	}
+	if (fDocument->TrackChanges()) {
+		Do(BDocumentEdit::TrackedDeleteRange(fDocument, range,
+			quill_author().String(), time(NULL), false));
+		return;
+	}
 	Do(BDocumentEdit::DeleteRange(fDocument, range));
 }
 
@@ -918,6 +983,12 @@ PageView::DeleteForward()
 		if (compare_positions(range.start, range.end) == 0
 			|| range.start.cell != range.end.cell)
 			return;
+	}
+	if (fDocument->TrackChanges()) {
+		// The caret goes past what is deleted, as Delete does.
+		Do(BDocumentEdit::TrackedDeleteRange(fDocument, range,
+			quill_author().String(), time(NULL), !HasSelection()));
+		return;
 	}
 	Do(BDocumentEdit::DeleteRange(fDocument, range));
 }
@@ -1086,6 +1157,11 @@ PageView::Cut()
 	if (!HasSelection())
 		return;
 	Copy();
+	if (fDocument->TrackChanges()) {
+		Do(BDocumentEdit::TrackedDeleteRange(fDocument, Selection(),
+			quill_author().String(), time(NULL)));
+		return;
+	}
 	Do(BDocumentEdit::DeleteRange(fDocument, Selection()));
 }
 
@@ -1130,7 +1206,10 @@ PageView::Paste()
 	}
 	be_clipboard->Unlock();
 
-	if (haveFragment) {
+	if (haveFragment && fDocument->TrackChanges()) {
+		Do(BDocumentEdit::TrackedReplaceRange(fDocument, Selection(),
+			&fragment, quill_author().String(), time(NULL)));
+	} else if (haveFragment) {
 		Do(BDocumentEdit::ReplaceRange(fDocument, Selection(), &fragment,
 			BDocumentKit::B_EDIT_INSERT));
 	} else if (plain.Length() > 0) {
@@ -1338,6 +1417,23 @@ PageView::MouseDown(BPoint where)
 	int32 buttons = 0;
 	if (Window()->CurrentMessage() != NULL)
 		Window()->CurrentMessage()->FindInt32("buttons", &buttons);
+	// A comment card: chosen; twice opens it for editing, the secondary
+	// button shows what can be done with it.
+	int32 card = _CardAt(_ToCanvas(where));
+	if (card != 0) {
+		fClickMode = 0;
+		document_extent range;
+		if (fDocument->GetCommentExtent(card, &range) == B_OK)
+			Select(range);
+		fChosenComment = card;
+		Invalidate();
+		if ((buttons & B_SECONDARY_MOUSE_BUTTON) != 0)
+			_CommentMenu(card, ConvertToScreen(where));
+		else if (clicks == 2)
+			EditComment(card);
+		return;
+	}
+	fChosenComment = 0;
 	if ((buttons & B_SECONDARY_MOUSE_BUTTON) != 0) {
 		// The context menu: at the click, unless it is in the selection.
 		document_location position = fLayout.PositionAt(_ToCanvas(where));
@@ -1457,6 +1553,25 @@ PageView::MessageReceived(BMessage* message)
 		case B_COLORS_UPDATED:
 			Invalidate();
 			break;
+		case MSG_EDIT_COMMENT:
+			EditComment(message->GetInt32("id", 0));
+			break;
+		case MSG_REPLY_COMMENT:
+			ReplyToComment(message->GetInt32("id", 0));
+			break;
+		case MSG_RESOLVE_COMMENT:
+			SetCommentResolved(message->GetInt32("id", 0),
+				message->GetBool("resolved", true));
+			break;
+		case MSG_DELETE_COMMENT:
+			DeleteComment(message->GetInt32("id", 0));
+			break;
+		case MSG_COMMENT_DONE:
+			_FinishEditor(true);
+			break;
+		case MSG_COMMENT_CANCEL:
+			_FinishEditor(false);
+			break;
 		default:
 			BView::MessageReceived(message);
 			break;
@@ -1500,6 +1615,743 @@ PageView::_MisspellingRects()
 		fMisspellingRects.insert(fMisspellingRects.end(), rects.begin(),
 			rects.end());
 	}
+}
+
+
+// #pragma mark - review (round 6)
+
+
+static const float kCardGap = 18;		// from the page's right edge
+static const float kCardWidth = 210;
+static const float kCardPad = 7;
+static const float kCardNameSize = 9;
+static const float kCardTextSize = 9.5f;
+static const float kCardEditorLines = 3;
+
+
+
+
+//! The editor of a comment's text in its card: Enter is done, Shift and
+//! Enter a new line, Escape cancels; leaving it is done.
+class CommentEditor : public BTextView {
+public:
+	CommentEditor(BHandler* target)
+		:
+		BTextView("comment editor"),
+		fTarget(target),
+		fClosing(false)
+	{
+		SetWordWrap(true);
+		SetStylable(false);
+	}
+
+	virtual void KeyDown(const char* bytes, int32 numBytes)
+	{
+		if (numBytes == 1 && bytes[0] == B_ESCAPE) {
+			fClosing = true;
+			BMessenger(fTarget).SendMessage(MSG_COMMENT_CANCEL);
+			return;
+		}
+		if (numBytes == 1 && bytes[0] == B_ENTER
+			&& (modifiers() & B_SHIFT_KEY) == 0) {
+			fClosing = true;
+			BMessenger(fTarget).SendMessage(MSG_COMMENT_DONE);
+			return;
+		}
+		BTextView::KeyDown(bytes, numBytes);
+	}
+
+	virtual void MakeFocus(bool focus)
+	{
+		BTextView::MakeFocus(focus);
+		if (!focus && !fClosing && Window() != NULL) {
+			fClosing = true;
+			BMessenger(fTarget).SendMessage(MSG_COMMENT_DONE);
+		}
+	}
+
+	void SetClosing() { fClosing = true; }
+
+private:
+	BHandler*	fTarget;
+	bool		fClosing;
+};
+
+
+static void
+wrap_text(const BFont& font, const char* text, float width,
+	std::vector<BString>& lines)
+{
+	lines.clear();
+	BString all(text);
+	int32 start = 0;
+	while (start <= all.Length()) {
+		int32 end = all.FindFirst('\n', start);
+		if (end < 0)
+			end = all.Length();
+		BString paragraph;
+		all.CopyInto(paragraph, start, end - start);
+		// Words onto lines.
+		BString line;
+		int32 at = 0;
+		while (at < paragraph.Length()) {
+			int32 space = paragraph.FindFirst(' ', at);
+			if (space < 0)
+				space = paragraph.Length();
+			BString word;
+			paragraph.CopyInto(word, at, space - at);
+			BString longer = line;
+			if (!longer.IsEmpty())
+				longer << ' ';
+			longer << word;
+			if (!line.IsEmpty() && font.StringWidth(longer) > width) {
+				lines.push_back(line);
+				line = word;
+			} else
+				line = longer;
+			at = space + 1;
+		}
+		lines.push_back(line);
+		start = end + 1;
+	}
+}
+
+
+static BString
+comment_time(time_t when)
+{
+	BString text;
+	if (when > 0) {
+		BDateTimeFormat format;
+		format.Format(text, when, B_SHORT_DATE_FORMAT, B_SHORT_TIME_FORMAT);
+	}
+	return text;
+}
+
+
+float
+PageView::_CanvasWidth() const
+{
+	float width = fLayout.Width();
+	if (fShowComments && !fCards->empty()) {
+		float right = 0;
+		for (size_t i = 0; i < fCards->size(); i++)
+			right = std::max(right, (*fCards)[i].frame.right + 12);
+		width = std::max(width, right);
+	}
+	return width;
+}
+
+
+void
+PageView::_LayoutComments()
+{
+	fCards->clear();
+	if (!fShowComments)
+		return;
+	BFont name(be_bold_font);
+	name.SetSize(kCardNameSize);
+	BFont text(be_plain_font);
+	text.SetSize(kCardTextSize);
+	font_height nameHeight;
+	name.GetHeight(&nameHeight);
+	font_height textHeight;
+	text.GetHeight(&textHeight);
+	float nameLine = ceilf(nameHeight.ascent + nameHeight.descent
+		+ nameHeight.leading) + 1;
+	float textLine = ceilf(textHeight.ascent + textHeight.descent
+		+ textHeight.leading);
+	float textWidth = kCardWidth - 2 * kCardPad - 3;
+
+	for (int32 i = 0; i < fDocument->CountComments(); i++) {
+		int32 id = fDocument->CommentIDAt(i);
+		BString author;
+		BString body;
+		time_t when = 0;
+		int32 parent = 0;
+		bool resolved = false;
+		if (fDocument->GetComment(id, &author, &when, &body, &parent,
+				&resolved) != B_OK || parent != 0)
+			continue;
+		CommentCard card;
+		card.id = id;
+		card.resolved = resolved;
+		card.color = DocumentLayout::AuthorColor(
+			fDocument->AuthorIndex(author));
+		card.editor = BRect();
+		document_extent range;
+		if (fDocument->GetCommentExtent(id, &range) == B_OK) {
+			card.anchor = fLayout.CaretRect(range.start);
+			const PageBox& page = fLayout.PageAt(std::max<int32>(0,
+				fLayout.PageOf(range.start)));
+			card.pageRight = page.frame.right;
+		} else {
+			const PageBox& page = fLayout.PageAt(0);
+			card.anchor = BRect(page.frame.right, page.frame.top,
+				page.frame.right, page.frame.top);
+			card.pageRight = page.frame.right;
+		}
+
+		// The comment, then its replies.
+		std::vector<int32> ids(1, id);
+		for (int32 r = 0; r < fDocument->CountComments(); r++) {
+			int32 reply = fDocument->CommentIDAt(r);
+			int32 replyParent = 0;
+			if (fDocument->GetComment(reply, NULL, NULL, NULL, &replyParent,
+					NULL) == B_OK && replyParent == id)
+				ids.push_back(reply);
+		}
+		float y = kCardPad;
+		for (size_t e = 0; e < ids.size(); e++) {
+			CommentCard::Entry entry;
+			entry.id = ids[e];
+			BString entryText;
+			time_t entryWhen = 0;
+			fDocument->GetComment(ids[e], &entry.author, &entryWhen,
+				&entryText, NULL, NULL);
+			entry.when = comment_time(entryWhen);
+			entry.top = y;
+			y += nameLine;
+			entry.textTop = y;
+			bool editing = fEditor != NULL && fEditorComment == ids[e]
+				&& (fEditorMode == 1 || fEditorMode == 2);
+			if (editing) {
+				card.editor = BRect(kCardPad + 3, y,
+					kCardWidth - kCardPad, y + kCardEditorLines * textLine);
+				y = card.editor.bottom;
+			} else {
+				wrap_text(text, entryText.String(), textWidth, entry.lines);
+				y += entry.lines.size() * textLine;
+			}
+			entry.textBottom = y;
+			y += 6;
+			card.entries.push_back(entry);
+		}
+		if (fEditor != NULL && fEditorComment == id && fEditorMode == 3) {
+			card.editor = BRect(kCardPad + 3, y, kCardWidth - kCardPad,
+				y + kCardEditorLines * textLine);
+			y = card.editor.bottom + 6;
+		}
+		float height = y - 6 + kCardPad;
+		card.frame = BRect(card.pageRight + kCardGap, 0,
+			card.pageRight + kCardGap + kCardWidth, height);
+		fCards->push_back(card);
+	}
+
+	// From the top of the document down, each at the height of its text,
+	// pushed down by the one above it.
+	std::sort(fCards->begin(), fCards->end(),
+		[](const CommentCard& a, const CommentCard& b) {
+			return a.anchor.top < b.anchor.top;
+		});
+	float bottom = -1e9;
+	for (size_t i = 0; i < fCards->size(); i++) {
+		CommentCard& card = (*fCards)[i];
+		float top = std::max(card.anchor.top - 2, bottom + 8);
+		card.frame.OffsetTo(card.frame.left, top);
+		if (card.editor.IsValid())
+			card.editor.OffsetBy(card.frame.left, top);
+		bottom = card.frame.bottom;
+	}
+}
+
+
+void
+PageView::_DrawComments(BRect canvas)
+{
+	if (fCards->empty())
+		return;
+	int32 current = CurrentComment();
+	BFont name(be_bold_font);
+	name.SetSize(kCardNameSize);
+	BFont small(be_plain_font);
+	small.SetSize(kCardNameSize - 1);
+	BFont text(be_plain_font);
+	text.SetSize(kCardTextSize);
+	font_height nameHeight;
+	name.GetHeight(&nameHeight);
+	font_height textHeight;
+	text.GetHeight(&textHeight);
+	float textLine = ceilf(textHeight.ascent + textHeight.descent
+		+ textHeight.leading);
+	float scale = Scale();
+	SetDrawingMode(B_OP_OVER);
+	for (size_t i = 0; i < fCards->size(); i++) {
+		const CommentCard& card = (*fCards)[i];
+		BRect area = card.frame | card.anchor;
+		if (!area.InsetByCopy(-4, -4).Intersects(canvas))
+			continue;
+		bool chosen = card.id == current;
+		// The thin line from the text to the card.
+		rgb_color line = card.color;
+		if (card.resolved || !chosen)
+			line = mix_color(line, make_color(255, 255, 255), 110);
+		SetHighColor(line);
+		SetPenSize((chosen ? 1.5f : 1.0f) / scale);
+		BPoint from(card.anchor.left, card.anchor.bottom);
+		BPoint corner(card.pageRight, card.anchor.bottom);
+		StrokeLine(from, corner);
+		StrokeLine(corner, BPoint(card.frame.left, card.frame.top + 9));
+
+		// The card.
+		SetHighColor(card.resolved ? make_color(244, 244, 244)
+			: make_color(255, 255, 255));
+		FillRect(card.frame);
+		SetHighColor(chosen ? ui_color(B_CONTROL_HIGHLIGHT_COLOR)
+			: make_color(206, 206, 206));
+		SetPenSize((chosen ? 2.0f : 1.0f) / scale);
+		StrokeRect(card.frame);
+		SetPenSize(1);
+		SetHighColor(card.color);
+		FillRect(BRect(card.frame.left, card.frame.top,
+			card.frame.left + 2.5f, card.frame.bottom));
+
+		for (size_t e = 0; e < card.entries.size(); e++) {
+			const CommentCard::Entry& entry = card.entries[e];
+			float left = card.frame.left + kCardPad + 3;
+			float baseline = card.frame.top + entry.top + nameHeight.ascent;
+			SetFont(&name);
+			// Each name in its author's colour; a reply's may differ.
+			SetHighColor(card.resolved ? make_color(120, 120, 120)
+				: DocumentLayout::AuthorColor(
+					fDocument->AuthorIndex(entry.author)));
+			BString who = entry.author;
+			name.TruncateString(&who, B_TRUNCATE_END, kCardWidth * 0.55f);
+			DrawString(who.String(), BPoint(left, baseline));
+			SetFont(&small);
+			SetHighColor(128, 128, 128);
+			BString when = entry.when;
+			// A resolved comment says so in place of its time.
+			if (e == 0 && card.resolved)
+				when = B_TRANSLATE("Resolved");
+			small.TruncateString(&when, B_TRUNCATE_BEGINNING,
+				kCardWidth * 0.42f);
+			DrawString(when.String(), BPoint(card.frame.right - kCardPad
+				- small.StringWidth(when.String()), baseline));
+			SetFont(&text);
+			SetHighColor(card.resolved ? make_color(120, 120, 120)
+				: make_color(34, 34, 34));
+			for (size_t l = 0; l < entry.lines.size(); l++) {
+				DrawString(entry.lines[l].String(), BPoint(left,
+					card.frame.top + entry.textTop + l * textLine
+						+ textHeight.ascent));
+			}
+		}
+	}
+	SetDrawingMode(B_OP_COPY);
+}
+
+
+int32
+PageView::_CardAt(BPoint canvas) const
+{
+	for (size_t i = 0; i < fCards->size(); i++) {
+		if ((*fCards)[i].frame.Contains(canvas))
+			return (*fCards)[i].id;
+	}
+	return 0;
+}
+
+
+void
+PageView::SetShowComments(bool show)
+{
+	if (show == fShowComments)
+		return;
+	if (!show && fEditor != NULL)
+		_FinishEditor(true);
+	fShowComments = show;
+	_LayoutComments();
+	_UpdateScrollBars();
+	Invalidate();
+}
+
+
+int32
+PageView::CurrentComment() const
+{
+	if (fChosenComment != 0) {
+		int32 parent = 0;
+		if (fDocument->GetComment(fChosenComment, NULL, NULL, NULL, &parent,
+				NULL) == B_OK)
+			return fChosenComment;
+	}
+	// The innermost comment the caret is in.
+	int32 found = 0;
+	document_extent best;
+	for (int32 i = 0; i < fDocument->CountComments(); i++) {
+		int32 id = fDocument->CommentIDAt(i);
+		document_extent range;
+		if (fDocument->GetCommentExtent(id, &range) != B_OK
+			|| range.start.flow != fCaret.flow
+			|| range.start.section != fCaret.section
+			|| range.start.cell != fCaret.cell
+			|| range.start.note != fCaret.note
+			|| compare_positions(range.start, fCaret) > 0
+			|| compare_positions(fCaret, range.end) > 0)
+			continue;
+		if (found == 0 || compare_positions(range.start, best.start) > 0) {
+			found = id;
+			best = range;
+		}
+	}
+	return found;
+}
+
+
+void
+PageView::NewComment()
+{
+	if (fEditor != NULL)
+		_FinishEditor(true);
+	document_extent range = Selection();
+	if (!HasSelection()) {
+		// The word at the caret, else the caret.
+		document_extent word = fLayout.WordAt(fCaret);
+		if (compare_positions(word.start, word.end) != 0)
+			range = word;
+	}
+	int32 id = 0;
+	BDocumentEdit* edit = BDocumentEdit::InsertComment(fDocument, range,
+		quill_author().String(), time(NULL), "", &id);
+	if (edit == NULL || Do(edit) != B_OK) {
+		beep();
+		return;
+	}
+	if (!fShowComments) {
+		fShowComments = true;
+		if (Window() != NULL)
+			Window()->PostMessage(MSG_SELECTION_CHANGED);
+	}
+	fEditorRange = range;
+	_StartEditor(id, 1);
+}
+
+
+void
+PageView::EditComment(int32 id)
+{
+	if (fDocument->GetComment(id, NULL, NULL, NULL, NULL, NULL) != B_OK)
+		return;
+	_StartEditor(id, 2);
+}
+
+
+void
+PageView::ReplyToComment(int32 id)
+{
+	if (fDocument->GetComment(id, NULL, NULL, NULL, NULL, NULL) != B_OK)
+		return;
+	_StartEditor(id, 3);
+}
+
+
+void
+PageView::SetCommentResolved(int32 id, bool resolved)
+{
+	Do(BDocumentEdit::SetCommentResolved(fDocument, id, resolved,
+		Selection()));
+}
+
+
+void
+PageView::DeleteComment(int32 id)
+{
+	if (id == 0)
+		id = CurrentComment();
+	if (id == 0)
+		return;
+	if (fEditor != NULL && fEditorComment == id)
+		_FinishEditor(false);
+	if (Do(BDocumentEdit::RemoveComment(fDocument, id, Selection())) == B_OK
+		&& fChosenComment == id)
+		fChosenComment = 0;
+}
+
+
+bool
+PageView::NextComment(bool forward)
+{
+	std::vector<std::pair<document_extent, int32> > comments;
+	for (int32 i = 0; i < fDocument->CountComments(); i++) {
+		int32 id = fDocument->CommentIDAt(i);
+		document_extent range;
+		if (fDocument->GetCommentExtent(id, &range) == B_OK)
+			comments.push_back(std::make_pair(range, id));
+	}
+	std::sort(comments.begin(), comments.end(),
+		[](const std::pair<document_extent, int32>& a,
+			const std::pair<document_extent, int32>& b) {
+			return compare_positions(a.first.start, b.first.start) < 0;
+		});
+	document_extent selection = Selection();
+	int32 chosen = -1;
+	for (size_t i = 0; i < comments.size(); i++) {
+		int32 compare = compare_positions(comments[i].first.start,
+			selection.start);
+		if (forward && (compare > 0
+				|| (compare == 0 && comments[i].second != CurrentComment()
+					&& fChosenComment != 0))) {
+			chosen = i;
+			break;
+		}
+		if (!forward && compare < 0)
+			chosen = i;
+	}
+	if (chosen < 0)
+		return false;
+	Select(comments[chosen].first);
+	fChosenComment = comments[chosen].second;
+	Invalidate();
+	return true;
+}
+
+
+void
+PageView::_CommentMenu(int32 id, BPoint screen)
+{
+	bool resolved = false;
+	if (fDocument->GetComment(id, NULL, NULL, NULL, NULL, &resolved) != B_OK)
+		return;
+	BPopUpMenu* menu = new BPopUpMenu("comment", false, false);
+	BMessage* edit = new BMessage(MSG_EDIT_COMMENT);
+	edit->AddInt32("id", id);
+	menu->AddItem(new BMenuItem(B_TRANSLATE("Edit"), edit));
+	BMessage* reply = new BMessage(MSG_REPLY_COMMENT);
+	reply->AddInt32("id", id);
+	menu->AddItem(new BMenuItem(B_TRANSLATE("Reply"), reply));
+	BMessage* resolve = new BMessage(MSG_RESOLVE_COMMENT);
+	resolve->AddInt32("id", id);
+	resolve->AddBool("resolved", !resolved);
+	menu->AddItem(new BMenuItem(resolved ? B_TRANSLATE("Reopen")
+		: B_TRANSLATE("Resolve"), resolve));
+	menu->AddSeparatorItem();
+	BMessage* remove = new BMessage(MSG_DELETE_COMMENT);
+	remove->AddInt32("id", id);
+	menu->AddItem(new BMenuItem(B_TRANSLATE("Delete"), remove));
+	menu->SetTargetForItems(this);
+	menu->SetAsyncAutoDestruct(true);
+	menu->Go(screen, true, false, true);
+}
+
+
+void
+PageView::_StartEditor(int32 id, int32 mode)
+{
+	if (fEditor != NULL)
+		_FinishEditor(true);
+	fEditorComment = id;
+	fEditorMode = mode;
+	fChosenComment = id;
+	CommentEditor* editor = new CommentEditor(this);
+	fEditor = editor;
+	AddChild(fEditor);
+	if (mode == 2) {
+		BString text;
+		fDocument->GetComment(id, NULL, NULL, &text, NULL, NULL);
+		fEditor->SetText(text.String());
+		fEditor->SelectAll();
+	}
+	_LayoutComments();
+	_UpdateScrollBars();
+	_PlaceEditor();
+	fEditor->MakeFocus(true);
+	Invalidate();
+}
+
+
+void
+PageView::_PlaceEditor()
+{
+	if (fEditor == NULL)
+		return;
+	for (size_t i = 0; i < fCards->size(); i++) {
+		const CommentCard& card = (*fCards)[i];
+		if (!card.editor.IsValid())
+			continue;
+		BRect frame = _ToView(card.editor);
+		fEditor->MoveTo(frame.LeftTop());
+		fEditor->ResizeTo(frame.Width(), frame.Height());
+		BFont font(be_plain_font);
+		font.SetSize(kCardTextSize * Scale());
+		fEditor->SetFontAndColor(&font);
+		fEditor->SetTextRect(fEditor->Bounds().InsetByCopy(2, 2));
+		return;
+	}
+}
+
+
+void
+PageView::_FinishEditor(bool keep)
+{
+	if (fEditor == NULL)
+		return;
+	BString text = fEditor->Text();
+	text.Trim();
+	static_cast<CommentEditor*>(fEditor)->SetClosing();
+	BTextView* editor = fEditor;
+	fEditor = NULL;
+	int32 id = fEditorComment;
+	int32 mode = fEditorMode;
+	fEditorComment = 0;
+	fEditorMode = 0;
+	editor->RemoveSelf();
+	delete editor;
+	MakeFocus(true);
+
+	switch (mode) {
+		case 1:
+			// The empty comment made the card; the comment with its text is
+			// one step of undo.
+			Undo();
+			if (keep && !text.IsEmpty()) {
+				int32 made = 0;
+				if (Do(BDocumentEdit::InsertComment(fDocument, fEditorRange,
+						quill_author().String(), time(NULL), text.String(),
+						&made)) == B_OK)
+					fChosenComment = made;
+			}
+			break;
+		case 2:
+		{
+			BString old;
+			fDocument->GetComment(id, NULL, NULL, &old, NULL, NULL);
+			if (keep && text != old) {
+				Do(BDocumentEdit::SetCommentText(fDocument, id,
+					text.String(), Selection()));
+			}
+			break;
+		}
+		case 3:
+			if (keep && !text.IsEmpty()) {
+				Do(BDocumentEdit::ReplyToComment(fDocument, id,
+					quill_author().String(), time(NULL), text.String(),
+					Selection()));
+			}
+			break;
+	}
+	_LayoutComments();
+	_UpdateScrollBars();
+	Invalidate();
+}
+
+
+void
+PageView::SetTrackChanges(bool track)
+{
+	if (fDocument->TrackChanges() == track)
+		return;
+	Do(BDocumentEdit::SetTrackChanges(fDocument, track, Selection()));
+}
+
+
+void
+PageView::ReviewChange(bool accept)
+{
+	BDocumentEdit* edit = accept
+		? BDocumentEdit::AcceptChanges(fDocument, Selection())
+		: BDocumentEdit::RejectChanges(fDocument, Selection());
+	if (edit == NULL) {
+		beep();
+		return;
+	}
+	Do(edit);
+}
+
+
+void
+PageView::ReviewAllChanges(bool accept)
+{
+	BDocumentEdit* edit = accept
+		? BDocumentEdit::AcceptAllChanges(fDocument, Selection())
+		: BDocumentEdit::RejectAllChanges(fDocument, Selection());
+	if (edit != NULL)
+		Do(edit);
+}
+
+
+void
+PageView::_ChangeRanges(std::vector<document_extent>& ranges) const
+{
+	using namespace BDocumentKit;
+
+	ranges.clear();
+	for (int32 s = 0; s < fDocument->CountSections(); s++) {
+		BFlow* flow = fDocument->SectionAt(s)->Flow(B_BODY_FLOW);
+		for (int32 b = 0; flow != NULL && b < flow->CountBlocks(); b++) {
+			BBlock* block = flow->BlockAt(b);
+			if (block->Kind() != B_PARAGRAPH_BLOCK)
+				continue;
+			BParagraph* paragraph = static_cast<BParagraph*>(block);
+			document_location at = {};
+			at.section = s;
+			at.flow = B_BODY_FLOW;
+			at.block = b;
+			int32 offset = 0;
+			int32 last = 0;
+			for (int32 r = 0; r < paragraph->CountRuns(); r++) {
+				int32 change = paragraph->RunAt(r)->Attributes().change;
+				int32 length = paragraph->RunAt(r)->Length();
+				if (change != 0 && change == last && !ranges.empty()
+					&& ranges.back().end.offset == offset
+					&& ranges.back().end.block == b
+					&& ranges.back().end.section == s)
+					ranges.back().end.offset = offset + length;
+				else if (change != 0) {
+					document_extent range;
+					range.start = range.end = at;
+					range.start.offset = offset;
+					range.end.offset = offset + length;
+					ranges.push_back(range);
+				}
+				last = change;
+				offset += length;
+			}
+			if (paragraph->Attributes().change != 0
+				&& (ranges.empty() || ranges.back().end.section != s
+					|| ranges.back().end.block != b
+					|| ranges.back().end.offset != offset)) {
+				document_extent range;
+				range.start = range.end = at;
+				range.start.offset = range.end.offset = offset;
+				ranges.push_back(range);
+			}
+		}
+	}
+}
+
+
+bool
+PageView::NextChange(bool forward)
+{
+	std::vector<document_extent> ranges;
+	_ChangeRanges(ranges);
+	document_extent selection = Selection();
+	int32 chosen = -1;
+	for (size_t i = 0; i < ranges.size(); i++) {
+		if (forward && compare_positions(ranges[i].start, selection.end)
+				>= 0
+			&& compare_positions(ranges[i].end, selection.end) > 0) {
+			chosen = i;
+			break;
+		}
+		if (!forward && compare_positions(ranges[i].start, selection.start)
+				< 0)
+			chosen = i;
+	}
+	if (chosen < 0 && forward) {
+		// From the caret on, an empty change at the caret counts too.
+		for (size_t i = 0; i < ranges.size(); i++) {
+			if (compare_positions(ranges[i].start, selection.end) > 0) {
+				chosen = i;
+				break;
+			}
+		}
+	}
+	if (chosen < 0)
+		return false;
+	Select(ranges[chosen]);
+	return true;
 }
 
 

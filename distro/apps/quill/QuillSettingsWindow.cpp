@@ -16,6 +16,7 @@
 #include <PopUpMenu.h>
 #include <Resources.h>
 #include <StringView.h>
+#include <TextControl.h>
 
 #include <R5Icons.h>
 
@@ -38,7 +39,8 @@ enum {
 	kMsgUnits		= 'qsUn',
 	kMsgFont		= 'qsFn',
 	kMsgSize		= 'qsSz',
-	kMsgAutosave	= 'qsAs'
+	kMsgAutosave	= 'qsAs',
+	kMsgAuthor		= 'qsAu'
 };
 
 
@@ -49,7 +51,8 @@ QuillSettingsWindow::QuillSettingsWindow()
 	fOriginal(quill_preferences())
 {
 	AddPage("general", B_TRANSLATE("General"),
-		B_TRANSLATE("Page size, units and the font of new documents"),
+		B_TRANSLATE("Page size, units, the font of new documents and your "
+			"name"),
 		_GeneralPage());
 	AddPage("files", B_TRANSLATE("Files"),
 		B_TRANSLATE("How Quill saves your documents"), _FilesPage());
@@ -108,6 +111,14 @@ QuillSettingsWindow::_GeneralPage()
 	}
 	fSize = new BMenuField("size", B_TRANSLATE("Size"), sizeMenu);
 
+	// Round 6: the name on tracked changes and comments; empty is the name
+	// of the account.
+	fAuthor = new BTextControl("author", B_TRANSLATE("Name"), "",
+		new BMessage(kMsgAuthor));
+	fAuthor->SetModificationMessage(new BMessage(kMsgAuthor));
+	fAuthor->TextView()->SetExplicitMaxSize(BSize(kFieldWidth,
+		B_SIZE_UNSET));
+
 	BMenuField* fields[] = { fPaper, fUnits, fFont, fSize };
 	for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
 		fields[i]->CreateMenuBarLayoutItem()->SetExplicitMaxSize(
@@ -124,8 +135,10 @@ QuillSettingsWindow::_GeneralPage()
 		.Add(group_heading(B_TRANSLATE("Text")), 0, 3, 3)
 		.AddMenuField(fFont, 0, 4, B_ALIGN_RIGHT)
 		.AddMenuField(fSize, 0, 5, B_ALIGN_RIGHT)
-		.AddGlue(2, 0, 1, 6)
-		.AddGlue(0, 6, 3);
+		.Add(group_heading(B_TRANSLATE("Changes and comments")), 0, 6, 3)
+		.AddTextControl(fAuthor, 0, 7, B_ALIGN_RIGHT)
+		.AddGlue(2, 0, 1, 8)
+		.AddGlue(0, 8, 3);
 	return page;
 }
 
@@ -167,6 +180,11 @@ QuillSettingsWindow::_Show(const QuillPreferences& preferences)
 	if (sizeItem != NULL)
 		sizeItem->SetMarked(true);
 	fAutosave->SetValue(preferences.autosave);
+	// No name of its own: the account's, shown in the field.
+	BString author = preferences.author.IsEmpty() ? quill_account_name()
+		: preferences.author;
+	if (!fAuthor->TextView()->IsFocus() && author != fAuthor->Text())
+		fAuthor->SetText(author);
 
 	QuillPreferences defaults;
 	SetRevertEnabled(preferences != fOriginal);
@@ -210,6 +228,18 @@ QuillSettingsWindow::MessageReceived(BMessage* message)
 			preferences.autosave = fAutosave->Value() == B_CONTROL_ON;
 			_Apply(preferences);
 			break;
+		case kMsgAuthor:
+		{
+			BString author = fAuthor->Text();
+			author.Trim();
+			if (author == quill_account_name())
+				author = "";
+			if (preferences.author == author)
+				break;
+			preferences.author = author;
+			_Apply(preferences);
+		}
+			break;
 		default:
 			BSettingsWindow::MessageReceived(message);
 			break;
@@ -226,6 +256,7 @@ QuillSettingsWindow::Revert()
 	preferences.fontFamily = fOriginal.fontFamily;
 	preferences.fontSize = fOriginal.fontSize;
 	preferences.autosave = fOriginal.autosave;
+	preferences.author = fOriginal.author;
 	_Apply(preferences);
 }
 
@@ -240,6 +271,7 @@ QuillSettingsWindow::Defaults()
 	preferences.fontFamily = defaults.fontFamily;
 	preferences.fontSize = defaults.fontSize;
 	preferences.autosave = defaults.autosave;
+	preferences.author = defaults.author;
 	_Apply(preferences);
 }
 

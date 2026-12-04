@@ -252,6 +252,14 @@ Spelling::_Paragraph(const BDocument& document, const BParagraph* paragraph,
 					word.start = word.end = at;
 					word.start.offset = segmentStart + ranges[i].first;
 					word.end.offset = segmentStart + ranges[i].second;
+					// Not text deleted under tracked changes (round 6).
+					int32 change = paragraph->AttributesAt(
+						word.start.offset + 1).change;
+					uint32 what = 0;
+					if (change != 0 && document.GetChange(change, &what,
+							NULL, NULL) == B_OK
+						&& (what & BDocumentKit::B_CHANGE_DELETE) != 0)
+						continue;
 					words.push_back(word);
 				}
 			}

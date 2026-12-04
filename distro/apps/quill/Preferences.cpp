@@ -21,6 +21,8 @@
 #include <R5UI.h>
 
 #include <math.h>
+#include <pwd.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -57,6 +59,8 @@ QuillPreferences::SetDefaults()
 	checkSpelling = true;
 	zoom = 100;
 	typesVersion = 0;
+	author = "";
+	showComments = true;
 }
 
 
@@ -135,6 +139,8 @@ QuillPreferences::Load()
 	showRuler = settings.GetBool("show ruler", showRuler);
 	checkSpelling = settings.GetBool("check spelling", checkSpelling);
 	typesVersion = settings.GetInt32("types version", typesVersion);
+	author = settings.GetString("author", author.String());
+	showComments = settings.GetBool("show comments", showComments);
 	zoom = settings.GetInt32("zoom", zoom);
 	if (zoom < 25 || zoom > 400)
 		zoom = 100;
@@ -161,6 +167,8 @@ QuillPreferences::Save() const
 	settings.AddBool("check spelling", checkSpelling);
 	settings.AddInt32("zoom", zoom);
 	settings.AddInt32("types version", typesVersion);
+	settings.AddString("author", author);
+	settings.AddBool("show comments", showComments);
 
 	BPath path(directory.String(), QUILL_SETTINGS_FILE);
 	BMallocIO buffer;
@@ -178,7 +186,34 @@ QuillPreferences::operator==(const QuillPreferences& other) const
 	// The settings window compares only what it shows.
 	return letter == other.letter && units == other.units
 		&& fontFamily == other.fontFamily && fontSize == other.fontSize
-		&& autosave == other.autosave;
+		&& autosave == other.autosave && author == other.author;
+}
+
+
+BString
+quill_account_name()
+{
+	struct passwd* account = getpwuid(geteuid());
+	if (account == NULL)
+		return BString();
+	// The full name is the first part of the comment field.
+	BString name = account->pw_gecos != NULL ? account->pw_gecos : "";
+	int32 comma = name.FindFirst(',');
+	if (comma >= 0)
+		name.Truncate(comma);
+	name.Trim();
+	if (name.IsEmpty())
+		name = account->pw_name;
+	return name;
+}
+
+
+BString
+quill_author()
+{
+	BString author = quill_preferences().author;
+	author.Trim();
+	return author.IsEmpty() ? quill_account_name() : author;
 }
 
 

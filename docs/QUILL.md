@@ -165,6 +165,59 @@ one character at a time with `DrawString(string, length, point)`: the printer
 drivers play only that form, and drop a string with a place for each
 character.
 
+## Round 6: tracked changes and comments
+
+- **Track changes.** Review, Track changes (Shift-Command-E) turns it on for
+  the document; the choice is saved with it. While it is on, typed and pasted
+  text is marked as inserted (underlined), and deleted text stays, struck
+  through, until the change is accepted or rejected. A change of look
+  (character, paragraph or list) is tracked too, with the look before. Each
+  author has a colour of their own, and a bar in the left margin marks every
+  line with a change. Deleting your own insertion removes it.
+- **Review.** Accept change and Reject change act on the change at the caret,
+  or on every change in the selection; Accept all and Reject all on the whole
+  document. Previous change and Next change select the next one. The context
+  menu has Accept change and Reject change on a changed word. Word count and
+  spelling ignore deleted text.
+- **Comments.** Review, New comment (Shift-Command-M) adds a comment to the
+  selection (or the word at the caret); its text is typed in a card in a
+  margin to the right of the page, at the height of the text it belongs to,
+  with a thin line to it. Enter keeps it, Escape cancels. The text a comment
+  belongs to is highlighted. A click on a card chooses it, a double click
+  edits it, the secondary button gives Edit, Reply, Resolve (or Reopen) and
+  Delete. A resolved comment stays in the margin in gray, and its text is no
+  longer highlighted. Review, Show comments hides the margin; the margin is
+  not there when a document has no comments.
+- **Author.** A change or comment carries the account's full name, or its
+  login name. Quill Settings, General, "Name" changes it.
+- **Files.** The Document Kit keeps changes and comments (format 4).
+  Word: `w:ins`, `w:del` with `w:delText`, `w:rPrChange`, `w:pPrChange`, a
+  paragraph mark's `w:ins` and `w:del`, `w:trackRevisions`, `comments.xml`
+  with the comment ranges, and `commentsExtended.xml` for replies and
+  resolved comments. ODF: `text:tracked-changes` with insertion, deletion and
+  format-change regions and their marks, `office:annotation` with its end,
+  and LibreOffice's `loext:parent-name` and `loext:resolved` for replies and
+  resolved comments. The "what will be lost" note no longer names tracked
+  changes or comments.
+
+## Limits in round 6
+
+- Changes to tables, images and sections are not tracked; text and look in
+  table cells is.
+- Next and Previous change look in the body, not in table cells.
+- ODF does not keep a deleted paragraph break or a change of a paragraph's
+  look, and a format change keeps no look before (ODF has no place for it).
+- Comments in a header, footer, note or text box are not written to Word.
+- The first character typed with tracking on is an undo step of its own.
+- Word's moved text (`w:moveFrom`, `w:moveTo`) comes in as a deletion and an
+  insertion.
+- The ODF changes and LibreOffice's replies and resolved comments were not
+  opened in LibreOffice. Word drops ODF changes when it opens a file, and it
+  does not open the ODT files Quill writes (a ZIP detail from round 1,
+  #4864).
+- A comment card can be outside the window when it is narrow; scroll right
+  or hide the side panel.
+
 ## Round 5: spelling and hyphenation
 
 - Spelling as you type, with the Spelling Kit (`libr5spell.so`,

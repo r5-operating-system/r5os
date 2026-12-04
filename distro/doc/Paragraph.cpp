@@ -67,6 +67,8 @@ apply_character(character_attributes& to, const character_attributes& from,
 	}
 	if ((mask & B_CHARACTER_LINK) != 0)
 		to.link = from.link;
+	if ((mask & B_CHARACTER_CHANGE) != 0)
+		to.change = from.change;
 	// Only bold, italic, underline and strikeout are kept in face.
 	to.face &= B_BOLD_FACE | B_ITALIC_FACE | B_UNDERSCORE_FACE
 		| B_STRIKEOUT_FACE;
@@ -150,6 +152,9 @@ BParagraph::Archive(BMessage* archive) const
 	}
 	if (status == B_OK && a.flags != 0)
 		status = archive->AddInt32("flags", (int32)a.flags);
+	// Version 4.
+	if (status == B_OK && a.change != 0)
+		status = archive->AddInt32("change", a.change);
 	for (size_t i = 0; status == B_OK && i < fData->tabs.size(); i++) {
 		status = archive->AddFloat("tab", fData->tabs[i].position);
 		if (status == B_OK)
@@ -185,6 +190,9 @@ BParagraph::Archive(BMessage* archive) const
 			status = item.AddInt32("field target", c.field_target);
 		if (status == B_OK && c.field_form != 0)
 			status = item.AddInt32("field form", c.field_form);
+		// Version 4.
+		if (status == B_OK && c.change != 0)
+			status = item.AddInt32("change", c.change);
 		if (status == B_OK)
 			status = archive->AddMessage("run", &item);
 	}
@@ -227,6 +235,7 @@ BParagraph::SetTo(const BMessage* archive)
 	a.flags = (uint32)archive->GetInt32("flags", 0)
 		& (B_PAGE_BREAK_BEFORE | B_KEEP_WITH_NEXT | B_COLUMN_BREAK_BEFORE
 			| B_DONT_HYPHENATE);
+	a.change = std::max<int32>(0, archive->GetInt32("change", 0));
 
 	fData->tabs.clear();
 	float position;
@@ -269,9 +278,10 @@ BParagraph::SetTo(const BMessage* archive)
 		c.link = std::max<int32>(0, item.GetInt32("link", 0));
 		c.field_target = item.GetInt32("field target", 0);
 		c.field_form = item.GetInt32("field form", 0);
+		c.change = std::max<int32>(0, item.GetInt32("change", 0));
 		const char* runText = item.GetString("text", "");
 		// A field is one U+FFFC in a run of its own; anything else is text.
-		if (c.field < B_FIELD_PAGE_NUMBER || c.field > B_FIELD_NOTE
+		if (c.field < B_FIELD_PAGE_NUMBER || c.field > B_FIELD_COMMENT_END
 			|| strcmp(runText, "\xef\xbf\xbc") != 0)
 			c.field = B_FIELD_NONE;
 		if (c.field == B_FIELD_NONE || c.field == B_FIELD_PAGE_NUMBER
@@ -326,6 +336,8 @@ BParagraph::SetAttributes(const paragraph_attributes& from, uint32 mask)
 		to.flags = from.flags;
 	if ((mask & B_PARAGRAPH_DIRECT) != 0)
 		to.direct = from.direct;
+	if ((mask & B_PARAGRAPH_CHANGE) != 0)
+		to.change = from.change;
 }
 
 

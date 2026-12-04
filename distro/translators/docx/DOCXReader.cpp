@@ -36,8 +36,10 @@
 #include <math.h>
 #include <new>
 #include <set>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <strings.h>
 #include <string>
 #include <vector>
@@ -559,6 +561,14 @@ private:
 			void				_Vml(pugi::xml_node pict, bool object);
 			void				_Lose(const char* what);
 
+			// Round 6: tracked changes and comments.
+			int32				_Change(pugi::xml_node node, uint32 what);
+			int32				_FormatChange(pugi::xml_node node,
+									int32 change);
+			void				_ReadComments();
+			void				_CommentMark(const char* wordID,
+									const TextProperties& text, bool start);
+
 public:
 			const std::set<std::string>& Lost() const
 			{
@@ -612,6 +622,15 @@ private:
 			bool				fNotesRead[2];
 			mutable std::set<std::string> fLost;
 				// what Quill cannot keep, for the note in its window
+			std::string			fLastChangeKey;
+			int32				fLastChange;
+				// a run of insertions or deletions of one author and time
+				// is one change
+			std::map<std::string, int32> fComments;
+				// w:id -> document comment
+			std::set<int32>		fReplies;
+			std::set<int32>		fCommentsStarted;
+			std::set<int32>		fCommentsEnded;
 };
 
 
@@ -627,7 +646,8 @@ Reader::Reader(BDocument& document)
 	fDepth(0),
 	fTooDeep(false),
 	fRelationships(&fDocumentRelationships),
-	fLastImage(NULL)
+	fLastImage(NULL),
+	fLastChange(0)
 {
 	fNotesRead[0] = fNotesRead[1] = false;
 	fBaseText.attributes = document.DefaultAttributes();
@@ -1640,7 +1660,7 @@ Reader::_RunContent(pugi::xml_node node, const TextProperties& text,
 		}
 		if (hidden || _InFieldCode())
 			continue;
-		if (strcmp(name, "w:t") == 0) {
+		if (strcmp(name, "w:t") == 0 || strcmp(name, "w:delText") == 0) {
 			const char* value = child.child_value();
 			_Append(value, strlen(value), text);
 		} else if (strcmp(name, "w:tab") == 0)
@@ -1671,8 +1691,12 @@ Reader::_RunContent(pugi::xml_node node, const TextProperties& text,
 			_Note(child, text, B_FOOTNOTE);
 		else if (strcmp(name, "w:endnoteReference") == 0)
 			_Note(child, text, B_ENDNOTE);
-		else if (strcmp(name, "w:commentReference") == 0)
-			_Lose("comments");
+		else if (strcmp(name, "w:commentReference") == 0) {
+			// A comment without a range: at its reference.
+			const char* id = child.attribute("w:id").value();
+			_CommentMark(id, text, true);
+			_CommentMark(id, text, false);
+		}
 		else if (strcmp(name, "mc:AlternateContent") == 0) {
 			// Word's own form comes first; the fallback is for older
 			// programs.
@@ -1705,6 +1729,32 @@ Reader::_Run(pugi::xml_node run, const TextProperties& text)
 	properties.Apply(direct);
 	properties.attributes.direct |= direct.mask & B_CHARACTER_ALL;
 	bool hidden = rPr.child("w:vanish") && is_on(rPr.child("w:vanish"));
+	pugi::xml_node formatChange = rPr.child("w:rPrChange");
+	if (formatChange) {
+		// The look before: the run's properties in the change, on top of
+		// what the paragraph gives.
+		TextProperties before = text;
+		pugi::xml_node old = formatChange.child("w:rPr");
+		std::string oldStyle = old.child("w:rStyle").attribute("w:val")
+			.value();
+		before.attributes.style = 0;
+		if (!oldStyle.empty()) {
+			_Resolve(oldStyle, &before, NULL);
+			std::map<std::string, int32>::iterator found
+				= fStyleIDs.find(oldStyle);
+			before.attributes.style = found != fStyleIDs.end()
+				? found->second : 0;
+		}
+		TextProperties oldDirect;
+		_ReadText(old, oldDirect);
+		before.Apply(oldDirect);
+		before.attributes.direct = oldDirect.mask & B_CHARACTER_ALL;
+		before.attributes.change = 0;
+		int32 change = _FormatChange(formatChange,
+			properties.attributes.change);
+		fDocument.SetChangeFormat(change, before.attributes);
+		properties.attributes.change = change;
+	}
 	int32 link = _FieldLink();
 	if (link != 0)
 		properties.attributes.link = link;
@@ -1787,14 +1837,21 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 				_Append("\xef\xbf\xbc", 3, field);
 			}
 		} else if (strcmp(name, "w:ins") == 0
-			|| strcmp(name, "w:moveTo") == 0) {
-			_Lose("tracked changes");
-			_Inline(child, text);
-		} else if (strcmp(name, "w:del") == 0
-			|| strcmp(name, "w:moveFrom") == 0)
-			_Lose("tracked changes");
-		else if (strcmp(name, "w:commentRangeStart") == 0)
-			_Lose("comments");
+			|| strcmp(name, "w:moveTo") == 0
+			|| strcmp(name, "w:del") == 0
+			|| strcmp(name, "w:moveFrom") == 0) {
+			// Round 6: tracked changes. A move is a deletion and an
+			// insertion.
+			bool deleted = strcmp(name, "w:del") == 0
+				|| strcmp(name, "w:moveFrom") == 0;
+			TextProperties changed = text;
+			changed.attributes.change = _Change(child, deleted
+				? B_CHANGE_DELETE : B_CHANGE_INSERT);
+			_Inline(child, changed);
+		} else if (strcmp(name, "w:commentRangeStart") == 0)
+			_CommentMark(child.attribute("w:id").value(), text, true);
+		else if (strcmp(name, "w:commentRangeEnd") == 0)
+			_CommentMark(child.attribute("w:id").value(), text, false);
 		else if (strcmp(name, "m:oMath") == 0
 			|| strcmp(name, "m:oMathPara") == 0)
 			_Lose("equations");
@@ -1808,7 +1865,6 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 			|| strcmp(name, "w:dir") == 0
 			|| strcmp(name, "w:bdo") == 0)
 			_Inline(child, text);
-		// w:del and w:moveFrom are text that was taken out.
 	}
 	fDepth--;
 }
@@ -1885,9 +1941,51 @@ Reader::_Paragraph(pugi::xml_node node)
 		paragraph.attributes.list = _List(paragraph.numbering);
 		paragraph.attributes.list_level = std::max<int32>(0, paragraph.level);
 	}
+	// Round 6: a tracked change of the paragraph mark, and of the
+	// paragraph's look.
+	paragraph.attributes.change = 0;
+	pugi::xml_node markProperties = pPr.child("w:rPr");
+	if (markProperties.child("w:ins") || markProperties.child("w:moveTo")) {
+		paragraph.attributes.change = _Change(markProperties.child("w:ins")
+			? markProperties.child("w:ins") : markProperties.child("w:moveTo"),
+			B_CHANGE_INSERT);
+	} else if (markProperties.child("w:del")
+		|| markProperties.child("w:moveFrom")) {
+		paragraph.attributes.change = _Change(markProperties.child("w:del")
+			? markProperties.child("w:del")
+			: markProperties.child("w:moveFrom"), B_CHANGE_DELETE);
+	}
+	pugi::xml_node paragraphChange = pPr.child("w:pPrChange");
+	if (paragraphChange) {
+		pugi::xml_node old = paragraphChange.child("w:pPr");
+		std::string oldStyle = old.child("w:pStyle").attribute("w:val")
+			.value();
+		if (oldStyle.empty() || fStyles.find(oldStyle) == fStyles.end())
+			oldStyle = fDefaultParagraphStyle;
+		TextProperties oldText = fBaseText;
+		ParagraphProperties before = fBaseParagraph;
+		_Resolve(oldStyle, &oldText, &before);
+		ParagraphProperties oldDirect;
+		_ReadParagraph(old, oldDirect);
+		before.Apply(oldDirect);
+		std::map<std::string, int32>::iterator oldID
+			= fStyleIDs.find(oldStyle);
+		before.attributes.style = oldID != fStyleIDs.end()
+			? oldID->second : 0;
+		before.attributes.direct = oldDirect.mask
+			& (B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS);
+		before.attributes.list = before.numbering > 0
+			? _List(before.numbering) : 0;
+		before.attributes.list_level = std::max<int32>(0, before.level);
+		before.attributes.change = 0;
+		paragraph.attributes.change = _FormatChange(paragraphChange,
+			paragraph.attributes.change);
+		fDocument.SetChangeFormat(paragraph.attributes.change,
+			before.attributes);
+	}
 	fParagraph->SetAttributes(paragraph.attributes, B_PARAGRAPH_ALL
 		| B_PARAGRAPH_STYLE | B_PARAGRAPH_DIRECT | B_PARAGRAPH_LIST
-		| B_PARAGRAPH_FLAGS);
+		| B_PARAGRAPH_FLAGS | B_PARAGRAPH_CHANGE);
 	if (!paragraph.tabs.empty()) {
 		std::vector<tab_stop> stops;
 		for (size_t i = 0; i < paragraph.tabs.size(); i++) {
@@ -2784,6 +2882,172 @@ Reader::_Vml(pugi::xml_node pict, bool object)
 // #pragma mark - notes and contents
 
 
+// #pragma mark - tracked changes and comments (round 6)
+
+
+//! The seconds since 1970 of a UTC date (timegm() is not in every libc).
+static time_t
+utc_time(const struct tm& parts)
+{
+	int32 year = parts.tm_year + 1900;
+	int32 month = parts.tm_mon + 1;
+	year -= month <= 2 ? 1 : 0;
+	int32 era = (year >= 0 ? year : year - 399) / 400;
+	int32 yearOfEra = year - era * 400;
+	int32 dayOfYear = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5
+		+ parts.tm_mday - 1;
+	int32 dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100
+		+ dayOfYear;
+	int64 days = (int64)era * 146097 + dayOfEra - 719468;
+	return (time_t)(days * 86400 + parts.tm_hour * 3600 + parts.tm_min * 60
+		+ parts.tm_sec);
+}
+
+
+//! "2026-12-04T10:20:00Z" as a time; 0 when it is not one.
+static time_t
+parse_time(const char* text)
+{
+	struct tm parts;
+	memset(&parts, 0, sizeof(parts));
+	if (sscanf(text, "%d-%d-%dT%d:%d:%d", &parts.tm_year, &parts.tm_mon,
+			&parts.tm_mday, &parts.tm_hour, &parts.tm_min, &parts.tm_sec) < 3)
+		return 0;
+	parts.tm_year -= 1900;
+	parts.tm_mon -= 1;
+	return utc_time(parts);
+}
+
+
+//! A change for w:ins or w:del: the one before when it is of the same kind,
+//! author and time.
+int32
+Reader::_Change(pugi::xml_node node, uint32 what)
+{
+	std::string author = node.attribute("w:author").value();
+	std::string date = node.attribute("w:date").value();
+	char kind[16];
+	snprintf(kind, sizeof(kind), "%u\n", (unsigned)what);
+	std::string key = kind + author + "\n" + date;
+	if (fLastChange != 0 && key == fLastChangeKey)
+		return fLastChange;
+	fLastChange = fDocument.AddChange(what, author.c_str(),
+		parse_time(date.c_str()));
+	fLastChangeKey = key;
+	return fLastChange;
+}
+
+
+//! A change of look (w:rPrChange, w:pPrChange) on text that may be inserted
+//! or deleted too: a change of its own.
+int32
+Reader::_FormatChange(pugi::xml_node node, int32 change)
+{
+	uint32 what = 0;
+	BString author = node.attribute("w:author").value();
+	time_t when = parse_time(node.attribute("w:date").value());
+	if (change != 0
+		&& fDocument.GetChange(change, &what, &author, &when) != B_OK)
+		what = 0;
+	return fDocument.AddChange((what & (B_CHANGE_INSERT | B_CHANGE_DELETE))
+		| B_CHANGE_FORMAT, author.String(), when);
+}
+
+
+//! comments.xml, with replies and resolved comments from
+//! commentsExtended.xml (Word 2013).
+void
+Reader::_ReadComments()
+{
+	pugi::xml_document comments;
+	if (!_Load(_Target(fDocumentRelationships, "/comments"), comments))
+		return;
+	struct Extended {
+		std::string	parent;
+		bool		done;
+	};
+	std::map<std::string, Extended> extended;
+	pugi::xml_document extendedXML;
+	if (_Load(_Target(fDocumentRelationships, "/commentsExtended"),
+			extendedXML)) {
+		pugi::xml_node root = extendedXML.child("w15:commentsEx");
+		for (pugi::xml_node node = root.child("w15:commentEx"); node;
+				node = node.next_sibling("w15:commentEx")) {
+			Extended entry;
+			entry.parent = node.attribute("w15:paraIdParent").value();
+			entry.done = strcmp(node.attribute("w15:done").value(), "1") == 0;
+			extended[node.attribute("w15:paraId").value()] = entry;
+		}
+	}
+	std::map<std::string, int32> byParagraph;
+	pugi::xml_node root = comments.child("w:comments");
+	for (pugi::xml_node comment = root.child("w:comment"); comment;
+			comment = comment.next_sibling("w:comment")) {
+		// Its text: the paragraphs, one per line.
+		std::string text;
+		std::string paraID;
+		for (pugi::xml_node p = comment.child("w:p"); p;
+				p = p.next_sibling("w:p")) {
+			if (!paraID.empty() || p.previous_sibling("w:p"))
+				text += "\n";
+			pugi::xpath_node_set pieces = p.select_nodes(".//w:t");
+			for (size_t i = 0; i < pieces.size(); i++)
+				text += pieces[i].node().child_value();
+			paraID = p.attribute("w14:paraId").value();
+		}
+		int32 parent = 0;
+		bool done = false;
+		std::map<std::string, Extended>::iterator found
+			= extended.find(paraID);
+		if (found != extended.end()) {
+			done = found->second.done;
+			std::map<std::string, int32>::iterator up
+				= byParagraph.find(found->second.parent);
+			if (up != byParagraph.end())
+				parent = up->second;
+		}
+		int32 id = fDocument.AddComment(comment.attribute("w:author").value(),
+			parse_time(comment.attribute("w:date").value()), text.c_str(),
+			parent);
+		if (id == 0)
+			continue;
+		if (done)
+			fDocument.SetCommentResolved(id, true);
+		if (parent != 0)
+			fReplies.insert(id);
+		if (!paraID.empty())
+			byParagraph[paraID] = id;
+		fComments[comment.attribute("w:id").value()] = id;
+	}
+}
+
+
+//! The start or end of a comment in the text; a reply has none of its own.
+void
+Reader::_CommentMark(const char* wordID, const TextProperties& text,
+	bool start)
+{
+	std::map<std::string, int32>::iterator found = fComments.find(wordID);
+	if (found == fComments.end() || _InFieldCode())
+		return;
+	int32 id = found->second;
+	if (fReplies.count(id) != 0)
+		return;
+	std::set<int32>& done = start ? fCommentsStarted : fCommentsEnded;
+	if (done.count(id) != 0 || (!start && fCommentsStarted.count(id) == 0))
+		return;
+	done.insert(id);
+	TextProperties mark = text;
+	mark.attributes.field = start ? B_FIELD_COMMENT_START
+		: B_FIELD_COMMENT_END;
+	mark.attributes.field_target = id;
+	mark.attributes.field_form = 0;
+	mark.attributes.link = 0;
+	mark.attributes.change = 0;
+	_Append("\xef\xbf\xbc", 3, mark);
+}
+
+
 //! footnotes.xml or endnotes.xml, by w:id.
 void
 Reader::_ReadNotes(int32 kind)
@@ -3597,7 +3861,11 @@ Reader::Read(const void* data, size_t size)
 		pugi::xml_node hyphenation = settings.child("w:settings")
 			.child("w:autoHyphenation");
 		fDocument.SetHyphenation(hyphenation && is_on(hyphenation));
+		pugi::xml_node track = settings.child("w:settings")
+			.child("w:trackRevisions");
+		fDocument.SetTrackChanges(track && is_on(track));
 	}
+	_ReadComments();
 	pugi::xml_document core;
 	std::string corePart = _Target(package, "/metadata/core-properties");
 	if (_Load(corePart.empty() ? std::string("docProps/core.xml") : corePart,

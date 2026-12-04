@@ -292,6 +292,35 @@
 				section.</p></div>
 		</section>
 
+		<section class="entry" id="review">
+			<div class="entry-header"><h2 class="plain">Tracked changes and comments</h2></div>
+			<p>Format version 4. Changes and comments are kept with the styles and lists, by ID, so every
+			change of them is a <code class="inline">BDocumentEdit</code> and one undo step.</p>
+			<div class="member"><div class="sig">bool TrackChanges() const;<br>void SetTrackChanges(bool track);</div>
+				<p>Whether the program records edits as tracked changes. Saved with the document; change it
+				with <code class="inline">BDocumentEdit::SetTrackChanges()</code>.</p></div>
+			<div class="member"><div class="sig">int32 AddChange(uint32 what, const char* author, time_t when);<br>status_t GetChange(int32 id, uint32* what, BString* author, time_t* when) const;<br>bool GetChangeFormat(int32 id, character_attributes* before) const;<br>int32 AuthorIndex(const char* author) const;</div>
+				<p>A change is inserted (<code class="inline">B_CHANGE_INSERT</code>), deleted
+				(<code class="inline">B_CHANGE_DELETE</code>) or a new look
+				(<code class="inline">B_CHANGE_FORMAT</code>, which keeps the look before). The text it
+				touched has the ID in <code class="inline">character_attributes::change</code>, a paragraph
+				end in <code class="inline">paragraph_attributes::change</code>. Deleted text stays in the
+				document until the change is accepted. <code class="inline">AuthorIndex()</code> numbers the
+				authors, so each one can get a colour.</p></div>
+			<div class="member"><div class="sig">static BDocumentEdit* TrackedInsertText(...);<br>static BDocumentEdit* TrackedReplaceRange(...);<br>static BDocumentEdit* TrackedDeleteRange(...);<br>static BDocumentEdit* TrackFormat(const BDocument* document, BDocumentEdit* edit, const char* author, time_t when);</div>
+				<p>The usual edits while tracking is on. Deleting your own insertion removes it.
+				<code class="inline">TrackFormat()</code> wraps a character, paragraph or list edit.</p></div>
+			<div class="member"><div class="sig">static BDocumentEdit* AcceptChanges(...); RejectChanges(...);<br>static BDocumentEdit* AcceptAllChanges(...); RejectAllChanges(...);</div>
+				<p>Accept or reject the changes in an extent, or in the whole document.</p></div>
+			<div class="member"><div class="sig">int32 AddComment(const char* author, time_t when, const char* text, int32 parent = 0);<br>status_t GetComment(int32 id, BString* author, time_t* when, BString* text, int32* parent, bool* resolved) const;<br>status_t GetCommentExtent(int32 id, document_extent* extent) const;</div>
+				<p>A comment is plain text. On the text it is a <code class="inline">B_FIELD_COMMENT_START</code>
+				and a <code class="inline">B_FIELD_COMMENT_END</code> run with its ID in
+				<code class="inline">field_target</code>; a reply has a parent and no runs. The edits are
+				<code class="inline">InsertComment()</code>, <code class="inline">ReplyToComment()</code>,
+				<code class="inline">SetCommentText()</code>, <code class="inline">SetCommentResolved()</code>
+				and <code class="inline">RemoveComment()</code>.</p></div>
+		</section>
+
 		<section class="entry" id="BContentsBlock">
 			<div class="entry-header"><h2>BContentsBlock</h2><span class="kind">class</span></div>
 			<table class="facts"><tr><th>Declared in</th><td>&lt;document/ContentsBlock.h&gt;</td></tr></table>

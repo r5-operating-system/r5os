@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <new>
 #include <string.h>
+#include <set>
 #include <vector>
 
 
@@ -397,7 +398,7 @@ struct PasteMap {
 //! Links, bookmarks, cross-references and notes of a pasted paragraph as
 //! those of the document; a field that cannot be kept goes.
 static void
-map_references(PasteMap& map, BParagraph* paragraph)
+map_references(PasteMap& map, BParagraph* paragraph, bool keepReview)
 {
 	for (int32 i = paragraph->CountRuns() - 1; i >= 0; i--) {
 		int32 offset = 0;
@@ -423,6 +424,11 @@ map_references(PasteMap& map, BParagraph* paragraph)
 				mapped.field_target = map.Note(c.field_target);
 				drop = mapped.field_target == 0;
 				break;
+			// Comments stay with the text they were made on.
+			case B_FIELD_COMMENT_START:
+			case B_FIELD_COMMENT_END:
+				drop = !keepReview;
+				break;
 		}
 		if (drop)
 			paragraph->DeleteText(offset, length);
@@ -437,24 +443,32 @@ map_references(PasteMap& map, BParagraph* paragraph)
 //! Styles and lists of a pasted paragraph that `document` has.
 static void
 map_paragraph(const BDocument* document, const BDocument* fragment,
-	BParagraph* paragraph)
+	BParagraph* paragraph, bool keepReview)
 {
 	paragraph_attributes a = paragraph->Attributes();
 	a.style = map_style(document, fragment, a.style, B_PARAGRAPH_STYLE_KIND);
 	list_format levels[B_LIST_LEVELS];
 	if (a.list != 0 && document->GetList(a.list, levels) != B_OK)
 		a.list = 0;
-	paragraph->SetAttributes(a, B_PARAGRAPH_STYLE | B_PARAGRAPH_LIST);
+	// Tracked changes of a pasted fragment are not this document's
+	// (round 6); text typed under tracking brings its own.
+	if (!keepReview)
+		a.change = 0;
+	paragraph->SetAttributes(a, B_PARAGRAPH_STYLE | B_PARAGRAPH_LIST
+		| B_PARAGRAPH_CHANGE);
 	int32 offset = 0;
 	for (int32 i = 0; i < paragraph->CountRuns(); i++) {
 		character_attributes c = paragraph->RunAt(i)->Attributes();
 		int32 length = paragraph->RunAt(i)->Length();
 		int32 style = map_style(document, fragment, c.style,
 			B_CHARACTER_STYLE_KIND);
-		if (style != c.style && length > 0) {
+		if ((style != c.style || (c.change != 0 && !keepReview))
+			&& length > 0) {
 			c.style = style;
+			if (!keepReview)
+				c.change = 0;
 			paragraph->SetCharacterAttributes(offset, length, c,
-				B_CHARACTER_STYLE);
+				B_CHARACTER_STYLE | B_CHARACTER_CHANGE);
 		}
 		offset += length;
 	}
@@ -673,9 +687,12 @@ BDocumentEdit::_ReplaceAcrossSections(const BDocument* document,
 			if (copy == NULL)
 				continue;
 			if (fragment != document && copy->Kind() == B_PARAGRAPH_BLOCK) {
+				// A paste: its changes and comment runs are not this
+				// document's (round 6).
 				map_paragraph(document, fragment,
-					static_cast<BParagraph*>(copy));
-				map_references(references, static_cast<BParagraph*>(copy));
+					static_cast<BParagraph*>(copy), false);
+				map_references(references, static_cast<BParagraph*>(copy),
+					false);
 			}
 			if (fragment != document && count_block_flows(copy) > 0) {
 				for (int32 c = 0; c < count_block_flows(copy); c++) {
@@ -686,10 +703,10 @@ BDocumentEdit::_ReplaceAcrossSections(const BDocument* document,
 						if (cell->BlockAt(b)->Kind() == B_PARAGRAPH_BLOCK) {
 							map_paragraph(document, fragment,
 								static_cast<BParagraph*>(
-									cell->BlockAt(b)));
+									cell->BlockAt(b)), false);
 							map_references(references,
 								static_cast<BParagraph*>(
-									cell->BlockAt(b)));
+									cell->BlockAt(b)), false);
 						}
 					}
 				}
@@ -777,8 +794,17 @@ BDocumentEdit::_ReplaceAcrossSections(const BDocument* document,
 
 /*static*/ BDocumentEdit*
 BDocumentEdit::ReplaceRange(const BDocument* document,
-	const document_extent& _range, const BDocument* fragment,
+	const document_extent& range, const BDocument* fragment,
 	document_edit_kind kind)
+{
+	return _ReplaceRange(document, range, fragment, kind, false);
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::_ReplaceRange(const BDocument* document,
+	const document_extent& _range, const BDocument* fragment,
+	document_edit_kind kind, bool keepReview)
 {
 	document_extent range = ordered(_range);
 	if (!valid_range(document, range)) {
@@ -850,8 +876,9 @@ BDocumentEdit::ReplaceRange(const BDocument* document,
 				continue;
 			if (fragment != document && copy->Kind() == B_PARAGRAPH_BLOCK) {
 				map_paragraph(document, fragment,
-					static_cast<BParagraph*>(copy));
-				map_references(references, static_cast<BParagraph*>(copy));
+					static_cast<BParagraph*>(copy), keepReview);
+				map_references(references, static_cast<BParagraph*>(copy),
+					keepReview);
 			}
 			if (fragment != document && count_block_flows(copy) > 0) {
 				for (int32 c = 0; c < count_block_flows(copy); c++) {
@@ -861,9 +888,11 @@ BDocumentEdit::ReplaceRange(const BDocument* document,
 					for (int32 b = 0; b < cell->CountBlocks(); b++) {
 						if (cell->BlockAt(b)->Kind() == B_PARAGRAPH_BLOCK) {
 							map_paragraph(document, fragment,
-								static_cast<BParagraph*>(cell->BlockAt(b)));
+								static_cast<BParagraph*>(cell->BlockAt(b)),
+								keepReview);
 							map_references(references,
-								static_cast<BParagraph*>(cell->BlockAt(b)));
+								static_cast<BParagraph*>(cell->BlockAt(b)),
+								keepReview);
 						}
 					}
 				}
@@ -936,6 +965,18 @@ BDocumentEdit::ReplaceRange(const BDocument* document,
 
 /*static*/ BDocumentEdit*
 BDocumentEdit::InsertText(const BDocument* document,
+	const document_extent& range, const char* text,
+	const character_attributes& attributes, document_edit_kind kind)
+{
+	// Not a tracked change: the text takes none from the caret.
+	character_attributes plain = attributes;
+	plain.change = 0;
+	return _InsertText(document, range, text, plain, kind);
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::_InsertText(const BDocument* document,
 	const document_extent& _range, const char* text,
 	const character_attributes& attributes, document_edit_kind kind)
 {
@@ -995,10 +1036,25 @@ BDocumentEdit::InsertText(const BDocument* document,
 	if (kind == B_EDIT_TYPING && (strchr(text, '\n') != NULL
 		|| compare_positions(range.start, range.end) != 0))
 		kind = B_EDIT_INSERT;
-	BDocumentEdit* edit = ReplaceRange(document, _range, &fragment, kind);
+	BDocumentEdit* edit = _ReplaceRange(document, _range, &fragment, kind,
+		true);
 	if (edit == NULL)
 		return NULL;
 	edit->fData->typed = text;
+	// The paragraph ends: a new one belongs to this text (its `change`: a
+	// tracked insertion, or none); the last paragraph keeps the end of the
+	// one typed in (round 6).
+	int32 endChange = endParagraph->Attributes().change;
+	for (size_t i = 0; i < edit->fData->after.size(); i++) {
+		BBlock* block = edit->fData->after[i];
+		if (block->Kind() != B_PARAGRAPH_BLOCK)
+			continue;
+		BParagraph* p = static_cast<BParagraph*>(block);
+		paragraph_attributes a = p->Attributes();
+		a.change = i + 1 < edit->fData->after.size()
+			? attributes.change : endChange;
+		p->SetAttributes(a, B_PARAGRAPH_CHANGE);
+	}
 	if (restyle) {
 		// The paragraphs after the first one take their style's look; the
 		// last also keeps the text that followed the caret.
@@ -2067,6 +2123,967 @@ BDocumentEdit::SetDocumentLanguage(const BDocument* document,
 		return NULL;
 	changed.SetLanguage(language);
 	return _SharedEdit(document, &changed, selection);
+}
+
+
+// #pragma mark - tracked changes and comments (format version 4)
+
+
+//! The look of text, leaving out what is not formatting: the language,
+//! links, fields and the change.
+static bool
+same_look(const character_attributes& a, const character_attributes& b)
+{
+	character_attributes x = a;
+	strlcpy(x.language, b.language, sizeof(x.language));
+	x.link = b.link;
+	x.field = b.field;
+	x.field_target = b.field_target;
+	x.field_form = b.field_form;
+	x.change = b.change;
+	return x == b;
+}
+
+
+static bool
+same_look(const paragraph_attributes& a, const paragraph_attributes& b)
+{
+	paragraph_attributes x = a;
+	x.change = b.change;
+	return x == b;
+}
+
+
+static bool
+same_message(const BMessage& a, const BMessage& b)
+{
+	ssize_t size = a.FlattenedSize();
+	if (size < 0 || size != b.FlattenedSize())
+		return false;
+	std::vector<char> x(size + 1), y(size + 1);
+	if (a.Flatten(&x[0], size) != B_OK || b.Flatten(&y[0], size) != B_OK)
+		return false;
+	return memcmp(&x[0], &y[0], size) == 0;
+}
+
+
+//! The first block of the flow that `where` is in.
+static document_location
+flow_start(const document_location& where)
+{
+	document_location at = where;
+	if (at.cell != 0)
+		at.cell_block = 0;
+	else
+		at.block = 0;
+	at.offset = 0;
+	return at;
+}
+
+
+//! An insertion by `author` and nothing else: what the author may still
+//! change without tracking.
+static bool
+own_insertion(const BDocument* document, int32 change, const char* author)
+{
+	uint32 what = 0;
+	BString who;
+	return change != 0
+		&& document->GetChange(change, &what, &who, NULL) == B_OK
+		&& what == B_CHANGE_INSERT && who == author;
+}
+
+
+//! The deletion for text or a paragraph end that had change `old`: the same
+//! one when it is deleted already; a new one that keeps the look before of
+//! a change of look; else `plain`, made when first needed. An insertion by
+//! someone else becomes a deletion.
+static int32
+deletion_for(BDocument* work, int32 old, int32* plain, const char* author,
+	time_t when)
+{
+	uint32 what = 0;
+	if (old != 0 && work->GetChange(old, &what, NULL, NULL) == B_OK
+		&& (what & B_CHANGE_DELETE) != 0)
+		return old;
+	if (old != 0 && (what & B_CHANGE_FORMAT) != 0) {
+		int32 id = work->AddChange(B_CHANGE_DELETE | B_CHANGE_FORMAT, author,
+			when);
+		character_attributes c;
+		paragraph_attributes p;
+		if (work->GetChangeFormat(old, &c))
+			work->SetChangeFormat(id, c);
+		if (work->GetChangeFormat(old, &p))
+			work->SetChangeFormat(id, p);
+		return id;
+	}
+	if (*plain == 0)
+		*plain = work->AddChange(B_CHANGE_DELETE, author, when);
+	return *plain;
+}
+
+
+//! The attributes of the run that holds byte `offset` (not the one before
+//! it at a boundary).
+static const character_attributes&
+run_attributes_at(const BParagraph* paragraph, int32 offset)
+{
+	int32 start = 0;
+	for (int32 i = 0; i < paragraph->CountRuns(); i++) {
+		int32 length = paragraph->RunAt(i)->Length();
+		if (offset < start + length)
+			return paragraph->RunAt(i)->Attributes();
+		start += length;
+	}
+	return paragraph->RunAt(paragraph->CountRuns() - 1)->Attributes();
+}
+
+
+static void
+collect_changes(const BFlow* flow, std::set<int32>& used)
+{
+	for (int32 b = 0; flow != NULL && b < flow->CountBlocks(); b++) {
+		const BBlock* block = flow->BlockAt(b);
+		if (block->Kind() != B_PARAGRAPH_BLOCK) {
+			for (int32 c = 0; c < count_block_flows(block); c++)
+				collect_changes(block_flow_at(block, c), used);
+			continue;
+		}
+		const BParagraph* paragraph = static_cast<const BParagraph*>(block);
+		if (paragraph->Attributes().change != 0)
+			used.insert(paragraph->Attributes().change);
+		for (int32 r = 0; r < paragraph->CountRuns(); r++) {
+			if (paragraph->RunAt(r)->Attributes().change != 0)
+				used.insert(paragraph->RunAt(r)->Attributes().change);
+		}
+	}
+}
+
+
+static const int32 kReviewFlows[] = { B_BODY_FLOW, B_HEADER_FLOW,
+	B_FOOTER_FLOW };
+
+
+//! Removes the changes that no text or paragraph carries any more.
+static void
+prune_changes(BDocument* document)
+{
+	std::set<int32> used;
+	for (int32 s = 0; s < document->CountSections(); s++) {
+		for (int32 f = 0; f < 3; f++) {
+			collect_changes(document->SectionAt(s)->Flow(kReviewFlows[f]),
+				used);
+		}
+	}
+	for (int32 n = 0; n < document->CountNotes(); n++)
+		collect_changes(document->NoteAt(document->NoteIDAt(n)), used);
+	for (int32 i = document->CountChanges() - 1; i >= 0; i--) {
+		int32 id = document->ChangeIDAt(i);
+		if (used.find(id) == used.end())
+			document->RemoveChange(id);
+	}
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::_FlowEdit(const BDocument* document, const BDocument* changed,
+	const document_location& where, int32 first, int32 countBefore,
+	int32 countAfter, const document_extent& selectionBefore,
+	const document_extent& selectionAfter, document_edit_kind kind)
+{
+	BFlow* from = document->FlowAt(where);
+	BFlow* to = changed->FlowAt(where);
+	if (from == NULL || to == NULL || first < 0 || countBefore < 0
+		|| countAfter < 0 || first + countBefore > from->CountBlocks()
+		|| first + countAfter > to->CountBlocks())
+		return NULL;
+	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	if (edit == NULL || edit->fData == NULL) {
+		delete edit;
+		return NULL;
+	}
+	Data* data = edit->fData;
+	data->kind = kind;
+	set_place(data, where);
+	data->first = first;
+	for (int32 i = 0; i < countBefore; i++)
+		data->before.push_back(from->BlockAt(first + i)->Clone());
+	for (int32 i = 0; i < countAfter; i++)
+		data->after.push_back(to->BlockAt(first + i)->Clone());
+	// The changes and comments of `changed`, and the other shared fields
+	// (the notes too) as `document` has them: the blocks of a note change
+	// with the swap.
+	BDocument mixed(*document);
+	mixed._CopyReview(*changed);
+	if (document->_ArchiveShared(&data->sharedBefore) != B_OK
+		|| mixed._ArchiveShared(&data->sharedAfter) != B_OK) {
+		delete edit;
+		return NULL;
+	}
+	// Only when they differ, so that typing goes on merging into one undo
+	// step.
+	data->shared = !same_message(data->sharedBefore, data->sharedAfter);
+	data->selectionBefore = selectionBefore;
+	data->selectionAfter = selectionAfter;
+	return edit;
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetTrackChanges(const BDocument* document, bool track,
+	const document_extent& selection)
+{
+	if (document == NULL)
+		return NULL;
+	BDocument changed(*document);
+	if (changed.InitCheck() != B_OK)
+		return NULL;
+	changed.SetTrackChanges(track);
+	BDocumentEdit* edit = _SharedEdit(document, &changed, selection);
+	if (edit != NULL)
+		edit->fData->kind = B_EDIT_REVIEW;
+	return edit;
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::TrackedInsertText(const BDocument* document,
+	const document_extent& _range, const char* text,
+	const character_attributes& attributes, const char* author, time_t when,
+	document_edit_kind kind)
+{
+	document_extent range = ordered(_range);
+	if (text == NULL || author == NULL || !valid_range(document, range))
+		return NULL;
+	if (compare_positions(range.start, range.end) != 0) {
+		// The selection is deleted first; the text follows what stays of
+		// it.
+		BDocumentEdit* deletion = TrackedDeleteRange(document, range, author,
+			when, true);
+		if (deletion == NULL)
+			return NULL;
+		BDocument work(*document);
+		if (deletion->Do(&work) != B_OK) {
+			delete deletion;
+			return NULL;
+		}
+		document_extent at = deletion->fData->selectionAfter;
+		return Join(deletion, TrackedInsertText(&work, at, text, attributes,
+			author, when, B_EDIT_INSERT));
+	}
+	// Next to the author's own insertion, the text joins it.
+	BParagraph* paragraph = document->ParagraphAt(range.start);
+	int32 id = 0;
+	if (range.start.offset > 0)
+		id = paragraph->AttributesAt(range.start.offset).change;
+	if (!own_insertion(document, id, author)) {
+		id = 0;
+		if (range.start.offset < paragraph->Length()) {
+			int32 after = run_attributes_at(paragraph,
+				range.start.offset).change;
+			if (own_insertion(document, after, author))
+				id = after;
+		}
+	}
+	BDocument changed(*document);
+	if (changed.InitCheck() != B_OK)
+		return NULL;
+	bool added = false;
+	if (id == 0) {
+		id = changed.AddChange(B_CHANGE_INSERT, author, when);
+		added = true;
+	}
+	character_attributes c = attributes;
+	c.change = id;
+	BDocumentEdit* edit = _InsertText(&changed, range, text, c, kind);
+	if (edit == NULL || !added)
+		return edit;
+	BDocumentEdit* joined = Join(_SharedEdit(document, &changed, _range),
+		edit);
+	if (joined != NULL)
+		joined->fData->kind = kind;
+	return joined;
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::TrackedReplaceRange(const BDocument* document,
+	const document_extent& _range, const BDocument* fragment,
+	const char* author, time_t when)
+{
+	document_extent range = ordered(_range);
+	if (fragment == NULL || author == NULL || !valid_range(document, range))
+		return NULL;
+	if (compare_positions(range.start, range.end) != 0) {
+		BDocumentEdit* deletion = TrackedDeleteRange(document, range, author,
+			when, true);
+		if (deletion == NULL)
+			return NULL;
+		BDocument work(*document);
+		if (deletion->Do(&work) != B_OK) {
+			delete deletion;
+			return NULL;
+		}
+		return Join(deletion, TrackedReplaceRange(&work,
+			deletion->fData->selectionAfter, fragment, author, when));
+	}
+	BDocumentEdit* paste = ReplaceRange(document, range, fragment,
+		B_EDIT_INSERT);
+	if (paste == NULL)
+		return NULL;
+	Data* data = paste->fData;
+	if (!data->parts.empty() || data->sections || data->after.empty()) {
+		// Not text in one flow: kept as it is.
+		return paste;
+	}
+	BDocument changed(*document);
+	int32 id = changed.AddChange(B_CHANGE_INSERT, author, when);
+	// From the caret before to the caret after the paste, everything is
+	// new: the text and the paragraph ends in between.
+	int32 lastIndex = position_block(data->selectionAfter.end) - data->first;
+	int32 endOffset = data->selectionAfter.end.offset;
+	for (int32 i = 0; i < (int32)data->after.size() && i <= lastIndex;
+			i++) {
+		BBlock* block = data->after[i];
+		if (block->Kind() != B_PARAGRAPH_BLOCK)
+			continue;
+		BParagraph* p = static_cast<BParagraph*>(block);
+		int32 from = i == 0 ? range.start.offset : 0;
+		int32 to = i == lastIndex ? endOffset : p->Length();
+		if (to > from) {
+			character_attributes c = p->AttributesAt(from);
+			c.change = id;
+			p->SetCharacterAttributes(from, to - from, c, B_CHARACTER_CHANGE);
+		}
+		if (i < lastIndex) {
+			paragraph_attributes a = p->Attributes();
+			a.change = id;
+			p->SetAttributes(a, B_PARAGRAPH_CHANGE);
+		}
+	}
+	BDocumentEdit* joined = Join(_SharedEdit(document, &changed, _range),
+		paste);
+	if (joined != NULL)
+		joined->fData->kind = B_EDIT_INSERT;
+	return joined;
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::TrackedDeleteRange(const BDocument* document,
+	const document_extent& _range, const char* author, time_t when,
+	bool forward)
+{
+	document_extent range = ordered(_range);
+	if (author == NULL || !valid_range(document, range)
+		|| compare_positions(range.start, range.end) == 0)
+		return NULL;
+	BDocument work(*document);
+	if (work.InitCheck() != B_OK)
+		return NULL;
+	BFlow* flow = work.FlowAt(range.start);
+	int32 first = position_block(range.start);
+	int32 last = position_block(range.end);
+	int32 plain = 0;
+	int32 endBlock = last;
+	int32 endOffset = range.end.offset;
+	std::vector<int32> joins;
+	for (int32 b = last; b >= first; b--) {
+		BBlock* block = flow->BlockAt(b);
+		if (block->Kind() != B_PARAGRAPH_BLOCK)
+			continue;
+		BParagraph* paragraph = static_cast<BParagraph*>(block);
+		int32 from = b == first ? range.start.offset : 0;
+		int32 to = b == last ? range.end.offset : paragraph->Length();
+		// The end of the paragraph, when the range goes past it.
+		if (b < last) {
+			paragraph_attributes a = paragraph->Attributes();
+			if (own_insertion(&work, a.change, author))
+				joins.push_back(b);
+			else {
+				a.change = deletion_for(&work, a.change, &plain, author,
+					when);
+				paragraph->SetAttributes(a, B_PARAGRAPH_CHANGE);
+			}
+		}
+		// The text, run by run from the end.
+		std::vector<std::pair<int32, int32> > pieces;
+		int32 offset = 0;
+		for (int32 r = 0; r < paragraph->CountRuns(); r++) {
+			int32 length = paragraph->RunAt(r)->Length();
+			int32 start = std::max(offset, from);
+			int32 end = std::min(offset + length, to);
+			if (end > start)
+				pieces.push_back(std::make_pair(start, end));
+			offset += length;
+		}
+		for (int32 i = (int32)pieces.size() - 1; i >= 0; i--) {
+			int32 start = pieces[i].first;
+			int32 end = pieces[i].second;
+			character_attributes c = run_attributes_at(paragraph, start);
+			if (own_insertion(&work, c.change, author)) {
+				paragraph->DeleteText(start, end - start);
+				if (b == last)
+					endOffset -= end - start;
+				continue;
+			}
+			int32 id = deletion_for(&work, c.change, &plain, author, when);
+			if (id != c.change) {
+				c.change = id;
+				paragraph->SetCharacterAttributes(start, end - start, c,
+					B_CHARACTER_CHANGE);
+			}
+		}
+	}
+	// The author's own paragraph ends go: each paragraph joins the next,
+	// from the end.
+	int32 removed = 0;
+	for (size_t i = 0; i < joins.size(); i++) {
+		int32 b = joins[i];
+		BBlock* next = flow->BlockAt(b + 1);
+		if (next == NULL || next->Kind() != B_PARAGRAPH_BLOCK)
+			continue;
+		BParagraph* paragraph = static_cast<BParagraph*>(flow->BlockAt(b));
+		BParagraph* following = static_cast<BParagraph*>(next);
+		int32 length = paragraph->Length();
+		paragraph_attributes a = paragraph->Attributes();
+		a.change = following->Attributes().change;
+		paragraph->Append(*following);
+		paragraph->SetAttributes(a, B_PARAGRAPH_CHANGE);
+		delete flow->RemoveBlock(b + 1);
+		removed++;
+		if (b + 1 == endBlock) {
+			endBlock = b;
+			endOffset += length;
+		} else if (b + 1 < endBlock)
+			endBlock--;
+	}
+	prune_changes(&work);
+	document_extent after = caret_in(range.start, first, range.start.offset);
+	if (forward)
+		after = caret_in(range.start, endBlock, endOffset);
+	return _FlowEdit(document, &work, range.start, first, last - first + 1,
+		last - first + 1 - removed, _range, after, B_EDIT_DELETE);
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::TrackFormat(const BDocument* document, BDocumentEdit* edit,
+	const char* author, time_t when)
+{
+	if (edit == NULL || edit->fData == NULL || author == NULL
+		|| document == NULL)
+		return edit;
+	Data* data = edit->fData;
+	if (!data->parts.empty() || data->page || data->sections
+		|| data->restyle || data->shared || data->before.empty()
+		|| data->before.size() != data->after.size())
+		return edit;
+	BDocument work(*document);
+	if (work.InitCheck() != B_OK || edit->Do(&work) != B_OK)
+		return edit;
+	document_location where = {};
+	where.section = data->section;
+	where.flow = data->flow;
+	where.note = data->note;
+	if (data->table >= 0) {
+		where.block = data->table;
+		where.cell = data->cell;
+		where.cell_block = data->first;
+	} else
+		where.block = data->first;
+	BFlow* flow = work.FlowAt(where);
+	if (flow == NULL)
+		return edit;
+	// Runs that had the same look before share one change.
+	std::vector<std::pair<character_attributes, int32> > made;
+	bool tracked = false;
+	for (size_t i = 0; i < data->before.size(); i++) {
+		BBlock* oldBlock = data->before[i];
+		BBlock* newBlock = flow->BlockAt(data->first + (int32)i);
+		if (newBlock == NULL || oldBlock->Kind() != B_PARAGRAPH_BLOCK
+			|| newBlock->Kind() != B_PARAGRAPH_BLOCK)
+			continue;
+		BParagraph* before = static_cast<BParagraph*>(oldBlock);
+		BParagraph* after = static_cast<BParagraph*>(newBlock);
+		if (before->Length() != after->Length())
+			return edit;
+		// The look of the paragraph.
+		paragraph_attributes a = after->Attributes();
+		if (!same_look(before->Attributes(), a)
+			&& !own_insertion(&work, a.change, author)) {
+			uint32 what = 0;
+			if (a.change != 0
+				&& work.GetChange(a.change, &what, NULL, NULL) == B_OK) {
+				paragraph_attributes old;
+				if ((what & B_CHANGE_FORMAT) == 0
+					|| !work.GetChangeFormat(a.change, &old)) {
+					work.SetChangeKind(a.change, what | B_CHANGE_FORMAT);
+					work.SetChangeFormat(a.change, before->Attributes());
+				}
+			} else {
+				a.change = work.AddChange(B_CHANGE_FORMAT, author, when);
+				work.SetChangeFormat(a.change, before->Attributes());
+				after->SetAttributes(a, B_PARAGRAPH_CHANGE);
+			}
+			tracked = true;
+		}
+		// The look of the text, piece by piece between the run boundaries
+		// of before and after.
+		std::set<int32> bounds;
+		int32 offset = 0;
+		for (int32 r = 0; r < before->CountRuns(); r++) {
+			bounds.insert(offset);
+			offset += before->RunAt(r)->Length();
+		}
+		offset = 0;
+		for (int32 r = 0; r < after->CountRuns(); r++) {
+			bounds.insert(offset);
+			offset += after->RunAt(r)->Length();
+		}
+		bounds.insert(after->Length());
+		std::vector<int32> points(bounds.begin(), bounds.end());
+		for (size_t k = 0; k + 1 < points.size(); k++) {
+			int32 start = points[k];
+			int32 end = points[k + 1];
+			if (end <= start)
+				continue;
+			character_attributes old = run_attributes_at(before, start);
+			character_attributes now = run_attributes_at(after, start);
+			if (same_look(old, now)
+				|| own_insertion(&work, now.change, author))
+				continue;
+			old.change = 0;
+			uint32 what = 0;
+			int32 id = now.change;
+			if (id != 0 && work.GetChange(id, &what, NULL, NULL) == B_OK) {
+				character_attributes earlier;
+				if ((what & B_CHANGE_FORMAT) == 0
+					|| !work.GetChangeFormat(id, &earlier)) {
+					work.SetChangeKind(id, what | B_CHANGE_FORMAT);
+					work.SetChangeFormat(id, old);
+				}
+			} else {
+				id = 0;
+				for (size_t m = 0; m < made.size(); m++) {
+					if (made[m].first == old) {
+						id = made[m].second;
+						break;
+					}
+				}
+				if (id == 0) {
+					id = work.AddChange(B_CHANGE_FORMAT, author, when);
+					work.SetChangeFormat(id, old);
+					made.push_back(std::make_pair(old, id));
+				}
+				now.change = id;
+				after->SetCharacterAttributes(start, end - start, now,
+					B_CHARACTER_CHANGE);
+			}
+			tracked = true;
+		}
+	}
+	if (!tracked)
+		return edit;
+	BDocumentEdit* result = _FlowEdit(document, &work, where, data->first,
+		(int32)data->before.size(), (int32)data->after.size(),
+		data->selectionBefore, data->selectionAfter, data->kind);
+	if (result == NULL)
+		return edit;
+	delete edit;
+	return result;
+}
+
+
+//! Accepts or rejects the changes in `ids` (NULL: all) in `flow` and the
+//! flows of its tables and text boxes. Returns true when something
+//! changed.
+static bool
+review_flow(BDocument* work, BFlow* flow, const std::set<int32>* ids,
+	bool accept)
+{
+	bool changed = false;
+	for (int32 b = flow->CountBlocks() - 1; b >= 0; b--) {
+		BBlock* block = flow->BlockAt(b);
+		if (block->Kind() != B_PARAGRAPH_BLOCK) {
+			for (int32 c = 0; c < count_block_flows(block); c++) {
+				changed |= review_flow(work, block_flow_at(block, c), ids,
+					accept);
+			}
+			continue;
+		}
+		BParagraph* paragraph = static_cast<BParagraph*>(block);
+		// The text, from the last run back.
+		for (int32 r = paragraph->CountRuns() - 1; r >= 0; r--) {
+			if (r >= paragraph->CountRuns())
+				continue;
+			const BTextRun* run = paragraph->RunAt(r);
+			character_attributes c = run->Attributes();
+			int32 length = run->Length();
+			if (c.change == 0 || length == 0
+				|| (ids != NULL && ids->find(c.change) == ids->end()))
+				continue;
+			int32 start = 0;
+			for (int32 i = 0; i < r; i++)
+				start += paragraph->RunAt(i)->Length();
+			uint32 what = 0;
+			work->GetChange(c.change, &what, NULL, NULL);
+			changed = true;
+			if ((what & (accept ? B_CHANGE_DELETE : B_CHANGE_INSERT)) != 0) {
+				paragraph->DeleteText(start, length);
+				continue;
+			}
+			character_attributes look;
+			uint32 mask = B_CHARACTER_CHANGE;
+			if (!accept && (what & B_CHANGE_FORMAT) != 0
+				&& work->GetChangeFormat(c.change, &look)) {
+				// The look before, keeping what is not a look.
+				strlcpy(look.language, c.language, sizeof(look.language));
+				look.link = c.link;
+				look.field = c.field;
+				look.field_target = c.field_target;
+				look.field_form = c.field_form;
+				c = look;
+				mask |= B_CHARACTER_ALL | B_CHARACTER_STYLE
+					| B_CHARACTER_DIRECT;
+			}
+			c.change = 0;
+			paragraph->SetCharacterAttributes(start, length, c, mask);
+		}
+		// The end of the paragraph.
+		paragraph_attributes a = paragraph->Attributes();
+		if (a.change == 0
+			|| (ids != NULL && ids->find(a.change) == ids->end()))
+			continue;
+		changed = true;
+		uint32 what = 0;
+		work->GetChange(a.change, &what, NULL, NULL);
+		BBlock* next = flow->BlockAt(b + 1);
+		if ((what & (accept ? B_CHANGE_DELETE : B_CHANGE_INSERT)) != 0
+			&& next != NULL && next->Kind() == B_PARAGRAPH_BLOCK) {
+			BParagraph* following = static_cast<BParagraph*>(next);
+			a.change = following->Attributes().change;
+			paragraph->Append(*following);
+			paragraph->SetAttributes(a, B_PARAGRAPH_CHANGE);
+			delete flow->RemoveBlock(b + 1);
+			continue;
+		}
+		paragraph_attributes look;
+		uint32 mask = B_PARAGRAPH_CHANGE;
+		if (!accept && (what & B_CHANGE_FORMAT) != 0
+			&& work->GetChangeFormat(a.change, &look)) {
+			a = look;
+			mask |= B_PARAGRAPH_ALL | B_PARAGRAPH_STYLE | B_PARAGRAPH_LIST
+				| B_PARAGRAPH_FLAGS | B_PARAGRAPH_DIRECT;
+		}
+		a.change = 0;
+		paragraph->SetAttributes(a, mask);
+	}
+	return changed;
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::_Review(const BDocument* document,
+	const document_extent& _range, bool accept, bool all)
+{
+	if (document == NULL)
+		return NULL;
+	document_extent range = ordered(_range);
+	if (!all) {
+		if (!valid_range(document, range))
+			return NULL;
+		// The changes the range touches.
+		std::set<int32> ids;
+		BFlow* flow = document->FlowAt(range.start);
+		int32 first = position_block(range.start);
+		int32 last = position_block(range.end);
+		bool caret = compare_positions(range.start, range.end) == 0;
+		for (int32 b = first; b <= last; b++) {
+			BBlock* block = flow->BlockAt(b);
+			if (block->Kind() != B_PARAGRAPH_BLOCK)
+				continue;
+			BParagraph* paragraph = static_cast<BParagraph*>(block);
+			int32 from = b == first ? range.start.offset : 0;
+			int32 to = b == last ? range.end.offset : paragraph->Length();
+			if (caret) {
+				// The change at the caret: the text after it, else the
+				// text before it, else the end of the paragraph.
+				int32 id = 0;
+				if (from < paragraph->Length())
+					id = run_attributes_at(paragraph, from).change;
+				if (id == 0 && from > 0)
+					id = paragraph->AttributesAt(from).change;
+				if (id == 0 && from == paragraph->Length())
+					id = paragraph->Attributes().change;
+				if (id != 0)
+					ids.insert(id);
+				break;
+			}
+			int32 offset = 0;
+			for (int32 r = 0; r < paragraph->CountRuns(); r++) {
+				int32 length = paragraph->RunAt(r)->Length();
+				int32 change = paragraph->RunAt(r)->Attributes().change;
+				if (change != 0 && std::min(offset + length, to)
+						> std::max(offset, from))
+					ids.insert(change);
+				offset += length;
+			}
+			if (b < last && paragraph->Attributes().change != 0)
+				ids.insert(paragraph->Attributes().change);
+		}
+		if (ids.empty())
+			return NULL;
+		BDocument work(*document);
+		document_location where = flow_start(range.start);
+		BFlow* changedFlow = work.FlowAt(where);
+		int32 countBefore = flow->CountBlocks();
+		if (changedFlow == NULL
+			|| !review_flow(&work, changedFlow, &ids, accept))
+			return NULL;
+		prune_changes(&work);
+		// The caret stays where the range started, inside the flow.
+		int32 block = std::min(first, changedFlow->CountBlocks() - 1);
+		int32 offset = range.start.offset;
+		BBlock* at = changedFlow->BlockAt(block);
+		if (at->Kind() == B_PARAGRAPH_BLOCK)
+			offset = std::min(offset, static_cast<BParagraph*>(at)->Length());
+		else
+			offset = 0;
+		document_extent after = caret_in(range.start, block, offset);
+		return _FlowEdit(document, &work, where, 0, countBefore,
+			changedFlow->CountBlocks(), _range, after, B_EDIT_REVIEW);
+	}
+
+	// Every flow of the document, one after the other.
+	std::vector<document_location> flows;
+	for (int32 s = 0; s < document->CountSections(); s++) {
+		for (int32 f = 0; f < 3; f++) {
+			document_location where = {};
+			where.section = s;
+			where.flow = kReviewFlows[f];
+			flows.push_back(where);
+		}
+	}
+	for (int32 n = 0; n < document->CountNotes(); n++) {
+		document_location where = {};
+		where.flow = B_NOTE_FLOW;
+		where.note = document->NoteIDAt(n);
+		flows.push_back(where);
+	}
+	BDocument current(*document);
+	BDocumentEdit* edit = NULL;
+	for (size_t i = 0; i < flows.size(); i++) {
+		BDocument next(current);
+		BFlow* before = current.FlowAt(flows[i]);
+		BFlow* flow = next.FlowAt(flows[i]);
+		if (before == NULL || flow == NULL
+			|| !review_flow(&next, flow, NULL, accept))
+			continue;
+		BDocumentEdit* part = _FlowEdit(&current, &next, flows[i], 0,
+			before->CountBlocks(), flow->CountBlocks(), _range, _range,
+			B_EDIT_REVIEW);
+		if (part == NULL) {
+			delete edit;
+			return NULL;
+		}
+		edit = edit == NULL ? part : Join(edit, part);
+		if (edit == NULL)
+			return NULL;
+		current = next;
+	}
+	if (edit == NULL)
+		return NULL;
+	// No change is left: the list goes too.
+	BDocument done(current);
+	prune_changes(&done);
+	if (done.CountChanges() != current.CountChanges())
+		edit = Join(edit, _SharedEdit(&current, &done, _range));
+	if (edit == NULL)
+		return NULL;
+	// The selection may point past the end now: the caret goes to the
+	// start of the body.
+	edit->fData->selectionAfter = caret(0, B_BODY_FLOW, 0, 0);
+	edit->fData->kind = B_EDIT_REVIEW;
+	return edit;
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::AcceptChanges(const BDocument* document,
+	const document_extent& range)
+{
+	return _Review(document, range, true, false);
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::RejectChanges(const BDocument* document,
+	const document_extent& range)
+{
+	return _Review(document, range, false, false);
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::AcceptAllChanges(const BDocument* document,
+	const document_extent& selection)
+{
+	return _Review(document, selection, true, true);
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::RejectAllChanges(const BDocument* document,
+	const document_extent& selection)
+{
+	return _Review(document, selection, false, true);
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::InsertComment(const BDocument* document,
+	const document_extent& _range, const char* author, time_t when,
+	const char* text, int32* _id)
+{
+	document_extent range = ordered(_range);
+	if (author == NULL || !valid_range(document, range))
+		return NULL;
+	BDocument changed(*document);
+	int32 id = changed.AddComment(author, when, text);
+	if (id == 0)
+		return NULL;
+	// The end first, so the start keeps its offset.
+	character_attributes c = document->ParagraphAt(range.end)->AttributesAt(
+		range.end.offset);
+	c.field = B_FIELD_COMMENT_END;
+	c.field_target = id;
+	c.field_form = 0;
+	c.link = 0;
+	document_extent end = { range.end, range.end };
+	BDocumentEdit* edit = Join(_SharedEdit(document, &changed, _range),
+		InsertText(&changed, end, "\xEF\xBF\xBC", c, B_EDIT_INSERT));
+	if (edit == NULL)
+		return NULL;
+	BDocument work(*document);
+	if (edit->Do(&work) != B_OK) {
+		delete edit;
+		return NULL;
+	}
+	c = work.ParagraphAt(range.start)->AttributesAt(range.start.offset);
+	c.field = B_FIELD_COMMENT_START;
+	c.field_target = id;
+	c.field_form = 0;
+	c.link = 0;
+	document_extent start = { range.start, range.start };
+	edit = Join(edit, InsertText(&work, start, "\xEF\xBF\xBC", c,
+		B_EDIT_INSERT));
+	if (edit == NULL)
+		return NULL;
+	edit->fData->kind = B_EDIT_REVIEW;
+	edit->fData->selectionAfter = _range;
+	if (_id != NULL)
+		*_id = id;
+	return edit;
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::ReplyToComment(const BDocument* document, int32 parent,
+	const char* author, time_t when, const char* text,
+	const document_extent& selection, int32* _id)
+{
+	if (document == NULL || author == NULL)
+		return NULL;
+	BDocument changed(*document);
+	int32 id = changed.AddComment(author, when, text, parent);
+	if (id == 0)
+		return NULL;
+	BDocumentEdit* edit = _SharedEdit(document, &changed, selection);
+	if (edit != NULL) {
+		edit->fData->kind = B_EDIT_REVIEW;
+		if (_id != NULL)
+			*_id = id;
+	}
+	return edit;
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetCommentText(const BDocument* document, int32 id,
+	const char* text, const document_extent& selection)
+{
+	if (document == NULL)
+		return NULL;
+	BDocument changed(*document);
+	if (changed.SetCommentText(id, text) != B_OK)
+		return NULL;
+	BDocumentEdit* edit = _SharedEdit(document, &changed, selection);
+	if (edit != NULL)
+		edit->fData->kind = B_EDIT_REVIEW;
+	return edit;
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetCommentResolved(const BDocument* document, int32 id,
+	bool resolved, const document_extent& selection)
+{
+	if (document == NULL)
+		return NULL;
+	BDocument changed(*document);
+	if (changed.SetCommentResolved(id, resolved) != B_OK)
+		return NULL;
+	BDocumentEdit* edit = _SharedEdit(document, &changed, selection);
+	if (edit != NULL)
+		edit->fData->kind = B_EDIT_REVIEW;
+	return edit;
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::RemoveComment(const BDocument* document, int32 id,
+	const document_extent& selection)
+{
+	if (document == NULL)
+		return NULL;
+	document_extent extent;
+	bool placed = document->GetCommentExtent(id, &extent) == B_OK;
+	BDocument changed(*document);
+	if (changed.RemoveComment(id) != B_OK)
+		return NULL;
+	// Its replies go with it.
+	for (int32 i = changed.CountComments() - 1; i >= 0; i--) {
+		int32 reply = changed.CommentIDAt(i);
+		int32 parent = 0;
+		changed.GetComment(reply, NULL, NULL, NULL, &parent, NULL);
+		if (parent == id)
+			changed.RemoveComment(reply);
+	}
+	BDocumentEdit* edit = _SharedEdit(document, &changed, selection);
+	if (edit == NULL)
+		return NULL;
+	edit->fData->kind = B_EDIT_REVIEW;
+	if (!placed)
+		return edit;
+	// Its marks: the end first, then the start.
+	BDocument work(*document);
+	edit->Do(&work);
+	document_extent end = { extent.end, extent.end };
+	end.start.offset -= 3;
+	edit = Join(edit, DeleteRange(&work, end));
+	if (edit == NULL)
+		return NULL;
+	work = *document;
+	edit->Do(&work);
+	document_extent start = { extent.start, extent.start };
+	start.end.offset += 3;
+	edit = Join(edit, DeleteRange(&work, start));
+	if (edit != NULL) {
+		edit->fData->kind = B_EDIT_REVIEW;
+		edit->fData->selectionAfter = selection;
+	}
+	return edit;
 }
 
 

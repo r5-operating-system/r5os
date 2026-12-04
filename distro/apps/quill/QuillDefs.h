@@ -165,7 +165,26 @@ enum {
 	MSG_SETTINGS_CHANGED	= 'qstc',
 	MSG_AUTOSAVE			= 'qats',
 	MSG_PANEL_TAB			= 'qptb',
-	MSG_CARET_BLINK			= 'qblk'
+	MSG_CARET_BLINK			= 'qblk',
+
+	// Round 6: Review.
+	MSG_TRACK_CHANGES		= 'qtrk',
+	MSG_ACCEPT_CHANGE		= 'qacc',
+	MSG_REJECT_CHANGE		= 'qrej',
+	MSG_ACCEPT_ALL			= 'qaca',
+	MSG_REJECT_ALL			= 'qrja',
+	MSG_NEXT_CHANGE			= 'qnch',
+	MSG_PREVIOUS_CHANGE		= 'qpch',
+	MSG_NEW_COMMENT			= 'qncm',
+	MSG_DELETE_COMMENT		= 'qdcm',	// int32 "id", else the current one
+	MSG_NEXT_COMMENT		= 'qnxc',
+	MSG_PREVIOUS_COMMENT	= 'qpvc',
+	MSG_SHOW_COMMENTS		= 'qshc',
+	MSG_EDIT_COMMENT		= 'qecm',	// int32 "id"
+	MSG_REPLY_COMMENT		= 'qrcm',	// int32 "id"
+	MSG_RESOLVE_COMMENT		= 'qrsc',	// int32 "id", bool "resolved"
+	MSG_COMMENT_DONE		= 'qcmd',
+	MSG_COMMENT_CANCEL		= 'qcmc'
 };
 
 

@@ -8,6 +8,7 @@
 
 #include <Alert.h>
 #include <Application.h>
+#include <Beep.h>
 #include <Bitmap.h>
 #include <BitmapStream.h>
 #include <Button.h>
@@ -394,7 +395,9 @@ QuillWindow::QuillWindow(BRect frame, const entry_ref* ref,
 	fSkippedWord(false),
 	fSpellingItem(NULL),
 	fHyphenationItem(NULL),
-	fLanguageMenu(NULL)
+	fLanguageMenu(NULL),
+	fTrackItem(NULL),
+	fShowCommentsItem(NULL)
 {
 	if (ref != NULL)
 		fRef = *ref;
@@ -945,6 +948,27 @@ QuillWindow::_BuildMenu()
 	fTableMenu = menu;
 	fMenuBar->AddItem(menu);
 
+	// Round 6: tracked changes and comments.
+	menu = new BMenu(B_TRANSLATE("Review"));
+	fTrackItem = add_item(menu, B_TRANSLATE("Track changes"),
+		MSG_TRACK_CHANGES, 'E', B_SHIFT_KEY);
+	menu->AddSeparatorItem();
+	add_item(menu, B_TRANSLATE("Accept change"), MSG_ACCEPT_CHANGE);
+	add_item(menu, B_TRANSLATE("Reject change"), MSG_REJECT_CHANGE);
+	add_item(menu, B_TRANSLATE("Accept all changes"), MSG_ACCEPT_ALL);
+	add_item(menu, B_TRANSLATE("Reject all changes"), MSG_REJECT_ALL);
+	add_item(menu, B_TRANSLATE("Previous change"), MSG_PREVIOUS_CHANGE);
+	add_item(menu, B_TRANSLATE("Next change"), MSG_NEXT_CHANGE);
+	menu->AddSeparatorItem();
+	add_item(menu, B_TRANSLATE("New comment"), MSG_NEW_COMMENT, 'M',
+		B_SHIFT_KEY);
+	add_item(menu, B_TRANSLATE("Delete comment"), MSG_DELETE_COMMENT);
+	add_item(menu, B_TRANSLATE("Previous comment"), MSG_PREVIOUS_COMMENT);
+	add_item(menu, B_TRANSLATE("Next comment"), MSG_NEXT_COMMENT);
+	fShowCommentsItem = add_item(menu, B_TRANSLATE("Show comments"),
+		MSG_SHOW_COMMENTS);
+	fMenuBar->AddItem(menu);
+
 	menu = new BMenu(B_TRANSLATE("Tools"));
 	fSpellingItem = add_item(menu,
 		B_TRANSLATE("Check spelling as you type"), MSG_CHECK_SPELLING);
@@ -1208,6 +1232,8 @@ QuillWindow::MenusBeginning()
 	fRulerItem->SetMarked(!fRuler->IsHidden());
 	fSpellingItem->SetMarked(quill_preferences().checkSpelling);
 	fHyphenationItem->SetMarked(fDocument->Hyphenation());
+	fTrackItem->SetMarked(fDocument->TrackChanges());
+	fShowCommentsItem->SetMarked(fPageView->ShowComments());
 	fLanguageMenu->RemoveItems(0, fLanguageMenu->CountItems(), true);
 	Spelling::AddLanguageItems(fLanguageMenu, _CaretLanguage().String(),
 		this);
@@ -2333,17 +2359,64 @@ QuillWindow::MessageReceived(BMessage* message)
 			_SetHyphenation(!fDocument->Hyphenation());
 			break;
 
+		case MSG_TRACK_CHANGES:
+			fPageView->SetTrackChanges(!fDocument->TrackChanges());
+			break;
+		case MSG_ACCEPT_CHANGE:
+		case MSG_REJECT_CHANGE:
+			fPageView->ReviewChange(message->what == MSG_ACCEPT_CHANGE);
+			break;
+		case MSG_ACCEPT_ALL:
+		case MSG_REJECT_ALL:
+			fPageView->ReviewAllChanges(message->what == MSG_ACCEPT_ALL);
+			break;
+		case MSG_NEXT_CHANGE:
+		case MSG_PREVIOUS_CHANGE:
+			if (!fPageView->NextChange(message->what == MSG_NEXT_CHANGE))
+				beep();
+			break;
+		case MSG_NEW_COMMENT:
+			fPageView->NewComment();
+			break;
+		case MSG_DELETE_COMMENT:
+			fPageView->DeleteComment(message->GetInt32("id", 0));
+			break;
+		case MSG_NEXT_COMMENT:
+		case MSG_PREVIOUS_COMMENT:
+			if (!fPageView->NextComment(message->what == MSG_NEXT_COMMENT))
+				beep();
+			break;
+		case MSG_SHOW_COMMENTS:
+		{
+			bool show = !fPageView->ShowComments();
+			fPageView->SetShowComments(show);
+			QuillPreferences preferences = quill_preferences();
+			preferences.showComments = show;
+			quill_set_preferences(preferences);
+			break;
+		}
+
 		case MSG_WORD_COUNT:
 		{
+			// The text as it is with every tracked change accepted: deleted
+			// text does not count.
+			BDocument counted(*fDocument);
 			document_extent all;
-			all.start = fDocument->StartLocation();
-			all.end = fDocument->EndLocation();
+			all.start = counted.StartLocation();
+			all.end = all.start;
+			BDocumentEdit* accepted = BDocumentEdit::AcceptAllChanges(
+				&counted, all);
+			if (accepted != NULL)
+				accepted->Do(&counted);
+			delete accepted;
+			all.start = counted.StartLocation();
+			all.end = counted.EndLocation();
 			BString text;
-			fDocument->GetText(all, &text);
+			counted.GetText(all, &text);
 			BString report(B_TRANSLATE("Words: %words%\nCharacters: "
 				"%characters%\nPages: %pages%"));
 			BString number;
-			number << fDocument->CountWords();
+			number << counted.CountWords();
 			report.ReplaceFirst("%words%", number);
 			number = "";
 			number << text.CountChars();
@@ -4267,8 +4340,43 @@ QuillWindow::_ContextMenu(BPoint where)
 	item->SetEnabled(fPageView->HasSelection());
 	item = add_item(menu, B_TRANSLATE("Paste"), B_PASTE);
 	item->SetTarget(this);
+	// Round 6: review what is here.
+	menu->AddSeparatorItem();
+	add_item(menu, B_TRANSLATE("New comment"), MSG_NEW_COMMENT)
+		->SetTarget(this);
+	if (fPageView->CurrentComment() != 0) {
+		add_item(menu, B_TRANSLATE("Delete comment"), MSG_DELETE_COMMENT)
+			->SetTarget(this);
+	}
+	if (_ChangeHere()) {
+		add_item(menu, B_TRANSLATE("Accept change"), MSG_ACCEPT_CHANGE)
+			->SetTarget(this);
+		add_item(menu, B_TRANSLATE("Reject change"), MSG_REJECT_CHANGE)
+			->SetTarget(this);
+	}
 	menu->SetAsyncAutoDestruct(true);
 	menu->Go(where, true, false, true);
+}
+
+
+bool
+QuillWindow::_ChangeHere() const
+{
+	// A tracked change in the selection, or at the caret.
+	document_extent range = fPageView->Selection();
+	BParagraph* paragraph = fDocument->ParagraphAt(range.start);
+	if (paragraph == NULL)
+		return false;
+	if (BDocumentKit::compare_positions(range.start, range.end) != 0)
+		return true;
+	int32 offset = range.start.offset;
+	if (offset < paragraph->Length()
+		&& paragraph->AttributesAt(offset + 1).change != 0)
+		return true;
+	if (offset > 0 && paragraph->AttributesAt(offset).change != 0)
+		return true;
+	return offset == paragraph->Length()
+		&& paragraph->Attributes().change != 0;
 }
 
 

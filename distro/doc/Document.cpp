@@ -104,6 +104,29 @@ struct NoteEntry {
 };
 
 
+// Format version 4.
+struct ChangeEntry {
+	int32					id;
+	uint32					what;
+	BString					author;
+	time_t					when;
+	bool					hasCharacter;
+	character_attributes	character;
+	bool					hasParagraph;
+	paragraph_attributes	paragraph;
+};
+
+
+struct CommentEntry {
+	int32					id;
+	BString					author;
+	time_t					when;
+	BString					text;
+	int32					parent;
+	bool					resolved;
+};
+
+
 struct BDocument::Data {
 	BString					title;
 	BString					author;
@@ -124,6 +147,12 @@ struct BDocument::Data {
 	int32					nextNote;
 	// Round 5: words may be broken at the end of a line.
 	bool					hyphenation;
+	// Format version 4.
+	bool					trackChanges;
+	std::vector<ChangeEntry> changes;
+	int32					nextChange;
+	std::vector<CommentEntry> comments;
+	int32					nextComment;
 	// Fields of a newer writer that this library does not know.
 	BMessage				extra;
 
@@ -134,7 +163,10 @@ struct BDocument::Data {
 		nextLink(1),
 		nextBookmark(1),
 		nextNote(1),
-		hyphenation(false)
+		hyphenation(false),
+		trackChanges(false),
+		nextChange(1),
+		nextComment(1)
 	{
 	}
 };
@@ -143,7 +175,8 @@ struct BDocument::Data {
 static const char* kKnownFields[] = { "r5:version", "title", "author",
 	"language", "status", "text", "section", "style", "next style", "list",
 	"next list", "link", "next link", "bookmark", "next bookmark", "note",
-	"next note", "hyphenation", NULL };
+	"next note", "hyphenation", "track changes", "change", "next change",
+	"comment", "next comment", NULL };
 
 
 static void
@@ -227,6 +260,11 @@ BDocument::operator=(const BDocument& other)
 	fData->language = other.fData->language;
 	fData->status = other.fData->status;
 	fData->hyphenation = other.fData->hyphenation;
+	fData->trackChanges = other.fData->trackChanges;
+	fData->changes = other.fData->changes;
+	fData->nextChange = other.fData->nextChange;
+	fData->comments = other.fData->comments;
+	fData->nextComment = other.fData->nextComment;
 	fData->text = other.fData->text;
 	fData->extra = other.fData->extra;
 	clear_sections(fData->sections);
@@ -282,6 +320,22 @@ void BDocument::SetStatus(const char* status) { fData->status = status; }
 bool BDocument::Hyphenation() const { return fData->hyphenation; }
 void BDocument::SetHyphenation(bool hyphenate)
 	{ fData->hyphenation = hyphenate; }
+void
+BDocument::_CopyReview(const BDocument& other)
+{
+	if (fData == NULL || other.fData == NULL)
+		return;
+	fData->trackChanges = other.fData->trackChanges;
+	fData->changes = other.fData->changes;
+	fData->nextChange = other.fData->nextChange;
+	fData->comments = other.fData->comments;
+	fData->nextComment = other.fData->nextComment;
+}
+
+
+bool BDocument::TrackChanges() const { return fData->trackChanges; }
+void BDocument::SetTrackChanges(bool track)
+	{ fData->trackChanges = track; }
 
 
 const character_attributes&
@@ -1734,6 +1788,63 @@ BDocument::_ArchiveShared(BMessage* archive) const
 	}
 	if (status == B_OK && !fData->notes.empty())
 		status = archive->AddInt32("next note", fData->nextNote);
+
+	// Format version 4.
+	if (status == B_OK && fData->trackChanges)
+		status = archive->AddBool("track changes", true);
+	for (size_t i = 0; status == B_OK && i < fData->changes.size(); i++) {
+		const ChangeEntry& entry = fData->changes[i];
+		BMessage change;
+		status = change.AddInt32("id", entry.id);
+		if (status == B_OK)
+			status = change.AddInt32("what", (int32)entry.what);
+		if (status == B_OK)
+			status = change.AddString("author", entry.author);
+		if (status == B_OK)
+			status = change.AddInt64("when", (int64)entry.when);
+		// The look before, as the one run of a paragraph.
+		if (status == B_OK && entry.hasCharacter) {
+			BParagraph paragraph(entry.character);
+			paragraph.InsertText(0, "x", 1, entry.character);
+			BMessage look;
+			status = paragraph.Archive(&look);
+			if (status == B_OK)
+				status = change.AddMessage("character", &look);
+		}
+		if (status == B_OK && entry.hasParagraph) {
+			BParagraph paragraph(fData->text);
+			paragraph.SetAttributes(entry.paragraph,
+				B_PARAGRAPH_ALL | B_PARAGRAPH_STYLE | B_PARAGRAPH_LIST
+					| B_PARAGRAPH_FLAGS | B_PARAGRAPH_DIRECT);
+			BMessage look;
+			status = paragraph.Archive(&look);
+			if (status == B_OK)
+				status = change.AddMessage("paragraph", &look);
+		}
+		if (status == B_OK)
+			status = archive->AddMessage("change", &change);
+	}
+	if (status == B_OK && !fData->changes.empty())
+		status = archive->AddInt32("next change", fData->nextChange);
+	for (size_t i = 0; status == B_OK && i < fData->comments.size(); i++) {
+		const CommentEntry& entry = fData->comments[i];
+		BMessage comment;
+		status = comment.AddInt32("id", entry.id);
+		if (status == B_OK)
+			status = comment.AddString("author", entry.author);
+		if (status == B_OK)
+			status = comment.AddInt64("when", (int64)entry.when);
+		if (status == B_OK)
+			status = comment.AddString("text", entry.text);
+		if (status == B_OK && entry.parent != 0)
+			status = comment.AddInt32("parent", entry.parent);
+		if (status == B_OK && entry.resolved)
+			status = comment.AddBool("resolved", true);
+		if (status == B_OK)
+			status = archive->AddMessage("comment", &comment);
+	}
+	if (status == B_OK && !fData->comments.empty())
+		status = archive->AddInt32("next comment", fData->nextComment);
 	return status;
 }
 
@@ -1844,6 +1955,65 @@ BDocument::_SetShared(const BMessage* archive)
 	}
 	fData->nextNote = std::max(fData->nextNote,
 		archive->GetInt32("next note", 1));
+
+	// Format version 4.
+	fData->trackChanges = archive->GetBool("track changes", false);
+	fData->changes.clear();
+	fData->nextChange = 1;
+	for (int32 i = 0; archive->FindMessage("change", i, &item) == B_OK;
+			i++) {
+		ChangeEntry entry;
+		entry.id = item.GetInt32("id", 0);
+		entry.what = (uint32)item.GetInt32("what", 0)
+			& (B_CHANGE_INSERT | B_CHANGE_DELETE | B_CHANGE_FORMAT);
+		if (entry.id <= 0 || entry.what == 0)
+			continue;
+		entry.author = item.GetString("author", "");
+		entry.when = (time_t)item.GetInt64("when", 0);
+		BMessage look;
+		entry.hasCharacter = false;
+		default_character_attributes(&entry.character);
+		if (item.FindMessage("character", &look) == B_OK) {
+			BParagraph paragraph(fData->text);
+			if (paragraph.SetTo(&look) == B_OK) {
+				entry.character = paragraph.AttributesAt(0);
+				entry.character.change = 0;
+				entry.hasCharacter = true;
+			}
+		}
+		entry.hasParagraph = false;
+		default_paragraph_attributes(&entry.paragraph);
+		if (item.FindMessage("paragraph", &look) == B_OK) {
+			BParagraph paragraph(fData->text);
+			if (paragraph.SetTo(&look) == B_OK) {
+				entry.paragraph = paragraph.Attributes();
+				entry.paragraph.change = 0;
+				entry.hasParagraph = true;
+			}
+		}
+		fData->changes.push_back(entry);
+		fData->nextChange = std::max(fData->nextChange, entry.id + 1);
+	}
+	fData->nextChange = std::max(fData->nextChange,
+		archive->GetInt32("next change", 1));
+	fData->comments.clear();
+	fData->nextComment = 1;
+	for (int32 i = 0; archive->FindMessage("comment", i, &item) == B_OK;
+			i++) {
+		CommentEntry entry;
+		entry.id = item.GetInt32("id", 0);
+		if (entry.id <= 0)
+			continue;
+		entry.author = item.GetString("author", "");
+		entry.when = (time_t)item.GetInt64("when", 0);
+		entry.text = item.GetString("text", "");
+		entry.parent = std::max<int32>(0, item.GetInt32("parent", 0));
+		entry.resolved = item.GetBool("resolved", false);
+		fData->comments.push_back(entry);
+		fData->nextComment = std::max(fData->nextComment, entry.id + 1);
+	}
+	fData->nextComment = std::max(fData->nextComment,
+		archive->GetInt32("next comment", 1));
 	_EnsureParagraphs();
 	return B_OK;
 }
@@ -2110,6 +2280,318 @@ BDocument::NoteIDAt(int32 index) const
 	if (index < 0 || index >= CountNotes())
 		return 0;
 	return fData->notes[index].id;
+}
+
+
+// #pragma mark - tracked changes and comments (format version 4)
+
+
+static ChangeEntry*
+find_change(std::vector<ChangeEntry>& changes, int32 id)
+{
+	for (size_t i = 0; i < changes.size(); i++) {
+		if (changes[i].id == id)
+			return &changes[i];
+	}
+	return NULL;
+}
+
+
+int32
+BDocument::AddChange(uint32 what, const char* author, time_t when)
+{
+	what &= B_CHANGE_INSERT | B_CHANGE_DELETE | B_CHANGE_FORMAT;
+	if (what == 0)
+		return 0;
+	ChangeEntry entry;
+	entry.id = fData->nextChange++;
+	entry.what = what;
+	entry.author = author != NULL ? author : "";
+	entry.when = when;
+	entry.hasCharacter = false;
+	default_character_attributes(&entry.character);
+	entry.hasParagraph = false;
+	default_paragraph_attributes(&entry.paragraph);
+	fData->changes.push_back(entry);
+	return entry.id;
+}
+
+
+status_t
+BDocument::GetChange(int32 id, uint32* what, BString* author,
+	time_t* when) const
+{
+	ChangeEntry* entry = find_change(fData->changes, id);
+	if (entry == NULL)
+		return B_NAME_NOT_FOUND;
+	if (what != NULL)
+		*what = entry->what;
+	if (author != NULL)
+		*author = entry->author;
+	if (when != NULL)
+		*when = entry->when;
+	return B_OK;
+}
+
+
+status_t
+BDocument::SetChangeKind(int32 id, uint32 what)
+{
+	ChangeEntry* entry = find_change(fData->changes, id);
+	what &= B_CHANGE_INSERT | B_CHANGE_DELETE | B_CHANGE_FORMAT;
+	if (entry == NULL || what == 0)
+		return B_BAD_VALUE;
+	entry->what = what;
+	return B_OK;
+}
+
+
+status_t
+BDocument::SetChangeFormat(int32 id, const character_attributes& before)
+{
+	ChangeEntry* entry = find_change(fData->changes, id);
+	if (entry == NULL)
+		return B_NAME_NOT_FOUND;
+	entry->character = before;
+	entry->character.change = 0;
+	entry->hasCharacter = true;
+	return B_OK;
+}
+
+
+status_t
+BDocument::SetChangeFormat(int32 id, const paragraph_attributes& before)
+{
+	ChangeEntry* entry = find_change(fData->changes, id);
+	if (entry == NULL)
+		return B_NAME_NOT_FOUND;
+	entry->paragraph = before;
+	entry->paragraph.change = 0;
+	entry->hasParagraph = true;
+	return B_OK;
+}
+
+
+bool
+BDocument::GetChangeFormat(int32 id, character_attributes* before) const
+{
+	ChangeEntry* entry = find_change(fData->changes, id);
+	if (entry == NULL || !entry->hasCharacter || before == NULL)
+		return false;
+	*before = entry->character;
+	return true;
+}
+
+
+bool
+BDocument::GetChangeFormat(int32 id, paragraph_attributes* before) const
+{
+	ChangeEntry* entry = find_change(fData->changes, id);
+	if (entry == NULL || !entry->hasParagraph || before == NULL)
+		return false;
+	*before = entry->paragraph;
+	return true;
+}
+
+
+status_t
+BDocument::RemoveChange(int32 id)
+{
+	for (size_t i = 0; i < fData->changes.size(); i++) {
+		if (fData->changes[i].id == id) {
+			fData->changes.erase(fData->changes.begin() + i);
+			return B_OK;
+		}
+	}
+	return B_NAME_NOT_FOUND;
+}
+
+
+int32
+BDocument::CountChanges() const
+{
+	return (int32)fData->changes.size();
+}
+
+
+int32
+BDocument::ChangeIDAt(int32 index) const
+{
+	if (index < 0 || index >= (int32)fData->changes.size())
+		return 0;
+	return fData->changes[index].id;
+}
+
+
+int32
+BDocument::AuthorIndex(const char* author) const
+{
+	if (author == NULL)
+		return -1;
+	std::vector<BString> authors;
+	for (size_t i = 0; i < fData->changes.size(); i++) {
+		if (std::find(authors.begin(), authors.end(),
+				fData->changes[i].author) == authors.end())
+			authors.push_back(fData->changes[i].author);
+	}
+	for (size_t i = 0; i < fData->comments.size(); i++) {
+		if (std::find(authors.begin(), authors.end(),
+				fData->comments[i].author) == authors.end())
+			authors.push_back(fData->comments[i].author);
+	}
+	for (size_t i = 0; i < authors.size(); i++) {
+		if (authors[i] == author)
+			return (int32)i;
+	}
+	return -1;
+}
+
+
+static CommentEntry*
+find_comment(std::vector<CommentEntry>& comments, int32 id)
+{
+	for (size_t i = 0; i < comments.size(); i++) {
+		if (comments[i].id == id)
+			return &comments[i];
+	}
+	return NULL;
+}
+
+
+int32
+BDocument::AddComment(const char* author, time_t when, const char* text,
+	int32 parent)
+{
+	if (parent != 0 && find_comment(fData->comments, parent) == NULL)
+		return 0;
+	CommentEntry entry;
+	entry.id = fData->nextComment++;
+	entry.author = author != NULL ? author : "";
+	entry.when = when;
+	entry.text = text != NULL ? text : "";
+	entry.parent = parent;
+	entry.resolved = false;
+	fData->comments.push_back(entry);
+	return entry.id;
+}
+
+
+status_t
+BDocument::GetComment(int32 id, BString* author, time_t* when,
+	BString* text, int32* parent, bool* resolved) const
+{
+	CommentEntry* entry = find_comment(fData->comments, id);
+	if (entry == NULL)
+		return B_NAME_NOT_FOUND;
+	if (author != NULL)
+		*author = entry->author;
+	if (when != NULL)
+		*when = entry->when;
+	if (text != NULL)
+		*text = entry->text;
+	if (parent != NULL)
+		*parent = entry->parent;
+	if (resolved != NULL)
+		*resolved = entry->resolved;
+	return B_OK;
+}
+
+
+status_t
+BDocument::SetCommentText(int32 id, const char* text)
+{
+	CommentEntry* entry = find_comment(fData->comments, id);
+	if (entry == NULL)
+		return B_NAME_NOT_FOUND;
+	entry->text = text != NULL ? text : "";
+	return B_OK;
+}
+
+
+status_t
+BDocument::SetCommentResolved(int32 id, bool resolved)
+{
+	CommentEntry* entry = find_comment(fData->comments, id);
+	if (entry == NULL)
+		return B_NAME_NOT_FOUND;
+	entry->resolved = resolved;
+	return B_OK;
+}
+
+
+status_t
+BDocument::RemoveComment(int32 id)
+{
+	for (size_t i = 0; i < fData->comments.size(); i++) {
+		if (fData->comments[i].id == id) {
+			fData->comments.erase(fData->comments.begin() + i);
+			return B_OK;
+		}
+	}
+	return B_NAME_NOT_FOUND;
+}
+
+
+int32
+BDocument::CountComments() const
+{
+	return (int32)fData->comments.size();
+}
+
+
+int32
+BDocument::CommentIDAt(int32 index) const
+{
+	if (index < 0 || index >= (int32)fData->comments.size())
+		return 0;
+	return fData->comments[index].id;
+}
+
+
+//! Finds a field run anywhere: the body, header and footer of every
+//! section, and the notes.
+static bool
+find_field_anywhere(const std::vector<BSection*>& sections,
+	const std::vector<NoteEntry>& notes, int32 kind, int32 target,
+	document_location* location)
+{
+	static const int32 kFlows[] = { B_BODY_FLOW, B_HEADER_FLOW,
+		B_FOOTER_FLOW };
+	for (size_t s = 0; s < sections.size(); s++) {
+		for (int32 f = 0; f < 3; f++) {
+			*location = document_location();
+			location->section = (int32)s;
+			location->flow = kFlows[f];
+			if (find_field_in(sections[s]->Flow(kFlows[f]), kind, target,
+					location))
+				return true;
+		}
+	}
+	for (size_t i = 0; i < notes.size(); i++) {
+		*location = document_location();
+		location->flow = B_NOTE_FLOW;
+		location->note = notes[i].id;
+		if (find_field_in(notes[i].flow, kind, target, location))
+			return true;
+	}
+	return false;
+}
+
+
+status_t
+BDocument::GetCommentExtent(int32 id, document_extent* extent) const
+{
+	if (extent == NULL || find_comment(fData->comments, id) == NULL)
+		return B_BAD_VALUE;
+	if (!find_field_anywhere(fData->sections, fData->notes,
+			B_FIELD_COMMENT_START, id, &extent->start)
+		|| !find_field_anywhere(fData->sections, fData->notes,
+			B_FIELD_COMMENT_END, id, &extent->end)) {
+		return B_NAME_NOT_FOUND;
+	}
+	// The end is after its run, so the extent covers it.
+	extent->end.offset += 3;
+	return B_OK;
 }
 
 
