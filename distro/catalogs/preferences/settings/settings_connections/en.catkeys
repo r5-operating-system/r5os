@@ -1,33 +1,52 @@
-1	english	x-vnd.R5OS-settings_connections	1532208951
+1	english	x-vnd.R5OS-settings_connections	3397351664
 Off	Settings: Connections		Off
-Not connected	Settings: Connections		Not connected
 Address:	Settings: Connections		Address:
-Servers:	Settings: Connections		Servers:
+Couldn't change the Deskbar icon: %error%.	Settings: Connections		Couldn't change the Deskbar icon: %error%.
 Show in Deskbar	Settings: Connections		Show in Deskbar
-Hardware:	Settings: Connections		Hardware:
+Couldn't apply the change: %error%.	Settings: Connections		Couldn't apply the change: %error%.
+“%text%” is not a DNS server address.	Settings: Connections		“%text%” is not a DNS server address.
 Connected	Settings: Connections		Connected
 Ethernet	Settings: Connections		Ethernet
-Addresses:	Settings: Connections		Addresses:
+“%text%” is not an IPv4 address.	Settings: Connections		“%text%” is not an IPv4 address.
 Status:	Settings: Connections		Status:
 Automatic (DHCP)	Settings: Connections		Automatic (DHCP)
 USB Ethernet	Settings: Connections		USB Ethernet
-Connections	Settings: Connections		Connections
-Automatic uses router advertisements (SLAAC) and DHCPv6.	Settings: Connections		Automatic uses router advertisements (SLAAC) and DHCPv6.
+“%text%” is not an IPv6 address.	Settings: Connections		“%text%” is not an IPv6 address.
 Save	Settings: Connections		Save
-Separate the servers with a comma.	Settings: Connections		Separate the servers with a comma.
+Automatic uses router advertisements (SLAAC) and DHCPv6.	Settings: Connections		Automatic uses router advertisements (SLAAC) and DHCPv6.
 Search domain:	Settings: Connections		Search domain:
+Separate the servers with a comma.	Settings: Connections		Separate the servers with a comma.
 Configure:	Settings: Connections		Configure:
 Edit…	Settings: Connections		Edit…
-Router:	Settings: Connections		Router:
 Use the network's servers	Settings: Connections		Use the network's servers
-Wi-Fi	Settings: Connections		Wi-Fi
 Cable unplugged	Settings: Connections		Cable unplugged
-Automatic	Settings: Connections		Automatic
 network ethernet ip ipv4 ipv6 dhcp dns address router	Settings: Connections	Search words, separated by spaces. Keep the English words and add words in your language.	network ethernet ip ipv4 ipv6 dhcp dns address router
+You can use up to %text% search domains.	Settings: Connections		You can use up to %text% search domains.
 Apply	Settings: Connections		Apply
-Connected to “%name%”	Settings: Connections		Connected to “%name%”
 Subnet mask:	Settings: Connections		Subnet mask:
+“%text%” is not a domain name.	Settings: Connections		“%text%” is not a domain name.
+Cancel	Settings: Connections		Cancel
+Couldn't save the DNS servers: %error%.	Settings: Connections		Couldn't save the DNS servers: %error%.
+Not connected	Settings: Connections		Not connected
+Type the address of this computer.	Settings: Connections		Type the address of this computer.
+Servers:	Settings: Connections		Servers:
+Type the subnet mask.	Settings: Connections		Type the subnet mask.
+The router has to be on the same network as the address.	Settings: Connections		The router has to be on the same network as the address.
+Type at least one DNS server.	Settings: Connections		Type at least one DNS server.
+Hardware:	Settings: Connections		Hardware:
+Addresses:	Settings: Connections		Addresses:
+“%text%” is not a router address.	Settings: Connections		“%text%” is not a router address.
+“%text%” can't be the address of this computer.	Settings: Connections		“%text%” can't be the address of this computer.
+Connections	Settings: Connections		Connections
+“%text%” is not a subnet mask.	Settings: Connections		“%text%” is not a subnet mask.
+Router:	Settings: Connections		Router:
+Wi-Fi	Settings: Connections		Wi-Fi
+Automatic	Settings: Connections		Automatic
+Connected to “%name%”	Settings: Connections		Connected to “%name%”
+You can use up to %text% DNS servers.	Settings: Connections		You can use up to %text% DNS servers.
+The router can't have the same address as this computer.	Settings: Connections		The router can't have the same address as this computer.
 Netmask:	Settings: Connections		Netmask:
 Wired connections, addresses, and DNS	Settings: Connections		Wired connections, addresses, and DNS
 Manual	Settings: Connections		Manual
-Cancel	Settings: Connections		Cancel
+“%text%” is not a netmask.	Settings: Connections		“%text%” is not a netmask.
+Type the netmask.	Settings: Connections		Type the netmask.
