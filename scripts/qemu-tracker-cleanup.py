@@ -242,6 +242,8 @@ def main():
                     to_png(path)
                 elif kind == "click" and len(words) >= 3:
                     qmp.click(float(words[1]), float(words[2]))
+                elif kind == "move" and len(words) >= 3:
+                    qmp.move(float(words[1]), float(words[2]))
                 elif kind == "rclick" and len(words) >= 3:
                     qmp.rclick(float(words[1]), float(words[2]))
                 elif kind == "drag" and len(words) >= 5:

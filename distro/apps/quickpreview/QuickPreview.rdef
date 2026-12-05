@@ -1,0 +1,24 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+resource app_signature "application/x-vnd.R5-QuickPreview";
+
+resource app_name_catalog_entry "x-vnd.R5-QuickPreview:System name:Quick Preview";
+
+resource app_version
+{
+	major  = 1,
+	middle = 0,
+	minor  = 0,
+
+	variety = B_APPV_FINAL,
+
+	internal = 0,
+
+	short_info = "Quick Preview",
+	long_info  = "Quick Preview ©2026 R5 Operating System Contributors. MIT license."
+};
+
+resource app_flags B_SINGLE_LAUNCH;

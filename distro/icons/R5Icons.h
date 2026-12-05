@@ -155,7 +155,10 @@ enum r5_glyph {
 	R5_GLYPH_TABLE = 41,
 	R5_GLYPH_IMAGE = 42,
 	R5_GLYPH_HIGHLIGHT = 43,
-	R5_GLYPH_PANEL = 44
+	R5_GLYPH_PANEL = 44,
+	// Tracker's quick preview button (docs/design/TRACKER-2027.md): the two
+	// squares of the zoom box in the window tab, as an outline.
+	R5_GLYPH_PREVIEW = 45
 };
 
 // Draws the glyph inside `frame` of `view`, in `color`. The view's

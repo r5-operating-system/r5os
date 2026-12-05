@@ -305,6 +305,13 @@ public:
 	virtual void OpenSelection(BPose* clicked_pose = NULL, int32* index = NULL);
 	void OpenSelectionUsing(BPose* clicked_pose = NULL, int32* index = NULL);
 		// launches the open with window
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	void QuickPreview(BPose* pose = NULL);
+		// Quick Preview (docs/design/TRACKER-2027.md, section 1): `pose`
+		// with its place in the window, or the selection
+// SPDX-SnippetEnd
 	virtual void MoveSelectionTo(Model*, BPoint, BContainerWindow*, BPoint, uint32);
 	void DuplicateSelection(BPoint* dropStart = NULL,BPoint* dropEnd = NULL);
 
@@ -699,6 +706,16 @@ private:
 	void DrawOpenAnimation(BRect);
 
 	void MoveSelectionOrEntryToTrash(const entry_ref* ref, bool selectNext);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the preview button on the pose under the mouse
+	BRect _PreviewButtonFrame(BPose* pose, int32 index);
+	BPose* _PreviewButtonPose(int32* index);
+	void _SetPreviewButton(BPose* pose, int32 index);
+	void _DrawPreviewButton(const BRect& updateRect);
+	bool _TypeAheadInProgress();
+// SPDX-SnippetEnd
 
 protected:
 	struct node_ref_key {
@@ -820,6 +837,13 @@ private:
 private:
 	mutable uint32 fCachedIconSizeFrom;
 	mutable BSize fCachedIconSize;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	node_ref fPreviewNode;
+	BRect fPreviewButtonFrame;
+		// invalid while no pose shows the preview button
+// SPDX-SnippetEnd
 
 	typedef BView _inherited;
 
