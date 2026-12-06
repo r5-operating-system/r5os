@@ -1421,14 +1421,10 @@ MoveTask(BObjectList<entry_ref, true>* srcList, BEntry* destEntry, BList* pointL
 		PreFlightNameCheck(srcList, destDirToCheck, &collisionCount,
 			moveMode);
 	}
-// SPDX-SnippetEnd
 
 	loopControl.SetSourceList(srcList);
 
 	if (result == B_OK) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 		// The files inside merged folders were not counted or shown, so a
 		// "for all" answer at the top does not reach them (#4931, A2).
 		ConflictCheckResult mergeResolution = kPrompt;
