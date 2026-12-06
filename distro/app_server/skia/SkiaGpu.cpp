@@ -1046,6 +1046,19 @@ SkiaGpu::Create(const skia_vulkan_device& device, bool forceFail,
 		backend->pipelines.reset(new(std::nothrow) PipelineStorage(
 			properties));
 		options.fPersistentPipelineStorage = backend->pipelines.get();
+		// 6 Dec 2026 (audit 4.4, A4-9): Lavapipe's heap is system memory,
+		// so it keeps Skia's defaults (256 MB for the context and for
+		// every window). The settings set them for a measurement.
+		if (gpu->fOnCpu && device.lavapipeContextBudget > 0)
+			options.fGpuBudgetInBytes = device.lavapipeContextBudget;
+		if (gpu->fOnCpu && device.lavapipeWindowBudget > 0)
+			gpu->fRecorderBudget = device.lavapipeWindowBudget;
+		if (gpu->fOnCpu && (device.lavapipeContextBudget > 0
+				|| device.lavapipeWindowBudget > 0)) {
+			syslog(LOG_INFO, "app_server: lavapipe budget (setting) context "
+				"%zu MB window %zu MB\n", options.fGpuBudgetInBytes >> 20,
+				gpu->fRecorderBudget >> 20);
+		}
 		if (gpu->fOnCpu) {
 			// Perf round 2 (Lavapipe only; RADV untouched):
 			// 1. RunWork() always inserts each Recorder's Recordings in strict
@@ -1854,6 +1867,11 @@ SkiaGpu::RunWork(const char** _reason)
 				Profile(kTimeAsyncCheck, deliverDone - fenceDone);
 			if (waitNow)
 				Profile(kTimeDeliver, deliverDone - submitTime);
+			// 6 Dec 2026 (audit A4-9)
+			if (sDebugProfile) {
+				Profile(kCountContextBytes,
+					(int64)context->currentBudgetedBytes());
+			}
 		}
 		if (context->isDeviceLost()) {
 			*_reason = "device lost";

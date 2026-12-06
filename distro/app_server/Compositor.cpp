@@ -71,6 +71,10 @@ struct settings {
 	bool	noCull;
 	int		lavapipeThreads;
 	int		lavapipeVector;
+	// 6 Dec 2026 (audit 4.4, A4-9): gpu_lavapipe_context_budget and
+	// gpu_lavapipe_window_budget, in MB (0: the budgets as before)
+	int		lavapipeContextBudget;
+	int		lavapipeWindowBudget;
 };
 
 
@@ -167,6 +171,12 @@ load_settings(settings& out)
 	if (settings_int(handle, "gpu_lavapipe_vector", &value)
 		&& (value == 128 || value == 256))
 		out.lavapipeVector = value;
+	if (settings_int(handle, "gpu_lavapipe_context_budget", &value)
+		&& value >= 16 && value <= 4096)
+		out.lavapipeContextBudget = value;
+	if (settings_int(handle, "gpu_lavapipe_window_budget", &value)
+		&& value >= 4 && value <= 1024)
+		out.lavapipeWindowBudget = value;
 	unload_driver_settings(handle);
 	fprintf(stderr, "app_server: radeon_hd settings %s\n", path);
 	syslog(LOG_INFO, "app_server: radeon_hd settings %s\n", path);
@@ -524,6 +534,11 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 			device.instanceExtensionCount = vk->instanceExtensionCount;
 			device.deviceFeatures2 = vk->skiaFeatures != NULL
 				? ((SkiaDeviceFeatures*)vk->skiaFeatures)->Features2() : NULL;
+			// 6 Dec 2026 (audit 4.4, A4-9)
+			device.lavapipeContextBudget
+				= (size_t)sShared.options.lavapipeContextBudget << 20;
+			device.lavapipeWindowBudget
+				= (size_t)sShared.options.lavapipeWindowBudget << 20;
 			const char* skiaReason = NULL;
 			int samples = sShared.onLavapipe && sShared.options.lavapipeMsaa > 0
 				? sShared.options.lavapipeMsaa : 4;
@@ -701,6 +716,11 @@ Compositor::_InitSkia(bool forceFail)
 	device.instanceExtensionCount = vk->instanceExtensionCount;
 	device.deviceFeatures2 = vk->skiaFeatures != NULL
 		? ((SkiaDeviceFeatures*)vk->skiaFeatures)->Features2() : NULL;
+	// 6 Dec 2026 (audit 4.4, A4-9)
+	device.lavapipeContextBudget
+		= (size_t)sShared.options.lavapipeContextBudget << 20;
+	device.lavapipeWindowBudget
+		= (size_t)sShared.options.lavapipeWindowBudget << 20;
 	const char* reason = NULL;
 	// M13 step 3: gpu_lavapipe_msaa, on Lavapipe only
 	int samples = fOnLavapipe && fLavapipeMsaa > 0 ? fLavapipeMsaa : 4;
@@ -4085,6 +4105,14 @@ Compositor::_Report()
 			p[SkiaGpu::kCountThrottleWait],
 			p[SkiaGpu::kCountThrottleWaitInside],
 			p[SkiaGpu::kTimeThrottleWait] / 1000);
+		// 6 Dec 2026 (audit A4-9): where the memory of the drawing is, per
+		// run: the windows' recorders and scratch images that had work,
+		// and the context
+		log_line("draw profile memory per run windows %" B_PRId64
+			" MB scratch %" B_PRId64 " MB context %" B_PRId64 " MB",
+			p[SkiaGpu::kCountRecorderBytes] / runs >> 20,
+			p[SkiaGpu::kCountScratchBytes] / runs >> 20,
+			p[SkiaGpu::kCountContextBytes] / runs >> 20);
 	} else {
 		bigtime_t drawMedian = 0;
 		int32 drawCount = 0;

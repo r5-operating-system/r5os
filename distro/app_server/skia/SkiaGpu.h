@@ -93,6 +93,11 @@ struct skia_vulkan_device {
 	const char* const*	instanceExtensions;
 	uint32				instanceExtensionCount;
 	const void*			deviceFeatures2;
+	// 6 Dec 2026 (audit 4.4, A4-9): Lavapipe only, from the settings
+	// gpu_lavapipe_context_budget and gpu_lavapipe_window_budget (bytes;
+	// 0: the budgets as before)
+	size_t				lavapipeContextBudget;
+	size_t				lavapipeWindowBudget;
 };
 
 
@@ -301,6 +306,12 @@ public:
 		kCountThrottleWait,
 		kCountThrottleWaitInside,
 		kTimeThrottleWait,
+		// 6 Dec 2026 (audit A4-9): memory, summed per run: the windows'
+		// recorders (Recorder::currentBudgetedBytes() at their snaps),
+		// their scratch images, and the context after the run
+		kCountRecorderBytes,
+		kCountScratchBytes,
+		kCountContextBytes,
 		kProfileCount
 	};
 	static	void				SetDebug(bool debug);

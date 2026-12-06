@@ -930,6 +930,17 @@ SkiaTarget::Snap(BRegion& screenDamage, bigtime_t* _firstDraw)
 	// SPDX-SnippetEnd
 	if (fRecorder == NULL)
 		return nullptr;
+	// 6 Dec 2026 (audit A4-9): what this window holds, for gpu_debug
+	if (SkiaGpu::Debug()) {
+		SkiaGpu::Profile(SkiaGpu::kCountRecorderBytes,
+			(int64)fRecorder->currentBudgetedBytes());
+		int64 scratch = 0;
+		if (fScratch != nullptr)
+			scratch += (int64)fScratch->width() * fScratch->height() * 4;
+		if (fScratchLcd != nullptr)
+			scratch += (int64)fScratchLcd->width() * fScratchLcd->height() * 4;
+		SkiaGpu::Profile(SkiaGpu::kCountScratchBytes, scratch);
+	}
 	return fRecorder->snap();
 }
 

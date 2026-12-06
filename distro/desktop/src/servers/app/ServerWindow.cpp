@@ -34,10 +34,14 @@
 
 #include "ServerWindow.h"
 
-#include <string.h>
 #include <syslog.h>
-#include <unistd.h>
 #include <new>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <string.h>
+#include <unistd.h>
+// SPDX-SnippetEnd
 
 #include <AppDefs.h>
 #include <Autolock.h>
