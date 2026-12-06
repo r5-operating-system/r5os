@@ -287,6 +287,8 @@ static int32 sR5ZeroFaults;
 static int32 sR5CowFaults;
 static bigtime_t sR5SpeedReport;
 
+extern "C" void r5_read_ahead_counts(int32* _calls, int32* _pages);
+
 extern "C" void
 r5_speed_stats_init(void)
 {
@@ -323,10 +325,14 @@ r5_speed_report(void)
 		return;
 
 	sR5SpeedReport = now;
+	int32 aheadCalls;
+	int32 aheadPages;
+	r5_read_ahead_counts(&aheadCalls, &aheadPages);
 	dprintf("R5 speed: faults disk %" B_PRId32 " zero %" B_PRId32
-		" cow %" B_PRId32 " total %" B_PRIu32 "\n",
+		" cow %" B_PRId32 " total %" B_PRIu32 ", readahead %" B_PRId32
+		" reads %" B_PRId32 " pages\n",
 		atomic_get(&sR5DiskFaults), atomic_get(&sR5ZeroFaults),
-		atomic_get(&sR5CowFaults), sPageFaults);
+		atomic_get(&sR5CowFaults), sPageFaults, aheadCalls, aheadPages);
 }
 
 

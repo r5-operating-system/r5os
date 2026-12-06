@@ -9,7 +9,10 @@ KVM, -cpu host, 12 CPUs, as in the speed round:
     python3 scripts/speed2-measure.py --label baseline
 
 The guest program is scripts/speed2.cpp, cross-compiled here. A second BFS
-disk holds the 1 GB file so the system image does not have to. Logs land in
+disk holds the 1 GB files so the system image does not have to: one written
+here before the boot, so the guest reads it from the disk and not from the
+cache, and one the guest writes. app_quit_stress and window_stress
+(distro/tests/app_server) run after the copies. Logs land in
 generated/speed2/<label>/ and the private image copies are removed at the
 end (pass --keep to leave them).
 """
@@ -37,10 +40,10 @@ GUEST = os.path.join(ROOT, "scripts", "speed2-guest.sh")
 SOURCE = os.path.join(ROOT, "scripts", "speed2.cpp")
 
 
-def bfs(image, commands):
+def bfs(image, commands, timeout=180):
     text = "\n".join(commands + ["quit"]) + "\n"
     run = subprocess.run([BFS, image], input=text, capture_output=True,
-                         text=True, timeout=180)
+                         text=True, timeout=timeout)
     return run.stdout + run.stderr
 
 
@@ -104,19 +107,51 @@ def compile_guest(out):
     return binary
 
 
+def compile_stress(out):
+    """The #3933 stress tools, built as scripts/build-stability-tests.sh
+    builds them."""
+    libs = os.path.join(HAIKU, "generated.x86_64", "objects", "haiku",
+                        "x86_64", "release", "kits")
+    names = []
+    for name in ("app_quit_stress", "window_stress"):
+        source = os.path.join(ROOT, "distro", "tests", "app_server",
+                              name + ".cpp")
+        binary = os.path.join(out, name)
+        run = subprocess.run(
+            [CXX, "-O2", "-Wall", "-o", binary, source, "-L" + libs, "-lbe"],
+            capture_output=True, text=True)
+        if run.returncode != 0:
+            sys.stderr.write(run.stdout + run.stderr)
+            raise SystemExit(name + " did not compile")
+        names.append(name)
+    return names
+
+
 def make_data_disk(path):
     if os.path.exists(path):
         os.remove(path)
-    subprocess.run([CREATE, "-i3072M", "-c", path], check=True)
+    subprocess.run([CREATE, "-i5120M", "-c", path], check=True)
     run = subprocess.run(
         [BFS, "--initialize", path, "speed2", "block_size 2048"],
         capture_output=True, text=True)
     if run.returncode != 0:
         sys.stderr.write(run.stdout + run.stderr)
         raise SystemExit("data disk was not initialized")
+    # The cold file: written here, so the guest finds none of it in its cache.
+    cold = path + ".cold"
+    with open(cold, "wb") as handle:
+        block = bytes(range(256)) * 4096
+        for _ in range(1024):
+            handle.write(block)
+    text = bfs(path, ["cp :%s myfs/big-cold.bin" % cold,
+                      "chmod 644 myfs/big-cold.bin"], timeout=1800)
+    os.remove(cold)
+    if "Unmounting FS failed" in text:
+        sys.stderr.write(text)
+        raise SystemExit("cold file was not written to the data disk")
 
 
-def plant(image, stage, out):
+def plant(image, stage, out, extra=()):
     drivers = "myfs/home/config/settings/kernel/drivers"
     boot = "myfs/home/config/settings/boot"
     commands = [
@@ -144,6 +179,12 @@ def plant(image, stage, out):
         "chmod 755 myfs/home/speed2/guest.sh",
         "chmod 755 %s/UserBootscript" % boot,
     ]
+    for name in extra:
+        commands += [
+            "rm myfs/home/speed2/" + name,
+            "cp :%s/%s myfs/home/speed2/%s" % (stage, name, name),
+            "chmod 755 myfs/home/speed2/" + name,
+        ]
     text = bfs(image, commands)
     if "Unmounting FS failed" in text:
         print(text)
@@ -204,15 +245,17 @@ def main():
 
     print("compiling speed2")
     binary = compile_guest(work)
+    print("compiling app_quit_stress and window_stress")
+    stress = compile_stress(work)
     if again:
         if not os.path.exists(image):
             raise SystemExit("no image to boot again: %s" % image)
         if not os.path.exists(data):
-            print("creating 3 GB data disk")
+            print("creating 5 GB data disk with a 1 GB cold file")
             make_data_disk(data)
         print("booting the same image again")
     else:
-        print("creating 3 GB data disk")
+        print("creating 5 GB data disk with a 1 GB cold file")
         make_data_disk(data)
         print("copying", source)
         if os.path.exists(image):
@@ -222,6 +265,8 @@ def main():
     stage = os.path.join(work, "stage")
     os.makedirs(stage, exist_ok=True)
     shutil.copy(binary, os.path.join(stage, "speed2"))
+    for name in stress:
+        shutil.copy(os.path.join(work, name), os.path.join(stage, name))
     with open(GUEST, newline="") as handle:
         guest = handle.read().replace("\r\n", "\n")
     with open(os.path.join(stage, "guest.sh"), "w", newline="\n") as handle:
@@ -267,7 +312,7 @@ def main():
         handle.write(mount_sh)
     with open(os.path.join(stage, "speed2-disk"), "w", newline="\n") as handle:
         handle.write(job)
-    plant(image, stage, out)
+    plant(image, stage, out, stress)
 
     for name in (serial, qmp_path):
         if os.path.exists(name):
@@ -297,7 +342,8 @@ def main():
         print("guest started after %.1f s" % boot_s)
         with open(os.path.join(out, "host-boot.txt"), "w") as handle:
             handle.write("host_seconds_to_speed2_start %.3f\n" % boot_s)
-        if wait_serial(serial, "speed2: done", 1500):
+        # The stress tools alone may take up to 25 minutes.
+        if wait_serial(serial, "speed2: done", 3600):
             print("guest done after %.1f s" % (time.time() - started))
             time.sleep(2)
             qmp.call("system_powerdown")

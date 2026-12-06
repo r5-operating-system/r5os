@@ -1102,16 +1102,30 @@ file_cache_control(const char* subsystem, uint32 function, void* buffer,
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 static int32 sR5ReadAhead;
-static bigtime_t sR5ReadAheadReport;
+static int32 sR5ReadAheadPages;
 
-extern "C" bool r5_speed_stats_on(void);
 extern "C" void r5_speed_stats_init(void);
+static void r5_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size,
+	bool readAhead);
+
+
+/*!	For the "R5 speed" report in vm.cpp: read-ahead calls that started a
+	read, and the pages they asked from the disk.
+*/
+extern "C" void
+r5_read_ahead_counts(int32* _calls, int32* _pages)
+{
+	*_calls = atomic_get(&sR5ReadAhead);
+	*_pages = atomic_get(&sR5ReadAheadPages);
+}
 
 
 /*!	Called after a read through the cache, without locks or a page
 	reservation held. A read that continues the previous one, and crosses into
 	the last half of the window read ahead so far, starts an asynchronous read
-	of the next 128 KiB. The first read of a file does not count as
+	of the next 128 KiB. A file system whose io hook works synchronously
+	(packagefs decompresses in place) does that read in this thread before
+	the call returns. The first read of a file does not count as
 	sequential: Tracker and the MIME sniffer open many files and read only the
 	first few KiB, and a read-ahead for each of them would multiply the disk
 	reads when a big folder opens.
@@ -1139,16 +1153,7 @@ r5_read_ahead(file_cache_ref* ref, off_t offset, size_t bytes)
 	if (from < 0)
 		return;
 
-	cache_prefetch_vnode(ref->vnode, from, (size_t)window);
-
-	int32 count = atomic_add(&sR5ReadAhead, 1);
-	if (r5_speed_stats_on() && (count % 256) == 0) {
-		bigtime_t now = system_time();
-		if (now - sR5ReadAheadReport >= 30000000LL) {
-			sR5ReadAheadReport = now;
-			dprintf("R5 speed: readahead %" B_PRId32 "\n", count);
-		}
-	}
+	r5_prefetch_vnode(ref->vnode, from, (size_t)window, true);
 }
 // SPDX-SnippetEnd
 
@@ -1156,8 +1161,19 @@ r5_read_ahead(file_cache_ref* ref, off_t offset, size_t bytes)
 //	#pragma mark - private kernel API
 
 
-extern "C" void
-cache_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The body of cache_prefetch_vnode(), shared with the read-ahead. For the
+	read-ahead (\a readAhead true) the rule "2/3 of the file is cached already"
+	does not apply: a file read from start to end reaches it after two thirds,
+	and would lose the read-ahead for the rest. Pages already cached are
+	skipped below anyway. The read-ahead also never waits for free pages.
+*/
+static void
+r5_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size,
+	bool readAhead)
+// SPDX-SnippetEnd
 {
 	if (size == 0)
 		return;
@@ -1197,8 +1213,12 @@ cache_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size)
 
 	// Don't do anything if we don't have the resources left, or the cache
 	// already contains more than 2/3 of its pages
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if (offset >= fileSize || vm_page_num_unused_pages() < 2 * pagesCount
-		|| (3 * cache->page_count) > (2 * fileSize / B_PAGE_SIZE)) {
+		|| (!readAhead
+			&& (3 * cache->page_count) > (2 * fileSize / B_PAGE_SIZE))) {
 		cache->ReleaseRef();
 		return;
 	}
@@ -1207,7 +1227,15 @@ cache_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size)
 	off_t lastOffset = offset;
 
 	vm_page_reservation reservation;
-	vm_page_reserve_pages(&reservation, pagesCount, VM_PRIORITY_USER);
+	if (!readAhead)
+		vm_page_reserve_pages(&reservation, pagesCount, VM_PRIORITY_USER);
+	else if (!vm_page_try_reserve_pages(&reservation, pagesCount,
+			VM_PRIORITY_USER)) {
+		cache->ReleaseRef();
+		return;
+	}
+	bool issued = false;
+// SPDX-SnippetEnd
 
 	cache->Lock();
 
@@ -1235,6 +1263,17 @@ cache_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size)
 				break;
 			}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (readAhead) {
+				atomic_add(&sR5ReadAheadPages,
+					(int32)(bytesToRead / B_PAGE_SIZE));
+				if (!issued)
+					atomic_add(&sR5ReadAhead, 1);
+				issued = true;
+			}
+// SPDX-SnippetEnd
 			// we must not have the cache locked during I/O
 			cache->Unlock();
 			io->ReadAsync();
@@ -1254,6 +1293,17 @@ cache_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size)
 	cache->ReleaseRefAndUnlock();
 	vm_page_unreserve_pages(&reservation);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+extern "C" void
+cache_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size)
+{
+	r5_prefetch_vnode(vnode, offset, size, false);
+}
+// SPDX-SnippetEnd
 
 
 extern "C" void
