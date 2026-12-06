@@ -38,6 +38,10 @@ public:
 	virtual						~SkiaDrawingEngine();
 
 			bool				OnGpu() const { return _Gpu(); }
+	// 7 Dec 2026 (Skia CPU, generated/SKIA-CPU-SPEED-PLAN.md option B):
+	// Skia draws on the CPU, straight into the window buffer or the
+	// bitmap; no recording, no run, no throttle.
+			bool				IsRaster() const { return fRaster; }
 	// An offscreen window's bitmap (skia_offscreen_sync() finds it).
 			void				SetTrackedBitmap(ServerBitmap* bitmap);
 			void				SetPixelBitmap(ServerBitmap* bitmap);
@@ -176,6 +180,11 @@ public:
 	static	void				SetHardwareBlend(bool on);
 	// Step 5b: SkiaPainter::SetLinearEdges().
 	static	void				SetLinearEdges(bool linear);
+	// 7 Dec 2026 (Skia CPU): on a CPU device (Lavapipe) new window and
+	// bitmap engines draw with Skia's raster backend. On by default; the
+	// radeon_hd setting gpu_draw_raster false is the test switch.
+	static	void				SetRaster(bool raster);
+	static	bool				Raster();
 	// Decision 9: Painter's drawing sessions (the CPU path), closed by the
 	// compose thread once per compose; the median per 10 s.
 	static	void				CloseCpuSessions();
@@ -215,6 +224,7 @@ private:
 			WindowHWInterface*	fWindowInterface;
 			Compositor*			fCompositor;
 			SkiaGpu*			fGpu;
+			bool				fRaster;
 			bool				fOnGpu;
 			// set by a drawing call over the limit, taken by
 			// WaitForPendingWork()

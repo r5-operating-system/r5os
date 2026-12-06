@@ -58,7 +58,10 @@ namespace skgpu { namespace graphite { class Recorder; class Recording; } }
 */
 class SkiaTarget {
 public:
-								SkiaTarget(SkiaGpu* gpu);
+	// 7 Dec 2026 (Skia CPU, generated/SKIA-CPU-SPEED-PLAN.md option B):
+	// raster draws with Skia's CPU backend, without a recorder, straight
+	// into memory; gpu is then NULL.
+								SkiaTarget(SkiaGpu* gpu, bool raster = false);
 	virtual						~SkiaTarget();
 
 			bool				Lock() { return fLock.Lock(); }
@@ -142,6 +145,16 @@ public:
 			skgpu::graphite::Recorder* Recorder() const
 									{ return fRecorder; }
 			SkiaGpu*			Gpu() const { return fGpu; }
+
+	// 7 Dec 2026 (Skia CPU): a raster target draws on the CPU at once;
+	// nothing is recorded, snapped or delivered.
+			bool				IsRaster() const { return fRaster; }
+	// A raster target whose SetSurface() bits are the memory it draws
+	// into (a window buffer, a bitmap), not a copy of them.
+	virtual	bool				WrapsBits() const { return false; }
+	// A raster target's read point (SkiaDrawingEngine::Finish()), under
+	// the lock: what was drawn goes where a run would deliver it.
+	virtual	void				RasterFinish() {}
 
 	// Under the lock: screen pixels that changed and must be copied out.
 			void				AddDamage(const BRegion& screen);
@@ -234,6 +247,14 @@ protected:
 			bigtime_t			fHeldSince;
 			bool				fUploadPending;
 	volatile bool				fOpaque;
+			// 7 Dec 2026 (Skia CPU)
+			bool				fRaster;
+			const uint8*		fRasterBits;
+
+			bool				_SetRasterSurface(int32 width, int32 height,
+									int32 left, int32 top,
+									const uint8* initialBits,
+									uint32 bytesPerRow);
 
 			struct Texture {
 				const void*			id;

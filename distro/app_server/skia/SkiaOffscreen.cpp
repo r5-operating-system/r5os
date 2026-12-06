@@ -93,9 +93,9 @@ converted_space(color_space space)
 */
 class MemoryTarget : public SkiaTarget {
 public:
-	MemoryTarget(SkiaGpu* gpu, ServerBitmap* bitmap)
+	MemoryTarget(SkiaGpu* gpu, ServerBitmap* bitmap, bool raster)
 		:
-		SkiaTarget(gpu),
+		SkiaTarget(gpu, raster),
 		fBitmap(bitmap),
 		fShadow(NULL),
 		fConvert(NULL)
@@ -146,6 +146,28 @@ public:
 	}
 
 	ServerBitmap* Bitmap() const { return fBitmap.Get(); }
+
+	// 7 Dec 2026 (Skia CPU): raster draws into the bitmap's memory, or
+	// into the B_RGBA32 copy of a bitmap in another colour space
+	virtual bool WrapsBits() const { return IsRaster(); }
+
+	// 7 Dec 2026 (Skia CPU): at a read point the copy goes into the
+	// bitmap's colour space, as a run's delivery does
+	virtual void RasterFinish()
+	{
+		if (fConvert == NULL || fShadow == NULL || fBitmap.Get() == NULL
+			|| Width() <= 0 || Height() <= 0)
+			return;
+		clipping_rect frame;
+		frame.left = Left();
+		frame.top = Top();
+		frame.right = Left() + Width() - 1;
+		frame.bottom = Top() + Height() - 1;
+		BRegion all;
+		all.Set(frame);
+		Deliver(this, all, frame, (const uint8*)fShadow->Bits(),
+			fShadow->BytesPerRow());
+	}
 
 	virtual void* PrepareDelivery() { return this; }
 
@@ -245,6 +267,15 @@ measure_mesa_cache(const char* path, int32& _files, uint64& _bytes)
 void
 skia_warm_up()
 {
+	// 7 Dec 2026 (Skia CPU): raster has no shaders to compile; the splash
+	// only waits for the compositor's own warm-up (owner, 6 Dec)
+	SkiaGpu* current = SkiaGpu::Current();
+	if (current != NULL && current->OnCpu() && SkiaDrawingEngine::Raster()) {
+		syslog(LOG_INFO, "app_server: gpu draw raster, no draw warm up\n");
+		current->SetWarmUpDone();
+		return;
+	}
+
 	warm_up_settle();
 
 	// On Lavapipe, precompile the common Skia shaders immediately while the
@@ -452,7 +483,10 @@ skia_offscreen_engine(HWInterface* lockInterface, ServerBitmap* bitmap,
 	if (bitmap->ColorSpace() != B_RGBA32 && bitmap->ColorSpace() != B_RGB32
 		&& !converted_space(bitmap->ColorSpace()))
 		return NULL;
-	MemoryTarget* target = new(std::nothrow) MemoryTarget(gpu, bitmap);
+	// 7 Dec 2026 (Skia CPU)
+	bool raster = gpu->OnCpu() && SkiaDrawingEngine::Raster();
+	MemoryTarget* target = new(std::nothrow) MemoryTarget(gpu, bitmap,
+		raster);
 	if (target == NULL)
 		return NULL;
 	if (!target->InitCheck()) {
@@ -511,6 +545,17 @@ skia_offscreen_sync(const ServerBitmap* bitmap)
 		auto found = sTracked.find(bitmap);
 		if (found == sTracked.end() || !found->second->OnGpu())
 			return;
+		// 7 Dec 2026 (Skia CPU): nothing to wait for; a converted bitmap
+		// gets its pixels, and the next drawing starts from its memory
+		if (found->second->IsRaster()) {
+			found->second->Finish();
+			SkiaTarget* target = found->second->Target();
+			if (target->Lock()) {
+				target->SetUploadPending();
+				target->Unlock();
+			}
+			return;
+		}
 		// 6 Dec 2026 (audit 1.15): held until the wait ended; the shared
 		// SkiaGpu is deleted only after SetCurrent(NULL) waited for it
 		gpu = SkiaGpu::AcquireCurrent();
@@ -564,9 +609,12 @@ skia_offscreen_upload(DrawingEngine* _engine)
 		return B_BAD_VALUE;
 	if (!target->Lock())
 		return B_ERROR;
-	ServerBitmap* bitmap = target->Bitmap();
-	status_t status = target->Upload(bitmap->Bits(), bitmap->BytesPerRow())
-		? B_OK : B_ERROR;
+	// 7 Dec 2026: through UploadSource(), so a bitmap in another colour
+	// space (audit 2.11) goes up as its B_RGBA32 copy, not as raw bytes
+	const uint8* bits;
+	uint32 bytesPerRow;
+	status_t status = target->UploadSource(&bits, &bytesPerRow)
+		&& target->Upload(bits, bytesPerRow) ? B_OK : B_ERROR;
 	target->Unlock();
 	return status;
 }

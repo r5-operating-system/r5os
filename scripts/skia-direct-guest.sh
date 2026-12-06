@@ -20,6 +20,7 @@ sleep 5
 screenmode 1280 800 32 >/dev/null 2>&1
 say "radeon_hd: $(tr '\n' ' ' < $H/config/settings/kernel/drivers/radeon_hd)"
 say "budget: $(grep 'gpu draw budget' /var/log/syslog | tail -1)"
+say "raster: $(grep -c 'gpu draw raster' /var/log/syslog) $(grep 'gpu draw raster' /var/log/syslog | tail -1)"
 
 # 1. pixels: Skia against Painter, in app_server (classic look, the limits
 # of docs/APP-SERVER-GPU-DRAWING.md part 5). Only with gpu_debug true;
@@ -62,7 +63,7 @@ sleep 10
 # 4. the stress tests of #4910: app_quit_stress with the 2048-op blocker
 # (4 at a time, as run 2 of 6 Dec) and with the 256-op blocker (16 at a
 # time, as the 4 Dec #4917 run, scripts/app-quit-stress-guest.sh), 40
-# teams each to keep the boot short, then window_stress for 60 s
+# teams each to keep the boot short, then window_stress for 120 s
 slow() { grep -c "doesn't respond after 3 s" /var/log/syslog 2>/dev/null; }
 APP_QUIT_STRESS_MAX_OPS=2048 "$T/app_quit_stress" 40 4 240 2>&1 |
 	grep -v "teams done" | tail -4 |
@@ -72,7 +73,7 @@ APP_QUIT_STRESS_MAX_OPS=256 "$T/app_quit_stress" 40 16 240 2>&1 |
 	grep -v "teams done" | tail -4 |
 	while IFS= read -r line; do say "aqs256 $line"; done
 say "slow windows so far: $(slow)"
-"$T/window_stress" 60 4 2>&1 | tail -2 | while IFS= read -r line; do
+"$T/window_stress" 120 4 2>&1 | tail -2 | while IFS= read -r line; do
 	say "ws $line"
 done
 

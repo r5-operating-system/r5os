@@ -35,6 +35,8 @@
 
 
 static bool sDebug = false;
+// 7 Dec 2026 (Skia CPU): SetRaster()
+static bool sRaster = true;
 
 // Decision 9, Painter's side: one drawing session of a window is its first
 // drawing call since the last compose until its last one returned (Painter
@@ -130,9 +132,9 @@ extend_by_stroke_width(BRect& rect, float penSize)
 class SkiaDrawingEngine::WindowTarget : public SkiaTarget {
 public:
 	WindowTarget(SkiaGpu* gpu, Compositor* compositor,
-			WindowHWInterface* windowInterface)
+			WindowHWInterface* windowInterface, bool raster)
 		:
-		SkiaTarget(gpu),
+		SkiaTarget(gpu, raster),
 		fCompositor(compositor),
 		fInterface(windowInterface)
 	{
@@ -140,7 +142,14 @@ public:
 
 	virtual bool UsesSharedImage() const
 	{
-		return true;
+		// 7 Dec 2026 (Skia CPU): a raster window draws into its buffer,
+		// which the compositor reads as Painter's
+		return !IsRaster();
+	}
+
+	virtual bool WrapsBits() const
+	{
+		return IsRaster();
 	}
 
 	// under the lock, from FrameBufferChanged()
@@ -244,6 +253,20 @@ public:
 
 	~Draw()
 	{
+		// 7 Dec 2026 (Skia CPU): the pixels are in the buffer now; the
+		// damage goes to the compositor as DrawingEngine's DrawTransaction
+		// sends it (Haiku, MIT), and there is no run to wait for
+		if (fEngine->fRaster) {
+			if (fLocked) {
+				if (fDirty.CountRects() > 0 && fEngine->fPixelBitmap != NULL)
+					fEngine->fPixelBitmap->PixelsChanged();
+				fEngine->fTarget->Unlock();
+			}
+			if (fLocked && fEngine->fWindowInterface != NULL
+				&& fEngine->CopyToFrontEnabled() && fDirty.CountRects() > 0)
+				fEngine->GraphicsCard()->InvalidateRegion(fDirty);
+			return;
+		}
 		// M13 step 1: inside BeginUpdate()..EndUpdate() the run leaves the
 		// window's drawing alone (SkiaTarget::Held()), so a wake per draw
 		// call only makes runs for the other windows; EndUpdate()'s
@@ -297,6 +320,7 @@ SkiaDrawingEngine::SkiaDrawingEngine(WindowHWInterface* windowInterface,
 	fWindowInterface(windowInterface),
 	fCompositor(compositor),
 	fGpu(gpu),
+	fRaster(sRaster && gpu != NULL && gpu->OnCpu()),
 	fOnGpu(false),
 	fWaitLater(0),
 	fTrackedBitmap(NULL),
@@ -304,8 +328,11 @@ SkiaDrawingEngine::SkiaDrawingEngine(WindowHWInterface* windowInterface,
 	fCpuFirst(0),
 	fCpuLast(0)
 {
-	fTarget = new(std::nothrow) WindowTarget(gpu, compositor,
-		windowInterface);
+	// 7 Dec 2026 (Skia CPU): a raster window has nothing on the device
+	if (fRaster)
+		fGpu = NULL;
+	fTarget = new(std::nothrow) WindowTarget(fGpu, compositor,
+		windowInterface, fRaster);
 	// a new window has no glass view yet (Compositor::GlassViewChanged)
 	if (fTarget != NULL)
 		fTarget->SetOpaque(true);
@@ -328,6 +355,7 @@ SkiaDrawingEngine::SkiaDrawingEngine(HWInterface* lockInterface,
 	fWindowInterface(NULL),
 	fCompositor(NULL),
 	fGpu(ownedTarget != NULL ? ownedTarget->Gpu() : NULL),
+	fRaster(ownedTarget != NULL && ownedTarget->IsRaster()),
 	fOnGpu(false),
 	fWaitLater(0),
 	fTrackedBitmap(NULL),
@@ -395,10 +423,28 @@ SkiaDrawingEngine::SetDebug(bool debug)
 }
 
 
+/*static*/ void
+SkiaDrawingEngine::SetRaster(bool raster)
+{
+	sRaster = raster;
+}
+
+
+/*static*/ bool
+SkiaDrawingEngine::Raster()
+{
+	return sRaster;
+}
+
+
 bool
 SkiaDrawingEngine::_Gpu() const
 {
-	// the GPU drawing went off (decision 8): Painter, as everywhere
+	// the GPU drawing went off (decision 8): Painter, as everywhere. A
+	// raster engine needs no device; the compositor's CPU mode binds it
+	// to the screen, which turns fOnGpu off (FrameBufferChanged()).
+	if (fRaster)
+		return fOnGpu;
 	return fOnGpu && fGpu != NULL && !fGpu->IsShutDown();
 }
 
@@ -553,6 +599,15 @@ SkiaDrawingEngine::WaitForPendingWork()
 status_t
 SkiaDrawingEngine::Finish(bigtime_t timeout)
 {
+	// 7 Dec 2026 (Skia CPU): the pixels are drawn; a target that keeps
+	// them apart (a converted bitmap, r5-draw-compare) hands them over
+	if (fRaster) {
+		if (fOnGpu && fTarget != NULL && fTarget->Lock()) {
+			fTarget->RasterFinish();
+			fTarget->Unlock();
+		}
+		return B_OK;
+	}
 	if (!fOnGpu || fGpu == NULL)
 		return B_OK;
 	return fGpu->Finish(timeout);
@@ -570,8 +625,8 @@ bool
 SkiaDrawingEngine::AttachSurface(int32 width, int32 height, int32 left,
 	int32 top, const uint8* bits, uint32 bytesPerRow)
 {
-	if (fTarget == NULL || fWindowInterface != NULL || fGpu == NULL
-		|| fGpu->IsShutDown())
+	if (fTarget == NULL || fWindowInterface != NULL
+		|| (!fRaster && (fGpu == NULL || fGpu->IsShutDown())))
 		return false;
 	if (!fTarget->Lock())
 		return false;
@@ -602,8 +657,8 @@ SkiaDrawingEngine::FrameBufferChanged()
 	}
 
 	HWInterface* card = GraphicsCard();
-	bool gpu = card != NULL && card == fWindowInterface && fGpu != NULL
-		&& !fGpu->IsShutDown();
+	bool gpu = card != NULL && card == fWindowInterface
+		&& (fRaster || (fGpu != NULL && !fGpu->IsShutDown()));
 	if (!fTarget->Lock())
 		return;
 	if (gpu) {
@@ -616,7 +671,13 @@ SkiaDrawingEngine::FrameBufferChanged()
 				(const uint8*)buffer->Bits(), buffer->BytesPerRow());
 			((WindowTarget*)fTarget)->SetBuffer(buffer,
 				fWindowInterface->Left(), fWindowInterface->Top());
-			if (!gpu) {
+			if (!gpu && fRaster) {
+				// 7 Dec 2026 (Skia CPU): only bad arguments make a raster
+				// surface fail; Painter draws into the same buffer
+				syslog(LOG_ERR, "app_server: gpu draw raster surface "
+					"%" B_PRIu32 "x%" B_PRIu32 " failed\n", buffer->Width(),
+					buffer->Height());
+			} else if (!gpu) {
 				// never Painter for this one window while the others draw
 				// on the GPU (decision 1): the whole desktop switches
 				// (decision 8); until then this window draws nothing
@@ -661,8 +722,9 @@ SkiaDrawingEngine::SetCopyToFrontEnabled(bool enable)
 void
 SkiaDrawingEngine::CopyToFront(BRegion& region)
 {
-	// the GPU mode reports damage when the pixels are in the buffer
-	if (!_Gpu())
+	// the GPU mode reports damage when the pixels are in the buffer;
+	// raster has them there already, as Painter
+	if (!_Gpu() || fRaster)
 		DrawingEngine::CopyToFront(region);
 	else
 		_Wake();

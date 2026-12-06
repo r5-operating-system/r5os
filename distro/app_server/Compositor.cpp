@@ -60,6 +60,9 @@ struct settings {
 	// M12 step 5b: gpu_draw_classic true keeps the classic look;
 	// gpu_draw_linear_edges: 0 the default (off), 1 true, 2 false
 	bool	drawClassic;
+	// 7 Dec 2026 (Skia CPU): gpu_draw_raster false draws windows through
+	// Lavapipe as before (test switch only, owner 6 Dec)
+	bool	drawRaster;
 	bool	noHardwareBlend;
 	int		drawLinearEdges;
 	// M13 step 3, Lavapipe only, opt-in (0: Mesa's and Skia's defaults):
@@ -107,6 +110,8 @@ load_settings(settings& out)
 	// RADV and Lavapipe. gpu_draw false turns it off. Safe mode never
 	// reaches this: the compositor is not created, and Painter draws.
 	out.draw = true;
+	// 7 Dec 2026 (Skia CPU, owner 6 Dec): raster on a CPU device
+	out.drawRaster = true;
 	// On by default (user, 15 Nov 2026): RADV when the GPU passed its
 	// checks, Lavapipe otherwise. gpu_compositor false is the opt-out.
 	out.want = true;
@@ -151,6 +156,8 @@ load_settings(settings& out)
 		false, false);
 	out.drawClassic = get_driver_boolean_parameter(handle,
 		"gpu_draw_classic", false, false);
+	out.drawRaster = get_driver_boolean_parameter(handle,
+		"gpu_draw_raster", true, true);
 	out.noHardwareBlend = !get_driver_boolean_parameter(handle,
 		"gpu_draw_hardware_blend", true, true);
 	const char* edges = get_driver_parameter(handle, "gpu_draw_linear_edges",
@@ -512,6 +519,9 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 
 		SkiaDrawingEngine::SetDebug(sShared.options.debug);
 		SkiaDrawingEngine::SetClassic(sShared.options.drawClassic);
+		SkiaDrawingEngine::SetRaster(sShared.options.drawRaster);
+		if (!sShared.options.drawRaster)
+			log_line("gpu draw raster off (setting)");
 		SkiaDrawingEngine::SetHardwareBlend(!sShared.options.noHardwareBlend);
 		if (sShared.options.noHardwareBlend)
 			log_line("gpu draw hardware blend off (setting)");
@@ -1382,10 +1392,12 @@ Compositor::ClippingChanged()
 		if (buffer == NULL || buffer->Width() != width
 			|| buffer->Height() != height) {
 			// M13 step 2: a window that Skia draws gets no memory; the
-			// compositor samples its image
+			// compositor samples its image. 7 Dec 2026 (Skia CPU): a raster
+			// window draws into memory, as Painter's.
+			SkiaDrawingEngine* skiaEngine = dynamic_cast<SkiaDrawingEngine*>(
+				window->GetDrawingEngine());
 			bool skiaWindow = fSkia != NULL && !fSkia->IsShutDown()
-				&& dynamic_cast<SkiaDrawingEngine*>(
-					window->GetDrawingEngine()) != NULL;
+				&& skiaEngine != NULL && !skiaEngine->IsRaster();
 			WindowBuffer* newBuffer = _AllocateOrMakeRoom(width, height,
 				entry, !skiaWindow);
 			if (newBuffer == NULL) {
