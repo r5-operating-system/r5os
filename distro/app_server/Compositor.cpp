@@ -74,6 +74,22 @@ struct settings {
 };
 
 
+/*!	6 Dec 2026 (audit 3.8): a whole decimal number, or false. */
+static bool
+settings_int(void* handle, const char* key, int32* _value)
+{
+	const char* text = get_driver_parameter(handle, key, NULL, NULL);
+	if (text == NULL || text[0] == '\0')
+		return false;
+	char* end;
+	long value = strtol(text, &end, 10);
+	if (*end != '\0')
+		return false;
+	*_value = (int32)value;
+	return true;
+}
+
+
 /*!	Read the way GPUCopy reads gpu_app_server: the radeon_hd settings of
 	the account app_server runs as.
 */
@@ -98,61 +114,60 @@ load_settings(settings& out)
 	if (strlcat(path, "/kernel/drivers/radeon_hd", sizeof(path))
 			>= sizeof(path))
 		return;
-	FILE* file = fopen(path, "r");
-	if (file == NULL) {
+	// 6 Dec 2026 (audit 3.8): Haiku's driver settings parser, as the
+	// radeon_hd driver and SkiaOffscreen read the same file, from the
+	// same directory (B_USER_SETTINGS_DIRECTORY/kernel/drivers). A value
+	// is a whole word: "gpu_draw false_extra" is not "false".
+	void* handle = load_driver_settings("radeon_hd");
+	if (handle == NULL) {
 		fprintf(stderr, "app_server: radeon_hd settings none\n");
 		syslog(LOG_INFO, "app_server: radeon_hd settings none\n");
 		return;
 	}
-	char line[256];
-	while (fgets(line, sizeof(line), file) != NULL) {
-		if (strncmp(line, "gpu_compositor true", 19) == 0)
-			out.want = true;
-		if (strncmp(line, "gpu_compositor false", 20) == 0)
-			out.want = false;
-		if (strncmp(line, "gpu_compositor_lavapipe true", 28) == 0)
-			out.lavapipe = true;
-		if (strncmp(line, "gpu_compositor_fail true", 24) == 0)
-			out.fail = true;
-		if (strncmp(line, "gpu_compositor_timeout true", 27) == 0)
-			out.forceTimeout = true;
-		if (strncmp(line, "gpu_debug true", 14) == 0)
-			out.debug = true;
-		// M13 step 3: a test switch for the occlusion culling
-		if (strncmp(line, "gpu_compositor_cull false", 25) == 0)
-			out.noCull = true;
-		if (strncmp(line, "gpu_compositor_scanout true", 27) == 0)
-			out.scanout = true;
-		if (strncmp(line, "gpu_compositor_scanout false", 28) == 0)
-			out.scanout = false;
-		if (strncmp(line, "gpu_compositor_zero_copy false", 30) == 0)
-			out.noZeroCopy = true;
-		if (strncmp(line, "gpu_draw true", 13) == 0)
-			out.draw = true;
-		if (strncmp(line, "gpu_draw false", 14) == 0)
-			out.draw = false;
-		if (strncmp(line, "gpu_draw_fail true", 18) == 0)
-			out.drawFail = true;
-		if (strncmp(line, "gpu_draw_classic true", 21) == 0)
-			out.drawClassic = true;
-		if (strncmp(line, "gpu_draw_hardware_blend false", 29) == 0)
-			out.noHardwareBlend = true;
-		if (strncmp(line, "gpu_draw_linear_edges true", 26) == 0)
+	out.want = get_driver_boolean_parameter(handle, "gpu_compositor",
+		out.want, out.want);
+	out.lavapipe = get_driver_boolean_parameter(handle,
+		"gpu_compositor_lavapipe", false, false);
+	out.fail = get_driver_boolean_parameter(handle, "gpu_compositor_fail",
+		false, false);
+	out.forceTimeout = get_driver_boolean_parameter(handle,
+		"gpu_compositor_timeout", false, false);
+	out.debug = get_driver_boolean_parameter(handle, "gpu_debug", false,
+		false);
+	// M13 step 3: a test switch for the occlusion culling
+	out.noCull = !get_driver_boolean_parameter(handle, "gpu_compositor_cull",
+		true, true);
+	out.scanout = get_driver_boolean_parameter(handle,
+		"gpu_compositor_scanout", out.scanout, out.scanout);
+	out.noZeroCopy = !get_driver_boolean_parameter(handle,
+		"gpu_compositor_zero_copy", true, true);
+	out.draw = get_driver_boolean_parameter(handle, "gpu_draw", out.draw,
+		out.draw);
+	out.drawFail = get_driver_boolean_parameter(handle, "gpu_draw_fail",
+		false, false);
+	out.drawClassic = get_driver_boolean_parameter(handle,
+		"gpu_draw_classic", false, false);
+	out.noHardwareBlend = !get_driver_boolean_parameter(handle,
+		"gpu_draw_hardware_blend", true, true);
+	const char* edges = get_driver_parameter(handle, "gpu_draw_linear_edges",
+		NULL, NULL);
+	if (edges != NULL) {
+		if (strcmp(edges, "true") == 0)
 			out.drawLinearEdges = 1;
-		if (strncmp(line, "gpu_draw_linear_edges false", 27) == 0)
+		else if (strcmp(edges, "false") == 0)
 			out.drawLinearEdges = 2;
-		int value;
-		if (sscanf(line, "gpu_lavapipe_msaa %d", &value) == 1
-			&& (value == 1 || value == 4))
-			out.lavapipeMsaa = value;
-		if (sscanf(line, "gpu_lavapipe_threads %d", &value) == 1
-			&& value >= 0 && value <= 64)
-			out.lavapipeThreads = value;
-		if (sscanf(line, "gpu_lavapipe_vector %d", &value) == 1
-			&& (value == 128 || value == 256))
-			out.lavapipeVector = value;
 	}
-	fclose(file);
+	int32 value;
+	if (settings_int(handle, "gpu_lavapipe_msaa", &value)
+		&& (value == 1 || value == 4))
+		out.lavapipeMsaa = value;
+	if (settings_int(handle, "gpu_lavapipe_threads", &value)
+		&& value >= 0 && value <= 64)
+		out.lavapipeThreads = value;
+	if (settings_int(handle, "gpu_lavapipe_vector", &value)
+		&& (value == 128 || value == 256))
+		out.lavapipeVector = value;
+	unload_driver_settings(handle);
 	fprintf(stderr, "app_server: radeon_hd settings %s\n", path);
 	syslog(LOG_INFO, "app_server: radeon_hd settings %s\n", path);
 }
@@ -504,6 +519,11 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 			device.apiVersion = VK_API_VERSION_1_1;
 			device.deviceExtensions = vk->extensions;
 			device.deviceExtensionCount = vk->extensionCount;
+			// 6 Dec 2026 (audit 3.4)
+			device.instanceExtensions = vk->instanceExtensions;
+			device.instanceExtensionCount = vk->instanceExtensionCount;
+			device.deviceFeatures2 = vk->skiaFeatures != NULL
+				? ((SkiaDeviceFeatures*)vk->skiaFeatures)->Features2() : NULL;
 			const char* skiaReason = NULL;
 			int samples = sShared.onLavapipe && sShared.options.lavapipeMsaa > 0
 				? sShared.options.lavapipeMsaa : 4;
@@ -676,6 +696,11 @@ Compositor::_InitSkia(bool forceFail)
 	device.apiVersion = VK_API_VERSION_1_1;
 	device.deviceExtensions = vk->extensions;
 	device.deviceExtensionCount = vk->extensionCount;
+	// 6 Dec 2026 (audit 3.4)
+	device.instanceExtensions = vk->instanceExtensions;
+	device.instanceExtensionCount = vk->instanceExtensionCount;
+	device.deviceFeatures2 = vk->skiaFeatures != NULL
+		? ((SkiaDeviceFeatures*)vk->skiaFeatures)->Features2() : NULL;
 	const char* reason = NULL;
 	// M13 step 3: gpu_lavapipe_msaa, on Lavapipe only
 	int samples = fOnLavapipe && fLavapipeMsaa > 0 ? fLavapipeMsaa : 4;
@@ -989,6 +1014,9 @@ Compositor::~Compositor()
 				sShared.skia = NULL;
 			}
 			if (skia != NULL) {
+				// 6 Dec 2026 (audit 1.15): a Finish() of a screen read ends
+				// at once, then SetCurrent() waits for it to let go
+				skia->Shutdown();
 				SkiaGpu::SetCurrent(NULL);
 				skia->DestroyContext();
 				delete skia;
@@ -1030,6 +1058,8 @@ Compositor::~Compositor()
 				dlclose(vk->drm);
 			if (vk->library != NULL)
 				dlclose(vk->library);
+			// 6 Dec 2026 (audit 3.4): with the device it was made for
+			delete (SkiaDeviceFeatures*)vk->skiaFeatures;
 			delete vk;
 			if (fenceFd >= 0)
 				close(fenceFd);
@@ -1093,6 +1123,30 @@ Compositor::_UpdatePeriod()
 	// and every frame; compose_period.h).
 	bigtime_t period = compose_period(mode.timing.pixel_clock,
 		mode.timing.h_total, mode.timing.v_total);
+	// 6 Dec 2026 (audit 3.5): with more than one screen the frame goes to
+	// each of them; the fastest one sets the period, so it is not shown
+	// a frame rate below its own
+	HWInterface* outputs[HWInterface::kR5MaxOutputs];
+	int32 outputCount = 0;
+	if (fScreen->ReadLock()) {
+		outputCount = fScreen->R5CountOutputs();
+		for (int32 i = 0; i < outputCount; i++)
+			outputs[i] = fScreen->R5OutputInterface(i);
+		fScreen->ReadUnlock();
+	}
+	for (int32 i = 0; i < outputCount; i++) {
+		if (outputs[i] == NULL)
+			continue;
+		display_mode outputMode;
+		memset(&outputMode, 0, sizeof(outputMode));
+		outputs[i]->GetMode(&outputMode);
+		bigtime_t outputPeriod = compose_period(
+			outputMode.timing.pixel_clock, outputMode.timing.h_total,
+			outputMode.timing.v_total);
+		if (outputPeriod > 0 && (period == 0 || outputPeriod < period))
+			period = outputPeriod;
+	}
+	fPeriodOutputs = outputCount;
 	if (period == 0) {
 		// Once per pixel clock, not once per app_server: a hidden desktop's
 		// screen has none (0) and used up the one line, so the VirtualBox
@@ -1992,6 +2046,9 @@ Compositor::_ComposeLoop()
 		// A slot that already began and has not composed goes at once (as
 		// a frame after a pause did); a slot composes once at most.
 		int64 gridSlot = -1;
+		// 6 Dec 2026 (audit 3.5): a screen added or taken away
+		if (fScreen->R5CountOutputs() != fPeriodOutputs)
+			_UpdatePeriod();
 		if (fPeriod > 0) {
 			bigtime_t now = system_time();
 			if (fGridPeriod != fPeriod || fGridEpoch == 0) {
@@ -2003,7 +2060,7 @@ Compositor::_ComposeLoop()
 			if (gridSlot <= fGridSlot)
 				gridSlot = fGridSlot + 1;
 			bigtime_t next = fGridEpoch + gridSlot * fGridPeriod;
-			if (now < next)
+			if (now < next && !_WaitRetrace(next))
 				snooze_until(next, B_SYSTEM_TIMEBASE);
 		}
 
@@ -2230,6 +2287,27 @@ Compositor::_ComposeLoop()
 			fInputSamples[fInputCount++] = shown - frameInput;
 		Damage(retry);
 	}
+}
+
+
+/*!	6 Dec 2026 (audit 3.5): with the direct scanout on one screen, the
+	frame waits for the screen's retrace instead of the clock, so its copy
+	to the scanout starts at the start of a refresh. False when the screen
+	has no retrace semaphore (the clock then), or no scanout.
+*/
+bool
+Compositor::_WaitRetrace(bigtime_t next)
+{
+	if (!fRetraceOk || fVulkan == NULL || !fVulkan->scanActive
+		|| fScreen->R5CountOutputs() > 0)
+		return false;
+	bigtime_t timeout = next - system_time() + fPeriod;
+	status_t status = fScreen->WaitForRetrace(max_c(timeout, 1000));
+	if (status == B_OK || status == B_TIMED_OUT)
+		return true;
+	fRetraceOk = false;
+	log_line("compose paced by the clock: no retrace (%s)", strerror(status));
+	return false;
 }
 
 

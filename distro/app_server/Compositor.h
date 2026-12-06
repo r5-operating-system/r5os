@@ -218,6 +218,7 @@ private:
 			void				_DrawLoop();
 			void				_StopDrawThread();
 			void				_ExitVulkan();
+			bool				_WaitRetrace(bigtime_t next);
 			void				_DestroyOwnObjects(CompositorVulkan* vk);
 			bool				_WaitComposeSlot(uint32 slot,
 									const char** _failure = NULL);
@@ -416,6 +417,10 @@ private:
 			bool				fOutOfMemory;
 
 			bigtime_t			fPeriod;
+			// 6 Dec 2026 (audit 3.5): the screens fPeriod was made for,
+			// and whether the screen gives a retrace
+			int32				fPeriodOutputs = -1;
+			bool				fRetraceOk = true;
 			bigtime_t			fLastCompose;
 			// M13 step 4: the frames keep to a grid of fGridPeriod from
 			// fGridEpoch; fGridSlot is the last slot that composed

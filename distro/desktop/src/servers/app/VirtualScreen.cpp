@@ -367,6 +367,8 @@ VirtualScreen::UpdateFrame()
 		outputs[outputCount].front = item->screen->HWInterface()->FrontBuffer();
 		outputs[outputCount].left = (int32)item->frame.left;
 		outputs[outputCount].top = (int32)item->frame.top;
+		// 6 Dec 2026 (audit 3.5): its mode, for the compose period
+		outputs[outputCount].iface = item->screen->HWInterface();
 		outputCount++;
 	}
 	if (fHWInterface != NULL && fScreenList.CountItems() > 0) {

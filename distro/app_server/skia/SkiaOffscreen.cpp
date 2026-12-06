@@ -406,9 +406,15 @@ skia_offscreen_sync(const ServerBitmap* bitmap)
 		auto found = sTracked.find(bitmap);
 		if (found == sTracked.end() || !found->second->OnGpu())
 			return;
-		gpu = SkiaGpu::Current();
+		// 6 Dec 2026 (audit 1.15): held until the wait ended; the shared
+		// SkiaGpu is deleted only after SetCurrent(NULL) waited for it
+		gpu = SkiaGpu::AcquireCurrent();
 	}
-	if (gpu == NULL || gpu->Finish() != B_OK)
+	if (gpu == NULL)
+		return;
+	status_t status = gpu->Finish();
+	SkiaGpu::ReleaseCurrent();
+	if (status != B_OK)
 		return;
 	// the next drawing into it starts from the memory again (point 2),
 	// if the bitmap is still there

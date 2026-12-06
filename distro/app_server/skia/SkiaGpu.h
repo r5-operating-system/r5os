@@ -87,6 +87,44 @@ struct skia_vulkan_device {
 	uint32				apiVersion;
 	const char* const*	deviceExtensions;
 	uint32				deviceExtensionCount;
+	// 6 Dec 2026 (audit 3.4): the instance extensions, and the features
+	// the device was made with (a VkPhysicalDeviceFeatures2 chain from
+	// SkiaDeviceFeatures; NULL: none turned on)
+	const char* const*	instanceExtensions;
+	uint32				instanceExtensionCount;
+	const void*			deviceFeatures2;
+};
+
+
+/*!	6 Dec 2026 (audit 3.4, docs/APP-SERVER-GPU-DRAWING.md part 2): what
+	Skia prefers on the device (skgpu::VulkanPreferredFeatures), for the
+	compositor that makes the instance and the device. RADV and Lavapipe
+	each give what they have; Skia reads every feature as optional. Kept
+	as long as the device: Features2() is the chain the device was made
+	with, given to Graphite (skia_vulkan_device::deviceFeatures2).
+	The Vulkan types are passed as pointers, so this header needs none.
+*/
+class SkiaDeviceFeatures {
+public:
+								SkiaDeviceFeatures(uint32 apiVersion);
+								~SkiaDeviceFeatures();
+			bool				InitCheck() const;
+	// available: VkExtensionProperties[count]; appends to extensions
+			void				AddInstanceExtensions(const void* available,
+									uint32 count,
+									std::vector<const char*>& extensions);
+	// getFeatures2: PFN_vkGetPhysicalDeviceFeatures2, physical: the
+	// VkPhysicalDevice. Appends to extensions; returns the chain for
+	// VkDeviceCreateInfo::pNext.
+			const void*			AddDeviceFeatures(void* getFeatures2,
+									void* physical, const void* available,
+									uint32 count,
+									std::vector<const char*>& extensions);
+			const void*			Features2() const { return fFeatures2; }
+
+private:
+			void*				fPreferred;
+			void*				fFeatures2;
 };
 
 
@@ -112,6 +150,12 @@ public:
 	static	void				UnlockQueue();
 	static	SkiaGpu*			Current();
 	static	void				SetCurrent(SkiaGpu* gpu);
+	// 6 Dec 2026 (audit 1.15): Current() for a caller that waits on it
+	// (skia_offscreen_sync()); SetCurrent() waits until every such caller
+	// called ReleaseCurrent(), so the shared SkiaGpu is not deleted under
+	// it. NULL: none (no ReleaseCurrent() then).
+	static	SkiaGpu*			AcquireCurrent();
+	static	void				ReleaseCurrent();
 
 	// The compositor wakes its compose thread when a target has work.
 			void				SetWaker(void (*wake)(void*), void* cookie);
@@ -312,6 +356,8 @@ private:
 			void				_DestroySemaphores();
 			// under fLock
 			void				_DeleteDeadRecorders();
+			// 6 Dec 2026 (audit 1.12, A3-2): a run's fence, with a limit
+			status_t			_WaitRunFence(uint64 fence);
 
 			BLocker				fLock;
 				// taken before any recorder lock, never after

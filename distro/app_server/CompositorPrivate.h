@@ -110,6 +110,7 @@ log_line(const char* format, ...)
 	F(vkGetPhysicalDeviceQueueFamilyProperties) \
 	F(vkGetPhysicalDeviceMemoryProperties) \
 	F(vkEnumerateDeviceExtensionProperties) \
+	F(vkGetPhysicalDeviceFeatures2) \
 	F(vkCreateDevice) \
 	F(vkGetDeviceProcAddr)
 
@@ -246,8 +247,14 @@ struct CompositorVulkan {
 	char						deviceName[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
 	// M12: what Skia is told about this device
 	uint32						family;
-	const char*					extensions[3];
+	// 6 Dec 2026 (audit 3.4): the compositor's own and those Skia
+	// prefers (SkiaDeviceFeatures, owned by the device's maker: NULL in a
+	// shared compositor's copy)
+	const char*					extensions[64];
 	uint32						extensionCount;
+	const char*					instanceExtensions[16];
+	uint32						instanceExtensionCount;
+	void*						skiaFeatures;
 
 	// M11 step 3b: imports of shared views (RADV only).
 	bool						canImport;

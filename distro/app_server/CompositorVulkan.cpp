@@ -75,6 +75,39 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	VkInstanceCreateInfo instanceInfo = {};
 	instanceInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
 	instanceInfo.pApplicationInfo = &app;
+	// 6 Dec 2026 (audit 3.4, docs/APP-SERVER-GPU-DRAWING.md part 2): the
+	// instance extensions Skia prefers, of those the loader has
+	SkiaDeviceFeatures* skiaFeatures
+		= new(std::nothrow) SkiaDeviceFeatures(VK_API_VERSION_1_1);
+	if (skiaFeatures != NULL && !skiaFeatures->InitCheck()) {
+		delete skiaFeatures;
+		skiaFeatures = NULL;
+	}
+	vk->skiaFeatures = skiaFeatures;
+	std::vector<const char*> instanceExtensions;
+	PFN_vkEnumerateInstanceExtensionProperties enumerateInstance
+		= (PFN_vkEnumerateInstanceExtensionProperties)
+			vk->vkGetInstanceProcAddr(NULL,
+				"vkEnumerateInstanceExtensionProperties");
+	if (skiaFeatures != NULL && enumerateInstance != NULL) {
+		uint32 available = 0;
+		enumerateInstance(NULL, &available, NULL);
+		std::vector<VkExtensionProperties> properties(available);
+		if (available > 0) {
+			enumerateInstance(NULL, &available, properties.data());
+			skiaFeatures->AddInstanceExtensions(properties.data(), available,
+				instanceExtensions);
+		}
+	}
+	if (instanceExtensions.size() > sizeof(vk->instanceExtensions)
+			/ sizeof(vk->instanceExtensions[0]))
+		instanceExtensions.clear();
+	vk->instanceExtensionCount = (uint32)instanceExtensions.size();
+	for (uint32 i = 0; i < vk->instanceExtensionCount; i++)
+		vk->instanceExtensions[i] = instanceExtensions[i];
+	instanceInfo.enabledExtensionCount = vk->instanceExtensionCount;
+	instanceInfo.ppEnabledExtensionNames = vk->instanceExtensionCount > 0
+		? vk->instanceExtensions : NULL;
 	if (vk->vkCreateInstance == NULL
 		|| vk->vkCreateInstance(&instanceInfo, NULL, &vk->instance)
 			!= VK_SUCCESS) {
@@ -121,6 +154,7 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	bool pushDescriptor = false;
 	bool memoryFd = false;
 	bool dmaBuf = false;
+	std::vector<VkExtensionProperties> available;
 	if (extensions != NULL) {
 		vk->vkEnumerateDeviceExtensionProperties(vk->physical, NULL,
 			&extensionCount, extensions);
@@ -135,6 +169,8 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 					VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME) == 0)
 				dmaBuf = true;
 		}
+		// 6 Dec 2026 (audit 3.4): kept for Skia's choice below
+		available.assign(extensions, extensions + extensionCount);
 		delete[] extensions;
 	}
 	// M11 step 3b: shared views are imported on RADV only.
@@ -199,24 +235,53 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	queueInfo.queueFamilyIndex = family;
 	queueInfo.queueCount = 1;
 	queueInfo.pQueuePriorities = &priority;
-	const char* deviceExtensions[] = { VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME,
-		VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME,
-		VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME };
+	std::vector<const char*> deviceExtensions;
+	deviceExtensions.push_back(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
+	if (vk->canImport) {
+		deviceExtensions.push_back(VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME);
+		deviceExtensions.push_back(
+			VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME);
+	}
+	// 6 Dec 2026 (audit 3.4): the features and device extensions Skia
+	// prefers, of those the device has (part 2 of the drawing document)
+	const void* features2 = NULL;
+	if (skiaFeatures != NULL && !available.empty()) {
+		features2 = skiaFeatures->AddDeviceFeatures(
+			(void*)vk->vkGetPhysicalDeviceFeatures2, (void*)vk->physical,
+			available.data(), (uint32)available.size(), deviceExtensions);
+	}
+	// once each
+	std::vector<const char*> enabled;
+	for (size_t i = 0; i < deviceExtensions.size(); i++) {
+		bool twice = false;
+		for (size_t j = 0; j < enabled.size() && !twice; j++)
+			twice = strcmp(enabled[j], deviceExtensions[i]) == 0;
+		if (!twice)
+			enabled.push_back(deviceExtensions[i]);
+	}
+	if (enabled.size() > sizeof(vk->extensions) / sizeof(vk->extensions[0])) {
+		*_reason = "too many device extensions";
+		return B_ERROR;
+	}
 	VkDeviceCreateInfo deviceInfo = {};
 	deviceInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+	// a features chain replaces pEnabledFeatures
+	deviceInfo.pNext = features2;
 	deviceInfo.queueCreateInfoCount = 1;
 	deviceInfo.pQueueCreateInfos = &queueInfo;
-	deviceInfo.enabledExtensionCount = vk->canImport ? 3 : 1;
-	deviceInfo.ppEnabledExtensionNames = deviceExtensions;
+	deviceInfo.enabledExtensionCount = (uint32)enabled.size();
+	deviceInfo.ppEnabledExtensionNames = enabled.data();
 	vk->family = family;
 	vk->extensionCount = deviceInfo.enabledExtensionCount;
 	for (uint32 i = 0; i < vk->extensionCount; i++)
-		vk->extensions[i] = deviceExtensions[i];
+		vk->extensions[i] = enabled[i];
 	if (vk->vkCreateDevice(vk->physical, &deviceInfo, NULL, &vk->device)
 			!= VK_SUCCESS) {
 		*_reason = "no vulkan device";
 		return B_ERROR;
 	}
+	log_line("vulkan device extensions %" B_PRIu32 " (skia features %s)",
+		vk->extensionCount, features2 != NULL ? "on" : "off");
 
 #define VK_LOAD_DEVICE(name) \
 	vk->name = (PFN_##name)vk->vkGetDeviceProcAddr(vk->device, #name); \
@@ -392,6 +457,8 @@ Compositor::_InitSharedVulkan(CompositorVulkan* shared, const char** _reason)
 	}
 	memcpy(vk, shared, sizeof(*vk));
 	vk->shared = true;
+	// 6 Dec 2026 (audit 3.4): the device's maker keeps and frees it
+	vk->skiaFeatures = NULL;
 	vk->commandPool = VK_NULL_HANDLE;
 	vk->commandBuffers[0] = VK_NULL_HANDLE;
 	vk->commandBuffers[1] = VK_NULL_HANDLE;
@@ -755,6 +822,8 @@ Compositor::_ExitVulkan()
 		dlclose(vk->drm);
 	if (vk->library != NULL)
 		dlclose(vk->library);
+	// 6 Dec 2026 (audit 3.4): with the device it was made for
+	delete (SkiaDeviceFeatures*)vk->skiaFeatures;
 	delete vk;
 	fFrameWidth = 0;
 	fFrameHeight = 0;
