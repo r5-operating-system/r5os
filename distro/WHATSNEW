@@ -1,3 +1,13 @@
+R5 2026.1-dev Build 10094 - Equations in Writan
+
+Writan can write math now. Choose Insert, Equation, or press Option-Command-=, and start typing. Type a/b and press Space, and it becomes a fraction. x^2 raises the 2, and lpha turns into α, just like in Word. The Equation tab has fractions, roots, integrals, matrices and more, plus a few well-known formulas ready to drop in.
+
+Equations in Word and LibreOffice files now open as real equations you can change, and they stay equations when you save. They print and go into a PDF with the rest of the page.
+
+When Writan can't make a change, it now tells you why instead of quietly doing nothing.
+
+We also took a long, careful look at Writan and fixed more than 150 small problems: files that could crash it, colours read wrong, slow spots in long documents, and text in older encodings that came out garbled.
+
 R5 2026.1-dev Build 10093 - Writan keeps your work safe
 
 Writan now saves the careful way. It writes the new version next to your file and only then swaps them, so a crash or a full disk can't leave you with half a document. When a Word or OpenDocument file holds something Writan can't keep, automatic saving no longer writes over it. Your changes go to a safe copy, and Writan asks when you close the window.

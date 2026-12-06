@@ -178,6 +178,67 @@ one character at a time with `DrawString(string, length, point)`: the printer
 drivers play only that form, and drop a string with a place for each
 character.
 
+## Round 8: equations, reasons for failed edits, review #4933
+
+- **Equations.** Insert, Equation (Option-Command-=) puts an empty equation
+  at the caret, with the prompt "Type equation here." The caret goes into
+  the structure: arrows move through it, Home and End go to the ends of a
+  row, Tab goes to the next empty place, Up and Down between rows, Escape
+  leaves. Typing a linear form builds it up on Space, Tab or a relation, as
+  Word does (`a/b` becomes a fraction), and Math AutoCorrect turns `\alpha`
+  into α. Enter builds up what is left. The context menu has the actions of
+  the structure at the caret (add a row, remove the brackets, …). Paste in
+  an equation puts the plain text in it. Typing, deleting and moving are
+  undone in steps as in the text.
+- **The Equation tab.** Built-In (ready-made equations), the structure
+  galleries (Fraction, Script, Radical, Integral, Large Operator, Bracket,
+  Function, Accent, Limit and Log, Operator, Matrix; WordCraft's), Form
+  (Professional, Linear), Normal text and Symbol…. A ready-made equation
+  chosen in an empty one fills it.
+- **Drawing.** The layout follows the OpenType MATH table through HarfBuzz
+  (WordCraft's math layout, ported): Cambria Math when it is installed,
+  else the nearest open math font, Noto Sans Math (OFL-1.1) in the image.
+  An equation is drawn inline at the size, colour and font of its run, and
+  printed and saved as PDF with the page.
+- **Files.** Document format version 7 (`BEquation`, `docs/LIBR5.md`).
+  DOCX reads and writes `m:oMath` and a one-line `m:oMathPara`; ODT a
+  formula object with its MathML. An equation the kit cannot read, or a
+  display equation of more than one line, is kept as before and shown as
+  its text. A matrix or nesting past the limits is cut, and the "can't
+  keep" note says "equation rows, columns or nesting over the limit".
+- **A reason for every failed edit (B31).** A `BDocumentEdit` factory
+  returns an edit whose `InitCheck()` says why it failed; Writan shows that
+  reason ("Couldn't make this change: …"), except `B_BAD_VALUE`, a key that
+  does nothing at that place.
+- **Review #4933 and its check.** The 104 findings of review #4933
+  (`docs/reviews/WRITAN-2026-12.md`) are fixed in six commits, one per
+  area (lost work, hostile files, crashes and threads, wrong results, speed,
+  API and rules),
+  with tests (`distro/apps/writan/test/hostile`, guest steps). Gemini's
+  check of that work (#4940, `docs/reviews/WRITAN-ROUND8-CHECK-2026-12.md`)
+  found 47 more (N1 to N47) and four partial fixes (2.17, 2.18, 3.11, 4.5);
+  all are fixed in five more commits, each answering its ids. N33 is not a
+  bug: `BTextEncoding` is in `libbe` (`locale_kit.o`). `CHANGELOG.md` has
+  the list.
+- **Translators without app_server.** The StyledEdit, RTF and ODT
+  translators read and write styled text through
+  `GetFlattenedStyledText()` and `SetToFlattenedStyledText()`, so they no
+  longer start a `BApplication`. The StyledEdit translator decodes other
+  encodings with ICU in one pass, so a character cut by a read stays whole.
+
+## Limits in round 8
+
+- Only DOCX and ODT read and write equations. Plain text and styled text
+  get U+FFFC in place of an equation.
+- A display equation of more than one line stays kept and is shown as its
+  text; it cannot be edited.
+- Paste into an equation takes plain text only, at most 20000 characters,
+  and does not build it up.
+- An equation in a right-to-left paragraph runs left to right; its
+  structure is not mirrored.
+- Part g, the Word 97-2003 `.doc` translator, is not in this round.
+- Not built or booted yet: the build waits for the owner's go.
+
 ## Round 7: contents page numbers, case, symbols, AutoCorrect, columns, floating pictures
 
 - **Saved tables of contents.** A table of contents saved to Word or
