@@ -1452,30 +1452,54 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 				break;
 			case B_IMAGE_BLOCK:
 			{
-				const BImageBlock* image
-					= static_cast<const BImageBlock*>(block);
-				pugi::xml_node last = parent.last_child();
-				_Image(parent, image);
 				lastWasTable = false;
 				// A floating picture goes into the paragraph after it, as
 				// Word anchors it, so that no empty paragraph is left.
-				pugi::xml_node own = last ? last.next_sibling()
-					: parent.first_child();
-				if (image->Format().wrap == B_IMAGE_WRAP_INLINE
-					|| image->Caption()[0] != '\0' || !own
-					|| b + 1 >= flow->CountBlocks()
-					|| flow->BlockAt(b + 1)->Kind() != B_PARAGRAPH_BLOCK)
+				// Round 8: floating pictures that follow each other wait
+				// together for that paragraph (as the ODT writer's
+				// move_frames), else the first stays in an empty w:p. A
+				// picture that does not float ends the chain; the next
+				// turn of the loop writes it.
+				std::vector<pugi::xml_node> holders;
+				int32 at = b;
+				for (; at < flow->CountBlocks(); at++) {
+					const BBlock* item = flow->BlockAt(at);
+					if (item->Kind() != B_IMAGE_BLOCK)
+						break;
+					const BImageBlock* image
+						= static_cast<const BImageBlock*>(item);
+					bool floating
+						= image->Format().wrap != B_IMAGE_WRAP_INLINE
+							&& image->Caption()[0] == '\0';
+					if (at > b && !floating)
+						break;
+					pugi::xml_node last = parent.last_child();
+					_Image(parent, image);
+					if (!floating)
+						break;
+					pugi::xml_node own = last ? last.next_sibling()
+						: parent.first_child();
+					if (own && own.child("w:r"))
+						holders.push_back(own);
+				}
+				if (holders.empty() || at >= flow->CountBlocks()
+					|| flow->BlockAt(at)->Kind() != B_PARAGRAPH_BLOCK) {
+					// Nothing to anchor them to: they keep their paragraphs.
+					b = at > b ? at - 1 : b;
 					break;
+				}
 				pugi::xml_node next = _Paragraph(parent,
-					static_cast<const BParagraph*>(flow->BlockAt(b + 1)));
-				pugi::xml_node run = own.child("w:r");
-				pugi::xml_node pPr = next.child("w:pPr");
-				if (pPr)
-					next.insert_move_after(run, pPr);
-				else
-					next.prepend_move(run);
-				parent.remove_child(own);
-				b++;
+					static_cast<const BParagraph*>(flow->BlockAt(at)));
+				pugi::xml_node after = next.child("w:pPr");
+				for (size_t h = 0; h < holders.size(); h++) {
+					pugi::xml_node run = holders[h].child("w:r");
+					if (after)
+						after = next.insert_move_after(run, after);
+					else
+						after = next.prepend_move(run);
+					parent.remove_child(holders[h]);
+				}
+				b = at;
 				break;
 			}
 			case B_CONTENTS_BLOCK:

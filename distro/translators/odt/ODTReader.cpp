@@ -1012,9 +1012,32 @@ Reader::_CreateStyles()
 			source.text.mask);
 		if (style.Kind() == B_PARAGRAPH_STYLE_KIND) {
 			uint32 mask = source.paragraph.mask;
+			paragraph_attributes attributes = source.paragraph.attributes;
 			if (source.paragraph.lineHeightPoints > 0)
 				mask &= ~B_PARAGRAPH_LINE_SPACING;
-			style.SetParagraphAttributes(source.paragraph.attributes, mask);
+			// Round 8: a heading keeps with the next paragraph unless its
+			// styles say otherwise, as LibreOffice's own Heading style
+			// does; Word otherwise ends a page on a heading.
+			if (strncmp(source.displayName.c_str(), "Heading ", 8) == 0) {
+				bool said = false;
+				std::string name = i->first;
+				for (int32 depth = 0; depth < 32 && !name.empty(); depth++) {
+					StyleMap::const_iterator found = fStyles.find(name);
+					if (found == fStyles.end())
+						break;
+					if ((found->second.paragraph.mask & B_PARAGRAPH_FLAGS)
+							!= 0) {
+						said = true;
+						break;
+					}
+					name = found->second.parent;
+				}
+				if (!said) {
+					attributes.flags |= B_KEEP_WITH_NEXT;
+					mask |= B_PARAGRAPH_FLAGS;
+				}
+			}
+			style.SetParagraphAttributes(attributes, mask);
 		}
 		std::map<std::string, int32>::iterator parent
 			= fStyleIDs.find(source.parent);
