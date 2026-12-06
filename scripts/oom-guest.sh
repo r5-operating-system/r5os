@@ -32,9 +32,12 @@ HOG=$!
 say "hog started, pid $HOG"
 
 i=0
-while kill -0 "$HOG" 2>/dev/null && [ "$i" -lt 600 ]; do
+while kill -0 "$HOG" 2>/dev/null && [ "$i" -lt 240 ]; do
 	sleep 1
 	i=$((i + 1))
+	if [ $((i % 30)) -eq 0 ]; then
+		say "hog still there after $i s"
+	fi
 done
 if kill -0 "$HOG" 2>/dev/null; then
 	say "hog STILL RUNNING after $i s"

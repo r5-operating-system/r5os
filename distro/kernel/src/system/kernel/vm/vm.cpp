@@ -4460,15 +4460,32 @@ r5_oom_killer(void*)
 		if (!requested && !critical)
 			continue;
 
-		// give the team closed last time the chance to exit first
+		// Give the team closed last time the chance to exit first. The team
+		// leaves the team table before its areas are deleted, so wait for
+		// its address space too: only then is its memory free again.
 		if (lastVictim >= 0) {
+			bool gone = true;
 			Team* team = Team::Get(lastVictim);
 			if (team != NULL) {
 				team->ReleaseReference();
-				if (now - lastKill < kR5OomVictimWait)
-					continue;
+				gone = false;
 			}
+			VMAddressSpace* space = VMAddressSpace::Get(lastVictim);
+			if (space != NULL) {
+				space->Put();
+				gone = false;
+			}
+			if (!gone && now - lastKill < kR5OomVictimWait)
+				continue;
 			lastVictim = -1;
+			if (gone) {
+				// Requests made before the memory came back are stale: a
+				// fault that still waits asks again, and that request has
+				// to age before another team is closed.
+				atomic_set64(&sR5OomFirstRequest, 0);
+				criticalSince = 0;
+				continue;
+			}
 		}
 
 		team_id victim = r5_oom_close_one_team(requested

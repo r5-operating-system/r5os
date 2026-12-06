@@ -58,6 +58,9 @@ def serial_text(path):
 
 
 def panicked(text):
+    # debug_hang enters the kernel debugger on purpose; only what came
+    # before that counts
+    text = text.split("Keyboard Requested Halt")[0]
     return "PANIC" in text or "kdebug>" in text
 
 
@@ -143,6 +146,32 @@ class Qmp:
 
     def key(self, name):
         self.call("send-key", keys=[{"type": "qcode", "data": name}])
+
+    def keys(self, names):
+        self.call("send-key",
+                  keys=[{"type": "qcode", "data": n} for n in names])
+
+    def type(self, text):
+        names = {" ": "spc", "\n": "ret", "-": "minus"}
+        for char in text:
+            self.key(names.get(char, char))
+            time.sleep(0.05)
+
+
+def debug_hang(qmp, work, out, serial):
+    """The guest hangs: screenshot, then the kernel debugger (Alt+SysRq+D)
+    lists every thread and what it waits on, on the serial line."""
+    shot = os.path.join(work, "hang.ppm")
+    qmp.call("screendump", filename=shot)
+    time.sleep(1)
+    if os.path.exists(shot):
+        ppm_to_png(shot, os.path.join(out, "hang.png"))
+    qmp.keys(["alt", "sysrq", "d"])
+    time.sleep(3)
+    for command in ("paging off\n", "threads\n", "avail\n"):
+        qmp.type(command)
+        time.sleep(5)
+    print("kernel debugger output is in", serial)
 
 
 def main():
@@ -254,7 +283,7 @@ def main():
             verdict.append("FAIL guest did not start"
                            + (" (PANIC)" if got is None else " (Sign in?)"))
         else:
-            got = wait_serial(serial, "oom: screenshot-now", 900)
+            got = wait_serial(serial, "oom: screenshot-now", 480)
             if got is True:
                 shot = os.path.join(work, "notify.ppm")
                 qmp.call("screendump", filename=shot)
@@ -267,6 +296,7 @@ def main():
                 verdict.append("FAIL kernel PANIC")
             elif got is False:
                 verdict.append("FAIL guest did not finish")
+                debug_hang(qmp, work, out, serial)
             else:
                 time.sleep(2)
                 qmp.call("system_powerdown")
@@ -288,7 +318,8 @@ def main():
     if panicked(log) and "FAIL kernel PANIC" not in verdict:
         verdict.append("FAIL kernel PANIC")
     closed = [line for line in log.splitlines()
-              if "R5 out of memory:" in line and "closed team" in line]
+              if line.startswith("R5 out of memory:")
+              and "closed team" in line]
     if len(closed) != 1:
         verdict.append("FAIL %d teams closed, expected 1" % len(closed))
     elif '"oom_hog"' not in closed[0]:

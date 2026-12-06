@@ -4,17 +4,20 @@
 // Fills memory on purpose, for the out-of-memory test (docs/KERNEL.md,
 // "Out of memory"; scripts/oom-measure.py).
 //
-// It allocates anonymous memory in 16 MB blocks and writes every page, so
-// each page is committed and mapped. It never frees. Expected on R5: the
-// out-of-memory killer closes this team, the person sees a notification,
-// and the kernel does not panic. Progress goes to /dev/dprintf (the serial
-// log) every 256 MB.
+// It maps anonymous memory in 64 MB blocks with MAP_NORESERVE and writes
+// every page. Such memory is committed one page at a time, when the page is
+// first touched, so running out happens in a page fault: the case the
+// out-of-memory handling is for (a malloc() that is refused up front is not).
+// It never frees. Expected on R5: the out-of-memory killer closes this
+// team, the person sees a notification, and the kernel does not panic.
+// Progress goes to /dev/dprintf (the serial log) every 256 MB.
 //
 // Build: x86_64-unknown-haiku-g++ -O2 -o oom_hog oom_hog.cpp
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include <OS.h>
@@ -36,7 +39,7 @@ say(const char* text)
 int
 main(int argc, char** argv)
 {
-	const size_t kBlock = 16 * 1024 * 1024;
+	const size_t kBlock = 64 * 1024 * 1024;
 	size_t limitMB = 0;
 	if (argc > 1)
 		limitMB = strtoul(argv[1], NULL, 10);
@@ -48,21 +51,22 @@ main(int argc, char** argv)
 
 	size_t total = 0;
 	while (limitMB == 0 || total / (1024 * 1024) < limitMB) {
-		char* block = (char*)malloc(kBlock);
-		if (block == NULL) {
-			// The allocation itself was refused: that is not the case under
-			// test (a fault without memory), so say so and stop.
-			snprintf(line, sizeof(line), "malloc failed at %zu MB",
+		char* block = (char*)mmap(NULL, kBlock, PROT_READ | PROT_WRITE,
+			MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+		if (block == MAP_FAILED) {
+			// Address space or areas ran out, not memory: say so and stop.
+			snprintf(line, sizeof(line), "mmap failed at %zu MB",
 				total / (1024 * 1024));
 			say(line);
 			return 2;
 		}
-		for (size_t offset = 0; offset < kBlock; offset += B_PAGE_SIZE)
+		for (size_t offset = 0; offset < kBlock; offset += B_PAGE_SIZE) {
 			block[offset] = (char)offset;
-		total += kBlock;
-		if (total % (256 * 1024 * 1024) == 0) {
-			snprintf(line, sizeof(line), "%zu MB", total / (1024 * 1024));
-			say(line);
+			total += B_PAGE_SIZE;
+			if (total % (256 * 1024 * 1024) == 0) {
+				snprintf(line, sizeof(line), "%zu MB", total / (1024 * 1024));
+				say(line);
+			}
 		}
 	}
 
