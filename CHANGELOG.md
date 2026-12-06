@@ -24,7 +24,6 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Not tested:** Command-drop (the QEMU harness cannot hold a key during a drag), two screens, a folder with thousands of icons, ARM64 and RISC-V.
 - **Limits:** with Arrange automatically on, a dragged icon goes back into its place in the order (no reordering by drag, as Windows does). Resizing a folder window does not rearrange it. The Deskbar's area is Tracker's own `IsValidLocation()`; the shared work-area function for window snapping in the issue is not part of this.
 
-=======
 ## 2026-12-06 - app_server: no freeze at Sign in from the compositor
 
 - **Problem:** two QEMU boots (Skia on Lavapipe, 6 Dec, during the #4891 read-ahead retest) froze at Sign in with "reference count is negative". Boot 1: `Compositor::_WaitComposeSlot` ← `_DrainComposeSlots` ← `SetHidden(true)` ← `Desktop::Deactivate` ← `AppServer::_ActivateDesktop` on the admin thread. Boot 2: `Compositor::_EndSplash` ← `_ComposeLoop`. Outside review PR #4932 (`docs/reviews/READAHEAD-4891-2026-12.md`, F1) found the cause: `SetHidden(true)` drains the compose slots holding `fComposeSlot`, but the compose thread drained them without it (paused or hidden pass) and `_PollPendingFence()` freed a slot without it. Two `clear()`s of the same `slotBuffers[slot]` at once released every `WindowBuffer` in it twice. The bug is on main; #4891 only made the timing likelier.
