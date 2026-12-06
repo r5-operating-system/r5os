@@ -9,6 +9,49 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-06 - File cache read-ahead: review fixes, and a QEMU run that stopped at Sign in
+
+- Problem: a desk review of the read-ahead (#4891) after the merge with main
+  found three gaps. `cache_prefetch_vnode()` does nothing once 2/3 of a file
+  is cached (Haiku's rule for the mmap prefetch), so a file read from start to
+  end lost its read-ahead for the last third. The page reservation could wait
+  for free pages. The read-ahead line came only on every 256th call, so the
+  last count often never reached the syslog.
+- Changed: the body of `cache_prefetch_vnode()` is now `r5_prefetch_vnode()`
+  in `distro/kernel/src/system/kernel/cache/file_cache.cpp`. The read-ahead
+  calls it without the 2/3 rule and with `vm_page_try_reserve_pages()`, so it
+  gives up instead of waiting. `cache_prefetch_vnode()` keeps Haiku's
+  behaviour. The read-ahead counters (calls that started a read, pages asked
+  from the disk) are part of the "R5 speed: faults" line that `vm.cpp` prints
+  at most every 30 s.
+- Correction to the 4 Dec entry: packagefs does use the file cache for file
+  contents (`PackageFile::DataAccessor`), so the read-ahead also applies to
+  files read from packages. packagefs reads synchronously in its io hook, so
+  there the read-ahead decompresses up to 128 KiB in the reading thread. The
+  locking was checked for BFS, FAT, exFAT, NTFS, iso9660, UDF, ext2, btrfs,
+  nfs4 and packagefs: none holds a node lock around `file_cache_read()` that
+  its io hook takes again, beyond what Haiku's own synchronous path already
+  nests (nfs4).
+- Test tools: `speed2-measure.py` puts a 1 GB file on the data disk before the
+  boot, so one copy reads from the disk and not from the cache, and plants
+  `app_quit_stress` and `window_stress`. `speed2-guest.sh` logs the app_server
+  team after each phase and the counters before and after the copies.
+- Tested: built with `scripts/build-locked.sh` (merge with main 394604ff865).
+  QEMU KVM, 12 CPUs, 4 GB, two boots of the same image with
+  `r5_speed_stats true`. Both boots stopped at Sign in: app_server stopped in
+  the debugger with "reference count is negative" in the compositor
+  (boot 1 `Compositor::_WaitComposeSlot` from `Desktop::Deactivate` on the
+  desktop switch, boot 2 `Compositor::_EndSplash` on the compose thread). The
+  app_server team did not change, but the desktop froze, and the guest script
+  hung at its first app_server call. That is not the #3933 path, and the file
+  cache is not on it. Read-ahead during the boot and Sign in: 517 reads,
+  about 9,380 pages (about 37 MB), in both boots.
+- Limits: the 1 GB copies, `app_quit_stress` and `window_stress` did not run,
+  so there is no copy time and no speed-up is claimed. Not checked whether
+  main without the read-ahead hits the same compositor error. Not run on the
+  reference machine. ARM64 and RISC-V not built. After the hard stop of boot
+  1, boot 2 logged two BFS index warnings ("Could not find value in index").
+
 ## 2026-12-04 - Tracker 2027, step 5: Quick Preview
 
 - **Problem:** the Tracker 2027 design (`docs/design/TRACKER-2027.md`, section 1) asks for a quick look at a file with Space, and a button for people who do not know Space.
