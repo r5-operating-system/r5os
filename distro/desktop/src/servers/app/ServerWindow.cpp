@@ -34,7 +34,9 @@
 
 #include "ServerWindow.h"
 
+#include <string.h>
 #include <syslog.h>
+#include <unistd.h>
 #include <new>
 
 #include <AppDefs.h>
@@ -117,6 +119,24 @@ using std::nothrow;
 // app_server commit gigabytes before the read failed.
 static const int32 kMaxLineArrayCount
 	= (64 * 1024 * 1024) / (int32)sizeof(ViewLineArrayInfo);
+
+
+/*!	Line data over 64 KiB comes as an area LinkSender handed to app_server
+	(LinkReceiver::Read()). A refused count does not read the data, so that
+	area is deleted here, under the check LinkReceiver makes, instead of
+	staying in app_server.
+*/
+static void
+drop_line_array(BPrivate::LinkReceiver& link)
+{
+	area_id area;
+	if (link.Read<area_id>(&area) != B_OK)
+		return;
+	area_info info;
+	if (get_area_info(area, &info) == B_OK && info.team == getpid()
+		&& strcmp(info.name, "LinkSenderArea") == 0)
+		delete_area(area);
+}
 // SPDX-SnippetEnd
 
 
@@ -3294,8 +3314,10 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			if (lineCount > kMaxLineArrayCount)
+			if (lineCount > kMaxLineArrayCount) {
+				drop_line_array(link);
 				break;
+			}
 // SPDX-SnippetEnd
 
 			// To speed things up, try to use a stack allocation and only
@@ -4009,8 +4031,10 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			if (lineCount > kMaxLineArrayCount)
+			if (lineCount > kMaxLineArrayCount) {
+				drop_line_array(link);
 				break;
+			}
 // SPDX-SnippetEnd
 
 			// To speed things up, try to use a stack allocation and only
