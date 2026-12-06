@@ -79,6 +79,10 @@ static const translation_format sInputFormats[] = {
 		"text/x-vnd.Be-stxt",
 		"Be styled text file"
 	},
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5 (Writan round 1): the base format of the Document Kit.
 	{
 		BDocumentKit::R5_DOCUMENT_FORMAT,
 		B_TRANSLATOR_TEXT,
@@ -86,7 +90,8 @@ static const translation_format sInputFormats[] = {
 		R5DC_IN_CAPABILITY,
 		R5_DOCUMENT_MIME_TYPE,
 		"R5 document"
-	}	// R5
+	}
+	// SPDX-SnippetEnd
 };
 
 // The output formats that this translator supports.
@@ -107,6 +112,10 @@ static const translation_format sOutputFormats[] = {
 		"text/x-vnd.Be-stxt",
 		"Be styled text file"
 	},
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5 (Writan round 1): the base format of the Document Kit.
 	{
 		BDocumentKit::R5_DOCUMENT_FORMAT,
 		B_TRANSLATOR_TEXT,
@@ -114,7 +123,8 @@ static const translation_format sOutputFormats[] = {
 		R5DC_OUT_CAPABILITY,
 		R5_DOCUMENT_MIME_TYPE,
 		"R5 document"
-	}	// R5
+	}
+	// SPDX-SnippetEnd
 };
 
 // Default settings for the Translator

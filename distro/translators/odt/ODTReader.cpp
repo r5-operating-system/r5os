@@ -2675,17 +2675,47 @@ parse_time(const char* text)
 
 
 //! The text of the paragraphs in `node`, one per line.
+/*!	Review 6.3: the descendants of `root` in document order, without
+	XPath (not built) and without recursion, so a deep file does not use up
+	the stack. `visit` returns false to stop.
+*/
+template<typename Visit>
+static void
+for_each_descendant(pugi::xml_node root, Visit visit)
+{
+	pugi::xml_node node = root.first_child();
+	while (node) {
+		if (!visit(node))
+			return;
+		if (node.first_child()) {
+			node = node.first_child();
+			continue;
+		}
+		while (node != root && !node.next_sibling())
+			node = node.parent();
+		if (node == root)
+			return;
+		node = node.next_sibling();
+	}
+}
+
+
 static std::string
 paragraph_text(pugi::xml_node node)
 {
 	std::string text;
 	bool first = true;
-	pugi::xpath_node_set paragraphs = node.select_nodes(".//text:p");
+	std::vector<pugi::xml_node> paragraphs;
+	for_each_descendant(node, [&](pugi::xml_node inner) {
+		if (strcmp(inner.name(), "text:p") == 0)
+			paragraphs.push_back(inner);
+		return true;
+	});
 	for (size_t i = 0; i < paragraphs.size(); i++) {
 		if (!first)
 			text += "\n";
 		first = false;
-		pugi::xml_node p = paragraphs[i].node();
+		pugi::xml_node p = paragraphs[i];
 		for (pugi::xml_node piece = p.first_child(); piece;
 				piece = piece.next_sibling()) {
 			if (piece.type() == pugi::node_pcdata)
@@ -2937,9 +2967,21 @@ Reader::_KeepMarkup(pugi::xml_node node, const char* text, uint32 flags)
 	}
 
 	// The package entries it shows.
-	pugi::xpath_node_set links = node.select_nodes(".//@xlink:href");
+	// SPDX-SnippetEnd
+	std::vector<std::string> links;
+	if (pugi::xml_attribute own = node.attribute("xlink:href"))
+		links.push_back(own.value());
+	for_each_descendant(node, [&](pugi::xml_node inner) {
+		if (pugi::xml_attribute link = inner.attribute("xlink:href"))
+			links.push_back(link.value());
+		return true;
+	});
 	for (size_t i = 0; i < links.size(); i++) {
-		std::string path = links[i].attribute().value();
+		std::string path = links[i];
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+	// SPDX-License-Identifier: MIT
+	// craft-libs crates/odf/src/text/kept.rs (continued).
 		if (path.compare(0, 2, "./") == 0)
 			path.erase(0, 2);
 		if (path.empty() || path.find(':') != std::string::npos

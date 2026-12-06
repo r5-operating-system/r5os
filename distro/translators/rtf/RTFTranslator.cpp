@@ -10,6 +10,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5 (Writan review 6.5): new(std::nothrow).
+#include <new>
+// SPDX-SnippetEnd
+
 #include <Catalog.h>
 
 #include "ConfigView.h"
@@ -299,7 +306,7 @@ RTFTranslator::Identify(BPositionIO *stream,
 		info->type = B_STYLED_TEXT_FORMAT;
 		info->quality = STXT_IN_QUALITY;
 		info->capability = STXT_IN_CAPABILITY;
-		strlcpy(info->name, B_TRANSLATE("Be style text file"),
+		strlcpy(info->name, B_TRANSLATE("Be styled text file"),
 			sizeof(info->name));
 		strcpy(info->MIME, "text/x-vnd.Be-stxt");
 	} else if (is_plain_text(stream)) {
@@ -380,7 +387,8 @@ RTFTranslator::MakeConfigurationView(BMessage *ioExtension, BView **_view,
 	if (_view == NULL || _extent == NULL)
 		return B_BAD_VALUE;
 
-	BView *view = new ConfigView(BRect(0, 0, 225, 175));
+	// Review 6.5: no exception when memory runs out.
+	BView *view = new(std::nothrow) ConfigView(BRect(0, 0, 225, 175));
 	if (view == NULL)
 		return BTranslator::MakeConfigurationView(ioExtension, _view, _extent);
 
@@ -399,6 +407,6 @@ make_nth_translator(int32 n, image_id you, uint32 flags, ...)
 	if (n != 0)
 		return NULL;
 
-	return new RTFTranslator();
+	return new(std::nothrow) RTFTranslator();
 }
 

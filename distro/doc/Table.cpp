@@ -106,28 +106,34 @@ BTable::BTable(int32 rows, int32 columns, float width,
 	BBlock(B_TABLE_BLOCK),
 	fData(new(std::nothrow) Data)
 {
-	for (int32 i = 0; i < 4; i++)
-		_reserved[i] = 0;
-	if (fData == NULL)
-		return;
-	rows = std::max<int32>(1, std::min(rows, kMaxRows));
-	columns = std::max<int32>(1, std::min(columns, kMaxColumns));
-	if (!table_fits(rows, columns))
-		rows = std::max<int32>(1, (int32)((int64)kMaxTableCells / columns));
-	fData->rows = rows;
-	fData->columns = columns;
-	fData->widths.assign(columns, width > 0 ? width / columns : 72);
-	table_cell_format cellFormat;
-	default_table_cell_format(&cellFormat);
-	for (int32 i = 0; i < rows * columns; i++) {
-		BFlow* cell = new_cell(text);
-		if (cell == NULL) {
-			delete fData;
-			fData = NULL;
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		for (int32 i = 0; i < 4; i++)
+			_reserved[i] = 0;
+		if (fData == NULL)
 			return;
+		rows = std::max<int32>(1, std::min(rows, kMaxRows));
+		columns = std::max<int32>(1, std::min(columns, kMaxColumns));
+		if (!table_fits(rows, columns))
+			rows = std::max<int32>(1, (int32)((int64)kMaxTableCells / columns));
+		fData->rows = rows;
+		fData->columns = columns;
+		fData->widths.assign(columns, width > 0 ? width / columns : 72);
+		table_cell_format cellFormat;
+		default_table_cell_format(&cellFormat);
+		for (int32 i = 0; i < rows * columns; i++) {
+			BFlow* cell = new_cell(text);
+			if (cell == NULL) {
+				delete fData;
+				fData = NULL;
+				return;
+			}
+			fData->cells.push_back(cell);
+			fData->cellFormats.push_back(cellFormat);
 		}
-		fData->cells.push_back(cell);
-		fData->cellFormats.push_back(cellFormat);
+	} catch (const std::bad_alloc&) {
+		delete fData;
+		fData = NULL;
 	}
 }
 
@@ -137,25 +143,31 @@ BTable::BTable(const BTable& other)
 	BBlock(B_TABLE_BLOCK),
 	fData(new(std::nothrow) Data)
 {
-	for (int32 i = 0; i < 4; i++)
-		_reserved[i] = 0;
-	if (fData == NULL || other.fData == NULL)
-		return;
-	fData->rows = other.fData->rows;
-	fData->columns = other.fData->columns;
-	fData->widths = other.fData->widths;
-	fData->format = other.fData->format;
-	fData->cellFormats = other.fData->cellFormats;
-	fData->rowHeight = other.fData->rowHeight;
-	fData->rowMayBreak = other.fData->rowMayBreak;
-	for (size_t i = 0; i < other.fData->cells.size(); i++) {
-		BFlow* cell = new(std::nothrow) BFlow(*other.fData->cells[i]);
-		if (cell == NULL) {
-			delete fData;
-			fData = NULL;
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		for (int32 i = 0; i < 4; i++)
+			_reserved[i] = 0;
+		if (fData == NULL || other.fData == NULL)
 			return;
+		fData->rows = other.fData->rows;
+		fData->columns = other.fData->columns;
+		fData->widths = other.fData->widths;
+		fData->format = other.fData->format;
+		fData->cellFormats = other.fData->cellFormats;
+		fData->rowHeight = other.fData->rowHeight;
+		fData->rowMayBreak = other.fData->rowMayBreak;
+		for (size_t i = 0; i < other.fData->cells.size(); i++) {
+			BFlow* cell = new(std::nothrow) BFlow(*other.fData->cells[i]);
+			if (cell == NULL) {
+				delete fData;
+				fData = NULL;
+				return;
+			}
+			fData->cells.push_back(cell);
 		}
-		fData->cells.push_back(cell);
+	} catch (const std::bad_alloc&) {
+		delete fData;
+		fData = NULL;
 	}
 }
 
@@ -598,151 +610,156 @@ BTable::Archive(BMessage* archive) const
 status_t
 BTable::SetTo(const BMessage* archive)
 {
-	if (fData == NULL)
-		return B_NO_MEMORY;
-	if (archive == NULL
-		|| archive->GetInt32("r5:kind", 0) != B_TABLE_BLOCK)
-		return B_BAD_VALUE;
-	int32 fileRows = archive->GetInt32("rows", 0);
-	int32 fileColumns = archive->GetInt32("columns", 0);
-	if (fileRows < 1 || fileColumns < 1)
-		return B_BAD_DATA;
-	// An archive that names far more cells than it holds would fill the
-	// rest with empty ones. That is the amplification case, and it is
-	// refused. A real table that is only past the cell cap is clipped.
-	// Review 5.13: counted, not copied out one by one.
-	int32 present = 0;
-	type_code type;
-	if (archive->GetInfo("cell", &type, &present) != B_OK
-		|| type != B_MESSAGE_TYPE)
-		present = 0;
-	const int64 kMaxClaim = 0x7fffffffffffffffLL;
-	if ((int64)fileRows > kMaxClaim / fileColumns)
-		return B_BAD_DATA;
-	int64 claimed = (int64)fileRows * (int64)fileColumns;
-	if (claimed > present && (int64)present * 8 < claimed)
-		return B_BAD_DATA;
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (fData == NULL)
+			return B_NO_MEMORY;
+		if (archive == NULL
+			|| archive->GetInt32("r5:kind", 0) != B_TABLE_BLOCK)
+			return B_BAD_VALUE;
+		int32 fileRows = archive->GetInt32("rows", 0);
+		int32 fileColumns = archive->GetInt32("columns", 0);
+		if (fileRows < 1 || fileColumns < 1)
+			return B_BAD_DATA;
+		// An archive that names far more cells than it holds would fill the
+		// rest with empty ones. That is the amplification case, and it is
+		// refused. A real table that is only past the cell cap is clipped.
+		// Review 5.13: counted, not copied out one by one.
+		int32 present = 0;
+		type_code type;
+		if (archive->GetInfo("cell", &type, &present) != B_OK
+			|| type != B_MESSAGE_TYPE)
+			present = 0;
+		const int64 kMaxClaim = 0x7fffffffffffffffLL;
+		if ((int64)fileRows > kMaxClaim / fileColumns)
+			return B_BAD_DATA;
+		int64 claimed = (int64)fileRows * (int64)fileColumns;
+		if (claimed > present && (int64)present * 8 < claimed)
+			return B_BAD_DATA;
 
-	int32 columns = std::min(fileColumns, kMaxTableColumns);
-	int32 rows = std::min(fileRows, kMaxTableRows);
-	// Review 2.16: a table has at least one column.
-	if (columns < 1)
-		return B_BAD_DATA;
-	if ((int64)rows * columns > kMaxTableCells)
-		rows = (int32)(kMaxTableCells / columns);
-	if (rows < 1)
-		return B_BAD_DATA;
+		int32 columns = std::min(fileColumns, kMaxTableColumns);
+		int32 rows = std::min(fileRows, kMaxTableRows);
+		// Review 2.16: a table has at least one column.
+		if (columns < 1)
+			return B_BAD_DATA;
+		if ((int64)rows * columns > kMaxTableCells)
+			rows = (int32)(kMaxTableCells / columns);
+		if (rows < 1)
+			return B_BAD_DATA;
 
-	// Review 3.11: the table is read into fresh data; on a failure part
-	// way, the table keeps what it was.
-	struct Restore {
-		Data*&	data;
-		Data*	previous;
-		bool	keep;
+		// Review 3.11: the table is read into fresh data; on a failure part
+		// way, the table keeps what it was.
+		struct Restore {
+			Data*&	data;
+			Data*	previous;
+			bool	keep;
 
-		~Restore()
-		{
-			if (keep) {
-				delete previous;
-			} else {
-				delete data;
-				data = previous;
-			}
-		}
-	};
-	Data* fresh = new(std::nothrow) Data;
-	if (fresh == NULL)
-		return B_NO_MEMORY;
-	Restore restore = { fData, fData, false };
-	fData = fresh;
-
-	fData->rows = rows;
-	fData->columns = columns;
-	fData->widths.assign(columns, 72);
-	for (int32 i = 0; i < columns; i++) {
-		float width = archive->GetFloat("width", i, 72);
-		fData->widths[i] = finite_in(width, 9, 14400) ? width : 72;
-	}
-	table_format& f = fData->format;
-	default_table_format(&f);
-	f.header_rows = std::max<int32>(0,
-		std::min(archive->GetInt32("header rows", 0), rows));
-	f.borders = archive->GetInt32("borders", f.borders);
-	if (f.borders < B_TABLE_NO_BORDERS || f.borders > B_TABLE_ALL_BORDERS)
-		f.borders = B_TABLE_ALL_BORDERS;
-	f.flags = (uint32)archive->GetInt32("flags", 0) & B_TABLE_BANDED;
-	f.border_color = archive->GetColor("border color", f.border_color);
-	f.header_color = archive->GetColor("header color", f.header_color);
-	f.band_color = archive->GetColor("band color", f.band_color);
-	f.border_width = finite_or(archive->GetFloat("border width",
-		f.border_width), 0, 12, 0.5f);
-	f.cell_padding = finite_or(archive->GetFloat("padding", f.cell_padding),
-		0, 72, 4);
-	fData->rowHeight.assign(rows, 0);
-	fData->rowMayBreak.assign(rows, true);
-	for (int32 i = 0; i < rows; i++) {
-		float height = archive->GetFloat("row height", i, 0);
-		if (finite_in(height, 0, 14400))
-			fData->rowHeight[i] = height;
-	}
-	int32 noBreak;
-	for (int32 i = 0; archive->FindInt32("row no break", i, &noBreak) == B_OK;
-			i++) {
-		if (noBreak >= 0 && noBreak < rows)
-			fData->rowMayBreak[noBreak] = false;
-	}
-
-	character_attributes text;
-	default_character_attributes(&text);
-	BMessage item;
-	for (int32 r = 0; r < rows; r++) {
-		for (int32 column = 0; column < columns; column++) {
-			BFlow* cell = new(std::nothrow) BFlow;
-			if (cell == NULL)
-				return B_NO_MEMORY;
-			table_cell_format c;
-			default_table_cell_format(&c);
-			int64 src = (int64)r * fileColumns + column;
-			if (src >= 0 && src < present
-				&& archive->FindMessage("cell", (int32)src, &item) == B_OK) {
-				// Review 2.15: a cell that cannot be read (a table nested
-				// too deep) makes the table fail.
-				status_t status = cell->SetTo(&item);
-				if (status != B_OK) {
-					delete cell;
-					return status;
+			~Restore()
+			{
+				if (keep) {
+					delete previous;
+				} else {
+					delete data;
+					data = previous;
 				}
-				c.flags = (uint32)item.GetInt32("flags", 0) & B_CELL_SHADED;
-				c.shading = item.GetColor("shading", c.shading);
-				c.vertical_alignment = item.GetInt32("valign",
-					B_CELL_ALIGN_TOP);
-				if (c.vertical_alignment < B_CELL_ALIGN_TOP
-					|| c.vertical_alignment > B_CELL_ALIGN_BOTTOM)
-					c.vertical_alignment = B_CELL_ALIGN_TOP;
-				c.column_span = item.GetInt32("column span", 1);
-				c.row_span = item.GetInt32("row span", 1);
 			}
-			// A cell has a paragraph, so the caret has a place in it.
-			bool paragraph = false;
-			for (int32 b = 0; b < cell->CountBlocks(); b++) {
-				if (cell->BlockAt(b)->Kind() == B_PARAGRAPH_BLOCK)
-					paragraph = true;
-			}
-			if (!paragraph) {
-				BParagraph* empty = new(std::nothrow) BParagraph(text);
-				if (empty == NULL || cell->AddBlock(empty) != B_OK) {
-					delete empty;
-					delete cell;
+		};
+		Data* fresh = new(std::nothrow) Data;
+		if (fresh == NULL)
+			return B_NO_MEMORY;
+		Restore restore = { fData, fData, false };
+		fData = fresh;
+
+		fData->rows = rows;
+		fData->columns = columns;
+		fData->widths.assign(columns, 72);
+		for (int32 i = 0; i < columns; i++) {
+			float width = archive->GetFloat("width", i, 72);
+			fData->widths[i] = finite_in(width, 9, 14400) ? width : 72;
+		}
+		table_format& f = fData->format;
+		default_table_format(&f);
+		f.header_rows = std::max<int32>(0,
+			std::min(archive->GetInt32("header rows", 0), rows));
+		f.borders = archive->GetInt32("borders", f.borders);
+		if (f.borders < B_TABLE_NO_BORDERS || f.borders > B_TABLE_ALL_BORDERS)
+			f.borders = B_TABLE_ALL_BORDERS;
+		f.flags = (uint32)archive->GetInt32("flags", 0) & B_TABLE_BANDED;
+		f.border_color = archive->GetColor("border color", f.border_color);
+		f.header_color = archive->GetColor("header color", f.header_color);
+		f.band_color = archive->GetColor("band color", f.band_color);
+		f.border_width = finite_or(archive->GetFloat("border width",
+			f.border_width), 0, 12, 0.5f);
+		f.cell_padding = finite_or(archive->GetFloat("padding", f.cell_padding),
+			0, 72, 4);
+		fData->rowHeight.assign(rows, 0);
+		fData->rowMayBreak.assign(rows, true);
+		for (int32 i = 0; i < rows; i++) {
+			float height = archive->GetFloat("row height", i, 0);
+			if (finite_in(height, 0, 14400))
+				fData->rowHeight[i] = height;
+		}
+		int32 noBreak;
+		for (int32 i = 0; archive->FindInt32("row no break", i, &noBreak) == B_OK;
+				i++) {
+			if (noBreak >= 0 && noBreak < rows)
+				fData->rowMayBreak[noBreak] = false;
+		}
+
+		character_attributes text;
+		default_character_attributes(&text);
+		BMessage item;
+		for (int32 r = 0; r < rows; r++) {
+			for (int32 column = 0; column < columns; column++) {
+				BFlow* cell = new(std::nothrow) BFlow;
+				if (cell == NULL)
 					return B_NO_MEMORY;
+				table_cell_format c;
+				default_table_cell_format(&c);
+				int64 src = (int64)r * fileColumns + column;
+				if (src >= 0 && src < present
+					&& archive->FindMessage("cell", (int32)src, &item) == B_OK) {
+					// Review 2.15: a cell that cannot be read (a table nested
+					// too deep) makes the table fail.
+					status_t status = cell->SetTo(&item);
+					if (status != B_OK) {
+						delete cell;
+						return status;
+					}
+					c.flags = (uint32)item.GetInt32("flags", 0) & B_CELL_SHADED;
+					c.shading = item.GetColor("shading", c.shading);
+					c.vertical_alignment = item.GetInt32("valign",
+						B_CELL_ALIGN_TOP);
+					if (c.vertical_alignment < B_CELL_ALIGN_TOP
+						|| c.vertical_alignment > B_CELL_ALIGN_BOTTOM)
+						c.vertical_alignment = B_CELL_ALIGN_TOP;
+					c.column_span = item.GetInt32("column span", 1);
+					c.row_span = item.GetInt32("row span", 1);
 				}
+				// A cell has a paragraph, so the caret has a place in it.
+				bool paragraph = false;
+				for (int32 b = 0; b < cell->CountBlocks(); b++) {
+					if (cell->BlockAt(b)->Kind() == B_PARAGRAPH_BLOCK)
+						paragraph = true;
+				}
+				if (!paragraph) {
+					BParagraph* empty = new(std::nothrow) BParagraph(text);
+					if (empty == NULL || cell->AddBlock(empty) != B_OK) {
+						delete empty;
+						delete cell;
+						return B_NO_MEMORY;
+					}
+				}
+				fData->cells.push_back(cell);
+				fData->cellFormats.push_back(c);
+				SetCellFormat(r, column, c);
 			}
-			fData->cells.push_back(cell);
-			fData->cellFormats.push_back(c);
-			SetCellFormat(r, column, c);
 		}
+		restore.keep = true;
+		return B_OK;
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
 	}
-	restore.keep = true;
-	return B_OK;
 }
 
 
@@ -758,13 +775,18 @@ BTable::RowHeight(int32 row) const
 void
 BTable::SetRowHeight(int32 row, float height)
 {
-	if (fData == NULL || row < 0 || row >= fData->rows)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (fData == NULL || row < 0 || row >= fData->rows)
+			return;
+		if ((int32)fData->rowHeight.size() < fData->rows)
+			fData->rowHeight.resize(fData->rows, 0);
+		if (!finite_in(height, 0, 14400))
+			height = 0;
+		fData->rowHeight[row] = height;
+	} catch (const std::bad_alloc&) {
 		return;
-	if ((int32)fData->rowHeight.size() < fData->rows)
-		fData->rowHeight.resize(fData->rows, 0);
-	if (!finite_in(height, 0, 14400))
-		height = 0;
-	fData->rowHeight[row] = height;
+	}
 }
 
 
@@ -780,11 +802,16 @@ BTable::RowMayBreak(int32 row) const
 void
 BTable::SetRowMayBreak(int32 row, bool may)
 {
-	if (fData == NULL || row < 0 || row >= fData->rows)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (fData == NULL || row < 0 || row >= fData->rows)
+			return;
+		if ((int32)fData->rowMayBreak.size() < fData->rows)
+			fData->rowMayBreak.resize(fData->rows, true);
+		fData->rowMayBreak[row] = may;
+	} catch (const std::bad_alloc&) {
 		return;
-	if ((int32)fData->rowMayBreak.size() < fData->rows)
-		fData->rowMayBreak.resize(fData->rows, true);
-	fData->rowMayBreak[row] = may;
+	}
 }
 
 

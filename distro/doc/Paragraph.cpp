@@ -92,13 +92,19 @@ BParagraph::BParagraph(const character_attributes& attributes)
 	BBlock(B_PARAGRAPH_BLOCK),
 	fData(new(std::nothrow) Data)
 {
-	for (int32 i = 0; i < 4; i++)
-		_reserved[i] = 0;
-	if (fData == NULL)
-		return;
-	default_paragraph_attributes(&fData->attributes);
-	fData->runs.push_back(BTextRun("", attributes));
-	fData->textValid = false;
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		for (int32 i = 0; i < 4; i++)
+			_reserved[i] = 0;
+		if (fData == NULL)
+			return;
+		default_paragraph_attributes(&fData->attributes);
+		fData->runs.push_back(BTextRun("", attributes));
+		fData->textValid = false;
+	} catch (const std::bad_alloc&) {
+		delete fData;
+		fData = NULL;
+	}
 }
 
 
@@ -107,23 +113,29 @@ BParagraph::BParagraph(const BParagraph& other)
 	BBlock(B_PARAGRAPH_BLOCK),
 	fData(new(std::nothrow) Data)
 {
-	for (int32 i = 0; i < 4; i++)
-		_reserved[i] = 0;
-	if (fData == NULL)
-		return;
-	if (other.fData == NULL) {
-		// Review 3.11: a copy of a paragraph without memory is empty.
-		character_attributes text;
-		default_character_attributes(&text);
-		default_paragraph_attributes(&fData->attributes);
-		fData->runs.push_back(BTextRun("", text));
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		for (int32 i = 0; i < 4; i++)
+			_reserved[i] = 0;
+		if (fData == NULL)
+			return;
+		if (other.fData == NULL) {
+			// Review 3.11: a copy of a paragraph without memory is empty.
+			character_attributes text;
+			default_character_attributes(&text);
+			default_paragraph_attributes(&fData->attributes);
+			fData->runs.push_back(BTextRun("", text));
+			fData->textValid = false;
+			return;
+		}
+		fData->attributes = other.fData->attributes;
+		fData->tabs = other.fData->tabs;
+		fData->runs = other.fData->runs;
 		fData->textValid = false;
-		return;
+	} catch (const std::bad_alloc&) {
+		delete fData;
+		fData = NULL;
 	}
-	fData->attributes = other.fData->attributes;
-	fData->tabs = other.fData->tabs;
-	fData->runs = other.fData->runs;
-	fData->textValid = false;
 }
 
 
@@ -245,131 +257,136 @@ BParagraph::Archive(BMessage* archive) const
 status_t
 BParagraph::SetTo(const BMessage* archive)
 {
-	// Review 2.13: a paragraph has seldom more than a few hundred runs of
-	// its own look; each run of a file takes longer to find than the one
-	// before it.
-	static const int32 kMaxParagraphRuns = 16384;
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		// Review 2.13: a paragraph has seldom more than a few hundred runs of
+		// its own look; each run of a file takes longer to find than the one
+		// before it.
+		static const int32 kMaxParagraphRuns = 16384;
 
-	if (fData == NULL)
-		return B_NO_MEMORY;
-	if (archive == NULL
-		|| archive->GetInt32("r5:kind", 0) != B_PARAGRAPH_BLOCK)
-		return B_BAD_VALUE;
+		if (fData == NULL)
+			return B_NO_MEMORY;
+		if (archive == NULL
+			|| archive->GetInt32("r5:kind", 0) != B_PARAGRAPH_BLOCK)
+			return B_BAD_VALUE;
 
-	paragraph_attributes& a = fData->attributes;
-	default_paragraph_attributes(&a);
-	a.alignment = archive->GetInt32("align", a.alignment);
-	if (a.alignment < B_PARAGRAPH_ALIGN_LEFT
-		|| a.alignment > B_PARAGRAPH_ALIGN_JUSTIFY)
-		a.alignment = B_PARAGRAPH_ALIGN_LEFT;
-	a.line_spacing = finite_or(archive->GetFloat("line spacing",
-		a.line_spacing), 0.1f, 100.0f, 1.0f);
-	a.space_before = finite_or(archive->GetFloat("space before",
-		a.space_before), 0, 1440, 0);
-	a.space_after = finite_or(archive->GetFloat("space after",
-		a.space_after), 0, 1440, 0);
-	a.left_indent = finite_or(archive->GetFloat("left indent",
-		a.left_indent), -1440, 14400, 0);
-	a.right_indent = finite_or(archive->GetFloat("right indent",
-		a.right_indent), -1440, 14400, 0);
-	a.first_line_indent = finite_or(archive->GetFloat("first indent",
-		a.first_line_indent), -1440, 14400, 0);
-	a.style = archive->GetInt32("style", 0);
-	a.direct = (uint32)archive->GetInt32("direct", 0);
-	a.list = archive->GetInt32("list", 0);
-	a.list_level = std::max((int32)0, std::min(
-		archive->GetInt32("list level", 0), (int32)B_LIST_LEVELS - 1));
-	a.flags = (uint32)archive->GetInt32("flags", 0)
-		& (B_PAGE_BREAK_BEFORE | B_KEEP_WITH_NEXT | B_COLUMN_BREAK_BEFORE
-			| B_DONT_HYPHENATE | B_CONTEXTUAL_SPACING | B_RIGHT_TO_LEFT);
-	a.change = std::max<int32>(0, archive->GetInt32("change", 0));
-	a.shading = archive->GetColor("shading", make_color(0, 0, 0, 0));
-	a.border = (uint32)archive->GetInt32("border", 0)
-		& (B_BORDER_TOP | B_BORDER_LEFT | B_BORDER_BOTTOM | B_BORDER_RIGHT);
-	a.border_color = archive->GetColor("border color",
-		make_color(0, 0, 0, 255));
-	a.border_width = finite_or(archive->GetFloat("border width", 0), 0, 100,
-		0);
+		paragraph_attributes& a = fData->attributes;
+		default_paragraph_attributes(&a);
+		a.alignment = archive->GetInt32("align", a.alignment);
+		if (a.alignment < B_PARAGRAPH_ALIGN_LEFT
+			|| a.alignment > B_PARAGRAPH_ALIGN_JUSTIFY)
+			a.alignment = B_PARAGRAPH_ALIGN_LEFT;
+		a.line_spacing = finite_or(archive->GetFloat("line spacing",
+			a.line_spacing), 0.1f, 100.0f, 1.0f);
+		a.space_before = finite_or(archive->GetFloat("space before",
+			a.space_before), 0, 1440, 0);
+		a.space_after = finite_or(archive->GetFloat("space after",
+			a.space_after), 0, 1440, 0);
+		a.left_indent = finite_or(archive->GetFloat("left indent",
+			a.left_indent), -1440, 14400, 0);
+		a.right_indent = finite_or(archive->GetFloat("right indent",
+			a.right_indent), -1440, 14400, 0);
+		a.first_line_indent = finite_or(archive->GetFloat("first indent",
+			a.first_line_indent), -1440, 14400, 0);
+		a.style = archive->GetInt32("style", 0);
+		a.direct = (uint32)archive->GetInt32("direct", 0);
+		a.list = archive->GetInt32("list", 0);
+		a.list_level = std::max((int32)0, std::min(
+			archive->GetInt32("list level", 0), (int32)B_LIST_LEVELS - 1));
+		a.flags = (uint32)archive->GetInt32("flags", 0)
+			& (B_PAGE_BREAK_BEFORE | B_KEEP_WITH_NEXT | B_COLUMN_BREAK_BEFORE
+				| B_DONT_HYPHENATE | B_CONTEXTUAL_SPACING | B_RIGHT_TO_LEFT);
+		a.change = std::max<int32>(0, archive->GetInt32("change", 0));
+		a.shading = archive->GetColor("shading", make_color(0, 0, 0, 0));
+		a.border = (uint32)archive->GetInt32("border", 0)
+			& (B_BORDER_TOP | B_BORDER_LEFT | B_BORDER_BOTTOM | B_BORDER_RIGHT);
+		a.border_color = archive->GetColor("border color",
+			make_color(0, 0, 0, 255));
+		a.border_width = finite_or(archive->GetFloat("border width", 0), 0, 100,
+			0);
 
-	fData->tabs.clear();
-	float position;
-	for (int32 i = 0; archive->FindFloat("tab", i, &position) == B_OK; i++) {
-		tab_stop stop;
-		stop.position = position;
-		stop.kind = archive->GetInt32("tab kind", i, B_TAB_STOP_LEFT);
-		if (!finite_in(stop.position, -1440, 14400))
-			continue;
-		if (stop.kind < B_TAB_STOP_LEFT || stop.kind > B_TAB_STOP_DECIMAL)
-			stop.kind = B_TAB_STOP_LEFT;
-		if ((int32)fData->tabs.size() >= kMaxTabStops)
-			break;
-		fData->tabs.push_back(stop);
-	}
-
-	character_attributes base;
-	default_character_attributes(&base);
-	if (!fData->runs.empty())
-		base = fData->runs[0].Attributes();
-	fData->runs.clear();
-	BMessage item;
-	// Review 2.13: a paragraph from a file holds no more text than one
-	// typed in, and no more runs than a file can be read with quickly.
-	int32 total = 0;
-	for (int32 i = 0; i < kMaxParagraphRuns
-			&& archive->FindMessage("run", i, &item) == B_OK; i++) {
-		character_attributes c = base;
-		const char* value;
-		if (item.FindString("family", &value) == B_OK)
-			strlcpy(c.family, value, sizeof(c.family));
-		c.face = (uint16)item.GetInt32("face", 0) & (B_BOLD_FACE
-			| B_ITALIC_FACE | B_UNDERSCORE_FACE | B_STRIKEOUT_FACE);
-		c.size = item.GetFloat("size", c.size);
-		if (!finite_in(c.size, 1, 1638))
-			c.size = base.size;
-		c.color = item.GetColor("color", c.color);
-		c.highlight = item.GetColor("highlight", make_color(255, 255, 255, 0));
-		if (item.FindString("language", &value) == B_OK)
-			strlcpy(c.language, value, sizeof(c.language));
-		c.style = item.GetInt32("style", 0);
-		c.direct = (uint32)item.GetInt32("direct", 0);
-		c.field = item.GetInt32("field", B_FIELD_NONE);
-		c.link = std::max<int32>(0, item.GetInt32("link", 0));
-		c.field_target = item.GetInt32("field target", 0);
-		c.field_form = item.GetInt32("field form", 0);
-		c.change = std::max<int32>(0, item.GetInt32("change", 0));
-		c.flags = (uint32)item.GetInt32("char flags", 0)
-			& (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS | B_CHAR_ALL_CAPS);
-		c.spacing = finite_or(item.GetFloat("spacing", 0), -100, 100, 0);
-		c.position = finite_or(item.GetFloat("position", 0), -1638, 1638, 0);
-		const char* runText = item.GetString("text", "");
-		int32 room = kMaxParagraphChars - total;
-		if (room <= 0)
-			break;
-		BString capped;
-		int32 runLength = strlen(runText);
-		if (runLength > room) {
-			capped.SetTo(runText, utf8_prefix(runText, runLength, room));
-			runText = capped.String();
-			runLength = capped.Length();
+		fData->tabs.clear();
+		float position;
+		for (int32 i = 0; archive->FindFloat("tab", i, &position) == B_OK; i++) {
+			tab_stop stop;
+			stop.position = position;
+			stop.kind = archive->GetInt32("tab kind", i, B_TAB_STOP_LEFT);
+			if (!finite_in(stop.position, -1440, 14400))
+				continue;
+			if (stop.kind < B_TAB_STOP_LEFT || stop.kind > B_TAB_STOP_DECIMAL)
+				stop.kind = B_TAB_STOP_LEFT;
+			if ((int32)fData->tabs.size() >= kMaxTabStops)
+				break;
+			fData->tabs.push_back(stop);
 		}
-		total += runLength;
-		// A field is one U+FFFC in a run of its own; anything else is text.
-		if (c.field < B_FIELD_PAGE_NUMBER || c.field > B_FIELD_EQUATION
-			|| strcmp(runText, "\xef\xbf\xbc") != 0)
-			c.field = B_FIELD_NONE;
-		if (c.field == B_FIELD_NONE || c.field == B_FIELD_PAGE_NUMBER
-			|| c.field == B_FIELD_PAGE_COUNT)
-			c.field_target = 0;
-		if (c.field != B_FIELD_REFERENCE || c.field_form < B_REFERENCE_PAGE
-			|| c.field_form > B_REFERENCE_DIRECTION)
-			c.field_form = 0;
-		fData->runs.push_back(BTextRun(runText, c));
+
+		character_attributes base;
+		default_character_attributes(&base);
+		if (!fData->runs.empty())
+			base = fData->runs[0].Attributes();
+		fData->runs.clear();
+		BMessage item;
+		// Review 2.13: a paragraph from a file holds no more text than one
+		// typed in, and no more runs than a file can be read with quickly.
+		int32 total = 0;
+		for (int32 i = 0; i < kMaxParagraphRuns
+				&& archive->FindMessage("run", i, &item) == B_OK; i++) {
+			character_attributes c = base;
+			const char* value;
+			if (item.FindString("family", &value) == B_OK)
+				strlcpy(c.family, value, sizeof(c.family));
+			c.face = (uint16)item.GetInt32("face", 0) & (B_BOLD_FACE
+				| B_ITALIC_FACE | B_UNDERSCORE_FACE | B_STRIKEOUT_FACE);
+			c.size = item.GetFloat("size", c.size);
+			if (!finite_in(c.size, 1, 1638))
+				c.size = base.size;
+			c.color = item.GetColor("color", c.color);
+			c.highlight = item.GetColor("highlight", make_color(255, 255, 255, 0));
+			if (item.FindString("language", &value) == B_OK)
+				strlcpy(c.language, value, sizeof(c.language));
+			c.style = item.GetInt32("style", 0);
+			c.direct = (uint32)item.GetInt32("direct", 0);
+			c.field = item.GetInt32("field", B_FIELD_NONE);
+			c.link = std::max<int32>(0, item.GetInt32("link", 0));
+			c.field_target = item.GetInt32("field target", 0);
+			c.field_form = item.GetInt32("field form", 0);
+			c.change = std::max<int32>(0, item.GetInt32("change", 0));
+			c.flags = (uint32)item.GetInt32("char flags", 0)
+				& (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS | B_CHAR_ALL_CAPS);
+			c.spacing = finite_or(item.GetFloat("spacing", 0), -100, 100, 0);
+			c.position = finite_or(item.GetFloat("position", 0), -1638, 1638, 0);
+			const char* runText = item.GetString("text", "");
+			int32 room = kMaxParagraphChars - total;
+			if (room <= 0)
+				break;
+			BString capped;
+			int32 runLength = strlen(runText);
+			if (runLength > room) {
+				capped.SetTo(runText, utf8_prefix(runText, runLength, room));
+				runText = capped.String();
+				runLength = capped.Length();
+			}
+			total += runLength;
+			// A field is one U+FFFC in a run of its own; anything else is text.
+			if (c.field < B_FIELD_PAGE_NUMBER || c.field > B_FIELD_EQUATION
+				|| strcmp(runText, "\xef\xbf\xbc") != 0)
+				c.field = B_FIELD_NONE;
+			if (c.field == B_FIELD_NONE || c.field == B_FIELD_PAGE_NUMBER
+				|| c.field == B_FIELD_PAGE_COUNT)
+				c.field_target = 0;
+			if (c.field != B_FIELD_REFERENCE || c.field_form < B_REFERENCE_PAGE
+				|| c.field_form > B_REFERENCE_DIRECTION)
+				c.field_form = 0;
+			fData->runs.push_back(BTextRun(runText, c));
+		}
+		if (fData->runs.empty())
+			fData->runs.push_back(BTextRun("", base));
+		fData->textValid = false;
+		_Join();
+		return B_OK;
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
 	}
-	if (fData->runs.empty())
-		fData->runs.push_back(BTextRun("", base));
-	fData->textValid = false;
-	_Join();
-	return B_OK;
 }
 
 
@@ -453,41 +470,51 @@ BParagraph::TabStopAt(int32 index) const
 void
 BParagraph::SetTabStops(const tab_stop* stops, int32 count)
 {
-	if (fData == NULL)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (fData == NULL)
+			return;
+		fData->tabs.clear();
+		if (stops == NULL)
+			count = 0;
+		// Review 3.11: as SetTo() reads them; a position that is not a number
+		// would break the sort.
+		for (int32 i = 0; i < count
+				&& (int32)fData->tabs.size() < kMaxTabStops; i++) {
+			tab_stop stop = stops[i];
+			if (!finite_in(stop.position, -1440, 14400))
+				continue;
+			if (stop.kind < B_TAB_STOP_LEFT || stop.kind > B_TAB_STOP_DECIMAL)
+				stop.kind = B_TAB_STOP_LEFT;
+			fData->tabs.push_back(stop);
+		}
+		std::sort(fData->tabs.begin(), fData->tabs.end(),
+			[](const tab_stop& a, const tab_stop& b) {
+				return a.position < b.position;
+			});
+	} catch (const std::bad_alloc&) {
 		return;
-	fData->tabs.clear();
-	if (stops == NULL)
-		count = 0;
-	// Review 3.11: as SetTo() reads them; a position that is not a number
-	// would break the sort.
-	for (int32 i = 0; i < count
-			&& (int32)fData->tabs.size() < kMaxTabStops; i++) {
-		tab_stop stop = stops[i];
-		if (!finite_in(stop.position, -1440, 14400))
-			continue;
-		if (stop.kind < B_TAB_STOP_LEFT || stop.kind > B_TAB_STOP_DECIMAL)
-			stop.kind = B_TAB_STOP_LEFT;
-		fData->tabs.push_back(stop);
 	}
-	std::sort(fData->tabs.begin(), fData->tabs.end(),
-		[](const tab_stop& a, const tab_stop& b) {
-			return a.position < b.position;
-		});
 }
 
 
 const char*
 BParagraph::Text() const
 {
-	if (fData == NULL)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (fData == NULL)
+			return "";
+		if (!fData->textValid) {
+			fData->text = "";
+			for (size_t i = 0; i < fData->runs.size(); i++)
+				fData->text << fData->runs[i].Text();
+			fData->textValid = true;
+		}
+		return fData->text.String();
+	} catch (const std::bad_alloc&) {
 		return "";
-	if (!fData->textValid) {
-		fData->text = "";
-		for (size_t i = 0; i < fData->runs.size(); i++)
-			fData->text << fData->runs[i].Text();
-		fData->textValid = true;
 	}
-	return fData->text.String();
 }
 
 
@@ -600,59 +627,69 @@ void
 BParagraph::InsertText(int32 offset, const char* text, int32 length,
 	const character_attributes& attributes)
 {
-	if (fData == NULL || text == NULL || length == 0)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (fData == NULL || text == NULL || length == 0)
+			return;
+		if (length < 0)
+			length = strlen(text);
+		int32 room = kMaxParagraphChars - Length();
+		if (room <= 0)
+			return;
+		if (length > room)
+			length = utf8_prefix(text, length, room);
+		if (length <= 0)
+			return;
+		offset = std::max((int32)0, std::min(offset, Length()));
+		fData->textValid = false;
+		// A field is one U+FFFC; text typed next to it is plain text.
+		character_attributes look = attributes;
+		if (look.field != B_FIELD_NONE
+			&& (length != 3 || memcmp(text, "\xEF\xBF\xBC", 3) != 0)) {
+			look.field = B_FIELD_NONE;
+			look.field_target = 0;
+			look.field_form = 0;
+		}
+		// An empty paragraph takes the look of the typed text.
+		if (Length() == 0) {
+			fData->runs.clear();
+			fData->runs.push_back(BTextRun("", look));
+			fData->runs[0].fText.SetTo(text, length);
+			return;
+		}
+		int32 index = _SplitRunAt(offset);
+		BTextRun run("", look);
+		run.fText.SetTo(text, length);
+		fData->runs.insert(fData->runs.begin() + index, run);
+		_Join();
+	} catch (const std::bad_alloc&) {
 		return;
-	if (length < 0)
-		length = strlen(text);
-	int32 room = kMaxParagraphChars - Length();
-	if (room <= 0)
-		return;
-	if (length > room)
-		length = utf8_prefix(text, length, room);
-	if (length <= 0)
-		return;
-	offset = std::max((int32)0, std::min(offset, Length()));
-	fData->textValid = false;
-	// A field is one U+FFFC; text typed next to it is plain text.
-	character_attributes look = attributes;
-	if (look.field != B_FIELD_NONE
-		&& (length != 3 || memcmp(text, "\xEF\xBF\xBC", 3) != 0)) {
-		look.field = B_FIELD_NONE;
-		look.field_target = 0;
-		look.field_form = 0;
 	}
-	// An empty paragraph takes the look of the typed text.
-	if (Length() == 0) {
-		fData->runs.clear();
-		fData->runs.push_back(BTextRun("", look));
-		fData->runs[0].fText.SetTo(text, length);
-		return;
-	}
-	int32 index = _SplitRunAt(offset);
-	BTextRun run("", look);
-	run.fText.SetTo(text, length);
-	fData->runs.insert(fData->runs.begin() + index, run);
-	_Join();
 }
 
 
 void
 BParagraph::DeleteText(int32 offset, int32 length)
 {
-	offset = std::max((int32)0, std::min(offset, Length()));
-	length = std::min(length, Length() - offset);
-	if (length <= 0)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		offset = std::max((int32)0, std::min(offset, Length()));
+		length = std::min(length, Length() - offset);
+		if (length <= 0)
+			return;
+		// The look stays when the paragraph becomes empty.
+		character_attributes kept = AttributesAt(offset + 1 <= Length()
+			? offset + 1 : offset);
+		int32 first = _SplitRunAt(offset);
+		int32 last = _SplitRunAt(offset + length);
+		fData->runs.erase(fData->runs.begin() + first,
+			fData->runs.begin() + last);
+		if (fData->runs.empty())
+			fData->runs.push_back(BTextRun("", kept));
+		_Join();
+	} catch (const std::bad_alloc&) {
 		return;
-	// The look stays when the paragraph becomes empty.
-	character_attributes kept = AttributesAt(offset + 1 <= Length()
-		? offset + 1 : offset);
-	int32 first = _SplitRunAt(offset);
-	int32 last = _SplitRunAt(offset + length);
-	fData->runs.erase(fData->runs.begin() + first,
-		fData->runs.begin() + last);
-	if (fData->runs.empty())
-		fData->runs.push_back(BTextRun("", kept));
-	_Join();
+	}
 }
 
 
@@ -679,41 +716,51 @@ BParagraph::SetCharacterAttributes(int32 offset, int32 length,
 BParagraph*
 BParagraph::Split(int32 offset)
 {
-	offset = std::max((int32)0, std::min(offset, Length()));
-	character_attributes look = AttributesAt(offset);
-	BParagraph* tail = new(std::nothrow) BParagraph(look);
-	if (tail == NULL)
-		return NULL;
-	if (fData == NULL || tail->fData == NULL) {
-		delete tail;
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		offset = std::max((int32)0, std::min(offset, Length()));
+		character_attributes look = AttributesAt(offset);
+		BParagraph* tail = new(std::nothrow) BParagraph(look);
+		if (tail == NULL)
+			return NULL;
+		if (fData == NULL || tail->fData == NULL) {
+			delete tail;
+			return NULL;
+		}
+		tail->fData->attributes = fData->attributes;
+		tail->fData->tabs = fData->tabs;
+		int32 index = _SplitRunAt(offset);
+		if (index < CountRuns()) {
+			tail->fData->runs.assign(fData->runs.begin() + index,
+				fData->runs.end());
+			fData->runs.erase(fData->runs.begin() + index, fData->runs.end());
+		}
+		if (fData->runs.empty())
+			fData->runs.push_back(BTextRun("", look));
+		_Join();
+		tail->_Join();
+		return tail;
+	} catch (const std::bad_alloc&) {
 		return NULL;
 	}
-	tail->fData->attributes = fData->attributes;
-	tail->fData->tabs = fData->tabs;
-	int32 index = _SplitRunAt(offset);
-	if (index < CountRuns()) {
-		tail->fData->runs.assign(fData->runs.begin() + index,
-			fData->runs.end());
-		fData->runs.erase(fData->runs.begin() + index, fData->runs.end());
-	}
-	if (fData->runs.empty())
-		fData->runs.push_back(BTextRun("", look));
-	_Join();
-	tail->_Join();
-	return tail;
 }
 
 
 void
 BParagraph::Append(const BParagraph& other)
 {
-	if (fData == NULL || other.Length() == 0)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (fData == NULL || other.Length() == 0)
+			return;
+		if (Length() == 0)
+			fData->runs.clear();
+		for (int32 i = 0; i < other.CountRuns(); i++)
+			fData->runs.push_back(other.fData->runs[i]);
+		_Join();
+	} catch (const std::bad_alloc&) {
 		return;
-	if (Length() == 0)
-		fData->runs.clear();
-	for (int32 i = 0; i < other.CountRuns(); i++)
-		fData->runs.push_back(other.fData->runs[i]);
-	_Join();
+	}
 }
 
 

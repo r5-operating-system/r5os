@@ -415,6 +415,12 @@ CharacterView::MouseDown(BPoint where)
 			menu->SetTargetForItems(this);
 
 			ConvertToScreen(&where);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Review 6.9: the asynchronous menu deletes itself when it closes.
+			menu->SetAsyncAutoDestruct(true);
+// SPDX-SnippetEnd
 			menu->Go(where, true, true, true);
 		}
 	}
@@ -492,6 +498,11 @@ CharacterView::MouseMoved(BPoint where, uint32 transit,
 
 		view->Sync();
 		bitmap->RemoveChild(view);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		delete view;
+// SPDX-SnippetEnd
 		bitmap->Unlock();
 
 		BMessage drag(B_MIME_DATA);
@@ -525,7 +536,15 @@ CharacterView::Draw(BRect updateRect)
 	rgb_color selectedDisabled = tint_color(disable_color(selected, ViewColor()),
 		selected.IsLight() ? B_LIGHTEN_1_TINT : B_DARKEN_2_TINT);
 
-	for (int32 i = _BlockAt(updateRect.LeftTop()); i < (int32)kNumUnicodeBlocks;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Review 6.9: above the first title _BlockAt() answers -1, never an index.
+	int32 first = _BlockAt(updateRect.LeftTop());
+	if (first < 0)
+		first = 0;
+// SPDX-SnippetEnd
+	for (int32 i = first; i < (int32)kNumUnicodeBlocks;
 			i++) {
 		if (!IsShowingBlock(i))
 			continue;
@@ -598,23 +617,26 @@ CharacterView::DoLayout()
 int32
 CharacterView::_BlockAt(BPoint point) const
 {
-	uint32 min = 0;
-	uint32 max = kNumUnicodeBlocks;
-	uint32 guess = (max + min) / 2;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Review 6.9: the last block (the one without a next title) counts too.
+	// The answer is the last block whose title starts at or above the point.
+	if (kNumUnicodeBlocks == 0 || fTitleTops[0] > point.y)
+		return -1;
 
-	while ((max >= min) && (guess < kNumUnicodeBlocks - 1 )) {
-		if (fTitleTops[guess] <= point.y && fTitleTops[guess + 1] > point.y)
-			return guess;
-
-		if (fTitleTops[guess + 1] <= point.y)
-			min = guess + 1;
+	int32 low = 0;
+	int32 high = (int32)kNumUnicodeBlocks - 1;
+	while (low < high) {
+		int32 middle = low + (high - low + 1) / 2;
+		if (fTitleTops[middle] <= point.y)
+			low = middle;
 		else
-			max = guess - 1;
-
-		guess = (max + min) / 2;
+			high = middle - 1;
 	}
 
-	return -1;
+	return low;
+// SPDX-SnippetEnd
 }
 
 

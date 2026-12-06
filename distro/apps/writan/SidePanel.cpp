@@ -238,7 +238,8 @@ public:
 		fColor = look.color;
 		fColor.alpha = 255;
 		if (style.Kind() == B_PARAGRAPH_STYLE_KIND)
-			fDetail.SetToFormat("%s %g", look.family, look.size);
+			fDetail.SetToFormat("%s %s", look.family,
+				writan_format_point_size(look.size, false).String());
 		else if ((look.face & B_BOLD_FACE) != 0)
 			fDetail = B_TRANSLATE("Bold");
 		else if ((look.face & B_ITALIC_FACE) != 0)
@@ -457,11 +458,11 @@ SidePanel::_TextCard()
 
 	BPopUpMenu* spacingMenu = new BPopUpMenu("1");
 	for (int32 i = 0; i < kSpacingCount; i++) {
-		char text[16];
-		snprintf(text, sizeof(text), "%g", kSpacings[i]);
+		// Review 6.8: in the locale's numbers.
+		BString text = writan_format_point_size(kSpacings[i], false);
 		BMessage* message = new BMessage(kMsgSpacing);
 		message->AddFloat("spacing", kSpacings[i]);
-		spacingMenu->AddItem(new BMenuItem(text, message));
+		spacingMenu->AddItem(new BMenuItem(text.String(), message));
 	}
 	fSpacing = new BMenuField("spacing", NULL, spacingMenu);
 
@@ -1620,9 +1621,9 @@ SidePanel::Update(const BDocumentKit::character_attributes& character,
 		BMenuItem* marked = fSpacing->Menu()->FindMarked();
 		if (marked != NULL)
 			marked->SetMarked(false);
-		char text[16];
-		snprintf(text, sizeof(text), "%g", paragraph.line_spacing);
-		fSpacing->MenuItem()->SetLabel(text);
+		BString text = writan_format_point_size(paragraph.line_spacing,
+			false);
+		fSpacing->MenuItem()->SetLabel(text.String());
 	}
 	// Space in points, as in the mockup; the indents in the units.
 	fUnits = WRITAN_UNITS_POINTS;

@@ -950,11 +950,11 @@ WritanWindow::_BuildMenu()
 	menu->AddItem(fFontMenu);
 	fSizeMenu = new BMenu(B_TRANSLATE("Size"));
 	for (int32 i = 0; i < kFontSizeCount; i++) {
-		char label[16];
-		snprintf(label, sizeof(label), "%g", kFontSizes[i]);
+		// Review 6.8: in the locale's numbers.
+		BString label = writan_format_point_size(kFontSizes[i], false);
 		BMessage* message = new BMessage(MSG_FONT_SIZE);
 		message->AddFloat("size", kFontSizes[i]);
-		fSizeMenu->AddItem(new BMenuItem(label, message));
+		fSizeMenu->AddItem(new BMenuItem(label.String(), message));
 	}
 	fSizeMenu->SetRadioMode(true);
 	menu->AddItem(fSizeMenu);
@@ -1015,11 +1015,10 @@ WritanWindow::_BuildMenu()
 	BMenu* spacing = new BMenu(B_TRANSLATE("Line spacing"));
 	const float spacings[] = { 1.0f, 1.15f, 1.5f, 2.0f };
 	for (int32 i = 0; i < 4; i++) {
-		char label[16];
-		snprintf(label, sizeof(label), "%g", spacings[i]);
+		BString label = writan_format_point_size(spacings[i], false);
 		BMessage* message = new BMessage(MSG_LINE_SPACING);
 		message->AddFloat("spacing", spacings[i]);
-		spacing->AddItem(new BMenuItem(label, message));
+		spacing->AddItem(new BMenuItem(label.String(), message));
 	}
 	menu->AddItem(spacing);
 	add_item(menu, B_TRANSLATE("Increase indent"), MSG_INDENT_MORE, ']');
@@ -1189,11 +1188,11 @@ WritanWindow::_BuildToolbar()
 	fFontField = new BMenuField("font", NULL, fontMenu);
 	BPopUpMenu* sizeMenu = new BPopUpMenu("11");
 	for (int32 i = 0; i < kFontSizeCount; i++) {
-		char label[16];
-		snprintf(label, sizeof(label), "%g", kFontSizes[i]);
+		// Review 6.8: in the locale's numbers.
+		BString label = writan_format_point_size(kFontSizes[i], false);
 		BMessage* message = new BMessage(MSG_FONT_SIZE);
 		message->AddFloat("size", kFontSizes[i]);
-		sizeMenu->AddItem(new BMenuItem(label, message));
+		sizeMenu->AddItem(new BMenuItem(label.String(), message));
 	}
 	fSizeField = new BMenuField("size", NULL, sizeMenu);
 
@@ -1347,16 +1346,15 @@ WritanWindow::_UpdateControls(bool scrolledOnly)
 	mark_family(fFontField->Menu(), character.family);
 	if (fFontField->Menu()->FindMarked() == NULL)
 		fFontField->MenuItem()->SetLabel(character.family);
-	char size[16];
-	snprintf(size, sizeof(size), "%g", character.size);
-	BMenuItem* sizeItem = fSizeField->Menu()->FindItem(size);
+	BString size = writan_format_point_size(character.size, false);
+	BMenuItem* sizeItem = fSizeField->Menu()->FindItem(size.String());
 	if (sizeItem != NULL)
 		sizeItem->SetMarked(true);
 	else {
 		BMenuItem* marked = fSizeField->Menu()->FindMarked();
 		if (marked != NULL)
 			marked->SetMarked(false);
-		fSizeField->MenuItem()->SetLabel(size);
+		fSizeField->MenuItem()->SetLabel(size.String());
 	}
 
 	fBoldButton->SetValue((character.face & B_BOLD_FACE) != 0);
@@ -1479,9 +1477,8 @@ WritanWindow::MenusBeginning()
 	fUnderlineItem->SetMarked((character.face & B_UNDERSCORE_FACE) != 0);
 	fStrikeoutItem->SetMarked((character.face & B_STRIKEOUT_FACE) != 0);
 	mark_family(fFontMenu, character.family);
-	char size[16];
-	snprintf(size, sizeof(size), "%g", character.size);
-	BMenuItem* sizeItem = fSizeMenu->FindItem(size);
+	BString size = writan_format_point_size(character.size, false);
+	BMenuItem* sizeItem = fSizeMenu->FindItem(size.String());
 	if (sizeItem != NULL)
 		sizeItem->SetMarked(true);
 	else if (fSizeMenu->FindMarked() != NULL)
@@ -2763,9 +2760,10 @@ WritanWindow::MessageReceived(BMessage* message)
 		{
 			bool show = !fPageView->ShowComments();
 			fPageView->SetShowComments(show);
-			WritanPreferences preferences = writan_preferences();
-			preferences.showComments = show;
-			writan_set_preferences(preferences);
+			// Review 6.9: one locked change.
+			writan_change_preferences([=](WritanPreferences& preferences) {
+				preferences.showComments = show;
+			});
 			break;
 		}
 

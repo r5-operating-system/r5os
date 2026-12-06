@@ -748,6 +748,31 @@ Reader::Reader(BDocument& document)
 }
 
 
+/*!	Review 6.3: the descendants of `root` in document order, without
+	XPath (not built) and without recursion, so a deep file does not use up
+	the stack. `visit` returns false to stop.
+*/
+template<typename Visit>
+static void
+for_each_descendant(pugi::xml_node root, Visit visit)
+{
+	pugi::xml_node node = root.first_child();
+	while (node) {
+		if (!visit(node))
+			return;
+		if (node.first_child()) {
+			node = node.first_child();
+			continue;
+		}
+		while (node != root && !node.next_sibling())
+			node = node.parent();
+		if (node == root)
+			return;
+		node = node.next_sibling();
+	}
+}
+
+
 static std::string
 lower_case(const std::string& text)
 {
@@ -3352,9 +3377,11 @@ Reader::_ReadComments()
 				p = p.next_sibling("w:p")) {
 			if (!paraID.empty() || p.previous_sibling("w:p"))
 				text += "\n";
-			pugi::xpath_node_set pieces = p.select_nodes(".//w:t");
-			for (size_t i = 0; i < pieces.size(); i++)
-				text += pieces[i].node().child_value();
+			for_each_descendant(p, [&](pugi::xml_node piece) {
+				if (strcmp(piece.name(), "w:t") == 0)
+					text += piece.child_value();
+				return true;
+			});
 			paraID = p.attribute("w14:paraId").value();
 		}
 		int32 parent = 0;
@@ -4377,9 +4404,14 @@ Reader::_TrimFieldEnd(pugi::xml_node paragraph)
 	pugi::xml_node endRun;
 	for (pugi::xml_node node = paragraph.first_child(); node;
 			node = node.next_sibling()) {
-		pugi::xpath_node_set marks = node.select_nodes(
-			".//w:fldChar[@w:fldCharType='end']");
-		if (!marks.empty() || strcmp(node.name(), "w:fldChar") == 0)
+		bool mark = false;
+		for_each_descendant(node, [&](pugi::xml_node inner) {
+			mark = strcmp(inner.name(), "w:fldChar") == 0
+				&& strcmp(inner.attribute("w:fldCharType").value(), "end")
+					== 0;
+			return !mark;
+		});
+		if (mark || strcmp(node.name(), "w:fldChar") == 0)
 			endRun = node;
 	}
 	if (!endRun)
@@ -4388,8 +4420,11 @@ Reader::_TrimFieldEnd(pugi::xml_node paragraph)
 	bool text = false;
 	for (pugi::xml_node node = endRun.next_sibling(); node && !text;
 			node = node.next_sibling()) {
-		text = strcmp(node.name(), "w:t") == 0
-			|| !node.select_nodes(".//w:t").empty();
+		text = strcmp(node.name(), "w:t") == 0;
+		for_each_descendant(node, [&](pugi::xml_node inner) {
+			text = text || strcmp(inner.name(), "w:t") == 0;
+			return !text;
+		});
 	}
 	if (!text)
 		return false;
@@ -4444,9 +4479,16 @@ Reader::_AddContents(const std::string& instruction, pugi::xml_node scope,
 				| B_CONTENTS_DOT_LEADERS);
 	}
 	// Dot leaders: the first entry's tab, when the field's result has one.
-	pugi::xpath_node tab = scope.select_node(".//w:pPr/w:tabs/w:tab");
+	pugi::xml_node tab;
+	for_each_descendant(scope, [&](pugi::xml_node node) {
+		if (strcmp(node.name(), "w:tab") == 0
+			&& strcmp(node.parent().name(), "w:tabs") == 0
+			&& strcmp(node.parent().parent().name(), "w:pPr") == 0)
+			tab = node;
+		return !tab;
+	});
 	if (tab && (format.flags & B_CONTENTS_PAGE_NUMBERS) != 0) {
-		const char* leader = tab.node().attribute("w:leader").value();
+		const char* leader = tab.attribute("w:leader").value();
 		if (leader[0] == '\0' || strcmp(leader, "none") == 0)
 			format.flags &= ~B_CONTENTS_DOT_LEADERS;
 	}

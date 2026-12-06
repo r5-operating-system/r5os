@@ -14,5 +14,10 @@ pugixml, a small XML parser, for the ODT and DOCX translators
 ## What is here
 
 `pugixml.cpp`, `pugixml.hpp` and `pugiconfig.hpp` from the `src/` folder of the
-archive, unchanged, with `LICENSE.md`. Added: this file and `Jamfile`. An
+archive, with `LICENSE.md`. Added: this file and `Jamfile`. An
 update replaces those three files and updates the version and checksum.
+
+One change, in `pugiconfig.hpp` (marked with SPDX snippet tags, MIT):
+`PUGIXML_NO_XPATH` and `PUGIXML_NO_EXCEPTIONS` are defined (Writan review
+6.3). XPath is the only part that throws; the translators walk the tree
+themselves. An update must define both again.

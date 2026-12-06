@@ -390,6 +390,22 @@ count_no_memory()
 }
 
 
+/*!	Review 6.1: a public edit call returns NULL, with B_NO_MEMORY as the
+	reason, when memory runs out; no exception leaves the library.
+*/
+template<typename Function>
+static BDocumentEdit*
+guarded(Function function)
+{
+	try {
+		return function();
+	} catch (const std::bad_alloc&) {
+		count_no_memory();
+		return NULL;
+	}
+}
+
+
 }	// namespace BDocumentKit
 
 
@@ -2071,133 +2087,148 @@ swap_sections(BDocument* document, int32 first,
 status_t
 BDocumentEdit::Do(BDocument* document) const
 {
-	if (fData == NULL || document == NULL)
-		return B_BAD_VALUE;
-	if (fData->status != B_OK)
-		return fData->status;
-	if (!fData->parts.empty()) {
-		for (size_t i = 0; i < fData->parts.size(); i++) {
-			status_t status = fData->parts[i]->Do(document);
-			if (status != B_OK) {
-				while (i-- > 0)
-					fData->parts[i]->Undo(document);
-				return status;
-			}
-		}
-		return B_OK;
-	}
-	if (fData->page) {
-		BSection* section = document->SectionAt(fData->section);
-		if (section == NULL)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (fData == NULL || document == NULL)
 			return B_BAD_VALUE;
-		section->SetPageSetup(fData->pageAfter);
-		return B_OK;
-	}
-	if (fData->sections) {
-		return swap_sections(document, fData->section, fData->sectionsBefore,
-			fData->sectionsAfter);
-	}
-	if (fData->shared)
-		document->_SetShared(&fData->sharedAfter);
-	status_t status = swap_blocks(document, fData, fData->first,
-		fData->before, fData->after);
-	if (status != B_OK) {
-		// The document stays as it was: the shared fields go back too.
+		if (fData->status != B_OK)
+			return fData->status;
+		if (!fData->parts.empty()) {
+			for (size_t i = 0; i < fData->parts.size(); i++) {
+				status_t status = fData->parts[i]->Do(document);
+				if (status != B_OK) {
+					while (i-- > 0)
+						fData->parts[i]->Undo(document);
+					return status;
+				}
+			}
+			return B_OK;
+		}
+		if (fData->page) {
+			BSection* section = document->SectionAt(fData->section);
+			if (section == NULL)
+				return B_BAD_VALUE;
+			section->SetPageSetup(fData->pageAfter);
+			return B_OK;
+		}
+		if (fData->sections) {
+			return swap_sections(document, fData->section, fData->sectionsBefore,
+				fData->sectionsAfter);
+		}
 		if (fData->shared)
-			document->_SetShared(&fData->sharedBefore);
-		return status;
+			document->_SetShared(&fData->sharedAfter);
+		status_t status = swap_blocks(document, fData, fData->first,
+			fData->before, fData->after);
+		if (status != B_OK) {
+			// The document stays as it was: the shared fields go back too.
+			if (fData->shared)
+				document->_SetShared(&fData->sharedBefore);
+			return status;
+		}
+		if (fData->restyle)
+			document->_ApplyAllStyles();
+		return B_OK;
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
 	}
-	if (fData->restyle)
-		document->_ApplyAllStyles();
-	return B_OK;
 }
 
 
 status_t
 BDocumentEdit::Undo(BDocument* document) const
 {
-	if (fData == NULL || document == NULL)
-		return B_BAD_VALUE;
-	if (fData->status != B_OK)
-		return fData->status;
-	if (!fData->parts.empty()) {
-		for (size_t i = fData->parts.size(); i-- > 0;) {
-			status_t status = fData->parts[i]->Undo(document);
-			if (status != B_OK) {
-				// The parts undone so far are done again: the document is
-				// as it was before this Undo().
-				for (size_t j = i + 1; j < fData->parts.size(); j++)
-					fData->parts[j]->Do(document);
-				return status;
-			}
-		}
-		return B_OK;
-	}
-	if (fData->page) {
-		BSection* section = document->SectionAt(fData->section);
-		if (section == NULL)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (fData == NULL || document == NULL)
 			return B_BAD_VALUE;
-		section->SetPageSetup(fData->pageBefore);
+		if (fData->status != B_OK)
+			return fData->status;
+		if (!fData->parts.empty()) {
+			for (size_t i = fData->parts.size(); i-- > 0;) {
+				status_t status = fData->parts[i]->Undo(document);
+				if (status != B_OK) {
+					// The parts undone so far are done again: the document is
+					// as it was before this Undo().
+					for (size_t j = i + 1; j < fData->parts.size(); j++)
+						fData->parts[j]->Do(document);
+					return status;
+				}
+			}
+			return B_OK;
+		}
+		if (fData->page) {
+			BSection* section = document->SectionAt(fData->section);
+			if (section == NULL)
+				return B_BAD_VALUE;
+			section->SetPageSetup(fData->pageBefore);
+			return B_OK;
+		}
+		if (fData->sections) {
+			return swap_sections(document, fData->section, fData->sectionsAfter,
+				fData->sectionsBefore);
+		}
+		status_t status = swap_blocks(document, fData, fData->first,
+			fData->after, fData->before);
+		if (status != B_OK)
+			return status;
+		if (fData->shared)
+			document->_SetShared(&fData->sharedBefore);
+		if (fData->restyle)
+			document->_ApplyAllStyles();
 		return B_OK;
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
 	}
-	if (fData->sections) {
-		return swap_sections(document, fData->section, fData->sectionsAfter,
-			fData->sectionsBefore);
-	}
-	status_t status = swap_blocks(document, fData, fData->first,
-		fData->after, fData->before);
-	if (status != B_OK)
-		return status;
-	if (fData->shared)
-		document->_SetShared(&fData->sharedBefore);
-	if (fData->restyle)
-		document->_ApplyAllStyles();
-	return B_OK;
 }
 
 
 bool
 BDocumentEdit::Merge(const BDocumentEdit* next)
 {
-	if (fData == NULL || next == NULL || next->fData == NULL
-		|| !fData->parts.empty() || !next->fData->parts.empty())
-		return false;
-	const Data* other = next->fData;
-	// Typing in one equation: the first state before, the last after.
-	if (fData->kind == B_EDIT_EQUATION || other->kind == B_EDIT_EQUATION) {
-		if (fData->kind != other->kind || fData->equation != other->equation
-			|| fData->equation == 0 || !fData->before.empty()
-			|| !other->before.empty() || !fData->after.empty()
-			|| !other->after.empty() || fData->page || other->page
-			|| fData->sections || other->sections)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (fData == NULL || next == NULL || next->fData == NULL
+			|| !fData->parts.empty() || !next->fData->parts.empty())
 			return false;
-		fData->sharedAfter = other->sharedAfter;
-		fData->shared = fData->shared || other->shared;
+		const Data* other = next->fData;
+		// Typing in one equation: the first state before, the last after.
+		if (fData->kind == B_EDIT_EQUATION || other->kind == B_EDIT_EQUATION) {
+			if (fData->kind != other->kind || fData->equation != other->equation
+				|| fData->equation == 0 || !fData->before.empty()
+				|| !other->before.empty() || !fData->after.empty()
+				|| !other->after.empty() || fData->page || other->page
+				|| fData->sections || other->sections)
+				return false;
+			fData->sharedAfter = other->sharedAfter;
+			fData->shared = fData->shared || other->shared;
+			fData->selectionAfter = other->selectionAfter;
+			return true;
+		}
+		if (fData->kind != B_EDIT_TYPING || other->kind != B_EDIT_TYPING
+			|| fData->section != other->section || fData->flow != other->flow
+			|| fData->table != other->table || fData->cell != other->cell
+			|| fData->note != other->note || fData->shared || other->shared
+			|| fData->first != other->first
+			|| fData->after.size() != 1 || other->before.size() != 1
+			|| other->after.size() != 1
+			|| compare_positions(other->selectionBefore.start,
+				fData->selectionAfter.start) != 0)
+			return false;
+		// A word and the space after it are one step; the next word starts a
+		// new one.
+		if (is_space(fData->typed, true) && !is_space(other->typed, false))
+			return false;
+		BBlock* typed = other->after[0]->Clone();
+		if (typed == NULL)
+			return false;
+		delete fData->after[0];
+		fData->after[0] = typed;
 		fData->selectionAfter = other->selectionAfter;
+		fData->typed << other->typed;
 		return true;
+	} catch (const std::bad_alloc&) {
+		return false;
 	}
-	if (fData->kind != B_EDIT_TYPING || other->kind != B_EDIT_TYPING
-		|| fData->section != other->section || fData->flow != other->flow
-		|| fData->table != other->table || fData->cell != other->cell
-		|| fData->note != other->note || fData->shared || other->shared
-		|| fData->first != other->first
-		|| fData->after.size() != 1 || other->before.size() != 1
-		|| other->after.size() != 1
-		|| compare_positions(other->selectionBefore.start,
-			fData->selectionAfter.start) != 0)
-		return false;
-	// A word and the space after it are one step; the next word starts a
-	// new one.
-	if (is_space(fData->typed, true) && !is_space(other->typed, false))
-		return false;
-	BBlock* typed = other->after[0]->Clone();
-	if (typed == NULL)
-		return false;
-	delete fData->after[0];
-	fData->after[0] = typed;
-	fData->selectionAfter = other->selectionAfter;
-	fData->typed << other->typed;
-	return true;
 }
 
 
@@ -3886,7 +3917,9 @@ BDocumentEdit::ReplaceRange(const BDocument* document,
 	document_edit_kind kind)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::ReplaceRange(document, range, fragment, kind));
+	return Impl::Result(guarded([&]() {
+		return Impl::ReplaceRange(document, range, fragment, kind);
+	}));
 }
 
 
@@ -3896,8 +3929,10 @@ BDocumentEdit::InsertText(const BDocument* document,
 	const character_attributes& attributes, document_edit_kind kind)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::InsertText(
-		document, range, text, attributes, kind));
+	return Impl::Result(guarded([&]() {
+		return Impl::InsertText(
+			document, range, text, attributes, kind);
+	}));
 }
 
 
@@ -3906,7 +3941,9 @@ BDocumentEdit::DeleteRange(const BDocument* document,
 	const document_range& range)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::DeleteRange(document, range));
+	return Impl::Result(guarded([&]() {
+		return Impl::DeleteRange(document, range);
+	}));
 }
 
 
@@ -3916,8 +3953,10 @@ BDocumentEdit::SetCharacterAttributes(const BDocument* document,
 	uint32 mask)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::SetCharacterAttributes(
-		document, range, attributes, mask));
+	return Impl::Result(guarded([&]() {
+		return Impl::SetCharacterAttributes(
+			document, range, attributes, mask);
+	}));
 }
 
 
@@ -3927,8 +3966,10 @@ BDocumentEdit::SetParagraphAttributes(const BDocument* document,
 	uint32 mask)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::SetParagraphAttributes(
-		document, range, attributes, mask));
+	return Impl::Result(guarded([&]() {
+		return Impl::SetParagraphAttributes(
+			document, range, attributes, mask);
+	}));
 }
 
 
@@ -3937,7 +3978,9 @@ BDocumentEdit::SetTabStops(const BDocument* document,
 	const document_range& range, const tab_stop* stops, int32 count)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::SetTabStops(document, range, stops, count));
+	return Impl::Result(guarded([&]() {
+		return Impl::SetTabStops(document, range, stops, count);
+	}));
 }
 
 
@@ -3946,7 +3989,9 @@ BDocumentEdit::SetPageSetup(const BDocument* document, int32 section,
 	const page_setup& setup)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::SetPageSetup(document, section, setup));
+	return Impl::Result(guarded([&]() {
+		return Impl::SetPageSetup(document, section, setup);
+	}));
 }
 
 
@@ -3955,7 +4000,9 @@ BDocumentEdit::SetParagraphStyle(const BDocument* document,
 	const document_extent& range, int32 style)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::SetParagraphStyle(document, range, style));
+	return Impl::Result(guarded([&]() {
+		return Impl::SetParagraphStyle(document, range, style);
+	}));
 }
 
 
@@ -3964,7 +4011,9 @@ BDocumentEdit::SetCharacterStyle(const BDocument* document,
 	const document_extent& range, int32 style)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::SetCharacterStyle(document, range, style));
+	return Impl::Result(guarded([&]() {
+		return Impl::SetCharacterStyle(document, range, style);
+	}));
 }
 
 
@@ -3973,7 +4022,9 @@ BDocumentEdit::SetStyle(const BDocument* document, const BStyle& style,
 	const document_extent& selection)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::SetStyle(document, style, selection));
+	return Impl::Result(guarded([&]() {
+		return Impl::SetStyle(document, style, selection);
+	}));
 }
 
 
@@ -3982,7 +4033,9 @@ BDocumentEdit::RemoveStyle(const BDocument* document, int32 id,
 	const document_extent& selection)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::RemoveStyle(document, id, selection));
+	return Impl::Result(guarded([&]() {
+		return Impl::RemoveStyle(document, id, selection);
+	}));
 }
 
 
@@ -3991,7 +4044,9 @@ BDocumentEdit::StartList(const BDocument* document,
 	const document_extent& range, const list_format* levels, int32 count)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::StartList(document, range, levels, count));
+	return Impl::Result(guarded([&]() {
+		return Impl::StartList(document, range, levels, count);
+	}));
 }
 
 
@@ -4000,7 +4055,9 @@ BDocumentEdit::SetList(const BDocument* document, const document_extent& range,
 	int32 list, int32 level)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::SetList(document, range, list, level));
+	return Impl::Result(guarded([&]() {
+		return Impl::SetList(document, range, list, level);
+	}));
 }
 
 
@@ -4010,7 +4067,9 @@ BDocumentEdit::ReplaceRange(const BDocument* document,
 	document_edit_kind kind)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::ReplaceRange(document, range, fragment, kind));
+	return Impl::Result(guarded([&]() {
+		return Impl::ReplaceRange(document, range, fragment, kind);
+	}));
 }
 
 
@@ -4020,8 +4079,10 @@ BDocumentEdit::InsertText(const BDocument* document,
 	const character_attributes& attributes, document_edit_kind kind)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::InsertText(
-		document, range, text, attributes, kind));
+	return Impl::Result(guarded([&]() {
+		return Impl::InsertText(
+			document, range, text, attributes, kind);
+	}));
 }
 
 
@@ -4030,7 +4091,9 @@ BDocumentEdit::DeleteRange(const BDocument* document,
 	const document_extent& range)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::DeleteRange(document, range));
+	return Impl::Result(guarded([&]() {
+		return Impl::DeleteRange(document, range);
+	}));
 }
 
 
@@ -4040,8 +4103,10 @@ BDocumentEdit::SetCharacterAttributes(const BDocument* document,
 	uint32 mask)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::SetCharacterAttributes(
-		document, range, attributes, mask));
+	return Impl::Result(guarded([&]() {
+		return Impl::SetCharacterAttributes(
+			document, range, attributes, mask);
+	}));
 }
 
 
@@ -4051,8 +4116,10 @@ BDocumentEdit::SetParagraphAttributes(const BDocument* document,
 	uint32 mask)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::SetParagraphAttributes(
-		document, range, attributes, mask));
+	return Impl::Result(guarded([&]() {
+		return Impl::SetParagraphAttributes(
+			document, range, attributes, mask);
+	}));
 }
 
 
@@ -4061,7 +4128,9 @@ BDocumentEdit::SetTabStops(const BDocument* document,
 	const document_extent& range, const tab_stop* stops, int32 count)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::SetTabStops(document, range, stops, count));
+	return Impl::Result(guarded([&]() {
+		return Impl::SetTabStops(document, range, stops, count);
+	}));
 }
 
 
@@ -4077,7 +4146,9 @@ BDocumentEdit::Join(BDocumentEdit* first, BDocumentEdit* second)
 		delete first;
 		return second;
 	}
-	return Impl::Result(Impl::Join(first, second));
+	return Impl::Result(guarded([&]() {
+		return Impl::Join(first, second);
+	}));
 }
 
 
@@ -4086,7 +4157,9 @@ BDocumentEdit::InsertBlock(const BDocument* document,
 	const document_extent& range, const BBlock* block)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::InsertBlock(document, range, block));
+	return Impl::Result(guarded([&]() {
+		return Impl::InsertBlock(document, range, block);
+	}));
 }
 
 
@@ -4096,8 +4169,10 @@ BDocumentEdit::ReplaceBlock(const BDocument* document,
 	const document_extent& before, const document_extent& after)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::ReplaceBlock(
-		document, position, block, before, after));
+	return Impl::Result(guarded([&]() {
+		return Impl::ReplaceBlock(
+			document, position, block, before, after);
+	}));
 }
 
 
@@ -4106,7 +4181,9 @@ BDocumentEdit::InsertSection(const BDocument* document,
 	const document_location& position)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::InsertSection(document, position));
+	return Impl::Result(guarded([&]() {
+		return Impl::InsertSection(document, position);
+	}));
 }
 
 
@@ -4114,7 +4191,9 @@ BDocumentEdit::InsertSection(const BDocument* document,
 BDocumentEdit::RemoveSection(const BDocument* document, int32 section)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::RemoveSection(document, section));
+	return Impl::Result(guarded([&]() {
+		return Impl::RemoveSection(document, section);
+	}));
 }
 
 
@@ -4124,7 +4203,9 @@ BDocumentEdit::InsertNote(const BDocument* document,
 	const character_attributes& attributes)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::InsertNote(document, range, kind, attributes));
+	return Impl::Result(guarded([&]() {
+		return Impl::InsertNote(document, range, kind, attributes);
+	}));
 }
 
 
@@ -4133,7 +4214,9 @@ BDocumentEdit::SetLink(const BDocument* document, const document_extent& range,
 	const char* url)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::SetLink(document, range, url));
+	return Impl::Result(guarded([&]() {
+		return Impl::SetLink(document, range, url);
+	}));
 }
 
 
@@ -4143,8 +4226,10 @@ BDocumentEdit::InsertBookmark(const BDocument* document,
 	const character_attributes& attributes)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::InsertBookmark(
-		document, range, name, attributes));
+	return Impl::Result(guarded([&]() {
+		return Impl::InsertBookmark(
+			document, range, name, attributes);
+	}));
 }
 
 
@@ -4153,7 +4238,9 @@ BDocumentEdit::SetHyphenation(const BDocument* document, bool hyphenate,
 	const document_extent& selection)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::SetHyphenation(document, hyphenate, selection));
+	return Impl::Result(guarded([&]() {
+		return Impl::SetHyphenation(document, hyphenate, selection);
+	}));
 }
 
 
@@ -4162,8 +4249,10 @@ BDocumentEdit::SetDocumentLanguage(const BDocument* document,
 	const char* language, const document_extent& selection)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::SetDocumentLanguage(
-		document, language, selection));
+	return Impl::Result(guarded([&]() {
+		return Impl::SetDocumentLanguage(
+			document, language, selection);
+	}));
 }
 
 
@@ -4172,7 +4261,9 @@ BDocumentEdit::InsertObject(const BDocument* document,
 	const document_location& position, const BBlock* block)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::InsertObject(document, position, block));
+	return Impl::Result(guarded([&]() {
+		return Impl::InsertObject(document, position, block);
+	}));
 }
 
 
@@ -4181,7 +4272,9 @@ BDocumentEdit::SetTrackChanges(const BDocument* document, bool track,
 	const document_extent& selection)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::SetTrackChanges(document, track, selection));
+	return Impl::Result(guarded([&]() {
+		return Impl::SetTrackChanges(document, track, selection);
+	}));
 }
 
 
@@ -4192,8 +4285,10 @@ BDocumentEdit::TrackedInsertText(const BDocument* document,
 	document_edit_kind kind)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::TrackedInsertText(
-		document, range, text, attributes, author, when, kind));
+	return Impl::Result(guarded([&]() {
+		return Impl::TrackedInsertText(
+			document, range, text, attributes, author, when, kind);
+	}));
 }
 
 
@@ -4203,8 +4298,10 @@ BDocumentEdit::TrackedReplaceRange(const BDocument* document,
 	time_t when)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::TrackedReplaceRange(
-		document, range, fragment, author, when));
+	return Impl::Result(guarded([&]() {
+		return Impl::TrackedReplaceRange(
+			document, range, fragment, author, when);
+	}));
 }
 
 
@@ -4213,8 +4310,10 @@ BDocumentEdit::TrackedDeleteRange(const BDocument* document,
 	const document_extent& range, const char* author, time_t when, bool forward)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::TrackedDeleteRange(
-		document, range, author, when, forward));
+	return Impl::Result(guarded([&]() {
+		return Impl::TrackedDeleteRange(
+			document, range, author, when, forward);
+	}));
 }
 
 
@@ -4226,7 +4325,9 @@ BDocumentEdit::TrackFormat(const BDocument* document, BDocumentEdit* edit,
 	if (edit != NULL && edit->InitCheck() != B_OK) {
 		return edit;
 	}
-	return Impl::Result(Impl::TrackFormat(document, edit, author, when));
+	return Impl::Result(guarded([&]() {
+		return Impl::TrackFormat(document, edit, author, when);
+	}));
 }
 
 
@@ -4235,7 +4336,9 @@ BDocumentEdit::AcceptChanges(const BDocument* document,
 	const document_extent& range)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::AcceptChanges(document, range));
+	return Impl::Result(guarded([&]() {
+		return Impl::AcceptChanges(document, range);
+	}));
 }
 
 
@@ -4244,7 +4347,9 @@ BDocumentEdit::RejectChanges(const BDocument* document,
 	const document_extent& range)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::RejectChanges(document, range));
+	return Impl::Result(guarded([&]() {
+		return Impl::RejectChanges(document, range);
+	}));
 }
 
 
@@ -4253,7 +4358,9 @@ BDocumentEdit::AcceptAllChanges(const BDocument* document,
 	const document_extent& selection)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::AcceptAllChanges(document, selection));
+	return Impl::Result(guarded([&]() {
+		return Impl::AcceptAllChanges(document, selection);
+	}));
 }
 
 
@@ -4262,7 +4369,9 @@ BDocumentEdit::RejectAllChanges(const BDocument* document,
 	const document_extent& selection)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::RejectAllChanges(document, selection));
+	return Impl::Result(guarded([&]() {
+		return Impl::RejectAllChanges(document, selection);
+	}));
 }
 
 
@@ -4272,8 +4381,10 @@ BDocumentEdit::InsertComment(const BDocument* document,
 	const char* text, int32* _id)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::InsertComment(
-		document, range, author, when, text, _id));
+	return Impl::Result(guarded([&]() {
+		return Impl::InsertComment(
+			document, range, author, when, text, _id);
+	}));
 }
 
 
@@ -4283,8 +4394,10 @@ BDocumentEdit::ReplyToComment(const BDocument* document, int32 parent,
 	const document_extent& selection, int32* _id)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::ReplyToComment(
-		document, parent, author, when, text, selection, _id));
+	return Impl::Result(guarded([&]() {
+		return Impl::ReplyToComment(
+			document, parent, author, when, text, selection, _id);
+	}));
 }
 
 
@@ -4293,7 +4406,9 @@ BDocumentEdit::SetCommentText(const BDocument* document, int32 id,
 	const char* text, const document_extent& selection)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::SetCommentText(document, id, text, selection));
+	return Impl::Result(guarded([&]() {
+		return Impl::SetCommentText(document, id, text, selection);
+	}));
 }
 
 
@@ -4302,8 +4417,10 @@ BDocumentEdit::SetCommentResolved(const BDocument* document, int32 id,
 	bool resolved, const document_extent& selection)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::SetCommentResolved(
-		document, id, resolved, selection));
+	return Impl::Result(guarded([&]() {
+		return Impl::SetCommentResolved(
+			document, id, resolved, selection);
+	}));
 }
 
 
@@ -4312,7 +4429,9 @@ BDocumentEdit::RemoveComment(const BDocument* document, int32 id,
 	const document_extent& selection)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::RemoveComment(document, id, selection));
+	return Impl::Result(guarded([&]() {
+		return Impl::RemoveComment(document, id, selection);
+	}));
 }
 
 
@@ -4322,8 +4441,10 @@ BDocumentEdit::InsertEquation(const BDocument* document,
 	const character_attributes& attributes, int32* _id)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::InsertEquation(
-		document, range, equation, attributes, _id));
+	return Impl::Result(guarded([&]() {
+		return Impl::InsertEquation(
+			document, range, equation, attributes, _id);
+	}));
 }
 
 
@@ -4332,7 +4453,9 @@ BDocumentEdit::SetEquation(const BDocument* document, int32 id,
 	const BEquation& equation, const document_extent& selection)
 {
 	Impl::Begin();
-	return Impl::Result(Impl::SetEquation(document, id, equation, selection));
+	return Impl::Result(guarded([&]() {
+		return Impl::SetEquation(document, id, equation, selection);
+	}));
 }
 
 

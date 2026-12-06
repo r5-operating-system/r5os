@@ -13,15 +13,16 @@
 #include <Catalog.h>
 #include <Locker.h>
 #include <DataIO.h>
+#include <DateFormat.h>
 #include <FindDirectory.h>
 #include <Path.h>
 #include <Shape.h>
 #include <String.h>
+#include <TimeFormat.h>
 #include <UnicodeChar.h>
 #include <R5Spelling.h>
 #include <time.h>
 #include <TranslationUtils.h>
-#include <UnicodeChar.h>
 #include <View.h>
 
 #include <document/Block.h>
@@ -1125,14 +1126,22 @@ DocumentLayout::_FieldText(const BDocument& document,
 		case B_FIELD_DATE:
 		case B_FIELD_TIME:
 		{
+			// Review 6.8: as the locale writes a date and a time.
 			time_t now = time(NULL);
-			struct tm localTime;
-			localtime_r(&now, &localTime);
-			char buffer[32];
-			strftime(buffer, sizeof(buffer),
-				look.field == B_FIELD_DATE ? "%Y-%m-%d" : "%H:%M",
-				&localTime);
-			return buffer;
+			BString text;
+			status_t status = look.field == B_FIELD_DATE
+				? BDateFormat().Format(text, now, B_SHORT_DATE_FORMAT)
+				: BTimeFormat().Format(text, now, B_SHORT_TIME_FORMAT);
+			if (status != B_OK) {
+				struct tm localTime;
+				localtime_r(&now, &localTime);
+				char buffer[32];
+				strftime(buffer, sizeof(buffer),
+					look.field == B_FIELD_DATE ? "%Y-%m-%d" : "%H:%M",
+					&localTime);
+				text = buffer;
+			}
+			return text.String();
 		}
 		case B_FIELD_AUTHOR:
 		{
