@@ -1705,11 +1705,11 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 		// SPDX-License-Identifier: MIT
 		// 6 Dec 2026 (audit A4-5): work for the next run, not memory
 		fTarget->AddPendingPixels(r.right - r.left + 1, r.bottom - r.top + 1);
-		// SPDX-SnippetEnd
 	}
 	fTarget->AddDamage(rects);
 	return true;
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -3136,57 +3136,6 @@ static sk_sp<SkRuntimeEffect> bitmap_over_effect();
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	7 Dec 2026 (audit 1.15): what DrawBitmap() makes in memory of a B_RGB32
-	bitmap it does not draw as it is (ImportBits() into B_RGBA32, then
-	_TransparentMagicToAlpha()), made on the GPU from an offscreen window's
-	image: alpha 255, and 0 on B_TRANSPARENT_MAGIC_RGBA32 unless opaque.
-*/
-static sk_sp<SkImage>
-convert_source_image(SkiaTarget* target, sk_sp<SkImage> image, bool opaque)
-{
-	static sk_sp<SkRuntimeEffect> sEffect = SkRuntimeEffect::MakeForShader(
-		SkString(
-			"uniform shader image;
-"
-			"uniform int opaque;
-"
-			"half4 main(float2 p) {
-"
-			"  half4 c = image.eval(p);
-"
-			"  half3 d = abs(c.rgb - half3(116.0, 116.0, 119.0) / 255.0);
-"
-			"  bool magic = max(max(d.r, d.g), d.b) < 0.5 / 255.0
-"
-			"    && abs(c.a - 119.0 / 255.0) < 0.5 / 255.0;
-"
-			"  return half4(c.rgb, opaque == 0 && magic ? 0.0 : 1.0);
-"
-			"}
-")).effect;
-	if (sEffect == nullptr || target->Recorder() == NULL)
-		return nullptr;
-	int32 width = image->width();
-	int32 height = image->height();
-	sk_sp<SkSurface> surface = SkSurfaces::RenderTarget(target->Recorder(),
-		target_info(width, height));
-	if (surface == nullptr)
-		return nullptr;
-	SkRuntimeShaderBuilder builder(sEffect);
-	builder.child("image") = image->makeShader(SkSamplingOptions());
-	builder.uniform("opaque") = opaque ? 1 : 0;
-	SkPaint paint;
-	paint.setBlendMode(SkBlendMode::kSrc);
-	paint.setShader(builder.makeShader());
-	surface->getCanvas()->drawPaint(paint);
-	// a new GPU image until its run, like an uploaded texture
-	target->AddPendingBytes(width, height);
-	return SkSurfaces::AsImage(surface);
-}
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 static sk_sp<SkRuntimeEffect> bitmap_over_linear_effect();
 // SPDX-SnippetEnd
 
@@ -3311,7 +3260,8 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 		image = SkSurfaces::AsImage(sk_ref_sp(sourceLock.target->Surface()));
 		// the texture the memory path makes of these bytes, made on the GPU
 		if (image != nullptr && !raw)
-			image = convert_source_image(fTarget, image, opaqueCopy);
+			image = skia_convert_source_image(fTarget, image,
+				opaqueCopy);
 	}
 	if (image != nullptr) {
 		// drawn from the offscreen window's image

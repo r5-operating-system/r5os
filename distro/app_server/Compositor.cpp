@@ -1215,11 +1215,11 @@ Compositor::_UpdatePeriod()
 	// a frame rate below its own
 	HWInterface* outputs[HWInterface::kR5MaxOutputs];
 	int32 outputCount = 0;
-	if (fScreen->ReadLock()) {
+	if (fScreen->LockParallelAccess()) {
 		outputCount = fScreen->R5CountOutputs();
 		for (int32 i = 0; i < outputCount; i++)
 			outputs[i] = fScreen->R5OutputInterface(i);
-		fScreen->ReadUnlock();
+		fScreen->UnlockParallelAccess();
 	}
 	for (int32 i = 0; i < outputCount; i++) {
 		if (outputs[i] == NULL)

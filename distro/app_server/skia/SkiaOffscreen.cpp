@@ -37,6 +37,9 @@
 #include "SkiaGpu.h"
 #include "SkiaPainter.h"
 
+#include "include/effects/SkRuntimeEffect.h"
+#include "include/gpu/graphite/Surface.h"
+
 
 static BLocker sTrackLock("skia offscreen");
 static std::map<const ServerBitmap*, SkiaDrawingEngine*> sTracked;
@@ -563,6 +566,49 @@ skia_offscreen_sync(const ServerBitmap* bitmap)
 		target->Unlock();
 	}
 }
+
+
+/*!	7 Dec 2026 (audit 1.15): what DrawBitmap() makes in memory of a B_RGB32
+	bitmap it does not draw as it is (ImportBits() into B_RGBA32, then
+	_TransparentMagicToAlpha()), made on the GPU from an offscreen window's
+	image: alpha 255, and 0 on B_TRANSPARENT_MAGIC_RGBA32 unless opaque.
+*/
+sk_sp<SkImage>
+skia_convert_source_image(SkiaTarget* target, sk_sp<SkImage> image,
+	bool opaque)
+{
+	static sk_sp<SkRuntimeEffect> sEffect = SkRuntimeEffect::MakeForShader(
+		SkString(
+			"uniform shader image;\n"
+			"uniform int opaque;\n"
+			"half4 main(float2 p) {\n"
+			"  half4 c = image.eval(p);\n"
+			"  half3 d = abs(c.rgb - half3(116.0, 116.0, 119.0) / 255.0);\n"
+			"  bool magic = max(max(d.r, d.g), d.b) < 0.5 / 255.0\n"
+			"    && abs(c.a - 119.0 / 255.0) < 0.5 / 255.0;\n"
+			"  return half4(c.rgb, opaque == 0 && magic ? 0.0 : 1.0);\n"
+			"}\n")).effect;
+	if (sEffect == nullptr || target->Recorder() == NULL)
+		return nullptr;
+	int32 width = image->width();
+	int32 height = image->height();
+	sk_sp<SkSurface> surface = SkSurfaces::RenderTarget(target->Recorder(),
+		SkImageInfo::Make(width, height, kBGRA_8888_SkColorType,
+			kPremul_SkAlphaType, nullptr));
+	if (surface == nullptr)
+		return nullptr;
+	SkRuntimeShaderBuilder builder(sEffect);
+	builder.child("image") = image->makeShader(SkSamplingOptions());
+	builder.uniform("opaque") = opaque ? 1 : 0;
+	SkPaint paint;
+	paint.setBlendMode(SkBlendMode::kSrc);
+	paint.setShader(builder.makeShader());
+	surface->getCanvas()->drawPaint(paint);
+	// a new GPU image until its run, like an uploaded texture
+	target->AddPendingBytes(width, height);
+	return SkSurfaces::AsImage(surface);
+}
+
 
 
 SkiaTarget*

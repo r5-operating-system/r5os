@@ -114,36 +114,6 @@ using std::nothrow;
 //#define TRACE_SERVER_WINDOW_MESSAGES
 #ifdef TRACE_SERVER_WINDOW_MESSAGES
 #	include <stdio.h>
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-// 6 Dec 2026 (audit 4.11): the most lines one AS_STROKE_LINEARRAY may
-// carry, 64 MiB of line data. The count comes before the data and was
-// allocated as sent: a client that sent INT32_MAX and a few bytes made
-// app_server commit gigabytes before the read failed.
-static const int32 kMaxLineArrayCount
-	= (64 * 1024 * 1024) / (int32)sizeof(ViewLineArrayInfo);
-
-
-/*!	Line data over 64 KiB comes as an area LinkSender handed to app_server
-	(LinkReceiver::Read()). A refused count does not read the data, so that
-	area is deleted here, under the check LinkReceiver makes, instead of
-	staying in app_server.
-*/
-static void
-drop_line_array(BPrivate::LinkReceiver& link)
-{
-	area_id area;
-	if (link.Read<area_id>(&area) != B_OK)
-		return;
-	area_info info;
-	if (get_area_info(area, &info) == B_OK && info.team == getpid()
-		&& strcmp(info.name, "LinkSenderArea") == 0)
-		delete_area(area);
-}
-// SPDX-SnippetEnd
-
-
 static const char* kDrawingModeMap[] = {
 	"B_OP_COPY",
 	"B_OP_OVER",
@@ -183,6 +153,36 @@ static profile sMessageProfile[AS_LAST_CODE];
 static profile sRedrawProcessingTime;
 //static profile sNextMessageTime;
 #endif
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// 6 Dec 2026 (audit 4.11): the most lines one AS_STROKE_LINEARRAY may
+// carry, 64 MiB of line data. The count comes before the data and was
+// allocated as sent: a client that sent INT32_MAX and a few bytes made
+// app_server commit gigabytes before the read failed.
+static const int32 kMaxLineArrayCount
+	= (64 * 1024 * 1024) / (int32)sizeof(ViewLineArrayInfo);
+
+
+/*!	Line data over 64 KiB comes as an area LinkSender handed to app_server
+	(LinkReceiver::Read()). A refused count does not read the data, so that
+	area is deleted here, under the check LinkReceiver makes, instead of
+	staying in app_server.
+*/
+static void
+drop_line_array(BPrivate::LinkReceiver& link)
+{
+	area_id area;
+	if (link.Read<area_id>(&area) != B_OK)
+		return;
+	area_info info;
+	if (get_area_info(area, &info) == B_OK && info.team == getpid()
+		&& strcmp(info.name, "LinkSenderArea") == 0)
+		delete_area(area);
+}
+// SPDX-SnippetEnd
 
 
 //	#pragma mark -
@@ -2800,7 +2800,7 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 				|| !(window->fCurrentDrawingRegion == pause->region)) {
 				View* top = window->fWindow->TopView();
 				if (top != NULL) {
-					BRegion dirty(top->Bounds());
+					BRegion dirty(BRect(top->Bounds()));
 					window->fWindow->InvalidateView(top, dirty);
 				}
 			}
@@ -4706,7 +4706,7 @@ ServerWindow::_MessageLooper()
 		// with neither the Desktop's lock nor this window's held, so a
 		// window that opens or closes meanwhile does not queue behind it
 		if (!quitLoop) {
-			DrawingEngine* engine = fWindow != NULL
+			DrawingEngine* engine = fWindow.IsSet()
 				? fWindow->GetDrawingEngine() : NULL;
 			if (engine != NULL)
 				engine->WaitForPendingWork();

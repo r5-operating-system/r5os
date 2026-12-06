@@ -330,6 +330,11 @@ public:
 */
 SkiaTarget*		skia_offscreen_lock_source(const ServerBitmap* bitmap,
 					SkiaTarget* reader);
+// 7 Dec 2026 (audit 1.15): what DrawBitmap() makes in memory of a B_RGB32
+// bitmap it does not draw as it is, made on target's GPU from image (an
+// offscreen window's). Defined in SkiaOffscreen.cpp.
+sk_sp<SkImage>	skia_convert_source_image(SkiaTarget* target,
+					sk_sp<SkImage> image, bool opaque);
 
 
 class SkiaPainter {

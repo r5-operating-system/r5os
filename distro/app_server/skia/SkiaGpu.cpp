@@ -1046,10 +1046,7 @@ SkiaGpu::Create(const skia_vulkan_device& device, bool forceFail,
 	syslog(LOG_INFO, "app_server: gpu draw budget heap %zu MB context %zu MB window "
 		"%zu MB\n", heap >> 20, options.fGpuBudgetInBytes >> 20,
 		gpu->fRecorderBudget >> 20);
-	// M13 step 2: the pipeline cache on disk
-	PFN_vkGetPhysicalDeviceProperties getProperties
-		= (PFN_vkGetPhysicalDeviceProperties)sGetInstanceProc(instance,
-			"vkGetPhysicalDeviceProperties");
+	// M13 step 2: the pipeline cache on disk (getProperties from above)
 	if (getProperties != NULL) {
 		VkPhysicalDeviceProperties properties;
 		getProperties(physical, &properties);
