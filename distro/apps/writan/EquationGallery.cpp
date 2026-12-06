@@ -923,6 +923,8 @@ static const char* kActionLabels[] = {
 	B_TRANSLATE_MARK("Delete Column"),
 	B_TRANSLATE_MARK("Delete Equation"),
 	B_TRANSLATE_MARK("Delete Row"),
+	B_TRANSLATE_MARK("Don't Grow with Argument"),
+	B_TRANSLATE_MARK("Don't Stretch Brackets"),
 	B_TRANSLATE_MARK("Grow with Argument"),
 	B_TRANSLATE_MARK("Hide Degree"),
 	B_TRANSLATE_MARK("Hide Lower Limit"),
