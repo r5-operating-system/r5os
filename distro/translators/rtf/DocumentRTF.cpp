@@ -293,14 +293,34 @@ decode_code_page(int32 codePage, const char* bytes, int32 length,
 		std::vector<char> buffer((size_t)length * 3 + 4);
 		for (int32 n = 0; n < 3 && !names[n].IsEmpty(); n++) {
 			BPrivate::BTextEncoding encoding(names[n]);
-			size_t inputLength = length;
-			size_t outputLength = buffer.size();
-			if (encoding.Decode(bytes, inputLength, &buffer[0], outputLength)
-					!= B_OK)
+			// Check of round 8, N12: on until every byte is read. Decode()
+			// flushes, so a first byte of two at the end is an error, but
+			// what came before it is still given back; a converter the
+			// system does not have gives back nothing.
+			size_t done = 0;
+			bool known = false;
+			bool cut = false;
+			while (done < (size_t)length) {
+				size_t inputLength = length - done;
+				size_t outputLength = buffer.size();
+				status_t status = encoding.Decode(bytes + done, inputLength,
+					&buffer[0], outputLength);
+				if (inputLength == 0 && outputLength == 0) {
+					cut = known;
+					break;
+				}
+				known = true;
+				out.Append(&buffer[0], outputLength);
+				done += inputLength;
+				if (status != B_OK) {
+					cut = true;
+					break;
+				}
+			}
+			if (!known)
 				continue;
-			out.Append(&buffer[0], outputLength);
 			// A first byte of two at the end has no character.
-			if (inputLength < (size_t)length)
+			if (cut || done < (size_t)length)
 				append_code_point(out, 0xfffd);
 			return;
 		}
@@ -387,6 +407,8 @@ private:
 			// Review 4.21: the code pages, and the \' bytes and text not
 			// decoded yet: a character may have two bytes.
 			int32				fAnsiCodePage;
+			// Check of round 8, N35: no \ansicpg, \mac, \pc or \pca.
+			bool				fRawUtf8;
 			std::map<int32, int32> fFontCodePages;
 			BString				fBytes;
 			int32				fBytesCodePage;
@@ -441,13 +463,17 @@ struct GroupDecoder {
 	// command: a character may have two (Japanese, Chinese, Korean).
 	int32	codePage;
 	BString	bytes;
+	// Check of round 8, N35: raw bytes that happen to be valid UTF-8 are
+	// taken as UTF-8 only when the file names no code page (older files).
+	bool	rawUtf8;
 
-	GroupDecoder(int32 codePage = 1252)
+	GroupDecoder(int32 codePage = 1252, bool rawUtf8 = true)
 		:
 		pendingHigh(0),
 		unicodeSkip(1),
 		skip(0),
-		codePage(codePage)
+		codePage(codePage),
+		rawUtf8(rawUtf8)
 	{
 	}
 
@@ -464,6 +490,15 @@ struct GroupDecoder {
 	bool Command(RTF::Command* command, BString& text)
 	{
 		const char* name = command->Name();
+		// Check of round 8, N34: \, \{ and \} after a \' byte may be the
+		// second byte of a character (Shift-JIS, GBK, Big5).
+		bool escaped = strcmp(name, "\\") == 0 || strcmp(name, "{") == 0
+			|| strcmp(name, "}") == 0;
+		if (escaped && !bytes.IsEmpty() && skip <= 0) {
+			pendingHigh = 0;
+			bytes << name[0];
+			return true;
+		}
 		if (strcmp(name, "'") != 0)
 			Flush(text);
 		if (strcmp(name, "u") == 0 && command->HasOption()) {
@@ -502,7 +537,7 @@ struct GroupDecoder {
 		// Bytes in the code page; ASCII goes on after a \' byte, which
 		// may be the first of two. Valid UTF-8 is taken as UTF-8.
 		if (codePage != 65001 && ((ascii && !bytes.IsEmpty())
-				|| (!ascii && !is_utf8(string, length)))) {
+				|| (!ascii && (!rawUtf8 || !is_utf8(string, length))))) {
 			for (int32 i = 0; i < length; i++) {
 				if (skip > 0) {
 					skip--;
@@ -551,9 +586,10 @@ field_instruction(RTF::Group* group, BString* text,
 
 
 static void
-field_instruction(RTF::Group* group, BString* text, int32 codePage)
+field_instruction(RTF::Group* group, BString* text, int32 codePage,
+	bool rawUtf8)
 {
-	GroupDecoder decoder(codePage);
+	GroupDecoder decoder(codePage, rawUtf8);
 	field_instruction(group, text, decoder);
 	decoder.Flush(*text);
 }
@@ -654,6 +690,7 @@ DocumentReader::DocumentReader(RTF::Header& header, BDocument& document)
 	fSkip(0),
 	fPendingHigh(0),
 	fAnsiCodePage(1252),
+	fRawUtf8(true),
 	fBytesCodePage(1252),
 	fRowHeader(false),
 	fCell(NULL),
@@ -686,14 +723,20 @@ DocumentReader::Read()
 	// Review 4.21: the code page of the document, \ansicpgN, or \mac,
 	// \pca and \pc of old files.
 	if (RTF::Command* page = Start().FindDefinition("ansicpg")) {
-		if (page->HasOption() && page->Option() > 0)
+		if (page->HasOption() && page->Option() > 0) {
 			fAnsiCodePage = page->Option();
-	} else if (Start().FindDefinition("mac") != NULL)
+			fRawUtf8 = false;
+		}
+	} else if (Start().FindDefinition("mac") != NULL) {
 		fAnsiCodePage = 10000;
-	else if (Start().FindDefinition("pca") != NULL)
+		fRawUtf8 = false;
+	} else if (Start().FindDefinition("pca") != NULL) {
 		fAnsiCodePage = 850;
-	else if (Start().FindDefinition("pc") != NULL)
+		fRawUtf8 = false;
+	} else if (Start().FindDefinition("pc") != NULL) {
 		fAnsiCodePage = 437;
+		fRawUtf8 = false;
+	}
 	fState.codePage = fAnsiCodePage;
 
 	if (RTF::Group* fonts = Start().FindGroup("fonttbl"))
@@ -761,7 +804,7 @@ DocumentReader::_ReadFonts(RTF::Group* group)
 	// Either {\f0\fswiss Arial;}{\f1 Times;} or \f0 Arial;\f1 Times;
 	int32 number = -1;
 	BString name;
-	GroupDecoder decoder(fAnsiCodePage);
+	GroupDecoder decoder(fAnsiCodePage, fRawUtf8);
 	for (uint32 i = 0; i < group->CountElements(); i++) {
 		RTF::Element* element = group->ElementAt(i);
 		if (RTF::Group* child = dynamic_cast<RTF::Group*>(element)) {
@@ -819,10 +862,10 @@ DocumentReader::_ReadFonts(RTF::Group* group)
 
 
 static BString
-group_text(RTF::Group* group, int32 codePage)
+group_text(RTF::Group* group, int32 codePage, bool rawUtf8)
 {
 	BString text;
-	GroupDecoder decoder(codePage);
+	GroupDecoder decoder(codePage, rawUtf8);
 	for (uint32 i = 0; i < group->CountElements(); i++) {
 		RTF::Element* element = group->ElementAt(i);
 		if (RTF::Text* part = dynamic_cast<RTF::Text*>(element))
@@ -848,9 +891,12 @@ DocumentReader::_ReadInfo()
 		if (child == NULL || child->Name() == NULL)
 			continue;
 		if (strcmp(child->Name(), "title") == 0)
-			fDocument.SetTitle(group_text(child, fState.codePage).String());
-		else if (strcmp(child->Name(), "author") == 0)
-			fDocument.SetAuthor(group_text(child, fState.codePage).String());
+			fDocument.SetTitle(group_text(child, fAnsiCodePage, fRawUtf8)
+				.String());
+		else if (strcmp(child->Name(), "author") == 0) {
+			fDocument.SetAuthor(group_text(child, fAnsiCodePage, fRawUtf8)
+				.String());
+		}
 	}
 }
 
@@ -915,7 +961,8 @@ DocumentReader::_Field(RTF::Group* group)
 	if (instructionGroup == NULL)
 		return;
 	BString instruction;
-	field_instruction(instructionGroup, &instruction, fState.codePage);
+	field_instruction(instructionGroup, &instruction, fState.codePage,
+		fRawUtf8);
 	instruction.Trim();
 	bool hasSwitch[128] = {};
 	for (int32 i = 0; i + 1 < instruction.Length(); i++) {
@@ -1462,7 +1509,8 @@ DocumentReader::Group(RTF::Group* group)
 	if (group->Destination() != RTF::TEXT_DESTINATION) {
 		const char* name = destination_name(group);
 		if (strcmp(name, "bkmkstart") == 0) {
-			BString bookmarkName = group_text(group, fState.codePage);
+			BString bookmarkName = group_text(group, fState.codePage,
+				fRawUtf8);
 			int32 id = bookmarkName.IsEmpty() ? 0
 				: fDocument.FindBookmark(bookmarkName.String());
 			if (id == 0 && !bookmarkName.IsEmpty())
@@ -1534,6 +1582,17 @@ DocumentReader::Command(RTF::Command* command)
 	character_attributes& text = fState.text;
 	paragraph_attributes& paragraph = fState.paragraph;
 
+	// Check of round 8, N34: \, \{ and \} after a \' byte may be the
+	// second byte of a character (Shift-JIS, GBK, Big5).
+	bool escaped = strcmp(name, "\\") == 0 || strcmp(name, "{") == 0
+		|| strcmp(name, "}") == 0;
+	if (escaped && !fBytes.IsEmpty() && fBytesCodePage == fState.codePage) {
+		if (_Skipping())
+			return;
+		fPendingHigh = 0;
+		fBytes << name[0];
+		return;
+	}
 	if (strcmp(name, "'") != 0)
 		_FlushBytes();
 
@@ -1795,7 +1854,7 @@ DocumentReader::Text(RTF::Text* part)
 	bool ascii = is_ascii(text, length);
 	bool pending = !fBytes.IsEmpty() && fBytesCodePage == fState.codePage;
 	if (fState.codePage != 65001 && ((ascii && pending)
-			|| (!ascii && !is_utf8(text, length)))) {
+			|| (!ascii && (!fRawUtf8 || !is_utf8(text, length))))) {
 		if (!pending)
 			_FlushBytes();
 		fBytesCodePage = fState.codePage;

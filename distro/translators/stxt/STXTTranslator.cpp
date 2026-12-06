@@ -22,16 +22,15 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-#include <Application.h>
 #include <AutoDeleter.h>
-#include <Autolock.h>
 #include <DataIO.h>
-#include <Locker.h>
 
 #include <document/Document.h>
 #include <document/DocumentLimits.h>
 
 #include "DocumentText.h"
+
+#include <unicode/ucnv.h>
 // SPDX-SnippetEnd
 
 #include <algorithm>
@@ -647,7 +646,66 @@ translate_from_text(BPositionIO* source, BString encoding, bool forceEncoding,
 	off_t outputSize = 0;
 	ssize_t bytesRead;
 
-	BPrivate::BTextEncoding codec(encoding.String());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Review 1.23 (check of round 8): one ICU conversion for the whole text.
+	// BTextEncoding::Decode() flushes on every call, so a character cut by
+	// the end of a read failed, and the state of UTF-16 or ISO-2022-JP was
+	// lost after each read. Here the converters and the pivot buffer live
+	// for the whole text, and only the last call flushes.
+	struct Converters {
+		UConverter*	from;
+		UConverter*	to;
+		Converters() : from(NULL), to(NULL) {}
+		~Converters()
+		{
+			if (from != NULL)
+				ucnv_close(from);
+			if (to != NULL)
+				ucnv_close(to);
+		}
+	} converters;
+	UChar pivot[1024];
+	UChar* pivotSource = pivot;
+	UChar* pivotTarget = pivot;
+	bool firstConversion = true;
+	if (encodingBuffer.Size() != 0) {
+		UErrorCode error = U_ZERO_ERROR;
+		converters.from = ucnv_open(encoding.String(), &error);
+		if (U_SUCCESS(error))
+			converters.to = ucnv_open("UTF-8", &error);
+		if (U_FAILURE(error) || converters.from == NULL
+			|| converters.to == NULL)
+			return B_ERROR;
+	}
+	// Converts `length` bytes; `last` flushes what the converter still
+	// holds.
+	auto convert = [&](const char* input, size_t length, bool last)
+		-> status_t {
+		const char* next = input;
+		const char* limit = input + length;
+		UErrorCode error;
+		do {
+			error = U_ZERO_ERROR;
+			char* start = (char*)encodingBuffer.Buffer();
+			char* target = start;
+			ucnv_convertEx(converters.to, converters.from, &target,
+				start + encodingBuffer.Size(), &next, limit, pivot,
+				&pivotSource, &pivotTarget, pivot + B_COUNT_OF(pivot),
+				firstConversion, last, &error);
+			firstConversion = false;
+			ssize_t produced = target - start;
+			if (produced > 0) {
+				ssize_t bytesWritten = destination->Write(start, produced);
+				if (bytesWritten != produced)
+					return bytesWritten < B_OK ? bytesWritten : B_ERROR;
+				outputSize += produced;
+			}
+		} while (error == U_BUFFER_OVERFLOW_ERROR);
+		return U_SUCCESS(error) ? B_OK : B_ERROR;
+	};
+// SPDX-SnippetEnd
 
 	// output the actual text part of the data
 	do {
@@ -655,8 +713,19 @@ translate_from_text(BPositionIO* source, BString encoding, bool forceEncoding,
 		bytesRead = source->Read(buffer, READ_BUFFER_SIZE);
 		if (bytesRead < B_OK)
 			return bytesRead;
-		if (bytesRead == 0)
+		if (bytesRead == 0) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Review 1.23: the end of the text flushes the converter.
+			if (encodingBuffer.Size() != 0) {
+				status = convert(NULL, 0, true);
+				if (status != B_OK)
+					return status;
+			}
+// SPDX-SnippetEnd
 			break;
+		}
 
 		if (encodingBuffer.Size() == 0) {
 			// default, no encoding
@@ -671,33 +740,15 @@ translate_from_text(BPositionIO* source, BString encoding, bool forceEncoding,
 			outputSize += bytesRead;
 		} else {
 			// decode text file to UTF-8
-			const char* pos = (char*)buffer;
-			size_t encodingLength;
-			int32 bytesLeft = bytesRead;
-			size_t bytes;
-			do {
-				encodingLength = READ_BUFFER_SIZE * 4;
-				bytes = bytesLeft;
-
-				status = codec.Decode(pos, bytes,
-					(char*)encodingBuffer.Buffer(), encodingLength);
-				if (status < B_OK) {
-					return status;
-				}
-
-				ssize_t bytesWritten = destination->Write(encodingBuffer.Buffer(),
-					encodingLength);
-				if (bytesWritten < (ssize_t)encodingLength) {
-					if (bytesWritten < B_OK)
-						return bytesWritten;
-
-					return B_ERROR;
-				}
-
-				pos += bytes;
-				bytesLeft -= bytes;
-				outputSize += encodingLength;
-			} while (encodingLength > 0 && bytesLeft > 0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Review 1.23: no flush here; a cut character waits for the
+			// next read.
+			status = convert((const char*)buffer, bytesRead, false);
+			if (status != B_OK)
+				return status;
+// SPDX-SnippetEnd
 		}
 	} while (bytesRead > 0);
 
@@ -861,57 +912,6 @@ STXTTranslator::Identify(BPositionIO *inSource,
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-/*!	A BApplication for a program without one, while a translation needs
-	app_server for its fonts. Threads that translate at the same time share
-	it; the last one to finish deletes it. A program's own BApplication is
-	never touched.
-*/
-class TemporaryApplication {
-public:
-	TemporaryApplication()
-		:
-		fUses(false)
-	{
-		BAutolock guard(sLock);
-		if (be_app == NULL && sApplication == NULL) {
-			sApplication = new(std::nothrow) BApplication(
-				"application/x-vnd.Haiku-STXTTranslator");
-		}
-		if (sApplication != NULL && be_app == sApplication) {
-			sUsers++;
-			fUses = true;
-		}
-	}
-
-	~TemporaryApplication()
-	{
-		if (!fUses)
-			return;
-		BAutolock guard(sLock);
-		if (--sUsers == 0) {
-			delete sApplication;
-			sApplication = NULL;
-		}
-	}
-
-private:
-	static BLocker			sLock;
-	static BApplication*	sApplication;
-	static int32			sUsers;
-
-	bool					fUses;
-};
-
-
-BLocker TemporaryApplication::sLock("stxt application");
-BApplication* TemporaryApplication::sApplication = NULL;
-int32 TemporaryApplication::sUsers = 0;
-// SPDX-SnippetEnd
-
-
 status_t
 STXTTranslator::Translate(BPositionIO* source, const translator_info* info,
 	BMessage* ioExtension, uint32 outType, BPositionIO* outDestination)
@@ -929,10 +929,9 @@ STXTTranslator::Translate(BPositionIO* source, const translator_info* info,
 	if (fromDocument || outType == BDocumentKit::R5_DOCUMENT_FORMAT) {
 		if (outDestination == NULL)
 			return B_BAD_VALUE;
-		// Fonts need app_server; the "translate" tool has no BApplication.
-		// Review 3.4: one for all threads of this translator, made and
-		// deleted under a lock.
-		TemporaryApplication application;
+		// Check of round 8, 3.4 and N26: the document calls used here
+		// read and write the runs flattened, without BFont, so no
+		// app_server and no BApplication is needed.
 
 		BDocumentKit::page_setup setup;
 		BDocumentKit::default_page_setup(&setup, false);

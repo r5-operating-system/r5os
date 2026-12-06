@@ -1341,36 +1341,202 @@ BDocument::Unflatten(BPositionIO* stream)
 }
 
 
-static void
-attributes_from_font(character_attributes* c, const BFont& font,
-	const rgb_color& color)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Check of round 8, N26: styled text without app_server. A run as
+// BTextView::FlattenRunArray() writes it (Be Book, "BTextView"), read and
+// written here byte by byte, so no BFont (and no BApplication) is needed.
+struct FlatRun {
+	int32			offset;
+	font_family		family;
+	uint16			face;
+	float			size;
+	rgb_color		color;
+};
+
+
+static const uint16 kFlatFaces = B_BOLD_FACE | B_ITALIC_FACE
+	| B_UNDERSCORE_FACE | B_STRIKEOUT_FACE;
+
+
+static FlatRun
+flat_run(int32 offset, const char* family, uint16 face, float size,
+	rgb_color color)
 {
-	font_family family;
-	font_style style;
-	font.GetFamilyAndStyle(&family, &style);
-	strlcpy(c->family, family, sizeof(c->family));
-	c->face = font.Face() & (B_BOLD_FACE | B_ITALIC_FACE | B_UNDERSCORE_FACE
-		| B_STRIKEOUT_FACE);
-	c->size = font.Size();
-	c->color = color;
+	FlatRun run;
+	memset(&run, 0, sizeof(run));
+	run.offset = offset;
+	strlcpy(run.family, family != NULL ? family : "", sizeof(run.family));
+	run.face = face & kFlatFaces;
+	run.size = size;
+	run.color = color;
+	run.color.alpha = 255;
+	return run;
+}
+
+
+static void
+attributes_from_flat_run(character_attributes* c, const FlatRun& run)
+{
+	if (run.family[0] != '\0')
+		strlcpy(c->family, run.family, sizeof(c->family));
+	c->face = run.face;
+	if (run.size > 0)
+		c->size = run.size;
+	c->color = run.color;
 	c->color.alpha = 255;
 }
 
 
+static bool
+read_flat_runs(const void* data, size_t size, std::vector<FlatRun>* runs)
+{
+	if (size < kFlattenedRunsHeader)
+		return false;
+	const uint8* bytes = static_cast<const uint8*>(data);
+	uint32 magic;
+	uint32 version;
+	int32 count;
+	memcpy(&magic, bytes, 4);
+	memcpy(&version, bytes + 4, 4);
+	memcpy(&count, bytes + 8, 4);
+	magic = B_BENDIAN_TO_HOST_INT32(magic);
+	version = B_BENDIAN_TO_HOST_INT32(version);
+	count = B_BENDIAN_TO_HOST_INT32(count);
+	if (magic != 'Ali!' || version != 0 || count < 0
+		|| count > kMaxFlattenedRuns
+		|| (size - kFlattenedRunsHeader) / kFlattenedRunSize
+			< static_cast<size_t>(count)) {
+		return false;
+	}
+	runs->reserve(count);
+	for (int32 i = 0; i < count; i++) {
+		const uint8* item = bytes + kFlattenedRunsHeader
+			+ (size_t)i * kFlattenedRunSize;
+		// offset 0, family 4 (64), style 68 (64), size 132, shear 136,
+		// face 140, red green blue alpha 142, reserved 146
+		int32 offset;
+		uint32 sizeBits;
+		uint16 face;
+		memcpy(&offset, item, 4);
+		memcpy(&sizeBits, item + 132, 4);
+		memcpy(&face, item + 140, 2);
+		sizeBits = B_BENDIAN_TO_HOST_INT32(sizeBits);
+		float fontSize;
+		memcpy(&fontSize, &sizeBits, 4);
+		face = B_BENDIAN_TO_HOST_INT16(face);
+		char family[B_FONT_FAMILY_LENGTH + 1];
+		memcpy(family, item + 4, B_FONT_FAMILY_LENGTH);
+		family[B_FONT_FAMILY_LENGTH] = '\0';
+		char style[B_FONT_STYLE_LENGTH + 1];
+		memcpy(style, item + 68, B_FONT_STYLE_LENGTH);
+		style[B_FONT_STYLE_LENGTH] = '\0';
+		// The face field is usually set; a writer that left it 0 still
+		// names the style.
+		if ((face & (B_BOLD_FACE | B_ITALIC_FACE)) == 0) {
+			if (strstr(style, "Bold") != NULL)
+				face |= B_BOLD_FACE;
+			if (strstr(style, "Italic") != NULL
+				|| strstr(style, "Oblique") != NULL)
+				face |= B_ITALIC_FACE;
+		}
+		if (!finite_in(fontSize, 1, 1638))
+			fontSize = 0;
+		runs->push_back(flat_run(B_BENDIAN_TO_HOST_INT32(offset), family,
+			face, fontSize, make_color(item[142], item[143], item[144], 255)));
+	}
+	return true;
+}
+
+
+static const char*
+flat_style_name(uint16 face)
+{
+	bool bold = (face & B_BOLD_FACE) != 0;
+	bool italic = (face & B_ITALIC_FACE) != 0;
+	if (bold && italic)
+		return "Bold Italic";
+	if (bold)
+		return "Bold";
+	if (italic)
+		return "Italic";
+	return "Regular";
+}
+
+
+static status_t
+write_flat_runs(const std::vector<FlatRun>& runs, BMallocIO* target)
+{
+	if (runs.size() > (size_t)kMaxFlattenedRuns)
+		return B_NO_MEMORY;
+	size_t size = kFlattenedRunsHeader + runs.size() * kFlattenedRunSize;
+	if (target->SetSize(0) != B_OK || target->SetSize(size) != B_OK)
+		return B_NO_MEMORY;
+	uint8* bytes = (uint8*)target->Buffer();
+	memset(bytes, 0, size);
+	uint32 magic = B_HOST_TO_BENDIAN_INT32('Ali!');
+	int32 count = B_HOST_TO_BENDIAN_INT32((int32)runs.size());
+	memcpy(bytes, &magic, 4);
+	memcpy(bytes + 8, &count, 4);
+	for (size_t i = 0; i < runs.size(); i++) {
+		uint8* item = bytes + kFlattenedRunsHeader + i * kFlattenedRunSize;
+		const FlatRun& run = runs[i];
+		int32 offset = B_HOST_TO_BENDIAN_INT32(run.offset);
+		memcpy(item, &offset, 4);
+		strlcpy((char*)item + 4, run.family, B_FONT_FAMILY_LENGTH);
+		strlcpy((char*)item + 68, flat_style_name(run.face),
+			B_FONT_STYLE_LENGTH);
+		float values[2] = { run.size, 90.0f };
+		for (int32 v = 0; v < 2; v++) {
+			uint32 bits;
+			memcpy(&bits, &values[v], 4);
+			bits = B_HOST_TO_BENDIAN_INT32(bits);
+			memcpy(item + 132 + 4 * v, &bits, 4);
+		}
+		uint16 face = B_HOST_TO_BENDIAN_INT16(run.face != 0
+			? run.face : (uint16)B_REGULAR_FACE);
+		memcpy(item + 140, &face, 2);
+		item[142] = run.color.red;
+		item[143] = run.color.green;
+		item[144] = run.color.blue;
+		item[145] = 255;
+	}
+	target->Seek(0, SEEK_SET);
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 BDocument::GetStyledText(BString* text, text_run_array** _runs) const
+{
+	// N26: the runs come from the flattened form; this call (with BFont)
+	// needs app_server, GetFlattenedStyledText() does not.
+	try {
+		if (_runs == NULL)
+			return GetFlattenedStyledText(text, NULL);
+		BMallocIO flat;
+		status_t status = GetFlattenedStyledText(text, &flat);
+		if (status != B_OK)
+			return status;
+		*_runs = BTextView::UnflattenRunArray(flat.Buffer());
+		return *_runs != NULL ? B_OK : B_NO_MEMORY;
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
+	}
+}
+
+
+status_t
+BDocument::GetFlattenedStyledText(BString* text, BMallocIO* _runs) const
 {
 	// Review 6.1: out of memory does not leave the library as an exception.
 	try {
 		if (text == NULL)
 			return B_BAD_VALUE;
 		text->Truncate(0);
-		struct Run {
-			int32			offset;
-			BFont			font;
-			rgb_color		color;
-		};
-		std::vector<Run> runs;
+		std::vector<FlatRun> runs;
 		// Notes by their number in the text: [1] for a footnote, [i] for an
 		// endnote; their text follows the document.
 		std::vector<std::pair<int32, BString> > notes;
@@ -1394,14 +1560,9 @@ BDocument::GetStyledText(BString* text, text_run_array** _runs) const
 					// A table as tab-separated lines in the default look.
 					if (block->Kind() != B_TABLE_BLOCK)
 						continue;
-					Run item;
-					item.offset = text->Length();
-					if (item.font.SetFamilyAndFace(fData->text.family,
-							B_REGULAR_FACE) != B_OK)
-						item.font = *be_plain_font;
-					item.font.SetSize(fData->text.size > 0 ? fData->text.size : 11);
-					item.color = fData->text.color;
-					runs.push_back(item);
+					runs.push_back(flat_run(text->Length(), fData->text.family,
+						0, fData->text.size > 0 ? fData->text.size : 11,
+						fData->text.color));
 					append_table_text(static_cast<BTable*>(block), text);
 					continue;
 				}
@@ -1441,17 +1602,12 @@ BDocument::GetStyledText(BString* text, text_run_array** _runs) const
 					}
 					if (c.field != B_FIELD_NONE)
 						continue;
-					Run item;
-					item.offset = text->Length();
 					const char* family = c.family[0] != '\0' ? c.family
 						: fData->text.family;
-					if (item.font.SetFamilyAndFace(family,
-							c.face != 0 ? c.face : B_REGULAR_FACE) != B_OK)
-						item.font = *be_plain_font;
-					item.font.SetSize(c.size > 0 ? c.size : fData->text.size);
-					item.color = c.color;
-					if (run->Length() > 0 || runs.empty())
-						runs.push_back(item);
+					if (run->Length() > 0 || runs.empty()) {
+						runs.push_back(flat_run(text->Length(), family, c.face,
+							c.size > 0 ? c.size : fData->text.size, c.color));
+					}
 					*text << label << run->Text();
 					label.Truncate(0);
 				}
@@ -1476,16 +1632,7 @@ BDocument::GetStyledText(BString* text, text_run_array** _runs) const
 		}
 		if (_runs == NULL)
 			return B_OK;
-		text_run_array* array = BTextView::AllocRunArray(runs.size());
-		if (array == NULL)
-			return B_NO_MEMORY;
-		for (size_t i = 0; i < runs.size(); i++) {
-			array->runs[i].offset = runs[i].offset;
-			array->runs[i].font = runs[i].font;
-			array->runs[i].color = runs[i].color;
-		}
-		*_runs = array;
-		return B_OK;
+		return write_flat_runs(runs, _runs);
 	} catch (const std::bad_alloc&) {
 		return B_NO_MEMORY;
 	}
@@ -1493,8 +1640,8 @@ BDocument::GetStyledText(BString* text, text_run_array** _runs) const
 
 
 status_t
-BDocument::SetToStyledText(const char* text, int32 length,
-	const text_run_array* runs)
+BDocument::SetToFlattenedStyledText(const char* text, int32 length,
+	const void* flatRuns, size_t flatSize)
 {
 	// Review 6.1: out of memory does not leave the library as an exception.
 	try {
@@ -1505,6 +1652,9 @@ BDocument::SetToStyledText(const char* text, int32 length,
 			return B_BAD_VALUE;
 		if (length < 0)
 			length = strlen(text);
+		std::vector<FlatRun> runs;
+		if (flatRuns != NULL && !read_flat_runs(flatRuns, flatSize, &runs))
+			return B_BAD_DATA;
 		page_setup setup;
 		default_page_setup(&setup, false);
 		if (CountSections() > 0)
@@ -1535,16 +1685,15 @@ BDocument::SetToStyledText(const char* text, int32 length,
 		int32 start = 0;
 		while (start < length) {
 			character_attributes c = fData->text;
-			if (runs != NULL && runs->count > 0) {
-				while (run + 1 < runs->count
-					&& runs->runs[run + 1].offset <= start)
+			int32 count = (int32)runs.size();
+			if (count > 0) {
+				while (run + 1 < count && runs[run + 1].offset <= start)
 					run++;
-				attributes_from_font(&c, runs->runs[run].font,
-					runs->runs[run].color);
+				attributes_from_flat_run(&c, runs[run]);
 			}
 			int32 end = length;
-			if (runs != NULL && run + 1 < runs->count)
-				end = std::min(end, (int32)runs->runs[run + 1].offset);
+			if (run + 1 < count)
+				end = std::min(end, runs[run + 1].offset);
 			// Up to the next line end, which starts a new paragraph.
 			const char* newline = (const char*)memchr(text + start, '\n',
 				end - start);
@@ -1564,6 +1713,26 @@ BDocument::SetToStyledText(const char* text, int32 length,
 		}
 		_EnsureParagraphs();
 		return B_OK;
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
+	}
+}
+
+status_t
+BDocument::SetToStyledText(const char* text, int32 length,
+	const text_run_array* runs)
+{
+	// N26: through the flattened form, read without BFont.
+	try {
+		if (runs == NULL || runs->count <= 0)
+			return SetToFlattenedStyledText(text, length, NULL, 0);
+		int32 size = 0;
+		void* flat = BTextView::FlattenRunArray(runs, &size);
+		if (flat == NULL)
+			return B_NO_MEMORY;
+		status_t status = SetToFlattenedStyledText(text, length, flat, size);
+		free(flat);
+		return status;
 	} catch (const std::bad_alloc&) {
 		return B_NO_MEMORY;
 	}

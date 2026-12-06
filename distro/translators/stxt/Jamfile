@@ -21,12 +21,22 @@ AddResources STXTTranslator : STXTTranslator.rdef ;
 local architectureObject ;
 for architectureObject in [ MultiArchSubDirSetup ] {
 	on $(architectureObject) {
+		# SPDX-SnippetBegin
+		# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		# SPDX-License-Identifier: MIT
+		# Review 1.23 (check of round 8): the text is decoded with ICU
+		# directly, with one converter for the whole text.
+		UseBuildFeatureHeaders icu ;
+		Includes [ FGristFiles STXTTranslator.cpp ]
+			: [ BuildFeatureAttribute icu : headers ] ;
+		local icuLibraries = [ BuildFeatureAttribute icu : libraries ] ;
+		# SPDX-SnippetEnd
 		Translator [ MultiArchDefaultGristFiles STXTTranslator ] :
 			STXTMain.cpp
 			STXTTranslator.cpp
 			STXTView.cpp
 			DocumentText.cpp
-			: be translation textencoding libr5doc.so
+			: be translation textencoding libr5doc.so $(icuLibraries)
 			[ MultiArchDefaultGristFiles libtranslatorsutils.a ]
 			[ TargetLibsupc++ ] localestub
 			: true

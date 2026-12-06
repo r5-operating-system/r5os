@@ -13,6 +13,7 @@
 #include <document/DocumentDefs.h>
 
 
+class BMallocIO;
 class BMessage;
 class BPositionIO;
 struct text_run_array;
@@ -102,6 +103,16 @@ public:
 			status_t			SetToStyledText(const char* text,
 									int32 length,
 									const text_run_array* runs);
+			// Added 6 Dec 2026. The same, with the runs flattened as
+			// BTextView::FlattenRunArray() writes them (the "STYL" part of
+			// styled text and the "styles" attribute). These need no
+			// app_server, so a program without a BApplication may call
+			// them; a family is kept by its name. runs may be NULL.
+			status_t			GetFlattenedStyledText(BString* text,
+									BMallocIO* runs) const;
+			status_t			SetToFlattenedStyledText(const char* text,
+									int32 length, const void* runs,
+									size_t size);
 
 			// The part of the document in `range` as a document of its own
 			// (one section with the page of the first), for the clipboard
