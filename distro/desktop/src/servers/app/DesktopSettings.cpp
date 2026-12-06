@@ -892,7 +892,18 @@ DesktopSettingsPrivate::UIColor(color_which which) const
 void
 DesktopSettingsPrivate::SetSubpixelAntialiasing(bool subpix)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// string widths can change (Desktop.cpp)
+	r5_font_generation_changed();
+// SPDX-SnippetEnd
 	gSubpixelAntialiasing = subpix;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	r5_font_generation_changed();
+// SPDX-SnippetEnd
 	Save(kAppearanceSettings);
 }
 
@@ -907,7 +918,18 @@ DesktopSettingsPrivate::SubpixelAntialiasing() const
 void
 DesktopSettingsPrivate::SetHinting(uint8 hinting)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// string widths can change (Desktop.cpp)
+	r5_font_generation_changed();
+// SPDX-SnippetEnd
 	gDefaultHintingMode = hinting;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	r5_font_generation_changed();
+// SPDX-SnippetEnd
 	Save(kFontSettings);
 }
 
@@ -922,7 +944,18 @@ DesktopSettingsPrivate::Hinting() const
 void
 DesktopSettingsPrivate::SetSubpixelAverageWeight(uint8 averageWeight)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// string widths can change (Desktop.cpp)
+	r5_font_generation_changed();
+// SPDX-SnippetEnd
 	gSubpixelAverageWeight = averageWeight;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	r5_font_generation_changed();
+// SPDX-SnippetEnd
 	Save(kAppearanceSettings);
 }
 
@@ -937,7 +970,18 @@ DesktopSettingsPrivate::SubpixelAverageWeight() const
 void
 DesktopSettingsPrivate::SetSubpixelOrderingRegular(bool subpixelOrdering)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// string widths can change (Desktop.cpp)
+	r5_font_generation_changed();
+// SPDX-SnippetEnd
 	gSubpixelOrderingRGB = subpixelOrdering;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	r5_font_generation_changed();
+// SPDX-SnippetEnd
 	Save(kAppearanceSettings);
 }
 
