@@ -194,24 +194,16 @@ def main():
     root = os.environ.get("TRTEST_ROOT")
     if root:
         with open(root, newline="") as f:
-            text = f.read().replace("
-", "
-")
+            text = f.read().replace("\r\n", "\n")
         with open(os.path.join(stage, "trtest-root"), "w",
-                  newline="
-") as f:
+                  newline="\n") as f:
             f.write(text)
         with open(os.path.join(stage, "trtest-root-job"), "w",
-                  newline="
-") as f:
-            f.write("job x-vnd.R5OS-trtest-root {
-"
-                    "	launch /bin/sh /boot/home/trtest-root
-"
-                    "	on initial_volumes_mounted
-"
-                    "}
-")
+                  newline="\n") as f:
+            f.write("job x-vnd.R5OS-trtest-root {\n"
+                    "\tlaunch /bin/sh /boot/home/trtest-root\n"
+                    "\ton initial_volumes_mounted\n"
+                    "}\n")
         planted["myfs/home/trtest-root"] = "trtest-root"
         planted["myfs/system/settings/launch/trtest-root"] = "trtest-root-job"
         commands.append("mkdir myfs/system/settings/launch")
