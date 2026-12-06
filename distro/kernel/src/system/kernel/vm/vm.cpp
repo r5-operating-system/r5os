@@ -43,6 +43,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <driver_settings.h>
+#include <r5_speed_stats.h>
 // SPDX-SnippetEnd
 #include <file_cache.h>
 #include <fs/fd.h>
@@ -287,7 +288,6 @@ static int32 sR5ZeroFaults;
 static int32 sR5CowFaults;
 static bigtime_t sR5SpeedReport;
 
-extern "C" void r5_read_ahead_counts(int32* _calls, int32* _pages);
 
 extern "C" void
 r5_speed_stats_init(void)
@@ -4547,10 +4547,10 @@ fault_get_page(PageFaultContext& context)
 
 			DEBUG_PAGE_ACCESS_END(page);
 			// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		r5_speed_count_fault(&sR5DiskFaults);
-		// SPDX-SnippetEnd
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			r5_speed_count_fault(&sR5DiskFaults);
+			// SPDX-SnippetEnd
 
 			// Since we needed to unlock everything temporarily, the area
 			// situation might have changed. So we need to restart the whole

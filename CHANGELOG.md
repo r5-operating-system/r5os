@@ -9,6 +9,43 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-06 - File cache read-ahead: fixes from review #4932 (F2 to F8)
+
+- Problem: the review of #4891 (`docs/reviews/READAHEAD-4891-2026-12.md`)
+  found that the read-ahead, which now uses Haiku's `PrecacheIO` path on
+  every sequential read, brings out old errors in that path, plus smaller
+  gaps in the R5 code and the test script.
+- F2: `PrecacheIO::IOFinished()` ignored the status and rounded a short read
+  up, so a failed or cut read left zero-filled pages in the cache as file
+  data. A failed read now counts no bytes, and a partly read page is kept
+  (rest zeroed) only when that rest lies past the end of the file.
+- F3: the end of the file is read under the cache lock and the byte count is
+  clamped to it before the pages are counted, also when a truncate put it
+  below the request. The prefetch loop clamps each read to the current end
+  under the cache lock before it allocates pages. A page whose `busy_io` was
+  cleared is freed before it would be zeroed.
+- F4: no read-ahead and no prefetch read go into a cache that
+  `file_cache_disable()` turned off; checked under the cache lock.
+- F5: one CPU prints the "R5 speed" line (`atomic_test_and_set64()` on the
+  report time); `sPageFaults` is read atomically; the unused
+  `r5_speed_stats_on()` is gone.
+- F6: when the prefetch gives up for want of pages or because the cache was
+  disabled, `r5_ahead_end` goes back, so the next read tries again.
+  `file_cache_set_size()` clamps `r5_ahead_end` to the new size. Not changed:
+  the pages a read-ahead reserved stay reserved while packagefs reads
+  synchronously; that is at most 32 pages until the call returns, the same
+  as Haiku's own `cache_prefetch_vnode()`.
+- F7: the R5 snippets no longer wrap unchanged Haiku lines in
+  `r5_prefetch_vnode()`; the disk-fault counter in `vm.cpp` has the
+  indentation of its block; `r5_speed_stats_init()` and
+  `r5_read_ahead_counts()` are declared in the new private header
+  `r5_speed_stats.h` (copied by `apply-kernel-bugs.py`).
+- F8: `speed2-measure.py` takes its WSL folder from `R5_WSL_BASE` (default
+  as before), removes its whole work folder unless `--keep`, and removes the
+  1 GB temporary file also when `bfs_shell` fails.
+- F1 (the compositor) was fixed on main in #4936, which this branch now has.
+- Limits: not built and not booted yet. No speed-up is claimed.
+
 ## 2026-12-06 - app_server: no freeze at Sign in from the compositor
 
 - **Problem:** two QEMU boots (Skia on Lavapipe, 6 Dec, during the #4891 read-ahead retest) froze at Sign in with "reference count is negative". Boot 1: `Compositor::_WaitComposeSlot` ← `_DrainComposeSlots` ← `SetHidden(true)` ← `Desktop::Deactivate` ← `AppServer::_ActivateDesktop` on the admin thread. Boot 2: `Compositor::_EndSplash` ← `_ComposeLoop`. Outside review PR #4932 (`docs/reviews/READAHEAD-4891-2026-12.md`, F1) found the cause: `SetHidden(true)` drains the compose slots holding `fComposeSlot`, but the compose thread drained them without it (paused or hidden pass) and `_PollPendingFence()` freed a slot without it. Two `clear()`s of the same `slotBuffers[slot]` at once released every `WindowBuffer` in it twice. The bug is on main; #4891 only made the timing likelier.

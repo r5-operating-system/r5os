@@ -26,6 +26,12 @@
 #include <vm/vm_page.h>
 #include <vm/VMCache.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_speed_stats.h>
+// SPDX-SnippetEnd
+
 #include "IORequest.h"
 #include "../vm/ModifiedPageQueue.h"
 
@@ -1122,8 +1128,7 @@ file_cache_control(const char* subsystem, uint32 function, void* buffer,
 static int32 sR5ReadAhead;
 static int32 sR5ReadAheadPages;
 
-extern "C" void r5_speed_stats_init(void);
-static void r5_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size,
+static bool r5_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size,
 	bool readAhead);
 
 
@@ -1172,7 +1177,15 @@ r5_read_ahead(file_cache_ref* ref, off_t offset, size_t bytes)
 	if (from < 0)
 		return;
 
-	r5_prefetch_vnode(ref->vnode, from, (size_t)window, true);
+	if (r5_prefetch_vnode(ref->vnode, from, (size_t)window, true))
+		return;
+
+	// Nothing was read because pages were short or the cache was disabled:
+	// let the next sequential read try this window again.
+	ref->cache->Lock();
+	if (ref->r5_ahead_end == from + window)
+		ref->r5_ahead_end = from;
+	ref->cache->Unlock();
 }
 // SPDX-SnippetEnd
 
@@ -1188,22 +1201,24 @@ r5_read_ahead(file_cache_ref* ref, off_t offset, size_t bytes)
 	does not apply: a file read from start to end reaches it after two thirds,
 	and would lose the read-ahead for the rest. Pages already cached are
 	skipped below anyway. The read-ahead also never waits for free pages.
+	Returns false when it gave up on part of the range for want of pages, or
+	because the cache was disabled, so the caller may try again later.
 */
-static void
+static bool
 r5_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size,
 	bool readAhead)
-// SPDX-SnippetEnd
 {
 	if (size == 0)
-		return;
+		return true;
 
 	VMCache* cache;
 	if (vfs_get_vnode_cache(vnode, &cache, false) != B_OK)
-		return;
+		return true;
 	if (cache->type != CACHE_TYPE_VNODE) {
 		cache->ReleaseRef();
-		return;
+		return true;
 	}
+// SPDX-SnippetEnd
 
 	file_cache_ref* ref = ((VMVnodeCache*)cache)->FileCacheRef();
 	off_t fileSize = cache->virtual_end;
@@ -1217,7 +1232,7 @@ r5_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size,
 		offset = 0;
 	if (offset >= fileSize || size == 0) {
 		cache->ReleaseRef();
-		return;
+		return true;
 	}
 	off_t remain = fileSize - offset;
 	if (size > (uint64)remain)
@@ -1235,25 +1250,34 @@ r5_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	if (offset >= fileSize || vm_page_num_unused_pages() < 2 * pagesCount
+	if (offset >= fileSize) {
+		cache->ReleaseRef();
+		return true;
+	}
+	if (vm_page_num_unused_pages() < 2 * pagesCount
 		|| (!readAhead
 			&& (3 * cache->page_count) > (2 * fileSize / B_PAGE_SIZE))) {
 		cache->ReleaseRef();
-		return;
+		return false;
 	}
+// SPDX-SnippetEnd
 
 	size_t bytesToRead = 0;
 	off_t lastOffset = offset;
 
 	vm_page_reservation reservation;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if (!readAhead)
 		vm_page_reserve_pages(&reservation, pagesCount, VM_PRIORITY_USER);
 	else if (!vm_page_try_reserve_pages(&reservation, pagesCount,
 			VM_PRIORITY_USER)) {
 		cache->ReleaseRef();
-		return;
+		return false;
 	}
 	bool issued = false;
+	bool gaveUp = false;
 // SPDX-SnippetEnd
 
 	cache->Lock();
@@ -1279,8 +1303,10 @@ r5_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size,
 			// read: a file_cache_disable() or a truncate may have happened
 			// since fileSize was read. No pages for a disabled cache, and none
 			// past the current end of the file.
-			if (ref->disabled_count > 0)
+			if (ref->disabled_count > 0) {
+				gaveUp = true;
 				break;
+			}
 			const off_t pageEnd = ROUNDUP(cache->virtual_end, B_PAGE_SIZE);
 			if (lastOffset >= pageEnd)
 				break;
@@ -1294,6 +1320,11 @@ r5_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size,
 				cache->Unlock();
 				delete io;
 				cache->Lock();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				gaveUp = true;
+// SPDX-SnippetEnd
 				break;
 			}
 
@@ -1326,7 +1357,12 @@ r5_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size,
 
 	cache->ReleaseRefAndUnlock();
 	vm_page_unreserve_pages(&reservation);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	return !gaveUp;
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -1581,6 +1617,14 @@ file_cache_set_size(void* _cacheRef, off_t newSize)
 	status_t status = cache->Resize(newSize, VM_PRIORITY_USER);
 		// Note, the priority doesn't really matter, since this cache doesn't
 		// reserve any memory.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A file cut and then grown again must not keep the old read-ahead
+	// mark, or the read-ahead stays off until reads pass the old end.
+	if (ref->r5_ahead_end > newSize)
+		ref->r5_ahead_end = newSize;
+// SPDX-SnippetEnd
 	return status;
 }
 

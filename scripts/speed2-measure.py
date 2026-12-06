@@ -27,7 +27,9 @@ import time
 
 sys.stdout.reconfigure(line_buffering=True)
 
-HAIKU = "/home/nickr/r5os/haiku"
+# The WSL folder with the Haiku tree; R5_WSL_BASE overrides it.
+BASE = os.environ.get("R5_WSL_BASE", "/home/nickr/r5os")
+HAIKU = os.path.join(BASE, "haiku")
 IMAGE = HAIKU + "/generated.x86_64/r5-os.image"
 BFS = (HAIKU + "/generated.x86_64/objects/linux/x86_64/release/tools/"
        "bfs_shell/bfs_shell")
@@ -139,13 +141,16 @@ def make_data_disk(path):
         raise SystemExit("data disk was not initialized")
     # The cold file: written here, so the guest finds none of it in its cache.
     cold = path + ".cold"
-    with open(cold, "wb") as handle:
-        block = bytes(range(256)) * 4096
-        for _ in range(1024):
-            handle.write(block)
-    text = bfs(path, ["cp :%s myfs/big-cold.bin" % cold,
-                      "chmod 644 myfs/big-cold.bin"], timeout=1800)
-    os.remove(cold)
+    try:
+        with open(cold, "wb") as handle:
+            block = bytes(range(256)) * 4096
+            for _ in range(1024):
+                handle.write(block)
+        text = bfs(path, ["cp :%s myfs/big-cold.bin" % cold,
+                          "chmod 644 myfs/big-cold.bin"], timeout=1800)
+    finally:
+        if os.path.exists(cold):
+            os.remove(cold)
     if "Unmounting FS failed" in text:
         sys.stderr.write(text)
         raise SystemExit("cold file was not written to the data disk")
@@ -232,7 +237,7 @@ def main():
 
     out = os.path.join(ROOT, "generated", "speed2", label)
     os.makedirs(out, exist_ok=True)
-    work = os.path.join("/home/nickr/r5os", "speed2-" + label)
+    work = os.path.join(BASE, "speed2-" + label)
     os.makedirs(work, exist_ok=True)
     image = os.path.join(work, "r5-os.image")
     data = os.path.join(work, "data.image")
@@ -375,10 +380,8 @@ def main():
         print("FAIL no run.txt")
         code = 1
     if not keep:
-        for path in (image, data):
-            if os.path.exists(path):
-                os.remove(path)
-        print("removed private image copies")
+        shutil.rmtree(work, ignore_errors=True)
+        print("removed the private image copies and", work)
     return code
 
 
