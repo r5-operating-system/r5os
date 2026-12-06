@@ -4249,13 +4249,15 @@ static const bigtime_t kR5OomPollInterval = 500000;
 static const bigtime_t kR5OomRequestAge = 1000000;
 	// a fault has waited 1 s and still has no memory
 static const bigtime_t kR5OomCriticalAge = 3000000;
-	// memory or pages stayed critical for 3 s
+	// reservable memory (commit) stayed critical for 3 s
+static const int32 kR5OomChainDepth = 8;
 static const bigtime_t kR5OomVictimWait = 10000000;
 	// the last closed team gets this long to exit
 static const bigtime_t kR5OomLockWait = 100000;
 static const int32 kR5OomClosedSlots = 8;
 
-// Never closed. Tracker and Deskbar may be: launch_daemon restarts them.
+// Never closed, when they run as root. Tracker and Deskbar may be:
+// launch_daemon restarts them.
 static const char* const kR5OomProtectedTeams[] = {
 	"app_server",
 	"registrar",
@@ -4280,9 +4282,19 @@ static int64 sR5OomFirstRequest = 0;
 static sem_id sR5OomSem = -1;
 
 
+/*!	A system team: one of the names above, run by root (real and effective
+	uid 0). The system launch_daemon starts all of them as root; a person's
+	program cannot get uid 0, so naming a program "app_server" does not
+	protect it. The path of the main image is not used: the image list is
+	filled from user space (_kern_register_image()), and its lock is held
+	across allocations (copy_images()), so the killer could block on it.
+*/
 static bool
-r5_oom_is_protected(const char* name)
+r5_oom_is_protected(Team* team, const char* name)
 {
+	if (team->real_uid != 0 || team->effective_uid != 0)
+		return false;
+
 	for (int32 i = 0; kR5OomProtectedTeams[i] != NULL; i++) {
 		if (strcmp(name, kR5OomProtectedTeams[i]) == 0)
 			return true;
@@ -4291,10 +4303,56 @@ r5_oom_is_protected(const char* name)
 }
 
 
-/*!	The committed anonymous memory of a team: the commitment of the RAM cache
-	of each of its areas. When the address space lock is not free within
-	kR5OomLockWait (its owner may itself wait for memory), the mapped size is
-	used instead, so the killer never blocks here.
+/*!	The committed anonymous memory behind one area: each RAM cache of its
+	cache chain counts with its commitment divided by the number of its
+	users (areas and consumer caches). Memory shared after fork() lives in a
+	source cache of both teams, so it is split between them and a child
+	cannot hide behind its parent. Caches are only try-locked; when one is
+	busy, the walk stops there.
+*/
+static uint64
+r5_oom_area_memory(VMArea* area)
+{
+	VMCache* cache = area->cache;
+	if (cache == NULL)
+		return 0;
+	if (!cache->TryLock())
+		return cache->type == CACHE_TYPE_RAM ? cache->Commitment() : 0;
+
+	VMCache* locked[kR5OomChainDepth];
+	int32 lockedCount = 0;
+	locked[lockedCount++] = cache;
+
+	uint64 memory = 0;
+	VMCache* current = cache;
+	while (true) {
+		if (current->type == CACHE_TYPE_RAM) {
+			uint32 users = current->areas.Count() + current->consumers.Count();
+			memory += current->Commitment() / std::max(users, (uint32)1);
+		}
+
+		VMCache* source = current->source;
+		if (source == NULL || lockedCount == kR5OomChainDepth
+			|| !source->TryLock()) {
+			break;
+		}
+		locked[lockedCount++] = source;
+		current = source;
+	}
+
+	// bottom first, each with its consumer still locked
+	while (lockedCount > 1)
+		locked[--lockedCount]->Unlock(true);
+	locked[0]->Unlock();
+
+	return memory;
+}
+
+
+/*!	The committed anonymous memory of a team (r5_oom_area_memory() of each
+	area). When the address space lock is not free within kR5OomLockWait
+	(its owner may itself wait for memory), the mapped size is used instead,
+	so the killer never blocks here.
 */
 static uint64
 r5_oom_team_memory(team_id id)
@@ -4307,9 +4365,7 @@ r5_oom_team_memory(team_id id)
 	if (addressSpace->ReadLockWithTimeout(kR5OomLockWait) == B_OK) {
 		for (VMAddressSpace::AreaIterator it = addressSpace->GetAreaIterator();
 				VMArea* area = it.Next();) {
-			VMCache* cache = area->cache;
-			if (cache != NULL && cache->type == CACHE_TYPE_RAM)
-				memory += cache->Commitment();
+			memory += r5_oom_area_memory(area);
 		}
 		addressSpace->ReadUnlock();
 	} else
@@ -4337,7 +4393,7 @@ r5_oom_close_one_team(const char* reason)
 
 		char name[B_OS_NAME_LENGTH];
 		strlcpy(name, team->Name(), sizeof(name));
-		if (r5_oom_is_protected(name))
+		if (r5_oom_is_protected(team, name))
 			continue;
 
 		uint64 memory = r5_oom_team_memory(team->id);
@@ -4387,8 +4443,10 @@ r5_oom_killer(void*)
 			acquire_sem_etc(sR5OomSem, count, B_RELATIVE_TIMEOUT, 0);
 
 		const bigtime_t now = system_time();
-		if (low_resource_state(B_KERNEL_RESOURCE_MEMORY
-				| B_KERNEL_RESOURCE_PAGES) >= B_LOW_RESOURCE_CRITICAL) {
+		// Only reservable memory (commit). Few free pages alone, as during a
+		// large file copy, the page daemon resolves from the page cache.
+		if (low_resource_state(B_KERNEL_RESOURCE_MEMORY)
+				>= B_LOW_RESOURCE_CRITICAL) {
 			if (criticalSince == 0)
 				criticalSince = now;
 		} else
@@ -4889,9 +4947,28 @@ vm_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
 	size_t reservePages = 2 + context.map->MaxPagesNeededToMap(originalAddress,
 		originalAddress);
 	context.addressSpaceLocker.Unlock();
-	vm_page_reserve_pages(&context.reservation, reservePages,
-		addressSpace == VMAddressSpace::Kernel()
-			? VM_PRIORITY_SYSTEM : VM_PRIORITY_USER);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ * A fault in a team's address space that can give up (a user fault, a
+ * caught user copy, or a caller that wires pages) stops waiting for pages
+ * when its thread is being killed, so a team the out-of-memory killer
+ * closed can exit (docs/KERNEL.md, "Out of memory").
+ */
+	const bool killable = addressSpace != VMAddressSpace::Kernel()
+		&& (isUser || wirePage != NULL
+			|| thread_get_current_thread()->fault_handler != NULL);
+	if (killable) {
+		if (r5_vm_page_reserve_pages_killable(&context.reservation,
+				reservePages, VM_PRIORITY_USER) != B_OK) {
+			return B_INTERRUPTED;
+		}
+	} else {
+		vm_page_reserve_pages(&context.reservation, reservePages,
+			addressSpace == VMAddressSpace::Kernel()
+				? VM_PRIORITY_SYSTEM : VM_PRIORITY_USER);
+	}
+/* SPDX-SnippetEnd */
 
 #ifdef TRACE_FAULTS
 	const bool logFaults = true;
@@ -5104,9 +5181,12 @@ vm_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
 							= system_time() + kR5OomFaultWait;
 						while (status == B_NO_MEMORY) {
 							status_t waitStatus
-								= r5_oom_wait_for_memory(deadline, false);
-							if (waitStatus != B_OK)
+								= r5_oom_wait_for_memory(deadline, killable);
+							if (waitStatus != B_OK) {
+								if (waitStatus == B_INTERRUPTED)
+									status = B_INTERRUPTED;
 								break;
+							}
 							if (object_cache_reserve(mappingCache, 1, 0) == B_OK)
 								status = B_OK;
 						}

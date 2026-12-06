@@ -43,6 +43,7 @@ def install_kernel_sources() -> None:
         "headers/private/kernel/r5_oom.h",
         "headers/private/kernel/vm/VMAddressSpace.h",
         "src/system/kernel/system_info.cpp",
+        "src/system/kernel/vm/vm_page.cpp",
         "headers/private/kernel/arch/vm.h",
         "src/system/runtime_loader/arch/x86_64/arch_relocate.cpp",
         "src/system/runtime_loader/export.cpp",

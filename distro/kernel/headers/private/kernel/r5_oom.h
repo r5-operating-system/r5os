@@ -17,6 +17,9 @@
 #include <OS.h>
 
 
+struct vm_page_reservation;
+
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -31,6 +34,13 @@ void r5_oom_init_post_thread(void);
    killable is true, B_INTERRUPTED once the calling thread is being killed.
    Must be called without locks. */
 status_t r5_oom_wait_for_memory(bigtime_t deadline, bool killable);
+
+/* Like vm_page_reserve_pages(), but the wait for free pages ends when the
+   calling thread is being killed. Returns B_OK with the pages reserved, or
+   B_INTERRUPTED with nothing reserved (reservation->count is 0 then). For a
+   page fault that can give up, so a closed team can really exit. */
+status_t r5_vm_page_reserve_pages_killable(
+	struct vm_page_reservation* reservation, uint32 count, int priority);
 
 /* True when team was closed by the out-of-memory killer. Fills in its name
    (nameSize bytes) and the committed anonymous memory it had (bytes). The
