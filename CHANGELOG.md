@@ -9,6 +9,32 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-06 - File cache read-ahead: QEMU rerun after the review fixes
+
+- Tested: this branch (head f5fdd3e89df: main with the compositor fix #4936,
+  plus the #4932 fixes F2 to F8), built with `scripts/build-locked.sh`, one
+  boot in QEMU (KVM, 12 CPUs, 4 GB, Lavapipe) with `r5_speed_stats true`,
+  `scripts/speed2-measure.py`. Not the reference machine.
+- Sign in went through. app_server stayed team 133 through the launches,
+  Tracker, both 1 GB copies and `app_quit_stress`.
+- Cold copy (a 1 GB file the host wrote before the boot, so read from the
+  disk): 39.6 s, plus 1.3 s fsync. In that copy the read-ahead started 8,193
+  reads of 262,170 pages in all, which is the whole file (262,144 pages).
+- Warm copy (a 1 GB file the guest had just written): 3.5 s, plus 7.3 s
+  fsync. The file was in the cache: 5 read-ahead reads, 44 pages.
+- There is no run of the same image without the read-ahead, so these times
+  say nothing about a speed-up, and none is claimed.
+- `app_quit_stress` did not get through: in 30 s the zero-fill faults rose
+  by about 240,000 pages (about 1 GB of anonymous memory, while the read-ahead
+  did 19 reads), a client failed to start ("Failed to reserve 4096 bytes of
+  RAM", `malloc_init mmap1 failed`), and the kernel stopped in
+  `vm_soft_fault: failed to allocate mapping object` on a Lavapipe thread.
+  The tool printed PASS with only 1 team, which is wrong. `window_stress` did
+  not run. That memory is committed anonymous memory, which cached file
+  pages do not count against; whether the read-ahead plays any part was not
+  tested.
+- Log: `generated/speed2/readahead-4891-r2/serial.log` (not in git).
+
 ## 2026-12-06 - File cache read-ahead: fixes from review #4932 (F2 to F8)
 
 - Problem: the review of #4891 (`docs/reviews/READAHEAD-4891-2026-12.md`)
