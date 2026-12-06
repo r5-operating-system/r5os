@@ -204,6 +204,13 @@ BEquation::MakeEmpty()
 
 
 bool
+BEquation::WasCut() const
+{
+	return fData != NULL && fData->equation.cut;
+}
+
+
+bool
 BEquation::IsDisplay() const
 {
 	return fData != NULL && fData->equation.display;

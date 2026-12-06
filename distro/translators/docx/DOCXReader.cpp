@@ -3995,6 +3995,9 @@ Reader::_KeepEquation(pugi::xml_node node, const TextProperties& text)
 	if (lines <= 1
 		&& equation.SetTo(source.text.c_str(), B_EQUATION_OFFICE_MATH) == B_OK
 		&& !equation.IsEmpty()) {
+		// Check of round 8, N11: a matrix or nesting past the limits.
+		if (equation.WasCut())
+			_Lose("equation parts");
 		int32 id = fDocument.AddEquation(equation);
 		if (id != 0) {
 			TextProperties mark = text;

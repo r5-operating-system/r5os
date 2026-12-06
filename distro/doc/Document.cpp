@@ -2992,8 +2992,13 @@ BDocument::_SetShared(const BMessage* archive)
 		}
 		if (!same) {
 			entry.equation.SetTo(entry.officeMath, B_EQUATION_OFFICE_MATH);
-			if (mathML[0] != '\0')
-				EquationAccess::Tree(entry.equation).mathML = mathML;
+			// Check of round 8, N21 and N3: only one well-formed <math>
+			// element is kept as the MathML a writer copies; anything else
+			// is dropped and the MathML is written from the tree.
+			std::string normal;
+			if (mathML[0] != '\0'
+				&& EquationTree::NormalMathML(mathML, normal))
+				EquationAccess::Tree(entry.equation).mathML.swap(normal);
 			EquationAccess::Tree(entry.equation).linear = linear;
 		}
 		fData->equations.push_back(entry);

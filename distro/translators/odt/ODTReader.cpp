@@ -3072,8 +3072,12 @@ Reader::_KeepEquation(pugi::xml_node frame, const TextProperties& text)
 		BEquation equation;
 		int32 id = 0;
 		if (equation.SetTo(source.text.c_str(), B_EQUATION_MATHML) == B_OK
-			&& !equation.IsEmpty())
+			&& !equation.IsEmpty()) {
+			// Check of round 8, N11: a table or nesting past the limits.
+			if (equation.WasCut())
+				_Lose("equation parts");
 			id = fDocument.AddEquation(equation);
+		}
 		if (id != 0) {
 			TextProperties mark = text;
 			mark.attributes.field = B_FIELD_EQUATION;

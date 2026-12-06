@@ -75,6 +75,13 @@ public:
 			void				GetFrameSize(float fontSize, float* width,
 									float* height) const;
 
+			// Added 6 Dec 2026 (check of round 8, N11). True when the text
+			// given to SetTo() held more than an equation keeps: more than
+			// 1000 rows or 64 columns in a matrix, nesting past the limit,
+			// or more elements than are read. The rest was left out; a
+			// reader tells the person so.
+			bool				WasCut() const;
+
 private:
 	friend struct EquationAccess;
 

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  *
  * SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+ * SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the WordCraft contributors
  * SPDX-License-Identifier: MIT
  * Ported from WordCraft crates/doc/src/math_edit.rs at
  * 2d9790c3743bd565f8708f85b448b69c93a739bd (MIT).
@@ -293,14 +293,22 @@ InsertNodes(Arg& root, const Position& at, Arg nodes)
 }
 
 
+// Check of round 8, N4: what ParseLinear() reads (kMaxInput in
+// EquationLinear.cpp).
+static const size_t kMaxBuildUp = 20000;
+
+
 static Arg
 merge_shallow(Arg arg)
 {
 	Arg out;
 	out.reserve(arg.size());
 	for (Node& node : arg) {
+		// Check of round 8, N9: a run that starts with a line break
+		// (m:brk) stays a run of its own, as in MergeRuns().
 		if (node.kind == kRun && !out.empty() && out.back().kind == kRun
-			&& out.back().run.SameLook(node.run)) {
+			&& out.back().run.SameLook(node.run)
+			&& node.run.lineBreak < 0) {
 			out.back().run.text += node.run.text;
 			continue;
 		}
@@ -923,16 +931,28 @@ plain(const Node& node)
 {
 	switch (node.kind) {
 		case kRun:
+			// Check of round 8, N9 and N4: a line break is kept too.
 			return !node.run.normal && !node.run.literal
 				&& node.run.script == kScriptRoman && !node.run.hasColor
-				&& node.run.size < 0 && node.run.font.empty();
+				&& node.run.size < 0 && node.run.font.empty()
+				&& node.run.lineBreak < 0;
 		// Arrays and matrices are finished pieces; typing after them builds
 		// up on its own.
 		case kEquationArray:
 		case kMatrix:
 			return false;
 		default:
-			return true;
+		{
+			// Check of round 8, N4: a structure is plain only when the
+			// linear format gives it back as it is, with its children's
+			// colour, bold, normal text and its own flags (limit place,
+			// grow, hide, strike, zero width). Anything else is left alone.
+			Arg one(1, node);
+			std::u32string text = ToLinear(one);
+			if (text.size() > kMaxBuildUp)
+				return false;
+			return MergeRuns(ParseLinear(text)) == MergeRuns(one);
+		}
 	}
 }
 
@@ -985,7 +1005,9 @@ BuildUp(Arg& root, const Position& at, Position& out)
 		return false;
 	}
 	std::u32string text = ToLinear(region);
-	if (!builds(text)) {
+	// Check of round 8, N4: ParseLinear() reads at most kMaxBuildUp
+	// characters; a longer region is not rewritten.
+	if (text.size() > kMaxBuildUp || !builds(text)) {
 		Tidy(root);
 		return false;
 	}

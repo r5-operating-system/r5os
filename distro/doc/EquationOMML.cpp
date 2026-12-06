@@ -38,6 +38,9 @@ namespace EquationTree {
 
 static const size_t kMaxElements = 250000;
 
+// Check of round 8, N11: set when the source held more than is kept.
+static thread_local bool sCut = false;
+
 
 // #pragma mark - reading
 
@@ -167,8 +170,10 @@ static Arg
 arg(pugi::xml_node e, size_t depth)
 {
 	Arg out;
-	if (depth > kMaxDepth)
+	if (depth > kMaxDepth) {
+		sCut = true;
 		return out;
+	}
 	for (pugi::xml_node k = e.first_child(); k; k = k.next_sibling()) {
 		if (k.type() == pugi::node_element)
 			node(k, depth, out);
@@ -217,7 +222,11 @@ run_text(pugi::xml_node r)
 			const char* hex = c.attribute("w:char").value();
 			char* end;
 			unsigned long code = strtoul(hex, &end, 16);
-			if (end == hex || code < 0x20 || code > 0x10FFFF)
+			// Check of round 8, N23: no surrogate halves and no
+			// non-characters U+FFFE and U+FFFF; XML cannot hold them.
+			if (end == hex || code < 0x20 || code > 0x10FFFF
+				|| (code >= 0xD800 && code <= 0xDFFF) || code == 0xFFFE
+				|| code == 0xFFFF)
 				continue;
 			std::string f = c.attribute("w:font").value();
 			if (f.empty())
@@ -333,6 +342,11 @@ read_run(pugi::xml_node r, Run& out)
 static void
 node(pugi::xml_node k, size_t depth, Arg& out)
 {
+	// Check of round 8, N16: every way in stops at kMaxDepth, w:sdt too.
+	if (depth > kMaxDepth) {
+		sCut = true;
+		return;
+	}
 	size_t d = depth + 1;
 	const char* name = k.name();
 	if (strcmp(name, "m:r") == 0) {
@@ -451,20 +465,29 @@ node(pugi::xml_node k, size_t depth, Arg& out)
 			long count = countText != NULL ? atol(countText) : 1;
 			if (count < 1)
 				count = 1;
-			if (count > 64)
-				count = 64;
-			for (long i = 0; i < count && columns.size() < 64; i++)
+			if (count > (long)kMaxMatrixColumns)
+				count = kMaxMatrixColumns;
+			for (long i = 0; i < count
+					&& columns.size() < kMaxMatrixColumns; i++)
 				columns.push_back(jc);
 		}
 		std::vector<std::vector<Arg> > rows;
-		for (pugi::xml_node mr = k.child("m:mr");
-				mr && rows.size() < kMaxMatrixRows;
+		for (pugi::xml_node mr = k.child("m:mr"); mr;
 				mr = mr.next_sibling("m:mr")) {
+			// Check of round 8, N11: what is left out is told.
+			if (rows.size() >= kMaxMatrixRows) {
+				sCut = true;
+				break;
+			}
 			std::vector<Arg> row;
-			for (pugi::xml_node e = mr.child("m:e");
-					e && row.size() < kMaxMatrixColumns;
-					e = e.next_sibling("m:e"))
+			for (pugi::xml_node e = mr.child("m:e"); e;
+					e = e.next_sibling("m:e")) {
+				if (row.size() >= kMaxMatrixColumns) {
+					sCut = true;
+					break;
+				}
 				row.push_back(arg(e, d));
+			}
 			rows.push_back(std::move(row));
 		}
 		out.push_back(MakeMatrix(std::move(rows), std::move(columns)));
@@ -556,6 +579,7 @@ ReadOfficeMath(const std::string& xml, Equation& equation)
 		return false;
 	if (count_elements(document) > kMaxElements)
 		return false;
+	sCut = false;
 	pugi::xml_node para = find_element(document, "m:oMathPara");
 	pugi::xml_node math;
 	equation.display = false;
@@ -574,6 +598,7 @@ ReadOfficeMath(const std::string& xml, Equation& equation)
 	string_writer writer;
 	math.print(writer, "", pugi::format_raw, pugi::encoding_utf8);
 	equation.officeMath = writer.text;
+	equation.cut = sCut;
 	return true;
 }
 
@@ -1097,6 +1122,46 @@ is_well_formed(const std::string& xml)
 		return false;
 	if (count_elements(document) > kMaxElements)
 		return false;
+	// Check of round 8, N1: the markup is copied into word/document.xml,
+	// which declares m, w and r only, and has its own relationships. A
+	// name with another prefix (mc, w14, ...) or a relationship (r:id) is
+	// not copied; the tree is written instead.
+	struct Prefixes : pugi::xml_tree_walker {
+		bool	ok = true;
+
+		static bool Allowed(const char* name, bool attribute)
+		{
+			const char* colon = strchr(name, ':');
+			if (colon == NULL)
+				return false;
+			size_t length = colon - name;
+			if ((length == 1 && (name[0] == 'm' || name[0] == 'w'))
+				|| (attribute && length == 3 && strncmp(name, "xml", 3) == 0))
+				return true;
+			return false;
+		}
+
+		virtual bool for_each(pugi::xml_node& node)
+		{
+			if (node.type() != pugi::node_element)
+				return true;
+			if (!Allowed(node.name(), false)) {
+				ok = false;
+				return false;
+			}
+			for (pugi::xml_attribute a = node.first_attribute(); a;
+					a = a.next_attribute()) {
+				if (!Allowed(a.name(), true)) {
+					ok = false;
+					return false;
+				}
+			}
+			return true;
+		}
+	} prefixes;
+	document.traverse(prefixes);
+	if (!prefixes.ok)
+		return false;
 	int elements = 0;
 	for (pugi::xml_node n = document.first_child(); n; n = n.next_sibling()) {
 		if (n.type() == pugi::node_element)
@@ -1117,7 +1182,10 @@ WriteOfficeMath(const Equation& equation)
 	if (equation.display) {
 		w.open("m:oMathPara");
 		const std::string& jc = equation.justify;
-		if (jc == "center" || jc == "left" || jc == "right") {
+		// Check of round 8, N10: centerGroup, which the reader keeps, is
+		// written back too.
+		if (jc == "center" || jc == "left" || jc == "right"
+			|| jc == "centerGroup") {
 			w.open("m:oMathParaPr");
 			w.val("m:jc", jc.c_str());
 			w.close("m:oMathParaPr");

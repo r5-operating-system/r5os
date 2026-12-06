@@ -41,6 +41,26 @@ namespace EquationTree {
 static const char* const kNamespace = "http://www.w3.org/1998/Math/MathML";
 static const char* const kUnicodeMath = "application/x-unicodemath";
 static const size_t kMaxNodes = 20000;
+// Check of round 8, N17: elements in a formula, as for Office Math, and
+// the bytes of text read from one element.
+static const size_t kMaxElements = 250000;
+static const size_t kMaxElementText = 1024 * 1024;
+// Check of round 8, N2: the longest UnicodeMath annotation used; a longer
+// one is left for the tree (ParseLinear() reads 20000 characters).
+static const size_t kMaxAnnotation = 20000;
+
+// Check of round 8, N11: set when the source held more than is kept.
+static thread_local bool sCut = false;
+
+
+// Check of round 8, N23: the characters XML 1.0 allows.
+static bool
+xml_char_ok(char32_t c)
+{
+	return c == '\t' || c == '\n' || c == '\r'
+		|| (c >= 0x20 && c <= 0xD7FF) || (c >= 0xE000 && c <= 0xFFFD)
+		|| (c >= 0x10000 && c <= 0x10FFFF);
+}
 
 
 static std::string
@@ -53,9 +73,8 @@ esc(const std::u32string& s)
 			case '<': o += "&lt;"; break;
 			case '>': o += "&gt;"; break;
 			case '"': o += "&quot;"; break;
-			case 0x0C: case 0x0E: break;
 			default:
-				if (c < 0x20 && c != '\t' && c != '\n' && c != '\r')
+				if (!xml_char_ok(c))
 					break;
 				o += ToUTF8(c);
 		}
@@ -550,13 +569,25 @@ trim(const std::string& s)
 static void
 text_into(pugi::xml_node e, std::string& s, size_t depth)
 {
-	if (depth > kMaxDepth)
+	if (depth > kMaxDepth) {
+		sCut = true;
 		return;
+	}
 	for (pugi::xml_node c = e.first_child(); c; c = c.next_sibling()) {
+		// Check of round 8, N17: at most kMaxElementText bytes.
+		if (s.size() > kMaxElementText) {
+			sCut = true;
+			s.resize(kMaxElementText);
+			return;
+		}
 		if (c.type() == pugi::node_pcdata || c.type() == pugi::node_cdata)
 			s += c.value();
 		else if (c.type() == pugi::node_element)
 			text_into(c, s, depth + 1);
+	}
+	if (s.size() > kMaxElementText) {
+		sCut = true;
+		s.resize(kMaxElementText);
 	}
 }
 
@@ -575,8 +606,14 @@ elements(pugi::xml_node e)
 {
 	std::vector<pugi::xml_node> out;
 	for (pugi::xml_node c = e.first_child(); c; c = c.next_sibling()) {
-		if (c.type() == pugi::node_element)
-			out.push_back(c);
+		if (c.type() != pugi::node_element)
+			continue;
+		// Check of round 8, N17: no more than the tree can take.
+		if (out.size() >= kMaxNodes) {
+			sCut = true;
+			break;
+		}
+		out.push_back(c);
 	}
 	return out;
 }
@@ -700,8 +737,10 @@ has_word(const char* list, const char* word)
 static Arg
 elem(pugi::xml_node e, size_t depth, size_t& budget)
 {
-	if (depth > kMaxDepth || budget == 0)
+	if (depth > kMaxDepth || budget == 0) {
+		sCut = true;
 		return Arg();
+	}
 	budget--;
 	size_t d = depth + 1;
 	Arg out;
@@ -880,16 +919,25 @@ elem(pugi::xml_node e, size_t depth, size_t& budget)
 		for (pugi::xml_node r : elements(e)) {
 			if (is(r, "mlabeledtr"))
 				labelled = true;
-			if ((is(r, "mtr") || is(r, "mlabeledtr"))
-				&& rowElements.size() < 256)
-				rowElements.push_back(r);
+			// Check of round 8, N11: the same limits as Office Math
+			// (EquationTree.h), so nothing is cut later without a word.
+			if (is(r, "mtr") || is(r, "mlabeledtr")) {
+				if (rowElements.size() < kMaxMatrixRows)
+					rowElements.push_back(r);
+				else
+					sCut = true;
+			}
 		}
 		std::vector<std::vector<Arg> > rows;
 		for (pugi::xml_node r : rowElements) {
 			std::vector<Arg> row;
 			for (pugi::xml_node c : elements(r)) {
-				if (is(c, "mtd") && row.size() < 256)
+				if (!is(c, "mtd"))
+					continue;
+				if (row.size() < kMaxMatrixColumns)
 					row.push_back(children(c, d, budget));
+				else
+					sCut = true;
 			}
 			rows.push_back(std::move(row));
 		}
@@ -920,7 +968,8 @@ elem(pugi::xml_node e, size_t depth, size_t& budget)
 				if (end == std::string::npos)
 					end = s.size();
 				std::string a = s.substr(start, end - start);
-				if (!a.empty()) {
+				// Check of round 8, N17: one word a column.
+				if (!a.empty() && columns.size() < kMaxMatrixColumns) {
 					columns.push_back(a == "left" ? kColumnLeft
 						: a == "right" ? kColumnRight : kColumnCenter);
 				}
@@ -933,6 +982,8 @@ elem(pugi::xml_node e, size_t depth, size_t& budget)
 			for (pugi::xml_node c : elements(rowElements[0])) {
 				if (!is(c, "mtd"))
 					continue;
+				if (cells.size() >= kMaxMatrixColumns)
+					break;
 				const char* a = attribute(c, "columnalign");
 				int jc = kColumnCenter;
 				if (a != NULL && strcmp(a, "left") == 0)
@@ -1041,12 +1092,74 @@ find_math(pugi::xml_node root)
 }
 
 
+static size_t
+count_elements(pugi::xml_node root)
+{
+	struct Counter : pugi::xml_tree_walker {
+		size_t count = 0;
+		virtual bool for_each(pugi::xml_node& node)
+		{
+			if (node.type() == pugi::node_element)
+				count++;
+			return count <= kMaxElements;
+		}
+	} counter;
+	root.traverse(counter);
+	return counter.count;
+}
+
+
+//! The <math> element alone, as raw XML.
+struct MathWriter : pugi::xml_writer {
+	std::string	text;
+
+	virtual void write(const void* data, size_t size)
+	{
+		text.append(static_cast<const char*>(data), size);
+	}
+};
+
+
 bool
-ReadMathML(const std::string& xml, Equation& equation)
+NormalMathML(const std::string& xml, std::string& out)
 {
 	pugi::xml_document document;
 	if (!document.load_buffer(xml.data(), xml.size(),
 			pugi::parse_default | pugi::parse_ws_pcdata, pugi::encoding_auto))
+		return false;
+	if (count_elements(document) > kMaxElements)
+		return false;
+	// One element, the <math>, and nothing else but an XML declaration,
+	// comments and space.
+	pugi::xml_node math;
+	for (pugi::xml_node n = document.first_child(); n; n = n.next_sibling()) {
+		if (n.type() == pugi::node_element) {
+			if (math)
+				return false;
+			math = n;
+		} else if (n.type() == pugi::node_pcdata
+			|| n.type() == pugi::node_cdata)
+			return false;
+	}
+	if (!math || strcasecmp(local(math.name()), "math") != 0)
+		return false;
+	MathWriter writer;
+	math.print(writer, "", pugi::format_raw, pugi::encoding_utf8);
+	out.swap(writer.text);
+	return true;
+}
+
+
+bool
+ReadMathML(const std::string& xml, Equation& equation)
+{
+	sCut = false;
+	pugi::xml_document document;
+	if (!document.load_buffer(xml.data(), xml.size(),
+			pugi::parse_default | pugi::parse_ws_pcdata, pugi::encoding_auto))
+		return false;
+	// Check of round 8, N17: a formula of more elements is not read.
+	if (count_elements(document) > kMaxElements)
 		return false;
 	pugi::xml_node math = find_math(document);
 	if (!math)
@@ -1063,27 +1176,40 @@ ReadMathML(const std::string& xml, Equation& equation)
 		for (pugi::xml_node a : elements(semantics)) {
 			const char* encoding = attribute(a, "encoding");
 			if (is(a, "annotation") && encoding != NULL
-				&& strcasecmp(encoding, kUnicodeMath) == 0
-				&& !trim(text_of(a)).empty()) {
-				linear = FromUTF8(text_of(a));
+				&& strcasecmp(encoding, kUnicodeMath) == 0) {
+				std::u32string text = FromUTF8(trim(text_of(a)));
+				// Check of round 8, N2 and N17: one that ParseLinear()
+				// would cut is not used; the tree is read instead.
+				if (!text.empty() && text.size() <= kMaxAnnotation)
+					linear = text;
 				break;
 			}
 		}
 		break;
 	}
+	sCut = false;
 	if (linear.empty()) {
+		// Check of round 8, N2: a formula from another program is read as
+		// a tree, so normal text, spaces, alignment, strikes and phantoms
+		// stay; only R5's own annotation goes through the linear format.
 		size_t budget = kMaxNodes;
-		linear = ToLinear(MergeRuns(children(math, 0, budget)));
+		equation.nodes = MergeRuns(children(math, 0, budget));
+	} else {
+		std::u32string clean;
+		for (char32_t c : linear) {
+			if (c >= 0x20 && !(c >= 0x7F && c < 0xA0))
+				clean += c;
+		}
+		equation.nodes = ParseLinear(FromUTF8(trim(ToUTF8(clean))));
 	}
-	std::u32string clean;
-	for (char32_t c : linear) {
-		if (c >= 0x20 && !(c >= 0x7F && c < 0xA0))
-			clean += c;
-	}
-	equation.nodes = ParseLinear(FromUTF8(trim(ToUTF8(clean))));
 	if (equation.nodes.empty())
 		return false;
-	equation.mathML = xml;
+	// Check of round 8, N3: the <math> element alone is kept, so a writer
+	// that puts its own XML declaration in front makes no second one.
+	MathWriter writer;
+	math.print(writer, "", pugi::format_raw, pugi::encoding_utf8);
+	equation.mathML.swap(writer.text);
+	equation.cut = sCut;
 	return true;
 }
 

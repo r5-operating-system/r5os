@@ -995,15 +995,25 @@ FromUTF8(const char* text, size_t length)
 	while (p < end) {
 		uint32_t c = *p++;
 		int extra = 0;
-		if (c >= 0xF0 && c < 0xF8) {
+		// Check of round 8, N22: 0xF5 to 0xFF never start a character,
+		// and a character in more bytes than it needs (0xC0 0x80 for NUL)
+		// is not one.
+		uint32_t least = 0;
+		if (c >= 0xF5) {
+			out += U'�';
+			continue;
+		} else if (c >= 0xF0) {
 			c &= 0x07;
 			extra = 3;
+			least = 0x10000;
 		} else if (c >= 0xE0) {
 			c &= 0x0F;
 			extra = 2;
+			least = 0x800;
 		} else if (c >= 0xC0) {
 			c &= 0x1F;
 			extra = 1;
+			least = 0x80;
 		} else if (c >= 0x80) {
 			out += U'�';
 			continue;
@@ -1016,7 +1026,7 @@ FromUTF8(const char* text, size_t length)
 			}
 			c = (c << 6) | (*p++ & 0x3F);
 		}
-		if (bad || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF))
+		if (bad || c < least || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF))
 			c = 0xFFFD;
 		out += (char32_t)c;
 	}

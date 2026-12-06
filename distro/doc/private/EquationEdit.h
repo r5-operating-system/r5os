@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  *
  * SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+ * SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the WordCraft contributors
  * SPDX-License-Identifier: MIT
  * Ported from WordCraft crates/doc/src/math_edit.rs at
  * 2d9790c3743bd565f8708f85b448b69c93a739bd (MIT).

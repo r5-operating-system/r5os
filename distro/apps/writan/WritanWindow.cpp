@@ -2088,7 +2088,10 @@ WritanWindow::_ShowLost(const BMessage* lost)
 		{ "picture positions", B_TRANSLATE_MARK("pictures centered or at the "
 			"bottom of the page") },
 		{ "table rows", B_TRANSLATE_MARK("table rows over the limit") },
-		{ "parts", B_TRANSLATE_MARK("parts too large to open") }
+		{ "parts", B_TRANSLATE_MARK("parts too large to open") },
+		// Check of round 8, N11.
+		{ "equation parts", B_TRANSLATE_MARK("equation rows, columns or "
+			"nesting over the limit") }
 	};
 	std::vector<BString> items;
 	for (size_t k = 0; k < sizeof(kKinds) / sizeof(kKinds[0]); k++) {

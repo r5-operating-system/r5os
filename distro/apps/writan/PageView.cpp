@@ -3400,7 +3400,7 @@ PageView::NextChange(bool forward)
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the WordCraft contributors
 // SPDX-License-Identifier: MIT
 // The typing, Enter and form rules follow WordCraft
 // crates/engine/src/cmd/equation.rs (type_text, enter, convert_math) at

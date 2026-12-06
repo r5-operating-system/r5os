@@ -16,7 +16,7 @@
 // The tree of an equation (BDocumentKit::BEquation), modelled on the Office
 // Math object model (ECMA-376 Part 1, 22.1). A private header: R5's own
 // programs and translators use it; it may change between builds. Other
-// programs use BEquation and its four text syntaxes.
+// programs use BEquation and its three text syntaxes.
 //
 // Text is UTF-32 (one unit per character), as the editor counts it.
 
@@ -230,6 +230,9 @@ struct Equation {
 										// display equation); written back
 										// as one
 	std::string		justify;		// m:oMathParaPr/m:jc, as read
+	bool			cut = false;	// check of round 8, N11: the source
+										// held more than the tree keeps
+										// (rows, columns, nesting, size)
 
 	bool IsEmpty() const { return nodes.empty(); }
 };
@@ -282,6 +285,10 @@ std::string		WriteOfficeMath(const Equation& equation);
 
 // Presentation MathML, a <math> element.
 bool			ReadMathML(const std::string& xml, Equation& equation);
+// Check of round 8, N3 and N21: `xml` as one <math> element, well formed
+// and within the element limit, without an XML declaration around it;
+// false when it is not that.
+bool			NormalMathML(const std::string& xml, std::string& out);
 std::string		WriteMathML(const Arg& nodes, bool display);
 // The frame of a formula object, points, for the equation set in 12 pt
 // text (LibreOffice scales a formula to its frame).
