@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <algorithm>
 #include <map>
 #include <vector>
 
@@ -93,9 +94,10 @@ name_for(const char* pattern, int32 number)
 	int32 end = start;
 	while (end < base.Length() && base[end] == '#')
 		end++;
+	// at most 16 digits, so the number always fits (#4935, O2)
 	char digits[32];
-	snprintf(digits, sizeof(digits), "%0*" B_PRId32, (int)(end - start),
-		number);
+	snprintf(digits, sizeof(digits), "%0*" B_PRId32,
+		(int)std::min(end - start, (int32)16), number);
 	BString name;
 	base.CopyInto(name, 0, start);
 	name << digits;
@@ -239,7 +241,10 @@ rename_many_update_hint(BPoseView* view, const char* pattern)
 		last = names[i];
 	}
 
+	// one file and no file have their own line (#4935, O6)
 	static BStringFormat format(B_TRANSLATE("{0, plural,"
+		"=0{No file can get this name \xC2\xB7 Esc cancels}"
+		"one{# file: %first \xC2\xB7 Enter renames, Esc cancels}"
 		"other{# files: %first \xE2\x80\xA6 %last \xC2\xB7 Enter renames, "
 		"Esc cancels}}"));
 	BString hint;
@@ -247,6 +252,46 @@ rename_many_update_hint(BPoseView* view, const char* pattern)
 	hint.ReplaceFirst("%first", first);
 	hint.ReplaceFirst("%last", last);
 	view->CountView()->SetTypeAhead(hint.String());
+}
+
+
+// A name that only differs in case on FAT or exFAT is found as the file
+// itself, and Rename() without clobber refuses it. That one goes through a
+// free temporary name; if the last step fails, the old name comes back
+// (#4935, O4).
+static status_t
+rename_one(BEntry& entry, const entry_ref& ref, const BString& name)
+{
+	BDirectory folder;
+	BEntry existing;
+	node_ref own;
+	node_ref existingNode;
+	if (entry.GetNodeRef(&own) != B_OK || entry.GetParent(&folder) != B_OK
+		|| folder.FindEntry(name.String(), &existing) != B_OK
+		|| existing.GetNodeRef(&existingNode) != B_OK
+		|| existingNode != own) {
+		return entry.Rename(name.String());
+	}
+
+	BString temp;
+	for (int32 i = 0; i < 100; i++) {
+		temp.SetToFormat(".r5-rename-%" B_PRId32 "-%" B_PRId32,
+			find_thread(NULL), i);
+		if (!folder.Contains(temp.String()))
+			break;
+		temp = "";
+	}
+	if (temp.IsEmpty())
+		return B_FILE_EXISTS;
+
+	status_t status = entry.Rename(temp.String());
+	if (status != B_OK)
+		return status;
+
+	status = entry.Rename(name.String());
+	if (status != B_OK)
+		entry.Rename(ref.name);
+	return status;
 }
 
 
@@ -267,8 +312,9 @@ rename_many_commit(BPoseView* view, const char* pattern)
 	if (!get_state(view, state) || pattern == NULL || pattern[0] == '\0')
 		return B_BAD_VALUE;
 
-	// only Enter renames, and only a changed name (A4)
-	if (!state.confirmed || state.base == pattern)
+	// only Enter renames (A4); Enter on the unchanged name numbers the
+	// files with it (#4935, O3)
+	if (!state.confirmed)
 		return B_CANCELED;
 
 	// "a/b" would move the files into the folder "a" (A10)
@@ -307,7 +353,7 @@ rename_many_commit(BPoseView* view, const char* pattern)
 		}
 
 		status_t status = name.IsEmpty() ? B_NAME_TOO_LONG
-			: entry.Rename(name.String());
+			: rename_one(entry, ref, name);
 		if (status == B_OK) {
 			// only what really was renamed goes into the undo step (A6)
 			undo.Add(BEntry(&ref), name.String());

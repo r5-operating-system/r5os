@@ -70,6 +70,9 @@ class Undo {
 		// A file or folder a merge put into a folder that was already
 		// there (#4931, A1): where it was before, and where it is now.
 		void AddCreated(const char* sourcePath, const entry_ref& target);
+		// `source` of the list is now at `target`: where a same-disk move or
+		// the Trash really put it, under the name it got (#4935, F1, F3).
+		void SetTarget(const entry_ref& source, const entry_ref& target);
 // SPDX-SnippetEnd
 
 	protected:

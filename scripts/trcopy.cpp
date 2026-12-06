@@ -8,6 +8,7 @@
  *   trcopy select WINDOW PATH...   select these files in that Tracker window
  *   trcopy copy WINDOW DESTDIR     File > Copy to DESTDIR (kCopySelectionTo)
  *   trcopy move WINDOW DESTDIR     File > Move to DESTDIR (kMoveSelectionTo)
+ *   trcopy link WINDOW DESTDIR     File > Create link in DESTDIR (kCreateLink)
  *   trcopy asking                  prints 1 while the conflict window is open
  *   trcopy answer N [all]          presses a button of the conflict window:
  *                                  0 Stop, 1 Skip, 2 Keep both, 3 Replace;
@@ -17,6 +18,8 @@
  *   trcopy undo WINDOW             Edit > Undo in that window
  *   trcopy aligntime WINDOW        turns Align to grid on and prints how long
  *                                  until that window has aligned its icons
+ *   trcopy ping WINDOW             prints how long that window takes to
+ *                                  answer (after a large drop, say)
  *
  * Built on the host with the cross compiler:
  *   x86_64-unknown-haiku-g++ -O2 scripts/trcopy.cpp -o trcopy -lbe
@@ -38,6 +41,7 @@ static const char* kTracker = "application/x-vnd.Be-TRAK";
 static const char* kConflictTitle = "File already there";
 static const uint32 kCopySelectionTo = 'Tcsl';
 static const uint32 kMoveSelectionTo = 'Tmsl';
+static const uint32 kCreateLink = 'Tlnk';
 static const uint32 kConflictAnswer = 'R5ca';
 static const uint32 kMoveToTrash = 'Ttrs';
 static const uint32 kGridSettings = 'R5gs';
@@ -85,7 +89,7 @@ select_files(const char* title, int count, char** paths)
 
 
 static int
-copy_into(const char* title, const char* folder, bool move)
+copy_into(const char* title, const char* folder, uint32 what)
 {
 	entry_ref ref;
 	if (get_ref_for_path(folder, &ref) != B_OK) {
@@ -97,10 +101,11 @@ copy_into(const char* title, const char* folder, bool move)
 		fprintf(stderr, "trcopy: no window %s\n", title);
 		return 1;
 	}
-	BMessage message(move ? kMoveSelectionTo : kCopySelectionTo);
+	BMessage message(what);
 	message.AddRef("refs", &ref);
 	status_t status = window.SendMessage(&message);
-	printf("%s: %s\n", move ? "move" : "copy", strerror(status));
+	printf("%s: %s\n", what == kMoveSelectionTo ? "move"
+		: what == kCreateLink ? "link" : "copy", strerror(status));
 	return status == B_OK ? 0 : 1;
 }
 
@@ -174,15 +179,38 @@ align_time(const char* title)
 }
 
 
+static int
+ping(const char* title)
+{
+	BMessenger window = window_messenger(title);
+	if (!window.IsValid()) {
+		fprintf(stderr, "trcopy: no window %s\n", title);
+		return 1;
+	}
+	BMessage get(B_GET_PROPERTY);
+	get.AddSpecifier("Frame");
+	BMessage reply;
+	bigtime_t start = system_time();
+	status_t status = window.SendMessage(&get, &reply, 60000000, 60000000);
+	printf("ping %s: %.1f ms (%s)\n", title, (system_time() - start) / 1000.0,
+		strerror(status));
+	return status == B_OK ? 0 : 1;
+}
+
+
 int
 main(int argc, char** argv)
 {
 	if (argc >= 4 && strcmp(argv[1], "select") == 0)
 		return select_files(argv[2], argc - 3, argv + 3);
 	if (argc == 4 && strcmp(argv[1], "copy") == 0)
-		return copy_into(argv[2], argv[3], false);
+		return copy_into(argv[2], argv[3], kCopySelectionTo);
 	if (argc == 4 && strcmp(argv[1], "move") == 0)
-		return copy_into(argv[2], argv[3], true);
+		return copy_into(argv[2], argv[3], kMoveSelectionTo);
+	if (argc == 4 && strcmp(argv[1], "link") == 0)
+		return copy_into(argv[2], argv[3], kCreateLink);
+	if (argc == 3 && strcmp(argv[1], "ping") == 0)
+		return ping(argv[2]);
 	if (argc == 2 && strcmp(argv[1], "asking") == 0) {
 		printf("%d\n", window_messenger(kConflictTitle).IsValid() ? 1 : 0);
 		return 0;

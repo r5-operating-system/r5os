@@ -820,7 +820,7 @@ TTracker::MessageReceived(BMessage* message)
 			break;
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 		case kGridSettings:
 		{
@@ -855,6 +855,10 @@ TTracker::MessageReceived(BMessage* message)
 			break;
 		}
 
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 		case 'R5db':
 		{
 			BDeskWindow* desktop = GetDeskWindow();

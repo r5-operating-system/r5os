@@ -50,8 +50,10 @@ public:
 	static	void				Forget(const node_ref* folder);
 	// A window of `parent` opened: count its folders again.
 	static	void				ForgetChildrenOf(const node_ref* parent);
-	// The disk is about to be unmounted: stop counting there.
-	static	void				ForgetDevice(dev_t device);
+	// The disk is about to be unmounted, or was unmounted elsewhere: stop
+	// counting there and forget its sizes. With `wait`, until the count
+	// has let go of the disk.
+	static	void				ForgetDevice(dev_t device, bool wait = true);
 	// Tracker quits: stop counting and wait for the count thread.
 	static	void				Stop();
 

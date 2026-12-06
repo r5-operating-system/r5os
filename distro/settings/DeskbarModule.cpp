@@ -492,7 +492,7 @@ public:
 			"Fixed text (AGENTS.md): translate the meaning, keep it short"); }
 	virtual	const char*			Keywords() const
 		{ return B_TRANSLATE_COMMENT("deskbar desktop menu recent "
-			"applications location",
+			"applications location icons grid arrange",
 			"Search words, separated by spaces. Keep the English words and "
 			"add words in your language."); }
 
@@ -513,6 +513,7 @@ public:
 private:
 			status_t			_Apply(const DeskbarChoices& target);
 			status_t			_ApplyChoices(const DeskbarChoices& target);
+			status_t			_ApplyGrid(const DeskbarChoices& target);
 			void				_Push();
 
 			DeskbarView*		fView;
@@ -1365,16 +1366,20 @@ DeskbarModule::LoadSettings(SettingsContext* context)
 status_t
 DeskbarModule::_Apply(const DeskbarChoices& target)
 {
+	// Tracker and the Deskbar each take their own part: one that is not
+	// running neither holds back nor rolls back the other (#4935, S1)
+	status_t gridStatus = _ApplyGrid(target);
+
 	DeskbarChoices previous = fCommitted;
 	status_t status = _ApplyChoices(target);
 	if (status != B_OK && !choices_equal(fCommitted, previous))
 		_ApplyChoices(previous);
-	return status;
+	return gridStatus != B_OK ? gridStatus : status;
 }
 
 
 status_t
-DeskbarModule::_ApplyChoices(const DeskbarChoices& target)
+DeskbarModule::_ApplyGrid(const DeskbarChoices& target)
 {
 	// Tracker's icon grid; Tracker sends the change to every window
 	if (fCommitted.alignToGrid != target.alignToGrid
@@ -1383,13 +1388,23 @@ DeskbarModule::_ApplyChoices(const DeskbarChoices& target)
 		BMessage message(kTrackerGridSettings);
 		message.AddBool("AlignToGrid", target.alignToGrid);
 		message.AddBool("AutoArrange", target.autoArrange);
-		status_t status = tracker.SendMessage(&message);
+		// a Tracker that does not take messages does not hold up this
+		// window (#4935, S2)
+		status_t status = tracker.SendMessage(&message, (BHandler*)NULL,
+			1000000);
 		if (status != B_OK)
 			return status;
 	}
 	fCommitted.alignToGrid = target.alignToGrid;
 	fCommitted.autoArrange = target.autoArrange;
+	return B_OK;
+}
 
+
+status_t
+DeskbarModule::_ApplyChoices(const DeskbarChoices& target)
+{
+	// the Deskbar's part; the grid is _ApplyGrid()'s
 	BDeskbar bar;
 	if (!bar.IsRunning())
 		return B_NAME_NOT_FOUND;

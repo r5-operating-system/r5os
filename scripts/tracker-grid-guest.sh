@@ -8,7 +8,9 @@
 # the menu items, the Settings page and the preview window. Then the file
 # operations of review #4931: undo after Skip, merged folders with "for all",
 # two folders with the same name in Trash, a Replace that fails because the
-# disk is full, and renaming many files at once.
+# disk is full, and renaming many files at once. Then review #4935: Keep
+# both and a merge on another disk with undo, Trash from two disks, a link
+# and a case-only rename on FAT, and a drop of 500 icons.
 #   TRTEST_GUEST=scripts/tracker-grid-guest.sh \
 #   TRTEST_EXTRA=/path/to/trcopy scripts/qemu-tracker-cleanup.py IMAGE OUT
 
@@ -295,6 +297,112 @@ note "A1 before undo: src $(ls $m/src | tr '\n' '|') dst/m $(ls $m/dst/m | tr '\
 note "A1 undo: $($tc undo src)"; sleep 6
 note "A1 after undo: $(show $m/src/m/inner.txt) (want inner); dst/m $(ls $m/dst/m | tr '\n' '|') (want other.txt only)"
 hey $T quit Window src > /dev/null 2>&1; sleep 2
+# ==== review of #4934 (#4935): other disks, links on FAT, a large drop =======
+dd if=/dev/zero of=/boot/home/vol2.img bs=1024 count=32768 2> /dev/null
+v2=$(diskimage register /boot/home/vol2.img 2>&1 | sed -n 's/.*\(\/dev\/[^ ]*\).*/\1/p' | head -1)
+note "second disk image: $v2"
+if [ -n "$v2" ] && mkfs -t bfs -q "$v2" vol2 > /dev/null 2>&1 \
+		&& mkdir -p /vol2 && mount -t bfs "$v2" /vol2; then
+	# ---- F1, F4: Keep both on a move to another disk, then undo ----------
+	v=/boot/home/fv
+	mkdir -p $v/src/k /vol2/dst/k
+	echo src > $v/src/y.txt; echo dst > /vol2/dst/y.txt
+	echo inner > $v/src/k/inner.txt; echo other > /vol2/dst/k/other.txt
+	open $v/src; sleep 5
+	note "F1 move: $($tc select src $v/src/y.txt) $($tc move src /vol2/dst)"
+	note "F1 asks: $(asking)"
+	note "$($tc answer 2)"; settle
+	note "F1 before undo: $(ls /vol2/dst | tr '\n' '|') (want y copy.txt next to y.txt)"
+	note "F1 undo: $($tc undo src)"; sleep 8
+	note "F1 $(show $v/src/y.txt) (want src) $(show /vol2/dst/y.txt) (want dst)"
+	note "F1 after undo: $(ls /vol2/dst | tr '\n' '|') (want k and y.txt, no y copy.txt)"
+	# ---- F2, F4: a merge into an existing folder on another disk, then undo
+	note "F2 move: $($tc select src $v/src/k) $($tc move src /vol2/dst)"
+	note "F2 asks: $(asking)"; settle
+	note "F2 before undo: src $(ls $v/src | tr '\n' '|') dst/k $(ls /vol2/dst/k | tr '\n' '|') (want inner.txt and other.txt)"
+	note "F2 undo: $($tc undo src)"; sleep 8
+	note "F2 after undo: $(show $v/src/k/inner.txt) (want inner); dst/k $(ls /vol2/dst/k | tr '\n' '|') (want other.txt only)"
+	note "F2 left over: $(ls -a $v/src /vol2/dst | grep r5-undo | tr '\n' ' ') (want nothing)"
+	hey $T quit Window src > /dev/null 2>&1; sleep 2
+
+	# ---- F3: Trash from two disks in one go, then undo ---------------------
+	# The Desktop shows the Desktop folder of every disk; the disk is
+	# mounted again so Tracker sees the new folder.
+	mkdir -p /vol2/home/Desktop
+	echo boot > "$dk/tz1.txt"; echo vol2 > /vol2/home/Desktop/tz2.txt
+	echo decoy > "$trash/tz2.txt"
+	unmount /vol2 && mount -t bfs "$v2" /vol2; sleep 8
+	note "F3 trash: $($tc select Desktop "$dk/tz1.txt" /vol2/home/Desktop/tz2.txt) $($tc trash Desktop)"
+	sleep 6
+	note "F3 undo: $($tc undo Desktop)"; sleep 8
+	note "F3 $(show "$dk/tz1.txt") (want boot) $(show /vol2/home/Desktop/tz2.txt) (want vol2)"
+	note "F3 $(show "$trash/tz2.txt") (want decoy, still in the boot Trash)"
+	rm -f "$dk/tz1.txt" "$trash/tz2.txt"
+	unmount /vol2 2> /dev/null
+	diskimage unregister /boot/home/vol2.img > /dev/null 2>&1
+else
+	note "F1-F4 not run: could not make the second disk"
+fi
+
+dd if=/dev/zero of=/boot/home/fat.img bs=1024 count=16384 2> /dev/null
+fd=$(diskimage register /boot/home/fat.img 2>&1 | sed -n 's/.*\(\/dev\/[^ ]*\).*/\1/p' | head -1)
+note "FAT disk image: $fd"
+if [ -n "$fd" ] && mkfs -t fat -q "$fd" FATTEST > /dev/null 2>&1 \
+		&& mkdir -p /fat && mount -t fat "$fd" /fat; then
+	# ---- O1: a link that replaces a file on FAT keeps the file -------------
+	mkdir -p /boot/home/fl
+	echo old > /fat/lk.txt; echo new > /boot/home/fl/lk.txt
+	open /boot/home/fl; sleep 5
+	note "O1 link: $($tc select fl /boot/home/fl/lk.txt) $($tc link fl /fat)"
+	note "O1 asks: $(asking)"
+	note "$($tc answer 3)"; sleep 6
+	shot fo-link-on-fat
+	say "key ret"; sleep 3
+	settle
+	note "O1 $(show /fat/lk.txt) (want old)"
+	note "O1 left over: $(ls -a /fat | grep r5-link | tr '\n' ' ') (want nothing)"
+	hey $T quit Window fl > /dev/null 2>&1; sleep 2
+
+	# ---- O4: rename many where only the case changes, on FAT ---------------
+	mkdir -p /fat/rn
+	echo 1 > "/fat/rn/Trip 1.jpg"; echo 2 > "/fat/rn/Trip 2.jpg"
+	open /fat/rn; sleep 5
+	hey $T set Frame of Window rn to "BRect(84, 48, 700, 460)" > /dev/null 2>&1
+	note "O4 select: $($tc select rn "/fat/rn/Trip 1.jpg" "/fat/rn/Trip 2.jpg")"
+	sleep 2
+	say "key f2"; sleep 3
+	typeword trip; sleep 2
+	say "key ret"; sleep 4
+	note "O4 after Enter: $(ls /fat/rn | tr '\n' '|') (want trip 1.jpg and trip 2.jpg)"
+	hey $T quit Window rn > /dev/null 2>&1; sleep 2
+	unmount /fat 2> /dev/null
+	diskimage unregister /boot/home/fat.img > /dev/null 2>&1
+else
+	note "O1, O4 not run: could not make the FAT disk"
+fi
+
+# ---- G3: a drop of 500 icons into another window, Align to grid on ----------
+mkdir -p /boot/home/g500 /boot/home/g500d
+i=1
+while [ $i -le 500 ]; do touch /boot/home/g500/f$i; i=$((i + 1)); done
+hey -s $T R5gs with "AlignToGrid=bool(true)" > /dev/null 2>&1
+open /boot/home/g500; sleep 8
+hey $T set Frame of Window g500 to "BRect(84, 48, 500, 700)" > /dev/null 2>&1
+open /boot/home/g500d; sleep 5
+hey $T set Frame of Window g500d to "BRect(540, 48, 1000, 700)" > /dev/null 2>&1
+sleep 3
+say "click 300 680"; sleep 1
+say "keys alt 1"; sleep 4
+say "keys ctrl a"; sleep 3
+say "drag $((L + 26)) $((P + 26)) 760 360"; sleep 2
+note "G3 drop 500: $($tc ping g500d)"
+sleep 10
+shot grid-drop-500
+note "G3 after the drop: $(ls /boot/home/g500d | wc -l) files in g500d (want 500)"
+note "G3 tracker $(alive)"
+hey $T quit Window g500 > /dev/null 2>&1
+hey $T quit Window g500d > /dev/null 2>&1; sleep 2
+rm -rf /boot/home/g500 /boot/home/g500d
 note "file operations: tracker $(alive)"
 r=0
 for f in /boot/home/Desktop/*.report; do

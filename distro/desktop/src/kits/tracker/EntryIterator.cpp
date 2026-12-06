@@ -564,9 +564,16 @@ EntryIteratorList::GetNextDirents(struct dirent* buffer, size_t length,
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 		// this list could not be read further; go on with the next one,
-		// but keep the error (#4931, C2)
-		if (result < 0 && fReadError == B_OK)
-			fReadError = result;
+		// but keep the error (#4931, C2). A cached list (the Desktop's)
+		// keeps its error itself and returns 0 (#4935, F7).
+		status_t error = result;
+		if (error == 0) {
+			EntryListBase* list
+				= dynamic_cast<EntryListBase*>(fList.ItemAt(fCurrentIndex));
+			error = list != NULL ? list->InitCheck() : B_OK;
+		}
+		if (error < B_OK && error != B_ENTRY_NOT_FOUND && fReadError == B_OK)
+			fReadError = error;
 		result = 0;
 // SPDX-SnippetEnd
 

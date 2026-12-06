@@ -44,8 +44,13 @@
 
 #include <StringForSize.h>
 
+#include <Autolock.h>
+#include <DataIO.h>
+#include <Locker.h>
+
 #include <algorithm>
 #include <new>
+#include <set>
 #include <string.h>
 
 
@@ -57,6 +62,7 @@ static const uint32 kMsgPrevious = 'qpPv';
 static const uint32 kMsgNext = 'qpNx';
 static const uint32 kMsgOpen = 'qpOp';
 static const uint32 kMsgLoaded = 'qpLd';
+static const uint32 kMsgQuitNow = 'qpQn';
 
 // A plain text file larger than this shows its first part only.
 static const off_t kMaxPlainText = 4 * 1024 * 1024;
@@ -77,6 +83,12 @@ struct load_job {
 	float		iconSide;
 	BMessenger	target;
 };
+
+
+// The load threads that still run: the program waits for them before it
+// ends, so no decoder runs while the kits are torn down (#4935, Q2).
+static BLocker sLoadLock("quick preview loads");
+static std::set<thread_id> sLoadThreads;
 
 
 static BString
@@ -191,6 +203,9 @@ public:
 		float inset = be_control_look->DefaultItemSpacing();
 		float border = ceilf(inset * 0.75f);
 		BRect room = bounds.InsetByCopy(inset, inset);
+		// a window made very small: no room for the picture (#4935, Q6)
+		if (room.Width() < 1 || room.Height() < 1)
+			return;
 		float scale = std::min(1.0f, std::min((room.Width() + 1) / width,
 			(room.Height() + 1) / height));
 		float drawWidth = floorf(width * scale);
@@ -205,6 +220,9 @@ public:
 		SetHighColor(tint_color(panel, B_DARKEN_2_TINT));
 		StrokeRect(target.InsetByCopy(-border, -border));
 
+		// the picture over the opaque frame: its own alpha blends with the
+		// frame and does not cut through it (#4935, Q4)
+		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 		DrawBitmap(fBitmap, source, target, B_FILTER_BITMAP_BILINEAR);
 	}
 
@@ -346,6 +364,7 @@ PreviewWindow::PreviewWindow(BRect frame)
 	fGeneration(0),
 	fLoading(false),
 	fLoadPending(false),
+	fClosing(false),
 	fHasApp(false)
 {
 	// The chrome is glass with the GPU and the theme panel without
@@ -457,7 +476,18 @@ PreviewWindow::MessageReceived(BMessage* message)
 			_Loaded(message);
 			break;
 		case B_REFS_RECEIVED:
-			SetFiles(message);
+			// closing: the files that were already on their way open a
+			// new window (#4935, Q5)
+			if (fClosing)
+				be_app->PostMessage(message);
+			else
+				SetFiles(message);
+			break;
+		case kMsgQuitNow:
+			// after the files above: the application quits if no window
+			// took them
+			be_app->PostMessage(kMsgPreviewWindowGone);
+			Quit();
 			break;
 		case B_COLORS_UPDATED:
 			// the chevrons take the text colour of the new colours
@@ -475,6 +505,10 @@ PreviewWindow::MessageReceived(BMessage* message)
 bool
 PreviewWindow::QuitRequested()
 {
+	// closing already: only the application's own quit goes on now
+	if (fClosing)
+		return find_thread(NULL) == be_app->Thread();
+
 	BPath path;
 	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) == B_OK
 		&& path.Append(kSettingsName) == B_OK) {
@@ -485,11 +519,43 @@ PreviewWindow::QuitRequested()
 			settings.Flatten(&file);
 	}
 
-	// The application quits when no newer window was opened meanwhile.
+	// The application itself is quitting: it asks from its own thread.
+	if (find_thread(NULL) == be_app->Thread())
+		return true;
+
+	// The application stops sending files here once it answers; the
+	// files it sent before come by after this, and go back to it
+	// (#4935, Q5). The application quits when no newer window was opened
+	// meanwhile.
+	fClosing = true;
+	Hide();
 	BMessage closed(kMsgPreviewWindowClosed);
 	closed.AddMessenger("window", BMessenger(this));
-	be_app->PostMessage(&closed);
-	return true;
+	BMessage reply;
+	be_app_messenger.SendMessage(&closed, &reply, 1000000, 1000000);
+	PostMessage(kMsgQuitNow);
+	return false;
+}
+
+
+/*static*/ void
+PreviewWindow::WaitForLoads()
+{
+	while (true) {
+		thread_id thread;
+		{
+			BAutolock locker(sLoadLock);
+			if (sLoadThreads.empty())
+				return;
+			thread = *sLoadThreads.begin();
+		}
+		status_t result;
+		if (wait_for_thread(thread, &result) != B_OK) {
+			// gone already
+			BAutolock locker(sLoadLock);
+			sLoadThreads.erase(thread);
+		}
+	}
 }
 
 
@@ -556,9 +622,17 @@ PreviewWindow::_StartLoad()
 	job->generation = fGeneration;
 	job->iconSide = roundf(be_plain_font->Size() / 12.0f * 128.0f);
 	job->target = BMessenger(this);
+	BAutolock locker(sLoadLock);
 	thread_id thread = spawn_thread(_LoadThread, "load preview",
 		B_NORMAL_PRIORITY, job);
-	if (thread < 0 || resume_thread(thread) != B_OK) {
+	if (thread < 0) {
+		delete job;
+		return;
+	}
+	sLoadThreads.insert(thread);
+	if (resume_thread(thread) != B_OK) {
+		sLoadThreads.erase(thread);
+		kill_thread(thread);
 		delete job;
 		return;
 	}
@@ -622,6 +696,40 @@ PreviewWindow::_LoadThread(void* data)
 			}
 		}
 
+		// The text is read and translated here, not in the window, so a
+		// large file or a slow disk does not hold up the window
+		// (#4935, Q3).
+		if (kind == kText) {
+			bool plainType = strncmp(type, "text/", 5) == 0;
+			bool done = false;
+			file.Seek(0, SEEK_SET);
+			if (!plainType || st.st_size <= kMaxPlainText) {
+				BMallocIO styled;
+				if (roster != NULL && roster->Translate(&file, NULL, NULL,
+						&styled, B_STYLED_TEXT_FORMAT) == B_OK
+					&& styled.BufferLength() > 0) {
+					result.AddData("styled", B_RAW_TYPE, styled.Buffer(),
+						styled.BufferLength(), false);
+					done = true;
+				}
+			}
+			if (!done && plainType && st.st_size > 0) {
+				// a very large plain text, or one no translator took: its
+				// first part as plain bytes
+				size_t length = (size_t)std::min(st.st_size, kMaxPlainText);
+				char* buffer = new(std::nothrow) char[length];
+				ssize_t bytes = buffer != NULL
+					? file.ReadAt(0, buffer, length) : B_NO_MEMORY;
+				if (bytes > 0) {
+					result.AddData("plain", B_RAW_TYPE, buffer, bytes, false);
+					done = true;
+				}
+				delete[] buffer;
+			}
+			if (!done)
+				kind = kOther;
+		}
+
 		if (strcmp(super, "video") == 0
 			|| strcmp(super, "audio") == 0) {
 			entry_ref target;
@@ -670,6 +778,9 @@ PreviewWindow::_LoadThread(void* data)
 			delete bitmap;
 	}
 	delete job;
+
+	BAutolock locker(sLoadLock);
+	sLoadThreads.erase(find_thread(NULL));
 	return B_OK;
 }
 
@@ -694,28 +805,21 @@ PreviewWindow::_Loaded(BMessage* message)
 	BString details;
 
 	if (kind == kText) {
-		BFile file(&fCurrent, B_READ_ONLY);
-		off_t size = message->GetInt64("size", 0);
-		BString type = message->GetString("type", "");
+		// read and translated by the load thread; here only from memory
 		fText->SetText("");
-		status_t status = file.InitCheck();
-		if (status == B_OK && type.StartsWith("text/")
-			&& size > kMaxPlainText) {
-			// a very large plain text: its first part
-			char* buffer = new(std::nothrow) char[kMaxPlainText];
-			ssize_t bytes = buffer != NULL
-				? file.Read(buffer, kMaxPlainText) : B_NO_MEMORY;
-			if (bytes > 0)
-				fText->SetText(buffer, bytes);
-			delete[] buffer;
-			status = bytes > 0 ? B_OK : B_ERROR;
-		} else if (status == B_OK) {
-			status = BTranslationUtils::GetStyledText(&file, fText);
-			if (status != B_OK && type.StartsWith("text/") && size > 0) {
-				// no translator took it: the plain bytes
-				fText->SetText(&file, 0, (int32)size);
-				status = B_OK;
-			}
+		status_t status = B_ERROR;
+		const void* data;
+		ssize_t bytes;
+		if (message->FindData("styled", B_RAW_TYPE, &data, &bytes) == B_OK
+			&& bytes > 0) {
+			BMemoryIO styled(data, bytes);
+			status = BTranslationUtils::GetStyledText(&styled, fText);
+		}
+		if (status != B_OK
+			&& message->FindData("plain", B_RAW_TYPE, &data, &bytes) == B_OK
+			&& bytes > 0) {
+			fText->SetText((const char*)data, bytes);
+			status = B_OK;
 		}
 
 		if (status == B_OK) {

@@ -285,7 +285,7 @@ FolderSizes::Forget(const node_ref* folder)
 
 
 void
-FolderSizes::ForgetDevice(dev_t device)
+FolderSizes::ForgetDevice(dev_t device, bool wait)
 {
 	{
 		BAutolock lock(sLock);
@@ -303,7 +303,7 @@ FolderSizes::ForgetDevice(dev_t device)
 
 	// A count keeps folders on that disk open, and the disk would be busy
 	// (#4931, A14). The count stops at its next file; wait for that.
-	for (int32 i = 0; i < 100; i++) {
+	for (int32 i = 0; wait && i < 100; i++) {
 		{
 			BAutolock lock(sLock);
 			if (sCounting.device != device)

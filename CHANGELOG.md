@@ -9,6 +9,98 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-06 - Tracker: all 32 findings of the outside review of #4934 (#4935)
+
+- **Problem:** the outside review of draft PR #4934 (`docs/reviews/TRACKER-4934-2026-12.md`, PR #4935) found 32 points: 4 that lose files, 2 that can crash or hang, 2 slow ones, 17 wrong results and 7 small ones. Several were #4931 findings whose fix was not complete. All are fixed here; none is marked "not a bug".
+- **Data loss:**
+  - **F1** fixed: after a move under another name (Keep both, or a name Trash chose), the undo step points at the item where it really is now (`Undo::SetTarget()`), so Undo moves the moved file back and leaves the file that was already there alone (#4931 D2).
+  - **F2** fixed: `CopyFolder()` reports whether it really made the folder or merged into it; a folder the copy did not make is not in the undo step, so Undo never moves someone else's folder to the Trash (#4931 A1, D1).
+  - **F3** fixed: the same `SetTarget()` records the Trash each item really went to, also when the selection holds files from two disks, so Undo takes each item from its own disk's Trash and never a file with the same name from another one (#4931 D2).
+  - **O1** fixed: a link that replaces a file is made under a temporary name first and takes the file's name only once it exists; on a disk without links (FAT, exFAT) the file stays and an alert says the link could not be made (#4931 B2).
+- **Crash or hang:**
+  - **S2** fixed: the Settings page sends the grid change to Tracker with a one-second timeout, so a Tracker that takes no messages does not hold up the Settings window. Plausible in the review.
+  - **Q2** fixed: Quick Preview keeps the threads that read a file and waits for them before the program ends, so no decoder runs while the kits go away. Plausible in the review.
+- **Slow:**
+  - **G3** fixed: the free grid spot is found through a map of grid cells (`GridCells`): a spot is checked against the icons in its own cells only. Aligning a window, a drop of many icons and a move in a window fill the map once.
+  - **Q3** fixed: Quick Preview reads and translates text in its loading thread; the window only puts the result in place, so a large text or a slow disk does not freeze it.
+- **Wrong result:**
+  - **F4** fixed: Undo of a move to another disk puts the item in place only when the move back finished (the item is gone from where it was); a half copy stays in a visible "copy" folder next to its place and the alert lists the item.
+  - **F5** fixed: a copy, move or delete waits in the disk queue before it counts the files and checks the free space, so a second job on the same stick no longer fails the free-space check or reads the stick while the first job runs. Duplicate jobs no longer queue under a disk that does not exist, so two of them on two disks run at once (#4931 A20).
+  - **F6** fixed: a disk that is unmounted from anywhere (Deskbar, DriveSetup, Terminal) stops its folder counts and drops its sizes, not only an unmount from Tracker (#4931 A14).
+  - **F7** fixed: a read error in a folder of the Desktop is kept also when the folder's reader ends with no entries, so the Desktop says that not all items could be read (#4931 C2).
+  - **O2** fixed: a pattern with many `#` gets at most 16 digits, so the number always fits.
+  - **O3** fixed: Enter on the unchanged name numbers the files with that name ("Holiday 1", "Holiday 2"); leaving the field still changes nothing.
+  - **O4** fixed: a rename that only changes the case goes through a free temporary name, so FAT and exFAT take it; if the last step fails, the old name comes back. Plausible in the review; the guest script tries it on a FAT disk image.
+  - **O5** fixed: inside a merged folder, a file against a folder with the same name gets the Keep both name instead of failing (#4931 D3, the other way round).
+  - **G1** fixed: turning Align to grid on places icons that have no place yet too, so no icon drops out of the window while a folder is still being read.
+  - **G2** fixed: when no spot is free near the drop, the icon takes the first free spot row by row inside the window width (on the Desktop: on the screen, not under the Deskbar); only a full Desktop puts it on another icon, still on the screen. In a window the search no longer runs past the right edge.
+  - **G4** fixed: Move to and Copy to into a closed folder no longer place the icons by the source window's free spots.
+  - **G5** fixed: a clipping dropped with Align to grid on takes the nearest free spot instead of the nearest spot.
+  - **S1** fixed: the Settings page applies Tracker's grid and the Deskbar each on their own; one that is not running neither stops nor rolls back the other.
+  - **Q1** fixed: Quick Preview opens on the screen of the Tracker window it came from, and on its left side when the right side has no room.
+  - **Q4** fixed: a picture with transparent parts is drawn over its frame instead of cutting through it.
+  - **Q5** fixed: when the window closes, the application stops sending files to it before it goes, and files already on their way open a new window. Plausible in the review.
+  - **R1** fixed: this changelog lists every finding id of #4931 and #4935, and claims no test before the run.
+- **Small:**
+  - **F8** fixed: Empty Trash empties only the disks it waited for in the queue (#4931 A21).
+  - **F9** fixed: Get info counts a folder in file sizes, as List view does, plus a block for each item for the estimate before a copy (#4931 A18).
+  - **O6** fixed: (a) the "File already there" question only stops on Stop; Pause takes effect after the answer (`BStatusWindow::CheckCanceled()`, #4931 A22). (b) The rename hint has its own line for one file and for no file.
+  - **G6** fixed: a closed window stops watching the grid settings.
+  - **S3** fixed: Settings search finds the page with "icons", "grid" and "arrange".
+  - **Q6** fixed: a very small window draws no picture instead of an upside-down one.
+  - **R2** fixed: the new snippet in `Tracker.cpp` names "R5 Operating System Contributors".
+- **Test additions:** `scripts/tracker-grid-guest.sh` now also does Keep both on a move to a second disk and Undo (F1, F4), a merge into a folder on that disk and Undo (F2, F4), Trash from two disks with a decoy of the same name and Undo (F3), a link that replaces a file on a FAT disk (O1), a case-only rename on FAT (O4), and a drop of 500 icons into another window with Align to grid on (G3). `scripts/trcopy.cpp` got `link` and `ping`.
+- **Tested:** each changed source file cross-compiled on its own with `-Wall -Werror`, and `trcopy` built. No image built, not booted, no QEMU run yet.
+- **Not tested:** everything at run time, until the QEMU run. Two screens (Q1) and the timing races (S2, Q2, Q5) are not covered by the guest script.
+
+## 2026-12-06 - Tracker: file operations, all 36 findings of review #4931
+
+- **Problem:** the review of Tracker's file operations (`docs/reviews/TRACKER-FILEOPS-2026-12.md`, PR #4931) found 36 points in #4915, #4648, #4893 and the code around them: 7 that lose files, 2 crashes, 12 wrong results and 15 small ones. Many were already in Haiku. All are fixed here, the Haiku ones too, in R5 snippets.
+- **Data loss:**
+  - **D1** fixed: Undo of a copy took every name of the original list, also a file the person kept with Skip or Stop, and deleted it for good. An undo step now holds only what was really copied or moved (`Undo::SetDone()`, `UndoItem::Prune()`); with nothing done there is no undo step. Undo of a copy moves the copies to the Trash instead of deleting them.
+  - **D2** fixed: Undo of a move had the same list; it now holds only what was moved, under the name it got (Keep both, Trash), so a skipped original is not touched. Undo puts each item back at its own place under its own name (`FSMoveBack()`): a folder that is gone meanwhile is made again, a name taken meanwhile gets " copy", an item on another disk goes back through the copy engine via a folder of its own, and one alert lists what could not be put back.
+  - **A1** fixed: a folder merged into one that was already there is not in the undo step, so Undo never removes the person's folder. What the merge put into it (files, and folders that were new there) is recorded one by one (`Undo::AddCreated()`): Undo of a copy moves those to the Trash, Undo of a move puts them back where they came from.
+  - **A2** fixed: "Do the same for the other N files" counts only a file against a file, is off by default, and Enter means Keep both. A "for all" answer at the top does not reach the files inside merged folders; those ask on their own. The design text (section 3c of `docs/design/TRACKER-2027.md`) says the same now.
+  - **A3** fixed: a folder that goes to the Trash keeps the free name Trash chose ("Photos copy") and is never merged into a folder that is already there (`RecursiveMove()` takes the new name).
+  - **B1** fixed: moving a folder to another disk no longer deletes a subfolder after its copy; the inner copy removes it only when all of it was copied, and a file that came in meanwhile stays with its folder. Every item that was copied but could not be removed from its old place is listed in one alert at the end of the job.
+  - **B2** fixed: Replace no longer removes the old file first. A copy goes to a temporary name and replaces the old file only when it is complete; a move on the same disk replaces it in the rename itself; a failed copy or move keeps the old file.
+- **Crash:**
+  - **A9** fixed: renaming many files keeps its state per window, under a lock.
+  - **A17** fixed: Tracker stops the folder-size thread and waits for it before it quits; the thread posts through `be_app_messenger`.
+- **Wrong result:**
+  - **A4** fixed: renaming many files happens only on Enter, and not when the name is unchanged; clicking elsewhere changes nothing.
+  - **A5** fixed: each file gets the checks of a single rename (Desktop, localized and virtual folders, read-only disks are left out; a well-known folder asks once).
+  - **A6** fixed: a name that is too long is not tried, only real renames go into the undo step, and one alert lists the files that were not renamed.
+  - **A7** fixed: a file's own name (also in another case on FAT) does not count as taken; the case-only rename itself is #4935 O4. Plausible in the review; not tested on a FAT stick.
+  - **A10** fixed: a name with "/" is refused, for one file and for many.
+  - **A11** fixed: a folder that cannot be read makes the folder size "–" and Get info "Error calculating folder size.", never a partial sum. The estimate before a copy goes on past such a folder (only Stop ends it); the copy itself reports the folder.
+  - **A12** fixed: a folder size and Get info no longer count another disk mounted inside. Plausible in the review; not checked with a real mount point.
+  - **A13** fixed: a file removed while it is counted is left out instead of failing the count.
+  - **A15** fixed: a change forgets the size of the folder and of every folder above it; a queued count finds the folder again by its node, so a renamed folder is still counted.
+  - **A20** fixed: a job waits in the copy queue before it counts the files and checks the free space (completed by #4935 F5), and the clashes are counted again after the wait.
+  - **B3** fixed: an attribute that is too large or has a name the target disk does not take is left out, the data is copied, and the job says so once at the end. Plausible in the review; not tested on NTFS or ext2.
+  - **B5** fixed: when a moved file was copied but its original could not be removed, the alert at the end of the job lists it (the same list as B1, also for files inside folders).
+- **Small:**
+  - **A8** fixed: the hint line and Enter use the same list of new names, taken numbers included.
+  - **A14** fixed: a folder count keeps only one folder open, and only while it reads the names, so it never keeps a disk busy; an unmount from Tracker also stops the count on that disk first.
+  - **A16** fixed: the folder-size notice and the thumbnail notice go to every window without taking its lock; each window finds the pose itself.
+  - **A18** fixed: a folder size is the sum of its files' sizes in bytes, as a file's size is shown, so the count line adds like with like.
+  - **A19** fixed: whether a disk's folders are counted is decided once per disk; network file systems are found by `B_FS_IS_SHARED` and one documented table.
+  - **A21** fixed: every delete waits in the copy queue for a copy on the same disk; the undo of a new file or folder now deletes in its own thread, so no window waits. Empty Trash waits only for the disks whose Trash holds something.
+  - **A22** fixed: the "File already there" question answers Stop by itself when its copy is stopped (Tracker quits, log out).
+  - **A23** fixed: Replace replaces only the file the question showed (its node); Keep both never overwrites.
+  - **B4** fixed: the copy opens its file with `O_EXCL`, and a failed copy removes only the file it made.
+  - **B6** fixed: Tracker asks the copy jobs first and saves the window list only when it really quits; a canceled shutdown turns window saving back on.
+  - **C1** fixed: a broken directory record ends the read with `B_BAD_DATA` and a syslog line with the file system name.
+  - **C2** fixed: a read error in the middle of a folder is kept, and the window says that not all items could be read. On the Desktop, which reads several folders, an error in one is kept while the others are still read.
+  - **C3** not a bug in the code: the review asked for a test on other file systems. FAT, exFAT, NTFS, ISO 9660, UDF, ext2, ramfs and network shares are not tested in this round.
+  - **D3** fixed: the file-against-folder guard (`moveMode != kCreateRelativeLink` was a typo in Haiku) works again. Inside a merged folder, a folder against a file no longer removes the file without a question: the folder gets the Keep both name.
+  - **D4** fixed: a merged folder on the same disk checks that the target opens, reports every failed move, and keeps a source folder that still holds skipped files.
+  - `DiskQueue` no longer repeats the value of `kUserCanceled`; it returns `B_CANCELED`.
+- **Completed by #4935:** the outside review of this work found that D1, D2, A1, A7, A14, A18, A20, A21, A22, B2, C2 and D3 needed more; the entry above lists what was added (F1 to F9, O1, O4 to O6).
+- **Tested:** each changed source file cross-compiled on its own with `-Wall -Werror`. No image built, not booted, no QEMU run yet.
+- **Mistakes:** in the first pass eight findings (A1, A11, A14, A16, D2, B1, A21, C2) got a smaller fix than the finding asked, without asking the owner; the owner caught it and they are now fixed in full. Two self-reviews before the build then found six more: undo of a move to another disk could rename an unrelated file with the same name, a file inside a moved folder that could not be removed stayed in both places without a word, B5 gave one alert per file, a folder-size change walked the disk even with nothing counted, a comment line was too long, and two changed Haiku lines were outside an R5 snippet. All fixed before the build.
+
 ## 2026-12-06 - Tracker - icons on a grid, and Quick Preview like the mockup
 
 - **Problem:** Tracker's icon grid was only used by "Clean up"; an icon dropped anywhere stayed off the grid, and only Command pinned it (#4877). Quick Preview did not match `docs/design/tracker/preview-light-glass.png`: the bar was another colour than the window edge, ‹ › were tiny, a big grey area sat around the picture, and the window opened in the middle of the screen.
@@ -20,8 +112,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   - **Arrange automatically** puts the icons in the "Arrange by" order when it is turned on, when the folder is read, after files come or go, after a drop and after a size change, once per batch (`_ArrangeSoon()`), without clearing the selection or scrolling (`_ArrangeNow()`).
   - **Quick Preview:** a light frame around the fitted picture; the window edge, the bar and the area around the picture are glass with the GPU and the theme panel without (`set_window_glass()`, `set_view_glass()`, `docs/design/TRACKER-2027.md`); ‹ › are ordinary buttons with a chevron, square and as tall as Open with; the window opens next to the Tracker window it came from (Tracker sends its frame as `r5:window_frame`). From the #4921 review: the application reaches its window through a `BMessenger` and quits only when no newer window opened (Space right after a close no longer locks a deleted window), and Tracker keeps only "installed" ("not installed" is asked again, at most every two seconds). The preview button is not shown on folders, disks or links to folders (owner, 6 Dec 2026); Space still previews them.
 - **Mistake found in my own review before the build:** aligning every icon whenever a folder is read would have put an icon dropped freely with Command back on the grid the next time the folder opened; that call is gone.
-- **Tested:** cross-compiled with `-Wall -Werror` (Tracker, Settings page, Quick Preview). QEMU run: see below.
-- **Not tested:** Command-drop (the QEMU harness cannot hold a key during a drag), two screens, a folder with thousands of icons, ARM64 and RISC-V.
+- **Tested:** each changed source file cross-compiled on its own with `-Wall -Werror` (Tracker, Settings page, Quick Preview). No image built, not booted, no QEMU run yet; that run (`scripts/tracker-grid-guest.sh`) waits for the owner's go for a build.
+- **Not tested:** everything at run time, until that run. The guest script cannot do a Command-drop (the QEMU harness cannot hold a key during a drag) or two screens; ARM64 and RISC-V are not built.
 - **Limits:** with Arrange automatically on, a dragged icon goes back into its place in the order (no reordering by drag, as Windows does). Resizing a folder window does not rearrange it. The Deskbar's area is Tracker's own `IsValidLocation()`; the shared work-area function for window snapping in the issue is not part of this.
 
 ## 2026-12-06 - app_server: no freeze at Sign in from the compositor

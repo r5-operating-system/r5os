@@ -305,7 +305,7 @@ ConflictAlert::Go(bool* _forAll)
 			caller->UpdateIfNeeded();
 		status = acquire_sem_etc(answerSem, 1, B_RELATIVE_TIMEOUT, 100000);
 		if (status == B_TIMED_OUT && gStatusWindow != NULL
-			&& gStatusWindow->CheckCanceledOrPaused(find_thread(NULL))) {
+			&& gStatusWindow->CheckCanceled(find_thread(NULL))) {
 			canceled = true;
 			break;
 		}

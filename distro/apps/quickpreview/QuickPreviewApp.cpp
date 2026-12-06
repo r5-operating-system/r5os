@@ -41,8 +41,10 @@ public:
 		// the window takes the files in its own thread
 		// Through a messenger: the window may have closed a moment ago, and
 		// then a new one opens.
-		if (fWindow.IsValid() && fWindow.SendMessage(message) == B_OK)
+		if (fWindow.IsValid()
+			&& fWindow.SendMessage(message, (BHandler*)NULL, 1000000) == B_OK) {
 			return;
+		}
 
 		BRect tracker;
 		if (message->FindRect(kPreviewWindowFrameField, &tracker) != B_OK)
@@ -57,17 +59,18 @@ public:
 		switch (message->what) {
 			case kMsgPreviewWindowClosed:
 			{
-				// Quit only after the messages already waiting: files that
-				// came just before the close open a new window.
+				// From now on files open a new window; the window sends
+				// back the ones it still gets (#4935, Q5).
 				BMessenger closed;
 				if (message->FindMessenger("window", &closed) == B_OK
 					&& closed == fWindow) {
 					fWindow = BMessenger();
 				}
-				PostMessage(kMsgQuitIfIdle);
+				message->SendReply(B_OK);
 				break;
 			}
-			case kMsgQuitIfIdle:
+			case kMsgPreviewWindowGone:
+				// after the files the closed window sent back
 				if (!fWindow.IsValid())
 					Quit();
 				break;
@@ -85,19 +88,32 @@ public:
 	}
 
 private:
-	static const uint32 kMsgQuitIfIdle = 'R5pq';
-
 	// `tracker` is the frame of the Tracker window the files come from, or
 	// an invalid rectangle.
 	PreviewWindow* _NewWindow(BRect tracker)
 	{
 
-		// two thirds of the screen the first time, then the size it had
+		// the screen of the Tracker window, else the main screen (#4935, Q1)
 		BRect screen = BScreen().Frame();
+		if (tracker.IsValid()) {
+			BPoint center((tracker.left + tracker.right) / 2,
+				(tracker.top + tracker.bottom) / 2);
+			BScreen other(B_MAIN_SCREEN_ID);
+			while (other.IsValid()) {
+				if (other.Frame().Contains(center)) {
+					screen = other.Frame();
+					break;
+				}
+				if (other.SetToNext() != B_OK)
+					break;
+			}
+		}
+
+		// two thirds of the screen the first time, then the size it had
 		BRect frame(0, 0, floorf(screen.Width() * 2 / 3),
 			floorf(screen.Height() * 2 / 3));
-		frame.OffsetTo(floorf((screen.Width() - frame.Width()) / 2),
-			floorf((screen.Height() - frame.Height()) / 2));
+		frame.OffsetTo(screen.left + floorf((screen.Width() - frame.Width()) / 2),
+			screen.top + floorf((screen.Height() - frame.Height()) / 2));
 		BRect saved = PreviewWindow::SavedFrame(frame);
 		if (saved.Width() < screen.Width() && saved.Height() < screen.Height())
 			frame = saved;
@@ -108,6 +124,12 @@ private:
 			float spacing = be_control_look->DefaultItemSpacing();
 			frame.OffsetTo(tracker.right + spacing,
 				tracker.top + spacing * 4);
+			if (frame.right > screen.right - spacing) {
+				// no room on the right: the left side, if it fits there
+				float left = tracker.left - spacing - frame.Width();
+				if (left >= screen.left + spacing)
+					frame.OffsetTo(left, frame.top);
+			}
 			if (frame.right > screen.right - spacing)
 				frame.OffsetBy(screen.right - spacing - frame.right, 0);
 			if (frame.bottom > screen.bottom - spacing)
@@ -117,8 +139,9 @@ private:
 			if (frame.top < screen.top + spacing * 3)
 				frame.OffsetTo(frame.left, screen.top + spacing * 3);
 		} else if (!screen.Contains(frame.LeftTop())) {
-			frame.OffsetTo(floorf((screen.Width() - frame.Width()) / 2),
-				floorf((screen.Height() - frame.Height()) / 2));
+			frame.OffsetTo(
+				screen.left + floorf((screen.Width() - frame.Width()) / 2),
+				screen.top + floorf((screen.Height() - frame.Height()) / 2));
 		}
 
 		PreviewWindow* window = new PreviewWindow(frame);
@@ -135,5 +158,8 @@ main()
 {
 	QuickPreviewApp app;
 	app.Run();
+	// no picture or text is still being read while the kits go away
+	// (#4935, Q2)
+	PreviewWindow::WaitForLoads();
 	return 0;
 }

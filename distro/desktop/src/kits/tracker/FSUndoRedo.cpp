@@ -72,6 +72,9 @@ class UndoItem {
 			// a merge put this into a folder that was already there
 		virtual bool Prune() { return true; }
 			// keeps only what was done; false when nothing is left
+		virtual void SetTarget(const entry_ref& /*source*/,
+			const entry_ref& /*target*/) {}
+			// where the source entry really went
 // SPDX-SnippetEnd
 };
 
@@ -129,6 +132,8 @@ class UndoItemMove : public UndoItem {
 		virtual void AddCreated(const char* sourcePath,
 			const entry_ref& target);
 		virtual bool Prune();
+		virtual void SetTarget(const entry_ref& source,
+			const entry_ref& target);
 // SPDX-SnippetEnd
 
 	private:
@@ -345,6 +350,14 @@ Undo::AddCreated(const char* sourcePath, const entry_ref& target)
 {
 	if (fUndo != NULL)
 		fUndo->AddCreated(sourcePath, target);
+}
+
+
+void
+Undo::SetTarget(const entry_ref& source, const entry_ref& target)
+{
+	if (fUndo != NULL)
+		fUndo->SetTarget(source, target);
 }
 // SPDX-SnippetEnd
 
@@ -633,6 +646,16 @@ bool
 UndoItemMove::Prune()
 {
 	return PruneLists(fSourceList, fTargetList, fState, fCreated);
+}
+
+
+void
+UndoItemMove::SetTarget(const entry_ref& source, const entry_ref& target)
+{
+	for (int32 index = 0; index < fSourceList.CountItems(); index++) {
+		if (*fSourceList.ItemAt(index) == source)
+			*fTargetList.ItemAt(index) = target;
+	}
 }
 // SPDX-SnippetEnd
 

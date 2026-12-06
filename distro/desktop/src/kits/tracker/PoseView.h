@@ -70,6 +70,7 @@ All rights reserved.
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <unordered_map>
 #include <vector>
 // SPDX-SnippetEnd
 
@@ -93,6 +94,29 @@ const uint32 kCheckTypeahead = 'Tcty';
 
 const uint32 kMsgMouseDragged = 'Mdrg';
 const uint32 kMsgMouseLongDown = 'Mold';
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+// The icons on a grid, by grid cell: a spot is checked against the icons
+// in its own cells only, not against every icon in the window (#4935, G3).
+class GridCells {
+public:
+								GridCells(BPoint grid, BPoint offset);
+
+			void				Add(BRect rect);
+			bool				Hits(BRect rect) const;
+
+private:
+			bool				_Range(BRect rect, int32& left, int32& top,
+									int32& right, int32& bottom) const;
+
+			BPoint				fGrid;
+			BPoint				fOffset;
+			std::unordered_map<int64, std::vector<BRect> > fCells;
+};
+// SPDX-SnippetEnd
 
 
 class BPoseView : public BView {
@@ -725,9 +749,10 @@ private:
 	bool _PinDropToGrid() const;
 	BRect _PoseRectAt(const BPose* pose, BPoint location) const;
 	bool _GridSpotFree(const BPose* pose, BPoint location,
-		const std::vector<BRect>* taken = NULL);
+		const GridCells& cells);
 	BPoint _FreeGridLocation(const BPose* pose, BPoint location,
-		const std::vector<BRect>* taken = NULL);
+		GridCells* cells = NULL);
+	void _FillGridCells(GridCells& cells, const BPose* except = NULL) const;
 	void _AlignToGridNow();
 	void _ArrangeSoon();
 	void _ArrangeNow();

@@ -1065,6 +1065,13 @@ BPoseView::DetachedFromWindow()
 		tracker->StopWatching(this, kSortFolderNamesFirstChanged);
 		tracker->StopWatching(this, kHideDotFilesChanged);
 		tracker->StopWatching(this, kTypeAheadFilteringChanged);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// #4935, G6: the watchers AttachedToWindow() started
+		tracker->StopWatching(this, kAlignToGridChanged);
+		tracker->StopWatching(this, kAutoArrangeChanged);
+// SPDX-SnippetEnd
 		tracker->Unlock();
 	}
 
@@ -4539,15 +4546,99 @@ BPoseView::_PoseRectAt(const BPose* pose, BPoint location) const
 {
 	// The icon view frame the pose would have at `location`.
 	// BPose::CalcRect(BPoint, ...) is for the list view only.
+	if (pose == NULL) {
+		// a file that has no icon yet, such as a clipping: the icon itself
+		float size = (float)IconSizeInt();
+		if (ViewMode() == kIconMode)
+			return BRect(location, location + BPoint(size - 1, IconPoseHeight() - 1));
+		return BRect(location, location + BPoint(size - 1, size - 1));
+	}
+
 	BRect rect(pose->CalcRect(this));
 	rect.OffsetBy(location - pose->Location(this));
 	return rect;
 }
 
 
+GridCells::GridCells(BPoint grid, BPoint offset)
+	:
+	fGrid(grid),
+	fOffset(offset)
+{
+}
+
+
+bool
+GridCells::_Range(BRect rect, int32& left, int32& top, int32& right,
+	int32& bottom) const
+{
+	if (fGrid.x <= 0 || fGrid.y <= 0 || !rect.IsValid())
+		return false;
+
+	left = (int32)floorf((rect.left - fOffset.x) / fGrid.x);
+	right = (int32)floorf((rect.right - fOffset.x) / fGrid.x);
+	top = (int32)floorf((rect.top - fOffset.y) / fGrid.y);
+	bottom = (int32)floorf((rect.bottom - fOffset.y) / fGrid.y);
+	return true;
+}
+
+
+void
+GridCells::Add(BRect rect)
+{
+	int32 left, top, right, bottom;
+	if (!_Range(rect, left, top, right, bottom))
+		return;
+
+	for (int32 row = top; row <= bottom; row++) {
+		for (int32 column = left; column <= right; column++) {
+			int64 key = (int64)(((uint64)(uint32)row << 32) | (uint32)column);
+			fCells[key].push_back(rect);
+		}
+	}
+}
+
+
+bool
+GridCells::Hits(BRect rect) const
+{
+	int32 left, top, right, bottom;
+	if (!_Range(rect, left, top, right, bottom))
+		return false;
+
+	for (int32 row = top; row <= bottom; row++) {
+		for (int32 column = left; column <= right; column++) {
+			int64 key = (int64)(((uint64)(uint32)row << 32) | (uint32)column);
+			std::unordered_map<int64, std::vector<BRect> >::const_iterator
+				found = fCells.find(key);
+			if (found == fCells.end())
+				continue;
+			for (size_t i = 0; i < found->second.size(); i++) {
+				if (rect.Intersects(found->second[i]))
+					return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+
+void
+BPoseView::_FillGridCells(GridCells& cells, const BPose* except) const
+{
+	int32 count = fVSPoseList->CountItems();
+	for (int32 index = 0; index < count; index++) {
+		BPose* pose = fVSPoseList->ItemAt(index);
+		if (pose != except)
+			cells.Add(pose->CalcRect(this));
+	}
+}
+
+
 bool
 BPoseView::_GridSpotFree(const BPose* pose, BPoint location,
-	const std::vector<BRect>* taken)
+	const GridCells& cells)
 {
 	BRect rect(_PoseRectAt(pose, location));
 	rect.InsetBy(-3, 0);
@@ -4556,36 +4647,13 @@ BPoseView::_GridSpotFree(const BPose* pose, BPoint location,
 	if (IsDesktopView() && !IsValidLocation(rect))
 		return false;
 
-	if (taken != NULL) {
-		for (size_t i = 0; i < taken->size(); i++) {
-			if (rect.Intersects((*taken)[i]))
-				return false;
-		}
-	}
-
-	// FirstIndexAtOrBelow() gives -1 for an empty list (the first icon
-	// _AlignToGridNow() puts back)
-	int32 count = fVSPoseList->CountItems();
-	if (count == 0)
-		return true;
-
-	int32 index = std::max((int32)0,
-		FirstIndexAtOrBelow((int32)(rect.top - IconPoseHeight())));
-	for (; index < count; index++) {
-		BPose* other = fVSPoseList->ItemAt(index);
-		if (other->Location(this).y >= rect.bottom)
-			break;
-		if (other != pose && rect.Intersects(other->CalcRect(this)))
-			return false;
-	}
-
-	return true;
+	return !cells.Hits(rect);
 }
 
 
 BPoint
 BPoseView::_FreeGridLocation(const BPose* pose, BPoint location,
-	const std::vector<BRect>* taken)
+	GridCells* cells)
 {
 	// The nearest grid spot that no other icon uses, looked for in rings
 	// around the spot the icon was dropped on.
@@ -4593,9 +4661,20 @@ BPoseView::_FreeGridLocation(const BPose* pose, BPoint location,
 	if (fGrid.x <= 0 || fGrid.y <= 0)
 		return start;
 
+	GridCells ownCells(fGrid, fOffset);
+	if (cells == NULL) {
+		_FillGridCells(ownCells, pose);
+		cells = &ownCells;
+	}
+
+	// in a window, not further right than its right edge, unless the
+	// icon was dropped there (#4935, G2); the Desktop has IsValidLocation()
+	BRect bounds(Bounds());
+	float right = std::max(bounds.right, start.x + fGrid.x);
+
 	start.x = std::max(start.x, fOffset.x);
 	start.y = std::max(start.y, fOffset.y);
-	if (_GridSpotFree(pose, start, taken))
+	if (_GridSpotFree(pose, start, *cells))
 		return start;
 
 	for (int32 ring = 1; ring <= 64; ring++) {
@@ -4609,13 +4688,15 @@ BPoseView::_FreeGridLocation(const BPose* pose, BPoint location,
 				BPoint spot(start.x + dx * fGrid.x, start.y + dy * fGrid.y);
 				if (spot.x < fOffset.x || spot.y < fOffset.y)
 					continue;
+				if (!IsDesktopView() && dx > 0 && spot.x + fGrid.x > right)
+					continue;
 
 				float distance = (spot.x - location.x) * (spot.x - location.x)
 					+ (spot.y - location.y) * (spot.y - location.y);
 				if (bestDistance >= 0 && distance >= bestDistance)
 					continue;
 
-				if (_GridSpotFree(pose, spot, taken)) {
+				if (_GridSpotFree(pose, spot, *cells)) {
 					best = spot;
 					bestDistance = distance;
 				}
@@ -4625,7 +4706,39 @@ BPoseView::_FreeGridLocation(const BPose* pose, BPoint location,
 			return best;
 	}
 
-	return start;
+	// Nothing free near the drop: the first free spot row by row, inside
+	// the window width (the screen on the Desktop), never on top of
+	// another icon or under the Deskbar when there is room (#4935, G2).
+	int32 columns = std::max((int32)1,
+		(int32)((right - fOffset.x) / fGrid.x));
+	int32 rows = IsDesktopView()
+		? std::max((int32)1, (int32)((bounds.bottom - fOffset.y) / fGrid.y) + 1)
+		: (fPoseList->CountItems() + 2) * 4;
+	BPoint firstValid;
+	bool haveValid = false;
+	for (int32 row = 0; row < rows; row++) {
+		for (int32 column = 0; column < columns; column++) {
+			BPoint spot(PinToGrid(BPoint(fOffset.x + column * fGrid.x,
+				fOffset.y + row * fGrid.y), fGrid, fOffset));
+			if (_GridSpotFree(pose, spot, *cells))
+				return spot;
+
+			if (!haveValid && IsDesktopView()) {
+				BRect rect(_PoseRectAt(pose, spot));
+				rect.InsetBy(-3, 0);
+				if (IsValidLocation(rect)) {
+					firstValid = spot;
+					haveValid = true;
+				}
+			}
+		}
+	}
+
+	// a full Desktop: the icon stays on the screen, on top of another one
+	if (haveValid)
+		return firstValid;
+
+	return PinToGrid(fOffset, fGrid, fOffset);
 }
 
 
@@ -4651,23 +4764,45 @@ BPoseView::_AlignToGridNow()
 	}
 
 	std::vector<BPose*> poses;
+	std::vector<BPose*> unplaced;
 	int32 count = fPoseList->CountItems();
 	for (int32 index = 0; index < count; index++) {
 		BPose* pose = fPoseList->ItemAt(index);
 		if (pose->HasLocation())
 			poses.push_back(pose);
+		else
+			unplaced.push_back(pose);
 	}
 	std::stable_sort(poses.begin(), poses.end(),
 		[this](BPose* a, BPose* b) { return r5_pose_above(a, b, this); });
 
+	// one set of cells for the whole window, filled as the icons are put
+	// back (#4935, G3)
+	GridCells cells(fGrid, fOffset);
 	fVSPoseList->MakeEmpty();
 	for (size_t i = 0; i < poses.size(); i++) {
 		BPose* pose = poses[i];
 		BPoint location(pose->Location(this));
-		BPoint spot(_FreeGridLocation(pose, location));
+		BPoint spot(_FreeGridLocation(pose, location, &cells));
 		if (spot != location)
 			pose->MoveTo(spot, this);
 		AddToVSList(pose);
+		cells.Add(pose->CalcRect(this));
+	}
+
+	// icons that have no place yet (still being added) get one too, so
+	// every icon of the window is in the list again (#4935, G1)
+	BRect bounds(Bounds());
+	bounds.OffsetTo(B_ORIGIN);
+	for (size_t i = 0; i < unplaced.size(); i++) {
+		BPose* pose = unplaced[i];
+		PlacePose(pose, bounds);
+		BPoint location(pose->Location(this));
+		BPoint spot(_FreeGridLocation(pose, location, &cells));
+		if (spot != location)
+			pose->SetLocation(spot, this);
+		AddToVSList(pose);
+		cells.Add(pose->CalcRect(this));
 	}
 
 	RecalcExtent();
@@ -5114,10 +5249,11 @@ BPoseView::TrySettingPoseLocation(BNode* node, BPoint point)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	if (_PinDropToGrid()) {
-// SPDX-SnippetEnd
-		// align to grid if needed
-		point = PinToGrid(point, fGrid, fOffset);
+		// the nearest free spot, not on top of another icon or under the
+		// Deskbar (#4935, G5)
+		point = _FreeGridLocation(NULL, point);
 	}
+// SPDX-SnippetEnd
 
 	Model* targetModel = TargetModel();
 	ASSERT(targetModel != NULL);
@@ -5866,9 +6002,11 @@ BPoseView::MoveSelectionInto(Model* destFolder, BContainerWindow* srcWindow,
 // SPDX-License-Identifier: MIT
 		// On the grid, every moved icon takes the nearest free spot; the
 		// icons that move along do not block it.
+		GridCells cells(sourceView->fGrid, sourceView->fOffset);
 		if (pinToGrid) {
 			for (int32 index = 0; index < selectCount; index++)
 				sourceView->RemoveFromVSList(sourceView->SelectionList()->ItemAt(index));
+			sourceView->_FillGridCells(cells);
 		}
 // SPDX-SnippetEnd
 		for (int32 index = 0; index < selectCount; index++) {
@@ -5889,8 +6027,10 @@ BPoseView::MoveSelectionInto(Model* destFolder, BContainerWindow* srcWindow,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			if (pinToGrid)
-				loc = sourceView->_FreeGridLocation(pose, loc);
+			if (pinToGrid) {
+				loc = sourceView->_FreeGridLocation(pose, loc, &cells);
+				cells.Add(sourceView->_PoseRectAt(pose, loc));
+			}
 // SPDX-SnippetEnd
 
 			// TODO: don't drop poses under desktop elements
@@ -5975,8 +6115,14 @@ BPoseView::MoveSelectionInto(Model* destFolder, BContainerWindow* srcWindow,
 		} else {
 			// destination window is closed e.g. Move to/Copy to/Link to
 			// pose positions will be offset by their position in the source window
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// the closed folder's icons are not known here: the source
+			// window's free spots mean nothing there (#4935, G4)
 			pointList = srcWindow->PoseView()->GetDropPointList(dragStart, dropPoint,
-				selectionList, srcWindow->PoseView(), pinToGrid);
+				selectionList, srcWindow->PoseView(), false);
+// SPDX-SnippetEnd
 		}
 		int32 selectionSize = srcWindow->PoseView()->CountSelected();
 		BObjectList<entry_ref, true>* srcList = new BObjectList<entry_ref, true>(selectionSize);
@@ -6428,6 +6574,13 @@ BPoseView::FSNotification(const BMessage* message)
 
 		case B_DEVICE_UNMOUNTED:
 			if (message->FindInt32("device", &device) == B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// unmounted from Deskbar, DriveSetup or a Terminal: the
+				// folder sizes of that disk are gone (#4935, F6)
+				FolderSizes::ForgetDevice(device, false);
+// SPDX-SnippetEnd
 				ASSERT(targetModel != NULL);
 				if (targetModel->NodeRef()->device == device) {
 					if (IsFilePanel()) {
@@ -6982,7 +7135,9 @@ BPoseView::GetDropPointList(BPoint dropStart, BPoint dropEnd, const PoseList* po
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	std::vector<BRect> taken;
+	GridCells cells(fGrid, fOffset);
+	if (pinToGrid && ViewMode() != kListMode)
+		_FillGridCells(cells);
 // SPDX-SnippetEnd
 	for (int32 index = 0; index < poseCount; index++) {
 		BPose* pose = poseList->ItemAt(index);
@@ -7008,8 +7163,8 @@ BPoseView::GetDropPointList(BPoint dropStart, BPoint dropEnd, const PoseList* po
 // SPDX-License-Identifier: MIT
 			if (pinToGrid) {
 				BPoseView* view = const_cast<BPoseView*>(this);
-				poseLoc = view->_FreeGridLocation(pose, poseLoc, &taken);
-				taken.push_back(view->_PoseRectAt(pose, poseLoc));
+				poseLoc = view->_FreeGridLocation(pose, poseLoc, &cells);
+				cells.Add(view->_PoseRectAt(pose, poseLoc));
 			}
 // SPDX-SnippetEnd
 		}
