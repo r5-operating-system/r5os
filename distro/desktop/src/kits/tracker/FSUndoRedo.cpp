@@ -760,7 +760,12 @@ status_t
 UndoItemRename::Undo()
 {
 	BEntry entry(&fRef, false);
-	return entry.Rename(fOrigRef.name);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// also a name that only differs in case on FAT (#4935, O4)
+	return FSRenameEntry(entry, fOrigRef.name);
+// SPDX-SnippetEnd
 }
 
 
@@ -768,8 +773,59 @@ status_t
 UndoItemRename::Redo()
 {
 	BEntry entry(&fOrigRef, false);
-	return entry.Rename(fRef.name);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	return FSRenameEntry(entry, fRef.name);
+// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+FSRenameEntry(BEntry& entry, const char* name)
+{
+	entry_ref ref;
+	status_t status = entry.GetRef(&ref);
+	if (status != B_OK)
+		return status;
+	if (strcmp(ref.name, name) == 0)
+		return B_OK;
+
+	BDirectory folder;
+	BEntry existing;
+	node_ref own;
+	node_ref existingNode;
+	if (entry.GetNodeRef(&own) != B_OK || entry.GetParent(&folder) != B_OK
+		|| folder.FindEntry(name, &existing) != B_OK
+		|| existing.GetNodeRef(&existingNode) != B_OK
+		|| existingNode != own) {
+		return entry.Rename(name);
+	}
+
+	BString temp;
+	for (int32 i = 0; i < 100; i++) {
+		temp.SetToFormat(".r5-rename-%" B_PRId32 "-%" B_PRId32,
+			find_thread(NULL), i);
+		if (!folder.Contains(temp.String()))
+			break;
+		temp = "";
+	}
+	if (temp.IsEmpty())
+		return B_FILE_EXISTS;
+
+	status = entry.Rename(temp.String());
+	if (status != B_OK)
+		return status;
+
+	status = entry.Rename(name);
+	if (status != B_OK)
+		entry.Rename(ref.name);
+	return status;
+}
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin

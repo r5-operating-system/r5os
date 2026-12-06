@@ -33,10 +33,13 @@ namespace BAppearanceKit {
 #define kPreviewFolderSizeField	"r5:folder_size" // int64, a counted folder
 #define kPreviewWindowFrameField "r5:window_frame" // BRect, Tracker's window
 
-// To the application when the window closes, with a reply: the messenger
-// "window". After the reply no files come to that window any more; files
-// that were already on their way go back to the application.
+// To the application when the window closes: the messenger "window". The
+// application sends no files to that window any more and answers with
+// kMsgPreviewWindowQuit; files that were already on their way come before
+// that answer and go back to the application.
 const uint32 kMsgPreviewWindowClosed = 'R5pc';
+// The application's answer to the window: it can go now.
+const uint32 kMsgPreviewWindowQuit = 'R5pq';
 // To the application when that window is gone, after those files.
 const uint32 kMsgPreviewWindowGone = 'R5pg';
 
@@ -97,6 +100,7 @@ private:
 			bool				fLoading;
 			bool				fLoadPending;
 			bool				fClosing;
+			thread_id			fLoadThread;
 			entry_ref			fApp;
 			bool				fHasApp;
 };

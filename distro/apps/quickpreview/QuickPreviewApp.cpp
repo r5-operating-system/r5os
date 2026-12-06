@@ -62,11 +62,12 @@ public:
 				// From now on files open a new window; the window sends
 				// back the ones it still gets (#4935, Q5).
 				BMessenger closed;
-				if (message->FindMessenger("window", &closed) == B_OK
-					&& closed == fWindow) {
+				if (message->FindMessenger("window", &closed) != B_OK)
+					break;
+				if (closed == fWindow)
 					fWindow = BMessenger();
-				}
-				message->SendReply(B_OK);
+				// after every file this sent to it: the window can go
+				closed.SendMessage(kMsgPreviewWindowQuit);
 				break;
 			}
 			case kMsgPreviewWindowGone:

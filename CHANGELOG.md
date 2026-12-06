@@ -49,6 +49,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   - **S3** fixed: Settings search finds the page with "icons", "grid" and "arrange".
   - **Q6** fixed: a very small window draws no picture instead of an upside-down one.
   - **R2** fixed: the new snippet in `Tracker.cpp` names "R5 Operating System Contributors".
+- **Second check of these fixes (Gemini, PR #4938):** 29 confirmed fixed, none missing. Fixed after it:
+  - **O4** completed: undo and redo of a rename, and renaming a single file, use the same case-only rename as renaming many (`FSRenameEntry()` in `FSUndoRedo.cpp`, one helper for all three); a single rename no longer says the name is taken when it is the file itself.
+  - **N1** not a bug as described (the load thread and the window are in one team, so the result is handed over directly, with no port size limit). The path where the result cannot be sent is safe now anyway: the thread sends a short answer, the window then shows the file's icon, and a load thread that ended without an answer no longer blocks the next file.
+  - **N2** fixed: an empty text file is shown as an empty text, not as an icon.
+  - **N3** fixed: closing Quick Preview no longer waits for the application while it holds the window's lock; the application answers with a message, and the files that were on their way still come first.
 - **Test additions:** `scripts/tracker-grid-guest.sh` now also does Keep both on a move to a second disk and Undo (F1, F4), a merge into a folder on that disk and Undo (F2, F4), Trash from two disks with a decoy of the same name and Undo (F3), a link that replaces a file on a FAT disk (O1), a case-only rename on FAT (O4), and a drop of 500 icons into another window with Align to grid on (G3). `scripts/trcopy.cpp` got `link` and `ping`.
 - **Tested:** each changed source file cross-compiled on its own with `-Wall -Werror`, and `trcopy` built. No image built, not booted, no QEMU run yet.
 - **Not tested:** everything at run time, until the QEMU run. Two screens (Q1) and the timing races (S2, Q2, Q5) are not covered by the guest script.

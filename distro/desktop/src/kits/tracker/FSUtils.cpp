@@ -1067,7 +1067,12 @@ EditModelName(const Model* model, const char* name, size_t length)
 			result = ShouldEditRefName(model->EntryRef(), name, length);
 		if (result == B_OK) {
 			RenameUndo undo(entry, name);
-			result = entry.Rename(name);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// also a name that only differs in case on FAT (#4935, O4)
+			result = FSRenameEntry(entry, name);
+// SPDX-SnippetEnd
 			if (result != B_OK)
 				undo.Remove();
 		}
@@ -1117,7 +1122,19 @@ ShouldEditRefName(const entry_ref* ref, const char* name, size_t length)
 		return B_ERROR;
 
 	// check for name conflict
-	if (parent.Contains(name)) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the item itself (a name that only differs in case on FAT) is no
+	// conflict (#4935, O4)
+	BEntry existing;
+	node_ref existingNode;
+	node_ref own;
+	bool itself = parent.FindEntry(name, &existing) == B_OK
+		&& existing.GetNodeRef(&existingNode) == B_OK
+		&& entry.GetNodeRef(&own) == B_OK && existingNode == own;
+	if (!itself && parent.Contains(name)) {
+// SPDX-SnippetEnd
 		BString text(B_TRANSLATE("An item named '%filename%' already exists."));
 		text.ReplaceFirst("%filename%", name);
 

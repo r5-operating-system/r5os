@@ -255,46 +255,6 @@ rename_many_update_hint(BPoseView* view, const char* pattern)
 }
 
 
-// A name that only differs in case on FAT or exFAT is found as the file
-// itself, and Rename() without clobber refuses it. That one goes through a
-// free temporary name; if the last step fails, the old name comes back
-// (#4935, O4).
-static status_t
-rename_one(BEntry& entry, const entry_ref& ref, const BString& name)
-{
-	BDirectory folder;
-	BEntry existing;
-	node_ref own;
-	node_ref existingNode;
-	if (entry.GetNodeRef(&own) != B_OK || entry.GetParent(&folder) != B_OK
-		|| folder.FindEntry(name.String(), &existing) != B_OK
-		|| existing.GetNodeRef(&existingNode) != B_OK
-		|| existingNode != own) {
-		return entry.Rename(name.String());
-	}
-
-	BString temp;
-	for (int32 i = 0; i < 100; i++) {
-		temp.SetToFormat(".r5-rename-%" B_PRId32 "-%" B_PRId32,
-			find_thread(NULL), i);
-		if (!folder.Contains(temp.String()))
-			break;
-		temp = "";
-	}
-	if (temp.IsEmpty())
-		return B_FILE_EXISTS;
-
-	status_t status = entry.Rename(temp.String());
-	if (status != B_OK)
-		return status;
-
-	status = entry.Rename(name.String());
-	if (status != B_OK)
-		entry.Rename(ref.name);
-	return status;
-}
-
-
 static void
 show_alert(const char* text)
 {
@@ -353,7 +313,7 @@ rename_many_commit(BPoseView* view, const char* pattern)
 		}
 
 		status_t status = name.IsEmpty() ? B_NAME_TOO_LONG
-			: rename_one(entry, ref, name);
+			: FSRenameEntry(entry, name.String());
 		if (status == B_OK) {
 			// only what really was renamed goes into the undo step (A6)
 			undo.Add(BEntry(&ref), name.String());

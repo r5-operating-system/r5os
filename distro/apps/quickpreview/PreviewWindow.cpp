@@ -62,7 +62,6 @@ static const uint32 kMsgPrevious = 'qpPv';
 static const uint32 kMsgNext = 'qpNx';
 static const uint32 kMsgOpen = 'qpOp';
 static const uint32 kMsgLoaded = 'qpLd';
-static const uint32 kMsgQuitNow = 'qpQn';
 
 // A plain text file larger than this shows its first part only.
 static const off_t kMaxPlainText = 4 * 1024 * 1024;
@@ -365,6 +364,7 @@ PreviewWindow::PreviewWindow(BRect frame)
 	fLoading(false),
 	fLoadPending(false),
 	fClosing(false),
+	fLoadThread(-1),
 	fHasApp(false)
 {
 	// The chrome is glass with the GPU and the theme panel without
@@ -483,7 +483,7 @@ PreviewWindow::MessageReceived(BMessage* message)
 			else
 				SetFiles(message);
 			break;
-		case kMsgQuitNow:
+		case kMsgPreviewWindowQuit:
 			// after the files above: the application quits if no window
 			// took them
 			be_app->PostMessage(kMsgPreviewWindowGone);
@@ -523,17 +523,18 @@ PreviewWindow::QuitRequested()
 	if (find_thread(NULL) == be_app->Thread())
 		return true;
 
-	// The application stops sending files here once it answers; the
-	// files it sent before come by after this, and go back to it
-	// (#4935, Q5). The application quits when no newer window was opened
-	// meanwhile.
+	// The application stops sending files here when it gets this and
+	// answers with kMsgPreviewWindowQuit; the files it sent before come
+	// by first, and go back to it (#4935, Q5). Nothing here waits for the
+	// application, so the window never holds its lock while the
+	// application asks it to quit (#4938, N3). The application quits when
+	// no newer window was opened meanwhile.
 	fClosing = true;
 	Hide();
 	BMessage closed(kMsgPreviewWindowClosed);
 	closed.AddMessenger("window", BMessenger(this));
-	BMessage reply;
-	be_app_messenger.SendMessage(&closed, &reply, 1000000, 1000000);
-	PostMessage(kMsgQuitNow);
+	if (be_app->PostMessage(&closed) != B_OK)
+		return true;
 	return false;
 }
 
@@ -605,6 +606,11 @@ PreviewWindow::_Load(const entry_ref& ref)
 	// One load at a time: holding an arrow key would otherwise decode
 	// every picture on the way at once. The last file asked for is loaded
 	// when the running load is done.
+	// A load thread that ended without reporting (its message could not
+	// be sent) does not hold up the next file (#4938, N1).
+	thread_info info;
+	if (fLoading && get_thread_info(fLoadThread, &info) != B_OK)
+		fLoading = false;
 	if (fLoading)
 		fLoadPending = true;
 	else
@@ -636,6 +642,7 @@ PreviewWindow::_StartLoad()
 		delete job;
 		return;
 	}
+	fLoadThread = thread;
 	fLoading = true;
 }
 
@@ -713,6 +720,11 @@ PreviewWindow::_LoadThread(void* data)
 					done = true;
 				}
 			}
+			if (!done && plainType && st.st_size == 0) {
+				// an empty text file is shown as an empty text (#4938, N2)
+				result.AddBool("empty", true);
+				done = true;
+			}
 			if (!done && plainType && st.st_size > 0) {
 				// a very large plain text, or one no translator took: its
 				// first part as plain bytes
@@ -776,6 +788,13 @@ PreviewWindow::_LoadThread(void* data)
 		BBitmap* bitmap;
 		if (result.FindPointer("bitmap", (void**)&bitmap) == B_OK)
 			delete bitmap;
+		// The window is gone, or the result did not fit (no memory): a
+		// short answer, so a window that is still there stops waiting and
+		// shows the file's icon (#4938, N1).
+		BMessage failed(kMsgLoaded);
+		failed.AddInt32("generation", job->generation);
+		failed.AddInt32("kind", kOther);
+		job->target.SendMessage(&failed);
 	}
 	delete job;
 
@@ -821,6 +840,8 @@ PreviewWindow::_Loaded(BMessage* message)
 			fText->SetText((const char*)data, bytes);
 			status = B_OK;
 		}
+		if (status != B_OK && message->GetBool("empty", false))
+			status = B_OK;
 
 		if (status == B_OK) {
 			fText->ScrollToOffset(0);
@@ -834,6 +855,11 @@ PreviewWindow::_Loaded(BMessage* message)
 		}
 	}
 
+	if ((kind == kOther || kind == kFolder) && bitmap == NULL) {
+		// the load thread could not send its result (#4938, N1)
+		bitmap = r5_file_icon_bitmap(BPath(&fCurrent).Path(),
+			roundf(be_plain_font->Size() / 12.0f * 128.0f));
+	}
 	if (kind != kText) {
 		fPicture->SetBitmap(bitmap, kind != kPicture, fCurrent.name);
 		fCards->SetVisibleItem((int32)0);

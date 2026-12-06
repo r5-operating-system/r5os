@@ -161,6 +161,16 @@ struct MoveBackItem {
 extern void FSMoveBack(std::vector<MoveBackItem>* items);
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Renames `entry` in its folder. A name that only differs in case on FAT
+// or exFAT is found as the entry itself, and BEntry::Rename() without
+// clobber refuses it; that one goes through a free temporary name, and if
+// the last step fails the old name comes back (#4935, O4).
+status_t FSRenameEntry(BEntry& entry, const char* name);
+// SPDX-SnippetEnd
+
 }	// namespace BPrivate
 
 #endif	// _FS_UNDO_REDO_H
