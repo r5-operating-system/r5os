@@ -113,6 +113,9 @@ note "after AutoArrange off: $(grid)"
 # ---- the Settings page and Tracker's preferences -----------------------------
 /boot/system/preferences/Settings --page deskbar > /dev/null 2>&1 &
 sleep 8
+# it must fit 1030 x 610 at font 12 without a scroll bar
+note "settings frame: $(hey -s application/x-vnd.R5OS-Settings get Frame of Window 0 2>&1 | tr -s ' \n' ' ')"
+note "font: $(hey -s application/x-vnd.R5OS-Settings get Font of Window 0 2>&1 | head -1)"
 shot grid-settings-page
 hey -s application/x-vnd.R5OS-Settings quit > /dev/null 2>&1; sleep 2
 
@@ -122,7 +125,41 @@ say "key spc"; sleep 6
 shot qp-picture
 say "key right"; sleep 5
 shot qp-next
+say "key esc"; sleep 1
+# closed and opened again at once: a new window, no crash (#4921 review)
+say "key spc"; sleep 6
+shot qp-reopened
+note "quick preview after close and reopen: $(if hey -s application/x-vnd.R5-QuickPreview get Window 0 > /dev/null 2>&1; then echo window; else echo none; fi)"
 say "key esc"; sleep 3
+
+# ---- Align to grid: how long it takes (review of #4877) ----------------------
+dk=$(finddir B_DESKTOP_DIRECTORY 2> /dev/null)
+i=1
+while [ $i -le 60 ]; do touch "$dk/grid-$i"; i=$((i + 1)); done
+mkdir -p /boot/home/g2k
+i=1
+while [ $i -le 2000 ]; do touch /boot/home/g2k/f$i; i=$((i + 1)); done
+sleep 6
+hey -s $T R5gs with "AlignToGrid=bool(false)" > /dev/null 2>&1; sleep 2
+note "align Desktop 60 icons, on the grid: $($tc aligntime Desktop)"
+open /boot/home/g2k; sleep 12
+hey $T set Frame of Window g2k to "BRect(84, 48, 900, 700)" > /dev/null 2>&1
+sleep 3
+say "keys alt 1"; sleep 8
+hey -s $T R5gs with "AlignToGrid=bool(false)" > /dev/null 2>&1; sleep 2
+note "align g2k 2000 icons, on the grid: $($tc aligntime g2k)"
+# every icon off the grid: all selected, dragged by a part of a grid step
+hey -s $T R5gs with "AlignToGrid=bool(false)" > /dev/null 2>&1; sleep 2
+say "click 500 600"; sleep 1
+say "keys ctrl a"; sleep 3
+say "drag $((L + 26)) $((P + 26)) $((L + 45)) $((P + 39))"; sleep 10
+shot grid-2000-offgrid
+note "align g2k 2000 icons, all off the grid: $($tc aligntime g2k)"
+shot grid-2000-aligned
+hey $T quit Window g2k > /dev/null 2>&1; sleep 2
+rm -f "$dk"/grid-*
+rm -rf /boot/home/g2k
+note "after timing: $(grid)"
 
 note "tracker: $(if hey $T get Window 0 > /dev/null 2>&1; then echo alive; else echo gone; fi)"
 note "settings at end: $(grid)"
@@ -240,6 +277,24 @@ note "A8 after Enter: $(ls $r | tr '\n' '|') (want trip 1, trip 3, trip 4 and th
 note "A6 undo: $($tc undo ren)"; sleep 4
 note "A6 after undo: $(ls $r | tr '\n' '|') (want photo1-3 and trip 2)"
 hey $T quit Window ren > /dev/null 2>&1
+
+# ---- D2, A1: undo of a move puts things back under their own names ----------
+m=/boot/home/fm
+mkdir -p $m/src/m $m/dst/m
+echo src > $m/src/x.txt; echo dst > $m/dst/x.txt
+echo inner > $m/src/m/inner.txt; echo other > $m/dst/m/other.txt
+open $m/src; sleep 5
+note "D2 move: $($tc select src $m/src/x.txt) $($tc move src $m/dst)"
+note "D2 asks: $(asking)"
+note "$($tc answer 2)"; settle
+note "D2 before undo: $(ls $m/dst | tr '\n' '|') (want x copy.txt next to x.txt)"
+note "D2 undo: $($tc undo src)"; sleep 6
+note "D2 $(show $m/src/x.txt) (want src) $(show $m/dst/x.txt) (want dst)"
+note "A1 move: $($tc select src $m/src/m) $($tc move src $m/dst)"; settle
+note "A1 before undo: src $(ls $m/src | tr '\n' '|') dst/m $(ls $m/dst/m | tr '\n' '|')"
+note "A1 undo: $($tc undo src)"; sleep 6
+note "A1 after undo: $(show $m/src/m/inner.txt) (want inner); dst/m $(ls $m/dst/m | tr '\n' '|') (want other.txt only)"
+hey $T quit Window src > /dev/null 2>&1; sleep 2
 note "file operations: tracker $(alive)"
 r=0
 for f in /boot/home/Desktop/*.report; do

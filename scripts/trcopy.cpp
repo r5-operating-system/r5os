@@ -15,6 +15,8 @@
  *                                  the box is cleared first
  *   trcopy trash WINDOW            File > Move to Trash on the selection
  *   trcopy undo WINDOW             Edit > Undo in that window
+ *   trcopy aligntime WINDOW        turns Align to grid on and prints how long
+ *                                  until that window has aligned its icons
  *
  * Built on the host with the cross compiler:
  *   x86_64-unknown-haiku-g++ -O2 scripts/trcopy.cpp -o trcopy -lbe
@@ -24,6 +26,8 @@
 #include <Entry.h>
 #include <Message.h>
 #include <Messenger.h>
+
+#include <OS.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,6 +40,7 @@ static const uint32 kCopySelectionTo = 'Tcsl';
 static const uint32 kMoveSelectionTo = 'Tmsl';
 static const uint32 kConflictAnswer = 'R5ca';
 static const uint32 kMoveToTrash = 'Ttrs';
+static const uint32 kGridSettings = 'R5gs';
 
 
 static BMessenger
@@ -141,6 +146,34 @@ to_window(const char* title, uint32 what, const char* label)
 }
 
 
+// Tracker sends "Align to grid on" to every window, which aligns its icons
+// when it handles it; a question to the window afterwards is answered only
+// once that is done. Align to grid must be off before.
+static int
+align_time(const char* title)
+{
+	BMessenger window = window_messenger(title);
+	if (!window.IsValid()) {
+		fprintf(stderr, "trcopy: no window %s\n", title);
+		return 1;
+	}
+	BMessage on(kGridSettings);
+	on.AddBool("AlignToGrid", true);
+	BMessage get(B_GET_PROPERTY);
+	get.AddSpecifier("Frame");
+	BMessage reply;
+	bigtime_t start = system_time();
+	status_t status = BMessenger(kTracker).SendMessage(&on, &reply, 5000000,
+		5000000);
+	if (status == B_OK)
+		status = window.SendMessage(&get, &reply, 60000000, 60000000);
+	bigtime_t took = system_time() - start;
+	printf("aligntime %s: %.1f ms (%s)\n", title, took / 1000.0,
+		strerror(status));
+	return status == B_OK ? 0 : 1;
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -158,6 +191,8 @@ main(int argc, char** argv)
 		return to_window(argv[2], kMoveToTrash, "trash");
 	if (argc == 3 && strcmp(argv[1], "undo") == 0)
 		return to_window(argv[2], B_UNDO, "undo");
+	if (argc == 3 && strcmp(argv[1], "aligntime") == 0)
+		return align_time(argv[2]);
 	if (argc >= 3 && strcmp(argv[1], "answer") == 0)
 		return answer(atoi(argv[2]), argc > 3 && strcmp(argv[3], "all") == 0);
 
