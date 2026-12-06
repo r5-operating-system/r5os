@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <map>
 #include <new>
+#include <set>
 #include <stdlib.h>
 #include <string.h>
 #include <vector>
@@ -258,18 +259,6 @@ static int32
 clamp_next_id(int32 next)
 {
 	return std::max<int32>(1, std::min<int32>(next, kMaxDocumentId + 1));
-}
-
-
-template<typename Entry>
-static bool
-has_id(const std::vector<Entry>& entries, int32 id)
-{
-	for (size_t i = 0; i < entries.size(); i++) {
-		if (entries[i].id == id)
-			return true;
-	}
-	return false;
 }
 
 
@@ -1092,14 +1081,20 @@ BDocument::SetTo(const BMessage* archive)
 
 	clear_sections(fData->sections);
 	BMessage item;
-	for (int32 i = 0; archive->FindMessage("section", i, &item) == B_OK;
-			i++) {
+	// Review 2.15: no more sections than a document holds, and a section
+	// that cannot be read makes the document fail.
+	for (int32 i = 0; i < kMaxSections
+			&& archive->FindMessage("section", i, &item) == B_OK; i++) {
 		page_setup setup;
 		default_page_setup(&setup, false);
 		BSection* section = new(std::nothrow) BSection(setup);
 		if (section == NULL)
 			return B_NO_MEMORY;
-		section->SetTo(&item);
+		status_t status = section->SetTo(&item);
+		if (status != B_OK) {
+			delete section;
+			return status;
+		}
 		fData->sections.push_back(section);
 	}
 	// A document always has a section with a paragraph in it.
@@ -1120,7 +1115,8 @@ BDocument::SetTo(const BMessage* archive)
 			i++) {
 		const void* data;
 		ssize_t size;
-		if (item.FindData("data", B_RAW_TYPE, &data, &size) != B_OK)
+		if (item.FindData("data", B_RAW_TYPE, &data, &size) != B_OK
+			|| size < 0)
 			continue;
 		AddKeptPart(item.GetString("format", ""), item.GetString("path", ""),
 			item.GetString("type", ""), item.GetString("reference", ""), data,
@@ -1207,8 +1203,12 @@ BDocument::Unflatten(BPositionIO* stream)
 		|| dataSize == 0 || dataSize > kMaxDocumentBytes)
 		return B_BAD_DATA;
 	// A newer header is longer; the rest of it is skipped.
-	if (headerSize > sizeof(header))
-		stream->Seek(headerSize - sizeof(header), SEEK_CUR);
+	if (headerSize > sizeof(header)) {
+		// Review 2.15: a stream that cannot skip it is not read on.
+		off_t position = stream->Seek(headerSize - sizeof(header), SEEK_CUR);
+		if (position < 0)
+			return (status_t)position;
+	}
 	char* data = static_cast<char*>(malloc(dataSize));
 	if (data == NULL)
 		return B_NO_MEMORY;
@@ -1563,6 +1563,9 @@ BDocument::FindStyle(const char* name, style_kind kind) const
 int32
 BDocument::AddStyle(const BStyle& style)
 {
+	if ((int32)fData->styles.size() >= kMaxSharedEntries
+		|| fData->nextStyle > kMaxDocumentId)
+		return 0;
 	BStyle* copy = new(std::nothrow) BStyle(style);
 	if (copy == NULL)
 		return 0;
@@ -1876,7 +1879,9 @@ BDocument::ListAt(int32 index) const
 int32
 BDocument::AddList(const list_format* levels, int32 count)
 {
-	if (levels == NULL || count <= 0)
+	if (levels == NULL || count <= 0
+		|| (int32)fData->lists.size() >= kMaxSharedEntries
+		|| fData->nextList > kMaxDocumentId)
 		return 0;
 	ListEntry entry;
 	entry.id = fData->nextList++;
@@ -2374,12 +2379,15 @@ BDocument::_SetShared(const BMessage* archive)
 	clear_styles(fData->styles);
 	fData->nextStyle = 1;
 	BMessage item;
-	for (int32 i = 0; archive->FindMessage("style", i, &item) == B_OK; i++) {
+	// Review 2.14: no more entries than a table holds, each id once.
+	std::set<int32> seenStyles;
+	for (int32 i = 0; i < kMaxSharedEntries
+			&& archive->FindMessage("style", i, &item) == B_OK; i++) {
 		BStyle* style = new(std::nothrow) BStyle(B_PARAGRAPH_STYLE_KIND, "");
 		if (style == NULL)
 			return B_NO_MEMORY;
 		if (style->SetTo(&item) != B_OK || !valid_id(style->ID())
-			|| FindStyle(style->ID()) != NULL) {
+			|| !seenStyles.insert(style->ID()).second) {
 			delete style;
 			continue;
 		}
@@ -2391,10 +2399,13 @@ BDocument::_SetShared(const BMessage* archive)
 
 	fData->lists.clear();
 	fData->nextList = 1;
-	for (int32 i = 0; archive->FindMessage("list", i, &item) == B_OK; i++) {
+	// Review 2.14: no more entries than a table holds, each id once.
+	std::set<int32> seenLists;
+	for (int32 i = 0; i < kMaxSharedEntries
+			&& archive->FindMessage("list", i, &item) == B_OK; i++) {
 		ListEntry entry;
 		entry.id = item.GetInt32("id", 0);
-		if (!valid_id(entry.id) || has_id(fData->lists, entry.id))
+		if (!valid_id(entry.id) || !seenLists.insert(entry.id).second)
 			continue;
 		default_list_format(entry.levels, B_BULLET_LIST);
 		BMessage level;
@@ -2428,11 +2439,15 @@ BDocument::_SetShared(const BMessage* archive)
 	// Format version 3.
 	fData->links.clear();
 	fData->nextLink = 1;
-	for (int32 i = 0; archive->FindMessage("link", i, &item) == B_OK; i++) {
+	// Review 2.14: no more entries than a table holds, each id once.
+	std::set<int32> seenLinks;
+	for (int32 i = 0; i < kMaxSharedEntries
+			&& archive->FindMessage("link", i, &item) == B_OK; i++) {
 		LinkEntry entry;
 		entry.id = item.GetInt32("id", 0);
 		entry.url = item.GetString("url", "");
-		if (!valid_id(entry.id) || entry.url.IsEmpty() || LinkAt(entry.id) != NULL)
+		if (!valid_id(entry.id) || entry.url.IsEmpty()
+			|| !seenLinks.insert(entry.id).second)
 			continue;
 		fData->links.push_back(entry);
 		fData->nextLink = std::max(fData->nextLink, entry.id + 1);
@@ -2442,13 +2457,15 @@ BDocument::_SetShared(const BMessage* archive)
 
 	fData->bookmarks.clear();
 	fData->nextBookmark = 1;
-	for (int32 i = 0; archive->FindMessage("bookmark", i, &item) == B_OK;
-			i++) {
+	// Review 2.14: no more entries than a table holds, each id once.
+	std::set<int32> seenBookmarks;
+	for (int32 i = 0; i < kMaxSharedEntries
+			&& archive->FindMessage("bookmark", i, &item) == B_OK; i++) {
 		BookmarkEntry entry;
 		entry.id = item.GetInt32("id", 0);
 		entry.name = item.GetString("name", "");
 		if (!valid_id(entry.id) || entry.name.IsEmpty()
-			|| BookmarkName(entry.id) != NULL)
+			|| !seenBookmarks.insert(entry.id).second)
 			continue;
 		fData->bookmarks.push_back(entry);
 		fData->nextBookmark = std::max(fData->nextBookmark, entry.id + 1);
@@ -2458,12 +2475,15 @@ BDocument::_SetShared(const BMessage* archive)
 
 	clear_notes(fData->notes);
 	fData->nextNote = 1;
-	for (int32 i = 0; archive->FindMessage("note", i, &item) == B_OK; i++) {
+	// Review 2.14: no more entries than a table holds, each id once.
+	std::set<int32> seenNotes;
+	for (int32 i = 0; i < kMaxSharedEntries
+			&& archive->FindMessage("note", i, &item) == B_OK; i++) {
 		NoteEntry entry;
 		entry.id = item.GetInt32("id", 0);
 		entry.kind = item.GetInt32("kind", B_FOOTNOTE) == B_ENDNOTE
 			? B_ENDNOTE : B_FOOTNOTE;
-		if (!valid_id(entry.id) || NoteAt(entry.id) != NULL)
+		if (!valid_id(entry.id) || !seenNotes.insert(entry.id).second)
 			continue;
 		entry.flow = new(std::nothrow) BFlow;
 		if (entry.flow == NULL)
@@ -2481,14 +2501,16 @@ BDocument::_SetShared(const BMessage* archive)
 	fData->trackChanges = archive->GetBool("track changes", false);
 	fData->changes.clear();
 	fData->nextChange = 1;
-	for (int32 i = 0; archive->FindMessage("change", i, &item) == B_OK;
-			i++) {
+	// Review 2.14: no more entries than a table holds, each id once.
+	std::set<int32> seenChanges;
+	for (int32 i = 0; i < kMaxSharedEntries
+			&& archive->FindMessage("change", i, &item) == B_OK; i++) {
 		ChangeEntry entry;
 		entry.id = item.GetInt32("id", 0);
 		entry.what = (uint32)item.GetInt32("what", 0)
 			& (B_CHANGE_INSERT | B_CHANGE_DELETE | B_CHANGE_FORMAT);
 		if (!valid_id(entry.id) || entry.what == 0
-			|| has_id(fData->changes, entry.id))
+			|| !seenChanges.insert(entry.id).second)
 			continue;
 		entry.author = item.GetString("author", "");
 		entry.when = (time_t)item.GetInt64("when", 0);
@@ -2520,11 +2542,13 @@ BDocument::_SetShared(const BMessage* archive)
 		clamp_next_id(archive->GetInt32("next change", 1)));
 	fData->comments.clear();
 	fData->nextComment = 1;
-	for (int32 i = 0; archive->FindMessage("comment", i, &item) == B_OK;
-			i++) {
+	// Review 2.14: no more entries than a table holds, each id once.
+	std::set<int32> seenComments;
+	for (int32 i = 0; i < kMaxSharedEntries
+			&& archive->FindMessage("comment", i, &item) == B_OK; i++) {
 		CommentEntry entry;
 		entry.id = item.GetInt32("id", 0);
-		if (!valid_id(entry.id) || has_id(fData->comments, entry.id))
+		if (!valid_id(entry.id) || !seenComments.insert(entry.id).second)
 			continue;
 		entry.author = item.GetString("author", "");
 		entry.when = (time_t)item.GetInt64("when", 0);
@@ -2541,10 +2565,13 @@ BDocument::_SetShared(const BMessage* archive)
 	fData->kept.clear();
 	fData->nextKept = 1;
 	uint64 keptBytes = 0;
-	for (int32 i = 0; archive->FindMessage("kept", i, &item) == B_OK; i++) {
+	// Review 2.14: no more entries than a table holds, each id once.
+	std::set<int32> seenKept;
+	for (int32 i = 0; i < kMaxSharedEntries
+			&& archive->FindMessage("kept", i, &item) == B_OK; i++) {
 		KeptEntry entry;
 		entry.id = item.GetInt32("id", 0);
-		if (!valid_id(entry.id) || has_id(fData->kept, entry.id))
+		if (!valid_id(entry.id) || !seenKept.insert(entry.id).second)
 			continue;
 		entry.text = item.GetString("text", "");
 		entry.flags = (uint32)item.GetInt32("flags", 0)
@@ -2568,19 +2595,22 @@ BDocument::_SetShared(const BMessage* archive)
 		fData->kept.push_back(entry);
 		fData->nextKept = std::max(fData->nextKept, entry.id + 1);
 	}
+	// Review 2.12: like the other counters.
 	fData->nextKept = std::max(fData->nextKept,
-		archive->GetInt32("next kept", 1));
+		clamp_next_id(archive->GetInt32("next kept", 1)));
 
 	// Format version 7. An equation whose Office Math is the same as now
 	// is not read again (undo and redo set these often).
 	std::vector<EquationEntry> equations;
 	equations.swap(fData->equations);
 	fData->nextEquation = 1;
-	for (int32 i = 0; archive->FindMessage("equation", i, &item) == B_OK;
-			i++) {
+	// Review 2.14: no more entries than a table holds, each id once.
+	std::set<int32> seenEquations;
+	for (int32 i = 0; i < kMaxSharedEntries
+			&& archive->FindMessage("equation", i, &item) == B_OK; i++) {
 		EquationEntry entry;
 		entry.id = item.GetInt32("id", 0);
-		if (!valid_id(entry.id) || has_id(fData->equations, entry.id)
+		if (!valid_id(entry.id) || !seenEquations.insert(entry.id).second
 			|| (int32)fData->equations.size() >= kMaxEquations)
 			continue;
 		entry.officeMath = item.GetString("office math", "");
@@ -2626,6 +2656,9 @@ BDocument::AddLink(const char* url)
 	int32 id = FindLink(url);
 	if (id != 0)
 		return id;
+	if ((int32)fData->links.size() >= kMaxSharedEntries
+		|| fData->nextLink > kMaxDocumentId)
+		return 0;
 	LinkEntry entry;
 	entry.id = fData->nextLink++;
 	entry.url = url;
@@ -2661,7 +2694,9 @@ BDocument::FindLink(const char* url) const
 int32
 BDocument::AddBookmark(const char* name)
 {
-	if (name == NULL || name[0] == '\0' || FindBookmark(name) != 0)
+	if (name == NULL || name[0] == '\0' || FindBookmark(name) != 0
+		|| (int32)fData->bookmarks.size() >= kMaxSharedEntries
+		|| fData->nextBookmark > kMaxDocumentId)
 		return 0;
 	BookmarkEntry entry;
 	entry.id = fData->nextBookmark++;
@@ -2815,6 +2850,9 @@ BDocument::BookmarkIDAt(int32 index) const
 int32
 BDocument::AddNote(note_kind kind)
 {
+	if ((int32)fData->notes.size() >= kMaxSharedEntries
+		|| fData->nextNote > kMaxDocumentId)
+		return 0;
 	NoteEntry entry;
 	entry.id = fData->nextNote;
 	entry.kind = kind == B_ENDNOTE ? B_ENDNOTE : B_FOOTNOTE;
@@ -2902,7 +2940,8 @@ int32
 BDocument::AddChange(uint32 what, const char* author, time_t when)
 {
 	what &= B_CHANGE_INSERT | B_CHANGE_DELETE | B_CHANGE_FORMAT;
-	if (what == 0)
+	if (what == 0 || (int32)fData->changes.size() >= kMaxSharedEntries
+		|| fData->nextChange > kMaxDocumentId)
 		return 0;
 	ChangeEntry entry;
 	entry.id = fData->nextChange++;
@@ -3063,7 +3102,9 @@ int32
 BDocument::AddComment(const char* author, time_t when, const char* text,
 	int32 parent)
 {
-	if (parent != 0 && find_comment(fData->comments, parent) == NULL)
+	if ((parent != 0 && find_comment(fData->comments, parent) == NULL)
+		|| (int32)fData->comments.size() >= kMaxSharedEntries
+		|| fData->nextComment > kMaxDocumentId)
 		return 0;
 	CommentEntry entry;
 	entry.id = fData->nextComment++;
@@ -3217,7 +3258,9 @@ BDocument::AddKept(const char* text, uint32 flags)
 {
 	if (text == NULL)
 		text = "";
-	if (fData->KeptBytes() + strlen(text) > kMaxKeptBytes)
+	if (fData->KeptBytes() + strlen(text) > kMaxKeptBytes
+		|| (int32)fData->kept.size() >= kMaxSharedEntries
+		|| fData->nextKept > kMaxDocumentId)
 		return 0;
 	KeptEntry entry;
 	entry.id = fData->nextKept++;
@@ -3354,7 +3397,8 @@ BDocument::AddKeptPart(const char* format, const char* path,
 			bytes -= fData->keptParts[i].data.size();
 		}
 	}
-	if (bytes + size > kMaxKeptBytes
+	// Review 2.12: compared without adding, so a huge size cannot wrap.
+	if (size > kMaxKeptBytes || bytes > kMaxKeptBytes - size
 		|| (at == fData->keptParts.size()
 			&& (int32)fData->keptParts.size() >= kMaxKeptParts))
 		return B_NO_MEMORY;
@@ -3533,8 +3577,14 @@ BDocument::SetWatermark(const char* text, const watermark_format* format)
 	fData->watermark.ReplaceAll('\n', ' ');
 	fData->watermark.Truncate(utf8_prefix(fData->watermark.String(),
 		fData->watermark.Length(), 1024));
-	if (format != NULL)
+	if (format != NULL) {
 		fData->watermarkFormat = *format;
+		// Review 2.18: as Unflatten() reads it.
+		watermark_format& f = fData->watermarkFormat;
+		f.width = finite_or(f.width, 0, 4000, 0);
+		f.height = finite_or(f.height, 0, 4000, 0);
+		f.flags &= B_WATERMARK_DIAGONAL;
+	}
 }
 
 

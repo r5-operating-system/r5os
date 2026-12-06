@@ -76,6 +76,9 @@ static const char* kManifest
 static std::string
 points(float value)
 {
+	// Review 2.18: never "nanpt" or "infpt".
+	if (!isfinite(value))
+		value = 0;
 	char buffer[32];
 	snprintf(buffer, sizeof(buffer), "%.2fpt", value);
 	// "12.00pt" -> "12pt"

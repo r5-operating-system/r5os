@@ -48,6 +48,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <memory>
 #include <new>
 #include <set>
 
@@ -725,10 +726,14 @@ outline_funcs()
 
 // The outline of a glyph in points, from its pen position, y down. Fonts
 // live as long as the program (FontFiles), so their address is a key.
-static BShape*
+// Review 2.17: the cache starts again when it holds too many outlines; a
+// shape being drawn stays alive until its drawer lets it go.
+static std::shared_ptr<BShape>
 glyph_outline(hb_font_t* font, uint32_t glyph)
 {
-	typedef std::map<std::pair<hb_font_t*, uint32_t>, BShape*> OutlineMap;
+	typedef std::map<std::pair<hb_font_t*, uint32_t>,
+		std::shared_ptr<BShape> > OutlineMap;
+	static const size_t kMaxOutlines = 50000;
 	static OutlineMap sOutlines;
 	static BLocker sOutlineLock("writan outlines");
 	BAutolock guard(sOutlineLock);
@@ -737,8 +742,10 @@ glyph_outline(hb_font_t* font, uint32_t glyph)
 	if (found != sOutlines.end())
 		return found->second;
 
-	BShape* shape = new BShape;
-	OutlineBuilder builder = { shape, false };
+	if (sOutlines.size() >= kMaxOutlines)
+		sOutlines.clear();
+	std::shared_ptr<BShape> shape(new BShape);
+	OutlineBuilder builder = { shape.get(), false };
 	hb_font_draw_glyph(font, glyph, outline_funcs(), &builder);
 	if (builder.open)
 		shape->Close();
@@ -835,7 +842,9 @@ DocumentLayout::_Input(const BDocument& document,
 			fNumbering->GetLabel(where, &text);
 		else
 			document.GetListLabel(where, &text);
-		const list_format& level = levels[attributes.list_level];
+		// Review 2.6: a level from a file may be out of range.
+		const list_format& level = levels[std::max<int32>(0,
+			std::min<int32>(attributes.list_level, B_LIST_LEVELS - 1))];
 		input.leftIndent = attributes.left_indent + level.indent;
 		input.firstIndent = 0;
 		label = text.String();
@@ -1016,20 +1025,21 @@ DocumentLayout::_Hyphenate(ParagraphInput& input)
 	size_t runIndex = 0;
 	int32 offset = 0;
 	while (offset < length) {
-		const char* scan = text + offset;
-		uint32 c = BUnicodeChar::FromUTF8(&scan);
+		// Review 2.7: a character cut at the end of the text is not read
+		// past the end.
+		int32 used = 1;
+		uint32 c = utf8_get(text, length, offset, &used);
 		if (!BUnicodeChar::IsAlpha(c)) {
-			offset = scan - text;
+			offset += used;
 			continue;
 		}
 		int32 start = offset;
-		int32 end = scan - text;
+		int32 end = offset + used;
 		while (end < length) {
-			const char* next = text + end;
-			uint32 d = BUnicodeChar::FromUTF8(&next);
+			uint32 d = utf8_get(text, length, end, &used);
 			if (!BUnicodeChar::IsAlpha(d) && d != 0x27 && d != 0x2019)
 				break;
-			end = next - text;
+			end += used;
 		}
 		offset = end;
 		// Short words are never broken.
@@ -2117,6 +2127,11 @@ DocumentLayout::_LayoutTable(const BDocument& document,
 	const table_format& format = table->Format();
 	int32 rows = table->CountRows();
 	int32 columns = table->CountColumns();
+	// Review 2.16: BTable keeps at least one cell and at most
+	// kMaxTableCells; a table without cells has nothing to lay out.
+	if (rows < 1 || columns < 1
+		|| (int64)rows * columns > BDocumentKit::kMaxTableCells)
+		return;
 	float padding = std::max(0.0f, format.cell_padding);
 	float scale = table->Width() > column ? column / table->Width() : 1.0f;
 	std::vector<float> columnX(columns + 1, 0);
@@ -3603,14 +3618,15 @@ DocumentLayout::_DrawShaped(BView* view, const GlyphRun& run, float x,
 	float baseline) const
 {
 	for (size_t i = 0; i < run.glyphs.size(); i++) {
-		BShape* shape = glyph_outline(run.font, run.glyphs[i]);
+		std::shared_ptr<BShape> shape = glyph_outline(run.font,
+			run.glyphs[i]);
 		if (shape->Bounds().Width() <= 0)
 			continue;
 		// app_server draws a shape from the pen location, and scales it
 		// by the scale of the current state only: no PushState() here, so
 		// the page scale applies.
 		view->MovePenTo(x + run.x[i], baseline - run.y[i]);
-		view->FillShape(shape);
+		view->FillShape(shape.get());
 	}
 }
 
@@ -4122,11 +4138,12 @@ DocumentLayout::DrawEquation(BView* view, const MathLayout& layout, float x,
 				if (font == NULL)
 					break;
 				for (size_t g = 0; g < item.glyphs.size(); g++) {
-					BShape* shape = glyph_outline(font, item.glyphs[g]);
+					std::shared_ptr<BShape> shape = glyph_outline(font,
+						item.glyphs[g]);
 					if (shape->Bounds().Width() <= 0)
 						continue;
 					view->MovePenTo(x + item.x[g], baseline - item.y[g]);
-					view->FillShape(shape);
+					view->FillShape(shape.get());
 				}
 				break;
 			}

@@ -11,6 +11,8 @@
 #include <document/DocumentLimits.h>
 #include <document/TextRun.h>
 
+#include "private/AttributeLimits.h"
+
 #include <algorithm>
 #include <new>
 #include <string.h>
@@ -228,6 +230,11 @@ BParagraph::Archive(BMessage* archive) const
 status_t
 BParagraph::SetTo(const BMessage* archive)
 {
+	// Review 2.13: a paragraph has seldom more than a few hundred runs of
+	// its own look; each run of a file takes longer to find than the one
+	// before it.
+	static const int32 kMaxParagraphRuns = 16384;
+
 	if (fData == NULL)
 		return B_NO_MEMORY;
 	if (archive == NULL
@@ -290,7 +297,11 @@ BParagraph::SetTo(const BMessage* archive)
 		base = fData->runs[0].Attributes();
 	fData->runs.clear();
 	BMessage item;
-	for (int32 i = 0; archive->FindMessage("run", i, &item) == B_OK; i++) {
+	// Review 2.13: a paragraph from a file holds no more text than one
+	// typed in, and no more runs than a file can be read with quickly.
+	int32 total = 0;
+	for (int32 i = 0; i < kMaxParagraphRuns
+			&& archive->FindMessage("run", i, &item) == B_OK; i++) {
 		character_attributes c = base;
 		const char* value;
 		if (item.FindString("family", &value) == B_OK)
@@ -316,6 +327,17 @@ BParagraph::SetTo(const BMessage* archive)
 		c.spacing = finite_or(item.GetFloat("spacing", 0), -100, 100, 0);
 		c.position = finite_or(item.GetFloat("position", 0), -1638, 1638, 0);
 		const char* runText = item.GetString("text", "");
+		int32 room = kMaxParagraphChars - total;
+		if (room <= 0)
+			break;
+		BString capped;
+		int32 runLength = strlen(runText);
+		if (runLength > room) {
+			capped.SetTo(runText, utf8_prefix(runText, runLength, room));
+			runText = capped.String();
+			runLength = capped.Length();
+		}
+		total += runLength;
 		// A field is one U+FFFC in a run of its own; anything else is text.
 		if (c.field < B_FIELD_PAGE_NUMBER || c.field > B_FIELD_EQUATION
 			|| strcmp(runText, "\xef\xbf\xbc") != 0)
@@ -382,6 +404,7 @@ BParagraph::SetAttributes(const paragraph_attributes& from, uint32 mask)
 		to.border_color = from.border_color;
 		to.border_width = from.border_width;
 	}
+	limit_paragraph_attributes(to);
 }
 
 

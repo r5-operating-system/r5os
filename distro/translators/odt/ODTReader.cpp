@@ -434,6 +434,8 @@ private:
 			TextProperties		fBaseText;
 			page_setup			fPage;
 			std::map<std::string, pugi::xml_node> fRegions;
+			// Review 2.3: each deleted region is read once.
+			std::set<std::string> fReadRegions;
 				// text:changed-region by its ID
 			std::map<std::string, int32> fRegionChanges;
 			std::vector<std::string> fOpenRegions;
@@ -1369,7 +1371,8 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 			int32 change = _RegionChange(id);
 			std::map<std::string, pugi::xml_node>::iterator region
 				= fRegions.find(id);
-			if (change != 0 && region != fRegions.end()) {
+			if (change != 0 && region != fRegions.end()
+				&& fReadRegions.insert(id).second) {
 				TextProperties deleted = text;
 				deleted.attributes.change = change;
 				pugi::xml_node deletion = region->second.child("text:deletion");
@@ -2327,6 +2330,8 @@ Reader::_Table(pugi::xml_node node)
 			return;
 		rows.resize(keep);
 		_Lose("table rows");
+		// Review 2.5: the heading rows are rows of the table.
+		headerRows = std::min(headerRows, keep);
 	}
 	if (!table_fits(static_cast<int32>(rows.size()), columns))
 		return;
@@ -2617,15 +2622,21 @@ paragraph_text(pugi::xml_node node)
 				piece = piece.next_sibling()) {
 			if (piece.type() == pugi::node_pcdata)
 				text += piece.value();
-			else if (strcmp(piece.name(), "text:s") == 0)
-				text.append(std::max(1, piece.attribute("text:c").as_int(1)),
-					' ');
-			else if (strcmp(piece.name(), "text:tab") == 0)
+			else if (strcmp(piece.name(), "text:s") == 0) {
+				// Review 2.4: as many spaces as a paragraph takes.
+				text.append(std::max<int32>(1, clamp_count(
+					piece.attribute("text:c").as_int(1), kMaxSpaceRun)), ' ');
+			} else if (strcmp(piece.name(), "text:tab") == 0)
 				text += "\t";
 			else if (strcmp(piece.name(), "text:line-break") == 0)
 				text += "\n";
 			else
 				text += piece.text().get();
+			if (text.size() > (size_t)kMaxParagraphChars) {
+				text.resize(utf8_prefix(text.c_str(), kMaxParagraphChars + 1,
+					kMaxParagraphChars));
+				return text;
+			}
 		}
 	}
 	return text;

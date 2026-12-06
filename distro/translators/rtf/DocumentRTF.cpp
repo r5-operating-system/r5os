@@ -792,7 +792,9 @@ DocumentReader::_EndNote()
 void
 DocumentReader::_NewSection()
 {
-	if (fNote != NULL || fCell != NULL || fInTable || !fRowCells.empty()) {
+	// Review 2.10: past the section limit a \sect ends the paragraph.
+	if (fNote != NULL || fCell != NULL || fInTable || !fRowCells.empty()
+		|| fDocument.CountSections() >= BDocumentKit::kMaxSections) {
 		_EndParagraph();
 		return;
 	}
@@ -899,7 +901,11 @@ DocumentReader::_EndCell()
 	if (fCell == NULL)
 		_StartCell();
 	fParagraph->SetAttributes(fState.paragraph);
-	fRowCells.push_back(fCell);
+	// Review 2.10: a row has no more cells than a table has columns.
+	if ((int32)fRowCells.size() >= BDocumentKit::kMaxTableColumns)
+		delete fCell;
+	else
+		fRowCells.push_back(fCell);
 	fCell = NULL;
 	// The next cell starts at once while the paragraphs are in the table;
 	// \row drops it when there is none.
@@ -1076,13 +1082,8 @@ DocumentReader::_Picture(RTF::Group* group)
 	float pixelHeight = 0;
 	float scaleX = 100;
 	float scaleY = 100;
-	BString hex;
 	for (uint32 i = 0; i < group->CountElements(); i++) {
 		RTF::Element* element = group->ElementAt(i);
-		if (RTF::Text* part = dynamic_cast<RTF::Text*>(element)) {
-			hex << part->String();
-			continue;
-		}
 		RTF::Command* command = dynamic_cast<RTF::Command*>(element);
 		if (command == NULL)
 			continue;
@@ -1110,17 +1111,27 @@ DocumentReader::_Picture(RTF::Group* group)
 	// Pictures in a note, and other formats, are left out.
 	if (mimeType == NULL || fNote != NULL)
 		return;
+	// Review 2.9: the hex goes straight into the picture, and a picture
+	// larger than a package may hold is left out.
 	std::vector<uint8> bytes;
 	int high = -1;
-	for (int32 i = 0; i < hex.Length(); i++) {
-		int value = hex_value(hex[i]);
-		if (value < 0)
+	for (uint32 e = 0; e < group->CountElements(); e++) {
+		RTF::Text* part = dynamic_cast<RTF::Text*>(group->ElementAt(e));
+		if (part == NULL)
 			continue;
-		if (high < 0)
-			high = value;
-		else {
-			bytes.push_back((uint8)(high * 16 + value));
-			high = -1;
+		const char* hex = part->String();
+		for (int32 i = 0; hex[i] != '\0'; i++) {
+			int value = hex_value(hex[i]);
+			if (value < 0)
+				continue;
+			if (high < 0)
+				high = value;
+			else {
+				if (bytes.size() >= BDocumentKit::kMaxZipImageBytes)
+					return;
+				bytes.push_back((uint8)(high * 16 + value));
+				high = -1;
+			}
 		}
 	}
 	if (bytes.empty())
@@ -1331,7 +1342,8 @@ DocumentReader::Command(RTF::Command* command)
 	}
 	if (strcmp(name, "cellx") == 0 && hasOption) {
 		fNextCell.right = option / kTwipsPerPoint;
-		fRowDefinition.push_back(fNextCell);
+		if ((int32)fRowDefinition.size() < BDocumentKit::kMaxTableColumns)
+			fRowDefinition.push_back(fNextCell);
 		clear_cell_definition(&fNextCell, sizeof(fNextCell));
 		return;
 	}

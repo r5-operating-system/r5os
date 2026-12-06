@@ -11,6 +11,8 @@
 
 #include <document/DocumentLimits.h>
 
+#include "private/AttributeLimits.h"
+
 #include <new>
 #include <string.h>
 
@@ -110,6 +112,7 @@ BStyle::SetCharacterAttributes(const character_attributes& attributes,
 	fData->character.style = 0;
 	fData->character.direct = 0;
 	fData->character.field = B_FIELD_NONE;
+	limit_character_attributes(fData->character);
 	fData->characterMask = mask & B_CHARACTER_LOOK;
 }
 
@@ -137,6 +140,7 @@ BStyle::SetParagraphAttributes(const paragraph_attributes& attributes,
 	fData->paragraph.direct = 0;
 	fData->paragraph.list = 0;
 	fData->paragraph.list_level = 0;
+	limit_paragraph_attributes(fData->paragraph);
 	fData->paragraphMask = mask & B_PARAGRAPH_LOOK;
 }
 

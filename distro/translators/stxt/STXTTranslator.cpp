@@ -27,6 +27,7 @@
 #include <DataIO.h>
 
 #include <document/Document.h>
+#include <document/DocumentLimits.h>
 
 #include "DocumentText.h"
 // SPDX-SnippetEnd
@@ -194,9 +195,19 @@ identify_stxt_header(const TranslatorStyledTextStreamHeader &header,
 		|| txtheader.charset != B_UNICODE_UTF8)
 		return B_NO_TRANSLATOR;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Review 2.11: a text size beyond what a text may hold (a negative
+	// size read as unsigned among them) is not a styled text file; the
+	// sum is taken in 64 bits.
+	if (txtheader.header.data_size > BDocumentKit::kMaxStyledTextBytes)
+		return B_NO_TRANSLATOR;
+	// SPDX-SnippetEnd
+
 	// skip the text data
 	off_t seekresult, pos;
-	pos = header.header.header_size + txtheader.header.header_size
+	pos = (off_t)header.header.header_size + txtheader.header.header_size
 		+ txtheader.header.data_size;
 	seekresult = inSource->Seek(txtheader.header.data_size,
 		SEEK_CUR);
@@ -385,7 +396,7 @@ translate_from_stxt(BPositionIO *inSource, BPositionIO *outDestination,
 		return nread;
 	// SPDX-SnippetEnd
 
-	if (btoplain &&static_cast<ssize_t>(txtheader.header.data_size) !=
+	if (btoplain && static_cast<ssize_t>(txtheader.header.data_size) !=
 		ntotalread)
 		// If not all of the text data was able to be read...
 		return B_NO_TRANSLATOR;
@@ -704,7 +715,14 @@ translate_from_text(BPositionIO* source, BString encoding, bool forceEncoding,
 	if (node->GetAttrInfo(kAttrName, &info) != B_OK)
 		return B_OK;
 
-	if (info.type != B_RAW_TYPE || info.size < 160) {
+	if (info.type != B_RAW_TYPE || info.size < 160
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Review 2.11: no style attribute larger than a text may be.
+		|| info.size > (off_t)BDocumentKit::kMaxStyledTextBytes
+		// SPDX-SnippetEnd
+		) {
 		// styles seem to be broken, but since we got the text,
 		// we don't propagate the error
 		return B_OK;

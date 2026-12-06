@@ -206,7 +206,9 @@ BTable::ColumnWidth(int32 column) const
 void
 BTable::SetColumnWidth(int32 column, float width)
 {
-	if (fData == NULL || column < 0 || column >= fData->columns)
+	// Review 2.16: no width that is not a number or out of a page.
+	if (fData == NULL || column < 0 || column >= fData->columns
+		|| !finite_in(width, 0, 14400))
 		return;
 	fData->widths[column] = std::max(9.0f, width);
 }
@@ -588,6 +590,9 @@ BTable::SetTo(const BMessage* archive)
 
 	int32 columns = std::min(fileColumns, kMaxTableColumns);
 	int32 rows = std::min(fileRows, kMaxTableRows);
+	// Review 2.16: a table has at least one column.
+	if (columns < 1)
+		return B_BAD_DATA;
 	if ((int64)rows * columns > kMaxTableCells)
 		rows = (int32)(kMaxTableCells / columns);
 	if (rows < 1)
@@ -643,7 +648,14 @@ BTable::SetTo(const BMessage* archive)
 			int64 src = (int64)r * fileColumns + column;
 			if (src >= 0 && src < present
 				&& archive->FindMessage("cell", (int32)src, &item) == B_OK) {
-				cell->SetTo(&item);
+				// Review 2.15: a cell that cannot be read (a table nested
+				// too deep) makes the table fail.
+				status_t status = cell->SetTo(&item);
+				if (status != B_OK) {
+					delete cell;
+					fData->Clear();
+					return status;
+				}
 				c.flags = (uint32)item.GetInt32("flags", 0) & B_CELL_SHADED;
 				c.shading = item.GetColor("shading", c.shading);
 				c.vertical_alignment = item.GetInt32("valign",

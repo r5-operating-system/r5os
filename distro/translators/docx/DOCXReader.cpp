@@ -1851,15 +1851,18 @@ Reader::_FieldChar(pugi::xml_node node, const TextProperties& text)
 // WordCraft crates/docx/tests/it/fixtures.rs: when the choice cannot be
 // drawn, the fallback picture is the one to show.
 static bool
-xml_has_local(pugi::xml_node node, const char* local)
+xml_has_local(pugi::xml_node node, const char* local, int32 depth = 0)
 {
+	// Review 2.2: no deeper than the readers go.
+	if (depth > kMaxNestingDepth)
+		return false;
 	for (pugi::xml_node child = node.first_child(); child;
 			child = child.next_sibling()) {
 		const char* name = child.name();
 		const char* colon = strrchr(name, ':');
 		if (strcmp(colon != NULL ? colon + 1 : name, local) == 0)
 			return true;
-		if (xml_has_local(child, local))
+		if (xml_has_local(child, local, depth + 1))
 			return true;
 	}
 	return false;

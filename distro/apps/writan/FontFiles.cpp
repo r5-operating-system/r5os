@@ -357,9 +357,16 @@ FontFiles::Font(FontFace* face, float size, uint16_t faceBits)
 		return NULL;
 	bool bold = (faceBits & kBoldFace) != 0;
 	bool italic = (faceBits & kItalicFace) != 0;
-	char key[512];
-	snprintf(key, sizeof(key), "%s#%u#%.2f#%d%d", face->path.c_str(),
-		face->index, size, bold, italic);
+	// Review 2.17 and 2.18: fonts live as long as the program (the layout
+	// keeps them), so sizes go in steps of a tenth of a point and the
+	// whole path is in the key, however long.
+	if (!(size >= 1 && size <= 1638))
+		size = 12;
+	size = roundf(size * 10) / 10;
+	char rest[64];
+	snprintf(rest, sizeof(rest), "#%u#%.1f#%d%d", face->index, size, bold,
+		italic);
+	std::string key = face->path + rest;
 	std::map<std::string, hb_font_t*>::iterator found = fFonts.find(key);
 	if (found != fFonts.end())
 		return found->second;

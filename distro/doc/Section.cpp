@@ -79,6 +79,8 @@ BSection::SetPageSetup(const page_setup& setup)
 {
 	// As SetTo() reads it: a translator gives what its file says.
 	page_setup s = setup;
+	if (s.orientation != B_PAGE_PORTRAIT && s.orientation != B_PAGE_LANDSCAPE)
+		s.orientation = B_PAGE_PORTRAIT;
 	s.top_margin = finite_or(s.top_margin, 0, 14400, 72);
 	s.left_margin = finite_or(s.left_margin, 0, 14400, 72);
 	s.bottom_margin = finite_or(s.bottom_margin, 0, 14400, 72);
@@ -259,35 +261,32 @@ BSection::SetTo(const BMessage* archive)
 	}
 	if (!finite_in(s.width, 72, 14400) || !finite_in(s.height, 72, 14400))
 		default_page_setup(&s, false);
-	fData->setup = s;
+	// Review 2.15: the margins and orientation as SetPageSetup() checks
+	// them, so the text keeps room on the page.
+	SetPageSetup(s);
 
-	fData->body.SetTo(archive);
+	// Review 2.15: a flow that cannot be read makes the section fail.
+	status_t status = fData->body.SetTo(archive);
+	struct Part {
+		const char*	name;
+		BFlow*		flow;
+	} parts[] = {
+		{ "header", &fData->header },
+		{ "footer", &fData->footer },
+		{ "header first", &fData->headerFirst },
+		{ "footer first", &fData->footerFirst },
+		{ "header even", &fData->headerEven },
+		{ "footer even", &fData->footerEven },
+	};
 	BMessage flow;
-	if (archive->FindMessage("header", &flow) == B_OK)
-		fData->header.SetTo(&flow);
-	else
-		fData->header.MakeEmpty();
-	if (archive->FindMessage("footer", &flow) == B_OK)
-		fData->footer.SetTo(&flow);
-	else
-		fData->footer.MakeEmpty();
-	if (archive->FindMessage("header first", &flow) == B_OK)
-		fData->headerFirst.SetTo(&flow);
-	else
-		fData->headerFirst.MakeEmpty();
-	if (archive->FindMessage("footer first", &flow) == B_OK)
-		fData->footerFirst.SetTo(&flow);
-	else
-		fData->footerFirst.MakeEmpty();
-	if (archive->FindMessage("header even", &flow) == B_OK)
-		fData->headerEven.SetTo(&flow);
-	else
-		fData->headerEven.MakeEmpty();
-	if (archive->FindMessage("footer even", &flow) == B_OK)
-		fData->footerEven.SetTo(&flow);
-	else
-		fData->footerEven.MakeEmpty();
-	return B_OK;
+	for (size_t i = 0; status == B_OK && i < sizeof(parts) / sizeof(parts[0]);
+			i++) {
+		if (archive->FindMessage(parts[i].name, &flow) == B_OK)
+			status = parts[i].flow->SetTo(&flow);
+		else
+			parts[i].flow->MakeEmpty();
+	}
+	return status;
 }
 
 

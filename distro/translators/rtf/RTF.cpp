@@ -199,6 +199,15 @@ Parser::Identify()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Review 2.9: the elements of one file. A page of text has a few hundred;
+// a group element alone takes some 60 bytes.
+static const int64 kMaxElements = 8 * 1024 * 1024;
+// SPDX-SnippetEnd
+
+
 status_t
 Parser::Parse(Header &header)
 {
@@ -222,6 +231,14 @@ Parser::Parse(Header &header)
 
 		Group *parent = &header;
 		char c = last;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Review 2.9: a file of millions of tiny groups or commands, or of
+		// many large texts, stops before it takes all memory.
+		int64 elements = 0;
+		uint64 textBytes = 0;
+		// SPDX-SnippetEnd
 
 		while (true) {
 			Element *element = NULL;
@@ -281,6 +298,17 @@ Parser::Parse(Header &header)
 
 			element->Parse(c, fStream, last);
 			c = last;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (++elements > kMaxElements)
+				throw (status_t)B_BAD_DATA;
+			if (Text* text = dynamic_cast<Text*>(element)) {
+				textBytes += text->Length();
+				if (textBytes > 2 * (uint64)BDocumentKit::kMaxStyledTextBytes)
+					throw (status_t)B_BAD_DATA;
+			}
+			// SPDX-SnippetEnd
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
@@ -379,10 +407,15 @@ Group::Group()
 
 Group::~Group()
 {
-	Element *element;
-	while ((element = (Element *)fElements.RemoveItem((int32)0)) != NULL) {
-		delete element;
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Review 2.8: one pass; taking the first item each time moves all the
+	// others, which is slow for a group of many elements.
+	for (int32 i = 0; i < fElements.CountItems(); i++)
+		delete (Element *)fElements.ItemAtFast(i);
+	fElements.MakeEmpty();
+	// SPDX-SnippetEnd
 }
 
 

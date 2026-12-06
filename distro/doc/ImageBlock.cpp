@@ -11,6 +11,7 @@
 
 #include <document/DocumentDefs.h>
 
+#include <algorithm>
 #include <new>
 #include <vector>
 
@@ -135,10 +136,14 @@ void
 BImageBlock::SetFormat(const image_format& format)
 {
 	fData->format = format;
-	if (fData->format.width < 1)
+	// Review 2.18: a size that is not a number is the smallest; none is
+	// larger than the largest page.
+	if (!(fData->format.width >= 1))
 		fData->format.width = 1;
-	if (fData->format.height < 1)
+	if (!(fData->format.height >= 1))
 		fData->format.height = 1;
+	fData->format.width = std::min(fData->format.width, 14400.0f);
+	fData->format.height = std::min(fData->format.height, 14400.0f);
 	if (fData->format.wrap < B_IMAGE_WRAP_INLINE
 		|| fData->format.wrap > B_IMAGE_WRAP_IN_FRONT)
 		fData->format.wrap = B_IMAGE_WRAP_INLINE;
