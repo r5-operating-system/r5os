@@ -77,6 +77,8 @@ mkdir -p $d/c-folder
 printf 'Grid\n' > $d/a-notes.txt
 screenshot -s $d/b-picture.png > /dev/null 2>&1
 [ -f $d/b-picture.png ] || screenshot $d/b-picture.png > /dev/null 2>&1
+[ -f $d/b-picture.png ] || cp "$(find /boot/system/data -name '*.png' 2> /dev/null | head -1)" $d/b-picture.png
+note "picture: $(ls -l $d/b-picture.png 2>&1 | tr -s ' ' | cut -d' ' -f5,9)"
 dd if=/dev/urandom of=$d/d-blob bs=1024 count=8 2> /dev/null
 echo e > $d/e-text.txt
 
@@ -133,7 +135,6 @@ note "after AutoArrange off: $(grid)"
 sleep 8
 # it must fit 1030 x 610 at font 12 without a scroll bar
 note "settings frame: $(hey application/x-vnd.R5OS-Settings get Frame of Window 0 2>&1 | tr -s ' \n' ' ')"
-note "font: $(hey application/x-vnd.R5OS-Settings get Font of Window 0 2>&1 | head -1)"
 shot grid-settings-page
 hey -s application/x-vnd.R5OS-Settings quit > /dev/null 2>&1; sleep 2
 
@@ -158,7 +159,8 @@ hey $T set Active of Window gt to true > /dev/null 2>&1; sleep 1
 note "select text: $($tc select gt $d/a-notes.txt)"
 say "key spc"; sleep 6
 shot qp-text
-note "quick preview text: $(hey $QP get Text of View text of Window 0 2>&1 | tr -s ' \n' ' ' | cut -c1-200)"
+note "quick preview title: $(hey $QP get Title of Window 0 2>&1 | tr -s ' 
+' ' ' | cut -c1-200) (want a-notes.txt; the text is in the shot qp-text)"
 note "quick preview active: $(hey $QP get Active of Window 0 2>&1 | tr -s ' \n' ' ' | cut -c1-120)"
 hey -s $QP quit > /dev/null 2>&1; sleep 3
 note "quick preview after quit: $(hey $QP get Window 0 > /dev/null 2>&1 && echo open || echo none)"
@@ -266,8 +268,9 @@ if disk small; then
 	note "B2 asks: $(asking)"
 	note "$($tc answer 3)"; sleep 8
 	shot fo-replace-failed
+	# one alert; a second Enter would open the selected file
 	say "key ret"; sleep 3
-	say "key ret"; sleep 3
+	say "key esc"; sleep 2
 	settle
 	note "B2 $(show /boot/home/mnt/small/keep.txt) (want old)"
 	note "B2 left over: $(ls -a /boot/home/mnt/small | grep r5-replace | tr '\n' ' ') (want nothing)"
@@ -284,6 +287,7 @@ for i in 1 2 3; do echo $i > $r/photo$i.jpg; done
 echo taken > "$r/trip 2.jpg"
 open $r; sleep 6
 hey $T set Frame of Window ren to "BRect(84, 48, 700, 460)" > /dev/null 2>&1
+hey $T set Active of Window ren to true > /dev/null 2>&1; sleep 1
 note "A4 select: $($tc select ren $r/photo1.jpg $r/photo2.jpg $r/photo3.jpg)"
 sleep 2
 say "key f2"; sleep 3
@@ -292,6 +296,7 @@ shot fo-rename-hint
 say "rclick 900 650"; sleep 2
 say "key esc"; sleep 3
 note "A4 after leaving the field: $(ls $r | tr '\n' '|') (want photo1-3 unchanged)"
+hey $T set Active of Window ren to true > /dev/null 2>&1; sleep 1
 note "A8 select: $($tc select ren $r/photo1.jpg $r/photo2.jpg $r/photo3.jpg)"
 say "click 300 200"; sleep 1
 note "A8 select again: $($tc select ren $r/photo1.jpg $r/photo2.jpg $r/photo3.jpg)"
@@ -347,15 +352,25 @@ if disk vol2; then
 	hey $T quit Window src > /dev/null 2>&1; sleep 2
 
 	# ---- F3: Trash from two disks in one go, then undo ---------------------
-	# The Desktop shows the Desktop folder of every disk; the root script
-	# made the second disk's one before Tracker started.
+	# Tracker shows only the boot disk's Desktop; a query window shows files
+	# from every disk, so one selection holds a file from each.
 	echo boot > "$dk/tz1.txt"
-	echo decoy > "$trash/tz2.txt"; sleep 4
-	note "F3 trash: $($tc select Desktop "$dk/tz1.txt" /boot/home/mnt/vol2/home/Desktop/tz2.txt) $($tc trash Desktop)"
+	echo decoy > "$trash/tz2.txt"
+	q=/boot/home/f3q
+	rm -f $q; touch $q
+	addattr -t mime BEOS:TYPE application/x-vnd.Be-query $q
+	addattr _trk/qrystr '(name=="tz?.txt")' $q
+	sleep 4
+	open $q; sleep 10
+	shot fo-two-disks-query
+	note "F3 trash: $($tc select f3q "$dk/tz1.txt" /boot/home/mnt/vol2/home/Desktop/tz2.txt) $($tc trash f3q)"
 	sleep 6
-	note "F3 undo: $($tc undo Desktop)"; sleep 8
+	note "F3 after trash: boot Desktop $(ls "$dk" | grep tz | tr '\n' ' ')(want none); vol2 Desktop $(ls /boot/home/mnt/vol2/home/Desktop | grep tz | tr '\n' ' ')(want none); vol2 Trash $(ls /boot/home/mnt/vol2/home/Desktop/Trash 2> /dev/null | tr '\n' ' ')(want tz2.txt)"
+	note "F3 undo: $($tc undo f3q)"; sleep 8
 	note "F3 $(show "$dk/tz1.txt") (want boot) $(show /boot/home/mnt/vol2/home/Desktop/tz2.txt) (want vol2)"
 	note "F3 $(show "$trash/tz2.txt") (want decoy, still in the boot Trash)"
+	hey $T quit Window f3q > /dev/null 2>&1; sleep 2
+	rm -f $q
 	rm -f "$dk/tz1.txt" "$trash/tz2.txt"
 else
 	note "F1-F4 not run: no second disk"

@@ -41,8 +41,8 @@ make() {
 	make fat 16384 fat
 } > $m/ready.tmp 2>&1
 
-# F3: the second disk has a Desktop folder before Tracker starts, so the
-# Desktop shows it
+# F3: a file on the second disk, found by a query window together with one
+# on the boot disk
 if grep -q "^vol2 ok" $m/ready.tmp; then
 	mkdir -p $m/vol2/home/Desktop
 	echo vol2 > $m/vol2/home/Desktop/tz2.txt
