@@ -241,8 +241,12 @@ struct BDocument::Data {
 		}
 		for (size_t i = 0; i < keptParts.size(); i++)
 			bytes += keptParts[i].data.size();
-		for (size_t i = 0; i < equations.size(); i++)
-			bytes += equations[i].officeMath.Length();
+		for (size_t i = 0; i < equations.size(); i++) {
+			// Check of round 8, N8: the MathML is kept too, and
+			// _SetShared() counts it.
+			bytes += equations[i].officeMath.Length()
+				+ EquationAccess::Tree(equations[i].equation).mathML.size();
+		}
 		return bytes;
 	}
 };
@@ -2954,6 +2958,11 @@ BDocument::_SetShared(const BMessage* archive)
 	std::vector<EquationEntry> equations;
 	equations.swap(fData->equations);
 	fData->nextEquation = 1;
+	// Check of round 8, N24: the equations before, found by id, not by a
+	// scan for each entry.
+	std::map<int32, size_t> equationsBefore;
+	for (size_t k = 0; k < equations.size(); k++)
+		equationsBefore[equations[k].id] = k;
 	// Review 2.14: no more entries than a table holds, each id once.
 	std::set<int32> seenEquations;
 	for (int32 i = 0; i < kMaxSharedEntries
@@ -2970,16 +2979,15 @@ BDocument::_SetShared(const BMessage* archive)
 		if (keptBytes > kMaxKeptBytes)
 			break;
 		bool same = false;
-		for (size_t k = 0; k < equations.size(); k++) {
-			if (equations[k].id == entry.id
-				&& equations[k].officeMath == entry.officeMath
-				&& EquationAccess::Tree(equations[k].equation).mathML
-					== mathML
-				&& EquationAccess::Tree(equations[k].equation).linear
-					== linear) {
-				entry.equation = equations[k].equation;
+		std::map<int32, size_t>::const_iterator before
+			= equationsBefore.find(entry.id);
+		if (before != equationsBefore.end()) {
+			const EquationEntry& old = equations[before->second];
+			if (old.officeMath == entry.officeMath
+				&& EquationAccess::Tree(old.equation).mathML == mathML
+				&& EquationAccess::Tree(old.equation).linear == linear) {
+				entry.equation = old.equation;
 				same = true;
-				break;
 			}
 		}
 		if (!same) {
@@ -3876,15 +3884,19 @@ BDocument::AddEquation(const BEquation& equation)
 {
 	// Review 6.1: out of memory does not leave the library as an exception.
 	try {
-		if (equation.InitCheck() == B_NO_MEMORY
+		// Check of round 8, N30: a document without memory has no list.
+		if (fData == NULL || equation.InitCheck() == B_NO_MEMORY
 			|| (int32)fData->equations.size() >= kMaxEquations
 			|| fData->nextEquation > kMaxDocumentId)
 			return 0;
 		EquationEntry entry;
 		entry.equation = equation;
-		if (entry.equation.GetText(&entry.officeMath, B_EQUATION_OFFICE_MATH)
-				!= B_OK
-			|| fData->KeptBytes() + entry.officeMath.Length() > kMaxKeptBytes)
+		if (entry.equation.InitCheck() == B_NO_MEMORY
+			|| entry.equation.GetText(&entry.officeMath,
+				B_EQUATION_OFFICE_MATH) != B_OK
+			|| fData->KeptBytes() + entry.officeMath.Length()
+				+ EquationAccess::Tree(entry.equation).mathML.size()
+				> kMaxKeptBytes)
 			return 0;
 		entry.id = fData->nextEquation++;
 		fData->equations.push_back(entry);
@@ -3898,11 +3910,17 @@ BDocument::AddEquation(const BEquation& equation)
 status_t
 BDocument::GetEquation(int32 id, BEquation* equation) const
 {
+	// Check of round 8, N28 and N30.
+	if (fData == NULL)
+		return B_NO_MEMORY;
 	EquationEntry* entry = find_equation(fData->equations, id);
 	if (entry == NULL)
 		return B_NAME_NOT_FOUND;
-	if (equation != NULL)
+	if (equation != NULL) {
 		*equation = entry->equation;
+		if (equation->InitCheck() == B_NO_MEMORY)
+			return B_NO_MEMORY;
+	}
 	return B_OK;
 }
 
@@ -3910,21 +3928,38 @@ BDocument::GetEquation(int32 id, BEquation* equation) const
 status_t
 BDocument::SetEquation(int32 id, const BEquation& equation)
 {
-	EquationEntry* entry = find_equation(fData->equations, id);
-	if (entry == NULL)
-		return B_NAME_NOT_FOUND;
-	if (equation.InitCheck() == B_NO_MEMORY)
+	// Check of round 8, N28 and N30.
+	if (fData == NULL)
 		return B_NO_MEMORY;
-	BString officeMath;
-	status_t status = equation.GetText(&officeMath, B_EQUATION_OFFICE_MATH);
-	if (status != B_OK)
-		return status;
-	if (fData->KeptBytes() - entry->officeMath.Length()
-			+ officeMath.Length() > kMaxKeptBytes)
+	try {
+		EquationEntry* entry = find_equation(fData->equations, id);
+		if (entry == NULL)
+			return B_NAME_NOT_FOUND;
+		if (equation.InitCheck() == B_NO_MEMORY)
+			return B_NO_MEMORY;
+		BString officeMath;
+		status_t status = equation.GetText(&officeMath,
+			B_EQUATION_OFFICE_MATH);
+		if (status != B_OK)
+			return status;
+		// N8: the MathML counts too.
+		uint64 before = entry->officeMath.Length()
+			+ EquationAccess::Tree(entry->equation).mathML.size();
+		uint64 after = officeMath.Length()
+			+ EquationAccess::Tree(equation).mathML.size();
+		if (fData->KeptBytes() - before + after > kMaxKeptBytes)
+			return B_NO_MEMORY;
+		BEquation copy(equation);
+		if (copy.InitCheck() == B_NO_MEMORY)
+			return B_NO_MEMORY;
+		entry->equation = copy;
+		if (entry->equation.InitCheck() == B_NO_MEMORY)
+			return B_NO_MEMORY;
+		entry->officeMath = officeMath;
+		return B_OK;
+	} catch (const std::bad_alloc&) {
 		return B_NO_MEMORY;
-	entry->equation = equation;
-	entry->officeMath = officeMath;
-	return B_OK;
+	}
 }
 
 
@@ -3933,6 +3968,9 @@ BDocument::CopyEquation(const BDocument& other, int32 id)
 {
 	if (&other == this)
 		return id;
+	// Check of round 8, N30.
+	if (fData == NULL || other.fData == NULL)
+		return 0;
 	EquationEntry* entry = find_equation(other.fData->equations, id);
 	if (entry == NULL)
 		return 0;
@@ -3943,6 +3981,9 @@ BDocument::CopyEquation(const BDocument& other, int32 id)
 status_t
 BDocument::RemoveEquation(int32 id)
 {
+	// Check of round 8, N30.
+	if (fData == NULL)
+		return B_NO_MEMORY;
 	for (size_t i = 0; i < fData->equations.size(); i++) {
 		if (fData->equations[i].id == id) {
 			fData->equations.erase(fData->equations.begin() + i);
@@ -3956,14 +3997,16 @@ BDocument::RemoveEquation(int32 id)
 int32
 BDocument::CountEquations() const
 {
-	return (int32)fData->equations.size();
+	// Check of round 8, N30.
+	return fData != NULL ? (int32)fData->equations.size() : 0;
 }
 
 
 int32
 BDocument::EquationIDAt(int32 index) const
 {
-	if (index < 0 || index >= (int32)fData->equations.size())
+	if (fData == NULL || index < 0
+		|| index >= (int32)fData->equations.size())
 		return 0;
 	return fData->equations[index].id;
 }

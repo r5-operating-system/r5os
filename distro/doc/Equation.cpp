@@ -7,6 +7,7 @@
 #include <document/Equation.h>
 
 #include <new>
+#include <utility>
 
 #include "private/EquationTree.h"
 
@@ -42,8 +43,20 @@ BEquation::BEquation(const BEquation& other)
 	:
 	fData(new(std::nothrow) Data)
 {
-	if (fData != NULL && other.fData != NULL)
+	// Check of round 8, N28 and N45: out of memory does not leave the
+	// library as an exception, and a copy of a failed equation fails too.
+	if (fData == NULL)
+		return;
+	if (other.fData == NULL) {
+		fData->status = B_NO_MEMORY;
+		return;
+	}
+	try {
 		*fData = *other.fData;
+	} catch (const std::bad_alloc&) {
+		delete fData;
+		fData = NULL;
+	}
 }
 
 
@@ -56,8 +69,20 @@ BEquation::~BEquation()
 BEquation&
 BEquation::operator=(const BEquation& other)
 {
-	if (this != &other && fData != NULL && other.fData != NULL)
+	// Check of round 8, N28 and N45.
+	if (this == &other || fData == NULL)
+		return *this;
+	if (other.fData == NULL) {
+		fData->equation = Equation();
+		fData->status = B_NO_MEMORY;
+		return *this;
+	}
+	try {
 		*fData = *other.fData;
+	} catch (const std::bad_alloc&) {
+		fData->equation = Equation();
+		fData->status = B_NO_MEMORY;
+	}
 	return *this;
 }
 
@@ -114,13 +139,14 @@ BEquation::SetTo(const char* text, equation_syntax syntax)
 				fData->status = B_BAD_VALUE;
 				return B_BAD_VALUE;
 		}
+		// Check of round 8, N28: the new tree goes in without copying.
+		if (!found)
+			equation = Equation();
+		fData->equation = std::move(equation);
 	} catch (const std::bad_alloc&) {
 		fData->status = B_NO_MEMORY;
 		return B_NO_MEMORY;
 	}
-	if (!found)
-		equation = Equation();
-	fData->equation = equation;
 	fData->status = found ? B_OK : B_BAD_DATA;
 	return fData->status;
 }
@@ -191,7 +217,12 @@ BEquation::SetDisplay(bool display)
 		return;
 	fData->equation.display = display;
 	// The markup as read was for the other form.
-	TreeChanged(fData->equation);
+	try {
+		TreeChanged(fData->equation);
+	} catch (const std::bad_alloc&) {
+		// Check of round 8, N28.
+		fData->status = B_NO_MEMORY;
+	}
 }
 
 
@@ -200,8 +231,15 @@ BEquation::GetFrameSize(float fontSize, float* width, float* height) const
 {
 	float w = 4;
 	float h = 8;
-	if (fData != NULL)
-		FormulaSize(fData->equation.nodes, w, h);
+	if (fData != NULL) {
+		// Check of round 8, N28: out of memory gives the empty frame.
+		try {
+			FormulaSize(fData->equation.nodes, w, h);
+		} catch (const std::bad_alloc&) {
+			w = 4;
+			h = 8;
+		}
+	}
 	// FormulaSize() gives the frame for 12 pt text: 2 points of padding
 	// around the equation.
 	if (!(fontSize > 0 && fontSize < 1639))
@@ -216,15 +254,18 @@ BEquation::GetFrameSize(float fontSize, float* width, float* height) const
 // #pragma mark - EquationAccess
 
 
-static Equation sEmpty;
+// Check of round 8, N29: a tree of its own for each thread to write to,
+// and one that nobody writes for reading.
+static thread_local Equation sScratch;
+static const Equation sEmpty;
 
 
 /*static*/ Equation&
 EquationAccess::Tree(BEquation& equation)
 {
 	if (equation.fData == NULL) {
-		sEmpty = Equation();
-		return sEmpty;
+		sScratch = Equation();
+		return sScratch;
 	}
 	return equation.fData->equation;
 }

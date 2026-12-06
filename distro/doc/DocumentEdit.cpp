@@ -974,6 +974,23 @@ BDocumentEdit::Impl::_JoinBodySections(const BDocument* document,
 }
 
 
+/*!	Check of round 8, N14: a copy of a section, or NULL (B_NO_MEMORY as
+	the reason) when memory runs out, also inside the copy: a section whose
+	InitCheck() fails is never put in a document.
+*/
+static BSection*
+copy_section(const BSection& section)
+{
+	BSection* copy = new(kCountedNoThrow) BSection(section);
+	if (copy != NULL && copy->InitCheck() != B_OK) {
+		delete copy;
+		copy = NULL;
+		BDocumentKit::count_no_memory();
+	}
+	return copy;
+}
+
+
 //! One undo step: the sections from the start through the end become the
 //! first of them, with the text of the range replaced by `fragment`.
 /*static*/ BDocumentEdit*
@@ -994,7 +1011,7 @@ BDocumentEdit::Impl::_ReplaceAcrossSections(const BDocument* document,
 
 	BSection* joined = NULL;
 	for (int32 s = range.start.section; s <= range.end.section; s++) {
-		BSection* copy = new(kCountedNoThrow) BSection(
+		BSection* copy = copy_section(
 			*document->SectionAt(s));
 		if (copy == NULL) {
 			delete joined;
@@ -1003,7 +1020,7 @@ BDocumentEdit::Impl::_ReplaceAcrossSections(const BDocument* document,
 		}
 		data->sectionsBefore.push_back(copy);
 		if (s == range.start.section)
-			joined = new(kCountedNoThrow) BSection(*copy);
+			joined = copy_section(*copy);
 	}
 	if (joined == NULL) {
 		delete edit;
@@ -2068,7 +2085,7 @@ swap_sections(BDocument* document, int32 first,
 		return B_BAD_VALUE;
 	std::vector<BSection*> copies;
 	for (size_t i = 0; i < add.size(); i++) {
-		BSection* copy = new(kCountedNoThrow) BSection(*add[i]);
+		BSection* copy = copy_section(*add[i]);
 		if (copy == NULL) {
 			for (size_t j = 0; j < copies.size(); j++)
 				delete copies[j];
@@ -2089,7 +2106,10 @@ BDocumentEdit::Do(BDocument* document) const
 {
 	// Review 6.1: out of memory does not leave the library as an exception.
 	try {
-		if (fData == NULL || document == NULL)
+		// Check of round 8, N43: an edit that memory did not allow.
+		if (fData == NULL)
+			return B_NO_MEMORY;
+		if (document == NULL)
 			return B_BAD_VALUE;
 		if (fData->status != B_OK)
 			return fData->status;
@@ -2139,7 +2159,10 @@ BDocumentEdit::Undo(BDocument* document) const
 {
 	// Review 6.1: out of memory does not leave the library as an exception.
 	try {
-		if (fData == NULL || document == NULL)
+		// Check of round 8, N43: an edit that memory did not allow.
+		if (fData == NULL)
+			return B_NO_MEMORY;
+		if (document == NULL)
 			return B_BAD_VALUE;
 		if (fData->status != B_OK)
 			return fData->status;
@@ -2382,9 +2405,9 @@ BDocumentEdit::Impl::InsertSection(const BDocument* document,
 		return NULL;
 	}
 	Data* data = edit->fData;
-	BSection* old = new(kCountedNoThrow) BSection(*section);
-	BSection* head = new(kCountedNoThrow) BSection(*section);
-	BSection* tail = new(kCountedNoThrow) BSection(*section);
+	BSection* old = copy_section(*section);
+	BSection* head = copy_section(*section);
+	BSection* tail = copy_section(*section);
 	if (old == NULL || head == NULL || tail == NULL) {
 		delete old;
 		delete head;
@@ -2439,9 +2462,9 @@ BDocumentEdit::Impl::RemoveSection(const BDocument* document, int32 index)
 		return NULL;
 	}
 	Data* data = edit->fData;
-	BSection* oldPrevious = new(kCountedNoThrow) BSection(*previous);
-	BSection* oldSection = new(kCountedNoThrow) BSection(*section);
-	BSection* joined = new(kCountedNoThrow) BSection(*previous);
+	BSection* oldPrevious = copy_section(*previous);
+	BSection* oldSection = copy_section(*section);
+	BSection* joined = copy_section(*previous);
 	if (oldPrevious == NULL || oldSection == NULL || joined == NULL) {
 		delete oldPrevious;
 		delete oldSection;
@@ -3863,7 +3886,10 @@ BDocumentEdit::Impl::InsertEquation(const BDocument* document,
 	if (changed->_CopyShared(*document) == B_OK)
 		id = changed->AddEquation(equation);
 	if (id == 0) {
+		// Check of round 8, N43: past kMaxEquations or kMaxKeptBytes, or
+		// out of memory: the caller is told so.
 		delete changed;
+		count_no_memory();
 		return NULL;
 	}
 	character_attributes c = attributes;
