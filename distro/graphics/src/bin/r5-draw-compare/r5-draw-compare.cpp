@@ -332,6 +332,39 @@ define_operations()
 		g.AddColor(kRed, 0); g.AddColor(kBlue, 255);
 		v->FillRect(BRect(6, 6, 88, 58), g); });
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// 6 Dec 2026: the gradients Skia draws straight into the image (B_OP_COPY,
+	// B_OP_OVER with every colour opaque, and B_OP_OVER with an alpha 0
+	// stop) over a background, slanted as in app_quit_stress's blocker
+	for (int over = 0; over < 2; over++) {
+		for (int alpha = 0; alpha < 2; alpha++) {
+			std::string n = std::string(over != 0 ? "over" : "copy")
+				+ (alpha != 0 ? "-alpha" : "-opaque");
+			auto make = [alpha]() -> BGradient* {
+				BGradientLinear* g = new BGradientLinear(BPoint(4, 4),
+					BPoint(90, 60));
+				g->AddColor(kRed, 0);
+				if (alpha != 0)
+					g->AddColor((rgb_color){ 40, 160, 90, 0 }, 128);
+				g->AddColor(kBlue, 255);
+				return g;
+			};
+			auto prepare = [over](BView* v) {
+				v->SetHighColor(kHalf); v->FillRect(BRect(0, 0, 47, 63));
+				v->SetDrawingMode(over != 0 ? B_OP_OVER : B_OP_COPY);
+			};
+			add("gradient-" + n + "-rect", kG, [make, prepare](BView* v) {
+				prepare(v); BGradient* g = make();
+				v->FillRect(BRect(6, 6, 88, 58), *g); delete g; });
+			add("gradient-" + n + "-ellipse", kA2, [make, prepare](BView* v) {
+				prepare(v); BGradient* g = make();
+				v->FillEllipse(BRect(6, 6, 88, 58), *g); delete g; });
+		}
+	}
+	// SPDX-SnippetEnd
+
 	// group 6: transforms
 	struct Transform { const char* name; BAffineTransform t; };
 	std::vector<Transform> transforms;

@@ -154,6 +154,15 @@ AlphaMask::SetCanvasGeometry(IntPoint origin, IntRect bounds)
 size_t
 AlphaMask::BitmapSize() const
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A UniformAlphaMask (a layer's opacity, Canvas::BlendLayer()) and a
+	// mask whose shape lies outside the canvas have no bits: the Skia
+	// drawing asks for the size of every mask (SkiaPainter::_MaskShader())
+	if (fBits == NULL)
+		return 0;
+// SPDX-SnippetEnd
 	return fBits->BitsLength();
 }
 
@@ -191,8 +200,19 @@ AlphaMask::_Generate()
 	}
 
 	fBits.SetTo(new(std::nothrow) UtilityBitmap(fBounds, B_GRAY8, 0), true);
-	if (fBits == NULL)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Without memory for the bits the mask's buffer still pointed at the
+	// old bits, which the line above just released, and a bitmap without
+	// bits was written through a NULL pointer below. The mask becomes
+	// "no clipping" (only the outside opacity), as when nothing is drawn.
+	if (fBits == NULL || !fBits->IsValid()) {
+		fBits.Unset();
+		_SetNoClipping();
 		return;
+	}
+// SPDX-SnippetEnd
 
 	const int32 width = fBits->Width();
 	const int32 height = fBits->Height();
@@ -203,7 +223,14 @@ AlphaMask::_Generate()
 	if (fPreviousMask != NULL) {
 		uint8 previousOutsideOpacity = fPreviousMask->OutsideOpacity();
 
-		if (fPreviousMask->fBounds.Intersects(fBounds)) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// a previous mask without bits (a layer's opacity, or one that
+		// could not be made) has no rows to read: only its outside opacity
+		if (fPreviousMask->fBits != NULL
+			&& fPreviousMask->fBounds.Intersects(fBounds)) {
+// SPDX-SnippetEnd
 			IntRect previousBounds(fBounds.OffsetByCopy(
 				-fPreviousMask->fBounds.left, -fPreviousMask->fBounds.top));
 			if (previousBounds.right > fPreviousMask->fBounds.Width())

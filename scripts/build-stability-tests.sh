@@ -9,6 +9,9 @@
 #                                  (GitHub #3933, #3409)
 #   app_quit_stress                apps quit while app_server still closes
 #                                  their windows (GitHub #3933)
+#   zero_size_draw                 drawing into 0- and 1-pixel windows,
+#                                  views and bitmaps, and through masks
+#                                  without pixels (Skia, 6 Dec 2026)
 #   time_test                      time without a system call (performance
 #                                  phase 3, scripts/perf3-guest.sh)
 #   ether_ioctl_test               ethernet ioctls with user buffers (SMAP,
@@ -40,5 +43,8 @@ mkdir -p "$OUT"
 	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/app_quit_stress" \
 	"$WIN/distro/tests/app_server/app_quit_stress.cpp" \
+	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/zero_size_draw" \
+	"$WIN/distro/tests/app_server/zero_size_draw.cpp" \
 	-L"$LIBS/kits" -lbe
 ls -l "$OUT"

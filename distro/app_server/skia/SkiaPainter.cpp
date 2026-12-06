@@ -178,6 +178,38 @@ color_shader(const rgb_color& color)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	6 Dec 2026: a gradient written straight into the image, as the R5
+	shader writes it at full coverage without reading the destination.
+	over 0 (B_OP_COPY): every colour with alpha 255. over 1 (B_OP_OVER,
+	drawn with kSrcOver): a colour with alpha 0 leaves the pixel alone,
+	every other colour is written with alpha 255.
+*/
+static sk_sp<SkRuntimeEffect>
+gradient_direct_effect()
+{
+	static const sk_sp<SkRuntimeEffect> sEffect = []() {
+		SkRuntimeEffect::Result result = SkRuntimeEffect::MakeForShader(
+			SkString("uniform shader colors;"
+				"uniform int over;"
+				"half4 main(float2 p) {"
+				"  half4 c = colors.eval(p);"
+				"  if (over != 0 && c.a <= 0.0) return half4(0);"
+				"  return half4(c.rgb, 1);"
+				"}"));
+		if (!result.effect) {
+			fprintf(stderr, "app_server: r5 direct gradient shader: %s\n",
+				result.errorText.c_str());
+		}
+		return result.effect;
+	}();
+	return sEffect;
+}
+// SPDX-SnippetEnd
+
+
 static sk_sp<SkRuntimeEffect>
 gradient_effect()
 {
@@ -860,7 +892,12 @@ SkiaTarget::Scratch(bool lcd)
 	if (lcd) {
 		if (fScratchLcd != nullptr && fScratchLcdRGB != gSubpixelOrderingRGB)
 			fScratchLcd.reset();
-		if (fScratchLcd == nullptr && fRecorder != NULL && fWidth > 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (fScratchLcd == nullptr && fRecorder != NULL && fWidth > 0
+			&& fHeight > 0) {
+		// SPDX-SnippetEnd
 			fScratchLcdRGB = gSubpixelOrderingRGB;
 			SkSurfaceProps props = text_props();
 			fScratchLcd = SkSurfaces::RenderTarget(fRecorder,
@@ -872,7 +909,12 @@ SkiaTarget::Scratch(bool lcd)
 		}
 		return fScratchLcd.get();
 	}
-	if (fScratch == nullptr && fRecorder != NULL && fWidth > 0) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fScratch == nullptr && fRecorder != NULL && fWidth > 0
+		&& fHeight > 0) {
+	// SPDX-SnippetEnd
 		SkSurfaceProps props = text_props();
 		fScratch = SkSurfaces::RenderTarget(fRecorder,
 			target_info(fWidth, fHeight), skgpu::Mipmapped::kNo, &props);
@@ -1328,25 +1370,43 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 	bounds = SkIRect::MakeLTRB(frame.left, frame.top, frame.right + 1,
 		frame.bottom + 1);
 
-	SkSurface* surface = fTarget->Surface();
-	sk_sp<SkImage> dst = surface->makeImageSnapshot(bounds.makeOffset(
-		-fTarget->Left(), -fTarget->Top()));
-	if (dst == nullptr)
-		return false;
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	fTarget->AddPendingBytes(bounds.width(), bounds.height());
-	// SPDX-SnippetEnd
+	// 6 Dec 2026: a mask that could not be made (no memory) draws nothing,
+	// not the whole shape unmasked
+	sk_sp<SkShader> mask = fHasAlphaMask ? _MaskShader(bounds) : nullptr;
+	if (fHasAlphaMask && mask == nullptr)
+		return false;
 
 	SkMatrix at = SkMatrix::Translate((float)bounds.fLeft,
 		(float)bounds.fTop);
 	SkSamplingOptions nearest(SkFilterMode::kNearest);
+	sk_sp<SkShader> none = SkShaders::Color(SK_ColorTRANSPARENT);
 
 	SkRuntimeShaderBuilder builder(effect);
-	builder.child("dstImage") = dst->makeShader(SkTileMode::kClamp,
-		SkTileMode::kClamp, nearest, &at);
-	sk_sp<SkShader> none = SkShaders::Color(SK_ColorTRANSPARENT);
+	// 6 Dec 2026: the copy of the destination (a GPU image of the drawn
+	// bounds, the whole window for a full-window fill) only when the R5
+	// shader's result depends on it: an edge, a mask, or a mode that mixes
+	if (coverage != nullptr || mask != nullptr || _ReadsDestination(source)) {
+		SkSurface* surface = fTarget->Surface();
+		sk_sp<SkImage> dst = surface->makeImageSnapshot(bounds.makeOffset(
+			-fTarget->Left(), -fTarget->Top()));
+		if (dst == nullptr)
+			return false;
+		fTarget->AddPendingBytes(bounds.width(), bounds.height());
+		builder.child("dstImage") = dst->makeShader(SkTileMode::kClamp,
+			SkTileMode::kClamp, nearest, &at);
+	} else {
+		// no copy, but the same pixels to draw: counted as pending work, so
+		// the #4917 wait still ends a run after about PendingLimit() of
+		// pixels (without it one run took tens of thousands of full-window
+		// gradients, minutes on Lavapipe, and memory grew without bound)
+		fTarget->AddPendingBytes(bounds.width(), bounds.height());
+		SkiaGpu::Profile(SkiaGpu::kCountDirect);
+		builder.child("dstImage") = none;
+	}
+	// SPDX-SnippetEnd
 	if (coverage != nullptr) {
 		SkMatrix coverAt = SkMatrix::Translate((float)coverageOrigin.fX,
 			(float)coverageOrigin.fY);
@@ -1356,7 +1416,6 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 		builder.child("coverImage") = none;
 	builder.child("srcColors") = source.colors != nullptr ? source.colors
 		: none;
-	sk_sp<SkShader> mask = fHasAlphaMask ? _MaskShader(bounds) : nullptr;
 	builder.child("maskImage") = mask != nullptr ? mask : none;
 
 	bool solidHigh = source.forceSolidHigh || same_pattern(fPattern,
@@ -1424,6 +1483,99 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 	fTarget->AddDamage(rects);
 	return true;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	6 Dec 2026: whether the R5 shader reads the destination for this
+	source at full coverage without a mask (kR5BlendSkSL, blendPixel()).
+	B_OP_COPY writes the pattern's colour, the gradient's or the bitmap's
+	colour with alpha 255 (or the colour as it is), whatever was there.
+	B_OP_OVER does the same for the solid high colour and for colours that
+	all have alpha 255; a colour with alpha 0 keeps the pixel. kSpecialCopy32
+	copies the texel. Every other mode and special mixes with the pixel.
+*/
+bool
+SkiaPainter::_ReadsDestination(const Source& source) const
+{
+	if (source.special == kSpecialCopy32)
+		return false;
+	if (source.special != kSpecialNone)
+		return true;
+	if (fDrawingMode == B_OP_COPY)
+		return false;
+	if (fDrawingMode == B_OP_OVER) {
+		if (source.useColors)
+			return !source.opaque;
+		return !source.forceSolidHigh && !same_pattern(fPattern, kR5SolidHigh);
+	}
+	return true;
+}
+
+
+/*!	6 Dec 2026 (the #4917 follow-up): a gradient in B_OP_COPY or B_OP_OVER,
+	without a mask and without a transform, drawn straight into the image,
+	without the copy of the destination that _Composite() takes. At full
+	coverage the R5 shader writes the gradient's colour with alpha 255 there
+	(B_OP_OVER: not where the colour's alpha is 0), which gradient_direct_
+	effect() does. edges: draw() covers part of the pixels at the shape's
+	edge; there the R5 shader blends the colour over the pixel by the
+	coverage, which is Skia's kSrcOver of that opaque colour on an opaque
+	image, the rule _DirectColor() follows for one colour (and, as there,
+	not with the linear-light edges of step 5b). Returns false when the R5
+	shader has to draw it; true when it is drawn, or when the gradient has
+	no colours (nothing is drawn, as before).
+*/
+bool
+SkiaPainter::_DirectGradient(const SkIRect& bounds, const BGradient& gradient,
+	const SkPaint* shapePaint, bool edges,
+	const std::function<void(SkCanvas*, const SkPaint&)>& draw)
+{
+	if (fTarget == NULL || !fTarget->HasSurface() || fHasAlphaMask
+		|| !fIdentityTransform)
+		return false;
+	if (fDrawingMode != B_OP_COPY && fDrawingMode != B_OP_OVER)
+		return false;
+	if (edges && (!fTarget->IsOpaque() || (!sClassic && sLinearEdges)))
+		return false;
+	bool ok = false;
+	bool opaque = false;
+	sk_sp<SkShader> colors = _GradientShader(gradient, &ok, &opaque);
+	if (!ok)
+		return true;
+	bool over = fDrawingMode == B_OP_OVER && !opaque;
+	SkPaint paint;
+	if (shapePaint != NULL)
+		paint = *shapePaint;
+	if (opaque)
+		paint.setShader(colors);
+	else {
+		sk_sp<SkRuntimeEffect> effect = gradient_direct_effect();
+		if (effect == nullptr)
+			return false;
+		SkRuntimeShaderBuilder builder(effect);
+		builder.child("colors") = colors;
+		builder.uniform("over") = over ? 1 : 0;
+		sk_sp<SkShader> shader = builder.makeShader();
+		if (shader == nullptr)
+			return false;
+		paint.setShader(shader);
+	}
+	// alpha 255 everywhere replaces the pixel: kSrc reads nothing back
+	paint.setBlendMode(edges || over ? SkBlendMode::kSrcOver
+		: SkBlendMode::kSrc);
+	paint.setAntiAlias(edges);
+	// the pixels count as pending work for the #4917 wait, as the copy
+	// this draw replaces did (one colour through _DirectColor is not
+	// counted, as before)
+	fTarget->AddPendingBytes(bounds.width(), bounds.height());
+	_DirectDraw(bounds, SkMatrix::I(), [&](SkCanvas* canvas) {
+		draw(canvas, paint);
+	});
+	return true;
+}
+// SPDX-SnippetEnd
 
 
 /*!	The alpha mask over bounds, as Painter's masked scanline reads it
@@ -1688,6 +1840,21 @@ SkiaPainter::_DrawCoverage(const SkRect& deviceBounds, const SkPath* path,
 		return _Clipped(BRect(deviceBounds.fLeft, deviceBounds.fTop,
 			deviceBounds.fRight, deviceBounds.fBottom));
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (gradient != NULL && (rrect != NULL || path != NULL)
+		&& _DirectGradient(bounds, *gradient, shapePaint, true,
+			[&](SkCanvas* canvas, const SkPaint& paint) {
+				if (rrect != NULL)
+					canvas->drawRRect(*rrect, paint);
+				else
+					canvas->drawPath(*path, paint);
+			})) {
+		return _Clipped(BRect(deviceBounds.fLeft, deviceBounds.fTop,
+			deviceBounds.fRight, deviceBounds.fBottom));
+	}
+	// SPDX-SnippetEnd
 
 	SkSurface* scratch = fTarget->Scratch();
 	if (scratch == NULL)
@@ -2235,7 +2402,13 @@ SkiaPainter::FillRect(const BRect& r, const BGradient* gradient)
 			if (colorCount < 0 || size <= 0)
 				return _Clipped(BRect(a, b));
 			SkBitmap column;
-			column.allocPixels(target_info(1, size));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// allocPixels() aborts app_server when there is no memory
+			if (!column.tryAllocPixels(target_info(1, size)))
+				return _Clipped(BRect(a, b));
+			// SPDX-SnippetEnd
 			uint32* colors = (uint32*)column.getPixels();
 			memset(colors, 0, size * 4);
 			// Painter::_MakeGradient(gradient, count, colors, offset, size)
@@ -2315,17 +2488,31 @@ SkiaPainter::FillRect(const BRect& r, const BGradient* gradient)
 	b.y += 1.0;
 	if (fIdentityTransform && !fHasAlphaMask) {
 		// whole pixels: full coverage, no coverage image
+		SkIRect bounds = SkIRect::MakeLTRB((int32)a.x, (int32)a.y,
+			(int32)b.x, (int32)b.y);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (gradient != NULL && _DirectGradient(bounds, *gradient, NULL,
+				false, [&](SkCanvas* canvas, const SkPaint& paint) {
+					canvas->drawIRect(bounds, paint);
+				})) {
+			return _Clipped(BRect(a.x, a.y, b.x, b.y));
+		}
+		// SPDX-SnippetEnd
 		Source source;
 		if (gradient != NULL) {
 			bool ok = false;
-			source.colors = _GradientShader(*gradient, &ok);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			source.colors = _GradientShader(*gradient, &ok, &source.opaque);
+			// SPDX-SnippetEnd
 			if (!ok)
 				return BRect(0, 0, -1, -1);
 			source.useColors = true;
 			source.forceSolidHigh = true;
 		}
-		SkIRect bounds = SkIRect::MakeLTRB((int32)a.x, (int32)a.y,
-			(int32)b.x, (int32)b.y);
 		_Composite(bounds, nullptr, source);
 		return _Clipped(BRect(a.x, a.y, b.x, b.y));
 	}
@@ -2879,8 +3066,11 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (coverage != nullptr)
-		fTarget->AddPendingBytes(ibounds.width(), ibounds.height());
+	// 6 Dec 2026: without the coverage _Composite() drew the bitmap over the
+	// whole box around the transformed rectangle
+	if (coverage == nullptr)
+		return touched;
+	fTarget->AddPendingBytes(ibounds.width(), ibounds.height());
 	// SPDX-SnippetEnd
 	_Composite(ibounds, coverage, source);
 	return touched;
@@ -2923,9 +3113,16 @@ bitmap_over_effect()
 
 
 sk_sp<SkShader>
-SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok)
+SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
+	bool* _opaque)
 {
 	*_ok = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (_opaque != NULL)
+		*_opaque = false;
+	// SPDX-SnippetEnd
 	sk_sp<SkRuntimeEffect> effect = gradient_effect();
 	if (effect == nullptr || fTarget == NULL)
 		return nullptr;
@@ -3002,7 +3199,13 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok)
 	// between the stops; entries outside the stops are left unset in
 	// Painter (stack memory), here they get the nearest stop
 	SkBitmap ramp;
-	ramp.allocPixels(target_info(256, 1));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// allocPixels() aborts app_server when there is no memory
+	if (!ramp.tryAllocPixels(target_info(256, 1)))
+		return nullptr;
+	// SPDX-SnippetEnd
 	uint32* colors = (uint32*)ramp.getPixels();
 	memset(colors, 0, 256 * 4);
 	int32 stops = gradient.CountColorStops();
@@ -3064,6 +3267,14 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok)
 		out[2] = stop->color.red;
 		out[3] = stop->color.alpha;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// 6 Dec 2026: every colour the shader can take has alpha 255
+	bool opaque = true;
+	for (int j = 0; j < 256 && opaque; j++)
+		opaque = ((const uint8*)&colors[j])[3] == 255;
+	// SPDX-SnippetEnd
 	ramp.setImmutable();
 	sk_sp<SkImage> image = fTarget->GradientImage(ramp);
 	if (image == nullptr)
@@ -3081,5 +3292,11 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok)
 	builder.uniform("d2") = d2;
 	sk_sp<SkShader> shader = builder.makeShader();
 	*_ok = shader != nullptr;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (_opaque != NULL)
+		*_opaque = *_ok && opaque;
+	// SPDX-SnippetEnd
 	return shader;
 }

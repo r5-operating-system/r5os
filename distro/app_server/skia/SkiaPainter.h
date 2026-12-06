@@ -405,6 +405,12 @@ private:
 				bool				text = false;
 				// Painter's scaled bitmap sampling (1 nearest, 2 bilinear)
 				int					sampling;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// 6 Dec 2026: every colour of `colors` has alpha 255
+				bool				opaque = false;
+				// SPDX-SnippetEnd
 				float				destOrigin[2];
 				float				srcSize[2];
 				float				scale[2];
@@ -447,7 +453,17 @@ private:
 									BRegion& _rects) const;
 			sk_sp<SkShader>		_MaskShader(const SkIRect& bounds);
 			sk_sp<SkShader>		_GradientShader(const BGradient& gradient,
-									bool* _ok);
+									bool* _ok, bool* _opaque = NULL);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool				_ReadsDestination(const Source& source) const;
+			bool				_DirectGradient(const SkIRect& bounds,
+									const BGradient& gradient,
+									const SkPaint* shapePaint, bool edges,
+									const std::function<void(SkCanvas*,
+										const SkPaint&)>& draw);
+			// SPDX-SnippetEnd
 
 private:
 			SkiaTarget*			fTarget;
