@@ -31,10 +31,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   `r5_speed_stats_on()` is gone.
 - F6: when the prefetch gives up for want of pages or because the cache was
   disabled, `r5_ahead_end` goes back, so the next read tries again.
-  `file_cache_set_size()` clamps `r5_ahead_end` to the new size. Not changed:
-  the pages a read-ahead reserved stay reserved while packagefs reads
-  synchronously; that is at most 32 pages until the call returns, the same
-  as Haiku's own `cache_prefetch_vnode()`.
+  `file_cache_set_size()` clamps `r5_ahead_end` to the new size. The
+  read-ahead has its own loop, `r5_read_ahead_runs()`: it reserves exactly
+  the pages of one run of missing pages, without the cache lock and without
+  waiting, checks the run again under the lock, and gives every reserved
+  page to the read or back before the read starts, so no reserved page is
+  held while packagefs reads synchronously.
+- End of file (review, question 1): the end of a prefetch request is taken
+  before its offset is rounded down to a page, so a request that does not
+  start on a page boundary reaches its last page.
 - F7: the R5 snippets no longer wrap unchanged Haiku lines in
   `r5_prefetch_vnode()`; the disk-fault counter in `vm.cpp` has the
   indentation of its block; `r5_speed_stats_init()` and
