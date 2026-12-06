@@ -39,6 +39,10 @@ def install_kernel_sources() -> None:
         "src/system/kernel/thread.cpp",
         "src/system/kernel/vm/vm.cpp",
         "headers/private/kernel/vm/vm.h",
+        # R5: out-of-memory handling (docs/KERNEL.md, "Out of memory")
+        "headers/private/kernel/r5_oom.h",
+        "headers/private/kernel/vm/VMAddressSpace.h",
+        "src/system/kernel/system_info.cpp",
         "headers/private/kernel/arch/vm.h",
         "src/system/runtime_loader/arch/x86_64/arch_relocate.cpp",
         "src/system/runtime_loader/export.cpp",
