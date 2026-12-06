@@ -522,7 +522,8 @@ public:
 
 private:
 			bool				_Load(const std::string& name,
-									pugi::xml_document& xml);
+									pugi::xml_document& xml,
+									bool keep = false);
 			void				_LoadRelationships(const std::string& part,
 									Relationships& relationships);
 			std::string			_Target(const Relationships& relationships,
@@ -706,6 +707,9 @@ private:
 			std::map<std::string, std::string> fOverrideTypes;
 				// lower-case part name -> type
 			std::set<std::string> fKeptParts;
+			// Review 5.11: parts read with _Load(keep), so that keeping them
+			// does not unpack them a second time.
+			std::map<std::string, std::string> fExtracted;
 				// lower-case
 			std::string			fMainPart;
 			int32				fPendingKept;
@@ -744,8 +748,18 @@ Reader::Reader(BDocument& document)
 }
 
 
+static std::string
+lower_case(const std::string& text)
+{
+	std::string result = text;
+	for (size_t i = 0; i < result.size(); i++)
+		result[i] = tolower(static_cast<unsigned char>(result[i]));
+	return result;
+}
+
+
 bool
-Reader::_Load(const std::string& name, pugi::xml_document& xml)
+Reader::_Load(const std::string& name, pugi::xml_document& xml, bool keep)
 {
 	if (fZip == NULL || name.empty())
 		return false;
@@ -753,6 +767,14 @@ Reader::_Load(const std::string& name, pugi::xml_document& xml)
 	void* data = zip_extract(fZip, name.c_str(), &fZipBudget, false, &size);
 	if (data == NULL)
 		return false;
+	if (keep) {
+		try {
+			fExtracted[lower_case(name)].assign(
+				static_cast<const char*>(data), size);
+		} catch (...) {
+			// Kept later by unpacking it again.
+		}
+	}
 	pugi::xml_parse_result result = xml.load_buffer(data, size,
 		pugi::parse_default | pugi::parse_ws_pcdata);
 	mz_free(data);
@@ -3391,16 +3413,6 @@ Reader::_CommentMark(const char* wordID, const TextProperties& text,
 // #pragma mark - kept as read (format version 5)
 
 
-static std::string
-lower_case(const std::string& text)
-{
-	std::string result = text;
-	for (size_t i = 0; i < result.size(); i++)
-		result[i] = tolower(static_cast<unsigned char>(result[i]));
-	return result;
-}
-
-
 struct MarkupWriter : pugi::xml_writer {
 	std::string	text;
 
@@ -3552,15 +3564,26 @@ Reader::_KeepPart(const std::string& part, const char* reference)
 	if (part.empty() || part[0] == '/' || part.find("..") != std::string::npos
 		|| name == "[content_types].xml" || name == lower_case(fMainPart))
 		return false;
-	size_t size = 0;
-	void* data = zip_extract(fZip, part.c_str(), &fZipBudget, false, &size);
-	if (data == NULL)
-		return false;
 	std::string type = ends_with(name, ".rels") ? std::string()
 		: _ContentType(part);
-	status_t status = fDocument.AddKeptPart("docx", part.c_str(),
-		type.c_str(), reference != NULL ? reference : "", data, size);
-	mz_free(data);
+	status_t status;
+	std::map<std::string, std::string>::iterator extracted
+		= fExtracted.find(name);
+	if (extracted != fExtracted.end()) {
+		status = fDocument.AddKeptPart("docx", part.c_str(), type.c_str(),
+			reference != NULL ? reference : "", extracted->second.data(),
+			extracted->second.size());
+		fExtracted.erase(extracted);
+	} else {
+		size_t size = 0;
+		void* data = zip_extract(fZip, part.c_str(), &fZipBudget, false,
+			&size);
+		if (data == NULL)
+			return false;
+		status = fDocument.AddKeptPart("docx", part.c_str(), type.c_str(),
+			reference != NULL ? reference : "", data, size);
+		mz_free(data);
+	}
 	if (status != B_OK) {
 		_Lose("parts");
 		return false;
@@ -4963,7 +4986,8 @@ Reader::Read(const void* data, size_t size)
 	_CreateStyles();
 	// Hyphenation of the whole document (Spelling Kit, round 5).
 	pugi::xml_document settings;
-	if (_Load(_Target(fDocumentRelationships, "/settings"), settings)) {
+	if (_Load(_Target(fDocumentRelationships, "/settings"), settings,
+			true)) {
 		pugi::xml_node hyphenation = settings.child("w:settings")
 			.child("w:autoHyphenation");
 		fDocument.SetHyphenation(hyphenation && is_on(hyphenation));
@@ -4978,7 +5002,7 @@ Reader::Read(const void* data, size_t size)
 	pugi::xml_document core;
 	std::string corePart = _Target(package, "/metadata/core-properties");
 	if (_Load(corePart.empty() ? std::string("docProps/core.xml") : corePart,
-			core))
+			core, true))
 		_ReadMeta(child_local(core, "coreProperties"));
 
 	// Normal and the defaults set the document's default text.

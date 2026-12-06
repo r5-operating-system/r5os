@@ -303,6 +303,8 @@ private:
 				// section, block -> its box
 			std::vector<TableInfo> fTables;
 			std::vector<Decoration> fDecorations;
+			std::vector<std::vector<int32> > fPageDecorations;
+				// Review 5.7: page -> its decorations, in order
 			std::map<uint64_t, std::shared_ptr<BBitmap> > fBitmaps;
 			std::map<int32, int32> fFlowFirstBox;
 				// page * 4 + flow -> its first box

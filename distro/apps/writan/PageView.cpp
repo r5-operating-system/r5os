@@ -163,6 +163,7 @@ PageView::PageView(BDocument* document, BEditHistory* history)
 	fImageSelected(false),
 	fShowComments(writan_preferences().showComments),
 	fCards(new std::vector<CommentCard>),
+	fCurrentCard(0),
 	fChosenComment(0),
 	fEditor(NULL),
 	fEditorComment(0),
@@ -713,8 +714,14 @@ PageView::_SelectionChanged()
 	} else
 		fLayout.GetSelection(Selection(), fSelectionRects);
 	_InvalidateSelection();
-	for (size_t i = 0; i < fCards->size(); i++)
-		Invalidate(_ToView((*fCards)[i].frame).InsetByCopy(-3, -3));
+	// Review 5.9: only the cards that stop or start being the current one
+	// are drawn again.
+	int32 current = _CurrentCard();
+	if (current != fCurrentCard) {
+		_InvalidateCard(fCurrentCard);
+		_InvalidateCard(current);
+		fCurrentCard = current;
+	}
 	fCaretVisible = true;
 	_InvalidateCaret();
 	if (Window() != NULL)
@@ -2292,19 +2299,22 @@ PageView::_InputMethod(BMessage* message)
 			break;
 		case B_INPUT_METHOD_STOPPED:
 			fInputMethod = BMessenger();
+			_InvalidateInputText(fInputText);
 			fInputText = "";
-			Invalidate();
 			break;
 		case B_INPUT_METHOD_CHANGED:
 		{
+			// Review 5.9: only the place of the text is drawn again.
 			const char* text = message->GetString("be:string", "");
+			_InvalidateInputText(fInputText);
 			if (message->GetBool("be:confirmed", false)) {
 				fInputText = "";
 				if (text[0] != '\0')
 					InsertText(text, true);
-			} else
+			} else {
 				fInputText = text;
-			Invalidate();
+				_InvalidateInputText(fInputText);
+			}
 			break;
 		}
 		case B_INPUT_METHOD_LOCATION_REQUEST:
@@ -2353,8 +2363,23 @@ PageView::_CancelInputMethod()
 		fInputMethod.SendMessage(&stop);
 	}
 	fInputMethod = BMessenger();
+	_InvalidateInputText(fInputText);
 	fInputText = "";
-	Invalidate();
+}
+
+
+//! Review 5.9: the place where an input method's `text` is drawn.
+void
+PageView::_InvalidateInputText(const BString& text)
+{
+	if (text.IsEmpty())
+		return;
+	BRect caret = fLayout.CaretRect(fCaret);
+	BFont font(be_plain_font);
+	font.SetSize(std::max(1.0f, caret.Height() * 0.75f));
+	BRect area(caret.left, caret.top,
+		caret.left + font.StringWidth(text.String()), caret.bottom + 2);
+	Invalidate(_ToView(area).InsetByCopy(-2, -2));
 }
 
 
@@ -2664,6 +2689,7 @@ void
 PageView::_LayoutComments()
 {
 	fCards->clear();
+	fCurrentCard = 0;
 	// Review 3.12: a document without pages has no place for cards.
 	if (!fShowComments || fLayout.CountPages() == 0)
 		return;
@@ -2784,24 +2810,23 @@ PageView::_LayoutComments()
 		bottom = card.frame.bottom;
 	}
 	_FitComments();
+	fCurrentCard = _CurrentCard();
 }
 
 
-void
-PageView::_DrawComments(BRect canvas)
+/*!	As CurrentComment(), from the ranges the cards keep: drawing does not
+	look through the document.
+*/
+int32
+PageView::_CurrentCard() const
 {
-	if (fCards->empty())
-		return;
-	// As CurrentComment(), from the ranges the cards keep: drawing does not
-	// look through the document.
 	int32 current = 0;
 	int32 parent = 0;
 	if (fChosenComment != 0 && fDocument->GetComment(fChosenComment, NULL,
 			NULL, NULL, &parent, NULL) == B_OK)
-		current = fChosenComment;
-	bool chosenOne = current != 0;
+		return fChosenComment;
 	document_extent best;
-	for (size_t i = 0; !chosenOne && i < fCards->size(); i++) {
+	for (size_t i = 0; i < fCards->size(); i++) {
 		const CommentCard& card = (*fCards)[i];
 		const document_extent& range = card.range;
 		if (!card.hasRange || range.start.flow != fCaret.flow
@@ -2816,6 +2841,30 @@ PageView::_DrawComments(BRect canvas)
 			best = range;
 		}
 	}
+	return current;
+}
+
+
+//! The card of comment `id` and its line to the text.
+void
+PageView::_InvalidateCard(int32 id)
+{
+	if (id == 0)
+		return;
+	for (size_t i = 0; i < fCards->size(); i++) {
+		const CommentCard& card = (*fCards)[i];
+		if (card.id == id)
+			Invalidate(_ToView(card.frame | card.anchor).InsetByCopy(-4, -4));
+	}
+}
+
+
+void
+PageView::_DrawComments(BRect canvas)
+{
+	if (fCards->empty())
+		return;
+	int32 current = _CurrentCard();
 	BFont name(be_bold_font);
 	name.SetSize(card_name_size());
 	BFont small(be_plain_font);

@@ -291,22 +291,6 @@ hash_string(uint64_t hash, const char* text)
 }
 
 
-// FNV-1a over all of `data`, eight bytes at a time.
-static uint64_t
-hash_all_bytes(const uint8* data, size_t size)
-{
-	uint64_t hash = hash_value(14695981039346656037ULL, size);
-	size_t i = 0;
-	for (; i + 8 <= size; i += 8) {
-		uint64_t word;
-		memcpy(&word, data + i, sizeof(word));
-		hash ^= word;
-		hash *= 1099511628211ULL;
-	}
-	return hash_bytes(hash, data + i, size - i);
-}
-
-
 /*!	`bitmap`, no larger than a picture of `width` by `height` points needs
 	at the largest zoom (400 %, at 96 dpi); a larger picture is scaled down
 	with bilinear filtering. Takes `bitmap`.
@@ -1349,6 +1333,14 @@ DocumentLayout::Layout(const BDocument& document)
 		_UpdatePageNumbers(document);
 	}
 	fNumbering = NULL;
+
+	// Review 5.7: drawing a page looks only at its own decorations.
+	fPageDecorations.assign(fPages.size(), std::vector<int32>());
+	for (size_t i = 0; i < fDecorations.size(); i++) {
+		int32 page = fDecorations[i].page;
+		if (page >= 0 && page < (int32)fPageDecorations.size())
+			fPageDecorations[page].push_back((int32)i);
+	}
 }
 
 
@@ -1849,9 +1841,10 @@ DocumentLayout::_Layout(const BDocument& document)
 				// The picture, decoded once for as long as it is shown.
 				// Every byte counts: two pictures that differ only
 				// in a few bytes are not mixed up.
+				// Review 5.6: the hash is made when the data is set.
 				size_t size = image->DataSize();
 				const uint8* data = static_cast<const uint8*>(image->Data());
-				uint64_t key = hash_all_bytes(data, size);
+				uint64_t key = hash_value(image->DataHash(), size);
 				key = hash_value(key, width);
 				key = hash_value(key, height);
 				std::map<uint64_t, std::shared_ptr<BBitmap> >::iterator found
@@ -3846,12 +3839,16 @@ void
 DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 {
 	const PageBox& page = fPages[index];
+	static const std::vector<int32> kNone;
+	const std::vector<int32>& decorations
+		= index >= 0 && index < (int32)fPageDecorations.size()
+			? fPageDecorations[index] : kNone;
 
 	// Cell shading, then images and captions, then borders.
 	for (int32 pass = 0; pass < 3; pass++) {
-		for (size_t i = 0; i < fDecorations.size(); i++) {
-			const Decoration& decoration = fDecorations[i];
-			if (decoration.page != index || decoration.front)
+		for (size_t d = 0; d < decorations.size(); d++) {
+			const Decoration& decoration = fDecorations[decorations[d]];
+			if (decoration.front)
 				continue;
 			int32 kind = decoration.kind;
 			if ((pass == 0) != (kind == Decoration::kFill)
@@ -4151,9 +4148,9 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 	}
 
 	// Pictures in front of the text (round 7).
-	for (size_t i = 0; i < fDecorations.size(); i++) {
-		const Decoration& decoration = fDecorations[i];
-		if (decoration.page == index && decoration.front)
+	for (size_t d = 0; d < decorations.size(); d++) {
+		const Decoration& decoration = fDecorations[decorations[d]];
+		if (decoration.front)
 			_DrawImage(view, decoration,
 				decoration.rect.OffsetByCopy(-offset.x, -offset.y));
 	}

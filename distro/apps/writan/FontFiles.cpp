@@ -64,12 +64,14 @@ FontFiles::FontFiles()
 
 FontFiles::~FontFiles()
 {
-	for (std::map<std::string, hb_font_t*>::iterator it = fFonts.begin();
+	for (std::map<FontKey, hb_font_t*>::iterator it = fFonts.begin();
 			it != fFonts.end(); it++)
 		hb_font_destroy(it->second);
 	for (size_t i = 0; i < fFaces.size(); i++) {
 		if (fFaces[i]->face != NULL)
 			hb_face_destroy(fFaces[i]->face);
+		if (fFaces[i]->coverage != NULL)
+			hb_set_destroy(fFaces[i]->coverage);
 		delete fFaces[i];
 	}
 }
@@ -150,6 +152,7 @@ FontFiles::_AddFile(const char* path)
 			|| hb_style_get_value(font, HB_STYLE_TAG_SLANT_ANGLE) != 0;
 		entry->variable = hb_ot_var_has_data(face);
 		entry->face = NULL;
+		entry->coverage = NULL;
 		hb_font_destroy(font);
 		hb_face_destroy(face);
 		if (entry->family.empty()) {
@@ -257,41 +260,49 @@ FontFiles::Find(const char* family, uint16_t faceBits)
 }
 
 
+/*!	Review 5.1 and 5.8: the characters of a face, read once from its
+	character map. A face that is not loaded yet is opened only for that
+	and closed again: looking for a fallback goes through every font file,
+	and keeping them all would hold every font in memory.
+*/
+hb_set_t*
+FontFiles::_Coverage(FontFace* face)
+{
+	if (face->coverage != NULL)
+		return face->coverage;
+	face->coverage = hb_set_create();
+	if (face->face != NULL) {
+		hb_face_collect_unicodes(face->face, face->coverage);
+		return face->coverage;
+	}
+	hb_blob_t* blob = hb_blob_create_from_file_or_fail(face->path.c_str());
+	if (blob == NULL)
+		return face->coverage;
+	hb_face_t* probe = hb_face_create(blob, face->index);
+	hb_blob_destroy(blob);
+	hb_face_collect_unicodes(probe, face->coverage);
+	hb_face_destroy(probe);
+	return face->coverage;
+}
+
+
 bool
 FontFiles::HasGlyph(FontFace* face, uint32_t codePoint)
 {
 	std::lock_guard<std::recursive_mutex> guard(fLock);
-	if (face == NULL || !_Load(face))
+	if (face == NULL)
 		return false;
-	hb_font_t* font = Font(face, 12, 0);
-	hb_codepoint_t glyph;
-	return hb_font_get_nominal_glyph(font, codePoint, &glyph) && glyph != 0;
+	return hb_set_has(_Coverage(face), codePoint);
 }
 
 
-/*!	Like HasGlyph(), but a face that is not loaded yet is opened only for
-	the question and closed again: looking for a fallback goes through
-	every font file, and keeping them all would hold every font in memory.
-*/
+//! Like HasGlyph(); the face is not kept open.
 bool
 FontFiles::_ProbeGlyph(FontFace* face, uint32_t codePoint)
 {
 	if (face == NULL)
 		return false;
-	if (face->face != NULL)
-		return HasGlyph(face, codePoint);
-	hb_blob_t* blob = hb_blob_create_from_file_or_fail(face->path.c_str());
-	if (blob == NULL)
-		return false;
-	hb_face_t* probe = hb_face_create(blob, face->index);
-	hb_blob_destroy(blob);
-	hb_font_t* font = hb_font_create(probe);
-	hb_codepoint_t glyph;
-	bool found = hb_font_get_nominal_glyph(font, codePoint, &glyph)
-		&& glyph != 0;
-	hb_font_destroy(font);
-	hb_face_destroy(probe);
-	return found;
+	return hb_set_has(_Coverage(face), codePoint);
 }
 
 
@@ -363,11 +374,9 @@ FontFiles::Font(FontFace* face, float size, uint16_t faceBits)
 	if (!(size >= 1 && size <= 1638))
 		size = 12;
 	size = roundf(size * 10) / 10;
-	char rest[64];
-	snprintf(rest, sizeof(rest), "#%u#%.1f#%d%d", face->index, size, bold,
-		italic);
-	std::string key = face->path + rest;
-	std::map<std::string, hb_font_t*>::iterator found = fFonts.find(key);
+	FontKey key(std::make_pair(face, (int32_t)lroundf(size * 10)),
+		(bold ? 2 : 0) | (italic ? 1 : 0));
+	std::map<FontKey, hb_font_t*>::iterator found = fFonts.find(key);
 	if (found != fFonts.end())
 		return found->second;
 

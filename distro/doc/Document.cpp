@@ -28,6 +28,7 @@
 #include <unicode/utext.h>
 
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <map>
 #include <new>
@@ -207,6 +208,8 @@ struct BDocument::Data {
 	watermark_format		watermarkFormat;
 	// Fields of a newer writer that this library does not know.
 	BMessage				extra;
+	// Review 5.9: see StyleRevision().
+	uint32					styleRevision;
 
 	Data()
 		:
@@ -220,7 +223,8 @@ struct BDocument::Data {
 		nextChange(1),
 		nextComment(1),
 		nextKept(1),
-		nextEquation(1)
+		nextEquation(1),
+		styleRevision(0)
 	{
 		default_watermark_format(&watermarkFormat);
 	}
@@ -309,6 +313,7 @@ BDocument::BDocument(const page_setup& setup,
 	if (fData == NULL)
 		return;
 	fData->text = text;
+	_StylesChanged();
 	BSection* section = new(std::nothrow) BSection(setup);
 	BParagraph* paragraph = new(std::nothrow) BParagraph(text);
 	if (section == NULL || section->InitCheck() != B_OK
@@ -349,6 +354,7 @@ BDocument::operator=(const BDocument& other)
 {
 	if (this == &other || fData == NULL || other.fData == NULL)
 		return *this;
+	_StylesChanged();
 	fData->title = other.fData->title;
 	fData->author = other.fData->author;
 	fData->language = other.fData->language;
@@ -495,6 +501,7 @@ BDocument::_CopyShared(const BDocument& other)
 {
 	if (this == &other)
 		return B_OK;
+	_StylesChanged();
 	if (fData == NULL || other.fData == NULL)
 		return B_NO_MEMORY;
 	fData->language = other.fData->language;
@@ -554,6 +561,26 @@ void
 BDocument::SetDefaultAttributes(const character_attributes& attributes)
 {
 	fData->text = attributes;
+	_StylesChanged();
+}
+
+
+uint32
+BDocument::StyleRevision() const
+{
+	return fData != NULL ? fData->styleRevision : 0;
+}
+
+
+/*!	A new revision, never used by any document before, so a document
+	that another is copied into does not get that one's number back.
+*/
+void
+BDocument::_StylesChanged()
+{
+	static std::atomic<uint32> sRevision(0);
+	if (fData != NULL)
+		fData->styleRevision = ++sRevision;
 }
 
 
@@ -698,10 +725,8 @@ BDocument::CopyRange(const document_extent& range, BDocument* fragment) const
 	clear_sections(fragment->fData->sections);
 	fragment->fData->text = fData->text;
 	// The styles and lists go along, so a paste in another document finds
-	// its styles by name.
-	BMessage shared;
-	if (_ArchiveShared(&shared) == B_OK)
-		fragment->_SetShared(&shared);
+	// its styles by name. Review 5.13: copied, not archived and read back.
+	fragment->_CopyShared(*this);
 	BSection* out = new(std::nothrow) BSection(first->PageSetup());
 	if (out == NULL || out->InitCheck() != B_OK) {
 		delete out;
@@ -1306,6 +1331,8 @@ BDocument::GetStyledText(BString* text, text_run_array** _runs) const
 	// endnote; their text follows the document.
 	std::vector<std::pair<int32, BString> > notes;
 	int32 noteCounts[2] = { 0, 0 };
+	// Review 5.13: the list labels counted once, in order.
+	BListNumbering numbering(this);
 	for (int32 s = 0; s < CountSections(); s++) {
 		BSection* section = SectionAt(s);
 		for (int32 b = 0; b < section->CountBlocks(); b++) {
@@ -1338,8 +1365,10 @@ BDocument::GetStyledText(BString* text, text_run_array** _runs) const
 			BString label;
 			if (paragraph->Attributes().list != 0) {
 				document_location position = { s, b, 0, B_BODY_FLOW, 0, 0 };
-				if (GetListLabel(position, &label) == B_OK
-					&& label.Length() > 0)
+				status_t status = numbering.InitCheck() == B_OK
+					? numbering.GetLabel(position, &label)
+					: GetListLabel(position, &label);
+				if (status == B_OK && label.Length() > 0)
 					label << ' ';
 			}
 			for (int32 r = 0; r < paragraph->CountRuns(); r++) {
@@ -1422,6 +1451,7 @@ BDocument::SetToStyledText(const char* text, int32 length,
 {
 	if (fData == NULL)
 		return B_NO_MEMORY;
+	_StylesChanged();
 	if (text == NULL)
 		return B_BAD_VALUE;
 	if (length < 0)
@@ -1619,6 +1649,7 @@ BDocument::FindStyle(const char* name, style_kind kind) const
 int32
 BDocument::AddStyle(const BStyle& style)
 {
+	_StylesChanged();
 	if ((int32)fData->styles.size() >= kMaxSharedEntries
 		|| fData->nextStyle > kMaxDocumentId)
 		return 0;
@@ -1634,6 +1665,7 @@ BDocument::AddStyle(const BStyle& style)
 status_t
 BDocument::SetStyle(const BStyle& style)
 {
+	_StylesChanged();
 	for (size_t i = 0; i < fData->styles.size(); i++) {
 		if (fData->styles[i]->ID() == style.ID()) {
 			*fData->styles[i] = style;
@@ -1647,6 +1679,7 @@ BDocument::SetStyle(const BStyle& style)
 status_t
 BDocument::RemoveStyle(int32 id)
 {
+	_StylesChanged();
 	for (size_t i = 0; i < fData->styles.size(); i++) {
 		if (fData->styles[i]->ID() == id) {
 			delete fData->styles[i];
@@ -2432,6 +2465,7 @@ BDocument::_ArchiveShared(BMessage* archive) const
 status_t
 BDocument::_SetShared(const BMessage* archive)
 {
+	_StylesChanged();
 	fData->hyphenation = archive->GetBool("hyphenation", false);
 	fData->language = archive->GetString("language", "");
 	clear_styles(fData->styles);

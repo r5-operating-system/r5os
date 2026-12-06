@@ -834,26 +834,10 @@ SidePanel::UpdateStyles(const BDocumentKit::BDocument& document,
 	const BDocumentKit::character_attributes& character)
 {
 	using namespace BDocumentKit;
-	// The lists are filled again only when a style changed.
-	BMessage archive;
+	// The lists are filled again only when a style changed. Review 5.9:
+	// the document counts its style changes, nothing is archived here.
 	BString signature;
-	for (int32 i = 0; i < document.CountStyles(); i++) {
-		BMessage style;
-		document.StyleAt(i)->Archive(&style);
-		ssize_t size = style.FlattenedSize();
-		signature << document.StyleAt(i)->ID() << ':' << size << ':'
-			<< document.StyleAt(i)->Name() << ';';
-		char* data = new char[size];
-		if (style.Flatten(data, size) == B_OK) {
-			uint32 hash = 2166136261u;
-			for (ssize_t j = 0; j < size; j++)
-				hash = (hash ^ (uint8)data[j]) * 16777619u;
-			signature << hash << ';';
-		}
-		delete[] data;
-	}
-	signature << document.DefaultAttributes().family
-		<< document.DefaultAttributes().size;
+	signature << document.StyleRevision();
 	BMessage* selection = fParagraphStyles->SelectionMessage();
 	BMessage* characterSelection = fCharacterStyles->SelectionMessage();
 	if (signature != fStyleSignature) {

@@ -120,7 +120,8 @@ ParagraphLayout::ParagraphLayout()
 	fLineLeft(0),
 	fLineRight(0),
 	fLineSkip(0),
-	fBidi(NULL)
+	fBidi(NULL),
+	fLineBidi(NULL)
 {
 }
 
@@ -131,7 +132,73 @@ ParagraphLayout::~ParagraphLayout()
 		delete fItems[i];
 	if (fBidi != NULL)
 		ubidi_close((UBiDi*)fBidi);
+	if (fLineBidi != NULL)
+		ubidi_close((UBiDi*)fLineBidi);
 }
+
+
+namespace {
+
+
+/*!	Review 5.2: the break iterators of a locale, opened once for each
+	thread and given each paragraph's text with ubrk_setText().
+*/
+struct BreakIterators {
+	std::string			locale;
+	UBreakIterator*		iterators[3];
+
+	BreakIterators()
+	{
+		iterators[0] = iterators[1] = iterators[2] = NULL;
+	}
+
+	~BreakIterators()
+	{
+		_Close();
+	}
+
+	UBreakIterator* Get(int type, const std::string& wanted,
+		const UChar* text, int32_t length)
+	{
+		static const UBreakIteratorType kTypes[3] = { UBRK_CHARACTER,
+			UBRK_WORD, UBRK_LINE };
+		if (wanted != locale) {
+			_Close();
+			locale = wanted;
+		}
+		UErrorCode error = U_ZERO_ERROR;
+		if (iterators[type] == NULL) {
+			iterators[type] = ubrk_open(kTypes[type], locale.c_str(), text,
+				length, &error);
+			if (U_FAILURE(error)) {
+				if (iterators[type] != NULL)
+					ubrk_close(iterators[type]);
+				iterators[type] = NULL;
+			}
+			return iterators[type];
+		}
+		ubrk_setText(iterators[type], text, length, &error);
+		if (U_FAILURE(error))
+			return NULL;
+		return iterators[type];
+	}
+
+private:
+	void _Close()
+	{
+		for (int i = 0; i < 3; i++) {
+			if (iterators[i] != NULL)
+				ubrk_close(iterators[i]);
+			iterators[i] = NULL;
+		}
+	}
+};
+
+
+thread_local BreakIterators sBreakIterators;
+
+
+}	// namespace
 
 
 int32_t
@@ -233,13 +300,10 @@ ParagraphLayout::_Analyse(FontFiles& fonts)
 	fGrapheme[0] = fGrapheme[length] = true;
 	fWord[0] = fWord[length] = true;
 	if (length16 > 0) {
-		UBreakIteratorType types[3] = { UBRK_CHARACTER, UBRK_WORD,
-			UBRK_LINE };
 		for (int type = 0; type < 3; type++) {
-			error = U_ZERO_ERROR;
-			UBreakIterator* iterator = ubrk_open(types[type],
-				locale.c_str(), utf16, length16, &error);
-			if (U_FAILURE(error))
+			UBreakIterator* iterator = sBreakIterators.Get(type, locale,
+				utf16, length16);
+			if (iterator == NULL)
 				continue;
 			for (int32_t b = ubrk_next(iterator); b != UBRK_DONE;
 					b = ubrk_next(iterator)) {
@@ -255,7 +319,6 @@ ParagraphLayout::_Analyse(FontFiles& fonts)
 						&& status < UBRK_LINE_HARD_LIMIT);
 				}
 			}
-			ubrk_close(iterator);
 		}
 	}
 	if (fBreaks.empty() || fBreaks.back() != length) {
@@ -302,6 +365,9 @@ ParagraphLayout::_Analyse(FontFiles& fonts)
 	int32_t runIndex = 0;
 	FontFace* previousFace = NULL;
 	Item* item = NULL;
+	// Review 5.1: the font of a run is looked up once.
+	int32_t primaryRun = -1;
+	FontFace* primary = NULL;
 	for (size_t i = 0; i < codes.size(); i++) {
 		int32_t byte = starts[i];
 		while (runIndex + 1 < (int32_t)fInput.runs.size()
@@ -310,7 +376,10 @@ ParagraphLayout::_Analyse(FontFiles& fonts)
 		const LayoutRun& run = fInput.runs[runIndex];
 		uint32_t c = codes[i];
 
-		FontFace* primary = fonts.Find(run.family.c_str(), run.face);
+		if (primaryRun != runIndex) {
+			primary = fonts.Find(run.family.c_str(), run.face);
+			primaryRun = runIndex;
+		}
 		FontFace* face = primary;
 		if (follows_base(c) && previousFace != NULL && item != NULL
 			&& item->runIndex == runIndex)
@@ -830,7 +899,9 @@ ParagraphLayout::_BuildLine(int32_t start, int32_t end, bool last,
 	std::vector<bool> visualRtl;
 	if (end > start) {
 		UErrorCode error = U_ZERO_ERROR;
-		UBiDi* lineBidi = ubidi_open();
+		if (fLineBidi == NULL)
+			fLineBidi = ubidi_open();
+		UBiDi* lineBidi = (UBiDi*)fLineBidi;
 		ubidi_setLine((UBiDi*)fBidi, _Utf16(start), _Utf16(end), lineBidi,
 			&error);
 		int32_t count = U_SUCCESS(error) ? ubidi_countRuns(lineBidi, &error)
@@ -846,7 +917,6 @@ ParagraphLayout::_BuildLine(int32_t start, int32_t end, bool last,
 			visual.push_back(std::make_pair(from, to));
 			visualRtl.push_back(direction == UBIDI_RTL);
 		}
-		ubidi_close(lineBidi);
 		if (visual.empty()) {
 			visual.push_back(std::make_pair(start, end));
 			visualRtl.push_back(fRtl);

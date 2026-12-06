@@ -164,6 +164,7 @@ enum {
 	MSG_DOCUMENT_CHANGED	= 'qdch',
 	MSG_SETTINGS_CHANGED	= 'qstc',
 	MSG_AUTOSAVE			= 'qats',
+	MSG_RECOUNT				= 'qrcw',
 	MSG_PANEL_TAB			= 'qptb',
 	MSG_CARET_BLINK			= 'qblk',
 	MSG_AUTO_SCROLL			= 'qasc',

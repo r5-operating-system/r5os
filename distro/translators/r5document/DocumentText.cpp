@@ -217,19 +217,18 @@ write_document(const BDocument& document, uint32 type, BPositionIO& target)
 	status_t status = document.GetStyledText(&text, &runs);
 	if (status != B_OK)
 		return status;
-	plain_line_breaks(text);
-		// one byte in place of three: shift the runs after each one
-	if (runs != NULL) {
-		BString original;
-		document.GetStyledText(&original, NULL);
+	// One byte in place of three: the runs after each line break move.
+	// Review 5.11: they move before the text changes, so the text is not
+	// made twice, and not at all without a line break.
+	if (runs != NULL && text.FindFirst("\xe2\x80\xa8") >= 0) {
 		int32 removed = 0;
 		int32 run = 0;
-		for (int32 i = 0; i < original.Length(); i++) {
+		for (int32 i = 0; i < text.Length(); i++) {
 			while (run < runs->count && runs->runs[run].offset <= i) {
 				runs->runs[run].offset -= removed;
 				run++;
 			}
-			if (strncmp(original.String() + i, "\xe2\x80\xa8", 3) == 0) {
+			if (strncmp(text.String() + i, "\xe2\x80\xa8", 3) == 0) {
 				removed += 2;
 				i += 2;
 			}
@@ -237,6 +236,7 @@ write_document(const BDocument& document, uint32 type, BPositionIO& target)
 		for (; run < runs->count; run++)
 			runs->runs[run].offset -= removed;
 	}
+	plain_line_breaks(text);
 
 	int32 flatSize = 0;
 	void* flat = runs != NULL ? BTextView::FlattenRunArray(runs, &flatSize)

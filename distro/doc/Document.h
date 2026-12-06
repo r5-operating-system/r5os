@@ -141,6 +141,10 @@ public:
 									paragraph_attributes* paragraph,
 									character_attributes* character) const;
 			void				ApplyStyles(BParagraph* paragraph) const;
+			// Changes whenever a style or the default look changes, also
+			// when another document is copied in: a window fills its
+			// style lists again only then.
+			uint32				StyleRevision() const;
 
 			// Lists, by ID, each with B_LIST_LEVELS levels.
 			int32				CountLists() const;
@@ -334,6 +338,7 @@ private:
 			status_t			_ArchiveShared(BMessage* archive) const;
 			status_t			_SetShared(const BMessage* archive);
 			void				_ApplyAllStyles();
+			void				_StylesChanged();
 			void				_EnsureParagraphs();
 			// The tracked changes, comments and their switch of `other`
 			// (round 6).

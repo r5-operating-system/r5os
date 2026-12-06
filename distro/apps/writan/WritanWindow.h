@@ -119,6 +119,7 @@ private:
 			void				_Reload();
 			// Review 4.15: asks whether to read the file again.
 			void				_OfferReload();
+			void				_Recount();
 			void				_ShowLost(const BMessage* lost);
 			void				_SizeLost();
 			void				_Print(bool pdf);
@@ -259,6 +260,9 @@ private:
 			BMenu*				fShapeMenu;
 			BMenuItem*			fMergeItem;
 			BMessageRunner*		fAutosaveRunner;
+			// Review 5.9: the words are counted once typing pauses.
+			BMessageRunner*		fRecountRunner;
+			bigtime_t			fRecountDue;
 			BMessage*			fPrintSettings;
 			int32				fUnits;
 			bool				fAutosave;

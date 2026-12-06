@@ -400,6 +400,8 @@ write_attributes(BNode& node, const BMessage& attributes)
 
 // Autosave and the recovery copy wait this long without a change.
 static const bigtime_t kAutosaveDelay = 3000000;
+// Review 5.9: the word count waits for a pause in typing.
+static const bigtime_t kRecountDelay = 300000;
 
 
 /*!	A printer that writes PDF files, whatever its name: the first printer
@@ -483,6 +485,8 @@ WritanWindow::WritanWindow(BRect frame, const entry_ref* ref,
 	fShapeMenu(NULL),
 	fMergeItem(NULL),
 	fAutosaveRunner(NULL),
+	fRecountRunner(NULL),
+	fRecountDue(0),
 	fPrintSettings(NULL),
 	fSpelling(new Spelling),
 	fSkippedWord(false),
@@ -567,6 +571,7 @@ WritanWindow::~WritanWindow()
 	if (fWatching)
 		watch_node(&fWatched, B_STOP_WATCHING, this);
 	delete fAutosaveRunner;
+	delete fRecountRunner;
 	delete fSavePanel;
 	delete fImagePanel;
 	delete fPrintSettings;
@@ -1856,7 +1861,15 @@ WritanWindow::_SaveTo(const entry_ref& directoryRef, const char* fileName)
 void
 WritanWindow::_DocumentChanged()
 {
-	fWords = fDocument->CountWords();
+	// Review 5.9: the words of the whole document are counted once typing
+	// pauses, not on every key. The spelling stays at once: it reads its
+	// cache, and waiting would make the marks blink while typing.
+	fRecountDue = system_time() + kRecountDelay;
+	if (fRecountRunner == NULL) {
+		BMessage recount(MSG_RECOUNT);
+		fRecountRunner = new BMessageRunner(BMessenger(this), &recount,
+			kRecountDelay, 1);
+	}
 	if (!fFindBar->IsHidden(fFindBar))
 		_FindAll();
 	_CheckSpelling();
@@ -1868,6 +1881,29 @@ WritanWindow::_DocumentChanged()
 		fAutosaveRunner = new BMessageRunner(BMessenger(this), &autosave,
 			kAutosaveDelay, 1);
 	}
+}
+
+
+void
+WritanWindow::_Recount()
+{
+	delete fRecountRunner;
+	fRecountRunner = NULL;
+	bigtime_t now = system_time();
+	if (now < fRecountDue) {
+		BMessage recount(MSG_RECOUNT);
+		fRecountRunner = new BMessageRunner(BMessenger(this), &recount,
+			fRecountDue - now, 1);
+		return;
+	}
+	int32 words = fDocument->CountWords();
+	if (words == fWords)
+		return;
+	fWords = words;
+	fStatusLine->Update(fPageView->CurrentPage(),
+		fPageView->Layout().CountPages(), fWords,
+		Spelling::LanguageName(_CaretLanguage().String()).String(),
+		fPageView->Zoom());
 }
 
 
@@ -2990,6 +3026,9 @@ WritanWindow::MessageReceived(BMessage* message)
 			break;
 		case MSG_AUTOSAVE:
 			_Autosave();
+			break;
+		case MSG_RECOUNT:
+			_Recount();
 			break;
 		case MSG_SETTINGS_CHANGED:
 			_ApplyPreferences();

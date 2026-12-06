@@ -610,10 +610,12 @@ BTable::SetTo(const BMessage* archive)
 	// An archive that names far more cells than it holds would fill the
 	// rest with empty ones. That is the amplification case, and it is
 	// refused. A real table that is only past the cell cap is clipped.
+	// Review 5.13: counted, not copied out one by one.
 	int32 present = 0;
-	BMessage probe;
-	while (archive->FindMessage("cell", present, &probe) == B_OK)
-		present++;
+	type_code type;
+	if (archive->GetInfo("cell", &type, &present) != B_OK
+		|| type != B_MESSAGE_TYPE)
+		present = 0;
 	const int64 kMaxClaim = 0x7fffffffffffffffLL;
 	if ((int64)fileRows > kMaxClaim / fileColumns)
 		return B_BAD_DATA;

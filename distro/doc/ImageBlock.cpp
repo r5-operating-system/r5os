@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <new>
+#include <string.h>
 #include <vector>
 
 
@@ -37,16 +38,41 @@ default_image_format(image_format* format)
 
 struct BImageBlock::Private {
 	std::vector<uint8>	data;
+	uint64				hash;
 	BString				mimeType;
 	image_format		format;
 	BString				caption;
 	BString				altText;
 
 	Private()
+		:
+		hash(0)
 	{
 		default_image_format(&format);
 	}
 };
+
+
+// FNV-1a over all of `data`, eight bytes at a time, and the size.
+static uint64
+hash_data(const uint8* data, size_t size)
+{
+	uint64 hash = 14695981039346656037ULL;
+	hash ^= size;
+	hash *= 1099511628211ULL;
+	size_t i = 0;
+	for (; i + 8 <= size; i += 8) {
+		uint64 word;
+		memcpy(&word, data + i, sizeof(word));
+		hash ^= word;
+		hash *= 1099511628211ULL;
+	}
+	for (; i < size; i++) {
+		hash ^= data[i];
+		hash *= 1099511628211ULL;
+	}
+	return hash;
+}
 
 
 BImageBlock::BImageBlock()
@@ -99,8 +125,18 @@ BImageBlock::SetData(const void* data, size_t size, const char* mimeType)
 	} catch (...) {
 		return B_NO_MEMORY;
 	}
+	// Review 5.6: hashed once here, not on every layout.
+	fData->hash = hash_data(fData->data.empty() ? NULL : &fData->data[0],
+		fData->data.size());
 	fData->mimeType = mimeType != NULL ? mimeType : "";
 	return B_OK;
+}
+
+
+uint64
+BImageBlock::DataHash() const
+{
+	return fData != NULL ? fData->hash : 0;
 }
 
 

@@ -1556,6 +1556,39 @@ add_border(pugi::xml_node borders, const char* side, const table_format& format)
 }
 
 
+/*!	Review 5.10: for each place of `table`, row * columns + column of the
+	cell whose span covers it, or -1. One pass over the cells instead of a
+	search for each one; the span of a covered cell does not count.
+*/
+static std::vector<int32>
+covering_cells(const BTable* table)
+{
+	int32 rows = table->CountRows();
+	int32 columns = table->CountColumns();
+	std::vector<int32> origin((size_t)std::max<int32>(0, rows)
+		* std::max<int32>(0, columns), -1);
+	for (int32 r = 0; r < rows; r++) {
+		for (int32 c = 0; c < columns; c++) {
+			if (origin[(size_t)r * columns + c] >= 0)
+				continue;
+			const table_cell_format& format = table->CellFormat(r, c);
+			int32 lastRow = std::min(rows,
+				r + std::max<int32>(1, format.row_span));
+			int32 lastColumn = std::min(columns,
+				c + std::max<int32>(1, format.column_span));
+			for (int32 rr = r; rr < lastRow; rr++) {
+				for (int32 cc = c; cc < lastColumn; cc++) {
+					int32& place = origin[(size_t)rr * columns + cc];
+					if ((rr != r || cc != c) && place < 0)
+						place = r * columns + c;
+				}
+			}
+		}
+	}
+	return origin;
+}
+
+
 void
 Writer::_Table(pugi::xml_node parent, const BTable* table)
 {
@@ -1598,6 +1631,7 @@ Writer::_Table(pugi::xml_node parent, const BTable* table)
 			= twips(table->ColumnWidth(c)).c_str();
 	}
 
+	std::vector<int32> covers = covering_cells(table);
 	for (int32 r = 0; r < rows; r++) {
 		pugi::xml_node row = node.append_child("w:tr");
 		float rowHeight = table->RowHeight(r);
@@ -1616,22 +1650,10 @@ Writer::_Table(pugi::xml_node parent, const BTable* table)
 		}
 		for (int32 c = 0; c < columns; c++) {
 			// The cell whose span covers this place, if not this one.
-			int32 originRow = r;
-			int32 originColumn = c;
-			bool covered = false;
-			for (int32 rr = 0; rr <= r && !covered; rr++) {
-				for (int32 cc = 0; cc <= c && !covered; cc++) {
-					if (rr == r && cc == c)
-						continue;
-					const table_cell_format& other = table->CellFormat(rr, cc);
-					if (rr + other.row_span > r
-						&& cc + other.column_span > c) {
-						covered = true;
-						originRow = rr;
-						originColumn = cc;
-					}
-				}
-			}
+			int32 origin = covers[(size_t)r * columns + c];
+			bool covered = origin >= 0;
+			int32 originRow = covered ? origin / columns : r;
+			int32 originColumn = covered ? origin % columns : c;
 			// A place under a cell of more rows is a cell that goes on;
 			// the other covered places are in a cell's w:gridSpan.
 			if (covered && (originColumn != c || originRow == r))

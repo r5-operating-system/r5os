@@ -45,6 +45,7 @@ struct FontFace {
 	bool			italic;
 	bool			variable;
 	hb_face_t*		face;			// loaded on first use
+	hb_set_t*		coverage;		// its characters, read on first use
 };
 
 
@@ -87,13 +88,18 @@ private:
 			bool				_ProbeGlyph(FontFace* face,
 									uint32_t codePoint);
 			bool				_Load(FontFace* face);
+			hb_set_t*			_Coverage(FontFace* face);
 			FontFace*			_Best(const std::vector<FontFace*>& list,
 									uint16_t face);
 
 			std::vector<FontFace*> fFaces;
 			std::map<std::string, std::vector<FontFace*> > fFamilies;
 				// lower-case family name to its faces
-			std::map<std::string, hb_font_t*> fFonts;
+			// Review 5.1: a font by its face, size in tenths of a point,
+			// bold and italic; no string key.
+			typedef std::pair<std::pair<FontFace*, int32_t>, int>
+								FontKey;
+			std::map<FontKey, hb_font_t*> fFonts;
 			std::map<uint64_t, FontFace*> fFallbacks;
 				// code point and bold and italic, to the face found
 			mutable std::recursive_mutex fLock;

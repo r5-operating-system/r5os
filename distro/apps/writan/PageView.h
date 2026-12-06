@@ -191,6 +191,9 @@ public:
 private:
 			BPoint				_ToCanvas(BPoint where) const;
 			BRect				_ToView(BRect canvas) const;
+			int32				_CurrentCard() const;
+			void				_InvalidateCard(int32 id);
+			void				_InvalidateInputText(const BString& text);
 			void				_Relayout();
 			// Round 7: AutoCorrect on the word before the caret, after a space
 			// or punctuation was typed (or before Enter), as an undo step of
@@ -308,6 +311,8 @@ private:
 			document_extent		fClickRange;
 			bool				fShowComments;
 			std::vector<CommentCard>* fCards;
+			int32				fCurrentCard;
+				// Review 5.9: the card drawn as the current one
 			int32				fChosenComment;
 			BTextView*			fEditor;
 			int32				fEditorComment;

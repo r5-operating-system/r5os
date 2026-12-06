@@ -272,6 +272,7 @@ private:
 			float				fLineRight;
 			float				fLineSkip;
 			void*				fBidi;			// UBiDi
+			void*				fLineBidi;		// UBiDi of a line, reused
 			std::vector<uint16_t> fUtf16;
 };
 

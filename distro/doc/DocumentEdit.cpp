@@ -25,6 +25,7 @@
 #include <document/TextRun.h>
 
 #include <algorithm>
+#include <memory>
 #include <new>
 #include <string.h>
 #include <set>
@@ -2533,13 +2534,21 @@ BDocumentEdit::Impl::InsertBookmark(const BDocument* document,
 }
 
 
+static BDocument* shared_copy(const BDocument* document);
+
+
 /*static*/ BDocumentEdit*
 BDocumentEdit::Impl::SetHyphenation(const BDocument* document, bool hyphenate,
 	const document_extent& selection)
 {
 	if (document == NULL)
 		return NULL;
-	BDocument changed(*document);
+	// Review 5.13: only the shared fields are copied; the edit changes
+	// nothing else.
+	std::unique_ptr<BDocument> owner(shared_copy(document));
+	if (owner == NULL || owner->_CopyShared(*document) != B_OK)
+		return NULL;
+	BDocument& changed = *owner;
 	if (changed.InitCheck() != B_OK)
 		return NULL;
 	changed.SetHyphenation(hyphenate);
@@ -2553,7 +2562,12 @@ BDocumentEdit::Impl::SetDocumentLanguage(const BDocument* document,
 {
 	if (document == NULL)
 		return NULL;
-	BDocument changed(*document);
+	// Review 5.13: only the shared fields are copied; the edit changes
+	// nothing else.
+	std::unique_ptr<BDocument> owner(shared_copy(document));
+	if (owner == NULL || owner->_CopyShared(*document) != B_OK)
+		return NULL;
+	BDocument& changed = *owner;
 	if (changed.InitCheck() != B_OK)
 		return NULL;
 	changed.SetLanguage(language);
@@ -2916,7 +2930,12 @@ BDocumentEdit::Impl::SetTrackChanges(const BDocument* document, bool track,
 {
 	if (document == NULL)
 		return NULL;
-	BDocument changed(*document);
+	// Review 5.13: only the shared fields are copied; the edit changes
+	// nothing else.
+	std::unique_ptr<BDocument> owner(shared_copy(document));
+	if (owner == NULL || owner->_CopyShared(*document) != B_OK)
+		return NULL;
+	BDocument& changed = *owner;
 	if (changed.InitCheck() != B_OK)
 		return NULL;
 	changed.SetTrackChanges(track);
@@ -3429,6 +3448,30 @@ review_flow(BDocument* work, BFlow* flow, const std::set<int32>* ids,
 }
 
 
+/*!	Review 5.13: false only when `flow` has no tracked change: its
+	paragraphs and runs have none. A table or another block may hold
+	some, so a flow with one counts as changed.
+*/
+static bool
+may_have_changes(const BFlow* flow)
+{
+	for (int32 b = 0; b < flow->CountBlocks(); b++) {
+		const BBlock* block = flow->BlockAt(b);
+		if (block->Kind() != B_PARAGRAPH_BLOCK)
+			return true;
+		const BParagraph* paragraph
+			= static_cast<const BParagraph*>(block);
+		if (paragraph->Attributes().change != 0)
+			return true;
+		for (int32 r = 0; r < paragraph->CountRuns(); r++) {
+			if (paragraph->RunAt(r)->Attributes().change != 0)
+				return true;
+		}
+	}
+	return false;
+}
+
+
 /*static*/ BDocumentEdit*
 BDocumentEdit::Impl::_Review(const BDocument* document,
 	const document_extent& _range, bool accept, bool all)
@@ -3517,17 +3560,28 @@ BDocumentEdit::Impl::_Review(const BDocument* document,
 		where.note = document->NoteIDAt(n);
 		flows.push_back(where);
 	}
-	BDocument current(*document);
+	// Review 5.13: a flow without changes is not copied, and the copy
+	// that was reviewed becomes the current one without another copy.
+	std::unique_ptr<BDocument> current(
+		new(kCountedNoThrow) BDocument(*document));
+	if (current == NULL || current->InitCheck() != B_OK)
+		return NULL;
 	BDocumentEdit* edit = NULL;
 	for (size_t i = 0; i < flows.size(); i++) {
-		BDocument next(current);
-		BFlow* before = current.FlowAt(flows[i]);
-		BFlow* flow = next.FlowAt(flows[i]);
-		if (before == NULL || flow == NULL
-			|| !review_flow(&next, flow, NULL, accept))
+		BFlow* before = current->FlowAt(flows[i]);
+		if (before == NULL || !may_have_changes(before))
 			continue;
-		BDocumentEdit* part = _FlowEdit(&current, &next, flows[i], 0,
-			before->CountBlocks(), flow->CountBlocks(), _range, _range,
+		std::unique_ptr<BDocument> next(
+			new(kCountedNoThrow) BDocument(*current));
+		if (next == NULL || next->InitCheck() != B_OK) {
+			delete edit;
+			return NULL;
+		}
+		BFlow* flow = next->FlowAt(flows[i]);
+		if (flow == NULL || !review_flow(next.get(), flow, NULL, accept))
+			continue;
+		BDocumentEdit* part = _FlowEdit(current.get(), next.get(), flows[i],
+			0, before->CountBlocks(), flow->CountBlocks(), _range, _range,
 			B_EDIT_REVIEW);
 		if (part == NULL) {
 			delete edit;
@@ -3536,15 +3590,15 @@ BDocumentEdit::Impl::_Review(const BDocument* document,
 		edit = edit == NULL ? part : Join(edit, part);
 		if (edit == NULL)
 			return NULL;
-		current = next;
+		current.swap(next);
 	}
 	if (edit == NULL)
 		return NULL;
 	// No change is left: the list goes too.
-	BDocument done(current);
+	BDocument done(*current);
 	prune_changes(&done);
-	if (done.CountChanges() != current.CountChanges())
-		edit = Join(edit, _SharedEdit(&current, &done, _range));
+	if (done.CountChanges() != current->CountChanges())
+		edit = Join(edit, _SharedEdit(current.get(), &done, _range));
 	if (edit == NULL)
 		return NULL;
 	// The selection may point past the end now: the caret goes to the
@@ -3641,7 +3695,12 @@ BDocumentEdit::Impl::ReplyToComment(const BDocument* document, int32 parent,
 {
 	if (document == NULL || author == NULL)
 		return NULL;
-	BDocument changed(*document);
+	// Review 5.13: only the shared fields are copied; the edit changes
+	// nothing else.
+	std::unique_ptr<BDocument> owner(shared_copy(document));
+	if (owner == NULL || owner->_CopyShared(*document) != B_OK)
+		return NULL;
+	BDocument& changed = *owner;
 	int32 id = changed.AddComment(author, when, text, parent);
 	if (id == 0)
 		return NULL;
@@ -3661,7 +3720,12 @@ BDocumentEdit::Impl::SetCommentText(const BDocument* document, int32 id,
 {
 	if (document == NULL)
 		return NULL;
-	BDocument changed(*document);
+	// Review 5.13: only the shared fields are copied; the edit changes
+	// nothing else.
+	std::unique_ptr<BDocument> owner(shared_copy(document));
+	if (owner == NULL || owner->_CopyShared(*document) != B_OK)
+		return NULL;
+	BDocument& changed = *owner;
 	if (changed.SetCommentText(id, text) != B_OK)
 		return NULL;
 	BDocumentEdit* edit = _SharedEdit(document, &changed, selection);
@@ -3677,7 +3741,12 @@ BDocumentEdit::Impl::SetCommentResolved(const BDocument* document, int32 id,
 {
 	if (document == NULL)
 		return NULL;
-	BDocument changed(*document);
+	// Review 5.13: only the shared fields are copied; the edit changes
+	// nothing else.
+	std::unique_ptr<BDocument> owner(shared_copy(document));
+	if (owner == NULL || owner->_CopyShared(*document) != B_OK)
+		return NULL;
+	BDocument& changed = *owner;
 	if (changed.SetCommentResolved(id, resolved) != B_OK)
 		return NULL;
 	BDocumentEdit* edit = _SharedEdit(document, &changed, selection);
@@ -3695,7 +3764,12 @@ BDocumentEdit::Impl::RemoveComment(const BDocument* document, int32 id,
 		return NULL;
 	document_extent extent;
 	bool placed = document->GetCommentExtent(id, &extent) == B_OK;
-	BDocument changed(*document);
+	// Review 5.13: only the shared fields are copied; the edit changes
+	// nothing else.
+	std::unique_ptr<BDocument> owner(shared_copy(document));
+	if (owner == NULL || owner->_CopyShared(*document) != B_OK)
+		return NULL;
+	BDocument& changed = *owner;
 	if (changed.RemoveComment(id) != B_OK)
 		return NULL;
 	// Its replies go with it, and (review 4.18) the replies to those.

@@ -356,6 +356,8 @@ private:
 			void				_AppendCodePoint(uint32 c);
 			void				_FlushBytes();
 			int32				_FontCodePage(int32 font);
+			void				_ReadColors();
+			rgb_color			_Color(int32 index) const;
 			void				_EndParagraph();
 			bool				_Skipping();
 			BFlow*				_ParagraphFlow();
@@ -388,6 +390,8 @@ private:
 			std::map<int32, int32> fFontCodePages;
 			BString				fBytes;
 			int32				fBytesCodePage;
+			// Review 5.12: the colour table, read once.
+			std::vector<rgb_color> fColors;
 			page_setup			fPage;
 
 			// A table being read: the cells of the rows so far, and how
@@ -702,6 +706,7 @@ DocumentReader::Read()
 		strlcpy(fState.text.family, font->second.String(),
 			sizeof(fState.text.family));
 	}
+	_ReadColors();
 	_ReadInfo();
 
 	// Start from one section with one empty paragraph.
@@ -1070,6 +1075,50 @@ DocumentReader::_FlushBytes()
 	decode_code_page(fBytesCodePage, fBytes.String(), fBytes.Length(), text);
 	fBytes = "";
 	_Append(text);
+}
+
+
+/*!	Review 5.12: {\colortbl;\red255\green0\blue0;...} once, instead of
+	a search of the table for each colour command.
+*/
+void
+DocumentReader::_ReadColors()
+{
+	fColors.clear();
+	RTF::Group* table = Start().FindGroup("colortbl");
+	if (table == NULL)
+		return;
+	rgb_color color = make_color(0, 0, 0, 255);
+	for (uint32 i = 0; i < table->CountElements(); i++) {
+		RTF::Element* element = table->ElementAt(i);
+		if (element->IsDefinitionDelimiter()) {
+			if (fColors.size() >= (size_t)kMaxSharedEntries)
+				break;
+			fColors.push_back(color);
+			color = make_color(0, 0, 0, 255);
+			continue;
+		}
+		RTF::Command* command = dynamic_cast<RTF::Command*>(element);
+		if (command == NULL || !command->HasOption())
+			continue;
+		uint8 value = (uint8)std::max<int32>(0,
+			std::min<int32>(255, command->Option()));
+		if (strcmp(command->Name(), "red") == 0)
+			color.red = value;
+		else if (strcmp(command->Name(), "green") == 0)
+			color.green = value;
+		else if (strcmp(command->Name(), "blue") == 0)
+			color.blue = value;
+	}
+}
+
+
+rgb_color
+DocumentReader::_Color(int32 index) const
+{
+	if (index < 0 || (size_t)index >= fColors.size())
+		return make_color(0, 0, 0, 255);
+	return fColors[index];
 }
 
 
@@ -1571,7 +1620,7 @@ DocumentReader::Command(RTF::Command* command)
 	if (strcmp(name, "clcbpat") == 0 && hasOption) {
 		fNextCell.shaded = option != 0;
 		if (option != 0) {
-			fNextCell.shading = Start().Color(option);
+			fNextCell.shading = _Color(option);
 			fNextCell.shading.alpha = 255;
 		}
 		return;
@@ -1649,14 +1698,14 @@ DocumentReader::Command(RTF::Command* command)
 		fState.codePage = _FontCodePage(option);
 	} else if (strcmp(name, "cf") == 0 && hasOption) {
 		text.color = option == 0 ? make_color(0, 0, 0, 255)
-			: Start().Color(option);
+			: _Color(option);
 		text.color.alpha = 255;
 	} else if ((strcmp(name, "highlight") == 0 || strcmp(name, "cb") == 0
 			|| strcmp(name, "chcbpat") == 0) && hasOption) {
 		if (option == 0)
 			text.highlight = make_color(255, 255, 255, 0);
 		else {
-			text.highlight = Start().Color(option);
+			text.highlight = _Color(option);
 			text.highlight.alpha = 255;
 		}
 	}

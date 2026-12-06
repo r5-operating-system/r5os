@@ -33,6 +33,7 @@
 #include <map>
 #include <math.h>
 #include <set>
+#include <unordered_map>
 #include <stdio.h>
 #include <string.h>
 #include <string>
@@ -269,7 +270,30 @@ struct AutomaticStyles {
 	std::vector<TableStyle>		tables;
 	std::vector<CellStyle>		cells;
 	std::vector<GraphicStyle>	graphics;
+	// Review 5.11: the styles by a hash of some of their fields, so a
+	// style is found without comparing it with all others.
+	std::unordered_multimap<uint64, size_t> textIndex;
+	std::unordered_multimap<uint64, size_t> paragraphIndex;
+	std::unordered_multimap<uint64, size_t> cellIndex;
+	std::set<int32>				listSet;
 };
+
+
+static uint64
+hash_mix(uint64 hash, uint64 value)
+{
+	hash ^= value + 0x9e3779b97f4a7c15ULL + (hash << 6) + (hash >> 2);
+	return hash;
+}
+
+
+static uint64
+hash_text(uint64 hash, const char* text)
+{
+	for (; *text != '\0'; text++)
+		hash = (hash ^ (uint8)*text) * 1099511628211ULL;
+	return hash_mix(hash, 0xff);
+}
 
 
 // An embedded object of the package, such as a chart: "Object <n>/" with
@@ -499,15 +523,29 @@ Writer::_StyleName(int32 id) const
 std::string
 Writer::_TextStyle(const character_attributes& a, uint32 mask)
 {
-	size_t index = 0;
-	for (; index < fAutomatic.text.size(); index++) {
-		if (fAutomatic.text[index].mask == mask
-			&& fAutomatic.text[index].attributes == a)
+	uint64 key = hash_text(14695981039346656037ULL, a.family);
+	key = hash_mix(key, mask);
+	key = hash_mix(key, a.face);
+	key = hash_mix(key, (uint32)a.style);
+	key = hash_mix(key, (uint32)a.field);
+	key = hash_mix(key, (uint32)a.link);
+	key = hash_mix(key, (uint32)a.change);
+	key = hash_mix(key, a.flags);
+	size_t index = fAutomatic.text.size();
+	typedef std::unordered_multimap<uint64, size_t>::iterator Iterator;
+	std::pair<Iterator, Iterator> range
+		= fAutomatic.textIndex.equal_range(key);
+	for (Iterator i = range.first; i != range.second; i++) {
+		if (fAutomatic.text[i->second].mask == mask
+			&& fAutomatic.text[i->second].attributes == a) {
+			index = i->second;
 			break;
+		}
 	}
 	if (index == fAutomatic.text.size()) {
 		TextStyle style = { a, mask };
 		fAutomatic.text.push_back(style);
+		fAutomatic.textIndex.insert(std::make_pair(key, index));
 		if ((mask & B_CHARACTER_FAMILY) != 0)
 			_AddFamily(_Family(a));
 	}
@@ -537,16 +575,31 @@ Writer::_ParagraphStyle(const paragraph_attributes& a, uint32 mask,
 	std::vector<tab_stop> stops;
 	if (tabs != NULL)
 		stops = *tabs;
-	size_t index = 0;
-	for (; index < fAutomatic.paragraphs.size(); index++) {
-		if (fAutomatic.paragraphs[index].mask == mask
-			&& fAutomatic.paragraphs[index].attributes == a
-			&& fAutomatic.paragraphs[index].master == master
-			&& same_tabs(fAutomatic.paragraphs[index].tabs, stops)
-			&& fAutomatic.paragraphs[index].leader == leader)
+	uint64 key = hash_text(14695981039346656037ULL, master.c_str());
+	key = hash_mix(key, mask);
+	key = hash_mix(key, (uint32)a.alignment);
+	key = hash_mix(key, (uint32)a.style);
+	key = hash_mix(key, (uint32)a.list);
+	key = hash_mix(key, (uint32)a.list_level);
+	key = hash_mix(key, a.flags);
+	key = hash_mix(key, (uint32)a.change);
+	key = hash_mix(key, stops.size());
+	key = hash_mix(key, leader);
+	size_t index = fAutomatic.paragraphs.size();
+	typedef std::unordered_multimap<uint64, size_t>::iterator Iterator;
+	std::pair<Iterator, Iterator> range
+		= fAutomatic.paragraphIndex.equal_range(key);
+	for (Iterator i = range.first; i != range.second; i++) {
+		const ParagraphStyle& other = fAutomatic.paragraphs[i->second];
+		if (other.mask == mask && other.attributes == a
+			&& other.master == master && same_tabs(other.tabs, stops)
+			&& other.leader == leader) {
+			index = i->second;
 			break;
+		}
 	}
 	if (index == fAutomatic.paragraphs.size()) {
+		fAutomatic.paragraphIndex.insert(std::make_pair(key, index));
 		ParagraphStyle style;
 		style.attributes = a;
 		style.mask = mask;
@@ -1172,10 +1225,7 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 						= "true";
 				}
 				fWrittenLists.insert(a.list);
-				bool known = false;
-				for (size_t i = 0; i < fAutomatic.lists.size(); i++)
-					known = known || fAutomatic.lists[i] == a.list;
-				if (!known)
+				if (fAutomatic.listSet.insert(a.list).second)
 					fAutomatic.lists.push_back(a.list);
 				openList = a.list;
 			} else {
@@ -1198,17 +1248,61 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 std::string
 Writer::_CellStyle(const CellStyle& cell)
 {
-	for (size_t i = 0; i < fAutomatic.cells.size(); i++) {
-		if (fAutomatic.cells[i] == cell) {
+	uint64 key = hash_text(14695981039346656037ULL, cell.top.c_str());
+	key = hash_text(key, cell.bottom.c_str());
+	key = hash_text(key, cell.left.c_str());
+	key = hash_text(key, cell.right.c_str());
+	key = hash_mix(key, cell.shaded);
+	key = hash_mix(key, (uint32)cell.vertical);
+	typedef std::unordered_multimap<uint64, size_t>::iterator Iterator;
+	std::pair<Iterator, Iterator> range
+		= fAutomatic.cellIndex.equal_range(key);
+	for (Iterator i = range.first; i != range.second; i++) {
+		if (fAutomatic.cells[i->second] == cell) {
 			char name[16];
-			snprintf(name, sizeof(name), "C%d", static_cast<int>(i) + 1);
+			snprintf(name, sizeof(name), "C%d",
+				static_cast<int>(i->second) + 1);
 			return fPrefix + name;
 		}
 	}
+	fAutomatic.cellIndex.insert(std::make_pair(key, fAutomatic.cells.size()));
 	fAutomatic.cells.push_back(cell);
 	char name[16];
 	snprintf(name, sizeof(name), "C%d", static_cast<int>(fAutomatic.cells.size()));
 	return fPrefix + name;
+}
+
+
+/*!	Review 5.10: for each place of `table`, row * columns + column of the
+	cell whose span covers it, or -1. One pass over the cells instead of a
+	search for each one; the span of a covered cell does not count.
+*/
+static std::vector<int32>
+covering_cells(const BTable* table)
+{
+	int32 rows = table->CountRows();
+	int32 columns = table->CountColumns();
+	std::vector<int32> origin((size_t)std::max<int32>(0, rows)
+		* std::max<int32>(0, columns), -1);
+	for (int32 r = 0; r < rows; r++) {
+		for (int32 c = 0; c < columns; c++) {
+			if (origin[(size_t)r * columns + c] >= 0)
+				continue;
+			const table_cell_format& format = table->CellFormat(r, c);
+			int32 lastRow = std::min(rows,
+				r + std::max<int32>(1, format.row_span));
+			int32 lastColumn = std::min(columns,
+				c + std::max<int32>(1, format.column_span));
+			for (int32 rr = r; rr < lastRow; rr++) {
+				for (int32 cc = c; cc < lastColumn; cc++) {
+					int32& place = origin[(size_t)rr * columns + cc];
+					if ((rr != r || cc != c) && place < 0)
+						place = r * columns + c;
+				}
+			}
+		}
+	}
+	return origin;
 }
 
 
@@ -1252,6 +1346,8 @@ Writer::_Table(pugi::xml_node parent, const BTable* table)
 	pugi::xml_node header;
 	if (format.header_rows > 0)
 		header = node.append_child("table:table-header-rows");
+	std::vector<int32> covers = covering_cells(table);
+	int32 columns = table->CountColumns();
 	for (int32 r = 0; r < rows; r++) {
 		pugi::xml_node row = (r < format.header_rows ? header : node)
 			.append_child("table:table-row");
@@ -1262,17 +1358,7 @@ Writer::_Table(pugi::xml_node parent, const BTable* table)
 		}
 		for (int32 c = 0; c < table->CountColumns(); c++) {
 			// A cell under another cell's span is covered.
-			bool covered = false;
-			for (int32 rr = 0; rr <= r && !covered; rr++) {
-				for (int32 cc = 0; cc <= c && !covered; cc++) {
-					if (rr == r && cc == c)
-						continue;
-					const table_cell_format& other
-						= table->CellFormat(rr, cc);
-					covered = rr + other.row_span > r
-						&& cc + other.column_span > c;
-				}
-			}
+			bool covered = covers[(size_t)r * columns + c] >= 0;
 			if (covered) {
 				row.append_child("table:covered-table-cell");
 				continue;
