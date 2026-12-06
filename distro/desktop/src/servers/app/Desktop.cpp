@@ -113,6 +113,35 @@
 
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The font_generation counter of every desktop's shared read-only memory
+// (ServerReadOnlyMemory.h). Hinting and the font list are global to
+// app_server, so a change counts on every desktop.
+static pthread_mutex_t sFontGenerationLock = PTHREAD_MUTEX_INITIALIZER;
+static BList sFontGenerationMemory;
+
+
+/*!	Called before and after every change that can change a string width
+	app_server reports. libbe keeps a width only while the counter stays the
+	same, and it reads the counter before it asks (BFont::GetStringWidths()).
+	So a width asked during the change carries a counter that is gone after
+	the second call. Takes only its own lock.
+*/
+void
+r5_font_generation_changed()
+{
+	PthreadMutexLocker locker(&sFontGenerationLock);
+	for (int32 i = 0; i < sFontGenerationMemory.CountItems(); i++) {
+		server_read_only_memory* memory
+			= (server_read_only_memory*)sFontGenerationMemory.ItemAt(i);
+		atomic_add(&memory->font_generation, 2);
+	}
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 // Fast user switching: one desktop hands a uid 0 program to another
@@ -730,6 +759,18 @@ Desktop::~Desktop()
 	fCompositor = NULL;
 	fVirtualScreen.SetOffscreen(NULL, NULL, BRect(0, 0, 0, 0));
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fSharedReadOnlyArea >= B_OK) {
+		// A program that moved to another desktop (_AdoptApp()) still reads
+		// this memory, which no change reaches from now on: an odd value
+		// tells libbe to keep nothing.
+		PthreadMutexLocker locker(&sFontGenerationLock);
+		sFontGenerationMemory.RemoveItem(fServerReadOnlyMemory);
+		atomic_set(&fServerReadOnlyMemory->font_generation, 1);
+	}
+// SPDX-SnippetEnd
 	delete_area(fSharedReadOnlyArea);
 	delete_port(fMessagePort);
 
@@ -765,9 +806,25 @@ Desktop::Init(bool startHidden)
 		return fSharedReadOnlyArea;
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	{
+		PthreadMutexLocker locker(&sFontGenerationLock);
+		sFontGenerationMemory.AddItem(fServerReadOnlyMemory);
+	}
+	// the settings below set the global hinting and subpixel values
+	r5_font_generation_changed();
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	fSettings.SetTo(new DesktopSettingsPrivate(fServerReadOnlyMemory, fUserID));
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	r5_font_generation_changed();
 // SPDX-SnippetEnd
 
 	for (int32 i = 0; i < kMaxWorkspaces; i++) {
