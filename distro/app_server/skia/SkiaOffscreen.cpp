@@ -483,8 +483,10 @@ skia_offscreen_engine(HWInterface* lockInterface, ServerBitmap* bitmap,
 	if (bitmap->ColorSpace() != B_RGBA32 && bitmap->ColorSpace() != B_RGB32
 		&& !converted_space(bitmap->ColorSpace()))
 		return NULL;
-	// 7 Dec 2026 (Skia CPU)
-	bool raster = gpu->OnCpu() && SkiaDrawingEngine::Raster();
+	// 7 Dec 2026 (Skia CPU); a bitmap larger than the device's images
+	// (audit A3-1, A2-3) draws with Skia raster as well, not Painter
+	bool raster = (gpu->OnCpu() && SkiaDrawingEngine::Raster())
+		|| !SkiaGpu::ImageFits(bitmap->Width(), bitmap->Height());
 	MemoryTarget* target = new(std::nothrow) MemoryTarget(gpu, bitmap,
 		raster);
 	if (target == NULL)

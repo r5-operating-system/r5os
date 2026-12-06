@@ -42,6 +42,10 @@ public:
 	// Skia draws on the CPU, straight into the window buffer or the
 	// bitmap; no recording, no run, no throttle.
 			bool				IsRaster() const { return fRaster; }
+	// 7 Dec 2026 (audit A3-1, A2-3, owner): this window draws with Skia
+	// raster from now on, the others stay on the GPU. The compositor calls
+	// it, with every window locked, before it gives the window memory.
+			void				SwitchToRaster();
 	// An offscreen window's bitmap (skia_offscreen_sync() finds it).
 			void				SetTrackedBitmap(ServerBitmap* bitmap);
 			void				SetPixelBitmap(ServerBitmap* bitmap);

@@ -1398,6 +1398,16 @@ Compositor::ClippingChanged()
 				window->GetDrawingEngine());
 			bool skiaWindow = fSkia != NULL && !fSkia->IsShutDown()
 				&& skiaEngine != NULL && !skiaEngine->IsRaster();
+			// 7 Dec 2026 (audit A3-1, A2-3, owner: "Skia CPU voor dat
+			// venster"): a window larger than the device's images draws
+			// with Skia raster into memory; the others stay on the GPU
+			if (skiaWindow && !SkiaGpu::ImageFits((int32)width,
+					(int32)height)) {
+				skiaEngine->SwitchToRaster();
+				skiaWindow = false;
+				log_line("gpu draw raster for a window of %" B_PRIu32 "x%"
+					B_PRIu32 " (device limit)", width, height);
+			}
 			WindowBuffer* newBuffer = _AllocateOrMakeRoom(width, height,
 				entry, !skiaWindow);
 			if (newBuffer == NULL) {

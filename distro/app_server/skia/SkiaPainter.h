@@ -155,6 +155,12 @@ public:
 	// A raster target's read point (SkiaDrawingEngine::Finish()), under
 	// the lock: what was drawn goes where a run would deliver it.
 	virtual	void				RasterFinish() {}
+	// 7 Dec 2026 (audit A3-1, A2-3, owner: "Skia CPU voor dat venster"):
+	// under the lock, a GPU target becomes a raster one for good. Its
+	// images, textures and unsnapped drawing go; the recorder stays until
+	// the owner removes the target from SkiaGpu. The next SetSurface()
+	// wraps the window's memory.
+			void				MakeRaster();
 
 	// Under the lock: screen pixels that changed and must be copied out.
 			void				AddDamage(const BRegion& screen);

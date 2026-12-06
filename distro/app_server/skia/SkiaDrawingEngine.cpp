@@ -181,6 +181,10 @@ public:
 	virtual void Drawn(void* cookie, const BRegion& screenDamage,
 		SkiaImage* image)
 	{
+		// 7 Dec 2026 (audit A3-1): a run snapped before the window went
+		// raster; its buffer is memory now, which has its own pixels
+		if (IsRaster())
+			return;
 		// The buffer the window has now: a slow run (seconds on Lavapipe)
 		// can end after the compositor gave the window another buffer.
 		BReference<WindowBuffer> current;
@@ -472,8 +476,26 @@ SkiaDrawingEngine::SetPixelBitmap(ServerBitmap* bitmap)
 
 
 void
+SkiaDrawingEngine::SwitchToRaster()
+{
+	if (fRaster || fTarget == NULL || fWindowInterface == NULL)
+		return;
+	if (!fTarget->Lock())
+		return;
+	fTarget->MakeRaster();
+	fRaster = true;
+	// the mask shader the painter keeps was made for the GPU image
+	fSkia->SetTarget(NULL);
+	fSkia->SetTarget(fTarget);
+	fTarget->Unlock();
+}
+
+
+void
 SkiaDrawingEngine::_Wake()
 {
+	if (fRaster)
+		return;
 	if (fGpu != NULL && fOnGpu)
 		fGpu->Wake();
 }
@@ -490,7 +512,7 @@ SkiaDrawingEngine::_Wake()
 int32
 SkiaDrawingEngine::_Throttle(int64* _ticket)
 {
-	if (!fOnGpu || fGpu == NULL)
+	if (!fOnGpu || fGpu == NULL || fRaster)
 		return kThrottleNone;
 	size_t limit = fGpu->PendingLimit();
 	size_t pending = fTarget->PendingBytes();

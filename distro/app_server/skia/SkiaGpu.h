@@ -245,6 +245,9 @@ public:
 	// M13 step 4: the device is a CPU (Lavapipe); a run that drew a
 	// window has finished (the warm-up waits for that on Lavapipe).
 			bool				OnCpu() const { return fOnCpu; }
+	// 7 Dec 2026 (audit A3-1, A2-3): a window image of this size is within
+	// the device's maxImageDimension2D
+	static	bool				ImageFits(int32 width, int32 height);
 			bool				WindowRunDone()
 									{ return atomic_get(&fWindowRunDone)
 										!= 0; }

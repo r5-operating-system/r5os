@@ -335,9 +335,46 @@ SkiaTarget::SkiaTarget(SkiaGpu* gpu, bool raster)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+SkiaTarget::MakeRaster()
+{
+	if (fRaster)
+		return;
+	fSurface.reset();
+	fImage.Unset();
+	fScratch.reset();
+	fScratchLcd.reset();
+	fTextures.clear();
+	fTextureBytes = 0;
+	fGradients.clear();
+	fDamage.MakeEmpty();
+	fRecorded = false;
+	fPendingBytes = 0;
+	fPendingPixels = 0;
+	fRasterBits = NULL;
+	fWidth = 0;
+	fHeight = 0;
+	fRaster = true;
+}
+// SPDX-SnippetEnd
+
+
 void
 SkiaTarget::LeakGpu()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// 7 Dec 2026 (audit A3-1): a window that went raster keeps its CPU
+	// surface; only its recorder belongs to the device
+	if (fRaster) {
+		fRecorder = NULL;
+		return;
+	}
+	// SPDX-SnippetEnd
 	// release() drops the pointer and does not unref. The device may
 	// already be gone, or about to be left in place.
 	(void)fSurface.release();
@@ -699,6 +736,18 @@ SkiaTarget::DropGpu()
 		LeakGpu();
 		return;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// 7 Dec 2026 (audit A3-1): a window that went raster keeps drawing
+	// on the CPU; only its recorder goes with the device
+	if (fRaster) {
+		if (fGpu != NULL && fRecorder != NULL)
+			fGpu->DeleteRecorder(fRecorder);
+		fRecorder = NULL;
+		return;
+	}
+	// SPDX-SnippetEnd
 	fSurface.reset();
 	fImage.Unset();
 	fScratch.reset();

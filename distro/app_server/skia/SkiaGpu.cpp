@@ -294,6 +294,16 @@ static const bigtime_t kRunFenceLimit = 15000000;
 static const bigtime_t kCpuRunFenceLimit = 120000000;
 
 
+/*static*/ bool
+SkiaGpu::ImageFits(int32 width, int32 height)
+{
+	if (width <= 0 || height <= 0)
+		return false;
+	return sMaxImageDimension == 0 || ((uint32)width <= sMaxImageDimension
+		&& (uint32)height <= sMaxImageDimension);
+}
+
+
 SkiaDeviceFeatures::SkiaDeviceFeatures(uint32 apiVersion)
 	:
 	fPreferred(new(std::nothrow) skgpu::VulkanPreferredFeatures),
