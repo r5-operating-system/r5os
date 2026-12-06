@@ -803,6 +803,9 @@ struct WorkItem {
 	bool				delivering = false;
 	// M13 step 2: a window's image, which stays on the GPU
 	BReference<SkiaImage> image;
+	// 7 Dec 2026 (audit 1.15): insert order; 0 an offscreen image, 1 one
+	// that drew another's, 2 a window
+	int32				order = 0;
 };
 
 
@@ -1668,15 +1671,27 @@ SkiaGpu::RunWork(const char** _reason)
 		}
 	} inFlight = { fTargetLock, fInFlight };
 	fTargetLock.Lock();
-	for (int32 i = 0; i < fTargets.CountItems(); i++) {
-		SkiaTarget* target = fTargets.ItemAt(i);
+	// 7 Dec 2026 (audit 1.15): a window may draw an offscreen window's
+	// image (skia_offscreen_lock_source()). The windows are snapped first,
+	// the others after them, so what a window drew from one is in that
+	// one's recording of this run or of an earlier one; below, those are
+	// inserted before the recordings that read them.
+	int32 targetCount = fTargets.CountItems();
+	for (int32 n = 0; n < 2 * targetCount; n++) {
+		SkiaTarget* target = fTargets.ItemAt(n % targetCount);
 		if (!target->Lock())
 			continue;
+		if (target->UsesSharedImage() != (n < targetCount)) {
+			target->Unlock();
+			continue;
+		}
 		if (target->HasWork() && target->HasSurface()
 			&& !(holds && target->Held(profileStart))) {
 			std::unique_ptr<WorkItem> item(new(std::nothrow) WorkItem);
 			if (item) {
 				item->target = target;
+				bool reads = target->TakeReadsTargets();
+				item->order = target->UsesSharedImage() ? 2 : reads ? 1 : 0;
 				item->recording = target->Snap(item->damage, &item->firstDraw);
 				target->SetSnapTicket(ticket);
 				item->left = target->Left();
@@ -1696,6 +1711,11 @@ SkiaGpu::RunWork(const char** _reason)
 		}
 		target->Unlock();
 	}
+	std::stable_sort(items.begin(), items.end(),
+		[](const std::unique_ptr<WorkItem>& a,
+			const std::unique_ptr<WorkItem>& b) {
+			return a->order < b->order;
+		});
 	fInFlight = &items;
 	fTargetLock.Unlock();
 

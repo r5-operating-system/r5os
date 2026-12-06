@@ -484,9 +484,13 @@ skia_offscreen_engine(HWInterface* lockInterface, ServerBitmap* bitmap,
 		&& !converted_space(bitmap->ColorSpace()))
 		return NULL;
 	// 7 Dec 2026 (Skia CPU); a bitmap larger than the device's images
-	// (audit A3-1, A2-3) draws with Skia raster as well, not Painter
+	// (audit A3-1, A2-3) draws with Skia raster as well, not Painter.
+	// 7 Dec 2026 (audit 1.15): so does a bitmap in a converted colour
+	// space on the GPU, whose pixels are its converted memory: a window
+	// that draws it reads that memory without waiting for a GPU run.
 	bool raster = (gpu->OnCpu() && SkiaDrawingEngine::Raster())
-		|| !SkiaGpu::ImageFits(bitmap->Width(), bitmap->Height());
+		|| !SkiaGpu::ImageFits(bitmap->Width(), bitmap->Height())
+		|| converted_space(bitmap->ColorSpace());
 	MemoryTarget* target = new(std::nothrow) MemoryTarget(gpu, bitmap,
 		raster);
 	if (target == NULL)
@@ -539,46 +543,66 @@ skia_offscreen_sync(const ServerBitmap* bitmap)
 	// sTrackLock on every DrawBitmap().
 	if (atomic_get(&sTrackedCount) == 0)
 		return;
-	// the wait itself is global (everything recorded so far), so it needs
-	// no engine and is done without the track lock (review)
-	SkiaGpu* gpu = NULL;
-	{
-		BAutolock _(sTrackLock);
-		auto found = sTracked.find(bitmap);
-		if (found == sTracked.end() || !found->second->OnGpu())
-			return;
-		// 7 Dec 2026 (Skia CPU): nothing to wait for; a converted bitmap
-		// gets its pixels, and the next drawing starts from its memory
-		if (found->second->IsRaster()) {
-			found->second->Finish();
-			SkiaTarget* target = found->second->Target();
-			if (target->Lock()) {
-				target->SetUploadPending();
-				target->Unlock();
-			}
-			return;
-		}
-		// 6 Dec 2026 (audit 1.15): held until the wait ended; the shared
-		// SkiaGpu is deleted only after SetCurrent(NULL) waited for it
-		gpu = SkiaGpu::AcquireCurrent();
-	}
-	if (gpu == NULL)
-		return;
-	status_t status = gpu->Finish();
-	SkiaGpu::ReleaseCurrent();
-	if (status != B_OK)
-		return;
-	// the next drawing into it starts from the memory again (point 2),
-	// if the bitmap is still there
+	// 7 Dec 2026 (audit 1.15): never a wait for the GPU here, since the
+	// caller holds its window's lock. A window that draws on the GPU reads
+	// the bitmap's GPU image itself (skia_offscreen_lock_source()); any
+	// other reads the memory as the last run left it, which AS_SYNC (the
+	// program's Sync(), outside the window locks) brings up to date. A
+	// bitmap drawn with Skia raster is in memory at once.
 	BAutolock _(sTrackLock);
 	auto found = sTracked.find(bitmap);
-	if (found == sTracked.end())
+	if (found == sTracked.end() || !found->second->OnGpu()
+		|| !found->second->IsRaster())
 		return;
+	// 7 Dec 2026 (Skia CPU): a converted bitmap gets its pixels, and the
+	// next drawing starts from its memory
+	found->second->Finish();
 	SkiaTarget* target = found->second->Target();
 	if (target->Lock()) {
 		target->SetUploadPending();
 		target->Unlock();
 	}
+}
+
+
+SkiaTarget*
+skia_offscreen_lock_source(const ServerBitmap* bitmap, SkiaTarget* reader)
+{
+	if (atomic_get(&sTrackedCount) == 0 || reader == NULL
+		|| reader->IsRaster() || reader->Gpu() == NULL)
+		return NULL;
+	// Neither lock is waited for: the caller holds reader's lock, and a
+	// thread in skia_offscreen_sync() holds the track lock while it waits
+	// for a target's lock. Busy means the memory, as before the GPU.
+	if (sTrackLock.LockWithTimeout(0) != B_OK)
+		return NULL;
+	SkiaTarget* source = NULL;
+	auto found = sTracked.find(bitmap);
+	if (found != sTracked.end() && found->second->OnGpu()
+		&& !found->second->IsRaster()) {
+		source = found->second->Target();
+		if (source == reader || source->Gpu() != reader->Gpu()
+			|| !source->TryLock())
+			source = NULL;
+	}
+	// the engine's destructor locks the target after it untracked it, so
+	// the target stays while it is locked here
+	sTrackLock.Unlock();
+	if (source == NULL)
+		return NULL;
+	SkSurface* surface = source->Surface();
+	if (surface == NULL || source->IsRaster()
+		|| surface->width() != bitmap->Width()
+		|| surface->height() != bitmap->Height()) {
+		source->Unlock();
+		return NULL;
+	}
+	// the program may have written the memory after a read point
+	source->UploadIfPending();
+	// its drawing goes into the next run, before reader's (RunWork)
+	source->MarkDrawn();
+	reader->SetReadsTargets();
+	return source;
 }
 
 

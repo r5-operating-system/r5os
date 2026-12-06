@@ -65,6 +65,9 @@ public:
 	virtual						~SkiaTarget();
 
 			bool				Lock() { return fLock.Lock(); }
+	// 7 Dec 2026 (audit 1.15): never waits; true when the lock is held.
+			bool				TryLock()
+									{ return fLock.LockWithTimeout(0) == B_OK; }
 			void				Unlock() { fLock.Unlock(); }
 
 	// Under the lock. A new size makes a new image: the pixels of the
@@ -299,7 +302,31 @@ protected:
 			bool				fThrottleOff = false;
 			int64				fSnapTicket = 0;
 			int64				fPendingPixels = 0;
+			// 7 Dec 2026 (audit 1.15): drew another target's image since
+			// the last Snap(); RunWork inserts it after that one
+			bool				fReadsTargets = false;
+public:
+	// Under the lock.
+			void				SetReadsTargets() { fReadsTargets = true; }
+			bool				TakeReadsTargets()
+								{
+									bool reads = fReadsTargets;
+									fReadsTargets = false;
+									return reads;
+								}
 };
+
+
+/*!	7 Dec 2026 (audit 1.15): the target of an offscreen window that draws
+	bitmap on the GPU of reader, locked without a wait, its memory uploaded
+	if the program wrote it after a read point, and marked so its drawing
+	goes into the next run. NULL when there is none, when it is reader
+	itself, draws with Skia raster, or is busy right now: the caller then
+	reads the bitmap's memory. The caller unlocks it after its drawing.
+	Defined in SkiaOffscreen.cpp.
+*/
+SkiaTarget*		skia_offscreen_lock_source(const ServerBitmap* bitmap,
+					SkiaTarget* reader);
 
 
 class SkiaPainter {

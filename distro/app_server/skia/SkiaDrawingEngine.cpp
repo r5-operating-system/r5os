@@ -378,8 +378,13 @@ SkiaDrawingEngine::~SkiaDrawingEngine()
 		BAutolock _(sCpuLock);
 		sCpuEngines.RemoveItem(this);
 	}
-	if (fTrackedBitmap != NULL)
+	if (fTrackedBitmap != NULL) {
 		skia_offscreen_untrack(fTrackedBitmap);
+		// 7 Dec 2026 (audit 1.15): a window that found the target before
+		// the untrack may still draw from it (skia_offscreen_lock_source())
+		if (fTarget != NULL && fTarget->Lock())
+			fTarget->Unlock();
+	}
 	SetHWInterface(NULL);
 	if (fGpu != NULL && fTarget != NULL)
 		fGpu->RemoveTarget(fTarget);
@@ -922,8 +927,9 @@ void
 SkiaDrawingEngine::DrawBitmap(ServerBitmap* bitmap, const BRect& bitmapRect,
 	const BRect& viewRect, uint32 options)
 {
-	// a read point of a bitmap the GPU draws into (part 6, point 3),
-	// before this engine takes its own lock
+	// a read point of a bitmap Skia raster draws into (part 6, point 3),
+	// before this engine takes its own lock; 7 Dec 2026 (audit 1.15):
+	// without a wait for the GPU
 	skia_offscreen_sync(bitmap);
 	if (!_Gpu()) {
 		CpuTimer cpuTimer(this);

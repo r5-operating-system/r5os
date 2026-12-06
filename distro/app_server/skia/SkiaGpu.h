@@ -156,7 +156,8 @@ public:
 	static	SkiaGpu*			Current();
 	static	void				SetCurrent(SkiaGpu* gpu);
 	// 6 Dec 2026 (audit 1.15): Current() for a caller that waits on it
-	// (skia_offscreen_sync()); SetCurrent() waits until every such caller
+	// (none since 7 Dec 2026: skia_offscreen_sync() no longer waits for
+	// the GPU); SetCurrent() waits until every such caller
 	// called ReleaseCurrent(), so the shared SkiaGpu is not deleted under
 	// it. NULL: none (no ReleaseCurrent() then).
 	static	SkiaGpu*			AcquireCurrent();
