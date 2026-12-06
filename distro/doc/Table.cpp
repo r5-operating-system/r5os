@@ -342,6 +342,17 @@ BTable::RemoveRow(int32 index)
 		|| index >= fData->rows)
 		return B_BAD_VALUE;
 	int32 at = index * fData->columns;
+	// A merged cell that starts in this row goes on from the row below,
+	// with its look.
+	if (index + 1 < fData->rows) {
+		for (int32 c = 0; c < fData->columns; c++) {
+			table_cell_format format = fData->cellFormats[at + c];
+			if (format.row_span <= 1)
+				continue;
+			format.row_span--;
+			fData->cellFormats[at + fData->columns + c] = format;
+		}
+	}
 	for (int32 c = 0; c < fData->columns; c++)
 		delete fData->cells[at + c];
 	fData->cells.erase(fData->cells.begin() + at,
@@ -355,11 +366,13 @@ BTable::RemoveRow(int32 index)
 	fData->rows--;
 	if (fData->format.header_rows > fData->rows)
 		fData->format.header_rows = fData->rows;
-	// Spans that ran over the row end one row earlier.
+	// Spans that ran over the row are one row shorter.
 	for (int32 r = 0; r < fData->rows; r++) {
 		for (int32 c = 0; c < fData->columns; c++) {
 			table_cell_format& format
 				= fData->cellFormats[r * fData->columns + c];
+			if (r < index && r + format.row_span > index)
+				format.row_span--;
 			format.row_span = std::max<int32>(1,
 				std::min(format.row_span, fData->rows - r));
 		}
@@ -428,6 +441,18 @@ BTable::RemoveColumn(int32 index)
 	std::vector<BFlow*> newCells;
 	std::vector<table_cell_format> newFormats;
 	int32 columns = fData->columns - 1;
+	// A merged cell that starts in this column goes on from the column
+	// to its right, with its look.
+	if (index + 1 < fData->columns) {
+		for (int32 r = 0; r < fData->rows; r++) {
+			int32 at = r * fData->columns + index;
+			table_cell_format format = fData->cellFormats[at];
+			if (format.column_span <= 1)
+				continue;
+			format.column_span--;
+			fData->cellFormats[at + 1] = format;
+		}
+	}
 	for (int32 r = 0; r < fData->rows; r++) {
 		for (int32 c = 0; c < fData->columns; c++) {
 			int32 at = r * fData->columns + c;
@@ -437,6 +462,9 @@ BTable::RemoveColumn(int32 index)
 			}
 			table_cell_format format = fData->cellFormats[at];
 			int32 newColumn = c < index ? c : c - 1;
+			// Spans that ran over the column are one column shorter.
+			if (c < index && c + format.column_span > index)
+				format.column_span--;
 			format.column_span = std::max<int32>(1,
 				std::min(format.column_span, columns - newColumn));
 			newCells.push_back(fData->cells[at]);

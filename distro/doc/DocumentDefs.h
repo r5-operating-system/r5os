@@ -168,7 +168,10 @@ enum {
 	// Format version 5; not part of B_CHARACTER_ALL.
 	B_CHARACTER_FLAGS		= 0x4000,	// flags
 	B_CHARACTER_SPACING		= 0x8000,
-	B_CHARACTER_POSITION	= 0x10000
+	B_CHARACTER_POSITION	= 0x10000,
+	// Format version 7: every part of the look a style or a direct
+	// format may set, B_CHARACTER_ALL and the version 5 parts.
+	B_CHARACTER_LOOK		= 0x01ff | 0x4000 | 0x8000 | 0x10000
 };
 
 
@@ -324,7 +327,10 @@ enum {
 	B_PARAGRAPH_CHANGE			= 0x0800,
 	// Format version 5; not part of B_PARAGRAPH_ALL.
 	B_PARAGRAPH_SHADING			= 0x1000,
-	B_PARAGRAPH_BORDER			= 0x2000	// border, border_color, border_width
+	B_PARAGRAPH_BORDER			= 0x2000,	// border, border_color, border_width
+	// Format version 7: every part of the look a style or a direct
+	// format may set, B_PARAGRAPH_ALL, the flags and the version 5 parts.
+	B_PARAGRAPH_LOOK			= 0x007f | 0x0200 | 0x1000 | 0x2000
 };
 
 

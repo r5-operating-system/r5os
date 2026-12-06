@@ -18,6 +18,7 @@
 // SPDX-License-Identifier: MIT
 #include <document/DocumentLimits.h>
 
+#include <algorithm>
 #include <new>
 // SPDX-SnippetEnd
 
@@ -224,6 +225,7 @@ Parser::Parse(Header &header)
 
 		while (true) {
 			Element *element = NULL;
+			Command *command = NULL;
 
 			// we'll just ignore the end of the stream
 			if (parent == NULL)
@@ -245,7 +247,7 @@ Parser::Parse(Header &header)
 					break;
 
 				case '\\':
-					parent->AddElement(element = new Command());
+					parent->AddElement(element = command = new Command());
 					break;
 
 				case '}':
@@ -279,6 +281,33 @@ Parser::Parse(Header &header)
 
 			element->Parse(c, fStream, last);
 			c = last;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Review 1.18: \binN is followed by N raw bytes (a picture);
+			// they are not markup. The first of them is in `c` already.
+			if (command != NULL && strcmp(command->Name(), "bin") == 0
+				&& command->HasOption()) {
+				int32 count = command->Option();
+				if (count < 0
+					|| (uint32)count > BDocumentKit::kMaxStyledTextBytes)
+					throw (status_t)B_BAD_DATA;
+				if (count > 0) {
+					char skipped[4096];
+					int32 left = count - 1;
+					while (left > 0) {
+						ssize_t bytesRead = fStream.Read(skipped,
+							std::min<int32>(left, sizeof(skipped)));
+						if (bytesRead <= 0)
+							throw (status_t)B_BAD_DATA;
+						left -= bytesRead;
+					}
+					ssize_t bytesRead = fStream.Read(&c, 1);
+					if (bytesRead != 1)
+						throw (status_t)B_BAD_DATA;
+				}
+			}
+			// SPDX-SnippetEnd
 		}
 	} catch (status_t status) {
 		return status;
@@ -719,6 +748,18 @@ Command::Parse(char first, BDataIO &stream, char &last)
 		c = read_char(stream);
 	} else
 		fName.SetTo(name, length);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Review 1.15: a control symbol (\{, \}, \\, \~, a hard return) has no
+	// parameter and eats no space: "\{123" keeps its 123, "\\ 42" its
+	// space. Only \' reads on (its two hex digits).
+	if (length == 0 && fName != "'") {
+		last = c;
+		return;
+	}
+	// SPDX-SnippetEnd
 
 	TRACE("command: %s\n", fName.String());
 

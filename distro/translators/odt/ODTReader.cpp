@@ -132,6 +132,39 @@ parse_color(const char* value, rgb_color* color)
 }
 
 
+//! Whether a node shows something: text or a frame (review 1.14). Empty
+//! cells repeated to the edge of the sheet are not a loss.
+static bool
+has_content(pugi::xml_node node)
+{
+	return node.find_node([](pugi::xml_node each) {
+		if (each.type() == pugi::node_pcdata) {
+			for (const char* c = each.value(); *c != '\0'; c++) {
+				if (*c != ' ' && *c != '\t' && *c != '\n' && *c != '\r')
+					return true;
+			}
+			return false;
+		}
+		return each.type() == pugi::node_element
+			&& strcmp(each.name(), "draw:frame") == 0;
+	});
+}
+
+
+//! The colour of a border, "0.5pt solid #cc0000" (review 1.13).
+static bool
+border_color(const char* value, rgb_color* color)
+{
+	const char* hash = value != NULL ? strchr(value, '#') : NULL;
+	if (hash == NULL || strlen(hash) < 7)
+		return false;
+	char code[8];
+	memcpy(code, hash, 7);
+	code[7] = '\0';
+	return parse_color(code, color);
+}
+
+
 static std::string
 unquote(const char* value)
 {
@@ -625,6 +658,7 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 			a.border = B_BORDER_TOP | B_BORDER_LEFT | B_BORDER_BOTTOM
 				| B_BORDER_RIGHT;
 			a.border_width = parse_length(box, 0.5f);
+			border_color(box, &a.border_color);
 			mask |= B_PARAGRAPH_BORDER;
 		}
 		for (size_t i = 0; i < sizeof(kSides) / sizeof(kSides[0]); i++) {
@@ -634,6 +668,8 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 			a.border |= kSides[i].bit;
 			if (a.border_width <= 0)
 				a.border_width = parse_length(side, 0.5f);
+			if (a.border_color.alpha == 0)
+				border_color(side, &a.border_color);
 			mask |= B_PARAGRAPH_BORDER;
 		}
 		if (a.border != 0 && a.border_color.alpha == 0)
@@ -842,6 +878,9 @@ Reader::_Note(pugi::xml_node node, const TextProperties& text)
 	std::vector<BBlock*> outerImages;
 	outerImages.swap(fPendingImages);
 	_CellFlow(node.child("text:note-body"), flow);
+	// Review 1.14: a picture in a note is not kept; the note says so.
+	if (!fPendingImages.empty())
+		_Lose("pictures");
 	for (size_t i = 0; i < fPendingImages.size(); i++)
 		delete fPendingImages[i];
 	fPendingImages.swap(outerImages);
@@ -1246,7 +1285,7 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 			int32 id = _NamedStyle(spanStyle, &direct, false);
 			if (id != 0)
 				span.attributes.style = id;
-			span.attributes.direct |= direct & B_CHARACTER_ALL;
+			span.attributes.direct |= direct & B_CHARACTER_LOOK;
 			_Inline(child, span);
 		} else if (strcmp(name, "text:page-number") == 0
 			|| strcmp(name, "text:page-count") == 0
@@ -1367,6 +1406,8 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 			else if (strcmp(type, "ellipse") == 0
 				|| strcmp(type, "circle") == 0)
 				_Shape(child, B_SHAPE_ELLIPSE);
+			else
+				_Lose("shapes");
 		} else
 			_Inline(child, text);
 				// links, fields, bookmarks: their text
@@ -1452,9 +1493,9 @@ Reader::_Paragraph(pugi::xml_node node)
 		true);
 	_NamedStyle(styleName, &textDirect, false);
 	paragraph.attributes.direct = paragraphDirect
-		& (B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS);
+		& B_PARAGRAPH_LOOK;
 	text.attributes.style = 0;
-	text.attributes.direct = textDirect & B_CHARACTER_ALL;
+	text.attributes.direct = textDirect & B_CHARACTER_LOOK;
 	text.attributes.field = B_FIELD_NONE;
 	if (fList != 0 && !fListHeader) {
 		paragraph.attributes.list = fList;
@@ -1487,7 +1528,7 @@ Reader::_Paragraph(pugi::xml_node node)
 	// The empty paragraph keeps the look its first character would have.
 	if (fParagraph->Length() == 0) {
 		fParagraph->SetCharacterAttributes(0, 0, text.attributes,
-			B_CHARACTER_ALL | B_CHARACTER_STYLE | B_CHARACTER_DIRECT);
+			B_CHARACTER_LOOK | B_CHARACTER_STYLE | B_CHARACTER_DIRECT);
 	}
 
 	// A paragraph in the Caption style right after a picture is its
@@ -1728,6 +1769,11 @@ Reader::_Frame(pugi::xml_node frame)
 	// A chart Writan can't read keeps its picture, when it has one.
 	if (frame.child("draw:object") && _Chart(frame))
 		return;
+	// Review 1.14: an object Writan can't read, without a picture.
+	if (frame.child("draw:object") && !frame.child("draw:image")) {
+		_Lose("objects");
+		return;
+	}
 	_Image(frame);
 }
 
@@ -1869,6 +1915,9 @@ Reader::_TextBox(pugi::xml_node frame)
 		delete shape;
 		throw;
 	}
+	// Review 1.14: a picture in a text box is not kept; the note says so.
+	if (!fPendingImages.empty())
+		_Lose("pictures");
 	for (size_t i = 0; i < fPendingImages.size(); i++)
 		delete fPendingImages[i];
 	fPendingImages.swap(outer);
@@ -2126,6 +2175,7 @@ Reader::_Table(pugi::xml_node node)
 		std::vector<float>*					widths;
 		std::vector<std::vector<CellNode> >* rows;
 		std::vector<pugi::xml_node>*		rowNodes;
+		bool								lost;
 
 		void Columns(pugi::xml_node container, int32 depth)
 		{
@@ -2172,18 +2222,22 @@ Reader::_Table(pugi::xml_node node)
 					continue;
 				int32 repeat = child.attribute(
 					"table:number-columns-repeated").as_int(1);
-				for (int32 i = 0; i < std::max<int32>(1, repeat)
+				int32 i = 0;
+				for (; i < std::max<int32>(1, repeat)
 						&& static_cast<int32>(cells.size()) < kMaxColumns; i++) {
 					CellNode cell;
 					cell.node = child;
 					cell.covered = covered;
 					cells.push_back(cell);
 				}
+				if (i < std::max<int32>(1, repeat) && has_content(child))
+					lost = true;
 			}
 			int32 repeat = row.attribute("table:number-rows-repeated")
 				.as_int(1);
 			repeat = std::max<int32>(1, repeat);
-			for (int32 i = 0; i < repeat && static_cast<int32>(rows->size()) < kMaxRows;
+			int32 i = 0;
+			for (; i < repeat && static_cast<int32>(rows->size()) < kMaxRows;
 					i++) {
 				int64 cellsAfter = static_cast<int64>(rows->size() + 1)
 					* std::max<int64>(1, (int64)cells.size());
@@ -2192,6 +2246,8 @@ Reader::_Table(pugi::xml_node node)
 				rows->push_back(cells);
 				rowNodes->push_back(row);
 			}
+			if (i < repeat && has_content(row))
+				lost = true;
 		}
 
 		void Rows(pugi::xml_node container, int32 depth)
@@ -2212,7 +2268,7 @@ Reader::_Table(pugi::xml_node node)
 		}
 	};
 	std::vector<pugi::xml_node> rowNodes;
-	Collect collect = { this, &widths, &rows, &rowNodes };
+	Collect collect = { this, &widths, &rows, &rowNodes, false };
 	collect.Columns(node, 0);
 	for (pugi::xml_node child = node.first_child(); child;
 			child = child.next_sibling()) {
@@ -2227,6 +2283,8 @@ Reader::_Table(pugi::xml_node node)
 			|| strcmp(name, "table:table-row-group") == 0)
 			collect.Rows(child, 1);
 	}
+	if (collect.lost)
+		_Lose("table rows");
 	if (rows.empty())
 		return;
 	int32 columns = static_cast<int32>(widths.size());

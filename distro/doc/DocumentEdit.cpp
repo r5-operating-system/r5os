@@ -1176,8 +1176,8 @@ BDocumentEdit::Impl::_ReplaceRange(const BDocument* document,
 		data->before.push_back(copy);
 	}
 
-	BBlock* startBlock = flow->BlockAt(range.start.block);
-	BBlock* endBlock = flow->BlockAt(range.end.block);
+	BBlock* startBlock = flow->BlockAt(firstBlock);
+	BBlock* endBlock = flow->BlockAt(lastBlock);
 	BParagraph* head = NULL;
 	if (startBlock != NULL && startBlock->Kind() == B_PARAGRAPH_BLOCK) {
 		head = static_cast<BParagraph*>(startBlock->Clone());
@@ -1343,7 +1343,7 @@ BDocumentEdit::Impl::_InsertText(const BDocument* document,
 	BDocument fragment(setup, attributes);
 	if (fragment.InitCheck() != B_OK)
 		return NULL;
-	const uint32 kCopy = B_PARAGRAPH_ALL | B_PARAGRAPH_STYLE | B_PARAGRAPH_LIST
+	const uint32 kCopy = B_PARAGRAPH_LOOK | B_PARAGRAPH_STYLE | B_PARAGRAPH_LIST
 		| B_PARAGRAPH_FLAGS | B_PARAGRAPH_DIRECT;
 	BSection* section = fragment.SectionAt(0);
 	BParagraph* paragraph = fragment.ParagraphAt(0, 0);
@@ -1490,7 +1490,7 @@ BDocumentEdit::Impl::SetCharacterAttributes(const BDocument* document,
 		return NULL;
 	}
 	// Set by hand: a style no longer changes these fields.
-	uint32 own = mask & B_CHARACTER_ALL;
+	uint32 own = mask & B_CHARACTER_LOOK;
 	bool filled = fill_paragraphs(document, range, B_EDIT_CHARACTERS, edit->fData,
 		[&](BParagraph* paragraph, int32 from, int32 to) {
 			if (to == from && paragraph->Length() > 0)
@@ -1544,7 +1544,7 @@ BDocumentEdit::Impl::SetParagraphAttributes(const BDocument* document,
 		delete edit;
 		return NULL;
 	}
-	uint32 own = mask & (B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS);
+	uint32 own = mask & B_PARAGRAPH_LOOK;
 	bool filled = fill_paragraphs(document, range, B_EDIT_PARAGRAPHS, edit->fData,
 		[&](BParagraph* paragraph, int32, int32) {
 			paragraph_attributes a = attributes;
@@ -3006,7 +3006,18 @@ BDocumentEdit::Impl::TrackedReplaceRange(const BDocument* document,
 		return paste;
 	}
 	BDocument changed(*document);
+	// Review 1.3: a paste that brings links, bookmarks, notes or kept
+	// pieces sets the shared fields itself; the new change goes into those,
+	// else the paste's shared state would drop it on Do().
+	if (data->shared && changed._SetShared(&data->sharedAfter) != B_OK) {
+		delete paste;
+		return NULL;
+	}
 	int32 id = changed.AddChange(B_CHANGE_INSERT, author, when);
+	if (id == 0) {
+		delete paste;
+		return NULL;
+	}
 	// From the caret before to the caret after the paste, everything is
 	// new: the text and the paragraph ends in between.
 	int32 lastIndex = position_block(data->selectionAfter.end) - data->first;
@@ -3029,6 +3040,15 @@ BDocumentEdit::Impl::TrackedReplaceRange(const BDocument* document,
 			a.change = id;
 			p->SetAttributes(a, B_PARAGRAPH_CHANGE);
 		}
+	}
+	if (data->shared) {
+		data->sharedAfter.MakeEmpty();
+		if (changed._ArchiveShared(&data->sharedAfter) != B_OK) {
+			delete paste;
+			return NULL;
+		}
+		data->kind = B_EDIT_INSERT;
+		return paste;
 	}
 	BDocumentEdit* joined = Join(_SharedEdit(document, &changed, _range),
 		paste);
@@ -3353,7 +3373,7 @@ review_flow(BDocument* work, BFlow* flow, const std::set<int32>* ids,
 				look.field_target = c.field_target;
 				look.field_form = c.field_form;
 				c = look;
-				mask |= B_CHARACTER_ALL | B_CHARACTER_STYLE
+				mask |= B_CHARACTER_LOOK | B_CHARACTER_STYLE
 					| B_CHARACTER_DIRECT;
 			}
 			c.change = 0;
@@ -3382,7 +3402,7 @@ review_flow(BDocument* work, BFlow* flow, const std::set<int32>* ids,
 		if (!accept && (what & B_CHANGE_FORMAT) != 0
 			&& work->GetChangeFormat(a.change, &look)) {
 			a = look;
-			mask |= B_PARAGRAPH_ALL | B_PARAGRAPH_STYLE | B_PARAGRAPH_LIST
+			mask |= B_PARAGRAPH_LOOK | B_PARAGRAPH_STYLE | B_PARAGRAPH_LIST
 				| B_PARAGRAPH_FLAGS | B_PARAGRAPH_DIRECT;
 		}
 		a.change = 0;

@@ -269,6 +269,7 @@ private:
 			void				_StartEditor(int32 id, int32 mode);
 			void				_PlaceEditor();
 			void				_FinishEditor(bool keep);
+			void				_DropEditor();
 			// Changes the selection keeps (review), in the order of the
 			// text.
 			void				_ChangeRanges(
@@ -327,6 +328,9 @@ private:
 			document_location	fEquationAt;
 			BDocumentKit::EquationTree::Position fMathCaret;
 			bool				fEquationNormal;
+			// Review 1.27: counts the changes of the history; a drag
+			// started before a change copies instead of moving.
+			uint32				fGeneration;
 };
 
 

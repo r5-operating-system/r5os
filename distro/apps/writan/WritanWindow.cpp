@@ -2027,6 +2027,10 @@ WritanWindow::_ShowLost(const BMessage* lost)
 		{ "page headers", B_TRANSLATE_MARK("first-page and even-page "
 			"headers and footers") },
 		{ "pictures", B_TRANSLATE_MARK("pictures") },
+		// Review 1.14: codes the readers sent that had no text here.
+		{ "pictures in notes", B_TRANSLATE_MARK("pictures in footnotes and "
+			"endnotes") },
+		{ "sections", B_TRANSLATE_MARK("sections past the limit") },
 		{ "picture positions", B_TRANSLATE_MARK("pictures centered or at the "
 			"bottom of the page") },
 		{ "table rows", B_TRANSLATE_MARK("table rows over the limit") },
@@ -4541,63 +4545,42 @@ WritanWindow::_Replace(bool all)
 			_FindStep(true);
 		return;
 	}
-	// Every hit of a section in one step: the section's text is
-	// replaced by a copy with the replacements, so Undo takes them back
-	// at once.
-	std::vector<document_extent> hits = fHits;
-	for (int32 s = fDocument->CountSections() - 1; s >= 0; s--) {
-		BDocument copy(*fDocument);
-		bool any = false;
-		for (int32 h = (int32)hits.size() - 1; h >= 0; h--) {
-			if (hits[h].start.section != s)
-				continue;
-			BParagraph* paragraph = copy.ParagraphAt(hits[h].start);
-			if (paragraph == NULL)
-				continue;
-			character_attributes look = paragraph->AttributesAt(
-				hits[h].start.offset + 1);
-			paragraph->DeleteText(hits[h].start.offset,
-				hits[h].end.offset - hits[h].start.offset);
-			paragraph->InsertText(hits[h].start.offset, with.String(),
-				with.Length(), look);
-			any = true;
+	// Every hit in one step of undo (review 1.4): one edit per hit, from
+	// the last to the first so the earlier places stay right, joined. Only
+	// the found text changes: comments and tracked changes around it stay,
+	// and with Track changes on the replacements are tracked.
+	bool tracked = fDocument->TrackChanges();
+	BString author = writan_author();
+	time_t when = time(NULL);
+	BDocument work(*fDocument);
+	BDocumentEdit* joined = NULL;
+	for (int32 h = (int32)fHits.size() - 1; h >= 0; h--) {
+		BParagraph* paragraph = work.ParagraphAt(fHits[h].start);
+		if (paragraph == NULL)
+			continue;
+		character_attributes look = paragraph->AttributesAt(
+			fHits[h].start.offset + 1);
+		BDocumentEdit* edit = tracked
+			? BDocumentEdit::TrackedInsertText(&work, fHits[h], with.String(),
+				look, author.String(), when, BDocumentKit::B_EDIT_INSERT)
+			: BDocumentEdit::InsertText(&work, fHits[h], with.String(), look,
+				BDocumentKit::B_EDIT_INSERT);
+		if (edit == NULL || edit->InitCheck() != B_OK) {
+			// B31: Do() below shows why, and changes nothing.
+			delete joined;
+			joined = edit;
+			break;
 		}
-		if (!any)
-			continue;
-		BSection* section = fDocument->SectionAt(s);
-		if (fDocument->ParagraphAt(s, 0) == NULL) {
-			// Starts with a table or an image: each hit is its own step.
-			for (int32 h = (int32)hits.size() - 1; h >= 0; h--) {
-				if (hits[h].start.section != s)
-					continue;
-				BParagraph* paragraph = fDocument->ParagraphAt(
-					hits[h].start);
-				if (paragraph == NULL)
-					continue;
-				BDocumentEdit* edit = BDocumentEdit::InsertText(fDocument,
-					hits[h], with.String(), paragraph->AttributesAt(
-						hits[h].start.offset + 1), B_EDIT_INSERT);
-				if (edit != NULL)
-					fPageView->Do(edit);
-			}
-			continue;
+		if (edit->Do(&work) != B_OK) {
+			delete edit;
+			delete joined;
+			joined = NULL;
+			break;
 		}
-		document_extent whole = {};
-		whole.start.section = whole.end.section = s;
-		whole.end.block = section->CountBlocks() - 1;
-		BParagraph* last = fDocument->ParagraphAt(s, whole.end.block);
-		whole.end.offset = last != NULL ? last->Length() : 0;
-		document_extent copied = whole;
-		BParagraph* copyLast = copy.ParagraphAt(s, whole.end.block);
-		copied.end.offset = copyLast != NULL ? copyLast->Length() : 0;
-		BDocument fragment(section->PageSetup(), fDocument->DefaultAttributes());
-		if (copy.CopyRange(copied, &fragment) != B_OK)
-			continue;
-		BDocumentEdit* edit = BDocumentEdit::ReplaceRange(fDocument, whole,
-			&fragment, B_EDIT_INSERT);
-		if (edit != NULL)
-			fPageView->Do(edit);
+		joined = joined == NULL ? edit : BDocumentEdit::Join(joined, edit);
 	}
+	if (joined != NULL)
+		fPageView->Do(joined);
 	_FindAll();
 }
 

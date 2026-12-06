@@ -377,8 +377,15 @@ translate_from_stxt(BPositionIO *inSource, BPositionIO *outDestination,
 			nreed = READ_BUFFER_SIZE;
 		nread = inSource->Read(buffer, nreed);
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A read that failed is not the end of the text.
+	if (nread < 0)
+		return nread;
+	// SPDX-SnippetEnd
 
-	if (btoplain && static_cast<ssize_t>(txtheader.header.data_size) !=
+	if (btoplain &&static_cast<ssize_t>(txtheader.header.data_size) !=
 		ntotalread)
 		// If not all of the text data was able to be read...
 		return B_NO_TRANSLATOR;
@@ -592,8 +599,14 @@ translate_from_text(BPositionIO* source, BString encoding, bool forceEncoding,
 				// we don't write the encoding in this case
 		}
 
-		if (!encoding.IsEmpty())
-			encodingBuffer.Allocate(READ_BUFFER_SIZE * 4);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Without the buffer the text would go out unconverted.
+		if (!encoding.IsEmpty()
+			&& encodingBuffer.Allocate(READ_BUFFER_SIZE * 4) != B_OK)
+			return B_NO_MEMORY;
+		// SPDX-SnippetEnd
 
 		if (!hasAttribute && !encoding.IsEmpty()) {
 			// add encoding attribute, so that someone opening the file can
@@ -702,13 +715,26 @@ translate_from_text(BPositionIO* source, BString encoding, bool forceEncoding,
 		return B_NO_MEMORY;
 
 	bytesRead = node->ReadAttr(kAttrName, B_RAW_TYPE, 0, flatRunArray, info.size);
-	if (bytesRead != info.size)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (bytesRead != info.size) {
+		delete[] flatRunArray;
 		return B_OK;
+	}
 
-	output_styles(destination, size, flatRunArray, info.size);
+	// The styles cover the text as written, which may have been
+	// converted to UTF-8; a failed write is reported.
+	if (outputSize > UINT32_MAX) {
+		delete[] flatRunArray;
+		return B_NOT_SUPPORTED;
+	}
+	status = output_styles(destination, (uint32)outputSize, flatRunArray,
+		info.size);
 
 	delete[] flatRunArray;
-	return B_OK;
+	return status;
+	// SPDX-SnippetEnd
 }
 
 

@@ -110,7 +110,7 @@ BStyle::SetCharacterAttributes(const character_attributes& attributes,
 	fData->character.style = 0;
 	fData->character.direct = 0;
 	fData->character.field = B_FIELD_NONE;
-	fData->characterMask = mask & B_CHARACTER_ALL;
+	fData->characterMask = mask & B_CHARACTER_LOOK;
 }
 
 
@@ -137,7 +137,7 @@ BStyle::SetParagraphAttributes(const paragraph_attributes& attributes,
 	fData->paragraph.direct = 0;
 	fData->paragraph.list = 0;
 	fData->paragraph.list_level = 0;
-	fData->paragraphMask = mask & (B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS);
+	fData->paragraphMask = mask & B_PARAGRAPH_LOOK;
 }
 
 

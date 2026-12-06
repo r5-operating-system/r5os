@@ -1380,7 +1380,17 @@ BDocument::SetToStyledText(const char* text, int32 length,
 	default_page_setup(&setup, false);
 	if (CountSections() > 0)
 		setup = SectionAt(0)->PageSetup();
+	// Nothing of the document before stays: no styles, lists, links,
+	// notes, changes, comments, kept parts or watermark.
+	Data* fresh = new(std::nothrow) Data;
+	if (fresh == NULL)
+		return B_NO_MEMORY;
+	fresh->text = fData->text;
 	clear_sections(fData->sections);
+	clear_styles(fData->styles);
+	clear_notes(fData->notes);
+	delete fData;
+	fData = fresh;
 	BSection* section = new(std::nothrow) BSection(setup);
 	if (section == NULL)
 		return B_NO_MEMORY;
@@ -1693,6 +1703,13 @@ copy_character(character_attributes& to, const character_attributes& from,
 		to.highlight = from.highlight;
 	if ((mask & B_CHARACTER_LANGUAGE) != 0)
 		strlcpy(to.language, from.language, sizeof(to.language));
+	// Review 1.7: the format version 5 parts.
+	if ((mask & B_CHARACTER_FLAGS) != 0)
+		to.flags = from.flags;
+	if ((mask & B_CHARACTER_SPACING) != 0)
+		to.spacing = from.spacing;
+	if ((mask & B_CHARACTER_POSITION) != 0)
+		to.position = from.position;
 }
 
 
@@ -1716,6 +1733,14 @@ copy_paragraph(paragraph_attributes& to, const paragraph_attributes& from,
 		to.first_line_indent = from.first_line_indent;
 	if ((mask & B_PARAGRAPH_FLAGS) != 0)
 		to.flags = from.flags;
+	// Review 1.7: the format version 5 parts.
+	if ((mask & B_PARAGRAPH_SHADING) != 0)
+		to.shading = from.shading;
+	if ((mask & B_PARAGRAPH_BORDER) != 0) {
+		to.border = from.border;
+		to.border_color = from.border_color;
+		to.border_width = from.border_width;
+	}
 }
 
 
@@ -1766,7 +1791,7 @@ BDocument::ApplyStyles(BParagraph* paragraph) const
 		paragraph_attributes p;
 		ResolveStyle(own.style, 0, &p, NULL);
 		copy_paragraph(p, own, own.direct);
-		paragraph->SetAttributes(p, B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS);
+		paragraph->SetAttributes(p, B_PARAGRAPH_LOOK);
 	}
 
 	struct Piece {
@@ -1795,7 +1820,7 @@ BDocument::ApplyStyles(BParagraph* paragraph) const
 		look.field_target = c.field_target;
 		look.field_form = c.field_form;
 		paragraph->SetCharacterAttributes(pieces[i].offset, pieces[i].length,
-			look, B_CHARACTER_ALL | B_CHARACTER_STYLE | B_CHARACTER_DIRECT
+			look, B_CHARACTER_LOOK | B_CHARACTER_STYLE | B_CHARACTER_DIRECT
 				| B_CHARACTER_FIELD);
 	}
 }
@@ -2259,7 +2284,7 @@ BDocument::_ArchiveShared(BMessage* archive) const
 		if (status == B_OK && entry.hasParagraph) {
 			BParagraph paragraph(fData->text);
 			paragraph.SetAttributes(entry.paragraph,
-				B_PARAGRAPH_ALL | B_PARAGRAPH_STYLE | B_PARAGRAPH_LIST
+				B_PARAGRAPH_LOOK | B_PARAGRAPH_STYLE | B_PARAGRAPH_LIST
 					| B_PARAGRAPH_FLAGS | B_PARAGRAPH_DIRECT);
 			BMessage look;
 			status = paragraph.Archive(&look);

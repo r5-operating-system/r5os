@@ -277,24 +277,102 @@ private:
 
 //! The text of a group and its groups: a field instruction. Its switches
 //! are written \\h; a lone \h is taken too.
+/*!	The text of a small group (the information, a bookmark, a font name):
+	a \u with the fallback that \uc says to skip, \' and the escaped
+	\\, \{ and \}.
+*/
+struct GroupDecoder {
+	uint32	pendingHigh;
+	int32	unicodeSkip;
+	int32	skip;
+
+	GroupDecoder()
+		:
+		pendingHigh(0),
+		unicodeSkip(1),
+		skip(0)
+	{
+	}
+
+	//! Returns false for a command that is not text.
+	bool Command(RTF::Command* command, BString& text)
+	{
+		const char* name = command->Name();
+		if (strcmp(name, "u") == 0 && command->HasOption()) {
+			uint32 c;
+			if (join_utf16(&pendingHigh, command->Option(), &c))
+				append_code_point(text, c);
+			skip = unicodeSkip;
+			return true;
+		}
+		if (strcmp(name, "uc") == 0) {
+			unicodeSkip = command->HasOption() ? command->Option() : 1;
+			return true;
+		}
+		bool hex = strcmp(name, "'") == 0;
+		bool symbol = hex || strcmp(name, "\\") == 0
+			|| strcmp(name, "{") == 0 || strcmp(name, "}") == 0;
+		if (!symbol)
+			return false;
+		if (skip > 0) {
+			skip--;
+			return true;
+		}
+		pendingHigh = 0;
+		if (!hex)
+			text << name;
+		else if (command->HasOption() && command->Option() > 0)
+			append_code_point(text, code_page_1252(command->Option()));
+		return true;
+	}
+
+	void Text(const char* string, BString& text)
+	{
+		int32 length = strlen(string);
+		for (int32 i = 0; i < length;) {
+			uint32 c;
+			int32 size = next_code_point(string + i, length - i, &c);
+			if (size <= 0)
+				size = 1;
+			if (skip > 0)
+				skip--;
+			else {
+				pendingHigh = 0;
+				text.Append(string + i, size);
+			}
+			i += size;
+		}
+	}
+};
+
+
 static void
-field_instruction(RTF::Group* group, BString* text)
+field_instruction(RTF::Group* group, BString* text,
+	GroupDecoder& decoder)
 {
 	for (uint32 i = 0; i < group->CountElements(); i++) {
 		RTF::Element* element = group->ElementAt(i);
 		if (RTF::Text* part = dynamic_cast<RTF::Text*>(element))
-			*text << part->String();
+			decoder.Text(part->String(), *text);
 		else if (RTF::Group* inner = dynamic_cast<RTF::Group*>(element))
-			field_instruction(inner, text);
+			field_instruction(inner, text, decoder);
 		else if (RTF::Command* command
 				= dynamic_cast<RTF::Command*>(element)) {
 			const char* name = command->Name();
-			if (strcmp(name, "\\") == 0)
-				*text << '\\';
-			else if (strlen(name) == 1 && isalpha((uint8)name[0]))
+			if (decoder.Command(command, *text))
+				continue;
+			if (strlen(name) == 1 && isalpha((uint8)name[0]))
 				*text << '\\' << name << ' ';
 		}
 	}
+}
+
+
+static void
+field_instruction(RTF::Group* group, BString* text)
+{
+	GroupDecoder decoder;
+	field_instruction(group, text, decoder);
 }
 
 
@@ -350,9 +428,16 @@ field_argument(const BString& instruction)
 	int32 quote = instruction.FindFirst('"');
 	BString argument;
 	if (quote >= 0) {
-		int32 end = instruction.FindFirst('"', quote + 1);
-		instruction.CopyInto(argument, quote + 1,
-			(end >= 0 ? end : instruction.Length()) - quote - 1);
+		// In a field instruction \" is a quote and \\ a backslash.
+		const char* text = instruction.String();
+		for (int32 i = quote + 1; i < instruction.Length(); i++) {
+			if (text[i] == '"')
+				break;
+			if (text[i] == '\\' && (text[i + 1] == '"'
+					|| text[i + 1] == '\\'))
+				i++;
+			argument << text[i];
+		}
 		return argument;
 	}
 	BString rest(instruction);
@@ -474,6 +559,7 @@ DocumentReader::_ReadFonts(RTF::Group* group)
 	// Either {\f0\fswiss Arial;}{\f1 Times;} or \f0 Arial;\f1 Times;
 	int32 number = -1;
 	BString name;
+	GroupDecoder decoder;
 	for (uint32 i = 0; i < group->CountElements(); i++) {
 		RTF::Element* element = group->ElementAt(i);
 		if (RTF::Group* child = dynamic_cast<RTF::Group*>(element)) {
@@ -486,11 +572,10 @@ DocumentReader::_ReadFonts(RTF::Group* group)
 			if (strcmp(command->Name(), "f") == 0) {
 				number = command->Option();
 				name = "";
-			} else if (strcmp(command->Name(), "'") == 0
-				&& command->HasOption() && command->Option() > 0
-				&& command->Option() < 0x80) {
-				// A hex character, such as the ';' a name may hold.
-				name << static_cast<char>(command->Option());
+			} else {
+				// A \u, or a hex character such as the ';' a name may
+				// hold.
+				decoder.Command(command, name);
 			}
 			continue;
 		}
@@ -504,7 +589,7 @@ DocumentReader::_ReadFonts(RTF::Group* group)
 			number = -1;
 			name = "";
 		} else
-			name << text->String();
+			decoder.Text(text->String(), name);
 	}
 	// A group without the closing ';'
 	name.Trim();
@@ -517,20 +602,14 @@ static BString
 group_text(RTF::Group* group)
 {
 	BString text;
-	uint32 pendingHigh = 0;
+	GroupDecoder decoder;
 	for (uint32 i = 0; i < group->CountElements(); i++) {
 		RTF::Element* element = group->ElementAt(i);
 		if (RTF::Text* part = dynamic_cast<RTF::Text*>(element))
-			text << part->String();
+			decoder.Text(part->String(), text);
 		else if (RTF::Command* command
-				= dynamic_cast<RTF::Command*>(element)) {
-			uint32 c;
-			if (strcmp(command->Name(), "u") == 0 && command->HasOption()) {
-				if (join_utf16(&pendingHigh, command->Option(), &c))
-					append_code_point(text, c);
-			} else if (strcmp(command->Name(), "'") == 0)
-				append_code_point(text, code_page_1252(command->Option()));
-		}
+				= dynamic_cast<RTF::Command*>(element))
+			decoder.Command(command, text);
 	}
 	text.Trim();
 	return text;
@@ -1028,8 +1107,8 @@ DocumentReader::_Picture(RTF::Group* group)
 		else if (strcmp(name, "bin") == 0)
 			return;
 	}
-	// Pictures in a table cell, and other formats, are left out.
-	if (mimeType == NULL || fCell != NULL || fInTable)
+	// Pictures in a note, and other formats, are left out.
+	if (mimeType == NULL || fNote != NULL)
 		return;
 	std::vector<uint8> bytes;
 	int high = -1;
@@ -1061,12 +1140,14 @@ DocumentReader::_Picture(RTF::Group* group)
 	image->SetFormat(format);
 
 	// The picture stands before the paragraph it was in; text before it
-	// stays in a paragraph of its own.
-	if (!fRows.empty())
+	// stays in a paragraph of its own. In a table it goes into the cell.
+	if (fInTable && fCell == NULL)
+		_StartCell();
+	if (fCell == NULL && !fRows.empty())
 		_FlushTable();
 	if (fParagraph->Length() > 0)
 		_EndParagraph();
-	BFlow* body = fSection->Flow(B_BODY_FLOW);
+	BFlow* body = _ParagraphFlow();
 	int32 index = body->CountBlocks();
 	for (int32 b = 0; b < body->CountBlocks(); b++) {
 		if (body->BlockAt(b) == fParagraph)
@@ -1162,21 +1243,24 @@ DocumentReader::Command(RTF::Command* command)
 		fSkip = fState.unicodeSkip;
 		return;
 	}
-	// Only a \u right after a high half completes the pair.
-	fPendingHigh = 0;
-	if (strcmp(name, "'") == 0) {
-		if (!_Skipping())
-			_AppendCodePoint(code_page_1252(option));
-		return;
-	}
 	if (strcmp(name, "uc") == 0) {
 		fState.unicodeSkip = hasOption ? option : 1;
 		return;
 	}
-	if (strcmp(name, "\\") == 0 || strcmp(name, "{") == 0
-		|| strcmp(name, "}") == 0) {
-		if (!_Skipping())
-			_Append(BString(name));
+	// The fallback of a \u, written as \' or an escaped symbol, is
+	// skipped before the pair is broken: the low half still follows.
+	bool symbol = strcmp(name, "'") == 0 || strcmp(name, "\\") == 0
+		|| strcmp(name, "{") == 0 || strcmp(name, "}") == 0;
+	if (symbol && _Skipping())
+		return;
+	// Only a \u right after a high half completes the pair.
+	fPendingHigh = 0;
+	if (strcmp(name, "'") == 0) {
+		_AppendCodePoint(code_page_1252(option));
+		return;
+	}
+	if (symbol) {
+		_Append(BString(name));
 		return;
 	}
 	struct { const char* name; uint32 c; } kSymbols[] = {
@@ -1442,8 +1526,89 @@ struct color_less {
 };
 
 
+/*!	The RTF being written: kept in a buffer that goes to the target every
+	64 KiB. The first error stays; a string that did not grow means the
+	memory ran out.
+*/
+class Output {
+public:
+	Output(BDataIO& target)
+		:
+		fTarget(target),
+		fStatus(B_OK)
+	{
+	}
+
+	Output& operator<<(const char* text)
+	{
+		if (text != NULL && text[0] != '\0')
+			_Append(text, strlen(text));
+		return *this;
+	}
+
+	Output& operator<<(const BString& text)
+	{
+		if (text.Length() > 0)
+			_Append(text.String(), text.Length());
+		return *this;
+	}
+
+	Output& operator<<(char c)
+	{
+		_Append(&c, 1);
+		return *this;
+	}
+
+	Output& operator<<(int32 value)
+	{
+		char number[16];
+		_Append(number, snprintf(number, sizeof(number), "%" B_PRId32,
+			value));
+		return *this;
+	}
+
+	status_t Finish()
+	{
+		_Flush();
+		return fStatus;
+	}
+
+private:
+	void _Append(const char* text, int32 length)
+	{
+		if (fStatus != B_OK || length <= 0)
+			return;
+		int32 before = fBuffer.Length();
+		fBuffer.Append(text, length);
+		if (fBuffer.Length() != before + length) {
+			fStatus = B_NO_MEMORY;
+			return;
+		}
+		if (fBuffer.Length() >= 64 * 1024)
+			_Flush();
+	}
+
+	void _Flush()
+	{
+		if (fStatus != B_OK || fBuffer.Length() == 0)
+			return;
+		ssize_t written = fTarget.Write(fBuffer.String(), fBuffer.Length());
+		if (written < 0)
+			fStatus = written;
+		else if (written != fBuffer.Length())
+			fStatus = B_IO_ERROR;
+		fBuffer.Truncate(0);
+	}
+
+	BDataIO&	fTarget;
+	BString		fBuffer;
+	status_t	fStatus;
+};
+
+
+template<typename Out>
 static void
-escape_text(BString& out, const char* text, int32 length)
+escape_text(Out& out, const char* text, int32 length)
 {
 	for (int32 i = 0; i < length;) {
 		uint32 c;
@@ -1473,10 +1638,21 @@ escape_text(BString& out, const char* text, int32 length)
 }
 
 
+template<typename Out>
 static void
-escape_info(BString& out, const char* text)
+escape_info(Out& out, const char* text)
 {
 	escape_text(out, text, strlen(text));
+}
+
+
+//! Text for a "quoted" field argument: \" and \\ inside.
+static BString
+field_quoted(const char* text)
+{
+	BString quoted(text);
+	quoted.CharacterEscape("\\\"", '\\');
+	return quoted;
 }
 
 
@@ -1543,9 +1719,12 @@ struct Tables {
 };
 
 
+static const char* picture_kind(const BImageBlock* image);
+
+
 class Writer {
 public:
-	Writer(const BDocument& document, Tables& tables, BString& out)
+	Writer(const BDocument& document, Tables& tables, Output& out)
 		:
 		fDocument(document),
 		fTables(tables),
@@ -1569,7 +1748,7 @@ private:
 	void _Paragraph(const BParagraph* paragraph,
 		const document_location& position, bool inTable);
 	void _Table(const BTable* table, int32 section, int32 block);
-	void _Image(const BImageBlock* image);
+	void _Image(const BImageBlock* image, bool inTable = false);
 	void _Field(const character_attributes& a,
 		const document_location& position);
 	void _Note(int32 id);
@@ -1577,7 +1756,7 @@ private:
 
 	const BDocument&	fDocument;
 	Tables&				fTables;
-	BString&			fOut;
+	Output&				fOut;
 	bool				fOpen;
 	bool				fNoteMark;
 		// the next paragraph starts with the note's number
@@ -1646,10 +1825,10 @@ Writer::_Paragraph(const BParagraph* paragraph,
 				fOut << "{\\field{\\*\\fldinst HYPERLINK ";
 				if (url[0] == '#') {
 					fOut << "\\\\l \"";
-					escape_info(fOut, url + 1);
+					escape_info(fOut, field_quoted(url + 1).String());
 				} else {
 					fOut << '"';
-					escape_info(fOut, url);
+					escape_info(fOut, field_quoted(url).String());
 				}
 				fOut << "\"}{\\fldrslt ";
 			}
@@ -1725,7 +1904,10 @@ Writer::_Field(const character_attributes& a,
 			}
 		} else
 			fOut << "{\\field{\\*\\fldinst PAGEREF ";
-		escape_info(fOut, name);
+		// Quoted, so a name with a space stays whole.
+		fOut << '"';
+		escape_info(fOut, field_quoted(name).String());
+		fOut << '"';
 		fOut << " \\\\h";
 		if (a.field_form == B_REFERENCE_DIRECTION) {
 			fOut << " \\\\p";
@@ -1804,7 +1986,7 @@ Writer::_Contents(const BContentsBlock* contents)
 
 //! The page of a section, as section properties.
 static void
-section_properties(BString& out, const page_setup& page)
+section_properties(Output& out, const page_setup& page)
 {
 	out << "\\sectd\\pgwsxn" << twips(page.width) << "\\pghsxn"
 		<< twips(page.height) << "\\marglsxn" << twips(page.left_margin)
@@ -1864,6 +2046,19 @@ Writer::_Table(const BTable* table, int32 section, int32 block)
 			bool first = true;
 			for (int32 b = 0; b < cell->CountBlocks(); b++) {
 				const BBlock* item = cell->BlockAt(b);
+				if (item->Kind() == B_IMAGE_BLOCK) {
+					const BImageBlock* image
+						= static_cast<const BImageBlock*>(item);
+					if (picture_kind(image) == NULL)
+						continue;
+					if (!first)
+						fOut << "\\par\n";
+					_Image(image, true);
+					// The next paragraph is the one the picture stands
+					// in; a caption is a paragraph of its own.
+					first = image->Caption()[0] == '\0';
+					continue;
+				}
 				if (item->Kind() != B_PARAGRAPH_BLOCK)
 					continue;
 				if (!first)
@@ -1883,22 +2078,32 @@ Writer::_Table(const BTable* table, int32 section, int32 block)
 }
 
 
-void
-Writer::_Image(const BImageBlock* image)
+//! RTF readers know PNG and JPEG; other pictures are left out.
+static const char*
+picture_kind(const BImageBlock* image)
 {
-	// RTF readers know PNG and JPEG; other pictures are left out.
-	const char* kind = NULL;
+	if (image->DataSize() == 0)
+		return NULL;
 	if (strcmp(image->MimeType(), "image/png") == 0)
-		kind = "\\pngblip";
-	else if (strcmp(image->MimeType(), "image/jpeg") == 0)
-		kind = "\\jpegblip";
-	if (kind == NULL || image->DataSize() == 0)
+		return "\\pngblip";
+	if (strcmp(image->MimeType(), "image/jpeg") == 0)
+		return "\\jpegblip";
+	return NULL;
+}
+
+
+void
+Writer::_Image(const BImageBlock* image, bool inTable)
+{
+	const char* kind = picture_kind(image);
+	if (kind == NULL)
 		return;
+	const char* table = inTable ? "\\intbl" : "";
 	static const char* kAlignment[] = { "\\ql", "\\qc", "\\qr", "\\qj" };
 	const image_format& format = image->Format();
 	int32 alignment = format.alignment >= 0 && format.alignment <= 3
 		? format.alignment : 0;
-	fOut << "\\pard" << kAlignment[alignment] << "{\\pict" << kind
+	fOut << "\\pard" << table << kAlignment[alignment] << "{\\pict" << kind
 		<< "\\picw" << (int32)round_measure(format.width * 4 / 3)
 		<< "\\pich" << (int32)round_measure(format.height * 4 / 3)
 		<< "\\picwgoal" << twips(format.width)
@@ -1917,9 +2122,11 @@ Writer::_Image(const BImageBlock* image)
 		fOut << line << '\n';
 	}
 	fOut << "}";
-	fOpen = true;
+	if (!inTable)
+		fOpen = true;
 	if (image->Caption()[0] != '\0') {
-		fOut << "\\par\n\\pard" << kAlignment[alignment] << "{\\i ";
+		fOut << "\\par\n\\pard" << table << kAlignment[alignment]
+			<< "{\\i ";
 		escape_info(fOut, image->Caption());
 		fOut << '}';
 	}
@@ -1988,7 +2195,8 @@ document_to_rtf(const BDocument& document, BPositionIO& target)
 			= tables.colors.begin(); it != tables.colors.end(); it++)
 		it->second = colorIndex++;
 
-	BString out("{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1\n{\\fonttbl");
+	Output out(target);
+	out << "{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1\n{\\fonttbl";
 	for (size_t f = 0; f < tables.fonts.size(); f++) {
 		out << "{\\f" << (int32)f << "\\fnil ";
 		// ';' ends the name in the font table; one in the name is
@@ -2046,8 +2254,5 @@ document_to_rtf(const BDocument& document, BPositionIO& target)
 	writer.EndParagraph();
 	out << "}\n";
 
-	ssize_t written = target.Write(out.String(), out.Length());
-	if (written < 0)
-		return written;
-	return written == out.Length() ? B_OK : B_IO_ERROR;
+	return out.Finish();
 }

@@ -1614,7 +1614,7 @@ Reader::_Append(const char* text, size_t length,
 		BParagraph* rest = new(std::nothrow) BParagraph(fBaseText.attributes);
 		if (rest == NULL)
 			throw (status_t)B_NO_MEMORY;
-		rest->SetAttributes(attributes, B_PARAGRAPH_ALL | B_PARAGRAPH_STYLE
+		rest->SetAttributes(attributes, B_PARAGRAPH_LOOK | B_PARAGRAPH_STYLE
 			| B_PARAGRAPH_DIRECT | B_PARAGRAPH_LIST | B_PARAGRAPH_FLAGS);
 		int32 count = fParagraph->CountTabStops();
 		if (count > 0) {
@@ -2050,7 +2050,7 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 					_ReadText(child.child("w:r").child("w:rPr"), direct);
 					properties.Apply(direct);
 					properties.attributes.direct |= direct.mask
-						& B_CHARACTER_ALL;
+						& B_CHARACTER_LOOK;
 					_EmitField(field, properties);
 				}
 			} else if (field.link != 0) {
@@ -2163,7 +2163,7 @@ Reader::_Paragraph(pugi::xml_node node)
 	// has no style; what differs from the document's defaults is its own.
 	std::map<std::string, int32>::iterator id = fStyleIDs.find(styleName);
 	paragraph.attributes.style = id != fStyleIDs.end() ? id->second : 0;
-	uint32 directMask = direct.mask & (B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS);
+	uint32 directMask = direct.mask & B_PARAGRAPH_LOOK;
 	if (paragraph.attributes.style == 0) {
 		paragraph_attributes defaults;
 		default_paragraph_attributes(&defaults);
@@ -2229,7 +2229,7 @@ Reader::_Paragraph(pugi::xml_node node)
 		before.attributes.style = oldID != fStyleIDs.end()
 			? oldID->second : 0;
 		before.attributes.direct = oldDirect.mask
-			& (B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS);
+			& B_PARAGRAPH_LOOK;
 		before.attributes.list = before.numbering > 0
 			? _List(before.numbering) : 0;
 		before.attributes.list_level = std::max<int32>(0, before.level);
@@ -2274,9 +2274,9 @@ Reader::_Paragraph(pugi::xml_node node)
 		_ReadText(pPr.child("w:rPr"), mark);
 		TextProperties look = text;
 		look.Apply(mark);
-		look.attributes.direct = mark.mask & B_CHARACTER_ALL;
+		look.attributes.direct = mark.mask & B_CHARACTER_LOOK;
 		fParagraph->SetCharacterAttributes(0, 0, look.attributes,
-			B_CHARACTER_ALL | B_CHARACTER_STYLE | B_CHARACTER_DIRECT);
+			B_CHARACTER_LOOK | B_CHARACTER_STYLE | B_CHARACTER_DIRECT);
 	}
 
 	// A paragraph in the Caption style right after a picture is its
@@ -2737,6 +2737,9 @@ Reader::_TextBoxFlow(pugi::xml_node content, BShapeBlock* shape)
 		delete shape;
 		throw;
 	}
+	// Review 1.14: a picture in a text box is not kept; the note says so.
+	if (!fPendingImages.empty())
+		_Lose("pictures");
 	for (size_t i = 0; i < fPendingImages.size(); i++)
 		delete fPendingImages[i];
 	fPendingImages.swap(outer);
@@ -3870,7 +3873,7 @@ Reader::_KeepField(pugi::xml_node begin, pugi::xml_node* last,
 	TextProperties direct;
 	_ReadText(begin.child("w:rPr"), direct);
 	properties.Apply(direct);
-	properties.attributes.direct |= direct.mask & B_CHARACTER_ALL;
+	properties.attributes.direct |= direct.mask & B_CHARACTER_LOOK;
 	int32 id = _KeepMarkup(begin, end, shown.c_str(), flags);
 	if (id == 0)
 		return false;
@@ -3891,7 +3894,7 @@ Reader::_KeepSimpleField(pugi::xml_node field, const TextProperties& text)
 	TextProperties direct;
 	_ReadText(field.child("w:r").child("w:rPr"), direct);
 	properties.Apply(direct);
-	properties.attributes.direct |= direct.mask & B_CHARACTER_ALL;
+	properties.attributes.direct |= direct.mask & B_CHARACTER_LOOK;
 	int32 id = _KeepMarkup(field, field, shown.c_str(), B_KEPT_FIELD);
 	if (id == 0)
 		return false;
@@ -4585,14 +4588,20 @@ Reader::_Table(pugi::xml_node node)
 				entry.merge = strcmp(merge.attribute("w:val").value(),
 					"restart") == 0 ? 1 : 2;
 			}
-			if (column >= kMaxColumns)
+			if (column >= kMaxColumns) {
+				// Review 1.14: the cells past the limit are lost.
+				_Lose("table rows");
 				break;
+			}
 			entry.span = std::min(entry.span, kMaxColumns - column);
 			cells.push_back(entry);
 			column += entry.span;
 		}
 		columns = std::max(columns, column);
 		rows.push_back(cells);
+		if (static_cast<int32>(rows.size()) >= kMaxRows
+			&& row.next_sibling("w:tr"))
+			_Lose("table rows");
 	}
 	if (rows.empty())
 		return;

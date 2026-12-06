@@ -172,7 +172,8 @@ PageView::PageView(BDocument* document, BEditHistory* history)
 	fScrollRunner(NULL),
 	fCursorKind(-1),
 	fEquation(0),
-	fEquationNormal(false)
+	fEquationNormal(false),
+	fGeneration(0)
 {
 	fAnchor = fCaret = fDocument->StartLocation();
 	fImage = fCaret;
@@ -630,6 +631,22 @@ PageView::SelectAll()
 	document_extent range;
 	range.start = fDocument->StartLocation();
 	range.end = fDocument->EndLocation();
+	BDocumentKit::BFlow* flow = fDocument->FlowAt(fCaret);
+	if (flow != NULL && flow->CountBlocks() > 0
+		&& (fCaret.flow != BDocumentKit::B_BODY_FLOW || fCaret.cell != 0)) {
+		// Review 1.5: in a header, footer, note or table cell, the text of
+		// that flow only.
+		range.start = range.end = fCaret;
+		int32& first = fCaret.cell != 0 ? range.start.cell_block
+			: range.start.block;
+		int32& last = fCaret.cell != 0 ? range.end.cell_block
+			: range.end.block;
+		first = 0;
+		range.start.offset = 0;
+		last = flow->CountBlocks() - 1;
+		BParagraph* paragraph = fDocument->ParagraphAt(range.end);
+		range.end.offset = paragraph != NULL ? paragraph->Length() : 0;
+	}
 	Select(range);
 }
 
@@ -977,6 +994,19 @@ PageView::_DocumentChanged()
 void
 PageView::DocumentReplaced()
 {
+	// Review 1.6: nothing of the old document may act on the new one: the
+	// comment card closes without a change, the input method stops, a
+	// drag and its scrolling end.
+	_DropEditor();
+	fChosenComment = 0;
+	fGeneration++;
+	_CancelInputMethod();
+	delete fScrollRunner;
+	fScrollRunner = NULL;
+	fDropShown = false;
+	fClickMode = 0;
+	fHitRects.clear();
+	fCurrentHitRects.clear();
 	fAnchor = fCaret = fDocument->StartLocation();
 	fImageSelected = false;
 	fTypingValid = false;
@@ -1009,6 +1039,10 @@ PageView::Do(BDocumentEdit* edit)
 				writan_author().String(), time(NULL));
 		}
 	}
+	// Review 1.27: the comment card's empty comment is no longer the
+	// newest edit, and a drag started before moves no text.
+	fEditorEdit = NULL;
+	fGeneration++;
 	status_t status = fHistory->Do(fDocument, edit);
 	if (status != B_OK) {
 		// B31: the edit says why. B_BAD_VALUE is a change that doesn't
@@ -1038,6 +1072,8 @@ PageView::Undo()
 	document_extent selection;
 	if (fHistory->Undo(fDocument, &selection) != B_OK)
 		return;
+	fEditorEdit = NULL;
+	fGeneration++;
 	fImageSelected = false;
 	fAnchor = selection.start;
 	fCaret = selection.end;
@@ -1052,6 +1088,8 @@ PageView::Redo()
 	document_extent selection;
 	if (fHistory->Redo(fDocument, &selection) != B_OK)
 		return;
+	fEditorEdit = NULL;
+	fGeneration++;
 	fImageSelected = false;
 	fAnchor = selection.start;
 	fCaret = selection.end;
@@ -2012,6 +2050,7 @@ PageView::_StartDrag(BPoint where)
 	BMessage drag(B_MIME_DATA);
 	_AddSelectionData(&drag);
 	drag.AddPointer("writan:source", this);
+	drag.AddInt32("writan:generation", (int32)fGeneration);
 	fDragRange = Selection();
 	BRect frame;
 	for (size_t i = 0; i < fSelectionRects.size(); i++)
@@ -2058,9 +2097,12 @@ PageView::_Dropped(BMessage* message)
 	// A drag out of this page moves the text; with Control or Option it
 	// is copied.
 	void* source = NULL;
+	int32 generation = -1;
 	if (!message->IsSourceRemote()
 		&& message->FindPointer("writan:source", &source) == B_OK
 		&& source == this
+		&& message->FindInt32("writan:generation", &generation) == B_OK
+		&& (uint32)generation == fGeneration
 		&& (modifiers() & (B_CONTROL_KEY | B_OPTION_KEY)) == 0) {
 		_MoveRange(fDragRange, position);
 		return;
@@ -2173,6 +2215,8 @@ PageView::_MoveRange(const document_extent& range,
 		delete first;
 		delete second;
 		fHistory->Clear();
+		fEditorEdit = NULL;
+		fGeneration++;
 		_DocumentChanged();
 		return;
 	}
@@ -3051,6 +3095,27 @@ PageView::_PlaceEditor()
 		fEditor->SetTextRect(fEditor->Bounds().InsetByCopy(2, 2));
 		return;
 	}
+}
+
+
+/*!	Closes the comment card without a change to the document (review 1.6):
+	the document it was made for is gone.
+*/
+void
+PageView::_DropEditor()
+{
+	if (fEditor != NULL) {
+		static_cast<CommentEditor*>(fEditor)->SetClosing();
+		BTextView* editor = fEditor;
+		fEditor = NULL;
+		editor->RemoveSelf();
+		delete editor;
+		MakeFocus(true);
+	}
+	fEditorComment = 0;
+	fEditorMode = 0;
+	fEditorEdit = NULL;
+	fEditorRange = document_extent();
 }
 
 
