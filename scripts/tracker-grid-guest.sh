@@ -44,6 +44,20 @@ show() { echo "$1: $(cat "$1" 2>&1)"; }
 typeword() {
 	for c in $(echo "$1" | sed 's/./& /g'); do say "key $c"; sleep 0.3; done
 }
+# disk <name>: the test disk made by scripts/tracker-grid-root.sh (as root,
+# before Sign in) is mounted at /boot/home/mnt/<name>
+disk() {
+	k=0
+	while [ $k -lt 60 ] && [ ! -f /boot/home/mnt/ready ]; do
+		sleep 1; k=$((k + 1))
+	done
+	grep -q "^$1 ok" /boot/home/mnt/ready 2> /dev/null
+}
+diskstate() {
+	disk "$1"
+	[ -f /boot/home/mnt/ready ] || { echo "no ready file"; return; }
+	grep "^$1" /boot/home/mnt/ready | tr '\n' ' '
+}
 grid() {
 	hey $T R5gs 2> /dev/null | grep -i "AlignToGrid\|AutoArrange" \
 		| tr -s ' \n' ' '
@@ -118,14 +132,14 @@ note "after AutoArrange off: $(grid)"
 /boot/system/preferences/Settings --page deskbar > /dev/null 2>&1 &
 sleep 8
 # it must fit 1030 x 610 at font 12 without a scroll bar
-note "settings frame: $(hey -s application/x-vnd.R5OS-Settings get Frame of Window 0 2>&1 | tr -s ' \n' ' ')"
-note "font: $(hey -s application/x-vnd.R5OS-Settings get Font of Window 0 2>&1 | head -1)"
+note "settings frame: $(hey application/x-vnd.R5OS-Settings get Frame of Window 0 2>&1 | tr -s ' \n' ' ')"
+note "font: $(hey application/x-vnd.R5OS-Settings get Font of Window 0 2>&1 | head -1)"
 shot grid-settings-page
 hey -s application/x-vnd.R5OS-Settings quit > /dev/null 2>&1; sleep 2
 
 # ---- Quick Preview: the window next to the Tracker window ---------------------
 QP=application/x-vnd.R5-QuickPreview
-note "quick preview before: $(hey -s $QP get Window 0 > /dev/null 2>&1 && echo open || echo none)"
+note "quick preview before: $(hey $QP get Window 0 > /dev/null 2>&1 && echo open || echo none)"
 hey -s $QP quit > /dev/null 2>&1; sleep 2
 hey $T set Active of Window gt to true > /dev/null 2>&1; sleep 1
 note "select: $($tc select gt $d/b-picture.png)"
@@ -144,10 +158,10 @@ hey $T set Active of Window gt to true > /dev/null 2>&1; sleep 1
 note "select text: $($tc select gt $d/a-notes.txt)"
 say "key spc"; sleep 6
 shot qp-text
-note "quick preview text: $(hey -s $QP get Text of View text of Window 0 2>&1 | tr -s ' \n' ' ' | cut -c1-200)"
-note "quick preview active: $(hey -s $QP get Active of Window 0 2>&1 | tr -s ' \n' ' ' | cut -c1-120)"
+note "quick preview text: $(hey $QP get Text of View text of Window 0 2>&1 | tr -s ' \n' ' ' | cut -c1-200)"
+note "quick preview active: $(hey $QP get Active of Window 0 2>&1 | tr -s ' \n' ' ' | cut -c1-120)"
 hey -s $QP quit > /dev/null 2>&1; sleep 3
-note "quick preview after quit: $(hey -s $QP get Window 0 > /dev/null 2>&1 && echo open || echo none)"
+note "quick preview after quit: $(hey $QP get Window 0 > /dev/null 2>&1 && echo open || echo none)"
 
 # ---- Align to grid: how long it takes (review of #4877) ----------------------
 dk=$(finddir B_DESKTOP_DIRECTORY 2> /dev/null)
@@ -237,11 +251,8 @@ hey $T quit Window ft1 > /dev/null 2>&1
 hey $T quit Window ft2 > /dev/null 2>&1; sleep 2
 
 # ---- B2: a Replace that fails (disk full) keeps the old file ----------------
-dd if=/dev/zero of=/boot/home/small.img bs=1024 count=4096 2> /dev/null
-dev=$(diskimage register /boot/home/small.img 2>&1 | sed -n 's/.*\(\/dev\/[^ "]*\).*/\1/p' | head -1)
-note "B2 disk image: $dev"
-if [ -n "$dev" ] && mkfs -t bfs -q "$dev" small > /dev/null 2>&1 \
-		&& mkdir -p /boot/home/mnt/small && mount -t bfs "$dev" /boot/home/mnt/small; then
+note "B2 disk: $(diskstate small)"
+if disk small; then
 	echo old > /boot/home/mnt/small/keep.txt
 	dd if=/dev/zero of=/boot/home/mnt/small/gap bs=1024 count=600 2> /dev/null
 	dd if=/dev/zero of=/boot/home/mnt/small/fill bs=65536 2> /dev/null
@@ -261,10 +272,8 @@ if [ -n "$dev" ] && mkfs -t bfs -q "$dev" small > /dev/null 2>&1 \
 	note "B2 $(show /boot/home/mnt/small/keep.txt) (want old)"
 	note "B2 left over: $(ls -a /boot/home/mnt/small | grep r5-replace | tr '\n' ' ') (want nothing)"
 	hey $T quit Window fb > /dev/null 2>&1
-	unmount /boot/home/mnt/small 2> /dev/null
-	diskimage unregister /boot/home/small.img > /dev/null 2>&1
 else
-	note "B2 not run: could not make the small disk"
+	note "B2 not run: no small disk"
 fi
 note "B2 Shared rights: not run, the guest script runs as the administrator"
 
@@ -313,11 +322,8 @@ note "A1 undo: $($tc undo src)"; sleep 6
 note "A1 after undo: $(show $m/src/m/inner.txt) (want inner); dst/m $(ls $m/dst/m | tr '\n' '|') (want other.txt only)"
 hey $T quit Window src > /dev/null 2>&1; sleep 2
 # ==== review of #4934 (#4935): other disks, links on FAT, a large drop =======
-dd if=/dev/zero of=/boot/home/vol2.img bs=1024 count=32768 2> /dev/null
-v2=$(diskimage register /boot/home/vol2.img 2>&1 | sed -n 's/.*\(\/dev\/[^ "]*\).*/\1/p' | head -1)
-note "second disk image: $v2"
-if [ -n "$v2" ] && mkfs -t bfs -q "$v2" vol2 > /dev/null 2>&1 \
-		&& mkdir -p /boot/home/mnt/vol2 && mount -t bfs "$v2" /boot/home/mnt/vol2; then
+note "second disk: $(diskstate vol2)"
+if disk vol2; then
 	# ---- F1, F4: Keep both on a move to another disk, then undo ----------
 	v=/boot/home/fv
 	mkdir -p $v/src/k /boot/home/mnt/vol2/dst/k
@@ -341,29 +347,26 @@ if [ -n "$v2" ] && mkfs -t bfs -q "$v2" vol2 > /dev/null 2>&1 \
 	hey $T quit Window src > /dev/null 2>&1; sleep 2
 
 	# ---- F3: Trash from two disks in one go, then undo ---------------------
-	# The Desktop shows the Desktop folder of every disk; the disk is
-	# mounted again so Tracker sees the new folder.
-	mkdir -p /boot/home/mnt/vol2/home/Desktop
-	echo boot > "$dk/tz1.txt"; echo vol2 > /boot/home/mnt/vol2/home/Desktop/tz2.txt
-	echo decoy > "$trash/tz2.txt"
-	unmount /boot/home/mnt/vol2 && mount -t bfs "$v2" /boot/home/mnt/vol2; sleep 8
+	# The Desktop shows the Desktop folder of every disk; the root script
+	# made the second disk's one before Tracker started.
+	echo boot > "$dk/tz1.txt"
+	echo decoy > "$trash/tz2.txt"; sleep 4
 	note "F3 trash: $($tc select Desktop "$dk/tz1.txt" /boot/home/mnt/vol2/home/Desktop/tz2.txt) $($tc trash Desktop)"
 	sleep 6
 	note "F3 undo: $($tc undo Desktop)"; sleep 8
 	note "F3 $(show "$dk/tz1.txt") (want boot) $(show /boot/home/mnt/vol2/home/Desktop/tz2.txt) (want vol2)"
 	note "F3 $(show "$trash/tz2.txt") (want decoy, still in the boot Trash)"
 	rm -f "$dk/tz1.txt" "$trash/tz2.txt"
-	unmount /boot/home/mnt/vol2 2> /dev/null
-	diskimage unregister /boot/home/vol2.img > /dev/null 2>&1
 else
-	note "F1-F4 not run: could not make the second disk"
+	note "F1-F4 not run: no second disk"
 fi
 
-dd if=/dev/zero of=/boot/home/fat.img bs=1024 count=16384 2> /dev/null
-fd=$(diskimage register /boot/home/fat.img 2>&1 | sed -n 's/.*\(\/dev\/[^ "]*\).*/\1/p' | head -1)
-note "FAT disk image: $fd"
-if [ -n "$fd" ] && mkfs -t fat -q "$fd" FATTEST > /dev/null 2>&1 \
-		&& mkdir -p /boot/home/mnt/fat && mount -t fat "$fd" /boot/home/mnt/fat; then
+note "FAT disk: $(diskstate fat)"
+fatwrite=no
+disk fat && touch /boot/home/mnt/fat/.w 2> /dev/null && fatwrite=yes
+rm -f /boot/home/mnt/fat/.w
+note "FAT disk writable for the signed-in account: $fatwrite"
+if [ $fatwrite = yes ]; then
 	# ---- O1: a link that replaces a file on FAT keeps the file -------------
 	mkdir -p /boot/home/fl
 	echo old > /boot/home/mnt/fat/lk.txt; echo new > /boot/home/fl/lk.txt
@@ -390,10 +393,8 @@ if [ -n "$fd" ] && mkfs -t fat -q "$fd" FATTEST > /dev/null 2>&1 \
 	say "key ret"; sleep 4
 	note "O4 after Enter: $(ls /boot/home/mnt/fat/rn | tr '\n' '|') (want trip 1.jpg and trip 2.jpg)"
 	hey $T quit Window rn > /dev/null 2>&1; sleep 2
-	unmount /boot/home/mnt/fat 2> /dev/null
-	diskimage unregister /boot/home/fat.img > /dev/null 2>&1
 else
-	note "O1, O4 not run: could not make the FAT disk"
+	note "O1, O4 not run: the FAT disk is not writable for the signed-in account"
 fi
 
 # ---- G3: a drop of 500 icons into another window, Align to grid on ----------
