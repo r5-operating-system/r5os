@@ -8609,7 +8609,13 @@ BPoseView::_SetPreviewButton(BPose* pose, int32 index)
 {
 	BRect frame;
 	node_ref node;
-	if (pose != NULL && index >= 0 && quick_preview_installed()) {
+	// not on a folder, a disk or a link to a folder (owner, 6 Dec 2026)
+	Model* target = pose != NULL ? pose->TargetModel() : NULL;
+	if (target != NULL && target->IsSymLink() && target->LinkTo() != NULL)
+		target = target->LinkTo();
+	bool folder = target != NULL && (target->IsDirectory()
+		|| target->IsVolume() || target->IsRoot());
+	if (pose != NULL && index >= 0 && !folder && quick_preview_installed()) {
 		frame = _PreviewButtonFrame(pose, index);
 		node = *pose->TargetModel()->NodeRef();
 	}
