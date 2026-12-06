@@ -92,14 +92,15 @@ note "after icon view: tracker $(alive)"
 
 # ---- a drop lands on the nearest grid spot -----------------------------------
 # the second icon (around x 120), dropped off the grid, lower right
-# (icons are grabbed at their upper left: the preview button is on the
-# lower right, and a press there opens Quick Preview)
+# (icons are grabbed at their upper left, away from the preview button)
 say "drag $((L + 110)) $((P + 16)) $((L + 147)) $((P + 133))"; sleep 4
 shot grid-drop-snaps
-# the third icon dropped on the first one: it takes the nearest free spot
-say "drag $((L + 206)) $((P + 16)) $((L + 16)) $((P + 18))"; sleep 4
+# the third icon dropped next to the first one (a folder), on its grid spot
+# but not on the folder itself, which would move it into the folder: it
+# takes the nearest free spot
+say "drag $((L + 206)) $((P + 16)) $((L + 56)) $((P + 40))"; sleep 4
 shot grid-drop-occupied
-note "after drops: tracker $(alive)"
+note "after drops: tracker $(alive); in gt $(ls $d | tr '\n' '|') (want b-picture.png still there)"
 
 # ---- the menu items ----------------------------------------------------------
 say "rclick $((L + 450)) $((P + 300))"; sleep 3
