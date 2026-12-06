@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-06 - Network: DHCPv6 reply checks from Janos Szenfner, host test
+
+- Problem: #4913 (Janos Szenfner) makes the DHCPv6 client check answers before it uses them (entry below). The pull request was built for `net_server` only; nothing had run the new checks.
+- What changed: the commit of #4913 as it is, with Janos Szenfner as the author, and a host test, `scripts/dhcpv6-host-test/run.sh`. The test compiles the real `distro/network/DHCPv6Client.cpp` with the host `g++` against small stand-ins for the Haiku headers, and feeds `_HandleReply()` crafted Advertise and Reply packets: a valid Advertise and Reply, a wrong transaction ID, no server ID, no client ID, another client's ID, a truncated last option, a multicast and a link-local IA address, preferred above valid, a one-byte status option, DNS servers that must be dropped (`::`, `::1`, multicast, IPv4-mapped) next to a link-local and a global one, a Rebind reply, the client ID in our own Solicit, and 1000 transaction IDs.
+- Review: the checks follow RFC 8415 sections 16.3 and 16.10. Two small points left as they are: a server DUID longer than 128 bytes (the RFC allows 130 with the type) does not fit `fServerId` and such an answer is now ignored instead of used; a random transaction ID can be 0, which nothing treats as special.
+- Tested: host test (Linux, `g++`): 15 of 15 pass with this change. The same test against the client on `main` before this change fails 9 of them, the new checks.
+- Not tested: no image build, no QEMU boot, no DHCPv6 server or relay, no renewal, no real LAN. This container has no Haiku toolchain, no QEMU, and no access to the Haiku package hosts. ARM64 and RISC-V not built.
+
 ## 2026-12-04 - Network: DHCPv6 answers are checked before use
 
 - Problem: the DHCPv6 client checked the message type and transaction ID,
