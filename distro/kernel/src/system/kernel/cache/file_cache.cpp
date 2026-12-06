@@ -197,16 +197,39 @@ PrecacheIO::IOFinished(status_t status, bool partialTransfer,
 {
 	fCache->Lock();
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	// Make successfully loaded pages accessible again (partially
-	// transferred pages are considered failed)
-	phys_size_t pagesTransferred
-		= (bytesTransferred + B_PAGE_SIZE - 1) / B_PAGE_SIZE;
-
-	if ((fOffset + (off_t)bytesTransferred) > fCache->virtual_end)
-		bytesTransferred = fCache->virtual_end - fOffset;
+	// transferred pages are considered failed).
+	// R5: a failed read counts no bytes. The end of the file is read here,
+	// under the cache lock, and the count is clamped to it before the pages
+	// are counted: a truncate may have moved it, even below fOffset. A page
+	// that is only partly read is kept, with the rest zeroed, only when that
+	// rest lies past the end of the file; a short read before the end drops
+	// it instead of caching zeroes as file data.
+	if (status != B_OK)
+		bytesTransferred = 0;
+	const off_t end = fCache->virtual_end;
+	if (end <= fOffset)
+		bytesTransferred = 0;
+	else if (fOffset + (off_t)bytesTransferred > end)
+		bytesTransferred = end - fOffset;
+	const bool reachesEnd = fOffset + (off_t)bytesTransferred >= end;
+	phys_size_t pagesTransferred = reachesEnd
+		? (bytesTransferred + B_PAGE_SIZE - 1) / B_PAGE_SIZE
+		: bytesTransferred / B_PAGE_SIZE;
+	if (pagesTransferred > fPageCount)
+		pagesTransferred = fPageCount;
 
 	for (uint32 i = 0; i < pagesTransferred; i++) {
 		DEBUG_PAGE_ACCESS_START(fPages[i]);
+
+		if (!fPages[i]->busy_io) {
+			// The busy_io flag was cleared. Let the cache handle the rest.
+			fCache->FreeRemovedPage(fPages[i]);
+			continue;
+		}
 
 		if (i == pagesTransferred - 1
 			&& (bytesTransferred % B_PAGE_SIZE) != 0) {
@@ -217,12 +240,7 @@ PrecacheIO::IOFinished(status_t status, bool partialTransfer,
 					+ bytesTouched,
 				0, B_PAGE_SIZE - bytesTouched);
 		}
-
-		if (!fPages[i]->busy_io) {
-			// The busy_io flag was cleared. Let the cache handle the rest.
-			fCache->FreeRemovedPage(fPages[i]);
-			continue;
-		}
+// SPDX-SnippetEnd
 
 		fPages[i]->busy_io = false;
 		fCache->MarkPageUnbusy(fPages[i]);
@@ -1142,7 +1160,8 @@ r5_read_ahead(file_cache_ref* ref, off_t offset, size_t bytes)
 	ref->r5_next_read = end;
 	if (!sequential)
 		ref->r5_ahead_end = 0;
-	else if (end > ref->r5_ahead_end - window / 2
+	else if (ref->disabled_count == 0
+		&& end > ref->r5_ahead_end - window / 2
 		&& end < ref->cache->virtual_end
 		&& low_resource_state(B_KERNEL_RESOURCE_PAGES) == B_NO_LOW_RESOURCE) {
 		from = max_c(end, ref->r5_ahead_end);
@@ -1253,6 +1272,21 @@ r5_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size,
 			}
 		}
 		if (bytesToRead != 0) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The cache is locked here, and was unlocked during the last
+			// read: a file_cache_disable() or a truncate may have happened
+			// since fileSize was read. No pages for a disabled cache, and none
+			// past the current end of the file.
+			if (ref->disabled_count > 0)
+				break;
+			const off_t pageEnd = ROUNDUP(cache->virtual_end, B_PAGE_SIZE);
+			if (lastOffset >= pageEnd)
+				break;
+			if (lastOffset + (off_t)bytesToRead > pageEnd)
+				bytesToRead = (size_t)(pageEnd - lastOffset);
+// SPDX-SnippetEnd
 			// read the part before the current page (or the end of the request)
 			PrecacheIO* io = new(std::nothrow) PrecacheIO(ref, lastOffset,
 				bytesToRead);

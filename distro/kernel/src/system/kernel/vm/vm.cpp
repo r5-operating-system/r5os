@@ -307,24 +307,20 @@ r5_speed_stats_init(void)
 }
 
 
-extern "C" bool
-r5_speed_stats_on(void)
-{
-	return atomic_get(&sR5SpeedStats) == 2;
-}
-
-
 extern "C" void
 r5_speed_report(void)
 {
 	if (atomic_get(&sR5SpeedStats) != 2)
 		return;
 
+	// Faults come on all CPUs at once: only the CPU that moves the report
+	// time on prints the line.
 	bigtime_t now = system_time();
-	if (now - sR5SpeedReport < 30000000LL)
+	bigtime_t last = atomic_get64(&sR5SpeedReport);
+	if (now - last < 30000000LL
+		|| atomic_test_and_set64(&sR5SpeedReport, now, last) != last)
 		return;
 
-	sR5SpeedReport = now;
 	int32 aheadCalls;
 	int32 aheadPages;
 	r5_read_ahead_counts(&aheadCalls, &aheadPages);
@@ -332,7 +328,8 @@ r5_speed_report(void)
 		" cow %" B_PRId32 " total %" B_PRIu32 ", readahead %" B_PRId32
 		" reads %" B_PRId32 " pages\n",
 		atomic_get(&sR5DiskFaults), atomic_get(&sR5ZeroFaults),
-		atomic_get(&sR5CowFaults), sPageFaults, aheadCalls, aheadPages);
+		atomic_get(&sR5CowFaults), (uint32)atomic_get((int32*)&sPageFaults),
+		aheadCalls, aheadPages);
 }
 
 
