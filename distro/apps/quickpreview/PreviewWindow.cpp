@@ -248,8 +248,10 @@ public:
 		fOpen(open)
 	{
 		SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+		// the same room on every side of the buttons, also under and to
+		// the right of Open with (owner, 6 Dec 2026)
 		BLayoutBuilder::Group<>(this, B_HORIZONTAL, B_USE_SMALL_SPACING)
-			.SetInsets(0, B_USE_SMALL_SPACING, 0, 0)
+			.SetInsets(B_USE_SMALL_SPACING)
 			.Add(previous)
 			.Add(next)
 			.AddGlue()
@@ -390,12 +392,15 @@ PreviewWindow::PreviewWindow(BRect frame)
 	fCards->AddView(fPicture);
 	fCards->AddView(textScroll);
 
+	fOpen = new BAppearanceKit::BAccentButton("open", B_TRANSLATE("Open"),
+		new BMessage(kMsgOpen));
+
 	fPrevious = new BButton("previous", "", new BMessage(kMsgPrevious));
 	fNext = new BButton("next", "", new BMessage(kMsgNext));
-	// ordinary buttons with a chevron, square, as tall as a button with a
-	// label on the same row
-	BButton probe("probe", "Open", NULL);
-	float height = probe.PreferredSize().Height();
+	// ordinary buttons with a chevron, square, as tall as Open with on the
+	// same row, so the three line up
+	float height = std::max(fOpen->PreferredSize().Height(),
+		BButton("probe", "Open", NULL).PreferredSize().Height());
 	r5_button_set_glyph(fPrevious, R5_GLYPH_BACK);
 	r5_button_set_glyph(fNext, R5_GLYPH_FORWARD);
 	fPrevious->SetExplicitSize(BSize(height, height));
@@ -403,8 +408,6 @@ PreviewWindow::PreviewWindow(BRect frame)
 	fPrevious->SetToolTip(B_TRANSLATE("Previous file"));
 	fNext->SetToolTip(B_TRANSLATE("Next file"));
 
-	fOpen = new BAppearanceKit::BAccentButton("open", B_TRANSLATE("Open"),
-		new BMessage(kMsgOpen));
 	fBar = new PreviewBar(fPrevious, fNext, fOpen);
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
