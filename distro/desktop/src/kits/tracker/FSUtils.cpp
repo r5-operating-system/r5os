@@ -2478,13 +2478,9 @@ RecursiveMove(BEntry* entry, BDirectory* destDir, CopyLoopControl* loopControl)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	return RecursiveMove(entry, destDir, loopControl, NULL);
-// SPDX-SnippetEnd
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 // `newName` is the free name Trash or Keep both chose: then the folder is
 // moved under that name and never merged (#4931, A3). Every failure is
 // reported, and a folder that still holds something stays (D4).

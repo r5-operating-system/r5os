@@ -3864,13 +3864,9 @@ BContainerWindow::SetupArrangeByMenu(BMenu* parent)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	_MarkGridItems(submenu);
-// SPDX-SnippetEnd
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 void
 BContainerWindow::_AddGridItems(BMenu* menu)
 {
