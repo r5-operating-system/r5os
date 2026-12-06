@@ -4807,6 +4807,8 @@ BPoseView::_AlignToGridNow()
 
 	RecalcExtent();
 	UpdateScrollRange();
+	// icons placed without MoveTo() are drawn too
+	Invalidate();
 }
 
 

@@ -76,10 +76,12 @@ note "after icon view: tracker $(alive)"
 
 # ---- a drop lands on the nearest grid spot -----------------------------------
 # the second icon (around x 120), dropped off the grid, lower right
-say "drag $((L + 120)) $((P + 24)) $((L + 157)) $((P + 141))"; sleep 4
+# (icons are grabbed at their upper left: the preview button is on the
+# lower right, and a press there opens Quick Preview)
+say "drag $((L + 110)) $((P + 16)) $((L + 147)) $((P + 133))"; sleep 4
 shot grid-drop-snaps
 # the third icon dropped on the first one: it takes the nearest free spot
-say "drag $((L + 216)) $((P + 24)) $((L + 26)) $((P + 26))"; sleep 4
+say "drag $((L + 206)) $((P + 16)) $((L + 16)) $((P + 18))"; sleep 4
 shot grid-drop-occupied
 note "after drops: tracker $(alive)"
 
@@ -122,6 +124,9 @@ shot grid-settings-page
 hey -s application/x-vnd.R5OS-Settings quit > /dev/null 2>&1; sleep 2
 
 # ---- Quick Preview: the window next to the Tracker window ---------------------
+QP=application/x-vnd.R5-QuickPreview
+note "quick preview before: $(hey -s $QP get Window 0 > /dev/null 2>&1 && echo open || echo none)"
+hey -s $QP quit > /dev/null 2>&1; sleep 2
 note "select: $($tc select gt $d/b-picture.png)"
 say "key spc"; sleep 6
 shot qp-picture
@@ -133,6 +138,14 @@ say "key spc"; sleep 6
 shot qp-reopened
 note "quick preview after close and reopen: $(if hey -s application/x-vnd.R5-QuickPreview get Window 0 > /dev/null 2>&1; then echo window; else echo none; fi)"
 say "key esc"; sleep 3
+# a text file: its text is in the window (#4935, Q3)
+note "select text: $($tc select gt $d/a-notes.txt)"
+say "key spc"; sleep 6
+shot qp-text
+note "quick preview text: $(hey -s $QP get Text of View text of Window 0 2>&1 | tr -s ' \n' ' ' | cut -c1-200)"
+note "quick preview active: $(hey -s $QP get Active of Window 0 2>&1 | tr -s ' \n' ' ' | cut -c1-120)"
+hey -s $QP quit > /dev/null 2>&1; sleep 3
+note "quick preview after quit: $(hey -s $QP get Window 0 > /dev/null 2>&1 && echo open || echo none)"
 
 # ---- Align to grid: how long it takes (review of #4877) ----------------------
 dk=$(finddir B_DESKTOP_DIRECTORY 2> /dev/null)
@@ -154,7 +167,7 @@ note "align g2k 2000 icons, on the grid: $($tc aligntime g2k)"
 hey -s $T R5gs with "AlignToGrid=bool(false)" > /dev/null 2>&1; sleep 2
 say "click 500 600"; sleep 1
 say "keys ctrl a"; sleep 3
-say "drag $((L + 26)) $((P + 26)) $((L + 45)) $((P + 39))"; sleep 10
+say "drag $((L + 14)) $((P + 16)) $((L + 33)) $((P + 29))"; sleep 10
 shot grid-2000-offgrid
 note "align g2k 2000 icons, all off the grid: $($tc aligntime g2k)"
 shot grid-2000-aligned
@@ -223,7 +236,7 @@ hey $T quit Window ft2 > /dev/null 2>&1; sleep 2
 
 # ---- B2: a Replace that fails (disk full) keeps the old file ----------------
 dd if=/dev/zero of=/boot/home/small.img bs=1024 count=4096 2> /dev/null
-dev=$(diskimage register /boot/home/small.img 2>&1 | sed -n 's/.*\(\/dev\/[^ ]*\).*/\1/p' | head -1)
+dev=$(diskimage register /boot/home/small.img 2>&1 | sed -n 's/.*\(\/dev\/[^ "]*\).*/\1/p' | head -1)
 note "B2 disk image: $dev"
 if [ -n "$dev" ] && mkfs -t bfs -q "$dev" small > /dev/null 2>&1 \
 		&& mkdir -p /small && mount -t bfs "$dev" /small; then
@@ -299,7 +312,7 @@ note "A1 after undo: $(show $m/src/m/inner.txt) (want inner); dst/m $(ls $m/dst/
 hey $T quit Window src > /dev/null 2>&1; sleep 2
 # ==== review of #4934 (#4935): other disks, links on FAT, a large drop =======
 dd if=/dev/zero of=/boot/home/vol2.img bs=1024 count=32768 2> /dev/null
-v2=$(diskimage register /boot/home/vol2.img 2>&1 | sed -n 's/.*\(\/dev\/[^ ]*\).*/\1/p' | head -1)
+v2=$(diskimage register /boot/home/vol2.img 2>&1 | sed -n 's/.*\(\/dev\/[^ "]*\).*/\1/p' | head -1)
 note "second disk image: $v2"
 if [ -n "$v2" ] && mkfs -t bfs -q "$v2" vol2 > /dev/null 2>&1 \
 		&& mkdir -p /vol2 && mount -t bfs "$v2" /vol2; then
@@ -345,7 +358,7 @@ else
 fi
 
 dd if=/dev/zero of=/boot/home/fat.img bs=1024 count=16384 2> /dev/null
-fd=$(diskimage register /boot/home/fat.img 2>&1 | sed -n 's/.*\(\/dev\/[^ ]*\).*/\1/p' | head -1)
+fd=$(diskimage register /boot/home/fat.img 2>&1 | sed -n 's/.*\(\/dev\/[^ "]*\).*/\1/p' | head -1)
 note "FAT disk image: $fd"
 if [ -n "$fd" ] && mkfs -t fat -q "$fd" FATTEST > /dev/null 2>&1 \
 		&& mkdir -p /fat && mount -t fat "$fd" /fat; then
@@ -394,7 +407,7 @@ sleep 3
 say "click 300 680"; sleep 1
 say "keys alt 1"; sleep 4
 say "keys ctrl a"; sleep 3
-say "drag $((L + 26)) $((P + 26)) 760 360"; sleep 2
+say "drag $((L + 14)) $((P + 16)) 760 360"; sleep 2
 note "G3 drop 500: $($tc ping g500d)"
 sleep 10
 shot grid-drop-500
@@ -412,4 +425,6 @@ for f in /boot/home/Desktop/*.report; do
 	note "report-$r: $f"
 done
 note "end $(date)"
+# the notes and the file system reach the disk before the run stops
+sync; sleep 2
 say "done"

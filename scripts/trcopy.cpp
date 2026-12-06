@@ -137,7 +137,8 @@ answer(int32 button, bool forAll)
 
 
 static int
-to_window(const char* title, uint32 what, const char* label)
+to_window(const char* title, uint32 what, const char* label,
+	const char* view = NULL)
 {
 	BMessenger window = window_messenger(title);
 	if (!window.IsValid()) {
@@ -145,6 +146,10 @@ to_window(const char* title, uint32 what, const char* label)
 		return 1;
 	}
 	BMessage message(what);
+	// a message the pose view handles (Move to Trash): the window hands
+	// "View" to its top view, which finds the pose view by name
+	if (view != NULL)
+		message.AddSpecifier("View", view);
 	status_t status = window.SendMessage(&message);
 	printf("%s: %s\n", label, strerror(status));
 	return status == B_OK ? 0 : 1;
@@ -216,7 +221,7 @@ main(int argc, char** argv)
 		return 0;
 	}
 	if (argc == 3 && strcmp(argv[1], "trash") == 0)
-		return to_window(argv[2], kMoveToTrash, "trash");
+		return to_window(argv[2], kMoveToTrash, "trash", "PoseView");
 	if (argc == 3 && strcmp(argv[1], "undo") == 0)
 		return to_window(argv[2], B_UNDO, "undo");
 	if (argc == 3 && strcmp(argv[1], "aligntime") == 0)

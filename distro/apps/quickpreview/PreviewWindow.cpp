@@ -52,6 +52,7 @@
 #include <new>
 #include <set>
 #include <string.h>
+#include <syslog.h>
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -720,6 +721,17 @@ PreviewWindow::_LoadThread(void* data)
 					done = true;
 				}
 			}
+			if (done && plainType && st.st_size > 0
+				&& st.st_size <= kMaxPlainText) {
+				// the plain bytes too, for a styled text that comes out
+				// empty
+				char* buffer = new(std::nothrow) char[st.st_size];
+				ssize_t bytes = buffer != NULL
+					? file.ReadAt(0, buffer, st.st_size) : B_NO_MEMORY;
+				if (bytes > 0)
+					result.AddData("plain", B_RAW_TYPE, buffer, bytes, false);
+				delete[] buffer;
+			}
 			if (!done && plainType && st.st_size == 0) {
 				// an empty text file is shown as an empty text (#4938, N2)
 				result.AddBool("empty", true);
@@ -833,6 +845,15 @@ PreviewWindow::_Loaded(BMessage* message)
 			&& bytes > 0) {
 			BMemoryIO styled(data, bytes);
 			status = BTranslationUtils::GetStyledText(&styled, fText);
+			if (status == B_OK && fText->TextLength() == 0
+				&& message->HasData("plain", B_RAW_TYPE)) {
+				syslog(LOG_WARNING, "quick preview: the styled text of %s "
+					"came out empty, showing its plain text", fCurrent.name);
+				status = B_ERROR;
+			} else if (status != B_OK) {
+				syslog(LOG_WARNING, "quick preview: styled text of %s: %s",
+					fCurrent.name, strerror(status));
+			}
 		}
 		if (status != B_OK
 			&& message->FindData("plain", B_RAW_TYPE, &data, &bytes) == B_OK
