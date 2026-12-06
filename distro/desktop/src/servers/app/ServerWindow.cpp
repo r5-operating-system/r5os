@@ -108,6 +108,18 @@ using std::nothrow;
 //#define TRACE_SERVER_WINDOW_MESSAGES
 #ifdef TRACE_SERVER_WINDOW_MESSAGES
 #	include <stdio.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// 6 Dec 2026 (audit 4.11): the most lines one AS_STROKE_LINEARRAY may
+// carry, 64 MiB of line data. The count comes before the data and was
+// allocated as sent: a client that sent INT32_MAX and a few bytes made
+// app_server commit gigabytes before the read failed.
+static const int32 kMaxLineArrayCount
+	= (64 * 1024 * 1024) / (int32)sizeof(ViewLineArrayInfo);
+// SPDX-SnippetEnd
+
+
 static const char* kDrawingModeMap[] = {
 	"B_OP_COPY",
 	"B_OP_OVER",
@@ -3279,6 +3291,12 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 			int32 lineCount;
 			if (link.Read<int32>(&lineCount) != B_OK || lineCount <= 0)
 				break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (lineCount > kMaxLineArrayCount)
+				break;
+// SPDX-SnippetEnd
 
 			// To speed things up, try to use a stack allocation and only
 			// fall back to the heap if there are enough lines...
@@ -3988,6 +4006,12 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			int32 lineCount;
 			if (link.Read<int32>(&lineCount) != B_OK || lineCount <= 0)
 				break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (lineCount > kMaxLineArrayCount)
+				break;
+// SPDX-SnippetEnd
 
 			// To speed things up, try to use a stack allocation and only
 			// fall back to the heap if there are enough lines...
