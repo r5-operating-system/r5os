@@ -1,8 +1,12 @@
 msgid ""
 msgstr "Project-Id-Version: application/x-vnd.R5-Writan\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
-msgctxt "UnicodeBlocks"
-msgid "Latin extended E"
+msgctxt "Equation"
+msgid "Insert Equation Before"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Brackets with Separators"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -13,36 +17,12 @@ msgctxt "PageView"
 msgid "Link"
 msgstr ""
 
-msgctxt "WritanSettingsWindow"
-msgid "With"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Saurashtra"
-msgstr ""
-
 msgctxt "UnicodeBlocks"
 msgid "Ogham"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Increase indent"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Inscriptional Pahlavi"
-msgstr ""
-
 msgctxt "Templates"
 msgid "An empty page"
-msgstr ""
-
-msgctxt "Templates"
-msgid "[Postcode and town]"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Katakana"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -53,84 +33,40 @@ msgctxt "UnicodeBlocks"
 msgid "Mro"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Copy"
-msgstr ""
-
 msgctxt "UnicodeBlocks"
 msgid "Mongolian"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Pau Cin Hau"
-msgstr ""
-
-msgctxt "Templates"
-msgid "Introduction"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Caucasian Albanian"
 msgstr ""
 
-msgctxt "WritanSettingsWindow"
-msgid "Autosave"
+msgctxt "Equation"
+msgid "Functions"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Between rows"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "CJK unified ideographs extension D"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Footer"
+msgctxt "Equation"
+msgid "Change to Linear Fraction"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "Word count"
 msgstr ""
 
-msgctxt "PageView"
-msgid "Reopen"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Fill"
-msgstr ""
-
 msgctxt "SidePanel"
 msgid "Center, middle"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Format"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Multani"
-msgstr ""
-
-msgctxt "Chrome"
-msgid "Language of the text"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Settings…"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Pahawh Hmong"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Orange"
+msgctxt "Equation"
+msgid "x bar"
 msgstr ""
 
-msgctxt "Templates"
-msgid "Your template"
+msgctxt "SidePanel"
+msgid "Orange"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -141,8 +77,8 @@ msgctxt "UnicodeBlocks"
 msgid "Cuneiform numbers and punctuation"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Miscellaneous symbols"
+msgctxt "Equation"
+msgid "Text over Colon Equal"
 msgstr ""
 
 msgctxt "SidePanel"
@@ -151,10 +87,6 @@ msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Kana supplement"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Medefaidrin"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -169,12 +101,20 @@ msgctxt "UnicodeBlocks"
 msgid "Aegean numbers"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Latin extended D"
+msgctxt "Equation"
+msgid "Insert Row Below"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Modifier tone letters"
+msgctxt "Equation"
+msgid "Triple Dot"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Roots of ax²+bx+c"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Circled Times"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -185,32 +125,28 @@ msgctxt "WritanWindow"
 msgid "Bulleted list"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Accept change"
-msgstr ""
-
 msgctxt "SidePanel"
 msgid "From bottom to top"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Deseret"
+msgctxt "Equation"
+msgid "Remove Accent"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Enclosed CJK letters and months"
+msgctxt "Equation"
+msgid "Surface Integral"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "Split cell"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Tangut"
+msgctxt "Equation"
+msgid "2×2 Matrix in Parentheses"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "CJK unified ideographs extension C"
+msgctxt "Equation"
+msgid "Superscript"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -221,20 +157,8 @@ msgctxt "WritanWindow"
 msgid "Delete comment"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Bars"
-msgstr ""
-
 msgctxt "DocumentLayout"
 msgid "below"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Spacing"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Chart"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -242,11 +166,11 @@ msgid "Chess symbols"
 msgstr ""
 
 msgctxt "Templates"
-msgid "New from template"
+msgid "[Type a few lines about who you are and the work you're looking for]"
 msgstr ""
 
-msgctxt "Templates"
-msgid "[Type a few lines about who you are and the work you're looking for]"
+msgctxt "Equation"
+msgid "Insert Row Above"
 msgstr ""
 
 msgctxt "SidePanel"
@@ -257,40 +181,36 @@ msgctxt "WritanWindow"
 msgid "parts too large to open"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Line"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Sudanese supplement"
-msgstr ""
-
 msgctxt "UnicodeBlocks"
 msgid "Myanmar"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Arabic presentation forms B"
+msgctxt "Equation"
+msgid "Common Subscripts and Superscripts"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Maximum"
 msgstr ""
 
 msgctxt "SidePanel"
 msgid "Lines"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Cypriot syllabary"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Katakana phonetic extensions"
+msgctxt "Equation"
+msgid "Double Left Arrow with Text Below"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "Endnote"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Halfwidth and fullwidth forms"
+msgctxt "Equation"
+msgid "Yields"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Single Left Bar"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -301,18 +221,6 @@ msgctxt "SidePanel"
 msgid "Column"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Counting rod numerals"
-msgstr ""
-
-msgctxt "Templates"
-msgid "[Type your skills and languages]"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "shapes"
-msgstr ""
-
 msgctxt "WritanApp"
 msgid "Status"
 msgstr ""
@@ -321,28 +229,16 @@ msgctxt "UnicodeBlocks"
 msgid "Sora Sompeng"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Page 1"
-msgstr ""
-
-msgctxt "Templates"
-msgid "[Course], [School]"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "In line with text"
-msgstr ""
-
 msgctxt "WritanWindow"
 msgid "New"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Bookmark"
-msgstr ""
-
 msgctxt "SidePanel"
 msgid "Space after"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Inverse Hyperbolic Cotangent Function"
 msgstr ""
 
 msgctxt "WritanApp"
@@ -353,10 +249,6 @@ msgctxt "UnicodeBlocks"
 msgid "Alchemical symbols"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Latin extended C"
-msgstr ""
-
 msgctxt "WritanWindow"
 msgid "Do you want to save changes to \"%name%\"?"
 msgstr ""
@@ -365,12 +257,12 @@ msgctxt "SidePanel"
 msgid "Pink"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Previous comment"
-msgstr ""
-
 msgctxt "UnicodeBlocks"
 msgid "Old Turkic"
+msgstr ""
+
+msgctxt "Equation"
+msgid "3×3 Empty Matrix"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -378,23 +270,19 @@ msgid "Meroitic hieroglyphs"
 msgstr ""
 
 msgctxt "WritanWindow"
-msgid "Strikethrough"
-msgstr ""
-
-msgctxt "WritanWindow"
 msgid "Quit"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Line spacing"
+msgctxt "Equation"
+msgid "A xor B"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Symbol…"
+msgctxt "Equation"
+msgid "Vertical Bars"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Osage"
+msgctxt "Equation"
+msgid "Remove Operator"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -405,12 +293,12 @@ msgctxt "UnicodeBlocks"
 msgid "Combining diacritical marks supplement"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Balinese"
+msgctxt "Equation"
+msgid "Circled Plus"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "AutoCorrect options…"
+msgctxt "Equation"
+msgid "Double Left Arrow with Text Above"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -421,36 +309,24 @@ msgctxt "WritanApp"
 msgid "Unicode text"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Georgian"
+msgctxt "Equation"
+msgid "Sine theta"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "CJK compatibility forms"
+msgctxt "Equation"
+msgid "Diagonal Dots"
 msgstr ""
 
-msgctxt "SymbolWindow"
-msgid "Insert"
-msgstr ""
-
-msgctxt "WritanApp"
-msgid "Discard"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Reset"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "CJK unified ideographs extension B"
+msgctxt "Equation"
+msgid "Remove Fraction"
 msgstr ""
 
 msgctxt "Chart data"
 msgid "Cancel"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Next comment"
+msgctxt "Equation"
+msgid "Inverse Hyperbolic Tangent Function"
 msgstr ""
 
 msgctxt "WritanApp"
@@ -461,16 +337,12 @@ msgctxt "WritanWindow"
 msgid "Reject all changes"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Help"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Nyiakeng Puachue Hmong"
-msgstr ""
-
 msgctxt "Templates"
 msgid "[Email] · [Phone] · [Town]"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Logical OR with Limits"
 msgstr ""
 
 msgctxt "SidePanel"
@@ -489,8 +361,8 @@ msgctxt "WritanWindow"
 msgid "Delete column"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Arabic presentation forms A"
+msgctxt "Equation"
+msgid "Cases and Stacks"
 msgstr ""
 
 msgctxt "SidePanel"
@@ -501,100 +373,96 @@ msgctxt "UnicodeBlocks"
 msgid "Small Kana extension"
 msgstr ""
 
+msgctxt "Equation"
+msgid "Move Character Below"
+msgstr ""
+
 msgctxt "SidePanel"
 msgid "Ellipse"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Columns"
+msgctxt "Equation"
+msgid "Logical OR"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Hyperbolic Cosine Function"
 msgstr ""
 
 msgctxt "Chrome"
 msgid "Close"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Gurmukhi"
-msgstr ""
-
 msgctxt "SidePanel"
 msgid "Edit data…"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Center"
 msgstr ""
 
 msgctxt "WritanSettingsWindow"
 msgid "Saving"
 msgstr ""
 
-msgctxt "WritanApp"
-msgid "Copyright"
+msgctxt "SidePanel"
+msgid "Center"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Latin extended B"
+msgctxt "WritanApp"
+msgid "Copyright"
 msgstr ""
 
 msgctxt "Templates"
 msgid "[Type your findings here. To use your own numbers, click the chart, then Edit data in the side panel.]"
 msgstr ""
 
+msgctxt "Equation"
+msgid "Boxed Formula"
+msgstr ""
+
 msgctxt "SidePanel"
 msgid "Left, top"
 msgstr ""
 
-msgctxt "Templates"
-msgid "CV"
+msgctxt "Equation"
+msgid "Coproduct with Lower Limit"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Indic Siyaq numbers"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Block elements"
-msgstr ""
-
-msgctxt "Chrome"
-msgid "No results"
+msgctxt "Equation"
+msgid "Normal probability density"
 msgstr ""
 
 msgctxt "WritanSettingsWindow"
 msgid "\"Straight quotes\" with “smart quotes”"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Gothic"
+msgctxt "Equation"
+msgid "Summation with Subscript-Superscript Limits"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Carian"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Text box"
+msgctxt "Equation"
+msgid "Move Character Above"
 msgstr ""
 
 msgctxt "SidePanel"
 msgid "Space before"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Specials"
-msgstr ""
-
 msgctxt "System name"
 msgid "Writan"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Arrow"
+msgctxt "Equation"
+msgid "Scripts"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Columns:"
+msgctxt "Equation"
+msgid "Secant Function"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -605,60 +473,44 @@ msgctxt "UnicodeBlocks"
 msgid "Linear B syllabary"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "CJK unified ideographs extension A"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Yi syllables"
-msgstr ""
-
-msgctxt "Chrome"
-msgid "Zoom in"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Left only"
-msgstr ""
-
 msgctxt "SidePanel"
 msgid "Center, bottom"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Start at"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Currency symbols"
 msgstr ""
 
+msgctxt "Equation"
+msgid "Large Operator"
+msgstr ""
+
 msgctxt "WritanWindow"
 msgid "equations"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Pie"
+msgctxt "Equation"
+msgid "Double Dot"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Soyombo"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Khitan small script"
+msgctxt "Equation"
+msgid "Letter-Like Symbols"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Imperial Aramaic"
+msgctxt "Equation"
+msgid "Hyperbolic Cosecant Function"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Intersection with Limits"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "%list% and %item%"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Domino tiles"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -669,6 +521,10 @@ msgctxt "WritanApp"
 msgid "Text shaping"
 msgstr ""
 
+msgctxt "Equation"
+msgid "2×3 Empty Matrix"
+msgstr ""
+
 msgctxt "WritanWindow"
 msgid "Page…"
 msgstr ""
@@ -677,12 +533,12 @@ msgctxt "UnicodeBlocks"
 msgid "Ancient Greek numbers"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Oriya"
+msgctxt "Equation"
+msgid "Remove Structure"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Superscripts and subscripts"
+msgctxt "Equation"
+msgid "Accents"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -693,24 +549,20 @@ msgctxt "WritanWindow"
 msgid "Underline"
 msgstr ""
 
-msgctxt "Templates"
-msgid "Kind regards,"
-msgstr ""
-
 msgctxt "WritanSettingsWindow"
 msgid "Units"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Right, top"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Bengali"
+msgctxt "Equation"
+msgid "Single Right Bracket"
 msgstr ""
 
 msgctxt "Chrome"
 msgid "Match case"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Skewed Fraction"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -721,60 +573,44 @@ msgctxt "Chrome"
 msgid "{0, plural, other{%current of #}}"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Open…"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Latin extended A"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Zanabazar Square"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Insert"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Header row"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Black"
+msgctxt "Equation"
+msgid "Braces with Separator"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Sundanese"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Couldn't save the template: %error%"
+msgctxt "Equation"
+msgid "Summation"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Geometric shapes"
+msgctxt "Equation"
+msgid "Hide Degree"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Adlam"
+msgctxt "Equation"
+msgid "Angle Brackets with Separator"
 msgstr ""
 
 msgctxt "SidePanel"
 msgid "Bottom"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Data labels"
+msgctxt "Equation"
+msgid "Maximum Example"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Ol Chiki"
+msgctxt "Equation"
+msgid "Equal by Definition"
 msgstr ""
 
 msgctxt "WritanWindow"
-msgid "%list%, %item%"
+msgid "Professional"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Binomial Coefficient"
 msgstr ""
 
 msgctxt "SidePanel"
@@ -785,24 +621,8 @@ msgctxt "SidePanel"
 msgid "Right only"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Tools"
-msgstr ""
-
-msgctxt "SymbolWindow"
-msgid "Symbol"
-msgstr ""
-
-msgctxt "WritanSettingsWindow"
-msgid "Save automatically"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Left indent"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Meetei Mayek extensions"
+msgctxt "Equation"
+msgid "Leftwards Arrow Above"
 msgstr ""
 
 msgctxt "SidePanel"
@@ -813,28 +633,12 @@ msgctxt "UnicodeBlocks"
 msgid "CJK compatibility"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Ethiopic extended"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Alignment"
-msgstr ""
-
-msgctxt "WritanApp"
-msgid "Author"
-msgstr ""
-
-msgctxt "WritanSettingsWindow"
-msgid "Replace text as you type and smart quotes"
+msgctxt "Equation"
+msgid "Overbar"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "Center"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Page 1 of 3"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -845,17 +649,17 @@ msgctxt "WritanSettingsWindow"
 msgid "Size"
 msgstr ""
 
-#. The line under a report's title
-msgctxt "Templates"
-msgid "%name% · %date%"
-msgstr ""
-
 msgctxt "WritanWindow"
 msgid "One"
 msgstr ""
 
 msgctxt "SidePanel"
 msgid "Chart"
+msgstr ""
+
+#. The line under a report's title
+msgctxt "Templates"
+msgid "%name% · %date%"
 msgstr ""
 
 msgctxt "SidePanel"
@@ -866,72 +670,48 @@ msgctxt "UnicodeBlocks"
 msgid "Chorasmian"
 msgstr ""
 
+msgctxt "Equation"
+msgid "Don't Stretch Brackets"
+msgstr ""
+
 msgctxt "UnicodeBlocks"
 msgid "Lisu supplement"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "New from template…"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Sentence case."
 msgstr ""
 
 msgctxt "WritanApp"
 msgid "License"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "\"%name%\" was changed in another program. Reload it? Your changes here will be lost."
+msgctxt "Equation"
+msgid "Common Operator Structures"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Takri"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "pictures"
+msgctxt "Equation"
+msgid "Remove Matrix"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Shorthand format controls"
 msgstr ""
 
-msgctxt "WritanSettingsWindow"
-msgid "Replace"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Inscriptional Parthian"
-msgstr ""
-
 msgctxt "UnicodeBlocks"
 msgid "Optical character recognition"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Parentheses"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "Columns"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Spelling"
-msgstr ""
-
 msgctxt "UnicodeBlocks"
 msgid "Nandingari"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Greek extended"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Save as template"
-msgstr ""
-
-msgctxt "Templates"
-msgid "[Type your conclusion here]"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -943,27 +723,31 @@ msgid "Old italic"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
-msgid "Lepcha"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
 msgid "Mandaic"
 msgstr ""
 
-msgctxt "WritanApp"
-msgid "Writan"
+msgctxt "Equation"
+msgid "Surface Integral with Limits"
 msgstr ""
 
 msgctxt "SidePanel"
 msgid "Update style to match selection"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Playing cards"
+msgctxt "WritanWindow"
+msgid "Linear"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "Insert row above"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Sum of cosines"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Square Union"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -975,39 +759,23 @@ msgid "Insert image"
 msgstr ""
 
 msgctxt "SidePanel"
-msgid "Image"
+msgid "Equation"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Supplementary private use area B"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Mayan numerals"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Tangut components"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Bookmark:"
+msgctxt "Equation"
+msgid "Right Arrow with Text Below"
 msgstr ""
 
 msgctxt "SidePanel"
 msgid "Rust"
 msgstr ""
 
+msgctxt "Equation"
+msgid "1×3 Empty Matrix"
+msgstr ""
+
 msgctxt "WritanWindow"
 msgid "Above or below"
-msgstr ""
-
-msgctxt "Chart data"
-msgid "Add series"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Hanifi Rohingya"
 msgstr ""
 
 msgctxt "SidePanel"
@@ -1015,39 +783,23 @@ msgid "Font"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
-msgid "Dingbats"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
 msgid "Variation selectors"
-msgstr ""
-
-msgctxt "WritanApp"
-msgid "Pages"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Text box"
 msgstr ""
 
 msgctxt "WritanSettingsWindow"
 msgid "Points"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Old Permic"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Normal"
+msgctxt "WritanWindow"
+msgid "Text box"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "Paragraph…"
 msgstr ""
 
-msgctxt "Templates"
-msgid "Profile"
+msgctxt "Equation"
+msgid "Cases (Three Conditions)"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -1062,12 +814,12 @@ msgctxt "WritanWindow"
 msgid "Insert row below"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "A file called \"%name%\" already exists. Replace it?"
-msgstr ""
-
 msgctxt "SidePanel"
 msgid "Height"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Script"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -1075,23 +827,27 @@ msgid "Contents"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
-msgid "Bhaiksuki"
+msgid "Dives Akuru"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Dives Akuru"
+msgctxt "Equation"
+msgid "Remove Superscript"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "Find next"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Transport and map symbols"
+msgctxt "Equation"
+msgid "Union with Lower Limit"
 msgstr ""
 
-msgctxt "WritanApp"
-msgid "Dictionaries"
+msgctxt "Equation"
+msgid "Right Arrow with Text Above"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Summation over binomials"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -1102,40 +858,16 @@ msgctxt "WritanWindow"
 msgid "Save as PDF"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Header row"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Cross-reference…"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Cyrillic extended C"
+msgctxt "Equation"
+msgid "Underbrace"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "More columns…"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Cut"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Styles"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Private use area"
-msgstr ""
-
 msgctxt "UnicodeBlocks"
 msgid "Supplement punctuation"
-msgstr ""
-
-msgctxt "WritanApp"
-msgid "Couldn't recover a document: %error%. The copy is kept in \"%path%\"."
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -1143,27 +875,11 @@ msgid "Lycian"
 msgstr ""
 
 msgctxt "WritanWindow"
-msgid "Section break"
-msgstr ""
-
-msgctxt "WritanWindow"
 msgid "Find previous"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Ancient symbols"
-msgstr ""
-
-msgctxt "WritanSettingsWindow"
-msgid "AutoFormat as you type"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Common Indic number forms"
-msgstr ""
-
 msgctxt "WritanWindow"
-msgid "Table"
+msgid "Section break"
 msgstr ""
 
 msgctxt "SidePanel"
@@ -1174,68 +890,40 @@ msgctxt "UnicodeBlocks"
 msgid "Buginese"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Telugu"
-msgstr ""
-
 msgctxt "WritanWindow"
 msgid "Bookmark…"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Cyrillic supplement"
-msgstr ""
-
-msgctxt "Chart data"
-msgid "OK"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Words: %words%\nCharacters: %characters%\nPages: %pages%"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Supplementary private use area A"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Miscellaneous symbols and pictographs"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Table…"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Phags-pa"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Layout"
-msgstr ""
-
 msgctxt "UnicodeBlocks"
 msgid "Nabataean"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Inverse Hyperbolic Cosecant Function"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Midline Dots"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "Ruler"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Don't save"
+msgctxt "Equation"
+msgid "Limit Example"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Samaritan"
+msgctxt "Equation"
+msgid "Hat"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Tibetan"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Line"
+msgctxt "Equation"
+msgid "Double Square Brackets"
 msgstr ""
 
 msgctxt "SidePanel"
@@ -1251,10 +939,6 @@ msgid "Page size, units, default font and author name"
 msgstr ""
 
 msgctxt "WritanWindow"
-msgid "The spelling check is complete."
-msgstr ""
-
-msgctxt "WritanWindow"
 msgid "File changed"
 msgstr ""
 
@@ -1262,36 +946,16 @@ msgctxt "UnicodeBlocks"
 msgid "Tags"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Lock aspect ratio"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Tai Viet"
+msgctxt "WritanSettingsWindow"
+msgid "Add"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "Footnote"
 msgstr ""
 
-msgctxt "WritanSettingsWindow"
-msgid "Add"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "A5"
-msgstr ""
-
-msgctxt "WritanSettingsWindow"
-msgid "Inches"
-msgstr ""
-
 msgctxt "UnicodeBlocks"
 msgid "Georgian supplement"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Rectangle"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -1302,60 +966,36 @@ msgctxt "SidePanel"
 msgid "Color"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Medium"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Check spelling as you type"
-msgstr ""
-
 msgctxt "WritanWindow"
 msgid "Paste"
-msgstr ""
-
-msgctxt "DocumentLayout"
-msgid "above"
 msgstr ""
 
 msgctxt "SidePanel"
 msgid "Character"
 msgstr ""
 
-msgctxt "Templates"
-msgid "[Dates]. [Type what you did and what you achieved]"
-msgstr ""
-
 msgctxt "WritanWindow"
 msgid "OK"
+msgstr ""
+
+msgctxt "Templates"
+msgid "[Dates]. [Type what you did and what you achieved]"
 msgstr ""
 
 msgctxt "SidePanel"
 msgid "Thick"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Save as…"
-msgstr ""
-
 msgctxt "UnicodeBlocks"
 msgid "General punctuation"
 msgstr ""
 
+msgctxt "Equation"
+msgid "Hypotenuse"
+msgstr ""
+
 msgctxt "Templates"
 msgid "Contents, headings, a chart"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Largest only"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Line spacing"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Cyrillic extended B"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -1374,60 +1014,44 @@ msgctxt "SidePanel"
 msgid "Cells"
 msgstr ""
 
+msgctxt "SidePanel"
+msgid "Linear"
+msgstr ""
+
 msgctxt "WritanWindow"
 msgid "Find and replace…"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "No line"
+msgctxt "Equation"
+msgid "Equal Equal"
 msgstr ""
 
 msgctxt "CharacterView"
 msgid "Copy as escaped byte string"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Tai Xuan Jing symbols"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Hiragana"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Tagbanwa"
-msgstr ""
-
 msgctxt "WritanWindow"
 msgid "Actual size"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Accept all changes"
+msgctxt "Equation"
+msgid "Acute"
 msgstr ""
 
-msgctxt "CharacterView"
-msgid "Copy character"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Hangul Jamo"
-msgstr ""
-
-msgctxt "Templates"
-msgid "Addresses, date, greeting"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Move with text"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Phaistos disc"
+msgctxt "Equation"
+msgid "Triple Integral"
 msgstr ""
 
 msgctxt "WritanWindow"
-msgid "Decrease indent"
+msgid "Couldn't open \"%name%\": %error%"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Contour Integral with Limits"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Triple Integral with Stacked Limits"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -1438,16 +1062,8 @@ msgctxt "WritanWindow"
 msgid "tOGGLE cASE"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Italic"
-msgstr ""
-
 msgctxt "WritanSettingsWindow"
 msgid "AutoCorrect"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Enclosed alphanumerics"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -1458,44 +1074,36 @@ msgctxt "UnicodeBlocks"
 msgid "Thaana"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "first-page and even-page headers and footers"
-msgstr ""
-
 msgctxt "UnicodeBlocks"
 msgid "Byzantine musical symbols"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Gujarati"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Arrow"
 msgstr ""
 
 msgctxt "SidePanel"
 msgid "Align"
 msgstr ""
 
-msgctxt "WritanApp"
-msgid "Rich text"
+msgctxt "Equation"
+msgid "Product with Limits"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Left Arrow with Text Below"
 msgstr ""
 
 msgctxt "WritanApp"
 msgid "Writan can't read this template."
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Symbols for legacy computing"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Thin"
+msgctxt "Equation"
+msgid "Identity Matrices"
 msgstr ""
 
 msgctxt "SidePanel"
 msgid "Rows"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Thin"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -1506,12 +1114,12 @@ msgctxt "WritanWindow"
 msgid "Next misspelling"
 msgstr ""
 
-msgctxt "Spelling"
-msgid "Don't check"
-msgstr ""
-
 msgctxt "WritanWindow"
 msgid "Hyphenation"
+msgstr ""
+
+msgctxt "Spelling"
+msgid "Don't check"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -1535,23 +1143,7 @@ msgid "Resolved"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
-msgid "CJK radicals supplement"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Sogdian"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Cyrillic extended A"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
 msgid "New Tai Lue"
-msgstr ""
-
-msgctxt "Templates"
-msgid "[Subject]"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -1566,44 +1158,12 @@ msgctxt "WritanSettingsWindow"
 msgid "Font"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Legend"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Insert column left"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Limbu"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Kanbun"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Capitalize Each Word"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Image…"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Emoticons"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "CJK symbols and punctuation"
+msgctxt "Equation"
+msgid "Left Arrow with Text Above"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Tirhuta"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Miscellaneous mathematical symbols B"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -1614,16 +1174,16 @@ msgctxt "UnicodeBlocks"
 msgid "Dogra"
 msgstr ""
 
+msgctxt "Equation"
+msgid "Euler's identity"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Measured By"
+msgstr ""
+
 msgctxt "WritanWindow"
 msgid "There is no printer that saves PDF files. Add one with the \"Save as PDF\" type in Printers."
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Arabic supplement"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Hanunoo"
 msgstr ""
 
 msgctxt "SidePanel"
@@ -1634,44 +1194,20 @@ msgctxt "UnicodeBlocks"
 msgid "Hebrew"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Borders"
+msgctxt "Equation"
+msgid "Change Limit Location to Subscript-Superscript"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "Review"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Right indent"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Text"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Justify"
+msgctxt "Equation"
+msgid "Triple Integral with Limits"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Yezidi"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Bold italic"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Behind text"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Linear B ideograms"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Find and replace"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -1686,28 +1222,12 @@ msgctxt "SymbolWindow"
 msgid "Recently used symbols"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Tight"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "View"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Document"
-msgstr ""
-
 msgctxt "UnicodeBlocks"
 msgid "Linear A"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Insert left"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "CJK compatibility ideographs Supplement"
+msgctxt "Equation"
+msgid "Trigonometric Functions"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -1722,44 +1242,28 @@ msgctxt "WritanWindow"
 msgid "SmartArt"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Bassa Vah"
+msgctxt "Equation"
+msgid "Product with Subscript-Superscript Limits"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
-msgid "Georgian extended"
+msgid "Bassa Vah"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "Save as PDF…"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Character styles"
-msgstr ""
-
 msgctxt "WritanWindow"
 msgid "Writan can't keep %list%. They will be removed when you save."
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Show comments"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Mathematical alphanumeric symbols"
-msgstr ""
-
-msgctxt "WritanSettingsWindow"
-msgid "Replace text as you type"
+msgctxt "Equation"
+msgid "Operators"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Coptic"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Masaram Gondi"
 msgstr ""
 
 msgctxt "WritanApp"
@@ -1774,20 +1278,12 @@ msgctxt "UnicodeBlocks"
 msgid "Vertical forms"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Insert table"
+msgctxt "Equation"
+msgid "Radical"
 msgstr ""
 
 msgctxt "SidePanel"
 msgid "Size"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Miscellaneous mathematical symbols A"
-msgstr ""
-
-msgctxt "Chart data"
-msgid "Remove row"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -1798,28 +1294,24 @@ msgctxt "SidePanel"
 msgid "Page"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Hangul syllables"
-msgstr ""
-
 msgctxt "SidePanel"
 msgid "Top and bottom"
-msgstr ""
-
-msgctxt "Templates"
-msgid "[Type your summary here]"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Kaithi"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "No style"
+msgctxt "Equation"
+msgid "n×n Identity Matrix"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Psalter Pahlavi"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Surface Integral with Stacked Limits"
 msgstr ""
 
 msgctxt "WritanSettingsWindow"
@@ -1830,24 +1322,16 @@ msgctxt "UnicodeBlocks"
 msgid "Newa"
 msgstr ""
 
+msgctxt "Equation"
+msgid "Brackets"
+msgstr ""
+
 msgctxt "WritanSettingsWindow"
 msgid "Delete"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Legal"
-msgstr ""
-
 msgctxt "WritanWindow"
-msgid "table rows over the limit"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "There's already a template called \"%name%\". Replace it?"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Purple"
+msgid "unsupported file type"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -1862,16 +1346,16 @@ msgctxt "UnicodeBlocks"
 msgid "Cham"
 msgstr ""
 
-msgctxt "Templates"
-msgid "[Your name]"
+msgctxt "Equation"
+msgid "Add Superscript"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "Page {page}"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Cyrillic"
+msgctxt "Equation"
+msgid "Change to Skewed Fraction"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -1886,8 +1370,8 @@ msgctxt "Chrome"
 msgid "Replace"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Shavian"
+msgctxt "Equation"
+msgid "Hyperbolic Sine Function"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -1898,56 +1382,28 @@ msgctxt "Templates"
 msgid "Contents"
 msgstr ""
 
-msgctxt "Templates"
-msgid "[Report title]"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "A bookmark with this name already exists."
-msgstr ""
-
 msgctxt "UnicodeBlocks"
 msgid "Ancient Greek musical notation"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Ethiopic supplement"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "Link…"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Save"
-msgstr ""
-
 msgctxt "WritanApp"
 msgid "OK"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Zoom in"
-msgstr ""
-
-msgctxt "Chrome"
-msgid "Next"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Fix position on page"
+msgctxt "Equation"
+msgid "Double Right Arrow with Text Below"
 msgstr ""
 
 msgctxt "WritanWindow"
-msgid "Table of contents"
+msgid "Save"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Yijing hexagram symbols"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Ottoman Siyaq numbers"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -1960,6 +1416,10 @@ msgstr ""
 
 msgctxt "WritanWindow"
 msgid "Italic"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Symbol…"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -1975,10 +1435,6 @@ msgid "IPA extensions"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
-msgid "Cherokee supplement"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
 msgid "N'Ko"
 msgstr ""
 
@@ -1986,32 +1442,40 @@ msgctxt "WritanWindow"
 msgid "Style %number%"
 msgstr ""
 
-msgctxt "Templates"
-msgid "Create"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Change case"
+msgctxt "Equation"
+msgid "Remove Subscript"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Supplemental arrows C"
 msgstr ""
 
-msgctxt "Chrome"
-msgid "Page %page% of %pages%"
+msgctxt "Equation"
+msgid "Ceiling"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Inverse Cotangent Function"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Hyperbolic Secant Function"
 msgstr ""
 
 msgctxt "Templates"
 msgid "Letter"
 msgstr ""
 
+msgctxt "Equation"
+msgid "Double Right Arrow with Text Above"
+msgstr ""
+
 msgctxt "SidePanel"
 msgid "Landscape"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Insert below"
+msgctxt "Equation"
+msgid "Stack Object (Three)"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -2019,27 +1483,27 @@ msgid "Combining diacritical marks for symbols"
 msgstr ""
 
 msgctxt "SidePanel"
-msgid "Type"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Both sides"
-msgstr ""
-
-msgctxt "SidePanel"
 msgid "Title"
 msgstr ""
 
-msgctxt "PageView"
-msgid "Open"
+msgctxt "Equation"
+msgid "Logical AND with Limits"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Cherokee"
 msgstr ""
 
-msgctxt "Templates"
-msgid "Report"
+msgctxt "Equation"
+msgid "Hide Lower Limit"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "pictures in footnotes and endnotes"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Stretch Brackets"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -2054,20 +1518,8 @@ msgctxt "Chrome"
 msgid "Replace all"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Ahom"
-msgstr ""
-
 msgctxt "SidePanel"
 msgid "Show"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Rows:"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Right"
 msgstr ""
 
 msgctxt "SymbolWindow"
@@ -2082,24 +1534,12 @@ msgctxt "UnicodeBlocks"
 msgid "Early Dynastic Cuneiform"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Writan can't read this picture."
-msgstr ""
-
 msgctxt "SidePanel"
 msgid "Yellow"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "Side panel"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Kannada"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Brahmi"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -2114,24 +1554,8 @@ msgctxt "WritanApp"
 msgid "Open"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Hatran"
-msgstr ""
-
 msgctxt "SidePanel"
 msgid "Wrap text"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Glagolitic supplement"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Elymaic"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "CJK unified ideographs"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -2142,10 +1566,6 @@ msgctxt "WritanApp"
 msgid "Words"
 msgstr ""
 
-msgctxt "WritanSettingsWindow"
-msgid "Centimeters"
-msgstr ""
-
 msgctxt "UnicodeBlocks"
 msgid "Enclosed alphanumeric supplement"
 msgstr ""
@@ -2154,16 +1574,8 @@ msgctxt "SidePanel"
 msgid "Left, bottom"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Phonetic extensions"
-msgstr ""
-
 msgctxt "WritanSettingsWindow"
 msgid "A4"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Batak"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -2175,16 +1587,15 @@ msgid "Alt text"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
-msgid "Ethiopic extended A"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
 msgid "Mahjong tiles"
 msgstr ""
 
-#. Short for inches
-msgctxt "Preferences"
-msgid "in"
+msgctxt "Equation"
+msgid "Floor"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Volume Integral with Stacked Limits"
 msgstr ""
 
 msgctxt "SidePanel"
@@ -2195,36 +1606,28 @@ msgctxt "UnicodeBlocks"
 msgid "Sinhala Archaic numbers"
 msgstr ""
 
+msgctxt "Equation"
+msgid "Hyperbolic Functions"
+msgstr ""
+
 msgctxt "UnicodeBlocks"
 msgid "Syloti Nagri"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Latin-1 supplement"
+msgctxt "Equation"
+msgid "Exponential series"
 msgstr ""
 
 msgctxt "SidePanel"
 msgid "Left"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Width"
+msgctxt "Equation"
+msgid "Product of A"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Link"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Khojki"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Bold"
-msgstr ""
-
-msgctxt "Templates"
-msgid "Cancel"
+msgctxt "Equation"
+msgid "3×2 Empty Matrix"
 msgstr ""
 
 msgctxt "WritanSettingsWindow"
@@ -2247,8 +1650,12 @@ msgctxt "PageView"
 msgid "Edit"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Osmanya"
+msgctxt "Equation"
+msgid "Sine Function"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Summation with Subscript Limit"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -2259,24 +1666,24 @@ msgctxt "UnicodeBlocks"
 msgid "Small form variants"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Right, middle"
-msgstr ""
-
 msgctxt "UnicodeBlocks"
 msgid "Arrows"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Tangut supplement"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Letter"
+msgctxt "Equation"
+msgid "Inverse Hyperbolic Cosine Function"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Phoenician"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Show Lower Limit"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Insert Equation After"
 msgstr ""
 
 msgctxt "SidePanel"
@@ -2307,32 +1714,28 @@ msgctxt "UnicodeBlocks"
 msgid "Number forms"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "UPPERCASE"
-msgstr ""
-
-msgctxt "WritanApp"
-msgid "unsupported file type"
-msgstr ""
-
 msgctxt "SidePanel"
 msgid "Hyphenate this paragraph"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "grouped drawings"
+msgctxt "Equation"
+msgid "Union of intersections"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Avestan"
+msgctxt "Equation"
+msgid "Unions and Intersections"
+msgstr ""
+
+msgctxt "Equation"
+msgid "2×2 Matrix in Double Bars"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Other Large Operators"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "pictures centered or at the bottom of the page"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Symbols and pictographs extended A"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -2343,12 +1746,12 @@ msgctxt "WritanWindow"
 msgid "Close"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Header and footer"
+msgctxt "Equation"
+msgid "Change to Stacked Fraction"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Khmer symbols"
+msgctxt "SidePanel"
+msgid "Header and footer"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -2357,6 +1760,2237 @@ msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Box drawing"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Rightwards Arrow Above"
+msgstr ""
+
+msgctxt "Chart data"
+msgid "Remove series"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Old Sogdian"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Inverse Sine Function"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Devanagari extended"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Lao"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Vertical Dots"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Regular"
+msgstr ""
+
+msgctxt "DocumentLayout"
+msgid "Type equation here."
+msgstr ""
+
+msgctxt "Equation"
+msgid "Common Brackets"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "All"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Common Accent Objects"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Angle Brackets"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Select all"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Navy"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Myanmar extended B"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Union with Limits"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Operator"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Breve"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Put numbers in the table to make a chart."
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "charts"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Alphabetic presentation forms"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Contour Integrals"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Differential theta"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Letterlike symbols"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Document %number%"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Spacing modifier letters"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Delete Argument"
+msgstr ""
+
+msgctxt "Equation"
+msgid "2×2 Empty Matrix"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Unified Canadian Aboriginal syllabics"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "A4"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Shape"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Products and Coproducts"
+msgstr ""
+
+msgctxt "PageView"
+msgid "OK"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Page number"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Fraction"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Bopomofo"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Variation selectors supplement"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "OpenDocument and Word"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Supplemental mathematical operators"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Sinhala"
+msgstr ""
+
+msgctxt "Templates"
+msgid "[Recipient name]"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Old North Arabian"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Ugaritic"
+msgstr ""
+
+#. Short for points
+msgctxt "Preferences"
+msgid "pt"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Professional"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Tamil supplement"
+msgstr ""
+
+msgctxt "PageView"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Vedic extensions"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Myanmar extended A"
+msgstr ""
+
+msgctxt "PageView"
+msgid "Reply"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Word document"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Skills"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Binomial expansion of (x+a)ⁿ"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Minus Equal"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Top"
+msgstr ""
+
+#. Short for centimeters
+msgctxt "Preferences"
+msgid "cm"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Remove Scripts"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Merge cells"
+msgstr ""
+
+msgctxt "PageView"
+msgid "Resolve"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Double Bar"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Khmer"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Page {page} of {count}"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Hangul Jamo extended B"
+msgstr ""
+
+msgctxt "Chart data"
+msgid "Chart data"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "CJK unified ideographs extension F"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Supplemental Symbols and Pictographs"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "comments"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Common Large Operators"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Colon Equal"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Dot"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Highlight"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Mongolian supplement"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Radical with Degree"
+msgstr ""
+
+msgctxt "Equation"
+msgid "1×2 Empty Matrix"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Union with Plus"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Don't Grow with Argument"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Position"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Conclusion"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Anatolian hieroglyphs"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Blue"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Basic Latin"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Greek and Coptic"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Left"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Reload"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Bullets"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Text color"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Replace"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Ellipse"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Caption"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Natural Logarithm"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Insert table…"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Table"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "New comment"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Miscellaneous technical"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Show:"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Orientation"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Save as template…"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Hangul Jamo extended A"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Vertical"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Phonetic extensions supplement"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "CJK unified ideographs extension E"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "sections past the limit"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Old Persian"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "Page size"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Right"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Malayalam"
+msgstr ""
+
+msgctxt "Templates"
+msgid "[Job title], [Employer]"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Arrows"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Recover"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Control pictures"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Writan closed unexpectedly. Recover %count% unsaved documents?"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Derivative as a limit"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Language"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "General"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Sutton SignWriting"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Education"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Text over Equal"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Language"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Structures"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Keep mine"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Combining half marks"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "CJK strokes"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Latin extended E"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Equation"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "With"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Saurashtra"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Increase indent"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Product"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Inscriptional Pahlavi"
+msgstr ""
+
+msgctxt "Templates"
+msgid "[Postcode and town]"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Katakana"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Copy"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Pau Cin Hau"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Introduction"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Baseline Dots"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "Autosave"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Between rows"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "CJK unified ideographs extension D"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Footer"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Inverse Cosine Function"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Change Limit Location to Under-Over"
+msgstr ""
+
+msgctxt "PageView"
+msgid "Reopen"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Stacked Fraction"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Sparse Matrices"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Fill"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Subscript-Superscript"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Format"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Multani"
+msgstr ""
+
+msgctxt "Chrome"
+msgid "Language of the text"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Settings…"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Coproduct with Subscript-Superscript Limits"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Your template"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Differential"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Miscellaneous symbols"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Medefaidrin"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Latin extended D"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Modifier tone letters"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Remove Fraction Bar"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Grouping Character Below"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Double Left Right Arrow with Text Below"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Accept change"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Dots"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Right Bracket Twice"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Deseret"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Enclosed CJK letters and months"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Single Brackets"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Tangut"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "CJK unified ideographs extension C"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Bars"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Spacing"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Chart"
+msgstr ""
+
+msgctxt "Templates"
+msgid "New from template"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Line"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Sudanese supplement"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Grouping Character Above"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Arabic presentation forms B"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Function"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Cypriot syllabary"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Katakana phonetic extensions"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Double Left Right Arrow with Text Above"
+msgstr ""
+
+msgctxt "PageView"
+msgid "This text is too long to paste into an equation."
+msgstr ""
+
+msgctxt "Equation"
+msgid "Underbar"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Outward Brackets"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Logarithm with Base"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Halfwidth and fullwidth forms"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Counting rod numerals"
+msgstr ""
+
+msgctxt "Templates"
+msgid "[Type your skills and languages]"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "shapes"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Page 1"
+msgstr ""
+
+msgctxt "Templates"
+msgid "[Course], [School]"
+msgstr ""
+
+msgctxt "Equation"
+msgid "n×n Matrix"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "In line with text"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Bookmark"
+msgstr ""
+
+msgctxt "Equation"
+msgid "3×3 Identity Matrix (sparse)"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Latin extended C"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Left Bracket Twice"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Previous comment"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Strikethrough"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Line spacing"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Symbol…"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Osage"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Balinese"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Common Functions"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "AutoCorrect options…"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Georgian"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "CJK compatibility forms"
+msgstr ""
+
+msgctxt "SymbolWindow"
+msgid "Insert"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Discard"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Change to Overbar"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Reset"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "CJK unified ideographs extension B"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Next comment"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Help"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Nyiakeng Puachue Hmong"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Arabic presentation forms A"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Grave"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Change in y over change in x"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Columns"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Sine and cosine series of f(x)"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Gurmukhi"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Coproduct"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Stack Object"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Latin extended B"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Double Integral with Stacked Limits"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Absolute value cases"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Inverse Hyperbolic Secant Function"
+msgstr ""
+
+msgctxt "Templates"
+msgid "CV"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Block elements"
+msgstr ""
+
+msgctxt "Chrome"
+msgid "No results"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Summation with Lower Limit"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Gothic"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Text box"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Specials"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Union with Subscript-Superscript Limits"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Subscripts and Superscripts"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Columns:"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Arrow"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "CJK unified ideographs extension A"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Yi syllables"
+msgstr ""
+
+msgctxt "Chrome"
+msgid "Zoom in"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Left only"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Delta over arrow"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Coproduct with Limits"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Start at"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Sum or difference of sines"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Pie"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Binomial Coefficient (angle)"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Khitan small script"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Imperial Aramaic"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Domino tiles"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Remove Radical"
+msgstr ""
+
+msgctxt "Equation"
+msgid "2×2 Matrix in Brackets"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Oriya"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Double Vertical Bars"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Superscripts and subscripts"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Union"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Delete Row"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Kind regards,"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Right, top"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Bengali"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Single Right Parenthesis"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Open…"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Latin extended A"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Zanabazar Square"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Insert Argument After"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Header row"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Insert"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Black"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Couldn't save the template: %error%"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Geometric shapes"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Adlam"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Contour Integral"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Data labels"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Ol Chiki"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "%list%, %item%"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Tools"
+msgstr ""
+
+msgctxt "SymbolWindow"
+msgid "Symbol"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Tangent Function"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Cosine 2x"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "Save automatically"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Left indent"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Meetei Mayek extensions"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Ethiopic extended"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Alignment"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Author"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "Replace text as you type and smart quotes"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Page 1 of 3"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Basic Math"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Leftwards Harpoon Above"
+msgstr ""
+
+msgctxt "Equation"
+msgid "3×3 Identity Matrix"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Volume Integral with Limits"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "New from template…"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Sentence case."
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "\"%name%\" was changed in another program. Reload it? Your changes here will be lost."
+msgstr ""
+
+msgctxt "Equation"
+msgid "Boxed Formula (example)"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "pictures"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "Replace"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Inscriptional Parthian"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Radicals"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Spelling"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Greek extended"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Save as template"
+msgstr ""
+
+msgctxt "Templates"
+msgid "[Type your conclusion here]"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Lepcha"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Writan"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Playing cards"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Integrals"
+msgstr ""
+
+msgctxt "Equation"
+msgid "3×1 Empty Matrix"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Image"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Supplementary private use area B"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Mayan numerals"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Tangut components"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Logarithm"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Bookmark:"
+msgstr ""
+
+msgctxt "Chart data"
+msgid "Add series"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Hyperbolic Cotangent Function"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Hanifi Rohingya"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Hyperbolic Tangent Function"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Dingbats"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Pages"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Old Permic"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Tangent formula"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Normal"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Tilde"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Profile"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "A file called \"%name%\" already exists. Replace it?"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Add Subscript"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Bhaiksuki"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Partial Differential"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Transport and map symbols"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Dictionaries"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Header row"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Insert"
+msgstr ""
+
+msgctxt "Equation"
+msgid "2×2 Determinant"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Cross-reference…"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Cyrillic extended C"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Cut"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Styles"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Private use area"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Couldn't recover a document: %error%. The copy is kept in \"%path%\"."
+msgstr ""
+
+msgctxt "Equation"
+msgid "Integral"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Ancient symbols"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Operator Structures"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "AutoFormat as you type"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Common Indic number forms"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Table"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Telugu"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Cyrillic supplement"
+msgstr ""
+
+msgctxt "Chart data"
+msgid "OK"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Cases (Two Conditions)"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Words: %words%\nCharacters: %characters%\nPages: %pages%"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Supplementary private use area A"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Table…"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Phags-pa"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Layout"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Don't save"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Samaritan"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Summation with Limits"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Inverse Functions"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Tibetan"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Line"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "The spelling check is complete."
+msgstr ""
+
+msgctxt "Equation"
+msgid "Vector A"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Lock aspect ratio"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Tai Viet"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "A5"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "Inches"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Rectangle"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Vector AB"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Medium"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Check spelling as you type"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Cube Root"
+msgstr ""
+
+msgctxt "DocumentLayout"
+msgid "above"
+msgstr ""
+
+msgctxt "Equation"
+msgid "2×1 Empty Matrix"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Save as…"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Largest only"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Line spacing"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Cyrillic extended B"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "No line"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Tai Xuan Jing symbols"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Hiragana"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Left Right Arrow with Text Below"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Summation from 0 to n"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Tagbanwa"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Accept all changes"
+msgstr ""
+
+msgctxt "CharacterView"
+msgid "Copy character"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Single Left Brace"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Bayes' rule"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Hangul Jamo"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Addresses, date, greeting"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Move with text"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Quadratic Root"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Phaistos disc"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Decrease indent"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Boxed Formulas"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Italic"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Enclosed alphanumerics"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "first-page and even-page headers and footers"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Gujarati"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Arrow"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Rich text"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Symbols for legacy computing"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Square"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Left Right Arrow with Text Above"
+msgstr ""
+
+msgctxt "Equation"
+msgid "2×2 Identity Matrix"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "CJK radicals supplement"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Sogdian"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Cyrillic extended A"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Inverse Secant Function"
+msgstr ""
+
+msgctxt "Templates"
+msgid "[Subject]"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Legend"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Change to Underbar"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Insert column left"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Limbu"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Kanbun"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Image…"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Capitalize Each Word"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Emoticons"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "CJK symbols and punctuation"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Miscellaneous mathematical symbols B"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Insert Column After"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Arabic supplement"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Hanunoo"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Integral with Limits"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Overbrace"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Borders"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Right indent"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Text"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Justify"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Normal text"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Bold italic"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Behind text"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Linear B ideograms"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Find and replace"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Common Radicals"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Stacked, no bar"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Tight"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "View"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Document"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Insert left"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "CJK compatibility ideographs Supplement"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Accent"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Georgian extended"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Character styles"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Show comments"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Mathematical alphanumeric symbols"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Integral of e^(−x²)"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "Replace text as you type"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Masaram Gondi"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Insert table"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Show Degree"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Miscellaneous mathematical symbols A"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Intersection"
+msgstr ""
+
+msgctxt "Chart data"
+msgid "Remove row"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Hangul syllables"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Differential y"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Built-In"
+msgstr ""
+
+msgctxt "Templates"
+msgid "[Type your summary here]"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Delete Equation"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "No style"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Matrices with Brackets"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Legal"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "table rows over the limit"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "There's already a template called \"%name%\". Replace it?"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Purple"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Bar"
+msgstr ""
+
+msgctxt "Templates"
+msgid "[Your name]"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Cyrillic"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Sides of a right triangle"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Shavian"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Up Diagonal Dots"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "A bookmark with this name already exists."
+msgstr ""
+
+msgctxt "Templates"
+msgid "[Report title]"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Ethiopic supplement"
+msgstr ""
+
+msgctxt "Chrome"
+msgid "Next"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Zoom in"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Fix position on page"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Table of contents"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Ottoman Siyaq numbers"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Geometry"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Circled Dot"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Intersection with Lower Limit"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Cherokee supplement"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Empty Matrices"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Double Integral with Limits"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Create"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Bracket"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Intersection with Subscript-Superscript Limits"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Square Root with Degree"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Change case"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Inverse Tangent Function"
+msgstr ""
+
+msgctxt "Chrome"
+msgid "Page %page% of %pages%"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Braces"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Insert below"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Plus Equal"
+msgstr ""
+
+msgctxt "Equation"
+msgid "One half"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Type"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Both sides"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Left Right Arrow Above"
+msgstr ""
+
+msgctxt "PageView"
+msgid "Open"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Report"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Negated Relations"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Pi Over 2"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Ahom"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Rows:"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Right"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Writan can't read this picture."
+msgstr ""
+
+msgctxt "Equation"
+msgid "Double Integral"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Common Operators"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Kannada"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Brahmi"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Hatran"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Hide Upper Limit"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Glagolitic supplement"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Elymaic"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Double summation"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "CJK unified ideographs"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Inverse Cosecant Function"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "Centimeters"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Linear Fraction"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Phonetic extensions"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Batak"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Small change"
+msgstr ""
+
+msgctxt "PageView"
+msgid "Couldn't make this change: %error%"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Ethiopic extended A"
+msgstr ""
+
+#. Short for inches
+msgctxt "Preferences"
+msgid "in"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Power series of (1+x)ⁿ"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Limit and Log"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Latin-1 supplement"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Check"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Width"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Product with Lower Limit"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Link"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Khojki"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Single Left Angle"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Bold"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Greek Letters"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Osmanya"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Minimum"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Right, middle"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Tangut supplement"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Single Left Parenthesis"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Letter"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "unsupported file type"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "UPPERCASE"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "grouped drawings"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Avestan"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Symbols and pictographs extended A"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Common Fractions"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Parentheses with Separator"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Matrix"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Khmer symbols"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Cosine Function"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Limit"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Differentials"
 msgstr ""
 
 msgctxt "Templates"
@@ -2383,20 +4017,20 @@ msgctxt "UnicodeBlocks"
 msgid "Vai"
 msgstr ""
 
-msgctxt "Chart data"
-msgid "Remove series"
+msgctxt "Equation"
+msgid "Show Upper Limit"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "Insert column right"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Old Sogdian"
+msgctxt "Equation"
+msgid "Summations"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Devanagari extended"
+msgctxt "Equation"
+msgid "Delete Column"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -2407,16 +4041,12 @@ msgctxt "WritanWindow"
 msgid "Reject change"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Lao"
-msgstr ""
-
 msgctxt "WritanSettingsWindow"
 msgid "Files"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Regular"
+msgctxt "Equation"
+msgid "Overbars and Underbars"
 msgstr ""
 
 msgctxt "WritanApp"
@@ -2443,10 +4073,6 @@ msgctxt "Templates"
 msgid "[Street address]"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "All"
-msgstr ""
-
 msgctxt "UnicodeBlocks"
 msgid "Tamil"
 msgstr ""
@@ -2459,20 +4085,12 @@ msgctxt "UnicodeBlocks"
 msgid "Lisu"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Select all"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Navy"
-msgstr ""
-
 msgctxt "SidePanel"
 msgid "Insert right"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Myanmar extended B"
+msgctxt "Equation"
+msgid "Integral with Stacked Limits"
 msgstr ""
 
 msgctxt "SidePanel"
@@ -2491,56 +4109,32 @@ msgctxt "UnicodeBlocks"
 msgid "Chakma"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Put numbers in the table to make a chart."
+msgctxt "Equation"
+msgid "Insert Column Before"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "charts"
+msgctxt "Equation"
+msgid "Inverse Hyperbolic Sine Function"
 msgstr ""
 
 msgctxt "DocumentLayout"
 msgid "No headings yet"
 msgstr ""
 
+msgctxt "Equation"
+msgid "Single Left Bracket"
+msgstr ""
+
 msgctxt "UnicodeBlocks"
 msgid "Cuneiform"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Alphabetic presentation forms"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Letterlike symbols"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "Edit"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Document %number%"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Spacing modifier letters"
-msgstr ""
-
 msgctxt "WritanApp"
 msgid "A native word processor."
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Unified Canadian Aboriginal syllabics"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "A4"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Shape"
 msgstr ""
 
 msgctxt "PageView"
@@ -2548,35 +4142,15 @@ msgid "Open this link?\n\n"
 msgstr ""
 
 msgctxt "WritanWindow"
-msgid "Page number"
-msgstr ""
-
-msgctxt "WritanWindow"
 msgid "Remove link"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Bopomofo"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Mathematical operators"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Variation selectors supplement"
-msgstr ""
-
-msgctxt "WritanApp"
-msgid "OpenDocument and Word"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Supplemental mathematical operators"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Sinhala"
+msgctxt "Equation"
+msgid "Angle Brackets with Two Separators"
 msgstr ""
 
 msgctxt "Chart data"
@@ -2587,37 +4161,24 @@ msgctxt "WritanSettingsWindow"
 msgid "Letter"
 msgstr ""
 
-msgctxt "Templates"
-msgid "[Recipient name]"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Old North Arabian"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Ugaritic"
-msgstr ""
-
-#. Short for points
-msgctxt "Preferences"
-msgid "pt"
-msgstr ""
-
 msgctxt "UnicodeBlocks"
 msgid "Mende Kikakui"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Differential x"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Single Right Brace"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Geometric shapes extended"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Tamil supplement"
-msgstr ""
-
-msgctxt "PageView"
-msgid "Cancel"
+msgctxt "SidePanel"
+msgid "Form"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -2637,26 +4198,6 @@ msgid "Writan settings"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
-msgid "Vedic extensions"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Myanmar extended A"
-msgstr ""
-
-msgctxt "PageView"
-msgid "Reply"
-msgstr ""
-
-msgctxt "Templates"
-msgid "Skills"
-msgstr ""
-
-msgctxt "WritanApp"
-msgid "Word document"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
 msgid "Arabic mathematical alphabetic symbols"
 msgstr ""
 
@@ -2664,12 +4205,16 @@ msgctxt "UnicodeBlocks"
 msgid "Miscellaneous symbols and arrows"
 msgstr ""
 
+msgctxt "Equation"
+msgid "Logical AND"
+msgstr ""
+
 msgctxt "UnicodeBlocks"
 msgid "Kharoshthi"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Top"
+msgctxt "Equation"
+msgid "Delta Equal To"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -2684,17 +4229,8 @@ msgctxt "UnicodeBlocks"
 msgid "Armenian"
 msgstr ""
 
-#. Short for centimeters
-msgctxt "Preferences"
-msgid "cm"
-msgstr ""
-
 msgctxt "SidePanel"
 msgid "Paragraph"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Merge cells"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -2725,10 +4261,6 @@ msgctxt "UnicodeBlocks"
 msgid "Latin extended additional"
 msgstr ""
 
-msgctxt "PageView"
-msgid "Resolve"
-msgstr ""
-
 msgctxt "WritanWindow"
 msgid "Name:"
 msgstr ""
@@ -2741,36 +4273,20 @@ msgctxt "Chrome"
 msgid "{0, plural, one{# word} other{# words}}"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Khmer"
+msgctxt "Equation"
+msgid "Exponential"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Page {page} of {count}"
+msgctxt "Equation"
+msgid "Binomial Coefficient with Angle Brackets"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Hangul Jamo extended B"
-msgstr ""
-
-msgctxt "Chart data"
-msgid "Chart data"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "CJK unified ideographs extension F"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Supplemental Symbols and Pictographs"
+msgctxt "Equation"
+msgid "Remove Brackets"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Devanagari"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "comments"
 msgstr ""
 
 msgctxt "Templates"
@@ -2781,64 +4297,28 @@ msgctxt "UnicodeBlocks"
 msgid "Runic"
 msgstr ""
 
+msgctxt "WritanWindow"
+msgid "equation rows, columns or nesting over the limit"
+msgstr ""
+
 msgctxt "SidePanel"
 msgid "Right, bottom"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Highlight"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Mongolian supplement"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Khudawadi"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Position"
-msgstr ""
-
-msgctxt "Templates"
-msgid "Conclusion"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Anatolian hieroglyphs"
+msgctxt "Equation"
+msgid "Contour Integral with Stacked Limits"
 msgstr ""
 
 msgctxt "WritanWindow"
 msgid "Merge cells"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Blue"
-msgstr ""
-
 msgctxt "WritanWindow"
 msgid "Line break"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Basic Latin"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Greek and Coptic"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Left"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Reload"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Bullets"
 msgstr ""
 
 msgctxt "SidePanel"
@@ -2849,28 +4329,20 @@ msgctxt "UnicodeBlocks"
 msgid "Kangxi radicals"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Text color"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Replace"
+msgctxt "Equation"
+msgid "Cotangent Function"
 msgstr ""
 
 msgctxt "SidePanel"
 msgid "Text"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Ellipse"
-msgstr ""
-
 msgctxt "SidePanel"
 msgid "Paragraph styles"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Caption"
+msgctxt "Equation"
+msgid "Circle area from its radius"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -2886,18 +4358,6 @@ msgid "Manichaean"
 msgstr ""
 
 msgctxt "WritanWindow"
-msgid "Insert table…"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Table"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "New comment"
-msgstr ""
-
-msgctxt "WritanWindow"
 msgid "Cancel"
 msgstr ""
 
@@ -2905,28 +4365,24 @@ msgctxt "SidePanel"
 msgid "Shading"
 msgstr ""
 
+msgctxt "Equation"
+msgid "Cosecant Function"
+msgstr ""
+
 msgctxt "WritanWindow"
 msgid "Smaller"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Miscellaneous technical"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Show:"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
 msgid "Braille patterns"
 msgstr ""
 
-msgctxt "SidePanel"
-msgid "Orientation"
+msgctxt "Equation"
+msgid "Volume Integral"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Save as template…"
+msgctxt "Equation"
+msgid "Rightwards Harpoon Above"
 msgstr ""
 
 msgctxt "SidePanel"
@@ -2941,44 +4397,24 @@ msgctxt "UnicodeBlocks"
 msgid "Gunjala Gondi"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Hangul Jamo extended A"
-msgstr ""
-
 msgctxt "SidePanel"
 msgid "Header"
-msgstr ""
-
-msgctxt "SidePanel"
-msgid "Vertical"
 msgstr ""
 
 msgctxt "SidePanel"
 msgid "Distance from the top"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Phonetic extensions supplement"
+msgctxt "Equation"
+msgid "Subscript"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "CJK unified ideographs extension E"
+msgctxt "Equation"
+msgid "Left Subscript-Superscript"
 msgstr ""
 
-msgctxt "UnicodeBlocks"
-msgid "Old Persian"
-msgstr ""
-
-msgctxt "WritanSettingsWindow"
-msgid "Page size"
-msgstr ""
-
-msgctxt "WritanWindow"
-msgid "Right"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Malayalam"
+msgctxt "Equation"
+msgid "2×2 Identity Matrix (sparse)"
 msgstr ""
 
 msgctxt "WritanApp"
@@ -2989,10 +4425,6 @@ msgctxt "UnicodeBlocks"
 msgid "Old South Arabian"
 msgstr ""
 
-msgctxt "Templates"
-msgid "[Job title], [Employer]"
-msgstr ""
-
 msgctxt "UnicodeBlocks"
 msgid "Marchen"
 msgstr ""
@@ -3001,40 +4433,12 @@ msgctxt "WritanWindow"
 msgid "Track changes"
 msgstr ""
 
-msgctxt "WritanApp"
-msgid "Recover"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Control pictures"
-msgstr ""
-
 msgctxt "UnicodeBlocks"
 msgid "Tai Tham"
 msgstr ""
 
-msgctxt "WritanApp"
-msgid "Writan closed unexpectedly. Recover %count% unsaved documents?"
-msgstr ""
-
-msgctxt "WritanApp"
-msgid "Language"
-msgstr ""
-
 msgctxt "Chrome"
 msgid "Whole words"
-msgstr ""
-
-msgctxt "WritanSettingsWindow"
-msgid "General"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Sutton SignWriting"
-msgstr ""
-
-msgctxt "Templates"
-msgid "Education"
 msgstr ""
 
 msgctxt "Chrome"
@@ -3045,8 +4449,12 @@ msgctxt "Templates"
 msgid "Blank"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Language"
+msgctxt "Equation"
+msgid "Square Root"
+msgstr ""
+
+msgctxt "Equation"
+msgid "Inverse Hyperbolic Functions"
 msgstr ""
 
 msgctxt "UnicodeBlocks"
@@ -3057,14 +4465,6 @@ msgctxt "Chrome"
 msgid "Zoom out"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "Keep mine"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "Combining half marks"
-msgstr ""
-
-msgctxt "UnicodeBlocks"
-msgid "CJK strokes"
+msgctxt "Equation"
+msgid "Grow with Argument"
 msgstr ""
