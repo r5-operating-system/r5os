@@ -885,6 +885,9 @@ private:
 	BRect fPreviewButtonFrame;
 		// invalid while no pose shows the preview button
 	bool fArrangePending;
+	bool fPreviewPress;
+		// the mouse went down on the preview button: a click previews,
+		// a drag drags the icon (owner, 6 Dec 2026)
 // SPDX-SnippetEnd
 
 	typedef BView _inherited;

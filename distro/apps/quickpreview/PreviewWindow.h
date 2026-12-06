@@ -103,6 +103,8 @@ private:
 			thread_id			fLoadThread;
 			entry_ref			fApp;
 			bool				fHasApp;
+			bool				fChooseApp;
+				// no application of its own: Open with asks which one
 };
 
 

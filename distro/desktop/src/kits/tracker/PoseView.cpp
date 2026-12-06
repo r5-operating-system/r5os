@@ -356,6 +356,7 @@ BPoseView::BPoseView(Model* model, uint32 viewMode)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	fArrangePending = false;
+	fPreviewPress = false;
 // SPDX-SnippetEnd
 	fViewState->SetViewMode(viewMode);
 	fFilterStrings.AddItem(new BString());
@@ -8497,6 +8498,14 @@ BPoseView::MouseDragged(const BMessage* message)
 
 	fTrackRightMouseUp = false;
 	fTrackMouseUp = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// a press on the preview button drags its icon, also where the button
+	// is next to the name and not on the icon
+	bool previewPress = fPreviewPress;
+	fPreviewPress = false;
+	// SPDX-SnippetEnd
 
 	BPoint where;
 	uint32 buttons = 0;
@@ -8509,6 +8518,12 @@ BPoseView::MouseDragged(const BMessage* message)
 
 	int32 index;
 	BPose* clickedPose = FindPose(where, &index);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (previewPress && clickedPose == NULL)
+		clickedPose = _PreviewButtonPose(&index);
+	// SPDX-SnippetEnd
 	if (clickedPose != NULL)
 		DragSelectedPoses(clickedPose, where, buttons);
 	else if (buttons == B_PRIMARY_MOUSE_BUTTON)
@@ -8521,6 +8536,11 @@ BPoseView::MouseLongDown(const BMessage* message)
 {
 	fTrackRightMouseUp = false;
 	fTrackMouseUp = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fPreviewPress = false;
+	// SPDX-SnippetEnd
 
 	BPoint where;
 	if (message->FindPoint("where", &where) != B_OK)
@@ -8583,7 +8603,10 @@ BPoseView::MouseDown(BPoint where)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	// a click on the preview button previews that file; the file becomes
-	// the selection, so the selection follows the preview
+	// the selection, so the selection follows the preview. The preview
+	// waits for the mouse up: a press that moves drags the icon, as
+	// anywhere else on it (owner, 6 Dec 2026).
+	fPreviewPress = false;
 	if (fPreviewButtonFrame.Contains(where) && !secondaryMouseButtonDown
 		&& (mods & (B_SHIFT_KEY | B_COMMAND_KEY | B_CONTROL_KEY
 			| B_OPTION_KEY)) == 0) {
@@ -8592,9 +8615,11 @@ BPoseView::MouseDown(BPoint where)
 		if (previewPose != NULL) {
 			fTrackMouseUp = false;
 			fLastClickedPose = NULL;
-			if (!previewPose->IsSelected() || CountSelected() > 1)
+			// a selected icon keeps the others selected, so they are
+			// dragged together
+			if (!previewPose->IsSelected())
 				SelectPose(previewPose, previewIndex);
-			QuickPreview(previewPose);
+			fPreviewPress = true;
 			if (fSelectionChangedHook)
 				window->SelectionChanged();
 			return;
@@ -8845,6 +8870,29 @@ BPoseView::MouseUp(BPoint where)
 
 	// dispose of drag data from previous drag lazily
 	DragStop();
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fPreviewPress) {
+		// a click on the preview button, not a drag
+		fPreviewPress = false;
+		int32 previewIndex;
+		BPose* previewPose = _PreviewButtonPose(&previewIndex);
+		if (!wasDragging && !wasRectSelecting && previewPose != NULL
+			&& fPreviewButtonFrame.Contains(where)) {
+			if (CountSelected() > 1) {
+				SelectPose(previewPose, previewIndex);
+				if (fSelectionChangedHook && ContainerWindow() != NULL)
+					ContainerWindow()->SelectionChanged();
+			}
+			QuickPreview(previewPose);
+		}
+		fTrackRightMouseUp = false;
+		fTrackMouseUp = false;
+		return;
+	}
+	// SPDX-SnippetEnd
 
 	int32 index;
 	BPose* clickedPose = FindPose(where, &index);

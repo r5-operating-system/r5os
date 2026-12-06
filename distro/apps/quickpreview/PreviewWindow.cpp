@@ -17,6 +17,7 @@
 #include <Button.h>
 #include <CardLayout.h>
 #include <ControlLook.h>
+#include <AppFileInfo.h>
 #include <Catalog.h>
 #include <DateTimeFormat.h>
 #include <Directory.h>
@@ -52,6 +53,7 @@
 #include <new>
 #include <set>
 #include <string.h>
+#include <strings.h>
 #include <syslog.h>
 
 
@@ -62,6 +64,7 @@
 static const uint32 kMsgPrevious = 'qpPv';
 static const uint32 kMsgNext = 'qpNx';
 static const uint32 kMsgOpen = 'qpOp';
+static const char* kTrackerSignature = "application/x-vnd.Be-TRAK";
 static const uint32 kMsgLoaded = 'qpLd';
 
 // A plain text file larger than this shows its first part only.
@@ -368,7 +371,8 @@ PreviewWindow::PreviewWindow(BRect frame)
 	fLoadPending(false),
 	fClosing(false),
 	fLoadThread(-1),
-	fHasApp(false)
+	fHasApp(false),
+	fChooseApp(false)
 {
 	// The chrome is glass with the GPU and the theme panel without
 	// (docs/design/TRACKER-2027.md); the bar and the frame around the
@@ -592,8 +596,23 @@ PreviewWindow::_Load(const entry_ref& ref)
 
 	BEntry entry(&ref, true);
 	entry_ref file(ref);
-	fHasApp = !entry.IsDirectory() && be_roster->FindApp(&file, &fApp) == B_OK;
+	bool folder = entry.IsDirectory();
+	fHasApp = !folder && be_roster->FindApp(&file, &fApp) == B_OK;
+	if (fHasApp) {
+		// A file without a type of its own gets Tracker, which cannot open
+		// it: Open with then lets the person choose an application.
+		BFile appFile(&fApp, B_READ_ONLY);
+		BAppFileInfo appInfo(&appFile);
+		char signature[B_MIME_TYPE_LENGTH];
+		if (appInfo.GetSignature(signature) == B_OK
+			&& strcasecmp(signature, kTrackerSignature) == 0) {
+			fHasApp = false;
+		}
+	}
+	fChooseApp = !folder && !fHasApp;
 	BString label(B_TRANSLATE("Open"));
+	if (fChooseApp)
+		label = B_TRANSLATE("Open with" B_UTF8_ELLIPSIS);
 	if (fHasApp) {
 		BString name;
 		if (BLocaleRoster::Default()->GetLocalizedFileName(name, fApp) != B_OK
@@ -993,7 +1012,16 @@ void
 PreviewWindow::_Open()
 {
 	// as Tracker's Open: the file's preferred application, or Tracker for
-	// a folder; an application that already runs gets the file
+	// a folder; an application that already runs gets the file. A file
+	// without an application gets Tracker's Open with window.
+	if (fChooseApp) {
+		BMessage refs(B_REFS_RECEIVED);
+		refs.AddRef("refs", &fCurrent);
+		refs.AddInt32("launchUsingSelector", 0);
+		if (BMessenger(kTrackerSignature).SendMessage(&refs) == B_OK)
+			PostMessage(B_QUIT_REQUESTED);
+		return;
+	}
 	status_t status = be_roster->Launch(&fCurrent);
 	if (status == B_OK || status == B_ALREADY_RUNNING)
 		PostMessage(B_QUIT_REQUESTED);
