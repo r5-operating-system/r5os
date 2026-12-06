@@ -355,11 +355,37 @@ same_runs(const LayoutRun& a, const LayoutRun& b)
 // when it, its size, colour or text font changes.
 struct DocumentLayout::EquationEntry {
 	BDocumentKit::BEquation	equation;
-	float					size;
-	rgb_color				color;
-	std::string				family;
 	MathLayout				layout;
+	bool					used;		// check of round 8, N32
 };
+
+
+bool
+DocumentLayout::EquationKey::operator<(const EquationKey& other) const
+{
+	if (id != other.id)
+		return id < other.id;
+	if (size != other.size)
+		return size < other.size;
+	if (color != other.color)
+		return color < other.color;
+	return family < other.family;
+}
+
+
+/*static*/ DocumentLayout::EquationKey
+DocumentLayout::_EquationKey(int32 id,
+	const BDocumentKit::character_attributes& look)
+{
+	EquationKey key;
+	key.id = id;
+	key.size = look.size >= 1 && look.size <= 1638
+		? (int32)lroundf(look.size * 100) : 0;
+	key.color = ((uint32_t)look.color.red << 16)
+		| ((uint32_t)look.color.green << 8) | look.color.blue;
+	key.family = look.family;
+	return key;
+}
 
 
 /*!	A cached paragraph is used again only when its input is the same, not
@@ -1353,6 +1379,12 @@ DocumentLayout::Layout(const BDocument& document)
 	// counted once, in both passes.
 	BDocumentKit::BListNumbering numbering(&document);
 	fNumbering = numbering.InitCheck() == B_OK ? &numbering : NULL;
+	// Check of round 8, N32: the equations this layout shows are marked;
+	// the rest (deleted, another document) are let go of after it.
+	for (auto& entry : fEquations) {
+		if (entry.second != NULL)
+			entry.second->used = false;
+	}
 	_Layout(document);
 	// A table of contents or a cross-reference shows page numbers of this
 	// layout: once more when they moved.
@@ -1361,6 +1393,12 @@ DocumentLayout::Layout(const BDocument& document)
 		_UpdatePageNumbers(document);
 	}
 	fNumbering = NULL;
+	for (auto it = fEquations.begin(); it != fEquations.end();) {
+		if (it->second == NULL || !it->second->used)
+			it = fEquations.erase(it);
+		else
+			++it;
+	}
 
 	// Review 5.7: drawing a page looks only at its own decorations.
 	fPageDecorations.assign(fPages.size(), std::vector<int32>());
@@ -2009,9 +2047,23 @@ DocumentLayout::_Layout(const BDocument& document)
 						k < section->CountBlocks() && chain < kMaxKeepChain;
 						k++, chain++) {
 					BBlock* following = section->BlockAt(k);
-					if (following == NULL
-						|| following->Kind() != B_PARAGRAPH_BLOCK)
+					if (following == NULL)
 						break;
+					if (following->Kind() != B_PARAGRAPH_BLOCK) {
+						// Check of round 8, 4.5: a heading stays with the
+						// table, picture or shape after it too. A floating
+						// picture takes no room; the chain goes on past it.
+						float height = 0;
+						if (!_KeepBlockHeight(document, s, k, column,
+								textBottom() - setup.top_margin, old,
+								&height)) {
+							if (following->Kind() == B_IMAGE_BLOCK)
+								continue;
+							break;
+						}
+						need += height;
+						break;
+					}
 					std::shared_ptr<ParagraphLayout> laid
 						= _KeepLayout(document, make_position(s, k, 0),
 							column, old);
@@ -2180,6 +2232,170 @@ DocumentLayout::_KeepLayout(const BDocument& document,
 	box.layout->Layout(input, Fonts());
 	old[hash] = box;
 	return box.layout;
+}
+
+
+bool
+DocumentLayout::_KeepBlockHeight(const BDocument& document, int32 s,
+	int32 k, float column, float room, std::map<uint64_t, Box>& old,
+	float* height)
+{
+	using namespace BDocumentKit;
+
+	const BSection* section = document.SectionAt(s);
+	BBlock* block = section != NULL ? section->BlockAt(k) : NULL;
+	if (block == NULL)
+		return false;
+
+	switch (block->Kind()) {
+		case B_IMAGE_BLOCK:
+		{
+			// As the picture is placed below: scaled to the column and the
+			// page, its caption, 6 points before it.
+			const BImageBlock* image = static_cast<BImageBlock*>(block);
+			const image_format& format = image->Format();
+			bool positioned = (format.flags & B_IMAGE_POSITIONED) != 0;
+			if (format.wrap != B_IMAGE_WRAP_INLINE
+				&& (format.wrap != B_IMAGE_WRAP_TOP_BOTTOM || positioned))
+				return false;
+			float width = std::max(4.0f, format.width);
+			float h = std::max(4.0f, format.height);
+			if (width > column)
+				h *= column / width;
+			float fit = std::max(1.0f, room - 24);
+			h = std::min(h, fit);
+			const char* caption = image->Caption();
+			*height = 6 + h + (caption != NULL && caption[0] != '\0' ? 18 : 0);
+			return true;
+		}
+		case B_SHAPE_BLOCK:
+		{
+			const BShapeBlock* shape = static_cast<BShapeBlock*>(block);
+			const shape_format& format = shape->Format();
+			if (shape->ShapeKind() == B_SHAPE_TEXT_BOX) {
+				// As _LayoutTextBox(): its paragraphs inside the padding.
+				float padding = 6 + format.line_width;
+				float width = std::max(36.0f, std::min(format.width, column));
+				document_location where = make_position(s, k, 0);
+				where.cell = 1;
+				where.cell_block = 0;
+				std::vector<Box> boxes;
+				std::vector<float> tops;
+				BFlow* flow = shape->Flow();
+				float content = _LayoutParagraphs(document, where,
+					flow != NULL ? flow->CountBlocks() : 0,
+					width - 2 * padding, old, boxes, tops);
+				*height = 6 + std::max(format.height, content + 2 * padding);
+				return true;
+			}
+			float width = std::max(4.0f, format.width);
+			float h = std::max(4.0f, format.height);
+			if (width > column)
+				h *= column / width;
+			*height = 6 + std::min(h, std::max(1.0f, room - 12));
+			return true;
+		}
+		case B_CHART_BLOCK:
+		{
+			const chart_format& format
+				= static_cast<BChartBlock*>(block)->Format();
+			float width = std::max(4.0f, format.width);
+			float h = std::max(4.0f, format.height);
+			if (width > column)
+				h *= column / width;
+			*height = 6 + std::min(h, std::max(1.0f, room - 12));
+			return true;
+		}
+		case B_TABLE_BLOCK:
+		{
+			// As _LayoutTable(): the first rows that go to a page together
+			// (those a cell spans), 6 points before them.
+			const BTable* table = static_cast<BTable*>(block);
+			const table_format& format = table->Format();
+			int32 rows = table->CountRows();
+			int32 columns = table->CountColumns();
+			if (rows < 1 || columns < 1
+				|| (int64)rows * columns > kMaxTableCells)
+				return false;
+			float padding = std::max(0.0f, format.cell_padding);
+			float scale = table->Width() > column
+				? column / table->Width() : 1.0f;
+			std::vector<float> columnX(columns + 1, 0);
+			for (int32 c = 0; c < columns; c++)
+				columnX[c + 1] = columnX[c] + table->ColumnWidth(c) * scale;
+			// The cells that start in the first rows, with their spans.
+			std::vector<int32> owner(columns * std::min(rows, 64), -1);
+			int32 r1 = 0;
+			std::vector<int32> rowSpan(owner.size(), 1);
+			std::vector<int32> columnSpan(owner.size(), 1);
+			int32 known = (int32)owner.size() / columns;
+			for (int32 r = 0; r <= r1 && r < known; r++) {
+				for (int32 c = 0; c < columns; c++) {
+					int32 index = r * columns + c;
+					if (owner[index] >= 0)
+						continue;
+					const table_cell_format& cellFormat
+						= table->CellFormat(r, c);
+					int32 across = std::max<int32>(1,
+						std::min(cellFormat.column_span, columns - c));
+					int32 down = std::max<int32>(1,
+						std::min(cellFormat.row_span, rows - r));
+					for (int32 rr = r; rr < r + down && rr < known; rr++) {
+						for (int32 cc = c; cc < c + across; cc++) {
+							if (owner[rr * columns + cc] < 0)
+								owner[rr * columns + cc] = index;
+						}
+					}
+					rowSpan[index] = down;
+					columnSpan[index] = across;
+					r1 = std::max(r1, r + down - 1);
+				}
+			}
+			r1 = std::min(r1, known - 1);
+			std::vector<float> rowHeight(r1 + 1, 2 * padding + 4);
+			std::vector<float> contentHeight((r1 + 1) * columns, 0);
+			document_location where = make_position(s, k, 0);
+			for (int32 index = 0; index < (r1 + 1) * columns; index++) {
+				if (owner[index] != index)
+					continue;
+				int32 c = index % columns;
+				float width = std::max(12.0f, columnX[c + columnSpan[index]]
+					- columnX[c] - 2 * padding);
+				where.cell = index + 1;
+				where.cell_block = 0;
+				BFlow* flow = table->CellAt(index);
+				std::vector<Box> boxes;
+				std::vector<float> tops;
+				contentHeight[index] = _LayoutParagraphs(document, where,
+					flow != NULL ? flow->CountBlocks() : 0, width, old, boxes,
+					tops);
+				if (rowSpan[index] == 1) {
+					int32 r = index / columns;
+					rowHeight[r] = std::max(rowHeight[r],
+						contentHeight[index] + 2 * padding);
+				}
+			}
+			for (int32 index = 0; index < (r1 + 1) * columns; index++) {
+				if (owner[index] != index || rowSpan[index] == 1)
+					continue;
+				int32 r = index / columns;
+				int32 last = std::min(r + rowSpan[index] - 1, r1);
+				float have = 0;
+				for (int32 rr = r; rr <= last; rr++)
+					have += rowHeight[rr];
+				float need = contentHeight[index] + 2 * padding;
+				if (need > have)
+					rowHeight[last] += need - have;
+			}
+			float total = 6;
+			for (int32 r = 0; r <= r1; r++)
+				total += std::max(rowHeight[r], table->RowHeight(r));
+			*height = total;
+			return true;
+		}
+		default:
+			return false;
+	}
 }
 
 
@@ -4061,10 +4277,11 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 
 			if (box.layout->Input().runs[run.runIndex].object) {
 				// An equation (round 8).
-				std::map<int32, std::shared_ptr<EquationEntry> >::const_iterator
-					found = fEquations.find(look.field_target);
+				std::map<EquationKey,
+						std::shared_ptr<EquationEntry> >::const_iterator found
+					= fEquations.find(_EquationKey(look.field_target, look));
 				if (look.field == BDocumentKit::B_FIELD_EQUATION
-					&& found != fEquations.end())
+					&& found != fEquations.end() && found->second != NULL)
 					DrawEquation(view, found->second->layout, x + run.left,
 						baseline);
 				continue;
@@ -4258,18 +4475,22 @@ DocumentLayout::_Equation(const BDocument& document, int32 id,
 		return NULL;
 	rgb_color color = look.color;
 	color.alpha = 255;
-	std::shared_ptr<EquationEntry>& entry = fEquations[id];
-	if (entry != NULL && entry->equation == equation
-		&& entry->size == look.size && entry->color == color
-		&& entry->family == look.family)
+	std::shared_ptr<EquationEntry>* slot;
+	try {
+		slot = &fEquations[_EquationKey(id, look)];
+	} catch (const std::bad_alloc&) {
+		return NULL;
+	}
+	std::shared_ptr<EquationEntry>& entry = *slot;
+	if (entry != NULL && entry->equation == equation) {
+		entry->used = true;
 		return &entry->layout;
+	}
 
 	try {
 		std::shared_ptr<EquationEntry> fresh(new EquationEntry);
 		fresh->equation = equation;
-		fresh->size = look.size;
-		fresh->color = color;
-		fresh->family = look.family;
+		fresh->used = true;
 		const EquationTree::Equation& tree = EquationAccess::Tree(equation);
 		fresh->layout = LayoutEquation(tree.nodes, Fonts(), look.family,
 			look.size,
@@ -4278,7 +4499,10 @@ DocumentLayout::_Equation(const BDocument& document, int32 id,
 			tree.display, B_TRANSLATE("Type equation here."));
 		entry = fresh;
 	} catch (const std::bad_alloc&) {
-		return entry != NULL ? &entry->layout : NULL;
+		if (entry == NULL)
+			return NULL;
+		entry->used = true;
+		return &entry->layout;
 	}
 	return &entry->layout;
 }
@@ -4355,13 +4579,31 @@ DocumentLayout::DrawEquation(BView* view, const MathLayout& layout, float x,
 
 
 const MathLayout*
-DocumentLayout::EquationLayoutFor(int32 equation) const
+DocumentLayout::EquationLayoutAt(const document_location& position) const
 {
-	std::map<int32, std::shared_ptr<EquationEntry> >::const_iterator found
-		= fEquations.find(equation);
-	if (found == fEquations.end() || found->second == NULL)
+	int32 box = _BoxIndex(position);
+	if (box < 0 || fBoxes[box].layout == NULL)
 		return NULL;
-	return &found->second->layout;
+	const ParagraphLayout& layout = *fBoxes[box].layout;
+	int32 offset = _Offset(box, position);
+	const LayoutLine& laidLine = layout.LineAt(layout.LineFor(offset));
+	for (size_t r = 0; r < laidLine.runs.size(); r++) {
+		const GlyphRun& run = laidLine.runs[r];
+		if (run.start > offset || offset >= run.end
+			|| !layout.Input().runs[run.runIndex].object
+			|| run.runIndex >= (int32_t)fBoxes[box].runAttributes.size())
+			continue;
+		const BDocumentKit::character_attributes& look
+			= fBoxes[box].runAttributes[run.runIndex];
+		if (look.field != BDocumentKit::B_FIELD_EQUATION)
+			return NULL;
+		std::map<EquationKey, std::shared_ptr<EquationEntry> >::const_iterator
+			found = fEquations.find(_EquationKey(look.field_target, look));
+		if (found == fEquations.end() || found->second == NULL)
+			return NULL;
+		return &found->second->layout;
+	}
+	return NULL;
 }
 
 

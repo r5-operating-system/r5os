@@ -248,15 +248,26 @@ private:
 									int32 id,
 									const BDocumentKit::EquationTree::Position&
 										position);
+			// Check of round 8, N6: what kind of change; typing after
+			// typing, or deleting after deleting, is one step of undo.
+			enum {
+				kEquationChange = 0,
+				kEquationTyping,
+				kEquationDeleting
+			};
 			status_t			_ChangeEquation(const std::function<void(
 									BDocumentKit::EquationTree::Equation&,
 									BDocumentKit::EquationTree::Position&)>&
-										change);
+										change,
+									const int32& kind = kEquationChange);
+			void				_PasteInEquation(const BMessage* clip);
 			bool				_EquationKey(const char* bytes,
 									int32 numBytes, int32 modifiers);
 			void				_TypeInEquation(const char* text);
 			void				_CheckEquation();
+			void				_EndEquation();
 			BRect				_EquationFrame() const;
+			BRect				_CaretFrame() const;
 			void				_InsertEquation(
 									const BDocumentKit::BEquation& equation);
 			// B31: why an edit could not be made.
@@ -336,6 +347,9 @@ private:
 			document_location	fEquationAt;
 			BDocumentKit::EquationTree::Position fMathCaret;
 			bool				fEquationNormal;
+			// Check of round 8, N6: the kind of the last change of the
+			// equation (kEquationChange after a caret move).
+			int32				fEquationKind;
 			// Review 1.27: counts the changes of the history; a drag
 			// started before a change copies instead of moving.
 			uint32				fGeneration;

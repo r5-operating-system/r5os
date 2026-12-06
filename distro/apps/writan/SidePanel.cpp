@@ -2110,7 +2110,7 @@ public:
 
 	virtual void GetContentSize(float* _width, float* _height)
 	{
-		_Prepare();
+		_Prepare(ui_color(B_MENU_ITEM_TEXT_COLOR));
 		float scale = be_plain_font->Size() / 12;
 		font_height height;
 		Menu()->GetFontHeight(&height);
@@ -2127,8 +2127,11 @@ public:
 
 	virtual void DrawContent()
 	{
-		_Prepare();
+		// Check of round 8, N40: drawn in the colour the menu draws this
+		// item's text in now: highlighted, disabled, or after a change of
+		// theme.
 		BMenu* menu = Menu();
+		_Prepare(menu->HighColor());
 		BPoint at = ContentLocation();
 		BRect frame = Frame();
 		float scale = be_plain_font->Size() / 12;
@@ -2146,16 +2149,17 @@ public:
 	}
 
 private:
-	void _Prepare()
+	void _Prepare(rgb_color color)
 	{
-		if (fPrepared)
+		color.alpha = 255;
+		if (fPrepared && color == fColor)
 			return;
 		fPrepared = true;
+		fColor = color;
 		using namespace BDocumentKit::EquationTree;
 		Arg nodes = ParseLinear(FromUTF8(fLinear));
 		if (fLimits != kLimitDefault)
 			SetLimits(nodes, fLimits);
-		rgb_color color = ui_color(B_MENU_ITEM_TEXT_COLOR);
 		font_family family;
 		font_style style;
 		be_plain_font->GetFamilyAndStyle(&family, &style);
@@ -2169,6 +2173,7 @@ private:
 	const char*	fLinear;
 	int			fLimits;
 	bool		fPrepared;
+	rgb_color	fColor;
 	MathLayout	fMath;
 };
 

@@ -1121,21 +1121,34 @@ Reader::_CreateStyles()
 			// styles say otherwise, as LibreOffice's own Heading style
 			// does; Word otherwise ends a page on a heading.
 			if (strncmp(source.displayName.c_str(), "Heading ", 8) == 0) {
+				// Check of round 8, N37: only fo:keep-with-next counts
+				// (flagMask), not any other paragraph flag; the flags the
+				// styles above set are kept with it.
 				bool said = false;
+				std::vector<const ParagraphProperties*> chain;
 				std::string name = i->first;
 				for (int32 depth = 0; depth < 32 && !name.empty(); depth++) {
 					StyleMap::const_iterator found = fStyles.find(name);
 					if (found == fStyles.end())
 						break;
-					if ((found->second.paragraph.mask & B_PARAGRAPH_FLAGS)
-							!= 0) {
+					const ParagraphProperties& properties
+						= found->second.paragraph;
+					if ((properties.mask & B_PARAGRAPH_FLAGS) != 0
+						&& (properties.flagMask & B_KEEP_WITH_NEXT) != 0)
 						said = true;
-						break;
-					}
+					chain.push_back(&properties);
 					name = found->second.parent;
 				}
 				if (!said) {
-					attributes.flags |= B_KEEP_WITH_NEXT;
+					uint32 flags = 0;
+					for (size_t c = chain.size(); c-- > 0;) {
+						if ((chain[c]->mask & B_PARAGRAPH_FLAGS) == 0)
+							continue;
+						flags = (flags & ~chain[c]->flagMask)
+							| (chain[c]->attributes.flags
+								& chain[c]->flagMask);
+					}
+					attributes.flags = flags | B_KEEP_WITH_NEXT;
 					mask |= B_PARAGRAPH_FLAGS;
 				}
 			}

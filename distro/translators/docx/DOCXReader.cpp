@@ -2714,6 +2714,12 @@ Reader::_Color(pugi::xml_node parent, rgb_color* color) const
 			change = change.next_sibling()) {
 		const char* name = change.name();
 		float amount = change.attribute("val").as_int(100000) / 100000.0f;
+		// Check of round 8, 2.18: alpha, shade and tint are a fixed
+		// percentage from 0 to 100 (ST_PositiveFixedPercentage); a value
+		// outside would wrap round in the uint8 casts below.
+		if (strcmp(name, "a:alpha") == 0 || strcmp(name, "a:shade") == 0
+			|| strcmp(name, "a:tint") == 0)
+			amount = std::max(0.0f, std::min(1.0f, amount));
 		if (strcmp(name, "a:alpha") == 0)
 			value.alpha = static_cast<uint8>(std::min(255.0f, amount * 255 + 0.5f));
 		else if (strcmp(name, "a:shade") == 0) {

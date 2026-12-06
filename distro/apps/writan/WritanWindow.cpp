@@ -112,6 +112,27 @@ static const char* kPrinterDriverAttribute = "Driver Name";
 static const uint32 kMsgWindowClosed = 'qwcl';
 
 
+/*!	Check of round 8, N13: `edit` with `next` joined after it, as one step
+	of undo. A `next` that has nothing to change (B31, B_BAD_VALUE) is left
+	out; when `next` could not be made (NULL, memory ran out) or failed
+	otherwise, the result fails too, so PageView::Do() says why and nothing
+	changes.
+*/
+static BDocumentEdit*
+join_part(BDocumentEdit* edit, BDocumentEdit* next)
+{
+	if (next != NULL && next->InitCheck() == B_BAD_VALUE) {
+		delete next;
+		return edit;
+	}
+	if (edit == NULL) {
+		delete next;
+		return NULL;
+	}
+	return BDocumentEdit::Join(edit, next);
+}
+
+
 // The page numbers in a section's footer, as MSG_PAGE_NUMBERS counts them,
 // and the paragraph that holds them (-1 for none).
 static int32
@@ -3512,7 +3533,7 @@ WritanWindow::_InsertColumnBreak()
 		attributes.flags |= paragraph->Attributes().flags;
 	BDocumentEdit* mark = BDocumentEdit::SetParagraphAttributes(&after,
 		split->ExtentAfter(), attributes, B_PARAGRAPH_FLAGS);
-	fPageView->Do(BDocumentEdit::Join(split, mark));
+	fPageView->Do(join_part(split, mark));
 }
 
 
@@ -4664,6 +4685,13 @@ WritanWindow::_Replace(bool all)
 			break;
 		}
 		joined = joined == NULL ? edit : BDocumentEdit::Join(joined, edit);
+		// Check of round 8, N15: when the join fails (memory ran out) no
+		// hit is replaced, not only the ones before; Do() says why.
+		if (joined == NULL || joined->InitCheck() != B_OK) {
+			fPageView->Do(joined);
+			joined = NULL;
+			break;
+		}
 	}
 	if (joined != NULL)
 		fPageView->Do(joined);
@@ -4786,8 +4814,11 @@ WritanWindow::_SetPageNumbers(int32 kind)
 		return;
 	}
 	edit = edit != NULL ? BDocumentEdit::Join(edit, text) : text;
-	if (edit == NULL)
+	if (edit == NULL || edit->InitCheck() != B_OK) {
+		// Check of round 8, N13: Do() says why.
+		fPageView->Do(edit);
 		return;
+	}
 	if (kind == 0) {
 		fPageView->Do(edit);
 		return;
@@ -4803,10 +4834,9 @@ WritanWindow::_SetPageNumbers(int32 kind)
 	centred.alignment = B_PARAGRAPH_ALIGN_CENTER;
 	BDocumentEdit* centre = BDocumentEdit::SetParagraphAttributes(&work, line,
 		centred, B_PARAGRAPH_ALIGNMENT);
-	if (centre != NULL)
-		edit = BDocumentEdit::Join(edit, centre);
-	if (edit != NULL)
-		fPageView->Do(edit);
+	// Check of round 8, N13: a failed centring (B31) fails the whole
+	// change with its reason, rather than taking the place of it.
+	fPageView->Do(join_part(edit, centre));
 }
 
 
@@ -5060,9 +5090,10 @@ WritanWindow::_SetLanguage(const char* language)
 		all.end = work.EndLocation();
 		BDocumentEdit* runs = BDocumentEdit::SetCharacterAttributes(&work,
 			all, attributes, B_CHARACTER_LANGUAGE);
-		if (runs != NULL)
-			edit = BDocumentEdit::Join(edit, runs);
-		fPageView->Do(edit);
+		// Check of round 8, N13: a document without text has no runs to
+		// change (B_BAD_VALUE), and the language alone changes; any other
+		// failure fails the whole change with its reason.
+		fPageView->Do(join_part(edit, runs));
 		// The caret stays where it was.
 		fPageView->Select(selection);
 	}
@@ -5120,11 +5151,27 @@ WritanWindow::_HyphenateParagraphs(bool hyphenate)
 		range.start = range.end = paragraphs[i];
 		BDocumentEdit* one = BDocumentEdit::SetParagraphAttributes(&work,
 			range, attributes, B_PARAGRAPH_FLAGS);
-		if (one == NULL || one->Do(&work) != B_OK) {
+		// Check of round 8, N13: only a paragraph that needs no change
+		// (B_BAD_VALUE) is left out; memory running out fails the whole
+		// change with its reason.
+		if (one != NULL && one->InitCheck() == B_BAD_VALUE) {
+			delete one;
+			continue;
+		}
+		if (one == NULL || one->InitCheck() != B_OK) {
+			delete edit;
+			fPageView->Do(one);
+			return;
+		}
+		if (one->Do(&work) != B_OK) {
 			delete one;
 			continue;
 		}
 		edit = edit == NULL ? one : BDocumentEdit::Join(edit, one);
+		if (edit == NULL) {
+			fPageView->Do(NULL);
+			return;
+		}
 	}
 	if (edit != NULL)
 		fPageView->Do(edit);

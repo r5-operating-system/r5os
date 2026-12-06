@@ -170,7 +170,11 @@ public:
 			// Round 8: the layout of an equation as the page shows it (NULL
 			// when no text shows it), and the left end of the baseline of
 			// the equation at `position` on the canvas.
-			const MathLayout*	EquationLayoutFor(int32 equation) const;
+			// Check of round 8, N32: the layout of the equation field at
+			// `position`, in its own size, colour and font.
+			const MathLayout*	EquationLayoutAt(
+									const document_location& position)
+									const;
 			bool				EquationOrigin(
 									const document_location& position,
 									BPoint* origin) const;
@@ -218,6 +222,16 @@ private:
 									const document_location& where,
 									float width,
 									std::map<uint64_t, Box>& old);
+			// Check of round 8, 4.5: the room the first part of a block
+			// that is not a paragraph takes (a table's first rows, a
+			// picture, a shape, a chart or a text box), for a paragraph
+			// kept with it. False when the block takes no room in the
+			// text (a floating picture) or cannot be measured.
+			bool				_KeepBlockHeight(const BDocument& document,
+									int32 section, int32 block,
+									float column, float room,
+									std::map<uint64_t, Box>& old,
+									float* height);
 			// A note's paragraphs at `width`, laid out once per pass.
 			const NoteLayout&	_NoteLayout(const BDocument& document,
 									int32 note, float width,
@@ -312,7 +326,22 @@ private:
 				// note -> its first box
 			std::map<int32, NoteLayout> fNoteLayouts;
 			std::map<int32, int32> fNoteNumbers;
-			std::map<int32, std::shared_ptr<EquationEntry> > fEquations;
+			// Check of round 8, N32: an equation laid out once for each
+			// look it is shown in; the ones no text shows are dropped after
+			// each layout.
+			struct EquationKey {
+				int32			id;
+				int32			size;		// hundredths of a point
+				uint32_t		color;
+				std::string		family;
+
+				bool			operator<(const EquationKey& other) const;
+			};
+	static	EquationKey			_EquationKey(int32 id,
+									const BDocumentKit::character_attributes&
+										look);
+			std::map<EquationKey, std::shared_ptr<EquationEntry> >
+								fEquations;
 			std::string			fFileName;
 			std::string			fWatermark;
 			BDocumentKit::watermark_format fWatermarkFormat;
