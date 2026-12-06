@@ -9,6 +9,8 @@
 #                                  (GitHub #3933, #3409)
 #   app_quit_stress                apps quit while app_server still closes
 #                                  their windows (GitHub #3933)
+#   desktop_switch_stress          sign in, switch and log out in a loop
+#                                  (compose-slot race, 6 Dec 2026; root)
 #   time_test                      time without a system call (performance
 #                                  phase 3, scripts/perf3-guest.sh)
 #   ether_ioctl_test               ethernet ioctls with user buffers (SMAP,
@@ -41,4 +43,9 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/app_quit_stress" \
 	"$WIN/distro/tests/app_server/app_quit_stress.cpp" \
 	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/desktop_switch_stress" \
+	-I"$WIN/distro/admin" -I"$HAIKU/headers/private/app" \
+	"$WIN/distro/tests/app_server/desktop_switch_stress.cpp" \
+	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5admin.so | head -1)")" \
+	-lbe -lr5admin
 ls -l "$OUT"
