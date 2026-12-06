@@ -598,7 +598,14 @@ Compositor::_ExitVulkan()
 	CompositorVulkan* vk = fVulkan;
 	if (vk == NULL)
 		return;
-	fVulkan = NULL;
+	{
+		// 6 Dec 2026: in the compose slot, so _DrainForRead() and
+		// SetHidden() see the device either whole or gone, never freed
+		// under them (after _TurnOff() the screen still calls the drain).
+		BAutolock composeSlot(fComposeSlot);
+		fVulkan = NULL;
+		atomic_set(&fAsyncInFlight, 0);
+	}
 	// M11 review: a job that never ended; waiting for idle would block
 	// app_server, freeing would hand the GPU's memory to someone else.
 	if (atomic_get(&fGpuBusy) != 0) {
@@ -641,6 +648,9 @@ Compositor::_ExitVulkan()
 		// images app_server holds go back first.
 		_ReturnSharedImages();
 		{
+			// the device is back in fVulkan for _ShareFree(); the compose
+			// slot first (its order), so no drain sees it meanwhile
+			BAutolock composeSlot(fComposeSlot);
 			BAutolock _(fShareLock);
 			fVulkan = vk;
 			for (int32 i = fShares.CountItems(); i-- > 0;) {

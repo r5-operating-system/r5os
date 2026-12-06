@@ -906,6 +906,11 @@ Compositor::~Compositor()
 	// already holds it ends first.
 	if (accelerant != NULL) {
 		fComposeSlot.Lock();
+		// 6 Dec 2026: the drain hook too; only SetHidden(true) cleared it,
+		// so a compositor that went while shown left the screen calling
+		// _DrainForRead() on a deleted object.
+		if (!fHidden)
+			accelerant->SetComposeDrain(NULL, NULL);
 		accelerant->SetModeGuard(NULL);
 		fComposeSlot.Unlock();
 	}
@@ -1918,7 +1923,13 @@ Compositor::_ComposeLoop()
 			// review: their imports go now too, not at the resume.
 			// Fourth review: the last frame's closing windows go too, or
 			// their buffers stay held for the whole pause.
-			_DrainComposeSlots();
+			// 6 Dec 2026: in the compose slot. SetHidden() drains the same
+			// slots on the admin thread; two clear()s of one slot released
+			// each window buffer twice ("reference count is negative").
+			{
+				BAutolock composeSlot(fComposeSlot);
+				_DrainComposeSlots();
+			}
 			delete fFrameGhosts;
 			fFrameGhosts = NULL;
 			if (atomic_get(&fGpuBusy) == 0) {
@@ -2237,11 +2248,19 @@ static int64 sComposeCopied = 0;
 static int64 sComposeFrames = 0;
 
 
+/*!	Compose thread, outside the compose slot. The fence is polled without
+	the slot (a mode change or SetHidden() never waits for this poll); what
+	the poll then changes is changed in the slot, after checking that
+	SetHidden() or _DrainForRead() did not drain the slot meanwhile
+	(6 Dec 2026). Only this thread submits and resets the fences, so the
+	fence polled here stays the frame's until this thread moves on.
+*/
 bool
 Compositor::_PollPendingFence()
 {
 	CompositorVulkan* vk = fVulkan;
 	if (vk == NULL || !fPendingFence) {
+		BAutolock composeSlot(fComposeSlot);
 		fPendingFence = false;
 		return true;
 	}
@@ -2256,23 +2275,17 @@ Compositor::_PollPendingFence()
 			kFenceSlice * 1000);
 	}
 	if (result == VK_SUCCESS) {
-		vk->slotInFlight[slot] = false;
-		if (vk->scratchPools != NULL) {
-			if (!vk->scratchPools->slotSignals[slot].empty() && fSkia != NULL) {
-				fSkia->ReturnSignals(vk->scratchPools->slotSignals[slot]);
-				vk->scratchPools->slotSignals[slot].clear();
-			}
-			vk->scratchPools->slotBuffers[slot].clear();
-			vk->scratchPools->slotImages[slot].clear();
+		BAutolock composeSlot(fComposeSlot);
+		if (!fPendingFence) {
+			// drained by another thread while this one polled
+			return true;
 		}
+		_FreeComposeSlot(vk, slot);
 		if (!vk->slotInFlight[0] && !vk->slotInFlight[1])
 			atomic_set(&fAsyncInFlight, 0);
-		if (fPendingNeedPresent) {
-			BAutolock composeSlot(fComposeSlot);
-			if (!fPaused && !fHidden) {
-				_TakeStamps();
-				_Present(fPendingDamage);
-			}
+		if (fPendingNeedPresent && !fPaused && !fHidden) {
+			_TakeStamps();
+			_Present(fPendingDamage);
 		}
 		fPendingFence = false;
 		fPendingNeedPresent = false;
@@ -2281,10 +2294,13 @@ Compositor::_PollPendingFence()
 		return true;
 	}
 	if (result != VK_TIMEOUT) {
-		vk->slotInFlight[slot] = false;
-		fPendingFence = false;
-		fPendingNeedPresent = false;
-		fPendingDamage.MakeEmpty();
+		BAutolock composeSlot(fComposeSlot);
+		if (fPendingFence) {
+			vk->slotInFlight[slot] = false;
+			fPendingFence = false;
+			fPendingNeedPresent = false;
+			fPendingDamage.MakeEmpty();
+		}
 		fFailure = "device lost";
 		return false;
 	}
@@ -2316,12 +2332,15 @@ Compositor::_PollPendingFence()
 			atomic_set(&fGpuBusy, 1);
 			SkiaGpu::KeepImageMemory();
 			log_line("compose fence still busy: window memory kept");
-		} else {
-			vk->slotInFlight[slot] = false;
 		}
-		fPendingFence = false;
-		fPendingNeedPresent = false;
-		fPendingDamage.MakeEmpty();
+		BAutolock composeSlot(fComposeSlot);
+		if (fPendingFence) {
+			if (waited == VK_SUCCESS)
+				vk->slotInFlight[slot] = false;
+			fPendingFence = false;
+			fPendingNeedPresent = false;
+			fPendingDamage.MakeEmpty();
+		}
 		fForceTimeoutActive = false;
 		fFailure = "fence timeout";
 		return false;
@@ -2362,29 +2381,52 @@ Compositor::_WaitComposeSlot(uint32 slot, const char** _failure)
 				"signals %zu shares 0 skipped 0", late / 1000, slot, sigs);
 		}
 	}
-	vk->slotInFlight[slot] = false;
 	if (failure != NULL) {
+		vk->slotInFlight[slot] = false;
 		if (_failure != NULL)
 			*_failure = failure;
 		return false;
 	}
-	if (vk->scratchPools != NULL) {
-		if (!vk->scratchPools->slotSignals[slot].empty() && fSkia != NULL) {
-			fSkia->ReturnSignals(vk->scratchPools->slotSignals[slot]);
-			vk->scratchPools->slotSignals[slot].clear();
-		}
-		vk->scratchPools->slotBuffers[slot].clear();
-		vk->scratchPools->slotImages[slot].clear();
-	}
+	_FreeComposeSlot(vk, slot);
 	return true;
 }
 
 
+/*!	A slot whose fence signalled: its Skia signals go back and the window
+	buffers and images it held are released. In the compose slot only
+	(6 Dec 2026): the compose thread and the admin thread (SetHidden())
+	both get here, and two clear()s of one vector at once released each
+	buffer twice.
+*/
+void
+Compositor::_FreeComposeSlot(CompositorVulkan* vk, uint32 slot)
+{
+	if (!fComposeSlot.IsLocked())
+		log_line("compose slot %u freed outside the compose slot", slot);
+	vk->slotInFlight[slot] = false;
+	if (vk->scratchPools == NULL)
+		return;
+	if (!vk->scratchPools->slotSignals[slot].empty() && fSkia != NULL) {
+		fSkia->ReturnSignals(vk->scratchPools->slotSignals[slot]);
+		vk->scratchPools->slotSignals[slot].clear();
+	}
+	vk->scratchPools->slotBuffers[slot].clear();
+	vk->scratchPools->slotImages[slot].clear();
+}
+
+
+/*!	Waits for both slots and frees them. In the compose slot: SetHidden(),
+	_DrainForRead(), and the compose thread (6 Dec 2026, also in its paused
+	or hidden pass). The wait under the slot is bounded by the GPU alone:
+	the frames wait only on Skia runs already submitted.
+*/
 void
 Compositor::_DrainComposeSlots()
 {
 	if (fVulkan == NULL)
 		return;
+	if (!fComposeSlot.IsLocked())
+		log_line("compose slots drained outside the compose slot");
 	for (uint32 i = 0; i < 2; i++) {
 		const char* failure = NULL;
 		if (!_WaitComposeSlot(i, &failure) && failure != NULL
@@ -2437,17 +2479,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 		VkResult slotRes = vk->vkWaitForFences(vk->device, 1, &vk->fence,
 			VK_TRUE, kFenceSlice * 1000);
 		if (slotRes == VK_SUCCESS) {
-			vk->slotInFlight[vk->frameSlot] = false;
-			if (vk->scratchPools != NULL) {
-				if (!vk->scratchPools->slotSignals[vk->frameSlot].empty()
-					&& fSkia != NULL) {
-					fSkia->ReturnSignals(
-						vk->scratchPools->slotSignals[vk->frameSlot]);
-					vk->scratchPools->slotSignals[vk->frameSlot].clear();
-				}
-				vk->scratchPools->slotBuffers[vk->frameSlot].clear();
-				vk->scratchPools->slotImages[vk->frameSlot].clear();
-			}
+			_FreeComposeSlot(vk, vk->frameSlot);
 		} else if (slotRes == VK_TIMEOUT) {
 			fPendingFence = true;
 			fPendingNeedPresent = false;
