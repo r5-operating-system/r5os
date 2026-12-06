@@ -212,6 +212,10 @@ private:
 			// without the target's lock.
 			int32				_Throttle(int64* _ticket);
 			void				_WaitForTicket(int64 ticket, bool inside);
+			// 7 Dec 2026 (audit A1-1): the wait inside a message, with
+			// the message's locks let go (skia_pause_hook); false when
+			// this message cannot let go of them.
+			bool				_PauseAndWait(int64 ticket);
 
 			enum {
 				kThrottleNone = 0,

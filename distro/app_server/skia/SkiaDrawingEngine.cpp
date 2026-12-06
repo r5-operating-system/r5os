@@ -42,6 +42,8 @@ static bool sRaster = true;
 // drawing call since the last compose until its last one returned (Painter
 // writes the buffer directly). Window engines register here.
 static BLocker sCpuLock("draw cpu");
+// 7 Dec 2026 (audit A1-1): this thread's message may let go of its locks
+static __thread const skia_pause_hook* sPauseHook = NULL;
 static BObjectList<SkiaDrawingEngine, false> sCpuEngines(20);
 static bigtime_t sCpuSamples[256];
 static int32 sCpuCount = 0;
@@ -292,13 +294,18 @@ public:
 		if (!held || throttle != kThrottleNone)
 			fEngine->_Wake();
 		// 6 Dec 2026 (audit A1-1): this runs inside a message, with the
-		// Desktop's read lock and the window's parallel access held. Only
-		// the memory guard of one long message waits here; every other
-		// wait is left for WaitForPendingWork(), between messages.
+		// Desktop's read lock and the window's parallel access held, so
+		// it never waits here with them. 7 Dec 2026 (lead's review of
+		// 4919c5f3712): the memory guard of one long message (a long
+		// BPicture, the app_quit_stress blocker) waits between two of its
+		// drawing calls with those locks let go (_PauseAndWait()); a
+		// message that cannot let go of them waits after it
+		// (WaitForPendingWork()), like every other wait.
+		if ((throttle == kThrottleRun || throttle == kThrottleAll)
+			&& !fEngine->_PauseAndWait(ticket))
+			throttle = kThrottleLater;
 		if (throttle == kThrottleLater)
 			atomic_set(&fEngine->fWaitLater, 1);
-		else if (throttle == kThrottleRun || throttle == kThrottleAll)
-			fEngine->_WaitForTicket(ticket, true);
 	}
 
 	bool IsDirty() const
@@ -532,7 +539,8 @@ SkiaDrawingEngine::_Throttle(int64* _ticket)
 	// blocker) cannot wait that long: at twice the limit it waits for the
 	// run of its last snap now, and at four times the limit for
 	// everything it drew, as before 6 Dec, so no program can make
-	// app_server run out of memory with a single message.
+	// app_server run out of memory with a single message. 7 Dec 2026: that
+	// wait lets go of the message's locks (_PauseAndWait()).
 	if (pending > 4 * limit) {
 		*_ticket = 0;
 		return kThrottleAll;
@@ -595,6 +603,45 @@ SkiaDrawingEngine::_WaitForTicket(int64 ticket, bool inside)
 			pending >> 20);
 	}
 	fTarget->Unlock();
+}
+
+
+/*!	7 Dec 2026 (audit A1-1): the in-message wait of _Throttle(). Only
+	where ServerWindow set a pause hook for this thread (around a picture's
+	playback, the one message that draws without a bound), and only
+	between two drawing calls: not inside a nested one (the target's lock
+	still held), not on the thread of the run. The hook lets go of the
+	Desktop's read lock and the window's parallel access, so a run that
+	delivers to this window, a move, a resize or a closing window never
+	waits behind this wait; then it takes them back and sets the clipping
+	and the drawing state again, and asks the program to draw the window
+	again if it moved or its clipping changed meanwhile.
+*/
+bool
+SkiaDrawingEngine::_PauseAndWait(int64 ticket)
+{
+	const skia_pause_hook* hook = sPauseHook;
+	if (hook == NULL || fGpu == NULL || fTarget->IsLockedByCaller()
+		|| fGpu->IsRunThread())
+		return false;
+	// no second pause from a drawing call of the hook itself
+	sPauseHook = NULL;
+	hook->release(hook->cookie);
+	_WaitForTicket(ticket, true);
+	hook->acquire(hook->cookie);
+	sPauseHook = hook;
+	// what was drawn meanwhile goes into the next run
+	_Wake();
+	return true;
+}
+
+
+const skia_pause_hook*
+skia_set_pause_hook(const skia_pause_hook* hook)
+{
+	const skia_pause_hook* previous = sPauseHook;
+	sPauseHook = hook;
+	return previous;
 }
 
 
