@@ -21,6 +21,7 @@
 
 #include <document/ChartBlock.h>
 #include <document/ContentsBlock.h>
+#include <document/Equation.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
@@ -68,6 +69,8 @@ static const char* kPic
 static const char* kWPS
 	= "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
 static const char* kC = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+static const char* kM
+	= "http://schemas.openxmlformats.org/officeDocument/2006/math";
 static const char* kRelationshipBase
 	= "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 static const char* kTypeBase
@@ -189,6 +192,7 @@ add_namespaces(pugi::xml_node root)
 	root.append_attribute("xmlns:a") = kA;
 	root.append_attribute("xmlns:pic") = kPic;
 	root.append_attribute("xmlns:wps") = kWPS;
+	root.append_attribute("xmlns:m") = kM;
 }
 
 
@@ -870,6 +874,21 @@ Writer::_Runs(pugi::xml_node outer, const BParagraph* source, bool styled)
 			continue;
 		const character_attributes& a = run->Attributes();
 		uint32 mask = _RunMask(a, styled);
+		if (a.field == B_FIELD_EQUATION) {
+			// Round 8: Office Math, as read until it changed.
+			pugi::xml_node into = _ChangeWrapper(paragraph, a.change);
+			BEquation equation;
+			BString markup;
+			pugi::xml_document xml;
+			if (fDocument.GetEquation(a.field_target, &equation) == B_OK
+				&& equation.GetText(&markup, B_EQUATION_OFFICE_MATH) == B_OK
+				&& xml.load_buffer(markup.String(), markup.Length(),
+					pugi::parse_default | pugi::parse_ws_pcdata,
+					pugi::encoding_utf8)
+				&& xml.document_element())
+				into.append_copy(xml.document_element());
+			continue;
+		}
 		if (a.field == B_FIELD_KEPT) {
 			pugi::xml_node into = _ChangeWrapper(paragraph, a.change);
 			BString text;

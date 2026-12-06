@@ -14,6 +14,7 @@
 
 #include <document/ContentsBlock.h>
 #include <document/DocumentLimits.h>
+#include <document/Equation.h>
 #include <document/Flow.h>
 #include <document/ListNumbering.h>
 #include <document/ImageBlock.h>
@@ -32,6 +33,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <vector>
+
+#include "private/EquationTree.h"
 
 
 namespace BDocumentKit {
@@ -145,6 +148,15 @@ struct KeptEntry {
 };
 
 
+// Format version 7. The Office Math is what the archive holds; it is
+// written when the equation changes, not for every edit.
+struct EquationEntry {
+	int32					id;
+	BEquation				equation;
+	BString					officeMath;
+};
+
+
 struct KeptPart {
 	BString					format;
 	BString					path;
@@ -186,6 +198,9 @@ struct BDocument::Data {
 	std::vector<KeptEntry>	kept;
 	int32					nextKept;
 	std::vector<KeptPart>	keptParts;
+	// Format version 7.
+	std::vector<EquationEntry> equations;
+	int32					nextEquation;
 	BString					watermark;
 	watermark_format		watermarkFormat;
 	// Fields of a newer writer that this library does not know.
@@ -202,7 +217,8 @@ struct BDocument::Data {
 		trackChanges(false),
 		nextChange(1),
 		nextComment(1),
-		nextKept(1)
+		nextKept(1),
+		nextEquation(1)
 	{
 		default_watermark_format(&watermarkFormat);
 	}
@@ -219,6 +235,8 @@ struct BDocument::Data {
 		}
 		for (size_t i = 0; i < keptParts.size(); i++)
 			bytes += keptParts[i].data.size();
+		for (size_t i = 0; i < equations.size(); i++)
+			bytes += equations[i].officeMath.Length();
 		return bytes;
 	}
 };
@@ -261,7 +279,7 @@ static const char* kKnownFields[] = { "r5:version", "title", "author",
 	"next list", "link", "next link", "bookmark", "next bookmark", "note",
 	"next note", "hyphenation", "track changes", "change", "next change",
 	"comment", "next comment", "kept", "next kept", "kept part", "watermark",
-	NULL };
+	"equation", "next equation", NULL };
 
 
 static void
@@ -355,6 +373,8 @@ BDocument::operator=(const BDocument& other)
 	fData->kept = other.fData->kept;
 	fData->nextKept = other.fData->nextKept;
 	fData->keptParts = other.fData->keptParts;
+	fData->equations = other.fData->equations;
+	fData->nextEquation = other.fData->nextEquation;
 	fData->watermark = other.fData->watermark;
 	fData->watermarkFormat = other.fData->watermarkFormat;
 	fData->text = other.fData->text;
@@ -492,6 +512,12 @@ BDocument::_CopyShared(const BDocument& other)
 	fData->nextChange = other.fData->nextChange;
 	fData->comments = other.fData->comments;
 	fData->nextComment = other.fData->nextComment;
+	// _ArchiveShared() writes these too: without them an edit of a few
+	// blocks would lose them (round 8).
+	fData->kept = other.fData->kept;
+	fData->nextKept = other.fData->nextKept;
+	fData->equations = other.fData->equations;
+	fData->nextEquation = other.fData->nextEquation;
 	fData->text = other.fData->text;
 	clear_styles(fData->styles);
 	for (size_t i = 0; i < other.fData->styles.size(); i++) {
@@ -2289,6 +2315,28 @@ BDocument::_ArchiveShared(BMessage* archive) const
 	}
 	if (status == B_OK && !fData->kept.empty())
 		status = archive->AddInt32("next kept", fData->nextKept);
+
+	// Format version 7.
+	for (size_t i = 0; status == B_OK && i < fData->equations.size(); i++) {
+		const EquationEntry& entry = fData->equations[i];
+		BMessage equation;
+		status = equation.AddInt32("id", entry.id);
+		if (status == B_OK)
+			status = equation.AddString("office math", entry.officeMath);
+		BString mathML;
+		if (status == B_OK
+			&& !EquationAccess::Tree(entry.equation).mathML.empty()) {
+			mathML = EquationAccess::Tree(entry.equation).mathML.c_str();
+			status = equation.AddString("mathml", mathML);
+		}
+		// Shown as its linear text (Writan's Linear form).
+		if (status == B_OK && EquationAccess::Tree(entry.equation).linear)
+			status = equation.AddBool("linear", true);
+		if (status == B_OK)
+			status = archive->AddMessage("equation", &equation);
+	}
+	if (status == B_OK && !fData->equations.empty())
+		status = archive->AddInt32("next equation", fData->nextEquation);
 	return status;
 }
 
@@ -2497,6 +2545,49 @@ BDocument::_SetShared(const BMessage* archive)
 	}
 	fData->nextKept = std::max(fData->nextKept,
 		archive->GetInt32("next kept", 1));
+
+	// Format version 7. An equation whose Office Math is the same as now
+	// is not read again (undo and redo set these often).
+	std::vector<EquationEntry> equations;
+	equations.swap(fData->equations);
+	fData->nextEquation = 1;
+	for (int32 i = 0; archive->FindMessage("equation", i, &item) == B_OK;
+			i++) {
+		EquationEntry entry;
+		entry.id = item.GetInt32("id", 0);
+		if (!valid_id(entry.id) || has_id(fData->equations, entry.id)
+			|| (int32)fData->equations.size() >= kMaxEquations)
+			continue;
+		entry.officeMath = item.GetString("office math", "");
+		const char* mathML = item.GetString("mathml", "");
+		bool linear = item.GetBool("linear", false);
+		keptBytes += entry.officeMath.Length() + strlen(mathML);
+		if (keptBytes > kMaxKeptBytes)
+			break;
+		bool same = false;
+		for (size_t k = 0; k < equations.size(); k++) {
+			if (equations[k].id == entry.id
+				&& equations[k].officeMath == entry.officeMath
+				&& EquationAccess::Tree(equations[k].equation).mathML
+					== mathML
+				&& EquationAccess::Tree(equations[k].equation).linear
+					== linear) {
+				entry.equation = equations[k].equation;
+				same = true;
+				break;
+			}
+		}
+		if (!same) {
+			entry.equation.SetTo(entry.officeMath, B_EQUATION_OFFICE_MATH);
+			if (mathML[0] != '\0')
+				EquationAccess::Tree(entry.equation).mathML = mathML;
+			EquationAccess::Tree(entry.equation).linear = linear;
+		}
+		fData->equations.push_back(entry);
+		fData->nextEquation = std::max(fData->nextEquation, entry.id + 1);
+	}
+	fData->nextEquation = std::max(fData->nextEquation,
+		clamp_next_id(archive->GetInt32("next equation", 1)));
 	_EnsureParagraphs();
 	return B_OK;
 }
@@ -3299,6 +3390,113 @@ BDocument::Watermark(watermark_format* format) const
 	if (format != NULL)
 		*format = fData->watermarkFormat;
 	return fData->watermark.String();
+}
+
+
+// #pragma mark - equations (format version 7)
+
+
+static EquationEntry*
+find_equation(std::vector<EquationEntry>& equations, int32 id)
+{
+	for (size_t i = 0; i < equations.size(); i++) {
+		if (equations[i].id == id)
+			return &equations[i];
+	}
+	return NULL;
+}
+
+
+int32
+BDocument::AddEquation(const BEquation& equation)
+{
+	if (equation.InitCheck() == B_NO_MEMORY
+		|| (int32)fData->equations.size() >= kMaxEquations
+		|| fData->nextEquation > kMaxDocumentId)
+		return 0;
+	EquationEntry entry;
+	entry.equation = equation;
+	if (entry.equation.GetText(&entry.officeMath, B_EQUATION_OFFICE_MATH)
+			!= B_OK
+		|| fData->KeptBytes() + entry.officeMath.Length() > kMaxKeptBytes)
+		return 0;
+	entry.id = fData->nextEquation++;
+	fData->equations.push_back(entry);
+	return entry.id;
+}
+
+
+status_t
+BDocument::GetEquation(int32 id, BEquation* equation) const
+{
+	EquationEntry* entry = find_equation(fData->equations, id);
+	if (entry == NULL)
+		return B_NAME_NOT_FOUND;
+	if (equation != NULL)
+		*equation = entry->equation;
+	return B_OK;
+}
+
+
+status_t
+BDocument::SetEquation(int32 id, const BEquation& equation)
+{
+	EquationEntry* entry = find_equation(fData->equations, id);
+	if (entry == NULL)
+		return B_NAME_NOT_FOUND;
+	if (equation.InitCheck() == B_NO_MEMORY)
+		return B_NO_MEMORY;
+	BString officeMath;
+	status_t status = equation.GetText(&officeMath, B_EQUATION_OFFICE_MATH);
+	if (status != B_OK)
+		return status;
+	if (fData->KeptBytes() - entry->officeMath.Length()
+			+ officeMath.Length() > kMaxKeptBytes)
+		return B_NO_MEMORY;
+	entry->equation = equation;
+	entry->officeMath = officeMath;
+	return B_OK;
+}
+
+
+int32
+BDocument::CopyEquation(const BDocument& other, int32 id)
+{
+	if (&other == this)
+		return id;
+	EquationEntry* entry = find_equation(other.fData->equations, id);
+	if (entry == NULL)
+		return 0;
+	return AddEquation(entry->equation);
+}
+
+
+status_t
+BDocument::RemoveEquation(int32 id)
+{
+	for (size_t i = 0; i < fData->equations.size(); i++) {
+		if (fData->equations[i].id == id) {
+			fData->equations.erase(fData->equations.begin() + i);
+			return B_OK;
+		}
+	}
+	return B_NAME_NOT_FOUND;
+}
+
+
+int32
+BDocument::CountEquations() const
+{
+	return (int32)fData->equations.size();
+}
+
+
+int32
+BDocument::EquationIDAt(int32 index) const
+{
+	if (index < 0 || index >= (int32)fData->equations.size())
+		return 0;
+	return fData->equations[index].id;
 }
 
 

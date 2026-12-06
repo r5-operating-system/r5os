@@ -42,6 +42,14 @@ struct LayoutRun {
 	std::string		language;		// BCP 47, "" for none
 	float			spacing;		// extra points after each character
 	float			position;		// points above the baseline
+	// An inline object (round 8: an equation): the run is one U+FFFC that
+	// takes `objectWidth` and reaches `objectAscent` above the baseline and
+	// `objectDescent` below it. Its glyph is not drawn: the caller draws
+	// the object at the glyph run's left.
+	bool			object;
+	float			objectWidth;
+	float			objectAscent;
+	float			objectDescent;
 
 					LayoutRun()
 						:
@@ -50,7 +58,11 @@ struct LayoutRun {
 						face(0),
 						size(0),
 						spacing(0),
-						position(0)
+						position(0),
+						object(false),
+						objectWidth(0),
+						objectAscent(0),
+						objectDescent(0)
 					{
 					}
 };

@@ -317,7 +317,7 @@ BParagraph::SetTo(const BMessage* archive)
 		c.position = finite_or(item.GetFloat("position", 0), -1638, 1638, 0);
 		const char* runText = item.GetString("text", "");
 		// A field is one U+FFFC in a run of its own; anything else is text.
-		if (c.field < B_FIELD_PAGE_NUMBER || c.field > B_FIELD_KEPT_END
+		if (c.field < B_FIELD_PAGE_NUMBER || c.field > B_FIELD_EQUATION
 			|| strcmp(runText, "\xef\xbf\xbc") != 0)
 			c.field = B_FIELD_NONE;
 		if (c.field == B_FIELD_NONE || c.field == B_FIELD_PAGE_NUMBER

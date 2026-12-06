@@ -18,6 +18,7 @@ namespace BDocumentKit {
 
 class BBlock;
 class BDocument;
+class BEquation;
 class BStyle;
 
 
@@ -36,8 +37,10 @@ enum document_edit_kind {
 	B_EDIT_SECTIONS			= 10,	// a section break added or removed
 	B_EDIT_REFERENCES		= 11,	// a link, bookmark or note added
 	// Format version 4:
-	B_EDIT_REVIEW			= 12	// tracked changes accepted or rejected,
+	B_EDIT_REVIEW			= 12,	// tracked changes accepted or rejected,
 									// comments added, changed or removed
+	// Format version 7:
+	B_EDIT_EQUATION			= 13	// typing in an equation
 };
 
 
@@ -292,6 +295,21 @@ public:
 	// The comment, its replies, and its runs in the text.
 	static	BDocumentEdit*		RemoveComment(const BDocument* document,
 									int32 id,
+									const document_extent& selection);
+
+	// Format version 7 (R5 round 8): equations.
+
+	// An equation (a B_FIELD_EQUATION run with `attributes`) in place of
+	// `range`. `*_id` gets its ID.
+	static	BDocumentEdit*		InsertEquation(const BDocument* document,
+									const document_extent& range,
+									const BEquation& equation,
+									const character_attributes& attributes,
+									int32* _id = NULL);
+	// The equation `id` changes to `equation`. Edits of the same equation
+	// one after another are one undo step (B_EDIT_EQUATION).
+	static	BDocumentEdit*		SetEquation(const BDocument* document,
+									int32 id, const BEquation& equation,
 									const document_extent& selection);
 
 private:

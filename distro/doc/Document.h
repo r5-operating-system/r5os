@@ -21,6 +21,7 @@ struct text_run_array;
 namespace BDocumentKit {
 
 
+class BEquation;
 class BFlow;
 class BParagraph;
 class BSection;
@@ -310,6 +311,22 @@ public:
 									watermark_format* format = NULL) const;
 			void				SetWatermark(const char* text,
 									const watermark_format* format = NULL);
+
+	// Format version 7: equations. On the text an equation is a
+	// B_FIELD_EQUATION run; field_target is its ID.
+
+			// Returns the ID, or 0 past kMaxEquations or kMaxKeptBytes.
+			int32				AddEquation(const BEquation& equation);
+			status_t			GetEquation(int32 id,
+									BEquation* equation) const;
+			status_t			SetEquation(int32 id,
+									const BEquation& equation);
+			// A copy of an equation of `other`, with a new ID here.
+			int32				CopyEquation(const BDocument& other,
+									int32 id);
+			status_t			RemoveEquation(int32 id);
+			int32				CountEquations() const;
+			int32				EquationIDAt(int32 index) const;
 
 private:
 	friend class BDocumentEdit;

@@ -9,8 +9,8 @@
  * NUMPAGES fields, tables (column widths, merged cells, header rows, shading,
  * borders), pictures, the sections with their page setup, columns, header
  * and footer, and the title, author and language. Links, bookmarks, notes,
- * tables of contents, shapes and charts are read too. Tracked changes,
- * comments and equations are named in r5:lost and left out.
+ * tables of contents, shapes, charts and equations (round 8) are read too.
+ * Tracked changes and comments are named in r5:lost and left out.
  */
 
 
@@ -22,6 +22,7 @@
 #include <document/ChartBlock.h>
 #include <document/DocumentLimits.h>
 #include <document/ContentsBlock.h>
+#include <document/Equation.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
@@ -3899,10 +3900,39 @@ Reader::_KeepSimpleField(pugi::xml_node field, const TextProperties& text)
 }
 
 
-//! An equation (Office Math, m:oMath or m:oMathPara): its text is shown.
+//! An equation (Office Math, m:oMath or m:oMathPara), round 8: a
+//! B_FIELD_EQUATION run. One the kit cannot read, and a display equation
+//! of more than one line (an m:oMathPara with more m:oMath), is kept as
+//! read.
 void
 Reader::_KeepEquation(pugi::xml_node node, const TextProperties& text)
 {
+	int32 lines = 0;
+	if (strcmp(node.name(), "m:oMathPara") == 0) {
+		for (pugi::xml_node child = node.first_child(); child;
+				child = child.next_sibling()) {
+			if (child.type() == pugi::node_element
+				&& strcmp(child.name(), "m:oMathParaPr") != 0)
+				lines++;
+		}
+	}
+	MarkupWriter source;
+	node.print(source, "", pugi::format_raw, pugi::encoding_utf8);
+	BEquation equation;
+	if (lines <= 1
+		&& equation.SetTo(source.text.c_str(), B_EQUATION_OFFICE_MATH) == B_OK
+		&& !equation.IsEmpty()) {
+		int32 id = fDocument.AddEquation(equation);
+		if (id != 0) {
+			TextProperties mark = text;
+			mark.attributes.field = B_FIELD_EQUATION;
+			mark.attributes.field_target = id;
+			mark.attributes.field_form = 0;
+			mark.attributes.link = 0;
+			_Append("\xef\xbf\xbc", 3, mark);
+			return;
+		}
+	}
 	std::string shown;
 	element_text(node, "m:t", shown, 0);
 	int32 id = _KeepMarkup(node, node, shown.c_str(), B_KEPT_EQUATION);

@@ -319,7 +319,8 @@ ParagraphLayout::_Analyse(FontFiles& fonts)
 			// so the text around it shapes as one.
 			face = previousFace;
 		}
-		else if (c == '\t' || c == kLineSeparator || c < 0x20) {
+		else if (c == '\t' || c == kLineSeparator || c < 0x20
+			|| run.object) {
 			if (face == NULL)
 				face = fonts.Fallback(' ', run.face);
 		} else if (face == NULL || !fonts.HasGlyph(face, c)) {
@@ -391,6 +392,19 @@ ParagraphLayout::_Shape(FontFiles& fonts)
 		hb_glyph_info_t* info = hb_buffer_get_glyph_infos(buffer, &count);
 		hb_glyph_position_t* position = hb_buffer_get_glyph_positions(buffer,
 			NULL);
+		const LayoutRun& layoutRun = fInput.runs[item->runIndex];
+		if (layoutRun.object) {
+			// An inline object: its own advance and height; the glyph only
+			// stands in for the caret and the selection.
+			int32_t advance = (int32_t)lroundf(layoutRun.objectWidth * 64.0f);
+			for (unsigned int g = 0; g < count; g++) {
+				position[g].x_advance = g == 0 ? advance : 0;
+				position[g].x_offset = position[g].y_offset = 0;
+			}
+			item->ascent = std::max(0.0f, layoutRun.objectAscent);
+			item->descent = std::max(0.0f, layoutRun.objectDescent);
+			item->lineGap = 0;
+		}
 		item->info.assign(info, info + count);
 		if (count > 0 && (item->spacing != 0 || item->baseline != 0)) {
 			int32_t seen = -1;
@@ -426,7 +440,7 @@ ParagraphLayout::_Shape(FontFiles& fonts)
 					|| nominal != info[g].codepoint))
 				simple = false;
 		}
-		item->simple = simple;
+		item->simple = simple && !layoutRun.object;
 
 		for (unsigned int g = 0; g < count; g++) {
 			int32_t cluster = info[g].cluster;

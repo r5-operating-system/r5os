@@ -9,6 +9,7 @@
 // ICU before the locale kit: FormattingConventions.h names ICU's
 // namespace only when ICU has not.
 #include <unicode/ubrk.h>
+#include <unicode/uchar.h>
 #include <unicode/utext.h>
 
 #include <Alert.h>
@@ -33,6 +34,7 @@
 
 #include <document/Block.h>
 #include <document/DocumentEdit.h>
+#include <document/Equation.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
@@ -52,6 +54,7 @@
 
 #include "AutoCorrect.h"
 #include "CaseChange.h"
+#include "EquationGallery.h"
 #include "Preferences.h"
 #include "WritanDefs.h"
 
@@ -66,6 +69,7 @@ namespace Writan {
 using BDocumentKit::BParagraph;
 using BDocumentKit::BSection;
 using BDocumentKit::compare_positions;
+namespace EquationTree = BDocumentKit::EquationTree;
 
 
 // fClickMode while a floating picture is dragged (round 7).
@@ -166,7 +170,9 @@ PageView::PageView(BDocument* document, BEditHistory* history)
 	fEditorEdit(NULL),
 	fDropShown(false),
 	fScrollRunner(NULL),
-	fCursorKind(-1)
+	fCursorKind(-1),
+	fEquation(0),
+	fEquationNormal(false)
 {
 	fAnchor = fCaret = fDocument->StartLocation();
 	fImage = fCaret;
@@ -347,7 +353,28 @@ PageView::Draw(BRect updateRect)
 			}
 		}
 	}
-	if (fCaretVisible && fActive && IsFocus() && !HasSelection()
+	if (fEquation != 0) {
+		// Round 8: the edited equation in a light frame, its caret.
+		BRect frame = _EquationFrame();
+		const MathLayout* math = fLayout.EquationLayoutFor(fEquation);
+		BPoint origin;
+		if (frame.IsValid() && math != NULL
+			&& fLayout.EquationOrigin(fEquationAt, &origin)) {
+			SetHighColor(tint_color(ui_color(B_DOCUMENT_BACKGROUND_COLOR),
+				B_DARKEN_2_TINT));
+			SetPenSize(1.0f / scale);
+			StrokeRect(frame);
+			SetPenSize(1);
+			const MathSlot* slot = math->Slot(fMathCaret.path,
+				fMathCaret.offset);
+			if (slot != NULL && fCaretVisible && fActive && IsFocus()) {
+				float x = origin.x + slot->x;
+				float y = origin.y - slot->y;
+				InvertRect(BRect(x, y - slot->ascent, x + 1.0f / scale,
+					y + slot->descent));
+			}
+		}
+	} else if (fCaretVisible && fActive && IsFocus() && !HasSelection()
 		&& !fImageSelected && fAnchor.cell == fCaret.cell) {
 		BRect caret = fLayout.CaretRect(fCaret);
 		caret.right = caret.left + 1.0f / scale;
@@ -630,6 +657,11 @@ PageView::_SetCaret(const document_location& caret, bool extend,
 		return;
 	_InvalidateSelection();
 	_InvalidateCaret();
+	if (fEquation != 0) {
+		// Round 8: the caret leaves the equation.
+		Invalidate(_ToView(_EquationFrame()).InsetByCopy(-3, -3));
+		fEquation = 0;
+	}
 	if (fImageSelected) {
 		Invalidate(_ToView(fLayout.BlockFrame(fImage)).InsetByCopy(-6, -6));
 		fImageSelected = false;
@@ -682,6 +714,8 @@ void
 PageView::_InvalidateCaret()
 {
 	Invalidate(_ToView(fLayout.CaretRect(fCaret)).InsetByCopy(-3, -2));
+	if (fEquation != 0)
+		Invalidate(_ToView(_EquationFrame()).InsetByCopy(-3, -3));
 }
 
 
@@ -927,6 +961,7 @@ PageView::_DocumentChanged()
 	// old places no longer fit it.
 	fMisspellings.clear();
 	_Relayout();
+	_CheckEquation();
 	if (fImageSelected && !fLayout.BlockFrame(fImage).IsValid())
 		fImageSelected = false;
 	fLayout.GetSelection(Selection(), fSelectionRects);
@@ -946,6 +981,7 @@ PageView::DocumentReplaced()
 	fImageSelected = false;
 	fTypingValid = false;
 	fGoalValid = false;
+	fEquation = 0;
 	fMisspellings.clear();
 	_Relayout();
 	fLayout.GetSelection(Selection(), fSelectionRects);
@@ -1019,6 +1055,11 @@ PageView::Redo()
 void
 PageView::InsertText(const char* text, bool typing)
 {
+	if (fEquation != 0) {
+		// Round 8: a symbol, or an input method's text, in the equation.
+		_TypeInEquation(text);
+		return;
+	}
 	character_attributes attributes = CurrentAttributes();
 	if (HasSelection())
 		attributes = _AttributesAt(Selection().start);
@@ -1428,6 +1469,10 @@ PageView::KeyDown(const char* bytes, int32 numBytes)
 	bool word = (modifiers & (B_CONTROL_KEY | B_OPTION_KEY)) != 0;
 	bool command = (modifiers & B_COMMAND_KEY) != 0;
 
+	// Round 8: in an equation the keys move and type in it.
+	if (fEquation != 0 && _EquationKey(bytes, numBytes, modifiers))
+		return;
+
 	switch (bytes[0]) {
 		case B_BACKSPACE:
 			DeleteBackward();
@@ -1507,7 +1552,26 @@ PageView::KeyDown(const char* bytes, int32 numBytes)
 			// In a right-to-left paragraph left goes forward.
 			if (fLayout.IsRightToLeft(fCaret))
 				forward = !forward;
-			if (HasSelection() && !shift) {
+			int32 equation = 0;
+			document_location before = fLayout.PreviousCharacter(fCaret);
+			if (!HasSelection() && !shift && !word && forward
+				&& _EquationField(fCaret, &equation)) {
+				// Round 8: into the equation, at its start.
+				EquationTree::Position start;
+				start.offset = 0;
+				_EnterEquation(fCaret, equation, start);
+			} else if (!HasSelection() && !shift && !word && !forward
+				&& compare_positions(before, fCaret) != 0
+				&& _EquationField(before, &equation)) {
+				// Into the equation, at its end.
+				BDocumentKit::BEquation found;
+				EquationTree::Position end;
+				end.offset = fDocument->GetEquation(equation, &found) == B_OK
+					? EquationTree::Units(
+						BDocumentKit::EquationAccess::Tree(found).nodes)
+					: 0;
+				_EnterEquation(before, equation, end);
+			} else if (HasSelection() && !shift) {
 				document_extent range = Selection();
 				_SetCaret(forward ? range.end : range.start, false);
 			} else if (forward) {
@@ -1685,6 +1749,23 @@ PageView::MouseDown(BPoint where)
 		return;
 	}
 	fChosenComment = 0;
+	{
+		// Round 8: a click in an equation puts the caret in it.
+		document_location at;
+		int32 equation = 0;
+		EquationTree::Position position;
+		if ((modifiers & B_SHIFT_KEY) == 0
+			&& _EquationHit(_ToCanvas(where), &at, &equation, &position)) {
+			_EnterEquation(at, equation, position);
+			fClickMode = 0;
+			if ((buttons & B_SECONDARY_MOUSE_BUTTON) != 0) {
+				BMessage menu(MSG_CONTEXT_MENU);
+				menu.AddPoint("where", ConvertToScreen(where));
+				Window()->PostMessage(&menu);
+			}
+			return;
+		}
+	}
 	if ((buttons & B_SECONDARY_MOUSE_BUTTON) != 0) {
 		// The context menu: at the click, unless it is in the selection.
 		document_location position = fLayout.PositionAt(_ToCanvas(where));
@@ -3143,5 +3224,592 @@ PageView::NextChange(bool forward)
 	return true;
 }
 
+
+// #pragma mark - equations (round 8)
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+// SPDX-License-Identifier: MIT
+// The typing, Enter and form rules follow WordCraft
+// crates/engine/src/cmd/equation.rs (type_text, enter, convert_math) at
+// 2d9790c3743bd565f8708f85b448b69c93a739bd (MIT).
+
+
+/*!	The equation whose field starts at `at`, if any.
+*/
+bool
+PageView::_EquationField(const document_location& at, int32* id) const
+{
+	BParagraph* paragraph = fDocument->ParagraphAt(at);
+	if (paragraph == NULL || at.offset < 0)
+		return false;
+	int32 start = 0;
+	for (int32 i = 0; i < paragraph->CountRuns(); i++) {
+		const BTextRun* run = paragraph->RunAt(i);
+		if (start == at.offset && run->Length() > 0) {
+			const character_attributes& look = run->Attributes();
+			if (look.field != BDocumentKit::B_FIELD_EQUATION
+				|| (look.flags & BDocumentKit::B_CHAR_HIDDEN) != 0)
+				return false;
+			if (id != NULL)
+				*id = look.field_target;
+			return true;
+		}
+		start += run->Length();
+		if (start > at.offset)
+			break;
+	}
+	return false;
+}
+
+
+/*!	The equation under `canvas` and the caret position in it nearest to the
+	point.
+*/
+bool
+PageView::_EquationHit(BPoint canvas, document_location* at, int32* id,
+	EquationTree::Position* position) const
+{
+	document_location candidate = fLayout.PositionAt(canvas);
+	for (int32 pass = 0; pass < 2; pass++) {
+		if (pass == 1) {
+			// The click may land after the equation's middle.
+			document_location before = fLayout.PreviousCharacter(candidate);
+			if (compare_positions(before, candidate) == 0)
+				break;
+			candidate = before;
+		}
+		int32 equation = 0;
+		if (!_EquationField(candidate, &equation))
+			continue;
+		const MathLayout* math = fLayout.EquationLayoutFor(equation);
+		BPoint origin;
+		if (math == NULL || !fLayout.EquationOrigin(candidate, &origin))
+			continue;
+		if (canvas.x < origin.x - 1 || canvas.x > origin.x + math->width + 1
+			|| canvas.y < origin.y - math->ascent - 2
+			|| canvas.y > origin.y + math->descent + 2)
+			continue;
+		const MathSlot* slot = math->Hit(canvas.x - origin.x,
+			origin.y - canvas.y);
+		*at = candidate;
+		*id = equation;
+		position->path.clear();
+		position->offset = 0;
+		if (slot != NULL) {
+			position->path = slot->path;
+			position->offset = slot->offset;
+		}
+		return true;
+	}
+	return false;
+}
+
+
+BRect
+PageView::_EquationFrame() const
+{
+	const MathLayout* math = fEquation != 0
+		? fLayout.EquationLayoutFor(fEquation) : NULL;
+	BPoint origin;
+	if (math == NULL || !fLayout.EquationOrigin(fEquationAt, &origin))
+		return BRect();
+	return BRect(origin.x - 1.5f, origin.y - math->ascent - 1.5f,
+		origin.x + math->width + 1.5f, origin.y + math->descent + 1.5f);
+}
+
+
+void
+PageView::_EnterEquation(const document_location& at, int32 id,
+	const EquationTree::Position& position)
+{
+	_SetCaret(at, false);
+	fEquation = id;
+	fEquationAt = at;
+	BDocumentKit::BEquation equation;
+	if (fDocument->GetEquation(id, &equation) == B_OK) {
+		fMathCaret = EquationTree::Clamp(
+			BDocumentKit::EquationAccess::Tree(equation).nodes, position);
+	} else
+		fMathCaret = position;
+	Invalidate(_ToView(_EquationFrame()).InsetByCopy(-3, -3));
+	if (Window() != NULL)
+		Window()->PostMessage(MSG_SELECTION_CHANGED);
+}
+
+
+void
+PageView::LeaveEquation(bool after)
+{
+	if (fEquation == 0)
+		return;
+	document_location at = fEquationAt;
+	Invalidate(_ToView(_EquationFrame()).InsetByCopy(-3, -3));
+	fEquation = 0;
+	if (after)
+		at.offset += 3;		// U+FFFC
+	_SetCaret(at, false);
+}
+
+
+/*!	After an edit, undo or redo: the equation is still edited when its field
+	is where it was and the caret is on it.
+*/
+void
+PageView::_CheckEquation()
+{
+	if (fEquation == 0)
+		return;
+	int32 id = 0;
+	if (compare_positions(fCaret, fEquationAt) != 0
+		|| compare_positions(fAnchor, fEquationAt) != 0
+		|| !_EquationField(fEquationAt, &id) || id != fEquation) {
+		fEquation = 0;
+		return;
+	}
+	BDocumentKit::BEquation equation;
+	if (fDocument->GetEquation(fEquation, &equation) == B_OK) {
+		fMathCaret = EquationTree::Clamp(
+			BDocumentKit::EquationAccess::Tree(equation).nodes, fMathCaret);
+	}
+}
+
+
+/*!	Changes the edited equation in one step of undo; typing in one equation
+	merges into one step (BDocumentEdit::SetEquation()).
+*/
+status_t
+PageView::_ChangeEquation(const std::function<void(EquationTree::Equation&,
+	EquationTree::Position&)>& change)
+{
+	if (fEquation == 0)
+		return B_BAD_VALUE;
+	BDocumentKit::BEquation equation;
+	status_t status = fDocument->GetEquation(fEquation, &equation);
+	if (status != B_OK)
+		return status;
+	EquationTree::Position position = fMathCaret;
+	try {
+		EquationTree::Equation& tree
+			= BDocumentKit::EquationAccess::Tree(equation);
+		EquationTree::Equation before = tree;
+		change(tree, position);
+		if (tree.nodes == before.nodes && tree.linear == before.linear) {
+			fMathCaret = position;
+			_InvalidateCaret();
+			return B_OK;
+		}
+		EquationTree::TreeChanged(tree);
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
+	}
+	int32 id = fEquation;
+	document_location at = fEquationAt;
+	document_extent selection;
+	selection.start = selection.end = at;
+	status = Do(BDocumentEdit::SetEquation(fDocument, id, equation,
+		selection));
+	if (status != B_OK)
+		return status;
+	// Do() keeps the equation when its field and the caret stayed.
+	fEquation = id;
+	fEquationAt = at;
+	fMathCaret = EquationTree::Clamp(
+		BDocumentKit::EquationAccess::Tree(equation).nodes, position);
+	fCaretVisible = true;
+	Invalidate();
+	return B_OK;
+}
+
+
+/*!	Typing in an equation, as WordCraft's equation.type: in built-up form
+	Space, Tab and relations first apply Math AutoCorrect (\alpha becomes
+	α) and build up the linear text before the caret; in linear form the
+	text stays literal.
+*/
+void
+PageView::_TypeInEquation(const char* text)
+{
+	std::u32string typed = EquationTree::FromUTF8(text);
+	if (typed.empty())
+		return;
+	if (typed.size() > 1000)
+		typed.resize(1000);
+	bool normal = fEquationNormal;
+	_ChangeEquation([&](EquationTree::Equation& math,
+			EquationTree::Position& position) {
+		using namespace EquationTree;
+		if (math.linear) {
+			position = InsertText(math.nodes, position, typed, false);
+			for (Node& node : math.nodes) {
+				if (node.kind == kRun)
+					node.run.literal = true;
+			}
+			return;
+		}
+		for (char32_t c : typed) {
+			bool relation = MathClass(c) == kClassRel;
+			if (!normal && (c == U' ' || c == U'\t' || relation)) {
+				bool changed = false;
+				Position out;
+				if (AutoCorrect(math.nodes, position, out)) {
+					position = out;
+					changed = true;
+				}
+				// As in Word, \int and Space leave ∫ waiting for its
+				// limits.
+				bool waits = changed && c == U' '
+					&& NaryBefore(math.nodes, position);
+				bool builtBefore = NaryNodeBefore(math.nodes, position);
+				if (!waits && BuildUp(math.nodes, position, out)) {
+					position = builtBefore ? out
+						: IntoEmptyOperand(math.nodes, out);
+					changed = true;
+				}
+				if (c == U' ' && changed)
+					continue;
+			} else if (!normal && !u_isalnum(c)) {
+				Position out;
+				if (AutoCorrect(math.nodes, position, out))
+					position = out;
+			}
+			position = InsertText(math.nodes, position,
+				std::u32string(1, c), normal);
+		}
+	});
+}
+
+
+bool
+PageView::_EquationKey(const char* bytes, int32 numBytes, int32 modifiers)
+{
+	using namespace EquationTree;
+
+	bool shift = (modifiers & B_SHIFT_KEY) != 0;
+	bool command = (modifiers & B_COMMAND_KEY) != 0;
+	BDocumentKit::BEquation equation;
+	if (fDocument->GetEquation(fEquation, &equation) != B_OK) {
+		fEquation = 0;
+		return false;
+	}
+	const Arg& root = BDocumentKit::EquationAccess::Tree(equation).nodes;
+
+	auto moveTo = [&](const Position& position) {
+		_InvalidateCaret();
+		fMathCaret = position;
+		fCaretVisible = true;
+		_InvalidateCaret();
+	};
+
+	switch (bytes[0]) {
+		case B_LEFT_ARROW:
+		case B_RIGHT_ARROW:
+		{
+			if (shift || command)
+				return true;
+			Position out;
+			bool forward = bytes[0] == B_RIGHT_ARROW;
+			if (forward ? MoveRight(root, fMathCaret, out)
+					: MoveLeft(root, fMathCaret, out))
+				moveTo(out);
+			else
+				LeaveEquation(forward);
+			return true;
+		}
+		case B_UP_ARROW:
+		case B_DOWN_ARROW:
+		{
+			Position out;
+			if (MoveVertical(root, fMathCaret, bytes[0] == B_UP_ARROW, out))
+				moveTo(out);
+			return true;
+		}
+		case B_HOME:
+		case B_END:
+			moveTo(HomeEnd(root, fMathCaret, bytes[0] == B_END));
+			return true;
+		case B_TAB:
+		{
+			Position out;
+			if (NextPlaceholder(root, fMathCaret, shift, out))
+				moveTo(out);
+			return true;
+		}
+		case B_BACKSPACE:
+			if (fMathCaret.path.empty() && fMathCaret.offset == 0) {
+				LeaveEquation(false);
+				return true;
+			}
+			_ChangeEquation([](Equation& math, Position& position) {
+				position = DeleteBack(math.nodes, position);
+			});
+			return true;
+		case B_DELETE:
+			if (fMathCaret.path.empty() && fMathCaret.offset >= Units(root)) {
+				LeaveEquation(true);
+				return true;
+			}
+			_ChangeEquation([](Equation& math, Position& position) {
+				position = DeleteForward(math.nodes, position);
+			});
+			return true;
+		case B_ENTER:
+		{
+			// Enter builds up what is left; with nothing to build it ends
+			// the equation, and Enter goes on as in the text.
+			bool changed = false;
+			if (!BDocumentKit::EquationAccess::Tree(equation).linear) {
+				Arg nodes = root;
+				Position position = fMathCaret;
+				Position out;
+				if (AutoCorrect(nodes, position, out)) {
+					position = out;
+					changed = true;
+				}
+				if (BuildUp(nodes, position, out))
+					changed = true;
+			}
+			if (changed) {
+				_ChangeEquation([](Equation& math, Position& position) {
+					Position out;
+					if (AutoCorrect(math.nodes, position, out))
+						position = out;
+					if (BuildUp(math.nodes, position, out))
+						position = out;
+				});
+				return true;
+			}
+			LeaveEquation(true);
+			return false;
+		}
+		case B_ESCAPE:
+			LeaveEquation(true);
+			return true;
+		default:
+			break;
+	}
+	if ((uint8)bytes[0] < 0x20 || command)
+		return false;
+	_TypeInEquation(BString(bytes, numBytes).String());
+	return true;
+}
+
+
+void
+PageView::InsertEquation(const char* linear)
+{
+	BDocumentKit::BEquation equation;
+	if (linear != NULL && linear[0] != '\0')
+		equation.SetTo(linear, BDocumentKit::B_EQUATION_LINEAR);
+	_InsertEquation(equation);
+}
+
+
+void
+PageView::_InsertEquation(const BDocumentKit::BEquation& equation)
+{
+	if (fEquation != 0)
+		LeaveEquation(true);
+	status_t status = equation.InitCheck();
+	if (status != B_OK) {
+		_ShowEditError(status);
+		return;
+	}
+	document_extent range = Selection();
+	character_attributes attributes = CurrentAttributes();
+	if (HasSelection())
+		attributes = _AttributesAt(range.start);
+	int32 id = 0;
+	status = Do(BDocumentEdit::InsertEquation(fDocument, range, equation,
+		attributes, &id));
+	if (status != B_OK) {
+		_ShowEditError(status);
+		return;
+	}
+	// The field is the character before the caret.
+	document_location at = fCaret;
+	at.offset -= 3;
+	EquationTree::Position position;
+	position.offset = 0;
+	// The caret in the first empty argument, else at the end.
+	const EquationTree::Arg& nodes
+		= BDocumentKit::EquationAccess::Tree(equation).nodes;
+	EquationTree::Position empty;
+	if (!EquationTree::NextPlaceholder(nodes, position, false, empty))
+		position.offset = EquationTree::Units(nodes);
+	else
+		position = empty;
+	_EnterEquation(at, id, position);
+}
+
+
+void
+PageView::InsertEquationStructure(const char* id)
+{
+	const EquationTemplate* item = FindEquationTemplate(id);
+	if (item == NULL)
+		return;
+	if (fEquation == 0) {
+		// A new equation holding the structure.
+		BDocumentKit::BEquation equation;
+		BDocumentKit::EquationAccess::Tree(equation).nodes
+			= TemplateNodes(*item);
+		_InsertEquation(equation);
+		return;
+	}
+	EquationTree::Arg nodes = TemplateNodes(*item);
+	_ChangeEquation([&](EquationTree::Equation& math,
+			EquationTree::Position& position) {
+		using namespace EquationTree;
+		if (math.linear) {
+			position = InsertText(math.nodes, position, ToLinear(nodes),
+				false);
+			for (Node& node : math.nodes) {
+				if (node.kind == kRun)
+					node.run.literal = true;
+			}
+		} else
+			position = InsertNodes(math.nodes, position, nodes);
+	});
+}
+
+
+void
+PageView::InsertEquationSymbol(const char* text)
+{
+	if (text == NULL || text[0] == '\0')
+		return;
+	if (fEquation == 0) {
+		InsertEquation(text);
+		return;
+	}
+	std::u32string symbol = EquationTree::FromUTF8(text);
+	bool normal = fEquationNormal;
+	_ChangeEquation([&](EquationTree::Equation& math,
+			EquationTree::Position& position) {
+		using namespace EquationTree;
+		position = InsertText(math.nodes, position, symbol, normal);
+		if (math.linear) {
+			for (Node& node : math.nodes) {
+				if (node.kind == kRun)
+					node.run.literal = true;
+			}
+		}
+	});
+}
+
+
+/*!	Adds a message for each action: int32 "level", string "action" and
+	string "label" (translated), innermost structure first.
+*/
+void
+PageView::GetEquationActions(BMessage* actions) const
+{
+	if (actions == NULL || fEquation == 0)
+		return;
+	BDocumentKit::BEquation equation;
+	if (fDocument->GetEquation(fEquation, &equation) != B_OK)
+		return;
+	const EquationTree::Equation& tree
+		= BDocumentKit::EquationAccess::Tree(equation);
+	if (tree.linear)
+		return;
+	std::vector<EquationTree::StructureAction> list
+		= EquationTree::StructureActions(tree.nodes, fMathCaret);
+	for (size_t i = 0; i < list.size(); i++) {
+		BMessage action;
+		action.AddInt32("level", (int32)list[i].level);
+		action.AddString("action", list[i].action);
+		action.AddString("label", EquationText(list[i].label));
+		actions->AddMessage("actions", &action);
+	}
+}
+
+
+void
+PageView::ApplyEquationAction(int32 level, const char* action)
+{
+	if (action == NULL || level < 0)
+		return;
+	_ChangeEquation([&](EquationTree::Equation& math,
+			EquationTree::Position& position) {
+		EquationTree::Position out;
+		if (EquationTree::ApplyStructure(math.nodes, position, (size_t)level,
+				action, out))
+			position = out;
+	});
+}
+
+
+bool
+PageView::EquationIsLinear() const
+{
+	BDocumentKit::BEquation equation;
+	if (fEquation == 0 || fDocument->GetEquation(fEquation, &equation) != B_OK)
+		return false;
+	return BDocumentKit::EquationAccess::Tree(equation).linear;
+}
+
+
+/*!	Built-up and linear form, as WordCraft's convert_math: the linear form
+	is one literal run of the linear text.
+*/
+void
+PageView::SetEquationLinear(bool linear)
+{
+	_ChangeEquation([&](EquationTree::Equation& math,
+			EquationTree::Position& position) {
+		using namespace EquationTree;
+		if (!linear && math.linear) {
+			std::u32string text;
+			for (const Node& node : math.nodes) {
+				if (node.kind == kRun)
+					text += node.run.text;
+			}
+			math.nodes = ParseLinear(text);
+			math.linear = false;
+		} else if (linear && !math.linear) {
+			Run run(ToLinear(math.nodes));
+			run.literal = true;
+			math.nodes.clear();
+			if (!run.text.empty())
+				math.nodes.push_back(MakeRun(run));
+			math.linear = true;
+		}
+		position.path.clear();
+		position.offset = Units(math.nodes);
+	});
+	if (Window() != NULL)
+		Window()->PostMessage(MSG_SELECTION_CHANGED);
+}
+
+
+void
+PageView::SetEquationNormalText(bool normal)
+{
+	fEquationNormal = normal;
+	if (Window() != NULL)
+		Window()->PostMessage(MSG_SELECTION_CHANGED);
+}
+// SPDX-SnippetEnd
+
+
+
+/*!	The reason an edit could not be made (B31): BDocumentEdit's factories
+	give it by InitCheck(), Do() returns it.
+*/
+void
+PageView::_ShowEditError(status_t status) const
+{
+	if (status == B_OK)
+		return;
+	BString text(B_TRANSLATE("Couldn't make this change: %error%"));
+	text.ReplaceFirst("%error%", strerror(status));
+	BAlert* alert = new BAlert(B_TRANSLATE("Edit"), text, B_TRANSLATE("OK"),
+		NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
+	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+	alert->Go(NULL);
+}
 
 }	// namespace Writan

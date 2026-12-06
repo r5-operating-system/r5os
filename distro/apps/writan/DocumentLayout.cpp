@@ -29,6 +29,7 @@
 #include <document/ContentsBlock.h>
 #include <document/Document.h>
 #include <document/DocumentLimits.h>
+#include <document/Equation.h>
 #include <document/ListNumbering.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
@@ -346,8 +347,22 @@ same_runs(const LayoutRun& a, const LayoutRun& b)
 {
 	return a.start == b.start && a.end == b.end && a.family == b.family
 		&& a.face == b.face && a.size == b.size && a.language == b.language
-		&& a.spacing == b.spacing && a.position == b.position;
+		&& a.spacing == b.spacing && a.position == b.position
+		&& a.object == b.object && a.objectWidth == b.objectWidth
+		&& a.objectAscent == b.objectAscent
+		&& a.objectDescent == b.objectDescent;
 }
+
+
+// An equation laid out for the page (round 8): it is laid out again only
+// when it, its size, colour or text font changes.
+struct DocumentLayout::EquationEntry {
+	BDocumentKit::BEquation	equation;
+	float					size;
+	rgb_color				color;
+	std::string				family;
+	MathLayout				layout;
+};
 
 
 /*!	A cached paragraph is used again only when its input is the same, not
@@ -926,6 +941,14 @@ DocumentLayout::_Input(const BDocument& document,
 				? look.language : document.Language();
 			run.spacing = look.spacing;
 			run.position = look.position;
+			if (look.field == B_FIELD_EQUATION) {
+				const MathLayout* math = _Equation(document,
+					look.field_target, look);
+				run.object = true;
+				run.objectWidth = math != NULL ? math->width : 0;
+				run.objectAscent = math != NULL ? math->ascent : 0;
+				run.objectDescent = math != NULL ? math->descent : 0;
+			}
 			input.runs.push_back(run);
 			character_attributes shown = look;
 			shown.size = run.size;
@@ -969,6 +992,11 @@ DocumentLayout::_Input(const BDocument& document,
 		hash = hash_value(hash, run.spacing);
 		hash = hash_value(hash, run.position);
 		hash = hash_string(hash, run.language.c_str());
+		if (run.object) {
+			hash = hash_value(hash, run.objectWidth);
+			hash = hash_value(hash, run.objectAscent);
+			hash = hash_value(hash, run.objectDescent);
+		}
 	}
 	return hash;
 }
@@ -1102,6 +1130,9 @@ DocumentLayout::_FieldText(const BDocument& document,
 		case B_FIELD_KEPT_END:
 			// A place in the text, not shown: a zero width space.
 			return "\xe2\x80\x8b";
+		case B_FIELD_EQUATION:
+			// An inline object, drawn by DrawEquation().
+			return "\xef\xbf\xbc";
 		case B_FIELD_KEPT:
 		{
 			// An equation, a check box or something else the file had:
@@ -3841,6 +3872,17 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 			uint16 face = look.face
 				| (look.link != 0 ? B_UNDERSCORE_FACE : 0);
 
+			if (box.layout->Input().runs[run.runIndex].object) {
+				// An equation (round 8).
+				std::map<int32, std::shared_ptr<EquationEntry> >::const_iterator
+					found = fEquations.find(look.field_target);
+				if (look.field == BDocumentKit::B_FIELD_EQUATION
+					&& found != fEquations.end())
+					DrawEquation(view, found->second->layout, x + run.left,
+						baseline);
+				continue;
+			}
+
 			BFont font;
 			if (run.simple && _TextFont(run, &font)) {
 				// One glyph for each character: the run as text, each
@@ -4010,6 +4052,151 @@ DocumentLayout::ContentsEntryAt(BPoint point,
 			continue;
 		*heading = decoration.target;
 		return true;
+	}
+	return false;
+}
+
+
+// #pragma mark - equations (round 8)
+
+
+const MathLayout*
+DocumentLayout::_Equation(const BDocument& document, int32 id,
+	const character_attributes& look)
+{
+	using namespace BDocumentKit;
+
+	BEquation equation;
+	if (document.GetEquation(id, &equation) != B_OK)
+		return NULL;
+	rgb_color color = look.color;
+	color.alpha = 255;
+	std::shared_ptr<EquationEntry>& entry = fEquations[id];
+	if (entry != NULL && entry->equation == equation
+		&& entry->size == look.size && entry->color == color
+		&& entry->family == look.family)
+		return &entry->layout;
+
+	try {
+		std::shared_ptr<EquationEntry> fresh(new EquationEntry);
+		fresh->equation = equation;
+		fresh->size = look.size;
+		fresh->color = color;
+		fresh->family = look.family;
+		const EquationTree::Equation& tree = EquationAccess::Tree(equation);
+		fresh->layout = LayoutEquation(tree.nodes, Fonts(), look.family,
+			look.size,
+			((uint32_t)color.red << 16) | ((uint32_t)color.green << 8)
+				| color.blue,
+			tree.display, B_TRANSLATE("Type equation here."));
+		entry = fresh;
+	} catch (const std::bad_alloc&) {
+		return entry != NULL ? &entry->layout : NULL;
+	}
+	return &entry->layout;
+}
+
+
+/*!	Draws an equation's glyphs, rules and lines with the left end of its
+	baseline at (x, baseline). Placeholders and the prompt of an empty
+	equation are for the screen only.
+*/
+/*static*/ void
+DocumentLayout::DrawEquation(BView* view, const MathLayout& layout, float x,
+	float baseline)
+{
+	bool printing = view->IsPrinting();
+	rgb_color oldColor = view->HighColor();
+	float oldPen = view->PenSize();
+	for (size_t i = 0; i < layout.items.size(); i++) {
+		const MathItem& item = layout.items[i];
+		if (item.screenOnly && printing)
+			continue;
+		view->SetHighColor(make_color((item.color >> 16) & 0xff,
+			(item.color >> 8) & 0xff, item.color & 0xff));
+		switch (item.kind) {
+			case MathItem::kGlyphs:
+			{
+				hb_font_t* font = Fonts().Font(item.face, item.size,
+					item.faceBits);
+				if (font == NULL)
+					break;
+				for (size_t g = 0; g < item.glyphs.size(); g++) {
+					BShape* shape = glyph_outline(font, item.glyphs[g]);
+					if (shape->Bounds().Width() <= 0)
+						continue;
+					view->MovePenTo(x + item.x[g], baseline - item.y[g]);
+					view->FillShape(shape);
+				}
+				break;
+			}
+			case MathItem::kRect:
+				view->FillRect(BRect(x + item.left,
+					baseline - item.bottom - item.height,
+					x + item.left + item.width, baseline - item.bottom));
+				break;
+			case MathItem::kLine:
+			{
+				BPoint from(x + item.left, baseline - item.bottom);
+				BPoint to(x + item.right, baseline - item.top);
+				view->SetPenSize(std::max(item.lineWidth, 0.1f));
+				if (!item.dotted) {
+					view->StrokeLine(from, to);
+					break;
+				}
+				// Dots one line width long, as far apart.
+				float dx = to.x - from.x;
+				float dy = to.y - from.y;
+				float length = sqrtf(dx * dx + dy * dy);
+				float step = std::max(item.lineWidth * 2, 0.5f);
+				int32 count = std::min((int32)(length / step), (int32)1000);
+				for (int32 d = 0; d <= count; d++) {
+					float t0 = length > 0 ? d * step / length : 0;
+					float t1 = length > 0
+						? std::min(1.0f, (d * step + step / 2) / length) : 0;
+					view->StrokeLine(BPoint(from.x + dx * t0, from.y + dy * t0),
+						BPoint(from.x + dx * t1, from.y + dy * t1));
+				}
+				break;
+			}
+		}
+	}
+	view->SetPenSize(oldPen);
+	view->SetHighColor(oldColor);
+}
+
+
+const MathLayout*
+DocumentLayout::EquationLayoutFor(int32 equation) const
+{
+	std::map<int32, std::shared_ptr<EquationEntry> >::const_iterator found
+		= fEquations.find(equation);
+	if (found == fEquations.end() || found->second == NULL)
+		return NULL;
+	return &found->second->layout;
+}
+
+
+bool
+DocumentLayout::EquationOrigin(const document_location& position,
+	BPoint* origin) const
+{
+	int32 box = _BoxIndex(position);
+	if (box < 0 || fBoxes[box].layout == NULL || origin == NULL)
+		return false;
+	const ParagraphLayout& layout = *fBoxes[box].layout;
+	int32 offset = _Offset(box, position);
+	int32 line = layout.LineFor(offset);
+	const LayoutLine& laidLine = layout.LineAt(line);
+	const LineRef& ref = fLines[_LineIndex(box, line)];
+	for (size_t r = 0; r < laidLine.runs.size(); r++) {
+		const GlyphRun& run = laidLine.runs[r];
+		if (run.start <= offset && offset < run.end
+			&& layout.Input().runs[run.runIndex].object) {
+			origin->x = ref.x + run.left;
+			origin->y = ref.top + laidLine.baseline - laidLine.top;
+			return true;
+		}
 	}
 	return false;
 }

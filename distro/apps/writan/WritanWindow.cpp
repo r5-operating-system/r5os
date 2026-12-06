@@ -919,6 +919,9 @@ WritanWindow::_BuildMenu()
 	}
 	menu->AddItem(fShapeMenu);
 	add_item(menu, B_TRANSLATE("Chart"), MSG_INSERT_CHART);
+	// Round 8: Option-Command-=, as Alt+= in Word.
+	add_item(menu, B_TRANSLATE("Equation"), MSG_INSERT_EQUATION, '=',
+		B_OPTION_KEY);
 	menu->AddSeparatorItem();
 	add_item(menu, B_TRANSLATE("Link" B_UTF8_ELLIPSIS), MSG_INSERT_LINK,
 		'K');
@@ -2859,6 +2862,32 @@ WritanWindow::MessageReceived(BMessage* message)
 		case MSG_INSERT_ENDNOTE:
 			_InsertNote(message->what == MSG_INSERT_ENDNOTE);
 			break;
+		// Round 8: equations.
+		case MSG_INSERT_EQUATION:
+			fPageView->InsertEquation(message->GetString("linear", NULL));
+			fPageView->ScrollToCaret();
+			fPageView->MakeFocus(true);
+			break;
+		case MSG_EQUATION_STRUCTURE:
+			fPageView->InsertEquationStructure(
+				message->GetString("id", NULL));
+			fPageView->ScrollToCaret();
+			fPageView->MakeFocus(true);
+			break;
+		case MSG_EQUATION_ACTION:
+			fPageView->ApplyEquationAction(message->GetInt32("level", -1),
+				message->GetString("action", NULL));
+			fPageView->MakeFocus(true);
+			break;
+		case MSG_EQUATION_FORM:
+			fPageView->SetEquationLinear(message->GetBool("linear", false));
+			fPageView->MakeFocus(true);
+			break;
+		case MSG_EQUATION_NORMAL:
+			fPageView->SetEquationNormalText(
+				message->GetBool("normal", false));
+			fPageView->MakeFocus(true);
+			break;
 		case MSG_SECTION_BREAK:
 			fPageView->Do(BDocumentEdit::InsertSection(fDocument,
 				fPageView->Selection().start));
@@ -3963,7 +3992,9 @@ WritanWindow::_UpdateObject()
 	int32 row = 0;
 	int32 column = 0;
 	int32 object = 0;
-	if (_SelectedImage(&where, &image))
+	if (fPageView->EditedEquation() != 0)
+		object = SidePanel::kEquationObject;
+	else if (_SelectedImage(&where, &image))
 		object = B_IMAGE_BLOCK;
 	else if ((chart = static_cast<BChartBlock*>(
 			_SelectedBlock(&where, B_CHART_BLOCK))) != NULL)
@@ -4002,6 +4033,10 @@ WritanWindow::_UpdateObject()
 		fSidePanel->UpdateShape(*shape);
 	else if (table != NULL)
 		fSidePanel->UpdateTable(*table, row, column);
+	else if (object == SidePanel::kEquationObject) {
+		fSidePanel->UpdateEquation(fPageView->EquationIsLinear(),
+			fPageView->EquationNormalText());
+	}
 }
 
 
@@ -4765,6 +4800,40 @@ void
 WritanWindow::_ContextMenu(BPoint where)
 {
 	BPopUpMenu* menu = new BPopUpMenu("context", false, false);
+	if (fPageView->EditedEquation() != 0) {
+		// Round 8: what the structures around the caret offer, and the
+		// form of the equation.
+		BMessage actions;
+		fPageView->GetEquationActions(&actions);
+		BMessage action;
+		for (int32 i = 0; actions.FindMessage("actions", i, &action) == B_OK;
+				i++) {
+			BMessage* message = new BMessage(MSG_EQUATION_ACTION);
+			message->AddInt32("level", action.GetInt32("level", 0));
+			message->AddString("action", action.GetString("action", ""));
+			BMenuItem* item = new BMenuItem(action.GetString("label", ""),
+				message);
+			item->SetTarget(this);
+			menu->AddItem(item);
+		}
+		if (menu->CountItems() > 0)
+			menu->AddSeparatorItem();
+		bool linear = fPageView->EquationIsLinear();
+		BMessage* professional = new BMessage(MSG_EQUATION_FORM);
+		professional->AddBool("linear", false);
+		BMenuItem* item = new BMenuItem(B_TRANSLATE("Professional"),
+			professional);
+		item->SetMarked(!linear);
+		item->SetTarget(this);
+		menu->AddItem(item);
+		BMessage* linearForm = new BMessage(MSG_EQUATION_FORM);
+		linearForm->AddBool("linear", true);
+		item = new BMenuItem(B_TRANSLATE("Linear"), linearForm);
+		item->SetMarked(linear);
+		item->SetTarget(this);
+		menu->AddItem(item);
+		menu->AddSeparatorItem();
+	}
 	BString word;
 	if (!fPageView->HasSelection()
 		&& fSpelling->WordAt(*fDocument, fPageView->Caret(), &fContextWord,

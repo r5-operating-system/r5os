@@ -321,9 +321,11 @@ local uiFontDir = [ FDirName $(HAIKU_TOP) data system data fonts ttfonts ] ;
 # SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
 # Noto Sans Arabic and Hebrew (OFL-1.1, distro/fonts/noto, Writan round 1):
-# the Noto package has neither script.
+# the Noto package has neither script. Noto Sans Math (OFL-1.1, Writan
+# round 8): the MATH table Writan's equations are laid out with.
 local uiFonts = [ Glob $(uiFontDir)
-	: manrope-*.ttf NotoSansArabic-*.ttf NotoSansHebrew-*.ttf *.txt ] ;
+	: manrope-*.ttf NotoSansArabic-*.ttf NotoSansHebrew-*.ttf
+	NotoSansMath-*.ttf *.txt ] ;
 # SPDX-SnippetEnd
 AddFilesToPackage data fonts ttfonts : $(uiFonts) ;
 

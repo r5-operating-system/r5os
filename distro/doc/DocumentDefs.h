@@ -38,7 +38,7 @@ enum {
 // The version this library writes. A reader takes every version; a field it
 // does not know is skipped, a field that is missing takes its default.
 enum {
-	R5_DOCUMENT_FORMAT_VERSION = 6
+	R5_DOCUMENT_FORMAT_VERSION = 7
 	// 2: styles, lists, headers and footers, page number fields, tables
 	// and images.
 	// 3: columns, links, bookmarks, cross-references, footnotes and
@@ -51,6 +51,7 @@ enum {
 	// read, right-to-left paragraphs and a watermark.
 	// 6: floating pictures: square, tight, behind and in front of the
 	// text, placed relative to the paragraph, the margins or the page.
+	// 7: equations (BEquation, B_FIELD_EQUATION).
 };
 
 // The BFS attributes of a document. Writan writes them on save, a translator
@@ -206,7 +207,10 @@ enum document_field {
 	// a form field the person can still edit.
 	B_FIELD_KEPT			= 13,
 	B_FIELD_KEPT_START		= 14,
-	B_FIELD_KEPT_END		= 15
+	B_FIELD_KEPT_END		= 15,
+	// Format version 7: an equation in the text (BDocument::AddEquation();
+	// field_target is its ID). The layout draws the equation.
+	B_FIELD_EQUATION		= 16
 };
 
 

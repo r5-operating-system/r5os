@@ -20,6 +20,7 @@
 #include <document/ChartBlock.h>
 #include <document/DocumentLimits.h>
 #include <document/ContentsBlock.h>
+#include <document/Equation.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
@@ -2841,7 +2842,9 @@ formula_text(pugi::xml_node node, std::string& text, int32 depth)
 }
 
 
-//! A formula (an embedded MathML object) in a frame; shown as its text.
+//! A formula (an embedded MathML object) in a frame. Round 8: a
+//! B_FIELD_EQUATION run; one the kit cannot read is kept, shown as its
+//! text.
 bool
 Reader::_KeepEquation(pugi::xml_node frame, const TextProperties& text)
 {
@@ -2861,6 +2864,24 @@ Reader::_KeepEquation(pugi::xml_node frame, const TextProperties& text)
 	pugi::xml_node math = xml.document_element();
 	if (strcmp(local_name(math), "math") != 0)
 		return false;
+	{
+		KeptWriter source;
+		math.print(source, "", pugi::format_raw, pugi::encoding_utf8);
+		BEquation equation;
+		int32 id = 0;
+		if (equation.SetTo(source.text.c_str(), B_EQUATION_MATHML) == B_OK
+			&& !equation.IsEmpty())
+			id = fDocument.AddEquation(equation);
+		if (id != 0) {
+			TextProperties mark = text;
+			mark.attributes.field = B_FIELD_EQUATION;
+			mark.attributes.field_target = id;
+			mark.attributes.field_form = 0;
+			_Append("\xef\xbf\xbc", mark);
+			fLastWasSpace = false;
+			return true;
+		}
+	}
 	std::string shown;
 	pugi::xml_node semantics = math.first_element_by_path(
 		strchr(math.name(), ':') != NULL ? "math:semantics" : "semantics");

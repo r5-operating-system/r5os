@@ -23,6 +23,7 @@
 
 #include <document/Document.h>
 
+#include "EquationLayout.h"
 #include "FontFiles.h"
 #include "TextLayout.h"
 
@@ -166,6 +167,19 @@ public:
 			bool				ContentsEntryAt(BPoint point,
 									document_location* heading) const;
 
+			// Round 8: the layout of an equation as the page shows it (NULL
+			// when no text shows it), and the left end of the baseline of
+			// the equation at `position` on the canvas.
+			const MathLayout*	EquationLayoutFor(int32 equation) const;
+			bool				EquationOrigin(
+									const document_location& position,
+									BPoint* origin) const;
+			// Draws an equation with the left end of its baseline at (x,
+			// baseline), as the page shows it (the gallery's previews too).
+	static	void				DrawEquation(BView* view,
+									const MathLayout& layout, float x,
+									float baseline);
+
 			// The page numbers of the body's headings and of the bookmarks,
 			// as R5_DOCUMENT_PAGES_* fields for a writing translator.
 			void				AddPageNumbers(BMessage* extension) const;
@@ -178,6 +192,7 @@ private:
 			struct TableInfo;
 			struct Decoration;
 			struct NoteLayout;
+			struct EquationEntry;
 
 			// Lays the document out once; Layout() does it again when the
 			// page numbers of headings or bookmarks changed.
@@ -270,6 +285,9 @@ private:
 									float x, float baseline) const;
 			bool				_TextFont(const GlyphRun& run,
 									BFont* font) const;
+			const MathLayout*	_Equation(const BDocument& document,
+									int32 equation,
+									const character_attributes& look);
 
 			std::vector<Box>	fBoxes;
 			std::vector<int32>	fSectionFirstBox;
@@ -284,6 +302,7 @@ private:
 				// note -> its first box
 			std::map<int32, NoteLayout> fNoteLayouts;
 			std::map<int32, int32> fNoteNumbers;
+			std::map<int32, std::shared_ptr<EquationEntry> > fEquations;
 			std::string			fFileName;
 			std::string			fWatermark;
 			BDocumentKit::watermark_format fWatermarkFormat;

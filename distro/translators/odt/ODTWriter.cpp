@@ -18,6 +18,7 @@
 #include <document/Block.h>
 #include <document/ChartBlock.h>
 #include <document/ContentsBlock.h>
+#include <document/Equation.h>
 #include <document/DocumentLimits.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
@@ -63,6 +64,8 @@ static const char* kDc = "http://purl.org/dc/elements/1.1/";
 static const char* kTable = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
 static const char* kChart = "urn:oasis:names:tc:opendocument:xmlns:chart:1.0";
 static const char* kChartType = "application/vnd.oasis.opendocument.chart";
+static const char* kFormulaType
+	= "application/vnd.oasis.opendocument.formula";
 static const char* kDraw
 	= "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0";
 static const char* kXlink = "http://www.w3.org/1999/xlink";
@@ -226,6 +229,8 @@ struct GraphicStyle {
 	bool				frame;
 	bool				arrow;
 	bool				watermark;
+	// Round 8: a formula, centred on the line of text.
+	bool				formula;
 	rgb_color			line;
 	rgb_color			fill;
 	float				lineWidth;
@@ -243,6 +248,7 @@ struct GraphicStyle {
 		frame(false),
 		arrow(false),
 		watermark(false),
+		formula(false),
 		line(make_color(0, 0, 0, 0)),
 		fill(make_color(0, 0, 0, 0)),
 		lineWidth(0)
@@ -268,6 +274,7 @@ struct AutomaticStyles {
 struct EmbeddedObject {
 	std::string			path;
 	std::string			content;
+	const char*			mimeType = kChartType;
 };
 
 
@@ -357,6 +364,8 @@ private:
 									int32 alignment);
 			void				_Shape(pugi::xml_node parent,
 									const BShapeBlock* shape);
+			void				_Formula(pugi::xml_node parent, int32 id,
+									float size);
 			void				_Chart(pugi::xml_node parent,
 									const BChartBlock* chart);
 			void				_ListStyle(pugi::xml_node automatic,
@@ -825,6 +834,11 @@ Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source,
 		span.append_attribute("text:style-name")
 			= _TextStyle(attributes, mask).c_str();
 
+		if (attributes.field == B_FIELD_EQUATION) {
+			_Formula(span, attributes.field_target, attributes.size);
+			lastWasSpace = false;
+			continue;
+		}
 		if (attributes.field == B_FIELD_KEPT) {
 			// As read; from another format, the text it shows.
 			BString shown;
@@ -1622,6 +1636,74 @@ chart_object(const BChartBlock& chart)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+// SPDX-License-Identifier: MIT
+// craft-libs crates/odf/src/text/writer/drawing.rs (formula), round 8: an
+// equation is a formula object (ODF 1.3 part 3, 10.4.6.2) with its MathML,
+// in a frame anchored as a character, with its linear text as svg:desc.
+void
+Writer::_Formula(pugi::xml_node parent, int32 id, float size)
+{
+	BEquation equation;
+	BString mathML;
+	BString linear;
+	if (fDocument.GetEquation(id, &equation) != B_OK
+		|| equation.GetText(&mathML, B_EQUATION_MATHML) != B_OK
+		|| equation.GetText(&linear, B_EQUATION_LINEAR) != B_OK)
+		return;
+
+	size_t style = 0;
+	while (style < fAutomatic.graphics.size()
+		&& !fAutomatic.graphics[style].formula)
+		style++;
+	if (style == fAutomatic.graphics.size()) {
+		GraphicStyle graphic;
+		graphic.formula = true;
+		fAutomatic.graphics.push_back(graphic);
+	}
+	char styleName[16];
+	snprintf(styleName, sizeof(styleName), "fr%d",
+		static_cast<int>(style) + 1);
+
+	EmbeddedObject object;
+	char path[32];
+	int32 index = static_cast<int32>(fObjects.size());
+	do {
+		snprintf(path, sizeof(path), "Object %d", (int)++index);
+	} while (_Taken(path));
+	object.path = path;
+	object.content = std::string(
+		"<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+")
+		+ mathML.String() + "
+";
+	object.mimeType = kFormulaType;
+	fObjects.push_back(object);
+
+	float width;
+	float height;
+	equation.GetFrameSize(size, &width, &height);
+	pugi::xml_node frame = parent.append_child("draw:frame");
+	char name[32];
+	snprintf(name, sizeof(name), "%sFormula%d", fPrefix.c_str(),
+		static_cast<int>(fObjects.size()));
+	frame.append_attribute("draw:name") = name;
+	frame.append_attribute("draw:style-name") = (fPrefix + styleName).c_str();
+	frame.append_attribute("text:anchor-type") = "as-char";
+	frame.append_attribute("svg:width") = points(width).c_str();
+	frame.append_attribute("svg:height") = points(height).c_str();
+	frame.append_attribute("draw:z-index") = "0";
+	pugi::xml_node node = frame.append_child("draw:object");
+	node.append_attribute("xlink:href") = ("./" + object.path).c_str();
+	node.append_attribute("xlink:type") = "simple";
+	node.append_attribute("xlink:show") = "embed";
+	node.append_attribute("xlink:actuate") = "onLoad";
+	frame.append_child("svg:desc").text() = linear.String();
+}
+// SPDX-SnippetEnd
+
+
 void
 Writer::_Chart(pugi::xml_node parent, const BChartBlock* chart)
 {
@@ -1970,6 +2052,13 @@ Writer::_AutomaticStyles(pugi::xml_node automatic)
 			properties.append_attribute("style:flow-with-text") = "false";
 			properties.append_attribute("draw:auto-grow-height") = "false";
 			properties.append_attribute("draw:auto-grow-width") = "false";
+			continue;
+		}
+		if (graphic.formula) {
+			// craft-libs crates/odf/src/text/writer/drawing.rs (formula):
+			// centred on the line, as LibreOffice sets its own formulas.
+			properties.append_attribute("style:vertical-pos") = "middle";
+			properties.append_attribute("style:vertical-rel") = "text";
 			continue;
 		}
 // SPDX-SnippetEnd
@@ -2832,7 +2921,7 @@ Writer::_Manifest()
 		pugi::xml_node entry = root.append_child("manifest:file-entry");
 		entry.append_attribute("manifest:full-path")
 			= (fObjects[i].path + "/").c_str();
-		entry.append_attribute("manifest:media-type") = kChartType;
+		entry.append_attribute("manifest:media-type") = fObjects[i].mimeType;
 		entry.append_attribute("manifest:version") = "1.3";
 		entry = root.append_child("manifest:file-entry");
 		entry.append_attribute("manifest:full-path")

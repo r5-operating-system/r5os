@@ -16,6 +16,7 @@
 
 #include <document/Block.h>
 #include <document/Document.h>
+#include <document/Equation.h>
 #include <document/Flow.h>
 #include <document/Paragraph.h>
 #include <document/Section.h>
@@ -122,6 +123,8 @@ struct BDocumentEdit::Data {
 	bool					sections;
 	std::vector<BSection*>	sectionsBefore;
 	std::vector<BSection*>	sectionsAfter;
+	// Format version 7: the equation of a B_EDIT_EQUATION edit.
+	int32					equation;
 
 	Data()
 		:
@@ -135,7 +138,8 @@ struct BDocumentEdit::Data {
 		page(false),
 		shared(false),
 		restyle(false),
-		sections(false)
+		sections(false),
+		equation(0)
 	{
 	}
 
@@ -281,6 +285,7 @@ struct PasteMap {
 	std::vector<std::pair<int32, int32> > bookmarks;
 	std::vector<std::pair<int32, int32> > notes;
 	std::vector<std::pair<int32, int32> > kept;
+	std::vector<std::pair<int32, int32> > equations;
 
 	PasteMap(const BDocument* document, const BDocument* fragment)
 		:
@@ -401,6 +406,21 @@ struct PasteMap {
 		return added;
 	}
 
+	//! An equation of the fragment (format version 7): always a copy, so
+	//! that editing one leaves the other as it is.
+	int32 Equation(int32 id)
+	{
+		int32 mapped = Find(equations, id);
+		if (mapped != 0)
+			return mapped;
+		if (fragment->GetEquation(id, NULL) != B_OK || Changed() == NULL)
+			return 0;
+		int32 added = changed->CopyEquation(*fragment, id);
+		if (added != 0)
+			equations.push_back(std::make_pair(id, added));
+		return added;
+	}
+
 	static bool same_kept(const BDocument* a, const BDocument* b, int32 id)
 	{
 		static const char* kFormats[] = { "docx", "odt" };
@@ -478,6 +498,10 @@ map_references(PasteMap& map, BParagraph* paragraph, bool keepReview)
 					mapped.field = B_FIELD_NONE;
 					drop = c.field != B_FIELD_KEPT;
 				}
+				break;
+			case B_FIELD_EQUATION:
+				mapped.field_target = map.Equation(c.field_target);
+				drop = mapped.field_target == 0;
 				break;
 		}
 		if (drop)
@@ -1856,6 +1880,19 @@ BDocumentEdit::Merge(const BDocumentEdit* next)
 		|| !fData->parts.empty() || !next->fData->parts.empty())
 		return false;
 	const Data* other = next->fData;
+	// Typing in one equation: the first state before, the last after.
+	if (fData->kind == B_EDIT_EQUATION || other->kind == B_EDIT_EQUATION) {
+		if (fData->kind != other->kind || fData->equation != other->equation
+			|| fData->equation == 0 || !fData->before.empty()
+			|| !other->before.empty() || !fData->after.empty()
+			|| !other->after.empty() || fData->page || other->page
+			|| fData->sections || other->sections)
+			return false;
+		fData->sharedAfter = other->sharedAfter;
+		fData->shared = fData->shared || other->shared;
+		fData->selectionAfter = other->selectionAfter;
+		return true;
+	}
 	if (fData->kind != B_EDIT_TYPING || other->kind != B_EDIT_TYPING
 		|| fData->section != other->section || fData->flow != other->flow
 		|| fData->table != other->table || fData->cell != other->cell
@@ -3390,6 +3427,66 @@ BDocumentEdit::RemoveComment(const BDocument* document, int32 id,
 		edit->fData->kind = B_EDIT_REVIEW;
 		edit->fData->selectionAfter = selection;
 	}
+	return edit;
+}
+
+
+// #pragma mark - equations (format version 7)
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::InsertEquation(const BDocument* document,
+	const document_extent& range, const BEquation& equation,
+	const character_attributes& attributes, int32* _id)
+{
+	if (!valid_range(document, ordered(range)))
+		return NULL;
+	BDocument* changed = shared_copy(document);
+	if (changed == NULL)
+		return NULL;
+	int32 id = 0;
+	if (changed->_CopyShared(*document) == B_OK)
+		id = changed->AddEquation(equation);
+	if (id == 0) {
+		delete changed;
+		return NULL;
+	}
+	character_attributes c = attributes;
+	c.field = B_FIELD_EQUATION;
+	c.field_target = id;
+	c.field_form = 0;
+	c.link = 0;
+	BDocumentEdit* edit = Join(_SharedEdit(document, changed, range),
+		InsertText(document, range, "\xef\xbf\xbc", c, B_EDIT_INSERT));
+	delete changed;
+	if (edit == NULL)
+		return NULL;
+	edit->fData->kind = B_EDIT_INSERT;
+	if (_id != NULL)
+		*_id = id;
+	return edit;
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetEquation(const BDocument* document, int32 id,
+	const BEquation& equation, const document_extent& selection)
+{
+	if (document == NULL || document->GetEquation(id, NULL) != B_OK)
+		return NULL;
+	BDocument* changed = shared_copy(document);
+	if (changed == NULL)
+		return NULL;
+	status_t status = changed->_CopyShared(*document);
+	if (status == B_OK)
+		status = changed->SetEquation(id, equation);
+	BDocumentEdit* edit = status == B_OK
+		? _SharedEdit(document, changed, selection) : NULL;
+	delete changed;
+	if (edit == NULL)
+		return NULL;
+	edit->fData->kind = B_EDIT_EQUATION;
+	edit->fData->equation = id;
 	return edit;
 }
 

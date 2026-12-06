@@ -44,6 +44,9 @@ const int32		kMaxSections = 1000;
 // AddKeptPart()): markup and package parts together.
 const uint64	kMaxKeptBytes = 64ull * 1024ull * 1024ull;
 const int32		kMaxKeptParts = 1000;
+// Equations of one document (BDocument::AddEquation()); their Office Math
+// counts toward kMaxKeptBytes.
+const int32		kMaxEquations = 100000;
 
 
 inline bool
