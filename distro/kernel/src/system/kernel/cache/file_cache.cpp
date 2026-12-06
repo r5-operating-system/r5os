@@ -1196,11 +1196,103 @@ r5_read_ahead(file_cache_ref* ref, off_t offset, size_t bytes)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	The read-ahead: reads the pages of [\a offset, \a end) that are not
+	cached yet, one run of missing pages at a time. For each run it reserves
+	exactly the pages of that run, without the cache lock and without waiting,
+	checks the run again under the lock, and hands every reserved page to the
+	read before it starts. So no reserved page is held while a file system
+	reads synchronously (packagefs decompresses in the calling thread).
+	\a cache has a reference and is not locked. Returns false when it gave up
+	for want of pages or because the cache was disabled.
+*/
+static bool
+r5_read_ahead_runs(VMCache* cache, file_cache_ref* ref, off_t offset,
+	off_t end)
+{
+	bool issued = false;
+
+	while (offset < end) {
+		// find the next run of pages that are not in the cache
+		cache->Lock();
+		if (ref->disabled_count > 0) {
+			cache->Unlock();
+			return false;
+		}
+		const off_t stop
+			= min_c(end, ROUNDUP(cache->virtual_end, B_PAGE_SIZE));
+		while (offset < stop && cache->LookupPage(offset) != NULL)
+			offset += B_PAGE_SIZE;
+		off_t runEnd = offset;
+		while (runEnd < stop && cache->LookupPage(runEnd) == NULL)
+			runEnd += B_PAGE_SIZE;
+		cache->Unlock();
+
+		if (offset >= runEnd)
+			return true;
+
+		vm_page_reservation reservation;
+		if (!vm_page_try_reserve_pages(&reservation,
+				(uint32)((runEnd - offset) / B_PAGE_SIZE), VM_PRIORITY_USER)) {
+			return false;
+		}
+
+		// The cache was unlocked: a page may have come in, the file may have
+		// been cut or the cache disabled. The run ends at the first page that
+		// is there now, or at the current end of the file.
+		cache->Lock();
+		if (ref->disabled_count > 0) {
+			cache->Unlock();
+			vm_page_unreserve_pages(&reservation);
+			return false;
+		}
+		const off_t runStop
+			= min_c(runEnd, ROUNDUP(cache->virtual_end, B_PAGE_SIZE));
+		off_t readEnd = offset;
+		while (readEnd < runStop && cache->LookupPage(readEnd) == NULL)
+			readEnd += B_PAGE_SIZE;
+		if (readEnd == offset) {
+			// nothing left to read at offset; the next round goes past it
+			cache->Unlock();
+			vm_page_unreserve_pages(&reservation);
+			if (offset >= runStop)
+				return true;
+			continue;
+		}
+
+		PrecacheIO* io = new(std::nothrow) PrecacheIO(ref, offset,
+			readEnd - offset);
+		if (io == NULL || io->Prepare(&reservation) != B_OK) {
+			cache->Unlock();
+			delete io;
+			vm_page_unreserve_pages(&reservation);
+			return false;
+		}
+
+		atomic_add(&sR5ReadAheadPages,
+			(int32)((readEnd - offset) / B_PAGE_SIZE));
+		if (!issued)
+			atomic_add(&sR5ReadAhead, 1);
+		issued = true;
+
+		// we must not have the cache locked during I/O; the pages of a run
+		// that got shorter are given back before the read starts
+		cache->Unlock();
+		vm_page_unreserve_pages(&reservation);
+		io->ReadAsync();
+
+		offset = readEnd;
+	}
+
+	return true;
+}
+
+
 /*!	The body of cache_prefetch_vnode(), shared with the read-ahead. For the
 	read-ahead (\a readAhead true) the rule "2/3 of the file is cached already"
 	does not apply: a file read from start to end reaches it after two thirds,
 	and would lose the read-ahead for the rest. Pages already cached are
-	skipped below anyway. The read-ahead also never waits for free pages.
+	skipped anyway. The read-ahead goes through r5_read_ahead_runs(), which
+	never waits for free pages.
 	Returns false when it gave up on part of the range for want of pages, or
 	because the cache was disabled, so the caller may try again later.
 */
@@ -1237,11 +1329,14 @@ r5_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size,
 	off_t remain = fileSize - offset;
 	if (size > (uint64)remain)
 		size = (size_t)remain;
-// SPDX-SnippetEnd
 
-	// "offset" and "size" are always aligned to B_PAGE_SIZE,
+	// "offset" and "size" are always aligned to B_PAGE_SIZE. The end is
+	// taken before offset is rounded down, so a request that does not start
+	// on a page boundary still reaches its last page.
+	const off_t requestEnd = offset + (off_t)size;
 	offset = ROUNDDOWN(offset, B_PAGE_SIZE);
-	size = ROUNDUP(size, B_PAGE_SIZE);
+	size = (size_t)(ROUNDUP(requestEnd, B_PAGE_SIZE) - offset);
+// SPDX-SnippetEnd
 
 	const size_t pagesCount = size / B_PAGE_SIZE;
 
@@ -1250,35 +1345,26 @@ r5_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	if (offset >= fileSize) {
-		cache->ReleaseRef();
-		return true;
-	}
 	if (vm_page_num_unused_pages() < 2 * pagesCount
 		|| (!readAhead
 			&& (3 * cache->page_count) > (2 * fileSize / B_PAGE_SIZE))) {
 		cache->ReleaseRef();
 		return false;
 	}
+	if (readAhead) {
+		bool done = r5_read_ahead_runs(cache, ref, offset,
+			offset + (off_t)size);
+		cache->ReleaseRef();
+		return done;
+	}
+	bool gaveUp = false;
 // SPDX-SnippetEnd
 
 	size_t bytesToRead = 0;
 	off_t lastOffset = offset;
 
 	vm_page_reservation reservation;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	if (!readAhead)
-		vm_page_reserve_pages(&reservation, pagesCount, VM_PRIORITY_USER);
-	else if (!vm_page_try_reserve_pages(&reservation, pagesCount,
-			VM_PRIORITY_USER)) {
-		cache->ReleaseRef();
-		return false;
-	}
-	bool issued = false;
-	bool gaveUp = false;
-// SPDX-SnippetEnd
+	vm_page_reserve_pages(&reservation, pagesCount, VM_PRIORITY_USER);
 
 	cache->Lock();
 
@@ -1328,17 +1414,6 @@ r5_prefetch_vnode(struct vnode* vnode, off_t offset, size_t size,
 				break;
 			}
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-			if (readAhead) {
-				atomic_add(&sR5ReadAheadPages,
-					(int32)(bytesToRead / B_PAGE_SIZE));
-				if (!issued)
-					atomic_add(&sR5ReadAhead, 1);
-				issued = true;
-			}
-// SPDX-SnippetEnd
 			// we must not have the cache locked during I/O
 			cache->Unlock();
 			io->ReadAsync();
