@@ -212,6 +212,10 @@ def main():
         "mkdir myfs/home/config",
         "mkdir myfs/home/config/settings",
         "mkdir " + boot,
+        # cp does not replace a file; the image has a UserBootscript
+        "rm myfs/home/oom/oom_hog",
+        "rm myfs/home/oom/guest.sh",
+        "rm %s/UserBootscript" % boot,
         "cp :%s/oom_hog myfs/home/oom/oom_hog" % stage,
         "cp :%s/guest.sh myfs/home/oom/guest.sh" % stage,
         "cp :%s/UserBootscript %s/UserBootscript" % (stage, boot),
