@@ -218,7 +218,11 @@ identify_stxt_header(const TranslatorStyledTextStreamHeader &header,
 
 	// skip the text data
 	off_t seekresult, pos;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	pos = (off_t)header.header.header_size + txtheader.header.header_size
+	// SPDX-SnippetEnd
 		+ txtheader.header.data_size;
 	seekresult = inSource->Seek(txtheader.header.data_size,
 		SEEK_CUR);
@@ -713,19 +717,19 @@ translate_from_text(BPositionIO* source, BString encoding, bool forceEncoding,
 		bytesRead = source->Read(buffer, READ_BUFFER_SIZE);
 		if (bytesRead < B_OK)
 			return bytesRead;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (bytesRead == 0) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 			// Review 1.23: the end of the text flushes the converter.
 			if (encodingBuffer.Size() != 0) {
 				status = convert(NULL, 0, true);
 				if (status != B_OK)
 					return status;
 			}
-// SPDX-SnippetEnd
 			break;
 		}
+		// SPDX-SnippetEnd
 
 		if (encodingBuffer.Size() == 0) {
 			// default, no encoding
@@ -784,14 +788,14 @@ translate_from_text(BPositionIO* source, BString encoding, bool forceEncoding,
 	if (node->GetAttrInfo(kAttrName, &info) != B_OK)
 		return B_OK;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (info.type != B_RAW_TYPE || info.size < 160
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		// Review 2.11: no style attribute larger than a text may be.
 		|| info.size > (off_t)BDocumentKit::kMaxStyledTextBytes
-		// SPDX-SnippetEnd
 		) {
+		// SPDX-SnippetEnd
 		// styles seem to be broken, but since we got the text,
 		// we don't propagate the error
 		return B_OK;

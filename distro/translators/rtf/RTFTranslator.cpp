@@ -205,8 +205,12 @@ const translation_format *
 RTFTranslator::OutputFormats(int32 *_outCount) const
 {
 	// Review 3.9
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (_outCount == NULL)
 		return NULL;
+	// SPDX-SnippetEnd
 	*_outCount = sizeof(sOutputFormats) / sizeof(translation_format);
 	return sOutputFormats;
 }
@@ -388,7 +392,11 @@ RTFTranslator::MakeConfigurationView(BMessage *ioExtension, BView **_view,
 		return B_BAD_VALUE;
 
 	// Review 6.5: no exception when memory runs out.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	BView *view = new(std::nothrow) ConfigView(BRect(0, 0, 225, 175));
+	// SPDX-SnippetEnd
 	if (view == NULL)
 		return BTranslator::MakeConfigurationView(ioExtension, _view, _extent);
 
@@ -407,6 +415,10 @@ make_nth_translator(int32 n, image_id you, uint32 flags, ...)
 	if (n != 0)
 		return NULL;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	return new(std::nothrow) RTFTranslator();
+	// SPDX-SnippetEnd
 }
 

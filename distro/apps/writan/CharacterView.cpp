@@ -543,8 +543,8 @@ CharacterView::Draw(BRect updateRect)
 	int32 first = _BlockAt(updateRect.LeftTop());
 	if (first < 0)
 		first = 0;
-// SPDX-SnippetEnd
 	for (int32 i = first; i < (int32)kNumUnicodeBlocks;
+	// SPDX-SnippetEnd
 			i++) {
 		if (!IsShowingBlock(i))
 			continue;

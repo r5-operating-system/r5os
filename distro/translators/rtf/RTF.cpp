@@ -269,7 +269,11 @@ Parser::Parse(Header &header)
 
 		while (true) {
 			Element *element = NULL;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			Command *command = NULL;
+			// SPDX-SnippetEnd
 
 			// we'll just ignore the end of the stream
 			if (parent == NULL)
@@ -285,15 +289,19 @@ Parser::Parse(Header &header)
 					// the group tree was walked or destroyed.
 					if (openBrackets > BDocumentKit::kMaxNestingDepth)
 						throw (status_t)B_BAD_DATA;
-					// SPDX-SnippetEnd
 					element = new Group();
 					_Add(parent, element);
+					// SPDX-SnippetEnd
 					parent = static_cast<Group *>(element);
 					break;
 
 				case '\\':
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
 					element = command = new Command();
 					_Add(parent, element);
+					// SPDX-SnippetEnd
 					break;
 
 				case '}':
@@ -318,8 +326,12 @@ Parser::Parse(Header &header)
 				}
 
 				default:
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
 					element = new Text();
 					_Add(parent, element);
+					// SPDX-SnippetEnd
 					break;
 			}
 
