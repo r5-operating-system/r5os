@@ -323,3 +323,19 @@ Real hardware: the same run on the 5625U stick, as part of a planned stick round
 Not in this plan (follow-ups):
 - Deskbar's idle polling (`AS_GET_WINDOW_LIST` 6 to 14 times a second, and about 50 flushes a second at idle).
 - Skia's draw cost on Lavapipe, which is where app_server's time goes (M13 performance work).
+
+## 7. Status (6 Dec 2026)
+
+Option A is built: A1 (view state across `PushState`/`PopState`), A3 (cursor) and A2 (text widths and font IDs, with the `font_generation` counter in app_server's shared read-only memory). A4 is not built. The details, the mistake found on the way (an unread `AS_SET_VIEW_CURSOR` reply) and the test runs are in `CHANGELOG.md`, entry of 6 Dec 2026.
+
+Against the thresholds of section 6 (QEMU, Skia on Lavapipe, not RADV; scenarios of 12 s instead of 30 s, caches on and off in the same boot):
+
+| Step | Threshold | Result | Kept |
+|---|---|---|---|
+| A1 Tracker | round trips −50 %, reply wait −40 %, frame interval not more than 10 % worse | −83 to −88 %, −81 %, 18 → 15 ms | yes |
+| A1 StyledEdit scrolling | reply wait −20 % | −43 % | yes |
+| A3 | `AS_SET_VIEW_CURSOR` round trips −90 % | −98 to −99 % | yes |
+| A2 | round trips −80 %, reply wait −20 % | −78.6 to −79.7 %, −90 % | yes, by the owner's decision: the rest are first-time strings |
+| guard | `window_stress`, Aomi, idle no worse than 5 % | not comparable: another session's jam ran in every run | not proven |
+
+Still open: the guard numbers on a quiet host, and the same run on the 5625U with RADV in a planned stick round.
