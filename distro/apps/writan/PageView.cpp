@@ -3431,7 +3431,7 @@ PageView::_EquationField(const document_location& at, int32* id) const
 		return false;
 	int32 start = 0;
 	for (int32 i = 0; i < paragraph->CountRuns(); i++) {
-		const BTextRun* run = paragraph->RunAt(i);
+		const BDocumentKit::BTextRun* run = paragraph->RunAt(i);
 		if (start == at.offset && run->Length() > 0) {
 			const character_attributes& look = run->Attributes();
 			if (look.field != BDocumentKit::B_FIELD_EQUATION

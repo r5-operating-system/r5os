@@ -4098,10 +4098,10 @@ Reader::_KeepBlockControl(pugi::xml_node sdt)
 			.attribute("w:val").value(), "Watermarks") == 0)
 		return false;
 	pugi::xml_node end = sdt.child("w:sdtEndPr");
-	pugi::xml_node last;
+	pugi::xml_node endLast;
 	pugi::xml_node also;
-	control_properties(properties, end, &last, &also);
-	int32 id = _KeepMarkup(properties, last, "",
+	control_properties(properties, end, &endLast, &also);
+	int32 id = _KeepMarkup(properties, endLast, "",
 		B_KEPT_CONTROL | B_KEPT_BLOCK, also);
 	if (id == 0)
 		return false;
