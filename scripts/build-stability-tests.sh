@@ -12,6 +12,8 @@
 #   zero_size_draw                 drawing into 0- and 1-pixel windows,
 #                                  views and bitmaps, and through masks
 #                                  without pixels (Skia, 6 Dec 2026)
+#   desktop_switch_stress          sign in, switch and log out in a loop
+#                                  (compose-slot race, 6 Dec 2026; root)
 #   time_test                      time without a system call (performance
 #                                  phase 3, scripts/perf3-guest.sh)
 #   ether_ioctl_test               ethernet ioctls with user buffers (SMAP,
@@ -47,4 +49,9 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/zero_size_draw" \
 	"$WIN/distro/tests/app_server/zero_size_draw.cpp" \
 	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/desktop_switch_stress" \
+	-I"$WIN/distro/admin" -I"$HAIKU/headers/private/app" \
+	"$WIN/distro/tests/app_server/desktop_switch_stress.cpp" \
+	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5admin.so | head -1)")" \
+	-lbe -lr5admin
 ls -l "$OUT"
