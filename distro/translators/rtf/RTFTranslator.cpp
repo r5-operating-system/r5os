@@ -139,12 +139,18 @@ static const translation_format sOutputFormats[] = {
 RTFTranslator::RTFTranslator()
 {
 	char info[256];
-	sprintf(info, B_TRANSLATE("Rich Text Format translator v%d.%d.%d %s"),
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Review 3.14: a long translation is cut, not written past the end.
+	snprintf(info, sizeof(info),
+		B_TRANSLATE("Rich Text Format translator v%d.%d.%d %s"),
 		static_cast<int>(B_TRANSLATION_MAJOR_VERSION(RTF_TRANSLATOR_VERSION)),
 		static_cast<int>(B_TRANSLATION_MINOR_VERSION(RTF_TRANSLATOR_VERSION)),
 		static_cast<int>(B_TRANSLATION_REVISION_VERSION(
 			RTF_TRANSLATOR_VERSION)),
 		__DATE__);
+	// SPDX-SnippetEnd
 
 	fInfo = strdup(info);
 }
@@ -191,6 +197,9 @@ RTFTranslator::InputFormats(int32 *_outCount) const
 const translation_format *
 RTFTranslator::OutputFormats(int32 *_outCount) const
 {
+	// Review 3.9
+	if (_outCount == NULL)
+		return NULL;
 	*_outCount = sizeof(sOutputFormats) / sizeof(translation_format);
 	return sOutputFormats;
 }
@@ -227,6 +236,9 @@ RTFTranslator::Identify(BPositionIO *stream,
 	const translation_format *format, BMessage *ioExtension,
 	translator_info *info, uint32 outType)
 {
+	// Review 3.9
+	if (stream == NULL || info == NULL)
+		return B_BAD_VALUE;
 	if (!outType)
 		outType = B_TRANSLATOR_TEXT;
 	else if (outType != B_TRANSLATOR_TEXT && outType != B_STYLED_TEXT_FORMAT

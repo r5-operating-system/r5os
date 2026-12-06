@@ -24,7 +24,9 @@
 // SPDX-License-Identifier: MIT
 #include <Application.h>
 #include <AutoDeleter.h>
+#include <Autolock.h>
 #include <DataIO.h>
+#include <Locker.h>
 
 #include <document/Document.h>
 #include <document/DocumentLimits.h>
@@ -585,7 +587,13 @@ translate_from_text(BPositionIO* source, BString encoding, bool forceEncoding,
 		bool hasAttribute = false;
 		if (encoding.String() && !forceEncoding) {
 			attr_info info;
-			node->GetAttrInfo("be:encoding", &info);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Review 3.5: a file without the attribute leaves `info` unset.
+			if (node->GetAttrInfo("be:encoding", &info) != B_OK)
+				info.type = 0;
+			// SPDX-SnippetEnd
 
 			if ((info.type == B_STRING_TYPE) && (node->ReadAttrString(
 					"be:encoding", &encoding) == B_OK)) {
@@ -788,6 +796,9 @@ STXTTranslator::Identify(BPositionIO *inSource,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+	// Review 3.9
+	if (inSource == NULL || outInfo == NULL)
+		return B_BAD_VALUE;
 	if (is_document_stream(*inSource)) {
 		// The base format, to plain or styled text
 		if (outType != B_TRANSLATOR_TEXT && outType != B_STYLED_TEXT_FORMAT)
@@ -840,6 +851,57 @@ STXTTranslator::Identify(BPositionIO *inSource,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A BApplication for a program without one, while a translation needs
+	app_server for its fonts. Threads that translate at the same time share
+	it; the last one to finish deletes it. A program's own BApplication is
+	never touched.
+*/
+class TemporaryApplication {
+public:
+	TemporaryApplication()
+		:
+		fUses(false)
+	{
+		BAutolock guard(sLock);
+		if (be_app == NULL && sApplication == NULL) {
+			sApplication = new(std::nothrow) BApplication(
+				"application/x-vnd.Haiku-STXTTranslator");
+		}
+		if (sApplication != NULL && be_app == sApplication) {
+			sUsers++;
+			fUses = true;
+		}
+	}
+
+	~TemporaryApplication()
+	{
+		if (!fUses)
+			return;
+		BAutolock guard(sLock);
+		if (--sUsers == 0) {
+			delete sApplication;
+			sApplication = NULL;
+		}
+	}
+
+private:
+	static BLocker			sLock;
+	static BApplication*	sApplication;
+	static int32			sUsers;
+
+	bool					fUses;
+};
+
+
+BLocker TemporaryApplication::sLock("stxt application");
+BApplication* TemporaryApplication::sApplication = NULL;
+int32 TemporaryApplication::sUsers = 0;
+// SPDX-SnippetEnd
+
+
 status_t
 STXTTranslator::Translate(BPositionIO* source, const translator_info* info,
 	BMessage* ioExtension, uint32 outType, BPositionIO* outDestination)
@@ -850,17 +912,17 @@ STXTTranslator::Translate(BPositionIO* source, const translator_info* info,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+	// Review 3.9
+	if (source == NULL || outDestination == NULL)
+		return B_BAD_VALUE;
 	bool fromDocument = is_document_stream(*source);
 	if (fromDocument || outType == BDocumentKit::R5_DOCUMENT_FORMAT) {
 		if (outDestination == NULL)
 			return B_BAD_VALUE;
 		// Fonts need app_server; the "translate" tool has no BApplication.
-		BApplication* application = NULL;
-		if (be_app == NULL) {
-			application = new(std::nothrow) BApplication(
-				"application/x-vnd.Haiku-STXTTranslator");
-		}
-		ObjectDeleter<BApplication> applicationDeleter(application);
+		// Review 3.4: one for all threads of this translator, made and
+		// deleted under a lock.
+		TemporaryApplication application;
 
 		BDocumentKit::page_setup setup;
 		BDocumentKit::default_page_setup(&setup, false);

@@ -50,6 +50,11 @@ BSection::BSection(const BSection& other)
 		_reserved[i] = 0;
 	if (fData == NULL)
 		return;
+	// Review 3.11: a copy of a section without memory is an empty one.
+	if (other.fData == NULL) {
+		default_page_setup(&fData->setup, false);
+		return;
+	}
 	fData->setup = other.fData->setup;
 	fData->body = other.fData->body;
 	fData->header = other.fData->header;
@@ -70,6 +75,14 @@ BSection::~BSection()
 const page_setup&
 BSection::PageSetup() const
 {
+	if (fData == NULL) {
+		static const page_setup sDefault = []() {
+			page_setup s;
+			default_page_setup(&s, false);
+			return s;
+		}();
+		return sDefault;
+	}
 	return fData->setup;
 }
 
@@ -100,27 +113,30 @@ BSection::SetPageSetup(const page_setup& setup)
 		s.left_margin = s.right_margin = 36;
 	if (s.top_margin + s.bottom_margin > s.height - 36)
 		s.top_margin = s.bottom_margin = 36;
-	fData->setup = s;
+	if (fData != NULL)
+		fData->setup = s;
 }
 
 
 int32
 BSection::CountBlocks() const
 {
-	return fData->body.CountBlocks();
+	return fData != NULL ? fData->body.CountBlocks() : 0;
 }
 
 
 BBlock*
 BSection::BlockAt(int32 index) const
 {
-	return fData->body.BlockAt(index);
+	return fData != NULL ? fData->body.BlockAt(index) : NULL;
 }
 
 
 status_t
 BSection::AddBlock(BBlock* block, int32 index)
 {
+	if (fData == NULL)
+		return B_NO_MEMORY;
 	return fData->body.AddBlock(block, index);
 }
 
@@ -128,13 +144,15 @@ BSection::AddBlock(BBlock* block, int32 index)
 BBlock*
 BSection::RemoveBlock(int32 index)
 {
-	return fData->body.RemoveBlock(index);
+	return fData != NULL ? fData->body.RemoveBlock(index) : NULL;
 }
 
 
 BFlow*
 BSection::Flow(int32 flow) const
 {
+	if (fData == NULL)
+		return NULL;
 	switch (flow) {
 		case B_BODY_FLOW:
 			return &fData->body;
@@ -158,6 +176,10 @@ BSection::Flow(int32 flow) const
 status_t
 BSection::Archive(BMessage* archive) const
 {
+	if (fData == NULL)
+		return B_NO_MEMORY;
+	if (archive == NULL)
+		return B_BAD_VALUE;
 	const page_setup& s = fData->setup;
 	BMessage page;
 	status_t status = page.AddFloat("width", s.width);
@@ -232,6 +254,8 @@ BSection::Archive(BMessage* archive) const
 status_t
 BSection::SetTo(const BMessage* archive)
 {
+	if (fData == NULL)
+		return B_NO_MEMORY;
 	if (archive == NULL)
 		return B_BAD_VALUE;
 	page_setup s;
@@ -287,6 +311,14 @@ BSection::SetTo(const BMessage* archive)
 			parts[i].flow->MakeEmpty();
 	}
 	return status;
+}
+
+
+
+status_t
+BSection::InitCheck() const
+{
+	return fData != NULL ? B_OK : B_NO_MEMORY;
 }
 
 

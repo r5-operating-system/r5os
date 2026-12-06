@@ -879,7 +879,15 @@ Reader::_Note(pugi::xml_node node, const TextProperties& text)
 	// paragraph around it stays with that paragraph.
 	std::vector<BBlock*> outerImages;
 	outerImages.swap(fPendingImages);
-	_CellFlow(node.child("text:note-body"), flow);
+	try {
+		_CellFlow(node.child("text:note-body"), flow);
+	} catch (...) {
+		// Review 3.7: the note's pictures go, the paragraph's stay.
+		for (size_t i = 0; i < fPendingImages.size(); i++)
+			delete fPendingImages[i];
+		fPendingImages.swap(outerImages);
+		throw;
+	}
 	// Review 1.14: a picture in a note is not kept; the note says so.
 	if (!fPendingImages.empty())
 		_Lose("pictures");
@@ -1466,9 +1474,12 @@ Reader::_Paragraph(pugi::xml_node node)
 	else {
 		BParagraph* paragraph = new(std::nothrow) BParagraph(
 			fBaseText.attributes);
-		if (paragraph == NULL)
+		// Review 3.7: a paragraph the flow did not take is not the one
+		// being read.
+		if (paragraph == NULL || fFlow->AddBlock(paragraph) != B_OK) {
+			delete paragraph;
 			throw (status_t)B_NO_MEMORY;
-		fFlow->AddBlock(paragraph);
+		}
 		fParagraph = paragraph;
 	}
 
@@ -1914,6 +1925,9 @@ Reader::_TextBox(pugi::xml_node frame)
 	try {
 		_CellFlow(box, shape->Flow());
 	} catch (...) {
+		// Review 3.7: the box's pictures go with it.
+		for (size_t i = 0; i < fPendingImages.size(); i++)
+			delete fPendingImages[i];
 		fPendingImages.swap(outer);
 		delete shape;
 		throw;
@@ -2501,9 +2515,10 @@ Reader::_Flow(pugi::xml_node node, BFlow* flow)
 	if (flow->CountBlocks() == 0) {
 		BParagraph* paragraph = new(std::nothrow) BParagraph(
 			fBaseText.attributes);
-		if (paragraph == NULL)
+		if (paragraph == NULL || flow->AddBlock(paragraph) != B_OK) {
+			delete paragraph;
 			throw (status_t)B_NO_MEMORY;
-		flow->AddBlock(paragraph);
+		}
 	}
 }
 
@@ -3271,7 +3286,12 @@ Reader::Read(const void* data, size_t size)
 		fZip = NULL;
 		return B_NO_MEMORY;
 	}
-	fSection->AddBlock(fParagraph);
+	if (fSection->AddBlock(fParagraph) != B_OK) {
+		delete fSection;
+		delete fParagraph;
+		fZip = NULL;
+		return B_NO_MEMORY;
+	}
 	fDocument.AddSection(fSection);
 	fFlow = fSection->Flow(B_BODY_FLOW);
 	fSectionMasters.push_back(std::string());

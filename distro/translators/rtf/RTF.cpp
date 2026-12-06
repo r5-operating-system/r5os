@@ -208,6 +208,21 @@ static const int64 kMaxElements = 8 * 1024 * 1024;
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//! Review 3.8: an element its group could not take is not parsed into.
+static void
+_Add(Group* parent, Element* element)
+{
+	if (parent->AddElement(element) != B_OK) {
+		delete element;
+		throw (status_t)B_NO_MEMORY;
+	}
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Parser::Parse(Header &header)
 {
@@ -259,12 +274,14 @@ Parser::Parse(Header &header)
 					if (openBrackets > BDocumentKit::kMaxNestingDepth)
 						throw (status_t)B_BAD_DATA;
 					// SPDX-SnippetEnd
-					parent->AddElement(element = new Group());
+					element = new Group();
+					_Add(parent, element);
 					parent = static_cast<Group *>(element);
 					break;
 
 				case '\\':
-					parent->AddElement(element = command = new Command());
+					element = command = new Command();
+					_Add(parent, element);
 					break;
 
 				case '}':
@@ -289,7 +306,8 @@ Parser::Parse(Header &header)
 				}
 
 				default:
-					parent->AddElement(element = new Text());
+					element = new Text();
+					_Add(parent, element);
 					break;
 			}
 
@@ -593,7 +611,12 @@ Header::Parse(char first, BDataIO &stream, char &last)
 	command->SetName("rtf");
 	command->SetOption(fVersion);
 
-	AddElement(command);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Review 3.8
+	_Add(this, command);
+	// SPDX-SnippetEnd
 }
 
 

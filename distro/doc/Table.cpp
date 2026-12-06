@@ -264,12 +264,16 @@ BTable::CellAt(int32 index) const
 const table_cell_format&
 BTable::CellFormat(int32 row, int32 column) const
 {
-	static table_cell_format sDefault;
+	// Review 3.11: set once, and read by any thread.
+	static const table_cell_format sDefault = []() {
+		table_cell_format c;
+		default_table_cell_format(&c);
+		return c;
+	}();
 	if (fData == NULL || row < 0 || row >= fData->rows || column < 0
-		|| column >= fData->columns) {
-		default_table_cell_format(&sDefault);
+		|| column >= fData->columns
+		|| row * fData->columns + column >= (int32)fData->cellFormats.size())
 		return sDefault;
-	}
 	return fData->cellFormats[row * fData->columns + column];
 }
 
@@ -279,7 +283,8 @@ BTable::SetCellFormat(int32 row, int32 column,
 	const table_cell_format& format)
 {
 	if (fData == NULL || row < 0 || row >= fData->rows || column < 0
-		|| column >= fData->columns)
+		|| column >= fData->columns
+		|| row * fData->columns + column >= (int32)fData->cellFormats.size())
 		return;
 	table_cell_format& cell = fData->cellFormats[row * fData->columns
 		+ column];
@@ -298,40 +303,53 @@ BTable::InsertRow(int32 index, const character_attributes& text)
 		return B_BAD_VALUE;
 	if (index < 0 || index > fData->rows)
 		index = fData->rows;
+	// Review 3.11: the new row is built apart and swapped in at once, so a
+	// table without memory keeps its rows and cells in step.
 	std::vector<BFlow*> cells;
-	for (int32 c = 0; c < fData->columns; c++) {
-		BFlow* cell = new_cell(text);
-		if (cell == NULL) {
-			for (size_t i = 0; i < cells.size(); i++)
-				delete cells[i];
-			return B_NO_MEMORY;
+	try {
+		for (int32 c = 0; c < fData->columns; c++) {
+			BFlow* cell = new_cell(text);
+			if (cell == NULL)
+				throw std::bad_alloc();
+			cells.push_back(cell);
 		}
-		cells.push_back(cell);
-	}
-	int32 at = index * fData->columns;
-	fData->cells.insert(fData->cells.begin() + at, cells.begin(),
-		cells.end());
-	// The new row looks like the one it was added next to.
-	std::vector<table_cell_format> formats;
-	int32 like = index > 0 ? index - 1 : (fData->rows > 0 ? 0 : -1);
-	for (int32 c = 0; c < fData->columns; c++) {
-		table_cell_format format;
-		default_table_cell_format(&format);
-		if (like >= 0) {
-			format = fData->cellFormats[like * fData->columns + c];
-			format.column_span = 1;
-			format.row_span = 1;
+		int32 at = index * fData->columns;
+		std::vector<BFlow*> newCells(fData->cells);
+		newCells.insert(newCells.begin() + at, cells.begin(), cells.end());
+		// The new row looks like the one it was added next to.
+		std::vector<table_cell_format> formats;
+		int32 like = index > 0 ? index - 1 : (fData->rows > 0 ? 0 : -1);
+		for (int32 c = 0; c < fData->columns; c++) {
+			table_cell_format format;
+			default_table_cell_format(&format);
+			if (like >= 0) {
+				format = fData->cellFormats[like * fData->columns + c];
+				format.column_span = 1;
+				format.row_span = 1;
+			}
+			formats.push_back(format);
 		}
-		formats.push_back(format);
+		std::vector<table_cell_format> newFormats(fData->cellFormats);
+		newFormats.insert(newFormats.begin() + at, formats.begin(),
+			formats.end());
+		std::vector<float> heights(fData->rowHeight);
+		if ((int32)heights.size() < fData->rows)
+			heights.resize(fData->rows, 0);
+		heights.insert(heights.begin() + index, 0);
+		std::vector<bool> mayBreak(fData->rowMayBreak);
+		if ((int32)mayBreak.size() < fData->rows)
+			mayBreak.resize(fData->rows, true);
+		mayBreak.insert(mayBreak.begin() + index, true);
+
+		fData->cells.swap(newCells);
+		fData->cellFormats.swap(newFormats);
+		fData->rowHeight.swap(heights);
+		fData->rowMayBreak.swap(mayBreak);
+	} catch (...) {
+		for (size_t i = 0; i < cells.size(); i++)
+			delete cells[i];
+		return B_NO_MEMORY;
 	}
-	fData->cellFormats.insert(fData->cellFormats.begin() + at,
-		formats.begin(), formats.end());
-	if ((int32)fData->rowHeight.size() < fData->rows)
-		fData->rowHeight.resize(fData->rows, 0);
-	if ((int32)fData->rowMayBreak.size() < fData->rows)
-		fData->rowMayBreak.resize(fData->rows, true);
-	fData->rowHeight.insert(fData->rowHeight.begin() + index, 0);
-	fData->rowMayBreak.insert(fData->rowMayBreak.begin() + index, true);
 	fData->rows++;
 	return B_OK;
 }
@@ -391,44 +409,51 @@ BTable::InsertColumn(int32 index, float width,
 		return B_BAD_VALUE;
 	if (index < 0 || index > fData->columns)
 		index = fData->columns;
+	// Review 3.11: as InsertRow().
 	std::vector<BFlow*> cells;
-	for (int32 r = 0; r < fData->rows; r++) {
-		BFlow* cell = new_cell(text);
-		if (cell == NULL) {
-			for (size_t i = 0; i < cells.size(); i++)
-				delete cells[i];
-			return B_NO_MEMORY;
-		}
-		cells.push_back(cell);
-	}
 	int32 columns = fData->columns + 1;
 	std::vector<BFlow*> newCells;
 	std::vector<table_cell_format> newFormats;
-	for (int32 r = 0; r < fData->rows; r++) {
-		for (int32 c = 0; c < columns; c++) {
-			if (c == index) {
-				newCells.push_back(cells[r]);
-				table_cell_format format;
-				default_table_cell_format(&format);
-				int32 like = index > 0 ? index - 1 : 0;
-				if (like < fData->columns) {
-					format = fData->cellFormats[r * fData->columns + like];
-					format.column_span = 1;
-					format.row_span = 1;
-				}
-				newFormats.push_back(format);
-				continue;
-			}
-			int32 old = c < index ? c : c - 1;
-			newCells.push_back(fData->cells[r * fData->columns + old]);
-			newFormats.push_back(fData->cellFormats[r * fData->columns
-				+ old]);
+	std::vector<float> widths;
+	try {
+		for (int32 r = 0; r < fData->rows; r++) {
+			BFlow* cell = new_cell(text);
+			if (cell == NULL)
+				throw std::bad_alloc();
+			cells.push_back(cell);
 		}
+		for (int32 r = 0; r < fData->rows; r++) {
+			for (int32 c = 0; c < columns; c++) {
+				if (c == index) {
+					newCells.push_back(cells[r]);
+					table_cell_format format;
+					default_table_cell_format(&format);
+					int32 like = index > 0 ? index - 1 : 0;
+					if (like < fData->columns) {
+						format = fData->cellFormats[r * fData->columns + like];
+						format.column_span = 1;
+						format.row_span = 1;
+					}
+					newFormats.push_back(format);
+					continue;
+				}
+				int32 old = c < index ? c : c - 1;
+				newCells.push_back(fData->cells[r * fData->columns + old]);
+				newFormats.push_back(fData->cellFormats[r * fData->columns
+					+ old]);
+			}
+		}
+		widths = fData->widths;
+		widths.insert(widths.begin() + std::min<size_t>(index, widths.size()),
+			width > 0 ? width : 72);
+	} catch (...) {
+		for (size_t i = 0; i < cells.size(); i++)
+			delete cells[i];
+		return B_NO_MEMORY;
 	}
-	fData->cells = newCells;
-	fData->cellFormats = newFormats;
-	fData->widths.insert(fData->widths.begin() + index,
-		width > 0 ? width : 72);
+	fData->cells.swap(newCells);
+	fData->cellFormats.swap(newFormats);
+	fData->widths.swap(widths);
 	fData->columns = columns;
 	return B_OK;
 }
@@ -443,6 +468,13 @@ BTable::RemoveColumn(int32 index)
 	std::vector<BFlow*> newCells;
 	std::vector<table_cell_format> newFormats;
 	int32 columns = fData->columns - 1;
+	// Review 3.11: the room first; after that nothing fails.
+	try {
+		newCells.reserve((size_t)fData->rows * columns);
+		newFormats.reserve((size_t)fData->rows * columns);
+	} catch (...) {
+		return B_NO_MEMORY;
+	}
 	// A merged cell that starts in this column goes on from the column
 	// to its right, with its look.
 	if (index + 1 < fData->columns) {
@@ -473,9 +505,10 @@ BTable::RemoveColumn(int32 index)
 			newFormats.push_back(format);
 		}
 	}
-	fData->cells = newCells;
-	fData->cellFormats = newFormats;
-	fData->widths.erase(fData->widths.begin() + index);
+	fData->cells.swap(newCells);
+	fData->cellFormats.swap(newFormats);
+	if (index < (int32)fData->widths.size())
+		fData->widths.erase(fData->widths.begin() + index);
 	fData->columns = columns;
 	return B_OK;
 }
@@ -598,7 +631,29 @@ BTable::SetTo(const BMessage* archive)
 	if (rows < 1)
 		return B_BAD_DATA;
 
-	fData->Clear();
+	// Review 3.11: the table is read into fresh data; on a failure part
+	// way, the table keeps what it was.
+	struct Restore {
+		Data*&	data;
+		Data*	previous;
+		bool	keep;
+
+		~Restore()
+		{
+			if (keep) {
+				delete previous;
+			} else {
+				delete data;
+				data = previous;
+			}
+		}
+	};
+	Data* fresh = new(std::nothrow) Data;
+	if (fresh == NULL)
+		return B_NO_MEMORY;
+	Restore restore = { fData, fData, false };
+	fData = fresh;
+
 	fData->rows = rows;
 	fData->columns = columns;
 	fData->widths.assign(columns, 72);
@@ -653,7 +708,6 @@ BTable::SetTo(const BMessage* archive)
 				status_t status = cell->SetTo(&item);
 				if (status != B_OK) {
 					delete cell;
-					fData->Clear();
 					return status;
 				}
 				c.flags = (uint32)item.GetInt32("flags", 0) & B_CELL_SHADED;
@@ -685,6 +739,7 @@ BTable::SetTo(const BMessage* archive)
 			SetCellFormat(r, column, c);
 		}
 	}
+	restore.keep = true;
 	return B_OK;
 }
 

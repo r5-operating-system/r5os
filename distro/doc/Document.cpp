@@ -310,7 +310,8 @@ BDocument::BDocument(const page_setup& setup,
 	fData->text = text;
 	BSection* section = new(std::nothrow) BSection(setup);
 	BParagraph* paragraph = new(std::nothrow) BParagraph(text);
-	if (section == NULL || paragraph == NULL) {
+	if (section == NULL || section->InitCheck() != B_OK
+		|| paragraph == NULL) {
 		delete section;
 		delete paragraph;
 		return;
@@ -373,7 +374,8 @@ BDocument::operator=(const BDocument& other)
 	for (size_t i = 0; i < other.fData->sections.size(); i++) {
 		BSection* section
 			= new(std::nothrow) BSection(*other.fData->sections[i]);
-		if (section == NULL) {
+		if (section == NULL || section->InitCheck() != B_OK) {
+			delete section;
 			failed = true;
 			break;
 		}
@@ -700,8 +702,10 @@ BDocument::CopyRange(const document_extent& range, BDocument* fragment) const
 	if (_ArchiveShared(&shared) == B_OK)
 		fragment->_SetShared(&shared);
 	BSection* out = new(std::nothrow) BSection(first->PageSetup());
-	if (out == NULL)
+	if (out == NULL || out->InitCheck() != B_OK) {
+		delete out;
 		return B_NO_MEMORY;
+	}
 	fragment->fData->sections.push_back(out);
 
 	for (int32 s = r.start.section; s <= r.end.section; s++) {
@@ -975,6 +979,9 @@ BDocument::Archive(BMessage* archive) const
 {
 	if (fData == NULL)
 		return B_NO_MEMORY;
+	// Review 3.10: no pointer, no work.
+	if (archive == NULL)
+		return B_BAD_VALUE;
 	archive->MakeEmpty();
 	archive->what = R5_DOCUMENT_FORMAT;
 	// What a newer writer added stays.
@@ -1088,8 +1095,10 @@ BDocument::SetTo(const BMessage* archive)
 		page_setup setup;
 		default_page_setup(&setup, false);
 		BSection* section = new(std::nothrow) BSection(setup);
-		if (section == NULL)
+		if (section == NULL || section->InitCheck() != B_OK) {
+			delete section;
 			return B_NO_MEMORY;
+		}
 		status_t status = section->SetTo(&item);
 		if (status != B_OK) {
 			delete section;
@@ -1102,8 +1111,10 @@ BDocument::SetTo(const BMessage* archive)
 		page_setup setup;
 		default_page_setup(&setup, false);
 		BSection* section = new(std::nothrow) BSection(setup);
-		if (section == NULL)
+		if (section == NULL || section->InitCheck() != B_OK) {
+			delete section;
 			return B_NO_MEMORY;
+		}
 		fData->sections.push_back(section);
 	}
 	_SetShared(archive);
@@ -1165,6 +1176,8 @@ BDocument::SetTo(const BMessage* archive)
 status_t
 BDocument::Flatten(BPositionIO* stream) const
 {
+	if (stream == NULL)
+		return B_BAD_VALUE;
 	BMessage archive;
 	status_t status = Archive(&archive);
 	if (status != B_OK)
@@ -1191,6 +1204,8 @@ BDocument::Flatten(BPositionIO* stream) const
 status_t
 BDocument::Unflatten(BPositionIO* stream)
 {
+	if (stream == NULL)
+		return B_BAD_VALUE;
 	r5_document_header header;
 	ssize_t read = stream->Read(&header, sizeof(header));
 	if (read != static_cast<ssize_t>(sizeof(header)))
@@ -1247,6 +1262,8 @@ attributes_from_font(character_attributes* c, const BFont& font,
 status_t
 BDocument::GetStyledText(BString* text, text_run_array** _runs) const
 {
+	if (text == NULL)
+		return B_BAD_VALUE;
 	text->Truncate(0);
 	struct Run {
 		int32			offset;
@@ -1374,6 +1391,8 @@ BDocument::SetToStyledText(const char* text, int32 length,
 {
 	if (fData == NULL)
 		return B_NO_MEMORY;
+	if (text == NULL)
+		return B_BAD_VALUE;
 	if (length < 0)
 		length = strlen(text);
 	page_setup setup;
@@ -1392,8 +1411,10 @@ BDocument::SetToStyledText(const char* text, int32 length,
 	delete fData;
 	fData = fresh;
 	BSection* section = new(std::nothrow) BSection(setup);
-	if (section == NULL)
+	if (section == NULL || section->InitCheck() != B_OK) {
+		delete section;
 		return B_NO_MEMORY;
+	}
 	fData->sections.push_back(section);
 
 	BParagraph* paragraph = new(std::nothrow) BParagraph(fData->text);
@@ -1994,6 +2015,8 @@ status_t
 BDocument::GetListLabel(const document_location& position,
 	BString* label) const
 {
+	if (label == NULL)
+		return B_BAD_VALUE;
 	label->Truncate(0);
 	BParagraph* paragraph = ParagraphAt(position);
 	if (paragraph == NULL)

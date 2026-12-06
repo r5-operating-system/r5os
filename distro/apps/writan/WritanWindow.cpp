@@ -2836,12 +2836,15 @@ WritanWindow::MessageReceived(BMessage* message)
 				break;
 			}
 			if (fSymbols.IsValid()) {
-				BLooper* looper;
-				BWindow* symbols = dynamic_cast<BWindow*>(
-					fSymbols.Target(&looper) != NULL ? looper : NULL);
-				if (symbols != NULL && symbols->Lock()) {
-					symbols->Activate();
-					symbols->Unlock();
+				// Review 3.2: the window may be closing on its own thread;
+				// LockTarget() locks it only while it is there.
+				if (fSymbols.LockTarget()) {
+					BLooper* looper = NULL;
+					fSymbols.Target(&looper);
+					if (BWindow* symbols = dynamic_cast<BWindow*>(looper))
+						symbols->Activate();
+					if (looper != NULL)
+						looper->Unlock();
 				}
 			} else {
 				BString family(fPageView->CurrentAttributes().family);

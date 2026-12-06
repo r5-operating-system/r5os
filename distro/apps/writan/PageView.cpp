@@ -2622,7 +2622,8 @@ void
 PageView::_LayoutComments()
 {
 	fCards->clear();
-	if (!fShowComments)
+	// Review 3.12: a document without pages has no place for cards.
+	if (!fShowComments || fLayout.CountPages() == 0)
 		return;
 	BFont name(be_bold_font);
 	name.SetSize(card_name_size());

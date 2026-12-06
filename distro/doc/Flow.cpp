@@ -108,6 +108,8 @@ BFlow::RemoveBlock(int32 index)
 void
 BFlow::MakeEmpty()
 {
+	if (fData == NULL)
+		return;
 	for (size_t i = 0; i < fData->blocks.size(); i++)
 		delete fData->blocks[i];
 	fData->blocks.clear();

@@ -1515,8 +1515,13 @@ DocumentReader::Text(RTF::Text* part)
 status_t
 rtf_to_document(RTF::Header& header, BDocument& document)
 {
-	DocumentReader reader(header, document);
-	return reader.Read();
+	// Review 3.8: out of memory must not end the program that asked.
+	try {
+		DocumentReader reader(header, document);
+		return reader.Read();
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
+	}
 }
 
 
@@ -1702,6 +1707,8 @@ struct Tables {
 
 	void Flow(const BFlow* flow)
 	{
+		if (flow == NULL)
+			return;
 		for (int32 b = 0; b < flow->CountBlocks(); b++) {
 			const BBlock* block = flow->BlockAt(b);
 			if (block->Kind() == B_PARAGRAPH_BLOCK)
@@ -1792,7 +1799,8 @@ Writer::_Paragraph(const BParagraph* paragraph,
 	float firstIndent = p.first_line_indent;
 	BString label;
 	list_format levels[B_LIST_LEVELS];
-	if (p.list != 0 && fDocument.GetList(p.list, levels) == B_OK) {
+	if (p.list != 0 && p.list_level >= 0 && p.list_level < B_LIST_LEVELS
+		&& fDocument.GetList(p.list, levels) == B_OK) {
 		fDocument.GetListLabel(position, &label);
 		const list_format& level = levels[p.list_level];
 		leftIndent = p.left_indent + level.indent;
@@ -2056,7 +2064,9 @@ Writer::_Table(const BTable* table, int32 section, int32 block)
 		for (int32 c = 0; c < columns; c++) {
 			const BFlow* cell = table->CellAt(r, c);
 			bool first = true;
-			for (int32 b = 0; b < cell->CountBlocks(); b++) {
+			// Review 3.13: a cell that is not there is written empty.
+			int32 count = cell != NULL ? cell->CountBlocks() : 0;
+			for (int32 b = 0; b < count; b++) {
 				const BBlock* item = cell->BlockAt(b);
 				if (item->Kind() == B_IMAGE_BLOCK) {
 					const BImageBlock* image
@@ -2186,8 +2196,8 @@ Writer::Flow(const BFlow* flow, int32 section)
 }	// namespace
 
 
-status_t
-document_to_rtf(const BDocument& document, BPositionIO& target)
+static status_t
+write_rtf(const BDocument& document, BPositionIO& target)
 {
 	if (document.InitCheck() != B_OK)
 		return document.InitCheck();
@@ -2267,4 +2277,16 @@ document_to_rtf(const BDocument& document, BPositionIO& target)
 	out << "}\n";
 
 	return out.Finish();
+}
+
+
+status_t
+document_to_rtf(const BDocument& document, BPositionIO& target)
+{
+	// Review 3.8: out of memory must not end the program that asked.
+	try {
+		return write_rtf(document, target);
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
+	}
 }

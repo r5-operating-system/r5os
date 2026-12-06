@@ -109,8 +109,17 @@ BParagraph::BParagraph(const BParagraph& other)
 {
 	for (int32 i = 0; i < 4; i++)
 		_reserved[i] = 0;
-	if (fData == NULL || other.fData == NULL)
+	if (fData == NULL)
 		return;
+	if (other.fData == NULL) {
+		// Review 3.11: a copy of a paragraph without memory is empty.
+		character_attributes text;
+		default_character_attributes(&text);
+		default_paragraph_attributes(&fData->attributes);
+		fData->runs.push_back(BTextRun("", text));
+		fData->textValid = false;
+		return;
+	}
 	fData->attributes = other.fData->attributes;
 	fData->tabs = other.fData->tabs;
 	fData->runs = other.fData->runs;
@@ -127,7 +136,13 @@ BParagraph::~BParagraph()
 BBlock*
 BParagraph::Clone() const
 {
-	return new(std::nothrow) BParagraph(*this);
+	// Review 3.11: a copy without memory is no copy.
+	BParagraph* copy = new(std::nothrow) BParagraph(*this);
+	if (copy != NULL && copy->fData == NULL) {
+		delete copy;
+		return NULL;
+	}
+	return copy;
 }
 
 
@@ -361,6 +376,14 @@ BParagraph::SetTo(const BMessage* archive)
 const paragraph_attributes&
 BParagraph::Attributes() const
 {
+	if (fData == NULL) {
+		static const paragraph_attributes sDefault = []() {
+			paragraph_attributes a;
+			default_paragraph_attributes(&a);
+			return a;
+		}();
+		return sDefault;
+	}
 	return fData->attributes;
 }
 
@@ -368,6 +391,8 @@ BParagraph::Attributes() const
 void
 BParagraph::SetAttributes(const paragraph_attributes& from, uint32 mask)
 {
+	if (fData == NULL)
+		return;
 	paragraph_attributes& to = fData->attributes;
 	if ((mask & B_PARAGRAPH_ALIGNMENT) != 0)
 		to.alignment = from.alignment;
@@ -411,7 +436,7 @@ BParagraph::SetAttributes(const paragraph_attributes& from, uint32 mask)
 int32
 BParagraph::CountTabStops() const
 {
-	return (int32)fData->tabs.size();
+	return fData != NULL ? (int32)fData->tabs.size() : 0;
 }
 
 
@@ -428,11 +453,22 @@ BParagraph::TabStopAt(int32 index) const
 void
 BParagraph::SetTabStops(const tab_stop* stops, int32 count)
 {
+	if (fData == NULL)
+		return;
 	fData->tabs.clear();
 	if (stops == NULL)
 		count = 0;
-	for (int32 i = 0; i < count && i < kMaxTabStops; i++)
-		fData->tabs.push_back(stops[i]);
+	// Review 3.11: as SetTo() reads them; a position that is not a number
+	// would break the sort.
+	for (int32 i = 0; i < count
+			&& (int32)fData->tabs.size() < kMaxTabStops; i++) {
+		tab_stop stop = stops[i];
+		if (!finite_in(stop.position, -1440, 14400))
+			continue;
+		if (stop.kind < B_TAB_STOP_LEFT || stop.kind > B_TAB_STOP_DECIMAL)
+			stop.kind = B_TAB_STOP_LEFT;
+		fData->tabs.push_back(stop);
+	}
 	std::sort(fData->tabs.begin(), fData->tabs.end(),
 		[](const tab_stop& a, const tab_stop& b) {
 			return a.position < b.position;
@@ -443,6 +479,8 @@ BParagraph::SetTabStops(const tab_stop* stops, int32 count)
 const char*
 BParagraph::Text() const
 {
+	if (fData == NULL)
+		return "";
 	if (!fData->textValid) {
 		fData->text = "";
 		for (size_t i = 0; i < fData->runs.size(); i++)
@@ -457,6 +495,8 @@ int32
 BParagraph::Length() const
 {
 	int32 length = 0;
+	if (fData == NULL)
+		return 0;
 	for (size_t i = 0; i < fData->runs.size(); i++)
 		length += fData->runs[i].Length();
 	return length;
@@ -466,7 +506,7 @@ BParagraph::Length() const
 int32
 BParagraph::CountRuns() const
 {
-	return (int32)fData->runs.size();
+	return fData != NULL ? (int32)fData->runs.size() : 0;
 }
 
 
@@ -496,6 +536,14 @@ BParagraph::RunIndexAt(int32 offset) const
 const character_attributes&
 BParagraph::AttributesAt(int32 offset) const
 {
+	if (CountRuns() == 0) {
+		static const character_attributes sDefault = []() {
+			character_attributes a;
+			default_character_attributes(&a);
+			return a;
+		}();
+		return sDefault;
+	}
 	return fData->runs[RunIndexAt(offset)].Attributes();
 }
 
@@ -527,6 +575,8 @@ BParagraph::_SplitRunAt(int32 offset)
 void
 BParagraph::_Join()
 {
+	if (fData == NULL)
+		return;
 	fData->textValid = false;
 	// Empty runs go, except the only one.
 	for (int32 i = CountRuns() - 1; i >= 0 && CountRuns() > 1; i--) {
@@ -550,7 +600,7 @@ void
 BParagraph::InsertText(int32 offset, const char* text, int32 length,
 	const character_attributes& attributes)
 {
-	if (text == NULL || length == 0)
+	if (fData == NULL || text == NULL || length == 0)
 		return;
 	if (length < 0)
 		length = strlen(text);
@@ -614,7 +664,7 @@ BParagraph::SetCharacterAttributes(int32 offset, int32 length,
 	length = std::min(length, Length() - offset);
 	if (length <= 0) {
 		// An empty paragraph: the look of what is typed next.
-		if (Length() == 0)
+		if (Length() == 0 && CountRuns() > 0)
 			apply_character(fData->runs[0].fAttributes, attributes, mask);
 		return;
 	}
@@ -634,6 +684,10 @@ BParagraph::Split(int32 offset)
 	BParagraph* tail = new(std::nothrow) BParagraph(look);
 	if (tail == NULL)
 		return NULL;
+	if (fData == NULL || tail->fData == NULL) {
+		delete tail;
+		return NULL;
+	}
 	tail->fData->attributes = fData->attributes;
 	tail->fData->tabs = fData->tabs;
 	int32 index = _SplitRunAt(offset);
@@ -653,7 +707,7 @@ BParagraph::Split(int32 offset)
 void
 BParagraph::Append(const BParagraph& other)
 {
-	if (other.Length() == 0)
+	if (fData == NULL || other.Length() == 0)
 		return;
 	if (Length() == 0)
 		fData->runs.clear();

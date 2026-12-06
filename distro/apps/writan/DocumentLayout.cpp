@@ -221,7 +221,9 @@ tight_rows(const BBitmap& bitmap, const BRect& rect, float beside,
 	float caption, std::vector<BRect>& rows)
 {
 	rows.clear();
-	if (bitmap.ColorSpace() != B_RGBA32)
+	// Review 3.3: a bitmap without bits has no rows.
+	if (bitmap.InitCheck() != B_OK || bitmap.Bits() == NULL
+		|| bitmap.ColorSpace() != B_RGBA32)
 		return;
 	const int32 kGrid = 48;
 	int32 width = bitmap.Bounds().IntegerWidth() + 1;
@@ -230,6 +232,8 @@ tight_rows(const BBitmap& bitmap, const BRect& rect, float beside,
 		return;
 	const uint8* bits = (const uint8*)bitmap.Bits();
 	int32 stride = bitmap.BytesPerRow();
+	if (stride < width * 4)
+		return;
 	int32 grid = std::min(kGrid, height);
 	int32 xStep = std::max<int32>(1, width / (kGrid * 2));
 	float pictureLeft = rect.left + beside;
@@ -308,8 +312,13 @@ hash_all_bytes(const uint8* data, size_t size)
 static BBitmap*
 shown_bitmap(BBitmap* bitmap, float width, float height)
 {
-	if (bitmap == NULL || bitmap->InitCheck() != B_OK)
-		return bitmap;
+	// Review 3.3: a picture that could not be made is no picture.
+	if (bitmap != NULL && bitmap->InitCheck() != B_OK) {
+		delete bitmap;
+		return NULL;
+	}
+	if (bitmap == NULL)
+		return NULL;
 	static const float kMostPixelsPerPoint = 4.0f * 96.0f / 72.0f;
 	float most = ceilf(std::max(width, height) * kMostPixelsPerPoint);
 	BRect source = bitmap->Bounds();
@@ -1019,6 +1028,9 @@ DocumentLayout::_Hyphenate(ParagraphInput& input)
 {
 	typedef std::map<std::string, BSpellingKit::BHyphenator*> HyphenatorMap;
 	static HyphenatorMap sHyphenators;
+	// Review 3.1: every window lays out on its own thread.
+	static BLocker sHyphenatorLock("writan hyphenators");
+	BAutolock hyphenatorGuard(sHyphenatorLock);
 
 	const char* text = input.text.c_str();
 	int32 length = (int32)input.text.size();

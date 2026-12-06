@@ -1031,7 +1031,8 @@ Writer::_Paragraph(pugi::xml_node parent, const BParagraph* paragraph)
 		fPendingEnd.clear();
 		fPendingStart = pugi::xml_node();
 	}
-	if (paragraph->Length() == 0) {
+	// Review 3.13: as the DOCX writer, only a paragraph with a run.
+	if (paragraph->Length() == 0 && paragraph->CountRuns() > 0) {
 		// The look of an empty paragraph is its run's; carry it in an
 		// empty span so it comes back.
 		const character_attributes& run = paragraph->RunAt(0)->Attributes();

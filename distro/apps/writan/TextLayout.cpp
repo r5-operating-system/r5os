@@ -1254,6 +1254,8 @@ int32_t
 ParagraphLayout::NextCharacter(int32_t offset) const
 {
 	int32_t length = fInput.text.size();
+	// Review 3.13: an offset outside the text is at its nearest end.
+	offset = std::max(0, offset);
 	if (offset >= length)
 		return length;
 	offset++;
@@ -1266,6 +1268,7 @@ ParagraphLayout::NextCharacter(int32_t offset) const
 int32_t
 ParagraphLayout::PreviousCharacter(int32_t offset) const
 {
+	offset = std::min(offset, (int32_t)fInput.text.size());
 	if (offset <= 0)
 		return 0;
 	offset--;
@@ -1290,6 +1293,7 @@ ParagraphLayout::NextWord(int32_t offset) const
 {
 	const char* text = fInput.text.c_str();
 	int32_t length = fInput.text.size();
+	offset = std::max(0, std::min(offset, length));
 	// Over anything that is not a word, then to the end of the word.
 	while (offset < length && !is_word_character(text, length, offset))
 		offset = NextCharacter(offset);
@@ -1307,6 +1311,7 @@ ParagraphLayout::PreviousWord(int32_t offset) const
 {
 	const char* text = fInput.text.c_str();
 	int32_t length = fInput.text.size();
+	offset = std::max(0, std::min(offset, length));
 	while (offset > 0
 		&& !is_word_character(text, length, PreviousCharacter(offset)))
 		offset = PreviousCharacter(offset);

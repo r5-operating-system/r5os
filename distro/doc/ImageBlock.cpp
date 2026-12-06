@@ -128,6 +128,14 @@ BImageBlock::MimeType() const
 const image_format&
 BImageBlock::Format() const
 {
+	if (fData == NULL) {
+		static const image_format sDefault = []() {
+			image_format f;
+			default_image_format(&f);
+			return f;
+		}();
+		return sDefault;
+	}
 	return fData->format;
 }
 
@@ -135,6 +143,8 @@ BImageBlock::Format() const
 void
 BImageBlock::SetFormat(const image_format& format)
 {
+	if (fData == NULL)
+		return;
 	fData->format = format;
 	// Review 2.18: a size that is not a number is the smallest; none is
 	// larger than the largest page.
