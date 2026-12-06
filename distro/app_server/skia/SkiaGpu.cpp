@@ -1388,10 +1388,11 @@ SkiaGpu::RunWork(const char** _reason)
 {
 	// 4 Dec 2026: a drawing call on the thread that runs the work (none
 	// today) must never wait for a run (SkiaDrawingEngine::Draw)
-	fRunThread = find_thread(NULL);
-	// 6 Dec 2026: one run at a time, also when compose threads run the
-	// work (no draw thread): fInFlight names the items of one run
+	// 6 Dec 2026 (audit 3.6): one run at a time, also when compose
+	// threads run the work (no draw thread): fInFlight names the items of
+	// one run, and fRunThread the thread that runs it
 	BAutolock runLock(fRunLock);
+	fRunThread = find_thread(NULL);
 	BAutolock _(fLock);
 	// a target that records from now on wakes the thread again
 	atomic_set(&fWakeRequested, 0);

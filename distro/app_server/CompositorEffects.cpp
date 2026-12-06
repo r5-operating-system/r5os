@@ -234,12 +234,14 @@ Compositor::_StretchShadowMask(Layer* layer, const BRegion& local)
 		return false;
 	uint64 bytes = (uint64)width * height;
 
-	// The GPU is idle between two composes, so a mask large enough is
-	// written again in place, from a copy; a larger one gets room to grow.
+	// A mask large enough is written again in place, from a copy; a larger
+	// one gets room to grow. 6 Dec 2026 (audit 1.8): not in place while a
+	// frame in flight may still read it (the RADV scanout keeps two); the
+	// slot holds the old mask (_HoldFrame()), this one gets a new one.
 	BReference<WindowBuffer> target = entry->mask;
 	const uint8* source = (const uint8*)entry->mask->Bits();
 	uint8* copy = NULL;
-	if (bytes <= target->Bytes()) {
+	if (bytes <= target->Bytes() && !_AnySlotInFlight()) {
 		uint64 oldBytes = (uint64)oldWidth * oldHeight;
 		copy = (uint8*)malloc(oldBytes);
 		if (copy == NULL)
@@ -360,7 +362,13 @@ Compositor::_EnsureScratch()
 	if (vk->scratch != VK_NULL_HANDLE && vk->scratchBytes >= bytes)
 		return true;
 	if (vk->scratch != VK_NULL_HANDLE) {
-		// between two composes the GPU is idle
+		// 6 Dec 2026 (audit 1.8): a frame in flight may still use it; the
+		// frames end first (this runs in the compose slot), and a GPU that
+		// stays busy keeps it
+		if (_AnySlotInFlight())
+			_DrainComposeSlots();
+		if (atomic_get(&fGpuBusy) != 0)
+			return false;
 		vk->vkDestroyBuffer(vk->device, vk->scratch, NULL);
 		vk->vkFreeMemory(vk->device, vk->scratchMemory, NULL);
 		vk->scratch = VK_NULL_HANDLE;

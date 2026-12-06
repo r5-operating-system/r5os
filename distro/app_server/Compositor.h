@@ -218,6 +218,7 @@ private:
 			void				_DrawLoop();
 			void				_StopDrawThread();
 			void				_ExitVulkan();
+			void				_DestroyOwnObjects(CompositorVulkan* vk);
 			bool				_WaitComposeSlot(uint32 slot,
 									const char** _failure = NULL);
 			void				_FreeComposeSlot(CompositorVulkan* vk,
@@ -225,6 +226,18 @@ private:
 			bool				_PollPendingFence();
 			void				_DrainComposeSlots();
 	static	void				_DrainForRead(void* cookie);
+			// 6 Dec 2026 (audit area 2): a frame's fence that is not
+			// waited for holds what the frame reads (_HoldFrame()); a slot
+			// whose wait failed keeps all of it for good (_KeepComposeSlot(),
+			// freed with the device); fAsyncInFlight follows the slots.
+			bool				_AnySlotInFlight() const;
+			bool				_FrameWritesScreen() const;
+			void				_HoldFrame(CompositorVulkan* vk, uint32 slot,
+									const LayerList& layers,
+									std::vector<uint64>& signals);
+			void				_KeepComposeSlot(CompositorVulkan* vk,
+									uint32 slot);
+			void				_UpdateAsyncInFlight(CompositorVulkan* vk);
 			WindowBuffer*		_AllocateBuffer(uint32 width, uint32 height,
 									bool memory = true);
 			void				_FreeBuffer(WindowBuffer* buffer,
@@ -366,6 +379,16 @@ private:
 			uint32				fGeneration;
 			// M13 step 4: one row of 255 for _RecordOutline()
 			BReference<WindowBuffer>	fOutlineMask;
+			// 6 Dec 2026 (audit 1.6): a compare frame's copies stay with
+			// its slot until the fence; those of a failed wait for good
+			CompareCopies		fSlotCopies[2];
+			CompareCopies		fKeptCopies;
+			// 6 Dec 2026 (audit 1.7): fVulkan and fGeneration as
+			// _FreeBuffer() (any thread) sees them
+			BLocker				fBufferFreeLock;
+			// 6 Dec 2026 (audit 1.10): the shared SkiaGpu whose signals
+			// the slots still hold after _TurnOff() let go of fSkia
+			SkiaGpu*			fSlotSkia = NULL;
 
 			BLocker				fEntryLock;
 			BObjectList<Entry, false> fEntries;

@@ -181,6 +181,11 @@ struct CompositorScratch {
 	std::vector<uint64>						slotSignals[2];
 	std::vector<BReference<WindowBuffer>>	slotBuffers[2];
 	std::vector<BReference<SkiaImage>>		slotImages[2];
+	// 6 Dec 2026 (audit A1-6, 1.14): a slot whose fence wait failed; the
+	// GPU may still use all of it, so it goes only with the device
+	std::vector<uint64>						keptSignals;
+	std::vector<BReference<WindowBuffer>>	keptBuffers;
+	std::vector<BReference<SkiaImage>>		keptImages;
 };
 
 
