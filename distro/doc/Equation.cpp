@@ -4,7 +4,7 @@
  */
 
 
-#include "Equation.h"
+#include <document/Equation.h>
 
 #include <new>
 
@@ -187,8 +187,11 @@ BEquation::IsDisplay() const
 void
 BEquation::SetDisplay(bool display)
 {
-	if (fData != NULL)
-		fData->equation.display = display;
+	if (fData == NULL || fData->equation.display == display)
+		return;
+	fData->equation.display = display;
+	// The markup as read was for the other form.
+	TreeChanged(fData->equation);
 }
 
 

@@ -1674,10 +1674,8 @@ Writer::_Formula(pugi::xml_node parent, int32 id, float size)
 	} while (_Taken(path));
 	object.path = path;
 	object.content = std::string(
-		"<?xml version=\"1.0\" encoding=\"UTF-8\"?>
-")
-		+ mathML.String() + "
-";
+		"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+		+ mathML.String() + "\n";
 	object.mimeType = kFormulaType;
 	fObjects.push_back(object);
 

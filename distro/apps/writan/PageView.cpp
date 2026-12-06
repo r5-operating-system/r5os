@@ -3452,7 +3452,7 @@ PageView::_TypeInEquation(const char* text)
 			EquationTree::Position& position) {
 		using namespace EquationTree;
 		if (math.linear) {
-			position = InsertText(math.nodes, position, typed, false);
+			position = EquationTree::InsertText(math.nodes, position, typed, false);
 			for (Node& node : math.nodes) {
 				if (node.kind == kRun)
 					node.run.literal = true;
@@ -3485,7 +3485,7 @@ PageView::_TypeInEquation(const char* text)
 				if (AutoCorrect(math.nodes, position, out))
 					position = out;
 			}
-			position = InsertText(math.nodes, position,
+			position = EquationTree::InsertText(math.nodes, position,
 				std::u32string(1, c), normal);
 		}
 	});
@@ -3562,7 +3562,7 @@ PageView::_EquationKey(const char* bytes, int32 numBytes, int32 modifiers)
 				return true;
 			}
 			_ChangeEquation([](Equation& math, Position& position) {
-				position = DeleteForward(math.nodes, position);
+				position = EquationTree::DeleteForward(math.nodes, position);
 			});
 			return true;
 		case B_ENTER:
@@ -3639,6 +3639,9 @@ PageView::_InsertEquation(const BDocumentKit::BEquation& equation)
 	// The field is the character before the caret.
 	document_location at = fCaret;
 	at.offset -= 3;
+	int32 found = 0;
+	if (!_EquationField(at, &found) || found != id)
+		return;
 	EquationTree::Position position;
 	position.offset = 0;
 	// The caret in the first empty argument, else at the end.
@@ -3672,7 +3675,7 @@ PageView::InsertEquationStructure(const char* id)
 			EquationTree::Position& position) {
 		using namespace EquationTree;
 		if (math.linear) {
-			position = InsertText(math.nodes, position, ToLinear(nodes),
+			position = EquationTree::InsertText(math.nodes, position, ToLinear(nodes),
 				false);
 			for (Node& node : math.nodes) {
 				if (node.kind == kRun)
@@ -3698,7 +3701,7 @@ PageView::InsertEquationSymbol(const char* text)
 	_ChangeEquation([&](EquationTree::Equation& math,
 			EquationTree::Position& position) {
 		using namespace EquationTree;
-		position = InsertText(math.nodes, position, symbol, normal);
+		position = EquationTree::InsertText(math.nodes, position, symbol, normal);
 		if (math.linear) {
 			for (Node& node : math.nodes) {
 				if (node.kind == kRun)

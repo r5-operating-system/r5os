@@ -3745,6 +3745,8 @@ BDocumentEdit::Impl::SetEquation(const BDocument* document, int32 id,
 	status_t status = changed->_CopyShared(*document);
 	if (status == B_OK)
 		status = changed->SetEquation(id, equation);
+	if (status == B_NO_MEMORY)
+		count_no_memory();
 	BDocumentEdit* edit = status == B_OK
 		? _SharedEdit(document, changed, selection) : NULL;
 	delete changed;
