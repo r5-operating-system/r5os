@@ -37,6 +37,13 @@ All rights reserved.
 
 #include <Entry.h>
 #include <ObjectList.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <String.h>
+
+#include <vector>
+// SPDX-SnippetEnd
 
 
 namespace BPrivate {
@@ -51,6 +58,19 @@ class Undo {
 		~Undo();
 		void UpdateEntry(BEntry* entry, const char* destName);
 		void Remove();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Marks the item from the source list that was really copied or
+		// moved. A move or copy keeps only those in its undo step, and
+		// keeps no undo step when none was done. A folder that was merged
+		// into one that was already there is `merged`: Undo leaves that
+		// folder, and takes back only what the merge put into it.
+		void SetDone(const entry_ref& source, bool merged = false);
+		// A file or folder a merge put into a folder that was already
+		// there (#4931, A1): where it was before, and where it is now.
+		void AddCreated(const char* sourcePath, const entry_ref& target);
+// SPDX-SnippetEnd
 
 	protected:
 		UndoItem* fUndo;
@@ -124,6 +144,19 @@ inline uint32 FSMoveMode(uint32 moveMode)
 
 extern void FSUndo();
 extern void FSRedo();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Undo of a move (#4931, A1, D2): every item goes back to the path it had,
+// under its own name, in one thread. A folder on the way that is gone is
+// made again; a name that is taken meanwhile gets " copy". Takes `items`.
+struct MoveBackItem {
+	entry_ref	current;
+	BString		originalPath;
+};
+extern void FSMoveBack(std::vector<MoveBackItem>* items);
+// SPDX-SnippetEnd
 
 }	// namespace BPrivate
 

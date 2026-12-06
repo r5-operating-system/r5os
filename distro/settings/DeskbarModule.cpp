@@ -74,6 +74,9 @@ static const int32 kLayoutHorizontal = 2;
 
 static const char* kDeskbarSignature = "application/x-vnd.Be-TSKB";
 static const char* kTrackerSignature = "application/x-vnd.Be-TRAK";
+// Tracker's icon grid (TrackerDefaults.h in Tracker, kGridSettings): the
+// bools "AlignToGrid" and "AutoArrange" that change; the reply has both.
+static const uint32 kTrackerGridSettings = 'R5gs';
 static const char* kModuleId = "deskbar";
 
 static const int32 kMiniState = 0;
@@ -104,6 +107,9 @@ struct DeskbarChoices {
 	int32				layout;
 	bool				rounded;
 	bool				floating;
+	// Tracker: the icons on the Desktop and in folder windows
+	bool				alignToGrid;
+	bool				autoArrange;
 };
 
 
@@ -130,7 +136,9 @@ choices_equal(const DeskbarChoices& a, const DeskbarChoices& b)
 		&& a.style == b.style
 		&& a.layout == b.layout
 		&& a.rounded == b.rounded
-		&& a.floating == b.floating;
+		&& a.floating == b.floating
+		&& a.alignToGrid == b.alignToGrid
+		&& a.autoArrange == b.autoArrange;
 }
 
 
@@ -202,6 +210,8 @@ default_choices()
 	choices.layout = kLayoutVertical;
 	choices.rounded = false;
 	choices.floating = true;
+	choices.alignToGrid = true;
+	choices.autoArrange = false;
 	return choices;
 }
 
@@ -320,6 +330,17 @@ load_choices()
 			choices.rounded = prefs.GetBool("rounded", choices.rounded);
 			choices.floating = prefs.GetBool("floating", choices.floating);
 		}
+	}
+
+	BMessenger tracker(kTrackerSignature);
+	BMessage query(kTrackerGridSettings);
+	BMessage answer;
+	if (tracker.IsValid()
+		&& tracker.SendMessage(&query, &answer, 1000000, 1000000) == B_OK) {
+		choices.alignToGrid = answer.GetBool("AlignToGrid",
+			choices.alignToGrid);
+		choices.autoArrange = answer.GetBool("AutoArrange",
+			choices.autoArrange);
 	}
 
 	BDeskbar bar;
@@ -451,6 +472,8 @@ private:
 			BLayoutItem*		fCornersLabel;
 			BLayoutItem*		fCornersMenu;
 			BMenuItem*			fCompactItem;
+			BCheckBox*			fAlignToGrid;
+			BCheckBox*			fAutoArrange;
 };
 
 
@@ -759,7 +782,9 @@ DeskbarView::DeskbarView(DeskbarModule* module)
 	fFloating(NULL),
 	fCornersLabel(NULL),
 	fCornersMenu(NULL),
-	fCompactItem(NULL)
+	fCompactItem(NULL),
+	fAlignToGrid(NULL),
+	fAutoArrange(NULL)
 {
 	fSort = new BCheckBox("sort", B_TRANSLATE("Sort applications by name"),
 		new BMessage(kMsgChanged));
@@ -821,6 +846,11 @@ DeskbarView::DeskbarView(DeskbarModule* module)
 	themeNote->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	BButton* openTheme = new BButton("open theme",
 		B_TRANSLATE("Open Theme" B_UTF8_ELLIPSIS), new BMessage(kMsgOpenTheme));
+
+	fAlignToGrid = new BCheckBox("grid", B_TRANSLATE("Align icons to grid"),
+		new BMessage(kMsgChanged));
+	fAutoArrange = new BCheckBox("arrange",
+		B_TRANSLATE("Arrange icons automatically"), new BMessage(kMsgChanged));
 
 	BBox* applications = new BBox("applications");
 	applications->SetLabel(r5_settings_box_title(B_TRANSLATE("Applications")));
@@ -891,6 +921,18 @@ DeskbarView::DeskbarView(DeskbarModule* module)
 	window->SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH,
 		B_ALIGN_TOP));
 
+	// Tracker's setting, for the Desktop and every folder window
+	BBox* icons = new BBox("icons");
+	icons->SetLabel(r5_settings_box_title(B_TRANSLATE("Icons")));
+	BGroupView* iconsInner = new BGroupView(B_VERTICAL, 0);
+	BLayoutBuilder::Group<>(iconsInner)
+		.SetInsets(B_USE_DEFAULT_SPACING)
+		.Add(fAlignToGrid)
+		.Add(fAutoArrange);
+	icons->AddChild(iconsInner);
+	icons->SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH,
+		B_ALIGN_TOP));
+
 	BLayoutBuilder::Group<>(this)
 		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
 			.AddGroup(B_VERTICAL, B_USE_DEFAULT_SPACING)
@@ -898,7 +940,11 @@ DeskbarView::DeskbarView(DeskbarModule* module)
 				.Add(menu)
 				.AddGlue()
 				.End()
-			.Add(window)
+			.AddGroup(B_VERTICAL, B_USE_DEFAULT_SPACING)
+				.Add(window)
+				.Add(icons)
+				.AddGlue()
+				.End()
 			.End()
 		.AddGlue();
 
@@ -1022,6 +1068,10 @@ DeskbarView::_Read() const
 		choices.rounded = _Marked(fCorners) == 1;
 	if (fFloating != NULL)
 		choices.floating = fFloating->Value() == B_CONTROL_ON;
+	if (fAlignToGrid != NULL)
+		choices.alignToGrid = fAlignToGrid->Value() == B_CONTROL_ON;
+	if (fAutoArrange != NULL)
+		choices.autoArrange = fAutoArrange->Value() == B_CONTROL_ON;
 	return choices;
 }
 
@@ -1121,6 +1171,14 @@ DeskbarView::ApplyState(const DeskbarChoices& choices)
 	_Mark(fCorners, choices.rounded ? 1 : 0);
 	if (fFloating != NULL)
 		fFloating->SetValue(choices.floating ? B_CONTROL_ON : B_CONTROL_OFF);
+	if (fAlignToGrid != NULL) {
+		fAlignToGrid->SetValue(choices.alignToGrid
+			? B_CONTROL_ON : B_CONTROL_OFF);
+	}
+	if (fAutoArrange != NULL) {
+		fAutoArrange->SetValue(choices.autoArrange
+			? B_CONTROL_ON : B_CONTROL_OFF);
+	}
 	fUpdating = false;
 	_SyncEnabled();
 }
@@ -1318,6 +1376,20 @@ DeskbarModule::_Apply(const DeskbarChoices& target)
 status_t
 DeskbarModule::_ApplyChoices(const DeskbarChoices& target)
 {
+	// Tracker's icon grid; Tracker sends the change to every window
+	if (fCommitted.alignToGrid != target.alignToGrid
+		|| fCommitted.autoArrange != target.autoArrange) {
+		BMessenger tracker(kTrackerSignature);
+		BMessage message(kTrackerGridSettings);
+		message.AddBool("AlignToGrid", target.alignToGrid);
+		message.AddBool("AutoArrange", target.autoArrange);
+		status_t status = tracker.SendMessage(&message);
+		if (status != B_OK)
+			return status;
+	}
+	fCommitted.alignToGrid = target.alignToGrid;
+	fCommitted.autoArrange = target.autoArrange;
+
 	BDeskbar bar;
 	if (!bar.IsRunning())
 		return B_NAME_NOT_FOUND;

@@ -118,7 +118,9 @@ plural(const char* pattern, int64 count)
 // #pragma mark - PreviewView
 
 
-// The opaque area that shows a picture, or an icon with the file's name.
+// The area that shows a picture in a light frame, or an icon with the file's
+// name. Around the picture it is chrome: glass with the GPU, the theme panel
+// without (docs/design/TRACKER-2027.md); the picture itself is opaque.
 class PreviewView : public BView {
 public:
 	PreviewView()
@@ -127,7 +129,13 @@ public:
 		fBitmap(NULL),
 		fIsIcon(false)
 	{
-		SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR, B_DARKEN_1_TINT);
+		SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+	}
+
+	virtual void AttachedToWindow()
+	{
+		BView::AttachedToWindow();
+		BAppearanceKit::set_view_glass(this, true);
 	}
 
 	virtual ~PreviewView()
@@ -155,8 +163,9 @@ public:
 		float width = source.Width() + 1;
 		float height = source.Height() + 1;
 
+		// over glass: what is drawn keeps its alpha (docs/LIBR5.md)
 		SetDrawingMode(B_OP_ALPHA);
-		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
 
 		if (fIsIcon) {
 			font_height fontHeight;
@@ -168,7 +177,7 @@ public:
 			DrawBitmap(fBitmap, where);
 
 			SetFont(&font);
-			SetHighUIColor(B_DOCUMENT_TEXT_COLOR);
+			SetHighUIColor(B_PANEL_TEXT_COLOR);
 			BString name(fName);
 			font.TruncateString(&name, B_TRUNCATE_MIDDLE, bounds.Width() - 16);
 			DrawString(name.String(), BPoint(
@@ -177,8 +186,10 @@ public:
 			return;
 		}
 
-		// Fit the picture, never larger than it is.
+		// Fit the whole picture, never larger than it is, in a light frame
+		// that follows the picture.
 		float inset = be_control_look->DefaultItemSpacing();
+		float border = ceilf(inset * 0.75f);
 		BRect room = bounds.InsetByCopy(inset, inset);
 		float scale = std::min(1.0f, std::min((room.Width() + 1) / width,
 			(room.Height() + 1) / height));
@@ -187,6 +198,13 @@ public:
 		BRect target(0, 0, drawWidth - 1, drawHeight - 1);
 		target.OffsetTo(floorf(room.left + (room.Width() + 1 - drawWidth) / 2),
 			floorf(room.top + (room.Height() + 1 - drawHeight) / 2));
+
+		rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
+		SetHighColor(tint_color(panel, B_DARKEN_1_TINT));
+		FillRect(target.InsetByCopy(-border, -border));
+		SetHighColor(tint_color(panel, B_DARKEN_2_TINT));
+		StrokeRect(target.InsetByCopy(-border, -border));
+
 		DrawBitmap(fBitmap, source, target, B_FILTER_BITMAP_BILINEAR);
 	}
 
@@ -225,6 +243,13 @@ public:
 		fPlace = place;
 		fDetails = details;
 		Invalidate();
+	}
+
+	virtual void AttachedToWindow()
+	{
+		BView::AttachedToWindow();
+		// chrome: glass with the GPU, the theme panel without
+		BAppearanceKit::set_view_glass(this, true);
 	}
 
 	virtual void Draw(BRect)
@@ -323,6 +348,9 @@ PreviewWindow::PreviewWindow(BRect frame)
 	fLoadPending(false),
 	fHasApp(false)
 {
+	// The chrome is glass with the GPU and the theme panel without
+	// (docs/design/TRACKER-2027.md); the bar and the frame around the
+	// picture are glass too.
 	BAppearanceKit::set_window_glass(this, true);
 
 	fPicture = new PreviewView();
@@ -344,11 +372,14 @@ PreviewWindow::PreviewWindow(BRect frame)
 
 	fPrevious = new BButton("previous", "", new BMessage(kMsgPrevious));
 	fNext = new BButton("next", "", new BMessage(kMsgNext));
-	// as tall as a button with a label on the same row
+	// ordinary buttons with a chevron, square, as tall as a button with a
+	// label on the same row
 	BButton probe("probe", "Open", NULL);
 	float height = probe.PreferredSize().Height();
-	r5_button_set_icon(fPrevious, R5_ICON_BACK, height);
-	r5_button_set_icon(fNext, R5_ICON_FORWARD, height);
+	r5_button_set_glyph(fPrevious, R5_GLYPH_BACK);
+	r5_button_set_glyph(fNext, R5_GLYPH_FORWARD);
+	fPrevious->SetExplicitSize(BSize(height, height));
+	fNext->SetExplicitSize(BSize(height, height));
 	fPrevious->SetToolTip(B_TRANSLATE("Previous file"));
 	fNext->SetToolTip(B_TRANSLATE("Next file"));
 
@@ -428,6 +459,12 @@ PreviewWindow::MessageReceived(BMessage* message)
 		case B_REFS_RECEIVED:
 			SetFiles(message);
 			break;
+		case B_COLORS_UPDATED:
+			// the chevrons take the text colour of the new colours
+			r5_button_set_glyph(fPrevious, R5_GLYPH_BACK);
+			r5_button_set_glyph(fNext, R5_GLYPH_FORWARD);
+			BWindow::MessageReceived(message);
+			break;
 		default:
 			BWindow::MessageReceived(message);
 			break;
@@ -448,7 +485,10 @@ PreviewWindow::QuitRequested()
 			settings.Flatten(&file);
 	}
 
-	be_app->PostMessage(B_QUIT_REQUESTED);
+	// The application quits when no newer window was opened meanwhile.
+	BMessage closed(kMsgPreviewWindowClosed);
+	closed.AddMessenger("window", BMessenger(this));
+	be_app->PostMessage(&closed);
 	return true;
 }
 

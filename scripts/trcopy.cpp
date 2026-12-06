@@ -11,8 +11,10 @@
  *   trcopy asking                  prints 1 while the conflict window is open
  *   trcopy answer N [all]          presses a button of the conflict window:
  *                                  0 Stop, 1 Skip, 2 Keep both, 3 Replace;
- *                                  "all" leaves "Do the same..." as it is,
- *                                  without it the box is cleared first
+ *                                  "all" ticks "Do the same...", without it
+ *                                  the box is cleared first
+ *   trcopy trash WINDOW            File > Move to Trash on the selection
+ *   trcopy undo WINDOW             Edit > Undo in that window
  *
  * Built on the host with the cross compiler:
  *   x86_64-unknown-haiku-g++ -O2 scripts/trcopy.cpp -o trcopy -lbe
@@ -33,6 +35,7 @@ static const char* kConflictTitle = "File already there";
 static const uint32 kCopySelectionTo = 'Tcsl';
 static const uint32 kMoveSelectionTo = 'Tmsl';
 static const uint32 kConflictAnswer = 'R5ca';
+static const uint32 kMoveToTrash = 'Ttrs';
 
 
 static BMessenger
@@ -105,20 +108,35 @@ answer(int32 button, bool forAll)
 		fprintf(stderr, "trcopy: no conflict window\n");
 		return 1;
 	}
-	if (!forAll) {
+	{
 		// the check box "Do the same for the other files", if there is one
-		BMessage clear(B_SET_PROPERTY);
-		clear.AddInt32("data", 0);
-		clear.AddSpecifier("Value");
+		BMessage set(B_SET_PROPERTY);
+		set.AddInt32("data", forAll ? 1 : 0);
+		set.AddSpecifier("Value");
 		// the window hands "View" to its top view, which finds it by name
-		clear.AddSpecifier("View", "forAll");
+		set.AddSpecifier("View", "forAll");
 		BMessage reply;
-		window.SendMessage(&clear, &reply, 5000000, 5000000);
+		window.SendMessage(&set, &reply, 5000000, 5000000);
 	}
 	BMessage message(kConflictAnswer);
 	message.AddInt32("answer", button);
 	status_t status = window.SendMessage(&message);
 	printf("answer %d: %s\n", (int)button, strerror(status));
+	return status == B_OK ? 0 : 1;
+}
+
+
+static int
+to_window(const char* title, uint32 what, const char* label)
+{
+	BMessenger window = window_messenger(title);
+	if (!window.IsValid()) {
+		fprintf(stderr, "trcopy: no window %s\n", title);
+		return 1;
+	}
+	BMessage message(what);
+	status_t status = window.SendMessage(&message);
+	printf("%s: %s\n", label, strerror(status));
 	return status == B_OK ? 0 : 1;
 }
 
@@ -136,6 +154,10 @@ main(int argc, char** argv)
 		printf("%d\n", window_messenger(kConflictTitle).IsValid() ? 1 : 0);
 		return 0;
 	}
+	if (argc == 3 && strcmp(argv[1], "trash") == 0)
+		return to_window(argv[2], kMoveToTrash, "trash");
+	if (argc == 3 && strcmp(argv[1], "undo") == 0)
+		return to_window(argv[2], B_UNDO, "undo");
 	if (argc >= 3 && strcmp(argv[1], "answer") == 0)
 		return answer(atoi(argv[2]), argc > 3 && strcmp(argv[3], "all") == 0);
 

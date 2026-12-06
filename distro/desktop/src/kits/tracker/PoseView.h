@@ -67,6 +67,11 @@ All rights reserved.
 #include <ScrollBar.h>
 #include <View.h>
 #include <set>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <vector>
+// SPDX-SnippetEnd
 
 
 class BRefFilter;
@@ -715,6 +720,17 @@ private:
 	void _SetPreviewButton(BPose* pose, int32 index);
 	void _DrawPreviewButton(const BRect& updateRect);
 	bool _TypeAheadInProgress();
+
+	// icons on a grid (TrackerSettings AlignToGrid and AutoArrange)
+	bool _PinDropToGrid() const;
+	BRect _PoseRectAt(const BPose* pose, BPoint location) const;
+	bool _GridSpotFree(const BPose* pose, BPoint location,
+		const std::vector<BRect>* taken = NULL);
+	BPoint _FreeGridLocation(const BPose* pose, BPoint location,
+		const std::vector<BRect>* taken = NULL);
+	void _AlignToGridNow();
+	void _ArrangeSoon();
+	void _ArrangeNow();
 // SPDX-SnippetEnd
 
 protected:
@@ -843,6 +859,7 @@ private:
 	node_ref fPreviewNode;
 	BRect fPreviewButtonFrame;
 		// invalid while no pose shows the preview button
+	bool fArrangePending;
 // SPDX-SnippetEnd
 
 	typedef BView _inherited;

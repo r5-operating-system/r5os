@@ -101,6 +101,10 @@ public:
 // SPDX-License-Identifier: MIT
 	bool ShowFolderSizes();
 	void SetShowFolderSizes(bool enabled);
+	bool AlignToGrid();
+	void SetAlignToGrid(bool enabled);
+	bool AutoArrange();
+	void SetAutoArrange(bool enabled);
 // SPDX-SnippetEnd
 
 	bool ShowSelectionWhenInactive();

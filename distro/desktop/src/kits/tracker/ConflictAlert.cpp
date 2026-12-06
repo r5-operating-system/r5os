@@ -26,6 +26,7 @@
 #include <StringView.h>
 
 #include <R5Icons.h>
+#include "StatusWindow.h"
 #include <StringForSize.h>
 
 #include <string.h>
@@ -224,8 +225,9 @@ ConflictAlert::ConflictAlert(const BEntry& incoming, const BEntry& existing,
 			format.Format(label, moreConflicts);
 		else
 			label = B_TRANSLATE("Do the same for the other files");
+		// off: "for all" is a choice, never what Enter does by itself
+		// (#4931, A2)
 		fForAll = new BCheckBox("forAll", label.String(), NULL);
-		fForAll->SetValue(B_CONTROL_ON);
 	}
 
 	BMessage* stop = new BMessage(kAnswer);
@@ -238,6 +240,8 @@ ConflictAlert::ConflictAlert(const BEntry& incoming, const BEntry& existing,
 	replace->AddInt32("answer", kConflictReplace);
 	BButton* replaceButton = new BButton("replace", B_TRANSLATE("Replace"),
 		replace);
+	BButton* keepBothButton = new BButton("keepBoth",
+		B_TRANSLATE("Keep both"), keepBoth);
 
 	float spacing = be_control_look->DefaultItemSpacing();
 	BGroupLayout* text;
@@ -253,8 +257,7 @@ ConflictAlert::ConflictAlert(const BEntry& incoming, const BEntry& existing,
 				.Add(new BButton("stop", B_TRANSLATE("Stop"), stop))
 				.AddGlue()
 				.Add(new BButton("skip", B_TRANSLATE("Skip"), skip))
-				.Add(new BButton("keepBoth", B_TRANSLATE("Keep both"),
-					keepBoth))
+				.Add(keepBothButton)
 				.Add(replaceButton)
 				.End()
 			.End()
@@ -262,7 +265,8 @@ ConflictAlert::ConflictAlert(const BEntry& incoming, const BEntry& existing,
 	if (fForAll != NULL)
 		text->AddView(3, fForAll);
 
-	SetDefaultButton(replaceButton);
+	// Enter keeps both files: nothing is lost by pressing it (#4931, A2)
+	SetDefaultButton(keepBothButton);
 	// the layout knows the size only now; centre after it
 	ResizeToPreferred();
 	CenterOnScreen();
@@ -292,18 +296,22 @@ ConflictAlert::Go(bool* _forAll)
 		BLooper::LooperForThread(find_thread(NULL)));
 	Show();
 
-	if (caller != NULL) {
-		status_t status;
-		do {
+	// A copy that is stopped while the question is open (Tracker quits, the
+	// person logs out) answers Stop by itself (#4931, A22).
+	bool canceled = false;
+	status_t status;
+	do {
+		if (caller != NULL)
 			caller->UpdateIfNeeded();
-			status = acquire_sem_etc(answerSem, 1, B_RELATIVE_TIMEOUT, 50000);
-		} while (status == B_TIMED_OUT || status == B_INTERRUPTED);
-	} else {
-		while (acquire_sem(answerSem) == B_INTERRUPTED)
-			;
-	}
+		status = acquire_sem_etc(answerSem, 1, B_RELATIVE_TIMEOUT, 100000);
+		if (status == B_TIMED_OUT && gStatusWindow != NULL
+			&& gStatusWindow->CheckCanceledOrPaused(find_thread(NULL))) {
+			canceled = true;
+			break;
+		}
+	} while (status == B_TIMED_OUT || status == B_INTERRUPTED);
 
-	conflict_answer answer = fAnswer;
+	conflict_answer answer = canceled ? kConflictStop : fAnswer;
 	if (_forAll != NULL)
 		*_forAll = fAnswerForAll;
 	// the window owns the semaphore; quitting deletes both

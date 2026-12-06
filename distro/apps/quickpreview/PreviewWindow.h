@@ -31,6 +31,10 @@ namespace BAppearanceKit {
 #define kPreviewIndexField		"r5:index"		// int32, from 0
 #define kPreviewCountField		"r5:count"		// int32, files in the window
 #define kPreviewFolderSizeField	"r5:folder_size" // int64, a counted folder
+#define kPreviewWindowFrameField "r5:window_frame" // BRect, Tracker's window
+
+// To the application when the window closes: the messenger "window".
+const uint32 kMsgPreviewWindowClosed = 'R5pc';
 
 
 class PreviewWindow : public BWindow {

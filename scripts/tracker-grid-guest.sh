@@ -1,0 +1,252 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Icons on a grid in Tracker (#4877) and the Quick Preview window in QEMU, the
+# guest side. A dropped icon goes to the nearest free grid spot, "Arrange
+# automatically" keeps the icons in order, the grid follows the icon size,
+# the menu items, the Settings page and the preview window. Then the file
+# operations of review #4931: undo after Skip, merged folders with "for all",
+# two folders with the same name in Trash, a Replace that fails because the
+# disk is full, and renaming many files at once.
+#   TRTEST_GUEST=scripts/tracker-grid-guest.sh \
+#   TRTEST_EXTRA=/path/to/trcopy scripts/qemu-tracker-cleanup.py IMAGE OUT
+
+T=application/x-vnd.Be-TRAK
+out=/boot/home/trtest-out
+tc=/boot/home/trcopy
+d=/boot/home/gt
+mkdir -p "$out"
+chmod +x $tc
+say() { echo "trtest: $*" > /dev/dprintf 2> /dev/null; }
+shot() { sleep 3; say "shot $1"; sleep 3; }
+note() { echo "$*" >> "$out/notes.txt"; }
+alive() {
+	if hey $T get Window 0 > /dev/null 2>&1; then echo alive; else echo gone; fi
+}
+asking() {
+	# wait up to 20 s for the conflict window
+	k=0
+	while [ $k -lt 20 ]; do
+		[ "$($tc asking)" = 1 ] && { echo yes; return; }
+		sleep 1; k=$((k + 1))
+	done
+	echo no
+}
+settle() {
+	k=0
+	while [ $k -lt 20 ] && [ "$($tc asking)" = 1 ]; do sleep 1; k=$((k + 1)); done
+	sleep 4
+}
+show() { echo "$1: $(cat "$1" 2>&1)"; }
+typeword() {
+	for c in $(echo "$1" | sed 's/./& /g'); do say "key $c"; sleep 0.3; done
+}
+grid() {
+	hey $T R5gs 2> /dev/null | grep -i "AlignToGrid\|AutoArrange" \
+		| tr -s ' \n' ' '
+}
+
+say start
+n=0
+while [ $n -lt 40 ] && ! hey application/x-vnd.Be-TSKB get Frame of \
+		Window 0 > /dev/null 2>&1; do
+	sleep 2; n=$((n + 1))
+done
+sleep 15
+note "start $(date)"
+note "settings at start: $(grid)"
+
+mkdir -p $d/c-folder
+printf 'Grid\n' > $d/a-notes.txt
+screenshot -s $d/b-picture.png > /dev/null 2>&1
+[ -f $d/b-picture.png ] || screenshot $d/b-picture.png > /dev/null 2>&1
+dd if=/dev/urandom of=$d/d-blob bs=1024 count=8 2> /dev/null
+echo e > $d/e-text.txt
+
+open $d; sleep 8
+hey $T set Frame of Window gt to "BRect(84, 48, 700, 460)" > /dev/null 2>&1
+sleep 3
+say "keys alt 1"; sleep 4           # icon view
+L=84; P=110                         # the pose view starts below the navigator
+shot grid-start
+note "after icon view: tracker $(alive)"
+
+# ---- a drop lands on the nearest grid spot -----------------------------------
+# the second icon (around x 120), dropped off the grid, lower right
+say "drag $((L + 120)) $((P + 24)) $((L + 157)) $((P + 141))"; sleep 4
+shot grid-drop-snaps
+# the third icon dropped on the first one: it takes the nearest free spot
+say "drag $((L + 216)) $((P + 24)) $((L + 26)) $((P + 26))"; sleep 4
+shot grid-drop-occupied
+note "after drops: tracker $(alive)"
+
+# ---- the menu items ----------------------------------------------------------
+say "rclick $((L + 450)) $((P + 300))"; sleep 3
+shot grid-window-menu
+say "key esc"; sleep 2
+say "rclick 640 700"; sleep 3
+shot grid-desktop-menu
+say "key esc"; sleep 2
+
+# ---- the grid follows the icon size ------------------------------------------
+say "keys alt kp_add"; sleep 3
+say "keys alt kp_add"; sleep 4
+shot grid-larger
+say "keys alt minus"; sleep 3
+say "keys alt minus"; sleep 4
+shot grid-back
+note "after icon size: tracker $(alive)"
+
+# ---- arrange automatically ---------------------------------------------------
+hey -s $T R5gs with "AutoArrange=bool(true)" > /dev/null 2>&1; sleep 4
+note "after AutoArrange on: $(grid)"
+shot grid-arranged
+touch $d/aa-new; sleep 4
+shot grid-arranged-new
+rm -f $d/d-blob; sleep 4
+shot grid-arranged-removed
+note "after arrange: tracker $(alive)"
+hey -s $T R5gs with "AutoArrange=bool(false)" > /dev/null 2>&1; sleep 2
+note "after AutoArrange off: $(grid)"
+
+# ---- the Settings page and Tracker's preferences -----------------------------
+/boot/system/preferences/Settings --page deskbar > /dev/null 2>&1 &
+sleep 8
+shot grid-settings-page
+hey -s application/x-vnd.R5OS-Settings quit > /dev/null 2>&1; sleep 2
+
+# ---- Quick Preview: the window next to the Tracker window ---------------------
+note "select: $($tc select gt $d/b-picture.png)"
+say "key spc"; sleep 6
+shot qp-picture
+say "key right"; sleep 5
+shot qp-next
+say "key esc"; sleep 3
+
+note "tracker: $(if hey $T get Window 0 > /dev/null 2>&1; then echo alive; else echo gone; fi)"
+note "settings at end: $(grid)"
+
+# ==== file operations, review #4931 ==========================================
+s=/boot/home/fos
+mkdir -p $s/box
+echo new > $s/a.txt; echo new > $s/b.txt; echo new > $s/c.txt
+echo new > $s/d.txt
+echo new > $s/box/n.txt
+mkdir -p /boot/home/fu1 /boot/home/fu2/box
+echo old > /boot/home/fu1/a.txt
+echo old > /boot/home/fu2/c.txt; echo old > /boot/home/fu2/d.txt
+echo old > /boot/home/fu2/box/n.txt
+open $s; sleep 6
+
+# ---- D1: undo after Skip never touches the file that was already there ------
+note "D1 copy: $($tc select fos $s/a.txt $s/b.txt) $($tc copy fos /boot/home/fu1)"
+note "D1 asks: $(asking)"
+shot fo-conflict-question
+note "$($tc answer 1)"; settle
+note "D1 before undo: $(ls /boot/home/fu1 | tr '\n' ' ') (want a.txt b.txt)"
+note "$($tc undo fos)"; sleep 5
+note "D1 $(show /boot/home/fu1/a.txt) (want old)"
+note "D1 after undo: $(ls /boot/home/fu1 | tr '\n' ' ') (want a.txt only)"
+trash=$(finddir B_TRASH_DIRECTORY 2> /dev/null)
+note "D1 trash: $(ls "$trash" | tr '\n' '|') (want b.txt there)"
+
+# ---- A2: "for all" at the top does not reach a merged folder ----------------
+note "A2 copy: $($tc select fos $s/c.txt $s/d.txt $s/box) $($tc copy fos /boot/home/fu2)"
+note "A2 asks: $(asking)"
+shot fo-forall-question
+note "$($tc answer 3 all)"; sleep 4
+note "A2 asks inside the merged folder: $(asking) (want yes)"
+shot fo-merged-question
+note "$($tc answer 1)"; settle
+note "A2 $(show /boot/home/fu2/c.txt) (want new)"
+note "A2 $(show /boot/home/fu2/d.txt) (want new, from the for-all answer)"
+note "A2 $(show /boot/home/fu2/box/n.txt) (want old)"
+note "A2 undo: $($tc undo fos)"; sleep 5
+note "A2 merged folder after undo: $(ls /boot/home/fu2/box | tr '\n' ' ') (want n.txt)"
+hey $T quit Window fos > /dev/null 2>&1; sleep 2
+
+# ---- A3: two folders with the same name go to Trash, none is merged ---------
+mkdir -p /boot/home/ft1/Photos /boot/home/ft2/Photos
+echo first > /boot/home/ft1/Photos/p.txt
+echo second > /boot/home/ft2/Photos/p.txt
+open /boot/home/ft1; sleep 5
+note "A3 first: $($tc select ft1 /boot/home/ft1/Photos) $($tc trash ft1)"
+sleep 5
+open /boot/home/ft2; sleep 5
+note "A3 second: $($tc select ft2 /boot/home/ft2/Photos) $($tc trash ft2)"
+sleep 6
+note "A3 asks: $($tc asking) (want 0)"
+for f in "$trash"/Photos*; do note "A3 $(show "$f/p.txt")"; done
+note "A3 want: Photos/p.txt first, Photos copy/p.txt second"
+hey $T quit Window ft1 > /dev/null 2>&1
+hey $T quit Window ft2 > /dev/null 2>&1; sleep 2
+
+# ---- B2: a Replace that fails (disk full) keeps the old file ----------------
+dd if=/dev/zero of=/boot/home/small.img bs=1024 count=4096 2> /dev/null
+dev=$(diskimage register /boot/home/small.img 2>&1 | sed -n 's/.*\(\/dev\/[^ ]*\).*/\1/p' | head -1)
+note "B2 disk image: $dev"
+if [ -n "$dev" ] && mkfs -t bfs -q "$dev" small > /dev/null 2>&1 \
+		&& mkdir -p /small && mount -t bfs "$dev" /small; then
+	echo old > /small/keep.txt
+	dd if=/dev/zero of=/small/gap bs=1024 count=600 2> /dev/null
+	dd if=/dev/zero of=/small/fill bs=65536 2> /dev/null
+	rm -f /small/gap; sync
+	mkdir -p /boot/home/fb
+	dd if=/dev/urandom of=/boot/home/fb/keep.txt bs=1024 count=100 2> /dev/null
+	dd if=/dev/urandom of=/boot/home/attr.bin bs=1024 count=1024 2> /dev/null
+	addattr -t raw -f /boot/home/attr.bin r5:big /boot/home/fb/keep.txt
+	open /boot/home/fb; sleep 5
+	note "B2 copy: $($tc select fb /boot/home/fb/keep.txt) $($tc copy fb /small)"
+	note "B2 asks: $(asking)"
+	note "$($tc answer 3)"; sleep 8
+	shot fo-replace-failed
+	say "key ret"; sleep 3
+	say "key ret"; sleep 3
+	settle
+	note "B2 $(show /small/keep.txt) (want old)"
+	note "B2 left over: $(ls -a /small | grep r5-replace | tr '\n' ' ') (want nothing)"
+	hey $T quit Window fb > /dev/null 2>&1
+	unmount /small 2> /dev/null
+	diskimage unregister /boot/home/small.img > /dev/null 2>&1
+else
+	note "B2 not run: could not make the small disk"
+fi
+note "B2 Shared rights: not run, the guest script runs as the administrator"
+
+# ---- A4, A8: renaming many files at once ------------------------------------
+r=/boot/home/ren
+mkdir -p $r
+for i in 1 2 3; do echo $i > $r/photo$i.jpg; done
+echo taken > "$r/trip 2.jpg"
+open $r; sleep 6
+hey $T set Frame of Window ren to "BRect(84, 48, 700, 460)" > /dev/null 2>&1
+note "A4 select: $($tc select ren $r/photo1.jpg $r/photo2.jpg $r/photo3.jpg)"
+sleep 2
+say "key f2"; sleep 3
+typeword trip; sleep 2
+shot fo-rename-hint
+say "rclick 900 650"; sleep 2
+say "key esc"; sleep 3
+note "A4 after leaving the field: $(ls $r | tr '\n' '|') (want photo1-3 unchanged)"
+note "A8 select: $($tc select ren $r/photo1.jpg $r/photo2.jpg $r/photo3.jpg)"
+say "click 300 200"; sleep 1
+note "A8 select again: $($tc select ren $r/photo1.jpg $r/photo2.jpg $r/photo3.jpg)"
+say "key f2"; sleep 3
+typeword trip; sleep 2
+shot fo-rename-hint-taken
+say "key ret"; sleep 4
+note "A8 after Enter: $(ls $r | tr '\n' '|') (want trip 1, trip 3, trip 4 and the taken trip 2)"
+note "A6 undo: $($tc undo ren)"; sleep 4
+note "A6 after undo: $(ls $r | tr '\n' '|') (want photo1-3 and trip 2)"
+hey $T quit Window ren > /dev/null 2>&1
+note "file operations: tracker $(alive)"
+r=0
+for f in /boot/home/Desktop/*.report; do
+	[ -f "$f" ] || continue
+	r=$((r + 1))
+	cp "$f" "$out/report-$r.txt"
+	note "report-$r: $f"
+done
+note "end $(date)"
+say "done"

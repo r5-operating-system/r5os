@@ -9,6 +9,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-06 - Tracker - icons on a grid, and Quick Preview like the mockup
+
+- **Problem:** Tracker's icon grid was only used by "Clean up"; an icon dropped anywhere stayed off the grid, and only Command pinned it (#4877). Quick Preview did not match `docs/design/tracker/preview-light-glass.png`: the bar was another colour than the window edge, ‹ › were tiny, a big grey area sat around the picture, and the window opened in the middle of the screen.
+- **What changed:**
+  - **Align to grid** (on by default) and **Arrange automatically** (off): two `TrackerSettings` values (`AlignToGrid`, `AutoArrange`), one setting for the Desktop and every folder window. They are in the Desktop's menu next to "Clean up", in "Arrange by" in folder windows, in Tracker's preferences (Windows) and on the Settings page Desktop and Deskbar (new Icons box). Tracker is the one place that changes them: the message `'R5gs'` (`kGridSettings` in `TrackerDefaults.h`) sets them, saves Tracker's settings and sends the notices `kAlignToGridChanged` and `kAutoArrangeChanged` to every pose view; an empty message only asks.
+  - **A drop** (moving icons in a window, dropping them into another window, duplicating) goes to the nearest free grid spot (`_FreeGridLocation()`: rings of grid spots around the drop point, the nearest free one; the moved icons do not block each other). On the Desktop a spot under the Deskbar, under a replicant or off the screen is not free (`IsValidLocation()`). Command now drops an icon freely, the reverse of Haiku's Command-drop.
+  - **Turning Align to grid on** puts every icon that is off the grid or on another icon on the nearest free spot (`_AlignToGridNow()`). Opening a folder does not, so an icon dropped freely with Command stays where it is.
+  - **The grid follows the icon size**: it was already sized from the icon size, and BPose keeps locations scaled to 32 pixels; after a size change with Align to grid on, the icons go back onto the grid of the new size.
+  - **Arrange automatically** puts the icons in the "Arrange by" order when it is turned on, when the folder is read, after files come or go, after a drop and after a size change, once per batch (`_ArrangeSoon()`), without clearing the selection or scrolling (`_ArrangeNow()`).
+  - **Quick Preview:** the bar and a light frame around the fitted picture have the colour of the window edge; ‹ › are ordinary buttons with a chevron, square and as tall as Open with; the window opens next to the Tracker window it came from (Tracker sends its frame as `r5:window_frame`). No glass for now (`docs/design/TRACKER-2027.md`).
+- **Mistake found in my own review before the build:** aligning every icon whenever a folder is read would have put an icon dropped freely with Command back on the grid the next time the folder opened; that call is gone.
+- **Tested:** cross-compiled with `-Wall -Werror` (Tracker, Settings page, Quick Preview). QEMU run: see below.
+- **Not tested:** Command-drop (the QEMU harness cannot hold a key during a drag), two screens, a folder with thousands of icons, ARM64 and RISC-V.
+- **Limits:** with Arrange automatically on, a dragged icon goes back into its place in the order (no reordering by drag, as Windows does). Resizing a folder window does not rearrange it. The Deskbar's area is Tracker's own `IsValidLocation()`; the shared work-area function for window snapping in the issue is not part of this.
+
 ## 2026-12-04 - Tracker 2027, step 5: Quick Preview
 
 - **Problem:** the Tracker 2027 design (`docs/design/TRACKER-2027.md`, section 1) asks for a quick look at a file with Space, and a button for people who do not know Space.

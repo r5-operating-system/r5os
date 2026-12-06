@@ -40,6 +40,13 @@ All rights reserved.
 
 #include <new>
 #include <string.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Directory.h>
+#include <fs_info.h>
+#include <syslog.h>
+// SPDX-SnippetEnd
 
 #include "EntryIterator.h"
 
@@ -273,6 +280,10 @@ CachedEntryIterator::GetNextDirents(struct dirent* ent, size_t size,
 			int32 got = fIterator->GetNextDirents(fCurrentDirent,
 				bufferRemain, want);
 
+			// a read error (a failing stick, a share that drops) is kept,
+			// so the window can say the folder is not complete (#4931, C2)
+			if (got < 0)
+				fStatus = got;
 			if (got <= 0)
 				break;
 
@@ -283,6 +294,18 @@ CachedEntryIterator::GetNextDirents(struct dirent* ent, size_t size,
 				int32 currentDirentSize = fCurrentDirent->d_reclen;
 				if (currentDirentSize <= 0
 					|| currentDirentSize > bufferRemain) {
+					// the file system returned a broken record; the ones
+					// after it in this call are lost (#4931, C1)
+					fs_info info;
+					node_ref folder;
+					BDirectory* directory
+						= dynamic_cast<BDirectory*>(fIterator);
+					bool known = directory != NULL
+						&& directory->GetNodeRef(&folder) == B_OK
+						&& fs_stat_dev(folder.device, &info) == 0;
+					syslog(LOG_WARNING, "Tracker: broken directory record "
+						"from %s", known ? info.fsh_name : "?");
+					fStatus = B_BAD_DATA;
 					stop = true;
 					break;
 				}
@@ -450,6 +473,12 @@ EntryIteratorList::EntryIteratorList()
 	:
 	fList(5),
 	fCurrentIndex(0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	,
+	fReadError(B_OK)
+// SPDX-SnippetEnd
 {
 }
 
@@ -531,6 +560,15 @@ EntryIteratorList::GetNextDirents(struct dirent* buffer, size_t length,
 			fStatus = B_OK;
 			break;
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// this list could not be read further; go on with the next one,
+		// but keep the error (#4931, C2)
+		if (result < 0 && fReadError == B_OK)
+			fReadError = result;
+		result = 0;
+// SPDX-SnippetEnd
 
 		fCurrentIndex++;
 	}
@@ -542,6 +580,11 @@ status_t
 EntryIteratorList::Rewind()
 {
 	fCurrentIndex = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fReadError = B_OK;
+// SPDX-SnippetEnd
 	int32 count = fList.CountItems();
 	for (int32 index = 0; index < count; index++)
 		fStatus = fList.ItemAt(index)->Rewind();
@@ -573,6 +616,22 @@ CachedEntryIteratorList::CachedEntryIteratorList(bool sortInodes)
 	fStatus = B_OK;
 	SetTo(&fIteratorList);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+CachedEntryIteratorList::InitCheck() const
+{
+	if (fStatus != B_OK && fStatus != B_ENTRY_NOT_FOUND)
+		return fStatus;
+	if (fIteratorList.ReadError() != B_OK)
+		return fIteratorList.ReadError();
+
+	return fStatus;
+}
+// SPDX-SnippetEnd
 
 
 void

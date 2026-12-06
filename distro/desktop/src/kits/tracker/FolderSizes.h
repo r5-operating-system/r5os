@@ -8,7 +8,7 @@
 
 // Folder sizes in list view and in the count line (docs/design/
 // TRACKER-2027.md, section 2). A size is counted once in the background, at
-// low priority, with FSRecursiveCalcSize() as Get info counts it, and kept
+// low priority, in bytes as a file's size is shown, and kept
 // while Tracker runs. When a count is done, Tracker refreshes the pose of
 // that folder in every window.
 
@@ -50,6 +50,10 @@ public:
 	static	void				Forget(const node_ref* folder);
 	// A window of `parent` opened: count its folders again.
 	static	void				ForgetChildrenOf(const node_ref* parent);
+	// The disk is about to be unmounted: stop counting there.
+	static	void				ForgetDevice(dev_t device);
+	// Tracker quits: stop counting and wait for the count thread.
+	static	void				Stop();
 
 	static	bool				Enabled();
 };

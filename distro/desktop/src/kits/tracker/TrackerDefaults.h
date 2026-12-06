@@ -34,6 +34,23 @@ static const bool kDefaultGenerateImageThumbnails = true;
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 static const bool kDefaultShowFolderSizes = true;
+
+// Icons on a grid, as Windows does: a dropped icon lands on the nearest
+// free grid spot (Command drops it freely), and "Arrange automatically"
+// keeps the icons in the "Arrange by" order. One setting for the Desktop
+// and every folder window; the notices carry "AlignToGrid" and
+// "AutoArrange".
+static const bool kDefaultAlignToGrid = true;
+static const bool kDefaultAutoArrange = false;
+static const uint32 kAlignToGridChanged = 'R5ag';
+static const uint32 kAutoArrangeChanged = 'R5aA';
+// the menu items next to Clean up
+static const uint32 kToggleAlignToGrid = 'R5gA';
+static const uint32 kToggleAutoArrange = 'R5gR';
+// To Tracker (application/x-vnd.Be-TRAK), also from the Settings page
+// Desktop and Deskbar: the bools "AlignToGrid" and "AutoArrange" that
+// change. The reply has both values; an empty message only asks.
+static const uint32 kGridSettings = 'R5gs';
 // SPDX-SnippetEnd
 
 static const int32 kDefaultRecentApplications = 10;

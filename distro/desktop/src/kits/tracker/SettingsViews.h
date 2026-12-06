@@ -107,6 +107,11 @@ public:
 
 	virtual void MessageReceived(BMessage* message);
 	virtual void AttachedToWindow();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	virtual void DetachedFromWindow();
+// SPDX-SnippetEnd
 
 	virtual void SetDefaults();
 	virtual bool IsDefaultable() const;
@@ -128,6 +133,8 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	BCheckBox* fShowFolderSizesCheckBox;
+	BCheckBox* fAlignToGridCheckBox;
+	BCheckBox* fAutoArrangeCheckBox;
 // SPDX-SnippetEnd
 
 	bool fShowFullPathInTitleBar;
@@ -142,6 +149,8 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	bool fShowFolderSizes;
+	bool fAlignToGrid;
+	bool fAutoArrange;
 // SPDX-SnippetEnd
 
 	typedef SettingsView _inherited;
