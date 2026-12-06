@@ -51,6 +51,16 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 	}
 }
 
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The catalog step reads STXTTranslator.cpp outside the architecture
+# block above, so it needs the ICU headers here too.
+UseBuildFeatureHeaders icu ;
+Includes [ FGristFiles STXTTranslator.cpp ]
+	: [ BuildFeatureAttribute icu : headers ] ;
+# SPDX-SnippetEnd
+
 DoCatalogs STXTTranslator :
 	x-vnd.Haiku-STXTTranslator
 	:

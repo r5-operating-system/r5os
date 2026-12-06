@@ -146,8 +146,7 @@ check_thumbnail(const char* path, const char* name)
 	sAlarm = 0;
 	signal(SIGALRM, on_alarm);
 	if (sigsetjmp(sJump, 1) != 0) {
-		printf("FAIL %s thumbnail hung
-", name);
+		printf("FAIL %s thumbnail hung\n", name);
 		return false;
 	}
 	alarm(20);
@@ -159,8 +158,7 @@ check_thumbnail(const char* path, const char* name)
 			&out, B_TRANSLATOR_BITMAP);
 	}
 	alarm(0);
-	printf("ok %s thumbnail 0x%lx
-", name, (unsigned long)status);
+	printf("ok %s thumbnail 0x%lx\n", name, (unsigned long)status);
 	return true;
 }
 
@@ -980,7 +978,7 @@ main(int argc, char** argv)
 		"sections.docx", "sections.odt",
 		"thumbnail-nested.docx", "thumbnail-nested.odt", "change-loop.odt",
 		"deep-choice.docx", "deep-annotation.odt", "huge-space.odt",
-		"header-rows.odt",
+		"header-rows.odt", "equation-deep.docx", "equation-matrix.docx",
 		NULL
 	};
 	bool ok = true;

@@ -353,6 +353,30 @@ def write_round8_samples():
         "<table:table-row><table:table-cell><text:p>b</text:p></table:table-cell>"
         "</table:table-row></table:table>")))
 
+    # Round 8 equations: 20000 nested fractions (past kMaxDepth), and a
+    # matrix of 2000 rows of 200 cells (past kMaxMatrixRows and
+    # kMaxMatrixColumns). The reader cuts both; the layout stays within
+    # kMaxLayoutNodes.
+    def omml(math):
+        return (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+            ' xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+            "<w:body><w:p><w:r><w:t>x</w:t></w:r><m:oMath>" + math
+            + "</m:oMath></w:p></w:body></w:document>").encode("utf-8")
+    fraction = ("<m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den>" * 20000
+        + "<m:r><m:t>2</m:t></m:r>" + "</m:den></m:f>" * 20000)
+    write("equation-deep.docx", docx(omml(fraction)))
+    row = "<m:mr>" + "<m:e><m:r><m:t>a</m:t></m:r></m:e>" * 200 + "</m:mr>"
+    write("equation-matrix.docx", docx(omml("<m:m>" + row * 2000 + "</m:m>")))
+    # A plain one for the screenshot: the quadratic formula.
+    write("equation.docx", docx(omml(
+        "<m:r><m:t>x=</m:t></m:r><m:f><m:num><m:r><m:t>-b\u00b1</m:t></m:r>"
+        "<m:rad><m:radPr><m:degHide m:val=\"1\"/></m:radPr><m:deg/><m:e>"
+        "<m:sSup><m:e><m:r><m:t>b</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t>"
+        "</m:r></m:sup></m:sSup><m:r><m:t>-4ac</m:t></m:r></m:e></m:rad>"
+        "</m:num><m:den><m:r><m:t>2a</m:t></m:r></m:den></m:f>")))
+
 
 if __name__ == "__main__":
     main()

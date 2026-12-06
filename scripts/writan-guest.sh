@@ -68,6 +68,15 @@ sleep 2
 echo "writan: key esc" > /dev/dprintf
 sleep 1
 
+for name in equation equation-matrix; do
+	hey application/x-vnd.R5-Writan QUIT >/dev/null 2>&1
+	sleep 1
+	/boot/system/apps/Writan /boot/home/hostile/$name.docx &
+	sleep 5
+	echo "writan: shot $name" > /dev/dprintf
+	sleep 2
+done
+
 if [ -f /boot/home/hostile/word.docx ]; then
 	hey application/x-vnd.R5-Writan QUIT >/dev/null 2>&1
 	sleep 1
