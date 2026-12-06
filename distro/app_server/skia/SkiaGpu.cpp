@@ -716,6 +716,9 @@ struct WorkItem {
 	void*				cookie;
 	bool				read;
 	bool				delivered;
+	// 6 Dec 2026, under SkiaGpu::fTargetLock: Drawn() or DeliveryFailed()
+	// of this item is going on without that lock
+	bool				delivering = false;
 	// M13 step 2: a window's image, which stays on the GPU
 	BReference<SkiaImage> image;
 };
@@ -739,6 +742,8 @@ read_done(SkImage::ReadPixelsContext context,
 SkiaGpu::SkiaGpu()
 	:
 	fLock("skia gpu"),
+	fRunLock("skia run"),
+	fTargetLock("skia targets"),
 	fTargets(20),
 	fInFlight(NULL),
 	fWaitingUnlocked(false),
@@ -759,8 +764,8 @@ SkiaGpu::SkiaGpu()
 	fComposeBlocked(0),
 	fTicket(0),
 	fDone(0),
-	fDoneSem(-1),
 	fWaiters(0),
+	fWaitLock("skia waiters"),
 	fStatsLock("skia stats"),
 	fSampleCount(0),
 	fQueueFamily(0),
@@ -769,15 +774,12 @@ SkiaGpu::SkiaGpu()
 	fRunSubmitted(false),
 	fPipelinesSynced(0)
 {
-	fDoneSem = create_sem(0, "skia done");
 }
 
 
 SkiaGpu::~SkiaGpu()
 {
 	DestroyContext();
-	if (fDoneSem >= 0)
-		delete_sem(fDoneSem);
 }
 
 
@@ -804,9 +806,13 @@ SkiaGpu::DestroyContext()
 	// M13 step 2: what the session compiled, for the next boot
 	if (fContext != NULL)
 		((GraphiteContext*)fContext)->syncPipelineData(kPipelineDataLargest);
+	// 6 Dec 2026 (audit A1-7): the items of a failed run hold surfaces of
+	// recorders and recordings of the context: they go first, then the
+	// recorders whose deletion waited for a run, then the context
+	sLeftovers.clear();
+	_DeleteDeadRecorders();
 	delete (GraphiteContext*)fContext;
 	fContext = NULL;
-	sLeftovers.clear();
 	_DestroySemaphores();
 	SkiaBackend* backend = (SkiaBackend*)fBackend;
 	if (backend != NULL)
@@ -831,7 +837,7 @@ SkiaGpu::Create(const skia_vulkan_device& device, bool forceFail,
 	atomic_add(&sImageGeneration, 1);
 	SkiaGpu* gpu = new(std::nothrow) SkiaGpu;
 	SkiaBackend* backend = new(std::nothrow) SkiaBackend;
-	if (gpu == NULL || backend == NULL || gpu->fDoneSem < 0) {
+	if (gpu == NULL || backend == NULL) {
 		delete gpu;
 		delete backend;
 		*_reason = "no memory";
@@ -1288,17 +1294,39 @@ SkiaGpu::NewRecorder()
 void
 SkiaGpu::DeleteRecorder(void* recorder)
 {
-	BAutolock _(fLock);
-	if (atomic_get(&fAbandoned) != 0)
+	if (recorder == NULL || atomic_get(&fAbandoned) != 0)
 		return;
-	delete (Recorder*)recorder;
+	// 6 Dec 2026 (audit A1-5, A4-6): a closing window (~Window holds the
+	// compositor's entry lock) no longer waits for the run that holds
+	// fLock; a run's items may still hold surfaces of this recorder
+	{
+		BAutolock _(fTargetLock);
+		fDeadRecorders.push_back(recorder);
+	}
+	Wake();
+}
+
+
+void
+SkiaGpu::_DeleteDeadRecorders()
+{
+	std::vector<void*> dead;
+	{
+		BAutolock _(fTargetLock);
+		// a run in flight still holds surfaces of these recorders
+		if (fInFlight != NULL || !sLeftovers.empty())
+			return;
+		dead.swap(fDeadRecorders);
+	}
+	for (size_t i = 0; i < dead.size(); i++)
+		delete (Recorder*)dead[i];
 }
 
 
 void
 SkiaGpu::AddTarget(SkiaTarget* target)
 {
-	BAutolock _(fLock);
+	BAutolock _(fTargetLock);
 	fTargets.AddItem(target);
 }
 
@@ -1306,26 +1334,32 @@ SkiaGpu::AddTarget(SkiaTarget* target)
 void
 SkiaGpu::RemoveTarget(SkiaTarget* target)
 {
-	BAutolock _(fLock);
+	BAutolock _(fTargetLock);
 	fTargets.RemoveItem(target);
-	// M13 step 4: a run that waits for its fence without the lock does not
-	// touch this target afterwards (it is deleted after this call); its
-	// surface goes under the target's lock, before its recorder does
-	if (fInFlight != NULL) {
+	// M13 step 4: the run does not touch this target afterwards (it is
+	// deleted after this call). 6 Dec 2026: the run lets go of the item's
+	// surface itself; its recorder is only deleted after the run
+	// (DeleteRecorder()). A delivery to this target that is going on
+	// right now is waited for.
+	while (fInFlight != NULL) {
 		std::vector<std::unique_ptr<WorkItem>>& items
 			= *(std::vector<std::unique_ptr<WorkItem>>*)fInFlight;
+		bool busy = false;
 		for (size_t i = 0; i < items.size(); i++) {
+			// NULL: moved to sLeftovers or let go after a lost device
 			WorkItem* item = items[i].get();
-			if (item->target != target)
+			if (item == NULL || item->target != target)
 				continue;
-			// the target is going away: its surface goes before its
-			// recorder, also when its lock cannot be had
-			bool locked = target->Lock();
-			item->surface.reset();
-			if (locked)
-				target->Unlock();
-			item->target = NULL;
+			if (item->delivering)
+				busy = true;
+			else
+				item->target = NULL;
 		}
+		if (!busy)
+			break;
+		fTargetLock.Unlock();
+		snooze(500);
+		fTargetLock.Lock();
 	}
 }
 
@@ -1355,10 +1389,16 @@ SkiaGpu::RunWork(const char** _reason)
 	// 4 Dec 2026: a drawing call on the thread that runs the work (none
 	// today) must never wait for a run (SkiaDrawingEngine::Draw)
 	fRunThread = find_thread(NULL);
+	// 6 Dec 2026: one run at a time, also when compose threads run the
+	// work (no draw thread): fInFlight names the items of one run
+	BAutolock runLock(fRunLock);
 	BAutolock _(fLock);
 	// a target that records from now on wakes the thread again
 	atomic_set(&fWakeRequested, 0);
-	int64 ticket = atomic_get64(&fTicket);
+	// 6 Dec 2026: a ticket of this run's own. A Finish() that asked
+	// before this point has a ticket at most this one, one that asks
+	// later has a higher one, and SkiaTarget::SnapTicket() names this run.
+	int64 ticket = atomic_add64(&fTicket, 1) + 1;
 	GraphiteContext* context = (GraphiteContext*)fContext;
 	if (fShutDown || context == NULL) {
 		atomic_set64(&fDone, ticket);
@@ -1431,11 +1471,26 @@ SkiaGpu::RunWork(const char** _reason)
 	// finished work calls Graphite's release procs (the window images it
 	// let go of) here
 	context->checkAsyncWorkCompletion();
+	// 6 Dec 2026: the recorders of closed windows, now that no run holds
+	// their surfaces
+	_DeleteDeadRecorders();
 
 	bigtime_t profileStart = system_time();
 	// a Finish() waits for everything drawn so far: no window is held
 	bool holds = atomic_get(&fWaiters) == 0;
 	std::vector<std::unique_ptr<WorkItem>> items;
+	// 6 Dec 2026 (audit A4-6): the items are in fInFlight from the snap to
+	// the end of the run, under fTargetLock, for RemoveTarget()
+	struct InFlight {
+		BLocker& lock;
+		void*& inFlight;
+		~InFlight()
+		{
+			BAutolock _(lock);
+			inFlight = NULL;
+		}
+	} inFlight = { fTargetLock, fInFlight };
+	fTargetLock.Lock();
 	for (int32 i = 0; i < fTargets.CountItems(); i++) {
 		SkiaTarget* target = fTargets.ItemAt(i);
 		if (!target->Lock())
@@ -1446,6 +1501,7 @@ SkiaGpu::RunWork(const char** _reason)
 			if (item) {
 				item->target = target;
 				item->recording = target->Snap(item->damage, &item->firstDraw);
+				target->SetSnapTicket(ticket);
 				item->left = target->Left();
 				item->top = target->Top();
 				item->surface = sk_ref_sp(target->Surface());
@@ -1463,6 +1519,8 @@ SkiaGpu::RunWork(const char** _reason)
 		}
 		target->Unlock();
 	}
+	fInFlight = &items;
+	fTargetLock.Unlock();
 
 	bigtime_t profileSnapped = system_time();
 	if (!items.empty()) {
@@ -1617,7 +1675,6 @@ SkiaGpu::RunWork(const char** _reason)
 				if (result == VK_TIMEOUT) {
 					bool unlock = fLock.CountLocks() == 1;
 					if (unlock) {
-						fInFlight = &items;
 						fWaitingUnlocked = true;
 						fLock.Unlock();
 					}
@@ -1630,7 +1687,6 @@ SkiaGpu::RunWork(const char** _reason)
 					} while (result == VK_TIMEOUT);
 					if (unlock) {
 						fLock.Lock();
-						fInFlight = NULL;
 						fWaitingUnlocked = false;
 					}
 				}
@@ -1668,32 +1724,56 @@ SkiaGpu::RunWork(const char** _reason)
 
 	bigtime_t now = system_time();
 	bool windowDrawn = false;
+	// 6 Dec 2026 (audit A1-5, A4-6): the delivery takes each window's
+	// parallel access and the compositor's damage lock; without fLock, so
+	// a window that opens (NewRecorder()) does not wait for it, and under
+	// fTargetLock only to read the item's target
+	bool unlockDelivery = !items.empty() && fLock.CountLocks() == 1;
+	if (unlockDelivery) {
+		fWaitingUnlocked = true;
+		fLock.Unlock();
+	}
 	for (size_t i = 0; i < items.size(); i++) {
 		WorkItem* item = items[i].get();
 		if (item->image.IsSet())
 			windowDrawn = true;
+		SkiaTarget* target;
+		{
+			BAutolock _(fTargetLock);
+			target = item->target;
+			if (target != NULL)
+				item->delivering = true;
+		}
 		// M13 step 4: removed while the run waited for its fence (the
 		// targets' cookies hold nothing that must be released); after a
-		// Shutdown() during that wait no target gets a damage any more
-		if (item->target == NULL)
+		// Shutdown() during that wait no target gets a damage any more.
+		// The surface goes now; its recorder is deleted after this run.
+		if (target == NULL) {
+			item->surface.reset();
 			continue;
+		}
 		if (item->image.IsSet() && ok && !fShutDown) {
 			// the semaphore is signalled first, then the damage goes out:
 			// the compose that takes it waits for this run on the GPU
-			item->target->Drawn(item->cookie, item->damage,
-				item->image.Get());
+			target->Drawn(item->cookie, item->damage, item->image.Get());
 			item->delivered = true;
 		}
 		if (!item->delivered)
-			item->target->DeliveryFailed(item->cookie);
+			target->DeliveryFailed(item->cookie);
 		else if (item->firstDraw > 0)
 			AddDrawSample(now - item->firstDraw);
 		// the surface belongs to the target's recorder: let it go under
 		// the target's lock
-		if (item->target->Lock()) {
+		if (target->Lock()) {
 			item->surface.reset();
-			item->target->Unlock();
+			target->Unlock();
 		}
+		BAutolock _(fTargetLock);
+		item->delivering = false;
+	}
+	if (unlockDelivery) {
+		fLock.Lock();
+		fWaitingUnlocked = false;
 	}
 
 	if (!ok) {
@@ -1727,12 +1807,38 @@ SkiaGpu::PendingLimit() const
 }
 
 
+int64
+SkiaGpu::RunPixelBudget() const
+{
+	// about eight full windows of 1920 by 1080; a run of that much
+	// drawing takes well under a second on Lavapipe at 4 CPUs
+	static const int64 kRunPixels = 16 * 1024 * 1024;
+	return kRunPixels;
+}
+
+
 status_t
 SkiaGpu::Finish(bigtime_t timeout)
 {
 	if (fShutDown)
 		return B_ERROR;
-	int64 ticket = atomic_add64(&fTicket, 1) + 1;
+	return WaitTicket(atomic_add64(&fTicket, 1) + 1, timeout);
+}
+
+
+status_t
+SkiaGpu::WaitTicket(int64 ticket, bigtime_t timeout)
+{
+	if (fShutDown)
+		return B_ERROR;
+	if (atomic_get64(&fDone) >= ticket)
+		return B_OK;
+	sem_id sem = create_sem(0, "skia wait");
+	if (sem < 0)
+		return sem;
+	fWaitLock.Lock();
+	fWaitSems.push_back(sem);
+	fWaitLock.Unlock();
 	atomic_add(&fWaiters, 1);
 	Wake();
 	bigtime_t deadline = system_time() + timeout;
@@ -1750,13 +1856,20 @@ SkiaGpu::Finish(bigtime_t timeout)
 			status = B_TIMED_OUT;
 			break;
 		}
-		if (acquire_sem_etc(fDoneSem, 1, B_RELATIVE_TIMEOUT, left)
-				== B_TIMED_OUT) {
-			status = B_TIMED_OUT;
+		// a release is for this waiter alone: an extra count from a run
+		// that ended meanwhile only makes one more check of fDone
+		acquire_sem_etc(sem, 1, B_RELATIVE_TIMEOUT, left);
+	}
+	atomic_add(&fWaiters, -1);
+	fWaitLock.Lock();
+	for (size_t i = 0; i < fWaitSems.size(); i++) {
+		if (fWaitSems[i] == sem) {
+			fWaitSems.erase(fWaitSems.begin() + i);
 			break;
 		}
 	}
-	atomic_add(&fWaiters, -1);
+	fWaitLock.Unlock();
+	delete_sem(sem);
 	if (fShutDown)
 		return B_ERROR;
 	return status;
@@ -1788,8 +1901,8 @@ SkiaGpu::Abandon()
 	atomic_set(&fAbandoned, 1);
 	// A run may be between its unlock and the fence. Its surfaces stay
 	// with the leaked recorder; do not reset them from here.
-	fInFlight = NULL;
 	fWaitingUnlocked = false;
+	BAutolock targetLock(fTargetLock);
 	for (int32 i = 0; i < fTargets.CountItems(); i++) {
 		SkiaTarget* target = fTargets.ItemAt(i);
 		if (target->Lock()) {
@@ -1811,13 +1924,17 @@ SkiaGpu::Shutdown()
 	if (atomic_get(&fAbandoned) != 0 || fShutDown)
 		return;
 	// M13 step 4: a run that waits for its fence without the lock holds
-	// surfaces of the targets; they go before the recorders do
+	// surfaces of the targets; they go before the recorders do. 6 Dec
+	// 2026: not an item being delivered right now (the run resets it).
+	BAutolock targetLock(fTargetLock);
 	if (fInFlight != NULL) {
 		std::vector<std::unique_ptr<WorkItem>>& items
 			= *(std::vector<std::unique_ptr<WorkItem>>*)fInFlight;
 		for (size_t i = 0; i < items.size(); i++) {
+			if (items[i] == NULL)
+				continue;
 			SkiaTarget* target = items[i]->target;
-			if (target != NULL && target->Lock()) {
+			if (target != NULL && !items[i]->delivering && target->Lock()) {
 				items[i]->surface.reset();
 				target->Unlock();
 			}
@@ -1830,6 +1947,9 @@ SkiaGpu::Shutdown()
 			target->Unlock();
 		}
 	}
+	// 6 Dec 2026: the recorders DropGpu() let go of, unless a run still
+	// holds surfaces of them (then DestroyContext() does it)
+	_DeleteDeadRecorders();
 	fShutDown = true;
 	atomic_set64(&fDone, atomic_get64(&fTicket));
 	// M13 step 4: the warm-up waits for nothing any more
@@ -1841,9 +1961,9 @@ SkiaGpu::Shutdown()
 void
 SkiaGpu::_ReleaseWaiters()
 {
-	int32 waiters = atomic_get(&fWaiters);
-	if (waiters > 0)
-		release_sem_etc(fDoneSem, waiters, 0);
+	BAutolock _(fWaitLock);
+	for (size_t i = 0; i < fWaitSems.size(); i++)
+		release_sem_etc(fWaitSems[i], 1, B_DO_NOT_RESCHEDULE);
 }
 
 

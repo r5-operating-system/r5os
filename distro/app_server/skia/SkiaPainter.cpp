@@ -983,7 +983,10 @@ SkiaTarget::Snap(BRegion& screenDamage, bigtime_t* _firstDraw)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// 4 Dec 2026: what was drawn so far goes into this run
+	SkiaGpu::Profile(SkiaGpu::kCountPendingBytes, (int64)fPendingBytes);
+	SkiaGpu::Profile(SkiaGpu::kCountPendingPixels, fPendingPixels);
 	fPendingBytes = 0;
+	fPendingPixels = 0;
 	fThrottleOff = false;
 	// SPDX-SnippetEnd
 	if (fRecorder == NULL)
@@ -1000,6 +1003,14 @@ SkiaTarget::AddPendingBytes(int32 width, int32 height)
 {
 	if (width > 0 && height > 0)
 		fPendingBytes += (size_t)width * (size_t)height * 4;
+}
+
+
+void
+SkiaTarget::AddPendingPixels(int32 width, int32 height)
+{
+	if (width > 0 && height > 0)
+		fPendingPixels += (int64)width * height;
 }
 // SPDX-SnippetEnd
 
@@ -1479,6 +1490,8 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 		clipping_rect r = rects.RectAtInt(i);
 		canvas->drawIRect(SkIRect::MakeLTRB(r.left, r.top, r.right + 1,
 			r.bottom + 1), paint);
+		// 6 Dec 2026 (audit A4-5): work for the next run, not memory
+		fTarget->AddPendingPixels(r.right - r.left + 1, r.bottom - r.top + 1);
 	}
 	fTarget->AddDamage(rects);
 	return true;
@@ -1699,6 +1712,8 @@ SkiaPainter::_FillSolid(const BRegion& region, const rgb_color& color,
 		clipping_rect r = rects.RectAtInt(i);
 		canvas->drawIRect(SkIRect::MakeLTRB(r.left, r.top, r.right + 1,
 			r.bottom + 1), paint);
+		// 6 Dec 2026 (audit A4-5): work for the next run, not memory
+		fTarget->AddPendingPixels(r.right - r.left + 1, r.bottom - r.top + 1);
 	}
 	fTarget->AddDamage(rects);
 }
@@ -1782,6 +1797,8 @@ SkiaPainter::_DirectDraw(const SkIRect& _bounds, const SkMatrix& matrix,
 	SkCanvas* canvas = fTarget->Canvas();
 	for (int32 i = 0; i < rects.CountRects(); i++) {
 		clipping_rect r = rects.RectAtInt(i);
+		// 6 Dec 2026 (audit A4-5): work for the next run, not memory
+		fTarget->AddPendingPixels(r.right - r.left + 1, r.bottom - r.top + 1);
 		canvas->save();
 		canvas->clipIRect(SkIRect::MakeLTRB(r.left, r.top, r.right + 1,
 			r.bottom + 1));

@@ -4561,6 +4561,20 @@ ServerWindow::_MessageLooper()
 		}
 
 		Unlock();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// 6 Dec 2026 (audit A1-1): the GPU drawing's throttle waits here,
+		// with neither the Desktop's lock nor this window's held, so a
+		// window that opens or closes meanwhile does not queue behind it
+		if (!quitLoop) {
+			DrawingEngine* engine = fWindow != NULL
+				? fWindow->GetDrawingEngine() : NULL;
+			if (engine != NULL)
+				engine->WaitForPendingWork();
+		}
+// SPDX-SnippetEnd
 	}
 
 	// We were asked to quit the message loop - either on request or because of

@@ -164,6 +164,21 @@ public:
 	// compose), no further wait until the next Snap().
 			void				SetThrottleOff() { fThrottleOff = true; }
 			bool				ThrottleOff() const { return fThrottleOff; }
+	// 6 Dec 2026 (audit A4-4, 1.1): the ticket of the run that took the
+	// last Snap(); SkiaGpu::RunWork sets it under the lock. The drawing
+	// thread waits for that run only.
+			void				SetSnapTicket(int64 ticket)
+									{ fSnapTicket = ticket; }
+			int64				SnapTicket() const { return fSnapTicket; }
+	// 6 Dec 2026 (audit A4-5): the pixels drawn since the last Snap(),
+	// every draw, also the one-colour fills PendingBytes() leaves out.
+	// Not memory: the work the next run has. Over SkiaGpu::
+	// RunPixelBudget() the drawing asks for a run (SkiaGpu::Wake()) and
+	// never waits, so a run stays short for the windows behind it. Both
+	// counters go to the gpu_debug draw profile at the snap.
+			void				AddPendingPixels(int32 width, int32 height);
+			int64				PendingPixels() const
+									{ return fPendingPixels; }
 	// The calling thread still holds the lock (a nested drawing call).
 			bool				IsLockedByCaller() const
 									{ return fLock.IsLocked(); }
@@ -252,6 +267,8 @@ protected:
 			size_t				fTextureBytes = 0;
 			size_t				fPendingBytes = 0;
 			bool				fThrottleOff = false;
+			int64				fSnapTicket = 0;
+			int64				fPendingPixels = 0;
 };
 
 

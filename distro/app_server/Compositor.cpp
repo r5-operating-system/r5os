@@ -2520,8 +2520,15 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	// is done, so both read the same pixels. The window lock is never
 	// held here.
 	if (compare) {
+		// 6 Dec 2026 (audit 1.2): a drawing thread that waits for a run
+		// inside a message holds its window's parallel access, and the run
+		// delivers through that lock: waiters give up while this waits
+		if (fSkia != NULL)
+			fSkia->SetComposeBlocked(true);
 		for (int32 i = 0; i < layers.CountItems(); i++)
 			layers.ItemAt(i)->entry->iface->LockExclusiveAccess();
+		if (fSkia != NULL)
+			fSkia->SetComposeBlocked(false);
 	}
 
 	vk->vkResetCommandBuffer(vk->commands, 0);
@@ -3800,6 +3807,17 @@ Compositor::_Report()
 			" us async_check %" B_PRId64 " us",
 			p[SkiaGpu::kTimeFenceWait] / runs,
 			p[SkiaGpu::kTimeAsyncCheck] / runs);
+		// 6 Dec 2026 (audit A4-5): what the throttle counted per run, and
+		// how often drawing threads waited (inside a message: the memory
+		// guard of one long message such as a picture)
+		log_line("draw profile throttle pending %" B_PRId64 " KB %" B_PRId64
+			" kpixels per run, waits %" B_PRId64 " (inside %" B_PRId64 ")"
+			" %" B_PRId64 " ms",
+			p[SkiaGpu::kCountPendingBytes] / runs / 1024,
+			p[SkiaGpu::kCountPendingPixels] / runs / 1000,
+			p[SkiaGpu::kCountThrottleWait],
+			p[SkiaGpu::kCountThrottleWaitInside],
+			p[SkiaGpu::kTimeThrottleWait] / 1000);
 	} else {
 		bigtime_t drawMedian = 0;
 		int32 drawCount = 0;

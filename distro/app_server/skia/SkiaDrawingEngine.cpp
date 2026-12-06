@@ -251,18 +251,27 @@ public:
 		// update, and an update held longer than 100 ms, wake as before,
 		// so the input latency stays.
 		bool held = false;
-		bool overLimit = false;
+		int32 throttle = kThrottleNone;
+		int64 ticket = 0;
 		if (fLocked) {
 			if (fDirty.CountRects() > 0 && fEngine->fPixelBitmap != NULL)
 				fEngine->fPixelBitmap->PixelsChanged();
 			held = fEngine->fTarget->Held(system_time());
-			overLimit = fEngine->_OverPendingLimit();
+			throttle = fEngine->_Throttle(&ticket);
 			fEngine->fTarget->Unlock();
 		}
-		if (!held)
+		// 6 Dec 2026 (audit A4-5): a target over its run budget asks for
+		// a run also inside an update
+		if (!held || throttle != kThrottleNone)
 			fEngine->_Wake();
-		if (overLimit)
-			fEngine->_WaitForPending();
+		// 6 Dec 2026 (audit A1-1): this runs inside a message, with the
+		// Desktop's read lock and the window's parallel access held. Only
+		// the memory guard of one long message waits here; every other
+		// wait is left for WaitForPendingWork(), between messages.
+		if (throttle == kThrottleLater)
+			atomic_set(&fEngine->fWaitLater, 1);
+		else if (throttle == kThrottleRun || throttle == kThrottleAll)
+			fEngine->_WaitForTicket(ticket, true);
 	}
 
 	bool IsDirty() const
@@ -289,6 +298,7 @@ SkiaDrawingEngine::SkiaDrawingEngine(WindowHWInterface* windowInterface,
 	fCompositor(compositor),
 	fGpu(gpu),
 	fOnGpu(false),
+	fWaitLater(0),
 	fTrackedBitmap(NULL),
 	fPixelBitmap(NULL),
 	fCpuFirst(0),
@@ -319,6 +329,7 @@ SkiaDrawingEngine::SkiaDrawingEngine(HWInterface* lockInterface,
 	fCompositor(NULL),
 	fGpu(ownedTarget != NULL ? ownedTarget->Gpu() : NULL),
 	fOnGpu(false),
+	fWaitLater(0),
 	fTrackedBitmap(NULL),
 	fPixelBitmap(NULL),
 	fCpuFirst(0),
@@ -430,16 +441,40 @@ SkiaDrawingEngine::_Wake()
 	while the CPU device still ran the run before, so the copies of the
 	next picture piled up without a bound. Painter draws synchronously.
 */
-bool
-SkiaDrawingEngine::_OverPendingLimit() const
+int32
+SkiaDrawingEngine::_Throttle(int64* _ticket)
 {
-	return fOnGpu && fGpu != NULL && !fTarget->ThrottleOff()
-		&& fTarget->PendingBytes() > fGpu->PendingLimit();
+	if (!fOnGpu || fGpu == NULL)
+		return kThrottleNone;
+	size_t limit = fGpu->PendingLimit();
+	size_t pending = fTarget->PendingBytes();
+	bool overPixels = fTarget->PendingPixels() > fGpu->RunPixelBudget();
+	if (fTarget->ThrottleOff() || pending <= limit)
+		return overPixels ? kThrottleWake : kThrottleNone;
+	// 6 Dec 2026 (audit A1-1, A4-4): over the limit the drawing thread
+	// waits for the run that took this target's last snap, so one run can
+	// be on the GPU while the next part is recorded. Normally that wait is
+	// between two messages, without any lock (WaitForPendingWork()). One
+	// message that draws far more (a long BPicture, the app_quit_stress
+	// blocker) cannot wait that long: at twice the limit it waits for the
+	// run of its last snap now, and at four times the limit for
+	// everything it drew, as before 6 Dec, so no program can make
+	// app_server run out of memory with a single message.
+	if (pending > 4 * limit) {
+		*_ticket = 0;
+		return kThrottleAll;
+	}
+	if (pending > 2 * limit && !fGpu->TicketDone(fTarget->SnapTicket())) {
+		*_ticket = fTarget->SnapTicket();
+		return kThrottleRun;
+	}
+	return kThrottleLater;
 }
 
 
-/*!	Without the target's lock: waits for the run that takes this target's
-	drawing, as a read point does (ReadBitmap(), skia_offscreen_sync()).
+/*!	The throttle's wait (4 Dec 2026), without the target's lock: for the
+	run of  ticket, or with ticket 0 for a run that covers everything
+	drawn so far.  inside is true inside a message (locks held).
 	A nested drawing call (the lock still held) and the thread of the run
 	itself do not wait.
 	The wait goes on as long as runs finish: on Lavapipe one run can take
@@ -453,21 +488,31 @@ SkiaDrawingEngine::_OverPendingLimit() const
 	waiting for the windows, a target without an image that no run snaps)
 	turns the wait off until the next snap, so a blocked run costs one
 	wait, not one per call.
+	6 Dec 2026 (audit 1.1): the ticket is taken once; a new ticket per
+	timeout made every timeout wait for one more whole run.
 */
 void
-SkiaDrawingEngine::_WaitForPending()
+SkiaDrawingEngine::_WaitForTicket(int64 ticket, bool inside)
 {
 	static const bigtime_t kStuckWait = 5000000;
 	if (fGpu == NULL || fTarget->IsLockedByCaller() || fGpu->IsRunThread())
 		return;
+	if (ticket == 0)
+		ticket = fGpu->AskTicket();
+	if (fGpu->TicketDone(ticket))
+		return;
+	SkiaGpu::Profile(inside ? SkiaGpu::kCountThrottleWaitInside
+		: SkiaGpu::kCountThrottleWait);
+	bigtime_t start = system_time();
 	status_t status;
 	while (true) {
 		int64 done = fGpu->DoneTicket();
-		status = fGpu->Finish(kStuckWait);
+		status = fGpu->WaitTicket(ticket, kStuckWait);
 		if (status != B_TIMED_OUT || fGpu->DoneTicket() == done)
 			break;
 	}
-	if (!fTarget->Lock())
+	SkiaGpu::Profile(SkiaGpu::kTimeThrottleWait, system_time() - start);
+	if (status == B_OK || !fTarget->Lock())
 		return;
 	size_t pending = fTarget->PendingBytes();
 	if (pending > fGpu->PendingLimit()) {
@@ -477,6 +522,31 @@ SkiaDrawingEngine::_WaitForPending()
 			pending >> 20);
 	}
 	fTarget->Unlock();
+}
+
+
+/*!	6 Dec 2026 (audit A1-1, 1.1, 1.2): ServerWindow calls this between
+	two batches of messages, with no lock held, so a closing window or a
+	new one (the Desktop's write lock) never waits behind this thread's
+	wait for the GPU. Waits for the run of the target's last snap when a
+	drawing call went over the limit since the last call.
+*/
+void
+SkiaDrawingEngine::WaitForPendingWork()
+{
+	if (atomic_get_and_set(&fWaitLater, 0) == 0)
+		return;
+	if (!fOnGpu || fGpu == NULL || !fTarget->Lock())
+		return;
+	int64 ticket = fTarget->SnapTicket();
+	bool over = !fTarget->ThrottleOff()
+		&& fTarget->PendingBytes() > fGpu->PendingLimit();
+	fTarget->Unlock();
+	if (!over)
+		return;
+	_WaitForTicket(ticket, false);
+	// what was drawn meanwhile goes into the next run
+	_Wake();
 }
 
 

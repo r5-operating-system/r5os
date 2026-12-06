@@ -65,6 +65,9 @@ public:
 	virtual	void				FrameBufferChanged();
 
 	virtual	void				SetCopyToFrontEnabled(bool enable);
+	// 6 Dec 2026 (audit A1-1, 1.1, 1.2): the throttle's wait, called by
+	// ServerWindow between two batches of messages with no lock held.
+	virtual	void				WaitForPendingWork();
 	// The compositor took the window's buffer back (an off-screen window)
 			void				ReleaseBuffer();
 	virtual	void				CopyToFront(BRegion& region);
@@ -190,9 +193,20 @@ private:
 			bool				_Gpu() const;
 			void				_Wake();
 			// 4 Dec 2026: wait for a run when the drawing since the last
-			// one holds too much GPU memory (SkiaTarget::PendingBytes())
-			bool				_OverPendingLimit() const;
-			void				_WaitForPending();
+			// one holds too much GPU memory (SkiaTarget::PendingBytes()).
+			// 6 Dec 2026: under the target's lock, what the drawing call
+			// that just ended needs (kThrottle*); the wait itself is
+			// without the target's lock.
+			int32				_Throttle(int64* _ticket);
+			void				_WaitForTicket(int64 ticket, bool inside);
+
+			enum {
+				kThrottleNone = 0,
+				kThrottleWake,		// a run, no wait (run pixel budget)
+				kThrottleLater,		// wait between messages
+				kThrottleRun,		// now: the run of the last snap
+				kThrottleAll		// now: everything drawn so far
+			};
 
 private:
 			SkiaPainter*		fSkia;
@@ -202,6 +216,9 @@ private:
 			Compositor*			fCompositor;
 			SkiaGpu*			fGpu;
 			bool				fOnGpu;
+			// set by a drawing call over the limit, taken by
+			// WaitForPendingWork()
+			int32				fWaitLater;
 			ServerBitmap*		fTrackedBitmap;
 			ServerBitmap*		fPixelBitmap;
 	volatile bigtime_t			fCpuFirst;

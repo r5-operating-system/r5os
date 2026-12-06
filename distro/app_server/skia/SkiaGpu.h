@@ -117,11 +117,16 @@ public:
 			void				SetWaker(void (*wake)(void*), void* cookie);
 
 	// Any thread, no recorder lock held. The Recorder is opaque here
-	// (skgpu::graphite::Recorder*).
+	// (skgpu::graphite::Recorder*). 6 Dec 2026 (audit A1-5, A4-6):
+	// DeleteRecorder() does not wait for a run; the recorder is deleted
+	// by the next run (or DestroyContext()), after every surface of it.
 			void*				NewRecorder();
 			void				DeleteRecorder(void* recorder);
 
-	// Any thread, no recorder lock held.
+	// Any thread, no recorder lock held. 6 Dec 2026 (audit A1-5, A4-6):
+	// only under fTargetLock, so a window that opens or closes waits for
+	// no run; RemoveTarget() waits at most for the delivery to its own
+	// target that is going on.
 			void				AddTarget(SkiaTarget* target);
 			void				RemoveTarget(SkiaTarget* target);
 
@@ -145,11 +150,23 @@ public:
 	// (M11 decision 14: late is not a failure), B_ERROR once the GPU
 	// drawing is off.
 			status_t			Finish(bigtime_t timeout = 5000000);
+	// 6 Dec 2026 (audit 1.1, A4-4): waits for one ticket, as Finish()
+	// does, without asking for a new one. A target keeps the ticket of
+	// the run that took its last snap (SkiaTarget::SnapTicket()), so its
+	// drawing thread waits for that run only, while the next part of its
+	// drawing is recorded; a new ticket per timeout made the wait last a
+	// whole further run each time. Same results as Finish().
+			status_t			WaitTicket(int64 ticket,
+									bigtime_t timeout = 5000000);
 	// 4 Dec 2026 (app_server out of memory under Skia): the GPU memory a
 	// target's drawing may hold between two runs (SkiaTarget::
 	// PendingBytes()) before its drawing thread waits for a run. A quarter
 	// of the recorder budget, at least 64 MB.
 			size_t				PendingLimit() const;
+	// 6 Dec 2026 (audit A4-5): the pixels a target may draw before it
+	// asks for a run (SkiaTarget::PendingPixels()). Only a wake, never
+	// a wait: it keeps runs short, PendingLimit() keeps memory bounded.
+			int64				RunPixelBudget() const;
 	// The last ticket a finished run covered: it grows with every run, so
 	// a waiter can tell a slow run from one that does not finish.
 			int64				DoneTicket()
@@ -232,6 +249,14 @@ public:
 		kTimePath,
 		kCountBitmap,
 		kTimeBitmap,
+		// 6 Dec 2026 (audit A4-5): the two throttle measures of the
+		// targets at their snaps, summed; and the waits of the drawing
+		// threads (between messages, and inside one message)
+		kCountPendingBytes,
+		kCountPendingPixels,
+		kCountThrottleWait,
+		kCountThrottleWaitInside,
+		kTimeThrottleWait,
 		kProfileCount
 	};
 	static	void				SetDebug(bool debug);
@@ -285,14 +310,24 @@ private:
 			bool				_RunFenceBroken();
 			uint64				_Signal();
 			void				_DestroySemaphores();
+			// under fLock
+			void				_DeleteDeadRecorders();
 
 			BLocker				fLock;
 				// taken before any recorder lock, never after
+			// 6 Dec 2026: held by RunWork() for the whole run, before fLock
+			BLocker				fRunLock;
+			// 6 Dec 2026 (audit A4-6): fTargets, fInFlight, the items'
+			// target and delivering fields, and fDeadRecorders. Taken
+			// after fLock (when both), before any target lock.
+			BLocker				fTargetLock;
 			BObjectList<SkiaTarget, false> fTargets;
-			// M13 step 4, under fLock: the items of the run whose fence
-			// RunWork() waits for without fLock (its WorkItem list), NULL
+			std::vector<void*>	fDeadRecorders;
+			// M13 step 4, under fTargetLock since 6 Dec 2026: the items of
+			// the run from its snap to its end (its WorkItem list), NULL
 			// otherwise; RemoveTarget() and Shutdown() let go of their
-			// targets in it. fWaitingUnlocked: that wait is going on.
+			// targets in it. fWaitingUnlocked: RunWork() waits for its
+			// fence or delivers without fLock.
 			void*				fInFlight;
 			bool				fWaitingUnlocked;
 			bool				fOnCpu;
@@ -316,11 +351,19 @@ private:
 	const char* volatile		fFailure;
 			int32				fComposeBlocked;
 
-			// Finish(): tickets handed out, and the last one done.
+			// Finish(): tickets handed out, and the last one done. Every
+			// RunWork() takes a ticket of its own (6 Dec 2026), so a run
+			// that started before a Finish() never counts as covering it.
 			int64				fTicket;
 			int64				fDone;
-			sem_id				fDoneSem;
 			int32				fWaiters;
+			// 6 Dec 2026 (audit 1.13, A1-2): one semaphore per waiting
+			// thread, under fWaitLock. A shared semaphore released once
+			// per waiter at every run end kept the counts of waiters that
+			// had already left on a timeout, and a later Finish() spun
+			// through them.
+			BLocker				fWaitLock;
+			std::vector<sem_id>	fWaitSems;
 
 			BLocker				fStatsLock;
 			bigtime_t			fSamples[256];
