@@ -138,6 +138,33 @@ open_one(const char* path, const char* name)
 }
 
 
+// Review #4933 2.1: asking for the picture of a file whose thumbnail is
+// another document ends at once with an error; it does not recurse.
+static bool
+check_thumbnail(const char* path, const char* name)
+{
+	sAlarm = 0;
+	signal(SIGALRM, on_alarm);
+	if (sigsetjmp(sJump, 1) != 0) {
+		printf("FAIL %s thumbnail hung
+", name);
+		return false;
+	}
+	alarm(20);
+	BFile file(path, B_READ_ONLY);
+	BMallocIO out;
+	status_t status = file.InitCheck();
+	if (status == B_OK) {
+		status = BTranslatorRoster::Default()->Translate(&file, NULL, NULL,
+			&out, B_TRANSLATOR_BITMAP);
+	}
+	alarm(0);
+	printf("ok %s thumbnail 0x%lx
+", name, (unsigned long)status);
+	return true;
+}
+
+
 static bool
 open_document(const char* path, BDocument& document)
 {
@@ -910,6 +937,24 @@ write_ui_files(const char* dir)
 	if (!write_file(cells, cellsPath.Path()))
 		return false;
 
+	// Review #4933 1.4: Replace all in a text with a comment, for the guest
+	// script. "alpha" twice, the comment on "beta".
+	BDocument comments(setup, text);
+	typed = BDocumentEdit::InsertText(&comments,
+		caret_range(comments.StartLocation()), "alpha beta alpha", text);
+	if (typed == NULL || history.Do(&comments, typed) != B_OK)
+		return false;
+	document_extent beta = caret_range(comments.StartLocation());
+	beta.start.offset = 6;
+	beta.end.offset = 10;
+	BDocumentEdit* comment = BDocumentEdit::InsertComment(&comments, beta,
+		"Writan test", 0, "On beta");
+	if (comment == NULL || history.Do(&comments, comment) != B_OK)
+		return false;
+	BPath commentsPath(dir, "comments.r5doc");
+	if (!write_file(comments, commentsPath.Path()))
+		return false;
+
 	printf("ok ui files\n");
 	return true;
 }
@@ -933,6 +978,9 @@ main(int argc, char** argv)
 		"dupe-image.docx", "fake-main.docx", "styl-count.stxt",
 		"surrogates.rtf", "control.rtf", "lengths.docx", "lengths.odt",
 		"sections.docx", "sections.odt",
+		"thumbnail-nested.docx", "thumbnail-nested.odt", "change-loop.odt",
+		"deep-choice.docx", "deep-annotation.odt", "huge-space.odt",
+		"header-rows.odt",
 		NULL
 	};
 	bool ok = true;
@@ -964,6 +1012,13 @@ main(int argc, char** argv)
 	}
 	if (!write_ui_files(dir))
 		ok = false;
+	const char* thumbnails[] = { "thumbnail-nested.docx",
+		"thumbnail-nested.odt", "tiny.docx", "tiny.odt", NULL };
+	for (int32 i = 0; thumbnails[i] != NULL; i++) {
+		BPath path(dir, thumbnails[i]);
+		if (!check_thumbnail(path.Path(), thumbnails[i]))
+			ok = false;
+	}
 
 	BPath fuzzOdt(dir, "tiny.odt");
 	BPath fuzzDocx(dir, "tiny.docx");

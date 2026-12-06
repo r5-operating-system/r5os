@@ -145,6 +145,7 @@ def main():
     write("oversized.r5doc", bytes.fromhex("523544430000001000000003ffffffff"))
 
     write_review_samples()
+    write_round8_samples()
 
 
 # The code review of 4 Dec 2026, translators C1-C8: one file per finding.
@@ -284,6 +285,73 @@ def write_review_samples():
         b'</office:text></office:body></office:document-content>')
     write("sections.odt", zip_bytes([ODT_MANIFEST, ("content.xml", content),
         ("styles.xml", styles)], ODT_MIME))
+
+
+# Review #4933 (round 8): one file per hostile reader finding.
+
+ODT_ALL = (
+    ' xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"'
+    ' xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"'
+    ' xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"'
+    ' xmlns:dc="http://purl.org/dc/elements/1.1/"'
+    ' office:version="1.3"'
+)
+
+
+def odt_text(body):
+    return ('<?xml version="1.0" encoding="UTF-8"?><office:document-content'
+        + ODT_ALL + "><office:body><office:text>" + body
+        + "</office:text></office:body></office:document-content>").encode("utf-8")
+
+
+def write_round8_samples():
+    # 2.1: the thumbnail of a DOCX is another DOCX, the thumbnail of an ODT
+    # another ODT. Handing those to the translators again recursed.
+    inner_docx = docx(docx_body("<w:p><w:r><w:t>inner</w:t></w:r></w:p>"))
+    write("thumbnail-nested.docx", zip_bytes([DOCX_TYPES, DOCX_RELS,
+        ("word/document.xml", docx_body("<w:p><w:r><w:t>x</w:t></w:r></w:p>")),
+        ("docProps/thumbnail.jpeg", inner_docx)]))
+    inner_odt = odt(odt_content("<text:p>inner</text:p>"))
+    write("thumbnail-nested.odt", zip_bytes([ODT_MANIFEST,
+        ("content.xml", odt_content("<text:p>x</text:p>")),
+        ("Thumbnails/thumbnail.png", inner_odt)], ODT_MIME))
+
+    # 2.3: a deletion that refers to itself twice: without a visited set
+    # that is 2^25 expansions.
+    write("change-loop.odt", odt(odt_text(
+        '<text:tracked-changes><text:changed-region text:id="c1">'
+        "<text:deletion><text:p>"
+        '<text:change text:change-id="c1"/><text:change text:change-id="c1"/>'
+        "</text:p></text:deletion></text:changed-region></text:tracked-changes>"
+        '<text:p>a<text:change text:change-id="c1"/>b</text:p>')))
+
+    # 2.2 and 2.19: 20000 nested elements inside mc:Choice, and inside an
+    # ODT comment. Past kMaxNestingDepth the readers stop walking.
+    nested = "<w:x>" * 20000 + "</w:x>" * 20000
+    write("deep-choice.docx", docx(docx_body(
+        "<w:p><w:r><mc:AlternateContent><mc:Choice>" + nested
+        + "</mc:Choice><mc:Fallback><w:t>a</w:t></mc:Fallback>"
+        "</mc:AlternateContent></w:r></w:p>")))
+    span = "<text:span>" * 20000 + "a" + "</text:span>" * 20000
+    write("deep-annotation.odt", odt(odt_text(
+        "<text:p>x<office:annotation><text:p>" + span
+        + "</text:p></office:annotation>y</text:p>")))
+
+    # 2.4: two billion spaces asked for inside a comment.
+    write("huge-space.odt", odt(odt_text(
+        '<text:p>x<office:annotation><text:p><text:s text:c="2147483647"/>'
+        "</text:p></office:annotation>y</text:p>")))
+
+    # 2.5: 2000 repeated header rows of 64 cells: more than kMaxTableCells,
+    # so the rows are cut and the header row count must be cut with them.
+    write("header-rows.odt", odt(odt_text(
+        "<table:table><table:table-column table:number-columns-repeated=\"64\"/>"
+        "<table:table-header-rows>"
+        '<table:table-row table:number-rows-repeated="2000">'
+        '<table:table-cell table:number-columns-repeated="64"><text:p>h</text:p>'
+        "</table:table-cell></table:table-row></table:table-header-rows>"
+        "<table:table-row><table:table-cell><text:p>b</text:p></table:table-cell>"
+        "</table:table-row></table:table>")))
 
 
 if __name__ == "__main__":
