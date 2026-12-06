@@ -91,11 +91,21 @@ namespace BPrivate {
 
 
 class PortLink;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+struct ViewStateSnapshot;
+// SPDX-SnippetEnd
 
 
 class ViewState {
 	public:
 		ViewState();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		~ViewState();
+// SPDX-SnippetEnd
 
 		inline bool IsValid(uint32 bit) const;
 		inline bool IsAllValid() const;
@@ -165,6 +175,37 @@ class ViewState {
 
 		// maintain our own rect as seen from the app while printing
 		BRect				print_rect;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// R5: keep what libbe already knows instead of asking app_server
+		// (docs/design/APP-SERVER-LINK.md, A1 and A3). Only libbe allocates
+		// a ViewState, so these fields change no public size.
+
+		// PushState() keeps a copy of the state; PopState() puts it back,
+		// because app_server's state after a pop is the state at the
+		// matching push.
+		void				PushSnapshot();
+		bool				PopSnapshot();
+		void				ClearSnapshots();
+		void				InvalidateWithSnapshots(uint32 bits);
+
+		ViewStateSnapshot*	snapshots;
+			// top of the stack, NULL when empty
+		int32				push_depth;
+			// PushState() calls not yet popped, as app_server counts them
+		int32				layer_depth;
+			// BeginLayer() calls not yet ended; app_server then fixes the
+			// drawing mode and the blending mode on its own
+		int32				cursor_token;
+			// the cursor app_server confirmed for this view, or -1
+
+	private:
+		// owns the snapshots: not to be copied
+							ViewState(const ViewState&);
+		ViewState&			operator=(const ViewState&);
+// SPDX-SnippetEnd
 };
 
 

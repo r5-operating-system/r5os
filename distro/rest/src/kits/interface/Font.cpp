@@ -17,6 +17,13 @@
 #include <ServerProtocol.h>
 #include <truncate_string.h>
 #include <utf8_functions.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <ApplicationPrivate.h>
+#include <ServerReadOnlyMemory.h>
+#include <string.h>
+// SPDX-SnippetEnd
 
 #include <Autolock.h>
 #include <Font.h>
@@ -37,6 +44,254 @@ using namespace std;
 
 const float kUninitializedAscent = INFINITY;
 const uint32 kUninitializedExtraFlags = 0xffffffff;
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+namespace {
+
+// R5: string widths and font IDs that app_server already reported, kept
+// while its font_generation counter stays the same (ServerReadOnlyMemory.h,
+// docs/design/APP-SERVER-LINK.md, A2). app_server adds 2 to that counter
+// before and after every change that can change these answers, and the
+// counter is read before the question is sent, so an answer given during a
+// change is never used after it.
+
+static const uint32 kWidthCacheSize = 256;
+	// entries, a power of two; about 18 KiB, allocated on first use
+static const size_t kWidthCacheMaxLength = 54;
+	// longer strings are not kept
+
+struct width_cache_entry {
+	int32	generation;
+	uint32	sizeBits;
+	uint16	familyID;
+	uint16	styleID;
+	uint8	spacing;
+	uint8	length;
+		// 0: empty
+	char	bytes[kWidthCacheMaxLength];
+	float	width;
+};
+
+static const uint32 kIDCacheSize = 32;
+	// entries, a power of two
+
+struct id_cache_entry {
+	int32	generation;
+	bool	used;
+	uint16	familyID;
+	uint16	styleID;
+	uint16	face;
+	uint16	resultFamilyID;
+	uint16	resultStyleID;
+	uint16	resultFace;
+	char	family[sizeof(font_family)];
+	char	style[sizeof(font_style)];
+};
+
+static pthread_mutex_t sFontCacheLock = PTHREAD_MUTEX_INITIALIZER;
+static width_cache_entry* sWidthCache = NULL;
+static id_cache_entry* sIDCache = NULL;
+
+
+//!	Reads app_server's counter. Returns false when nothing may be kept.
+static bool
+font_generation(int32* _generation)
+{
+	if (be_app == NULL)
+		return false;
+
+	server_read_only_memory* memory
+		= BApplication::Private::ServerReadOnlyMemory();
+	if (memory == NULL)
+		return false;
+
+	*_generation = __atomic_load_n(&memory->font_generation, __ATOMIC_ACQUIRE);
+	// odd: the desktop is gone and no change is counted any more
+	return (*_generation & 1) == 0;
+}
+
+
+static uint32
+hash_bytes(uint32 hash, const void* data, size_t length)
+{
+	// FNV-1a
+	const uint8* bytes = (const uint8*)data;
+	for (size_t i = 0; i < length; i++) {
+		hash ^= bytes[i];
+		hash *= 16777619;
+	}
+	return hash;
+}
+
+
+/*!	The number of bytes LinkSender::AttachString() sends for this string
+	and length (all of it for -1, at most the given length otherwise), or -1 when
+	that is not one this cache keeps.
+*/
+static ssize_t
+sent_length(const char* string, int32 length)
+{
+	if (string == NULL || length < -1)
+		return -1;
+
+	size_t full = strlen(string);
+	if (length >= 0 && (size_t)length < full)
+		full = length;
+	return (ssize_t)full;
+}
+
+
+//!	The cache entry for a width question. Called with sFontCacheLock held.
+static width_cache_entry*
+width_cache_slot(uint16 familyID, uint16 styleID, uint32 sizeBits,
+	uint8 spacing, const char* string, size_t length)
+{
+	if (sWidthCache == NULL) {
+		sWidthCache = new(std::nothrow) width_cache_entry[kWidthCacheSize];
+		if (sWidthCache == NULL)
+			return NULL;
+		memset(sWidthCache, 0, sizeof(width_cache_entry) * kWidthCacheSize);
+	}
+
+	uint32 hash = 2166136261U;
+	hash = hash_bytes(hash, &familyID, sizeof(familyID));
+	hash = hash_bytes(hash, &styleID, sizeof(styleID));
+	hash = hash_bytes(hash, &sizeBits, sizeof(sizeBits));
+	hash = hash_bytes(hash, &spacing, sizeof(spacing));
+	hash = hash_bytes(hash, string, length);
+	return &sWidthCache[hash & (kWidthCacheSize - 1)];
+}
+
+
+static bool
+width_cache_matches(const width_cache_entry* entry, int32 generation,
+	uint16 familyID, uint16 styleID, uint32 sizeBits, uint8 spacing,
+	const char* string, size_t length)
+{
+	return entry->length != 0 && entry->generation == generation
+		&& entry->familyID == familyID && entry->styleID == styleID
+		&& entry->sizeBits == sizeBits && entry->spacing == spacing
+		&& entry->length == length && memcmp(entry->bytes, string, length) == 0;
+}
+
+
+/*!	The cache entry for an AS_GET_FAMILY_AND_STYLE_IDS question, or NULL.
+	Called with sFontCacheLock held.
+*/
+static id_cache_entry*
+id_cache_slot(const char* family, size_t familyLength, const char* style,
+	size_t styleLength, uint16 familyID, uint16 styleID, uint16 face)
+{
+	if (sIDCache == NULL) {
+		sIDCache = new(std::nothrow) id_cache_entry[kIDCacheSize];
+		if (sIDCache == NULL)
+			return NULL;
+		memset(sIDCache, 0, sizeof(id_cache_entry) * kIDCacheSize);
+	}
+
+	uint32 hash = 2166136261U;
+	hash = hash_bytes(hash, family, familyLength);
+	hash = hash_bytes(hash, "", 1);
+	hash = hash_bytes(hash, style, styleLength);
+	hash = hash_bytes(hash, &familyID, sizeof(familyID));
+	hash = hash_bytes(hash, &styleID, sizeof(styleID));
+	hash = hash_bytes(hash, &face, sizeof(face));
+	return &sIDCache[hash & (kIDCacheSize - 1)];
+}
+
+
+/*!	AS_GET_FAMILY_AND_STYLE_IDS, answered from the cache when app_server
+	gave this answer before and its fonts have not changed since.
+	\a family and \a style are sent with LinkSender::AttachString() and the
+	given maximum length, as before.
+*/
+static status_t
+get_family_and_style_ids(const char* family, int32 familyMax,
+	const char* style, int32 styleMax, uint16 familyID, uint16 styleID,
+	uint16 face, uint16* _familyID, uint16* _styleID, uint16* _face)
+{
+	// AttachString() sends NULL as ""
+	if (family == NULL)
+		family = "";
+	if (style == NULL)
+		style = "";
+
+	int32 generation;
+	bool useCache = font_generation(&generation);
+
+	ssize_t familyLength = sent_length(family, familyMax);
+	ssize_t styleLength = sent_length(style, styleMax);
+	if (familyLength < 0 || styleLength < 0
+		|| familyLength >= (ssize_t)sizeof(font_family)
+		|| styleLength >= (ssize_t)sizeof(font_style)) {
+		useCache = false;
+	}
+
+	if (useCache) {
+		pthread_mutex_lock(&sFontCacheLock);
+		id_cache_entry* entry = id_cache_slot(family, familyLength, style,
+			styleLength, familyID, styleID, face);
+		if (entry != NULL && entry->used && entry->generation == generation
+			&& entry->familyID == familyID && entry->styleID == styleID
+			&& entry->face == face
+			&& strlen(entry->family) == (size_t)familyLength
+			&& memcmp(entry->family, family, familyLength) == 0
+			&& strlen(entry->style) == (size_t)styleLength
+			&& memcmp(entry->style, style, styleLength) == 0) {
+			*_familyID = entry->resultFamilyID;
+			*_styleID = entry->resultStyleID;
+			*_face = entry->resultFace;
+			pthread_mutex_unlock(&sFontCacheLock);
+			return B_OK;
+		}
+		pthread_mutex_unlock(&sFontCacheLock);
+	}
+
+	BPrivate::AppServerLink link;
+	link.StartMessage(AS_GET_FAMILY_AND_STYLE_IDS);
+	link.AttachString(family, familyMax);
+	link.AttachString(style, styleMax);
+	link.Attach<uint16>(familyID);
+	link.Attach<uint16>(styleID);
+	link.Attach<uint16>(face);
+
+	int32 status = B_ERROR;
+	if (link.FlushWithReply(status) != B_OK || status != B_OK)
+		return status;
+
+	link.Read<uint16>(_familyID);
+	link.Read<uint16>(_styleID);
+	link.Read<uint16>(_face);
+
+	if (useCache) {
+		pthread_mutex_lock(&sFontCacheLock);
+		id_cache_entry* entry = id_cache_slot(family, familyLength, style,
+			styleLength, familyID, styleID, face);
+		if (entry != NULL) {
+			entry->used = true;
+			entry->generation = generation;
+			entry->familyID = familyID;
+			entry->styleID = styleID;
+			entry->face = face;
+			memcpy(entry->family, family, familyLength);
+			entry->family[familyLength] = '\0';
+			memcpy(entry->style, style, styleLength);
+			entry->style[styleLength] = '\0';
+			entry->resultFamilyID = *_familyID;
+			entry->resultStyleID = *_styleID;
+			entry->resultFace = *_face;
+		}
+		pthread_mutex_unlock(&sFontCacheLock);
+	}
+
+	return B_OK;
+}
+
+}	// namespace
+// SPDX-SnippetEnd
 
 // The actual objects which the globals point to
 static BFont sPlainFont;
@@ -546,22 +801,20 @@ BFont::SetFamilyAndStyle(const font_family family, const font_style style)
 	if (family == NULL && style == NULL)
 		return B_BAD_VALUE;
 
-	BPrivate::AppServerLink link;
-
-	link.StartMessage(AS_GET_FAMILY_AND_STYLE_IDS);
-	link.AttachString(family, sizeof(font_family));
-	link.AttachString(style, sizeof(font_style));
-	link.Attach<uint16>(fFamilyID);
-	link.Attach<uint16>(0xffff);
-	link.Attach<uint16>(fFace);
-
-	int32 status = B_ERROR;
-	if (link.FlushWithReply(status) != B_OK || status != B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	uint16 familyID, styleID, face;
+	status_t status = get_family_and_style_ids(family, sizeof(font_family),
+		style, sizeof(font_style), fFamilyID, 0xffff, fFace, &familyID,
+		&styleID, &face);
+	if (status != B_OK)
 		return status;
 
-	link.Read<uint16>(&fFamilyID);
-	link.Read<uint16>(&fStyleID);
-	link.Read<uint16>(&fFace);
+	fFamilyID = familyID;
+	fStyleID = styleID;
+	fFace = face;
+// SPDX-SnippetEnd
 
 	fHeight.ascent = kUninitializedAscent;
 	fExtraFlags = kUninitializedExtraFlags;
@@ -584,21 +837,20 @@ BFont::SetFamilyAndStyle(uint32 code)
 	style = code & 0xFFFF;
 	family = (code & 0xFFFF0000) >> 16;
 
-	BPrivate::AppServerLink link;
-	link.StartMessage(AS_GET_FAMILY_AND_STYLE_IDS);
-	link.AttachString(NULL);	// no family and style name
-	link.AttachString(NULL);
-	link.Attach<uint16>(family);
-	link.Attach<uint16>(style);
-	link.Attach<uint16>(fFace);
-
-	int32 fontcode;
-	if (link.FlushWithReply(fontcode) != B_OK || fontcode != B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// no family and style name
+	uint16 familyID, styleID, face;
+	if (get_family_and_style_ids(NULL, -1, NULL, -1, family, style, fFace,
+			&familyID, &styleID, &face) != B_OK) {
 		return;
+	}
 
-	link.Read<uint16>(&fFamilyID);
-	link.Read<uint16>(&fStyleID);
-	link.Read<uint16>(&fFace);
+	fFamilyID = familyID;
+	fStyleID = styleID;
+	fFace = face;
+// SPDX-SnippetEnd
 	fHeight.ascent = kUninitializedAscent;
 	fExtraFlags = kUninitializedExtraFlags;
 }
@@ -613,21 +865,20 @@ BFont::SetFamilyAndFace(const font_family family, uint16 face)
 	// Additionally, if a particular  face does not exist in a family, the
 	// closest match will be chosen.
 
-	BPrivate::AppServerLink link;
-	link.StartMessage(AS_GET_FAMILY_AND_STYLE_IDS);
-	link.AttachString(family, sizeof(font_family));
-	link.AttachString(NULL);	// no style given
-	link.Attach<uint16>(fFamilyID);
-	link.Attach<uint16>(0xffff);
-	link.Attach<uint16>(face);
-
-	int32 status = B_ERROR;
-	if (link.FlushWithReply(status) != B_OK || status != B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// no style given
+	uint16 familyID, styleID, resultFace;
+	status_t status = get_family_and_style_ids(family, sizeof(font_family),
+		NULL, -1, fFamilyID, 0xffff, face, &familyID, &styleID, &resultFace);
+	if (status != B_OK)
 		return status;
 
-	link.Read<uint16>(&fFamilyID);
-	link.Read<uint16>(&fStyleID);
-	link.Read<uint16>(&fFace);
+	fFamilyID = familyID;
+	fStyleID = styleID;
+	fFace = resultFace;
+// SPDX-SnippetEnd
 	fHeight.ascent = kUninitializedAscent;
 	fExtraFlags = kUninitializedExtraFlags;
 
@@ -1041,6 +1292,41 @@ BFont::GetStringWidths(const char* stringArray[], const int32 lengthArray[],
 		return;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Answered from the cache when app_server gave every width before and
+	// its fonts have not changed since; the key is what is sent below.
+	int32 generation;
+	bool useCache = font_generation(&generation);
+	uint32 sizeBits;
+	memcpy(&sizeBits, &fSize, sizeof(sizeBits));
+
+	if (useCache) {
+		bool all = true;
+		pthread_mutex_lock(&sFontCacheLock);
+		for (int32 i = 0; i < numStrings; i++) {
+			ssize_t length = sent_length(stringArray[i], lengthArray[i]);
+			if (length <= 0 || length > (ssize_t)kWidthCacheMaxLength) {
+				all = false;
+				break;
+			}
+			width_cache_entry* entry = width_cache_slot(fFamilyID, fStyleID,
+				sizeBits, fSpacing, stringArray[i], length);
+			if (entry == NULL || !width_cache_matches(entry, generation,
+					fFamilyID, fStyleID, sizeBits, fSpacing, stringArray[i],
+					length)) {
+				all = false;
+				break;
+			}
+			widthArray[i] = entry->width;
+		}
+		pthread_mutex_unlock(&sFontCacheLock);
+		if (all)
+			return;
+	}
+// SPDX-SnippetEnd
+
 	BPrivate::AppServerLink link;
 	link.StartMessage(AS_GET_STRING_WIDTHS);
 	link.Attach<uint16>(fFamilyID);
@@ -1060,6 +1346,33 @@ BFont::GetStringWidths(const char* stringArray[], const int32 lengthArray[],
 		return;
 
 	link.Read(widthArray, sizeof(float) * numStrings);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (!useCache)
+		return;
+
+	pthread_mutex_lock(&sFontCacheLock);
+	for (int32 i = 0; i < numStrings; i++) {
+		ssize_t length = sent_length(stringArray[i], lengthArray[i]);
+		if (length <= 0 || length > (ssize_t)kWidthCacheMaxLength)
+			continue;
+		width_cache_entry* entry = width_cache_slot(fFamilyID, fStyleID,
+			sizeBits, fSpacing, stringArray[i], length);
+		if (entry == NULL)
+			break;
+		entry->generation = generation;
+		entry->familyID = fFamilyID;
+		entry->styleID = fStyleID;
+		entry->sizeBits = sizeBits;
+		entry->spacing = fSpacing;
+		entry->length = (uint8)length;
+		memcpy(entry->bytes, stringArray[i], length);
+		entry->width = widthArray[i];
+	}
+	pthread_mutex_unlock(&sFontCacheLock);
+// SPDX-SnippetEnd
 }
 
 

@@ -174,6 +174,15 @@ ViewState::ViewState()
 	parent_composite_scale = 1.0f;
 	parent_composite_origin.Set(0, 0);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	snapshots = NULL;
+	push_depth = 0;
+	layer_depth = 0;
+	cursor_token = -1;
+// SPDX-SnippetEnd
+
 	// We only keep the B_VIEW_CLIP_REGION_BIT flag invalidated,
 	// because we should get the clipping region from app_server.
 	// The other flags do not need to be included because the data they
@@ -266,6 +275,22 @@ ViewState::UpdateServerState(BPrivate::PortLink &link)
 	// is kept on server, so we must invalidate B_VIEW_CLIP_REGION_BIT flag
 
 	valid_flags = ~B_VIEW_CLIP_REGION_BIT;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// app_server made a new view for this state: it has no pushed states,
+	// no layer and no view cursor, and with no state below the current
+	// one its parent composite is the identity
+	// (AS_VIEW_GET_PARENT_COMPOSITE in ServerWindow.cpp).
+	ClearSnapshots();
+	push_depth = 0;
+	layer_depth = 0;
+	cursor_token = -1;
+	parent_composite_transform.Reset();
+	parent_composite_scale = 1.0f;
+	parent_composite_origin.Set(0, 0);
+// SPDX-SnippetEnd
 }
 
 
@@ -331,6 +356,232 @@ ViewState::UpdateFrom(BPrivate::PortLink &link)
 	valid_flags = ~(B_VIEW_CLIP_REGION_BIT | B_VIEW_PARENT_COMPOSITE_BIT)
 		| (valid_flags & B_VIEW_PARENT_COMPOSITE_BIT);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+/*!	The part of a ViewState that app_server keeps per pushed state
+	(DrawState). PushState() on the server copies the current DrawState and
+	PopState() throws the copy away (DrawState::PushState()/PopState()), so
+	after a pop app_server has exactly the state of the matching push. The
+	view colour is not part of it: app_server keeps it in the View.
+*/
+struct ViewStateSnapshot {
+	ViewStateSnapshot*	previous;
+	int32				depth;
+		// push_depth right after the push that made this copy
+
+	BPoint				pen_location;
+	float				pen_size;
+	rgb_color			high_color;
+	rgb_color			low_color;
+	color_which			which_low_color;
+	float				which_low_color_tint;
+	color_which			which_high_color;
+	float				which_high_color_tint;
+	::pattern			pattern;
+	::drawing_mode		drawing_mode;
+	BPoint				origin;
+	float				scale;
+	BAffineTransform	transform;
+	BPoint				parent_composite_origin;
+	float				parent_composite_scale;
+	BAffineTransform	parent_composite_transform;
+	join_mode			line_join;
+	cap_mode			line_cap;
+	float				miter_limit;
+	int32				fill_rule;
+	source_alpha		alpha_source_mode;
+	alpha_function		alpha_function_mode;
+	BFont				font;
+	uint16				font_flags;
+	bool				font_aliasing;
+	uint32				valid_flags;
+};
+
+
+// The flags of the values in a snapshot. Not the clipping (always read
+// from app_server), not the view colour (not part of a pushed state), and
+// not the frame.
+static const uint32 kSnapshotBits = B_VIEW_FONT_BIT | B_VIEW_HIGH_COLOR_BIT
+	| B_VIEW_DRAWING_MODE_BIT | B_VIEW_LINE_MODES_BIT | B_VIEW_BLENDING_BIT
+	| B_VIEW_SCALE_BIT | B_VIEW_FONT_ALIASING_BIT | B_VIEW_ORIGIN_BIT
+	| B_VIEW_PEN_SIZE_BIT | B_VIEW_PEN_LOCATION_BIT | B_VIEW_LOW_COLOR_BIT
+	| B_VIEW_PATTERN_BIT | B_VIEW_TRANSFORM_BIT | B_VIEW_FILL_RULE_BIT
+	| B_VIEW_WHICH_LOW_COLOR_BIT | B_VIEW_WHICH_HIGH_COLOR_BIT
+	| B_VIEW_PARENT_COMPOSITE_BIT;
+
+// The flags PopState() keeps, as before: values app_server does not push.
+static const uint32 kNotPushedBits = B_VIEW_VIEW_COLOR_BIT
+	| B_VIEW_WHICH_VIEW_COLOR_BIT;
+
+
+ViewState::~ViewState()
+{
+	ClearSnapshots();
+}
+
+
+/*!	Called by BView::PushState() after the push was queued for app_server.
+	Keeps a copy of the state before the push, and computes the parent
+	composite of the new state when that can be done without any rounding
+	difference to app_server; otherwise it stays unknown, as before.
+	If there is no memory, the push is counted without a copy, and the
+	matching pop asks app_server as before.
+*/
+void
+ViewState::PushSnapshot()
+{
+	if (push_depth < 0) {
+		// The depth on app_server is not known (see
+		// BView::DrawPictureAsync()): no copy, as before.
+		valid_flags &= ~B_VIEW_PARENT_COMPOSITE_BIT;
+		return;
+	}
+
+	push_depth++;
+
+	ViewStateSnapshot* snapshot = new(std::nothrow) ViewStateSnapshot;
+	if (snapshot != NULL) {
+		snapshot->previous = snapshots;
+		snapshot->depth = push_depth;
+		snapshot->pen_location = pen_location;
+		snapshot->pen_size = pen_size;
+		snapshot->high_color = high_color;
+		snapshot->low_color = low_color;
+		snapshot->which_low_color = which_low_color;
+		snapshot->which_low_color_tint = which_low_color_tint;
+		snapshot->which_high_color = which_high_color;
+		snapshot->which_high_color_tint = which_high_color_tint;
+		snapshot->pattern = pattern;
+		snapshot->drawing_mode = drawing_mode;
+		snapshot->origin = origin;
+		snapshot->scale = scale;
+		snapshot->transform = transform;
+		snapshot->parent_composite_origin = parent_composite_origin;
+		snapshot->parent_composite_scale = parent_composite_scale;
+		snapshot->parent_composite_transform = parent_composite_transform;
+		snapshot->line_join = line_join;
+		snapshot->line_cap = line_cap;
+		snapshot->miter_limit = miter_limit;
+		snapshot->fill_rule = fill_rule;
+		snapshot->alpha_source_mode = alpha_source_mode;
+		snapshot->alpha_function_mode = alpha_function_mode;
+		snapshot->font = font;
+		snapshot->font_flags = font_flags;
+		snapshot->font_aliasing = font_aliasing;
+		snapshot->valid_flags = valid_flags;
+		snapshots = snapshot;
+	}
+
+	// The parent composite of the new state is the combined state of the
+	// one below it: app_server's DrawState::SetOrigin(), SetScale() and
+	// SetTransform() compute it as
+	//   origin    = parent origin + origin * parent scale
+	//   scale     = parent scale * scale
+	//   transform = parent transform * transform
+	// and the new state copies it on the push. Only computed here when the
+	// parent scale is 1 and one of the two transforms is the identity:
+	// then every result is exact, so it is bit for bit what app_server has.
+	const uint32 needed = B_VIEW_PARENT_COMPOSITE_BIT | B_VIEW_ORIGIN_BIT
+		| B_VIEW_SCALE_BIT | B_VIEW_TRANSFORM_BIT;
+	if ((valid_flags & needed) == needed
+		&& parent_composite_scale == 1.0f
+		&& (parent_composite_transform == B_AFFINE_IDENTITY_TRANSFORM
+			|| transform == B_AFFINE_IDENTITY_TRANSFORM)) {
+		if (parent_composite_transform == B_AFFINE_IDENTITY_TRANSFORM)
+			parent_composite_transform = transform;
+		parent_composite_scale = scale;
+		parent_composite_origin.x += origin.x;
+		parent_composite_origin.y += origin.y;
+	} else
+		valid_flags &= ~B_VIEW_PARENT_COMPOSITE_BIT;
+}
+
+
+/*!	Called by BView::PopState() after the pop was queued for app_server.
+	Returns \c false when there is no copy for this pop; the caller then
+	marks the state unknown, as before.
+*/
+bool
+ViewState::PopSnapshot()
+{
+	if (push_depth <= 0) {
+		// Either unknown, or a pop without a push, which app_server
+		// ignores (View::PopState()).
+		return false;
+	}
+
+	ViewStateSnapshot* snapshot = snapshots;
+	if (snapshot == NULL || snapshot->depth != push_depth) {
+		// this push had no memory for a copy
+		push_depth--;
+		return false;
+	}
+
+	pen_location = snapshot->pen_location;
+	pen_size = snapshot->pen_size;
+	high_color = snapshot->high_color;
+	low_color = snapshot->low_color;
+	which_low_color = snapshot->which_low_color;
+	which_low_color_tint = snapshot->which_low_color_tint;
+	which_high_color = snapshot->which_high_color;
+	which_high_color_tint = snapshot->which_high_color_tint;
+	pattern = snapshot->pattern;
+	drawing_mode = snapshot->drawing_mode;
+	origin = snapshot->origin;
+	scale = snapshot->scale;
+	transform = snapshot->transform;
+	parent_composite_origin = snapshot->parent_composite_origin;
+	parent_composite_scale = snapshot->parent_composite_scale;
+	parent_composite_transform = snapshot->parent_composite_transform;
+	line_join = snapshot->line_join;
+	line_cap = snapshot->line_cap;
+	miter_limit = snapshot->miter_limit;
+	fill_rule = snapshot->fill_rule;
+	alpha_source_mode = snapshot->alpha_source_mode;
+	alpha_function_mode = snapshot->alpha_function_mode;
+	font = snapshot->font;
+	font_flags = snapshot->font_flags;
+	font_aliasing = snapshot->font_aliasing;
+
+	valid_flags = (snapshot->valid_flags & kSnapshotBits)
+		| (valid_flags & kNotPushedBits);
+
+	snapshots = snapshot->previous;
+	delete snapshot;
+	push_depth--;
+	return true;
+}
+
+
+void
+ViewState::ClearSnapshots()
+{
+	while (snapshots != NULL) {
+		ViewStateSnapshot* previous = snapshots->previous;
+		delete snapshots;
+		snapshots = previous;
+	}
+}
+
+
+/*!	Marks values unknown in the current state and in every copy, for a
+	value app_server may have left as it was while libbe thought it changed.
+*/
+void
+ViewState::InvalidateWithSnapshots(uint32 bits)
+{
+	valid_flags &= ~bits;
+	for (ViewStateSnapshot* snapshot = snapshots; snapshot != NULL;
+			snapshot = snapshot->previous) {
+		snapshot->valid_flags &= ~bits;
+	}
+}
+
+// SPDX-SnippetEnd
 
 }	// namespace BPrivate
 
@@ -1196,10 +1447,38 @@ BView::SetViewCursor(const BCursor* cursor, bool sync)
 	link.Attach<ViewSetViewCursorInfo>(info);
 
 	if (sync) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// app_server already holds this cursor for this view: it is sent
+		// again (app_server may show it right away), without waiting.
+		// A later AS_DELETE_CURSOR goes over the same link, so app_server
+		// still handles this message first.
+		if (fState->cursor_token == info.cursorToken) {
+			link.Flush();
+			return;
+		}
+
+// SPDX-SnippetEnd
 		// Make sure the server has processed the message.
 		int32 code;
-		link.FlushWithReply(code);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (link.FlushWithReply(code) == B_OK && code == B_OK)
+			fState->cursor_token = info.cursorToken;
+		else
+			fState->cursor_token = -1;
+		return;
+// SPDX-SnippetEnd
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+	// not confirmed by app_server
+	fState->cursor_token = -1;
+// SPDX-SnippetEnd
 }
 
 
@@ -1826,7 +2105,13 @@ BView::PushState()
 
 	fOwner->fLink->StartMessage(AS_VIEW_PUSH_STATE);
 
-	fState->valid_flags &= ~B_VIEW_PARENT_COMPOSITE_BIT;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// keeps a copy for PopState(), and the parent composite when it is
+	// exactly known; before the reset below, it needs the old values
+	fState->PushSnapshot();
+// SPDX-SnippetEnd
 
 	// initialize origin, scale and transform, new states start "clean".
 	fState->valid_flags |= B_VIEW_SCALE_BIT | B_VIEW_ORIGIN_BIT
@@ -1844,6 +2129,15 @@ BView::PopState()
 
 	fOwner->fLink->StartMessage(AS_VIEW_POP_STATE);
 	_FlushIfNotInTransaction();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// app_server is back at the state of the matching PushState(): put
+	// back the copy made there, so the getters need not ask for it
+	if (fState->PopSnapshot())
+		return;
+// SPDX-SnippetEnd
 
 	// invalidate all flags (except those that are not part of pop/push)
 	fState->valid_flags = B_VIEW_VIEW_COLOR_BIT;
@@ -2232,6 +2526,14 @@ BView::SetDrawingMode(drawing_mode mode)
 		fOwner->fLink->Attach<int8>((int8)mode);
 
 		fState->valid_flags |= B_VIEW_DRAWING_MODE_BIT;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// inside a layer, app_server may keep the mode it set for the
+		// layer (DrawState::SetDrawingModeLocked())
+		if (fState->layer_depth > 0)
+			fState->valid_flags &= ~B_VIEW_DRAWING_MODE_BIT;
+// SPDX-SnippetEnd
 	}
 
 	fState->drawing_mode = mode;
@@ -2281,6 +2583,13 @@ BView::SetBlendingMode(source_alpha sourceAlpha, alpha_function alphaFunction)
 		fOwner->fLink->Attach<ViewBlendingModeInfo>(info);
 
 		fState->valid_flags |= B_VIEW_BLENDING_BIT;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// inside a layer, as in SetDrawingMode()
+		if (fState->layer_depth > 0)
+			fState->valid_flags &= ~B_VIEW_BLENDING_BIT;
+// SPDX-SnippetEnd
 	}
 
 	fState->alpha_source_mode = sourceAlpha;
@@ -4583,6 +4892,15 @@ BView::EndPicture()
 			fCurrentPicture = picture->StepDown();
 			picture->SetToken(token);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// While a picture is recorded, app_server writes a new pattern
+			// into the picture only, not into the view's state
+			// (AS_VIEW_SET_PATTERN in ServerWindow::_DispatchPictureMessage()).
+			fState->InvalidateWithSnapshots(B_VIEW_PATTERN_BIT);
+// SPDX-SnippetEnd
+
 			// TODO do this more efficient e.g. use a shared area and let the
 			// client write into it
 			picture->_Download();
@@ -4735,6 +5053,16 @@ BView::DrawPictureAsync(const BPicture* picture, BPoint where)
 		fOwner->fLink->Attach<BPoint>(where);
 
 		_FlushIfNotInTransaction();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// A picture with more pushes than pops (or the other way round)
+		// leaves app_server at another depth (ServerPicture::Play() does not
+		// check). From here on PopState() asks app_server, as before.
+		fState->ClearSnapshots();
+		fState->push_depth = -1;
+// SPDX-SnippetEnd
 	}
 }
 
@@ -4767,6 +5095,15 @@ BView::BeginLayer(uint8 opacity)
 		fOwner->fLink->StartMessage(AS_VIEW_BEGIN_LAYER);
 		fOwner->fLink->Attach<uint8>(opacity);
 		_FlushIfNotInTransaction();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// app_server sets B_OP_ALPHA and the blending mode itself, and
+		// keeps them until EndLayer() (AS_VIEW_BEGIN_LAYER)
+		fState->layer_depth++;
+		fState->valid_flags &= ~(B_VIEW_DRAWING_MODE_BIT | B_VIEW_BLENDING_BIT);
+// SPDX-SnippetEnd
 	}
 }
 
@@ -4777,6 +5114,17 @@ BView::EndLayer()
 	if (_CheckOwnerLockAndSwitchCurrent()) {
 		fOwner->fLink->StartMessage(AS_VIEW_END_LAYER);
 		_FlushIfNotInTransaction();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The layer's modes stay on app_server after the end. A layer is
+		// recorded like a picture, see EndPicture() for the pattern.
+		if (fState->layer_depth > 0)
+			fState->layer_depth--;
+		fState->InvalidateWithSnapshots(B_VIEW_DRAWING_MODE_BIT
+			| B_VIEW_BLENDING_BIT | B_VIEW_PATTERN_BIT);
+// SPDX-SnippetEnd
 	}
 }
 

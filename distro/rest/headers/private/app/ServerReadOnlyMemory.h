@@ -23,6 +23,16 @@ static const int32 kColorWhichCount = kColorWhichLastContinuous + 3;
 struct server_read_only_memory {
 	color_map	colormap;
 	rgb_color	colors[kColorWhichCount];
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	int32		font_generation;
+		// R5: app_server adds 2 before and after every change that can
+		// change a string width it reports (fonts added or removed,
+		// hinting, subpixel antialiasing). libbe keeps widths only while
+		// it stays the same (BFont::GetStringWidths()). An odd value: keep
+		// nothing (the desktop is gone).
+// SPDX-SnippetEnd
 };
 
 

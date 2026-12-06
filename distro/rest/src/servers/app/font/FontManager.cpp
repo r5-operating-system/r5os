@@ -20,6 +20,33 @@
 #include "FontFamily.h"
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Desktop.cpp: counts a change of string widths, so libbe drops the widths
+// it keeps (ServerReadOnlyMemory.h)
+void r5_font_generation_changed();
+
+
+namespace {
+
+//!	Counts before and after a change of the font list.
+struct FontGenerationChange {
+	FontGenerationChange()
+	{
+		r5_font_generation_changed();
+	}
+
+	~FontGenerationChange()
+	{
+		r5_font_generation_changed();
+	}
+};
+
+}	// namespace
+// SPDX-SnippetEnd
+
+
 //#define TRACE_FONT_MANAGER
 #ifdef TRACE_FONT_MANAGER
 #	define FTRACE(x) printf x
@@ -308,6 +335,12 @@ FontManager::_AddFont(FT_Face face, node_ref nodeRef, const char* path,
 {
 	ASSERT(IsLocked());
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	FontGenerationChange generationChange;
+// SPDX-SnippetEnd
+
 	BReference<FontFamily> family(_FindFamily(face->family_name));
 	bool isNewFontFamily = !family.IsSet();
 
@@ -354,6 +387,12 @@ FontStyle*
 FontManager::_RemoveFont(uint16 familyID, uint16 styleID)
 {
 	ASSERT(IsLocked());
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	FontGenerationChange generationChange;
+// SPDX-SnippetEnd
 
 	FontKey key(familyID, styleID);
 	FontStyle* style = fStyleHashTable.Get(key);
