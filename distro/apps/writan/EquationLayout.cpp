@@ -22,8 +22,8 @@
 #include <string.h>
 
 #include <algorithm>
+#include <cmath>
 #include <map>
-#include <mutex>
 #include <utility>
 
 #include <hb-ot.h>
@@ -419,26 +419,6 @@ wide_accent(char32_t c)
 }
 
 
-// The fonts HarfBuzz reads the MATH table from: one per face, at the
-// face's units, kept as long as the program (like FontFiles' fonts).
-hb_font_t*
-units_font(FontFace* face)
-{
-	static std::mutex sLock;
-	static std::map<FontFace*, hb_font_t*> sFonts;
-	if (face == NULL || face->face == NULL)
-		return NULL;
-	std::lock_guard<std::mutex> guard(sLock);
-	std::map<FontFace*, hb_font_t*>::iterator found = sFonts.find(face);
-	if (found != sFonts.end())
-		return found->second;
-	hb_font_t* font = hb_font_create(face->face);
-	hb_ot_font_set_funcs(font);
-	sFonts[face] = font;
-	return font;
-}
-
-
 struct Part {
 	bool	align;		// an & alignment mark
 	Bx		box;
@@ -506,7 +486,8 @@ struct Ctx {
 
 	uint32_t GlyphFor(char32_t c) const
 	{
-		hb_font_t* font = units_font(face);
+		// Check of round 8, N31: FontFiles keeps the MATH fonts.
+		hb_font_t* font = fonts.UnitsFont(face);
 		hb_codepoint_t glyph = 0;
 		if (font == NULL || !hb_font_get_nominal_glyph(font, c, &glyph))
 			return 0;
@@ -526,8 +507,8 @@ struct Ctx {
 		int level, uint32_t glyphColor, uint16_t faceBits) const
 	{
 		Bx b;
-		hb_font_t* font = glyphFace != NULL
-			? fonts.Font(glyphFace, size, faceBits) : NULL;
+		FontRef font = glyphFace != NULL
+			? fonts.Font(glyphFace, size, faceBits) : FontRef();
 		std::string utf8 = ToUTF8(text);
 		if (font == NULL || utf8.empty()) {
 			b.cuts.assign(text.size() + 1, 0);
@@ -629,7 +610,7 @@ struct Ctx {
 	Bx GlyphId(uint32_t glyph, float size, uint32_t glyphColor) const
 	{
 		Bx b;
-		hb_font_t* font = face != NULL ? fonts.Font(face, size, 0) : NULL;
+		FontRef font = face != NULL ? fonts.Font(face, size, 0) : FontRef();
 		if (font == NULL)
 			return b;
 		b.w = hb_font_get_glyph_h_advance(font, glyph) / 64.0f;
@@ -690,6 +671,9 @@ struct Ctx {
 		if (variantCount == 0 && partCount == 0)
 			return false;
 
+		// Check of round 8, N19: no division by a zero or NaN scale.
+		if (!(upem > 0) || !(size > 0) || !std::isfinite(target))
+			return false;
 		float k = size / upem;
 		float targetUnits = target / k;
 		// The first variant big enough.
@@ -842,6 +826,10 @@ struct Ctx {
 	// placeholder.
 	Bx Sub(size_t c, const Arg* arg, St st, size_t depth)
 	{
+		// Check of round 8, N18: an empty argument counts against the
+		// node limit too, so a file of empty cells cannot grow without end.
+		if (++nodes > kMaxLayoutNodes)
+			return Bx();
 		size_t me = nodeStack.empty() ? 0 : nodeStack.back();
 		path.push_back(std::make_pair(me, c));
 		Bx b = arg == NULL || arg->empty() ? Placeholder(st)
@@ -1233,7 +1221,9 @@ struct Ctx {
 			case kDelimiter:
 			{
 				std::vector<Bx> parts;
-				for (size_t k = 0; k < args.size(); k++)
+				// Check of round 8, N18: at most kMaxMatrixColumns parts.
+				for (size_t k = 0; k < args.size() && k < kMaxMatrixColumns
+						&& nodes <= kMaxLayoutNodes; k++)
 					parts.push_back(Sub(k, &args[k], st, d));
 				if (parts.empty())
 					parts.push_back(Sub(0, NULL, st, d));
@@ -1689,7 +1679,7 @@ struct Ctx {
 		// Combining marks have no advance: the base against the accent's
 		// ink.
 		float ink = 0;
-		hb_font_t* font = units_font(face);
+		hb_font_t* font = fonts.UnitsFont(face);
 		hb_glyph_extents_t extents;
 		if (glyph != 0 && font != NULL
 			&& hb_font_get_glyph_extents(font, glyph, &extents))
@@ -1744,7 +1734,8 @@ struct Ctx {
 		std::vector<std::vector<Arg> > rows = MatrixRows(node);
 		std::vector<std::vector<Bx> > cells;
 		size_t flat = 0;
-		for (size_t r = 0; r < rows.size() && r < kMaxMatrixRows; r++) {
+		for (size_t r = 0; r < rows.size() && r < kMaxMatrixRows
+				&& nodes <= kMaxLayoutNodes; r++) {
 			std::vector<Bx> row;
 			for (size_t c = 0; c < rows[r].size(); c++) {
 				if (c < kMaxMatrixColumns)
@@ -1828,6 +1819,9 @@ struct Ctx {
 		std::vector<std::vector<Bx> > segmentRows;
 		std::vector<Path> rowPaths;
 		for (size_t ri = 0; ri < rows.size() && ri < 1000; ri++) {
+			// Check of round 8, N18: every row counts against the limit.
+			if (++nodes > kMaxLayoutNodes)
+				break;
 			path.push_back(std::make_pair(me, ri));
 			rowPaths.push_back(path);
 			std::vector<std::pair<Bx, size_t> > atoms;
@@ -2010,7 +2004,7 @@ MathFace(FontFiles& fonts)
 		// Loads the face.
 		if (fonts.Font(face, 12, 0) == NULL)
 			continue;
-		hb_font_t* units = units_font(face);
+		hb_font_t* units = fonts.UnitsFont(face);
 		if (units != NULL && hb_ot_math_has_data(face->face))
 			return face;
 	}
@@ -2028,13 +2022,16 @@ LayoutEquation(const Arg& nodes, FontFiles& fonts,
 	if (context.face == NULL) {
 		// No math font: the text font, with the fallback constants.
 		context.face = fonts.Find(textFamily.c_str(), 0);
-		if (context.face != NULL)
-			fonts.Font(context.face, 12, 0);
+		// Check of round 8, N41: the fallback constants scale with the
+		// units of this face too, not with 1000.
+		if (context.face != NULL && fonts.Font(context.face, 12, 0) != NULL)
+			context.upem = std::max(1u, hb_face_get_upem(context.face->face));
 	} else {
-		context.units = units_font(context.face);
+		context.units = fonts.UnitsFont(context.face);
 		context.upem = std::max(1u, hb_face_get_upem(context.face->face));
 	}
-	context.base = size > 0 && size < 1639 ? size : 12;
+	// Check of round 8, N19: at least one point, as the text layout.
+	context.base = size >= 1 && size <= 1638 ? size : 12;
 	context.color = color;
 	context.textFamily = textFamily;
 	St st = { 0, display, false, false };

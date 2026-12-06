@@ -67,6 +67,9 @@ FontFiles::~FontFiles()
 	for (std::map<FontKey, hb_font_t*>::iterator it = fFonts.begin();
 			it != fFonts.end(); it++)
 		hb_font_destroy(it->second);
+	for (std::map<FontFace*, hb_font_t*>::iterator it = fUnitsFonts.begin();
+			it != fUnitsFonts.end(); it++)
+		hb_font_destroy(it->second);
 	for (size_t i = 0; i < fFaces.size(); i++) {
 		if (fFaces[i]->face != NULL)
 			hb_face_destroy(fFaces[i]->face);
@@ -360,25 +363,43 @@ FontFiles::Fallback(uint32_t codePoint, uint16_t faceBits)
 }
 
 
-hb_font_t*
+/*static*/ int32_t
+FontFiles::SizeKey(float size)
+{
+	if (!(size >= 1 && size <= 1638))
+		size = 12;
+	return (int32_t)lroundf(size * 10);
+}
+
+
+// Check of round 8, 2.17: the fonts kept for the next caller. Past this
+// the cache lets go of all of them; the layout holds its own references.
+static const size_t kMaxFonts = 2048;
+
+
+FontRef
 FontFiles::Font(FontFace* face, float size, uint16_t faceBits)
 {
 	std::lock_guard<std::recursive_mutex> guard(fLock);
 	if (face == NULL || !_Load(face))
-		return NULL;
+		return FontRef();
 	bool bold = (faceBits & kBoldFace) != 0;
 	bool italic = (faceBits & kItalicFace) != 0;
-	// Review 2.17 and 2.18: fonts live as long as the program (the layout
-	// keeps them), so sizes go in steps of a tenth of a point and the
-	// whole path is in the key, however long.
-	if (!(size >= 1 && size <= 1638))
-		size = 12;
-	size = roundf(size * 10) / 10;
-	FontKey key(std::make_pair(face, (int32_t)lroundf(size * 10)),
+	// Review 2.17 and 2.18: sizes go in steps of a tenth of a point and
+	// the whole path is in the key, however long.
+	int32_t tenths = SizeKey(size);
+	size = tenths / 10.0f;
+	FontKey key(std::make_pair(face, tenths),
 		(bold ? 2 : 0) | (italic ? 1 : 0));
 	std::map<FontKey, hb_font_t*>::iterator found = fFonts.find(key);
 	if (found != fFonts.end())
-		return found->second;
+		return FontRef(hb_font_reference(found->second));
+	if (fFonts.size() >= kMaxFonts) {
+		for (std::map<FontKey, hb_font_t*>::iterator it = fFonts.begin();
+				it != fFonts.end(); it++)
+			hb_font_destroy(it->second);
+		fFonts.clear();
+	}
 
 	hb_font_t* font = hb_font_create(face->face);
 	int scale = (int)lroundf(size * 64);
@@ -392,7 +413,27 @@ FontFiles::Font(FontFace* face, float size, uint16_t faceBits)
 		hb_font_set_synthetic_bold(font, 0.02f, 0.02f, false);
 	if (italic && !face->italic)
 		hb_font_set_synthetic_slant(font, 0.2f);
+	// Check of round 8, N31: windows lay out at the same time; HarfBuzz
+	// reads an immutable font from many threads.
+	hb_font_make_immutable(font);
 	fFonts[key] = font;
+	return FontRef(hb_font_reference(font));
+}
+
+
+hb_font_t*
+FontFiles::UnitsFont(FontFace* face)
+{
+	std::lock_guard<std::recursive_mutex> guard(fLock);
+	if (face == NULL || !_Load(face))
+		return NULL;
+	std::map<FontFace*, hb_font_t*>::iterator found = fUnitsFonts.find(face);
+	if (found != fUnitsFonts.end())
+		return found->second;
+	hb_font_t* font = hb_font_create(face->face);
+	hb_ot_font_set_funcs(font);
+	hb_font_make_immutable(font);
+	fUnitsFonts[face] = font;
 	return font;
 }
 

@@ -729,20 +729,39 @@ outline_funcs()
 }
 
 
-// The outline of a glyph in points, from its pen position, y down. Fonts
-// live as long as the program (FontFiles), so their address is a key.
+// The outline of a glyph in points, from its pen position, y down.
 // Review 2.17: the cache starts again when it holds too many outlines; a
-// shape being drawn stays alive until its drawer lets it go.
+// shape being drawn stays alive until its drawer lets it go. Check of
+// round 8, 2.17: FontFiles may free a font, and a new one can get its
+// address, so the key is what the font is (face, size, bold and italic).
 static std::shared_ptr<BShape>
-glyph_outline(hb_font_t* font, uint32_t glyph)
+glyph_outline(hb_font_t* font, FontFace* face, float size, uint16 faceBits,
+	uint32_t glyph)
 {
-	typedef std::map<std::pair<hb_font_t*, uint32_t>,
-		std::shared_ptr<BShape> > OutlineMap;
+	struct OutlineKey {
+		FontFace*	face;
+		int32_t		size;
+		int			bits;
+		uint32_t	glyph;
+		bool operator<(const OutlineKey& other) const
+		{
+			if (face != other.face)
+				return face < other.face;
+			if (size != other.size)
+				return size < other.size;
+			if (bits != other.bits)
+				return bits < other.bits;
+			return glyph < other.glyph;
+		}
+	};
+	typedef std::map<OutlineKey, std::shared_ptr<BShape> > OutlineMap;
 	static const size_t kMaxOutlines = 50000;
 	static OutlineMap sOutlines;
 	static BLocker sOutlineLock("writan outlines");
 	BAutolock guard(sOutlineLock);
-	std::pair<hb_font_t*, uint32_t> key(font, glyph);
+	OutlineKey key = { face, FontFiles::SizeKey(size),
+		(faceBits & kBoldFace) != 0 ? 2 : 0, glyph };
+	key.bits |= (faceBits & kItalicFace) != 0 ? 1 : 0;
 	OutlineMap::iterator found = sOutlines.find(key);
 	if (found != sOutlines.end())
 		return found->second;
@@ -3763,8 +3782,8 @@ DocumentLayout::_DrawShaped(BView* view, const GlyphRun& run, float x,
 	float baseline) const
 {
 	for (size_t i = 0; i < run.glyphs.size(); i++) {
-		std::shared_ptr<BShape> shape = glyph_outline(run.font,
-			run.glyphs[i]);
+		std::shared_ptr<BShape> shape = glyph_outline(run.font, run.face,
+			run.size, run.faceBits, run.glyphs[i]);
 		if (shape->Bounds().Width() <= 0)
 			continue;
 		// app_server draws a shape from the pen location, and scales it
@@ -4285,13 +4304,13 @@ DocumentLayout::DrawEquation(BView* view, const MathLayout& layout, float x,
 		switch (item.kind) {
 			case MathItem::kGlyphs:
 			{
-				hb_font_t* font = Fonts().Font(item.face, item.size,
+				FontRef font = Fonts().Font(item.face, item.size,
 					item.faceBits);
 				if (font == NULL)
 					break;
 				for (size_t g = 0; g < item.glyphs.size(); g++) {
 					std::shared_ptr<BShape> shape = glyph_outline(font,
-						item.glyphs[g]);
+						item.face, item.size, item.faceBits, item.glyphs[g]);
 					if (shape->Bounds().Width() <= 0)
 						continue;
 					view->MovePenTo(x + item.x[g], baseline - item.y[g]);

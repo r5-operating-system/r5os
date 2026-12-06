@@ -26,6 +26,18 @@ namespace Writan {
 
 
 static const uint32_t kLineSeparator = 0x2028;
+// Check of round 8, N20: the largest inline object, in points. Its advance
+// in 26.6 units stays far inside int32_t.
+static const float kMaxObjectSize = 100000.0f;
+
+
+static float
+object_size(float value)
+{
+	if (!(value > 0))
+		return 0;
+	return std::min(value, kMaxObjectSize);
+}
 
 
 struct ParagraphLayout::Item {
@@ -35,7 +47,7 @@ struct ParagraphLayout::Item {
 	uint8_t			level;
 	hb_script_t		script;
 	FontFace*		face;
-	hb_font_t*		font;
+	FontRef			font;			// check of round 8, 2.17: held
 	float			size;
 	uint16_t		faceBits;
 	float			ascent;
@@ -417,7 +429,7 @@ ParagraphLayout::_Analyse(FontFiles& fonts)
 			item->spacing = run.spacing;
 			item->baseline = run.position;
 			item->font = face != NULL
-				? fonts.Font(face, item->size, run.face) : NULL;
+				? fonts.Font(face, item->size, run.face) : FontRef();
 			item->ascent = item->descent = item->lineGap = 0;
 			item->simple = false;
 			fItems.push_back(item);
@@ -468,13 +480,14 @@ ParagraphLayout::_Shape(FontFiles& fonts)
 		if (layoutRun.object) {
 			// An inline object: its own advance and height; the glyph only
 			// stands in for the caret and the selection.
-			int32_t advance = (int32_t)lroundf(layoutRun.objectWidth * 64.0f);
+			int32_t advance = (int32_t)lroundf(
+				object_size(layoutRun.objectWidth) * 64.0f);
 			for (unsigned int g = 0; g < count; g++) {
 				position[g].x_advance = g == 0 ? advance : 0;
 				position[g].x_offset = position[g].y_offset = 0;
 			}
-			item->ascent = std::max(0.0f, layoutRun.objectAscent);
-			item->descent = std::max(0.0f, layoutRun.objectDescent);
+			item->ascent = object_size(layoutRun.objectAscent);
+			item->descent = object_size(layoutRun.objectDescent);
 			item->lineGap = 0;
 		}
 		item->info.assign(info, info + count);

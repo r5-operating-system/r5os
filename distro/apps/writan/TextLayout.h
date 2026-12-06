@@ -133,7 +133,7 @@ struct ParagraphInput {
 // Glyphs of one font and direction on a line, in visual order.
 struct GlyphRun {
 	FontFace*		face;
-	hb_font_t*		font;
+	FontRef			font;			// check of round 8, 2.17: held
 	float			size;
 	uint16_t		faceBits;
 	int32_t			runIndex;		// in ParagraphInput::runs
