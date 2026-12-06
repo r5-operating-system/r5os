@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright 2026 R5 Operating System Contributors
+"""Fill the guest's memory on purpose and check the out-of-memory handling
+(docs/KERNEL.md, "Out of memory") on a private copy of r5-os.image.
+
+Does not call scripts/run-qemu-r5.sh and does not stop another QEMU.
+
+    python3 scripts/oom-measure.py --label run1 --image <copy of r5-os.image>
+
+Plants distro/tests/kernel/oom_hog.cpp (cross-compiled here) and
+scripts/oom-guest.sh, boots with KVM, presses Enter at Sign in, takes a
+screenshot when the guest says so, and checks:
+
+- no kernel panic (no "PANIC" or "kdebug>" on the serial line);
+- oom_hog was closed by the killer, exactly one team closed;
+- app_server and the registrar kept their team.
+
+Logs and the screenshot land in generated/oom/<label>/. The private image
+copy is removed at the end (pass --keep to leave it).
+"""
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+sys.stdout.reconfigure(line_buffering=True)
+
+BASE = os.environ.get("R5_WSL_BASE", "/home/nickr/r5os")
+HAIKU = os.path.join(BASE, "haiku")
+IMAGE = HAIKU + "/generated.x86_64/r5-os.image"
+BFS = (HAIKU + "/generated.x86_64/objects/linux/x86_64/release/tools/"
+       "bfs_shell/bfs_shell")
+CXX = (HAIKU + "/generated.x86_64/cross-tools-x86_64/bin/"
+       "x86_64-unknown-haiku-g++")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GUEST = os.path.join(ROOT, "scripts", "oom-guest.sh")
+SOURCE = os.path.join(ROOT, "distro", "tests", "kernel", "oom_hog.cpp")
+
+
+def bfs(image, commands, timeout=180):
+    text = "\n".join(commands + ["quit"]) + "\n"
+    run = subprocess.run([BFS, image], input=text, capture_output=True,
+                         text=True, timeout=timeout)
+    return run.stdout + run.stderr
+
+
+def serial_text(path):
+    try:
+        with open(path, errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
+def panicked(text):
+    return "PANIC" in text or "kdebug>" in text
+
+
+def wait_serial(path, text, timeout, qmp=None, enter_every=None):
+    """True when text appears; False on timeout; None on a panic."""
+    end = time.time() + timeout
+    next_enter = time.time() + (enter_every or 0)
+    while time.time() < end:
+        log = serial_text(path)
+        if text in log:
+            return True
+        if panicked(log):
+            return None
+        if qmp is not None and enter_every and time.time() >= next_enter:
+            qmp.key("ret")
+            next_enter = time.time() + enter_every
+        time.sleep(0.5)
+    return False
+
+
+def ppm_to_png(ppm, png):
+    """Small PPM (P6) to PNG writer, so no image library is needed."""
+    import struct
+    import zlib
+    with open(ppm, "rb") as handle:
+        data = handle.read()
+    fields = []
+    index = 0
+    while len(fields) < 4:
+        while data[index:index + 1].isspace():
+            index += 1
+        if data[index:index + 1] == b"#":
+            while data[index:index + 1] != b"\n":
+                index += 1
+            continue
+        start = index
+        while not data[index:index + 1].isspace():
+            index += 1
+        fields.append(data[start:index])
+    index += 1
+    width, height = int(fields[1]), int(fields[2])
+    pixels = data[index:index + width * height * 3]
+    raw = b"".join(b"\0" + pixels[y * width * 3:(y + 1) * width * 3]
+                   for y in range(height))
+
+    def chunk(kind, body):
+        return (struct.pack(">I", len(body)) + kind + body
+                + struct.pack(">I", zlib.crc32(kind + body) & 0xffffffff))
+
+    with open(png, "wb") as handle:
+        handle.write(b"\x89PNG\r\n\x1a\n")
+        handle.write(chunk(b"IHDR", struct.pack(">IIBBBBB", width, height,
+                                                8, 2, 0, 0, 0)))
+        handle.write(chunk(b"IDAT", zlib.compress(raw, 6)))
+        handle.write(chunk(b"IEND", b""))
+
+
+class Qmp:
+    def __init__(self, path):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        for _ in range(100):
+            try:
+                self.sock.connect(path)
+                break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            raise OSError("qmp did not come up: %s" % path)
+        self.file = self.sock.makefile("rw")
+        self.file.readline()
+        self.call("qmp_capabilities")
+
+    def call(self, command, **arguments):
+        message = {"execute": command}
+        if arguments:
+            message["arguments"] = arguments
+        self.file.write(json.dumps(message) + "\n")
+        self.file.flush()
+        while True:
+            reply = json.loads(self.file.readline())
+            if "return" in reply or "error" in reply:
+                return reply
+
+    def key(self, name):
+        self.call("send-key", keys=[{"type": "qcode", "data": name}])
+
+
+def main():
+    args = sys.argv[1:]
+    label = "run1"
+    source = IMAGE
+    keep = False
+    memory = "2048"
+    smp = "4"
+    for flag in ("--label", "--image", "--memory", "--smp"):
+        if flag in args:
+            i = args.index(flag)
+            value = args[i + 1]
+            del args[i:i + 2]
+            if flag == "--label":
+                label = value
+            elif flag == "--image":
+                source = value
+            elif flag == "--memory":
+                memory = value
+            else:
+                smp = value
+    if "--keep" in args:
+        keep = True
+        args.remove("--keep")
+    if args:
+        raise SystemExit("unknown arguments: %s" % " ".join(args))
+
+    out = os.path.join(ROOT, "generated", "oom", label)
+    os.makedirs(out, exist_ok=True)
+    work = os.path.join(BASE, "oom-" + label)
+    os.makedirs(work, exist_ok=True)
+    image = os.path.join(work, "r5-os.image")
+    serial = os.path.join(out, "serial.log")
+    qmp_path = os.path.join(work, "qmp.sock")
+
+    if subprocess.run(["pgrep", "-f", "R5-oom-" + label],
+                      stdout=subprocess.DEVNULL).returncode == 0:
+        raise SystemExit("R5-oom-%s is already running" % label)
+
+    stage = os.path.join(work, "stage")
+    os.makedirs(stage, exist_ok=True)
+    print("compiling oom_hog")
+    run = subprocess.run([CXX, "-O2", "-Wall", "-o",
+                          os.path.join(stage, "oom_hog"), SOURCE],
+                         capture_output=True, text=True)
+    if run.returncode != 0:
+        sys.stderr.write(run.stdout + run.stderr)
+        raise SystemExit("oom_hog did not compile")
+
+    print("copying", source)
+    if os.path.exists(image):
+        os.remove(image)
+    shutil.copyfile(source, image)
+
+    with open(GUEST, newline="") as handle:
+        guest = handle.read().replace("\r\n", "\n")
+    with open(os.path.join(stage, "guest.sh"), "w", newline="\n") as handle:
+        handle.write(guest)
+    with open(os.path.join(stage, "UserBootscript"), "w",
+              newline="\n") as handle:
+        handle.write("#!/bin/sh\n/bin/sh /boot/home/oom/guest.sh"
+                     " > /boot/home/oom/run.txt 2>&1 &\n")
+    boot = "myfs/home/config/settings/boot"
+    text = bfs(image, [
+        "mkdir myfs/home/oom",
+        "mkdir myfs/home/config",
+        "mkdir myfs/home/config/settings",
+        "mkdir " + boot,
+        "cp :%s/oom_hog myfs/home/oom/oom_hog" % stage,
+        "cp :%s/guest.sh myfs/home/oom/guest.sh" % stage,
+        "cp :%s/UserBootscript %s/UserBootscript" % (stage, boot),
+        "chmod 755 myfs/home/oom/oom_hog",
+        "chmod 755 myfs/home/oom/guest.sh",
+        "chmod 755 %s/UserBootscript" % boot,
+    ])
+    if "Unmounting FS failed" in text:
+        print(text)
+        raise SystemExit("bfs_shell did not write the image")
+    if "oom/guest.sh" not in bfs(image, ["cat %s/UserBootscript" % boot]):
+        raise SystemExit("UserBootscript is not in the image")
+    print("planted the test")
+
+    for name in (serial, qmp_path):
+        if os.path.exists(name):
+            os.remove(name)
+
+    qemu = subprocess.Popen([
+        "qemu-system-x86_64", "-name", "R5-oom-" + label,
+        "-machine", "pc,accel=kvm", "-cpu", "host", "-m", memory,
+        "-smp", smp, "-display", "none",
+        "-drive", "file=%s,format=raw,if=ide,index=0,media=disk" % image,
+        "-vga", "std", "-usb", "-device", "usb-tablet",
+        "-serial", "file:" + serial,
+        "-qmp", "unix:%s,server,nowait" % qmp_path],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL)
+    print("qemu pid", qemu.pid, "smp", smp, "mem", memory)
+    verdict = []
+    try:
+        time.sleep(2)
+        qmp = Qmp(qmp_path)
+        got = wait_serial(serial, "oom: start", 360, qmp, 15)
+        if got is not True:
+            verdict.append("FAIL guest did not start"
+                           + (" (PANIC)" if got is None else " (Sign in?)"))
+        else:
+            got = wait_serial(serial, "oom: screenshot-now", 900)
+            if got is True:
+                shot = os.path.join(work, "notify.ppm")
+                qmp.call("screendump", filename=shot)
+                time.sleep(1)
+                if os.path.exists(shot):
+                    ppm_to_png(shot, os.path.join(out, "notify.png"))
+                    print("screenshot", os.path.join(out, "notify.png"))
+                got = wait_serial(serial, "oom: done", 120)
+            if got is None:
+                verdict.append("FAIL kernel PANIC")
+            elif got is False:
+                verdict.append("FAIL guest did not finish")
+            else:
+                time.sleep(2)
+                qmp.call("system_powerdown")
+                try:
+                    qemu.wait(timeout=180)
+                except subprocess.TimeoutExpired:
+                    print("no power off after 180 s")
+    finally:
+        if qemu.poll() is None:
+            qemu.kill()
+            qemu.wait()
+
+    log = serial_text(serial)
+    lines = [line for line in log.splitlines()
+             if line.startswith("oom:") or "R5 out of memory" in line
+             or "PANIC" in line or "oom_hog:" in line]
+    for line in lines:
+        print(line)
+    if panicked(log) and "FAIL kernel PANIC" not in verdict:
+        verdict.append("FAIL kernel PANIC")
+    closed = [line for line in log.splitlines()
+              if "R5 out of memory:" in line and "closed team" in line]
+    if len(closed) != 1:
+        verdict.append("FAIL %d teams closed, expected 1" % len(closed))
+    elif '"oom_hog"' not in closed[0]:
+        verdict.append("FAIL the closed team is not oom_hog")
+    if "oom: app_server same team" not in log:
+        verdict.append("FAIL app_server changed team")
+    if "oom: registrar same team" not in log:
+        verdict.append("FAIL registrar changed team")
+    print("\n".join(verdict) if verdict else
+          "PASS no panic, oom_hog closed, one team closed, app_server and "
+          "registrar kept their team (check notify.png for the notification)")
+
+    if not keep:
+        shutil.rmtree(work, ignore_errors=True)
+        print("removed the private image copy and", work)
+    return 1 if verdict else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
