@@ -33,6 +33,21 @@
 // #pragma mark - AlphaMask
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	R5: unique over all masks, so a new mask never takes an old one's
+	number (AlphaMask::Generation()).
+*/
+static int32
+next_mask_generation()
+{
+	static int32 sGeneration = 0;
+	return atomic_add(&sGeneration, 1) + 1;
+}
+// SPDX-SnippetEnd
+
+
 AlphaMask::AlphaMask(AlphaMask* previousMask, bool inverse)
 	:
 	fPreviousMask(previousMask),
@@ -48,7 +63,12 @@ AlphaMask::AlphaMask(AlphaMask* previousMask, bool inverse)
 	fBits(NULL),
 	fBuffer(),
 	fMask(),
-	fScanline(fMask)
+	fScanline(fMask),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fGeneration(next_mask_generation())
+// SPDX-SnippetEnd
 {
 	recursive_lock_init(&fLock, "AlphaMask");
 
@@ -74,11 +94,22 @@ AlphaMask::AlphaMask(AlphaMask* previousMask, AlphaMask* other)
 	fBits(other->fBits),
 	fBuffer(other->fBuffer),
 	fMask(other->fMask),
-	fScanline(fMask)
+	fScanline(fMask),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fGeneration(next_mask_generation())
+// SPDX-SnippetEnd
 {
 	recursive_lock_init(&fLock, "AlphaMask");
 
 	fMask.attach(fBuffer);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the same buffer at the same offsets (fMask's copy keeps them)
+	fBitsFrame = other->fBitsFrame;
+// SPDX-SnippetEnd
 
 	if (previousMask != NULL)
 		atomic_add(&previousMask->fNextMaskCount, 1);
@@ -102,7 +133,12 @@ AlphaMask::AlphaMask(uint8 backgroundOpacity)
 	fBits(NULL),
 	fBuffer(),
 	fMask(),
-	fScanline(fMask)
+	fScanline(fMask),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fGeneration(next_mask_generation())
+// SPDX-SnippetEnd
 {
 	recursive_lock_init(&fLock, "AlphaMask");
 
@@ -327,6 +363,14 @@ AlphaMask::_AttachMaskToBuffer()
 	const int32 offsetY = fBounds.top + maskOffset.y + fCanvasOrigin.y;
 
 	fMask.attach(fBuffer, offsetX, offsetY, fOutsideOpacity);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fBitsFrame = IntRect(offsetX, offsetY,
+		offsetX + (int32)fBuffer.width() - 1,
+		offsetY + (int32)fBuffer.height() - 1);
+	fGeneration = next_mask_generation();
+// SPDX-SnippetEnd
 }
 
 

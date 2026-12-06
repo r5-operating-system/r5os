@@ -36,6 +36,7 @@
 #include "include/core/SkPaint.h"
 #include "include/core/SkPathBuilder.h"
 #include "include/core/SkRRect.h"
+#include "include/core/SkRegion.h"
 #include "include/effects/SkRuntimeEffect.h"
 #include "include/gpu/graphite/BackendTexture.h"
 #include "include/gpu/graphite/Image.h"
@@ -671,64 +672,15 @@ bitmap_hash(const uint8* bits, int32 length)
 }
 
 
-/*!	64 words spread over the picture, or the full hash when that is cheap.
-	A program writes its BBitmap at any time. The sample is how a cached
-	texture notices.
-
-	A linear stride of length/64 is not used. On a 384 by 384 B_RGBA32
-	bitmap (1536 bytes a row) that stride is exactly 6 rows, so all 64
-	words are the first eight bytes of a row, and the tail is the last
-	eight bytes. VulkanTeapot and GLTeapot draw into the middle and leave
-	that border on the clear colour. The sample never changes, FindTexture
-	returns the previous upload, and the full hash runs only on every 32nd
-	lookup. The window then steps about ten times a second while the
-	program's counter, which does not wait for this draw, stays above 300.
-
-	A bitmap of at most 16 MiB is hashed in full, so that picture cannot
-	miss. (It was 1 MiB. A browser page of 1251 by 678 pixels is 3.4 MB;
-	a JSON page whose few lines sit between the 64 sampled words kept the
-	previous page's texture, and a page that is not drawn again never
-	reached the full hash every 32 lookups. Hashing is cheaper than the
-	upload a changed picture needs anyway.) A larger one uses an 8 by 8
-	grid: odd eighths of the height, and of each row, so a change in the
-	middle is one of the words. A change that falls between those words is
-	still caught by the full hash every 32 lookups.
+/*	6 Dec 2026 (audit A2-2, A4-8): a client bitmap is hashed in full on
+	every lookup, at every size. The sample of 64 words for a bitmap over
+	16 MiB showed the old texture for up to 31 draws after a change
+	between those words; Painter always shows the current bytes. The hash
+	reads each byte once. A changed picture is uploaded anyway, which
+	reads the same bytes and copies them; an unchanged one saves that
+	upload. A cheaper check (a sample, a hash on another thread while the
+	old texture is drawn) shows old pixels, which is the bug.
 */
-static uint64
-bitmap_sample(const uint8* bits, int32 length, int32 bytesPerRow)
-{
-	if (length <= 16 * 1024 * 1024 || bytesPerRow < 8 || length < bytesPerRow)
-		return bitmap_hash(bits, length);
-	const uint64 kPrime = 0x9e3779b97f4a7c15ull;
-	int32 height = length / bytesPerRow;
-	if (height < 1)
-		return bitmap_hash(bits, length);
-	uint64 hash = (uint64)length ^ (uint64)bytesPerRow;
-	int32 rowSpan = bytesPerRow - 7;
-	for (int32 y = 0; y < 8; y++) {
-		int32 row = (int32)(((int64)y * 2 + 1) * height / 16);
-		if (row >= height)
-			row = height - 1;
-		const uint8* line = bits + (size_t)row * (size_t)bytesPerRow;
-		for (int32 x = 0; x < 8; x++) {
-			int32 col = (int32)(((int64)x * 2 + 1) * rowSpan / 16);
-			if (col > rowSpan - 1)
-				col = rowSpan - 1;
-			uint64 word;
-			memcpy(&word, line + col, 8);
-			hash = (hash ^ word) * kPrime;
-		}
-	}
-	return hash ^ (hash >> 29);
-}
-
-
-static inline bool
-bitmap_uses_full_sample(int32 length, int32 bytesPerRow)
-{
-	return length <= 16 * 1024 * 1024 || bytesPerRow < 8
-		|| length < bytesPerRow;
-}
 
 
 sk_sp<SkImage>
@@ -750,25 +702,13 @@ SkiaTarget::FindTexture(const void* id, const uint8* bits, int32 length,
 			if (generation == 0)
 				return nullptr;
 		} else {
-			bool fullSample = bitmap_uses_full_sample(length, bytesPerRow);
-			uint64 sample = fullSample ? bitmap_hash(bits, length)
-				: bitmap_sample(bits, length, bytesPerRow);
-			if (fullSample && _hasFullHash != NULL && _fullHash != NULL) {
+			uint64 hash = bitmap_hash(bits, length);
+			if (_hasFullHash != NULL && _fullHash != NULL) {
 				*_hasFullHash = true;
-				*_fullHash = sample;
+				*_fullHash = hash;
 			}
-			if (texture.sample != sample)
+			if (texture.hash != hash)
 				return nullptr;
-			texture.lookups++;
-			if (!fullSample && (texture.lookups % 32) == 0) {
-				uint64 full = bitmap_hash(bits, length);
-				if (_hasFullHash != NULL && _fullHash != NULL) {
-					*_hasFullHash = true;
-					*_fullHash = full;
-				}
-				if (texture.hash != full)
-					return nullptr;
-			}
 		}
 		texture.used = system_time();
 		return texture.image;
@@ -789,10 +729,11 @@ SkiaTarget::GradientImage(const SkBitmap& colors)
 	static const size_t kGradientLargest = 64 * 1024;
 	const uint8* bits = (const uint8*)colors.getPixels();
 	size_t length = colors.computeByteSize();
-	if (bits == NULL || fRecorder == NULL)
+	if (bits == NULL || fRecorder == NULL || length > INT32_MAX)
 		return nullptr;
+	uint64 hash = bitmap_hash(bits, (int32)length);
 	for (Gradient& gradient : fGradients) {
-		if (gradient.width == colors.width()
+		if (gradient.hash == hash && gradient.width == colors.width()
 			&& gradient.height == colors.height()
 			&& gradient.bits.size() == length
 			&& memcmp(gradient.bits.data(), bits, length) == 0) {
@@ -817,6 +758,7 @@ SkiaTarget::GradientImage(const SkBitmap& colors)
 	}
 	try {
 		Gradient gradient;
+		gradient.hash = hash;
 		gradient.bits.assign(bits, bits + length);
 		gradient.width = colors.width();
 		gradient.height = colors.height();
@@ -868,13 +810,10 @@ SkiaTarget::KeepTexture(const void* id, const uint8* bits, int32 length,
 		if (owned) {
 			texture.sample = 0;
 			texture.hash = 0;
-		} else if (bitmap_uses_full_sample(length, bytesPerRow)) {
+		} else {
 			uint64 hash = hasFullHash ? fullHash : bitmap_hash(bits, length);
 			texture.sample = hash;
 			texture.hash = hash;
-		} else {
-			texture.sample = bitmap_sample(bits, length, bytesPerRow);
-			texture.hash = hasFullHash ? fullHash : bitmap_hash(bits, length);
 		}
 		texture.lookups = 0;
 		texture.image = image;
@@ -1052,7 +991,8 @@ SkiaPainter::SkiaPainter()
 	fCachedMaskOutside(0),
 	fCachedMaskInverted(false),
 	fCachedMaskClipped(false),
-	fCachedMaskBounds(SkIRect::MakeEmpty())
+	fCachedMaskBounds(SkIRect::MakeEmpty()),
+	fCachedMaskGeneration(0)
 {
 	fHighColor = (rgb_color){ 0, 0, 0, 255 };
 	fLowColor = (rgb_color){ 255, 255, 255, 255 };
@@ -1597,25 +1537,84 @@ SkiaPainter::_DirectGradient(const SkIRect& bounds, const BGradient& gradient,
 	opacity. Red is m or the outside opacity, green says "outside". The
 	mask's values are data the GPU drew (AlphaMask.cpp); they are only
 	uploaded here.
+
+	6 Dec 2026 (audit A2-1, A4-7): the copy is kept for the mask's
+	generation (AlphaMask::Generation()), which changes with its bits and
+	its origin; a scroll used to keep the old shape. A mask without bits
+	(a layer's opacity) has one value everywhere: one colour, no image. A
+	mask with bits is copied once, where its bits lie on the image plus a
+	border of one pixel outside them, which the clamped sampling repeats
+	over every other pixel; not again for each drawing whose bounds were
+	outside the previous copy.
 */
 sk_sp<SkShader>
-SkiaPainter::_MaskShader(const SkIRect& bounds)
+SkiaPainter::_MaskShader(const SkIRect& _bounds)
 {
-	if (fAlphaMask == NULL || fAlphaMask->Mask() == NULL)
+	if (fAlphaMask == NULL || fAlphaMask->Mask() == NULL || fTarget == NULL)
 		return nullptr;
 	agg::clipped_alpha_mask* mask = fAlphaMask->Mask();
 	size_t maskSize = fAlphaMask->BitmapSize();
 	uint8 outside = fAlphaMask->OutsideOpacity();
 	bool inverted = fAlphaMask->IsInverted();
 	bool clipped = fAlphaMask->IsClipped();
+	int32 generation = fAlphaMask->Generation();
 	if (fCachedMask.Get() == fAlphaMask && fCachedMaskTarget == fTarget
+		&& fCachedMaskGeneration == generation
 		&& fCachedMaskX == fPatternX && fCachedMaskY == fPatternY
 		&& fCachedMaskSize == maskSize && fCachedMaskOutside == outside
 		&& fCachedMaskInverted == inverted && fCachedMaskClipped == clipped
 		&& fCachedMaskShader != nullptr
-		&& fCachedMaskBounds.contains(bounds)) {
+		&& fCachedMaskBounds.contains(_bounds)) {
 		return fCachedMaskShader;
 	}
+	SkIRect surface = SkIRect::MakeXYWH(fTarget->Left(), fTarget->Top(),
+		fTarget->Width(), fTarget->Height());
+	SkIRect bounds = surface;
+	if (!bounds.contains(_bounds))
+		bounds = _bounds;
+	IntRect frame = fAlphaMask->BitsFrame();
+	SkIRect bits = SkIRect::MakeLTRB(frame.left - 1, frame.top - 1,
+		frame.right + 2, frame.bottom + 2);
+	sk_sp<SkShader> shader;
+	if (fAlphaMask->IsUniform() || !frame.IsValid()
+		|| !bits.intersect(bounds)) {
+		// every pixel that is drawn is outside the bits: one value
+		IntPoint at(bounds.fLeft, bounds.fTop);
+		if (frame.IsValid()) {
+			// a pixel next to the bits, outside them
+			at = IntPoint(frame.left - 1, frame.top - 1);
+		}
+		uint8 full = 255;
+		uint8 zero = 0;
+		mask->combine_hspan(at.x, at.y, &full, 1);
+		mask->combine_hspan(at.x, at.y, &zero, 1);
+		shader = SkShaders::Color(SkColorSetARGB(255, full,
+			zero != 0 ? 255 : 0, 0));
+	} else
+		shader = _MaskImageShader(bits);
+	bounds = surface.contains(_bounds) ? surface : _bounds;
+	if (shader != nullptr) {
+		fCachedMask.SetTo(fAlphaMask, false);
+		fCachedMaskTarget = fTarget;
+		fCachedMaskGeneration = generation;
+		fCachedMaskX = fPatternX;
+		fCachedMaskY = fPatternY;
+		fCachedMaskSize = maskSize;
+		fCachedMaskOutside = outside;
+		fCachedMaskInverted = inverted;
+		fCachedMaskClipped = clipped;
+		fCachedMaskBounds = bounds;
+		fCachedMaskShader = shader;
+	}
+	return shader;
+}
+
+
+//!	The mask's values over bounds as an image (_MaskShader()).
+sk_sp<SkShader>
+SkiaPainter::_MaskImageShader(const SkIRect& bounds)
+{
+	agg::clipped_alpha_mask* mask = fAlphaMask->Mask();
 	int32 width = bounds.width();
 	int32 height = bounds.height();
 	SkBitmap pixels;
@@ -1649,21 +1648,8 @@ SkiaPainter::_MaskShader(const SkIRect& bounds)
 		return nullptr;
 	SkMatrix at = SkMatrix::Translate((float)bounds.fLeft,
 		(float)bounds.fTop);
-	sk_sp<SkShader> shader = image->makeShader(SkTileMode::kClamp,
-		SkTileMode::kClamp, SkSamplingOptions(SkFilterMode::kNearest), &at);
-	if (shader != nullptr) {
-		fCachedMask.SetTo(fAlphaMask, false);
-		fCachedMaskTarget = fTarget;
-		fCachedMaskX = fPatternX;
-		fCachedMaskY = fPatternY;
-		fCachedMaskSize = maskSize;
-		fCachedMaskOutside = outside;
-		fCachedMaskInverted = inverted;
-		fCachedMaskClipped = clipped;
-		fCachedMaskBounds = bounds;
-		fCachedMaskShader = shader;
-	}
-	return shader;
+	return image->makeShader(SkTileMode::kClamp, SkTileMode::kClamp,
+		SkSamplingOptions(SkFilterMode::kNearest), &at);
 }
 
 
@@ -1795,6 +1781,35 @@ SkiaPainter::_DirectDraw(const SkIRect& _bounds, const SkMatrix& matrix,
 	_ClipRects(bounds, rects);
 	SkiaGpu::Profile(SkiaGpu::kCountDirect);
 	SkCanvas* canvas = fTarget->Canvas();
+	if (rects.CountRects() > 1) {
+		// 6 Dec 2026 (audit 4.7): the shape once, under the region, not
+		// once for each of its rectangles. clipRegion() is in the image's
+		// own pixels; the rectangles are on screen.
+		std::vector<SkIRect> list;
+		try {
+			list.reserve(rects.CountRects());
+			for (int32 i = 0; i < rects.CountRects(); i++) {
+				clipping_rect r = rects.RectAtInt(i);
+				fTarget->AddPendingPixels(r.right - r.left + 1,
+					r.bottom - r.top + 1);
+				list.push_back(SkIRect::MakeLTRB(r.left - fTarget->Left(),
+					r.top - fTarget->Top(), r.right + 1 - fTarget->Left(),
+					r.bottom + 1 - fTarget->Top()));
+			}
+		} catch (...) {
+			list.clear();
+		}
+		SkRegion region;
+		if (!list.empty() && region.setRects(list.data(), (int)list.size())) {
+			canvas->save();
+			canvas->clipRegion(region);
+			canvas->concat(matrix);
+			draw(canvas);
+			canvas->restore();
+			fTarget->AddDamage(rects);
+			return;
+		}
+	}
 	for (int32 i = 0; i < rects.CountRects(); i++) {
 		clipping_rect r = rects.RectAtInt(i);
 		// 6 Dec 2026 (audit A4-5): work for the next run, not memory
@@ -2355,6 +2370,46 @@ SkiaPainter::StrokeRect(const BRect& r, const rgb_color& c)
 
 
 //! Painter::FillRect(const BRect&) and the gradient form
+/*!	6 Dec 2026 (audit 4.13): the ends and stops FillRect()'s vertical
+	gradient path computes with in int32 (Painter::FillRectVerticalGradient()
+	and _MakeGradient()): finite, ends under 2^24 and stops from 0 to 255,
+	so no sum or cast overflows. Anything else (NaN, huge, a hostile
+	client) takes the general gradient path, whose ramp clamps every value.
+*/
+static bool
+vertical_gradient_fits(const BGradientLinear& linear)
+{
+	const float kLimit = 16777216.0f;
+	if (!(fabsf(linear.Start().y) < kLimit)
+		|| !(fabsf(linear.End().y) < kLimit))
+		return false;
+	for (int32 i = 0; i < linear.CountColorStops(); i++) {
+		float offset = linear.ColorStopAtFast(i)->offset;
+		if (!(offset >= 0.0f && offset <= 255.0f))
+			return false;
+	}
+	return true;
+}
+
+
+/*!	6 Dec 2026 (audit 2.1): every stop has alpha 255. FillRect()'s column
+	writes each colour's alpha as it is, as Painter's
+	FillRectVerticalGradient() does; on an image with alpha (a glass view)
+	that alpha is the window's transparency. There only an opaque gradient
+	takes the column; any other takes the general path, which writes
+	alpha 255 in B_OP_COPY and keeps the pixel for alpha 0 in B_OP_OVER.
+*/
+static bool
+gradient_is_opaque(const BGradient& gradient)
+{
+	for (int32 i = 0; i < gradient.CountColorStops(); i++) {
+		if (gradient.ColorStopAtFast(i)->color.alpha != 255)
+			return false;
+	}
+	return true;
+}
+
+
 BRect
 SkiaPainter::FillRect(const BRect& r, const BGradient* gradient)
 {
@@ -2407,7 +2462,9 @@ SkiaPainter::FillRect(const BRect& r, const BGradient* gradient)
 		const BGradientLinear* linear
 			= dynamic_cast<const BGradientLinear*>(gradient);
 		if (linear != NULL && linear->Start().x == linear->End().x
-			&& linear->Start().y <= linear->End().y) {
+			&& linear->Start().y <= linear->End().y
+			&& vertical_gradient_fits(*linear)
+			&& (fTarget->IsOpaque() || gradient_is_opaque(*linear))) {
 			// Painter::FillRectVerticalGradient(): the colours of
 			// _MakeGradient() straight into the rows
 			BRect rect(a, b);
@@ -2610,9 +2667,6 @@ SkiaPainter::DrawEllipse(BRect r, bool fill, const BGradient* gradient)
 
 	AlignEllipseRect(&r, fill);
 	SkRect oval = SkRect::MakeLTRB(r.left, r.top, r.right, r.bottom);
-	SkPathBuilder builder;
-	builder.addOval(oval);
-	SkPath path = builder.detach();
 	SkPaint paint;
 	SkRect local = oval;
 	if (fill)
@@ -2767,6 +2821,7 @@ SkiaPainter::CopyRegion(const BRegion& region, int32 xOffset, int32 yOffset,
 
 // M13, option E: defined with the gradients below
 static sk_sp<SkRuntimeEffect> bitmap_over_effect();
+static sk_sp<SkRuntimeEffect> bitmap_over_linear_effect();
 
 
 /*!	Painter::DrawBitmap() and Painter::BitmapPainter: the same colour-space
@@ -2834,11 +2889,22 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 	// BitmapPainter::_ConvertColorSpace()
 	int32 width = bitmap->Width();
 	int32 height = bitmap->Height();
-	bool raw = space == B_RGBA32
+	// 6 Dec 2026 (audit 2.2): B_OP_COPY of a B_RGB32 bitmap on an image
+	// with alpha (a glass view): the fourth byte is not alpha. Painter's
+	// copy writes it as it is, on a buffer whose alpha nobody shows; here
+	// it would punch holes into the glass. The bitmap is imported as
+	// B_RGBA32 (alpha 255), without the magic colour, which B_OP_COPY
+	// does not make transparent. Its texture is kept apart from the one
+	// B_OP_OVER makes of the same bytes (with the magic colour).
+	bool opaqueCopy = space == B_RGB32 && fDrawingMode == B_OP_COPY
+		&& !fTarget->IsOpaque();
+	bool raw = !opaqueCopy && (space == B_RGBA32
 		|| (space == B_RGB32 && (fDrawingMode == B_OP_COPY
 			|| fDrawingMode == B_OP_ALPHA))
 		|| (space == B_RGB32 && fDrawingMode == B_OP_OVER && !hasScale
-			&& fIdentityTransform && !fHasAlphaMask && !tile);
+			&& fIdentityTransform && !fHasAlphaMask && !tile));
+	int32 textureSpace = opaqueCopy ? (int32)space | 0x40000000
+		: (int32)space;
 	// step 5c: the texture of the same bytes, from an earlier drawing
 	bool owned = bitmap->Owner() == NULL;
 	// The key is the bitmap's serial, not its address: a deleted bitmap's
@@ -2847,8 +2913,9 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 	bool hasFullHash = false;
 	uint64 fullHash = 0;
 	sk_sp<SkImage> image = fTarget->FindTexture(textureId, bitmap->Bits(),
-		bitmap->BitsLength(), width, height, bitmap->BytesPerRow(), space,
-		raw, bitmap->Generation(), owned, &hasFullHash, &fullHash);
+		bitmap->BitsLength(), width, height, bitmap->BytesPerRow(),
+		textureSpace, raw, bitmap->Generation(), owned, &hasFullHash,
+		&fullHash);
 	if (image == nullptr) {
 	if (raw) {
 		// Upload directly from the bitmap's BGRA32 memory without an
@@ -2881,7 +2948,7 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 				width * 4);
 		}
 		// BitmapPainter::_TransparentMagicToAlpha()
-		if (space == B_RGB32 || space == B_RGB15) {
+		if (!opaqueCopy && (space == B_RGB32 || space == B_RGB15)) {
 			for (int32 y = 0; y < height; y++) {
 				const uint8* row = bitmap->Bits() + y * bitmap->BytesPerRow();
 				uint32* out = pixels.getAddr32(0, y);
@@ -2904,7 +2971,7 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 	if (image == nullptr)
 		return touched;
 	fTarget->KeepTexture(textureId, bitmap->Bits(), bitmap->BitsLength(), width,
-		height, bitmap->BytesPerRow(), space, raw, bitmap->Generation(),
+		height, bitmap->BytesPerRow(), textureSpace, raw, bitmap->Generation(),
 		owned, image, hasFullHash, fullHash);
 	}
 
@@ -3003,10 +3070,25 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 				|| (fDrawingMode == B_OP_OVER && space != B_RGB32))) {
 			// Direct hardware-sampled scaled alpha/over blend on an opaque
 			// target in the new look (same bitmap_over_effect as unscaled).
-			sk_sp<SkRuntimeEffect> effect = bitmap_over_effect();
+			// 6 Dec 2026 (audit 2.4): bilinear filters the premultiplied
+			// texels; filtering Haiku's straight-alpha bytes first gave
+			// dark fringes next to transparent pixels
+			SkMatrix toImage;
+			bool premultiplied = bilinear && at.invert(&toImage);
+			sk_sp<SkRuntimeEffect> effect = premultiplied
+				? bitmap_over_linear_effect() : bitmap_over_effect();
 			if (effect != nullptr) {
 				SkRuntimeShaderBuilder builder(effect);
-				builder.child("image") = source.colors;
+				if (premultiplied) {
+					builder.child("image") = image->makeShader(
+						SkTileMode::kDecal, SkTileMode::kDecal,
+						SkSamplingOptions(SkFilterMode::kNearest));
+					builder.uniform("toImageX") = SkV3{ toImage.getScaleX(),
+						toImage.getSkewX(), toImage.getTranslateX() };
+					builder.uniform("toImageY") = SkV3{ toImage.getSkewY(),
+						toImage.getScaleY(), toImage.getTranslateY() };
+				} else
+					builder.child("image") = source.colors;
 				builder.uniform("mode") = (space == B_CMAP8
 					&& fDrawingMode == B_OP_OVER) ? 2 : 0;
 				SkPaint over;
@@ -3129,6 +3211,41 @@ bitmap_over_effect()
 }
 
 
+/*!	6 Dec 2026 (audit 2.4): bitmap_over_effect() with bilinear filtering of
+	the premultiplied texels. image is sampled nearest in its own pixels
+	(decal outside, as the filtered shader was); toImageX and toImageY are
+	the rows of the screen to bitmap matrix.
+*/
+static sk_sp<SkRuntimeEffect>
+bitmap_over_linear_effect()
+{
+	static sk_sp<SkRuntimeEffect> sEffect = SkRuntimeEffect::MakeForShader(
+		SkString(
+			"uniform shader image;\n"
+			"uniform int mode;\n"
+			"uniform float3 toImageX;\n"
+			"uniform float3 toImageY;\n"
+			"half4 texel(float2 q) {\n"
+			"  half4 c = image.eval(q);\n"
+			"  if (mode == 2)\n"
+			"    return c.a > 0.0 ? half4(c.rgb, 1) : half4(0);\n"
+			"  return half4(c.rgb * c.a, c.a);\n"
+			"}\n"
+			"half4 main(float2 p) {\n"
+			"  float2 q = float2(dot(toImageX, float3(p, 1)),\n"
+			"    dot(toImageY, float3(p, 1))) - 0.5;\n"
+			"  float2 b = floor(q);\n"
+			"  half2 f = half2(q - b);\n"
+			"  b += 0.5;\n"
+			"  half4 top = mix(texel(b), texel(b + float2(1, 0)), f.x);\n"
+			"  half4 bottom = mix(texel(b + float2(0, 1)),\n"
+			"    texel(b + float2(1, 1)), f.x);\n"
+			"  return mix(top, bottom, f.y);\n"
+			"}\n")).effect;
+	return sEffect;
+}
+
+
 sk_sp<SkShader>
 SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
 	bool* _opaque)
@@ -3208,9 +3325,30 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
 			return nullptr;
 	}
 	matrix *= transform;
-	matrix.invert();
-	if (d2 <= 0)
+	// 6 Dec 2026 (audit 4.12): a NaN radius is not "<= 0"
+	if (!(d2 > 0) || !isfinite(d2))
 		return nullptr;
+	// 6 Dec 2026 (audit 2.9): start == end, a transform of scale 0 or a NaN
+	// coordinate has no inverse (agg's invert() divides by 0, and the
+	// shader got NaN). Every pixel then has the last stop's colour, as
+	// past the end of the gradient.
+	double determinant = matrix.determinant();
+	bool degenerate = !(determinant != 0.0) || !isfinite(determinant);
+	if (!degenerate) {
+		matrix.invert();
+		double check[6];
+		matrix.store_to(check);
+		for (int i = 0; i < 6; i++) {
+			if (!isfinite(check[i]))
+				degenerate = true;
+		}
+	}
+	if (degenerate) {
+		// the linear function far past its end: entry 255 (kR5GradientSkSL)
+		matrix = agg::trans_affine(0.0, 0.0, 0.0, 0.0, 1000000.0, 0.0);
+		type = 0;
+		d2 = 100;
+	}
 
 	// Painter::_MakeGradient(Array&, gradient): agg::rgba8::gradient()
 	// between the stops; entries outside the stops are left unset in
@@ -3292,16 +3430,55 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
 	for (int j = 0; j < 256 && opaque; j++)
 		opaque = ((const uint8*)&colors[j])[3] == 255;
 	// SPDX-SnippetEnd
-	ramp.setImmutable();
-	sk_sp<SkImage> image = fTarget->GradientImage(ramp);
-	if (image == nullptr)
-		return nullptr;
+	// 6 Dec 2026 (audit 4.3): two stops in the new look need no ramp image
+	// (one upload per new gradient): kR5GradientSkSL computes the entry
+	// from the stops. The classic look keeps the image: its entries are
+	// Painter's to the bit, where the GPU's division may round a step
+	// differently at an exact half.
+	bool twoStops = !sClassic && stops == 2 && isfinite(first->offset)
+		&& isfinite(last->offset);
+	sk_sp<SkImage> image;
+	if (!twoStops) {
+		ramp.setImmutable();
+		image = fTarget->GradientImage(ramp);
+		if (image == nullptr)
+			return nullptr;
+	}
 
 	double m[6];
 	matrix.store_to(m);
 	SkRuntimeShaderBuilder builder(effect);
-	builder.child("ramp") = image->makeShader(SkTileMode::kClamp,
-		SkTileMode::kClamp, SkSamplingOptions(SkFilterMode::kNearest));
+	if (twoStops) {
+		builder.child("ramp") = SkShaders::Color(SK_ColorTRANSPARENT);
+		// the loop above for its one segment: dist, start and end
+		float dist = last->offset - first->offset;
+		float start = 1;
+		float end = 0;
+		if (dist > 0 && last->offset >= 0.0f && first->offset < 256.0f) {
+			start = !(first->offset > 0.0f) ? 0
+				: (first->offset > 255.0f ? 255 : (int)first->offset);
+			end = !(last->offset > 0.0f) ? 0
+				: (last->offset > 255.0f ? 255 : (int)last->offset);
+		}
+		builder.uniform("twoStops") = 1;
+		builder.uniform("color0") = SkV4{ (float)first->color.red,
+			(float)first->color.green, (float)first->color.blue,
+			(float)first->color.alpha };
+		builder.uniform("color1") = SkV4{ (float)last->color.red,
+			(float)last->color.green, (float)last->color.blue,
+			(float)last->color.alpha };
+		builder.uniform("stopRange") = SkV3{ first->offset, last->offset,
+			(float)(dist + 1) };
+		builder.uniform("segment") = SkV2{ start, end };
+	} else {
+		builder.child("ramp") = image->makeShader(SkTileMode::kClamp,
+			SkTileMode::kClamp, SkSamplingOptions(SkFilterMode::kNearest));
+		builder.uniform("twoStops") = 0;
+		builder.uniform("color0") = SkV4{ 0, 0, 0, 0 };
+		builder.uniform("color1") = SkV4{ 0, 0, 0, 0 };
+		builder.uniform("stopRange") = SkV3{ 0, 0, 1 };
+		builder.uniform("segment") = SkV2{ 1, 0 };
+	}
 	builder.uniform("type") = type;
 	// store_to: sx, shy, shx, sy, tx, ty
 	builder.uniform("row0") = SkV3{ (float)m[0], (float)m[2], (float)m[4] };

@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <syslog.h>
 
+#include <Bitmap.h>
 #include <FindDirectory.h>
 #include <OS.h>
 
@@ -28,6 +29,7 @@
 #include <GradientLinear.h>
 
 #include "BitmapHWInterface.h"
+#include "RenderingBuffer.h"
 #include "DrawState.h"
 #include "ServerBitmap.h"
 
@@ -41,16 +43,87 @@ static std::map<const ServerBitmap*, SkiaDrawingEngine*> sTracked;
 static int32 sTrackedCount = 0;
 
 
+/*!	6 Dec 2026 (audit 2.11): BitmapHWInterface's own conversion from
+	B_RGBA32 rows into the bitmap's colour space, the one Painter's back
+	buffer goes through (HWInterface::_CopyToFront()).
+*/
+class ConvertingInterface : public BitmapHWInterface {
+public:
+	ConvertingInterface(ServerBitmap* bitmap)
+		:
+		BitmapHWInterface(bitmap)
+	{
+	}
+
+	void CopyToBitmap(const uint8* rgba, uint32 bytesPerRow, int32 left,
+		int32 top, int32 right, int32 bottom) const
+	{
+		_CopyToFront((uint8*)rgba, bytesPerRow, left, top, right, bottom);
+	}
+};
+
+
+/*!	6 Dec 2026 (audit 2.11): the colour spaces HWInterface::_CopyToFront()
+	converts to, besides the 32-bit ones the GPU image has itself.
+*/
+static bool
+converted_space(color_space space)
+{
+	switch (space) {
+		case B_RGB30:
+		case B_RGB24:
+		case B_RGB16:
+		case B_RGB15:
+		case B_RGBA15:
+		case B_CMAP8:
+		case B_GRAY8:
+			return true;
+		default:
+			return false;
+	}
+}
+
+
 /*!	A GPU image whose pixels go into a ServerBitmap's memory at each read
 	point. Surface pixel (0, 0) is bitmap pixel (0, 0).
+	6 Dec 2026 (audit 2.11): a bitmap in another colour space (B_RGB16,
+	B_CMAP8, ...) is drawn on the GPU as well, as BitmapHWInterface does
+	for Painter: its bytes go up through a B_RGBA32 copy (ImportBits()),
+	the drawing comes back converted into the bitmap's space.
 */
 class MemoryTarget : public SkiaTarget {
 public:
 	MemoryTarget(SkiaGpu* gpu, ServerBitmap* bitmap)
 		:
 		SkiaTarget(gpu),
-		fBitmap(bitmap)
+		fBitmap(bitmap),
+		fShadow(NULL),
+		fConvert(NULL)
 	{
+		if (bitmap != NULL && converted_space(bitmap->ColorSpace())) {
+			fShadow = new(std::nothrow) BBitmap(BRect(0, 0,
+				bitmap->Width() - 1, bitmap->Height() - 1),
+				B_BITMAP_NO_SERVER_LINK, B_RGBA32);
+			fConvert = new(std::nothrow) ConvertingInterface(bitmap);
+		}
+	}
+
+	virtual ~MemoryTarget()
+	{
+		delete fConvert;
+		delete fShadow;
+	}
+
+	bool InitCheck() const
+	{
+		if (fBitmap.Get() == NULL)
+			return false;
+		color_space space = fBitmap->ColorSpace();
+		if (space == B_RGBA32 || space == B_RGB32)
+			return true;
+		return fShadow != NULL && fShadow->InitCheck() == B_OK
+			&& fConvert != NULL && fConvert->FrontBuffer() != NULL
+			&& fConvert->FrontBuffer()->InitCheck() == B_OK;
 	}
 
 	// part 6, point 2: the first drawing after a read point starts from
@@ -59,6 +132,14 @@ public:
 	{
 		if (fBitmap.Get() == NULL)
 			return false;
+		if (fShadow != NULL) {
+			if (fShadow->ImportBits(fBitmap->Bits(), fBitmap->BitsLength(),
+					fBitmap->BytesPerRow(), 0, fBitmap->ColorSpace()) < B_OK)
+				return false;
+			*_bits = (const uint8*)fShadow->Bits();
+			*_bytesPerRow = fShadow->BytesPerRow();
+			return true;
+		}
 		*_bits = fBitmap->Bits();
 		*_bytesPerRow = fBitmap->BytesPerRow();
 		return true;
@@ -78,6 +159,16 @@ public:
 		BRegion inside(BRect(Left(), Top(), Left() + bitmap->Width() - 1,
 			Top() + bitmap->Height() - 1));
 		copy.IntersectWith(&inside);
+		if (fConvert != NULL) {
+			for (int32 i = 0; i < copy.CountRects(); i++) {
+				clipping_rect r = copy.RectAtInt(i);
+				fConvert->CopyToBitmap(bits + (r.top - frame.top) * bytesPerRow
+						+ (r.left - frame.left) * 4, bytesPerRow,
+					r.left - Left(), r.top - Top(), r.right - Left(),
+					r.bottom - Top());
+			}
+			return;
+		}
 		uint8* to = bitmap->Bits();
 		uint32 toRow = bitmap->BytesPerRow();
 		for (int32 i = 0; i < copy.CountRects(); i++) {
@@ -95,6 +186,8 @@ public:
 
 private:
 	BReference<ServerBitmap>	fBitmap;
+	BBitmap*					fShadow;
+	ConvertingInterface*		fConvert;
 };
 
 
@@ -353,13 +446,25 @@ skia_offscreen_engine(HWInterface* lockInterface, ServerBitmap* bitmap,
 	if (gpu == NULL || gpu->IsShutDown() || bitmap == NULL
 		|| !bitmap->IsValid())
 		return NULL;
-	// 32-bit memory only; other colour spaces keep Painter's back buffer
-	// (BitmapHWInterface converts) and are a gap of the GPU drawing
-	if (bitmap->ColorSpace() != B_RGBA32 && bitmap->ColorSpace() != B_RGB32)
+	// 32-bit memory, or (6 Dec 2026, audit 2.11) a colour space
+	// BitmapHWInterface converts for Painter's back buffer, converted the
+	// same way; any other has no conversion in Painter either
+	if (bitmap->ColorSpace() != B_RGBA32 && bitmap->ColorSpace() != B_RGB32
+		&& !converted_space(bitmap->ColorSpace()))
 		return NULL;
 	MemoryTarget* target = new(std::nothrow) MemoryTarget(gpu, bitmap);
 	if (target == NULL)
 		return NULL;
+	if (!target->InitCheck()) {
+		delete target;
+		return NULL;
+	}
+	const uint8* initialBits = bitmap->Bits();
+	uint32 initialBytesPerRow = bitmap->BytesPerRow();
+	if (!target->UploadSource(&initialBits, &initialBytesPerRow)) {
+		delete target;
+		return NULL;
+	}
 	SkiaDrawingEngine* engine = new(std::nothrow) SkiaDrawingEngine(
 		lockInterface, target);
 	if (engine == NULL) {
@@ -367,7 +472,7 @@ skia_offscreen_engine(HWInterface* lockInterface, ServerBitmap* bitmap,
 		return NULL;
 	}
 	if (!engine->AttachSurface(bitmap->Width(), bitmap->Height(),
-			origin.left, origin.top, bitmap->Bits(), bitmap->BytesPerRow())) {
+			origin.left, origin.top, initialBits, initialBytesPerRow)) {
 		delete engine;
 		return NULL;
 	}

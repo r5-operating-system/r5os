@@ -524,6 +524,15 @@ uniform int type;
 uniform float3 row0;
 uniform float3 row1;
 uniform float d2;
+// 6 Dec 2026 (audit 4.3): two stops without a ramp image. The entry j of
+// Painter::_MakeGradient(Array&): before the first stop its colour, after
+// the last stop that colour, from segment.x to segment.y the colour of
+// agg::rgba8::gradient() (unsigned arithmetic, so modulo 256), else 0.
+uniform int twoStops;
+uniform float4 color0;
+uniform float4 color1;
+uniform float3 stopRange;
+uniform float2 segment;
 
 half4 main(float2 p) {
 	float2 c = floor(p) + 0.5;
@@ -547,6 +556,19 @@ half4 main(float2 p) {
 	if (d * 256.0 < 0.0)
 		index = -floor((-d * 256.0) / dd);
 	index = clamp(index, 0.0, 255.0);
+	if (twoStops != 0) {
+		float4 c = float4(0);
+		if (stopRange.x > index) {
+			c = color0;
+		} else if (index > stopRange.y) {
+			c = color1;
+		} else if (index >= segment.x && index <= segment.y) {
+			float f = (stopRange.y - index) / stopRange.z;
+			float ik = floor(f * 256.0 + 0.5);
+			c = mod(color1 + floor((color0 - color1) * ik / 256.0), 256.0);
+		}
+		return half4(c / 255.0);
+	}
 	return ramp.eval(float2(index + 0.5, 0.5));
 }
 )SKSL";

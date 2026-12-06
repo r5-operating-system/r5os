@@ -243,8 +243,9 @@ protected:
 				int32				space;
 				bool				raw;
 				// A bitmap app_server owns is identified by its generation.
-				// A client bitmap keeps a sample, a full hash, and how
-				// many lookups have passed since the full hash.
+				// A client bitmap keeps the hash of all its bytes (6 Dec
+				// 2026, audit A2-2: a sample missed changes between its
+				// words). sample and lookups are no longer read.
 				int32				length;
 				uint32				generation;
 				bool				owned;
@@ -257,6 +258,8 @@ protected:
 			std::vector<Texture>	fTextures;
 
 			struct Gradient {
+				// 6 Dec 2026 (audit 4.9): compared first, then the bytes
+				uint64				hash;
 				std::vector<uint8>	bits;
 				int32				width;
 				int32				height;
@@ -469,6 +472,7 @@ private:
 			void				_ClipRects(const SkIRect& bounds,
 									BRegion& _rects) const;
 			sk_sp<SkShader>		_MaskShader(const SkIRect& bounds);
+			sk_sp<SkShader>		_MaskImageShader(const SkIRect& bounds);
 			sk_sp<SkShader>		_GradientShader(const BGradient& gradient,
 									bool* _ok, bool* _opaque = NULL);
 			// SPDX-SnippetBegin
@@ -520,6 +524,8 @@ private:
 			bool				fCachedMaskClipped;
 			SkIRect				fCachedMaskBounds;
 			sk_sp<SkShader>		fCachedMaskShader;
+			// 6 Dec 2026 (audit A2-1): AlphaMask::Generation()
+			int32				fCachedMaskGeneration;
 };
 
 
