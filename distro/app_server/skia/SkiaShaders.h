@@ -533,6 +533,13 @@ uniform float4 color0;
 uniform float4 color1;
 uniform float3 stopRange;
 uniform float2 segment;
+// 7 Dec 2026 (audit 2.10, owner: "Juist tekenen"): type 4, a radial
+// gradient with its focus where BGradientRadialFocus puts it. The function
+// is agg::gradient_radial_focus (AGG 2.4, Maxim Shemanarev, modified BSD;
+// followed, not copied) with focus.xy the focus in subpixels from the
+// centre, focus.z its m_mul and d2 * 16 its radius. Painter passes no
+// focus to it and draws every such gradient centred.
+uniform float3 focus;
 
 half4 main(float2 p) {
 	float2 c = floor(p) + 0.5;
@@ -548,6 +555,14 @@ half4 main(float2 p) {
 		d = floor(sqrt(xs * xs + ys * ys));
 	} else if (type == 2) {
 		d = max(abs(xs), abs(ys));
+	} else if (type == 4) {
+		float r = floor(d2 * 16.0 + 0.5);
+		float dx = xs - focus.x;
+		float dy = ys - focus.y;
+		float cross = dx * focus.y - dy * focus.x;
+		float d3 = r * r * (dx * dx + dy * dy) - cross * cross;
+		d = floor((dx * focus.x + dy * focus.y + sqrt(abs(d3))) * focus.z
+			+ 0.5);
 	} else {
 		d = floor(abs(atan(ys, xs)) * (d2 * 16.0) / 3.14159265358979);
 	}

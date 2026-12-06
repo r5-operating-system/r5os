@@ -3593,6 +3593,11 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
 	agg::trans_affine matrix;
 	int type = 0;
 	float d2 = 100;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	BPoint focal(0, 0);
+	// SPDX-SnippetEnd
 	switch (gradient.GetType()) {
 		case BGradient::TYPE_LINEAR:
 		{
@@ -3618,14 +3623,21 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
 		}
 		case BGradient::TYPE_RADIAL_FOCUS:
 		{
-			// Painter uses agg::gradient_radial_focus with its defaults,
-			// focus in the centre: the radial function
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// 7 Dec 2026 (audit 2.10, owner: "Juist tekenen"): the focus
+			// where the program put it. Painter gives
+			// agg::gradient_radial_focus no focus and draws it centred;
+			// r5-draw-compare lists that difference as deliberate.
 			const BGradientRadialFocus& radial
 				= (const BGradientRadialFocus&)gradient;
 			matrix *= agg::trans_affine_translation(radial.Center().x,
 				radial.Center().y);
-			type = 1;
+			type = 4;
 			d2 = radial.Radius();
+			focal = radial.Focal() - radial.Center();
+			// SPDX-SnippetEnd
 			break;
 		}
 		case BGradient::TYPE_DIAMOND:
@@ -3819,6 +3831,38 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
 	builder.uniform("row0") = SkV3{ (float)m[0], (float)m[2], (float)m[4] };
 	builder.uniform("row1") = SkV3{ (float)m[1], (float)m[3], (float)m[5] };
 	builder.uniform("d2") = d2;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// 7 Dec 2026 (audit 2.10): agg::gradient_radial_focus::update_values()
+	// in subpixels. A focus on or outside the circle has no gradient
+	// there; it is pulled inside, to 99 % of the radius, so the function
+	// stays defined (NaN-free) and the gradient reaches the far edge.
+	{
+		double r = floor(d2 * 16.0 + 0.5);
+		double fx = floor(focal.x * 16.0 + 0.5);
+		double fy = floor(focal.y * 16.0 + 0.5);
+		if (!isfinite(fx) || !isfinite(fy) || type != 4) {
+			fx = 0;
+			fy = 0;
+		}
+		double length = sqrt(fx * fx + fy * fy);
+		if (length > 0.99 * r) {
+			fx = floor(fx * 0.99 * r / length);
+			fy = floor(fy * 0.99 * r / length);
+		}
+		double d = r * r - (fx * fx + fy * fy);
+		if (d == 0) {
+			if (fx != 0)
+				fx += fx < 0 ? 1 : -1;
+			if (fy != 0)
+				fy += fy < 0 ? 1 : -1;
+			d = r * r - (fx * fx + fy * fy);
+		}
+		float mul = d != 0 ? (float)(r / d) : 0.0f;
+		builder.uniform("focus") = SkV3{ (float)fx, (float)fy, mul };
+	}
+	// SPDX-SnippetEnd
 	sk_sp<SkShader> shader = builder.makeShader();
 	*_ok = shader != nullptr;
 	// SPDX-SnippetBegin

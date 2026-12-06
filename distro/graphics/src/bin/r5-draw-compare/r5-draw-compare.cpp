@@ -63,6 +63,9 @@ struct Operation {
 	int								height;
 	int								subpixel;
 	std::function<void(BView*)>		draw;
+	// 7 Dec 2026: why Skia differs from Painter on purpose (owner's
+	// decision), or NULL; such a difference is listed, not failed
+	const char*						deliberate = NULL;
 };
 
 
@@ -327,6 +330,17 @@ define_operations()
 				BPoint(88, 10) };
 			v->FillBezier(pts, *g); delete g; });
 	}
+	// 7 Dec 2026 (audit 2.10, owner: "Juist tekenen"): Skia draws the
+	// focus where it is; Painter draws every focus gradient centred
+	for (Operation& op : sOperations) {
+		if (op.name.compare(0, 22, "gradient-radial-focus-") == 0)
+			op.deliberate = "focus drawn where it is, Painter centres it";
+	}
+	// with the focus in the centre both are the radial gradient
+	add("gradient-radial-focus-centred", kG, [](BView* v) {
+		BGradientRadialFocus g(BPoint(48, 32), 36, BPoint(48, 32));
+		g.AddColor(kRed, 0); g.AddColor(kHalf, 128); g.AddColor(kBlue, 255);
+		v->FillRect(BRect(6, 6, 88, 58), g); });
 	add("gradient-vertical-rect", kE, [](BView* v) {
 		BGradientLinear g(BPoint(0, 8), BPoint(0, 56));
 		g.AddColor(kRed, 0); g.AddColor(kBlue, 255);
@@ -735,6 +749,11 @@ main(int argc, char** argv)
 				passed++;
 				printf("draw-compare %s ok max %d share %.1f%% edge %.2f px\n",
 					name.c_str(), (int)maxDifference, share, edge);
+			} else if (op.deliberate != NULL) {
+				passed++;
+				printf("draw-compare %s differs on purpose (%s) max %d share "
+					"%.1f%%\n", name.c_str(), op.deliberate, (int)maxDifference,
+					share);
 			} else {
 				printf("draw-compare %s FAIL max %d share %.1f%% class %s"
 					" inner %d edge %.2f px\n", name.c_str(), (int)maxDifference,
