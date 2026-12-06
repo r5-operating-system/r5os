@@ -57,6 +57,8 @@ struct settings {
 	// stick (decision 1); gpu_draw_fail is the test switch of decision 8.
 	bool	draw;
 	bool	drawFail;
+	// 7 Dec 2026: gpu_draw_fail_restart, the restarted device fails too
+	bool	drawFailRestart;
 	// M12 step 5b: gpu_draw_classic true keeps the classic look;
 	// gpu_draw_linear_edges: 0 the default (off), 1 true, 2 false
 	bool	drawClassic;
@@ -154,6 +156,8 @@ load_settings(settings& out)
 		out.draw);
 	out.drawFail = get_driver_boolean_parameter(handle, "gpu_draw_fail",
 		false, false);
+	out.drawFailRestart = get_driver_boolean_parameter(handle,
+		"gpu_draw_fail_restart", false, false);
 	out.drawClassic = get_driver_boolean_parameter(handle,
 		"gpu_draw_classic", false, false);
 	out.drawRaster = get_driver_boolean_parameter(handle,
@@ -284,6 +288,12 @@ struct SharedCompositorState {
 	volatile bool				drawQuit;
 	int32						refCount;
 	BObjectList<Compositor, false> compositors;
+	// 7 Dec 2026 (audit 3.1, 3.7, A3-3): the reset ladder. generation
+	// counts the devices made; restarted: the one restart on the same
+	// device was used; cpuOnly: Skia CPU (Lavapipe, raster windows).
+	int32						generation;
+	bool						restarted;
+	bool						cpuOnly;
 
 	SharedCompositorState()
 		:
@@ -299,13 +309,19 @@ struct SharedCompositorState {
 		drawSem(-1),
 		drawQuit(false),
 		refCount(0),
-		compositors(4)
+		compositors(4),
+		generation(0),
+		restarted(false),
+		cpuOnly(false)
 	{
 		memset(&options, 0, sizeof(options));
 	}
 };
 
 static BLocker sSharedLock("compositor shared");
+// 7 Dec 2026 (audit 3.1): one rebuild of the shared device at a time;
+// taken before sSharedLock, never under it
+static BLocker sRebuildLock("compositor rebuild");
 static SharedCompositorState sShared;
 
 
@@ -370,6 +386,161 @@ Compositor::_NotifySharedDrawFailure(const char* reason)
 		fFailure = reason;
 	if (fWakeSem >= 0)
 		release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+}
+
+
+/*!	The shared Vulkan device and Skia on it, made by a temporary holder;
+	under sSharedLock. allowRadv false: Lavapipe only. False when no
+	device could be made (sShared.failed).
+	7 Dec 2026 (audit 3.1, 3.7, A3-3): also for the reset ladder
+	(_RebuildShared()); moved here from Create().
+*/
+/*static*/ bool
+Compositor::_BootSharedDevice(Desktop* desktop, HWInterface* screen,
+	bool allowRadv)
+{
+	// Bootstrap the shared Vulkan device once using a temporary holder.
+	Compositor* holder = new(std::nothrow) Compositor(desktop, screen);
+	if (holder == NULL) {
+		sShared.failed = true;
+		return false;
+	}
+	holder->fDebug = sShared.options.debug;
+
+	const char* reason = NULL;
+	uint64 gttBytes = 0;
+	bool radv = allowRadv && !sShared.options.lavapipe
+		&& gpu_available(&gttBytes, &reason);
+	if (sShared.options.lavapipe)
+		reason = "forced";
+	else if (!allowRadv)
+		reason = "skia cpu after a gpu failure";
+
+	if (radv) {
+		const char* radvReason = NULL;
+		if (holder->_InitVulkan(true, &radvReason) == B_OK) {
+			sShared.budget = gttBytes / 2;
+			if (sShared.budget == 0) {
+				system_info info;
+				get_system_info(&info);
+				sShared.budget = (uint64)info.max_pages * B_PAGE_SIZE / 4;
+			}
+			log_line("gpu compositor on radv (%s)",
+				holder->fVulkan->deviceName);
+			sShared.fenceFd = open("/dev/gpu/radeon_hd/0",
+				O_RDWR | O_CLOEXEC);
+		} else {
+			reason = radvReason;
+			radv = false;
+		}
+	}
+	if (!radv) {
+		const char* lavapipeReason = NULL;
+		if (holder->_InitVulkan(false, &lavapipeReason) != B_OK) {
+			delete holder;
+			sShared.failed = true;
+			return false;
+		}
+		sShared.onLavapipe = true;
+		system_info info;
+		get_system_info(&info);
+		sShared.budget = (uint64)info.max_pages * B_PAGE_SIZE / 4;
+		log_line("gpu compositor on lavapipe: %s", reason);
+	}
+
+	// Take ownership of the shared Vulkan device (free the bootstrap
+	// command pool / fence / timestamps; each compositor makes its own).
+	CompositorVulkan* vk = holder->fVulkan;
+	holder->fVulkan = NULL;
+	delete holder;
+	if (vk->timestamps != VK_NULL_HANDLE) {
+		vk->vkDestroyQueryPool(vk->device, vk->timestamps, NULL);
+		vk->timestamps = VK_NULL_HANDLE;
+	}
+	if (vk->fence != VK_NULL_HANDLE) {
+		vk->vkDestroyFence(vk->device, vk->fence, NULL);
+		vk->fence = VK_NULL_HANDLE;
+	}
+	if (vk->commandPool != VK_NULL_HANDLE) {
+		vk->vkDestroyCommandPool(vk->device, vk->commandPool, NULL);
+		vk->commandPool = VK_NULL_HANDLE;
+	}
+	vk->commands = VK_NULL_HANDLE;
+	sShared.device = vk;
+
+	SkiaDrawingEngine::SetDebug(sShared.options.debug);
+	SkiaDrawingEngine::SetClassic(sShared.options.drawClassic);
+	// 7 Dec 2026 (audit 3.1): Skia CPU, the last rung before Painter
+	SkiaDrawingEngine::SetRaster(sShared.options.drawRaster || sShared.cpuOnly);
+	if (!sShared.options.drawRaster)
+		log_line("gpu draw raster off (setting)");
+	SkiaDrawingEngine::SetHardwareBlend(!sShared.options.noHardwareBlend);
+	if (sShared.options.noHardwareBlend)
+		log_line("gpu draw hardware blend off (setting)");
+	SkiaDrawingEngine::SetLinearEdges(sShared.options.drawLinearEdges == 1);
+
+	if (sShared.options.draw) {
+		skia_vulkan_device device;
+		memset(&device, 0, sizeof(device));
+		device.getInstanceProc = (void*)vk->vkGetInstanceProcAddr;
+		device.instance = (void*)vk->instance;
+		device.physicalDevice = (void*)vk->physical;
+		device.device = (void*)vk->device;
+		device.queue = (void*)vk->queue;
+		device.queueFamily = vk->family;
+		device.apiVersion = VK_API_VERSION_1_1;
+		device.deviceExtensions = vk->extensions;
+		device.deviceExtensionCount = vk->extensionCount;
+		// 6 Dec 2026 (audit 3.4)
+		device.instanceExtensions = vk->instanceExtensions;
+		device.instanceExtensionCount = vk->instanceExtensionCount;
+		device.deviceFeatures2 = vk->skiaFeatures != NULL
+			? ((SkiaDeviceFeatures*)vk->skiaFeatures)->Features2() : NULL;
+		// 6 Dec 2026 (audit 4.4, A4-9)
+		device.lavapipeContextBudget
+			= (size_t)sShared.options.lavapipeContextBudget << 20;
+		device.lavapipeWindowBudget
+			= (size_t)sShared.options.lavapipeWindowBudget << 20;
+		const char* skiaReason = NULL;
+		int samples = sShared.onLavapipe && sShared.options.lavapipeMsaa > 0
+			? sShared.options.lavapipeMsaa : 4;
+		if (sShared.onLavapipe) {
+			const char* thr = getenv("LP_NUM_THREADS");
+			const char* vec = getenv("LP_NATIVE_VECTOR_WIDTH");
+			log_line("lavapipe config threads=%s vector=%s msaa=%d",
+				thr != NULL ? thr : "auto", vec != NULL ? vec : "auto",
+				samples);
+		}
+		if (samples != 4)
+			log_line("lavapipe msaa %d (setting)", samples);
+		SkiaGpu::SetDebug(sShared.options.debug);
+		// gpu_draw_fail fails the first device's first run, and with
+		// gpu_draw_fail_restart the restarted one's as well (test switches)
+		bool drawFail = sShared.generation == 0 ? sShared.options.drawFail
+			: sShared.generation == 1 && sShared.options.drawFailRestart;
+		sShared.skia = SkiaGpu::Create(device, drawFail,
+			samples, &skiaReason);
+		if (sShared.skia == NULL) {
+			log_line("gpu draw off: %s", skiaReason);
+		} else {
+			sShared.skia->SetWaker(&_SharedSkiaWake, NULL);
+			SkiaGpu::SetCurrent(sShared.skia);
+			sShared.drawSem = create_sem(0, "skia draw wake");
+			if (sShared.drawSem >= 0) {
+				sShared.drawThread = spawn_thread(_SharedDrawThread,
+					"skia draw", B_DISPLAY_PRIORITY, NULL);
+				if (sShared.drawThread >= 0)
+					resume_thread(sShared.drawThread);
+			}
+			thread_id warmUp = spawn_thread(&_SkiaWarmUp, "skia warm up",
+				B_LOW_PRIORITY, NULL);
+			if (warmUp >= 0)
+				resume_thread(warmUp);
+			log_line("gpu draw on %s skia %s", vk->deviceName,
+				SkiaGpu::Version());
+		}
+	}
+	return true;
 }
 
 
@@ -450,142 +621,27 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 		if (sShared.options.noZeroCopy)
 			log_line("zero-copy setting off");
 
-		// Bootstrap the shared Vulkan device once using a temporary holder.
-		Compositor* holder = new(std::nothrow) Compositor(desktop, screen);
-		if (holder == NULL) {
-			sShared.failed = true;
+		if (!_BootSharedDevice(desktop, screen, true))
 			return NULL;
-		}
-		holder->fDebug = sShared.options.debug;
-
-		const char* reason = NULL;
-		uint64 gttBytes = 0;
-		bool radv = !sShared.options.lavapipe
-			&& gpu_available(&gttBytes, &reason);
-		if (sShared.options.lavapipe)
-			reason = "forced";
-
-		if (radv) {
-			const char* radvReason = NULL;
-			if (holder->_InitVulkan(true, &radvReason) == B_OK) {
-				sShared.budget = gttBytes / 2;
-				if (sShared.budget == 0) {
-					system_info info;
-					get_system_info(&info);
-					sShared.budget = (uint64)info.max_pages * B_PAGE_SIZE / 4;
-				}
-				log_line("gpu compositor on radv (%s)",
-					holder->fVulkan->deviceName);
-				sShared.fenceFd = open("/dev/gpu/radeon_hd/0",
-					O_RDWR | O_CLOEXEC);
-			} else {
-				reason = radvReason;
-				radv = false;
-			}
-		}
-		if (!radv) {
-			const char* lavapipeReason = NULL;
-			if (holder->_InitVulkan(false, &lavapipeReason) != B_OK) {
-				delete holder;
-				sShared.failed = true;
-				return NULL;
-			}
-			sShared.onLavapipe = true;
-			system_info info;
-			get_system_info(&info);
-			sShared.budget = (uint64)info.max_pages * B_PAGE_SIZE / 4;
-			log_line("gpu compositor on lavapipe: %s", reason);
-		}
-
-		// Take ownership of the shared Vulkan device (free the bootstrap
-		// command pool / fence / timestamps; each compositor makes its own).
-		CompositorVulkan* vk = holder->fVulkan;
-		holder->fVulkan = NULL;
-		delete holder;
-		if (vk->timestamps != VK_NULL_HANDLE) {
-			vk->vkDestroyQueryPool(vk->device, vk->timestamps, NULL);
-			vk->timestamps = VK_NULL_HANDLE;
-		}
-		if (vk->fence != VK_NULL_HANDLE) {
-			vk->vkDestroyFence(vk->device, vk->fence, NULL);
-			vk->fence = VK_NULL_HANDLE;
-		}
-		if (vk->commandPool != VK_NULL_HANDLE) {
-			vk->vkDestroyCommandPool(vk->device, vk->commandPool, NULL);
-			vk->commandPool = VK_NULL_HANDLE;
-		}
-		vk->commands = VK_NULL_HANDLE;
-		sShared.device = vk;
-
-		SkiaDrawingEngine::SetDebug(sShared.options.debug);
-		SkiaDrawingEngine::SetClassic(sShared.options.drawClassic);
-		SkiaDrawingEngine::SetRaster(sShared.options.drawRaster);
-		if (!sShared.options.drawRaster)
-			log_line("gpu draw raster off (setting)");
-		SkiaDrawingEngine::SetHardwareBlend(!sShared.options.noHardwareBlend);
-		if (sShared.options.noHardwareBlend)
-			log_line("gpu draw hardware blend off (setting)");
-		SkiaDrawingEngine::SetLinearEdges(sShared.options.drawLinearEdges == 1);
-
-		if (sShared.options.draw) {
-			skia_vulkan_device device;
-			memset(&device, 0, sizeof(device));
-			device.getInstanceProc = (void*)vk->vkGetInstanceProcAddr;
-			device.instance = (void*)vk->instance;
-			device.physicalDevice = (void*)vk->physical;
-			device.device = (void*)vk->device;
-			device.queue = (void*)vk->queue;
-			device.queueFamily = vk->family;
-			device.apiVersion = VK_API_VERSION_1_1;
-			device.deviceExtensions = vk->extensions;
-			device.deviceExtensionCount = vk->extensionCount;
-			// 6 Dec 2026 (audit 3.4)
-			device.instanceExtensions = vk->instanceExtensions;
-			device.instanceExtensionCount = vk->instanceExtensionCount;
-			device.deviceFeatures2 = vk->skiaFeatures != NULL
-				? ((SkiaDeviceFeatures*)vk->skiaFeatures)->Features2() : NULL;
-			// 6 Dec 2026 (audit 4.4, A4-9)
-			device.lavapipeContextBudget
-				= (size_t)sShared.options.lavapipeContextBudget << 20;
-			device.lavapipeWindowBudget
-				= (size_t)sShared.options.lavapipeWindowBudget << 20;
-			const char* skiaReason = NULL;
-			int samples = sShared.onLavapipe && sShared.options.lavapipeMsaa > 0
-				? sShared.options.lavapipeMsaa : 4;
-			if (sShared.onLavapipe) {
-				const char* thr = getenv("LP_NUM_THREADS");
-				const char* vec = getenv("LP_NATIVE_VECTOR_WIDTH");
-				log_line("lavapipe config threads=%s vector=%s msaa=%d",
-					thr != NULL ? thr : "auto", vec != NULL ? vec : "auto",
-					samples);
-			}
-			if (samples != 4)
-				log_line("lavapipe msaa %d (setting)", samples);
-			SkiaGpu::SetDebug(sShared.options.debug);
-			sShared.skia = SkiaGpu::Create(device, sShared.options.drawFail,
-				samples, &skiaReason);
-			if (sShared.skia == NULL) {
-				log_line("gpu draw off: %s", skiaReason);
-			} else {
-				sShared.skia->SetWaker(&_SharedSkiaWake, NULL);
-				SkiaGpu::SetCurrent(sShared.skia);
-				sShared.drawSem = create_sem(0, "skia draw wake");
-				if (sShared.drawSem >= 0) {
-					sShared.drawThread = spawn_thread(_SharedDrawThread,
-						"skia draw", B_DISPLAY_PRIORITY, NULL);
-					if (sShared.drawThread >= 0)
-						resume_thread(sShared.drawThread);
-				}
-				thread_id warmUp = spawn_thread(&_SkiaWarmUp, "skia warm up",
-					B_LOW_PRIORITY, NULL);
-				if (warmUp >= 0)
-					resume_thread(warmUp);
-				log_line("gpu draw on %s skia %s", vk->deviceName,
-					SkiaGpu::Version());
-			}
-		}
 	}
 
+	// 7 Dec 2026 (audit 3.7): a new desktop after the shared Skia was
+	// abandoned takes the next rung of the ladder, as a running one does
+	if (!sShared.failed && sShared.skia != NULL
+		&& sShared.skia->Abandoned()) {
+		int32 generation = sShared.generation;
+		sharedLocker.Unlock();
+		{
+			BAutolock rebuild(sRebuildLock);
+			const char* rebuildReason = NULL;
+			BAutolock shared(sSharedLock);
+			bool same = sShared.generation == generation;
+			shared.Unlock();
+			if (same)
+				_RebuildShared(desktop, screen, NULL, &rebuildReason);
+		}
+		sharedLocker.Lock();
+	}
 	if (sShared.failed || sShared.device == NULL)
 		return NULL;
 	if (sShared.skia != NULL && sShared.skia->Abandoned())
@@ -608,6 +664,7 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 	compositor->fBudget = sShared.budget;
 	compositor->fFenceFd = sShared.fenceFd;
 	compositor->fSkia = sShared.skia;
+	compositor->fSharedGeneration = sShared.generation;
 
 	const char* initReason = NULL;
 	if (compositor->_InitSharedVulkan(sShared.device, &initReason) != B_OK) {
@@ -1954,6 +2011,19 @@ Compositor::_ComposeLoop()
 			if (!fOnLavapipe && !fRestarted && fSkia == NULL
 				&& strcmp(failure, "device lost") == 0
 				&& _RestartAfterReset()) {
+				Damage(BRegion(BRect(0, 0, (float)fFrameWidth - 1,
+					(float)fFrameHeight - 1)));
+				continue;
+			}
+			// 7 Dec 2026 (audit 3.1, 3.7, A3-3; owner: "1x herstarten,
+			// dan Skia CPU"): while Skia draws on the shared device, a
+			// failure restarts the device once, on RADV when it ran on
+			// RADV; a failure after that goes to Skia CPU (Lavapipe,
+			// windows drawn with Skia raster) for the rest of the
+			// session; only a failure there ends in Painter.
+			if (fSharedDevice && fSkia != NULL
+				&& strcmp(failure, "window memory") != 0
+				&& _ClimbLadder(failure)) {
 				Damage(BRegion(BRect(0, 0, (float)fFrameWidth - 1,
 					(float)fFrameHeight - 1)));
 				continue;
@@ -3887,6 +3957,215 @@ Compositor::_RestartAfterReset()
 		log_line("gpu compositor restarted after reset");
 	}
 	fDesktop->UnlockAllWindows();
+	return ok;
+}
+
+
+/*!	7 Dec 2026 (audit 3.1, 3.7, A3-3): the next rung of the reset ladder
+	for the shared device, then this compositor onto it. Compose thread.
+	The first compositor that gets here after a failure makes the new
+	device; the others only move onto it. False: the ladder is at its end
+	(or this compositor could not move), and the caller goes to Painter.
+*/
+bool
+Compositor::_ClimbLadder(const char* failure)
+{
+	{
+		BAutolock rebuild(sRebuildLock);
+		sSharedLock.Lock();
+		bool same = sShared.generation == fSharedGeneration;
+		sSharedLock.Unlock();
+		if (same) {
+			// another compositor's move told this one; nothing new
+			if (strcmp(failure, "shared device moved") == 0)
+				return true;
+			const char* reason = NULL;
+			if (!_RebuildShared(fDesktop, fScreen, this, &reason)) {
+				log_line("gpu draw restart failed: %s", reason != NULL
+					? reason : "?");
+				return false;
+			}
+		}
+	}
+	return _MoveToShared();
+}
+
+
+/*!	Under sRebuildLock, without sSharedLock. The shared Skia is abandoned
+	and its draw thread ends; the device and Skia are left in place (a
+	lost device's are not freed, stick 61). Then the next rung: the one
+	restart on the same kind of device (RADV once more after the reset,
+	when the GPU comes back), else Skia CPU on Lavapipe. caller (may be
+	NULL) moves itself; every other compositor is told to move.
+*/
+/*static*/ bool
+Compositor::_RebuildShared(Desktop* desktop, HWInterface* screen,
+	Compositor* caller, const char** _reason)
+{
+	thread_id drawThread;
+	bool radv;
+	{
+		BAutolock _(sSharedLock);
+		if (sShared.failed || sShared.cpuOnly) {
+			*_reason = "skia cpu failed too";
+			return false;
+		}
+		if (sShared.skia != NULL && !sShared.skia->Abandoned())
+			sShared.skia->Abandon();
+		sShared.drawQuit = true;
+		if (sShared.drawSem >= 0)
+			release_sem_etc(sShared.drawSem, 1, B_DO_NOT_RESCHEDULE);
+		drawThread = sShared.drawThread;
+		radv = !sShared.restarted && !sShared.onLavapipe;
+		if (sShared.restarted)
+			sShared.cpuOnly = true;
+		sShared.restarted = true;
+	}
+	// the draw thread ends after its run; a run waits at most kFenceLimit
+	if (drawThread >= 0) {
+		status_t result;
+		wait_for_thread(drawThread, &result);
+	}
+	// RADV once more only after the GPU was reset and passed its test
+	if (radv) {
+		bigtime_t until = system_time() + kFenceLimit;
+		const char* reason = NULL;
+		while (!gpu_available(NULL, &reason)) {
+			if (system_time() >= until) {
+				radv = false;
+				break;
+			}
+			snooze(500000);
+		}
+	}
+
+	BAutolock _(sSharedLock);
+	if (sShared.drawSem >= 0)
+		delete_sem(sShared.drawSem);
+	sShared.drawSem = -1;
+	sShared.drawThread = -1;
+	sShared.drawQuit = false;
+	if (!radv && !sShared.cpuOnly) {
+		// the restart could not use RADV: that is Skia CPU already
+		sShared.cpuOnly = true;
+	}
+	// the old device and Skia stay where they are
+	sShared.device = NULL;
+	sShared.skia = NULL;
+	sShared.onLavapipe = false;
+	sShared.generation++;
+	log_line("gpu draw restart %" B_PRId32 ": %s", sShared.generation,
+		sShared.cpuOnly ? "skia cpu" : "same device");
+	if (!_BootSharedDevice(desktop, screen, radv) || sShared.skia == NULL) {
+		*_reason = "no new device";
+		sShared.failed = true;
+		return false;
+	}
+	for (int32 i = 0; i < sShared.compositors.CountItems(); i++) {
+		Compositor* other = sShared.compositors.ItemAt(i);
+		if (other != caller)
+			other->_NotifySharedDrawFailure("shared device moved");
+	}
+	return true;
+}
+
+
+/*!	This compositor and its windows onto the shared device of the current
+	generation, as _RestartAfterReset() does for its own device: the
+	engines are parked on the screen, this compositor's objects on the old
+	device are left with it, its objects are made on the new one, and
+	every window engine is moved (raster on Skia CPU), so every window
+	draws once. Compose thread.
+*/
+bool
+Compositor::_MoveToShared()
+{
+	CompositorVulkan* device;
+	SkiaGpu* skia;
+	bool lavapipe;
+	uint64 budget;
+	int32 generation;
+	{
+		BAutolock _(sSharedLock);
+		if (sShared.failed || sShared.device == NULL || sShared.skia == NULL)
+			return false;
+		device = sShared.device;
+		skia = sShared.skia;
+		lavapipe = sShared.onLavapipe;
+		budget = sShared.budget;
+		generation = sShared.generation;
+	}
+
+	if (fSkia != NULL)
+		fSkia->SetComposeBlocked(true);
+	bool locked = fDesktop->LockAllWindows();
+	if (fSkia != NULL)
+		fSkia->SetComposeBlocked(false);
+	if (!locked)
+		return false;
+
+	fEntryLock.Lock();
+	for (int32 i = 0; i < fEntries.CountItems(); i++) {
+		Entry* entry = fEntries.ItemAt(i);
+		if (entry->window != NULL
+			&& entry->window->GetDrawingEngine() != NULL)
+			entry->window->GetDrawingEngine()->SetHWInterface(fScreen);
+		entry->iface->SetBuffer(NULL, 0, 0);
+	}
+	fEntryLock.Unlock();
+	_ReturnSharedImages();
+	{
+		BAutolock _(fLayerLock);
+		fLayers->MakeEmpty();
+	}
+	_DropEffects();
+
+	// _ExitVulkan() inside sees the abandoned Skia and leaves the device
+	const char* initReason = NULL;
+	RenderingBuffer* back = fScreen->BackBuffer();
+	bool ok = _InitSharedVulkan(device, &initReason) == B_OK;
+	{
+		BAutolock composeSlot(fComposeSlot);
+		fSlotSkia = NULL;
+		fSkia = skia;
+	}
+	fOnLavapipe = lavapipe;
+	fBudget = budget;
+	fSharedGeneration = generation;
+	ok = ok && back != NULL && _EnsureFrame(back->Width(), back->Height());
+	if (ok) {
+		fEntryLock.Lock();
+		for (int32 i = 0; i < fEntries.CountItems(); i++) {
+			Entry* entry = fEntries.ItemAt(i);
+			SkiaDrawingEngine* engine = entry->window != NULL
+				? dynamic_cast<SkiaDrawingEngine*>(
+					entry->window->GetDrawingEngine()) : NULL;
+			if (engine != NULL)
+				engine->MoveToGpu(skia);
+		}
+		fEntryLock.Unlock();
+		// all buffers are new now: every window draws once
+		ClippingChanged();
+		fEntryLock.Lock();
+		for (int32 i = 0; i < fEntries.CountItems(); i++) {
+			Entry* entry = fEntries.ItemAt(i);
+			if (entry->window != NULL
+				&& entry->window->GetDrawingEngine() != NULL)
+				entry->window->GetDrawingEngine()->SetHWInterface(
+					fPaused ? (HWInterface*)fScreen : entry->iface);
+		}
+		fEntryLock.Unlock();
+		log_line("gpu draw restarted on %s", lavapipe
+			? (SkiaDrawingEngine::Raster() ? "skia cpu" : "lavapipe")
+			: "radv");
+	} else
+		log_line("gpu draw restart of this desktop failed: %s",
+			initReason != NULL ? initReason : "frame");
+	fDesktop->UnlockAllWindows();
+	if (ok) {
+		// the programs that follow the effects pick them up again
+		fDesktop->BroadcastToAllApps(kMsgWindowEffectsChanged);
+	}
 	return ok;
 }
 

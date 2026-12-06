@@ -164,6 +164,9 @@ public:
 	// the owner removes the target from SkiaGpu. The next SetSurface()
 	// wraps the window's memory.
 			void				MakeRaster();
+	// 7 Dec 2026 (audit 3.1): under the lock, after LeakGpu(): the target
+	// on the device of gpu, or raster with NULL (the reset ladder).
+			void				SetGpu(SkiaGpu* gpu);
 
 	// Under the lock: screen pixels that changed and must be copied out.
 			void				AddDamage(const BRegion& screen);
@@ -349,6 +352,9 @@ public:
 								~SkiaPainter();
 
 			void				SetTarget(SkiaTarget* target);
+	// 7 Dec 2026 (audit 3.1): the device went; what the painter keeps of
+	// it is left, not freed (as SkiaTarget::LeakGpu()).
+			void				LeakGpu();
 			SkiaTarget*			Target() const { return fTarget; }
 	// The scale of "Scaling later" point 1: always 1 in M12.
 			void				SetScale(float scale) { fScale = scale; }

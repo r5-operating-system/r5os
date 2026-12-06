@@ -334,6 +334,14 @@ private:
 			void				_DropAnimations();
 			void				_ReturnSharedImages();
 			bool				_RestartAfterReset();
+			// 7 Dec 2026 (audit 3.1, 3.7, A3-3): the reset ladder
+			bool				_ClimbLadder(const char* failure);
+			bool				_MoveToShared();
+	static	bool				_RebuildShared(Desktop* desktop,
+									HWInterface* screen, Compositor* caller,
+									const char** _reason);
+	static	bool				_BootSharedDevice(Desktop* desktop,
+									HWInterface* screen, bool allowRadv);
 			void				_Report();
 			void				_ReadZeroCopySwitch();
 			void				_UpdatePeriod();
@@ -515,6 +523,8 @@ private:
 			SkiaGpu*			fSkia;
 			bool				fDrawFailure;
 			bool				fSharedDevice;
+			// 7 Dec 2026 (audit 3.1): the shared device this one is on
+			int32				fSharedGeneration = 0;
 			thread_id			fDrawThread;
 			sem_id				fDrawSem;
 			volatile bool		fDrawQuit;

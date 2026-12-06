@@ -461,7 +461,60 @@ SkiaDrawingEngine::_Gpu() const
 	// to the screen, which turns fOnGpu off (FrameBufferChanged()).
 	if (fRaster)
 		return fOnGpu;
+	// 7 Dec 2026 (audit 3.1): on the thread that draws into it
+	if (fWindowInterface == NULL && fPixelBitmap != NULL && fGpu != NULL
+		&& fGpu->Abandoned())
+		const_cast<SkiaDrawingEngine*>(this)->_LeaveLostGpu();
+	if (fRaster)
+		return fOnGpu;
 	return fOnGpu && fGpu != NULL && !fGpu->IsShutDown();
+}
+
+
+void
+SkiaDrawingEngine::_LeaveLostGpu()
+{
+	if (fTarget == NULL || !fTarget->Lock())
+		return;
+	int32 left = fTarget->Left();
+	int32 top = fTarget->Top();
+	fGpu->RemoveTarget(fTarget);
+	fTarget->LeakGpu();
+	fTarget->SetGpu(NULL);
+	fGpu = NULL;
+	fRaster = true;
+	fOnGpu = false;
+	fSkia->LeakGpu();
+	const uint8* bits = fPixelBitmap->Bits();
+	uint32 bytesPerRow = fPixelBitmap->BytesPerRow();
+	if (fTarget->UploadSource(&bits, &bytesPerRow)) {
+		fOnGpu = fTarget->SetSurface(fPixelBitmap->Width(),
+			fPixelBitmap->Height(), left, top, bits, bytesPerRow);
+	}
+	fTarget->Unlock();
+}
+
+
+void
+SkiaDrawingEngine::MoveToGpu(SkiaGpu* gpu)
+{
+	if (fTarget == NULL || fWindowInterface == NULL || !fTarget->Lock())
+		return;
+	if (fGpu != NULL)
+		fGpu->RemoveTarget(fTarget);
+	// the old device's objects stay with it
+	fTarget->LeakGpu();
+	fSkia->LeakGpu();
+	// a window that was raster stays raster
+	bool raster = fRaster || gpu == NULL || (sRaster && gpu->OnCpu());
+	fTarget->SetGpu(raster ? NULL : gpu);
+	fGpu = raster ? NULL : gpu;
+	fRaster = raster;
+	fOnGpu = false;
+	atomic_set(&fWaitLater, 0);
+	fTarget->Unlock();
+	if (fGpu != NULL)
+		fGpu->AddTarget(fTarget);
 }
 
 

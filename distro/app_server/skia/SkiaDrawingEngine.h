@@ -46,6 +46,10 @@ public:
 	// raster from now on, the others stay on the GPU. The compositor calls
 	// it, with every window locked, before it gives the window memory.
 			void				SwitchToRaster();
+	// 7 Dec 2026 (audit 3.1, 3.7, A3-3): the reset ladder moved the shared
+	// device; under the Desktop's lock for all windows, with the engine on
+	// the screen. A window engine goes onto gpu, or raster on Skia CPU.
+			void				MoveToGpu(SkiaGpu* gpu);
 	// An offscreen window's bitmap (skia_offscreen_sync() finds it).
 			void				SetTrackedBitmap(ServerBitmap* bitmap);
 			void				SetPixelBitmap(ServerBitmap* bitmap);
@@ -216,6 +220,9 @@ private:
 			// the message's locks let go (skia_pause_hook); false when
 			// this message cannot let go of them.
 			bool				_PauseAndWait(int64 ticket);
+			// 7 Dec 2026 (audit 3.1): an offscreen bitmap whose device the
+			// reset ladder left draws with Skia raster from then on
+			void				_LeaveLostGpu();
 
 			enum {
 				kThrottleNone = 0,

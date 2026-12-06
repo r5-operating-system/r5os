@@ -362,6 +362,27 @@ SkiaTarget::MakeRaster()
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+SkiaTarget::SetGpu(SkiaGpu* gpu)
+{
+	if (gpu == NULL) {
+		MakeRaster();
+		fGpu = NULL;
+		return;
+	}
+	fRaster = false;
+	fRasterBits = NULL;
+	fWidth = 0;
+	fHeight = 0;
+	fGpu = gpu;
+	fRecorder = (skgpu::graphite::Recorder*)fGpu->NewRecorder();
+}
+// SPDX-SnippetEnd
+
+
 void
 SkiaTarget::LeakGpu()
 {
@@ -1251,6 +1272,20 @@ SkiaPainter::SetTarget(SkiaTarget* target)
 	}
 	fTarget = target;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+SkiaPainter::LeakGpu()
+{
+	(void)fCachedMaskShader.release();
+	SkiaTarget* target = fTarget;
+	fTarget = NULL;
+	SetTarget(target);
+}
+// SPDX-SnippetEnd
 
 
 void
