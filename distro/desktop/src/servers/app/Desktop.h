@@ -74,6 +74,14 @@ namespace BPrivate {
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Counts a change of string widths on every desktop (Desktop.cpp).
+void r5_font_generation_changed();
+// SPDX-SnippetEnd
+
+
 class Desktop : public DesktopObservable, public MessageLooper,
 	public ScreenOwner {
 public:
