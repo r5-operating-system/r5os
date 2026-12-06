@@ -117,6 +117,8 @@ private:
 			void				_Watch();
 			void				_NodeMonitor(BMessage* message);
 			void				_Reload();
+			// Review 4.15: asks whether to read the file again.
+			void				_OfferReload();
 			void				_ShowLost(const BMessage* lost);
 			void				_SizeLost();
 			void				_Print(bool pdf);

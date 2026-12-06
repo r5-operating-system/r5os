@@ -231,6 +231,31 @@ is_styled_text(BPositionIO* stream)
 }
 
 
+/*!	Review 4.21: a file that is not text, such as a picture, a PDF or a
+	program, is not offered as plain text. Its first 4 KB hold no NUL and
+	no control character other than a tab, a line break or a form feed.
+*/
+static bool
+is_plain_text(BPositionIO* stream)
+{
+	uint8 buffer[4096];
+	stream->Seek(0, SEEK_SET);
+	ssize_t read = stream->Read(buffer, sizeof(buffer));
+	stream->Seek(0, SEEK_SET);
+	if (read < 0)
+		return false;
+	if (read >= 5 && memcmp(buffer, "%PDF-", 5) == 0)
+		return false;
+	for (ssize_t i = 0; i < read; i++) {
+		uint8 c = buffer[i];
+		if ((c < 0x20 && c != '\t' && c != '\n' && c != '\r' && c != '\f')
+			|| c == 0x7f)
+			return false;
+	}
+	return true;
+}
+
+
 status_t
 RTFTranslator::Identify(BPositionIO *stream,
 	const translation_format *format, BMessage *ioExtension,
@@ -277,14 +302,15 @@ RTFTranslator::Identify(BPositionIO *stream,
 		strlcpy(info->name, B_TRANSLATE("Be style text file"),
 			sizeof(info->name));
 		strcpy(info->MIME, "text/x-vnd.Be-stxt");
-	} else {
+	} else if (is_plain_text(stream)) {
 		info->type = B_TRANSLATOR_TEXT;
 		info->quality = TEXT_IN_QUALITY;
 		info->capability = TEXT_IN_CAPABILITY;
 		strlcpy(info->name, B_TRANSLATE("Plain text file"),
 			sizeof(info->name));
 		strcpy(info->MIME, "text/plain");
-	}
+	} else
+		return B_NO_TRANSLATOR;
 	return B_OK;
 }
 

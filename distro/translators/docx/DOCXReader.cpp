@@ -337,8 +337,11 @@ mime_from_name(const std::string& path)
 struct TextProperties {
 	character_attributes	attributes;
 	uint32					mask;
+	// Review 4.19: the B_CHAR_* flags this level sets or turns off; the
+	// others come from the style below.
+	uint32					flagMask;
 
-	TextProperties() : attributes(), mask(0) {}
+	TextProperties() : attributes(), mask(0), flagMask(0) {}
 
 	void Apply(const TextProperties& other)
 	{
@@ -365,10 +368,9 @@ struct TextProperties {
 		if (other.mask & B_CHARACTER_LANGUAGE)
 			strlcpy(a.language, o.language, sizeof(a.language));
 		if (other.mask & B_CHARACTER_FLAGS) {
-			a.flags = (a.flags & ~(B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS
-					| B_CHAR_ALL_CAPS))
-				| (o.flags & (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS
-					| B_CHAR_ALL_CAPS));
+			a.flags = (a.flags & ~other.flagMask)
+				| (o.flags & other.flagMask);
+			flagMask |= other.flagMask;
 		}
 		if (other.mask & B_CHARACTER_SPACING)
 			a.spacing = o.spacing;
@@ -620,7 +622,8 @@ private:
 			void				_KeepSettings(const std::string& part);
 			int32				_KeepMarkup(pugi::xml_node first,
 									pugi::xml_node last, const char* text,
-									uint32 flags);
+									uint32 flags,
+									pugi::xml_node also = pugi::xml_node());
 			void				_AppendKept(int32 id, int32 field,
 									const TextProperties& text);
 			bool				_KeepField(pugi::xml_node begin,
@@ -940,17 +943,25 @@ Reader::_ReadText(pugi::xml_node properties, TextProperties& text)
 		a.position = raised.attribute("w:val").as_float(0) / 2.0f;
 		text.mask |= B_CHARACTER_POSITION;
 	}
-	if (properties.child("w:caps") && is_on(properties.child("w:caps"))) {
-		a.flags |= B_CHAR_ALL_CAPS;
-		text.mask |= B_CHARACTER_FLAGS;
-	}
-	if (properties.child("w:smallCaps")
-		&& is_on(properties.child("w:smallCaps"))) {
-		a.flags |= B_CHAR_SMALL_CAPS;
-		text.mask |= B_CHARACTER_FLAGS;
-	}
-	if (properties.child("w:vanish") && is_on(properties.child("w:vanish"))) {
-		a.flags |= B_CHAR_HIDDEN;
+	// Review 4.19: each flag on its own, and w:val="0" turns one a style
+	// set off again.
+	static const struct {
+		const char*	name;
+		uint32		flag;
+	} kFlags[] = {
+		{ "w:caps", B_CHAR_ALL_CAPS },
+		{ "w:smallCaps", B_CHAR_SMALL_CAPS },
+		{ "w:vanish", B_CHAR_HIDDEN }
+	};
+	for (size_t i = 0; i < sizeof(kFlags) / sizeof(kFlags[0]); i++) {
+		pugi::xml_node flag = properties.child(kFlags[i].name);
+		if (!flag)
+			continue;
+		if (is_on(flag))
+			a.flags |= kFlags[i].flag;
+		else
+			a.flags &= ~kFlags[i].flag;
+		text.flagMask |= kFlags[i].flag;
 		text.mask |= B_CHARACTER_FLAGS;
 	}
 }
@@ -1003,9 +1014,12 @@ Reader::_ReadParagraph(pugi::xml_node properties,
 		}
 		paragraph.mask |= B_PARAGRAPH_LINE_SPACING;
 	}
-	if (properties.child("w:contextualSpacing")
-		&& is_on(properties.child("w:contextualSpacing"))) {
-		a.flags |= B_CONTEXTUAL_SPACING;
+	// Review 4.19: w:val="0" turns it off again.
+	if (properties.child("w:contextualSpacing")) {
+		if (is_on(properties.child("w:contextualSpacing")))
+			a.flags |= B_CONTEXTUAL_SPACING;
+		else
+			a.flags &= ~B_CONTEXTUAL_SPACING;
 		paragraph.flagMask |= B_CONTEXTUAL_SPACING;
 		paragraph.mask |= B_PARAGRAPH_FLAGS;
 	}
@@ -3649,7 +3663,7 @@ Reader::_KeepSettings(const std::string& part)
 //! their part, and the parts they refer to; the ID of the kept piece, or 0.
 int32
 Reader::_KeepMarkup(pugi::xml_node first, pugi::xml_node last,
-	const char* text, uint32 flags)
+	const char* text, uint32 flags, pugi::xml_node also)
 {
 	pugi::xml_document kept;
 	pugi::xml_node root = kept.append_child("r5:kept");
@@ -3667,6 +3681,9 @@ Reader::_KeepMarkup(pugi::xml_node first, pugi::xml_node last,
 		if (node == last)
 			break;
 	}
+	// Review 4.20: a node kept with the range that is not next to it.
+	if (also)
+		root.append_copy(also);
 	// Bookmarks and comments are Writan's to write.
 	std::vector<pugi::xml_node> marks;
 	struct Marks : pugi::xml_tree_walker {
@@ -3950,6 +3967,29 @@ Reader::_KeepEquation(pugi::xml_node node, const TextProperties& text)
 }
 
 
+/*!	Review 4.20: w:sdtPr and w:sdtEndPr are kept, in their order, and
+	nothing between them: a w:sdtEndPr after w:sdtContent (Word writes it
+	before) does not take the content along. Sets `last` and `also` for
+	_KeepMarkup().
+*/
+static void
+control_properties(pugi::xml_node properties, pugi::xml_node end,
+	pugi::xml_node* last, pugi::xml_node* also)
+{
+	*last = properties;
+	*also = pugi::xml_node();
+	if (!end)
+		return;
+	pugi::xml_node next = properties.next_sibling();
+	while (next && next.type() != pugi::node_element)
+		next = next.next_sibling();
+	if (next == end)
+		*last = end;
+	else
+		*also = end;
+}
+
+
 //! A content control in a paragraph: its properties are kept, its content
 //! is read and stays editable.
 void
@@ -3960,8 +4000,10 @@ Reader::_KeepControl(pugi::xml_node sdt, const TextProperties& text)
 	pugi::xml_node end = sdt.child("w:sdtEndPr");
 	int32 id = 0;
 	if (properties && !_InFieldCode()) {
-		id = _KeepMarkup(properties, end ? end : properties, "",
-			B_KEPT_CONTROL);
+		pugi::xml_node last;
+		pugi::xml_node also;
+		control_properties(properties, end, &last, &also);
+		id = _KeepMarkup(properties, last, "", B_KEPT_CONTROL, also);
 	}
 	if (id != 0)
 		_AppendKept(id, B_FIELD_KEPT_START, text);
@@ -3997,8 +4039,11 @@ Reader::_KeepBlockControl(pugi::xml_node sdt)
 			.attribute("w:val").value(), "Watermarks") == 0)
 		return false;
 	pugi::xml_node end = sdt.child("w:sdtEndPr");
-	int32 id = _KeepMarkup(properties, end ? end : properties, "",
-		B_KEPT_CONTROL | B_KEPT_BLOCK);
+	pugi::xml_node last;
+	pugi::xml_node also;
+	control_properties(properties, end, &last, &also);
+	int32 id = _KeepMarkup(properties, last, "",
+		B_KEPT_CONTROL | B_KEPT_BLOCK, also);
 	if (id == 0)
 		return false;
 	fPendingKept = id;
@@ -5027,8 +5072,14 @@ Reader::Read(const void* data, size_t size)
 					&& flow->BlockAt(0)->Kind() == B_PARAGRAPH_BLOCK
 					&& static_cast<BParagraph*>(flow->BlockAt(0))->Length()
 						== 0;
-				if (!empty)
+				// Review 4.6: a first or even page header is a header.
+				if (!empty) {
 					page.flags |= kParts[i].flag;
+					page.flags |= kParts[i].flow == B_HEADER_FLOW
+						|| kParts[i].flow == B_HEADER_FIRST_FLOW
+						|| kParts[i].flow == B_HEADER_EVEN_FLOW
+						? B_PAGE_HEADER : B_PAGE_FOOTER;
+				}
 			}
 			if (fEvenPages)
 				page.flags |= B_PAGE_EVEN;

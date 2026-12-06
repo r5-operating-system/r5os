@@ -386,6 +386,10 @@ private:
 			std::string			_Styles();
 			std::string			_Meta();
 			std::string			_Manifest();
+			// Review 4.20: the names Writan writes itself; a kept entry
+			// with one of them is left out, of the package and of the
+			// manifest alike.
+			std::set<std::string> _OwnNames() const;
 
 			const BDocument&	fDocument;
 			AutomaticStyles		fAutomatic;
@@ -2892,6 +2896,23 @@ Writer::_Meta()
 }
 
 
+std::set<std::string>
+Writer::_OwnNames() const
+{
+	std::set<std::string> taken;
+	taken.insert("mimetype");
+	taken.insert("content.xml");
+	taken.insert("styles.xml");
+	taken.insert("meta.xml");
+	taken.insert("META-INF/manifest.xml");
+	for (size_t i = 0; i < fPictures.size(); i++)
+		taken.insert(fPictures[i].path);
+	for (size_t i = 0; i < fObjects.size(); i++)
+		taken.insert(fObjects[i].path + "/content.xml");
+	return taken;
+}
+
+
 std::string
 Writer::_Manifest()
 {
@@ -2930,12 +2951,21 @@ Writer::_Manifest()
 			= (fObjects[i].path + "/content.xml").c_str();
 		entry.append_attribute("manifest:media-type") = "text/xml";
 	}
+	// Review 4.20: a kept entry is listed only when it is written.
+	std::set<std::string> taken = _OwnNames();
 	for (int32 i = 0; i < fDocument.CountKeptParts(); i++) {
 		BString format;
 		BString path;
 		BString type;
 		if (fDocument.GetKeptPart(i, &format, &path, &type, NULL, NULL, NULL)
 				!= B_OK || format != "odt" || type.Length() == 0)
+			continue;
+		bool folder = path.ByteAt(path.Length() - 1) == '/';
+		BString name(path);
+		if (folder)
+			name.Truncate(name.Length() - 1);
+		if (!is_safe_part_name(name.String())
+			|| !taken.insert(path.String()).second)
 			continue;
 		pugi::xml_node entry = root.append_child("manifest:file-entry");
 		entry.append_attribute("manifest:full-path") = path.String();
@@ -2999,16 +3029,7 @@ Writer::Write(BPositionIO& target)
 	// SPDX-SnippetEnd
 	// The entries kept as read; a folder only has its manifest line. A
 	// name that leaves the package, or one already written, is left out.
-	std::set<std::string> taken;
-	taken.insert("mimetype");
-	taken.insert("content.xml");
-	taken.insert("styles.xml");
-	taken.insert("meta.xml");
-	taken.insert("META-INF/manifest.xml");
-	for (size_t i = 0; i < fPictures.size(); i++)
-		taken.insert(fPictures[i].path);
-	for (size_t i = 0; i < fObjects.size(); i++)
-		taken.insert(fObjects[i].path + "/content.xml");
+	std::set<std::string> taken = _OwnNames();
 	for (int32 i = 0; ok && i < fDocument.CountKeptParts(); i++) {
 		BString format;
 		BString path;

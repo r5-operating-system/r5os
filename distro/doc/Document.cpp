@@ -28,6 +28,7 @@
 #include <unicode/utext.h>
 
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <new>
 #include <set>
@@ -926,9 +927,39 @@ BDocument::GetText(const document_extent& range, BString* text) const
 int32
 BDocument::CountWords() const
 {
+	// Review 4.18: the words that are there: not hidden text, and not text
+	// deleted with track changes.
 	BString all;
-	document_extent range = { StartLocation(), EndLocation() };
-	GetText(range, &all);
+	std::function<void(const BFlow*, int32)> add
+		= [&](const BFlow* flow, int32 depth) {
+		if (flow == NULL || depth > kMaxNestingDepth)
+			return;
+		for (int32 b = 0; b < flow->CountBlocks(); b++) {
+			const BBlock* block = flow->BlockAt(b);
+			if (block->Kind() != B_PARAGRAPH_BLOCK) {
+				for (int32 c = 0; c < count_block_flows(block); c++)
+					add(block_flow_at(block, c), depth + 1);
+				continue;
+			}
+			const BParagraph* paragraph
+				= static_cast<const BParagraph*>(block);
+			for (int32 r = 0; r < paragraph->CountRuns(); r++) {
+				const BTextRun* run = paragraph->RunAt(r);
+				const character_attributes& look = run->Attributes();
+				if ((look.flags & B_CHAR_HIDDEN) != 0)
+					continue;
+				uint32 what = 0;
+				if (look.change != 0
+					&& GetChange(look.change, &what, NULL, NULL) == B_OK
+					&& (what & B_CHANGE_DELETE) != 0)
+					continue;
+				all << run->Text();
+			}
+			all << "\n";
+		}
+	};
+	for (int32 s = 0; s < CountSections(); s++)
+		add(SectionAt(s)->Flow(B_BODY_FLOW), 0);
 	if (all.IsEmpty())
 		return 0;
 
@@ -1511,11 +1542,15 @@ BDocument::_EnsureParagraphs()
 {
 	// Every flow ends with a paragraph, so the caret has a place in it and
 	// after a table or an image.
+	// Review 4.18: the first and even page headers and footers too.
 	static const int32 kFlows[] = { B_BODY_FLOW, B_HEADER_FLOW,
-		B_FOOTER_FLOW };
+		B_FOOTER_FLOW, B_HEADER_FIRST_FLOW, B_FOOTER_FIRST_FLOW,
+		B_HEADER_EVEN_FLOW, B_FOOTER_EVEN_FLOW };
 	for (size_t i = 0; i < fData->sections.size(); i++) {
-		for (int32 f = 0; f < 3; f++) {
+		for (size_t f = 0; f < sizeof(kFlows) / sizeof(kFlows[0]); f++) {
 			BFlow* flow = fData->sections[i]->Flow(kFlows[f]);
+			if (flow == NULL)
+				continue;
 			int32 count = flow->CountBlocks();
 			if (count > 0
 				&& flow->BlockAt(count - 1)->Kind() == B_PARAGRAPH_BLOCK)

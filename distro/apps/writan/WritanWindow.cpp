@@ -1935,7 +1935,8 @@ WritanWindow::_RemoveRecovery()
 void
 WritanWindow::_Watch()
 {
-	BEntry entry(&fRef);
+	// Review 4.15: through a link, the file it points to.
+	BEntry entry(&fRef, true);
 	if (entry.GetNodeRef(&fWatched) != B_OK)
 		return;
 	fWatching = watch_node(&fWatched, B_WATCH_STAT | B_WATCH_NAME, this)
@@ -1966,35 +1967,55 @@ WritanWindow::_NodeMonitor(BMessage* message)
 			break;
 		}
 		case B_ENTRY_REMOVED:
+		{
+			// Review 4.15: the old file is no longer watched. A program
+			// that saves beside the file and renames over it leaves a new
+			// file in its place: that one is watched and offered.
+			if (fWatching) {
+				watch_node(&fWatched, B_STOP_WATCHING, this);
+				fWatching = false;
+			}
+			if (BEntry(&fRef, true).Exists()) {
+				_Watch();
+				_OfferReload();
+				break;
+			}
 			// The file is gone: the document stays open, untitled.
 			fHasRef = false;
-			fWatching = false;
 			fRecovered = true;
 			_UpdateTitle();
 			break;
+		}
 		case B_STAT_CHANGED:
 		{
 			int32 fields = message->GetInt32("fields", 0);
 			if ((fields & B_STAT_MODIFICATION_TIME) == 0)
 				break;
 			struct stat info;
-			if (BEntry(&fRef).GetStat(&info) != B_OK
+			if (BEntry(&fRef, true).GetStat(&info) != B_OK
 				|| (info.st_mtim.tv_sec == fSavedTime.tv_sec
 					&& info.st_mtim.tv_nsec == fSavedTime.tv_nsec))
 				break;
 			fSavedTime = info.st_mtim;
-			BString text(B_TRANSLATE("\"%name%\" was changed in another "
-				"program. Reload it? Your changes here will be lost."));
-			text.ReplaceFirst("%name%", fRef.name);
-			BAlert* alert = new BAlert(B_TRANSLATE("File changed"), text,
-				B_TRANSLATE("Keep mine"), B_TRANSLATE("Reload"), NULL,
-				B_WIDTH_AS_USUAL, B_WARNING_ALERT);
-			alert->SetShortcut(0, B_ESCAPE);
-			if (alert->Go() == 1)
-				_Reload();
+			_OfferReload();
 			break;
 		}
 	}
+}
+
+
+void
+WritanWindow::_OfferReload()
+{
+	BString text(B_TRANSLATE("\"%name%\" was changed in another "
+		"program. Reload it? Your changes here will be lost."));
+	text.ReplaceFirst("%name%", fRef.name);
+	BAlert* alert = new BAlert(B_TRANSLATE("File changed"), text,
+		B_TRANSLATE("Keep mine"), B_TRANSLATE("Reload"), NULL,
+		B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+	alert->SetShortcut(0, B_ESCAPE);
+	if (alert->Go() == 1)
+		_Reload();
 }
 
 
@@ -2106,8 +2127,18 @@ WritanWindow::_Reload()
 	BDocument* document = NULL;
 	uint32 format;
 	BMessage lost;
-	if (load_document(fRef, &document, &format, &lost) != B_OK)
+	status_t status = load_document(fRef, &document, &format, &lost);
+	if (status != B_OK) {
+		// Review 4.15: the document here stays as it is, and says why.
+		BString text(B_TRANSLATE("Couldn't open \"%name%\": %error%"));
+		text.ReplaceFirst("%name%", fRef.name);
+		text.ReplaceFirst("%error%", status == B_NO_TRANSLATOR
+			? B_TRANSLATE("unsupported file type") : strerror(status));
+		BAlert* alert = new BAlert(B_TRANSLATE("File changed"), text,
+			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
+		alert->Go(NULL);
 		return;
+	}
 	_ShowLost(&lost);
 	*fDocument = *document;
 	delete document;
@@ -2116,6 +2147,13 @@ WritanWindow::_Reload()
 	fHistory.MarkSaved();
 	fWords = fDocument->CountWords();
 	fPageView->DocumentReplaced();
+	// Review 4.15: the file on disk is the document now: no recovery copy
+	// of the old one, and the found places are found again.
+	fRecovered = false;
+	_RemoveRecovery();
+	if (!fFindBar->IsHidden(fFindBar))
+		_FindAll();
+	_UpdateTitle();
 	_UpdateControls(false);
 	_CheckSpelling();
 }
@@ -2563,6 +2601,9 @@ WritanWindow::MessageReceived(BMessage* message)
 				setup.first_page_number);
 			setup.columns = std::max<int32>(1, std::min<int32>(4,
 				message->GetInt32("columns", setup.columns)));
+			// Review 4.2; SetPageSetup() keeps it within 0 and 2 inches.
+			setup.column_spacing = message->GetFloat("column_spacing",
+				setup.column_spacing);
 			// At least an inch of text column and of text height.
 			if (setup.width - setup.left_margin - setup.right_margin < 72
 				|| setup.height - setup.top_margin - setup.bottom_margin < 72) {
@@ -4292,6 +4333,10 @@ WritanWindow::_ShapeMessage(BMessage* message)
 		format.line_color = color;
 	if (message->FindColor("fill", &color) == B_OK)
 		format.fill_color = color;
+	// Review 4.4: a thickness picked after "No line" shows the line again.
+	if (message->FindFloat("line width", &value) == B_OK && value > 0
+		&& !message->HasColor("line") && format.line_color.alpha == 0)
+		format.line_color.alpha = 255;
 	int32 number;
 	if (message->FindInt32("align", &number) == B_OK)
 		format.alignment = number;
@@ -4481,12 +4526,10 @@ WritanWindow::_FindAll()
 				search(static_cast<BParagraph*>(block), at);
 				continue;
 			}
-			if (block->Kind() != B_TABLE_BLOCK)
-				continue;
-			// The cells, one after the other.
-			BTable* table = static_cast<BTable*>(block);
-			for (int32 cell = 0; cell < table->CountCells(); cell++) {
-				BFlow* flow = table->CellAt(cell);
+			// The cells one after the other, and (review 4.17) the text of
+			// a text box.
+			for (int32 cell = 0; cell < count_block_flows(block); cell++) {
+				BFlow* flow = block_flow_at(block, cell);
 				for (int32 p = 0; flow != NULL && p < flow->CountBlocks();
 						p++) {
 					if (flow->BlockAt(p)->Kind() != B_PARAGRAPH_BLOCK)
@@ -4871,8 +4914,66 @@ WritanWindow::_ChangeHere() const
 	BParagraph* paragraph = fDocument->ParagraphAt(range.start);
 	if (paragraph == NULL)
 		return false;
-	if (BDocumentKit::compare_positions(range.start, range.end) != 0)
-		return true;
+	if (BDocumentKit::compare_positions(range.start, range.end) != 0) {
+		// Review 4.17: a change in the selection, not any selection. Over
+		// cells or flows: as before, the menu offers it.
+		if (range.start.flow != range.end.flow
+			|| range.start.note != range.end.note
+			|| range.start.cell != range.end.cell
+			|| (range.start.cell != 0
+				&& range.start.block != range.end.block))
+			return true;
+		document_location at = range.start;
+		bool inCell = at.cell != 0;
+		for (int32 steps = 0; steps < 1000000; steps++) {
+			bool last = at.section == range.end.section
+				&& (inCell ? at.cell_block == range.end.cell_block
+					: at.block == range.end.block);
+			BParagraph* inside = fDocument->ParagraphAt(at);
+			if (inside != NULL) {
+				bool first = steps == 0;
+				int32 from = first ? range.start.offset : 0;
+				int32 to = last ? range.end.offset : inside->Length();
+				int32 start = 0;
+				for (int32 r = 0; r < inside->CountRuns(); r++) {
+					const BDocumentKit::BTextRun* run = inside->RunAt(r);
+					int32 end = start + run->Length();
+					if (end > from && start < to
+						&& run->Attributes().change != 0)
+						return true;
+					start = end;
+				}
+				// Its end (the paragraph mark) is selected.
+				if (!last && inside->Attributes().change != 0)
+					return true;
+			}
+			if (last)
+				break;
+			at.offset = 0;
+			if (inCell)
+				at.cell_block++;
+			else
+				at.block++;
+			BSection* section = fDocument->SectionAt(at.section);
+			if (section == NULL)
+				break;
+			if (!inCell && at.flow == BDocumentKit::B_BODY_FLOW) {
+				// The body goes on in the next section.
+				if (at.block >= section->CountBlocks()) {
+					at.section++;
+					at.block = 0;
+					if (at.section > range.end.section)
+						break;
+				}
+				continue;
+			}
+			BFlow* flow = fDocument->FlowAt(at);
+			int32 index = inCell ? at.cell_block : at.block;
+			if (flow == NULL || index >= flow->CountBlocks())
+				break;
+		}
+		return false;
+	}
 	int32 offset = range.start.offset;
 	if (offset < paragraph->Length()
 		&& paragraph->AttributesAt(offset + 1).change != 0)

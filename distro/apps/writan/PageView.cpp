@@ -616,6 +616,9 @@ PageView::Select(const document_extent& range)
 		Invalidate(_ToView(fLayout.BlockFrame(fImage)).InsetByCopy(-6, -6));
 		fImageSelected = false;
 	}
+	// Review 4.14: text being composed belongs to the old caret.
+	if (!fInputText.IsEmpty())
+		_CancelInputMethod();
 	fAnchor = range.start;
 	fCaret = range.end;
 	fTypingValid = false;
@@ -881,12 +884,37 @@ PageView::_FollowLink(BPoint canvas)
 		ScrollToCaret();
 		return true;
 	}
-	document_location position = fLayout.PositionAt(canvas);
-	int32 link = LinkAt(position, NULL);
+	int32 link = _LinkUnder(canvas);
 	if (link == 0)
 		return false;
 	OpenLink(fDocument->LinkAt(link));
 	return true;
+}
+
+
+int32
+PageView::_LinkUnder(BPoint canvas) const
+{
+	document_location position = fLayout.PositionAt(canvas);
+	// The characters on both sides of the position, on its line.
+	BRect caret = fLayout.CaretRect(position);
+	if (!caret.IsValid() || canvas.y < caret.top || canvas.y > caret.bottom)
+		return 0;
+	float left = caret.left;
+	float right = caret.left;
+	BRect sides[2] = {
+		fLayout.CaretRect(fLayout.PreviousCharacter(position)),
+		fLayout.CaretRect(fLayout.NextCharacter(position))
+	};
+	for (int32 i = 0; i < 2; i++) {
+		if (!sides[i].IsValid() || sides[i].top != caret.top)
+			continue;
+		left = std::min(left, sides[i].left);
+		right = std::max(right, sides[i].left);
+	}
+	if (canvas.x < left || canvas.x > right)
+		return 0;
+	return LinkAt(position, NULL);
 }
 
 
@@ -977,6 +1005,10 @@ PageView::_DocumentChanged()
 	// The window checks the changed text again (MSG_DOCUMENT_CHANGED); the
 	// old places no longer fit it.
 	fMisspellings.clear();
+	// Review 4.13: the found places moved with the text; the window finds
+	// them again.
+	fHitRects.clear();
+	fCurrentHitRects.clear();
 	_Relayout();
 	_CheckEquation();
 	if (fImageSelected && !fLayout.BlockFrame(fImage).IsValid())
@@ -1039,6 +1071,10 @@ PageView::Do(BDocumentEdit* edit)
 				writan_author().String(), time(NULL));
 		}
 	}
+	// Review 4.14: an edit other than the composed text itself (that one
+	// comes after the composition is confirmed) ends the composition.
+	if (!fInputText.IsEmpty())
+		_CancelInputMethod();
 	// Review 1.27: the comment card's empty comment is no longer the
 	// newest edit, and a drag started before moves no text.
 	fEditorEdit = NULL;
@@ -1072,6 +1108,8 @@ PageView::Undo()
 	document_extent selection;
 	if (fHistory->Undo(fDocument, &selection) != B_OK)
 		return;
+	if (!fInputText.IsEmpty())
+		_CancelInputMethod();
 	fEditorEdit = NULL;
 	fGeneration++;
 	fImageSelected = false;
@@ -1088,6 +1126,8 @@ PageView::Redo()
 	document_extent selection;
 	if (fHistory->Redo(fDocument, &selection) != B_OK)
 		return;
+	if (!fInputText.IsEmpty())
+		_CancelInputMethod();
 	fEditorEdit = NULL;
 	fGeneration++;
 	fImageSelected = false;
@@ -1439,7 +1479,9 @@ PageView::_InsertData(const BMessage* clip)
 		Do(BDocumentEdit::ReplaceRange(fDocument, Selection(), &fragment,
 			BDocumentKit::B_EDIT_INSERT));
 	} else if (plain.Length() > 0) {
+		// Review 4.14: a lone CR (old Mac text) ends a paragraph too.
 		plain.ReplaceAll("\r\n", "\n");
+		plain.ReplaceAll("\r", "\n");
 		InsertText(plain.String(), false);
 	}
 }
@@ -2031,7 +2073,7 @@ PageView::_UpdateCursor(BPoint where)
 		document_location heading;
 		if ((modifiers() & B_COMMAND_KEY) != 0
 			&& (fLayout.ContentsEntryAt(canvas, &heading)
-				|| LinkAt(fLayout.PositionAt(canvas), NULL) != 0)) {
+				|| _LinkUnder(canvas) != 0)) {
 			kind = 2;
 		}
 	}
@@ -3020,6 +3062,8 @@ PageView::NextComment(bool forward)
 		return false;
 	Select(comments[chosen].first);
 	fChosenComment = comments[chosen].second;
+	// Review 4.14: a comment off the screen is brought into view.
+	ScrollToCaret();
 	Invalidate();
 	return true;
 }
@@ -3298,6 +3342,7 @@ PageView::NextChange(bool forward)
 	if (chosen < 0)
 		return false;
 	Select(ranges[chosen]);
+	ScrollToCaret();
 	return true;
 }
 

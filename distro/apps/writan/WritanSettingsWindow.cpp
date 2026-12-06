@@ -304,8 +304,8 @@ WritanSettingsWindow::_Show(const WritanPreferences& preferences)
 	_ShowAutoCorrect(preferences);
 
 	WritanPreferences defaults;
-	SetRevertEnabled(preferences != fOriginal);
-	SetDefaultsEnabled(preferences != defaults);
+	SetRevertEnabled(!preferences.SettingsEqual(fOriginal));
+	SetDefaultsEnabled(!preferences.SettingsEqual(defaults));
 }
 
 

@@ -13,10 +13,13 @@
 #include <string.h>
 
 #include <algorithm>
+#include <map>
 
 #include <unicode/ubidi.h>
 #include <unicode/ubrk.h>
 #include <unicode/uchar.h>
+#include <unicode/unum.h>
+#include <unicode/ustring.h>
 
 
 namespace Writan {
@@ -457,6 +460,36 @@ ParagraphLayout::_Shape(FontFiles& fonts)
 }
 
 
+/*!	Review 4.8: the decimal separator of `locale` (ICU's form, "" for the
+	default one), in UTF-8, as Word and LibreOffice align a decimal tab on
+	the one of the text's language.
+*/
+static std::string
+decimal_separator(const std::string& locale)
+{
+	UErrorCode status = U_ZERO_ERROR;
+	UNumberFormat* format = unum_open(UNUM_DECIMAL, NULL, 0,
+		locale.empty() ? NULL : locale.c_str(), NULL, &status);
+	if (U_FAILURE(status) || format == NULL) {
+		if (format != NULL)
+			unum_close(format);
+		return ".";
+	}
+	UChar symbol[8];
+	int32_t length = unum_getSymbol(format, UNUM_DECIMAL_SEPARATOR_SYMBOL,
+		symbol, 8, &status);
+	unum_close(format);
+	char utf8[32];
+	int32_t utf8Length = 0;
+	if (U_SUCCESS(status) && length > 0 && length < 8)
+		u_strToUTF8(utf8, sizeof(utf8), &utf8Length, symbol, length, &status);
+	if (U_FAILURE(status) || utf8Length <= 0
+		|| utf8Length >= (int32_t)sizeof(utf8))
+		return ".";
+	return std::string(utf8, utf8Length);
+}
+
+
 void
 ParagraphLayout::_CacheTabSpans()
 {
@@ -466,12 +499,25 @@ ParagraphLayout::_CacheTabSpans()
 	const char* text = fInput.text.c_str();
 	int32_t length = (int32_t)fInput.text.size();
 	int32_t advances = (int32_t)fClusterAdvance.size();
+	std::string separator;
 	for (int32_t b = 0; b < length; b++) {
 		if (text[b] != '\t')
 			continue;
+		if (separator.empty()) {
+			std::string locale = fInput.runs.empty() ? std::string()
+				: fInput.runs[0].language;
+			for (size_t i = 0; i < locale.size(); i++) {
+				if (locale[i] == '-')
+					locale[i] = '_';
+			}
+			separator = decimal_separator(locale);
+		}
+		// Review 4.8: up to the next tab or the end of the line; a line
+		// break (U+2028) ends it too.
 		int32_t end = length;
 		for (int32_t k = b + 1; k < length; k++) {
-			if (text[k] == '\t') {
+			if (text[k] == '\t' || (k + 2 < length
+					&& memcmp(text + k, "\xe2\x80\xa8", 3) == 0)) {
 				end = k;
 				break;
 			}
@@ -482,7 +528,8 @@ ParagraphLayout::_CacheTabSpans()
 		for (int32_t k = b + 1; k < end && k < advances; k++) {
 			float width = fClusterAdvance[k];
 			toNext += width;
-			if (!decimal && (text[k] == '.' || text[k] == ','))
+			if (!decimal && k + (int32_t)separator.size() <= end
+				&& memcmp(text + k, separator.data(), separator.size()) == 0)
 				decimal = true;
 			if (!decimal)
 				toDecimal += width;
@@ -1016,28 +1063,37 @@ ParagraphLayout::_CaretStops(const LayoutLine& line,
 	stops.clear();
 	for (size_t r = 0; r < line.runs.size(); r++) {
 		const GlyphRun& run = line.runs[r];
-		std::vector<int32_t> clusters(run.clusters);
-		std::sort(clusters.begin(), clusters.end());
-		clusters.erase(std::unique(clusters.begin(), clusters.end()),
-			clusters.end());
-		for (size_t c = 0; c < clusters.size(); c++) {
-			CaretStop stop;
-			stop.start = clusters[c];
-			stop.end = c + 1 < clusters.size() ? clusters[c + 1] : run.end;
-			stop.rtl = run.rtl;
-			stop.left = 1e9f;
-			stop.right = -1e9f;
-			for (size_t g = 0; g < run.glyphs.size(); g++) {
-				if (run.clusters[g] != stop.start)
-					continue;
-				float pen = run.x[g];
-				stop.left = std::min(stop.left, pen);
-				stop.right = std::max(stop.right, pen + run.advances[g]);
+		// Review 5.4: the extent of each cluster in one pass over the
+		// glyphs. Review 4.9: from the pen, without a mark's x_offset.
+		std::map<int32_t, std::pair<float, float> > extents;
+		float pen = run.left;
+		for (size_t g = 0; g < run.glyphs.size(); g++) {
+			std::pair<std::map<int32_t, std::pair<float, float> >::iterator,
+				bool> added = extents.insert(std::make_pair(run.clusters[g],
+					std::make_pair(pen, pen + run.advances[g])));
+			if (!added.second) {
+				std::pair<float, float>& extent = added.first->second;
+				extent.first = std::min(extent.first, pen);
+				extent.second = std::max(extent.second,
+					pen + run.advances[g]);
 			}
-			if (stop.left > stop.right)
-				continue;
+			pen += run.advances[g];
+		}
+		for (std::map<int32_t, std::pair<float, float> >::const_iterator
+				cluster = extents.begin(); cluster != extents.end();
+				cluster++) {
+			std::map<int32_t, std::pair<float, float> >::const_iterator next
+				= cluster;
+			next++;
+			CaretStop stop;
+			stop.start = cluster->first;
+			stop.end = next != extents.end() ? next->first : run.end;
+			stop.rtl = run.rtl;
+			stop.left = cluster->second.first;
+			stop.right = cluster->second.second;
+			bool firstStop = cluster == extents.begin();
 			// A mark or another part of a character joins its character.
-			if (!fGrapheme[stop.start] && c > 0 && !stops.empty()
+			if (!fGrapheme[stop.start] && !firstStop && !stops.empty()
 				&& stops.back().end == stop.start
 				&& stops.back().rtl == stop.rtl) {
 				CaretStop& previous = stops.back();

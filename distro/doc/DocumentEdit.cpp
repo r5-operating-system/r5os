@@ -732,6 +732,8 @@ map_references(PasteMap& map, BParagraph* paragraph, bool keepReview)
 		character_attributes mapped = c;
 		mapped.link = map.Link(c.link);
 		bool drop = false;
+		bool replace = false;
+		BString shown;
 		switch (c.field) {
 			case B_FIELD_BOOKMARK:
 				mapped.field_target = map.Bookmark(c.field_target, true);
@@ -757,7 +759,16 @@ map_references(PasteMap& map, BParagraph* paragraph, bool keepReview)
 				mapped.field_target = map.Kept(c.field_target);
 				if (mapped.field_target == 0) {
 					mapped.field = B_FIELD_NONE;
+					mapped.field_form = 0;
 					drop = c.field != B_FIELD_KEPT;
+					// Review 4.18: a piece that could not come along
+					// leaves the text it showed, not its U+FFFC.
+					if (c.field == B_FIELD_KEPT) {
+						replace = true;
+						if (map.fragment->GetKept(c.field_target, &shown,
+								NULL) != B_OK)
+							shown = "";
+					}
 				}
 				break;
 			case B_FIELD_EQUATION:
@@ -767,7 +778,13 @@ map_references(PasteMap& map, BParagraph* paragraph, bool keepReview)
 		}
 		if (drop)
 			paragraph->DeleteText(offset, length);
-		else if (mapped != c) {
+		else if (replace) {
+			paragraph->DeleteText(offset, length);
+			if (!shown.IsEmpty()) {
+				paragraph->InsertText(offset, shown.String(), shown.Length(),
+					mapped);
+			}
+		} else if (mapped != c) {
 			paragraph->SetCharacterAttributes(offset, length, mapped,
 				B_CHARACTER_FIELD | B_CHARACTER_LINK);
 		}
@@ -3681,13 +3698,21 @@ BDocumentEdit::Impl::RemoveComment(const BDocument* document, int32 id,
 	BDocument changed(*document);
 	if (changed.RemoveComment(id) != B_OK)
 		return NULL;
-	// Its replies go with it.
-	for (int32 i = changed.CountComments() - 1; i >= 0; i--) {
-		int32 reply = changed.CommentIDAt(i);
-		int32 parent = 0;
-		changed.GetComment(reply, NULL, NULL, NULL, &parent, NULL);
-		if (parent == id)
-			changed.RemoveComment(reply);
+	// Its replies go with it, and (review 4.18) the replies to those.
+	std::set<int32> gone;
+	gone.insert(id);
+	for (bool removed = true; removed;) {
+		removed = false;
+		for (int32 i = changed.CountComments() - 1; i >= 0; i--) {
+			int32 reply = changed.CommentIDAt(i);
+			int32 parent = 0;
+			changed.GetComment(reply, NULL, NULL, NULL, &parent, NULL);
+			if (parent != 0 && gone.find(parent) != gone.end()
+				&& changed.RemoveComment(reply) == B_OK) {
+				gone.insert(reply);
+				removed = true;
+			}
+		}
 	}
 	BDocumentEdit* edit = _SharedEdit(document, &changed, selection);
 	if (edit == NULL)

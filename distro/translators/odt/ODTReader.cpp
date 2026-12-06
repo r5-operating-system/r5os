@@ -72,6 +72,23 @@ is_odt(const void* data, size_t size)
 	size_t start = 30 + nameLength + extraLength;
 	if (size < start + mimeLength)
 		return false;
+	// Review 4.20: the mimetype is stored, and is the text one, not a
+	// longer one that starts the same ("...text-template", an .ott, or
+	// "...text-master", an .odm).
+	uint16 method = bytes[8] | (bytes[9] << 8);
+	if (method != 0)
+		return false;
+	uint16 flags = bytes[6] | (bytes[7] << 8);
+	uint32 storedSize = bytes[18] | (bytes[19] << 8) | (bytes[20] << 16)
+		| ((uint32)bytes[21] << 24);
+	if ((flags & 0x0008) == 0) {
+		if (storedSize != mimeLength)
+			return false;
+	} else if (size >= start + mimeLength + 1
+		&& bytes[start + mimeLength] == '-') {
+		// The size is in a descriptor after the data; the name goes on.
+		return false;
+	}
 	return memcmp(bytes + start, ODT_MIME_TYPE, mimeLength) == 0;
 }
 
@@ -189,8 +206,11 @@ unquote(const char* value)
 struct TextProperties {
 	character_attributes	attributes;
 	uint32					mask;
+	// Review 4.19: the B_CHAR_* flags this style sets or turns off; the
+	// others come from its parent.
+	uint32					flagMask;
 
-	TextProperties() : attributes(), mask(0) {}
+	TextProperties() : attributes(), mask(0), flagMask(0) {}
 
 	void Apply(const TextProperties& other)
 	{
@@ -219,10 +239,9 @@ struct TextProperties {
 		if (other.mask & B_CHARACTER_LANGUAGE)
 			strlcpy(a.language, o.language, sizeof(a.language));
 		if (other.mask & B_CHARACTER_FLAGS) {
-			a.flags = (a.flags & ~(B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS
-					| B_CHAR_ALL_CAPS))
-				| (o.flags & (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS
-					| B_CHAR_ALL_CAPS));
+			a.flags = (a.flags & ~other.flagMask)
+				| (o.flags & other.flagMask);
+			flagMask |= other.flagMask;
 		}
 		if (other.mask & B_CHARACTER_SPACING)
 			a.spacing = o.spacing;
@@ -241,13 +260,16 @@ struct ParagraphProperties {
 		// known
 	std::vector<tab_stop>	tabs;
 	bool					hasTabs;
+	// Review 4.19: as TextProperties::flagMask, for the paragraph flags.
+	uint32					flagMask;
 
 	ParagraphProperties()
 		:
 		attributes(),
 		mask(0),
 		lineHeightPoints(0),
-		hasTabs(false)
+		hasTabs(false),
+		flagMask(0)
 	{
 	}
 
@@ -271,8 +293,11 @@ struct ParagraphProperties {
 			a.right_indent = o.right_indent;
 		if (other.mask & B_PARAGRAPH_FIRST_INDENT)
 			a.first_line_indent = o.first_line_indent;
-		if (other.mask & B_PARAGRAPH_FLAGS)
-			a.flags = o.flags;
+		if (other.mask & B_PARAGRAPH_FLAGS) {
+			a.flags = (a.flags & ~other.flagMask)
+				| (o.flags & other.flagMask);
+			flagMask |= other.flagMask;
+		}
 		if (other.mask & B_PARAGRAPH_SHADING)
 			a.shading = o.shading;
 		if (other.mask & B_PARAGRAPH_BORDER) {
@@ -577,19 +602,27 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 			a.spacing = parse_length(value, 0);
 			mask |= B_CHARACTER_SPACING;
 		}
-		value = text.attribute("fo:text-transform").value();
-		if (strcmp(value, "uppercase") == 0) {
-			a.flags |= B_CHAR_ALL_CAPS;
-			mask |= B_CHARACTER_FLAGS;
-		}
-		value = text.attribute("fo:font-variant").value();
-		if (strcmp(value, "small-caps") == 0) {
-			a.flags |= B_CHAR_SMALL_CAPS;
-			mask |= B_CHARACTER_FLAGS;
-		}
-		value = text.attribute("text:display").value();
-		if (strcmp(value, "none") == 0) {
-			a.flags |= B_CHAR_HIDDEN;
+		// Review 4.19: each flag on its own; another value ("none",
+		// "normal", "true") turns one a parent style set off again.
+		static const struct {
+			const char*	name;
+			const char*	on;
+			uint32		flag;
+		} kTextFlags[] = {
+			{ "fo:text-transform", "uppercase", B_CHAR_ALL_CAPS },
+			{ "fo:font-variant", "small-caps", B_CHAR_SMALL_CAPS },
+			{ "text:display", "none", B_CHAR_HIDDEN }
+		};
+		for (size_t i = 0; i < sizeof(kTextFlags) / sizeof(kTextFlags[0]);
+				i++) {
+			value = text.attribute(kTextFlags[i].name).value();
+			if (value[0] == '\0')
+				continue;
+			if (strcmp(value, kTextFlags[i].on) == 0)
+				a.flags |= kTextFlags[i].flag;
+			else
+				a.flags &= ~kTextFlags[i].flag;
+			style.text.flagMask |= kTextFlags[i].flag;
 			mask |= B_CHARACTER_FLAGS;
 		}
 		value = text.attribute("style:text-position").value();
@@ -631,15 +664,25 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 				mask |= kLengths[i].bit;
 			}
 		}
+		// Review 4.19: "false" turns it off again.
 		value = paragraph.attribute("style:contextual-spacing").value();
-		if (strcmp(value, "true") == 0) {
-			a.flags |= B_CONTEXTUAL_SPACING;
+		if (value[0] != '\0') {
+			if (strcmp(value, "true") == 0)
+				a.flags |= B_CONTEXTUAL_SPACING;
+			else
+				a.flags &= ~B_CONTEXTUAL_SPACING;
+			style.paragraph.flagMask |= B_CONTEXTUAL_SPACING;
 			mask |= B_PARAGRAPH_FLAGS;
 		}
-		// A paragraph from right to left ("rl-tb", or "rl").
+		// A paragraph from right to left ("rl-tb", or "rl"); "lr-tb" or
+		// "lr" from left to right; "page" as the page, which is not read.
 		value = paragraph.attribute("style:writing-mode").value();
-		if (strncmp(value, "rl", 2) == 0) {
-			a.flags |= B_RIGHT_TO_LEFT;
+		if (strncmp(value, "rl", 2) == 0 || strncmp(value, "lr", 2) == 0) {
+			if (value[0] == 'r')
+				a.flags |= B_RIGHT_TO_LEFT;
+			else
+				a.flags &= ~B_RIGHT_TO_LEFT;
+			style.paragraph.flagMask |= B_RIGHT_TO_LEFT;
 			mask |= B_PARAGRAPH_FLAGS;
 		}
 		value = paragraph.attribute("fo:background-color").value();
@@ -714,13 +757,23 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 		const char* breakBefore = paragraph.attribute("fo:break-before")
 			.value();
 		const char* keep = paragraph.attribute("fo:keep-with-next").value();
-		if (breakBefore[0] != '\0' || keep[0] != '\0') {
+		// Review 4.19: "auto" turns a break or keep of a parent off.
+		if (breakBefore[0] != '\0') {
+			a.flags &= ~(B_PAGE_BREAK_BEFORE | B_COLUMN_BREAK_BEFORE);
 			if (strcmp(breakBefore, "page") == 0)
 				a.flags |= B_PAGE_BREAK_BEFORE;
 			else if (strcmp(breakBefore, "column") == 0)
 				a.flags |= B_COLUMN_BREAK_BEFORE;
+			style.paragraph.flagMask
+				|= B_PAGE_BREAK_BEFORE | B_COLUMN_BREAK_BEFORE;
+			mask |= B_PARAGRAPH_FLAGS;
+		}
+		if (keep[0] != '\0') {
 			if (strcmp(keep, "always") == 0)
 				a.flags |= B_KEEP_WITH_NEXT;
+			else
+				a.flags &= ~B_KEEP_WITH_NEXT;
+			style.paragraph.flagMask |= B_KEEP_WITH_NEXT;
 			mask |= B_PARAGRAPH_FLAGS;
 		}
 	}
@@ -3359,6 +3412,11 @@ Reader::Read(const void* data, size_t size)
 						"false") == 0)
 					continue;
 				page.flags |= kParts[i].flag;
+				// Review 4.6: a first or even page header is a header.
+				page.flags |= kParts[i].flow == B_HEADER_FLOW
+					|| kParts[i].flow == B_HEADER_FIRST_FLOW
+					|| kParts[i].flow == B_HEADER_EVEN_FLOW
+					? B_PAGE_HEADER : B_PAGE_FOOTER;
 				readPart(part, section->Flow(kParts[i].flow));
 			}
 			if (first) {
@@ -3376,6 +3434,8 @@ Reader::Read(const void* data, size_t size)
 					if (!part || strcmp(part.attribute("style:display")
 							.value(), "false") == 0)
 						continue;
+					page.flags |= kFirst[i].flow == B_HEADER_FIRST_FLOW
+						? B_PAGE_HEADER : B_PAGE_FOOTER;
 					readPart(part, section->Flow(kFirst[i].flow));
 				}
 			}

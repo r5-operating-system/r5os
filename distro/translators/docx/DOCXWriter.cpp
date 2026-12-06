@@ -605,19 +605,25 @@ Writer::_RunProperties(pugi::xml_node parent, const character_attributes& a,
 		if ((a.face & kFaces[i].face) == 0)
 			node.append_attribute("w:val") = "0";
 	}
+	// Review 4.19: a flag set on the text and off: off says w:val="0" when
+	// a style could have turned it on, as _ParagraphProperties() does.
+	auto flag = [&](const char* name, uint32 bit) {
+		if ((a.flags & bit) != 0)
+			rPr.append_child(name);
+		else if (withStyle)
+			rPr.append_child(name).append_attribute("w:val") = "0";
+	};
 	if ((mask & B_CHARACTER_FLAGS) != 0) {
-		if ((a.flags & B_CHAR_ALL_CAPS) != 0)
-			rPr.append_child("w:caps");
-		if ((a.flags & B_CHAR_SMALL_CAPS) != 0)
-			rPr.append_child("w:smallCaps");
+		flag("w:caps", B_CHAR_ALL_CAPS);
+		flag("w:smallCaps", B_CHAR_SMALL_CAPS);
 	}
 	if ((mask & B_CHARACTER_STRIKEOUT) != 0) {
 		pugi::xml_node node = rPr.append_child("w:strike");
 		if ((a.face & B_STRIKEOUT_FACE) == 0)
 			node.append_attribute("w:val") = "0";
 	}
-	if ((mask & B_CHARACTER_FLAGS) != 0 && (a.flags & B_CHAR_HIDDEN) != 0)
-		rPr.append_child("w:vanish");
+	if ((mask & B_CHARACTER_FLAGS) != 0)
+		flag("w:vanish", B_CHAR_HIDDEN);
 	if ((mask & B_CHARACTER_COLOR) != 0)
 		set_value(rPr, "w:color", hex(a.color));
 	if ((mask & B_CHARACTER_SPACING) != 0)
@@ -2505,6 +2511,33 @@ Writer::_KeptMarkup(pugi::xml_node parent, int32 id)
 
 //! The kept parts the package (`owner` 'P') or the main document ('D')
 //! related to, related again with their type.
+/*!	Review 4.20: a kept part that is written back: a safe name that is
+	not one of the parts Writan always writes itself. Its relationship is
+	written only then, so none points to a part that is not there. (The
+	parts Writan names itself, with _FreeName(), keep clear of kept ones.)
+*/
+static bool
+kept_part_written(const char* path)
+{
+	static const char* kOwn[] = {
+		"[content_types].xml", "_rels/.rels", "docprops/core.xml",
+		"docprops/app.xml", "word/document.xml",
+		"word/_rels/document.xml.rels", "word/styles.xml",
+		"word/settings.xml", "word/numbering.xml", "word/comments.xml",
+		"word/commentsextended.xml", "word/footnotes.xml",
+		"word/endnotes.xml"
+	};
+	if (!is_safe_part_name(path))
+		return false;
+	std::string name = lower_case(path);
+	for (size_t i = 0; i < sizeof(kOwn) / sizeof(kOwn[0]); i++) {
+		if (name == kOwn[i])
+			return false;
+	}
+	return true;
+}
+
+
 void
 Writer::_KeptRelationships(char owner)
 {
@@ -2515,7 +2548,7 @@ Writer::_KeptRelationships(char owner)
 		if (fDocument.GetKeptPart(i, &format, &path, NULL, &reference, NULL,
 				NULL) != B_OK || format != "docx"
 			|| reference.Length() < 3 || reference[0] != owner
-			|| reference[1] != '\t')
+			|| reference[1] != '\t' || !kept_part_written(path.String()))
 			continue;
 		Relationship relationship;
 		relationship.id = "rId" + number(static_cast<long>(fRelationships->size()) + 1);
@@ -3222,6 +3255,43 @@ Writer::_MergedSettings(const pugi::xml_document& generated) const
 // SPDX-SnippetEnd
 
 
+/*!	Review 4.20: the namespace of an element's name, from the xmlns
+	declarations of it and its parents: a file may use other prefixes than
+	Writan does.
+*/
+static std::string
+element_namespace(pugi::xml_node node, const char* name)
+{
+	const char* colon = strchr(name, ':');
+	std::string attribute = colon == NULL ? std::string("xmlns")
+		: "xmlns:" + std::string(name, colon - name);
+	for (pugi::xml_node level = node; level; level = level.parent()) {
+		pugi::xml_attribute declared = level.attribute(attribute.c_str());
+		if (declared)
+			return declared.value();
+	}
+	return std::string();
+}
+
+
+static const char*
+local_name(const char* name)
+{
+	const char* colon = strchr(name, ':');
+	return colon != NULL ? colon + 1 : name;
+}
+
+
+//! `node` is the element `name` names in `scope` (Writan's own part).
+static bool
+same_element(pugi::xml_node node, pugi::xml_node scope, const char* name)
+{
+	return strcmp(local_name(node.name()), local_name(name)) == 0
+		&& element_namespace(node, node.name())
+			== element_namespace(scope, name);
+}
+
+
 /*!	A metadata part as read (`reference` "core" or "app"), without the
 	elements in `owned`, which come from `generated`.
 */
@@ -3233,15 +3303,20 @@ merged_properties(const std::string& data, const pugi::xml_document& generated,
 	pugi::xml_node own = generated.document_element();
 	if (!xml.load_buffer(data.data(), data.size(),
 			pugi::parse_default | pugi::parse_ws_pcdata, pugi::encoding_utf8)
-		|| strcmp(xml.document_element().name(), own.name()) != 0)
+		|| !same_element(xml.document_element(), own, own.name()))
 		return save(generated);
 	pugi::xml_node root = xml.document_element();
 	std::vector<pugi::xml_node> gone;
 	for (pugi::xml_node child = root.first_child(); child;
 			child = child.next_sibling()) {
-		if (child.type() == pugi::node_element
-			&& in_list(child.name(), owned))
-			gone.push_back(child);
+		if (child.type() != pugi::node_element)
+			continue;
+		for (int32 i = 0; owned[i] != NULL; i++) {
+			if (same_element(child, own, owned[i])) {
+				gone.push_back(child);
+				break;
+			}
+		}
 	}
 	for (size_t i = 0; i < gone.size(); i++)
 		root.remove_child(gone[i]);
@@ -3782,7 +3857,7 @@ Writer::Write(BPositionIO& target)
 		if (fDocument.GetKeptPart(i, &format, &path, &type, &reference, &data,
 				&size) != B_OK || format != "docx" || reference == "core"
 			|| reference == "app" || reference == "settings"
-			|| !is_safe_part_name(path.String())
+			|| !kept_part_written(path.String())
 			|| taken.count(lower_case(path.String())) != 0)
 			continue;
 		taken.insert(lower_case(path.String()));

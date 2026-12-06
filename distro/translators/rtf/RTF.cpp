@@ -40,6 +40,13 @@ static const char *kDestinationControlWords[] = {
 	"ftnsepc", "header", "headerf", "headerl", "headerr", "info",
 	"keywords", "operator", "pict", "printim", "private1", "revtim",
 	"rxe", "stylesheet", "subject", "tc", "title", "txe", "xe",
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Review 4.21: a field instruction and the old-reader copy of a
+	// picture are destinations too, also written without \*.
+	"fldinst", "nonshppict",
+	// SPDX-SnippetEnd
 };
 
 static char read_char(BDataIO &stream, bool endOfFileAllowed = false);
@@ -108,7 +115,12 @@ parse_integer(char first, BDataIO &stream, char &_last, int32 base)
 	while (true) {
 		int32 pos = 0;
 		for (; pos < base; pos++) {
-			if (kDigits[pos] == tolower(digit)) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Review 4.21: <ctype.h> takes an unsigned char.
+			if (kDigits[pos] == tolower((unsigned char)digit)) {
+			// SPDX-SnippetEnd
 				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 				// SPDX-License-Identifier: MIT
@@ -787,7 +799,12 @@ Command::Parse(char first, BDataIO &stream, char &last)
 	char name[kCommandLength];
 	size_t length = 0;
 	char c;
-	while (isalpha(c = read_char(stream))) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Review 4.21: <ctype.h> takes an unsigned char.
+	while (isalpha((unsigned char)(c = read_char(stream)))) {
+	// SPDX-SnippetEnd
 		name[length++] = c;
 		if (length >= kCommandLength - 1)
 			throw (status_t)B_BAD_TYPE;
@@ -854,7 +871,12 @@ Command::Parse(char first, BDataIO &stream, char &last)
 		last = read_char(stream);
 	} else {
 		// decimal
-		if (isdigit(c)) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Review 4.21: <ctype.h> takes an unsigned char.
+		if (isdigit((unsigned char)c)) {
+		// SPDX-SnippetEnd
 			int32 option = parse_integer(c, stream, last);
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -865,7 +887,12 @@ Command::Parse(char first, BDataIO &stream, char &last)
 		}
 
 		// a space delimiter is eaten up by the command
-		if (isspace(last))
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Review 4.21: <ctype.h> takes an unsigned char.
+		if (isspace((unsigned char)last))
+		// SPDX-SnippetEnd
 			last = read_char(stream);
 	}
 

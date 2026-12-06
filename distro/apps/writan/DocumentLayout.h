@@ -210,6 +210,14 @@ private:
 									const document_location& where,
 									const character_attributes& look,
 									int32 pageNumber, int32 pageCount);
+			// Review 4.5: the layout of the paragraph at `where`, to see
+			// whether a paragraph kept with it fits; kept in `old` for
+			// when it is laid out itself.
+			std::shared_ptr<ParagraphLayout> _KeepLayout(
+									const BDocument& document,
+									const document_location& where,
+									float width,
+									std::map<uint64_t, Box>& old);
 			// A note's paragraphs at `width`, laid out once per pass.
 			const NoteLayout&	_NoteLayout(const BDocument& document,
 									int32 note, float width,
@@ -260,10 +268,10 @@ private:
 			void				_LayoutFlows(const BDocument& document,
 									std::map<uint64_t, Box>& old);
 			// Shading and borders of a paragraph, from the lines of
-			// `boxIndex`.
+			// `boxIndex`, which start at or after `firstLine`.
 			void				_ParagraphChrome(
 									const BDocumentKit::BParagraph* paragraph,
-									int32 boxIndex);
+									int32 boxIndex, int32 firstLine);
 			// Offsets in the document and in the laid-out text differ by
 			// the fields in front.
 			int32				_Offset(int32 box,

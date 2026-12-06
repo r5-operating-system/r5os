@@ -310,6 +310,22 @@ BSection::SetTo(const BMessage* archive)
 		else
 			parts[i].flow->MakeEmpty();
 	}
+	// Review 4.6: B_PAGE_HEADER and B_PAGE_FOOTER turn every header or
+	// footer of the section on or off. A file from before, with only a
+	// first or even page one, keeps showing it.
+	page_setup& setup = fData->setup;
+	if (status == B_OK && (setup.flags & B_PAGE_TITLE) != 0) {
+		if (!fData->headerFirst.IsEmpty())
+			setup.flags |= B_PAGE_HEADER;
+		if (!fData->footerFirst.IsEmpty())
+			setup.flags |= B_PAGE_FOOTER;
+	}
+	if (status == B_OK && (setup.flags & B_PAGE_EVEN) != 0) {
+		if (!fData->headerEven.IsEmpty())
+			setup.flags |= B_PAGE_HEADER;
+		if (!fData->footerEven.IsEmpty())
+			setup.flags |= B_PAGE_FOOTER;
+	}
 	return status;
 }
 

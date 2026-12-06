@@ -213,6 +213,9 @@ private:
 									const document_location& position) const;
 			// Command and click: a link or a table of contents entry.
 			bool				_FollowLink(BPoint canvas);
+			// Review 4.12: the link under `canvas`, only on its text, not
+			// in the margin beside or below it; 0 for none.
+			int32				_LinkUnder(BPoint canvas) const;
 
 			// The selection as text/plain, styled text and an R5 document,
 			// for the clipboard and for a drag.

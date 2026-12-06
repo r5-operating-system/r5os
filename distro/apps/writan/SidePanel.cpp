@@ -1699,9 +1699,16 @@ void
 SidePanel::_SendParagraph(BTextControl* control, uint32 field)
 {
 	using namespace BDocumentKit;
+	// Review 4.3: the space before and after is shown in points, as
+	// Word does, and read the same way; it is never below zero.
+	bool spacing = field == B_PARAGRAPH_SPACE_BEFORE
+		|| field == B_PARAGRAPH_SPACE_AFTER;
 	float points;
-	if (!writan_parse_length(control->Text(), fUnits, &points))
+	if (!writan_parse_length(control->Text(),
+			spacing ? (int32)WRITAN_UNITS_POINTS : fUnits, &points))
 		return;
+	if (spacing && points < 0)
+		points = 0;
 	BMessage message(MSG_PARAGRAPH);
 	const char* name = NULL;
 	switch (field) {
@@ -1744,6 +1751,8 @@ SidePanel::_SendPage()
 	message.AddBool("footer", fFooter->Value() != 0);
 	message.AddInt32("first number", fPage.first_page_number);
 	message.AddInt32("columns", std::max<int32>(1, fPage.columns));
+	// Review 4.2: the space between the columns goes with them.
+	message.AddFloat("column_spacing", fPage.column_spacing);
 	Window()->PostMessage(&message);
 }
 
