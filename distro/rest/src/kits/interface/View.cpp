@@ -1442,24 +1442,33 @@ BView::SetViewCursor(const BCursor* cursor, bool sync)
 	info.viewToken = _get_object_token_(this);
 	info.sync = sync;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// app_server already holds this cursor for this view: it is sent again
+	// (app_server may show it right away), without waiting. Without the
+	// sync flag, or app_server answers and that reply would be read by the
+	// next question on this link. A later AS_DELETE_CURSOR goes over the
+	// same link, so app_server still handles this message first.
+	bool known = sync && fState->cursor_token == info.cursorToken;
+	if (known)
+		info.sync = false;
+// SPDX-SnippetEnd
+
 	BPrivate::AppServerLink link;
 	link.StartMessage(AS_SET_VIEW_CURSOR);
 	link.Attach<ViewSetViewCursorInfo>(info);
 
-	if (sync) {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		// app_server already holds this cursor for this view: it is sent
-		// again (app_server may show it right away), without waiting.
-		// A later AS_DELETE_CURSOR goes over the same link, so app_server
-		// still handles this message first.
-		if (fState->cursor_token == info.cursorToken) {
-			link.Flush();
-			return;
-		}
-
+	if (known) {
+		link.Flush();
+		return;
+	}
 // SPDX-SnippetEnd
+
+	if (sync) {
 		// Make sure the server has processed the message.
 		int32 code;
 // SPDX-SnippetBegin
