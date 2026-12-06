@@ -127,6 +127,7 @@ hey -s application/x-vnd.R5OS-Settings quit > /dev/null 2>&1; sleep 2
 QP=application/x-vnd.R5-QuickPreview
 note "quick preview before: $(hey -s $QP get Window 0 > /dev/null 2>&1 && echo open || echo none)"
 hey -s $QP quit > /dev/null 2>&1; sleep 2
+hey $T set Active of Window gt to true > /dev/null 2>&1; sleep 1
 note "select: $($tc select gt $d/b-picture.png)"
 say "key spc"; sleep 6
 shot qp-picture
@@ -139,6 +140,7 @@ shot qp-reopened
 note "quick preview after close and reopen: $(if hey -s application/x-vnd.R5-QuickPreview get Window 0 > /dev/null 2>&1; then echo window; else echo none; fi)"
 say "key esc"; sleep 3
 # a text file: its text is in the window (#4935, Q3)
+hey $T set Active of Window gt to true > /dev/null 2>&1; sleep 1
 note "select text: $($tc select gt $d/a-notes.txt)"
 say "key spc"; sleep 6
 shot qp-text
@@ -166,8 +168,8 @@ note "align g2k 2000 icons, on the grid: $($tc aligntime g2k)"
 # every icon off the grid: all selected, dragged by a part of a grid step
 hey -s $T R5gs with "AlignToGrid=bool(false)" > /dev/null 2>&1; sleep 2
 say "click 500 600"; sleep 1
-say "keys ctrl a"; sleep 3
-say "drag $((L + 14)) $((P + 16)) $((L + 33)) $((P + 29))"; sleep 10
+say "keys alt a"; sleep 3
+say "drag $((L + 20)) $((P + 22)) $((L + 39)) $((P + 35))"; sleep 10
 shot grid-2000-offgrid
 note "align g2k 2000 icons, all off the grid: $($tc aligntime g2k)"
 shot grid-2000-aligned
@@ -239,27 +241,27 @@ dd if=/dev/zero of=/boot/home/small.img bs=1024 count=4096 2> /dev/null
 dev=$(diskimage register /boot/home/small.img 2>&1 | sed -n 's/.*\(\/dev\/[^ "]*\).*/\1/p' | head -1)
 note "B2 disk image: $dev"
 if [ -n "$dev" ] && mkfs -t bfs -q "$dev" small > /dev/null 2>&1 \
-		&& mkdir -p /small && mount -t bfs "$dev" /small; then
-	echo old > /small/keep.txt
-	dd if=/dev/zero of=/small/gap bs=1024 count=600 2> /dev/null
-	dd if=/dev/zero of=/small/fill bs=65536 2> /dev/null
-	rm -f /small/gap; sync
+		&& mkdir -p /boot/home/mnt/small && mount -t bfs "$dev" /boot/home/mnt/small; then
+	echo old > /boot/home/mnt/small/keep.txt
+	dd if=/dev/zero of=/boot/home/mnt/small/gap bs=1024 count=600 2> /dev/null
+	dd if=/dev/zero of=/boot/home/mnt/small/fill bs=65536 2> /dev/null
+	rm -f /boot/home/mnt/small/gap; sync
 	mkdir -p /boot/home/fb
 	dd if=/dev/urandom of=/boot/home/fb/keep.txt bs=1024 count=100 2> /dev/null
 	dd if=/dev/urandom of=/boot/home/attr.bin bs=1024 count=1024 2> /dev/null
 	addattr -t raw -f /boot/home/attr.bin r5:big /boot/home/fb/keep.txt
 	open /boot/home/fb; sleep 5
-	note "B2 copy: $($tc select fb /boot/home/fb/keep.txt) $($tc copy fb /small)"
+	note "B2 copy: $($tc select fb /boot/home/fb/keep.txt) $($tc copy fb /boot/home/mnt/small)"
 	note "B2 asks: $(asking)"
 	note "$($tc answer 3)"; sleep 8
 	shot fo-replace-failed
 	say "key ret"; sleep 3
 	say "key ret"; sleep 3
 	settle
-	note "B2 $(show /small/keep.txt) (want old)"
-	note "B2 left over: $(ls -a /small | grep r5-replace | tr '\n' ' ') (want nothing)"
+	note "B2 $(show /boot/home/mnt/small/keep.txt) (want old)"
+	note "B2 left over: $(ls -a /boot/home/mnt/small | grep r5-replace | tr '\n' ' ') (want nothing)"
 	hey $T quit Window fb > /dev/null 2>&1
-	unmount /small 2> /dev/null
+	unmount /boot/home/mnt/small 2> /dev/null
 	diskimage unregister /boot/home/small.img > /dev/null 2>&1
 else
 	note "B2 not run: could not make the small disk"
@@ -302,7 +304,7 @@ open $m/src; sleep 5
 note "D2 move: $($tc select src $m/src/x.txt) $($tc move src $m/dst)"
 note "D2 asks: $(asking)"
 note "$($tc answer 2)"; settle
-note "D2 before undo: $(ls $m/dst | tr '\n' '|') (want x copy.txt next to x.txt)"
+note "D2 before undo: $(ls $m/dst | tr '\n' '|') (want x.txt copy next to x.txt)"
 note "D2 undo: $($tc undo src)"; sleep 6
 note "D2 $(show $m/src/x.txt) (want src) $(show $m/dst/x.txt) (want dst)"
 note "A1 move: $($tc select src $m/src/m) $($tc move src $m/dst)"; settle
@@ -315,43 +317,43 @@ dd if=/dev/zero of=/boot/home/vol2.img bs=1024 count=32768 2> /dev/null
 v2=$(diskimage register /boot/home/vol2.img 2>&1 | sed -n 's/.*\(\/dev\/[^ "]*\).*/\1/p' | head -1)
 note "second disk image: $v2"
 if [ -n "$v2" ] && mkfs -t bfs -q "$v2" vol2 > /dev/null 2>&1 \
-		&& mkdir -p /vol2 && mount -t bfs "$v2" /vol2; then
+		&& mkdir -p /boot/home/mnt/vol2 && mount -t bfs "$v2" /boot/home/mnt/vol2; then
 	# ---- F1, F4: Keep both on a move to another disk, then undo ----------
 	v=/boot/home/fv
-	mkdir -p $v/src/k /vol2/dst/k
-	echo src > $v/src/y.txt; echo dst > /vol2/dst/y.txt
-	echo inner > $v/src/k/inner.txt; echo other > /vol2/dst/k/other.txt
+	mkdir -p $v/src/k /boot/home/mnt/vol2/dst/k
+	echo src > $v/src/y.txt; echo dst > /boot/home/mnt/vol2/dst/y.txt
+	echo inner > $v/src/k/inner.txt; echo other > /boot/home/mnt/vol2/dst/k/other.txt
 	open $v/src; sleep 5
-	note "F1 move: $($tc select src $v/src/y.txt) $($tc move src /vol2/dst)"
+	note "F1 move: $($tc select src $v/src/y.txt) $($tc move src /boot/home/mnt/vol2/dst)"
 	note "F1 asks: $(asking)"
 	note "$($tc answer 2)"; settle
-	note "F1 before undo: $(ls /vol2/dst | tr '\n' '|') (want y copy.txt next to y.txt)"
+	note "F1 before undo: $(ls /boot/home/mnt/vol2/dst | tr '\n' '|') (want y.txt copy next to y.txt)"
 	note "F1 undo: $($tc undo src)"; sleep 8
-	note "F1 $(show $v/src/y.txt) (want src) $(show /vol2/dst/y.txt) (want dst)"
-	note "F1 after undo: $(ls /vol2/dst | tr '\n' '|') (want k and y.txt, no y copy.txt)"
+	note "F1 $(show $v/src/y.txt) (want src) $(show /boot/home/mnt/vol2/dst/y.txt) (want dst)"
+	note "F1 after undo: $(ls /boot/home/mnt/vol2/dst | tr '\n' '|') (want k and y.txt, no y.txt copy)"
 	# ---- F2, F4: a merge into an existing folder on another disk, then undo
-	note "F2 move: $($tc select src $v/src/k) $($tc move src /vol2/dst)"
+	note "F2 move: $($tc select src $v/src/k) $($tc move src /boot/home/mnt/vol2/dst)"
 	note "F2 asks: $(asking)"; settle
-	note "F2 before undo: src $(ls $v/src | tr '\n' '|') dst/k $(ls /vol2/dst/k | tr '\n' '|') (want inner.txt and other.txt)"
+	note "F2 before undo: src $(ls $v/src | tr '\n' '|') dst/k $(ls /boot/home/mnt/vol2/dst/k | tr '\n' '|') (want inner.txt and other.txt)"
 	note "F2 undo: $($tc undo src)"; sleep 8
-	note "F2 after undo: $(show $v/src/k/inner.txt) (want inner); dst/k $(ls /vol2/dst/k | tr '\n' '|') (want other.txt only)"
-	note "F2 left over: $(ls -a $v/src /vol2/dst | grep r5-undo | tr '\n' ' ') (want nothing)"
+	note "F2 after undo: $(show $v/src/k/inner.txt) (want inner); dst/k $(ls /boot/home/mnt/vol2/dst/k | tr '\n' '|') (want other.txt only)"
+	note "F2 left over: $(ls -a $v/src /boot/home/mnt/vol2/dst | grep r5-undo | tr '\n' ' ') (want nothing)"
 	hey $T quit Window src > /dev/null 2>&1; sleep 2
 
 	# ---- F3: Trash from two disks in one go, then undo ---------------------
 	# The Desktop shows the Desktop folder of every disk; the disk is
 	# mounted again so Tracker sees the new folder.
-	mkdir -p /vol2/home/Desktop
-	echo boot > "$dk/tz1.txt"; echo vol2 > /vol2/home/Desktop/tz2.txt
+	mkdir -p /boot/home/mnt/vol2/home/Desktop
+	echo boot > "$dk/tz1.txt"; echo vol2 > /boot/home/mnt/vol2/home/Desktop/tz2.txt
 	echo decoy > "$trash/tz2.txt"
-	unmount /vol2 && mount -t bfs "$v2" /vol2; sleep 8
-	note "F3 trash: $($tc select Desktop "$dk/tz1.txt" /vol2/home/Desktop/tz2.txt) $($tc trash Desktop)"
+	unmount /boot/home/mnt/vol2 && mount -t bfs "$v2" /boot/home/mnt/vol2; sleep 8
+	note "F3 trash: $($tc select Desktop "$dk/tz1.txt" /boot/home/mnt/vol2/home/Desktop/tz2.txt) $($tc trash Desktop)"
 	sleep 6
 	note "F3 undo: $($tc undo Desktop)"; sleep 8
-	note "F3 $(show "$dk/tz1.txt") (want boot) $(show /vol2/home/Desktop/tz2.txt) (want vol2)"
+	note "F3 $(show "$dk/tz1.txt") (want boot) $(show /boot/home/mnt/vol2/home/Desktop/tz2.txt) (want vol2)"
 	note "F3 $(show "$trash/tz2.txt") (want decoy, still in the boot Trash)"
 	rm -f "$dk/tz1.txt" "$trash/tz2.txt"
-	unmount /vol2 2> /dev/null
+	unmount /boot/home/mnt/vol2 2> /dev/null
 	diskimage unregister /boot/home/vol2.img > /dev/null 2>&1
 else
 	note "F1-F4 not run: could not make the second disk"
@@ -361,34 +363,34 @@ dd if=/dev/zero of=/boot/home/fat.img bs=1024 count=16384 2> /dev/null
 fd=$(diskimage register /boot/home/fat.img 2>&1 | sed -n 's/.*\(\/dev\/[^ "]*\).*/\1/p' | head -1)
 note "FAT disk image: $fd"
 if [ -n "$fd" ] && mkfs -t fat -q "$fd" FATTEST > /dev/null 2>&1 \
-		&& mkdir -p /fat && mount -t fat "$fd" /fat; then
+		&& mkdir -p /boot/home/mnt/fat && mount -t fat "$fd" /boot/home/mnt/fat; then
 	# ---- O1: a link that replaces a file on FAT keeps the file -------------
 	mkdir -p /boot/home/fl
-	echo old > /fat/lk.txt; echo new > /boot/home/fl/lk.txt
+	echo old > /boot/home/mnt/fat/lk.txt; echo new > /boot/home/fl/lk.txt
 	open /boot/home/fl; sleep 5
-	note "O1 link: $($tc select fl /boot/home/fl/lk.txt) $($tc link fl /fat)"
+	note "O1 link: $($tc select fl /boot/home/fl/lk.txt) $($tc link fl /boot/home/mnt/fat)"
 	note "O1 asks: $(asking)"
 	note "$($tc answer 3)"; sleep 6
 	shot fo-link-on-fat
 	say "key ret"; sleep 3
 	settle
-	note "O1 $(show /fat/lk.txt) (want old)"
-	note "O1 left over: $(ls -a /fat | grep r5-link | tr '\n' ' ') (want nothing)"
+	note "O1 $(show /boot/home/mnt/fat/lk.txt) (want old)"
+	note "O1 left over: $(ls -a /boot/home/mnt/fat | grep r5-link | tr '\n' ' ') (want nothing)"
 	hey $T quit Window fl > /dev/null 2>&1; sleep 2
 
 	# ---- O4: rename many where only the case changes, on FAT ---------------
-	mkdir -p /fat/rn
-	echo 1 > "/fat/rn/Trip 1.jpg"; echo 2 > "/fat/rn/Trip 2.jpg"
-	open /fat/rn; sleep 5
+	mkdir -p /boot/home/mnt/fat/rn
+	echo 1 > "/boot/home/mnt/fat/rn/Trip 1.jpg"; echo 2 > "/boot/home/mnt/fat/rn/Trip 2.jpg"
+	open /boot/home/mnt/fat/rn; sleep 5
 	hey $T set Frame of Window rn to "BRect(84, 48, 700, 460)" > /dev/null 2>&1
-	note "O4 select: $($tc select rn "/fat/rn/Trip 1.jpg" "/fat/rn/Trip 2.jpg")"
+	note "O4 select: $($tc select rn "/boot/home/mnt/fat/rn/Trip 1.jpg" "/boot/home/mnt/fat/rn/Trip 2.jpg")"
 	sleep 2
 	say "key f2"; sleep 3
 	typeword trip; sleep 2
 	say "key ret"; sleep 4
-	note "O4 after Enter: $(ls /fat/rn | tr '\n' '|') (want trip 1.jpg and trip 2.jpg)"
+	note "O4 after Enter: $(ls /boot/home/mnt/fat/rn | tr '\n' '|') (want trip 1.jpg and trip 2.jpg)"
 	hey $T quit Window rn > /dev/null 2>&1; sleep 2
-	unmount /fat 2> /dev/null
+	unmount /boot/home/mnt/fat 2> /dev/null
 	diskimage unregister /boot/home/fat.img > /dev/null 2>&1
 else
 	note "O1, O4 not run: could not make the FAT disk"
@@ -406,8 +408,8 @@ hey $T set Frame of Window g500d to "BRect(540, 48, 1000, 700)" > /dev/null 2>&1
 sleep 3
 say "click 300 680"; sleep 1
 say "keys alt 1"; sleep 4
-say "keys ctrl a"; sleep 3
-say "drag $((L + 14)) $((P + 16)) 760 360"; sleep 2
+say "keys alt a"; sleep 3
+say "drag $((L + 20)) $((P + 22)) 760 360"; sleep 2
 note "G3 drop 500: $($tc ping g500d)"
 sleep 10
 shot grid-drop-500
