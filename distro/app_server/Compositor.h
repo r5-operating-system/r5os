@@ -220,6 +220,8 @@ private:
 			void				_ExitVulkan();
 			bool				_WaitComposeSlot(uint32 slot,
 									const char** _failure = NULL);
+			void				_FreeComposeSlot(CompositorVulkan* vk,
+									uint32 slot);
 			bool				_PollPendingFence();
 			void				_DrainComposeSlots();
 	static	void				_DrainForRead(void* cookie);
@@ -458,6 +460,12 @@ private:
 			// M11 step 5. fComposeSlot is held by the compose thread for
 			// one frame; it never takes the window lock while holding it.
 			// Order: fWindowLock (write) -> fComposeSlot -> HWInterface.
+			// 6 Dec 2026: it also guards the compose slots (slotInFlight,
+			// the scratch pools' slot vectors), fPending*, fAsyncInFlight
+			// writes and fVulkan going away. Every thread that changes
+			// them holds it (CHANGELOG, "no freeze at Sign in"); a fence
+			// wait under it is bounded by the GPU only, never by a thread
+			// that needs this lock.
 			BLocker				fComposeSlot;
 	volatile bool				fPaused;
 	volatile bool				fHidden;
