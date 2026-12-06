@@ -264,27 +264,46 @@ ECMDevice::Control(uint32 op, void *buffer, size_t length)
 		case ETHER_INIT:
 			return B_OK;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The buffer is a user address when a program calls the ioctl, and a
+		// kernel address when the network stack does. user_memcpy() handles
+		// both; a plain load or store faults on a user page under SMAP.
 		case ETHER_GETADDR:
-			memcpy(buffer, &fMACAddress, sizeof(fMACAddress));
-			return B_OK;
+			return user_memcpy(buffer, &fMACAddress, sizeof(fMACAddress));
 
 		case ETHER_GETFRAMESIZE:
-			*(uint32 *)buffer = fMaxSegmentSize;
-			return B_OK;
+		{
+			uint32 frameSize = fMaxSegmentSize;
+			if (length < sizeof(frameSize))
+				return B_BAD_VALUE;
+			return user_memcpy(buffer, &frameSize, sizeof(frameSize));
+		}
 
 		case ETHER_SET_LINK_STATE_SEM:
-			fLinkStateChangeSem = *(sem_id *)buffer;
+		{
+			sem_id semaphore;
+			if (length < sizeof(semaphore))
+				return B_BAD_VALUE;
+			if (user_memcpy(&semaphore, buffer, sizeof(semaphore)) != B_OK)
+				return B_BAD_ADDRESS;
+			fLinkStateChangeSem = semaphore;
 			return B_OK;
+		}
 
 		case ETHER_GET_LINK_STATE:
 		{
-			ether_link_state *state = (ether_link_state *)buffer;
-			state->media = IFM_ETHER | IFM_FULL_DUPLEX
+			ether_link_state state;
+			if (length < sizeof(state))
+				return B_BAD_VALUE;
+			state.media = IFM_ETHER | IFM_FULL_DUPLEX
 				| (fHasConnection ? IFM_ACTIVE : 0);
-			state->quality = 1000;
-			state->speed = fDownstreamSpeed;
-			return B_OK;
+			state.quality = 1000;
+			state.speed = fDownstreamSpeed;
+			return user_memcpy(buffer, &state, sizeof(state));
 		}
+		// SPDX-SnippetEnd
 
 		default:
 			TRACE_ALWAYS("unsupported ioctl %" B_PRIu32 "\n", op);

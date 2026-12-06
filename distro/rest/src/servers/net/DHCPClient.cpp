@@ -729,6 +729,17 @@ DHCPClient::DHCPClient(BMessenger target, const char* device)
 	if (fStatus != B_OK)
 		return;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The same check NetServer makes before it uses the MAC: a link address
+	// of another length would copy the wrong bytes into the DHCP request.
+	if (link.LinkLevelAddressLength() != sizeof(fMAC)) {
+		fStatus = B_BAD_VALUE;
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	memcpy(fMAC, link.LinkLevelAddress(), sizeof(fMAC));
 
 	if ((interface.Flags() & IFF_AUTO_CONFIGURED) != 0) {

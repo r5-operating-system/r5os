@@ -266,7 +266,8 @@ BParagraph::SetTo(const BMessage* archive)
 		& (B_BORDER_TOP | B_BORDER_LEFT | B_BORDER_BOTTOM | B_BORDER_RIGHT);
 	a.border_color = archive->GetColor("border color",
 		make_color(0, 0, 0, 255));
-	a.border_width = archive->GetFloat("border width", 0);
+	a.border_width = finite_or(archive->GetFloat("border width", 0), 0, 100,
+		0);
 
 	fData->tabs.clear();
 	float position;
@@ -312,8 +313,8 @@ BParagraph::SetTo(const BMessage* archive)
 		c.change = std::max<int32>(0, item.GetInt32("change", 0));
 		c.flags = (uint32)item.GetInt32("char flags", 0)
 			& (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS | B_CHAR_ALL_CAPS);
-		c.spacing = item.GetFloat("spacing", 0);
-		c.position = item.GetFloat("position", 0);
+		c.spacing = finite_or(item.GetFloat("spacing", 0), -100, 100, 0);
+		c.position = finite_or(item.GetFloat("position", 0), -1638, 1638, 0);
 		const char* runText = item.GetString("text", "");
 		// A field is one U+FFFC in a run of its own; anything else is text.
 		if (c.field < B_FIELD_PAGE_NUMBER || c.field > B_FIELD_KEPT_END
@@ -405,7 +406,9 @@ void
 BParagraph::SetTabStops(const tab_stop* stops, int32 count)
 {
 	fData->tabs.clear();
-	for (int32 i = 0; i < count; i++)
+	if (stops == NULL)
+		count = 0;
+	for (int32 i = 0; i < count && i < kMaxTabStops; i++)
 		fData->tabs.push_back(stops[i]);
 	std::sort(fData->tabs.begin(), fData->tabs.end(),
 		[](const tab_stop& a, const tab_stop& b) {

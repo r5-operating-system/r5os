@@ -84,6 +84,12 @@ All rights reserved.
 #include <Volume.h>
 #include <VolumeRoster.h>
 #include <Window.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Icons.h>
+#include <Roster.h>
+// SPDX-SnippetEnd
 
 #include <PathMonitor.h>
 
@@ -110,11 +116,38 @@ All rights reserved.
 #include "Tracker.h"
 #include "TrackerString.h"
 #include "WidgetAttributeText.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "FolderSizes.h"
+#include "RenameMany.h"
+// SPDX-SnippetEnd
 #include "WidthBuffer.h"
 
 
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "PoseView"
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const char* kQuickPreviewSignature = "application/x-vnd.R5-QuickPreview";
+
+
+// Quick Preview is in the regular image only.
+static bool
+quick_preview_installed()
+{
+	static int32 sInstalled = -1;
+	if (sInstalled < 0) {
+		entry_ref ref;
+		sInstalled = be_roster->FindApp(kQuickPreviewSignature, &ref) == B_OK
+			? 1 : 0;
+	}
+	return sInstalled == 1;
+}
+// SPDX-SnippetEnd
 
 
 const float kDoubleClickTresh = 6;
@@ -1216,8 +1249,17 @@ BPoseView::ScrollView(int32 type)
 			fVScrollBar->SetValue(0);
 			break;
 		case B_END:
-			fVScrollBar->SetValue(max);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		{
+			// #3588: the end of the range, not one big step from the top
+			float rangeMin, rangeMax;
+			fVScrollBar->GetRange(&rangeMin, &rangeMax);
+			fVScrollBar->SetValue(rangeMax);
 			break;
+		}
+// SPDX-SnippetEnd
 		case B_PAGE_UP:
 			fVScrollBar->SetValue(fVScrollBar->Value() - max);
 			break;
@@ -1404,6 +1446,14 @@ BPoseView::AddPoses(Model* model)
 	// the entries that it adds
 
 	// Desktop poses are added either in FilePanelPriv or DesktopPoseView
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// a window opened again counts its folders again
+	if (TargetModel() != NULL)
+		FolderSizes::ForgetChildrenOf(TargetModel()->NodeRef());
+// SPDX-SnippetEnd
 
 	// adding volumes is all there is to do for root directory
 	if (TargetModel()->IsRoot()) {
@@ -2763,6 +2813,14 @@ BPoseView::MessageReceived(BMessage* message)
 			if (pose == NULL)
 				break;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// several files: one name for all of them (TRACKER-2027.md, 3b)
+			if (CountSelected() > 1)
+				rename_many_begin(this);
+// SPDX-SnippetEnd
+
 			BPoint poseLoc;
 			if (ViewMode() == kListMode)
 				poseLoc = BPoint(0, CurrentPoseList()->IndexOf(pose) * fListElemHeight);
@@ -2770,9 +2828,31 @@ BPoseView::MessageReceived(BMessage* message)
 				poseLoc = pose->Location(this);
 
 			pose->EditFirstWidget(poseLoc, this);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// the name could not be edited (a read-only disk): nothing to do
+			if (ActivePose() == NULL)
+				rename_many_end(this);
+// SPDX-SnippetEnd
 			break;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kRenameManyChanged:
+		{
+			BView* scrollView = FindView("BorderView");
+			BTextView* textView = scrollView != NULL
+				? dynamic_cast<BTextView*>(
+					scrollView->FindView("WidgetTextView")) : NULL;
+			if (textView != NULL)
+				rename_many_update_hint(this, textView->Text());
+			break;
+		}
+
+// SPDX-SnippetEnd
 		case kOpenParentDir:
 			OpenParent();
 			break;
@@ -5907,6 +5987,14 @@ BPoseView::FSNotification(const BMessage* message)
 					Window()->Close();
 				}
 			} else {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// #3214: a thumbnail job may have cached a bitmap for this
+				// node before its model's icon source became kNode; Model's
+				// destructor would skip it then.
+				IconCache::sIconCache->NodeRemoved(&itemNode);
+// SPDX-SnippetEnd
 				int32 index;
 				BPose* pose = fPoseList->FindPose(&itemNode, &index);
 				if (pose == NULL) {
@@ -6281,6 +6369,21 @@ BPoseView::AttributeChanged(const BMessage* message)
 	const char* attrName;
 	if (message->FindString("attr", &attrName) != B_OK)
 		attrName = NULL;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A folder's own stat changes when something in it is added or removed:
+	// count it again. The notice Tracker sends when a count is done keeps
+	// it, and the count line shows the new total.
+	if (attrName == NULL) {
+		if (message->HasBool(kFolderSizeNoticeField)) {
+			if (fCountView != NULL)
+				fCountView->Invalidate();
+		} else
+			FolderSizes::Forget(&itemNode);
+	}
+// SPDX-SnippetEnd
 
 	Model* targetModel = TargetModel();
 	if (ContainerWindow()->ShouldHaveDraggableFolderIcon() && targetModel != NULL
@@ -7299,6 +7402,20 @@ BPoseView::KeyDown(const char* bytes, int32 count)
 
 		default:
 		{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Space previews the selection, unless a name is being typed
+			// (docs/design/TRACKER-2027.md, section 1)
+			if (key == B_SPACE && CountSelected() > 0
+				&& (modifiers() & (B_SHIFT_KEY | B_COMMAND_KEY
+					| B_CONTROL_KEY | B_OPTION_KEY)) == 0
+				&& !_TypeAheadInProgress() && quick_preview_installed()) {
+				QuickPreview();
+				break;
+			}
+
+// SPDX-SnippetEnd
 			// handle typeahead selection / filtering
 
 			if (ViewMode() == kListMode && TrackerSettings().TypeAheadFiltering()) {
@@ -7770,6 +7887,27 @@ BPoseView::MouseMoved(BPoint where, uint32 transit, const BMessage* dragMessage)
 	if (fSelectionRectInfo.isDragging)
 		_UpdateSelectionRect(where);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the preview button on the pose under the mouse; it stays while the
+	// mouse is on the button itself, which may lie beside the pose's hit area
+	if (dragMessage == NULL && !fSelectionRectInfo.isDragging
+		&& !fPreviewButtonFrame.Contains(where)) {
+		int32 index = -1;
+		BPose* pose = transit == B_EXITED_VIEW ? NULL : FindPose(where, &index);
+		_SetPreviewButton(pose, index);
+	} else if (dragMessage != NULL || transit == B_EXITED_VIEW)
+		_SetPreviewButton(NULL, -1);
+
+	bool onPreviewButton = fPreviewButtonFrame.Contains(where)
+		&& transit != B_EXITED_VIEW;
+	if (onPreviewButton && ToolTip() == NULL)
+		SetToolTip(B_TRANSLATE("Preview (Space)"));
+	else if (!onPreviewButton && ToolTip() != NULL)
+		SetToolTip((const char*)NULL);
+
+// SPDX-SnippetEnd
 	if (!fDropEnabled || dragMessage == NULL)
 		return;
 
@@ -7896,6 +8034,29 @@ BPoseView::MouseDown(BPoint where)
 
 	CommitActivePose();
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// a click on the preview button previews that file; the file becomes
+	// the selection, so the selection follows the preview
+	if (fPreviewButtonFrame.Contains(where) && !secondaryMouseButtonDown
+		&& (mods & (B_SHIFT_KEY | B_COMMAND_KEY | B_CONTROL_KEY
+			| B_OPTION_KEY)) == 0) {
+		int32 previewIndex;
+		BPose* previewPose = _PreviewButtonPose(&previewIndex);
+		if (previewPose != NULL) {
+			fTrackMouseUp = false;
+			fLastClickedPose = NULL;
+			if (!previewPose->IsSelected() || CountSelected() > 1)
+				SelectPose(previewPose, previewIndex);
+			QuickPreview(previewPose);
+			if (fSelectionChangedHook)
+				window->SelectionChanged();
+			return;
+		}
+	}
+
+// SPDX-SnippetEnd
 	int32 index;
 	BPose* clickedPose = FindPose(where, &index);
 	if (clickedPose != NULL) {
@@ -7939,6 +8100,176 @@ BPoseView::MouseDown(BPoint where)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+BPoseView::QuickPreview(BPose* pose)
+{
+	// The fields Quick Preview reads (distro/apps/quickpreview/
+	// PreviewWindow.h): "TrackerViewToken" as for every program Tracker
+	// opens, and with one file its place in the window, so Quick Preview
+	// steps through the window with Tracker's own scripting.
+	PoseList* poses = CurrentPoseList();
+	BMessage message(B_REFS_RECEIVED);
+	message.AddMessenger("TrackerViewToken", BMessenger(this));
+
+	if (pose == NULL && CountSelected() > 1) {
+		// more than one file selected: step through those, in the order
+		// of the window
+		int32 count = poses->CountItems();
+		for (int32 index = 0; index < count; index++) {
+			BPose* item = poses->ItemAt(index);
+			if (item->IsSelected())
+				message.AddRef("refs", item->TargetModel()->EntryRef());
+		}
+	} else {
+		if (pose == NULL)
+			pose = fSelectionList->FirstItem();
+		if (pose == NULL)
+			return;
+
+		message.AddRef("refs", pose->TargetModel()->EntryRef());
+		message.AddInt32("r5:index", poses->IndexOf(pose));
+		message.AddInt32("r5:count", poses->CountItems());
+		off_t size;
+		if (pose->TargetModel()->IsDirectory()
+			&& FolderSizes::Get(pose->TargetModel(), &size)
+				== kFolderSizeKnown) {
+			message.AddInt64("r5:folder_size", size);
+		}
+	}
+
+	be_roster->Launch(kQuickPreviewSignature, &message);
+}
+
+
+bool
+BPoseView::_TypeAheadInProgress()
+{
+	if (IsTypeAheadFiltering())
+		return true;
+	if (sMatchString.Length() == 0)
+		return false;
+
+	bigtime_t doubleClickSpeed;
+	get_click_speed(&doubleClickSpeed);
+	return system_time() - fLastKeyTime < doubleClickSpeed * 2;
+}
+
+
+BRect
+BPoseView::_PreviewButtonFrame(BPose* pose, int32 index)
+{
+	float iconSize = IconSizeInt();
+	float side = roundf(std::min(be_plain_font->Size() * 4 / 3,
+		std::max(iconSize / 2, 12.0f)));
+	BRect frame(0, 0, side - 1, side - 1);
+
+	if (ViewMode() == kListMode || ViewMode() == kMiniIconMode) {
+		// at the end of the name
+		BColumn* column = FirstColumn();
+		if (column == NULL)
+			return BRect();
+		BTextWidget* widget = pose->WidgetFor(column->AttrHash());
+		if (widget == NULL)
+			return BRect();
+
+		bool list = ViewMode() == kListMode;
+		BPoint location = list
+			? BPoint(0, index * fListElemHeight) : pose->Location(this);
+		BRect text = widget->CalcRect(location, list ? column : NULL, this);
+		float left = text.right + be_control_look->DefaultLabelSpacing();
+		if (list)
+			left = std::min(left, column->Offset() + column->Width() - side);
+		frame.OffsetTo(roundf(left),
+			roundf(text.top + (text.Height() - side) / 2));
+		return frame;
+	}
+
+	// on the icon, at its lower right
+	if (iconSize < 32)
+		return BRect();
+	BPoint location = pose->Location(this);
+	frame.OffsetTo(location.x + iconSize - side - 1,
+		location.y + iconSize - side - 1);
+	return frame;
+}
+
+
+BPose*
+BPoseView::_PreviewButtonPose(int32* index)
+{
+	if (!fPreviewButtonFrame.IsValid())
+		return NULL;
+
+	// the pose may have moved, or gone, since the button was drawn
+	BPose* pose = FindPose(&fPreviewNode, index);
+	if (pose == NULL || _PreviewButtonFrame(pose, *index)
+			!= fPreviewButtonFrame) {
+		return NULL;
+	}
+	return pose;
+}
+
+
+void
+BPoseView::_SetPreviewButton(BPose* pose, int32 index)
+{
+	BRect frame;
+	node_ref node;
+	if (pose != NULL && index >= 0 && quick_preview_installed()) {
+		frame = _PreviewButtonFrame(pose, index);
+		node = *pose->TargetModel()->NodeRef();
+	}
+	if (frame == fPreviewButtonFrame && node == fPreviewNode)
+		return;
+
+	// the outline reaches a pixel beyond the frame
+	if (fPreviewButtonFrame.IsValid())
+		Invalidate(fPreviewButtonFrame.InsetByCopy(-2, -2));
+	fPreviewButtonFrame = frame;
+	fPreviewNode = node;
+	if (frame.IsValid())
+		Invalidate(frame.InsetByCopy(-2, -2));
+}
+
+
+void
+BPoseView::_DrawPreviewButton(const BRect& updateRect)
+{
+	if (!fPreviewButtonFrame.IsValid()
+		|| !updateRect.Intersects(fPreviewButtonFrame.InsetByCopy(-2, -2))) {
+		return;
+	}
+	int32 index;
+	if (_PreviewButtonPose(&index) == NULL)
+		return;
+
+	// the two squares of the zoom box, as an outline without a plate
+	// (docs/design/TRACKER-2027.md, choice 10)
+	rgb_color text = HighColor();
+	PushState();
+	if (ViewMode() == kListMode || ViewMode() == kMiniIconMode)
+		r5_glyph_draw(this, R5_GLYPH_PREVIEW, fPreviewButtonFrame, text);
+	else {
+		// on a picture: white with a thin dark edge, so it shows on any
+		// colour
+		rgb_color edge = make_color(40, 40, 40);
+		const float offsets[4][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 },
+			{ 0, 1 } };
+		for (int32 i = 0; i < 4; i++) {
+			r5_glyph_draw(this, R5_GLYPH_PREVIEW, fPreviewButtonFrame
+				.OffsetByCopy(offsets[i][0], offsets[i][1]), edge);
+		}
+		r5_glyph_draw(this, R5_GLYPH_PREVIEW, fPreviewButtonFrame,
+			make_color(255, 255, 255));
+	}
+	PopState();
+}
+
+
+// SPDX-SnippetEnd
 void
 BPoseView::SetTextWidgetToCheck(BTextWidget* widget, BTextWidget* old)
 {
@@ -8715,12 +9046,39 @@ BPoseView::FindPose(BPoint where, int32* poseIndex) const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// #3588: FindPose() at x = fListOffset lies outside the icon and name
+// rects, so it found nothing. A list row is fListElemHeight high, so the
+// pose at a height is the one at that row, clamped to the list.
+static BPose*
+pose_at_list_row(const PoseList* list, float y, float rowHeight,
+	int32* _index)
+{
+	int32 count = list->CountItems();
+	if (count == 0 || rowHeight <= 0)
+		return NULL;
+
+	int32 index = (int32)floorf(y / rowHeight);
+	if (index < 0)
+		index = 0;
+	if (index >= count)
+		index = count - 1;
+
+	if (_index != NULL)
+		*_index = index;
+	return list->ItemAt(index);
+}
+
+
 BPose*
 BPoseView::FirstVisiblePose(int32* _index) const
 {
 	ASSERT(ViewMode() == kListMode);
 
-	return FindPose(BPoint(fListOffset, Bounds().top + fListElemHeight - 1), _index);
+	return pose_at_list_row(CurrentPoseList(),
+		Bounds().top + fListElemHeight - 1, fListElemHeight, _index);
 }
 
 
@@ -8730,15 +9088,10 @@ BPoseView::LastVisiblePose(int32* _index) const
 	ASSERT(ViewMode() == kListMode);
 
 	float poseY = Bounds().top + Frame().Height() - fListElemHeight + 2;
-	BPose* pose = FindPose(BPoint(fListOffset, poseY), _index);
-	if (pose == NULL) {
-		// Just get the last one
-		pose = CurrentPoseList()->LastItem();
-		if (_index != NULL)
-			*_index = CurrentPoseList()->CountItems() - 1;
-	}
-	return pose;
+	return pose_at_list_row(CurrentPoseList(), poseY, fListElemHeight,
+		_index);
 }
+// SPDX-SnippetEnd
 
 
 void
@@ -9702,6 +10055,11 @@ BPoseView::DrawPose(BPose* pose, int32 index, bool fullDraw)
 // SPDX-SnippetEnd
 	else
 		pose->Draw(rect, rect, this, fullDraw);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_DrawPreviewButton(rect);
+// SPDX-SnippetEnd
 }
 
 
@@ -9709,6 +10067,11 @@ void
 BPoseView::Draw(BRect updateRect)
 {
 	DrawViewCommon(updateRect);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_DrawPreviewButton(updateRect);
+// SPDX-SnippetEnd
 
 	if ((Flags() & B_DRAW_ON_CHILDREN) == 0)
 		DrawAfterChildren(updateRect);

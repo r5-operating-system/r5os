@@ -287,31 +287,53 @@ ServerApp::~ServerApp()
 
 	fDesktop->RevertScreenModes(fTemporaryDisplayModeChange);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// GitHub #3933: everything the windows still use (the view token space,
+	// this window list, the bitmaps) is freed below, so the app must not go
+	// while one of its ServerWindows is still in its destructor. That
+	// destructor removes the view tokens and then takes itself off this list,
+	// and it can wait seconds for the all-windows lock. Haiku went on after
+	// 3 seconds; the window then erased tokens from a token space that was
+	// already freed ("double free" in BTokenSpace::RemoveToken). A window
+	// leaves the list in its destructor, so wait until the list is empty.
+	// A slow window is logged once, and waited for.
+	ServerWindow* slowWindow = NULL;
 	fWindowListLock.Lock();
-	for (int32 i = fWindowList.CountItems(); i-- > 0;) {
-		ServerWindow* window = fWindowList.ItemAt(i);
-
-		// A window could have been removed in the mean time
-		// (if those 20 milli seconds from above weren't enough)
-		if (window == NULL)
-			continue;
-
+	while (!fWindowList.IsEmpty()) {
+		ServerWindow* window = fWindowList.LastItem();
 		sem_id deathSemaphore = window->DeathSemaphore();
 		fWindowListLock.Unlock();
 
-		// wait 3 seconds for our window to quit - that's quite a long
-		// time, but killing it might have desastrous effects
-		if (MessageLooper::WaitForQuit(deathSemaphore, 3000000) != B_OK) {
-			// This really shouldn't happen, as it shows we're buggy
-#ifndef HAIKU_TARGET_PLATFORM_LIBBE_TEST
-			syslog(LOG_ERR, "ServerApp %s: ServerWindow doesn't respond!\n",
-				Signature());
-#else
-			debugger("ServerWindow doesn't respond!\n");
-#endif
-		}
+		// The semaphore is deleted at the end of ~ServerWindow, after the
+		// window left the list.
+		status_t status = MessageLooper::WaitForQuit(deathSemaphore, 3000000);
+
 		fWindowListLock.Lock();
+		if (!fWindowList.HasItem(window))
+			continue;
+
+		if (status == B_TIMED_OUT) {
+			if (window != slowWindow) {
+				slowWindow = window;
+#ifndef HAIKU_TARGET_PLATFORM_LIBBE_TEST
+				syslog(LOG_ERR, "ServerApp %s: ServerWindow doesn't respond "
+					"after 3 s, still waiting\n", Signature());
+#else
+				debugger("ServerWindow doesn't respond!\n");
+#endif
+			}
+		} else {
+			// No semaphore to wait on (it could not be created): look again
+			// shortly.
+			fWindowListLock.Unlock();
+			snooze(1000);
+			fWindowListLock.Lock();
+		}
 	}
+	fWindowListLock.Unlock();
+// SPDX-SnippetEnd
 
 	if (fMemoryAllocator != NULL)
 		fMemoryAllocator->Detach();

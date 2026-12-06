@@ -19,6 +19,7 @@ class BCheckBox;
 class BListView;
 class BMenu;
 class BMenuField;
+class BSpinner;
 class BTextControl;
 
 namespace BDocumentKit {
@@ -94,8 +95,11 @@ public:
 			void				UpdateTable(
 									const BDocumentKit::BTable& table,
 									int32 row, int32 column);
+			// `x` and `y`: where a floating picture is, from what its
+			// Horizontal and Vertical are relative to.
 			void				UpdateImage(
-									const BDocumentKit::BImageBlock& image);
+									const BDocumentKit::BImageBlock& image,
+									float x, float y);
 			void				UpdateShape(
 									const BDocumentKit::BShapeBlock& shape);
 			void				UpdateChart(
@@ -144,14 +148,17 @@ private:
 			BCheckBox*			fHeader;
 			BCheckBox*			fFooter;
 			BMenuField*			fNumbers;
-			BTextControl*		fStartAt;
+			BSpinner*			fStartAt;
 			BMenuField*			fColumnsField;
+			BTextControl*		fColumnSpacing;
 
 			BDocumentKit::page_setup fPage;
 			int32				fUnits;
 			int32				fObject;
-			BTextControl*		fRows;
-			BTextControl*		fColumns;
+			BSpinner*			fRows;
+			BSpinner*			fColumns;
+			int32				fTableRows;
+			int32				fTableColumns;
 			BCheckBox*			fHeaderRow;
 			BCheckBox*			fBanded;
 			BMenuField*			fBorders;
@@ -161,6 +168,11 @@ private:
 			BTextControl*		fImageHeight;
 			BCheckBox*			fKeep;
 			BMenuField*			fWrap;
+			BMenuField*			fWrapSide;
+			BMenuField*			fHorizontal;
+			BMenuField*			fVertical;
+			BTextControl*		fImageX;
+			BTextControl*		fImageY;
 			BMenuField*			fPosition;
 			BTextControl*		fCaption;
 			BTextControl*		fAltText;

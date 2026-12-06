@@ -27,23 +27,37 @@ SubDir HAIKU_TOP src add-ons translators odt ;
 # scripts/apply-writan.py copies this folder to src/add-ons/translators/odt.
 
 SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) r5document ] ;
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) shared ] ;
 SubDirHdrs [ FDirName $(HAIKU_TOP) src libs pugixml ] ;
 SubDirHdrs [ FDirName $(HAIKU_TOP) src libs miniz ] ;
 SEARCH_SOURCE += [ FDirName $(SUBDIR) $(DOTDOT) r5document ] ;
+UsePrivateHeaders shared ;
 
 AddResources ODTTranslator : ODTTranslator.rdef ;
 
-Translator ODTTranslator :
-	ODTTranslator.cpp
-	ODTReader.cpp
-	ODTWriter.cpp
-	DocumentText.cpp
-	: be translation libr5doc.so libpugixml.a libminiz.a localestub
-	[ TargetLibstdc++ ]
-	;
+# On BaseTranslator (libtranslatorsutils.a), as Haiku's STXT translator.
+local architectureObject ;
+for architectureObject in [ MultiArchSubDirSetup ] {
+	on $(architectureObject) {
+		Translator [ MultiArchDefaultGristFiles ODTTranslator ] :
+			ODTTranslator.cpp
+			ODTReader.cpp
+			ODTWriter.cpp
+			DocumentConfigView.cpp
+			DocumentText.cpp
+			: be translation libr5doc.so libpugixml.a libminiz.a localestub
+			[ MultiArchDefaultGristFiles libtranslatorsutils.a ]
+			[ TargetLibstdc++ ]
+		;
+		# After Translator: its Object rule sets SEARCH from SEARCH_SOURCE.
+		SEARCH on [ FGristFiles DocumentConfigView.cpp DocumentText.cpp ]
+			= [ FDirName $(SUBDIR) $(DOTDOT) r5document ] ;
+	}
+}
 
 DoCatalogs ODTTranslator :
 	x-vnd.R5-ODTTranslator
 	:
 	ODTTranslator.cpp
+	DocumentConfigView.cpp
 	;

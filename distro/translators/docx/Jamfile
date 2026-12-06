@@ -27,23 +27,37 @@ SubDir HAIKU_TOP src add-ons translators docx ;
 # scripts/apply-writan.py copies this folder to src/add-ons/translators/docx.
 
 SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) r5document ] ;
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) shared ] ;
 SubDirHdrs [ FDirName $(HAIKU_TOP) src libs pugixml ] ;
 SubDirHdrs [ FDirName $(HAIKU_TOP) src libs miniz ] ;
 SEARCH_SOURCE += [ FDirName $(SUBDIR) $(DOTDOT) r5document ] ;
+UsePrivateHeaders shared ;
 
 AddResources DOCXTranslator : DOCXTranslator.rdef ;
 
-Translator DOCXTranslator :
-	DOCXTranslator.cpp
-	DOCXReader.cpp
-	DOCXWriter.cpp
-	DocumentText.cpp
-	: be translation libr5doc.so libpugixml.a libminiz.a localestub
-	[ TargetLibstdc++ ]
-	;
+# On BaseTranslator (libtranslatorsutils.a), as Haiku's STXT translator.
+local architectureObject ;
+for architectureObject in [ MultiArchSubDirSetup ] {
+	on $(architectureObject) {
+		Translator [ MultiArchDefaultGristFiles DOCXTranslator ] :
+			DOCXTranslator.cpp
+			DOCXReader.cpp
+			DOCXWriter.cpp
+			DocumentConfigView.cpp
+			DocumentText.cpp
+			: be translation libr5doc.so libpugixml.a libminiz.a localestub
+			[ MultiArchDefaultGristFiles libtranslatorsutils.a ]
+			[ TargetLibstdc++ ]
+		;
+		# After Translator: its Object rule sets SEARCH from SEARCH_SOURCE.
+		SEARCH on [ FGristFiles DocumentConfigView.cpp DocumentText.cpp ]
+			= [ FDirName $(SUBDIR) $(DOTDOT) r5document ] ;
+	}
+}
 
 DoCatalogs DOCXTranslator :
 	x-vnd.R5-DOCXTranslator
 	:
 	DOCXTranslator.cpp
+	DocumentConfigView.cpp
 	;

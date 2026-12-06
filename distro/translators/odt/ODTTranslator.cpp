@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2026 R5OS Contributors
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  */
 
@@ -14,7 +14,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "DocumentConfigView.h"
 #include "DocumentText.h"
+#include "EmbeddedPicture.h"
 #include "ODT.h"
 
 
@@ -70,11 +72,35 @@ static const translation_format sOutputFormats[] = {
 		ODT_OUT_CAPABILITY,
 		ODT_MIME_TYPE,
 		"OpenDocument text"
+	},
+	// The picture of the first page inside the file, for thumbnails
+	{
+		B_TRANSLATOR_BITMAP,
+		B_TRANSLATOR_BITMAP,
+		0.3,
+		0.3,
+		"image/x-be-bitmap",
+		"Be Bitmap Format"
 	}
 };
 
 
+// Default settings: the ones every Haiku text translator has.
+static const TranSetting sDefaultSettings[] = {
+	{ B_TRANSLATOR_EXT_HEADER_ONLY, TRAN_SETTING_BOOL, false },
+	{ B_TRANSLATOR_EXT_DATA_ONLY, TRAN_SETTING_BOOL, false }
+};
+
+
 ODTTranslator::ODTTranslator()
+	:
+	BaseTranslator(B_TRANSLATE("OpenDocument text files"), B_TRANSLATE("OpenDocument text translator"),
+		ODT_TRANSLATOR_VERSION,
+		sInputFormats, sizeof(sInputFormats) / sizeof(sInputFormats[0]),
+		sOutputFormats, sizeof(sOutputFormats) / sizeof(sOutputFormats[0]),
+		"ODTTranslator_Settings",
+		sDefaultSettings, sizeof(sDefaultSettings) / sizeof(sDefaultSettings[0]),
+		B_TRANSLATOR_TEXT, BDocumentKit::R5_DOCUMENT_FORMAT)
 {
 }
 
@@ -84,72 +110,35 @@ ODTTranslator::~ODTTranslator()
 }
 
 
-const char*
-ODTTranslator::TranslatorName() const
+// The first bytes are enough: "mimetype" is the first entry, stored.
+static bool
+is_odt_stream(BPositionIO& source)
 {
-	return B_TRANSLATE("OpenDocument text files");
-}
-
-
-const char*
-ODTTranslator::TranslatorInfo() const
-{
-	return B_TRANSLATE("OpenDocument text translator");
-}
-
-
-int32
-ODTTranslator::TranslatorVersion() const
-{
-	return ODT_TRANSLATOR_VERSION;
-}
-
-
-const translation_format*
-ODTTranslator::InputFormats(int32* _count) const
-{
-	if (_count == NULL)
-		return NULL;
-	*_count = sizeof(sInputFormats) / sizeof(sInputFormats[0]);
-	return sInputFormats;
-}
-
-
-const translation_format*
-ODTTranslator::OutputFormats(int32* _count) const
-{
-	if (_count == NULL)
-		return NULL;
-	*_count = sizeof(sOutputFormats) / sizeof(sOutputFormats[0]);
-	return sOutputFormats;
+	uint8 head[128];
+	ssize_t read = source.ReadAt(0, head, sizeof(head));
+	return read > 0 && is_odt(head, read);
 }
 
 
 status_t
-ODTTranslator::Identify(BPositionIO* source, const translation_format* format,
-	BMessage* extension, translator_info* info, uint32 outType)
+ODTTranslator::DerivedIdentify(BPositionIO* source,
+	const translation_format* format, BMessage* extension,
+	translator_info* info, uint32 outType)
 {
 	if (source == NULL || info == NULL)
 		return B_BAD_VALUE;
 	if (outType == 0)
 		outType = BDocumentKit::R5_DOCUMENT_FORMAT;
 
-	uint8 head[128];
-	source->Seek(0, SEEK_SET);
-	ssize_t read = source->Read(head, sizeof(head));
-	source->Seek(0, SEEK_SET);
-	if (read < 0)
-		return read;
-
 	info->group = B_TRANSLATOR_TEXT;
-	if (is_odt(head, read)) {
-		if (outType != BDocumentKit::R5_DOCUMENT_FORMAT)
+	if (is_odt_stream(*source)) {
+		if (outType != BDocumentKit::R5_DOCUMENT_FORMAT
+			&& outType != B_TRANSLATOR_BITMAP)
 			return B_NO_TRANSLATOR;
 		info->type = ODT_FORMAT;
 		info->quality = ODT_IN_QUALITY;
 		info->capability = ODT_IN_CAPABILITY;
-		strlcpy(info->name, B_TRANSLATE("OpenDocument text"),
-			sizeof(info->name));
+		strlcpy(info->name, B_TRANSLATE("OpenDocument text"), sizeof(info->name));
 		strlcpy(info->MIME, ODT_MIME_TYPE, sizeof(info->MIME));
 		return B_OK;
 	}
@@ -165,14 +154,17 @@ ODTTranslator::Identify(BPositionIO* source, const translation_format* format,
 }
 
 
-status_t
-ODTTranslator::Translate(BPositionIO* source, const translator_info* info,
-	BMessage* extension, uint32 outType, BPositionIO* target)
+static status_t
+translate_document(BPositionIO* source, uint32 inType, BMessage* extension,
+	uint32 outType, BPositionIO* target)
 {
-	if (source == NULL || target == NULL)
-		return B_BAD_VALUE;
-	if (outType == 0)
-		outType = BDocumentKit::R5_DOCUMENT_FORMAT;
+	if (outType == B_TRANSLATOR_BITMAP) {
+		static const char* const kPictures[] = {
+			"Thumbnails/thumbnail.png",
+			NULL
+		};
+		return embedded_picture_to_bitmap(source, kPictures, target);
+	}
 
 	BDocumentKit::page_setup setup;
 	BDocumentKit::default_page_setup(&setup, false);
@@ -183,38 +175,88 @@ ODTTranslator::Translate(BPositionIO* source, const translator_info* info,
 	if (status != B_OK)
 		return status;
 
-	if (outType == ODT_FORMAT) {
-		if (!is_document_stream(*source))
-			return B_NO_TRANSLATOR;
-		status = document.Unflatten(source);
-		if (status != B_OK)
-			return status;
-		return document_to_odt(document, *target);
-	}
-	if (outType != BDocumentKit::R5_DOCUMENT_FORMAT)
-		return B_NO_TRANSLATOR;
+	switch (inType) {
+		case BDocumentKit::R5_DOCUMENT_FORMAT:
+		{
+			if (outType != ODT_FORMAT)
+				return B_NO_TRANSLATOR;
+			source->Seek(0, SEEK_SET);
+			status = document.Unflatten(source);
+			if (status != B_OK)
+				return status;
+			return document_to_odt(document, *target, extension);
+		}
 
-	off_t size = source->Seek(0, SEEK_END);
-	source->Seek(0, SEEK_SET);
-	if (size <= 0 || size > kMaxSize)
-		return B_NO_TRANSLATOR;
-	void* data = malloc(size);
-	if (data == NULL)
+		case ODT_FORMAT:
+		{
+			if (outType != BDocumentKit::R5_DOCUMENT_FORMAT)
+				return B_NO_TRANSLATOR;
+			off_t size = 0;
+			status = source->GetSize(&size);
+			if (status != B_OK)
+				return status;
+			if (size <= 0 || size > kMaxSize)
+				return B_NO_TRANSLATOR;
+			void* data = malloc(size);
+			if (data == NULL)
+				return B_NO_MEMORY;
+			ssize_t read = source->ReadAt(0, data, size);
+			if (read != size) {
+				free(data);
+				return read < 0 ? static_cast<status_t>(read) : B_IO_ERROR;
+			}
+			if (!is_odt(data, size)) {
+				free(data);
+				return B_NO_TRANSLATOR;
+			}
+			status = odt_to_document(data, size, document, extension);
+			free(data);
+			if (status != B_OK)
+				return status;
+			return document.Flatten(target);
+		}
+
+		default:
+			return B_NO_TRANSLATOR;
+	}
+}
+
+
+status_t
+ODTTranslator::DerivedTranslate(BPositionIO* source,
+	const translator_info* info, BMessage* extension, uint32 outType,
+	BPositionIO* target, int32 baseType)
+{
+	if (source == NULL || target == NULL)
+		return B_BAD_VALUE;
+	if (outType == 0)
+		outType = BDocumentKit::R5_DOCUMENT_FORMAT;
+
+	// The type Identify() found; the data is looked at only without it.
+	uint32 inType = 0;
+	if (info != NULL)
+		inType = info->type;
+	else if (is_odt_stream(*source))
+		inType = ODT_FORMAT;
+	else if (is_document_stream(*source))
+		inType = BDocumentKit::R5_DOCUMENT_FORMAT;
+
+	// A broken file must not end the application that asked.
+	try {
+		return translate_document(source, inType, extension, outType, target);
+	} catch (const std::bad_alloc&) {
 		return B_NO_MEMORY;
-	ssize_t read = source->Read(data, size);
-	if (read != size) {
-		free(data);
-		return read < 0 ? (status_t)read : B_IO_ERROR;
 	}
-	if (!is_odt(data, size)) {
-		free(data);
-		return B_NO_TRANSLATOR;
-	}
-	status = odt_to_document(data, size, document, extension);
-	free(data);
-	if (status != B_OK)
-		return status;
-	return document.Flatten(target);
+}
+
+
+BView*
+ODTTranslator::NewConfigView(TranslatorSettings* settings)
+{
+	if (settings != NULL)
+		settings->Release();
+	return new(std::nothrow) DocumentConfigView(B_TRANSLATE("OpenDocument text translator"),
+		ODT_TRANSLATOR_VERSION, B_TRANSLATE("Uses pugixml and miniz (MIT)."));
 }
 
 

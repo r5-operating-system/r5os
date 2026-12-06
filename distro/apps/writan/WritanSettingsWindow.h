@@ -11,6 +11,8 @@
 #include "Preferences.h"
 
 
+class BButton;
+class BColumnListView;
 class BCheckBox;
 class BMenuField;
 class BTextControl;
@@ -20,8 +22,8 @@ namespace Writan {
 
 
 // Writan settings (Command-comma), in the frame of R5's Settings: General
-// (page size, units, the font of new documents) and Files (autosave). A
-// change applies at once.
+// (page size, units, the font of new documents), Files (autosave) and
+// AutoCorrect (round 7). A change applies at once.
 class WritanSettingsWindow : public BAppearanceKit::BSettingsWindow {
 public:
 								WritanSettingsWindow();
@@ -34,8 +36,12 @@ public:
 private:
 			BView*				_GeneralPage();
 			BView*				_FilesPage();
+			BView*				_AutoCorrectPage();
+			void				_ShowAutoCorrect(
+									const WritanPreferences& preferences);
 			void				_Show(const WritanPreferences& preferences);
-			void				_Apply(const WritanPreferences& preferences);
+			void				_Apply(const std::function<
+									void(WritanPreferences&)>& change);
 
 			WritanPreferences	fOriginal;
 			BMenuField*			fPaper;
@@ -44,6 +50,13 @@ private:
 			BMenuField*			fSize;
 			BCheckBox*			fAutosave;
 			BTextControl*		fAuthor;
+			BCheckBox*			fReplaceText;
+			BCheckBox*			fSmartQuotes;
+			BTextControl*		fReplace;
+			BTextControl*		fWith;
+			BButton*			fAdd;
+			BButton*			fDelete;
+			BColumnListView*	fList;
 };
 
 

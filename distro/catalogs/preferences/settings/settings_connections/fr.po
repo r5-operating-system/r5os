@@ -8,18 +8,13 @@ msgstr "Désactivé"
 
 #, fuzzy
 msgctxt "Settings: Connections"
-msgid "Not connected"
-msgstr "Non connecté"
-
-#, fuzzy
-msgctxt "Settings: Connections"
 msgid "Address:"
 msgstr "Adresse :"
 
 #, fuzzy
 msgctxt "Settings: Connections"
-msgid "Servers:"
-msgstr "Serveurs :"
+msgid "Couldn't change the Deskbar icon: %error%."
+msgstr "Impossible de modifier l’icône de la Deskbar : %error%."
 
 #, fuzzy
 msgctxt "Settings: Connections"
@@ -28,8 +23,13 @@ msgstr "Afficher dans la Deskbar"
 
 #, fuzzy
 msgctxt "Settings: Connections"
-msgid "Hardware:"
-msgstr "Matériel :"
+msgid "Couldn't apply the change: %error%."
+msgstr "Impossible d’appliquer la modification : %error%."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "“%text%” is not a DNS server address."
+msgstr "« %text% » n’est pas une adresse de serveur DNS."
 
 #, fuzzy
 msgctxt "Settings: Connections"
@@ -43,8 +43,8 @@ msgstr "Ethernet"
 
 #, fuzzy
 msgctxt "Settings: Connections"
-msgid "Addresses:"
-msgstr "Adresses :"
+msgid "“%text%” is not an IPv4 address."
+msgstr "« %text% » n’est pas une adresse IPv4."
 
 #, fuzzy
 msgctxt "Settings: Connections"
@@ -63,13 +63,8 @@ msgstr "Ethernet USB"
 
 #, fuzzy
 msgctxt "Settings: Connections"
-msgid "Connections"
-msgstr "Connexions"
-
-#, fuzzy
-msgctxt "Settings: Connections"
-msgid "Automatic uses router advertisements (SLAAC) and DHCPv6."
-msgstr "Le mode automatique utilise les annonces de routeur (SLAAC) et DHCPv6."
+msgid "“%text%” is not an IPv6 address."
+msgstr "« %text% » n’est pas une adresse IPv6."
 
 #, fuzzy
 msgctxt "Settings: Connections"
@@ -78,13 +73,18 @@ msgstr "Enregistrer"
 
 #, fuzzy
 msgctxt "Settings: Connections"
-msgid "Separate the servers with a comma."
-msgstr "Séparez les serveurs par une virgule."
+msgid "Automatic uses router advertisements (SLAAC) and DHCPv6."
+msgstr "Le mode automatique utilise les annonces de routeur (SLAAC) et DHCPv6."
 
 #, fuzzy
 msgctxt "Settings: Connections"
 msgid "Search domain:"
 msgstr "Domaine de recherche :"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Separate the servers with a comma."
+msgstr "Séparez les serveurs par une virgule."
 
 #, fuzzy
 msgctxt "Settings: Connections"
@@ -98,28 +98,13 @@ msgstr "Modifier…"
 
 #, fuzzy
 msgctxt "Settings: Connections"
-msgid "Router:"
-msgstr "Routeur :"
-
-#, fuzzy
-msgctxt "Settings: Connections"
 msgid "Use the network's servers"
 msgstr "Utiliser les serveurs du réseau"
 
 #, fuzzy
 msgctxt "Settings: Connections"
-msgid "Wi-Fi"
-msgstr "Wi-Fi"
-
-#, fuzzy
-msgctxt "Settings: Connections"
 msgid "Cable unplugged"
 msgstr "Câble débranché"
-
-#, fuzzy
-msgctxt "Settings: Connections"
-msgid "Automatic"
-msgstr "Automatique"
 
 #. Search words, separated by spaces. Keep the English words and add words in your language.
 #, fuzzy
@@ -129,8 +114,108 @@ msgstr "network ethernet ip ipv4 ipv6 dhcp dns address router réseau adresse ro
 
 #, fuzzy
 msgctxt "Settings: Connections"
+msgid "You can use up to %text% search domains."
+msgstr "Vous pouvez utiliser jusqu’à %text% domaines de recherche."
+
+#, fuzzy
+msgctxt "Settings: Connections"
 msgid "Apply"
 msgstr "Appliquer"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Subnet mask:"
+msgstr "Masque de sous-réseau :"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "“%text%” is not a domain name."
+msgstr "« %text% » n’est pas un nom de domaine."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Cancel"
+msgstr "Annuler"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Couldn't save the DNS servers: %error%."
+msgstr "Impossible d’enregistrer les serveurs DNS : %error%."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Not connected"
+msgstr "Non connecté"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Type the address of this computer."
+msgstr "Saisissez l’adresse de cet ordinateur."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Servers:"
+msgstr "Serveurs :"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Type the subnet mask."
+msgstr "Saisissez le masque de sous-réseau."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "The router has to be on the same network as the address."
+msgstr "Le routeur doit être sur le même réseau que l’adresse."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Type at least one DNS server."
+msgstr "Saisissez au moins un serveur DNS."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Hardware:"
+msgstr "Matériel :"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Addresses:"
+msgstr "Adresses :"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "“%text%” is not a router address."
+msgstr "« %text% » n’est pas une adresse de routeur."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "“%text%” can't be the address of this computer."
+msgstr "« %text% » ne peut pas être l’adresse de cet ordinateur."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Connections"
+msgstr "Connexions"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "“%text%” is not a subnet mask."
+msgstr "« %text% » n’est pas un masque de sous-réseau."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Router:"
+msgstr "Routeur :"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Automatic"
+msgstr "Automatique"
 
 #, fuzzy
 msgctxt "Settings: Connections"
@@ -139,8 +224,13 @@ msgstr "Connecté à « %name% »"
 
 #, fuzzy
 msgctxt "Settings: Connections"
-msgid "Subnet mask:"
-msgstr "Masque de sous-réseau :"
+msgid "You can use up to %text% DNS servers."
+msgstr "Vous pouvez utiliser jusqu’à %text% serveurs DNS."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "The router can't have the same address as this computer."
+msgstr "Le routeur ne peut pas avoir la même adresse que cet ordinateur."
 
 #, fuzzy
 msgctxt "Settings: Connections"
@@ -159,5 +249,10 @@ msgstr "Manuel"
 
 #, fuzzy
 msgctxt "Settings: Connections"
-msgid "Cancel"
-msgstr "Annuler"
+msgid "“%text%” is not a netmask."
+msgstr "« %text% » n’est pas un masque réseau."
+
+#, fuzzy
+msgctxt "Settings: Connections"
+msgid "Type the netmask."
+msgstr "Saisissez le masque réseau."

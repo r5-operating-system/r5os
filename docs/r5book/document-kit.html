@@ -220,7 +220,22 @@
 			<div class="member"><div class="sig">const image_format&amp; Format() const;<br>void SetFormat(const image_format&amp; format);</div>
 				<p>The size on the page in points, the wrap (in line, square left or right, top and
 				bottom), the alignment, and the flags <code class="inline">B_IMAGE_KEEP_PROPORTIONS</code>
-				and <code class="inline">B_IMAGE_MOVES_WITH_TEXT</code>.</p></div>
+				and <code class="inline">B_IMAGE_MOVES_WITH_TEXT</code>.</p>
+				<p>Since format version 6 a picture can float, as in Word:
+				<code class="inline">B_IMAGE_WRAP_SQUARE</code>, <code class="inline">_TIGHT</code>
+				(the text follows the picture's outline), <code class="inline">_BEHIND</code> and
+				<code class="inline">_IN_FRONT</code> of the text. <code class="inline">side</code> says which
+				sides of a square or tight picture the text runs on
+				(<code class="inline">B_IMAGE_SIDE_BOTH</code>, <code class="inline">_LEFT</code>,
+				<code class="inline">_RIGHT</code>, <code class="inline">_LARGEST</code>). With
+				<code class="inline">B_IMAGE_POSITIONED</code> the picture is at <code class="inline">x</code>
+				and <code class="inline">y</code> points from what <code class="inline">horizontal</code> and
+				<code class="inline">vertical</code> name: <code class="inline">B_IMAGE_RELATIVE_PARAGRAPH</code>
+				(the column across, its place in the text down), <code class="inline">_MARGIN</code> or
+				<code class="inline">_PAGE</code>. <code class="inline">B_IMAGE_ALIGNED</code> places it across by
+				the alignment instead of <code class="inline">x</code>. Without
+				<code class="inline">B_IMAGE_POSITIONED</code> a floating picture follows the alignment, at the top
+				of its place. The struct kept its size: these came from its reserved words.</p></div>
 			<div class="member"><div class="sig">const char* Caption() const;<br>void SetCaption(const char* caption);<br>const char* AltText() const;<br>void SetAltText(const char* text);</div></div>
 		</section>
 
@@ -432,6 +447,17 @@
 			<a href="#kept">watermark</a>. A reader of an older file leaves the new fields at their defaults. The character and
 			paragraph structs grew past their reserved words for this, because those words could not hold
 			the new facts. Writan is not in production, so that growth is still allowed.</p>
+			<p>Format version 6 adds floating pictures: four more wraps and a place on the page
+			(<a href="#BImageBlock">BImageBlock</a>). An older library reads such a picture as in line
+			with the text.</p>
+			<p>The page numbers of a table of contents and of page references belong to a layout and are
+			not stored. A program that lays the document out can hand them to a writing translator in the
+			<code class="inline">ioExtension</code> message of <code class="inline">Translate()</code>:
+			<code class="inline">R5_DOCUMENT_PAGES_HEADING_SECTION</code>,
+			<code class="inline">_HEADING_BLOCK</code> and <code class="inline">_HEADING_PAGE</code> for each
+			heading of the body, <code class="inline">R5_DOCUMENT_PAGES_BOOKMARK</code> and
+			<code class="inline">_BOOKMARK_PAGE</code> for each bookmark, all <code class="inline">int32</code>
+			arrays. The DOCX and ODT translators save them as the numbers Word and LibreOffice show.</p>
 			<p>The format is a fixed contract: new fields are only added, never changed, and a reader skips
 			a field it does not know. A translator for a document format offers this type next to
 			<code class="inline">B_STYLED_TEXT_FORMAT</code>, so StyledEdit still opens the file as styled

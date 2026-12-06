@@ -9,12 +9,18 @@ SubDir HAIKU_TOP src apps writan ;
 # folder to src/apps/writan.
 
 SubDirSysHdrs [ FDirName $(HAIKU_TOP) src libs harfbuzz src ] ;
+# BSpinner, as the Settings pages use it.
+UsePrivateHeaders interface ;
 
 local sources =
 	ChartDataWindow.cpp
+	AutoCorrect.cpp
+	CaseChange.cpp
 	ChartDrawing.cpp
+	CharacterView.cpp
 	Chrome.cpp
 	DocumentLayout.cpp
+	FileFilters.cpp
 	FontFiles.cpp
 	PageView.cpp
 	Preferences.cpp
@@ -23,10 +29,14 @@ local sources =
 	WritanWindow.cpp
 	SidePanel.cpp
 	Spelling.cpp
+	SymbolWindow.cpp
 	Templates.cpp
 	TextLayout.cpp
+	UnicodeBlocks.cpp
+	UnicodeBlockView.cpp
 	;
 
+UsePrivateHeaders interface ;
 UseBuildFeatureHeaders icu ;
 Includes [ FGristFiles $(sources) ] : [ BuildFeatureAttribute icu : headers ] ;
 
@@ -36,6 +46,7 @@ Application Writan :
 	be tracker translation localestub
 	libr5doc.so libr5spell.so libr5ui.so libr5icons.so
 	libharfbuzz.a
+	libcolumnlistview.a
 	[ BuildFeatureAttribute icu : libraries ]
 	[ TargetLibstdc++ ]
 	:

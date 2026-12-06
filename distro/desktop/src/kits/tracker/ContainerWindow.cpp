@@ -112,6 +112,13 @@ All rights reserved.
 #include "TitleView.h"
 #include "Tracker.h"
 #include "TrackerSettings.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "FolderSizes.h"
+
+static const uint32 kRecalculateFolderSizes = 'R5rz';
+// SPDX-SnippetEnd
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -1432,6 +1439,34 @@ void
 BContainerWindow::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kRecalculateFolderSizes:
+		{
+			// the selected folders, or every folder in view
+			BPoseView* poseView = PoseView();
+			PoseList* poses = poseView->SelectionList();
+			bool all = poses == NULL || poses->CountItems() == 0;
+			int32 count = all ? poseView->CountItems() : poses->CountItems();
+			for (int32 i = 0; i < count; i++) {
+				BPose* pose = all ? poseView->PoseAtIndex(i) : poses->ItemAt(i);
+				Model* model = pose != NULL ? pose->TargetModel() : NULL;
+				if (model == NULL || !model->IsDirectory())
+					continue;
+				FolderSizes::Forget(model->NodeRef());
+				// read again, as on a stat change: the count starts
+				BMessage notice(B_NODE_MONITOR);
+				notice.AddInt32("opcode", B_STAT_CHANGED);
+				notice.AddInt32("device", model->NodeRef()->device);
+				notice.AddInt64("node", model->NodeRef()->node);
+				notice.AddInt32("fields", B_STAT_SIZE);
+				PostMessage(&notice, poseView);
+			}
+			break;
+		}
+
+// SPDX-SnippetEnd
 		case B_CUT:
 		case B_COPY:
 		case B_PASTE:
@@ -1878,6 +1913,16 @@ BContainerWindow::AddFileMenu(BMenu* menu)
 	// "Edit query" and "Open with..." inserted here,
 	// see UpdateMenu(), SetupEditQueryItem() and SetupOpenWithMenu()
 	menu->AddItem(Shortcuts()->GetInfoItem());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// folder sizes in list view (TRACKER-2027.md, 2)
+	BMenuItem* recalculate = new BMenuItem(
+		B_TRANSLATE("Recalculate folder size"),
+		new BMessage(kRecalculateFolderSizes));
+	recalculate->SetTarget(this);
+	menu->AddItem(recalculate);
+// SPDX-SnippetEnd
 	menu->AddItem(Shortcuts()->EditNameItem());
 
 	if (TargetModel()->IsPrintersDir()) {
@@ -3029,6 +3074,15 @@ BContainerWindow::UpdateFileMenu(BMenu* menu)
 	SetupNewTemplatesMenu(menu, kFileMenuContext);
 
 	UpdateFileMenuOrPoseContextMenu(menu, kFileMenuContext);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BMenuItem* recalculate = menu->FindItem(kRecalculateFolderSizes);
+	if (recalculate != NULL) {
+		recalculate->SetEnabled(PoseView()->ViewMode() == kListMode
+			&& FolderSizes::Enabled());
+	}
+// SPDX-SnippetEnd
 }
 
 

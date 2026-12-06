@@ -16,6 +16,7 @@
 #include <Locale.h>
 #include <Locker.h>
 #include <Message.h>
+#include <NumberFormat.h>
 #include <Path.h>
 
 #include <R5UI.h>
@@ -61,6 +62,11 @@ WritanPreferences::SetDefaults()
 	typesVersion = 0;
 	author = "";
 	showComments = true;
+	recentSymbols = "";
+	replaceText = true;
+	smartQuotes = true;
+	autoCorrectEntries.clear();
+	autoCorrectRemoved.clear();
 }
 
 
@@ -88,6 +94,25 @@ writan_set_preferences(const WritanPreferences& preferences)
 		sPreferences = new WritanPreferences;
 	*sPreferences = preferences;
 	sPreferences->Save();
+}
+
+
+WritanPreferences
+writan_change_preferences(
+	const std::function<void(WritanPreferences&)>& change)
+{
+	BAutolock _(sLock);
+	if (sPreferences == NULL) {
+		sPreferences = new WritanPreferences;
+		sPreferences->Load();
+	}
+	WritanPreferences changed = *sPreferences;
+	change(changed);
+	if (changed != *sPreferences) {
+		*sPreferences = changed;
+		sPreferences->Save();
+	}
+	return changed;
 }
 
 
@@ -141,6 +166,24 @@ WritanPreferences::Load()
 	typesVersion = settings.GetInt32("types version", typesVersion);
 	author = settings.GetString("author", author.String());
 	showComments = settings.GetBool("show comments", showComments);
+	recentSymbols = settings.GetString("recent symbols",
+		recentSymbols.String());
+	replaceText = settings.GetBool("replace text", replaceText);
+	smartQuotes = settings.GetBool("smart quotes", smartQuotes);
+	autoCorrectEntries.clear();
+	const char* from;
+	const char* to;
+	for (int32 i = 0; settings.FindString("autocorrect from", i, &from) == B_OK
+			&& settings.FindString("autocorrect to", i, &to) == B_OK
+			&& i < 10000; i++) {
+		if (from[0] != 0)
+			autoCorrectEntries.push_back(std::make_pair(BString(from),
+				BString(to)));
+	}
+	autoCorrectRemoved.clear();
+	for (int32 i = 0; settings.FindString("autocorrect removed", i, &from)
+			== B_OK && i < 10000; i++)
+		autoCorrectRemoved.push_back(from);
 	zoom = settings.GetInt32("zoom", zoom);
 	if (zoom < 25 || zoom > 400)
 		zoom = 100;
@@ -169,6 +212,15 @@ WritanPreferences::Save() const
 	settings.AddInt32("types version", typesVersion);
 	settings.AddString("author", author);
 	settings.AddBool("show comments", showComments);
+	settings.AddString("recent symbols", recentSymbols);
+	settings.AddBool("replace text", replaceText);
+	settings.AddBool("smart quotes", smartQuotes);
+	for (size_t i = 0; i < autoCorrectEntries.size(); i++) {
+		settings.AddString("autocorrect from", autoCorrectEntries[i].first);
+		settings.AddString("autocorrect to", autoCorrectEntries[i].second);
+	}
+	for (size_t i = 0; i < autoCorrectRemoved.size(); i++)
+		settings.AddString("autocorrect removed", autoCorrectRemoved[i]);
 
 	BPath path(directory.String(), WRITAN_SETTINGS_FILE);
 	BMallocIO buffer;
@@ -186,7 +238,11 @@ WritanPreferences::operator==(const WritanPreferences& other) const
 	// The settings window compares only what it shows.
 	return letter == other.letter && units == other.units
 		&& fontFamily == other.fontFamily && fontSize == other.fontSize
-		&& autosave == other.autosave && author == other.author;
+		&& autosave == other.autosave && author == other.author
+		&& replaceText == other.replaceText
+		&& smartQuotes == other.smartQuotes
+		&& autoCorrectEntries == other.autoCorrectEntries
+		&& autoCorrectRemoved == other.autoCorrectRemoved;
 }
 
 
@@ -246,6 +302,21 @@ writan_unit_label(int32 units)
 
 
 BString
+writan_format_point_size(float size, bool withUnit)
+{
+	BString text;
+	if (BNumberFormat().Format(text, (double)size) != B_OK) {
+		char buffer[32];
+		snprintf(buffer, sizeof(buffer), "%g", size);
+		text = buffer;
+	}
+	if (withUnit)
+		text << " " << writan_unit_label(WRITAN_UNITS_POINTS);
+	return text;
+}
+
+
+BString
 writan_format_length(float points, int32 units)
 {
 	float value = points / points_per_unit(units);
@@ -280,9 +351,10 @@ writan_parse_length(const char* text, int32 units, float* points)
 		units = WRITAN_UNITS_INCHES;
 	else if (rest == "pt")
 		units = WRITAN_UNITS_POINTS;
-	else if (rest == "mm")
+	else if (rest == "mm") {
 		*points = number * 72.0f / 25.4f;
-	else
-		*points = number * points_per_unit(units);
+		return isfinite(*points);
+	}
+	*points = number * points_per_unit(units);
 	return isfinite(*points);
 }

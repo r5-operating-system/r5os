@@ -78,6 +78,18 @@ struct LayoutTab {
 };
 
 
+// Room a floating picture takes beside the text (round 7): from `top` to
+// `bottom` (points from the paragraph's top), from `left` to `right`
+// (points from the column's left). A line that meets it runs on the side
+// with more room; a line with too little room on both moves below it.
+struct LayoutExclusion {
+	float			top;
+	float			bottom;
+	float			left;
+	float			right;
+};
+
+
 struct ParagraphInput {
 	std::string		text;			// UTF-8, without a line end; U+2028
 									// breaks the line
@@ -94,6 +106,7 @@ struct ParagraphInput {
 									// hyphen (bytes, ascending)
 	bool			rightToLeft;	// the paragraph's direction is set;
 									// else its first strong letter's
+	std::vector<LayoutExclusion> exclusions;
 
 	ParagraphInput()
 		:
@@ -211,6 +224,7 @@ private:
 									float startX) const;
 			void				_CacheTabSpans();
 			void				_BreakLines();
+			void				_Exclusions(float firstIndent);
 			float				_HyphenAdvance(int32_t offset,
 									uint32_t* glyph) const;
 			int32_t				_HyphenPoint(int32_t lineStart,
@@ -242,6 +256,9 @@ private:
 			std::vector<float>	fTabToDecimal;
 			std::vector<LayoutLine> fLines;
 			float				fHeight;
+			float				fLineLeft;		// room the exclusions take
+			float				fLineRight;
+			float				fLineSkip;
 			void*				fBidi;			// UBiDi
 			std::vector<uint16_t> fUtf16;
 };

@@ -77,7 +77,28 @@ BSection::PageSetup() const
 void
 BSection::SetPageSetup(const page_setup& setup)
 {
-	fData->setup = setup;
+	// As SetTo() reads it: a translator gives what its file says.
+	page_setup s = setup;
+	s.top_margin = finite_or(s.top_margin, 0, 14400, 72);
+	s.left_margin = finite_or(s.left_margin, 0, 14400, 72);
+	s.bottom_margin = finite_or(s.bottom_margin, 0, 14400, 72);
+	s.right_margin = finite_or(s.right_margin, 0, 14400, 72);
+	if (s.first_page_number < 0 || s.first_page_number > 100000)
+		s.first_page_number = 0;
+	s.columns = std::max<int32>(1, std::min<int32>(4, s.columns));
+	s.column_spacing = finite_or(s.column_spacing, 0, 144, 36);
+	if (!finite_in(s.width, 72, 14400) || !finite_in(s.height, 72, 14400)) {
+		page_setup defaults;
+		default_page_setup(&defaults, false);
+		s.width = defaults.width;
+		s.height = defaults.height;
+	}
+	// Room for the text between the margins.
+	if (s.left_margin + s.right_margin > s.width - 36)
+		s.left_margin = s.right_margin = 36;
+	if (s.top_margin + s.bottom_margin > s.height - 36)
+		s.top_margin = s.bottom_margin = 36;
+	fData->setup = s;
 }
 
 

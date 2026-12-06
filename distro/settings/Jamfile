@@ -152,7 +152,7 @@ Addon settings_connections :
 	IPAddressControl.cpp
 	SettingsFont.cpp
 	: <src!bin!network!ifconfig>MediaTypes.o
-		$(r5SettingsLibs) bnetapi network
+		$(r5SettingsLibs) libr5admin.so bnetapi network
 	;
 
 Addon settings_discovery :

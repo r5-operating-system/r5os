@@ -200,9 +200,15 @@ draw_chart(BView* view, BRect frame, const BChartBlock& chart)
 			high = std::max(high, value);
 		}
 	}
+	// The step comes from the real span, so the axis has a handful of
+	// lines at any size; the lines are counted, not added up, so a step
+	// that vanishes next to a huge value can't loop for ever.
+	const int32 kMaxTicks = 50;
 	double span = high - low;
-	if (!isfinite(span) || span > 1e12)
-		span = 1;
+	if (!isfinite(span)) {
+		view->PopState();
+		return;
+	}
 	double step = axis_step(std::max(span, 1e-9));
 	if (!isfinite(step) || step <= 0) {
 		view->PopState();
@@ -212,10 +218,17 @@ draw_chart(BView* view, BRect frame, const BChartBlock& chart)
 	double bottom = floor(low / step) * step;
 	if (top <= bottom)
 		top = bottom + step;
+	double tickCount = round((top - bottom) / step);
+	if (!isfinite(tickCount) || tickCount < 1 || tickCount > kMaxTicks
+		|| bottom + step == bottom || top + step == top) {
+		view->PopState();
+		return;
+	}
+	int32 ticks = (int32)tickCount;
 	float labelWidth = 0;
-	for (double v = bottom; v <= top + step / 2; v += step)
+	for (int32 i = 0; i <= ticks; i++)
 		labelWidth = std::max(labelWidth, font.StringWidth(
-			value_text(v).String()));
+			value_text(bottom + step * i).String()));
 	BRect plot(area.left + labelWidth + 6, area.top + height.ascent / 2,
 		area.right, area.bottom - line);
 	if (plot.Width() < 8 || plot.Height() < 8) {
@@ -227,7 +240,8 @@ draw_chart(BView* view, BRect frame, const BChartBlock& chart)
 			* plot.Height());
 	};
 	view->SetPenSize(1);
-	for (double v = bottom; v <= top + step / 2; v += step) {
+	for (int32 i = 0; i <= ticks; i++) {
+		double v = bottom + step * i;
 		float y = roundf(yOf(v)) + 0.5f;
 		view->SetHighColor(v == 0 ? 120 : 226, v == 0 ? 124 : 229,
 			v == 0 ? 130 : 233);

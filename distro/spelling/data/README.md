@@ -27,9 +27,10 @@ Hyphen code is used.
 | `hyph-en-gb.*` | MIT, Dominik Wujastyk, Graham Toal; `licenses/hyph-en-gb.lic.txt` |
 | `hyph-nl.*` | MIT, Piet Tutelaers; `licenses/hyph-nl.lic.txt` |
 | `hyph-fr.*` | MIT, Daniel Flipo, Bernard Gaulle, Arthur Reutenauer; `licenses/hyph-fr.lic.txt` |
+| `hyph-de-1996.*` | MIT, Stephan Hennig, Werner Lemberg, Günter Milde, Sander van Geloven, Georg Pfeiffer, Gisbert W. Selke, Tobias Wendorf, Keno Wehr (version 2024-02-28, German reformed spelling); `licenses/hyph-de-1996.lic.txt`. Used for every German language code |
 
 `.pat.txt` holds one pattern per line, `.hyp.txt` the exceptions. The
 `.lic.txt` files are the licence headers of the `.tex` files; the kit also
 reads the hyphen minimums (`hyphenmins`) from them.
 
-German comes later (owner, 3 Dec 2026).
+German has hyphenation patterns since round 7 of Writan (owner, 4 Dec 2026). A German dictionary waits for a source that is not GPL: igerman98 is GPL-2.0 or GPL-3.0 only since 20161207, when it dropped the OASIS licence.

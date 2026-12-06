@@ -35,6 +35,19 @@ None of these pictures gets the preferences wrench. That overlay belongs to the 
 
 `status_t r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size, float fraction)` (added 30 Nov 2026, issue #4725) lays an overlay icon over the lower right of a `B_RGBA32` icon, as Haiku lays the preferences wrench over a preferences icon: the HVIF `data` is rendered at `fraction` of the icon's side and blended with its alpha. Use 1.0 for an overlay drawn for the whole icon (Haiku's `Overlay_prefs`, the Settings wrench, `r5_settings_apply_prefs_overlay()` uses it), a smaller fraction for a whole icon used as a badge. The overlay is a real Haiku icon, unmodified: the Printers page lays `HaikuDepot_StarBlue` (`distro/settings/default_star.inc`, MIT, `distro/icons/HAIKU_ICON_NOTICE.txt`) at 0.5 over the default printer's picture. Overlay the bitmap before handing it on (`BCardStripItem::SetPicture()` copies it).
 
+## Thumbnails
+
+Added 4 Dec 2026 (Tracker 2027, `docs/design/TRACKER-2027.md`, section 4). One store for the small picture of a file's contents, shared by Tracker, the file panel and any other program.
+
+`BBitmap* r5_file_thumbnail_bitmap(const char* path, float side)` returns a square `B_RGBA32` bitmap of `side` pixels: the stored thumbnail, scaled and centred. The caller owns the bitmap. `NULL` when there is no thumbnail (or `path` cannot be read); show the file's icon then, from `r5_file_icon_bitmap()`. Returning `NULL` rather than the icon lets a caller such as Tracker tell the two apart.
+
+`status_t r5_file_set_thumbnail(const char* path, const BBitmap* bitmap)` stores `bitmap` as the thumbnail of `path`, scaled down to at most 128 pixels and saved as WebP.
+
+- Where it goes: on a disk that keeps attributes and is writable, in Haiku's own attributes `Media:Thumbnail` (WebP) and `Media:Thumbnail:CreationTime` (`int64` seconds), so Haiku programs see the same picture. On a disk without attributes or a read-only disk (FAT, exFAT, NTFS, a CD), in `~/config/cache/thumbnails/<hash>.webp`, where the hash covers path, size and modification time. On a network share nothing is stored: `B_NOT_SUPPORTED`.
+- A thumbnail counts only while its creation time is later than the file's modification time (Haiku's rule). A changed file shows its icon until a new thumbnail is made.
+- The cache is kept under 512 MB: when it grows past that, the oldest files go until it is at three quarters.
+- These calls do not make thumbnails. Tracker has the helper `thumbnailer` (`application/x-vnd.R5-Thumbnailer`, `/system/servers/r5_thumbnailer`) make them: it turns a file into a bitmap with the Translation Kit and stores it with `r5_file_set_thumbnail()`, so a broken file can only crash the helper.
+
 ## Sharp 1:1 drawing rule
 
 `icon_pixels()` inside `libr5icons.so` truncates a fractional `side` to `(int32)side` and stays as shipped. To keep icons sharp without nearest-neighbour staircase edges or bilinear blur:
@@ -154,6 +167,7 @@ Haiku's icon set has no power symbol, no circular arrow, no clock face for a sma
 | `R5_GLYPH_IMAGE` | 42 | A frame with a sun and hills |
 | `R5_GLYPH_HIGHLIGHT` | 43 | A marker over a line; the program draws the colour under it |
 | `R5_GLYPH_PANEL` | 44 | A window with a panel at the right |
+| `R5_GLYPH_PREVIEW` | 45 | The two squares of the zoom box, the front one at the lower right (Tracker's preview button, 4 Dec 2026) |
 
 The numbers are part of the contract, the same as `r5_icon`. A new glyph is added at the end of `enum r5_glyph`, with a row in this table.
 

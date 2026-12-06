@@ -42,6 +42,7 @@
 #include <string>
 #include <vector>
 
+#include "Measure.h"
 #include "miniz.h"
 #include "ZipRead.h"
 #include "pugixml.hpp"
@@ -57,7 +58,7 @@ bool
 is_odt(const void* data, size_t size)
 {
 	// The local file header is 30 bytes, then the name, then the data.
-	const uint8* bytes = (const uint8*)data;
+	const uint8* bytes = reinterpret_cast<const uint8*>(data);
 	size_t mimeLength = strlen(ODT_MIME_TYPE);
 	if (size < 30 + 8 + mimeLength)
 		return false;
@@ -80,8 +81,19 @@ namespace {
 // #pragma mark - values
 
 
+static float parse_length_value(const char* value, float fallback);
+
+
+// `fallback` too for a length that is not finite or past the largest page.
 static float
 parse_length(const char* value, float fallback = 0)
+{
+	return finite_measure(parse_length_value(value, fallback), fallback);
+}
+
+
+static float
+parse_length_value(const char* value, float fallback)
 {
 	if (value == NULL || value[0] == '\0')
 		return fallback;
@@ -504,7 +516,7 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 		value = text.attribute("fo:font-size").value();
 		if (value[0] != '\0' && strchr(value, '%') == NULL) {
 			a.size = parse_length(value, 0);
-			if (a.size > 0)
+			if (a.size > 0 && a.size <= 1638)
 				mask |= B_CHARACTER_SIZE;
 		}
 		if (parse_color(text.attribute("fo:color").value(), &a.color))
@@ -546,8 +558,8 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 		}
 		value = text.attribute("style:text-position").value();
 		if (value[0] != '\0' && strchr(value, '%') != NULL) {
-			a.position = a.size > 0 ? a.size * (float)atof(value) / 100.0f
-				: (float)atof(value) / 100.0f * 12.0f;
+			a.position = a.size > 0 ? a.size * static_cast<float>(atof(value)) / 100.0f
+				: static_cast<float>(atof(value)) / 100.0f * 12.0f;
 			mask |= B_CHARACTER_POSITION;
 		}
 	}
@@ -630,7 +642,7 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 			style.paragraph.tabs.clear();
 			style.paragraph.hasTabs = true;
 			for (pugi::xml_node stop = stops.child("style:tab-stop"); stop
-					&& (int32)style.paragraph.tabs.size() < kMaxTabStops;
+					&& static_cast<int32>(style.paragraph.tabs.size()) < kMaxTabStops;
 					stop = stop.next_sibling("style:tab-stop")) {
 				tab_stop tab;
 				tab.position = parse_length(
@@ -852,6 +864,18 @@ Reader::_Contents(pugi::xml_node node)
 	contents_format format = contents->Format();
 	format.levels = std::max(1, std::min(3,
 		source.attribute("text:outline-level").as_int(3)));
+	// The first level's entry template says whether the entries have page
+	// numbers and dots before them; without a template, the defaults.
+	pugi::xml_node entry = source.child("text:table-of-content-entry-template");
+	if (entry) {
+		pugi::xml_node tab = entry.child("text:index-entry-tab-stop");
+		format.flags &= ~(B_CONTENTS_PAGE_NUMBERS | B_CONTENTS_DOT_LEADERS);
+		if (entry.child("text:index-entry-page-number"))
+			format.flags |= B_CONTENTS_PAGE_NUMBERS;
+		const char* leader = tab.attribute("style:leader-char").value();
+		if (tab && leader[0] != '\0' && strcmp(leader, " ") != 0)
+			format.flags |= B_CONTENTS_DOT_LEADERS;
+	}
 	contents->SetFormat(format);
 	std::string title = source.child("text:index-title-template")
 		.child_value();
@@ -1060,7 +1084,7 @@ Reader::_CreateList(const std::string& styleName)
 					if (l > level + 1 - shown)
 						pattern += ".";
 					pattern += "%";
-					pattern += (char)('1' + l);
+					pattern += static_cast<char>('1' + l);
 				}
 				pattern += format.text;
 				strlcpy(format.pattern, pattern.c_str(),
@@ -1129,7 +1153,7 @@ Reader::_Append(const std::string& text, const TextProperties& properties)
 	int32 room = kMaxParagraphChars - fParagraph->Length();
 	if (room <= 0)
 		return;
-	int32 length = (int32)text.size();
+	int32 length = static_cast<int32>(text.size());
 	if (length > room)
 		length = utf8_prefix(text.c_str(), length, room);
 	if (length <= 0)
@@ -1336,7 +1360,13 @@ Reader::_Paragraph(pugi::xml_node node)
 		= fStyleNodes.find(node.attribute("text:style-name").value());
 	const char* masterName = styleNode != fStyleNodes.end()
 		? styleNode->second.attribute("style:master-page-name").value() : "";
+	bool tooMany = fDocument.CountSections() >= kMaxSections;
 	if (masterName[0] != '\0' && fSection != NULL
+		&& fFlow == fSection->Flow(B_BODY_FLOW) && fList == 0
+		&& !(fFlow->CountBlocks() == 1 && fFirstParagraph) && tooMany) {
+		// The rest goes on in the last section.
+		_Lose("sections");
+	} else if (masterName[0] != '\0' && fSection != NULL
 		&& fFlow == fSection->Flow(B_BODY_FLOW) && fList == 0
 		&& !(fFlow->CountBlocks() == 1 && fFirstParagraph)) {
 		BSection* section = new(std::nothrow) BSection(
@@ -1412,7 +1442,7 @@ Reader::_Paragraph(pugi::xml_node node)
 		| B_PARAGRAPH_FLAGS | B_PARAGRAPH_SHADING | B_PARAGRAPH_BORDER);
 	if (paragraph.hasTabs && !paragraph.tabs.empty()) {
 		fParagraph->SetTabStops(&paragraph.tabs[0],
-			(int32)paragraph.tabs.size());
+			static_cast<int32>(paragraph.tabs.size()));
 	}
 
 	BImageBlock* before = fLastImage;
@@ -1450,21 +1480,34 @@ Reader::_Paragraph(pugi::xml_node node)
 		return;
 	}
 
-	// Pictures in the paragraph follow it; a paragraph that held only
-	// pictures goes.
+	// Inline pictures in the paragraph follow it; floating ones go before
+	// it, so its text runs beside them, measured from its top. A
+	// paragraph that held only pictures goes.
 	if (!fPendingImages.empty()) {
 		int32 alignment = paragraph.attributes.alignment;
-		if (fParagraph->Length() == 0 && fFlow->CountBlocks() > 0
+		int32 paragraphIndex = -1;
+		if (fFlow->CountBlocks() > 0
 			&& fFlow->BlockAt(fFlow->CountBlocks() - 1) == fParagraph) {
-			delete fFlow->RemoveBlock(fFlow->CountBlocks() - 1);
+			if (fParagraph->Length() == 0)
+				delete fFlow->RemoveBlock(fFlow->CountBlocks() - 1);
+			else
+				paragraphIndex = fFlow->CountBlocks() - 1;
 		}
 		fParagraph = NULL;
 		for (size_t i = 0; i < fPendingImages.size(); i++) {
 			BBlock* block = fPendingImages[i];
 			BImageBlock* image = block->Kind() == B_IMAGE_BLOCK
 				? static_cast<BImageBlock*>(block) : NULL;
-			if (image != NULL
-				&& image->Format().wrap == B_IMAGE_WRAP_INLINE) {
+			bool floating = image != NULL
+				&& image->Format().wrap != B_IMAGE_WRAP_INLINE;
+			if (floating && paragraphIndex >= 0) {
+				if (fFlow->AddBlock(block, paragraphIndex) != B_OK)
+					delete block;
+				else
+					paragraphIndex++;
+				continue;
+			}
+			if (image != NULL && !floating) {
 				image_format format = image->Format();
 				format.alignment = alignment;
 				image->SetFormat(format);
@@ -1564,27 +1607,82 @@ Reader::_Image(pugi::xml_node frame)
 	format.width = parse_length(frame.attribute("svg:width").value(), 144);
 	format.height = parse_length(frame.attribute("svg:height").value(), 108);
 	format.wrap = B_IMAGE_WRAP_INLINE;
-	if (strcmp(frame.attribute("text:anchor-type").value(), "as-char") != 0) {
-		format.wrap = B_IMAGE_WRAP_TOP_BOTTOM;
+	const char* anchor = frame.attribute("text:anchor-type").value();
+	if (anchor[0] != '\0' && strcmp(anchor, "as-char") != 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+		// SPDX-License-Identifier: MIT
+		// The wrap and the place (craft-libs odf/src/text/frames.rs,
+		// float_of()).
+		pugi::xml_node properties;
 		std::map<std::string, pugi::xml_node>::iterator found
 			= fStyleNodes.find(frame.attribute("draw:style-name").value());
-		if (found != fStyleNodes.end()) {
-			pugi::xml_node properties
-				= found->second.child("style:graphic-properties");
-			const char* wrap = properties.attribute("style:wrap").value();
-			const char* position
-				= properties.attribute("style:horizontal-pos").value();
-			if (strcmp(wrap, "right") == 0)
-				format.wrap = B_IMAGE_WRAP_SQUARE_LEFT;
-			else if (strcmp(wrap, "left") == 0)
-				format.wrap = B_IMAGE_WRAP_SQUARE_RIGHT;
-			else if (strcmp(wrap, "parallel") == 0
-				|| strcmp(wrap, "dynamic") == 0
-				|| strcmp(wrap, "biggest") == 0) {
-				format.wrap = strcmp(position, "right") == 0
-					? B_IMAGE_WRAP_SQUARE_RIGHT : B_IMAGE_WRAP_SQUARE_LEFT;
-			}
-		}
+		if (found != fStyleNodes.end())
+			properties = found->second.child("style:graphic-properties");
+		const char* wrap = properties.attribute("style:wrap").value();
+		bool page = strcmp(anchor, "page") == 0;
+		format.wrap = B_IMAGE_WRAP_SQUARE;
+		format.side = B_IMAGE_SIDE_BOTH;
+		if (strcmp(wrap, "left") == 0)
+			format.side = B_IMAGE_SIDE_LEFT;
+		else if (strcmp(wrap, "right") == 0)
+			format.side = B_IMAGE_SIDE_RIGHT;
+		else if (strcmp(wrap, "dynamic") == 0
+			|| strcmp(wrap, "biggest") == 0)
+			format.side = B_IMAGE_SIDE_LARGEST;
+		else if (strcmp(wrap, "run-through") == 0) {
+			format.wrap = strcmp(properties.attribute("style:run-through")
+				.value(), "background") == 0
+				? B_IMAGE_WRAP_BEHIND : B_IMAGE_WRAP_IN_FRONT;
+		} else if (strcmp(wrap, "none") == 0)
+			format.wrap = B_IMAGE_WRAP_TOP_BOTTOM;
+		if (format.wrap == B_IMAGE_WRAP_SQUARE
+			&& strcmp(properties.attribute("style:wrap-contour").value(),
+				"true") == 0)
+			format.wrap = B_IMAGE_WRAP_TIGHT;
+
+		const char* across = properties.attribute("style:horizontal-rel")
+			.value();
+		if (strcmp(across, "page") == 0
+			|| (page && across[0] == '\0'))
+			format.horizontal = B_IMAGE_RELATIVE_PAGE;
+		else if (strncmp(across, "page", 4) == 0 || page)
+			format.horizontal = B_IMAGE_RELATIVE_MARGIN;
+		const char* down = properties.attribute("style:vertical-rel").value();
+		if (strcmp(down, "page") == 0 || (page && down[0] == '\0'))
+			format.vertical = B_IMAGE_RELATIVE_PAGE;
+		else if (strcmp(down, "page-content") == 0 || page)
+			format.vertical = B_IMAGE_RELATIVE_MARGIN;
+		if (format.vertical == B_IMAGE_RELATIVE_PAGE)
+			format.flags &= ~B_IMAGE_MOVES_WITH_TEXT;
+
+		format.flags |= B_IMAGE_POSITIONED;
+		const char* x = frame.attribute("svg:x").value();
+		if (x[0] == '\0')
+			x = properties.attribute("svg:x").value();
+		const char* y = frame.attribute("svg:y").value();
+		if (y[0] == '\0')
+			y = properties.attribute("svg:y").value();
+		const char* position = properties.attribute("style:horizontal-pos")
+			.value();
+		if (position[0] != '\0' && strcmp(position, "from-left") != 0) {
+			format.flags |= B_IMAGE_ALIGNED;
+			if (strcmp(position, "center") == 0)
+				format.alignment = B_PARAGRAPH_ALIGN_CENTER;
+			else if (strcmp(position, "right") == 0
+				|| strcmp(position, "outside") == 0)
+				format.alignment = B_PARAGRAPH_ALIGN_RIGHT;
+			else
+				format.alignment = B_PARAGRAPH_ALIGN_LEFT;
+		} else
+			format.x = parse_length(x, 0);
+		const char* vertical = properties.attribute("style:vertical-pos")
+			.value();
+		if (vertical[0] == '\0' || strcmp(vertical, "from-top") == 0)
+			format.y = parse_length(y, 0);
+		else if (strcmp(vertical, "top") != 0)
+			_Lose("picture positions");
+		// SPDX-SnippetEnd
 	}
 	image->SetFormat(format);
 	const char* alt = frame.child("svg:desc").child_value();
@@ -1798,8 +1896,8 @@ Reader::_Chart(pugi::xml_node frame)
 				cell = cell.next_sibling("table:table-cell"))
 			cells[r].push_back(cell);
 	}
-	int32 series = (int32)cells[0].size() - 1;
-	int32 count = (int32)rows.size() - 1;
+	int32 series = static_cast<int32>(cells[0].size()) - 1;
+	int32 count = static_cast<int32>(rows.size()) - 1;
 	series = std::min(series, BChartBlock::kMaxSeries);
 	count = std::min(count, BChartBlock::kMaxRows);
 	if (series < 1 || count < 1)
@@ -1820,7 +1918,7 @@ Reader::_Chart(pugi::xml_node frame)
 		if (!row.empty())
 			chart->SetRowLabel(r, row[0].child("text:p").child_value());
 		for (int32 s = 0; s < series; s++) {
-			if ((size_t)s + 1 < row.size()) {
+			if (static_cast<size_t>(s) + 1 < row.size()) {
 				chart->SetValue(r, s, row[s + 1]
 					.attribute("office:value").as_double(0));
 			}
@@ -1966,7 +2064,11 @@ Reader::_Table(pugi::xml_node node)
 		// A table that starts a section carries the master page. The same
 		// rule as a paragraph: the first one sets this section, a later
 		// one starts the next.
-		if (!(fFlow->CountBlocks() == 1 && fFirstParagraph)) {
+		if (!(fFlow->CountBlocks() == 1 && fFirstParagraph)
+			&& fDocument.CountSections() >= kMaxSections) {
+			// The rest goes on in the last section.
+			_Lose("sections");
+		} else if (!(fFlow->CountBlocks() == 1 && fFirstParagraph)) {
 			BSection* section = new(std::nothrow) BSection(
 				_PageLayout(masterName));
 			BParagraph* first = new(std::nothrow) BParagraph(
@@ -2030,7 +2132,7 @@ Reader::_Table(pugi::xml_node node)
 				int32 repeat = child.attribute(
 					"table:number-columns-repeated").as_int(1);
 				for (int32 i = 0; i < std::max<int32>(1, repeat)
-						&& (int32)widths->size() < kMaxColumns; i++)
+						&& static_cast<int32>(widths->size()) < kMaxColumns; i++)
 					widths->push_back(width);
 			}
 		}
@@ -2047,7 +2149,7 @@ Reader::_Table(pugi::xml_node node)
 				int32 repeat = child.attribute(
 					"table:number-columns-repeated").as_int(1);
 				for (int32 i = 0; i < std::max<int32>(1, repeat)
-						&& (int32)cells.size() < kMaxColumns; i++) {
+						&& static_cast<int32>(cells.size()) < kMaxColumns; i++) {
 					CellNode cell;
 					cell.node = child;
 					cell.covered = covered;
@@ -2057,9 +2159,9 @@ Reader::_Table(pugi::xml_node node)
 			int32 repeat = row.attribute("table:number-rows-repeated")
 				.as_int(1);
 			repeat = std::max<int32>(1, repeat);
-			for (int32 i = 0; i < repeat && (int32)rows->size() < kMaxRows;
+			for (int32 i = 0; i < repeat && static_cast<int32>(rows->size()) < kMaxRows;
 					i++) {
-				int64 cellsAfter = (int64)(rows->size() + 1)
+				int64 cellsAfter = static_cast<int64>(rows->size() + 1)
 					* std::max<int64>(1, (int64)cells.size());
 				if (cellsAfter > kMaxTableCells)
 					break;
@@ -2094,7 +2196,7 @@ Reader::_Table(pugi::xml_node node)
 		if (strcmp(name, "table:table-header-rows") == 0) {
 			size_t before = rows.size();
 			collect.Rows(child, 1);
-			headerRows += (int32)(rows.size() - before);
+			headerRows += static_cast<int32>(rows.size() - before);
 		} else if (strcmp(name, "table:table-row") == 0)
 			collect.Row(child);
 		else if (strcmp(name, "table:table-rows") == 0
@@ -2103,9 +2205,9 @@ Reader::_Table(pugi::xml_node node)
 	}
 	if (rows.empty())
 		return;
-	int32 columns = (int32)widths.size();
+	int32 columns = static_cast<int32>(widths.size());
 	for (size_t r = 0; r < rows.size(); r++)
-		columns = std::max(columns, (int32)rows[r].size());
+		columns = std::max(columns, static_cast<int32>(rows[r].size()));
 	columns = std::min(std::max<int32>(columns, 1), kMaxColumns);
 
 	// Columns without a width share what the table has left.
@@ -2137,16 +2239,16 @@ Reader::_Table(pugi::xml_node node)
 		}
 	}
 
-	if (columns > 0 && (int64)rows.size() * columns > kMaxTableCells) {
-		int32 keep = (int32)(kMaxTableCells / columns);
+	if (columns > 0 && static_cast<int64>(rows.size()) * columns > kMaxTableCells) {
+		int32 keep = static_cast<int32>(kMaxTableCells / columns);
 		if (keep < 1)
 			return;
 		rows.resize(keep);
 		_Lose("table rows");
 	}
-	if (!table_fits((int32)rows.size(), columns))
+	if (!table_fits(static_cast<int32>(rows.size()), columns))
 		return;
-	std::unique_ptr<BTable> table(new(std::nothrow) BTable((int32)rows.size(),
+	std::unique_ptr<BTable> table(new(std::nothrow) BTable(static_cast<int32>(rows.size()),
 		columns, tableWidth, fBaseText.attributes));
 	if (!table || table->InitCheck() != B_OK)
 		throw (status_t)B_NO_MEMORY;
@@ -2173,10 +2275,10 @@ Reader::_Table(pugi::xml_node node)
 				properties.attribute("style:min-row-height").value(), 0);
 		}
 		if (height > 0 && height < 5000)
-			table->SetRowHeight((int32)r, height);
+			table->SetRowHeight(static_cast<int32>(r), height);
 		if (strcmp(properties.attribute("fo:keep-together").value(),
 				"always") == 0)
-			table->SetRowMayBreak((int32)r, false);
+			table->SetRowMayBreak(static_cast<int32>(r), false);
 	}
 // SPDX-SnippetEnd
 
@@ -2188,7 +2290,7 @@ Reader::_Table(pugi::xml_node node)
 	std::vector<std::vector<rgb_color> > backgrounds(rows.size(),
 		std::vector<rgb_color>(columns, make_color(0, 0, 0, 0)));
 	for (size_t r = 0; r < rows.size(); r++) {
-		for (int32 c = 0; c < columns && c < (int32)rows[r].size(); c++) {
+		for (int32 c = 0; c < columns && c < static_cast<int32>(rows[r].size()); c++) {
 			const CellNode& cell = rows[r][c];
 			if (cell.covered)
 				continue;
@@ -2230,8 +2332,8 @@ Reader::_Table(pugi::xml_node node)
 					bottomSide++;
 			}
 			cellCount++;
-			table->SetCellFormat((int32)r, c, format);
-			_CellFlow(cell.node, table->CellAt((int32)r, c));
+			table->SetCellFormat(static_cast<int32>(r), c, format);
+			_CellFlow(cell.node, table->CellAt(static_cast<int32>(r), c));
 		}
 	}
 
@@ -2270,11 +2372,11 @@ Reader::_Table(pugi::xml_node node)
 	}
 	if (headerSame)
 		format.header_color = backgrounds[0][0];
-	int32 bodyRows = (int32)rows.size() - headerRows;
+	int32 bodyRows = static_cast<int32>(rows.size()) - headerRows;
 	bool banded = bodyRows >= 2
 		&& backgrounds[headerRows + 1][0].alpha != 0;
 	rgb_color band = banded ? backgrounds[headerRows + 1][0] : none;
-	for (int32 r = headerRows; r < (int32)rows.size() && banded; r++) {
+	for (int32 r = headerRows; r < static_cast<int32>(rows.size()) && banded; r++) {
 		bool odd = (r - headerRows) % 2 == 1;
 		for (int32 c = 0; c < columns && banded; c++)
 			banded = Same::Color(backgrounds[r][c], odd ? band : none);
@@ -2284,7 +2386,7 @@ Reader::_Table(pugi::xml_node node)
 		format.band_color = band;
 	}
 	table->SetFormat(format);
-	for (int32 r = 0; r < (int32)rows.size(); r++) {
+	for (int32 r = 0; r < static_cast<int32>(rows.size()); r++) {
 		for (int32 c = 0; c < columns; c++) {
 			if (backgrounds[r][c].alpha == 0
 				|| (r < headerRows && headerSame) || (r >= headerRows
@@ -2396,7 +2498,7 @@ utc_time(const struct tm& parts)
 		+ parts.tm_mday - 1;
 	int32 dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100
 		+ dayOfYear;
-	int64 days = (int64)era * 146097 + dayOfEra - 719468;
+	int64 days = static_cast<int64>(era) * 146097 + dayOfEra - 719468;
 	return (time_t)(days * 86400 + parts.tm_hour * 3600 + parts.tm_min * 60
 		+ parts.tm_sec);
 }
@@ -2625,7 +2727,7 @@ struct KeptWriter : pugi::xml_writer {
 
 	virtual void write(const void* data, size_t size)
 	{
-		text.append((const char*)data, size);
+		text.append(reinterpret_cast<const char*>(data), size);
 	}
 };
 
@@ -2879,9 +2981,9 @@ Reader::_Watermark(pugi::xml_node shape)
 	if (rotate != NULL) {
 		rotate = strchr(rotate, '(');
 		if (rotate != NULL)
-			angle = fmodf(fabsf(atof(rotate + 1)), 2 * (float)M_PI);
+			angle = fmodf(fabsf(atof(rotate + 1)), 2 * static_cast<float>(M_PI));
 	}
-	format.flags = angle > 0.02f && angle < 2 * (float)M_PI - 0.02f
+	format.flags = angle > 0.02f && angle < 2 * static_cast<float>(M_PI) - 0.02f
 		? B_WATERMARK_DIAGONAL : 0;
 	fDocument.SetWatermark(text.c_str(), &format);
 	return true;
@@ -2999,6 +3101,7 @@ Reader::Read(const void* data, size_t size)
 	pugi::xml_document content;
 	pugi::xml_document styles;
 	pugi::xml_document meta;
+	fZipBudget.SetMainPart("content.xml");
 	bool hasContent = _Load(&zip, "content.xml", content);
 	bool hasStyles = _Load(&zip, "styles.xml", styles);
 	bool hasMeta = _Load(&zip, "meta.xml", meta);
@@ -3078,10 +3181,23 @@ Reader::Read(const void* data, size_t size)
 			{ "style:header-left", B_HEADER_EVEN_FLOW, B_PAGE_EVEN },
 			{ "style:footer-left", B_FOOTER_EVEN_FLOW, B_PAGE_EVEN }
 		};
+		// A header or footer is read once; the sections after the first
+		// with the same master page get a copy.
+		std::map<pugi::xml_node_struct*, BFlow> readParts;
+		auto readPart = [&](pugi::xml_node part, BFlow* flow) {
+			std::map<pugi::xml_node_struct*, BFlow>::const_iterator done
+				= readParts.find(part.internal_object());
+			if (done != readParts.end()) {
+				*flow = done->second;
+				return;
+			}
+			_Flow(part, flow);
+			readParts[part.internal_object()] = *flow;
+		};
 		for (int32 s = 0; s < fDocument.CountSections(); s++) {
 			BSection* section = fDocument.SectionAt(s);
 			pugi::xml_node master = fMaster;
-			if (s < (int32)fSectionMasters.size()
+			if (s < static_cast<int32>(fSectionMasters.size())
 				&& !fSectionMasters[s].empty())
 				master = fMasters[fSectionMasters[s]];
 			page_setup page = section->PageSetup();
@@ -3110,7 +3226,7 @@ Reader::Read(const void* data, size_t size)
 						"false") == 0)
 					continue;
 				page.flags |= kParts[i].flag;
-				_Flow(part, section->Flow(kParts[i].flow));
+				readPart(part, section->Flow(kParts[i].flow));
 			}
 			if (first) {
 				page.flags |= B_PAGE_TITLE;
@@ -3127,7 +3243,7 @@ Reader::Read(const void* data, size_t size)
 					if (!part || strcmp(part.attribute("style:display")
 							.value(), "false") == 0)
 						continue;
-					_Flow(part, section->Flow(kFirst[i].flow));
+					readPart(part, section->Flow(kFirst[i].flow));
 				}
 			}
 			section->SetPageSetup(page);

@@ -155,7 +155,10 @@ enum r5_glyph {
 	R5_GLYPH_TABLE = 41,
 	R5_GLYPH_IMAGE = 42,
 	R5_GLYPH_HIGHLIGHT = 43,
-	R5_GLYPH_PANEL = 44
+	R5_GLYPH_PANEL = 44,
+	// Tracker's quick preview button (docs/design/TRACKER-2027.md): the two
+	// squares of the zoom box in the window tab, as an outline.
+	R5_GLYPH_PREVIEW = 45
 };
 
 // Draws the glyph inside `frame` of `view`, in `color`. The view's
@@ -214,6 +217,23 @@ void r5_level_glyph_draw(BView* view, r5_level_glyph which, BRect frame,
 // does not render.
 status_t r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size,
 	float fraction);
+
+// Added 4 Dec 2026 (Tracker 2027, docs/design/TRACKER-2027.md, section 4).
+// The thumbnail of the file at `path`, `side` by `side` pixels, with the
+// picture in its own shape centred on transparent pixels, as an icon is: the
+// Media:Thumbnail attribute where the disk keeps attributes, otherwise the R5
+// thumbnail cache. A thumbnail made before the file last changed does not
+// count. NULL when there is none; show the file's icon then
+// (r5_file_icon_bitmap()). It never makes a thumbnail. The caller deletes the
+// bitmap.
+BBitmap* r5_file_thumbnail_bitmap(const char* path, float side);
+
+// Added 4 Dec 2026. Stores `bitmap` (any color space) as the thumbnail of
+// the file at `path`, scaled to at most 128 pixels on its longer edge, as
+// WebP: in the Media:Thumbnail attribute with Media:Thumbnail:CreationTime
+// where the disk keeps attributes, otherwise in ~/config/cache/thumbnails.
+// B_NOT_SUPPORTED on a network share, which gets no thumbnails.
+status_t r5_file_set_thumbnail(const char* path, const BBitmap* bitmap);
 
 
 #endif

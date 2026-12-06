@@ -18,8 +18,6 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-#include <Application.h>
-#include <AutoDeleter.h>
 
 #include <document/Document.h>
 
@@ -83,6 +81,9 @@ static const translation_format sInputFormats[] = {
 		"text/x-vnd.Be-stxt",
 		"Be styled text file"
 	},
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 	{
 		BDocumentKit::R5_DOCUMENT_FORMAT,
 		B_TRANSLATOR_TEXT,
@@ -90,7 +91,8 @@ static const translation_format sInputFormats[] = {
 		R5DC_IN_CAPABILITY,
 		R5_DOCUMENT_MIME_TYPE,
 		"R5 document"
-	}	// R5
+	}
+// SPDX-SnippetEnd
 };
 
 // The output formats that this translator supports.
@@ -119,6 +121,9 @@ static const translation_format sOutputFormats[] = {
 		"text/rtf",
 		"RichTextFormat file"
 	},
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 	{
 		BDocumentKit::R5_DOCUMENT_FORMAT,
 		B_TRANSLATOR_TEXT,
@@ -126,7 +131,8 @@ static const translation_format sOutputFormats[] = {
 		R5DC_OUT_CAPABILITY,
 		R5_DOCUMENT_MIME_TYPE,
 		"R5 document"
-	}	// R5
+	}
+// SPDX-SnippetEnd
 };
 
 
@@ -285,13 +291,6 @@ RTFTranslator::Translate(BPositionIO *source,
 		&& outType != RTF_TEXT_FORMAT
 		&& outType != BDocumentKit::R5_DOCUMENT_FORMAT)
 		return B_NO_TRANSLATOR;
-
-	// Fonts in styled text need app_server; a command line tool such as
-	// "translate" has no BApplication.
-	BApplication* application = NULL;
-	if (be_app == NULL)
-		application = new BApplication("application/x-vnd.Haiku-RTFTranslator");
-	BPrivate::ObjectDeleter<BApplication> applicationDeleter(application);
 
 	BDocumentKit::page_setup setup;
 	BDocumentKit::default_page_setup(&setup, false);

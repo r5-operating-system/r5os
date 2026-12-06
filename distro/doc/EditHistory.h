@@ -54,6 +54,12 @@ public:
 			status_t			Redo(BDocument* document,
 									document_extent* selection);
 
+			// Undo() and Redo() when the selection is not needed (added
+			// 4 Dec 2026): a NULL selection cannot choose between the two
+			// calls of each above.
+			status_t			UndoStep(BDocument* document);
+			status_t			RedoStep(BDocument* document);
+
 private:
 			struct Data;
 

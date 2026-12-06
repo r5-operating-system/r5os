@@ -30,6 +30,12 @@
 // SPDX-License-Identifier: MIT
 #define ALTCODEPATCH_TAG_VZEROUPPER	6
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5: "lfence; rdtsc" in the kernel's system_time(), "rdtscp" when present
+#define ALTCODEPATCH_TAG_RDTSCP		7
+// SPDX-SnippetEnd
 
 
 #ifdef _ASSEMBLER

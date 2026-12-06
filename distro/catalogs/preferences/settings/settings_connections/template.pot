@@ -6,15 +6,11 @@ msgid "Off"
 msgstr ""
 
 msgctxt "Settings: Connections"
-msgid "Not connected"
-msgstr ""
-
-msgctxt "Settings: Connections"
 msgid "Address:"
 msgstr ""
 
 msgctxt "Settings: Connections"
-msgid "Servers:"
+msgid "Couldn't change the Deskbar icon: %error%."
 msgstr ""
 
 msgctxt "Settings: Connections"
@@ -22,7 +18,11 @@ msgid "Show in Deskbar"
 msgstr ""
 
 msgctxt "Settings: Connections"
-msgid "Hardware:"
+msgid "Couldn't apply the change: %error%."
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "“%text%” is not a DNS server address."
 msgstr ""
 
 msgctxt "Settings: Connections"
@@ -34,7 +34,7 @@ msgid "Ethernet"
 msgstr ""
 
 msgctxt "Settings: Connections"
-msgid "Addresses:"
+msgid "“%text%” is not an IPv4 address."
 msgstr ""
 
 msgctxt "Settings: Connections"
@@ -50,11 +50,7 @@ msgid "USB Ethernet"
 msgstr ""
 
 msgctxt "Settings: Connections"
-msgid "Connections"
-msgstr ""
-
-msgctxt "Settings: Connections"
-msgid "Automatic uses router advertisements (SLAAC) and DHCPv6."
+msgid "“%text%” is not an IPv6 address."
 msgstr ""
 
 msgctxt "Settings: Connections"
@@ -62,11 +58,15 @@ msgid "Save"
 msgstr ""
 
 msgctxt "Settings: Connections"
-msgid "Separate the servers with a comma."
+msgid "Automatic uses router advertisements (SLAAC) and DHCPv6."
 msgstr ""
 
 msgctxt "Settings: Connections"
 msgid "Search domain:"
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "Separate the servers with a comma."
 msgstr ""
 
 msgctxt "Settings: Connections"
@@ -78,23 +78,11 @@ msgid "Edit…"
 msgstr ""
 
 msgctxt "Settings: Connections"
-msgid "Router:"
-msgstr ""
-
-msgctxt "Settings: Connections"
 msgid "Use the network's servers"
 msgstr ""
 
 msgctxt "Settings: Connections"
-msgid "Wi-Fi"
-msgstr ""
-
-msgctxt "Settings: Connections"
 msgid "Cable unplugged"
-msgstr ""
-
-msgctxt "Settings: Connections"
-msgid "Automatic"
 msgstr ""
 
 #. Search words, separated by spaces. Keep the English words and add words in your language.
@@ -103,7 +91,87 @@ msgid "network ethernet ip ipv4 ipv6 dhcp dns address router"
 msgstr ""
 
 msgctxt "Settings: Connections"
+msgid "You can use up to %text% search domains."
+msgstr ""
+
+msgctxt "Settings: Connections"
 msgid "Apply"
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "Subnet mask:"
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "“%text%” is not a domain name."
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "Couldn't save the DNS servers: %error%."
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "Not connected"
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "Type the address of this computer."
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "Servers:"
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "Type the subnet mask."
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "The router has to be on the same network as the address."
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "Type at least one DNS server."
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "Hardware:"
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "Addresses:"
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "“%text%” is not a router address."
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "“%text%” can't be the address of this computer."
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "Connections"
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "“%text%” is not a subnet mask."
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "Router:"
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "Wi-Fi"
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "Automatic"
 msgstr ""
 
 msgctxt "Settings: Connections"
@@ -111,7 +179,11 @@ msgid "Connected to “%name%”"
 msgstr ""
 
 msgctxt "Settings: Connections"
-msgid "Subnet mask:"
+msgid "You can use up to %text% DNS servers."
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "The router can't have the same address as this computer."
 msgstr ""
 
 msgctxt "Settings: Connections"
@@ -127,5 +199,9 @@ msgid "Manual"
 msgstr ""
 
 msgctxt "Settings: Connections"
-msgid "Cancel"
+msgid "“%text%” is not a netmask."
+msgstr ""
+
+msgctxt "Settings: Connections"
+msgid "Type the netmask."
 msgstr ""

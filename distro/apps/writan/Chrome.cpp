@@ -10,6 +10,7 @@
 #include <Catalog.h>
 #include <CheckBox.h>
 #include <LayoutBuilder.h>
+#include <NumberFormat.h>
 #include <Slider.h>
 #include <StringFormat.h>
 #include <StringView.h>
@@ -17,6 +18,7 @@
 #include <Window.h>
 
 #include <R5Icons.h>
+#include <document/DocumentLimits.h>
 #include <ToolButton.h>
 #include <WindowEffects.h>
 
@@ -164,8 +166,10 @@ ToolbarSeparator::Draw(BRect updateRect)
 BSize
 ToolbarSeparator::MinSize()
 {
-	// 1 wide with 4 on each side; the toolbar's spacing adds the rest.
-	return BSize(8, roundf(20 * be_plain_font->Size() / 12));
+	// 1 wide with 4 on each side at the standard font size; the
+	// toolbar's spacing adds the rest.
+	float scale = be_plain_font->Size() / 12;
+	return BSize(roundf(8 * scale), roundf(20 * scale));
 }
 
 
@@ -342,8 +346,8 @@ Ruler::Update(const PageView* view, int32 units)
 		fSetup = layout.PageAt(page).setup;
 	}
 	fParagraph = view->CurrentParagraph();
-	BDocumentKit::tab_stop stops[64];
-	int32 count = view->CurrentTabStops(stops, 64);
+	BDocumentKit::tab_stop stops[BDocumentKit::kMaxTabStops];
+	int32 count = view->CurrentTabStops(stops, BDocumentKit::kMaxTabStops);
 	fTabs.clear();
 	for (int32 i = 0; i < count; i++)
 		fTabs.push_back(stops[i].position);
@@ -397,7 +401,7 @@ Ruler::_HandleAt(BPoint where, int32* tab) const
 {
 	BRect bounds = Bounds();
 	float middle = (bounds.top + bounds.bottom) / 2;
-	const float slop = 5;
+	const float slop = roundf(5 * be_plain_font->Size() / 12);
 	if (where.y < middle
 		&& fabsf(where.x - _X(_HandlePoint(kFirstIndent))) <= slop)
 		return kFirstIndent;
@@ -533,8 +537,11 @@ Ruler::MouseDown(BPoint where)
 	fTabRemoved = false;
 	if (fDragging == kNone) {
 		// A click in the text column adds a tab stop.
+		// No more than a paragraph keeps (kMaxTabStops): a click past
+		// that adds nothing, instead of a stop that is dropped later.
 		float point = _Point(where.x);
-		if (point > fSetup.left_margin
+		if ((int32)fTabs.size() < BDocumentKit::kMaxTabStops
+			&& point > fSetup.left_margin
 			&& point < fSetup.width - fSetup.right_margin) {
 			fTabs.push_back(point - fSetup.left_margin);
 			std::sort(fTabs.begin(), fTabs.end());
@@ -582,7 +589,8 @@ Ruler::MouseMoved(BPoint where, uint32 transit, const BMessage* dragMessage)
 			break;
 		case kTab:
 			// Dragged off the ruler: the tab goes.
-			fTabRemoved = !Bounds().InsetByCopy(0, -8).Contains(where);
+			fTabRemoved = !Bounds().InsetByCopy(0,
+				-roundf(8 * be_plain_font->Size() / 12)).Contains(where);
 			if (!fTabRemoved && fDragTab >= 0
 				&& fDragTab < (int32)fTabs.size())
 				fTabs[fDragTab] = point - left;
@@ -697,7 +705,8 @@ public:
 
 StatusLine::StatusLine()
 	:
-	ChromeView("status line", B_HORIZONTAL, 16, kEdgeTop)
+	ChromeView("status line", B_HORIZONTAL,
+		roundf(16 * be_plain_font->Size() / 12), kEdgeTop)
 {
 	fPage = new BStringView("page", "");
 	fWords = new BStringView("words", "");
@@ -709,7 +718,10 @@ StatusLine::StatusLine()
 	fZoom->UseFillColor(true, &accent);
 	float scale = be_plain_font->Size() / 12;
 	fZoom->SetExplicitSize(BSize(roundf(110 * scale), B_SIZE_UNSET));
-	fZoomLabel = new BStringView("zoom label", "100 %");
+	fZoomLabel = new BStringView("zoom label", "");
+	BString percent;
+	BNumberFormat().FormatPercent(percent, 1.0);
+	fZoomLabel->SetText(percent);
 	fZoomLabel->SetAlignment(B_ALIGN_RIGHT);
 	fZoomLabel->SetExplicitMinSize(BSize(roundf(34 * scale), B_SIZE_UNSET));
 	BAppearanceKit::BToolButton* zoomOut = new BAppearanceKit::BToolButton(
@@ -725,7 +737,8 @@ StatusLine::StatusLine()
 	fZoomIn = zoomIn;
 
 	BLayoutBuilder::Group<>(this)
-		.SetInsets(roundf(10 * scale), 2, roundf(10 * scale), 2)
+		.SetInsets(roundf(10 * scale), roundf(2 * scale), roundf(10 * scale),
+			roundf(2 * scale))
 		.Add(fPage)
 		.Add(fWords)
 		.Add(fLanguage)
@@ -805,7 +818,7 @@ StatusLine::Update(int32 page, int32 pages, int32 words,
 	if (fZoom->Value() != zoom)
 		fZoom->SetValue(zoom);
 	text = "";
-	text << zoom << " %";
+	BNumberFormat().FormatPercent(text, zoom / 100.0);
 	if (text != fZoomLabel->Text())
 		fZoomLabel->SetText(text);
 }

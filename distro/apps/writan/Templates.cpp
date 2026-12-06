@@ -13,6 +13,7 @@
 #include <Directory.h>
 #include <FindDirectory.h>
 #include <LayoutBuilder.h>
+#include <NodeInfo.h>
 #include <Path.h>
 #include <View.h>
 
@@ -33,6 +34,7 @@
 #include <strings.h>
 #include <time.h>
 
+#include "FileFilters.h"
 #include "WritanDefs.h"
 #include "WritanWindow.h"
 
@@ -196,8 +198,10 @@ make_report(TemplateBuilder& b)
 {
 	BString date;
 	BDateFormat().Format(date, time(NULL), B_LONG_DATE_FORMAT);
-	BString byline(B_TRANSLATE("[Your name]"));
-	byline << " · " << date;
+	BString byline(B_TRANSLATE_COMMENT("%name% · %date%",
+		"The line under a report's title"));
+	byline.ReplaceFirst("%name%", B_TRANSLATE("[Your name]"));
+	byline.ReplaceFirst("%date%", date);
 	b.Paragraph(B_TRANSLATE("[Report title]"), "Title");
 	b.Paragraph(byline.String());
 	BContentsBlock contents;
@@ -288,7 +292,8 @@ template_picture(int32 kind, BSize size)
 	page.bottom = page.top + pageHeight;
 	view->SetHighColor(255, 255, 255);
 	view->FillRect(page);
-	view->SetHighColor(196, 200, 206);
+	view->SetHighColor(tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+		B_DARKEN_2_TINT));
 	view->StrokeRect(page);
 
 	float unit = pageWidth / 20;
@@ -297,7 +302,7 @@ template_picture(int32 kind, BSize size)
 	float y = page.top + unit * 2;
 	rgb_color text = { 205, 209, 215, 255 };
 	rgb_color dark = { 90, 96, 106, 255 };
-	rgb_color accent = { 0x1f, 0x6f, 0xd1, 255 };
+	rgb_color accent = ui_color(B_CONTROL_HIGHLIGHT_COLOR);
 	auto bar = [&](float from, float to, float height, rgb_color color) {
 		view->SetHighColor(color);
 		view->FillRect(BRect(from, y, to, y + height - 1));
@@ -401,8 +406,16 @@ TemplateWindow::TemplateWindow(BMessenger target)
 		BDirectory directory(&folder);
 		entry_ref ref;
 		std::vector<entry_ref> refs;
-		while (directory.GetNextRef(&ref) == B_OK)
-			refs.push_back(ref);
+		while (directory.GetNextRef(&ref) == B_OK) {
+			// Only documents Writan can open: no folders, no other files.
+			BEntry entry(&ref, true);
+			BNode node(&entry);
+			char type[B_MIME_TYPE_LENGTH] = "";
+			BNodeInfo(&node).GetType(type);
+			if (entry.IsFile()
+				&& document_ref_filter()->Filter(&ref, &node, NULL, type))
+				refs.push_back(ref);
+		}
 		std::sort(refs.begin(), refs.end(),
 			[](const entry_ref& a, const entry_ref& b) {
 				return strcasecmp(a.name, b.name) < 0;

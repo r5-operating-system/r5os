@@ -9,6 +9,8 @@
 #include <Message.h>
 #include <String.h>
 
+#include <document/DocumentLimits.h>
+
 #include <new>
 #include <string.h>
 
@@ -235,17 +237,15 @@ BStyle::SetTo(const BMessage* archive)
 		strlcpy(c.family, value, sizeof(c.family));
 	c.face = (uint16)archive->GetInt32("face", 0) & (B_BOLD_FACE
 		| B_ITALIC_FACE | B_UNDERSCORE_FACE | B_STRIKEOUT_FACE);
-	float size = archive->GetFloat("size", c.size);
-	if (size > 0 && size < 1000)
-		c.size = size;
+	c.size = finite_or(archive->GetFloat("size", c.size), 1, 1638, c.size);
 	c.color = archive->GetColor("color", c.color);
 	c.highlight = archive->GetColor("highlight", c.highlight);
 	if (archive->FindString("language", &value) == B_OK)
 		strlcpy(c.language, value, sizeof(c.language));
 	c.flags = (uint32)archive->GetInt32("char flags", 0)
 		& (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS | B_CHAR_ALL_CAPS);
-	c.spacing = archive->GetFloat("spacing", 0);
-	c.position = archive->GetFloat("position", 0);
+	c.spacing = finite_or(archive->GetFloat("spacing", 0), -100, 100, 0);
+	c.position = finite_or(archive->GetFloat("position", 0), -1638, 1638, 0);
 
 	paragraph_attributes& p = fData->paragraph;
 	default_paragraph_attributes(&p);
@@ -257,13 +257,18 @@ BStyle::SetTo(const BMessage* archive)
 	if (p.alignment < B_PARAGRAPH_ALIGN_LEFT
 		|| p.alignment > B_PARAGRAPH_ALIGN_JUSTIFY)
 		p.alignment = B_PARAGRAPH_ALIGN_LEFT;
-	p.line_spacing = archive->GetFloat("line spacing", p.line_spacing);
-	p.space_before = archive->GetFloat("space before", p.space_before);
-	p.space_after = archive->GetFloat("space after", p.space_after);
-	p.left_indent = archive->GetFloat("left indent", p.left_indent);
-	p.right_indent = archive->GetFloat("right indent", p.right_indent);
-	p.first_line_indent = archive->GetFloat("first indent",
-		p.first_line_indent);
+	p.line_spacing = finite_or(archive->GetFloat("line spacing",
+		p.line_spacing), 0.1f, 100.0f, p.line_spacing);
+	p.space_before = finite_or(archive->GetFloat("space before",
+		p.space_before), 0, 1440, p.space_before);
+	p.space_after = finite_or(archive->GetFloat("space after",
+		p.space_after), 0, 1440, p.space_after);
+	p.left_indent = finite_or(archive->GetFloat("left indent",
+		p.left_indent), -1440, 14400, p.left_indent);
+	p.right_indent = finite_or(archive->GetFloat("right indent",
+		p.right_indent), -1440, 14400, p.right_indent);
+	p.first_line_indent = finite_or(archive->GetFloat("first indent",
+		p.first_line_indent), -1440, 14400, p.first_line_indent);
 	p.flags = (uint32)archive->GetInt32("flags", 0)
 		& (B_PAGE_BREAK_BEFORE | B_KEEP_WITH_NEXT | B_COLUMN_BREAK_BEFORE
 			| B_DONT_HYPHENATE | B_CONTEXTUAL_SPACING | B_RIGHT_TO_LEFT);
@@ -272,7 +277,8 @@ BStyle::SetTo(const BMessage* archive)
 		& (B_BORDER_TOP | B_BORDER_LEFT | B_BORDER_BOTTOM | B_BORDER_RIGHT);
 	p.border_color = archive->GetColor("border color",
 		make_color(0, 0, 0, 255));
-	p.border_width = archive->GetFloat("border width", 0);
+	p.border_width = finite_or(archive->GetFloat("border width", 0), 0, 100,
+		0);
 	return B_OK;
 }
 

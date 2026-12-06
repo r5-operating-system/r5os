@@ -56,6 +56,14 @@ All rights reserved.
 #include "DirMenu.h"
 #include "PoseView.h"
 #include "Utilities.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "FolderSizes.h"
+#include "Model.h"
+#include "Pose.h"
+#include "StringForSize.h"
+// SPDX-SnippetEnd
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -193,6 +201,46 @@ BCountView::TextRect() const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The size of the selection, folders included (TRACKER-2027.md, 2): "…"
+// while a folder in it is still counted.
+static BString
+selection_size(BPoseView* poseView)
+{
+	PoseList* selection = poseView->SelectionList();
+	if (selection == NULL)
+		return BString();
+
+	off_t total = 0;
+	bool counting = false;
+	int32 count = selection->CountItems();
+	for (int32 i = 0; i < count; i++) {
+		Model* model = selection->ItemAt(i)->TargetModel();
+		if (model == NULL || model->IsVolume())
+			continue;
+		if (model->IsDirectory()) {
+			off_t size = 0;
+			folder_size_state state = FolderSizes::Get(model, &size);
+			if (state == kFolderSizeKnown)
+				total += size;
+			else if (state == kFolderSizeCounting)
+				counting = true;
+		} else if (model->IsFile())
+			total += model->StatBuf()->st_size;
+	}
+
+	if (counting)
+		return BString(B_UTF8_ELLIPSIS);
+	char buffer[128];
+	return BString(string_for_size((double)total, buffer, sizeof(buffer)));
+}
+
+
+// SPDX-SnippetEnd
+
+
 void
 BCountView::CheckCount()
 {
@@ -269,6 +317,13 @@ BCountView::Draw(BRect updateRect)
 
 			selectedFormat.Format(itemString, fLastCountSelected);
 			itemString.ReplaceFirst("%total", lastCountStr);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			BString size = selection_size(fPoseView);
+			if (!size.IsEmpty())
+				itemString << " · " << size;
+// SPDX-SnippetEnd
 		}
 	}
 

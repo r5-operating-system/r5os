@@ -96,7 +96,12 @@ X86PagingMethod64Bit::Init(kernel_args* args,
 	arch_cpu_global_tlb_invalidate();
 
 	*_physicalPageMapper = fPhysicalPageMapper;
-	return B_ERROR;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// R5: Init succeeded; vm_init() now checks this value.
+	return B_OK;
+// SPDX-SnippetEnd
 }
 
 

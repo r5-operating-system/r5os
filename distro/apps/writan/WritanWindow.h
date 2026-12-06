@@ -7,6 +7,7 @@
 
 
 #include <Entry.h>
+#include <Messenger.h>
 #include <Node.h>
 #include <String.h>
 #include <Window.h>
@@ -101,10 +102,13 @@ private:
 
 			bool				_IsDirty() const;
 			bool				_CanSaveInPlace() const;
+			bool				_CanAutosaveInPlace() const;
 			status_t			_Save();
 			void				_SaveAs();
 			status_t			_SaveTo(const entry_ref& directory,
 									const char* name);
+			status_t			_WriteFile(const entry_ref& ref,
+									uint32 format);
 			status_t			_Write(const entry_ref& ref, uint32 format);
 			void				_DocumentChanged();
 			void				_Autosave();
@@ -190,6 +194,8 @@ private:
 			bool				fWatching;
 			struct timespec		fSavedTime;
 			bool				fQuitAfterSave;
+			bool				fHasLost;
+			bigtime_t			fLastChange;
 			int32				fWords;
 
 			BMenuBar*			fMenuBar;
@@ -244,6 +250,10 @@ private:
 			BMenuItem*			fInsertTableItem;
 			BMenuItem*			fInsertImageItem;
 			BMenu*				fInsertMenu;
+			BMenu*				fLayoutMenu;
+			BMenu*				fColumnsMenu;
+			BMessenger			fSymbols;
+				// the Insert, Symbol window while it is open
 			BMenu*				fShapeMenu;
 			BMenuItem*			fMergeItem;
 			BMessageRunner*		fAutosaveRunner;

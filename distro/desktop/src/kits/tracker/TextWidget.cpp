@@ -62,6 +62,11 @@ All rights reserved.
 #include "FSUtils.h"
 #include "PoseView.h"
 #include "Utilities.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "RenameMany.h"
+// SPDX-SnippetEnd
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -440,6 +445,26 @@ TextViewPasteFilter(BMessage* message, BHandler**, BMessageFilter* filter)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// After a key in the name field of several files: the pose view updates
+// the hint line once the key has changed the text.
+static filter_result
+RenameManyKeyDownFilter(BMessage* message, BHandler** handler,
+	BMessageFilter* filter)
+{
+	BView* view = dynamic_cast<BView*>(*handler);
+	if (view != NULL && view->Window() != NULL && view->Parent() != NULL
+		&& view->Parent()->Parent() != NULL) {
+		view->Window()->PostMessage(kRenameManyChanged,
+			view->Parent()->Parent());
+	}
+	return B_DISPATCH_MESSAGE;
+}
+// SPDX-SnippetEnd
+
+
 void
 BTextWidget::StartEdit(BPoseView* view, BPose* pose, BColumn* column)
 {
@@ -580,6 +605,19 @@ BTextWidget::StartEdit(BPoseView* view, BPose* pose, BColumn* column)
 	else
 		textView->SelectAll();
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (rename_many_active(view)) {
+		// several files: what is typed names all of them (TRACKER-2027.md)
+		BString base = rename_many_first_base();
+		textView->SetText(base.String());
+		textView->SelectAll();
+		textView->AddFilter(new BMessageFilter(B_KEY_DOWN,
+			RenameManyKeyDownFilter));
+		rename_many_update_hint(view, base.String());
+	}
+// SPDX-SnippetEnd
 	textView->ScrollToSelection();
 		// scroll to beginning so that text is visible
 	textView->MakeFocus();
@@ -614,6 +652,15 @@ BTextWidget::StopEdit(bool saveChanges, BPoint poseLoc, BPoseView* view,
 	if (column == NULL)
 		return;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (rename_many_active(view)) {
+		if (saveChanges)
+			rename_many_commit(view, textView->Text());
+		rename_many_end(view);
+	} else
+// SPDX-SnippetEnd
 	if (saveChanges && fText->CommitEditedText(textView)) {
 		// we have an actual change, re-sort
 		view->CheckPoseSortOrder(pose, poseIndex);

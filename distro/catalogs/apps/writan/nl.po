@@ -1,0 +1,3129 @@
+msgid ""
+msgstr "Project-Id-Version: application/x-vnd.R5-Writan\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "UnicodeBlocks"
+msgid "Latin extended E"
+msgstr "Latijns uitgebreid E"
+
+msgctxt "UnicodeBlocks"
+msgid "Javanese"
+msgstr "Javaans"
+
+msgctxt "PageView"
+msgid "Link"
+msgstr ""
+
+#, fuzzy
+msgctxt "WritanSettingsWindow"
+msgid "With"
+msgstr "Door"
+
+msgctxt "UnicodeBlocks"
+msgid "Saurashtra"
+msgstr "Saurashtra"
+
+msgctxt "UnicodeBlocks"
+msgid "Ogham"
+msgstr "Ogham"
+
+msgctxt "WritanWindow"
+msgid "Increase indent"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Inscriptional Pahlavi"
+msgstr "Inscriptional Pahlavi"
+
+msgctxt "Templates"
+msgid "An empty page"
+msgstr ""
+
+msgctxt "Templates"
+msgid "[Postcode and town]"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Katakana"
+msgstr "Katakana"
+
+msgctxt "UnicodeBlocks"
+msgid "Miao"
+msgstr "Miao"
+
+msgctxt "UnicodeBlocks"
+msgid "Mro"
+msgstr "Mro"
+
+msgctxt "WritanWindow"
+msgid "Copy"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Mongolian"
+msgstr "Mongools"
+
+msgctxt "UnicodeBlocks"
+msgid "Pau Cin Hau"
+msgstr "Pau Cin Hau"
+
+msgctxt "Templates"
+msgid "Introduction"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Caucasian Albanian"
+msgstr "Kaukasisch Albanees"
+
+msgctxt "WritanSettingsWindow"
+msgid "Autosave"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Between rows"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "CJK unified ideographs extension D"
+msgstr "CJK unified ideographs extension D"
+
+msgctxt "SidePanel"
+msgid "Footer"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Word count"
+msgstr ""
+
+msgctxt "PageView"
+msgid "Reopen"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Fill"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Center, middle"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Format"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Multani"
+msgstr "Multani"
+
+msgctxt "Chrome"
+msgid "Language of the text"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Settings…"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Pahawh Hmong"
+msgstr "Pahawh Hmong"
+
+msgctxt "SidePanel"
+msgid "Orange"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Your template"
+msgstr ""
+
+#, fuzzy
+msgctxt "WritanWindow"
+msgid "lowercase"
+msgstr "kleine letters"
+
+msgctxt "UnicodeBlocks"
+msgid "Cuneiform numbers and punctuation"
+msgstr "Spijkerschrift (cijfers en interpunctie)"
+
+msgctxt "UnicodeBlocks"
+msgid "Miscellaneous symbols"
+msgstr "Gevarieerde symbolen"
+
+msgctxt "SidePanel"
+msgid "Portrait"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Kana supplement"
+msgstr "Kana supplement"
+
+msgctxt "UnicodeBlocks"
+msgid "Medefaidrin"
+msgstr "Medefaidrin"
+
+msgctxt "UnicodeBlocks"
+msgid "Enclosed ideographic supplement"
+msgstr "Enclosed ideographic supplement"
+
+msgctxt "UnicodeBlocks"
+msgid "Warang Citi"
+msgstr "Warang Citi"
+
+msgctxt "UnicodeBlocks"
+msgid "Aegean numbers"
+msgstr "Egeïsche cijfers"
+
+msgctxt "UnicodeBlocks"
+msgid "Latin extended D"
+msgstr "Latijns (uitgebreid) D"
+
+msgctxt "UnicodeBlocks"
+msgid "Modifier tone letters"
+msgstr "Modifier-toonletters"
+
+#, fuzzy
+msgctxt "WritanWindow"
+msgid "Two"
+msgstr "Twee"
+
+msgctxt "WritanWindow"
+msgid "Bulleted list"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Accept change"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "From bottom to top"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Deseret"
+msgstr "Deseret"
+
+msgctxt "UnicodeBlocks"
+msgid "Enclosed CJK letters and months"
+msgstr "Omsloten letters en maanden in CJK"
+
+msgctxt "WritanWindow"
+msgid "Split cell"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Tangut"
+msgstr "Tangut"
+
+msgctxt "UnicodeBlocks"
+msgid "CJK unified ideographs extension C"
+msgstr "CJK unified ideographs extension C"
+
+msgctxt "UnicodeBlocks"
+msgid "Thai"
+msgstr "Thai"
+
+msgctxt "WritanWindow"
+msgid "Delete comment"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Bars"
+msgstr ""
+
+msgctxt "DocumentLayout"
+msgid "below"
+msgstr ""
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Spacing"
+msgstr "Afstand"
+
+msgctxt "WritanWindow"
+msgid "Chart"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Chess symbols"
+msgstr "Schaaksymbolen"
+
+msgctxt "Templates"
+msgid "New from template"
+msgstr ""
+
+msgctxt "Templates"
+msgid "[Type a few lines about who you are and the work you're looking for]"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Match selection"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "parts too large to open"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Line"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Sudanese supplement"
+msgstr "Sudanees supplement"
+
+msgctxt "UnicodeBlocks"
+msgid "Myanmar"
+msgstr "Birmees"
+
+msgctxt "UnicodeBlocks"
+msgid "Arabic presentation forms B"
+msgstr "Arabische weergavevormen B"
+
+msgctxt "SidePanel"
+msgid "Lines"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Cypriot syllabary"
+msgstr "Cyprisch (syllabisch)"
+
+msgctxt "UnicodeBlocks"
+msgid "Katakana phonetic extensions"
+msgstr "Fonetische uitbreidingen in Katakana"
+
+msgctxt "WritanWindow"
+msgid "Endnote"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Halfwidth and fullwidth forms"
+msgstr "Halfbrede en volledig brede vormen"
+
+#, fuzzy
+msgctxt "WritanWindow"
+msgid "Three"
+msgstr "Drie"
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Column"
+msgstr "Kolom"
+
+msgctxt "UnicodeBlocks"
+msgid "Counting rod numerals"
+msgstr "Telstokcijfers"
+
+msgctxt "Templates"
+msgid "[Type your skills and languages]"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "shapes"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Status"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Sora Sompeng"
+msgstr "Sora Sompeng"
+
+msgctxt "SidePanel"
+msgid "Page 1"
+msgstr ""
+
+msgctxt "Templates"
+msgid "[Course], [School]"
+msgstr ""
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "In line with text"
+msgstr "In tekstregel"
+
+msgctxt "WritanWindow"
+msgid "New"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Bookmark"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Space after"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "New from template"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Alchemical symbols"
+msgstr "Alchemische symbolen"
+
+msgctxt "UnicodeBlocks"
+msgid "Latin extended C"
+msgstr "Latijns (uitgebreid) C"
+
+msgctxt "WritanWindow"
+msgid "Do you want to save changes to \"%name%\"?"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Pink"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Previous comment"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Old Turkic"
+msgstr "Oud Turks"
+
+msgctxt "UnicodeBlocks"
+msgid "Meroitic hieroglyphs"
+msgstr "Meroitische hiërogliefen"
+
+msgctxt "WritanWindow"
+msgid "Strikethrough"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Quit"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Line spacing"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Symbol…"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Osage"
+msgstr "Osage"
+
+msgctxt "WritanWindow"
+msgid "Styles…"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Combining diacritical marks supplement"
+msgstr "Combinerende diakretische tekens (toevoegsel)"
+
+msgctxt "UnicodeBlocks"
+msgid "Balinese"
+msgstr "Balinees"
+
+#, fuzzy
+msgctxt "WritanWindow"
+msgid "AutoCorrect options…"
+msgstr "AutoCorrectie-opties…"
+
+msgctxt "WritanWindow"
+msgid "Address:"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Unicode text"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Georgian"
+msgstr "Georgisch"
+
+msgctxt "UnicodeBlocks"
+msgid "CJK compatibility forms"
+msgstr "Uitwisselbare vormen in CJK"
+
+#, fuzzy
+msgctxt "SymbolWindow"
+msgid "Insert"
+msgstr "Invoegen"
+
+msgctxt "WritanApp"
+msgid "Discard"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Reset"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "CJK unified ideographs extension B"
+msgstr "CJK-uitbreiding voor verenigde ideogrammen B"
+
+msgctxt "Chart data"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Next comment"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "OpenDocument text"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Reject all changes"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Help"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Nyiakeng Puachue Hmong"
+msgstr "Nyiakeng Puachue Hmong"
+
+msgctxt "Templates"
+msgid "[Email] · [Phone] · [Town]"
+msgstr ""
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Distance from the left"
+msgstr "Afstand vanaf links"
+
+msgctxt "UnicodeBlocks"
+msgid "Duployan"
+msgstr "Duployan"
+
+msgctxt "UnicodeBlocks"
+msgid "Kana extended A"
+msgstr "Kana uitgebreid A"
+
+msgctxt "WritanWindow"
+msgid "Delete column"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Arabic presentation forms A"
+msgstr "Arabisch presentatievorm A"
+
+msgctxt "SidePanel"
+msgid "Replace…"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Small Kana extension"
+msgstr "Kleine Kana uitbreiding"
+
+msgctxt "SidePanel"
+msgid "Ellipse"
+msgstr ""
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Columns"
+msgstr "Kolommen"
+
+#, fuzzy
+msgctxt "Chrome"
+msgid "Close"
+msgstr "Sluiten"
+
+msgctxt "UnicodeBlocks"
+msgid "Gurmukhi"
+msgstr "Gurmukhi"
+
+msgctxt "SidePanel"
+msgid "Edit data…"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Center"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "Saving"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Copyright"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Latin extended B"
+msgstr "Latijns (uitgebreid) B"
+
+msgctxt "Templates"
+msgid "[Type your findings here. To use your own numbers, click the chart, then Edit data in the side panel.]"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Left, top"
+msgstr ""
+
+msgctxt "Templates"
+msgid "CV"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Indic Siyaq numbers"
+msgstr "Indic Siyaq cijfers"
+
+msgctxt "UnicodeBlocks"
+msgid "Block elements"
+msgstr "Blok-elementen"
+
+msgctxt "Chrome"
+msgid "No results"
+msgstr ""
+
+#, fuzzy
+msgctxt "WritanSettingsWindow"
+msgid "\"Straight quotes\" with “smart quotes”"
+msgstr "\"Rechte aanhalingstekens\" door “slimme aanhalingstekens”"
+
+msgctxt "UnicodeBlocks"
+msgid "Gothic"
+msgstr "Gotisch"
+
+msgctxt "UnicodeBlocks"
+msgid "Carian"
+msgstr "Carian"
+
+msgctxt "SidePanel"
+msgid "Text box"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Space before"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Specials"
+msgstr "Speciaal"
+
+msgctxt "System name"
+msgid "Writan"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Arrow"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Columns:"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Delete row"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Linear B syllabary"
+msgstr "Lineair B (syllabisch)"
+
+msgctxt "UnicodeBlocks"
+msgid "CJK unified ideographs extension A"
+msgstr "CJK-uitbreiding voor verenigde ideogrammen A"
+
+msgctxt "UnicodeBlocks"
+msgid "Yi syllables"
+msgstr "Yi-lettergrepen"
+
+msgctxt "Chrome"
+msgid "Zoom in"
+msgstr ""
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Left only"
+msgstr "Alleen links"
+
+msgctxt "SidePanel"
+msgid "Center, bottom"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Start at"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Currency symbols"
+msgstr "Geldsoortsymbolen"
+
+msgctxt "WritanWindow"
+msgid "equations"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Pie"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Soyombo"
+msgstr "Soyombo"
+
+msgctxt "UnicodeBlocks"
+msgid "Khitan small script"
+msgstr "Khitan klein schrift"
+
+msgctxt "UnicodeBlocks"
+msgid "Imperial Aramaic"
+msgstr "Imperisch Aramaic"
+
+msgctxt "WritanWindow"
+msgid "%list% and %item%"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Domino tiles"
+msgstr "Dominostenen"
+
+msgctxt "WritanWindow"
+msgid "Insert cross-reference"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Text shaping"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Page…"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Ancient Greek numbers"
+msgstr "Oud-Griekse cijfers"
+
+msgctxt "UnicodeBlocks"
+msgid "Oriya"
+msgstr "Oriya"
+
+msgctxt "UnicodeBlocks"
+msgid "Superscripts and subscripts"
+msgstr "Bovenschriften en subschriften"
+
+msgctxt "UnicodeBlocks"
+msgid "Modi"
+msgstr "Modi"
+
+msgctxt "WritanWindow"
+msgid "Underline"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Kind regards,"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "Units"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Right, top"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Bengali"
+msgstr "Bengaals"
+
+msgctxt "Chrome"
+msgid "Match case"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Ideographic description characters"
+msgstr "Karakters voor ideografische beschrijving"
+
+msgctxt "Chrome"
+msgid "{0, plural, other{%current of #}}"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Open…"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Latin extended A"
+msgstr "Latijns (uitgebreid) A"
+
+msgctxt "UnicodeBlocks"
+msgid "Zanabazar Square"
+msgstr "Zanabazar Square"
+
+#, fuzzy
+msgctxt "WritanWindow"
+msgid "Insert"
+msgstr "Invoegen"
+
+msgctxt "WritanWindow"
+msgid "Header row"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Black"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Sundanese"
+msgstr "Sundanees"
+
+msgctxt "WritanWindow"
+msgid "Couldn't save the template: %error%"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Geometric shapes"
+msgstr "Geometrische vormen"
+
+msgctxt "UnicodeBlocks"
+msgid "Adlam"
+msgstr "Adlam"
+
+msgctxt "SidePanel"
+msgid "Bottom"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Data labels"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Ol Chiki"
+msgstr "Ol Chiki"
+
+msgctxt "WritanWindow"
+msgid "%list%, %item%"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "List"
+msgstr ""
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Right only"
+msgstr "Alleen rechts"
+
+msgctxt "WritanWindow"
+msgid "Tools"
+msgstr ""
+
+#, fuzzy
+msgctxt "SymbolWindow"
+msgid "Symbol"
+msgstr "Symbool"
+
+msgctxt "WritanSettingsWindow"
+msgid "Save automatically"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Left indent"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Meetei Mayek extensions"
+msgstr "Meetei Mayek uitbreidingen"
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Square"
+msgstr "Vierkant"
+
+msgctxt "UnicodeBlocks"
+msgid "CJK compatibility"
+msgstr "CJK-uitwisselbaarheid"
+
+msgctxt "UnicodeBlocks"
+msgid "Ethiopic extended"
+msgstr "Ethiopisch (uitgebreid)"
+
+msgctxt "WritanWindow"
+msgid "Alignment"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Author"
+msgstr ""
+
+#, fuzzy
+msgctxt "WritanSettingsWindow"
+msgid "Replace text as you type and smart quotes"
+msgstr "Tekst vervangen tijdens typen en slimme aanhalingstekens"
+
+msgctxt "WritanWindow"
+msgid "Center"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Page 1 of 3"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Tai Le"
+msgstr "Tai Le"
+
+msgctxt "WritanSettingsWindow"
+msgid "Size"
+msgstr ""
+
+#. The line under a report's title
+msgctxt "Templates"
+msgid "%name% · %date%"
+msgstr ""
+
+#, fuzzy
+msgctxt "WritanWindow"
+msgid "One"
+msgstr "Eén"
+
+msgctxt "SidePanel"
+msgid "Chart"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "New style…"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Chorasmian"
+msgstr "Chorasmian"
+
+msgctxt "UnicodeBlocks"
+msgid "Lisu supplement"
+msgstr "Lisu-supplement"
+
+msgctxt "WritanWindow"
+msgid "New from template…"
+msgstr ""
+
+#, fuzzy
+msgctxt "WritanWindow"
+msgid "Sentence case."
+msgstr "Zoals in een zin."
+
+msgctxt "WritanApp"
+msgid "License"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "\"%name%\" was changed in another program. Reload it? Your changes here will be lost."
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Takri"
+msgstr "Takri"
+
+msgctxt "WritanWindow"
+msgid "pictures"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Shorthand format controls"
+msgstr "Afgekorte stuurtekens"
+
+#, fuzzy
+msgctxt "WritanSettingsWindow"
+msgid "Replace"
+msgstr "Vervangen"
+
+msgctxt "UnicodeBlocks"
+msgid "Inscriptional Parthian"
+msgstr "Inscriptioneel Parthian"
+
+msgctxt "UnicodeBlocks"
+msgid "Optical character recognition"
+msgstr "Optische tekenherkenning"
+
+#, fuzzy
+msgctxt "WritanWindow"
+msgid "Columns"
+msgstr "Kolommen"
+
+msgctxt "WritanWindow"
+msgid "Spelling"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Nandingari"
+msgstr "Nandingari"
+
+msgctxt "UnicodeBlocks"
+msgid "Greek extended"
+msgstr "Grieks (uitgebreid)"
+
+msgctxt "WritanWindow"
+msgid "Save as template"
+msgstr ""
+
+msgctxt "Templates"
+msgid "[Type your conclusion here]"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Mahajani"
+msgstr "Mahajani"
+
+msgctxt "UnicodeBlocks"
+msgid "Old italic"
+msgstr "Oud-Italisch"
+
+msgctxt "UnicodeBlocks"
+msgid "Lepcha"
+msgstr "Lepcha"
+
+msgctxt "UnicodeBlocks"
+msgid "Mandaic"
+msgstr "Mandiac"
+
+msgctxt "WritanApp"
+msgid "Writan"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Update style to match selection"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Playing cards"
+msgstr "Speelkaarten"
+
+msgctxt "WritanWindow"
+msgid "Insert row above"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Buhid"
+msgstr "Buhid"
+
+msgctxt "WritanWindow"
+msgid "Insert image"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Image"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Supplementary private use area B"
+msgstr "Toegevoegde ruimte voor persoonlijk gebruik B"
+
+msgctxt "UnicodeBlocks"
+msgid "Mayan numerals"
+msgstr "Maya-cijfers"
+
+msgctxt "UnicodeBlocks"
+msgid "Tangut components"
+msgstr "Tangut-componenten"
+
+msgctxt "WritanWindow"
+msgid "Bookmark:"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Rust"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Above or below"
+msgstr ""
+
+msgctxt "Chart data"
+msgid "Add series"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Hanifi Rohingya"
+msgstr "Hanifi Rohingya"
+
+msgctxt "SidePanel"
+msgid "Font"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Dingbats"
+msgstr "Dingbats"
+
+msgctxt "UnicodeBlocks"
+msgid "Variation selectors"
+msgstr "Variatietekens"
+
+msgctxt "WritanApp"
+msgid "Pages"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Text box"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "Points"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Old Permic"
+msgstr "Oud Permisch"
+
+msgctxt "SidePanel"
+msgid "Normal"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Paragraph…"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Profile"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "tracked changes"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Look"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Insert row below"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "A file called \"%name%\" already exists. Replace it?"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Height"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Contents"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Bhaiksuki"
+msgstr "Bhaiksuki"
+
+msgctxt "UnicodeBlocks"
+msgid "Dives Akuru"
+msgstr "Dives Akuru"
+
+msgctxt "WritanWindow"
+msgid "Find next"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Transport and map symbols"
+msgstr "Transport- en kaartsymbolen"
+
+msgctxt "WritanApp"
+msgid "Dictionaries"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Shape"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Save as PDF"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Header row"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Cross-reference…"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Cyrillic extended C"
+msgstr "Cyrillisch (uitgebreid) C"
+
+msgctxt "WritanWindow"
+msgid "More columns…"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Cut"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Styles"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Private use area"
+msgstr "Ruimte voor persoonlijk gebruik"
+
+msgctxt "UnicodeBlocks"
+msgid "Supplement punctuation"
+msgstr "Toegevoegde interpunctie"
+
+msgctxt "WritanApp"
+msgid "Couldn't recover a document: %error%. The copy is kept in \"%path%\"."
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Lycian"
+msgstr "Lycisch"
+
+#, fuzzy
+msgctxt "WritanWindow"
+msgid "Section break"
+msgstr "Sectie-einde"
+
+msgctxt "WritanWindow"
+msgid "Find previous"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Ancient symbols"
+msgstr "Antieke symbolen"
+
+#, fuzzy
+msgctxt "WritanSettingsWindow"
+msgid "AutoFormat as you type"
+msgstr "AutoOpmaak tijdens typen"
+
+msgctxt "UnicodeBlocks"
+msgid "Common Indic number forms"
+msgstr "Gemeenschappelijke Indische nummervormen"
+
+msgctxt "WritanWindow"
+msgid "Table"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Split cell"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Buginese"
+msgstr "Buginees"
+
+msgctxt "UnicodeBlocks"
+msgid "Telugu"
+msgstr "Telugu"
+
+msgctxt "WritanWindow"
+msgid "Bookmark…"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Cyrillic supplement"
+msgstr "Cyrillisch (toevoegsel)"
+
+msgctxt "Chart data"
+msgid "OK"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Words: %words%\nCharacters: %characters%\nPages: %pages%"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Supplementary private use area A"
+msgstr "Toegevoegde ruimte A voor persoonlijk gebruik"
+
+msgctxt "UnicodeBlocks"
+msgid "Miscellaneous symbols and pictographs"
+msgstr "Diverse symbolen en pictogrammen"
+
+msgctxt "WritanWindow"
+msgid "Table…"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Phags-pa"
+msgstr "Phagspa"
+
+#, fuzzy
+msgctxt "WritanWindow"
+msgid "Layout"
+msgstr "Indeling"
+
+msgctxt "UnicodeBlocks"
+msgid "Nabataean"
+msgstr "Nabateeërs"
+
+msgctxt "WritanWindow"
+msgid "Ruler"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Don't save"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Samaritan"
+msgstr "Samaritaan"
+
+msgctxt "UnicodeBlocks"
+msgid "Tibetan"
+msgstr "Tibetaans"
+
+msgctxt "WritanWindow"
+msgid "Line"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Margins"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Wrap"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "Page size, units, default font and author name"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "The spelling check is complete."
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "File changed"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Tags"
+msgstr "Tags"
+
+msgctxt "SidePanel"
+msgid "Lock aspect ratio"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Tai Viet"
+msgstr "Tai Viet"
+
+msgctxt "WritanWindow"
+msgid "Footnote"
+msgstr ""
+
+#, fuzzy
+msgctxt "WritanSettingsWindow"
+msgid "Add"
+msgstr "Toevoegen"
+
+msgctxt "SidePanel"
+msgid "A5"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "Inches"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Georgian supplement"
+msgstr "Georgisch (toevoeging)"
+
+msgctxt "WritanWindow"
+msgid "Rectangle"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Tagalog"
+msgstr "Tagalog"
+
+msgctxt "SidePanel"
+msgid "Color"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Medium"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Check spelling as you type"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Paste"
+msgstr ""
+
+msgctxt "DocumentLayout"
+msgid "above"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Character"
+msgstr ""
+
+msgctxt "Templates"
+msgid "[Dates]. [Type what you did and what you achieved]"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "OK"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Thick"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Save as…"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "General punctuation"
+msgstr "Algemene leestekens"
+
+msgctxt "Templates"
+msgid "Contents, headings, a chart"
+msgstr ""
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Largest only"
+msgstr "Alleen grootste kant"
+
+msgctxt "WritanWindow"
+msgid "Line spacing"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Cyrillic extended B"
+msgstr "Cyrillisch (uitgebreid) B"
+
+msgctxt "UnicodeBlocks"
+msgid "Glagotic"
+msgstr "Glagotisch"
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Horizontal"
+msgstr "Horizontaal"
+
+msgctxt "WritanSettingsWindow"
+msgid "Changes and comments"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Cells"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Find and replace…"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "No line"
+msgstr ""
+
+msgctxt "CharacterView"
+msgid "Copy as escaped byte string"
+msgstr "Kopiëren als escaped byte string"
+
+msgctxt "UnicodeBlocks"
+msgid "Tai Xuan Jing symbols"
+msgstr "Symbolen in Tai Xuan Jing"
+
+msgctxt "UnicodeBlocks"
+msgid "Hiragana"
+msgstr "Hiragana"
+
+msgctxt "UnicodeBlocks"
+msgid "Tagbanwa"
+msgstr "Tagbanwa"
+
+msgctxt "WritanWindow"
+msgid "Actual size"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Accept all changes"
+msgstr ""
+
+msgctxt "CharacterView"
+msgid "Copy character"
+msgstr "Karakter kopiëren"
+
+msgctxt "UnicodeBlocks"
+msgid "Hangul Jamo"
+msgstr "Hangul Jamo"
+
+msgctxt "Templates"
+msgid "Addresses, date, greeting"
+msgstr ""
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Move with text"
+msgstr "Met tekst meebewegen"
+
+msgctxt "UnicodeBlocks"
+msgid "Phaistos disc"
+msgstr "Schijf van Phaistos"
+
+msgctxt "WritanWindow"
+msgid "Decrease indent"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "fields"
+msgstr ""
+
+#, fuzzy
+msgctxt "WritanWindow"
+msgid "tOGGLE cASE"
+msgstr "hOOFDLETTERS wISSELEN"
+
+msgctxt "SidePanel"
+msgid "Italic"
+msgstr ""
+
+#, fuzzy
+msgctxt "WritanSettingsWindow"
+msgid "AutoCorrect"
+msgstr "AutoCorrectie"
+
+msgctxt "UnicodeBlocks"
+msgid "Enclosed alphanumerics"
+msgstr "Alfanumeriek omcirkeld"
+
+msgctxt "UnicodeBlocks"
+msgid "Ethiopic"
+msgstr "Ethiopisch"
+
+msgctxt "UnicodeBlocks"
+msgid "Thaana"
+msgstr "Thaana"
+
+msgctxt "WritanWindow"
+msgid "first-page and even-page headers and footers"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Byzantine musical symbols"
+msgstr "Byzantijnse muzieksymbolen"
+
+msgctxt "UnicodeBlocks"
+msgid "Gujarati"
+msgstr "Gujarati"
+
+msgctxt "SidePanel"
+msgid "Arrow"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Align"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Rich text"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Writan can't read this template."
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Symbols for legacy computing"
+msgstr "Symbolen voor legacy computing"
+
+msgctxt "SidePanel"
+msgid "Thin"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Rows"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Elbasan"
+msgstr "Elbasan"
+
+msgctxt "WritanWindow"
+msgid "Next misspelling"
+msgstr ""
+
+msgctxt "Spelling"
+msgid "Don't check"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Hyphenation"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Hangul compatibility Jamo"
+msgstr "Uitwisselbare Hangul Jamo"
+
+msgctxt "WritanWindow"
+msgid "None"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "embedded objects"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Nüshu"
+msgstr "Nüshu"
+
+msgctxt "PageView"
+msgid "Resolved"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "CJK radicals supplement"
+msgstr "CJK radicalen (toevoegsel)"
+
+msgctxt "UnicodeBlocks"
+msgid "Sogdian"
+msgstr "Sogdian"
+
+msgctxt "UnicodeBlocks"
+msgid "Cyrillic extended A"
+msgstr "Cyrillisch (uitgebreid) A"
+
+msgctxt "UnicodeBlocks"
+msgid "New Tai Lue"
+msgstr "Nieuw Tai Lue"
+
+msgctxt "Templates"
+msgid "[Subject]"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Numbered list"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Body text"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "Font"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Legend"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Insert column left"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Limbu"
+msgstr "Limbu"
+
+msgctxt "UnicodeBlocks"
+msgid "Kanbun"
+msgstr "Kanbun"
+
+#, fuzzy
+msgctxt "WritanWindow"
+msgid "Capitalize Each Word"
+msgstr "Elk Woord Met Een Hoofdletter"
+
+msgctxt "WritanWindow"
+msgid "Image…"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Emoticons"
+msgstr "Emoticons"
+
+msgctxt "UnicodeBlocks"
+msgid "CJK symbols and punctuation"
+msgstr "Symbolen en interpunctie in CJK"
+
+msgctxt "UnicodeBlocks"
+msgid "Tirhuta"
+msgstr "Tirhuta"
+
+msgctxt "UnicodeBlocks"
+msgid "Miscellaneous mathematical symbols B"
+msgstr "Gevarieerde wiskundige symbolen B"
+
+msgctxt "WritanWindow"
+msgid "Undo"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Dogra"
+msgstr "Dogra"
+
+msgctxt "WritanWindow"
+msgid "There is no printer that saves PDF files. Add one with the \"Save as PDF\" type in Printers."
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Arabic supplement"
+msgstr "Arabisch (toevoegsel)"
+
+msgctxt "UnicodeBlocks"
+msgid "Hanunoo"
+msgstr "Hanunóo"
+
+msgctxt "SidePanel"
+msgid "Left, middle"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Hebrew"
+msgstr "Hebreeuws"
+
+msgctxt "SidePanel"
+msgid "Borders"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Review"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Right indent"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Text"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Justify"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Yezidi"
+msgstr "Yezidi"
+
+msgctxt "SidePanel"
+msgid "Bold italic"
+msgstr ""
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Behind text"
+msgstr "Achter tekst"
+
+msgctxt "UnicodeBlocks"
+msgid "Linear B ideograms"
+msgstr "Lineair-B-ideogrammen"
+
+msgctxt "WritanWindow"
+msgid "Find and replace"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Sharada"
+msgstr "Sharada"
+
+msgctxt "Templates"
+msgid "Results"
+msgstr ""
+
+#, fuzzy
+msgctxt "SymbolWindow"
+msgid "Recently used symbols"
+msgstr "Recent gebruikte symbolen"
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Tight"
+msgstr "Contour"
+
+msgctxt "WritanWindow"
+msgid "View"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Document"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Linear A"
+msgstr "Linear A"
+
+msgctxt "SidePanel"
+msgid "Insert left"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "CJK compatibility ideographs Supplement"
+msgstr "Uitwisselbare CJK-ideogrammen (toevoegsel)"
+
+msgctxt "WritanWindow"
+msgid "Print…"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Bopomofo extended"
+msgstr "Bopomofo (uitgebreid)"
+
+msgctxt "WritanWindow"
+msgid "SmartArt"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Bassa Vah"
+msgstr "Bassa Vah"
+
+msgctxt "UnicodeBlocks"
+msgid "Georgian extended"
+msgstr "Georgisch uitgebreid"
+
+msgctxt "WritanWindow"
+msgid "Save as PDF…"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Character styles"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Writan can't keep %list%. They will be removed when you save."
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Show comments"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Mathematical alphanumeric symbols"
+msgstr "Wiskundige alfanumerische symbolen"
+
+#, fuzzy
+msgctxt "WritanSettingsWindow"
+msgid "Replace text as you type"
+msgstr "Tekst vervangen tijdens typen"
+
+msgctxt "UnicodeBlocks"
+msgid "Coptic"
+msgstr "Koptisch"
+
+msgctxt "UnicodeBlocks"
+msgid "Masaram Gondi"
+msgstr "Masaram Gondi"
+
+msgctxt "WritanApp"
+msgid "Title"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Previous change"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Vertical forms"
+msgstr "Verticale vormen"
+
+msgctxt "WritanWindow"
+msgid "Insert table"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Size"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Miscellaneous mathematical symbols A"
+msgstr "Gevarieerde wiskundige symbolen A"
+
+msgctxt "Chart data"
+msgid "Remove row"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Next change"
+msgstr ""
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Page"
+msgstr "Pagina"
+
+msgctxt "UnicodeBlocks"
+msgid "Hangul syllables"
+msgstr "Hangul-lettergrepen"
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Top and bottom"
+msgstr "Boven en onder"
+
+msgctxt "Templates"
+msgid "[Type your summary here]"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Kaithi"
+msgstr "Kaithi"
+
+msgctxt "WritanWindow"
+msgid "No style"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Psalter Pahlavi"
+msgstr "Psalter Pahlavi"
+
+msgctxt "WritanSettingsWindow"
+msgid "New documents"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Newa"
+msgstr "Newa"
+
+#, fuzzy
+msgctxt "WritanSettingsWindow"
+msgid "Delete"
+msgstr "Verwijderen"
+
+msgctxt "SidePanel"
+msgid "Legal"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "table rows over the limit"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "There's already a template called \"%name%\". Replace it?"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Purple"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Rumi numeral symbols"
+msgstr "Rumi cijfersymbolen"
+
+msgctxt "Templates"
+msgid "[Dates]"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Cham"
+msgstr "Cham"
+
+msgctxt "Templates"
+msgid "[Your name]"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Page {page}"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Cyrillic"
+msgstr "Cyrilisch"
+
+msgctxt "UnicodeBlocks"
+msgid "Makasar"
+msgstr "Makasar"
+
+msgctxt "UnicodeBlocks"
+msgid "Palmyrene"
+msgstr "Palmyrene"
+
+#, fuzzy
+msgctxt "Chrome"
+msgid "Replace"
+msgstr "Vervangen"
+
+msgctxt "UnicodeBlocks"
+msgid "Shavian"
+msgstr "Shavian"
+
+msgctxt "WritanWindow"
+msgid "Font"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Contents"
+msgstr ""
+
+msgctxt "Templates"
+msgid "[Report title]"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "A bookmark with this name already exists."
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Ancient Greek musical notation"
+msgstr "Oud-Griekse muzieknotatie"
+
+msgctxt "UnicodeBlocks"
+msgid "Ethiopic supplement"
+msgstr "Ethiopisch (toevoegsel)"
+
+msgctxt "WritanWindow"
+msgid "Link…"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Save"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "OK"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Zoom in"
+msgstr ""
+
+msgctxt "Chrome"
+msgid "Next"
+msgstr ""
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Fix position on page"
+msgstr "Positie op pagina vastzetten"
+
+msgctxt "WritanWindow"
+msgid "Table of contents"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Yijing hexagram symbols"
+msgstr "Yijing-hexagramsymbolen"
+
+msgctxt "UnicodeBlocks"
+msgid "Ottoman Siyaq numbers"
+msgstr "Ottomaanse Siyaq-cijfers"
+
+msgctxt "UnicodeBlocks"
+msgid "Ideographic symbols and punctuation"
+msgstr "Ideografische symbolen en interpunctie"
+
+msgctxt "UnicodeBlocks"
+msgid "Tifinagh"
+msgstr "Tifinagh"
+
+msgctxt "WritanWindow"
+msgid "Italic"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Musical symbols"
+msgstr "Muzikale symbolen"
+
+msgctxt "UnicodeBlocks"
+msgid "Bamum supplement"
+msgstr "Bamum supplement"
+
+msgctxt "UnicodeBlocks"
+msgid "IPA extensions"
+msgstr "IPA (uitbreidingen)"
+
+msgctxt "UnicodeBlocks"
+msgid "Cherokee supplement"
+msgstr "Cherokee (toevoeging)"
+
+msgctxt "UnicodeBlocks"
+msgid "N'Ko"
+msgstr "N'Ko"
+
+msgctxt "WritanWindow"
+msgid "Style %number%"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Create"
+msgstr ""
+
+#, fuzzy
+msgctxt "WritanWindow"
+msgid "Change case"
+msgstr "Hoofdlettergebruik wijzigen"
+
+msgctxt "UnicodeBlocks"
+msgid "Supplemental arrows C"
+msgstr "Supplementele pijlen C"
+
+msgctxt "Chrome"
+msgid "Page %page% of %pages%"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Letter"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Landscape"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Insert below"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Combining diacritical marks for symbols"
+msgstr "Combinerende diakritische tekens voor symbolen"
+
+msgctxt "SidePanel"
+msgid "Type"
+msgstr ""
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Both sides"
+msgstr "Beide kanten"
+
+msgctxt "SidePanel"
+msgid "Title"
+msgstr ""
+
+msgctxt "PageView"
+msgid "Open"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Cherokee"
+msgstr "Cherokee"
+
+msgctxt "Templates"
+msgid "Report"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Old Hungarian"
+msgstr "Oud-Hongaars"
+
+msgctxt "UnicodeBlocks"
+msgid "Meroitic cursive"
+msgstr "Meroitisch cursief"
+
+msgctxt "Chrome"
+msgid "Replace all"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Ahom"
+msgstr "Ahom"
+
+msgctxt "SidePanel"
+msgid "Show"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Rows:"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Right"
+msgstr ""
+
+#, fuzzy
+msgctxt "SymbolWindow"
+msgid "Close"
+msgstr "Sluiten"
+
+msgctxt "WritanWindow"
+msgid "Bold"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Early Dynastic Cuneiform"
+msgstr "Vroegdynastisch spijkerschrift"
+
+msgctxt "WritanWindow"
+msgid "Writan can't read this picture."
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Yellow"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Side panel"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Kannada"
+msgstr "Kannada"
+
+msgctxt "UnicodeBlocks"
+msgid "Brahmi"
+msgstr "Brahmi"
+
+msgctxt "UnicodeBlocks"
+msgid "Lydian"
+msgstr "Lydisch"
+
+msgctxt "SidePanel"
+msgid "Banded rows"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Open"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Hatran"
+msgstr "Hatran"
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Wrap text"
+msgstr "Tekstterugloop"
+
+msgctxt "UnicodeBlocks"
+msgid "Glagolitic supplement"
+msgstr "Glagolitisch (toevoeging)"
+
+msgctxt "UnicodeBlocks"
+msgid "Elymaic"
+msgstr "Elymaic"
+
+msgctxt "UnicodeBlocks"
+msgid "CJK unified ideographs"
+msgstr "CJK-ideogrammen (verenigd)"
+
+msgctxt "UnicodeBlocks"
+msgid "Supplemental arrows B"
+msgstr "Toegevoegde pijlen B"
+
+msgctxt "WritanApp"
+msgid "Words"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "Centimeters"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Enclosed alphanumeric supplement"
+msgstr "Ingesloten alfanumeriek supplement"
+
+msgctxt "SidePanel"
+msgid "Left, bottom"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Phonetic extensions"
+msgstr "Fonetische uitbreidingen"
+
+msgctxt "WritanSettingsWindow"
+msgid "A4"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Batak"
+msgstr "Batak"
+
+msgctxt "WritanWindow"
+msgid "Page setup…"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Alt text"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Ethiopic extended A"
+msgstr "Ethiopisch uitgebreid A"
+
+msgctxt "UnicodeBlocks"
+msgid "Mahjong tiles"
+msgstr "Mahjongstenen"
+
+#. Short for inches
+msgctxt "Preferences"
+msgid "in"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Green"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Sinhala Archaic numbers"
+msgstr "Sinhala archaïsche getallen"
+
+msgctxt "UnicodeBlocks"
+msgid "Syloti Nagri"
+msgstr "Syloti Nagri"
+
+msgctxt "UnicodeBlocks"
+msgid "Latin-1 supplement"
+msgstr "Latijns-1 (toevoeging)"
+
+msgctxt "SidePanel"
+msgid "Left"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Width"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Link"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Khojki"
+msgstr "Khojki"
+
+msgctxt "SidePanel"
+msgid "Bold"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "Text"
+msgstr ""
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "In front of text"
+msgstr "Voor tekst"
+
+msgctxt "UnicodeBlocks"
+msgid "Kayah Li"
+msgstr "Kayah Li"
+
+msgctxt "Templates"
+msgid "[Type your introduction here]"
+msgstr ""
+
+msgctxt "PageView"
+msgid "Edit"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Osmanya"
+msgstr "Osmanya"
+
+msgctxt "WritanWindow"
+msgid "Bigger"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Small form variants"
+msgstr "Kleine vormvarianten"
+
+msgctxt "SidePanel"
+msgid "Right, middle"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Arrows"
+msgstr "Pijlen"
+
+msgctxt "UnicodeBlocks"
+msgid "Tangut supplement"
+msgstr "Tangut supplement"
+
+msgctxt "SidePanel"
+msgid "Letter"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Phoenician"
+msgstr "Fenicisch"
+
+msgctxt "SidePanel"
+msgid "Other"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "File"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "None"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Numbers"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Supplemental arrows A"
+msgstr "Toegevoegde pijlen A"
+
+msgctxt "UnicodeBlocks"
+msgid "Rejang"
+msgstr "Redjang"
+
+msgctxt "UnicodeBlocks"
+msgid "Number forms"
+msgstr "Cijfervormen"
+
+#, fuzzy
+msgctxt "WritanWindow"
+msgid "UPPERCASE"
+msgstr "HOOFDLETTERS"
+
+msgctxt "WritanApp"
+msgid "unsupported file type"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Hyphenate this paragraph"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "grouped drawings"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Avestan"
+msgstr "Avestan"
+
+#, fuzzy
+msgctxt "WritanWindow"
+msgid "pictures centered or at the bottom of the page"
+msgstr "afbeeldingen gecentreerd of onderaan de pagina"
+
+msgctxt "UnicodeBlocks"
+msgid "Symbols and pictographs extended A"
+msgstr "Symbolen en pictogrammen uitgebreid A"
+
+msgctxt "UnicodeBlocks"
+msgid "Arabic"
+msgstr "Arabisch"
+
+#, fuzzy
+msgctxt "WritanWindow"
+msgid "Close"
+msgstr "Sluiten"
+
+msgctxt "SidePanel"
+msgid "Header and footer"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Khmer symbols"
+msgstr "Khmersymbolen"
+
+msgctxt "UnicodeBlocks"
+msgid "Wancho"
+msgstr "Wancho"
+
+msgctxt "UnicodeBlocks"
+msgid "Box drawing"
+msgstr "Kadertekens"
+
+msgctxt "Templates"
+msgid "Dear [Recipient],"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Experience"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Egyptian hieroglyphs"
+msgstr "Egyptische hiërogliefen"
+
+msgctxt "WritanWindow"
+msgid "Writan - %document%"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Summary"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Vai"
+msgstr "Vai"
+
+msgctxt "Chart data"
+msgid "Remove series"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Insert column right"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Old Sogdian"
+msgstr "Oud Sogdian"
+
+msgctxt "UnicodeBlocks"
+msgid "Devanagari extended"
+msgstr "Devanagari uitgebreid"
+
+msgctxt "WritanWindow"
+msgid "Delete table"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Reject change"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Lao"
+msgstr "Laotiaans"
+
+msgctxt "WritanSettingsWindow"
+msgid "Files"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Regular"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Writan closed unexpectedly. Recover the unsaved document?"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Couldn't open \"%name%\": %error%"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Couldn't save \"%name%\": %error%"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Profile, experience, skills"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "Name"
+msgstr ""
+
+msgctxt "Templates"
+msgid "[Street address]"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "All"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Tamil"
+msgstr "Tamil"
+
+#, fuzzy
+msgctxt "SymbolWindow"
+msgid "Search"
+msgstr "Zoeken"
+
+msgctxt "UnicodeBlocks"
+msgid "Lisu"
+msgstr "Lisu"
+
+msgctxt "WritanWindow"
+msgid "Select all"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Navy"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Insert right"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Myanmar extended B"
+msgstr "Myanmar uitgebreid B"
+
+msgctxt "SidePanel"
+msgid "Rectangle"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Insert above"
+msgstr ""
+
+#, fuzzy
+msgctxt "WritanWindow"
+msgid "Column break"
+msgstr "Kolomeinde"
+
+msgctxt "UnicodeBlocks"
+msgid "Chakma"
+msgstr "Chakma"
+
+msgctxt "WritanWindow"
+msgid "Put numbers in the table to make a chart."
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "charts"
+msgstr ""
+
+msgctxt "DocumentLayout"
+msgid "No headings yet"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Cuneiform"
+msgstr "Spijkerschrift"
+
+msgctxt "UnicodeBlocks"
+msgid "Alphabetic presentation forms"
+msgstr "Alfabetische presentatievormen"
+
+msgctxt "UnicodeBlocks"
+msgid "Letterlike symbols"
+msgstr "Letterachtige symbolen"
+
+msgctxt "WritanWindow"
+msgid "Edit"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Document %number%"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Spacing modifier letters"
+msgstr "Spatie-modifierletters"
+
+msgctxt "WritanApp"
+msgid "A native word processor."
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Unified Canadian Aboriginal syllabics"
+msgstr "Verenigde Canadese inheemse syllabics "
+
+msgctxt "SidePanel"
+msgid "A4"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Shape"
+msgstr ""
+
+msgctxt "PageView"
+msgid "Open this link?\n\n"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Page number"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Remove link"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Bopomofo"
+msgstr "Bopomofo"
+
+msgctxt "UnicodeBlocks"
+msgid "Mathematical operators"
+msgstr "Wiskundige functiesymbolen"
+
+msgctxt "UnicodeBlocks"
+msgid "Variation selectors supplement"
+msgstr "Variatieselector (toevoegsel)"
+
+msgctxt "WritanApp"
+msgid "OpenDocument and Word"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Supplemental mathematical operators"
+msgstr "Toegevoegde wiskundige operatoren"
+
+msgctxt "UnicodeBlocks"
+msgid "Sinhala"
+msgstr "Singalees"
+
+msgctxt "Chart data"
+msgid "Add row"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "Letter"
+msgstr ""
+
+msgctxt "Templates"
+msgid "[Recipient name]"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Old North Arabian"
+msgstr "Oud Noord-Arabisch"
+
+msgctxt "UnicodeBlocks"
+msgid "Ugaritic"
+msgstr "Ugaritisch"
+
+#. Short for points
+msgctxt "Preferences"
+msgid "pt"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Mende Kikakui"
+msgstr "Mende Kikakui"
+
+msgctxt "UnicodeBlocks"
+msgid "Geometric shapes extended"
+msgstr "Geometrische figuren uitbreiding"
+
+msgctxt "UnicodeBlocks"
+msgid "Tamil supplement"
+msgstr "Tamil-supplement"
+
+msgctxt "PageView"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Combining diacritical marks extended"
+msgstr "Uitgebreide combinatie van diakritische tekens"
+
+#, fuzzy
+msgctxt "PageView"
+msgid "Delete"
+msgstr "Verwijderen"
+
+msgctxt "UnicodeBlocks"
+msgid "Syriac"
+msgstr "Syrisch"
+
+msgctxt "WritanSettingsWindow"
+msgid "Writan settings"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Vedic extensions"
+msgstr "Vedische extensies"
+
+msgctxt "UnicodeBlocks"
+msgid "Myanmar extended A"
+msgstr "Myanmar uitgebreid A"
+
+msgctxt "PageView"
+msgid "Reply"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Skills"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Word document"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Arabic mathematical alphabetic symbols"
+msgstr "Arabische wiskundige alfabetische symbolen"
+
+msgctxt "UnicodeBlocks"
+msgid "Miscellaneous symbols and arrows"
+msgstr "gevarieerde symbolen en pijlen"
+
+msgctxt "UnicodeBlocks"
+msgid "Kharoshthi"
+msgstr "Kharoshthi"
+
+msgctxt "SidePanel"
+msgid "Top"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Grantha"
+msgstr "Grantha"
+
+msgctxt "UnicodeBlocks"
+msgid "Yi Radicals"
+msgstr "Yi-basiskarakters"
+
+msgctxt "UnicodeBlocks"
+msgid "Armenian"
+msgstr "Armeens"
+
+#. Short for centimeters
+msgctxt "Preferences"
+msgid "cm"
+msgstr ""
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Paragraph"
+msgstr "Alinea"
+
+msgctxt "SidePanel"
+msgid "Merge cells"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "CJK compatibility ideographs"
+msgstr "Uitwisselbare CJK-ideogrammen"
+
+msgctxt "UnicodeBlocks"
+msgid "Meetei Mayek"
+msgstr "Meetei Mayek"
+
+msgctxt "WritanWindow"
+msgid "Zoom out"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Redo"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Size"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "About Writan"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Latin extended additional"
+msgstr "Latijns (uitgebreid additioneel)"
+
+msgctxt "PageView"
+msgid "Resolve"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Name:"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Combining diacritical marks"
+msgstr "Combinerende diakretische tekens"
+
+msgctxt "Chrome"
+msgid "{0, plural, one{# word} other{# words}}"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Khmer"
+msgstr "Khmer"
+
+msgctxt "WritanWindow"
+msgid "Page {page} of {count}"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Hangul Jamo extended B"
+msgstr "Hangul Jamo verlengd B"
+
+msgctxt "Chart data"
+msgid "Chart data"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "CJK unified ideographs extension F"
+msgstr "CJK verenigde ideografen extensie F"
+
+msgctxt "UnicodeBlocks"
+msgid "Supplemental Symbols and Pictographs"
+msgstr "Aanvullende symbolen en pictografisch schrift"
+
+msgctxt "UnicodeBlocks"
+msgid "Devanagari"
+msgstr "Devanagari"
+
+msgctxt "WritanWindow"
+msgid "comments"
+msgstr ""
+
+msgctxt "Templates"
+msgid "[Type your letter here]"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Runic"
+msgstr "Runen"
+
+msgctxt "SidePanel"
+msgid "Right, bottom"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Highlight"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Mongolian supplement"
+msgstr "Mongools supplement"
+
+msgctxt "UnicodeBlocks"
+msgid "Khudawadi"
+msgstr "Khudawadi"
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Position"
+msgstr "Positie"
+
+msgctxt "Templates"
+msgid "Conclusion"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Anatolian hieroglyphs"
+msgstr "Anatolische hiërogliefen"
+
+msgctxt "WritanWindow"
+msgid "Merge cells"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Blue"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Line break"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Basic Latin"
+msgstr "Basis-Latijns"
+
+msgctxt "UnicodeBlocks"
+msgid "Greek and Coptic"
+msgstr "Grieks en Koptisch"
+
+msgctxt "WritanWindow"
+msgid "Left"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Reload"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Bullets"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Center, top"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Kangxi radicals"
+msgstr "Kangxi-basiskarakters"
+
+msgctxt "WritanWindow"
+msgid "Text color"
+msgstr ""
+
+#, fuzzy
+msgctxt "WritanWindow"
+msgid "Replace"
+msgstr "Vervangen"
+
+msgctxt "SidePanel"
+msgid "Text"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Ellipse"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Paragraph styles"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Caption"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Ornamental dingbats"
+msgstr "Sier dingbats"
+
+msgctxt "UnicodeBlocks"
+msgid "Egyptian hieroglyph format controls"
+msgstr "Besturingselementen in Egyptische hiërogliefindeling"
+
+msgctxt "UnicodeBlocks"
+msgid "Manichaean"
+msgstr "Manichaean"
+
+msgctxt "WritanWindow"
+msgid "Insert table…"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Table"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "New comment"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Shading"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Smaller"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Miscellaneous technical"
+msgstr "Technisch (gevarieerd)"
+
+msgctxt "WritanWindow"
+msgid "Show:"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Braille patterns"
+msgstr "Braille-patronen"
+
+msgctxt "SidePanel"
+msgid "Orientation"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Save as template…"
+msgstr ""
+
+msgctxt "SidePanel"
+msgid "Indent"
+msgstr ""
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Margin"
+msgstr "Marge"
+
+msgctxt "UnicodeBlocks"
+msgid "Gunjala Gondi"
+msgstr "Gunjala Gondi"
+
+msgctxt "UnicodeBlocks"
+msgid "Hangul Jamo extended A"
+msgstr "Hangul Jamo verlengd A"
+
+msgctxt "SidePanel"
+msgid "Header"
+msgstr ""
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Vertical"
+msgstr "Verticaal"
+
+#, fuzzy
+msgctxt "SidePanel"
+msgid "Distance from the top"
+msgstr "Afstand vanaf boven"
+
+msgctxt "UnicodeBlocks"
+msgid "Phonetic extensions supplement"
+msgstr "Fonetische uitbreidingen (toevoegsel)"
+
+msgctxt "UnicodeBlocks"
+msgid "CJK unified ideographs extension E"
+msgstr "CJK-uitbreiding voor verenigde ideogrammen E"
+
+msgctxt "UnicodeBlocks"
+msgid "Old Persian"
+msgstr "Oud-Persisch"
+
+msgctxt "WritanSettingsWindow"
+msgid "Page size"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Right"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Malayalam"
+msgstr "Malayalam"
+
+msgctxt "WritanApp"
+msgid "R5 document"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Old South Arabian"
+msgstr "Oud Zuid-Arabisch"
+
+msgctxt "Templates"
+msgid "[Job title], [Employer]"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Marchen"
+msgstr "Marchen"
+
+msgctxt "WritanWindow"
+msgid "Track changes"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Recover"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Control pictures"
+msgstr "Controle-afbeeldingen"
+
+msgctxt "UnicodeBlocks"
+msgid "Tai Tham"
+msgstr "Tai Tham"
+
+msgctxt "WritanApp"
+msgid "Writan closed unexpectedly. Recover %count% unsaved documents?"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Language"
+msgstr ""
+
+msgctxt "Chrome"
+msgid "Whole words"
+msgstr ""
+
+msgctxt "WritanSettingsWindow"
+msgid "General"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Sutton SignWriting"
+msgstr "Sutton SignWriting"
+
+msgctxt "Templates"
+msgid "Education"
+msgstr ""
+
+msgctxt "Chrome"
+msgid "Previous"
+msgstr ""
+
+msgctxt "Templates"
+msgid "Blank"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Language"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Siddham"
+msgstr "Siddham"
+
+msgctxt "Chrome"
+msgid "Zoom out"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "Keep mine"
+msgstr ""
+
+msgctxt "UnicodeBlocks"
+msgid "Combining half marks"
+msgstr "Combinerende halve tekens"
+
+msgctxt "UnicodeBlocks"
+msgid "CJK strokes"
+msgstr "CJK-karakterlijnen"

@@ -321,12 +321,24 @@ private:
 			// The tracked changes, comments and their switch of `other`
 			// (round 6).
 			void				_CopyReview(const BDocument& other);
+			// The fields _ArchiveShared() writes and the default text of
+			// `other`, without its sections and kept parts: all that an edit
+			// of a few blocks needs beside them.
+			status_t			_CopyShared(const BDocument& other);
 
 			struct Data;
 
 			Data*				fData;
 			uint32				_reserved[4];
 };
+
+
+// Added 4 Dec 2026. A text_run_array from `size` bytes of flattened runs
+// (BTextView::FlattenRunArray(), the "text_run_array" of the clipboard and
+// of styled text), or NULL when they are not that. The number of runs is
+// checked against `size` first, which BTextView::UnflattenRunArray() does
+// not. Free it with BTextView::FreeRunArray().
+text_run_array*		unflatten_run_array(const void* data, size_t size);
 
 
 }	// namespace BDocumentKit

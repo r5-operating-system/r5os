@@ -1,0 +1,290 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+"""Tracker clean-up round 1 in QEMU (#3588, #3214, #3493, #3814, and the
+crash checks #1873 and #3481), on a private copy of r5-os.image.
+
+  1. copies IMAGE to OUT/tracker.image and plants, with bfs_shell,
+     scripts/tracker-cleanup-guest.sh as /boot/home/trtest, a
+     UserBootscript that starts it after Sign in, and a debug_server
+     setting that saves a crash report on the Desktop;
+  2. boots QEMU (KVM, usb-tablet, serial to OUT/serial.log, QMP), presses
+     Enter at Sign in, and follows the guest's "trtest:" lines;
+  3. stops its own QEMU and copies the syslog, the guest's notes and any
+     crash report to OUT.
+
+Usage: scripts/qemu-tracker-cleanup.py IMAGE OUT
+"""
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+sys.stdout.reconfigure(line_buffering=True)
+
+HAIKU = "/home/nickr/r5os/haiku"
+BFS = (HAIKU + "/generated.x86_64/objects/linux/x86_64/release/tools/"
+       "bfs_shell/bfs_shell")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# TRTEST_GUEST picks another guest script, such as
+# scripts/tracker-conflict-guest.sh.
+GUEST = os.environ.get("TRTEST_GUEST") or os.path.join(
+    ROOT, "scripts", "tracker-cleanup-guest.sh")
+
+
+def bfs(image, commands):
+    text = "\n".join(commands + ["quit"]) + "\n"
+    run = subprocess.run([BFS, image], input=text, capture_output=True,
+                         text=True, timeout=120)
+    return run.stdout + run.stderr
+
+
+class Qmp:
+    def __init__(self, path):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        for _ in range(200):
+            try:
+                self.sock.connect(path)
+                break
+            except OSError:
+                time.sleep(0.1)
+        self.file = self.sock.makefile("rw")
+        self.file.readline()
+        self.call("qmp_capabilities")
+        self.width, self.height = 1024, 768
+
+    def call(self, command, **arguments):
+        message = {"execute": command}
+        if arguments:
+            message["arguments"] = arguments
+        self.file.write(json.dumps(message) + "\n")
+        self.file.flush()
+        while True:
+            reply = json.loads(self.file.readline())
+            if "return" in reply or "error" in reply:
+                return reply
+
+    def key(self, name):
+        self.call("send-key", keys=[{"type": "qcode", "data": name}])
+
+    def hold(self, name, down):
+        self.call("input-send-event", events=[
+            {"type": "key", "data": {"down": down,
+                                     "key": {"type": "qcode", "data": name}}}])
+
+    def move(self, x, y):
+        self.call("input-send-event", events=[
+            {"type": "abs", "data": {"axis": "x",
+                                     "value": int(x * 32767 / self.width)}},
+            {"type": "abs", "data": {"axis": "y",
+                                     "value": int(y * 32767 / self.height)}}])
+
+    def click(self, x, y):
+        self.move(x, y)
+        time.sleep(0.4)
+        for down in (True, False):
+            self.call("input-send-event", events=[
+                {"type": "btn", "data": {"button": "left", "down": down}}])
+            time.sleep(0.1)
+
+    def rclick(self, x, y):
+        self.move(x, y)
+        time.sleep(0.4)
+        for down in (True, False):
+            self.call("input-send-event", events=[
+                {"type": "btn", "data": {"button": "right", "down": down}}])
+            time.sleep(0.1)
+
+    def drag(self, x1, y1, x2, y2):
+        self.move(x1, y1)
+        time.sleep(0.5)
+        self.call("input-send-event", events=[
+            {"type": "btn", "data": {"button": "left", "down": True}}])
+        time.sleep(0.5)
+        # a few small steps first: Tracker starts the drag only after the
+        # pointer has moved, and must have started it before the release
+        for step in range(1, 6):
+            self.move(x1 + 2 * step, y1 + 2 * step)
+            time.sleep(0.2)
+        time.sleep(1.0)
+        for step in range(1, 31):
+            self.move(x1 + (x2 - x1) * step / 30, y1 + (y2 - y1) * step / 30)
+            time.sleep(0.08)
+        time.sleep(1.5)
+        self.call("input-send-event", events=[
+            {"type": "btn", "data": {"button": "left", "down": False}}])
+        time.sleep(0.3)
+        self.move(x2 + 3, y2 + 3)
+
+    def dump(self, path):
+        self.call("screendump", filename=path)
+        time.sleep(0.3)
+        with open(path, "rb") as f:
+            head = f.read(32).split()
+        self.width, self.height = int(head[1]), int(head[2])
+
+
+def to_png(ppm):
+    try:
+        from PIL import Image
+        Image.open(ppm).save(ppm[:-4] + ".png")
+        os.remove(ppm)
+    except Exception as error:  # keep the PPM
+        print("png:", error)
+
+
+def main():
+    args = sys.argv[1:]
+    if len(args) != 2:
+        print(__doc__)
+        return 2
+    source, out = args
+    os.makedirs(out, exist_ok=True)
+    image = os.path.join(out, "tracker.image")
+    serial = os.path.join(out, "serial.log")
+    qmp_path = os.path.join(out, "qmp.sock")
+    for name in (serial, qmp_path):
+        if os.path.exists(name):
+            os.remove(name)
+
+    print("copying", source)
+    shutil.copyfile(source, image)
+    stage = os.path.join(out, "stage")
+    os.makedirs(stage, exist_ok=True)
+    with open(GUEST, newline="") as f:
+        guest = f.read().replace("\r\n", "\n")
+    files = {
+        "kernel": "syslog_time_stamps true\nsyslog_max_size 4M\n",
+        "UserBootscript": "#!/bin/sh\n/bin/sh /boot/home/trtest"
+                          " > /boot/home/trtest.txt 2>&1 &\n",
+        "debug_server": "default_action report\n",
+        "trtest": guest,
+    }
+    for name, text in files.items():
+        with open(os.path.join(stage, name), "w", newline="\n") as f:
+            f.write(text)
+    drivers = "myfs/home/config/settings/kernel/drivers"
+    boot = "myfs/home/config/settings/boot"
+    debug = "myfs/home/config/settings/system/debug_server"
+    planted = {
+        drivers + "/kernel": "kernel",
+        boot + "/UserBootscript": "UserBootscript",
+        debug + "/settings": "debug_server",
+        "myfs/home/trtest": "trtest",
+    }
+    # TRTEST_EXTRA: one more file for the guest, planted as /boot/home/<name>
+    extra = os.environ.get("TRTEST_EXTRA")
+    if extra:
+        name = os.path.basename(extra)
+        shutil.copyfile(extra, os.path.join(stage, name))
+        planted["myfs/home/" + name] = name
+    commands = ["mkdir myfs/home/config/settings/kernel", "mkdir " + drivers,
+                "mkdir " + boot, "mkdir myfs/home/config/settings/system",
+                "mkdir " + debug]
+    for target, name in planted.items():
+        commands += ["rm " + target, "cp :%s/%s %s" % (stage, name, target)]
+    text = bfs(image, commands)
+    if "Unmounting FS failed" in text:
+        print(text)
+        print("FAIL bfs_shell did not write the image")
+        return 1
+    got = bfs(image, ["cat " + boot + "/UserBootscript"])
+    if "trtest" not in got:
+        print(got)
+        print("FAIL the UserBootscript is not in the image")
+        return 1
+    print("planted")
+
+    qemu = subprocess.Popen([
+        "qemu-system-x86_64", "-name", "R5-tracker",
+        "-machine", "pc,accel=kvm", "-cpu", "host", "-m", "2048",
+        "-smp", "2", "-display", "none",
+        "-drive", "file=%s,format=raw,if=ide,index=0,media=disk" % image,
+        "-vga", "std", "-usb", "-device", "usb-tablet",
+        "-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0",
+        "-serial", "file:" + serial, "-qmp", "unix:%s,server,nowait"
+        % qmp_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    result = 1
+    try:
+        time.sleep(1)
+        qmp = Qmp(qmp_path)
+        seen = 0
+        next_enter = time.time() + 30
+        started = False
+        deadline = time.time() + 900
+        while time.time() < deadline:
+            time.sleep(0.3)
+            try:
+                with open(serial, errors="replace") as f:
+                    lines = [l.strip() for l in f if "trtest:" in l]
+            except OSError:
+                lines = []
+            if not started and time.time() >= next_enter:
+                qmp.key("ret")
+                next_enter = time.time() + 15
+            for line in lines[seen:]:
+                seen += 1
+                words = line[line.index("trtest:") + 7:].split()
+                if not words:
+                    continue
+                print(" ".join(words))
+                kind = words[0]
+                if kind == "start":
+                    started = True
+                    deadline = time.time() + 1800
+                elif kind == "shot":
+                    path = os.path.join(out, words[1] + ".ppm")
+                    qmp.dump(path)
+                    to_png(path)
+                elif kind == "click" and len(words) >= 3:
+                    qmp.click(float(words[1]), float(words[2]))
+                elif kind == "move" and len(words) >= 3:
+                    qmp.move(float(words[1]), float(words[2]))
+                elif kind == "rclick" and len(words) >= 3:
+                    qmp.rclick(float(words[1]), float(words[2]))
+                elif kind == "drag" and len(words) >= 5:
+                    qmp.drag(*[float(w) for w in words[1:5]])
+                elif kind == "key" and len(words) >= 2:
+                    qmp.key(words[1])
+                elif kind == "keys" and len(words) >= 2:
+                    qmp.call("send-key", keys=[{"type": "qcode", "data": k}
+                        for k in words[1:]])
+                elif kind == "done":
+                    result = 0
+                    deadline = 0
+                    break
+        if result != 0:
+            print("FAIL the guest did not finish")
+            qmp.dump(os.path.join(out, "last.ppm"))
+            to_png(os.path.join(out, "last.ppm"))
+        qmp.call("quit")
+    finally:
+        try:
+            qemu.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            qemu.kill()
+
+    bfs(image, ["cp myfs/system/var/log/syslog :%s/syslog.txt" % out,
+                "cp myfs/home/trtest.txt :%s/trtest.txt" % out,
+                "cp myfs/home/trtest-out/notes.txt :%s/notes.txt" % out])
+    for n in range(1, 6):
+        bfs(image, ["cp myfs/home/trtest-out/report-%d.txt :%s/report-%d.txt"
+                    % (n, out, n)])
+        if os.path.exists(os.path.join(out, "report-%d.txt" % n)):
+            print("crash report: report-%d.txt" % n)
+    try:
+        with open(os.path.join(out, "syslog.txt"), errors="replace") as f:
+            for line in f:
+                if "debug_server" in line or "crash" in line.lower():
+                    print("syslog:", line.rstrip())
+    except OSError:
+        print("no syslog")
+    return result
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

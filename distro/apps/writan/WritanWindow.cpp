@@ -19,6 +19,7 @@
 #include <DataIO.h>
 #include <Directory.h>
 #include <File.h>
+#include <FindDirectory.h>
 #include <FilePanel.h>
 #include <Language.h>
 #include <LayoutBuilder.h>
@@ -27,7 +28,9 @@
 #include <MenuItem.h>
 #include <MessageRunner.h>
 #include <MimeType.h>
+#include <Node.h>
 #include <NodeInfo.h>
+#include <fs_attr.h>
 
 #include <R5UI.h>
 #include <NodeMonitor.h>
@@ -36,6 +39,7 @@
 #include <PrintJob.h>
 #include <Roster.h>
 #include <ScrollView.h>
+#include <Spinner.h>
 #include <TextView.h>
 #include <TranslationUtils.h>
 #include <TranslatorFormats.h>
@@ -53,6 +57,7 @@
 #include <document/ChartBlock.h>
 #include <document/ContentsBlock.h>
 #include <document/DocumentEdit.h>
+#include <document/DocumentLimits.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
@@ -75,11 +80,14 @@
 
 #include "ChartDataWindow.h"
 #include "Chrome.h"
+#include "FileFilters.h"
 #include "PageView.h"
 #include "Preferences.h"
 #include "WritanDefs.h"
 #include "SidePanel.h"
+#include "CaseChange.h"
 #include "Spelling.h"
+#include "SymbolWindow.h"
 #include "Templates.h"
 
 
@@ -97,7 +105,10 @@ namespace Writan {
 
 static const int32 kZoomSteps[] = { 25, 50, 75, 100, 125, 150, 200, 300, 400 };
 static const int32 kZoomStepCount = sizeof(kZoomSteps) / sizeof(kZoomSteps[0]);
-static const char* kPdfPrinter = "Save as PDF";
+// The driver of the "Save as PDF" printer, and the attribute the print
+// server keeps it in (PSRV_PRINTER_ATTR_DRV_NAME).
+static const char* kPdfDriver = "PDF Writer";
+static const char* kPrinterDriverAttribute = "Driver Name";
 static const uint32 kMsgWindowClosed = 'qwcl';
 
 
@@ -196,8 +207,12 @@ write_preview(BFile& file, const DocumentLayout& layout)
 		B_FOLLOW_NONE, B_WILL_DRAW);
 	if (view == NULL)
 		return;
+	if (!bitmap.Lock()) {
+		delete view;
+		return;
+	}
 	bitmap.AddChild(view);
-	if (bitmap.Lock()) {
+	{
 		float left = floorf((kSize - page.Width() * scale) / 2);
 		float top = floorf((kSize - page.Height() * scale) / 2);
 		view->SetOrigin(left - page.left * scale, top - page.top * scale);
@@ -342,6 +357,79 @@ mime_for_format(uint32 format)
 }
 
 
+// Attributes of a file bigger than this are not carried to the new file.
+static const off_t kMaxKeptAttributeSize = 4 * 1024 * 1024;
+
+
+//! Every attribute of `node`, as "name" plus "type" and "data" fields.
+static void
+read_attributes(BNode& node, BMessage* attributes)
+{
+	char name[B_ATTR_NAME_LENGTH];
+	node.RewindAttrs();
+	while (node.GetNextAttrName(name) == B_OK) {
+		attr_info info;
+		if (node.GetAttrInfo(name, &info) != B_OK || info.size < 0
+			|| info.size > kMaxKeptAttributeSize)
+			continue;
+		std::vector<char> data(info.size + 1);
+		if (node.ReadAttr(name, info.type, 0, &data[0], info.size)
+				!= info.size)
+			continue;
+		attributes->AddString("name", name);
+		attributes->AddInt32("type", info.type);
+		attributes->AddData("data", B_RAW_TYPE, &data[0], info.size, false);
+	}
+}
+
+
+static void
+write_attributes(BNode& node, const BMessage& attributes)
+{
+	const char* name;
+	for (int32 i = 0; attributes.FindString("name", i, &name) == B_OK; i++) {
+		const void* data;
+		ssize_t size;
+		if (attributes.FindData("data", B_RAW_TYPE, i, &data, &size) != B_OK)
+			continue;
+		node.WriteAttr(name, attributes.GetInt32("type", i, B_RAW_TYPE), 0,
+			data, size);
+	}
+}
+
+
+// Autosave and the recovery copy wait this long without a change.
+static const bigtime_t kAutosaveDelay = 3000000;
+
+
+/*!	A printer that writes PDF files, whatever its name: the first printer
+	folder whose driver is the PDF writer. False when there is none.
+*/
+static bool
+find_pdf_printer(BString* _name)
+{
+	BPath path;
+	if (find_directory(B_USER_PRINTERS_DIRECTORY, &path) != B_OK)
+		return false;
+	BDirectory directory(path.Path());
+	BEntry entry;
+	while (directory.GetNextEntry(&entry) == B_OK) {
+		BNode node(&entry);
+		BString driver;
+		if (node.InitCheck() != B_OK || !node.IsDirectory()
+			|| node.ReadAttrString(kPrinterDriverAttribute, &driver) != B_OK
+			|| driver != kPdfDriver)
+			continue;
+		char name[B_FILE_NAME_LENGTH];
+		if (entry.GetName(name) != B_OK)
+			continue;
+		*_name = name;
+		return true;
+	}
+	return false;
+}
+
+
 // The format a name asks for by its extension; ODT for any other name,
 // which then gets ".odt".
 static uint32
@@ -379,6 +467,8 @@ WritanWindow::WritanWindow(BRect frame, const entry_ref* ref,
 	fRecovered(recovery != NULL),
 	fWatching(false),
 	fQuitAfterSave(false),
+	fHasLost(false),
+	fLastChange(0),
 	fWords(0),
 	fPrintView(NULL),
 	fSavePanel(NULL),
@@ -388,6 +478,8 @@ WritanWindow::WritanWindow(BRect frame, const entry_ref* ref,
 	fInsertTableItem(NULL),
 	fInsertImageItem(NULL),
 	fInsertMenu(NULL),
+	fLayoutMenu(NULL),
+	fColumnsMenu(NULL),
 	fShapeMenu(NULL),
 	fMergeItem(NULL),
 	fAutosaveRunner(NULL),
@@ -479,6 +571,8 @@ WritanWindow::~WritanWindow()
 	delete fImagePanel;
 	delete fPrintSettings;
 	delete fSpelling;
+	if (fSymbols.IsValid())
+		fSymbols.SendMessage(B_QUIT_REQUESTED);
 	// The views go with the window; the page view does not use the document
 	// any more.
 	delete fDocument;
@@ -524,9 +618,12 @@ public:
 		fParent(parent)
 	{
 		AddToSubset(parent);
-		fRows = new BTextControl("rows", B_TRANSLATE("Rows:"), "3", NULL);
-		fColumns = new BTextControl("columns", B_TRANSLATE("Columns:"), "3",
-			NULL);
+		fRows = new BSpinner("rows", B_TRANSLATE("Rows:"), NULL);
+		fRows->SetRange(1, BDocumentKit::kMaxTableRows);
+		fRows->SetValue(3);
+		fColumns = new BSpinner("columns", B_TRANSLATE("Columns:"), NULL);
+		fColumns->SetRange(1, BDocumentKit::kMaxTableColumns);
+		fColumns->SetValue(3);
 		fHeader = new BCheckBox("header", B_TRANSLATE("Header row"), NULL);
 		BButton* cancel = new BButton("cancel", B_TRANSLATE("Cancel"),
 			new BMessage(B_QUIT_REQUESTED));
@@ -557,9 +654,11 @@ public:
 			return;
 		}
 		BMessage size(MSG_INSERT_TABLE_SIZE);
-		size.AddInt32("rows", std::max(1, std::min(10000, atoi(fRows->Text()))));
-		size.AddInt32("columns",
-			std::max(1, std::min(64, atoi(fColumns->Text()))));
+		// Typed text the spinner has not taken yet counts too.
+		fRows->SetValueFromText();
+		fColumns->SetValueFromText();
+		size.AddInt32("rows", fRows->Value());
+		size.AddInt32("columns", fColumns->Value());
 		size.AddBool("header", fHeader->Value() != 0);
 		fParent.SendMessage(&size);
 		Quit();
@@ -567,8 +666,8 @@ public:
 
 private:
 	BMessenger	fParent;
-	BTextControl*	fRows;
-	BTextControl*	fColumns;
+	BSpinner*	fRows;
+	BSpinner*	fColumns;
 	BCheckBox*	fHeader;
 };
 
@@ -832,8 +931,7 @@ WritanWindow::_BuildMenu()
 	add_item(menu, B_TRANSLATE("Footnote"), MSG_INSERT_FOOTNOTE);
 	add_item(menu, B_TRANSLATE("Endnote"), MSG_INSERT_ENDNOTE);
 	menu->AddSeparatorItem();
-	add_item(menu, B_TRANSLATE("Section break"), MSG_SECTION_BREAK);
-	add_item(menu, B_TRANSLATE("Column break"), MSG_COLUMN_BREAK);
+	add_item(menu, B_TRANSLATE("Symbol" B_UTF8_ELLIPSIS), MSG_INSERT_SYMBOL);
 	fInsertMenu = menu;
 	fMenuBar->AddItem(menu);
 
@@ -878,6 +976,18 @@ WritanWindow::_BuildMenu()
 			kHighlightColorNames[i], "SidePanel", NULL), message));
 	}
 	menu->AddItem(highlights);
+	BMenu* changeCase = new BMenu(B_TRANSLATE("Change case"));
+	const char* kCases[] = {
+		B_TRANSLATE("Sentence case."), B_TRANSLATE("lowercase"),
+		B_TRANSLATE("UPPERCASE"), B_TRANSLATE("Capitalize Each Word"),
+		B_TRANSLATE("tOGGLE cASE")
+	};
+	for (int32 i = 0; i < 5; i++) {
+		BMessage* message = new BMessage(MSG_CHANGE_CASE);
+		message->AddInt32("case", i);
+		changeCase->AddItem(new BMenuItem(kCases[i], message));
+	}
+	menu->AddItem(changeCase);
 	menu->AddSeparatorItem();
 
 	BMenu* align = new BMenu(B_TRANSLATE("Alignment"));
@@ -885,12 +995,13 @@ WritanWindow::_BuildMenu()
 		B_TRANSLATE("Left"), B_TRANSLATE("Center"), B_TRANSLATE("Right"),
 		B_TRANSLATE("Justify")
 	};
+	// Word's keys: Cmd+L, E, R, J. Shift+Cmd+E is Track changes and
+	// Shift+Cmd+R the ruler.
 	const char alignKeys[] = { 'L', 'E', 'R', 'J' };
 	for (int32 i = 0; i < 4; i++) {
 		BMessage* message = new BMessage(MSG_ALIGN);
 		message->AddInt32("align", i);
-		align->AddItem(new BMenuItem(alignLabels[i], message, alignKeys[i],
-			B_SHIFT_KEY));
+		align->AddItem(new BMenuItem(alignLabels[i], message, alignKeys[i]));
 	}
 	menu->AddItem(align);
 	BMenu* spacing = new BMenu(B_TRANSLATE("Line spacing"));
@@ -918,9 +1029,34 @@ WritanWindow::_BuildMenu()
 	paragraph->AddInt32("tab", SidePanel::kTextTab);
 	menu->AddItem(new BMenuItem(B_TRANSLATE("Paragraph" B_UTF8_ELLIPSIS),
 		paragraph));
+	fMenuBar->AddItem(menu);
+
+	// Round 7: Layout, as in Word: columns, breaks and the page.
+	menu = new BMenu(B_TRANSLATE("Layout"));
+	BMenu* columns = new BMenu(B_TRANSLATE("Columns"));
+	const char* kColumns[] = {
+		B_TRANSLATE("One"), B_TRANSLATE("Two"), B_TRANSLATE("Three")
+	};
+	for (int32 i = 0; i < 3; i++) {
+		BMessage* message = new BMessage(MSG_COLUMNS);
+		message->AddInt32("columns", i + 1);
+		columns->AddItem(new BMenuItem(kColumns[i], message));
+	}
+	columns->AddSeparatorItem();
+	BMessage* moreColumns = new BMessage(MSG_PANEL_TAB);
+	moreColumns->AddInt32("tab", SidePanel::kPageTab);
+	columns->AddItem(new BMenuItem(B_TRANSLATE("More columns" B_UTF8_ELLIPSIS),
+		moreColumns));
+	fColumnsMenu = columns;
+	menu->AddItem(columns);
+	menu->AddSeparatorItem();
+	add_item(menu, B_TRANSLATE("Section break"), MSG_SECTION_BREAK);
+	add_item(menu, B_TRANSLATE("Column break"), MSG_COLUMN_BREAK);
+	menu->AddSeparatorItem();
 	BMessage* page = new BMessage(MSG_PANEL_TAB);
 	page->AddInt32("tab", SidePanel::kPageTab);
 	menu->AddItem(new BMenuItem(B_TRANSLATE("Page" B_UTF8_ELLIPSIS), page));
+	fLayoutMenu = menu;
 	fMenuBar->AddItem(menu);
 
 	// The table the caret is in.
@@ -980,6 +1116,9 @@ WritanWindow::_BuildMenu()
 	fHyphenationItem = add_item(menu, B_TRANSLATE("Hyphenation"),
 		MSG_HYPHENATION);
 	menu->AddSeparatorItem();
+	BMenuItem* autoCorrect = add_item(menu,
+		B_TRANSLATE("AutoCorrect options" B_UTF8_ELLIPSIS), MSG_SETTINGS);
+	autoCorrect->Message()->AddString("page", "autocorrect");
 	add_item(menu, B_TRANSLATE("Word count"), MSG_WORD_COUNT);
 	menu->AddSeparatorItem();
 	add_item(menu, B_TRANSLATE("Settings" B_UTF8_ELLIPSIS), MSG_SETTINGS,
@@ -1285,8 +1424,12 @@ WritanWindow::MenusBeginning()
 	fInsertTableItem->SetEnabled(!inCell && !inNote);
 	fInsertImageItem->SetEnabled(!inCell && !inNote);
 	fShapeMenu->SetEnabled(!inCell && !inNote);
-	for (int32 i = 0; i < fInsertMenu->CountItems(); i++) {
-		BMenuItem* item = fInsertMenu->ItemAt(i);
+	BMenu* menus[] = { fInsertMenu, fLayoutMenu };
+	for (int32 i = 0; i < fInsertMenu->CountItems()
+			+ fLayoutMenu->CountItems(); i++) {
+		BMenuItem* item = i < fInsertMenu->CountItems()
+			? menus[0]->ItemAt(i)
+			: menus[1]->ItemAt(i - fInsertMenu->CountItems());
 		if (item->Message() == NULL)
 			continue;
 		switch (item->Message()->what) {
@@ -1310,6 +1453,13 @@ WritanWindow::MenusBeginning()
 	document_location cells;
 	int32 a, b, d, e;
 	fMergeItem->SetEnabled(fPageView->CellSelection(&cells, &a, &b, &d, &e));
+	// The columns of the section at the caret.
+	int32 currentSection = fPageView->CurrentSection();
+	if (currentSection >= 0 && currentSection < fDocument->CountSections()) {
+		int32 count = fDocument->SectionAt(currentSection)->PageSetup().columns;
+		for (int32 i = 0; i < 3; i++)
+			fColumnsMenu->ItemAt(i)->SetMarked(i + 1 == std::max<int32>(1, count));
+	}
 
 	int32 listKind = _ListKind(fPageView->CurrentParagraph());
 	fBulletsItem->SetMarked(listKind == BDocumentKit::B_BULLET_LIST);
@@ -1458,8 +1608,12 @@ WritanWindow::_CanSaveInPlace() const
 }
 
 
+/*!	Writes the document to \a ref in \a format, with its attributes, and
+	nothing else: the window's state stays as it is. The bytes go through
+	r5_replace_file(), so a crash or a full disk leaves the old file whole.
+*/
 status_t
-WritanWindow::_Write(const entry_ref& ref, uint32 format)
+WritanWindow::_WriteFile(const entry_ref& ref, uint32 format)
 {
 	BMallocIO source;
 	status_t status = fDocument->Flatten(&source);
@@ -1471,23 +1625,50 @@ WritanWindow::_Write(const entry_ref& ref, uint32 format)
 	BPositionIO* output = &source;
 	if (format != R5_DOCUMENT_FORMAT) {
 		source.Seek(0, SEEK_SET);
-		status = BTranslatorRoster::Default()->Translate(&source, NULL, NULL,
-			&translated, format);
+		// The pages of the headings and bookmarks, so a table of contents
+		// and a page cross-reference are saved with their numbers (#4834).
+		BMessage extension;
+		fPageView->Layout().AddPageNumbers(&extension);
+		status = BTranslatorRoster::Default()->Translate(&source, NULL,
+			&extension, &translated, format);
 		if (status != B_OK)
 			return status;
 		output = &translated;
 	}
 
-	BFile file(&ref, B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	// A link is followed: the file it points at is replaced, not the link.
+	BEntry target(&ref, true);
+	BPath path;
+	status = target.GetPath(&path);
+	if (status != B_OK)
+		return status;
+	// The replaced file is a new node: what the old one had beside the
+	// text (the person's own attributes, its permissions) is read first
+	// and put back.
+	BMessage kept;
+	mode_t permissions = 0;
+	bool existed = false;
+	{
+		BNode old(path.Path());
+		if (old.InitCheck() == B_OK) {
+			existed = old.GetPermissions(&permissions) == B_OK;
+			read_attributes(old, &kept);
+		}
+	}
+
+	const BMallocIO* buffer = static_cast<const BMallocIO*>(output);
+	status = r5_replace_file(path.Path(), buffer->Buffer(),
+		buffer->BufferLength());
+	if (status != B_OK)
+		return status;
+
+	BFile file(path.Path(), B_READ_WRITE);
 	status = file.InitCheck();
 	if (status != B_OK)
 		return status;
-	const BMallocIO* buffer = (const BMallocIO*)output;
-	ssize_t written = file.Write(buffer->Buffer(), buffer->BufferLength());
-	if (written < 0)
-		return written;
-	if ((size_t)written != buffer->BufferLength())
-		return B_IO_ERROR;
+	if (existed)
+		file.SetPermissions(permissions);
+	write_attributes(file, kept);
 
 	BNodeInfo(&file).SetType(mime_for_format(format));
 
@@ -1509,13 +1690,57 @@ WritanWindow::_Write(const entry_ref& ref, uint32 format)
 	file.WriteAttrString(R5_DOCUMENT_ATTR_STATUS, &documentStatus);
 	file.Sync();
 	write_preview(file, fPageView->Layout());
+	return B_OK;
+}
+
+
+/*!	Writes the document to \a ref, the file this window shows or is about
+	to show. The replaced file is a new node, so the node monitor moves
+	with it.
+*/
+status_t
+WritanWindow::_Write(const entry_ref& ref, uint32 format)
+{
+	bool watched = fWatching && ref == fRef;
+	if (watched) {
+		watch_node(&fWatched, B_STOP_WATCHING, this);
+		fWatching = false;
+	}
+	status_t status = _WriteFile(ref, format);
+	if (watched)
+		_Watch();
+	if (status != B_OK)
+		return status;
 
 	struct stat info;
-	if (file.GetStat(&info) == B_OK)
+	if (BEntry(&ref, true).GetStat(&info) == B_OK)
 		fSavedTime = info.st_mtim;
 	// What the file had and Writan could not keep is gone from it now.
 	_ShowLost(NULL);
 	return B_OK;
+}
+
+
+/*!	Whether autosave may write over the file itself: only when that loses
+	nothing. The R5 document format keeps everything. ODT and DOCX keep
+	what Writan has, unless the file had something Writan can't keep (the
+	note above the page). RTF and plain text can't hold all of a document,
+	so they get a recovery copy and are only written when the person saves.
+*/
+bool
+WritanWindow::_CanAutosaveInPlace() const
+{
+	if (!_CanSaveInPlace())
+		return false;
+	switch (fFormat) {
+		case R5_DOCUMENT_FORMAT:
+			return true;
+		case WRITAN_ODT_FORMAT:
+		case WRITAN_DOCX_FORMAT:
+			return !fHasLost;
+		default:
+			return false;
+	}
 }
 
 
@@ -1534,6 +1759,7 @@ WritanWindow::_Save()
 		BAlert* alert = new BAlert(B_TRANSLATE("Save"), text,
 			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
 		alert->Go(NULL);
+		fQuitAfterSave = false;
 		return status;
 	}
 	fHistory.MarkSaved();
@@ -1576,6 +1802,21 @@ WritanWindow::_SaveTo(const entry_ref& directoryRef, const char* fileName)
 	uint32 format = format_for_name(name);
 	BDirectory directory(&directoryRef);
 	BEntry entry(&directory, name);
+	if (name != fileName && entry.Exists()) {
+		// The save panel asked about the typed name only; the extension
+		// Writan added makes it another file.
+		BString text(B_TRANSLATE("A file called \"%name%\" already exists. "
+			"Replace it?"));
+		text.ReplaceFirst("%name%", name);
+		BAlert* alert = new BAlert(B_TRANSLATE("Save"), text,
+			B_TRANSLATE("Cancel"), B_TRANSLATE("Replace"), NULL,
+			B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+		alert->SetShortcut(0, B_ESCAPE);
+		if (alert->Go() != 1) {
+			fQuitAfterSave = false;
+			return B_CANCELED;
+		}
+	}
 	entry_ref ref;
 	status_t status = entry.GetRef(&ref);
 	if (status == B_OK)
@@ -1587,6 +1828,7 @@ WritanWindow::_SaveTo(const entry_ref& directoryRef, const char* fileName)
 		BAlert* alert = new BAlert(B_TRANSLATE("Save"), text,
 			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
 		alert->Go(NULL);
+		fQuitAfterSave = false;
 		return status;
 	}
 	if (fWatching) {
@@ -1616,10 +1858,13 @@ WritanWindow::_DocumentChanged()
 		_FindAll();
 	_CheckSpelling();
 	// Autosave and the recovery copy wait for 3 seconds without a change.
-	delete fAutosaveRunner;
-	BMessage autosave(MSG_AUTOSAVE);
-	fAutosaveRunner = new BMessageRunner(BMessenger(this), &autosave,
-		3000000, 1);
+	// One runner at a time: a keystroke only moves the time it waits for.
+	fLastChange = system_time();
+	if (fAutosaveRunner == NULL) {
+		BMessage autosave(MSG_AUTOSAVE);
+		fAutosaveRunner = new BMessageRunner(BMessenger(this), &autosave,
+			kAutosaveDelay, 1);
+	}
 }
 
 
@@ -1628,18 +1873,25 @@ WritanWindow::_Autosave()
 {
 	delete fAutosaveRunner;
 	fAutosaveRunner = NULL;
+	bigtime_t waited = system_time() - fLastChange;
+	if (waited < kAutosaveDelay) {
+		BMessage autosave(MSG_AUTOSAVE);
+		fAutosaveRunner = new BMessageRunner(BMessenger(this), &autosave,
+			kAutosaveDelay - waited, 1);
+		return;
+	}
 	if (!_IsDirty())
 		return;
-	if (fAutosave && _CanSaveInPlace()) {
+	if (fAutosave && _CanAutosaveInPlace()) {
 		if (_Write(fRef, fFormat) == B_OK) {
 			fHistory.MarkSaved();
 			fRecovered = false;
 			_RemoveRecovery();
+			return;
 		}
-		return;
 	}
-	if (!fHasRef)
-		_WriteRecovery();
+	// Not written in place: a recovery copy, so a crash loses nothing.
+	_WriteRecovery();
 }
 
 
@@ -1772,6 +2024,8 @@ WritanWindow::_ShowLost(const BMessage* lost)
 		{ "page headers", B_TRANSLATE_MARK("first-page and even-page "
 			"headers and footers") },
 		{ "pictures", B_TRANSLATE_MARK("pictures") },
+		{ "picture positions", B_TRANSLATE_MARK("pictures centered or at the "
+			"bottom of the page") },
 		{ "table rows", B_TRANSLATE_MARK("table rows over the limit") },
 		{ "parts", B_TRANSLATE_MARK("parts too large to open") }
 	};
@@ -1786,6 +2040,7 @@ WritanWindow::_ShowLost(const BMessage* lost)
 			}
 		}
 	}
+	fHasLost = !items.empty();
 	if (items.empty()) {
 		if (!fLostBox->IsHidden(fLostBox))
 			fLostBox->Hide();
@@ -1870,10 +2125,20 @@ WritanWindow::_Print(bool pdf)
 	BPrintJob job(title.String());
 	if (pdf) {
 		// The "Save as PDF" printer, whatever printer is the default.
+		BString printer;
+		if (!find_pdf_printer(&printer)) {
+			BAlert* alert = new BAlert(B_TRANSLATE("Save as PDF"),
+				B_TRANSLATE("There is no printer that saves PDF files. Add "
+					"one with the \"Save as PDF\" type in Printers."),
+				B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL,
+				B_INFO_ALERT);
+			alert->Go(NULL);
+			return;
+		}
 		BMessage* settings = fPrintSettings != NULL
 			? new BMessage(*fPrintSettings) : new BMessage;
 		settings->RemoveName("current_printer");
-		settings->AddString("current_printer", kPdfPrinter);
+		settings->AddString("current_printer", printer);
 		job.SetSettings(settings);
 	} else if (fPrintSettings != NULL)
 		job.SetSettings(new BMessage(*fPrintSettings));
@@ -1997,10 +2262,12 @@ WritanWindow::MessageReceived(BMessage* message)
 				view->Show();
 			else
 				view->Hide();
-			WritanPreferences preferences = writan_preferences();
-			preferences.showPanel = !fSidePanel->IsHidden();
-			preferences.showRuler = !fRuler->IsHidden();
-			writan_set_preferences(preferences);
+			bool showPanel = !fSidePanel->IsHidden();
+			bool showRuler = !fRuler->IsHidden();
+			writan_change_preferences([=](WritanPreferences& preferences) {
+				preferences.showPanel = showPanel;
+				preferences.showRuler = showRuler;
+			});
 			_UpdateControls(false);
 			break;
 		}
@@ -2243,10 +2510,10 @@ WritanWindow::MessageReceived(BMessage* message)
 
 		case MSG_TAB_STOPS:
 		{
-			tab_stop stops[64];
+			tab_stop stops[BDocumentKit::kMaxTabStops];
 			int32 count = 0;
 			float position;
-			while (count < 64
+			while (count < BDocumentKit::kMaxTabStops
 				&& message->FindFloat("tab", count, &position) == B_OK) {
 				stops[count].position = position;
 				stops[count].kind = B_TAB_STOP_LEFT;
@@ -2331,9 +2598,9 @@ WritanWindow::MessageReceived(BMessage* message)
 
 		case MSG_CHECK_SPELLING:
 		{
-			WritanPreferences preferences = writan_preferences();
-			preferences.checkSpelling = !preferences.checkSpelling;
-			writan_set_preferences(preferences);
+			writan_change_preferences([](WritanPreferences& preferences) {
+				preferences.checkSpelling = !preferences.checkSpelling;
+			});
 			// Every window follows (MSG_SETTINGS_CHANGED).
 			be_app->PostMessage(MSG_SETTINGS_CHANGED);
 			break;
@@ -2468,7 +2735,8 @@ WritanWindow::MessageReceived(BMessage* message)
 			if (fImagePanel == NULL) {
 				BMessenger target(this);
 				fImagePanel = new BFilePanel(B_OPEN_PANEL, &target, NULL,
-					B_FILE_NODE, false, new BMessage(MSG_IMAGE_FILE));
+					B_FILE_NODE, false, new BMessage(MSG_IMAGE_FILE),
+					image_ref_filter());
 			}
 			BMessage open(MSG_IMAGE_FILE);
 			fImagePanel->SetMessage(&open);
@@ -2537,6 +2805,56 @@ WritanWindow::MessageReceived(BMessage* message)
 		case MSG_INSERT_CONTENTS:
 			_InsertContents();
 			break;
+		case MSG_COLUMNS:
+		{
+			int32 section = fPageView->CurrentSection();
+			if (section < 0 || section >= fDocument->CountSections())
+				break;
+			BDocumentKit::page_setup setup
+				= fDocument->SectionAt(section)->PageSetup();
+			setup.columns = message->GetInt32("columns", 1);
+			if (setup.columns > 1 && setup.column_spacing <= 0)
+				setup.column_spacing = 36;
+					// Word's 1.27 cm
+			fPageView->SetPageSetup(setup);
+			break;
+		}
+		case MSG_CHANGE_CASE:
+			fPageView->ChangeCase(message->GetInt32("case",
+				WRITAN_CASE_SENTENCE));
+			break;
+		case MSG_INSERT_SYMBOL:
+			if (message->GetBool("closed", false)) {
+				fSymbols = BMessenger();
+				break;
+			}
+			if (fSymbols.IsValid()) {
+				BLooper* looper;
+				BWindow* symbols = dynamic_cast<BWindow*>(
+					fSymbols.Target(&looper) != NULL ? looper : NULL);
+				if (symbols != NULL && symbols->Lock()) {
+					symbols->Activate();
+					symbols->Unlock();
+				}
+			} else {
+				BString family(fPageView->CurrentAttributes().family);
+				if (family.IsEmpty())
+					family = fDocument->DefaultAttributes().family;
+				SymbolWindow* symbols = new SymbolWindow(this,
+					family.String());
+				fSymbols = BMessenger(symbols);
+				symbols->Show();
+			}
+			break;
+		case MSG_SYMBOL:
+		{
+			const char* text;
+			if (message->FindString("text", &text) == B_OK) {
+				fPageView->InsertText(text, false);
+				fPageView->ScrollToCaret();
+			}
+			break;
+		}
 		case MSG_INSERT_FOOTNOTE:
 		case MSG_INSERT_ENDNOTE:
 			_InsertNote(message->what == MSG_INSERT_ENDNOTE);
@@ -2635,7 +2953,8 @@ bool
 WritanWindow::QuitRequested()
 {
 	if (_IsDirty()) {
-		if (fAutosave && _CanSaveInPlace() && _Write(fRef, fFormat) == B_OK) {
+		if (fAutosave && _CanAutosaveInPlace()
+			&& _Write(fRef, fFormat) == B_OK) {
 			fHistory.MarkSaved();
 			fRecovered = false;
 		} else {
@@ -2659,10 +2978,12 @@ WritanWindow::QuitRequested()
 	}
 	_RemoveRecovery();
 
-	WritanPreferences preferences = writan_preferences();
-	preferences.windowFrame = Frame();
-	preferences.zoom = fPageView->PreferredZoom();
-	writan_set_preferences(preferences);
+	BRect frame = Frame();
+	int32 zoom = fPageView->PreferredZoom();
+	writan_change_preferences([=](WritanPreferences& preferences) {
+		preferences.windowFrame = frame;
+		preferences.zoom = zoom;
+	});
 	be_app->PostMessage(kMsgWindowClosed);
 	return true;
 }
@@ -3137,6 +3458,26 @@ WritanWindow::_InsertTable(int32 rows, int32 columns, bool header)
 }
 
 
+// The offsets of a floating picture with its frame at `frame` (round 7),
+// from what `format` says they are relative to.
+static void
+image_offsets(const image_format& format, const BRect& page,
+	const BRect& frame, BPoint anchor, const page_setup& setup, float* x,
+	float* y)
+{
+	*x = frame.left - page.left;
+	*y = frame.top - page.top;
+	if (format.horizontal == B_IMAGE_RELATIVE_MARGIN)
+		*x -= setup.left_margin;
+	else if (format.horizontal == B_IMAGE_RELATIVE_PARAGRAPH)
+		*x -= anchor.x;
+	if (format.vertical == B_IMAGE_RELATIVE_MARGIN)
+		*y -= setup.top_margin;
+	else if (format.vertical == B_IMAGE_RELATIVE_PARAGRAPH)
+		*y -= anchor.y;
+}
+
+
 // The size of a picture on the page: 96 pixels to the inch, no wider than
 // the text column.
 static bool
@@ -3483,7 +3824,8 @@ WritanWindow::_ImageMessage(BMessage* message)
 		if (fImagePanel == NULL) {
 			BMessenger target(this);
 			fImagePanel = new BFilePanel(B_OPEN_PANEL, &target, NULL,
-				B_FILE_NODE, false, new BMessage(MSG_IMAGE_FILE));
+				B_FILE_NODE, false, new BMessage(MSG_IMAGE_FILE),
+				image_ref_filter());
 		}
 		BMessage open(MSG_IMAGE_FILE);
 		open.AddBool("replace", true);
@@ -3516,9 +3858,82 @@ WritanWindow::_ImageMessage(BMessage* message)
 				format.flags &= ~B_IMAGE_KEEP_PROPORTIONS;
 		}
 		int32 wrap;
-		if (message->FindInt32("wrap", &wrap) == B_OK
-			&& wrap >= B_IMAGE_WRAP_INLINE && wrap <= B_IMAGE_WRAP_TOP_BOTTOM)
+		bool hasWrap = message->FindInt32("wrap", &wrap) == B_OK
+			&& wrap >= B_IMAGE_WRAP_INLINE && wrap <= B_IMAGE_WRAP_IN_FRONT;
+		int32 side;
+		bool hasSide = message->FindInt32("side", &side) == B_OK
+			&& side >= B_IMAGE_SIDE_BOTH && side <= B_IMAGE_SIDE_LARGEST;
+		// The old square left and square right become Square, with the
+		// text on the other side, when the wrap is chosen again.
+		if ((hasWrap || hasSide)
+			&& (format.wrap == B_IMAGE_WRAP_SQUARE_LEFT
+				|| format.wrap == B_IMAGE_WRAP_SQUARE_RIGHT)) {
+			bool atLeft = format.wrap == B_IMAGE_WRAP_SQUARE_LEFT;
+			format.side = atLeft ? B_IMAGE_SIDE_RIGHT : B_IMAGE_SIDE_LEFT;
+			format.alignment = atLeft ? B_PARAGRAPH_ALIGN_LEFT
+				: B_PARAGRAPH_ALIGN_RIGHT;
+			format.wrap = B_IMAGE_WRAP_SQUARE;
+		}
+		if (hasWrap)
 			format.wrap = wrap;
+		if (hasSide)
+			format.side = side;
+
+		// Where a floating picture is (round 7). A drag, another Relative
+		// to, or Fix position on page keep it where it is on the page and
+		// work out the offsets from that; an offset typed in is taken as
+		// it is.
+		BRect page;
+		BRect frame;
+		BPoint anchor;
+		page_setup setup;
+		bool placed = fPageView->Layout().ImagePlace(where, &page, &frame,
+			&anchor, &setup);
+		bool keepPlace = false;
+		BRect moved;
+		if (message->FindRect("frame", &moved) == B_OK) {
+			frame = moved;
+			keepPlace = true;
+		}
+		int32 relative;
+		if (message->FindInt32("horizontal", &relative) == B_OK
+			&& relative >= B_IMAGE_RELATIVE_PARAGRAPH
+			&& relative <= B_IMAGE_RELATIVE_PAGE) {
+			format.horizontal = relative;
+			keepPlace = true;
+		}
+		if (message->FindInt32("vertical", &relative) == B_OK
+			&& relative >= B_IMAGE_RELATIVE_PARAGRAPH
+			&& relative <= B_IMAGE_RELATIVE_PAGE) {
+			format.vertical = relative;
+			keepPlace = true;
+		}
+		bool fixed;
+		if (message->FindBool("fixed", &fixed) == B_OK) {
+			format.vertical = fixed ? B_IMAGE_RELATIVE_PAGE
+				: B_IMAGE_RELATIVE_PARAGRAPH;
+			if (fixed)
+				format.flags &= ~B_IMAGE_MOVES_WITH_TEXT;
+			else
+				format.flags |= B_IMAGE_MOVES_WITH_TEXT;
+			keepPlace = true;
+		}
+		if (keepPlace && placed) {
+			image_offsets(format, page, frame, anchor, setup, &format.x,
+				&format.y);
+			format.flags |= B_IMAGE_POSITIONED;
+			format.flags &= ~B_IMAGE_ALIGNED;
+		}
+		float offset;
+		if (message->FindFloat("x", &offset) == B_OK) {
+			format.x = offset;
+			format.flags |= B_IMAGE_POSITIONED;
+			format.flags &= ~B_IMAGE_ALIGNED;
+		}
+		if (message->FindFloat("y", &offset) == B_OK) {
+			format.y = offset;
+			format.flags |= B_IMAGE_POSITIONED;
+		}
 		const char* text;
 		if (message->FindString("caption", &text) == B_OK)
 			copy->SetCaption(text);
@@ -3567,9 +3982,21 @@ WritanWindow::_UpdateObject()
 	fLastObject = chosen;
 	if (fSidePanel->IsHidden(fSidePanel))
 		return;
-	if (image != NULL)
-		fSidePanel->UpdateImage(*image);
-	else if (chart != NULL)
+	if (image != NULL) {
+		// Where it is, from what Horizontal and Vertical are relative to.
+		const image_format& format = image->Format();
+		float x = format.x;
+		float y = format.y;
+		BRect page;
+		BRect frame;
+		BPoint anchor;
+		page_setup setup;
+		if ((format.flags & B_IMAGE_POSITIONED) == 0
+			&& fPageView->Layout().ImagePlace(where, &page, &frame, &anchor,
+				&setup))
+			image_offsets(format, page, frame, anchor, setup, &x, &y);
+		fSidePanel->UpdateImage(*image, x, y);
+	} else if (chart != NULL)
 		fSidePanel->UpdateChart(*chart);
 	else if (shape != NULL)
 		fSidePanel->UpdateShape(*shape);
@@ -3956,7 +4383,7 @@ WritanWindow::_SaveAsTemplate(const char* name)
 	if (status == B_OK)
 		status = entry.GetRef(&ref);
 	if (status == B_OK)
-		status = _Write(ref, WRITAN_ODT_FORMAT);
+		status = _WriteFile(ref, WRITAN_ODT_FORMAT);
 	if (status != B_OK) {
 		BString text(B_TRANSLATE("Couldn't save the template: %error%"));
 		text.ReplaceFirst("%error%", strerror(status));
