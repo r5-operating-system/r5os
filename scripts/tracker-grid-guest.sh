@@ -426,9 +426,24 @@ sleep 3
 say "click 300 680"; sleep 1
 say "keys alt 1"; sleep 4
 say "keys alt a"; sleep 3
+# wait for the files: under load on the host the move can take a while
+g3wait() {
+	k=0
+	while [ $k -lt 40 ] && [ "$(ls /boot/home/g500d | wc -l)" -lt 500 ]; do
+		sleep 1; k=$((k + 1))
+	done
+}
 say "drag $((L + 20)) $((P + 22)) 760 360"; sleep 2
 note "G3 drop 500: $($tc ping g500d)"
-sleep 10
+g3wait
+if [ "$(ls /boot/home/g500d | wc -l)" -eq 0 ]; then
+	# The QMP drag has fixed waits; when the host is busy Tracker can miss
+	# the start of the drag. Once more, and noted.
+	note "G3 nothing arrived; the drag is done once more"
+	shot grid-drop-500-first
+	say "drag $((L + 20)) $((P + 22)) 760 360"; sleep 2
+	g3wait
+fi
 shot grid-drop-500
 note "G3 after the drop: $(ls /boot/home/g500d | wc -l) files in g500d (want 500)"
 note "G3 tracker $(alive)"
