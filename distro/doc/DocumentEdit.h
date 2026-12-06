@@ -114,6 +114,12 @@ public:
 									const document_extent& range,
 									int32 list, int32 level);
 
+			// B31: B_OK, or why the edit could not be made (B_BAD_VALUE,
+			// B_NO_MEMORY, ...). The factories return such an edit instead
+			// of NULL, and NULL only when there is no memory for it; Do()
+			// returns this status.
+			status_t			InitCheck() const;
+
 			document_edit_kind	Kind() const;
 			status_t			Do(BDocument* document) const;
 			status_t			Undo(BDocument* document) const;
@@ -315,60 +321,7 @@ public:
 private:
 			struct Data;
 
-	// An edit of the links, bookmarks, notes, styles and lists alone: from
-	// those of `document` to those of `changed`.
-	static	BDocumentEdit*		_SharedEdit(const BDocument* document,
-									const BDocument* changed,
-									const document_extent& selection);
-	// The body selection runs across section breaks: one undo step.
-	static	BDocumentEdit*		_ReplaceAcrossSections(
-									const BDocument* document,
-									const document_extent& range,
-									const BDocument* fragment,
-									document_edit_kind kind);
-	template<typename Make>
-	static	BDocumentEdit*		_JoinBodySections(
-									const BDocument* document,
-									const document_extent& span,
-									const document_extent& original,
-									Make make);
-	// Blocks `first` to `first + countBefore` of the flow of `where` in
-	// `document` give way to `first` to `first + countAfter` of the same
-	// flow in `changed`, with the shared fields of both (round 6).
-	static	BDocumentEdit*		_FlowEdit(const BDocument* document,
-									const BDocument* changed,
-									const document_location& where,
-									int32 first, int32 countBefore,
-									int32 countAfter,
-									const document_extent& selectionBefore,
-									const document_extent& selectionAfter,
-									document_edit_kind kind);
-	// Like _FlowEdit(), with the new blocks given (the edit takes them,
-	// also when it fails) and `shared` a copy of the shared fields only
-	// (BDocument::_CopyShared()).
-	static	BDocumentEdit*		_BlocksEdit(const BDocument* document,
-									const BDocument* shared,
-									const document_location& where,
-									int32 first, int32 countBefore,
-									BBlock* const* after, int32 countAfter,
-									const document_extent& selectionBefore,
-									const document_extent& selectionAfter,
-									document_edit_kind kind);
-	static	BDocumentEdit*		_InsertText(const BDocument* document,
-									const document_extent& range,
-									const char* text,
-									const character_attributes& attributes,
-									document_edit_kind kind);
-			// ReplaceRange(); `keepReview` keeps the tracked changes and
-			// comment runs of `fragment`, which a paste drops.
-	static	BDocumentEdit*		_ReplaceRange(const BDocument* document,
-									const document_extent& range,
-									const BDocument* fragment,
-									document_edit_kind kind,
-									bool keepReview);
-	static	BDocumentEdit*		_Review(const BDocument* document,
-									const document_extent& range,
-									bool accept, bool all);
+			struct Impl;
 
 								BDocumentEdit();
 								BDocumentEdit(const BDocumentEdit&);

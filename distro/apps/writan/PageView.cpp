@@ -994,8 +994,11 @@ PageView::DocumentReplaced()
 status_t
 PageView::Do(BDocumentEdit* edit)
 {
-	if (edit == NULL)
-		return B_BAD_VALUE;
+	if (edit == NULL) {
+		// B31: a factory only returns NULL when memory ran out.
+		_ShowEditError(B_NO_MEMORY);
+		return B_NO_MEMORY;
+	}
 	if (fDocument->TrackChanges()) {
 		// Round 6: a change of look is tracked too.
 		BDocumentKit::document_edit_kind kind = edit->Kind();
@@ -1007,8 +1010,13 @@ PageView::Do(BDocumentEdit* edit)
 		}
 	}
 	status_t status = fHistory->Do(fDocument, edit);
-	if (status != B_OK)
+	if (status != B_OK) {
+		// B31: the edit says why. B_BAD_VALUE is a change that doesn't
+		// apply here (a key at the end of the text), not worth an alert.
+		if (status != B_BAD_VALUE)
+			_ShowEditError(status);
 		return status;
+	}
 	// The history may have merged the edit into the one before it: the
 	// selection comes from the edit it keeps.
 	fImageSelected = false;
@@ -2139,7 +2147,10 @@ PageView::_MoveRange(const document_extent& range,
 			: BDocumentEdit::ReplaceRange(fDocument, at, &fragment,
 				BDocumentKit::B_EDIT_INSERT);
 	}
-	if (first == NULL || first->Do(fDocument) != B_OK) {
+	status_t firstStatus = first != NULL ? first->Do(fDocument) : B_NO_MEMORY;
+	if (firstStatus != B_OK) {
+		if (firstStatus != B_BAD_VALUE)
+			_ShowEditError(firstStatus);
 		delete first;
 		return;
 	}
@@ -3623,10 +3634,8 @@ PageView::_InsertEquation(const BDocumentKit::BEquation& equation)
 	int32 id = 0;
 	status = Do(BDocumentEdit::InsertEquation(fDocument, range, equation,
 		attributes, &id));
-	if (status != B_OK) {
-		_ShowEditError(status);
+	if (status != B_OK)
 		return;
-	}
 	// The field is the character before the caret.
 	document_location at = fCaret;
 	at.offset -= 3;

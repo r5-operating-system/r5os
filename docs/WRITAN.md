@@ -349,8 +349,11 @@ commits, except:
 - B8, incremental relayout after an edit: needs layout checkpoints per
   block, its own round. A long document still lays out whole after each
   change.
-- B31, a reason when an edit factory returns NULL: an API choice (an
-  out-parameter on every factory, or one `LastError()`), left to the owner.
+- B31, a reason when an edit factory returns NULL: done in round 8. A
+  factory returns an edit whose `InitCheck()` says why it failed, and
+  `Do()` returns that; NULL only when memory runs out. Writan shows the
+  reason in an alert ("Couldn't make this change"), except `B_BAD_VALUE`,
+  a key that does nothing at that place.
 - A29: `FontFiles.cpp` stays portable C++ (no `BDirectory`, `BLocker`),
   because the layout test also runs on the build host.
 

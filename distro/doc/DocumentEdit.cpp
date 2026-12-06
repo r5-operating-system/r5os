@@ -125,6 +125,8 @@ struct BDocumentEdit::Data {
 	std::vector<BSection*>	sectionsAfter;
 	// Format version 7: the equation of a B_EDIT_EQUATION edit.
 	int32					equation;
+	// B31: why this edit could not be made (InitCheck()).
+	status_t				status;
 
 	Data()
 		:
@@ -139,7 +141,8 @@ struct BDocumentEdit::Data {
 		shared(false),
 		restyle(false),
 		sections(false),
-		equation(0)
+		equation(0),
+		status(B_OK)
 	{
 	}
 
@@ -157,6 +160,264 @@ struct BDocumentEdit::Data {
 			delete sectionsAfter[i];
 	}
 };
+
+
+/*!	The factories as they were before B31: NULL when an edit cannot be
+	made. They call each other; the public calls wrap them and give an
+	edit whose InitCheck() tells why instead of NULL.
+*/
+struct BDocumentEdit::Impl {
+	static	BDocumentEdit*		ReplaceRange(const BDocument* document,
+									const document_range& range,
+									const BDocument* fragment,
+									document_edit_kind kind = B_EDIT_INSERT);
+	static	BDocumentEdit*		InsertText(const BDocument* document,
+									const document_range& range,
+									const char* text,
+									const character_attributes& attributes,
+									document_edit_kind kind = B_EDIT_TYPING);
+	static	BDocumentEdit*		DeleteRange(const BDocument* document,
+									const document_range& range);
+	static	BDocumentEdit*		SetCharacterAttributes(
+									const BDocument* document,
+									const document_range& range,
+									const character_attributes& attributes,
+									uint32 mask);
+	static	BDocumentEdit*		SetParagraphAttributes(
+									const BDocument* document,
+									const document_range& range,
+									const paragraph_attributes& attributes,
+									uint32 mask);
+	static	BDocumentEdit*		SetTabStops(const BDocument* document,
+									const document_range& range,
+									const tab_stop* stops, int32 count);
+	static	BDocumentEdit*		SetPageSetup(const BDocument* document,
+									int32 section, const page_setup& setup);
+	static	BDocumentEdit*		SetParagraphStyle(const BDocument* document,
+									const document_extent& range,
+									int32 style);
+	static	BDocumentEdit*		SetCharacterStyle(const BDocument* document,
+									const document_extent& range,
+									int32 style);
+	static	BDocumentEdit*		SetStyle(const BDocument* document,
+									const BStyle& style,
+									const document_extent& selection);
+	static	BDocumentEdit*		RemoveStyle(const BDocument* document,
+									int32 id,
+									const document_extent& selection);
+	static	BDocumentEdit*		StartList(const BDocument* document,
+									const document_extent& range,
+									const list_format* levels, int32 count);
+	static	BDocumentEdit*		SetList(const BDocument* document,
+									const document_extent& range,
+									int32 list, int32 level);
+	static	BDocumentEdit*		ReplaceRange(const BDocument* document,
+									const document_extent& range,
+									const BDocument* fragment,
+									document_edit_kind kind = B_EDIT_INSERT);
+	static	BDocumentEdit*		InsertText(const BDocument* document,
+									const document_extent& range,
+									const char* text,
+									const character_attributes& attributes,
+									document_edit_kind kind = B_EDIT_TYPING);
+	static	BDocumentEdit*		DeleteRange(const BDocument* document,
+									const document_extent& range);
+	static	BDocumentEdit*		SetCharacterAttributes(
+									const BDocument* document,
+									const document_extent& range,
+									const character_attributes& attributes,
+									uint32 mask);
+	static	BDocumentEdit*		SetParagraphAttributes(
+									const BDocument* document,
+									const document_extent& range,
+									const paragraph_attributes& attributes,
+									uint32 mask);
+	static	BDocumentEdit*		SetTabStops(const BDocument* document,
+									const document_extent& range,
+									const tab_stop* stops, int32 count);
+	static	BDocumentEdit*		Join(BDocumentEdit* first,
+									BDocumentEdit* second);
+	static	BDocumentEdit*		InsertBlock(const BDocument* document,
+									const document_extent& range,
+									const BBlock* block);
+	static	BDocumentEdit*		ReplaceBlock(const BDocument* document,
+									const document_location& position,
+									const BBlock* block,
+									const document_extent& before,
+									const document_extent& after);
+	static	BDocumentEdit*		InsertSection(const BDocument* document,
+									const document_location& position);
+	static	BDocumentEdit*		RemoveSection(const BDocument* document,
+									int32 section);
+	static	BDocumentEdit*		InsertNote(const BDocument* document,
+									const document_extent& range,
+									note_kind kind,
+									const character_attributes& attributes);
+	static	BDocumentEdit*		SetLink(const BDocument* document,
+									const document_extent& range,
+									const char* url);
+	static	BDocumentEdit*		InsertBookmark(const BDocument* document,
+									const document_extent& range,
+									const char* name,
+									const character_attributes& attributes);
+	static	BDocumentEdit*		SetHyphenation(const BDocument* document,
+									bool hyphenate,
+									const document_extent& selection);
+	static	BDocumentEdit*		SetDocumentLanguage(
+									const BDocument* document,
+									const char* language,
+									const document_extent& selection);
+	static	BDocumentEdit*		InsertObject(const BDocument* document,
+									const document_location& position,
+									const BBlock* block);
+	static	BDocumentEdit*		SetTrackChanges(const BDocument* document,
+									bool track,
+									const document_extent& selection);
+	static	BDocumentEdit*		TrackedInsertText(const BDocument* document,
+									const document_extent& range,
+									const char* text,
+									const character_attributes& attributes,
+									const char* author, time_t when,
+									document_edit_kind kind = B_EDIT_TYPING);
+	static	BDocumentEdit*		TrackedReplaceRange(
+									const BDocument* document,
+									const document_extent& range,
+									const BDocument* fragment,
+									const char* author, time_t when);
+	static	BDocumentEdit*		TrackedDeleteRange(const BDocument* document,
+									const document_extent& range,
+									const char* author, time_t when,
+									bool forward = false);
+	static	BDocumentEdit*		TrackFormat(const BDocument* document,
+									BDocumentEdit* edit, const char* author,
+									time_t when);
+	static	BDocumentEdit*		AcceptChanges(const BDocument* document,
+									const document_extent& range);
+	static	BDocumentEdit*		RejectChanges(const BDocument* document,
+									const document_extent& range);
+	static	BDocumentEdit*		AcceptAllChanges(const BDocument* document,
+									const document_extent& selection);
+	static	BDocumentEdit*		RejectAllChanges(const BDocument* document,
+									const document_extent& selection);
+	static	BDocumentEdit*		InsertComment(const BDocument* document,
+									const document_extent& range,
+									const char* author, time_t when,
+									const char* text, int32* _id = NULL);
+	static	BDocumentEdit*		ReplyToComment(const BDocument* document,
+									int32 parent, const char* author,
+									time_t when, const char* text,
+									const document_extent& selection,
+									int32* _id = NULL);
+	static	BDocumentEdit*		SetCommentText(const BDocument* document,
+									int32 id, const char* text,
+									const document_extent& selection);
+	static	BDocumentEdit*		SetCommentResolved(const BDocument* document,
+									int32 id, bool resolved,
+									const document_extent& selection);
+	static	BDocumentEdit*		RemoveComment(const BDocument* document,
+									int32 id,
+									const document_extent& selection);
+	static	BDocumentEdit*		InsertEquation(const BDocument* document,
+									const document_extent& range,
+									const BEquation& equation,
+									const character_attributes& attributes,
+									int32* _id = NULL);
+	static	BDocumentEdit*		SetEquation(const BDocument* document,
+									int32 id, const BEquation& equation,
+									const document_extent& selection);
+	static	BDocumentEdit*		_SharedEdit(const BDocument* document,
+									const BDocument* changed,
+									const document_extent& selection);
+	static	BDocumentEdit*		_ReplaceAcrossSections(
+									const BDocument* document,
+									const document_extent& range,
+									const BDocument* fragment,
+									document_edit_kind kind);
+	template<typename Make>
+	static	BDocumentEdit*		_JoinBodySections(
+									const BDocument* document,
+									const document_extent& span,
+									const document_extent& original,
+									Make make);
+	static	BDocumentEdit*		_FlowEdit(const BDocument* document,
+									const BDocument* changed,
+									const document_location& where,
+									int32 first, int32 countBefore,
+									int32 countAfter,
+									const document_extent& selectionBefore,
+									const document_extent& selectionAfter,
+									document_edit_kind kind);
+	static	BDocumentEdit*		_BlocksEdit(const BDocument* document,
+									const BDocument* shared,
+									const document_location& where,
+									int32 first, int32 countBefore,
+									BBlock* const* after, int32 countAfter,
+									const document_extent& selectionBefore,
+									const document_extent& selectionAfter,
+									document_edit_kind kind);
+	static	BDocumentEdit*		_InsertText(const BDocument* document,
+									const document_extent& range,
+									const char* text,
+									const character_attributes& attributes,
+									document_edit_kind kind);
+	static	BDocumentEdit*		_ReplaceRange(const BDocument* document,
+									const document_extent& range,
+									const BDocument* fragment,
+									document_edit_kind kind,
+									bool keepReview);
+	static	BDocumentEdit*		_Review(const BDocument* document,
+									const document_extent& range,
+									bool accept, bool all);
+
+	// An edit that only reports `status`; NULL without memory for it.
+	static	BDocumentEdit*		Failed(status_t status);
+	// `edit`, or an edit that reports why there is none.
+	static	BDocumentEdit*		Result(BDocumentEdit* edit);
+	static	void				Begin();
+};
+
+
+// Why the last factory of this thread returned NULL; B_BAD_VALUE when
+// nothing set it.
+static thread_local status_t sReason = B_OK;
+
+
+static void
+count_no_memory()
+{
+	sReason = B_NO_MEMORY;
+}
+
+
+}	// namespace BDocumentKit
+
+
+// new(kCountedNoThrow) is new(std::nothrow) that remembers a failure as
+// B_NO_MEMORY (B31). Allocation functions live in the global namespace.
+namespace {
+struct counted_nothrow_t {};
+const counted_nothrow_t kCountedNoThrow = counted_nothrow_t();
+}
+
+
+void*
+operator new(size_t size, const counted_nothrow_t&) noexcept
+{
+	void* memory = ::operator new(size, std::nothrow);
+	if (memory == NULL)
+		BDocumentKit::count_no_memory();
+	return memory;
+}
+
+
+void
+operator delete(void* memory, const counted_nothrow_t&) noexcept
+{
+	::operator delete(memory);
+}
+
+
+namespace BDocumentKit {
 
 
 static document_extent
@@ -308,7 +569,7 @@ struct PasteMap {
 	BDocument* Changed()
 	{
 		if (changed == NULL)
-			changed = new(std::nothrow) BDocument(*document);
+			changed = new(kCountedNoThrow) BDocument(*document);
 		return changed;
 	}
 
@@ -551,7 +812,7 @@ map_paragraph(const BDocument* document, const BDocument* fragment,
 
 BDocumentEdit::BDocumentEdit()
 	:
-	fData(new(std::nothrow) Data)
+	fData(new(kCountedNoThrow) Data)
 {
 	for (int32 i = 0; i < 4; i++)
 		_reserved[i] = 0;
@@ -606,7 +867,7 @@ body_across_sections(const BDocument* document, const document_extent& range)
 //! with a range that stays inside one section.
 template<typename Make>
 BDocumentEdit*
-BDocumentEdit::_JoinBodySections(const BDocument* document,
+BDocumentEdit::Impl::_JoinBodySections(const BDocument* document,
 	const document_extent& span, const document_extent& original, Make make)
 {
 	BDocumentEdit* joined = NULL;
@@ -667,7 +928,7 @@ BDocumentEdit::_JoinBodySections(const BDocument* document,
 			delete joined;
 			return NULL;
 		}
-		joined = joined == NULL ? one : BDocumentEdit::Join(joined, one);
+		joined = joined == NULL ? one : Join(joined, one);
 		if (joined == NULL)
 			return NULL;
 	}
@@ -682,11 +943,11 @@ BDocumentEdit::_JoinBodySections(const BDocument* document,
 //! One undo step: the sections from the start through the end become the
 //! first of them, with the text of the range replaced by `fragment`.
 /*static*/ BDocumentEdit*
-BDocumentEdit::_ReplaceAcrossSections(const BDocument* document,
+BDocumentEdit::Impl::_ReplaceAcrossSections(const BDocument* document,
 	const document_extent& range, const BDocument* fragment,
 	document_edit_kind kind)
 {
-	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	BDocumentEdit* edit = new(kCountedNoThrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
 		return NULL;
@@ -699,7 +960,7 @@ BDocumentEdit::_ReplaceAcrossSections(const BDocument* document,
 
 	BSection* joined = NULL;
 	for (int32 s = range.start.section; s <= range.end.section; s++) {
-		BSection* copy = new(std::nothrow) BSection(
+		BSection* copy = new(kCountedNoThrow) BSection(
 			*document->SectionAt(s));
 		if (copy == NULL) {
 			delete joined;
@@ -708,7 +969,7 @@ BDocumentEdit::_ReplaceAcrossSections(const BDocument* document,
 		}
 		data->sectionsBefore.push_back(copy);
 		if (s == range.start.section)
-			joined = new(std::nothrow) BSection(*copy);
+			joined = new(kCountedNoThrow) BSection(*copy);
 	}
 	if (joined == NULL) {
 		delete edit;
@@ -838,7 +1099,7 @@ BDocumentEdit::_ReplaceAcrossSections(const BDocument* document,
 		}
 	}
 	if (body->CountBlocks() == 0) {
-		BParagraph* empty = new(std::nothrow) BParagraph(
+		BParagraph* empty = new(kCountedNoThrow) BParagraph(
 			document->DefaultAttributes());
 		if (empty == NULL || body->AddBlock(empty) != B_OK) {
 			delete empty;
@@ -867,7 +1128,7 @@ BDocumentEdit::_ReplaceAcrossSections(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::ReplaceRange(const BDocument* document,
+BDocumentEdit::Impl::ReplaceRange(const BDocument* document,
 	const document_extent& range, const BDocument* fragment,
 	document_edit_kind kind)
 {
@@ -876,7 +1137,7 @@ BDocumentEdit::ReplaceRange(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::_ReplaceRange(const BDocument* document,
+BDocumentEdit::Impl::_ReplaceRange(const BDocument* document,
 	const document_extent& _range, const BDocument* fragment,
 	document_edit_kind kind, bool keepReview)
 {
@@ -894,7 +1155,7 @@ BDocumentEdit::_ReplaceRange(const BDocument* document,
 				&& endBlock->Kind() == B_PARAGRAPH_BLOCK))
 			return NULL;
 	}
-	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	BDocumentEdit* edit = new(kCountedNoThrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
 		return NULL;
@@ -1007,7 +1268,7 @@ BDocumentEdit::_ReplaceRange(const BDocument* document,
 	int32 caretOffset = 0;
 	if (open == NULL && tail == NULL) {
 		if (data->after.empty()) {
-			open = new(std::nothrow) BParagraph(
+			open = new(kCountedNoThrow) BParagraph(
 				document->DefaultAttributes());
 			if (open == NULL) {
 				delete edit;
@@ -1044,7 +1305,7 @@ BDocumentEdit::_ReplaceRange(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::InsertText(const BDocument* document,
+BDocumentEdit::Impl::InsertText(const BDocument* document,
 	const document_extent& range, const char* text,
 	const character_attributes& attributes, document_edit_kind kind)
 {
@@ -1056,7 +1317,7 @@ BDocumentEdit::InsertText(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::_InsertText(const BDocument* document,
+BDocumentEdit::Impl::_InsertText(const BDocument* document,
 	const document_extent& _range, const char* text,
 	const character_attributes& attributes, document_edit_kind kind)
 {
@@ -1112,7 +1373,7 @@ BDocumentEdit::_InsertText(const BDocument* document,
 		paragraph->InsertText(paragraph->Length(), start, length, attributes);
 		if (newline == NULL)
 			break;
-		paragraph = new(std::nothrow) BParagraph(attributes);
+		paragraph = new(kCountedNoThrow) BParagraph(attributes);
 		if (paragraph == NULL)
 			return NULL;
 		paragraph->SetAttributes(next, kCopy);
@@ -1160,7 +1421,7 @@ BDocumentEdit::_InsertText(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::DeleteRange(const BDocument* document,
+BDocumentEdit::Impl::DeleteRange(const BDocument* document,
 	const document_extent& range)
 {
 	if (compare_positions(range.start, range.end) == 0)
@@ -1209,7 +1470,7 @@ fill_paragraphs(const BDocument* document, const document_extent& _range,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::SetCharacterAttributes(const BDocument* document,
+BDocumentEdit::Impl::SetCharacterAttributes(const BDocument* document,
 	const document_extent& range, const character_attributes& attributes,
 	uint32 mask)
 {
@@ -1223,7 +1484,7 @@ BDocumentEdit::SetCharacterAttributes(const BDocument* document,
 					mask);
 			});
 	}
-	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	BDocumentEdit* edit = new(kCountedNoThrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
 		return NULL;
@@ -1264,7 +1525,7 @@ BDocumentEdit::SetCharacterAttributes(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::SetParagraphAttributes(const BDocument* document,
+BDocumentEdit::Impl::SetParagraphAttributes(const BDocument* document,
 	const document_extent& range, const paragraph_attributes& attributes,
 	uint32 mask)
 {
@@ -1278,7 +1539,7 @@ BDocumentEdit::SetParagraphAttributes(const BDocument* document,
 					mask);
 			});
 	}
-	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	BDocumentEdit* edit = new(kCountedNoThrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
 		return NULL;
@@ -1299,7 +1560,7 @@ BDocumentEdit::SetParagraphAttributes(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::SetTabStops(const BDocument* document,
+BDocumentEdit::Impl::SetTabStops(const BDocument* document,
 	const document_extent& range, const tab_stop* stops, int32 count)
 {
 	document_extent span = ordered(range);
@@ -1311,7 +1572,7 @@ BDocumentEdit::SetTabStops(const BDocument* document,
 				return SetTabStops(document, part, stops, count);
 			});
 	}
-	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	BDocumentEdit* edit = new(kCountedNoThrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
 		return NULL;
@@ -1329,12 +1590,12 @@ BDocumentEdit::SetTabStops(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::SetPageSetup(const BDocument* document, int32 index,
+BDocumentEdit::Impl::SetPageSetup(const BDocument* document, int32 index,
 	const page_setup& setup)
 {
 	if (document == NULL || document->SectionAt(index) == NULL)
 		return NULL;
-	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	BDocumentEdit* edit = new(kCountedNoThrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
 		return NULL;
@@ -1352,7 +1613,7 @@ BDocumentEdit::SetPageSetup(const BDocument* document, int32 index,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::SetParagraphStyle(const BDocument* document,
+BDocumentEdit::Impl::SetParagraphStyle(const BDocument* document,
 	const document_extent& range, int32 style)
 {
 	if (style != 0 && (document == NULL || document->FindStyle(style) == NULL
@@ -1367,7 +1628,7 @@ BDocumentEdit::SetParagraphStyle(const BDocument* document,
 				return SetParagraphStyle(document, part, style);
 			});
 	}
-	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	BDocumentEdit* edit = new(kCountedNoThrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
 		return NULL;
@@ -1390,7 +1651,7 @@ BDocumentEdit::SetParagraphStyle(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::SetCharacterStyle(const BDocument* document,
+BDocumentEdit::Impl::SetCharacterStyle(const BDocument* document,
 	const document_extent& range, int32 style)
 {
 	if (style != 0 && (document == NULL || document->FindStyle(style) == NULL
@@ -1405,7 +1666,7 @@ BDocumentEdit::SetCharacterStyle(const BDocument* document,
 				return SetCharacterStyle(document, part, style);
 			});
 	}
-	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	BDocumentEdit* edit = new(kCountedNoThrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
 		return NULL;
@@ -1449,12 +1710,12 @@ BDocumentEdit::SetCharacterStyle(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::SetStyle(const BDocument* document, const BStyle& style,
+BDocumentEdit::Impl::SetStyle(const BDocument* document, const BStyle& style,
 	const document_extent& selection)
 {
 	if (document == NULL)
 		return NULL;
-	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	BDocumentEdit* edit = new(kCountedNoThrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
 		return NULL;
@@ -1483,12 +1744,12 @@ BDocumentEdit::SetStyle(const BDocument* document, const BStyle& style,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::RemoveStyle(const BDocument* document, int32 id,
+BDocumentEdit::Impl::RemoveStyle(const BDocument* document, int32 id,
 	const document_extent& selection)
 {
 	if (document == NULL || document->FindStyle(id) == NULL)
 		return NULL;
-	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	BDocumentEdit* edit = new(kCountedNoThrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
 		return NULL;
@@ -1511,7 +1772,7 @@ BDocumentEdit::RemoveStyle(const BDocument* document, int32 id,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::StartList(const BDocument* document,
+BDocumentEdit::Impl::StartList(const BDocument* document,
 	const document_extent& range, const list_format* levels, int32 count)
 {
 	document_extent span = ordered(range);
@@ -1546,7 +1807,7 @@ BDocumentEdit::StartList(const BDocument* document,
 		}
 		return joined;
 	}
-	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	BDocumentEdit* edit = new(kCountedNoThrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
 		return NULL;
@@ -1579,7 +1840,7 @@ BDocumentEdit::StartList(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::SetList(const BDocument* document,
+BDocumentEdit::Impl::SetList(const BDocument* document,
 	const document_extent& range, int32 list, int32 level)
 {
 	list_format levels[B_LIST_LEVELS];
@@ -1596,7 +1857,7 @@ BDocumentEdit::SetList(const BDocument* document,
 				return SetList(document, part, list, level);
 			});
 	}
-	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	BDocumentEdit* edit = new(kCountedNoThrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
 		return NULL;
@@ -1617,7 +1878,7 @@ BDocumentEdit::SetList(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::InsertBlock(const BDocument* document,
+BDocumentEdit::Impl::InsertBlock(const BDocument* document,
 	const document_extent& _range, const BBlock* block)
 {
 	document_extent range = ordered(_range);
@@ -1661,7 +1922,7 @@ BDocumentEdit::InsertBlock(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::InsertObject(const BDocument* document,
+BDocumentEdit::Impl::InsertObject(const BDocument* document,
 	const document_location& position, const BBlock* block)
 {
 	if (document == NULL || block == NULL || position.cell != 0
@@ -1674,7 +1935,7 @@ BDocumentEdit::InsertObject(const BDocument* document,
 	BBlock* copy = block->Clone();
 	if (copy == NULL)
 		return NULL;
-	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	BDocumentEdit* edit = new(kCountedNoThrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete copy;
 		delete edit;
@@ -1693,7 +1954,7 @@ BDocumentEdit::InsertObject(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::ReplaceBlock(const BDocument* document,
+BDocumentEdit::Impl::ReplaceBlock(const BDocument* document,
 	const document_location& position, const BBlock* block,
 	const document_extent& before, const document_extent& after)
 {
@@ -1704,7 +1965,7 @@ BDocumentEdit::ReplaceBlock(const BDocument* document,
 	if (old == NULL || old->Kind() == B_PARAGRAPH_BLOCK
 		|| (block != NULL && !is_object_block(block)))
 		return NULL;
-	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	BDocumentEdit* edit = new(kCountedNoThrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
 		return NULL;
@@ -1773,7 +2034,7 @@ swap_sections(BDocument* document, int32 first,
 		return B_BAD_VALUE;
 	std::vector<BSection*> copies;
 	for (size_t i = 0; i < add.size(); i++) {
-		BSection* copy = new(std::nothrow) BSection(*add[i]);
+		BSection* copy = new(kCountedNoThrow) BSection(*add[i]);
 		if (copy == NULL) {
 			for (size_t j = 0; j < copies.size(); j++)
 				delete copies[j];
@@ -1794,6 +2055,8 @@ BDocumentEdit::Do(BDocument* document) const
 {
 	if (fData == NULL || document == NULL)
 		return B_BAD_VALUE;
+	if (fData->status != B_OK)
+		return fData->status;
 	if (!fData->parts.empty()) {
 		for (size_t i = 0; i < fData->parts.size(); i++) {
 			status_t status = fData->parts[i]->Do(document);
@@ -1837,6 +2100,8 @@ BDocumentEdit::Undo(BDocument* document) const
 {
 	if (fData == NULL || document == NULL)
 		return B_BAD_VALUE;
+	if (fData->status != B_OK)
+		return fData->status;
 	if (!fData->parts.empty()) {
 		for (size_t i = fData->parts.size(); i-- > 0;) {
 			status_t status = fData->parts[i]->Undo(document);
@@ -1949,7 +2214,7 @@ BDocumentEdit::ExtentAfter() const
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::ReplaceRange(const BDocument* document,
+BDocumentEdit::Impl::ReplaceRange(const BDocument* document,
 	const document_range& range, const BDocument* fragment,
 	document_edit_kind kind)
 {
@@ -1958,7 +2223,7 @@ BDocumentEdit::ReplaceRange(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::InsertText(const BDocument* document,
+BDocumentEdit::Impl::InsertText(const BDocument* document,
 	const document_range& range, const char* text,
 	const character_attributes& attributes, document_edit_kind kind)
 {
@@ -1967,7 +2232,7 @@ BDocumentEdit::InsertText(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::DeleteRange(const BDocument* document,
+BDocumentEdit::Impl::DeleteRange(const BDocument* document,
 	const document_range& range)
 {
 	return DeleteRange(document, extent_of(range));
@@ -1975,7 +2240,7 @@ BDocumentEdit::DeleteRange(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::SetCharacterAttributes(const BDocument* document,
+BDocumentEdit::Impl::SetCharacterAttributes(const BDocument* document,
 	const document_range& range, const character_attributes& attributes,
 	uint32 mask)
 {
@@ -1985,7 +2250,7 @@ BDocumentEdit::SetCharacterAttributes(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::SetParagraphAttributes(const BDocument* document,
+BDocumentEdit::Impl::SetParagraphAttributes(const BDocument* document,
 	const document_range& range, const paragraph_attributes& attributes,
 	uint32 mask)
 {
@@ -1995,7 +2260,7 @@ BDocumentEdit::SetParagraphAttributes(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::SetTabStops(const BDocument* document,
+BDocumentEdit::Impl::SetTabStops(const BDocument* document,
 	const document_range& range, const tab_stop* stops, int32 count)
 {
 	return SetTabStops(document, extent_of(range), stops, count);
@@ -2003,7 +2268,7 @@ BDocumentEdit::SetTabStops(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::Join(BDocumentEdit* first, BDocumentEdit* second)
+BDocumentEdit::Impl::Join(BDocumentEdit* first, BDocumentEdit* second)
 {
 	if (first == NULL || second == NULL || first->fData == NULL
 		|| second->fData == NULL) {
@@ -2011,7 +2276,7 @@ BDocumentEdit::Join(BDocumentEdit* first, BDocumentEdit* second)
 		delete second;
 		return NULL;
 	}
-	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	BDocumentEdit* edit = new(kCountedNoThrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
 		delete first;
@@ -2029,10 +2294,10 @@ BDocumentEdit::Join(BDocumentEdit* first, BDocumentEdit* second)
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::_SharedEdit(const BDocument* document,
+BDocumentEdit::Impl::_SharedEdit(const BDocument* document,
 	const BDocument* changed, const document_extent& selection)
 {
-	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	BDocumentEdit* edit = new(kCountedNoThrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
 		return NULL;
@@ -2051,7 +2316,7 @@ BDocumentEdit::_SharedEdit(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::InsertSection(const BDocument* document,
+BDocumentEdit::Impl::InsertSection(const BDocument* document,
 	const document_location& position)
 {
 	if (document == NULL || position.flow != B_BODY_FLOW
@@ -2062,15 +2327,15 @@ BDocumentEdit::InsertSection(const BDocument* document,
 		|| position.offset > paragraph->Length())
 		return NULL;
 	BSection* section = document->SectionAt(position.section);
-	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	BDocumentEdit* edit = new(kCountedNoThrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
 		return NULL;
 	}
 	Data* data = edit->fData;
-	BSection* old = new(std::nothrow) BSection(*section);
-	BSection* head = new(std::nothrow) BSection(*section);
-	BSection* tail = new(std::nothrow) BSection(*section);
+	BSection* old = new(kCountedNoThrow) BSection(*section);
+	BSection* head = new(kCountedNoThrow) BSection(*section);
+	BSection* tail = new(kCountedNoThrow) BSection(*section);
 	if (old == NULL || head == NULL || tail == NULL) {
 		delete old;
 		delete head;
@@ -2113,21 +2378,21 @@ BDocumentEdit::InsertSection(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::RemoveSection(const BDocument* document, int32 index)
+BDocumentEdit::Impl::RemoveSection(const BDocument* document, int32 index)
 {
 	if (document == NULL || index < 1 || index >= document->CountSections())
 		return NULL;
 	BSection* previous = document->SectionAt(index - 1);
 	BSection* section = document->SectionAt(index);
-	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	BDocumentEdit* edit = new(kCountedNoThrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
 		return NULL;
 	}
 	Data* data = edit->fData;
-	BSection* oldPrevious = new(std::nothrow) BSection(*previous);
-	BSection* oldSection = new(std::nothrow) BSection(*section);
-	BSection* joined = new(std::nothrow) BSection(*previous);
+	BSection* oldPrevious = new(kCountedNoThrow) BSection(*previous);
+	BSection* oldSection = new(kCountedNoThrow) BSection(*section);
+	BSection* joined = new(kCountedNoThrow) BSection(*previous);
 	if (oldPrevious == NULL || oldSection == NULL || joined == NULL) {
 		delete oldPrevious;
 		delete oldSection;
@@ -2159,7 +2424,7 @@ BDocumentEdit::RemoveSection(const BDocument* document, int32 index)
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::InsertNote(const BDocument* document,
+BDocumentEdit::Impl::InsertNote(const BDocument* document,
 	const document_extent& range, note_kind kind,
 	const character_attributes& attributes)
 {
@@ -2189,7 +2454,7 @@ BDocumentEdit::InsertNote(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::SetLink(const BDocument* document,
+BDocumentEdit::Impl::SetLink(const BDocument* document,
 	const document_extent& range, const char* url)
 {
 	if (!valid_range(document, ordered(range)))
@@ -2216,7 +2481,7 @@ BDocumentEdit::SetLink(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::InsertBookmark(const BDocument* document,
+BDocumentEdit::Impl::InsertBookmark(const BDocument* document,
 	const document_extent& range, const char* name,
 	const character_attributes& attributes)
 {
@@ -2252,7 +2517,7 @@ BDocumentEdit::InsertBookmark(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::SetHyphenation(const BDocument* document, bool hyphenate,
+BDocumentEdit::Impl::SetHyphenation(const BDocument* document, bool hyphenate,
 	const document_extent& selection)
 {
 	if (document == NULL)
@@ -2266,7 +2531,7 @@ BDocumentEdit::SetHyphenation(const BDocument* document, bool hyphenate,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::SetDocumentLanguage(const BDocument* document,
+BDocumentEdit::Impl::SetDocumentLanguage(const BDocument* document,
 	const char* language, const document_extent& selection)
 {
 	if (document == NULL)
@@ -2507,7 +2772,7 @@ shared_copy(const BDocument* document)
 	BSection* section = document->SectionAt(0);
 	if (section == NULL)
 		return NULL;
-	BDocument* copy = new(std::nothrow) BDocument(section->PageSetup(),
+	BDocument* copy = new(kCountedNoThrow) BDocument(section->PageSetup(),
 		document->DefaultAttributes());
 	if (copy == NULL || copy->InitCheck() != B_OK) {
 		delete copy;
@@ -2518,7 +2783,7 @@ shared_copy(const BDocument* document)
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::_BlocksEdit(const BDocument* document, const BDocument* shared,
+BDocumentEdit::Impl::_BlocksEdit(const BDocument* document, const BDocument* shared,
 	const document_location& where, int32 first, int32 countBefore,
 	BBlock* const* after, int32 countAfter,
 	const document_extent& selectionBefore,
@@ -2528,7 +2793,7 @@ BDocumentEdit::_BlocksEdit(const BDocument* document, const BDocument* shared,
 	BDocumentEdit* edit = NULL;
 	if (from != NULL && first >= 0 && countBefore >= 0
 		&& first + countBefore <= from->CountBlocks())
-		edit = new(std::nothrow) BDocumentEdit;
+		edit = new(kCountedNoThrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
 		for (int32 i = 0; i < countAfter; i++)
@@ -2563,7 +2828,7 @@ BDocumentEdit::_BlocksEdit(const BDocument* document, const BDocument* shared,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::_FlowEdit(const BDocument* document, const BDocument* changed,
+BDocumentEdit::Impl::_FlowEdit(const BDocument* document, const BDocument* changed,
 	const document_location& where, int32 first, int32 countBefore,
 	int32 countAfter, const document_extent& selectionBefore,
 	const document_extent& selectionAfter, document_edit_kind kind)
@@ -2574,7 +2839,7 @@ BDocumentEdit::_FlowEdit(const BDocument* document, const BDocument* changed,
 		|| countAfter < 0 || first + countBefore > from->CountBlocks()
 		|| first + countAfter > to->CountBlocks())
 		return NULL;
-	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	BDocumentEdit* edit = new(kCountedNoThrow) BDocumentEdit;
 	if (edit == NULL || edit->fData == NULL) {
 		delete edit;
 		return NULL;
@@ -2629,7 +2894,7 @@ BDocumentEdit::_FlowEdit(const BDocument* document, const BDocument* changed,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::SetTrackChanges(const BDocument* document, bool track,
+BDocumentEdit::Impl::SetTrackChanges(const BDocument* document, bool track,
 	const document_extent& selection)
 {
 	if (document == NULL)
@@ -2646,7 +2911,7 @@ BDocumentEdit::SetTrackChanges(const BDocument* document, bool track,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::TrackedInsertText(const BDocument* document,
+BDocumentEdit::Impl::TrackedInsertText(const BDocument* document,
 	const document_extent& _range, const char* text,
 	const character_attributes& attributes, const char* author, time_t when,
 	document_edit_kind kind)
@@ -2711,7 +2976,7 @@ BDocumentEdit::TrackedInsertText(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::TrackedReplaceRange(const BDocument* document,
+BDocumentEdit::Impl::TrackedReplaceRange(const BDocument* document,
 	const document_extent& _range, const BDocument* fragment,
 	const char* author, time_t when)
 {
@@ -2774,7 +3039,7 @@ BDocumentEdit::TrackedReplaceRange(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::TrackedDeleteRange(const BDocument* document,
+BDocumentEdit::Impl::TrackedDeleteRange(const BDocument* document,
 	const document_extent& _range, const char* author, time_t when,
 	bool forward)
 {
@@ -2912,7 +3177,7 @@ BDocumentEdit::TrackedDeleteRange(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::TrackFormat(const BDocument* document, BDocumentEdit* edit,
+BDocumentEdit::Impl::TrackFormat(const BDocument* document, BDocumentEdit* edit,
 	const char* author, time_t when)
 {
 	if (edit == NULL || edit->fData == NULL || author == NULL
@@ -3128,7 +3393,7 @@ review_flow(BDocument* work, BFlow* flow, const std::set<int32>* ids,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::_Review(const BDocument* document,
+BDocumentEdit::Impl::_Review(const BDocument* document,
 	const document_extent& _range, bool accept, bool all)
 {
 	if (document == NULL)
@@ -3254,7 +3519,7 @@ BDocumentEdit::_Review(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::AcceptChanges(const BDocument* document,
+BDocumentEdit::Impl::AcceptChanges(const BDocument* document,
 	const document_extent& range)
 {
 	return _Review(document, range, true, false);
@@ -3262,7 +3527,7 @@ BDocumentEdit::AcceptChanges(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::RejectChanges(const BDocument* document,
+BDocumentEdit::Impl::RejectChanges(const BDocument* document,
 	const document_extent& range)
 {
 	return _Review(document, range, false, false);
@@ -3270,7 +3535,7 @@ BDocumentEdit::RejectChanges(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::AcceptAllChanges(const BDocument* document,
+BDocumentEdit::Impl::AcceptAllChanges(const BDocument* document,
 	const document_extent& selection)
 {
 	return _Review(document, selection, true, true);
@@ -3278,7 +3543,7 @@ BDocumentEdit::AcceptAllChanges(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::RejectAllChanges(const BDocument* document,
+BDocumentEdit::Impl::RejectAllChanges(const BDocument* document,
 	const document_extent& selection)
 {
 	return _Review(document, selection, false, true);
@@ -3286,7 +3551,7 @@ BDocumentEdit::RejectAllChanges(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::InsertComment(const BDocument* document,
+BDocumentEdit::Impl::InsertComment(const BDocument* document,
 	const document_extent& _range, const char* author, time_t when,
 	const char* text, int32* _id)
 {
@@ -3333,7 +3598,7 @@ BDocumentEdit::InsertComment(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::ReplyToComment(const BDocument* document, int32 parent,
+BDocumentEdit::Impl::ReplyToComment(const BDocument* document, int32 parent,
 	const char* author, time_t when, const char* text,
 	const document_extent& selection, int32* _id)
 {
@@ -3354,7 +3619,7 @@ BDocumentEdit::ReplyToComment(const BDocument* document, int32 parent,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::SetCommentText(const BDocument* document, int32 id,
+BDocumentEdit::Impl::SetCommentText(const BDocument* document, int32 id,
 	const char* text, const document_extent& selection)
 {
 	if (document == NULL)
@@ -3370,7 +3635,7 @@ BDocumentEdit::SetCommentText(const BDocument* document, int32 id,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::SetCommentResolved(const BDocument* document, int32 id,
+BDocumentEdit::Impl::SetCommentResolved(const BDocument* document, int32 id,
 	bool resolved, const document_extent& selection)
 {
 	if (document == NULL)
@@ -3386,7 +3651,7 @@ BDocumentEdit::SetCommentResolved(const BDocument* document, int32 id,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::RemoveComment(const BDocument* document, int32 id,
+BDocumentEdit::Impl::RemoveComment(const BDocument* document, int32 id,
 	const document_extent& selection)
 {
 	if (document == NULL)
@@ -3435,7 +3700,7 @@ BDocumentEdit::RemoveComment(const BDocument* document, int32 id,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::InsertEquation(const BDocument* document,
+BDocumentEdit::Impl::InsertEquation(const BDocument* document,
 	const document_extent& range, const BEquation& equation,
 	const character_attributes& attributes, int32* _id)
 {
@@ -3469,7 +3734,7 @@ BDocumentEdit::InsertEquation(const BDocument* document,
 
 
 /*static*/ BDocumentEdit*
-BDocumentEdit::SetEquation(const BDocument* document, int32 id,
+BDocumentEdit::Impl::SetEquation(const BDocument* document, int32 id,
 	const BEquation& equation, const document_extent& selection)
 {
 	if (document == NULL || document->GetEquation(id, NULL) != B_OK)
@@ -3490,5 +3755,498 @@ BDocumentEdit::SetEquation(const BDocument* document, int32 id,
 	return edit;
 }
 
+
+// #pragma mark - B31: the public calls
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::ReplaceRange(const BDocument* document,
+	const document_range& range, const BDocument* fragment,
+	document_edit_kind kind)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::ReplaceRange(document, range, fragment, kind));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::InsertText(const BDocument* document,
+	const document_range& range, const char* text,
+	const character_attributes& attributes, document_edit_kind kind)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::InsertText(
+		document, range, text, attributes, kind));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::DeleteRange(const BDocument* document,
+	const document_range& range)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::DeleteRange(document, range));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetCharacterAttributes(const BDocument* document,
+	const document_range& range, const character_attributes& attributes,
+	uint32 mask)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::SetCharacterAttributes(
+		document, range, attributes, mask));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetParagraphAttributes(const BDocument* document,
+	const document_range& range, const paragraph_attributes& attributes,
+	uint32 mask)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::SetParagraphAttributes(
+		document, range, attributes, mask));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetTabStops(const BDocument* document,
+	const document_range& range, const tab_stop* stops, int32 count)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::SetTabStops(document, range, stops, count));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetPageSetup(const BDocument* document, int32 section,
+	const page_setup& setup)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::SetPageSetup(document, section, setup));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetParagraphStyle(const BDocument* document,
+	const document_extent& range, int32 style)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::SetParagraphStyle(document, range, style));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetCharacterStyle(const BDocument* document,
+	const document_extent& range, int32 style)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::SetCharacterStyle(document, range, style));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetStyle(const BDocument* document, const BStyle& style,
+	const document_extent& selection)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::SetStyle(document, style, selection));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::RemoveStyle(const BDocument* document, int32 id,
+	const document_extent& selection)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::RemoveStyle(document, id, selection));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::StartList(const BDocument* document,
+	const document_extent& range, const list_format* levels, int32 count)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::StartList(document, range, levels, count));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetList(const BDocument* document, const document_extent& range,
+	int32 list, int32 level)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::SetList(document, range, list, level));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::ReplaceRange(const BDocument* document,
+	const document_extent& range, const BDocument* fragment,
+	document_edit_kind kind)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::ReplaceRange(document, range, fragment, kind));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::InsertText(const BDocument* document,
+	const document_extent& range, const char* text,
+	const character_attributes& attributes, document_edit_kind kind)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::InsertText(
+		document, range, text, attributes, kind));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::DeleteRange(const BDocument* document,
+	const document_extent& range)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::DeleteRange(document, range));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetCharacterAttributes(const BDocument* document,
+	const document_extent& range, const character_attributes& attributes,
+	uint32 mask)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::SetCharacterAttributes(
+		document, range, attributes, mask));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetParagraphAttributes(const BDocument* document,
+	const document_extent& range, const paragraph_attributes& attributes,
+	uint32 mask)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::SetParagraphAttributes(
+		document, range, attributes, mask));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetTabStops(const BDocument* document,
+	const document_extent& range, const tab_stop* stops, int32 count)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::SetTabStops(document, range, stops, count));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::Join(BDocumentEdit* first, BDocumentEdit* second)
+{
+	Impl::Begin();
+	if (first != NULL && first->InitCheck() != B_OK) {
+		delete second;
+		return first;
+	}
+	if (second != NULL && second->InitCheck() != B_OK) {
+		delete first;
+		return second;
+	}
+	return Impl::Result(Impl::Join(first, second));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::InsertBlock(const BDocument* document,
+	const document_extent& range, const BBlock* block)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::InsertBlock(document, range, block));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::ReplaceBlock(const BDocument* document,
+	const document_location& position, const BBlock* block,
+	const document_extent& before, const document_extent& after)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::ReplaceBlock(
+		document, position, block, before, after));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::InsertSection(const BDocument* document,
+	const document_location& position)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::InsertSection(document, position));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::RemoveSection(const BDocument* document, int32 section)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::RemoveSection(document, section));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::InsertNote(const BDocument* document,
+	const document_extent& range, note_kind kind,
+	const character_attributes& attributes)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::InsertNote(document, range, kind, attributes));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetLink(const BDocument* document, const document_extent& range,
+	const char* url)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::SetLink(document, range, url));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::InsertBookmark(const BDocument* document,
+	const document_extent& range, const char* name,
+	const character_attributes& attributes)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::InsertBookmark(
+		document, range, name, attributes));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetHyphenation(const BDocument* document, bool hyphenate,
+	const document_extent& selection)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::SetHyphenation(document, hyphenate, selection));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetDocumentLanguage(const BDocument* document,
+	const char* language, const document_extent& selection)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::SetDocumentLanguage(
+		document, language, selection));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::InsertObject(const BDocument* document,
+	const document_location& position, const BBlock* block)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::InsertObject(document, position, block));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetTrackChanges(const BDocument* document, bool track,
+	const document_extent& selection)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::SetTrackChanges(document, track, selection));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::TrackedInsertText(const BDocument* document,
+	const document_extent& range, const char* text,
+	const character_attributes& attributes, const char* author, time_t when,
+	document_edit_kind kind)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::TrackedInsertText(
+		document, range, text, attributes, author, when, kind));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::TrackedReplaceRange(const BDocument* document,
+	const document_extent& range, const BDocument* fragment, const char* author,
+	time_t when)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::TrackedReplaceRange(
+		document, range, fragment, author, when));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::TrackedDeleteRange(const BDocument* document,
+	const document_extent& range, const char* author, time_t when, bool forward)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::TrackedDeleteRange(
+		document, range, author, when, forward));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::TrackFormat(const BDocument* document, BDocumentEdit* edit,
+	const char* author, time_t when)
+{
+	Impl::Begin();
+	if (edit != NULL && edit->InitCheck() != B_OK) {
+		return edit;
+	}
+	return Impl::Result(Impl::TrackFormat(document, edit, author, when));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::AcceptChanges(const BDocument* document,
+	const document_extent& range)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::AcceptChanges(document, range));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::RejectChanges(const BDocument* document,
+	const document_extent& range)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::RejectChanges(document, range));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::AcceptAllChanges(const BDocument* document,
+	const document_extent& selection)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::AcceptAllChanges(document, selection));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::RejectAllChanges(const BDocument* document,
+	const document_extent& selection)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::RejectAllChanges(document, selection));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::InsertComment(const BDocument* document,
+	const document_extent& range, const char* author, time_t when,
+	const char* text, int32* _id)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::InsertComment(
+		document, range, author, when, text, _id));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::ReplyToComment(const BDocument* document, int32 parent,
+	const char* author, time_t when, const char* text,
+	const document_extent& selection, int32* _id)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::ReplyToComment(
+		document, parent, author, when, text, selection, _id));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetCommentText(const BDocument* document, int32 id,
+	const char* text, const document_extent& selection)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::SetCommentText(document, id, text, selection));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetCommentResolved(const BDocument* document, int32 id,
+	bool resolved, const document_extent& selection)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::SetCommentResolved(
+		document, id, resolved, selection));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::RemoveComment(const BDocument* document, int32 id,
+	const document_extent& selection)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::RemoveComment(document, id, selection));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::InsertEquation(const BDocument* document,
+	const document_extent& range, const BEquation& equation,
+	const character_attributes& attributes, int32* _id)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::InsertEquation(
+		document, range, equation, attributes, _id));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::SetEquation(const BDocument* document, int32 id,
+	const BEquation& equation, const document_extent& selection)
+{
+	Impl::Begin();
+	return Impl::Result(Impl::SetEquation(document, id, equation, selection));
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::Impl::Failed(status_t status)
+{
+	BDocumentEdit* edit = new(std::nothrow) BDocumentEdit;
+	if (edit != NULL && edit->fData != NULL)
+		edit->fData->status = status;
+	return edit;
+}
+
+
+/*static*/ BDocumentEdit*
+BDocumentEdit::Impl::Result(BDocumentEdit* edit)
+{
+	status_t reason = sReason;
+	sReason = B_OK;
+	if (edit != NULL)
+		return edit;
+	return Failed(reason != B_OK ? reason : B_BAD_VALUE);
+}
+
+
+/*static*/ void
+BDocumentEdit::Impl::Begin()
+{
+	sReason = B_OK;
+}
+
+
+status_t
+BDocumentEdit::InitCheck() const
+{
+	return fData == NULL ? B_NO_MEMORY : fData->status;
+}
 
 }	// namespace BDocumentKit
