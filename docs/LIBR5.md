@@ -636,6 +636,8 @@ Application Example :
 
 `scripts/apply-archive.py` copies `distro/archive` to `src/libs/r5archive`, `src/add-ons/archive` and `src/add-ons/kernel/file_systems/archivefs`, the header to `headers/os/storage`, and adds the library to both images. R5Book: `archive-kit.html`.
 
+The formats after zip (the tar family, 7z, rar and cab; #4973 to #4976) are add-ons on libarchive 3.8.11 (7 Dec 2026, #4972), an R5 package built by `distro/libarchive/build-libarchive.sh`: `libarchive.so.13` in `/system/lib` of both images, the headers `archive.h` and `archive_entry.h` in `libarchive_devel` (regular image). Such an add-on's Jamfile uses the build feature: `UseBuildFeatureHeaders libarchive ;` and links `[ BuildFeatureAttribute libarchive : library ]`; it is not linked statically, and nothing in `libr5archive.so` itself links it. rar and cab are read only. No crypto library is linked, so an encrypted 7z or rar is refused. License report: `docs/LICENSING.md`, "libarchive (Archive Kit)".
+
 ## Account picture
 
 `r5_avatar_draw(view, circle, icon, highlighted)` in `<R5UI.h>` draws a round plate with a thin ring and the icon in the middle. `highlighted` gives the light accent plate (an administrator, as on Sign in); otherwise the plate is gray and the picture is drawn in gray. Without an icon it draws a plain person outline. `r5_avatar_icon_side(circleSide)` is the icon size that is drawn pixel for pixel; any other size is filtered. `BUserCard`, `BUserListItem` and the Sign in window use it.
