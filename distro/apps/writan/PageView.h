@@ -12,6 +12,9 @@
 
 #include <document/Document.h>
 #include <document/EditHistory.h>
+#include <document/Equation.h>
+
+#include <functional>
 
 #include "DocumentLayout.h"
 
@@ -123,6 +126,32 @@ public:
 			bool				CellSelection(document_location* table,
 									int32* firstRow, int32* firstColumn,
 									int32* lastRow, int32* lastColumn) const;
+
+			// Round 8: equations. A new equation at the selection, empty or
+			// built from linear text (a ready-made equation), edited at
+			// once. Inside an equation the caret moves among its arguments.
+			void				InsertEquation(const char* linear = NULL);
+			// The equation being edited, 0 for none.
+			int32				EditedEquation() const { return fEquation; }
+			// A structure of the gallery at the equation's caret; outside
+			// an equation, a new equation holding it.
+			void				InsertEquationStructure(const char* id);
+			// A symbol at the equation's caret, or a new equation.
+			void				InsertEquationSymbol(const char* text);
+			// What the structures around the caret offer (the context
+			// menu), and doing one.
+			void				GetEquationActions(BMessage* actions) const;
+			void				ApplyEquationAction(int32 level,
+									const char* action);
+			// Professional (built up) or Linear (its linear text).
+			bool				EquationIsLinear() const;
+			void				SetEquationLinear(bool linear);
+			// Typing sets normal text, not math.
+			bool				EquationNormalText() const
+									{ return fEquationNormal; }
+			void				SetEquationNormalText(bool normal);
+			// Leaves the equation, the caret after it (or before it).
+			void				LeaveEquation(bool after = true);
 			// The hits of Find, marked on the pages; `current` darker.
 			void				SetHits(
 									const std::vector<document_extent>& hits,
@@ -162,6 +191,9 @@ public:
 private:
 			BPoint				_ToCanvas(BPoint where) const;
 			BRect				_ToView(BRect canvas) const;
+			int32				_CurrentCard() const;
+			void				_InvalidateCard(int32 id);
+			void				_InvalidateInputText(const BString& text);
 			void				_Relayout();
 			// Round 7: AutoCorrect on the word before the caret, after a space
 			// or punctuation was typed (or before Enter), as an undo step of
@@ -184,6 +216,9 @@ private:
 									const document_location& position) const;
 			// Command and click: a link or a table of contents entry.
 			bool				_FollowLink(BPoint canvas);
+			// Review 4.12: the link under `canvas`, only on its text, not
+			// in the margin beside or below it; 0 for none.
+			int32				_LinkUnder(BPoint canvas) const;
 
 			// The selection as text/plain, styled text and an R5 document,
 			// for the clipboard and for a drag.
@@ -202,6 +237,42 @@ private:
 			void				_InputMethod(BMessage* message);
 			void				_CancelInputMethod();
 
+			// Round 8: equations.
+			bool				_EquationField(const document_location& at,
+									int32* id) const;
+			bool				_EquationHit(BPoint canvas,
+									document_location* at, int32* id,
+									BDocumentKit::EquationTree::Position*
+										position) const;
+			void				_EnterEquation(const document_location& at,
+									int32 id,
+									const BDocumentKit::EquationTree::Position&
+										position);
+			// Check of round 8, N6: what kind of change; typing after
+			// typing, or deleting after deleting, is one step of undo.
+			enum {
+				kEquationChange = 0,
+				kEquationTyping,
+				kEquationDeleting
+			};
+			status_t			_ChangeEquation(const std::function<void(
+									BDocumentKit::EquationTree::Equation&,
+									BDocumentKit::EquationTree::Position&)>&
+										change,
+									const int32& kind = kEquationChange);
+			void				_PasteInEquation(const BMessage* clip);
+			bool				_EquationKey(const char* bytes,
+									int32 numBytes, int32 modifiers);
+			void				_TypeInEquation(const char* text);
+			void				_CheckEquation();
+			void				_EndEquation();
+			BRect				_EquationFrame() const;
+			BRect				_CaretFrame() const;
+			void				_InsertEquation(
+									const BDocumentKit::BEquation& equation);
+			// B31: why an edit could not be made.
+			void				_ShowEditError(status_t status) const;
+
 			struct CommentCard;
 			// The canvas: the pages and, with comments shown, the margin.
 			float				_CanvasWidth() const;
@@ -215,6 +286,7 @@ private:
 			void				_StartEditor(int32 id, int32 mode);
 			void				_PlaceEditor();
 			void				_FinishEditor(bool keep);
+			void				_DropEditor();
 			// Changes the selection keeps (review), in the order of the
 			// text.
 			void				_ChangeRanges(
@@ -250,6 +322,8 @@ private:
 			document_extent		fClickRange;
 			bool				fShowComments;
 			std::vector<CommentCard>* fCards;
+			int32				fCurrentCard;
+				// Review 5.9: the card drawn as the current one
 			int32				fChosenComment;
 			BTextView*			fEditor;
 			int32				fEditorComment;
@@ -267,6 +341,18 @@ private:
 			// An input method's text not yet confirmed, and the method.
 			BString				fInputText;
 			BMessenger			fInputMethod;
+			// Round 8: the equation being edited (0 none), the place of its
+			// field, the caret inside it, and the Normal text choice.
+			int32				fEquation;
+			document_location	fEquationAt;
+			BDocumentKit::EquationTree::Position fMathCaret;
+			bool				fEquationNormal;
+			// Check of round 8, N6: the kind of the last change of the
+			// equation (kEquationChange after a caret move).
+			int32				fEquationKind;
+			// Review 1.27: counts the changes of the history; a drag
+			// started before a change copies instead of moving.
+			uint32				fGeneration;
 };
 
 

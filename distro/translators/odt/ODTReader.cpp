@@ -20,6 +20,7 @@
 #include <document/ChartBlock.h>
 #include <document/DocumentLimits.h>
 #include <document/ContentsBlock.h>
+#include <document/Equation.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
 #include <document/Paragraph.h>
@@ -71,6 +72,23 @@ is_odt(const void* data, size_t size)
 	size_t start = 30 + nameLength + extraLength;
 	if (size < start + mimeLength)
 		return false;
+	// Review 4.20: the mimetype is stored, and is the text one, not a
+	// longer one that starts the same ("...text-template", an .ott, or
+	// "...text-master", an .odm).
+	uint16 method = bytes[8] | (bytes[9] << 8);
+	if (method != 0)
+		return false;
+	uint16 flags = bytes[6] | (bytes[7] << 8);
+	uint32 storedSize = bytes[18] | (bytes[19] << 8) | (bytes[20] << 16)
+		| ((uint32)bytes[21] << 24);
+	if ((flags & 0x0008) == 0) {
+		if (storedSize != mimeLength)
+			return false;
+	} else if (size >= start + mimeLength + 1
+		&& bytes[start + mimeLength] == '-') {
+		// The size is in a descriptor after the data; the name goes on.
+		return false;
+	}
 	return memcmp(bytes + start, ODT_MIME_TYPE, mimeLength) == 0;
 }
 
@@ -131,6 +149,39 @@ parse_color(const char* value, rgb_color* color)
 }
 
 
+//! Whether a node shows something: text or a frame (review 1.14). Empty
+//! cells repeated to the edge of the sheet are not a loss.
+static bool
+has_content(pugi::xml_node node)
+{
+	return node.find_node([](pugi::xml_node each) {
+		if (each.type() == pugi::node_pcdata) {
+			for (const char* c = each.value(); *c != '\0'; c++) {
+				if (*c != ' ' && *c != '\t' && *c != '\n' && *c != '\r')
+					return true;
+			}
+			return false;
+		}
+		return each.type() == pugi::node_element
+			&& strcmp(each.name(), "draw:frame") == 0;
+	});
+}
+
+
+//! The colour of a border, "0.5pt solid #cc0000" (review 1.13).
+static bool
+border_color(const char* value, rgb_color* color)
+{
+	const char* hash = value != NULL ? strchr(value, '#') : NULL;
+	if (hash == NULL || strlen(hash) < 7)
+		return false;
+	char code[8];
+	memcpy(code, hash, 7);
+	code[7] = '\0';
+	return parse_color(code, color);
+}
+
+
 static std::string
 unquote(const char* value)
 {
@@ -155,8 +206,11 @@ unquote(const char* value)
 struct TextProperties {
 	character_attributes	attributes;
 	uint32					mask;
+	// Review 4.19: the B_CHAR_* flags this style sets or turns off; the
+	// others come from its parent.
+	uint32					flagMask;
 
-	TextProperties() : attributes(), mask(0) {}
+	TextProperties() : attributes(), mask(0), flagMask(0) {}
 
 	void Apply(const TextProperties& other)
 	{
@@ -185,10 +239,9 @@ struct TextProperties {
 		if (other.mask & B_CHARACTER_LANGUAGE)
 			strlcpy(a.language, o.language, sizeof(a.language));
 		if (other.mask & B_CHARACTER_FLAGS) {
-			a.flags = (a.flags & ~(B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS
-					| B_CHAR_ALL_CAPS))
-				| (o.flags & (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS
-					| B_CHAR_ALL_CAPS));
+			a.flags = (a.flags & ~other.flagMask)
+				| (o.flags & other.flagMask);
+			flagMask |= other.flagMask;
 		}
 		if (other.mask & B_CHARACTER_SPACING)
 			a.spacing = o.spacing;
@@ -207,13 +260,16 @@ struct ParagraphProperties {
 		// known
 	std::vector<tab_stop>	tabs;
 	bool					hasTabs;
+	// Review 4.19: as TextProperties::flagMask, for the paragraph flags.
+	uint32					flagMask;
 
 	ParagraphProperties()
 		:
 		attributes(),
 		mask(0),
 		lineHeightPoints(0),
-		hasTabs(false)
+		hasTabs(false),
+		flagMask(0)
 	{
 	}
 
@@ -237,8 +293,11 @@ struct ParagraphProperties {
 			a.right_indent = o.right_indent;
 		if (other.mask & B_PARAGRAPH_FIRST_INDENT)
 			a.first_line_indent = o.first_line_indent;
-		if (other.mask & B_PARAGRAPH_FLAGS)
-			a.flags = o.flags;
+		if (other.mask & B_PARAGRAPH_FLAGS) {
+			a.flags = (a.flags & ~other.flagMask)
+				| (o.flags & other.flagMask);
+			flagMask |= other.flagMask;
+		}
 		if (other.mask & B_PARAGRAPH_SHADING)
 			a.shading = o.shading;
 		if (other.mask & B_PARAGRAPH_BORDER) {
@@ -400,6 +459,8 @@ private:
 			TextProperties		fBaseText;
 			page_setup			fPage;
 			std::map<std::string, pugi::xml_node> fRegions;
+			// Review 2.3: each deleted region is read once.
+			std::set<std::string> fReadRegions;
 				// text:changed-region by its ID
 			std::map<std::string, int32> fRegionChanges;
 			std::vector<std::string> fOpenRegions;
@@ -541,19 +602,27 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 			a.spacing = parse_length(value, 0);
 			mask |= B_CHARACTER_SPACING;
 		}
-		value = text.attribute("fo:text-transform").value();
-		if (strcmp(value, "uppercase") == 0) {
-			a.flags |= B_CHAR_ALL_CAPS;
-			mask |= B_CHARACTER_FLAGS;
-		}
-		value = text.attribute("fo:font-variant").value();
-		if (strcmp(value, "small-caps") == 0) {
-			a.flags |= B_CHAR_SMALL_CAPS;
-			mask |= B_CHARACTER_FLAGS;
-		}
-		value = text.attribute("text:display").value();
-		if (strcmp(value, "none") == 0) {
-			a.flags |= B_CHAR_HIDDEN;
+		// Review 4.19: each flag on its own; another value ("none",
+		// "normal", "true") turns one a parent style set off again.
+		static const struct {
+			const char*	name;
+			const char*	on;
+			uint32		flag;
+		} kTextFlags[] = {
+			{ "fo:text-transform", "uppercase", B_CHAR_ALL_CAPS },
+			{ "fo:font-variant", "small-caps", B_CHAR_SMALL_CAPS },
+			{ "text:display", "none", B_CHAR_HIDDEN }
+		};
+		for (size_t i = 0; i < sizeof(kTextFlags) / sizeof(kTextFlags[0]);
+				i++) {
+			value = text.attribute(kTextFlags[i].name).value();
+			if (value[0] == '\0')
+				continue;
+			if (strcmp(value, kTextFlags[i].on) == 0)
+				a.flags |= kTextFlags[i].flag;
+			else
+				a.flags &= ~kTextFlags[i].flag;
+			style.text.flagMask |= kTextFlags[i].flag;
 			mask |= B_CHARACTER_FLAGS;
 		}
 		value = text.attribute("style:text-position").value();
@@ -595,15 +664,25 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 				mask |= kLengths[i].bit;
 			}
 		}
+		// Review 4.19: "false" turns it off again.
 		value = paragraph.attribute("style:contextual-spacing").value();
-		if (strcmp(value, "true") == 0) {
-			a.flags |= B_CONTEXTUAL_SPACING;
+		if (value[0] != '\0') {
+			if (strcmp(value, "true") == 0)
+				a.flags |= B_CONTEXTUAL_SPACING;
+			else
+				a.flags &= ~B_CONTEXTUAL_SPACING;
+			style.paragraph.flagMask |= B_CONTEXTUAL_SPACING;
 			mask |= B_PARAGRAPH_FLAGS;
 		}
-		// A paragraph from right to left ("rl-tb", or "rl").
+		// A paragraph from right to left ("rl-tb", or "rl"); "lr-tb" or
+		// "lr" from left to right; "page" as the page, which is not read.
 		value = paragraph.attribute("style:writing-mode").value();
-		if (strncmp(value, "rl", 2) == 0) {
-			a.flags |= B_RIGHT_TO_LEFT;
+		if (strncmp(value, "rl", 2) == 0 || strncmp(value, "lr", 2) == 0) {
+			if (value[0] == 'r')
+				a.flags |= B_RIGHT_TO_LEFT;
+			else
+				a.flags &= ~B_RIGHT_TO_LEFT;
+			style.paragraph.flagMask |= B_RIGHT_TO_LEFT;
 			mask |= B_PARAGRAPH_FLAGS;
 		}
 		value = paragraph.attribute("fo:background-color").value();
@@ -624,6 +703,7 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 			a.border = B_BORDER_TOP | B_BORDER_LEFT | B_BORDER_BOTTOM
 				| B_BORDER_RIGHT;
 			a.border_width = parse_length(box, 0.5f);
+			border_color(box, &a.border_color);
 			mask |= B_PARAGRAPH_BORDER;
 		}
 		for (size_t i = 0; i < sizeof(kSides) / sizeof(kSides[0]); i++) {
@@ -633,6 +713,8 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 			a.border |= kSides[i].bit;
 			if (a.border_width <= 0)
 				a.border_width = parse_length(side, 0.5f);
+			if (a.border_color.alpha == 0)
+				border_color(side, &a.border_color);
 			mask |= B_PARAGRAPH_BORDER;
 		}
 		if (a.border != 0 && a.border_color.alpha == 0)
@@ -675,13 +757,23 @@ Reader::_ReadStyle(pugi::xml_node node, Style& style)
 		const char* breakBefore = paragraph.attribute("fo:break-before")
 			.value();
 		const char* keep = paragraph.attribute("fo:keep-with-next").value();
-		if (breakBefore[0] != '\0' || keep[0] != '\0') {
+		// Review 4.19: "auto" turns a break or keep of a parent off.
+		if (breakBefore[0] != '\0') {
+			a.flags &= ~(B_PAGE_BREAK_BEFORE | B_COLUMN_BREAK_BEFORE);
 			if (strcmp(breakBefore, "page") == 0)
 				a.flags |= B_PAGE_BREAK_BEFORE;
 			else if (strcmp(breakBefore, "column") == 0)
 				a.flags |= B_COLUMN_BREAK_BEFORE;
+			style.paragraph.flagMask
+				|= B_PAGE_BREAK_BEFORE | B_COLUMN_BREAK_BEFORE;
+			mask |= B_PARAGRAPH_FLAGS;
+		}
+		if (keep[0] != '\0') {
 			if (strcmp(keep, "always") == 0)
 				a.flags |= B_KEEP_WITH_NEXT;
+			else
+				a.flags &= ~B_KEEP_WITH_NEXT;
+			style.paragraph.flagMask |= B_KEEP_WITH_NEXT;
 			mask |= B_PARAGRAPH_FLAGS;
 		}
 	}
@@ -840,7 +932,18 @@ Reader::_Note(pugi::xml_node node, const TextProperties& text)
 	// paragraph around it stays with that paragraph.
 	std::vector<BBlock*> outerImages;
 	outerImages.swap(fPendingImages);
-	_CellFlow(node.child("text:note-body"), flow);
+	try {
+		_CellFlow(node.child("text:note-body"), flow);
+	} catch (...) {
+		// Review 3.7: the note's pictures go, the paragraph's stay.
+		for (size_t i = 0; i < fPendingImages.size(); i++)
+			delete fPendingImages[i];
+		fPendingImages.swap(outerImages);
+		throw;
+	}
+	// Review 1.14: a picture in a note is not kept; the note says so.
+	if (!fPendingImages.empty())
+		_Lose("pictures");
 	for (size_t i = 0; i < fPendingImages.size(); i++)
 		delete fPendingImages[i];
 	fPendingImages.swap(outerImages);
@@ -1011,9 +1114,45 @@ Reader::_CreateStyles()
 			source.text.mask);
 		if (style.Kind() == B_PARAGRAPH_STYLE_KIND) {
 			uint32 mask = source.paragraph.mask;
+			paragraph_attributes attributes = source.paragraph.attributes;
 			if (source.paragraph.lineHeightPoints > 0)
 				mask &= ~B_PARAGRAPH_LINE_SPACING;
-			style.SetParagraphAttributes(source.paragraph.attributes, mask);
+			// Round 8: a heading keeps with the next paragraph unless its
+			// styles say otherwise, as LibreOffice's own Heading style
+			// does; Word otherwise ends a page on a heading.
+			if (strncmp(source.displayName.c_str(), "Heading ", 8) == 0) {
+				// Check of round 8, N37: only fo:keep-with-next counts
+				// (flagMask), not any other paragraph flag; the flags the
+				// styles above set are kept with it.
+				bool said = false;
+				std::vector<const ParagraphProperties*> chain;
+				std::string name = i->first;
+				for (int32 depth = 0; depth < 32 && !name.empty(); depth++) {
+					StyleMap::const_iterator found = fStyles.find(name);
+					if (found == fStyles.end())
+						break;
+					const ParagraphProperties& properties
+						= found->second.paragraph;
+					if ((properties.mask & B_PARAGRAPH_FLAGS) != 0
+						&& (properties.flagMask & B_KEEP_WITH_NEXT) != 0)
+						said = true;
+					chain.push_back(&properties);
+					name = found->second.parent;
+				}
+				if (!said) {
+					uint32 flags = 0;
+					for (size_t c = chain.size(); c-- > 0;) {
+						if ((chain[c]->mask & B_PARAGRAPH_FLAGS) == 0)
+							continue;
+						flags = (flags & ~chain[c]->flagMask)
+							| (chain[c]->attributes.flags
+								& chain[c]->flagMask);
+					}
+					attributes.flags = flags | B_KEEP_WITH_NEXT;
+					mask |= B_PARAGRAPH_FLAGS;
+				}
+			}
+			style.SetParagraphAttributes(attributes, mask);
 		}
 		std::map<std::string, int32>::iterator parent
 			= fStyleIDs.find(source.parent);
@@ -1222,7 +1361,7 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 			int32 id = _NamedStyle(spanStyle, &direct, false);
 			if (id != 0)
 				span.attributes.style = id;
-			span.attributes.direct |= direct & B_CHARACTER_ALL;
+			span.attributes.direct |= direct & B_CHARACTER_LOOK;
 			_Inline(child, span);
 		} else if (strcmp(name, "text:page-number") == 0
 			|| strcmp(name, "text:page-count") == 0
@@ -1306,7 +1445,8 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 			int32 change = _RegionChange(id);
 			std::map<std::string, pugi::xml_node>::iterator region
 				= fRegions.find(id);
-			if (change != 0 && region != fRegions.end()) {
+			if (change != 0 && region != fRegions.end()
+				&& fReadRegions.insert(id).second) {
 				TextProperties deleted = text;
 				deleted.attributes.change = change;
 				pugi::xml_node deletion = region->second.child("text:deletion");
@@ -1343,6 +1483,8 @@ Reader::_Inline(pugi::xml_node node, const TextProperties& text)
 			else if (strcmp(type, "ellipse") == 0
 				|| strcmp(type, "circle") == 0)
 				_Shape(child, B_SHAPE_ELLIPSE);
+			else
+				_Lose("shapes");
 		} else
 			_Inline(child, text);
 				// links, fields, bookmarks: their text
@@ -1398,9 +1540,12 @@ Reader::_Paragraph(pugi::xml_node node)
 	else {
 		BParagraph* paragraph = new(std::nothrow) BParagraph(
 			fBaseText.attributes);
-		if (paragraph == NULL)
+		// Review 3.7: a paragraph the flow did not take is not the one
+		// being read.
+		if (paragraph == NULL || fFlow->AddBlock(paragraph) != B_OK) {
+			delete paragraph;
 			throw (status_t)B_NO_MEMORY;
-		fFlow->AddBlock(paragraph);
+		}
 		fParagraph = paragraph;
 	}
 
@@ -1428,9 +1573,9 @@ Reader::_Paragraph(pugi::xml_node node)
 		true);
 	_NamedStyle(styleName, &textDirect, false);
 	paragraph.attributes.direct = paragraphDirect
-		& (B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS);
+		& B_PARAGRAPH_LOOK;
 	text.attributes.style = 0;
-	text.attributes.direct = textDirect & B_CHARACTER_ALL;
+	text.attributes.direct = textDirect & B_CHARACTER_LOOK;
 	text.attributes.field = B_FIELD_NONE;
 	if (fList != 0 && !fListHeader) {
 		paragraph.attributes.list = fList;
@@ -1463,7 +1608,7 @@ Reader::_Paragraph(pugi::xml_node node)
 	// The empty paragraph keeps the look its first character would have.
 	if (fParagraph->Length() == 0) {
 		fParagraph->SetCharacterAttributes(0, 0, text.attributes,
-			B_CHARACTER_ALL | B_CHARACTER_STYLE | B_CHARACTER_DIRECT);
+			B_CHARACTER_LOOK | B_CHARACTER_STYLE | B_CHARACTER_DIRECT);
 	}
 
 	// A paragraph in the Caption style right after a picture is its
@@ -1704,6 +1849,11 @@ Reader::_Frame(pugi::xml_node frame)
 	// A chart Writan can't read keeps its picture, when it has one.
 	if (frame.child("draw:object") && _Chart(frame))
 		return;
+	// Review 1.14: an object Writan can't read, without a picture.
+	if (frame.child("draw:object") && !frame.child("draw:image")) {
+		_Lose("objects");
+		return;
+	}
 	_Image(frame);
 }
 
@@ -1841,10 +1991,16 @@ Reader::_TextBox(pugi::xml_node frame)
 	try {
 		_CellFlow(box, shape->Flow());
 	} catch (...) {
+		// Review 3.7: the box's pictures go with it.
+		for (size_t i = 0; i < fPendingImages.size(); i++)
+			delete fPendingImages[i];
 		fPendingImages.swap(outer);
 		delete shape;
 		throw;
 	}
+	// Review 1.14: a picture in a text box is not kept; the note says so.
+	if (!fPendingImages.empty())
+		_Lose("pictures");
 	for (size_t i = 0; i < fPendingImages.size(); i++)
 		delete fPendingImages[i];
 	fPendingImages.swap(outer);
@@ -2102,6 +2258,7 @@ Reader::_Table(pugi::xml_node node)
 		std::vector<float>*					widths;
 		std::vector<std::vector<CellNode> >* rows;
 		std::vector<pugi::xml_node>*		rowNodes;
+		bool								lost;
 
 		void Columns(pugi::xml_node container, int32 depth)
 		{
@@ -2148,18 +2305,22 @@ Reader::_Table(pugi::xml_node node)
 					continue;
 				int32 repeat = child.attribute(
 					"table:number-columns-repeated").as_int(1);
-				for (int32 i = 0; i < std::max<int32>(1, repeat)
+				int32 i = 0;
+				for (; i < std::max<int32>(1, repeat)
 						&& static_cast<int32>(cells.size()) < kMaxColumns; i++) {
 					CellNode cell;
 					cell.node = child;
 					cell.covered = covered;
 					cells.push_back(cell);
 				}
+				if (i < std::max<int32>(1, repeat) && has_content(child))
+					lost = true;
 			}
 			int32 repeat = row.attribute("table:number-rows-repeated")
 				.as_int(1);
 			repeat = std::max<int32>(1, repeat);
-			for (int32 i = 0; i < repeat && static_cast<int32>(rows->size()) < kMaxRows;
+			int32 i = 0;
+			for (; i < repeat && static_cast<int32>(rows->size()) < kMaxRows;
 					i++) {
 				int64 cellsAfter = static_cast<int64>(rows->size() + 1)
 					* std::max<int64>(1, (int64)cells.size());
@@ -2168,6 +2329,8 @@ Reader::_Table(pugi::xml_node node)
 				rows->push_back(cells);
 				rowNodes->push_back(row);
 			}
+			if (i < repeat && has_content(row))
+				lost = true;
 		}
 
 		void Rows(pugi::xml_node container, int32 depth)
@@ -2188,7 +2351,7 @@ Reader::_Table(pugi::xml_node node)
 		}
 	};
 	std::vector<pugi::xml_node> rowNodes;
-	Collect collect = { this, &widths, &rows, &rowNodes };
+	Collect collect = { this, &widths, &rows, &rowNodes, false };
 	collect.Columns(node, 0);
 	for (pugi::xml_node child = node.first_child(); child;
 			child = child.next_sibling()) {
@@ -2203,6 +2366,8 @@ Reader::_Table(pugi::xml_node node)
 			|| strcmp(name, "table:table-row-group") == 0)
 			collect.Rows(child, 1);
 	}
+	if (collect.lost)
+		_Lose("table rows");
 	if (rows.empty())
 		return;
 	int32 columns = static_cast<int32>(widths.size());
@@ -2245,6 +2410,8 @@ Reader::_Table(pugi::xml_node node)
 			return;
 		rows.resize(keep);
 		_Lose("table rows");
+		// Review 2.5: the heading rows are rows of the table.
+		headerRows = std::min(headerRows, keep);
 	}
 	if (!table_fits(static_cast<int32>(rows.size()), columns))
 		return;
@@ -2414,9 +2581,10 @@ Reader::_Flow(pugi::xml_node node, BFlow* flow)
 	if (flow->CountBlocks() == 0) {
 		BParagraph* paragraph = new(std::nothrow) BParagraph(
 			fBaseText.attributes);
-		if (paragraph == NULL)
+		if (paragraph == NULL || flow->AddBlock(paragraph) != B_OK) {
+			delete paragraph;
 			throw (status_t)B_NO_MEMORY;
-		flow->AddBlock(paragraph);
+		}
 	}
 }
 
@@ -2520,30 +2688,66 @@ parse_time(const char* text)
 
 
 //! The text of the paragraphs in `node`, one per line.
+/*!	Review 6.3: the descendants of `root` in document order, without
+	XPath (not built) and without recursion, so a deep file does not use up
+	the stack. `visit` returns false to stop.
+*/
+template<typename Visit>
+static void
+for_each_descendant(pugi::xml_node root, Visit visit)
+{
+	pugi::xml_node node = root.first_child();
+	while (node) {
+		if (!visit(node))
+			return;
+		if (node.first_child()) {
+			node = node.first_child();
+			continue;
+		}
+		while (node != root && !node.next_sibling())
+			node = node.parent();
+		if (node == root)
+			return;
+		node = node.next_sibling();
+	}
+}
+
+
 static std::string
 paragraph_text(pugi::xml_node node)
 {
 	std::string text;
 	bool first = true;
-	pugi::xpath_node_set paragraphs = node.select_nodes(".//text:p");
+	std::vector<pugi::xml_node> paragraphs;
+	for_each_descendant(node, [&](pugi::xml_node inner) {
+		if (strcmp(inner.name(), "text:p") == 0)
+			paragraphs.push_back(inner);
+		return true;
+	});
 	for (size_t i = 0; i < paragraphs.size(); i++) {
 		if (!first)
 			text += "\n";
 		first = false;
-		pugi::xml_node p = paragraphs[i].node();
+		pugi::xml_node p = paragraphs[i];
 		for (pugi::xml_node piece = p.first_child(); piece;
 				piece = piece.next_sibling()) {
 			if (piece.type() == pugi::node_pcdata)
 				text += piece.value();
-			else if (strcmp(piece.name(), "text:s") == 0)
-				text.append(std::max(1, piece.attribute("text:c").as_int(1)),
-					' ');
-			else if (strcmp(piece.name(), "text:tab") == 0)
+			else if (strcmp(piece.name(), "text:s") == 0) {
+				// Review 2.4: as many spaces as a paragraph takes.
+				text.append(std::max<int32>(1, clamp_count(
+					piece.attribute("text:c").as_int(1), kMaxSpaceRun)), ' ');
+			} else if (strcmp(piece.name(), "text:tab") == 0)
 				text += "\t";
 			else if (strcmp(piece.name(), "text:line-break") == 0)
 				text += "\n";
 			else
 				text += piece.text().get();
+			if (text.size() > (size_t)kMaxParagraphChars) {
+				text.resize(utf8_prefix(text.c_str(), kMaxParagraphChars + 1,
+					kMaxParagraphChars));
+				return text;
+			}
 		}
 	}
 	return text;
@@ -2776,9 +2980,21 @@ Reader::_KeepMarkup(pugi::xml_node node, const char* text, uint32 flags)
 	}
 
 	// The package entries it shows.
-	pugi::xpath_node_set links = node.select_nodes(".//@xlink:href");
+	// SPDX-SnippetEnd
+	std::vector<std::string> links;
+	if (pugi::xml_attribute own = node.attribute("xlink:href"))
+		links.push_back(own.value());
+	for_each_descendant(node, [&](pugi::xml_node inner) {
+		if (pugi::xml_attribute link = inner.attribute("xlink:href"))
+			links.push_back(link.value());
+		return true;
+	});
 	for (size_t i = 0; i < links.size(); i++) {
-		std::string path = links[i].attribute().value();
+		std::string path = links[i];
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+	// SPDX-License-Identifier: MIT
+	// craft-libs crates/odf/src/text/kept.rs (continued).
 		if (path.compare(0, 2, "./") == 0)
 			path.erase(0, 2);
 		if (path.empty() || path.find(':') != std::string::npos
@@ -2841,7 +3057,9 @@ formula_text(pugi::xml_node node, std::string& text, int32 depth)
 }
 
 
-//! A formula (an embedded MathML object) in a frame; shown as its text.
+//! A formula (an embedded MathML object) in a frame. Round 8: a
+//! B_FIELD_EQUATION run; one the kit cannot read is kept, shown as its
+//! text.
 bool
 Reader::_KeepEquation(pugi::xml_node frame, const TextProperties& text)
 {
@@ -2861,6 +3079,28 @@ Reader::_KeepEquation(pugi::xml_node frame, const TextProperties& text)
 	pugi::xml_node math = xml.document_element();
 	if (strcmp(local_name(math), "math") != 0)
 		return false;
+	{
+		KeptWriter source;
+		math.print(source, "", pugi::format_raw, pugi::encoding_utf8);
+		BEquation equation;
+		int32 id = 0;
+		if (equation.SetTo(source.text.c_str(), B_EQUATION_MATHML) == B_OK
+			&& !equation.IsEmpty()) {
+			// Check of round 8, N11: a table or nesting past the limits.
+			if (equation.WasCut())
+				_Lose("equation parts");
+			id = fDocument.AddEquation(equation);
+		}
+		if (id != 0) {
+			TextProperties mark = text;
+			mark.attributes.field = B_FIELD_EQUATION;
+			mark.attributes.field_target = id;
+			mark.attributes.field_form = 0;
+			_Append("\xef\xbf\xbc", mark);
+			fLastWasSpace = false;
+			return true;
+		}
+	}
 	std::string shown;
 	pugi::xml_node semantics = math.first_element_by_path(
 		strchr(math.name(), ':') != NULL ? "math:semantics" : "semantics");
@@ -3158,7 +3398,12 @@ Reader::Read(const void* data, size_t size)
 		fZip = NULL;
 		return B_NO_MEMORY;
 	}
-	fSection->AddBlock(fParagraph);
+	if (fSection->AddBlock(fParagraph) != B_OK) {
+		delete fSection;
+		delete fParagraph;
+		fZip = NULL;
+		return B_NO_MEMORY;
+	}
 	fDocument.AddSection(fSection);
 	fFlow = fSection->Flow(B_BODY_FLOW);
 	fSectionMasters.push_back(std::string());
@@ -3226,6 +3471,11 @@ Reader::Read(const void* data, size_t size)
 						"false") == 0)
 					continue;
 				page.flags |= kParts[i].flag;
+				// Review 4.6: a first or even page header is a header.
+				page.flags |= kParts[i].flow == B_HEADER_FLOW
+					|| kParts[i].flow == B_HEADER_FIRST_FLOW
+					|| kParts[i].flow == B_HEADER_EVEN_FLOW
+					? B_PAGE_HEADER : B_PAGE_FOOTER;
 				readPart(part, section->Flow(kParts[i].flow));
 			}
 			if (first) {
@@ -3243,6 +3493,8 @@ Reader::Read(const void* data, size_t size)
 					if (!part || strcmp(part.attribute("style:display")
 							.value(), "false") == 0)
 						continue;
+					page.flags |= kFirst[i].flow == B_HEADER_FIRST_FLOW
+						? B_PAGE_HEADER : B_PAGE_FOOTER;
 					readPart(part, section->Flow(kFirst[i].flow));
 				}
 			}

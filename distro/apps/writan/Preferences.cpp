@@ -235,6 +235,18 @@ WritanPreferences::Save() const
 bool
 WritanPreferences::operator==(const WritanPreferences& other) const
 {
+	return SettingsEqual(other) && windowFrame == other.windowFrame
+		&& showPanel == other.showPanel && showRuler == other.showRuler
+		&& checkSpelling == other.checkSpelling && zoom == other.zoom
+		&& typesVersion == other.typesVersion
+		&& showComments == other.showComments
+		&& recentSymbols == other.recentSymbols;
+}
+
+
+bool
+WritanPreferences::SettingsEqual(const WritanPreferences& other) const
+{
 	// The settings window compares only what it shows.
 	return letter == other.letter && units == other.units
 		&& fontFamily == other.fontFamily && fontSize == other.fontSize

@@ -36,7 +36,12 @@ STXTView::STXTView(const BRect &frame, const char *name, uint32 resizeMode,
 	titleView->SetFont(be_bold_font);
 
 	char version[256];
-	snprintf(version, sizeof(version), "Version %d.%d.%d, %s",
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5 (Writan review 6.5): the line is translated.
+	snprintf(version, sizeof(version), B_TRANSLATE("Version %d.%d.%d, %s"),
+	// SPDX-SnippetEnd
 		int(B_TRANSLATION_MAJOR_VERSION(STXT_TRANSLATOR_VERSION)),
 		int(B_TRANSLATION_MINOR_VERSION(STXT_TRANSLATOR_VERSION)),
 		int(B_TRANSLATION_REVISION_VERSION(STXT_TRANSLATOR_VERSION)),

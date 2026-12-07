@@ -209,6 +209,14 @@ WritanApp::_OfferRecovery()
 	BEntry entry;
 	BMessage copies;
 	while (directory.GetNextEntry(&entry) == B_OK) {
+		// Review 4.16: only the copies Writan writes; a file left half
+		// written by a crash, or anything else, is not one.
+		char name[B_FILE_NAME_LENGTH];
+		if (!entry.IsFile() || entry.GetName(name) != B_OK)
+			continue;
+		size_t length = strlen(name);
+		if (length <= 6 || strcmp(name + length - 6, ".r5doc") != 0)
+			continue;
 		BPath file;
 		if (entry.GetPath(&file) == B_OK)
 			copies.AddString("path", file.Path());

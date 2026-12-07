@@ -44,6 +44,8 @@ private:
 			struct Data;
 
 			Data*				fData;
+			// Review 6.2: room to grow, as in the other classes.
+			uint32				_reserved[4];
 };
 
 

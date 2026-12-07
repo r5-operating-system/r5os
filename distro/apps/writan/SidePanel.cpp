@@ -42,6 +42,9 @@
 
 #include <algorithm>
 
+#include "DocumentLayout.h"
+#include "EquationGallery.h"
+#include "EquationLayout.h"
 #include "Preferences.h"
 #include "WritanDefs.h"
 
@@ -141,7 +144,9 @@ enum {
 	kMsgShapeAlt	= 'spsa',
 	kMsgChartSize	= 'spcz',
 	kMsgChartCheck	= 'spck',
-	kMsgChartText	= 'spct'
+	kMsgChartText	= 'spct',
+	kMsgEquationForm = 'speq',
+	kMsgEquationNormal = 'spen'
 };
 
 
@@ -233,7 +238,8 @@ public:
 		fColor = look.color;
 		fColor.alpha = 255;
 		if (style.Kind() == B_PARAGRAPH_STYLE_KIND)
-			fDetail.SetToFormat("%s %g", look.family, look.size);
+			fDetail.SetToFormat("%s %s", look.family,
+				writan_format_point_size(look.size, false).String());
 		else if ((look.face & B_BOLD_FACE) != 0)
 			fDetail = B_TRANSLATE("Bold");
 		else if ((look.face & B_ITALIC_FACE) != 0)
@@ -356,6 +362,10 @@ SidePanel::SidePanel()
 	ChromeView("side panel", B_VERTICAL, 0, kEdgeLeft),
 	fUnits(WRITAN_UNITS_CENTIMETERS),
 	fObject(0),
+	fEquationForm(NULL),
+	fEquationNormal(NULL),
+	fEquationMenuCount(0),
+	fEquationSymbol(NULL),
 	fTableRows(0),
 	fTableColumns(0),
 	fImageRatio(0)
@@ -388,6 +398,7 @@ SidePanel::SidePanel()
 	fCards->AddView(_ImageCard());
 	fCards->AddView(_ShapeCard());
 	fCards->AddView(_ChartCard());
+	fCards->AddView(_EquationCard());
 	fCards->SetVisibleItem(kTextTab);
 
 	float scale = be_plain_font->Size() / 12;
@@ -447,11 +458,11 @@ SidePanel::_TextCard()
 
 	BPopUpMenu* spacingMenu = new BPopUpMenu("1");
 	for (int32 i = 0; i < kSpacingCount; i++) {
-		char text[16];
-		snprintf(text, sizeof(text), "%g", kSpacings[i]);
+		// Review 6.8: in the locale's numbers.
+		BString text = writan_format_point_size(kSpacings[i], false);
 		BMessage* message = new BMessage(kMsgSpacing);
 		message->AddFloat("spacing", kSpacings[i]);
-		spacingMenu->AddItem(new BMenuItem(text, message));
+		spacingMenu->AddItem(new BMenuItem(text.String(), message));
 	}
 	fSpacing = new BMenuField("spacing", NULL, spacingMenu);
 
@@ -714,6 +725,11 @@ SidePanel::AttachedToWindow()
 	fCellAlign->Menu()->SetTargetForItems(Window());
 	fWrap->Menu()->SetTargetForItems(Window());
 	fWrapSide->Menu()->SetTargetForItems(Window());
+	for (int32 i = 0; i < fEquationMenuCount; i++)
+		fEquationMenus[i]->SetTargetForItems(Window());
+	fEquationForm->SetTarget(this);
+	fEquationNormal->SetTarget(this);
+	fEquationSymbol->SetTarget(Window());
 	fPosition->Menu()->SetTargetForItems(Window());
 	fHorizontal->Menu()->SetTargetForItems(Window());
 	fVertical->Menu()->SetTargetForItems(Window());
@@ -819,26 +835,10 @@ SidePanel::UpdateStyles(const BDocumentKit::BDocument& document,
 	const BDocumentKit::character_attributes& character)
 {
 	using namespace BDocumentKit;
-	// The lists are filled again only when a style changed.
-	BMessage archive;
+	// The lists are filled again only when a style changed. Review 5.9:
+	// the document counts its style changes, nothing is archived here.
 	BString signature;
-	for (int32 i = 0; i < document.CountStyles(); i++) {
-		BMessage style;
-		document.StyleAt(i)->Archive(&style);
-		ssize_t size = style.FlattenedSize();
-		signature << document.StyleAt(i)->ID() << ':' << size << ':'
-			<< document.StyleAt(i)->Name() << ';';
-		char* data = new char[size];
-		if (style.Flatten(data, size) == B_OK) {
-			uint32 hash = 2166136261u;
-			for (ssize_t j = 0; j < size; j++)
-				hash = (hash ^ (uint8)data[j]) * 16777619u;
-			signature << hash << ';';
-		}
-		delete[] data;
-	}
-	signature << document.DefaultAttributes().family
-		<< document.DefaultAttributes().size;
+	signature << document.StyleRevision();
 	BMessage* selection = fParagraphStyles->SelectionMessage();
 	BMessage* characterSelection = fCharacterStyles->SelectionMessage();
 	if (signature != fStyleSignature) {
@@ -915,6 +915,8 @@ SidePanel::_ObjectCard() const
 			return kObjectTab + 2;
 		case BDocumentKit::B_CHART_BLOCK:
 			return kObjectTab + 3;
+		case kEquationObject:
+			return kObjectTab + 4;
 	}
 	return kObjectTab;
 }
@@ -935,6 +937,8 @@ SidePanel::SetObject(int32 kind)
 			name = B_TRANSLATE("Shape");
 		else if (kind == BDocumentKit::B_CHART_BLOCK)
 			name = B_TRANSLATE("Chart");
+		else if (kind == kEquationObject)
+			name = B_TRANSLATE("Equation");
 		fTabs->SetSegmentLabel(kObjectTab, name);
 	}
 	fTabs->SetSegmentEnabled(kObjectTab, kind != 0);
@@ -1617,9 +1621,9 @@ SidePanel::Update(const BDocumentKit::character_attributes& character,
 		BMenuItem* marked = fSpacing->Menu()->FindMarked();
 		if (marked != NULL)
 			marked->SetMarked(false);
-		char text[16];
-		snprintf(text, sizeof(text), "%g", paragraph.line_spacing);
-		fSpacing->MenuItem()->SetLabel(text);
+		BString text = writan_format_point_size(paragraph.line_spacing,
+			false);
+		fSpacing->MenuItem()->SetLabel(text.String());
 	}
 	// Space in points, as in the mockup; the indents in the units.
 	fUnits = WRITAN_UNITS_POINTS;
@@ -1680,9 +1684,16 @@ void
 SidePanel::_SendParagraph(BTextControl* control, uint32 field)
 {
 	using namespace BDocumentKit;
+	// Review 4.3: the space before and after is shown in points, as
+	// Word does, and read the same way; it is never below zero.
+	bool spacing = field == B_PARAGRAPH_SPACE_BEFORE
+		|| field == B_PARAGRAPH_SPACE_AFTER;
 	float points;
-	if (!writan_parse_length(control->Text(), fUnits, &points))
+	if (!writan_parse_length(control->Text(),
+			spacing ? (int32)WRITAN_UNITS_POINTS : fUnits, &points))
 		return;
+	if (spacing && points < 0)
+		points = 0;
 	BMessage message(MSG_PARAGRAPH);
 	const char* name = NULL;
 	switch (field) {
@@ -1725,6 +1736,8 @@ SidePanel::_SendPage()
 	message.AddBool("footer", fFooter->Value() != 0);
 	message.AddInt32("first number", fPage.first_page_number);
 	message.AddInt32("columns", std::max<int32>(1, fPage.columns));
+	// Review 4.2: the space between the columns goes with them.
+	message.AddFloat("column_spacing", fPage.column_spacing);
 	Window()->PostMessage(&message);
 }
 
@@ -1737,6 +1750,21 @@ SidePanel::MessageReceived(BMessage* message)
 			fCards->SetVisibleItem(fTabs->Value() == kObjectTab
 				? _ObjectCard() : fTabs->Value());
 			break;
+		case kMsgEquationForm:
+		{
+			BMessage form(MSG_EQUATION_FORM);
+			form.AddBool("linear", fEquationForm->Value() == 1);
+			Window()->PostMessage(&form);
+			break;
+		}
+		case kMsgEquationNormal:
+		{
+			BMessage normal(MSG_EQUATION_NORMAL);
+			normal.AddBool("normal",
+				fEquationNormal->Value() == B_CONTROL_ON);
+			Window()->PostMessage(&normal);
+			break;
+		}
 
 		case kMsgShapeSize:
 		case kMsgChartSize:
@@ -2059,6 +2087,200 @@ SidePanel::MessageReceived(BMessage* message)
 			ChromeView::MessageReceived(message);
 			break;
 	}
+}
+
+
+// #pragma mark - Equation (round 8)
+
+
+/*!	A structure or ready-made equation of the Equation tab, drawn as the
+	page draws it, its name beside it.
+*/
+class EquationItem : public BMenuItem {
+public:
+	EquationItem(const char* label, const char* linear, int limits,
+		BMessage* message)
+		:
+		BMenuItem(label, message),
+		fLinear(linear),
+		fLimits(limits),
+		fPrepared(false)
+	{
+	}
+
+	virtual void GetContentSize(float* _width, float* _height)
+	{
+		_Prepare(ui_color(B_MENU_ITEM_TEXT_COLOR));
+		float scale = be_plain_font->Size() / 12;
+		font_height height;
+		Menu()->GetFontHeight(&height);
+		float text = ceilf(height.ascent + height.descent);
+		float gap = roundf(10 * scale);
+		float preview = std::max(fMath.width, roundf(24 * scale));
+		if (_width != NULL)
+			*_width = preview + gap + Menu()->StringWidth(Label());
+		if (_height != NULL) {
+			*_height = std::max(text, ceilf(fMath.ascent + fMath.descent))
+				+ roundf(6 * scale);
+		}
+	}
+
+	virtual void DrawContent()
+	{
+		// Check of round 8, N40: drawn in the colour the menu draws this
+		// item's text in now: highlighted, disabled, or after a change of
+		// theme.
+		BMenu* menu = Menu();
+		_Prepare(menu->HighColor());
+		BPoint at = ContentLocation();
+		BRect frame = Frame();
+		float scale = be_plain_font->Size() / 12;
+		float middle = (frame.top + frame.bottom) / 2;
+		float baseline = middle + (fMath.ascent - fMath.descent) / 2;
+		menu->PushState();
+		DocumentLayout::DrawEquation(menu, fMath, at.x, baseline);
+		menu->PopState();
+		font_height height;
+		menu->GetFontHeight(&height);
+		float preview = std::max(fMath.width, roundf(24 * scale));
+		menu->MovePenTo(at.x + preview + roundf(10 * scale),
+			middle + (height.ascent - height.descent) / 2);
+		menu->DrawString(Label());
+	}
+
+private:
+	void _Prepare(rgb_color color)
+	{
+		color.alpha = 255;
+		if (fPrepared && color == fColor)
+			return;
+		fPrepared = true;
+		fColor = color;
+		using namespace BDocumentKit::EquationTree;
+		Arg nodes = ParseLinear(FromUTF8(fLinear));
+		if (fLimits != kLimitDefault)
+			SetLimits(nodes, fLimits);
+		font_family family;
+		font_style style;
+		be_plain_font->GetFamilyAndStyle(&family, &style);
+		fMath = LayoutEquation(nodes, DocumentLayout::Fonts(), family,
+			roundf(be_plain_font->Size() * 1.15f),
+			((uint32)color.red << 16) | ((uint32)color.green << 8)
+				| color.blue,
+			false, "");
+	}
+
+	const char*	fLinear;
+	int			fLimits;
+	bool		fPrepared;
+	rgb_color	fColor;
+	MathLayout	fMath;
+};
+
+
+static BMenuItem*
+section_heading(const char* text)
+{
+	BMenuItem* item = new BMenuItem(text, NULL);
+	item->SetEnabled(false);
+	return item;
+}
+
+
+BView*
+SidePanel::_EquationCard()
+{
+	float scale = be_plain_font->Size() / 12;
+
+	// Ready-made equations.
+	BPopUpMenu* builtIns = new BPopUpMenu(B_TRANSLATE("Built-In"), false,
+		false);
+	for (const EquationBuiltIn* item = EquationBuiltIns(); item->id != NULL;
+			item++) {
+		BMessage* message = new BMessage(MSG_INSERT_EQUATION);
+		message->AddString("linear", item->linear);
+		builtIns->AddItem(new EquationItem(EquationText(item->label),
+			item->linear, BDocumentKit::EquationTree::kLimitDefault,
+			message));
+	}
+	BMenuField* builtInField = new BMenuField("built-in", NULL, builtIns);
+	builtInField->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	fEquationMenus[0] = builtIns;
+	fEquationMenuCount = 1;
+
+	fEquationForm = new BSegmentedControl("form",
+		new BMessage(kMsgEquationForm));
+	fEquationForm->AddSegment(B_TRANSLATE("Professional"));
+	fEquationForm->AddSegment(B_TRANSLATE("Linear"));
+	fEquationForm->SetEqualWidths(true);
+	fEquationForm->SetAccentChosen(true);
+	fEquationNormal = new BCheckBox("normal text", B_TRANSLATE("Normal text"),
+		new BMessage(kMsgEquationNormal));
+	fEquationSymbol = new BButton("symbol",
+		B_TRANSLATE("Symbol" B_UTF8_ELLIPSIS), new BMessage(MSG_INSERT_SYMBOL));
+	fEquationSymbol->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
+		B_SIZE_UNSET));
+
+	BGridLayout* tools = BLayoutBuilder::Grid<>()
+		.Add(label("insert label", B_TRANSLATE("Insert")), 0, 0)
+		.Add(builtInField, 1, 0)
+		.Add(label("form label", B_TRANSLATE("Form")), 0, 1)
+		.Add(fEquationForm, 1, 1)
+		.Add(fEquationNormal, 1, 2)
+		.Add(fEquationSymbol, 1, 3);
+	tools->SetColumnWeight(1, 1);
+
+	// The structure galleries, two in a row, their sections under a
+	// heading each.
+	BGridLayout* structures = BLayoutBuilder::Grid<>();
+	int32 index = 0;
+	for (const EquationGallery* gallery = EquationStructures();
+			gallery->id != NULL; gallery++, index++) {
+		BPopUpMenu* menu = new BPopUpMenu(EquationText(gallery->label), false,
+			false);
+		for (const EquationSection* section = gallery->sections;
+				section->label != NULL; section++) {
+			if (section != gallery->sections)
+				menu->AddSeparatorItem();
+			menu->AddItem(section_heading(EquationText(section->label)));
+			for (const EquationTemplate* item = section->templates;
+					item->id != NULL; item++) {
+				BMessage* message = new BMessage(MSG_EQUATION_STRUCTURE);
+				message->AddString("id", item->id);
+				menu->AddItem(new EquationItem(EquationText(item->label),
+					item->linear, item->limits, message));
+			}
+		}
+		BMenuField* field = new BMenuField(gallery->id, NULL, menu);
+		field->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+		structures->AddView(field, index % 2, index / 2);
+		if (fEquationMenuCount < 16)
+			fEquationMenus[fEquationMenuCount++] = menu;
+	}
+	structures->SetColumnWeight(0, 1);
+	structures->SetColumnWeight(1, 1);
+
+	BView* card = new BView("equation", 0);
+	card->SetViewColor(B_TRANSPARENT_COLOR);
+	BLayoutBuilder::Group<>(card, B_VERTICAL, roundf(12 * scale))
+		.Add(panel_box(heading("equation heading", B_TRANSLATE("Equation")),
+			tools))
+		.Add(panel_box(heading("structures heading",
+			B_TRANSLATE("Structures")), structures))
+		.AddGlue();
+	return card;
+}
+
+
+void
+SidePanel::UpdateEquation(bool linear, bool normal)
+{
+	if (fEquationForm->Value() != (linear ? 1 : 0))
+		fEquationForm->SetValue(linear ? 1 : 0);
+	int32 value = normal ? B_CONTROL_ON : B_CONTROL_OFF;
+	if (fEquationNormal->Value() != value)
+		fEquationNormal->SetValue(value);
+	fEquationNormal->SetEnabled(!linear);
 }
 
 

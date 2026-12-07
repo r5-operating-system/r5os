@@ -47,6 +47,9 @@ public:
 			// B_FOOTER_FLOW. A header or footer that IsEmpty() is not shown.
 			BFlow*				Flow(int32 flow) const;
 
+			// B_NO_MEMORY when the section has no room for its blocks.
+			status_t			InitCheck() const;
+
 private:
 			struct Data;
 

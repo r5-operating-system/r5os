@@ -319,23 +319,18 @@ writan_autocorrect(const WritanPreferences& preferences,
 		*from = (int32)start;
 		return true;
 	}
-	if (word.size() > 3 && ends_with(word, "...")) {
+	// Review 4.17: "..." and a smiley at the end of a word are replaced
+	// as the person's list says: deleted, or with their own replacement.
+	if (word.size() > 3 && ends_with(word, "...")
+		&& replacement(preferences, "...", english, to)) {
 		*from = (int32)(start + word.size() - 3);
-		*to = "\xe2\x80\xa6";
 		return true;
 	}
 	for (size_t i = 0; i < sizeof(kSmileys) / sizeof(kSmileys[0]); i++) {
 		if (word.size() > strlen(kSmileys[i]) && ends_with(word, kSmileys[i])
-			&& !removed(preferences, kSmileys[i])) {
-			for (size_t b = 0; b < sizeof(kBuiltIn) / sizeof(kBuiltIn[0]);
-					b++) {
-				if (strcmp(kBuiltIn[b].from, kSmileys[i]) == 0) {
-					*from = (int32)(start + word.size()
-						- strlen(kSmileys[i]));
-					*to = kBuiltIn[b].to;
-					return true;
-				}
-			}
+			&& replacement(preferences, kSmileys[i], english, to)) {
+			*from = (int32)(start + word.size() - strlen(kSmileys[i]));
+			return true;
 		}
 	}
 	return false;

@@ -14,6 +14,7 @@
 #include "Chrome.h"
 
 
+class BButton;
 class BCardLayout;
 class BCheckBox;
 class BListView;
@@ -63,6 +64,10 @@ public:
 		kPageTab = 2,
 		kObjectTab = 3
 	};
+	// Round 8: the fourth tab for the equation being edited.
+	enum {
+		kEquationObject = 'eqtn'
+	};
 
 								SidePanel();
 
@@ -104,6 +109,7 @@ public:
 									const BDocumentKit::BShapeBlock& shape);
 			void				UpdateChart(
 									const BDocumentKit::BChartBlock& chart);
+			void				UpdateEquation(bool linear, bool normal);
 
 private:
 			BView*				_StylesCard();
@@ -113,6 +119,7 @@ private:
 			BView*				_ImageCard();
 			BView*				_ShapeCard();
 			BView*				_ChartCard();
+			BView*				_EquationCard();
 			int32				_ObjectCard() const;
 			void				_SetLength(BTextControl* control,
 									float points);
@@ -155,6 +162,11 @@ private:
 			BDocumentKit::page_setup fPage;
 			int32				fUnits;
 			int32				fObject;
+			BAppearanceKit::BSegmentedControl* fEquationForm;
+			BCheckBox*			fEquationNormal;
+			BMenu*				fEquationMenus[16];
+			int32				fEquationMenuCount;
+			BButton*			fEquationSymbol;
 			BSpinner*			fRows;
 			BSpinner*			fColumns;
 			int32				fTableRows;

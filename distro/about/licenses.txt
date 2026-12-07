@@ -107,16 +107,22 @@ License: Zlib, BSD-3-Clause, BSD-2-Clause, MIT, ISC, Apache-2.0, OpenSSL, BSL-1.
 Source: https://github.com/r5-operating-system/r5os
 
 # WordCraft
-ZIP local headers in OpenDocument files Writan writes, the fallback picture for an object Writan cannot draw, and AutoCorrect with smart quotes. Taken under MIT from MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the WordCraft contributors. Commit 2d9790c3743bd565f8708f85b448b69c93a739bd.
+ZIP local headers in OpenDocument files Writan writes, the fallback picture for an object Writan cannot draw, AutoCorrect with smart quotes, and editing equations: moving and typing in them, Math AutoCorrect, how they are drawn, and the Equation tab's galleries. Taken under MIT from MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the WordCraft contributors. Commit 2d9790c3743bd565f8708f85b448b69c93a739bd.
 
 License: MIT
 Source: https://github.com/storytold/wordcraft
 
 # craft-libs
-How Writan keeps the parts of Word and OpenDocument files it does not read, merges Word's settings, and reads and writes watermarks, right-to-left paragraphs, OpenDocument list labels and row heights, and floating pictures with text around them. Translated to C++, no Rust. Taken under MIT from MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the craft-libs contributors. Commit 5299d8d97dc04648dff735d1bd6f60bd18f10b35.
+How Writan keeps the parts of Word and OpenDocument files it does not read, merges Word's settings, and reads and writes watermarks, right-to-left paragraphs, OpenDocument list labels and row heights, floating pictures with text around them, and equations (Office Math and MathML). Translated to C++, no Rust. Taken under MIT from MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the craft-libs contributors. Commit 5299d8d97dc04648dff735d1bd6f60bd18f10b35.
 
 License: MIT
 Source: https://github.com/storytold/craft-libs
+
+# Noto Sans Math
+The font Writan draws equations with. Noto Sans Math 3.000, unmodified. Copyright 2022 The Noto Project Authors.
+
+License: OFL-1.1
+Source: https://github.com/notofonts/math
 
 # vkQuake2
 Quake II on Vulkan (vkQuake2 1.5.10, id Software Quake II v3.21, Krzysztof Kondrak, and AMD Vulkan Memory Allocator). Source offer: fork branch r5 pinned in distro/vkquake2/vkquake2.ref and build script in distro/vkquake2/build-vkquake2.sh.

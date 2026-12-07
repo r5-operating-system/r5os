@@ -13,15 +13,16 @@
 #include <Catalog.h>
 #include <Locker.h>
 #include <DataIO.h>
+#include <DateFormat.h>
 #include <FindDirectory.h>
 #include <Path.h>
 #include <Shape.h>
 #include <String.h>
+#include <TimeFormat.h>
 #include <UnicodeChar.h>
 #include <R5Spelling.h>
 #include <time.h>
 #include <TranslationUtils.h>
-#include <UnicodeChar.h>
 #include <View.h>
 
 #include <document/Block.h>
@@ -29,6 +30,7 @@
 #include <document/ContentsBlock.h>
 #include <document/Document.h>
 #include <document/DocumentLimits.h>
+#include <document/Equation.h>
 #include <document/ListNumbering.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
@@ -47,6 +49,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <memory>
 #include <new>
 #include <set>
 
@@ -68,6 +71,8 @@ static const rgb_color kLinkColor = { 0, 102, 204, 255 };
 static const rgb_color kChangeBarColor = { 96, 96, 96, 255 };
 static const rgb_color kCommentColor = { 255, 236, 166, 255 };
 static const float kChangeBarGap = 14;
+// Review 4.5: paragraphs kept with the next one, looked at in a row.
+static const int32 kMaxKeepChain = 8;
 
 
 struct DocumentLayout::Field {
@@ -91,7 +96,7 @@ struct DocumentLayout::Box {
 	std::shared_ptr<ParagraphLayout> layout;	// NULL: not a paragraph
 	std::vector<character_attributes> runAttributes;
 	std::string		label;			// of a list item: "•", "2."
-	float			labelX;			// from the column's left
+	float			labelX;			// from the column's left; its end in RTL
 	uint64_t		hash;
 	int32			firstLine;		// in fLines
 	int32			table;			// of a table or a cell: in fTables; -1
@@ -219,7 +224,9 @@ tight_rows(const BBitmap& bitmap, const BRect& rect, float beside,
 	float caption, std::vector<BRect>& rows)
 {
 	rows.clear();
-	if (bitmap.ColorSpace() != B_RGBA32)
+	// Review 3.3: a bitmap without bits has no rows.
+	if (bitmap.InitCheck() != B_OK || bitmap.Bits() == NULL
+		|| bitmap.ColorSpace() != B_RGBA32)
 		return;
 	const int32 kGrid = 48;
 	int32 width = bitmap.Bounds().IntegerWidth() + 1;
@@ -228,6 +235,8 @@ tight_rows(const BBitmap& bitmap, const BRect& rect, float beside,
 		return;
 	const uint8* bits = (const uint8*)bitmap.Bits();
 	int32 stride = bitmap.BytesPerRow();
+	if (stride < width * 4)
+		return;
 	int32 grid = std::min(kGrid, height);
 	int32 xStep = std::max<int32>(1, width / (kGrid * 2));
 	float pictureLeft = rect.left + beside;
@@ -283,22 +292,6 @@ hash_string(uint64_t hash, const char* text)
 }
 
 
-// FNV-1a over all of `data`, eight bytes at a time.
-static uint64_t
-hash_all_bytes(const uint8* data, size_t size)
-{
-	uint64_t hash = hash_value(14695981039346656037ULL, size);
-	size_t i = 0;
-	for (; i + 8 <= size; i += 8) {
-		uint64_t word;
-		memcpy(&word, data + i, sizeof(word));
-		hash ^= word;
-		hash *= 1099511628211ULL;
-	}
-	return hash_bytes(hash, data + i, size - i);
-}
-
-
 /*!	`bitmap`, no larger than a picture of `width` by `height` points needs
 	at the largest zoom (400 %, at 96 dpi); a larger picture is scaled down
 	with bilinear filtering. Takes `bitmap`.
@@ -306,8 +299,13 @@ hash_all_bytes(const uint8* data, size_t size)
 static BBitmap*
 shown_bitmap(BBitmap* bitmap, float width, float height)
 {
-	if (bitmap == NULL || bitmap->InitCheck() != B_OK)
-		return bitmap;
+	// Review 3.3: a picture that could not be made is no picture.
+	if (bitmap != NULL && bitmap->InitCheck() != B_OK) {
+		delete bitmap;
+		return NULL;
+	}
+	if (bitmap == NULL)
+		return NULL;
 	static const float kMostPixelsPerPoint = 4.0f * 96.0f / 72.0f;
 	float most = ceilf(std::max(width, height) * kMostPixelsPerPoint);
 	BRect source = bitmap->Bounds();
@@ -346,7 +344,47 @@ same_runs(const LayoutRun& a, const LayoutRun& b)
 {
 	return a.start == b.start && a.end == b.end && a.family == b.family
 		&& a.face == b.face && a.size == b.size && a.language == b.language
-		&& a.spacing == b.spacing && a.position == b.position;
+		&& a.spacing == b.spacing && a.position == b.position
+		&& a.object == b.object && a.objectWidth == b.objectWidth
+		&& a.objectAscent == b.objectAscent
+		&& a.objectDescent == b.objectDescent;
+}
+
+
+// An equation laid out for the page (round 8): it is laid out again only
+// when it, its size, colour or text font changes.
+struct DocumentLayout::EquationEntry {
+	BDocumentKit::BEquation	equation;
+	MathLayout				layout;
+	bool					used;		// check of round 8, N32
+};
+
+
+bool
+DocumentLayout::EquationKey::operator<(const EquationKey& other) const
+{
+	if (id != other.id)
+		return id < other.id;
+	if (size != other.size)
+		return size < other.size;
+	if (color != other.color)
+		return color < other.color;
+	return family < other.family;
+}
+
+
+/*static*/ DocumentLayout::EquationKey
+DocumentLayout::_EquationKey(int32 id,
+	const BDocumentKit::character_attributes& look)
+{
+	EquationKey key;
+	key.id = id;
+	key.size = look.size >= 1 && look.size <= 1638
+		? (int32)lroundf(look.size * 100) : 0;
+	key.color = ((uint32_t)look.color.red << 16)
+		| ((uint32_t)look.color.green << 8) | look.color.blue;
+	key.family = look.family;
+	return key;
 }
 
 
@@ -371,8 +409,17 @@ same_paragraph(const std::shared_ptr<ParagraphLayout>& layout,
 		|| old.rightToLeft != input.rightToLeft
 		|| old.hyphens != input.hyphens
 		|| old.tabs.size() != input.tabs.size()
-		|| old.runs.size() != input.runs.size()) {
+		|| old.runs.size() != input.runs.size()
+		|| old.exclusions.size() != input.exclusions.size()) {
 		return false;
+	}
+	// Review 4.22: laid out beside the same pictures.
+	for (size_t i = 0; i < input.exclusions.size(); i++) {
+		if (old.exclusions[i].top != input.exclusions[i].top
+			|| old.exclusions[i].bottom != input.exclusions[i].bottom
+			|| old.exclusions[i].left != input.exclusions[i].left
+			|| old.exclusions[i].right != input.exclusions[i].right)
+			return false;
 	}
 	for (size_t i = 0; i < input.tabs.size(); i++) {
 		if (old.tabs[i].position != input.tabs[i].position
@@ -708,22 +755,47 @@ outline_funcs()
 }
 
 
-// The outline of a glyph in points, from its pen position, y down. Fonts
-// live as long as the program (FontFiles), so their address is a key.
-static BShape*
-glyph_outline(hb_font_t* font, uint32_t glyph)
+// The outline of a glyph in points, from its pen position, y down.
+// Review 2.17: the cache starts again when it holds too many outlines; a
+// shape being drawn stays alive until its drawer lets it go. Check of
+// round 8, 2.17: FontFiles may free a font, and a new one can get its
+// address, so the key is what the font is (face, size, bold and italic).
+static std::shared_ptr<BShape>
+glyph_outline(hb_font_t* font, FontFace* face, float size, uint16 faceBits,
+	uint32_t glyph)
 {
-	typedef std::map<std::pair<hb_font_t*, uint32_t>, BShape*> OutlineMap;
+	struct OutlineKey {
+		FontFace*	face;
+		int32_t		size;
+		int			bits;
+		uint32_t	glyph;
+		bool operator<(const OutlineKey& other) const
+		{
+			if (face != other.face)
+				return face < other.face;
+			if (size != other.size)
+				return size < other.size;
+			if (bits != other.bits)
+				return bits < other.bits;
+			return glyph < other.glyph;
+		}
+	};
+	typedef std::map<OutlineKey, std::shared_ptr<BShape> > OutlineMap;
+	static const size_t kMaxOutlines = 50000;
 	static OutlineMap sOutlines;
 	static BLocker sOutlineLock("writan outlines");
 	BAutolock guard(sOutlineLock);
-	std::pair<hb_font_t*, uint32_t> key(font, glyph);
+	OutlineKey key = { face, FontFiles::SizeKey(size),
+		(faceBits & kBoldFace) != 0 ? 2 : 0, glyph };
+	key.bits |= (faceBits & kItalicFace) != 0 ? 1 : 0;
 	OutlineMap::iterator found = sOutlines.find(key);
 	if (found != sOutlines.end())
 		return found->second;
 
-	BShape* shape = new BShape;
-	OutlineBuilder builder = { shape, false };
+	if (sOutlines.size() >= kMaxOutlines)
+		sOutlines.clear();
+	std::shared_ptr<BShape> shape(new BShape);
+	OutlineBuilder builder = { shape.get(), false };
 	hb_font_draw_glyph(font, glyph, outline_funcs(), &builder);
 	if (builder.open)
 		shape->Close();
@@ -820,11 +892,20 @@ DocumentLayout::_Input(const BDocument& document,
 			fNumbering->GetLabel(where, &text);
 		else
 			document.GetListLabel(where, &text);
-		const list_format& level = levels[attributes.list_level];
-		input.leftIndent = attributes.left_indent + level.indent;
+		// Review 2.6: a level from a file may be out of range.
+		const list_format& level = levels[std::max<int32>(0,
+			std::min<int32>(attributes.list_level, B_LIST_LEVELS - 1))];
 		input.firstIndent = 0;
 		label = text.String();
-		labelX = input.leftIndent - level.hanging;
+		// Review 4.7: right to left, the indent and the hanging label are
+		// on the right; labelX is then where the label ends.
+		if (input.rightToLeft) {
+			input.rightIndent = attributes.right_indent + level.indent;
+			labelX = input.width - (input.rightIndent - level.hanging);
+		} else {
+			input.leftIndent = attributes.left_indent + level.indent;
+			labelX = input.leftIndent - level.hanging;
+		}
 	} else if (where.flow == B_NOTE_FLOW && where.block == 0) {
 		// A note starts with its number.
 		std::map<int32, int32>::const_iterator number
@@ -833,7 +914,8 @@ DocumentLayout::_Input(const BDocument& document,
 			label = document.NoteKind(where.note) == B_ENDNOTE
 				? roman_number(number->second)
 				: std::to_string(number->second);
-			labelX = input.leftIndent;
+			labelX = input.rightToLeft ? input.width - input.rightIndent
+				: input.leftIndent;
 			input.firstIndent = std::max(input.firstIndent, kNoteIndent);
 		}
 	}
@@ -926,6 +1008,14 @@ DocumentLayout::_Input(const BDocument& document,
 				? look.language : document.Language();
 			run.spacing = look.spacing;
 			run.position = look.position;
+			if (look.field == B_FIELD_EQUATION) {
+				const MathLayout* math = _Equation(document,
+					look.field_target, look);
+				run.object = true;
+				run.objectWidth = math != NULL ? math->width : 0;
+				run.objectAscent = math != NULL ? math->ascent : 0;
+				run.objectDescent = math != NULL ? math->descent : 0;
+			}
 			input.runs.push_back(run);
 			character_attributes shown = look;
 			shown.size = run.size;
@@ -969,6 +1059,11 @@ DocumentLayout::_Input(const BDocument& document,
 		hash = hash_value(hash, run.spacing);
 		hash = hash_value(hash, run.position);
 		hash = hash_string(hash, run.language.c_str());
+		if (run.object) {
+			hash = hash_value(hash, run.objectWidth);
+			hash = hash_value(hash, run.objectAscent);
+			hash = hash_value(hash, run.objectDescent);
+		}
 	}
 	return hash;
 }
@@ -982,26 +1077,30 @@ DocumentLayout::_Hyphenate(ParagraphInput& input)
 {
 	typedef std::map<std::string, BSpellingKit::BHyphenator*> HyphenatorMap;
 	static HyphenatorMap sHyphenators;
+	// Review 3.1: every window lays out on its own thread.
+	static BLocker sHyphenatorLock("writan hyphenators");
+	BAutolock hyphenatorGuard(sHyphenatorLock);
 
 	const char* text = input.text.c_str();
 	int32 length = (int32)input.text.size();
 	size_t runIndex = 0;
 	int32 offset = 0;
 	while (offset < length) {
-		const char* scan = text + offset;
-		uint32 c = BUnicodeChar::FromUTF8(&scan);
+		// Review 2.7: a character cut at the end of the text is not read
+		// past the end.
+		int32 used = 1;
+		uint32 c = utf8_get(text, length, offset, &used);
 		if (!BUnicodeChar::IsAlpha(c)) {
-			offset = scan - text;
+			offset += used;
 			continue;
 		}
 		int32 start = offset;
-		int32 end = scan - text;
+		int32 end = offset + used;
 		while (end < length) {
-			const char* next = text + end;
-			uint32 d = BUnicodeChar::FromUTF8(&next);
+			uint32 d = utf8_get(text, length, end, &used);
 			if (!BUnicodeChar::IsAlpha(d) && d != 0x27 && d != 0x2019)
 				break;
-			end = next - text;
+			end += used;
 		}
 		offset = end;
 		// Short words are never broken.
@@ -1072,14 +1171,22 @@ DocumentLayout::_FieldText(const BDocument& document,
 		case B_FIELD_DATE:
 		case B_FIELD_TIME:
 		{
+			// Review 6.8: as the locale writes a date and a time.
 			time_t now = time(NULL);
-			struct tm localTime;
-			localtime_r(&now, &localTime);
-			char buffer[32];
-			strftime(buffer, sizeof(buffer),
-				look.field == B_FIELD_DATE ? "%Y-%m-%d" : "%H:%M",
-				&localTime);
-			return buffer;
+			BString text;
+			status_t status = look.field == B_FIELD_DATE
+				? BDateFormat().Format(text, now, B_SHORT_DATE_FORMAT)
+				: BTimeFormat().Format(text, now, B_SHORT_TIME_FORMAT);
+			if (status != B_OK) {
+				struct tm localTime;
+				localtime_r(&now, &localTime);
+				char buffer[32];
+				strftime(buffer, sizeof(buffer),
+					look.field == B_FIELD_DATE ? "%Y-%m-%d" : "%H:%M",
+					&localTime);
+				text = buffer;
+			}
+			return text.String();
 		}
 		case B_FIELD_AUTHOR:
 		{
@@ -1102,6 +1209,9 @@ DocumentLayout::_FieldText(const BDocument& document,
 		case B_FIELD_KEPT_END:
 			// A place in the text, not shown: a zero width space.
 			return "\xe2\x80\x8b";
+		case B_FIELD_EQUATION:
+			// An inline object, drawn by DrawEquation().
+			return "\xef\xbf\xbc";
 		case B_FIELD_KEPT:
 		{
 			// An equation, a check box or something else the file had:
@@ -1269,6 +1379,12 @@ DocumentLayout::Layout(const BDocument& document)
 	// counted once, in both passes.
 	BDocumentKit::BListNumbering numbering(&document);
 	fNumbering = numbering.InitCheck() == B_OK ? &numbering : NULL;
+	// Check of round 8, N32: the equations this layout shows are marked;
+	// the rest (deleted, another document) are let go of after it.
+	for (auto& entry : fEquations) {
+		if (entry.second != NULL)
+			entry.second->used = false;
+	}
 	_Layout(document);
 	// A table of contents or a cross-reference shows page numbers of this
 	// layout: once more when they moved.
@@ -1277,6 +1393,20 @@ DocumentLayout::Layout(const BDocument& document)
 		_UpdatePageNumbers(document);
 	}
 	fNumbering = NULL;
+	for (auto it = fEquations.begin(); it != fEquations.end();) {
+		if (it->second == NULL || !it->second->used)
+			it = fEquations.erase(it);
+		else
+			++it;
+	}
+
+	// Review 5.7: drawing a page looks only at its own decorations.
+	fPageDecorations.assign(fPages.size(), std::vector<int32>());
+	for (size_t i = 0; i < fDecorations.size(); i++) {
+		int32 page = fDecorations[i].page;
+		if (page >= 0 && page < (int32)fPageDecorations.size())
+			fPageDecorations[page].push_back((int32)i);
+	}
 }
 
 
@@ -1454,7 +1584,7 @@ DocumentLayout::_Layout(const BDocument& document)
 			}
 			BParagraph* paragraph = document.ParagraphAt(make_position(
 				box.section, box.block, 0, box.flow));
-			_ParagraphChrome(paragraph, (int32)fBoxes.size());
+			_ParagraphChrome(paragraph, (int32)fBoxes.size(), box.firstLine);
 		};
 
 		for (int32 b = 0; b < section->CountBlocks(); b++) {
@@ -1777,9 +1907,10 @@ DocumentLayout::_Layout(const BDocument& document)
 				// The picture, decoded once for as long as it is shown.
 				// Every byte counts: two pictures that differ only
 				// in a few bytes are not mixed up.
+				// Review 5.6: the hash is made when the data is set.
 				size_t size = image->DataSize();
 				const uint8* data = static_cast<const uint8*>(image->Data());
-				uint64_t key = hash_all_bytes(data, size);
+				uint64_t key = hash_value(image->DataHash(), size);
 				key = hash_value(key, width);
 				key = hash_value(key, height);
 				std::map<uint64_t, std::shared_ptr<BBitmap> >::iterator found
@@ -1871,19 +2002,26 @@ DocumentLayout::_Layout(const BDocument& document)
 			ParagraphInput input;
 			uint64_t hash = _Input(document, make_position(s, b, 0), column,
 				0, 0, input, attributes, box.label, box.labelX, box.fields);
-			std::shared_ptr<ParagraphLayout> layout;
-			std::map<uint64_t, Box>::iterator found = old.find(hash);
-			if (found != old.end() && same_paragraph(found->second.layout,
-					found->second.label, input, box.label))
-				layout = found->second.layout;
-			else {
-				layout.reset(new ParagraphLayout);
-				layout->Layout(input, Fonts());
-			}
-			box.layout = layout;
 			box.runAttributes = attributes;
 			box.paragraphChange = fParagraphChange;
 			box.hash = hash;
+			// Review 5.3: laid out without pictures beside it only when
+			// that layout is used, not before the room is known.
+			std::shared_ptr<ParagraphLayout> plainLayout;
+			auto plain = [&]() {
+				if (plainLayout != NULL)
+					return plainLayout;
+				std::map<uint64_t, Box>::iterator found = old.find(hash);
+				if (found != old.end()
+					&& same_paragraph(found->second.layout,
+						found->second.label, input, box.label))
+					plainLayout = found->second.layout;
+				else {
+					plainLayout.reset(new ParagraphLayout);
+					plainLayout->Layout(input, Fonts());
+				}
+				return plainLayout;
+			};
 
 			const paragraph_attributes& paragraphAttributes
 				= static_cast<BParagraph*>(block)->Attributes();
@@ -1893,6 +2031,59 @@ DocumentLayout::_Layout(const BDocument& document)
 			else if ((paragraphAttributes.flags & B_COLUMN_BREAK_BEFORE) != 0
 				&& !pageEmpty)
 				nextColumn();
+			// Review 4.5: a paragraph kept with the next one (a heading)
+			// goes to the next column or page when it and the first line
+			// of the next paragraph do not fit, as in Word and
+			// LibreOffice. A chain of them moves as one; a chain taller
+			// than the page stays.
+			if ((paragraphAttributes.flags & B_KEEP_WITH_NEXT) != 0
+				&& !pageEmpty) {
+				float need = paragraphAttributes.space_before;
+				const std::shared_ptr<ParagraphLayout>& own = plain();
+				for (int32 l = 0; l < own->CountLines(); l++)
+					need += own->LineAt(l).height;
+				need += paragraphAttributes.space_after;
+				for (int32 k = b + 1, chain = 0;
+						k < section->CountBlocks() && chain < kMaxKeepChain;
+						k++, chain++) {
+					BBlock* following = section->BlockAt(k);
+					if (following == NULL)
+						break;
+					if (following->Kind() != B_PARAGRAPH_BLOCK) {
+						// Check of round 8, 4.5: a heading stays with the
+						// table, picture or shape after it too. A floating
+						// picture takes no room; the chain goes on past it.
+						float height = 0;
+						if (!_KeepBlockHeight(document, s, k, column,
+								textBottom() - setup.top_margin, old,
+								&height)) {
+							if (following->Kind() == B_IMAGE_BLOCK)
+								continue;
+							break;
+						}
+						need += height;
+						break;
+					}
+					std::shared_ptr<ParagraphLayout> laid
+						= _KeepLayout(document, make_position(s, k, 0),
+							column, old);
+					if (laid == NULL || laid->CountLines() == 0)
+						break;
+					const paragraph_attributes& nextAttributes
+						= static_cast<BParagraph*>(following)->Attributes();
+					need += nextAttributes.space_before;
+					if ((nextAttributes.flags & B_KEEP_WITH_NEXT) == 0) {
+						need += laid->LineAt(0).height;
+						break;
+					}
+					for (int32 l = 0; l < laid->CountLines(); l++)
+						need += laid->LineAt(l).height;
+					need += nextAttributes.space_after;
+				}
+				if (y + need > textBottom()
+					&& need <= textBottom() - setup.top_margin)
+					nextColumn();
+			}
 			BBlock* previous = b > 0 ? section->BlockAt(b - 1) : NULL;
 			BBlock* next = b + 1 < section->CountBlocks()
 				? section->BlockAt(b + 1) : NULL;
@@ -1927,15 +2118,20 @@ DocumentLayout::_Layout(const BDocument& document)
 					wrapped = hash_value(wrapped, rooms[r].left);
 					wrapped = hash_value(wrapped, rooms[r].right);
 				}
+				// Review 4.22: the same hash is not enough; the paragraph
+				// and the room beside it must be the same.
 				std::map<uint64_t, Box>::iterator again = old.find(wrapped);
-				if (again != old.end())
+				if (again != old.end()
+					&& same_paragraph(again->second.layout,
+						again->second.label, input, box.label))
 					box.layout = again->second.layout;
 				else {
 					box.layout.reset(new ParagraphLayout);
 					box.layout->Layout(input, Fonts());
 				}
 				box.hash = wrapped;
-			}
+			} else
+				box.layout = plain();
 			placeLines(box);
 			if (!same_contextual(block, next))
 				y += paragraphAttributes.space_after;
@@ -1995,6 +2191,211 @@ DocumentLayout::_Layout(const BDocument& document)
 			fBoxes[i].groupEnd = bodyEnd;
 	}
 	_LayoutFlows(document, old);
+}
+
+
+std::shared_ptr<ParagraphLayout>
+DocumentLayout::_KeepLayout(const BDocument& document,
+	const document_location& where, float width,
+	std::map<uint64_t, Box>& old)
+{
+	if (document.ParagraphAt(where) == NULL)
+		return std::shared_ptr<ParagraphLayout>();
+	Box box;
+	box.labelX = 0;
+	box.section = where.section;
+	box.block = where.block;
+	box.flow = where.flow;
+	box.note = where.note;
+	box.page = -1;
+	box.groupFirst = 0;
+	box.groupEnd = 0;
+	box.firstLine = 0;
+	box.table = -1;
+	box.cell = 0;
+	box.cellBlock = 0;
+	box.framePage = -1;
+	std::vector<character_attributes> attributes;
+	ParagraphInput input;
+	// _Input() sets the change of the paragraph it reads; the one being
+	// laid out keeps its own.
+	int32 change = fParagraphChange;
+	uint64_t hash = _Input(document, where, width, 0, 0, input, attributes,
+		box.label, box.labelX, box.fields);
+	fParagraphChange = change;
+	box.hash = hash;
+	std::map<uint64_t, Box>::iterator found = old.find(hash);
+	if (found != old.end() && same_paragraph(found->second.layout,
+			found->second.label, input, box.label))
+		return found->second.layout;
+	box.layout.reset(new ParagraphLayout);
+	box.layout->Layout(input, Fonts());
+	old[hash] = box;
+	return box.layout;
+}
+
+
+bool
+DocumentLayout::_KeepBlockHeight(const BDocument& document, int32 s,
+	int32 k, float column, float room, std::map<uint64_t, Box>& old,
+	float* height)
+{
+	using namespace BDocumentKit;
+
+	const BSection* section = document.SectionAt(s);
+	BBlock* block = section != NULL ? section->BlockAt(k) : NULL;
+	if (block == NULL)
+		return false;
+
+	switch (block->Kind()) {
+		case B_IMAGE_BLOCK:
+		{
+			// As the picture is placed below: scaled to the column and the
+			// page, its caption, 6 points before it.
+			const BImageBlock* image = static_cast<BImageBlock*>(block);
+			const image_format& format = image->Format();
+			bool positioned = (format.flags & B_IMAGE_POSITIONED) != 0;
+			if (format.wrap != B_IMAGE_WRAP_INLINE
+				&& (format.wrap != B_IMAGE_WRAP_TOP_BOTTOM || positioned))
+				return false;
+			float width = std::max(4.0f, format.width);
+			float h = std::max(4.0f, format.height);
+			if (width > column)
+				h *= column / width;
+			float fit = std::max(1.0f, room - 24);
+			h = std::min(h, fit);
+			const char* caption = image->Caption();
+			*height = 6 + h + (caption != NULL && caption[0] != '\0' ? 18 : 0);
+			return true;
+		}
+		case B_SHAPE_BLOCK:
+		{
+			const BShapeBlock* shape = static_cast<BShapeBlock*>(block);
+			const shape_format& format = shape->Format();
+			if (shape->ShapeKind() == B_SHAPE_TEXT_BOX) {
+				// As _LayoutTextBox(): its paragraphs inside the padding.
+				float padding = 6 + format.line_width;
+				float width = std::max(36.0f, std::min(format.width, column));
+				document_location where = make_position(s, k, 0);
+				where.cell = 1;
+				where.cell_block = 0;
+				std::vector<Box> boxes;
+				std::vector<float> tops;
+				BFlow* flow = shape->Flow();
+				float content = _LayoutParagraphs(document, where,
+					flow != NULL ? flow->CountBlocks() : 0,
+					width - 2 * padding, old, boxes, tops);
+				*height = 6 + std::max(format.height, content + 2 * padding);
+				return true;
+			}
+			float width = std::max(4.0f, format.width);
+			float h = std::max(4.0f, format.height);
+			if (width > column)
+				h *= column / width;
+			*height = 6 + std::min(h, std::max(1.0f, room - 12));
+			return true;
+		}
+		case B_CHART_BLOCK:
+		{
+			const chart_format& format
+				= static_cast<BChartBlock*>(block)->Format();
+			float width = std::max(4.0f, format.width);
+			float h = std::max(4.0f, format.height);
+			if (width > column)
+				h *= column / width;
+			*height = 6 + std::min(h, std::max(1.0f, room - 12));
+			return true;
+		}
+		case B_TABLE_BLOCK:
+		{
+			// As _LayoutTable(): the first rows that go to a page together
+			// (those a cell spans), 6 points before them.
+			const BTable* table = static_cast<BTable*>(block);
+			const table_format& format = table->Format();
+			int32 rows = table->CountRows();
+			int32 columns = table->CountColumns();
+			if (rows < 1 || columns < 1
+				|| (int64)rows * columns > kMaxTableCells)
+				return false;
+			float padding = std::max(0.0f, format.cell_padding);
+			float scale = table->Width() > column
+				? column / table->Width() : 1.0f;
+			std::vector<float> columnX(columns + 1, 0);
+			for (int32 c = 0; c < columns; c++)
+				columnX[c + 1] = columnX[c] + table->ColumnWidth(c) * scale;
+			// The cells that start in the first rows, with their spans.
+			std::vector<int32> owner(columns * std::min(rows, 64), -1);
+			int32 r1 = 0;
+			std::vector<int32> rowSpan(owner.size(), 1);
+			std::vector<int32> columnSpan(owner.size(), 1);
+			int32 known = (int32)owner.size() / columns;
+			for (int32 r = 0; r <= r1 && r < known; r++) {
+				for (int32 c = 0; c < columns; c++) {
+					int32 index = r * columns + c;
+					if (owner[index] >= 0)
+						continue;
+					const table_cell_format& cellFormat
+						= table->CellFormat(r, c);
+					int32 across = std::max<int32>(1,
+						std::min(cellFormat.column_span, columns - c));
+					int32 down = std::max<int32>(1,
+						std::min(cellFormat.row_span, rows - r));
+					for (int32 rr = r; rr < r + down && rr < known; rr++) {
+						for (int32 cc = c; cc < c + across; cc++) {
+							if (owner[rr * columns + cc] < 0)
+								owner[rr * columns + cc] = index;
+						}
+					}
+					rowSpan[index] = down;
+					columnSpan[index] = across;
+					r1 = std::max(r1, r + down - 1);
+				}
+			}
+			r1 = std::min(r1, known - 1);
+			std::vector<float> rowHeight(r1 + 1, 2 * padding + 4);
+			std::vector<float> contentHeight((r1 + 1) * columns, 0);
+			document_location where = make_position(s, k, 0);
+			for (int32 index = 0; index < (r1 + 1) * columns; index++) {
+				if (owner[index] != index)
+					continue;
+				int32 c = index % columns;
+				float width = std::max(12.0f, columnX[c + columnSpan[index]]
+					- columnX[c] - 2 * padding);
+				where.cell = index + 1;
+				where.cell_block = 0;
+				BFlow* flow = table->CellAt(index);
+				std::vector<Box> boxes;
+				std::vector<float> tops;
+				contentHeight[index] = _LayoutParagraphs(document, where,
+					flow != NULL ? flow->CountBlocks() : 0, width, old, boxes,
+					tops);
+				if (rowSpan[index] == 1) {
+					int32 r = index / columns;
+					rowHeight[r] = std::max(rowHeight[r],
+						contentHeight[index] + 2 * padding);
+				}
+			}
+			for (int32 index = 0; index < (r1 + 1) * columns; index++) {
+				if (owner[index] != index || rowSpan[index] == 1)
+					continue;
+				int32 r = index / columns;
+				int32 last = std::min(r + rowSpan[index] - 1, r1);
+				float have = 0;
+				for (int32 rr = r; rr <= last; rr++)
+					have += rowHeight[rr];
+				float need = contentHeight[index] + 2 * padding;
+				if (need > have)
+					rowHeight[last] += need - have;
+			}
+			float total = 6;
+			for (int32 r = 0; r <= r1; r++)
+				total += std::max(rowHeight[r], table->RowHeight(r));
+			*height = total;
+			return true;
+		}
+		default:
+			return false;
+	}
 }
 
 
@@ -2086,6 +2487,11 @@ DocumentLayout::_LayoutTable(const BDocument& document,
 	const table_format& format = table->Format();
 	int32 rows = table->CountRows();
 	int32 columns = table->CountColumns();
+	// Review 2.16: BTable keeps at least one cell and at most
+	// kMaxTableCells; a table without cells has nothing to lay out.
+	if (rows < 1 || columns < 1
+		|| (int64)rows * columns > BDocumentKit::kMaxTableCells)
+		return;
 	float padding = std::max(0.0f, format.cell_padding);
 	float scale = table->Width() > column ? column / table->Width() : 1.0f;
 	std::vector<float> columnX(columns + 1, 0);
@@ -2295,7 +2701,7 @@ DocumentLayout::_LayoutTable(const BDocument& document,
 					at.cell = box.cell;
 					at.cell_block = box.cellBlock;
 					_ParagraphChrome(document.ParagraphAt(at),
-						(int32)fBoxes.size());
+						(int32)fBoxes.size(), box.firstLine);
 				}
 				fBoxes.push_back(box);
 			}
@@ -2451,7 +2857,7 @@ DocumentLayout::_LayoutTextBox(const BDocument& document,
 
 void
 DocumentLayout::_ParagraphChrome(const BDocumentKit::BParagraph* paragraph,
-	int32 boxIndex)
+	int32 boxIndex, int32 firstLine)
 {
 	using namespace BDocumentKit;
 	if (paragraph == NULL)
@@ -2461,6 +2867,7 @@ DocumentLayout::_ParagraphChrome(const BDocumentKit::BParagraph* paragraph,
 		return;
 
 	int32 page = -1;
+	float columnLeft = 0;
 	BRect rect;
 	bool open = false;
 	auto flush = [&]() {
@@ -2510,13 +2917,23 @@ DocumentLayout::_ParagraphChrome(const BDocumentKit::BParagraph* paragraph,
 		}
 		open = false;
 	};
-	for (size_t i = 0; i < fLines.size(); i++) {
+	// Review 5.5: the lines of a paragraph follow each other from its
+	// first one.
+	bool seen = false;
+	for (int32 i = std::max<int32>(0, firstLine); i < (int32)fLines.size();
+			i++) {
 		const LineRef& ref = fLines[i];
-		if (ref.box != boxIndex)
+		if (ref.box != boxIndex) {
+			if (seen)
+				break;
 			continue;
-		if (!open || ref.page != page) {
+		}
+		seen = true;
+		// Review 4.10: a box of its own on each page and in each column.
+		if (!open || ref.page != page || ref.x != columnLeft) {
 			flush();
 			page = ref.page;
+			columnLeft = ref.x;
 			rect.Set(ref.x, ref.top, ref.right, ref.bottom);
 			open = true;
 		} else {
@@ -2570,12 +2987,9 @@ DocumentLayout::_LayoutFlows(const BDocument& document,
 		bool evenPage = (page.number % 2) == 0;
 		for (int32 f = 0; f < 2; f++) {
 			int32 flowId = flowForPage(setup, firstPage, evenPage, f == 0);
+			// Review 4.6: a header that is off is off on every page; the
+			// first and even page ones only take its place.
 			bool enabled = (setup.flags & kFlags[f]) != 0;
-			if (flowId == B_HEADER_FIRST_FLOW || flowId == B_FOOTER_FIRST_FLOW)
-				enabled = (setup.flags & B_PAGE_TITLE) != 0;
-			else if (flowId == B_HEADER_EVEN_FLOW
-				|| flowId == B_FOOTER_EVEN_FLOW)
-				enabled = (setup.flags & B_PAGE_EVEN) != 0;
 			BFlow* flow = document.FlowAt(page.section, flowId);
 			if (!enabled || flow == NULL)
 				continue;
@@ -2668,7 +3082,7 @@ DocumentLayout::_LayoutFlows(const BDocument& document,
 				fBoxes[i].groupEnd = (int32)fLines.size();
 				BParagraph* paragraph = document.ParagraphAt(make_position(
 					fBoxes[i].section, fBoxes[i].block, 0, fBoxes[i].flow));
-				_ParagraphChrome(paragraph, i);
+				_ParagraphChrome(paragraph, i, fBoxes[i].firstLine);
 			}
 		}
 
@@ -2852,26 +3266,35 @@ DocumentLayout::NextCell(const document_location& position,
 bool
 DocumentLayout::ImageAt(BPoint point, document_location* position) const
 {
-	for (size_t i = 0; i < fBoxes.size(); i++) {
-		const Box& box = fBoxes[i];
-		if (box.framePage < 0 || box.cell != 0 || !box.frame.Contains(point))
-			continue;
-		// The text of a text box takes the click; its edge chooses it.
-		if (box.border && box.frame.InsetByCopy(5, 5).Contains(point))
-			continue;
-		// A picture behind the text: the text over it takes the click.
-		if (box.imageWrap == BDocumentKit::B_IMAGE_WRAP_BEHIND) {
-			bool text = false;
-			for (size_t l = 0; l < fLines.size() && !text; l++) {
-				const LineRef& line = fLines[l];
-				text = point.x >= line.x && point.x <= line.right
-					&& point.y >= line.top && point.y <= line.bottom;
-			}
-			if (text)
+	// Review 4.11: the picture on top takes the click: those in front of
+	// the text first, then the others, then those behind it; of each, the
+	// one drawn last first.
+	for (int32 pass = 0; pass < 3; pass++) {
+		for (int32 i = (int32)fBoxes.size() - 1; i >= 0; i--) {
+			const Box& box = fBoxes[i];
+			if (box.framePage < 0 || box.cell != 0 || !box.frame.Contains(point))
 				continue;
+			int32 layer = box.imageWrap == BDocumentKit::B_IMAGE_WRAP_IN_FRONT ? 0
+				: box.imageWrap == BDocumentKit::B_IMAGE_WRAP_BEHIND ? 2 : 1;
+			if (layer != pass)
+				continue;
+			// The text of a text box takes the click; its edge chooses it.
+			if (box.border && box.frame.InsetByCopy(5, 5).Contains(point))
+				continue;
+			// A picture behind the text: the text over it takes the click.
+			if (box.imageWrap == BDocumentKit::B_IMAGE_WRAP_BEHIND) {
+				bool text = false;
+				for (size_t l = 0; l < fLines.size() && !text; l++) {
+					const LineRef& line = fLines[l];
+					text = point.x >= line.x && point.x <= line.right
+						&& point.y >= line.top && point.y <= line.bottom;
+				}
+				if (text)
+					continue;
+			}
+			*position = make_position(box.section, box.block, 0);
+			return true;
 		}
-		*position = make_position(box.section, box.block, 0);
-		return true;
 	}
 	return false;
 }
@@ -3084,7 +3507,9 @@ DocumentLayout::PositionAt(BPoint point) const
 			candidate = BDocumentKit::B_HEADER_EVEN_FLOW;
 			flag = BDocumentKit::B_PAGE_EVEN;
 		}
-		if ((box.setup.flags & flag) != 0)
+		// Review 4.6: as _LayoutFlows().
+		if ((box.setup.flags & flag) != 0
+			&& (box.setup.flags & BDocumentKit::B_PAGE_HEADER) != 0)
 			flow = candidate;
 	} else if (local > box.setup.height - box.setup.bottom_margin) {
 		int32 candidate = BDocumentKit::B_FOOTER_FLOW;
@@ -3097,7 +3522,8 @@ DocumentLayout::PositionAt(BPoint point) const
 			candidate = BDocumentKit::B_FOOTER_EVEN_FLOW;
 			flag = BDocumentKit::B_PAGE_EVEN;
 		}
-		if ((box.setup.flags & flag) != 0)
+		if ((box.setup.flags & flag) != 0
+			&& (box.setup.flags & BDocumentKit::B_PAGE_FOOTER) != 0)
 			flow = candidate;
 	}
 	else if (!box.footnotes.empty() && local >= box.noteTop - kNoteGap / 2)
@@ -3572,14 +3998,15 @@ DocumentLayout::_DrawShaped(BView* view, const GlyphRun& run, float x,
 	float baseline) const
 {
 	for (size_t i = 0; i < run.glyphs.size(); i++) {
-		BShape* shape = glyph_outline(run.font, run.glyphs[i]);
+		std::shared_ptr<BShape> shape = glyph_outline(run.font, run.face,
+			run.size, run.faceBits, run.glyphs[i]);
 		if (shape->Bounds().Width() <= 0)
 			continue;
 		// app_server draws a shape from the pen location, and scales it
 		// by the scale of the current state only: no PushState() here, so
 		// the page scale applies.
 		view->MovePenTo(x + run.x[i], baseline - run.y[i]);
-		view->FillShape(shape);
+		view->FillShape(shape.get());
 	}
 }
 
@@ -3656,12 +4083,16 @@ void
 DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 {
 	const PageBox& page = fPages[index];
+	static const std::vector<int32> kNone;
+	const std::vector<int32>& decorations
+		= index >= 0 && index < (int32)fPageDecorations.size()
+			? fPageDecorations[index] : kNone;
 
 	// Cell shading, then images and captions, then borders.
 	for (int32 pass = 0; pass < 3; pass++) {
-		for (size_t i = 0; i < fDecorations.size(); i++) {
-			const Decoration& decoration = fDecorations[i];
-			if (decoration.page != index || decoration.front)
+		for (size_t d = 0; d < decorations.size(); d++) {
+			const Decoration& decoration = fDecorations[decorations[d]];
+			if (decoration.front)
 				continue;
 			int32 kind = decoration.kind;
 			if ((pass == 0) != (kind == Decoration::kFill)
@@ -3796,8 +4227,11 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 			view->SetHighColor(color);
 			view->SetFont(&font, B_FONT_ALL);
 			view->SetDrawingMode(B_OP_OVER);
-			view->DrawString(box.label.c_str(),
-				BPoint(x + box.labelX, baseline));
+			// Review 4.7: right to left, labelX is the label's end.
+			float labelX = box.labelX;
+			if (box.layout->Input().rightToLeft)
+				labelX -= font.StringWidth(box.label.c_str());
+			view->DrawString(box.label.c_str(), BPoint(x + labelX, baseline));
 		}
 
 		// A tracked change on the line: a bar in the margin to its left.
@@ -3840,6 +4274,18 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 				? lineBaseline - look.size * 0.55f : lineBaseline;
 			uint16 face = look.face
 				| (look.link != 0 ? B_UNDERSCORE_FACE : 0);
+
+			if (box.layout->Input().runs[run.runIndex].object) {
+				// An equation (round 8).
+				std::map<EquationKey,
+						std::shared_ptr<EquationEntry> >::const_iterator found
+					= fEquations.find(_EquationKey(look.field_target, look));
+				if (look.field == BDocumentKit::B_FIELD_EQUATION
+					&& found != fEquations.end() && found->second != NULL)
+					DrawEquation(view, found->second->layout, x + run.left,
+						baseline);
+				continue;
+			}
 
 			BFont font;
 			if (run.simple && _TextFont(run, &font)) {
@@ -3947,9 +4393,9 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 	}
 
 	// Pictures in front of the text (round 7).
-	for (size_t i = 0; i < fDecorations.size(); i++) {
-		const Decoration& decoration = fDecorations[i];
-		if (decoration.page == index && decoration.front)
+	for (size_t d = 0; d < decorations.size(); d++) {
+		const Decoration& decoration = fDecorations[decorations[d]];
+		if (decoration.front)
 			_DrawImage(view, decoration,
 				decoration.rect.OffsetByCopy(-offset.x, -offset.y));
 	}
@@ -4010,6 +4456,177 @@ DocumentLayout::ContentsEntryAt(BPoint point,
 			continue;
 		*heading = decoration.target;
 		return true;
+	}
+	return false;
+}
+
+
+// #pragma mark - equations (round 8)
+
+
+const MathLayout*
+DocumentLayout::_Equation(const BDocument& document, int32 id,
+	const character_attributes& look)
+{
+	using namespace BDocumentKit;
+
+	BEquation equation;
+	if (document.GetEquation(id, &equation) != B_OK)
+		return NULL;
+	rgb_color color = look.color;
+	color.alpha = 255;
+	std::shared_ptr<EquationEntry>* slot;
+	try {
+		slot = &fEquations[_EquationKey(id, look)];
+	} catch (const std::bad_alloc&) {
+		return NULL;
+	}
+	std::shared_ptr<EquationEntry>& entry = *slot;
+	if (entry != NULL && entry->equation == equation) {
+		entry->used = true;
+		return &entry->layout;
+	}
+
+	try {
+		std::shared_ptr<EquationEntry> fresh(new EquationEntry);
+		fresh->equation = equation;
+		fresh->used = true;
+		const EquationTree::Equation& tree = EquationAccess::Tree(equation);
+		fresh->layout = LayoutEquation(tree.nodes, Fonts(), look.family,
+			look.size,
+			((uint32_t)color.red << 16) | ((uint32_t)color.green << 8)
+				| color.blue,
+			tree.display, B_TRANSLATE("Type equation here."));
+		entry = fresh;
+	} catch (const std::bad_alloc&) {
+		if (entry == NULL)
+			return NULL;
+		entry->used = true;
+		return &entry->layout;
+	}
+	return &entry->layout;
+}
+
+
+/*!	Draws an equation's glyphs, rules and lines with the left end of its
+	baseline at (x, baseline). Placeholders and the prompt of an empty
+	equation are for the screen only.
+*/
+/*static*/ void
+DocumentLayout::DrawEquation(BView* view, const MathLayout& layout, float x,
+	float baseline)
+{
+	bool printing = view->IsPrinting();
+	rgb_color oldColor = view->HighColor();
+	float oldPen = view->PenSize();
+	for (size_t i = 0; i < layout.items.size(); i++) {
+		const MathItem& item = layout.items[i];
+		if (item.screenOnly && printing)
+			continue;
+		view->SetHighColor(make_color((item.color >> 16) & 0xff,
+			(item.color >> 8) & 0xff, item.color & 0xff));
+		switch (item.kind) {
+			case MathItem::kGlyphs:
+			{
+				FontRef font = Fonts().Font(item.face, item.size,
+					item.faceBits);
+				if (font == NULL)
+					break;
+				for (size_t g = 0; g < item.glyphs.size(); g++) {
+					std::shared_ptr<BShape> shape = glyph_outline(font,
+						item.face, item.size, item.faceBits, item.glyphs[g]);
+					if (shape->Bounds().Width() <= 0)
+						continue;
+					view->MovePenTo(x + item.x[g], baseline - item.y[g]);
+					view->FillShape(shape.get());
+				}
+				break;
+			}
+			case MathItem::kRect:
+				view->FillRect(BRect(x + item.left,
+					baseline - item.bottom - item.height,
+					x + item.left + item.width, baseline - item.bottom));
+				break;
+			case MathItem::kLine:
+			{
+				BPoint from(x + item.left, baseline - item.bottom);
+				BPoint to(x + item.right, baseline - item.top);
+				view->SetPenSize(std::max(item.lineWidth, 0.1f));
+				if (!item.dotted) {
+					view->StrokeLine(from, to);
+					break;
+				}
+				// Dots one line width long, as far apart.
+				float dx = to.x - from.x;
+				float dy = to.y - from.y;
+				float length = sqrtf(dx * dx + dy * dy);
+				float step = std::max(item.lineWidth * 2, 0.5f);
+				int32 count = std::min((int32)(length / step), (int32)1000);
+				for (int32 d = 0; d <= count; d++) {
+					float t0 = length > 0 ? d * step / length : 0;
+					float t1 = length > 0
+						? std::min(1.0f, (d * step + step / 2) / length) : 0;
+					view->StrokeLine(BPoint(from.x + dx * t0, from.y + dy * t0),
+						BPoint(from.x + dx * t1, from.y + dy * t1));
+				}
+				break;
+			}
+		}
+	}
+	view->SetPenSize(oldPen);
+	view->SetHighColor(oldColor);
+}
+
+
+const MathLayout*
+DocumentLayout::EquationLayoutAt(const document_location& position) const
+{
+	int32 box = _BoxIndex(position);
+	if (box < 0 || fBoxes[box].layout == NULL)
+		return NULL;
+	const ParagraphLayout& layout = *fBoxes[box].layout;
+	int32 offset = _Offset(box, position);
+	const LayoutLine& laidLine = layout.LineAt(layout.LineFor(offset));
+	for (size_t r = 0; r < laidLine.runs.size(); r++) {
+		const GlyphRun& run = laidLine.runs[r];
+		if (run.start > offset || offset >= run.end
+			|| !layout.Input().runs[run.runIndex].object
+			|| run.runIndex >= (int32_t)fBoxes[box].runAttributes.size())
+			continue;
+		const BDocumentKit::character_attributes& look
+			= fBoxes[box].runAttributes[run.runIndex];
+		if (look.field != BDocumentKit::B_FIELD_EQUATION)
+			return NULL;
+		std::map<EquationKey, std::shared_ptr<EquationEntry> >::const_iterator
+			found = fEquations.find(_EquationKey(look.field_target, look));
+		if (found == fEquations.end() || found->second == NULL)
+			return NULL;
+		return &found->second->layout;
+	}
+	return NULL;
+}
+
+
+bool
+DocumentLayout::EquationOrigin(const document_location& position,
+	BPoint* origin) const
+{
+	int32 box = _BoxIndex(position);
+	if (box < 0 || fBoxes[box].layout == NULL || origin == NULL)
+		return false;
+	const ParagraphLayout& layout = *fBoxes[box].layout;
+	int32 offset = _Offset(box, position);
+	int32 line = layout.LineFor(offset);
+	const LayoutLine& laidLine = layout.LineAt(line);
+	const LineRef& ref = fLines[_LineIndex(box, line)];
+	for (size_t r = 0; r < laidLine.runs.size(); r++) {
+		const GlyphRun& run = laidLine.runs[r];
+		if (run.start <= offset && offset < run.end
+			&& layout.Input().runs[run.runIndex].object) {
+			origin->x = ref.x + run.left;
+			origin->y = ref.top + laidLine.baseline - laidLine.top;
+			return true;
+		}
 	}
 	return false;
 }
