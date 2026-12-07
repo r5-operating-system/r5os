@@ -198,38 +198,133 @@ def ink(image, box):
                if sum(abs(a - b) for a, b in zip(p, mode)) > 120)
 
 
+def menu_box(before, opened):
+    """The open menu: the changed pixels connected to a point just under
+    the menu title. The pointer is in the same place in both shots, and the
+    threshold is low, because the menu's background is close to what lies
+    under it (a light toolbar, a white page)."""
+    step = 2
+
+    def changed(x, y):
+        a = before.getpixel((x, y))
+        b = opened.getpixel((x, y))
+        return sum(abs(p - q) for p, q in zip(a, b)) > 12
+
+    top_limit = EDIT_MENU[1] + 12
+    seed = None
+    for y in range(top_limit, top_limit + 60, step):
+        for x in range(EDIT_MENU[0] - 10, EDIT_MENU[0] + 40, step):
+            if changed(x, y):
+                seed = (x, y)
+                break
+        if seed is not None:
+            break
+    if seed is None:
+        return None
+    seen = {seed}
+    todo = [seed]
+    left, top, right, bottom = seed[0], seed[1], seed[0], seed[1]
+    while todo:
+        x, y = todo.pop()
+        left, top = min(left, x), min(top, y)
+        right, bottom = max(right, x), max(bottom, y)
+        for nx, ny in ((x + step, y), (x - step, y), (x, y + step),
+                       (x, y - step)):
+            if (nx, ny) in seen or not (0 <= nx < W and top_limit <= ny < H):
+                continue
+            seen.add((nx, ny))
+            if changed(nx, ny):
+                todo.append((nx, ny))
+    return (left, top, right, bottom)
+
+
+def inside_menu(image, found):
+    """The menu's own background inside the changed region: each edge moves
+    in past the shadow and the border, until that line is mostly the
+    menu's background colour (the most common colour in the region)."""
+    left, top, right, bottom = found
+    pixels = [image.getpixel((x, y)) for y in range(top, bottom, 3)
+              for x in range(left, right, 3)]
+    background = max(set(pixels), key=pixels.count)
+
+    def mostly_background(points):
+        points = list(points)
+        near = sum(1 for p in points
+                   if max(abs(a - b) for a, b in
+                          zip(image.getpixel(p), background)) <= 6)
+        return near >= 0.7 * len(points)
+
+    for _ in range(24):
+        if mostly_background((left, y) for y in range(top, bottom)):
+            break
+        left += 1
+    for _ in range(24):
+        if mostly_background((right, y) for y in range(top, bottom)):
+            break
+        right -= 1
+    for _ in range(24):
+        if mostly_background((x, top) for x in range(left, right)):
+            break
+        top += 1
+    for _ in range(24):
+        if mostly_background((x, bottom) for x in range(left, right)):
+            break
+        bottom -= 1
+    # one more pixel: the edge line itself may still carry the border's
+    # anti-aliasing
+    return (left + 1, top + 1, right - 1, bottom - 1)
+
+
+def dark(image, box):
+    # the darkest pixel's brightness: an enabled item's text is dark, a
+    # disabled one's grey
+    left, top, right, bottom = box
+    return min(sum(image.getpixel((x, y))) // 3
+               for y in range(top, bottom + 1) for x in range(left, right))
+
+
+def black_rows(image, box):
+    # a black flash fills rows; text never does
+    left, top, right, bottom = box
+    count = 0
+    for y in range(top, bottom + 1, 2):
+        row = [image.getpixel((x, y)) for x in range(left, right, 2)]
+        if row and sum(1 for p in row if max(p) < 24) > 0.6 * len(row):
+            count += 1
+    return count
+
+
 def menu_test(run, report):
     qmp = run.qmp
-    qmp.move(PAGE_POINT[0], PAGE_POINT[1])
+    # the pointer on the title before the shot, so it is the same in both
+    qmp.move(EDIT_MENU[0], EDIT_MENU[1])
     time.sleep(1)
     before = run.image(run.dump("menu-before"))
     qmp.click(EDIT_MENU[0], EDIT_MENU[1])
     opening = [run.dump("menu-open-%02d" % i) for i in range(12)]
     time.sleep(2)
     opened = run.image(run.dump("menu-open"))
-    # the menu: where the screen changed below the menu bar
-    left, top, right, bottom = W, H, 0, 0
-    for y in range(EDIT_MENU[1] + 12, H, 2):
-        for x in range(0, W, 2):
-            a = before.getpixel((x, y))
-            b = opened.getpixel((x, y))
-            if sum(abs(p - q) for p, q in zip(a, b)) > 60:
-                left, top = min(left, x), min(top, y)
-                right, bottom = max(right, x), max(bottom, y)
-    if right <= left:
-        report.append("menu: FAIL the menu did not open")
+    found = menu_box(before, opened)
+    if found is None or found[2] - found[0] < 40 or found[3] - found[1] < 40:
+        report.append("menu: FAIL the menu did not open (%s)" % (found,))
         run.key("esc")
         return
-    box = (left + 4, top + 2, right - 4, bottom - 2)
+    # inside the border and the shadow
+    box = inside_menu(opened, found)
     report.append("menu: box %s" % (box,))
     rows = bands(opened, box)
-    report.append("menu: text rows %s" % rows[:6])
-    if len(rows) < 2:
-        report.append("menu: FAIL fewer than two items found")
+    report.append("menu: text rows %s" % rows[:12])
+    # hover between two items that can be chosen: a disabled item (Undo,
+    # Redo) gets no highlight
+    enabled = [row for row in rows
+               if dark(opened, (box[0], row[0], box[2], row[1])) < 110]
+    report.append("menu: enabled rows %s" % enabled[:12])
+    if len(enabled) < 2:
+        report.append("menu: FAIL fewer than two enabled items found")
         run.key("esc")
         return
-    one = rows[0]
-    two = rows[1]
+    one = enabled[0]
+    two = enabled[1]
     x = (box[0] + box[2]) // 2
     centers = [(one[0] + one[1]) // 2, (two[0] + two[1]) // 2]
     hovering = []
@@ -252,9 +347,7 @@ def menu_test(run, report):
                 continue
             a = ink(shot, (box[0], one[0] - 1, box[2], one[1] + 1))
             b = ink(shot, (box[0], two[0] - 1, box[2], two[1] + 1))
-            black = sum(1 for yy in range(box[1], box[3], 3)
-                        for xx in range(box[0], box[2], 3)
-                        if max(shot.getpixel((xx, yy))) < 24)
+            black = black_rows(shot, box)
             values.append((os.path.basename(path)[:-4], a, b, black))
         if not values:
             report.append("%s: FAIL no shots" % label)
@@ -262,7 +355,7 @@ def menu_test(run, report):
         high_a = max(v[1] for v in values)
         high_b = max(v[2] for v in values)
         bad = [v for v in values if v[1] < 0.5 * high_a
-               or v[2] < 0.5 * high_b or v[3] > 20]
+               or v[2] < 0.5 * high_b or v[3] > 0]
         report.append("%s: %d shots, item ink %d..%d / %d..%d, %s" % (
             label, len(values), min(v[1] for v in values), high_a,
             min(v[2] for v in values), high_b,
@@ -301,11 +394,17 @@ def compare(run, report, first, second, label):
         label, differ, len(rows), "PASS" if differ < 150 else "FAIL"))
 
 
+STRIPES = ((230, 30, 30), (30, 160, 40), (30, 60, 220), (240, 200, 0))
+
+
 def stripes(image, box):
+    # near one of the picture's colours: it is scaled to the page and
+    # colour converted, so no pixel has the exact value
     left, top, right, bottom = box
     return sum(1 for y in range(top, bottom, 2) for x in range(left, right, 2)
-               if image.getpixel((x, y)) in ((230, 30, 30), (30, 160, 40),
-                                             (30, 60, 220), (240, 200, 0)))
+               if any(max(abs(a - b) for a, b in
+                          zip(image.getpixel((x, y)), color)) <= 40
+                      for color in STRIPES))
 
 
 def scroll_test(run, report):
@@ -323,8 +422,12 @@ def scroll_test(run, report):
     run.wheel("up", 12, 0.02)
     time.sleep(3)
     top2 = run.dump("scroll-top-2")
-    report.append("scroll: stripe pixels top %d, down %d" % (
-        stripes(run.image(top0), COMPARE), stripes(run.image(down), COMPARE)))
+    on_top = stripes(run.image(top0), COMPARE)
+    on_down = stripes(run.image(down), COMPARE)
+    # the picture must be on screen, and the scroll must move it
+    report.append("scroll: stripe pixels top %d, down %d %s" % (
+        on_top, on_down, "PASS" if on_top > 5000 and on_down != on_top
+        else "FAIL"))
     compare(run, report, top0, top1, "scroll slow, back at the top")
     compare(run, report, top0, top2, "scroll fast, back at the top")
 
