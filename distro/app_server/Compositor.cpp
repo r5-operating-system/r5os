@@ -2021,14 +2021,18 @@ Compositor::_ComposeLoop()
 			// RADV; a failure after that goes to Skia CPU (Lavapipe,
 			// windows drawn with Skia raster) for the rest of the
 			// session; only a failure there ends in Painter.
+			// review of #4939, finding 4: when only this desktop's move
+			// onto the new device failed, that device stays for the others
+			bool ownFailure = false;
 			if (fSharedDevice && fSkia != NULL
 				&& strcmp(failure, "window memory") != 0
-				&& _ClimbLadder(failure)) {
+				&& _ClimbLadder(failure, &ownFailure)) {
 				Damage(BRegion(BRect(0, 0, (float)fFrameWidth - 1,
 					(float)fFrameHeight - 1)));
 				continue;
 			}
-			_TurnOff(failure);
+			_TurnOff(ownFailure ? "restart of this desktop" : failure,
+				ownFailure);
 			return;
 		}
 
@@ -3968,7 +3972,7 @@ Compositor::_RestartAfterReset()
 	(or this compositor could not move), and the caller goes to Painter.
 */
 bool
-Compositor::_ClimbLadder(const char* failure)
+Compositor::_ClimbLadder(const char* failure, bool* _ownFailure)
 {
 	{
 		BAutolock rebuild(sRebuildLock);
@@ -3987,7 +3991,7 @@ Compositor::_ClimbLadder(const char* failure)
 			}
 		}
 	}
-	return _MoveToShared();
+	return _MoveToShared(_ownFailure);
 }
 
 
@@ -4059,6 +4063,14 @@ Compositor::_RebuildShared(Desktop* desktop, HWInterface* screen,
 	if (!_BootSharedDevice(desktop, screen, radv) || sShared.skia == NULL) {
 		*_reason = "no new device";
 		sShared.failed = true;
+		// review of #4939, finding 5: the others still point at the left
+		// device, whose draw thread has ended; they go to Painter too
+		// (their _ClimbLadder() finds sShared.failed)
+		for (int32 i = 0; i < sShared.compositors.CountItems(); i++) {
+			Compositor* other = sShared.compositors.ItemAt(i);
+			if (other != caller)
+				other->_NotifySharedDrawFailure("shared device lost");
+		}
 		return false;
 	}
 	for (int32 i = 0; i < sShared.compositors.CountItems(); i++) {
@@ -4078,7 +4090,7 @@ Compositor::_RebuildShared(Desktop* desktop, HWInterface* screen,
 	draws once. Compose thread.
 */
 bool
-Compositor::_MoveToShared()
+Compositor::_MoveToShared(bool* _ownFailure)
 {
 	CompositorVulkan* device;
 	SkiaGpu* skia;
@@ -4158,9 +4170,12 @@ Compositor::_MoveToShared()
 		log_line("gpu draw restarted on %s", lavapipe
 			? (SkiaDrawingEngine::Raster() ? "skia cpu" : "lavapipe")
 			: "radv");
-	} else
+	} else {
 		log_line("gpu draw restart of this desktop failed: %s",
 			initReason != NULL ? initReason : "frame");
+		// fSkia is the new device now, healthy for the others
+		*_ownFailure = true;
+	}
 	fDesktop->UnlockAllWindows();
 	if (ok) {
 		// the programs that follow the effects pick them up again
@@ -4175,7 +4190,7 @@ Compositor::_MoveToShared()
 	buffers are freed. Never back to the GPU mode in this session.
 */
 void
-Compositor::_TurnOff(const char* reason)
+Compositor::_TurnOff(const char* reason, bool ownFailure)
 {
 	if (fSkia != NULL)
 		fSkia->SetComposeBlocked(true);
@@ -4229,6 +4244,14 @@ Compositor::_TurnOff(const char* reason)
 				&& reason != NULL && (strcmp(reason, "device lost") == 0
 					|| strcmp(reason, "fence timeout") == 0
 					|| strcmp(reason, "submit") == 0));
+			// review of #4939, finding 4: only for the device the others
+			// draw on now; a desktop whose own move failed, or that is
+			// still on a device the ladder already left, leaves the
+			// current one (and its draw thread) to the others
+			if (deviceWide) {
+				BAutolock _(sSharedLock);
+				deviceWide = !ownFailure && sShared.skia == fSkia;
+			}
 			if (deviceWide) {
 				fSkia->Abandon();
 				BAutolock _(sSharedLock);
@@ -4248,6 +4271,20 @@ Compositor::_TurnOff(const char* reason)
 			fSkia = NULL;
 		}
 	}
+	// review of #4939, finding 6: the windows draw with Painter on the
+	// screen now; each Skia window's target lets go of its buffer, its
+	// surface and its scratch, as the compositor's eviction does. A left
+	// device's surfaces were let go by Abandon() (LeakGpu()) already.
+	fEntryLock.Lock();
+	for (int32 i = 0; i < fEntries.CountItems(); i++) {
+		Entry* entry = fEntries.ItemAt(i);
+		SkiaDrawingEngine* engine = entry->window != NULL
+			? dynamic_cast<SkiaDrawingEngine*>(
+				entry->window->GetDrawingEngine()) : NULL;
+		if (engine != NULL)
+			engine->ReleaseBuffer();
+	}
+	fEntryLock.Unlock();
 	if (fDrawFailure)
 		log_line("gpu draw off: %s", reason);
 	else
