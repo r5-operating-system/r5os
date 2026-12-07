@@ -45,7 +45,7 @@ Every fact below carries a file. "Not found" means a search of `origin/main` at 
 | 5 | Disk | A card per disk: name, size, what is on it, how full; one disk is chosen already; never the stick R5 runs from |
 | 6 | Optional packages | Removed; everything on the stick is installed |
 | 7, 11, 12 | Account | A step in the installer, before the overview: name, login name (suggested, editable), password with the show button and the strength bar |
-| 8, 9 | Look | Full screen: the R5 wallpaper with a large glass panel in the middle; the plain panel without a GPU |
+| 8, 9 | Look | Full screen: the R5 wallpaper with a large glass panel in the middle; the plain panel only in Safe mode (G1) |
 | 10, 13, 14 | Pill | The Deskbar pill (the Compact layout), top right, floating, with language, keyboard, Wi-Fi, battery, clock and power |
 | 15, 17 | Pebble menu | The wave pebble with three items: Try R5, Terminal, DriveSetup; gray while the disk is written; Try R5 asks first |
 | 16 | Failure | What went wrong in plain words and whether files are safe, **Try again**, **Save the log to the USB stick** |
@@ -145,7 +145,7 @@ Nothing goes into `libbe`.
 ## 6. Order of the steps (one PR each, the lead builds)
 
 1. **Installer window, erase a disk.** The new screens (How, Disk, Account, Overview, Installing, Failed, Done) in a normal window first, the erase path, the fallback loader written by itself, the account on the target, the settings carried over, the log. Test: QEMU with an empty second disk; then a disk with an NTFS partition to see the warning names it.
-2. **Full screen and the pill.** The backdrop and the glass panel; Deskbar's installer mode (or the libr5ui class, after question 25); the language and power items. Test: QEMU in the GPU mode and in Safe mode (plain panel).
+2. **Full screen and the pill.** The backdrop and the glass panel; Deskbar's installer mode (or the libr5ui class, after question 25); the language and power items. Test: QEMU with Lavapipe (glass) and in Safe mode (plain panel).
 3. **Firmware boot entry and BootNext.** `set_variable()` in the EFI module, the admin path, the two `r5_` calls, and the installer uses them. Test: QEMU with OVMF (the entry shows in the firmware's boot menu, BootNext starts the disk with the stick still in); then one boot On Selected Hardware.
 4. **Next to Windows** (round 2): the checks (BitLocker, Fast Startup and hibernation, enough room, disk healthy), ntfsresize after the owner's go, the share bar, 64 GB.
 5. **Boot menu** (round 2): starting Windows from the R5 loader (`LoadImage`/`StartImage`), the 5-second menu with Windows, Space/Esc with R5 alone.
@@ -173,6 +173,8 @@ Nothing goes into `libbe`.
 | 26 | Language and power tray items | For now only in the installer. For the normal Deskbar: [#4987](https://github.com/r5-operating-system/r5os/issues/4987) (language), [#4988](https://github.com/r5-operating-system/r5os/issues/4988) (restart and shut down) |
 | 27 | Done before step 3 | Until `BootNext` exists, Done waits for the stick to be taken out ("Take out the USB stick"), then restarts at once. The 10-second countdown comes with step 3 |
 | 28 | Updates while installing | Later, not in this design: [#4991](https://github.com/r5-operating-system/r5os/issues/4991). R5 has no online package server yet. Once it does, first the installed system looks for updates on its first start through Software update; an installer option "Download updates while installing" may follow, using the same package code |
+
+Glass without a GPU (G1, owner, 7 Dec 2026): the installer always uses glass where the compositor runs. Without a usable GPU, Lavapipe composes (`docs/APP-SERVER-COMPOSITOR.md`, "At session start") and Skia raster draws the windows (#4939, #4981); `window_effects_active()` is true, so the glass blur runs on the CPU through Lavapipe. Shadow and Frosted glass are on by default (Balanced). The plain panel is only for Safe mode (the CPU mode, no compositor) and for a start where Lavapipe cannot create its device. How much CPU the blur takes while files are copied is not measured; step 2 records it in QEMU. The installer only: the system's own default theme stays as it is (G2).
 
 ## 9. Still to read before step 1
 
@@ -210,14 +212,14 @@ Where this changes section 4: the progress shows only the bar and the time left 
 ## 11. The installing screen (owner, 7 Dec 2026)
 
 - The bar and the time left move to the bottom, above the "keep the power cable in" note.
-- The wave pebble stands large in the middle and pulses as the start splash does: from fully visible to 55 % and back, a cosine of 1.6 s, without scaling (`distro/app_server/CompositorAnimations.cpp:31-34`, `_SplashLayers()`; the splash layer keeps `animScale` 1.0). Only with the GPU mode and `B_WINDOW_ANIMATIONS` on; otherwise it stands still.
+- The wave pebble stands large in the middle and pulses as the start splash does: from fully visible to 55 % and back, a cosine of 1.6 s, without scaling (`distro/app_server/CompositorAnimations.cpp:31-34`, `_SplashLayers()`; the splash layer keeps `animScale` 1.0). Only while the compositor runs (`window_effects_active()`, on RADV or Lavapipe) and `B_WINDOW_ANIMATIONS` is on; in Safe mode it stands still.
 - How: the splash pulse lives in the compositor and is not a call a program can use. The installer draws the pebble itself (`BIconView`'s bitmap with `B_OP_ALPHA` and a constant alpha) and steps the alpha with a `BMessageRunner`. The same numbers are used; if a second program wants a pulse, it becomes a shared call in `libr5ui` then, not now.
 - Other animations may come later; this one first.
 
 ## 12. Look: square and light (owner, 7 Dec 2026)
 
 - **Square:** the panel, the cards, the buttons, the alert and the pill (Deskbar's "rounded" off). Round corners may come later as a choice somewhere; until then square.
-- **Light:** the colours of the Deskbar and R5 Modern light, not the grey factory colours of the R5 theme (owner, correcting a first square mockup in `#d8d8d8`). Deskbar draws its own surface: glass `rgb(240,245,252)`, without a GPU `#eef1f5` against an edge and `#eef2f8` floating (`distro/desktop/src/apps/deskbar/DeskbarStyle.cpp`, `SurfaceColor()`). R5 Modern light: panel `#eef1f5`, fields and lists `#ffffff`, controls `#f7f8fa` with `#b4bcc8` (`docs/design/THEMING.md`, A1).
+- **Light:** the colours of the Deskbar and R5 Modern light, not the grey factory colours of the R5 theme (owner, correcting a first square mockup in `#d8d8d8`). Deskbar draws its own surface: glass `rgb(240,245,252)`, without effects (Safe mode) `#eef1f5` against an edge and `#eef2f8` floating (`distro/desktop/src/apps/deskbar/DeskbarStyle.cpp`, `SurfaceColor()`). R5 Modern light: panel `#eef1f5`, fields and lists `#ffffff`, controls `#f7f8fa` with `#b4bcc8` (`docs/design/THEMING.md`, A1).
 - Glass stays: the panel is glass in the GPU mode and the plain light panel without it.
 - **Open, to decide before step 2:** the default theme is "R5, light" with Haiku's factory colours (`docs/design/THEMING.md:299`), and the R5 Modern controls are round. Light colours with square controls is not one of the built-in themes today. Ways: the live stick uses a theme that combines the R5 Modern light colours with the square (Haiku) controls and the Default (R5) window, which the Theme page can already save as a combination; or the installer's panel follows Deskbar's own surface colours. The first keeps the rule that the UI draws only with `BControlLook` and `ui_color()`. The mockup keeps an "R5 Modern (round)" button to compare.
 
