@@ -24,12 +24,13 @@ echo "writan: drag 250 250 520 250" > /dev/dprintf
 sleep 2
 echo "writan: shot cells-selected" > /dev/dprintf
 sleep 1
-echo "writan: click 310 48" > /dev/dprintf
+# The Table menu, after File, Edit, View, Insert, Format and Layout.
+echo "writan: click 381 48" > /dev/dprintf
 sleep 1
 echo "writan: shot cells-menu" > /dev/dprintf
 sleep 1
 # Press and release on the words Merge cells.
-echo "writan: drag 356 330 356 343" > /dev/dprintf
+echo "writan: drag 406 312 406 318" > /dev/dprintf
 sleep 2
 echo "writan: shot cells-merged" > /dev/dprintf
 sleep 1

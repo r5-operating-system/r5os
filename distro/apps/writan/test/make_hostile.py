@@ -354,8 +354,9 @@ def write_round8_samples():
         "</table:table-row></table:table>")))
 
     # Round 8 equations: 20000 nested fractions (past kMaxDepth), and a
-    # matrix of 2000 rows of 200 cells (past kMaxMatrixRows and
-    # kMaxMatrixColumns). The reader cuts both; the layout stays within
+    # matrix of 1100 rows of 66 cells (past kMaxMatrixRows and
+    # kMaxMatrixColumns, under kMaxElements, so it is read and cut, not
+    # kept as text). The reader cuts both; the layout stays within
     # kMaxLayoutNodes.
     def omml(math):
         return (
@@ -367,8 +368,8 @@ def write_round8_samples():
     fraction = ("<m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den>" * 20000
         + "<m:r><m:t>2</m:t></m:r>" + "</m:den></m:f>" * 20000)
     write("equation-deep.docx", docx(omml(fraction)))
-    row = "<m:mr>" + "<m:e><m:r><m:t>a</m:t></m:r></m:e>" * 200 + "</m:mr>"
-    write("equation-matrix.docx", docx(omml("<m:m>" + row * 2000 + "</m:m>")))
+    row = "<m:mr>" + "<m:e><m:r><m:t>a</m:t></m:r></m:e>" * 66 + "</m:mr>"
+    write("equation-matrix.docx", docx(omml("<m:m>" + row * 1100 + "</m:m>")))
     # A plain one for the screenshot: the quadratic formula.
     write("equation.docx", docx(omml(
         "<m:r><m:t>x=</m:t></m:r><m:f><m:num><m:r><m:t>-b\u00b1</m:t></m:r>"

@@ -153,14 +153,17 @@ def kdl_command(qmp, serial, command):
 
 def kdl_dump(qmp, serial, out):
     """After a hang: enter the kernel debugger and write teams, the threads
-    of app_server and their stacks to kdl.txt."""
+    of app_server and Writan and their stacks to kdl.txt."""
     qmp.keys("alt+sysrq+d")
     time.sleep(3)
     parts = []
     teams = kdl_command(qmp, serial, "teams")
     parts.append(teams)
-    found = re.search(r"0x[0-9a-f]+\s+(\d+)\s+0x[0-9a-f]+\s+app_server", teams)
-    if found:
+    for name in ("app_server", "Writan"):
+        found = re.search(r"0x[0-9a-f]+\s+(\d+)\s+0x[0-9a-f]+\s+"
+            + name + r"\s*$", teams, re.M)
+        if not found:
+            continue
         threads = kdl_command(qmp, serial, "threads " + found.group(1))
         parts.append(threads)
         ids = re.findall(r"^0x[0-9a-f]+\s+(\d+)\s", threads, re.M)
