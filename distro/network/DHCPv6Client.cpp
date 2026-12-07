@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 R5OS Contributors
+ * SPDX-FileCopyrightText: 2026 Janos Szenfner
  * SPDX-License-Identifier: MIT
  * DHCPv6 (RFC 8415) for IA_NA and DNS (RFC 3646).
  */
