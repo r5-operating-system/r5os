@@ -41,37 +41,21 @@ say "swap file: $(ls -l /boot/system/var/swap 2>&1)"
 HOGS=$(cat "$DIR/hogs" 2>/dev/null)
 [ -n "$HOGS" ] || HOGS=1
 PIDS=""
+# All hogs start now, the later ones wait a second each by themselves: no
+# fork() while memory is full. bash quits when a fork fails.
+SECONDS=0
 n=1
 while [ "$n" -le "$HOGS" ]; do
-	"$DIR/oom_hog" > "$DIR/hog$n.txt" 2>&1 &
+	"$DIR/oom_hog" 0 $(( (n - 1) * 1000 )) > "$DIR/hog$n.txt" 2>&1 &
 	PIDS="$PIDS $!"
 	say "hog $n started, pid $!"
 	n=$((n + 1))
-	[ "$n" -le "$HOGS" ] && sleep 1
 done
 
-alive() {
-	for pid in $PIDS; do
-		kill -0 "$pid" 2>/dev/null && return 0
-	done
-	return 1
-}
-
-i=0
-while alive && [ "$i" -lt 600 ]; do
-	sleep 1
-	i=$((i + 1))
-	if [ $((i % 30)) -eq 0 ]; then
-		say "hogs still there after $i s"
-	fi
-done
+# the builtin wait needs no fork; the host stops the run if a hog stays
 for pid in $PIDS; do
-	if kill -0 "$pid" 2>/dev/null; then
-		say "hog $pid STILL RUNNING after $i s"
-		kill -9 "$pid"
-	fi
 	wait "$pid"
-	say "hog $pid ended by $i s, exit status $?"
+	say "hog $pid ended after $SECONDS s, exit status $?"
 done
 n=1
 while [ "$n" -le "$HOGS" ]; do

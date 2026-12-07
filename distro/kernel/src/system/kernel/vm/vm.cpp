@@ -4489,7 +4489,7 @@ r5_oom_killer(void*)
 		}
 
 		team_id victim = r5_oom_close_one_team(requested
-			? "a page fault waits for memory" : "memory stays critical");
+			? "a program waits for memory" : "memory stays critical");
 		atomic_set64(&sR5OomFirstRequest, 0);
 		criticalSince = 0;
 		if (victim >= 0) {
@@ -5443,6 +5443,37 @@ vm_try_reserve_internal(int64& pool, uint32 resource,
 			return B_OK;
 		}
 	} while (--retries > 0 && absoluteTimeout > system_time());
+
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ * Out of memory: a program's reservation (an area created or grown, a
+ * fork) that may wait does not fail after that short wait, but asks the
+ * out-of-memory killer and waits for it like a page fault, at most
+ * kR5OomFaultWait. Otherwise a program that asks for memory while another
+ * fills it gets an error first (in a QEMU run app_server's Lavapipe aborted
+ * on a failed malloc). A thread that is being killed stops waiting. Callers
+ * that may not wait (timeout 0) fail at once, as before.
+ */
+	if (priority == VM_PRIORITY_USER) {
+		Thread* thread = thread_get_current_thread();
+		const bool killable = thread != NULL
+			&& thread->team != team_get_kernel_team();
+		const bigtime_t deadline = system_time() + kR5OomFaultWait;
+		while (true) {
+			writeLocker.Unlock();
+			status_t waitStatus = r5_oom_wait_for_memory(deadline, killable);
+			writeLocker.Lock();
+
+			if (pool >= amountPlusReserve) {
+				pool -= amount;
+				return B_OK;
+			}
+			if (waitStatus != B_OK)
+				break;
+		}
+	}
+/* SPDX-SnippetEnd */
 
 	return B_NO_MEMORY;
 }

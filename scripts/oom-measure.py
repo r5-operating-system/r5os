@@ -26,6 +26,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 
 sys.stdout.reconfigure(line_buffering=True)
@@ -86,6 +87,28 @@ def test_catalog(language, stage):
     print("test catalog", language, "with", len(result), "texts, signature",
           header[2])
     return target, header[2]
+
+
+def timeline(path, start, stop, out):
+    """Prints each test and out-of-memory line of the serial log with the
+    seconds since QEMU started, and keeps them in <out>."""
+    seen = 0
+    with open(out, "w") as record:
+        while not stop.is_set():
+            try:
+                text = serial_text(path)
+            except OSError:
+                text = ""
+            # only whole lines: the last one may still be written
+            lines = text[:text.rfind("\n") + 1].splitlines()
+            for line in lines[seen:]:
+                if line.startswith("oom:") or line.startswith("R5 out of"):
+                    entry = "%6.1f s  %s" % (time.time() - start, line)
+                    print(entry)
+                    record.write(entry + "\n")
+                    record.flush()
+            seen = len(lines)
+            time.sleep(0.5)
 
 
 def serial_text(path):
@@ -209,7 +232,8 @@ def debug_hang(qmp, work, out, serial):
     time.sleep(3)
     for command in ("paging off\n", "threads\n", "avail\n"):
         qmp.type(command)
-        time.sleep(5)
+        # the serial line is slow: give the whole list time to come out
+        time.sleep(30)
     print("kernel debugger output is in", serial)
 
 
@@ -222,8 +246,9 @@ def main():
     smp = "4"
     hogs = 1
     language = ""
+    swap = "auto"
     for flag in ("--label", "--image", "--memory", "--smp", "--hogs",
-                 "--language"):
+                 "--language", "--swap"):
         if flag in args:
             i = args.index(flag)
             value = args[i + 1]
@@ -238,6 +263,10 @@ def main():
                 hogs = int(value)
             elif flag == "--language":
                 language = value
+            elif flag == "--swap":
+                if value not in ("auto", "off"):
+                    raise SystemExit("--swap auto|off")
+                swap = value
             else:
                 smp = value
     if "--keep" in args:
@@ -257,6 +286,20 @@ def main():
     if subprocess.run(["pgrep", "-f", "R5-oom-" + label],
                       stdout=subprocess.DEVNULL).returncode == 0:
         raise SystemExit("R5-oom-%s is already running" % label)
+
+    # At most three QEMUs at once on the build machine: WSL runs out of
+    # memory otherwise. Wait for a free place; never stop another's QEMU.
+    waited = 0
+    while True:
+        run = subprocess.run(["pgrep", "-c", "qemu-system"],
+                             capture_output=True, text=True)
+        running = int(run.stdout.strip() or "0")
+        if running < 3:
+            break
+        if waited % 300 == 0:
+            print("waiting: %d QEMUs running" % running)
+        time.sleep(30)
+        waited += 30
 
     stage = os.path.join(work, "stage")
     os.makedirs(stage, exist_ok=True)
@@ -296,6 +339,19 @@ def main():
                      " > /boot/home/oom/run.txt 2>&1 &\n")
     boot = "myfs/home/config/settings/boot"
     catalog_commands = []
+    if swap == "off":
+        # the file the Virtual memory page writes; read at the next start
+        with open(os.path.join(stage, "virtual_memory"), "w",
+                  newline="\n") as handle:
+            handle.write("vm off\n")
+        folder = "myfs/system/settings"
+        for part in ("kernel", "drivers"):
+            folder += "/" + part
+            catalog_commands.append("mkdir " + folder)
+        catalog_commands += [
+            "rm %s/virtual_memory" % folder,
+            "cp :%s/virtual_memory %s/virtual_memory" % (stage, folder),
+        ]
     if language:
         catalog, signature = test_catalog(language, stage)
         folder = "myfs/home/config/non-packaged"
@@ -352,7 +408,13 @@ def main():
         "-qmp", "unix:%s,server,nowait" % qmp_path],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL)
-    print("qemu pid", qemu.pid, "smp", smp, "mem", memory)
+    print("qemu pid", qemu.pid, "smp", smp, "mem", memory, "swap", swap,
+          "hogs", hogs, "language", language or "default")
+    stop = threading.Event()
+    watcher = threading.Thread(target=timeline, args=(
+        serial, time.time(), stop, os.path.join(out, "timeline.txt")),
+        daemon=True)
+    watcher.start()
     verdict = []
     try:
         time.sleep(2)
@@ -376,7 +438,8 @@ def main():
                         ppm_to_png(shot, png)
                         os.remove(shot)
                 print("screenshots", os.path.join(out, "notify-*.png"))
-                got = wait_serial(serial, "oom: done", 180)
+                # with swap the system can stall for minutes
+                got = wait_serial(serial, "oom: done", 900)
             if got is None:
                 verdict.append("FAIL kernel PANIC")
             elif got is False:
@@ -390,6 +453,7 @@ def main():
                 except subprocess.TimeoutExpired:
                     print("no power off after 180 s")
     finally:
+        stop.set()
         if qemu.poll() is None:
             qemu.kill()
             qemu.wait()
@@ -399,7 +463,8 @@ def main():
              if line.startswith("oom:") or "R5 out of memory" in line
              or "PANIC" in line or "oom_hog:" in line]
     for line in lines:
-        print(line)
+        if not line.startswith("oom:") and "R5 out of" not in line:
+            print(line)
     if panicked(log) and "FAIL kernel PANIC" not in verdict:
         verdict.append("FAIL kernel PANIC")
     closed = [line for line in log.splitlines()

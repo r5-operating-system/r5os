@@ -12,6 +12,8 @@
 // team, the person sees a notification, and the kernel does not panic.
 // Progress goes to /dev/dprintf (the serial log) every 256 MB.
 //
+// Usage: oom_hog [<limit MB, 0 = none> [<delay ms>]]
+//
 // Build: x86_64-unknown-haiku-g++ -O2 -o oom_hog oom_hog.cpp
 
 #include <stdio.h>
@@ -43,6 +45,10 @@ main(int argc, char** argv)
 	size_t limitMB = 0;
 	if (argc > 1)
 		limitMB = strtoul(argv[1], NULL, 10);
+	// a delay before filling, so a test can start several hogs at once and
+	// need no fork() while memory is full
+	if (argc > 2)
+		snooze((bigtime_t)strtoul(argv[2], NULL, 10) * 1000);
 
 	char line[128];
 	snprintf(line, sizeof(line), "start team %" B_PRId32 ", limit %zu MB",
