@@ -302,6 +302,15 @@ dhcp_message::NextOption(dhcp_option_cookie& cookie,
 	}
 
 	uint32 bytesLeft = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Whether this walk stopped at OPTION_END. Then cookie.next stays on
+	// it, so LastOption() and Size() send the header plus the options up
+	// to and including END, as in Haiku. A local flag instead of the
+	// caller's option, which is not set when the options are empty.
+	bool foundEnd = false;
+	// SPDX-SnippetEnd
 
 	switch (cookie.state) {
 		case 1:
@@ -374,7 +383,14 @@ dhcp_message::NextOption(dhcp_option_cookie& cookie,
 
 				default:
 					// no more place to look for options
-					cookie.next = NULL;
+					// if last option is not OPTION_END,
+					// there is no space left for other option!
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					if (!foundEnd)
+						cookie.next = NULL;
+					// SPDX-SnippetEnd
 					return false;
 			}
 
@@ -387,6 +403,11 @@ dhcp_message::NextOption(dhcp_option_cookie& cookie,
 		option = (message_option)cookie.next[0];
 		if (option == OPTION_END) {
 			bytesLeft = 0;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			foundEnd = true;
+			// SPDX-SnippetEnd
 			continue;
 		} else if (option == OPTION_PAD) {
 			bytesLeft--;

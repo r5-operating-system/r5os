@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include <AboutPanel.h>
+#include <R5Storage.h>
 
 #include <document/Document.h>
 
@@ -411,6 +412,11 @@ WritanApp::MessageReceived(BMessage* message)
 			if (fOpenPanel == NULL) {
 				fOpenPanel = new BFilePanel(B_OPEN_PANEL, NULL, NULL, 0,
 					true, NULL, document_ref_filter());
+				// The first time in the person's Documents folder; after
+				// that the panel keeps the folder it was in.
+				BPath documents;
+				if (r5_find_documents_directory(&documents) == B_OK)
+					fOpenPanel->SetPanelDirectory(documents.Path());
 			}
 			fOpenPanel->Show();
 			break;
