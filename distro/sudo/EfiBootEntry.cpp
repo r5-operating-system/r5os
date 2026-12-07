@@ -409,10 +409,11 @@ hard_drive_node(const char* partitionPath, uint8* node)
 			// succeeds. El Torito has no entry of its own:
 			// PartitionInstallUdfChildHandles() (Udf.c) calls
 			// PartitionInstallElToritoChildHandles() first and succeeds when
-			// that made a child, so the MBR routine never runs. On a hybrid ISO, such as R5's anyboot stick, the firmware
-			// only shows the CD view, so an MBR hard drive node never
-			// matches and the entry would not start (QEMU OVMF, 7 Dec
-			// 2026: "failed to load ... Not Found").
+			// that made a child, so the MBR routine never runs. On a hybrid
+			// ISO, such as R5's anyboot stick, the firmware only shows the
+			// CD view, so an MBR hard drive node never matches and the
+			// entry would not start (QEMU OVMF, 7 Dec 2026: "failed to
+			// load ... Not Found").
 			syslog(LOG_INFO, "sudo_server: boot entry: %s is on a hybrid "
 				"ISO (El Torito); the firmware does not see its MBR "
 				"partitions", partitionPath);
