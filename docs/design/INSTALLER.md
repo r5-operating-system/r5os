@@ -246,6 +246,7 @@ Chosen after a second look at what the other installers write under their choice
 | P18 | Done | "The computer restarts when the installation media is removed." |
 | P19 | Failure button | "Save log" |
 | P20 | First item of the pebble menu | "Try R5 without installing" |
+| P21 | Disk row in the overview | "Internal disk · 512 GB · Windows", the same as the disk card (no "Windows will be erased": the choice and the alert say it) |
 
 The password hint comes from `BPasswordStrengthBar::HintFor()` (`distro/ui/PasswordControl.cpp:644-650`), not from the installer.
 
