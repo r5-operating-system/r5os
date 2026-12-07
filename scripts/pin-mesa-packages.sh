@@ -104,6 +104,21 @@ for name in $(r5_pkg_list skia); do
 		echo "skia staging tree unpacked from $name"
 	fi
 done
+# PDFium is build-only too: the PDF translator links the staging tree of
+# distro/pdfium/pack-pdfium.sh. Without that tree, unpack the pinned package.
+PDFIUM_STAGE="$HOME/r5os/pdfium-build/pkg-root"
+for name in $(r5_pkg_list pdfium); do
+	src="$(r5_pkg_fetch "$name")" || exit 1
+	if [[ ! -f "$PDFIUM_STAGE/develop/lib/libpdfium.a" ]]; then
+		if [[ ! -x "$PKG_TOOL" ]]; then
+			echo "ERROR: $PKG_TOOL missing; cannot unpack $name" >&2
+			exit 1
+		fi
+		mkdir -p "$PDFIUM_STAGE"
+		"$PKG_TOOL" extract -C "$PDFIUM_STAGE" "$src"
+		echo "pdfium staging tree unpacked from $name"
+	fi
+done
 # Older r5servo packages: only the pinned one stays in the repository.
 rm -f "$DL/r5servo-0.8.0-1-x86_64.hpkg" "$DL/r5servo-0.8.0-2-x86_64.hpkg" \
 	"$DL/r5servo-0.8.0-3-x86_64.hpkg" "$DL/r5servo-0.8.0-4-x86_64.hpkg" \

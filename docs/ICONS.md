@@ -47,6 +47,7 @@ Added 4 Dec 2026 (Tracker 2027, `docs/design/TRACKER-2027.md`, section 4). One s
 - A thumbnail counts only while its creation time is later than the file's modification time (Haiku's rule). A changed file shows its icon until a new thumbnail is made.
 - The cache is kept under 512 MB: when it grows past that, the oldest files go until it is at three quarters.
 - These calls do not make thumbnails. Tracker has the helper `thumbnailer` (`application/x-vnd.R5-Thumbnailer`, `/system/servers/r5_thumbnailer`) make them: it turns a file into a bitmap with the Translation Kit and stores it with `r5_file_set_thumbnail()`, so a broken file can only crash the helper.
+- The translators that make a picture of a file that is not a picture are ordinary Translation Kit translators, so ShowImage and every other program get the same pictures: video frames (`distro/icons/videoframe`), the first page of a PDF (`distro/icons/pdf`, on PDFium; another page through `B_TRANSLATOR_EXT_DOCUMENT_INDEX`, the page count in `B_TRANSLATOR_EXT_DOCUMENT_COUNT`, as Haiku's TIFF translator), and the picture inside an ODT or DOCX file. The helper adds the format label of a document (the colours under "Document icons") and the film edge of a video.
 
 ## Sharp 1:1 drawing rule
 
@@ -266,7 +267,7 @@ Added 4 Dec 2026 (owner). The document icons of Writan are the base for every R5
 - The sheet is Haiku's own PDF document icon (`src/data/mime_db/application/pdf`, MIT) with its PDF flag left out; the rest of its shapes are unchanged.
 - A level label at the lower right names the format in white capitals on one colour.
 - At 16 and 22 pixels only the colour of the label shows, without letters.
-- One colour per format. Taken so far: DOCX blue `#2B6CD6`, ODT green `#1F9D55`, RTF purple `#7C5CC4`, TXT grey `#6B7280`. A new format takes a colour that is not in this list yet, and gets a line here.
+- One colour per format. Taken so far: DOCX blue `#2B6CD6`, ODT green `#1F9D55`, RTF purple `#7C5CC4`, TXT grey `#6B7280`, PDF red `#D63A2F` (the label on a PDF thumbnail; the PDF file icon stays Haiku's own). A new format takes a colour that is not in this list yet, and gets a line here.
 
 The four icons are generated, not drawn by hand: `scripts/generate-writan-icons.py` reads Haiku's PDF icon from git and writes the HVIF files to `distro/artwork/writan-document-*.hvif`. Add a new format to that script's `DOCUMENTS` table instead of drawing a second icon. The sketch with Haiku's old icons beside them is `docs/design/writan-mockup/writan-icons.png`. Unlike the rest of `distro/artwork/`, these files are MIT: Haiku's MIT icon with an R5 label (`docs/LICENSING.md`).
 

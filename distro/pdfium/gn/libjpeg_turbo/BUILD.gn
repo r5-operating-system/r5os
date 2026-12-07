@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# Copyright 2026 R5 Operating System Contributors
+#
+# //third_party/libjpeg_turbo for PDFium on R5: the system libjpeg-turbo
+# (Haiku's libjpeg_turbo, in the image). PDFium builds with
+# use_system_libjpeg, so only the header target is asked for; the headers
+# come through CPATH (build-pdfium.sh) and the translator links libjpeg.so.
+
+group("libjpeg_headers") {
+}
+
+group("libjpeg") {
+}

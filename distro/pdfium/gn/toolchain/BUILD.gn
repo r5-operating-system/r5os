@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: MIT
+# Copyright 2026 R5 Operating System Contributors
+#
+# The R5 cross toolchain for PDFium's GN build. build-pdfium.sh copies this
+# file to //build/toolchain/r5/BUILD.gn and passes r5_cross as the path of
+# Haiku's cross-tools. PDFium is built as target_os "linux" (POSIX, ELF),
+# with GCC instead of clang.
+
+import("//build/toolchain/gcc_toolchain.gni")
+
+declare_args() {
+  r5_cross = ""
+}
+
+gcc_toolchain("x64") {
+  prefix = "$r5_cross/bin/x86_64-unknown-haiku-"
+  cc = "${prefix}gcc"
+  cxx = "${prefix}g++"
+  readelf = "${prefix}readelf"
+  nm = "${prefix}nm"
+  ar = "${prefix}ar"
+  ld = cxx
+
+  toolchain_args = {
+    current_cpu = "x64"
+    current_os = "linux"
+    use_remoteexec = false
+    is_clang = false
+  }
+}

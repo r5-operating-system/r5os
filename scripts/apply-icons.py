@@ -131,6 +131,26 @@ def apply_icons(haiku: pathlib.Path | None = None) -> None:
             "\tWebPTranslator@libwebp\n\tVideoFrameTranslator\n",
             "VideoFrameTranslator image")
 
+    # A page of a PDF, on PDFium (distro/pdfium); regular image, after the
+    # video frame translator.
+    pdf = tree / "src" / "add-ons" / "translators" / "r5pdf"
+    pdf.mkdir(parents=True, exist_ok=True)
+    for name in ("Jamfile", "PDFTranslator.cpp", "PDFTranslator.rdef"):
+        shutil.copy2(SRC / "pdf" / name, pdf / name)
+    print("copied r5pdf")
+    pdf_line = "SubInclude HAIKU_TOP src add-ons translators r5pdf ;\n"
+    if pdf_line in translators_jam.read_text(encoding="utf-8"):
+        print("already translators Jamfile (r5pdf)")
+    else:
+        replace_once(translators_jam, frame_line, frame_line + pdf_line,
+            "r5pdf jam")
+    if "\tPDFTranslator\n" in regular.read_text(encoding="utf-8"):
+        print("already regular (PDFTranslator)")
+    else:
+        replace_once(regular, "\tVideoFrameTranslator\n",
+            "\tVideoFrameTranslator\n\tPDFTranslator\n",
+            "PDFTranslator image")
+
     lib_line ="\t\t\tlibpackage.so\n"
     lib_insert = "\t\t\tlibpackage.so\n\t\t\tlibr5icons.so\n"
     for profile in ("regular", "minimum"):

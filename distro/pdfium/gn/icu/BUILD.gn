@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: MIT
+# Copyright 2026 R5 Operating System Contributors
+#
+# //third_party/icu for PDFium on R5: the system ICU (Haiku's icu74, in the
+# image). PDFium uses only icuuc (character classes and bidi). The headers
+# come from the build package; the translator links libicuuc.so.
+
+declare_args() {
+  r5_icu_headers = ""
+}
+
+config("icu_config") {
+  include_dirs = [ r5_icu_headers ]
+  defines = [
+    "USE_SYSTEM_ICUUC",
+    "U_USING_ICU_NAMESPACE=0",
+    "U_CHARSET_IS_UTF8=1",
+  ]
+}
+
+group("icuuc") {
+  public_configs = [ ":icu_config" ]
+}
+
+group("icuuc_public") {
+  public_configs = [ ":icu_config" ]
+}
+
+group("icui18n") {
+  public_configs = [ ":icu_config" ]
+}
