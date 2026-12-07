@@ -772,6 +772,18 @@ exfat_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 {
 	Volume* volume = (Volume*)_volume->private_volume;
 	Inode* inode = (Inode*)_node->private_node;
+	// The owner of the root directory is the owner of the whole volume. uid 0
+	// may hand it to another person: the mount_server does that when someone
+	// signs in while a USB stick belongs to nobody or to a person who signed out.
+	if (inode == volume->RootNode() && geteuid() == 0
+		&& (mask & (B_STAT_UID | B_STAT_GID)) != 0
+		&& (mask & ~(B_STAT_UID | B_STAT_GID)) == 0) {
+		volume->SetOwner((mask & B_STAT_UID) != 0
+				? stat->st_uid : volume->OwnerUID(),
+			(mask & B_STAT_GID) != 0 ? stat->st_gid : volume->OwnerGID());
+		notify_stat_changed(volume->ID(), -1, inode->ID(), mask);
+		return B_OK;
+	}
 	if (volume->IsReadOnly())
 		return B_READ_ONLY_DEVICE;
 	if ((mask & (B_STAT_SIZE | B_STAT_MODE | B_STAT_MODIFICATION_TIME

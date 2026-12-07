@@ -62,6 +62,13 @@ private:
 	static	bool				_SuggestMountFlags(const BPartition* partition,
 									uint32* _flags);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+			void				_WatchSessions();
+			void				_UpdateVolumeOwners();
+	// SPDX-SnippetEnd
+
 		friend class MountVisitor;
 
 private:

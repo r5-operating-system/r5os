@@ -177,6 +177,16 @@ public:
 			void				RegisterInode(Inode* inode);
 			void				UnregisterInode(Inode* inode);
 			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// exFAT keeps no owners: the whole volume belongs to one person.
+			uid_t				OwnerUID() const { return fOwnerUID; }
+			gid_t				OwnerGID() const { return fOwnerGID; }
+			void				SetOwner(uid_t uid, gid_t gid)
+								{ fOwnerUID = uid; fOwnerGID = gid; }
+			void				SetOwnerFromArgs(const char* args);
+			// SPDX-SnippetEnd
 private:
 			ino_t				_NextID() { return fNextId++; }
 
@@ -203,6 +213,12 @@ private:
 			mutex				fAllocLock;
 			exfat_store			fStore;
 			exfat_disk			fDisk;
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			uid_t				fOwnerUID;
+			gid_t				fOwnerGID;
 			// SPDX-SnippetEnd
 };
 

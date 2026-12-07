@@ -198,6 +198,11 @@ exfat_mount(fs_volume* _volume, const char* device, uint32 flags,
 	// but that requires us to export our volume data before calling it.
 	_volume->private_volume = volume;
 	_volume->ops = &gExfatVolumeOps;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	volume->SetOwnerFromArgs(args);
+	// SPDX-SnippetEnd
 
 	status_t status = volume->Mount(device, flags);
 	if (status != B_OK) {
