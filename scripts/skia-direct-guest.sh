@@ -13,6 +13,14 @@
 #   STAB_RADEON="gpu_draw true;gpu_compositor_lavapipe true;gpu_debug true"
 mkdir /tmp/stabtest.lock 2>/dev/null || exit 0
 say() { echo "stab: $*" > /dev/dprintf 2> /dev/null; }
+# ps shows a team's arguments after its path: the id is the fourth field
+# from the end (Id, Threads, Gid, Uid). Waits until the teams are gone.
+stop_aqs() {
+	kill -9 $(ps | awk '/app_quit_stress/ && !/awk/ {print $(NF-3)}') \
+		2>/dev/null
+	sleep 2
+	say "left: $(ps | grep -c '[a]pp_quit_stress')"
+}
 T=/boot/home/stabtests
 H=/boot/home
 say start
@@ -57,7 +65,7 @@ while [ $i -lt 6 ]; do
 	[ $i -eq 3 ] && say shot blocker-30s
 done
 say shot blocker-end
-kill $(ps | awk '/app_quit_stress/ {print $2}') 2>/dev/null
+stop_aqs
 sleep 10
 
 # 3b. the race of audit A1-1: while a picture waits for the GPU, the
@@ -70,7 +78,8 @@ sleep 10
 as_team() { ps | awk '/app_server/ && !/awk/ {print $2; exit}'; }
 say "race app_server $(as_team)"
 blocker_run() {
-	APP_QUIT_STRESS_MAX_OPS=256 "$T/app_quit_stress" --blocker 4500 		2>&1 | while IFS= read -r line; do say "race $line"; done &
+	APP_QUIT_STRESS_MAX_OPS=256 "$T/app_quit_stress" --blocker 4500 \
+		2>&1 | while IFS= read -r line; do say "race $line"; done &
 	sleep 15
 }
 drags() {
@@ -79,6 +88,9 @@ drags() {
 		say shot race-$1-moved-$i
 		say drag 300 150 90 28; sleep 2
 	done
+	hey app_quit_stress-blocker set Frame of Window 0 to \
+		"BRect(40,40,1000,700)" >/dev/null 2>&1 || say "hey failed"
+	sleep 2
 	for i in 1 2; do
 		say drag 1004 704 820 540; sleep 2
 		say shot race-$1-resized-$i
@@ -92,11 +104,11 @@ drags alone
 done
 sleep 6
 say shot race-after-workspaces
-kill $(ps | awk '/app_quit_stress/ && !/awk/ {print $2}') 2>/dev/null
+stop_aqs
 sleep 3
 APP_QUIT_STRESS_MINIMIZE=1 blocker_run
 sleep 20
-kill $(ps | awk '/app_quit_stress/ && !/awk/ {print $2}') 2>/dev/null
+stop_aqs
 sleep 3
 APP_QUIT_STRESS_MAX_OPS=256 "$T/app_quit_stress" 40 16 240 2>&1 |
 	grep -v "teams done" | tail -4 |
