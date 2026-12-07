@@ -10,6 +10,38 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-07 - File cache read-ahead: rerun with the out-of-memory killer
+
+- Tested: this branch at 0cac44feb55 (main with #4944 merged, plus the
+  read-ahead), built with `scripts/build-locked.sh`, one boot in QEMU (KVM,
+  12 CPUs, 4 GB, Lavapipe), `scripts/speed2-measure.py --label
+  readahead-4891-r3`. Another session's QEMU ran on the host at the same
+  time, so the times are slower than on 6 Dec and are not compared. Not the
+  reference machine.
+- Sign in, the program launches, Tracker and both 1 GB copies went through;
+  app_server stayed team 136.
+- Cold copy: 112.2 s plus 0.5 s fsync. The read-ahead started 8,193 reads
+  of 262,170 pages, the whole file, as on 6 Dec. Warm copy: 21.2 s plus
+  7.3 s fsync, with 5 read-ahead reads of 44 pages (the file was cached).
+- `app_quit_stress` did not get through, and the run stopped there
+  ("speed2 did not finish"). Zero-fill faults rose by about 810,000 pages
+  (about 3.2 GB of anonymous memory) while the read-ahead did about 300
+  reads. The out-of-memory killer of #4944 then closed 86 teams in about
+  290 s, the largest first: Tracker (34 MB), Deskbar, net_server,
+  package_daemon, the servers, `app_quit_stress` itself, and the restarted
+  servers again. None of them held the memory: the largest closable team
+  had 34 MB. The kernel did not stop this time, but at about 943 s a
+  Lavapipe thread (thread 187) crashed with a segment violation.
+- Not proven: which team held the 3.2 GB. The killer only looks at teams
+  it may close, so a protected team (app_server, registrar, input_server,
+  ...) is not in its log. That app_server grows under the `--blocker`
+  picture draw, as on 4 Dec, fits these numbers but was not measured.
+- Found with it: `app_quit_stress` counted a client that could not start
+  (`load_image` failed for lack of memory) as nothing, and printed PASS
+  with 1 team on 6 Dec. A failed start is now a FAIL, and the line says
+  how many of the launched teams finished and the first error.
+- Log: `generated/speed2/readahead-4891-r3/` (not in git).
+
 ## 2026-12-07 - Kernel: running out of memory closes one program, not the whole system
 
 - **Problem:** in a QEMU run of `scripts/speed2-measure.py` (PR #4891), `app_quit_stress` filled the guest's memory (about 1 GB of anonymous memory in 30 s). The kernel then stopped with `PANIC: vm_soft_fault: failed to allocate mapping object` in a Lavapipe thread of app_server. Haiku added that panic on purpose (`f554fbe3e6e`, Feb 2025): the mapping memory should have been reserved before, so a failure there counts as an accounting error. Haiku `master` still panics there.
