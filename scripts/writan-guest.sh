@@ -6,9 +6,11 @@ mkdir /tmp/writantest.lock 2>/dev/null || exit 0
 echo "writan: start" > /dev/dprintf
 sleep 2
 screenmode 1280 800 32 >/dev/null 2>&1
+echo "writan: screenmode $?" > /dev/dprintf
 
 chmod 755 /boot/home/WritanHostileTest 2>/dev/null
 ls -l /boot/home/WritanHostileTest /boot/home/hostile > /dev/dprintf 2>&1
+echo "writan: hostile-test" > /dev/dprintf
 /boot/home/WritanHostileTest /boot/home/hostile > /dev/dprintf 2>&1
 echo "writan: test-exit $?" > /dev/dprintf
 

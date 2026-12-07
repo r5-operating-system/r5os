@@ -194,8 +194,9 @@ def main():
             return 1
         seen = 0
         started = False
+        finished = False
         next_enter = time.time() + 25
-        deadline = time.time() + 1800
+        deadline = time.time() + int(os.environ.get("R5_WRITAN_DEADLINE", "1800"))
         while time.time() < deadline:
             time.sleep(0.4)
             if not started and time.time() >= next_enter:
@@ -236,10 +237,16 @@ def main():
                 elif verb == "key" and len(words) > 1:
                     qmp.keys(words[1])
                 elif verb == "done":
+                    finished = True
                     deadline = time.time()
             if qemu.poll() is not None:
                 break
         code = 0 if started else 1
+        if not finished and qemu.poll() is None:
+            # Out of time: keep a picture of where the guest stopped.
+            print("timeout", flush=True)
+            qmp.shot(os.path.join(out, "timeout.ppm"))
+            code = 1
     finally:
         if qemu.poll() is None:
             qemu.terminate()
