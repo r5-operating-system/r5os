@@ -4292,8 +4292,10 @@ static int64 sR5OomFirstRequest = 0;
 static int64 sR5OomHeldUntil = 0;
 	// system_time() until which memory counts as held by a protected team
 static int64 sR5OomGranted = 0;
-	// bytes granted to programs after they waited (reservations and faults),
-	// so the killer counts memory a waiting program took at once
+	// bytes reserved from sAvailableMemory by anyone (r5_oom_pool_take()),
+	// so the killer counts memory others took at once after a close
+static int64 sR5OomGrantedSwap = 0;
+	// the same for sAvailableMemoryAndSwap
 static sem_id sR5OomSem = -1;
 static char sR5OomTestProtect[B_OS_NAME_LENGTH];
 	// test only, off by default: the kernel setting r5_oom_test_protect
@@ -4426,14 +4428,26 @@ r5_oom_freeable_memory(team_id waitingTeam)
 }
 
 
-/*!	True while the killer has found that a protected team holds the memory
-	(r5_oom_close_one_team()). Then closing other teams cannot help, and a
-	program that waits for memory gets B_NO_MEMORY instead.
+/*!	True while the killer has found that closing teams cannot help
+	(r5_oom_killer()). Then a program that waits for memory gets B_NO_MEMORY
+	instead. A protected team keeps its bounded wait: the system teams
+	(the registrar above all) do not survive a failed allocation, and memory
+	may still come back from programs that quit.
 */
 static bool
 r5_oom_memory_held()
 {
-	return system_time() < atomic_get64(&sR5OomHeldUntil);
+	if (system_time() >= atomic_get64(&sR5OomHeldUntil))
+		return false;
+
+	Thread* thread = thread_get_current_thread();
+	if (thread != NULL && thread->team != NULL) {
+		char name[B_OS_NAME_LENGTH];
+		strlcpy(name, thread->team->Name(), sizeof(name));
+		if (r5_oom_is_protected(thread->team, name))
+			return false;
+	}
+	return true;
 }
 
 
@@ -4443,19 +4457,21 @@ r5_oom_memory_held()
 	- logTop: write the three largest teams (once per episode, from the
 	  killer), so the log says who holds the memory even when that team is
 	  protected.
-	- When the largest protected team holds more than all teams that may be
-	  closed together, closing them cannot free what that team holds: the
-	  killer closes nothing, writes "memory is held by protected team" (once
-	  per episode, logHeld) and sets sR5OomHeldUntil, so waiting programs
-	  fail with B_NO_MEMORY. Returns -1 and sets *_held and *_holder then.
-	  The same holds while heldHolder, found holding the memory in an
-	  earlier episode, is still the largest team.
+	- heldHolder is a protected team the killer found taking the memory a
+	  close gave back (r5_oom_killer()). While it is still the largest team,
+	  closing others cannot help: the killer closes nothing, writes "memory
+	  is held by protected team" (once per episode, logHeld) and sets
+	  sR5OomHeldUntil, so waiting programs fail with B_NO_MEMORY. Returns -1
+	  and sets *_held then. Size alone never decides it: a large protected
+	  team (app_server) that does not grow is no reason to fail others.
+	- *_holder, *_holderMemory: the largest protected team and its memory,
+	  so the killer can see whether a close fed it.
 	- *_largestProtected: the largest team of all is protected (the killer's
 	  rule on closes that give nothing back).
 */
 static team_id
 r5_oom_close_one_team(const char* reason, bool logTop, bool logHeld,
-	team_id heldHolder, bool* _held, team_id* _holder,
+	team_id heldHolder, bool* _held, team_id* _holder, uint64* _holderMemory,
 	bool* _largestProtected, char* victimName, size_t victimNameSize)
 {
 	struct Entry {
@@ -4476,8 +4492,10 @@ r5_oom_close_one_team(const char* reason, bool logTop, bool logHeld,
 	Entry victim = top[0];
 	Entry holder = top[0];
 	uint64 closable = 0;
+	uint64 allTeams = 0;
 	*_held = false;
 	*_holder = -1;
+	*_holderMemory = 0;
 	*_largestProtected = false;
 
 	TeamListIterator iterator;
@@ -4491,6 +4509,7 @@ r5_oom_close_one_team(const char* reason, bool logTop, bool logHeld,
 		strlcpy(entry.name, team->Name(), sizeof(entry.name));
 		entry.isProtected = r5_oom_is_protected(team, entry.name);
 		entry.memory = r5_oom_team_memory(team->id);
+		allTeams += entry.memory;
 
 		for (int32 i = 0; i < 3; i++) {
 			if (top[i].id < 0 || entry.memory > top[i].memory) {
@@ -4524,18 +4543,24 @@ r5_oom_close_one_team(const char* reason, bool logTop, bool logHeld,
 			if (length >= sizeof(line))
 				break;
 		}
+		// what all teams hold against all that is committed: the rest is
+		// the kernel's, or memory the walk does not count
+		const int64 committed = (int64)vm_page_num_pages() * B_PAGE_SIZE
+			- atomic_get64(&sAvailableMemory);
 		dprintf("R5 out of memory: %s; largest teams: %s; %" B_PRIu64 " MB in "
-			"teams that may be closed\n", reason, line,
-			closable / (1024 * 1024));
+			"teams that may be closed, %" B_PRIu64 " MB in all teams, %"
+			B_PRId64 " MB committed in all\n", reason, line,
+			closable / (1024 * 1024), allTeams / (1024 * 1024),
+			committed / (1024 * 1024));
 	}
 
 	*_largestProtected = top[0].id >= 0 && top[0].isProtected;
-	// held: the largest protected team holds more than all others together,
-	// or it was found holding the memory before and is still the largest
-	if (holder.id >= 0 && (holder.memory > closable
-			|| (holder.id == heldHolder && top[0].id == heldHolder))) {
+	*_holder = holder.id;
+	*_holderMemory = holder.memory;
+	// held: found taking what closes gave back, and still the largest team
+	if (holder.id >= 0 && holder.id == heldHolder
+			&& top[0].id == heldHolder) {
 		*_held = true;
-		*_holder = holder.id;
 		atomic_set64(&sR5OomHeldUntil, system_time() + kR5OomHeldTime);
 		if (logHeld) {
 			dprintf("R5 out of memory: memory is held by protected team %"
@@ -4586,6 +4611,12 @@ r5_oom_killer(void*)
 	bool lastLargestProtected = false;
 	int64 availableBefore = 0;
 	int64 grantedBefore = 0;
+	int64 availableSwapBefore = 0;
+	int64 grantedSwapBefore = 0;
+	team_id holderBefore = -1;
+	uint64 holderMemoryBefore = 0;
+	char holderName[B_OS_NAME_LENGTH];
+	holderName[0] = '\0';
 	bigtime_t measureAt = 0;
 
 	// one episode: from the first action until kR5OomEpisodeGap without a
@@ -4664,32 +4695,58 @@ r5_oom_killer(void*)
 			noGainKills++;
 		}
 
-		// What the last close gave back: the change of the available memory
-		// plus what waiting programs were granted since (they take freed
-		// memory at once).
+		// What the last close gave back: the change of a memory pool plus
+		// all that was reserved from it since (other programs take freed
+		// memory at once), less what the largest protected team grew by:
+		// memory that only fed it did not help anyone else.
+		bool fedProtected = false;
 		if (measureAt != 0) {
 			if (now < measureAt)
 				continue;
 			measureAt = 0;
-			const int64 gain = vm_available_memory() - availableBefore
+			int64 gain = atomic_get64(&sAvailableMemory) - availableBefore
 				+ atomic_get64(&sR5OomGranted) - grantedBefore;
-			const bool helped = gain >= gainNeeded;
-			dprintf("R5 out of memory: closing \"%s\" gave back %" B_PRId64
-				" MB%s\n", lastVictimName, gain / (1024 * 1024),
-				helped ? "" : ", less than 1 % of memory");
+#if ENABLE_SWAP_SUPPORT
+			gain = std::max(gain, atomic_get64(&sAvailableMemoryAndSwap)
+				- availableSwapBefore + atomic_get64(&sR5OomGrantedSwap)
+				- grantedSwapBefore);
+#endif
+			int64 fed = 0;
+			if (holderBefore >= 0) {
+				fed = (int64)r5_oom_team_memory(holderBefore)
+					- (int64)holderMemoryBefore;
+				fed = std::max(fed, (int64)0);
+			}
+			const bool helped = gain - fed >= gainNeeded;
+			fedProtected = !helped && fed >= gainNeeded;
+			if (fed >= gainNeeded) {
+				dprintf("R5 out of memory: closing \"%s\" gave back %"
+					B_PRId64 " MB; protected team %" B_PRId32 " \"%s\" grew "
+					"by %" B_PRId64 " MB%s\n", lastVictimName,
+					gain / (1024 * 1024), holderBefore, holderName,
+					fed / (1024 * 1024),
+					helped ? "" : ", so it helped no one else");
+			} else {
+				dprintf("R5 out of memory: closing \"%s\" gave back %"
+					B_PRId64 " MB%s\n", lastVictimName, gain / (1024 * 1024),
+					helped ? "" : ", less than 1 % of memory");
+			}
 			if (helped)
 				noGainKills = 0;
 			else
 				noGainKills++;
 		}
-		if (noGainKills > 0 && !episodeHeld
-			&& (lastLargestProtected || noGainKills >= kR5OomNoGainKills)) {
+		if (noGainKills > 0 && !episodeHeld && (fedProtected
+				|| lastLargestProtected || noGainKills >= kR5OomNoGainKills)) {
 			episodeHeld = true;
+			if (fedProtected)
+				heldHolder = holderBefore;
 			dprintf("R5 out of memory: closing teams does not give memory "
 				"back (%" B_PRId32 " close%s in a row%s); no more teams are "
 				"closed until memory is no longer short, programs that wait "
 				"for memory get an error\n", noGainKills,
-				noGainKills == 1 ? "" : "s", lastLargestProtected
+				noGainKills == 1 ? "" : "s", fedProtected
+					? ", a protected team took it" : lastLargestProtected
 					? ", and a protected team is the largest" : "");
 		}
 
@@ -4722,19 +4779,30 @@ r5_oom_killer(void*)
 		if (now < atomic_get64(&sR5OomHeldUntil) - kR5OomHeldTime / 2)
 			continue;
 
-		availableBefore = vm_available_memory();
+		availableBefore = atomic_get64(&sAvailableMemory);
 		grantedBefore = atomic_get64(&sR5OomGranted);
+#if ENABLE_SWAP_SUPPORT
+		availableSwapBefore = atomic_get64(&sAvailableMemoryAndSwap);
+		grantedSwapBefore = atomic_get64(&sR5OomGrantedSwap);
+#endif
 		bool held;
-		team_id holder;
 		team_id victim = r5_oom_close_one_team(requested
 			? "a program waits for memory" : "memory stays critical",
-			!episode, !heldLogged, heldHolder, &held, &holder,
-			&lastLargestProtected, lastVictimName, sizeof(lastVictimName));
+			!episode, !heldLogged, heldHolder, &held, &holderBefore,
+			&holderMemoryBefore, &lastLargestProtected, lastVictimName,
+			sizeof(lastVictimName));
 		episode = true;
-		if (held) {
+		if (holderBefore >= 0) {
+			// the name for the measurement line; the team may be gone then
+			Team* team = Team::Get(holderBefore);
+			if (team != NULL) {
+				strlcpy(holderName, team->Name(), sizeof(holderName));
+				team->ReleaseReference();
+			}
+		}
+		if (held)
 			heldLogged = true;
-			heldHolder = holder;
-		} else if (victim >= 0)
+		else if (victim >= 0)
 			heldHolder = -1;
 		atomic_set64(&sR5OomFirstRequest, 0);
 		criticalSince = 0;
@@ -4910,8 +4978,6 @@ vm_page_fault(addr_t address, addr_t faultAddress, bool isWrite, bool isExecute,
 			mappingShort = false;
 			status = r5_soft_fault(addressSpace, pageAddress, isWrite,
 				isExecute, isUser, NULL, &mappingShort);
-			if (status == B_OK)
-				atomic_add64(&sR5OomGranted, B_PAGE_SIZE);
 		}
 	}
 
@@ -5679,9 +5745,15 @@ vm_unreserve_memory_or_swap(uint64 amount)
 #endif
 
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ * Renamed: vm_try_reserve_internal() below counts what it grants.
+ */
 static status_t
-vm_try_reserve_internal(int64& pool, uint32 resource,
+r5_try_reserve_pool(int64& pool, uint32 resource,
 	int64 amount, int priority, bigtime_t absoluteTimeout)
+/* SPDX-SnippetEnd */
 {
 	ASSERT((amount % B_PAGE_SIZE) == 0);
 	ASSERT(priority >= 0 && priority < (int)B_COUNT_OF(kMemoryReserveForPriority));
@@ -5793,10 +5865,8 @@ vm_try_reserve_internal(int64& pool, uint32 resource,
 			writeLocker.Lock();
 
 			const bool granted = pool >= amountPlusReserve;
-			if (granted) {
+			if (granted)
 				pool -= amount;
-				atomic_add64(&sR5OomGranted, amount);
-			}
 			if (granted || waitStatus != B_OK) {
 				// one line per reservation that had to wait for the killer
 				writeLocker.Unlock();
@@ -5813,6 +5883,32 @@ vm_try_reserve_internal(int64& pool, uint32 resource,
 
 	return B_NO_MEMORY;
 }
+
+
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ * Out of memory: every reservation granted, by any caller and on any path,
+ * is counted, so the killer can tell memory a close gave back from memory
+ * that was never freed, even when other programs took it at once.
+ */
+static status_t
+vm_try_reserve_internal(int64& pool, uint32 resource,
+	int64 amount, int priority, bigtime_t absoluteTimeout)
+{
+	status_t status = r5_try_reserve_pool(pool, resource, amount, priority,
+		absoluteTimeout);
+	if (status == B_OK) {
+		if (&pool == &sAvailableMemory)
+			atomic_add64(&sR5OomGranted, amount);
+#if ENABLE_SWAP_SUPPORT
+		else if (&pool == &sAvailableMemoryAndSwap)
+			atomic_add64(&sR5OomGrantedSwap, amount);
+#endif
+	}
+	return status;
+}
+/* SPDX-SnippetEnd */
 
 
 status_t
