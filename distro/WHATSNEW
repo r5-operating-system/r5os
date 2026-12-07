@@ -1,16 +1,10 @@
-R5 2026.1-dev Build 10096 - A calmer, quicker Tracker
+R5 2026.1-dev Build 10096 - A whole new Tracker
 
-Tracker got a thorough going-over. Folders with thousands of files now open without the window freezing, and new files show up without the window stopping for a moment each time. Selecting a long row of files, scrolling through icons and counting folder sizes are all faster.
+Tracker got its biggest update in a long time.
 
-Moving the mouse over your icons no longer makes Tracker crash. Writan documents keep their own icon, and Word and text files keep theirs while their preview is still being made. Previews use less memory, and one you make right after saving a file now stays.
+Your icons now line up on a grid and keep themselves tidy. Documents and PDFs show a preview of their first page, and pressing Space gives you a quick look at any file without opening it. Zip files open just like a folder.
 
-In icon view, Arrange automatically follows the width of the window. Long names are shortened to fit under their icon. Select one, or point at it, and you see the whole name.
-
-A short or empty text file now opens as text instead of "Unsupported format". And Writan no longer saves a Word document under a name that says it is plain text: Save then opens Save as, so you can pick the right name and format.
-
-Copying, moving or deleting a folder buried hundreds of levels deep no longer takes Tracker down; you get one clear message instead. A paused copy no longer holds up the other copies to the same disk. Rename many now numbers files properly, even when the new names swap around, and undo puts every name back.
-
-A few smaller things: an open zip file is no longer listed as a disk, the Mount menu no longer waits for a network share that is slow to answer, and the Network shares password field has the eye to show what you typed.
+Folders show how big they are, and you can rename a whole batch of files in one go. Everything is quicker too, even folders with thousands of files, and we fixed a long list of crashes along the way.
 
 R5 2026.1-dev Build 10095 - Equations in Writan
 
