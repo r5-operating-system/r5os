@@ -499,6 +499,19 @@ def main():
                .splitlines() if "entered the debugger" in line]
     for line in crashed:
         verdict.append("FAIL crash: " + line.strip())
+    # how long reservations waited for the killer (and the team list walk)
+    waits = [line for line in log.splitlines()
+             if line.startswith("R5 out of memory: a reservation of")]
+    if waits:
+        def waited(line):
+            return int(line.split(" waited ")[1].split()[0])
+        def walked(line):
+            return int(line.split("(team list ")[1].split()[0])
+        print("reservations that waited: %d, slowest %d ms, slowest team "
+              "list %d ms" % (len(waits), max(map(waited, waits)),
+                              max(map(walked, waits))))
+    else:
+        print("reservations that waited: none")
     if huge:
         answer = [line for line in log.splitlines()
                   if line.startswith("oom_hog: huge:")]

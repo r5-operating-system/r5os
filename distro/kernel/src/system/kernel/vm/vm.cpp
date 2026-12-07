@@ -5461,18 +5461,23 @@ vm_try_reserve_internal(int64& pool, uint32 resource,
  * ever free fails at once, without waiting, so a program that asks for a
  * huge amount never gets another team closed.
  */
+	const bigtime_t r5WaitStart = system_time();
+	bigtime_t r5WalkTime = 0;
 	if (priority == VM_PRIORITY_USER) {
 		Thread* thread = thread_get_current_thread();
 		writeLocker.Unlock();
 		const uint64 freeable = r5_oom_freeable_memory(
 			thread != NULL && thread->team != NULL ? thread->team->id : -1);
+		r5WalkTime = system_time() - r5WaitStart;
 		writeLocker.Lock();
 		const int64 available = std::max(pool - (int64)reserve, (int64)0);
 		if ((uint64)amount > (uint64)available + freeable) {
+			writeLocker.Unlock();
 			dprintf("R5 out of memory: %" B_PRId64 " KB asked for, more than "
 				"could ever be freed (%" B_PRId64 " KB free, %" B_PRIu64 " KB "
-				"in teams that may be closed): refused at once\n",
-				amount / 1024, available / 1024, freeable / 1024);
+				"in teams that may be closed): refused at once (team list %"
+				B_PRId64 " ms)\n", amount / 1024, available / 1024,
+				freeable / 1024, r5WalkTime / 1000);
 			return B_NO_MEMORY;
 		}
 	}
@@ -5519,12 +5524,19 @@ vm_try_reserve_internal(int64& pool, uint32 resource,
 			status_t waitStatus = r5_oom_wait_for_memory(deadline, killable);
 			writeLocker.Lock();
 
-			if (pool >= amountPlusReserve) {
+			const bool granted = pool >= amountPlusReserve;
+			if (granted)
 				pool -= amount;
-				return B_OK;
+			if (granted || waitStatus != B_OK) {
+				// one line per reservation that had to wait for the killer
+				writeLocker.Unlock();
+				dprintf("R5 out of memory: a reservation of %" B_PRId64 " KB "
+					"waited %" B_PRId64 " ms (team list %" B_PRId64 " ms): "
+					"%s\n", amount / 1024,
+					(system_time() - r5WaitStart) / 1000, r5WalkTime / 1000,
+					granted ? "granted" : strerror(waitStatus));
+				return granted ? B_OK : B_NO_MEMORY;
 			}
-			if (waitStatus != B_OK)
-				break;
 		}
 	}
 /* SPDX-SnippetEnd */
