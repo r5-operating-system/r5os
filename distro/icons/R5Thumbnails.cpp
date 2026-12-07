@@ -333,6 +333,11 @@ r5_file_thumbnail_bitmap(const char* path, float side)
 	if (stored != NULL) {
 		BBitmap* rgba = to_rgba32(stored);
 		delete stored;
+		if (rgba != NULL && !r5_bitmap_has_visible_pixel(rgba)) {
+			// a picture that draws as nothing is no thumbnail
+			delete rgba;
+			rgba = NULL;
+		}
 		if (rgba != NULL) {
 			BBitmap* scaled = scale_rgba32(rgba, (int32)side, true);
 			delete rgba;

@@ -223,7 +223,8 @@ status_t r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size,
 // picture in its own shape centred on transparent pixels, as an icon is: the
 // Media:Thumbnail attribute where the disk keeps attributes, otherwise the R5
 // thumbnail cache. A thumbnail made before the file last changed does not
-// count. NULL when there is none; show the file's icon then
+// count, nor does one that draws as nothing (r5_bitmap_has_visible_pixel(),
+// since 7 Dec 2026). NULL when there is none; show the file's icon then
 // (r5_file_icon_bitmap()). It never makes a thumbnail. The caller deletes the
 // bitmap.
 BBitmap* r5_file_thumbnail_bitmap(const char* path, float side);

@@ -245,7 +245,13 @@ bool
 IconCacheEntry::IconHitTest(BPoint where, IconDrawMode mode,
 	BSize size) const
 {
-	ASSERT(where.x < size.width && where.y < size.height);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5 removed the ASSERT on `where` that was here: the pose rect includes
+// its right and bottom edge, so `where` reaches `size`; the bounds check
+// below handles that point.
+// SPDX-SnippetEnd
 	BBitmap* bitmap = IconForMode(mode, size);
 	if (bitmap == NULL)
 		return false;

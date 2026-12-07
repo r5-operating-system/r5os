@@ -1206,8 +1206,12 @@ BContainerWindow::FrameResized(float, float)
 		// Arrange automatically fills the new width, as the owner expects
 		// from a wider or narrower window; a change of height alone moves
 		// nothing.
-		if (Bounds().Width() != fPreviousBounds.Width())
+		// While the window is being resized this comes for every step: one
+		// request waits in the queue at a time.
+		if (Bounds().Width() != fPreviousBounds.Width()
+			&& MessageQueue()->FindMessage(kArrangeAfterResize, 0) == NULL) {
 			PostMessage(kArrangeAfterResize, PoseView());
+		}
 // SPDX-SnippetEnd
 	}
 
