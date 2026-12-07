@@ -41,6 +41,11 @@
 #include <SeparatorView.h>
 #include <SpaceLayoutItem.h>
 #include <StatusBar.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <StringForSize.h>
+// SPDX-SnippetEnd
 #include <String.h>
 #include <TextView.h>
 #include <TranslationUtils.h>
@@ -244,9 +249,18 @@ InstallerWindow::InstallerWindow()
 	BScrollView* packagesScrollView = new BScrollView("packagesScroll",
 		fPackagesView, B_WILL_DRAW, false, true);
 
-	const char* requiredDiskSpaceString
-		= B_TRANSLATE("Additional disk space required: 0.0 KiB");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The starting text uses string_for_size() like the update in
+	// MessageReceived(), so the unit reads the same (KB, MB, GB).
+	char zeroSize[64];
+	BString requiredDiskSpaceString;
+	requiredDiskSpaceString.SetToFormat(
+		B_TRANSLATE("Additional disk space required: %s"),
+		string_for_size(0.0, zeroSize, sizeof(zeroSize)));
 	fSizeView = new BStringView("size_view", requiredDiskSpaceString);
+// SPDX-SnippetEnd
 	fSizeView->SetAlignment(B_ALIGN_RIGHT);
 	fSizeView->SetExplicitAlignment(
 		BAlignment(B_ALIGN_RIGHT, B_ALIGN_TOP));

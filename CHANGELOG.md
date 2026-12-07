@@ -10,6 +10,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-07 - Sizes: KB, MB and GB instead of KiB, MiB and GiB
+
+- **Problem:** file and disk sizes showed as KiB, MiB, GiB and TiB. The owner found these labels too technical in the QEMU test of 7 Dec 2026 and chose the Windows style: KB, MB, GB and TB, still counted with 1024. A 2 GiB disk now shows as "2.00 GB".
+- **What changed:** only the unit labels; no value, no rounding and no 1024 base changed. Haiku's `string_for_size()` (`src/kits/shared/StringForSize.cpp`) is copied to `distro/rest` with the labels in an SPDX snippet. It is the one place most sizes are formatted (Tracker's Size column and Get Info, the installer, DriveSetup, the Settings page Virtual memory, DiskUsage, HaikuDepot, Mail, MediaPlayer and more). Two copies of the same list follow it: `BSizeColumn` in `ColumnTypes.cpp` (libbe; the size column of HaikuDepot and other column lists) and `string_for_rate()` in `StringForRate.cpp` (KB/s, MB/s for copy and download speeds). Device Manager's own `size_text()` now calls `string_for_size()` instead of writing KiB/MiB by hand. The installer's starting text "Additional disk space required: 0.0 KiB" now uses `string_for_size()`, like its update. BootManager's "2 KiB" message is copied to `distro/rest` and says "2 KB". The memory mockup in `docs/website/brand-guide.html` and two size notes in the R5Book (Document Kit, Security Kit) say MB.
+- **Translations:** the English text is the key, so the German and French libbe catalogs (Haiku's, `haiku/data/catalogs/kits`) no longer match the new keys and show the English KB, MB, GB, TB; Dutch had no translation of these units and shows the same. The byte line (`{0, plural, ...}`) is unchanged and keeps its translation ("Bytes", "octets"). Device Manager's catalog (`distro/catalogs/apps/devicemanager`) still lists the old `%.1f KiB` texts until `catalogs.py export` runs after the build.
+- **Left as is:** Settings Information already writes "GB" and "MB" itself (`InformationModule.cpp`), as does CPU Info. Haiku's `AboutSystem.cpp` ("MiB Memory") is not built in R5 (About R5 is a Settings page). Kernel, driver and boot log lines and code comments keep KiB/MiB: they are not shown in the desktop.
+- **Tested:** not built and not run; the lead builds and checks it in QEMU.
+
 ## 2026-12-07 - Writan: new documents are saved in your Documents folder
 
 - **Problem:** found in the 7 Dec QEMU test, signed in as a standard person: Save as for a new Writan document did not open in that person's Documents folder. Writan set the save panel's folder only for a document that already had a file. No shared call gave the Documents folder; the PDF printer had its own code for it.

@@ -114,7 +114,7 @@ static status_t Fill(BSecureBuffer&amp; buffer, size_t size);</div>
 			<div class="entry-header"><h2>BPasswordHash</h2><span class="kind">class</span></div>
 			<p>Uses Argon2id (<code class="inline">CRYPTO_ARGON2_ID</code>, RFC 9106) both to derive keys and
 			to store passwords. The default parameters, meant for a person waiting at a prompt, are
-			<code class="inline">memoryKiB = 65536</code> (64 MiB), <code class="inline">passes = 3</code> and
+			<code class="inline">memoryKiB = 65536</code> (64 MB), <code class="inline">passes = 3</code> and
 			<code class="inline">lanes = 1</code>. The Argon2 work area is wiped before it is freed.</p>
 			<div class="member"><div class="sig">struct Parameters { uint32 memoryKiB; uint32 passes; uint32 lanes; };
 static Parameters DefaultParameters();</div>
