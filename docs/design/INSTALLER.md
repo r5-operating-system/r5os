@@ -259,6 +259,12 @@ Haiku's own loader says "Welcome to the / Haiku Boot Loader" with a copyright li
 |---|---|---|
 | B1 | Top | "Choose an operating system" (no product name, no copyright line) |
 | B2 | Help line | "Use the arrow keys to choose, then press Enter." |
-| B3 | Countdown (Windows on the disk) | "R5 Operating System starts in 5 seconds" |
-| B4 | Main menu | Three lines: "R5 Operating System", "Windows" (only with Windows on the disk), "Advanced options…". Haiku today has two separate submenus, "Select boot volume/state" and "Select safe mode options" (`haiku/src/system/boot/loader/menu.cpp:1630-1634`); R5 puts them under one entry, as Ubuntu's GRUB puts older versions and recovery mode under "Advanced options" |
+| B3 | Countdown (another system on the disk) | "<default> starts in 5 seconds", with the name of the default system (B7) |
+| B4 | Main menu | Three lines: "R5 Operating System", one line per other system found (B8), in their place "Windows" in the mockup, "Advanced options…". Haiku today has two separate submenus, "Select boot volume/state" and "Select safe mode options" (`haiku/src/system/boot/loader/menu.cpp:1630-1634`); R5 puts them under one entry, as Ubuntu's GRUB puts older versions and recovery mode under "Advanced options" |
 | B5 | Advanced options | "R5 Operating System, previous state…", "Safe mode", "Safe mode options…", "Debug options…", "Back". Safe mode starts at once; the options submenu keeps Haiku's safe mode and debug items |
+| B6 | Choosing the default | Its own step after Disk, only when R5 is installed next to another system: one card per system found, R5 included; you pick which starts by default. Title proposed: "Choose what starts by default" (text not yet confirmed) |
+| B7 | Chosen in advance | The system that started until now stays the default; R5 is chosen in the menu |
+| B8 | Names | From the firmware's `Boot####` entry ("Windows Boot Manager", "ubuntu"), with a tidy form for known names: "Windows", "Ubuntu". Unknown names are shown as they are. The same name is used in "Install next to …" (T4, P3) |
+| B9 | Changing it later | In Settings, under System, behind the lock: [#4992](https://github.com/r5-operating-system/r5os/issues/4992) |
+
+Not only Windows (owner, 7 Dec 2026): the boot menu and the default work for every system with a UEFI loader (Windows, Ubuntu, …). Starting one needs the same new loader code as Windows (`LoadImage`/`StartImage`, step 5). Installing next to Ubuntu needs ext4 shrinking, a different tool from NTFS shrinking; like next to Windows it stays gray in the first version.
