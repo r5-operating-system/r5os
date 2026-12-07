@@ -573,13 +573,12 @@ protected:
 		int32* index = 0);
 
 	void AddPoseToList(PoseList* list, bool visibleList, bool insertionSort, BPose* pose,
-		BRect& viewBounds, float& listViewScrollBy, bool forceDraw, int32* indexPtr = NULL
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		, float* batchedDrawTop = NULL
+		BRect& viewBounds, float& listViewScrollBy, bool forceDraw, int32* indexPtr = NULL,
+		float* batchedDrawTop = NULL);
 // SPDX-SnippetEnd
-		);
 	BPose* CreatePose(Model*, PoseInfo*, bool insertionSort = true, int32* index = NULL,
 		BRect* boundsPointer = NULL, bool forceDraw = true);
 	virtual void CreatePoses(Model**models, PoseInfo* poseInfoArray, int32 count,

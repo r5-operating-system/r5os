@@ -132,15 +132,11 @@ PoseList::_FirstInListOrder(const std::vector<BPose*>& poses,
 		*resultingIndex = first;
 	return first;
 }
-// SPDX-SnippetEnd
 
 
 BPose*
 PoseList::FindPose(const node_ref* node, int32* resultingIndex) const
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	_BuildIndex();
 	std::pair<NodeIndex::const_iterator, NodeIndex::const_iterator> range
 		= fNodes.equal_range(*node);
@@ -157,7 +153,6 @@ PoseList::FindPose(const node_ref* node, int32* resultingIndex) const
 	return index >= 0 ? ItemAt(index) : NULL;
 // SPDX-SnippetEnd
 }
-
 
 
 BPose*

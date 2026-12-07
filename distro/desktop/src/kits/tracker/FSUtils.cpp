@@ -229,9 +229,6 @@ static __thread Undo* sMoveUndo = NULL;
 static __thread BString* sNotRemoved = NULL;
 static __thread int32 sNotRemovedCount = 0;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 // Copy, move and delete walk a folder tree by recursion: CopyFolder,
 // RecursiveMove and FSDeleteFolder call themselves once per folder level.
 // A path Haiku can still name is at most B_PATH_NAME_LENGTH (1024) bytes,
@@ -314,7 +311,6 @@ LaunchFileTask(const char* name, std::function<status_t()> run)
 	if (error != 0)
 		delete task;
 }
-// SPDX-SnippetEnd
 
 static void
 AddNotRemoved(const BEntry* entry)
@@ -753,9 +749,13 @@ FSMoveToFolder(BObjectList<entry_ref, true>* srcList, BEntry* destEntry,
 		return;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	LaunchFileTask("MoveTask", [=]() {
 		return MoveTask(srcList, destEntry, pointList, moveMode);
 	});
+// SPDX-SnippetEnd
 }
 
 
@@ -771,10 +771,14 @@ FSDelete(entry_ref* ref, bool async, bool confirm)
 void
 FSDeleteRefList(BObjectList<entry_ref, true>* list, bool async, bool confirm)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if (async)
 		LaunchFileTask("DeleteTask", [=]() {
 			return _DeleteTask(list, confirm);
 		});
+// SPDX-SnippetEnd
 	else
 		_DeleteTask(list, confirm);
 }
@@ -783,10 +787,14 @@ FSDeleteRefList(BObjectList<entry_ref, true>* list, bool async, bool confirm)
 void
 FSRestoreRefList(BObjectList<entry_ref, true>* list, bool async)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if (async)
 		LaunchFileTask("RestoreTask", [=]() {
 			return _RestoreTask(list);
 		});
+// SPDX-SnippetEnd
 	else
 		_RestoreTask(list);
 }
@@ -801,10 +809,14 @@ FSMoveToTrash(BObjectList<entry_ref, true>* srcList, BList* pointList, bool asyn
 		return;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if (async)
 		LaunchFileTask("MoveTask", [=]() {
 			return MoveTask(srcList, NULL, pointList, kMoveSelectionTo);
 		});
+// SPDX-SnippetEnd
 	else
 		MoveTask(srcList, 0, pointList, kMoveSelectionTo);
 }

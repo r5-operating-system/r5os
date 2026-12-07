@@ -2173,13 +2173,11 @@ BPoseView::AddPosesThreadValid(const entry_ref* ref) const
 void
 BPoseView::AddPoseToList(PoseList* list, bool visibleList, bool insertionSort,
 	BPose* pose, BRect &viewBounds, float &listViewScrollBy, bool forceDraw,
-	int32* indexPtr
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	, float* batchedDrawTop
+	int32* indexPtr, float* batchedDrawTop)
 // SPDX-SnippetEnd
-	)
 {
 	int32 poseIndex = list->CountItems();
 
@@ -2361,6 +2359,9 @@ BPoseView::CreatePoses(Model** models, PoseInfo* poseInfoArray, int32 count,
 		switch (ViewMode()) {
 			case kListMode:
 			{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 				AddPoseToList(fPoseList, !IsFiltering(), insertionSort, pose, viewBounds,
 					listViewScrollBy, forceDraw, &poseIndex, batchedDraw);
 
@@ -2369,6 +2370,7 @@ BPoseView::CreatePoses(Model** models, PoseInfo* poseInfoArray, int32 count,
 						viewBounds, listViewScrollBy, forceDraw, &poseIndex,
 						batchedDraw);
 				}
+// SPDX-SnippetEnd
 
 				break;
 			}
@@ -2386,14 +2388,14 @@ BPoseView::CreatePoses(Model** models, PoseInfo* poseInfoArray, int32 count,
 					// going to go back and make sure that the auto placed poses
 					// don't overlap previously positioned icons. If so, we'll
 					// move them to new positions.
-					if (!fAlwaysAutoPlace) {
-						pose->SetAutoPlaced(true);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+					if (!fAlwaysAutoPlace) {
+						pose->SetAutoPlaced(true);
 						_AwaitPoseInfo(pose);
-// SPDX-SnippetEnd
 					}
+// SPDX-SnippetEnd
 
 					AddToVSList(pose);
 				}
@@ -7583,16 +7585,12 @@ BPoseView::AttributeChanged(const BMessage* message)
 		bool visible = index >= 0;
 		int32 poseListIndex = index;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 		// a new file got its position just after it was made
 		if (attrName != NULL && poseModel == pose->TargetModel()
 			&& (strcmp(attrName, kAttrPoseInfo) == 0
 				|| strcmp(attrName, kAttrPoseInfoForeign) == 0)) {
 			_ApplyLatePoseInfo(pose);
 		}
-// SPDX-SnippetEnd
 // SPDX-SnippetEnd
 
 		BPoint poseLoc;
@@ -9726,10 +9724,10 @@ BPoseView::MakeDragBitmap(BRect dragRect, BPoint where, int32 poseIndex, BPoint&
 	BRect bounds(Bounds());
 
 	int32 startIndex;
-	const PoseList* poseList = CurrentPoseList();
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	const PoseList* poseList = CurrentPoseList();
 	// in icon mode the index is one in the list sorted by position
 	bool sortedByY = false;
 	if (ViewMode() == kListMode)
