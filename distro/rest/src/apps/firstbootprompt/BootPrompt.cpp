@@ -167,6 +167,14 @@ BootPromptApp::MessageReceived(BMessage* message)
 			PostMessage(B_QUIT_REQUESTED);
 			break;
 
+		case R5_INSTALLER_PILL_SHOWN:
+			// The pill took the focus when its window showed: the welcome
+			// screen takes it back, so Enter works at once (W6). Not while
+			// the installer takes over.
+			if (fWindow != NULL && fHandOver == NULL)
+				fWindow->Activate();
+			break;
+
 		case MSG_HAND_OVER_TIMEOUT:
 			syslog(LOG_WARNING, "FirstBootPrompt: no installer window "
 				"after %d seconds (installer %s), the welcome screen "

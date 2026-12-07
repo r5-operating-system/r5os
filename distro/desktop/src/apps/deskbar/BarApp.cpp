@@ -275,6 +275,16 @@ TBarApp::TBarApp()
 	fBarView->ApplyStyle();
 // SPDX-SnippetEnd
 	fBarWindow->Unlock();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The welcome screen's pill took the focus when it showed; the welcome
+	// screen takes it back (R5_INSTALLER_PILL_SHOWN).
+	if (R5Deskbar::InstallerMode() && R5Deskbar::InstallerWelcome()) {
+		BMessenger(R5_WELCOME_SIGNATURE).SendMessage(
+			R5_INSTALLER_PILL_SHOWN);
+	}
+// SPDX-SnippetEnd
 
 	// this messenger now targets the barview instead of the
 	// statusview so that all additions to the tray

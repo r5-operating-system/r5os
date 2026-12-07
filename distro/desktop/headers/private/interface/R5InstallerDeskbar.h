@@ -53,5 +53,11 @@ static const uint32 R5_INSTALLER_TRY_R5 = 'R5it';
 // the welcome screen, which stayed in place until then, can quit.
 static const uint32 R5_INSTALLER_SHOWN = 'R5is';
 
+// Deskbar to the welcome screen: the pill's window is on screen. Showing it
+// made it the active window, so the welcome screen activates its own again
+// and Enter works without a click first. Sent once, when the pill starts
+// with R5_INSTALLER_WELCOME_ARGUMENT; no pill menu can be open then.
+static const uint32 R5_INSTALLER_PILL_SHOWN = 'R5ps';
+
 
 #endif	// _R5_INSTALLER_DESKBAR_H
