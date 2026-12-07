@@ -101,6 +101,10 @@ switch $(HAIKU_BUILD_PROFILE) {
 		SEARCH on $(r5BootTools) = [ FDirName $(HAIKU_TOP) data r5_boot_tools ] ;
 		AddFilesToHaikuImage system non-packaged bin : $(r5BootTools) ;
 
+		# The installer's "next to Windows" checks as a command, for the
+		# guest test (scripts/installer-next-to-guest.sh). It only reads.
+		AddFilesToHaikuImage system non-packaged bin : installer-check ;
+
 		R5ImageRepositories ;
 
 		# No Haiku system repository in the image, so SoftwareUpdater cannot
