@@ -38,6 +38,12 @@ fi
 # swap is on when the kernel made the swap file (automatic: as large as RAM)
 say "swap file: $(ls -l /boot/system/var/swap 2>&1)"
 
+HUGE=$(cat "$DIR/huge" 2>/dev/null)
+if [ -n "$HUGE" ]; then
+	"$DIR/oom_hog" huge "$HUGE" > "$DIR/huge.txt" 2>&1
+	say "huge exit status $?"
+fi
+
 HOGS=$(cat "$DIR/hogs" 2>/dev/null)
 [ -n "$HOGS" ] || HOGS=1
 PIDS=""

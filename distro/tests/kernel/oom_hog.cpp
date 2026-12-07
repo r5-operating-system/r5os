@@ -13,9 +13,11 @@
 // Progress goes to /dev/dprintf (the serial log) every 256 MB.
 //
 // Usage: oom_hog [<limit MB, 0 = none> [<delay ms>]]
+//        oom_hog huge <MB>
 //
 // Build: x86_64-unknown-haiku-g++ -O2 -o oom_hog oom_hog.cpp
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,6 +44,25 @@ int
 main(int argc, char** argv)
 {
 	const size_t kBlock = 64 * 1024 * 1024;
+
+	// "huge <MB>": ask once for more than the computer could ever free.
+	// Expected on R5: refused at once, and no team is closed for it.
+	if (argc > 2 && strcmp(argv[1], "huge") == 0) {
+		const size_t size = (size_t)strtoull(argv[2], NULL, 10) * 1024 * 1024;
+		bigtime_t start = system_time();
+		void* block = mmap(NULL, size, PROT_READ | PROT_WRITE,
+			MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		int error = errno;
+		char line[160];
+		snprintf(line, sizeof(line), "huge: %s MB: %s after %" B_PRId64 " ms",
+			argv[2], block == MAP_FAILED ? strerror(error) : "granted",
+			(system_time() - start) / 1000);
+		say(line);
+		if (block != MAP_FAILED)
+			munmap(block, size);
+		return block == MAP_FAILED ? 0 : 1;
+	}
+
 	size_t limitMB = 0;
 	if (argc > 1)
 		limitMB = strtoul(argv[1], NULL, 10);

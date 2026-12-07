@@ -247,8 +247,9 @@ def main():
     hogs = 1
     language = ""
     swap = "auto"
+    huge = 0
     for flag in ("--label", "--image", "--memory", "--smp", "--hogs",
-                 "--language", "--swap"):
+                 "--language", "--swap", "--huge"):
         if flag in args:
             i = args.index(flag)
             value = args[i + 1]
@@ -263,6 +264,8 @@ def main():
                 hogs = int(value)
             elif flag == "--language":
                 language = value
+            elif flag == "--huge":
+                huge = int(value)
             elif flag == "--swap":
                 if value not in ("auto", "off"):
                     raise SystemExit("--swap auto|off")
@@ -275,6 +278,10 @@ def main():
     if args:
         raise SystemExit("unknown arguments: %s" % " ".join(args))
 
+    # a run queued behind a build that is no longer wanted stops here
+    if os.path.exists(os.path.join(BASE + "-oom", "STOP")):
+        raise SystemExit("stopped: %s exists" % os.path.join(BASE + "-oom",
+                                                             "STOP"))
     out = os.path.join(ROOT, "generated", "oom", label)
     os.makedirs(out, exist_ok=True)
     work = os.path.join(BASE, "oom-" + label)
@@ -331,6 +338,8 @@ def main():
         handle.write(guest)
     with open(os.path.join(stage, "hogs"), "w", newline="\n") as handle:
         handle.write("%d\n" % hogs)
+    with open(os.path.join(stage, "huge"), "w", newline="\n") as handle:
+        handle.write((str(huge) if huge else "") + "\n")
     with open(os.path.join(stage, "language"), "w", newline="\n") as handle:
         handle.write(language + "\n")
     with open(os.path.join(stage, "UserBootscript"), "w",
@@ -373,6 +382,8 @@ def main():
         "rm myfs/home/oom/guest.sh",
         "rm myfs/home/oom/hogs",
         "rm myfs/home/oom/language",
+        "rm myfs/home/oom/huge",
+        "cp :%s/huge myfs/home/oom/huge" % stage,
         "rm myfs/home/oom/oom_locale",
         "cp :%s/language myfs/home/oom/language" % stage,
     ] + catalog_commands + [
@@ -427,8 +438,9 @@ def main():
             # The notification shows for 10 s: a series of screenshots
             # from the moment the kernel closes the team.
             # With swap the hog fills RAM and swap first, which takes longer.
-            got = wait_serial(serial, "out of memory notice: showing", 900)
-            if got is True:
+            got = wait_serial(serial, "out of memory notice: showing"
+                              if hogs else "oom: screenshot-now", 900)
+            if got is True and hogs:
                 for index in range(12 + 15 * (hogs - 1)):
                     shot = os.path.join(work, "notify.ppm")
                     qmp.call("screendump", filename=shot)
@@ -440,6 +452,8 @@ def main():
                 print("screenshots", os.path.join(out, "notify-*.png"))
                 # with swap the system can stall for minutes
                 got = wait_serial(serial, "oom: done", 900)
+            elif got is True:
+                got = wait_serial(serial, "oom: done", 300)
             if got is None:
                 verdict.append("FAIL kernel PANIC")
             elif got is False:
@@ -480,6 +494,23 @@ def main():
     if len(shown) != hogs:
         verdict.append("FAIL %d notifications, expected %d"
                        % (len(shown), hogs))
+    # a program that crashed (as app_server's Lavapipe on a failed malloc)
+    crashed = [line for line in log.split("Keyboard Requested Halt")[0]
+               .splitlines() if "entered the debugger" in line]
+    for line in crashed:
+        verdict.append("FAIL crash: " + line.strip())
+    if huge:
+        answer = [line for line in log.splitlines()
+                  if line.startswith("oom_hog: huge:")]
+        if not answer or "Out of memory" not in answer[0]:
+            verdict.append("FAIL huge request not refused: %s"
+                           % (answer[0] if answer else "no answer"))
+        else:
+            took = int(answer[0].split(" after ")[1].split()[0])
+            if took > 2000:
+                verdict.append("FAIL huge request took %d ms" % took)
+        if "refused at once" not in log:
+            verdict.append("FAIL no 'refused at once' line from the kernel")
     if "oom: app_server same team" not in log:
         verdict.append("FAIL app_server changed team")
     if "oom: registrar same team" not in log:

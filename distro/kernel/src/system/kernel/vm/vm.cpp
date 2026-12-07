@@ -4376,6 +4376,36 @@ r5_oom_team_memory(team_id id)
 }
 
 
+/*!	What the killer could ever free for a team that waits: the committed
+	anonymous memory of every team it may close, except the waiting team
+	itself (closing that one would not help it). Protected teams and the
+	kernel do not count.
+*/
+static uint64
+r5_oom_freeable_memory(team_id waitingTeam)
+{
+	const team_id kernelTeam = team_get_kernel_team_id();
+	uint64 freeable = 0;
+
+	TeamListIterator iterator;
+	while (Team* team = iterator.Next()) {
+		BReference<Team> teamReference(team, true);
+		if (team->id == kernelTeam || team->id == waitingTeam
+			|| team->state != TEAM_STATE_NORMAL) {
+			continue;
+		}
+
+		char name[B_OS_NAME_LENGTH];
+		strlcpy(name, team->Name(), sizeof(name));
+		if (r5_oom_is_protected(team, name))
+			continue;
+
+		freeable += r5_oom_team_memory(team->id);
+	}
+	return freeable;
+}
+
+
 static team_id
 r5_oom_close_one_team(const char* reason)
 {
@@ -5423,6 +5453,30 @@ vm_try_reserve_internal(int64& pool, uint32 resource,
 
 	if (absoluteTimeout <= system_time())
 		return B_NO_MEMORY;
+
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ * Out of memory: a program's reservation larger than all the killer could
+ * ever free fails at once, without waiting, so a program that asks for a
+ * huge amount never gets another team closed.
+ */
+	if (priority == VM_PRIORITY_USER) {
+		Thread* thread = thread_get_current_thread();
+		writeLocker.Unlock();
+		const uint64 freeable = r5_oom_freeable_memory(
+			thread != NULL && thread->team != NULL ? thread->team->id : -1);
+		writeLocker.Lock();
+		const int64 available = std::max(pool - (int64)reserve, (int64)0);
+		if ((uint64)amount > (uint64)available + freeable) {
+			dprintf("R5 out of memory: %" B_PRId64 " KB asked for, more than "
+				"could ever be freed (%" B_PRId64 " KB free, %" B_PRIu64 " KB "
+				"in teams that may be closed): refused at once\n",
+				amount / 1024, available / 1024, freeable / 1024);
+			return B_NO_MEMORY;
+		}
+	}
+/* SPDX-SnippetEnd */
 
 	// loop until we're out of retries or the timeout occurs
 	int32 retries = 3;
