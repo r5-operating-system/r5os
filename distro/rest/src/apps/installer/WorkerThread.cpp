@@ -1063,30 +1063,38 @@ WorkerThread::_MountPartition(partition_id id, BPath& mountPoint,
 	status_t status = fDDRoster.GetPartitionWithID(id, &device, &partition);
 	if (status != B_OK)
 		return status;
-	// The mount point is asked of the mounted volume itself. After
-	// Mount() this BPartition still holds the data from before, so its
-	// GetMountPoint() made up a free name ("/R51") on the boot file system
-	// instead of the real mount point (QEMU, 7 Dec 2026).
-	dev_t volume = -1;
+	// BPartition::Mount() returns a status, not the volume: on success it
+	// returns what BDiskDevice::Update() gives (B_OK), and the partition
+	// objects of the device may be made again by that update. So the
+	// partition is read again by its ID, and the mount point is asked of
+	// the mounted volume itself. Asking the old object made up a free name
+	// ("/R51") on the boot file system, and taking B_OK as the volume
+	// gave volume 0 (QEMU, 7 Dec 2026).
 	bool here = false;
 	if (!partition->IsMounted()) {
-		volume = partition->Mount();
-		if (volume < B_OK) {
-			install_log("Mount %" B_PRId32 ": %s", id, strerror(volume));
-			return volume;
-		}
-		here = true;
-		if (mountedHere != NULL)
-			*mountedHere = true;
-	} else {
-		BVolume mounted;
-		status = partition->GetVolume(&mounted);
+		status = partition->Mount();
 		if (status != B_OK) {
 			install_log("Mount %" B_PRId32 ": %s", id, strerror(status));
 			return status;
 		}
-		volume = mounted.Device();
+		here = true;
+		if (mountedHere != NULL)
+			*mountedHere = true;
+		status = fDDRoster.GetPartitionWithID(id, &device, &partition);
+		if (status != B_OK) {
+			install_log("Mount %" B_PRId32 ": read again: %s", id,
+				strerror(status));
+			return status;
+		}
 	}
+	BVolume mounted;
+	status = partition->GetVolume(&mounted);
+	if (status != B_OK) {
+		install_log("Mount %" B_PRId32 ": no volume: %s", id,
+			strerror(status));
+		return status;
+	}
+	dev_t volume = mounted.Device();
 
 	BVolume target(volume);
 	BDirectory root;
