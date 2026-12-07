@@ -23,13 +23,25 @@
 #include "ZipperThread.h"
 
 #include <errno.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <new>
+// SPDX-SnippetEnd
 #include <string.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <sys/stat.h>
+// SPDX-SnippetEnd
 #include <unistd.h>
 
 #include <Catalog.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <Directory.h>
+// SPDX-SnippetEnd
 #include <FindDirectory.h>
 #include <Locale.h>
 #include <Message.h>
