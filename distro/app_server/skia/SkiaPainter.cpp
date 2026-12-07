@@ -363,6 +363,12 @@ SkiaTarget::MakeRaster()
 	fRasterBits = NULL;
 	fWidth = 0;
 	fHeight = 0;
+	// review of #4939, finding 7: a raster target records nothing; the
+	// recorder goes after the run that may still hold its surfaces (a
+	// left device's recorder was let go before, LeakGpu())
+	if (fGpu != NULL && fRecorder != NULL)
+		fGpu->DeleteRecorder(fRecorder);
+	fRecorder = NULL;
 	fRaster = true;
 }
 // SPDX-SnippetEnd
@@ -626,8 +632,14 @@ SkiaTarget::_SetRasterSurface(int32 width, int32 height, int32 left,
 		SetOrigin(left, top);
 		return true;
 	}
-	if (width <= 0 || height <= 0)
+	// review of #4939, finding 3: a failed surface leaves none on memory
+	// the caller is about to free (a window's old buffer); a surface of
+	// the target's own memory stays
+	if (width <= 0 || height <= 0) {
+		if (fRasterBits != NULL)
+			ReleaseSurface();
 		return false;
+	}
 	SkSurfaceProps props = text_props();
 	sk_sp<SkSurface> surface;
 	if (wrap) {
@@ -635,8 +647,11 @@ SkiaTarget::_SetRasterSurface(int32 width, int32 height, int32 left,
 			(void*)initialBits, bytesPerRow, &props);
 	} else
 		surface = SkSurfaces::Raster(target_info(width, height), 0, &props);
-	if (surface == nullptr)
+	if (surface == nullptr) {
+		if (fRasterBits != NULL)
+			ReleaseSurface();
 		return false;
+	}
 	SkCanvas* canvas = surface->getCanvas();
 	if (!wrap) {
 		// as a new GPU image: transparent, then the bytes it starts
@@ -1049,6 +1064,67 @@ SkiaTarget::KeepTexture(const void* id, const uint8* bits, int32 length,
 	} catch (...) {
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	7 Dec 2026 (review of #4939, finding 8): every Skia CPU window made two
+	full-window scratch surfaces (8 bytes a pixel, zeroed) for its first
+	antialiased shape and its first line of LCD text, a decorator tab and a
+	title. A raster scratch now covers the area drawn, and grows only when
+	a larger area comes; Painter itself uses a small scanline buffer.
+*/
+SkSurface*
+SkiaTarget::Scratch(bool lcd, const SkIRect& area)
+{
+	if (!fRaster)
+		return Scratch(lcd);
+	if (lcd && fScratchLcd != nullptr
+		&& fScratchLcdRGB != gSubpixelOrderingRGB)
+		fScratchLcd.reset();
+	SkIRect need = area;
+	if (fWidth <= 0 || fHeight <= 0
+		|| !need.intersect(SkIRect::MakeXYWH(fLeft, fTop, fWidth, fHeight)))
+		return NULL;
+	sk_sp<SkSurface>& scratch = lcd ? fScratchLcd : fScratch;
+	if (scratch == nullptr || scratch->width() < need.width()
+		|| scratch->height() < need.height()) {
+		int32 width = need.width();
+		int32 height = need.height();
+		if (scratch != nullptr) {
+			width = max_c(width, scratch->width());
+			height = max_c(height, scratch->height());
+		}
+		SkSurfaceProps props = text_props();
+		// the old one goes first, so both are never in memory at once
+		scratch.reset();
+		scratch = SkSurfaces::Raster(target_info(width, height), 0, &props);
+		if (scratch == nullptr)
+			return NULL;
+		if (lcd)
+			fScratchLcdRGB = gSubpixelOrderingRGB;
+	}
+	(lcd ? fScratchLcdOrigin : fScratchOrigin)
+		= SkIPoint::Make(need.fLeft, need.fTop);
+	SkCanvas* canvas = scratch->getCanvas();
+	canvas->resetMatrix();
+	canvas->translate((float)-need.fLeft, (float)-need.fTop);
+	return scratch.get();
+}
+
+
+SkIRect
+SkiaTarget::ScratchRect(const SkSurface* scratch, const SkIRect& screen) const
+{
+	if (fRaster && scratch != NULL) {
+		const SkIPoint& origin = scratch == fScratchLcd.get()
+			? fScratchLcdOrigin : fScratchOrigin;
+		return screen.makeOffset(-origin.fX, -origin.fY);
+	}
+	return screen.makeOffset(-fLeft, -fTop);
+}
+// SPDX-SnippetEnd
 
 
 SkSurface*
@@ -1672,8 +1748,21 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 			SkTileMode::kDecal, nearest, &coverAt);
 	} else
 		builder.child("coverImage") = none;
-	builder.child("srcColors") = source.colors != nullptr ? source.colors
-		: none;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// review of #4939, finding 9: a raster gradient that the C++ blend did
+	// not draw gets its shader now
+	sk_sp<SkShader> colors = source.colors;
+	if (colors == nullptr && source.cpuGradient != nullptr
+		&& source.gradient != NULL) {
+		bool ok = false;
+		colors = _GradientShader(*source.gradient, &ok, NULL, NULL);
+		if (!ok)
+			return false;
+	}
+	builder.child("srcColors") = colors != nullptr ? colors : none;
+	// SPDX-SnippetEnd
 	builder.child("maskImage") = mask != nullptr ? mask : none;
 
 	bool solidHigh = source.forceSolidHigh || same_pattern(fPattern,
@@ -2227,7 +2316,11 @@ SkiaPainter::_DrawCoverage(const SkRect& deviceBounds, const SkPath* path,
 	}
 	// SPDX-SnippetEnd
 
-	SkSurface* scratch = fTarget->Scratch();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	SkSurface* scratch = fTarget->Scratch(false, bounds);
+	// SPDX-SnippetEnd
 	if (scratch == NULL)
 		return BRect(0, 0, -1, -1);
 	SkCanvas* canvas = scratch->getCanvas();
@@ -2253,7 +2346,7 @@ SkiaPainter::_DrawCoverage(const SkRect& deviceBounds, const SkPath* path,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	sk_sp<SkImage> coverage = fTarget->ScratchImage(scratch,
-		bounds.makeOffset(-fTarget->Left(), -fTarget->Top()));
+		fTarget->ScratchRect(scratch, bounds));
 	// SPDX-SnippetEnd
 	if (coverage == nullptr)
 		return BRect(0, 0, -1, -1);
@@ -2271,6 +2364,7 @@ SkiaPainter::_DrawCoverage(const SkRect& deviceBounds, const SkPath* path,
 		// SPDX-License-Identifier: MIT
 		source.colors = _GradientShader(*gradient, &ok, NULL,
 			&source.cpuGradient);
+		source.gradient = gradient;
 		// SPDX-SnippetEnd
 		if (!ok)
 			return BRect(0, 0, -1, -1);
@@ -2942,6 +3036,7 @@ SkiaPainter::FillRect(const BRect& r, const BGradient* gradient)
 			// SPDX-License-Identifier: MIT
 			source.colors = _GradientShader(*gradient, &ok, &source.opaque,
 				&source.cpuGradient);
+			source.gradient = gradient;
 			// SPDX-SnippetEnd
 			if (!ok)
 				return BRect(0, 0, -1, -1);
@@ -3567,11 +3662,16 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 		builder.addRect(dest);
 	SkPath path = builder.detach();
 	SkRect bounds = _Matrix().mapRect(path.getBounds());
-	if (fTarget->Scratch() == NULL)
-		return touched;
 	SkIRect ibounds = bounds.roundOut();
 	ibounds.outset(1, 1);
-	SkCanvas* canvas = fTarget->Scratch()->getCanvas();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	SkSurface* scratch = fTarget->Scratch(false, ibounds);
+	if (scratch == NULL)
+		return touched;
+	SkCanvas* canvas = scratch->getCanvas();
+	// SPDX-SnippetEnd
 	canvas->save();
 	canvas->clipIRect(ibounds);
 	canvas->clear(SK_ColorTRANSPARENT);
@@ -3588,8 +3688,8 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	sk_sp<SkImage> coverage = fTarget->ScratchImage(fTarget->Scratch(),
-		ibounds.makeOffset(-fTarget->Left(), -fTarget->Top()));
+	sk_sp<SkImage> coverage = fTarget->ScratchImage(scratch,
+		fTarget->ScratchRect(scratch, ibounds));
 	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -3810,11 +3910,28 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// allocPixels() aborts app_server when there is no memory
-	if (!ramp.tryAllocPixels(target_info(256, 1)))
-		return nullptr;
+	// 7 Dec 2026 (review of #4939, finding 9): a raster target's C++ blend
+	// reads only the ramp and the uniforms (r5_raster_gradient); the ramp
+	// is computed straight into it, and no ramp image and no runtime
+	// shader are made. _Composite() makes the shader only when it draws
+	// with it after all (Source::gradient).
+	std::shared_ptr<r5_raster_gradient> cpu;
+	if (_cpu != NULL && fTarget->IsRaster()) {
+		try {
+			cpu = std::make_shared<r5_raster_gradient>();
+		} catch (...) {
+		}
+	}
+	uint32* colors;
+	if (cpu != nullptr)
+		colors = cpu->ramp;
+	else {
+		// allocPixels() aborts app_server when there is no memory
+		if (!ramp.tryAllocPixels(target_info(256, 1)))
+			return nullptr;
+		colors = (uint32*)ramp.getPixels();
+	}
 	// SPDX-SnippetEnd
-	uint32* colors = (uint32*)ramp.getPixels();
 	memset(colors, 0, 256 * 4);
 	int32 stops = gradient.CountColorStops();
 	if (stops <= 0)
@@ -3894,7 +4011,7 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
 	bool twoStops = !sClassic && stops == 2 && isfinite(first->offset)
 		&& isfinite(last->offset);
 	sk_sp<SkImage> image;
-	if (!twoStops) {
+	if (!twoStops && cpu == nullptr) {
 		ramp.setImmutable();
 		image = fTarget->GradientImage(ramp);
 		if (image == nullptr)
@@ -3904,6 +4021,56 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
 
 	double m[6];
 	matrix.store_to(m);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// 7 Dec 2026 (audit 2.10): agg::gradient_radial_focus::update_values()
+	// in subpixels. A focus on or outside the circle has no gradient
+	// there; it is pulled inside, to 99 % of the radius, so the function
+	// stays defined (NaN-free) and the gradient reaches the far edge.
+	double r = floor(d2 * 16.0 + 0.5);
+	double fx = floor(focal.x * 16.0 + 0.5);
+	double fy = floor(focal.y * 16.0 + 0.5);
+	if (!isfinite(fx) || !isfinite(fy) || type != 4) {
+		fx = 0;
+		fy = 0;
+	}
+	double length = sqrt(fx * fx + fy * fy);
+	if (length > 0.99 * r) {
+		fx = floor(fx * 0.99 * r / length);
+		fy = floor(fy * 0.99 * r / length);
+	}
+	double d = r * r - (fx * fx + fy * fy);
+	if (d == 0) {
+		if (fx != 0)
+			fx += fx < 0 ? 1 : -1;
+		if (fy != 0)
+			fy += fy < 0 ? 1 : -1;
+		d = r * r - (fx * fx + fy * fy);
+	}
+	float mul = d != 0 ? (float)(r / d) : 0.0f;
+	// 7 Dec 2026 (Skia CPU): the same uniforms for the C++ blend of a
+	// raster target, with Painter's ramp (also for two stops: the entries
+	// are the same, computed once here)
+	if (cpu != nullptr) {
+		cpu->type = type;
+		cpu->row0[0] = (float)m[0];
+		cpu->row0[1] = (float)m[2];
+		cpu->row0[2] = (float)m[4];
+		cpu->row1[0] = (float)m[1];
+		cpu->row1[1] = (float)m[3];
+		cpu->row1[2] = (float)m[5];
+		cpu->d2 = d2;
+		cpu->focus[0] = (float)fx;
+		cpu->focus[1] = (float)fy;
+		cpu->focus[2] = mul;
+		*_cpu = cpu;
+		*_ok = true;
+		if (_opaque != NULL)
+			*_opaque = opaque;
+		return nullptr;
+	}
+	// SPDX-SnippetEnd
 	SkRuntimeShaderBuilder builder(effect);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -3945,63 +4112,7 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
 	builder.uniform("row0") = SkV3{ (float)m[0], (float)m[2], (float)m[4] };
 	builder.uniform("row1") = SkV3{ (float)m[1], (float)m[3], (float)m[5] };
 	builder.uniform("d2") = d2;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	// 7 Dec 2026 (audit 2.10): agg::gradient_radial_focus::update_values()
-	// in subpixels. A focus on or outside the circle has no gradient
-	// there; it is pulled inside, to 99 % of the radius, so the function
-	// stays defined (NaN-free) and the gradient reaches the far edge.
-	{
-		double r = floor(d2 * 16.0 + 0.5);
-		double fx = floor(focal.x * 16.0 + 0.5);
-		double fy = floor(focal.y * 16.0 + 0.5);
-		if (!isfinite(fx) || !isfinite(fy) || type != 4) {
-			fx = 0;
-			fy = 0;
-		}
-		double length = sqrt(fx * fx + fy * fy);
-		if (length > 0.99 * r) {
-			fx = floor(fx * 0.99 * r / length);
-			fy = floor(fy * 0.99 * r / length);
-		}
-		double d = r * r - (fx * fx + fy * fy);
-		if (d == 0) {
-			if (fx != 0)
-				fx += fx < 0 ? 1 : -1;
-			if (fy != 0)
-				fy += fy < 0 ? 1 : -1;
-			d = r * r - (fx * fx + fy * fy);
-		}
-		float mul = d != 0 ? (float)(r / d) : 0.0f;
-		builder.uniform("focus") = SkV3{ (float)fx, (float)fy, mul };
-		// 7 Dec 2026 (Skia CPU): the same uniforms for the C++ blend of a
-		// raster target, with Painter's ramp (also for two stops: the
-		// entries are the same, computed once here)
-		if (_cpu != NULL && fTarget->IsRaster()) {
-			std::shared_ptr<r5_raster_gradient> cpu;
-			try {
-				cpu = std::make_shared<r5_raster_gradient>();
-			} catch (...) {
-			}
-			if (cpu != nullptr) {
-				cpu->type = type;
-				cpu->row0[0] = (float)m[0];
-				cpu->row0[1] = (float)m[2];
-				cpu->row0[2] = (float)m[4];
-				cpu->row1[0] = (float)m[1];
-				cpu->row1[1] = (float)m[3];
-				cpu->row1[2] = (float)m[5];
-				cpu->d2 = d2;
-				cpu->focus[0] = (float)fx;
-				cpu->focus[1] = (float)fy;
-				cpu->focus[2] = mul;
-				memcpy(cpu->ramp, colors, sizeof(cpu->ramp));
-			}
-			*_cpu = cpu;
-		}
-	}
-	// SPDX-SnippetEnd
+	builder.uniform("focus") = SkV3{ (float)fx, (float)fy, mul };
 	sk_sp<SkShader> shader = builder.makeShader();
 	*_ok = shader != nullptr;
 	// SPDX-SnippetBegin
@@ -4086,7 +4197,7 @@ SkiaPainter::_RasterComposite(const SkIRect& bounds,
 		blend.hasMask = 1;
 	}
 	SkBitmap colorBits;
-	if (source.colors != nullptr
+	if ((source.colors != nullptr || source.cpuGradient != nullptr)
 		&& (source.useColors || source.special != 0)) {
 		if (source.cpuGradient != nullptr)
 			blend.gradient = source.cpuGradient.get();

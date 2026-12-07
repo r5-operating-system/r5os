@@ -155,6 +155,18 @@ public:
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	// 7 Dec 2026 (review of #4939, finding 8): area (screen pixels) is what
+	// the caller draws into; a raster target's scratch covers only that
+	// (grown when needed, never larger than the window), a GPU target's
+	// the whole window as before. ScratchRect() turns a screen rectangle
+	// into the scratch's own pixels.
+			SkSurface*			Scratch(bool lcd, const SkIRect& area);
+			SkIRect				ScratchRect(const SkSurface* scratch,
+									const SkIRect& screen) const;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// 7 Dec 2026 (Skia CPU): what was drawn into rect of a scratch
 	// surface, as an image. A raster target wraps the scratch memory (no
 	// copy): use the image before the scratch is drawn into again.
@@ -265,6 +277,12 @@ protected:
 			sk_sp<SkSurface>	fScratch;
 			sk_sp<SkSurface>	fScratchLcd;
 			bool				fScratchLcdRGB;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+			SkIPoint			fScratchOrigin = { 0, 0 };
+			SkIPoint			fScratchLcdOrigin = { 0, 0 };
+	// SPDX-SnippetEnd
 			int32				fLeft;
 			int32				fTop;
 			int32				fWidth;
@@ -518,6 +536,10 @@ private:
 				// 7 Dec 2026 (Skia CPU): the gradient of colors for the
 				// C++ blend of a raster target (SkiaRasterBlend.h)
 				std::shared_ptr<r5_raster_gradient>	cpuGradient;
+				// review of #4939, finding 9: with cpuGradient, colors is
+				// not made; _Composite() makes it from this when it draws
+				// with the shader after all
+				const BGradient*	gradient = NULL;
 				// SPDX-SnippetEnd
 				float				destOrigin[2];
 				float				srcSize[2];
