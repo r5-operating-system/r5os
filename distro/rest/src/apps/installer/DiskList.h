@@ -1,0 +1,130 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+#ifndef DISK_LIST_H
+#define DISK_LIST_H
+
+
+#include <DiskDeviceDefs.h>
+#include <ObjectList.h>
+#include <String.h>
+
+
+class BBitmap;
+class BDiskDevice;
+class BPartition;
+
+
+// One card on "Choose a partition": a partition, or free space between
+// partitions (docs/design/INSTALLER.md, P9).
+struct InstallPartition {
+								InstallPartition();
+
+			partition_id		id;
+				// -1 for free space
+			partition_id		parent;
+				// the partitioning system the free space belongs to
+			off_t				offset;
+			off_t				size;
+			BString				title;
+			BString				name;
+				// the volume's own name, empty when it has none; the erase
+				// alert names the partition by it
+			bool				freeSpace;
+			bool				selectable;
+			bool				hasFiles;
+				// something that will be erased: a file system, or contents
+				// that cannot be read (encrypted, or not known to R5)
+};
+
+
+// One card on "Choose a disk" (P7).
+struct InstallDisk {
+								InstallDisk();
+								~InstallDisk();
+
+			partition_id		id;
+			BString				name;
+			BString				model;
+				// the device's own name (BPartition::Name() of the device,
+				// B_GET_DEVICE_NAME), as DriveSetup shows it; may be empty
+			BString				path;
+			off_t				size;
+			BString				contents;
+			bool				hasWindows;
+			bool				otherSystem;
+				// Windows, Linux, macOS or another system: until R5 adds its own
+				// start entry (step 3) only erasing works on this disk
+			bool				hasESP;
+				// a GUID partition map with an EFI system partition
+			bool				selectable;
+			float				systemFraction;
+			float				usedFraction;
+			BBitmap*			icon;
+			BObjectList<InstallPartition, true> partitions;
+};
+
+
+class DiskList {
+public:
+								DiskList();
+
+			status_t			Scan(float iconSide);
+			int32				CountDisks() const;
+			InstallDisk*		DiskAt(int32 index) const;
+			InstallDisk*		DiskWithID(partition_id id) const;
+			partition_id		SourcePartition() const
+									{ return fSource; }
+			off_t				MinimumSize() const
+									{ return fMinimumSize; }
+
+private:
+			BObjectList<InstallDisk, true> fDisks;
+			partition_id		fSource;
+			off_t				fMinimumSize;
+};
+
+
+// The GPT type name of an EFI system partition. Haiku has no public
+// constant for it: kPartitionTypeEFI is the GUID partition map itself.
+extern const char* kInstallEFIType;
+
+// The EFI system partition (FAT) of a disk with a GUID partition map, or -1.
+partition_id install_find_esp(BDiskDevice& device);
+// True when Windows, Linux, macOS or another system is on the disk. When
+// the disk's EFI partition is mounted, its start files count too
+// (install_esp_has_other_system()).
+bool install_has_other_system(BDiskDevice& device);
+// True when the file is a boot loader of Haiku's family, Haiku's or R5's:
+// its data hold "Haiku Boot Loader". R5 may replace such a loader; it
+// starts every Haiku and R5 volume from its menu.
+bool install_is_haiku_loader(const char* path);
+// True when the EFI partition mounted at  mountPoint holds the start
+// files of another system: a folder under EFI other than BOOT (Microsoft,
+// ubuntu, ...), or a fallback loader in EFI/BOOT (BOOTX64.EFI and the like)
+// that is not of Haiku's family.  windows is set when the folder is Microsoft's. This
+// sees a Windows that is not mounted and has no reserved or recovery
+// partition, which the partition types alone do not.
+bool install_esp_has_other_system(const char* mountPoint, bool* windows);
+// True when R5 may format this partition: writable, no partitions inside,
+// BFS or no file system with no type or the BFS type, and not a start,
+// reserved or recovery partition. The window greys the other cards and the
+// worker checks it again before it writes. The size is not checked.
+bool install_partition_usable(BPartition* partition);
+// The smallest disk or partition R5 is installed on (4 GB).
+off_t install_minimum_floor();
+// Up to the next 1 MiB boundary, as Windows and Linux align partitions.
+off_t install_align_up(off_t offset);
+
+// Haiku's string_for_size(), as DriveSetup and Tracker show a size.
+BString install_size_string(off_t bytes);
+// "Samsung SSD 980 · " before \a rest, or \a rest alone when the disk gives
+// no model name (owner, 7 Dec 2026).
+BString install_with_model(const InstallDisk* disk, const BString& rest);
+// "Samsung SSD 980, 476.9 GiB", or the size alone: the parenthesis of the
+// erase alert.
+BString install_disk_detail(const InstallDisk* disk);
+
+
+#endif	// DISK_LIST_H

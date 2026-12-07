@@ -149,7 +149,7 @@ private:
 BTextField::BTextField(const char* name, BMessage* message)
 	:
 	BControl(name, NULL, message, B_WILL_DRAW | B_FRAME_EVENTS
-		| B_FULL_UPDATE_ON_RESIZE),
+		| B_FULL_UPDATE_ON_RESIZE | B_TRANSPARENT_BACKGROUND),
 	fTextView(NULL),
 	fModification(NULL),
 	fCompact(false)
@@ -322,12 +322,8 @@ BTextField::Draw(BRect updateRect)
 	float u = unit();
 	float ring = ring_width();
 	BRect field = bounds.InsetByCopy(ring, ring);
-	rgb_color parent = Parent() != NULL ? Parent()->ViewColor()
-		: ui_color(B_PANEL_BACKGROUND_COLOR);
-	if (parent == B_TRANSPARENT_COLOR)
-		parent = ui_color(B_PANEL_BACKGROUND_COLOR);
-	SetHighColor(parent);
-	FillRect(bounds);
+	// Around the frame the parent shows, glass too, as in
+	// BPasswordControl (B_TRANSPARENT_BACKGROUND).
 
 	rgb_color border = tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
 		B_DARKEN_3_TINT);

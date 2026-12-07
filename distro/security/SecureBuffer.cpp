@@ -10,6 +10,8 @@
 
 #include "monocypher/monocypher.h"
 
+#include <Message.h>
+
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -209,6 +211,29 @@ BSecureBuffer::WipeMemory(void* data, size_t size)
 {
 	if (data != NULL && size > 0)
 		crypto_wipe(data, size);
+}
+
+
+/*!	A BMessage frees the data of a field without wiping it, and
+	RemoveName() alone leaves a password in freed memory. This wipes each
+	value of the field in place, whatever its type, then removes it.
+*/
+/* static */ void
+BSecureBuffer::WipeMessageField(BMessage& message, const char* name)
+{
+	if (name == NULL)
+		return;
+	type_code type;
+	int32 count;
+	if (message.GetInfo(name, &type, &count) != B_OK)
+		return;
+	for (int32 i = 0; i < count; i++) {
+		const void* data = NULL;
+		ssize_t size = 0;
+		if (message.FindData(name, type, i, &data, &size) == B_OK)
+			WipeMemory(const_cast<void*>(data), (size_t)size);
+	}
+	message.RemoveName(name);
 }
 
 

@@ -57,8 +57,14 @@ public:
 	virtual	BSize				MaxSize();
 	virtual	BSize				PreferredSize();
 
+			// A red button for an action that cannot be undone, such as
+			// the installer's "Erase and install" (7 Dec 2026).
+			void				SetDestructive(bool destructive);
+			bool				IsDestructive() const;
+
 private:
 			void				_Init();
+			BRect				_FaceFrame() const;
 
 	virtual	void				_ReservedAccentButton1();
 	virtual	void				_ReservedAccentButton2();
@@ -69,6 +75,7 @@ private:
 			BAccentButton&		operator=(const BAccentButton&);
 
 			bool				fHover;
+			// _reserved[0] is the destructive flag (SetDestructive()).
 			uint32				_reserved[4];
 };
 
