@@ -123,63 +123,17 @@ ascent_of(const BFont& font)
 }
 
 
-static rgb_color
-card_base()
+BCard*
+install_card(const char* name, float padX, float padY)
 {
-	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
-	if (!panel.IsLight())
-		return mix_color(panel, make_color(255, 255, 255), 14);
-	return ui_color(B_DOCUMENT_BACKGROUND_COLOR);
-}
-
-
-// #pragma mark - InstallCard
-
-
-InstallCard::InstallCard(const char* name, float padX, float padY)
-	:
-	BView(name, B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE)
-{
-	BGroupLayout* layout = new BGroupLayout(B_VERTICAL, install_px(6));
-	SetLayout(layout);
-	layout->SetInsets(install_px(padX), install_px(padY), install_px(padX),
-		install_px(padY));
-}
-
-
-void
-InstallCard::AttachedToWindow()
-{
-	BView::AttachedToWindow();
-	SetViewColor(card_base());
-	SetLowColor(card_base());
-}
-
-
-void
-InstallCard::Draw(BRect updateRect)
-{
-	(void)updateRect;
-	BRect bounds = Bounds();
-	float radius = theme_corner_radius(B_THEME_CORNER_CARD);
-	if (radius > 0) {
-		SetHighColor(Parent() != NULL ? Parent()->ViewColor()
-			: ui_color(B_PANEL_BACKGROUND_COLOR));
-		FillRect(bounds);
-		SetHighColor(card_base());
-		FillRoundRect(bounds, radius, radius);
+	BCard* card = new BCard(name, B_CARD_DOCUMENT, B_VERTICAL);
+	BGroupLayout* layout = dynamic_cast<BGroupLayout*>(card->GetLayout());
+	if (layout != NULL) {
+		layout->SetSpacing(install_px(6));
+		layout->SetInsets(install_px(padX), install_px(padY),
+			install_px(padX), install_px(padY));
 	}
-	SetHighColor(tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
-		B_DARKEN_2_TINT));
-	StrokeRoundRect(bounds, radius, radius);
-}
-
-
-void
-InstallCard::FrameResized(float width, float height)
-{
-	BView::FrameResized(width, height);
-	Invalidate();
+	return card;
 }
 
 

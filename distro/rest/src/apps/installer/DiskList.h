@@ -86,7 +86,7 @@ bool install_has_other_system(BDiskDevice& device);
 // Up to the next 1 MiB boundary, as Windows and Linux align partitions.
 off_t install_align_up(off_t offset);
 
-// "512 GB", "1 TB", "260 MB", "2.1 GB": decimal units, as on the disk's box.
+// Haiku's string_for_size(), as DriveSetup and Tracker show a size.
 BString install_size_string(off_t bytes);
 
 

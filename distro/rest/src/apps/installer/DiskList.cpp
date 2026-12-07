@@ -23,6 +23,7 @@
 #include <Partition.h>
 #include <PartitioningInfo.h>
 #include <Path.h>
+#include <StringForSize.h>
 #include <Volume.h>
 
 #include "InstallLog.h"
@@ -44,20 +45,10 @@ static const off_t kEFISize = 256LL * 1024 * 1024;
 BString
 install_size_string(off_t bytes)
 {
-	static const char* const kUnits[] = { "KB", "MB", "GB", "TB" };
-	double value = (double)bytes / 1000.0;
-	int32 unit = 0;
-	while (value >= 1000.0 && unit < 3) {
-		value /= 1000.0;
-		unit++;
-	}
-	BString text;
-	if (value < 10.0 && (value - (int64)value) >= 0.05)
-		text.SetToFormat("%.1f %s", value, kUnits[unit]);
-	else
-		text.SetToFormat("%" B_PRId64 " %s", (int64)(value + 0.5),
-			kUnits[unit]);
-	return text;
+	// Haiku's own notation, the same as DriveSetup and Tracker (owner,
+	// 7 Dec 2026).
+	char text[64];
+	return BString(string_for_size((double)bytes, text, sizeof(text)));
 }
 
 

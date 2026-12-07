@@ -24,6 +24,7 @@
 
 #include "Card.h"
 
+#include "CardDrawing.h"
 #include "R5ModernStyle.h"
 
 #include <InterfaceDefs.h>
@@ -52,9 +53,7 @@ card_fill(card_style style)
 	if (style == B_CARD_PANEL) {
 		return tint_color(panel, B_DARKEN_1_TINT);
 	}
-	if (!panel.IsLight())
-		return mix_color(panel, make_color(255, 255, 255), 14);
-	return ui_color(B_DOCUMENT_BACKGROUND_COLOR);
+	return r5ui_card_face();
 }
 
 
@@ -224,13 +223,7 @@ BCard::Draw(BRect updateRect)
 {
 	(void)updateRect;
 	BRect bounds = Bounds();
-	rgb_color backdrop = ui_color(B_PANEL_BACKGROUND_COLOR);
-	if (Parent() != NULL) {
-		rgb_color parentColor = Parent()->ViewColor();
-		if (parentColor.alpha > 0)
-			backdrop = parentColor;
-	}
-	SetHighColor(backdrop);
+	SetHighColor(r5ui_card_backdrop(this));
 	FillRect(bounds);
 	// R5 Modern: the mockup's round card (8 at 12 points); R5 and Classic
 	// are square (0 px)

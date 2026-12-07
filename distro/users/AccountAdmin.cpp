@@ -258,25 +258,6 @@ current_user_is_admin()
 }
 
 
-static bool
-valid_username(const char* name)
-{
-	if (name == NULL || name[0] == '\0' || strlen(name) > 31)
-		return false;
-	if (!islower((unsigned char)name[0]) && name[0] != '_')
-		return false;
-	// The guest account's name is reserved.
-	if (strcmp(name, kGuestAccountName) == 0)
-		return false;
-	for (const char* p = name; *p != '\0'; p++) {
-		if (!islower((unsigned char)*p) && !isdigit((unsigned char)*p)
-			&& *p != '_' && *p != '-')
-			return false;
-	}
-	return true;
-}
-
-
 static status_t
 run_argv(char** argv, BString& errorText)
 {
@@ -2150,7 +2131,7 @@ create_account(const char* name, const char* real, const char* password,
 		error = B_TRANSLATE("Type a password.");
 		return B_BAD_VALUE;
 	}
-	if (!valid_username(name)) {
+	if (!r5_admin_valid_login_name(name)) {
 		error = B_TRANSLATE("Use a lowercase username of letters, digits, underscore "
 			"or hyphen.");
 		return B_BAD_VALUE;

@@ -43,6 +43,7 @@
 #include <ChoiceCard.h>
 #include <Note.h>
 #include <PasswordControl.h>
+#include <R5Admin.h>
 #include <R5IconView.h>
 #include <TextField.h>
 #include <WindowEffects.h>
@@ -138,49 +139,15 @@ remove_children(BView* parent)
 
 // A login name as Users & Accounts accepts it: a lowercase letter first,
 // then lowercase letters, digits, "-" and "_", at most 32 characters.
-static bool
-valid_username(const char* name)
-{
-	size_t length = strlen(name);
-	if (length == 0 || length > 32 || !islower((unsigned char)name[0]))
-		return false;
-	for (size_t i = 0; i < length; i++) {
-		unsigned char c = name[i];
-		if (!islower(c) && !isdigit(c) && c != '-' && c != '_')
-			return false;
-	}
-	static const char* kReserved[] = { "root", "user", "sshd", "ftp",
-		"nobody", "guest", "shared" };
-	for (size_t i = 0; i < sizeof(kReserved) / sizeof(kReserved[0]); i++) {
-		if (strcmp(name, kReserved[i]) == 0)
-			return false;
-	}
-	return true;
-}
-
-
-// "Nick Rusman" suggests "nick": the first word, lowercase ASCII letters
-// and digits only.
+// The login rule and the suggestion are libr5admin's, as in Settings and
+// Sign in (r5_admin_valid_login_name(), r5_admin_suggest_login_name()).
 static BString
 suggest_username(const char* realName)
 {
-	BString result;
-	for (const char* c = realName; *c != '\0'; c++) {
-		if (*c == ' ') {
-			if (result.Length() > 0)
-				break;
-			continue;
-		}
-		unsigned char ch = *c;
-		if (ch >= 0x80)
-			continue;
-		ch = tolower(ch);
-		if (islower(ch) || (isdigit(ch) && result.Length() > 0))
-			result << (char)ch;
-		if (result.Length() >= 32)
-			break;
-	}
-	return result;
+	char buffer[32];
+	if (r5_admin_suggest_login_name(realName, buffer, sizeof(buffer)) != B_OK)
+		return BString();
+	return BString(buffer);
 }
 
 
@@ -457,7 +424,7 @@ InstallWindow::_BuildOverview()
 {
 	// T10, T13, P14, P21. Install is gray until the backup is ticked.
 	fOverview = new InstallOverviewList();
-	InstallCard* listCard = new InstallCard("overviewCard", 16, 2);
+	BCard* listCard = install_card("overviewCard", 16, 2);
 	listCard->AddChild(fOverview);
 
 	fBackupTick = new BCheckBox("backup",
@@ -465,7 +432,7 @@ InstallWindow::_BuildOverview()
 		new BMessage(kMsgBackupTicked));
 	BFont tickFont = install_font(13, true);
 	fBackupTick->SetFont(&tickFont);
-	InstallCard* tickCard = new InstallCard("backupCard", 16, 12);
+	BCard* tickCard = install_card("backupCard", 16, 12);
 	tickCard->AddChild(fBackupTick);
 
 	// Owner, 7 Dec 2026: started from Try R5, the overview says when
@@ -536,7 +503,7 @@ InstallWindow::_BuildDone()
 	text->SetFont(&textFont);
 	text->SetHighColor(install_mid_text());
 
-	InstallCard* card = new InstallCard("doneCard", 18, 18);
+	BCard* card = install_card("doneCard", 18, 18);
 	BGroupLayout* cardLayout = dynamic_cast<BGroupLayout*>(card->GetLayout());
 	if (cardLayout != NULL) {
 		cardLayout->SetOrientation(B_HORIZONTAL);
@@ -574,7 +541,7 @@ InstallWindow::_BuildBefore()
 	text->AddParagraph(B_TRANSLATE("After the installation, What's new in "
 		"Settings tells you what changed in this version."));
 
-	InstallCard* card = new InstallCard("beforeCard", 18, 16);
+	BCard* card = install_card("beforeCard", 18, 16);
 	card->AddChild(text);
 
 	BView* view = new BView("before", 0);
@@ -1060,7 +1027,7 @@ InstallWindow::_AccountIsValid() const
 {
 	BString name(fNameField->Text());
 	name.Trim();
-	return name.Length() > 0 && valid_username(fUsernameField->Text())
+	return name.Length() > 0 && r5_admin_valid_login_name(fUsernameField->Text())
 		&& fPasswordField->Text()[0] != '\0'
 		&& strcmp(fPasswordField->Text(), fConfirmField->Text()) == 0;
 }

@@ -24,6 +24,8 @@ FILES = (
     "Sidebar.h",
     "ActionCard.cpp",
     "ActionCard.h",
+    "CardDrawing.cpp",
+    "CardDrawing.h",
     "ChoiceCard.cpp",
     "ChoiceCard.h",
     "PageHeader.cpp",

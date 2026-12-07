@@ -17,6 +17,7 @@
 #include <View.h>
 #include <Window.h>
 
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -863,4 +864,59 @@ r5_admin_new_input_filter()
 {
 	return new(std::nothrow) BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE,
 		r5_admin_input_filter);
+}
+
+
+// #pragma mark - Login names
+
+
+bool
+r5_admin_valid_login_name(const char* name)
+{
+	if (name == NULL || name[0] == '\0' || strlen(name) > 31)
+		return false;
+	if (!islower((unsigned char)name[0]) && name[0] != '_')
+		return false;
+	for (const char* c = name; *c != '\0'; c++) {
+		unsigned char ch = (unsigned char)*c;
+		if (!(ch < 0x80 && (islower(ch) || isdigit(ch))) && ch != '_'
+			&& ch != '-')
+			return false;
+	}
+	static const char* const kReserved[] = { "root", "sshd", "ftp",
+		"nobody", "guest", "shared" };
+	for (size_t i = 0; i < sizeof(kReserved) / sizeof(kReserved[0]); i++) {
+		if (strcmp(name, kReserved[i]) == 0)
+			return false;
+	}
+	return true;
+}
+
+
+status_t
+r5_admin_suggest_login_name(const char* realName, char* name, size_t size)
+{
+	if (name == NULL || size == 0)
+		return B_BAD_VALUE;
+	name[0] = '\0';
+	if (realName == NULL)
+		return B_BAD_VALUE;
+	size_t length = 0;
+	size_t limit = size - 1 < 24 ? size - 1 : 24;
+	for (const char* c = realName; *c != '\0' && length < limit; c++) {
+		unsigned char ch = (unsigned char)*c;
+		if (isspace(ch)) {
+			if (length > 0)
+				break;
+			continue;
+		}
+		if (ch >= 0x80)
+			continue;
+		if (isalpha(ch))
+			name[length++] = (char)tolower(ch);
+		else if (isdigit(ch) && length > 0)
+			name[length++] = (char)ch;
+	}
+	name[length] = '\0';
+	return length > 0 ? B_OK : B_BAD_VALUE;
 }

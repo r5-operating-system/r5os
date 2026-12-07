@@ -12,6 +12,7 @@
 #define INSTALL_VIEWS_H
 
 
+#include <Card.h>
 #include <ObjectList.h>
 #include <String.h>
 #include <View.h>
@@ -36,17 +37,11 @@ BBitmap*	install_pebble(float side);
 BBitmap*	install_system_icon(const char* name, float side);
 
 
-// The white card of the mockup (".card"): the document colour with the
-// border BChoiceCard uses, square in the R5 look. Holds a group layout.
-class InstallCard : public BView {
-public:
-								InstallCard(const char* name,
-									float padX, float padY);
-
-	virtual	void				AttachedToWindow();
-	virtual	void				Draw(BRect updateRect);
-	virtual	void				FrameResized(float width, float height);
-};
+// The white card of the mockup (".card"): libr5ui's BCard
+// (B_CARD_DOCUMENT) with a vertical group layout, its insets in mockup
+// pixels at 12 points.
+BAppearanceKit::BCard*	install_card(const char* name, float padX,
+							float padY);
 
 
 // Paragraphs of wrapped text with the mockup's line height (1.55) and a

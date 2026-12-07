@@ -187,4 +187,20 @@ private:
 }	// namespace BAdminKit
 
 
+// Added 7 Dec 2026 (the R5 installer). The rule for the login name of a
+// person, the same in Settings, Sign in, sudo_server and the installer: 1 to
+// 31 characters, small letters, digits, "_" and "-", starting with a small
+// letter or "_". The system logins root, sshd, ftp and nobody, and guest and
+// shared, are refused. It does not look whether the name is taken.
+bool		r5_admin_valid_login_name(const char* name);
+
+// Added 7 Dec 2026. A login name made from a real name: the first word,
+// small ASCII letters and digits only, at most 24 characters ("Nick Rusman"
+// gives "nick"). It does not look whether the name is taken. B_OK with the
+// name in "name"; B_BAD_VALUE when the real name gives no letter or "size"
+// is 0, with "name" empty.
+status_t	r5_admin_suggest_login_name(const char* realName, char* name,
+				size_t size);
+
+
 #endif	// R5_ADMIN_H

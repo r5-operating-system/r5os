@@ -23,7 +23,6 @@ class BCheckBox;
 class BStringView;
 class BTextView;
 class BView;
-class InstallCard;
 class InstallHeader;
 class InstallOverviewList;
 class InstallProgress;

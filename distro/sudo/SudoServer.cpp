@@ -509,29 +509,6 @@ handle_finish_install(const char* sourceRoot, const char* targetRoot)
 static const char* const kInstallHome = "/boot/home";
 
 
-static bool
-valid_login_name(const char* login)
-{
-	if (login == NULL || login[0] == '\0' || strlen(login) > 32)
-		return false;
-	if (!(islower((unsigned char)login[0]) || login[0] == '_'))
-		return false;
-	for (const char* c = login; *c != '\0'; c++) {
-		if (!(islower((unsigned char)*c) || isdigit((unsigned char)*c)
-				|| *c == '_' || *c == '-'))
-			return false;
-	}
-	// System logins are not people (AGENTS.md, Multi-user).
-	static const char* const kReserved[] = { "root", "sshd", "ftp",
-		"nobody", "guest", "admin", NULL };
-	for (int32 i = 0; kReserved[i] != NULL; i++) {
-		if (strcmp(login, kReserved[i]) == 0)
-			return false;
-	}
-	return true;
-}
-
-
 static status_t
 read_lines(const char* path, BStringList& lines)
 {
@@ -621,7 +598,7 @@ handle_install_account(const char* targetRoot, const char* login,
 	if (targetStat.st_dev == bootStat.st_dev)
 		return B_NOT_ALLOWED;
 
-	if (!valid_login_name(login)) {
+	if (!r5_admin_valid_login_name(login)) {
 		error = "The username can only have small letters, digits, - and _.";
 		return B_BAD_VALUE;
 	}

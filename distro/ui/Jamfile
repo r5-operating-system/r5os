@@ -35,6 +35,7 @@ SharedLibrary [ MultiArchDefaultGristFiles libr5ui.so ] :
 	SidebarItem.cpp
 	Sidebar.cpp
 	ActionCard.cpp
+	CardDrawing.cpp
 	ChoiceCard.cpp
 	PageHeader.cpp
 	ScreenArrangement.cpp

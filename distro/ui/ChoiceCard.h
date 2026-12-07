@@ -56,9 +56,8 @@ public:
 
 			void				SetSummary(const char* summary);
 			const char*			Summary() const;
-			// The BControl call: the card keeps a copy and draws it 1:1 at
-			// the left. The flags are not used (the card draws its own
-			// disabled look).
+			// The BControl call, as BButton's: BControl keeps the icon and
+			// its gray copy; the card draws it 1:1 at the left.
 	virtual	status_t			SetIcon(const BBitmap* icon, uint32 flags = 0);
 			void				SetShowsMarker(bool marker);
 			bool				ShowsMarker() const;

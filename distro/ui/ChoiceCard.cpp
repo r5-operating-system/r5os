@@ -24,6 +24,7 @@
 
 #include "ChoiceCard.h"
 
+#include "CardDrawing.h"
 #include "R5ModernStyle.h"
 #include "R5UI.h"
 
@@ -66,7 +67,6 @@ px(float value)
 struct BChoiceCard::Data {
 	BString		summary;
 	BString		tag;
-	BBitmap*	icon;
 	bool		marker;
 	bool		hover;
 	bool		pressed;
@@ -78,7 +78,6 @@ struct BChoiceCard::Data {
 
 	Data()
 		:
-		icon(NULL),
 		marker(false),
 		hover(false),
 		pressed(false),
@@ -87,11 +86,6 @@ struct BChoiceCard::Data {
 		lineCount(0),
 		wrapWidth(-1)
 	{
-	}
-
-	~Data()
-	{
-		delete icon;
 	}
 };
 
@@ -129,46 +123,6 @@ metrics_for(bool marker)
 }
 
 
-static int32
-wrap(const BString& text, const BFont& font, float width, BString* lines,
-	int32 maxLines)
-{
-	int32 count = 0;
-	if (text.Length() == 0)
-		return 0;
-	if (width < 20)
-		width = 20;
-	BString rest(text);
-	while (rest.Length() > 0 && count < maxLines) {
-		BString line;
-		while (rest.Length() > 0) {
-			int32 cut = rest.FindFirst(' ');
-			BString word(rest);
-			if (cut >= 0)
-				word.Truncate(cut);
-			BString next(line);
-			if (next.Length() > 0)
-				next << ' ';
-			next << word;
-			if (line.Length() > 0 && font.StringWidth(next.String()) > width)
-				break;
-			line = next;
-			if (cut < 0)
-				rest = "";
-			else
-				rest.Remove(0, cut + 1);
-		}
-		if (count == maxLines - 1 && rest.Length() > 0) {
-			line << ' ' << rest;
-			font.TruncateString(&line, B_TRUNCATE_END, width);
-			rest = "";
-		}
-		lines[count++] = line;
-	}
-	return count;
-}
-
-
 BChoiceCard::BChoiceCard(const char* name, const char* title,
 	const char* summary, BMessage* message)
 	:
@@ -198,9 +152,16 @@ BChoiceCard::BChoiceCard(BMessage* archive)
 	fData->marker = archive->GetBool("r5:marker", false);
 	fData->system = archive->GetFloat("r5:system", -1);
 	fData->used = archive->GetFloat("r5:used", -1);
-	BMessage icon;
-	if (archive->FindMessage("r5:icon", &icon) == B_OK)
-		fData->icon = dynamic_cast<BBitmap*>(BBitmap::Instantiate(&icon));
+	// BControl does not archive its icon; the card keeps the plain one.
+	BMessage iconArchive;
+	if (archive->FindMessage("r5:icon", &iconArchive) == B_OK) {
+		BBitmap* icon = dynamic_cast<BBitmap*>(
+			BBitmap::Instantiate(&iconArchive));
+		if (icon != NULL) {
+			SetIcon(icon);
+			delete icon;
+		}
+	}
 }
 
 
@@ -248,10 +209,11 @@ BChoiceCard::Archive(BMessage* archive, bool deep) const
 			if (status == B_OK)
 				status = archive->AddFloat("r5:used", fData->used);
 		}
-		if (status == B_OK && deep && fData->icon != NULL) {
-			BMessage icon;
-			if (fData->icon->Archive(&icon) == B_OK)
-				status = archive->AddMessage("r5:icon", &icon);
+		const BBitmap* icon = IconBitmap(B_INACTIVE_ICON_BITMAP);
+		if (status == B_OK && deep && icon != NULL) {
+			BMessage iconArchive;
+			if (icon->Archive(&iconArchive) == B_OK)
+				status = archive->AddMessage("r5:icon", &iconArchive);
 		}
 	}
 	return status;
@@ -280,20 +242,15 @@ BChoiceCard::Summary() const
 status_t
 BChoiceCard::SetIcon(const BBitmap* icon, uint32 flags)
 {
-	(void)flags;
-	if (fData == NULL)
-		return B_NO_INIT;
-	delete fData->icon;
-	fData->icon = NULL;
-	if (icon != NULL) {
-		fData->icon = new(std::nothrow) BBitmap(icon);
-		if (fData->icon == NULL)
-			return B_NO_MEMORY;
-	}
-	fData->wrapWidth = -1;
+	// As BButton: BControl keeps the icon and makes the gray one for a
+	// card that is turned off.
+	status_t status = BControl::SetIcon(icon,
+		flags | B_CREATE_DISABLED_ICON_BITMAPS);
+	if (fData != NULL)
+		fData->wrapWidth = -1;
 	InvalidateLayout();
 	Invalidate();
-	return B_OK;
+	return status;
 }
 
 
@@ -434,15 +391,15 @@ BChoiceCard::_HeightFor(float width)
 	float textLeft = m.padX;
 	if (fData->marker)
 		textLeft += px(16) + m.gap;
-	else if (fData->icon != NULL)
+	else if (IconBitmap(B_INACTIVE_ICON_BITMAP) != NULL)
 		textLeft += px(40) + m.gap;
 	float textWidth = width - textLeft - m.padX;
 
 	BFont summary(be_plain_font);
 	summary.SetSize(m.summarySize);
 	if (fData->wrapWidth != textWidth) {
-		fData->lineCount = wrap(fData->summary, summary, textWidth,
-			fData->lines, kMaxSummaryLines);
+		fData->lineCount = r5ui_wrap_text(fData->summary.String(), summary,
+			std::max(textWidth, 20.0f), fData->lines, kMaxSummaryLines);
 		fData->wrapWidth = textWidth;
 	}
 
@@ -460,7 +417,7 @@ BChoiceCard::_HeightFor(float width)
 	if (fData->used >= 0)
 		height += px(6) + px(8);
 	height += 2 * m.padY;
-	if (!fData->marker && fData->icon != NULL)
+	if (!fData->marker && IconBitmap(B_INACTIVE_ICON_BITMAP) != NULL)
 		height = std::max(height, px(40) + 2 * m.padY);
 	return ceilf(height);
 }
@@ -477,15 +434,8 @@ BChoiceCard::Draw(BRect updateRect)
 	float u = unit();
 
 	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
-	rgb_color backdrop = panel;
-	if (Parent() != NULL) {
-		rgb_color parentColor = Parent()->ViewColor();
-		if (parentColor.alpha > 0 && parentColor != B_TRANSPARENT_COLOR)
-			backdrop = parentColor;
-	}
-	rgb_color base = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
-	if (!panel.IsLight())
-		base = mix_color(panel, make_color(255, 255, 255), 14);
+	rgb_color backdrop = r5ui_card_backdrop(this);
+	rgb_color base = r5ui_card_face();
 	rgb_color text = ui_color(B_DOCUMENT_TEXT_COLOR);
 	rgb_color second = mix_color(base, text, 165);
 	rgb_color accent = ui_color(B_STATUS_BAR_COLOR);
@@ -535,16 +485,16 @@ BChoiceCard::Draw(BRect updateRect)
 		be_control_look->DrawRadioButton(this, radio, updateRect, base,
 			flags);
 		x += px(16) + m.gap;
-	} else if (fData->icon != NULL) {
+	} else if (IconBitmap(B_INACTIVE_ICON_BITMAP) != NULL) {
+		const BBitmap* icon = IconBitmap(B_INACTIVE_ICON_BITMAP
+			| (enabled ? 0 : B_DISABLED_ICON_BITMAP));
+		if (icon == NULL)
+			icon = IconBitmap(B_INACTIVE_ICON_BITMAP);
 		float iconTop = floorf((bounds.Height() - px(40)) / 2);
 		BRect dest(x, iconTop, x + px(40) - 1, iconTop + px(40) - 1);
 		SetDrawingMode(B_OP_ALPHA);
-		if (!enabled) {
-			SetBlendingMode(B_CONSTANT_ALPHA, B_ALPHA_COMPOSITE);
-			SetHighColor(0, 0, 0, 128);
-		}
-		r5_draw_bitmap_1to1(this, fData->icon, dest);
 		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		r5_draw_bitmap_1to1(this, icon, dest);
 		SetDrawingMode(B_OP_COPY);
 		x += px(40) + m.gap;
 	}

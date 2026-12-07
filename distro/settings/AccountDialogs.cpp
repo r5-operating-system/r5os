@@ -384,44 +384,15 @@ account_draw_picture(BView* view, BRect circle, const BBitmap* photo,
 }
 
 
-bool
-account_valid_username(const char* name)
-{
-	// The rule Login checks (AccountAdmin.cpp, valid_username()).
-	if (name == NULL || name[0] == '\0' || strlen(name) > 31)
-		return false;
-	if (!islower((unsigned char)name[0]) && name[0] != '_')
-		return false;
-	for (const char* p = name; *p != '\0'; p++) {
-		if (!islower((unsigned char)*p) && !isdigit((unsigned char)*p)
-			&& *p != '_' && *p != '-')
-			return false;
-	}
-	return true;
-}
-
-
 BString
 account_suggest_username(const char* name)
 {
-	// The first word of the name, lower case, letters and numbers only.
+	// The first word of the name (r5_admin_suggest_login_name()), with a
+	// number when that login is taken here.
+	char buffer[32];
 	BString base;
-	if (name != NULL) {
-		for (const char* c = name; *c != '\0'; c++) {
-			unsigned char ch = (unsigned char)*c;
-			if (isspace(ch)) {
-				if (base.Length() > 0)
-					break;
-				continue;
-			}
-			if (isalpha(ch) && ch < 0x80)
-				base << (char)tolower(ch);
-			else if (isdigit(ch) && base.Length() > 0)
-				base << (char)ch;
-			if (base.Length() >= 24)
-				break;
-		}
-	}
+	if (r5_admin_suggest_login_name(name, buffer, sizeof(buffer)) == B_OK)
+		base = buffer;
 	if (base.Length() == 0)
 		return base;
 	BString suggestion(base);
@@ -1125,7 +1096,7 @@ AddAccountWindow::_Update()
 
 	bool nameOk = fName->Text()[0] != '\0'
 		&& strchr(fName->Text(), ':') == NULL;
-	bool userOk = account_valid_username(username);
+	bool userOk = r5_admin_valid_login_name(username);
 	bool userFree = userOk && getpwnam(username) == NULL;
 	if (username[0] == '\0')
 		fUserError->SetText(" ");

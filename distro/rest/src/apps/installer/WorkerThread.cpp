@@ -47,8 +47,10 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <sys/stat.h>
+// Haiku's private BCopyEngine (headers/private/storage), not the
+// installer's own "CopyEngine.h".
+#include <CopyEngine.h>
 #include <File.h>
-#include <fs_attr.h>
 #include <fs_volume.h>
 #include <PartitioningInfo.h>
 
@@ -1611,46 +1613,19 @@ WorkerThread::_CreateAccount(const BPath& targetDirectory,
 }
 
 
+/*!	One file with its attributes (the keymap's name is an attribute of
+	Key_map), through Haiku's BCopyEngine. A file already at \a targetPath
+	is replaced; a missing folder on the way is made.
+*/
 static status_t
 r5_copy_file(const char* sourcePath, const char* targetPath)
 {
-	BFile source(sourcePath, B_READ_ONLY);
-	status_t status = source.InitCheck();
-	if (status != B_OK)
-		return status;
 	BPath targetFile(targetPath);
 	BPath parent;
 	if (targetFile.GetParent(&parent) == B_OK)
 		create_directory(parent.Path(), 0755);
-	BFile target(targetPath, B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	if ((status = target.InitCheck()) != B_OK)
-		return status;
-	char buffer[16 * 1024];
-	for (;;) {
-		ssize_t bytesRead = source.Read(buffer, sizeof(buffer));
-		if (bytesRead < 0)
-			return (status_t)bytesRead;
-		if (bytesRead == 0)
-			break;
-		if (target.Write(buffer, bytesRead) != bytesRead)
-			return B_IO_ERROR;
-	}
-	// The keymap's name is an attribute of Key_map.
-	char attribute[B_ATTR_NAME_LENGTH];
-	while (source.GetNextAttrName(attribute) == B_OK) {
-		attr_info info;
-		if (source.GetAttrInfo(attribute, &info) != B_OK
-			|| info.size > 64 * 1024)
-			continue;
-		char* data = new(std::nothrow) char[info.size];
-		if (data == NULL)
-			continue;
-		if (source.ReadAttr(attribute, info.type, 0, data, info.size)
-				== info.size)
-			target.WriteAttr(attribute, info.type, 0, data, info.size);
-		delete[] data;
-	}
-	return target.Sync();
+	return BPrivate::BCopyEngine(BPrivate::BCopyEngine::UNLINK_DESTINATION)
+		.CopyEntry(sourcePath, targetPath);
 }
 
 

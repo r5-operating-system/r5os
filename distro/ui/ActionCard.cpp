@@ -24,6 +24,7 @@
 
 #include "ActionCard.h"
 
+#include "CardDrawing.h"
 #include "R5ModernStyle.h"
 #include "R5UI.h"
 
@@ -53,45 +54,6 @@ struct BActionCard::Data {
 
 
 static const char* kActionClassName = "BAppearanceKit::BActionCard";
-
-
-static void
-wrap_two(const BFont& font, const char* text, float width, BString& one,
-	BString& two)
-{
-	one = "";
-	two = "";
-	if (text == NULL || text[0] == '\0')
-		return;
-	BString rest(text);
-	int32 space = rest.FindFirst(' ');
-	BString trial;
-	while (rest.Length() > 0) {
-		int32 cut = rest.FindFirst(' ');
-		BString word(rest);
-		if (cut >= 0)
-			word.Truncate(cut);
-		BString next(one);
-		if (next.Length() > 0)
-			next << " ";
-		next << word;
-		if (one.Length() > 0 && font.StringWidth(next.String()) > width)
-			break;
-		one = next;
-		if (cut < 0) {
-			rest = "";
-			break;
-		}
-		rest.Remove(0, cut + 1);
-	}
-	if (rest.Length() > 0) {
-		two = rest;
-		if (font.StringWidth(two.String()) > width)
-			font.TruncateString(&two, B_TRUNCATE_END, width);
-	}
-	(void)trial;
-	(void)space;
-}
 
 
 BActionCard::BActionCard(const char* name, BMessage* message)
@@ -212,8 +174,7 @@ BActionCard::Draw(BRect updateRect)
 	if (IsFocus())
 		flags |= BControlLook::B_FOCUSED;
 	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
-	rgb_color base = panel.IsLight() ? ui_color(B_DOCUMENT_BACKGROUND_COLOR)
-		: mix_color(panel, make_color(255, 255, 255), 14);
+	rgb_color base = r5ui_card_face();
 	// The mockup's hover is #f5f9ff with a #0084ff border and a soft blue
 	// ring: the selection blue of the list, B_STATUS_BAR_COLOR.
 	rgb_color accent = ui_color(B_STATUS_BAR_COLOR);
@@ -222,13 +183,7 @@ BActionCard::Draw(BRect updateRect)
 	else if ((flags & BControlLook::B_HOVER) != 0)
 		base = mix_color(base, accent, 10);
 	SetLowColor(base);
-	rgb_color backdrop = panel;
-	if (Parent() != NULL) {
-		rgb_color parentColor = Parent()->ViewColor();
-		if (parentColor.alpha > 0)
-			backdrop = parentColor;
-	}
-	SetHighColor(backdrop);
+	SetHighColor(r5ui_card_backdrop(this));
 	FillRect(Bounds());
 	float radius = r5ui_modern_controls()
 		? roundf(be_plain_font->Size() * 8 / 12) : 0.0f;
@@ -553,7 +508,10 @@ BActionCard::_Layout(float width)
 		room = padX;
 	BFont body(be_plain_font);
 	body.SetSize(u * 12.0f);
-	wrap_two(body, fSummary.String(), room, fLineOne, fLineTwo);
+	BString lines[2];
+	r5ui_wrap_text(fSummary.String(), body, room, lines, 2);
+	fLineOne = lines[0];
+	fLineTwo = lines[1];
 	BFont titleFont(be_bold_font);
 	titleFont.SetSize(u * 15.0f);
 	font_height titleHeight;
