@@ -64,6 +64,7 @@ public:
 
 private:
 			void				_Init();
+			BRect				_FaceFrame() const;
 
 	virtual	void				_ReservedAccentButton1();
 	virtual	void				_ReservedAccentButton2();

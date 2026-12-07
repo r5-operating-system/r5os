@@ -33,6 +33,7 @@
 #include <LayoutBuilder.h>
 #include <List.h>
 #include <LocaleRoster.h>
+#include <Messenger.h>
 #include <NetworkDevice.h>
 #include <NetworkInterface.h>
 #include <NetworkRoster.h>
@@ -463,6 +464,11 @@ InstallWindow::_BuildOverview()
 		}
 	}
 	grid->SetColumnWeight(1, 1.0f);
+	// The Settings row has no Change button; every row is as high as the
+	// rows that have one.
+	float rowHeight = fOverviewChange[0]->MinSize().height;
+	for (int32 row = 0; row < 4; row++)
+		grid->SetMinRowHeight(row, rowHeight);
 
 	fBackupTick = new BCheckBox("backup",
 		B_TRANSLATE("I have a backup of my files"),
@@ -1251,19 +1257,26 @@ InstallWindow::_SettingsLine() const
 bool
 InstallWindow::_OtherProgramsOpen() const
 {
-	// Programs with a window of their own, other than the installer, the
-	// desktop and the start screen.
+	// The programs a person could have work in, sorted the way the
+	// registrar sorts them before a shutdown (TRoster::GetShutdownApps()):
+	// background applications and the servers in the system servers folder
+	// are left out. Of the rest only a program with a window on screen
+	// counts, so the desktop and the start screen do not.
 	static const char* kIgnored[] = {
 		"application/x-vnd.Be-TRAK",
 		"application/x-vnd.Be-TSKB",
 		"application/x-vnd.Haiku-FirstBootPrompt",
-		"application/x-vnd.Haiku-Installer",
 		"application/x-vnd.Haiku-Login"
 	};
+	BPath servers;
+	find_directory(B_SYSTEM_SERVERS_DIRECTORY, &servers);
+
 	BList teams;
 	be_roster->GetAppList(&teams);
 	for (int32 i = 0; i < teams.CountItems(); i++) {
 		team_id team = (team_id)(addr_t)teams.ItemAt(i);
+		if (team == be_app->Team())
+			continue;
 		app_info info;
 		if (be_roster->GetRunningAppInfo(team, &info) != B_OK)
 			continue;
@@ -1276,7 +1289,50 @@ InstallWindow::_OtherProgramsOpen() const
 				break;
 			}
 		}
-		if (!ignored)
+		if (ignored)
+			continue;
+		BPath folder;
+		if (servers.InitCheck() == B_OK && folder.SetTo(&info.ref) == B_OK
+			&& folder.GetParent(&folder) == B_OK
+			&& strcmp(folder.Path(), servers.Path()) == 0) {
+			continue;
+		}
+		if (_HasShownWindow(team))
+			return true;
+	}
+	return false;
+}
+
+
+/*static*/ bool
+InstallWindow::_HasShownWindow(team_id team)
+{
+	// Asked through the window scripting properties, as Haiku's hey does.
+	// A program that does not answer within the time counts as open.
+	const bigtime_t kTimeout = 250000;
+	BMessenger app(NULL, team);
+	if (!app.IsValid())
+		return false;
+
+	BMessage count(B_COUNT_PROPERTIES);
+	count.AddSpecifier("Window");
+	BMessage reply;
+	int32 windows = 0;
+	if (app.SendMessage(&count, &reply, kTimeout, kTimeout) != B_OK
+		|| reply.FindInt32("result", &windows) != B_OK) {
+		return true;
+	}
+	for (int32 index = 0; index < windows; index++) {
+		BMessage hidden(B_GET_PROPERTY);
+		hidden.AddSpecifier("Hidden");
+		hidden.AddSpecifier("Window", index);
+		BMessage answer;
+		bool isHidden = true;
+		if (app.SendMessage(&hidden, &answer, kTimeout, kTimeout) != B_OK
+			|| answer.FindBool("result", &isHidden) != B_OK) {
+			return true;
+		}
+		if (!isHidden)
 			return true;
 	}
 	return false;

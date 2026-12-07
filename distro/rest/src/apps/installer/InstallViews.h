@@ -90,6 +90,7 @@ public:
 									const BMessage* dragMessage);
 
 private:
+			void				_AdoptColors();
 			void				_Apply();
 
 			float				fSize;

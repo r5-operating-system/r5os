@@ -27,6 +27,7 @@
 #include "CardDrawing.h"
 #include "R5ModernStyle.h"
 
+#include <Control.h>
 #include <InterfaceDefs.h>
 #include <Layout.h>
 #include <Message.h>
@@ -152,6 +153,45 @@ follow_card_colors(BView* card, BView* parent, const card_colors& before)
 }
 
 
+// A control sets the panel colors on itself when it is made (BControl
+// does), so a check box or a text field label on a card drew its label on
+// a gray band inside the white card (Installer, 7 Dec 2026). When the card
+// is attached, a control that still has exactly those panel colors takes
+// the card's face; a later change of theme then follows the face as for
+// any other child. A control with colors of its own, and the controls of
+// a card inside the card, are left alone.
+static void
+controls_take_card_face(BView* card, BView* parent)
+{
+	card_colors face;
+	get_card_colors(card, face);
+	for (int32 i = 0; BView* child = parent->ChildAt(i); i++) {
+		if (dynamic_cast<BCard*>(child) != NULL
+			|| dynamic_cast<BTextView*>(child) != NULL) {
+			continue;
+		}
+		if (dynamic_cast<BControl*>(child) != NULL) {
+			float viewTint = B_NO_TINT;
+			float lowTint = B_NO_TINT;
+			if (child->ViewUIColor(&viewTint) == B_PANEL_BACKGROUND_COLOR
+				&& viewTint == B_NO_TINT
+				&& child->LowUIColor(&lowTint) == B_PANEL_BACKGROUND_COLOR
+				&& lowTint == B_NO_TINT) {
+				if (face.view != B_NO_COLOR)
+					child->SetViewUIColor(face.view, face.viewTint);
+				else
+					child->SetViewColor(face.viewColor);
+				if (face.low != B_NO_COLOR)
+					child->SetLowUIColor(face.low, face.lowTint);
+				else
+					child->SetLowColor(face.lowColor);
+				child->Invalidate();
+			}
+		}
+		controls_take_card_face(card, child);
+	}
+}
+
 static rgb_color
 card_border()
 {
@@ -259,6 +299,7 @@ void
 BCard::AllAttached()
 {
 	BView::AllAttached();
+	controls_take_card_face(this, this);
 	if (fStyle != B_CARD_DOCUMENT
 		|| ViewUIColor() == B_DOCUMENT_BACKGROUND_COLOR) {
 		return;

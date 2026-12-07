@@ -26,6 +26,7 @@
 
 #include "R5ModernStyle.h"
 
+#include <ControlLook.h>
 #include <Font.h>
 #include <InterfaceDefs.h>
 #include <LayoutUtils.h>
@@ -120,7 +121,7 @@ void
 BAccentButton::Draw(BRect updateRect)
 {
 	(void)updateRect;
-	BRect bounds = Bounds();
+	BRect bounds = _FaceFrame();
 	float u = unit();
 	// Round in R5 Modern; square in the R5 and Classic looks, as the
 	// other buttons and the cards there.
@@ -221,15 +222,21 @@ BAccentButton::MessageReceived(BMessage* message)
 void
 BAccentButton::GetPreferredSize(float* width, float* height)
 {
+	// As high as a plain BButton with the same label font, so an accent
+	// button and the buttons beside it line up (owner, 7 Dec 2026; it was
+	// 38 pixels at a 12 point font, taller than the others).
+	float buttonWidth = 0;
+	float buttonHeight = 0;
+	BButton::GetPreferredSize(&buttonWidth, &buttonHeight);
 	float u = unit();
 	BFont font;
 	GetFont(&font);
 	const char* label = Label();
 	float labelWidth = label != NULL ? font.StringWidth(label) : 0;
 	if (width != NULL)
-		*width = ceilf(labelWidth + 40.0f * u);
+		*width = std::max(ceilf(labelWidth + 40.0f * u), buttonWidth);
 	if (height != NULL)
-		*height = floorf(38.0f * u) - 1;
+		*height = buttonHeight;
 }
 
 
@@ -273,6 +280,30 @@ BAccentButton::_Init()
 	BFont font(be_bold_font);
 	font.SetSize(floorf(be_plain_font->Size() * 14.0f / 12.0f + 0.5f));
 	SetFont(&font);
+}
+
+
+// Where a plain BButton of this size draws its border: inside the control
+// look's button frame, less the one pixel edge outside that border. The
+// face fills this, so an accent button looks as high as a plain one that
+// has the same frame.
+BRect
+BAccentButton::_FaceFrame() const
+{
+	BRect frame = Bounds();
+	if (be_control_look == NULL)
+		return frame;
+	float left = 0;
+	float top = 0;
+	float right = 0;
+	float bottom = 0;
+	be_control_look->GetFrameInsets(BControlLook::B_BUTTON_FRAME, 0, left,
+		top, right, bottom);
+	frame.left += std::max(left - 1, 0.0f);
+	frame.top += std::max(top - 1, 0.0f);
+	frame.right -= std::max(right - 1, 0.0f);
+	frame.bottom -= std::max(bottom - 1, 0.0f);
+	return frame;
 }
 
 

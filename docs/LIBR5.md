@@ -101,7 +101,7 @@ Pass `NULL` for the view and either call returns without drawing.
 
 `B_CARD_DOCUMENT` fills with `B_DOCUMENT_BACKGROUND_COLOR`. `B_CARD_PANEL` fills with `B_PANEL_BACKGROUND_COLOR` tinted by `B_DARKEN_1_TINT`. The border is one pixel, `B_PANEL_BACKGROUND_COLOR` tinted by `B_DARKEN_2_TINT`. The corner radius is a quarter of `be_plain_font->Size()` (3 px at 12 pt). The inner margin is `B_USE_BIG_SPACING`. Every color comes from `ui_color()`.
 
-On `B_COLORS_UPDATED` (a change of theme) the card takes its new face and passes it to the child views that still carry its old face, such as a `BStringView` that adopted the card's colors when it was attached (25 Nov 2026). A child with colors of its own, a text field's text view and a card inside the card keep theirs. The same happens when a document card is attached while its face is a color of its own (the dark theme): a child that was given `B_DOCUMENT_BACKGROUND_COLOR`, the light card face, takes the card's face (`AllAttached()`, 25 Nov 2026).
+On `B_COLORS_UPDATED` (a change of theme) the card takes its new face and passes it to the child views that still carry its old face, such as a `BStringView` that adopted the card's colors when it was attached (25 Nov 2026). A child with colors of its own, a text field's text view and a card inside the card keep theirs. The same happens when a document card is attached while its face is a color of its own (the dark theme): a child that was given `B_DOCUMENT_BACKGROUND_COLOR`, the light card face, takes the card's face (`AllAttached()`, 25 Nov 2026). A control (a `BControl`, such as a check box or a text field) sets the panel colors on itself when it is made; when the card is attached, a control that still has exactly those colors takes the card's face, so its label does not sit on a gray band (`AllAttached()`, 7 Dec 2026).
 
 `Archive()` and `Instantiate()` keep the style. The archived class name is `BAppearanceKit::BCard`.
 
@@ -414,7 +414,7 @@ delete pebble;
 
 ## Accent button
 
-`BAppearanceKit::BAccentButton` is the main action of a window: a button filled with the selection blue (`B_STATUS_BAR_COLOR`) with a bold label, white on a dark accent and black on a light one. The header is `<AccentButton.h>`. It is a `BButton`, so the message, the target, `MakeDefault()` and Enter work as before. It is 38 pixels high at a 12 point system font, and the label is one step larger than body text. It is as wide as its label; for the full row width set an explicit maximum width of `B_SIZE_UNLIMITED`. Use one per window. The other buttons stay plain `BButton`s.
+`BAppearanceKit::BAccentButton` is the main action of a window: a button filled with the selection blue (`B_STATUS_BAR_COLOR`) with a bold label, white on a dark accent and black on a light one. The header is `<AccentButton.h>`. It is a `BButton`, so the message, the target, `MakeDefault()` and Enter work as before. It is as high as a plain `BButton` with the same label font, and its face fills the place where a plain button of that size draws its border, so the two line up (7 Dec 2026; it was 38 pixels at a 12 point system font). The label is one step larger than body text. It is as wide as its label; for the full row width set an explicit maximum width of `B_SIZE_UNLIMITED`. Use one per window. The other buttons stay plain `BButton`s.
 
 ```cpp
 #include <AccentButton.h>

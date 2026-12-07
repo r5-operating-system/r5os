@@ -593,7 +593,7 @@ void
 InstallText::AttachedToWindow()
 {
 	BTextView::AttachedToWindow();
-	AdoptParentColors();
+	_AdoptColors();
 	_Apply();
 }
 
@@ -604,8 +604,7 @@ InstallText::MessageReceived(BMessage* message)
 	BTextView::MessageReceived(message);
 	if (message->what == B_COLORS_UPDATED
 		|| message->what == B_FONTS_UPDATED) {
-		if (Parent() != NULL)
-			AdoptParentColors();
+		_AdoptColors();
 		_Apply();
 	}
 }
@@ -637,6 +636,34 @@ InstallText::MouseMoved(BPoint where, uint32 transit,
 	// A label, not text to select: the normal pointer.
 	BCursor cursor(B_CURSOR_ID_SYSTEM_DEFAULT);
 	SetViewCursor(&cursor);
+}
+
+
+void
+InstallText::_AdoptColors()
+{
+	// The text lies on its parent: the view and the low color are the face
+	// of the first parent that has a color of its own (a card's face, a
+	// panel), the high color the panel text. Without such a parent it takes
+	// the panel colors, as BAlert gives its text view. A BTextView paints
+	// its background with these, so a low color of its own showed as a
+	// white box on the gray erase alert (7 Dec 2026).
+	BView* parent = Parent();
+	while (parent != NULL && parent->ViewColor() == B_TRANSPARENT_COLOR)
+		parent = parent->Parent();
+
+	float tint = B_NO_TINT;
+	color_which which = parent != NULL
+		? parent->ViewUIColor(&tint) : B_PANEL_BACKGROUND_COLOR;
+	if (which != B_NO_COLOR) {
+		SetViewUIColor(which, tint);
+		SetLowUIColor(which, tint);
+	} else {
+		SetViewColor(parent->ViewColor());
+		SetLowColor(parent->ViewColor());
+	}
+	SetHighUIColor(B_PANEL_TEXT_COLOR);
+	Invalidate();
 }
 
 

@@ -91,6 +91,7 @@ private:
 			void				_FillOverview();
 			BString				_SettingsLine() const;
 			bool				_OtherProgramsOpen() const;
+	static	bool				_HasShownWindow(team_id team);
 			void				_AskToErase();
 			bool				_AddTarget(BMessage& message);
 			void				_StartInstall(const BMessage* confirmed);
