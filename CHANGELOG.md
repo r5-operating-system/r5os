@@ -10,6 +10,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-07 - Build: after another session's build, only rebuild what changed
+
+- **Problem:** since the 16 Nov 2026 fix, `scripts/tree-owner.sh end` gave the time of now to every path an apply wrote whenever another worktree had built last in the shared WSL tree. With 3 or 4 sessions building in turn, almost every build was a full one: 13,813 jam targets, about 7.7 minutes.
+- **What changed** (`scripts/tree-owner.sh`, `end` only): `end` now records a SHA-1 and the modification time of every recorded path (`.r5-tree-owner/hashes`, next to the lock). jam runs right after `end`, so the objects are built from exactly that content. At the next `end`, a path this apply wrote with the same content as recorded gets its recorded time back. A path with other content, or with no record, gets the time of now, so it is newer than any object built from the old content. That is the 16 Nov guarantee, and it now also holds for the same owner. A path that `begin` put back to HEAD and that this apply did not write again keeps the time of now from `git restore`. Hashing the ~2,400 paths takes about a second. This was chosen over comparing in every `apply-*.py`, which would have meant changing some 60 scripts.
+- **Tested (7 Dec 2026, real build lock held for the whole run, whole `build-locked.sh` builds, @r5-raw):** worktree A = `main` cf67a6656e plus this change, worktree B = `main` 23bf0b1dcf (14 files in `distro/` differ, among them `Compositor.h`, `SkiaPainter.h`, `r5_oom.h` and `r5_speed_stats.h`).
+  - Before (old script): B after another session 13,813 targets, 462 s; A after B 13,813 targets, 458 s.
+  - After: A again (first run, no record yet) 9,220 targets, 224 s; B after A 1,551 targets, 163 s (12 paths changed, 2,358 kept); A after B 1,551 targets, 167 s (12 changed, 2,360 kept).
+  - 16 Nov case: `Compositor.h` differs between A and B. In both directions the sources that include it but did not change themselves were compiled again (`Desktop.o`, `ServerWindow.o`, `View.o`, `Window.o`, …) and `app_server` was linked again after the new `Compositor.h` time. `r5_oom.h` and `r5_speed_stats.h` rebuilt `vm_page.o` and `system_info.o`, the kernel was linked again (`KernelLd`), and so were the 223 kernel add-ons.
+- **Other reasons the tree rebuilds, checked, not changed:**
+  - `r5_os_version.h`: `jam-r5-raw.sh` writes it on every build with the minute of the build date, so `AboutSystem`, `Aomi`, `settings_about` and `settings_information` are compiled and linked again on every build. That is small.
+  - `r5_kdebug_level.h`: written only when its content changes (`cmp`), and after `end`, so `tree-owner.sh` neither records nor removes it. It costs a whole kernel rebuild only when a build switches between debug and release.
+  - "haikuports cache missing": `pin-mesa-packages.sh` writes `download/r5-haikuports.repo` again on every build (in both branches). Every package's `-package-info` depends on that file (`PackageRules`, `UpdatePackageInfoRequires`), so all 10 system packages and the image are made again on every build, even when nothing changed. That is most of the remaining 1,551 targets. Not measured on its own; writing it only when it differs is a separate follow-up.
+- **Limits:** a path that `jam-r5-raw.sh` writes after `end` (`r5_os_version.h`, `r5_whatsnew.txt`, `AboutSystem.rdef`) is recorded with the apply's content, but the script always writes those again with the time of now, so the record does no harm. Not tested: ARM64/RISC-V trees (the script is the same).
+
 ## 2026-12-07 - Skia CPU: the review findings of #4939
 
 - **Problem:** Gemini's review of Skia CPU (#4939, `docs/reviews/SKIA-CPU-CHECK-2026-12.md` on `r5/skia-cpu-review-2026-12`) found five crash or hang paths, two leaks and two cheap speed items. All nine were checked in the code and are real.
