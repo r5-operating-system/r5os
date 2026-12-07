@@ -221,6 +221,23 @@ main(int argc, char** argv)
 		return 1;
 	}
 
+	// The uid 0 session launch_daemon, and so Login, runs in root's home
+	// /boot/system/var/root (mode 0700). Without this chdir the program
+	// started here inherits that folder: a Terminal opened from Deskbar
+	// while Tracker is gone starts in root's home (7 Dec 2026). Done after
+	// the uid drop, so the person's own rights decide.
+	const char* home = (pwd->pw_dir != NULL && pwd->pw_dir[0] != '\0')
+		? pwd->pw_dir : "/";
+	if (chdir(home) != 0) {
+		r5_session_log("chdir %s: %s", home, strerror(errno));
+		syslog(LOG_WARNING, "r5-desktop: chdir %s: %s", home,
+			strerror(errno));
+		if (chdir("/") != 0) {
+			r5_session_log("chdir /: %s", strerror(errno));
+			syslog(LOG_ERR, "r5-desktop: chdir /: %s", strerror(errno));
+		}
+	}
+
 	int reportTeamFd = -1;
 	const char* reportFdEnv = getenv("R5_REPORT_TEAM_FD");
 	if (reportFdEnv != NULL && reportFdEnv[0] != '\0') {
