@@ -71,7 +71,7 @@ say shot after-zero
 # 2b. drag frame time: a StyledEdit window dragged by its tab for about
 # 20 s while nothing else draws; with gpu_debug the compositor logs the
 # median compose time and draw time of each 10 s
-StyledEdit &
+/boot/system/apps/StyledEdit &
 sleep 5
 frame application/x-vnd.Haiku-StyledEdit 100 100 600 500
 sleep 11
