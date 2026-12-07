@@ -2939,6 +2939,15 @@ LoginApp::_ElevationAnswer(BMessage* message)
 		BString error;
 		status_t status = admin_check_password(name,
 			message->GetString("password", ""), error);
+		// Wiped where the message keeps it; RemoveName() alone does not.
+		const void* password = NULL;
+		ssize_t passwordSize = 0;
+		if (message->FindData("password", B_STRING_TYPE, &password,
+				&passwordSize) == B_OK && password != NULL
+			&& passwordSize > 0) {
+			BSecurityKit::BSecureBuffer::WipeMemory(
+				const_cast<void*>(password), (size_t)passwordSize);
+		}
 		message->RemoveName("password");
 		if (status != B_OK) {
 			syslog(LOG_NOTICE, "Login: administrator prompt: %s not accepted",

@@ -55,6 +55,29 @@ wipe_memory(void* data, size_t size)
 }
 
 
+// Every value of a request where the message keeps it: a request may hold
+// a password or a derived key, and a BMessage frees its data without
+// wiping it.
+void
+wipe_message(BMessage& message)
+{
+	char* name;
+	type_code type;
+	int32 count;
+	for (int32 field = 0; message.GetInfo(B_ANY_TYPE, field, &name, &type,
+			&count) == B_OK; field++) {
+		for (int32 i = 0; i < count; i++) {
+			const void* data = NULL;
+			ssize_t size = 0;
+			if (message.FindData(name, type, i, &data, &size) == B_OK
+				&& data != NULL && size > 0) {
+				wipe_memory(const_cast<void*>(data), (size_t)size);
+			}
+		}
+	}
+}
+
+
 struct admin_port {
 	port_id				port;
 	thread_id			thread;
@@ -157,6 +180,8 @@ read_requests(void* data)
 
 		BMessage reply(B_REPLY);
 		port->handler(&request, sender, &reply, port->cookie);
+		// What the handler left in the request is wiped before it goes.
+		wipe_message(request);
 		answer(replyPort, sender.team, reply);
 	}
 	return B_OK;
@@ -275,6 +300,7 @@ r5_admin_send(const BMessenger& service, BMessage* request, BMessage* reply,
 	char* buffer = size > 0 && size <= kMaxRequest
 		? (char*)malloc(size) : NULL;
 	if (buffer == NULL) {
+		wipe_message(copy);
 		delete_port(replyPort);
 		return size > kMaxRequest ? B_BAD_VALUE : B_NO_MEMORY;
 	}
@@ -283,9 +309,11 @@ r5_admin_send(const BMessenger& service, BMessage* request, BMessage* reply,
 		status = write_port_etc(port, kRequestCode, buffer, size,
 			B_RELATIVE_TIMEOUT, timeout);
 	}
-	// The request may hold a password or derived key: wipe before freeing.
+	// The request may hold a password or derived key: wipe before freeing,
+	// the flattened buffer and the copy alike.
 	wipe_memory(buffer, size);
 	free(buffer);
+	wipe_message(copy);
 	if (status != B_OK) {
 		delete_port(replyPort);
 		return status;

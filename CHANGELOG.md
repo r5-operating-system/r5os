@@ -36,6 +36,38 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Second erase crashed (lead QEMU, build 10096):** "Try again" after a failed install crashed the installer in `BMutablePartition::UninitializeContents()`. That function sets the block size from `Parent()->BlockSize()`, and a whole disk has no parent, so `BPartition::Uninitialize()` on a disk dereferences NULL; on the first run the disk was empty and the call was skipped. DriveSetup never calls it: it deletes a partition in its own commit (`MainWindow::_Delete()`) and initializes a disk with `ValidateInitialize()` and `Initialize()` on the disk as it is, and the job queue removes the old contents first (`DiskDeviceJobGenerator::_GenerateCleanupJobs()`). The erase now does the same: the old partitions, their own children first, are deleted in one commit, then the partition map is made. The disk is read again after the unmounts, so a retry works on fresh data, and the log names every deleted partition. Not built or run yet.
 - **Mount of the new R5 volume (lead QEMU, build 10096 run 9):** "Mount 3: ?, volume 0: Invalid Argument". `BPartition::Mount()` returns a status, not the volume: on success it returns what `BDiskDevice::Update()` gives (`B_OK`), and the last round took that 0 as the volume. The installer now reads the partition again by its ID after mounting and takes the volume from `GetVolume()`, the same as for a partition that was already mounted. No other R5 code uses the result of `BPartition::Mount()` as a volume: the mount server only checks it as a status. Not built or run yet.
 - **Tested:** nothing yet. The lead builds and compares QEMU screenshots with the mockup screens n0, n1, n2, n2b, n3, n4, n4a, n5, n5e and n6.
+- **Gemini review of #5000 (7 Dec 2026), the findings the owner wanted fixed before the merge:**
+  - **Loader:**
+    - A second installation renamed R5's own `BOOTX64.EFI` over `BOOTX64_old.EFI`, so the loader the first one kept was lost.
+    - Now a loader of Haiku's family (Haiku's or R5's, recognised by "Haiku Boot Loader" in its data, `install_is_haiku_loader()`) is replaced.
+    - Any other loader is kept under the first free name: `BOOTX64_old.EFI`, then `BOOTX64_old1.EFI`, and so on. A rename never goes over an existing file.
+    - The old file is moved aside first. If the copy fails, it goes back.
+    - A short `Write()` now writes the rest instead of failing.
+  - **Other systems:**
+    - Partition mode could miss a Windows that was not mounted and had no reserved or recovery partition, and any system that leaves only its start files.
+    - The worker now mounts the EFI partition before it writes and refuses (nothing written) when it holds another system's start files: a folder under `EFI` other than `BOOT` (`Microsoft`, `ubuntu`, ...), or a fallback loader in `EFI/BOOT` that is not of Haiku's family.
+    - The window does the same check when the EFI partition is already mounted. It does not mount it during a scan, because a mount is a device update that starts the next scan.
+    - A `Microsoft` folder also makes the disk count as Windows for the erase text.
+    - Haiku's installer asks before it renames over `_old`; makebootable writes no EFI file. The welcome screen asks nothing, so R5 is stricter: partition mode stays off for such a disk, as the owner decided for other systems.
+    - Another Haiku or R5 without its own EFI files is not blocked: R5's loader starts it from its menu.
+  - **Backup tick:** "I have a backup" is cleared on another disk, partition or way of installing, on Change, on Try again, and when the chosen disk or partition disappears.
+  - **Password wiping:**
+    - `sudo_server` wipes the password where the request keeps it before it removes the field (`remove_password()`), for the install account, sudo and an unknown request.
+    - `libr5admin` wipes every value of the request copy in `r5_admin_send()` and of the request the service handled (`wipe_message()`), not only the flattened buffers.
+    - Login's administrator prompt had the same mistake and now does the same.
+  - **Install account:** only uid 0 may ask. The installer runs only as root from the welcome screen, and an elevated administrator of a desktop is not the installer.
+  - **Unmount:** a mount that fails after `Mount()` is unmounted again. `_UnmountPartition()` and partition mode fall back to `B_FORCE_UNMOUNT` on `B_BUSY`, so Try again is not stopped by a volume a stopped run left open. `_UnmountAll()` already did this.
+  - **Settings, Add account:**
+    - The real name is checked with `r5_admin_valid_real_name()`.
+    - The username is checked with `r5_admin_check_login_name()`, which shows "This name is reserved for the system.".
+    - The suggestion skips reserved names.
+  - **R5Book and LIBR5:**
+    - `r5_admin_check_login_name()` is in the R5Book index.
+    - The four installer calls of `<R5Admin.h>` now come after the four calls main already shipped (reuse audit), in the header and in `docs/LIBR5.md` alike.
+  - **Cards:**
+    - `BChoiceCard` cuts a title and tag that are wider than the card with an ellipsis, and the usage bar stays inside the card.
+    - `BActionCard` had the same mistake with its title and lines, and now cuts them too.
+  - **Tested:** not built, not booted.
 
 ## 2026-12-07 - Archive Kit: tar, 7z, rar and cab open as a folder (#4973 to #4976)
 

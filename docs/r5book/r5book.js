@@ -444,6 +444,7 @@
 		{ name: "r5_admin_valid_login_name()", kind: "function", where: "Admin Kit", header: "<R5Admin.h>", lib: "libr5admin.so", href: "admin-kit.html#names", desc: "The one rule for a person's login name." },
 		{ name: "r5_admin_suggest_login_name()", kind: "function", where: "Admin Kit", header: "<R5Admin.h>", lib: "libr5admin.so", href: "admin-kit.html#names", desc: "A login name made from a real name." },
 		{ name: "r5_admin_valid_real_name()", kind: "function", where: "Admin Kit", header: "<R5Admin.h>", lib: "libr5admin.so", href: "admin-kit.html#names", desc: "The one rule for a person's real name." },
+		{ name: "r5_admin_check_login_name()", kind: "function", where: "Admin Kit", header: "<R5Admin.h>", lib: "libr5admin.so", href: "admin-kit.html#names", desc: "The login-name rule with the reason a name is refused." },
 		{ name: "BFormattingConventions::CoerceFormatForClock()", kind: "method", where: "Haiku kits", header: "<FormattingConventions.h>", lib: "libbe.so", href: "haiku-additions.html#BFormattingConventions", desc: "Adjusts a time pattern to 12- or 24-hour preference." },
 		{ name: "BGameController", kind: "class", where: "Game Kit", header: "<GameController.h>", lib: "libr5game.so", href: "game-kit.html#controller", desc: "Reads game controller buttons, axes, battery, and rumble." },
 		{ name: "BGameControllerMotionView", kind: "class", where: "Game Kit", header: "<GameControllerView.h>", lib: "libr5game.so", href: "game-kit.html#motion-view", desc: "Live view of controller gyro and accelerometer." },

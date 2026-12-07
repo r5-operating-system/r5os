@@ -92,8 +92,21 @@ extern const char* kInstallEFIType;
 
 // The EFI system partition (FAT) of a disk with a GUID partition map, or -1.
 partition_id install_find_esp(BDiskDevice& device);
-// True when Windows, Linux, macOS or another system is on the disk.
+// True when Windows, Linux, macOS or another system is on the disk. When
+// the disk's EFI partition is mounted, its start files count too
+// (install_esp_has_other_system()).
 bool install_has_other_system(BDiskDevice& device);
+// True when the file is a boot loader of Haiku's family, Haiku's or R5's:
+// its data hold "Haiku Boot Loader". R5 may replace such a loader; it
+// starts every Haiku and R5 volume from its menu.
+bool install_is_haiku_loader(const char* path);
+// True when the EFI partition mounted at  mountPoint holds the start
+// files of another system: a folder under EFI other than BOOT (Microsoft,
+// ubuntu, ...), or a fallback loader in EFI/BOOT (BOOTX64.EFI and the like)
+// that is not of Haiku's family.  windows is set when the folder is Microsoft's. This
+// sees a Windows that is not mounted and has no reserved or recovery
+// partition, which the partition types alone do not.
+bool install_esp_has_other_system(const char* mountPoint, bool* windows);
 // True when R5 may format this partition: writable, no partitions inside,
 // BFS or no file system with no type or the BFS type, and not a start,
 // reserved or recovery partition. The window greys the other cards and the

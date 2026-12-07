@@ -947,6 +947,31 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 		install_log("Partition: refused, another system is on the disk");
 		return B_NOT_ALLOWED;
 	}
+	// The window sees the EFI partition's start files only when it is
+	// mounted already; here it is mounted to look, before anything is
+	// written. A Windows that is not mounted and has no reserved or
+	// recovery partition, or a Linux, leaves its folder there.
+	{
+		partition_id espID = install_find_esp(device);
+		BPath espMount;
+		bool mountedHere = false;
+		status = _MountPartition(espID, espMount, &mountedHere);
+		bool other = status == B_OK
+			&& install_esp_has_other_system(espMount.Path(), NULL);
+		if (mountedHere)
+			_UnmountPartition(espID);
+		if (status != B_OK) {
+			install_log("Partition: refused, the EFI partition cannot be "
+				"read: %s", strerror(status));
+			return status;
+		}
+		if (other) {
+			install_log("Partition: refused, the EFI partition holds "
+				"another system's start files");
+			return B_NOT_ALLOWED;
+		}
+		device.Update();
+	}
 	off_t minimum = choices.GetInt64("minimum", 0);
 	if (minimum < install_minimum_floor())
 		minimum = install_minimum_floor();
@@ -978,6 +1003,11 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 		}
 		if (partition->IsMounted()) {
 			status = partition->Unmount();
+			if (status == B_BUSY) {
+				// Still open from a run that stopped (Try again): the
+				// partition is formatted next anyway.
+				status = partition->Unmount(B_FORCE_UNMOUNT);
+			}
 			if (status != B_OK) {
 				install_log("Partition: unmount: %s", strerror(status));
 				return status;
@@ -1100,6 +1130,9 @@ WorkerThread::_MountPartition(partition_id id, BPath& mountPoint,
 		if (status != B_OK) {
 			install_log("Mount %" B_PRId32 ": read again: %s", id,
 				strerror(status));
+			_UnmountPartition(id);
+			if (mountedHere != NULL)
+				*mountedHere = false;
 			return status;
 		}
 	}
@@ -1108,6 +1141,12 @@ WorkerThread::_MountPartition(partition_id id, BPath& mountPoint,
 	if (status != B_OK) {
 		install_log("Mount %" B_PRId32 ": no volume: %s", id,
 			strerror(status));
+		// What this call mounted does not stay mounted when it fails.
+		if (here) {
+			_UnmountPartition(id);
+			if (mountedHere != NULL)
+				*mountedHere = false;
+		}
 		return status;
 	}
 	dev_t volume = mounted.Device();
@@ -1122,6 +1161,11 @@ WorkerThread::_MountPartition(partition_id id, BPath& mountPoint,
 	install_log("Mount %" B_PRId32 ": %s, volume %" B_PRIdDEV "%s: %s", id,
 		status == B_OK ? mountPoint.Path() : "?", volume,
 		here ? "" : " (already mounted)", strerror(status));
+	if (status != B_OK && here) {
+		_UnmountPartition(id);
+		if (mountedHere != NULL)
+			*mountedHere = false;
+	}
 	return status;
 }
 
@@ -1139,6 +1183,14 @@ WorkerThread::_UnmountPartition(partition_id id)
 		return;
 	}
 	status_t status = partition->Unmount();
+	if (status == B_BUSY) {
+		// A file left open by a run that stopped must not keep the volume
+		// mounted: Try again formats or mounts it again.
+		status = partition->Unmount(B_FORCE_UNMOUNT);
+		install_log("Unmount %" B_PRId32 ": busy, forced: %s", id,
+			strerror(status));
+		return;
+	}
 	install_log("Unmount %" B_PRId32 ": %s", id, strerror(status));
 }
 
@@ -1300,12 +1352,18 @@ r5_copy_file_data(const char* sourcePath, const char* targetPath)
 			return (status_t)bytesRead;
 		if (bytesRead == 0)
 			break;
-		ssize_t bytesWritten = target.Write(buffer, bytesRead);
-		if (bytesWritten < 0)
-			return (status_t)bytesWritten;
-		if (bytesWritten != bytesRead)
-			return B_IO_ERROR;
-		copied += bytesWritten;
+		// A short Write() is not an error: write the rest.
+		ssize_t done = 0;
+		while (done < bytesRead) {
+			ssize_t bytesWritten = target.Write(buffer + done,
+				bytesRead - done);
+			if (bytesWritten < 0)
+				return (status_t)bytesWritten;
+			if (bytesWritten == 0)
+				return B_IO_ERROR;
+			done += bytesWritten;
+		}
+		copied += done;
 	}
 	status = target.Sync();
 	off_t targetSize = -1;
@@ -1372,8 +1430,17 @@ WorkerThread::_CarrySettings(const BPath& targetDirectory)
 
 /*!	The fallback loader EFI/BOOT/BOOTX64.EFI on the disk's EFI partition
 	(docs/design/INSTALLER.md, section 5), the installer's one EFI loader
-	path. It asks nothing: an existing loader of another system is kept
-	under the _old name, as Haiku's installer renamed it.
+	path. It asks nothing, and nothing that was there is lost: a loader of
+	Haiku's family (Haiku's or R5's, install_is_haiku_loader()) is
+	replaced, because R5's loader starts every Haiku and R5 volume; any
+	other loader is kept under the first free _old name (BOOTX64_old.EFI,
+	then BOOTX64_old1.EFI and so on), so a second installation never
+	renames over the loader the first one kept. Haiku's installer asks
+	first and then renames over _old; the installer of the welcome screen
+	has no question there. Partition mode refuses a disk whose EFI
+	partition holds another system's loader before it writes anything
+	(_PreparePartition()), so here that is a last guard. If the new loader
+	cannot be written, the kept one goes back.
 */
 status_t
 WorkerThread::_WriteFallbackLoader(partition_id efiID)
@@ -1409,21 +1476,53 @@ WorkerThread::_WriteLoaderTo(const BPath& mountPoint, const BPath& loaderPath)
 
 	BString loaderName = arch_efi_default_prefix();
 	loaderName << ".EFI";
-	BString oldName = arch_efi_default_prefix();
-	oldName << "_old.EFI";
 	BPath target(bootDir.Path(), loaderName.String());
+	BPath old;
+	bool haikuLoader = false;
 	struct stat st;
 	if (stat(target.Path(), &st) == 0) {
-		BPath old(bootDir.Path(), oldName.String());
+		// Moved aside first in both cases, so that a failed copy can put
+		// it back; a loader of Haiku's family is removed after the copy.
+		haikuLoader = install_is_haiku_loader(target.Path());
+		for (int32 i = 0; i < 100; i++) {
+			BString oldName = arch_efi_default_prefix();
+			oldName << (haikuLoader ? "_r5prev" : "_old");
+			if (i > 0)
+				oldName << i;
+			oldName << ".EFI";
+			old.SetTo(bootDir.Path(), oldName.String());
+			if (stat(old.Path(), &st) != 0)
+				break;
+			old.Unset();
+		}
+		if (old.InitCheck() != B_OK) {
+			install_log("Loader: no free name to keep the old %s",
+				loaderName.String());
+			return B_FILE_EXISTS;
+		}
 		BEntry entry(target.Path());
-		status = entry.Rename(old.Path(), true);
+		// Never over an existing file (clobber false).
+		status = entry.Rename(old.Path(), false);
 		install_log("Loader: kept the old %s as %s: %s", loaderName.String(),
-			oldName.String(), strerror(status));
+			old.Leaf(), strerror(status));
 		if (status != B_OK)
 			return status;
 	}
 	status = r5_copy_file_data(loaderPath.Path(), target.Path());
 	install_log("Loader: %s: %s", target.Path(), strerror(status));
+	if (status != B_OK && old.InitCheck() == B_OK) {
+		// Put the kept loader back, so the disk starts as before.
+		BEntry partial(target.Path());
+		partial.Remove();
+		BEntry kept(old.Path());
+		status_t restored = kept.Rename(target.Path(), false);
+		install_log("Loader: put the old %s back: %s", loaderName.String(),
+			strerror(restored));
+	} else if (status == B_OK && haikuLoader) {
+		BEntry previous(old.Path());
+		install_log("Loader: removed the previous Haiku family loader: %s",
+			strerror(previous.Remove()));
+	}
 	return status;
 }
 

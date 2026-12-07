@@ -218,7 +218,14 @@ BActionCard::Draw(BRect updateRect)
 	titleFont.GetHeight(&titleHeight);
 	SetHighColor(ui_color(B_DOCUMENT_TEXT_COLOR));
 	float y = padY + titleHeight.ascent;
-	DrawString(fTitle.String(), BPoint(textLeft, y));
+	// The text stays inside the card: what does not fit is cut with an
+	// ellipsis.
+	float textWidth = Bounds().right - padX - textLeft + 1;
+	if (textWidth < 0)
+		textWidth = 0;
+	BString titleLine(fTitle);
+	titleFont.TruncateString(&titleLine, B_TRUNCATE_END, textWidth);
+	DrawString(titleLine.String(), BPoint(textLeft, y));
 
 	BFont body(be_plain_font);
 	body.SetSize(u * 12.0f);
@@ -228,11 +235,16 @@ BActionCard::Draw(BRect updateRect)
 	SetHighColor(mix_color(base, ui_color(B_DOCUMENT_TEXT_COLOR), 175));
 	y = padY + titleHeight.ascent + titleHeight.descent + u * 3.0f
 		+ bodyHeight.ascent;
-	if (fLineOne.Length() > 0)
-		DrawString(fLineOne.String(), BPoint(textLeft, y));
+	if (fLineOne.Length() > 0) {
+		BString line(fLineOne);
+		body.TruncateString(&line, B_TRUNCATE_END, textWidth);
+		DrawString(line.String(), BPoint(textLeft, y));
+	}
 	if (fLineTwo.Length() > 0) {
 		y += bodyHeight.ascent + bodyHeight.descent + bodyHeight.leading;
-		DrawString(fLineTwo.String(), BPoint(textLeft, y));
+		BString line(fLineTwo);
+		body.TruncateString(&line, B_TRUNCATE_END, textWidth);
+		DrawString(line.String(), BPoint(textLeft, y));
 	}
 
 	BFont tagFont(be_plain_font);

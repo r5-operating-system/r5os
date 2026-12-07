@@ -82,6 +82,7 @@ private:
 			InstallDisk*		_ChosenDisk() const;
 			InstallPartition*	_ChosenPartition() const;
 			void				_UpdateNextButton();
+			void				_ClearBackupTick();
 
 			void				_NameChanged();
 			void				_UsernameChanged();
