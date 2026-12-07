@@ -368,7 +368,10 @@ def write_round8_samples():
     fraction = ("<m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den>" * 20000
         + "<m:r><m:t>2</m:t></m:r>" + "</m:den></m:f>" * 20000)
     write("equation-deep.docx", docx(omml(fraction)))
-    row = "<m:mr>" + "<m:e><m:r><m:t>a</m:t></m:r></m:e>" * 66 + "</m:mr>"
+    # Every node counts against kMaxElements, text nodes too, so only
+    # the first cell of a row holds text.
+    row = ("<m:mr><m:e><m:r><m:t>a</m:t></m:r></m:e>" + "<m:e/>" * 65
+        + "</m:mr>")
     write("equation-matrix.docx", docx(omml("<m:m>" + row * 1100 + "</m:m>")))
     # A plain one for the screenshot: the quadratic formula.
     write("equation.docx", docx(omml(

@@ -27,6 +27,7 @@
 #include <document/Flow.h>
 #include <document/DocumentLimits.h>
 #include <document/EditHistory.h>
+#include <document/Equation.h>
 #include <document/Paragraph.h>
 #include <document/Table.h>
 #include <document/TextRun.h>
@@ -267,6 +268,65 @@ check_save(const char* path, const char* name)
 		}
 	}
 	printf("ok %s saved\n", name);
+	return true;
+}
+
+
+// Round 8: an equation read from DOCX is saved as DOCX and as ODT, and
+// each saved file opens again with the same equation.
+static bool
+check_equation(const char* path, const char* name)
+{
+	BMallocIO document;
+	status_t status = translate(path, &document);
+	page_setup setup;
+	default_page_setup(&setup, false);
+	character_attributes text;
+	default_character_attributes(&text);
+	BDocument first(setup, text);
+	document.Seek(0, SEEK_SET);
+	if (status != B_OK || first.Unflatten(&document) != B_OK
+		|| first.CountEquations() != 1) {
+		printf("FAIL %s not read as one equation (0x%lx, %ld)\n", name,
+			(unsigned long)status, (long)first.CountEquations());
+		return false;
+	}
+	BEquation read;
+	first.GetEquation(first.EquationIDAt(0), &read);
+	BString linear;
+	read.GetText(&linear);
+	const uint32 formats[] = { 'DOCX', 'ODT ' };
+	for (int32 i = 0; i < 2; i++) {
+		document.Seek(0, SEEK_SET);
+		BMallocIO saved;
+		BMallocIO again;
+		status = BTranslatorRoster::Default()->Translate(&document, NULL,
+			NULL, &saved, formats[i]);
+		if (status == B_OK) {
+			saved.Seek(0, SEEK_SET);
+			status = BTranslatorRoster::Default()->Translate(&saved, NULL,
+				NULL, &again, R5_DOCUMENT_FORMAT);
+		}
+		BDocument reopened(setup, text);
+		again.Seek(0, SEEK_SET);
+		if (status != B_OK || reopened.Unflatten(&again) != B_OK
+			|| reopened.CountEquations() != 1) {
+			printf("FAIL %s %s lost the equation (0x%lx)\n", name,
+				i == 0 ? "DOCX" : "ODT", (unsigned long)status);
+			return false;
+		}
+		BEquation back;
+		reopened.GetEquation(reopened.EquationIDAt(0), &back);
+		BString backLinear;
+		back.GetText(&backLinear);
+		if (backLinear != linear) {
+			printf("FAIL %s %s changed the equation (%s, was %s)\n", name,
+				i == 0 ? "DOCX" : "ODT", backLinear.String(),
+				linear.String());
+			return false;
+		}
+	}
+	printf("ok %s saved as DOCX and ODT (%s)\n", name, linear.String());
 	return true;
 }
 
@@ -1008,6 +1068,9 @@ main(int argc, char** argv)
 		if (!check_save(path.Path(), saved[i]))
 			ok = false;
 	}
+	BPath equation(dir, "equation.docx");
+	if (!check_equation(equation.Path(), "equation.docx"))
+		ok = false;
 	if (!write_ui_files(dir))
 		ok = false;
 	const char* thumbnails[] = { "thumbnail-nested.docx",

@@ -237,7 +237,11 @@ character.
 - An equation in a right-to-left paragraph runs left to right; its
   structure is not mirrored.
 - Part g, the Word 97-2003 `.doc` translator, is not in this round.
-- Not built or booted yet: the build waits for the owner's go.
+- A matrix cut to 1000 rows is one line far taller than a page; Writan
+  shows the note, but only the top of the matrix is on the page.
+- Built and run in QEMU on 7 Dec 2026 (`CHANGELOG.md`). Typing inside an
+  equation by hand, ODT equations in Writan and printing an equation were
+  not tested in that run.
 
 ## Round 7: contents page numbers, case, symbols, AutoCorrect, columns, floating pictures
 
