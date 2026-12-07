@@ -30,7 +30,7 @@ Application Installer :
 # R5: the checks of "Install next to Windows" printed for the guest test
 # (scripts/installer-next-to-guest.sh); the image puts it in
 # non-packaged/bin (distro/UserBuildConfig).
-BinCommand installer-check :
+Application installer-check :
 	SystemCheck.cpp
 	SystemCheckTool.cpp
 	: be shared localestub [ TargetLibstdc++ ]
