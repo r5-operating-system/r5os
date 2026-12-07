@@ -32,7 +32,6 @@
 
 #include <Autolock.h>
 #include <Bitmap.h>
-#include <BitmapStream.h>
 #include <FindDirectory.h>
 #include <Locker.h>
 #include <Message.h>
@@ -337,30 +336,6 @@ render_page(FPDF_DOCUMENT document, int32 index, float side)
 }
 
 
-static status_t
-write_bitmap(BBitmap* bitmap, BPositionIO* target)
-{
-	BBitmapStream stream(bitmap);
-	off_t size = stream.Size();
-	stream.Seek(0, SEEK_SET);
-	status_t status = B_OK;
-	char buffer[16384];
-	for (off_t done = 0; done < size && status == B_OK;) {
-		ssize_t bytes = stream.Read(buffer, sizeof(buffer));
-		if (bytes <= 0) {
-			status = bytes < 0 ? (status_t)bytes : B_IO_ERROR;
-			break;
-		}
-		if (target->Write(buffer, bytes) != bytes)
-			status = B_IO_ERROR;
-		done += bytes;
-	}
-	BBitmap* detached = NULL;
-	stream.DetachBitmap(&detached);
-	return status;
-}
-
-
 class PDFTranslator : public BTranslator {
 public:
 								PDFTranslator() {}
@@ -486,7 +461,7 @@ PDFTranslator::Translate(BPositionIO* source, const translator_info* info,
 	if (bitmap == NULL)
 		return B_NO_TRANSLATOR;
 
-	status_t status = write_bitmap(bitmap, target);
+	status_t status = r5_translator_write_bitmap(bitmap, target);
 	delete bitmap;
 	return status;
 }

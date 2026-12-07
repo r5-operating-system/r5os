@@ -45,7 +45,8 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			ODTWriter.cpp
 			DocumentConfigView.cpp
 			DocumentText.cpp
-			: be translation libr5doc.so libpugixml.a libminiz.a localestub
+			: be translation libr5doc.so libr5icons.so libpugixml.a libminiz.a
+			localestub
 			[ MultiArchDefaultGristFiles libtranslatorsutils.a ]
 			[ TargetLibstdc++ ]
 		;

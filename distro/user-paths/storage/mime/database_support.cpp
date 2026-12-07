@@ -23,8 +23,10 @@
 
 #include <mime/DatabaseLocation.h>
 
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 
@@ -159,7 +161,25 @@ mime_user_settings_path()
 	// Registrar is uid 0, so find_directory would always pick /boot/home.
 	// After Sign in, use that account's settings instead.
 	if (geteuid() == 0) {
-		FILE* file = fopen("/boot/system/settings/r5-desktop-session", "r");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// This is libbe, which cannot link libr5admin.so (that library
+		// links libbe). The same checks as r5_admin_active_session(): a
+		// regular file of uid 0 that group and others cannot write, opened
+		// without following a link.
+		FILE* file = NULL;
+		int fd = open("/boot/system/settings/r5-desktop-session",
+			O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+		if (fd >= 0) {
+			struct stat st;
+			if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == 0
+				&& (st.st_mode & (S_IWGRP | S_IWOTH)) == 0)
+				file = fdopen(fd, "r");
+			if (file == NULL)
+				close(fd);
+		}
+		// SPDX-SnippetEnd
 		if (file != NULL) {
 			char name[64];
 			name[0] = '\0';

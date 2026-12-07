@@ -80,5 +80,10 @@ void					style_notification_window(BWindow* window);
 // A copy of \a bitmap with its alpha times \a alpha (for a fading row).
 BBitmap*				faded_bitmap(const BBitmap* bitmap, float alpha);
 
+// The close cross of a row or a group, filling \a cross: libr5icons'
+// R5_GLYPH_CROSS in \a color, faded by \a alpha (0 to 1).
+void					draw_close_cross(BView* view, BRect cross, rgb_color color,
+						float alpha);
+
 
 #endif	// _NOTIFICATION_STYLE_H

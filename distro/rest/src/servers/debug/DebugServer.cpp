@@ -21,6 +21,9 @@
 #include <pwd.h>
 #include <string.h>
 #include <sys/stat.h>
+
+#include <R5Admin.h>
+#include <String.h>
 // SPDX-SnippetEnd
 
 #include <AppMisc.h>
@@ -58,32 +61,15 @@ static const int32 MSG_DEBUG_THIS_TEAM = 'dbtt';
 static bool
 r5_active_desktop_uid(uid_t& _uid)
 {
-	static const char* const kSessionPath
-		= "/boot/system/settings/r5-desktop-session";
-	struct stat st;
-	if (lstat(kSessionPath, &st) != 0 || !S_ISREG(st.st_mode)
-		|| st.st_uid != 0) {
-		return false;
-	}
-	FILE* file = fopen(kSessionPath, "r");
-	if (file == NULL)
-		return false;
-	char name[128];
-	bool ok = fgets(name, sizeof(name), file) != NULL;
-	fclose(file);
-	if (!ok)
-		return false;
-	size_t len = strlen(name);
-	while (len > 0 && (name[len - 1] == '\n' || name[len - 1] == '\r'
-			|| name[len - 1] == ' ' || name[len - 1] == '\t')) {
-		name[--len] = '\0';
-	}
-	if (len == 0)
+	// Login's root-owned session file (libr5admin.so)
+	BString name;
+	if (r5_admin_active_session(name) != B_OK)
 		return false;
 	struct passwd entry;
 	struct passwd* pwd = NULL;
 	char buf[1024];
-	if (getpwnam_r(name, &entry, buf, sizeof(buf), &pwd) != 0 || pwd == NULL)
+	if (getpwnam_r(name.String(), &entry, buf, sizeof(buf), &pwd) != 0
+		|| pwd == NULL)
 		return false;
 	_uid = pwd->pw_uid;
 	return true;
