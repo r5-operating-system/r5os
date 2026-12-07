@@ -80,6 +80,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   - **Cards:**
     - `BChoiceCard` cuts a title and tag that are wider than the card with an ellipsis, and the usage bar stays inside the card.
     - `BActionCard` had the same mistake with its title and lines, and now cuts them too.
+- **Reuse review of #5000 (7 Dec 2026):**
+  - **One wipe for a message field:**
+    - Wiping a field of a `BMessage` before removing it was written four times: the installer, `sudo_server`, Login's administrator prompt and the keystore.
+    - `BSecurityKit::BSecureBuffer::WipeMessageField()` in `libr5security` now does it for every value of the field, added at the end of the class and described in `docs/LIBR5.md` and the R5Book.
+    - All four use it, and so do `libr5admin`'s `wipe_message()`, Login's sign-in, unlock, recovery and safe-mode password fields, and the key rewrap in `AccountAdmin`, which had their own copies.
+  - **Loader check buffer:** `install_is_haiku_loader()` also runs on the window thread during a disk scan, so its 64 KB buffer moved from the stack to the heap. The file copy of the worker does the same.
   - **Tested:** not built, not booted.
 
 ## 2026-12-07 - Archive Kit: tar, 7z, rar and cab open as a folder (#4973 to #4976)

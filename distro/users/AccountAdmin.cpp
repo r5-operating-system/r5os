@@ -2755,18 +2755,10 @@ rewrap_keystore_for_account(const BString& home, uid_t uid, gid_t gid,
 			BMessage ksReply;
 			status_t sendStatus = r5_admin_send(BMessenger(NULL, ksTeam),
 				&rewrap, &ksReply);
-			const void* raw = NULL;
-			ssize_t rawSize = 0;
-			if (rewrap.FindData(BPrivate::kR5KSFieldOldKek, B_RAW_TYPE,
-					&raw, &rawSize) == B_OK && raw != NULL && rawSize > 0) {
-				BSecurityKit::BSecureBuffer::WipeMemory(
-					const_cast<void*>(raw), static_cast<size_t>(rawSize));
-			}
-			if (rewrap.FindData(BPrivate::kR5KSFieldNewKek, B_RAW_TYPE,
-					&raw, &rawSize) == B_OK && raw != NULL && rawSize > 0) {
-				BSecurityKit::BSecureBuffer::WipeMemory(
-					const_cast<void*>(raw), static_cast<size_t>(rawSize));
-			}
+			BSecurityKit::BSecureBuffer::WipeMessageField(rewrap,
+				BPrivate::kR5KSFieldOldKek);
+			BSecurityKit::BSecureBuffer::WipeMessageField(rewrap,
+				BPrivate::kR5KSFieldNewKek);
 			rewrap.MakeEmpty();
 			if (sendStatus == B_OK) {
 				status_t ksStatus = ksReply.GetInt32(

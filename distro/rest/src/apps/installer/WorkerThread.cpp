@@ -57,6 +57,7 @@
 // SPDX-License-Identifier: MIT
 #include <R5Admin.h>
 #include <R5Security.h>
+#include <new>
 #include <SudoProtocol.h>
 #include <unistd.h>
 // SPDX-SnippetEnd
@@ -221,8 +222,8 @@ WorkerThread::MessageReceived(BMessage* message)
 		case MSG_R5_START_INSTALL:
 			_PerformR5Install(*message);
 			// The password was only needed for the account step.
-			install_wipe_password(*message);
-			message->RemoveName("password");
+			BSecurityKit::BSecureBuffer::WipeMessageField(*message,
+				"password");
 			break;
 // SPDX-SnippetEnd
 
@@ -642,20 +643,7 @@ WorkerThread::StartR5Install(const BMessage& choices)
 	BMessage message(choices);
 	message.what = MSG_R5_START_INSTALL;
 	PostMessage(&message, this);
-	install_wipe_password(message);
-}
-
-
-void
-install_wipe_password(BMessage& message)
-{
-	const void* data;
-	ssize_t size;
-	if (message.FindData("password", B_STRING_TYPE, &data, &size) == B_OK
-		&& size > 0) {
-		BSecurityKit::BSecureBuffer::WipeMemory(const_cast<void*>(data),
-			size);
-	}
+	BSecurityKit::BSecureBuffer::WipeMessageField(message, "password");
 }
 
 
@@ -1294,8 +1282,7 @@ WorkerThread::_CreateAccount(const BPath& targetDirectory,
 	BMessage reply;
 	status_t status = r5_admin_send(BMessenger(kSudoServerSignature),
 		&request, &reply, 120 * 1000000LL);
-	install_wipe_password(request);
-	request.RemoveName("password");
+	BSecurityKit::BSecureBuffer::WipeMessageField(request, "password");
 	if (status == B_OK)
 		status = reply.GetInt32("status", B_ERROR);
 	install_log("Account \"%s\": %s", choices.GetString("login", ""),
@@ -1344,12 +1331,18 @@ r5_copy_file_data(const char* sourcePath, const char* targetPath)
 	if (status != B_OK)
 		return status;
 
-	char buffer[64 * 1024];
+	// The block is on the heap, not on the thread's stack.
+	const size_t bufferSize = 64 * 1024;
+	char* buffer = new(std::nothrow) char[bufferSize];
+	if (buffer == NULL)
+		return B_NO_MEMORY;
 	off_t copied = 0;
-	while (true) {
-		ssize_t bytesRead = source.Read(buffer, sizeof(buffer));
-		if (bytesRead < 0)
-			return (status_t)bytesRead;
+	while (status == B_OK) {
+		ssize_t bytesRead = source.Read(buffer, bufferSize);
+		if (bytesRead < 0) {
+			status = (status_t)bytesRead;
+			break;
+		}
 		if (bytesRead == 0)
 			break;
 		// A short Write() is not an error: write the rest.
@@ -1357,14 +1350,18 @@ r5_copy_file_data(const char* sourcePath, const char* targetPath)
 		while (done < bytesRead) {
 			ssize_t bytesWritten = target.Write(buffer + done,
 				bytesRead - done);
-			if (bytesWritten < 0)
-				return (status_t)bytesWritten;
-			if (bytesWritten == 0)
-				return B_IO_ERROR;
+			if (bytesWritten <= 0) {
+				status = bytesWritten < 0 ? (status_t)bytesWritten
+					: B_IO_ERROR;
+				break;
+			}
 			done += bytesWritten;
 		}
 		copied += done;
 	}
+	delete[] buffer;
+	if (status != B_OK)
+		return status;
 	status = target.Sync();
 	off_t targetSize = -1;
 	if (status == B_OK)
