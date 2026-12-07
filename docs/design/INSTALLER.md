@@ -248,6 +248,8 @@ Chosen after a second look at what the other installers write under their choice
 | P19 | Failure button | "Save log" |
 | P20 | First item of the pebble menu | "Try R5 without installing" |
 | P21 | Disk row in the overview | "Internal disk · 512 GB · Windows", the same as the disk card (no "Windows will be erased": the choice and the alert say it) |
+| P22 | "How" card with more than one other system | One card with every name: "Install next to Windows and Ubuntu"; the line under it "Keeps Windows, Ubuntu and their files, and makes room for R5." With three or more: "Install next to the other operating systems", the names in the line under it. Names as in B8. Ubuntu's own wording for this case was not found in a source |
+| P23 | Whose room R5 takes, with two or more systems | Chosen on the disk screen: a card per system with its free space. Free space without a system comes first; otherwise the one with the most free space is chosen in advance, with the share bar (64 GB) under it |
 
 The password hint comes from `BPasswordStrengthBar::HintFor()` (`distro/ui/PasswordControl.cpp:644-650`), not from the installer.
 
