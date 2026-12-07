@@ -211,7 +211,7 @@ default_choices()
 	choices.rounded = false;
 	choices.floating = true;
 	choices.alignToGrid = true;
-	choices.autoArrange = false;
+	choices.autoArrange = true;
 	return choices;
 }
 

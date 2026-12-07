@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-07 - Tracker: Arrange automatically is on by default
+
+- **Problem:** on a new account the Desktop and folder windows did not keep their icons arranged; "Arrange automatically" had to be switched on by hand (owner's request, 7 Dec 2026).
+- **Changed:** `kDefaultAutoArrange` in `TrackerDefaults.h` is now `true`, and Defaults on the Settings page Desktop and Deskbar (`DeskbarModule.cpp`) sets it on as well, so the two stay the same. Align to grid was already on by default.
+- **Existing accounts:** Tracker saves a setting only when it differs from the default (`ScalarValueSetting::NeedsSaving()`), so the old `false` was never written. Every account gets Arrange automatically on after the update, also one that had switched it off; it switches off again in the menu.
+- **Tested:** not yet; built and checked in the next combined build.
+
 ## 2026-12-07 - Tracker: crashes, races and speed from Gemini's review
 
 - **Problem:** Gemini read Tracker and its helpers and listed 32 rows (`generated/TRACKER-REVIEW-GEMINI.md`). Each row was checked in the code on main first, not taken on trust; the table with what is true, what is not and what was done is in the side-session notes (`tracker-gemini-inventory.md`). Gemini was wrong in places: the B_ATTR_CHANGED notice never moved a new pose (row 5), a stale window pointer is caught by BLooper's own check (row 2, but a new window at the same address is not), and range selection does not call SelectionChanged per pose (row 24). Row 23 was worse than reported: icon view broke off its drawing at the first pose below the update area, and the pose list is not sorted by position, so freely placed icons could stay undrawn.
