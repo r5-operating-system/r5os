@@ -6,9 +6,10 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 // R5: the default mode is the display's preferred EDID mode, else the mode
-// the firmware already set (as Linux and Windows Boot Manager do), instead of
-// the largest mode the firmware offers. A firmware mode below 1024x768 is
-// raised to the smallest mode of at least 1024x768. CHANGELOG.md, 7 Dec 2026.
+// the firmware had set before the loader's console changed anything (as
+// Linux and Windows Boot Manager do), instead of the largest mode the
+// firmware offers. A firmware mode below 1024x768 is raised to the smallest
+// mode of at least 1024x768. CHANGELOG.md, 7 Dec 2026.
 // SPDX-SnippetEnd
 
 
@@ -61,12 +62,23 @@ static efi_guid sEdidDiscoveredGuid = EFI_EDID_DISCOVERED_PROTOCOL_GUID;
 static efi_guid sConsoleOutDeviceGuid = {0xd3b36f2c, 0xd551, 0x11d4,
 	{0x9a, 0x46, 0x00, 0x90, 0x27, 0x3f, 0xc1, 0x4d}};
 	// EFI_CONSOLE_OUT_DEVICE_GUID (UEFI specification)
+static efi_handle sGraphicsOutputHandle;
+static size_t sGraphicsOutputCount;
 
-// The smallest mode the default choice accepts: the minimum the Windows UEFI
-// GOP mode requirement asks of firmware, and the BIOS loader's default width
-// (bios_ia32/video.cpp, kPreferredWidth).
-static const uint32 kMinimumWidth = 1024;
-static const uint32 kMinimumHeight = 768;
+// The mode the firmware had set, remembered before console_init() changes
+// the text mode (which can change the graphics mode too).
+static bool sFirmwareModeKnown;
+static bool sFirmwareModeBeforeConsole;
+static uint32 sFirmwareMode;
+static uint32 sFirmwareWidth;
+static uint32 sFirmwareHeight;
+static int sFirmwareDepth;
+
+// The smallest mode the default choice accepts, either way round: the
+// minimum the Windows UEFI GOP mode requirement asks of firmware, and the
+// BIOS loader's default width (bios_ia32/video.cpp, kPreferredWidth).
+static const uint32 kMinimumLongSide = 1024;
+static const uint32 kMinimumShortSide = 768;
 // SPDX-SnippetEnd
 static size_t sGraphicsMode;
 static struct list sModeList;
@@ -99,6 +111,17 @@ add_video_mode(video_mode *videoMode)
 		int compare = compare_video_modes(videoMode, mode);
 		if (compare == 0) {
 			// mode already exists
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Keep the firmware's own number for this size, so the mode it
+			// set is found and not set again.
+			if (sFirmwareModeKnown && videoMode->mode == sFirmwareMode) {
+				mode->mode = videoMode->mode;
+				mode->bytes_per_row = videoMode->bytes_per_row;
+			}
+			free(videoMode);
+// SPDX-SnippetEnd
 			return;
 		}
 
@@ -216,14 +239,17 @@ depth_from_mode_info(efi_graphics_output_mode_information* info)
 	a frame buffer, preferring one that is also a console output device. With
 	the UEFI console splitter there can be GOPs that are not real hardware.
 	Falls back to LocateProtocol(), the old choice, if no handle qualifies.
+	\a _count is the number of GOPs with a frame buffer.
 */
 static efi_graphics_output_protocol*
-find_graphics_output(efi_handle* _handle)
+find_graphics_output(efi_handle* _handle, size_t* _count)
 {
 	*_handle = NULL;
+	*_count = 0;
 
 	efi_graphics_output_protocol* first = NULL;
 	efi_handle firstHandle = NULL;
+	bool firstIsConsole = false;
 	efi_handle* handles = NULL;
 	size_t count = 0;
 	if (kBootServices->LocateHandleBuffer(ByProtocol, &sGraphicsOutputGuid,
@@ -240,15 +266,17 @@ find_graphics_output(efi_handle* _handle)
 			if (format == PixelBltOnly || format >= PixelFormatMax)
 				continue;
 
+			(*_count)++;
+			if (firstIsConsole)
+				continue;
+
 			void* consoleOut = NULL;
 			if (kBootServices->HandleProtocol(handles[i],
 					&sConsoleOutDeviceGuid, &consoleOut) == EFI_SUCCESS) {
 				first = output;
 				firstHandle = handles[i];
-				break;
-			}
-
-			if (first == NULL) {
+				firstIsConsole = true;
+			} else if (first == NULL) {
 				first = output;
 				firstHandle = handles[i];
 			}
@@ -269,6 +297,34 @@ find_graphics_output(efi_handle* _handle)
 }
 
 
+/*!	Remembers the graphics output and the mode the firmware set. console_init()
+	calls this before it sets the text mode, which some firmware does by
+	changing the graphics mode; platform_init_video() calls it otherwise.
+*/
+void
+r5_efi_video_remember_firmware_mode(bool beforeConsole)
+{
+	if (sFirmwareModeKnown)
+		return;
+
+	sGraphicsOutput = find_graphics_output(&sGraphicsOutputHandle,
+		&sGraphicsOutputCount);
+	if (sGraphicsOutput == NULL || sGraphicsOutput->Mode == NULL
+		|| sGraphicsOutput->Mode->Info == NULL)
+		return;
+
+	efi_graphics_output_mode_information* info = sGraphicsOutput->Mode->Info;
+	sFirmwareMode = sGraphicsOutput->Mode->Mode;
+	sFirmwareWidth = info->HorizontalResolution;
+	sFirmwareHeight = info->VerticalResolution;
+	sFirmwareDepth = depth_from_mode_info(info);
+	sFirmwareModeBeforeConsole = beforeConsole;
+	sFirmwareModeKnown = true;
+}
+
+
+//! A whole EDID base block: the header and the checksum, like Linux's
+//! drm_edid_block_valid() (drivers/gpu/drm/drm_edid.c).
 static bool
 decode_edid(efi_edid_protocol* protocol, edid1_info* info)
 {
@@ -280,31 +336,43 @@ decode_edid(efi_edid_protocol* protocol, edid1_info* info)
 		|| memcmp(protocol->Edid, kHeader, sizeof(kHeader)) != 0)
 		return false;
 
+	uint8 sum = 0;
+	for (size_t i = 0; i < sizeof(edid1_raw); i++)
+		sum += protocol->Edid[i];
+	if (sum != 0)
+		return false;
+
 	edid_decode(info, (edid1_raw*)protocol->Edid);
 	return true;
 }
 
 
 /*!	Reads the EDID of the display on \a handle: EDID Active, else EDID
-	Discovered (UEFI specification, EFI_EDID_ACTIVE_PROTOCOL). Without a
-	handle, or if the handle has neither, takes the first EDID Active in the
-	system, as the loader did before.
+	Discovered (UEFI specification, EFI_EDID_ACTIVE_PROTOCOL). If the handle
+	has neither, takes the first EDID Active in the system, as the loader did
+	before; \a _ofOutput is then false, since it can be another display's.
 */
 static bool
-read_edid(efi_handle handle, edid1_info* info)
+read_edid(efi_handle handle, edid1_info* info, bool* _ofOutput)
 {
+	*_ofOutput = false;
+
 	efi_edid_protocol* protocol = NULL;
 	if (handle != NULL) {
 		if (kBootServices->HandleProtocol(handle, &sEdidActiveGuid,
 				(void**)&protocol) == EFI_SUCCESS
-			&& decode_edid(protocol, info))
+			&& decode_edid(protocol, info)) {
+			*_ofOutput = true;
 			return true;
+		}
 
 		protocol = NULL;
 		if (kBootServices->HandleProtocol(handle, &sEdidDiscoveredGuid,
 				(void**)&protocol) == EFI_SUCCESS
-			&& decode_edid(protocol, info))
+			&& decode_edid(protocol, info)) {
+			*_ofOutput = true;
 			return true;
+		}
 	}
 
 	protocol = NULL;
@@ -314,36 +382,54 @@ read_edid(efi_handle handle, edid1_info* info)
 }
 
 
-//! The mode with this size and the most bits per pixel, or NULL.
+//! At least 1024x768, either way round (a portrait panel is 800x1280).
+static bool
+is_usable_size(uint32 width, uint32 height)
+{
+	return max_c(width, height) >= kMinimumLongSide
+		&& min_c(width, height) >= kMinimumShortSide;
+}
+
+
+//! The mode with this size and the most bits per pixel (\a depth 0), or
+//! with exactly \a depth bits per pixel, or NULL.
 static video_mode*
-find_video_mode(uint32 width, uint32 height)
+find_video_mode(uint32 width, uint32 height, int depth)
 {
 	// sModeList is sorted largest first, and the most bits per pixel first
 	// for one size.
 	video_mode* mode = NULL;
 	while ((mode = (video_mode*)list_get_next_item(&sModeList, mode)) != NULL) {
-		if (mode->width == width && mode->height == height)
+		if (mode->width == width && mode->height == height
+			&& (depth == 0 || mode->bits_per_pixel == (size_t)depth))
 			return mode;
 	}
 	return NULL;
 }
 
 
+//! The firmware's mode in the list: by its number, else by its size and
+//! pixel format (the list keeps one mode of each size and depth).
 static video_mode*
-find_video_mode_number(size_t number)
+find_firmware_mode()
 {
+	if (!sFirmwareModeKnown)
+		return NULL;
+
 	video_mode* mode = NULL;
 	while ((mode = (video_mode*)list_get_next_item(&sModeList, mode)) != NULL) {
-		if (mode->mode == number)
+		if (mode->mode == sFirmwareMode)
 			return mode;
 	}
-	return NULL;
+
+	if (sFirmwareDepth <= 0)
+		return NULL;
+	return find_video_mode(sFirmwareWidth, sFirmwareHeight, sFirmwareDepth);
 }
 
 
-/*!	The smallest mode of at least kMinimumWidth by kMinimumHeight, if
-	\a aspectWidth is not 0 only one with the aspect ratio
-	\a aspectWidth : \a aspectHeight (within 2%).
+/*!	The smallest usable mode, if \a aspectWidth is not 0 only one with the
+	aspect ratio \a aspectWidth : \a aspectHeight (within 2%).
 */
 static video_mode*
 smallest_usable_mode(uint32 aspectWidth, uint32 aspectHeight)
@@ -351,7 +437,7 @@ smallest_usable_mode(uint32 aspectWidth, uint32 aspectHeight)
 	video_mode* best = NULL;
 	video_mode* mode = NULL;
 	while ((mode = (video_mode*)list_get_next_item(&sModeList, mode)) != NULL) {
-		if (mode->width < kMinimumWidth || mode->height < kMinimumHeight)
+		if (!is_usable_size(mode->width, mode->height))
 			continue;
 
 		if (aspectWidth != 0 && aspectHeight != 0) {
@@ -378,7 +464,7 @@ smallest_usable_mode(uint32 aspectWidth, uint32 aspectHeight)
 	   firmware offers), its native resolution. Windows asks firmware for this
 	   mode (UEFI GOP mode test), and the BIOS loader picks it the same way
 	   (bios_ia32/video.cpp, find_edid_mode()).
-	2. The mode the firmware already set, like the Linux EFI stub without a
+	2. The mode the firmware had set, like the Linux EFI stub without a
 	   video= argument (gop.c, choose_mode(): cur_mode) and Windows Boot
 	   Manager without "highestmode".
 	3. If that mode is below 1024x768 or has no frame buffer: the smallest mode
@@ -404,7 +490,7 @@ choose_default_mode(const edid1_info* edid, const char** _reason)
 				aspectHeight = height;
 			}
 
-			video_mode* mode = find_video_mode(width, height);
+			video_mode* mode = find_video_mode(width, height, 0);
 			if (mode != NULL) {
 				*_reason = "display's preferred mode (EDID)";
 				return mode;
@@ -412,10 +498,9 @@ choose_default_mode(const edid1_info* edid, const char** _reason)
 		}
 	}
 
-	video_mode* current = find_video_mode_number(sGraphicsOutput->Mode->Mode);
-	if (current != NULL && current->width >= kMinimumWidth
-		&& current->height >= kMinimumHeight) {
-		*_reason = "firmware's current mode";
+	video_mode* current = find_firmware_mode();
+	if (current != NULL && is_usable_size(current->width, current->height)) {
+		*_reason = "firmware's mode";
 		return current;
 	}
 
@@ -428,13 +513,14 @@ choose_default_mode(const edid1_info* edid, const char** _reason)
 	}
 
 	if (current != NULL) {
-		*_reason = "firmware's current mode (no larger mode)";
+		*_reason = "firmware's mode (no larger mode)";
 		return current;
 	}
 
 	*_reason = "largest mode";
 	return (video_mode*)list_get_first_item(&sModeList);
 }
+// SPDX-SnippetEnd
 
 
 extern "C" status_t
@@ -448,32 +534,45 @@ platform_init_video(void)
 
 	gKernelArgs.edid_info = NULL;
 
-	efi_handle outputHandle = NULL;
-	sGraphicsOutput = find_graphics_output(&outputHandle);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	r5_efi_video_remember_firmware_mode(false);
 	if (sGraphicsOutput == NULL || sGraphicsOutput->Mode == NULL) {
+// SPDX-SnippetEnd
 		dprintf("GOP protocol not found\n");
 		gKernelArgs.frame_buffer.enabled = false;
 		sGraphicsOutput = NULL;
 		return B_ERROR;
 	}
 
-	TRACE(("collecting graphics modes...\n"));
+	TRACE(("looking for best graphics mode...\n"));
 	for (size_t mode = 0; mode < sGraphicsOutput->Mode->MaxMode; ++mode) {
 		efi_graphics_output_mode_information *info = NULL;
-		size_t size = 0;
+		size_t size;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		if (sGraphicsOutput->QueryMode(sGraphicsOutput, mode, &size, &info)
 				!= EFI_SUCCESS || info == NULL)
 			continue;
-
-		TRACE(("  mode %lu: %ux%u\n", mode, info->HorizontalResolution,
-			info->VerticalResolution));
+// SPDX-SnippetEnd
+		TRACE(("  mode: %lu\n", mode));
+		TRACE(("  width: %u\n", info->HorizontalResolution));
+		TRACE(("  height: %u\n", info->VerticalResolution));
 
 		int depth = depth_from_mode_info(info);
 		if (depth == -1) {
-			TRACE(("  pixel format: %x unsupported\n", info->PixelFormat));
+			TRACE(("  pixel format: %x unsupported\n",
+				info->PixelFormat));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			kBootServices->FreePool(info);
+// SPDX-SnippetEnd
 			continue;
 		}
+		TRACE(("  depth: %lu\n", depth));
 
 		video_mode *videoMode = (video_mode*)malloc(sizeof(struct video_mode));
 		if (videoMode != NULL) {
@@ -484,35 +583,55 @@ platform_init_video(void)
 			videoMode->bytes_per_row = info->PixelsPerScanLine * ((depth + 7) / 8);
 			add_video_mode(videoMode);
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		kBootServices->FreePool(info);
+// SPDX-SnippetEnd
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if (list_get_first_item(&sModeList) == NULL) {
+// SPDX-SnippetEnd
 		sGraphicsOutput = NULL;
 		gKernelArgs.frame_buffer.enabled = false;
 		return B_ERROR;
 	}
 
-	edid1_info* edidInfo = (edid1_info*)kernel_args_malloc(sizeof(edid1_info));
-	if (edidInfo != NULL) {
-		if (read_edid(outputHandle, edidInfo))
-			gKernelArgs.edid_info = edidInfo;
-		else {
-			kernel_args_free(edidInfo);
-			edidInfo = NULL;
-		}
-	}
-
-	const char* reason = "";
-	video_mode* mode = choose_default_mode(edidInfo, &reason);
-	sGraphicsMode = mode->mode;
-	dprintf("video: default %lux%lu %lu bit, %s (firmware mode %u of %u)\n",
-		mode->width, mode->height, mode->bits_per_pixel, reason,
-		sGraphicsOutput->Mode->Mode, sGraphicsOutput->Mode->MaxMode);
-
 	gKernelArgs.frame_buffer.enabled = true;
 	sModeChosen = false;
 	sSettingsLoaded = false;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The EDID goes to the kernel as before. It chooses the mode only when it
+	// is this output's, or when there is no other output it could be from.
+	const edid1_info* choiceEdid = NULL;
+	edid1_info* edidInfo = (edid1_info*)kernel_args_malloc(sizeof(edid1_info));
+	if (edidInfo != NULL) {
+		bool ofOutput = false;
+		if (read_edid(sGraphicsOutputHandle, edidInfo, &ofOutput)) {
+			gKernelArgs.edid_info = edidInfo;
+			if (ofOutput || sGraphicsOutputHandle == NULL
+				|| sGraphicsOutputCount <= 1)
+				choiceEdid = edidInfo;
+		} else
+			kernel_args_free(edidInfo);
+	}
+
+	const char* reason = "";
+	video_mode* mode = choose_default_mode(choiceEdid, &reason);
+	sGraphicsMode = mode->mode;
+	dprintf("video: default %lux%lu %lu bit, %s (firmware mode %u%s, "
+		"%lu outputs, EDID %s)\n", mode->width, mode->height,
+		mode->bits_per_pixel, reason, sFirmwareMode,
+		sFirmwareModeBeforeConsole ? " before the console" : "",
+		sGraphicsOutputCount, gKernelArgs.edid_info == NULL ? "none"
+			: choiceEdid != NULL ? "used" : "not this output's");
+// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -527,8 +646,11 @@ platform_switch_to_logo(void)
 	if (!sModeChosen)
 		get_mode_from_settings();
 
-	// Like Linux's set_mode() (gop.c): leave the firmware's mode alone when it
-	// is already the one chosen, and keep it when the change fails.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Like Linux's set_mode() (gop.c): leave the mode alone when it is already
+	// the one chosen, and keep the current one when the change fails.
 	if (sGraphicsMode != sGraphicsOutput->Mode->Mode) {
 		efi_status status = sGraphicsOutput->SetMode(sGraphicsOutput,
 			sGraphicsMode);
@@ -538,26 +660,28 @@ platform_switch_to_logo(void)
 				sGraphicsOutput->Mode->Mode);
 		}
 	}
-
-	int depth = depth_from_mode_info(sGraphicsOutput->Mode->Info);
-	if (depth < 0) {
-		gKernelArgs.frame_buffer.enabled = false;
-		return;
-	}
-
+// SPDX-SnippetEnd
 	gKernelArgs.frame_buffer.physical_buffer.start =
 		sGraphicsOutput->Mode->FrameBufferBase;
 	gKernelArgs.frame_buffer.physical_buffer.size =
 		sGraphicsOutput->Mode->FrameBufferSize;
 	gKernelArgs.frame_buffer.width = sGraphicsOutput->Mode->Info->HorizontalResolution;
 	gKernelArgs.frame_buffer.height = sGraphicsOutput->Mode->Info->VerticalResolution;
+	int depth = depth_from_mode_info(sGraphicsOutput->Mode->Info);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (depth < 0) {
+		gKernelArgs.frame_buffer.enabled = false;
+		return;
+	}
+// SPDX-SnippetEnd
 	gKernelArgs.frame_buffer.depth = depth;
 	gKernelArgs.frame_buffer.bytes_per_row = sGraphicsOutput->Mode->Info->PixelsPerScanLine
 			* ((depth + 7) / 8);
 
 	video_display_splash(gKernelArgs.frame_buffer.physical_buffer.start);
 }
-// SPDX-SnippetEnd
 
 
 bool
