@@ -44,6 +44,8 @@ All rights reserved.
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <Directory.h>
+#include <dirent.h>
 #include <string.h>
 #include <syslog.h>
 
@@ -787,6 +789,22 @@ UndoItemRename::Redo()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+// Whether the folder holds an entry spelled exactly "name" for this node, as
+// read from the folder itself: a BEntry keeps the name it was given.
+static bool
+has_exact_entry(BDirectory& folder, const char* name, const node_ref& node)
+{
+	folder.Rewind();
+	char buffer[sizeof(dirent) + B_FILE_NAME_LENGTH];
+	dirent* entry = reinterpret_cast<dirent*>(buffer);
+	while (folder.GetNextDirents(entry, sizeof(buffer), 1) == 1) {
+		if (entry->d_ino == node.node && strcmp(entry->d_name, name) == 0)
+			return true;
+	}
+	return false;
+}
+
+
 status_t
 FSRenameEntry(BEntry& entry, const char* name)
 {
@@ -813,9 +831,18 @@ FSRenameEntry(BEntry& entry, const char* name)
 	// over it; FAT changes the case in place. A temporary name is only the
 	// fallback: on FAT the new name still finds the file after that first
 	// step, and the second step was refused as "already exists".
+	// A second link to the same file under another name (on a disk that
+	// keeps case) is found the same way, and a rename onto it succeeds
+	// without changing anything: only the names in the folder tell.
 	status = entry.Rename(name, true);
-	if (status == B_OK)
+	if (status == B_OK && has_exact_entry(folder, name, own)
+		&& !has_exact_entry(folder, ref.name, own)) {
 		return B_OK;
+	}
+	if (status == B_OK) {
+		// the entry is still the file under its old name
+		entry.SetTo(&ref);
+	}
 
 	BString temp;
 	for (int32 i = 0; i < 100; i++) {

@@ -441,6 +441,30 @@ else
 	note "O1, O4 not run: the FAT disk is not writable for the signed-in account"
 fi
 
+# ---- H1: a hard link on the boot disk: renaming "a" onto its other name "b"
+# must not report success while nothing changed --------------------------------
+h=/boot/home/hl
+mkdir -p $h
+echo a > $h/a
+note "H1 ln: $(ln $h/a $h/b 2>&1; echo "rc $?")"
+note "H1 before: $(ls -i $h 2>&1 | tr -s ' \n' ' ')"
+open $h; sleep 5
+hey $T set Frame of Window hl to "BRect(84, 48, 700, 460)" > /dev/null 2>&1
+hey $T set Active of Window hl to true > /dev/null 2>&1; sleep 1
+note "H1 select: $($tc select hl $h/a)"
+sleep 2
+say "key f2"; sleep 3
+say "keys alt a"; sleep 1
+typeword b; sleep 1
+say "key ret"; sleep 4
+shot fo-hardlink-rename
+note "H1 after: $(ls -i $h 2>&1 | tr -s ' \n' ' ') a: $(cat $h/a 2>&1) b: $(cat $h/b 2>&1) (want a and b both still there, or a clear error)"
+say "key esc"; sleep 2
+say "key esc"; sleep 2
+note "H1 syslog: $(grep 'Tracker: could not rename' /var/log/syslog 2> /dev/null | tail -2 | tr '\n' '|')"
+hey $T quit Window hl > /dev/null 2>&1; sleep 2
+rm -rf $h
+
 # ---- G3: a drop of 500 icons into another window, Align to grid on ----------
 mkdir -p /boot/home/g500 /boot/home/g500d
 i=1
