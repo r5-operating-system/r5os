@@ -298,6 +298,7 @@ InstallWindow::_BuildHow()
 	fNextToCard->SetTag(B_TRANSLATE("Not available yet"));
 	fNextToCard->SetShowsMarker(true);
 	fNextToCard->SetEnabled(false);
+	fNextToCard->Hide();
 
 	fEraseCard = new BChoiceCard("erase",
 		B_TRANSLATE("Erase disk and install R5"),
@@ -776,6 +777,18 @@ InstallWindow::_ScanDisks()
 		fChosenOffset = -1;
 	}
 
+	// "Install next to Windows" shows, gray, only when Windows was found on
+	// a disk (owner, 7 Dec 2026).
+	bool windows = false;
+	for (int32 i = 0; i < fDisks.CountDisks(); i++) {
+		if (fDisks.DiskAt(i)->hasWindows)
+			windows = true;
+	}
+	if (windows && fNextToCard->IsHidden())
+		fNextToCard->Show();
+	else if (!windows && !fNextToCard->IsHidden())
+		fNextToCard->Hide();
+
 	if (fScreen == kScreenDisk)
 		_FillDiskCards();
 	else if (fScreen == kScreenPartition)
@@ -826,11 +839,27 @@ InstallWindow::_FillDiskCards()
 		card->SetEnabled(usable);
 		grid->AddView(card, i % 2, i / 2);
 
-		// The mockup chooses one disk in advance.
-		if (fChosenDisk < 0 && usable)
-			fChosenDisk = disk->id;
 		if (disk->id == fChosenDisk)
 			card->SetValue(B_CONTROL_ON);
+	}
+
+	// A disk is chosen in advance only when it is the only one that can be
+	// used (section 7; owner, 7 Dec 2026). With two or more, the person
+	// clicks one before Next works.
+	if (fChosenDisk < 0) {
+		int32 usableCount = 0;
+		BChoiceCard* only = NULL;
+		for (int32 i = 0; BView* child = fDiskGrid->ChildAt(i); i++) {
+			BChoiceCard* card = dynamic_cast<BChoiceCard*>(child);
+			if (card != NULL && card->IsEnabled()) {
+				usableCount++;
+				only = card;
+			}
+		}
+		if (usableCount == 1) {
+			only->SetValue(B_CONTROL_ON);
+			fChosenDisk = only->Message()->GetInt32("id", -1);
+		}
 	}
 	grid->SetColumnWeight(0, 1.0f);
 	grid->SetColumnWeight(1, 1.0f);

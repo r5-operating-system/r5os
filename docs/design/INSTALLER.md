@@ -296,3 +296,7 @@ Not only Windows (owner, 7 Dec 2026): the boot menu and the default work for eve
 | Started from Try R5 | Deskbar → Applications → Installer opens the same screens as a normal window on the desktop. The full screen with the pill (step 2) is only for the start from the welcome screen |
 | Open programs | When other programs are open, "Check and install" says so in one small line: save your work first, the computer restarts after the installation. No extra question or button |
 | Wi-Fi | The saved networks are the machine file `/boot/system/settings/network/wireless_networks`, not a file in the home (correction of section 5): it is copied to the target when the target has none |
+| Disk chosen in advance | Only when one disk can be used (section 7). With two or more, none is chosen and Next stays gray until one is clicked; this differs from mockup picture n2 |
+| "Install next to Windows" | The gray card shows only when Windows is found on a disk; otherwise screen 1 has two cards |
+| Texts not in this design | Listed in the pull request of step 1 for the owner to approve before the merge |
+| EULA in the mockup | An EULA screen in the panel style is drawn in the mockup first; the code follows after the owner's yes |

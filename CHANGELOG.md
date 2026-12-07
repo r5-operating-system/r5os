@@ -19,7 +19,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Settings carried over:** `Locale settings` and `Key_map` (with attributes) to the target home; the machine's `wireless_networks` when the target has none.
 - **Log:** `/boot/system/cache/tmp/r5-installer.log`; "Save log" copies it to the Desktop of the live system.
 - **libr5ui (added at the end):** `BAppearanceKit::BChoiceCard` (new, `docs/LIBR5.md` "Choice card"), `BAccentButton::SetDestructive()`, `BNote::SetKind(B_NOTE_ERROR)`. `docs/APPEARANCE-KIT.md` updated.
-- **Owner answers (7 Dec 2026):** real Haiku icons; rename `user`; EULA stays first; started from Try R5 the installer is a normal window on the desktop; "Check and install" warns in one line when other programs are open (`docs/design/INSTALLER.md`, section 15).
+- **Owner answers (7 Dec 2026):** real Haiku icons; rename `user`; EULA stays first; started from Try R5 the installer is a normal window on the desktop; "Check and install" warns in one line when other programs are open; a disk is chosen in advance only when it is the only usable one; "Install next to Windows" shows only when Windows is found (`docs/design/INSTALLER.md`, section 15).
 - **Limits:** not built, not booted. Full screen, glass and the pill are step 2; the firmware boot entry and BootNext are step 3. Next to Windows stays gray. Partition mode uses top-level partitions only. Restart after the media is removed uses `_kern_shutdown()` only as root; as a standard account it asks the registrar, which may need the removed media: to check in QEMU.
 - **Tested:** nothing yet. The lead builds and compares QEMU screenshots with the mockup screens n1, n2, n2b, n3, n4, n4a, n5, n5e and n6.
 
