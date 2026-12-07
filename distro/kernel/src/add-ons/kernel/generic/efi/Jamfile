@@ -6,6 +6,7 @@ SubDir HAIKU_TOP src add-ons kernel generic efi ;
 SubDirC++Flags -fno-rtti ;
 
 UsePrivateKernelHeaders ;
+UsePrivateHeaders drivers ;
 UsePrivateSystemHeaders ;
 UsePrivateHeaders [ FDirName kernel platform ] ;
 
@@ -17,6 +18,12 @@ if $(TARGET_ARCH) = x86_64 {
 KernelAddon efi :
 	efi.cpp
 	$(archSources)
+;
+
+# /dev/misc/efi_vars: the boot variables for uid 0 (sudo_server), on top of
+# the module (<r5_efi_vars.h>, docs/EFI-RUNTIME.md)
+KernelAddon <driver>efi_vars :
+	efi_vars.cpp
 ;
 
 # Test driver only, in no package (docs/EFI-RUNTIME.md): jam -q efi_test

@@ -39,5 +39,15 @@ static const uint32 kMsgSudoRun = 'r5SR';
 // that got a Yes from the administrator prompt.
 static const uint32 kMsgSudoFinishInstall = 'r5SI';
 
+// Added 7 Dec 2026 for r5_efi_add_boot_entry() and r5_efi_set_boot_next()
+// (<R5Admin.h>): the firmware boot entry "R5 Operating System". Both need
+// r5_admin_sender_elevated(sender), like kMsgSudoFinishInstall. Replies
+// have int32 "status".
+// string "partition" (the EFI system partition, /dev/disk/...), string
+// "loader" (\EFI\BOOT\BOOTX64.EFI); the reply has int32 "number".
+static const uint32 kMsgSudoEfiAddBootEntry = 'r5SE';
+// int32 "number": the Boot#### to start once at the next start.
+static const uint32 kMsgSudoEfiSetBootNext = 'r5SN';
+
 
 #endif	// _R5_SUDO_PROTOCOL_H

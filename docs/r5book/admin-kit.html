@@ -38,6 +38,7 @@
 				<li><a href="#local">Messages within one team</a> &mdash; <code class="inline">r5_admin_mark_local()</code> and <code class="inline">r5_admin_is_local()</code>.</li>
 				<li><a href="#home-files">Files in a person's home</a> &mdash; Opening and handing over a file without following a link.</li>
 				<li><a href="#BAdminRequest">BAdminRequest</a> &mdash; Ask the person at the screen before a machine change.</li>
+				<li><a href="#efi-boot">Firmware boot entry</a> &mdash; Put R5 first in the computer's start menu, or start it once.</li>
 				<li><a href="#services">Where it is used</a> &mdash; The system services that take admin requests.</li>
 				<li><a href="#sudo">Administrator at uid 1001 and sudo</a> &mdash; Root commands in Terminal without setuid.</li>
 			</ul>
@@ -274,6 +275,45 @@ case kMsgAnswered:
 			with <code class="inline">r5_admin_sender_elevated()</code>, so send the change itself with
 			<code class="inline">r5_admin_send()</code>. In Terminal and over SSH there is no window to ask in;
 			use <code class="inline">sudo</code> there.</div>
+		</section>
+
+		<section class="entry" id="efi-boot">
+			<div class="entry-header"><h2 class="plain">Firmware boot entry</h2><span class="kind">functions</span></div>
+			<p>A UEFI computer keeps its own start menu: a list of entries and the order to try them in. After an
+			installation R5 adds itself there, first in line, and can ask the firmware to start it once at the
+			next start, even while the USB stick is still in. Both calls are carried out by
+			<code class="inline">sudo_server</code>; your program never touches the firmware. They work for uid 0
+			and for a program that got a Yes from <a href="#BAdminRequest">BAdminRequest</a>; anyone else gets
+			<code class="inline">B_NOT_ALLOWED</code>.</p>
+			<div class="member"><div class="sig">status_t r5_efi_add_boot_entry(const char* partitionPath,
+	const char* loaderPath, uint16* _number);</div>
+				<p>Adds the entry <em>R5 Operating System</em> that starts <code class="inline">loaderPath</code>
+				(<code class="inline">NULL</code> for <code class="inline">\EFI\BOOT\BOOTX64.EFI</code>) on the EFI
+				system partition at <code class="inline">partitionPath</code>, the device path
+				<code class="inline">BPartition::GetPath()</code> gives you, and puts it first in the order. Every
+				other entry stays, in the same order, Windows included. Calling it again for the same file on the
+				same partition adds nothing. <code class="inline">_number</code> gets the entry's number.
+				<code class="inline">B_BAD_TYPE</code> when the partition is not an EFI system partition,
+				<code class="inline">B_NOT_SUPPORTED</code> when the computer did not start through UEFI or runs
+				in Safe mode.</p></div>
+			<div class="member"><div class="sig">status_t r5_efi_set_boot_next(uint16 number);</div>
+				<p>Starts entry <code class="inline">number</code> once at the next start. The firmware forgets it
+				after that start. <code class="inline">B_ENTRY_NOT_FOUND</code> when there is no such entry.</p></div>
+<pre class="code">BPath esp;
+efiPartition-&gt;GetPath(&amp;esp);
+uint16 number;
+status_t status = r5_efi_add_boot_entry(esp.Path(), NULL, &amp;number);
+<span class="k">if</span> (status == B_OK)
+	status = r5_efi_set_boot_next(number);
+<span class="k">if</span> (status != B_OK) {
+	<span class="c">// The loader file still starts R5 on most computers; tell the person</span>
+	<span class="c">// to pick the disk in the computer's start menu once.</span>
+}</pre>
+			<div class="note">Only the start-menu entries, their order and the one-time start are ever written,
+			never a Secure Boot setting. When a write fails, every value is as it was. Some computers, and
+			Windows updates, put their own entry first again; the loader file
+			<code class="inline">\EFI\BOOT\BOOTX64.EFI</code> keeps working then.</div>
+			<p>Added 7 Dec 2026. The Installer uses them after it has written the loader.</p>
 		</section>
 
 		<section class="entry" id="services">

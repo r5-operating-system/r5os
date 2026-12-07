@@ -1,0 +1,653 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * The firmware boot entry for the installer (docs/design/INSTALLER.md,
+ * step 3; docs/LIBR5.md "Firmware boot entry"). See EfiBootEntry.h.
+ *
+ * The load option is the short form other systems write (efibootmgr's
+ * default, Windows' own entry): a hard drive node with the partition's
+ * number, start, size and signature, then the loader's file path. The
+ * firmware finds the disk by the signature itself.
+ *
+ * Only Boot####, BootOrder and BootNext of the global GUID are written,
+ * and /dev/misc/efi_vars refuses anything else. Every write is undone
+ * when a later one fails, and BootOrder is read back.
+ */
+
+
+#include "EfiBootEntry.h"
+
+#include <ByteOrder.h>
+#include <DiskDevice.h>
+#include <DiskDeviceRoster.h>
+#include <DiskDeviceTypes.h>
+#include <Partition.h>
+#include <Path.h>
+
+#include <r5_efi_vars.h>
+
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <syslog.h>
+#include <unistd.h>
+
+
+namespace {
+
+
+static const char* const kDescription = "R5 Operating System";
+static const uint32 kLoadOptionActive = 0x00000001;
+static const size_t kHardDriveNodeSize = 42;
+static const size_t kMaxLoaderPath = 255;
+static const size_t kMaxOption = 4096;
+static const size_t kMaxOrderEntries = 2048;
+
+static const efi_vendor_guid kGlobalVariableGuid = { 0x8be4df61, 0x93ca,
+	0x11d2, { 0xaa, 0x0d, 0x00, 0xe0, 0x98, 0x03, 0x2b, 0x8c } };
+
+// C12A7328-F81F-11D2-BA4B-00A0C93EC93B as stored in a GPT entry
+static const uint8 kEspTypeGuid[16] = { 0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8,
+	0xd2, 0x11, 0xba, 0x4b, 0x00, 0xa0, 0xc9, 0x3e, 0xc9, 0x3b };
+static const uint8 kMbrEspType = 0xef;
+
+
+static uint16
+read16(const uint8* p)
+{
+	return (uint16)(p[0] | (p[1] << 8));
+}
+
+
+static uint32
+read32(const uint8* p)
+{
+	return (uint32)p[0] | ((uint32)p[1] << 8) | ((uint32)p[2] << 16)
+		| ((uint32)p[3] << 24);
+}
+
+
+static uint64
+read64(const uint8* p)
+{
+	return (uint64)read32(p) | ((uint64)read32(p + 4) << 32);
+}
+
+
+static void
+write16(uint8* p, uint16 value)
+{
+	p[0] = value & 0xff;
+	p[1] = value >> 8;
+}
+
+
+static void
+write32(uint8* p, uint32 value)
+{
+	for (int i = 0; i < 4; i++)
+		p[i] = (value >> (8 * i)) & 0xff;
+}
+
+
+static void
+write64(uint8* p, uint64 value)
+{
+	write32(p, (uint32)value);
+	write32(p + 4, (uint32)(value >> 32));
+}
+
+
+/*!	A growing byte buffer; enough for a load option. */
+struct Bytes {
+	uint8	data[kMaxOption];
+	size_t	size;
+
+	Bytes() : size(0) {}
+
+	bool Append(const void* bytes, size_t length)
+	{
+		if (size + length > sizeof(data))
+			return false;
+		memcpy(data + size, bytes, length);
+		size += length;
+		return true;
+	}
+
+	bool Equals(const Bytes& other) const
+	{
+		return size == other.size && memcmp(data, other.data, size) == 0;
+	}
+};
+
+
+/*!	ASCII to UCS-2, terminated. */
+static bool
+append_ucs2(Bytes& bytes, const char* text)
+{
+	for (const char* c = text; ; c++) {
+		uint8 unit[2] = { (uint8)*c, 0 };
+		if (!bytes.Append(unit, 2))
+			return false;
+		if (*c == '\0')
+			return true;
+	}
+}
+
+
+//	#pragma mark - the variables
+
+
+class Variables {
+public:
+	Variables()
+	{
+		fDevice = open(R5_EFI_VARS_DEVICE, O_RDWR | O_CLOEXEC);
+		fStatus = fDevice >= 0 ? B_OK
+			: (errno == ENOENT ? B_NOT_SUPPORTED : errno);
+	}
+
+	~Variables()
+	{
+		if (fDevice >= 0)
+			close(fDevice);
+	}
+
+	status_t InitCheck() const { return fStatus; }
+
+	// B_ENTRY_NOT_FOUND when the variable does not exist.
+	status_t Get(const char* name, Bytes& value)
+	{
+		r5_efi_vars_request request;
+		_Prepare(request, name);
+		request.data = value.data;
+		request.data_size = sizeof(value.data);
+		if (ioctl(fDevice, R5_EFI_VARS_GET, &request, sizeof(request)) != 0)
+			return errno;
+		value.size = request.data_size;
+		return B_OK;
+	}
+
+	// "value" NULL deletes.
+	status_t Set(const char* name, const Bytes* value)
+	{
+		r5_efi_vars_request request;
+		_Prepare(request, name);
+		request.attributes = R5_EFI_BOOT_VARIABLE_ATTRIBUTES;
+		if (value != NULL) {
+			request.data = (void*)value->data;
+			request.data_size = value->size;
+		}
+		if (ioctl(fDevice, R5_EFI_VARS_SET, &request, sizeof(request)) != 0)
+			return errno;
+		return B_OK;
+	}
+
+	// Steps through the names; "name" empty to start.
+	status_t NextName(char* name, efi_vendor_guid& vendor)
+	{
+		r5_efi_vars_request request;
+		_Prepare(request, name);
+		request.vendor = vendor;
+		if (ioctl(fDevice, R5_EFI_VARS_NEXT_NAME, &request,
+				sizeof(request)) != 0) {
+			return errno;
+		}
+		strlcpy(name, request.name, R5_EFI_VARS_NAME_SIZE);
+		vendor = request.vendor;
+		return B_OK;
+	}
+
+private:
+	void _Prepare(r5_efi_vars_request& request, const char* name)
+	{
+		memset(&request, 0, sizeof(request));
+		request.size = sizeof(request);
+		strlcpy(request.name, name, sizeof(request.name));
+		request.vendor = kGlobalVariableGuid;
+	}
+
+	int			fDevice;
+	status_t	fStatus;
+};
+
+
+static bool
+is_boot_option_name(const char* name, uint16* _number)
+{
+	if (strncmp(name, "Boot", 4) != 0 || strlen(name) != 8)
+		return false;
+	uint16 number = 0;
+	for (int i = 4; i < 8; i++) {
+		char c = name[i];
+		number <<= 4;
+		if (c >= '0' && c <= '9')
+			number |= c - '0';
+		else if (c >= 'A' && c <= 'F')
+			number |= c - 'A' + 10;
+		else
+			return false;
+	}
+	*_number = number;
+	return true;
+}
+
+
+static void
+option_name(uint16 number, char* name)
+{
+	snprintf(name, R5_EFI_VARS_NAME_SIZE, "Boot%04X", number);
+}
+
+
+/*!	The device path list of a load option (EFI_LOAD_OPTION), or false when
+	the bytes are not one.
+*/
+static bool
+option_path_list(const Bytes& option, const uint8** _list, size_t* _size)
+{
+	if (option.size < 6)
+		return false;
+	size_t listSize = read16(option.data + 4);
+	size_t offset = 6;
+	// the description: UCS-2 up to and with its terminator
+	while (true) {
+		if (offset + 2 > option.size)
+			return false;
+		bool end = read16(option.data + offset) == 0;
+		offset += 2;
+		if (end)
+			break;
+	}
+	if (offset + listSize > option.size)
+		return false;
+	*_list = option.data + offset;
+	*_size = listSize;
+	return true;
+}
+
+
+//	#pragma mark - the partition
+
+
+/*!	The hard drive device path node of the EFI system partition at
+	"partitionPath", read from the disk's own partition table: GPT, or an
+	MBR (Haiku's anyboot image, the stick).
+*/
+static status_t
+hard_drive_node(const char* partitionPath, uint8* node)
+{
+	BDiskDeviceRoster roster;
+	BDiskDevice device;
+	BPartition* partition;
+	status_t status = roster.GetPartitionForPath(partitionPath, &device,
+		&partition);
+	if (status != B_OK)
+		return status;
+	if (partition == NULL || partition->IsDevice()
+		|| partition->Parent() != &device) {
+		// Only a partition of the disk itself, not one inside another.
+		return B_BAD_VALUE;
+	}
+
+	uint32 blockSize = device.BlockSize();
+	off_t offset = partition->Offset();
+	off_t size = partition->Size();
+	if (blockSize < 512 || blockSize > 65536 || offset % blockSize != 0
+		|| size % blockSize != 0 || size == 0) {
+		return B_BAD_VALUE;
+	}
+	uint64 startBlock = offset / blockSize;
+	uint64 blockCount = size / blockSize;
+
+	BPath devicePath;
+	status = device.GetPath(&devicePath);
+	if (status != B_OK)
+		return status;
+	const char* scheme = device.ContentType();
+	if (scheme == NULL)
+		return B_BAD_TYPE;
+
+	int fd = open(devicePath.Path(), O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return errno;
+
+	uint8* block = (uint8*)malloc(blockSize);
+	if (block == NULL) {
+		close(fd);
+		return B_NO_MEMORY;
+	}
+
+	memset(node, 0, kHardDriveNodeSize);
+	node[0] = 4;		// media device path
+	node[1] = 1;		// hard drive
+	write16(node + 2, kHardDriveNodeSize);
+	write64(node + 8, startBlock);
+	write64(node + 16, blockCount);
+
+	status = B_ENTRY_NOT_FOUND;
+	if (strcmp(scheme, kPartitionTypeEFI) == 0) {
+		uint8* entries = NULL;
+		if (pread(fd, block, blockSize, blockSize) != (ssize_t)blockSize)
+			status = B_IO_ERROR;
+		else if (memcmp(block, "EFI PART", 8) != 0)
+			status = B_BAD_DATA;
+		else {
+			uint64 entriesBlock = read64(block + 72);
+			uint32 count = read32(block + 80);
+			uint32 entrySize = read32(block + 84);
+			size_t tableSize = (size_t)count * entrySize;
+			if (count == 0 || count > 1024 || entrySize < 128
+				|| entrySize > 4096 || entrySize % 8 != 0) {
+				status = B_BAD_DATA;
+			} else if ((entries = (uint8*)malloc(tableSize)) == NULL)
+				status = B_NO_MEMORY;
+			else if (pread(fd, entries, tableSize,
+					(off_t)(entriesBlock * blockSize)) != (ssize_t)tableSize) {
+				status = B_IO_ERROR;
+			} else {
+				for (uint32 i = 0; i < count; i++) {
+					const uint8* entry = entries + (size_t)i * entrySize;
+					uint64 first = read64(entry + 32);
+					uint64 last = read64(entry + 40);
+					if (first != startBlock || last < first
+						|| last - first + 1 != blockCount) {
+						continue;
+					}
+					if (memcmp(entry, kEspTypeGuid, 16) != 0) {
+						status = B_BAD_TYPE;
+						break;
+					}
+					write32(node + 4, i + 1);
+					memcpy(node + 24, entry + 16, 16);
+					node[40] = 2;	// GPT
+					node[41] = 2;	// GUID signature
+					status = B_OK;
+					break;
+				}
+			}
+		}
+		free(entries);
+	} else if (strcmp(scheme, kPartitionTypeIntel) == 0) {
+		if (pread(fd, block, blockSize, 0) != (ssize_t)blockSize)
+			status = B_IO_ERROR;
+		else if (block[510] != 0x55 || block[511] != 0xaa)
+			status = B_BAD_DATA;
+		else {
+			// primary partitions only
+			for (uint32 i = 0; i < 4; i++) {
+				const uint8* entry = block + 446 + 16 * i;
+				if (read32(entry + 8) != startBlock
+					|| read32(entry + 12) != blockCount) {
+					continue;
+				}
+				if (entry[4] != kMbrEspType) {
+					status = B_BAD_TYPE;
+					break;
+				}
+				write32(node + 4, i + 1);
+				memcpy(node + 24, block + 440, 4);
+				node[40] = 1;	// MBR
+				node[41] = 1;	// 32-bit disk signature
+				status = B_OK;
+				break;
+			}
+		}
+	} else
+		status = B_BAD_TYPE;
+
+	free(block);
+	close(fd);
+	return status;
+}
+
+
+/*!	"\EFI\BOOT\BOOTX64.EFI": printable ASCII, starting with a backslash,
+	no "/" and no "..".
+*/
+static bool
+valid_loader_path(const char* path)
+{
+	size_t length = strlen(path);
+	if (length < 2 || length > kMaxLoaderPath || path[0] != '\\'
+		|| strstr(path, "..") != NULL) {
+		return false;
+	}
+	for (size_t i = 0; i < length; i++) {
+		if (path[i] < 0x20 || path[i] > 0x7e || path[i] == '/')
+			return false;
+	}
+	return true;
+}
+
+
+static status_t
+build_option(const uint8* hardDrive, const char* loaderPath, Bytes& option)
+{
+	Bytes file;
+	uint8 header[4] = { 4, 4, 0, 0 };	// media device path, file path
+	size_t fileNodeSize = 4 + (strlen(loaderPath) + 1) * 2;
+	write16(header + 2, fileNodeSize);
+	if (!file.Append(header, 4) || !append_ucs2(file, loaderPath))
+		return B_BAD_VALUE;
+
+	static const uint8 kEnd[4] = { 0x7f, 0xff, 4, 0 };
+	uint8 head[6];
+	write32(head, kLoadOptionActive);
+	write16(head + 4, kHardDriveNodeSize + file.size + sizeof(kEnd));
+	if (!option.Append(head, sizeof(head))
+		|| !append_ucs2(option, kDescription)
+		|| !option.Append(hardDrive, kHardDriveNodeSize)
+		|| !option.Append(file.data, file.size)
+		|| !option.Append(kEnd, sizeof(kEnd))) {
+		return B_BAD_VALUE;
+	}
+	return B_OK;
+}
+
+
+static void
+order_bytes(const uint16* order, size_t count, Bytes& bytes)
+{
+	bytes.size = 0;
+	for (size_t i = 0; i < count; i++) {
+		uint8 entry[2];
+		write16(entry, order[i]);
+		bytes.Append(entry, 2);
+	}
+}
+
+
+}	// namespace
+
+
+//	#pragma mark - public
+
+
+status_t
+efi_add_boot_entry(const char* partitionPath, const char* loaderPath,
+	uint16* _number)
+{
+	if (partitionPath == NULL || loaderPath == NULL || _number == NULL
+		|| strncmp(partitionPath, "/dev/disk/", 10) != 0
+		|| !valid_loader_path(loaderPath)) {
+		return B_BAD_VALUE;
+	}
+
+	uint8 hardDrive[kHardDriveNodeSize];
+	status_t status = hard_drive_node(partitionPath, hardDrive);
+	if (status != B_OK) {
+		syslog(LOG_ERR, "sudo_server: boot entry: %s is not an EFI system "
+			"partition R5 can name: %s", partitionPath, strerror(status));
+		return status;
+	}
+
+	// About 20 KiB on the admin port thread's stack.
+	Bytes option;
+	Bytes existing;
+	Bytes oldOrder;
+	Bytes newOrder;
+	uint8 used[65536 / 8];
+	uint16 order[kMaxOrderEntries + 1];
+	memset(used, 0, sizeof(used));
+
+	Variables variables;
+	if ((status = variables.InitCheck()) != B_OK)
+		return status;
+
+	status = build_option(hardDrive, loaderPath, option);
+	if (status != B_OK)
+		return status;
+	const uint8* ourList;
+	size_t ourListSize;
+	option_path_list(option, &ourList, &ourListSize);
+
+	// The current order. Missing is an empty list.
+	status = variables.Get("BootOrder", oldOrder);
+	if (status == B_ENTRY_NOT_FOUND)
+		oldOrder.size = 0;
+	else if (status != B_OK)
+		return status;
+	if (oldOrder.size % 2 != 0 || oldOrder.size / 2 > kMaxOrderEntries)
+		return B_BAD_DATA;
+	size_t orderCount = oldOrder.size / 2;
+	for (size_t i = 0; i < orderCount; i++) {
+		uint16 number = read16(oldOrder.data + 2 * i);
+		used[number / 8] |= 1 << (number % 8);
+	}
+
+	// Every Boot####: mark the number as used, and look for an entry that
+	// already starts this loader on this partition.
+	bool found = false;
+	uint16 number = 0;
+	char name[R5_EFI_VARS_NAME_SIZE] = "";
+	efi_vendor_guid vendor = {};
+	while (variables.NextName(name, vendor) == B_OK) {
+		uint16 candidate;
+		if (memcmp(&vendor, &kGlobalVariableGuid, sizeof(vendor)) != 0
+			|| !is_boot_option_name(name, &candidate)) {
+			continue;
+		}
+		used[candidate / 8] |= 1 << (candidate % 8);
+		if (found)
+			continue;
+		Bytes value;
+		if (variables.Get(name, value) != B_OK)
+			continue;
+		const uint8* list;
+		size_t listSize;
+		if (option_path_list(value, &list, &listSize)
+			&& listSize == ourListSize
+			&& memcmp(list, ourList, listSize) == 0) {
+			found = true;
+			number = candidate;
+			existing = value;
+		}
+	}
+
+	if (!found) {
+		uint32 unused = 0;
+		while (unused <= 0xffff
+			&& (used[unused / 8] & (1 << (unused % 8))) != 0) {
+			unused++;
+		}
+		if (unused > 0xffff)
+			return B_DEVICE_FULL;
+		number = (uint16)unused;
+	}
+
+	char optionName[R5_EFI_VARS_NAME_SIZE];
+	option_name(number, optionName);
+	bool wroteOption = false;
+	if (!found || !existing.Equals(option)) {
+		status = variables.Set(optionName, &option);
+		if (status != B_OK) {
+			syslog(LOG_ERR, "sudo_server: boot entry: writing %s failed: %s",
+				optionName, strerror(status));
+			return status;
+		}
+		wroteOption = true;
+	}
+
+	// The new order: ours first, then every other entry as it was.
+	size_t count = 0;
+	order[count++] = number;
+	for (size_t i = 0; i < orderCount; i++) {
+		uint16 entry = read16(oldOrder.data + 2 * i);
+		if (entry != number && count <= kMaxOrderEntries)
+			order[count++] = entry;
+	}
+	order_bytes(order, count, newOrder);
+
+	if (!newOrder.Equals(oldOrder)) {
+		status = variables.Set("BootOrder", &newOrder);
+		Bytes check;
+		if (status == B_OK) {
+			status = variables.Get("BootOrder", check);
+			if (status == B_OK && !check.Equals(newOrder))
+				status = B_ERROR;
+		}
+		if (status != B_OK) {
+			syslog(LOG_ERR, "sudo_server: boot entry: BootOrder not written "
+				"(%s); putting the variables back", strerror(status));
+			// The order first, then the entry. An order that did not exist
+			// before cannot be deleted (/dev/misc/efi_vars refuses it); it
+			// then only lists entries that exist.
+			if (oldOrder.size > 0)
+				variables.Set("BootOrder", &oldOrder);
+			if (wroteOption)
+				variables.Set(optionName, found ? &existing : NULL);
+			return status;
+		}
+	}
+
+	syslog(LOG_INFO, "sudo_server: boot entry %s \"%s\" for %s %s, first of "
+		"%zu in BootOrder", optionName, kDescription, partitionPath,
+		found ? (wroteOption ? "updated" : "already there") : "added", count);
+	*_number = number;
+	return B_OK;
+}
+
+
+status_t
+efi_set_boot_next(uint16 number)
+{
+	Variables variables;
+	status_t status = variables.InitCheck();
+	if (status != B_OK)
+		return status;
+
+	char optionName[R5_EFI_VARS_NAME_SIZE];
+	option_name(number, optionName);
+	// The entry must exist.
+	Bytes option;
+	status = variables.Get(optionName, option);
+	if (status != B_OK)
+		return status;
+
+	Bytes value;
+	write16(value.data, number);
+	value.size = 2;
+	status = variables.Set("BootNext", &value);
+	Bytes check;
+	if (status == B_OK) {
+		status = variables.Get("BootNext", check);
+		if (status == B_OK && !check.Equals(value))
+			status = B_ERROR;
+		if (status != B_OK) {
+			// A BootNext that is not what was asked for is worse than none.
+			variables.Set("BootNext", NULL);
+		}
+	}
+	if (status != B_OK) {
+		syslog(LOG_ERR, "sudo_server: BootNext %s not set: %s", optionName,
+			strerror(status));
+		return status;
+	}
+	syslog(LOG_INFO, "sudo_server: BootNext is %s", optionName);
+	return B_OK;
+}

@@ -62,6 +62,18 @@ typedef struct efi_module_info {
 	// B_ENTRY_NOT_FOUND after the last one.
 	status_t	(*get_next_variable_name)(char* name, size_t nameSize,
 					efi_vendor_guid* vendor);
+
+	// Added 7 Dec 2026 (the installer's boot entry, docs/EFI-RUNTIME.md).
+	// Writes "size" bytes of "data" as variable "name" (UTF-8) of "vendor"
+	// with "attributes". "size" 0 deletes the variable. Secure Boot
+	// variables (PK, KEK, db, dbx, the shim's MOK lists, ...) and the
+	// authenticated write attributes are refused with B_NOT_ALLOWED.
+	// B_READ_ONLY_DEVICE when the firmware does not let the variable be
+	// written, B_DEVICE_FULL when the variable store is full. On an error
+	// the firmware keeps the old value.
+	status_t	(*set_variable)(const char* name,
+					const efi_vendor_guid* vendor, uint32 attributes,
+					const void* data, size_t size);
 } efi_module_info;
 
 

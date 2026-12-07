@@ -20,6 +20,12 @@ Optional, for another round of tests with the same harness:
   STAB_DEADLINE  seconds from boot before the run is stopped
   STAB_CPU    the QEMU -cpu value instead of "host", e.g.
               "host,+smap,+smep"
+  STAB_OVMF   the OVMF code file (OVMF_CODE_4M.fd): start through UEFI on
+              q35. IMAGE is then the anyboot image (r5-os-anyboot.iso); the
+              files are planted in its BFS partition. OUT/vars.fd is a copy
+              of STAB_OVMF_VARS (default: OVMF_VARS_4M.fd beside the code
+              file), made once and kept, so a second run sees what the
+              first one wrote; delete it for fresh variables.
 """
 
 import json
@@ -37,11 +43,32 @@ BFS = ("/home/nickr/r5os/haiku/generated.x86_64/objects/linux/x86_64/"
 W, H = 1280, 800
 
 
+# bfs_shell's offsets of the BFS partition in an anyboot image (STAB_OVMF)
+BFS_OFFSETS = []
+
+
 def bfs(image, commands):
     text = "\n".join(commands + ["quit"]) + "\n"
-    run = subprocess.run([BFS, image], input=text, capture_output=True,
-                         text=True, timeout=180)
+    run = subprocess.run([BFS] + BFS_OFFSETS + [image], input=text,
+                         capture_output=True, text=True, timeout=180)
     return run.stdout + run.stderr
+
+
+def anyboot_bfs_offsets(image):
+    """The BFS partition (MBR type 0xeb, src/tools/anyboot) as bfs_shell
+    --start-offset and --end-offset."""
+    with open(image, "rb") as handle:
+        mbr = handle.read(512)
+    if mbr[510:512] != b"\x55\xaa":
+        raise SystemExit("FAIL %s has no MBR (not an anyboot image)" % image)
+    for index in range(4):
+        entry = mbr[446 + 16 * index:462 + 16 * index]
+        if entry[4] == 0xeb:
+            start = int.from_bytes(entry[8:12], "little") * 512
+            size = int.from_bytes(entry[12:16], "little") * 512
+            return ["--start-offset", str(start),
+                    "--end-offset", str(start + size)]
+    raise SystemExit("FAIL no BFS partition in %s" % image)
 
 
 class Qmp:
@@ -122,6 +149,20 @@ def main():
         if os.path.exists(name):
             os.remove(name)
     shutil.copyfile(source, image)
+    firmware = []
+    machine = "pc,accel=kvm"
+    if os.environ.get("STAB_OVMF"):
+        code = os.environ["STAB_OVMF"]
+        template = os.environ.get("STAB_OVMF_VARS", os.path.join(
+            os.path.dirname(code), "OVMF_VARS_4M.fd"))
+        vars_copy = os.path.join(out, "vars.fd")
+        if not os.path.exists(vars_copy):
+            shutil.copyfile(template, vars_copy)
+        firmware = [
+            "-drive", "if=pflash,format=raw,readonly=on,file=" + code,
+            "-drive", "if=pflash,format=raw,file=" + vars_copy]
+        machine = "q35,accel=kvm"
+        BFS_OFFSETS[:] = anyboot_bfs_offsets(image)
 
     stage = os.path.join(out, "stage")
     os.makedirs(stage, exist_ok=True)
@@ -221,8 +262,8 @@ def main():
                    "-device", "nvme,serial=r5nvme0,drive=nvm0"]
     qemu = subprocess.Popen([
         "qemu-system-x86_64", "-name", "R5-stab",
-        "-machine", "pc,accel=kvm", "-cpu", os.environ.get("STAB_CPU", "host"), "-m", "4096",
-        "-smp", "4", "-display", "none"] + drives + [
+        "-machine", machine, "-cpu", os.environ.get("STAB_CPU", "host"), "-m", "4096",
+        "-smp", "4", "-display", "none"] + firmware + drives + [
         "-vga", "std", "-usb", "-device", "usb-tablet",
         "-object", "rng-random,id=rng0,filename=/dev/urandom",
         "-device", "virtio-rng-pci,rng=rng0",

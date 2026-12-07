@@ -782,7 +782,35 @@ Since November 2026 every one of these calls reaches Login through `r5_admin_sen
 | `r5_admin_replace_file(path, data, size, mode, uid, gid, mimeType)` | Added 7 Dec 2026, at the end. Replaces the file at the absolute `path` in one step, for programs and kits without a user interface (`net_server`, `libr5archive`, Login). A leftover `path.tmp` is removed, a new one is made with `O_CREAT \| O_EXCL \| O_NOFOLLOW` (so a link put there is never followed), written, given `mode`, the owner `uid`:`gid` (`(uid_t)-1`, the default, keeps the caller's; through `r5_admin_set_owner()`) and, with `mimeType`, that `BEOS:TYPE`; then `fsync()` and `rename()` onto `path`. On any error `path.tmp` is removed and `path` is unchanged. `data` may be NULL only when `size` is 0. libr5ui's `r5_replace_file()` and `r5_replace_file_typed()` are built on it |
 | `r5_admin_in_admin_group(login)` | Added 7 Dec 2026, at the end. True when `login` is a member of group `admin` (`getgrnam_r()`, safe from any thread). Not the same as allowed to change the machine now: that is `r5_admin_sender_elevated()`. `r5_admin_sender_allowed()` and `sudo_server` use it |
 
+| `r5_efi_add_boot_entry(partitionPath, loaderPath, &number)`, `r5_efi_set_boot_next(number)` | Added 7 Dec 2026, at the end. The firmware's start menu on a UEFI computer, through sudo_server. See "Firmware boot entry" below |
+
 Services: Login (accounts, unlock, relock, clock, time zone, driver blocking and driver settings; its normal messenger only answers the query) and bluetooth_server (`BT_MSG_R5_SET_RADIO`, administrator or grant; `BT_MSG_R5_AUDIO_*`, uid 0) and the power service (`kMsgPowerSetSettings`, through `BPowerRoster::SetSettings()`). Since 2 Dec 2026 they take a change only from uid 0 or a team with a grant (`r5_admin_sender_elevated()`), and Login also answers the administrator prompt (`'r5ev'`, `'r5es'`). The R5Book page is `docs/r5book/admin-kit.html`.
+
+## Firmware boot entry
+
+Added 7 Dec 2026 in `libr5admin.so`, `<R5Admin.h>`, for the installer (`docs/design/INSTALLER.md`, step 3). Two quiet C calls: the work is done by sudo_server (uid 0) after an admin request, so a program never touches the firmware itself. Only uid 0 or a program with a Yes from the administrator prompt (`BAdminKit::BAdminRequest`) gets `B_OK`; anyone else gets `B_NOT_ALLOWED`.
+
+| Call | What it does |
+|---|---|
+| `r5_efi_add_boot_entry(partitionPath, loaderPath, &number)` | Adds the entry "R5 Operating System" that starts `loaderPath` (NULL for `\EFI\BOOT\BOOTX64.EFI`) on the EFI system partition `partitionPath` (its device path, as `BPartition::GetPath()` gives it, `/dev/disk/.../N`), and puts it first in `BootOrder`. Every other entry stays, in its order, Windows' included. When an entry already starts that file on that partition, it is used again, so a second call adds nothing. `number` gets the entry's number. `B_BAD_TYPE` when the partition is not an EFI system partition of a GPT or MBR disk; `B_NOT_SUPPORTED` without UEFI variables after the start (a BIOS start, safe mode) |
+| `r5_efi_set_boot_next(number)` | Starts entry `number` once at the next start (`BootNext`); the firmware forgets it after that start, so the start after it follows `BootOrder` again. `B_ENTRY_NOT_FOUND` when there is no such entry |
+
+Only `Boot####`, `BootOrder` and `BootNext` of the global GUID are written, never a Secure Boot variable; the kernel refuses everything else (`docs/EFI-RUNTIME.md`, "Boot variables from userland"). On any error every variable is as it was, and the fallback file `\EFI\BOOT\BOOTX64.EFI` still starts R5 on most computers.
+
+What was checked first: Haiku has no call for firmware variables (its EFI loader only reads them before the start), and R5's EFI module only read them. `makebootable` and the Installer's `InstallEFILoader()` write files, not variables.
+
+```cpp
+#include <R5Admin.h>
+
+BPath esp;
+efiPartition->GetPath(&esp);
+uint16 number;
+status_t status = r5_efi_add_boot_entry(esp.Path(), NULL, &number);
+if (status == B_OK)
+	status = r5_efi_set_boot_next(number);
+```
+
+Users: the Installer (after the loader is written). Test: `distro/tests/kernel/efi_boot_test.cpp`, `scripts/efi-boot-root.sh`.
 
 ## Window effects
 
