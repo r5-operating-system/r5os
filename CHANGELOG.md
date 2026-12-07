@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-07 - IOMMU: the Linux reference capture, prepared (#4719)
+
+- **Problem:** AMD-Vi round 1 (`docs/design/IOMMU-RESEARCH.md`, answer 8) needs a Linux reference from the reference machine before any code. The 30 Nov Linux material is from an `amd_iommu=off` boot and has no IVRS bytes, no AMD-Vi lines and no IOMMU registers.
+- **What changed:** `scripts/hw-trace/iommu-capture.sh` (copied to the data stick as `iommu.sh`) captures, per boot, the raw and decoded IVRS, dmesg, the IOMMU PCI config space, Linux's `cap` and `features`, the IOMMU registers through `/dev/mem`, debugfs device table entries when the kernel has them, the IOMMU groups with their domain type, `/proc/iomem`, the display's `DCHVM_RIOMMU_CTRL0`/`STAT0` and, if `state-dump.py` is on the stick, the whole display state. It says PASS, FAIL or SKIP per item. `scripts/hw-trace/ivrs-decode.py` decodes the IVRS (IVHD 10h/11h/40h with device entries, IVMD). `scripts/hw-trace/iommu-check.py` puts the files on the stick (`--prepare`, LF endings) and reads the result back on the pc. The stick card is section 7 of the design document: three boots (`iomem=relaxed`, `iommu=pt iomem=relaxed`, `amd_iommu=off iomem=relaxed`). The third boot gives the IOMMU state the firmware hands over, which was not measured.
+- **Limits:** no mmiotrace of the IOMMU start: the driver is built into the kernel and starts before a shell exists. In its place the end state per mode and the hand-over state. Whether the Arch kernel has `CONFIG_AMD_IOMMU_DEBUGFS`, and whether `/dev/mem` reads of the claimed range work with `iomem=relaxed`, shows only on the machine.
+- **Tested (7 Dec 2026):** `bash -n`; a run in WSL from the prepared stick folder (no IVRS, no GPU: the items FAIL or SKIP, no hang, `status.txt` written); `ivrs-decode.py` on a hand-made table with every entry type; `iommu-check.py` on the WSL output. Not run on the reference machine.
+
 ## 2026-12-07 - Build: after another session's build, only rebuild what changed
 
 - **Problem:** since the 16 Nov 2026 fix, `scripts/tree-owner.sh end` gave the time of now to every path an apply wrote whenever another worktree had built last in the shared WSL tree. With 3 or 4 sessions building in turn, almost every build was a full one: 13,813 jam targets, about 7.7 minutes.
