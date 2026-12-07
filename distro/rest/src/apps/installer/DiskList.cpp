@@ -599,8 +599,20 @@ DiskList::Scan(float iconSide)
 					&& child->Size() >= fMinimumSize
 					&& install_partition_usable(child);
 			}
+			// The free spaces are only known while the disk is prepared for
+			// changes (BPartition::GetPartitioningInfo() is B_NO_INIT
+			// otherwise), as DriveSetup's DiskView does; nothing is changed.
 			BPartitioningInfo info;
-			if (device.GetPartitioningInfo(&info) == B_OK) {
+			status_t prepared = device.PrepareModifications();
+			status_t infoStatus = prepared == B_OK
+				? device.GetPartitioningInfo(&info) : prepared;
+			if (prepared == B_OK)
+				device.CancelModifications();
+			if (infoStatus != B_OK) {
+				install_log("Scan: %s: free space not known: %s",
+					path.Path(), strerror(infoStatus));
+			}
+			if (infoStatus == B_OK) {
 				for (int32 i = 0; i < info.CountPartitionableSpaces(); i++) {
 					off_t offset;
 					off_t size;
