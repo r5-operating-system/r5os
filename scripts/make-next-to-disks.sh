@@ -29,7 +29,9 @@
 #                  with Windows/System32, ext4 "ubuntu" 12 GiB, swap 1 GiB,
 #                  10 GiB free at the end.
 #                  Expected: Windows and Ubuntu; free space too small; room
-#                  next to Windows possible, suggested 64 GB; verdict possible.
+#                  next to Windows possible; 64 GB does not fit there, so
+#                  the suggestion is R5's maximum (70 GiB - used - 20 GB,
+#                  about 55 GB); verdict possible.
 # asleep.img       60 GiB: EFI (Microsoft), NTFS "Windows" 40 GiB with
 #                  Windows/System32 and hiberfil.sys starting "HIBR", NTFS
 #                  "Data" 15 GiB whose journal restart page says 2.0.

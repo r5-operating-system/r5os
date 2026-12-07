@@ -59,8 +59,8 @@ note "installer-check: $check"
 # installer-check prints a disk as "disk <raw path> (<size>)" with
 # string_for_size(): base 1024, labels KB/MB/GB, up to two decimals in the
 # locale's format, so a 100 GiB test disk is "(100 GB)" or "(100.00 GB)".
-# 64 GB suggested (10^9) is 59.6 of those. In awk, is_size(line) is true
-# for the "disk" line of a disk of <want> GB.
+# In awk, is_size(line) is true for the "disk" line of a disk of <want>
+# GB.
 disk_size_awk='function is_size(line) {
 	return line ~ ("^disk .*\\(" want "([.,]0+)? GB\\)")
 }
@@ -143,7 +143,9 @@ expect "windows: HP folder is no system" "names: Windows and Ubuntu" "$out/windo
 expect "windows: ext4 named" "\"ext4\"" "$out/windows.txt"
 expect "windows: Windows folder seen" "windows-folder" "$out/windows.txt"
 expect "windows: room chosen" "room (chosen): Windows" "$out/windows.txt"
-expect "windows: suggested 64 GB" "suggested 59[.,]6" "$out/windows.txt"
+# 64 GB is suggested when it fits; on this disk R5 can have at most
+# 70 GiB - used - 20 GB (about 55 GB), so the suggestion is that maximum.
+expect "windows: suggested is R5's maximum" "to \([0-9.,]* GB\), suggested \1" "$out/windows.txt"
 expect "windows: verdict possible" "verdict: possible" "$out/windows.txt"
 expect "asleep: hibernated" "hibernated" "$out/asleep.txt"
 expect "asleep: hiberfil header" "hiberfil \"HIBR\"" "$out/asleep.txt"
