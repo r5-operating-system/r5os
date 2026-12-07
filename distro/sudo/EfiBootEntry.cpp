@@ -274,9 +274,38 @@ option_path_list(const Bytes& option, const uint8** _list, size_t* _size)
 //	#pragma mark - the partition
 
 
+/*!	True when the disk holds an ISO 9660 volume with an El Torito boot
+	record: a hybrid ISO. Volume descriptors are 2048 bytes each from byte
+	32768 on, until the terminator (type 255); the boot record is type 0
+	with the identifier "CD001" and the system "EL TORITO SPECIFICATION"
+	(edk2 ElTorito.c makes the same checks).
+*/
+static bool
+has_el_torito(int fd)
+{
+	uint8 descriptor[2048];
+	for (int32 i = 0; i < 32; i++) {
+		off_t offset = 32768 + (off_t)i * sizeof(descriptor);
+		if (pread(fd, descriptor, sizeof(descriptor), offset)
+				!= (ssize_t)sizeof(descriptor)
+			|| memcmp(descriptor + 1, "CD001", 5) != 0) {
+			return false;
+		}
+		if (descriptor[0] == 255)
+			return false;
+		if (descriptor[0] == 0
+			&& memcmp(descriptor + 7, "EL TORITO SPECIFICATION", 23) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+
 /*!	The hard drive device path node of the EFI system partition at
 	"partitionPath", read from the disk's own partition table: GPT, or an
-	MBR (Haiku's anyboot image, the stick).
+	plain MBR. A hybrid ISO (the anyboot stick) is refused with
+	B_NOT_SUPPORTED: the firmware does not show its MBR partitions.
 */
 static status_t
 hard_drive_node(const char* partitionPath, uint8* node)
@@ -373,7 +402,20 @@ hard_drive_node(const char* partitionPath, uint8* node)
 		}
 		free(entries);
 	} else if (strcmp(scheme, kPartitionTypeIntel) == 0) {
-		if (pread(fd, block, blockSize, 0) != (ssize_t)blockSize)
+		if (has_el_torito(fd)) {
+			// edk2 (and firmware built on it) tries GPT, then El Torito,
+			// then MBR, and stops at the first that works
+			// (PartitionDxe/Partition.c, mPartitionDetectRoutineTable; El
+			// Torito is probed inside PartitionInstallUdfChildHandles()).
+			// On a hybrid ISO, such as R5's anyboot stick, the firmware
+			// only shows the CD view, so an MBR hard drive node never
+			// matches and the entry would not start (QEMU OVMF, 7 Dec
+			// 2026: "failed to load ... Not Found").
+			syslog(LOG_INFO, "sudo_server: boot entry: %s is on a hybrid "
+				"ISO (El Torito); the firmware does not see its MBR "
+				"partitions", partitionPath);
+			status = B_NOT_SUPPORTED;
+		} else if (pread(fd, block, blockSize, 0) != (ssize_t)blockSize)
 			status = B_IO_ERROR;
 		else if (block[510] != 0x55 || block[511] != 0xaa)
 			status = B_BAD_DATA;

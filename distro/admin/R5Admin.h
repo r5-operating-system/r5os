@@ -275,7 +275,9 @@ status_t	r5_admin_check_login_name(const char* name);
 // included. An entry that already starts that file on that partition is
 // used again instead of adding a second one. "_number" gets the entry's
 // number, for r5_efi_set_boot_next(). B_BAD_TYPE when the partition is not
-// an EFI system partition of a GPT or MBR disk.
+// an EFI system partition of a GPT or MBR disk. B_NOT_SUPPORTED also on a
+// hybrid ISO (the R5 USB stick): the firmware sees only its CD view there,
+// so an entry could not start it.
 status_t	r5_efi_add_boot_entry(const char* partitionPath,
 				const char* loaderPath, uint16* _number);
 // Starts entry "number" once at the next start (BootNext); the firmware

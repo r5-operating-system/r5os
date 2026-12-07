@@ -13,6 +13,10 @@
 #   2. BootCurrent must be the entry, BootNext gone, every old entry still
 #      in BootOrder.
 #
+# On the anyboot image (STAB_OVMF alone) the stick's EFI partition must be
+# refused (a hybrid ISO) and nothing written; start 2 needs the installed
+# GPT disk (STAB_OVMF with STAB_GPT).
+#
 # Every line for the host starts with "stab:"; the last one is "stab: done".
 say() { echo "stab: $*" > /dev/dprintf 2> /dev/null; }
 T=/boot/home/stabtests/efi_boot_test
@@ -82,14 +86,30 @@ while [ "$i" -lt 60 ] && ! /bin/ps | grep -q sudo_server; do
 done
 
 NUMBER=""
+PART=""
+REFUSED=""
 for part in $("$T" esp); do
 	out=$("$T" add "$part" 2>&1)
 	say "add $part: $out"
 	case "$out" in
-		"number "*) [ -z "$NUMBER" ] && NUMBER=${out#number } ;;
+		"number "*)
+			if [ -z "$NUMBER" ]; then
+				NUMBER=${out#number }
+				PART=$part
+			fi ;;
+		# a hybrid ISO (the anyboot stick): the firmware cannot start an
+		# entry there, so it is refused (docs/EFI-RUNTIME.md)
+		*"not supported"*) REFUSED="$REFUSED $part" ;;
 	esac
 done
 if [ -z "$NUMBER" ]; then
+	if [ -n "$REFUSED" ] && [ "$(order)" = "$BEFORE" ]; then
+		say "PASS the stick's EFI partition is refused (hybrid ISO):$REFUSED; BootOrder unchanged"
+		say "SKIP BootNext: no installed GPT disk (run with STAB_GPT)"
+		list after
+		say done
+		exit 0
+	fi
 	say "FAIL no entry added"
 	list after
 	say done
@@ -100,9 +120,10 @@ first=$(order | cut -d, -f1)
 	|| say "FAIL first in BootOrder is $first"
 
 ORDER1=$(order)
-part=$("$T" esp | head -1)
-again=$("$T" add "$part" 2>&1)
-say "add again $part: $again"
+again=$("$T" add "$PART" 2>&1)
+say "add again $PART: $again"
+[ "$again" = "number $NUMBER" ] && say "PASS the same entry again (Boot$NUMBER)" \
+	|| say "FAIL the second add gave: $again"
 [ "$(order)" = "$ORDER1" ] && say "PASS adding again changes nothing" \
 	|| say "FAIL BootOrder changed on the second add: $(order)"
 
@@ -124,7 +145,13 @@ while [ ! -f /boot/home/efiboot.session ] && [ "$i" -lt 300 ]; do
 	sleep 1
 	i=$((i + 1))
 done
-rm -f /boot/home/efiboot.session
+if [ -f /boot/home/efiboot.session ]; then
+	rm -f /boot/home/efiboot.session
+else
+	# The live media shows its welcome screen instead of Sign in, so no
+	# session started; the raw image of STAB_GPT signs in.
+	say "SKIP session check: no signed-in session after 300 s"
+fi
 say "shot before-restart"
 sync
 sleep 5
