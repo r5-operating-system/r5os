@@ -68,7 +68,7 @@ Order of looking: R5 libraries, then Haiku kits and apps, then new. "New" is onl
 | Piece | Existing class or call | Where | Status |
 |---|---|---|---|
 | Full-screen backdrop with the wallpaper | `BWindow` (`B_NO_BORDER_WINDOW_LOOK`, frame of `BScreen`), `BTranslationUtils::GetBitmap()` of the default wallpaper | Haiku Interface and Translation Kits | Exists. Which file is the default wallpaper: to read from the Wallpaper page before building |
-| Installer panel, round and glass | `BWindow` with `set_window_corner_radius()`, `set_window_glass()`, `set_window_shadow(B_WINDOW_SHADOW_FULL)` | `libr5ui`, `<WindowEffects.h>` (`docs/LIBR5.md`, Window effects) | Exists. Glass blurs the backdrop window below; in the CPU mode it is the plain theme panel |
+| Installer panel, square and glass (section 12) | `BWindow` with `set_window_glass()`, `set_window_shadow(B_WINDOW_SHADOW_FULL)`; `set_window_corner_radius()` stays 0 | `libr5ui`, `<WindowEffects.h>` (`docs/LIBR5.md`, Window effects) | Exists. Glass blurs the backdrop window below; in the CPU mode it is the plain theme panel |
 | Slide between screens | `BCardLayout` for the screens; the slide only with `window_effects() & B_WINDOW_ANIMATIONS` and `window_effects_active()` | Haiku Interface Kit; `libr5ui` | The slide inside one window: **not found** as a shared call (`set_window_transition()` moves a whole window). Decide in step 2 whether a short in-window slide is drawn by the installer or left out |
 | Header (pebble, title, subtitle) | `BIconView` (pebble, 44 px, margin cropped) and two `BStringView`s; or `BPageHeader` | `libr5ui` | Exists. `BPageHeader` puts the icon at the right (Settings); the installer has it at the left as on 23 Nov, so `BIconView` + string views |
 | Step line (1 How › 2 Disk › …) | `BStringView`s | Haiku | Exists |
@@ -212,3 +212,38 @@ Where this changes section 4: the progress shows only the bar and the time left 
 - The wave pebble stands large in the middle and pulses as the start splash does: from fully visible to 55 % and back, a cosine of 1.6 s, without scaling (`distro/app_server/CompositorAnimations.cpp:31-34`, `_SplashLayers()`; the splash layer keeps `animScale` 1.0). Only with the GPU mode and `B_WINDOW_ANIMATIONS` on; otherwise it stands still.
 - How: the splash pulse lives in the compositor and is not a call a program can use. The installer draws the pebble itself (`BIconView`'s bitmap with `B_OP_ALPHA` and a constant alpha) and steps the alpha with a `BMessageRunner`. The same numbers are used; if a second program wants a pulse, it becomes a shared call in `libr5ui` then, not now.
 - Other animations may come later; this one first.
+
+## 12. Look: R5, square (owner, 7 Dec 2026)
+
+- The installer uses the **R5** theme, not R5 Modern: Haiku's factory colours (panel `#d8d8d8`, `haiku/src/kits/interface/InterfaceDefs.cpp`), Haiku's controls and the Default (R5) window look (`docs/design/THEMING.md`). Everything is square: the panel, the cards, the alert and the pill (Deskbar's "rounded" off).
+- Glass stays: the square panel is glass in the GPU mode and the plain `#d8d8d8` panel without it.
+- Round corners may come later as a choice somewhere; until then square. The mockup keeps an "R5 Modern (round)" button only to compare.
+
+## 13. Descriptions and small texts (owner, 7 Dec 2026)
+
+Chosen after a second look at what the other installers write under their choices (one short, impersonal sentence that starts with what happens and names the consequence; Fedora, Ubuntu).
+
+| # | Where | Text |
+|---|---|---|
+| P1 | Under "Erase disk and install R5" | "Deletes all files on the selected disk, such as documents, photos and other operating systems." |
+| P2 | Under "Choose a partition myself (advanced)" | "Choose an existing partition, or create or resize partitions yourself in DriveSetup." |
+| P3 | Under "Install next to Windows" | "Keeps Windows and its files, and makes room for R5. Choose which one to start each time the computer starts." |
+| P4 | Tag on the gray choice | "Not available yet" (replaces "Coming soon", answer 18) |
+| P5 | Under the disk cards | "The installation media is not shown." |
+| P6 | Warning at the bottom of "Choose a disk" | Left out |
+| P7 | Disk card | "512 GB · Windows"; "Empty" when nothing is on it |
+| P8 | Beside "Change partitions…" | "Opens DriveSetup." |
+| P9 | Partition cards | Plain words: "Windows · 411 GB", "Free space · 64 GB", "Start files · 260 MB", "Windows recovery · 1 GB" |
+| P10 | Hint beside Username | Left out |
+| P11 | Under the account fields | "This account is an administrator. You can add more accounts later in Settings." |
+| P12 | Under the backup tick | Left out |
+| P13 | "Start" row in the overview | Left out |
+| P14 | Row with language, keyboard and Wi-Fi | "Settings" |
+| P15 | While installing | Only the pulsing pebble and the bar with the time left; no subtitle, no note |
+| P16 | Text in the erase alert | "All files on Internal disk (512 GB), such as documents, photos and Windows, will be deleted. This cannot be undone." |
+| P17 | Failure | "An error occurred while copying files to Internal disk. You can try again, or save the log for a bug report." The technical line small below |
+| P18 | Done | "The computer restarts when the installation media is removed." |
+| P19 | Failure button | "Save log" |
+| P20 | First item of the pebble menu | "Try R5 without installing" |
+
+The password hint comes from `BPasswordStrengthBar::HintFor()` (`distro/ui/PasswordControl.cpp:644-650`), not from the installer.
