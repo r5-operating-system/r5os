@@ -285,6 +285,44 @@ identify_stxt_header(const TranslatorStyledTextStreamHeader &header,
 	\param outInfo information about the type of data from inSource is stored here
 	\param outType the desired output type for the data in inSource
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether \a data is UTF-8 without a NUL. When \a cut, the buffer ends
+	where reading stopped, so a character cut off at the end is allowed.
+*/
+static bool
+is_valid_utf8(const uint8* data, int32 length, bool cut)
+{
+	int32 i = 0;
+	while (i < length) {
+		uint8 byte = data[i];
+		int32 follow;
+		if (byte == 0)
+			return false;
+		else if (byte < 0x80)
+			follow = 0;
+		else if ((byte & 0xe0) == 0xc0 && byte >= 0xc2)
+			follow = 1;
+		else if ((byte & 0xf0) == 0xe0)
+			follow = 2;
+		else if ((byte & 0xf8) == 0xf0 && byte <= 0xf4)
+			follow = 3;
+		else
+			return false;
+		if (i + follow >= length)
+			return cut;
+		for (int32 j = 1; j <= follow; j++) {
+			if ((data[i + j] & 0xc0) != 0x80)
+				return false;
+		}
+		i += follow + 1;
+	}
+	return true;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 identify_text(uint8* data, int32 bytesRead, BPositionIO* source,
 	translator_info* outInfo, uint32 outType, BString& encoding)
@@ -307,6 +345,15 @@ identify_text(uint8* data, int32 bytesRead, BPositionIO* source,
 // SPDX-SnippetEnd
 	BPrivate::BTextEncoding textEncoding((char*)data, (size_t)bytesRead);
 	encoding = textEncoding.GetName();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// ICU finds no character set in a few bytes ("sdfsfsdfa", a word saved
+	// as plain text by Writan): valid UTF-8, ASCII included, is UTF-8.
+	if (encoding.IsEmpty()
+		&& is_valid_utf8(data, bytesRead, bytesRead == DATA_BUFFER_SIZE))
+		encoding = "UTF-8";
+// SPDX-SnippetEnd
 	if (encoding.IsEmpty()) {
 		/* No valid character encoding found! */
 		return B_NO_TRANSLATOR;
