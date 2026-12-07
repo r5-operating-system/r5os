@@ -16,6 +16,33 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **What changed** (`distro/login/R5Desktop.cpp`): after the uid drop, `r5-desktop` changes to the person's home folder (`pw_dir`) before it starts the program, so the check runs with the person's own rights. If that fails, it logs and changes to `/`.
 - **Limits:** this only fixes the working folder. The other root paths found while reading the code (registrar falling back to a uid 0 copy of an app, the Team monitor, the debug_server starting Debugger as root, launch_daemon trusting the job's user field, root-session desktop jobs) are in the report and are not changed here.
 - **Tested:** not built and not booted in this change; the lead builds it. Expected check: with Tracker killed, a Terminal from the Deskbar menu opens with the prompt `~>`.
+## 2026-12-07 - Network: DHCPv6 answers are checked before use (#4913, Janos Szenfner)
+
+- Problem: the DHCPv6 client checked the message type and transaction ID,
+  but it did not require the server DUID or the echoed client DUID that
+  RFC 8415 sections 16.3 and 16.10 require. New transaction IDs were also
+  only incremented, so the next 24-bit ID was easy to predict. A malformed
+  option could be partly used, a status option shorter than two bytes was
+  read as success, and an IA address was accepted even when it was not a
+  usable unicast address or its preferred lifetime was above its valid
+  lifetime.
+- What changed: the commit of #4913 by Janos Szenfner as it is, with him as
+  the author. Advertise and Reply messages without a Server Identifier,
+  without the client's own Client Identifier, or with a truncated top-level
+  option are ignored. Each new exchange gets a random transaction ID;
+  retransmissions keep the same ID. Malformed status options fail instead
+  of succeeding. Unspecified, loopback, multicast, link-local and IPv4-mapped
+  or IPv4-compatible IA addresses are ignored, as are addresses whose
+  preferred lifetime is greater than their valid lifetime. Unusable DNS
+  server addresses are skipped; link-local DNS servers remain valid.
+  `DHCPv6Client.cpp` carries his copyright line.
+- Host test: `scripts/dhcpv6-host-test/run.sh` compiles the real `distro/network/DHCPv6Client.cpp` with the host `g++` against small stand-ins for the Haiku headers, and feeds `_HandleReply()` crafted Advertise and Reply packets: a valid Advertise and Reply, a wrong transaction ID, no server ID, no client ID, another client's ID, a truncated last option, a multicast and a link-local IA address, preferred above valid, a one-byte status option, DNS servers that must be dropped (`::`, `::1`, multicast, IPv4-mapped) next to a link-local and a global one, a Rebind reply, the client ID in our own Solicit, and 1000 transaction IDs.
+- Review: the checks follow RFC 8415 sections 16.3 and 16.10. Two small points left as they are: a server DUID longer than 128 bytes (the RFC allows 130 with the type) does not fit `fServerId` and such an answer is now ignored instead of used; a random transaction ID can be 0, which nothing treats as special.
+- Limits: this validates the messages the client uses; it does not yet
+  check every option combination RFC 8415 allows in each message type.
+- Tested: AMD64 `jam -q -j4 net_server` (by the contributor) rebuilt the DHCPv6 objects and linked `net_server`. Host test (Linux, `g++`): 15 of 15 pass with this change; the same test against the client on `main` before this change fails 9 of them, the new checks.
+- Tested (7 Dec 2026, lead): `scripts/build-locked.sh` on main e31bfbae72c with this PR, #4981, #4982 and #4983 merged locally: jam and Mesa exit 0. QEMU/KVM boots on usernet: net_server ran without a crash, IPv6 got link-local and SLAAC addresses. QEMU's user network sends no DHCPv6, so the new checks did not run there; in one boot IPv4 DHCP got no OFFER (#4829, not this change).
+- Not tested: no DHCPv6 server or relay, no malicious-packet test, no renewal, no real LAN (QEMU test: #4923). ARM64 and RISC-V not built.
 
 ## 2026-12-07 - Build: a build checks that nobody changed the shared tree in between
 
