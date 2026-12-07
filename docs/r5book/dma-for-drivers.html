@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<!--
+  SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+  SPDX-License-Identifier: MIT
+-->
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>DMA for drivers &mdash; R5Book</title>
+	<link rel="preconnect" href="https://fonts.googleapis.com" />
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
+	<link rel="stylesheet" href="r5book.css" />
+</head>
+<body data-page="dma-for-drivers">
+
+<div class="book">
+	<aside class="toc"></aside>
+
+	<main class="page">
+		<section class="page-hero">
+			<span class="kit-label">Drivers &middot; &lt;DMA.h&gt; &middot; generic/dma/v1</span>
+			<h1>DMA for drivers</h1>
+			<p>A device that reads or writes memory needs an address for it. Without an IOMMU that is the
+			physical address from <code class="inline">get_memory_map()</code>. With an IOMMU it is the
+			address the IOMMU lets that device use. The DMA module gives a driver that address, the same way on
+			every architecture and for every IOMMU.</p>
+		</section>
+
+		<nav class="on-this-page" aria-label="On this page">
+			<h3>On this page</h3>
+			<ul>
+				<li><a href="#overview">Overview</a></li>
+				<li><a href="#module">dma_module_info</a></li>
+				<li><a href="#example">Example</a></li>
+				<li><a href="#dmaresource">DMAResource and bus_dma</a></li>
+				<li><a href="#iommu">Turning the IOMMU on</a></li>
+				<li><a href="#limits">Limits</a></li>
+			</ul>
+		</nav>
+
+		<section class="entry" id="overview">
+			<div class="entry-header"><h2 class="plain">Overview</h2></div>
+			<p><strong>Header:</strong> <code class="inline">&lt;DMA.h&gt;</code> (<code class="inline">headers/os/drivers</code>, MIT)<br />
+			<strong>Module:</strong> <code class="inline">B_DMA_MODULE_NAME</code>, <code class="inline">"generic/dma/v1"</code>, fetched with <code class="inline">get_module()</code></p>
+			<p>The module is built like the other Haiku kernel modules: a <code class="inline">module_info</code>
+			followed by function pointers, <code class="inline">status_t</code> results, and a
+			<code class="inline">get_</code>/<code class="inline">put_</code> pair for the device. The calls mirror
+			the ones a driver already uses. <code class="inline">map_buffer()</code> is
+			<code class="inline">get_memory_map_etc()</code> with the device added, and a
+			<code class="inline">dma_segment</code> has the fields of a <code class="inline">physical_entry</code>.
+			The flags are those of <code class="inline">lock_memory()</code>.
+			<code class="inline">get_memory_map()</code> itself does not change.</p>
+			<p>Today every address the module hands out is the physical address: either the device has no
+			IOMMU in front of it, or the IOMMU passes its addresses through. A driver that uses the module now
+			keeps working when translation comes, without a change.</p>
+		</section>
+
+		<section class="entry" id="module">
+			<div class="entry-header"><h2>dma_module_info</h2><span class="kind">module</span></div>
+			<table class="spec">
+				<tr><th>Call</th><th>What it does</th></tr>
+				<tr><td><code>get_pci_device(domain, bus, device, function, &amp;dev)</code></td><td>The DMA device of a PCI function.</td></tr>
+				<tr><td><code>get_node_device(node, &amp;dev)</code></td><td>The DMA device of a device manager node: the PCI function of that node or of its nearest parent that is one. <code>B_NAME_NOT_FOUND</code> when there is none.</td></tr>
+				<tr><td><code>put_device(dev)</code></td><td>Gives the device back.</td></tr>
+				<tr><td><code>get_device_info(dev, &amp;info)</code></td><td>Fills a <code>dma_device_info</code>: the mode (<code>B_DMA_NO_IOMMU</code>, <code>B_DMA_PASS_THROUGH</code>, <code>B_DMA_TRANSLATED</code>), the PCI address and the IOMMU's name. Set <code>info.size</code> first.</td></tr>
+				<tr><td><code>map_buffer(dev, team, address, numBytes, flags, table, &amp;numEntries)</code></td><td>Like <code>get_memory_map_etc()</code>. The memory must be locked. If the table is too small, nothing stays mapped and the result is <code>B_BUFFER_OVERFLOW</code>.</td></tr>
+				<tr><td><code>unmap_buffer(dev, table, numEntries)</code></td><td>Gives the addresses of <code>map_buffer()</code> back.</td></tr>
+				<tr><td><code>map_physical(dev, physicalAddress, size, flags, &amp;deviceAddress)</code></td><td>For memory whose physical address you already have: a contiguous area, a page run, a bounce buffer.</td></tr>
+				<tr><td><code>unmap_physical(dev, deviceAddress, size)</code></td><td>Gives that address back.</td></tr>
+			</table>
+			<p><strong>Flags:</strong> <code class="inline">B_READ_DEVICE</code> when the device writes the
+			memory (you read from the device), none when it only reads it. <code class="inline">B_DMA_IO</code> may
+			be passed along with them and changes nothing.</p>
+			<p>Calls are only ever added at the end of <code class="inline">dma_module_info</code>.</p>
+		</section>
+
+		<section class="entry" id="example">
+			<div class="entry-header"><h2 class="plain">Example</h2></div>
+			<pre><code>#include &lt;DMA.h&gt;
+
+dma_module_info* dma;
+dma_device device;
+if (get_module(B_DMA_MODULE_NAME, (module_info**)&amp;dma) != B_OK)
+	return B_ERROR;
+if (dma-&gt;get_node_device(node, &amp;device) != B_OK) { ... }
+
+// a read into a locked buffer
+lock_memory(buffer, length, B_DMA_IO | B_READ_DEVICE);
+dma_segment table[16];
+uint32 count = 16;
+status_t status = dma-&gt;map_buffer(device, B_CURRENT_TEAM, buffer, length,
+	B_READ_DEVICE, table, &amp;count);
+// give table[i].address and table[i].size to the device ...
+dma-&gt;unmap_buffer(device, table, count);
+unlock_memory(buffer, length, B_DMA_IO | B_READ_DEVICE);
+
+dma-&gt;put_device(device);
+put_module(B_DMA_MODULE_NAME);</code></pre>
+			<p>A driver loaded before the boot volume, a disk driver for example, is fine: the module is a
+			boot module.</p>
+		</section>
+
+		<section class="entry" id="dmaresource">
+			<div class="entry-header"><h2 class="plain">DMAResource and bus_dma</h2></div>
+			<p>A disk driver that uses <code class="inline">DMAResource</code> does not call the module
+			itself. <code class="inline">DMAResource::Init(node, ...)</code> looks the device up, and the
+			resource maps every transfer and gives it back. A driver that only had restrictions passes its node
+			too: <code class="inline">Init(node, restrictions, blockSize, bufferCount, bounceBufferCount)</code>.</p>
+			<p>Network and Wi-Fi drivers from FreeBSD use <code class="inline">bus_dma</code>. The compat
+			layer maps their segments in <code class="inline">bus_dmamap_load()</code> and gives them back in
+			<code class="inline">bus_dmamap_unload()</code>, so these drivers need no change.</p>
+		</section>
+
+		<section class="entry" id="iommu">
+			<div class="entry-header"><h2 class="plain">Turning the IOMMU on</h2></div>
+			<p>The IOMMU is off unless the kernel settings file
+			(<code class="inline">/boot/system/settings/kernel/drivers/kernel</code>) has the line
+			<code class="inline">iommu true</code>. <em>Disable IOMMU</em> in the boot menu's safe-mode options
+			always wins. The syslog says what happened, in a line that starts with
+			<code class="inline">dma: IOMMU</code>. The AMD IOMMU writes every fault it sees as an
+			<code class="inline">amd_vi:</code> line, with the device and the address.</p>
+		</section>
+
+		<section class="entry" id="limits">
+			<div class="entry-header"><h2 class="plain">Limits</h2></div>
+			<ul>
+				<li>Only pass-through. A device the IOMMU would translate gets <code class="inline">B_NOT_SUPPORTED</code>, never a wrong address.</li>
+				<li>AMD IOMMU only, on AMD64. Intel, ARM64 and RISC-V have no IOMMU module yet; their devices are <code class="inline">B_DMA_NO_IOMMU</code>.</li>
+				<li>PCI segment 0 only. No interrupt remapping.</li>
+				<li>Experimental: the IOMMU is off by default.</li>
+			</ul>
+		</section>
+	</main>
+</div>
+<script src="r5book.js"></script>
+</body>
+</html>

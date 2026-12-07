@@ -1,0 +1,13 @@
+SubDir HAIKU_TOP src add-ons kernel iommu amd_vi ;
+
+# Copyright 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+SubDirC++Flags -fno-rtti ;
+
+UsePrivateKernelHeaders ;
+
+# Packaged for x86_64 only (distro/desktop/build/jam/packages/Haiku).
+KernelAddon amd_vi :
+	amd_vi.cpp
+;

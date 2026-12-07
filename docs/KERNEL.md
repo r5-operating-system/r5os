@@ -348,3 +348,36 @@ Added 6 Dec 2026, after a QEMU run of `app_quit_stress` filled the guest's memor
 **Test.** `scripts/oom-measure.py` boots a private image copy in QEMU and runs `oom_hog` (`distro/tests/kernel/oom_hog.cpp`, planted with `scripts/oom-guest.sh`) until memory runs out. Options: `--hogs N` (N hogs at once), `--swap off`, `--language nl` (sets the language; the texts come from the catalog the build makes), `--huge <MB>` (one request for more than could ever be freed; expected: refused within 2 s, no team closed), `--protected-hog N:MB` (N small teams `oom_small` that keep N MB each, then one `oom_hog` protected by the test setting; expected: at most 3 small teams closed, the killer stops, the hog gets the error and leaves with status 3, the other small teams stay). It fails on any crash (a program that entered the debugger). It passes when exactly the hogs were closed, there was no panic, and app_server and the registrar kept their team; it saves a screenshot every second after the notice (`generated/oom/<label>/notify-*.png`). The registrar and the notification server each log one line (`R5 out of memory notice: …`) with the result of their step.
 
 **Limits.** With swap on (the default: automatic), the killer acts only once RAM and swap are both full, so the desktop can be slow for minutes first while pages go to swap (QEMU run 8, two programs filling memory: about 3 minutes); issue #4948. A thread of a closed team that waits for pages in another kernel path (an area created fully locked, a file read through the file cache) still waits until the page daemon has freed pages, as in Haiku.
+
+## DMA mapping and the IOMMU
+
+Round 1 of #4719 (December 2026). Design and the register-by-register comparison with Linux: `docs/design/IOMMU-RESEARCH.md`, sections 7 and 8. For driver writers: the R5Book page "DMA for drivers" (`docs/r5book/dma-for-drivers.html`).
+
+**Off by default.** The IOMMU is turned on only by a line in the kernel settings file, `/boot/system/settings/kernel/drivers/kernel`:
+
+```
+iommu true
+```
+
+"Disable IOMMU" in the boot menu's safe-mode options (`disable_iommu`, `B_SAFEMODE_DISABLE_IOMMU`) always wins over that line. Without the line, or with the boot-menu item, nothing changes: every driver uses physical addresses, as in Haiku.
+
+**The DMA mapping layer** is the kernel module `generic/dma/v1` (`B_DMA_MODULE_NAME`, header `headers/os/drivers/DMA.h`, MIT, source `distro/kernel/src/add-ons/kernel/generic/dma`). It is the same on every architecture and for every IOMMU vendor. A driver asks it for a device (`get_pci_device()` or `get_node_device()`, given back with `put_device()`), then for the address to give that device: `map_buffer()` is `get_memory_map_etc()` with the device added, and its `dma_segment` has the same fields as a `physical_entry`; `map_physical()` is for memory whose physical address the driver already has. The flags are those of `lock_memory()`: `B_READ_DEVICE` when the device writes the memory. `unmap_buffer()` and `unmap_physical()` give the addresses back. `get_memory_map()` and `get_memory_map_etc()` are unchanged. Calls are only added at the end of `dma_module_info`.
+
+Round 1 has only the pass-through path. Every address the layer hands out is the physical address, with or without an IOMMU (`B_DMA_NO_IOMMU`, `B_DMA_PASS_THROUGH`). A device the IOMMU would translate (`B_DMA_TRANSLATED`; today only an id the firmware's IVRS does not list, which the IOMMU blocks) gets `B_NOT_SUPPORTED`, never an address that would fault. Translation is round 2.
+
+**Start.** The kernel loads the layer right after the device manager and `interrupts_init_post_device_manager()` (`distro/kernel/src/system/kernel/main.cpp`): after ACPI and PCI, before the boot volume, the graphics driver and user space. A disk driver may load it a moment earlier through `DMAResource`. Its module init reads the setting and the boot-menu item and starts the vendor module (`r5_iommu.h`, private): on x86_64 `iommu/amd_vi/v1`. Both are boot modules. Log lines:
+
+- `dma: IOMMU off (no "iommu true" in the kernel settings)` or `dma: IOMMU off ("Disable IOMMU" in the boot menu)`
+- `dma: IOMMU on (amd_vi), every device in pass-through`
+- `dma: no IOMMU found; physical addresses` (no IVRS, for example on Intel)
+- `dma: amd_vi did not start: <error>; IOMMU off` (the unit is put back as the firmware left it)
+
+**AMD-Vi (`distro/kernel/src/add-ons/kernel/iommu/amd_vi`).** One unit per IOMMU device id from the IVRS (the highest IVHD type of 40h, 11h, 10h). One 2 MiB device table for PCI segment 0: every id an IVHD entry names (select, range, alias, extended, ACPI HID) is pass-through (V, TV, IR, IW, mode 0, domain 1) with the entry's DTE setting byte; every other id is blocked for DMA, as in Linux. IV stays 0, so interrupts are not remapped. The start follows the Linux order register by register (section 8.2): every enable bit off, the IVHD flags, Coherent, a 1 s invalidation time-out, the device table (it replaces the base the firmware left), the command buffer and the event log (512 entries each), GTEn when the unit has GT, IommuEn, then `INVALIDATE_IOMMU_ALL` and `COMPLETION_WAIT`. The unit then logs `amd_vi: unit 00:00.2 on: control 0x220000011485 status 0x18, ...` on the reference machine. The event log is read once a second by a kernel daemon; every entry is a line `amd_vi: <EVENT> (<code>) device bb:dd.f address ... flags ...`, at most 32 per second. A shutdown hook reads it once more and turns every unit off (`amd_vi: unit ... off at shutdown: control ... status ..., N events`, trail `amd_vi stop`). Radeon's hook was registered later, so it runs first.
+
+**Who goes through the layer.**
+
+- `DMAResource` (kernel, `distro/kernel/src/system/kernel/device_manager/dma_resources.cpp`): `Init(node, ...)` and the new `Init(node, restrictions, ...)` look up the PCI function above the node (log `DMAResource@...: DMA device bb:dd.f, pass-through`). `TranslateNext()` maps every vec of the buffer and `RecycleBuffer()` gives it back. The vecs stay physical, because `IOOperation` copies bounce buffers by physical address; a device address that differs is refused. NVMe now passes its node; `mmc_disk`, `scsi_disk` and the other users of `Init(node, ...)` already did. `DMAResource` and `DMABuffer` grew fields: kernel-private, every driver in the image is rebuilt with them.
+- The FreeBSD compat layer (`bus_get_dma_tag()` in `bus.cpp`, `bus_dma.cpp`): a PCI device behind an IOMMU gets a root tag that carries its DMA device; `bus_dmamap_load()` and `bus_dmamap_load_mbuf_sg()` map the segments, `bus_dmamap_unload()` and `bus_dmamap_destroy()` give them back. With the IOMMU off the root tag is NULL, as before.
+- Drivers that call `get_memory_map()` themselves (the NVMe fast path, `usb_disk`, `virtio_block`, the graphics driver, audio) are unchanged; in pass-through that is correct. Each moves to `map_buffer()` in its own issue before translation is turned on.
+
+**Limits.** AMD64 only; ARM64 and RISC-V have no IOMMU module yet. PCI segment 0 only. No interrupt remapping, no PPR log, no ATS. The compat layer passes domain 0 and its own bus number, which is the real bus on x86. Not tested on hardware yet.
