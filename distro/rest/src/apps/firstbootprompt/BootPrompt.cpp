@@ -76,7 +76,6 @@ main(int, char **)
 
 
 const char* kAppSignature = "application/x-vnd.Haiku-FirstBootPrompt";
-const char* kDeskbarSignature = "application/x-vnd.Be-TSKB";
 
 
 BootPromptApp::BootPromptApp()

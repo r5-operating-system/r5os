@@ -30,7 +30,6 @@ enum {
 };
 
 extern const char* kAppSignature;
-extern const char* kDeskbarSignature;
 
 
 // SPDX-SnippetBegin

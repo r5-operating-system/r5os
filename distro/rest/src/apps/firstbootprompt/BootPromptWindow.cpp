@@ -45,6 +45,8 @@
 #include "InstallViews.h"
 // The language choice, shared with the installer's pill.
 #include "LanguageKeymap.h"
+// kDeskbarSignature, as the rest of the system has it.
+#include "tracker_private.h"
 // SPDX-SnippetEnd
 
 
