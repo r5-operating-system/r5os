@@ -160,11 +160,29 @@ hey $T set Active of Window gt to true > /dev/null 2>&1; sleep 1
 note "select text: $($tc select gt $d/a-notes.txt)"
 say "key spc"; sleep 6
 shot qp-text
-note "quick preview title: $(hey $QP get Title of Window 0 2>&1 | tr -s ' 
-' ' ' | cut -c1-200) (want a-notes.txt; the text is in the shot qp-text)"
+note "quick preview title: $(hey $QP get Title of Window 0 2>&1 | tr -s ' \n' ' ' | cut -c1-200) (want a-notes.txt; the text is in the shot qp-text)"
 note "quick preview active: $(hey $QP get Active of Window 0 2>&1 | tr -s ' \n' ' ' | cut -c1-120)"
 hey -s $QP quit > /dev/null 2>&1; sleep 3
 note "quick preview after quit: $(hey $QP get Window 0 > /dev/null 2>&1 && echo open || echo none)"
+
+# ---- the preview button (owner, 6 Dec 2026) ----------------------------------
+# aa-new is an empty file without a type, third in the first row. A click on
+# its preview button opens Quick Preview with "Open with..." (no application of
+# its own); a drag from the button moves the icon and opens nothing.
+hey $T set Active of Window gt to true > /dev/null 2>&1; sleep 1
+note "preview button: aa-new type '$(catattr -d BEOS:TYPE $d/aa-new 2> /dev/null)'"
+say "move $((L + 200)) $((P + 28))"; sleep 2
+say "move $((L + 222)) $((P + 34))"; sleep 2
+shot qp-button-hover
+say "click $((L + 222)) $((P + 34))"; sleep 6
+shot qp-untyped
+note "preview button click: $(hey $QP get Title of Window 0 2>&1 | tr -s ' \n' ' ' | cut -c1-120) (want aa-new; the button says Open with... in the shot qp-untyped)"
+hey -s $QP quit > /dev/null 2>&1; sleep 3
+hey $T set Active of Window gt to true > /dev/null 2>&1; sleep 1
+say "move $((L + 200)) $((P + 28))"; sleep 2
+say "drag $((L + 222)) $((P + 34)) $((L + 230)) $((P + 260))"; sleep 5
+shot qp-button-drag
+note "preview button drag: quick preview $(hey $QP get Window 0 > /dev/null 2>&1 && echo open || echo none) (want none); aa-new $(ls $d/aa-new > /dev/null 2>&1 && echo 'still in gt' || echo gone)"
 
 # ---- Align to grid: how long it takes (review of #4877) ----------------------
 dk=$(finddir B_DESKTOP_DIRECTORY 2> /dev/null)
