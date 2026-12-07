@@ -5,6 +5,12 @@
  * Authors:
  *		Jonas Sundström, jonas@kirilla.com
  */
+
+/*
+ * R5 modifications in this file are MIT, like the original work. They are
+ * wrapped in SPDX-Snippet markers. The copyright and license notice above
+ * still cover the original work.
+ */
 #ifndef _ZIPPER_THREAD_H
 #define _ZIPPER_THREAD_H
 
@@ -18,19 +24,33 @@
 #include <String.h>
 #include <Window.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <deque>
+
+#include <R5Archive.h>
+// SPDX-SnippetEnd
+
 #include "GenericThread.h"
 
 
 class ZipperThread : public GenericThread {
 public:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// "format" is an Archive Kit format name, such as "zip" (#5005): the
+	// archive is made with BArchiveWriter, no longer with /bin/zip.
 							ZipperThread(BMessage* refsMessage,
-								BWindow* window);
+								BWindow* window, const char* format);
 							~ZipperThread();
 
-			status_t		SuspendExternalZip();
-			status_t		ResumeExternalZip();
-			status_t		InterruptExternalZip();
-			status_t		WaitOnExternalZip();
+			// Pause and go on between two entries, while the window asks
+			// whether to stop.
+			void			PauseZipping();
+			void			ResumeZipping();
+// SPDX-SnippetEnd
 
 protected:
 	virtual	status_t		ThreadStartup();
@@ -42,26 +62,32 @@ protected:
 	virtual	void			ThreadShutdownFailed(status_t status);
 
 private:
-			void			_MakeShellSafe(BString* string);
-
-			thread_id		_PipeCommand(int argc, const char** argv,
-								int& in, int& out, int& err,
-								const char** envp = (const char**)environ);
-
 			void			_SendMessageToWindow(uint32 what,
 								const char* name = NULL,
 								const char* value = NULL);
 
 			status_t		_SelectInTracker();
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// One entry still to add: where it is, and its path in the
+			// archive.
+			struct Pending {
+				entry_ref	ref;
+				BString		path;
+			};
+
+			status_t		_Add(const Pending& pending);
+
 			BMessenger		fWindowMessenger;
-			thread_id		fZipProcess;
-			int				fStdIn;
-			int				fStdOut;
-			int				fStdErr;
-			FILE*			fOutputFile;
+			BString			fFormat;
+			BArchiveKit::BArchiveWriter* fWriter;
+			std::deque<Pending> fPending;
+			bool			fFinished;
+			int32			fPaused;
+// SPDX-SnippetEnd
 			entry_ref		fOutputEntryRef;
 };
 
 #endif	// _ZIPPER_THREAD_H
-

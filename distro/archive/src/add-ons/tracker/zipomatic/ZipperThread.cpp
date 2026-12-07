@@ -7,21 +7,33 @@
  *		Peter Folk <pfolk@uni.uiuc.edu>
  */
 
+/*
+ * R5 modifications in this file are MIT, like the original work. They are
+ * wrapped in SPDX-Snippet markers. The copyright and license notice above
+ * still cover the original work.
+ *
+ * Since 7 Dec 2026 (#5005) the archive is made with the Archive Kit's
+ * BArchiveWriter (R5Archive.h, docs/LIBR5.md "Archive Kit") in the format
+ * the person picks in the window, no longer by running /bin/zip. One entry
+ * is added per ExecuteUnit(), so the count, the pause and Stop work between
+ * two files as before.
+ */
+
 
 #include "ZipperThread.h"
 
 #include <errno.h>
-#include <signal.h>
+#include <new>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <Catalog.h>
+#include <Directory.h>
 #include <FindDirectory.h>
 #include <Locale.h>
-#include <Locker.h>
 #include <Message.h>
 #include <Path.h>
-#include <Volume.h>
 
 #include <private/tracker/tracker_private.h>
 
@@ -33,15 +45,23 @@
 #define B_TRANSLATION_CONTEXT "file:ZipperThread.cpp"
 
 
-ZipperThread::ZipperThread(BMessage* refsMessage, BWindow* window)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+using BArchiveKit::BArchiveRoster;
+using BArchiveKit::BArchiveWriter;
+using BArchiveKit::archive_format_info;
+
+
+ZipperThread::ZipperThread(BMessage* refsMessage, BWindow* window,
+	const char* format)
 	:
 	GenericThread("ZipperThread", B_NORMAL_PRIORITY, refsMessage),
 	fWindowMessenger(window),
-	fZipProcess(-1),
-	fStdIn(-1),
-	fStdOut(-1),
-	fStdErr(-1),
-	fOutputFile(NULL)
+	fFormat(format),
+	fWriter(NULL),
+	fFinished(false),
+	fPaused(0)
 {
 	fThreadDataStore = new BMessage(*refsMessage);
 }
@@ -49,7 +69,9 @@ ZipperThread::ZipperThread(BMessage* refsMessage, BWindow* window)
 
 ZipperThread::~ZipperThread()
 {
+	delete fWriter;
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -95,22 +117,48 @@ ZipperThread::ThreadStartup()
 			gotDirRef = true;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The folder the archive goes in, as Haiku chose the working folder of
+	// /bin/zip.
+	entry_ref outputDirectory;
 	if (gotDirRef) {
-		BEntry entry(&dirRef);
-		BPath path;
-		entry.GetPath(&path);
-		chdir(path.Path());
+		outputDirectory = dirRef;
 	} else if (sameFolder) {
 		BEntry entry(&lastRef);
-		BPath path;
-		entry.GetParent(&entry);
-		entry.GetPath(&path);
-		chdir(path.Path());
+		status = entry.GetParent(&entry);
+		if (status == B_OK)
+			status = entry.GetRef(&outputDirectory);
+		if (status != B_OK)
+			return status;
 	} else {
 		BPath path;
-		if (find_directory(B_DESKTOP_DIRECTORY, &path) == B_OK)
-			chdir(path.Path());
+		status = find_directory(B_DESKTOP_DIRECTORY, &path);
+		if (status == B_OK)
+			status = get_ref_for_path(path.Path(), &outputDirectory);
+		if (status != B_OK)
+			return status;
 	}
+
+	// The format's first extension: "zip", "tar.gz", "7z".
+	archive_format_info info;
+	BArchiveRoster* roster = BArchiveRoster::Default();
+	status = roster != NULL ? roster->FindFormat(fFormat.String(), &info)
+		: B_NO_MEMORY;
+	if (status != B_OK)
+		return status;
+	BString extension(info.extensions);
+	int32 space = extension.FindFirst(' ');
+	if (space >= 0)
+		extension.Truncate(space);
+	if (extension.IsEmpty())
+		extension = info.name;
+	BDirectory directory(&outputDirectory);
+	status = directory.InitCheck();
+	if (status != B_OK)
+		return status;
+// SPDX-SnippetEnd
 
 	BString archiveName;
 
@@ -126,49 +174,52 @@ ZipperThread::ThreadStartup()
 		if (index != 1)
 			tryName << " " << index;
 
-		tryName << ".zip";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		tryName << "." << extension;
 
-		BEntry entry(tryName.String());
+		BEntry entry(&directory, tryName.String());
 		if (!entry.Exists()) {
 			archiveName = tryName;
 			entry.GetRef(&fOutputEntryRef);
 			break;
 		}
+// SPDX-SnippetEnd
 	}
 
-	int32 argc = refCount + 3;
-	const char** argv = new const char* [argc + 1];
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Without options the writer uses the level and Solid of Settings,
+	// Archives. It removes the file again when Finish() is not reached.
+	fWriter = new(std::nothrow) BArchiveWriter(&outputDirectory,
+		archiveName.String(), fFormat.String());
+	if (fWriter == NULL)
+		return B_NO_MEMORY;
+	status = fWriter->InitCheck();
+	if (status != B_OK)
+		return status;
 
-	argv[0] = strdup("/bin/zip");
-	argv[1] = strdup("-ry");
-	argv[2] = strdup(archiveName.String());
-
+	// The entries as /bin/zip named them: by name when they share a
+	// folder, else by their whole path (the kit drops the '/' in front).
 	for (int index = 0; index < refCount; index++) {
-		fThreadDataStore->FindRef("refs", index, &ref);
+		Pending pending;
+		if (fThreadDataStore->FindRef("refs", index, &pending.ref) != B_OK)
+			continue;
 
 		if (gotDirRef || sameFolder) {
-			argv[3 + index]	= strdup(ref.name);
+			pending.path = pending.ref.name;
 		} else {
-			BPath path(&ref);
-			BString file = path.Path();
-			argv[3 + index]	= strdup(path.Path());
+			BPath path(&pending.ref);
+			status = path.InitCheck();
+			if (status != B_OK)
+				return status;
+			pending.path = path.Path();
 		}
+		fPending.push_back(pending);
 	}
-
-	argv[argc] = NULL;
-
-	fZipProcess = _PipeCommand(argc, argv, fStdIn, fStdOut, fStdErr);
-
-	delete [] argv;
-
-	if (fZipProcess < 0)
-		return fZipProcess;
-
-	resume_thread(fZipProcess);
-
-	fOutputFile = fdopen(fStdOut, "r");
-	if (fOutputFile == NULL)
-		return errno;
+// SPDX-SnippetEnd
 
 	_SendMessageToWindow(ZIPPO_TASK_DESCRIPTION, "archive_filename",
 		archiveName.String());
@@ -179,41 +230,86 @@ ZipperThread::ThreadStartup()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 ZipperThread::ExecuteUnit()
 {
-	char buffer[4096];
+	while (atomic_get(&fPaused) != 0 && !HasQuitBeenRequested())
+		snooze(100000);
+	if (HasQuitBeenRequested())
+		return B_OK;
 
-	char* output = fgets(buffer, sizeof(buffer) - 1, fOutputFile);
-	if (output == NULL)
+	if (fPending.empty()) {
+		status_t status = fWriter->Finish();
+		if (status != B_OK)
+			return status;
+		fFinished = true;
 		return EOF;
-
-	char* newLine = strrchr(output, '\n');
-	if (newLine != NULL)
-		*newLine = '\0';
-
-	if (!strncmp("  a", output, 3)) {
-		output[2] = 'A';
-		_SendMessageToWindow(ZIPPO_LINE_OF_STDOUT, "zip_output", output + 2);
-	} else if (!strncmp("up", output, 2)) {
-		output[0] = 'U';
-		_SendMessageToWindow(ZIPPO_LINE_OF_STDOUT, "zip_output", output);
-	} else {
-		_SendMessageToWindow(ZIPPO_LINE_OF_STDOUT, "zip_output", output);
 	}
 
+	Pending pending = fPending.front();
+	fPending.pop_front();
+	return _Add(pending);
+}
+
+
+// One file, link or folder. A folder is written first and what is in it
+// comes next, so the writer gets folders before their contents.
+status_t
+ZipperThread::_Add(const Pending& pending)
+{
+	BEntry entry(&pending.ref);
+	struct stat st;
+	status_t status = entry.GetStat(&st);
+	if (status != B_OK)
+		return status;
+
+	if (S_ISDIR(st.st_mode)) {
+		status = fWriter->AddDirectory(pending.path.String(), st.st_mtime);
+		if (status != B_OK)
+			return status;
+		BDirectory directory(&pending.ref);
+		status = directory.InitCheck();
+		if (status != B_OK)
+			return status;
+		std::deque<Pending> children;
+		BEntry child;
+		while (directory.GetNextEntry(&child) == B_OK) {
+			Pending next;
+			if (child.GetRef(&next.ref) != B_OK)
+				continue;
+			next.path = pending.path;
+			next.path << "/" << next.ref.name;
+			children.push_back(next);
+		}
+		fPending.insert(fPending.begin(), children.begin(), children.end());
+		return B_OK;
+	}
+
+	status = fWriter->AddEntry(entry, pending.path.String());
+	if (status != B_OK)
+		return status;
+	_SendMessageToWindow(ZIPPO_ENTRY_ADDED, "path", pending.path.String());
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 status_t
 ZipperThread::ThreadShutdown()
 {
-	close(fStdIn);
-	close(fStdOut);
-	close(fStdErr);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A writer that did not finish removes its file: Stop leaves nothing.
+	delete fWriter;
+	fWriter = NULL;
 
-	_SelectInTracker();
+	if (fFinished)
+		_SelectInTracker();
+// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -224,7 +320,13 @@ ZipperThread::ThreadStartupFailed(status_t status)
 {
 	fprintf(stderr, "ZipperThread::ThreadStartupFailed(): %s\n",
 		strerror(status));
-	_SendMessageToWindow(ZIPPO_THREAD_EXIT_ERROR);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	delete fWriter;
+	fWriter = NULL;
+	_SendMessageToWindow(ZIPPO_THREAD_EXIT_ERROR, "error", strerror(status));
+// SPDX-SnippetEnd
 
 	Quit();
 }
@@ -233,16 +335,20 @@ ZipperThread::ThreadStartupFailed(status_t status)
 void
 ZipperThread::ExecuteUnitFailed(status_t status)
 {
-	if (status == EOF) {
-		fprintf(stderr, "ZipperThread::ExecuteUnitFailed(): EOF\n");
-		// thread has finished, been quit or killed, we don't know
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fFinished) {
+		// the archive is complete
 		_SendMessageToWindow(ZIPPO_THREAD_EXIT);
 	} else {
 		fprintf(stderr, "ZipperThread::ExecuteUnitFailed(): %s\n",
 			strerror(status));
 		// explicit error - communicate error to Window
-		_SendMessageToWindow(ZIPPO_THREAD_EXIT_ERROR);
+		_SendMessageToWindow(ZIPPO_THREAD_EXIT_ERROR, "error",
+			strerror(status));
 	}
+// SPDX-SnippetEnd
 
 	Quit();
 }
@@ -253,94 +359,6 @@ ZipperThread::ThreadShutdownFailed(status_t status)
 {
 	fprintf(stderr, "ZipperThread::ThreadShutdownFailed(): %s\n",
 		strerror(status));
-}
-
-
-void
-ZipperThread::_MakeShellSafe(BString* string)
-{
-	string->CharacterEscape("\"$`", '\\');
-	string->Prepend("\"");
-	string->Append("\"");
-}
-
-
-thread_id
-ZipperThread::_PipeCommand(int argc, const char** argv, int& in, int& out,
-	int& err, const char** envp)
-{
-	static BLocker lock;
-
-	if (lock.Lock()) {
-		// This function was originally written by Peter Folk
-		// <pfolk@uni.uiuc.edu> and published in the BeDevTalk FAQ
-		// http://www.abisoft.com/faq/BeDevTalk_FAQ.html#FAQ-209
-
-		thread_id thread;
-
-		// Save current FDs
-		int oldIn = dup(STDIN_FILENO);
-		int oldOut = dup(STDOUT_FILENO);
-		int oldErr = dup(STDERR_FILENO);
-
-		int inPipe[2], outPipe[2], errPipe[2];
-
-		// Create new pipe FDs as stdin, stdout, stderr
-		if (pipe(inPipe) < 0)
-			goto err1;
-		if (pipe(outPipe) < 0)
-			goto err2;
-		if (pipe(errPipe) < 0)
-			goto err3;
-
-		errno = 0;
-
-		// replace old stdin/stderr/stdout
-		dup2(inPipe[0], STDIN_FILENO);
-		close(inPipe[0]);
-		dup2(outPipe[1], STDOUT_FILENO);
-		close(outPipe[1]);
-		dup2(errPipe[1], STDERR_FILENO);
-		close(errPipe[1]);
-
-		if (errno == 0) {
-			in = inPipe[1];		// Write to in, appears on cmd's stdin
-			out = outPipe[0];	// Read from out, taken from cmd's stdout
-			err = errPipe[0];	// Read from err, taken from cmd's stderr
-
-			// execute command
-			thread = load_image(argc, argv, envp);
-		} else {
-			thread = errno;
-		}
-
-		// Restore old FDs
-		dup2(oldIn, STDIN_FILENO);
-		close(oldIn);
-		dup2(oldOut, STDOUT_FILENO);
-		close(oldOut);
-		dup2(oldErr, STDERR_FILENO);
-		close(oldErr);
-
-		lock.Unlock();
-		return thread;
-
-	err3:
-		close(outPipe[0]);
-		close(outPipe[1]);
-	err2:
-		close(inPipe[0]);
-		close(inPipe[1]);
-	err1:
-		close(oldIn);
-		close(oldOut);
-		close(oldErr);
-
-		lock.Unlock();
-		return errno;
-	} else {
-		return B_ERROR;
-	}
 }
 
 
@@ -356,59 +374,22 @@ ZipperThread::_SendMessageToWindow(uint32 what, const char* name,
 }
 
 
-status_t
-ZipperThread::SuspendExternalZip()
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+ZipperThread::PauseZipping()
 {
-	thread_info info;
-	status_t status = get_thread_info(fZipProcess, &info);
-
-	if (status == B_OK && !strcmp(info.name, "zip"))
-		return suspend_thread(fZipProcess);
-
-	return status;
+	atomic_set(&fPaused, 1);
 }
 
 
-status_t
-ZipperThread::ResumeExternalZip()
+void
+ZipperThread::ResumeZipping()
 {
-	thread_info info;
-	status_t status = get_thread_info(fZipProcess, &info);
-
-	if (status == B_OK && !strcmp(info.name, "zip"))
-		return resume_thread(fZipProcess);
-
-	return status;
+	atomic_set(&fPaused, 0);
 }
-
-
-status_t
-ZipperThread::InterruptExternalZip()
-{
-	thread_info info;
-	status_t status = get_thread_info(fZipProcess, &info);
-
-	if (status == B_OK && !strcmp(info.name, "zip")) {
-		status = send_signal(fZipProcess, SIGINT);
-		WaitOnExternalZip();
-		return status;
-	}
-
-	return status;
-}
-
-
-status_t
-ZipperThread::WaitOnExternalZip()
-{
-	thread_info info;
-	status_t status = get_thread_info(fZipProcess, &info);
-
-	if (status == B_OK && !strcmp(info.name, "zip"))
-		return wait_for_thread(fZipProcess, &status);
-
-	return status;
-}
+// SPDX-SnippetEnd
 
 
 status_t

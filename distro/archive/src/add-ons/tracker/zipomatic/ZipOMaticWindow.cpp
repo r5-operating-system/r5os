@@ -6,11 +6,26 @@
  *		Jonas Sundström, jonas@kirilla.com
  */
 
+/*
+ * R5 modifications in this file are MIT, like the original work. They are
+ * wrapped in SPDX-Snippet markers. The copyright and license notice above
+ * still cover the original work.
+ *
+ * Since 7 Dec 2026 (#5005) the window shows a Format menu with every format
+ * the Archive Kit can write, and a Compress button: the files wait until
+ * the person has picked the format.
+ */
+
 
 #include "ZipOMaticWindow.h"
 
 #include <stdio.h>
 #include <stdlib.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <string.h>
+// SPDX-SnippetEnd
 
 #include <Alert.h>
 #include <Application.h>
@@ -21,6 +36,13 @@
 #include <GroupLayout.h>
 #include <LayoutBuilder.h>
 #include <Locale.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <MenuItem.h>
+#include <PopUpMenu.h>
+#include <R5Archive.h>
+// SPDX-SnippetEnd
 #include <Path.h>
 #include <Roster.h>
 #include <Screen.h>
@@ -47,6 +69,13 @@ ZippoWindow::ZippoWindow(BList windowList, bool keepOpen)
 	fKeepOpen(keepOpen),
 	fZippingWasStopped(false),
 	fFileCount(0),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fFormatField(NULL),
+	fCompressButton(NULL),
+	fPendingRefs(NULL),
+// SPDX-SnippetEnd
 	fWindowInvoker(new BInvoker(new BMessage(ZIPPO_QUIT_OR_CONTINUE), NULL,
 		this))
 {
@@ -68,6 +97,35 @@ ZippoWindow::ZippoWindow(BList windowList, bool keepOpen)
 	fStopButton->SetExplicitAlignment(BAlignment(B_ALIGN_RIGHT,
 		B_ALIGN_VERTICAL_UNSET));
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Every format the Archive Kit can write, Zip marked first.
+	BPopUpMenu* formats = new BPopUpMenu("formats");
+	BArchiveKit::BArchiveRoster* roster
+		= BArchiveKit::BArchiveRoster::Default();
+	int32 count = roster != NULL ? roster->CountFormats() : 0;
+	for (int32 i = 0; i < count; i++) {
+		BArchiveKit::archive_format_info info;
+		if (roster->GetFormatInfo(i, &info) != B_OK
+			|| (info.abilities & BArchiveKit::B_ARCHIVE_CAN_WRITE) == 0)
+			continue;
+		BMessage* chosen = new BMessage(ZIPPO_FORMAT_CHOSEN);
+		chosen->AddString("format", info.name);
+		BMenuItem* item = new BMenuItem(info.label, chosen);
+		formats->AddItem(item);
+		if (strcmp(info.name, "zip") == 0)
+			item->SetMarked(true);
+	}
+	if (formats->FindMarked() == NULL && formats->ItemAt(0) != NULL)
+		formats->ItemAt(0)->SetMarked(true);
+	fFormatField = new BMenuField("format", B_TRANSLATE("Format:"), formats);
+
+	fCompressButton = new BButton("compress", B_TRANSLATE("Compress"),
+		new BMessage(ZIPPO_COMPRESS));
+	fCompressButton->SetEnabled(false);
+
+// SPDX-SnippetEnd
 	BSeparatorView* separator = new BSeparatorView(B_HORIZONTAL);
 
 	BLayoutBuilder::Group<>(this)
@@ -76,7 +134,16 @@ ZippoWindow::ZippoWindow(BList windowList, bool keepOpen)
 			.Add(fArchiveNameView)
 			.Add(fZipOutputView)
 			.Add(separator)
-			.Add(fStopButton)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			.AddGroup(B_HORIZONTAL)
+				.Add(fFormatField)
+				.AddGlue()
+				.Add(fStopButton)
+				.Add(fCompressButton)
+				.End()
+// SPDX-SnippetEnd
 			.SetInsets(14, 14, 14, 14)
 			.End()
 		.End();
@@ -88,6 +155,11 @@ ZippoWindow::ZippoWindow(BList windowList, bool keepOpen)
 ZippoWindow::~ZippoWindow()
 {
 	delete fWindowInvoker;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	delete fPendingRefs;
+// SPDX-SnippetEnd
 }
 
 
@@ -97,13 +169,37 @@ ZippoWindow::MessageReceived(BMessage* message)
 	switch (message->what) {
 		case B_REFS_RECEIVED:
 		case B_SIMPLE_DATA:
-			if (IsZipping()) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// A window takes one set of files; more go to a new window.
+			if (IsZipping() || fPendingRefs != NULL) {
 				message->what = B_REFS_RECEIVED;
 				be_app_messenger.SendMessage(message);
 			} else {
-				_StartZipping(message);
+				_SetPending(message);
 			}
 			break;
+
+		case ZIPPO_COMPRESS:
+			if (!IsZipping() && fPendingRefs != NULL)
+				_StartZipping();
+			break;
+
+		case ZIPPO_FORMAT_CHOSEN:
+			break;
+
+		case ZIPPO_ENTRY_ADDED:
+		{
+			static BStringFormat format(B_TRANSLATE("{0, plural, "
+				"one{# file added.} other{# files added.}}"));
+			fFileCount++;
+			BString output;
+			format.Format(output, fFileCount);
+			fZipOutputView->SetText(output.String());
+			break;
+		}
+// SPDX-SnippetEnd
 
 		case ZIPPO_THREAD_EXIT:
 			fThread = NULL;
@@ -123,9 +219,18 @@ ZippoWindow::MessageReceived(BMessage* message)
 			fThread = NULL;
 			fActivityView->Stop();
 			fStopButton->SetEnabled(false);
-			fArchiveNameView->SetText("");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		{
+			// The reason, as the thread knows it, on the line above.
+			BString error;
+			message->FindString("error", &error);
+			fArchiveNameView->SetText(error.String());
 			fZipOutputView->SetText(B_TRANSLATE("Error creating archive"));
 			break;
+		}
+// SPDX-SnippetEnd
 
 		case ZIPPO_TASK_DESCRIPTION:
 		{
@@ -174,8 +279,12 @@ ZippoWindow::MessageReceived(BMessage* message)
 				if (which_button == 0) {
 					StopZipping();
 				} else {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 					if (fThread != NULL)
-						fThread->ResumeExternalZip();
+						fThread->ResumeZipping();
+// SPDX-SnippetEnd
 
 					fActivityView->Start();
 				}
@@ -199,7 +308,11 @@ ZippoWindow::QuitRequested()
 		be_app_messenger.SendMessage(&message);
 		return true;
 	} else {
-		fThread->SuspendExternalZip();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		fThread->PauseZipping();
+// SPDX-SnippetEnd
 		fActivityView->Pause();
 
 		BString message;
@@ -219,15 +332,69 @@ ZippoWindow::QuitRequested()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The files wait for the format and the Compress button.
 void
-ZippoWindow::_StartZipping(BMessage* message)
+ZippoWindow::_SetPending(BMessage* message)
 {
+	type_code type;
+	int32 count = 0;
+	if (message->GetInfo("refs", &type, &count) != B_OK || count < 1)
+		return;
+
+	fPendingRefs = new BMessage(*message);
+	fPendingRefs->what = B_REFS_RECEIVED;
+
+	static BStringFormat format(B_TRANSLATE("{0, plural, "
+		"one{# item to compress.} other{# items to compress.}}"));
+	BString output;
+	format.Format(output, count);
+	fZipOutputView->SetText(output.String());
+
+	if (_ChosenFormat() != NULL) {
+		fCompressButton->SetEnabled(true);
+		fCompressButton->MakeDefault(true);
+	} else {
+		fZipOutputView->SetText(
+			B_TRANSLATE("No archive format can be written."));
+	}
+	Activate();
+}
+
+
+// The format name of the marked menu item, NULL when there is none.
+const char*
+ZippoWindow::_ChosenFormat()
+{
+	BMenuItem* item = fFormatField->Menu()->FindMarked();
+	const char* format;
+	if (item == NULL || item->Message() == NULL
+		|| item->Message()->FindString("format", &format) != B_OK)
+		return NULL;
+	return format;
+}
+
+
+void
+ZippoWindow::_StartZipping()
+{
+	const char* format = _ChosenFormat();
+	if (format == NULL)
+		return;
+
+	fFormatField->SetEnabled(false);
+	fCompressButton->SetEnabled(false);
 	fStopButton->SetEnabled(true);
 	fActivityView->Start();
 	fFileCount = 0;
 
-	fThread = new ZipperThread(message, this);
+	fThread = new ZipperThread(fPendingRefs, this, format);
+	delete fPendingRefs;
+	fPendingRefs = NULL;
 	fThread->Start();
+// SPDX-SnippetEnd
 
 	fZippingWasStopped = false;
 }
@@ -241,8 +408,14 @@ ZippoWindow::StopZipping()
 	fStopButton->SetEnabled(false);
 	fActivityView->Stop();
 
-	fThread->InterruptExternalZip();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The thread stops after the entry it is writing, and its writer
+	// removes the unfinished archive.
 	fThread->Quit();
+	fThread->ResumeZipping();
+// SPDX-SnippetEnd
 
 	status_t status = B_OK;
 	fThread->WaitForThread(&status);
