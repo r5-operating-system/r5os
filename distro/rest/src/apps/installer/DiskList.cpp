@@ -606,6 +606,9 @@ DiskList::Scan(float iconSide)
 			status_t prepared = device.PrepareModifications();
 			status_t infoStatus = prepared == B_OK
 				? device.GetPartitioningInfo(&info) : prepared;
+			// CancelModifications() reads the device again (_SetTo()): the
+			// partition objects from above, such as child and largestNTFS,
+			// are gone after it. Only the device and info are used below.
 			if (prepared == B_OK)
 				device.CancelModifications();
 			if (infoStatus != B_OK) {
