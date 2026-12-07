@@ -400,8 +400,8 @@ fi
 
 note "FAT disk: $(diskstate fat)"
 fatwrite=no
-disk fat && touch /boot/home/mnt/fat/.w 2> /dev/null && fatwrite=yes
-rm -f /boot/home/mnt/fat/.w
+disk fat && touch /boot/home/mnt/fat/probe.tmp 2> /dev/null && fatwrite=yes
+rm -f /boot/home/mnt/fat/probe.tmp
 note "FAT disk writable for the signed-in account: $fatwrite (uid $(id -u), disk $(ls -ld /boot/home/mnt/fat | awk '{print $1, $3}'))"
 if [ $fatwrite = yes ]; then
 	# ---- O1: a link that replaces a file on FAT keeps the file -------------
