@@ -110,17 +110,22 @@ check_write(const r5_efi_vars_request& request)
 static status_t
 read_request(void* buffer, r5_efi_vars_request& request)
 {
-	if (buffer == NULL || !IS_USER_ADDRESS(buffer))
+	// The whole range, not only its start: ARM64 and RISC-V have no
+	// non-canonical hole between user and kernel addresses.
+	if (buffer == NULL
+		|| !is_user_address_range(buffer, sizeof(r5_efi_vars_request))) {
 		return B_BAD_ADDRESS;
+	}
 	if (user_memcpy(&request, buffer, sizeof(request)) != B_OK)
 		return B_BAD_ADDRESS;
 	if (request.size != sizeof(request))
 		return B_BAD_VALUE;
 	if (strnlen(request.name, sizeof(request.name)) == sizeof(request.name))
 		return B_BAD_VALUE;
-	if (request.data_size != 0
-		&& (request.data == NULL || !IS_USER_ADDRESS(request.data)))
+	if (request.data_size != 0 && (request.data == NULL
+			|| !is_user_address_range(request.data, request.data_size))) {
 		return B_BAD_ADDRESS;
+	}
 	return B_OK;
 }
 

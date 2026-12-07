@@ -486,7 +486,9 @@ efi_add_boot_entry(const char* partitionPath, const char* loaderPath,
 		return status;
 	}
 
-	// About 20 KiB on the admin port thread's stack.
+	// About 36 KiB on the admin port thread's stack (256 KiB): six Bytes of
+	// 4 KiB (these four, "value" in the walk and "check" below), "used"
+	// (8 KiB) and "order" (4 KiB).
 	Bytes option;
 	Bytes existing;
 	Bytes oldOrder;
@@ -526,7 +528,18 @@ efi_add_boot_entry(const char* partitionPath, const char* loaderPath,
 	uint16 number = 0;
 	char name[R5_EFI_VARS_NAME_SIZE] = "";
 	efi_vendor_guid vendor = {};
-	while (variables.NextName(name, vendor) == B_OK) {
+	while (true) {
+		// Only the end of the list ends the walk. Any other error stops here
+		// with nothing written: a number not seen yet could belong to an
+		// entry outside BootOrder (a recovery or vendor entry).
+		status = variables.NextName(name, vendor);
+		if (status == B_ENTRY_NOT_FOUND)
+			break;
+		if (status != B_OK) {
+			syslog(LOG_ERR, "sudo_server: boot entry: the variable list "
+				"stopped after \"%s\": %s", name, strerror(status));
+			return status;
+		}
 		uint16 candidate;
 		if (memcmp(&vendor, &kGlobalVariableGuid, sizeof(vendor)) != 0
 			|| !is_boot_option_name(name, &candidate)) {
@@ -549,19 +562,33 @@ efi_add_boot_entry(const char* partitionPath, const char* loaderPath,
 		}
 	}
 
-	if (!found) {
-		uint32 unused = 0;
-		while (unused <= 0xffff
-			&& (used[unused / 8] & (1 << (unused % 8))) != 0) {
-			unused++;
-		}
-		if (unused > 0xffff)
-			return B_DEVICE_FULL;
-		number = (uint16)unused;
-	}
-
 	char optionName[R5_EFI_VARS_NAME_SIZE];
-	option_name(number, optionName);
+	if (found)
+		option_name(number, optionName);
+	else {
+		// The lowest number not seen, and one the firmware itself says does
+		// not exist: an entry is never overwritten because the walk missed
+		// it.
+		uint32 unused = 0;
+		while (true) {
+			while (unused <= 0xffff
+				&& (used[unused / 8] & (1 << (unused % 8))) != 0) {
+				unused++;
+			}
+			if (unused > 0xffff)
+				return B_DEVICE_FULL;
+			option_name((uint16)unused, optionName);
+			status = variables.Get(optionName, existing);
+			if (status == B_ENTRY_NOT_FOUND)
+				break;
+			if (status != B_OK && status != B_BUFFER_OVERFLOW)
+				return status;
+			// It exists after all.
+			used[unused / 8] |= 1 << (unused % 8);
+		}
+		number = (uint16)unused;
+		existing.size = 0;
+	}
 	bool wroteOption = false;
 	if (!found || !existing.Equals(option)) {
 		status = variables.Set(optionName, &option);
@@ -623,10 +650,11 @@ efi_set_boot_next(uint16 number)
 
 	char optionName[R5_EFI_VARS_NAME_SIZE];
 	option_name(number, optionName);
-	// The entry must exist.
+	// The entry must exist. One with more optional data than fits here
+	// (B_BUFFER_OVERFLOW) exists too.
 	Bytes option;
 	status = variables.Get(optionName, option);
-	if (status != B_OK)
+	if (status != B_OK && status != B_BUFFER_OVERFLOW)
 		return status;
 
 	Bytes value;
