@@ -36,6 +36,12 @@
 
 #include <syslog.h>
 #include <new>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <string.h>
+#include <unistd.h>
+// SPDX-SnippetEnd
 
 #include <AppDefs.h>
 #include <Autolock.h>
@@ -147,6 +153,36 @@ static profile sMessageProfile[AS_LAST_CODE];
 static profile sRedrawProcessingTime;
 //static profile sNextMessageTime;
 #endif
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// 6 Dec 2026 (audit 4.11): the most lines one AS_STROKE_LINEARRAY may
+// carry, 64 MiB of line data. The count comes before the data and was
+// allocated as sent: a client that sent INT32_MAX and a few bytes made
+// app_server commit gigabytes before the read failed.
+static const int32 kMaxLineArrayCount
+	= (64 * 1024 * 1024) / (int32)sizeof(ViewLineArrayInfo);
+
+
+/*!	Line data over 64 KiB comes as an area LinkSender handed to app_server
+	(LinkReceiver::Read()). A refused count does not read the data, so that
+	area is deleted here, under the check LinkReceiver makes, instead of
+	staying in app_server.
+*/
+static void
+drop_line_array(BPrivate::LinkReceiver& link)
+{
+	area_id area;
+	if (link.Read<area_id>(&area) != B_OK)
+		return;
+	area_info info;
+	if (get_area_info(area, &info) == B_OK && info.team == getpid()
+		&& strcmp(info.name, "LinkSenderArea") == 0)
+		delete_area(area);
+}
+// SPDX-SnippetEnd
 
 
 //	#pragma mark -
@@ -2701,6 +2737,77 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 	// as you have it locked
 	drawingEngine->ConstrainClippingRegion(&fCurrentDrawingRegion);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// 7 Dec 2026 (audit A1-1): around a picture's playback, the GPU
+	// drawing's memory guard may wait between two drawing calls of this
+	// message. For that wait it lets go of the Desktop's read lock and the
+	// window's access (skia_pause_hook); afterwards the clipping and the
+	// drawing state are set again from this window, as at the start of a
+	// message, and the window is drawn again if it moved or its clipping
+	// changed meanwhile. Only this thread changes the views and deletes
+	// the window, so both are still there.
+	struct DrawPause {
+		ServerWindow*			window;
+		DrawingEngine*			engine;
+		BRect					frame;
+		BRegion					region;
+		skia_pause_hook			hook;
+		const skia_pause_hook*	previous;
+
+		DrawPause(ServerWindow* _window, DrawingEngine* _engine)
+			:
+			window(_window),
+			engine(_engine)
+		{
+			hook.release = &Release;
+			hook.acquire = &Acquire;
+			hook.cookie = this;
+			previous = skia_set_pause_hook(&hook);
+		}
+
+		~DrawPause()
+		{
+			skia_set_pause_hook(previous);
+		}
+
+		static void Release(void* cookie)
+		{
+			DrawPause* pause = (DrawPause*)cookie;
+			pause->frame = pause->window->fWindow->Frame();
+			pause->region = pause->window->fCurrentDrawingRegion;
+			pause->engine->UnlockParallelAccess();
+			pause->window->fDesktop->UnlockSingleWindow();
+		}
+
+		static void Acquire(void* cookie)
+		{
+			DrawPause* pause = (DrawPause*)cookie;
+			ServerWindow* window = pause->window;
+			window->fDesktop->LockSingleWindow();
+			pause->engine->LockParallelAccess();
+			window->fCurrentDrawingRegionValid = false;
+			window->_UpdateCurrentDrawingRegion();
+			pause->engine->ConstrainClippingRegion(
+				&window->fCurrentDrawingRegion);
+			// a layer's picture holds the view's state meanwhile
+			// (Layer::RenderToBitmap()); Canvas::BlendLayer() sets it
+			// again itself
+			if (window->fCurrentView->CurrentState() != NULL)
+				window->_UpdateDrawState(window->fCurrentView);
+			if (window->fWindow->Frame() != pause->frame
+				|| !(window->fCurrentDrawingRegion == pause->region)) {
+				View* top = window->fWindow->TopView();
+				if (top != NULL) {
+					BRegion dirty(BRect(top->Bounds()));
+					window->fWindow->InvalidateView(top, dirty);
+				}
+			}
+		}
+	};
+// SPDX-SnippetEnd
+
 	switch (code) {
 		case AS_STROKE_LINE:
 		{
@@ -3279,6 +3386,14 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 			int32 lineCount;
 			if (link.Read<int32>(&lineCount) != B_OK || lineCount <= 0)
 				break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (lineCount > kMaxLineArrayCount) {
+				drop_line_array(link);
+				break;
+			}
+// SPDX-SnippetEnd
 
 			// To speed things up, try to use a stack allocation and only
 			// fall back to the heap if there are enough lines...
@@ -3414,7 +3529,14 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 					fCurrentView->SetDrawingOrigin(where);
 
 					fCurrentView->PushState();
-					picture->Play(fCurrentView);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					{
+						DrawPause pause(this, drawingEngine);
+						picture->Play(fCurrentView);
+					}
+// SPDX-SnippetEnd
 					fCurrentView->PopState();
 
 					fCurrentView->PopState();
@@ -3428,7 +3550,14 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 			DTRACE(("ServerWindow %s: Message AS_VIEW_END_LAYER\n",
 				Title()));
 
-			fCurrentView->BlendAllLayers();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			{
+				DrawPause pause(this, drawingEngine);
+				fCurrentView->BlendAllLayers();
+			}
+// SPDX-SnippetEnd
 			fCurrentView->SetPicture(NULL);
 			fCurrentView->CurrentState()->SetDrawingModeLocked(false);
 			break;
@@ -3988,6 +4117,14 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			int32 lineCount;
 			if (link.Read<int32>(&lineCount) != B_OK || lineCount <= 0)
 				break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (lineCount > kMaxLineArrayCount) {
+				drop_line_array(link);
+				break;
+			}
+// SPDX-SnippetEnd
 
 			// To speed things up, try to use a stack allocation and only
 			// fall back to the heap if there are enough lines...
@@ -4561,6 +4698,20 @@ ServerWindow::_MessageLooper()
 		}
 
 		Unlock();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// 6 Dec 2026 (audit A1-1): the GPU drawing's throttle waits here,
+		// with neither the Desktop's lock nor this window's held, so a
+		// window that opens or closes meanwhile does not queue behind it
+		if (!quitLoop) {
+			DrawingEngine* engine = fWindow.IsSet()
+				? fWindow->GetDrawingEngine() : NULL;
+			if (engine != NULL)
+				engine->WaitForPendingWork();
+		}
+// SPDX-SnippetEnd
 	}
 
 	// We were asked to quit the message loop - either on request or because of

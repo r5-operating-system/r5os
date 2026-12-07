@@ -28,6 +28,12 @@ Compositor::DirectAccessStarting()
 	{
 		BAutolock slot(fComposeSlot);
 		fPaused = true;
+		// 6 Dec 2026 (audit 1.5): the program writes the front buffer
+		// after this; a frame that still writes the screen's memory
+		// (the RADV scanout, at most kFenceLimit) ends first. A late
+		// frame in the compositor's memory is not shown in the pause.
+		if (_FrameWritesScreen())
+			_DrainComposeSlots();
 	}
 	_RebindEngines(false);
 	{

@@ -41,6 +41,13 @@
 #include "SkiaGpu.h"
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+struct r5_raster_gradient;
+// SPDX-SnippetEnd
+
+
 class AlphaMask;
 class BGradient;
 class DrawState;
@@ -58,10 +65,16 @@ namespace skgpu { namespace graphite { class Recorder; class Recording; } }
 */
 class SkiaTarget {
 public:
-								SkiaTarget(SkiaGpu* gpu);
+	// 7 Dec 2026 (Skia CPU, generated/SKIA-CPU-SPEED-PLAN.md option B):
+	// raster draws with Skia's CPU backend, without a recorder, straight
+	// into memory; gpu is then NULL.
+								SkiaTarget(SkiaGpu* gpu, bool raster = false);
 	virtual						~SkiaTarget();
 
 			bool				Lock() { return fLock.Lock(); }
+	// 7 Dec 2026 (audit 1.15): never waits; true when the lock is held.
+			bool				TryLock()
+									{ return fLock.LockWithTimeout(0) == B_OK; }
 			void				Unlock() { fLock.Unlock(); }
 
 	// Under the lock. A new size makes a new image: the pixels of the
@@ -139,9 +152,37 @@ public:
 			// The coverage image; lcd: with Skia's subpixel geometry from
 			// the Antialiasing tab, for its own subpixel text (Q5).
 			SkSurface*			Scratch(bool lcd = false);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// 7 Dec 2026 (Skia CPU): what was drawn into rect of a scratch
+	// surface, as an image. A raster target wraps the scratch memory (no
+	// copy): use the image before the scratch is drawn into again.
+			sk_sp<SkImage>		ScratchImage(SkSurface* scratch,
+									const SkIRect& rect);
+	// SPDX-SnippetEnd
 			skgpu::graphite::Recorder* Recorder() const
 									{ return fRecorder; }
 			SkiaGpu*			Gpu() const { return fGpu; }
+
+	// 7 Dec 2026 (Skia CPU): a raster target draws on the CPU at once;
+	// nothing is recorded, snapped or delivered.
+			bool				IsRaster() const { return fRaster; }
+	// A raster target whose SetSurface() bits are the memory it draws
+	// into (a window buffer, a bitmap), not a copy of them.
+	virtual	bool				WrapsBits() const { return false; }
+	// A raster target's read point (SkiaDrawingEngine::Finish()), under
+	// the lock: what was drawn goes where a run would deliver it.
+	virtual	void				RasterFinish() {}
+	// 7 Dec 2026 (audit A3-1, A2-3, owner: "Skia CPU voor dat venster"):
+	// under the lock, a GPU target becomes a raster one for good. Its
+	// images, textures and unsnapped drawing go; the recorder stays until
+	// the owner removes the target from SkiaGpu. The next SetSurface()
+	// wraps the window's memory.
+			void				MakeRaster();
+	// 7 Dec 2026 (audit 3.1): under the lock, after LeakGpu(): the target
+	// on the device of gpu, or raster with NULL (the reset ladder).
+			void				SetGpu(SkiaGpu* gpu);
 
 	// Under the lock: screen pixels that changed and must be copied out.
 			void				AddDamage(const BRegion& screen);
@@ -164,6 +205,21 @@ public:
 	// compose), no further wait until the next Snap().
 			void				SetThrottleOff() { fThrottleOff = true; }
 			bool				ThrottleOff() const { return fThrottleOff; }
+	// 6 Dec 2026 (audit A4-4, 1.1): the ticket of the run that took the
+	// last Snap(); SkiaGpu::RunWork sets it under the lock. The drawing
+	// thread waits for that run only.
+			void				SetSnapTicket(int64 ticket)
+									{ fSnapTicket = ticket; }
+			int64				SnapTicket() const { return fSnapTicket; }
+	// 6 Dec 2026 (audit A4-5): the pixels drawn since the last Snap(),
+	// every draw, also the one-colour fills PendingBytes() leaves out.
+	// Not memory: the work the next run has. Over SkiaGpu::
+	// RunPixelBudget() the drawing asks for a run (SkiaGpu::Wake()) and
+	// never waits, so a run stays short for the windows behind it. Both
+	// counters go to the gpu_debug draw profile at the snap.
+			void				AddPendingPixels(int32 width, int32 height);
+			int64				PendingPixels() const
+									{ return fPendingPixels; }
 	// The calling thread still holds the lock (a nested drawing call).
 			bool				IsLockedByCaller() const
 									{ return fLock.IsLocked(); }
@@ -219,6 +275,14 @@ protected:
 			bigtime_t			fHeldSince;
 			bool				fUploadPending;
 	volatile bool				fOpaque;
+			// 7 Dec 2026 (Skia CPU)
+			bool				fRaster;
+			const uint8*		fRasterBits;
+
+			bool				_SetRasterSurface(int32 width, int32 height,
+									int32 left, int32 top,
+									const uint8* initialBits,
+									uint32 bytesPerRow);
 
 			struct Texture {
 				const void*			id;
@@ -228,8 +292,9 @@ protected:
 				int32				space;
 				bool				raw;
 				// A bitmap app_server owns is identified by its generation.
-				// A client bitmap keeps a sample, a full hash, and how
-				// many lookups have passed since the full hash.
+				// A client bitmap keeps the hash of all its bytes (6 Dec
+				// 2026, audit A2-2: a sample missed changes between its
+				// words). sample and lookups are no longer read.
 				int32				length;
 				uint32				generation;
 				bool				owned;
@@ -242,6 +307,8 @@ protected:
 			std::vector<Texture>	fTextures;
 
 			struct Gradient {
+				// 6 Dec 2026 (audit 4.9): compared first, then the bytes
+				uint64				hash;
 				std::vector<uint8>	bits;
 				int32				width;
 				int32				height;
@@ -252,7 +319,38 @@ protected:
 			size_t				fTextureBytes = 0;
 			size_t				fPendingBytes = 0;
 			bool				fThrottleOff = false;
+			int64				fSnapTicket = 0;
+			int64				fPendingPixels = 0;
+			// 7 Dec 2026 (audit 1.15): drew another target's image since
+			// the last Snap(); RunWork inserts it after that one
+			bool				fReadsTargets = false;
+public:
+	// Under the lock.
+			void				SetReadsTargets() { fReadsTargets = true; }
+			bool				TakeReadsTargets()
+								{
+									bool reads = fReadsTargets;
+									fReadsTargets = false;
+									return reads;
+								}
 };
+
+
+/*!	7 Dec 2026 (audit 1.15): the target of an offscreen window that draws
+	bitmap on the GPU of reader, locked without a wait, its memory uploaded
+	if the program wrote it after a read point, and marked so its drawing
+	goes into the next run. NULL when there is none, when it is reader
+	itself, draws with Skia raster, or is busy right now: the caller then
+	reads the bitmap's memory. The caller unlocks it after its drawing.
+	Defined in SkiaOffscreen.cpp.
+*/
+SkiaTarget*		skia_offscreen_lock_source(const ServerBitmap* bitmap,
+					SkiaTarget* reader);
+// 7 Dec 2026 (audit 1.15): what DrawBitmap() makes in memory of a B_RGB32
+// bitmap it does not draw as it is, made on target's GPU from image (an
+// offscreen window's). Defined in SkiaOffscreen.cpp.
+sk_sp<SkImage>	skia_convert_source_image(SkiaTarget* target,
+					sk_sp<SkImage> image, bool opaque);
 
 
 class SkiaPainter {
@@ -275,6 +373,9 @@ public:
 								~SkiaPainter();
 
 			void				SetTarget(SkiaTarget* target);
+	// 7 Dec 2026 (audit 3.1): the device went; what the painter keeps of
+	// it is left, not freed (as SkiaTarget::LeakGpu()).
+			void				LeakGpu();
 			SkiaTarget*			Target() const { return fTarget; }
 	// The scale of "Scaling later" point 1: always 1 in M12.
 			void				SetScale(float scale) { fScale = scale; }
@@ -405,6 +506,19 @@ private:
 				bool				text = false;
 				// Painter's scaled bitmap sampling (1 nearest, 2 bilinear)
 				int					sampling;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// 6 Dec 2026: every colour of `colors` has alpha 255
+				bool				opaque = false;
+				// SPDX-SnippetEnd
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// 7 Dec 2026 (Skia CPU): the gradient of colors for the
+				// C++ blend of a raster target (SkiaRasterBlend.h)
+				std::shared_ptr<r5_raster_gradient>	cpuGradient;
+				// SPDX-SnippetEnd
 				float				destOrigin[2];
 				float				srcSize[2];
 				float				scale[2];
@@ -446,8 +560,31 @@ private:
 			void				_ClipRects(const SkIRect& bounds,
 									BRegion& _rects) const;
 			sk_sp<SkShader>		_MaskShader(const SkIRect& bounds);
+			sk_sp<SkShader>		_MaskImageShader(const SkIRect& bounds);
 			sk_sp<SkShader>		_GradientShader(const BGradient& gradient,
-									bool* _ok);
+									bool* _ok, bool* _opaque = NULL,
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+									std::shared_ptr<r5_raster_gradient>*
+										_cpu = NULL);
+			bool				_RasterComposite(const SkIRect& bounds,
+									const SkIPoint& coverageOrigin,
+									const sk_sp<SkImage>& coverage,
+									const sk_sp<SkShader>& mask,
+									const Source& source,
+									const BRegion& rects);
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool				_ReadsDestination(const Source& source) const;
+			bool				_DirectGradient(const SkIRect& bounds,
+									const BGradient& gradient,
+									const SkPaint* shapePaint, bool edges,
+									const std::function<void(SkCanvas*,
+										const SkPaint&)>& draw);
+			// SPDX-SnippetEnd
 
 private:
 			SkiaTarget*			fTarget;
@@ -487,6 +624,8 @@ private:
 			bool				fCachedMaskClipped;
 			SkIRect				fCachedMaskBounds;
 			sk_sp<SkShader>		fCachedMaskShader;
+			// 6 Dec 2026 (audit A2-1): AlphaMask::Generation()
+			int32				fCachedMaskGeneration;
 };
 
 

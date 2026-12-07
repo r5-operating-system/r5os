@@ -318,8 +318,12 @@ ServerApp::~ServerApp()
 			if (window != slowWindow) {
 				slowWindow = window;
 #ifndef HAIKU_TARGET_PLATFORM_LIBBE_TEST
-				syslog(LOG_ERR, "ServerApp %s: ServerWindow doesn't respond "
-					"after 3 s, still waiting\n", Signature());
+				// audit A1-1: name the window and its thread, so the thread
+				// list shows what it waits for (Haiku's read lock does not
+				// record its readers)
+				syslog(LOG_ERR, "ServerApp %s: ServerWindow \"%s\" (thread %"
+					B_PRId32 ") doesn't respond after 3 s, still waiting\n",
+					Signature(), window->Title(), window->Thread());
 #else
 				debugger("ServerWindow doesn't respond!\n");
 #endif

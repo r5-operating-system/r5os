@@ -3,12 +3,49 @@
 <!-- changelog-archive: begin -->
 Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday), moved word for word by `scripts/changelog-archive.py`. Search there too (`grep -r <term> CHANGELOG.md docs/changelog/`).
 
-- [2026-W49](docs/changelog/2026-W49.md): 2026-11-30 to 2026-12-06, 93 entries
+- [2026-W49](docs/changelog/2026-W49.md): 2026-11-30 to 2026-12-06, 95 entries
 - [2026-W48](docs/changelog/2026-W48.md): 2026-11-23 to 2026-11-29, 105 entries
 - [2026-W47](docs/changelog/2026-W47.md): 2026-11-16 to 2026-11-22, 239 entries
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+
+## 2026-12-07 - Skia CPU: windows draw with Skia on the processor when there is no GPU (#4939)
+
+- **Problem:** without a usable GPU every window drew with Skia on Lavapipe: a recording per window, a run on the CPU device, a copy into the window buffer. The `app_quit_stress` blocker picture took 24.9 to 49.4 s that way, and app_server used 1.2 to 2.6 GB. The December audits left five items for the owner (3.1, 3.7 and A3-3; 1.15; A3-1 and A2-3; 2.10; 4.2 and A4-1), and the owner decided them on 6 and 7 Dec.
+- **What changed (plan option B, `generated/SKIA-CPU-SPEED-PLAN.md`; RADV and Painter in Safe mode do not change):**
+  - Windows and offscreen bitmaps on a CPU device draw with Skia's raster backend straight into their own memory; Lavapipe only composes. `gpu_draw_raster false` in the radeon_hd settings keeps the old Lavapipe path as a test switch; it is not a user setting (audit 4.2, A4-1).
+  - `SkiaRasterBlend.cpp`: the R5 blend and gradient shaders (`kR5BlendSkSL`, `kR5GradientSkSL`) in C++ with the same integer arithmetic, used on raster windows instead of Skia's SkSL interpreter. It writes straight into the window memory (no destination copy), skips pixels without coverage, and computes a gradient per row from Painter's 256-colour ramp. One blocker op went from about 75 ms to a few ms.
+  - A window larger than the device's images draws with Skia raster, not Painter (A3-1, A2-3; owner: "Skia CPU voor dat venster").
+  - Focal radial gradients draw with their focus (2.10; owner: "Juist tekenen"); r5-draw-compare marks the off-centre cases "differs on purpose", because Painter draws them centred.
+  - A bitmap drawn from an offscreen window that draws on the same GPU no longer waits up to 5 s under the window lock (1.15).
+  - After a GPU failure the desktop restarts once, then draws with Skia CPU; only a failure there ends in Painter (3.1, 3.7, A3-3; owner: "1x herstarten, dan Skia CPU").
+  - A long picture lets go of the Desktop's locks while it waits for the GPU (A1-1), and on raster every 20 ms (`_YieldIfLong`), so moves, resizes and new windows get through.
+  - Test tools: a race run in `scripts/skia-direct-guest.sh` (drags, resizes, workspace switches and minimize during the picture, with `app_quit_stress` 256 alongside), a drag measurement, the GPU failure ladder in the log, `app_quit_stress --workspaces` and `APP_QUIT_STRESS_MINIMIZE`, drags in `scripts/qemu-stability-tests.py`.
+- **Cause of the hang in the first raster run (`app_quit_stress` 256: 12 programs past 300 s, one stale ServerApp):** the guest script's kill read the wrong `ps` column, so the 2048-op blocker of the step before kept playing. On raster before the C++ blend one picture took about 150 s with the Desktop's read lock held and no pause, and every program that opened or closed a window waited behind it for the write lock. Fixed on both sides: the test kills its blockers (`9202c32ccdb`), the C++ blend makes the picture fast (`42d60b7fc5e`, `37b1e7d307c`), and `_YieldIfLong` lets waiting windows through (`daaffbb7267`). Every later run: 0 hung.
+- **Tested (QEMU/KVM, AMD64, 4 CPUs, 1280x800, own image copy, deleted afterwards; logs in `/home/nickr/r5os/skia-runs/`, not in git).** Painter and Skia raster booted side by side as one pair, under the same host load (1 other QEMU, 2 builds waiting for the build lock):
+
+  | | Painter | Skia raster |
+  |---|---|---|
+  | Blocker picture, 2048 ops | 21.1 s | not done within the 60 s window (with `gpu_debug` and r5-draw-compare before it); 14.8 s in a run without `gpu_debug` (2 other QEMUs) |
+  | `app_quit_stress` 2048 (40 teams, 4 at a time) | 72.7 s, 0 hung | 52.6 s, 0 hung |
+  | `app_quit_stress` 256 (40 teams, 16 at a time) | 31.3 s, 0 hung | 40.0 s, 0 hung |
+  | Race: 256 during drags, resizes, workspaces, minimize | 148.0 s, 0 hung | 45.9 s, 0 hung |
+  | `window_stress`, 120 s | 3509 windows | 3067 windows |
+  | Drag frame, compose median | 8.0 ms | 6.4 ms |
+  | app_server RAM | 50-210 MB | 30-248 MB |
+
+  - r5-draw-compare, raster against Painter: 455 of 508 in four boots (the shader path before the C++ blend and three with it), the same FAIL lines each time, so 0 new. The FAILs are thick strokes, pattern edges, text, bilinear and transformed bitmaps; the focal cases are marked on purpose.
+  - No stale ServerApp, no crash in any run. The race run's two "crash" lines are debug_server's hand-over to the shown desktop at start-up.
+  - The GPU failure ladder ran once in QEMU: "gpu draw restart 1: skia cpu", then "gpu draw restarted on skia cpu".
+  - The old Lavapipe path (`gpu_draw_raster false`, an earlier boot): blocker 27.1 s, app_server 1.2 to 2.6 GB.
+- **Not proven:**
+  - Fewer windows in `window_stress` and the slower `app_quit_stress` 256 on raster: the raster side of the pair also ran `gpu_debug` and r5-draw-compare. Reading the code, the window setup on raster is cheap (`WrapPixels` without a copy, the same buffer path as Painter). Open in #4958.
+  - The blocker time with both sides under the same load and without `gpu_debug`.
+  - A restart on RADV after a GPU reset: not provable in QEMU.
+  - VirtualBox did not run (dropped by the owner); the USB stick is next and will be the first check outside QEMU.
+  - Not tested: real hardware, RADV, ARM64, RISC-V.
+- **Mistakes found by the runs:** the guest script's kill missed the blocker; StyledEdit was started by name outside the PATH and `hey` found nothing; the harness read the "stab: drag-frame" result line as a drag command. All three are fixed in the scripts.
 
 ## 2026-12-07 - Writan round 8: equations, reasons for failed edits, review #4933 and its check
 

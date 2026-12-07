@@ -81,4 +81,5 @@ StaticLibrary libaslocal.a :
 	SkiaDrawingEngine.cpp
 	DrawCompare.cpp
 	SkiaOffscreen.cpp
+	SkiaRasterBlend.cpp
 ;

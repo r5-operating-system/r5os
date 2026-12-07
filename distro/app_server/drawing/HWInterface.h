@@ -165,6 +165,8 @@ public:
 		RenderingBuffer*	front;
 		int32				left;
 		int32				top;
+		// 6 Dec 2026 (audit 3.5): the screen's interface (its mode)
+		HWInterface*		iface;
 	};
 	enum { kR5MaxOutputs = 4 };
 	virtual	status_t			R5SetOutputs(const r5_output* outputs,
@@ -176,6 +178,11 @@ public:
 									{ fR5MainLeft = left; fR5MainTop = top; }
 			int32				R5CountOutputs() const
 									{ return fR5OutputCount; }
+	// 6 Dec 2026 (audit 3.5): a further screen's interface; read locked
+			HWInterface*		R5OutputInterface(int32 index) const
+									{ return index >= 0
+										&& index < fR5OutputCount
+										? fR5Outputs[index].iface : NULL; }
 	// Round 10: a further screen whose monitor is unplugged is not part of
 	// the desktop (VirtualScreen leaves it out); the main screen always is.
 	virtual	bool				R5IsConnected() const { return true; }
