@@ -1686,13 +1686,18 @@ user_menu_safe_mode(Menu* menu, MenuItem* _item)
 
 	return true;
 }
+// SPDX-SnippetEnd
 
 
 status_t
 user_menu(BootVolume& _bootVolume, PathBlocklist& _pathBlocklist)
 {
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	Menu* menu = new(std::nothrow) Menu(MAIN_MENU, kMainMenuTitle);
+	// SPDX-SnippetEnd
 
 	sMainMenu = menu;
 	sBootVolume = &_bootVolume;
@@ -1704,6 +1709,9 @@ user_menu(BootVolume& _bootVolume, PathBlocklist& _pathBlocklist)
 
 	TRACE(("user_menu: enter\n"));
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// B4: "R5 Operating System", one line per other system (added by the
 	// platform), "Advanced options…"
 	menu->AddItem(item = new(std::nothrow) MenuItem(kR5Label));
@@ -1751,9 +1759,9 @@ user_menu(BootVolume& _bootVolume, PathBlocklist& _pathBlocklist)
 		if (selected == NULL || selected == sContinueBootingItem)
 			advancedItem->Select(true);
 	}
+	// SPDX-SnippetEnd
 
 	menu->Run();
-	// SPDX-SnippetEnd
 
 	apply_safe_mode_options(safeModeMenu);
 	apply_safe_mode_options(debugMenu);

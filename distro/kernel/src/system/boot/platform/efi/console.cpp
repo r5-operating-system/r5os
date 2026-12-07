@@ -20,6 +20,16 @@
 #include <util/kernel_cpp.h>
 
 #include "efi_platform.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "video.h"
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "r5_other_systems.h"
+// SPDX-SnippetEnd
 
 
 // This likely won't work without moving things around.
@@ -191,6 +201,15 @@ EFITextConsole::SetColors(int32 foreground, int32 background)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5: the key translation is shared with console_read_key(), which the boot
+// menu's countdown uses (r5_other_systems.cpp).
+static int
+translate_key(const efi_input_key& key);
+
+
 int
 console_wait_for_key(void)
 {
@@ -204,6 +223,27 @@ console_wait_for_key(void)
 		status = kSystemTable->ConIn->ReadKeyStroke(kSystemTable->ConIn, &key);
 	} while (status == EFI_NOT_READY);
 
+	return translate_key(key);
+}
+
+
+int
+console_read_key(void)
+{
+	efi_input_key key;
+	if (kSystemTable->ConIn->ReadKeyStroke(kSystemTable->ConIn, &key)
+			!= EFI_SUCCESS) {
+		return -1;
+	}
+
+	return translate_key(key);
+}
+
+
+static int
+translate_key(const efi_input_key& key)
+{
+// SPDX-SnippetEnd
 	if (key.UnicodeChar > 0)
 		return (int) key.UnicodeChar;
 
@@ -257,6 +297,13 @@ console_init(void)
 #if 1
 	gConsoleNode = &sConsole;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The text mode below can change the graphics mode on some firmware;
+	// the loader's default screen mode starts from the firmware's own.
+	r5_efi_video_remember_firmware_mode(true);
+// SPDX-SnippetEnd
 	update_screen_size();
 	console_hide_cursor();
 	console_clear_screen();

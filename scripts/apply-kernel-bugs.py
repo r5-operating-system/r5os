@@ -113,6 +113,14 @@ def install_kernel_sources() -> None:
         "src/system/boot/platform/efi/mmu.cpp",
         "src/system/boot/platform/efi/debug.cpp",
         "src/system/boot/platform/efi/start.cpp",
+        # R5: UEFI default screen mode = EDID preferred / firmware mode, the
+        # firmware mode remembered before the console sets its text mode
+        "src/system/boot/platform/efi/console.cpp",
+        "src/system/boot/platform/efi/video.cpp",
+        "src/system/boot/platform/efi/video.h",
+        # R5: the load-options parser of the network check hung on stack
+        # garbage when the options are missing or binary
+        "src/system/boot/platform/efi/network.cpp",
         "src/system/kernel/debug/debug.cpp",
         # R5: AHCI fast empty-port reset and 64-bit DMA when CAP.S64A is set
         "src/add-ons/kernel/busses/scsi/ahci/ahci.c",
@@ -558,7 +566,6 @@ def install_boot_menu() -> None:
         "src/system/boot/loader/menu.cpp",
         "src/system/boot/platform/generic/text_menu.cpp",
         "src/system/boot/platform/efi/menu.cpp",
-        "src/system/boot/platform/efi/console.cpp",
         "src/system/boot/platform/efi/r5_other_systems.cpp",
         "src/system/boot/platform/efi/r5_other_systems.h",
         "src/system/boot/platform/bios_ia32/menu.cpp",

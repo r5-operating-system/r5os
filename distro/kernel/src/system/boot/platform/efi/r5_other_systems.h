@@ -24,5 +24,10 @@ uint32 r5_other_systems_boot_options(uint32 bootOptions);
 // opened by itself.
 void r5_add_other_systems(Menu* menu);
 
+// In the R5 copy of console.cpp: reads one keystroke without waiting.
+// Returns -1 when none is ready, 0 for a key the menu does not know, else
+// the key as console_wait_for_key() returns it.
+int console_read_key(void);
+
 
 #endif	// R5_OTHER_SYSTEMS_H

@@ -87,7 +87,6 @@ static bool sSearched = false;
 static efi_handle sWindowsVolume = NULL;
 static bool sWindowsOnBootDisk = false;
 static bool sMenuOpenedByItself = false;
-static efi_event sCountdownTimer = NULL;
 
 
 static uint16
@@ -285,40 +284,49 @@ find_other_systems()
 
 /*!	Waits at most \a timeout microseconds for a key the menu knows. Returns
 	TEXT_CONSOLE_NO_KEY when the time is up.
+
+	The keystroke is read once per key event, never with a wait of its own:
+	some firmware signals WaitForKey without a readable keystroke (a lone
+	modifier, some USB keyboards), and the countdown must still end. The timer
+	event lives only for this call, so no R5 event outlives the loader.
 */
 static int
 wait_for_key(bigtime_t timeout)
 {
-	if (sCountdownTimer == NULL
-		&& kBootServices->CreateEvent(EVT_TIMER, TPL_APPLICATION, NULL, NULL,
-			&sCountdownTimer) != EFI_SUCCESS) {
-		sCountdownTimer = NULL;
+	efi_event timer = NULL;
+	if (kBootServices->CreateEvent(EVT_TIMER, TPL_APPLICATION, NULL, NULL,
+			&timer) != EFI_SUCCESS || timer == NULL) {
+		// Without a timer there is no countdown; wait for a key instead.
 		return console_wait_for_key();
 	}
 
+	int key = TEXT_CONSOLE_NO_KEY;
+
 	// the timer counts in units of 100 ns
-	kBootServices->SetTimer(sCountdownTimer, TimerRelative,
-		(uint64)timeout * 10);
+	if (kBootServices->SetTimer(timer, TimerRelative, (uint64)timeout * 10)
+			== EFI_SUCCESS) {
+		while (true) {
+			efi_event events[2] = { kSystemTable->ConIn->WaitForKey, timer };
+			size_t index = 0;
+			if (kBootServices->WaitForEvent(2, events, &index) != EFI_SUCCESS
+				|| index != 0) {
+				// the time is up (or waiting failed: count on)
+				break;
+			}
 
-	while (true) {
-		efi_event events[2] = { kSystemTable->ConIn->WaitForKey,
-			sCountdownTimer };
-		size_t index = 0;
-		if (kBootServices->WaitForEvent(2, events, &index) != EFI_SUCCESS
-			|| index != 0) {
-			break;
-		}
-
-		// A key is there; console_wait_for_key() reads it at once. Keys the
-		// menu does not know (0) wait on for the rest of the second.
-		int key = console_wait_for_key();
-		if (key != TEXT_CONSOLE_NO_KEY) {
-			kBootServices->SetTimer(sCountdownTimer, TimerCancel, 0);
-			return key;
+			// -1: no keystroke after all; 0: a key the menu does not know.
+			// Both wait on for the rest of the time.
+			int read = console_read_key();
+			if (read > 0) {
+				key = read;
+				break;
+			}
 		}
 	}
 
-	return TEXT_CONSOLE_NO_KEY;
+	kBootServices->SetTimer(timer, TimerCancel, 0);
+	kBootServices->CloseEvent(timer);
+	return key;
 }
 
 
@@ -388,8 +396,9 @@ start_image(efi_handle volume, const char16_t* filePath, size_t filePathSize)
 	status = kBootServices->StartImage(image, NULL, NULL);
 	kBootServices->SetWatchdogTimer(0, kWatchdogCode, 0, NULL);
 
-	// An application that returned through Exit() is unloaded already; one
-	// that could not start is not.
+	// After an error, unload the image, as GRUB's chainloader does. An
+	// application that called Exit() may already be unloaded by the firmware;
+	// UnloadImage() then answers EFI_INVALID_PARAMETER and does nothing.
 	if (status != EFI_SUCCESS)
 		kBootServices->UnloadImage(image);
 
