@@ -173,32 +173,81 @@ app_server_shown_user(int32& _uid, bigtime_t timeout)
 }
 
 
-/*!	After a switch request that got no answer in time: waits for
-	app_server's own answer, as long as app_server runs. A switch can take
-	long on a slow or busy computer (7 Dec 2026, QEMU: the Sign in desktop
-	waited 12 s for one Lavapipe frame before it could hide). No answer in
-	time is not a failure: stopping a session whose desktop then comes up
-	left an empty desktop on screen. B_OK when \a uid's desktop is shown.
+/*!	The CPU time app_server's team used so far, or -1. */
+static bigtime_t
+app_server_time()
+{
+	team_id team = BMessenger("application/x-vnd.Haiku-app_server").Team();
+	team_usage_info usage;
+	if (team < 0
+		|| get_team_usage_info(team, B_TEAM_USAGE_SELF, &usage) != B_OK)
+		return -1;
+	return usage.user_time + usage.kernel_time;
+}
+
+
+/*!	app_server's answer to which desktop it shows, waiting for it while
+	app_server works. A switch can take long on a slow or busy computer
+	(7 Dec 2026, QEMU: the Sign in desktop waited 12 s for one Lavapipe
+	frame before it could hide), and app_server answers only after it. No
+	answer in time is not a failure while app_server's team still uses the
+	processor; after 30 s in which it used less than 0.1 s, it hangs, and
+	this gives up with B_TIMED_OUT, so Login never hangs with it.
+*/
+static status_t
+wait_for_shown_user(int32& _uid, uid_t wanted)
+{
+	const bigtime_t kStallWindow = 30000000LL;
+	const bigtime_t kMinimumWork = 100000LL;
+	bigtime_t start = system_time();
+	bigtime_t windowStart = start;
+	bigtime_t windowTime = app_server_time();
+	while (true) {
+		status_t status = app_server_shown_user(_uid, 10000000LL);
+		if (status == B_OK) {
+			if (system_time() - start >= 10000000LL) {
+				syslog(LOG_INFO, "Login: app_server shows desktop %d after "
+					"%lld s (asked for %d)", (int)_uid,
+					(long long)((system_time() - start) / 1000000),
+					(int)wanted);
+			}
+			return B_OK;
+		}
+		if (status != B_TIMED_OUT && status != B_WOULD_BLOCK)
+			return status;
+		bigtime_t now = system_time();
+		syslog(LOG_INFO, "Login: app_server is still switching to desktop %d "
+			"(%lld s)", (int)wanted, (long long)((now - start) / 1000000));
+		if (now - windowStart >= kStallWindow) {
+			bigtime_t time = app_server_time();
+			if (time < 0 || windowTime < 0
+				|| time - windowTime < kMinimumWork) {
+				syslog(LOG_ERR, "Login: app_server did not answer in %lld s "
+					"and did no work in the last %lld s, giving up",
+					(long long)((now - start) / 1000000),
+					(long long)(kStallWindow / 1000000));
+				return B_TIMED_OUT;
+			}
+			windowStart = now;
+			windowTime = time;
+		}
+	}
+}
+
+
+/*!	After a switch request that got no answer in time: B_OK when \a uid's
+	desktop is shown once app_server answers (wait_for_shown_user()).
+	Stopping a session whose desktop then came up left an empty desktop on
+	screen.
 */
 static status_t
 wait_for_shown_desktop(uid_t uid)
 {
-	bigtime_t start = system_time();
-	while (true) {
-		int32 shown = -1;
-		status_t status = app_server_shown_user(shown, 10000000LL);
-		if (status == B_OK) {
-			syslog(LOG_INFO, "Login: app_server shows desktop %d after %lld s "
-				"(asked for %d)", (int)shown,
-				(long long)((system_time() - start) / 1000000), (int)uid);
-			return shown == (int32)uid ? B_OK : B_ERROR;
-		}
-		if (status != B_TIMED_OUT && status != B_WOULD_BLOCK)
-			return status;
-		syslog(LOG_INFO, "Login: app_server is still switching to desktop %d "
-			"(%lld s)", (int)uid,
-			(long long)((system_time() - start) / 1000000));
-	}
+	int32 shown = -1;
+	status_t status = wait_for_shown_user(shown, uid);
+	if (status != B_OK)
+		return status;
+	return shown == (int32)uid ? B_OK : B_ERROR;
 }
 
 
@@ -1004,17 +1053,15 @@ LoginApp::TryLogin(BMessage* message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-					// app_server's answer, however long it takes: a timeout
-					// here left the person's desktop on screen while its
-					// programs were stopped (7 Dec 2026).
+					// app_server's answer while it works: a timeout here left
+					// the person's desktop on screen while its programs were
+					// stopped (7 Dec 2026). When app_server hangs
+					// (wait_for_shown_user() gives up), the switch back is
+					// tried anyway, as before.
 					int32 shownUid = -1;
-					status_t shownStatus;
-					do {
-						shownStatus = app_server_shown_user(shownUid,
-							10000000LL);
-					} while (shownStatus == B_TIMED_OUT
-						|| shownStatus == B_WOULD_BLOCK);
-					if (shownStatus == B_OK && shownUid == (int32)targetUid)
+					status_t shownStatus = wait_for_shown_user(shownUid,
+						targetUid);
+					if (shownStatus != B_OK || shownUid == (int32)targetUid)
 						_AppServerActivateDesktop(0);
 // SPDX-SnippetEnd
 					// Stop any teams already started for this uid before
@@ -1880,6 +1927,10 @@ LoginApp::_WaitSessionTeamFor(const char* signature, uid_t uid,
 	// Tracker may need longer to reach the roster; while its team still
 	// uses the processor it is starting, not hanging.
 	bigtime_t lastTime = path != NULL ? starting_team_time(uid, path) : -1;
+	if (path != NULL) {
+		r5_session_log("%s (uid %d) starting: %s %s", signature, (int)uid,
+			path, lastTime >= 0 ? "found" : "not found");
+	}
 	while (true) {
 		if (system_time() >= deadline) {
 			bigtime_t time = path != NULL
