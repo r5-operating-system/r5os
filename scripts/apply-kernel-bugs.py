@@ -645,6 +645,9 @@ def install_fat() -> None:
     files = (
         "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/direntry.h",
         "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_conv.c",
+        # R5 (#4950): the lookup also gives the name as it is stored, so the
+        # entry cache only holds that name.
+        "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_lookup.c",
         "src/add-ons/kernel/file_systems/fat/debug.h",
         "src/add-ons/kernel/file_systems/fat/encodings.cpp",
         "src/add-ons/kernel/file_systems/fat/encodings.h",
