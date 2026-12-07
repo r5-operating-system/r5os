@@ -7888,3 +7888,39 @@ mz_bool mz_zip_end(mz_zip_archive *pZip)
 #endif
 
 #endif /*#ifndef MINIZ_NO_ARCHIVE_APIS*/
+
+/* SPDX-SnippetBegin
+   SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+   SPDX-License-Identifier: MIT */
+/* R5: miniz writes no Unix mode, so a link or the permissions of a file
+   would be lost in a zip it makes. This sets "version made by" and the
+   external attributes of the entry added last, in the central directory
+   miniz keeps until it finishes the archive. Declared in miniz_r5.h; the
+   zip add-on of the Archive Kit uses it. */
+#ifndef MINIZ_NO_ARCHIVE_APIS
+#ifndef MINIZ_NO_ARCHIVE_WRITING_APIS
+#include "miniz_r5.h"
+
+mz_bool r5_zip_set_last_attributes(mz_zip_archive *pZip, mz_uint16 made_by,
+                                   mz_uint32 attributes)
+{
+    mz_zip_internal_state *pState;
+    mz_uint32 offset;
+    mz_uint8 *pHeader;
+
+    if ((!pZip) || (!pZip->m_pState) || (pZip->m_zip_mode != MZ_ZIP_MODE_WRITING))
+        return MZ_FALSE;
+    pState = pZip->m_pState;
+    if (pState->m_central_dir_offsets.m_size == 0)
+        return MZ_FALSE;
+    offset = ((mz_uint32 *)pState->m_central_dir_offsets.m_p)[pState->m_central_dir_offsets.m_size - 1];
+    if ((mz_uint64)offset + MZ_ZIP_CENTRAL_DIR_HEADER_SIZE > pState->m_central_dir.m_size)
+        return MZ_FALSE;
+    pHeader = (mz_uint8 *)pState->m_central_dir.m_p + offset;
+    MZ_WRITE_LE16(pHeader + MZ_ZIP_CDH_VERSION_MADE_BY_OFS, made_by);
+    MZ_WRITE_LE32(pHeader + MZ_ZIP_CDH_EXTERNAL_ATTR_OFS, attributes);
+    return MZ_TRUE;
+}
+#endif
+#endif
+/* SPDX-SnippetEnd */

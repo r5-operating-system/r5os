@@ -41,6 +41,19 @@
 					],
 				},
 				{
+					file: "archive-kit.html",
+					label: "Archive Kit",
+					items: [
+						["archive-kit.html#BArchive", "BArchive"],
+						["archive-kit.html#BArchiveEntry", "BArchiveEntry"],
+						["archive-kit.html#BArchiveWriter", "BArchiveWriter"],
+						["archive-kit.html#BArchiveRoster", "BArchiveRoster"],
+						["archive-kit.html#functions", "Functions"],
+						["archive-kit.html#addons", "Format add-ons"],
+						["archive-kit.html#example", "Example"],
+					],
+				},
+				{
 					file: "appearance-kit.html",
 					label: "Appearance Kit",
 					groupFiles: [
@@ -494,6 +507,12 @@
 		{ name: "Making themes", kind: "guide", where: "Appearance: Making themes", header: "<Themes.h>", lib: "libr5ui.so", href: "making-themes.html", desc: "Theme files, a control look add-on, the scroll bar width, sharing." },
 		{ name: "Theming", kind: "guide", where: "Appearance: Theming", header: "<Themes.h>", lib: "libr5ui.so", href: "appearance-themes.html#rules", desc: "Draw with be_control_look and ui_color so every theme works." },
 		{ name: "Window effects", kind: "guide", where: "Appearance: Effects", header: "<Window.h>", lib: "app_server", href: "appearance-effects.html#window-effects", desc: "Alpha-ready drawing and glass window hints." },
+		// Archive Kit
+		{ name: "BArchive", kind: "class", where: "Archive Kit", header: "<R5Archive.h>", lib: "libr5archive.so", href: "archive-kit.html#BArchive", desc: "Opens a zip or other archive and walks its entries." },
+		{ name: "BArchiveEntry", kind: "class", where: "Archive Kit", header: "<R5Archive.h>", lib: "libr5archive.so", href: "archive-kit.html#BArchiveEntry", desc: "One file, folder or link in an archive, and its data." },
+		{ name: "BArchiveWriter", kind: "class", where: "Archive Kit", header: "<R5Archive.h>", lib: "libr5archive.so", href: "archive-kit.html#BArchiveWriter", desc: "Makes an archive from files, folders and data." },
+		{ name: "BArchiveRoster", kind: "class", where: "Archive Kit", header: "<R5Archive.h>", lib: "libr5archive.so", href: "archive-kit.html#BArchiveRoster", desc: "The installed archive formats and the choices of Settings, Archives." },
+		{ name: "r5_archive_mount()", kind: "function", where: "Archive Kit", header: "<R5Archive.h>", lib: "libr5archive.so", href: "archive-kit.html#functions", desc: "Opens an archive as a read-only folder." },
 		// Security Kit
 		{ name: "BSecureBuffer", kind: "class", where: "Security Kit", header: "<R5Security.h>", lib: "libr5security.so", href: "security-kit.html#BSecureBuffer", desc: "Non-copyable byte buffer for secrets, wiped on clear and destruction." },
 		{ name: "BRandom", kind: "class", where: "Security Kit", header: "<R5Security.h>", lib: "libr5security.so", href: "security-kit.html#BRandom", desc: "Cryptographically strong random bytes from /dev/urandom." },

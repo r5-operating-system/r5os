@@ -52,6 +52,7 @@
 
 #include <NetworkNotifications.h>
 
+#include "ArchiveMounts.h"
 #include "MountServer.h"
 #include "NetworkShares.h"
 
@@ -87,6 +88,8 @@ static const char* kR5SessionName = "r5-desktop-session";
 static const char* kR5SessionsName = "r5-desktop-sessions";
 static const int32 kR5MaxSignedIn = 64;
 static const uint32 kMsgR5UpdateOwners = 'r5ow';
+// Archive mounts that are released are unmounted on this pulse.
+static const uint32 kMsgR5ArchivePulse = 'r5ap';
 
 
 // Reads the first line of a root-owned settings file that others cannot write.
@@ -614,7 +617,9 @@ AutoMounter::AutoMounter()
 	fNormalMode(kRestorePreviousVolumes),
 	fRemovableMode(kAllVolumes),
 	fEjectWhenUnmounting(true),
-	fNetworkShares(NULL)
+	fNetworkShares(NULL),
+	fArchiveMounts(NULL),
+	fAdminPort(-1)
 {
 	set_thread_priority(Thread(), B_LOW_PRIORITY);
 
@@ -645,6 +650,14 @@ AutoMounter::~AutoMounter()
 	stop_watching_network(this);
 
 	delete fNetworkShares;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fAdminPort >= 0)
+		r5_admin_port_stop(fAdminPort);
+	delete fArchiveMounts;
+	// SPDX-SnippetEnd
 }
 
 
@@ -662,6 +675,18 @@ AutoMounter::ReadyToRun()
 	// person on screen (see r5_is_personal_volume()).
 	_WatchSessions();
 	_UpdateVolumeOwners();
+
+	// Archives as read-only folders (archivefs): requests come on the admin
+	// port, where the kernel names who asks.
+	fArchiveMounts = new(std::nothrow) ArchiveMounts;
+	if (fArchiveMounts != NULL) {
+		if (r5_admin_port_start("mount_server admin", &_AdminRequest, this,
+				&fAdminPort) != B_OK) {
+			fAdminPort = -1;
+		}
+		BMessage pulse(kMsgR5ArchivePulse);
+		BMessageRunner::StartSending(BMessenger(this), &pulse, 3000000, -1);
+	}
 	// SPDX-SnippetEnd
 
 	// The shares do not hold up anyone: they are mounted when they can be,
@@ -677,6 +702,13 @@ AutoMounter::ReadyToRun()
 void
 AutoMounter::MessageReceived(BMessage* message)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fAdminPort >= 0 && r5_admin_port_reply(message, fAdminPort))
+		return;
+	// SPDX-SnippetEnd
+
 	if (fNetworkShares != NULL && fNetworkShares->HandleMessage(message))
 		return;
 
@@ -765,6 +797,12 @@ AutoMounter::MessageReceived(BMessage* message)
 
 		case kMsgR5UpdateOwners:
 			_UpdateVolumeOwners();
+			break;
+
+		case kMsgR5ArchivePulse:
+			// From anyone it only tries to unmount what is already let go.
+			if (fArchiveMounts != NULL)
+				fArchiveMounts->Pulse();
 			break;
 		// SPDX-SnippetEnd
 
@@ -974,6 +1012,23 @@ AutoMounter::_UpdateVolumeOwners()
 
 	R5OwnerVisitor visitor(uid, gid, signedIn, count);
 	BDiskDeviceRoster().VisitEachMountedPartition(&visitor);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*static*/ void
+AutoMounter::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
+	BMessage* reply, void* cookie)
+{
+	AutoMounter* self = (AutoMounter*)cookie;
+	if (self->fArchiveMounts == NULL) {
+		reply->AddInt32("error", B_NO_INIT);
+		return;
+	}
+	self->fArchiveMounts->HandleRequest(request, sender, reply);
 }
 // SPDX-SnippetEnd
 

@@ -179,9 +179,9 @@ def main():
         debug + "/settings": "debug_server",
         "myfs/home/trtest": "trtest",
     }
-    # TRTEST_EXTRA: one more file for the guest, planted as /boot/home/<name>
-    extra = os.environ.get("TRTEST_EXTRA")
-    if extra:
+    # TRTEST_EXTRA: more files for the guest, separated by ":", each
+    # planted as /boot/home/<name>
+    for extra in filter(None, os.environ.get("TRTEST_EXTRA", "").split(":")):
         name = os.path.basename(extra)
         shutil.copyfile(extra, os.path.join(stage, name))
         planted["myfs/home/" + name] = name

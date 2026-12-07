@@ -11,10 +11,13 @@
 #include <Message.h>
 #include <Server.h>
 
+#include <R5Admin.h>
+
 
 class BPartition;
 class BPath;
 class NetworkShares;
+class ArchiveMounts;
 
 
 enum mount_mode {
@@ -69,6 +72,14 @@ private:
 			void				_UpdateVolumeOwners();
 	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	static	void				_AdminRequest(BMessage* request,
+									const r5_admin_sender& sender,
+									BMessage* reply, void* cookie);
+	// SPDX-SnippetEnd
+
 		friend class MountVisitor;
 
 private:
@@ -80,6 +91,13 @@ private:
 			BMessage			fSettings;
 
 			NetworkShares*		fNetworkShares;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+			ArchiveMounts*		fArchiveMounts;
+			port_id				fAdminPort;
+	// SPDX-SnippetEnd
 };
 
 

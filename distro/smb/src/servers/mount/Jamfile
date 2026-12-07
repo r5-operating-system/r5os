@@ -5,10 +5,12 @@ SubDirHdrs $(HAIKU_TOP) src kits tracker ;
 
 Application mount_server
 	:
+	ArchiveMounts.cpp
 	AutoMounter.cpp
 	NetworkShares.cpp
 	:
-	libbe.so tracker shared bnetapi localestub [ TargetLibstdc++ ]
+	libbe.so tracker shared bnetapi localestub libr5admin.so
+	[ TargetLibstdc++ ]
 	:
 	mount_server.rdef
 ;

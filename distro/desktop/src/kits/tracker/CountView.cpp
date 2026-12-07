@@ -45,6 +45,7 @@ All rights reserved.
 #include "CountView.h"
 
 #include <Application.h>
+#include <Bitmap.h>
 #include <Catalog.h>
 #include <ControlLook.h>
 #include <Locale.h>
@@ -59,6 +60,7 @@ All rights reserved.
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include "ArchiveFolders.h"
 #include "FolderSizes.h"
 #include "Model.h"
 #include "Pose.h"
@@ -238,6 +240,24 @@ selection_size(BPoseView* poseView)
 }
 
 
+
+
+// The zip mark of a window that shows a zip as a folder (TRACKER-2027.md,
+// 3a): the zip type's mini icon, kept for the size it was made for.
+static BBitmap*
+archive_mark(float side)
+{
+	static BBitmap* sMark = NULL;
+	static float sSide = 0;
+	if (sMark == NULL || sSide != side) {
+		delete sMark;
+		sMark = ArchiveMark(side);
+		sSide = side;
+	}
+	return sMark;
+}
+
+
 // SPDX-SnippetEnd
 
 
@@ -342,6 +362,34 @@ BCountView::Draw(BRect updateRect)
 	}
 
 	BRect textRect(TextRect());
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A zip shown as a folder: its mark, then "read-only" before the count.
+	Model* target = fPoseView->TargetModel();
+	if (!IsTypingAhead() && !IsFiltering() && target != NULL
+		&& IsArchiveVolume(target->NodeRef()->device)) {
+		float side = be_control_look->ComposeIconSize(B_MINI_ICON).Height()
+			+ 1;
+		BBitmap* mark = archive_mark(side);
+		if (mark != NULL) {
+			BRect markRect(0, 0, side - 1, side - 1);
+			markRect.OffsetTo(textRect.left,
+				floorf((bounds.top + bounds.bottom - side) / 2) + 1);
+			SetDrawingMode(B_OP_ALPHA);
+			SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+			DrawBitmap(mark, mark->Bounds(), markRect);
+			SetDrawingMode(B_OP_COPY);
+			textRect.left += side
+				+ be_control_look->DefaultLabelSpacing();
+		}
+		BString readOnly(B_TRANSLATE_COMMENT("read-only",
+			"Count line of a zip shown as a folder: \"read-only · 4 items\""));
+		readOnly << " · " << itemString;
+		itemString = readOnly;
+	}
+// SPDX-SnippetEnd
 
 	// leave room for pop up indicator
 	float popUpWidth = be_control_look->DefaultItemSpacing();

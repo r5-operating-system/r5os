@@ -511,6 +511,7 @@ AddFilesToPackage add-ons Settings : $(SYSTEM_ADD_ONS_SETTINGS) ;
 AddFilesToPackage add-ons Settings :
 	settings_about
 	settings_accounts
+	settings_archives
 	settings_connections
 	settings_credits
 	settings_deskbar
@@ -530,6 +531,12 @@ AddFilesToPackage add-ons Settings :
 	settings_whatsnew
 	settings_wifi
 	;
+# SPDX-SnippetEnd
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The add-ons of the Archive Kit (R5Archive.h), one per format.
+AddFilesToPackage add-ons ArchiveReaders : ZipArchive ;
 # SPDX-SnippetEnd
 
 AddFilesToPackage add-ons disk_systems :

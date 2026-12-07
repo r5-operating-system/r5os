@@ -3,7 +3,7 @@
 
 # Tracker 2027
 
-Design, 4 Dec 2026. This covers four Tracker improvements the owner chose to design first: quick preview, folder size, file work (a zip as a folder, renaming many files at once, the copy queue and its conflict question) and more thumbnails. The owner said "bouw het" on 4 Dec 2026. Steps 1 to 4 landed in #4915; step 5 (Quick Preview) is described under section 1, "Built so far". Step 6 is not built.
+Design, 4 Dec 2026. This covers four Tracker improvements the owner chose to design first: quick preview, folder size, file work (a zip as a folder, renaming many files at once, the copy queue and its conflict question) and more thumbnails. The owner said "bouw het" on 4 Dec 2026. Steps 1 to 4 landed in #4915; step 5 (Quick Preview) is described under section 1, "Built so far". Step 6 (a zip as a folder) is built, see section 3a, "Built so far".
 
 Mockups: `tracker/` (light and dark, glass and no GPU, font 12). `tracker/tracker.html` shows every state; the PNGs are drawn from it.
 
@@ -138,6 +138,17 @@ In Tracker. The count is `FSRecursiveCalcSize()`, which Get info already uses. A
 | A file system in user space | userlandfs (`haiku/src/add-ons/kernel/file_systems/userlandfs`), Haiku interface | **archivefs module** on the Archive Kit; userlandfs in the image (today only the NetFS package uses it; to check in step 0) |
 | Mount and unmount | `fs_mount_volume()`, `fs_unmount_volume()` as the Mount menu uses | Mount on open, unmount when unused |
 | Hide the volume | Tracker's desktop and Deskbar list mounted volumes | Skip volumes of type archivefs |
+
+### Built so far
+
+Step 6, 7 Dec 2026. As designed, with these choices made while building:
+
+- **Mounting goes through the mount_server.** Tracker runs as the person and may not mount; `r5_archive_mount()` asks the mount_server through its admin port (`r5_admin_send()`), where the kernel names the person. The mount_server checks that the person may read the zip and mounts it under `/boot/system/var/r5-archives/<uid>-<n>` (a folder of the person's own, 0700). Tracker already hides volumes mounted under another volume, so there is no desktop icon; Deskbar has no list of volumes.
+- **Never parsed as root.** The mount is `archivefs:<uid>`: the userlandfs server starts one server per instance name, and archivefs gives up uid 0 for the person's uid, gid and groups before it opens the zip.
+- **Closed to others.** Everything in the volume is the person's: folders 0700, files 0600 (0700 when they run). The volume refuses every write; the write bit is there so that a copy dragged out can be changed. Someone else is refused by a path and by an `entry_ref`. The zip's name is the volume name, which `df` shows to others.
+- **Entries that leave.** The Archive Kit gives out no entry with a leading `/` or a `..`, and no link to an absolute path or out of the archive, whatever the add-on says. The zip add-on unpacks no further than the size an entry declares.
+- **Unmount.** Tracker releases the volume when the last window on it closes or moves away; the mount_server unmounts it within 3 seconds once no file in it is open, and also when Tracker has quit or crashed. While another person is shown, the hidden Tracker keeps its windows, so the mount stays (closed to others).
+- **Double-click** matches the zip by its type, so an OpenDocument or Word file, which is a zip too, opens in its own program.
 | Unpack by dragging out | Tracker's copy (`FSUtils.cpp`) | none: it is a copy from a read-only volume |
 | Extract all | Copy of the whole mount into a new folder | A menu item |
 | Zip mark | The tab belongs to the window decorator, which draws only the title | The mark sits in the count line: the zip type's mini icon (`r5_mime_icon_bitmap()`) before "read-only". The tab shows the name, "Photos 2025.zip" |

@@ -121,6 +121,9 @@ python3 "$ROOT/scripts/apply-writan.py" "$ROOT/haiku"
 # Quick Preview (docs/design/TRACKER-2027.md); after Aomi and Writan, whose
 # lines it follows.
 python3 "$ROOT/scripts/apply-quickpreview.py" "$ROOT/haiku"
+# A zip as a folder: the Archive Kit, archivefs (docs/design/TRACKER-2027.md,
+# 3a); after apply-smb.py and apply-writan.py, whose lines it follows.
+python3 "$ROOT/scripts/apply-archive.py" "$ROOT/haiku"
 # Translations of R5's own programs (distro/catalogs, docs/TRANSLATIONS.md).
 python3 "$ROOT/scripts/catalogs.py" apply "$ROOT/haiku" "$ROOT"
 sans="$ROOT/haiku/headers/private/kernel/boot/images-sans-tm.h"

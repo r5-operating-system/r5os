@@ -1,0 +1,58 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * Archives as read-only folders (archivefs, docs/design/TRACKER-2027.md,
+ * 3a). Mounting needs uid 0, so the mount server mounts an archive for the
+ * person who asks through its admin port, where the kernel names the
+ * sender, and only an archive that person may read.
+ */
+#ifndef ARCHIVE_MOUNTS_H
+#define ARCHIVE_MOUNTS_H
+
+
+#include <Locker.h>
+#include <ObjectList.h>
+#include <String.h>
+
+#include <R5Admin.h>
+
+
+class BMessage;
+
+
+class ArchiveMounts {
+public:
+								ArchiveMounts();
+								~ArchiveMounts();
+
+			// From the admin port's thread.
+			void				HandleRequest(BMessage* request,
+									const r5_admin_sender& sender,
+									BMessage* reply);
+			// Every few seconds: unmounts what is released or whose
+			// program is gone, as soon as nothing in it is open.
+			void				Pulse();
+
+private:
+			struct Mount;
+
+			status_t			_Mount(const char* path,
+									const r5_admin_sender& sender,
+									dev_t* _device);
+			status_t			_Release(dev_t device,
+									const r5_admin_sender& sender);
+			status_t			_Source(dev_t device,
+									const r5_admin_sender& sender,
+									BString& path);
+			Mount*				_Find(dev_t device);
+			bool				_TryUnmount(Mount* mount);
+			void				_CleanUp();
+
+			BLocker				fLock;
+			BObjectList<Mount, true> fMounts;
+			int32				fNextNumber;
+};
+
+
+#endif	// ARCHIVE_MOUNTS_H

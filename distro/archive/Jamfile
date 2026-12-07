@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+# libr5archive.so, the Archive Kit (R5Archive.h, docs/LIBR5.md). Both images
+# install it; Tracker links it. scripts/apply-archive.py copies this folder
+# to src/libs/r5archive.
+SubDir HAIKU_TOP src libs r5archive ;
+
+UsePrivateHeaders mount shared storage ;
+
+SharedLibrary [ MultiArchDefaultGristFiles libr5archive.so ] :
+	R5Archive.cpp
+	: be [ MultiArchDefaultGristFiles libr5admin.so ] [ TargetLibstdc++ ]
+	;

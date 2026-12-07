@@ -85,6 +85,13 @@ Addon settings_virtualmemory :
 	: $(r5SettingsLibs)
 	;
 
+# Archives (docs/design/TRACKER-2027.md, 3a): the formats of the Archive Kit.
+Addon settings_archives :
+	ArchivesModule.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) libr5archive.so
+	;
+
 Addon settings_power :
 	PowerModule.cpp
 	SettingsFont.cpp
@@ -266,6 +273,7 @@ R5SettingsPageCatalog settings_deskbar : DeskbarModule.cpp ;
 R5SettingsPageCatalog settings_theme : ThemeModule.cpp ColorsView.cpp Colors.cpp ;
 R5SettingsPageCatalog settings_notifications : NotificationsModule.cpp ;
 R5SettingsPageCatalog settings_virtualmemory : VirtualMemoryModule.cpp ;
+R5SettingsPageCatalog settings_archives : ArchivesModule.cpp ;
 R5SettingsPageCatalog settings_power : PowerModule.cpp ;
 R5SettingsPageCatalog settings_information : InformationModule.cpp
 	RenameWindow.cpp ;
