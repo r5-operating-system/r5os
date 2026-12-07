@@ -1,7 +1,6 @@
 msgid ""
 msgstr "Project-Id-Version: x-vnd.Haiku-notification_server\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
-#, fuzzy
 msgctxt "NotificationServer"
 msgid "System"
 msgstr "Systeem"
@@ -10,22 +9,18 @@ msgctxt "NotificationWindow"
 msgid "OK"
 msgstr "OK"
 
-#, fuzzy
 msgctxt "NotificationView"
 msgid "%hours% h"
 msgstr "%hours% u"
 
-#, fuzzy
 msgctxt "NotificationView"
 msgid "now"
 msgstr "nu"
 
-#, fuzzy
 msgctxt "NotificationServer"
 msgid "%app% was closed because the computer ran out of memory."
 msgstr "%app% is gesloten omdat de computer geen geheugen meer had."
 
-#, fuzzy
 msgctxt "NotificationServer"
 msgid "Out of memory"
 msgstr "Geheugen vol"
@@ -34,12 +29,10 @@ msgctxt "NotificationWindow"
 msgid "Warning"
 msgstr "Waarschuwing"
 
-#, fuzzy
 msgctxt "NotificationServer"
 msgid "An application"
 msgstr "Een programma"
 
-#, fuzzy
 msgctxt "NotificationView"
 msgid "%minutes% min"
 msgstr "%minutes% min"
