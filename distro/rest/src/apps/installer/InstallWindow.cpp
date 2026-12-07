@@ -657,8 +657,8 @@ InstallWindow::_UpdateFooter()
 	bool installing = fScreen == kScreenInstalling;
 
 	#define SHOW_IF(view, condition) \
-		if ((condition) && view->IsHidden()) view->Show(); \
-		else if (!(condition) && !view->IsHidden()) view->Hide();
+		if ((condition) && view->IsHidden(view)) view->Show(); \
+		else if (!(condition) && !view->IsHidden(view)) view->Hide();
 
 	SHOW_IF(fBackButton, back);
 	SHOW_IF(fSaveLogButton, failed);
@@ -848,9 +848,9 @@ InstallWindow::_ScanDisks()
 		if (fDisks.DiskAt(i)->hasWindows)
 			windows = true;
 	}
-	if (windows && fNextToCard->IsHidden())
+	if (windows && fNextToCard->IsHidden(fNextToCard))
 		fNextToCard->Show();
-	else if (!windows && !fNextToCard->IsHidden())
+	else if (!windows && !fNextToCard->IsHidden(fNextToCard))
 		fNextToCard->Hide();
 
 	if (fScreen == kScreenDisk)
@@ -1127,9 +1127,9 @@ InstallWindow::_FillOverview()
 	fOverviewValue[3]->SetText(_SettingsLine().String());
 
 	bool others = _OtherProgramsOpen();
-	if (others && fOpenPrograms->IsHidden())
+	if (others && fOpenPrograms->IsHidden(fOpenPrograms))
 		fOpenPrograms->Show();
-	else if (!others && !fOpenPrograms->IsHidden())
+	else if (!others && !fOpenPrograms->IsHidden(fOpenPrograms))
 		fOpenPrograms->Hide();
 	_UpdateNextButton();
 }
