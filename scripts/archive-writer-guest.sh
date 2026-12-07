@@ -81,10 +81,10 @@ for pair in zip:zip tar:tar tar.gz:tar.gz tar.bz2:tar.bz2 tar.xz:tar.xz \
 		sleep 1; k=$((k + 1))
 	done
 	sleep 2
-	note "$f menu: $(hey $Z 'frmt' of Window 0 with format=$f 2>&1 \
+	note "$f menu: $(hey $Z 'frmt' Window 0 with format=$f 2>&1 \
 		| oneline)"
 	shot "zipomatic-$f"
-	note "$f compress: $(hey $Z 'cmpr' of Window 0 2>&1 | oneline)"
+	note "$f compress: $(hey $Z 'cmpr' Window 0 2>&1 | oneline)"
 	k=0
 	while [ $k -lt 60 ] && hey $Z get Frame of Window 0 > /dev/null 2>&1
 	do
@@ -122,12 +122,12 @@ done
 rm -f $z/c.zip
 note "stop: $($tc launch $zo $z/c)"
 sleep 4
-hey $Z 'frmt' of Window 0 with format=zip > /dev/null 2>&1
-hey $Z 'cmpr' of Window 0 > /dev/null 2>&1
+hey $Z 'frmt' Window 0 with format=zip > /dev/null 2>&1
+hey $Z 'cmpr' Window 0 > /dev/null 2>&1
 sleep 2
 shot stop-running
 # the Stop answer of the close question (ZIPPO_QUIT_OR_CONTINUE, button 0)
-note "stop sent: $(hey $Z 'alrt' of Window 0 with which=0 2>&1 | oneline)"
+note "stop sent: $(hey $Z 'alrt' Window 0 with which=0 2>&1 | oneline)"
 sleep 5
 shot stop-done
 note "after Stop: $(ls $z/c.zip 2>&1)"

@@ -189,7 +189,7 @@ ZippoWindow::MessageReceived(BMessage* message)
 		case ZIPPO_FORMAT_CHOSEN:
 		{
 			// The menu marks its own item; this also takes the message
-			// from a script ("hey ... 'frmt' of Window 0 with format=7z").
+			// from a script ("hey ... 'frmt' Window 0 with format=7z").
 			const char* format;
 			if (IsZipping()
 				|| message->FindString("format", &format) != B_OK)
