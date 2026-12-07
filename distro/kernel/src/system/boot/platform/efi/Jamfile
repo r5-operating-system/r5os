@@ -47,6 +47,11 @@ local platform_src =
 	# SPDX-License-Identifier: MIT
 	r5_efi_runtime.cpp
 	# SPDX-SnippetEnd
+	# SPDX-SnippetBegin
+	# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	# SPDX-License-Identifier: MIT
+	r5_other_systems.cpp
+	# SPDX-SnippetEnd
 
 	decode_edid.c
 	;
