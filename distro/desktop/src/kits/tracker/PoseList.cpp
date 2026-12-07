@@ -51,14 +51,20 @@ PoseList::_Index(BPose* pose) const
 	if (!fIndexed)
 		return;
 
-	// a pose that is in the list twice is indexed once
-	if (fPoseNodes.find(pose) != fPoseNodes.end())
+	// a pose that is in the list twice is indexed once, and counted
+	PoseNodes::iterator found = fPoseNodes.find(pose);
+	if (found != fPoseNodes.end()) {
+		found->second.count++;
 		return;
+	}
 
 	Model* model = pose->TargetModel();
 	ASSERT(model != NULL);
 	fNodes.insert(NodeIndex::value_type(*model->NodeRef(), pose));
-	fPoseNodes[pose] = *model->NodeRef();
+	IndexedPose indexed;
+	indexed.node = *model->NodeRef();
+	indexed.count = 1;
+	fPoseNodes[pose] = indexed;
 	if (model->IsSymLink())
 		fLinks.push_back(pose);
 }
@@ -74,8 +80,12 @@ PoseList::_Unindex(BPose* pose) const
 	if (found == fPoseNodes.end())
 		return;
 
+	// another copy of the pose is still in the list
+	if (--found->second.count > 0)
+		return;
+
 	std::pair<NodeIndex::iterator, NodeIndex::iterator> range
-		= fNodes.equal_range(found->second);
+		= fNodes.equal_range(found->second.node);
 	for (NodeIndex::iterator it = range.first; it != range.second; ++it) {
 		if (it->second == pose) {
 			fNodes.erase(it);

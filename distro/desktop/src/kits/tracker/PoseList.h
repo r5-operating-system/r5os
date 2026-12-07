@@ -159,6 +159,13 @@ private:
 	// searched (the selection) never builds one. The poses are not read
 	// when they leave the list, because a pose can be deleted before it
 	// leaves another list.
+	// A search may build the index, so it writes: like every change of the
+	// list, it runs under the lock of the window that owns the list. All
+	// callers do (7 Dec 2026): the BPoseView message, node monitor and
+	// mouse handlers run on the window thread; TryUpdatingBrokenLinks()
+	// from the delayed task loop, TTracker::SelectChildInParent() and
+	// TFilePanel::SelectChildInParent() lock the window first; the thread
+	// that reads a folder (AddPosesTask) never searches a pose list.
 	struct NodeRefHash {
 		size_t operator()(const node_ref& ref) const
 		{
@@ -166,7 +173,13 @@ private:
 		}
 	};
 	typedef std::unordered_multimap<node_ref, BPose*, NodeRefHash> NodeIndex;
-	typedef std::unordered_map<BPose*, node_ref> PoseNodes;
+	// A pose is indexed once however often it is in the list. `count` says
+	// how often, so removing one copy leaves the others findable.
+	struct IndexedPose {
+		node_ref	node;
+		int32		count;
+	};
+	typedef std::unordered_map<BPose*, IndexedPose> PoseNodes;
 
 	void _Index(BPose* pose) const;
 	void _Unindex(BPose* pose) const;
