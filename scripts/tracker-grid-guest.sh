@@ -294,8 +294,10 @@ sleep 2
 say "key f2"; sleep 3
 typeword trip; sleep 2
 shot fo-rename-hint
-say "rclick 900 650"; sleep 2
+say "rclick 900 650"; sleep 3
+# twice: under load the menu can open after the first Escape
 say "key esc"; sleep 3
+say "key esc"; sleep 2
 note "A4 after leaving the field: $(ls $r | tr '\n' '|') (want photo1-3 unchanged)"
 hey $T set Active of Window ren to true > /dev/null 2>&1; sleep 1
 note "A8 select: $($tc select ren $r/photo1.jpg $r/photo2.jpg $r/photo3.jpg)"
