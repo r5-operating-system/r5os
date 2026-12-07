@@ -46,6 +46,9 @@ struct InstallDisk {
 
 			partition_id		id;
 			BString				name;
+			BString				model;
+				// the device's own name (BPartition::Name() of the device,
+				// B_GET_DEVICE_NAME), as DriveSetup shows it; may be empty
 			BString				path;
 			off_t				size;
 			BString				contents;
@@ -103,6 +106,12 @@ off_t install_align_up(off_t offset);
 
 // Haiku's string_for_size(), as DriveSetup and Tracker show a size.
 BString install_size_string(off_t bytes);
+// "Samsung SSD 980 \xc2\xb7 " before \a rest, or \a rest alone when the disk gives
+// no model name (owner, 7 Dec 2026).
+BString install_with_model(const InstallDisk* disk, const BString& rest);
+// "Samsung SSD 980, 476.9 GiB", or the size alone: the parenthesis of the
+// erase alert.
+BString install_disk_detail(const InstallDisk* disk);
 
 
 #endif	// DISK_LIST_H

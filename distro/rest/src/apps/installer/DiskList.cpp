@@ -272,6 +272,25 @@ device_icon(BDiskDevice& device, float side)
 }
 
 
+// The model name the disk driver gives (B_GET_DEVICE_NAME), which the
+// disk device manager keeps as the device's name; DriveSetup shows the same.
+// Spaces trimmed and runs of them made one; at most 32 characters.
+static BString
+device_model(BDiskDevice& device)
+{
+	BString model(device.Name() != NULL ? device.Name() : "");
+	model.Trim();
+	while (model.FindFirst("  ") >= 0)
+		model.ReplaceAll("  ", " ");
+	if (model.CountChars() > 32) {
+		model.TruncateChars(31);
+		model.Trim();
+		model << "\xe2\x80\xa6";
+	}
+	return model;
+}
+
+
 static int
 compare_partitions(const InstallPartition* a, const InstallPartition* b)
 {
@@ -341,6 +360,7 @@ DiskList::Scan(float iconSide)
 		disk->path = path.Path();
 		disk->size = device.Size();
 		disk->icon = device_icon(device, iconSide);
+		disk->model = device_model(device);
 
 		bool usb = strstr(path.Path(), "/usb/") != NULL;
 		if (usb || device.IsRemovableMedia()) {
@@ -520,4 +540,29 @@ DiskList::Scan(float iconSide)
 			disk->selectable ? "" : ", too small");
 	}
 	return B_OK;
+}
+
+
+BString
+install_with_model(const InstallDisk* disk, const BString& rest)
+{
+	if (disk == NULL || disk->model.Length() == 0)
+		return rest;
+	BString line;
+	line.SetToFormat("%s \xc2\xb7 %s", disk->model.String(), rest.String());
+	return line;
+}
+
+
+BString
+install_disk_detail(const InstallDisk* disk)
+{
+	if (disk == NULL)
+		return BString();
+	BString size = install_size_string(disk->size);
+	if (disk->model.Length() == 0)
+		return size;
+	BString detail;
+	detail.SetToFormat("%s, %s", disk->model.String(), size.String());
+	return detail;
 }

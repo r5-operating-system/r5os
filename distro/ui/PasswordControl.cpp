@@ -13,6 +13,7 @@
 #include <ControlLook.h>
 #include <Font.h>
 #include <InterfaceDefs.h>
+#include <LayoutUtils.h>
 #include <Message.h>
 #include <R5Icons.h>
 #include <String.h>
@@ -550,18 +551,23 @@ BPasswordControl::GetPreferredSize(float* width, float* height)
 }
 
 
+// The explicit sizes win, as in every Haiku view (BLayoutUtils::
+// ComposeSize()), so a form can give the field the height of a compact
+// BTextField beside it (installer review, 7 Dec 2026).
 BSize
 BPasswordControl::MinSize()
 {
 	float u = unit();
-	return BSize(140.0f * u, floorf(38.0f * u) + 2 * ring_width() - 1);
+	return BLayoutUtils::ComposeSize(ExplicitMinSize(),
+		BSize(140.0f * u, floorf(38.0f * u) + 2 * ring_width() - 1));
 }
 
 
 BSize
 BPasswordControl::MaxSize()
 {
-	return BSize(B_SIZE_UNLIMITED, MinSize().height);
+	return BLayoutUtils::ComposeSize(ExplicitMaxSize(),
+		BSize(B_SIZE_UNLIMITED, MinSize().height));
 }
 
 
@@ -570,7 +576,12 @@ BPasswordControl::PreferredSize()
 {
 	float w, h;
 	GetPreferredSize(&w, &h);
-	return BSize(w, h);
+	BSize size = BLayoutUtils::ComposeSize(ExplicitPreferredSize(),
+		BSize(w, h));
+	// Never taller than an explicit maximum.
+	if (size.height > MaxSize().height)
+		size.height = MaxSize().height;
+	return size;
 }
 
 

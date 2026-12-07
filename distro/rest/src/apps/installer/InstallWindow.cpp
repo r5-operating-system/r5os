@@ -361,10 +361,13 @@ InstallWindow::_BuildAccount()
 	fConfirmField->SetPlaceholder(B_TRANSLATE("Type it again"));
 	fConfirmField->SetModificationMessage(
 		new BMessage(kMsgPasswordChanged));
-	fPasswordField->SetExplicitMinSize(BSize(B_SIZE_UNSET, install_px(30)));
-	fPasswordField->SetExplicitMaxSize(BSize(B_SIZE_UNSET, install_px(30)));
-	fConfirmField->SetExplicitMinSize(BSize(B_SIZE_UNSET, install_px(30)));
-	fConfirmField->SetExplicitMaxSize(BSize(B_SIZE_UNSET, install_px(30)));
+	// All four fields have the height of the compact name field; the eye
+	// stays inside (it is centered in the field).
+	float fieldHeight = fNameField->MinSize().height;
+	fPasswordField->SetExplicitMinSize(BSize(B_SIZE_UNSET, fieldHeight));
+	fPasswordField->SetExplicitMaxSize(BSize(B_SIZE_UNSET, fieldHeight));
+	fConfirmField->SetExplicitMinSize(BSize(B_SIZE_UNSET, fieldHeight));
+	fConfirmField->SetExplicitMaxSize(BSize(B_SIZE_UNSET, fieldHeight));
 
 	fStrength = new BPasswordStrengthBar("strength");
 	fStrength->SetExplicitMinSize(BSize(B_SIZE_UNSET, install_px(4)));
@@ -372,10 +375,16 @@ InstallWindow::_BuildAccount()
 	fStrengthHint = small_text("hint", BPasswordStrengthBar::HintFor(0));
 
 	BView* passwordColumn = new BView("passwordColumn", 0);
+	// The field's frame sits inside its focus ring, 2 mockup pixels in on
+	// each side (draw_field_frame() in libr5ui); the bar is inset the same,
+	// so it starts and ends with the frame.
 	BLayoutBuilder::Group<>(passwordColumn, B_VERTICAL, 0)
 		.Add(fPasswordField)
 		.AddStrut(install_px(6))
-		.Add(fStrength)
+		.AddGroup(B_HORIZONTAL, 0)
+			.SetInsets(install_px(2), 0, install_px(2), 0)
+			.Add(fStrength)
+		.End()
 		.AddStrut(install_px(4))
 		.Add(fStrengthHint);
 
@@ -393,11 +402,10 @@ InstallWindow::_BuildAccount()
 	grid->SetColumnWeight(1, 1.0f);
 	// The password label stands level with its field, not with the
 	// column under it.
-	grid->SetMinRowHeight(2, install_px(30));
+	grid->SetMinRowHeight(2, fieldHeight);
 	passwordLabel->SetExplicitAlignment(
 		BAlignment(B_ALIGN_RIGHT, B_ALIGN_TOP));
-	passwordLabel->SetExplicitMinSize(BSize(install_px(150),
-		install_px(30)));
+	passwordLabel->SetExplicitMinSize(BSize(install_px(150), fieldHeight));
 	form->SetExplicitMaxSize(BSize(install_px(560), B_SIZE_UNSET));
 
 	BView* view = new BView("account", 0);
@@ -896,11 +904,13 @@ InstallWindow::_FillDiskCards()
 		InstallDisk* disk = fDisks.DiskAt(i);
 		bool usable = erase ? disk->selectable : disk_has_choice(disk);
 
-		// P7: "512 GB · Windows"; "Empty" when nothing is on it.
+		// P7: "512 GB · Windows"; "Empty" when nothing is on it. The
+		// device's model name first when it gives one (owner, 7 Dec 2026).
 		BString summary;
 		summary.SetToFormat("%s \xc2\xb7 %s",
 			install_size_string(disk->size).String(),
 			disk->contents.String());
+		summary = install_with_model(disk, summary);
 		BMessage* message = new BMessage(kMsgDiskChosen);
 		message->AddInt32("id", disk->id);
 		BChoiceCard* card = new BChoiceCard(NULL, disk->name.String(),
@@ -974,7 +984,7 @@ InstallWindow::_FillPartitionCards()
 
 	BString header;
 	header.SetToFormat("%s \xc2\xb7 %s", disk->name.String(),
-		install_size_string(disk->size).String());
+		install_with_model(disk, install_size_string(disk->size)).String());
 	fPartitionDisk->SetText(header.String());
 
 	if (_ChosenPartition() == NULL || !_ChosenPartition()->selectable) {
@@ -1109,15 +1119,17 @@ InstallWindow::_FillOverview()
 	InstallDisk* disk = _ChosenDisk();
 	BString diskLine;
 	if (disk != NULL) {
-		diskLine.SetToFormat("%s \xc2\xb7 %s \xc2\xb7 %s", disk->name.String(),
+		BString rest;
+		rest.SetToFormat("%s \xc2\xb7 %s",
 			install_size_string(disk->size).String(),
 			disk->contents.String());
 		InstallPartition* partition = _ChosenPartition();
 		if (fMode != R5_INSTALL_ERASE_DISK && partition != NULL) {
-			diskLine.SetToFormat("%s \xc2\xb7 %s \xc2\xb7 %s",
-				disk->name.String(), partition->title.String(),
+			rest.SetToFormat("%s \xc2\xb7 %s", partition->title.String(),
 				install_size_string(partition->size).String());
 		}
+		diskLine.SetToFormat("%s \xc2\xb7 %s", disk->name.String(),
+			install_with_model(disk, rest).String());
 	}
 	fOverviewValue[1]->SetText(diskLine.String());
 	BMessage* change = new BMessage(kMsgChange);
@@ -1288,12 +1300,12 @@ InstallWindow::_AskToErase()
 			text.SetToFormat(B_TRANSLATE("All files on %s (%s), such as "
 				"documents, photos and Windows, will be deleted. This cannot "
 				"be undone."), disk->name.String(),
-				install_size_string(disk->size).String());
+				install_disk_detail(disk).String());
 		} else {
 			text.SetToFormat(B_TRANSLATE("All files on %s (%s), such as "
 				"documents and photos, will be deleted. This cannot be "
 				"undone."), disk->name.String(),
-				install_size_string(disk->size).String());
+				install_disk_detail(disk).String());
 		}
 		consent.SetToFormat(B_TRANSLATE("I understand that everything on %s "
 			"will be erased."), disk->name.String());
