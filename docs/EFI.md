@@ -12,7 +12,9 @@ Some drivers need EFI variables after boot, for example the factory speaker cali
 | `get_variable(name, vendor, buffer, &size, &attributes)` | Reads EFI variable `name` (UTF-8) of vendor GUID `vendor`. `size` is the buffer size on entry and the variable size on return. `B_BUFFER_OVERFLOW` if the buffer is too small (size still set); `buffer` may be `NULL` with `size` 0 to ask for the size. `B_ENTRY_NOT_FOUND` if the variable does not exist. `attributes` may be `NULL` |
 | `get_next_variable_name(name, nameSize, &vendor)` | Steps through all variable names, starting with an empty `name`; `B_ENTRY_NOT_FOUND` after the last |
 
-`efi_vendor_guid` has the field layout of the UEFI specification (`data1`, `data2`, `data3`, `data4[8]`). `SetVariable` comes later, added at the end of `efi_module_info`.
+| `set_variable(name, vendor, attributes, data, size)` | Added 7 Dec 2026. Writes `size` bytes as variable `name` of `vendor`; `size` 0 deletes. Secure Boot variables and authenticated writes are always refused with `B_NOT_ALLOWED` (the list is in `docs/EFI-RUNTIME.md`). `B_READ_ONLY_DEVICE` when the firmware protects the variable, `B_DEVICE_FULL` when its store is full. On an error the firmware keeps the old value |
+
+`efi_vendor_guid` has the field layout of the UEFI specification (`data1`, `data2`, `data3`, `data4[8]`). Programs do not call the module: the boot entry calls for them are in `libr5admin` (`docs/LIBR5.md`, "Firmware boot entry").
 
 ## Using it
 

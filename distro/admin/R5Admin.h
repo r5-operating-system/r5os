@@ -259,4 +259,31 @@ bool		r5_admin_valid_real_name(const char* realName);
 status_t	r5_admin_check_login_name(const char* name);
 
 
+// Added 7 Dec 2026 (the installer, docs/design/INSTALLER.md step 3). The
+// firmware's start menu on a UEFI computer. Both calls go to sudo_server,
+// which carries them out only for uid 0 or a program with a Yes from the
+// administrator prompt (BAdminKit::BAdminRequest); anyone else gets
+// B_NOT_ALLOWED. Only Boot####, BootOrder and BootNext of the global GUID
+// are written, never a Secure Boot variable. On any error every variable
+// is as it was. B_NOT_SUPPORTED when the firmware's variables cannot be
+// written after the start (a BIOS start, safe mode).
+//
+// Adds the entry "R5 Operating System" that starts "loaderPath" (NULL for
+// \EFI\BOOT\BOOTX64.EFI) on the EFI system partition "partitionPath" (its
+// device, /dev/disk/.../N, as BPartition::GetPath() gives it) and puts it
+// first in BootOrder. Every other entry stays, in its order, Windows'
+// included. An entry that already starts that file on that partition is
+// used again instead of adding a second one. "_number" gets the entry's
+// number, for r5_efi_set_boot_next(). B_BAD_TYPE when the partition is not
+// an EFI system partition of a GPT or MBR disk. B_NOT_SUPPORTED also on a
+// hybrid ISO (the R5 USB stick): the firmware sees only its CD view there,
+// so an entry could not start it.
+status_t	r5_efi_add_boot_entry(const char* partitionPath,
+				const char* loaderPath, uint16* _number);
+// Starts entry "number" once at the next start (BootNext); the firmware
+// forgets it after that start. B_ENTRY_NOT_FOUND when there is no such
+// entry.
+status_t	r5_efi_set_boot_next(uint16 number);
+
+
 #endif	// R5_ADMIN_H

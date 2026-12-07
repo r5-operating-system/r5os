@@ -3,9 +3,9 @@
 # SPDX-License-Identifier: MIT
 """Install R5 sudo and sudo_server from distro/sudo into the Haiku tree.
 
-- Copies distro/sudo/{SudoProtocol.h,Sudo.cpp,SudoServer.cpp,Jamfile} to
-  src/preferences/r5sudo, and SudoProtocol.h to headers/private/system/
-  so Installer can use kMsgSudoFinishInstall.
+- Copies distro/sudo/{SudoProtocol.h,Sudo.cpp,SudoServer.cpp,EfiBootEntry.*,
+  Jamfile} to src/preferences/r5sudo, and SudoProtocol.h to
+  headers/private/system/ so Installer and libr5admin can use the messages.
 - SubIncludes src/preferences/r5sudo after r5security in src/preferences/Jamfile.
 - Adds sudo to SYSTEM_BIN and sudo_server to SYSTEM_SERVERS in minimum & regular.
 - Registers sudo_server in data/launch/system WITHOUT no_safemode so sudo
@@ -20,7 +20,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "haiku")
 SRC = ROOT / "distro" / "sudo"
 
-FILES = ("SudoProtocol.h", "Sudo.cpp", "SudoServer.cpp", "Jamfile")
+FILES = ("SudoProtocol.h", "Sudo.cpp", "SudoServer.cpp", "EfiBootEntry.h",
+    "EfiBootEntry.cpp", "Jamfile")
 
 
 def install(source: pathlib.Path, dest: pathlib.Path) -> bool:

@@ -54,6 +54,7 @@ static bigtime_t sLongestCall = 0;
 static uint32 sSupported = 0;
 static uint64 sGetVariable = 0;
 static uint64 sGetNextVariableName = 0;
+static uint64 sSetVariable = 0;
 
 // The firmware only ever sees these buffers, never the caller's memory.
 static uint16 sName[kMaxNameChars];
@@ -82,6 +83,10 @@ to_status(uint64 efiStatus)
 			return B_IO_ERROR;
 		case EFI_SECURITY_VIOLATION:
 			return B_NOT_ALLOWED;
+		case EFI_WRITE_PROTECTED:
+			return B_READ_ONLY_DEVICE;
+		case EFI_OUT_OF_RESOURCES:
+			return B_DEVICE_FULL;
 		default:
 			ERROR("unexpected firmware status %#" B_PRIx64 "\n", efiStatus);
 			return B_ERROR;
@@ -329,6 +334,103 @@ efi_get_next_variable_name(char* name, size_t nameSize,
 }
 
 
+// The attributes of an authenticated variable (UEFI 2.10, 8.2): such a
+// write is how Secure Boot keys change, so it is never passed on.
+// EFI_VARIABLE_AUTHENTICATED_WRITE_ACCESS (0x10),
+// EFI_VARIABLE_TIME_BASED_AUTHENTICATED_WRITE_ACCESS (0x20),
+// EFI_VARIABLE_ENHANCED_AUTHENTICATED_ACCESS (0x80).
+static const uint32 kAuthenticatedAttributes = 0x10 | 0x20 | 0x80;
+
+static const efi_vendor_guid kGlobalVariableGuid = { 0x8be4df61, 0x93ca,
+	0x11d2, { 0xaa, 0x0d, 0x00, 0xe0, 0x98, 0x03, 0x2b, 0x8c } };
+// db, dbx, dbt, dbr
+static const efi_vendor_guid kImageSecurityDatabaseGuid = { 0xd719b2cb,
+	0x3d3a, 0x4596, { 0xa3, 0xbc, 0xda, 0xd0, 0x0e, 0x67, 0x65, 0x6f } };
+// shim: MokList, MokListX, MokSBState, ...
+static const efi_vendor_guid kShimLockGuid = { 0x605dab50, 0xe046, 0x4300,
+	{ 0xab, 0xb6, 0x3d, 0xd8, 0x10, 0xdd, 0x8b, 0x23 } };
+
+// Secure Boot variables of the global GUID (UEFI 2.10, table 3.3), and
+// OsRecoveryOrder, which is written only with an authenticated write.
+static const char* const kSecureBootNames[] = {
+	"PK", "KEK", "SecureBoot", "SetupMode", "AuditMode", "DeployedMode",
+	"PKDefault", "KEKDefault", "dbDefault", "dbxDefault", "dbtDefault",
+	"dbrDefault", "VendorKeys", "SignatureSupport", "OsRecoveryOrder", NULL
+};
+
+
+static bool
+same_guid(const efi_vendor_guid& a, const efi_vendor_guid& b)
+{
+	return memcmp(&a, &b, sizeof(efi_vendor_guid)) == 0;
+}
+
+
+static bool
+is_secure_boot_variable(const char* name, const efi_vendor_guid& vendor)
+{
+	if (same_guid(vendor, kImageSecurityDatabaseGuid)
+		|| same_guid(vendor, kShimLockGuid)) {
+		return true;
+	}
+	if (!same_guid(vendor, kGlobalVariableGuid))
+		return false;
+	for (int32 i = 0; kSecureBootNames[i] != NULL; i++) {
+		if (strcmp(name, kSecureBootNames[i]) == 0)
+			return true;
+	}
+	return false;
+}
+
+
+static status_t
+efi_set_variable(const char* name, const efi_vendor_guid* vendor,
+	uint32 attributes, const void* data, size_t size)
+{
+	if (name == NULL || name[0] == '\0' || vendor == NULL
+		|| (data == NULL && size != 0) || size > kMaxDataSize) {
+		return B_BAD_VALUE;
+	}
+	if ((sSupported & R5_EFI_RT_SET_VARIABLE) == 0)
+		return B_NOT_SUPPORTED;
+	if ((attributes & kAuthenticatedAttributes) != 0
+		|| is_secure_boot_variable(name, *vendor)) {
+		ERROR("set_variable(\"%s\") refused: Secure Boot variables are "
+			"never written\n", name);
+		return B_NOT_ALLOWED;
+	}
+	if (!caller_allowed("set_variable"))
+		return B_NOT_ALLOWED;
+
+	MutexLocker locker(sLock);
+
+	status_t status = utf8_to_ucs2(name, sName, kMaxNameChars);
+	if (status != B_OK)
+		return status;
+
+	sGuid = *vendor;
+	if (size > 0)
+		memcpy(sData, data, size);
+
+	// A write to flash can keep interrupts off longer than a read; the
+	// longest call is logged by call_firmware().
+	uint64 efiStatus;
+	status = call_firmware(sSetVariable, (addr_t)sName, (addr_t)&sGuid,
+		attributes, size, size > 0 ? (addr_t)sData : 0, &efiStatus);
+	if (status != B_OK)
+		return status;
+
+	status = to_status(efiStatus);
+	if (status != B_OK) {
+		ERROR("set_variable(\"%s\", %" B_PRIuSIZE " bytes): %s\n", name,
+			size, strerror(status));
+	}
+	TRACE("set_variable(\"%s\"): %s, %" B_PRIuSIZE " bytes\n", name,
+		strerror(status), size);
+	return status;
+}
+
+
 //	#pragma mark - module
 
 
@@ -435,11 +537,14 @@ efi_init()
 
 	sGetVariable = (addr_t)table.GetVariable;
 	sGetNextVariableName = (addr_t)table.GetNextVariableName;
+	sSetVariable = (addr_t)table.SetVariable;
 	sSupported = args->supported;
 	if (sGetVariable == 0)
 		sSupported &= ~R5_EFI_RT_GET_VARIABLE;
 	if (sGetNextVariableName == 0)
 		sSupported &= ~R5_EFI_RT_GET_NEXT_VARIABLE_NAME;
+	if (sSetVariable == 0)
+		sSupported &= ~R5_EFI_RT_SET_VARIABLE;
 	if ((sSupported & (R5_EFI_RT_GET_VARIABLE
 			| R5_EFI_RT_GET_NEXT_VARIABLE_NAME)) == 0) {
 		ERROR("the firmware offers no variable services after boot\n");
@@ -488,7 +593,8 @@ static efi_module_info sEFIModule = {
 	},
 
 	efi_get_variable,
-	efi_get_next_variable_name
+	efi_get_next_variable_name,
+	efi_set_variable
 };
 
 

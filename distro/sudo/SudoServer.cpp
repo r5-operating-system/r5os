@@ -11,6 +11,7 @@
  */
 
 
+#include "EfiBootEntry.h"
 #include "SudoProtocol.h"
 
 #include <Locker.h>
@@ -778,6 +779,33 @@ private:
 			reply->AddInt32("status", status);
 			if (error.Length() > 0)
 				reply->AddString("error", error);
+			return;
+		}
+
+		if (request->what == kMsgSudoEfiAddBootEntry
+			|| request->what == kMsgSudoEfiSetBootNext) {
+			// The firmware's boot list (7 Dec 2026): uid 0 (the installer
+			// runs as root) or a team with a Yes from the administrator
+			// prompt.
+			if (!r5_admin_sender_elevated(sender)) {
+				reply->AddInt32("status", B_NOT_ALLOWED);
+				reply->AddString("error", kNotAdminMessage);
+				return;
+			}
+			status_t status;
+			if (request->what == kMsgSudoEfiAddBootEntry) {
+				uint16 number = 0;
+				status = efi_add_boot_entry(
+					request->GetString("partition", NULL),
+					request->GetString("loader", NULL), &number);
+				if (status == B_OK)
+					reply->AddInt32("number", number);
+			} else {
+				int32 number = request->GetInt32("number", -1);
+				status = number >= 0 && number <= 0xffff
+					? efi_set_boot_next((uint16)number) : B_BAD_VALUE;
+			}
+			reply->AddInt32("status", status);
 			return;
 		}
 
