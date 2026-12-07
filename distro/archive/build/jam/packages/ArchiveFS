@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+# archivefs shows an archive as a read-only folder (R5Archive.h). It is an
+# add-on for userlandfs (userland_fs.hpkg) on the Archive Kit.
+
+local archivefsPackage = archivefs.hpkg ;
+HaikuPackage $(archivefsPackage) ;
+
+# userlandfs module
+AddFilesToPackage add-ons userlandfs : archivefs ;
+
+BuildHaikuPackage $(archivefsPackage) : archivefs ;

@@ -1,0 +1,29 @@
+name 			archivefs
+version			%HAIKU_VERSION%
+architecture	%HAIKU_PACKAGING_ARCH%
+summary			"Shows an archive as a read-only folder"
+
+description		"A file system that shows what is in an archive, such as a
+zip file, as a read-only folder, for every format an add-on of the Archive
+Kit reads. Tracker mounts it through the mount server when a zip is opened,
+and unmounts it when the last window and the last open file are closed."
+
+packager		"The Haiku build system"
+vendor			"Haiku Project"
+
+copyrights {
+	"2026 R5 Operating System Contributors"
+}
+licenses {
+	"MIT"
+}
+
+provides {
+	archivefs = %HAIKU_VERSION% compat >= R1~beta1
+	add_on:archivefs = %HAIKU_VERSION%
+}
+
+requires {
+	haiku >= R1~beta1
+	userland_fs >= R1~beta1
+}

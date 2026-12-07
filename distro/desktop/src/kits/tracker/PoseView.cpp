@@ -119,6 +119,7 @@ All rights reserved.
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include "ArchiveFolders.h"
 #include "FolderSizes.h"
 #include "RenameMany.h"
 #include "TrackerDefaults.h"
@@ -6076,6 +6077,15 @@ BPoseView::MoveSelectionInto(Model* destFolder, BContainerWindow* srcWindow,
 
 	// can't copy to read-only volume
 	BVolume destVolume(destFolder->NodeRef()->device);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// a zip shown as a folder (TRACKER-2027.md, 3a)
+	if (okToMove && IsArchiveVolume(destFolder->NodeRef()->device)) {
+		RefuseDropIntoArchive();
+		okToMove = false;
+	} else
+// SPDX-SnippetEnd
 	if (destVolume.InitCheck() == B_OK && destVolume.IsReadOnly()) {
 		BAlert* alert = new BAlert("",
 			B_TRANSLATE("You can't move or copy items to read-only volumes."),

@@ -10,6 +10,36 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-07 - Tracker: a zip opens like a folder (#4902, TRACKER-2027 step 6)
+
+- **Problem:** a double-click on a zip started Expander; there was no way to look into an archive, copy one file out of it or unpack it from Tracker itself, and no shared archive code for other programs.
+- **What changed:**
+  - **Archive Kit** (new, MIT): `libr5archive.so`, header `R5Archive.h`, namespace `BArchiveKit`, source `distro/archive`. `BArchive`, `BArchiveEntry`, `BArchiveWriter` and `BArchiveRoster`; formats are add-ons in `add-ons/ArchiveReaders`, found the way `BTranslatorRoster` finds translators; writer options are a `BMessage`. `BArchiveEntry` itself refuses `..`, absolute paths and links that point out of the archive (`B_NOT_ALLOWED`); `GetNextEntry()` skips them. Documented in `docs/LIBR5.md` ("Archive Kit") and R5Book `archive-kit.html`.
+  - **Zip add-on** on the one miniz in `distro/third_party/miniz` (no second copy): reads and writes; at most 100000 entries; an entry is never written past the size its header gives (a zip bomb gives a read error, not a full disk); a temporary file must leave 512 MB free in `/tmp`. One R5 function was added at the end of `miniz.c` (`r5_zip_set_last_attributes()`, MIT snippet) for the Unix mode of a written entry.
+  - **archivefs**: a read-only userlandfs module. The mount_server mounts a zip for the person who asks on its admin port (the kernel names the sender), only a zip that person may read, at `/boot/system/var/r5-archives/<uid>-<n>` (0700, owned by the person). userlandfs starts one server per instance name; the name is `archivefs:<uid>`, so each person gets a server of their own, which drops from uid 0 to the person's uid, gid and groups before it opens the zip: a zip someone made is never parsed as root. Folders are 0700, files 0600 (plus the owner's x bit), so another person cannot get in by an entry_ref either.
+  - **Unmount:** Tracker releases the volume when the last window on it closes; the mount_server unmounts it as soon as no file in it is open, retrying every 3 seconds on a thread of its own, and also when the Tracker that asked is gone (crash, kill, log out).
+  - **Tracker:** a double-click (or Enter) on a zip opens it as a read-only folder (by the file type, so an OpenDocument or Word file still opens in its own program). The count line shows the zip mark and "read-only". Drag out (or Copy to) unpacks; File > Extract all… asks for a folder and runs through the copy queue; a drop into the zip is refused with "A zip opens read-only. To change it, unpack it first." The mount has no desktop icon and no Deskbar entry. Expander stays in Open with.
+  - **Settings, Archives** (System, "Archive formats you can open and create"): per format Unpack, Pack, Open as folder and Fast / Normal / Maximum (`BAppearanceKit::BSegmentedControl`), stored in `~/config/settings/r5/archives`, icon in `module_icon()`.
+  - Fix in passing (`FilePanelPriv.cpp` copied into `distro/desktop`, MIT snippet): `TFilePanel::SetSaveText()` now calls `AdjustButton()`. A save panel opened for the first time with a name filled in by the program kept its default button gray until a key was pressed; every program with a save panel had this.
+- **Tested (7 Dec 2026, QEMU, AMD64, whole `build-locked.sh` build from this branch):** `scripts/zipfolder-guest.sh` with `scripts/zipfolder-root.sh`, `scripts/make-zipfolder-test.py` and `scripts/trcopy.cpp` through `scripts/qemu-tracker-cleanup.py`. Results in `generated/zipfolder-qemu/` (notes and screenshots):
+  - Enter on test.zip mounts it within 1 s; window title test.zip, zip mark and "read-only" in the count line; contents and the link as in the zip; `touch` in it: "Read-only file system"; no desktop icon.
+  - Another person (uid 2001, run by `trcopy as`): `ls`, `cat`, and an entry_ref open of the root and of an inner folder all give "Permission denied". The userlandfs server runs as `archivefs:1001`, the person, not as root. The person's own entry_ref open works.
+  - Copy out: the copy is the same as the file in the zip. A drop into the zip shows the alert, nothing is written.
+  - Extract all: the whole zip unpacked in 1 s, `diff -r` against the mount is the same, the link kept.
+  - Crafted zip (`../escape.txt`, `/abs.txt`, `sub/../../up.txt`, links out and an absolute link, a 1 MB entry whose headers say 100 bytes): the folder shows only `ok.txt`, `fine-link`, `out/x.txt` and `bomb.bin`; reading `bomb.bin` fails; Extract all asks "Error copying file bomb.bin: Bad data", and after OK nothing landed outside the target folder.
+  - Unmount: with the evil window closed and a file of test.zip still open, test.zip stays mounted; 2 s after that file closes nothing is mounted and the mount points are gone. After `kill -9` of Tracker with a zip open, the mount is gone within 2 s.
+  - Settings, Archives fits the 1030 by 610 window without a scrollbar.
+- **Mistakes on the way:** Enter first opened Expander (Tracker's own open adds a `TrackerViewToken` message, which skipped the hook); `/abs.txt` was listed as `abs.txt` (the zip add-on now refuses a leading slash); a synchronous `BAlert::Go()` for the refused drop blocked the window; folders at 0555 let another person in by an entry_ref (now owner-only); the unmount pulse was a `BMessageRunner` that never fired in the mount_server, so a busy mount was never tried again (now a thread); the first Extract all panel kept its button gray (the `SetSaveText()` fix above). The build needed `<image.h>` for `image_id`, the archivefs add-on links `userlandfs_server` for the caller's uid, and the package vendor must be "Haiku Project" for the HaikuRepository check. Eight builds and four boots.
+- **Limits:**
+  - `df` shows the zip's mount, so another person can see that a zip is open, and its mount point name; not its name or contents.
+  - While another person is shown (Switch user), the hidden Tracker keeps its windows, so the mount stays, closed to others.
+  - Only zip. Pack (create an archive from Tracker) and the compression levels are stored but not used by Tracker yet.
+  - The QEMU mouse drag does not reach Tracker as a drag; the test sends `kCopySelectionTo`, which runs the same `BPoseView::MoveSelectionInto()` as a drop.
+  - The other person in the test is uid 2001 made by `trcopy as`, not an account from Users & Accounts.
+  - The count line is narrow, so "read-only · n items" is cut off.
+  - Not tested on hardware, not on ARM64 or RISC-V.
+  - Seen in passing, not from this change: the folder size column shows "â" for the dash (`WidgetAttributeText.cpp`, a double-encoded "–"), and the mount_server's other `BMessageRunner` (the USB owner update after Sign in) may have the same problem as the old pulse; both are follow-ups.
+
 ## 2026-12-07 - IOMMU: the Linux reference capture, prepared (#4719)
 
 - **Problem:** AMD-Vi round 1 (`docs/design/IOMMU-RESEARCH.md`, answer 8) needs a Linux reference from the reference machine before any code. The 30 Nov Linux material is from an `amd_iommu=off` boot and has no IVRS bytes, no AMD-Vi lines and no IOMMU registers.

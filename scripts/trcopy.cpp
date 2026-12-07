@@ -20,6 +20,14 @@
  *                                  until that window has aligned its icons
  *   trcopy ping WINDOW             prints how long that window takes to
  *                                  answer (after a large drop, say)
+ *   trcopy extract WINDOW          File > Extract all… in a window on an
+ *                                  opened zip (kExtractAll)
+ *   trcopy readref DEV DIR NAME    opens and reads a file by its
+ *                                  entry_ref, not by a path
+ *   trcopy openref PATH            asks Tracker to open PATH, as a double-click
+ *                                  does (B_REFS_RECEIVED to Tracker)
+ *   trcopy as UID GID PROGRAM ARGS runs PROGRAM as another uid and gid
+ *                                  (root only: someone else on the machine)
  *
  * Built on the host with the cross compiler:
  *   x86_64-unknown-haiku-g++ -O2 scripts/trcopy.cpp -o trcopy -lbe
@@ -27,6 +35,7 @@
 
 
 #include <Entry.h>
+#include <File.h>
 #include <Message.h>
 #include <Messenger.h>
 
@@ -34,6 +43,8 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
+#include <grp.h>
 #include <string.h>
 
 
@@ -45,6 +56,7 @@ static const uint32 kCreateLink = 'Tlnk';
 static const uint32 kConflictAnswer = 'R5ca';
 static const uint32 kMoveToTrash = 'Ttrs';
 static const uint32 kGridSettings = 'R5gs';
+static const uint32 kExtractAll = 'r5xa';
 
 
 static BMessenger
@@ -203,9 +215,44 @@ ping(const char* title)
 }
 
 
+static int
+read_ref(const char* device, const char* directory, const char* name)
+{
+	entry_ref ref(atoi(device), atoll(directory), name);
+	BFile file(&ref, B_READ_ONLY);
+	char buffer[64];
+	ssize_t done = file.InitCheck() == B_OK ? file.Read(buffer, sizeof(buffer)) : 0;
+	printf("readref: %s, %d bytes\n", strerror(file.InitCheck()), (int)done);
+	return file.InitCheck() == B_OK ? 0 : 1;
+}
+
+
 int
 main(int argc, char** argv)
 {
+	if (argc >= 5 && strcmp(argv[1], "as") == 0) {
+		gid_t group = atoi(argv[3]);
+		if (setgroups(1, &group) != 0 || setgid(group) != 0
+			|| setuid(atoi(argv[2])) != 0) {
+			perror("trcopy as");
+			return 1;
+		}
+		execv(argv[4], argv + 4);
+		perror("trcopy as");
+		return 1;
+	}
+	if (argc == 3 && strcmp(argv[1], "openref") == 0) {
+		entry_ref ref;
+		if (get_ref_for_path(argv[2], &ref) != B_OK)
+			return 1;
+		BMessage open(B_REFS_RECEIVED);
+		open.AddRef("refs", &ref);
+		status_t status = BMessenger(kTracker).SendMessage(&open);
+		printf("openref: %s\n", strerror(status));
+		return status == B_OK ? 0 : 1;
+	}
+	if (argc == 5 && strcmp(argv[1], "readref") == 0)
+		return read_ref(argv[2], argv[3], argv[4]);
 	if (argc >= 4 && strcmp(argv[1], "select") == 0)
 		return select_files(argv[2], argc - 3, argv + 3);
 	if (argc == 4 && strcmp(argv[1], "copy") == 0)
@@ -224,6 +271,8 @@ main(int argc, char** argv)
 		return to_window(argv[2], kMoveToTrash, "trash", "PoseView");
 	if (argc == 3 && strcmp(argv[1], "undo") == 0)
 		return to_window(argv[2], B_UNDO, "undo");
+	if (argc == 3 && strcmp(argv[1], "extract") == 0)
+		return to_window(argv[2], kExtractAll, "extract");
 	if (argc == 3 && strcmp(argv[1], "aligntime") == 0)
 		return align_time(argv[2]);
 	if (argc >= 3 && strcmp(argv[1], "answer") == 0)
