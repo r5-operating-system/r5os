@@ -50,6 +50,7 @@ check=$bin/installer-check
 if [ ! -x "$check" ]; then
 	note "FAIL installer-check not found at $check"
 	note "done, 1 failed"
+	sync
 	say "done 1"
 	exit 1
 fi
@@ -106,6 +107,7 @@ if [ -e /boot/home/next-to-prepare ]; then
 	if [ -z "$windows" ] || [ -z "$asleep" ]; then
 		note "FAIL prepare: test disks not found (see prepare-disks.txt)"
 		note "done, 1 failed"
+		sync
 		say "done 1"
 		exit 1
 	fi
@@ -114,6 +116,7 @@ if [ -e /boot/home/next-to-prepare ]; then
 	ntfs "$asleep/2" Data no ""
 	sync
 	note "done, $fails failed"
+	sync
 	say "done $fails"
 	exit 0
 fi
@@ -160,4 +163,5 @@ if grep -q "Windows\|Data\|EFI" "$out/df-after.txt"; then
 fi
 
 note "done, $fails failed"
+sync
 say "done $fails"

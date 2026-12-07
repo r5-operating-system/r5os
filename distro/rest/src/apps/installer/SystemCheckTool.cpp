@@ -45,9 +45,11 @@ verdict_name(int32 verdict)
 static const char*
 size_text(off_t bytes)
 {
-	static char buffers[4][64];
+	// A ring of buffers, so a few sizes fit in one printf(); callers keep
+	// it to at most two per call.
+	static char buffers[8][64];
 	static int next = 0;
-	char* buffer = buffers[next++ % 4];
+	char* buffer = buffers[next++ % 8];
 	if (bytes < 0)
 		return "unknown";
 	return string_for_size((double)bytes, buffer, 64);
@@ -102,13 +104,20 @@ print_check(BDiskDevice& device, uint32 flags)
 	}
 	const system_check_room* suggested = check.SuggestedRoom();
 	for (int32 i = 0; i < check.CountRooms(); i++) {
+		// One size_text() per printf(): its buffers are reused.
 		const system_check_room* room = check.RoomAt(i);
-		printf("  room%s: %s %s, other keeps %s, R5 %s to %s, "
-			"suggested %s: %s\n", room == suggested ? " (chosen)" : "",
-			room->needsResize ? room->systemName.String() : "free space",
-			size_text(room->size), size_text(room->otherKeeps),
-			size_text(room->r5Minimum), size_text(room->r5Maximum),
-			size_text(room->r5Suggested), verdict_name(room->verdict));
+		printf("  room%s: %s", room == suggested ? " (chosen)" : "",
+			room->needsResize ? room->systemName.String() : "free space");
+		printf(" %s", size_text(room->size));
+		if (room->r5Maximum >= room->r5Minimum && room->r5Maximum > 0) {
+			if (room->needsResize)
+				printf(", other keeps %s", size_text(room->otherKeeps));
+			printf(", R5 %s", size_text(room->r5Minimum));
+			printf(" to %s", size_text(room->r5Maximum));
+			printf(", suggested %s", size_text(room->r5Suggested));
+		} else
+			printf(", no room for R5");
+		printf(": %s\n", verdict_name(room->verdict));
 	}
 	printf("  names: %s\n", check.SystemNames().String());
 	printf("  verdict: %s (reasons 0x%x)\n", verdict_name(check.Verdict()),
