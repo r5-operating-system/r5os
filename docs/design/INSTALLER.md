@@ -172,6 +172,7 @@ Nothing goes into `libbe`.
 | 25 | Pill | The real Deskbar in the Compact layout with an installer mode: no application icons, no chevron, the three-item menu |
 | 26 | Language and power tray items | For now only in the installer. For the normal Deskbar: [#4987](https://github.com/r5-operating-system/r5os/issues/4987) (language), [#4988](https://github.com/r5-operating-system/r5os/issues/4988) (restart and shut down) |
 | 27 | Done before step 3 | Until `BootNext` exists, Done waits for the stick to be taken out ("Take out the USB stick"), then restarts at once. The 10-second countdown comes with step 3 |
+| 28 | Updates while installing | Later, not in this design: [#4991](https://github.com/r5-operating-system/r5os/issues/4991). R5 has no online package server yet. Once it does, first the installed system looks for updates on its first start through Software update; an installer option "Download updates while installing" may follow, using the same package code |
 
 ## 9. Still to read before step 1
 
