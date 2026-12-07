@@ -617,10 +617,12 @@ LibArchiveReader::OpenEntry(int32 index, BPositionIO** _data)
 		return B_NOT_SUPPORTED;
 
 	off_t size = entry.info.size;
-	BPositionIO* data;
+	BPositionIO* data = NULL;
 	status_t status = new_data(size, &data);
 	if (status != B_OK)
 		return status;
+	if (data == NULL)
+		return B_NO_MEMORY;
 	status = _MoveTo(source.header);
 	if (status != B_OK) {
 		delete data;
