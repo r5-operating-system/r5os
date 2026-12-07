@@ -46,6 +46,9 @@
 # gpu_m13_boot is only the marker; nothing reads it but check and this
 # script.
 #
+# "boot-next done" (or a plain boot-next after boot 4) removes the settings
+# file, so the boot after it runs with every GPU switch at its default.
+#
 # For the host tests: R5_HOME and R5_USER_SETTINGS move the paths, BOOT_NEXT_YES=0 never
 # restarts.
 
@@ -364,8 +367,9 @@ else
 	1|1b) next=2 ;;
 	2) next=3 ;;
 	3) next=4 ;;
+	4) next=done ;;
 	*)
-		echo "FAIL no boot follows $cur; run boot-next <1|1b|2|3|4|5|6>"
+		echo "FAIL no boot follows $cur; run boot-next <1|1b|2|3|4|5|6|done>"
 		exit 1
 		;;
 	esac
@@ -492,6 +496,7 @@ gpu_hang_test 1" ;;
 gpu_hang_test 2" ;;
 4) lines="gpu false
 gpu_selftest true" ;;
+done) lines= ;;
 5|6) lines="gfx9_ring true
 gfx9_kernel true
 gfx9_irq true
@@ -508,7 +513,7 @@ gpu_app_server true"
 gpu_app_server_fail true"
 	fi ;;
 *)
-	echo "FAIL unknown boot $next (1, 1b, 2, 3, 4, 5 or 6)"
+	echo "FAIL unknown boot $next (1, 1b, 2, 3, 4, 5, 6 or done)"
 	exit 1
 	;;
 esac
