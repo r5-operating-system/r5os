@@ -40,6 +40,12 @@ CXX = (HAIKU + "/generated.x86_64/cross-tools-x86_64/bin/"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUEST = os.path.join(ROOT, "scripts", "oom-guest.sh")
 SOURCE = os.path.join(ROOT, "distro", "tests", "kernel", "oom_hog.cpp")
+LINKCATKEYS = (HAIKU + "/generated.x86_64/objects/linux/x86_64/release/tools/"
+               "locale/linkcatkeys")
+CATALOG_DIR = os.path.join(ROOT, "distro", "catalogs", "servers",
+                           "notification")
+LOCALE_SOURCE = os.path.join(ROOT, "distro", "tests", "kernel",
+                             "oom_locale.cpp")
 
 
 def bfs(image, commands, timeout=180):
@@ -47,6 +53,39 @@ def bfs(image, commands, timeout=180):
     run = subprocess.run([BFS, image], input=text, capture_output=True,
                          text=True, timeout=timeout)
     return run.stdout + run.stderr
+
+
+def test_catalog(language, stage):
+    """A test catalog of the notification server with every translated text
+    of <language>.po, the fuzzy ones (drafts no person checked yet) too. The
+    build leaves those out; this proves the path from the kernel to the
+    translated text on screen without shipping a draft."""
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import catalogs
+    from pathlib import Path
+    header, entries = catalogs.read_catkeys(Path(CATALOG_DIR) / "en.catkeys")
+    _, translations = catalogs.read_po(
+        Path(CATALOG_DIR) / (language + ".po"))
+    result = []
+    for (context, source, _), fields in zip(catalogs.po_texts(entries),
+                                            entries):
+        text = translations.get((context, source), ("", False))[0]
+        if text:
+            result.append(fields[:3] + [catalogs.catkeys_escape(text)])
+    keys = Path(stage) / (language + ".catkeys")
+    catalogs.write_catkeys(keys, ["1", catalogs.LANGUAGE_NAMES.get(
+        language, language), header[2], header[3]],
+                           result)
+    target = os.path.join(stage, language + ".catalog")
+    run = subprocess.run([LINKCATKEYS, str(keys), "-l", language, "-s",
+                          header[2], "-o", target],
+                         capture_output=True, text=True)
+    if run.returncode != 0:
+        sys.stderr.write(run.stdout + run.stderr)
+        raise SystemExit("linkcatkeys failed")
+    print("test catalog", language, "with", len(result), "texts, signature",
+          header[2])
+    return target, header[2]
 
 
 def serial_text(path):
@@ -181,7 +220,10 @@ def main():
     keep = False
     memory = "2048"
     smp = "4"
-    for flag in ("--label", "--image", "--memory", "--smp"):
+    hogs = 1
+    language = ""
+    for flag in ("--label", "--image", "--memory", "--smp", "--hogs",
+                 "--language"):
         if flag in args:
             i = args.index(flag)
             value = args[i + 1]
@@ -192,6 +234,10 @@ def main():
                 source = value
             elif flag == "--memory":
                 memory = value
+            elif flag == "--hogs":
+                hogs = int(value)
+            elif flag == "--language":
+                language = value
             else:
                 smp = value
     if "--keep" in args:
@@ -221,6 +267,15 @@ def main():
     if run.returncode != 0:
         sys.stderr.write(run.stdout + run.stderr)
         raise SystemExit("oom_hog did not compile")
+    # sets the person's language before the test (--language nl)
+    run = subprocess.run([CXX, "-O2", "-Wall",
+                          "-I" + HAIKU + "/headers/private/locale", "-o",
+                          os.path.join(stage, "oom_locale"), LOCALE_SOURCE,
+                          "-lbe"],
+                         capture_output=True, text=True)
+    if run.returncode != 0:
+        sys.stderr.write(run.stdout + run.stderr)
+        raise SystemExit("oom_locale did not compile")
 
     print("copying", source)
     if os.path.exists(image):
@@ -231,11 +286,27 @@ def main():
         guest = handle.read().replace("\r\n", "\n")
     with open(os.path.join(stage, "guest.sh"), "w", newline="\n") as handle:
         handle.write(guest)
+    with open(os.path.join(stage, "hogs"), "w", newline="\n") as handle:
+        handle.write("%d\n" % hogs)
+    with open(os.path.join(stage, "language"), "w", newline="\n") as handle:
+        handle.write(language + "\n")
     with open(os.path.join(stage, "UserBootscript"), "w",
               newline="\n") as handle:
         handle.write("#!/bin/sh\n/bin/sh /boot/home/oom/guest.sh"
                      " > /boot/home/oom/run.txt 2>&1 &\n")
     boot = "myfs/home/config/settings/boot"
+    catalog_commands = []
+    if language:
+        catalog, signature = test_catalog(language, stage)
+        folder = "myfs/home/config/non-packaged"
+        catalog_commands.append("mkdir " + folder)
+        for part in ("data", "locale", "catalogs", signature):
+            folder += "/" + part
+            catalog_commands.append("mkdir " + folder)
+        catalog_commands += [
+            "rm %s/%s.catalog" % (folder, language),
+            "cp :%s %s/%s.catalog" % (catalog, folder, language),
+        ]
     text = bfs(image, [
         "mkdir myfs/home/oom",
         "mkdir myfs/home/config",
@@ -244,6 +315,14 @@ def main():
         # cp does not replace a file; the image has a UserBootscript
         "rm myfs/home/oom/oom_hog",
         "rm myfs/home/oom/guest.sh",
+        "rm myfs/home/oom/hogs",
+        "rm myfs/home/oom/language",
+        "rm myfs/home/oom/oom_locale",
+        "cp :%s/language myfs/home/oom/language" % stage,
+    ] + catalog_commands + [
+        "cp :%s/oom_locale myfs/home/oom/oom_locale" % stage,
+        "chmod 755 myfs/home/oom/oom_locale",
+        "cp :%s/hogs myfs/home/oom/hogs" % stage,
         "rm %s/UserBootscript" % boot,
         "cp :%s/oom_hog myfs/home/oom/oom_hog" % stage,
         "cp :%s/guest.sh myfs/home/oom/guest.sh" % stage,
@@ -285,9 +364,10 @@ def main():
         else:
             # The notification shows for 10 s: a series of screenshots
             # from the moment the kernel closes the team.
-            got = wait_serial(serial, "out of memory notice: showing", 480)
+            # With swap the hog fills RAM and swap first, which takes longer.
+            got = wait_serial(serial, "out of memory notice: showing", 900)
             if got is True:
-                for index in range(12):
+                for index in range(12 + 15 * (hogs - 1)):
                     shot = os.path.join(work, "notify.ppm")
                     qmp.call("screendump", filename=shot)
                     time.sleep(1)
@@ -325,17 +405,24 @@ def main():
     closed = [line for line in log.splitlines()
               if line.startswith("R5 out of memory:")
               and "closed team" in line]
-    if len(closed) != 1:
-        verdict.append("FAIL %d teams closed, expected 1" % len(closed))
-    elif '"oom_hog"' not in closed[0]:
-        verdict.append("FAIL the closed team is not oom_hog")
+    if len(closed) != hogs:
+        verdict.append("FAIL %d teams closed, expected %d"
+                       % (len(closed), hogs))
+    elif any('"oom_hog"' not in line for line in closed):
+        verdict.append("FAIL a closed team is not oom_hog")
+    shown = [line for line in log.splitlines()
+             if line.startswith("R5 out of memory notice: showing")]
+    if len(shown) != hogs:
+        verdict.append("FAIL %d notifications, expected %d"
+                       % (len(shown), hogs))
     if "oom: app_server same team" not in log:
         verdict.append("FAIL app_server changed team")
     if "oom: registrar same team" not in log:
         verdict.append("FAIL registrar changed team")
     print("\n".join(verdict) if verdict else
-          "PASS no panic, oom_hog closed, one team closed, app_server and "
-          "registrar kept their team (check notify-*.png for the notification)")
+          "PASS no panic, %d oom_hog team(s) closed and nothing else, %d "
+          "notification(s), app_server and registrar kept their team (check "
+          "notify-*.png)" % (hogs, hogs))
 
     if not keep:
         shutil.rmtree(work, ignore_errors=True)

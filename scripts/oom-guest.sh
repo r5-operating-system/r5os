@@ -27,27 +27,57 @@ say "before: $(grep -c 'R5 out of memory' /var/log/syslog 2>/dev/null) syslog li
 grep 'kept from user memory' /var/log/syslog 2>/dev/null | tail -1 \
 	| while IFS= read -r line; do say "syslog: $line"; done
 
-"$DIR/oom_hog" > "$DIR/hog.txt" 2>&1 &
-HOG=$!
-say "hog started, pid $HOG"
+LANGUAGE=$(cat "$DIR/language" 2>/dev/null)
+if [ -n "$LANGUAGE" ]; then
+	"$DIR/oom_locale" "$LANGUAGE" 2>&1 | while IFS= read -r line; do say "locale: $line"; done
+	/system/servers/notification_server > /dev/null 2>&1 &
+	sleep 5
+	say "notification servers: $(ps | grep -c '[n]otification_server')"
+fi
+
+# swap is on when the kernel made the swap file (automatic: as large as RAM)
+say "swap file: $(ls -l /boot/system/var/swap 2>&1)"
+
+HOGS=$(cat "$DIR/hogs" 2>/dev/null)
+[ -n "$HOGS" ] || HOGS=1
+PIDS=""
+n=1
+while [ "$n" -le "$HOGS" ]; do
+	"$DIR/oom_hog" > "$DIR/hog$n.txt" 2>&1 &
+	PIDS="$PIDS $!"
+	say "hog $n started, pid $!"
+	n=$((n + 1))
+	[ "$n" -le "$HOGS" ] && sleep 1
+done
+
+alive() {
+	for pid in $PIDS; do
+		kill -0 "$pid" 2>/dev/null && return 0
+	done
+	return 1
+}
 
 i=0
-while kill -0 "$HOG" 2>/dev/null && [ "$i" -lt 240 ]; do
+while alive && [ "$i" -lt 600 ]; do
 	sleep 1
 	i=$((i + 1))
 	if [ $((i % 30)) -eq 0 ]; then
-		say "hog still there after $i s"
+		say "hogs still there after $i s"
 	fi
 done
-if kill -0 "$HOG" 2>/dev/null; then
-	say "hog STILL RUNNING after $i s"
-	kill -9 "$HOG"
-	wait "$HOG"
-else
-	wait "$HOG"
-	say "hog ended after $i s, exit status $?"
-fi
-tail -2 "$DIR/hog.txt" | while IFS= read -r line; do say "hog: $line"; done
+for pid in $PIDS; do
+	if kill -0 "$pid" 2>/dev/null; then
+		say "hog $pid STILL RUNNING after $i s"
+		kill -9 "$pid"
+	fi
+	wait "$pid"
+	say "hog $pid ended by $i s, exit status $?"
+done
+n=1
+while [ "$n" -le "$HOGS" ]; do
+	tail -1 "$DIR/hog$n.txt" | while IFS= read -r line; do say "hog $n: $line"; done
+	n=$((n + 1))
+done
 
 # The host takes a screenshot now: the notification should be on screen.
 sleep 2
