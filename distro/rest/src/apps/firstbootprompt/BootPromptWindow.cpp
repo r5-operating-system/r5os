@@ -81,13 +81,13 @@ BootPromptWindow::BootPromptWindow()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	BWindow(BRect(0, 0, install_px(800) - 1, install_px(580) - 1), "",
-		install_full_screen() ? B_NO_BORDER_WINDOW_LOOK
-			: B_TITLED_WINDOW_LOOK,
-		B_NORMAL_WINDOW_FEEL,
-		B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE
-			| B_ASYNCHRONOUS_CONTROLS | B_QUIT_ON_WINDOW_CLOSE
-			| (install_full_screen() ? B_NOT_MOVABLE : 0),
+	// The installer's tab, title and flags, so the panel does not jump at
+	// the hand-over (install_window_flags(), install_place_panel()).
+	BWindow(BRect(0, 0, install_px(800) - 1, install_px(580) - 1),
+		kInstallPanelTitle, B_TITLED_WINDOW_LOOK, B_NORMAL_WINDOW_FEEL,
+		install_window_flags(B_NOT_RESIZABLE | B_NOT_ZOOMABLE
+			| B_NOT_MINIMIZABLE | B_ASYNCHRONOUS_CONTROLS
+			| B_QUIT_ON_WINDOW_CLOSE),
 		B_ALL_WORKSPACES),
 	fHeader(new InstallHeader()),
 	fTryCard(new BChoiceCard("try", "")),
@@ -151,7 +151,7 @@ BootPromptWindow::BootPromptWindow()
 		BAppearanceKit::set_window_shadow(this,
 			BAppearanceKit::B_WINDOW_SHADOW_FULL);
 	}
-	CenterOnScreen();
+	install_place_panel(this);
 	Show();
 }
 // SPDX-SnippetEnd
@@ -277,7 +277,6 @@ BootPromptWindow::_UpdateStrings()
 // SPDX-License-Identifier: MIT
 	// The texts of section 1a. English, translated through FirstBootPrompt's
 	// catalog.
-	SetTitle(B_TRANSLATE("Try or install R5"));
 	fHeader->SetSubtitle(B_TRANSLATE("R5 Operating System"));
 	fHeader->SetTitle(B_TRANSLATE("Try or install R5"));
 	fTryCard->SetLabel(B_TRANSLATE("Try R5"));

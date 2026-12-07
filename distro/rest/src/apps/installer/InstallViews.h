@@ -43,6 +43,19 @@ BBitmap*	install_pebble(float side);
 BBitmap*	install_system_icon(const char* name, float side);
 // A button of the bottom row: the mockup's 13 point font, 32 pixels high.
 void		install_footer_button(BButton* button);
+
+// The panel window of the installer and of the welcome screen (owner, 7 Dec
+// 2026): a real titled window, so the R5 decorator draws its yellow tab
+// with this title, the product name, which is not translated.
+static const char* const kInstallPanelTitle = "R5 Operating System";
+// Full screen: no buttons on the tab, and the panel cannot be moved,
+// resized, zoomed or minimised (also not by a double click on the tab).
+//  flags are the window's own other flags.
+uint32		install_window_flags(uint32 flags);
+// Places the panel with its tab and border in the middle of the screen,
+// the same in both programs, so the hand-over from the welcome screen to
+// the installer does not jump. The content keeps its 800 by 580.
+void		install_place_panel(BWindow* window);
 // True when the installer runs from the welcome screen of the installation
 // media (the launch target "installer": root, and no Tracker): then it is
 // full screen, with the wallpaper behind the glass panel and Deskbar's

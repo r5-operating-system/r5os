@@ -96,7 +96,7 @@ The texts are English and translated through FirstBootPrompt's catalog, as today
 | Pill, pebble menu | Deskbar's installer mode (answer 25) | The welcome item set: FirstBootPrompt starts Deskbar with `--installer --welcome`; a running pill switches sets through `B_ARGV_RECEIVED` |
 | Restart, shut down | The power item (section 5) | New with the pill |
 
-Decided by the lead (7 Dec 2026, owner away): the installer's views are shared as private source (FirstBootPrompt compiles `InstallViews.cpp`), not as a library class; the welcome screen stays until the installer's window is on screen (`R5_INSTALLER_SHOWN`), and quits after 10 seconds without it, logged; one pill runs from the welcome screen into the installer and switches its items, and Try R5 quits it before the sign in so there are never two Deskbars. The unused "Desktop" icon is removed; the look of the live stick is not changed here.
+Decided by the lead (7 Dec 2026, owner away): the installer's views are shared as private source (FirstBootPrompt compiles `InstallViews.cpp`), not as a library class; the welcome screen stays until the installer's window is on screen (`R5_INSTALLER_SHOWN`), and quits after 10 seconds without it, logged; one pill runs from the welcome screen into the installer and switches its items, and Try R5 quits it before the sign in so there are never two Deskbars. The unused "Desktop" icon is removed; the look of the live stick is not changed here. Both panels have the yellow tab "R5 Operating System" without buttons (owner, 7 Dec 2026), and the panel with its tab is centred the same way in both programs.
 
 Order: the code for this screen comes after #5000 is merged, the owner says go, and with or after installer step 2 (the pill). Before the pill exists, language and keyboard have no place on this screen, so the welcome screen cannot change earlier.
 
@@ -177,7 +177,7 @@ All screens draw with `BControlLook` and `ui_color()`, so the R5, Classic and da
 
 | Screen | Today | New |
 |---|---|---|
-| Frame | One Haiku window with a yellow tab | Full screen: backdrop with the wallpaper, the round glass panel (800 × 580 at font 12, scaled with the font), the pill top right |
+| Frame | One Haiku window with a yellow tab | Full screen: backdrop with the wallpaper, the round glass panel (800 × 580 at font 12, scaled with the font), the pill top right. The panel has the yellow tab of the R5 decorator with "R5 Operating System" and no buttons, and cannot be moved (owner, 7 Dec 2026); the welcome screen's panel is the same window shape |
 | 1 How | (none: source/target menus) | Three cards: Next to Windows (gray, "Coming soon"), Erase a disk (chosen), Choose a partition myself. Chips with what comes along. Cancel, Next |
 | 2 Disk | "Onto:" pop-up menu | Cards per disk with a fill bar; a note that names what will be erased and that nothing changes before Install. In "myself": cards per partition and Change partitions… |
 | 3 Account | (none: Sign in's first start) | Name, login name, password, repeat; strength bar; "This account is the administrator" |

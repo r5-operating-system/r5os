@@ -120,6 +120,37 @@ install_footer_button(BButton* button)
 }
 
 
+uint32
+install_window_flags(uint32 flags)
+{
+	if (install_full_screen()) {
+		flags |= B_NOT_CLOSABLE | B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE
+			| B_NOT_MOVABLE | B_NOT_RESIZABLE;
+	}
+	return flags;
+}
+
+
+void
+install_place_panel(BWindow* window)
+{
+	// BWindow::CenterOnScreen() centres the content only; here the tab and
+	// the border count too (BWindow::DecoratorFrame()).
+	BRect screen = BScreen(window).Frame();
+	BRect frame = window->Frame();
+	BRect whole = window->DecoratorFrame();
+	if (!whole.IsValid() || !whole.Contains(frame)) {
+		window->CenterOnScreen();
+		return;
+	}
+	float left = screen.left + floorf((screen.Width() - whole.Width()) / 2)
+		+ (frame.left - whole.left);
+	float top = screen.top + floorf((screen.Height() - whole.Height()) / 2)
+		+ (frame.top - whole.top);
+	window->MoveTo(left, top);
+}
+
+
 bool
 install_full_screen()
 {

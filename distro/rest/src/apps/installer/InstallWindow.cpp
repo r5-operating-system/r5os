@@ -147,16 +147,13 @@ suggest_username(const char* realName)
 
 InstallWindow::InstallWindow(const BMessage* state)
 	:
-	// Full screen (step 2) the panel has no tab: the wallpaper is behind
-	// it and the pill is the only other thing on the screen.
+	// The panel has the yellow tab of the R5 decorator, "R5 Operating
+	// System", as the welcome screen (owner, 7 Dec 2026); full screen
+	// without buttons and fixed in place (install_window_flags()).
 	BWindow(BRect(0, 0, install_px(800) - 1, install_px(580) - 1),
-		B_TRANSLATE("Install R5 Operating System"),
-		install_full_screen() ? B_NO_BORDER_WINDOW_LOOK
-			: B_TITLED_WINDOW_LOOK,
-		B_NORMAL_WINDOW_FEEL,
-		B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_ASYNCHRONOUS_CONTROLS
-			| (install_full_screen() ? B_NOT_MOVABLE | B_NOT_MINIMIZABLE
-				: 0)),
+		kInstallPanelTitle, B_TITLED_WINDOW_LOOK, B_NORMAL_WINDOW_FEEL,
+		install_window_flags(B_NOT_RESIZABLE | B_NOT_ZOOMABLE
+			| B_ASYNCHRONOUS_CONTROLS)),
 	fScreen(-1),
 	fUsernameEdited(false),
 	fChosenDisk(-1),
@@ -252,7 +249,7 @@ InstallWindow::InstallWindow(const BMessage* state)
 		BAppearanceKit::set_window_shadow(this,
 			BAppearanceKit::B_WINDOW_SHADOW_FULL);
 	}
-	CenterOnScreen();
+	install_place_panel(this);
 	Show();
 }
 
