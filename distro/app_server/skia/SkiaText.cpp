@@ -550,7 +550,7 @@ SkiaPainter::DrawString(const char* string, uint32 length, BPoint baseLine,
 			hasPlain = true;
 	}
 
-	SkSurface* scratch = fTarget->Scratch(subpixel);
+	SkSurface* scratch = fTarget->Scratch(subpixel, bounds);
 	if (scratch == NULL)
 		return touched;
 	if (hasPlain) {
@@ -581,7 +581,7 @@ SkiaPainter::DrawString(const char* string, uint32 length, BPoint baseLine,
 
 		// 7 Dec 2026 (Skia CPU): no copy on a raster target
 		sk_sp<SkImage> coverage = fTarget->ScratchImage(scratch,
-			bounds.makeOffset(-fTarget->Left(), -fTarget->Top()));
+			fTarget->ScratchRect(scratch, bounds));
 		if (coverage == nullptr)
 			return touched;
 		fTarget->AddPendingBytes(bounds.width(), bounds.height());
@@ -594,7 +594,7 @@ SkiaPainter::DrawString(const char* string, uint32 length, BPoint baseLine,
 	}
 
 	if (hasColor) {
-		SkSurface* colorScratch = fTarget->Scratch(false);
+		SkSurface* colorScratch = fTarget->Scratch(false, bounds);
 		sk_sp<SkRuntimeEffect> effect = color_glyph_effect();
 		if (colorScratch == NULL || effect == nullptr)
 			return touched;
@@ -621,7 +621,7 @@ SkiaPainter::DrawString(const char* string, uint32 length, BPoint baseLine,
 		}
 		canvas->restore();
 		sk_sp<SkImage> glyphs = colorScratch->makeImageSnapshot(
-			bounds.makeOffset(-fTarget->Left(), -fTarget->Top()));
+			fTarget->ScratchRect(colorScratch, bounds));
 		if (glyphs == nullptr)
 			return touched;
 		fTarget->AddPendingBytes(bounds.width(), bounds.height());

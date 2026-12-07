@@ -37,7 +37,10 @@ public:
 									SkiaTarget* ownedTarget);
 	virtual						~SkiaDrawingEngine();
 
-			bool				OnGpu() const { return _Gpu(); }
+	// Also asked from other windows' threads (skia_offscreen_sync(),
+	// skia_offscreen_lock_source()): no side effect, no lock, fGpu read
+	// once (review of #4939, finding 1).
+			bool				OnGpu() const;
 	// 7 Dec 2026 (Skia CPU, generated/SKIA-CPU-SPEED-PLAN.md option B):
 	// Skia draws on the CPU, straight into the window buffer or the
 	// bitmap; no recording, no run, no throttle.
@@ -208,6 +211,10 @@ private:
 
 			void				_Init();
 			bool				_Gpu() const;
+			// fGpu read and written as one word: the window's thread reads
+			// it without a lock while the compositor moves it (finding 2)
+			SkiaGpu*			_GpuNow() const;
+			void				_SetGpu(SkiaGpu* gpu);
 			void				_Wake();
 			// 4 Dec 2026: wait for a run when the drawing since the last
 			// one holds too much GPU memory (SkiaTarget::PendingBytes()).
@@ -215,7 +222,8 @@ private:
 			// that just ended needs (kThrottle*); the wait itself is
 			// without the target's lock.
 			int32				_Throttle(int64* _ticket);
-			void				_WaitForTicket(int64 ticket, bool inside);
+			void				_WaitForTicket(SkiaGpu* gpu, int64 ticket,
+									bool inside);
 			// 7 Dec 2026 (audit A1-1): the wait inside a message, with
 			// the message's locks let go (skia_pause_hook); false when
 			// this message cannot let go of them.

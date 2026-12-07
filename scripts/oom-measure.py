@@ -41,10 +41,6 @@ CXX = (HAIKU + "/generated.x86_64/cross-tools-x86_64/bin/"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUEST = os.path.join(ROOT, "scripts", "oom-guest.sh")
 SOURCE = os.path.join(ROOT, "distro", "tests", "kernel", "oom_hog.cpp")
-LINKCATKEYS = (HAIKU + "/generated.x86_64/objects/linux/x86_64/release/tools/"
-               "locale/linkcatkeys")
-CATALOG_DIR = os.path.join(ROOT, "distro", "catalogs", "servers",
-                           "notification")
 LOCALE_SOURCE = os.path.join(ROOT, "distro", "tests", "kernel",
                              "oom_locale.cpp")
 
@@ -54,39 +50,6 @@ def bfs(image, commands, timeout=180):
     run = subprocess.run([BFS, image], input=text, capture_output=True,
                          text=True, timeout=timeout)
     return run.stdout + run.stderr
-
-
-def test_catalog(language, stage):
-    """A test catalog of the notification server with every translated text
-    of <language>.po, the fuzzy ones (drafts no person checked yet) too. The
-    build leaves those out; this proves the path from the kernel to the
-    translated text on screen without shipping a draft."""
-    sys.path.insert(0, os.path.join(ROOT, "scripts"))
-    import catalogs
-    from pathlib import Path
-    header, entries = catalogs.read_catkeys(Path(CATALOG_DIR) / "en.catkeys")
-    _, translations = catalogs.read_po(
-        Path(CATALOG_DIR) / (language + ".po"))
-    result = []
-    for (context, source, _), fields in zip(catalogs.po_texts(entries),
-                                            entries):
-        text = translations.get((context, source), ("", False))[0]
-        if text:
-            result.append(fields[:3] + [catalogs.catkeys_escape(text)])
-    keys = Path(stage) / (language + ".catkeys")
-    catalogs.write_catkeys(keys, ["1", catalogs.LANGUAGE_NAMES.get(
-        language, language), header[2], header[3]],
-                           result)
-    target = os.path.join(stage, language + ".catalog")
-    run = subprocess.run([LINKCATKEYS, str(keys), "-l", language, "-s",
-                          header[2], "-o", target],
-                         capture_output=True, text=True)
-    if run.returncode != 0:
-        sys.stderr.write(run.stdout + run.stderr)
-        raise SystemExit("linkcatkeys failed")
-    print("test catalog", language, "with", len(result), "texts, signature",
-          header[2])
-    return target, header[2]
 
 
 def timeline(path, start, stop, out):
@@ -248,8 +211,10 @@ def main():
     language = ""
     swap = "auto"
     huge = 0
+    smalls = 0
+    small_mb = 0
     for flag in ("--label", "--image", "--memory", "--smp", "--hogs",
-                 "--language", "--swap", "--huge"):
+                 "--language", "--swap", "--huge", "--protected-hog"):
         if flag in args:
             i = args.index(flag)
             value = args[i + 1]
@@ -266,6 +231,11 @@ def main():
                 language = value
             elif flag == "--huge":
                 huge = int(value)
+            elif flag == "--protected-hog":
+                # N:MB small teams that keep their memory, then one hog
+                # that the test setting r5_oom_test_protect protects
+                count, size = value.split(":")
+                smalls, small_mb = int(count), int(size)
             elif flag == "--swap":
                 if value not in ("auto", "off"):
                     raise SystemExit("--swap auto|off")
@@ -342,12 +312,31 @@ def main():
         handle.write((str(huge) if huge else "") + "\n")
     with open(os.path.join(stage, "language"), "w", newline="\n") as handle:
         handle.write(language + "\n")
+    with open(os.path.join(stage, "smalls"), "w", newline="\n") as handle:
+        handle.write((str(smalls) if smalls else "") + "\n")
+    with open(os.path.join(stage, "small_mb"), "w", newline="\n") as handle:
+        handle.write((str(small_mb) if smalls else "") + "\n")
     with open(os.path.join(stage, "UserBootscript"), "w",
               newline="\n") as handle:
         handle.write("#!/bin/sh\n/bin/sh /boot/home/oom/guest.sh"
                      " > /boot/home/oom/run.txt 2>&1 &\n")
     boot = "myfs/home/config/settings/boot"
     catalog_commands = []
+    if smalls:
+        # The user kernel settings file replaces the system one, so
+        # load_symbols (the only setting the image turns on) has to stay.
+        with open(os.path.join(stage, "kernel"), "w", newline="\n") as handle:
+            handle.write("load_symbols true\n"
+                         "r5_oom_test_protect oom_hog\n")
+        drivers = "myfs/home/config/settings/kernel/drivers"
+        catalog_commands += [
+            "mkdir myfs/home/config",
+            "mkdir myfs/home/config/settings",
+            "mkdir myfs/home/config/settings/kernel",
+            "mkdir " + drivers,
+            "rm %s/kernel" % drivers,
+            "cp :%s/kernel %s/kernel" % (stage, drivers),
+        ]
     if swap == "off":
         # the file the Virtual memory page writes; read at the next start
         with open(os.path.join(stage, "virtual_memory"), "w",
@@ -361,17 +350,6 @@ def main():
             "rm %s/virtual_memory" % folder,
             "cp :%s/virtual_memory %s/virtual_memory" % (stage, folder),
         ]
-    if language:
-        catalog, signature = test_catalog(language, stage)
-        folder = "myfs/home/config/non-packaged"
-        catalog_commands.append("mkdir " + folder)
-        for part in ("data", "locale", "catalogs", signature):
-            folder += "/" + part
-            catalog_commands.append("mkdir " + folder)
-        catalog_commands += [
-            "rm %s/%s.catalog" % (folder, language),
-            "cp :%s %s/%s.catalog" % (catalog, folder, language),
-        ]
     text = bfs(image, [
         "mkdir myfs/home/oom",
         "mkdir myfs/home/config",
@@ -384,6 +362,10 @@ def main():
         "rm myfs/home/oom/language",
         "rm myfs/home/oom/huge",
         "cp :%s/huge myfs/home/oom/huge" % stage,
+        "rm myfs/home/oom/smalls",
+        "rm myfs/home/oom/small_mb",
+        "cp :%s/smalls myfs/home/oom/smalls" % stage,
+        "cp :%s/small_mb myfs/home/oom/small_mb" % stage,
         "rm myfs/home/oom/oom_locale",
         "cp :%s/language myfs/home/oom/language" % stage,
     ] + catalog_commands + [
@@ -439,8 +421,9 @@ def main():
             # from the moment the kernel closes the team.
             # With swap the hog fills RAM and swap first, which takes longer.
             got = wait_serial(serial, "out of memory notice: showing"
-                              if hogs else "oom: screenshot-now", 900)
-            if got is True and hogs:
+                              if hogs and not smalls
+                              else "oom: screenshot-now", 900)
+            if got is True and hogs and not smalls:
                 for index in range(12 + 15 * (hogs - 1)):
                     shot = os.path.join(work, "notify.ppm")
                     qmp.call("screendump", filename=shot)
@@ -484,14 +467,33 @@ def main():
     closed = [line for line in log.splitlines()
               if line.startswith("R5 out of memory:")
               and "closed team" in line]
-    if len(closed) != hogs:
+    shown = [line for line in log.splitlines()
+             if line.startswith("R5 out of memory notice: showing")]
+    if smalls:
+        # The protected hog holds the memory: at most 3 small teams may be
+        # closed before the killer stops, the hog gets the error (exit 3).
+        if len(closed) > 3:
+            verdict.append("FAIL %d teams closed, at most 3 expected"
+                           % len(closed))
+        if any('"oom_small"' not in line for line in closed):
+            verdict.append("FAIL a closed team is not oom_small")
+        if ("memory is held by protected team" not in log
+                and "closing teams does not give memory back" not in log):
+            verdict.append("FAIL the killer did not stop")
+        alive = [line for line in log.splitlines()
+                 if line.startswith("oom: small teams alive:")]
+        if not alive or int(alive[0].split()[4]) < smalls - 3:
+            verdict.append("FAIL small teams: %s"
+                           % (alive[0] if alive else "no count"))
+        if "exit status 3" not in log:
+            verdict.append("FAIL the protected hog did not get the error "
+                           "(exit status 3)")
+    elif len(closed) != hogs:
         verdict.append("FAIL %d teams closed, expected %d"
                        % (len(closed), hogs))
     elif any('"oom_hog"' not in line for line in closed):
         verdict.append("FAIL a closed team is not oom_hog")
-    shown = [line for line in log.splitlines()
-             if line.startswith("R5 out of memory notice: showing")]
-    if len(shown) != hogs:
+    if not smalls and len(shown) != hogs:
         verdict.append("FAIL %d notifications, expected %d"
                        % (len(shown), hogs))
     # a program that crashed (as app_server's Lavapipe on a failed malloc)
@@ -528,7 +530,11 @@ def main():
         verdict.append("FAIL app_server changed team")
     if "oom: registrar same team" not in log:
         verdict.append("FAIL registrar changed team")
-    print("\n".join(verdict) if verdict else
+    if smalls and not verdict:
+        print("PASS no panic, %d small team(s) closed, the killer stopped, "
+              "the protected hog got the error, app_server and registrar "
+              "kept their team" % len(closed))
+    print("\n".join(verdict) if verdict else "" if smalls else
           "PASS no panic, %d oom_hog team(s) closed and nothing else, %d "
           "notification(s), app_server and registrar kept their team (check "
           "notify-*.png)" % (hogs, hogs))

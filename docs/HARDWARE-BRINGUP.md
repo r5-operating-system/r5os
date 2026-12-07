@@ -39,6 +39,8 @@ The Arch kernel has `CONFIG_MMIOTRACE=y`. mmiotrace runs with one CPU online and
 
 Windows does not give the `R5TRACE` partition a drive letter (the stick is an ISO hybrid). Copy it raw with elevated Python (read only), then extract the files with `mcopy` in WSL.
 
+For the AMD IOMMU (#4719) the start cannot be traced (the driver is built into the kernel). `scripts/hw-trace/iommu-capture.sh` reads the IVRS, the IOMMU registers and the groups per boot mode instead; the stick card is in `docs/design/IOMMU-RESEARCH.md`, section 7.
+
 ## Decode
 
 The headers come from the Linux tag the trace was made with, for example v6.12:

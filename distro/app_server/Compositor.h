@@ -328,15 +328,19 @@ private:
 			void				_ShareRetireDone();
 			void				_ScanoutFree(CompositorVulkan* vk);
 			bool				_ScanoutPrepare(RenderingBuffer* back);
-			void				_TurnOff(const char* reason);
+			// ownFailure: this desktop alone failed (its move onto a new
+			// shared device), never the device shared by the others
+			void				_TurnOff(const char* reason,
+									bool ownFailure = false);
 			void				_ApplyMode();
 			void				_RebindEngines(bool toBuffers);
 			void				_DropAnimations();
 			void				_ReturnSharedImages();
 			bool				_RestartAfterReset();
 			// 7 Dec 2026 (audit 3.1, 3.7, A3-3): the reset ladder
-			bool				_ClimbLadder(const char* failure);
-			bool				_MoveToShared();
+			bool				_ClimbLadder(const char* failure,
+									bool* _ownFailure);
+			bool				_MoveToShared(bool* _ownFailure);
 	static	bool				_RebuildShared(Desktop* desktop,
 									HWInterface* screen, Compositor* caller,
 									const char** _reason);

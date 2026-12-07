@@ -40,6 +40,67 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   - Not tested on hardware, not on ARM64 or RISC-V.
   - Seen in passing, not from this change: the folder size column shows "â" for the dash (`WidgetAttributeText.cpp`, a double-encoded "–"), and the mount_server's other `BMessageRunner` (the USB owner update after Sign in) may have the same problem as the old pulse; both are follow-ups.
 
+## 2026-12-07 - IOMMU: the Linux reference capture, prepared (#4719)
+
+- **Problem:** AMD-Vi round 1 (`docs/design/IOMMU-RESEARCH.md`, answer 8) needs a Linux reference from the reference machine before any code. The 30 Nov Linux material is from an `amd_iommu=off` boot and has no IVRS bytes, no AMD-Vi lines and no IOMMU registers.
+- **What changed:** `scripts/hw-trace/iommu-capture.sh` (copied to the data stick as `iommu.sh`) captures, per boot, the raw and decoded IVRS, dmesg, the IOMMU PCI config space, Linux's `cap` and `features`, the IOMMU registers through `/dev/mem`, debugfs device table entries when the kernel has them, the IOMMU groups with their domain type, `/proc/iomem`, the display's `DCHVM_RIOMMU_CTRL0`/`STAT0` and, if `state-dump.py` is on the stick, the whole display state. It says PASS, FAIL or SKIP per item. `scripts/hw-trace/ivrs-decode.py` decodes the IVRS (IVHD 10h/11h/40h with device entries, IVMD). `scripts/hw-trace/iommu-check.py` puts the files on the stick (`--prepare`, LF endings) and reads the result back on the pc. The stick card is section 7 of the design document: three boots (`iomem=relaxed`, `iommu=pt iomem=relaxed`, `amd_iommu=off iomem=relaxed`). The third boot gives the IOMMU state the firmware hands over, which was not measured.
+- **Limits:** no mmiotrace of the IOMMU start: the driver is built into the kernel and starts before a shell exists. In its place the end state per mode and the hand-over state. Whether the Arch kernel has `CONFIG_AMD_IOMMU_DEBUGFS`, and whether `/dev/mem` reads of the claimed range work with `iomem=relaxed`, shows only on the machine.
+- **Tested (7 Dec 2026):** `bash -n`; a run in WSL from the prepared stick folder (no IVRS, no GPU: the items FAIL or SKIP, no hang, `status.txt` written); `ivrs-decode.py` on a hand-made table with every entry type; `iommu-check.py` on the WSL output. Not run on the reference machine.
+
+## 2026-12-07 - Build: after another session's build, only rebuild what changed
+
+- **Problem:** since the 16 Nov 2026 fix, `scripts/tree-owner.sh end` gave the time of now to every path an apply wrote whenever another worktree had built last in the shared WSL tree. With 3 or 4 sessions building in turn, almost every build was a full one: 13,813 jam targets, about 7.7 minutes.
+- **What changed** (`scripts/tree-owner.sh`, `end` only): `end` now records a SHA-1 and the modification time of every recorded path (`.r5-tree-owner/hashes`, next to the lock). jam runs right after `end`, so the objects are built from exactly that content. At the next `end`, a path this apply wrote with the same content as recorded gets its recorded time back. A path with other content, or with no record, gets the time of now, so it is newer than any object built from the old content. That is the 16 Nov guarantee, and it now also holds for the same owner. A path that `begin` put back to HEAD and that this apply did not write again keeps the time of now from `git restore`. Hashing the ~2,400 paths takes about a second. This was chosen over comparing in every `apply-*.py`, which would have meant changing some 60 scripts.
+- **What changed** (`scripts/pin-mesa-packages.sh`): the two repository files and the R5 packages in `download/` are written only when their content differs, so their time stays. `package_repo` leaves `hpkg_repo_header.reserved1` uninitialized (`RepositoryWriterImpl.cpp`, `hpkg_repo_header header;` on the stack), so two writes of the same repository differ only in bytes 45 to 48, and the comparison skips those four bytes. The first branch of the HaikuPorts update now writes `r5-haikuports.repo.new` with `r5-haikuports.repo.new.info`, because `package_repo update` reads the info next to its output file.
+- **Tested (7 Dec 2026, real build lock held for the whole run, whole `build-locked.sh` builds, @r5-raw):** worktree A = `main` cf67a6656e plus this change, worktree B = `main` 23bf0b1dcf (14 files in `distro/` differ, among them `Compositor.h`, `SkiaPainter.h`, `r5_oom.h` and `r5_speed_stats.h`).
+  - Before (old script): B after another session 13,813 targets, 462 s; A after B 13,813 targets, 458 s.
+  - After: A again (first run, no record yet) 9,220 targets, 224 s; B after A 1,551 targets, 163 s (12 paths changed, 2,358 kept); A after B 1,551 targets, 167 s (12 changed, 2,360 kept).
+  - With the repository files written only when they differ (second run, lock held, 5 builds): the same worktree twice in a row 1,289 targets, 146 s (2 paths changed, 787 kept); A to B 1,551 targets, 183 s. `r5-haikuports.repo` and `r5-opengl.repo` kept their time over those builds. A real change of the repository (its info text changed in B) gave `r5-haikuports.repo` a new time, and so did the change back. The 10 package infos were still made on every build because of `haiku-revision` (see below), so this part does not lower the target count yet.
+  - 16 Nov case: `Compositor.h` differs between A and B. In both directions the sources that include it but did not change themselves were compiled again (`Desktop.o`, `ServerWindow.o`, `View.o`, `Window.o`, …) and `app_server` was linked again after the new `Compositor.h` time. `r5_oom.h` and `r5_speed_stats.h` rebuilt `vm_page.o` and `system_info.o`, the kernel was linked again (`KernelLd`), and so were the 223 kernel add-ons.
+- **Other reasons the tree rebuilds, checked, not changed:**
+  - `r5_os_version.h`: `jam-r5-raw.sh` writes it on every build with the minute of the build date, so `AboutSystem`, `Aomi`, `settings_about` and `settings_information` are compiled and linked again on every build. That is small.
+  - `r5_kdebug_level.h`: written only when its content changes (`cmp`), and after `end`, so `tree-owner.sh` neither records nor removes it. It costs a whole kernel rebuild only when a build switches between debug and release.
+  - "haikuports cache missing": `pin-mesa-packages.sh` wrote `download/r5-haikuports.repo` and `r5-opengl.repo` again on every build, and copied every R5 package into `download/` again. Every package's `-package-info` depends on the HaikuPorts repository file (`PackageRules`, `UpdatePackageInfoRequires`). Fixed in this change, see below.
+  - `generated.x86_64/build/haiku-revision`: every `-package-info` also depends on it, and `apply-overlay.sh` and `jam-r5-raw.sh` write it on every build, so the 10 system packages and the image are still made on every build. Writing it only when it differs was tried in the last measurement round and broke the build. jam then saw the tree's `.git/index` (which `tree-owner.sh begin` and `git status` update) as newer, ran `determine_haiku_revision`, and that fails in the R5 tree. A follow-up: pass `-sHAIKU_REVISION` to jam as `build-image.sh` does, so jam takes the revision without the git index, and only then write the file when it differs.
+- **Limits:** a path that `jam-r5-raw.sh` writes after `end` (`r5_os_version.h`, `r5_whatsnew.txt`, `AboutSystem.rdef`) is recorded with the apply's content, but the script always writes those again with the time of now, so the record does no harm. Not tested: ARM64/RISC-V trees (the script is the same).
+
+## 2026-12-07 - Tracker: PDF files show their first page (#4903)
+
+- **Problem:** a PDF showed the generic document icon in Tracker, Quick Preview had nothing to show, and ShowImage could not open it. Step 1 of `docs/design/TRACKER-2027.md` (section 4, owner choice 7).
+- **What changed:**
+  - New Translation Kit add-on `PDFTranslator` (`distro/icons/pdf/`, MIT, the shape of `VideoFrameTranslator`): it reads a PDF and gives `B_TRANSLATOR_BITMAP` of the first page, 1024 pixels on the long side, white background. It honours `B_TRANSLATOR_EXT_DOCUMENT_INDEX` and adds `..._DOCUMENT_COUNT`, as the TIFF translator does, so ShowImage shows "1 / 2" and can ask for other pages. Fonts come from the system and user font folders. Calls into PDFium are serialised with one lock.
+  - Nothing changed in Tracker, the thumbnailer or Quick Preview: they already use the Translation Kit. The thumbnailer already had the red PDF label (#D63A2F, `docs/ICONS.md`).
+  - PDFium chromium/8206 (commit `9469fd74d1`, BSD-3-Clause), built by R5's own recipe in `distro/pdfium/` (pins, fetch, build, pack, patches, `COMPAT.md`) with the Haiku cross compiler, linked statically into the translator. AGG renderer. Left out: V8 and XFA (no JavaScript, no XFA forms), Skia, PartitionAlloc, the Rust codecs, and **brotli (off for now)**, so a PDF that uses brotli streams draws those parts empty. FreeType, ICU 74, libpng, libjpeg-turbo and zlib are the system libraries; HarfBuzz is 14.2.0, the same version as Writan's. lcms2, OpenJPEG, AGG, abseil, Highway, libyuv, fast_float and dragonbox are bundled.
+  - The static library and headers are the build package `pdfium_devel-8206.0-1` (role `pdfium` in `distro/packages/packages.sha256`, from the GitHub release, not in git). `scripts/pin-mesa-packages.sh` unpacks it for jam.
+  - Licences: `docs/PDFIUM-LICENSE-REPORT.md`, the texts in `LICENSES/`, `THIRD_PARTY_NOTICES.md`, `docs/LICENSING.md` and the License info page.
+- **Size:** `PDFTranslator` is 3.6 MB in the image (3,629,281 bytes; 3.2 MB stripped). It exports no PDFium symbols.
+- **Tested, run 1 (7 Dec 2026, QEMU, AMD64, one whole `build-locked.sh` build, one boot, `scripts/pdf-thumbnails-guest.sh` with `scripts/pdf-test-files.py`, `generated/pdf-qemu/`):** a folder with a one-page PDF, a two-page PDF, a broken PDF, a cut-off PDF and a text file named `.pdf`. The thumbnailer wrote `Media:Thumbnail` for both good PDFs and none for the three bad files. Quick Preview showed the first page of the poster PDF. ShowImage opened the two-page PDF on page 1 with "1 / 2". The broken PDF in Quick Preview and the cut-off PDF in ShowImage crashed nothing. Open after this run: no picture of the thumbnails, Page Down did not turn the page, and the guest hung at `hey ShowImage quit`.
+- **Tested, run 2 (7 Dec 2026, after review: one more whole build of the branch rebased on main, one boot, `generated/pdf-qemu-2/`):**
+  - **Thumbnails with the label:** both thumbnails were read back from the image after the run (`bfs_shell`, `cp -a`, the WebP of `Media:Thumbnail`). The poster PDF gives a 91x128 picture of its first page, the two-page PDF a 128x91 picture of "Page 1"; both have the red PDF label at the bottom left (`thumb-a-x4.png`, `thumb-b-x4.png`). This is the stored picture that Tracker draws, not a screenshot of the Tracker window: the enlarged folder window in the run showed an empty view, because the icons lay outside the visible part after the resize.
+  - **Page 2:** ShowImage has no Page Down binding for pages. The next page is Cmd+Right (`MSG_PAGE_NEXT`, `ShowImageWindow.cpp`), and the translator was already right: ShowImage sends a 1-based `B_TRANSLATOR_EXT_DOCUMENT_INDEX` and reads back `..._DOCUMENT_COUNT`. With Cmd+Right ShowImage showed "Page 2" with "2 / 2" (`pdf-showimage-2.png`). No code change.
+  - **The hang:** on the cut-off PDF ShowImage shows its own alert "No translator found", and `hey ShowImage quit` waits for it. The guest script now quits a program in the background and kills it after 5 seconds; the run reached its end. The last note lines were lost because the harness stops QEMU on "done" before the guest's writes reached the disk; the script now runs `sync` first (not yet run). The checks were done on the image instead: no crash report on the Desktop, no crash in the syslog, and Tracker still in the Deskbar on the last screenshot.
+- **Not proven:** a screenshot of the Tracker window with the thumbnails in it. Not tested on real hardware, ARM64 or RISC-V. Pages after the first in Quick Preview are still to come.
+- **Mistakes on the way:** the first whole build failed at the translator link on `ft_adobe_glyph_list`: a hand-written GN stub for FreeType skipped PDFium's `DEFINE_PS_TABLES_DATA`. Now a small `pkg-config` answers for the build package's FreeType and PDFium takes its normal system-FreeType path. An earlier PDFium build broke on a missing `stdint.h` because another session's jam rewrote the cross sysroot; `build-pdfium.sh` now holds the build lock.
+
+## 2026-12-07 - Skia CPU: the review findings of #4939
+
+- **Problem:** Gemini's review of Skia CPU (#4939, `docs/reviews/SKIA-CPU-CHECK-2026-12.md` on `r5/skia-cpu-review-2026-12`) found five crash or hang paths, two leaks and two cheap speed items. All nine were checked in the code and are real.
+- **What changed** (`distro/app_server/skia/`, `distro/app_server/Compositor.*`):
+  - Crash or hang: `OnGpu()`, which other windows' threads call (`skia_offscreen_sync()`, `skia_offscreen_lock_source()`), no longer leaves a lost device and no longer locks a target; only the drawing thread does, and `_LeaveLostGpu()` checks again under the lock (1). `fGpu` is read and written as one word, and the waits (`_WaitForTicket()`, `_PauseAndWait()`, `WaitForPendingWork()`) use the device read while the locks were held, so the compositor's move can no longer leave them with NULL (2). A raster surface that fails lets go of the old window buffer before that buffer is freed (3). A desktop whose own move onto the restarted shared device fails no longer abandons that device for the other desktops; the device-wide branch of `_TurnOff()` only acts on the device the others use now (4). When the restart cannot make a new device, the other desktops are told and go to Painter instead of waiting on a dead draw thread (5).
+  - Leaks: `_TurnOff()` lets go of every Skia window's buffer, surface and scratch at once, as the eviction does (6). A window that goes raster because it is larger than the device's images leaves the device: its target is removed, its recorder deleted after the run, and nothing waits for that device any more (7).
+  - Speed: a raster window's scratch surfaces cover only the area drawn and grow when needed, instead of two full-window surfaces per window (8). A gradient on a raster window no longer makes a ramp bitmap, a ramp image and a runtime shader that the C++ blend never reads; the shader is made only when the blend falls back to it (9). The mask and bitmap planes of `render_shader()` are read by the blend, so they stay.
+  - Out of scope: finding 10 (duplicated engine state, `sCpuLock` and `sTypefaceLock`).
+- **Tested (7 Dec 2026, QEMU/KVM, AMD64, 4 CPUs, 1280x800, Lavapipe with Skia CPU, own image copy, deleted afterwards; one whole `build-locked.sh` build):** a lean guest script (owner: keep the run short), about 5 minutes after Sign in.
+  - Resize of the 256-op blocker window twice while its picture drew (6.6 s per picture): window resized, no hang, no crash.
+  - `app_quit_stress` 256 (40 teams, 16 at a time): PASS, 22.9 s, hung 0, stale ServerApps 0, app_server team unchanged.
+  - `window_stress` 60 s, 4 threads: PASS, 1625 windows.
+  - app_server RAM (`listarea` every 10 s): 144 MB after Sign in, 183 MB at the peak of `window_stress`, 179 MB at the end.
+  - No crash in the syslog (the two lines are debug_server's hand-over to the shown desktop at start-up).
+- **Not proven:**
+  - The GPU failure ladder did not run in this boot. `gpu_draw_fail` only fails a Skia run with work, and Skia CPU windows put none on the device, so the switch does nothing there. A second boot with `gpu_draw_raster false` was stopped; the owner accepted the ladder run of #4939 ("gpu draw restart 1: skia cpu", then "gpu draw restarted on skia cpu"). Findings 4 and 5 need two desktops and a failing restart, which QEMU does not give.
+  - The window_stress and `app_quit_stress` 256 numbers are not compared with #4939's (another host load, a 60 s instead of a 120 s window_stress).
+  - RADV: not tested (no GPU in QEMU); the USB stick follows.
+
 ## 2026-12-07 - FAT: names that start with a dot, and no old name in other capitals after a rename or delete (#4949, #4950)
 
 - **Problem (#4949):** the FAT driver refused every name whose only dot is the first character: `.dotfile`, `.DS_Store`, `.Trashes`, `.hidden` could not be created, made as a folder, or renamed to (`Operation not supported`, `Invalid Argument`, `fat: invalid FAT file name`). Windows, macOS and Linux all write these names to FAT as long names.
@@ -127,6 +188,79 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Two equation bugs found in QEMU and fixed (7 Dec 2026):** (1) Insert, Equation and Option-Command-= did nothing. `BDocumentEdit::InsertEquation()` added the equation to the document but inserted its U+FFFC through the paste path, which looks the equation up in the temporary fragment, did not find it and dropped the character; the caret stayed at 0 and Writan never entered the equation. Now the equation goes into the fragment and the paste copies it like a pasted equation (`DocumentEdit.cpp`). (2) Typing after a built fraction went into its denominator (a/b, Space, x^2, Space gave a/(bx²)): `ToLinear()` wrote a fraction followed by a letter without a separator, so building up again read them as one operand. Now any structure ending in a bare operand gets a space before a letter, digit or period, as scripts already did (`EquationTree.cpp`). A host check of 18 structure kinds followed by `x`, `2`, `.5` and `,3` reads back the same except the limit, which becomes a function applied to the letter, as in Word (#4957).
 - **Final run (7 Dec 2026, head of #4937, one boot, QEMU KVM, own image copy):** the hostile set gives 56 ok and no FAIL, including the new `insert equation` (field in the text, caret after it) and `equation typing` (a/b, x², α side by side); fuzz odt 376175, docx 149051, rtf 588729, r5doc 4018947 tries, 0 hung. Screenshots: Insert, Equation (sent as `qieq` to the window) and then typing a/b, x^2 and \alpha builds up to a/b x² α; Escape, Return and Option-Command-= start a second equation where y^3 becomes y³. The host was loaded by other sessions' builds and QEMUs: in this run the shots of `equation.docx`, the cut matrix and the empty equation's hint were taken before the window was drawn (the guest now waits longer). Those three were seen in the earlier runs of the same day: the quadratic formula drawn with a fraction, root and power, the matrix note, and "Type equation here.".
 - **Not tested:** the Equation tab's structures and formulas, editing an equation opened from a file, ODT equations made by LibreOffice, printing an equation (#4956); ARM64 and RISC-V. Open limits: #4955 (a very tall matrix), #4957.
+
+
+## 2026-12-07 - File cache read-ahead: rerun with the out-of-memory killer
+
+- Rerun 4 (7 Dec 2026): this branch with main and #4951 merged in, so with
+  the killer that stops when closing cannot help. One whole build with
+  `scripts/build-locked.sh`, one boot in QEMU (KVM, 12 CPUs, 4 GB,
+  Lavapipe), `scripts/speed2-measure.py --label main-4951`. Up to two other
+  QEMUs of the #4951 tests ran on the host at the same time, so the times
+  are slower and are not compared. Not the reference machine.
+  - The run finished ("speed2: done"). app_server stayed team 136 from start
+    to end, and no program entered the debugger.
+  - `app_quit_stress` with the picture blocker: PASS, 150 of 150 teams in
+    325.4 s, no failed starts, none hung, no stale ServerApps. Without the
+    blocker: PASS, 200 of 200 in 24.5 s. Memory did not run short, so the
+    killer did not act.
+  - `window_stress`: PASS, 4,508 windows in 121.2 s.
+  - Cold copy: 198.1 s plus 2.3 s fsync. The read-ahead started about 8,190
+    reads of about 262,000 pages, the whole file, as in runs 1 to 3. Warm
+    copy: 108.8 s plus 1.5 s fsync.
+  - Not proven: why the 3.2 GB of run 3 did not appear this time (issue
+    #4962). `app_quit_stress` sizes its blocker picture by time: here 128
+    operations took 4.6 s, in the #4951 speed2 runs 256 operations took
+    10.0 s.
+  - Log: `generated/speed2/main-4951/` (not in git).
+
+- Tested: this branch at 0cac44feb55 (main with #4944 merged, plus the
+  read-ahead), built with `scripts/build-locked.sh`, one boot in QEMU (KVM,
+  12 CPUs, 4 GB, Lavapipe), `scripts/speed2-measure.py --label
+  readahead-4891-r3`. Another session's QEMU ran on the host at the same
+  time, so the times are slower than on 6 Dec and are not compared. Not the
+  reference machine.
+- Sign in, the program launches, Tracker and both 1 GB copies went through;
+  app_server stayed team 136.
+- Cold copy: 112.2 s plus 0.5 s fsync. The read-ahead started 8,193 reads
+  of 262,170 pages, the whole file, as on 6 Dec. Warm copy: 21.2 s plus
+  7.3 s fsync, with 5 read-ahead reads of 44 pages (the file was cached).
+- `app_quit_stress` did not get through, and the run stopped there
+  ("speed2 did not finish"). Zero-fill faults rose by about 810,000 pages
+  (about 3.2 GB of anonymous memory) while the read-ahead did about 300
+  reads. The out-of-memory killer of #4944 then closed 86 teams in about
+  290 s, the largest first: Tracker (34 MB), Deskbar, net_server,
+  package_daemon, the servers, `app_quit_stress` itself, and the restarted
+  servers again. None of them held the memory: the largest closable team
+  had 34 MB. The kernel did not stop this time, but at about 943 s a
+  Lavapipe thread (thread 187) crashed with a segment violation.
+- Not proven: which team held the 3.2 GB. The killer only looks at teams
+  it may close, so a protected team (app_server, registrar, input_server,
+  ...) is not in its log. That app_server grows under the `--blocker`
+  picture draw, as on 4 Dec, fits these numbers but was not measured.
+- Found with it: `app_quit_stress` counted a client that could not start
+  (`load_image` failed for lack of memory) as nothing, and printed PASS
+  with 1 team on 6 Dec. A failed start is now a FAIL, and the line says
+  how many of the launched teams finished and the first error.
+- Log: `generated/speed2/readahead-4891-r3/` (not in git).
+
+## 2026-12-07 - Kernel: the out-of-memory killer stops when closing programs cannot help (#4951)
+
+- **Problem:** in the speed2 rerun on main with #4944 included, `app_quit_stress` left about 3.2 GB in use. The killer closed 86 small teams in about 290 s (the largest was Tracker, 34 MB). None of them held the memory. Its log skipped protected teams, so the log did not say who held it.
+- **What changed** (`distro/kernel/src/system/kernel/vm/vm.cpp`, `headers/private/kernel/r5_oom.h`, R5 snippets, MIT; `docs/KERNEL.md`, "Out of memory"):
+  - **The log names the holder:** once per episode, the three largest teams (protected ones included), the memory in teams that may be closed, in all teams, and what is committed from the memory that cannot go to swap.
+  - **Gain of a close:** measured 1 s after the closed team's address space is gone. It counts the change in each memory pool plus everything reserved from it since, by anyone (`vm_try_reserve_internal()` counts every reservation it grants), minus what the largest protected team grew by.
+  - **The killer stops closing teams** in three cases: a protected team took what a close gave back (it stays the holder while it is the largest team); a close did not help while a protected team is the largest; three closes in a row did not help.
+  - **While memory is held:** a reservation gets `ENOMEM` at once. A fault on memory that was never reserved (a stack, `MAP_NORESERVE`) ends in SIGSEGV. A fault short of a page-mapping object, kernel waits and protected teams keep their bounded 10 s wait.
+  - **Test setting** `r5_oom_test_protect <name>` (off by default) and `oom-measure.py --protected-hog N:MB`.
+  - The notification server's Dutch texts are no longer drafts (approved by the owner).
+- **Mistake fixed in the same PR:** the first version held the memory whenever the largest protected team held more than all closable teams together, and counted only memory granted to programs that had waited. In the first protected-hog run, app_server's 837 MB was read as holding the memory, and a close was read as giving back 0 MB (the other small teams took it at once). So all 12 small teams, and a new thread whose TLS touched a fresh stack page (thread 563), got SIGSEGV. In the speed2 run that followed, the registrar crashed on the early error. Fixed in `03bdcca1ca1`: decisions on evidence only, every grant counted, protected teams keep waiting.
+- **Limits:** the 3.2 GB after `app_quit_stress` is in no team (134 MB in all teams, 218 MB committed from the memory that cannot go to swap). The killer now stops after 3 useless closes, but it cannot free that memory; issue #4962. `app_quit_stress` itself aborted on `pthread_mutex.cpp:154 mutex->owner == -1` while every reservation was refused. That happened in its own process, which the killer had not closed; the cause is not found.
+- **Tested (7 Dec 2026, WSL, AMD64):** whole build of `03bdcca1ca1` with `scripts/build-locked.sh`. QEMU/KVM on private image copies, not hardware:
+  - protected hog, 6 teams of 60 MB, swap off, 2 GB: PASS. 1 small team closed ("gave back 65 MB; protected team oom_hog grew by 64 MB"), then the killer stopped. The hog got the error (exit status 3), 5 of 6 small teams stayed alive, none got SIGSEGV, and app_server and the registrar kept their team.
+  - regression, two hogs with swap off, Dutch, 64 GB request: PASS. Exactly the 2 hogs were closed, there were 2 notifications, and app_server and the registrar kept their team.
+  - speed2, 4 GB: the killer closed Tracker, Deskbar and net_server (16, 14 and 7 MB back), then stopped by rule 3. app_server stayed team 138, and the registrar did not crash. `app_quit_stress` FAIL (2 teams in 330 s, 1 hung, 3 stale ServerApps).
+  - `0dbfb663fb7` changes only the log text and was not built on its own.
 
 
 ## 2026-12-07 - Kernel: running out of memory closes one program, not the whole system
@@ -275,3 +409,176 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** on FAT, a name whose only dot is the first character (".DS_Store", ".Trashes") cannot be made (#4949), and after a rename or delete a name in other capitals can still find the file (#4950); both are in the FAT driver and get their own fix. Tracker's in-place case rename does not depend on #4950.
 - **Not tested:** a real USB stick; the hard-link check on a file system that has hard links. Two screens, a Command-drop (the harness cannot hold a key during a drag), the timing races S2, Q2 and Q5; ARM64 and RISC-V are not built.
 - **Limits:** with Arrange automatically on, a dragged icon goes back into its place in the order (no reordering by drag, as Windows does). Resizing a folder window does not rearrange it. The Deskbar's area is Tracker's own `IsValidLocation()`; the shared work-area function for window snapping in the issue is not part of this.
+
+## 2026-12-06 - File cache read-ahead: QEMU rerun after the review fixes
+
+- Tested: this branch (head f5fdd3e89df: main with the compositor fix #4936,
+  plus the #4932 fixes F2 to F8), built with `scripts/build-locked.sh`, one
+  boot in QEMU (KVM, 12 CPUs, 4 GB, Lavapipe) with `r5_speed_stats true`,
+  `scripts/speed2-measure.py`. Not the reference machine.
+- Sign in went through. app_server stayed team 133 through the launches,
+  Tracker, both 1 GB copies and `app_quit_stress`.
+- Cold copy (a 1 GB file the host wrote before the boot, so read from the
+  disk): 39.6 s, plus 1.3 s fsync. In that copy the read-ahead started 8,193
+  reads of 262,170 pages in all, which is the whole file (262,144 pages).
+- Warm copy (a 1 GB file the guest had just written): 3.5 s, plus 7.3 s
+  fsync. The file was in the cache: 5 read-ahead reads, 44 pages.
+- There is no run of the same image without the read-ahead, so these times
+  say nothing about a speed-up, and none is claimed.
+- `app_quit_stress` did not get through: in 30 s the zero-fill faults rose
+  by about 240,000 pages (about 1 GB of anonymous memory, while the read-ahead
+  did 19 reads), a client failed to start ("Failed to reserve 4096 bytes of
+  RAM", `malloc_init mmap1 failed`), and the kernel stopped in
+  `vm_soft_fault: failed to allocate mapping object` on a Lavapipe thread.
+  The tool printed PASS with only 1 team, which is wrong. `window_stress` did
+  not run. That memory is committed anonymous memory, which cached file
+  pages do not count against; whether the read-ahead plays any part was not
+  tested.
+- Log: `generated/speed2/readahead-4891-r2/serial.log` (not in git).
+
+## 2026-12-06 - File cache read-ahead: fixes from review #4932 (F2 to F8)
+
+- Problem: the review of #4891 (`docs/reviews/READAHEAD-4891-2026-12.md`)
+  found that the read-ahead, which now uses Haiku's `PrecacheIO` path on
+  every sequential read, brings out old errors in that path, plus smaller
+  gaps in the R5 code and the test script.
+- F2: `PrecacheIO::IOFinished()` ignored the status and rounded a short read
+  up, so a failed or cut read left zero-filled pages in the cache as file
+  data. A failed read now counts no bytes, and a partly read page is kept
+  (rest zeroed) only when that rest lies past the end of the file.
+- F3: the end of the file is read under the cache lock and the byte count is
+  clamped to it before the pages are counted, also when a truncate put it
+  below the request. The prefetch loop clamps each read to the current end
+  under the cache lock before it allocates pages. A page whose `busy_io` was
+  cleared is freed before it would be zeroed.
+- F4: no read-ahead and no prefetch read go into a cache that
+  `file_cache_disable()` turned off; checked under the cache lock.
+- F5: one CPU prints the "R5 speed" line (`atomic_test_and_set64()` on the
+  report time); `sPageFaults` is read atomically; the unused
+  `r5_speed_stats_on()` is gone.
+- F6: when the prefetch gives up for want of pages or because the cache was
+  disabled, `r5_ahead_end` goes back, so the next read tries again.
+  `file_cache_set_size()` clamps `r5_ahead_end` to the new size. The
+  read-ahead has its own loop, `r5_read_ahead_runs()`: it reserves exactly
+  the pages of one run of missing pages, without the cache lock and without
+  waiting, checks the run again under the lock, and gives every reserved
+  page to the read or back before the read starts, so no reserved page is
+  held while packagefs reads synchronously.
+- End of file (review, question 1): the end of a prefetch request is taken
+  before its offset is rounded down to a page, so a request that does not
+  start on a page boundary reaches its last page.
+- F7: the R5 snippets no longer wrap unchanged Haiku lines in
+  `r5_prefetch_vnode()`; the disk-fault counter in `vm.cpp` has the
+  indentation of its block; `r5_speed_stats_init()` and
+  `r5_read_ahead_counts()` are declared in the new private header
+  `r5_speed_stats.h` (copied by `apply-kernel-bugs.py`).
+- F8: `speed2-measure.py` takes its WSL folder from `R5_WSL_BASE` (default
+  as before), removes its whole work folder unless `--keep`, and removes the
+  1 GB temporary file also when `bfs_shell` fails.
+- F1 (the compositor) was fixed on main in #4936, which this branch now has.
+- Limits: not built and not booted yet. No speed-up is claimed.
+
+## 2026-12-06 - File cache read-ahead: review fixes, and a QEMU run that stopped at Sign in
+
+- Problem: a desk review of the read-ahead (#4891) after the merge with main
+  found three gaps. `cache_prefetch_vnode()` does nothing once 2/3 of a file
+  is cached (Haiku's rule for the mmap prefetch), so a file read from start to
+  end lost its read-ahead for the last third. The page reservation could wait
+  for free pages. The read-ahead line came only on every 256th call, so the
+  last count often never reached the syslog.
+- Changed: the body of `cache_prefetch_vnode()` is now `r5_prefetch_vnode()`
+  in `distro/kernel/src/system/kernel/cache/file_cache.cpp`. The read-ahead
+  calls it without the 2/3 rule and with `vm_page_try_reserve_pages()`, so it
+  gives up instead of waiting. `cache_prefetch_vnode()` keeps Haiku's
+  behaviour. The read-ahead counters (calls that started a read, pages asked
+  from the disk) are part of the "R5 speed: faults" line that `vm.cpp` prints
+  at most every 30 s.
+- Correction to the 4 Dec entry: packagefs does use the file cache for file
+  contents (`PackageFile::DataAccessor`), so the read-ahead also applies to
+  files read from packages. packagefs reads synchronously in its io hook, so
+  there the read-ahead decompresses up to 128 KiB in the reading thread. The
+  locking was checked for BFS, FAT, exFAT, NTFS, iso9660, UDF, ext2, btrfs,
+  nfs4 and packagefs: none holds a node lock around `file_cache_read()` that
+  its io hook takes again, beyond what Haiku's own synchronous path already
+  nests (nfs4).
+- Test tools: `speed2-measure.py` puts a 1 GB file on the data disk before the
+  boot, so one copy reads from the disk and not from the cache, and plants
+  `app_quit_stress` and `window_stress`. `speed2-guest.sh` logs the app_server
+  team after each phase and the counters before and after the copies.
+- Tested: built with `scripts/build-locked.sh` (merge with main 394604ff865).
+  QEMU KVM, 12 CPUs, 4 GB, two boots of the same image with
+  `r5_speed_stats true`. Both boots stopped at Sign in: app_server stopped in
+  the debugger with "reference count is negative" in the compositor
+  (boot 1 `Compositor::_WaitComposeSlot` from `Desktop::Deactivate` on the
+  desktop switch, boot 2 `Compositor::_EndSplash` on the compose thread). The
+  app_server team did not change, but the desktop froze, and the guest script
+  hung at its first app_server call. That is not the #3933 path, and the file
+  cache is not on it. Read-ahead during the boot and Sign in: 517 reads,
+  about 9,380 pages (about 37 MB), in both boots.
+- Limits: the 1 GB copies, `app_quit_stress` and `window_stress` did not run,
+  so there is no copy time and no speed-up is claimed. Not checked whether
+  main without the read-ahead hits the same compositor error. Not run on the
+  reference machine. ARM64 and RISC-V not built. After the hard stop of boot
+  1, boot 2 logged two BFS index warnings ("Could not find value in index").
+
+## 2026-12-04 - File cache reads ahead on a sequential read
+
+- Problem: a sequential read filled only the pages the caller asked for.
+  `cache_prefetch_vnode()` added the size to the offset in a signed `off_t`,
+  so a size of `~0UL` wrapped and was never clamped to the file.
+- What changed: `file_cache_read()` remembers in `file_cache_ref` where the
+  last read of the file ended (`r5_next_read`) and how far the read-ahead has
+  gone (`r5_ahead_end`). A read that continues the previous one and crosses
+  into the last half of that window starts an asynchronous read of the next
+  128 KiB. A file read in small pieces costs one read-ahead per 128 KiB, not
+  one per read. The read-ahead runs after `cache_io()` returns, with no cache
+  lock and no page reservation held, and is skipped when free pages are
+  already low. The prefetch size is clamped to the bytes left in the file
+  before it is rounded to pages. `r5_speed_stats` counts disk, zero and
+  copy-on-write faults, and the read-ahead calls. It is off unless the kernel
+  settings say `r5_speed_stats true`. The file is read once when the file
+  cache finishes init, not on the fault path. `scripts/speed2-measure.py` is
+  the QEMU timing run. `launch_speedup` stays out of the image: Haiku removed
+  it in 2006 because it reads whole files while the program waits, and it
+  does not link (`node_ref` is in `libbe`).
+- First read: no read-ahead on the first read of a file, also not at offset
+  0. Tracker, the MIME sniffer and the icon code open many files and read only
+  the first few KiB. A 128 KiB read-ahead for each would multiply the disk
+  reads when a big folder opens. A file that is read on gets its read-ahead
+  from the second read in a row. One large first read needs none.
+- Review fixes (same day, before merge): the first version started the
+  read-ahead inside `do_cache_io()` after every sequential read, so each small
+  read reserved pages and called `vfs_get_vnode_cache()` even when the next
+  128 KiB was already cached. It unlocked the cache in the middle of that
+  function while its own page reservation was still held. It used
+  `last_access`, which starts at 0 and is only updated when a read misses the
+  cache, so the first read at offset 0 counted as sequential and cached reads
+  stopped counting. The R5 lines in `file_cache.cpp` and `vm.cpp` were not all
+  inside SPDX snippets.
+- Tested (QEMU, KVM, host CPU, 12 CPUs, 4 GB, `scripts/speed2-measure.py`,
+  one `scripts/build-locked.sh` build with this branch and the Tracker
+  directory batch, and one of the base `d7eaa88`): the base booted twice and
+  ran the whole guest script (three programs started and quit twice, 1000
+  files made, walked and copied, two Tracker windows on them opened and
+  closed, StyledEdit opened and closed three more times); `app_server` stayed
+  up both times. This branch booted once, counted 12800 read-aheads, and then
+  `app_server` stopped in the debugger shortly after the desktop came up:
+  `double free` in `BTokenSpace::RemoveToken()` from `remove_view_tokens()`
+  in the `ServerWindow` destructor. That is the open app_server bug GitHub
+  #3933 (Haiku #20293, double free when windows close), the same place as the
+  first boot of the first version. No path from the read-ahead to that heap
+  error was found: the read-ahead uses the `PrecacheIO` path that mmap
+  prefetch already uses, and `app_server` and `libbe` load from packagefs,
+  which does not use the file cache. Two crashes with read-ahead against two
+  clean boots without it is not proof either way; it may only change the
+  timing of the window race.
+- Limits: not run on the reference machine. The 1 GB file copy did not run
+  (the guest script's mount check used `mount`, which does not list volumes
+  here, and the test account could not write to the data disk; both are fixed
+  in the scripts, not re-run). No before/after speed number. ARM64 and RISC-V
+  were not built.
+- Test scripts: `speed2-guest.sh` finds the data disk through `speed2
+  volumes`, closes the two Tracker windows, opens and closes StyledEdit three
+  more times, and reports app_server lines from the syslog and whether
+  `app_server` still runs. The mount job makes the data disk writable for the
+  test account.

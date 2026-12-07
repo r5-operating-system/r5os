@@ -460,6 +460,38 @@ SkiaDrawingEngine::Raster()
 }
 
 
+SkiaGpu*
+SkiaDrawingEngine::_GpuNow() const
+{
+	// a SkiaGpu is never deleted while windows live (a left device stays
+	// in place), so a pointer read once stays valid
+	return __atomic_load_n(&fGpu, __ATOMIC_ACQUIRE);
+}
+
+
+void
+SkiaDrawingEngine::_SetGpu(SkiaGpu* gpu)
+{
+	__atomic_store_n(&fGpu, gpu, __ATOMIC_RELEASE);
+}
+
+
+/*!	7 Dec 2026 (review of #4939, finding 1): what the other windows' threads
+	ask. _Gpu() may leave a lost device, which locks the target: from
+	skia_offscreen_lock_source() (reader's lock and the track lock held)
+	that could deadlock, and two threads could both leave. A lost device
+	is shut down, so this answers false for it without leaving it.
+*/
+bool
+SkiaDrawingEngine::OnGpu() const
+{
+	if (fRaster)
+		return fOnGpu;
+	SkiaGpu* gpu = _GpuNow();
+	return fOnGpu && gpu != NULL && !gpu->IsShutDown();
+}
+
+
 bool
 SkiaDrawingEngine::_Gpu() const
 {
@@ -468,27 +500,38 @@ SkiaDrawingEngine::_Gpu() const
 	// to the screen, which turns fOnGpu off (FrameBufferChanged()).
 	if (fRaster)
 		return fOnGpu;
-	// 7 Dec 2026 (audit 3.1): on the thread that draws into it
-	if (fWindowInterface == NULL && fPixelBitmap != NULL && fGpu != NULL
-		&& fGpu->Abandoned())
+	// 7 Dec 2026 (audit 3.1): on the thread that draws into it; other
+	// threads ask OnGpu()
+	SkiaGpu* gpu = _GpuNow();
+	if (fWindowInterface == NULL && fPixelBitmap != NULL && gpu != NULL
+		&& gpu->Abandoned())
 		const_cast<SkiaDrawingEngine*>(this)->_LeaveLostGpu();
-	if (fRaster)
-		return fOnGpu;
-	return fOnGpu && fGpu != NULL && !fGpu->IsShutDown();
+	return OnGpu();
 }
 
 
 void
 SkiaDrawingEngine::_LeaveLostGpu()
 {
-	if (fTarget == NULL || !fTarget->Lock())
+	SkiaGpu* gpu = _GpuNow();
+	if (fTarget == NULL || fRaster || gpu == NULL || !gpu->Abandoned())
 		return;
+	// outside the target's lock: RemoveTarget() waits for a run that
+	// delivers to the target, and that delivery takes the target's lock
+	gpu->RemoveTarget(fTarget);
+	if (!fTarget->Lock())
+		return;
+	// (review of #4939, finding 1) checked again under the lock
+	if (fRaster || _GpuNow() != gpu) {
+		fTarget->Unlock();
+		return;
+	}
 	int32 left = fTarget->Left();
 	int32 top = fTarget->Top();
-	fGpu->RemoveTarget(fTarget);
 	fTarget->LeakGpu();
 	fTarget->SetGpu(NULL);
-	fGpu = NULL;
+	_SetGpu(NULL);
+	atomic_set(&fWaitLater, 0);
 	fRaster = true;
 	fOnGpu = false;
 	fSkia->LeakGpu();
@@ -505,23 +548,27 @@ SkiaDrawingEngine::_LeaveLostGpu()
 void
 SkiaDrawingEngine::MoveToGpu(SkiaGpu* gpu)
 {
-	if (fTarget == NULL || fWindowInterface == NULL || !fTarget->Lock())
+	if (fTarget == NULL || fWindowInterface == NULL)
 		return;
-	if (fGpu != NULL)
-		fGpu->RemoveTarget(fTarget);
+	// outside the target's lock, as in _LeaveLostGpu()
+	SkiaGpu* old = _GpuNow();
+	if (old != NULL)
+		old->RemoveTarget(fTarget);
+	if (!fTarget->Lock())
+		return;
 	// the old device's objects stay with it
 	fTarget->LeakGpu();
 	fSkia->LeakGpu();
 	// a window that was raster stays raster
 	bool raster = fRaster || gpu == NULL || (sRaster && gpu->OnCpu());
 	fTarget->SetGpu(raster ? NULL : gpu);
-	fGpu = raster ? NULL : gpu;
+	_SetGpu(raster ? NULL : gpu);
 	fRaster = raster;
 	fOnGpu = false;
 	atomic_set(&fWaitLater, 0);
 	fTarget->Unlock();
-	if (fGpu != NULL)
-		fGpu->AddTarget(fTarget);
+	if (!raster)
+		gpu->AddTarget(fTarget);
 }
 
 
@@ -552,9 +599,21 @@ SkiaDrawingEngine::SwitchToRaster()
 {
 	if (fRaster || fTarget == NULL || fWindowInterface == NULL)
 		return;
-	if (!fTarget->Lock())
+	// 7 Dec 2026 (review of #4939, finding 7): the run leaves the target
+	// alone from now on (outside the target's lock, as in
+	// _LeaveLostGpu()); its recorder goes (SkiaTarget::MakeRaster()), and
+	// nothing waits for this device any more
+	SkiaGpu* gpu = _GpuNow();
+	if (gpu != NULL)
+		gpu->RemoveTarget(fTarget);
+	if (!fTarget->Lock()) {
+		if (gpu != NULL)
+			gpu->AddTarget(fTarget);
 		return;
-	fTarget->MakeRaster();
+	}
+	fTarget->SetGpu(NULL);
+	_SetGpu(NULL);
+	atomic_set(&fWaitLater, 0);
 	fRaster = true;
 	// the mask shader the painter keeps was made for the GPU image
 	fSkia->SetTarget(NULL);
@@ -568,8 +627,9 @@ SkiaDrawingEngine::_Wake()
 {
 	if (fRaster)
 		return;
-	if (fGpu != NULL && fOnGpu)
-		fGpu->Wake();
+	SkiaGpu* gpu = _GpuNow();
+	if (gpu != NULL && fOnGpu)
+		gpu->Wake();
 }
 
 
@@ -633,30 +693,33 @@ SkiaDrawingEngine::_Throttle(int64* _ticket)
 	timeout made every timeout wait for one more whole run.
 */
 void
-SkiaDrawingEngine::_WaitForTicket(int64 ticket, bool inside)
+SkiaDrawingEngine::_WaitForTicket(SkiaGpu* gpu, int64 ticket, bool inside)
 {
 	static const bigtime_t kStuckWait = 5000000;
-	if (fGpu == NULL || fTarget->IsLockedByCaller() || fGpu->IsRunThread())
+	// 7 Dec 2026 (review of #4939, finding 2): gpu was read where fGpu
+	// could not change; without the locks the compositor's move can set
+	// fGpu to NULL. A device left meanwhile ends the wait at once.
+	if (gpu == NULL || fTarget->IsLockedByCaller() || gpu->IsRunThread())
 		return;
 	if (ticket == 0)
-		ticket = fGpu->AskTicket();
-	if (fGpu->TicketDone(ticket))
+		ticket = gpu->AskTicket();
+	if (gpu->TicketDone(ticket))
 		return;
 	SkiaGpu::Profile(inside ? SkiaGpu::kCountThrottleWaitInside
 		: SkiaGpu::kCountThrottleWait);
 	bigtime_t start = system_time();
 	status_t status;
 	while (true) {
-		int64 done = fGpu->DoneTicket();
-		status = fGpu->WaitTicket(ticket, kStuckWait);
-		if (status != B_TIMED_OUT || fGpu->DoneTicket() == done)
+		int64 done = gpu->DoneTicket();
+		status = gpu->WaitTicket(ticket, kStuckWait);
+		if (status != B_TIMED_OUT || gpu->DoneTicket() == done)
 			break;
 	}
 	SkiaGpu::Profile(SkiaGpu::kTimeThrottleWait, system_time() - start);
 	if (status == B_OK || !fTarget->Lock())
 		return;
 	size_t pending = fTarget->PendingBytes();
-	if (pending > fGpu->PendingLimit()) {
+	if (pending > gpu->PendingLimit()) {
 		fTarget->SetThrottleOff();
 		syslog(LOG_INFO, "app_server: gpu draw wait for the GPU ended "
 			"without a run (%s), %zu MB pending\n", strerror(status),
@@ -681,13 +744,15 @@ bool
 SkiaDrawingEngine::_PauseAndWait(int64 ticket)
 {
 	const skia_pause_hook* hook = sPauseHook;
-	if (hook == NULL || fGpu == NULL || fTarget->IsLockedByCaller()
-		|| fGpu->IsRunThread())
+	// read while the message's locks are still held (finding 2)
+	SkiaGpu* gpu = _GpuNow();
+	if (hook == NULL || gpu == NULL || fTarget->IsLockedByCaller()
+		|| gpu->IsRunThread())
 		return false;
 	// no second pause from a drawing call of the hook itself
 	sPauseHook = NULL;
 	hook->release(hook->cookie);
-	_WaitForTicket(ticket, true);
+	_WaitForTicket(gpu, ticket, true);
 	hook->acquire(hook->cookie);
 	sPauseHook = hook;
 	sPauseSince = system_time();
@@ -712,8 +777,9 @@ void
 SkiaDrawingEngine::_YieldIfLong()
 {
 	const skia_pause_hook* hook = sPauseHook;
+	SkiaGpu* gpu = _GpuNow();
 	if (hook == NULL || fTarget->IsLockedByCaller()
-		|| (fGpu != NULL && fGpu->IsRunThread()))
+		|| (gpu != NULL && gpu->IsRunThread()))
 		return;
 	bigtime_t now = system_time();
 	if (now - sPauseSince < kYieldAfter)
@@ -747,15 +813,17 @@ SkiaDrawingEngine::WaitForPendingWork()
 {
 	if (atomic_get_and_set(&fWaitLater, 0) == 0)
 		return;
-	if (!fOnGpu || fGpu == NULL || !fTarget->Lock())
+	if (!fOnGpu || fRaster || !fTarget->Lock())
 		return;
+	// under the target's lock, where MoveToGpu() sets it (finding 2)
+	SkiaGpu* gpu = _GpuNow();
 	int64 ticket = fTarget->SnapTicket();
-	bool over = !fTarget->ThrottleOff()
-		&& fTarget->PendingBytes() > fGpu->PendingLimit();
+	bool over = gpu != NULL && !fRaster && !fTarget->ThrottleOff()
+		&& fTarget->PendingBytes() > gpu->PendingLimit();
 	fTarget->Unlock();
 	if (!over)
 		return;
-	_WaitForTicket(ticket, false);
+	_WaitForTicket(gpu, ticket, false);
 	// what was drawn meanwhile goes into the next run
 	_Wake();
 }
@@ -773,9 +841,10 @@ SkiaDrawingEngine::Finish(bigtime_t timeout)
 		}
 		return B_OK;
 	}
-	if (!fOnGpu || fGpu == NULL)
+	SkiaGpu* gpu = _GpuNow();
+	if (!fOnGpu || gpu == NULL)
 		return B_OK;
-	return fGpu->Finish(timeout);
+	return gpu->Finish(timeout);
 }
 
 
@@ -822,8 +891,9 @@ SkiaDrawingEngine::FrameBufferChanged()
 	}
 
 	HWInterface* card = GraphicsCard();
+	SkiaGpu* device = _GpuNow();
 	bool gpu = card != NULL && card == fWindowInterface
-		&& (fRaster || (fGpu != NULL && !fGpu->IsShutDown()));
+		&& (fRaster || (device != NULL && !device->IsShutDown()));
 	if (!fTarget->Lock())
 		return;
 	if (gpu) {
@@ -834,6 +904,9 @@ SkiaDrawingEngine::FrameBufferChanged()
 			gpu = fTarget->SetSurface(buffer->Width(), buffer->Height(),
 				fWindowInterface->Left(), fWindowInterface->Top(),
 				(const uint8*)buffer->Bits(), buffer->BytesPerRow());
+			// 7 Dec 2026 (review of #4939, finding 3): a raster surface
+			// that failed wraps nothing any more (_SetRasterSurface()), so
+			// the old buffer's reference can go
 			((WindowTarget*)fTarget)->SetBuffer(buffer,
 				fWindowInterface->Left(), fWindowInterface->Top());
 			if (!gpu && fRaster) {
@@ -846,7 +919,7 @@ SkiaDrawingEngine::FrameBufferChanged()
 				// never Painter for this one window while the others draw
 				// on the GPU (decision 1): the whole desktop switches
 				// (decision 8); until then this window draws nothing
-				fGpu->ReportFailure("window image");
+				device->ReportFailure("window image");
 				gpu = true;
 			}
 		}

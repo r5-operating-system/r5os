@@ -8,7 +8,7 @@
 # Run it from Windows (Git Bash) with gh signed in; it does not run git and
 # does not commit. Ask the owner before publishing (AGENTS.md).
 #
-#   scripts/publish-package.sh <file.hpkg|file.tar.xz> <image|skia|base|vbox>
+#   scripts/publish-package.sh <file.hpkg|file.tar.xz> <image|skia|pdfium|base|vbox>
 #
 # A line for the same package name and role is replaced, so the pin moves
 # to the new version. An existing release with a different asset stops.
@@ -18,12 +18,12 @@ LIST="$ROOT/distro/packages/packages.sha256"
 REPO=r5-operating-system/r5os
 
 if [[ $# -ne 2 ]]; then
-	echo "usage: $0 <file.hpkg> <image|skia|base>" >&2
+	echo "usage: $0 <file.hpkg> <image|skia|pdfium|base>" >&2
 	exit 2
 fi
 src="$1"
 role="$2"
-case "$role" in image|skia|base|vbox) ;; *) echo "bad role $role" >&2; exit 2;; esac
+case "$role" in image|skia|pdfium|base|vbox) ;; *) echo "bad role $role" >&2; exit 2;; esac
 file="$(basename "$src")"
 [[ "$file" == *-x86_64.hpkg || "$file" == *-x86_64.tar.xz ]] || { echo "not an x86_64 hpkg or tar.xz: $file" >&2; exit 2; }
 [[ -f "$src" ]] || { echo "missing $src" >&2; exit 1; }

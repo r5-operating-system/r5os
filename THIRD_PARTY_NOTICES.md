@@ -320,6 +320,25 @@ Skia, branch `chrome/m158`, commit `707e33875fb45f2997a4d781128bec122fb777b4` (1
 
 R5 patch: `distro/skia/patches/gcc13-to-array.patch` removes `const` from the two members of one constant table in `src/ports/SkFontHost_FreeType.cpp`, because GCC 13.3's `std::to_array` cannot build it. Nothing else of Skia is changed. The licence texts, unmodified: `LICENSES/Skia-BSD-3-Clause.txt`, `LICENSES/skcms-BSD-3-Clause.txt`, `LICENSES/VulkanMemoryAllocator-MIT.txt`; the package also carries them and `AUTHORS` in `documentation/skia`. A release ships the three texts with this list and on the Licenses tab of About. No source offer is required. Skia's licence does not allow the names of Google or the contributors to be used to endorse or promote R5.
 
+### PDFium (in the PDF translator)
+
+PDFium, branch `chromium/8206`, commit `9469fd74d12d2ed03cbbf600962d95cb032bf7b9` (4 Dec 2026), built from R5's recipe `distro/pdfium` into the build-only package `pdfium_devel-8206.0-1` (`libpdfium.a` and its public headers). It is linked statically into `/system/add-ons/Translators/PDFTranslator` and nowhere else; the package itself is never installed in the image. Built with its AGG renderer; V8 (JavaScript), XFA forms, Skia, partition_alloc, brotli and the Rust codecs are left out. FreeType, ICU, zlib, libpng and libjpeg-turbo are the system's (Haiku packages, credited above). The licence report: `docs/PDFIUM-LICENSE-REPORT.md`.
+
+| Piece | Project | License |
+|---|---|---|
+| PDFium | pdfium.googlesource.com/pdfium ("Copyright 2014 The PDFium Authors" in `LICENSE`; see `AUTHORS`) | BSD-3-Clause |
+| Anti-Grain Geometry 2.3, PDFium's copy | `third_party/agg23` ("Copyright (C) 2002-2005 Maxim Shemanarev (McSeem)") | AGG 2.3 notice (`LicenseRef-AGG-2.3`; PDFium's README calls it MIT) |
+| Little CMS 2.19.1, PDFium's copy | `third_party/lcms` ("Copyright (c) 2023 Marti Maria Saguer") | MIT |
+| OpenJPEG 2.5.4, PDFium's copy | `third_party/libopenjpeg` (Université catholique de Louvain (UCL), Belgium, and the other OpenJPEG authors, 2002-2014 and later) | BSD-2-Clause |
+| Abseil | chromium.googlesource.com/chromium/src/third_party/abseil-cpp, commit `56722f9eb6` ("Copyright 2017 The Abseil Authors" in its files) | Apache-2.0 |
+| Highway | google/highway, commit `2607d3b5b0` ("Copyright 2020 Google LLC" in its files) | Apache-2.0 |
+| libyuv | libyuv, commit `1e2e3a3599` ("Copyright 2011 The LibYuv Project Authors") | BSD-3-Clause, with its patent grant (`PATENTS`) |
+| fast_float 8.3 | fastfloat/fast_float, commit `42f254836e` ("Copyright (c) 2021 The fast_float authors"), header only | MIT (offered as MIT, Apache-2.0 or BSL-1.0; R5 takes MIT) |
+| dragonbox 1.1.3 | jk-jeon/dragonbox, commit `beeeef91cf` ("Copyright 2020-2025 Junekey Jeon"), header only | BSL-1.0 (offered as Apache-2.0 WITH LLVM-exception or BSL-1.0; R5 takes BSL-1.0) |
+| HarfBuzz 14.2.0 (font subsetting) | the release Writan uses, `distro/third_party/harfbuzz` | MIT-Modern-Variant |
+
+R5 changes: `distro/pdfium/patches/` (`build-haiku-is-linux.patch` and `build-gcc13-c2x.patch` in Chromium's `//build`, `pdfium-allocator-compare-const.patch` in PDFium) and the GN files in `distro/pdfium/gn`, all listed in `distro/pdfium/COMPAT.md`. The licence texts, unmodified: `LICENSES/PDFium-BSD-3-Clause.txt`, `LICENSES/AGG-2.3.txt`, `LICENSES/lcms2-MIT.txt`, `LICENSES/OpenJPEG-BSD-2-Clause.txt`, `LICENSES/abseil-Apache-2.0.txt`, `LICENSES/highway-Apache-2.0.txt`, `LICENSES/libyuv-BSD-3-Clause.txt`, `LICENSES/libyuv-PATENTS.txt`, `LICENSES/fast_float-MIT.txt`, `LICENSES/BSL-1.0.txt`, and HarfBuzz's `distro/third_party/harfbuzz/COPYING`; the package also carries them in `documentation/pdfium`. No source offer is required. The BSD licences of PDFium, libyuv and OpenJPEG do not allow the names of Google, Foxit or the contributors to be used to endorse or promote R5.
+
 ### Realtek card readers (OpenBSD rtsx)
 
 Location: `distro/kernel/src/add-ons/kernel/busses/mmc/rtsx`, installed as `busses/mmc/rtsx` in the system package.
