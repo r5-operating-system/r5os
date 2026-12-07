@@ -10,6 +10,7 @@
 #include "NotificationServer.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 #include <Alert.h>
 #include <Beep.h>
@@ -84,8 +85,11 @@ r5_show_out_of_memory(const BMessage* message)
 	delete icon;
 
 	BMessage archive(kNotificationMessage);
-	if (notification.Archive(&archive) == B_OK)
-		be_app->PostMessage(&archive);
+	status_t status = notification.Archive(&archive);
+	if (status == B_OK)
+		status = be_app->PostMessage(&archive);
+	debug_printf("R5 out of memory notice: showing \"%s\": %s\n",
+		name.String(), strerror(status));
 }
 // SPDX-SnippetEnd
 

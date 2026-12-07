@@ -62,8 +62,12 @@ r5_forward_out_of_memory(void* data)
 	BMessage* message = (BMessage*)data;
 	BMessenger notificationServer(
 		"application/x-vnd.Haiku-notification_server");
-	if (notificationServer.IsValid())
-		notificationServer.SendMessage(message, (BHandler*)NULL, 5000000);
+	status_t status = notificationServer.IsValid()
+		? notificationServer.SendMessage(message, (BHandler*)NULL, 5000000)
+		: B_NAME_NOT_FOUND;
+	debug_printf("R5 out of memory notice: team %" B_PRId32
+		" passed to the notification server: %s\n",
+		message->GetInt32("team", -1), strerror(status));
 	delete message;
 	return B_OK;
 }
