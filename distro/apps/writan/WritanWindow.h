@@ -19,6 +19,9 @@
 
 
 class BFilePanel;
+namespace Writan {
+class SavePanel;
+}
 class BMenu;
 class BMenuBar;
 class BMenuField;
@@ -106,7 +109,7 @@ private:
 			status_t			_Save();
 			void				_SaveAs();
 			status_t			_SaveTo(const entry_ref& directory,
-									const char* name);
+									const char* name, uint32 format = 0);
 			status_t			_WriteFile(const entry_ref& ref,
 									uint32 format);
 			status_t			_Write(const entry_ref& ref, uint32 format);
@@ -246,7 +249,7 @@ private:
 			BMenu*				fFontMenu;
 			BMenu*				fSizeMenu;
 
-			BFilePanel*			fSavePanel;
+			Writan::SavePanel*	fSavePanel;
 			BFilePanel*			fImagePanel;
 			int32				fLastObject;
 			BMenu*				fTableMenu;

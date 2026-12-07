@@ -26,6 +26,7 @@ local sources =
 	FontFiles.cpp
 	PageView.cpp
 	Preferences.cpp
+	SavePanel.cpp
 	WritanApp.cpp
 	WritanSettingsWindow.cpp
 	WritanWindow.cpp

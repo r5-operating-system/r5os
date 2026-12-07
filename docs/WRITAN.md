@@ -28,9 +28,15 @@ No string patch of Haiku C++. The layout test `WritanLayoutTest`
 - Every file goes through `BTranslatorRoster`. Writan has no reader or writer
   of its own. The base format is the Document Kit's (`R5DC`, a 16-byte
   header and a flattened `BMessage`); Writan reads it directly.
-- The default format is ODT. Save as picks the format by the extension the
-  person types (`.odt`, `.docx`, `.rtf`, `.txt`, `.r5doc`); no extension
-  gives ODT and adds `.odt`. DOCX becomes the default once the DOCX
+- The default format is ODT. Save as has a Format menu on the save panel
+  (`SavePanel.cpp`, the shape of Haiku's Icon-O-Matic save panel): it lists
+  the formats a translator writes, plus the R5 document, and starts at the
+  file's own format, else at the format chosen last (`save format` in the
+  settings). Choosing one puts its extension on the name; on Save the menu
+  picks the writer and replaces a known extension the person typed. Without
+  the menu (a panel Writan does not know) the extension picks the format
+  (`.odt`, `.docx`, `.rtf`, `.txt`, `.r5doc`); no extension gives ODT and
+  adds `.odt`. DOCX becomes the default once the DOCX
   translator is mature enough (owner, 3 Dec 2026).
 - Save writes back in the format the file was opened in. When no translator
   writes that format, Save opens Save as.

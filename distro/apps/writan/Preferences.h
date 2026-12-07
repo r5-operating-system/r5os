@@ -49,6 +49,9 @@ struct WritanPreferences {
 	bool			smartQuotes;
 	std::vector<std::pair<BString, BString> > autoCorrectEntries;
 	std::vector<BString> autoCorrectRemoved;
+	// Save as: the format chosen last in the save panel's Format menu (a
+	// translator type, or R5_DOCUMENT_FORMAT); ODT at first.
+	int32			saveFormat;
 
 					WritanPreferences();
 
