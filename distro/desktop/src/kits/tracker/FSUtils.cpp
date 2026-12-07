@@ -756,7 +756,7 @@ MoveBackOne(const MoveBackItem& item)
 	// touched; then it gets its name and the folder goes.
 	char stagingName[B_FILE_NAME_LENGTH];
 	snprintf(stagingName, sizeof(stagingName), ".r5-undo-%" B_PRId32 "-%"
-		B_PRIdBIGTIME, find_thread(NULL), system_time());
+		B_PRIdBIGTIME ".tmp", find_thread(NULL), system_time());
 	BDirectory staging;
 	status = parent.CreateDirectory(stagingName, &staging);
 	if (status != B_OK)
@@ -1815,7 +1815,7 @@ CopyFileChecked(BEntry* srcFile, StatStruct* srcStat, BDirectory* destDir,
 	if (replacing) {
 		// short, so a long name still fits; unique per copy thread
 		snprintf(copyName, sizeof(copyName), ".r5-replace-%" B_PRId32 "-%"
-			B_PRIdBIGTIME, find_thread(NULL), system_time());
+			B_PRIdBIGTIME ".tmp", find_thread(NULL), system_time());
 	}
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin
@@ -2634,7 +2634,7 @@ MoveItem(BEntry* entry, BDirectory* destDir, BPoint* loc, uint32 moveMode,
 			strlcpy(finalName, name, sizeof(finalName));
 			if (replaceLink) {
 				snprintf(name, sizeof(name), ".r5-link-%" B_PRId32 "-%"
-					B_PRIdBIGTIME, find_thread(NULL), system_time());
+					B_PRIdBIGTIME ".tmp", find_thread(NULL), system_time());
 			} else {
 				BString suffix(" ");
 				suffix << B_TRANSLATE_COMMENT("link", "filename link");

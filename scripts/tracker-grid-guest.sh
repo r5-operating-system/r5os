@@ -408,7 +408,10 @@ if [ $fatwrite = yes ]; then
 	mkdir -p /boot/home/fl
 	echo old > /boot/home/mnt/fat/lk.txt; echo new > /boot/home/fl/lk.txt
 	open /boot/home/fl; sleep 5
-	note "O1 link: $($tc select fl /boot/home/fl/lk.txt) $($tc link fl /boot/home/mnt/fat)"
+	# a busy Tracker may answer later than trcopy waits: one more try
+	sel=$($tc select fl /boot/home/fl/lk.txt)
+	case "$sel" in *"No error"*) ;; *) sleep 5; sel="$sel, again: $($tc select fl /boot/home/fl/lk.txt)";; esac
+	note "O1 link: $sel $($tc link fl /boot/home/mnt/fat)"
 	note "O1 asks: $(asking)"
 	note "$($tc answer 3)"; sleep 6
 	shot fo-link-on-fat

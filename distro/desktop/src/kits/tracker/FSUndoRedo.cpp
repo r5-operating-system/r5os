@@ -807,7 +807,7 @@ FSRenameEntry(BEntry& entry, const char* name)
 
 	BString temp;
 	for (int32 i = 0; i < 100; i++) {
-		temp.SetToFormat(".r5-rename-%" B_PRId32 "-%" B_PRId32,
+		temp.SetToFormat(".r5-rename-%" B_PRId32 "-%" B_PRId32 ".tmp",
 			find_thread(NULL), i);
 		if (!folder.Contains(temp.String()))
 			break;
