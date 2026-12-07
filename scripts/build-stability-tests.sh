@@ -20,6 +20,8 @@
 #                                  Login (root; scripts/qemu-mount-owner.py)
 #   ether_ioctl_test               ethernet ioctls with user buffers (SMAP,
 #                                  scripts/ether-ioctl-guest.sh)
+#   efi_boot_test                  the firmware boot entry and BootNext
+#                                  (root; scripts/efi-boot-root.sh)
 # They link against the libraries of the last jam in the shared tree, so
 # build the image first. The programs are not part of the image; copy them
 # into a private image copy with bfs_shell.
@@ -59,6 +61,12 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/account_fixture" \
 	-I"$WIN/distro/admin" \
 	"$WIN/distro/tests/login/account_fixture.cpp" \
+	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5admin.so | head -1)")" \
+	-lbe -lr5admin
+"$CXX" -O2 -Wall -o "$OUT/efi_boot_test" \
+	-I"$WIN/distro/admin" -I"$HAIKU/headers/private/drivers" \
+	-I"$HAIKU/headers/os/drivers" -I"$HAIKU/headers/private/storage" \
+	"$WIN/distro/tests/kernel/efi_boot_test.cpp" \
 	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5admin.so | head -1)")" \
 	-lbe -lr5admin
 ls -l "$OUT"

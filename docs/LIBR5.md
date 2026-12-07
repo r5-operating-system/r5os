@@ -813,9 +813,37 @@ Since November 2026 every one of these calls reaches Login through `r5_admin_sen
 | `r5_admin_suggest_login_name(realName, name, size)` | Added 7 Dec 2026, at the end of `<R5Admin.h>`. A login name from a real name: the first word, small ASCII letters and digits, at most 24 characters ("Ada Lovelace" gives "ada"). `B_OK`, or `B_BAD_VALUE` with an empty `name` when there is no letter. It does not look whether the name is taken: Settings adds a number when it is (`account_suggest_username()`); the installer does not, because the accounts of the new disk are not the live system's |
 | `r5_admin_valid_real_name(realName)` | Added 7 Dec 2026, at the end of `<R5Admin.h>`. The one rule for a real name ("Your name"), a field of the passwd file: at most 80 bytes, no colon, no new line, no carriage return. Empty is valid (the name is optional in Settings); `NULL` is not. Used by `sudo_server`, `AccountAdmin` (first password and a change of name) and the installer, which also needs a name that is not empty. What was checked first: `AccountAdmin` and `sudo_server` each had the same check written out |
 | `r5_admin_check_login_name(name)` | Added 7 Dec 2026 (the R5 installer), at the end of `<R5Admin.h>`. The login-name rule with the reason, so a form can say why a name is refused: `B_OK` for a valid name, `B_NAME_IN_USE` for a name kept for the system (the eight names above), `B_BAD_VALUE` for a name that breaks the format, and for `NULL`. `r5_admin_valid_login_name()` is now a wrapper: true exactly when this gives `B_OK`. It does not look whether the name is taken. The installer and Settings (Add account) show the reason under the Username field; Settings also skips such a name when it suggests one (`account_suggest_username()`) |
+
+| `r5_efi_add_boot_entry(partitionPath, loaderPath, &number)`, `r5_efi_set_boot_next(number)` | Added 7 Dec 2026, at the end. The firmware's start menu on a UEFI computer, through sudo_server. See "Firmware boot entry" below |
 | `r5_is_live_medium()` | Added 8 Dec 2026, at the end of `<R5Admin.h>`. True when this system runs from the R5 installation medium (Try R5): `/boot/system/settings/r5-live-medium` is a regular file, not a link (`lstat()`), owned by uid 0, that group and others cannot write. `distro/image/r5_late_image` puts it in the image; the installer leaves it out, so an installed R5 gives false. Sign in, `AccountAdmin`, `r5_admin_verify_password()` (an empty password) use it, and the installer's `install_full_screen()`, so the full-screen welcome screen and its Install R5 card show only on the medium. What was checked first: `R5Admin.cpp` and `AccountAdmin.cpp` each had the same check as a static, and the welcome screen had none (independent review of #5023) |
 
 Services: Login (accounts, unlock, relock, clock, time zone, driver blocking and driver settings; its normal messenger only answers the query) and bluetooth_server (`BT_MSG_R5_SET_RADIO`, administrator or grant; `BT_MSG_R5_AUDIO_*`, uid 0) and the power service (`kMsgPowerSetSettings`, through `BPowerRoster::SetSettings()`). Since 2 Dec 2026 they take a change only from uid 0 or a team with a grant (`r5_admin_sender_elevated()`), and Login also answers the administrator prompt (`'r5ev'`, `'r5es'`). The R5Book page is `docs/r5book/admin-kit.html`.
+
+## Firmware boot entry
+
+Added 7 Dec 2026 in `libr5admin.so`, `<R5Admin.h>`, for the installer (`docs/design/INSTALLER.md`, step 3). Two quiet C calls: the work is done by sudo_server (uid 0) after an admin request, so a program never touches the firmware itself. Only uid 0 or a program with a Yes from the administrator prompt (`BAdminKit::BAdminRequest`) gets `B_OK`; anyone else gets `B_NOT_ALLOWED`.
+
+| Call | What it does |
+|---|---|
+| `r5_efi_add_boot_entry(partitionPath, loaderPath, &number)` | Adds the entry "R5 Operating System" that starts `loaderPath` (NULL for `\EFI\BOOT\BOOTX64.EFI`) on the EFI system partition `partitionPath` (its device path, as `BPartition::GetPath()` gives it, `/dev/disk/.../N`), and puts it first in `BootOrder`. Every other entry stays, in its order, Windows' included. When an entry already starts that file on that partition, it is used again, so a second call adds nothing. `number` gets the entry's number. `B_BAD_TYPE` when the partition is not an EFI system partition of a GPT or MBR disk; `B_NOT_SUPPORTED` without UEFI variables after the start (a BIOS start, safe mode), and on a hybrid ISO such as the R5 USB stick, where the firmware only sees the CD view and an entry could not start it |
+| `r5_efi_set_boot_next(number)` | Starts entry `number` once at the next start (`BootNext`); the firmware forgets it after that start, so the start after it follows `BootOrder` again. `B_ENTRY_NOT_FOUND` when there is no such entry |
+
+Only `Boot####`, `BootOrder` and `BootNext` of the global GUID are written, never a Secure Boot variable; the kernel refuses everything else (`docs/EFI-RUNTIME.md`, "Boot variables from userland"). On any error every variable is as it was, and the fallback file `\EFI\BOOT\BOOTX64.EFI` still starts R5 on most computers.
+
+What was checked first: Haiku has no call for firmware variables (its EFI loader only reads them before the start), and R5's EFI module only read them. `makebootable` and the Installer's `InstallEFILoader()` write files, not variables.
+
+```cpp
+#include <R5Admin.h>
+
+BPath esp;
+efiPartition->GetPath(&esp);
+uint16 number;
+status_t status = r5_efi_add_boot_entry(esp.Path(), NULL, &number);
+if (status == B_OK)
+	status = r5_efi_set_boot_next(number);
+```
+
+Users: the Installer (after the loader is written). Test: `distro/tests/kernel/efi_boot_test.cpp`, `scripts/efi-boot-root.sh`.
 
 ## Window effects
 

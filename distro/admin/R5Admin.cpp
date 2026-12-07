@@ -8,6 +8,8 @@
 
 #include <R5Admin.h>
 
+#include <SudoProtocol.h>
+
 #include <InterfaceDefs.h>
 #include <Invoker.h>
 #include <MessageFilter.h>
@@ -1125,6 +1127,59 @@ r5_admin_check_login_name(const char* name)
 			return B_NAME_IN_USE;
 	}
 	return B_OK;
+}
+
+
+// #pragma mark - firmware boot entry (7 Dec 2026)
+
+
+static const bigtime_t kEfiTimeout = 60000000;
+	// a write to the firmware's flash can be slow
+
+
+static status_t
+efi_request(BMessage& request, BMessage& reply)
+{
+	status_t status = r5_admin_send(BMessenger(kSudoServerSignature),
+		&request, &reply, kEfiTimeout);
+	if (status != B_OK)
+		return status;
+	return reply.GetInt32("status", B_ERROR);
+}
+
+
+status_t
+r5_efi_add_boot_entry(const char* partitionPath, const char* loaderPath,
+	uint16* _number)
+{
+	if (partitionPath == NULL || _number == NULL)
+		return B_BAD_VALUE;
+	if (loaderPath == NULL)
+		loaderPath = "\\EFI\\BOOT\\BOOTX64.EFI";
+
+	BMessage request(kMsgSudoEfiAddBootEntry);
+	request.AddString("partition", partitionPath);
+	request.AddString("loader", loaderPath);
+	BMessage reply;
+	status_t status = efi_request(request, reply);
+	if (status != B_OK)
+		return status;
+
+	int32 number = reply.GetInt32("number", -1);
+	if (number < 0 || number > 0xffff)
+		return B_ERROR;
+	*_number = (uint16)number;
+	return B_OK;
+}
+
+
+status_t
+r5_efi_set_boot_next(uint16 number)
+{
+	BMessage request(kMsgSudoEfiSetBootNext);
+	request.AddInt32("number", number);
+	BMessage reply;
+	return efi_request(request, reply);
 }
 
 

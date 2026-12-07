@@ -20,6 +20,19 @@ Optional, for another round of tests with the same harness:
   STAB_DEADLINE  seconds from boot before the run is stopped
   STAB_CPU    the QEMU -cpu value instead of "host", e.g.
               "host,+smap,+smep"
+  STAB_OVMF   the OVMF code file (OVMF_CODE_4M.fd): start through UEFI on
+              q35. IMAGE is then the anyboot image (r5-os-anyboot.iso); the
+              files are planted in its BFS partition. OUT/vars.fd is a copy
+              of STAB_OVMF_VARS (default: OVMF_VARS_4M.fd beside the code
+              file), made once and kept, so a second run sees what the
+              first one wrote; delete it for fresh variables.
+  STAB_GPT    with STAB_OVMF: the EFI loader (haiku_loader.efi). IMAGE is
+              then the raw image (r5-os.image); the files are planted in
+              it, and the disk QEMU starts is OUT/gpt.img, an installed
+              disk as the installer makes it: a GUID partition map, an EFI
+              system partition (FAT32, 64 MiB, \\EFI\\BOOT\\BOOTX64.EFI) and
+              IMAGE as the BFS partition. Needs sgdisk and mtools (mformat,
+              mmd, mcopy) in WSL.
 """
 
 import json
@@ -37,11 +50,64 @@ BFS = ("/home/nickr/r5os/haiku/generated.x86_64/objects/linux/x86_64/"
 W, H = 1280, 800
 
 
+# bfs_shell's offsets of the BFS partition in an anyboot image (STAB_OVMF)
+BFS_OFFSETS = []
+
+
 def bfs(image, commands):
     text = "\n".join(commands + ["quit"]) + "\n"
-    run = subprocess.run([BFS, image], input=text, capture_output=True,
-                         text=True, timeout=180)
+    run = subprocess.run([BFS] + BFS_OFFSETS + [image], input=text,
+                         capture_output=True, text=True, timeout=180)
     return run.stdout + run.stderr
+
+
+def make_gpt_disk(image, loader, disk):
+    """An installed disk (STAB_GPT): GPT, a 64 MiB EFI system partition
+    with the loader as EFI/BOOT/BOOTX64.EFI, and "image" (raw BFS) as the
+    BFS partition. Returns the disk's path."""
+    mib = 1024 * 1024
+    esp_start, esp_size = mib, 64 * mib
+    bfs_start = esp_start + esp_size
+    bfs_size = (os.path.getsize(image) + mib - 1) // mib * mib
+    with open(disk, "wb") as handle:
+        # the backup GPT needs the last MiB
+        handle.truncate(bfs_start + bfs_size + mib)
+    subprocess.run([
+        "sgdisk", "--clear",
+        "-n", "1:%d:%d" % (esp_start // 512, (bfs_start // 512) - 1),
+        "-t", "1:EF00", "-c", "1:EFI",
+        "-n", "2:%d:%d" % (bfs_start // 512, (bfs_start + bfs_size) // 512 - 1),
+        # Haiku BFS
+        "-t", "2:42465331-3BA3-10F1-802A-4861696B7521", "-c", "2:R5",
+        disk], check=True, capture_output=True)
+    esp = "%s@@%d" % (disk, esp_start)
+    subprocess.run(["mformat", "-i", esp, "-F", "-v", "EFI", "::"],
+                   check=True, capture_output=True)
+    subprocess.run(["mmd", "-i", esp, "::/EFI", "::/EFI/BOOT"], check=True,
+                   capture_output=True)
+    subprocess.run(["mcopy", "-i", esp, loader, "::/EFI/BOOT/BOOTX64.EFI"],
+                   check=True, capture_output=True)
+    with open(image, "rb") as source, open(disk, "r+b") as target:
+        target.seek(bfs_start)
+        shutil.copyfileobj(source, target, 16 * mib)
+    return disk
+
+
+def anyboot_bfs_offsets(image):
+    """The BFS partition (MBR type 0xeb, src/tools/anyboot) as bfs_shell
+    --start-offset and --end-offset."""
+    with open(image, "rb") as handle:
+        mbr = handle.read(512)
+    if mbr[510:512] != b"\x55\xaa":
+        raise SystemExit("FAIL %s has no MBR (not an anyboot image)" % image)
+    for index in range(4):
+        entry = mbr[446 + 16 * index:462 + 16 * index]
+        if entry[4] == 0xeb:
+            start = int.from_bytes(entry[8:12], "little") * 512
+            size = int.from_bytes(entry[12:16], "little") * 512
+            return ["--start-offset", str(start),
+                    "--end-offset", str(start + size)]
+    raise SystemExit("FAIL no BFS partition in %s" % image)
 
 
 class Qmp:
@@ -122,6 +188,21 @@ def main():
         if os.path.exists(name):
             os.remove(name)
     shutil.copyfile(source, image)
+    firmware = []
+    machine = "pc,accel=kvm"
+    if os.environ.get("STAB_OVMF"):
+        code = os.environ["STAB_OVMF"]
+        template = os.environ.get("STAB_OVMF_VARS", os.path.join(
+            os.path.dirname(code), "OVMF_VARS_4M.fd"))
+        vars_copy = os.path.join(out, "vars.fd")
+        if not os.path.exists(vars_copy):
+            shutil.copyfile(template, vars_copy)
+        firmware = [
+            "-drive", "if=pflash,format=raw,readonly=on,file=" + code,
+            "-drive", "if=pflash,format=raw,file=" + vars_copy]
+        machine = "q35,accel=kvm"
+        if not os.environ.get("STAB_GPT"):
+            BFS_OFFSETS[:] = anyboot_bfs_offsets(image)
 
     stage = os.path.join(out, "stage")
     os.makedirs(stage, exist_ok=True)
@@ -206,7 +287,14 @@ def main():
 
     # STAB_DISK2: a second IDE disk (a copy), e.g. a corrupt BFS image that
     # stability-guest.sh mounts (GitHub #1719)
-    drives = ["-drive", "file=%s,format=raw,if=ide,index=0,media=disk" % image]
+    disk = image
+    if os.environ.get("STAB_OVMF") and os.environ.get("STAB_GPT"):
+        # the planted raw image becomes the BFS partition of an installed
+        # GPT disk
+        disk = make_gpt_disk(image, os.environ["STAB_GPT"],
+                             os.path.join(out, "gpt.img"))
+        print("GPT disk", disk)
+    drives = ["-drive", "file=%s,format=raw,if=ide,index=0,media=disk" % disk]
     if os.environ.get("STAB_DISK2"):
         disk2 = os.path.join(out, "disk2.img")
         shutil.copyfile(os.environ["STAB_DISK2"], disk2)
@@ -221,8 +309,8 @@ def main():
                    "-device", "nvme,serial=r5nvme0,drive=nvm0"]
     qemu = subprocess.Popen([
         "qemu-system-x86_64", "-name", "R5-stab",
-        "-machine", "pc,accel=kvm", "-cpu", os.environ.get("STAB_CPU", "host"), "-m", "4096",
-        "-smp", "4", "-display", "none"] + drives + [
+        "-machine", machine, "-cpu", os.environ.get("STAB_CPU", "host"), "-m", "4096",
+        "-smp", "4", "-display", "none"] + firmware + drives + [
         "-vga", "std", "-usb", "-device", "usb-tablet",
         "-object", "rng-random,id=rng0,filename=/dev/urandom",
         "-device", "virtio-rng-pci,rng=rng0",

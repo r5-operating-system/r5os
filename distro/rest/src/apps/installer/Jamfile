@@ -24,6 +24,7 @@ Application Installer :
 	InstallViews.cpp
 	InstallWindow.cpp
 	ProgressReporter.cpp
+	SystemCheck.cpp
 	UnzipEngine.cpp
 	WorkerThread.cpp
 
@@ -34,6 +35,15 @@ Application Installer :
 		localestub package libr5admin.so libr5security.so libr5ui.so
 		libr5icons.so
 	: Installer.rdef
+;
+
+# R5: the checks of "Install next to Windows" printed for the guest test
+# (scripts/installer-next-to-guest.sh); the image puts it in
+# non-packaged/bin (distro/UserBuildConfig).
+Application installer-check :
+	SystemCheck.cpp
+	SystemCheckTool.cpp
+	: be shared localestub [ TargetLibstdc++ ]
 ;
 
 SEARCH on <src!apps!installer>Utility.cpp = [

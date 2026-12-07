@@ -583,6 +583,7 @@ def install_efi_runtime() -> None:
     (HAIKU / "src/add-ons/kernel/generic/efi").mkdir(exist_ok=True)
     for relative in (
         "headers/os/drivers/EFI.h",
+        "headers/private/drivers/r5_efi_vars.h",
         "headers/private/kernel/boot/r5_efi_runtime.h",
         "src/system/boot/platform/efi/Jamfile",
         "src/system/boot/platform/efi/cpu.cpp",
@@ -599,6 +600,7 @@ def install_efi_runtime() -> None:
         "src/add-ons/kernel/generic/efi/efi_call_x86_64.S",
         "src/add-ons/kernel/generic/efi/arch_none.cpp",
         "src/add-ons/kernel/generic/efi/efi_test.cpp",
+        "src/add-ons/kernel/generic/efi/efi_vars.cpp",
     ):
         install_file(root / "distro/kernel" / relative, HAIKU / relative,
             "efi")
