@@ -10,6 +10,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-07 - Design: the welcome screen of the installation media matches the installer
+
+- **Problem:** the welcome screen with Try R5 and Install R5 (FirstBootPrompt) is a Haiku window with a yellow tab, a language list, a keymap menu and a theme menu. Since 7 Dec 2026 it is the only way into the new installer, which is full screen with a glass panel and the pill.
+- **What changed (design only, no code):** `docs/design/INSTALLER.md` section 1a holds the owner's choices W1 to W8, the texts and the inventory. The mockup `docs/design/installer-mockup/installer.html` has three new screens under "Welcome": `w1` (try or install), `w1l` (the pill's language list) and `w1m` (the pebble menu with Terminal and DriveSetup), each as a glass and a Safe mode picture in `screens/`. The existing screens are unchanged: rendered from this file and from `main`, n1, n1m, n4a and n7 are pixel for pixel the same.
+- **Mistake fixed:** two stray files `screens$id-glass.png` and `screens$id-safe.png` (a shell variable that was not expanded when the pictures were made) sat next to `screens/`; they are removed. Nothing referred to them.
+- **Icons (owner, 7 Dec 2026):** the cards use real Haiku icons, converted to SVG for the mockup only (`installer-mockup/haiku-icons/`): Try R5 the plain hard disk `kDriveIcon` of the disk drivers, Install R5 the Installer's application icon (W9).
+- **Limits:** the code comes after #5000 is merged, with or after installer step 2 (the pill), and after the owner's go. Not built, not run.
+
 ## 2026-12-07 - IOMMU: one stick for the Linux reference capture (#4719)
 
 - **What changed:** `scripts/hw-trace/make-trace-stick.sh` builds one stick image: a Linux live ISO with a 512 MB FAT32 partition `R5TRACE` after it, holding the capture files (LF endings). It adds the partition in a free MBR slot. Mistake on the first try: archiso's own ISO partition has type 00h, so a check on the type alone took slot 1 and overwrote it; a slot now counts as free only when all 16 bytes are 0. Stick card in `docs/design/IOMMU-RESEARCH.md` section 7 now uses this one stick.
