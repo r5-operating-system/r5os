@@ -26,6 +26,8 @@ namespace BAppearanceKit {
 
 
 static const int32 kMaxLines = 64;
+// Wide enough for any line of the note: MinSize() asks the height there.
+static const float kWidestText = 100000.0f;
 
 
 static float
@@ -277,7 +279,13 @@ BNote::MinSize()
 {
 	if (fSignIn)
 		return PreferredSize();
-	return BSize(px(160), _HeightFor(px(160)));
+	// The least height at any width (the text on as few lines as it
+	// takes); the layout raises it to the height for the real width. The
+	// height at 160 pixels was kept by Haiku's SimpleLayouter as the
+	// minimum of the row, and AlignInFrame() then centred the note in the
+	// taller row with empty room above and below (as BChoiceCard,
+	// 7 Dec 2026).
+	return BSize(px(160), _HeightFor(kWidestText));
 }
 
 

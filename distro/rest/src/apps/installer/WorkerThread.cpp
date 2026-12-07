@@ -484,6 +484,34 @@ r5_log_parameters(const char* parameters)
 }
 
 
+/*!	Deletes the children of \a partition, their own children first, in the
+	modification session that is open on its disk.
+*/
+static status_t
+r5_delete_children(BPartition* partition)
+{
+	for (int32 i = partition->CountChildren() - 1; i >= 0; i--) {
+		BPartition* child = partition->ChildAt(i);
+		if (child == NULL)
+			continue;
+		status_t status = r5_delete_children(child);
+		if (status != B_OK)
+			return status;
+		// The child is gone after DeleteChild(): what the log names is
+		// read first.
+		partition_id id = child->ID();
+		BString name(child->ContentName() != NULL ? child->ContentName()
+			: "");
+		status = partition->DeleteChild(child->Index());
+		install_log("Erase: delete partition %" B_PRId32 " (%s): %s", id,
+			name.String(), strerror(status));
+		if (status != B_OK)
+			return status;
+	}
+	return B_OK;
+}
+
+
 /*!	A new partition as DriveSetup creates one (MainWindow::_Create()): in
 	a modification session of its own, after ValidateCreateChild(), with
 	empty parameters, committed before its file system is made. \a offset
@@ -745,32 +773,62 @@ WorkerThread::_PrepareWholeDisk(partition_id deviceID, off_t minimum,
 	status = _UnmountAll(device);
 	if (status != B_OK)
 		return status;
-	device.Update();
+	// Read the disk again after the unmounts: a retry after a failed
+	// install must not work on what this object held before.
+	status = fDDRoster.GetDeviceWithID(deviceID, &device);
+	if (status != B_OK) {
+		install_log("Erase: disk %" B_PRId32 " not found again: %s", deviceID,
+			strerror(status));
+		return status;
+	}
 
-	// 1. The partition map.
+	// 1. The old partitions go first, as DriveSetup deletes a partition
+	// (MainWindow::_Delete()): their own commit. BPartition::Uninitialize()
+	// of a whole disk is not used: BMutablePartition::UninitializeContents()
+	// reads Parent()->BlockSize(), and a disk has no parent, so a second
+	// erase crashed there (QEMU, 7 Dec 2026).
+	if (device.CountChildren() > 0) {
+		R5ModificationScope scope(device);
+		if ((status = scope.InitCheck()) != B_OK) {
+			install_log("Erase: PrepareModifications: %s", strerror(status));
+			return status;
+		}
+		status = r5_delete_children(&device);
+		if (status != B_OK) {
+			install_log("Erase: delete partitions: %s", strerror(status));
+			return status;
+		}
+		// Deleting can remove part of the map before it fails.
+		changed = true;
+		status = scope.Commit();
+		install_log("Erase: commit delete partitions: %s", strerror(status));
+		if (status != B_OK)
+			return status;
+		device.Update();
+	}
+
+	// 2. The partition map, as DriveSetup initializes a disk
+	// (MainWindow::_Initialize()): ValidateInitialize(), then Initialize()
+	// on the disk as it is. The job queue removes an old map or file
+	// system first (DiskDeviceJobGenerator::_GenerateCleanupJobs()).
 	{
 		R5ModificationScope scope(device);
 		if ((status = scope.InitCheck()) != B_OK) {
 			install_log("Erase: PrepareModifications: %s", strerror(status));
 			return status;
 		}
-		bool hadMap = device.ContentType() != NULL;
-		if (hadMap) {
-			status = device.Uninitialize();
-			if (status != B_OK) {
-				install_log("Erase: Uninitialize: %s", strerror(status));
-				return status;
-			}
-		}
-		status = device.Initialize(kPartitionTypeEFI, NULL, NULL);
-		if (status != B_OK) {
-			install_log("Erase: Initialize GPT: %s", strerror(status));
+		bool hadContents = device.ContentType() != NULL;
+		BString before(hadContents ? device.ContentType() : "");
+		status = device.ValidateInitialize(kPartitionTypeEFI, NULL, NULL);
+		if (status == B_OK)
+			status = device.Initialize(kPartitionTypeEFI, NULL, NULL);
+		install_log("Erase: initialize GPT (before: \"%s\"): %s",
+			before.String(), strerror(status));
+		if (status != B_OK)
 			return status;
-		}
-		// A disk with a partition map is changed when the commit fails
-		// halfway (the old map is removed first); an empty disk only once
-		// the new map is written.
-		if (hadMap)
+		// Contents that are removed first are changed when the commit fails
+		// halfway; an empty disk only once the new map is written.
+		if (hadContents)
 			changed = true;
 		status = scope.Commit();
 		install_log("Erase: commit GPT: %s", strerror(status));

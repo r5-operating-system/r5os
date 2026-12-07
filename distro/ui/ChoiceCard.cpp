@@ -711,9 +711,10 @@ BChoiceCard::MinSize()
 	// The height is the least the card can have at any width: its text on
 	// as few lines as it takes. The layout raises it to the height for
 	// the real width (GetHeightForWidth()). Haiku's SimpleLayouter keeps
-	// the larger of the two, so the height for 200 pixels made every card
-	// as high as at 200 pixels, with empty room under its text (Installer,
-	// 7 Dec 2026).
+	// the larger of the two as the row's height, so each row was as high
+	// as the card at 200 pixels, and BLayoutItem::AlignInFrame() centred
+	// the card, at the height for its real width, in that taller row: a
+	// gray gap between the cards (Installer, 7 Dec 2026).
 	float height = _HeightFor(kWidestText);
 	return BLayoutUtils::ComposeSize(ExplicitMinSize(),
 		BSize(px(200), height));
