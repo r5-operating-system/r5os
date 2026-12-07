@@ -45,10 +45,11 @@ typeword() {
 	for c in $(echo "$1" | sed 's/./& /g'); do say "key $c"; sleep 0.3; done
 }
 # disk <name>: the test disk made by scripts/tracker-grid-root.sh (as root,
-# before Sign in) is mounted at /boot/home/mnt/<name>
+# before Sign in; the FAT disk after Sign in, for the person signed in) is
+# mounted at /boot/home/mnt/<name>
 disk() {
 	k=0
-	while [ $k -lt 60 ] && [ ! -f /boot/home/mnt/ready ]; do
+	while [ $k -lt 120 ] && ! grep -q "^$1 " /boot/home/mnt/ready 2> /dev/null; do
 		sleep 1; k=$((k + 1))
 	done
 	grep -q "^$1 ok" /boot/home/mnt/ready 2> /dev/null
@@ -401,7 +402,7 @@ note "FAT disk: $(diskstate fat)"
 fatwrite=no
 disk fat && touch /boot/home/mnt/fat/.w 2> /dev/null && fatwrite=yes
 rm -f /boot/home/mnt/fat/.w
-note "FAT disk writable for the signed-in account: $fatwrite"
+note "FAT disk writable for the signed-in account: $fatwrite (uid $(id -u), disk $(ls -ld /boot/home/mnt/fat | awk '{print $1, $3}'))"
 if [ $fatwrite = yes ]; then
 	# ---- O1: a link that replaces a file on FAT keeps the file -------------
 	mkdir -p /boot/home/fl
