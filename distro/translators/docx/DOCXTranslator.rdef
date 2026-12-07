@@ -7,10 +7,10 @@ resource app_signature "application/x-vnd.R5-DOCXTranslator";
 
 resource app_version {
 	major  = 1,
-	middle = 0,
+	middle = 1,
 	minor  = 0,
 	variety = B_APPV_FINAL,
 	internal = 0,
-	short_info = "1.0.0",
+	short_info = "1.1.0",
 	long_info = "R5 Word document translator"
 };

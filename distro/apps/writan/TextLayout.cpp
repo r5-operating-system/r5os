@@ -13,16 +13,31 @@
 #include <string.h>
 
 #include <algorithm>
+#include <map>
 
 #include <unicode/ubidi.h>
 #include <unicode/ubrk.h>
 #include <unicode/uchar.h>
+#include <unicode/unum.h>
+#include <unicode/ustring.h>
 
 
 namespace Writan {
 
 
 static const uint32_t kLineSeparator = 0x2028;
+// Check of round 8, N20: the largest inline object, in points. Its advance
+// in 26.6 units stays far inside int32_t.
+static const float kMaxObjectSize = 100000.0f;
+
+
+static float
+object_size(float value)
+{
+	if (!(value > 0))
+		return 0;
+	return std::min(value, kMaxObjectSize);
+}
 
 
 struct ParagraphLayout::Item {
@@ -32,7 +47,7 @@ struct ParagraphLayout::Item {
 	uint8_t			level;
 	hb_script_t		script;
 	FontFace*		face;
-	hb_font_t*		font;
+	FontRef			font;			// check of round 8, 2.17: held
 	float			size;
 	uint16_t		faceBits;
 	float			ascent;
@@ -117,7 +132,8 @@ ParagraphLayout::ParagraphLayout()
 	fLineLeft(0),
 	fLineRight(0),
 	fLineSkip(0),
-	fBidi(NULL)
+	fBidi(NULL),
+	fLineBidi(NULL)
 {
 }
 
@@ -128,7 +144,73 @@ ParagraphLayout::~ParagraphLayout()
 		delete fItems[i];
 	if (fBidi != NULL)
 		ubidi_close((UBiDi*)fBidi);
+	if (fLineBidi != NULL)
+		ubidi_close((UBiDi*)fLineBidi);
 }
+
+
+namespace {
+
+
+/*!	Review 5.2: the break iterators of a locale, opened once for each
+	thread and given each paragraph's text with ubrk_setText().
+*/
+struct BreakIterators {
+	std::string			locale;
+	UBreakIterator*		iterators[3];
+
+	BreakIterators()
+	{
+		iterators[0] = iterators[1] = iterators[2] = NULL;
+	}
+
+	~BreakIterators()
+	{
+		_Close();
+	}
+
+	UBreakIterator* Get(int type, const std::string& wanted,
+		const UChar* text, int32_t length)
+	{
+		static const UBreakIteratorType kTypes[3] = { UBRK_CHARACTER,
+			UBRK_WORD, UBRK_LINE };
+		if (wanted != locale) {
+			_Close();
+			locale = wanted;
+		}
+		UErrorCode error = U_ZERO_ERROR;
+		if (iterators[type] == NULL) {
+			iterators[type] = ubrk_open(kTypes[type], locale.c_str(), text,
+				length, &error);
+			if (U_FAILURE(error)) {
+				if (iterators[type] != NULL)
+					ubrk_close(iterators[type]);
+				iterators[type] = NULL;
+			}
+			return iterators[type];
+		}
+		ubrk_setText(iterators[type], text, length, &error);
+		if (U_FAILURE(error))
+			return NULL;
+		return iterators[type];
+	}
+
+private:
+	void _Close()
+	{
+		for (int i = 0; i < 3; i++) {
+			if (iterators[i] != NULL)
+				ubrk_close(iterators[i]);
+			iterators[i] = NULL;
+		}
+	}
+};
+
+
+thread_local BreakIterators sBreakIterators;
+
+
+}	// namespace
 
 
 int32_t
@@ -230,13 +312,10 @@ ParagraphLayout::_Analyse(FontFiles& fonts)
 	fGrapheme[0] = fGrapheme[length] = true;
 	fWord[0] = fWord[length] = true;
 	if (length16 > 0) {
-		UBreakIteratorType types[3] = { UBRK_CHARACTER, UBRK_WORD,
-			UBRK_LINE };
 		for (int type = 0; type < 3; type++) {
-			error = U_ZERO_ERROR;
-			UBreakIterator* iterator = ubrk_open(types[type],
-				locale.c_str(), utf16, length16, &error);
-			if (U_FAILURE(error))
+			UBreakIterator* iterator = sBreakIterators.Get(type, locale,
+				utf16, length16);
+			if (iterator == NULL)
 				continue;
 			for (int32_t b = ubrk_next(iterator); b != UBRK_DONE;
 					b = ubrk_next(iterator)) {
@@ -252,7 +331,6 @@ ParagraphLayout::_Analyse(FontFiles& fonts)
 						&& status < UBRK_LINE_HARD_LIMIT);
 				}
 			}
-			ubrk_close(iterator);
 		}
 	}
 	if (fBreaks.empty() || fBreaks.back() != length) {
@@ -299,6 +377,9 @@ ParagraphLayout::_Analyse(FontFiles& fonts)
 	int32_t runIndex = 0;
 	FontFace* previousFace = NULL;
 	Item* item = NULL;
+	// Review 5.1: the font of a run is looked up once.
+	int32_t primaryRun = -1;
+	FontFace* primary = NULL;
 	for (size_t i = 0; i < codes.size(); i++) {
 		int32_t byte = starts[i];
 		while (runIndex + 1 < (int32_t)fInput.runs.size()
@@ -307,7 +388,10 @@ ParagraphLayout::_Analyse(FontFiles& fonts)
 		const LayoutRun& run = fInput.runs[runIndex];
 		uint32_t c = codes[i];
 
-		FontFace* primary = fonts.Find(run.family.c_str(), run.face);
+		if (primaryRun != runIndex) {
+			primary = fonts.Find(run.family.c_str(), run.face);
+			primaryRun = runIndex;
+		}
 		FontFace* face = primary;
 		if (follows_base(c) && previousFace != NULL && item != NULL
 			&& item->runIndex == runIndex)
@@ -319,7 +403,8 @@ ParagraphLayout::_Analyse(FontFiles& fonts)
 			// so the text around it shapes as one.
 			face = previousFace;
 		}
-		else if (c == '\t' || c == kLineSeparator || c < 0x20) {
+		else if (c == '\t' || c == kLineSeparator || c < 0x20
+			|| run.object) {
 			if (face == NULL)
 				face = fonts.Fallback(' ', run.face);
 		} else if (face == NULL || !fonts.HasGlyph(face, c)) {
@@ -344,7 +429,7 @@ ParagraphLayout::_Analyse(FontFiles& fonts)
 			item->spacing = run.spacing;
 			item->baseline = run.position;
 			item->font = face != NULL
-				? fonts.Font(face, item->size, run.face) : NULL;
+				? fonts.Font(face, item->size, run.face) : FontRef();
 			item->ascent = item->descent = item->lineGap = 0;
 			item->simple = false;
 			fItems.push_back(item);
@@ -391,6 +476,20 @@ ParagraphLayout::_Shape(FontFiles& fonts)
 		hb_glyph_info_t* info = hb_buffer_get_glyph_infos(buffer, &count);
 		hb_glyph_position_t* position = hb_buffer_get_glyph_positions(buffer,
 			NULL);
+		const LayoutRun& layoutRun = fInput.runs[item->runIndex];
+		if (layoutRun.object) {
+			// An inline object: its own advance and height; the glyph only
+			// stands in for the caret and the selection.
+			int32_t advance = (int32_t)lroundf(
+				object_size(layoutRun.objectWidth) * 64.0f);
+			for (unsigned int g = 0; g < count; g++) {
+				position[g].x_advance = g == 0 ? advance : 0;
+				position[g].x_offset = position[g].y_offset = 0;
+			}
+			item->ascent = object_size(layoutRun.objectAscent);
+			item->descent = object_size(layoutRun.objectDescent);
+			item->lineGap = 0;
+		}
 		item->info.assign(info, info + count);
 		if (count > 0 && (item->spacing != 0 || item->baseline != 0)) {
 			int32_t seen = -1;
@@ -426,7 +525,7 @@ ParagraphLayout::_Shape(FontFiles& fonts)
 					|| nominal != info[g].codepoint))
 				simple = false;
 		}
-		item->simple = simple;
+		item->simple = simple && !layoutRun.object;
 
 		for (unsigned int g = 0; g < count; g++) {
 			int32_t cluster = info[g].cluster;
@@ -443,6 +542,36 @@ ParagraphLayout::_Shape(FontFiles& fonts)
 }
 
 
+/*!	Review 4.8: the decimal separator of `locale` (ICU's form, "" for the
+	default one), in UTF-8, as Word and LibreOffice align a decimal tab on
+	the one of the text's language.
+*/
+static std::string
+decimal_separator(const std::string& locale)
+{
+	UErrorCode status = U_ZERO_ERROR;
+	UNumberFormat* format = unum_open(UNUM_DECIMAL, NULL, 0,
+		locale.empty() ? NULL : locale.c_str(), NULL, &status);
+	if (U_FAILURE(status) || format == NULL) {
+		if (format != NULL)
+			unum_close(format);
+		return ".";
+	}
+	UChar symbol[8];
+	int32_t length = unum_getSymbol(format, UNUM_DECIMAL_SEPARATOR_SYMBOL,
+		symbol, 8, &status);
+	unum_close(format);
+	char utf8[32];
+	int32_t utf8Length = 0;
+	if (U_SUCCESS(status) && length > 0 && length < 8)
+		u_strToUTF8(utf8, sizeof(utf8), &utf8Length, symbol, length, &status);
+	if (U_FAILURE(status) || utf8Length <= 0
+		|| utf8Length >= (int32_t)sizeof(utf8))
+		return ".";
+	return std::string(utf8, utf8Length);
+}
+
+
 void
 ParagraphLayout::_CacheTabSpans()
 {
@@ -452,12 +581,25 @@ ParagraphLayout::_CacheTabSpans()
 	const char* text = fInput.text.c_str();
 	int32_t length = (int32_t)fInput.text.size();
 	int32_t advances = (int32_t)fClusterAdvance.size();
+	std::string separator;
 	for (int32_t b = 0; b < length; b++) {
 		if (text[b] != '\t')
 			continue;
+		if (separator.empty()) {
+			std::string locale = fInput.runs.empty() ? std::string()
+				: fInput.runs[0].language;
+			for (size_t i = 0; i < locale.size(); i++) {
+				if (locale[i] == '-')
+					locale[i] = '_';
+			}
+			separator = decimal_separator(locale);
+		}
+		// Review 4.8: up to the next tab or the end of the line; a line
+		// break (U+2028) ends it too.
 		int32_t end = length;
 		for (int32_t k = b + 1; k < length; k++) {
-			if (text[k] == '\t') {
+			if (text[k] == '\t' || (k + 2 < length
+					&& memcmp(text + k, "\xe2\x80\xa8", 3) == 0)) {
 				end = k;
 				break;
 			}
@@ -468,7 +610,8 @@ ParagraphLayout::_CacheTabSpans()
 		for (int32_t k = b + 1; k < end && k < advances; k++) {
 			float width = fClusterAdvance[k];
 			toNext += width;
-			if (!decimal && (text[k] == '.' || text[k] == ','))
+			if (!decimal && k + (int32_t)separator.size() <= end
+				&& memcmp(text + k, separator.data(), separator.size()) == 0)
 				decimal = true;
 			if (!decimal)
 				toDecimal += width;
@@ -769,7 +912,9 @@ ParagraphLayout::_BuildLine(int32_t start, int32_t end, bool last,
 	std::vector<bool> visualRtl;
 	if (end > start) {
 		UErrorCode error = U_ZERO_ERROR;
-		UBiDi* lineBidi = ubidi_open();
+		if (fLineBidi == NULL)
+			fLineBidi = ubidi_open();
+		UBiDi* lineBidi = (UBiDi*)fLineBidi;
 		ubidi_setLine((UBiDi*)fBidi, _Utf16(start), _Utf16(end), lineBidi,
 			&error);
 		int32_t count = U_SUCCESS(error) ? ubidi_countRuns(lineBidi, &error)
@@ -785,7 +930,6 @@ ParagraphLayout::_BuildLine(int32_t start, int32_t end, bool last,
 			visual.push_back(std::make_pair(from, to));
 			visualRtl.push_back(direction == UBIDI_RTL);
 		}
-		ubidi_close(lineBidi);
 		if (visual.empty()) {
 			visual.push_back(std::make_pair(start, end));
 			visualRtl.push_back(fRtl);
@@ -1002,28 +1146,37 @@ ParagraphLayout::_CaretStops(const LayoutLine& line,
 	stops.clear();
 	for (size_t r = 0; r < line.runs.size(); r++) {
 		const GlyphRun& run = line.runs[r];
-		std::vector<int32_t> clusters(run.clusters);
-		std::sort(clusters.begin(), clusters.end());
-		clusters.erase(std::unique(clusters.begin(), clusters.end()),
-			clusters.end());
-		for (size_t c = 0; c < clusters.size(); c++) {
-			CaretStop stop;
-			stop.start = clusters[c];
-			stop.end = c + 1 < clusters.size() ? clusters[c + 1] : run.end;
-			stop.rtl = run.rtl;
-			stop.left = 1e9f;
-			stop.right = -1e9f;
-			for (size_t g = 0; g < run.glyphs.size(); g++) {
-				if (run.clusters[g] != stop.start)
-					continue;
-				float pen = run.x[g];
-				stop.left = std::min(stop.left, pen);
-				stop.right = std::max(stop.right, pen + run.advances[g]);
+		// Review 5.4: the extent of each cluster in one pass over the
+		// glyphs. Review 4.9: from the pen, without a mark's x_offset.
+		std::map<int32_t, std::pair<float, float> > extents;
+		float pen = run.left;
+		for (size_t g = 0; g < run.glyphs.size(); g++) {
+			std::pair<std::map<int32_t, std::pair<float, float> >::iterator,
+				bool> added = extents.insert(std::make_pair(run.clusters[g],
+					std::make_pair(pen, pen + run.advances[g])));
+			if (!added.second) {
+				std::pair<float, float>& extent = added.first->second;
+				extent.first = std::min(extent.first, pen);
+				extent.second = std::max(extent.second,
+					pen + run.advances[g]);
 			}
-			if (stop.left > stop.right)
-				continue;
+			pen += run.advances[g];
+		}
+		for (std::map<int32_t, std::pair<float, float> >::const_iterator
+				cluster = extents.begin(); cluster != extents.end();
+				cluster++) {
+			std::map<int32_t, std::pair<float, float> >::const_iterator next
+				= cluster;
+			next++;
+			CaretStop stop;
+			stop.start = cluster->first;
+			stop.end = next != extents.end() ? next->first : run.end;
+			stop.rtl = run.rtl;
+			stop.left = cluster->second.first;
+			stop.right = cluster->second.second;
+			bool firstStop = cluster == extents.begin();
 			// A mark or another part of a character joins its character.
-			if (!fGrapheme[stop.start] && c > 0 && !stops.empty()
+			if (!fGrapheme[stop.start] && !firstStop && !stops.empty()
 				&& stops.back().end == stop.start
 				&& stops.back().rtl == stop.rtl) {
 				CaretStop& previous = stops.back();
@@ -1240,6 +1393,8 @@ int32_t
 ParagraphLayout::NextCharacter(int32_t offset) const
 {
 	int32_t length = fInput.text.size();
+	// Review 3.13: an offset outside the text is at its nearest end.
+	offset = std::max(0, offset);
 	if (offset >= length)
 		return length;
 	offset++;
@@ -1252,6 +1407,7 @@ ParagraphLayout::NextCharacter(int32_t offset) const
 int32_t
 ParagraphLayout::PreviousCharacter(int32_t offset) const
 {
+	offset = std::min(offset, (int32_t)fInput.text.size());
 	if (offset <= 0)
 		return 0;
 	offset--;
@@ -1276,6 +1432,7 @@ ParagraphLayout::NextWord(int32_t offset) const
 {
 	const char* text = fInput.text.c_str();
 	int32_t length = fInput.text.size();
+	offset = std::max(0, std::min(offset, length));
 	// Over anything that is not a word, then to the end of the word.
 	while (offset < length && !is_word_character(text, length, offset))
 		offset = NextCharacter(offset);
@@ -1293,6 +1450,7 @@ ParagraphLayout::PreviousWord(int32_t offset) const
 {
 	const char* text = fInput.text.c_str();
 	int32_t length = fInput.text.size();
+	offset = std::max(0, std::min(offset, length));
 	while (offset > 0
 		&& !is_word_character(text, length, PreviousCharacter(offset)))
 		offset = PreviousCharacter(offset);

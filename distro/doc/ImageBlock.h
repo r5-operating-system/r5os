@@ -102,6 +102,9 @@ public:
 			// Read aloud by a screen reader, written to PDF and ODT.
 			const char*			AltText() const;
 			void				SetAltText(const char* text);
+			// A hash of every byte of the data, made when it is set: two
+			// pictures that differ in one byte have different hashes.
+			uint64				DataHash() const;
 
 	virtual	BBlock*				Clone() const;
 	virtual	status_t			Archive(BMessage* archive) const;

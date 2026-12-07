@@ -23,6 +23,7 @@
 
 #include <document/Document.h>
 
+#include "EquationLayout.h"
 #include "FontFiles.h"
 #include "TextLayout.h"
 
@@ -166,6 +167,23 @@ public:
 			bool				ContentsEntryAt(BPoint point,
 									document_location* heading) const;
 
+			// Round 8: the layout of an equation as the page shows it (NULL
+			// when no text shows it), and the left end of the baseline of
+			// the equation at `position` on the canvas.
+			// Check of round 8, N32: the layout of the equation field at
+			// `position`, in its own size, colour and font.
+			const MathLayout*	EquationLayoutAt(
+									const document_location& position)
+									const;
+			bool				EquationOrigin(
+									const document_location& position,
+									BPoint* origin) const;
+			// Draws an equation with the left end of its baseline at (x,
+			// baseline), as the page shows it (the gallery's previews too).
+	static	void				DrawEquation(BView* view,
+									const MathLayout& layout, float x,
+									float baseline);
+
 			// The page numbers of the body's headings and of the bookmarks,
 			// as R5_DOCUMENT_PAGES_* fields for a writing translator.
 			void				AddPageNumbers(BMessage* extension) const;
@@ -178,6 +196,7 @@ private:
 			struct TableInfo;
 			struct Decoration;
 			struct NoteLayout;
+			struct EquationEntry;
 
 			// Lays the document out once; Layout() does it again when the
 			// page numbers of headings or bookmarks changed.
@@ -195,6 +214,24 @@ private:
 									const document_location& where,
 									const character_attributes& look,
 									int32 pageNumber, int32 pageCount);
+			// Review 4.5: the layout of the paragraph at `where`, to see
+			// whether a paragraph kept with it fits; kept in `old` for
+			// when it is laid out itself.
+			std::shared_ptr<ParagraphLayout> _KeepLayout(
+									const BDocument& document,
+									const document_location& where,
+									float width,
+									std::map<uint64_t, Box>& old);
+			// Check of round 8, 4.5: the room the first part of a block
+			// that is not a paragraph takes (a table's first rows, a
+			// picture, a shape, a chart or a text box), for a paragraph
+			// kept with it. False when the block takes no room in the
+			// text (a floating picture) or cannot be measured.
+			bool				_KeepBlockHeight(const BDocument& document,
+									int32 section, int32 block,
+									float column, float room,
+									std::map<uint64_t, Box>& old,
+									float* height);
 			// A note's paragraphs at `width`, laid out once per pass.
 			const NoteLayout&	_NoteLayout(const BDocument& document,
 									int32 note, float width,
@@ -245,10 +282,10 @@ private:
 			void				_LayoutFlows(const BDocument& document,
 									std::map<uint64_t, Box>& old);
 			// Shading and borders of a paragraph, from the lines of
-			// `boxIndex`.
+			// `boxIndex`, which start at or after `firstLine`.
 			void				_ParagraphChrome(
 									const BDocumentKit::BParagraph* paragraph,
-									int32 boxIndex);
+									int32 boxIndex, int32 firstLine);
 			// Offsets in the document and in the laid-out text differ by
 			// the fields in front.
 			int32				_Offset(int32 box,
@@ -270,6 +307,9 @@ private:
 									float x, float baseline) const;
 			bool				_TextFont(const GlyphRun& run,
 									BFont* font) const;
+			const MathLayout*	_Equation(const BDocument& document,
+									int32 equation,
+									const character_attributes& look);
 
 			std::vector<Box>	fBoxes;
 			std::vector<int32>	fSectionFirstBox;
@@ -277,6 +317,8 @@ private:
 				// section, block -> its box
 			std::vector<TableInfo> fTables;
 			std::vector<Decoration> fDecorations;
+			std::vector<std::vector<int32> > fPageDecorations;
+				// Review 5.7: page -> its decorations, in order
 			std::map<uint64_t, std::shared_ptr<BBitmap> > fBitmaps;
 			std::map<int32, int32> fFlowFirstBox;
 				// page * 4 + flow -> its first box
@@ -284,6 +326,22 @@ private:
 				// note -> its first box
 			std::map<int32, NoteLayout> fNoteLayouts;
 			std::map<int32, int32> fNoteNumbers;
+			// Check of round 8, N32: an equation laid out once for each
+			// look it is shown in; the ones no text shows are dropped after
+			// each layout.
+			struct EquationKey {
+				int32			id;
+				int32			size;		// hundredths of a point
+				uint32_t		color;
+				std::string		family;
+
+				bool			operator<(const EquationKey& other) const;
+			};
+	static	EquationKey			_EquationKey(int32 id,
+									const BDocumentKit::character_attributes&
+										look);
+			std::map<EquationKey, std::shared_ptr<EquationEntry> >
+								fEquations;
 			std::string			fFileName;
 			std::string			fWatermark;
 			BDocumentKit::watermark_format fWatermarkFormat;

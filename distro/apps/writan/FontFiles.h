@@ -45,6 +45,46 @@ struct FontFace {
 	bool			italic;
 	bool			variable;
 	hb_face_t*		face;			// loaded on first use
+	hb_set_t*		coverage;		// its characters, read on first use
+};
+
+
+// Check of round 8, 2.17 and N31: a HarfBuzz font its holder keeps alive
+// (one reference). FontFiles may let go of its own copy at any time; a
+// line of the layout that holds one still draws with it.
+class FontRef {
+public:
+								FontRef() : fFont(NULL) {}
+								// Takes over one reference of `font`.
+	explicit					FontRef(hb_font_t* font) : fFont(font) {}
+								FontRef(const FontRef& other)
+									:
+									fFont(other.fFont != NULL
+										? hb_font_reference(other.fFont)
+										: NULL)
+								{
+								}
+								FontRef(FontRef&& other) noexcept
+									:
+									fFont(other.fFont)
+								{
+									other.fFont = NULL;
+								}
+								~FontRef()
+								{
+									if (fFont != NULL)
+										hb_font_destroy(fFont);
+								}
+
+			FontRef&			operator=(FontRef other) noexcept
+								{
+									std::swap(fFont, other.fFont);
+									return *this;
+								}
+								operator hb_font_t*() const { return fFont; }
+
+private:
+			hb_font_t*			fFont;
 };
 
 
@@ -72,9 +112,19 @@ public:
 
 			// A HarfBuzz font of `face` at `size` points; positions come in
 			// 1/64 point. Bold on a variable font sets its weight axis;
-			// bold or italic the file lacks is synthesized.
-			hb_font_t*			Font(FontFace* face, float size,
+			// bold or italic the file lacks is synthesized. Check of round
+			// 8, 2.17: the holder keeps it alive; at most kMaxFonts stay
+			// in the cache.
+			FontRef				Font(FontFace* face, float size,
 									uint16_t faceBits);
+			// The size Font() uses, in tenths of a point: equal for the
+			// same font, so it can be a cache key.
+	static	int32_t				SizeKey(float size);
+
+			// Check of round 8, N31: the font at the face's own units that
+			// HarfBuzz reads the MATH table from, one per face, immutable,
+			// freed with FontFiles.
+			hb_font_t*			UnitsFont(FontFace* face);
 
 			int32_t				CountFaces() const
 									{ return (int32_t)fFaces.size(); }
@@ -87,13 +137,19 @@ private:
 			bool				_ProbeGlyph(FontFace* face,
 									uint32_t codePoint);
 			bool				_Load(FontFace* face);
+			hb_set_t*			_Coverage(FontFace* face);
 			FontFace*			_Best(const std::vector<FontFace*>& list,
 									uint16_t face);
 
 			std::vector<FontFace*> fFaces;
 			std::map<std::string, std::vector<FontFace*> > fFamilies;
 				// lower-case family name to its faces
-			std::map<std::string, hb_font_t*> fFonts;
+			// Review 5.1: a font by its face, size in tenths of a point,
+			// bold and italic; no string key.
+			typedef std::pair<std::pair<FontFace*, int32_t>, int>
+								FontKey;
+			std::map<FontKey, hb_font_t*> fFonts;
+			std::map<FontFace*, hb_font_t*> fUnitsFonts;
 			std::map<uint64_t, FontFace*> fFallbacks;
 				// code point and bold and italic, to the face found
 			mutable std::recursive_mutex fLock;

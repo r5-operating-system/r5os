@@ -13,6 +13,7 @@
 #include <document/DocumentDefs.h>
 
 
+class BMallocIO;
 class BMessage;
 class BPositionIO;
 struct text_run_array;
@@ -21,6 +22,7 @@ struct text_run_array;
 namespace BDocumentKit {
 
 
+class BEquation;
 class BFlow;
 class BParagraph;
 class BSection;
@@ -101,6 +103,16 @@ public:
 			status_t			SetToStyledText(const char* text,
 									int32 length,
 									const text_run_array* runs);
+			// Added 6 Dec 2026. The same, with the runs flattened as
+			// BTextView::FlattenRunArray() writes them (the "STYL" part of
+			// styled text and the "styles" attribute). These need no
+			// app_server, so a program without a BApplication may call
+			// them; a family is kept by its name. runs may be NULL.
+			status_t			GetFlattenedStyledText(BString* text,
+									BMallocIO* runs) const;
+			status_t			SetToFlattenedStyledText(const char* text,
+									int32 length, const void* runs,
+									size_t size);
 
 			// The part of the document in `range` as a document of its own
 			// (one section with the page of the first), for the clipboard
@@ -140,6 +152,10 @@ public:
 									paragraph_attributes* paragraph,
 									character_attributes* character) const;
 			void				ApplyStyles(BParagraph* paragraph) const;
+			// Changes whenever a style or the default look changes, also
+			// when another document is copied in: a window fills its
+			// style lists again only then.
+			uint32				StyleRevision() const;
 
 			// Lists, by ID, each with B_LIST_LEVELS levels.
 			int32				CountLists() const;
@@ -311,12 +327,29 @@ public:
 			void				SetWatermark(const char* text,
 									const watermark_format* format = NULL);
 
+	// Format version 7: equations. On the text an equation is a
+	// B_FIELD_EQUATION run; field_target is its ID.
+
+			// Returns the ID, or 0 past kMaxEquations or kMaxKeptBytes.
+			int32				AddEquation(const BEquation& equation);
+			status_t			GetEquation(int32 id,
+									BEquation* equation) const;
+			status_t			SetEquation(int32 id,
+									const BEquation& equation);
+			// A copy of an equation of `other`, with a new ID here.
+			int32				CopyEquation(const BDocument& other,
+									int32 id);
+			status_t			RemoveEquation(int32 id);
+			int32				CountEquations() const;
+			int32				EquationIDAt(int32 index) const;
+
 private:
 	friend class BDocumentEdit;
 
 			status_t			_ArchiveShared(BMessage* archive) const;
 			status_t			_SetShared(const BMessage* archive);
 			void				_ApplyAllStyles();
+			void				_StylesChanged();
 			void				_EnsureParagraphs();
 			// The tracked changes, comments and their switch of `other`
 			// (round 6).

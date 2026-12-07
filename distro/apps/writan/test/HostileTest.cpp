@@ -27,6 +27,7 @@
 #include <document/Flow.h>
 #include <document/DocumentLimits.h>
 #include <document/EditHistory.h>
+#include <document/Equation.h>
 #include <document/Paragraph.h>
 #include <document/Table.h>
 #include <document/TextRun.h>
@@ -40,6 +41,8 @@
 #include <unistd.h>
 
 #include <math.h>
+
+#include "EquationEdit.h"
 
 
 using namespace BDocumentKit;
@@ -134,6 +137,31 @@ open_one(const char* path, const char* name)
 		return false;
 	}
 	printf("ok %s clipped\n", name);
+	return true;
+}
+
+
+// Review #4933 2.1: asking for the picture of a file whose thumbnail is
+// another document ends at once with an error; it does not recurse.
+static bool
+check_thumbnail(const char* path, const char* name)
+{
+	sAlarm = 0;
+	signal(SIGALRM, on_alarm);
+	if (sigsetjmp(sJump, 1) != 0) {
+		printf("FAIL %s thumbnail hung\n", name);
+		return false;
+	}
+	alarm(20);
+	BFile file(path, B_READ_ONLY);
+	BMallocIO out;
+	status_t status = file.InitCheck();
+	if (status == B_OK) {
+		status = BTranslatorRoster::Default()->Translate(&file, NULL, NULL,
+			&out, B_TRANSLATOR_BITMAP);
+	}
+	alarm(0);
+	printf("ok %s thumbnail 0x%lx\n", name, (unsigned long)status);
 	return true;
 }
 
@@ -242,6 +270,65 @@ check_save(const char* path, const char* name)
 		}
 	}
 	printf("ok %s saved\n", name);
+	return true;
+}
+
+
+// Round 8: an equation read from DOCX is saved as DOCX and as ODT, and
+// each saved file opens again with the same equation.
+static bool
+check_equation(const char* path, const char* name)
+{
+	BMallocIO document;
+	status_t status = translate(path, &document);
+	page_setup setup;
+	default_page_setup(&setup, false);
+	character_attributes text;
+	default_character_attributes(&text);
+	BDocument first(setup, text);
+	document.Seek(0, SEEK_SET);
+	if (status != B_OK || first.Unflatten(&document) != B_OK
+		|| first.CountEquations() != 1) {
+		printf("FAIL %s not read as one equation (0x%lx, %ld)\n", name,
+			(unsigned long)status, (long)first.CountEquations());
+		return false;
+	}
+	BEquation read;
+	first.GetEquation(first.EquationIDAt(0), &read);
+	BString linear;
+	read.GetText(&linear);
+	const uint32 formats[] = { 'DOCX', 'ODT ' };
+	for (int32 i = 0; i < 2; i++) {
+		document.Seek(0, SEEK_SET);
+		BMallocIO saved;
+		BMallocIO again;
+		status = BTranslatorRoster::Default()->Translate(&document, NULL,
+			NULL, &saved, formats[i]);
+		if (status == B_OK) {
+			saved.Seek(0, SEEK_SET);
+			status = BTranslatorRoster::Default()->Translate(&saved, NULL,
+				NULL, &again, R5_DOCUMENT_FORMAT);
+		}
+		BDocument reopened(setup, text);
+		again.Seek(0, SEEK_SET);
+		if (status != B_OK || reopened.Unflatten(&again) != B_OK
+			|| reopened.CountEquations() != 1) {
+			printf("FAIL %s %s lost the equation (0x%lx)\n", name,
+				i == 0 ? "DOCX" : "ODT", (unsigned long)status);
+			return false;
+		}
+		BEquation back;
+		reopened.GetEquation(reopened.EquationIDAt(0), &back);
+		BString backLinear;
+		back.GetText(&backLinear);
+		if (backLinear != linear) {
+			printf("FAIL %s %s changed the equation (%s, was %s)\n", name,
+				i == 0 ? "DOCX" : "ODT", backLinear.String(),
+				linear.String());
+			return false;
+		}
+	}
+	printf("ok %s saved as DOCX and ODT (%s)\n", name, linear.String());
 	return true;
 }
 
@@ -373,6 +460,98 @@ check_nan()
 
 
 static document_extent caret_range(const document_location& where);
+
+
+// Round 8: Insert > Equation in a new document puts an empty equation at
+// the caret, as one edit.
+static bool
+check_equation_typing()
+{
+	// The steps of PageView::_TypeInEquation(): Space builds up the text
+	// before the caret, and a structure built before stays as it is when
+	// the text after it builds up (round 8: x^2 went into a/b).
+	namespace EquationTree = BDocumentKit::EquationTree;
+	using EquationTree::Position;
+	EquationTree::Arg math;
+	Position position;
+	std::u32string typed = EquationTree::FromUTF8("a/b  x^2  \\alpha ");
+	for (char32_t c : typed) {
+		if (c == U' ') {
+			bool changed = false;
+			Position out;
+			if (EquationTree::AutoCorrect(math, position, out)) {
+				position = out;
+				changed = true;
+			}
+			bool waits = changed && EquationTree::NaryBefore(math, position);
+			bool builtBefore = EquationTree::NaryNodeBefore(math, position);
+			if (!waits && EquationTree::BuildUp(math, position, out)) {
+				position = builtBefore
+					? out : EquationTree::IntoEmptyOperand(math, out);
+				changed = true;
+			}
+			if (changed)
+				continue;
+		}
+		position = EquationTree::InsertText(math, position,
+			std::u32string(1, c), false);
+	}
+	// a/b, then x², then α, side by side.
+	std::string linear = EquationTree::ToUTF8(EquationTree::ToLinear(math));
+	if (math.size() != 3 || math[0].kind != EquationTree::kFraction
+		|| math[1].kind != EquationTree::kScripts
+		|| math[1].scripts != EquationTree::kSup
+		|| math[2].kind != EquationTree::kRun
+		|| math[2].run.text != U"α") {
+		printf("FAIL equation typing: %s\n", linear.c_str());
+		return false;
+	}
+	printf("ok equation typing (%s)\n", linear.c_str());
+	return true;
+}
+
+
+static bool
+check_insert_equation()
+{
+	page_setup setup;
+	default_page_setup(&setup, false);
+	character_attributes text;
+	default_character_attributes(&text);
+	BDocument document(setup, text);
+	BEquation empty;
+	int32 id = 0;
+	BDocumentEdit* edit = BDocumentEdit::InsertEquation(&document,
+		caret_range(document.StartLocation()), empty, text, &id);
+	status_t status = edit != NULL ? edit->InitCheck() : B_NO_MEMORY;
+	BEditHistory history;
+	if (status != B_OK || history.Do(&document, edit) != B_OK) {
+		printf("FAIL insert equation 0x%lx (%s)\n", (unsigned long)status,
+			strerror(status));
+		return false;
+	}
+	if (id == 0 || document.CountEquations() != 1
+		|| document.GetEquation(id, NULL) != B_OK) {
+		printf("FAIL insert equation: id %ld, %ld equations\n", (long)id,
+			(long)document.CountEquations());
+		return false;
+	}
+	// The field is in the text, and the caret stands after it: Writan
+	// opens the new equation from there.
+	const BParagraph* paragraph = document.ParagraphAt(0, 0);
+	const document_extent& after = history.UndoEdit()->ExtentAfter();
+	if (paragraph == NULL || paragraph->Length() != 3
+		|| paragraph->AttributesAt(3).field != B_FIELD_EQUATION
+		|| paragraph->AttributesAt(3).field_target != id
+		|| after.end.offset != 3 || after.end.block != 0) {
+		printf("FAIL insert equation: length %ld, caret %ld\n",
+			paragraph != NULL ? (long)paragraph->Length() : -1L,
+			(long)after.end.offset);
+		return false;
+	}
+	printf("ok insert equation\n");
+	return true;
+}
 
 
 static bool
@@ -910,6 +1089,24 @@ write_ui_files(const char* dir)
 	if (!write_file(cells, cellsPath.Path()))
 		return false;
 
+	// Review #4933 1.4: Replace all in a text with a comment, for the guest
+	// script. "alpha" twice, the comment on "beta".
+	BDocument comments(setup, text);
+	typed = BDocumentEdit::InsertText(&comments,
+		caret_range(comments.StartLocation()), "alpha beta alpha", text);
+	if (typed == NULL || history.Do(&comments, typed) != B_OK)
+		return false;
+	document_extent beta = caret_range(comments.StartLocation());
+	beta.start.offset = 6;
+	beta.end.offset = 10;
+	BDocumentEdit* comment = BDocumentEdit::InsertComment(&comments, beta,
+		"Writan test", 0, "On beta");
+	if (comment == NULL || history.Do(&comments, comment) != B_OK)
+		return false;
+	BPath commentsPath(dir, "comments.r5doc");
+	if (!write_file(comments, commentsPath.Path()))
+		return false;
+
 	printf("ok ui files\n");
 	return true;
 }
@@ -933,6 +1130,9 @@ main(int argc, char** argv)
 		"dupe-image.docx", "fake-main.docx", "styl-count.stxt",
 		"surrogates.rtf", "control.rtf", "lengths.docx", "lengths.odt",
 		"sections.docx", "sections.odt",
+		"thumbnail-nested.docx", "thumbnail-nested.odt", "change-loop.odt",
+		"deep-choice.docx", "deep-annotation.odt", "huge-space.odt",
+		"header-rows.odt", "equation-deep.docx", "equation-matrix.docx",
 		NULL
 	};
 	bool ok = true;
@@ -962,8 +1162,22 @@ main(int argc, char** argv)
 		if (!check_save(path.Path(), saved[i]))
 			ok = false;
 	}
+	if (!check_insert_equation())
+		ok = false;
+	if (!check_equation_typing())
+		ok = false;
+	BPath equation(dir, "equation.docx");
+	if (!check_equation(equation.Path(), "equation.docx"))
+		ok = false;
 	if (!write_ui_files(dir))
 		ok = false;
+	const char* thumbnails[] = { "thumbnail-nested.docx",
+		"thumbnail-nested.odt", "tiny.docx", "tiny.odt", NULL };
+	for (int32 i = 0; thumbnails[i] != NULL; i++) {
+		BPath path(dir, thumbnails[i]);
+		if (!check_thumbnail(path.Path(), thumbnails[i]))
+			ok = false;
+	}
 
 	BPath fuzzOdt(dir, "tiny.odt");
 	BPath fuzzDocx(dir, "tiny.docx");

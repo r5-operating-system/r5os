@@ -18,6 +18,7 @@
 // SPDX-License-Identifier: MIT
 #include <document/DocumentLimits.h>
 
+#include <algorithm>
 #include <new>
 // SPDX-SnippetEnd
 
@@ -39,6 +40,13 @@ static const char *kDestinationControlWords[] = {
 	"ftnsepc", "header", "headerf", "headerl", "headerr", "info",
 	"keywords", "operator", "pict", "printim", "private1", "revtim",
 	"rxe", "stylesheet", "subject", "tc", "title", "txe", "xe",
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Review 4.21: a field instruction and the old-reader copy of a
+	// picture are destinations too, also written without \*.
+	"fldinst", "nonshppict",
+	// SPDX-SnippetEnd
 };
 
 static char read_char(BDataIO &stream, bool endOfFileAllowed = false);
@@ -107,7 +115,12 @@ parse_integer(char first, BDataIO &stream, char &_last, int32 base)
 	while (true) {
 		int32 pos = 0;
 		for (; pos < base; pos++) {
-			if (kDigits[pos] == tolower(digit)) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Review 4.21: <ctype.h> takes an unsigned char.
+			if (kDigits[pos] == tolower((unsigned char)digit)) {
+			// SPDX-SnippetEnd
 				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 				// SPDX-License-Identifier: MIT
@@ -198,6 +211,30 @@ Parser::Identify()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Review 2.9: the elements of one file. A page of text has a few hundred;
+// a group element alone takes some 60 bytes.
+static const int64 kMaxElements = 8 * 1024 * 1024;
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//! Review 3.8: an element its group could not take is not parsed into.
+static void
+_Add(Group* parent, Element* element)
+{
+	if (parent->AddElement(element) != B_OK) {
+		delete element;
+		throw (status_t)B_NO_MEMORY;
+	}
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Parser::Parse(Header &header)
 {
@@ -221,9 +258,22 @@ Parser::Parse(Header &header)
 
 		Group *parent = &header;
 		char c = last;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Review 2.9: a file of millions of tiny groups or commands, or of
+		// many large texts, stops before it takes all memory.
+		int64 elements = 0;
+		uint64 textBytes = 0;
+		// SPDX-SnippetEnd
 
 		while (true) {
 			Element *element = NULL;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			Command *command = NULL;
+			// SPDX-SnippetEnd
 
 			// we'll just ignore the end of the stream
 			if (parent == NULL)
@@ -239,13 +289,19 @@ Parser::Parse(Header &header)
 					// the group tree was walked or destroyed.
 					if (openBrackets > BDocumentKit::kMaxNestingDepth)
 						throw (status_t)B_BAD_DATA;
+					element = new Group();
+					_Add(parent, element);
 					// SPDX-SnippetEnd
-					parent->AddElement(element = new Group());
 					parent = static_cast<Group *>(element);
 					break;
 
 				case '\\':
-					parent->AddElement(element = new Command());
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					element = command = new Command();
+					_Add(parent, element);
+					// SPDX-SnippetEnd
 					break;
 
 				case '}':
@@ -270,7 +326,12 @@ Parser::Parse(Header &header)
 				}
 
 				default:
-					parent->AddElement(element = new Text());
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					element = new Text();
+					_Add(parent, element);
+					// SPDX-SnippetEnd
 					break;
 			}
 
@@ -279,6 +340,44 @@ Parser::Parse(Header &header)
 
 			element->Parse(c, fStream, last);
 			c = last;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (++elements > kMaxElements)
+				throw (status_t)B_BAD_DATA;
+			if (Text* text = dynamic_cast<Text*>(element)) {
+				textBytes += text->Length();
+				if (textBytes > 2 * (uint64)BDocumentKit::kMaxStyledTextBytes)
+					throw (status_t)B_BAD_DATA;
+			}
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Review 1.18: \binN is followed by N raw bytes (a picture);
+			// they are not markup. The first of them is in `c` already.
+			if (command != NULL && strcmp(command->Name(), "bin") == 0
+				&& command->HasOption()) {
+				int32 count = command->Option();
+				if (count < 0
+					|| (uint32)count > BDocumentKit::kMaxStyledTextBytes)
+					throw (status_t)B_BAD_DATA;
+				if (count > 0) {
+					char skipped[4096];
+					int32 left = count - 1;
+					while (left > 0) {
+						ssize_t bytesRead = fStream.Read(skipped,
+							std::min<int32>(left, sizeof(skipped)));
+						if (bytesRead <= 0)
+							throw (status_t)B_BAD_DATA;
+						left -= bytesRead;
+					}
+					ssize_t bytesRead = fStream.Read(&c, 1);
+					if (bytesRead != 1)
+						throw (status_t)B_BAD_DATA;
+				}
+			}
+			// SPDX-SnippetEnd
 		}
 	} catch (status_t status) {
 		return status;
@@ -350,10 +449,15 @@ Group::Group()
 
 Group::~Group()
 {
-	Element *element;
-	while ((element = (Element *)fElements.RemoveItem((int32)0)) != NULL) {
-		delete element;
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Review 2.8: one pass; taking the first item each time moves all the
+	// others, which is slow for a group of many elements.
+	for (int32 i = 0; i < fElements.CountItems(); i++)
+		delete (Element *)fElements.ItemAtFast(i);
+	fElements.MakeEmpty();
+	// SPDX-SnippetEnd
 }
 
 
@@ -531,7 +635,12 @@ Header::Parse(char first, BDataIO &stream, char &last)
 	command->SetName("rtf");
 	command->SetOption(fVersion);
 
-	AddElement(command);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Review 3.8
+	_Add(this, command);
+	// SPDX-SnippetEnd
 }
 
 
@@ -702,7 +811,12 @@ Command::Parse(char first, BDataIO &stream, char &last)
 	char name[kCommandLength];
 	size_t length = 0;
 	char c;
-	while (isalpha(c = read_char(stream))) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Review 4.21: <ctype.h> takes an unsigned char.
+	while (isalpha((unsigned char)(c = read_char(stream)))) {
+	// SPDX-SnippetEnd
 		name[length++] = c;
 		if (length >= kCommandLength - 1)
 			throw (status_t)B_BAD_TYPE;
@@ -719,6 +833,18 @@ Command::Parse(char first, BDataIO &stream, char &last)
 		c = read_char(stream);
 	} else
 		fName.SetTo(name, length);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Review 1.15: a control symbol (\{, \}, \\, \~, a hard return) has no
+	// parameter and eats no space: "\{123" keeps its 123, "\\ 42" its
+	// space. Only \' reads on (its two hex digits).
+	if (length == 0 && fName != "'") {
+		last = c;
+		return;
+	}
+	// SPDX-SnippetEnd
 
 	TRACE("command: %s\n", fName.String());
 
@@ -757,7 +883,12 @@ Command::Parse(char first, BDataIO &stream, char &last)
 		last = read_char(stream);
 	} else {
 		// decimal
-		if (isdigit(c)) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Review 4.21: <ctype.h> takes an unsigned char.
+		if (isdigit((unsigned char)c)) {
+		// SPDX-SnippetEnd
 			int32 option = parse_integer(c, stream, last);
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -768,7 +899,12 @@ Command::Parse(char first, BDataIO &stream, char &last)
 		}
 
 		// a space delimiter is eaten up by the command
-		if (isspace(last))
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Review 4.21: <ctype.h> takes an unsigned char.
+		if (isspace((unsigned char)last))
+		// SPDX-SnippetEnd
 			last = read_char(stream);
 	}
 

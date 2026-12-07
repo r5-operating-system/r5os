@@ -50,25 +50,27 @@ writan_add_recent_symbol(const char* symbol)
 {
 	if (symbol == NULL || symbol[0] == '\0')
 		return;
-	WritanPreferences preferences = writan_preferences();
-	BString recent = preferences.recentSymbols;
-	// One UTF-8 character each: take `symbol` out, put it in front.
-	BString kept(symbol);
-	int32 count = 1;
-	const char* c = recent.String();
-	while (*c != '\0' && count < kMaxRecent) {
-		const char* next = c + 1;
-		while ((*next & 0xc0) == 0x80)
-			next++;
-		BString one(c, next - c);
-		if (one != symbol) {
-			kept << one;
-			count++;
+	// Review 6.9: one locked change, so a second window cannot lose this one.
+	BString first(symbol);
+	writan_change_preferences([&](WritanPreferences& preferences) {
+		BString recent = preferences.recentSymbols;
+		// One UTF-8 character each: take `symbol` out, put it in front.
+		BString kept(first);
+		int32 count = 1;
+		const char* c = recent.String();
+		while (*c != '\0' && count < kMaxRecent) {
+			const char* next = c + 1;
+			while ((*next & 0xc0) == 0x80)
+				next++;
+			BString one(c, next - c);
+			if (one != first) {
+				kept << one;
+				count++;
+			}
+			c = next;
 		}
-		c = next;
-	}
-	preferences.recentSymbols = kept;
-	writan_set_preferences(preferences);
+		preferences.recentSymbols = kept;
+	});
 }
 
 

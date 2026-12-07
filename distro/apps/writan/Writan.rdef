@@ -18,7 +18,7 @@ resource app_version
 	internal = 0,
 
 	short_info = "Writan",
-	long_info  = "Writan ©2026 R5OS Contributors. MIT license."
+	long_info  = "Writan ©2026 R5 Operating System Contributors. MIT license."
 };
 
 // One Writan, one window for each document.
@@ -29,6 +29,7 @@ resource app_flags B_SINGLE_LAUNCH;
 resource file_types message {
 	"types" = "application/x-vnd.R5-document",
 	"types" = "application/vnd.oasis.opendocument.text",
+	"types" = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 	"types" = "text/rtf",
 	"types" = "text/plain"
 };
