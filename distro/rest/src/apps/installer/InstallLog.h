@@ -11,8 +11,9 @@
 
 
 // The installer's log (docs/design/INSTALLER.md, section 5): one text file in
-// /boot/system/cache/tmp of the live system. "Save log" copies it to the
-// installation medium. Never write a password into it (AGENTS.md).
+// the system temporary folder (B_SYSTEM_TEMP_DIRECTORY) of the live system.
+// "Save log" copies it to the Desktop on the installation medium. Never
+// write a password into it (AGENTS.md).
 void		install_log(const char* format, ...)
 				__attribute__((format(printf, 1, 2)));
 const char*	install_log_path();

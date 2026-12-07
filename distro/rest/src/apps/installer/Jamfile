@@ -11,7 +11,8 @@ SubDirHdrs [ FDirName $(HAIKU_TOP) src preferences settings ] ;
 
 # R5: the installer window of docs/design/INSTALLER.md (InstallWindow,
 # InstallViews, EraseAlert, DiskList, InstallLog) replaces Haiku's
-# InstallerWindow.
+# InstallerWindow, and with it its menus (PartitionMenuItem) and optional
+# packages (PackageViews).
 Application Installer :
 	CopyEngine.cpp
 	DiskList.cpp
@@ -22,8 +23,6 @@ Application Installer :
 	InstallLog.cpp
 	InstallViews.cpp
 	InstallWindow.cpp
-	PackageViews.cpp
-	PartitionMenuItem.cpp
 	ProgressReporter.cpp
 	UnzipEngine.cpp
 	WorkerThread.cpp
@@ -49,7 +48,6 @@ DoCatalogs Installer :
 	InstallerApp.cpp
 	InstallViews.cpp
 	InstallWindow.cpp
-	PackageViews.cpp
 	ProgressReporter.cpp
 	WorkerThread.cpp
 ;

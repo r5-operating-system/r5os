@@ -14,6 +14,8 @@
 
 
 #include <Card.h>
+#include <GroupView.h>
+#include <R5IconView.h>
 #include <String.h>
 #include <StringView.h>
 #include <TextView.h>
@@ -97,26 +99,24 @@ private:
 };
 
 
-// Wave pebble, the gray subtitle and the screen title.
-class InstallHeader : public BView {
+// Wave pebble, the gray subtitle and the screen title: a BIconView and two
+// InstallLabels in a group layout, sized from the font.
+class InstallHeader : public BGroupView {
 public:
 								InstallHeader();
-	virtual						~InstallHeader();
 
 			void				SetTitle(const char* title);
 
 	virtual	void				AttachedToWindow();
-	virtual	void				Draw(BRect updateRect);
 	virtual	void				MessageReceived(BMessage* message);
-	virtual	BSize				MinSize();
-	virtual	BSize				MaxSize();
-	virtual	BSize				PreferredSize();
 
 private:
-			void				_UpdatePebble();
+			void				_UpdateSizes();
 
-			BBitmap*			fPebble;
-			BString				fTitle;
+			BAppearanceKit::BIconView*	fPebble;
+			InstallLabel*		fSubtitle;
+			InstallLabel*		fTitle;
+			BGroupLayout*		fText;
 };
 
 

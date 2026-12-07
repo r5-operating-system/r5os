@@ -22,6 +22,7 @@
 #include <CheckBox.h>
 #include <DiskDeviceRoster.h>
 #include <DiskDevice.h>
+#include <DurationFormat.h>
 #include <Entry.h>
 #include <File.h>
 #include <FindDirectory.h>
@@ -1150,18 +1151,20 @@ InstallWindow::_ShowProgress(off_t done, off_t total, bigtime_t elapsed)
 		install_size_string(total).String());
 
 	// Time left from the speed so far; nothing in the first seconds, when
-	// the speed says little.
+	// the speed says little. Whole minutes, so the text does not jump every
+	// second, through BDurationFormat as Tracker's copy window does, so
+	// every language gets its own plural.
 	BString right;
 	if (done > 0 && elapsed > 5000000) {
 		double seconds = (double)elapsed * (total - done) / done / 1000000.0;
-		int32 minutes = (int32)ceil(seconds / 60.0);
 		if (seconds < 60)
 			right = B_TRANSLATE("Less than a minute left");
-		else if (minutes == 1)
-			right = B_TRANSLATE("About 1 minute left");
 		else {
-			right.SetToFormat(B_TRANSLATE("About %" B_PRId32
-				" minutes left"), minutes);
+			bigtime_t minutes = (bigtime_t)ceil(seconds / 60.0);
+			BString duration;
+			BDurationFormat().Format(duration, 0, minutes * 60000000LL);
+			right = B_TRANSLATE("About %time% left");
+			right.ReplaceFirst("%time%", duration);
 		}
 	}
 	fProgress->SetTo((float)(1000.0 * done / total), left.String(),

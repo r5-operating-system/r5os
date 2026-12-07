@@ -238,20 +238,15 @@ BActionCard::Draw(BRect updateRect)
 	BFont tagFont(be_plain_font);
 	tagFont.SetSize(u * 11.0f);
 	tagFont.SetFace(B_BOLD_FACE);
-	SetFont(&tagFont);
+	rgb_color tagFill = mix_color(base, fTagColor, panel.IsLight() ? 30 : 65);
+	rgb_color tagText = panel.IsLight()
+		? tint_color(fTagColor, B_DARKEN_3_TINT)
+		: mix_color(fTagColor, make_color(255, 255, 255), 135);
 	for (int32 i = 0; i < fTagFrames.CountItems(); i++) {
 		BRect* frame = (BRect*)fTagFrames.ItemAt(i);
 		BString* label = (BString*)fTags.ItemAt(i);
-		SetHighColor(mix_color(base, fTagColor, panel.IsLight() ? 30 : 65));
-		FillRoundRect(*frame, frame->Height() / 2, frame->Height() / 2);
-		SetHighColor(panel.IsLight()
-			? tint_color(fTagColor, B_DARKEN_3_TINT)
-			: mix_color(fTagColor, make_color(255, 255, 255), 135));
-		font_height tagHeight;
-		tagFont.GetHeight(&tagHeight);
-		DrawString(label->String(), BPoint(frame->left + u * 8.0f,
-			frame->top + tagHeight.ascent + (frame->Height()
-				- (tagHeight.ascent + tagHeight.descent)) / 2));
+		r5ui_draw_tag(this, *frame, label->String(), tagFont, u * 8.0f,
+			tagFill, tagText, true);
 	}
 	SetFont(be_plain_font);
 }

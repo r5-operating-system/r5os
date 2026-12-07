@@ -190,8 +190,9 @@ private:
 // Added 7 Dec 2026 (the R5 installer). The rule for the login name of a
 // person, the same in Settings, Sign in, sudo_server and the installer: 1 to
 // 31 characters, small letters, digits, "_" and "-", starting with a small
-// letter or "_". The system logins root, sshd, ftp and nobody, and guest and
-// shared, are refused. It does not look whether the name is taken.
+// letter or "_". The system logins root, sshd, ftp and nobody, guest, shared,
+// the group name admin and the image's administrator user are refused. It
+// does not look whether the name is taken.
 bool		r5_admin_valid_login_name(const char* name);
 
 // Added 7 Dec 2026. A login name made from a real name: the first word,

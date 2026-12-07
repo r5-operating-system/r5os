@@ -6,6 +6,7 @@
 
 #include "Note.h"
 
+#include "CardDrawing.h"
 #include "R5ModernStyle.h"
 
 #include <Autolock.h>
@@ -49,51 +50,14 @@ note_fill(bool signIn)
 }
 
 
+// The note's text through libr5ui's one wrap routine (CardDrawing), with
+// at least one line and a floor on the width.
 static int32
 wrap_lines(const BString& text, const BFont& font, float maxWidth,
 	BString* lines, int32 maxLines)
 {
-	if (maxWidth < 40)
-		maxWidth = 40;
-	int32 count = 0;
-	const char* p = text.String();
-	while (*p != '\0' && count < maxLines) {
-		while (*p == ' ' || *p == '\n' || *p == '\r') {
-			if (*p == '\n') {
-				p++;
-				if (count == 0 || lines[count - 1].Length() > 0) {
-					lines[count++] = "";
-					if (count >= maxLines)
-						return count;
-				}
-				continue;
-			}
-			p++;
-		}
-		if (*p == '\0')
-			break;
-		BString line;
-		while (*p != '\0' && *p != '\n' && *p != '\r') {
-			const char* wordEnd = p;
-			while (*wordEnd != '\0' && *wordEnd != ' ' && *wordEnd != '\n'
-				&& *wordEnd != '\r') {
-				wordEnd++;
-			}
-			BString candidate(line);
-			if (candidate.Length() > 0)
-				candidate << ' ';
-			candidate.Append(p, wordEnd - p);
-			if (line.Length() > 0
-				&& font.StringWidth(candidate.String()) > maxWidth) {
-				break;
-			}
-			line = candidate;
-			p = wordEnd;
-			while (*p == ' ')
-				p++;
-		}
-		lines[count++] = line;
-	}
+	int32 count = r5ui_wrap_text(text.String(), font,
+		maxWidth < 40 ? 40 : maxWidth, lines, maxLines);
 	return count > 0 ? count : 1;
 }
 

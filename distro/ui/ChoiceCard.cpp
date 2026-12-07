@@ -543,17 +543,8 @@ BChoiceCard::Draw(BRect updateRect)
 		tag.bottom = tag.top + tagTall - 1;
 		rgb_color tagFill = mix_color(base, tint_color(panel,
 			B_DARKEN_1_TINT), 200);
-		SetDrawingMode(B_OP_COPY);
-		SetHighColor(tagFill);
-		float tagRadius = r5ui_modern_controls() ? tag.Height() / 2 : 0.0f;
-		FillRoundRect(tag, tagRadius, tagRadius);
-		SetDrawingMode(B_OP_OVER);
-		SetLowColor(tagFill);
-		SetFont(&tagFont);
-		SetHighColor(second);
-		DrawString(fData->tag.String(), BPoint(tag.left + px(8),
-			tag.top + px(1) + ceilf(tagHeight.ascent)));
-		SetLowColor(base);
+		r5ui_draw_tag(this, tag, fData->tag.String(), tagFont, px(8),
+			tagFill, second, r5ui_modern_controls());
 	}
 
 	y += ceilf(titleHeight.descent);

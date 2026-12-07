@@ -20,7 +20,6 @@
 #include <Volume.h>
 
 class BList;
-class BMenu;
 class ProgressReporter;
 
 class WorkerThread : public BLooper {
@@ -29,22 +28,8 @@ public:
 
 	virtual	void				MessageReceived(BMessage* message);
 
-			void 				InstallEFILoader(partition_id id, bool rename);
-
-			void				ScanDisksPartitions(BMenu* srcMenu,
-									BMenu* dstMenu, BMenu* EFIMenu);
-
-			void				SetPackagesList(BList* list);
-			void				SetSpaceRequired(off_t bytes)
-									{ fSpaceRequired = bytes; };
-
-			bool				Cancel();
 			void				SetLock(sem_id cancelSemaphore)
 									{ fCancelSemaphore = cancelSemaphore; }
-
-			void				StartInstall(partition_id sourcePartitionID,
-									partition_id targetPartitionID);
-			void				WriteBootSector(BMenu* dstMenu);
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -58,11 +43,6 @@ private:
 			status_t			_WriteBootSector(BPath& path);
 			status_t			_LaunchFinishScript(BPath& path);
 
-			status_t			_PerformInstall(partition_id sourcePartitionID,
-									partition_id targetPartitionID);
-			status_t			_PrepareCleanInstall(
-									const BPath& targetDirectory) const;
-			status_t			_InstallationError(status_t error);
 			status_t			_MirrorIndices(const BPath& srcDirectory,
 									const BPath& targetDirectory) const;
 			status_t			_CreateDefaultIndices(
@@ -115,8 +95,6 @@ private:
 private:
 			BMessenger			fOwner;
 			BDiskDeviceRoster	fDDRoster;
-			BList*				fPackages;
-			off_t				fSpaceRequired;
 			sem_id				fCancelSemaphore;
 };
 

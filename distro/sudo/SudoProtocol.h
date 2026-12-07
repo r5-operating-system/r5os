@@ -33,10 +33,9 @@ static const uint32 kMsgSudoCheck = 'r5SC';
 // (unless "validate" was true) raw "token" (16 bytes) and string "socket".
 static const uint32 kMsgSudoRun = 'r5SR';
 
-// Installer helper: mirror uid/gid ownership from source volume to target
-// volume and copy /system/settings/etc/shadow (mode 0600, 0:0) if missing on
-// target. Requires r5_admin_sender_elevated(sender): uid 0, or a team
-// that got a Yes from the administrator prompt.
+// Retired 7 Dec 2026: the installer's ownership and shadow step for a
+// non-root start. R5 is installed only as root now, so sudo_server no
+// longer answers it. The number stays reserved.
 static const uint32 kMsgSudoFinishInstall = 'r5SI';
 
 // Installer helper (docs/design/INSTALLER.md, step 1): the administrator on
@@ -45,8 +44,8 @@ static const uint32 kMsgSudoFinishInstall = 'r5SI';
 // is /boot/home in the target's passwd gets the new login name and real
 // name, its group memberships follow the name, and shadow gets an Argon2id
 // hash of the password. Reply: int32 "status", optional string "error".
-// The password is never logged. Same rule as kMsgSudoFinishInstall:
-// r5_admin_sender_elevated(sender).
+// The password is never logged. Requires r5_admin_sender_elevated(sender):
+// uid 0, or a team that got a Yes from the administrator prompt.
 static const uint32 kMsgSudoInstallAccount = 'r5IA';
 
 

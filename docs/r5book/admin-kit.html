@@ -205,8 +205,9 @@ fShutDownButton-&gt;SetMessage(message);
 			<div class="member"><div class="sig">bool r5_admin_valid_login_name(const char* name);</div>
 				<p>1 to 31 characters: small letters, digits, <code class="inline">_</code> and
 				<code class="inline">-</code>, starting with a small letter or <code class="inline">_</code>. The system
-				logins and <code class="inline">guest</code> and <code class="inline">shared</code> are refused. It does
-				not look whether the name is taken.</p></div>
+				logins, <code class="inline">guest</code>, <code class="inline">shared</code>, the group name
+				<code class="inline">admin</code> and the image's administrator <code class="inline">user</code> are
+				refused. It does not look whether the name is taken.</p></div>
 			<div class="member"><div class="sig">status_t r5_admin_suggest_login_name(const char* realName, char* name, size_t size);</div>
 				<p>A login name from a real name: the first word in small ASCII letters and digits, at most 24
 				characters ("Ada Lovelace" gives "ada"). <code class="inline">B_BAD_VALUE</code> when there is no

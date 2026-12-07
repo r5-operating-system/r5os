@@ -9,6 +9,7 @@
 #include <math.h>
 #include <new>
 #include <stdio.h>
+#include <string.h>
 
 #include <Bitmap.h>
 #include <Catalog.h>
@@ -17,6 +18,7 @@
 #include <Cursor.h>
 #include <GroupLayout.h>
 #include <IconUtils.h>
+#include <LayoutBuilder.h>
 #include <InterfaceDefs.h>
 #include <LayoutUtils.h>
 #include <Message.h>
@@ -135,34 +137,40 @@ install_card(const char* name, float padX, float padY)
 
 InstallHeader::InstallHeader()
 	:
-	BView("header", B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE),
-	fPebble(NULL)
+	BGroupView("header", B_HORIZONTAL),
+	fPebble(new BIconView("pebble")),
+	fSubtitle(new InstallLabel("subtitle",
+		B_TRANSLATE("Install R5 Operating System"), 12, true, 160)),
+	fTitle(new InstallLabel("title", "", 22, true, 255)),
+	fText(NULL)
 {
-}
-
-
-InstallHeader::~InstallHeader()
-{
-	delete fPebble;
+	fTitle->SetTruncation(B_TRUNCATE_END);
+	BLayoutBuilder::Group<>(this)
+		.Add(fPebble)
+		.AddGroup(B_VERTICAL, 0)
+			.GetLayout(&fText)
+			.AddGlue()
+			.Add(fSubtitle)
+			.Add(fTitle)
+			.AddGlue()
+		.End()
+		.AddGlue();
+	_UpdateSizes();
 }
 
 
 void
 InstallHeader::SetTitle(const char* title)
 {
-	if (fTitle == title)
-		return;
-	fTitle = title;
-	Invalidate();
+	fTitle->SetText(title);
 }
 
 
 void
 InstallHeader::AttachedToWindow()
 {
-	BView::AttachedToWindow();
+	BGroupView::AttachedToWindow();
 	AdoptParentColors();
-	_UpdatePebble();
 }
 
 
@@ -170,93 +178,38 @@ void
 InstallHeader::MessageReceived(BMessage* message)
 {
 	if (message->what == B_COLORS_UPDATED)
-		Invalidate();
-	else if (message->what == B_FONTS_UPDATED) {
-		// The pebble and the texts are sized from the font.
-		_UpdatePebble();
-		InvalidateLayout();
-		Invalidate();
-	}
-	BView::MessageReceived(message);
+		AdoptParentColors();
+	else if (message->what == B_FONTS_UPDATED)
+		_UpdateSizes();
+	BGroupView::MessageReceived(message);
 }
 
 
 void
-InstallHeader::_UpdatePebble()
+InstallHeader::_UpdateSizes()
 {
-	delete fPebble;
-	// The mockup draws the 52.4 pixel symbol 4.2 pixels outside a 44
-	// pixel box, so the pebble fills the box.
-	fPebble = install_pebble(install_px(52.4f));
-}
-
-
-void
-InstallHeader::Draw(BRect updateRect)
-{
-	(void)updateRect;
-	float left = install_px(28);
-	float top = install_px(22);
+	// The mockup draws the 52.4 pixel symbol 4.2 pixels outside a 44 pixel
+	// box, so the pebble fills the box: the middle of a 52.4 pixel pebble.
 	float box = install_px(44);
+	float inset = install_px(4.2f);
+	BBitmap* pebble = install_pebble(install_px(52.4f));
+	BBitmap* clipped = new(std::nothrow) BBitmap(
+		BRect(0, 0, box - 1, box - 1), 0, B_RGBA32);
+	if (pebble != NULL && clipped != NULL && clipped->InitCheck() == B_OK) {
+		memset(clipped->Bits(), 0, clipped->BitsLength());
+		clipped->ImportBits(pebble, BPoint(inset, inset), BPoint(0, 0),
+			BSize(box - 1, box - 1));
+		fPebble->SetIcon(clipped);
+	} else
+		fPebble->SetIcon(pebble);
+	delete clipped;
+	delete pebble;
 
-	if (fPebble != NULL) {
-		BRect clip(left, top, left + box - 1, top + box - 1);
-		PushState();
-		ClipToRect(clip);
-		SetDrawingMode(B_OP_ALPHA);
-		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-		float inset = install_px(4.2f);
-		DrawBitmap(fPebble, BPoint(left - inset, top - inset));
-		PopState();
-	}
-
-	BFont subtitleFont = install_font(12, true);
-	BFont titleFont = install_font(22, true);
-	float subtitleHeight = line_height(subtitleFont);
-	float titleHeight = floorf(22 * be_plain_font->Size() / 12.0f * 1.15f);
-	float gap = install_px(2);
-	float blockTop = top + floorf((box - subtitleHeight - gap - titleHeight)
-		/ 2);
-	float x = left + box + install_px(14);
-
-	SetDrawingMode(B_OP_ALPHA);
-	SetFont(&subtitleFont);
-	SetHighColor(install_soft_text());
-	DrawString(B_TRANSLATE("Install R5 Operating System"),
-		BPoint(x, blockTop + ascent_of(subtitleFont)));
-
-	SetFont(&titleFont);
-	SetHighColor(ui_color(B_PANEL_TEXT_COLOR));
-	font_height height;
-	titleFont.GetHeight(&height);
-	float titleTop = blockTop + subtitleHeight + gap;
-	float baseline = titleTop + floorf((titleHeight - height.ascent
-		- height.descent) / 2 + height.ascent);
-	DrawString(fTitle.String(), BPoint(x, baseline));
-	SetDrawingMode(B_OP_COPY);
-}
-
-
-BSize
-InstallHeader::MinSize()
-{
-	return BLayoutUtils::ComposeSize(ExplicitMinSize(), PreferredSize());
-}
-
-
-BSize
-InstallHeader::MaxSize()
-{
-	return BLayoutUtils::ComposeSize(ExplicitMaxSize(),
-		BSize(B_SIZE_UNLIMITED, PreferredSize().height));
-}
-
-
-BSize
-InstallHeader::PreferredSize()
-{
-	return BLayoutUtils::ComposeSize(ExplicitPreferredSize(),
-		BSize(install_px(400), install_px(22 + 44 + 10) - 1));
+	GroupLayout()->SetInsets(install_px(28), install_px(22), install_px(28),
+		install_px(10));
+	GroupLayout()->SetSpacing(install_px(14));
+	if (fText != NULL)
+		fText->SetSpacing(install_px(2));
 }
 
 

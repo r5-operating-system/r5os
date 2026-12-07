@@ -19,7 +19,6 @@
 #include <DiskDevice.h>
 #include <DiskDeviceRoster.h>
 #include <DiskDeviceTypes.h>
-#include <IconUtils.h>
 #include <Partition.h>
 #include <PartitioningInfo.h>
 #include <Path.h>
@@ -33,6 +32,7 @@
 #define B_TRANSLATION_CONTEXT "InstallerDisks"
 
 
+const char* kInstallEFIType = "EFI system data";
 static const char* kBootPath = "/boot";
 static const off_t kMegabyte = 1000LL * 1000;
 static const off_t kGigabyte = 1000LL * kMegabyte;
@@ -104,7 +104,7 @@ static bool
 is_system_part(BPartition* partition)
 {
 	const char* type = partition->Type();
-	return type_is(type, "EFI system data")
+	return type_is(type, kInstallEFIType)
 		|| type_is(type, "Microsoft Reserved")
 		|| type_is(type, "Microsoft Recovery")
 		|| type_is(type, "BIOS boot data");
@@ -146,7 +146,7 @@ install_find_esp(BDiskDevice& device)
 		return -1;
 	for (int32 i = 0; i < device.CountChildren(); i++) {
 		BPartition* child = device.ChildAt(i);
-		if (type_is(child->Type(), "EFI system data")
+		if (type_is(child->Type(), kInstallEFIType)
 			&& type_is(child->ContentType(), kPartitionTypeFAT32)
 			&& !child->IsReadOnly()) {
 			return child->ID();
@@ -199,7 +199,7 @@ install_partition_usable(BPartition* partition)
 	const char* contentType = partition->ContentType();
 	bool bfs = type_is(contentType, kPartitionTypeBFS);
 	bool ownType = partition->Type() == NULL || strlen(partition->Type()) == 0
-		|| type_is(partition->Type(), "Be File System");
+		|| type_is(partition->Type(), kPartitionTypeBFS);
 	return !partition->IsReadOnly() && !partition->IsDevice()
 		&& partition->CountChildren() == 0
 		&& ((contentType == NULL && ownType) || bfs)
@@ -259,19 +259,15 @@ DiskList::DiskWithID(partition_id id) const
 static BBitmap*
 device_icon(BDiskDevice& device, float side)
 {
-	uint8* data = NULL;
-	size_t size = 0;
-	type_code type = 0;
-	if (device.GetIcon(&data, &size, &type) != B_OK || data == NULL)
-		return NULL;
+	// BPartition::GetIcon() fills a bitmap of any size, with the old
+	// icon when the device has no vector one.
 	BBitmap* icon = new(std::nothrow) BBitmap(BRect(0, 0, side - 1, side - 1),
 		0, B_RGBA32);
 	if (icon == NULL || icon->InitCheck() != B_OK
-		|| BIconUtils::GetVectorIcon(data, size, icon) != B_OK) {
+		|| device.GetIcon(icon, (icon_size)(int32)side) != B_OK) {
 		delete icon;
 		icon = NULL;
 	}
-	delete[] data;
 	return icon;
 }
 
@@ -451,7 +447,7 @@ DiskList::Scan(float iconSide)
 				card->offset = child->Offset();
 				card->size = child->Size();
 				const char* contentType = child->ContentType();
-				if (type_is(child->Type(), "EFI system data"))
+				if (type_is(child->Type(), kInstallEFIType))
 					card->title = B_TRANSLATE("Start files");
 				else if (type_is(child->Type(), "Microsoft Recovery"))
 					card->title = B_TRANSLATE("Windows recovery");

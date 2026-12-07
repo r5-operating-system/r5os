@@ -80,6 +80,10 @@ private:
 };
 
 
+// The GPT type name of an EFI system partition. Haiku has no public
+// constant for it: kPartitionTypeEFI is the GUID partition map itself.
+extern const char* kInstallEFIType;
+
 // The EFI system partition (FAT) of a disk with a GUID partition map, or -1.
 partition_id install_find_esp(BDiskDevice& device);
 // True when Windows, Linux, macOS or another system is on the disk.

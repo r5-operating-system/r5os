@@ -883,8 +883,11 @@ r5_admin_valid_login_name(const char* name)
 			&& ch != '-')
 			return false;
 	}
+	// The union of the lists the installer, sudo_server, Settings and Sign in
+	// had before (lead review, 7 Dec 2026): "admin" is the group of the
+	// administrators and "user" the administrator of the image.
 	static const char* const kReserved[] = { "root", "sshd", "ftp",
-		"nobody", "guest", "shared" };
+		"nobody", "guest", "shared", "admin", "user" };
 	for (size_t i = 0; i < sizeof(kReserved) / sizeof(kReserved[0]); i++) {
 		if (strcmp(name, kReserved[i]) == 0)
 			return false;
