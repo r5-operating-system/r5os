@@ -55,6 +55,26 @@ fi
 done
 say shot after-zero
 
+# 2b. drag frame time: a StyledEdit window dragged by its tab for about
+# 20 s while nothing else draws; with gpu_debug the compositor logs the
+# median compose time and draw time of each 10 s
+StyledEdit &
+sleep 5
+hey StyledEdit set Frame of Window 0 to "BRect(100,100,600,500)" \
+	>/dev/null 2>&1 || say "hey failed"
+sleep 11
+i=0
+while [ $i -lt 6 ]; do
+	say drag 140 88 540 388; sleep 2
+	say drag 540 388 140 88; sleep 2
+	i=$((i + 1))
+done
+say shot drag-end
+grep "compose median\|draw median" /var/log/syslog | tail -4 |
+	while IFS= read -r line; do say "drag-frame $line"; done
+kill -9 $(ps | awk '/StyledEdit/ && !/awk/ {print $(NF-3)}') 2>/dev/null
+sleep 2
+
 # 3. the #4917 blocker: one 2048-op picture after another
 APP_QUIT_STRESS_MAX_OPS=2048 "$T/app_quit_stress" --blocker 600000 \
 	2>&1 | while IFS= read -r line; do say "blocker $line"; done &
