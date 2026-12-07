@@ -10,6 +10,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-07 - IOMMU: one stick for the Linux reference capture (#4719)
+
+- **What changed:** `scripts/hw-trace/make-trace-stick.sh` builds one stick image: a Linux live ISO with a 512 MB FAT32 partition `R5TRACE` after it, holding the capture files (LF endings). It adds the partition in a free MBR slot. Mistake on the first try: archiso's own ISO partition has type 00h, so a check on the type alone took slot 1 and overwrote it; a slot now counts as free only when all 16 bytes are 0. Stick card in `docs/design/IOMMU-RESEARCH.md` section 7 now uses this one stick.
+- **Tested (7 Dec 2026):** image from `archlinux-2026.11.01-x86_64.iso` (sha256 matched the Arch archive); `sfdisk` shows the ISO partition and the EFI partition unchanged and R5TRACE as partition 3; the ISO body is byte-identical; `mdir` lists the four files. Written to the SanDisk stick with `write-stick.py`, read-back hash matched. Not booted yet; Windows gives the partition no drive letter, as on 30 Nov.
+
 ## 2026-12-07 - Tracker: Arrange automatically is on by default
 
 - **Problem:** on a new account the Desktop and folder windows did not keep their icons arranged; "Arrange automatically" had to be switched on by hand (owner's request, 7 Dec 2026).
