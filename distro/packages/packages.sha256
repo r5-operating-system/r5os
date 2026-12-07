@@ -11,6 +11,7 @@
 # Roles:
 #   image  copied to the download folder and put in r5-opengl.repo
 #   skia   build-only; unpacked to the Skia staging tree when that is missing
+#   pdfium build-only; unpacked to the PDFium staging tree when that is missing
 #   base   input of a packing script (pack-radv.py, pack-lavapipe.py,
 #          build-vkcube.sh); fetched only when that script runs
 #

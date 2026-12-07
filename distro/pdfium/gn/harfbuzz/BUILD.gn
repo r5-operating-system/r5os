@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: MIT
+# Copyright 2026 R5 Operating System Contributors
+#
+# //third_party/harfbuzz for PDFium on R5: HarfBuzz 14.2.0, the release Writan
+# uses (distro/third_party/harfbuzz), built from its single-file sources.
+# PDFium needs it only for font subsetting (fpdfapi/edit). The defines are
+# the ones in PDFium's own third_party/harfbuzz/BUILD.gn.
+
+import("//third_party/harfbuzz/harfbuzz.gni")
+
+config("harfbuzz_config") {
+  include_dirs = [
+    "src/src",
+    ".",
+  ]
+}
+
+static_library("harfbuzz") {
+  sources = [
+    "src/src/harfbuzz-subset.cc",
+    "src/src/harfbuzz.cc",
+  ]
+  public_configs = [ ":harfbuzz_config" ]
+  deps = [ "//third_party/icu:icuuc" ]
+  defines = [
+    "HAVE_OT",
+    "HAVE_ICU",
+    "HAVE_ICU_BUILTIN",
+    "HB_NO_MMAP",
+    "HB_NO_RESOURCE_FORK",
+    "HB_NO_PAINT=",
+    "HB_NO_SUBSET_LAYOUT",
+    "HB_NO_SUBSET_CFF",
+    "HB_NO_FALLBACK_SHAPE",
+    "HB_NO_UCD",
+    "HB_NO_WIN1256",
+    "U_DISABLE_VERSION_SUFFIX=0",
+    "HB_NO_BUFFER_VERIFY",
+    "HB_NO_DRAW",
+    "HB_CONFIG_OVERRIDE_LAST_H=\"pdfium-config-override.h\"",
+    "HB_NO_BORING_EXPANSION",
+    "HB_NO_AVAR2",
+    "HB_NO_PRAGMA_GCC_DIAGNOSTIC_ERROR",
+    "HB_NO_PRAGMA_GCC_DIAGNOSTIC_WARNING",
+    "HAVE_PTHREAD",
+  ]
+  configs -= [ "//build/config/compiler:chromium_code" ]
+  configs += [ "//build/config/compiler:no_chromium_code" ]
+}
