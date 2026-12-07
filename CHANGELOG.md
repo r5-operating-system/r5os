@@ -10,6 +10,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-07 - Kernel: the out-of-memory killer stops when closing programs cannot help (#4951)
+
+- **Problem:** in the speed2 rerun on main with #4944 included, `app_quit_stress` left about 3.2 GB in use. The killer closed 86 small teams in about 290 s (the largest was Tracker, 34 MB). None of them held the memory. Its log skipped protected teams, so the log did not say who held it.
+- **What changed** (`distro/kernel/src/system/kernel/vm/vm.cpp`, `headers/private/kernel/r5_oom.h`, R5 snippets, MIT; `docs/KERNEL.md`, "Out of memory"):
+  - **The log names the holder:** once per episode, the three largest teams (protected ones included), the memory in teams that may be closed, in all teams, and what is committed from the memory that cannot go to swap.
+  - **Gain of a close:** measured 1 s after the closed team's address space is gone. It counts the change in each memory pool plus everything reserved from it since, by anyone (`vm_try_reserve_internal()` counts every reservation it grants), minus what the largest protected team grew by.
+  - **The killer stops closing teams** in three cases: a protected team took what a close gave back (it stays the holder while it is the largest team); a close did not help while a protected team is the largest; three closes in a row did not help.
+  - **While memory is held:** a reservation gets `ENOMEM` at once. A fault on memory that was never reserved (a stack, `MAP_NORESERVE`) ends in SIGSEGV. A fault short of a page-mapping object, kernel waits and protected teams keep their bounded 10 s wait.
+  - **Test setting** `r5_oom_test_protect <name>` (off by default) and `oom-measure.py --protected-hog N:MB`.
+  - The notification server's Dutch texts are no longer drafts (approved by the owner).
+- **Mistake fixed in the same PR:** the first version held the memory whenever the largest protected team held more than all closable teams together, and counted only memory granted to programs that had waited. In the first protected-hog run, app_server's 837 MB was read as holding the memory, and a close was read as giving back 0 MB (the other small teams took it at once). So all 12 small teams, and a new thread whose TLS touched a fresh stack page (thread 563), got SIGSEGV. In the speed2 run that followed, the registrar crashed on the early error. Fixed in `03bdcca1ca1`: decisions on evidence only, every grant counted, protected teams keep waiting.
+- **Limits:** the 3.2 GB after `app_quit_stress` is in no team (134 MB in all teams, 218 MB committed from the memory that cannot go to swap). The killer now stops after 3 useless closes, but it cannot free that memory; issue #4962. `app_quit_stress` itself aborted on `pthread_mutex.cpp:154 mutex->owner == -1` while every reservation was refused. That happened in its own process, which the killer had not closed; the cause is not found.
+- **Tested (7 Dec 2026, WSL, AMD64):** whole build of `03bdcca1ca1` with `scripts/build-locked.sh`. QEMU/KVM on private image copies, not hardware:
+  - protected hog, 6 teams of 60 MB, swap off, 2 GB: PASS. 1 small team closed ("gave back 65 MB; protected team oom_hog grew by 64 MB"), then the killer stopped. The hog got the error (exit status 3), 5 of 6 small teams stayed alive, none got SIGSEGV, and app_server and the registrar kept their team.
+  - regression, two hogs with swap off, Dutch, 64 GB request: PASS. Exactly the 2 hogs were closed, there were 2 notifications, and app_server and the registrar kept their team.
+  - speed2, 4 GB: the killer closed Tracker, Deskbar and net_server (16, 14 and 7 MB back), then stopped by rule 3. app_server stayed team 138, and the registrar did not crash. `app_quit_stress` FAIL (2 teams in 330 s, 1 hung, 3 stale ServerApps).
+  - `0dbfb663fb7` changes only the log text and was not built on its own.
+
 ## 2026-12-07 - Kernel: running out of memory closes one program, not the whole system
 
 - **Problem:** in a QEMU run of `scripts/speed2-measure.py` (PR #4891), `app_quit_stress` filled the guest's memory (about 1 GB of anonymous memory in 30 s). The kernel then stopped with `PANIC: vm_soft_fault: failed to allocate mapping object` in a Lavapipe thread of app_server. Haiku added that panic on purpose (`f554fbe3e6e`, Feb 2025): the mapping memory should have been reserved before, so a failure there counts as an accounting error. Haiku `master` still panics there.
