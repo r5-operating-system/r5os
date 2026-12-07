@@ -284,8 +284,8 @@ BootPromptWindow::_UpdateStrings()
 	fHint->SetText(B_TRANSLATE(
 		"Change the language and keyboard at the top right."));
 	fNextButton->SetLabel(B_TRANSLATE("Next"));
-// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
