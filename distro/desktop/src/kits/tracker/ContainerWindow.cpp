@@ -56,6 +56,11 @@ All rights reserved.
 #include <Locale.h>
 #include <MenuBar.h>
 #include <MenuItem.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <MessageQueue.h>
+// SPDX-SnippetEnd
 #include <NodeMonitor.h>
 #include <Path.h>
 #include <PopUpMenu.h>
@@ -1200,6 +1205,19 @@ BContainerWindow::FrameResized(float, float)
 
 		PoseView()->UpdateScrollRange();
 		PoseView()->ResetPosePlacementHint();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Arrange automatically fills the new width, as the owner expects
+		// from a wider or narrower window; a change of height alone moves
+		// nothing.
+		// While the window is being resized this comes for every step: one
+		// request waits in the queue at a time.
+		if (Bounds().Width() != fPreviousBounds.Width()
+			&& MessageQueue()->FindMessage(kArrangeAfterResize, 0) == NULL) {
+			PostMessage(kArrangeAfterResize, PoseView());
+		}
+// SPDX-SnippetEnd
 	}
 
 	fPreviousBounds = Bounds();

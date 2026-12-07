@@ -45,6 +45,8 @@ struct ArchiveMounts::Mount {
 	BString		archive;
 	BString		mountPoint;
 	bool		released;
+	bool		mounting;
+		// a slot taken while fs_mount_volume() runs without fLock
 };
 
 
@@ -202,8 +204,9 @@ ArchiveMounts::Mount*
 ArchiveMounts::_Find(dev_t device)
 {
 	for (int32 i = 0; i < fMounts.CountItems(); i++) {
-		if (fMounts.ItemAt(i)->device == device)
-			return fMounts.ItemAt(i);
+		Mount* mount = fMounts.ItemAt(i);
+		if (!mount->mounting && mount->device == device)
+			return mount;
 	}
 	return NULL;
 }
@@ -227,13 +230,18 @@ ArchiveMounts::_Mount(const char* requested, const r5_admin_sender& sender,
 		return status;
 	}
 
-	BAutolock _(fLock);
+	// fLock is not held while the archive is mounted: that starts a
+	// userlandfs server and reads the archive, and the pulse thread would
+	// wait for all of it. A "mounting" slot counts for the limit meanwhile.
+	fLock.Lock();
 	int32 ofThisUser = 0;
 	for (int32 i = 0; i < fMounts.CountItems(); i++) {
 		Mount* mount = fMounts.ItemAt(i);
 		if (mount->uid != sender.uid)
 			continue;
 		ofThisUser++;
+		if (mount->mounting)
+			continue;
 		if (mount->archiveDevice == file.st_dev
 			&& mount->archiveNode == file.st_ino) {
 			fs_info info;
@@ -241,19 +249,60 @@ ArchiveMounts::_Mount(const char* requested, const r5_admin_sender& sender,
 				mount->released = false;
 				mount->team = sender.team;
 				*_device = mount->device;
+				fLock.Unlock();
 				return B_OK;
 			}
 		}
 	}
-	if (ofThisUser >= kMaxMountsPerUser)
+	if (ofThisUser >= kMaxMountsPerUser) {
+		fLock.Unlock();
 		return B_BUSY;
+	}
 
-	status = make_base();
-	if (status != B_OK)
-		return status;
+	Mount* slot = new(std::nothrow) Mount;
+	if (slot == NULL || !fMounts.AddItem(slot)) {
+		delete slot;
+		fLock.Unlock();
+		return B_NO_MEMORY;
+	}
+	slot->device = -1;
+	slot->archiveDevice = file.st_dev;
+	slot->archiveNode = file.st_ino;
+	slot->uid = sender.uid;
+	slot->gid = sender.gid;
+	slot->team = sender.team;
+	slot->archive = resolved;
+	slot->released = false;
+	slot->mounting = true;
 	BString mountPoint;
 	mountPoint.SetToFormat("%s/%d-%" B_PRId32, kMountBase, (int)sender.uid,
 		fNextNumber++);
+	slot->mountPoint = mountPoint;
+	fLock.Unlock();
+
+	status = _MountSlot(slot, resolved, file, sender);
+
+	BAutolock _(fLock);
+	if (status != B_OK) {
+		fMounts.RemoveItem(slot);
+		return status;
+	}
+	slot->mounting = false;
+	*_device = slot->device;
+	return B_OK;
+}
+
+
+// Mounts the archive for a slot taken in _Mount(), without fLock. The slot
+// stays in the list and is not touched by anyone else while "mounting".
+status_t
+ArchiveMounts::_MountSlot(Mount* slot, const char* resolved,
+	const struct stat& file, const r5_admin_sender& sender)
+{
+	status_t status = make_base();
+	if (status != B_OK)
+		return status;
+	const BString& mountPoint = slot->mountPoint;
 	// The person's own folder, closed to others, also before the mount
 	// covers it.
 	if (mkdir(mountPoint.String(), 0700) != 0)
@@ -277,23 +326,7 @@ ArchiveMounts::_Mount(const char* requested, const r5_admin_sender& sender,
 		return device;
 	}
 
-	Mount* mount = new(std::nothrow) Mount;
-	if (mount == NULL || !fMounts.AddItem(mount)) {
-		delete mount;
-		fs_unmount_volume(mountPoint.String(), 0);
-		rmdir(mountPoint.String());
-		return B_NO_MEMORY;
-	}
-	mount->device = device;
-	mount->archiveDevice = file.st_dev;
-	mount->archiveNode = file.st_ino;
-	mount->uid = sender.uid;
-	mount->gid = sender.gid;
-	mount->team = sender.team;
-	mount->archive = resolved;
-	mount->mountPoint = mountPoint;
-	mount->released = false;
-	*_device = device;
+	slot->device = device;
 	return B_OK;
 }
 
@@ -381,6 +414,8 @@ ArchiveMounts::Pulse()
 	BAutolock _(fLock);
 	for (int32 i = fMounts.CountItems() - 1; i >= 0; i--) {
 		Mount* mount = fMounts.ItemAt(i);
+		if (mount->mounting)
+			continue;
 		fs_info info;
 		bool gone = fs_stat_dev(mount->device, &info) != 0;
 		team_info team;

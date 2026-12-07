@@ -127,12 +127,14 @@ public:
 	{
 		BTextView::InsertText(text, length, offset, runs);
 		Invalidate();
+		_Modified();
 	}
 
 	virtual void DeleteText(int32 fromOffset, int32 toOffset)
 	{
 		BTextView::DeleteText(fromOffset, toOffset);
 		Invalidate();
+		_Modified();
 	}
 
 	virtual void MakeFocus(bool focus = true)
@@ -143,6 +145,15 @@ public:
 	}
 
 private:
+	void _Modified()
+	{
+		if (fParent == NULL || fParent->Window() == NULL)
+			return;
+		BMessage* message = fParent->ModificationMessage();
+		if (message != NULL)
+			fParent->Invoke(message);
+	}
+
 	BPasswordControl* fParent;
 };
 
@@ -152,13 +163,20 @@ struct BPasswordControl::Data {
 	bool				revealed;
 	bool				invalid;
 	BString				placeholder;
+	BMessage*			modification;
 
 	Data()
 		:
 		textView(NULL),
 		revealed(false),
-		invalid(false)
+		invalid(false),
+		modification(NULL)
 	{
+	}
+
+	~Data()
+	{
+		delete modification;
 	}
 };
 
@@ -334,6 +352,25 @@ bool
 BPasswordControl::IsInvalid() const
 {
 	return fData != NULL && fData->invalid;
+}
+
+
+void
+BPasswordControl::SetModificationMessage(BMessage* message)
+{
+	if (fData == NULL) {
+		delete message;
+		return;
+	}
+	delete fData->modification;
+	fData->modification = message;
+}
+
+
+BMessage*
+BPasswordControl::ModificationMessage() const
+{
+	return fData != NULL ? fData->modification : NULL;
 }
 
 

@@ -31,6 +31,7 @@
 #include <Font.h>
 #include <InterfaceDefs.h>
 #include <Message.h>
+#include <NodeInfo.h>
 #include <Roster.h>
 #include <String.h>
 #include <View.h>
@@ -322,8 +323,9 @@ r5_draw_bitmap_1to1(BView* view, const BBitmap* bitmap, BRect frame)
 }
 
 
-status_t
-r5_replace_file(const char* path, const void* data, size_t size)
+static status_t
+replace_file(const char* path, const void* data, size_t size,
+	const char* mimeType)
 {
 	if (path == NULL || path[0] != '/' || (data == NULL && size != 0))
 		return B_BAD_VALUE;
@@ -347,6 +349,9 @@ r5_replace_file(const char* path, const void* data, size_t size)
 			else if ((size_t)written != size)
 				status = B_ERROR;
 		}
+		// the type before the name: the file never shows up without it
+		if (status == B_OK && mimeType != NULL)
+			status = BNodeInfo(&file).SetType(mimeType);
 		if (status == B_OK)
 			status = file.Sync();
 	}
@@ -362,4 +367,21 @@ r5_replace_file(const char* path, const void* data, size_t size)
 			leftover.Remove();
 	}
 	return status;
+}
+
+
+status_t
+r5_replace_file(const char* path, const void* data, size_t size)
+{
+	return replace_file(path, data, size, NULL);
+}
+
+
+status_t
+r5_replace_file_typed(const char* path, const void* data, size_t size,
+	const char* mimeType)
+{
+	if (mimeType == NULL || mimeType[0] == '\0')
+		return B_BAD_VALUE;
+	return replace_file(path, data, size, mimeType);
 }

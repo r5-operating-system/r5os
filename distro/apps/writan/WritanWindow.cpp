@@ -253,6 +253,14 @@ write_preview(BFile& file, const DocumentLayout& layout)
 	}
 	delete view;
 
+	if (!r5_bitmap_has_visible_pixel(&bitmap)) {
+		// the page drew as nothing: no preview, so Tracker shows the
+		// document's icon instead of an empty spot
+		file.RemoveAttr("Media:Thumbnail");
+		file.RemoveAttr("Media:Thumbnail:CreationTime");
+		return;
+	}
+
 	BBitmap* pointer = &bitmap;
 	BBitmapStream stream(pointer);
 	BMallocIO webp;
@@ -1622,6 +1630,14 @@ WritanWindow::_CanSaveInPlace() const
 {
 	if (!fHasRef)
 		return false;
+	// The name, the type and the contents agree: a name whose extension
+	// stands for another format ("Document.txt" holding a Word document)
+	// is not written over; Save opens Save as, whose Format menu puts the
+	// right extension on the name, as Icon-O-Matic does.
+	BString name(fRef.name);
+	uint32 byName = format_for_name(name);
+	if (name == fRef.name && byName != fFormat)
+		return false;
 	switch (fFormat) {
 		case WRITAN_ODT_FORMAT:
 		case WRITAN_DOCX_FORMAT:
@@ -1684,8 +1700,10 @@ WritanWindow::_WriteFile(const entry_ref& ref, uint32 format)
 	}
 
 	const BMallocIO* buffer = static_cast<const BMallocIO*>(output);
-	status = r5_replace_file(path.Path(), buffer->Buffer(),
-		buffer->BufferLength());
+	// the type is on the file before it has its name, so Tracker never
+	// sees it without one (a .docx drew with the generic icon)
+	status = r5_replace_file_typed(path.Path(), buffer->Buffer(),
+		buffer->BufferLength(), mime_for_format(format));
 	if (status != B_OK)
 		return status;
 

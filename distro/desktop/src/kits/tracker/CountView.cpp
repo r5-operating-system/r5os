@@ -49,6 +49,16 @@ All rights reserved.
 #include <ControlLook.h>
 #include <Locale.h>
 #include <StringFormat.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Autolock.h>
+#include <Locker.h>
+
+// The count line's formats are shared by every window, and each window
+// draws on its own thread. BStringFormat has no lock of its own.
+static BLocker sCountFormatLock("count view formats");
+// SPDX-SnippetEnd
 
 #include "AutoLock.h"
 #include "Bitmaps.h"
@@ -329,7 +339,14 @@ BCountView::Draw(BRect updateRect)
 				"{0, plural, other{#/%total %filter}}",
 				"Number of selected items from a filtered set: \"10/30 view\""));
 
-			selectedFilteredFormat.Format(itemString, fLastCountSelected);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			{
+				BAutolock formatLock(sCountFormatLock);
+				selectedFilteredFormat.Format(itemString, fLastCountSelected);
+			}
+// SPDX-SnippetEnd
 			itemString.ReplaceFirst("%total", lastCountStr);
 			itemString.ReplaceFirst("%filter", Filter());
 		} else
@@ -341,7 +358,12 @@ BCountView::Draw(BRect updateRect)
 			static BStringFormat itemFormat(B_TRANSLATE_COMMENT(
 				"{0, plural, one{# item} other{# items}}",
 				"Number of selected items: \"1 item\" or \"2 items\""));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			BAutolock formatLock(sCountFormatLock);
 			itemFormat.Format(itemString, fLastCount);
+// SPDX-SnippetEnd
 		} else {
 			static BStringFormat selectedFormat(B_TRANSLATE_COMMENT(
 				"{0, plural, other{#/%total selected}}",
@@ -350,7 +372,14 @@ BCountView::Draw(BRect updateRect)
 			BString lastCountStr;
 			fNumberFormat.Format(lastCountStr, fLastCount);
 
-			selectedFormat.Format(itemString, fLastCountSelected);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			{
+				BAutolock formatLock(sCountFormatLock);
+				selectedFormat.Format(itemString, fLastCountSelected);
+			}
+// SPDX-SnippetEnd
 			itemString.ReplaceFirst("%total", lastCountStr);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

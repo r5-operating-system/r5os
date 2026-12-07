@@ -130,6 +130,8 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			libr5icons.so
 			# the Archive Kit (R5Archive.h), for zips as folders
 			libr5archive.so
+			# BAppearanceKit::BPasswordControl, on the Network shares page
+			libr5ui.so
 # SPDX-SnippetEnd
 			[ TargetLibstdc++ ] [ TargetLibsupc++ ]
 			[ MultiArchDefaultGristFiles libcolumnlistview.a ]

@@ -312,7 +312,7 @@ listView->AddItem(new BAppearanceKit::BUserListItem(
 
 ## Password control
 
-`BAppearanceKit::BPasswordControl` is a password field with an integrated show/hide eye toggle button. The header is `<PasswordControl.h>`. The eye is `R5_GLYPH_EYE` while the password is hidden (a click shows it) and `R5_GLYPH_EYE_OFF` while it is shown. `SetPlaceholder("Enter password")` sets the gray text shown while the field is empty. `SetInvalid(true)` draws the border in `B_FAILURE_COLOR`. It is not a virtual method. `IsInvalid()` reads that flag. The flag is not archived. The field text is Manrope one step larger than body text (14 on 12), and the blue focus ring is drawn inside the control's own bounds. `Archive()` and `Instantiate()` keep whether the password is shown and the placeholder. They do not keep the password. The archived class name is `BAppearanceKit::BPasswordControl`.
+`BAppearanceKit::BPasswordControl` is a password field with an integrated show/hide eye toggle button. The header is `<PasswordControl.h>`. The eye is `R5_GLYPH_EYE` while the password is hidden (a click shows it) and `R5_GLYPH_EYE_OFF` while it is shown. `SetPlaceholder("Enter password")` sets the gray text shown while the field is empty. `SetInvalid(true)` draws the border in `B_FAILURE_COLOR`. It is not a virtual method. `IsInvalid()` reads that flag. The flag is not archived. The field text is Manrope one step larger than body text (14 on 12), and the blue focus ring is drawn inside the control's own bounds. `Archive()` and `Instantiate()` keep whether the password is shown and the placeholder. They do not keep the password. The archived class name is `BAppearanceKit::BPasswordControl`. `SetModificationMessage()` (added 7 Dec 2026) is sent on every change of the text, as by `BTextControl`, also by `SetText()`; the control takes the message, and `ModificationMessage()` returns it. The control draws no label: put a `BStringView` beside it, as the Network shares window of Tracker does.
 
 ```cpp
 #include <PasswordControl.h>
@@ -653,6 +653,8 @@ r5_avatar_draw(this, BRect(0, 0, 43, 43), people, true);
 
 `r5_replace_file(path, data, size)` in `<R5UI.h>` (30 Nov 2026) writes `size` bytes to an absolute `path`. It writes a temporary file beside it (`path` + `.tmp`) with `BFile`, calls `BNode::Sync()`, then `BEntry::Rename()` onto `path`, which replaces a file that is already there. On any failure the temporary file is removed and `path` is left as it was. `data` may be NULL only when `size` is 0. The new file is mode 0644.
 
+`r5_replace_file_typed(path, data, size, mimeType)` (7 Dec 2026) does the same and sets `mimeType` as the `BEOS:TYPE` of the temporary file before the rename, so the file never shows up in Tracker without its type. `B_BAD_VALUE` for a NULL or empty `mimeType`. Writan saves with it.
+
 What was checked first: `BFile`, `BNode::Sync()` and `BEntry::Rename()` exist. No shipped call does the temporary file, the sync and the rename as one.
 
 ```cpp
@@ -840,7 +842,9 @@ Link `libr5ui.so`. `r5-effects-test theme list|get`, `theme <name> [light|dark]`
 
 ## Thumbnails
 
-`libr5icons.so`, `<R5Icons.h>`, added 4 Dec 2026 (Tracker 2027): `BBitmap* r5_file_thumbnail_bitmap(const char* path, float side)` returns a file's stored thumbnail as a square bitmap, or `NULL` when there is none (show `r5_file_icon_bitmap()` then); `status_t r5_file_set_thumbnail(const char* path, const BBitmap* bitmap)` stores one, in Haiku's `Media:Thumbnail` attributes or, on a disk without attributes, in `~/config/cache/thumbnails`. `docs/ICONS.md`, "Thumbnails".
+`libr5icons.so`, `<R5Icons.h>`, added 4 Dec 2026 (Tracker 2027): `BBitmap* r5_file_thumbnail_bitmap(const char* path, float side)` returns a file's stored thumbnail as a square bitmap, or `NULL` when there is none (show `r5_file_icon_bitmap()` then); `status_t r5_file_set_thumbnail(const char* path, const BBitmap* bitmap)` stores one, in Haiku's `Media:Thumbnail` attributes or, on a disk without attributes, in `~/config/cache/thumbnails`. `docs/ICONS.md`, "Thumbnails". Added 7 Dec 2026: `bool r5_bitmap_has_visible_pixel(const BBitmap* bitmap)` is false for a picture that draws as nothing (no bitmap, or `B_RGBA32` with every alpha at 0), so it is not stored or shown as a thumbnail.
+
+Added 7 Dec 2026: `BBitmap* r5_bitmap_icon_scaled(const BBitmap* bitmap, float side)` scales any bitmap to a square `B_RGBA32` bitmap of `side` pixels, in proportion and centred, on the CPU; the caller owns it. `R5_TRANSLATOR_EXT_MAX_SIDE` (`"r5:max_side"`, `int32`) is an `ioExtension` field that asks a translator that draws at any size (the PDF translator) for a picture no larger than that; other translators ignore it. `docs/ICONS.md`, "Thumbnails".
 
 ## Level glyphs
 

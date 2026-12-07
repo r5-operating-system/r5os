@@ -70,6 +70,7 @@ All rights reserved.
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <map>
 #include <unordered_map>
 #include <vector>
 // SPDX-SnippetEnd
@@ -259,6 +260,13 @@ public:
 	uint32 UnscaledIconSizeInt() const;
 	uint32 IconSizeInt() const;
 	BSize IconSize() const;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	float IconLabelWidth() const;
+		// the widest a name is drawn under an icon: in icon view the grid
+		// cell, so names never push each other out of their cells
+// SPDX-SnippetEnd
 
 	BRect Extent() const;
 	BRect ListModeExtent() const;
@@ -363,6 +371,12 @@ public:
 	void ShowSelection(bool);
 	void AddRemovePoseFromSelection(BPose* pose, int32 index,
 		bool select);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	void _BeginSelectionBatch();
+	void _EndSelectionBatch();
+// SPDX-SnippetEnd
 	int32 CountSelected() const;
 	bool ExtendSelection() const;
 
@@ -528,6 +542,29 @@ protected:
 	// pose info read/write calls
 	void ReadPoseInfo(Model*, PoseInfo*);
 	ExtendedPoseInfo* ReadExtendedPoseInfo(Model*);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// What ReadPoseInfo() needs from the view, taken under the window
+	// lock, so that AddPosesTask can read pose info without that lock.
+	struct PoseInfoContext {
+		bool		volumesRoot;
+		bool		hasTarget;
+		node_ref	target;
+	};
+	PoseInfoContext _PoseInfoContext() const;
+	static void _ReadPoseInfo(Model*, PoseInfo*, const PoseInfoContext&);
+	// The target of a symlink found by AddPosesTask, resolved without
+	// the window lock; NULL when the link is broken.
+	static Model* _ResolveSymlinkTarget(Model* symlink,
+		const node_ref& target, const BMessenger& watcher);
+	void _AttachSymlinkTarget(Model* symlink, Model* resolved);
+	// A new file placed automatically gets its position when one is
+	// written to it shortly after (a copy or a drop writes it after the
+	// file is made). ReadPoseInfo() used to sleep up to 100 ms for it.
+	void _AwaitPoseInfo(BPose* pose);
+	void _ApplyLatePoseInfo(BPose* pose);
+// SPDX-SnippetEnd
 
 	void _CheckPoseSortOrder(PoseList* list, BPose*, int32 index);
 
@@ -536,7 +573,12 @@ protected:
 		int32* index = 0);
 
 	void AddPoseToList(PoseList* list, bool visibleList, bool insertionSort, BPose* pose,
-		BRect& viewBounds, float& listViewScrollBy, bool forceDraw, int32* indexPtr = NULL);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		BRect& viewBounds, float& listViewScrollBy, bool forceDraw, int32* indexPtr = NULL,
+		float* batchedDrawTop = NULL);
+// SPDX-SnippetEnd
 	BPose* CreatePose(Model*, PoseInfo*, bool insertionSort = true, int32* index = NULL,
 		BRect* boundsPointer = NULL, bool forceDraw = true);
 	virtual void CreatePoses(Model**models, PoseInfo* poseInfoArray, int32 count,
@@ -604,6 +646,12 @@ protected:
 		// returns rectangle that needs invalidating
 	void CloseGapInList(BRect* invalidRect);
 	int32 FirstIndexAtOrBelow(int32 y, bool constrainIndex = true) const;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	const PoseList* _IconPosesFrom(float top, int32& startIndex,
+		bool& sortedByY) const;
+// SPDX-SnippetEnd
 	void AddToVSList(BPose*);
 	int32 RemoveFromVSList(const BPose*);
 	BPose* FindNearbyPose(char arrow, int32* index);
@@ -756,6 +804,10 @@ private:
 	void _AlignToGridNow();
 	void _ArrangeSoon();
 	void _ArrangeNow();
+	bool _LabelOverlayRect(BPose* pose, BRect* rect, BStringList* lines);
+	void _SyncLabelOverlays(const BPose* only = NULL);
+	void _SelectedPosesInView(std::vector<BPose*>& poses) const;
+	void _DrawLabelOverlays(BRect updateRect);
 // SPDX-SnippetEnd
 
 protected:
@@ -807,7 +859,20 @@ private:
 	PoseList* fFilteredPoseList;
 	PoseList* fVSPoseList;
 	PoseList* fSelectionList;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	bool fBatchingSelection;
+	bool fBatchedDeselect;
+	BRect fBatchedSelectionRect;
+// SPDX-SnippetEnd
 	HashSet<node_ref_key> fInsertedNodes;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	std::map<node_ref, bigtime_t> fAwaitingPoseInfo;
+		// see _AwaitPoseInfo()
+// SPDX-SnippetEnd
 	BStringList fMimeTypesInSelectionCache;
 		// used for mime string based icon highliting during a drag
 	BObjectList<Model, true>* fZombieList;
@@ -885,6 +950,19 @@ private:
 	BRect fPreviewButtonFrame;
 		// invalid while no pose shows the preview button
 	bool fArrangePending;
+	BString fToolTipText;
+		// what the view's tooltip shows now; empty when it has none
+	struct LabelOverlay {
+		const BPose* pose;
+			// only compared, never used: the pose may be gone
+		BRect rect;
+		BStringList lines;
+		bool active;
+			// drawn for an active window; inactive is grey
+	};
+	std::vector<LabelOverlay> fLabelOverlays;
+		// the whole names drawn over the view for selected icons whose
+		// name is shortened to their cell
 	bool fPreviewPress;
 		// the mouse went down on the preview button: a click previews,
 		// a drag drags the icon (owner, 6 Dec 2026)

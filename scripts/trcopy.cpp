@@ -28,18 +28,37 @@
  *                                  does (B_REFS_RECEIVED to Tracker)
  *   trcopy as UID GID PROGRAM ARGS runs PROGRAM as another uid and gid
  *                                  (root only: someone else on the machine)
+ *   trcopy thumb PATH blank|page   writes a 128 by 128 preview into
+ *                                  Media:Thumbnail as Writan does: all
+ *                                  transparent, or a white page with a frame
+ *   trcopy thumbinfo PATH          prints the size, colour space and largest
+ *                                  alpha of the preview in Media:Thumbnail
+ *   trcopy arrange WINDOW          "Arrange automatically" in that window's
+ *                                  menu (kToggleAutoArrange to its PoseView)
+ *   trcopy refsto SIGNATURE PATH   B_REFS_RECEIVED with PATH to that
+ *                                  application: a Deskbar menu item sends
+ *                                  this to Deskbar when Tracker is not running
  *
  * Built on the host with the cross compiler:
  *   x86_64-unknown-haiku-g++ -O2 scripts/trcopy.cpp -o trcopy -lbe
+ *       -ltranslation
  */
 
 
+#include <Bitmap.h>
+#include <BitmapStream.h>
+#include <DataIO.h>
 #include <Entry.h>
 #include <File.h>
+#include <TranslationUtils.h>
+#include <TranslatorFormats.h>
+#include <TranslatorRoster.h>
+#include <View.h>
 #include <Message.h>
 #include <Messenger.h>
 
 #include <OS.h>
+#include <fs_attr.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -57,6 +76,7 @@ static const uint32 kConflictAnswer = 'R5ca';
 static const uint32 kMoveToTrash = 'Ttrs';
 static const uint32 kGridSettings = 'R5gs';
 static const uint32 kExtractAll = 'r5xa';
+static const uint32 kToggleAutoArrange = 'R5gR';
 
 
 static BMessenger
@@ -227,6 +247,95 @@ read_ref(const char* device, const char* directory, const char* name)
 }
 
 
+// Writan's write_preview(), with the drawing optional.
+static int
+write_thumb(const char* path, bool page)
+{
+	BBitmap bitmap(BRect(0, 0, 127, 127), B_RGBA32, true);
+	if (bitmap.InitCheck() != B_OK)
+		return 1;
+	memset(bitmap.Bits(), 0, bitmap.BitsLength());
+	if (page) {
+		BView* view = new BView(bitmap.Bounds(), "page", B_FOLLOW_NONE,
+			B_WILL_DRAW);
+		bitmap.Lock();
+		bitmap.AddChild(view);
+		view->SetHighColor(255, 255, 255);
+		view->FillRect(BRect(28, 10, 99, 117));
+		view->SetHighColor(160, 160, 160);
+		view->StrokeRect(BRect(28, 10, 99, 117));
+		view->SetHighColor(0, 0, 0);
+		view->FillRect(BRect(36, 20, 90, 24));
+		view->Sync();
+		bitmap.RemoveChild(view);
+		bitmap.Unlock();
+		delete view;
+	}
+	BBitmap* pointer = &bitmap;
+	BBitmapStream stream(pointer);
+	BMallocIO webp;
+	status_t status = BTranslatorRoster::Default()->Translate(&stream, NULL,
+		NULL, &webp, B_WEBP_FORMAT);
+	stream.DetachBitmap(&pointer);
+	BFile file(path, B_READ_WRITE);
+	if (status == B_OK)
+		status = file.InitCheck();
+	if (status == B_OK && file.WriteAttr("Media:Thumbnail", B_RAW_TYPE, 0,
+			webp.Buffer(), webp.BufferLength())
+			!= (ssize_t)webp.BufferLength()) {
+		status = B_IO_ERROR;
+	}
+	time_t modified;
+	if (status == B_OK)
+		status = file.GetModificationTime(&modified);
+	if (status == B_OK) {
+		int64 created = (int64)modified + 1;
+		file.WriteAttr("Media:Thumbnail:CreationTime", B_TIME_TYPE, 0,
+			&created, sizeof(created));
+	}
+	printf("thumb %s: %s\n", page ? "page" : "blank", strerror(status));
+	return status == B_OK ? 0 : 1;
+}
+
+
+static int
+thumb_info(const char* path)
+{
+	BFile file(path, B_READ_ONLY);
+	attr_info info;
+	if (file.GetAttrInfo("Media:Thumbnail", &info) != B_OK) {
+		printf("thumbinfo: none\n");
+		return 1;
+	}
+	BMallocIO data;
+	data.SetSize(info.size);
+	file.ReadAttr("Media:Thumbnail", info.type, 0, (void*)data.Buffer(),
+		info.size);
+	BBitmap* bitmap = BTranslationUtils::GetBitmap(&data);
+	if (bitmap == NULL) {
+		printf("thumbinfo: %d bytes, not a picture\n", (int)info.size);
+		return 1;
+	}
+	int maxAlpha = -1;
+	if (bitmap->ColorSpace() == B_RGBA32) {
+		const uint8* row = (const uint8*)bitmap->Bits();
+		for (int32 y = 0; y <= bitmap->Bounds().IntegerHeight(); y++) {
+			for (int32 x = 0; x <= bitmap->Bounds().IntegerWidth(); x++) {
+				if (row[x * 4 + 3] > maxAlpha)
+					maxAlpha = row[x * 4 + 3];
+			}
+			row += bitmap->BytesPerRow();
+		}
+	}
+	printf("thumbinfo: %dx%d, color space 0x%x, largest alpha %d\n",
+		(int)bitmap->Bounds().IntegerWidth() + 1,
+		(int)bitmap->Bounds().IntegerHeight() + 1,
+		(unsigned)bitmap->ColorSpace(), maxAlpha);
+	delete bitmap;
+	return 0;
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -251,6 +360,18 @@ main(int argc, char** argv)
 		printf("openref: %s\n", strerror(status));
 		return status == B_OK ? 0 : 1;
 	}
+	if (argc == 4 && strcmp(argv[1], "refsto") == 0) {
+		// B_REFS_RECEIVED to an application by signature: what a Deskbar
+		// menu item sends to Deskbar itself when Tracker is not running
+		entry_ref ref;
+		if (get_ref_for_path(argv[3], &ref) != B_OK)
+			return 1;
+		BMessage open(B_REFS_RECEIVED);
+		open.AddRef("refs", &ref);
+		status_t status = BMessenger(argv[2]).SendMessage(&open);
+		printf("refsto: %s\n", strerror(status));
+		return status == B_OK ? 0 : 1;
+	}
 	if (argc == 5 && strcmp(argv[1], "readref") == 0)
 		return read_ref(argv[2], argv[3], argv[4]);
 	if (argc >= 4 && strcmp(argv[1], "select") == 0)
@@ -273,6 +394,12 @@ main(int argc, char** argv)
 		return to_window(argv[2], B_UNDO, "undo");
 	if (argc == 3 && strcmp(argv[1], "extract") == 0)
 		return to_window(argv[2], kExtractAll, "extract");
+	if (argc == 4 && strcmp(argv[1], "thumb") == 0)
+		return write_thumb(argv[2], strcmp(argv[3], "page") == 0);
+	if (argc == 3 && strcmp(argv[1], "thumbinfo") == 0)
+		return thumb_info(argv[2]);
+	if (argc == 3 && strcmp(argv[1], "arrange") == 0)
+		return to_window(argv[2], kToggleAutoArrange, "arrange", "PoseView");
 	if (argc == 3 && strcmp(argv[1], "aligntime") == 0)
 		return align_time(argv[2]);
 	if (argc >= 3 && strcmp(argv[1], "answer") == 0)

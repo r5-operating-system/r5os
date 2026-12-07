@@ -83,12 +83,20 @@ struct Node {
 	int32				openCount;
 	std::string			type;
 	bool				typeKnown;
+	bool				loading;	// its data is being unpacked
 };
 
 
 struct Volume {
 	fs_volume*			fsVolume;
 	pthread_mutex_t		lock;
+		// the node tree and the node fields; never held while the
+		// archive is read
+	pthread_mutex_t		archiveLock;
+		// BArchive and its entries: one reader at a time. Taken after
+		// `lock` is released, never the other way round.
+	pthread_cond_t		loaded;
+		// with `lock`: a node's data was unpacked (or failed)
 	BArchive			archive;
 	std::vector<Node*>	nodes;		// nodes[id - 1]
 	uid_t				owner;
@@ -180,6 +188,15 @@ private:
 };
 
 
+static void
+destroy_locks(Volume* volume)
+{
+	pthread_cond_destroy(&volume->loaded);
+	pthread_mutex_destroy(&volume->archiveLock);
+	pthread_mutex_destroy(&volume->lock);
+}
+
+
 class Locker {
 public:
 	Locker(Volume* volume) : fVolume(volume)
@@ -190,6 +207,23 @@ public:
 	~Locker()
 	{
 		pthread_mutex_unlock(&fVolume->lock);
+	}
+
+private:
+	Volume*	fVolume;
+};
+
+
+class ArchiveLocker {
+public:
+	ArchiveLocker(Volume* volume) : fVolume(volume)
+	{
+		pthread_mutex_lock(&fVolume->archiveLock);
+	}
+
+	~ArchiveLocker()
+	{
+		pthread_mutex_unlock(&fVolume->archiveLock);
 	}
 
 private:
@@ -232,6 +266,7 @@ new_node(Volume* volume, ino_t parent, const std::string& name, mode_t mode)
 	node->data = NULL;
 	node->openCount = 0;
 	node->typeKnown = false;
+	node->loading = false;
 	volume->nodes.push_back(node);
 	Node* parentNode = node_for(volume, parent);
 	if (parentNode != NULL && node->id != parent) {
@@ -409,12 +444,14 @@ archivefs_mount(fs_volume* fsVolume, const char* device, uint32 flags,
 	volume->owner = owner;
 	volume->group = group;
 	pthread_mutex_init(&volume->lock, NULL);
+	pthread_mutex_init(&volume->archiveLock, NULL);
+	pthread_cond_init(&volume->loaded, NULL);
 
 	// From here on as the person: this server is theirs alone
 	// ("archivefs:<uid>").
 	status_t dropped = become(owner, group);
 	if (dropped != B_OK) {
-		pthread_mutex_destroy(&volume->lock);
+		destroy_locks(volume);
 		delete volume;
 		return dropped;
 	}
@@ -437,7 +474,7 @@ archivefs_mount(fs_volume* fsVolume, const char* device, uint32 flags,
 			close(fd);
 	}
 	if (file == NULL) {
-		pthread_mutex_destroy(&volume->lock);
+		destroy_locks(volume);
 		delete volume;
 		return B_ENTRY_NOT_FOUND;
 	}
@@ -452,7 +489,7 @@ archivefs_mount(fs_volume* fsVolume, const char* device, uint32 flags,
 	if (status != B_OK) {
 		for (size_t i = 0; i < volume->nodes.size(); i++)
 			delete volume->nodes[i];
-		pthread_mutex_destroy(&volume->lock);
+		destroy_locks(volume);
 		delete volume;
 		return status;
 	}
@@ -466,7 +503,7 @@ archivefs_mount(fs_volume* fsVolume, const char* device, uint32 flags,
 	if (status != B_OK) {
 		for (size_t i = 0; i < volume->nodes.size(); i++)
 			delete volume->nodes[i];
-		pthread_mutex_destroy(&volume->lock);
+		destroy_locks(volume);
 		delete volume;
 		return status;
 	}
@@ -484,7 +521,7 @@ archivefs_unmount(fs_volume* fsVolume)
 		delete volume->nodes[i];
 	}
 	volume->archive.Unset();
-	pthread_mutex_destroy(&volume->lock);
+	destroy_locks(volume);
 	delete volume;
 	return B_OK;
 }
@@ -630,14 +667,20 @@ archivefs_read_symlink(fs_volume* fsVolume, fs_vnode* vnode, char* buffer,
 	Node* node = (Node*)vnode->private_node;
 	if (!S_ISLNK(node->mode))
 		return B_BAD_VALUE;
-	Locker locker(volume);
-	if (!allowed(volume, node_for(volume, node->parent), X_OK))
-		return B_PERMISSION_DENIED;
-	BArchiveEntry entry;
+	{
+		Locker locker(volume);
+		if (!allowed(volume, node_for(volume, node->parent), X_OK))
+			return B_PERMISSION_DENIED;
+	}
 	char target[B_PATH_NAME_LENGTH];
-	status_t status = volume->archive.GetEntryAt(node->entry, &entry);
-	if (status == B_OK)
-		status = entry.ReadLink(target, sizeof(target));
+	status_t status;
+	{
+		ArchiveLocker archiveLocker(volume);
+		BArchiveEntry entry;
+		status = volume->archive.GetEntryAt(node->entry, &entry);
+		if (status == B_OK)
+			status = entry.ReadLink(target, sizeof(target));
+	}
 	if (status != B_OK)
 		return status;
 	size_t length = strlen(target);
@@ -660,20 +703,44 @@ archivefs_open(fs_volume* fsVolume, fs_vnode* vnode, int openMode,
 		|| (openMode & (O_TRUNC | O_CREAT)) != 0)
 		return B_READ_ONLY_DEVICE;
 
-	Locker locker(volume);
-	if (!allowed(volume, node, R_OK))
+	pthread_mutex_lock(&volume->lock);
+	if (!allowed(volume, node, R_OK)) {
+		pthread_mutex_unlock(&volume->lock);
 		return B_PERMISSION_DENIED;
-	if (S_ISREG(node->mode) && node->data == NULL) {
-		BArchiveEntry entry;
-		status_t status = volume->archive.GetEntryAt(node->entry, &entry);
-		if (status == B_OK)
-			status = entry.GetData(&node->data);
+	}
+	// The volume lock is not held while the file is unpacked, which can
+	// take long for a large file: stat, lookup and reading folders go on.
+	// A second open of the same file waits for the first.
+	while (S_ISREG(node->mode) && node->data == NULL) {
+		if (node->loading) {
+			pthread_cond_wait(&volume->loaded, &volume->lock);
+			continue;
+		}
+		node->loading = true;
+		pthread_mutex_unlock(&volume->lock);
+
+		BPositionIO* data = NULL;
+		status_t status;
+		{
+			ArchiveLocker archiveLocker(volume);
+			BArchiveEntry entry;
+			status = volume->archive.GetEntryAt(node->entry, &entry);
+			if (status == B_OK)
+				status = entry.GetData(&data);
+		}
+
+		pthread_mutex_lock(&volume->lock);
+		node->loading = false;
+		pthread_cond_broadcast(&volume->loaded);
 		if (status != B_OK) {
-			node->data = NULL;
+			pthread_mutex_unlock(&volume->lock);
+			delete data;
 			return status;
 		}
+		node->data = data;
 	}
 	node->openCount++;
+	pthread_mutex_unlock(&volume->lock);
 	*_cookie = NULL;
 	return B_OK;
 }
@@ -815,8 +882,13 @@ archivefs_read_dir(fs_volume* fsVolume, fs_vnode* vnode, void* _cookie,
 	DirCookie* cookie = (DirCookie*)_cookie;
 	Locker locker(volume);
 
-	// One entry per call: the VFS asks again.
-	while (true) {
+	// As many entries as fit, up to *_num: one call per entry made the
+	// kernel ask userlandfs once for every file of the archive. Each entry
+	// starts on an 8-byte boundary, as struct dirent needs.
+	uint32 wanted = *_num;
+	uint32 count = 0;
+	size_t used = 0;
+	while (count < wanted) {
 		ino_t id;
 		const char* name;
 		if (cookie->index == 0) {
@@ -827,10 +899,8 @@ archivefs_read_dir(fs_volume* fsVolume, fs_vnode* vnode, void* _cookie,
 			name = "..";
 		} else {
 			size_t child = cookie->index - 2;
-			if (child >= node->children.size()) {
-				*_num = 0;
-				return B_OK;
-			}
+			if (child >= node->children.size())
+				break;
 			Node* childNode = node_for(volume, node->children[child]);
 			if (childNode == NULL) {
 				cookie->index++;
@@ -839,14 +909,25 @@ archivefs_read_dir(fs_volume* fsVolume, fs_vnode* vnode, void* _cookie,
 			id = childNode->id;
 			name = childNode->name.c_str();
 		}
-		status_t status = fill_dirent(fsVolume, node->id, id, name, buffer,
-			bufferSize);
-		if (status != B_OK)
-			return status;
+		struct dirent* entry = (struct dirent*)((uint8*)buffer + used);
+		status_t status = fill_dirent(fsVolume, node->id, id, name, entry,
+			bufferSize - used);
+		if (status != B_OK) {
+			if (count == 0)
+				return status;
+			break;
+		}
+		size_t aligned = (entry->d_reclen + 7) & ~(size_t)7;
+		if (aligned <= bufferSize - used)
+			entry->d_reclen = aligned;
+		used += entry->d_reclen;
 		cookie->index++;
-		*_num = 1;
-		return B_OK;
+		count++;
+		if (bufferSize - used < offsetof(struct dirent, d_name) + 2)
+			break;
 	}
+	*_num = count;
+	return B_OK;
 }
 
 
@@ -866,18 +947,46 @@ archivefs_rewind_dir(fs_volume* fsVolume, fs_vnode* vnode, void* cookie)
 // The type, by the name, as the registrar would guess it. It saves Tracker
 // from sniffing every file and trying to write the type to a read-only
 // volume.
+//
+// The guess asks the registrar, so it is made without the volume lock:
+// call ensure_node_type() first, then node_type() under the lock.
+static void
+ensure_node_type(Volume* volume, Node* node)
+{
+	std::string name;
+	{
+		Locker locker(volume);
+		if (node->typeKnown)
+			return;
+		if (!S_ISREG(node->mode)) {
+			node->typeKnown = true;
+			return;
+		}
+		name = node->name;
+	}
+
+	std::string guessed;
+	BMimeType type;
+	if (BMimeType::GuessMimeType(name.c_str(), &type) == B_OK
+		&& type.Type() != NULL
+		&& strcmp(type.Type(), B_FILE_MIME_TYPE) != 0) {
+		guessed = type.Type();
+	}
+
+	Locker locker(volume);
+	if (!node->typeKnown) {
+		node->type = guessed;
+		node->typeKnown = true;
+	}
+}
+
+
+// Called with the volume lock, after ensure_node_type().
 static const char*
 node_type(Node* node)
 {
-	if (!node->typeKnown) {
-		node->typeKnown = true;
-		BMimeType type;
-		if (S_ISREG(node->mode)
-			&& BMimeType::GuessMimeType(node->name.c_str(), &type) == B_OK
-			&& type.Type() != NULL
-			&& strcmp(type.Type(), B_FILE_MIME_TYPE) != 0)
-			node->type = type.Type();
-	}
+	if (!node->typeKnown)
+		return NULL;
 	return node->type.empty() ? NULL : node->type.c_str();
 }
 
@@ -929,6 +1038,7 @@ archivefs_read_attr_dir(fs_volume* fsVolume, fs_vnode* vnode, void* _cookie,
 	Volume* volume = (Volume*)fsVolume->private_volume;
 	Node* node = (Node*)vnode->private_node;
 	AttrDirCookie* cookie = (AttrDirCookie*)_cookie;
+	ensure_node_type(volume, node);
 	Locker locker(volume);
 	if (cookie->index > 0 || node_type(node) == NULL) {
 		*_num = 0;
@@ -962,6 +1072,7 @@ archivefs_open_attr(fs_volume* fsVolume, fs_vnode* vnode, const char* name,
 	Node* node = (Node*)vnode->private_node;
 	if ((openMode & O_RWMASK) != O_RDONLY)
 		return B_READ_ONLY_DEVICE;
+	ensure_node_type(volume, node);
 	Locker locker(volume);
 	if (!allowed(volume, node, R_OK))
 		return B_PERMISSION_DENIED;
@@ -1004,6 +1115,7 @@ archivefs_read_attr(fs_volume* fsVolume, fs_vnode* vnode, void* cookie,
 	(void)cookie;
 	Volume* volume = (Volume*)fsVolume->private_volume;
 	Node* node = (Node*)vnode->private_node;
+	ensure_node_type(volume, node);
 	Locker locker(volume);
 	const char* type = node_type(node);
 	if (type == NULL)
@@ -1027,6 +1139,7 @@ archivefs_read_attr_stat(fs_volume* fsVolume, fs_vnode* vnode, void* cookie,
 	(void)cookie;
 	Volume* volume = (Volume*)fsVolume->private_volume;
 	Node* node = (Node*)vnode->private_node;
+	ensure_node_type(volume, node);
 	Locker locker(volume);
 	const char* type = node_type(node);
 	if (type == NULL)

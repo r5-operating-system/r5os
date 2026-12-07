@@ -333,6 +333,11 @@ r5_file_thumbnail_bitmap(const char* path, float side)
 	if (stored != NULL) {
 		BBitmap* rgba = to_rgba32(stored);
 		delete stored;
+		if (rgba != NULL && !r5_bitmap_has_visible_pixel(rgba)) {
+			// a picture that draws as nothing is no thumbnail
+			delete rgba;
+			rgba = NULL;
+		}
 		if (rgba != NULL) {
 			BBitmap* scaled = scale_rgba32(rgba, (int32)side, true);
 			delete rgba;
@@ -388,7 +393,11 @@ r5_file_set_thumbnail(const char* path, const BBitmap* bitmap)
 		ssize_t written = node.WriteAttr(kThumbnailAttribute, B_RAW_TYPE, 0,
 			output.Buffer(), output.BufferLength());
 		if (written == (ssize_t)output.BufferLength()) {
-			int64 created = real_time_clock();
+			// Readers need a time after the file's last change. Made in
+			// the same second as that change, real_time_clock() equals
+			// st_mtime, and Tracker would throw the thumbnail away.
+			int64 created = std::max<int64>(real_time_clock(),
+				(int64)st.st_mtime + 1);
 			node.WriteAttr(kThumbnailTimeAttribute, B_TIME_TYPE, 0, &created,
 				sizeof(created));
 			return B_OK;
@@ -409,4 +418,40 @@ r5_file_set_thumbnail(const char* path, const BBitmap* bitmap)
 		return B_IO_ERROR;
 	prune_cache();
 	return B_OK;
+}
+
+
+bool
+r5_bitmap_has_visible_pixel(const BBitmap* bitmap)
+{
+	if (bitmap == NULL || !bitmap->IsValid())
+		return false;
+	if (bitmap->ColorSpace() != B_RGBA32)
+		return true;
+
+	const uint8* row = (const uint8*)bitmap->Bits();
+	int32 width = bitmap->Bounds().IntegerWidth() + 1;
+	int32 height = bitmap->Bounds().IntegerHeight() + 1;
+	for (int32 y = 0; y < height; y++, row += bitmap->BytesPerRow()) {
+		for (int32 x = 0; x < width; x++) {
+			if (row[x * 4 + 3] != 0)
+				return true;
+		}
+	}
+	return false;
+}
+
+
+// Added 7 Dec 2026.
+BBitmap*
+r5_bitmap_icon_scaled(const BBitmap* bitmap, float side)
+{
+	if (bitmap == NULL || side < 1.0f)
+		return NULL;
+	BBitmap* rgba = to_rgba32(bitmap);
+	if (rgba == NULL)
+		return NULL;
+	BBitmap* scaled = scale_rgba32(rgba, (int32)side, true);
+	delete rgba;
+	return scaled;
 }

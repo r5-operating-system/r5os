@@ -49,6 +49,7 @@ All rights reserved.
 #include <string.h>
 #include <syslog.h>
 
+#include <map>
 #include <vector>
 // SPDX-SnippetEnd
 
@@ -210,13 +211,17 @@ class UndoItemRenameMany : public UndoItem {
 		virtual ~UndoItemRenameMany();
 
 		void Add(const BEntry &entry, const char* newName);
-		bool IsEmpty() const { return fItems.CountItems() == 0; }
+		bool IsEmpty() const { return fItems.empty(); }
 
 		virtual status_t Undo();
 		virtual status_t Redo();
 
 	private:
-		BObjectList<UndoItemRename, true> fItems;
+		status_t _Rename(bool undo);
+
+		// the name before and after; undo and redo go through
+		// FSRenameMany(), so a shift or a swap goes back too
+		std::vector<std::pair<entry_ref, entry_ref> > fItems;
 };
 
 
@@ -865,14 +870,140 @@ FSRenameEntry(BEntry& entry, const char* name)
 static bool
 has_exact_entry(BDirectory& folder, const char* name, const node_ref& node)
 {
+	// many names per call, not one: this runs for every rename that only
+	// changes case
 	folder.Rewind();
-	char buffer[sizeof(dirent) + B_FILE_NAME_LENGTH];
-	dirent* entry = reinterpret_cast<dirent*>(buffer);
-	while (folder.GetNextDirents(entry, sizeof(buffer), 1) == 1) {
-		if (entry->d_ino == node.node && strcmp(entry->d_name, name) == 0)
-			return true;
+	uint64 buffer[8192 / sizeof(uint64)];
+	int32 count;
+	while ((count = folder.GetNextDirents((dirent*)buffer, sizeof(buffer)))
+			> 0) {
+		dirent* entry = (dirent*)buffer;
+		for (int32 i = 0; i < count; i++) {
+			if (entry->d_ino == node.node && strcmp(entry->d_name, name) == 0)
+				return true;
+			entry = (dirent*)((uint8*)entry + entry->d_reclen);
+		}
 	}
 	return false;
+}
+
+
+// A name in the folder of `ref` that is not taken, for a step on the way.
+static status_t
+free_temporary_name(const entry_ref& ref, BString& temp)
+{
+	BDirectory folder;
+	node_ref folderNode;
+	folderNode.device = ref.device;
+	folderNode.node = ref.directory;
+	status_t status = folder.SetTo(&folderNode);
+	if (status != B_OK)
+		return status;
+
+	for (int32 i = 0; i < 100; i++) {
+		temp.SetToFormat(".r5-rename-%" B_PRId32 "-%" B_PRId32 ".tmp",
+			find_thread(NULL), i);
+		if (!folder.Contains(temp.String()))
+			return B_OK;
+	}
+	temp = "";
+	return B_FILE_EXISTS;
+}
+
+
+// The key of a name in a folder, without case.
+static BString
+rename_key(const entry_ref& folderOf, const char* name)
+{
+	BString key;
+	key.SetToFormat("%" B_PRIdDEV ":%" B_PRIdINO ":", folderOf.device,
+		folderOf.directory);
+	BString lower(name);
+	lower.ToLower();
+	key << lower;
+	return key;
+}
+
+
+void
+FSRenameMany(std::vector<RenameManyItem>& items)
+{
+	const int32 count = (int32)items.size();
+	std::vector<entry_ref> current(count);
+	std::map<BString, int32> holder;
+		// a name in a folder -> the item that has it now
+	for (int32 i = 0; i < count; i++) {
+		current[i] = items[i].from;
+		items[i].status = B_OK;
+		holder[rename_key(current[i], current[i].name)] = i;
+	}
+
+	// The item that has the name item i wants: it goes first. A file that
+	// keeps its name blocks nothing.
+	std::vector<int32> blocker(count, -1);
+	for (int32 i = 0; i < count; i++) {
+		if (items[i].to == current[i].name)
+			continue;
+		std::map<BString, int32>::iterator found
+			= holder.find(rename_key(current[i], items[i].to.String()));
+		if (found != holder.end() && found->second != i
+			&& items[found->second].to != current[found->second].name) {
+			blocker[i] = found->second;
+		}
+	}
+
+	std::vector<bool> done(count, false);
+	std::vector<bool> onPath(count, false);
+	for (int32 start = 0; start < count; start++) {
+		if (done[start])
+			continue;
+
+		// follow what has to go first, up to the end of the chain or back
+		// to an item on it (a cycle)
+		std::vector<int32> path;
+		int32 next = start;
+		while (next >= 0 && !done[next] && !onPath[next]) {
+			onPath[next] = true;
+			path.push_back(next);
+			next = blocker[next];
+		}
+
+		if (next >= 0 && onPath[next]) {
+			// a cycle: the first of it steps aside to a temporary name
+			BString temp;
+			status_t status = free_temporary_name(current[next], temp);
+			if (status == B_OK) {
+				BEntry entry(&current[next]);
+				status = entry.Rename(temp.String());
+				if (status == B_OK)
+					current[next].set_name(temp.String());
+			}
+			if (status != B_OK) {
+				syslog(LOG_WARNING, "Tracker: could not rename \"%s\" to a "
+					"temporary name: %s", current[next].name,
+					strerror(status));
+			}
+		}
+
+		// the last of the path first: its new name is free now
+		for (int32 i = (int32)path.size() - 1; i >= 0; i--) {
+			int32 item = path[i];
+			onPath[item] = false;
+			done[item] = true;
+			if (items[item].to == current[item].name)
+				continue;
+			BEntry entry(&current[item]);
+			status_t status = entry.InitCheck();
+			if (status == B_OK)
+				status = FSRenameEntry(entry, items[item].to.String());
+			items[item].status = status;
+			if (status != B_OK && strcmp(current[item].name,
+					items[item].from.name) != 0) {
+				// it stepped aside for a cycle: its old name back
+				BEntry(&current[item]).Rename(items[item].from.name);
+			}
+		}
+	}
 }
 // SPDX-SnippetEnd
 
@@ -891,34 +1022,45 @@ UndoItemRenameMany::~UndoItemRenameMany()
 void
 UndoItemRenameMany::Add(const BEntry &entry, const char* newName)
 {
-	fItems.AddItem(new UndoItemRename(entry, newName));
+	entry_ref before;
+	if (entry.GetRef(&before) != B_OK)
+		return;
+	entry_ref after(before);
+	after.set_name(newName);
+	fItems.push_back(std::make_pair(before, after));
+}
+
+
+status_t
+UndoItemRenameMany::_Rename(bool undo)
+{
+	std::vector<RenameManyItem> renames(fItems.size());
+	for (size_t i = 0; i < fItems.size(); i++) {
+		renames[i].from = undo ? fItems[i].second : fItems[i].first;
+		renames[i].to = undo ? fItems[i].first.name : fItems[i].second.name;
+	}
+	FSRenameMany(renames);
+
+	status_t result = B_OK;
+	for (size_t i = 0; i < renames.size(); i++) {
+		if (renames[i].status != B_OK)
+			result = renames[i].status;
+	}
+	return result;
 }
 
 
 status_t
 UndoItemRenameMany::Undo()
 {
-	// last renamed first, so a name freed by a later rename is free again
-	status_t result = B_OK;
-	for (int32 i = fItems.CountItems() - 1; i >= 0; i--) {
-		status_t status = fItems.ItemAt(i)->Undo();
-		if (status != B_OK)
-			result = status;
-	}
-	return result;
+	return _Rename(true);
 }
 
 
 status_t
 UndoItemRenameMany::Redo()
 {
-	status_t result = B_OK;
-	for (int32 i = 0; i < fItems.CountItems(); i++) {
-		status_t status = fItems.ItemAt(i)->Redo();
-		if (status != B_OK)
-			result = status;
-	}
-	return result;
+	return _Rename(false);
 }
 
 

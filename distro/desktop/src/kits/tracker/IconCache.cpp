@@ -245,13 +245,39 @@ bool
 IconCacheEntry::IconHitTest(BPoint where, IconDrawMode mode,
 	BSize size) const
 {
-	ASSERT(where.x < size.width && where.y < size.height);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5 removed the ASSERT on `where` that was here: the pose rect includes
+// its right and bottom edge, so `where` reaches `size`; the bounds check
+// below handles that point.
+// SPDX-SnippetEnd
 	BBitmap* bitmap = IconForMode(mode, size);
 	if (bitmap == NULL)
 		return false;
 
 	uchar* bits = (uchar*)bitmap->Bits();
 	ASSERT(bits != NULL);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The point is in the size the pose draws at, which is not always the
+	// size of the bitmap (an entry kept from another size, a thumbnail):
+	// map it into the bitmap, and never read outside it.
+	if (bits == NULL || !bitmap->IsValid())
+		return false;
+	BRect bitmapBounds(bitmap->Bounds());
+	if (size.width > 0 && size.height > 0) {
+		where.x = where.x * (bitmapBounds.Width() + 1) / (size.width + 1);
+		where.y = where.y * (bitmapBounds.Height() + 1) / (size.height + 1);
+	}
+	int32 x = (int32)floorf(where.x);
+	int32 y = (int32)floorf(where.y);
+	if (x < 0 || y < 0 || x > bitmapBounds.IntegerWidth()
+		|| y > bitmapBounds.IntegerHeight()) {
+		return false;
+	}
+// SPDX-SnippetEnd
 
 	BRect bounds(bitmap->Bounds());
 	bounds.InsetBy((bounds.Width() + 1.0) / 8.0, (bounds.Height() + 1.0) / 8.0);
@@ -259,14 +285,17 @@ IconCacheEntry::IconHitTest(BPoint where, IconDrawMode mode,
 		return true;
 
 	switch (bitmap->ColorSpace()) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		case B_RGBA32:
 			// test alpha channel
-			return *(bits + (int32)(floorf(where.y) * bitmap->BytesPerRow()
-				+ floorf(where.x) * 4 + 3)) > 20;
+			return *(bits + y * bitmap->BytesPerRow() + x * 4 + 3) > 20;
 
 		case B_CMAP8:
-			return *(bits + (int32)(floorf(where.y) * icon_size_for(size) + where.x))
+			return *(bits + y * bitmap->BytesPerRow() + x)
 				!= B_TRANSPARENT_8_BIT;
+// SPDX-SnippetEnd
 
 		default:
 			return true;
@@ -652,6 +681,13 @@ IconCache::GetVolumeIcon(AutoLock<SimpleIconCache>*nodeCacheLocker,
 				entry = fNodeCache.AddItem(model->NodeRef());
 			}
 			entry->SetIcon(lazyBitmap->Adopt(), kNormalIcon, size);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// cached: without this, every draw of every disk icon stated
+			// the volume and drew the vector icon again
+			source = kVolume;
+// SPDX-SnippetEnd
 		} else if (volume.GetIcon(lazyBitmap->Get(), icon_size_for(size)) == B_OK) {
 			// ask the device for an icon
 			BBitmap* bitmap = lazyBitmap->Adopt();
@@ -857,6 +893,15 @@ IconCache::GetNodeIcon(ModelNodeLazyOpener* modelOpener,
 
 	entry = fNodeCache.FindItem(model->NodeRef());
 	if (entry == NULL || !entry->HaveIconBitmap(NORMAL_ICON_ONLY, size)) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The node cache is one lock for every window, Deskbar menu and
+		// file panel. It is not held while this icon is read from disk and
+		// decoded: one slow file or thumbnail no longer stalls them all.
+		// The model and the lazy bitmap belong to this caller.
+		(*resultingOpenCache)->Unlock();
+// SPDX-SnippetEnd
 		modelOpener->OpenNode();
 
 		PRINT_DISK_HITS(("File %s; Line %d # hitting disk for node %s\n",
@@ -879,20 +924,36 @@ IconCache::GetNodeIcon(ModelNodeLazyOpener* modelOpener,
 			}
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Another thread may have added or removed the entry meanwhile:
+		// look again, add only when it is still missing. AddItem() refuses
+		// a second entry for the same node, so an existing entry without
+		// this size gets the bitmap instead of a NULL from AddItem().
+		(*resultingOpenCache)->Lock();
+		entry = fNodeCache.FindItem(model->NodeRef());
 		if (result == B_OK) {
-			// node has its own icon, use it
-			BBitmap* bitmap = lazyBitmap->Adopt();
-			PRINT_ADD_ITEM(("File %s; Line %d # adding entry for model %s\n",
-				__FILE__, __LINE__, model->Name()));
-			entry = fNodeCache.AddItem(model->NodeRef(), permanent);
-			ASSERT(entry != NULL);
-			entry->SetIcon(bitmap, kNormalIcon, size);
-			if (mode != kNormalIcon) {
+			if (entry == NULL || !entry->HaveIconBitmap(NORMAL_ICON_ONLY, size)) {
+				// node has its own icon, use it
+				BBitmap* bitmap = lazyBitmap->Adopt();
+				PRINT_ADD_ITEM(("File %s; Line %d # adding entry for model %s\n",
+					__FILE__, __LINE__, model->Name()));
+				if (entry == NULL)
+					entry = fNodeCache.AddItem(model->NodeRef(), permanent);
+				if (entry == NULL)
+					delete bitmap;
+				else
+					entry->SetIcon(bitmap, kNormalIcon, size);
+			}
+			if (entry != NULL && mode != kNormalIcon
+				&& !entry->HaveIconBitmap(mode, size)) {
 				entry->ConstructBitmap(mode, size, lazyBitmap);
 				entry->SetIcon(lazyBitmap->Adopt(), mode, size);
 			}
 			source = kNode;
 		}
+// SPDX-SnippetEnd
 	}
 
 	if (entry == NULL) {
@@ -1062,6 +1123,32 @@ IconCache::Preload(AutoLock<SimpleIconCache>* nodeCacheLocker,
 						}
 						ASSERT(entry->HaveIconBitmap(mode, size));
 					}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					else {
+						// No node icon (yet): a thumbnail that is still being
+						// made, or none. Model sets kNode for every type the
+						// thumbnailer may picture (Model.cpp, since R5 asks it
+						// for documents too, 211ba3a1d1e), so a miss here fell
+						// through to the generic icon, and GetGenericIcon()
+						// then aliased the whole type to it for the session:
+						// every .docx, and every text/plain once one .txt had
+						// a thumbnail, drew generic. Use the type's icon, as
+						// the first lookup does; the source stays kNode so
+						// the thumbnail is picked up when it comes.
+						modelOpener.OpenNode();
+						resultingOpenCache = sharedCacheLocker;
+						resultingOpenCache->Lock();
+						IconSource typeSource = kUnknownNotFromNode;
+						entry = GetIconFromFileTypes(&modelOpener, typeSource,
+							mode, size, &lazyBitmap, 0);
+						if (entry == NULL) {
+							resultingOpenCache->Unlock();
+							resultingOpenCache = NULL;
+						}
+					}
+// SPDX-SnippetEnd
 					break;
 				case kTrackerSupplied:
 					if (model->IsRoot()) {

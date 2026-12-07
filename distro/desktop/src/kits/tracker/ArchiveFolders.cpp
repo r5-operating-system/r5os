@@ -8,11 +8,13 @@
 
 #include <Alert.h>
 #include <Application.h>
+#include <Autolock.h>
 #include <Bitmap.h>
 #include <Catalog.h>
 #include <Directory.h>
 #include <FilePanel.h>
 #include <Locale.h>
+#include <Locker.h>
 #include <Messenger.h>
 #include <ObjectList.h>
 #include <Path.h>
@@ -157,7 +159,10 @@ ReleaseArchiveVolume(dev_t device)
 }
 
 
+// One panel for every archive window. Each window runs on its own thread,
+// so creating, setting up and showing the panel happen under this lock.
 static BFilePanel* sExtractPanel = NULL;
+static BLocker sExtractPanelLock("extract panel");
 
 
 void
@@ -181,6 +186,7 @@ ShowExtractAllPanel(BContainerWindow* window)
 	if (entry.GetParent(&parent) != B_OK || parent.GetRef(&parentRef) != B_OK)
 		return;
 
+	BAutolock lock(sExtractPanelLock);
 	if (sExtractPanel == NULL) {
 		sExtractPanel = new(std::nothrow) BFilePanel(B_SAVE_PANEL, NULL, NULL,
 			B_DIRECTORY_NODE, false, NULL, NULL, true, true);

@@ -37,6 +37,7 @@
 #include <Locker.h>
 #include <Message.h>
 #include <Path.h>
+#include <R5Icons.h>
 #include <TranslatorAddOn.h>
 #include <TranslatorFormats.h>
 #include <Translator.h>
@@ -167,6 +168,84 @@ private:
 };
 
 
+// Identify() with a page index opens the document to check the page, and
+// the roster calls Translate() with the same stream right after it. The
+// document opened by Identify() is kept for that one Translate(), so the
+// PDF is parsed once. It is used only for the same stream object with the
+// same size and the same first and last bytes; it reads through the
+// stream it is given, never through a stale one. Called with sPDFiumLock.
+struct CachedDocument {
+	PDFDocument*	document;
+	BPositionIO*	source;
+	off_t			size;
+	uint64			print;
+};
+static CachedDocument sCached = { NULL, NULL, 0, 0 };
+static const ssize_t kPrintBlock = 4096;
+
+
+static uint64
+fingerprint(BPositionIO* source, off_t size)
+{
+	uint64 hash = 1469598103934665603ULL;
+	uint8 block[kPrintBlock];
+	off_t positions[2] = { 0, std::max((off_t)0, size - kPrintBlock) };
+	for (int32 p = 0; p < 2; p++) {
+		ssize_t read = source->ReadAt(positions[p], block, sizeof(block));
+		for (ssize_t i = 0; i < read; i++) {
+			hash ^= block[i];
+			hash *= 1099511628211ULL;
+		}
+	}
+	return hash;
+}
+
+
+static void
+drop_cached_document()
+{
+	delete sCached.document;
+	sCached.document = NULL;
+	sCached.source = NULL;
+}
+
+
+// Takes the kept document when it belongs to this stream, else NULL. The
+// caller owns it then.
+static PDFDocument*
+take_cached_document(BPositionIO* source)
+{
+	if (sCached.document == NULL || sCached.source != source)
+		return NULL;
+	off_t size = 0;
+	if (source->GetSize(&size) != B_OK || size != sCached.size
+		|| fingerprint(source, size) != sCached.print) {
+		drop_cached_document();
+		return NULL;
+	}
+	PDFDocument* document = sCached.document;
+	sCached.document = NULL;
+	sCached.source = NULL;
+	return document;
+}
+
+
+static void
+keep_document(PDFDocument* document, BPositionIO* source)
+{
+	drop_cached_document();
+	off_t size = 0;
+	if (source->GetSize(&size) != B_OK) {
+		delete document;
+		return;
+	}
+	sCached.document = document;
+	sCached.source = source;
+	sCached.size = size;
+	sCached.print = fingerprint(source, size);
+}
+
+
 // The page the caller asks for (1 is the first), checked against the
 // document, and the number of pages added to the extension.
 static status_t
@@ -191,15 +270,30 @@ page_index(FPDF_DOCUMENT document, BMessage* extension, int32* _index)
 }
 
 
+// The longer side the caller asks for (R5_TRANSLATOR_EXT_MAX_SIDE), for a
+// thumbnail; otherwise kPageSide.
+static float
+page_side(BMessage* extension)
+{
+	int32 side;
+	if (extension != NULL
+		&& extension->FindInt32(R5_TRANSLATOR_EXT_MAX_SIDE, &side) == B_OK
+		&& side >= 16 && side < kPageSide) {
+		return side;
+	}
+	return kPageSide;
+}
+
+
 static BBitmap*
-render_page(FPDF_DOCUMENT document, int32 index)
+render_page(FPDF_DOCUMENT document, int32 index, float side)
 {
 	FS_SIZEF size;
 	if (!FPDF_GetPageSizeByIndexF(document, index - 1, &size)
 		|| !(size.width > 0) || !(size.height > 0)) {
 		return NULL;
 	}
-	float scale = kPageSide / std::max(size.width, size.height);
+	float scale = side / std::max(size.width, size.height);
 	int32 width = std::clamp((int32)(size.width * scale + 0.5f), (int32)1,
 		kMaxSide);
 	int32 height = std::clamp((int32)(size.height * scale + 0.5f), (int32)1,
@@ -333,13 +427,18 @@ PDFTranslator::Identify(BPositionIO* source, const translation_format* format,
 		&& extension->HasInt32(B_TRANSLATOR_EXT_DOCUMENT_INDEX)) {
 		BAutolock locker(sPDFiumLock);
 		init_pdfium();
-		PDFDocument document(source);
-		if (document.Document() == NULL)
+		PDFDocument* document = new(std::nothrow) PDFDocument(source);
+		if (document == NULL || document->Document() == NULL) {
+			delete document;
 			return B_NO_TRANSLATOR;
+		}
 		int32 index;
-		status_t status = page_index(document.Document(), extension, &index);
-		if (status != B_OK)
+		status_t status = page_index(document->Document(), extension, &index);
+		if (status != B_OK) {
+			delete document;
 			return status;
+		}
+		keep_document(document, source);
 	}
 
 	info->type = PDF_FORMAT;
@@ -367,14 +466,22 @@ PDFTranslator::Translate(BPositionIO* source, const translator_info* info,
 	{
 		BAutolock locker(sPDFiumLock);
 		init_pdfium();
-		PDFDocument document(source);
-		if (document.Document() == NULL)
+		PDFDocument* document = take_cached_document(source);
+		if (document == NULL)
+			document = new(std::nothrow) PDFDocument(source);
+		if (document == NULL || document->Document() == NULL) {
+			delete document;
 			return B_NO_TRANSLATOR;
+		}
 		int32 index;
-		status_t status = page_index(document.Document(), extension, &index);
+		status_t status = page_index(document->Document(), extension, &index);
+		if (status == B_OK) {
+			bitmap = render_page(document->Document(), index,
+				page_side(extension));
+		}
+		delete document;
 		if (status != B_OK)
 			return status;
-		bitmap = render_page(document.Document(), index);
 	}
 	if (bitmap == NULL)
 		return B_NO_TRANSLATOR;
