@@ -163,7 +163,11 @@ Compositor::_EnsureShadowMask(Layer* layer)
 	int32 width = frame.right + 1 + 2 * shadow.reach;
 	int32 height = frame.bottom + 1 + 2 * shadow.reach;
 	uint64 bytes = (uint64)width * height;
-	uint8* line = (uint8*)malloc(max_c(width, height));
+	// 6 Dec 2026 (audit 4.14): the size went to _AllocateBuffer() cut to 32
+	// bits (a small buffer, then memset past it), and the rows below index
+	// it in int32: a mask over 2 GiB is not made
+	uint8* line = bytes <= INT32_MAX
+		? (uint8*)malloc(max_c(width, height)) : NULL;
 	WindowBuffer* buffer = line != NULL
 		? _AllocateBuffer((uint32)((bytes + 3) / 4), 1) : NULL;
 	if (buffer == NULL) {
@@ -234,12 +238,14 @@ Compositor::_StretchShadowMask(Layer* layer, const BRegion& local)
 		return false;
 	uint64 bytes = (uint64)width * height;
 
-	// The GPU is idle between two composes, so a mask large enough is
-	// written again in place, from a copy; a larger one gets room to grow.
+	// A mask large enough is written again in place, from a copy; a larger
+	// one gets room to grow. 6 Dec 2026 (audit 1.8): not in place while a
+	// frame in flight may still read it (the RADV scanout keeps two); the
+	// slot holds the old mask (_HoldFrame()), this one gets a new one.
 	BReference<WindowBuffer> target = entry->mask;
 	const uint8* source = (const uint8*)entry->mask->Bits();
 	uint8* copy = NULL;
-	if (bytes <= target->Bytes()) {
+	if (bytes <= target->Bytes() && !_AnySlotInFlight()) {
 		uint64 oldBytes = (uint64)oldWidth * oldHeight;
 		copy = (uint8*)malloc(oldBytes);
 		if (copy == NULL)
@@ -360,7 +366,13 @@ Compositor::_EnsureScratch()
 	if (vk->scratch != VK_NULL_HANDLE && vk->scratchBytes >= bytes)
 		return true;
 	if (vk->scratch != VK_NULL_HANDLE) {
-		// between two composes the GPU is idle
+		// 6 Dec 2026 (audit 1.8): a frame in flight may still use it; the
+		// frames end first (this runs in the compose slot), and a GPU that
+		// stays busy keeps it
+		if (_AnySlotInFlight())
+			_DrainComposeSlots();
+		if (atomic_get(&fGpuBusy) != 0)
+			return false;
 		vk->vkDestroyBuffer(vk->device, vk->scratch, NULL);
 		vk->vkFreeMemory(vk->device, vk->scratchMemory, NULL);
 		vk->scratch = VK_NULL_HANDLE;

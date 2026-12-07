@@ -145,6 +145,7 @@ def main():
     write("oversized.r5doc", bytes.fromhex("523544430000001000000003ffffffff"))
 
     write_review_samples()
+    write_round8_samples()
 
 
 # The code review of 4 Dec 2026, translators C1-C8: one file per finding.
@@ -284,6 +285,101 @@ def write_review_samples():
         b'</office:text></office:body></office:document-content>')
     write("sections.odt", zip_bytes([ODT_MANIFEST, ("content.xml", content),
         ("styles.xml", styles)], ODT_MIME))
+
+
+# Review #4933 (round 8): one file per hostile reader finding.
+
+ODT_ALL = (
+    ' xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"'
+    ' xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"'
+    ' xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"'
+    ' xmlns:dc="http://purl.org/dc/elements/1.1/"'
+    ' office:version="1.3"'
+)
+
+
+def odt_text(body):
+    return ('<?xml version="1.0" encoding="UTF-8"?><office:document-content'
+        + ODT_ALL + "><office:body><office:text>" + body
+        + "</office:text></office:body></office:document-content>").encode("utf-8")
+
+
+def write_round8_samples():
+    # 2.1: the thumbnail of a DOCX is another DOCX, the thumbnail of an ODT
+    # another ODT. Handing those to the translators again recursed.
+    inner_docx = docx(docx_body("<w:p><w:r><w:t>inner</w:t></w:r></w:p>"))
+    write("thumbnail-nested.docx", zip_bytes([DOCX_TYPES, DOCX_RELS,
+        ("word/document.xml", docx_body("<w:p><w:r><w:t>x</w:t></w:r></w:p>")),
+        ("docProps/thumbnail.jpeg", inner_docx)]))
+    inner_odt = odt(odt_content("<text:p>inner</text:p>"))
+    write("thumbnail-nested.odt", zip_bytes([ODT_MANIFEST,
+        ("content.xml", odt_content("<text:p>x</text:p>")),
+        ("Thumbnails/thumbnail.png", inner_odt)], ODT_MIME))
+
+    # 2.3: a deletion that refers to itself twice: without a visited set
+    # that is 2^25 expansions.
+    write("change-loop.odt", odt(odt_text(
+        '<text:tracked-changes><text:changed-region text:id="c1">'
+        "<text:deletion><text:p>"
+        '<text:change text:change-id="c1"/><text:change text:change-id="c1"/>'
+        "</text:p></text:deletion></text:changed-region></text:tracked-changes>"
+        '<text:p>a<text:change text:change-id="c1"/>b</text:p>')))
+
+    # 2.2 and 2.19: 20000 nested elements inside mc:Choice, and inside an
+    # ODT comment. Past kMaxNestingDepth the readers stop walking.
+    nested = "<w:x>" * 20000 + "</w:x>" * 20000
+    write("deep-choice.docx", docx(docx_body(
+        "<w:p><w:r><mc:AlternateContent><mc:Choice>" + nested
+        + "</mc:Choice><mc:Fallback><w:t>a</w:t></mc:Fallback>"
+        "</mc:AlternateContent></w:r></w:p>")))
+    span = "<text:span>" * 20000 + "a" + "</text:span>" * 20000
+    write("deep-annotation.odt", odt(odt_text(
+        "<text:p>x<office:annotation><text:p>" + span
+        + "</text:p></office:annotation>y</text:p>")))
+
+    # 2.4: two billion spaces asked for inside a comment.
+    write("huge-space.odt", odt(odt_text(
+        '<text:p>x<office:annotation><text:p><text:s text:c="2147483647"/>'
+        "</text:p></office:annotation>y</text:p>")))
+
+    # 2.5: 2000 repeated header rows of 64 cells: more than kMaxTableCells,
+    # so the rows are cut and the header row count must be cut with them.
+    write("header-rows.odt", odt(odt_text(
+        "<table:table><table:table-column table:number-columns-repeated=\"64\"/>"
+        "<table:table-header-rows>"
+        '<table:table-row table:number-rows-repeated="2000">'
+        '<table:table-cell table:number-columns-repeated="64"><text:p>h</text:p>'
+        "</table:table-cell></table:table-row></table:table-header-rows>"
+        "<table:table-row><table:table-cell><text:p>b</text:p></table:table-cell>"
+        "</table:table-row></table:table>")))
+
+    # Round 8 equations: 20000 nested fractions (past kMaxDepth), and a
+    # matrix of 1100 rows of 66 cells (past kMaxMatrixRows and
+    # kMaxMatrixColumns, under kMaxElements, so it is read and cut, not
+    # kept as text). The reader cuts both; the layout stays within
+    # kMaxLayoutNodes.
+    def omml(math):
+        return (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+            ' xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+            "<w:body><w:p><w:r><w:t>x</w:t></w:r><m:oMath>" + math
+            + "</m:oMath></w:p></w:body></w:document>").encode("utf-8")
+    fraction = ("<m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den>" * 20000
+        + "<m:r><m:t>2</m:t></m:r>" + "</m:den></m:f>" * 20000)
+    write("equation-deep.docx", docx(omml(fraction)))
+    # Every node counts against kMaxElements, text nodes too, so only
+    # the first cell of a row holds text.
+    row = ("<m:mr><m:e><m:r><m:t>a</m:t></m:r></m:e>" + "<m:e/>" * 65
+        + "</m:mr>")
+    write("equation-matrix.docx", docx(omml("<m:m>" + row * 1100 + "</m:m>")))
+    # A plain one for the screenshot: the quadratic formula.
+    write("equation.docx", docx(omml(
+        "<m:r><m:t>x=</m:t></m:r><m:f><m:num><m:r><m:t>-b\u00b1</m:t></m:r>"
+        "<m:rad><m:radPr><m:degHide m:val=\"1\"/></m:radPr><m:deg/><m:e>"
+        "<m:sSup><m:e><m:r><m:t>b</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t>"
+        "</m:r></m:sup></m:sSup><m:r><m:t>-4ac</m:t></m:r></m:e></m:rad>"
+        "</m:num><m:den><m:r><m:t>2a</m:t></m:r></m:den></m:f>")))
 
 
 if __name__ == "__main__":

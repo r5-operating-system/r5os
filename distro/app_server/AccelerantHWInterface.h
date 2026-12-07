@@ -14,6 +14,11 @@
 #include "HWInterface.h"
 
 #include <AutoDeleter.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Locker.h>
+// SPDX-SnippetEnd
 #include <image.h>
 #include <video_overlay.h>
 
@@ -110,14 +115,14 @@ public:
 			void				SetModeGuard(BLocker* guard)
 									{ __atomic_store_n(&fModeGuard, guard,
 										__ATOMIC_RELEASE); }
+	// 6 Dec 2026 (audit 1.9, A1-4): the hook and its cookie are set
+	// and read together under fComposeDrainLock, and a call counts in
+	// fComposeDrainCalls while it runs. The compositor clears the hook,
+	// lets go of its compose slot, then WaitForComposeDrain(): after that
+	// no screen read is still inside its _DrainForRead().
 			void				SetComposeDrain(void (*hook)(void*),
-										void* cookie)
-									{
-										__atomic_store_n(&fComposeDrainCookie,
-											cookie, __ATOMIC_RELEASE);
-										__atomic_store_n(&fComposeDrain, hook,
-											__ATOMIC_RELEASE);
-									}
+										void* cookie);
+			void				WaitForComposeDrain();
 	// Start splash (owner, 17 Nov 2026): the screen as the boot loader
 	// left it, copied before the first mode switch (VESA in QEMU clears
 	// it). The caller frees the pixels; false when there is none.
@@ -215,6 +220,8 @@ private:
 			BLocker*			fModeGuard;
 			void				(*fComposeDrain)(void*);
 			void*				fComposeDrainCookie;
+	mutable	BLocker				fComposeDrainLock;
+	mutable	int32				fComposeDrainCalls;
 			void				_DrainCompose() const;
 			void				_CopyBootPicture();
 			void				_ShowBootPicture();

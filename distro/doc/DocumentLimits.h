@@ -44,6 +44,14 @@ const int32		kMaxSections = 1000;
 // AddKeptPart()): markup and package parts together.
 const uint64	kMaxKeptBytes = 64ull * 1024ull * 1024ull;
 const int32		kMaxKeptParts = 1000;
+// Entries of one table of a document: styles, lists, links, bookmarks,
+// notes, changes, comments, kept items and equations. Reading a table from
+// a file takes longer with each entry; past this many it would take
+// seconds (review 2.14).
+const int32		kMaxSharedEntries = 32768;
+// Equations of one document (BDocument::AddEquation()); their Office Math
+// counts toward kMaxKeptBytes.
+const int32		kMaxEquations = kMaxSharedEntries;
 
 
 inline bool

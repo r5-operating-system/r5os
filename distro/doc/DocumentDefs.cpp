@@ -171,7 +171,10 @@ compare_positions(const document_position& a, const document_position& b)
 int
 compare_positions(const document_location& a, const document_location& b)
 {
-	if (a.section != b.section)
+	// Review 4.18: a note belongs to the document, not to a section; two
+	// places in notes compare by the note only.
+	bool notes = a.flow == B_NOTE_FLOW && b.flow == B_NOTE_FLOW;
+	if (!notes && a.section != b.section)
 		return a.section < b.section ? -1 : 1;
 	if (a.flow != b.flow)
 		return a.flow < b.flow ? -1 : 1;

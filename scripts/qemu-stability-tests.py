@@ -78,6 +78,25 @@ class Qmp:
                 {"type": "btn", "data": {"down": down, "button": "left"}}])
             time.sleep(0.12)
 
+    def move(self, x, y):
+        self.call("input-send-event", events=[
+            {"type": "abs", "data": {"axis": "x", "value": int(x * 32767 / W)}},
+            {"type": "abs", "data": {"axis": "y", "value": int(y * 32767 / H)}}])
+
+    def drag(self, x1, y1, x2, y2, steps=12):
+        # left button down at (x1, y1), move in steps to (x2, y2), release
+        self.move(x1, y1)
+        time.sleep(0.2)
+        self.call("input-send-event", events=[
+            {"type": "btn", "data": {"down": True, "button": "left"}}])
+        for step in range(1, steps + 1):
+            time.sleep(0.05)
+            self.move(x1 + (x2 - x1) * step / steps,
+                      y1 + (y2 - y1) * step / steps)
+        time.sleep(0.1)
+        self.call("input-send-event", events=[
+            {"type": "btn", "data": {"down": False, "button": "left"}}])
+
     def shot(self, path):
         self.call("screendump", filename=path)
         time.sleep(0.5)
@@ -245,6 +264,9 @@ def main():
                 print(line)
                 if "stab: start" in line:
                     started = True
+                if "stab: drag " in line:
+                    x1, y1, x2, y2 = (int(v) for v in line.split()[-4:])
+                    qmp.drag(x1, y1, x2, y2)
                 if "stab: shot" in line:
                     qmp.shot(os.path.join(out, line.split()[-1] + ".ppm"))
                 if line.endswith("stab: done"):

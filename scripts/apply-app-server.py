@@ -43,7 +43,7 @@ def main() -> int:
     for name in ("SkiaGpu.cpp", "SkiaGpu.h", "SkiaPainter.cpp",
             "SkiaPainter.h", "SkiaShaders.h", "SkiaText.cpp", "SkiaDrawingEngine.cpp",
             "SkiaDrawingEngine.h", "DrawCompare.cpp", "DrawCompare.h",
-            "SkiaOffscreen.cpp"):
+            "SkiaOffscreen.cpp", "SkiaRasterBlend.cpp", "SkiaRasterBlend.h"):
         copy("skia/" + name, local / name)
     app = HAIKU / "src" / "servers" / "app"
     copy("app_server-Jamfile", app / "Jamfile")
@@ -73,6 +73,8 @@ def main() -> int:
     # M12 step 4: alpha masks are drawn by Skia in the GPU mode. The
     # offscreen header sits in drawing/, which both libraries include.
     copy("drawing/AlphaMask.cpp", app / "drawing" / "AlphaMask.cpp")
+    # R5: the mask's generation, for the Skia drawing's copy of it
+    copy("drawing/AlphaMask.h", app / "drawing" / "AlphaMask.h")
     copy("skia/SkiaOffscreen.h", app / "drawing" / "SkiaOffscreen.h")
     return 0
 

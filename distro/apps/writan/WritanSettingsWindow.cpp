@@ -240,19 +240,29 @@ WritanSettingsWindow::_ShowAutoCorrect(const WritanPreferences& preferences)
 	fReplaceText->SetValue(preferences.replaceText);
 	fSmartQuotes->SetValue(preferences.smartQuotes);
 
-	BString chosen;
-	BRow* selected = fList->CurrentSelection();
-	if (selected != NULL)
-		chosen = ((BStringField*)selected->GetField(0))->String();
-	fList->Clear();
 	std::vector<AutoCorrectEntry> list = writan_autocorrect_list(preferences);
-	for (size_t i = 0; i < list.size(); i++) {
-		BRow* row = new BRow();
-		row->SetField(new BStringField(list[i].from.String()), 0);
-		row->SetField(new BStringField(list[i].to.String()), 1);
-		fList->AddRow(row);
-		if (list[i].from == chosen)
-			fList->AddToSelection(row);
+	// Review 5.9: typing in the fields only updates the buttons; the list
+	// is filled again when an entry changed.
+	bool same = list.size() == fShownList.size();
+	for (size_t i = 0; same && i < list.size(); i++) {
+		same = list[i].from == fShownList[i].from
+			&& list[i].to == fShownList[i].to;
+	}
+	if (!same) {
+		BString chosen;
+		BRow* selected = fList->CurrentSelection();
+		if (selected != NULL)
+			chosen = ((BStringField*)selected->GetField(0))->String();
+		fList->Clear();
+		for (size_t i = 0; i < list.size(); i++) {
+			BRow* row = new BRow();
+			row->SetField(new BStringField(list[i].from.String()), 0);
+			row->SetField(new BStringField(list[i].to.String()), 1);
+			fList->AddRow(row);
+			if (list[i].from == chosen)
+				fList->AddToSelection(row);
+		}
+		fShownList = list;
 	}
 
 	bool known = false;
@@ -304,8 +314,8 @@ WritanSettingsWindow::_Show(const WritanPreferences& preferences)
 	_ShowAutoCorrect(preferences);
 
 	WritanPreferences defaults;
-	SetRevertEnabled(preferences != fOriginal);
-	SetDefaultsEnabled(preferences != defaults);
+	SetRevertEnabled(!preferences.SettingsEqual(fOriginal));
+	SetDefaultsEnabled(!preferences.SettingsEqual(defaults));
 }
 
 

@@ -168,7 +168,9 @@ read_styled_text(BPositionIO& source, BDocument& document)
 	}
 	text[length] = '\0';
 
-	text_run_array* runs = NULL;
+	// Check of round 8, N26: the runs stay flattened, so no app_server.
+	void* flat = NULL;
+	size_t flatSize = 0;
 	TranslatorStyledTextStyleHeader styleHeader;
 	if (source.Read(&styleHeader, sizeof(styleHeader))
 			== static_cast<ssize_t>(sizeof(styleHeader))) {
@@ -179,20 +181,24 @@ read_styled_text(BPositionIO& source, BDocument& document)
 				sizeof(styleHeader))
 			&& styleHeader.header.data_size > 0
 			&& styleHeader.header.data_size < 16 * 1024 * 1024) {
-			void* flat = malloc(styleHeader.header.data_size);
+			flat = malloc(styleHeader.header.data_size);
 			if (flat != NULL && source.Read(flat,
 					styleHeader.header.data_size)
-					== styleHeader.header.data_size)
-				runs = unflatten_run_array(flat,
-					styleHeader.header.data_size);
-			free(flat);
+					== styleHeader.header.data_size) {
+				flatSize = styleHeader.header.data_size;
+			}
 		}
 	}
 
-	status_t status = document.SetToStyledText(text, length, runs);
+	status_t status = document.SetToFlattenedStyledText(text, length,
+		flatSize > 0 ? flat : NULL, flatSize);
+	if (status == B_BAD_DATA) {
+		// Runs that are not runs: the text alone, as before.
+		status = document.SetToFlattenedStyledText(text, length, NULL, 0);
+	}
 	if (status == B_OK)
 		plain_paragraphs(document);
-	BTextView::FreeRunArray(runs);
+	free(flat);
 	free(text);
 	return status;
 }
@@ -212,36 +218,48 @@ write_document(const BDocument& document, uint32 type, BPositionIO& target)
 	if (type == R5_DOCUMENT_FORMAT)
 		return document.Flatten(&target);
 
+	// Check of round 8, N26: the runs come flattened, so no app_server.
 	BString text;
-	text_run_array* runs = NULL;
-	status_t status = document.GetStyledText(&text, &runs);
+	BMallocIO runs;
+	status_t status = document.GetFlattenedStyledText(&text, &runs);
 	if (status != B_OK)
 		return status;
-	plain_line_breaks(text);
-		// one byte in place of three: shift the runs after each one
-	if (runs != NULL) {
-		BString original;
-		document.GetStyledText(&original, NULL);
+	// A run's offset: big-endian, at 12 + 148 * index (BTextView's layout).
+	int32 runCount = runs.BufferLength() >= 12
+		? (int32)((runs.BufferLength() - 12) / 148) : 0;
+	uint8* runBytes = (uint8*)runs.Buffer();
+	auto runOffset = [&](int32 index) {
+		int32 value;
+		memcpy(&value, runBytes + 12 + 148 * (size_t)index, 4);
+		return (int32)B_BENDIAN_TO_HOST_INT32(value);
+	};
+	auto setRunOffset = [&](int32 index, int32 offset) {
+		int32 value = B_HOST_TO_BENDIAN_INT32(offset);
+		memcpy(runBytes + 12 + 148 * (size_t)index, &value, 4);
+	};
+	// One byte in place of three: the runs after each line break move.
+	// Review 5.11: they move before the text changes, so the text is not
+	// made twice, and not at all without a line break.
+	if (runCount > 0 && text.FindFirst("\xe2\x80\xa8") >= 0) {
 		int32 removed = 0;
 		int32 run = 0;
-		for (int32 i = 0; i < original.Length(); i++) {
-			while (run < runs->count && runs->runs[run].offset <= i) {
-				runs->runs[run].offset -= removed;
+		for (int32 i = 0; i < text.Length(); i++) {
+			while (run < runCount && runOffset(run) <= i) {
+				setRunOffset(run, runOffset(run) - removed);
 				run++;
 			}
-			if (strncmp(original.String() + i, "\xe2\x80\xa8", 3) == 0) {
+			if (strncmp(text.String() + i, "\xe2\x80\xa8", 3) == 0) {
 				removed += 2;
 				i += 2;
 			}
 		}
-		for (; run < runs->count; run++)
-			runs->runs[run].offset -= removed;
+		for (; run < runCount; run++)
+			setRunOffset(run, runOffset(run) - removed);
 	}
+	plain_line_breaks(text);
 
-	int32 flatSize = 0;
-	void* flat = runs != NULL ? BTextView::FlattenRunArray(runs, &flatSize)
-		: NULL;
-	BTextView::FreeRunArray(runs);
+	int32 flatSize = runCount > 0 ? (int32)runs.BufferLength() : 0;
+	const void* flat = runCount > 0 ? runs.Buffer() : NULL;
 
 	if (type == B_TRANSLATOR_TEXT) {
 		status = write_all(target, text.String(), text.Length());
@@ -252,13 +270,10 @@ write_document(const BDocument& document, uint32 type, BPositionIO& target)
 			if (written != flatSize)
 				file->RemoveAttr("styles");
 		}
-		free(flat);
 		return status;
 	}
-	if (type != B_STYLED_TEXT_FORMAT) {
-		free(flat);
+	if (type != B_STYLED_TEXT_FORMAT)
 		return B_NO_TRANSLATOR;
-	}
 
 	TranslatorStyledTextStreamHeader streamHeader;
 	streamHeader.header.magic = B_STYLED_TEXT_FORMAT;
@@ -293,6 +308,5 @@ write_document(const BDocument& document, uint32 type, BPositionIO& target)
 		if (status == B_OK)
 			status = write_all(target, flat, flatSize);
 	}
-	free(flat);
 	return status;
 }

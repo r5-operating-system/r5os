@@ -18,6 +18,7 @@
 #include <TranslationUtils.h>
 
 #include <stdlib.h>
+#include <string.h>
 
 #include "ZipRead.h"
 
@@ -32,6 +33,15 @@ embedded_picture_to_bitmap(BPositionIO* source, const char* const* names,
 {
 	if (source == NULL || names == NULL || target == NULL)
 		return B_BAD_VALUE;
+	// Review 2.1: a picture that is itself a package would come back here
+	// through the translators, level after level.
+	static thread_local bool sReading = false;
+	if (sReading)
+		return B_NO_TRANSLATOR;
+	struct Guard {
+		Guard() { sReading = true; }
+		~Guard() { sReading = false; }
+	} guard;
 
 	off_t size = source->Seek(0, SEEK_END);
 	source->Seek(0, SEEK_SET);
@@ -59,9 +69,16 @@ embedded_picture_to_bitmap(BPositionIO* source, const char* const* names,
 		void* picture = zip_extract(&zip, names[i], &budget, true, &length);
 		if (picture == NULL)
 			continue;
-		BMemoryIO input(picture, length);
-		// PNG and JPEG come from the image translators.
-		bitmap = BTranslationUtils::GetBitmap(&input);
+		// PNG and JPEG come from the image translators; anything else is
+		// not the picture.
+		const uint8* bytes = (const uint8*)picture;
+		bool png = length >= 8 && memcmp(bytes, "\x89PNG\r\n\x1a\n", 8) == 0;
+		bool jpeg = length >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8
+			&& bytes[2] == 0xff;
+		if (png || jpeg) {
+			BMemoryIO input(picture, length);
+			bitmap = BTranslationUtils::GetBitmap(&input);
+		}
 		mz_free(picture);
 	}
 	mz_zip_reader_end(&zip);

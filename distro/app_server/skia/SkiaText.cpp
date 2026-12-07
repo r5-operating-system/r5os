@@ -28,8 +28,11 @@
 #include "include/core/SkData.h"
 #include "include/core/SkFont.h"
 #include "include/core/SkFontMgr.h"
+#include "include/core/SkImage.h"
 #include "include/core/SkPaint.h"
+#include "include/core/SkSurface.h"
 #include "include/core/SkTypeface.h"
+#include "include/effects/SkRuntimeEffect.h"
 #include "include/ports/SkFontMgr_empty.h"
 
 #include <agg_trans_affine.h>
@@ -48,6 +51,33 @@ static std::map<std::string, sk_sp<SkTypeface>> sFileTypefaces;
 static std::unordered_map<uint32, sk_sp<SkTypeface>> sStyleTypefaces;
 static std::map<std::pair<uint64, long>, sk_sp<SkTypeface>> sMemoryTypefaces;
 static std::map<std::string, std::vector<sk_sp<SkTypeface>>> sFallbackTypefaces;
+// 6 Dec 2026 (audit 2.6): whether a typeface draws its glyphs in colour
+static std::unordered_map<uint32, bool> sColorTypefaces;
+// 6 Dec 2026 (audit 2.7): FontManager's revision the maps above belong to
+static uint32 sFontRevision = 0;
+
+
+/*!	6 Dec 2026 (audit 2.7): fonts installed or removed while app_server
+	runs change FontManager's revision. The typefaces made from files, and
+	the fallback lists, are then made again (a removed file's typeface
+	stays alive only while a draw still holds it). FontManager::Revision()
+	itself, not GlobalFontManager's, which would scan the font folders in
+	the middle of a draw; a revision read a moment late is caught by the
+	next draw.
+*/
+static void
+forget_old_fonts()
+{
+	uint32 revision = gFontManager->FontManager::Revision();
+	BAutolock _(sTypefaceLock);
+	if (revision == sFontRevision)
+		return;
+	sFontRevision = revision;
+	sFileTypefaces.clear();
+	sStyleTypefaces.clear();
+	sFallbackTypefaces.clear();
+	sColorTypefaces.clear();
+}
 
 
 void
@@ -108,6 +138,7 @@ typeface_for(const char* path, long faceIndex, const FT_Byte* data,
 static sk_sp<SkTypeface>
 typeface_for(const ServerFont& font)
 {
+	forget_old_fonts();
 	if (font.FontData() != NULL && font.FontDataSize() > 0) {
 		return typeface_for(NULL, font.FaceIndex(), font.FontData(),
 			font.FontDataSize(), font.FontDataSerial());
@@ -130,7 +161,13 @@ typeface_for(const ServerFont& font)
 
 
 /*!	GlyphLayoutEngine::PopulateFallbacks(): Haiku's fallback families, in
-	its order. The first that has the character gives the glyph.
+	its order, first in the font's style, then Regular, then any style of
+	the family. The first that has the character gives the glyph.
+	6 Dec 2026 (audit 2.7): the list and the order are Haiku's (it had
+	"Noto Sans Symbols2" and "Noto Color Emoji" in place of Haiku's
+	"Noto Sans Cherokee", "Noto Sans Symbols 2" and "Noto Emoji", and only
+	two of the three passes); the two older names stay at the end, so a
+	glyph only they have is still found.
 */
 static sk_sp<SkTypeface>
 fallback_typeface_for(const ServerFont& font, uint32 charCode,
@@ -138,8 +175,10 @@ fallback_typeface_for(const ServerFont& font, uint32 charCode,
 {
 	static const char* kFallbacks[] = {
 		"Noto Sans", "Noto Sans Thai", "Noto Sans CJK JP",
-		"Noto Sans Symbols", "Noto Sans Symbols2", "Noto Color Emoji", NULL
+		"Noto Sans Cherokee", "Noto Sans Symbols", "Noto Sans Symbols 2",
+		"Noto Emoji", "Noto Sans Symbols2", "Noto Color Emoji", NULL
 	};
+	forget_old_fonts();
 	const char* styleName = font.Style() != NULL ? font.Style() : "Regular";
 	std::vector<sk_sp<SkTypeface>> list;
 	{
@@ -156,16 +195,21 @@ fallback_typeface_for(const ServerFont& font, uint32 charCode,
 		std::vector<Entry> resolved;
 		if (!gFontManager->Lock())
 			return nullptr;
-		for (int i = 0; kFallbacks[i] != NULL; i++) {
-			FontStyle* style = gFontManager->GetStyle(kFallbacks[i],
-				styleName);
-			if (style == NULL)
-				style = gFontManager->GetStyle(kFallbacks[i], "Regular");
-			if (style != NULL) {
-				Entry e;
-				e.path = style->Path();
-				e.faceIndex = style->FreeTypeFace()->face_index;
-				resolved.push_back(e);
+		for (int level = 0; level < 3; level++) {
+			for (int i = 0; kFallbacks[i] != NULL; i++) {
+				FontStyle* style;
+				if (level == 0)
+					style = gFontManager->GetStyle(kFallbacks[i], styleName);
+				else if (level == 1)
+					style = gFontManager->GetStyle(kFallbacks[i], "Regular");
+				else
+					style = gFontManager->GetStyleByIndex(kFallbacks[i], 0);
+				if (style != NULL) {
+					Entry e;
+					e.path = style->Path();
+					e.faceIndex = style->FreeTypeFace()->face_index;
+					resolved.push_back(e);
+				}
 			}
 		}
 		gFontManager->Unlock();
@@ -241,7 +285,62 @@ struct GlyphRun {
 	sk_sp<SkTypeface>		typeface;
 	std::vector<SkGlyphID>	glyphs;
 	std::vector<SkPoint>	positions;
+	// 6 Dec 2026 (audit 2.6): a colour font (emoji)
+	bool					color = false;
 };
+
+
+/*!	6 Dec 2026 (audit 2.6): a typeface with colour glyphs (COLR, CBDT,
+	sbix or SVG tables): Skia draws those in their own colours.
+*/
+static bool
+is_color_typeface(const sk_sp<SkTypeface>& typeface)
+{
+	if (typeface == nullptr)
+		return false;
+	uint32 id = typeface->uniqueID();
+	{
+		BAutolock _(sTypefaceLock);
+		auto found = sColorTypefaces.find(id);
+		if (found != sColorTypefaces.end())
+			return found->second;
+	}
+	static const SkFontTableTag kTags[] = {
+		SkSetFourByteTag('C', 'O', 'L', 'R'),
+		SkSetFourByteTag('C', 'B', 'D', 'T'),
+		SkSetFourByteTag('s', 'b', 'i', 'x'),
+		SkSetFourByteTag('S', 'V', 'G', ' ')
+	};
+	bool color = false;
+	for (size_t i = 0; i < sizeof(kTags) / sizeof(kTags[0]); i++) {
+		if (typeface->getTableSize(kTags[i]) > 0)
+			color = true;
+	}
+	BAutolock _(sTypefaceLock);
+	sColorTypefaces[id] = color;
+	return color;
+}
+
+
+/*!	6 Dec 2026 (audit 2.6): colour glyphs drawn on clear (premultiplied)
+	as the colours for the R5 shader: straight colour, the high colour's
+	alpha as for any text; the glyphs' own alpha is the coverage.
+*/
+static sk_sp<SkRuntimeEffect>
+color_glyph_effect()
+{
+	static sk_sp<SkRuntimeEffect> sEffect = SkRuntimeEffect::MakeForShader(
+		SkString(
+			"uniform shader glyphs;\n"
+			"uniform half alpha;\n"
+			"half4 main(float2 p) {\n"
+			"  half4 c = glyphs.eval(p);\n"
+			"  if (c.a <= 0.0)\n"
+			"    return half4(0, 0, 0, alpha);\n"
+			"  return half4(c.rgb / c.a, alpha);\n"
+			"}\n")).effect;
+	return sEffect;
+}
 
 
 /*!	AGGTextRenderer::StringRenderer::_DrawHorizontalLine(): from the left to
@@ -253,7 +352,9 @@ SkiaPainter::_DrawTextLines(SkCanvas* canvas, const GlyphCollector& collector,
 {
 	SkPaint line;
 	line.setColor(ink.getColor());
-	line.setAntiAlias(true);
+	// 6 Dec 2026 (audit 2.8): AGGTextRenderer draws the line through the
+	// text rasterizer, aliased when the text is (its gamma threshold)
+	line.setAntiAlias(fAntialiasText);
 	line.setStyle(SkPaint::kStroke_Style);
 	line.setStrokeWidth(fFont.Size() / 12.0f);
 	float y = (float)collector.fEndY;
@@ -366,6 +467,7 @@ SkiaPainter::DrawString(const char* string, uint32 length, BPoint baseLine,
 		if (runs.empty() || runs.back().typeface != face) {
 			GlyphRun run;
 			run.typeface = face;
+			run.color = is_color_typeface(face);
 			runs.push_back(run);
 		}
 		runs.back().glyphs.push_back(id);
@@ -434,42 +536,108 @@ SkiaPainter::DrawString(const char* string, uint32 length, BPoint baseLine,
 		return touched;
 	}
 
+	// 6 Dec 2026 (audit 2.6): colour glyphs are drawn in their colours
+	// here too, as the direct draw above does; only in the modes that
+	// write a colour (B_OP_INVERT and B_OP_SELECT use the coverage alone)
+	bool colorPass = fDrawingMode != B_OP_INVERT
+		&& fDrawingMode != B_OP_SELECT;
+	bool hasColor = false;
+	bool hasPlain = lines;
+	for (const GlyphRun& run : runs) {
+		if (colorPass && run.color)
+			hasColor = true;
+		else
+			hasPlain = true;
+	}
+
 	SkSurface* scratch = fTarget->Scratch(subpixel);
 	if (scratch == NULL)
 		return touched;
-	SkCanvas* canvas = scratch->getCanvas();
-	canvas->save();
-	canvas->clipIRect(bounds);
-	// grey: the text's own colour on clear, the coverage in the alpha (the
-	// colour picks Skia's text contrast curve, as the direct draw did);
-	// subpixel: black on opaque white, so Skia's own subpixel coverage
-	// comes out per channel
-	canvas->clear(subpixel ? SK_ColorWHITE : SK_ColorTRANSPARENT);
-	canvas->concat(matrix);
-	SkPaint ink;
-	ink.setColor(subpixel ? SK_ColorBLACK : SkColorSetRGB(fHighColor.red,
-		fHighColor.green, fHighColor.blue));
-	ink.setAntiAlias(fAntialiasText);
-	for (GlyphRun& run : runs) {
-		SkFont runFont(font);
-		runFont.setTypeface(run.typeface);
-		canvas->drawGlyphs(run.glyphs, run.positions, SkPoint::Make(0, 0),
-			runFont, ink);
-	}
-	if (lines)
-		_DrawTextLines(canvas, collector, ink);
-	canvas->restore();
+	if (hasPlain) {
+		SkCanvas* canvas = scratch->getCanvas();
+		canvas->save();
+		canvas->clipIRect(bounds);
+		// grey: the text's own colour on clear, the coverage in the alpha (the
+		// colour picks Skia's text contrast curve, as the direct draw did);
+		// subpixel: black on opaque white, so Skia's own subpixel coverage
+		// comes out per channel
+		canvas->clear(subpixel ? SK_ColorWHITE : SK_ColorTRANSPARENT);
+		canvas->concat(matrix);
+		SkPaint ink;
+		ink.setColor(subpixel ? SK_ColorBLACK : SkColorSetRGB(fHighColor.red,
+			fHighColor.green, fHighColor.blue));
+		ink.setAntiAlias(fAntialiasText);
+		for (GlyphRun& run : runs) {
+			if (colorPass && run.color)
+				continue;
+			SkFont runFont(font);
+			runFont.setTypeface(run.typeface);
+			canvas->drawGlyphs(run.glyphs, run.positions, SkPoint::Make(0, 0),
+				runFont, ink);
+		}
+		if (lines)
+			_DrawTextLines(canvas, collector, ink);
+		canvas->restore();
 
-	sk_sp<SkImage> coverage = scratch->makeImageSnapshot(bounds.makeOffset(
-		-fTarget->Left(), -fTarget->Top()));
-	if (coverage == nullptr)
-		return touched;
-	fTarget->AddPendingBytes(bounds.width(), bounds.height());
-	// Painter's SolidPatternGuard: text uses the high colour
-	Source source;
-	source.forceSolidHigh = true;
-	source.lcd = subpixel;
-	source.text = true;
-	_Composite(bounds, coverage, source);
+		// 7 Dec 2026 (Skia CPU): no copy on a raster target
+		sk_sp<SkImage> coverage = fTarget->ScratchImage(scratch,
+			bounds.makeOffset(-fTarget->Left(), -fTarget->Top()));
+		if (coverage == nullptr)
+			return touched;
+		fTarget->AddPendingBytes(bounds.width(), bounds.height());
+		// Painter's SolidPatternGuard: text uses the high colour
+		Source source;
+		source.forceSolidHigh = true;
+		source.lcd = subpixel;
+		source.text = true;
+		_Composite(bounds, coverage, source);
+	}
+
+	if (hasColor) {
+		SkSurface* colorScratch = fTarget->Scratch(false);
+		sk_sp<SkRuntimeEffect> effect = color_glyph_effect();
+		if (colorScratch == NULL || effect == nullptr)
+			return touched;
+		SkCanvas* canvas = colorScratch->getCanvas();
+		canvas->save();
+		canvas->clipIRect(bounds);
+		canvas->clear(SK_ColorTRANSPARENT);
+		canvas->concat(matrix);
+		SkPaint ink;
+		// a COLR layer in the text colour takes the high colour
+		ink.setColor(SkColorSetRGB(fHighColor.red, fHighColor.green,
+			fHighColor.blue));
+		ink.setAntiAlias(fAntialiasText);
+		SkFont colorFont(font);
+		colorFont.setEdging(!fAntialiasText ? SkFont::Edging::kAlias
+			: SkFont::Edging::kAntiAlias);
+		for (GlyphRun& run : runs) {
+			if (!run.color)
+				continue;
+			SkFont runFont(colorFont);
+			runFont.setTypeface(run.typeface);
+			canvas->drawGlyphs(run.glyphs, run.positions,
+				SkPoint::Make(0, 0), runFont, ink);
+		}
+		canvas->restore();
+		sk_sp<SkImage> glyphs = colorScratch->makeImageSnapshot(
+			bounds.makeOffset(-fTarget->Left(), -fTarget->Top()));
+		if (glyphs == nullptr)
+			return touched;
+		fTarget->AddPendingBytes(bounds.width(), bounds.height());
+		SkMatrix at = SkMatrix::Translate((float)bounds.fLeft,
+			(float)bounds.fTop);
+		SkRuntimeShaderBuilder builder(effect);
+		builder.child("glyphs") = glyphs->makeShader(SkTileMode::kDecal,
+			SkTileMode::kDecal, SkSamplingOptions(SkFilterMode::kNearest),
+			&at);
+		builder.uniform("alpha") = fHighColor.alpha / 255.0f;
+		Source source;
+		source.useColors = true;
+		source.colors = builder.makeShader();
+		source.text = true;
+		if (source.colors != nullptr)
+			_Composite(bounds, glyphs, source);
+	}
 	return touched;
 }

@@ -218,6 +218,8 @@ private:
 			void				_DrawLoop();
 			void				_StopDrawThread();
 			void				_ExitVulkan();
+			bool				_WaitRetrace(bigtime_t next);
+			void				_DestroyOwnObjects(CompositorVulkan* vk);
 			bool				_WaitComposeSlot(uint32 slot,
 									const char** _failure = NULL);
 			void				_FreeComposeSlot(CompositorVulkan* vk,
@@ -225,6 +227,18 @@ private:
 			bool				_PollPendingFence();
 			void				_DrainComposeSlots();
 	static	void				_DrainForRead(void* cookie);
+			// 6 Dec 2026 (audit area 2): a frame's fence that is not
+			// waited for holds what the frame reads (_HoldFrame()); a slot
+			// whose wait failed keeps all of it for good (_KeepComposeSlot(),
+			// freed with the device); fAsyncInFlight follows the slots.
+			bool				_AnySlotInFlight() const;
+			bool				_FrameWritesScreen() const;
+			void				_HoldFrame(CompositorVulkan* vk, uint32 slot,
+									const LayerList& layers,
+									std::vector<uint64>& signals);
+			void				_KeepComposeSlot(CompositorVulkan* vk,
+									uint32 slot);
+			void				_UpdateAsyncInFlight(CompositorVulkan* vk);
 			WindowBuffer*		_AllocateBuffer(uint32 width, uint32 height,
 									bool memory = true);
 			void				_FreeBuffer(WindowBuffer* buffer,
@@ -320,6 +334,14 @@ private:
 			void				_DropAnimations();
 			void				_ReturnSharedImages();
 			bool				_RestartAfterReset();
+			// 7 Dec 2026 (audit 3.1, 3.7, A3-3): the reset ladder
+			bool				_ClimbLadder(const char* failure);
+			bool				_MoveToShared();
+	static	bool				_RebuildShared(Desktop* desktop,
+									HWInterface* screen, Compositor* caller,
+									const char** _reason);
+	static	bool				_BootSharedDevice(Desktop* desktop,
+									HWInterface* screen, bool allowRadv);
 			void				_Report();
 			void				_ReadZeroCopySwitch();
 			void				_UpdatePeriod();
@@ -366,6 +388,16 @@ private:
 			uint32				fGeneration;
 			// M13 step 4: one row of 255 for _RecordOutline()
 			BReference<WindowBuffer>	fOutlineMask;
+			// 6 Dec 2026 (audit 1.6): a compare frame's copies stay with
+			// its slot until the fence; those of a failed wait for good
+			CompareCopies		fSlotCopies[2];
+			CompareCopies		fKeptCopies;
+			// 6 Dec 2026 (audit 1.7): fVulkan and fGeneration as
+			// _FreeBuffer() (any thread) sees them
+			BLocker				fBufferFreeLock;
+			// 6 Dec 2026 (audit 1.10): the shared SkiaGpu whose signals
+			// the slots still hold after _TurnOff() let go of fSkia
+			SkiaGpu*			fSlotSkia = NULL;
 
 			BLocker				fEntryLock;
 			BObjectList<Entry, false> fEntries;
@@ -393,6 +425,10 @@ private:
 			bool				fOutOfMemory;
 
 			bigtime_t			fPeriod;
+			// 6 Dec 2026 (audit 3.5): the screens fPeriod was made for,
+			// and whether the screen gives a retrace
+			int32				fPeriodOutputs = -1;
+			bool				fRetraceOk = true;
 			bigtime_t			fLastCompose;
 			// M13 step 4: the frames keep to a grid of fGridPeriod from
 			// fGridEpoch; fGridSlot is the last slot that composed
@@ -487,6 +523,8 @@ private:
 			SkiaGpu*			fSkia;
 			bool				fDrawFailure;
 			bool				fSharedDevice;
+			// 7 Dec 2026 (audit 3.1): the shared device this one is on
+			int32				fSharedGeneration = 0;
 			thread_id			fDrawThread;
 			sem_id				fDrawSem;
 			volatile bool		fDrawQuit;

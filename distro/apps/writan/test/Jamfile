@@ -31,6 +31,8 @@ Application WritanLayoutTest :
 
 # Opens the hostile files in this directory and fuzzes each reader for
 # 60 seconds. Not in the image: jam -q WritanHostileTest, then run it on R5.
+# The equation typing check uses the kit's private equation calls.
+UsePrivateHeaders document ;
 Application WritanHostileTest :
 	HostileTest.cpp
 	:

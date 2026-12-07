@@ -56,6 +56,9 @@ struct WritanPreferences {
 	status_t		Load();
 	status_t		Save() const;
 
+	// Review 4.1: all fields, so every change is saved. SettingsEqual()
+	// compares only what the settings window shows.
+	bool			SettingsEqual(const WritanPreferences& other) const;
 	bool			operator==(const WritanPreferences& other) const;
 	bool			operator!=(const WritanPreferences& other) const
 						{ return !(*this == other); }

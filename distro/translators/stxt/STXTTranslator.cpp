@@ -22,13 +22,15 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-#include <Application.h>
 #include <AutoDeleter.h>
 #include <DataIO.h>
 
 #include <document/Document.h>
+#include <document/DocumentLimits.h>
 
 #include "DocumentText.h"
+
+#include <unicode/ucnv.h>
 // SPDX-SnippetEnd
 
 #include <algorithm>
@@ -76,6 +78,10 @@ static const translation_format sInputFormats[] = {
 		"text/x-vnd.Be-stxt",
 		"Be styled text file"
 	},
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5 (Writan round 1): the base format of the Document Kit.
 	{
 		BDocumentKit::R5_DOCUMENT_FORMAT,
 		B_TRANSLATOR_TEXT,
@@ -83,7 +89,8 @@ static const translation_format sInputFormats[] = {
 		R5DC_IN_CAPABILITY,
 		R5_DOCUMENT_MIME_TYPE,
 		"R5 document"
-	}	// R5
+	}
+	// SPDX-SnippetEnd
 };
 
 // The output formats that this translator supports.
@@ -104,6 +111,10 @@ static const translation_format sOutputFormats[] = {
 		"text/x-vnd.Be-stxt",
 		"Be styled text file"
 	},
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5 (Writan round 1): the base format of the Document Kit.
 	{
 		BDocumentKit::R5_DOCUMENT_FORMAT,
 		B_TRANSLATOR_TEXT,
@@ -111,7 +122,8 @@ static const translation_format sOutputFormats[] = {
 		R5DC_OUT_CAPABILITY,
 		R5_DOCUMENT_MIME_TYPE,
 		"R5 document"
-	}	// R5
+	}
+	// SPDX-SnippetEnd
 };
 
 // Default settings for the Translator
@@ -194,9 +206,23 @@ identify_stxt_header(const TranslatorStyledTextStreamHeader &header,
 		|| txtheader.charset != B_UNICODE_UTF8)
 		return B_NO_TRANSLATOR;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Review 2.11: a text size beyond what a text may hold (a negative
+	// size read as unsigned among them) is not a styled text file; the
+	// sum is taken in 64 bits.
+	if (txtheader.header.data_size > BDocumentKit::kMaxStyledTextBytes)
+		return B_NO_TRANSLATOR;
+	// SPDX-SnippetEnd
+
 	// skip the text data
 	off_t seekresult, pos;
-	pos = header.header.header_size + txtheader.header.header_size
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	pos = (off_t)header.header.header_size + txtheader.header.header_size
+	// SPDX-SnippetEnd
 		+ txtheader.header.data_size;
 	seekresult = inSource->Seek(txtheader.header.data_size,
 		SEEK_CUR);
@@ -377,6 +403,13 @@ translate_from_stxt(BPositionIO *inSource, BPositionIO *outDestination,
 			nreed = READ_BUFFER_SIZE;
 		nread = inSource->Read(buffer, nreed);
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A read that failed is not the end of the text.
+	if (nread < 0)
+		return nread;
+	// SPDX-SnippetEnd
 
 	if (btoplain && static_cast<ssize_t>(txtheader.header.data_size) !=
 		ntotalread)
@@ -567,7 +600,13 @@ translate_from_text(BPositionIO* source, BString encoding, bool forceEncoding,
 		bool hasAttribute = false;
 		if (encoding.String() && !forceEncoding) {
 			attr_info info;
-			node->GetAttrInfo("be:encoding", &info);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Review 3.5: a file without the attribute leaves `info` unset.
+			if (node->GetAttrInfo("be:encoding", &info) != B_OK)
+				info.type = 0;
+			// SPDX-SnippetEnd
 
 			if ((info.type == B_STRING_TYPE) && (node->ReadAttrString(
 					"be:encoding", &encoding) == B_OK)) {
@@ -592,8 +631,14 @@ translate_from_text(BPositionIO* source, BString encoding, bool forceEncoding,
 				// we don't write the encoding in this case
 		}
 
-		if (!encoding.IsEmpty())
-			encodingBuffer.Allocate(READ_BUFFER_SIZE * 4);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Without the buffer the text would go out unconverted.
+		if (!encoding.IsEmpty()
+			&& encodingBuffer.Allocate(READ_BUFFER_SIZE * 4) != B_OK)
+			return B_NO_MEMORY;
+		// SPDX-SnippetEnd
 
 		if (!hasAttribute && !encoding.IsEmpty()) {
 			// add encoding attribute, so that someone opening the file can
@@ -605,7 +650,66 @@ translate_from_text(BPositionIO* source, BString encoding, bool forceEncoding,
 	off_t outputSize = 0;
 	ssize_t bytesRead;
 
-	BPrivate::BTextEncoding codec(encoding.String());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Review 1.23 (check of round 8): one ICU conversion for the whole text.
+	// BTextEncoding::Decode() flushes on every call, so a character cut by
+	// the end of a read failed, and the state of UTF-16 or ISO-2022-JP was
+	// lost after each read. Here the converters and the pivot buffer live
+	// for the whole text, and only the last call flushes.
+	struct Converters {
+		UConverter*	from;
+		UConverter*	to;
+		Converters() : from(NULL), to(NULL) {}
+		~Converters()
+		{
+			if (from != NULL)
+				ucnv_close(from);
+			if (to != NULL)
+				ucnv_close(to);
+		}
+	} converters;
+	UChar pivot[1024];
+	UChar* pivotSource = pivot;
+	UChar* pivotTarget = pivot;
+	bool firstConversion = true;
+	if (encodingBuffer.Size() != 0) {
+		UErrorCode error = U_ZERO_ERROR;
+		converters.from = ucnv_open(encoding.String(), &error);
+		if (U_SUCCESS(error))
+			converters.to = ucnv_open("UTF-8", &error);
+		if (U_FAILURE(error) || converters.from == NULL
+			|| converters.to == NULL)
+			return B_ERROR;
+	}
+	// Converts `length` bytes; `last` flushes what the converter still
+	// holds.
+	auto convert = [&](const char* input, size_t length, bool last)
+		-> status_t {
+		const char* next = input;
+		const char* limit = input + length;
+		UErrorCode error;
+		do {
+			error = U_ZERO_ERROR;
+			char* start = (char*)encodingBuffer.Buffer();
+			char* target = start;
+			ucnv_convertEx(converters.to, converters.from, &target,
+				start + encodingBuffer.Size(), &next, limit, pivot,
+				&pivotSource, &pivotTarget, pivot + B_COUNT_OF(pivot),
+				firstConversion, last, &error);
+			firstConversion = false;
+			ssize_t produced = target - start;
+			if (produced > 0) {
+				ssize_t bytesWritten = destination->Write(start, produced);
+				if (bytesWritten != produced)
+					return bytesWritten < B_OK ? bytesWritten : B_ERROR;
+				outputSize += produced;
+			}
+		} while (error == U_BUFFER_OVERFLOW_ERROR);
+		return U_SUCCESS(error) ? B_OK : B_ERROR;
+	};
+// SPDX-SnippetEnd
 
 	// output the actual text part of the data
 	do {
@@ -613,8 +717,19 @@ translate_from_text(BPositionIO* source, BString encoding, bool forceEncoding,
 		bytesRead = source->Read(buffer, READ_BUFFER_SIZE);
 		if (bytesRead < B_OK)
 			return bytesRead;
-		if (bytesRead == 0)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (bytesRead == 0) {
+			// Review 1.23: the end of the text flushes the converter.
+			if (encodingBuffer.Size() != 0) {
+				status = convert(NULL, 0, true);
+				if (status != B_OK)
+					return status;
+			}
 			break;
+		}
+		// SPDX-SnippetEnd
 
 		if (encodingBuffer.Size() == 0) {
 			// default, no encoding
@@ -629,33 +744,15 @@ translate_from_text(BPositionIO* source, BString encoding, bool forceEncoding,
 			outputSize += bytesRead;
 		} else {
 			// decode text file to UTF-8
-			const char* pos = (char*)buffer;
-			size_t encodingLength;
-			int32 bytesLeft = bytesRead;
-			size_t bytes;
-			do {
-				encodingLength = READ_BUFFER_SIZE * 4;
-				bytes = bytesLeft;
-
-				status = codec.Decode(pos, bytes,
-					(char*)encodingBuffer.Buffer(), encodingLength);
-				if (status < B_OK) {
-					return status;
-				}
-
-				ssize_t bytesWritten = destination->Write(encodingBuffer.Buffer(),
-					encodingLength);
-				if (bytesWritten < (ssize_t)encodingLength) {
-					if (bytesWritten < B_OK)
-						return bytesWritten;
-
-					return B_ERROR;
-				}
-
-				pos += bytes;
-				bytesLeft -= bytes;
-				outputSize += encodingLength;
-			} while (encodingLength > 0 && bytesLeft > 0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Review 1.23: no flush here; a cut character waits for the
+			// next read.
+			status = convert((const char*)buffer, bytesRead, false);
+			if (status != B_OK)
+				return status;
+// SPDX-SnippetEnd
 		}
 	} while (bytesRead > 0);
 
@@ -691,7 +788,14 @@ translate_from_text(BPositionIO* source, BString encoding, bool forceEncoding,
 	if (node->GetAttrInfo(kAttrName, &info) != B_OK)
 		return B_OK;
 
-	if (info.type != B_RAW_TYPE || info.size < 160) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (info.type != B_RAW_TYPE || info.size < 160
+		// Review 2.11: no style attribute larger than a text may be.
+		|| info.size > (off_t)BDocumentKit::kMaxStyledTextBytes
+		) {
+		// SPDX-SnippetEnd
 		// styles seem to be broken, but since we got the text,
 		// we don't propagate the error
 		return B_OK;
@@ -702,13 +806,26 @@ translate_from_text(BPositionIO* source, BString encoding, bool forceEncoding,
 		return B_NO_MEMORY;
 
 	bytesRead = node->ReadAttr(kAttrName, B_RAW_TYPE, 0, flatRunArray, info.size);
-	if (bytesRead != info.size)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (bytesRead != info.size) {
+		delete[] flatRunArray;
 		return B_OK;
+	}
 
-	output_styles(destination, size, flatRunArray, info.size);
+	// The styles cover the text as written, which may have been
+	// converted to UTF-8; a failed write is reported.
+	if (outputSize > UINT32_MAX) {
+		delete[] flatRunArray;
+		return B_NOT_SUPPORTED;
+	}
+	status = output_styles(destination, (uint32)outputSize, flatRunArray,
+		info.size);
 
 	delete[] flatRunArray;
-	return B_OK;
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -744,6 +861,9 @@ STXTTranslator::Identify(BPositionIO *inSource,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+	// Review 3.9
+	if (inSource == NULL || outInfo == NULL)
+		return B_BAD_VALUE;
 	if (is_document_stream(*inSource)) {
 		// The base format, to plain or styled text
 		if (outType != B_TRANSLATOR_TEXT && outType != B_STYLED_TEXT_FORMAT)
@@ -806,17 +926,16 @@ STXTTranslator::Translate(BPositionIO* source, const translator_info* info,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+	// Review 3.9
+	if (source == NULL || outDestination == NULL)
+		return B_BAD_VALUE;
 	bool fromDocument = is_document_stream(*source);
 	if (fromDocument || outType == BDocumentKit::R5_DOCUMENT_FORMAT) {
 		if (outDestination == NULL)
 			return B_BAD_VALUE;
-		// Fonts need app_server; the "translate" tool has no BApplication.
-		BApplication* application = NULL;
-		if (be_app == NULL) {
-			application = new(std::nothrow) BApplication(
-				"application/x-vnd.Haiku-STXTTranslator");
-		}
-		ObjectDeleter<BApplication> applicationDeleter(application);
+		// Check of round 8, 3.4 and N26: the document calls used here
+		// read and write the runs flattened, without BFont, so no
+		// app_server and no BApplication is needed.
 
 		BDocumentKit::page_setup setup;
 		BDocumentKit::default_page_setup(&setup, false);

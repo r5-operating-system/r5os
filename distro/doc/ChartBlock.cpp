@@ -159,24 +159,30 @@ BChartBlock::SetSize(int32 rows, int32 series)
 	if (rows < 1 || rows > kMaxRows || series < 1 || series > kMaxSeries)
 		return B_BAD_VALUE;
 	try {
+		// Review 3.11: built apart and swapped in together, so a chart
+		// without memory keeps its old size.
 		std::vector<double> values(rows * series, 0);
 		int32 oldSeries = CountSeries();
 		for (int32 r = 0; r < std::min(rows, CountRows()); r++) {
 			for (int32 s = 0; s < std::min(series, oldSeries); s++)
 				values[r * series + s] = fData->values[r * oldSeries + s];
 		}
-		while ((int32)fData->rows.size() < rows) {
+		std::vector<BString> labels(fData->rows);
+		while ((int32)labels.size() < rows) {
 			BString label;
-			label << (int32)fData->rows.size() + 1;
-			fData->rows.push_back(label);
+			label << (int32)labels.size() + 1;
+			labels.push_back(label);
 		}
-		fData->rows.resize(rows);
-		while ((int32)fData->series.size() < series) {
+		labels.resize(rows);
+		std::vector<BString> names(fData->series);
+		while ((int32)names.size() < series) {
 			BString name;
-			name << (int32)fData->series.size() + 1;
-			fData->series.push_back(name);
+			name << (int32)names.size() + 1;
+			names.push_back(name);
 		}
-		fData->series.resize(series);
+		names.resize(series);
+		fData->rows.swap(labels);
+		fData->series.swap(names);
 		fData->values.swap(values);
 	} catch (...) {
 		return B_NO_MEMORY;

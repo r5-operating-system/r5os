@@ -50,6 +50,11 @@ BSection::BSection(const BSection& other)
 		_reserved[i] = 0;
 	if (fData == NULL)
 		return;
+	// Review 3.11: a copy of a section without memory is an empty one.
+	if (other.fData == NULL) {
+		default_page_setup(&fData->setup, false);
+		return;
+	}
 	fData->setup = other.fData->setup;
 	fData->body = other.fData->body;
 	fData->header = other.fData->header;
@@ -70,6 +75,14 @@ BSection::~BSection()
 const page_setup&
 BSection::PageSetup() const
 {
+	if (fData == NULL) {
+		static const page_setup sDefault = []() {
+			page_setup s;
+			default_page_setup(&s, false);
+			return s;
+		}();
+		return sDefault;
+	}
 	return fData->setup;
 }
 
@@ -79,6 +92,8 @@ BSection::SetPageSetup(const page_setup& setup)
 {
 	// As SetTo() reads it: a translator gives what its file says.
 	page_setup s = setup;
+	if (s.orientation != B_PAGE_PORTRAIT && s.orientation != B_PAGE_LANDSCAPE)
+		s.orientation = B_PAGE_PORTRAIT;
 	s.top_margin = finite_or(s.top_margin, 0, 14400, 72);
 	s.left_margin = finite_or(s.left_margin, 0, 14400, 72);
 	s.bottom_margin = finite_or(s.bottom_margin, 0, 14400, 72);
@@ -98,27 +113,30 @@ BSection::SetPageSetup(const page_setup& setup)
 		s.left_margin = s.right_margin = 36;
 	if (s.top_margin + s.bottom_margin > s.height - 36)
 		s.top_margin = s.bottom_margin = 36;
-	fData->setup = s;
+	if (fData != NULL)
+		fData->setup = s;
 }
 
 
 int32
 BSection::CountBlocks() const
 {
-	return fData->body.CountBlocks();
+	return fData != NULL ? fData->body.CountBlocks() : 0;
 }
 
 
 BBlock*
 BSection::BlockAt(int32 index) const
 {
-	return fData->body.BlockAt(index);
+	return fData != NULL ? fData->body.BlockAt(index) : NULL;
 }
 
 
 status_t
 BSection::AddBlock(BBlock* block, int32 index)
 {
+	if (fData == NULL)
+		return B_NO_MEMORY;
 	return fData->body.AddBlock(block, index);
 }
 
@@ -126,13 +144,15 @@ BSection::AddBlock(BBlock* block, int32 index)
 BBlock*
 BSection::RemoveBlock(int32 index)
 {
-	return fData->body.RemoveBlock(index);
+	return fData != NULL ? fData->body.RemoveBlock(index) : NULL;
 }
 
 
 BFlow*
 BSection::Flow(int32 flow) const
 {
+	if (fData == NULL)
+		return NULL;
 	switch (flow) {
 		case B_BODY_FLOW:
 			return &fData->body;
@@ -156,6 +176,10 @@ BSection::Flow(int32 flow) const
 status_t
 BSection::Archive(BMessage* archive) const
 {
+	if (fData == NULL)
+		return B_NO_MEMORY;
+	if (archive == NULL)
+		return B_BAD_VALUE;
 	const page_setup& s = fData->setup;
 	BMessage page;
 	status_t status = page.AddFloat("width", s.width);
@@ -230,6 +254,8 @@ BSection::Archive(BMessage* archive) const
 status_t
 BSection::SetTo(const BMessage* archive)
 {
+	if (fData == NULL)
+		return B_NO_MEMORY;
 	if (archive == NULL)
 		return B_BAD_VALUE;
 	page_setup s;
@@ -259,35 +285,56 @@ BSection::SetTo(const BMessage* archive)
 	}
 	if (!finite_in(s.width, 72, 14400) || !finite_in(s.height, 72, 14400))
 		default_page_setup(&s, false);
-	fData->setup = s;
+	// Review 2.15: the margins and orientation as SetPageSetup() checks
+	// them, so the text keeps room on the page.
+	SetPageSetup(s);
 
-	fData->body.SetTo(archive);
+	// Review 2.15: a flow that cannot be read makes the section fail.
+	status_t status = fData->body.SetTo(archive);
+	struct Part {
+		const char*	name;
+		BFlow*		flow;
+	} parts[] = {
+		{ "header", &fData->header },
+		{ "footer", &fData->footer },
+		{ "header first", &fData->headerFirst },
+		{ "footer first", &fData->footerFirst },
+		{ "header even", &fData->headerEven },
+		{ "footer even", &fData->footerEven },
+	};
 	BMessage flow;
-	if (archive->FindMessage("header", &flow) == B_OK)
-		fData->header.SetTo(&flow);
-	else
-		fData->header.MakeEmpty();
-	if (archive->FindMessage("footer", &flow) == B_OK)
-		fData->footer.SetTo(&flow);
-	else
-		fData->footer.MakeEmpty();
-	if (archive->FindMessage("header first", &flow) == B_OK)
-		fData->headerFirst.SetTo(&flow);
-	else
-		fData->headerFirst.MakeEmpty();
-	if (archive->FindMessage("footer first", &flow) == B_OK)
-		fData->footerFirst.SetTo(&flow);
-	else
-		fData->footerFirst.MakeEmpty();
-	if (archive->FindMessage("header even", &flow) == B_OK)
-		fData->headerEven.SetTo(&flow);
-	else
-		fData->headerEven.MakeEmpty();
-	if (archive->FindMessage("footer even", &flow) == B_OK)
-		fData->footerEven.SetTo(&flow);
-	else
-		fData->footerEven.MakeEmpty();
-	return B_OK;
+	for (size_t i = 0; status == B_OK && i < sizeof(parts) / sizeof(parts[0]);
+			i++) {
+		if (archive->FindMessage(parts[i].name, &flow) == B_OK)
+			status = parts[i].flow->SetTo(&flow);
+		else
+			parts[i].flow->MakeEmpty();
+	}
+	// Review 4.6: B_PAGE_HEADER and B_PAGE_FOOTER turn every header or
+	// footer of the section on or off. A file from before, with only a
+	// first or even page one, keeps showing it.
+	page_setup& setup = fData->setup;
+	if (status == B_OK && (setup.flags & B_PAGE_TITLE) != 0) {
+		if (!fData->headerFirst.IsEmpty())
+			setup.flags |= B_PAGE_HEADER;
+		if (!fData->footerFirst.IsEmpty())
+			setup.flags |= B_PAGE_FOOTER;
+	}
+	if (status == B_OK && (setup.flags & B_PAGE_EVEN) != 0) {
+		if (!fData->headerEven.IsEmpty())
+			setup.flags |= B_PAGE_HEADER;
+		if (!fData->footerEven.IsEmpty())
+			setup.flags |= B_PAGE_FOOTER;
+	}
+	return status;
+}
+
+
+
+status_t
+BSection::InitCheck() const
+{
+	return fData != NULL ? B_OK : B_NO_MEMORY;
 }
 
 

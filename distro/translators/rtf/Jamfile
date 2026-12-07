@@ -18,6 +18,13 @@ SEARCH_SOURCE += [ FDirName $(SUBDIR) $(DOTDOT) r5document ] ;
 
 UsePrivateHeaders shared storage ;
 
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Review 4.21: BTextEncoding (in libbe) reads the code page of the document.
+UsePrivateHeaders textencoding ;
+# SPDX-SnippetEnd
+
 AddResources RTFTranslator : RTFTranslator.rdef ;
 
 local architectureObject ;

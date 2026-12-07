@@ -1,573 +1,425 @@
-1	english	application/x-vnd.R5-Writan	3051727572
-Latin extended E	UnicodeBlocks		Latin extended E
+1	english	application/x-vnd.R5-Writan	2148841718
+Insert Equation Before	Equation		Insert Equation Before
+Brackets with Separators	Equation		Brackets with Separators
 Javanese	UnicodeBlocks		Javanese
 Link	PageView		Link
-With	WritanSettingsWindow		With
-Saurashtra	UnicodeBlocks		Saurashtra
 Ogham	UnicodeBlocks		Ogham
-Increase indent	WritanWindow		Increase indent
-Inscriptional Pahlavi	UnicodeBlocks		Inscriptional Pahlavi
 An empty page	Templates		An empty page
-[Postcode and town]	Templates		[Postcode and town]
-Katakana	UnicodeBlocks		Katakana
 Miao	UnicodeBlocks		Miao
 Mro	UnicodeBlocks		Mro
-Copy	WritanWindow		Copy
 Mongolian	UnicodeBlocks		Mongolian
-Pau Cin Hau	UnicodeBlocks		Pau Cin Hau
-Introduction	Templates		Introduction
 Caucasian Albanian	UnicodeBlocks		Caucasian Albanian
-Autosave	WritanSettingsWindow		Autosave
-Between rows	SidePanel		Between rows
-CJK unified ideographs extension D	UnicodeBlocks		CJK unified ideographs extension D
-Footer	SidePanel		Footer
+Functions	Equation		Functions
+Change to Linear Fraction	Equation		Change to Linear Fraction
 Word count	WritanWindow		Word count
-Reopen	PageView		Reopen
-Fill	SidePanel		Fill
 Center, middle	SidePanel		Center, middle
-Format	WritanWindow		Format
-Multani	UnicodeBlocks		Multani
-Language of the text	Chrome		Language of the text
-Settings…	WritanWindow		Settings…
 Pahawh Hmong	UnicodeBlocks		Pahawh Hmong
+x bar	Equation		x bar
 Orange	SidePanel		Orange
-Your template	Templates		Your template
 lowercase	WritanWindow		lowercase
 Cuneiform numbers and punctuation	UnicodeBlocks		Cuneiform numbers and punctuation
-Miscellaneous symbols	UnicodeBlocks		Miscellaneous symbols
+Text over Colon Equal	Equation		Text over Colon Equal
 Portrait	SidePanel		Portrait
 Kana supplement	UnicodeBlocks		Kana supplement
-Medefaidrin	UnicodeBlocks		Medefaidrin
 Enclosed ideographic supplement	UnicodeBlocks		Enclosed ideographic supplement
 Warang Citi	UnicodeBlocks		Warang Citi
 Aegean numbers	UnicodeBlocks		Aegean numbers
-Latin extended D	UnicodeBlocks		Latin extended D
-Modifier tone letters	UnicodeBlocks		Modifier tone letters
+Insert Row Below	Equation		Insert Row Below
+Triple Dot	Equation		Triple Dot
+Roots of ax²+bx+c	Equation		Roots of ax²+bx+c
+Circled Times	Equation		Circled Times
 Two	WritanWindow		Two
 Bulleted list	WritanWindow		Bulleted list
-Accept change	WritanWindow		Accept change
 From bottom to top	SidePanel		From bottom to top
-Deseret	UnicodeBlocks		Deseret
-Enclosed CJK letters and months	UnicodeBlocks		Enclosed CJK letters and months
+Remove Accent	Equation		Remove Accent
+Surface Integral	Equation		Surface Integral
 Split cell	WritanWindow		Split cell
-Tangut	UnicodeBlocks		Tangut
-CJK unified ideographs extension C	UnicodeBlocks		CJK unified ideographs extension C
+2×2 Matrix in Parentheses	Equation		2×2 Matrix in Parentheses
+Superscript	Equation		Superscript
 Thai	UnicodeBlocks		Thai
 Delete comment	WritanWindow		Delete comment
-Bars	SidePanel		Bars
 below	DocumentLayout		below
-Spacing	SidePanel		Spacing
-Chart	WritanWindow		Chart
 Chess symbols	UnicodeBlocks		Chess symbols
-New from template	Templates		New from template
 [Type a few lines about who you are and the work you're looking for]	Templates		[Type a few lines about who you are and the work you're looking for]
+Insert Row Above	Equation		Insert Row Above
 Match selection	SidePanel		Match selection
 parts too large to open	WritanWindow		parts too large to open
-Line	SidePanel		Line
-Sudanese supplement	UnicodeBlocks		Sudanese supplement
 Myanmar	UnicodeBlocks		Myanmar
-Arabic presentation forms B	UnicodeBlocks		Arabic presentation forms B
+Common Subscripts and Superscripts	Equation		Common Subscripts and Superscripts
+Maximum	Equation		Maximum
 Lines	SidePanel		Lines
-Cypriot syllabary	UnicodeBlocks		Cypriot syllabary
-Katakana phonetic extensions	UnicodeBlocks		Katakana phonetic extensions
+Double Left Arrow with Text Below	Equation		Double Left Arrow with Text Below
 Endnote	WritanWindow		Endnote
-Halfwidth and fullwidth forms	UnicodeBlocks		Halfwidth and fullwidth forms
+Yields	Equation		Yields
+Single Left Bar	Equation		Single Left Bar
 Three	WritanWindow		Three
 Column	SidePanel		Column
-Counting rod numerals	UnicodeBlocks		Counting rod numerals
-[Type your skills and languages]	Templates		[Type your skills and languages]
-shapes	WritanWindow		shapes
 Status	WritanApp		Status
 Sora Sompeng	UnicodeBlocks		Sora Sompeng
-Page 1	SidePanel		Page 1
-[Course], [School]	Templates		[Course], [School]
-In line with text	SidePanel		In line with text
 New	WritanWindow		New
-Bookmark	WritanWindow		Bookmark
 Space after	SidePanel		Space after
+Inverse Hyperbolic Cotangent Function	Equation		Inverse Hyperbolic Cotangent Function
 New from template	WritanApp		New from template
 Alchemical symbols	UnicodeBlocks		Alchemical symbols
-Latin extended C	UnicodeBlocks		Latin extended C
 Do you want to save changes to \"%name%\"?	WritanWindow		Do you want to save changes to \"%name%\"?
 Pink	SidePanel		Pink
-Previous comment	WritanWindow		Previous comment
 Old Turkic	UnicodeBlocks		Old Turkic
+3×3 Empty Matrix	Equation		3×3 Empty Matrix
 Meroitic hieroglyphs	UnicodeBlocks		Meroitic hieroglyphs
-Strikethrough	WritanWindow		Strikethrough
 Quit	WritanWindow		Quit
-Line spacing	SidePanel		Line spacing
-Symbol…	WritanWindow		Symbol…
-Osage	UnicodeBlocks		Osage
+A xor B	Equation		A xor B
+Vertical Bars	Equation		Vertical Bars
+Remove Operator	Equation		Remove Operator
 Styles…	WritanWindow		Styles…
 Combining diacritical marks supplement	UnicodeBlocks		Combining diacritical marks supplement
-Balinese	UnicodeBlocks		Balinese
-AutoCorrect options…	WritanWindow		AutoCorrect options…
+Circled Plus	Equation		Circled Plus
+Double Left Arrow with Text Above	Equation		Double Left Arrow with Text Above
 Address:	WritanWindow		Address:
 Unicode text	WritanApp		Unicode text
-Georgian	UnicodeBlocks		Georgian
-CJK compatibility forms	UnicodeBlocks		CJK compatibility forms
-Insert	SymbolWindow		Insert
-Discard	WritanApp		Discard
-Reset	SidePanel		Reset
-CJK unified ideographs extension B	UnicodeBlocks		CJK unified ideographs extension B
+Sine theta	Equation		Sine theta
+Diagonal Dots	Equation		Diagonal Dots
+Remove Fraction	Equation		Remove Fraction
 Cancel	Chart data		Cancel
-Next comment	WritanWindow		Next comment
+Inverse Hyperbolic Tangent Function	Equation		Inverse Hyperbolic Tangent Function
 OpenDocument text	WritanApp		OpenDocument text
 Reject all changes	WritanWindow		Reject all changes
-Help	WritanWindow		Help
-Nyiakeng Puachue Hmong	UnicodeBlocks		Nyiakeng Puachue Hmong
 [Email] · [Phone] · [Town]	Templates		[Email] · [Phone] · [Town]
+Logical OR with Limits	Equation		Logical OR with Limits
 Distance from the left	SidePanel		Distance from the left
 Duployan	UnicodeBlocks		Duployan
 Kana extended A	UnicodeBlocks		Kana extended A
 Delete column	WritanWindow		Delete column
-Arabic presentation forms A	UnicodeBlocks		Arabic presentation forms A
+Cases and Stacks	Equation		Cases and Stacks
 Replace…	SidePanel		Replace…
 Small Kana extension	UnicodeBlocks		Small Kana extension
+Move Character Below	Equation		Move Character Below
 Ellipse	SidePanel		Ellipse
-Columns	SidePanel		Columns
+Logical OR	Equation		Logical OR
+Hyperbolic Cosine Function	Equation		Hyperbolic Cosine Function
 Close	Chrome		Close
-Gurmukhi	UnicodeBlocks		Gurmukhi
 Edit data…	SidePanel		Edit data…
-Center	SidePanel		Center
 Saving	WritanSettingsWindow		Saving
+Center	SidePanel		Center
 Copyright	WritanApp		Copyright
-Latin extended B	UnicodeBlocks		Latin extended B
 [Type your findings here. To use your own numbers, click the chart, then Edit data in the side panel.]	Templates		[Type your findings here. To use your own numbers, click the chart, then Edit data in the side panel.]
+Boxed Formula	Equation		Boxed Formula
 Left, top	SidePanel		Left, top
-CV	Templates		CV
+Coproduct with Lower Limit	Equation		Coproduct with Lower Limit
 Indic Siyaq numbers	UnicodeBlocks		Indic Siyaq numbers
-Block elements	UnicodeBlocks		Block elements
-No results	Chrome		No results
+Normal probability density	Equation		Normal probability density
 \"Straight quotes\" with “smart quotes”	WritanSettingsWindow		\"Straight quotes\" with “smart quotes”
-Gothic	UnicodeBlocks		Gothic
+Summation with Subscript-Superscript Limits	Equation		Summation with Subscript-Superscript Limits
 Carian	UnicodeBlocks		Carian
-Text box	SidePanel		Text box
+Move Character Above	Equation		Move Character Above
 Space before	SidePanel		Space before
-Specials	UnicodeBlocks		Specials
 Writan	System name		Writan
-Arrow	WritanWindow		Arrow
-Columns:	WritanWindow		Columns:
+Scripts	Equation		Scripts
+Secant Function	Equation		Secant Function
 Delete row	WritanWindow		Delete row
 Linear B syllabary	UnicodeBlocks		Linear B syllabary
-CJK unified ideographs extension A	UnicodeBlocks		CJK unified ideographs extension A
-Yi syllables	UnicodeBlocks		Yi syllables
-Zoom in	Chrome		Zoom in
-Left only	SidePanel		Left only
 Center, bottom	SidePanel		Center, bottom
-Start at	SidePanel		Start at
 Currency symbols	UnicodeBlocks		Currency symbols
+Large Operator	Equation		Large Operator
 equations	WritanWindow		equations
-Pie	SidePanel		Pie
+Double Dot	Equation		Double Dot
 Soyombo	UnicodeBlocks		Soyombo
-Khitan small script	UnicodeBlocks		Khitan small script
-Imperial Aramaic	UnicodeBlocks		Imperial Aramaic
+Letter-Like Symbols	Equation		Letter-Like Symbols
+Hyperbolic Cosecant Function	Equation		Hyperbolic Cosecant Function
+Intersection with Limits	Equation		Intersection with Limits
 %list% and %item%	WritanWindow		%list% and %item%
-Domino tiles	UnicodeBlocks		Domino tiles
 Insert cross-reference	WritanWindow		Insert cross-reference
 Text shaping	WritanApp		Text shaping
+2×3 Empty Matrix	Equation		2×3 Empty Matrix
 Page…	WritanWindow		Page…
 Ancient Greek numbers	UnicodeBlocks		Ancient Greek numbers
-Oriya	UnicodeBlocks		Oriya
-Superscripts and subscripts	UnicodeBlocks		Superscripts and subscripts
+Remove Structure	Equation		Remove Structure
+Accents	Equation		Accents
 Modi	UnicodeBlocks		Modi
 Underline	WritanWindow		Underline
-Kind regards,	Templates		Kind regards,
 Units	WritanSettingsWindow		Units
-Right, top	SidePanel		Right, top
-Bengali	UnicodeBlocks		Bengali
+Single Right Bracket	Equation		Single Right Bracket
 Match case	Chrome		Match case
+Skewed Fraction	Equation		Skewed Fraction
 Ideographic description characters	UnicodeBlocks		Ideographic description characters
 {0, plural, other{%current of #}}	Chrome		{0, plural, other{%current of #}}
-Open…	WritanWindow		Open…
-Latin extended A	UnicodeBlocks		Latin extended A
-Zanabazar Square	UnicodeBlocks		Zanabazar Square
-Insert	WritanWindow		Insert
-Header row	WritanWindow		Header row
-Black	SidePanel		Black
+Braces with Separator	Equation		Braces with Separator
 Sundanese	UnicodeBlocks		Sundanese
-Couldn't save the template: %error%	WritanWindow		Couldn't save the template: %error%
-Geometric shapes	UnicodeBlocks		Geometric shapes
-Adlam	UnicodeBlocks		Adlam
+Summation	Equation		Summation
+Hide Degree	Equation		Hide Degree
+Angle Brackets with Separator	Equation		Angle Brackets with Separator
 Bottom	SidePanel		Bottom
-Data labels	SidePanel		Data labels
-Ol Chiki	UnicodeBlocks		Ol Chiki
-%list%, %item%	WritanWindow		%list%, %item%
+Maximum Example	Equation		Maximum Example
+Equal by Definition	Equation		Equal by Definition
+Professional	WritanWindow		Professional
+Binomial Coefficient	Equation		Binomial Coefficient
 List	SidePanel		List
 Right only	SidePanel		Right only
-Tools	WritanWindow		Tools
-Symbol	SymbolWindow		Symbol
-Save automatically	WritanSettingsWindow		Save automatically
-Left indent	SidePanel		Left indent
-Meetei Mayek extensions	UnicodeBlocks		Meetei Mayek extensions
+Leftwards Arrow Above	Equation		Leftwards Arrow Above
 Square	SidePanel		Square
 CJK compatibility	UnicodeBlocks		CJK compatibility
-Ethiopic extended	UnicodeBlocks		Ethiopic extended
-Alignment	WritanWindow		Alignment
-Author	WritanApp		Author
-Replace text as you type and smart quotes	WritanSettingsWindow		Replace text as you type and smart quotes
+Overbar	Equation		Overbar
 Center	WritanWindow		Center
-Page 1 of 3	SidePanel		Page 1 of 3
 Tai Le	UnicodeBlocks		Tai Le
 Size	WritanSettingsWindow		Size
-%name% · %date%	Templates	The line under a report's title	%name% · %date%
 One	WritanWindow		One
 Chart	SidePanel		Chart
+%name% · %date%	Templates	The line under a report's title	%name% · %date%
 New style…	SidePanel		New style…
 Chorasmian	UnicodeBlocks		Chorasmian
+Don't Stretch Brackets	Equation		Don't Stretch Brackets
 Lisu supplement	UnicodeBlocks		Lisu supplement
-New from template…	WritanWindow		New from template…
-Sentence case.	WritanWindow		Sentence case.
 License	WritanApp		License
-\"%name%\" was changed in another program. Reload it? Your changes here will be lost.	WritanWindow		\"%name%\" was changed in another program. Reload it? Your changes here will be lost.
+Common Operator Structures	Equation		Common Operator Structures
 Takri	UnicodeBlocks		Takri
-pictures	WritanWindow		pictures
+Remove Matrix	Equation		Remove Matrix
 Shorthand format controls	UnicodeBlocks		Shorthand format controls
-Replace	WritanSettingsWindow		Replace
-Inscriptional Parthian	UnicodeBlocks		Inscriptional Parthian
 Optical character recognition	UnicodeBlocks		Optical character recognition
+Parentheses	Equation		Parentheses
 Columns	WritanWindow		Columns
-Spelling	WritanWindow		Spelling
 Nandingari	UnicodeBlocks		Nandingari
-Greek extended	UnicodeBlocks		Greek extended
-Save as template	WritanWindow		Save as template
-[Type your conclusion here]	Templates		[Type your conclusion here]
 Mahajani	UnicodeBlocks		Mahajani
 Old italic	UnicodeBlocks		Old italic
-Lepcha	UnicodeBlocks		Lepcha
 Mandaic	UnicodeBlocks		Mandaic
-Writan	WritanApp		Writan
+Surface Integral with Limits	Equation		Surface Integral with Limits
 Update style to match selection	SidePanel		Update style to match selection
-Playing cards	UnicodeBlocks		Playing cards
+Linear	WritanWindow		Linear
 Insert row above	WritanWindow		Insert row above
+Sum of cosines	Equation		Sum of cosines
+Square Union	Equation		Square Union
 Buhid	UnicodeBlocks		Buhid
 Insert image	WritanWindow		Insert image
-Image	SidePanel		Image
-Supplementary private use area B	UnicodeBlocks		Supplementary private use area B
-Mayan numerals	UnicodeBlocks		Mayan numerals
-Tangut components	UnicodeBlocks		Tangut components
-Bookmark:	WritanWindow		Bookmark:
+Equation	SidePanel		Equation
+Right Arrow with Text Below	Equation		Right Arrow with Text Below
 Rust	SidePanel		Rust
+1×3 Empty Matrix	Equation		1×3 Empty Matrix
 Above or below	WritanWindow		Above or below
-Add series	Chart data		Add series
-Hanifi Rohingya	UnicodeBlocks		Hanifi Rohingya
 Font	SidePanel		Font
-Dingbats	UnicodeBlocks		Dingbats
 Variation selectors	UnicodeBlocks		Variation selectors
-Pages	WritanApp		Pages
-Text box	WritanWindow		Text box
 Points	WritanSettingsWindow		Points
-Old Permic	UnicodeBlocks		Old Permic
-Normal	SidePanel		Normal
+Text box	WritanWindow		Text box
 Paragraph…	WritanWindow		Paragraph…
-Profile	Templates		Profile
+Cases (Three Conditions)	Equation		Cases (Three Conditions)
 tracked changes	WritanWindow		tracked changes
 Look	SidePanel		Look
 Insert row below	WritanWindow		Insert row below
-A file called \"%name%\" already exists. Replace it?	WritanWindow		A file called \"%name%\" already exists. Replace it?
 Height	SidePanel		Height
+Script	Equation		Script
 Contents	WritanWindow		Contents
-Bhaiksuki	UnicodeBlocks		Bhaiksuki
 Dives Akuru	UnicodeBlocks		Dives Akuru
+Remove Superscript	Equation		Remove Superscript
 Find next	WritanWindow		Find next
-Transport and map symbols	UnicodeBlocks		Transport and map symbols
-Dictionaries	WritanApp		Dictionaries
+Union with Lower Limit	Equation		Union with Lower Limit
+Right Arrow with Text Above	Equation		Right Arrow with Text Above
+Summation over binomials	Equation		Summation over binomials
 Shape	WritanWindow		Shape
 Save as PDF	WritanWindow		Save as PDF
-Header row	SidePanel		Header row
-Cross-reference…	WritanWindow		Cross-reference…
-Cyrillic extended C	UnicodeBlocks		Cyrillic extended C
+Underbrace	Equation		Underbrace
 More columns…	WritanWindow		More columns…
-Cut	WritanWindow		Cut
-Styles	SidePanel		Styles
-Private use area	UnicodeBlocks		Private use area
 Supplement punctuation	UnicodeBlocks		Supplement punctuation
-Couldn't recover a document: %error%. The copy is kept in \"%path%\".	WritanApp		Couldn't recover a document: %error%. The copy is kept in \"%path%\".
 Lycian	UnicodeBlocks		Lycian
-Section break	WritanWindow		Section break
 Find previous	WritanWindow		Find previous
-Ancient symbols	UnicodeBlocks		Ancient symbols
-AutoFormat as you type	WritanSettingsWindow		AutoFormat as you type
-Common Indic number forms	UnicodeBlocks		Common Indic number forms
-Table	WritanWindow		Table
+Section break	WritanWindow		Section break
 Split cell	SidePanel		Split cell
 Buginese	UnicodeBlocks		Buginese
-Telugu	UnicodeBlocks		Telugu
 Bookmark…	WritanWindow		Bookmark…
-Cyrillic supplement	UnicodeBlocks		Cyrillic supplement
-OK	Chart data		OK
-Words: %words%\nCharacters: %characters%\nPages: %pages%	WritanWindow		Words: %words%\nCharacters: %characters%\nPages: %pages%
-Supplementary private use area A	UnicodeBlocks		Supplementary private use area A
 Miscellaneous symbols and pictographs	UnicodeBlocks		Miscellaneous symbols and pictographs
-Table…	WritanWindow		Table…
-Phags-pa	UnicodeBlocks		Phags-pa
-Layout	WritanWindow		Layout
 Nabataean	UnicodeBlocks		Nabataean
+Inverse Hyperbolic Cosecant Function	Equation		Inverse Hyperbolic Cosecant Function
+Midline Dots	Equation		Midline Dots
 Ruler	WritanWindow		Ruler
-Don't save	WritanWindow		Don't save
-Samaritan	UnicodeBlocks		Samaritan
-Tibetan	UnicodeBlocks		Tibetan
-Line	WritanWindow		Line
+Limit Example	Equation		Limit Example
+Hat	Equation		Hat
+Double Square Brackets	Equation		Double Square Brackets
 Margins	SidePanel		Margins
 Wrap	SidePanel		Wrap
 Page size, units, default font and author name	WritanSettingsWindow		Page size, units, default font and author name
-The spelling check is complete.	WritanWindow		The spelling check is complete.
 File changed	WritanWindow		File changed
 Tags	UnicodeBlocks		Tags
-Lock aspect ratio	SidePanel		Lock aspect ratio
-Tai Viet	UnicodeBlocks		Tai Viet
-Footnote	WritanWindow		Footnote
 Add	WritanSettingsWindow		Add
-A5	SidePanel		A5
-Inches	WritanSettingsWindow		Inches
+Footnote	WritanWindow		Footnote
 Georgian supplement	UnicodeBlocks		Georgian supplement
-Rectangle	WritanWindow		Rectangle
 Tagalog	UnicodeBlocks		Tagalog
 Color	SidePanel		Color
-Medium	SidePanel		Medium
-Check spelling as you type	WritanWindow		Check spelling as you type
 Paste	WritanWindow		Paste
-above	DocumentLayout		above
 Character	SidePanel		Character
-[Dates]. [Type what you did and what you achieved]	Templates		[Dates]. [Type what you did and what you achieved]
 OK	WritanWindow		OK
+[Dates]. [Type what you did and what you achieved]	Templates		[Dates]. [Type what you did and what you achieved]
 Thick	SidePanel		Thick
-Save as…	WritanWindow		Save as…
 General punctuation	UnicodeBlocks		General punctuation
+Hypotenuse	Equation		Hypotenuse
 Contents, headings, a chart	Templates		Contents, headings, a chart
-Largest only	SidePanel		Largest only
-Line spacing	WritanWindow		Line spacing
-Cyrillic extended B	UnicodeBlocks		Cyrillic extended B
 Glagotic	UnicodeBlocks		Glagotic
 Horizontal	SidePanel		Horizontal
 Changes and comments	WritanSettingsWindow		Changes and comments
 Cells	SidePanel		Cells
+Linear	SidePanel		Linear
 Find and replace…	WritanWindow		Find and replace…
-No line	SidePanel		No line
+Equal Equal	Equation		Equal Equal
 Copy as escaped byte string	CharacterView		Copy as escaped byte string
-Tai Xuan Jing symbols	UnicodeBlocks		Tai Xuan Jing symbols
-Hiragana	UnicodeBlocks		Hiragana
-Tagbanwa	UnicodeBlocks		Tagbanwa
 Actual size	WritanWindow		Actual size
-Accept all changes	WritanWindow		Accept all changes
-Copy character	CharacterView		Copy character
-Hangul Jamo	UnicodeBlocks		Hangul Jamo
-Addresses, date, greeting	Templates		Addresses, date, greeting
-Move with text	SidePanel		Move with text
-Phaistos disc	UnicodeBlocks		Phaistos disc
-Decrease indent	WritanWindow		Decrease indent
+Acute	Equation		Acute
+Triple Integral	Equation		Triple Integral
+Couldn't open \"%name%\": %error%	WritanWindow		Couldn't open \"%name%\": %error%
+Contour Integral with Limits	Equation		Contour Integral with Limits
+Triple Integral with Stacked Limits	Equation		Triple Integral with Stacked Limits
 fields	WritanWindow		fields
 tOGGLE cASE	WritanWindow		tOGGLE cASE
-Italic	SidePanel		Italic
 AutoCorrect	WritanSettingsWindow		AutoCorrect
-Enclosed alphanumerics	UnicodeBlocks		Enclosed alphanumerics
 Ethiopic	UnicodeBlocks		Ethiopic
 Thaana	UnicodeBlocks		Thaana
-first-page and even-page headers and footers	WritanWindow		first-page and even-page headers and footers
 Byzantine musical symbols	UnicodeBlocks		Byzantine musical symbols
-Gujarati	UnicodeBlocks		Gujarati
-Arrow	SidePanel		Arrow
 Align	SidePanel		Align
-Rich text	WritanApp		Rich text
+Product with Limits	Equation		Product with Limits
+Left Arrow with Text Below	Equation		Left Arrow with Text Below
 Writan can't read this template.	WritanApp		Writan can't read this template.
-Symbols for legacy computing	UnicodeBlocks		Symbols for legacy computing
-Thin	SidePanel		Thin
+Identity Matrices	Equation		Identity Matrices
 Rows	SidePanel		Rows
+Thin	SidePanel		Thin
 Elbasan	UnicodeBlocks		Elbasan
 Next misspelling	WritanWindow		Next misspelling
-Don't check	Spelling		Don't check
 Hyphenation	WritanWindow		Hyphenation
+Don't check	Spelling		Don't check
 Hangul compatibility Jamo	UnicodeBlocks		Hangul compatibility Jamo
 None	WritanWindow		None
 embedded objects	WritanWindow		embedded objects
 Nüshu	UnicodeBlocks		Nüshu
 Resolved	PageView		Resolved
-CJK radicals supplement	UnicodeBlocks		CJK radicals supplement
-Sogdian	UnicodeBlocks		Sogdian
-Cyrillic extended A	UnicodeBlocks		Cyrillic extended A
 New Tai Lue	UnicodeBlocks		New Tai Lue
-[Subject]	Templates		[Subject]
 Numbered list	WritanWindow		Numbered list
 Body text	WritanWindow		Body text
 Font	WritanSettingsWindow		Font
-Legend	SidePanel		Legend
-Insert column left	WritanWindow		Insert column left
-Limbu	UnicodeBlocks		Limbu
-Kanbun	UnicodeBlocks		Kanbun
-Capitalize Each Word	WritanWindow		Capitalize Each Word
-Image…	WritanWindow		Image…
-Emoticons	UnicodeBlocks		Emoticons
-CJK symbols and punctuation	UnicodeBlocks		CJK symbols and punctuation
+Left Arrow with Text Above	Equation		Left Arrow with Text Above
 Tirhuta	UnicodeBlocks		Tirhuta
-Miscellaneous mathematical symbols B	UnicodeBlocks		Miscellaneous mathematical symbols B
 Undo	WritanWindow		Undo
 Dogra	UnicodeBlocks		Dogra
+Euler's identity	Equation		Euler's identity
+Measured By	Equation		Measured By
 There is no printer that saves PDF files. Add one with the \"Save as PDF\" type in Printers.	WritanWindow		There is no printer that saves PDF files. Add one with the \"Save as PDF\" type in Printers.
-Arabic supplement	UnicodeBlocks		Arabic supplement
-Hanunoo	UnicodeBlocks		Hanunoo
 Left, middle	SidePanel		Left, middle
 Hebrew	UnicodeBlocks		Hebrew
-Borders	SidePanel		Borders
+Change Limit Location to Subscript-Superscript	Equation		Change Limit Location to Subscript-Superscript
 Review	WritanWindow		Review
-Right indent	SidePanel		Right indent
-Text	WritanWindow		Text
-Justify	WritanWindow		Justify
+Triple Integral with Limits	Equation		Triple Integral with Limits
 Yezidi	UnicodeBlocks		Yezidi
-Bold italic	SidePanel		Bold italic
-Behind text	SidePanel		Behind text
-Linear B ideograms	UnicodeBlocks		Linear B ideograms
-Find and replace	WritanWindow		Find and replace
 Sharada	UnicodeBlocks		Sharada
 Results	Templates		Results
 Recently used symbols	SymbolWindow		Recently used symbols
-Tight	SidePanel		Tight
-View	WritanWindow		View
-Document	WritanWindow		Document
 Linear A	UnicodeBlocks		Linear A
-Insert left	SidePanel		Insert left
-CJK compatibility ideographs Supplement	UnicodeBlocks		CJK compatibility ideographs Supplement
+Trigonometric Functions	Equation		Trigonometric Functions
 Print…	WritanWindow		Print…
 Bopomofo extended	UnicodeBlocks		Bopomofo extended
 SmartArt	WritanWindow		SmartArt
+Product with Subscript-Superscript Limits	Equation		Product with Subscript-Superscript Limits
 Bassa Vah	UnicodeBlocks		Bassa Vah
-Georgian extended	UnicodeBlocks		Georgian extended
 Save as PDF…	WritanWindow		Save as PDF…
-Character styles	SidePanel		Character styles
 Writan can't keep %list%. They will be removed when you save.	WritanWindow		Writan can't keep %list%. They will be removed when you save.
-Show comments	WritanWindow		Show comments
-Mathematical alphanumeric symbols	UnicodeBlocks		Mathematical alphanumeric symbols
-Replace text as you type	WritanSettingsWindow		Replace text as you type
+Operators	Equation		Operators
 Coptic	UnicodeBlocks		Coptic
-Masaram Gondi	UnicodeBlocks		Masaram Gondi
 Title	WritanApp		Title
 Previous change	WritanWindow		Previous change
 Vertical forms	UnicodeBlocks		Vertical forms
-Insert table	WritanWindow		Insert table
+Radical	Equation		Radical
 Size	SidePanel		Size
-Miscellaneous mathematical symbols A	UnicodeBlocks		Miscellaneous mathematical symbols A
-Remove row	Chart data		Remove row
 Next change	WritanWindow		Next change
 Page	SidePanel		Page
-Hangul syllables	UnicodeBlocks		Hangul syllables
 Top and bottom	SidePanel		Top and bottom
-[Type your summary here]	Templates		[Type your summary here]
 Kaithi	UnicodeBlocks		Kaithi
-No style	WritanWindow		No style
+n×n Identity Matrix	Equation		n×n Identity Matrix
 Psalter Pahlavi	UnicodeBlocks		Psalter Pahlavi
+Surface Integral with Stacked Limits	Equation		Surface Integral with Stacked Limits
 New documents	WritanSettingsWindow		New documents
 Newa	UnicodeBlocks		Newa
+Brackets	Equation		Brackets
 Delete	WritanSettingsWindow		Delete
-Legal	SidePanel		Legal
-table rows over the limit	WritanWindow		table rows over the limit
-There's already a template called \"%name%\". Replace it?	WritanWindow		There's already a template called \"%name%\". Replace it?
-Purple	SidePanel		Purple
+unsupported file type	WritanWindow		unsupported file type
 Rumi numeral symbols	UnicodeBlocks		Rumi numeral symbols
 [Dates]	Templates		[Dates]
 Cham	UnicodeBlocks		Cham
-[Your name]	Templates		[Your name]
+Add Superscript	Equation		Add Superscript
 Page {page}	WritanWindow		Page {page}
-Cyrillic	UnicodeBlocks		Cyrillic
+Change to Skewed Fraction	Equation		Change to Skewed Fraction
 Makasar	UnicodeBlocks		Makasar
 Palmyrene	UnicodeBlocks		Palmyrene
 Replace	Chrome		Replace
-Shavian	UnicodeBlocks		Shavian
+Hyperbolic Sine Function	Equation		Hyperbolic Sine Function
 Font	WritanWindow		Font
 Contents	Templates		Contents
-[Report title]	Templates		[Report title]
-A bookmark with this name already exists.	WritanWindow		A bookmark with this name already exists.
 Ancient Greek musical notation	UnicodeBlocks		Ancient Greek musical notation
-Ethiopic supplement	UnicodeBlocks		Ethiopic supplement
 Link…	WritanWindow		Link…
-Save	WritanWindow		Save
 OK	WritanApp		OK
-Zoom in	WritanWindow		Zoom in
-Next	Chrome		Next
-Fix position on page	SidePanel		Fix position on page
-Table of contents	WritanWindow		Table of contents
+Double Right Arrow with Text Below	Equation		Double Right Arrow with Text Below
+Save	WritanWindow		Save
 Yijing hexagram symbols	UnicodeBlocks		Yijing hexagram symbols
-Ottoman Siyaq numbers	UnicodeBlocks		Ottoman Siyaq numbers
 Ideographic symbols and punctuation	UnicodeBlocks		Ideographic symbols and punctuation
 Tifinagh	UnicodeBlocks		Tifinagh
 Italic	WritanWindow		Italic
+Symbol…	SidePanel		Symbol…
 Musical symbols	UnicodeBlocks		Musical symbols
 Bamum supplement	UnicodeBlocks		Bamum supplement
 IPA extensions	UnicodeBlocks		IPA extensions
-Cherokee supplement	UnicodeBlocks		Cherokee supplement
 N'Ko	UnicodeBlocks		N'Ko
 Style %number%	WritanWindow		Style %number%
-Create	Templates		Create
-Change case	WritanWindow		Change case
+Remove Subscript	Equation		Remove Subscript
 Supplemental arrows C	UnicodeBlocks		Supplemental arrows C
-Page %page% of %pages%	Chrome		Page %page% of %pages%
+Ceiling	Equation		Ceiling
+Inverse Cotangent Function	Equation		Inverse Cotangent Function
+Hyperbolic Secant Function	Equation		Hyperbolic Secant Function
 Letter	Templates		Letter
+Double Right Arrow with Text Above	Equation		Double Right Arrow with Text Above
 Landscape	SidePanel		Landscape
-Insert below	SidePanel		Insert below
+Stack Object (Three)	Equation		Stack Object (Three)
 Combining diacritical marks for symbols	UnicodeBlocks		Combining diacritical marks for symbols
-Type	SidePanel		Type
-Both sides	SidePanel		Both sides
 Title	SidePanel		Title
-Open	PageView		Open
+Logical AND with Limits	Equation		Logical AND with Limits
 Cherokee	UnicodeBlocks		Cherokee
-Report	Templates		Report
+Hide Lower Limit	Equation		Hide Lower Limit
+pictures in footnotes and endnotes	WritanWindow		pictures in footnotes and endnotes
+Stretch Brackets	Equation		Stretch Brackets
 Old Hungarian	UnicodeBlocks		Old Hungarian
 Meroitic cursive	UnicodeBlocks		Meroitic cursive
 Replace all	Chrome		Replace all
-Ahom	UnicodeBlocks		Ahom
 Show	SidePanel		Show
-Rows:	WritanWindow		Rows:
-Right	SidePanel		Right
 Close	SymbolWindow		Close
 Bold	WritanWindow		Bold
 Early Dynastic Cuneiform	UnicodeBlocks		Early Dynastic Cuneiform
-Writan can't read this picture.	WritanWindow		Writan can't read this picture.
 Yellow	SidePanel		Yellow
 Side panel	WritanWindow		Side panel
-Kannada	UnicodeBlocks		Kannada
-Brahmi	UnicodeBlocks		Brahmi
 Lydian	UnicodeBlocks		Lydian
 Banded rows	SidePanel		Banded rows
 Open	WritanApp		Open
-Hatran	UnicodeBlocks		Hatran
 Wrap text	SidePanel		Wrap text
-Glagolitic supplement	UnicodeBlocks		Glagolitic supplement
-Elymaic	UnicodeBlocks		Elymaic
-CJK unified ideographs	UnicodeBlocks		CJK unified ideographs
 Supplemental arrows B	UnicodeBlocks		Supplemental arrows B
 Words	WritanApp		Words
-Centimeters	WritanSettingsWindow		Centimeters
 Enclosed alphanumeric supplement	UnicodeBlocks		Enclosed alphanumeric supplement
 Left, bottom	SidePanel		Left, bottom
-Phonetic extensions	UnicodeBlocks		Phonetic extensions
 A4	WritanSettingsWindow		A4
-Batak	UnicodeBlocks		Batak
 Page setup…	WritanWindow		Page setup…
 Alt text	SidePanel		Alt text
-Ethiopic extended A	UnicodeBlocks		Ethiopic extended A
 Mahjong tiles	UnicodeBlocks		Mahjong tiles
-in	Preferences	Short for inches	in
+Floor	Equation		Floor
+Volume Integral with Stacked Limits	Equation		Volume Integral with Stacked Limits
 Green	SidePanel		Green
 Sinhala Archaic numbers	UnicodeBlocks		Sinhala Archaic numbers
+Hyperbolic Functions	Equation		Hyperbolic Functions
 Syloti Nagri	UnicodeBlocks		Syloti Nagri
-Latin-1 supplement	UnicodeBlocks		Latin-1 supplement
+Exponential series	Equation		Exponential series
 Left	SidePanel		Left
-Width	SidePanel		Width
-Link	WritanWindow		Link
-Khojki	UnicodeBlocks		Khojki
-Bold	SidePanel		Bold
-Cancel	Templates		Cancel
+Product of A	Equation		Product of A
+3×2 Empty Matrix	Equation		3×2 Empty Matrix
 Text	WritanSettingsWindow		Text
 In front of text	SidePanel		In front of text
 Kayah Li	UnicodeBlocks		Kayah Li
 [Type your introduction here]	Templates		[Type your introduction here]
 Edit	PageView		Edit
-Osmanya	UnicodeBlocks		Osmanya
+Sine Function	Equation		Sine Function
+Summation with Subscript Limit	Equation		Summation with Subscript Limit
 Bigger	WritanWindow		Bigger
 Small form variants	UnicodeBlocks		Small form variants
-Right, middle	SidePanel		Right, middle
 Arrows	UnicodeBlocks		Arrows
-Tangut supplement	UnicodeBlocks		Tangut supplement
-Letter	SidePanel		Letter
+Inverse Hyperbolic Cosine Function	Equation		Inverse Hyperbolic Cosine Function
 Phoenician	UnicodeBlocks		Phoenician
+Show Lower Limit	Equation		Show Lower Limit
+Insert Equation After	Equation		Insert Equation After
 Other	SidePanel		Other
 File	WritanWindow		File
 None	SidePanel		None
@@ -575,103 +427,635 @@ Numbers	SidePanel		Numbers
 Supplemental arrows A	UnicodeBlocks		Supplemental arrows A
 Rejang	UnicodeBlocks		Rejang
 Number forms	UnicodeBlocks		Number forms
-UPPERCASE	WritanWindow		UPPERCASE
-unsupported file type	WritanApp		unsupported file type
 Hyphenate this paragraph	SidePanel		Hyphenate this paragraph
-grouped drawings	WritanWindow		grouped drawings
-Avestan	UnicodeBlocks		Avestan
+Union of intersections	Equation		Union of intersections
+Unions and Intersections	Equation		Unions and Intersections
+2×2 Matrix in Double Bars	Equation		2×2 Matrix in Double Bars
+Other Large Operators	Equation		Other Large Operators
 pictures centered or at the bottom of the page	WritanWindow		pictures centered or at the bottom of the page
-Symbols and pictographs extended A	UnicodeBlocks		Symbols and pictographs extended A
 Arabic	UnicodeBlocks		Arabic
 Close	WritanWindow		Close
+Change to Stacked Fraction	Equation		Change to Stacked Fraction
 Header and footer	SidePanel		Header and footer
-Khmer symbols	UnicodeBlocks		Khmer symbols
 Wancho	UnicodeBlocks		Wancho
 Box drawing	UnicodeBlocks		Box drawing
+Rightwards Arrow Above	Equation		Rightwards Arrow Above
+Remove series	Chart data		Remove series
+Old Sogdian	UnicodeBlocks		Old Sogdian
+Inverse Sine Function	Equation		Inverse Sine Function
+Devanagari extended	UnicodeBlocks		Devanagari extended
+Lao	UnicodeBlocks		Lao
+Vertical Dots	Equation		Vertical Dots
+Regular	SidePanel		Regular
+Type equation here.	DocumentLayout		Type equation here.
+Common Brackets	Equation		Common Brackets
+All	SidePanel		All
+Common Accent Objects	Equation		Common Accent Objects
+Angle Brackets	Equation		Angle Brackets
+Select all	WritanWindow		Select all
+Navy	SidePanel		Navy
+Myanmar extended B	UnicodeBlocks		Myanmar extended B
+Union with Limits	Equation		Union with Limits
+Operator	Equation		Operator
+Breve	Equation		Breve
+Put numbers in the table to make a chart.	WritanWindow		Put numbers in the table to make a chart.
+charts	WritanWindow		charts
+Alphabetic presentation forms	UnicodeBlocks		Alphabetic presentation forms
+Contour Integrals	Equation		Contour Integrals
+Differential theta	Equation		Differential theta
+Letterlike symbols	UnicodeBlocks		Letterlike symbols
+Document %number%	WritanWindow		Document %number%
+Spacing modifier letters	UnicodeBlocks		Spacing modifier letters
+Delete Argument	Equation		Delete Argument
+2×2 Empty Matrix	Equation		2×2 Empty Matrix
+Unified Canadian Aboriginal syllabics	UnicodeBlocks		Unified Canadian Aboriginal syllabics
+A4	SidePanel		A4
+Shape	SidePanel		Shape
+Products and Coproducts	Equation		Products and Coproducts
+OK	PageView		OK
+Page number	WritanWindow		Page number
+Fraction	Equation		Fraction
+Bopomofo	UnicodeBlocks		Bopomofo
+Variation selectors supplement	UnicodeBlocks		Variation selectors supplement
+OpenDocument and Word	WritanApp		OpenDocument and Word
+Supplemental mathematical operators	UnicodeBlocks		Supplemental mathematical operators
+Sinhala	UnicodeBlocks		Sinhala
+[Recipient name]	Templates		[Recipient name]
+Old North Arabian	UnicodeBlocks		Old North Arabian
+Ugaritic	UnicodeBlocks		Ugaritic
+pt	Preferences	Short for points	pt
+Professional	SidePanel		Professional
+Tamil supplement	UnicodeBlocks		Tamil supplement
+Cancel	PageView		Cancel
+Vedic extensions	UnicodeBlocks		Vedic extensions
+Myanmar extended A	UnicodeBlocks		Myanmar extended A
+Reply	PageView		Reply
+Word document	WritanApp		Word document
+Skills	Templates		Skills
+Binomial expansion of (x+a)ⁿ	Equation		Binomial expansion of (x+a)ⁿ
+Minus Equal	Equation		Minus Equal
+Top	SidePanel		Top
+cm	Preferences	Short for centimeters	cm
+Remove Scripts	Equation		Remove Scripts
+Merge cells	SidePanel		Merge cells
+Resolve	PageView		Resolve
+Double Bar	Equation		Double Bar
+Khmer	UnicodeBlocks		Khmer
+Page {page} of {count}	WritanWindow		Page {page} of {count}
+Hangul Jamo extended B	UnicodeBlocks		Hangul Jamo extended B
+Chart data	Chart data		Chart data
+CJK unified ideographs extension F	UnicodeBlocks		CJK unified ideographs extension F
+Supplemental Symbols and Pictographs	UnicodeBlocks		Supplemental Symbols and Pictographs
+comments	WritanWindow		comments
+Common Large Operators	Equation		Common Large Operators
+Colon Equal	Equation		Colon Equal
+Dot	Equation		Dot
+Highlight	WritanWindow		Highlight
+Mongolian supplement	UnicodeBlocks		Mongolian supplement
+Radical with Degree	Equation		Radical with Degree
+1×2 Empty Matrix	Equation		1×2 Empty Matrix
+Union with Plus	Equation		Union with Plus
+Don't Grow with Argument	Equation		Don't Grow with Argument
+Position	SidePanel		Position
+Conclusion	Templates		Conclusion
+Anatolian hieroglyphs	UnicodeBlocks		Anatolian hieroglyphs
+Blue	SidePanel		Blue
+Basic Latin	UnicodeBlocks		Basic Latin
+Greek and Coptic	UnicodeBlocks		Greek and Coptic
+Left	WritanWindow		Left
+Reload	WritanWindow		Reload
+Bullets	SidePanel		Bullets
+Text color	WritanWindow		Text color
+Replace	WritanWindow		Replace
+Ellipse	WritanWindow		Ellipse
+Caption	SidePanel		Caption
+Natural Logarithm	Equation		Natural Logarithm
+Insert table…	WritanWindow		Insert table…
+Table	SidePanel		Table
+New comment	WritanWindow		New comment
+Miscellaneous technical	UnicodeBlocks		Miscellaneous technical
+Show:	WritanWindow		Show:
+Orientation	SidePanel		Orientation
+Save as template…	WritanWindow		Save as template…
+Hangul Jamo extended A	UnicodeBlocks		Hangul Jamo extended A
+Vertical	SidePanel		Vertical
+Phonetic extensions supplement	UnicodeBlocks		Phonetic extensions supplement
+CJK unified ideographs extension E	UnicodeBlocks		CJK unified ideographs extension E
+sections past the limit	WritanWindow		sections past the limit
+Old Persian	UnicodeBlocks		Old Persian
+Page size	WritanSettingsWindow		Page size
+Right	WritanWindow		Right
+Malayalam	UnicodeBlocks		Malayalam
+[Job title], [Employer]	Templates		[Job title], [Employer]
+Arrows	Equation		Arrows
+Recover	WritanApp		Recover
+Control pictures	UnicodeBlocks		Control pictures
+Writan closed unexpectedly. Recover %count% unsaved documents?	WritanApp		Writan closed unexpectedly. Recover %count% unsaved documents?
+Derivative as a limit	Equation		Derivative as a limit
+Language	WritanApp		Language
+General	WritanSettingsWindow		General
+Sutton SignWriting	UnicodeBlocks		Sutton SignWriting
+Education	Templates		Education
+Text over Equal	Equation		Text over Equal
+Language	WritanWindow		Language
+Structures	SidePanel		Structures
+Keep mine	WritanWindow		Keep mine
+Combining half marks	UnicodeBlocks		Combining half marks
+CJK strokes	UnicodeBlocks		CJK strokes
+Latin extended E	UnicodeBlocks		Latin extended E
+Equation	WritanWindow		Equation
+With	WritanSettingsWindow		With
+Saurashtra	UnicodeBlocks		Saurashtra
+Increase indent	WritanWindow		Increase indent
+Product	Equation		Product
+Inscriptional Pahlavi	UnicodeBlocks		Inscriptional Pahlavi
+[Postcode and town]	Templates		[Postcode and town]
+Katakana	UnicodeBlocks		Katakana
+Copy	WritanWindow		Copy
+Pau Cin Hau	UnicodeBlocks		Pau Cin Hau
+Introduction	Templates		Introduction
+Baseline Dots	Equation		Baseline Dots
+Autosave	WritanSettingsWindow		Autosave
+Between rows	SidePanel		Between rows
+CJK unified ideographs extension D	UnicodeBlocks		CJK unified ideographs extension D
+Footer	SidePanel		Footer
+Inverse Cosine Function	Equation		Inverse Cosine Function
+Change Limit Location to Under-Over	Equation		Change Limit Location to Under-Over
+Reopen	PageView		Reopen
+Stacked Fraction	Equation		Stacked Fraction
+Sparse Matrices	Equation		Sparse Matrices
+Fill	SidePanel		Fill
+Subscript-Superscript	Equation		Subscript-Superscript
+Format	WritanWindow		Format
+Multani	UnicodeBlocks		Multani
+Language of the text	Chrome		Language of the text
+Settings…	WritanWindow		Settings…
+Coproduct with Subscript-Superscript Limits	Equation		Coproduct with Subscript-Superscript Limits
+Your template	Templates		Your template
+Differential	Equation		Differential
+Miscellaneous symbols	UnicodeBlocks		Miscellaneous symbols
+Medefaidrin	UnicodeBlocks		Medefaidrin
+Latin extended D	UnicodeBlocks		Latin extended D
+Modifier tone letters	UnicodeBlocks		Modifier tone letters
+Remove Fraction Bar	Equation		Remove Fraction Bar
+Grouping Character Below	Equation		Grouping Character Below
+Double Left Right Arrow with Text Below	Equation		Double Left Right Arrow with Text Below
+Accept change	WritanWindow		Accept change
+Dots	Equation		Dots
+Right Bracket Twice	Equation		Right Bracket Twice
+Deseret	UnicodeBlocks		Deseret
+Enclosed CJK letters and months	UnicodeBlocks		Enclosed CJK letters and months
+Single Brackets	Equation		Single Brackets
+Tangut	UnicodeBlocks		Tangut
+CJK unified ideographs extension C	UnicodeBlocks		CJK unified ideographs extension C
+Bars	SidePanel		Bars
+Spacing	SidePanel		Spacing
+Chart	WritanWindow		Chart
+New from template	Templates		New from template
+Line	SidePanel		Line
+Sudanese supplement	UnicodeBlocks		Sudanese supplement
+Grouping Character Above	Equation		Grouping Character Above
+Arabic presentation forms B	UnicodeBlocks		Arabic presentation forms B
+Function	Equation		Function
+Cypriot syllabary	UnicodeBlocks		Cypriot syllabary
+Katakana phonetic extensions	UnicodeBlocks		Katakana phonetic extensions
+Double Left Right Arrow with Text Above	Equation		Double Left Right Arrow with Text Above
+This text is too long to paste into an equation.	PageView		This text is too long to paste into an equation.
+Underbar	Equation		Underbar
+Outward Brackets	Equation		Outward Brackets
+Logarithm with Base	Equation		Logarithm with Base
+Halfwidth and fullwidth forms	UnicodeBlocks		Halfwidth and fullwidth forms
+Counting rod numerals	UnicodeBlocks		Counting rod numerals
+[Type your skills and languages]	Templates		[Type your skills and languages]
+shapes	WritanWindow		shapes
+Page 1	SidePanel		Page 1
+[Course], [School]	Templates		[Course], [School]
+n×n Matrix	Equation		n×n Matrix
+In line with text	SidePanel		In line with text
+Bookmark	WritanWindow		Bookmark
+3×3 Identity Matrix (sparse)	Equation		3×3 Identity Matrix (sparse)
+Latin extended C	UnicodeBlocks		Latin extended C
+Left Bracket Twice	Equation		Left Bracket Twice
+Previous comment	WritanWindow		Previous comment
+Strikethrough	WritanWindow		Strikethrough
+Line spacing	SidePanel		Line spacing
+Symbol…	WritanWindow		Symbol…
+Osage	UnicodeBlocks		Osage
+Balinese	UnicodeBlocks		Balinese
+Common Functions	Equation		Common Functions
+AutoCorrect options…	WritanWindow		AutoCorrect options…
+Georgian	UnicodeBlocks		Georgian
+CJK compatibility forms	UnicodeBlocks		CJK compatibility forms
+Insert	SymbolWindow		Insert
+Discard	WritanApp		Discard
+Change to Overbar	Equation		Change to Overbar
+Reset	SidePanel		Reset
+CJK unified ideographs extension B	UnicodeBlocks		CJK unified ideographs extension B
+Next comment	WritanWindow		Next comment
+Help	WritanWindow		Help
+Nyiakeng Puachue Hmong	UnicodeBlocks		Nyiakeng Puachue Hmong
+Arabic presentation forms A	UnicodeBlocks		Arabic presentation forms A
+Grave	Equation		Grave
+Change in y over change in x	Equation		Change in y over change in x
+Columns	SidePanel		Columns
+Sine and cosine series of f(x)	Equation		Sine and cosine series of f(x)
+Gurmukhi	UnicodeBlocks		Gurmukhi
+Coproduct	Equation		Coproduct
+Stack Object	Equation		Stack Object
+Latin extended B	UnicodeBlocks		Latin extended B
+Double Integral with Stacked Limits	Equation		Double Integral with Stacked Limits
+Absolute value cases	Equation		Absolute value cases
+Inverse Hyperbolic Secant Function	Equation		Inverse Hyperbolic Secant Function
+CV	Templates		CV
+Block elements	UnicodeBlocks		Block elements
+No results	Chrome		No results
+Summation with Lower Limit	Equation		Summation with Lower Limit
+Gothic	UnicodeBlocks		Gothic
+Text box	SidePanel		Text box
+Specials	UnicodeBlocks		Specials
+Union with Subscript-Superscript Limits	Equation		Union with Subscript-Superscript Limits
+Subscripts and Superscripts	Equation		Subscripts and Superscripts
+Columns:	WritanWindow		Columns:
+Arrow	WritanWindow		Arrow
+CJK unified ideographs extension A	UnicodeBlocks		CJK unified ideographs extension A
+Yi syllables	UnicodeBlocks		Yi syllables
+Zoom in	Chrome		Zoom in
+Left only	SidePanel		Left only
+Delta over arrow	Equation		Delta over arrow
+Coproduct with Limits	Equation		Coproduct with Limits
+Start at	SidePanel		Start at
+Sum or difference of sines	Equation		Sum or difference of sines
+Pie	SidePanel		Pie
+Binomial Coefficient (angle)	Equation		Binomial Coefficient (angle)
+Khitan small script	UnicodeBlocks		Khitan small script
+Imperial Aramaic	UnicodeBlocks		Imperial Aramaic
+Domino tiles	UnicodeBlocks		Domino tiles
+Remove Radical	Equation		Remove Radical
+2×2 Matrix in Brackets	Equation		2×2 Matrix in Brackets
+Oriya	UnicodeBlocks		Oriya
+Double Vertical Bars	Equation		Double Vertical Bars
+Superscripts and subscripts	UnicodeBlocks		Superscripts and subscripts
+Union	Equation		Union
+Delete Row	Equation		Delete Row
+Kind regards,	Templates		Kind regards,
+Right, top	SidePanel		Right, top
+Bengali	UnicodeBlocks		Bengali
+Single Right Parenthesis	Equation		Single Right Parenthesis
+Open…	WritanWindow		Open…
+Latin extended A	UnicodeBlocks		Latin extended A
+Zanabazar Square	UnicodeBlocks		Zanabazar Square
+Insert Argument After	Equation		Insert Argument After
+Header row	WritanWindow		Header row
+Insert	WritanWindow		Insert
+Black	SidePanel		Black
+Couldn't save the template: %error%	WritanWindow		Couldn't save the template: %error%
+Geometric shapes	UnicodeBlocks		Geometric shapes
+Adlam	UnicodeBlocks		Adlam
+Contour Integral	Equation		Contour Integral
+Data labels	SidePanel		Data labels
+Ol Chiki	UnicodeBlocks		Ol Chiki
+%list%, %item%	WritanWindow		%list%, %item%
+Tools	WritanWindow		Tools
+Symbol	SymbolWindow		Symbol
+Tangent Function	Equation		Tangent Function
+Cosine 2x	Equation		Cosine 2x
+Save automatically	WritanSettingsWindow		Save automatically
+Left indent	SidePanel		Left indent
+Meetei Mayek extensions	UnicodeBlocks		Meetei Mayek extensions
+Ethiopic extended	UnicodeBlocks		Ethiopic extended
+Alignment	WritanWindow		Alignment
+Author	WritanApp		Author
+Replace text as you type and smart quotes	WritanSettingsWindow		Replace text as you type and smart quotes
+Page 1 of 3	SidePanel		Page 1 of 3
+Basic Math	Equation		Basic Math
+Leftwards Harpoon Above	Equation		Leftwards Harpoon Above
+3×3 Identity Matrix	Equation		3×3 Identity Matrix
+Volume Integral with Limits	Equation		Volume Integral with Limits
+New from template…	WritanWindow		New from template…
+Sentence case.	WritanWindow		Sentence case.
+\"%name%\" was changed in another program. Reload it? Your changes here will be lost.	WritanWindow		\"%name%\" was changed in another program. Reload it? Your changes here will be lost.
+Boxed Formula (example)	Equation		Boxed Formula (example)
+pictures	WritanWindow		pictures
+Replace	WritanSettingsWindow		Replace
+Inscriptional Parthian	UnicodeBlocks		Inscriptional Parthian
+Radicals	Equation		Radicals
+Spelling	WritanWindow		Spelling
+Greek extended	UnicodeBlocks		Greek extended
+Save as template	WritanWindow		Save as template
+[Type your conclusion here]	Templates		[Type your conclusion here]
+Lepcha	UnicodeBlocks		Lepcha
+Writan	WritanApp		Writan
+Playing cards	UnicodeBlocks		Playing cards
+Integrals	Equation		Integrals
+3×1 Empty Matrix	Equation		3×1 Empty Matrix
+Image	SidePanel		Image
+Supplementary private use area B	UnicodeBlocks		Supplementary private use area B
+Mayan numerals	UnicodeBlocks		Mayan numerals
+Tangut components	UnicodeBlocks		Tangut components
+Logarithm	Equation		Logarithm
+Bookmark:	WritanWindow		Bookmark:
+Add series	Chart data		Add series
+Hyperbolic Cotangent Function	Equation		Hyperbolic Cotangent Function
+Hanifi Rohingya	UnicodeBlocks		Hanifi Rohingya
+Hyperbolic Tangent Function	Equation		Hyperbolic Tangent Function
+Dingbats	UnicodeBlocks		Dingbats
+Pages	WritanApp		Pages
+Old Permic	UnicodeBlocks		Old Permic
+Tangent formula	Equation		Tangent formula
+Normal	SidePanel		Normal
+Tilde	Equation		Tilde
+Profile	Templates		Profile
+A file called \"%name%\" already exists. Replace it?	WritanWindow		A file called \"%name%\" already exists. Replace it?
+Add Subscript	Equation		Add Subscript
+Bhaiksuki	UnicodeBlocks		Bhaiksuki
+Partial Differential	Equation		Partial Differential
+Transport and map symbols	UnicodeBlocks		Transport and map symbols
+Dictionaries	WritanApp		Dictionaries
+Header row	SidePanel		Header row
+Insert	SidePanel		Insert
+2×2 Determinant	Equation		2×2 Determinant
+Cross-reference…	WritanWindow		Cross-reference…
+Cyrillic extended C	UnicodeBlocks		Cyrillic extended C
+Cut	WritanWindow		Cut
+Styles	SidePanel		Styles
+Private use area	UnicodeBlocks		Private use area
+Couldn't recover a document: %error%. The copy is kept in \"%path%\".	WritanApp		Couldn't recover a document: %error%. The copy is kept in \"%path%\".
+Integral	Equation		Integral
+Ancient symbols	UnicodeBlocks		Ancient symbols
+Operator Structures	Equation		Operator Structures
+AutoFormat as you type	WritanSettingsWindow		AutoFormat as you type
+Common Indic number forms	UnicodeBlocks		Common Indic number forms
+Table	WritanWindow		Table
+Telugu	UnicodeBlocks		Telugu
+Cyrillic supplement	UnicodeBlocks		Cyrillic supplement
+OK	Chart data		OK
+Cases (Two Conditions)	Equation		Cases (Two Conditions)
+Words: %words%\nCharacters: %characters%\nPages: %pages%	WritanWindow		Words: %words%\nCharacters: %characters%\nPages: %pages%
+Supplementary private use area A	UnicodeBlocks		Supplementary private use area A
+Table…	WritanWindow		Table…
+Phags-pa	UnicodeBlocks		Phags-pa
+Layout	WritanWindow		Layout
+Don't save	WritanWindow		Don't save
+Samaritan	UnicodeBlocks		Samaritan
+Summation with Limits	Equation		Summation with Limits
+Inverse Functions	Equation		Inverse Functions
+Tibetan	UnicodeBlocks		Tibetan
+Line	WritanWindow		Line
+The spelling check is complete.	WritanWindow		The spelling check is complete.
+Vector A	Equation		Vector A
+Lock aspect ratio	SidePanel		Lock aspect ratio
+Tai Viet	UnicodeBlocks		Tai Viet
+A5	SidePanel		A5
+Inches	WritanSettingsWindow		Inches
+Rectangle	WritanWindow		Rectangle
+Vector AB	Equation		Vector AB
+Medium	SidePanel		Medium
+Check spelling as you type	WritanWindow		Check spelling as you type
+Cube Root	Equation		Cube Root
+above	DocumentLayout		above
+2×1 Empty Matrix	Equation		2×1 Empty Matrix
+Save as…	WritanWindow		Save as…
+Largest only	SidePanel		Largest only
+Line spacing	WritanWindow		Line spacing
+Cyrillic extended B	UnicodeBlocks		Cyrillic extended B
+No line	SidePanel		No line
+Tai Xuan Jing symbols	UnicodeBlocks		Tai Xuan Jing symbols
+Hiragana	UnicodeBlocks		Hiragana
+Left Right Arrow with Text Below	Equation		Left Right Arrow with Text Below
+Summation from 0 to n	Equation		Summation from 0 to n
+Tagbanwa	UnicodeBlocks		Tagbanwa
+Accept all changes	WritanWindow		Accept all changes
+Copy character	CharacterView		Copy character
+Single Left Brace	Equation		Single Left Brace
+Bayes' rule	Equation		Bayes' rule
+Hangul Jamo	UnicodeBlocks		Hangul Jamo
+Addresses, date, greeting	Templates		Addresses, date, greeting
+Move with text	SidePanel		Move with text
+Quadratic Root	Equation		Quadratic Root
+Phaistos disc	UnicodeBlocks		Phaistos disc
+Decrease indent	WritanWindow		Decrease indent
+Boxed Formulas	Equation		Boxed Formulas
+Italic	SidePanel		Italic
+Enclosed alphanumerics	UnicodeBlocks		Enclosed alphanumerics
+first-page and even-page headers and footers	WritanWindow		first-page and even-page headers and footers
+Gujarati	UnicodeBlocks		Gujarati
+Arrow	SidePanel		Arrow
+Rich text	WritanApp		Rich text
+Symbols for legacy computing	UnicodeBlocks		Symbols for legacy computing
+Square	Equation		Square
+Left Right Arrow with Text Above	Equation		Left Right Arrow with Text Above
+2×2 Identity Matrix	Equation		2×2 Identity Matrix
+CJK radicals supplement	UnicodeBlocks		CJK radicals supplement
+Sogdian	UnicodeBlocks		Sogdian
+Cyrillic extended A	UnicodeBlocks		Cyrillic extended A
+Inverse Secant Function	Equation		Inverse Secant Function
+[Subject]	Templates		[Subject]
+Legend	SidePanel		Legend
+Change to Underbar	Equation		Change to Underbar
+Insert column left	WritanWindow		Insert column left
+Limbu	UnicodeBlocks		Limbu
+Kanbun	UnicodeBlocks		Kanbun
+Image…	WritanWindow		Image…
+Capitalize Each Word	WritanWindow		Capitalize Each Word
+Emoticons	UnicodeBlocks		Emoticons
+CJK symbols and punctuation	UnicodeBlocks		CJK symbols and punctuation
+Miscellaneous mathematical symbols B	UnicodeBlocks		Miscellaneous mathematical symbols B
+Insert Column After	Equation		Insert Column After
+Arabic supplement	UnicodeBlocks		Arabic supplement
+Hanunoo	UnicodeBlocks		Hanunoo
+Integral with Limits	Equation		Integral with Limits
+Overbrace	Equation		Overbrace
+Borders	SidePanel		Borders
+Right indent	SidePanel		Right indent
+Text	WritanWindow		Text
+Justify	WritanWindow		Justify
+Normal text	SidePanel		Normal text
+Bold italic	SidePanel		Bold italic
+Behind text	SidePanel		Behind text
+Linear B ideograms	UnicodeBlocks		Linear B ideograms
+Find and replace	WritanWindow		Find and replace
+Common Radicals	Equation		Common Radicals
+Stacked, no bar	Equation		Stacked, no bar
+Tight	SidePanel		Tight
+View	WritanWindow		View
+Document	WritanWindow		Document
+Insert left	SidePanel		Insert left
+CJK compatibility ideographs Supplement	UnicodeBlocks		CJK compatibility ideographs Supplement
+Accent	Equation		Accent
+Georgian extended	UnicodeBlocks		Georgian extended
+Character styles	SidePanel		Character styles
+Show comments	WritanWindow		Show comments
+Mathematical alphanumeric symbols	UnicodeBlocks		Mathematical alphanumeric symbols
+Integral of e^(−x²)	Equation		Integral of e^(−x²)
+Replace text as you type	WritanSettingsWindow		Replace text as you type
+Masaram Gondi	UnicodeBlocks		Masaram Gondi
+Insert table	WritanWindow		Insert table
+Show Degree	Equation		Show Degree
+Miscellaneous mathematical symbols A	UnicodeBlocks		Miscellaneous mathematical symbols A
+Intersection	Equation		Intersection
+Remove row	Chart data		Remove row
+Hangul syllables	UnicodeBlocks		Hangul syllables
+Differential y	Equation		Differential y
+Built-In	SidePanel		Built-In
+[Type your summary here]	Templates		[Type your summary here]
+Delete Equation	Equation		Delete Equation
+No style	WritanWindow		No style
+Matrices with Brackets	Equation		Matrices with Brackets
+Legal	SidePanel		Legal
+table rows over the limit	WritanWindow		table rows over the limit
+There's already a template called \"%name%\". Replace it?	WritanWindow		There's already a template called \"%name%\". Replace it?
+Purple	SidePanel		Purple
+Bar	Equation		Bar
+[Your name]	Templates		[Your name]
+Cyrillic	UnicodeBlocks		Cyrillic
+Sides of a right triangle	Equation		Sides of a right triangle
+Shavian	UnicodeBlocks		Shavian
+Up Diagonal Dots	Equation		Up Diagonal Dots
+A bookmark with this name already exists.	WritanWindow		A bookmark with this name already exists.
+[Report title]	Templates		[Report title]
+Ethiopic supplement	UnicodeBlocks		Ethiopic supplement
+Next	Chrome		Next
+Zoom in	WritanWindow		Zoom in
+Fix position on page	SidePanel		Fix position on page
+Table of contents	WritanWindow		Table of contents
+Ottoman Siyaq numbers	UnicodeBlocks		Ottoman Siyaq numbers
+Geometry	Equation		Geometry
+Circled Dot	Equation		Circled Dot
+Intersection with Lower Limit	Equation		Intersection with Lower Limit
+Cherokee supplement	UnicodeBlocks		Cherokee supplement
+Empty Matrices	Equation		Empty Matrices
+Double Integral with Limits	Equation		Double Integral with Limits
+Create	Templates		Create
+Bracket	Equation		Bracket
+Intersection with Subscript-Superscript Limits	Equation		Intersection with Subscript-Superscript Limits
+Square Root with Degree	Equation		Square Root with Degree
+Change case	WritanWindow		Change case
+Inverse Tangent Function	Equation		Inverse Tangent Function
+Page %page% of %pages%	Chrome		Page %page% of %pages%
+Braces	Equation		Braces
+Insert below	SidePanel		Insert below
+Plus Equal	Equation		Plus Equal
+One half	Equation		One half
+Type	SidePanel		Type
+Both sides	SidePanel		Both sides
+Left Right Arrow Above	Equation		Left Right Arrow Above
+Open	PageView		Open
+Report	Templates		Report
+Negated Relations	Equation		Negated Relations
+Pi Over 2	Equation		Pi Over 2
+Ahom	UnicodeBlocks		Ahom
+Rows:	WritanWindow		Rows:
+Right	SidePanel		Right
+Writan can't read this picture.	WritanWindow		Writan can't read this picture.
+Double Integral	Equation		Double Integral
+Common Operators	Equation		Common Operators
+Kannada	UnicodeBlocks		Kannada
+Brahmi	UnicodeBlocks		Brahmi
+Hatran	UnicodeBlocks		Hatran
+Hide Upper Limit	Equation		Hide Upper Limit
+Glagolitic supplement	UnicodeBlocks		Glagolitic supplement
+Elymaic	UnicodeBlocks		Elymaic
+Double summation	Equation		Double summation
+CJK unified ideographs	UnicodeBlocks		CJK unified ideographs
+Inverse Cosecant Function	Equation		Inverse Cosecant Function
+Centimeters	WritanSettingsWindow		Centimeters
+Linear Fraction	Equation		Linear Fraction
+Phonetic extensions	UnicodeBlocks		Phonetic extensions
+Batak	UnicodeBlocks		Batak
+Small change	Equation		Small change
+Couldn't make this change: %error%	PageView		Couldn't make this change: %error%
+Ethiopic extended A	UnicodeBlocks		Ethiopic extended A
+in	Preferences	Short for inches	in
+Power series of (1+x)ⁿ	Equation		Power series of (1+x)ⁿ
+Limit and Log	Equation		Limit and Log
+Latin-1 supplement	UnicodeBlocks		Latin-1 supplement
+Check	Equation		Check
+Width	SidePanel		Width
+Product with Lower Limit	Equation		Product with Lower Limit
+Link	WritanWindow		Link
+Khojki	UnicodeBlocks		Khojki
+Single Left Angle	Equation		Single Left Angle
+Bold	SidePanel		Bold
+Cancel	Templates		Cancel
+Greek Letters	Equation		Greek Letters
+Osmanya	UnicodeBlocks		Osmanya
+Minimum	Equation		Minimum
+Right, middle	SidePanel		Right, middle
+Tangut supplement	UnicodeBlocks		Tangut supplement
+Single Left Parenthesis	Equation		Single Left Parenthesis
+Letter	SidePanel		Letter
+unsupported file type	WritanApp		unsupported file type
+UPPERCASE	WritanWindow		UPPERCASE
+grouped drawings	WritanWindow		grouped drawings
+Avestan	UnicodeBlocks		Avestan
+Symbols and pictographs extended A	UnicodeBlocks		Symbols and pictographs extended A
+Common Fractions	Equation		Common Fractions
+Parentheses with Separator	Equation		Parentheses with Separator
+Matrix	Equation		Matrix
+Khmer symbols	UnicodeBlocks		Khmer symbols
+Cosine Function	Equation		Cosine Function
+Limit	Equation		Limit
+Differentials	Equation		Differentials
 Dear [Recipient],	Templates		Dear [Recipient],
 Experience	Templates		Experience
 Egyptian hieroglyphs	UnicodeBlocks		Egyptian hieroglyphs
 Writan - %document%	WritanWindow		Writan - %document%
 Summary	Templates		Summary
 Vai	UnicodeBlocks		Vai
-Remove series	Chart data		Remove series
+Show Upper Limit	Equation		Show Upper Limit
 Insert column right	WritanWindow		Insert column right
-Old Sogdian	UnicodeBlocks		Old Sogdian
-Devanagari extended	UnicodeBlocks		Devanagari extended
+Summations	Equation		Summations
+Delete Column	Equation		Delete Column
 Delete table	WritanWindow		Delete table
 Reject change	WritanWindow		Reject change
-Lao	UnicodeBlocks		Lao
 Files	WritanSettingsWindow		Files
-Regular	SidePanel		Regular
+Overbars and Underbars	Equation		Overbars and Underbars
 Writan closed unexpectedly. Recover the unsaved document?	WritanApp		Writan closed unexpectedly. Recover the unsaved document?
 Couldn't open \"%name%\": %error%	WritanApp		Couldn't open \"%name%\": %error%
 Couldn't save \"%name%\": %error%	WritanWindow		Couldn't save \"%name%\": %error%
 Profile, experience, skills	Templates		Profile, experience, skills
 Name	WritanSettingsWindow		Name
 [Street address]	Templates		[Street address]
-All	SidePanel		All
 Tamil	UnicodeBlocks		Tamil
 Search	SymbolWindow		Search
 Lisu	UnicodeBlocks		Lisu
-Select all	WritanWindow		Select all
-Navy	SidePanel		Navy
 Insert right	SidePanel		Insert right
-Myanmar extended B	UnicodeBlocks		Myanmar extended B
+Integral with Stacked Limits	Equation		Integral with Stacked Limits
 Rectangle	SidePanel		Rectangle
 Insert above	SidePanel		Insert above
 Column break	WritanWindow		Column break
 Chakma	UnicodeBlocks		Chakma
-Put numbers in the table to make a chart.	WritanWindow		Put numbers in the table to make a chart.
-charts	WritanWindow		charts
+Insert Column Before	Equation		Insert Column Before
+Inverse Hyperbolic Sine Function	Equation		Inverse Hyperbolic Sine Function
 No headings yet	DocumentLayout		No headings yet
+Single Left Bracket	Equation		Single Left Bracket
 Cuneiform	UnicodeBlocks		Cuneiform
-Alphabetic presentation forms	UnicodeBlocks		Alphabetic presentation forms
-Letterlike symbols	UnicodeBlocks		Letterlike symbols
 Edit	WritanWindow		Edit
-Document %number%	WritanWindow		Document %number%
-Spacing modifier letters	UnicodeBlocks		Spacing modifier letters
 A native word processor.	WritanApp		A native word processor.
-Unified Canadian Aboriginal syllabics	UnicodeBlocks		Unified Canadian Aboriginal syllabics
-A4	SidePanel		A4
-Shape	SidePanel		Shape
 Open this link?\n\n	PageView		Open this link?\n\n
-Page number	WritanWindow		Page number
 Remove link	WritanWindow		Remove link
-Bopomofo	UnicodeBlocks		Bopomofo
 Mathematical operators	UnicodeBlocks		Mathematical operators
-Variation selectors supplement	UnicodeBlocks		Variation selectors supplement
-OpenDocument and Word	WritanApp		OpenDocument and Word
-Supplemental mathematical operators	UnicodeBlocks		Supplemental mathematical operators
-Sinhala	UnicodeBlocks		Sinhala
+Angle Brackets with Two Separators	Equation		Angle Brackets with Two Separators
 Add row	Chart data		Add row
 Letter	WritanSettingsWindow		Letter
-[Recipient name]	Templates		[Recipient name]
-Old North Arabian	UnicodeBlocks		Old North Arabian
-Ugaritic	UnicodeBlocks		Ugaritic
-pt	Preferences	Short for points	pt
 Mende Kikakui	UnicodeBlocks		Mende Kikakui
+Differential x	Equation		Differential x
+Single Right Brace	Equation		Single Right Brace
 Geometric shapes extended	UnicodeBlocks		Geometric shapes extended
-Tamil supplement	UnicodeBlocks		Tamil supplement
-Cancel	PageView		Cancel
+Form	SidePanel		Form
 Combining diacritical marks extended	UnicodeBlocks		Combining diacritical marks extended
 Delete	PageView		Delete
 Syriac	UnicodeBlocks		Syriac
 Writan settings	WritanSettingsWindow		Writan settings
-Vedic extensions	UnicodeBlocks		Vedic extensions
-Myanmar extended A	UnicodeBlocks		Myanmar extended A
-Reply	PageView		Reply
-Skills	Templates		Skills
-Word document	WritanApp		Word document
 Arabic mathematical alphabetic symbols	UnicodeBlocks		Arabic mathematical alphabetic symbols
 Miscellaneous symbols and arrows	UnicodeBlocks		Miscellaneous symbols and arrows
+Logical AND	Equation		Logical AND
 Kharoshthi	UnicodeBlocks		Kharoshthi
-Top	SidePanel		Top
+Delta Equal To	Equation		Delta Equal To
 Grantha	UnicodeBlocks		Grantha
 Yi Radicals	UnicodeBlocks		Yi Radicals
 Armenian	UnicodeBlocks		Armenian
-cm	Preferences	Short for centimeters	cm
 Paragraph	SidePanel		Paragraph
-Merge cells	SidePanel		Merge cells
 CJK compatibility ideographs	UnicodeBlocks		CJK compatibility ideographs
 Meetei Mayek	UnicodeBlocks		Meetei Mayek
 Zoom out	WritanWindow		Zoom out
@@ -679,89 +1063,55 @@ Redo	WritanWindow		Redo
 Size	WritanWindow		Size
 About Writan	WritanWindow		About Writan
 Latin extended additional	UnicodeBlocks		Latin extended additional
-Resolve	PageView		Resolve
 Name:	WritanWindow		Name:
 Combining diacritical marks	UnicodeBlocks		Combining diacritical marks
 {0, plural, one{# word} other{# words}}	Chrome		{0, plural, one{# word} other{# words}}
-Khmer	UnicodeBlocks		Khmer
-Page {page} of {count}	WritanWindow		Page {page} of {count}
-Hangul Jamo extended B	UnicodeBlocks		Hangul Jamo extended B
-Chart data	Chart data		Chart data
-CJK unified ideographs extension F	UnicodeBlocks		CJK unified ideographs extension F
-Supplemental Symbols and Pictographs	UnicodeBlocks		Supplemental Symbols and Pictographs
+Exponential	Equation		Exponential
+Binomial Coefficient with Angle Brackets	Equation		Binomial Coefficient with Angle Brackets
+Remove Brackets	Equation		Remove Brackets
 Devanagari	UnicodeBlocks		Devanagari
-comments	WritanWindow		comments
 [Type your letter here]	Templates		[Type your letter here]
 Runic	UnicodeBlocks		Runic
+equation rows, columns or nesting over the limit	WritanWindow		equation rows, columns or nesting over the limit
 Right, bottom	SidePanel		Right, bottom
-Highlight	WritanWindow		Highlight
-Mongolian supplement	UnicodeBlocks		Mongolian supplement
 Khudawadi	UnicodeBlocks		Khudawadi
-Position	SidePanel		Position
-Conclusion	Templates		Conclusion
-Anatolian hieroglyphs	UnicodeBlocks		Anatolian hieroglyphs
+Contour Integral with Stacked Limits	Equation		Contour Integral with Stacked Limits
 Merge cells	WritanWindow		Merge cells
-Blue	SidePanel		Blue
 Line break	WritanWindow		Line break
-Basic Latin	UnicodeBlocks		Basic Latin
-Greek and Coptic	UnicodeBlocks		Greek and Coptic
-Left	WritanWindow		Left
-Reload	WritanWindow		Reload
-Bullets	SidePanel		Bullets
 Center, top	SidePanel		Center, top
 Kangxi radicals	UnicodeBlocks		Kangxi radicals
-Text color	WritanWindow		Text color
-Replace	WritanWindow		Replace
+Cotangent Function	Equation		Cotangent Function
 Text	SidePanel		Text
-Ellipse	WritanWindow		Ellipse
 Paragraph styles	SidePanel		Paragraph styles
-Caption	SidePanel		Caption
+Circle area from its radius	Equation		Circle area from its radius
 Ornamental dingbats	UnicodeBlocks		Ornamental dingbats
 Egyptian hieroglyph format controls	UnicodeBlocks		Egyptian hieroglyph format controls
 Manichaean	UnicodeBlocks		Manichaean
-Insert table…	WritanWindow		Insert table…
-Table	SidePanel		Table
-New comment	WritanWindow		New comment
 Cancel	WritanWindow		Cancel
 Shading	SidePanel		Shading
+Cosecant Function	Equation		Cosecant Function
 Smaller	WritanWindow		Smaller
-Miscellaneous technical	UnicodeBlocks		Miscellaneous technical
-Show:	WritanWindow		Show:
 Braille patterns	UnicodeBlocks		Braille patterns
-Orientation	SidePanel		Orientation
-Save as template…	WritanWindow		Save as template…
+Volume Integral	Equation		Volume Integral
+Rightwards Harpoon Above	Equation		Rightwards Harpoon Above
 Indent	SidePanel		Indent
 Margin	SidePanel		Margin
 Gunjala Gondi	UnicodeBlocks		Gunjala Gondi
-Hangul Jamo extended A	UnicodeBlocks		Hangul Jamo extended A
 Header	SidePanel		Header
-Vertical	SidePanel		Vertical
 Distance from the top	SidePanel		Distance from the top
-Phonetic extensions supplement	UnicodeBlocks		Phonetic extensions supplement
-CJK unified ideographs extension E	UnicodeBlocks		CJK unified ideographs extension E
-Old Persian	UnicodeBlocks		Old Persian
-Page size	WritanSettingsWindow		Page size
-Right	WritanWindow		Right
-Malayalam	UnicodeBlocks		Malayalam
+Subscript	Equation		Subscript
+Left Subscript-Superscript	Equation		Left Subscript-Superscript
+2×2 Identity Matrix (sparse)	Equation		2×2 Identity Matrix (sparse)
 R5 document	WritanApp		R5 document
 Old South Arabian	UnicodeBlocks		Old South Arabian
-[Job title], [Employer]	Templates		[Job title], [Employer]
 Marchen	UnicodeBlocks		Marchen
 Track changes	WritanWindow		Track changes
-Recover	WritanApp		Recover
-Control pictures	UnicodeBlocks		Control pictures
 Tai Tham	UnicodeBlocks		Tai Tham
-Writan closed unexpectedly. Recover %count% unsaved documents?	WritanApp		Writan closed unexpectedly. Recover %count% unsaved documents?
-Language	WritanApp		Language
 Whole words	Chrome		Whole words
-General	WritanSettingsWindow		General
-Sutton SignWriting	UnicodeBlocks		Sutton SignWriting
-Education	Templates		Education
 Previous	Chrome		Previous
 Blank	Templates		Blank
-Language	WritanWindow		Language
+Square Root	Equation		Square Root
+Inverse Hyperbolic Functions	Equation		Inverse Hyperbolic Functions
 Siddham	UnicodeBlocks		Siddham
 Zoom out	Chrome		Zoom out
-Keep mine	WritanWindow		Keep mine
-Combining half marks	UnicodeBlocks		Combining half marks
-CJK strokes	UnicodeBlocks		CJK strokes
+Grow with Argument	Equation		Grow with Argument

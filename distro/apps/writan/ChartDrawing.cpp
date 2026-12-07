@@ -157,7 +157,8 @@ draw_chart(BView* view, BRect frame, const BChartBlock& chart)
 		float size = std::min(area.Width(), area.Height());
 		BRect circle(area.left + (area.Width() - size) / 2, area.top,
 			area.left + (area.Width() + size) / 2, area.top + size);
-		if (total <= 0) {
+		// Review 2.18: values too large to add up draw as an empty pie.
+		if (!(total > 0) || !isfinite(total)) {
 			view->SetHighColor(200, 204, 210);
 			view->StrokeEllipse(circle);
 			view->PopState();

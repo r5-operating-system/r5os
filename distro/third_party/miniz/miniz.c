@@ -6509,6 +6509,21 @@ mz_bool mz_zip_writer_add_mem_ex_v2(mz_zip_archive *pZip, const char *pArchive_n
                 local_dir_header, sizeof(local_dir_header))
                 != sizeof(local_dir_header))
             return mz_zip_set_error(pZip, MZ_ZIP_FILE_WRITE_FAILED);
+        /* The ZIP64 extra after the name holds the sizes too. */
+        if (pExtra_data != NULL)
+        {
+            mz_uint8 local_extra[MZ_ZIP64_MAX_CENTRAL_EXTRA_FIELD_SIZE];
+            mz_uint32 local_extra_size = mz_zip_writer_create_zip64_extra_data(
+                local_extra, (uncomp_size >= MZ_UINT32_MAX) ? &uncomp_size : NULL,
+                (uncomp_size >= MZ_UINT32_MAX) ? &comp_size : NULL,
+                (local_dir_header_ofs >= MZ_UINT32_MAX) ? &local_dir_header_ofs : NULL);
+            if (local_extra_size != extra_size)
+                return mz_zip_set_error(pZip, MZ_ZIP_INTERNAL_ERROR);
+            if (pZip->m_pWrite(pZip->m_pIO_opaque, local_dir_header_ofs
+                    + sizeof(local_dir_header) + archive_name_size,
+                    local_extra, local_extra_size) != local_extra_size)
+                return mz_zip_set_error(pZip, MZ_ZIP_FILE_WRITE_FAILED);
+        }
     }
     /* SPDX-SnippetEnd */
 

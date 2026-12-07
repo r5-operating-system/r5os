@@ -6,6 +6,8 @@
 
 #include <document/TextRun.h>
 
+#include "private/AttributeLimits.h"
+
 
 namespace BDocumentKit {
 
@@ -17,6 +19,7 @@ BTextRun::BTextRun(const char* text, const character_attributes& attributes)
 {
 	for (int32 i = 0; i < 4; i++)
 		_reserved[i] = 0;
+	limit_character_attributes(fAttributes);
 }
 
 
@@ -79,6 +82,7 @@ void
 BTextRun::SetAttributes(const character_attributes& attributes)
 {
 	fAttributes = attributes;
+	limit_character_attributes(fAttributes);
 }
 
 

@@ -27,9 +27,14 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 		return B_NO_MEMORY;
 	}
 	memset(vk, 0, sizeof(*vk));
-	fVulkan = vk;
-	// buffers of an earlier device are not freed through this one
+	// buffers of an earlier device are not freed through this one.
+	// 6 Dec 2026 (audit 1.7): the generation first, under the lock
+	// _FreeBuffer() takes, so a buffer of the earlier device is never
+	// freed through this one's functions, which are not loaded yet
+	fBufferFreeLock.Lock();
 	fGeneration++;
+	fVulkan = vk;
+	fBufferFreeLock.Unlock();
 
 	// M13 step 2 (owner, 16 Nov 2026): Mesa's own shader cache for
 	// app_server (uid 0) goes in the system cache directory, not in the
@@ -70,6 +75,39 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	VkInstanceCreateInfo instanceInfo = {};
 	instanceInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
 	instanceInfo.pApplicationInfo = &app;
+	// 6 Dec 2026 (audit 3.4, docs/APP-SERVER-GPU-DRAWING.md part 2): the
+	// instance extensions Skia prefers, of those the loader has
+	SkiaDeviceFeatures* skiaFeatures
+		= new(std::nothrow) SkiaDeviceFeatures(VK_API_VERSION_1_1);
+	if (skiaFeatures != NULL && !skiaFeatures->InitCheck()) {
+		delete skiaFeatures;
+		skiaFeatures = NULL;
+	}
+	vk->skiaFeatures = skiaFeatures;
+	std::vector<const char*> instanceExtensions;
+	PFN_vkEnumerateInstanceExtensionProperties enumerateInstance
+		= (PFN_vkEnumerateInstanceExtensionProperties)
+			vk->vkGetInstanceProcAddr(NULL,
+				"vkEnumerateInstanceExtensionProperties");
+	if (skiaFeatures != NULL && enumerateInstance != NULL) {
+		uint32 available = 0;
+		enumerateInstance(NULL, &available, NULL);
+		std::vector<VkExtensionProperties> properties(available);
+		if (available > 0) {
+			enumerateInstance(NULL, &available, properties.data());
+			skiaFeatures->AddInstanceExtensions(properties.data(), available,
+				instanceExtensions);
+		}
+	}
+	if (instanceExtensions.size() > sizeof(vk->instanceExtensions)
+			/ sizeof(vk->instanceExtensions[0]))
+		instanceExtensions.clear();
+	vk->instanceExtensionCount = (uint32)instanceExtensions.size();
+	for (uint32 i = 0; i < vk->instanceExtensionCount; i++)
+		vk->instanceExtensions[i] = instanceExtensions[i];
+	instanceInfo.enabledExtensionCount = vk->instanceExtensionCount;
+	instanceInfo.ppEnabledExtensionNames = vk->instanceExtensionCount > 0
+		? vk->instanceExtensions : NULL;
 	if (vk->vkCreateInstance == NULL
 		|| vk->vkCreateInstance(&instanceInfo, NULL, &vk->instance)
 			!= VK_SUCCESS) {
@@ -116,6 +154,7 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	bool pushDescriptor = false;
 	bool memoryFd = false;
 	bool dmaBuf = false;
+	std::vector<VkExtensionProperties> available;
 	if (extensions != NULL) {
 		vk->vkEnumerateDeviceExtensionProperties(vk->physical, NULL,
 			&extensionCount, extensions);
@@ -130,6 +169,8 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 					VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME) == 0)
 				dmaBuf = true;
 		}
+		// 6 Dec 2026 (audit 3.4): kept for Skia's choice below
+		available.assign(extensions, extensions + extensionCount);
 		delete[] extensions;
 	}
 	// M11 step 3b: shared views are imported on RADV only.
@@ -194,24 +235,53 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	queueInfo.queueFamilyIndex = family;
 	queueInfo.queueCount = 1;
 	queueInfo.pQueuePriorities = &priority;
-	const char* deviceExtensions[] = { VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME,
-		VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME,
-		VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME };
+	std::vector<const char*> deviceExtensions;
+	deviceExtensions.push_back(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
+	if (vk->canImport) {
+		deviceExtensions.push_back(VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME);
+		deviceExtensions.push_back(
+			VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME);
+	}
+	// 6 Dec 2026 (audit 3.4): the features and device extensions Skia
+	// prefers, of those the device has (part 2 of the drawing document)
+	const void* features2 = NULL;
+	if (skiaFeatures != NULL && !available.empty()) {
+		features2 = skiaFeatures->AddDeviceFeatures(
+			(void*)vk->vkGetPhysicalDeviceFeatures2, (void*)vk->physical,
+			available.data(), (uint32)available.size(), deviceExtensions);
+	}
+	// once each
+	std::vector<const char*> enabled;
+	for (size_t i = 0; i < deviceExtensions.size(); i++) {
+		bool twice = false;
+		for (size_t j = 0; j < enabled.size() && !twice; j++)
+			twice = strcmp(enabled[j], deviceExtensions[i]) == 0;
+		if (!twice)
+			enabled.push_back(deviceExtensions[i]);
+	}
+	if (enabled.size() > sizeof(vk->extensions) / sizeof(vk->extensions[0])) {
+		*_reason = "too many device extensions";
+		return B_ERROR;
+	}
 	VkDeviceCreateInfo deviceInfo = {};
 	deviceInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+	// a features chain replaces pEnabledFeatures
+	deviceInfo.pNext = features2;
 	deviceInfo.queueCreateInfoCount = 1;
 	deviceInfo.pQueueCreateInfos = &queueInfo;
-	deviceInfo.enabledExtensionCount = vk->canImport ? 3 : 1;
-	deviceInfo.ppEnabledExtensionNames = deviceExtensions;
+	deviceInfo.enabledExtensionCount = (uint32)enabled.size();
+	deviceInfo.ppEnabledExtensionNames = enabled.data();
 	vk->family = family;
 	vk->extensionCount = deviceInfo.enabledExtensionCount;
 	for (uint32 i = 0; i < vk->extensionCount; i++)
-		vk->extensions[i] = deviceExtensions[i];
+		vk->extensions[i] = enabled[i];
 	if (vk->vkCreateDevice(vk->physical, &deviceInfo, NULL, &vk->device)
 			!= VK_SUCCESS) {
 		*_reason = "no vulkan device";
 		return B_ERROR;
 	}
+	log_line("vulkan device extensions %" B_PRIu32 " (skia features %s)",
+		vk->extensionCount, features2 != NULL ? "on" : "off");
 
 #define VK_LOAD_DEVICE(name) \
 	vk->name = (PFN_##name)vk->vkGetDeviceProcAddr(vk->device, #name); \
@@ -387,6 +457,8 @@ Compositor::_InitSharedVulkan(CompositorVulkan* shared, const char** _reason)
 	}
 	memcpy(vk, shared, sizeof(*vk));
 	vk->shared = true;
+	// 6 Dec 2026 (audit 3.4): the device's maker keeps and frees it
+	vk->skiaFeatures = NULL;
 	vk->commandPool = VK_NULL_HANDLE;
 	vk->commandBuffers[0] = VK_NULL_HANDLE;
 	vk->commandBuffers[1] = VK_NULL_HANDLE;
@@ -420,8 +492,11 @@ Compositor::_InitSharedVulkan(CompositorVulkan* shared, const char** _reason)
 	vk->scanoutMemory = VK_NULL_HANDLE;
 	vk->scanPitch = 0;
 
-	fVulkan = vk;
+	// 6 Dec 2026 (audit 1.7): as in _InitVulkan()
+	fBufferFreeLock.Lock();
 	fGeneration++;
+	fVulkan = vk;
+	fBufferFreeLock.Unlock();
 
 	VkCommandPoolCreateInfo poolInfo = {};
 	poolInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
@@ -603,6 +678,8 @@ Compositor::_ExitVulkan()
 		// SetHidden() see the device either whole or gone, never freed
 		// under them (after _TurnOff() the screen still calls the drain).
 		BAutolock composeSlot(fComposeSlot);
+		// audit 1.7: a _FreeBuffer() on another thread is done with it
+		BAutolock bufferFree(fBufferFreeLock);
 		fVulkan = NULL;
 		atomic_set(&fAsyncInFlight, 0);
 	}
@@ -624,7 +701,39 @@ Compositor::_ExitVulkan()
 			fSkia->DestroyContext();
 			if (!fOnLavapipe)
 				log_line("left radv");
+		} else {
+			// 6 Dec 2026 (audit 1.11): the shared device stays (the other
+			// desktops' compositors still have it). This compositor's own
+			// objects on it go once its frames ended; frames that do not
+			// end in kFenceLimit keep them with the device.
+			bool idle = vk->device != VK_NULL_HANDLE;
+			for (int i = 0; i < 2 && idle; i++) {
+				if (vk->fences[i] != VK_NULL_HANDLE
+					&& vk->vkWaitForFences(vk->device, 1, &vk->fences[i],
+						VK_TRUE, kFenceLimit * 1000) != VK_SUCCESS)
+					idle = false;
+			}
+			if (idle) {
+				_ScanoutFree(vk);
+				{
+					BAutolock composeSlot(fComposeSlot);
+					BAutolock bufferFree(fBufferFreeLock);
+					fVulkan = vk;
+					for (int i = 0; i < 2; i++)
+						_FreeCompareCopies(fSlotCopies[i]);
+					_FreeCompareCopies(fKeptCopies);
+					delete vk->scratchPools;
+					vk->scratchPools = NULL;
+					fVulkan = NULL;
+				}
+				_DestroyOwnObjects(vk);
+			} else
+				log_line("compositor objects kept: the gpu is still busy");
 		}
+		// the window buffers and images the slots hold go back (their
+		// memory stays with the abandoned device: fVulkan is NULL)
+		delete vk->scratchPools;
+		vk->scratchPools = NULL;
 		delete vk;
 		fFrameWidth = 0;
 		fFrameHeight = 0;
@@ -651,6 +760,7 @@ Compositor::_ExitVulkan()
 			// the device is back in fVulkan for _ShareFree(); the compose
 			// slot first (its order), so no drain sees it meanwhile
 			BAutolock composeSlot(fComposeSlot);
+			BAutolock bufferFree(fBufferFreeLock);
 			BAutolock _(fShareLock);
 			fVulkan = vk;
 			for (int32 i = fShares.CountItems(); i-- > 0;) {
@@ -659,34 +769,17 @@ Compositor::_ExitVulkan()
 				fShares.RemoveItemAt(i);
 				delete share;
 			}
+			// 6 Dec 2026 (audit 1.6, 1.10, A1-6): the device is idle: the
+			// slots' signals go back, their copies and window buffers go
+			// through this device (on a shared device they stay otherwise)
+			for (int i = 0; i < 2; i++)
+				_FreeComposeSlot(vk, i);
+			_FreeCompareCopies(fKeptCopies);
+			delete vk->scratchPools;
+			vk->scratchPools = NULL;
 			fVulkan = NULL;
 		}
-		if (vk->frame != VK_NULL_HANDLE)
-			vk->vkDestroyBuffer(vk->device, vk->frame, NULL);
-		if (vk->frameMemory != VK_NULL_HANDLE)
-			vk->vkFreeMemory(vk->device, vk->frameMemory, NULL);
-		if (vk->scratch != VK_NULL_HANDLE)
-			vk->vkDestroyBuffer(vk->device, vk->scratch, NULL);
-		if (vk->scratchMemory != VK_NULL_HANDLE)
-			vk->vkFreeMemory(vk->device, vk->scratchMemory, NULL);
-		if (vk->slideOld != VK_NULL_HANDLE)
-			vk->vkDestroyBuffer(vk->device, vk->slideOld, NULL);
-		if (vk->slideOldMemory != VK_NULL_HANDLE)
-			vk->vkFreeMemory(vk->device, vk->slideOldMemory, NULL);
-		if (vk->slideNew != VK_NULL_HANDLE)
-			vk->vkDestroyBuffer(vk->device, vk->slideNew, NULL);
-		if (vk->slideNewMemory != VK_NULL_HANDLE)
-			vk->vkFreeMemory(vk->device, vk->slideNewMemory, NULL);
-		if (vk->timestamps != VK_NULL_HANDLE)
-			vk->vkDestroyQueryPool(vk->device, vk->timestamps, NULL);
-		for (int i = 0; i < 2; i++) {
-			if (vk->fences[i] != VK_NULL_HANDLE)
-				vk->vkDestroyFence(vk->device, vk->fences[i], NULL);
-		}
-		if (vk->commandPool != VK_NULL_HANDLE)
-			vk->vkDestroyCommandPool(vk->device, vk->commandPool, NULL);
-		delete vk->scratchPools;
-		vk->scratchPools = NULL;
+		_DestroyOwnObjects(vk);
 		if (vk->shared) {
 			delete vk;
 			fFrameWidth = 0;
@@ -729,9 +822,57 @@ Compositor::_ExitVulkan()
 		dlclose(vk->drm);
 	if (vk->library != NULL)
 		dlclose(vk->library);
+	// 6 Dec 2026 (audit 3.4): with the device it was made for
+	delete (SkiaDeviceFeatures*)vk->skiaFeatures;
 	delete vk;
 	fFrameWidth = 0;
 	fFrameHeight = 0;
+}
+
+
+/*!	6 Dec 2026 (audit 1.11): this compositor's own objects on the device,
+	also on a shared one: the frame, the blur scratch, the slide buffers,
+	the timestamps, the fences and the command pool. Its frames ended.
+*/
+void
+Compositor::_DestroyOwnObjects(CompositorVulkan* vk)
+{
+	if (vk->frame != VK_NULL_HANDLE)
+		vk->vkDestroyBuffer(vk->device, vk->frame, NULL);
+	if (vk->frameMemory != VK_NULL_HANDLE)
+		vk->vkFreeMemory(vk->device, vk->frameMemory, NULL);
+	if (vk->scratch != VK_NULL_HANDLE)
+		vk->vkDestroyBuffer(vk->device, vk->scratch, NULL);
+	if (vk->scratchMemory != VK_NULL_HANDLE)
+		vk->vkFreeMemory(vk->device, vk->scratchMemory, NULL);
+	if (vk->slideOld != VK_NULL_HANDLE)
+		vk->vkDestroyBuffer(vk->device, vk->slideOld, NULL);
+	if (vk->slideOldMemory != VK_NULL_HANDLE)
+		vk->vkFreeMemory(vk->device, vk->slideOldMemory, NULL);
+	if (vk->slideNew != VK_NULL_HANDLE)
+		vk->vkDestroyBuffer(vk->device, vk->slideNew, NULL);
+	if (vk->slideNewMemory != VK_NULL_HANDLE)
+		vk->vkFreeMemory(vk->device, vk->slideNewMemory, NULL);
+	if (vk->timestamps != VK_NULL_HANDLE)
+		vk->vkDestroyQueryPool(vk->device, vk->timestamps, NULL);
+	for (int i = 0; i < 2; i++) {
+		if (vk->fences[i] != VK_NULL_HANDLE)
+			vk->vkDestroyFence(vk->device, vk->fences[i], NULL);
+	}
+	if (vk->commandPool != VK_NULL_HANDLE)
+		vk->vkDestroyCommandPool(vk->device, vk->commandPool, NULL);
+	vk->frame = VK_NULL_HANDLE;
+	vk->frameMemory = VK_NULL_HANDLE;
+	vk->scratch = VK_NULL_HANDLE;
+	vk->scratchMemory = VK_NULL_HANDLE;
+	vk->slideOld = VK_NULL_HANDLE;
+	vk->slideOldMemory = VK_NULL_HANDLE;
+	vk->slideNew = VK_NULL_HANDLE;
+	vk->slideNewMemory = VK_NULL_HANDLE;
+	vk->timestamps = VK_NULL_HANDLE;
+	vk->fences[0] = VK_NULL_HANDLE;
+	vk->fences[1] = VK_NULL_HANDLE;
+	vk->commandPool = VK_NULL_HANDLE;
 }
 
 
@@ -908,12 +1049,16 @@ Compositor::_FreeBuffer(WindowBuffer* buffer, uint64 vulkanBuffer,
 		return;
 	atomic_add64((int64*)&fWindowBytes, -(int64)buffer->Bytes());
 	atomic_add64(&gCompositorTotalWindowBytes, -(int64)buffer->Bytes());
-	if (fVulkan == NULL || buffer->Generation() != fGeneration
+	// 6 Dec 2026 (audit 1.7): any thread drops a window buffer's last
+	// reference; _ExitVulkan() and _InitVulkan() change the device under
+	// this lock, so it cannot go while it frees the buffer
+	BAutolock _(fBufferFreeLock);
+	CompositorVulkan* vk = fVulkan;
+	if (vk == NULL || buffer->Generation() != fGeneration
 		|| vulkanBuffer == 0)
 		return;
-	fVulkan->vkDestroyBuffer(fVulkan->device, (VkBuffer)vulkanBuffer, NULL);
-	fVulkan->vkFreeMemory(fVulkan->device, (VkDeviceMemory)vulkanMemory,
-		NULL);
+	vk->vkDestroyBuffer(vk->device, (VkBuffer)vulkanBuffer, NULL);
+	vk->vkFreeMemory(vk->device, (VkDeviceMemory)vulkanMemory, NULL);
 }
 
 
@@ -1121,6 +1266,10 @@ Compositor::_ScanoutPrepare(RenderingBuffer* back)
 	// every screen; the direct scanout covers one screen only.
 	if (fScreen != NULL && fScreen->R5CountOutputs() > 0) {
 		if (vk != NULL && vk->scanActive) {
+			// 6 Dec 2026 (audit 3.2): a frame in flight still copies to
+			// them (the compose slot is held here)
+			if (_AnySlotInFlight())
+				_DrainComposeSlots();
 			_ScanoutFree(vk);
 			log_line("scanout through vulkan off: more than one screen");
 			return true;
@@ -1137,6 +1286,9 @@ Compositor::_ScanoutPrepare(RenderingBuffer* back)
 		return false;
 
 	bool was = vk->scanActive;
+	// audit 3.2: as above
+	if (was && _AnySlotInFlight())
+		_DrainComposeSlots();
 	_ScanoutFree(vk);
 	uint8 backToken[16];
 	uint8 scanToken[16];

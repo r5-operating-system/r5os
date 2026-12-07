@@ -5,11 +5,14 @@
 tree, the Jam SubIncludes, and the image lists. Copy only, no string patch
 of Haiku C++.
 
-- distro/doc               -> src/libs/r5doc, headers in headers/os/document
+- distro/doc               -> src/libs/r5doc, headers in headers/os/document;
+                              distro/doc/private in headers/private/document
+                              (the equation tree, for Writan and the
+                              translators; round 8)
 - distro/third_party/*     -> src/libs/{harfbuzz,pugixml,miniz}
 - distro/translators/*     -> src/add-ons/translators/{docx,odt,r5document,rtf,stxt}
 - distro/apps/writan        -> src/apps/writan
-- distro/fonts/noto        -> data/system/data/fonts/ttfonts (Arabic, Hebrew)
+- distro/fonts/noto        -> data/system/data/fonts/ttfonts (Arabic, Hebrew, Math)
 - distro/mime_db           -> src/data/mime_db (text/plain, text/rtf and
                               OpenDocument text, with their document icons)
 - distro/spelling          -> src/libs/r5spell, R5Spelling.h in
@@ -42,12 +45,15 @@ def copy_file(source: pathlib.Path, target: pathlib.Path) -> bool:
 
 
 def copy_tree(source: pathlib.Path, target: pathlib.Path,
-        suffixes: set[str] | None = None) -> int:
+        suffixes: set[str] | None = None,
+        skip: set[str] | None = None) -> int:
     if not source.is_dir():
         raise SystemExit(f"missing {source}")
     count = 0
     for path in sorted(source.rglob("*")):
         if not path.is_file():
+            continue
+        if skip is not None and path.relative_to(source).parts[0] in skip:
             continue
         if suffixes is not None and path.suffix not in suffixes \
                 and path.name not in suffixes:
@@ -62,7 +68,12 @@ def copy_sources() -> None:
     doc = DISTRO / "doc"
     count += copy_tree(doc, HAIKU / "src" / "libs" / "r5doc",
         {".cpp", ".h", "Jamfile"})
-    count += copy_tree(doc, HAIKU / "headers" / "os" / "document", {".h"})
+    # The private headers (the equation tree, round 8) are not public API:
+    # headers/private/document, for Writan and the translators.
+    count += copy_tree(doc, HAIKU / "headers" / "os" / "document", {".h"},
+        {"private"})
+    count += copy_tree(doc / "private",
+        HAIKU / "headers" / "private" / "document", {".h"})
     for name in ("harfbuzz", "pugixml", "miniz"):
         count += copy_tree(DISTRO / "third_party" / name,
             HAIKU / "src" / "libs" / name)
@@ -78,7 +89,7 @@ def copy_sources() -> None:
         HAIKU / "src" / "data" / "mime_db")
     fonts = HAIKU / "data" / "system" / "data" / "fonts" / "ttfonts"
     for path in sorted((DISTRO / "fonts" / "noto").iterdir()):
-        if path.name.startswith(("NotoSansArabic-", "NotoSansHebrew-",
+        if path.name.startswith(("NotoSansArabic-", "NotoSansHebrew-", "NotoSansMath-",
                 "OFL-NotoSans")):
             if copy_file(path, fonts / path.name):
                 count += 1

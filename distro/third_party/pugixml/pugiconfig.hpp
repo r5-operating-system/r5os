@@ -22,12 +22,25 @@
 
 // Uncomment this to disable XPath
 // #define PUGIXML_NO_XPATH
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5 (Writan review 6.3): XPath, the only part of pugixml that throws, is
+// not built; the translators walk the tree without it.
+#define PUGIXML_NO_XPATH
+// SPDX-SnippetEnd
 
 // Uncomment this to disable STL
 // #define PUGIXML_NO_STL
 
 // Uncomment this to disable exceptions
 // #define PUGIXML_NO_EXCEPTIONS
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5 (Writan review 6.3): no exceptions leave the parser.
+#define PUGIXML_NO_EXCEPTIONS
+// SPDX-SnippetEnd
 
 // Set this to control attributes for public classes/functions, i.e.:
 // #define PUGIXML_API __declspec(dllexport) // to export all public symbols from DLL

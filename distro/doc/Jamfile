@@ -43,7 +43,20 @@ local sources =
 	Document.cpp
 	DocumentEdit.cpp
 	EditHistory.cpp
+	Equation.cpp
+	EquationTree.cpp
+	EquationLinear.cpp
+	EquationSymbols.cpp
+	EquationSymbolFonts.cpp
+	EquationOMML.cpp
+	EquationMathML.cpp
+	EquationEdit.cpp
 	;
+
+# Equations (round 8) read and write Office Math and MathML with pugixml.
+# The private headers (private/) also go to headers/private/document for
+# Writan and the translators.
+SubDirHdrs [ FDirName $(HAIKU_TOP) src libs pugixml ] ;
 
 UseBuildFeatureHeaders icu ;
 Includes [ FGristFiles $(sources) ] : [ BuildFeatureAttribute icu : headers ] ;
@@ -51,5 +64,6 @@ Includes [ FGristFiles $(sources) ] : [ BuildFeatureAttribute icu : headers ] ;
 
 SharedLibrary [ MultiArchDefaultGristFiles libr5doc.so ] :
 	$(sources)
-	: be [ BuildFeatureAttribute icu : libraries ] [ TargetLibstdc++ ]
+	: be libpugixml.a [ BuildFeatureAttribute icu : libraries ]
+	[ TargetLibstdc++ ]
 	;
