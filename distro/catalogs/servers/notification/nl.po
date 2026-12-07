@@ -1,7 +1,6 @@
 msgid ""
 msgstr "Project-Id-Version: x-vnd.Haiku-notification_server\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
-#, fuzzy
 msgctxt "NotificationServer"
 msgid "System"
 msgstr "Systeem"
@@ -10,12 +9,10 @@ msgctxt "NotificationWindow"
 msgid "OK"
 msgstr "OK"
 
-#, fuzzy
 msgctxt "NotificationView"
 msgid "%hours% h"
 msgstr "%hours% u"
 
-#, fuzzy
 msgctxt "NotificationView"
 msgid "now"
 msgstr "nu"
@@ -36,7 +33,6 @@ msgctxt "NotificationServer"
 msgid "An application"
 msgstr "Een programma"
 
-#, fuzzy
 msgctxt "NotificationView"
 msgid "%minutes% min"
 msgstr "%minutes% min"
