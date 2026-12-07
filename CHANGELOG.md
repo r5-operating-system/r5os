@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-07 - Tracker: Arrange automatically is on by default
+
+- **Problem:** on a new account the Desktop and folder windows did not keep their icons arranged; "Arrange automatically" had to be switched on by hand (owner's request, 7 Dec 2026).
+- **Changed:** `kDefaultAutoArrange` in `TrackerDefaults.h` is now `true`, and Defaults on the Settings page Desktop and Deskbar (`DeskbarModule.cpp`) sets it on as well, so the two stay the same. Align to grid was already on by default.
+- **Existing accounts:** Tracker saves a setting only when it differs from the default (`ScalarValueSetting::NeedsSaving()`), so the old `false` was never written. Every account gets Arrange automatically on after the update, also one that had switched it off; it switches off again in the menu.
+- **Tested:** not yet; built and checked in the next combined build.
+
 ## 2026-12-07 - Archive Kit: libarchive for tar, 7z, rar and cab (#4972)
 
 - **Problem:** the Archive Kit opens only zip (miniz). The next formats, the tar family (#4973), 7z (#4974), rar read only (#4975) and cab read only (#4976), need a library. The owner chose libarchive on 7 Dec 2026, after looking at 7-Zip's own code (LGPL-2.1 with unRAR parts, not used). HaikuPorts' libarchive is 3.7.9: older than the 3.8.0 fixes in the rar reader, built without zstd and lz4, and linked with OpenSSL, libiconv and libxml2.

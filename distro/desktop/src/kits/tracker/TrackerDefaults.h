@@ -41,7 +41,7 @@ static const bool kDefaultShowFolderSizes = true;
 // and every folder window; the notices carry "AlignToGrid" and
 // "AutoArrange".
 static const bool kDefaultAlignToGrid = true;
-static const bool kDefaultAutoArrange = false;
+static const bool kDefaultAutoArrange = true;
 static const uint32 kAlignToGridChanged = 'R5ag';
 static const uint32 kAutoArrangeChanged = 'R5aA';
 // the menu items next to Clean up
