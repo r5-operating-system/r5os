@@ -1123,6 +1123,32 @@ IconCache::Preload(AutoLock<SimpleIconCache>* nodeCacheLocker,
 						}
 						ASSERT(entry->HaveIconBitmap(mode, size));
 					}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					else {
+						// No node icon (yet): a thumbnail that is still being
+						// made, or none. Model sets kNode for every type the
+						// thumbnailer may picture (Model.cpp, since R5 asks it
+						// for documents too, 211ba3a1d1e), so a miss here fell
+						// through to the generic icon, and GetGenericIcon()
+						// then aliased the whole type to it for the session:
+						// every .docx, and every text/plain once one .txt had
+						// a thumbnail, drew generic. Use the type's icon, as
+						// the first lookup does; the source stays kNode so
+						// the thumbnail is picked up when it comes.
+						modelOpener.OpenNode();
+						resultingOpenCache = sharedCacheLocker;
+						resultingOpenCache->Lock();
+						IconSource typeSource = kUnknownNotFromNode;
+						entry = GetIconFromFileTypes(&modelOpener, typeSource,
+							mode, size, &lazyBitmap, 0);
+						if (entry == NULL) {
+							resultingOpenCache->Unlock();
+							resultingOpenCache = NULL;
+						}
+					}
+// SPDX-SnippetEnd
 					break;
 				case kTrackerSupplied:
 					if (model->IsRoot()) {
