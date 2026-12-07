@@ -75,7 +75,7 @@ What R5's own logs show (`generated/boot-5625u-59/syslog`):
 What is **not** known yet, and is needed before any code:
 
 - **The IVRS contents.** Number of IVHD blocks (one unit is expected for this chip; not measured), the MMIO register base, the device ranges each unit covers, the IVMD blocks (memory that some devices must always reach, for example firmware buffers), and the special devices (IOAPIC and HPET ids for interrupt remapping).
-- **The Linux dmesg of 30 Nov.** The brief points at `generated/hdmi-logs/round-7-linux/dmesg.txt`; that folder is not on this PC, in the repository, in the worktrees or in WSL. Issue #4719 says the dumps were kept to register values only. Lines such as `AMD-Vi: … IOMMU at 0000:00:00.2 cap 0x40`, the extended feature bits, "Interrupt remapping enabled" and "Default domain type" are therefore not recorded here.
+- **A Linux dmesg with the IOMMU on.** The 30 Nov Linux material was found later in an old session's scratchpad and copied to `generated/hdmi-logs/round-7-linux/` (local, `generated/` is not in git; the dmesg is `state/dmesg.txt`). That dmesg is from the `amd_iommu=off` boot (line 2, command line). It has the IVRS header (line 111: `ACPI: IVRS 0x00000000CDFA8000 0001A4 (v02 HPQOEM 8A31 …)`, the same as R5's log) and line 156 (`Reserving IVRS table memory at [mem 0xcdfa8000-0xcdfa81a3]`), but no `AMD-Vi` lines and no raw table bytes. Lines 536–537 show the Arch kernel's defaults: `iommu: Default domain type: Translated` and `lazy` invalidation, so with the IOMMU on, the 30 Nov normal boot most likely ran the GPU translated, not in pass-through. That is not proven from a log of that boot. The unit's MMIO base, its feature bits, "Interrupt remapping enabled", and the device ranges are therefore still not recorded. The new Linux reference boot (answer 8) stays needed.
 - **The IOMMU's extended feature register** (page-table levels, PPR, GA, x2APIC support), read from MMIO at run time.
 
 What is measured (issue #4719, 30 Nov): with AMD-Vi on under Linux, `DCHVM_RIOMMU_CTRL0` is `0x2` and `DCHVM_RIOMMU_STAT0` is `0x3`; with `amd_iommu=off` both are `0`. HDMI works in both cases. 72 display registers differ between the two.
@@ -147,7 +147,7 @@ Numbered, each with options; the recommendation is first.
 7. **Interrupt remapping.**
    - a. A later, separate round (recommended): not needed on this machine for pass-through, and a mistake loses interrupts.
    - b. In round 1.
-8. **Linux reference capture first.** The 30 Nov dmesg is not on this PC.
+8. **Linux reference capture first.** (When asked, the 30 Nov dmesg had not been found; it was found later and is from the `amd_iommu=off` boot, see section 2.)
    - a. One Linux live boot on the reference machine before any code: `acpidump` (IVRS), `dmesg`, and an mmiotrace of the IOMMU start, with and without `iommu=pt` (recommended; the AGENTS.md hardware rule asks for it).
    - b. Read the IVRS from R5 itself on the next stick, without Linux.
    - c. You still have the round-7 files somewhere (say where).
