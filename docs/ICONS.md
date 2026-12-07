@@ -173,6 +173,7 @@ Haiku's icon set has no power symbol, no circular arrow, no clock face for a sma
 | `R5_GLYPH_HIGHLIGHT` | 43 | A marker over a line; the program draws the colour under it |
 | `R5_GLYPH_PANEL` | 44 | A window with a panel at the right |
 | `R5_GLYPH_PREVIEW` | 45 | The two squares of the zoom box, the front one at the lower right (Tracker's preview button, 4 Dec 2026) |
+| `R5_GLYPH_KEYBOARD` | 46 | A keyboard: the body, two rows of four keys and the space bar (the keyboard item of the installer's Deskbar pill, 7 Dec 2026) |
 
 The numbers are part of the contract, the same as `r5_icon`. A new glyph is added at the end of `enum r5_glyph`, with a row in this table.
 

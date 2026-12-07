@@ -12,3 +12,16 @@
 job create-installer-link {
 	disabled true
 }
+
+# The installer's pill (docs/design/INSTALLER.md, step 2): Deskbar in its
+# installer mode, top right over the full-screen installer. Only this job
+# passes --installer, and only FirstBootPrompt's "Install R5" starts the
+# target "installer", so an installed system never runs Deskbar this way.
+# Deskbar keeps the mode in memory and writes no settings in it. The
+# installer quits it when it closes; the desktop's own Deskbar is the
+# service x-vnd.Be-TSKB of the target "desktop".
+target installer {
+	job x-vnd.R5OS-installer-deskbar {
+		launch /system/Deskbar --installer
+	}
+}

@@ -58,6 +58,11 @@ namespace BPrivate {
 // SPDX-SnippetEnd
 
 #include <locale.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <string.h>
+// SPDX-SnippetEnd
 #include <strings.h>
 
 #include <AppFileInfo.h>
@@ -125,6 +130,8 @@ namespace BPrivate {
 #include "BarSettings.h"
 #include "DeskbarStyle.h"
 #include "ExpandoMenuBar.h"
+#include "InstallerItems.h"
+#include <R5InstallerDeskbar.h>
 #include "ShowHideMenuItem.h"
 #include <algorithm>
 #include <strings.h>
@@ -153,10 +160,25 @@ const uint32 kShowDeskbarMenu		= 'BeMn';
 const uint32 kShowTeamMenu			= 'TmMn';
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 int
-main()
+main(int argc, char** argv)
+// SPDX-SnippetEnd
 {
 	setlocale(LC_ALL, "");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The installer's Deskbar (docs/design/INSTALLER.md, step 2): only the
+	// launch target "installer" passes the argument, and the mode is never
+	// written anywhere, so a normal session's Deskbar never starts in it.
+	for (int i = 1; i < argc; i++) {
+		if (strcmp(argv[i], R5_INSTALLER_DESKBAR_ARGUMENT) == 0)
+			R5Deskbar::SetInstallerMode(true);
+	}
+// SPDX-SnippetEnd
 	TBarApp app;
 	app.Run();
 
@@ -471,6 +493,32 @@ TBarApp::InitSettings()
 	clock.showDayOfWeek = false;
 	clock.showTimeZone = false;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (R5Deskbar::InstallerMode()) {
+		// The pill in the upper right, floating and square (section 12),
+		// always on top of the installer's full screen. No settings file is
+		// read or written: fSettingsFile and fClockSettingsFile stay NULL,
+		// so SaveSettings() writes nothing.
+		settings.style = R5Deskbar::kStyleR5;
+		settings.layout = R5Deskbar::kLayoutCompact;
+		settings.vertical = false;
+		settings.left = false;
+		settings.top = true;
+		settings.state = kExpandoState;
+		settings.rounded = false;
+		settings.floating = true;
+		settings.showClock = true;
+		settings.alwaysOnTop = true;
+		settings.autoRaise = false;
+		settings.autoHide = false;
+		fSettings = settings;
+		fClockSettings = clock;
+		return;
+	}
+
+// SPDX-SnippetEnd
 	BPath dirPath;
 	const char* settingsFileName = "settings";
 	const char* clockSettingsFileName = "clock_settings";
@@ -602,7 +650,20 @@ TBarApp::MessageReceived(BMessage* message)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 		case R5Deskbar::kMsgSetStyle:
-			_SetStyle(message);
+			// the installer's pill keeps its look
+			if (!R5Deskbar::InstallerMode())
+				_SetStyle(message);
+			break;
+
+		// Deskbar's installer mode (docs/design/INSTALLER.md, step 2)
+		case R5_INSTALLER_BUSY:
+		case R5Deskbar::kMsgInstallerTryR5:
+		case R5Deskbar::kMsgInstallerTerminal:
+		case R5Deskbar::kMsgInstallerDriveSetup:
+		case R5Deskbar::kMsgInstallerLanguage:
+		case R5Deskbar::kMsgInstallerKeymap:
+			if (R5Deskbar::InstallerMode())
+				R5Deskbar::HandleInstallerMessage(message);
 			break;
 
 		case BAppearanceKit::B_WINDOW_EFFECTS_CHANGED:

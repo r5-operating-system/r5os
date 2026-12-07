@@ -20,6 +20,7 @@
 #include <StringView.h>
 #include <TextView.h>
 #include <View.h>
+#include <Window.h>
 
 
 class BBitmap;
@@ -39,6 +40,15 @@ BBitmap*	install_pebble(float side);
 // A Haiku system icon ("dialog-error", "dialog-information") at the given
 // side, or NULL.
 BBitmap*	install_system_icon(const char* name, float side);
+// True when the installer runs from the welcome screen of the installation
+// media (the launch target "installer": root, and no Tracker): then it is
+// full screen, with the wallpaper behind the glass panel and Deskbar's
+// installer pill (docs/design/INSTALLER.md, step 2).
+bool		install_full_screen();
+// The drawing mode for text on the panel: on glass a letter's antialiased
+// edge keeps its coverage (B_OP_ALPHA, B_PIXEL_ALPHA, B_ALPHA_COMPOSITE),
+// as Deskbar's text on glass; otherwise B_OP_COPY, as before.
+void		install_text_mode(BView* view);
 
 
 // The white card of the mockup (".card"): libr5ui's BCard
@@ -138,6 +148,34 @@ public:
 
 private:
 			int32				fCurrent;
+};
+
+
+// The backdrop of the full-screen installer: the R5 wallpaper over the
+// whole main screen, filled as the Wallpaper page's Fill does (the picture
+// scaled to cover the screen, its middle shown). Without the picture, the
+// desktop colour. It stays behind the panel and never takes the focus.
+class InstallBackdrop : public BWindow {
+public:
+								InstallBackdrop();
+};
+
+
+// The panel's own view, under every other view of the installer window.
+// Full screen it draws the panel's 1 pixel edge (mockup .panel): white at
+// three quarters on glass, the control border colour on the plain panel.
+// On glass the panel is a glass view, and the views on it that only hold
+// other views or draw text get a transparent background, as CPU Info does,
+// so the blur shows through; controls, cards, fields and notes keep their
+// own faces.
+class InstallPanelView : public BGroupView {
+public:
+								InstallPanelView();
+
+	virtual	void				AttachedToWindow();
+	virtual	void				AllAttached();
+	virtual	void				Draw(BRect updateRect);
+	virtual	void				MessageReceived(BMessage* message);
 };
 
 

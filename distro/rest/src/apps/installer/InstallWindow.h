@@ -29,6 +29,13 @@ class InstallPulse;
 class InstallStepLine;
 class WorkerThread;
 
+// The application asks the window to build itself again in a new language
+// (step 2: a language from the pill).
+enum {
+	R5_INSTALL_REBUILD = 'r5RB'
+};
+
+
 namespace BAppearanceKit {
 	class BAccentButton;
 	class BChoiceCard;
@@ -41,7 +48,7 @@ namespace BAppearanceKit {
 
 class InstallWindow : public BWindow {
 public:
-								InstallWindow();
+								InstallWindow(const BMessage* state = NULL);
 	virtual						~InstallWindow();
 
 	virtual	void				MessageReceived(BMessage* message);
@@ -110,6 +117,14 @@ private:
 			void				_SaveLog();
 			void				_Restart();
 
+			// Step 2: full screen and Deskbar's installer pill.
+			void				_SaveState(BMessage& state) const;
+			void				_RestoreState(const BMessage& state);
+			void				_Rebuild();
+			void				_TellDeskbar();
+			void				_AskToTryR5();
+	static	BString				_PreferredLanguage();
+
 private:
 			InstallHeader*		fHeader;
 			InstallStepLine*	fSteps;
@@ -172,6 +187,11 @@ private:
 			bool				fInstalling;
 			bool				fDriveSetupRunning;
 			bool				fDone;
+			// Something on a disk was written (a stopped or failed
+			// installation that had begun, or a finished one).
+			bool				fDiskChanged;
+			// The language the window was built in.
+			BString				fLanguage;
 };
 
 
