@@ -80,20 +80,31 @@ for name in equation equation-matrix; do
 	sleep 2
 done
 
-# Round 8: a new document, Insert Equation (Option-Command-=, here
-# Windows-Alt-=), then a/b, x^2 and \alpha, each built up on Space.
+# Round 8: a new document, Insert, Equation (the seventh item), then
+# a/b, x^2 and \alpha, each built up on Space.
 hey application/x-vnd.R5-Writan QUIT >/dev/null 2>&1
 sleep 1
 /boot/system/apps/Writan &
-sleep 5
-echo "writan: key meta_l+alt+equal" > /dev/dprintf
-sleep 0.3
+# A new window takes longer to draw the first time.
+sleep 12
+# The first click only makes the new window active.
+echo "writan: click 500 400" > /dev/dprintf
+sleep 1
+echo "writan: click 221 48" > /dev/dprintf
+sleep 2
+echo "writan: shot insert-menu" > /dev/dprintf
+sleep 1
+# Close the menu and send Insert > Equation to the window itself, so the
+# step does not hang on where the menu item is.
+echo "writan: key esc" > /dev/dprintf
+sleep 1
+hey application/x-vnd.R5-Writan 'qieq' Window 0 > /dev/dprintf 2>&1
 sleep 2
 echo "writan: shot equation-insert" > /dev/dprintf
 sleep 1
 echo "writan: key a" > /dev/dprintf
 sleep 0.3
-echo "writan: key shift+slash" > /dev/dprintf
+echo "writan: key slash" > /dev/dprintf
 sleep 0.3
 echo "writan: key b" > /dev/dprintf
 sleep 0.3
@@ -125,7 +136,7 @@ echo "writan: key a" > /dev/dprintf
 sleep 0.3
 echo "writan: key spc" > /dev/dprintf
 sleep 0.3
-sleep 2
+sleep 5
 echo "writan: shot equation-typed" > /dev/dprintf
 sleep 2
 

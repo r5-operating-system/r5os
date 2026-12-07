@@ -460,6 +460,38 @@ check_nan()
 static document_extent caret_range(const document_location& where);
 
 
+// Round 8: Insert > Equation in a new document puts an empty equation at
+// the caret, as one edit.
+static bool
+check_insert_equation()
+{
+	page_setup setup;
+	default_page_setup(&setup, false);
+	character_attributes text;
+	default_character_attributes(&text);
+	BDocument document(setup, text);
+	BEquation empty;
+	int32 id = 0;
+	BDocumentEdit* edit = BDocumentEdit::InsertEquation(&document,
+		caret_range(document.StartLocation()), empty, text, &id);
+	status_t status = edit != NULL ? edit->InitCheck() : B_NO_MEMORY;
+	BEditHistory history;
+	if (status != B_OK || history.Do(&document, edit) != B_OK) {
+		printf("FAIL insert equation 0x%lx (%s)\n", (unsigned long)status,
+			strerror(status));
+		return false;
+	}
+	if (id == 0 || document.CountEquations() != 1
+		|| document.GetEquation(id, NULL) != B_OK) {
+		printf("FAIL insert equation: id %ld, %ld equations\n", (long)id,
+			(long)document.CountEquations());
+		return false;
+	}
+	printf("ok insert equation\n");
+	return true;
+}
+
+
 static bool
 check_select_all()
 {
@@ -1068,6 +1100,8 @@ main(int argc, char** argv)
 		if (!check_save(path.Path(), saved[i]))
 			ok = false;
 	}
+	if (!check_insert_equation())
+		ok = false;
 	BPath equation(dir, "equation.docx");
 	if (!check_equation(equation.Path(), "equation.docx"))
 		ok = false;
