@@ -1059,14 +1059,10 @@ LoginApp::TryLogin(BMessage* message)
 							syslog(LOG_ERR, "Login: activate desktop %d: %s",
 								(int)targetUid, strerror(status));
 						}
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 						// A late answer is no longer an error here:
 						// _AppServerActivateDesktop() waits for app_server's
 						// own answer (7 Dec 2026; the 30 s second look that
 						// was here still stopped a session on a busy computer).
-// SPDX-SnippetEnd
 					}
 					r5_session_log("sign-in done: %s", strerror(status));
 				}
@@ -1084,9 +1080,6 @@ LoginApp::TryLogin(BMessage* message)
 					// Show Sign in again first, so the screen never stays on
 					// a desktop whose programs are being stopped, and so the
 					// destroy below is not refused because it is shown.
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 					// app_server's answer while it works: a timeout here left
 					// the person's desktop on screen while its programs were
 					// stopped (7 Dec 2026). When app_server hangs
@@ -1097,7 +1090,6 @@ LoginApp::TryLogin(BMessage* message)
 						targetUid);
 					if (shownStatus != B_OK || shownUid == (int32)targetUid)
 						_AppServerActivateDesktop(0);
-// SPDX-SnippetEnd
 					// Stop any teams already started for this uid before
 					// destroying the desktop so they cannot fall back onto
 					// desktop 0 (the Sign in screen).
@@ -1949,14 +1941,14 @@ LoginApp::_WaitRunning(const char* signature)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 LoginApp::_WaitSessionTeamFor(const char* signature, uid_t uid,
 	const char* path)
 {
 	bigtime_t deadline = system_time() + 8000000LL;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	// 7 Dec 2026: 8 s without progress, not 8 s in all. On a busy computer
 	// Tracker may need longer to reach the roster; while its team still
 	// uses the processor it is starting, not hanging.
@@ -2396,9 +2388,6 @@ LoginApp::_AppServerCreateDesktop(uid_t uid, bool activate)
 	req.AddBool("activate", activate);
 	BMessage reply;
 	status_t st = r5_admin_send(appServer, &req, &reply, 10000000LL);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	if (st == B_TIMED_OUT || st == B_WOULD_BLOCK) {
 		// app_server is still creating it: its answer, not the clock, says
 		// whether the desktop is there (wait_for_created_desktop()).
@@ -2409,7 +2398,6 @@ LoginApp::_AppServerCreateDesktop(uid_t uid, bool activate)
 			st = _AppServerActivateDesktop(uid);
 		return st;
 	}
-// SPDX-SnippetEnd
 	if (st != B_OK)
 		return st;
 	return (status_t)reply.what;
@@ -2426,9 +2414,6 @@ LoginApp::_AppServerActivateDesktop(uid_t uid)
 	req.AddInt32("user", (int32)uid);
 	BMessage reply;
 	status_t st = r5_admin_send(appServer, &req, &reply, 10000000LL);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	if (st == B_TIMED_OUT || st == B_WOULD_BLOCK) {
 		// app_server is still switching: its answer, not the clock, says
 		// whether the desktop is shown (wait_for_shown_desktop()).
@@ -2436,7 +2421,6 @@ LoginApp::_AppServerActivateDesktop(uid_t uid)
 			"10 s, waiting for app_server", (int)uid);
 		return wait_for_shown_desktop(uid);
 	}
-// SPDX-SnippetEnd
 	if (st != B_OK)
 		return st;
 	return (status_t)reply.what;
