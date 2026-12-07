@@ -60,6 +60,12 @@
 
 #include "SkiaGpu.h"
 #include "SkiaShaders.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "SkiaRasterBlend.h"
+#include "include/core/SkPixmap.h"
+// SPDX-SnippetEnd
 
 
 static const pattern kR5SolidHigh = { { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
@@ -1600,6 +1606,16 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 	if (fHasAlphaMask && mask == nullptr)
 		return false;
 
+	// 7 Dec 2026 (Skia CPU): a raster target blends in C++ (Painter's own
+	// scaled bitmap sampling stays with the shader)
+	if (fTarget->IsRaster() && source.sampling == 0
+		&& _RasterComposite(bounds, coverageOrigin, coverage, mask, source,
+			rects)) {
+		SkiaGpu::Profile(SkiaGpu::kCountComposite);
+		fTarget->AddDamage(rects);
+		return true;
+	}
+
 	SkMatrix at = SkMatrix::Translate((float)bounds.fLeft,
 		(float)bounds.fTop);
 	SkSamplingOptions nearest(SkFilterMode::kNearest);
@@ -1741,6 +1757,121 @@ SkiaPainter::_ReadsDestination(const Source& source) const
 }
 
 
+/*!	7 Dec 2026 (Skia CPU): what a shader gives per pixel of bounds (screen
+	pixels), drawn by Skia into a bitmap of that size. Skia evaluates it at
+	the pixel centres, as eval() in the R5 shader does.
+*/
+static bool
+render_shader(const sk_sp<SkShader>& shader, const SkIRect& bounds,
+	SkBitmap& bitmap, r5_raster_plane& plane)
+{
+	if (!bitmap.tryAllocPixels(target_info(bounds.width(), bounds.height())))
+		return false;
+	SkCanvas canvas(bitmap);
+	canvas.translate((float)-bounds.fLeft, (float)-bounds.fTop);
+	SkPaint paint;
+	paint.setShader(shader);
+	paint.setBlendMode(SkBlendMode::kSrc);
+	canvas.drawPaint(paint);
+	plane.bits = (const uint8*)bitmap.getPixels();
+	plane.bytesPerRow = (int32)bitmap.rowBytes();
+	plane.left = bounds.fLeft;
+	plane.top = bounds.fTop;
+	plane.width = bounds.width();
+	plane.height = bounds.height();
+	return true;
+}
+
+
+/*!	7 Dec 2026 (Skia CPU): _Composite() on a raster target. The R5 shader
+	(kR5BlendSkSL) in C++ (SkiaRasterBlend.cpp), on the target's memory:
+	no copy of the destination, and the gradient computed per row instead
+	of interpreted per pixel. Returns false when it cannot read a plane;
+	the shader draws it then.
+*/
+bool
+SkiaPainter::_RasterComposite(const SkIRect& bounds,
+	const SkIPoint& coverageOrigin, const sk_sp<SkImage>& coverage,
+	const sk_sp<SkShader>& mask, const Source& source, const BRegion& rects)
+{
+	SkPixmap target;
+	if (fTarget->Surface() == NULL || !fTarget->Surface()->peekPixels(&target))
+		return false;
+	r5_raster_plane dst;
+	dst.bits = (const uint8*)target.addr();
+	dst.bytesPerRow = (int32)target.rowBytes();
+	dst.left = fTarget->Left();
+	dst.top = fTarget->Top();
+	dst.width = target.width();
+	dst.height = target.height();
+
+	r5_raster_blend blend;
+	SkPixmap coverPixels;
+	if (coverage != nullptr) {
+		if (!coverage->peekPixels(&coverPixels)
+			|| coverPixels.colorType() != kBGRA_8888_SkColorType)
+			return false;
+		blend.cover.bits = (const uint8*)coverPixels.addr();
+		blend.cover.bytesPerRow = (int32)coverPixels.rowBytes();
+		blend.cover.left = coverageOrigin.fX;
+		blend.cover.top = coverageOrigin.fY;
+		blend.cover.width = coverPixels.width();
+		blend.cover.height = coverPixels.height();
+		blend.hasCover = source.lcd ? 2 : 1;
+	}
+	SkBitmap maskBits;
+	if (mask != nullptr) {
+		if (!render_shader(mask, bounds, maskBits, blend.mask))
+			return false;
+		blend.hasMask = 1;
+	}
+	SkBitmap colorBits;
+	if (source.colors != nullptr
+		&& (source.useColors || source.special != 0)) {
+		if (source.cpuGradient != nullptr)
+			blend.gradient = source.cpuGradient.get();
+		else if (!render_shader(source.colors, bounds, colorBits,
+				blend.colors))
+			return false;
+	}
+
+	bool solidHigh = source.forceSolidHigh || same_pattern(fPattern,
+		kR5SolidHigh);
+	bool solidLow = !source.forceSolidHigh && same_pattern(fPattern,
+		kR5SolidLow);
+	blend.mode = (int32)fDrawingMode;
+	blend.alphaKind = _AlphaKind();
+	blend.solid = (solidHigh || solidLow) ? 1 : 0;
+	blend.solidLow = solidLow ? 1 : 0;
+	blend.useColors = source.useColors ? 1 : 0;
+	blend.special = source.special;
+	blend.blendAlpha = source.blendAlpha;
+	blend.linear = !sClassic && !source.text ? 1 : 0;
+	rgb_color high = source.special == kSpecialBlendLine32
+		? source.specialColor : fHighColor;
+	blend.high[0] = high.red;
+	blend.high[1] = high.green;
+	blend.high[2] = high.blue;
+	blend.high[3] = high.alpha;
+	blend.low[0] = fLowColor.red;
+	blend.low[1] = fLowColor.green;
+	blend.low[2] = fLowColor.blue;
+	blend.low[3] = fLowColor.alpha;
+	memcpy(blend.pattern, fPattern.data, sizeof(blend.pattern));
+	blend.patOffsetX = fPatternX & 7;
+	blend.patOffsetY = fPatternY & 7;
+	blend.magic = B_TRANSPARENT_MAGIC_RGBA32;
+	blend.readsDestination = coverage != nullptr || mask != nullptr
+		|| _ReadsDestination(source);
+
+	for (int32 i = 0; i < rects.CountRects(); i++) {
+		clipping_rect r = rects.RectAtInt(i);
+		r5_raster_blend_rect(blend, dst, r.left, r.top, r.right, r.bottom);
+	}
+	return true;
+}
+
+
 /*!	6 Dec 2026 (the #4917 follow-up): a gradient in B_OP_COPY or B_OP_OVER,
 	without a mask and without a transform, drawn straight into the image,
 	without the copy of the destination that _Composite() takes. At full
@@ -1761,6 +1892,10 @@ SkiaPainter::_DirectGradient(const SkIRect& bounds, const BGradient& gradient,
 {
 	if (fTarget == NULL || !fTarget->HasSurface() || fHasAlphaMask
 		|| !fIdentityTransform)
+		return false;
+	// 7 Dec 2026 (Skia CPU): on a raster target the gradient is a runtime
+	// shader Skia interprets per pixel; _Composite()'s C++ blend draws it
+	if (fTarget->IsRaster())
 		return false;
 	if (fDrawingMode != B_OP_COPY && fDrawingMode != B_OP_OVER)
 		return false;
@@ -2221,7 +2356,12 @@ SkiaPainter::_DrawCoverage(const SkRect& deviceBounds, const SkPath* path,
 	Source source;
 	if (gradient != NULL) {
 		bool ok = false;
-		source.colors = _GradientShader(*gradient, &ok);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		source.colors = _GradientShader(*gradient, &ok, NULL,
+			&source.cpuGradient);
+		// SPDX-SnippetEnd
 		if (!ok)
 			return BRect(0, 0, -1, -1);
 		source.useColors = true;
@@ -2890,7 +3030,8 @@ SkiaPainter::FillRect(const BRect& r, const BGradient* gradient)
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			source.colors = _GradientShader(*gradient, &ok, &source.opaque);
+			source.colors = _GradientShader(*gradient, &ok, &source.opaque,
+				&source.cpuGradient);
 			// SPDX-SnippetEnd
 			if (!ok)
 				return BRect(0, 0, -1, -1);
@@ -3629,7 +3770,7 @@ sk_sp<SkShader>
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
-	bool* _opaque)
+	bool* _opaque, std::shared_ptr<r5_raster_gradient>* _cpu)
 // SPDX-SnippetEnd
 {
 	*_ok = false;
@@ -3920,6 +4061,31 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
 		}
 		float mul = d != 0 ? (float)(r / d) : 0.0f;
 		builder.uniform("focus") = SkV3{ (float)fx, (float)fy, mul };
+		// 7 Dec 2026 (Skia CPU): the same uniforms for the C++ blend of a
+		// raster target, with Painter's ramp (also for two stops: the
+		// entries are the same, computed once here)
+		if (_cpu != NULL && fTarget->IsRaster()) {
+			std::shared_ptr<r5_raster_gradient> cpu;
+			try {
+				cpu = std::make_shared<r5_raster_gradient>();
+			} catch (...) {
+			}
+			if (cpu != nullptr) {
+				cpu->type = type;
+				cpu->row0[0] = (float)m[0];
+				cpu->row0[1] = (float)m[2];
+				cpu->row0[2] = (float)m[4];
+				cpu->row1[0] = (float)m[1];
+				cpu->row1[1] = (float)m[3];
+				cpu->row1[2] = (float)m[5];
+				cpu->d2 = d2;
+				cpu->focus[0] = (float)fx;
+				cpu->focus[1] = (float)fy;
+				cpu->focus[2] = mul;
+				memcpy(cpu->ramp, colors, sizeof(cpu->ramp));
+			}
+			*_cpu = cpu;
+		}
 	}
 	// SPDX-SnippetEnd
 	sk_sp<SkShader> shader = builder.makeShader();

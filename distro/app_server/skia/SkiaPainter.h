@@ -41,6 +41,13 @@
 #include "SkiaGpu.h"
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+struct r5_raster_gradient;
+// SPDX-SnippetEnd
+
+
 class AlphaMask;
 class BGradient;
 class DrawState;
@@ -496,6 +503,13 @@ private:
 				// 6 Dec 2026: every colour of `colors` has alpha 255
 				bool				opaque = false;
 				// SPDX-SnippetEnd
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// 7 Dec 2026 (Skia CPU): the gradient of colors for the
+				// C++ blend of a raster target (SkiaRasterBlend.h)
+				std::shared_ptr<r5_raster_gradient>	cpuGradient;
+				// SPDX-SnippetEnd
 				float				destOrigin[2];
 				float				srcSize[2];
 				float				scale[2];
@@ -539,7 +553,19 @@ private:
 			sk_sp<SkShader>		_MaskShader(const SkIRect& bounds);
 			sk_sp<SkShader>		_MaskImageShader(const SkIRect& bounds);
 			sk_sp<SkShader>		_GradientShader(const BGradient& gradient,
-									bool* _ok, bool* _opaque = NULL);
+									bool* _ok, bool* _opaque = NULL,
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+									std::shared_ptr<r5_raster_gradient>*
+										_cpu = NULL);
+			bool				_RasterComposite(const SkIRect& bounds,
+									const SkIPoint& coverageOrigin,
+									const sk_sp<SkImage>& coverage,
+									const sk_sp<SkShader>& mask,
+									const Source& source,
+									const BRegion& rects);
+			// SPDX-SnippetEnd
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
