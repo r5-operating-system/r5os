@@ -35,9 +35,16 @@
 #include <Path.h>
 #include <Roster.h>
 
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <R5Admin.h>
 #include <R5InstallerDeskbar.h>
 
 #include "InstallViews.h"
+#include "LanguageKeymap.h"
+#include "tracker_private.h"
 
 
 namespace BPrivate {
@@ -234,6 +241,8 @@ BootPromptApp::ReadyToRun()
 	// The welcome screen (docs/design/INSTALLER.md, section 1a): full
 	// screen on the installation media, with the wallpaper and the pill
 	// as the installer has them.
+	if (_InstalledWithoutLocale())
+		return;
 	if (install_full_screen()) {
 		fBackdrop = new InstallBackdrop();
 		fBackdrop->Show();
@@ -260,6 +269,51 @@ BootPromptApp::QuitRequested()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+bool
+BootPromptApp::_InstalledWithoutLocale()
+{
+	// Haiku's first-boot rule (data/launch/user) also starts FirstBootPrompt
+	// on an installed system, as uid 0 before Sign in, when its "Locale
+	// settings" is missing: the installer had none to carry, or it was
+	// deleted. The welcome screen is only for the installation medium
+	// (independent review of #5023, lead: A): write the current language
+	// as Locale settings and go to Sign in, without a window. Run by hand
+	// on a desktop (Tracker running) it keeps Haiku's test window.
+	if (geteuid() != 0 || r5_is_live_medium()
+		|| be_roster->IsRunning(kTrackerSignature)) {
+		return false;
+	}
+
+	BString language = BPrivate::FirstPreferredLanguage();
+	BPrivate::SetPreferredLanguage(language.String());
+
+	// The roster wrote the file as uid 0. It belongs to whoever owns the
+	// settings folder, so Settings, Language can write it later: the
+	// administrator, or uid 0 before the first Sign in, whose move to a
+	// uid of 1000 or more takes the folder's files along
+	// (AccountAdmin.cpp, own_tree() of config/settings).
+	BPath path;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) == B_OK) {
+		struct stat folder;
+		int fd = r5_admin_open_nofollow(path.Path(), "Locale settings",
+			O_RDONLY);
+		if (fd >= 0) {
+			if (stat(path.Path(), &folder) == 0)
+				r5_admin_set_owner(fd, folder.st_uid, folder.st_gid, 0644);
+			close(fd);
+		}
+	}
+
+	syslog(LOG_INFO, "FirstBootPrompt: installed system without Locale "
+		"settings, wrote language %s and starts Sign in\n",
+		language.String());
+	BLaunchRoster().Target("login");
+	sExitValue = 1;
+	PostMessage(B_QUIT_REQUESTED);
+	return true;
+}
+
+
 void
 BootPromptApp::_StartPill()
 {

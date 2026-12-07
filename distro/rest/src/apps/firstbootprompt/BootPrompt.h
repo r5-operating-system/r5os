@@ -53,6 +53,7 @@ public:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 private:
+			bool				_InstalledWithoutLocale();
 			void				_StartPill();
 			void				_QuitPill();
 
