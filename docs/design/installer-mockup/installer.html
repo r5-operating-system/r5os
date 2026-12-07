@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>R5 installer – today and the new design (mockup round 3 with the chosen texts, 7 Dec 2026)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
+.bar{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:8px 14px;background:#0f172a;color:#e2e8f0;font-size:12.5px}
+.bar button{font-family:inherit;font-size:12px;padding:4px 9px;border:1px solid #475569;background:#1e293b;color:#e2e8f0;cursor:pointer}
+.bar button[aria-pressed="true"]{background:#0084ff;border-color:#0084ff;color:#fff;font-weight:700}
+.bar .sep{width:1px;height:20px;background:#475569;margin:0 5px}
+.bar .lbl{color:#94a3b8;margin-right:2px}
+.note{padding:7px 14px;background:#111c33;color:#cbd5e1;font-size:12.5px;line-height:1.5;min-height:38px}
+.note b{color:#fff}
+/* The screen: 1190 x 720 stands for the whole display */
+.desk{width:1190px;height:720px;position:relative;overflow:hidden;color:#141414;background:linear-gradient(160deg,#c9dbf6 0%,#b6cdf2 45%,#9bb8ea 100%)}
+.desk svg.wall{position:absolute;left:0;top:0}
+.screen{display:none}.screen.on{display:block}
+
+/* ---------- The pill (Deskbar Compact layout, values from DeskbarStyle.cpp) ---------- */
+.pill{position:absolute;top:14px;right:14px;height:44px;box-sizing:border-box;border-radius:18px;display:flex;align-items:center;gap:2px;padding:0 6px;color:#1d2a40;font-size:12.5px;font-weight:600;z-index:5}
+.glass .pill{background:rgba(240,245,252,.7);backdrop-filter:blur(18px) saturate(1.2);-webkit-backdrop-filter:blur(18px) saturate(1.2);border:1px solid rgba(255,255,255,.75);box-shadow:0 12px 28px rgba(15,23,42,.18),0 2px 6px rgba(15,23,42,.1)}
+.classic .pill{background:#eef2f8;border:1px solid #9fb0c8}
+.pill .pb{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;position:relative}
+.pill .pb.open{background:rgba(30,45,70,.12);box-shadow:inset 0 2px 4px rgba(0,20,60,.28)}
+.pill .pb img{width:26px;height:26px}
+.pill .sepv{width:1px;height:22px;background:rgba(30,45,70,.15);margin:0 6px}
+.pill .ti{height:34px;min-width:30px;padding:0 6px;border-radius:10px;display:flex;align-items:center;justify-content:center;gap:5px;box-sizing:border-box}
+.pill .ti:hover{background:rgba(30,45,70,.07)}
+.pill .ti svg{display:block}
+.pmenu{position:absolute;top:14px;right:14px;width:230px;border-radius:18px;padding:8px;box-sizing:border-box;z-index:6;font-size:13px;color:#16233a}
+.glass .pmenu{background:rgba(240,245,252,.78);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.75);box-shadow:0 16px 36px rgba(15,23,42,.22)}
+.classic .pmenu{background:#eef2f8;border:1px solid #9fb0c8}
+.pmenu div{display:flex;align-items:center;gap:10px;height:32px;padding:0 10px;border-radius:9px}
+.pmenu div.hl{background:#dbe9fb}
+.pmenu div.dis{color:#94a3b8}
+.pmenu .hr{height:1px;padding:0;margin:5px 6px;background:rgba(30,45,70,.12);border-radius:0}
+
+/* ---------- Full-screen installer panel ---------- */
+.panel{position:absolute;left:195px;top:84px;width:800px;height:580px;box-sizing:border-box;border-radius:18px;display:flex;flex-direction:column;overflow:hidden}
+.glass .panel{background:rgba(238,241,245,.72);backdrop-filter:blur(22px) saturate(1.2);-webkit-backdrop-filter:blur(22px) saturate(1.2);border:1px solid rgba(255,255,255,.75);box-shadow:0 28px 60px rgba(15,23,42,.25),0 4px 12px rgba(15,23,42,.1)}
+.classic .panel{background:#eef1f5;border:1px solid #9aa4b2}
+.head{display:flex;align-items:center;gap:14px;padding:22px 28px 10px}
+.pebble{width:44px;height:44px;overflow:hidden;flex-shrink:0;position:relative}
+.pebble img{position:absolute;width:52.4px;height:52.4px;left:-4.2px;top:-4.2px}
+.head h1{margin:0;font-size:22px;font-weight:800;letter-spacing:-.015em;line-height:1.15}
+.head p{margin:2px 0 0;font-size:12.5px;color:#475569}
+.steps{display:flex;gap:6px;padding:0 28px 14px;font-size:11.5px;color:#64748b}
+.steps span::after{content:"›";margin-left:6px;color:#94a3b8}
+.steps span:last-child::after{content:""}
+.steps .done{color:#334155}
+.steps .cur{color:#141414;font-weight:800}
+.body{flex:1;min-height:0;padding:4px 28px 0;flex-direction:column;gap:12px;overflow:hidden}
+.body.screen{display:none}.body.screen.on{display:flex}
+.foot{display:flex;gap:10px;align-items:center;padding:14px 28px 22px}
+.foot .grow{flex:1}
+.btn{height:32px;padding:0 16px;background:#f7f8fa;border:1px solid #b4bcc8;border-radius:7px;font-family:inherit;font-size:13px;color:#141414}
+.btn.accent{background:#0084ff;border-color:#0070da;color:#fff;font-weight:700}
+.btn.red{background:#d92d2d;border-color:#b71f1f;color:#fff;font-weight:700}
+.btn.def{box-shadow:0 0 0 2px #0084ff66}
+.btn:disabled{opacity:.45}
+.card{background:#fff;border:1px solid #d4dae3;border-radius:8px}
+.glass .card{background:rgba(255,255,255,.82)}
+.opt{display:flex;gap:14px;align-items:flex-start;padding:14px 16px}
+.opt.sel{border-color:#0084ff;box-shadow:0 0 0 1px #0084ff}
+.opt.dim{opacity:.5}
+.radio{width:16px;height:16px;border-radius:50%;border:1px solid #8c96a5;background:#fff;flex-shrink:0;margin-top:2px;box-sizing:border-box}
+.sel .radio{border:5px solid #0084ff}
+.opt b{font-size:14px}
+.opt p{margin:3px 0 0;font-size:12.5px;color:#475569;line-height:1.45}
+.soon{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:10px;background:#e3e9f1;font-size:11px;font-weight:700;color:#475569;vertical-align:1px}
+.dcards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.dcard{display:flex;gap:12px;align-items:center;padding:12px 14px}
+.dcard.sel{border-color:#0084ff;box-shadow:0 0 0 1px #0084ff}
+.dcard b{font-size:13.5px}
+.dcard .s{font-size:12px;color:#475569;margin-top:2px;line-height:1.4}
+.dbar{height:8px;border-radius:4px;background:#e3e9f1;overflow:hidden;display:flex;margin-top:6px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;font-size:11.5px;color:#334155;align-items:center}
+.chips span{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:12px;background:#e3e9f1}
+.glass .chips span{background:rgba(227,233,241,.85)}
+.chips .k{background:none;padding:0;font-weight:700}
+.small{font-size:11.5px;color:#64748b;line-height:1.45}
+.note5{display:flex;gap:10px;padding:10px 12px;border-radius:8px;background:#fff4d6;border:1px solid #f0d58a;font-size:12.5px;line-height:1.45;color:#3d3000}
+.note5.blue{background:#e7f1ff;border-color:#b5d4fb;color:#0b2a52}
+.note5.red{background:#fde8e8;border-color:#f3b4b4;color:#5a0f0f}
+.form{display:grid;grid-template-columns:150px 1fr;gap:12px 14px;align-items:center;font-size:13px;max-width:560px}
+.form label{text-align:right;font-weight:600;color:#334155}
+.field{height:30px;box-sizing:border-box;border:1px solid #b4bcc8;border-radius:7px;background:#fff;display:flex;align-items:center;padding:0 10px;font-size:13px;gap:8px}
+.field.focus{border-color:#0084ff;box-shadow:0 0 0 2px #0084ff40}
+.field .ph{color:#94a3b8}
+.field .eye{margin-left:auto}
+.strength{display:flex;gap:4px;margin-top:6px}
+.strength i{flex:1;height:4px;border-radius:2px;background:#d7dde6}
+.strength i.on{background:#22a35a}
+.list{margin:0;padding:0;list-style:none}
+.list li{display:flex;gap:12px;align-items:center;padding:9px 2px;border-bottom:1px solid #e4e9f0;font-size:13px}
+.list li:last-child{border-bottom:none}
+.list .k{width:110px;color:#64748b;font-size:12px;font-weight:700}
+.list .chg{margin-left:auto;color:#0070da;font-size:12px;font-weight:700}
+.tick{display:flex;gap:9px;align-items:center;font-size:13px;font-weight:700}
+.tick i{width:15px;height:15px;box-sizing:border-box;border:1px solid #8c96a5;border-radius:3px;background:#fff;display:inline-flex;align-items:center;justify-content:center}
+.tick i.on{background:#0084ff;border-color:#0084ff}
+.tick i.on::after{content:"";width:7px;height:4px;border-left:2px solid #fff;border-bottom:2px solid #fff;transform:rotate(-45deg) translateY(-1px)}
+.prog{height:10px;border-radius:5px;background:#d7dde6;overflow:hidden}
+.prog>div{height:100%;background:#0084ff;border-radius:5px}
+.stepline{display:flex;gap:10px;align-items:center;font-size:13px;padding:5px 0}
+.stepline .ic{width:18px;height:18px;flex-shrink:0}
+.stepline.wait{color:#94a3b8}
+.stepline.now{font-weight:800}
+.legendrow{display:flex;justify-content:space-between;font-size:11.5px;color:#475569}
+/* The splash pulse (distro/app_server/CompositorAnimations.cpp: 100 % to 55 % and back, cosine, 1.6 s, no scale); still in Safe mode */
+.pulse img{display:block}
+.glass .pulse img{animation:r5pulse 1.6s ease-in-out infinite}
+@keyframes r5pulse{0%{opacity:1}50%{opacity:.55}100%{opacity:1}}
+.faded{opacity:.42;pointer-events:none}
+/* Alert (BAlert, R5 Modern) */
+.scrim{position:absolute;inset:0;background:rgba(15,23,42,.18);z-index:8}
+.alert{position:absolute;left:375px;top:250px;width:440px;border-radius:14px;padding:20px 22px 18px;box-sizing:border-box;z-index:9;display:flex;gap:16px}
+.glass .alert{background:rgba(238,241,245,.86);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);border:1px solid rgba(255,255,255,.8);box-shadow:0 24px 50px rgba(15,23,42,.3)}
+.classic .alert{background:#eef1f5;border:1px solid #9aa4b2}
+.alert b{font-size:14.5px}
+.alert p{margin:6px 0 16px;font-size:12.5px;line-height:1.5;color:#334155}
+.alert .row{display:flex;gap:10px;justify-content:flex-end}
+
+
+/* ===== Square, light (owner 7 Dec): the shapes of R5 (no round corners), the light colours of the Deskbar
+   and R5 Modern (DeskbarStyle.cpp SurfaceColor(): glass rgb(240,245,252), plain #eef1f5 / #eef2f8; THEMING.md A1) ===== */
+.r5 .panel,.r5 .pill,.r5 .pmenu,.r5 .alert{border-radius:0}
+.r5 .pill .pb,.r5 .pill .ti,.r5 .pmenu div{border-radius:0}
+.r5 .card,.r5 .note5,.r5 .field,.r5 .dbar,.r5 .prog,.r5 .prog>div,.r5 .strength i,.r5 .btn,.r5 .tick i,.r5 .soon,.r5 .chips span{border-radius:0}
+.r5.classic .pill{background:#eef2f8}
+
+/* ---------- Haiku Installer as it ships today ---------- */
+.hk{position:absolute;left:300px;top:90px;width:560px;font-family:'DejaVu Sans','Noto Sans',Verdana,sans-serif;font-size:12px}
+.hk .htab{display:inline-flex;align-items:center;gap:7px;height:22px;padding:0 60px 0 6px;background:#ffcb00;border:1px solid #8c6d00;border-bottom:none;font-weight:700}
+.hk .htab i{width:10px;height:10px;border:1px solid #8c6d00;background:#ffe680}
+.hk .hwin{border:1px solid #6b6b6b;background:#d8d8d8;box-shadow:inset 1px 1px 0 #fff;position:relative}
+.hk .mbar{height:20px;display:flex;align-items:center;padding:0 6px;background:#e3e3e3;border-bottom:1px solid #a0a0a0}
+.hk .logo{display:flex;height:120px;background:#fff;border-bottom:1px solid #999}
+.hk .logo .l{width:240px;display:flex;align-items:center;justify-content:center;gap:10px;font-weight:800;font-size:22px;color:#203b6b}
+.hk .logo .r{flex:1;padding:10px 12px;font-size:12px;line-height:1.45;border-left:1px solid #ddd}
+.hk .hrow{display:flex;align-items:center;gap:8px;margin:8px 12px}
+.hk .hrow label{width:92px;text-align:right}
+.hk .hmenu{flex:1;height:20px;display:flex;align-items:center;padding:0 6px;background:#f0f0f0;border:1px solid #8c8c8c;box-shadow:inset 1px 1px 0 #fff;justify-content:space-between}
+.hk .hmenu::after{content:"▾";font-size:10px}
+.hk .hbtn{height:24px;padding:0 14px;background:#eaeaea;border:1px solid #707070;box-shadow:inset 1px 1px 0 #fff;font-family:inherit;font-size:12px}
+.hk .hbtn.def{outline:2px solid #4c4c4c;outline-offset:1px}
+.hk .pop{position:absolute;background:#f0f0f0;border:1px solid #6b6b6b;box-shadow:2px 2px 0 rgba(0,0,0,.25);min-width:210px}
+.hk .pop div{padding:3px 12px}
+.hk .pop .hl{background:#3d6fb6;color:#fff}
+.hk .pop .dis{color:#999}
+/* ---------- Boot menu ---------- */
+.boot{position:absolute;inset:0;background:#0b0f17;color:#cbd5e1;font-family:'DejaVu Sans Mono','Consolas',monospace;font-size:16px;z-index:20}
+.boot .t{position:absolute;left:120px;top:110px;color:#f9d65c;font-weight:700;font-size:18px}
+.boot .sub{position:absolute;left:120px;top:140px;color:#64748b;font-size:13px}
+.boot ul{position:absolute;left:120px;top:200px;margin:0;padding:0;list-style:none;width:560px}
+.boot li{padding:7px 14px;margin-bottom:4px}
+.boot li.hl{background:#0084ff;color:#fff;font-weight:700}
+.boot .help{position:absolute;left:120px;bottom:90px;color:#64748b;font-size:13px}
+</style>
+</head>
+<body>
+<div class="bar">
+  <span class="lbl">Today:</span>
+  <button type="button" data-s="t1">Installer</button>
+  <button type="button" data-s="t2">Tools menu</button>
+  <span class="sep"></span>
+  <span class="lbl">New:</span>
+  <button type="button" data-s="n1" aria-pressed="true">1 How</button>
+  <button type="button" data-s="n2">2 Disk</button>
+  <button type="button" data-s="n2b">2 Disk (myself)</button>
+  <button type="button" data-s="n2c">2b Default</button>
+  <button type="button" data-s="n3">3 Account</button>
+  <button type="button" data-s="n4">4 Check</button>
+  <button type="button" data-s="n4a">Erase alert</button>
+  <button type="button" data-s="n5">Installing</button>
+  <button type="button" data-s="n5e">Failed</button>
+  <button type="button" data-s="n6">Done</button>
+  <button type="button" data-s="n1m">Pebble menu</button>
+  <button type="button" data-s="n7">Boot menu</button>
+  <span class="sep"></span>
+  <button type="button" id="b-glass" aria-pressed="true">Glass</button>
+  <button type="button" id="b-classic" aria-pressed="false">Safe mode</button>
+  <span class="sep"></span>
+  <button type="button" id="b-r5" aria-pressed="true">R5 (square)</button>
+  <button type="button" id="b-modern" aria-pressed="false">R5 Modern (round)</button>
+</div>
+<div class="note" id="note"></div>
+
+<div class="desk glass r5" id="desk">
+  <svg class="wall" aria-hidden="true" width="1190" height="720" viewBox="0 0 1190 720">
+    <path d="M0,230 C220,170 420,230 620,310 C820,390 1000,400 1190,360 L1190,720 L0,720 Z" fill="#a9c4f0"></path>
+    <path d="M0,430 C260,380 470,450 700,540 C900,620 1060,620 1190,590 L1190,720 L0,720 Z" fill="#86a8e6"></path>
+  </svg>
+
+  <!-- ================= TODAY ================= -->
+  <div class="screen" id="t1">
+    <div class="hk">
+      <div class="htab"><i></i>Installer</div>
+      <div class="hwin">
+        <div class="mbar">Tools</div>
+        <div class="logo"><div class="l"><img src="r5-symbol.svg" alt="" width="40" height="40">R5 OS</div>
+          <div class="r">Choose the source and destination disk from the pop-up menus. Then click "Begin".</div></div>
+        <div class="hrow"><label>Install from:</label><span class="hmenu">R5 (USB stick)</span></div>
+        <div class="hrow"><label>Onto:</label><span class="hmenu">Please choose target</span></div>
+        <div class="hrow" style="margin-top:14px;justify-content:space-between"><button class="hbtn">Set up partitions…</button><button class="hbtn def">Begin</button></div>
+        <div style="height:8px"></div>
+      </div>
+      <div style="margin-top:14px;padding:10px 12px;background:rgba(255,255,255,.85);border:1px solid #999;line-height:1.5">
+        Without a BFS partition: <i>"No partitions have been found that are suitable for installation. Please set up partitions and format at least one partition with the Be File System."</i> "Set up partitions…" opens DriveSetup; the Installer is gray until DriveSetup is closed. "Show optional packages" appears once a target is chosen.
+      </div>
+    </div>
+  </div>
+  <div class="screen" id="t2">
+    <div class="hk">
+      <div class="htab"><i></i>Installer</div>
+      <div class="hwin">
+        <div class="mbar"><span style="background:#3d6fb6;color:#fff;padding:1px 6px">Tools</span></div>
+        <div class="pop" style="left:4px;top:20px;z-index:2"><div class="dis">Set up boot menu…</div><div>Write boot sector to 'R5'</div><div class="hl">Install EFI loader ▸</div></div>
+        <div class="pop" style="left:216px;top:62px;z-index:2"><div>EFI system partition (disk 0, 260 MiB)</div></div>
+        <div class="logo"><div class="l"><img src="r5-symbol.svg" alt="" width="40" height="40">R5 OS</div>
+          <div class="r">Installation completed. Boot sector has been written to 'R5'. Press "Quit" to leave the Installer or choose a new target volume to perform another installation.</div></div>
+        <div class="hrow"><label>Install from:</label><span class="hmenu">R5 (USB stick)</span></div>
+        <div class="hrow"><label>Onto:</label><span class="hmenu">R5 – 64.0 GiB (disk 0, partition 5)</span></div>
+        <div class="hrow" style="margin-top:14px;justify-content:space-between"><button class="hbtn">Set up partitions…</button><button class="hbtn def">Quit</button></div>
+        <div style="height:8px"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= NEW: pill, top right, floating ================= -->
+  <div class="pill" id="pill">
+    <span class="pb" id="pebbleBtn"><img src="r5-symbol.svg" alt="R5 menu"></span>
+    <span class="sepv"></span>
+    <span class="ti" title="Language">EN</span>
+    <span class="ti" title="Keyboard"><svg width="20" height="14" viewBox="0 0 20 14"><rect x=".75" y=".75" width="18.5" height="12.5" rx="2.5" fill="none" stroke="#1d2a40" stroke-width="1.5"/><path d="M4 4.5h1M7.5 4.5h1M11 4.5h1M14.5 4.5h1M4 7.5h1M7.5 7.5h1M11 7.5h1M14.5 7.5h1M6 10.3h8" stroke="#1d2a40" stroke-width="1.5" stroke-linecap="round"/></svg>US</span>
+    <span class="ti" title="Wi-Fi"><svg width="18" height="14" viewBox="0 0 18 14"><path d="M1 5a12 12 0 0116 0M3.6 7.8a8 8 0 0110.8 0M6.3 10.5a4 4 0 015.4 0" fill="none" stroke="#1d2a40" stroke-width="1.7" stroke-linecap="round"/><circle cx="9" cy="12.6" r="1.2" fill="#1d2a40"/></svg></span>
+    <span class="ti" title="Battery"><svg width="24" height="12" viewBox="0 0 24 12"><rect x=".75" y=".75" width="20" height="10.5" rx="2.5" fill="none" stroke="#1d2a40" stroke-width="1.5"/><rect x="21.5" y="3.8" width="2" height="4.4" rx="1" fill="#1d2a40"/><rect x="3" y="3" width="11.5" height="6" rx="1" fill="#1d2a40"/></svg></span>
+    <span class="ti" title="Clock">14:32</span>
+    <span class="ti" title="Power"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5v6" stroke="#1d2a40" stroke-width="1.7" stroke-linecap="round"/><path d="M4.4 3.8a5.5 5.5 0 107.2 0" fill="none" stroke="#1d2a40" stroke-width="1.7" stroke-linecap="round"/></svg></span>
+  </div>
+  <div class="pmenu screen" id="pmenu">
+    <div class="hl">Try R5 without installing</div>
+    <div>Terminal</div>
+    <div>DriveSetup</div>
+  </div>
+
+  <div class="panel" id="panel">
+    <div class="head">
+      <span class="pebble"><img src="r5-symbol.svg" alt=""></span>
+      <div><p id="hp" style="margin:0 0 2px;font-size:12px;font-weight:600;color:#64748b"></p><h1 id="h1"></h1></div>
+    </div>
+    <div class="steps" id="steps"></div>
+
+    <!-- 1 How -->
+    <div class="body screen" id="b-n1">
+      <div class="card opt dim"><span class="radio"></span><div><b>Install next to Windows and Ubuntu</b><span class="soon">Not available yet</span><p>Keeps Windows, Ubuntu and their files, and makes room for R5. Choose which one to start each time the computer starts.</p></div></div>
+      <div class="card opt sel"><span class="radio"></span><div><b>Erase disk and install R5</b><p>Deletes all files on the selected disk, such as documents, photos and other operating systems.</p></div></div>
+      <div class="card opt"><span class="radio"></span><div><b>Choose a partition myself (advanced)</b><p>Choose an existing partition, or create or resize partitions yourself in DriveSetup.</p></div></div>
+    </div>
+
+    <!-- 2 Disk: cards per disk -->
+    <div class="body screen" id="b-n2">
+      <div class="dcards">
+        <div class="card dcard sel">
+          <svg width="40" height="40" viewBox="0 0 40 40"><rect x="4" y="9" width="32" height="22" rx="4" fill="#eef2f8" stroke="#334155" stroke-width="2"/><circle cx="30" cy="25" r="1.8" fill="#22a35a"/><path d="M9 15h14" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/></svg>
+          <div style="flex:1"><b>Internal disk</b><div class="s">512 GB · Windows</div>
+            <div class="dbar"><div style="width:2%;background:#94a3b8"></div><div style="width:93%;background:#7aa7e6"></div></div></div>
+        </div>
+        <div class="card dcard">
+          <svg width="40" height="40" viewBox="0 0 40 40"><rect x="7" y="7" width="26" height="26" rx="5" fill="#eef2f8" stroke="#334155" stroke-width="2"/><path d="M14 14h12v12H14z" fill="none" stroke="#94a3b8" stroke-width="2"/></svg>
+          <div style="flex:1"><b>USB disk “Backup”</b><div class="s">1 TB · Files</div>
+            <div class="dbar"><div style="width:41%;background:#7aa7e6"></div></div></div>
+        </div>
+      </div>
+      <div class="small">The installation media is not shown.</div>
+    </div>
+
+    <!-- 2 Disk: choose myself (cards per partition) -->
+    <div class="body screen" id="b-n2b">
+      <div class="small" style="font-weight:700;color:#334155">Internal disk · 512 GB</div>
+      <div class="dcards">
+        <div class="card dcard" style="opacity:.55"><div style="flex:1"><b>Windows</b><div class="s">411 GB</div></div></div>
+        <div class="card dcard sel"><div style="flex:1"><b>Free space</b><div class="s">64 GB</div></div></div>
+        <div class="card dcard" style="opacity:.55"><div style="flex:1"><b>Start files</b><div class="s">260 MB</div></div></div>
+        <div class="card dcard" style="opacity:.55"><div style="flex:1"><b>Windows recovery</b><div class="s">1 GB</div></div></div>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:auto"><button class="btn">Change partitions…</button><span class="small">Opens DriveSetup.</span></div>
+    </div>
+
+    <div class="body screen" id="b-n2c">
+      <div class="dcards">
+        <div class="card dcard sel"><div style="flex:1"><b>Windows</b><div class="s">Starts now</div></div></div>
+        <div class="card dcard"><div style="flex:1"><b>Ubuntu</b><div class="s">On Internal disk</div></div></div>
+        <div class="card dcard"><div style="flex:1"><b>R5 Operating System</b><div class="s">Installed now</div></div></div>
+      </div>
+      <div class="small" style="margin-top:auto">The others are in the menu when the computer starts. You can change this later in Settings.</div>
+    </div>
+
+    <!-- 3 Account -->
+    <div class="body screen" id="b-n3">
+      <div class="form" style="margin-top:6px">
+        <label>Your name</label><span class="field">Nick</span>
+        <label>Username</label><span class="field">nick</span>
+        <label>Password</label><div><span class="field focus">••••••••••<svg class="eye" width="18" height="12" viewBox="0 0 18 12"><path d="M1 6s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5z" fill="none" stroke="#64748b" stroke-width="1.5"/><circle cx="9" cy="6" r="2.2" fill="#64748b"/></svg></span>
+          <div class="strength"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></div><div class="small" style="margin-top:4px">Good. A longer phrase is stronger.</div></div>
+        <label>Confirm password</label><span class="field"><span class="ph">Type it again</span></span>
+      </div>
+      <div class="small" style="margin-top:auto">This account is an administrator. You can add more accounts later in Settings.</div>
+    </div>
+
+    <!-- 4 Overview -->
+    <div class="body screen" id="b-n4">
+      <div class="card" style="padding:2px 16px">
+        <ul class="list">
+          <li><span class="k">How</span>Erase disk and install R5<span class="chg">Change</span></li>
+          <li><span class="k">Disk</span>Internal disk · 512 GB · Windows<span class="chg">Change</span></li>
+          <li><span class="k">Account</span>Nick (nick), administrator<span class="chg">Change</span></li>
+          <li><span class="k">Settings</span>English · US keyboard · Wi-Fi “Home”</li>
+        </ul>
+      </div>
+      <div class="card" style="padding:12px 16px;display:flex;flex-direction:column;gap:6px">
+        <span class="tick"><i class="on"></i>I have a backup of my files</span>
+      </div>
+    </div>
+
+    <!-- 5 Installing: the pebble pulses as the splash does, the bar at the bottom -->
+    <div class="body screen" id="b-n5">
+      <div style="flex:1;display:flex;align-items:center;justify-content:center"><span class="pulse"><img src="r5-symbol.svg" alt="" width="132" height="132"></span></div>
+      <div><div class="prog"><div style="width:58%"></div></div>
+        <div class="legendrow" style="margin-top:6px"><span>2.1 GB of 3.6 GB copied</span><span>About 3 minutes left</span></div></div>
+    </div>
+
+    <!-- Failed -->
+    <div class="body screen" id="b-n5e">
+      <div class="note5 red"><svg width="20" height="20" viewBox="0 0 24 24" style="flex-shrink:0"><circle cx="12" cy="12" r="11" fill="#d92d2d"/><path d="M8 8l8 8M16 8l-8 8" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg><span>An error occurred while copying files to Internal disk. You can try again, or save the log for a bug report.</span></div>
+      <div class="small">Error: input/output error while writing system/packages/haiku.hpkg</div>
+    </div>
+
+    <!-- Done -->
+    <div class="body screen" id="b-n6">
+      <div class="card" style="padding:18px;display:flex;gap:16px;align-items:center">
+        <svg width="44" height="44" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#22a35a"/><path d="M7 12.5l3.2 3.2L17 9" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div><b style="font-size:15px">Remove the installation media</b><div style="margin-top:3px;font-size:12.5px;color:#475569;line-height:1.5">The computer restarts when the installation media is removed.</div></div>
+      </div>
+    </div>
+
+    <div class="foot" id="foot"></div>
+  </div>
+
+  <!-- Erase alert -->
+  <div class="screen" id="alert">
+    <div class="scrim"></div>
+    <div class="alert">
+      <svg width="40" height="40" viewBox="0 0 24 24" style="flex-shrink:0"><path d="M12 2.5l10 18H2z" fill="#d92d2d"/><path d="M12 9.5v5M12 17.3v.4" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+      <div><b>Erase Internal disk?</b>
+        <p>All files on Internal disk (512 GB), such as documents, photos and Windows, will be deleted. This cannot be undone.</p>
+        <span class="tick" style="font-weight:600;font-size:12.5px;margin:-4px 0 16px"><i></i>I understand that everything on Internal disk will be erased.</span>
+        <div class="row"><button class="btn def">Cancel</button><button class="btn red" disabled>Erase and install</button></div></div>
+    </div>
+  </div>
+
+  <!-- Boot menu (hold Space or Esc) -->
+  <div class="screen" id="n7">
+    <div class="boot">
+      <div class="t">Choose an operating system</div>
+      <ul><li>R5 Operating System</li><li class="hl">Windows</li><li>Ubuntu</li><li>Advanced options…</li></ul>
+      <div class="help">Use the arrow keys to choose, then press Enter.</div>
+      <div class="help" style="left:auto;right:120px;color:#94a3b8">Windows starts in 5 seconds</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const S={
+ t1:{today:1,n:"<b>Today.</b> Haiku's Installer (R5 copy in distro/rest/src/apps/installer): two pop-up menus and Begin. Partitions are made in DriveSetup."},
+ t2:{today:1,n:"<b>Today, Tools menu.</b> On UEFI you must pick \"Install EFI loader\" yourself; it copies haiku_loader.efi to EFI/BOOT/BOOTX64.EFI and adds no entry to the computer's start list."},
+ n1:{b:"n1",h:"Choose how to install",p:"Install R5 Operating System",st:0,f:["","Cancel","Next"],n:"<b>Choose how to install (T1, T2, T3, T4, T16).</b> Titles are instructions. Shown with Windows and Ubuntu on the computer (P22): one card names both. Gray with \"Not available yet\" in the first version. No \"comes along\" row: that is in the overview."},
+ n1m:{b:"n1",menu:1,h:"Choose how to install",p:"Install R5 Operating System",st:0,f:["","Cancel","Next"],n:"<b>Pebble menu (answers 15, 17).</b> Try R5, Terminal, DriveSetup. It opens left of the pill, its top level with the pill, 8 px apart (TDeskbarMenu::_ModernLocation). Gray while the disk is written. Try R5 asks first."},
+ n2:{b:"n2",h:"Choose a disk",p:"Install R5 Operating System",st:1,f:["Back","Cancel","Next"],n:"<b>Choose a disk (answer 5).</b> A card per disk: name, size, what is on it, how full it is. One disk is already chosen. Never the stick R5 runs from."},
+ n2b:{b:"n2b",h:"Choose a partition",p:"Install R5 Operating System",st:1,f:["Back","Cancel","Next"],n:"<b>Choose a partition (answer 24).</b> A card per partition. Partitions in use are gray. \"Change partitions…\" opens DriveSetup; the cards are read again when it closes."},
+ n2c:{b:"n2c",h:"Choose a default operating system",p:"Install R5 Operating System",st:1,f:["Back","Cancel","Next"],n:"<b>Default system (B6-B8, 7 Dec).</b> Only next to another system (first version: gray). A card per system found in the firmware entries, names tidied. What started until now is chosen."},
+ n3:{b:"n3",h:"Create your account",p:"Install R5 Operating System",st:2,f:["Back","Cancel","Next"],n:"<b>Create your account (T14).</b> Your name, Username (suggested, editable), Password with the show button and the strength bar, Confirm password."},
+ n4:{b:"n4",h:"Check and install",p:"Install R5 Operating System",st:3,f:["Back","Cancel*","Install"],n:"<b>Check and install (T5, T10, T13).</b> All choices, each with Change. The backup tick turns Install on. Cancel is the default button."},
+ n4a:{b:"n4",alert:1,h:"Check and install",p:"Install R5 Operating System",st:3,f:["Back","Cancel","Install"],n:"<b>Erase alert (T9, T13).</b> A consent as Windows does: the red \"Erase and install\" works only when \"I understand…\" is ticked. Cancel is the default button."},
+ n5:{b:"n5",h:"Installing R5 Operating System",p:"Install R5 Operating System",st:4,f:["","","Stop~"],n:"<b>Installing (T7, T15, 7 Dec).</b> The wave pebble in the middle pulses as the start splash does: 100 % to 55 % and back every 1.6 s, no scaling (CompositorAnimations.cpp). In Safe mode it stands still. The bar and the time left at the bottom. Stop asks first."},
+ n5e:{b:"n5e",h:"R5 couldn't be installed",p:"Install R5 Operating System",st:4,f:["Save log","Restart","Try again"],n:"<b>Failed (answer 16, T12).</b> Calm and honest: what happened, what it means for the disk and the stick, what to do; the technical line small below."},
+ n6:{b:"n6",h:"R5 Operating System is installed",p:"Install R5 Operating System",st:5,f:["","","Restart now"],n:"<b>Done (T7, T11, answer 27).</b> Until BootNext exists (step 3) it waits for the stick to be taken out, then restarts at once. The 10-second countdown comes with step 3."},
+ n7:{boot:1,n:"<b>Boot menu (answer 22, B1-B5).</b> Advanced options… holds: previous state…, Safe mode, Safe mode options…, Debug options…, Back. With Windows on the disk: shown for 5 seconds. With only R5: not shown; hold Space or Esc, and then it has no Windows line and no countdown. Dark text, works without a graphics driver."}
+};
+const steps=["How","Disk","Account","Check","Install"];
+const desk=document.getElementById('desk');
+const newParts=['pill','panel'];
+function show(id){
+ const s=S[id];
+ document.querySelectorAll('[data-s]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===id));
+ document.getElementById('note').innerHTML=s.n;
+ document.querySelectorAll('.screen').forEach(e=>e.classList.remove('on'));
+ const isNew=!s.today;
+ newParts.forEach(p=>document.getElementById(p).style.display=isNew?'':'none');
+ if(s.today){document.getElementById(id).classList.add('on');return;}
+ if(s.boot){document.getElementById('n7').classList.add('on');return;}
+ document.getElementById('b-'+s.b).classList.add('on');
+ if(s.menu){const pm=document.getElementById('pmenu');pm.style.right=(14+document.getElementById('pill').offsetWidth+8)+'px';pm.classList.add('on');document.getElementById('pebbleBtn').classList.add('open');}
+ else document.getElementById('pebbleBtn').classList.remove('open');
+ if(s.alert)document.getElementById('alert').classList.add('on');
+ document.getElementById('h1').textContent=s.h;document.getElementById('hp').textContent=s.p;
+ document.getElementById('steps').innerHTML=steps.map((t,i)=>`<span class="${i<s.st?'done':i===s.st?'cur':''}">${i+1} ${t}</span>`).join('');
+ const f=s.f;let h='';
+ if(f[0])h+=`<button class="btn">${f[0]}</button>`;
+ h+='<span class="grow"></span>';
+ if(f[1])h+=`<button class="btn${f[1].endsWith('*')?' def':''}">${f[1].replace('*','')}</button>`;
+ if(f[2]){const t=f[2],gray=t.endsWith('~');h+=`<button class="btn ${gray?'':'accent'}">${t.replace('~','')}</button>`;}
+ document.getElementById('foot').innerHTML=h;
+}
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>show(b.dataset.s));
+let look='r5';
+function mode(c,id){desk.className='desk '+c+(look==='r5'?' r5':'');['b-glass','b-classic'].forEach(x=>document.getElementById(x).setAttribute('aria-pressed',x===id));}
+document.getElementById('b-glass').onclick=()=>mode('glass','b-glass');
+document.getElementById('b-classic').onclick=()=>mode('classic','b-classic');
+function setLook(l){look=l;desk.classList.toggle('r5',l==='r5');document.getElementById('b-r5').setAttribute('aria-pressed',l==='r5');document.getElementById('b-modern').setAttribute('aria-pressed',l!=='r5');}
+document.getElementById('b-r5').onclick=()=>setLook('r5');
+document.getElementById('b-modern').onclick=()=>setLook('modern');
+show('n1');
+// A link such as installer.html#n4a-safe shows one screen alone, as in screens/ (glass or safe).
+(function(){const m=location.hash.match(/^#(\w+)-(glass|safe)$/);if(!m||!S[m[1]])return;
+ document.body.classList.add('shot');show(m[1]);if(m[2]==='safe')mode('classic','b-classic');else mode('glass','b-glass');})();
+</script>
+<style>.shot .bar,.shot #note{display:none!important}.shot *{animation:none!important}.shot .desk{margin:0!important}</style>
+</body>
+</html>

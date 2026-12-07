@@ -1,8 +1,19 @@
 # R5 installer: design and technical design
 
-Design only, 7 Dec 2026. Nothing here is built. The owner's choices of 23 Nov 2026 are in `docs/design/INSTALL-UPDATE.md`; the answers of 7 Dec 2026 below win where they differ (one is different: the layout). The mockup is `generated/installer-design/installer.html` (kept outside git): today's screens, every new screen, glass on and off, the pill, the erase alert and the boot menu.
+Design only, 7 Dec 2026. Nothing here is built. The owner's choices of 23 Nov 2026 are in `docs/design/INSTALL-UPDATE.md`; the answers of 7 Dec 2026 below win where they differ (one is different: the layout). The mockup is `docs/design/installer-mockup/installer.html`: today's screens, every new screen, glass and Safe mode, the pill, the erase alert and the boot menu.
 
 Every fact below carries a file. "Not found" means a search of `origin/main` at `a8427d41a4b` found nothing; it does not mean it cannot exist.
+
+## 0. The mockup is the specification (owner, 7 Dec 2026)
+
+The installer is built **exactly as the mockup** `docs/design/installer-mockup/installer.html`, screen for screen. The owner accepts no differences.
+
+- **What must match:** every screen and the order of the screens; every text, word for word, with its capitals and punctuation; the layout, sizes, spacing and alignment; the colours; square corners ("R5 (square)"); the glass panel and the Safe mode panel; the pill (top right, floating, its items and its menu); the pulsing pebble (100 % to 55 %, 1.6 s); the erase alert; the boot menu.
+- **Every screen has a picture:** `docs/design/installer-mockup/screens/`, one PNG per screen in the normal look (glass, with a supported GPU and with Skia CPU alike) and in the Safe mode fallback; the list is in that folder's README. The picture and the HTML show the same; a screenshot of the code is compared with them.
+- **What is not built:** the "Today" screens (they show the current installer), the "R5 Modern (round)" toggle (only to compare), and the gray bar with the buttons and the note at the top of the mockup page.
+- **A difference is a stop, not a choice.** When the code cannot match the mockup (a control R5 cannot draw this way, a size that does not fit, a text that does not fit), the builder stops and asks the owner, with a screenshot next to the mockup. The builder never decides a difference on their own, also not a "small" one. An answer of the owner is added to this document and to the mockup, so the two stay the same.
+- **Each step checks it.** Every PR of section 6 adds, for each screen it changes, a QEMU screenshot next to the same mockup screen (glass, and Safe mode for the plain panel). The lead compares them before the review. A difference that the owner has not approved means the PR is not done.
+- **The mockup changes first.** A later change to the installer's look or texts goes into the mockup and this document first, with the owner's yes, and only then into the code.
 
 ## 1. Today
 
