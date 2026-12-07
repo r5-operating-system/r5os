@@ -5,7 +5,7 @@
 # The PDF translator in QEMU (docs/design/TRACKER-2027.md, section 4, #4903):
 # a folder with test PDFs (scripts/pdf-test-files.py) shows first-page
 # thumbnails with the red PDF label, Quick Preview and ShowImage show the
-# page, ShowImage turns to page 2, and the broken files crash nothing but,
+# page, ShowImage turns to page 2 (Cmd+Right), and the broken files crash nothing but,
 # at most, the thumbnail helper.
 #   py scripts/pdf-test-files.py OUT/pdftest.tar
 #   TRTEST_GUEST=scripts/pdf-thumbnails-guest.sh \
@@ -26,6 +26,20 @@ title() {
 	[ -n "$t" ] && echo "$t" || echo "(no window)"
 }
 alive() { if hey $1 get Window 0 > /dev/null 2>&1; then echo alive; else echo gone; fi; }
+# Quit a program; a program that does not answer (an alert open) is killed
+# after 5 seconds, so the checks at the end always run.
+stop() {
+	hey $2 quit > /dev/null 2>&1 &
+	h=$!
+	i=0
+	while kill -0 $1 2> /dev/null && [ $i -lt 5 ]; do sleep 1; i=$((i + 1)); done
+	if kill -0 $1 2> /dev/null; then
+		note "$3: quit did not answer in 5 s, killed"
+		kill -9 $1 2> /dev/null
+	fi
+	kill -9 $h 2> /dev/null
+	sleep 1
+}
 
 say start
 n=0
@@ -43,9 +57,11 @@ note "translator: $(ls -l /boot/system/add-ons/Translators/PDFTranslator 2>&1)"
 
 # ---- the folder: thumbnails with the label ------------------------------
 open $d; sleep 6
-# Window > Icon view, then bigger icons (Cmd +), four steps
+# A large window, Window > Icon view, then bigger icons (Cmd +), three steps
+hey $T set Frame of Window pdf to "BRect(40,40,1000,700)" >> "$out/notes.txt" 2>&1
+sleep 2
 say "keys alt 1"; sleep 2
-for i in 1 2 3 4; do say "keys alt kp_add"; sleep 2; done
+for i in 1 2 3; do say "keys alt kp_add"; sleep 2; done
 sleep 30
 shot pdf-folder
 for f in $d/*; do
@@ -56,31 +72,37 @@ note "thumbnailer: $(ps | grep -c '[r]5_thumbnailer') running"
 
 # ---- Quick Preview: the first page -------------------------------------
 /boot/system/apps/QuickPreview $d/a-poster.pdf > /dev/null 2>&1 &
+p=$!
 sleep 8
 note "quick preview: $(title $QP)"
 shot pdf-quickpreview
-hey $QP quit > /dev/null 2>&1; sleep 3
+stop $p $QP "quick preview"
 
 # ---- ShowImage: page 1, then page 2 ------------------------------------
 /boot/system/apps/ShowImage $d/b-two-pages.pdf > /dev/null 2>&1 &
+p=$!
 sleep 8
 note "showimage: $(title $SI)"
 shot pdf-showimage-1
-say "key pgdn"; sleep 4
-note "showimage after Page Down: $(title $SI)"
+# Next page in ShowImage is Cmd+Right (Page Down is not bound)
+say "keys alt right"; sleep 5
+note "showimage after Cmd+Right: $(title $SI)"
 shot pdf-showimage-2
-hey $SI quit > /dev/null 2>&1; sleep 3
+stop $p $SI "showimage"
 
 # ---- the broken files in Quick Preview and ShowImage --------------------
 /boot/system/apps/QuickPreview $d/c-broken.pdf > /dev/null 2>&1 &
+p=$!
 sleep 6
 note "quick preview, broken: $(title $QP), $(alive $QP)"
 shot pdf-broken-quickpreview
-hey $QP quit > /dev/null 2>&1; sleep 2
+stop $p $QP "quick preview, broken"
 /boot/system/apps/ShowImage $d/d-cut.pdf > /dev/null 2>&1 &
+p=$!
 sleep 6
 note "showimage, cut: $(title $SI), $(alive $SI)"
-hey $SI quit > /dev/null 2>&1; sleep 2
+shot pdf-cut-showimage
+stop $p $SI "showimage, cut"
 
 note "tracker: $(alive $T)"
 r=0
