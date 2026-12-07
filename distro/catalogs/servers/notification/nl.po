@@ -20,12 +20,10 @@ msgctxt "NotificationView"
 msgid "now"
 msgstr "nu"
 
-#, fuzzy
 msgctxt "NotificationServer"
 msgid "%app% was closed because the computer ran out of memory."
 msgstr "%app% is gesloten omdat de computer geen geheugen meer had."
 
-#, fuzzy
 msgctxt "NotificationServer"
 msgid "Out of memory"
 msgstr "Geheugen vol"
@@ -34,7 +32,6 @@ msgctxt "NotificationWindow"
 msgid "Warning"
 msgstr "Waarschuwing"
 
-#, fuzzy
 msgctxt "NotificationServer"
 msgid "An application"
 msgstr "Een programma"
