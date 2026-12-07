@@ -9,7 +9,9 @@
 #
 # apply-overlay.sh calls "tree-owner.sh begin" before it copies and
 # "tree-owner.sh end" after. end records which paths of the tree the apply
-# wrote (changed or new, by change time). begin, when the last apply came
+# wrote (changed or new, by change time), with their content hash, and
+# keeps the old time of a path whose content did not change (see end).
+# begin, when the last apply came
 # from another worktree, puts those paths back as they are in the Haiku
 # git HEAD of the tree (a tracked file) or removes them (a new file).
 # Only paths that an apply wrote are touched; nothing else in the tree is.
@@ -70,18 +72,101 @@ end)
 	# source's modification time. When another worktree built here in
 	# between, its objects are newer than this worktree's older files, and
 	# jam kept them (libr5icons.so without r5_level_glyph_draw, so libr5wifi
-	# and libr5bt failed to link). After a change of owner every path this
-	# apply wrote gets the time of now, so jam builds it again. With the
-	# same owner nothing changes, so a build stays incremental.
-	if [ "$prev" != "$OWNER" ] && [ -s "$STATE/new" ]; then
-		tr '\n' '\0' < "$STATE/new" | xargs -0 -r touch -m -c --
-		echo "tree-owner: $(wc -l < "$STATE/new") paths touched after a change of owner" >&2
-	fi
+	# and libr5bt failed to link). Since then every path an apply writes
+	# after a change of owner got the time of now, so almost every build
+	# was a full one (13,881 targets, 10 minutes instead of 3), because
+	# several sessions build in turn.
+	#
+	# 7 Dec 2026: compare content instead. end records, for every path in
+	# the record, its SHA-1 and its modification time (the file "hashes").
+	# jam runs right after end, so the objects in the tree are built from
+	# exactly that content, at that time or later. At the next end, each
+	# path this apply wrote:
+	#   - with the same content as recorded gets the recorded time back:
+	#     the tree is then exactly as the last build saw it, so jam does
+	#     not build it again (begin and the apply rewrote it, with a new
+	#     or an old time, but the bytes are the same);
+	#   - with other content, or with no record, gets the time of now, so
+	#     it is newer than every object built from the old content. That
+	#     is the 16 Nov guarantee, now also for the same owner.
+	# A path that begin put back to HEAD and this apply did not write again
+	# got the time of now from git restore, so it is built again too.
+	# jam-r5-raw.sh writes r5_os_version.h, r5_whatsnew.txt and
+	# AboutSystem.rdef after end, always with the time of now, so the
+	# record of those three may be older than what jam saw without harm.
+	# Hashing the ~2,400 recorded paths takes about a second; this was
+	# chosen over comparing in every apply-*.py, which would mean changing
+	# some 60 scripts and every copy in them.
+	python3 - "$STATE" "$TREE" <<'PY'
+import hashlib, os, sys, time
+
+state, tree = sys.argv[1], sys.argv[2]
+os.chdir(tree)
+
+def sha1(path):
+	h = hashlib.sha1()
+	with open(path, "rb") as f:
+		for block in iter(lambda: f.read(1 << 20), b""):
+			h.update(block)
+	return h.hexdigest()
+
+recorded = {}
+try:
+	with open(os.path.join(state, "hashes"), encoding="utf-8") as f:
+		for line in f:
+			digest, mtime, path = line.rstrip("\n").split("\t", 2)
+			recorded[path] = (digest, int(mtime))
+except FileNotFoundError:
+	pass
+
+now = time.time_ns()
+kept = touched = 0
+with open(os.path.join(state, "new"), encoding="utf-8") as f:
+	written = [line.rstrip("\n") for line in f if line.strip()]
+for path in written:
+	if os.path.islink(path) or not os.path.isfile(path):
+		if os.path.exists(path):
+			os.utime(path)
+			touched += 1
+		continue
+	st = os.stat(path)
+	old = recorded.get(path)
+	if old is not None and old[0] == sha1(path):
+		if st.st_mtime_ns != old[1]:
+			os.utime(path, ns=(st.st_atime_ns, old[1]))
+		kept += 1
+	else:
+		os.utime(path, ns=(st.st_atime_ns, now))
+		touched += 1
+print(f"tree-owner: {touched} paths changed (time now), "
+	f"{kept} unchanged (time of the last build)", file=sys.stderr)
+PY
 	if [ "$prev" = "$OWNER" ] && [ -f "$STATE/files" ]; then
 		cat "$STATE/files" >> "$STATE/new"
 	fi
 	LC_ALL=C sort -u "$STATE/new" > "$STATE/files"
 	rm -f "$STATE/new"
+	# The content and time jam will see, for the next end to compare.
+	python3 - "$STATE" "$TREE" <<'PY'
+import hashlib, os, sys
+
+state, tree = sys.argv[1], sys.argv[2]
+os.chdir(tree)
+out = os.path.join(state, "hashes")
+with open(os.path.join(state, "files"), encoding="utf-8") as f, \
+		open(out + ".tmp", "w", encoding="utf-8") as o:
+	for line in f:
+		path = line.rstrip("\n")
+		if not path or "\t" in path or os.path.islink(path) \
+				or not os.path.isfile(path):
+			continue
+		h = hashlib.sha1()
+		with open(path, "rb") as g:
+			for block in iter(lambda: g.read(1 << 20), b""):
+				h.update(block)
+		o.write(f"{h.hexdigest()}\t{os.stat(path).st_mtime_ns}\t{path}\n")
+os.replace(out + ".tmp", out)
+PY
 	printf '%s\n' "$OWNER" > "$STATE/owner"
 	echo "tree-owner: $(wc -l < "$STATE/files") paths recorded for $OWNER" >&2
 	;;
