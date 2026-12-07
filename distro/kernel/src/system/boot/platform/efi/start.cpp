@@ -33,6 +33,11 @@
 #include "load_options.h"
 #include "mmu.h"
 #include "quirks.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "r5_other_systems.h"
+// SPDX-SnippetEnd
 #include "serial.h"
 #include "smp.h"
 #include "timer.h"
@@ -252,6 +257,13 @@ efi_main(efi_handle image, efi_system_table *systemTable)
 	serial_enable();
 
 	sBootOptions = get_loader_boot_options() | console_check_boot_keys();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: with Windows on the disk the boot menu opens by itself (row 22 of
+	// docs/design/INSTALLER.md, section 2)
+	sBootOptions |= r5_other_systems_boot_options(sBootOptions);
+	// SPDX-SnippetEnd
 
 	// disable apm in case we ever load a 32-bit kernel...
 	gKernelArgs.platform_args.apm.version = 0;
