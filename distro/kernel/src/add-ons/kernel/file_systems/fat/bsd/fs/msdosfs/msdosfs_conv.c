@@ -598,17 +598,49 @@ int
 winChkName(struct mbnambuf *nbp, const u_char *un, size_t unlen, int chksum,
     struct msdosfsmount *pmp)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return r5_winChkNameStored(nbp, un, unlen, chksum, pmp, NULL, 0);
+}
+
+
+/*
+ * R5: winChkName, which also copies the long name it compared against into
+ * stored (when stored is not NULL). stored gets the same text a directory
+ * read shows for this long name, or "" if there is none.
+ */
+int
+r5_winChkNameStored(struct mbnambuf *nbp, const u_char *un, size_t unlen, int chksum,
+    struct msdosfsmount *pmp, char *stored, size_t storedSize)
+{
+	// SPDX-SnippetEnd
 	// Haiku port: uses Haiku's struct dirent, which is a flexible struct and has no d_namlen.
 	size_t len;
 	uint16_t c1[2], c2[2];
 		// Haiku port: support two-unit UTF-16 characters.
 	u_char* np;
 	struct dirent* dirbuf = (struct dirent*)alloca(sizeof(struct dirent) + MAXNAMLEN + 1);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (stored != NULL && storedSize > 0)
+		stored[0] = '\0';
+	// SPDX-SnippetEnd
 	/*
 	 * We already have winentry in *nbp.
 	 */
 	if (!mbnambuf_flush(nbp, dirbuf) || (len = strlen(dirbuf->d_name)) == 0)
 		return -1;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (stored != NULL && storedSize > len) {
+		memcpy(stored, dirbuf->d_name, len);
+		stored[len] = '\0';
+	}
+	// SPDX-SnippetEnd
 
 #ifdef MSDOSFS_DEBUG
 	printf("winChkName(): un=%s:%zu,d_name=%s:%d\n", un, unlen,

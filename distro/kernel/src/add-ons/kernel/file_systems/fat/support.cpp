@@ -165,9 +165,14 @@ is_filename_legal(const char* name, bool permissive, bool* strictlyLegal)
 	if (nameLength <= 0)
 		return false;
 
-	// names with only an extension are not allowed
-	if (strrchr(name, '.') == name)
-		return false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A name may start with a dot (".DS_Store", ".Trashes"). That is not legal as an 8.3 short
+	// name, but such a name gets a long name entry and a generated short name (unix2dosfn drops
+	// the leading dot), as on Windows and Linux. "." and ".." are refused below, because they
+	// hold nothing but dots (#4949).
+	// SPDX-SnippetEnd
 
 	// utf8_to_winentry will trim trailing dots and spaces from the FAT longname
 	// but it does expect there to be something there other than dots and spaces.
