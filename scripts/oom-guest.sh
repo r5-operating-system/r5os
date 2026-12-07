@@ -44,6 +44,30 @@ if [ -n "$HUGE" ]; then
 	say "huge exit status $?"
 fi
 
+# Protected-holder test (oom-measure.py --protected-hog): small teams that
+# keep their memory, started before the hog. The kernel setting
+# r5_oom_test_protect protects the hog (oom_hog) but not these (oom_small).
+SMALLS=$(cat "$DIR/smalls" 2>/dev/null)
+SMALL_MB=$(cat "$DIR/small_mb" 2>/dev/null)
+SMALL_PIDS=""
+if [ -n "$SMALLS" ] && [ "$SMALLS" -gt 0 ]; then
+	cp "$DIR/oom_hog" "$DIR/oom_small"
+	n=1
+	while [ "$n" -le "$SMALLS" ]; do
+		"$DIR/oom_small" "$SMALL_MB" 0 hold > "$DIR/small$n.txt" 2>&1 &
+		SMALL_PIDS="$SMALL_PIDS $!"
+		n=$((n + 1))
+	done
+	tries=0
+	while [ "$tries" -lt 120 ]; do
+		ready=$(cat "$DIR"/small*.txt 2>/dev/null | grep -c 'limit reached')
+		[ "$ready" -ge "$SMALLS" ] && break
+		sleep 1
+		tries=$((tries + 1))
+	done
+	say "small teams ready: $ready of $SMALLS, $SMALL_MB MB each"
+fi
+
 HOGS=$(cat "$DIR/hogs" 2>/dev/null)
 [ -n "$HOGS" ] || HOGS=1
 PIDS=""
@@ -78,6 +102,16 @@ grep 'R5 out of memory' /var/log/syslog 2>/dev/null \
 	| while IFS= read -r line; do say "syslog: $line"; done
 closed=$(grep -c 'R5 out of memory: .*closed team' /var/log/syslog 2>/dev/null)
 say "closed teams: $closed"
+if [ -n "$SMALL_PIDS" ]; then
+	alive=0
+	for pid in $SMALL_PIDS; do
+		kill -0 "$pid" 2>/dev/null && alive=$((alive + 1))
+	done
+	say "small teams alive: $alive of $SMALLS"
+	for pid in $SMALL_PIDS; do
+		kill "$pid" 2>/dev/null
+	done
+fi
 
 AS_NOW=$(team_of servers/app_server)
 if [ -n "$AS_NOW" ] && [ "$AS_NOW" = "$AS_FIRST" ]; then
