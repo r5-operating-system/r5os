@@ -113,6 +113,8 @@ def install_kernel_sources() -> None:
         "src/system/boot/platform/efi/mmu.cpp",
         "src/system/boot/platform/efi/debug.cpp",
         "src/system/boot/platform/efi/start.cpp",
+        # R5: UEFI default screen mode = EDID preferred / firmware mode
+        "src/system/boot/platform/efi/video.cpp",
         "src/system/kernel/debug/debug.cpp",
         # R5: AHCI fast empty-port reset and 64-bit DMA when CAP.S64A is set
         "src/add-ons/kernel/busses/scsi/ahci/ahci.c",
