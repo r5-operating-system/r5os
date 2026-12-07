@@ -1405,8 +1405,7 @@ TBarApp::ArgvReceived(int32 argc, char** argv)
 	if (!installer)
 		return;
 	R5Deskbar::SetInstallerWelcome(welcome);
-	syslog(LOG_INFO, "Deskbar: pill switched to the %s items
-",
+	syslog(LOG_INFO, "Deskbar: pill switched to the %s items\n",
 		welcome ? "welcome screen's" : "installer's");
 	// the language item may be gray from the installer's last state
 	PostMessage(kRealignReplicants);

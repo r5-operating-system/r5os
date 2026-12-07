@@ -149,8 +149,7 @@ BootPromptApp::MessageReceived(BMessage* message)
 				fHandOver = new BMessageRunner(BMessenger(this), &timeout,
 					kHandOverTimeout, 1);
 				syslog(LOG_INFO, "FirstBootPrompt: waiting for the "
-					"installer's window
-");
+					"installer's window\n");
 				break;
 			}
 // SPDX-SnippetEnd
@@ -164,16 +163,14 @@ BootPromptApp::MessageReceived(BMessage* message)
 			if (fHandOver == NULL)
 				break;
 			syslog(LOG_INFO, "FirstBootPrompt: the installer's window is "
-				"on screen, the welcome screen quits
-");
+				"on screen, the welcome screen quits\n");
 			PostMessage(B_QUIT_REQUESTED);
 			break;
 
 		case MSG_HAND_OVER_TIMEOUT:
 			syslog(LOG_WARNING, "FirstBootPrompt: no installer window "
 				"after %d seconds (installer %s), the welcome screen "
-				"quits
-", (int)(kHandOverTimeout / 1000000),
+				"quits\n", (int)(kHandOverTimeout / 1000000),
 				be_roster->IsRunning("application/x-vnd.Haiku-Installer")
 					? "still running" : "not running");
 			PostMessage(B_QUIT_REQUESTED);
@@ -248,16 +245,14 @@ BootPromptApp::_StartPill()
 	if (find_directory(B_SYSTEM_DIRECTORY, &path) != B_OK
 		|| path.Append("Deskbar") != B_OK
 		|| get_ref_for_path(path.Path(), &ref) != B_OK) {
-		syslog(LOG_ERR, "FirstBootPrompt: no Deskbar for the pill
-");
+		syslog(LOG_ERR, "FirstBootPrompt: no Deskbar for the pill\n");
 		return;
 	}
 	const char* args[] = { R5_INSTALLER_DESKBAR_ARGUMENT,
 		R5_INSTALLER_WELCOME_ARGUMENT };
 	status_t status = be_roster->Launch(&ref, 2, args);
 	if (status != B_OK && status != B_ALREADY_RUNNING) {
-		syslog(LOG_ERR, "FirstBootPrompt: the pill did not start: %s
-",
+		syslog(LOG_ERR, "FirstBootPrompt: the pill did not start: %s\n",
 			strerror(status));
 	}
 }
@@ -275,11 +270,9 @@ BootPromptApp::_QuitPill()
 	}
 	if (be_roster->IsRunning(kDeskbarSignature)) {
 		syslog(LOG_ERR, "FirstBootPrompt: the pill is still running after "
-			"%d seconds; the session's Deskbar cannot start
-",
+			"%d seconds; the session's Deskbar cannot start\n",
 			(int)(kPillQuitTries / 10));
 	} else
-		syslog(LOG_INFO, "FirstBootPrompt: the pill quit before Try R5
-");
+		syslog(LOG_INFO, "FirstBootPrompt: the pill quit before Try R5\n");
 }
 // SPDX-SnippetEnd
