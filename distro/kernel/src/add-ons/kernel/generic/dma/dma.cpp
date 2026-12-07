@@ -26,7 +26,6 @@
 #include <KernelExport.h>
 #include <bus/PCI.h>
 #include <device_manager.h>
-#include <driver_settings.h>
 
 #include <r5_iommu.h>
 #include <safemode.h>
@@ -162,58 +161,33 @@ dma_get_node_device(device_node* node, dma_device* _device)
 	if (sDeviceManager == NULL)
 		return B_NOT_SUPPORTED;
 
-	// Walk up to the nearest node the PCI bus manager registered: that is
-	// the function that does the DMA (the NVMe controller for its disk,
-	// the card reader for an MMC card). The walk stops at the root:
-	// get_parent_node() must not be called on it (Haiku's acquires the
-	// parent without a NULL check).
-	device_node* root = sDeviceManager->get_root_node();
-	device_node* current = node;
-	device_node* acquired = NULL;
-	status_t status = B_NAME_NOT_FOUND;
-	while (current != NULL) {
-		const char* bus;
-		uint8 pciBus, pciDevice, pciFunction;
-		if (sDeviceManager->get_attr_string(current, B_DEVICE_BUS, &bus,
-				false) == B_OK
-			&& strcmp(bus, "pci") == 0
-			&& sDeviceManager->get_attr_uint8(current, B_PCI_DEVICE_BUS,
-				&pciBus, false) == B_OK
-			&& sDeviceManager->get_attr_uint8(current, B_PCI_DEVICE_DEVICE,
-				&pciDevice, false) == B_OK
-			&& sDeviceManager->get_attr_uint8(current, B_PCI_DEVICE_FUNCTION,
-				&pciFunction, false) == B_OK) {
-			// The PCI bus manager stores the domain as uint8, the header
-			// documents uint32: accept both.
-			uint32 domain = 0;
-			uint8 domain8;
-			if (sDeviceManager->get_attr_uint8(current, B_PCI_DEVICE_DOMAIN,
-					&domain8, false) == B_OK) {
-				domain = domain8;
-			} else {
-				sDeviceManager->get_attr_uint32(current, B_PCI_DEVICE_DOMAIN,
-					&domain, false);
-			}
-			status = dma_get_pci_device(domain, pciBus, pciDevice,
-				pciFunction, _device);
-			break;
-		}
-
-		if (current == root || root == NULL)
-			break;
-
-		device_node* parent = sDeviceManager->get_parent_node(current);
-		if (acquired != NULL)
-			sDeviceManager->put_node(acquired);
-		acquired = parent;
-		current = parent;
+	// The PCI bus manager sets the B_PCI_DEVICE_* attributes only on the
+	// nodes it registers; a recursive read finds them on the nearest one
+	// above the node: the function that does the DMA (the NVMe controller
+	// for its disk, the card reader for an MMC card).
+	uint8 bus, device, function;
+	if (sDeviceManager->get_attr_uint8(node, B_PCI_DEVICE_BUS, &bus, true)
+			!= B_OK
+		|| sDeviceManager->get_attr_uint8(node, B_PCI_DEVICE_DEVICE, &device,
+			true) != B_OK
+		|| sDeviceManager->get_attr_uint8(node, B_PCI_DEVICE_FUNCTION,
+			&function, true) != B_OK) {
+		return B_NAME_NOT_FOUND;
 	}
 
-	if (acquired != NULL)
-		sDeviceManager->put_node(acquired);
-	if (root != NULL)
-		sDeviceManager->put_node(root);
-	return status;
+	// The PCI bus manager stores the domain as uint8, the header documents
+	// uint32: accept both.
+	uint32 domain = 0;
+	uint8 domain8;
+	if (sDeviceManager->get_attr_uint8(node, B_PCI_DEVICE_DOMAIN, &domain8,
+			true) == B_OK) {
+		domain = domain8;
+	} else {
+		sDeviceManager->get_attr_uint32(node, B_PCI_DEVICE_DOMAIN, &domain,
+			true);
+	}
+
+	return dma_get_pci_device(domain, bus, device, function, _device);
 }
 
 
@@ -313,45 +287,29 @@ dma_map_buffer(dma_device device, team_id team, const void* address,
 		|| _numEntries == NULL || *_numEntries == 0 || !valid_flags(flags))
 		return B_BAD_VALUE;
 
-	const uint32 capacity = *_numEntries;
+	// The physical runs in one call, written into the caller's table
+	// (dma_segment has the layout of physical_entry); then each run is
+	// mapped in place. B_BUFFER_OVERFLOW: the table is too small.
+	static_assert(sizeof(dma_segment) == sizeof(physical_entry)
+		&& offsetof(dma_segment, size) == offsetof(physical_entry, size),
+		"dma_segment must match physical_entry");
+	physical_entry* runs = (physical_entry*)table;
+	uint32 count = *_numEntries;
+	status_t status = get_memory_map_etc(team, address, numBytes, runs,
+		&count);
+	if (status != B_OK) {
+		*_numEntries = 0;
+		return status;
+	}
+
 	uint32 used = 0;
-	addr_t base = (addr_t)address;
-	size_t left = numBytes;
-	status_t status = B_OK;
-
-	while (left > 0) {
-		if (used == capacity) {
-			status = B_BUFFER_OVERFLOW;
-			break;
-		}
-
-		// One run at a time, like DMAResource: get_memory_map_etc() fills
-		// the first physically contiguous run and says B_BUFFER_OVERFLOW
-		// when there is more.
-		physical_entry entry;
-		uint32 entries = 1;
-		status = get_memory_map_etc(team, (const void*)base, left, &entry,
-			&entries);
-		if ((status != B_OK && status != B_BUFFER_OVERFLOW) || entries != 1
-			|| entry.size == 0) {
-			if (status == B_OK || status == B_BUFFER_OVERFLOW)
-				status = B_ERROR;
-			break;
-		}
-		status = B_OK;
-
-		size_t size = (size_t)min_c((phys_size_t)left, entry.size);
+	for (; used < count; used++) {
 		generic_addr_t deviceAddress;
-		status = dma_map_physical(device, entry.address, size, flags,
-			&deviceAddress);
+		status = dma_map_physical(device, runs[used].address,
+			(size_t)runs[used].size, flags, &deviceAddress);
 		if (status != B_OK)
 			break;
-
 		table[used].address = deviceAddress;
-		table[used].size = size;
-		used++;
-		base += size;
-		left -= size;
 	}
 
 	if (status != B_OK) {
@@ -361,7 +319,7 @@ dma_map_buffer(dma_device device, team_id team, const void* address,
 		return status;
 	}
 
-	*_numEntries = used;
+	*_numEntries = count;
 	return B_OK;
 }
 

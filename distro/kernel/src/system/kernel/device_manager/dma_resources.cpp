@@ -865,6 +865,17 @@ DMAResource::RecycleBuffer(DMABuffer* buffer)
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	_Recycle(buffer);
+}
+
+
+/*!	The body of RecycleBuffer(), also used by _TranslateFailed(): unmaps
+	\a buffer and puts it and its bounce buffer back on their lists.
+	Called with fLock held.
+*/
+void
+DMAResource::_Recycle(DMABuffer* buffer)
+{
 	_UnmapVecs(*buffer);
 	// SPDX-SnippetEnd
 	fDMABuffers.Add(buffer);
@@ -976,18 +987,15 @@ status_t
 DMAResource::_TranslateFailed(DMABuffer* buffer, IOOperation* operation,
 	status_t error)
 {
-	_UnmapVecs(*buffer);
-
+	// The bounce buffer was taken from the list only when the operation
+	// uses it; otherwise it was only looked at and must not be added twice.
+	if (operation == NULL || !operation->UsesBounceBuffer())
+		buffer->SetBounceBuffer(NULL);
 	if (operation != NULL) {
-		// The bounce buffer was taken from the list only when the operation
-		// uses it; otherwise it was only looked at.
-		if (operation->UsesBounceBuffer() && buffer->BounceBuffer() != NULL)
-			fBounceBuffers.Add(buffer->BounceBuffer());
 		operation->SetBuffer(NULL);
 		operation->SetUsesBounceBuffer(false);
 	}
-	buffer->SetBounceBuffer(NULL);
-	fDMABuffers.Add(buffer);
+	_Recycle(buffer);
 	return error;
 }
 

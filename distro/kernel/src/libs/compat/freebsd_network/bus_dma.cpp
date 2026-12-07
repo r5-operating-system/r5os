@@ -26,6 +26,12 @@ phys_addr_t vm_page_max_address();
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 #include <DMA.h>
+#include <util/AutoLock.h>
+
+extern "C" {
+#	include "device.h"
+		// MAX_DEVICES
+}
 // SPDX-SnippetEnd
 
 
@@ -221,8 +227,8 @@ struct root_tag_entry {
 	bus_dma_tag_t	tag;
 };
 
-static const int32 kMaxRootTags = 8;
-	// MAX_DEVICES in shared.h: the devices one compat driver can have
+static const int32 kMaxRootTags = MAX_DEVICES;
+	// the devices one compat driver can have
 static root_tag_entry sRootTags[kMaxRootTags];
 static spinlock sRootTagsLock = B_SPINLOCK_INITIALIZER;
 
@@ -246,11 +252,9 @@ extern "C" bus_dma_tag_t
 bus_dma_device_root_tag(device_t device, uint32 domain, uint8 bus,
 	uint8 pciDevice, uint8 function)
 {
-	cpu_status state = disable_interrupts();
-	acquire_spinlock(&sRootTagsLock);
+	InterruptsSpinLocker locker(sRootTagsLock);
 	bus_dma_tag_t tag = _lookup_root_tag(device);
-	release_spinlock(&sRootTagsLock);
-	restore_interrupts(state);
+	locker.Unlock();
 	if (tag != NULL)
 		return tag;
 
@@ -261,8 +265,7 @@ bus_dma_device_root_tag(device_t device, uint32 domain, uint8 bus,
 		return NULL;
 
 	bool stored = false;
-	state = disable_interrupts();
-	acquire_spinlock(&sRootTagsLock);
+	locker.Lock();
 	tag = _lookup_root_tag(device);
 	if (tag == NULL) {
 		for (int32 i = 0; i < kMaxRootTags; i++) {
@@ -275,15 +278,15 @@ bus_dma_device_root_tag(device_t device, uint32 domain, uint8 bus,
 			}
 		}
 	}
-	release_spinlock(&sRootTagsLock);
-	restore_interrupts(state);
+	locker.Unlock();
 
 	if (!stored) {
 		// Another thread was first, or every slot is taken.
 		bus_dma_tag_destroy(created);
 		if (tag == NULL) {
 			dprintf("bus_dma: more than %d devices; %02x:%02x.%x uses "
-				"physical addresses\n", (int)kMaxRootTags, bus, pciDevice, function);
+				"physical addresses\n", (int)kMaxRootTags, bus, pciDevice,
+				function);
 		}
 	}
 	return tag;
@@ -298,8 +301,7 @@ bus_dma_device_root_tag(device_t device, uint32 domain, uint8 bus,
 extern "C" void
 bus_dma_device_deleted(device_t device)
 {
-	cpu_status state = disable_interrupts();
-	acquire_spinlock(&sRootTagsLock);
+	InterruptsSpinLocker locker(sRootTagsLock);
 	bus_dma_tag_t tag = NULL;
 	for (int32 i = 0; i < kMaxRootTags; i++) {
 		if (sRootTags[i].device == device) {
@@ -309,8 +311,7 @@ bus_dma_device_deleted(device_t device)
 			break;
 		}
 	}
-	release_spinlock(&sRootTagsLock);
-	restore_interrupts(state);
+	locker.Unlock();
 
 	if (tag != NULL)
 		bus_dma_tag_destroy(tag);

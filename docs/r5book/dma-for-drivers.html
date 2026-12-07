@@ -76,7 +76,8 @@
 				made.</p></div>
 			<div class="member"><div class="sig">status_t (*get_node_device)(device_node* node, dma_device* _device);</div>
 				<p>The DMA device of a device manager node: the PCI function of that node or of its nearest
-				parent that is one, which is the function that does the DMA. <code class="inline">B_NAME_NOT_FOUND</code>
+				parent that is one (the <code class="inline">B_PCI_DEVICE_*</code> attributes, read
+				recursively), which is the function that does the DMA. <code class="inline">B_NAME_NOT_FOUND</code>
 				when no node up to the root is a PCI function, <code class="inline">B_NOT_SUPPORTED</code> when the
 				device manager is not there.</p></div>
 			<div class="member"><div class="sig">void (*put_device)(dma_device device);</div>

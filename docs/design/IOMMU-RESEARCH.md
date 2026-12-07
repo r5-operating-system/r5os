@@ -285,7 +285,7 @@ The R5 AMD-Vi start compared against the Linux capture of section 7, register by
 
 | Item | Capture | R5 round 1 | Same? |
 |---|---|---|---|
-| IVRS header | 420 bytes, rev 2, `HPQOEM 8A31`, identical in all three boots | Read with `acpi_module_info::get_table("IVRS")`; checksum and length checked; rev 1 and 2 accepted | Same |
+| IVRS header | 420 bytes, rev 2, `HPQOEM 8A31`, identical in all three boots | Read with `acpi_module_info::get_table("IVRS")` and ACPICA's `ACPI_TABLE_IVRS` structures; length checked (ACPICA checked the checksum when it installed the table); rev 1 and 2 accepted | Same |
 | IVinfo `0x00203043` | EFRSup 1, DMA remap opt-in 1, GVA size 2, PA size 48, VA size 64 | Logged. EFRSup selects the IVHD EFR image (below). The opt-in bit asks the OS to turn DMA remapping on early; in pass-through there is nothing to protect yet, so it is only logged | Same (Linux does not act on the opt-in bit for an internal-only machine) |
 | IVHD blocks | 10h, 11h and 40h, all for device 00:00.2, capability 0x40, segment 0, base `0xfdf00000`, unit id 0, flags `0xb0` | **One** unit. Like Linux (`get_highest_supported_ivhd_type`), R5 uses the highest type it understands for each IOMMU device id: 40h. The 10h and 11h blocks are the same unit described for older readers and are skipped | Same |
 | IVHD flags `0xb0` | IotlbSup 1, Coherent 1, PPRSup 1; HtTunEn, PassPW, ResPassPW, Isoc 0 | Copied into Control (8.2) the way Linux does | Same |

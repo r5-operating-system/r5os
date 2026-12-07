@@ -161,6 +161,7 @@ private:
 // SPDX-License-Identifier: MIT
 			status_t			_MapVecs(DMABuffer& buffer, bool write);
 			void				_UnmapVecs(DMABuffer& buffer);
+			void				_Recycle(DMABuffer* buffer);
 			status_t			_TranslateFailed(DMABuffer* buffer,
 									IOOperation* operation, status_t error);
 // SPDX-SnippetEnd

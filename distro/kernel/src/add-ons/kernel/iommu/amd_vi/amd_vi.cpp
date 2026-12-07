@@ -47,6 +47,10 @@
 #include <util/AutoLock.h>
 #include <vm/vm.h>
 
+extern "C" {
+#	include "acpi.h"
+}
+
 
 #define TRACE_ALWAYS(a...)	dprintf("amd_vi: " a)
 
@@ -106,14 +110,11 @@ static const uint32 kStatusEventOverflow	= 1u << 0;
 static const uint64 kFeatureGTSup	= 1ULL << 4;
 static const uint64 kFeatureIASup	= 1ULL << 6;
 
-// IVHD flags
-static const uint8 kIVHDHtTunEn		= 0x01;
-static const uint8 kIVHDPassPW		= 0x02;
-static const uint8 kIVHDResPassPW	= 0x04;
-static const uint8 kIVHDIsoc		= 0x08;
+// IVHD flags: ACPICA's ACPI_IVHD_TT_ENABLE, _PASS_PW, _RES_PASS_PW and
+// _ISOC (actbl2.h); ACPICA has no name for Coherent (bit 5).
 static const uint8 kIVHDCoherent	= 0x20;
 
-// IVinfo
+// IVinfo (ACPI_TABLE_IVRS::Info); ACPICA names only the size fields.
 static const uint32 kIVinfoEFRSup		= 1u << 0;
 static const uint32 kIVinfoDMARemap		= 1u << 1;
 
@@ -133,7 +134,7 @@ static const uint64 kDTEReadAllowed		= 1ULL << 61;
 static const uint64 kDTEWriteAllowed	= 1ULL << 62;
 	// quadword 1: domain id 15:0, SysMgt 41:40 (bits 105:104)
 	// quadword 2: INITPass 56, EIntPass 57, NMIPass 58, Lint0Pass 62,
-	//             Lint1Pass 63 (bits 184..191)
+	//             Lint1Pass 63 (bits 184..191), see apply_setting()
 
 // Pass-through entries all use this domain id, the first one Linux hands
 // out; 0 stays unused.
@@ -157,7 +158,7 @@ struct amd_vi_unit {
 	uint8				ivhdFlags;
 	uint64				base;
 	uint64				efr;
-	const uint8*		entries;
+	const uint8*		entries;		// the IVHD device entries
 	uint32				entriesLength;
 
 	area_id				mmioArea;
@@ -461,45 +462,22 @@ poll_events(void* /*arg*/, int /*iteration*/)
 //	#pragma mark - IVRS
 
 
+/*!	The length of the IVHD device entry, from the two top bits of its type
+	(ACPI_IVHD_ENTRY_LENGTH: 4, 8, 16 or 32 bytes). The HID entry (type
+	F0h) is ACPI_IVRS_DEVICE_HID followed by its UID, UidLength bytes; the
+	length bits do not hold for it.
+*/
 static uint32
 entry_size(const uint8* entry, uint32 left)
 {
-	uint8 type = entry[0];
-	if (type == 0xf0) {
-		// ACPI HID: 22 bytes, then the UID
-		if (left < 22)
+	const ACPI_IVRS_DE_HEADER* header = (const ACPI_IVRS_DE_HEADER*)entry;
+	if (header->Type == ACPI_IVRS_TYPE_HID) {
+		if (left < sizeof(ACPI_IVRS_DEVICE_HID))
 			return 0;
-		return 22 + entry[21];
+		return sizeof(ACPI_IVRS_DEVICE_HID)
+			+ ((const ACPI_IVRS_DEVICE_HID*)entry)->UidLength;
 	}
-	if (type < 0x40)
-		return 4;
-	if (type < 0x80)
-		return 8;
-	if (type < 0xc0)
-		return 16;
-	return 32;
-}
-
-
-static inline uint16
-read16(const uint8* data)
-{
-	return data[0] | (data[1] << 8);
-}
-
-
-static inline uint32
-read32le(const uint8* data)
-{
-	return data[0] | (data[1] << 8) | (data[2] << 16)
-		| ((uint32)data[3] << 24);
-}
-
-
-static inline uint64
-read64le(const uint8* data)
-{
-	return read32le(data) | ((uint64)read32le(data + 4) << 32);
+	return 4u << ((header->Type & ACPI_IVHD_ENTRY_LENGTH) >> 6);
 }
 
 
@@ -519,19 +497,17 @@ static void
 apply_setting(uint16 id, uint8 setting)
 {
 	uint64* dte = sDeviceTable + id * 4;
-	if ((setting & 0x01) != 0)
+	if ((setting & ACPI_IVHD_INIT_PASS) != 0)
 		dte[2] |= 1ULL << 56;	// INITPass
-	if ((setting & 0x02) != 0)
+	if ((setting & ACPI_IVHD_EINT_PASS) != 0)
 		dte[2] |= 1ULL << 57;	// EIntPass
-	if ((setting & 0x04) != 0)
+	if ((setting & ACPI_IVHD_NMI_PASS) != 0)
 		dte[2] |= 1ULL << 58;	// NMIPass
-	if ((setting & 0x10) != 0)
-		dte[1] |= 1ULL << 40;	// SysMgt bit 104
-	if ((setting & 0x20) != 0)
-		dte[1] |= 1ULL << 41;	// SysMgt bit 105
-	if ((setting & 0x40) != 0)
+	// SysMgt, bits 105:104
+	dte[1] |= (uint64)((setting & ACPI_IVHD_SYSTEM_MGMT) >> 4) << 40;
+	if ((setting & ACPI_IVHD_LINT0_PASS) != 0)
 		dte[2] |= 1ULL << 62;	// Lint0Pass
-	if ((setting & 0x80) != 0)
+	if ((setting & ACPI_IVHD_LINT1_PASS) != 0)
 		dte[2] |= 1ULL << 63;	// Lint1Pass
 }
 
@@ -561,7 +537,7 @@ apply_device_entries(const amd_vi_unit* unit)
 	uint16 rangeAliasID = 0;
 	bool unknownLogged = false;
 
-	while (offset + 4 <= length) {
+	while (offset + sizeof(ACPI_IVRS_DE_HEADER) <= length) {
 		const uint8* entry = data + offset;
 		uint32 size = entry_size(entry, length - offset);
 		if (size == 0 || offset + size > length) {
@@ -570,45 +546,47 @@ apply_device_entries(const amd_vi_unit* unit)
 			break;
 		}
 
-		uint8 type = entry[0];
-		uint16 id = read16(entry + 1);
-		uint8 setting = entry[3];
+		const ACPI_IVRS_DE_HEADER* header = (const ACPI_IVRS_DE_HEADER*)entry;
+		uint16 id = header->Id;
+		uint8 setting = header->DataSetting;
 
-		switch (type) {
-			case 0x00:
+		switch (header->Type) {
+			case ACPI_IVRS_TYPE_PAD4:
+			case ACPI_IVRS_TYPE_PAD8:
 				break;
-			case 0x01:	// all
+			case ACPI_IVRS_TYPE_ALL:
 				open_range(0, kDeviceIDs - 1, setting);
 				break;
-			case 0x02:	// select
-			case 0x46:	// extended select
+			case ACPI_IVRS_TYPE_SELECT:
+			case ACPI_IVRS_TYPE_EXT_SELECT:
+			case ACPI_IVRS_TYPE_HID:
 				pass_through(id);
 				apply_setting(id, setting);
 				break;
-			case 0x03:	// range start
-			case 0x47:	// extended range start
+			case ACPI_IVRS_TYPE_START:
+			case ACPI_IVRS_TYPE_EXT_START:
 				inRange = true;
 				rangeStart = id;
 				rangeSetting = setting;
 				rangeAlias = false;
 				break;
-			case 0x42:	// alias select
+			case ACPI_IVRS_TYPE_ALIAS_SELECT:
 			{
-				uint16 alias = read16(entry + 5);
+				uint16 alias = ((const ACPI_IVRS_DEVICE8A*)entry)->UsedId;
 				pass_through(id);
 				apply_setting(id, setting);
 				pass_through(alias);
 				apply_setting(alias, setting);
 				break;
 			}
-			case 0x43:	// alias range start
+			case ACPI_IVRS_TYPE_ALIAS_START:
 				inRange = true;
 				rangeStart = id;
 				rangeSetting = setting;
 				rangeAlias = true;
-				rangeAliasID = read16(entry + 5);
+				rangeAliasID = ((const ACPI_IVRS_DEVICE8A*)entry)->UsedId;
 				break;
-			case 0x04:	// range end
+			case ACPI_IVRS_TYPE_END:
 				if (!inRange || id < rangeStart) {
 					TRACE_ALWAYS("IVHD range end %#x without a start\n", id);
 					inRange = false;
@@ -621,19 +599,15 @@ apply_device_entries(const amd_vi_unit* unit)
 				}
 				inRange = false;
 				break;
-			case 0x48:	// special: IOAPIC or HPET; only its DTE setting
-			{
-				uint16 source = read16(entry + 5);
-				apply_setting(source, setting);
-				break;
-			}
-			case 0xf0:	// ACPI HID device
-				pass_through(id);
-				apply_setting(id, setting);
+			case ACPI_IVRS_TYPE_SPECIAL:
+				// IOAPIC or HPET: only its DTE setting
+				apply_setting(((const ACPI_IVRS_DEVICE8C*)entry)->UsedId,
+					setting);
 				break;
 			default:
 				if (!unknownLogged) {
-					TRACE_ALWAYS("IVHD entry type %#x skipped\n", type);
+					TRACE_ALWAYS("IVHD entry type %#x skipped\n",
+						header->Type);
 					unknownLogged = true;
 				}
 				break;
@@ -645,14 +619,14 @@ apply_device_entries(const amd_vi_unit* unit)
 
 
 static void
-log_ivmd(const uint8* block, uint16 length)
+log_ivmd(const ACPI_IVRS_MEMORY* block)
 {
-	if (length < 32)
+	if (block->Header.Length < sizeof(ACPI_IVRS_MEMORY))
 		return;
 	TRACE_ALWAYS("IVMD %02xh device %#06x flags %#x range %#" B_PRIx64
-		" + %#" B_PRIx64 " (pass-through reaches it already)\n", block[0],
-		read16(block + 4), block[1], read64le(block + 16),
-		read64le(block + 24));
+		" + %#" B_PRIx64 " (pass-through reaches it already)\n",
+		block->Header.Type, block->Header.DeviceId, block->Header.Flags,
+		(uint64)block->StartAddress, (uint64)block->MemoryLength);
 }
 
 
@@ -660,29 +634,39 @@ log_ivmd(const uint8* block, uint16 length)
 	10h, 11h and 40h (Linux get_highest_supported_ivhd_type).
 */
 static status_t
-find_units(const uint8* table, uint32 tableLength)
+find_units(const ACPI_TABLE_IVRS* table)
 {
-	uint32 ivinfo = read32le(table + 36);
+	uint32 tableLength = table->Header.Length;
+	uint32 ivinfo = table->Info;
 	TRACE_ALWAYS("IVRS rev %u, %" B_PRIu32 " bytes, IVinfo %#" B_PRIx32
-		" (EFRSup %u, DMA remap opt-in %u)\n", table[8], tableLength, ivinfo,
-		(ivinfo & kIVinfoEFRSup) != 0, (ivinfo & kIVinfoDMARemap) != 0);
+		" (EFRSup %u, DMA remap opt-in %u)\n", table->Header.Revision,
+		tableLength, ivinfo, (ivinfo & kIVinfoEFRSup) != 0,
+		(ivinfo & kIVinfoDMARemap) != 0);
 
 	sUnitCount = 0;
-	uint32 offset = 48;
-	while (offset + 4 <= tableLength) {
-		const uint8* block = table + offset;
-		uint8 type = block[0];
-		uint16 length = read16(block + 2);
-		if (length < 4 || offset + length > tableLength) {
+	uint32 offset = sizeof(ACPI_TABLE_IVRS);
+	while (offset + sizeof(ACPI_IVRS_HEADER) <= tableLength) {
+		const ACPI_IVRS_HEADER* block
+			= (const ACPI_IVRS_HEADER*)((const uint8*)table + offset);
+		uint8 type = block->Type;
+		uint16 length = block->Length;
+		if (length < sizeof(ACPI_IVRS_HEADER)
+			|| offset + length > tableLength) {
 			TRACE_ALWAYS("IVRS block at %#" B_PRIx32 " is cut off\n", offset);
 			break;
 		}
 
-		if (type == 0x20 || type == 0x21 || type == 0x22)
-			log_ivmd(block, length);
+		if (type == ACPI_IVRS_TYPE_MEMORY1 || type == ACPI_IVRS_TYPE_MEMORY2
+			|| type == ACPI_IVRS_TYPE_MEMORY3) {
+			log_ivmd((const ACPI_IVRS_MEMORY*)block);
+		}
 
-		if (type == 0x10 || type == 0x11 || type == 0x40) {
-			uint32 headerLength = type == 0x10 ? 24 : 40;
+		if (type == ACPI_IVRS_TYPE_HARDWARE1
+			|| type == ACPI_IVRS_TYPE_HARDWARE2
+			|| type == ACPI_IVRS_TYPE_HARDWARE3) {
+			// 11h and 40h share the layout of ACPI_IVRS_HARDWARE2.
+			uint32 headerLength = type == ACPI_IVRS_TYPE_HARDWARE1
+				? sizeof(ACPI_IVRS_HARDWARE1) : sizeof(ACPI_IVRS_HARDWARE2);
 			if (length < headerLength) {
 				TRACE_ALWAYS("IVHD %02xh at %#" B_PRIx32 " too short\n", type,
 					offset);
@@ -690,8 +674,10 @@ find_units(const uint8* table, uint32 tableLength)
 				continue;
 			}
 
-			uint16 deviceID = read16(block + 4);
-			uint16 segment = read16(block + 16);
+			const ACPI_IVRS_HARDWARE1* hardware
+				= (const ACPI_IVRS_HARDWARE1*)block;
+			uint16 deviceID = block->DeviceId;
+			uint16 segment = hardware->PciSegmentGroup;
 
 			amd_vi_unit* unit = NULL;
 			for (uint32 i = 0; i < sUnitCount; i++) {
@@ -720,12 +706,15 @@ find_units(const uint8* table, uint32 tableLength)
 			unit->deviceID = deviceID;
 			unit->segment = segment;
 			unit->ivhdType = type;
-			unit->ivhdFlags = block[1];
-			unit->base = read64le(block + 8);
-			unit->efr = type == 0x10 ? 0 : read64le(block + 24);
-			if (type != 0x10 && (ivinfo & kIVinfoEFRSup) == 0)
-				unit->efr = 0;
-			unit->entries = block + headerLength;
+			unit->ivhdFlags = block->Flags;
+			unit->base = hardware->BaseAddress;
+			unit->efr = 0;
+			if (type != ACPI_IVRS_TYPE_HARDWARE1
+				&& (ivinfo & kIVinfoEFRSup) != 0) {
+				unit->efr = ((const ACPI_IVRS_HARDWARE2*)block)
+					->EfrRegisterImage;
+			}
+			unit->entries = (const uint8*)block + headerLength;
 			unit->entriesLength = length - headerLength;
 		}
 
@@ -869,12 +858,12 @@ enable_unit(amd_vi_unit* unit)
 
 	// 2. flags from the IVHD, coherent, invalidation time-out 1 s
 	set_control_bit(unit, kControlHtTunEn,
-		(unit->ivhdFlags & kIVHDHtTunEn) != 0);
+		(unit->ivhdFlags & ACPI_IVHD_TT_ENABLE) != 0);
 	set_control_bit(unit, kControlPassPW,
-		(unit->ivhdFlags & kIVHDPassPW) != 0);
+		(unit->ivhdFlags & ACPI_IVHD_PASS_PW) != 0);
 	set_control_bit(unit, kControlResPassPW,
-		(unit->ivhdFlags & kIVHDResPassPW) != 0);
-	set_control_bit(unit, kControlIsoc, (unit->ivhdFlags & kIVHDIsoc) != 0);
+		(unit->ivhdFlags & ACPI_IVHD_RES_PASS_PW) != 0);
+	set_control_bit(unit, kControlIsoc, (unit->ivhdFlags & ACPI_IVHD_ISOC) != 0);
 	set_control_bit(unit, kControlCoherent, true);
 	uint64 control = read64(unit, kRegControl);
 	control = (control & ~kControlInvTimeOutMask)
@@ -1007,31 +996,24 @@ amd_vi_start()
 		return B_ENTRY_NOT_FOUND;
 
 	void* tableHeader = NULL;
-	status_t status = acpi->get_table("IVRS", 0, &tableHeader);
+	status_t status = acpi->get_table(ACPI_SIG_IVRS, 0, &tableHeader);
 	if (status != B_OK || tableHeader == NULL) {
 		put_module(B_ACPI_MODULE_NAME);
 		return B_ENTRY_NOT_FOUND;
 	}
 
-	const uint8* table = (const uint8*)tableHeader;
-	uint32 tableLength = read32le(table + 4);
-	if (tableLength < 48) {
-		TRACE_ALWAYS("IVRS too short (%" B_PRIu32 " bytes)\n", tableLength);
-		put_module(B_ACPI_MODULE_NAME);
-		return B_BAD_DATA;
-	}
-	uint8 sum = 0;
-	for (uint32 i = 0; i < tableLength; i++)
-		sum += table[i];
-	if (sum != 0) {
-		TRACE_ALWAYS("IVRS checksum is wrong\n");
+	// ACPICA checked the checksum when it installed the table.
+	const ACPI_TABLE_IVRS* table = (const ACPI_TABLE_IVRS*)tableHeader;
+	if (table->Header.Length < sizeof(ACPI_TABLE_IVRS)) {
+		TRACE_ALWAYS("IVRS too short (%" B_PRIu32 " bytes)\n",
+			(uint32)table->Header.Length);
 		put_module(B_ACPI_MODULE_NAME);
 		return B_BAD_DATA;
 	}
 
 	MutexLocker locker(sLock);
 
-	status = find_units(table, tableLength);
+	status = find_units(table);
 	if (status != B_OK) {
 		put_module(B_ACPI_MODULE_NAME);
 		return status;
