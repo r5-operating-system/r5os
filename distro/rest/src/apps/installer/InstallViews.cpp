@@ -340,6 +340,10 @@ InstallStepLine::Draw(BRect updateRect)
 		B_TRANSLATE_COMMENT("Install", "Step line")
 	};
 	const int32 count = 5;
+	if (fCurrent < 0) {
+		// "Before you install" has no step line; the steps start at 1.
+		return;
+	}
 
 	BFont plain = install_font(11.5f, false);
 	BFont bold = install_font(11.5f, true);
@@ -831,4 +835,100 @@ InstallOverviewList::PreferredSize()
 	float height = fRows.CountItems() * _RowHeight() - 1;
 	return BLayoutUtils::ComposeSize(ExplicitPreferredSize(),
 		BSize(install_px(500), height > 0 ? height : 0));
+}
+
+
+// #pragma mark - InstallParagraphs
+
+
+InstallParagraphs::InstallParagraphs(const char* name)
+	:
+	BView(name, B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE)
+{
+}
+
+
+void
+InstallParagraphs::AddParagraph(const char* text)
+{
+	fParagraphs.AddItem(new BString(text));
+	Invalidate();
+}
+
+
+void
+InstallParagraphs::AttachedToWindow()
+{
+	BView::AttachedToWindow();
+	AdoptParentColors();
+}
+
+
+void
+InstallParagraphs::FrameResized(float width, float height)
+{
+	BView::FrameResized(width, height);
+	Invalidate();
+}
+
+
+void
+InstallParagraphs::Draw(BRect updateRect)
+{
+	(void)updateRect;
+	BFont font = install_font(13, false);
+	SetFont(&font);
+	SetDrawingMode(B_OP_ALPHA);
+	SetHighColor(mix_color(ViewColor(), ui_color(B_DOCUMENT_TEXT_COLOR),
+		219));
+	font_height height;
+	font.GetHeight(&height);
+	float lineHeight = floorf(13 * be_plain_font->Size() / 12.0f * 1.55f);
+	float glyphs = ceilf(height.ascent + height.descent);
+	float width = Bounds().Width();
+	float y = 0;
+
+	for (int32 i = 0; i < fParagraphs.CountItems(); i++) {
+		// Word wrap: words are added to a line while it fits.
+		BString rest(*fParagraphs.ItemAt(i));
+		while (rest.Length() > 0) {
+			BString line;
+			int32 used = 0;
+			while (used < rest.Length()) {
+				int32 space = rest.FindFirst(' ', used);
+				int32 end = space < 0 ? rest.Length() : space;
+				BString candidate;
+				rest.CopyInto(candidate, 0, end);
+				if (line.Length() > 0 && StringWidth(candidate.String())
+						> width) {
+					break;
+				}
+				line = candidate;
+				used = space < 0 ? rest.Length() : space + 1;
+			}
+			float baseline = y + floorf((lineHeight - glyphs) / 2
+				+ height.ascent);
+			DrawString(line.String(), BPoint(0, baseline));
+			y += lineHeight;
+			rest.Remove(0, used);
+		}
+		y += install_px(10);
+	}
+	SetDrawingMode(B_OP_COPY);
+}
+
+
+BSize
+InstallParagraphs::MinSize()
+{
+	return BLayoutUtils::ComposeSize(ExplicitMinSize(),
+		BSize(install_px(200), install_px(60)));
+}
+
+
+BSize
+InstallParagraphs::MaxSize()
+{
+	return BLayoutUtils::ComposeSize(ExplicitMaxSize(),
+		BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
 }

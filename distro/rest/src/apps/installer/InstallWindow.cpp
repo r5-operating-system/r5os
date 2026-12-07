@@ -220,6 +220,7 @@ InstallWindow::InstallWindow()
 	fScreens->AddView(_BuildInstalling());
 	fScreens->AddView(_BuildFailed());
 	fScreens->AddView(_BuildDone());
+	fScreens->AddView(_BuildBefore());
 
 	fBackButton = new BButton("back", B_TRANSLATE("Back"),
 		new BMessage(kMsgBack));
@@ -265,7 +266,7 @@ InstallWindow::InstallWindow()
 		B_REQUEST_LAUNCHED | B_REQUEST_QUIT);
 	fDriveSetupRunning = be_roster->IsRunning(kDriveSetupSignature);
 
-	_Show(kScreenHow);
+	_Show(kScreenBefore);
 	_SetDriveSetupRunning(fDriveSetupRunning);
 
 	CenterOnScreen();
@@ -554,6 +555,32 @@ InstallWindow::_BuildDone()
 }
 
 
+BView*
+InstallWindow::_BuildBefore()
+{
+	// Screen n0 of the mockup (owner, 7 Dec 2026): replaces Haiku's README
+	// window before screen 1.
+	InstallParagraphs* text = new InstallParagraphs("beforeText");
+	text->AddParagraph(B_TRANSLATE("R5 Operating System is still in "
+		"development. Installing it can delete files, so keep a backup of "
+		"anything important."));
+	text->AddParagraph(B_TRANSLATE("R5 is free software. It is made of many "
+		"open-source parts, each under its own license, such as MIT and the "
+		"GPL. You can read them later in Settings, under About R5, License "
+		"info."));
+	text->AddParagraph(B_TRANSLATE("After the installation, What's new in "
+		"Settings tells you what changed in this version."));
+
+	InstallCard* card = new InstallCard("beforeCard", 18, 16);
+	card->AddChild(text);
+
+	BView* view = new BView("before", 0);
+	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(12))
+		.Add(card, 1.0f);
+	return view;
+}
+
+
 // #pragma mark - Moving between the screens
 
 
@@ -564,6 +591,10 @@ InstallWindow::_Show(int32 screen)
 	fScreens->SetVisibleItem(screen);
 
 	switch (screen) {
+		case kScreenBefore:
+			fHeader->SetTitle(B_TRANSLATE("Before you install"));
+			fSteps->SetCurrent(-1);
+			break;
 		case kScreenHow:
 			fHeader->SetTitle(B_TRANSLATE("Choose how to install"));
 			fSteps->SetCurrent(0);
@@ -611,8 +642,9 @@ void
 InstallWindow::_UpdateFooter()
 {
 	// The footer of each screen, as the mockup's "f" lists.
-	bool choosing = fScreen <= kScreenOverview;
-	bool back = choosing && fScreen != kScreenHow;
+	bool before = fScreen == kScreenBefore;
+	bool choosing = fScreen <= kScreenOverview || before;
+	bool back = choosing && fScreen != kScreenHow && !before;
 	bool failed = fScreen == kScreenFailed;
 	bool installing = fScreen == kScreenInstalling;
 
@@ -638,9 +670,14 @@ InstallWindow::_UpdateFooter()
 		case kScreenDone:
 			fNextButton->SetLabel(B_TRANSLATE("Restart now"));
 			break;
+		case kScreenBefore:
+			fNextButton->SetLabel(B_TRANSLATE("Continue"));
+			break;
 		default:
 			fNextButton->SetLabel(B_TRANSLATE("Next"));
 	}
+
+	fCancelButton->SetLabel(before ? B_TRANSLATE("Quit") : B_TRANSLATE("Cancel"));
 
 	// Cancel is the default button on "Check and install" only (T9).
 	if (fScreen == kScreenOverview)
@@ -690,6 +727,10 @@ void
 InstallWindow::_Next()
 {
 	switch (fScreen) {
+		case kScreenBefore:
+			_ScanDisks();
+			_Show(kScreenHow);
+			break;
 		case kScreenHow:
 			fMode = fMyselfCard->Value() == B_CONTROL_ON
 				? R5_INSTALL_PARTITION : R5_INSTALL_ERASE_DISK;

@@ -49,6 +49,25 @@ public:
 };
 
 
+// Paragraphs of wrapped text with the mockup's line height (1.55) and a
+// gap between paragraphs, for "Before you install".
+class InstallParagraphs : public BView {
+public:
+								InstallParagraphs(const char* name);
+
+			void				AddParagraph(const char* text);
+
+	virtual	void				AttachedToWindow();
+	virtual	void				Draw(BRect updateRect);
+	virtual	void				FrameResized(float width, float height);
+	virtual	BSize				MinSize();
+	virtual	BSize				MaxSize();
+
+private:
+			BObjectList<BString, true> fParagraphs;
+};
+
+
 // Wave pebble, the gray subtitle and the screen title.
 class InstallHeader : public BView {
 public:

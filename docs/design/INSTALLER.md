@@ -299,4 +299,4 @@ Not only Windows (owner, 7 Dec 2026): the boot menu and the default work for eve
 | Disk chosen in advance | Only when one disk can be used (section 7). With two or more, none is chosen and Next stays gray until one is clicked; this differs from mockup picture n2 |
 | "Install next to Windows" | The gray card shows only when Windows is found on a disk; otherwise screen 1 has two cards |
 | Texts not in this design | Listed in the pull request of step 1 for the owner to approve before the merge |
-| EULA in the mockup | An EULA screen in the panel style is drawn in the mockup first; the code follows after the owner's yes |
+| EULA in the mockup | Screen n0 "Before you install" (mockup, approved 7 Dec 2026) is the first screen of the installer window and replaces Haiku's README window: three short paragraphs (in development and keep a backup, the licenses in Settings, What's new), Quit and Continue, no step line |

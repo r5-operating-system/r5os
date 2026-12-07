@@ -59,6 +59,7 @@ private:
 				kScreenInstalling,
 				kScreenFailed,
 				kScreenDone,
+				kScreenBefore,
 				kScreenCount
 			};
 
@@ -70,6 +71,7 @@ private:
 			BView*				_BuildInstalling();
 			BView*				_BuildFailed();
 			BView*				_BuildDone();
+			BView*				_BuildBefore();
 
 			void				_Show(int32 screen);
 			void				_UpdateFooter();

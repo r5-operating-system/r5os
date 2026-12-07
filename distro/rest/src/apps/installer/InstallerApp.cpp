@@ -85,10 +85,17 @@ InstallerApp::MessageReceived(BMessage* message)
 void
 InstallerApp::ReadyToRun()
 {
-#if 1
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#if 0
 	// Show the EULA first.
 	fEULAWindow = new EULAWindow();
 #else
+	// R5: "Before you install" is the first screen of the installer
+	// window and replaces Haiku's README window (owner, 7 Dec 2026).
+	fEULAWindow = NULL;
+// SPDX-SnippetEnd
 	// Show the installer window without EULA.
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
