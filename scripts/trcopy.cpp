@@ -38,6 +38,10 @@
  *   trcopy refsto SIGNATURE PATH   B_REFS_RECEIVED with PATH to that
  *                                  application: a Deskbar menu item sends
  *                                  this to Deskbar when Tracker is not running
+ *   trcopy launch APP PATH         starts APP (a signature, or the path of
+ *                                  the program) with PATH, as Tracker starts
+ *                                  an add-on such as ZipOMatic, or hands PATH
+ *                                  to it when it already runs
  *
  * Built on the host with the cross compiler:
  *   x86_64-unknown-haiku-g++ -O2 scripts/trcopy.cpp -o trcopy -lbe
@@ -56,6 +60,7 @@
 #include <View.h>
 #include <Message.h>
 #include <Messenger.h>
+#include <Roster.h>
 
 #include <OS.h>
 #include <fs_attr.h>
@@ -370,6 +375,26 @@ main(int argc, char** argv)
 		open.AddRef("refs", &ref);
 		status_t status = BMessenger(argv[2]).SendMessage(&open);
 		printf("refsto: %s\n", strerror(status));
+		return status == B_OK ? 0 : 1;
+	}
+	if (argc == 4 && strcmp(argv[1], "launch") == 0) {
+		entry_ref ref;
+		if (get_ref_for_path(argv[3], &ref) != B_OK)
+			return 1;
+		BMessage open(B_REFS_RECEIVED);
+		open.AddRef("refs", &ref);
+		status_t status;
+		if (argv[2][0] == '/') {
+			entry_ref app;
+			if (get_ref_for_path(argv[2], &app) != B_OK)
+				return 1;
+			status = be_roster->Launch(&app, &open);
+		} else
+			status = be_roster->Launch(argv[2], &open);
+		if (status == B_ALREADY_RUNNING)
+			status = B_OK;
+		printf("launch: %s
+", strerror(status));
 		return status == B_OK ? 0 : 1;
 	}
 	if (argc == 5 && strcmp(argv[1], "readref") == 0)
