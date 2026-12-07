@@ -83,6 +83,7 @@
 #include "FileFilters.h"
 #include "PageView.h"
 #include "Preferences.h"
+#include "SavePanel.h"
 #include "WritanDefs.h"
 #include "SidePanel.h"
 #include "CaseChange.h"
@@ -1803,12 +1804,13 @@ WritanWindow::_SaveAs()
 {
 	if (fSavePanel == NULL) {
 		BMessenger target(this);
-		fSavePanel = new BFilePanel(B_SAVE_PANEL, &target, NULL, 0, false);
+		fSavePanel = new Writan::SavePanel(&target);
 	}
-	BString name = _DocumentName();
-	if (!fHasRef)
-		name << ".odt";
-	fSavePanel->SetSaveText(name);
+	fSavePanel->SetSaveText(_DocumentName());
+	// The Format menu starts at the file's own format, else at the format
+	// chosen last; it puts that format's extension on the name.
+	fSavePanel->SetFormat(fHasRef ? fFormat
+		: (uint32)writan_preferences().saveFormat);
 	if (fHasRef) {
 		BEntry entry(&fRef);
 		BEntry parent;
@@ -1822,10 +1824,19 @@ WritanWindow::_SaveAs()
 
 
 status_t
-WritanWindow::_SaveTo(const entry_ref& directoryRef, const char* fileName)
+WritanWindow::_SaveTo(const entry_ref& directoryRef, const char* fileName,
+	uint32 chosenFormat)
 {
+	// The format chosen in the save panel's menu wins, and the name gets its
+	// extension; without a choice the extension picks the format.
 	BString name(fileName);
-	uint32 format = format_for_name(name);
+	uint32 format;
+	if (chosenFormat != 0
+		&& Writan::save_format_extension(chosenFormat) != NULL) {
+		format = chosenFormat;
+		name = Writan::name_for_save_format(fileName, format);
+	} else
+		format = format_for_name(name);
 	BDirectory directory(&directoryRef);
 	BEntry entry(&directory, name);
 	if (name != fileName && entry.Exists()) {
@@ -2303,8 +2314,16 @@ WritanWindow::MessageReceived(BMessage* message)
 			entry_ref directory;
 			const char* name;
 			if (message->FindRef("directory", &directory) == B_OK
-				&& message->FindString("name", &name) == B_OK)
-				_SaveTo(directory, name);
+				&& message->FindString("name", &name) == B_OK) {
+				uint32 format = (uint32)message->GetInt32(
+					Writan::kSaveFormatField, 0);
+				if (_SaveTo(directory, name, format) == B_OK && format != 0) {
+					writan_change_preferences(
+						[=](WritanPreferences& preferences) {
+							preferences.saveFormat = (int32)format;
+						});
+				}
+			}
 			break;
 		}
 		case B_CANCEL:

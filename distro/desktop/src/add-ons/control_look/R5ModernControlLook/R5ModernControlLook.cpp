@@ -148,14 +148,6 @@ accent_color()
 }
 
 
-//! The edge of an accent face (#0070db on #0084ff, about #226cb9 on #287fda).
-static rgb_color
-accent_line_color()
-{
-	return blend(accent_color(), kInk, 0.15f);
-}
-
-
 // #pragma mark - menus
 
 
@@ -394,9 +386,11 @@ R5ModernControlLook::_DrawChevron(BView* view, BRect rect,
 // #pragma mark - buttons
 
 
-/*!	The colours of a button face for \a flags: \a base (the accent on a
-	default button), lighter under the mouse, darker when pressed. Returns
-	false for a flat button that is not hovered, which has no face.
+/*!	The colours of a button face for \a flags: \a base, lighter under the
+	mouse, darker when pressed. A default button has the same face as the
+	others (owner, 7 Dec 2026) and a thin frame line a step darker (lighter
+	on a dark face), so it stays recognisable; Enter still presses it.
+	Returns false for a flat button that is not hovered, which has no face.
 */
 bool
 R5ModernControlLook::_ButtonColors(BView* view, const rgb_color& base,
@@ -416,17 +410,15 @@ R5ModernControlLook::_ButtonColors(BView* view, const rgb_color& base,
 	fill = base;
 	line = control_line_color(base);
 
-	if ((flags & B_DEFAULT_BUTTON) != 0 && !disabled) {
-		fill = accent_color();
-		line = accent_line_color();
-	}
+	if ((flags & B_DEFAULT_BUTTON) != 0 && !disabled)
+		line = blend(line, base.IsLight() ? kInk : kWhite, 0.45f);
 
 	if (!disabled) {
 		if ((flags & (B_ACTIVATED | B_CLICKED)) != 0)
 			fill = pressed_color(fill);
 		else if ((flags & B_HOVER) != 0)
 			fill = hover_color(fill);
-		if ((flags & B_FOCUSED) != 0 && (flags & B_DEFAULT_BUTTON) == 0)
+		if ((flags & B_FOCUSED) != 0)
 			line = accent_color();
 	} else {
 		// Subtle, clean disabled button tinted against its real backdrop
@@ -1856,18 +1848,14 @@ R5ModernControlLook::GetBackgroundInsets(background_type backgroundType,
 // #pragma mark - labels
 
 
-//! The label of a default button is white on the accent.
+//! A disabled label is muted against the real backdrop. A default button's
+//! label is the same as any other button's.
 void
 R5ModernControlLook::DrawLabel(BView* view, const char* label,
 	const BBitmap* icon, BRect rect, const BRect& updateRect,
 	const rgb_color& base, uint32 flags, const BAlignment& alignment,
 	const rgb_color* textColor)
 {
-	if ((flags & B_DEFAULT_BUTTON) != 0 && (flags & B_DISABLED) == 0) {
-		HaikuControlLook::DrawLabel(view, label, icon, rect, updateRect,
-			accent_color(), flags, alignment, &kWhite);
-		return;
-	}
 	if ((flags & B_DISABLED) != 0 && textColor == NULL) {
 		rgb_color bg = view->Parent() != NULL ? view->Parent()->ViewColor()
 			: view->LowColor();

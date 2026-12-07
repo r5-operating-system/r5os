@@ -14,7 +14,8 @@ Usage: writan-roundtrip-qemu.py <image> <out-dir> <samples>
 
 R5_WRITAN_GUEST names another guest script (writan-review-guest.sh), and
 R5_WRITAN_TEST a WritanHostileTest binary, planted with the hostile set in
-/boot/home/hostile. R5_WRITAN_TOOL plants WritanGuestTool. The samples may
+/boot/home/hostile. R5_WRITAN_TOOL plants WritanGuestTool. R5_WRITAN_SIGNIN_SHOT=<name>
+takes a screendump of Sign in before the first Enter. The samples may
 be .docx, .odt, .rtf and .png.
 """
 
@@ -35,6 +36,8 @@ GUEST = os.environ.get("R5_WRITAN_GUEST",
     os.path.join(ROOT, "scripts", "writan-roundtrip-guest.sh"))
 TEST = os.environ.get("R5_WRITAN_TEST", "")
 TOOL = os.environ.get("R5_WRITAN_TOOL", "")
+# A name: a screendump of Sign in, right before the first Enter.
+SIGNIN_SHOT = os.environ.get("R5_WRITAN_SIGNIN_SHOT", "")
 
 
 def pointer(qmp, x, y):
@@ -69,6 +72,34 @@ def slow_drag(qmp, x1, y1, x2, y2):
         time.sleep(0.08)
     time.sleep(0.6)
     button(qmp, False)
+def shoot_when_drawn(qmp, path, limit=180):
+    """A screendump at path of Sign in once it is drawn: a screen that is
+    neither black nor the boot splash (almost all white, its icons light up
+    one by one) and stays the same for 5 seconds. After limit seconds the
+    screen is taken as it is."""
+    from PIL import Image
+    probe = path + ".probe.ppm"
+    last = None
+    end = time.time() + limit
+    while time.time() < end:
+        qmp.call("screendump", {"filename": probe})
+        time.sleep(0.5)
+        try:
+            with Image.open(probe) as image:
+                small = image.convert("L").resize((64, 40))
+                data = bytes(small.getdata())
+        except OSError:
+            data = None
+        if (data is not None and max(data) > 40
+                and sum(data) / len(data) < 225 and data == last):
+            break
+        last = data
+        time.sleep(4.5)
+    if os.path.exists(probe):
+        os.remove(probe)
+    qmp.shot(path)
+
+
 # Characters of a file name as QEMU key codes; letters and digits are
 # their own.
 KEYS = {"-": "minus", ".": "dot", "_": "shift+minus"}
@@ -155,11 +186,16 @@ def main():
             return 1
         seen = 0
         started = False
+        signin_shot = SIGNIN_SHOT
         next_enter = time.time() + 25
         deadline = time.time() + 2400
         while time.time() < deadline:
             time.sleep(0.4)
             if not started and time.time() >= next_enter:
+                if signin_shot:
+                    shoot_when_drawn(qmp,
+                        os.path.join(out, signin_shot + ".ppm"))
+                    signin_shot = ""
                 qmp.keys("ret")
                 next_enter = time.time() + 20
             try:

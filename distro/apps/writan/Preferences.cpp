@@ -67,6 +67,7 @@ WritanPreferences::SetDefaults()
 	smartQuotes = true;
 	autoCorrectEntries.clear();
 	autoCorrectRemoved.clear();
+	saveFormat = WRITAN_ODT_FORMAT;
 }
 
 
@@ -184,6 +185,7 @@ WritanPreferences::Load()
 	for (int32 i = 0; settings.FindString("autocorrect removed", i, &from)
 			== B_OK && i < 10000; i++)
 		autoCorrectRemoved.push_back(from);
+	saveFormat = settings.GetInt32("save format", saveFormat);
 	zoom = settings.GetInt32("zoom", zoom);
 	if (zoom < 25 || zoom > 400)
 		zoom = 100;
@@ -215,6 +217,7 @@ WritanPreferences::Save() const
 	settings.AddString("recent symbols", recentSymbols);
 	settings.AddBool("replace text", replaceText);
 	settings.AddBool("smart quotes", smartQuotes);
+	settings.AddInt32("save format", saveFormat);
 	for (size_t i = 0; i < autoCorrectEntries.size(); i++) {
 		settings.AddString("autocorrect from", autoCorrectEntries[i].first);
 		settings.AddString("autocorrect to", autoCorrectEntries[i].second);
@@ -240,7 +243,8 @@ WritanPreferences::operator==(const WritanPreferences& other) const
 		&& checkSpelling == other.checkSpelling && zoom == other.zoom
 		&& typesVersion == other.typesVersion
 		&& showComments == other.showComments
-		&& recentSymbols == other.recentSymbols;
+		&& recentSymbols == other.recentSymbols
+		&& saveFormat == other.saveFormat;
 }
 
 

@@ -81,7 +81,11 @@ haiku_extras.
   line and the track are the panel colour mixed toward the mockup's ink
   (`#0f172a`) or white. A colour set that keeps Haiku's mid-grey thumb or
   border still gets a visible thumb and line.
-- The default button is the accent with a white label (mockup B1 "Sign in").
+- The default button looks like the other buttons, with the same face and label;
+  its frame line is a step darker (lighter on a dark face), and Enter presses
+  it (owner, 7 Dec 2026). It keeps the size of a plain button, also outside a
+  layout. Sign in keeps its accent button (`BAccentButton`), which draws
+  itself.
 - A focused field has the accent line and a soft accent ring (A3).
 - Painter (CPU) draws the same shapes antialiased; nothing needs the GPU.
 - The scroll bar style: the theme in use says `scroll_bars haiku` or
