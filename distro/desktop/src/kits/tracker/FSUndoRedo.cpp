@@ -41,6 +41,16 @@ All rights reserved.
 #include <Volume.h>
 #include <Node.h>
 #include <Path.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Directory.h>
+#include <dirent.h>
+#include <string.h>
+#include <syslog.h>
+
+#include <vector>
+// SPDX-SnippetEnd
 
 
 static const int32 kUndoRedoListMaxCount = 20;
@@ -57,6 +67,20 @@ class UndoItem {
 
 		virtual void UpdateEntry(BEntry* /*entry*/, const char* /*name*/) {}
 			// updates the name of the target from the source entry "entry"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		virtual void SetDone(const entry_ref& /*source*/, bool /*merged*/) {}
+			// the source entry was really copied or moved, or merged
+		virtual void AddCreated(const char* /*sourcePath*/,
+			const entry_ref& /*target*/) {}
+			// a merge put this into a folder that was already there
+		virtual bool Prune() { return true; }
+			// keeps only what was done; false when nothing is left
+		virtual void SetTarget(const entry_ref& /*source*/,
+			const entry_ref& /*target*/) {}
+			// where the source entry really went
+// SPDX-SnippetEnd
 };
 
 static BObjectList<UndoItem> sUndoList, sRedoList;
@@ -71,12 +95,26 @@ class UndoItemCopy : public UndoItem {
 		virtual status_t Undo();
 		virtual status_t Redo();
 		virtual void UpdateEntry(BEntry* entry, const char* name);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		virtual void SetDone(const entry_ref& source, bool merged);
+		virtual void AddCreated(const char* sourcePath,
+			const entry_ref& target);
+		virtual bool Prune();
+// SPDX-SnippetEnd
 
 	private:
 		BObjectList<entry_ref, true> fSourceList;
 		BObjectList<entry_ref, true> fTargetList;
 		entry_ref	fSourceRef, fTargetRef;
 		uint32		fMoveMode;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		std::vector<uint8> fState;
+		std::vector<MoveBackItem> fCreated;
+// SPDX-SnippetEnd
 };
 
 
@@ -91,10 +129,28 @@ class UndoItemMove : public UndoItem {
 
 		virtual status_t Undo();
 		virtual status_t Redo();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		virtual void UpdateEntry(BEntry* entry, const char* name);
+		virtual void SetDone(const entry_ref& source, bool merged);
+		virtual void AddCreated(const char* sourcePath,
+			const entry_ref& target);
+		virtual bool Prune();
+		virtual void SetTarget(const entry_ref& source,
+			const entry_ref& target);
+// SPDX-SnippetEnd
 
 	private:
 		BObjectList<entry_ref, true> fSourceList;
 		entry_ref	fSourceRef, fTargetRef;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		BObjectList<entry_ref, true> fTargetList;
+		std::vector<uint8> fState;
+		std::vector<MoveBackItem> fCreated;
+// SPDX-SnippetEnd
 };
 
 
@@ -200,6 +256,49 @@ ChangeListSource(BObjectList<entry_ref, true> &list, BEntry &entry)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// What became of each item of the source list.
+enum {
+	kNotDone = 0,
+	kDone,
+		// copied or moved: Undo takes it back
+	kMerged
+		// merged into a folder that was there: Undo leaves the folder, Redo
+		// merges it again
+};
+
+
+static void
+MarkDone(const BObjectList<entry_ref, true>& sources,
+	std::vector<uint8>& state, const entry_ref& source, bool merged)
+{
+	for (int32 index = 0; index < sources.CountItems(); index++) {
+		if (*sources.ItemAt(index) == source)
+			state[index] = merged ? kMerged : kDone;
+	}
+}
+
+
+// Keeps what was done or merged; false when the step holds nothing.
+static bool
+PruneLists(BObjectList<entry_ref, true>& sources,
+	BObjectList<entry_ref, true>& targets, std::vector<uint8>& state,
+	const std::vector<MoveBackItem>& created)
+{
+	for (int32 index = sources.CountItems() - 1; index >= 0; index--) {
+		if (state[index] != kNotDone)
+			continue;
+		delete sources.RemoveItemAt(index);
+		delete targets.RemoveItemAt(index);
+		state.erase(state.begin() + index);
+	}
+	return !sources.IsEmpty() || !created.empty();
+}
+// SPDX-SnippetEnd
+
+
 static void
 AddUndoItem(UndoItem* item)
 {
@@ -219,6 +318,14 @@ AddUndoItem(UndoItem* item)
 
 Undo::~Undo()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fUndo != NULL && !fUndo->Prune()) {
+		delete fUndo;
+		fUndo = NULL;
+	}
+// SPDX-SnippetEnd
 	if (fUndo != NULL)
 		AddUndoItem(fUndo);
 }
@@ -230,6 +337,34 @@ Undo::UpdateEntry(BEntry* entry, const char* destName)
 	if (fUndo != NULL)
 		fUndo->UpdateEntry(entry, destName);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+Undo::SetDone(const entry_ref& source, bool merged)
+{
+	if (fUndo != NULL)
+		fUndo->SetDone(source, merged);
+}
+
+
+void
+Undo::AddCreated(const char* sourcePath, const entry_ref& target)
+{
+	if (fUndo != NULL)
+		fUndo->AddCreated(sourcePath, target);
+}
+
+
+void
+Undo::SetTarget(const entry_ref& source, const entry_ref& target)
+{
+	if (fUndo != NULL)
+		fUndo->SetTarget(source, target);
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -300,7 +435,12 @@ UndoItemCopy::UndoItemCopy(BObjectList<entry_ref, true>* sourceList,
 	:
 	fSourceList(*sourceList),
 	fTargetList(*sourceList),
-	fMoveMode(moveMode)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fMoveMode(moveMode),
+	fState(sourceList->CountItems(), kNotDone)
+// SPDX-SnippetEnd
 {
 	BEntry entry(sourceList->ItemAt(0));
 
@@ -323,7 +463,21 @@ UndoItemCopy::~UndoItemCopy()
 status_t
 UndoItemCopy::Undo()
 {
-	FSDeleteRefList(new BObjectList<entry_ref, true>(fTargetList), true, false);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The copies go to the Trash, not deleted for good: a copy may have
+	// been changed since. Only what this copy made goes: the items it
+	// copied, and what it put into folders that were already there (A1).
+	BObjectList<entry_ref, true>* list = new BObjectList<entry_ref, true>;
+	for (int32 index = 0; index < fTargetList.CountItems(); index++) {
+		if (fState[index] == kDone)
+			list->AddItem(new entry_ref(*fTargetList.ItemAt(index)));
+	}
+	for (size_t index = 0; index < fCreated.size(); index++)
+		list->AddItem(new entry_ref(fCreated[index].current));
+	FSMoveToFolder(list, NULL, FSUndoMoveMode(kMoveSelectionTo), NULL);
+// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -356,13 +510,47 @@ UndoItemCopy::UpdateEntry(BEntry* entry, const char* name)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+UndoItemCopy::SetDone(const entry_ref& source, bool merged)
+{
+	MarkDone(fSourceList, fState, source, merged);
+}
+
+
+void
+UndoItemCopy::AddCreated(const char* sourcePath, const entry_ref& target)
+{
+	MoveBackItem item;
+	item.current = target;
+	item.originalPath = sourcePath;
+	fCreated.push_back(item);
+}
+
+
+bool
+UndoItemCopy::Prune()
+{
+	return PruneLists(fSourceList, fTargetList, fState, fCreated);
+}
+// SPDX-SnippetEnd
+
+
 //	#pragma mark - UndoItemMove
 
 
 UndoItemMove::UndoItemMove(BObjectList<entry_ref, true>* sourceList,
 	BDirectory &target, BList* /*pointList*/)
 	:
-	fSourceList(*sourceList)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fSourceList(*sourceList),
+	fTargetList(*sourceList),
+	fState(sourceList->CountItems(), kNotDone)
+// SPDX-SnippetEnd
 {
 	BEntry entry(sourceList->ItemAt(0));
 	BEntry source;
@@ -372,6 +560,11 @@ UndoItemMove::UndoItemMove(BObjectList<entry_ref, true>* sourceList,
 	BEntry targetEntry;
 	target.GetEntry(&targetEntry);
 	targetEntry.GetRef(&fTargetRef);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	ChangeListSource(fTargetList, targetEntry);
+// SPDX-SnippetEnd
 }
 
 
@@ -383,13 +576,27 @@ UndoItemMove::~UndoItemMove()
 status_t
 UndoItemMove::Undo()
 {
-	BObjectList<entry_ref, true>* list = new BObjectList<entry_ref, true>(fSourceList);
-	BEntry entry(&fTargetRef);
-	ChangeListSource(*list, entry);
-
-	// FSMoveToFolder() owns its arguments
-	FSMoveToFolder(list, new BEntry(&fSourceRef),
-		FSUndoMoveMode(kMoveSelectionTo), NULL);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Only what was moved, back to where it was and under its own name
+	// (Keep both and Trash gave it another, #4931, D2), and what a merge
+	// put into a folder that was already there (A1).
+	std::vector<MoveBackItem>* items = new std::vector<MoveBackItem>;
+	for (int32 index = 0; index < fTargetList.CountItems(); index++) {
+		if (fState[index] != kDone)
+			continue;
+		BPath original(fSourceList.ItemAt(index));
+		if (original.InitCheck() != B_OK)
+			continue;
+		MoveBackItem item;
+		item.current = *fTargetList.ItemAt(index);
+		item.originalPath = original.Path();
+		items->push_back(item);
+	}
+	items->insert(items->end(), fCreated.begin(), fCreated.end());
+	FSMoveBack(items);
+// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -404,6 +611,58 @@ UndoItemMove::Redo()
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+UndoItemMove::UpdateEntry(BEntry* entry, const char* name)
+{
+	entry_ref changedRef;
+	if (entry->GetRef(&changedRef) != B_OK)
+		return;
+
+	for (int32 index = 0; index < fSourceList.CountItems(); index++) {
+		if (changedRef == *fSourceList.ItemAt(index))
+			fTargetList.ItemAt(index)->set_name(name);
+	}
+}
+
+
+void
+UndoItemMove::SetDone(const entry_ref& source, bool merged)
+{
+	MarkDone(fSourceList, fState, source, merged);
+}
+
+
+void
+UndoItemMove::AddCreated(const char* sourcePath, const entry_ref& target)
+{
+	MoveBackItem item;
+	item.current = target;
+	item.originalPath = sourcePath;
+	fCreated.push_back(item);
+}
+
+
+bool
+UndoItemMove::Prune()
+{
+	return PruneLists(fSourceList, fTargetList, fState, fCreated);
+}
+
+
+void
+UndoItemMove::SetTarget(const entry_ref& source, const entry_ref& target)
+{
+	for (int32 index = 0; index < fSourceList.CountItems(); index++) {
+		if (*fSourceList.ItemAt(index) == source)
+			*fTargetList.ItemAt(index) = target;
+	}
+}
+// SPDX-SnippetEnd
 
 
 //	#pragma mark - UndoItemFileTemplate
@@ -425,7 +684,12 @@ UndoItemFileTemplate::~UndoItemFileTemplate()
 status_t
 UndoItemFileTemplate::Undo()
 {
-	FSDelete(new entry_ref(fFileRef), false, false);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// in its own thread: a delete waits in the copy queue (#4931, A21)
+	FSDelete(new entry_ref(fFileRef), true, false);
+// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -455,7 +719,12 @@ UndoItemFolder::~UndoItemFolder()
 status_t
 UndoItemFolder::Undo()
 {
-	FSDelete(new entry_ref(fRef), false, false);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// in its own thread: a delete waits in the copy queue (#4931, A21)
+	FSDelete(new entry_ref(fRef), true, false);
+// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -496,7 +765,12 @@ status_t
 UndoItemRename::Undo()
 {
 	BEntry entry(&fRef, false);
-	return entry.Rename(fOrigRef.name);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// also a name that only differs in case on FAT (#4935, O4)
+	return FSRenameEntry(entry, fOrigRef.name);
+// SPDX-SnippetEnd
 }
 
 
@@ -504,8 +778,103 @@ status_t
 UndoItemRename::Redo()
 {
 	BEntry entry(&fOrigRef, false);
-	return entry.Rename(fRef.name);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	return FSRenameEntry(entry, fRef.name);
+// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static bool has_exact_entry(BDirectory& folder, const char* name,
+	const node_ref& node);
+
+
+status_t
+FSRenameEntry(BEntry& entry, const char* name)
+{
+	entry_ref ref;
+	status_t status = entry.GetRef(&ref);
+	if (status != B_OK)
+		return status;
+	if (strcmp(ref.name, name) == 0)
+		return B_OK;
+
+	BDirectory folder;
+	BEntry existing;
+	node_ref own;
+	node_ref existingNode;
+	if (entry.GetNodeRef(&own) != B_OK || entry.GetParent(&folder) != B_OK
+		|| folder.FindEntry(name, &existing) != B_OK
+		|| existing.GetNodeRef(&existingNode) != B_OK
+		|| existingNode != own) {
+		return entry.Rename(name);
+	}
+
+	// The new name finds this same file: a file system that ignores case,
+	// such as FAT. Nothing else can be in the way, so the rename may pass
+	// over it; FAT changes the case in place. A temporary name is only the
+	// fallback: on FAT the new name still finds the file after that first
+	// step, and the second step was refused as "already exists".
+	// A second link to the same file under another name (on a disk that
+	// keeps case) is found the same way, and a rename onto it succeeds
+	// without changing anything: only the names in the folder tell.
+	status = entry.Rename(name, true);
+	if (status == B_OK && has_exact_entry(folder, name, own)
+		&& !has_exact_entry(folder, ref.name, own)) {
+		return B_OK;
+	}
+	if (status == B_OK) {
+		// the entry is still the file under its old name
+		entry.SetTo(&ref);
+	}
+
+	BString temp;
+	for (int32 i = 0; i < 100; i++) {
+		temp.SetToFormat(".r5-rename-%" B_PRId32 "-%" B_PRId32 ".tmp",
+			find_thread(NULL), i);
+		if (!folder.Contains(temp.String()))
+			break;
+		temp = "";
+	}
+	if (temp.IsEmpty())
+		return B_FILE_EXISTS;
+
+	status = entry.Rename(temp.String());
+	if (status != B_OK) {
+		syslog(LOG_WARNING, "Tracker: could not rename \"%s\" to \"%s\" on the way"
+			" to \"%s\": %s", ref.name, temp.String(), name, strerror(status));
+		return status;
+	}
+
+	status = entry.Rename(name);
+	if (status != B_OK) {
+		syslog(LOG_WARNING, "Tracker: could not rename \"%s\" to \"%s\": %s",
+			temp.String(), name, strerror(status));
+		entry.Rename(ref.name);
+	}
+	return status;
+}
+
+
+// Whether the folder holds an entry spelled exactly "name" for this node, as
+// read from the folder itself: a BEntry keeps the name it was given.
+static bool
+has_exact_entry(BDirectory& folder, const char* name, const node_ref& node)
+{
+	folder.Rewind();
+	char buffer[sizeof(dirent) + B_FILE_NAME_LENGTH];
+	dirent* entry = reinterpret_cast<dirent*>(buffer);
+	while (folder.GetNextDirents(entry, sizeof(buffer), 1) == 1) {
+		if (entry->d_ino == node.node && strcmp(entry->d_name, name) == 0)
+			return true;
+	}
+	return false;
+}
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
