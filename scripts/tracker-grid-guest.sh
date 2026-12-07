@@ -432,6 +432,10 @@ if [ $fatwrite = yes ]; then
 	typeword trip; sleep 2
 	say "key ret"; sleep 4
 	note "O4 after Enter: $(ls /boot/home/mnt/fat/rn | tr '\n' '|') (want trip 1.jpg and trip 2.jpg)"
+	shot fo-rename-on-fat
+	# a "could not be renamed" alert holds the window: Escape closes it
+	say "key esc"; sleep 2
+	note "O4 syslog: $(grep 'Tracker: could not rename' /var/log/syslog 2> /dev/null | tail -3 | tr '\n' '|')"
 	hey $T quit Window rn > /dev/null 2>&1; sleep 2
 else
 	note "O1, O4 not run: the FAT disk is not writable for the signed-in account"

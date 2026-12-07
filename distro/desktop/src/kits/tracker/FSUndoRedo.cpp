@@ -44,6 +44,9 @@ All rights reserved.
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <string.h>
+#include <syslog.h>
+
 #include <vector>
 // SPDX-SnippetEnd
 
@@ -817,12 +820,18 @@ FSRenameEntry(BEntry& entry, const char* name)
 		return B_FILE_EXISTS;
 
 	status = entry.Rename(temp.String());
-	if (status != B_OK)
+	if (status != B_OK) {
+		syslog(LOG_WARNING, "Tracker: could not rename \"%s\" to \"%s\" on the way"
+			" to \"%s\": %s", ref.name, temp.String(), name, strerror(status));
 		return status;
+	}
 
 	status = entry.Rename(name);
-	if (status != B_OK)
+	if (status != B_OK) {
+		syslog(LOG_WARNING, "Tracker: could not rename \"%s\" to \"%s\": %s",
+			temp.String(), name, strerror(status));
 		entry.Rename(ref.name);
+	}
 	return status;
 }
 // SPDX-SnippetEnd

@@ -19,6 +19,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <syslog.h>
 
 #include <algorithm>
 #include <map>
@@ -319,6 +320,8 @@ rename_many_commit(BPoseView* view, const char* pattern)
 			undo.Add(BEntry(&ref), name.String());
 			renamed++;
 		} else {
+			syslog(LOG_WARNING, "Tracker: could not rename \"%s\" to \"%s\": %s",
+				ref.name, name.String(), strerror(status));
 			if (failedCount < 10)
 				failed << "\n" << ref.name;
 			failedCount++;
