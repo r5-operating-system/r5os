@@ -68,23 +68,93 @@ disk_size_awk='function is_size(line) {
 
 # Step 2 of scripts/make-next-to-disks.sh: R5 formats the NTFS partitions
 # (WSL has no mkntfs) and fills them, then unmounts them. No checks.
+# Nothing is written unless both test disks are exactly what
+# make-next-to-disks.sh made: one disk of each size, a GPT with the
+# expected number of partitions, and each target partition of type
+# "Microsoft basic data" with the expected name.
 if [ -e /boot/home/next-to-prepare ]; then
 	"$check" --no-mount > "$out/prepare-disks.txt" 2>&1
-	# The raw device of the disk with that size; a partition is
-	# <raw folder>/<index from 0>.
+	stop() {
+		note "FAIL prepare: $*; nothing written"
+		note "done, 1 failed"
+		sync
+		say "done 1"
+		exit 1
+	}
+	# The raw device's folder of the one disk with that size; a partition
+	# is <raw folder>/<index from 0>.
 	disk_dir() {
 		awk -v want="$1" "$disk_size_awk"' is_size($0) { print $2 }' \
-			"$out/prepare-disks.txt" | head -1 | sed 's,/raw$,,'
+			"$out/prepare-disks.txt" > "$out/prepare-match.txt"
+		if [ "$(wc -l < "$out/prepare-match.txt")" -ne 1 ]; then
+			return 1
+		fi
+		sed 's,/raw$,,' "$out/prepare-match.txt"
+	}
+	# The GPT of <raw device>, read directly (512-byte sectors, as QEMU's
+	# virtio disks have): the signature, then the partition entries.
+	gpt_header() {
+		[ "$(dd if="$1" bs=1 skip=512 count=8 2> /dev/null)" = "EFI PART" ]
+	}
+	gpt_u() {
+		# gpt_u <raw> <byte offset> <4|8>: a little-endian number
+		od -An -tu"$3" -j "$2" -N "$3" "$1" | tr -d ' '
+	}
+	gpt_entry() {
+		# gpt_entry <raw> <index from 1>: byte offset of that entry
+		echo $(($(gpt_u "$1" 584 8) * 512 + ($2 - 1) * $(gpt_u "$1" 596 4)))
+	}
+	gpt_type() {
+		od -An -tx1 -j "$(gpt_entry "$1" "$2")" -N 16 "$1" | tr -d ' \n'
+	}
+	gpt_name() {
+		# The UTF-16LE name; the test names are ASCII.
+		dd if="$1" bs=1 skip=$(($(gpt_entry "$1" "$2") + 56)) count=72 \
+			2> /dev/null | tr -d '\000'
+	}
+	gpt_count() {
+		n=0
+		i=1
+		total=$(gpt_u "$1" 592 4)
+		while [ "$i" -le "$total" ]; do
+			[ "$(gpt_type "$1" "$i")" != 00000000000000000000000000000000 ] \
+				&& n=$((n + 1))
+			i=$((i + 1))
+		done
+		echo "$n"
+	}
+	kBasicData=a2a0d0ebe5b9334487c068b6b72699c7
+		# EBD0A0A2-B9E5-4433-87C0-68B6B72699C7 as stored on disk
+	expect_disk() {
+		# expect_disk <dir> <label> <partition count> [<index> <name>]...
+		dir=$1 label=$2 count=$3
+		shift 3
+		raw=$dir/raw
+		gpt_header "$raw" || stop "$label: no GPT on $raw"
+		found=$(gpt_count "$raw")
+		[ "$found" = "$count" ] \
+			|| stop "$label: $found partitions on $raw, expected $count"
+		while [ $# -ge 2 ]; do
+			type=$(gpt_type "$raw" "$1")
+			name=$(gpt_name "$raw" "$1")
+			[ "$type" = "$kBasicData" ] \
+				|| stop "$label: partition $1 has type $type, not basic data"
+			[ "$name" = "$2" ] \
+				|| stop "$label: partition $1 is named \"$name\", not \"$2\""
+			[ -e "$dir/$(($1 - 1))" ] \
+				|| stop "$label: $dir/$(($1 - 1)) missing"
+			note "prepare: $label partition $1 \"$name\" checked"
+			shift 2
+		done
 	}
 	ntfs() {
 		# ntfs <device> <name> <windows folder yes|no> <hiberfil header>
-		if [ ! -e "$1" ]; then
-			note "FAIL prepare: $1 missing"
+		if ! mkfs -q -t ntfs "$1" "$2" >> "$out/prepare.txt" 2>&1; then
+			note "FAIL prepare: mkfs ntfs $1 $2"
 			fails=$((fails + 1))
 			return
 		fi
-		mkfs -q -t ntfs "$1" "$2" >> "$out/prepare.txt" 2>&1
-		note "prepare: mkfs ntfs $1 $2 exit $?"
+		note "prepare: mkfs ntfs $1 $2 ok"
 		sleep 3
 		# The mount_server may have mounted the new volume; take it back.
 		[ -d "/$2" ] && unmount "/$2" >> "$out/prepare.txt" 2>&1
@@ -101,16 +171,14 @@ if [ -e /boot/home/next-to-prepare ]; then
 		unmount /tmp/next-to-ntfs >> "$out/prepare.txt" 2>&1
 		note "prepare: $2 on $1 filled, unmount exit $?"
 	}
-	windows=$(disk_dir 100)
-	asleep=$(disk_dir 60)
+	windows=$(disk_dir 100) \
+		|| stop "not exactly one 100 GB disk (see prepare-disks.txt)"
+	asleep=$(disk_dir 60) \
+		|| stop "not exactly one 60 GB disk (see prepare-disks.txt)"
 	note "prepare: windows.img $windows, asleep.img $asleep"
-	if [ -z "$windows" ] || [ -z "$asleep" ]; then
-		note "FAIL prepare: test disks not found (see prepare-disks.txt)"
-		note "done, 1 failed"
-		sync
-		say "done 1"
-		exit 1
-	fi
+	# All checks first, on both disks; only then any mkfs.
+	expect_disk "$windows" windows.img 5 3 Windows
+	expect_disk "$asleep" asleep.img 3 2 Windows 3 Data
 	ntfs "$windows/2" Windows yes ""
 	ntfs "$asleep/1" Windows yes "HIBR"
 	ntfs "$asleep/2" Data no ""
