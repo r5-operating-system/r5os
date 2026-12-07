@@ -17,7 +17,7 @@ AddResources PDFTranslator : PDFTranslator.rdef ;
 
 Translator PDFTranslator :
 	PDFTranslator.cpp
-	: be translation $(pdfiumArchive)
+	: be translation libr5icons.so $(pdfiumArchive)
 	[ BuildFeatureAttribute freetype : library ]
 	[ BuildFeatureAttribute icu : libraries ]
 	[ BuildFeatureAttribute libpng : library ]

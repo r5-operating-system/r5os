@@ -25,34 +25,21 @@
 
 #include <OS.h>
 #include <R5Admin.h>
+#include <String.h>
 
 
 extern char** environ;
 
 
-static const char* kSessionPath =
-	"/boot/system/settings/r5-desktop-session";
-
-
+// The person whose desktop is shown, from Login's root-owned session file
+// (r5_admin_active_session(), libr5admin.so).
 static bool
 read_session_name(char* name, size_t nameSize)
 {
-	FILE* file = fopen(kSessionPath, "r");
-	if (file == NULL)
+	BString login;
+	if (r5_admin_active_session(login) != B_OK)
 		return false;
-	if (fgets(name, nameSize, file) == NULL) {
-		fclose(file);
-		return false;
-	}
-	fclose(file);
-
-	size_t length = strlen(name);
-	while (length > 0
-		&& (name[length - 1] == '\n' || name[length - 1] == '\r'
-			|| name[length - 1] == ' ')) {
-		name[--length] = '\0';
-	}
-	return length > 0;
+	return strlcpy(name, login.String(), nameSize) < nameSize;
 }
 
 

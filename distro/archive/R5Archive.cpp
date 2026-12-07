@@ -1116,20 +1116,14 @@ BArchiveRoster::SetSettings(const BMessage& settings)
 	BPath parent;
 	if (path.GetParent(&parent) == B_OK)
 		create_directory(parent.Path(), 0755);
-	// Written next to it and renamed, so a reader never sees half a file.
-	BString temporary(path.Path());
-	temporary << ".new";
-	BFile file(temporary.String(), B_WRITE_ONLY | B_CREATE_FILE
-		| B_ERASE_FILE);
-	status = file.InitCheck();
-	if (status == B_OK)
-		status = settings.Flatten(&file);
-	if (status == B_OK)
-		status = file.Sync();
-	if (status == B_OK && rename(temporary.String(), path.Path()) != 0)
-		status = errno;
-	if (status != B_OK)
-		unlink(temporary.String());
+	// Written next to it and renamed, so a reader never sees half a file
+	// (r5_admin_replace_file(), libr5admin.so).
+	BMallocIO buffer;
+	status = settings.Flatten(&buffer);
+	if (status == B_OK) {
+		status = r5_admin_replace_file(path.Path(), buffer.Buffer(),
+			buffer.BufferLength(), 0644);
+	}
 	fSettings = settings;
 	return status;
 }

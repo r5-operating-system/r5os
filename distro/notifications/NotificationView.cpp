@@ -1070,11 +1070,7 @@ NotificationView::_DrawR5(BRect updateRect)
 	float right = bounds.right - look.Size(12);
 	BRect close = _CloseRectR5();
 	if (close.IsValid()) {
-		SetHighColor(faded(look.header, alpha));
-		SetPenSize(std::max(1.0f, look.Size(1.5f)));
-		StrokeLine(close.LeftTop(), close.RightBottom());
-		StrokeLine(close.LeftBottom(), close.RightTop());
-		SetPenSize(1);
+		draw_close_cross(this, close, look.header, alpha);
 		right = close.left - look.Size(8);
 	}
 	BString side = type == B_PROGRESS_NOTIFICATION ? _PercentText()
