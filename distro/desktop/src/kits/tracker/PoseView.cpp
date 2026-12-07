@@ -1251,9 +1251,18 @@ BPoseView::GetLayoutInfo(uint32 mode, BPoint* grid, BPoint* offset) const
 // SPDX-License-Identifier: MIT
 			const float gridOffset = ceilf(IconSizeInt() * 0.5f),
 				offsetValue = ceilf(IconSizeInt() * 0.25f);
+			// A cell is wide enough for a name of about 12 characters
+			// ("Document.docx"), as on Windows: the name gets the cell
+			// minus 8 (IconLabelWidth()), so wider cells, not wider names,
+			// keep the arranged grid without holes (owner, 7 Dec 2026).
+			const float labelCell
+				= ceilf(be_plain_font->StringWidth("n") * 12) + 8;
+			grid->Set(std::max(IconSizeInt() + gridOffset, labelCell),
+				IconSizeInt() + gridOffset);
+			// the name of the first column stays inside the window
+			offset->Set(std::max(offsetValue,
+				ceilf((grid->x - 8 - IconSizeInt()) / 2) + 2), offsetValue);
 // SPDX-SnippetEnd
-			grid->Set(IconSizeInt() + gridOffset, IconSizeInt() + gridOffset);
-			offset->Set(offsetValue, offsetValue);
 			break;
 		}
 

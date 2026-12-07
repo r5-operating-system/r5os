@@ -1630,6 +1630,14 @@ WritanWindow::_CanSaveInPlace() const
 {
 	if (!fHasRef)
 		return false;
+	// The name, the type and the contents agree: a name whose extension
+	// stands for another format ("Document.txt" holding a Word document)
+	// is not written over; Save opens Save as, whose Format menu puts the
+	// right extension on the name, as Icon-O-Matic does.
+	BString name(fRef.name);
+	uint32 byName = format_for_name(name);
+	if (name == fRef.name && byName != fFormat)
+		return false;
 	switch (fFormat) {
 		case WRITAN_ODT_FORMAT:
 		case WRITAN_DOCX_FORMAT:
