@@ -10,6 +10,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-07 - Writan: new documents are saved in your Documents folder
+
+- **Problem:** found in the 7 Dec QEMU test, signed in as a standard person: Save as for a new Writan document did not open in that person's Documents folder. Writan set the save panel's folder only for a document that already had a file. No shared call gave the Documents folder; the PDF printer had its own code for it.
+- **What changed:** a new library `libr5storage.so` (`distro/storage`, header `<R5Storage.h>`, MIT, both images, `scripts/apply-storage.py`) with one call, `r5_find_documents_directory(BPath*, bool create, uid_t user)`, in the shape of `find_directory()`: without a uid the home of the person the program runs as (`find_directory(B_USER_DIRECTORY)`), with a uid the home in that account's passwd entry, the home and Documents checked to belong to that uid. `docs/LIBR5.md`, "Storage calls". Writan: Save as for a new document starts in Documents (made when it is missing); a document that has a file keeps its own folder; the Open panel starts in Documents the first time. The PDF printer (`SaveToDocuments.cpp`) uses the call instead of its own home code and still checks the owner of the folder it opens before it makes the file. Owner's choices (7 Dec 2026): a library of its own, one call with an optional uid, the Open panel too.
+- **Behaviour change:** a Documents folder the PDF printer makes is now mode 0700, like the one Users & Accounts makes; it used to get print_server's default mode. A job whose owner uid reads as -1 is refused before the lookup.
+- **Not changed:** Users & Accounts (`distro/users/AccountAdmin.cpp`) still lists `Documents` among the folders of a new home; that makes the whole home and is left as it is. No other R5 program builds a Documents path by hand.
+- **Tested:** not built, not run. Waits for the lead's build and QEMU check.
+
 ## 2026-12-07 - Design: the welcome screen of the installation media matches the installer
 
 - **Problem:** the welcome screen with Try R5 and Install R5 (FirstBootPrompt) is a Haiku window with a yellow tab, a language list, a keymap menu and a theme menu. Since 7 Dec 2026 it is the only way into the new installer, which is full screen with a glass panel and the pill.
