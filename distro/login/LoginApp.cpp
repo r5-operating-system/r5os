@@ -2915,15 +2915,17 @@ LoginApp::_ElevationAnswer(BMessage* message)
 	if (!entry->administrator) {
 		// A standard account: an administrator's name and password. The
 		// password is never logged.
-		const char* name = message->GetString("name", "");
+		// A copy: WipeMessageField() removes a field, which may move the
+		// data that GetString() points into (independent review of #5000).
+		BString name(message->GetString("name", ""));
 		BString error;
-		status_t status = admin_check_password(name,
+		status_t status = admin_check_password(name.String(),
 			message->GetString("password", ""), error);
 		// Wiped where the message keeps it; RemoveName() alone does not.
 		BSecurityKit::BSecureBuffer::WipeMessageField(*message, "password");
 		if (status != B_OK) {
 			syslog(LOG_NOTICE, "Login: administrator prompt: %s not accepted",
-				name);
+				name.String());
 			BMessage* bad = login_local_message(kLoginBad);
 			bad->AddString("text", error);
 			BMessenger(fElevationWindow).SendMessage(bad);
