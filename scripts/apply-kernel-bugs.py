@@ -547,6 +547,27 @@ def install_gpio() -> None:
         raise SystemExit(f"{jam}: gpio SubInclude is not there exactly once")
 
 
+def install_boot_menu() -> None:
+    """Boot menu (docs/design/INSTALLER.md, step 5 and section 14): the texts
+    and layout of the menu, Space or Esc opens it, and the EFI loader starts
+    Windows Boot Manager from an EFI system partition. The EFI Jamfile line
+    is in the copy installed by install_efi_runtime()."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    for relative in (
+        "headers/private/kernel/boot/platform/generic/text_menu.h",
+        "src/system/boot/loader/menu.cpp",
+        "src/system/boot/platform/generic/text_menu.cpp",
+        "src/system/boot/platform/efi/menu.cpp",
+        "src/system/boot/platform/efi/console.cpp",
+        "src/system/boot/platform/efi/r5_other_systems.cpp",
+        "src/system/boot/platform/efi/r5_other_systems.h",
+        "src/system/boot/platform/bios_ia32/menu.cpp",
+        "src/system/boot/platform/bios_ia32/keyboard.cpp",
+    ):
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "boot menu")
+
+
 def install_efi_runtime() -> None:
     """EFI runtime services (generic/efi/v1, MIT, docs/EFI-RUNTIME.md): the
     EFI.h header, the loader hand-over, the kernel boot item and the module.
@@ -688,6 +709,7 @@ def main() -> int:
     install_usb_stability()
     install_gpio()
     install_efi_runtime()
+    install_boot_menu()
     install_rtsx()
     install_bfs_sticky()
     install_kit_crypt()
