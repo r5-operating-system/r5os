@@ -41,8 +41,6 @@
 #include <fs_info.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <syslog.h>
-// TEMPORARY (r5-thumb-debug): remove after one debug run
 // SPDX-SnippetEnd
 
 #include "Attributes.h"
@@ -80,6 +78,9 @@ struct PendingThumbnail {
 };
 static std::map<node_ref, PendingThumbnail> sPending;
 static BLocker sPendingLock("thumbnail requests");
+// A stored thumbnail that could not be read, by its creation time: it is not
+// read again on every draw until a new one is written.
+static std::map<node_ref, int64> sUnreadable;
 // SPDX-SnippetEnd
 
 
@@ -311,6 +312,11 @@ GetThumbnailFromAttr(Model* model, BBitmap* icon, BSize size)
 		return B_BAD_VALUE;
 
 	// look for a thumbnail in an attribute
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	bool unreadable = false;
+// SPDX-SnippetEnd
 	time_t modtime;
 	int64_t thumbnailCreated;
 	if (node->GetModificationTime(&modtime) == B_OK
@@ -319,29 +325,35 @@ GetThumbnailFromAttr(Model* model, BBitmap* icon, BSize size)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		syslog(LOG_INFO, "r5-thumb-debug attr %s type=%s created=%lld mtime=%lld fresh=%d",
-			model->Name(), model->MimeType(), (long long)thumbnailCreated,
-			(long long)modtime, thumbnailCreated > modtime ? 1 : 0);
+		{
+			BAutolock unreadableLock(sPendingLock);
+			std::map<node_ref, int64>::iterator found
+				= sUnreadable.find(*model->NodeRef());
+			if (found != sUnreadable.end()) {
+				if (found->second == thumbnailCreated)
+					unreadable = true;
+				else
+					sUnreadable.erase(found);
+			}
+		}
+		BBitmap* decoded = NULL;
+		if (thumbnailCreated > modtime && !unreadable) {
 // SPDX-SnippetEnd
-		if (thumbnailCreated > modtime) {
 			// file has not changed, try to return an existing thumbnail
 			attr_info attrInfo;
 			if (node->GetAttrInfo(kAttrThumbnail, &attrInfo) == B_OK) {
 				BMallocIO webpData;
 				webpData.SetSize(attrInfo.size);
 				if (node->ReadAttr(kAttrThumbnail, attrInfo.type, 0,
-						(void*)webpData.Buffer(), attrInfo.size) == attrInfo.size) {
-					BBitmap thumb(BTranslationUtils::GetBitmap(&webpData));
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-					syslog(LOG_INFO, "r5-thumb-debug decode %s size=%lld attrtype=0x%lx "
-						"init=0x%lx bounds=%gx%g cs=0x%x icon=%gx%g iconcs=0x%x",
-						model->Name(), (long long)attrInfo.size,
-						(unsigned long)attrInfo.type, (unsigned long)thumb.InitCheck(),
-						thumb.Bounds().Width() + 1, thumb.Bounds().Height() + 1,
-						(unsigned)thumb.ColorSpace(), icon->Bounds().Width() + 1,
-						icon->Bounds().Height() + 1, (unsigned)icon->ColorSpace());
+						(void*)webpData.Buffer(), attrInfo.size) == attrInfo.size
+					&& (decoded = BTranslationUtils::GetBitmap(&webpData)) != NULL) {
+					// GetBitmap() hands over the bitmap: the copy below was
+					// all that was kept, and the original leaked
+					BBitmap thumb(decoded);
+					delete decoded;
 // SPDX-SnippetEnd
 
 					// convert thumb to icon size
@@ -362,8 +374,6 @@ GetThumbnailFromAttr(Model* model, BBitmap* icon, BSize size)
 // SPDX-License-Identifier: MIT
 					if (result == B_OK && !r5_bitmap_has_visible_pixel(icon))
 						result = B_BAD_DATA;
-					syslog(LOG_INFO, "r5-thumb-debug import %s result=0x%lx", model->Name(),
-						(unsigned long)result);
 // SPDX-SnippetEnd
 					// we found a thumbnail
 					if (result == B_OK)
@@ -371,6 +381,21 @@ GetThumbnailFromAttr(Model* model, BBitmap* icon, BSize size)
 				}
 			}
 			// else we did not find a thumbnail
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Only a thumbnail that cannot be read or decoded at all; a size
+			// that failed to convert says nothing about the others.
+			attr_info stored;
+			if (decoded == NULL
+				&& node->GetAttrInfo(kAttrThumbnail, &stored) == B_OK) {
+				BAutolock unreadableLock(sPendingLock);
+				sUnreadable[*model->NodeRef()] = thumbnailCreated;
+				unreadable = true;
+			}
+		} else if (thumbnailCreated > modtime) {
+			// known unreadable: go on to the cache and the helper
+// SPDX-SnippetEnd
 		} else {
 			// file changed, remove all thumb attrs
 			char attrName[B_ATTR_NAME_LENGTH];
@@ -384,18 +409,16 @@ GetThumbnailFromAttr(Model* model, BBitmap* icon, BSize size)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	status_t r5CacheResult = GetThumbnailFromCache(model, icon);
-	syslog(LOG_INFO, "r5-thumb-debug cache %s result=0x%lx", model->Name(),
-		(unsigned long)r5CacheResult);
-	if (r5CacheResult == B_OK)
+	// The cache step reads the same attribute again on a writable disk; a
+	// read-only disk keeps its thumbnails in the cache, so it still looks.
+	fs_info volume;
+	bool readOnly = fs_stat_dev(model->NodeRef()->device, &volume) == 0
+		&& (volume.flags & B_FS_IS_READONLY) != 0;
+	if ((!unreadable || readOnly) && GetThumbnailFromCache(model, icon) == B_OK)
 		return B_OK;
 
-	if (ShouldGenerateThumbnail(model->MimeType())) {
-		status_t r5GenerateResult = GenerateThumbnail(model);
-		syslog(LOG_INFO, "r5-thumb-debug generate %s result=0x%lx", model->Name(),
-			(unsigned long)r5GenerateResult);
-		return r5GenerateResult;
-	}
+	if (ShouldGenerateThumbnail(model->MimeType()))
+		return GenerateThumbnail(model);
 // SPDX-SnippetEnd
 
 	return B_NOT_SUPPORTED;
