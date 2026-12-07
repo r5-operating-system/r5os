@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# A page of a PDF as a picture, for thumbnails, Quick Preview and ShowImage
+# (docs/design/TRACKER-2027.md, section 4). scripts/apply-icons.py copies
+# this folder to src/add-ons/translators/r5pdf.
+SubDir HAIKU_TOP src add-ons translators r5pdf ;
+
+# PDFium is static and only in this translator; no PDFium symbol leaves it.
+# The archive and headers come from distro/pdfium (pdfium_devel, build only).
+local pdfiumRoot = /home/nickr/r5os/pdfium-build/pkg-root/develop ;
+local pdfiumArchive = $(pdfiumRoot)/lib/libpdfium.a ;
+SubDirSysHdrs $(pdfiumRoot)/headers/pdfium ;
+UseBuildFeatureHeaders freetype ;
+UseBuildFeatureHeaders icu ;
+
+AddResources PDFTranslator : PDFTranslator.rdef ;
+
+Translator PDFTranslator :
+	PDFTranslator.cpp
+	: be translation $(pdfiumArchive)
+	[ BuildFeatureAttribute freetype : library ]
+	[ BuildFeatureAttribute icu : libraries ]
+	[ BuildFeatureAttribute libpng : library ]
+	[ BuildFeatureAttribute jpeg : library ]
+	[ BuildFeatureAttribute zlib : library ]
+	[ TargetLibstdc++ ]
+	;
+LINKFLAGS on PDFTranslator += -Wl,--exclude-libs,libpdfium.a -Wl,--gc-sections ;
+Depends PDFTranslator : $(pdfiumArchive) ;
