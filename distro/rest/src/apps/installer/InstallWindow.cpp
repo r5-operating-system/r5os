@@ -281,10 +281,13 @@ InstallWindow::_BuildHow()
 	fMyselfCard->SetShowsMarker(true);
 
 	BView* view = new BView("how", 0);
+	// Weight 0: the cards keep their own height, one under the other, and
+	// the glue takes the rest. A group layout hands out all of its height
+	// by weight (SimpleLayouter), and a choice card may grow.
 	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(12))
-		.Add(fNextToCard)
-		.Add(fEraseCard)
-		.Add(fMyselfCard)
+		.Add(fNextToCard, 0.0f)
+		.Add(fEraseCard, 0.0f)
+		.Add(fMyselfCard, 0.0f)
 		.AddGlue();
 	fEraseCard->SetValue(B_CONTROL_ON);
 	return view;
@@ -301,8 +304,9 @@ InstallWindow::_BuildDisk()
 
 	BView* view = new BView("disk", 0);
 	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(12))
-		.Add(fDiskGrid)
-		.Add(fDiskNote)
+		// Weight 0, as on "Choose how to install".
+		.Add(fDiskGrid, 0.0f)
+		.Add(fDiskNote, 0.0f)
 		.AddGlue();
 	return view;
 }
@@ -323,10 +327,12 @@ InstallWindow::_BuildPartition()
 
 	BView* view = new BView("partition", 0);
 	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(12))
-		.Add(fPartitionDisk)
-		.Add(fPartitionGrid)
+		// Weight 0, as on "Choose how to install": the glue keeps the
+		// DriveSetup row at the bottom.
+		.Add(fPartitionDisk, 0.0f)
+		.Add(fPartitionGrid, 0.0f)
 		.AddGlue()
-		.AddGroup(B_HORIZONTAL, install_px(10))
+		.AddGroup(B_HORIZONTAL, install_px(10), 0.0f)
 			.Add(fDriveSetupButton)
 			.Add(small_text("driveSetupNote",
 				B_TRANSLATE("Opens DriveSetup.")))
@@ -466,9 +472,10 @@ InstallWindow::_BuildOverview()
 
 	BView* view = new BView("overview", 0);
 	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(12))
-		.Add(listCard)
-		.Add(tickCard)
-		.Add(fOpenPrograms)
+		// Weight 0, as on "Choose how to install".
+		.Add(listCard, 0.0f)
+		.Add(tickCard, 0.0f)
+		.Add(fOpenPrograms, 0.0f)
 		.AddGlue();
 	return view;
 }
