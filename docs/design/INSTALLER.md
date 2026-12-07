@@ -260,3 +260,5 @@ Haiku's own loader says "Welcome to the / Haiku Boot Loader" with a copyright li
 | B1 | Top | "Choose an operating system" (no product name, no copyright line) |
 | B2 | Help line | "Use the arrow keys to choose, then press Enter." |
 | B3 | Countdown (Windows on the disk) | "R5 Operating System starts in 5 seconds" |
+| B4 | Main menu | Three lines: "R5 Operating System", "Windows" (only with Windows on the disk), "Advanced options…". Haiku today has two separate submenus, "Select boot volume/state" and "Select safe mode options" (`haiku/src/system/boot/loader/menu.cpp:1630-1634`); R5 puts them under one entry, as Ubuntu's GRUB puts older versions and recovery mode under "Advanced options" |
+| B5 | Advanced options | "R5 Operating System, previous state…", "Safe mode", "Safe mode options…", "Debug options…", "Back". Safe mode starts at once; the options submenu keeps Haiku's safe mode and debug items |
