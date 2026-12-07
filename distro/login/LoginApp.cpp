@@ -144,25 +144,168 @@ team_named(const char* needle)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 static void stop_teams_of_uid(uid_t uid);
+// SPDX-SnippetEnd
 
 
-/*!	Returns the uid of the desktop app_server shows, or -1. The query waits
-	for app_server's desktop lock, so after a slow switch it answers once the
-	switch is done.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	app_server's list of desktops ("user", one per desktop) and the uid of
+	the one it shows ("active_user"). app_server answers under its desktop
+	lock, which creating or switching a desktop holds until it is done, and
+	its admin requests are answered one after the other, so an answer is the
+	state after such a request. B_TIMED_OUT: no answer yet.
 */
-static int32
-app_server_active_user(bigtime_t timeout)
+static status_t
+app_server_desktop_info(BMessage& reply, bigtime_t timeout)
 {
 	BMessenger appServer("application/x-vnd.Haiku-app_server");
 	if (!appServer.IsValid())
-		return -1;
+		return B_BAD_PORT_ID;
 	BMessage req(AS_R5_DESKTOP_INFO);
-	BMessage reply;
-	if (r5_admin_send(appServer, &req, &reply, timeout) != B_OK
-		|| (status_t)reply.what != B_OK) {
+	status_t status = r5_admin_send(appServer, &req, &reply, timeout);
+	if (status != B_OK)
+		return status;
+	return (status_t)reply.what;
+}
+
+
+/*!	The CPU time app_server's team used so far, or -1. */
+static bigtime_t
+app_server_time()
+{
+	team_id team = BMessenger("application/x-vnd.Haiku-app_server").Team();
+	team_usage_info usage;
+	if (team < 0
+		|| get_team_usage_info(team, B_TEAM_USAGE_SELF, &usage) != B_OK)
 		return -1;
+	return usage.user_time + usage.kernel_time;
+}
+
+
+/*!	app_server's desktop list (app_server_desktop_info()), waiting for it
+	while app_server works. Creating or switching a desktop can take long on
+	a slow or busy computer (7 Dec 2026, QEMU: the Sign in desktop waited
+	58 s for Lavapipe frames before it could hide, and creating a desktop
+	took over 10 s), and app_server answers only after it. No answer in time
+	is not a failure while app_server's team still uses the processor; after
+	30 s in which it used less than 0.1 s, it hangs, and this gives up with
+	B_TIMED_OUT, so Login never hangs with it. \a action and \a wanted only
+	name the request in the log.
+*/
+static status_t
+wait_for_desktop_info(BMessage& reply, const char* action, uid_t wanted)
+{
+	const bigtime_t kStallWindow = 30000000LL;
+	const bigtime_t kMinimumWork = 100000LL;
+	bigtime_t start = system_time();
+	bigtime_t windowStart = start;
+	bigtime_t windowTime = app_server_time();
+	while (true) {
+		reply.MakeEmpty();
+		status_t status = app_server_desktop_info(reply, 10000000LL);
+		if (status == B_OK) {
+			if (system_time() - start >= 10000000LL) {
+				syslog(LOG_INFO, "Login: app_server answered after %lld s "
+					"(%s desktop %d), it shows desktop %d",
+					(long long)((system_time() - start) / 1000000), action,
+					(int)wanted, (int)reply.GetInt32("active_user", -1));
+			}
+			return B_OK;
+		}
+		if (status != B_TIMED_OUT && status != B_WOULD_BLOCK)
+			return status;
+		bigtime_t now = system_time();
+		syslog(LOG_INFO, "Login: app_server is still %s desktop %d (%lld s)",
+			action, (int)wanted, (long long)((now - start) / 1000000));
+		if (now - windowStart >= kStallWindow) {
+			bigtime_t time = app_server_time();
+			if (time < 0 || windowTime < 0
+				|| time - windowTime < kMinimumWork) {
+				syslog(LOG_ERR, "Login: app_server did not answer in %lld s "
+					"and did no work in the last %lld s, giving up",
+					(long long)((now - start) / 1000000),
+					(long long)(kStallWindow / 1000000));
+				return B_TIMED_OUT;
+			}
+			windowStart = now;
+			windowTime = time;
+		}
 	}
-	return reply.GetInt32("active_user", -1);
+}
+
+
+/*!	The uid of the desktop app_server shows once it answers
+	(wait_for_desktop_info()); \a wanted is the desktop asked for.
+*/
+static status_t
+wait_for_shown_user(int32& _uid, uid_t wanted)
+{
+	BMessage reply;
+	status_t status = wait_for_desktop_info(reply, "switching to", wanted);
+	if (status == B_OK)
+		_uid = reply.GetInt32("active_user", -1);
+	return status;
+}
+
+
+/*!	After a switch request that got no answer in time: B_OK when \a uid's
+	desktop is shown once app_server answers (wait_for_shown_user()).
+	Stopping a session whose desktop then came up left an empty desktop on
+	screen.
+*/
+static status_t
+wait_for_shown_desktop(uid_t uid)
+{
+	int32 shown = -1;
+	status_t status = wait_for_shown_user(shown, uid);
+	if (status != B_OK)
+		return status;
+	return shown == (int32)uid ? B_OK : B_ERROR;
+}
+
+
+/*!	After a create request that got no answer in time: B_OK when app_server
+	has \a uid's desktop once it answers (wait_for_desktop_info()). Before,
+	such a sign-in failed and left the desktop app_server made after all.
+*/
+static status_t
+wait_for_created_desktop(uid_t uid)
+{
+	BMessage reply;
+	status_t status = wait_for_desktop_info(reply, "creating", uid);
+	if (status != B_OK)
+		return status;
+	int32 user;
+	for (int32 i = 0; reply.FindInt32("user", i, &user) == B_OK; i++) {
+		if (user == (int32)uid)
+			return B_OK;
+	}
+	return B_ERROR;
+}
+
+
+/*!	The CPU time of every team of \a uid started from \a path that has not
+	ended, or -1 if there is none. Tells a program that is still starting
+	(its time goes up) from one that hangs or is gone.
+*/
+static bigtime_t
+starting_team_time(uid_t uid, const char* path)
+{
+	size_t length = strlen(path);
+	bigtime_t total = -1;
+	int32 cookie = 0;
+	team_info info;
+	while (get_next_team_info(&cookie, &info) == B_OK) {
+		if (info.uid != uid || strncmp(info.args, path, length) != 0
+			|| (info.args[length] != '\0' && info.args[length] != ' '))
+			continue;
+		team_usage_info usage;
+		if (get_team_usage_info(info.team, B_TEAM_USAGE_SELF, &usage) != B_OK)
+			continue;
+		total = (total < 0 ? 0 : total) + usage.user_time + usage.kernel_time;
+	}
+	return total;
 }
 // SPDX-SnippetEnd
 
@@ -874,11 +1017,11 @@ LoginApp::TryLogin(BMessage* message)
 					}
 					if (status == B_OK) {
 						status = _WaitSessionTeamFor("application/x-vnd.Be-TRAK",
-							targetUid);
+							targetUid, "/system/Tracker");
 					}
 					if (status == B_OK) {
 						status = _WaitSessionTeamFor("application/x-vnd.Be-TSKB",
-							targetUid);
+							targetUid, "/system/Deskbar");
 					}
 					syslog(LOG_DEBUG,
 						"switch-timing: first sign-in uid=%d create=%lld ms "
@@ -916,15 +1059,10 @@ LoginApp::TryLogin(BMessage* message)
 							syslog(LOG_ERR, "Login: activate desktop %d: %s",
 								(int)targetUid, strerror(status));
 						}
-						if (status != B_OK
-							&& app_server_active_user(30000000LL)
-								== (int32)targetUid) {
-							// The switch only answered late (a slow first
-							// compose): the person's desktop is on screen.
-							syslog(LOG_INFO, "Login: desktop %d is shown after "
-								"all, sign-in kept", (int)targetUid);
-							status = B_OK;
-						}
+						// A late answer is no longer an error here:
+						// _AppServerActivateDesktop() waits for app_server's
+						// own answer (7 Dec 2026; the 30 s second look that
+						// was here still stopped a session on a busy computer).
 					}
 					r5_session_log("sign-in done: %s", strerror(status));
 				}
@@ -942,7 +1080,15 @@ LoginApp::TryLogin(BMessage* message)
 					// Show Sign in again first, so the screen never stays on
 					// a desktop whose programs are being stopped, and so the
 					// destroy below is not refused because it is shown.
-					if (app_server_active_user(10000000LL) == (int32)targetUid)
+					// app_server's answer while it works: a timeout here left
+					// the person's desktop on screen while its programs were
+					// stopped (7 Dec 2026). When app_server hangs
+					// (wait_for_shown_user() gives up), the switch back is
+					// tried anyway, as before.
+					int32 shownUid = -1;
+					status_t shownStatus = wait_for_shown_user(shownUid,
+						targetUid);
+					if (shownStatus != B_OK || shownUid == (int32)targetUid)
 						_AppServerActivateDesktop(0);
 					// Stop any teams already started for this uid before
 					// destroying the desktop so they cannot fall back onto
@@ -1795,11 +1941,33 @@ LoginApp::_WaitRunning(const char* signature)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
-LoginApp::_WaitSessionTeamFor(const char* signature, uid_t uid)
+LoginApp::_WaitSessionTeamFor(const char* signature, uid_t uid,
+	const char* path)
 {
-	const bigtime_t deadline = system_time() + 8000000LL;
-	while (system_time() < deadline) {
+	bigtime_t deadline = system_time() + 8000000LL;
+	// 7 Dec 2026: 8 s without progress, not 8 s in all. On a busy computer
+	// Tracker may need longer to reach the roster; while its team still
+	// uses the processor it is starting, not hanging.
+	bigtime_t lastTime = path != NULL ? starting_team_time(uid, path) : -1;
+	if (path != NULL) {
+		r5_session_log("%s (uid %d) starting: %s %s", signature, (int)uid,
+			path, lastTime >= 0 ? "found" : "not found");
+	}
+	while (true) {
+		if (system_time() >= deadline) {
+			bigtime_t time = path != NULL
+				? starting_team_time(uid, path) : -1;
+			if (time < 0 || time <= lastTime)
+				break;
+			r5_session_log("%s (uid %d) still starting", signature, (int)uid);
+			lastTime = time;
+			deadline = system_time() + 8000000LL;
+		}
+// SPDX-SnippetEnd
 		BList teams;
 		be_roster->GetAppList(signature, &teams);
 		for (int32 i = 0; i < teams.CountItems(); i++) {
@@ -2220,6 +2388,16 @@ LoginApp::_AppServerCreateDesktop(uid_t uid, bool activate)
 	req.AddBool("activate", activate);
 	BMessage reply;
 	status_t st = r5_admin_send(appServer, &req, &reply, 10000000LL);
+	if (st == B_TIMED_OUT || st == B_WOULD_BLOCK) {
+		// app_server is still creating it: its answer, not the clock, says
+		// whether the desktop is there (wait_for_created_desktop()).
+		syslog(LOG_INFO, "Login: creating desktop %d takes longer than "
+			"10 s, waiting for app_server", (int)uid);
+		st = wait_for_created_desktop(uid);
+		if (st == B_OK && activate)
+			st = _AppServerActivateDesktop(uid);
+		return st;
+	}
 	if (st != B_OK)
 		return st;
 	return (status_t)reply.what;
@@ -2236,6 +2414,13 @@ LoginApp::_AppServerActivateDesktop(uid_t uid)
 	req.AddInt32("user", (int32)uid);
 	BMessage reply;
 	status_t st = r5_admin_send(appServer, &req, &reply, 10000000LL);
+	if (st == B_TIMED_OUT || st == B_WOULD_BLOCK) {
+		// app_server is still switching: its answer, not the clock, says
+		// whether the desktop is shown (wait_for_shown_desktop()).
+		syslog(LOG_INFO, "Login: switch to desktop %d takes longer than "
+			"10 s, waiting for app_server", (int)uid);
+		return wait_for_shown_desktop(uid);
+	}
 	if (st != B_OK)
 		return st;
 	return (status_t)reply.what;
