@@ -213,11 +213,12 @@ Where this changes section 4: the progress shows only the bar and the time left 
 - How: the splash pulse lives in the compositor and is not a call a program can use. The installer draws the pebble itself (`BIconView`'s bitmap with `B_OP_ALPHA` and a constant alpha) and steps the alpha with a `BMessageRunner`. The same numbers are used; if a second program wants a pulse, it becomes a shared call in `libr5ui` then, not now.
 - Other animations may come later; this one first.
 
-## 12. Look: R5, square (owner, 7 Dec 2026)
+## 12. Look: square and light (owner, 7 Dec 2026)
 
-- The installer uses the **R5** theme, not R5 Modern: Haiku's factory colours (panel `#d8d8d8`, `haiku/src/kits/interface/InterfaceDefs.cpp`), Haiku's controls and the Default (R5) window look (`docs/design/THEMING.md`). Everything is square: the panel, the cards, the alert and the pill (Deskbar's "rounded" off).
-- Glass stays: the square panel is glass in the GPU mode and the plain `#d8d8d8` panel without it.
-- Round corners may come later as a choice somewhere; until then square. The mockup keeps an "R5 Modern (round)" button only to compare.
+- **Square:** the panel, the cards, the buttons, the alert and the pill (Deskbar's "rounded" off). Round corners may come later as a choice somewhere; until then square.
+- **Light:** the colours of the Deskbar and R5 Modern light, not the grey factory colours of the R5 theme (owner, correcting a first square mockup in `#d8d8d8`). Deskbar draws its own surface: glass `rgb(240,245,252)`, without a GPU `#eef1f5` against an edge and `#eef2f8` floating (`distro/desktop/src/apps/deskbar/DeskbarStyle.cpp`, `SurfaceColor()`). R5 Modern light: panel `#eef1f5`, fields and lists `#ffffff`, controls `#f7f8fa` with `#b4bcc8` (`docs/design/THEMING.md`, A1).
+- Glass stays: the panel is glass in the GPU mode and the plain light panel without it.
+- **Open, to decide before step 2:** the default theme is "R5, light" with Haiku's factory colours (`docs/design/THEMING.md:299`), and the R5 Modern controls are round. Light colours with square controls is not one of the built-in themes today. Ways: the live stick uses a theme that combines the R5 Modern light colours with the square (Haiku) controls and the Default (R5) window, which the Theme page can already save as a combination; or the installer's panel follows Deskbar's own surface colours. The first keeps the rule that the UI draws only with `BControlLook` and `ui_color()`. The mockup keeps an "R5 Modern (round)" button to compare.
 
 ## 13. Descriptions and small texts (owner, 7 Dec 2026)
 
