@@ -88,8 +88,6 @@ static const char* kR5SessionName = "r5-desktop-session";
 static const char* kR5SessionsName = "r5-desktop-sessions";
 static const int32 kR5MaxSignedIn = 64;
 static const uint32 kMsgR5UpdateOwners = 'r5ow';
-// Archive mounts that are released are unmounted on this pulse.
-static const uint32 kMsgR5ArchivePulse = 'r5ap';
 
 
 // Reads the first line of a root-owned settings file that others cannot write.
@@ -684,8 +682,6 @@ AutoMounter::ReadyToRun()
 				&fAdminPort) != B_OK) {
 			fAdminPort = -1;
 		}
-		BMessage pulse(kMsgR5ArchivePulse);
-		BMessageRunner::StartSending(BMessenger(this), &pulse, 3000000, -1);
 	}
 	// SPDX-SnippetEnd
 
@@ -799,11 +795,6 @@ AutoMounter::MessageReceived(BMessage* message)
 			_UpdateVolumeOwners();
 			break;
 
-		case kMsgR5ArchivePulse:
-			// From anyone it only tries to unmount what is already let go.
-			if (fArchiveMounts != NULL)
-				fArchiveMounts->Pulse();
-			break;
 		// SPDX-SnippetEnd
 
 #if 0

@@ -12,6 +12,7 @@
 
 
 #include <Locker.h>
+#include <OS.h>
 #include <ObjectList.h>
 #include <String.h>
 
@@ -30,8 +31,9 @@ public:
 			void				HandleRequest(BMessage* request,
 									const r5_admin_sender& sender,
 									BMessage* reply);
-			// Every few seconds: unmounts what is released or whose
-			// program is gone, as soon as nothing in it is open.
+			// Every few seconds, on a thread of its own: unmounts what
+			// is released or whose program is gone, as soon as nothing
+			// in it is open.
 			void				Pulse();
 
 private:
@@ -48,10 +50,13 @@ private:
 			Mount*				_Find(dev_t device);
 			bool				_TryUnmount(Mount* mount);
 			void				_CleanUp();
+	static	status_t			_PulseThread(void* data);
 
 			BLocker				fLock;
 			BObjectList<Mount, true> fMounts;
 			int32				fNextNumber;
+			sem_id				fQuitSem;
+			thread_id			fPulseThread;
 };
 
 

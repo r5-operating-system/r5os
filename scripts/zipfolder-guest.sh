@@ -153,6 +153,11 @@ while [ $k -lt 30 ] && [ ! -f $z/evil/ok.txt ]; do sleep 1; k=$((k + 1)); done
 sleep 4
 note "evil extracted: $(cd $z/evil 2>&1 && ls -lR 2>&1 | oneline)"
 note "nothing outside (want none): $(ls -d $z/escape.txt $z/up.txt /boot/home/escape.txt /boot/home/up.txt /abs.txt /boot/abs.txt $z/x.txt 2> /dev/null | oneline)"
+# bomb.bin cannot be read: the copy asks what to do; answer with the
+# default button, so the copy ends and lets go of the zip.
+shot evil-extracted
+say "key ret"; sleep 4
+shot evil-answered
 hey $T quit Window evil.zip > /dev/null 2>&1
 sleep 2
 

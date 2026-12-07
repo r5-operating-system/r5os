@@ -135,15 +135,46 @@ make_base()
 ArchiveMounts::ArchiveMounts()
 	:
 	fLock("archive mounts"),
-	fNextNumber(1)
+	fNextNumber(1),
+	fQuitSem(-1),
+	fPulseThread(-1)
 {
 	// What an earlier mount server left: empty mount points.
 	_CleanUp();
+
+	// A mount that was busy when it was released, or whose program died,
+	// is tried again every 3 seconds. A thread of its own, not a
+	// BMessageRunner: the pulse must not depend on the registrar.
+	fQuitSem = create_sem(0, "archive mounts quit");
+	if (fQuitSem >= 0) {
+		fPulseThread = spawn_thread(&_PulseThread, "archive mounts pulse",
+			B_LOW_PRIORITY, this);
+		if (fPulseThread >= 0)
+			resume_thread(fPulseThread);
+	}
 }
 
 
 ArchiveMounts::~ArchiveMounts()
 {
+	if (fQuitSem >= 0)
+		delete_sem(fQuitSem);
+	if (fPulseThread >= 0) {
+		status_t result;
+		wait_for_thread(fPulseThread, &result);
+	}
+}
+
+
+/*static*/ status_t
+ArchiveMounts::_PulseThread(void* data)
+{
+	ArchiveMounts* self = (ArchiveMounts*)data;
+	while (acquire_sem_etc(self->fQuitSem, 1, B_RELATIVE_TIMEOUT, 3000000)
+			== B_TIMED_OUT) {
+		self->Pulse();
+	}
+	return B_OK;
 }
 
 
