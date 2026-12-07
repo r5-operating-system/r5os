@@ -9904,7 +9904,12 @@ BPoseView::GetDragRect(int32 poseIndex)
 	BRect dragRect;
 	BRect bounds(Bounds());
 	PoseList* poseList = CurrentPoseList();
-	int32 poseCount = poseList->CountItems();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// R5 removed the poseCount here: list mode counts its own list, and
+	// icon mode walks the list sorted by position (_IconPosesFrom()).
+// SPDX-SnippetEnd
 	BPose* pose = poseList->ItemAt(poseIndex);
 
 	if (ViewMode() == kListMode) {
