@@ -747,11 +747,14 @@ struct Compositor::Layer {
 			(float)top + buffer->Height() - 1);
 	}
 
-	//! Pixels to show: an image, or a buffer with memory.
+	//! Pixels to show: an image, or a buffer with memory. 7 Dec 2026 (Skia
+	//! CPU): memory only once something drawn was copied into it
+	//! (WindowBuffer::IsShown()); before, it was cleared memory.
 	bool HasPixels() const
 	{
 		return image.IsSet()
-			|| (buffer.IsSet() && buffer->VulkanBuffer() != 0);
+			|| (buffer.IsSet() && buffer->VulkanBuffer() != 0
+				&& buffer->IsShown());
 	}
 
 	//! Screen to source coordinates.
