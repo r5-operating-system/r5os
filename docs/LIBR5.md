@@ -651,6 +651,8 @@ r5_avatar_draw(this, BRect(0, 0, 43, 43), people, true);
 
 `r5_replace_file(path, data, size)` in `<R5UI.h>` (30 Nov 2026) writes `size` bytes to an absolute `path`. It writes a temporary file beside it (`path` + `.tmp`) with `BFile`, calls `BNode::Sync()`, then `BEntry::Rename()` onto `path`, which replaces a file that is already there. On any failure the temporary file is removed and `path` is left as it was. `data` may be NULL only when `size` is 0. The new file is mode 0644.
 
+`r5_replace_file_typed(path, data, size, mimeType)` (7 Dec 2026) does the same and sets `mimeType` as the `BEOS:TYPE` of the temporary file before the rename, so the file never shows up in Tracker without its type. `B_BAD_VALUE` for a NULL or empty `mimeType`. Writan saves with it.
+
 What was checked first: `BFile`, `BNode::Sync()` and `BEntry::Rename()` exist. No shipped call does the temporary file, the sync and the rename as one.
 
 ```cpp

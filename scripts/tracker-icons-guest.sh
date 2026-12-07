@@ -12,6 +12,12 @@
 #    preview (page.odt) the page; no preview (doc.odt) the document's icon.
 # 3. Arrange automatically: turned on through the window's own menu message,
 #    then a new file, then a narrower window; the screenshots show the order.
+# 5. Long names are shortened to their cell in icon view (no holes when
+#    arranged) and shown whole in a tooltip; an empty .txt opens in
+#    StyledEdit instead of "Unsupported format".
+# Owner steps (Writan cannot be driven from here): a new Writan document saved
+# as Document.docx in Home shows the DOCX icon (blue label), not the generic
+# two sheets; the same for .odt (green label).
 # 4. A Terminal opened from the Deskbar menu while Tracker is not running
 #    starts in the home folder: Tracker is killed, Deskbar gets the
 #    B_REFS_RECEIVED its menu sends then, and "pwd" typed in that Terminal
@@ -101,6 +107,33 @@ shot arranged-new
 hey $T set Frame of Window it to "BRect(80,80,420,420)" > /dev/null 2>&1
 sleep 5
 shot arranged-narrow
+
+# ---- long names: shortened to the cell, no holes, full name on hover --------
+# Two long names between short ones: with the names cut to their cell every
+# icon keeps the next cell (no empty cell after a long name).
+echo x > "$d/b-a-rather-long-file-name-for-the-grid.txt"
+echo x > "$d/b-another-quite-long-name.txt"
+hey $T set Frame of Window it to "BRect(80,80,720,420)" > /dev/null 2>&1
+sleep 6
+shot long-names
+# the mouse on the first long name (second row of a 640 wide window,
+# found on the shot); the tooltip shows the whole name after a moment
+say "move 300 230"
+sleep 3
+shot long-name-hover
+rm -f "$d/b-a-rather-long-file-name-for-the-grid.txt" 	"$d/b-another-quite-long-name.txt"
+sleep 3
+
+# ---- an empty .txt opens in StyledEdit -----------------------------------------
+: > $d/empty.txt
+mimeset -f $d/empty.txt
+note "empty.txt type: $(catattr -d BEOS:TYPE $d/empty.txt 2>&1)"
+open $d/empty.txt
+sleep 6
+note "StyledEdit window (want empty.txt, not an alert): $(hey application/x-vnd.Haiku-StyledEdit get Title of Window 0 2>&1 | grep -i result | oneline)"
+shot empty-txt
+hey application/x-vnd.Haiku-StyledEdit quit > /dev/null 2>&1
+sleep 2
 
 # ---- the owner's steps: the home folder, a narrow window made wide -------------
 # 0-last.txt is the newest file but first by name: by name it lands before

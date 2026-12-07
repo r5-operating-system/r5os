@@ -4818,6 +4818,20 @@ BPoseView::_AlignToGridNow()
 }
 
 
+float
+BPoseView::IconLabelWidth() const
+{
+	// A name in icon view fits its grid cell: the pose rect is the text
+	// plus 4, and PlacePose() keeps 3 more on each side, so two neighbours
+	// never overlap and Arrange automatically leaves no holes (owner's
+	// choice A, 7 Dec 2026). The full name is in the tooltip.
+	if (ViewMode() == kIconMode && fGrid.x > 0)
+		return std::max((float)IconSizeInt(), fGrid.x - 8);
+
+	return StringWidth("M") * 30;
+}
+
+
 void
 BPoseView::_ArrangeSoon()
 {
@@ -8462,10 +8476,30 @@ BPoseView::MouseMoved(BPoint where, uint32 transit, const BMessage* dragMessage)
 
 	bool onPreviewButton = fPreviewButtonFrame.Contains(where)
 		&& transit != B_EXITED_VIEW;
-	if (onPreviewButton && ToolTip() == NULL)
-		SetToolTip(B_TRANSLATE("Preview (Space)"));
-	else if (!onPreviewButton && ToolTip() != NULL)
-		SetToolTip((const char*)NULL);
+	// the tooltip: the preview button, else the full name of an icon whose
+	// name is shortened to its cell
+	BString toolTip;
+	if (onPreviewButton)
+		toolTip = B_TRANSLATE("Preview (Space)");
+	else if (ViewMode() == kIconMode && dragMessage == NULL
+		&& !fSelectionRectInfo.isDragging && transit != B_EXITED_VIEW) {
+		int32 index = -1;
+		BPose* pose = FindPose(where, &index);
+		BTextWidget* widget = pose != NULL
+			? pose->WidgetFor(FirstColumn()->AttrHash()) : NULL;
+		// shortened: drawn narrower than the whole name
+		if (widget != NULL && widget->TextWidth(this) + 1
+				< StringWidth(pose->TargetModel()->Name())) {
+			toolTip = pose->TargetModel()->Name();
+		}
+	}
+	if (toolTip != fToolTipText) {
+		fToolTipText = toolTip;
+		if (toolTip.IsEmpty())
+			SetToolTip((const char*)NULL);
+		else
+			SetToolTip(toolTip.String());
+	}
 
 // SPDX-SnippetEnd
 	if (!fDropEnabled || dragMessage == NULL)

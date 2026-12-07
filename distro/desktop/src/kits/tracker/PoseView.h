@@ -259,6 +259,13 @@ public:
 	uint32 UnscaledIconSizeInt() const;
 	uint32 IconSizeInt() const;
 	BSize IconSize() const;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	float IconLabelWidth() const;
+		// the widest a name is drawn under an icon: in icon view the grid
+		// cell, so names never push each other out of their cells
+// SPDX-SnippetEnd
 
 	BRect Extent() const;
 	BRect ListModeExtent() const;
@@ -885,6 +892,8 @@ private:
 	BRect fPreviewButtonFrame;
 		// invalid while no pose shows the preview button
 	bool fArrangePending;
+	BString fToolTipText;
+		// what the view's tooltip shows now; empty when it has none
 	bool fPreviewPress;
 		// the mouse went down on the preview button: a click previews,
 		// a drag drags the icon (owner, 6 Dec 2026)

@@ -333,7 +333,9 @@ WidgetAttributeText::FittingText(const BPoseView* view)
 	// (Haiku #15444). Refit when that column width is still in effect.
 	bool widthChanged = view->ViewMode() == kListMode
 		? fColumn->Width() != fOldWidth
-		: fOldWidth == fColumn->Width();
+		: fOldWidth == fColumn->Width()
+			|| fOldWidth != view->IconLabelWidth();
+		// also when the icon view's cell changed (icon size, grid)
 // SPDX-SnippetEnd
 	if (fDirty || widthChanged || CheckSettingsChanged())
 		CheckViewChanged(view);
@@ -808,8 +810,13 @@ NameAttributeText::FitValue(BString* outString, const BPoseView* view)
 	if (fValueDirty)
 		ReadValue(&fFullValueText);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// in icon view a name fits its grid cell, shortened in the middle
 	if (view->ViewMode() != kListMode)
-		fOldWidth = view->StringWidth("M") * 30;
+		fOldWidth = view->IconLabelWidth();
+// SPDX-SnippetEnd
 	else
 		fOldWidth = fColumn->Width();
 

@@ -1692,8 +1692,10 @@ WritanWindow::_WriteFile(const entry_ref& ref, uint32 format)
 	}
 
 	const BMallocIO* buffer = static_cast<const BMallocIO*>(output);
-	status = r5_replace_file(path.Path(), buffer->Buffer(),
-		buffer->BufferLength());
+	// the type is on the file before it has its name, so Tracker never
+	// sees it without one (a .docx drew with the generic icon)
+	status = r5_replace_file_typed(path.Path(), buffer->Buffer(),
+		buffer->BufferLength(), mime_for_format(format));
 	if (status != B_OK)
 		return status;
 
