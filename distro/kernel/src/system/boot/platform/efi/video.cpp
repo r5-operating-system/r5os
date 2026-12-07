@@ -609,17 +609,21 @@ platform_init_video(void)
 // SPDX-License-Identifier: MIT
 	// The EDID goes to the kernel as before. It chooses the mode only when it
 	// is this output's, or when there is no other output it could be from.
+	// The kernel_args block is taken only for a valid EDID, so nothing has
+	// to be given back (kernel_args_free() frees only the last block).
 	const edid1_info* choiceEdid = NULL;
-	edid1_info* edidInfo = (edid1_info*)kernel_args_malloc(sizeof(edid1_info));
-	if (edidInfo != NULL) {
-		bool ofOutput = false;
-		if (read_edid(sGraphicsOutputHandle, edidInfo, &ofOutput)) {
+	static edid1_info sEdid;
+	bool ofOutput = false;
+	if (read_edid(sGraphicsOutputHandle, &sEdid, &ofOutput)) {
+		edid1_info* edidInfo
+			= (edid1_info*)kernel_args_malloc(sizeof(edid1_info));
+		if (edidInfo != NULL) {
+			memcpy(edidInfo, &sEdid, sizeof(edid1_info));
 			gKernelArgs.edid_info = edidInfo;
-			if (ofOutput || sGraphicsOutputHandle == NULL
-				|| sGraphicsOutputCount <= 1)
-				choiceEdid = edidInfo;
-		} else
-			kernel_args_free(edidInfo);
+		}
+		if (ofOutput || sGraphicsOutputHandle == NULL
+			|| sGraphicsOutputCount <= 1)
+			choiceEdid = &sEdid;
 	}
 
 	const char* reason = "";

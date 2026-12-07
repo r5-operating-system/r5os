@@ -118,6 +118,9 @@ def install_kernel_sources() -> None:
         "src/system/boot/platform/efi/console.cpp",
         "src/system/boot/platform/efi/video.cpp",
         "src/system/boot/platform/efi/video.h",
+        # R5: the load-options parser of the network check hung on stack
+        # garbage when the options are missing or binary
+        "src/system/boot/platform/efi/network.cpp",
         "src/system/kernel/debug/debug.cpp",
         # R5: AHCI fast empty-port reset and 64-bit DMA when CAP.S64A is set
         "src/add-ons/kernel/busses/scsi/ahci/ahci.c",
