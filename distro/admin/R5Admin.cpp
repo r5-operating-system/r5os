@@ -22,6 +22,7 @@
 #include <View.h>
 #include <Window.h>
 
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -53,6 +54,25 @@ wipe_memory(void* data, size_t size)
 	volatile uint8* p = static_cast<volatile uint8*>(data);
 	for (size_t i = 0; i < size; i++)
 		p[i] = 0;
+}
+
+
+// Every value of a request where the message keeps it: a request may hold
+// a password or a derived key, and a BMessage frees its data without
+// wiping it.
+void
+wipe_message(BMessage& message)
+{
+	// Each field is wiped and removed (libr5security), so the first field
+	// is always the next one.
+	char* name;
+	type_code type;
+	int32 count;
+	while (message.GetInfo(B_ANY_TYPE, 0, &name, &type, &count) == B_OK) {
+		BString field(name);
+		BSecurityKit::BSecureBuffer::WipeMessageField(message,
+			field.String());
+	}
 }
 
 
@@ -158,6 +178,8 @@ read_requests(void* data)
 
 		BMessage reply(B_REPLY);
 		port->handler(&request, sender, &reply, port->cookie);
+		// What the handler left in the request is wiped before it goes.
+		wipe_message(request);
 		answer(replyPort, sender.team, reply);
 	}
 	return B_OK;
@@ -276,6 +298,7 @@ r5_admin_send(const BMessenger& service, BMessage* request, BMessage* reply,
 	char* buffer = size > 0 && size <= kMaxRequest
 		? (char*)malloc(size) : NULL;
 	if (buffer == NULL) {
+		wipe_message(copy);
 		delete_port(replyPort);
 		return size > kMaxRequest ? B_BAD_VALUE : B_NO_MEMORY;
 	}
@@ -284,9 +307,11 @@ r5_admin_send(const BMessenger& service, BMessage* request, BMessage* reply,
 		status = write_port_etc(port, kRequestCode, buffer, size,
 			B_RELATIVE_TIMEOUT, timeout);
 	}
-	// The request may hold a password or derived key: wipe before freeing.
+	// The request may hold a password or derived key: wipe before freeing,
+	// the flattened buffer and the copy alike.
 	wipe_memory(buffer, size);
 	free(buffer);
+	wipe_message(copy);
 	if (status != B_OK) {
 		delete_port(replyPort);
 		return status;
@@ -1038,6 +1063,81 @@ r5_admin_in_admin_group(const char* login)
 			return true;
 	}
 	return false;
+}
+
+
+// #pragma mark - Login names
+
+
+bool
+r5_admin_valid_login_name(const char* name)
+{
+	return r5_admin_check_login_name(name) == B_OK;
+}
+
+
+status_t
+r5_admin_suggest_login_name(const char* realName, char* name, size_t size)
+{
+	if (name == NULL || size == 0)
+		return B_BAD_VALUE;
+	name[0] = '\0';
+	if (realName == NULL)
+		return B_BAD_VALUE;
+	size_t length = 0;
+	size_t limit = size - 1 < 24 ? size - 1 : 24;
+	for (const char* c = realName; *c != '\0' && length < limit; c++) {
+		unsigned char ch = (unsigned char)*c;
+		if (isspace(ch)) {
+			if (length > 0)
+				break;
+			continue;
+		}
+		if (ch >= 0x80)
+			continue;
+		if (isalpha(ch))
+			name[length++] = (char)tolower(ch);
+		else if (isdigit(ch) && length > 0)
+			name[length++] = (char)ch;
+	}
+	name[length] = '\0';
+	return length > 0 ? B_OK : B_BAD_VALUE;
+}
+
+
+bool
+r5_admin_valid_real_name(const char* realName)
+{
+	if (realName == NULL || strlen(realName) > 80)
+		return false;
+	return strchr(realName, ':') == NULL && strchr(realName, '\n') == NULL
+		&& strchr(realName, '\r') == NULL;
+}
+
+
+status_t
+r5_admin_check_login_name(const char* name)
+{
+	if (name == NULL || name[0] == '\0' || strlen(name) > 31)
+		return B_BAD_VALUE;
+	if (!islower((unsigned char)name[0]) && name[0] != '_')
+		return B_BAD_VALUE;
+	for (const char* c = name; *c != '\0'; c++) {
+		unsigned char ch = (unsigned char)*c;
+		if (!(ch < 0x80 && (islower(ch) || isdigit(ch))) && ch != '_'
+			&& ch != '-')
+			return B_BAD_VALUE;
+	}
+	// The union of the lists the installer, sudo_server, Settings and Sign in
+	// had before (lead review, 7 Dec 2026): "admin" is the group of the
+	// administrators and "user" the administrator of the image.
+	static const char* const kReserved[] = { "root", "sshd", "ftp",
+		"nobody", "guest", "shared", "admin", "user" };
+	for (size_t i = 0; i < sizeof(kReserved) / sizeof(kReserved[0]); i++) {
+		if (strcmp(name, kReserved[i]) == 0)
+			return B_NAME_IN_USE;
+	}
+	return B_OK;
 }
 
 

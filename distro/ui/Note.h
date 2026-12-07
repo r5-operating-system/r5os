@@ -31,6 +31,15 @@
 namespace BAppearanceKit {
 
 
+// The kind of note (installer, 7 Dec 2026). B_NOTE_DEFAULT is the tab-coloured
+// note; B_NOTE_ERROR is red, with Haiku's error icon (dialog-error) at the
+// left.
+enum note_kind {
+	B_NOTE_DEFAULT	= 0,
+	B_NOTE_ERROR	= 1
+};
+
+
 // A rounded note: the window-tab colour mixed into the document background,
 // with the text wrapped inside. The corners outside the round box show the
 // parent's colour. The height follows the width. Not archived.
@@ -57,6 +66,9 @@ public:
 			// note keeps the mix of 70 and the old note label's line gap.
 			void				SetSignInMetrics();
 
+			void				SetKind(note_kind kind);
+			note_kind			Kind() const;
+
 private:
 			float				_HeightFor(float width) const;
 
@@ -70,6 +82,7 @@ private:
 
 			BString				fText;
 			bool				fSignIn;
+			// _reserved[0] is the note_kind (SetKind()).
 			uint32				_reserved[4];
 };
 

@@ -184,6 +184,7 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
   <button type="button" data-s="t2">Tools menu</button>
   <span class="sep"></span>
   <span class="lbl">New:</span>
+  <button type="button" data-s="n0">0 Before</button>
   <button type="button" data-s="n1" aria-pressed="true">1 How</button>
   <button type="button" data-s="n2">2 Disk</button>
   <button type="button" data-s="n2b">2 Disk (myself)</button>
@@ -284,6 +285,15 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
       <div><p id="hp" style="margin:0 0 2px;font-size:12px;font-weight:600;color:#64748b"></p><h1 id="h1"></h1></div>
     </div>
     <div class="steps" id="steps"></div>
+
+    <!-- 0 Before you install (proposal, 7 Dec 2026): replaces Haiku's README window -->
+    <div class="body screen" id="b-n0">
+      <div class="card" style="flex:1;padding:16px 18px;font-size:13px;line-height:1.55;color:#334155;overflow:auto">
+        <p style="margin:0 0 10px">R5 Operating System is still in development. Installing it can delete files, so keep a backup of anything important.</p>
+        <p style="margin:0 0 10px">R5 is free software. It is made of many open-source parts, each under its own license, such as MIT and the GPL. You can read them later in Settings, under About R5, License info.</p>
+        <p style="margin:0">After the installation, What's new in Settings tells you what changed in this version.</p>
+      </div>
+    </div>
 
     <!-- 1 How -->
     <div class="body screen" id="b-n1">
@@ -421,6 +431,7 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
 const S={
  t1:{today:1,n:"<b>Today.</b> Haiku's Installer (R5 copy in distro/rest/src/apps/installer): two pop-up menus and Begin. Partitions are made in DriveSetup."},
  t2:{today:1,n:"<b>Today, Tools menu.</b> On UEFI you must pick \"Install EFI loader\" yourself; it copies haiku_loader.efi to EFI/BOOT/BOOTX64.EFI and adds no entry to the computer's start list."},
+ n0:{b:"n0",h:"Before you install",p:"Install R5 Operating System",st:-1,f:["","Quit","Continue"],n:"<b>Before you install (proposal, 7 Dec 2026).</b> Replaces Haiku's README window, which comes before screen 1 (owner: the EULA stays first). Short and honest: in development, keep a backup, the licenses, What's new. No step line: the steps start at screen 1."},
  n1:{b:"n1",h:"Choose how to install",p:"Install R5 Operating System",st:0,f:["","Cancel","Next"],n:"<b>Choose how to install (T1, T2, T3, T4, T16).</b> Titles are instructions. Shown with Windows and Ubuntu on the computer (P22): one card names both. Gray with \"Not available yet\" in the first version. No \"comes along\" row: that is in the overview."},
  n1m:{b:"n1",menu:1,h:"Choose how to install",p:"Install R5 Operating System",st:0,f:["","Cancel","Next"],n:"<b>Pebble menu (answers 15, 17).</b> Try R5, Terminal, DriveSetup. It opens left of the pill, its top level with the pill, 8 px apart (TDeskbarMenu::_ModernLocation). Gray while the disk is written. Try R5 asks first."},
  n2:{b:"n2",h:"Choose a disk",p:"Install R5 Operating System",st:1,f:["Back","Cancel","Next"],n:"<b>Choose a disk (answer 5).</b> A card per disk: name, size, what is on it, how full it is. One disk is already chosen. Never the stick R5 runs from."},
@@ -454,6 +465,7 @@ function show(id){
  else document.getElementById('pebbleBtn').classList.remove('open');
  if(s.alert)document.getElementById('alert').classList.add('on');
  document.getElementById('h1').textContent=s.h;document.getElementById('hp').textContent=s.p;
+ document.getElementById('steps').style.visibility=s.st<0?'hidden':'';
  document.getElementById('steps').innerHTML=steps.map((t,i)=>`<span class="${i<s.st?'done':i===s.st?'cur':''}">${i+1} ${t}</span>`).join('');
  const f=s.f;let h='';
  if(f[0])h+=`<button class="btn">${f[0]}</button>`;

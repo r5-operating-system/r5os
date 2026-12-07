@@ -258,25 +258,6 @@ current_user_is_admin()
 }
 
 
-static bool
-valid_username(const char* name)
-{
-	if (name == NULL || name[0] == '\0' || strlen(name) > 31)
-		return false;
-	if (!islower((unsigned char)name[0]) && name[0] != '_')
-		return false;
-	// The guest account's name is reserved.
-	if (strcmp(name, kGuestAccountName) == 0)
-		return false;
-	for (const char* p = name; *p != '\0'; p++) {
-		if (!islower((unsigned char)*p) && !isdigit((unsigned char)*p)
-			&& *p != '_' && *p != '-')
-			return false;
-	}
-	return true;
-}
-
-
 static status_t
 run_argv(char** argv, BString& errorText)
 {
@@ -466,14 +447,10 @@ set_first_password(const char* login, const char* realName,
 		error = B_TRANSLATE("Please enter a password.");
 		return B_BAD_VALUE;
 	}
-	if (realName != NULL && (strchr(realName, ':') != NULL
-			|| strchr(realName, '\n') != NULL
-			|| strchr(realName, '\r') != NULL)) {
-		error = B_TRANSLATE("The name cannot contain a colon or a new line.");
-		return B_BAD_VALUE;
-	}
-	if (realName != NULL && strlen(realName) > 80) {
-		error = B_TRANSLATE("That name is too long.");
+	// The rule of libr5admin, as sudo_server and the installer use it.
+	if (realName != NULL && !r5_admin_valid_real_name(realName)) {
+		error = strlen(realName) > 80 ? B_TRANSLATE("That name is too long.")
+			: B_TRANSLATE("The name cannot contain a colon or a new line.");
 		return B_BAD_VALUE;
 	}
 
@@ -2077,7 +2054,7 @@ create_account(const char* name, const char* real, const char* password,
 		error = B_TRANSLATE("Type a password.");
 		return B_BAD_VALUE;
 	}
-	if (!valid_username(name)) {
+	if (!r5_admin_valid_login_name(name)) {
 		error = B_TRANSLATE("Use a lowercase username of letters, digits, underscore "
 			"or hyphen.");
 		return B_BAD_VALUE;
@@ -2778,18 +2755,10 @@ rewrap_keystore_for_account(const BString& home, uid_t uid, gid_t gid,
 			BMessage ksReply;
 			status_t sendStatus = r5_admin_send(BMessenger(NULL, ksTeam),
 				&rewrap, &ksReply);
-			const void* raw = NULL;
-			ssize_t rawSize = 0;
-			if (rewrap.FindData(BPrivate::kR5KSFieldOldKek, B_RAW_TYPE,
-					&raw, &rawSize) == B_OK && raw != NULL && rawSize > 0) {
-				BSecurityKit::BSecureBuffer::WipeMemory(
-					const_cast<void*>(raw), static_cast<size_t>(rawSize));
-			}
-			if (rewrap.FindData(BPrivate::kR5KSFieldNewKek, B_RAW_TYPE,
-					&raw, &rawSize) == B_OK && raw != NULL && rawSize > 0) {
-				BSecurityKit::BSecureBuffer::WipeMemory(
-					const_cast<void*>(raw), static_cast<size_t>(rawSize));
-			}
+			BSecurityKit::BSecureBuffer::WipeMessageField(rewrap,
+				BPrivate::kR5KSFieldOldKek);
+			BSecurityKit::BSecureBuffer::WipeMessageField(rewrap,
+				BPrivate::kR5KSFieldNewKek);
 			rewrap.MakeEmpty();
 			if (sendStatus == B_OK) {
 				status_t ksStatus = ksReply.GetInt32(
@@ -2833,13 +2802,9 @@ update_profile(BMessage* request, BString& error)
 
 	const char* real = NULL;
 	if (request->FindString("real", &real) == B_OK && real != NULL) {
-		if (strchr(real, ':') != NULL || strchr(real, '\n') != NULL
-			|| strchr(real, '\r') != NULL) {
-			error = B_TRANSLATE("The name cannot contain a colon or a new line.");
-			return B_BAD_VALUE;
-		}
-		if (strlen(real) > 80) {
-			error = B_TRANSLATE("That name is too long.");
+		if (!r5_admin_valid_real_name(real)) {
+			error = strlen(real) > 80 ? B_TRANSLATE("That name is too long.")
+				: B_TRANSLATE("The name cannot contain a colon or a new line.");
 			return B_BAD_VALUE;
 		}
 		BPrivate::KMessage message(BPrivate::B_REG_UPDATE_USER);

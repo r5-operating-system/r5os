@@ -24,6 +24,7 @@
 
 #include "ActionCard.h"
 
+#include "CardDrawing.h"
 #include "R5ModernStyle.h"
 #include "R5UI.h"
 
@@ -53,45 +54,6 @@ struct BActionCard::Data {
 
 
 static const char* kActionClassName = "BAppearanceKit::BActionCard";
-
-
-static void
-wrap_two(const BFont& font, const char* text, float width, BString& one,
-	BString& two)
-{
-	one = "";
-	two = "";
-	if (text == NULL || text[0] == '\0')
-		return;
-	BString rest(text);
-	int32 space = rest.FindFirst(' ');
-	BString trial;
-	while (rest.Length() > 0) {
-		int32 cut = rest.FindFirst(' ');
-		BString word(rest);
-		if (cut >= 0)
-			word.Truncate(cut);
-		BString next(one);
-		if (next.Length() > 0)
-			next << " ";
-		next << word;
-		if (one.Length() > 0 && font.StringWidth(next.String()) > width)
-			break;
-		one = next;
-		if (cut < 0) {
-			rest = "";
-			break;
-		}
-		rest.Remove(0, cut + 1);
-	}
-	if (rest.Length() > 0) {
-		two = rest;
-		if (font.StringWidth(two.String()) > width)
-			font.TruncateString(&two, B_TRUNCATE_END, width);
-	}
-	(void)trial;
-	(void)space;
-}
 
 
 BActionCard::BActionCard(const char* name, BMessage* message)
@@ -212,8 +174,7 @@ BActionCard::Draw(BRect updateRect)
 	if (IsFocus())
 		flags |= BControlLook::B_FOCUSED;
 	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
-	rgb_color base = panel.IsLight() ? ui_color(B_DOCUMENT_BACKGROUND_COLOR)
-		: mix_color(panel, make_color(255, 255, 255), 14);
+	rgb_color base = r5ui_card_face();
 	// The mockup's hover is #f5f9ff with a #0084ff border and a soft blue
 	// ring: the selection blue of the list, B_STATUS_BAR_COLOR.
 	rgb_color accent = ui_color(B_STATUS_BAR_COLOR);
@@ -222,14 +183,7 @@ BActionCard::Draw(BRect updateRect)
 	else if ((flags & BControlLook::B_HOVER) != 0)
 		base = mix_color(base, accent, 10);
 	SetLowColor(base);
-	rgb_color backdrop = panel;
-	if (Parent() != NULL) {
-		rgb_color parentColor = Parent()->ViewColor();
-		if (parentColor.alpha > 0)
-			backdrop = parentColor;
-	}
-	SetHighColor(backdrop);
-	FillRect(Bounds());
+	// The corners show the parent (BCard's B_TRANSPARENT_BACKGROUND).
 	float radius = r5ui_modern_controls()
 		? roundf(be_plain_font->Size() * 8 / 12) : 0.0f;
 	SetHighColor(base);
@@ -264,7 +218,14 @@ BActionCard::Draw(BRect updateRect)
 	titleFont.GetHeight(&titleHeight);
 	SetHighColor(ui_color(B_DOCUMENT_TEXT_COLOR));
 	float y = padY + titleHeight.ascent;
-	DrawString(fTitle.String(), BPoint(textLeft, y));
+	// The text stays inside the card: what does not fit is cut with an
+	// ellipsis.
+	float textWidth = Bounds().right - padX - textLeft + 1;
+	if (textWidth < 0)
+		textWidth = 0;
+	BString titleLine(fTitle);
+	titleFont.TruncateString(&titleLine, B_TRUNCATE_END, textWidth);
+	DrawString(titleLine.String(), BPoint(textLeft, y));
 
 	BFont body(be_plain_font);
 	body.SetSize(u * 12.0f);
@@ -274,30 +235,30 @@ BActionCard::Draw(BRect updateRect)
 	SetHighColor(mix_color(base, ui_color(B_DOCUMENT_TEXT_COLOR), 175));
 	y = padY + titleHeight.ascent + titleHeight.descent + u * 3.0f
 		+ bodyHeight.ascent;
-	if (fLineOne.Length() > 0)
-		DrawString(fLineOne.String(), BPoint(textLeft, y));
+	if (fLineOne.Length() > 0) {
+		BString line(fLineOne);
+		body.TruncateString(&line, B_TRUNCATE_END, textWidth);
+		DrawString(line.String(), BPoint(textLeft, y));
+	}
 	if (fLineTwo.Length() > 0) {
 		y += bodyHeight.ascent + bodyHeight.descent + bodyHeight.leading;
-		DrawString(fLineTwo.String(), BPoint(textLeft, y));
+		BString line(fLineTwo);
+		body.TruncateString(&line, B_TRUNCATE_END, textWidth);
+		DrawString(line.String(), BPoint(textLeft, y));
 	}
 
 	BFont tagFont(be_plain_font);
 	tagFont.SetSize(u * 11.0f);
 	tagFont.SetFace(B_BOLD_FACE);
-	SetFont(&tagFont);
+	rgb_color tagFill = mix_color(base, fTagColor, panel.IsLight() ? 30 : 65);
+	rgb_color tagText = panel.IsLight()
+		? tint_color(fTagColor, B_DARKEN_3_TINT)
+		: mix_color(fTagColor, make_color(255, 255, 255), 135);
 	for (int32 i = 0; i < fTagFrames.CountItems(); i++) {
 		BRect* frame = (BRect*)fTagFrames.ItemAt(i);
 		BString* label = (BString*)fTags.ItemAt(i);
-		SetHighColor(mix_color(base, fTagColor, panel.IsLight() ? 30 : 65));
-		FillRoundRect(*frame, frame->Height() / 2, frame->Height() / 2);
-		SetHighColor(panel.IsLight()
-			? tint_color(fTagColor, B_DARKEN_3_TINT)
-			: mix_color(fTagColor, make_color(255, 255, 255), 135));
-		font_height tagHeight;
-		tagFont.GetHeight(&tagHeight);
-		DrawString(label->String(), BPoint(frame->left + u * 8.0f,
-			frame->top + tagHeight.ascent + (frame->Height()
-				- (tagHeight.ascent + tagHeight.descent)) / 2));
+		r5ui_draw_tag(this, *frame, label->String(), tagFont, u * 8.0f,
+			tagFill, tagText, true);
 	}
 	SetFont(be_plain_font);
 }
@@ -553,7 +514,10 @@ BActionCard::_Layout(float width)
 		room = padX;
 	BFont body(be_plain_font);
 	body.SetSize(u * 12.0f);
-	wrap_two(body, fSummary.String(), room, fLineOne, fLineTwo);
+	BString lines[2];
+	r5ui_wrap_text(fSummary.String(), body, room, lines, 2);
+	fLineOne = lines[0];
+	fLineTwo = lines[1];
 	BFont titleFont(be_bold_font);
 	titleFont.SetSize(u * 15.0f);
 	font_height titleHeight;

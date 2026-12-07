@@ -102,7 +102,7 @@ Pass `NULL` for the view and either call returns without drawing.
 
 `B_CARD_DOCUMENT` fills with `B_DOCUMENT_BACKGROUND_COLOR`. `B_CARD_PANEL` fills with `B_PANEL_BACKGROUND_COLOR` tinted by `B_DARKEN_1_TINT`. The border is one pixel, `B_PANEL_BACKGROUND_COLOR` tinted by `B_DARKEN_2_TINT`. The corner radius is a quarter of `be_plain_font->Size()` (3 px at 12 pt). The inner margin is `B_USE_BIG_SPACING`. Every color comes from `ui_color()`.
 
-On `B_COLORS_UPDATED` (a change of theme) the card takes its new face and passes it to the child views that still carry its old face, such as a `BStringView` that adopted the card's colors when it was attached (25 Nov 2026). A child with colors of its own, a text field's text view and a card inside the card keep theirs. The same happens when a document card is attached while its face is a color of its own (the dark theme): a child that was given `B_DOCUMENT_BACKGROUND_COLOR`, the light card face, takes the card's face (`AllAttached()`, 25 Nov 2026).
+On `B_COLORS_UPDATED` (a change of theme) the card takes its new face and passes it to the child views that still carry its old face, such as a `BStringView` that adopted the card's colors when it was attached (25 Nov 2026). A child with colors of its own, a text field's text view and a card inside the card keep theirs. The same happens when a document card is attached while its face is a color of its own (the dark theme): a child that was given `B_DOCUMENT_BACKGROUND_COLOR`, the light card face, takes the card's face (`AllAttached()`, 25 Nov 2026). A control (a `BControl`, such as a check box or a text field) sets the panel colors on itself when it is made; when the card is attached, a control that still has exactly those colors takes the card's face, so its label does not sit on a gray band (`AllAttached()`, 7 Dec 2026). Only views that show the card through them are searched (a transparent view color or the card's face); a child that paints a color of its own, such as a `BBox` or a tab page, keeps its controls as they are. A control added after the card is attached is not changed; give it the card's colors with `AdoptParentColors()`.
 
 `Archive()` and `Instantiate()` keep the style. The archived class name is `BAppearanceKit::BCard`.
 
@@ -194,6 +194,28 @@ card->SetSummary("Display, sound, notifications, virtual memory, and this comput
 card->SetIcon(icon);
 card->AddTag("Display");
 ```
+
+## Choice card
+
+`BAppearanceKit::BChoiceCard` (7 Dec 2026) is one choice of several, shaped like `BRadioButton`. The header is `<ChoiceCard.h>`. It is a `BControl`: the label is the card's title, `Value()` is `B_CONTROL_ON` for the chosen card, and the message is sent when the person chooses it. The cards that share a parent form one group: turning one on turns the other `BChoiceCard`s in that parent off. `SetEnabled(false)` draws the card at half strength against its parent, and it cannot be chosen.
+
+Optional parts: `SetSummary()` (gray text under the title, wrapped to at most four lines), `SetIcon()` (the `BControl` call, as in `BButton`: `BControl` keeps the icon and makes its gray copy with `B_CREATE_DISABLED_ICON_BITMAPS`, `IconBitmap()` returns it; drawn 1:1 at the left), `SetShowsMarker(true)` (the radio dot of `be_control_look` at the left, for a list of ways to do something), `SetTag()` (one small label beside the title, such as "Not available yet") and `SetUsage(systemFraction, usedFraction)` (an 8 pixel bar under the summary: the system part gray, the used part blue; `ClearUsage()` removes it). With the marker the card uses the larger measures of the mockup's option card (padding 14 by 16, title 14, summary 12.5 at 12 points); without it the measures of a disk card (padding 12 by 14, title 13.5, summary 12).
+
+The chosen card has a border and a 1 pixel ring in `B_STATUS_BAR_COLOR`; keyboard focus uses `B_KEYBOARD_NAVIGATION_COLOR`. Space and Enter choose the focused card. Corners are square, and round (8 at 12 points) under a look that asks for the R5 style ("Following the controls"). A title and tag wider than the card are cut with an ellipsis (the title first), and the usage bar stays inside the card (7 Dec 2026). The height follows the width (`HasHeightForWidth()`). `Archive()` and `Instantiate()` keep the title, summary, tag, marker, icon, usage bar (`r5:system`, `r5:used`) and message. The card face, the line breaking and the tag are the same internal code as `BCard`, `BActionCard` and `BNote` (one wrap routine; a line break in the text starts a new line, a run of them one empty line). The view has a transparent background (`B_TRANSPARENT_BACKGROUND`): outside the round corners the parent shows, glass too, and the card paints no colour of its own there. On `B_FONTS_UPDATED` the text is wrapped again and the layout asked again; on `B_COLORS_UPDATED` it draws again.
+
+What was checked first: `BRadioButton` has a label only; `BActionCard` sends a message but has no selection and no group; `BCardStrip` is one horizontal row with sideways scrolling, not a column or a grid of choices. The Theme page draws its own private cards (`ThemeCards`); it moves to this class in its own change ([#4995](https://github.com/r5-operating-system/r5os/issues/4995)), and the Wallpaper page too ([#4996](https://github.com/r5-operating-system/r5os/issues/4996)).
+
+```cpp
+#include <ChoiceCard.h>
+
+BAppearanceKit::BChoiceCard* erase = new BAppearanceKit::BChoiceCard("erase",
+	"Erase disk and install R5",
+	"Deletes all files on the selected disk.", new BMessage('how '));
+erase->SetShowsMarker(true);
+erase->SetValue(B_CONTROL_ON);
+```
+
+Users: the R5 installer (how to install, the disk and partition cards).
 
 ## Page header
 
@@ -313,7 +335,7 @@ listView->AddItem(new BAppearanceKit::BUserListItem(
 
 ## Password control
 
-`BAppearanceKit::BPasswordControl` is a password field with an integrated show/hide eye toggle button. The header is `<PasswordControl.h>`. The eye is `R5_GLYPH_EYE` while the password is hidden (a click shows it) and `R5_GLYPH_EYE_OFF` while it is shown. `SetPlaceholder("Enter password")` sets the gray text shown while the field is empty. `SetInvalid(true)` draws the border in `B_FAILURE_COLOR`. It is not a virtual method. `IsInvalid()` reads that flag. The flag is not archived. The field text is Manrope one step larger than body text (14 on 12), and the blue focus ring is drawn inside the control's own bounds. `Archive()` and `Instantiate()` keep whether the password is shown and the placeholder. They do not keep the password. The archived class name is `BAppearanceKit::BPasswordControl`. `SetModificationMessage()` (added 7 Dec 2026) is sent on every change of the text, as by `BTextControl`, also by `SetText()`; the control takes the message, and `ModificationMessage()` returns it. The control draws no label: put a `BStringView` beside it, as the Network shares window of Tracker does.
+`BAppearanceKit::BPasswordControl` is a password field with an integrated show/hide eye toggle button. The header is `<PasswordControl.h>`. The eye is `R5_GLYPH_EYE` while the password is hidden (a click shows it) and `R5_GLYPH_EYE_OFF` while it is shown. `SetPlaceholder("Enter password")` sets the gray text shown while the field is empty. `SetInvalid(true)` draws the border in `B_FAILURE_COLOR`. It is not a virtual method. `IsInvalid()` reads that flag. The flag is not archived. The field text is Manrope one step larger than body text (14 on 12), and the blue focus ring is drawn inside the control's own bounds. `Archive()` and `Instantiate()` keep whether the password is shown and the placeholder. They do not keep the password. The archived class name is `BAppearanceKit::BPasswordControl`. `SetModificationMessage()` (added 7 Dec 2026) is sent on every change of the text, as by `BTextControl`, also by `SetText()`; the control takes the message, and `ModificationMessage()` returns it. The control draws no label: put a `BStringView` beside it, as the Network shares window of Tracker does. Since 7 Dec 2026 `MinSize()`, `MaxSize()` and `PreferredSize()` honour the explicit sizes (`SetExplicitMinSize()` and the others), as Haiku views do; a form can give it the height of a compact `BTextField`. The frame sits 2 mockup pixels inside the bounds (the focus ring), on every side.
 
 ```cpp
 #include <PasswordControl.h>
@@ -345,7 +367,7 @@ hint->SetText(BAppearanceKit::BPasswordStrengthBar::HintFor(strength));
 
 ## Text field
 
-`BAppearanceKit::BTextField` (30 Nov 2026) is a one-line plain-text field with the same frame as `BPasswordControl`: the same radius, the same focus ring, and the same height of 38 mockup pixels. The header is `<TextField.h>`. It is not a password field and it has no eye. `SetPlaceholder()` is the gray text while the field is empty. `SetRightHint()` is the gray text at the right edge, such as a home path. The control's message is sent on Enter and when the focus leaves a field whose text changed. `SetModificationMessage()` is sent on every change. `SetCompact(true)` uses 30 mockup pixels so the field lines up with a menu and a button on a Settings page. It is not archived.
+`BAppearanceKit::BTextField` (30 Nov 2026) is a one-line plain-text field with the same frame as `BPasswordControl`: the same radius, the same focus ring, and the same height of 38 mockup pixels. The header is `<TextField.h>`. It is not a password field and it has no eye. Around the frame the parent shows, glass too (`B_TRANSPARENT_BACKGROUND`, 7 Dec 2026), as with `BPasswordControl`. `SetPlaceholder()` is the gray text while the field is empty. `SetRightHint()` is the gray text at the right edge, such as a home path. The control's message is sent on Enter and when the focus leaves a field whose text changed. `SetModificationMessage()` is sent on every change. `SetCompact(true)` uses 30 mockup pixels so the field lines up with a menu and a button on a Settings page. It is not archived.
 
 What was checked first: `BTextControl` has no placeholder, no right-edge hint and not this frame. `BPasswordControl` hides the text and draws an eye.
 
@@ -363,7 +385,7 @@ Users: Add account, Change password, and the name and email on the Users and Acc
 
 ## Note
 
-`BAppearanceKit::BNote` (30 Nov 2026) is a rounded note. The header is `<Note.h>`. The fill is the window-tab colour mixed into the document background by 70, so it follows the theme, with a border mixed a step further toward the tab colour. The text is `B_DOCUMENT_TEXT_COLOR`, wrapped to the width, in `be_plain_font`, with the line gap of the old account note. The corners outside the round box show the parent's colour. The height follows the width (`HasHeightForWidth()`). The preferred width is 376 mockup pixels. It is not archived. `SetSignInMetrics()` is the Sign in plate: the tab colour mixed by 60, and the line gap of the old guest note. The height is then the height for a width of 376 mockup pixels.
+`BAppearanceKit::BNote` (30 Nov 2026) is a rounded note. The header is `<Note.h>`. The fill is the window-tab colour mixed into the document background by 70, so it follows the theme, with a border mixed a step further toward the tab colour. The text is `B_DOCUMENT_TEXT_COLOR`, wrapped to the width, in `be_plain_font`, with the line gap of the old account note. The corners outside the round box show the parent: the view has a transparent background (`B_TRANSPARENT_BACKGROUND`, 7 Dec 2026), so glass shows too. The height follows the width (`HasHeightForWidth()`). The preferred width is 376 mockup pixels. It is not archived. `SetSignInMetrics()` is the Sign in plate: the tab colour mixed by 60, and the line gap of the old guest note. The height is then the height for a width of 376 mockup pixels.
 
 What was checked first: `BTextView` wraps text and does not draw this plate. `BCard` is a document or panel card.
 
@@ -374,6 +396,8 @@ BAppearanceKit::BNote* note = new BAppearanceKit::BNote(
 	"Everything you make as Guest is deleted when you log out.");
 note->SetSignInMetrics();
 ```
+
+`SetKind(B_NOTE_ERROR)` (7 Dec 2026, added at the end) is the red note of a failure: the fill is `B_FAILURE_COLOR` mixed into the document background by 28, a border a step redder, dark red text, Haiku's `dialog-error` icon at 20 pixels before the text, and square corners unless the look asks for the R5 style. The icon is made once per size and kept while the program runs, not on every paint. `B_NOTE_DEFAULT` is the note above. The R5 installer uses it when an installation fails.
 
 Users: the note in Change password, and the guest and first-start notes on Sign in.
 
@@ -391,7 +415,7 @@ delete pebble;
 
 ## Accent button
 
-`BAppearanceKit::BAccentButton` is the main action of a window: a button filled with the selection blue (`B_STATUS_BAR_COLOR`) with a bold label, white on a dark accent and black on a light one. The header is `<AccentButton.h>`. It is a `BButton`, so the message, the target, `MakeDefault()` and Enter work as before. It is 38 pixels high at a 12 point system font, and the label is one step larger than body text. It is as wide as its label; for the full row width set an explicit maximum width of `B_SIZE_UNLIMITED`. Use one per window. The other buttons stay plain `BButton`s.
+`BAppearanceKit::BAccentButton` is the main action of a window: a button filled with the selection blue (`B_STATUS_BAR_COLOR`) with a bold label, white on a dark accent and black on a light one. The header is `<AccentButton.h>`. It is a `BButton`, so the message, the target, `MakeDefault()` and Enter work as before. It is as high as a plain `BButton` with the same label font, and its face fills the place where a plain button of that size draws its border, so the two line up (7 Dec 2026; it was 38 pixels at a 12 point system font). The label is one step larger than body text. It is as wide as its label; for the full row width set an explicit maximum width of `B_SIZE_UNLIMITED`. Use one per window. The other buttons stay plain `BButton`s.
 
 ```cpp
 #include <AccentButton.h>
@@ -400,6 +424,10 @@ BAppearanceKit::BAccentButton* signIn = new BAppearanceKit::BAccentButton(
 	"signin", "Sign in", new BMessage('sign'));
 signIn->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 ```
+
+`SetDestructive(true)` (7 Dec 2026, added at the end) fills the button with `B_FAILURE_COLOR` instead of the accent, for an action that cannot be undone, such as "Erase and install". `IsDestructive()` reads it back; it survives a change of font size, and `Archive()` keeps it as `r5:destructive`. Keep Cancel as the default button beside it. The R5 installer's erase alert is the first user.
+
+The corners are round (4 at 12 points) under a look that asks for the R5 style ("Following the controls") and square in the R5 and Classic looks (7 Dec 2026), like the cards and the other buttons there.
 
 ## Tilt level
 
@@ -781,6 +809,10 @@ Since November 2026 every one of these calls reaches Login through `r5_admin_sen
 | `r5_admin_signed_in_sessions(logins)` | Added 7 Dec 2026, at the end. Everyone who is signed in, shown or hidden, from `/boot/system/settings/r5-desktop-sessions`: one login name per string, in file order, without empty lines or repeats; the same file checks. Returns the count, 0 when nobody is signed in or the file is not safe |
 | `r5_admin_replace_file(path, data, size, mode, uid, gid, mimeType)` | Added 7 Dec 2026, at the end. Replaces the file at the absolute `path` in one step, for programs and kits without a user interface (`net_server`, `libr5archive`, Login). A leftover `path.tmp` is removed, a new one is made with `O_CREAT \| O_EXCL \| O_NOFOLLOW` (so a link put there is never followed), written, given `mode`, the owner `uid`:`gid` (`(uid_t)-1`, the default, keeps the caller's; through `r5_admin_set_owner()`) and, with `mimeType`, that `BEOS:TYPE`; then `fsync()` and `rename()` onto `path`. On any error `path.tmp` is removed and `path` is unchanged. `data` may be NULL only when `size` is 0. libr5ui's `r5_replace_file()` and `r5_replace_file_typed()` are built on it |
 | `r5_admin_in_admin_group(login)` | Added 7 Dec 2026, at the end. True when `login` is a member of group `admin` (`getgrnam_r()`, safe from any thread). Not the same as allowed to change the machine now: that is `r5_admin_sender_elevated()`. `r5_admin_sender_allowed()` and `sudo_server` use it |
+| `r5_admin_valid_login_name(name)` | Added 7 Dec 2026 (the R5 installer), at the end of `<R5Admin.h>`. The one rule for a person's login name, used by Settings (Add account), Sign in (`AccountAdmin`), `sudo_server` and the installer: 1 to 31 characters, small letters, digits, `_` and `-`, starting with a small letter or `_`; `root`, `sshd`, `ftp`, `nobody`, `guest`, `shared`, `admin` (the administrators' group) and `user` (the image's administrator) are refused: the union of the four old lists. It does not look whether the name is taken. What was checked first: the four programs each had their own copy, with small differences in the refused names |
+| `r5_admin_suggest_login_name(realName, name, size)` | Added 7 Dec 2026, at the end of `<R5Admin.h>`. A login name from a real name: the first word, small ASCII letters and digits, at most 24 characters ("Ada Lovelace" gives "ada"). `B_OK`, or `B_BAD_VALUE` with an empty `name` when there is no letter. It does not look whether the name is taken: Settings adds a number when it is (`account_suggest_username()`); the installer does not, because the accounts of the new disk are not the live system's |
+| `r5_admin_valid_real_name(realName)` | Added 7 Dec 2026, at the end of `<R5Admin.h>`. The one rule for a real name ("Your name"), a field of the passwd file: at most 80 bytes, no colon, no new line, no carriage return. Empty is valid (the name is optional in Settings); `NULL` is not. Used by `sudo_server`, `AccountAdmin` (first password and a change of name) and the installer, which also needs a name that is not empty. What was checked first: `AccountAdmin` and `sudo_server` each had the same check written out |
+| `r5_admin_check_login_name(name)` | Added 7 Dec 2026 (the R5 installer), at the end of `<R5Admin.h>`. The login-name rule with the reason, so a form can say why a name is refused: `B_OK` for a valid name, `B_NAME_IN_USE` for a name kept for the system (the eight names above), `B_BAD_VALUE` for a name that breaks the format, and for `NULL`. `r5_admin_valid_login_name()` is now a wrapper: true exactly when this gives `B_OK`. It does not look whether the name is taken. The installer and Settings (Add account) show the reason under the Username field; Settings also skips such a name when it suggests one (`account_suggest_username()`) |
 
 | `r5_efi_add_boot_entry(partitionPath, loaderPath, &number)`, `r5_efi_set_boot_next(number)` | Added 7 Dec 2026, at the end. The firmware's start menu on a UEFI computer, through sudo_server. See "Firmware boot entry" below |
 
@@ -1113,7 +1145,7 @@ Cryptographic primitives come from unmodified Monocypher 4.0.2 (`distro/security
 
 | Class | What it does |
 |---|---|
-| `BSecureBuffer` | Non-copyable byte buffer for secrets. `Allocate(size)`, `SetTo(data, size)`, `Wipe()`, `Clear()`, `Data()`, `Size()`, `IsEmpty()`, constant-time `Equals(other)`, and static `WipeMemory(data, size)`. Always wipes memory with Monocypher's `crypto_wipe()` before freeing or overwriting. Since 24 Nov 2026 each buffer has whole pages of its own, kept out of swap with `mlock()` (best effort: a buffer still works when that fails). Has `_reserved[4]` for ABI stability |
+| `BSecureBuffer` | Non-copyable byte buffer for secrets. `Allocate(size)`, `SetTo(data, size)`, `Wipe()`, `Clear()`, `Data()`, `Size()`, `IsEmpty()`, constant-time `Equals(other)`, and static `WipeMemory(data, size)`. Static `WipeMessageField(message, name)` (added 7 Dec 2026) wipes every value of one field of a `BMessage` in place, whatever its type, then removes the field: `RemoveName()` alone frees a password without wiping it. The installer, `sudo_server`, Login, `AccountAdmin`, `keystore_server` and libr5admin's request copies use it; each had its own `FindData()` and `WipeMemory()` before. Always wipes memory with Monocypher's `crypto_wipe()` before freeing or overwriting. Since 24 Nov 2026 each buffer has whole pages of its own, kept out of swap with `mlock()` (best effort: a buffer still works when that fails). Has `_reserved[4]` for ABI stability |
 | `BRandom` | Cryptographically strong random bytes from `/dev/urandom` (`O_CLOEXEC`, handles `EINTR` and short reads; wipes output and fails on error without falling back to `rand()`). `Fill(void*, size_t)`, `Fill(BSecureBuffer&)`, `Fill(BSecureBuffer&, size_t)` |
 | `BPasswordHash` | Argon2id password hashing and key derivation (`CRYPTO_ARGON2_ID`). Default parameters: `kDefaultMemoryKiB = 65536` (64 MiB), `kDefaultPasses = 3`, `kDefaultLanes = 1`. `DeriveKey()` (with optional secret key and associated data), `Hash()` (standard PHC `$argon2id$v=19$m=...,t=...,p=...$<salt>$<hash>`), `Verify()` (strict PHC parser + constant-time compare), `NeedsRehash()` |
 | `BSealedData` | Authenticated encryption with 32-byte keys and random 24-byte nonces (XChaCha20-Poly1305, `crypto_aead_lock`/`unlock`). Wire format `R5SD`: 4-byte magic `"R5SD"`, version `1`, cipher `1`, 2 reserved zero bytes, 24-byte nonce, 16-byte MAC, ciphertext (`kOverhead = 48`). The 8-byte header is always authenticated alongside caller-supplied AAD. `Seal()`, `Open()`, `SealToFile()` (atomic temp file, mode `0600`, `fsync`, `rename`), `OpenFromFile()`. Any modification to header, nonce, MAC, AAD, or ciphertext is refused (`B_NOT_ALLOWED` / `B_BAD_DATA`) and `outPlaintext` is cleared |

@@ -24,8 +24,10 @@
 
 #include "Card.h"
 
+#include "CardDrawing.h"
 #include "R5ModernStyle.h"
 
+#include <Control.h>
 #include <InterfaceDefs.h>
 #include <Layout.h>
 #include <Message.h>
@@ -52,9 +54,7 @@ card_fill(card_style style)
 	if (style == B_CARD_PANEL) {
 		return tint_color(panel, B_DARKEN_1_TINT);
 	}
-	if (!panel.IsLight())
-		return mix_color(panel, make_color(255, 255, 255), 14);
-	return ui_color(B_DOCUMENT_BACKGROUND_COLOR);
+	return r5ui_card_face();
 }
 
 
@@ -153,6 +153,55 @@ follow_card_colors(BView* card, BView* parent, const card_colors& before)
 }
 
 
+// A control sets the panel colors on itself when it is made (BControl
+// does), so a check box or a text field label on a card drew its label on
+// a gray band inside the white card (Installer, 7 Dec 2026). When the card
+// is attached, a control that still has exactly those panel colors takes
+// the card's face; a later change of theme then follows the face as for
+// any other child. A control with colors of its own, and the controls of
+// a card inside the card, are left alone. Only views that show the card
+// through them are searched: a child with a transparent view color or the
+// card's own face. A view with a color of its own (a BBox, a tab page, a
+// panel view) paints its own background, and its controls keep the panel
+// colors that match it (lead review, 7 Dec 2026).
+static void
+controls_take_card_face(BView* card, BView* parent)
+{
+	card_colors face;
+	get_card_colors(card, face);
+	for (int32 i = 0; BView* child = parent->ChildAt(i); i++) {
+		if (dynamic_cast<BCard*>(child) != NULL
+			|| dynamic_cast<BTextView*>(child) != NULL) {
+			continue;
+		}
+		if (dynamic_cast<BControl*>(child) != NULL) {
+			float viewTint = B_NO_TINT;
+			float lowTint = B_NO_TINT;
+			if (child->ViewUIColor(&viewTint) == B_PANEL_BACKGROUND_COLOR
+				&& viewTint == B_NO_TINT
+				&& child->LowUIColor(&lowTint) == B_PANEL_BACKGROUND_COLOR
+				&& lowTint == B_NO_TINT) {
+				if (face.view != B_NO_COLOR)
+					child->SetViewUIColor(face.view, face.viewTint);
+				else
+					child->SetViewColor(face.viewColor);
+				if (face.low != B_NO_COLOR)
+					child->SetLowUIColor(face.low, face.lowTint);
+				else
+					child->SetLowColor(face.lowColor);
+				child->Invalidate();
+			}
+		}
+		float tint = B_NO_TINT;
+		color_which which = child->ViewUIColor(&tint);
+		if (child->ViewColor() == B_TRANSPARENT_COLOR
+			|| same_color(which, tint, child->ViewColor(), face.view,
+				face.viewTint, face.viewColor)) {
+			controls_take_card_face(card, child);
+		}
+	}
+}
+
 static rgb_color
 card_border()
 {
@@ -224,14 +273,8 @@ BCard::Draw(BRect updateRect)
 {
 	(void)updateRect;
 	BRect bounds = Bounds();
-	rgb_color backdrop = ui_color(B_PANEL_BACKGROUND_COLOR);
-	if (Parent() != NULL) {
-		rgb_color parentColor = Parent()->ViewColor();
-		if (parentColor.alpha > 0)
-			backdrop = parentColor;
-	}
-	SetHighColor(backdrop);
-	FillRect(bounds);
+	// The corners outside the round card show the parent, glass too
+	// (B_TRANSPARENT_BACKGROUND); no fill of the parent's colour.
 	// R5 Modern: the mockup's round card (8 at 12 points); R5 and Classic
 	// are square (0 px)
 	float radius = r5ui_modern_controls() ? roundf(be_plain_font->Size() * 8 / 12)
@@ -266,6 +309,7 @@ void
 BCard::AllAttached()
 {
 	BView::AllAttached();
+	controls_take_card_face(this, this);
 	if (fStyle != B_CARD_DOCUMENT
 		|| ViewUIColor() == B_DOCUMENT_BACKGROUND_COLOR) {
 		return;

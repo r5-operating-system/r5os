@@ -227,6 +227,37 @@ status_t	r5_admin_replace_file(const char* path, const void* data,
 // see r5_admin_sender_elevated().
 bool		r5_admin_in_admin_group(const char* login);
 
+// Added 7 Dec 2026 (the R5 installer). The rule for the login name of a
+// person, the same in Settings, Sign in, sudo_server and the installer: 1 to
+// 31 characters, small letters, digits, "_" and "-", starting with a small
+// letter or "_". The system logins root, sshd, ftp and nobody, guest, shared,
+// the group name admin and the image's administrator user are refused. It
+// does not look whether the name is taken.
+bool		r5_admin_valid_login_name(const char* name);
+
+// Added 7 Dec 2026. A login name made from a real name: the first word,
+// small ASCII letters and digits only, at most 24 characters ("Ada Lovelace"
+// gives "ada"). It does not look whether the name is taken. B_OK with the
+// name in "name"; B_BAD_VALUE when the real name gives no letter or "size"
+// is 0, with "name" empty.
+status_t	r5_admin_suggest_login_name(const char* realName, char* name,
+				size_t size);
+
+// Added 7 Dec 2026. The rule for a real name ("Your name"), the same in
+// Settings, Users and Accounts, sudo_server and the installer: at most 80
+// bytes, no colon, no new line and no carriage return, because the name
+// is a field of the passwd file. An empty name is valid (it is optional in
+// Settings; the installer asks for one itself). NULL is not.
+bool		r5_admin_valid_real_name(const char* realName);
+
+// Added 7 Dec 2026 (the R5 installer). The same rule as
+// r5_admin_valid_login_name(), with the reason: B_OK for a valid name,
+// B_NAME_IN_USE for a name kept for the system (root, sshd, ftp, nobody,
+// guest, shared, admin, user), B_BAD_VALUE for a name that breaks the
+// format, and for NULL. It does not look whether the name is taken.
+// r5_admin_valid_login_name() is true exactly when this gives B_OK.
+status_t	r5_admin_check_login_name(const char* name);
+
 
 // Added 7 Dec 2026 (the installer, docs/design/INSTALLER.md step 3). The
 // firmware's start menu on a UEFI computer. Both calls go to sudo_server,

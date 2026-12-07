@@ -56,7 +56,6 @@ void			account_draw_picture(BView* view, BRect circle,
 					const BBitmap* photo, bool admin);
 
 BString			account_suggest_username(const char* name);
-bool			account_valid_username(const char* name);
 
 // Text that wraps to the width the layout gives it.
 class AccountWrapLabel : public BView {

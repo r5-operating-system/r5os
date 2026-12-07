@@ -12,6 +12,7 @@ One picture of every screen to build, 1190 by 720, made from `installer.html` (M
 
 | Screen | What |
 |---|---|
+| `n0` | Before you install (proposal, 7 Dec 2026: replaces Haiku's README window before screen 1) |
 | `n1` | Choose how to install |
 | `n1m` | The pebble menu of the pill, open |
 | `n2` | Choose a disk |
