@@ -331,6 +331,14 @@ TextViewKeyDownFilter(BMessage* message, BHandler**, BMessageFilter* filter)
 	ThrowOnAssert(view != NULL);
 
 	if (key == B_RETURN || key == B_ESCAPE) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// renaming many files: Enter renames, any other way out of the
+		// field does not (#4931, A4)
+		if (key == B_RETURN)
+			rename_many_confirm(view);
+// SPDX-SnippetEnd
 		view->CommitActivePose(key == B_RETURN);
 		return B_SKIP_MESSAGE;
 	}
@@ -610,7 +618,7 @@ BTextWidget::StartEdit(BPoseView* view, BPose* pose, BColumn* column)
 // SPDX-License-Identifier: MIT
 	if (rename_many_active(view)) {
 		// several files: what is typed names all of them (TRACKER-2027.md)
-		BString base = rename_many_first_base();
+		BString base = rename_many_first_base(view);
 		textView->SetText(base.String());
 		textView->SelectAll();
 		textView->AddFilter(new BMessageFilter(B_KEY_DOWN,

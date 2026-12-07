@@ -18,9 +18,6 @@
 #include "StatusWindow.h"
 
 
-// the value FSUtils.cpp gives kUserCanceled, so a stop while waiting is
-// handled as any other stop
-static const status_t kUserCanceled = B_ERRORS_END + 1;
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -149,7 +146,8 @@ DiskQueue::Enter(thread_id job, const std::set<dev_t>& devices,
 			wake_waiting();
 			if (wake >= 0)
 				delete_sem(wake);
-			return kUserCanceled;
+			return B_CANCELED;
+				// FSUtils.cpp turns this into its own kUserCanceled
 		}
 		acquire_sem_etc(wake, 1, B_RELATIVE_TIMEOUT, kWaitCheck);
 	}

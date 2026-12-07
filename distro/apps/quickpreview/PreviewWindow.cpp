@@ -17,6 +17,7 @@
 #include <Button.h>
 #include <CardLayout.h>
 #include <ControlLook.h>
+#include <AppFileInfo.h>
 #include <Catalog.h>
 #include <DateTimeFormat.h>
 #include <Directory.h>
@@ -44,9 +45,16 @@
 
 #include <StringForSize.h>
 
+#include <Autolock.h>
+#include <DataIO.h>
+#include <Locker.h>
+
 #include <algorithm>
 #include <new>
+#include <set>
 #include <string.h>
+#include <strings.h>
+#include <syslog.h>
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -56,6 +64,7 @@
 static const uint32 kMsgPrevious = 'qpPv';
 static const uint32 kMsgNext = 'qpNx';
 static const uint32 kMsgOpen = 'qpOp';
+static const char* kTrackerSignature = "application/x-vnd.Be-TRAK";
 static const uint32 kMsgLoaded = 'qpLd';
 
 // A plain text file larger than this shows its first part only.
@@ -77,6 +86,12 @@ struct load_job {
 	float		iconSide;
 	BMessenger	target;
 };
+
+
+// The load threads that still run: the program waits for them before it
+// ends, so no decoder runs while the kits are torn down (#4935, Q2).
+static BLocker sLoadLock("quick preview loads");
+static std::set<thread_id> sLoadThreads;
 
 
 static BString
@@ -118,7 +133,9 @@ plural(const char* pattern, int64 count)
 // #pragma mark - PreviewView
 
 
-// The opaque area that shows a picture, or an icon with the file's name.
+// The area that shows a picture in a light frame, or an icon with the file's
+// name. Around the picture it is chrome: glass with the GPU, the theme panel
+// without (docs/design/TRACKER-2027.md); the picture itself is opaque.
 class PreviewView : public BView {
 public:
 	PreviewView()
@@ -127,7 +144,13 @@ public:
 		fBitmap(NULL),
 		fIsIcon(false)
 	{
-		SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR, B_DARKEN_1_TINT);
+		SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+	}
+
+	virtual void AttachedToWindow()
+	{
+		BView::AttachedToWindow();
+		BAppearanceKit::set_view_glass(this, true);
 	}
 
 	virtual ~PreviewView()
@@ -155,8 +178,9 @@ public:
 		float width = source.Width() + 1;
 		float height = source.Height() + 1;
 
+		// over glass: what is drawn keeps its alpha (docs/LIBR5.md)
 		SetDrawingMode(B_OP_ALPHA);
-		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
 
 		if (fIsIcon) {
 			font_height fontHeight;
@@ -168,7 +192,7 @@ public:
 			DrawBitmap(fBitmap, where);
 
 			SetFont(&font);
-			SetHighUIColor(B_DOCUMENT_TEXT_COLOR);
+			SetHighUIColor(B_PANEL_TEXT_COLOR);
 			BString name(fName);
 			font.TruncateString(&name, B_TRUNCATE_MIDDLE, bounds.Width() - 16);
 			DrawString(name.String(), BPoint(
@@ -177,9 +201,14 @@ public:
 			return;
 		}
 
-		// Fit the picture, never larger than it is.
+		// Fit the whole picture, never larger than it is, in a light frame
+		// that follows the picture.
 		float inset = be_control_look->DefaultItemSpacing();
+		float border = ceilf(inset * 0.75f);
 		BRect room = bounds.InsetByCopy(inset, inset);
+		// a window made very small: no room for the picture (#4935, Q6)
+		if (room.Width() < 1 || room.Height() < 1)
+			return;
 		float scale = std::min(1.0f, std::min((room.Width() + 1) / width,
 			(room.Height() + 1) / height));
 		float drawWidth = floorf(width * scale);
@@ -187,6 +216,16 @@ public:
 		BRect target(0, 0, drawWidth - 1, drawHeight - 1);
 		target.OffsetTo(floorf(room.left + (room.Width() + 1 - drawWidth) / 2),
 			floorf(room.top + (room.Height() + 1 - drawHeight) / 2));
+
+		rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
+		SetHighColor(tint_color(panel, B_DARKEN_1_TINT));
+		FillRect(target.InsetByCopy(-border, -border));
+		SetHighColor(tint_color(panel, B_DARKEN_2_TINT));
+		StrokeRect(target.InsetByCopy(-border, -border));
+
+		// the picture over the opaque frame: its own alpha blends with the
+		// frame and does not cut through it (#4935, Q4)
+		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 		DrawBitmap(fBitmap, source, target, B_FILTER_BITMAP_BILINEAR);
 	}
 
@@ -212,8 +251,10 @@ public:
 		fOpen(open)
 	{
 		SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+		// the same room on every side of the buttons, also under and to
+		// the right of Open with (owner, 6 Dec 2026)
 		BLayoutBuilder::Group<>(this, B_HORIZONTAL, B_USE_SMALL_SPACING)
-			.SetInsets(0, B_USE_SMALL_SPACING, 0, 0)
+			.SetInsets(B_USE_SMALL_SPACING)
 			.Add(previous)
 			.Add(next)
 			.AddGlue()
@@ -225,6 +266,13 @@ public:
 		fPlace = place;
 		fDetails = details;
 		Invalidate();
+	}
+
+	virtual void AttachedToWindow()
+	{
+		BView::AttachedToWindow();
+		// chrome: glass with the GPU, the theme panel without
+		BAppearanceKit::set_view_glass(this, true);
 	}
 
 	virtual void Draw(BRect)
@@ -321,8 +369,14 @@ PreviewWindow::PreviewWindow(BRect frame)
 	fGeneration(0),
 	fLoading(false),
 	fLoadPending(false),
-	fHasApp(false)
+	fClosing(false),
+	fLoadThread(-1),
+	fHasApp(false),
+	fChooseApp(false)
 {
+	// The chrome is glass with the GPU and the theme panel without
+	// (docs/design/TRACKER-2027.md); the bar and the frame around the
+	// picture are glass too.
 	BAppearanceKit::set_window_glass(this, true);
 
 	fPicture = new PreviewView();
@@ -342,18 +396,22 @@ PreviewWindow::PreviewWindow(BRect frame)
 	fCards->AddView(fPicture);
 	fCards->AddView(textScroll);
 
+	fOpen = new BAppearanceKit::BAccentButton("open", B_TRANSLATE("Open"),
+		new BMessage(kMsgOpen));
+
 	fPrevious = new BButton("previous", "", new BMessage(kMsgPrevious));
 	fNext = new BButton("next", "", new BMessage(kMsgNext));
-	// as tall as a button with a label on the same row
-	BButton probe("probe", "Open", NULL);
-	float height = probe.PreferredSize().Height();
-	r5_button_set_icon(fPrevious, R5_ICON_BACK, height);
-	r5_button_set_icon(fNext, R5_ICON_FORWARD, height);
+	// ordinary buttons with a chevron, square, as tall as Open with on the
+	// same row, so the three line up
+	float height = std::max(fOpen->PreferredSize().Height(),
+		BButton("probe", "Open", NULL).PreferredSize().Height());
+	r5_button_set_glyph(fPrevious, R5_GLYPH_BACK);
+	r5_button_set_glyph(fNext, R5_GLYPH_FORWARD);
+	fPrevious->SetExplicitSize(BSize(height, height));
+	fNext->SetExplicitSize(BSize(height, height));
 	fPrevious->SetToolTip(B_TRANSLATE("Previous file"));
 	fNext->SetToolTip(B_TRANSLATE("Next file"));
 
-	fOpen = new BAppearanceKit::BAccentButton("open", B_TRANSLATE("Open"),
-		new BMessage(kMsgOpen));
 	fBar = new PreviewBar(fPrevious, fNext, fOpen);
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
@@ -426,7 +484,24 @@ PreviewWindow::MessageReceived(BMessage* message)
 			_Loaded(message);
 			break;
 		case B_REFS_RECEIVED:
-			SetFiles(message);
+			// closing: the files that were already on their way open a
+			// new window (#4935, Q5)
+			if (fClosing)
+				be_app->PostMessage(message);
+			else
+				SetFiles(message);
+			break;
+		case kMsgPreviewWindowQuit:
+			// after the files above: the application quits if no window
+			// took them
+			be_app->PostMessage(kMsgPreviewWindowGone);
+			Quit();
+			break;
+		case B_COLORS_UPDATED:
+			// the chevrons take the text colour of the new colours
+			r5_button_set_glyph(fPrevious, R5_GLYPH_BACK);
+			r5_button_set_glyph(fNext, R5_GLYPH_FORWARD);
+			BWindow::MessageReceived(message);
 			break;
 		default:
 			BWindow::MessageReceived(message);
@@ -438,6 +513,10 @@ PreviewWindow::MessageReceived(BMessage* message)
 bool
 PreviewWindow::QuitRequested()
 {
+	// closing already: only the application's own quit goes on now
+	if (fClosing)
+		return find_thread(NULL) == be_app->Thread();
+
 	BPath path;
 	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) == B_OK
 		&& path.Append(kSettingsName) == B_OK) {
@@ -448,8 +527,44 @@ PreviewWindow::QuitRequested()
 			settings.Flatten(&file);
 	}
 
-	be_app->PostMessage(B_QUIT_REQUESTED);
-	return true;
+	// The application itself is quitting: it asks from its own thread.
+	if (find_thread(NULL) == be_app->Thread())
+		return true;
+
+	// The application stops sending files here when it gets this and
+	// answers with kMsgPreviewWindowQuit; the files it sent before come
+	// by first, and go back to it (#4935, Q5). Nothing here waits for the
+	// application, so the window never holds its lock while the
+	// application asks it to quit (#4938, N3). The application quits when
+	// no newer window was opened meanwhile.
+	fClosing = true;
+	Hide();
+	BMessage closed(kMsgPreviewWindowClosed);
+	closed.AddMessenger("window", BMessenger(this));
+	if (be_app->PostMessage(&closed) != B_OK)
+		return true;
+	return false;
+}
+
+
+/*static*/ void
+PreviewWindow::WaitForLoads()
+{
+	while (true) {
+		thread_id thread;
+		{
+			BAutolock locker(sLoadLock);
+			if (sLoadThreads.empty())
+				return;
+			thread = *sLoadThreads.begin();
+		}
+		status_t result;
+		if (wait_for_thread(thread, &result) != B_OK) {
+			// gone already
+			BAutolock locker(sLoadLock);
+			sLoadThreads.erase(thread);
+		}
+	}
 }
 
 
@@ -481,8 +596,23 @@ PreviewWindow::_Load(const entry_ref& ref)
 
 	BEntry entry(&ref, true);
 	entry_ref file(ref);
-	fHasApp = !entry.IsDirectory() && be_roster->FindApp(&file, &fApp) == B_OK;
+	bool folder = entry.IsDirectory();
+	fHasApp = !folder && be_roster->FindApp(&file, &fApp) == B_OK;
+	if (fHasApp) {
+		// A file without a type of its own gets Tracker, which cannot open
+		// it: Open with then lets the person choose an application.
+		BFile appFile(&fApp, B_READ_ONLY);
+		BAppFileInfo appInfo(&appFile);
+		char signature[B_MIME_TYPE_LENGTH];
+		if (appInfo.GetSignature(signature) == B_OK
+			&& strcasecmp(signature, kTrackerSignature) == 0) {
+			fHasApp = false;
+		}
+	}
+	fChooseApp = !folder && !fHasApp;
 	BString label(B_TRANSLATE("Open"));
+	if (fChooseApp)
+		label = B_TRANSLATE("Open with" B_UTF8_ELLIPSIS);
 	if (fHasApp) {
 		BString name;
 		if (BLocaleRoster::Default()->GetLocalizedFileName(name, fApp) != B_OK
@@ -499,6 +629,11 @@ PreviewWindow::_Load(const entry_ref& ref)
 	// One load at a time: holding an arrow key would otherwise decode
 	// every picture on the way at once. The last file asked for is loaded
 	// when the running load is done.
+	// A load thread that ended without reporting (its message could not
+	// be sent) does not hold up the next file (#4938, N1).
+	thread_info info;
+	if (fLoading && get_thread_info(fLoadThread, &info) != B_OK)
+		fLoading = false;
 	if (fLoading)
 		fLoadPending = true;
 	else
@@ -516,12 +651,21 @@ PreviewWindow::_StartLoad()
 	job->generation = fGeneration;
 	job->iconSide = roundf(be_plain_font->Size() / 12.0f * 128.0f);
 	job->target = BMessenger(this);
+	BAutolock locker(sLoadLock);
 	thread_id thread = spawn_thread(_LoadThread, "load preview",
 		B_NORMAL_PRIORITY, job);
-	if (thread < 0 || resume_thread(thread) != B_OK) {
+	if (thread < 0) {
 		delete job;
 		return;
 	}
+	sLoadThreads.insert(thread);
+	if (resume_thread(thread) != B_OK) {
+		sLoadThreads.erase(thread);
+		kill_thread(thread);
+		delete job;
+		return;
+	}
+	fLoadThread = thread;
 	fLoading = true;
 }
 
@@ -582,6 +726,56 @@ PreviewWindow::_LoadThread(void* data)
 			}
 		}
 
+		// The text is read and translated here, not in the window, so a
+		// large file or a slow disk does not hold up the window
+		// (#4935, Q3).
+		if (kind == kText) {
+			bool plainType = strncmp(type, "text/", 5) == 0;
+			bool done = false;
+			file.Seek(0, SEEK_SET);
+			if (!plainType || st.st_size <= kMaxPlainText) {
+				BMallocIO styled;
+				if (roster != NULL && roster->Translate(&file, NULL, NULL,
+						&styled, B_STYLED_TEXT_FORMAT) == B_OK
+					&& styled.BufferLength() > 0) {
+					result.AddData("styled", B_RAW_TYPE, styled.Buffer(),
+						styled.BufferLength(), false);
+					done = true;
+				}
+			}
+			if (done && plainType && st.st_size > 0
+				&& st.st_size <= kMaxPlainText) {
+				// the plain bytes too, for a styled text that comes out
+				// empty
+				char* buffer = new(std::nothrow) char[st.st_size];
+				ssize_t bytes = buffer != NULL
+					? file.ReadAt(0, buffer, st.st_size) : B_NO_MEMORY;
+				if (bytes > 0)
+					result.AddData("plain", B_RAW_TYPE, buffer, bytes, false);
+				delete[] buffer;
+			}
+			if (!done && plainType && st.st_size == 0) {
+				// an empty text file is shown as an empty text (#4938, N2)
+				result.AddBool("empty", true);
+				done = true;
+			}
+			if (!done && plainType && st.st_size > 0) {
+				// a very large plain text, or one no translator took: its
+				// first part as plain bytes
+				size_t length = (size_t)std::min(st.st_size, kMaxPlainText);
+				char* buffer = new(std::nothrow) char[length];
+				ssize_t bytes = buffer != NULL
+					? file.ReadAt(0, buffer, length) : B_NO_MEMORY;
+				if (bytes > 0) {
+					result.AddData("plain", B_RAW_TYPE, buffer, bytes, false);
+					done = true;
+				}
+				delete[] buffer;
+			}
+			if (!done)
+				kind = kOther;
+		}
+
 		if (strcmp(super, "video") == 0
 			|| strcmp(super, "audio") == 0) {
 			entry_ref target;
@@ -628,8 +822,18 @@ PreviewWindow::_LoadThread(void* data)
 		BBitmap* bitmap;
 		if (result.FindPointer("bitmap", (void**)&bitmap) == B_OK)
 			delete bitmap;
+		// The window is gone, or the result did not fit (no memory): a
+		// short answer, so a window that is still there stops waiting and
+		// shows the file's icon (#4938, N1).
+		BMessage failed(kMsgLoaded);
+		failed.AddInt32("generation", job->generation);
+		failed.AddInt32("kind", kOther);
+		job->target.SendMessage(&failed);
 	}
 	delete job;
+
+	BAutolock locker(sLoadLock);
+	sLoadThreads.erase(find_thread(NULL));
 	return B_OK;
 }
 
@@ -654,29 +858,33 @@ PreviewWindow::_Loaded(BMessage* message)
 	BString details;
 
 	if (kind == kText) {
-		BFile file(&fCurrent, B_READ_ONLY);
-		off_t size = message->GetInt64("size", 0);
-		BString type = message->GetString("type", "");
+		// read and translated by the load thread; here only from memory
 		fText->SetText("");
-		status_t status = file.InitCheck();
-		if (status == B_OK && type.StartsWith("text/")
-			&& size > kMaxPlainText) {
-			// a very large plain text: its first part
-			char* buffer = new(std::nothrow) char[kMaxPlainText];
-			ssize_t bytes = buffer != NULL
-				? file.Read(buffer, kMaxPlainText) : B_NO_MEMORY;
-			if (bytes > 0)
-				fText->SetText(buffer, bytes);
-			delete[] buffer;
-			status = bytes > 0 ? B_OK : B_ERROR;
-		} else if (status == B_OK) {
-			status = BTranslationUtils::GetStyledText(&file, fText);
-			if (status != B_OK && type.StartsWith("text/") && size > 0) {
-				// no translator took it: the plain bytes
-				fText->SetText(&file, 0, (int32)size);
-				status = B_OK;
+		status_t status = B_ERROR;
+		const void* data;
+		ssize_t bytes;
+		if (message->FindData("styled", B_RAW_TYPE, &data, &bytes) == B_OK
+			&& bytes > 0) {
+			BMemoryIO styled(data, bytes);
+			status = BTranslationUtils::GetStyledText(&styled, fText);
+			if (status == B_OK && fText->TextLength() == 0
+				&& message->HasData("plain", B_RAW_TYPE)) {
+				syslog(LOG_WARNING, "quick preview: the styled text of %s "
+					"came out empty, showing its plain text", fCurrent.name);
+				status = B_ERROR;
+			} else if (status != B_OK) {
+				syslog(LOG_WARNING, "quick preview: styled text of %s: %s",
+					fCurrent.name, strerror(status));
 			}
 		}
+		if (status != B_OK
+			&& message->FindData("plain", B_RAW_TYPE, &data, &bytes) == B_OK
+			&& bytes > 0) {
+			fText->SetText((const char*)data, bytes);
+			status = B_OK;
+		}
+		if (status != B_OK && message->GetBool("empty", false))
+			status = B_OK;
 
 		if (status == B_OK) {
 			fText->ScrollToOffset(0);
@@ -690,6 +898,11 @@ PreviewWindow::_Loaded(BMessage* message)
 		}
 	}
 
+	if ((kind == kOther || kind == kFolder) && bitmap == NULL) {
+		// the load thread could not send its result (#4938, N1)
+		bitmap = r5_file_icon_bitmap(BPath(&fCurrent).Path(),
+			roundf(be_plain_font->Size() / 12.0f * 128.0f));
+	}
 	if (kind != kText) {
 		fPicture->SetBitmap(bitmap, kind != kPicture, fCurrent.name);
 		fCards->SetVisibleItem((int32)0);
@@ -799,7 +1012,16 @@ void
 PreviewWindow::_Open()
 {
 	// as Tracker's Open: the file's preferred application, or Tracker for
-	// a folder; an application that already runs gets the file
+	// a folder; an application that already runs gets the file. A file
+	// without an application gets Tracker's Open with window.
+	if (fChooseApp) {
+		BMessage refs(B_REFS_RECEIVED);
+		refs.AddRef("refs", &fCurrent);
+		refs.AddInt32("launchUsingSelector", 0);
+		if (BMessenger(kTrackerSignature).SendMessage(&refs) == B_OK)
+			PostMessage(B_QUIT_REQUESTED);
+		return;
+	}
 	status_t status = be_roster->Launch(&fCurrent);
 	if (status == B_OK || status == B_ALREADY_RUNNING)
 		PostMessage(B_QUIT_REQUESTED);

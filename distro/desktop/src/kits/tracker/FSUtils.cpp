@@ -147,7 +147,12 @@ namespace BPrivate {
 
 static status_t FSDeleteFolder(BEntry*, CopyLoopControl*, bool updateStatus,
 	bool deleteTopDir = true, bool upateFileNameInStatus = false);
-static status_t MoveEntryToTrash(BEntry*, BPoint*, Undo &undo);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t MoveEntryToTrash(BEntry*, BPoint*, Undo &undo,
+	bool* moved = NULL);
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -170,9 +175,16 @@ static status_t _RestoreTask(BObjectList<entry_ref, true>*);
 status_t CalcItemsAndSize(CopyLoopControl* loopControl,
 	BObjectList<entry_ref, true>* refList, ssize_t blockSize, int32* totalCount,
 	off_t* totalSize);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// `created` is false when the item was skipped or not copied at all.
 status_t MoveItem(BEntry* entry, BDirectory* destDir, BPoint* loc,
 	uint32 moveMode, const char* newName, Undo &undo,
-	CopyLoopControl* loopControl);
+	CopyLoopControl* loopControl, bool* created = NULL);
+status_t RecursiveMove(BEntry* entry, BDirectory* destDir,
+	CopyLoopControl* loopControl, const char* newName);
+// SPDX-SnippetEnd
 ConflictCheckResult PreFlightNameCheck(BObjectList<entry_ref, true>* srcList,
 	const BDirectory* destDir, int32* collisionCount, uint32 moveMode);
 // SPDX-SnippetBegin
@@ -184,9 +196,61 @@ status_t CheckName(uint32 moveMode, const BEntry* srcEntry,
 // The file `name` in `destDir`, inside a folder that is merged: ask as for
 // a file at the top (TRACKER-2027.md, 3c). `newName` is set for Keep both.
 static CopyLoopControl::OverwriteMode AskInMergedFolder(const BEntry* srcEntry,
-	const char* name, const BDirectory* destDir, char* newName);
+	const char* name, const BDirectory* destDir, char* newName,
+	node_ref* asked);
 // MoveTask's answer so far, for the files inside merged folders.
 static __thread ConflictCheckResult* sMergeResolution = NULL;
+// The file at the top of the job that the person chose to replace. It is
+// replaced only when the copy is complete, and only if it is still the
+// same file (node) that the question showed.
+static __thread dev_t sReplaceDevice = -1;
+static __thread ino_t sReplaceInode = -1;
+static __thread bool sReplaceApproved = false;
+// An attribute did not fit on the target disk in this job (B3).
+static __thread bool sAttributesLost = false;
+// Inside a folder that is merged into one that was already there: what is
+// copied or moved there goes into the undo step on its own (A1).
+static __thread bool sInMergedFolder = false;
+static __thread Undo* sMoveUndo = NULL;
+// Items a move copied but could not remove from their old place: a file
+// the disk did not let go (B5), or a folder that something new came into
+// during the move (B1). Said once, at the end of the job.
+static __thread BString* sNotRemoved = NULL;
+static __thread int32 sNotRemovedCount = 0;
+
+static void
+AddNotRemoved(const BEntry* entry)
+{
+	BPath path;
+	if (sNotRemoved == NULL || entry->GetPath(&path) != B_OK)
+		return;
+	if (sNotRemovedCount < 10)
+		*sNotRemoved << "\n" << path.Path();
+	sNotRemovedCount++;
+}
+
+class MergeScope {
+public:
+	MergeScope(bool merged) : fSaved(sInMergedFolder)
+		{ sInMergedFolder = merged; }
+	~MergeScope() { sInMergedFolder = fSaved; }
+private:
+	bool fSaved;
+};
+
+
+static void
+AddCreatedInMerge(Undo& undo, const BEntry* source, const BDirectory* destDir,
+	const char* name)
+{
+	BPath path;
+	node_ref folder;
+	if (!sInMergedFolder || source->GetPath(&path) != B_OK
+		|| destDir->GetNodeRef(&folder) != B_OK) {
+		return;
+	}
+	undo.AddCreated(path.Path(), entry_ref(folder.device, folder.node, name));
+}
 // SPDX-SnippetEnd
 void CopyAttributes(CopyLoopControl* control, BNode* srcNode,
 	BNode* destNode, void* buffer, size_t bufsize);
@@ -642,6 +706,151 @@ FSMoveToTrash(BObjectList<entry_ref, true>* srcList, BList* pointList, bool asyn
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// One item back to where it was (FSMoveBack). Returns B_OK when it is there.
+static status_t
+MoveBackOne(const MoveBackItem& item)
+{
+	BEntry current(&item.current);
+	if (current.InitCheck() != B_OK || !current.Exists())
+		return B_ENTRY_NOT_FOUND;
+
+	BPath original(item.originalPath.String());
+	BPath parentPath;
+	if (original.InitCheck() != B_OK || original.GetParent(&parentPath) != B_OK)
+		return B_BAD_VALUE;
+	// the folder it came from may be gone (a merge emptied it)
+	status_t status = create_directory(parentPath.Path(), 0755);
+	if (status != B_OK)
+		return status;
+	BDirectory parent(parentPath.Path());
+	status = parent.InitCheck();
+	if (status != B_OK)
+		return status;
+
+	// its own name, or " copy" when something else took that name meanwhile
+	char name[B_FILE_NAME_LENGTH];
+	strlcpy(name, original.Leaf(), sizeof(name));
+	if (parent.Contains(name)) {
+		BString suffix(" ");
+		suffix << B_TRANSLATE_COMMENT("copy", "filename copy");
+		FSMakeOriginalName(name, &parent, suffix);
+	}
+
+	node_ref parentNode;
+	parent.GetNodeRef(&parentNode);
+	if (parentNode.device == item.current.device) {
+		status = current.MoveTo(&parent, name);
+		if (status == B_OK) {
+			// back from the Trash: it is no longer there
+			BNode node(&current);
+			node.RemoveAttr(kAttrOriginalPath);
+		}
+		return status;
+	}
+
+	// Another disk: the copy engine moves it into a folder of its own next
+	// to the place, so nothing there with the same name is asked about or
+	// touched; then it gets its name and the folder goes.
+	char stagingName[B_FILE_NAME_LENGTH];
+	snprintf(stagingName, sizeof(stagingName), ".r5-undo-%" B_PRId32 "-%"
+		B_PRIdBIGTIME ".tmp", find_thread(NULL), system_time());
+	BDirectory staging;
+	status = parent.CreateDirectory(stagingName, &staging);
+	if (status != B_OK)
+		return status;
+	BEntry stagingEntry(&parent, stagingName);
+
+	BObjectList<entry_ref, true>* list = new BObjectList<entry_ref, true>(1);
+	list->AddItem(new entry_ref(item.current));
+	status = MoveTask(list, new BEntry(stagingEntry), NULL,
+		FSUndoMoveMode(kMoveSelectionTo));
+		// takes the list and the destination
+
+	// MoveTask() removes the item only after a complete copy, and returns
+	// B_OK also when it stopped: only an item that is gone from where it
+	// was is back in full. A half copy stays in the folder of its own,
+	// which gets a visible name below (#4935, F4).
+	BEntry arrived;
+	if (BEntry(&item.current).Exists())
+		status = B_ERROR;
+	else if (staging.FindEntry(item.current.name, &arrived) == B_OK) {
+		// the name may have been taken while it was copied
+		if (parent.Contains(name)) {
+			BString suffix(" ");
+			suffix << B_TRANSLATE_COMMENT("copy", "filename copy");
+			FSMakeOriginalName(name, &parent, suffix);
+		}
+		status = arrived.MoveTo(&parent, name);
+		if (status == B_OK) {
+			BNode node(&arrived);
+			node.RemoveAttr(kAttrOriginalPath);
+		}
+	} else
+		status = B_ERROR;
+
+	// Empty unless the copy stopped half-way. Then the folder is given a
+	// visible name, so what arrived is not hidden.
+	if (stagingEntry.Remove() != B_OK) {
+		char visible[B_FILE_NAME_LENGTH];
+		strlcpy(visible, original.Leaf(), sizeof(visible));
+		BString suffix(" ");
+		suffix << B_TRANSLATE_COMMENT("copy", "filename copy");
+		FSMakeOriginalName(visible, &parent, suffix);
+		stagingEntry.Rename(visible);
+		if (status == B_OK)
+			status = B_ERROR;
+	}
+	return status;
+}
+
+
+static status_t
+MoveBackTask(std::vector<MoveBackItem>* items)
+{
+	BString failed;
+	int32 failedCount = 0;
+	for (size_t i = 0; i < items->size(); i++) {
+		if (MoveBackOne((*items)[i]) == B_OK)
+			continue;
+		if (failedCount < 10)
+			failed << "\n" << (*items)[i].originalPath;
+		failedCount++;
+	}
+	delete items;
+
+	if (failedCount > 0) {
+		static BStringFormat format(B_TRANSLATE("{0, plural,"
+			"one{This item could not be put back:}"
+			"other{These # items could not be put back:}}"));
+		BString text;
+		format.Format(text, failedCount);
+		text << failed;
+		if (failedCount > 10)
+			text << "\n\xE2\x80\xA6";
+		BAlert* alert = new BAlert("", text.String(), B_TRANSLATE("OK"), NULL,
+			NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+		alert->Go();
+	}
+	return B_OK;
+}
+
+
+void
+FSMoveBack(std::vector<MoveBackItem>* items)
+{
+	if (items->empty()) {
+		delete items;
+		return;
+	}
+	LaunchInNewThread("MoveBackTask", B_NORMAL_PRIORITY, MoveBackTask, items);
+}
+// SPDX-SnippetEnd
+
+
 enum {
 	kNotConfirmed,
 	kConfirmedHomeMove,
@@ -808,6 +1017,20 @@ EditModelName(const Model* model, const char* name, size_t length)
 	if (result != B_OK)
 		return result;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// a pasted "a/b" would move the file into the folder "a" (#4931, A10)
+	if (!model->IsVolume() && strchr(name, '/') != NULL) {
+		BAlert* alert = new BAlert("",
+			B_TRANSLATE("A name cannot contain \"/\"."), B_TRANSLATE("OK"),
+			0, 0, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+		alert->Go();
+		return B_BAD_VALUE;
+	}
+// SPDX-SnippetEnd
+
 	// TODO: use model-flavor specific virtuals for these special renamings
 
 	if (model->HasLocalizedName() || model->IsDesktop() || model->IsRoot()
@@ -844,7 +1067,12 @@ EditModelName(const Model* model, const char* name, size_t length)
 			result = ShouldEditRefName(model->EntryRef(), name, length);
 		if (result == B_OK) {
 			RenameUndo undo(entry, name);
-			result = entry.Rename(name);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// also a name that only differs in case on FAT (#4935, O4)
+			result = FSRenameEntry(entry, name);
+// SPDX-SnippetEnd
 			if (result != B_OK)
 				undo.Remove();
 		}
@@ -894,7 +1122,19 @@ ShouldEditRefName(const entry_ref* ref, const char* name, size_t length)
 		return B_ERROR;
 
 	// check for name conflict
-	if (parent.Contains(name)) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the item itself (a name that only differs in case on FAT) is no
+	// conflict (#4935, O4)
+	BEntry existing;
+	node_ref existingNode;
+	node_ref own;
+	bool itself = parent.FindEntry(name, &existing) == B_OK
+		&& existing.GetNodeRef(&existingNode) == B_OK
+		&& entry.GetNodeRef(&own) == B_OK && existingNode == own;
+	if (!itself && parent.Contains(name)) {
+// SPDX-SnippetEnd
 		BString text(B_TRANSLATE("An item named '%filename%' already exists."));
 		text.ReplaceFirst("%filename%", name);
 
@@ -915,7 +1155,13 @@ static status_t
 InitCopy(CopyLoopControl* loopControl, uint32 moveMode,
 	BObjectList<entry_ref, true>* srcList, BVolume* dstVol, BDirectory* destDir,
 	entry_ref* destRef, bool preflightNameCheck, bool needSizeCalculation,
-	int32* collisionCount, ConflictCheckResult* preflightResult)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	int32* collisionCount, ConflictCheckResult* preflightResult,
+	DiskQueueTicket* ticket = NULL, const std::set<dev_t>* devices = NULL,
+	const char* title = NULL)
+// SPDX-SnippetEnd
 {
 	if (dstVol->IsReadOnly())
 		return B_READ_ONLY_DEVICE;
@@ -999,6 +1245,19 @@ InitCopy(CopyLoopControl* loopControl, uint32 moveMode,
 		case kMoveSelectionTo:
 		{
 			loopControl->Init(moveMode == kMoveSelectionTo ? kMoveState : kCopyState);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The job waits here, once its status line shows it, for an
+			// earlier job on the same disks. Only then are the files counted
+			// and the free space checked, so they are read alone and the
+			// space is what is free now (TRACKER-2027.md, 3c; #4931, A20;
+			// #4935, F5).
+			if (ticket != NULL && devices != NULL
+				&& ticket->Enter(*devices, title) != B_OK) {
+				return kUserCanceled;
+			}
+// SPDX-SnippetEnd
 
 			int32 totalItems = 0;
 			off_t totalSize = 0;
@@ -1079,6 +1338,14 @@ MoveTask(BObjectList<entry_ref, true>* srcList, BEntry* destEntry, BList* pointL
 
 	bool fromUndo = FSIsUndoMoveMode(moveMode);
 	moveMode = FSMoveMode(moveMode);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	sAttributesLost = false;
+	BString notRemoved;
+	sNotRemoved = &notRemoved;
+	sNotRemovedCount = 0;
+// SPDX-SnippetEnd
 
 	// if we're not passed a destEntry then we are supposed to move to trash
 	if (destEntry != NULL) {
@@ -1135,43 +1402,50 @@ MoveTask(BObjectList<entry_ref, true>* srcList, BEntry* destEntry, BList* pointL
 
 	ConflictCheckResult conflictCheckResult = kPrompt;
 	int32 collisionCount = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// One job at a time per disk (TRACKER-2027.md, 3c): the job waits in
+	// InitCopy(), as soon as its status line shows it, while an earlier job
+	// uses the source or target disk. A link touches no data. Duplicate has
+	// no target entry; its folder is on the source disk (#4935, F5).
+	DiskQueueTicket ticket(find_thread(NULL));
+	std::set<dev_t> devices;
+	if (destEntry != NULL || destIsTrash)
+		devices.insert(destRef.device);
+	for (int32 i = 0; i < srcList->CountItems(); i++)
+		devices.insert(srcList->ItemAt(i)->device);
+	static BStringFormat moving(B_TRANSLATE("{0, plural,"
+		"one{Moving # item} other{Moving # items}}"));
+	static BStringFormat copying(B_TRANSLATE("{0, plural,"
+		"one{Copying # item} other{Copying # items}}"));
+	BString title;
+	(moveMode == kMoveSelectionTo ? moving : copying).Format(title,
+		srcList->CountItems());
+	bool queued = moveMode != kCreateLink && moveMode != kCreateRelativeLink;
+// SPDX-SnippetEnd
 	// TODO: Status item is created in InitCopy(), but it would be kind of
 	// neat to move all that into TrackerCopyLoopControl
 	status_t result = InitCopy(&loopControl, moveMode, srcList,
 		&volume, destDirToCheck, &destRef, needPreflightNameCheck,
-		needSizeCalculation, &collisionCount, &conflictCheckResult);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		needSizeCalculation, &collisionCount, &conflictCheckResult,
+		queued ? &ticket : NULL, &devices, title.String());
+	// names made by an earlier job while this one waited count too (A20)
+	if (result == B_OK && queued && needPreflightNameCheck) {
+		PreFlightNameCheck(srcList, destDirToCheck, &collisionCount,
+			moveMode);
+	}
 
 	loopControl.SetSourceList(srcList);
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	// One job at a time per disk (TRACKER-2027.md, 3c): wait while an
-	// earlier job uses the source or target disk. A link touches no data.
-	DiskQueueTicket ticket(find_thread(NULL));
-	if (result == B_OK && moveMode != kCreateLink
-		&& moveMode != kCreateRelativeLink) {
-		std::set<dev_t> devices;
-		devices.insert(destRef.device);
-		for (int32 i = 0; i < srcList->CountItems(); i++)
-			devices.insert(srcList->ItemAt(i)->device);
-		static BStringFormat moving(B_TRANSLATE("{0, plural,"
-			"one{Moving # item} other{Moving # items}}"));
-		static BStringFormat copying(B_TRANSLATE("{0, plural,"
-			"one{Copying # item} other{Copying # items}}"));
-		BString title;
-		(moveMode == kMoveSelectionTo ? moving : copying).Format(title,
-			srcList->CountItems());
-		if (ticket.Enter(devices, title.String()) != B_OK)
-			result = kUserCanceled;
-	}
-// SPDX-SnippetEnd
-
 	if (result == B_OK) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-		sMergeResolution = &conflictCheckResult;
+		// The files inside merged folders were not counted or shown, so a
+		// "for all" answer at the top does not reach them (#4931, A2).
+		ConflictCheckResult mergeResolution = kPrompt;
+		sMergeResolution = &mergeResolution;
 // SPDX-SnippetEnd
 		int32 numItems = srcList->CountItems();
 		for (int32 i = 0; i < numItems; i++) {
@@ -1224,7 +1498,12 @@ MoveTask(BObjectList<entry_ref, true>* srcList, BEntry* destEntry, BList* pointL
 				if (pointList != NULL)
 					loc = (BPoint*)pointList->ItemAt(i);
 
-				result = MoveEntryToTrash(&sourceEntry, loc, undo);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				bool moved = false;
+				result = MoveEntryToTrash(&sourceEntry, loc, undo, &moved);
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -1241,6 +1520,12 @@ MoveTask(BObjectList<entry_ref, true>* srcList, BEntry* destEntry, BList* pointL
 					alert->Go();
 					break;
 				}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				if (moved)
+					undo.SetDone(*srcRef);
+// SPDX-SnippetEnd
 				continue;
 			}
 
@@ -1249,6 +1534,16 @@ MoveTask(BObjectList<entry_ref, true>* srcList, BEntry* destEntry, BList* pointL
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			BString keepBothName;
+			// A folder that is merged into one that was already there is
+			// not undone: it held the person's own files before.
+			bool merging = false;
+			if (sourceEntry.IsDirectory() && moveMode != kDuplicateSelection
+				&& moveMode != kCreateLink && moveMode != kCreateRelativeLink) {
+				BEntry existing;
+				merging = destDir.FindEntry(srcRef->name, &existing) == B_OK
+					&& existing.IsDirectory();
+			}
+			sReplaceApproved = false;
 			if (CheckName(moveMode, &sourceEntry, &destDir,
 					collisionCount, conflictCheckResult, keepBothName)
 					!= B_OK) {
@@ -1286,9 +1581,17 @@ MoveTask(BObjectList<entry_ref, true>* srcList, BEntry* destEntry, BList* pointL
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+			bool created = false;
+			sMoveUndo = &undo;
 			result = MoveItem(&sourceEntry, &destDir, loc, moveMode,
 				keepBothName.IsEmpty() ? NULL : keepBothName.String(), undo,
-				&loopControl);
+				&loopControl, &created);
+			sReplaceApproved = false;
+			sMoveUndo = NULL;
+			if (result == B_OK && created)
+				undo.SetDone(*srcRef, merging);
+			if (mergeResolution == kCanceled)
+				break;
 // SPDX-SnippetEnd
 			if (result != B_OK)
 				break;
@@ -1299,6 +1602,39 @@ MoveTask(BObjectList<entry_ref, true>* srcList, BEntry* destEntry, BList* pointL
 		sMergeResolution = NULL;
 // SPDX-SnippetEnd
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	sNotRemoved = NULL;
+	if (sNotRemovedCount > 0) {
+		static BStringFormat format(B_TRANSLATE("{0, plural,"
+			"one{This item was copied to its new place, but it could not be "
+			"removed from its old place, so it is in both:}"
+			"other{These # items were copied to their new place, but they "
+			"could not be removed from their old place, so they are in "
+			"both:}}"));
+		BString text;
+		format.Format(text, sNotRemovedCount);
+		text << notRemoved;
+		if (sNotRemovedCount > 10)
+			text << "\n\xE2\x80\xA6";
+		sNotRemovedCount = 0;
+		BAlert* alert = new BAlert("", text.String(), B_TRANSLATE("OK"), 0, 0,
+			B_WIDTH_AS_USUAL, B_INFO_ALERT);
+		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+		alert->Go();
+	}
+	if (sAttributesLost) {
+		sAttributesLost = false;
+		BAlert* alert = new BAlert("", B_TRANSLATE("The files were copied, "
+			"but some of their attributes (such as a thumbnail) did not fit "
+			"on the target disk and were left out."), B_TRANSLATE("OK"), 0, 0,
+			B_WIDTH_AS_USUAL, B_INFO_ALERT);
+		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+		alert->Go();
+	}
+// SPDX-SnippetEnd
 
 	// duplicates of srcList, destFolder were created - dispose them
 	delete srcList;
@@ -1404,15 +1740,31 @@ CopyFileChecked(BEntry* srcFile, StatStruct* srcStat, BDirectory* destDir,
 	}
 
 	BEntry conflictingEntry;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	bool replacing = false;
+	node_ref replaceNode;
+// SPDX-SnippetEnd
 	if (destDir->FindEntry(destName, &conflictingEntry) == B_OK) {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 		char keepBothName[B_FILE_NAME_LENGTH] = "";
-		CopyLoopControl::OverwriteMode mode = sMergeResolution != NULL
-			? AskInMergedFolder(srcFile, destName, destDir, keepBothName)
-			: loopControl->OverwriteOnConflict(srcFile, destName, destDir,
-				false, false);
+		node_ref asked;
+		conflictingEntry.GetNodeRef(&asked);
+		CopyLoopControl::OverwriteMode mode;
+		if (sReplaceApproved && asked == node_ref(sReplaceDevice, sReplaceInode)) {
+			// CheckName() already asked about this file
+			mode = TrackerCopyLoopControl::kReplace;
+		} else if (sMergeResolution != NULL) {
+			mode = AskInMergedFolder(srcFile, destName, destDir, keepBothName,
+				&asked);
+		} else {
+			mode = loopControl->OverwriteOnConflict(srcFile, destName,
+				destDir, false, false);
+		}
+		sReplaceApproved = false;
 		if (keepBothName[0] != '\0') {
 			strlcpy(destName, keepBothName, sizeof(destName));
 			undo.UpdateEntry(srcFile, destName);
@@ -1431,10 +1783,18 @@ CopyFileChecked(BEntry* srcFile, StatStruct* srcStat, BDirectory* destDir,
 // SPDX-SnippetEnd
 
 			case TrackerCopyLoopControl::kReplace:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// The old file stays until the new one is complete: the copy
+				// goes to a temporary name and replaces it at the end
+				// (#4931, B2).
 				if (!conflictingEntry.IsDirectory()) {
-					ThrowOnError(conflictingEntry.Remove());
+					replaceNode = asked;
+					replacing = true;
 					break;
 				}
+// SPDX-SnippetEnd
 				// fall through if not a directory
 			case TrackerCopyLoopControl::kMerge:
 				// This flag implies that the attributes should be kept on the file, ignore it.
@@ -1446,8 +1806,23 @@ CopyFileChecked(BEntry* srcFile, StatStruct* srcStat, BDirectory* destDir,
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	off_t reportedBytes = 0;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	char copyName[B_FILE_NAME_LENGTH];
+	strlcpy(copyName, destName, sizeof(copyName));
+	if (replacing) {
+		// short, so a long name still fits; unique per copy thread
+		snprintf(copyName, sizeof(copyName), ".r5-replace-%" B_PRId32 "-%"
+			B_PRIdBIGTIME ".tmp", find_thread(NULL), system_time());
+	}
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 	try {
-		LowLevelCopy(srcFile, srcStat, destDir, destName, loopControl, loc,
+		LowLevelCopy(srcFile, srcStat, destDir, copyName, loopControl, loc,
 			&reportedBytes);
 	} catch (status_t err) {
 		if (err == kCopyCanceled)
@@ -1470,7 +1845,41 @@ CopyFileChecked(BEntry* srcFile, StatStruct* srcStat, BDirectory* destDir,
 			return false;
 		}
 	}
+// SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (replacing) {
+		// Only now does the old file go, and only if it is still the file
+		// the question showed; otherwise both are kept (#4931, A23).
+		BEntry copy;
+		status_t status = destDir->FindEntry(copyName, &copy);
+		BEntry current;
+		node_ref currentNode;
+		bool same = destDir->FindEntry(destName, &current) == B_OK
+			&& current.GetNodeRef(&currentNode) == B_OK
+			&& currentNode == replaceNode;
+		if (status == B_OK && !same) {
+			BString suffix(" ");
+			suffix << B_TRANSLATE_COMMENT("copy", "filename copy");
+			FSMakeOriginalName(destName, destDir, suffix);
+			undo.UpdateEntry(srcFile, destName);
+		}
+		if (status == B_OK)
+			status = copy.Rename(destName, same);
+		if (status != B_OK) {
+			copy.Remove();
+			if (!loopControl->FileError(
+					B_TRANSLATE_NOCOLLECT(kFileErrorString), destName, status,
+					true)) {
+				throw (status_t)status;
+			}
+			return false;
+		}
+	}
+
+	AddCreatedInMerge(undo, srcFile, destDir, destName);
 	return true;
 }
 // SPDX-SnippetEnd
@@ -1513,6 +1922,23 @@ CreateFileSystemCompatibleName(const BDirectory* destDir, char* destName)
 	return false;
 }
 #endif
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Removes `name` only if it is still the file this copy made (#4931, B4).
+static void
+RemoveCreated(BDirectory* destDir, const char* name, const node_ref& created)
+{
+	BEntry entry;
+	node_ref node;
+	if (destDir->FindEntry(name, &entry) == B_OK
+		&& entry.GetNodeRef(&node) == B_OK && node == created) {
+		entry.Remove();
+	}
+}
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -1582,16 +2008,26 @@ LowLevelCopy(BEntry* srcEntry, StatStruct* srcStat, BDirectory* destDir,
 		}
 	}
 
-	BFile destFile(destDir, destName, O_RDWR | O_CREAT);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Only a new file: a file another program made under this name a moment
+	// ago is never written over, and only the file made here is removed
+	// when the copy fails (#4931, B4).
+	BFile destFile(destDir, destName, O_RDWR | O_CREAT | O_EXCL);
 #ifdef _SILENTLY_CORRECT_FILE_NAMES
 	if ((destFile.InitCheck() == B_BAD_VALUE
 		|| destFile.InitCheck() == B_NOT_ALLOWED)
 		&& CreateFileSystemCompatibleName(destDir, destName)) {
-		destFile.SetTo(destDir, destName, B_CREATE_FILE | B_READ_WRITE);
+		destFile.SetTo(destDir, destName,
+			B_CREATE_FILE | B_READ_WRITE | B_FAIL_IF_EXISTS);
 	}
 #endif
 
 	ThrowOnInitCheckError(&destFile);
+	node_ref createdNode;
+	destFile.GetNodeRef(&createdNode);
+// SPDX-SnippetEnd
 
 	node_ref destNodeRef;
 	destDir->GetNodeRef(&destNodeRef);
@@ -1606,9 +2042,11 @@ LowLevelCopy(BEntry* srcEntry, StatStruct* srcStat, BDirectory* destDir,
 				// if copy was canceled, remove partial destination file
 				destFile.Unset();
 
-				BEntry destEntry;
-				if (destDir->FindEntry(destName, &destEntry) == B_OK)
-					destEntry.Remove();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				RemoveCreated(destDir, destName, createdNode);
+// SPDX-SnippetEnd
 
 				throw (status_t)kCopyCanceled;
 			}
@@ -1666,9 +2104,7 @@ LowLevelCopy(BEntry* srcEntry, StatStruct* srcStat, BDirectory* destDir,
 		// incomplete file: remove it, so it is never mistaken for a copy
 		// (the cancel path above already removed it)
 		destFile.Unset();
-		BEntry destEntry;
-		if (destDir->FindEntry(destName, &destEntry) == B_OK)
-			destEntry.Remove();
+		RemoveCreated(destDir, destName, createdNode);
 		throw;
 	}
 // SPDX-SnippetEnd
@@ -1684,10 +2120,11 @@ LowLevelCopy(BEntry* srcEntry, StatStruct* srcStat, BDirectory* destDir,
 	if (!loopControl->ChecksumFile(&ref)) {
 		// File no good. Remove and quit.
 		destFile.Unset();
-
-		BEntry destEntry;
-		if (destDir->FindEntry(destName, &destEntry) == B_OK)
-			destEntry.Remove();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		RemoveCreated(destDir, destName, createdNode);
+// SPDX-SnippetEnd
 		throw (status_t)kUserCanceled;
 	}
 }
@@ -1714,6 +2151,27 @@ AttributeWriteUnsupported(status_t error)
 	return error == B_READ_ONLY_DEVICE || error == B_UNSUPPORTED
 		|| error == B_NOT_SUPPORTED;
 }
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// An attribute that is too large or has a name the disk does not take
+// (ext2, NTFS) does not fit there: the data is copied without it, and the
+// job says so once at the end (#4931, B3); sAttributesLost is set.
+static bool
+AttributeDoesNotFit(status_t error)
+{
+	if (error == B_FILE_TOO_LARGE || error == B_NAME_TOO_LONG
+		|| error == B_BAD_VALUE) {
+		sAttributesLost = true;
+		return true;
+	}
+	return false;
+}
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 
 
 // Returns an error when an attribute could not be read or written in full.
@@ -1766,7 +2224,8 @@ CopyAttributesChecked(CopyLoopControl* control, BNode* srcNode,
 		if (info.size == 0) {
 			ssize_t written = destNode->WriteAttr(name, info.type, 0, buffer, 0);
 			if (written < 0 && checkErrors
-				&& !AttributeWriteUnsupported((status_t)written)) {
+				&& !AttributeWriteUnsupported((status_t)written)
+				&& !AttributeDoesNotFit((status_t)written)) {
 				return (status_t)written;
 			}
 		}
@@ -1791,8 +2250,12 @@ CopyAttributesChecked(CopyLoopControl* control, BNode* srcNode,
 				buffer, (size_t)bytes);
 			if (written != bytes) {
 				error = written < 0 ? (status_t)written : B_DEVICE_FULL;
-				if (AttributeWriteUnsupported(error))
+				if (AttributeWriteUnsupported(error)
+					|| AttributeDoesNotFit(error)) {
+					// the part that was written is not kept
+					destNode->RemoveAttr(name);
 					error = B_OK;
+				}
 				break;
 			}
 
@@ -1816,11 +2279,15 @@ CopyAttributesChecked(CopyLoopControl* control, BNode* srcNode,
 // SPDX-License-Identifier: MIT
 // Returns true only when the folder and everything in it was copied. With
 // removeSource, the source is removed only then (#4619, #4620).
+// `_made` is set when the folder was made, or a folder that was there
+// was merged into; not when it was skipped or could not be made (#4935, F2).
 static bool
 CopyFolder(BEntry* srcEntry, BDirectory* destDir,
 	CopyLoopControl* loopControl, BPoint* loc, bool makeOriginalName,
-	Undo &undo, bool removeSource = false)
+	Undo &undo, bool removeSource = false, bool* _made = NULL)
 {
+	if (_made != NULL)
+		*_made = false;
 	BDirectory newDir;
 	BEntry entry;
 	status_t err = B_OK;
@@ -1865,8 +2332,16 @@ CopyFolder(BEntry* srcEntry, BDirectory* destDir,
 
 			case TrackerCopyLoopControl::kReplace:
 				if (!isDirectory) {
-					// conflicting with a file or symbolic link, remove entry
-					ThrowOnError(existingEntry.Remove());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					// A folder against a file inside a merged folder: Haiku
+					// removed the file without a question. Both are kept,
+					// the folder under the name Keep both gives (#4931, D3).
+					BString suffix(" ");
+					suffix << B_TRANSLATE_COMMENT("copy", "filename copy");
+					FSMakeOriginalName(destName, destDir, suffix);
+// SPDX-SnippetEnd
 					break;
 				}
 			// fall through if directory, do not replace.
@@ -1907,6 +2382,19 @@ CopyFolder(BEntry* srcEntry, BDirectory* destDir,
 // SPDX-SnippetEnd
 		}
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_made != NULL)
+		*_made = true;
+	// a folder this copy made inside a folder that is merged
+	if (createDirectory)
+		AddCreatedInMerge(undo, srcEntry, destDir, destName);
+	// its contents belong to it; the contents of a merged folder are
+	// recorded one by one
+	MergeScope mergeScope(!createDirectory);
+// SPDX-SnippetEnd
 
 	char* buffer;
 	if (createDirectory && err == B_OK
@@ -1963,24 +2451,29 @@ CopyFolder(BEntry* srcEntry, BDirectory* destDir,
 			if (!CopyFolder(&entry, &newDir, loopControl, 0, false, undo,
 					removeSource)) {
 				complete = false;
-			} else if (removeSource)
-				FSDeleteFolder(&entry, loopControl, true, true, false);
+			}
+				// The inner call removes the folder when all of it was
+				// copied. No delete here: a file that came in meanwhile
+				// was never copied (#4931, B1).
 		} else if (S_ISREG(statbuf.st_mode) || S_ISLNK(statbuf.st_mode)) {
 			if (!CopyFileChecked(&entry, &statbuf, &newDir, loopControl, 0,
 					false, undo)) {
 				complete = false;
-			} else if (removeSource)
-				entry.Remove();
+			} else if (removeSource && entry.Remove() != B_OK) {
+				AddNotRemoved(&entry);
+				complete = false;
+			}
 		} else {
 			// Ignore special files; they are not copied, so keep the source
 			complete = false;
 		}
 	}
 
-	if (removeSource && complete)
-		srcEntry->Remove();
-	else
-		srcEntry->Unset();
+	if (removeSource && complete && srcEntry->Remove() != B_OK) {
+		AddNotRemoved(srcEntry);
+		complete = false;
+	}
+	srcEntry->Unset();
 
 	return complete;
 }
@@ -1990,11 +2483,26 @@ CopyFolder(BEntry* srcEntry, BDirectory* destDir,
 status_t
 RecursiveMove(BEntry* entry, BDirectory* destDir, CopyLoopControl* loopControl)
 {
-	const char* name = entry->Name();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	return RecursiveMove(entry, destDir, loopControl, NULL);
+}
 
-	if (destDir->Contains(name)) {
+
+// `newName` is the free name Trash or Keep both chose: then the folder is
+// moved under that name and never merged (#4931, A3). Every failure is
+// reported, and a folder that still holds something stays (D4).
+status_t
+RecursiveMove(BEntry* entry, BDirectory* destDir, CopyLoopControl* loopControl,
+	const char* newName)
+{
+	const char* name = newName != NULL ? newName : entry->Name();
+
+	if (newName == NULL && destDir->Contains(name)) {
 		BPath path (destDir, name);
 		BDirectory subDir (path.Path());
+		MoveError::FailOnError(subDir.InitCheck());
 		entry_ref ref;
 		entry->GetRef(&ref);
 		BDirectory source(&ref);
@@ -2003,40 +2511,94 @@ RecursiveMove(BEntry* entry, BDirectory* destDir, CopyLoopControl* loopControl)
 			BEntry current;
 			while (source.GetNextEntry(&current) == B_OK) {
 				if (current.IsDirectory()) {
-					RecursiveMove(&current, &subDir, loopControl);
-					current.Remove();
+					MergeScope mergeScope(true);
+					RecursiveMove(&current, &subDir, loopControl, NULL);
 				} else {
+// SPDX-SnippetEnd
 					name = current.Name();
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 					char keepBothName[B_FILE_NAME_LENGTH] = "";
+					node_ref asked;
 					CopyLoopControl::OverwriteMode mode
 						= sMergeResolution != NULL
 							? AskInMergedFolder(&current, name, &subDir,
-								keepBothName)
+								keepBothName, &asked)
 							: loopControl->OverwriteOnConflict(&current, name,
 								&subDir, true, false);
 					if (mode != TrackerCopyLoopControl::kSkip) {
+						BPath before;
+						current.GetPath(&before);
+						// `name` is the entry's own copy, which MoveTo()
+						// changes
+						BString movedName(keepBothName[0] != '\0'
+							? keepBothName : name);
+						// Keep both never overwrites; Replace only the file
+						// the question showed (#4931, A23)
+						bool clobber = false;
+						if (keepBothName[0] == '\0') {
+							BEntry existing;
+							node_ref existingNode;
+							clobber = subDir.FindEntry(name, &existing) == B_OK
+								&& existing.GetNodeRef(&existingNode) == B_OK
+								&& (sMergeResolution == NULL
+									|| existingNode == asked);
+						}
 						MoveError::FailOnError(current.MoveTo(&subDir,
 							keepBothName[0] != '\0' ? keepBothName : NULL,
-							true));
+							clobber));
+						// moved into a merged folder: undone on its own (A1)
+						node_ref folder;
+						if (sMoveUndo != NULL
+							&& subDir.GetNodeRef(&folder) == B_OK) {
+							sMoveUndo->AddCreated(before.Path(),
+								entry_ref(folder.device, folder.node,
+									movedName.String()));
+						}
 					}
-// SPDX-SnippetEnd
 				}
 			}
 		}
-		entry->Remove();
-	} else
-		MoveError::FailOnError(entry->MoveTo(destDir));
+		// What was skipped stays in the source folder, so the folder stays
+		// too; removing a folder that still holds files fails on purpose.
+		BDirectory left(entry);
+		BEntry child;
+		bool empty = left.InitCheck() == B_OK
+			&& left.GetNextEntry(&child) != B_OK;
+		left.Unset();
+		if (empty)
+			MoveError::FailOnError(entry->Remove());
+	} else {
+		BPath before;
+		entry->GetPath(&before);
+		MoveError::FailOnError(entry->MoveTo(destDir, newName));
+		// a folder moved into a merged folder: undone on its own (A1)
+		node_ref folder;
+		if (sInMergedFolder && sMoveUndo != NULL
+			&& destDir->GetNodeRef(&folder) == B_OK) {
+			sMoveUndo->AddCreated(before.Path(), entry_ref(folder.device,
+				folder.node, newName != NULL ? newName : before.Leaf()));
+		}
+	}
 
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 MoveItem(BEntry* entry, BDirectory* destDir, BPoint* loc, uint32 moveMode,
-	const char* newName, Undo &undo, CopyLoopControl* loopControl)
+	const char* newName, Undo &undo, CopyLoopControl* loopControl,
+	bool* created)
 {
+	bool createdDummy;
+	if (created == NULL)
+		created = &createdDummy;
+	*created = false;
+// SPDX-SnippetEnd
 	entry_ref ref;
 	try {
 		node_ref destNode;
@@ -2052,10 +2614,35 @@ MoveItem(BEntry* entry, BDirectory* destDir, BPoint* loc, uint32 moveMode,
 			loopControl->UpdateStatus(ref.name, ref, statbuf.st_size, true);
 
 			BSymLink link;
-			BString suffix(" ");
-			suffix << B_TRANSLATE_COMMENT("link", "filename link");
-			FSMakeOriginalName(name, destDir, suffix);
-			undo.UpdateEntry(entry, name);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Replace on a link: the link is made under a temporary name and
+			// then takes the old item's place, so a disk that cannot hold
+			// links (FAT, exFAT) keeps the old item (#4931, B2; #4935, O1).
+			// Only the item the question showed is replaced (A23).
+			bool replaceLink = false;
+			if (newName == NULL && sReplaceApproved) {
+				BEntry existing;
+				node_ref existingNode;
+				replaceLink = destDir->FindEntry(name, &existing) == B_OK
+					&& existing.GetNodeRef(&existingNode) == B_OK
+					&& existingNode == node_ref(sReplaceDevice, sReplaceInode);
+			}
+			sReplaceApproved = false;
+			char finalName[B_FILE_NAME_LENGTH];
+			strlcpy(finalName, name, sizeof(finalName));
+			if (replaceLink) {
+				snprintf(name, sizeof(name), ".r5-link-%" B_PRId32 "-%"
+					B_PRIdBIGTIME ".tmp", find_thread(NULL), system_time());
+			} else {
+				BString suffix(" ");
+				suffix << B_TRANSLATE_COMMENT("link", "filename link");
+				FSMakeOriginalName(name, destDir, suffix);
+				strlcpy(finalName, name, sizeof(finalName));
+			}
+			undo.UpdateEntry(entry, finalName);
+// SPDX-SnippetEnd
 
 			BPath path(entry);
 			status_t err = B_ERROR;
@@ -2134,6 +2721,33 @@ MoveItem(BEntry* entry, BDirectory* destDir, BPoint* loc, uint32 moveMode,
 			FailWithAlert::FailOnError(err,
 				B_TRANSLATE("Error creating link to \"%name\"."),
 				ref.name);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (replaceLink) {
+				// the link is there: now it replaces the old item, if that is
+				// still the one the question showed; else both are kept
+				BEntry made(destDir, name);
+				BEntry existing;
+				node_ref existingNode;
+				bool same = destDir->FindEntry(finalName, &existing) == B_OK
+					&& existing.GetNodeRef(&existingNode) == B_OK
+					&& existingNode == node_ref(sReplaceDevice, sReplaceInode);
+				if (!same) {
+					BString suffix(" ");
+					suffix << B_TRANSLATE_COMMENT("link", "filename link");
+					FSMakeOriginalName(finalName, destDir, suffix);
+					undo.UpdateEntry(entry, finalName);
+				}
+				status_t renamed = made.Rename(finalName, same);
+				if (renamed != B_OK) {
+					made.Remove();
+					FailWithAlert::FailOnError(renamed,
+						B_TRANSLATE("Error creating link to \"%name\"."),
+						ref.name);
+				}
+			}
+// SPDX-SnippetEnd
 
 			BFile srcFile(entry, B_READ_ONLY);
 			struct stat srcStat;
@@ -2151,6 +2765,11 @@ MoveItem(BEntry* entry, BDirectory* destDir, BPoint* loc, uint32 moveMode,
 			link.SetModificationTime(srcStat.st_mtime);
 			link.SetCreationTime(srcStat.st_crtime);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			*created = true;
+// SPDX-SnippetEnd
 			return B_OK;
 		}
 
@@ -2160,10 +2779,42 @@ MoveItem(BEntry* entry, BDirectory* destDir, BPoint* loc, uint32 moveMode,
 			// for "Move" the size for status is always 1 - since file
 			// size is irrelevant when simply moving to a new folder
 			loopControl->UpdateStatus(ref.name, ref, 1);
-			if (entry->IsDirectory())
-				return RecursiveMove(entry, destDir, loopControl);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (entry->IsDirectory()) {
+				status_t status = RecursiveMove(entry, destDir, loopControl,
+					newName);
+				*created = status == B_OK;
+				// moved as a whole (not merged): the entry is at its new
+				// place now, under the name it got (#4935, F1, F3)
+				entry_ref now;
+				if (status == B_OK && entry->GetRef(&now) == B_OK && now != ref)
+					undo.SetTarget(ref, now);
+				return status;
+			}
 
-			MoveError::FailOnError(entry->MoveTo(destDir, newName));
+			// Replace: the move itself replaces the old file, which stays
+			// when the move fails (#4931, B2), and only if it is still the
+			// file the question showed (A23)
+			bool clobber = false;
+			if (newName == NULL && sReplaceApproved) {
+				BEntry existing;
+				node_ref existingNode;
+				clobber = destDir->FindEntry(ref.name, &existing) == B_OK
+					&& existing.GetNodeRef(&existingNode) == B_OK
+					&& existingNode == node_ref(sReplaceDevice, sReplaceInode);
+			}
+			sReplaceApproved = false;
+			MoveError::FailOnError(entry->MoveTo(destDir, newName, clobber));
+			*created = true;
+			// Keep both and the Trash give it another name, and the Trash of
+			// another disk is another folder: undo takes the item from where
+			// it really is (#4935, F1, F3)
+			entry_ref now;
+			if (entry->GetRef(&now) == B_OK)
+				undo.SetTarget(ref, now);
+// SPDX-SnippetEnd
 		} else {
 			bool removeSource = moveMode == kMoveSelectionTo;
 			bool makeOriginalName = (moveMode == kDuplicateSelection);
@@ -2176,15 +2827,30 @@ MoveItem(BEntry* entry, BDirectory* destDir, BPoint* loc, uint32 moveMode,
 				makeOriginalName = true;
 // SPDX-SnippetEnd
 			if (S_ISDIR(statbuf.st_mode)) {
-				CopyFolder(entry, destDir, loopControl, loc, makeOriginalName, undo, removeSource);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// Done when the folder was made or merged into, also when not
+				// all of it was copied; not when it was skipped or could not
+				// be made, so Undo never takes a folder this job did not make
+				// (#4935, F2).
+				bool made = false;
+				CopyFolder(entry, destDir, loopControl, loc, makeOriginalName,
+					undo, removeSource, &made);
+				*created = made;
+// SPDX-SnippetEnd
 			} else {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 				// remove the source only after a complete copy (#4619)
 				if (CopyFileChecked(entry, &statbuf, destDir, loopControl, loc,
-						makeOriginalName, undo) && removeSource) {
-					entry->Remove();
+						makeOriginalName, undo)) {
+					*created = true;
+					// a source that cannot be removed is said once at the
+					// end of the job, not hidden (#4931, B5)
+					if (removeSource && entry->Remove() != B_OK)
+						AddNotRemoved(entry);
 				}
 // SPDX-SnippetEnd
 			}
@@ -2312,9 +2978,15 @@ FSCopyFile(BEntry* srcFile, StatStruct* srcStat, BDirectory* destDir,
 #endif
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static status_t
-MoveEntryToTrash(BEntry* entry, BPoint* loc, Undo &undo)
+MoveEntryToTrash(BEntry* entry, BPoint* loc, Undo &undo, bool* moved)
 {
+	if (moved != NULL)
+		*moved = false;
+// SPDX-SnippetEnd
 	BDirectory trashDir;
 	entry_ref ref;
 	status_t result = entry->GetRef(&ref);
@@ -2434,10 +3106,16 @@ MoveEntryToTrash(BEntry* entry, BPoint* loc, Undo &undo)
 			node.RemoveAttr(kAttrOriginalPath);
 		return kTrashItemNotMoved;
 	}
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (moved != NULL)
+		*moved = true;
+// SPDX-SnippetEnd
 
 	return B_OK;
 }
-// SPDX-SnippetEnd
 
 
 ConflictCheckResult
@@ -2454,8 +3132,18 @@ PreFlightNameCheck(BObjectList<entry_ref, true>* srcList, const BDirectory* dest
 		BDirectory parent;
 		entry.GetParent(&parent);
 
-		if (parent != *destDir && destDir->Contains(srcRef->name))
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Folders are merged without a question, so only a file against
+		// a file counts for "Do the same for the other N files" (#4931, A2)
+		BEntry existing;
+		if (parent != *destDir
+			&& destDir->FindEntry(srcRef->name, &existing) == B_OK
+			&& !existing.IsDirectory() && !entry.IsDirectory()) {
 			(*collisionCount)++;
+		}
+// SPDX-SnippetEnd
 	}
 
 // SPDX-SnippetBegin
@@ -2499,16 +3187,28 @@ FileStatToString(StatStruct* stat, char* buffer, int32 length)
 // SPDX-License-Identifier: MIT
 static CopyLoopControl::OverwriteMode
 AskInMergedFolder(const BEntry* srcEntry, const char* name,
-	const BDirectory* destDir, char* newName)
+	const BDirectory* destDir, char* newName, node_ref* asked)
 {
 	newName[0] = '\0';
 
 	BEntry existing;
-	if (destDir->FindEntry(name, &existing) != B_OK
-		|| existing.IsDirectory() || srcEntry->IsDirectory()) {
-		// no conflict, or a folder: merged as before
+	if (destDir->FindEntry(name, &existing) != B_OK)
+		return CopyLoopControl::kReplace;
+	if (existing.IsDirectory() && !srcEntry->IsDirectory()) {
+		// a file against a folder: both are kept, the file under the name
+		// Keep both gives it, as a folder against a file (#4935, O5)
+		strlcpy(newName, name, B_FILE_NAME_LENGTH);
+		BString suffix(" ");
+		suffix << B_TRANSLATE_COMMENT("copy", "filename copy");
+		FSMakeOriginalName(newName, destDir, suffix);
 		return CopyLoopControl::kReplace;
 	}
+	if (existing.IsDirectory() || srcEntry->IsDirectory()) {
+		// a folder against a folder is merged; a folder against a file is
+		// handled by CopyFolder()
+		return CopyLoopControl::kReplace;
+	}
+	existing.GetNodeRef(asked);
 
 	ConflictCheckResult& resolution = *sMergeResolution;
 	bool keepBoth = resolution == kKeepBothAll;
@@ -2636,8 +3336,14 @@ CheckName(uint32 moveMode, const BEntry* sourceEntry,
 
 	// ensure that the user isn't trying to replace a file with folder
 	// or vice-versa
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// (Haiku wrote "!= kCreateRelativeLink" here, so this never fired;
+	// #4931, D3)
 	if (destIsDir != sourceIsDirectory
-		&& !(moveMode == kCreateLink || moveMode != kCreateRelativeLink)) {
+		&& !(moveMode == kCreateLink || moveMode == kCreateRelativeLink)) {
+// SPDX-SnippetEnd
 		BAlert* alert = new BAlert("", sourceIsDirectory
 			? B_TRANSLATE("You cannot replace a file with a folder or a "
 				"symbolic link.")
@@ -2699,23 +3405,22 @@ CheckName(uint32 moveMode, const BEntry* sourceEntry,
 	}
 // SPDX-SnippetEnd
 
-	// delete destination item
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The old file is not removed here. The copy or the move replaces it
+	// once the new one is complete, so a failed copy keeps it (#4931, B2).
 	if (destIsDir)
 		return B_OK;
 
-	status_t status = entry.Remove();
-	if (status != B_OK) {
-		BString error(B_TRANSLATE("There was a problem trying to replace "
-			"\"%name\". The item might be open or busy."));
-		error.ReplaceFirst("%name", name);
-		BAlert* alert = new BAlert("", error.String(),
-			B_TRANSLATE("Cancel"), 0, 0, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
-		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-		alert->Go();
-	}
-
-	return status;
+	node_ref replaceNode;
+	entry.GetNodeRef(&replaceNode);
+	sReplaceDevice = replaceNode.device;
+	sReplaceInode = replaceNode.node;
+	sReplaceApproved = true;
+	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -2895,6 +3600,12 @@ FSRecursiveCalcSize(BInfoWindow* window, CopyLoopControl* loopControl,
 	BDirectory* dir, off_t* _runningSize, int32* _fileCount, int32* _dirCount)
 {
 	dir->Rewind();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	node_ref dirNode;
+	dir->GetNodeRef(&dirNode);
+// SPDX-SnippetEnd
 	BEntry entry;
 	while (dir->GetNextEntry(&entry) == B_OK) {
 		// be sure window hasn't closed
@@ -2906,13 +3617,49 @@ FSRecursiveCalcSize(BInfoWindow* window, CopyLoopControl* loopControl,
 
 		StatStruct statbuf;
 		status_t status = entry.GetStat(&statbuf);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// removed while it was counted: left out, the count goes on
+		// (#4931, A13)
+		if (status == B_ENTRY_NOT_FOUND)
+			continue;
+// SPDX-SnippetEnd
 		if (status != B_OK)
 			return status;
 
-		(*_runningSize) += statbuf.st_blocks * 512;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// another disk mounted here is not part of this folder, as
+		// CopyFolder() does not copy it either (#4931, A12)
+		if (statbuf.st_dev != dirNode.device)
+			continue;
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// bytes, as a file's size is shown, so Get info, the list and the
+		// count line give the same size (#4931, A18; #4935, F9)
+		if (S_ISREG(statbuf.st_mode))
+			(*_runningSize) += statbuf.st_size;
+// SPDX-SnippetEnd
 
 		if (S_ISDIR(statbuf.st_mode)) {
 			BDirectory subdir(&entry);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// a folder that cannot be read (another person's home) makes
+			// the sum partial: say so instead of a too small size
+			// (#4931, A11)
+			status = subdir.InitCheck();
+			if (status == B_ENTRY_NOT_FOUND)
+				continue;
+			if (status != B_OK)
+				return status;
+// SPDX-SnippetEnd
 			(*_dirCount)++;
 			status = FSRecursiveCalcSize(window, loopControl, &subdir,
 				_runningSize, _fileCount, _dirCount);
@@ -2969,10 +3716,24 @@ CalcItemsAndSize(CopyLoopControl* loopControl,
 			BDirectory dir(&entry);
 			dirCount++;
 			(*totalSize) += blockSize;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			int32 entriesBefore = fileCount + dirCount;
 			status_t result = FSRecursiveCalcSize(NULL, loopControl, &dir,
 				totalSize, &fileCount, &dirCount);
-			if (result != B_OK)
+			// FSRecursiveCalcSize() adds the bytes of the files (#4935, F9);
+			// every file and folder takes at least a block on the target,
+			// as for a file at the top
+			(*totalSize) += (off_t)(fileCount + dirCount - entriesBefore)
+				* blockSize;
+			// Here the sum is only an estimate for the progress bar and the
+			// free-space check: a folder that cannot be read is reported by
+			// the copy itself, so only a stop ends the count (#4931, A11).
+			if (result == kUserCanceled)
 				return result;
+// SPDX-SnippetEnd
+
 		} else {
 			fileCount++;
 			(*totalSize) += statbuf.st_size + blockSize;
@@ -3363,12 +4124,18 @@ empty_trash(void*)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		// empty trash waits for a copy on the same disks (TRACKER-2027.md)
+		// empty trash waits for a copy on the same disks (TRACKER-2027.md),
+		// only the disks whose Trash holds something (#4931, A21)
 		std::set<dev_t> devices;
 		volumeRoster.Rewind();
 		while (volumeRoster.GetNextVolume(&volume) == B_OK) {
-			if (!volume.IsReadOnly() && volume.IsPersistent())
+			if (volume.IsReadOnly() || !volume.IsPersistent())
+				continue;
+			BDirectory trash;
+			if (FSGetTrashDir(&trash, volume.Device()) == B_OK
+				&& trash.CountEntries() > 0) {
 				devices.insert(volume.Device());
+			}
 		}
 		DiskQueueTicket ticket(find_thread(NULL));
 		if (ticket.Enter(devices, B_TRANSLATE("Emptying Trash")) != B_OK)
@@ -3379,6 +4146,13 @@ empty_trash(void*)
 		while (volumeRoster.GetNextVolume(&volume) == B_OK) {
 			if (volume.IsReadOnly() || !volume.IsPersistent())
 				continue;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// only the disks it waited for (#4935, F8)
+			if (devices.find(volume.Device()) == devices.end())
+				continue;
+// SPDX-SnippetEnd
 
 			BDirectory trashDirectory;
 			if (FSGetTrashDir(&trashDirectory, volume.Device()) != B_OK)
@@ -3438,8 +4212,30 @@ _DeleteTask(BObjectList<entry_ref, true>* list, bool confirm)
 	int64 totalSize = 0;
 
 	status_t result = CalcItemsAndSize(&loopControl, list, 0, &totalItems, &totalSize);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A delete waits for a copy that reads or writes the same disk, so it
+	// never removes files a queued copy still needs (#4931, A21).
+	// Every delete runs in its own thread (FSDeleteRefList() with async),
+	// so waiting here never holds up a window.
+	DiskQueueTicket ticket(find_thread(NULL));
 	if (result == B_OK) {
 		loopControl.Init(totalItems, totalItems);
+	}
+	if (result == B_OK) {
+		std::set<dev_t> devices;
+		for (int32 i = 0; i < list->CountItems(); i++)
+			devices.insert(list->ItemAt(i)->device);
+		static BStringFormat deleting(B_TRANSLATE("{0, plural,"
+			"one{Deleting # item} other{Deleting # items}}"));
+		BString title;
+		deleting.Format(title, list->CountItems());
+		if (ticket.Enter(devices, title.String()) != B_OK)
+			result = kUserCanceled;
+	}
+	if (result == B_OK) {
+// SPDX-SnippetEnd
 
 		entry_ref* ref;
 		BEntry entry;

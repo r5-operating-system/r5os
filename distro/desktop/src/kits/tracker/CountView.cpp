@@ -256,6 +256,20 @@ BCountView::CheckCount()
 		invalidate = true;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Another selection of the same count, or a folder size that is
+	// counted, changes the size alone.
+	BString size;
+	if (fLastCountSelected > 0)
+		size = selection_size(fPoseView);
+	if (size != fLastSelectionSize) {
+		fLastSelectionSize = size;
+		invalidate = true;
+	}
+// SPDX-SnippetEnd
+
 	if (invalidate)
 		Invalidate();
 }

@@ -16,6 +16,8 @@
 #                                  (compose-slot race, 6 Dec 2026; root)
 #   time_test                      time without a system call (performance
 #                                  phase 3, scripts/perf3-guest.sh)
+#   account_fixture                a standard account or guest through
+#                                  Login (root; scripts/qemu-mount-owner.py)
 #   ether_ioctl_test               ethernet ioctls with user buffers (SMAP,
 #                                  scripts/ether-ioctl-guest.sh)
 # They link against the libraries of the last jam in the shared tree, so
@@ -52,6 +54,11 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/desktop_switch_stress" \
 	-I"$WIN/distro/admin" -I"$HAIKU/headers/private/app" \
 	"$WIN/distro/tests/app_server/desktop_switch_stress.cpp" \
+	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5admin.so | head -1)")" \
+	-lbe -lr5admin
+"$CXX" -O2 -Wall -o "$OUT/account_fixture" \
+	-I"$WIN/distro/admin" \
+	"$WIN/distro/tests/login/account_fixture.cpp" \
 	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5admin.so | head -1)")" \
 	-lbe -lr5admin
 ls -l "$OUT"
