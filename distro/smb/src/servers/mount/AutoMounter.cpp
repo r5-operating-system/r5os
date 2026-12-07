@@ -14,6 +14,18 @@
 
 #include <string.h>
 #include <unistd.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <errno.h>
+#include <pwd.h>
+#include <stdio.h>
+#include <strings.h>
+#include <syslog.h>
+#include <sys/stat.h>
+
+#include <MessageRunner.h>
+// SPDX-SnippetEnd
 
 #include <Alert.h>
 #include <AutoLocker.h>
@@ -54,6 +66,222 @@ static const char* kMountServerSettings = "mount_server";
 static const char* kMountFlagsKeyExtension = " mount flags";
 
 static const char* kInitialMountEvent = "initial_volumes_mounted";
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//
+// Who owns a USB stick. The mount_server runs as uid 0, and FAT and exFAT
+// keep no owners: the mounter owned the whole volume, so since the
+// administrator moved off uid 0 (build 10007) nobody signed in could write to
+// a FAT stick. Now a removable FAT or exFAT volume belongs to the person whose
+// desktop is shown when it is mounted (like udisks on Linux, which mounts with
+// uid= and gid= of the person at the seat). A volume mounted while nobody is
+// signed in, or owned by a person who has signed out, goes to the person who
+// signs in or is switched to next. A volume of a person who is still signed
+// in stays theirs after a switch. Login names both people in root-owned files.
+
+static const char* kR5SettingsDirectory = "/boot/system/settings";
+static const char* kR5SessionName = "r5-desktop-session";
+static const char* kR5SessionsName = "r5-desktop-sessions";
+static const int32 kR5MaxSignedIn = 64;
+static const uint32 kMsgR5UpdateOwners = 'r5ow';
+
+
+// Reads the first line of a root-owned settings file that others cannot write.
+static bool
+r5_read_session_line(FILE* file, char* login, size_t size)
+{
+	if (fgets(login, size, file) == NULL)
+		return false;
+	size_t length = strlen(login);
+	while (length > 0 && (login[length - 1] == '\n'
+		|| login[length - 1] == '\r' || login[length - 1] == ' ')) {
+		login[--length] = '\0';
+	}
+	return length > 0;
+}
+
+
+static FILE*
+r5_open_session_file(const char* name)
+{
+	BString path;
+	path.SetToFormat("%s/%s", kR5SettingsDirectory, name);
+	struct stat st;
+	if (lstat(path.String(), &st) != 0 || !S_ISREG(st.st_mode)
+		|| st.st_uid != 0 || (st.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
+		return NULL;
+	}
+	return fopen(path.String(), "r");
+}
+
+
+// The person whose desktop is shown. False while nobody is signed in.
+static bool
+r5_shown_person(uid_t* _uid, gid_t* _gid)
+{
+	FILE* file = r5_open_session_file(kR5SessionName);
+	if (file == NULL)
+		return false;
+	char login[128];
+	bool hasLogin = r5_read_session_line(file, login, sizeof(login));
+	fclose(file);
+	if (!hasLogin)
+		return false;
+
+	struct passwd* pwd = getpwnam(login);
+	if (pwd == NULL || pwd->pw_uid < 1000)
+		return false;
+	*_uid = pwd->pw_uid;
+	*_gid = pwd->pw_gid;
+	return true;
+}
+
+
+// The uids of everyone who is signed in (shown or hidden).
+static int32
+r5_signed_in_people(uid_t* uids, int32 maxCount)
+{
+	FILE* file = r5_open_session_file(kR5SessionsName);
+	if (file == NULL)
+		return 0;
+	int32 count = 0;
+	char login[128];
+	while (count < maxCount && r5_read_session_line(file, login, sizeof(login))) {
+		struct passwd* pwd = getpwnam(login);
+		if (pwd != NULL && pwd->pw_uid >= 1000)
+			uids[count++] = pwd->pw_uid;
+	}
+	fclose(file);
+	return count;
+}
+
+
+// True for a FAT or exFAT volume on a USB stick, a memory card or other
+// removable media, but never one on the disk R5 started from (an install
+// stick's own EFI partition stays root's).
+static bool
+r5_is_personal_volume(BPartition* partition)
+{
+	// The content type is the file system module's pretty name. The exFAT
+	// module calls itself "ExFAT File System", kPartitionTypeEXFAT says
+	// "exFAT File System": compare without case.
+	const char* type = partition->ContentType();
+	if (type == NULL
+		|| (strcasecmp(type, kPartitionTypeFAT12) != 0
+			&& strcasecmp(type, kPartitionTypeFAT16) != 0
+			&& strcasecmp(type, kPartitionTypeFAT32) != 0
+			&& strcasecmp(type, kPartitionTypeEXFAT) != 0)) {
+		return false;
+	}
+
+	BDiskDevice* device = partition->Device();
+	BPath devicePath;
+	if (device == NULL || device->GetPath(&devicePath) != B_OK)
+		return false;
+
+	// "/dev/disk/usb/0/0/raw" -> "/dev/disk/usb/0/0/"
+	BString deviceDirectory(devicePath.Path());
+	int32 slash = deviceDirectory.FindLast('/');
+	if (slash < 0)
+		return false;
+	deviceDirectory.Truncate(slash + 1);
+
+	fs_info bootInfo;
+	dev_t bootDevice = dev_for_path("/boot");
+	if (bootDevice >= 0 && fs_stat_dev(bootDevice, &bootInfo) == 0
+		&& strncmp(bootInfo.device_name, deviceDirectory.String(),
+			deviceDirectory.Length()) == 0) {
+		return false;
+	}
+
+	return device->IsRemovableMedia()
+		|| deviceDirectory.StartsWith("/dev/disk/usb/")
+		|| deviceDirectory.StartsWith("/dev/disk/mmc/");
+}
+
+
+// Mount parameters that give a personal volume to the person on screen.
+static void
+r5_owner_parameters(BPartition* partition, BString& parameters)
+{
+	parameters.Truncate(0);
+	uid_t uid;
+	gid_t gid;
+	if (!r5_is_personal_volume(partition) || !r5_shown_person(&uid, &gid))
+		return;
+	parameters.SetToFormat("uid %" B_PRIu32 " gid %" B_PRIu32,
+		(uint32)uid, (uint32)gid);
+}
+
+
+static status_t
+r5_mount_partition(BPartition* partition, uint32 mountFlags)
+{
+	BString parameters;
+	r5_owner_parameters(partition, parameters);
+	return partition->Mount(NULL, mountFlags,
+		parameters.IsEmpty() ? NULL : parameters.String());
+}
+
+
+class R5OwnerVisitor : public BDiskDeviceVisitor {
+public:
+	R5OwnerVisitor(uid_t uid, gid_t gid, const uid_t* signedIn,
+			int32 signedInCount)
+		:
+		fUid(uid),
+		fGid(gid),
+		fSignedIn(signedIn),
+		fSignedInCount(signedInCount)
+	{
+	}
+
+	virtual bool Visit(BDiskDevice* device)
+	{
+		return Visit(device, 0);
+	}
+
+	virtual bool Visit(BPartition* partition, int32 level)
+	{
+		if (!partition->IsMounted() || !r5_is_personal_volume(partition))
+			return false;
+
+		BPath mountPoint;
+		struct stat st;
+		if (partition->GetMountPoint(&mountPoint) != B_OK
+			|| stat(mountPoint.Path(), &st) != 0) {
+			return false;
+		}
+		if (st.st_uid == fUid)
+			return false;
+		if (st.st_uid != 0) {
+			for (int32 i = 0; i < fSignedInCount; i++) {
+				if (fSignedIn[i] == st.st_uid)
+					return false;
+			}
+		}
+
+		if (chown(mountPoint.Path(), fUid, fGid) == 0) {
+			syslog(LOG_INFO, "mount_server: %s now belongs to uid %" B_PRIu32,
+				mountPoint.Path(), (uint32)fUid);
+		} else {
+			syslog(LOG_WARNING, "mount_server: could not hand %s to uid %"
+				B_PRIu32 ": %s", mountPoint.Path(), (uint32)fUid,
+				strerror(errno));
+		}
+		return false;
+	}
+
+private:
+	uid_t			fUid;
+	gid_t			fGid;
+	const uid_t*	fSignedIn;
+	int32			fSignedInCount;
+};
+// SPDX-SnippetEnd
 
 
 class MountVisitor : public BDiskDeviceVisitor {
@@ -207,7 +435,11 @@ MountVisitor::Visit(BPartition* partition, int32 level)
 		}
 	}
 
-	if (partition->Mount(NULL, mountFlags) != B_OK) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (r5_mount_partition(partition, mountFlags) != B_OK) {
+	// SPDX-SnippetEnd
 		// TODO: Error to syslog
 	}
 	return false;
@@ -256,7 +488,11 @@ MountArchivedVisitor::~MountArchivedVisitor()
 	uint32 mountFlags = fArchived.GetUInt32("mountFlags", 0);
 	BPartition* partition = fDevices.PartitionWithID(fBestID);
 	if (partition != NULL)
-		partition->Mount(NULL, mountFlags);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		r5_mount_partition(partition, mountFlags);
+		// SPDX-SnippetEnd
 }
 
 
@@ -419,6 +655,15 @@ AutoMounter::ReadyToRun()
 	_MountVolumes(fNormalMode, fRemovableMode, true);
 	BLaunchRoster().NotifyEvent(this, kInitialMountEvent);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Follow Sign in, Switch user and Log out, so a USB stick goes to the
+	// person on screen (see r5_is_personal_volume()).
+	_WatchSessions();
+	_UpdateVolumeOwners();
+	// SPDX-SnippetEnd
+
 	// The shares do not hold up anyone: they are mounted when they can be,
 	// which is not before there is a network.
 	if (fNetworkShares != NULL) {
@@ -488,6 +733,40 @@ AutoMounter::MessageReceived(BMessage* message)
 
 			_MountVolumes(kNoVolumes, fRemovableMode, false, deviceID);
 			break;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case B_NODE_MONITOR:
+		{
+			// Login rewrites the session file in place (stat changed) or
+			// creates, removes and renames the two session files (entry
+			// events in the settings folder). Other files there are ignored.
+			int32 opcode = message->GetInt32("opcode", -1);
+			if (opcode != B_STAT_CHANGED) {
+				const char* name = message->GetString("name", NULL);
+				const char* fromName = message->GetString("from name", NULL);
+				bool ours = name == NULL
+					|| strcmp(name, kR5SessionName) == 0
+					|| strcmp(name, kR5SessionsName) == 0
+					|| (fromName != NULL
+						&& (strcmp(fromName, kR5SessionName) == 0
+							|| strcmp(fromName, kR5SessionsName) == 0));
+				if (!ours)
+					break;
+				_WatchSessions();
+			}
+			// Login writes the file in two steps (truncate, then the name):
+			// look once it is done.
+			BMessage update(kMsgR5UpdateOwners);
+			BMessageRunner::StartSending(this, &update, 500000, 1);
+			break;
+		}
+
+		case kMsgR5UpdateOwners:
+			_UpdateVolumeOwners();
+			break;
+		// SPDX-SnippetEnd
 
 #if 0
 		case B_NODE_MONITOR:
@@ -646,7 +925,11 @@ AutoMounter::_MountVolume(const BMessage* message)
 	if (!_SuggestMountFlags(partition, &mountFlags))
 		return;
 
-	status_t status = partition->Mount(NULL, mountFlags);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = r5_mount_partition(partition, mountFlags);
+	// SPDX-SnippetEnd
 	if (status < B_OK && InitGUIContext() == B_OK) {
 		char text[512];
 		snprintf(text, sizeof(text),
@@ -657,6 +940,42 @@ AutoMounter::_MountVolume(const BMessage* message)
 		alert->Go(NULL);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+AutoMounter::_WatchSessions()
+{
+	node_ref ref;
+	BNode directory(kR5SettingsDirectory);
+	if (directory.GetNodeRef(&ref) == B_OK)
+		watch_node(&ref, B_WATCH_DIRECTORY, this);
+
+	BString path;
+	path.SetToFormat("%s/%s", kR5SettingsDirectory, kR5SessionName);
+	BNode session(path.String());
+	if (session.GetNodeRef(&ref) == B_OK)
+		watch_node(&ref, B_WATCH_STAT, this);
+}
+
+
+void
+AutoMounter::_UpdateVolumeOwners()
+{
+	uid_t uid;
+	gid_t gid;
+	if (!r5_shown_person(&uid, &gid))
+		return;
+
+	uid_t signedIn[kR5MaxSignedIn];
+	int32 count = r5_signed_in_people(signedIn, kR5MaxSignedIn);
+
+	R5OwnerVisitor visitor(uid, gid, signedIn, count);
+	BDiskDeviceRoster().VisitEachMountedPartition(&visitor);
+}
+// SPDX-SnippetEnd
 
 
 bool

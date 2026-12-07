@@ -1,3 +1,9 @@
+R5 2026.1-dev Build 10094 - USB sticks you can write to
+
+Plug in a USB stick and it's yours again. Since your account stopped being the all-powerful system account, a FAT stick could only be read: copying a file onto it, renaming or deleting something just didn't work. Now a stick belongs to whoever is signed in when it's plugged in, so you can save, rename and delete on it as usual.
+
+If you plug a stick in at the Sign in screen, it becomes yours as soon as you sign in. On a computer you share, a stick stays with the person who plugged it in, even when someone else switches to their own desktop. Once that person signs out, the next person can use it.
+
 R5 2026.1-dev Build 10093 - Writan keeps your work safe
 
 Writan now saves the careful way. It writes the new version next to your file and only then swaps them, so a crash or a full disk can't leave you with half a document. When a Word or OpenDocument file holds something Writan can't keep, automatic saving no longer writes over it. Your changes go to a safe copy, and Writan asks when you close the window.
