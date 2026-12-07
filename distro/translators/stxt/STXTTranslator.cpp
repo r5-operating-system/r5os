@@ -38,12 +38,6 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdint.h>
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-#include <syslog.h>
-// TEMPORARY (r5-stxt-debug): remove after one debug run
-// SPDX-SnippetEnd
 
 
 using namespace BPrivate;
@@ -354,12 +348,6 @@ identify_text(uint8* data, int32 bytesRead, BPositionIO* source,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	syslog(LOG_INFO, "r5-stxt-debug identify bytes=%d icu=\"%s\"", (int)bytesRead,
-		encoding.String());
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	// ICU finds no character set in a few bytes ("sdfsfsdfa", a word saved
 	// as plain text by Writan): valid UTF-8, ASCII included, is UTF-8.
 	if (encoding.IsEmpty()
@@ -379,12 +367,6 @@ identify_text(uint8* data, int32 bytesRead, BPositionIO* source,
 	float capability = TEXT_IN_CAPABILITY;
 	if (bytesRead < 20)
 		capability = .1f;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	syslog(LOG_INFO, "r5-stxt-debug identify ok encoding=\"%s\" weight=%g",
-		encoding.String(), TEXT_IN_QUALITY * capability);
-// SPDX-SnippetEnd
 
 	// return information about the data in the stream
 	outInfo->type = B_TRANSLATOR_TEXT;
@@ -1105,16 +1087,7 @@ STXTTranslator::Translate(BPositionIO* source, const translator_info* info,
 		}
 	}
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	status_t r5Result = translate_from_text(source, encoding, forceEncoding,
-		outDestination, outType);
-	syslog(LOG_INFO, "r5-stxt-debug translate encoding=\"%s\" force=%d outType=0x%lx "
-		"result=0x%lx", encoding.String(), forceEncoding ? 1 : 0,
-		(unsigned long)outType, (unsigned long)r5Result);
-	return r5Result;
-// SPDX-SnippetEnd
+	return translate_from_text(source, encoding, forceEncoding, outDestination, outType);
 }
 
 
