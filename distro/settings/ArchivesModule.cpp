@@ -31,7 +31,9 @@
 #include <SegmentedControl.h>
 
 #include <string.h>
+#include <strings.h>
 
+#include <algorithm>
 #include <vector>
 
 
@@ -96,6 +98,20 @@ set_choice(BMessage& settings, const archive_format_info& info,
 		format.AddBool("solid", choice.solid);
 	settings.RemoveName(info.name);
 	settings.AddMessage(info.name, &format);
+}
+
+
+static bool
+always_solid(const archive_format_info& info)
+{
+	return (info.options & B_ARCHIVE_OPTION_ALWAYS_SOLID) != 0;
+}
+
+
+static bool
+label_before(const archive_format_info& a, const archive_format_info& b)
+{
+	return strcasecmp(a.label, b.label) < 0;
 }
 
 
@@ -196,11 +212,20 @@ ArchivesView::ArchivesView(ArchivesModule* module)
 		grid->AddView(heading, column, 0);
 	}
 
+	// The formats in alphabetical order of their names (owner, 7 Dec 2026),
+	// whatever order the add-ons are found in.
+	std::vector<archive_format_info> formats;
 	for (int32 i = 0; i < count; i++) {
+		archive_format_info info;
+		if (roster->GetFormatInfo(i, &info) == B_OK)
+			formats.push_back(info);
+	}
+	std::sort(formats.begin(), formats.end(), label_before);
+
+	for (size_t i = 0; i < formats.size(); i++) {
 		FormatRow row;
 		memset(&row, 0, sizeof(row));
-		if (roster->GetFormatInfo(i, &row.info) != B_OK)
-			continue;
+		row.info = formats[i];
 		int32 line = (int32)fRows.size() + 1;
 		int32 index = (int32)fRows.size();
 		bool reads = (row.info.abilities & B_ARCHIVE_CAN_READ) != 0;
@@ -232,10 +257,17 @@ ArchivesView::ArchivesView(ArchivesModule* module)
 			row.level->AddSegment(B_TRANSLATE("Maximum"));
 			compression->AddChild(row.level);
 		}
-		if (writes && (row.info.options & B_ARCHIVE_OPTION_SOLID) != 0) {
+		if (writes && (row.info.options
+				& (B_ARCHIVE_OPTION_SOLID | B_ARCHIVE_OPTION_ALWAYS_SOLID)) != 0) {
 			BMessage* message = new BMessage(kMsgSolid);
 			message->AddInt32("index", index);
 			row.solid = new BCheckBox(NULL, B_TRANSLATE("Solid"), message);
+			// A format that is always solid (7z through libarchive): on and
+			// gray, so it shows what the archive will be (owner, 7 Dec 2026).
+			if (always_solid(row.info)) {
+				row.solid->SetValue(B_CONTROL_ON);
+				row.solid->SetEnabled(false);
+			}
 			compression->AddChild(row.solid);
 		}
 		if (row.level == NULL && row.solid == NULL)
@@ -291,8 +323,10 @@ ArchivesView::ShowChoices(const BMessage& settings)
 			? B_CONTROL_ON : B_CONTROL_OFF);
 		if (row.level != NULL)
 			row.level->SetValue(choice.level);
-		if (row.solid != NULL)
-			row.solid->SetValue(choice.solid ? B_CONTROL_ON : B_CONTROL_OFF);
+		if (row.solid != NULL) {
+			row.solid->SetValue(choice.solid || always_solid(row.info)
+				? B_CONTROL_ON : B_CONTROL_OFF);
+		}
 	}
 	fUpdating = false;
 }
@@ -361,7 +395,8 @@ ArchivesModule::Description() const
 const char*
 ArchivesModule::Keywords() const
 {
-	return B_TRANSLATE_COMMENT("archive zip compress unpack extract pack",
+	return B_TRANSLATE_COMMENT("archive zip tar gz bz2 xz zst 7z rar cab "
+		"compress unpack extract pack",
 		"Search words, separated by spaces. Keep the English words and add "
 		"words in your language.");
 }
@@ -465,7 +500,8 @@ ArchivesModule::CanApplyDefaults() const
 status_t
 ArchivesModule::ApplyDefaults(SettingsContext* context)
 {
-	// The factory choice of every format: on for zip, Normal.
+	// The factory choice of every format: "Open as folder" on, Normal,
+	// not solid (7z is always solid).
 	fCurrent.MakeEmpty();
 	_Push();
 	return SaveSettings(context);

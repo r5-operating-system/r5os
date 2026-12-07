@@ -48,7 +48,11 @@ enum {
 // Which options a format knows (archive_format_info::options).
 enum {
 	B_ARCHIVE_OPTION_LEVEL	= 0x01,	// int32 "level", an archive_level
-	B_ARCHIVE_OPTION_SOLID	= 0x02	// bool "solid"
+	B_ARCHIVE_OPTION_SOLID	= 0x02,	// bool "solid"
+	// Added 7 Dec 2026 (#4974): the format is always solid, and "solid"
+	// cannot be turned off (libarchive's 7z writer). Settings shows the
+	// choice on and gray; the kit always passes "solid" true.
+	B_ARCHIVE_OPTION_ALWAYS_SOLID = 0x04
 };
 
 // The compression level: Fast, Normal or Maximum on the Archives page.

@@ -16,6 +16,7 @@
 #include <Locale.h>
 #include <Locker.h>
 #include <Messenger.h>
+#include <NodeInfo.h>
 #include <ObjectList.h>
 #include <Path.h>
 #include <String.h>
@@ -27,6 +28,7 @@
 #include <new>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "Commands.h"
 #include "ContainerWindow.h"
@@ -50,6 +52,68 @@ struct MountJob {
 };
 
 
+// The archive's MIME type, as Tracker shows it; else the one of the format
+// its contents are.
+static void
+archive_type(const entry_ref& ref, BString& type)
+{
+	char mimeType[B_MIME_TYPE_LENGTH];
+	BNode node(&ref);
+	BNodeInfo info(&node);
+	if (node.InitCheck() == B_OK && info.GetType(mimeType) == B_OK) {
+		type = mimeType;
+		return;
+	}
+	archive_format_info format;
+	BArchiveRoster* roster = BArchiveRoster::Default();
+	if (roster != NULL && roster->Identify(&ref, &format) == B_OK)
+		type = format.mime_type;
+	else
+		type = "application/zip";
+}
+
+
+// The archive's name without the extension of its format: "Photos" for
+// "Photos.tar.gz", not "Photos.tar".
+static BString
+name_without_extension(const entry_ref& ref)
+{
+	BString name(ref.name);
+	BArchiveRoster* roster = BArchiveRoster::Default();
+	int32 longest = 0;
+	int32 count = roster != NULL ? roster->CountFormats() : 0;
+	for (int32 i = 0; i < count; i++) {
+		archive_format_info info;
+		if (roster->GetFormatInfo(i, &info) != B_OK)
+			continue;
+		BString extensions(info.extensions);
+		int32 start = 0;
+		while (start < extensions.Length()) {
+			int32 end = extensions.FindFirst(' ', start);
+			if (end < 0)
+				end = extensions.Length();
+			BString extension;
+			extensions.CopyInto(extension, start, end - start);
+			start = end + 1;
+			extension.Prepend(".");
+			int32 length = extension.Length();
+			if (length > 1 && length > longest && name.Length() > length
+				&& strcasecmp(name.String() + name.Length() - length,
+					extension.String()) == 0)
+				longest = length;
+		}
+	}
+	if (longest > 0)
+		name.Truncate(name.Length() - longest);
+	else {
+		int32 dot = name.FindLast('.');
+		if (dot > 0)
+			name.Truncate(dot);
+	}
+	return name;
+}
+
+
 bool
 IsArchiveVolume(dev_t device)
 {
@@ -61,8 +125,20 @@ static status_t
 mount_and_open(void* data)
 {
 	MountJob* job = (MountJob*)data;
-	dev_t device;
-	status_t status = r5_archive_mount(&job->ref, &device);
+
+	// By its contents too: a .tar.gz has the type of a plain .gz, which is
+	// not an archive and opens in its own program, as do formats that
+	// Settings, Archives does not open as a folder.
+	status_t status = B_OK;
+	archive_format_info info;
+	BArchiveRoster* roster = BArchiveRoster::Default();
+	if (roster == NULL || roster->Identify(&job->ref, &info) != B_OK
+		|| !roster->OpensAsFolder(info.name))
+		status = B_NOT_SUPPORTED;
+
+	dev_t device = -1;
+	if (status == B_OK)
+		status = r5_archive_mount(&job->ref, &device);
 	entry_ref root;
 	if (status == B_OK) {
 		BVolume volume(device);
@@ -175,11 +251,9 @@ ShowExtractAllPanel(BContainerWindow* window)
 	if (r5_archive_volume_source(device, &archive) != B_OK)
 		return;
 
-	// The zip's name without ".zip", next to the zip.
-	BString name(archive.name);
-	int32 dot = name.FindLast('.');
-	if (dot > 0)
-		name.Truncate(dot);
+	// The archive's name without its extension (".zip", ".tar.gz"), next to
+	// the archive.
+	BString name = name_without_extension(archive);
 	BEntry entry(&archive);
 	BEntry parent;
 	entry_ref parentRef;
@@ -258,10 +332,20 @@ ExtractAll(BContainerWindow* window, BMessage* message)
 
 
 void
-RefuseDropIntoArchive()
+RefuseDropIntoArchive(dev_t device)
 {
-	BAlert* alert = new BAlert("",
-		B_TRANSLATE("A zip opens read-only. To change it, unpack it first."),
+	// With the archive's name (owner, 7 Dec 2026).
+	entry_ref archive;
+	BString text;
+	if (r5_archive_volume_source(device, &archive) == B_OK) {
+		text = B_TRANSLATE("\"%name\" opens read-only. To change it, unpack "
+			"it first.");
+		text.ReplaceFirst("%name", archive.name);
+	} else {
+		text = B_TRANSLATE("An archive opens read-only. To change it, unpack "
+			"it first.");
+	}
+	BAlert* alert = new BAlert("", text.String(),
 		B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_INFO_ALERT);
 	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 	// Not waited for: the window that refused the drop goes on drawing and
@@ -271,9 +355,13 @@ RefuseDropIntoArchive()
 
 
 BBitmap*
-ArchiveMark(float side)
+ArchiveMark(dev_t device, float side)
 {
-	return r5_mime_icon_bitmap("application/zip", side);
+	entry_ref archive;
+	BString type("application/zip");
+	if (r5_archive_volume_source(device, &archive) == B_OK)
+		archive_type(archive, type);
+	return r5_mime_icon_bitmap(type.String(), side);
 }
 
 

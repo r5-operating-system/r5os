@@ -8,11 +8,14 @@ package and the image lists. Copy only, no string patch of Haiku C++.
 - distro/archive (Jamfile, R5Archive.*) -> src/libs/r5archive, and
   R5Archive.h in headers/os/storage: libr5archive.so, both images
 - distro/archive/add-ons                -> src/add-ons/archive (the zip
-                                           add-on, in the base package)
+                                           add-on, in the base package; tar,
+                                           7z, rar and cab on libarchive, in
+                                           archive_formats.hpkg)
 - distro/archive/archivefs              -> src/add-ons/kernel/file_systems/
                                            archivefs (archivefs.hpkg)
-- distro/archive/build, src             -> build/jam/packages/ArchiveFS and
-                                           the package info
+- distro/archive/build, src             -> build/jam/packages/ArchiveFS,
+                                           ArchiveFormats and the package
+                                           infos
 
 Runs after apply-smb.py and apply-writan.py, whose lines it follows.
 """
@@ -90,6 +93,13 @@ def patch_jams() -> None:
         "\t\tsmbfs\n", "\t\tarchivefs\n", "haiku repository")
     insert_after(HAIKU / "build" / "jam" / "HaikuPackages",
         "\tSMBFS\n", "\tArchiveFS\n", "package rules")
+    # tar, 7z, rar and cab (#4973 to #4976): their own package, as it needs
+    # libarchive.
+    insert_after(HAIKU / "build" / "jam" / "repositories" / "Haiku",
+        "\t\tarchivefs\n", "\t\tarchive_formats\n",
+        "haiku repository (formats)")
+    insert_after(HAIKU / "build" / "jam" / "HaikuPackages",
+        "\tArchiveFS\n", "\tArchiveFormats\n", "package rules (formats)")
     definitions = HAIKU / "build" / "jam" / "images" / "definitions"
     for profile in ("regular", "minimum"):
         insert_after(definitions / profile, "\t\t\tlibr5spell.so\n",

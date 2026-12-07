@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+# The libarchive add-ons of the Archive Kit (R5Archive.h, #4973 to #4976):
+# tar (with tar.gz, tar.bz2, tar.xz and tar.zst), 7z, rar and cab. A
+# package of their own, because they need libarchive (lib:libarchive), which
+# the base package does not; zip stays in the base package.
+
+local archiveFormatsPackage = archive_formats.hpkg ;
+HaikuPackage $(archiveFormatsPackage) ;
+
+AddFilesToPackage add-ons ArchiveReaders
+	: TarArchive SevenZipArchive RarArchive CabArchive ;
+
+BuildHaikuPackage $(archiveFormatsPackage) : archive_formats ;

@@ -110,12 +110,24 @@ BCountView::BCountView(BPoseView* view)
 
 	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 	SetLowUIColor(ViewUIColor());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fArchiveMark = NULL;
+	fArchiveMarkDevice = -1;
+	fArchiveMarkSide = 0;
+// SPDX-SnippetEnd
 }
 
 
 BCountView::~BCountView()
 {
 	delete fBarberPoleMap;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	delete fArchiveMark;
+// SPDX-SnippetEnd
 }
 
 
@@ -253,19 +265,21 @@ selection_size(BPoseView* poseView)
 
 
 
-// The zip mark of a window that shows a zip as a folder (TRACKER-2027.md,
-// 3a): the zip type's mini icon, kept for the size it was made for.
+// The mark of a window that shows an archive as a folder (TRACKER-2027.md,
+// 3a): the mini icon of the archive's type (zip, tar.gz, 7z, ...), kept by
+// the view for the archive and the size it was made for. Not shared between
+// windows: each draws on its own thread, and the archives differ.
 static BBitmap*
-archive_mark(float side)
+archive_mark(BBitmap*& mark, dev_t& markDevice, float& markSide,
+	dev_t device, float side)
 {
-	static BBitmap* sMark = NULL;
-	static float sSide = 0;
-	if (sMark == NULL || sSide != side) {
-		delete sMark;
-		sMark = ArchiveMark(side);
-		sSide = side;
+	if (mark == NULL || markSide != side || markDevice != device) {
+		delete mark;
+		mark = ArchiveMark(device, side);
+		markSide = side;
+		markDevice = device;
 	}
-	return sMark;
+	return mark;
 }
 
 
@@ -396,13 +410,15 @@ BCountView::Draw(BRect updateRect)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// A zip shown as a folder: its mark, then "read-only" before the count.
+	// An archive shown as a folder: its mark, then "read-only" before the
+	// count.
 	Model* target = fPoseView->TargetModel();
 	if (!IsTypingAhead() && !IsFiltering() && target != NULL
 		&& IsArchiveVolume(target->NodeRef()->device)) {
 		float side = be_control_look->ComposeIconSize(B_MINI_ICON).Height()
 			+ 1;
-		BBitmap* mark = archive_mark(side);
+		BBitmap* mark = archive_mark(fArchiveMark, fArchiveMarkDevice,
+			fArchiveMarkSide, target->NodeRef()->device, side);
 		if (mark != NULL) {
 			BRect markRect(0, 0, side - 1, side - 1);
 			markRect.OffsetTo(textRect.left,

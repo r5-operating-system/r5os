@@ -6575,9 +6575,9 @@ BPoseView::MoveSelectionInto(Model* destFolder, BContainerWindow* srcWindow,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// a zip shown as a folder (TRACKER-2027.md, 3a)
+	// an archive shown as a folder (TRACKER-2027.md, 3a)
 	if (okToMove && IsArchiveVolume(destFolder->NodeRef()->device)) {
-		RefuseDropIntoArchive();
+		RefuseDropIntoArchive(destFolder->NodeRef()->device);
 		okToMove = false;
 	} else
 // SPDX-SnippetEnd

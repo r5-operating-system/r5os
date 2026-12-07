@@ -1032,6 +1032,11 @@ BArchiveRoster::Level(const char* format)
 bool
 BArchiveRoster::Solid(const char* format)
 {
+	// A format that is always solid is solid whatever the file says.
+	archive_format_info info;
+	if (FindFormat(format, &info) == B_OK
+		&& (info.options & B_ARCHIVE_OPTION_ALWAYS_SOLID) != 0)
+		return true;
 	BMessage choices;
 	format_choices(format, choices);
 	return choices.GetBool("solid", false);
@@ -1090,7 +1095,8 @@ BArchiveRoster::GetDefaultOptions(const char* format, BMessage* options)
 		return B_ENTRY_NOT_FOUND;
 	if ((info.options & B_ARCHIVE_OPTION_LEVEL) != 0)
 		options->AddInt32(B_ARCHIVE_LEVEL_OPTION, Level(info.name));
-	if ((info.options & B_ARCHIVE_OPTION_SOLID) != 0)
+	if ((info.options
+			& (B_ARCHIVE_OPTION_SOLID | B_ARCHIVE_OPTION_ALWAYS_SOLID)) != 0)
 		options->AddBool(B_ARCHIVE_SOLID_OPTION, Solid(info.name));
 	return B_OK;
 }

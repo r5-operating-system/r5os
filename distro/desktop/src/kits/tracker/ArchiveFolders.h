@@ -2,8 +2,9 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * A zip opens as a read-only folder (docs/design/TRACKER-2027.md, 3a): the
- * Tracker side of archivefs. The Archive Kit (R5Archive.h) says whether a
+ * An archive (zip, and since #4973 to #4976 tar, 7z, rar and cab) opens as
+ * a read-only folder (docs/design/TRACKER-2027.md, 3a): the Tracker side of
+ * archivefs. The Archive Kit (R5Archive.h) says whether a
  * format opens as a folder; the mount server mounts it.
  */
 #ifndef _ARCHIVE_FOLDERS_H
@@ -54,11 +55,13 @@ void	ReleaseArchiveVolume(dev_t device);
 void	ShowExtractAllPanel(BContainerWindow* window);
 void	ExtractAll(BContainerWindow* window, BMessage* message);
 
-// The alert for a drop into an archive window.
-void	RefuseDropIntoArchive();
+// The alert for a drop into the window of the archive on "device", with
+// the archive's name.
+void	RefuseDropIntoArchive(dev_t device);
 
-// The zip type's mini icon for the count line, or NULL.
-BBitmap* ArchiveMark(float side);
+// The mini icon of the archive's own type (zip, tar.gz, 7z, ...) for the
+// count line of a window on "device", or NULL.
+BBitmap* ArchiveMark(dev_t device, float side);
 
 
 }	// namespace BPrivate

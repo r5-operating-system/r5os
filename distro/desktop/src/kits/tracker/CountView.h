@@ -94,6 +94,11 @@ private:
 // SPDX-License-Identifier: MIT
 	BString fLastSelectionSize;
 		// the size drawn after the count; redraw when it changes
+	BBitmap* fArchiveMark;
+	dev_t fArchiveMarkDevice;
+	float fArchiveMarkSide;
+		// the mark of a window on an archive: the mini icon of its type,
+		// made for that volume and that size, and drawn by this view only
 // SPDX-SnippetEnd
 };
 
