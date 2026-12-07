@@ -1761,8 +1761,8 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 		if (!ok)
 			return false;
 	}
-	// SPDX-SnippetEnd
 	builder.child("srcColors") = colors != nullptr ? colors : none;
+	// SPDX-SnippetEnd
 	builder.child("maskImage") = mask != nullptr ? mask : none;
 
 	bool solidHigh = source.forceSolidHigh || same_pattern(fPattern,
@@ -2316,7 +2316,11 @@ SkiaPainter::_DrawCoverage(const SkRect& deviceBounds, const SkPath* path,
 	}
 	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	SkSurface* scratch = fTarget->Scratch(false, bounds);
+	// SPDX-SnippetEnd
 	if (scratch == NULL)
 		return BRect(0, 0, -1, -1);
 	SkCanvas* canvas = scratch->getCanvas();
@@ -3660,10 +3664,14 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 	SkRect bounds = _Matrix().mapRect(path.getBounds());
 	SkIRect ibounds = bounds.roundOut();
 	ibounds.outset(1, 1);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	SkSurface* scratch = fTarget->Scratch(false, ibounds);
 	if (scratch == NULL)
 		return touched;
 	SkCanvas* canvas = scratch->getCanvas();
+	// SPDX-SnippetEnd
 	canvas->save();
 	canvas->clipIRect(ibounds);
 	canvas->clear(SK_ColorTRANSPARENT);
