@@ -258,5 +258,13 @@ bool		r5_admin_valid_real_name(const char* realName);
 // r5_admin_valid_login_name() is true exactly when this gives B_OK.
 status_t	r5_admin_check_login_name(const char* name);
 
+// Added 8 Dec 2026. True when this system runs from the R5 installation
+// medium ("Try R5"): /boot/system/settings/r5-live-medium is a regular file
+// (not a link) owned by root and not writable by group or others. The image
+// writes it; the installer does not copy it, so an installed R5 never has
+// it. Used by the administrator check, Sign in, the welcome screen and the
+// installer.
+bool		r5_is_live_medium();
+
 
 #endif	// R5_ADMIN_H

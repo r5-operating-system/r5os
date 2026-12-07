@@ -33,6 +33,7 @@
 #include <TranslationUtils.h>
 #include <Window.h>
 
+#include <R5Admin.h>
 #include <R5Icons.h>
 #include <R5Wallpaper.h>
 #include <Themes.h>
@@ -155,10 +156,13 @@ bool
 install_full_screen()
 {
 	// Asked once: the installer does not move between the welcome screen
-	// and a desktop while it runs.
+	// and a desktop while it runs. Only the installation medium: an
+	// installed R5 also runs FirstBootPrompt as root before Sign in when
+	// its Locale settings are missing, and must not offer to install
+	// (independent review of #5023).
 	static int32 sFullScreen = -1;
 	if (sFullScreen < 0) {
-		sFullScreen = geteuid() == 0
+		sFullScreen = geteuid() == 0 && r5_is_live_medium()
 			&& !be_roster->IsRunning(kTrackerSignature) ? 1 : 0;
 	}
 	return sFullScreen == 1;

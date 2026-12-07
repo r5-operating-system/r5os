@@ -176,13 +176,31 @@ BootPromptApp::MessageReceived(BMessage* message)
 			break;
 
 		case MSG_HAND_OVER_TIMEOUT:
+		{
+			delete fHandOver;
+			fHandOver = NULL;
+			if (be_roster->IsRunning(R5_INSTALLER_SIGNATURE)) {
+				// Slow, not gone: its window comes in front later.
+				syslog(LOG_WARNING, "FirstBootPrompt: no installer window "
+					"after %d seconds (installer still running), the "
+					"welcome screen quits\n",
+					(int)(kHandOverTimeout / 1000000));
+				PostMessage(B_QUIT_REQUESTED);
+				break;
+			}
+			// The installer crashed or never started: the welcome screen
+			// stays and can be used again, and the pill goes back to its
+			// welcome items (independent review of #5023).
 			syslog(LOG_WARNING, "FirstBootPrompt: no installer window "
-				"after %d seconds (installer %s), the welcome screen "
-				"quits\n", (int)(kHandOverTimeout / 1000000),
-				be_roster->IsRunning("application/x-vnd.Haiku-Installer")
-					? "still running" : "not running");
-			PostMessage(B_QUIT_REQUESTED);
+				"after %d seconds (installer not running), the welcome "
+				"screen stays\n", (int)(kHandOverTimeout / 1000000));
+			_StartPill();
+			if (fWindow != NULL) {
+				fWindow->PostMessage(MSG_HAND_OVER_ENDED);
+				fWindow->Activate();
+			}
 			break;
+		}
 
 		case B_LOCALE_CHANGED:
 			// A language from the pill (W1): load the new catalog, then the

@@ -60,7 +60,7 @@ Detect actual layout. Typical live disk: one `user` and `/boot/home` already ful
 
 ## Try R5 and an installed R5 (accounts step 5, 24 Nov 2026)
 
-The R5 image is the live medium. `distro/image/r5_late_image` puts `/boot/system/settings/r5-live-medium` (root-owned) in the image. The Installer leaves that file out (`distro/rest/src/apps/installer/WorkerThread.cpp`), so an installed R5 does not have it. `is_live_medium()` in `distro/users/AccountAdmin.cpp` checks for it.
+The R5 image is the live medium. `distro/image/r5_late_image` puts `/boot/system/settings/r5-live-medium` (root-owned) in the image. The Installer leaves that file out (`distro/rest/src/apps/installer/WorkerThread.cpp`), so an installed R5 does not have it. `r5_is_live_medium()` in `libr5admin.so` (`<R5Admin.h>`) checks for it; Sign in, `AccountAdmin`, the password check and the welcome screen use that one call.
 
 **Try R5 (the live medium).**
 - The account keeps no password. Sign in shows no password field, and shows the note "You're trying R5. Passwords for mail and online accounts are forgotten when you shut down." (since 25 Nov 2026; Wi-Fi passwords are kept)

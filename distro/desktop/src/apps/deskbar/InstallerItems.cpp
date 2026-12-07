@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <syslog.h>
 
 #include <Application.h>
 #include <Catalog.h>
@@ -29,6 +30,7 @@
 #include <ObjectList.h>
 #include <Path.h>
 #include <PopUpMenu.h>
+#include <LaunchRoster.h>
 #include <Roster.h>
 
 #include <R5InstallerDeskbar.h>
@@ -51,6 +53,13 @@ static bool sInstallerWelcome = false;
 static const char* kTerminalSignature = "application/x-vnd.Haiku-Terminal";
 static const char* kDriveSetupSignature = "application/x-vnd.Haiku-DriveSetup";
 static const char* kDefaultKeymap = "US-International";
+
+
+static bool
+installer_running()
+{
+	return be_roster->IsRunning(R5_INSTALLER_SIGNATURE);
+}
 
 
 bool
@@ -104,10 +113,13 @@ AddInstallerMenuItems(BMenu* menu)
 	const uint32 what[] = { kMsgInstallerTryR5, kMsgInstallerTerminal,
 		kMsgInstallerDriveSetup };
 	// W3: on the welcome screen Try R5 is a card, not a menu item.
+	// An installer that crashed while it wrote leaves the pill busy; then
+	// "Try R5 without installing" is the way out and stays enabled.
+	bool busy = sInstallerBusy && installer_running();
 	for (int32 i = sInstallerWelcome ? 1 : 0; i < 3; i++) {
 		BMenuItem* item = new BMenuItem(labels[i], new BMessage(what[i]));
 		item->SetTarget(be_app);
-		item->SetEnabled(!sInstallerBusy);
+		item->SetEnabled(!busy);
 		menu->AddItem(item);
 	}
 }
@@ -355,6 +367,17 @@ HandleInstallerMessage(BMessage* message)
 			break;
 		}
 		case kMsgInstallerTryR5:
+			if (!installer_running()) {
+				// No installer to ask: it crashed, or never showed its
+				// window. Try R5 as the welcome screen starts it; the pill
+				// goes, so the session's Deskbar can start (independent
+				// review of #5023).
+				syslog(LOG_WARNING, "Deskbar: Try R5 from the pill without "
+					"an installer, starting Sign in\n");
+				BLaunchRoster().Target("login");
+				be_app->PostMessage(B_QUIT_REQUESTED);
+				break;
+			}
 			// The installer asks first and does nothing while it writes.
 			if (!sInstallerBusy) {
 				BMessenger(R5_INSTALLER_SIGNATURE).SendMessage(

@@ -57,7 +57,7 @@ uint32		install_window_flags(uint32 flags);
 // the installer does not jump. The content keeps its 800 by 580.
 void		install_place_panel(BWindow* window);
 // True when the installer runs from the welcome screen of the installation
-// media (the launch target "installer": root, and no Tracker): then it is
+// media (root, r5_is_live_medium(), and no Tracker): then it is
 // full screen, with the wallpaper behind the glass panel and Deskbar's
 // installer pill (docs/design/INSTALLER.md, step 2).
 bool		install_full_screen();

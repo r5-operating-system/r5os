@@ -732,18 +732,7 @@ BAdminRequest::Go(BInvoker* invoker)
 // #pragma mark - password verification and forged-input filter (2 Dec 2026)
 
 
-static const char* const kLiveMediumPath
-	= "/boot/system/settings/r5-live-medium";
 static const bigtime_t kWrongPasswordDelay = 1000000LL;
-
-
-static bool
-admin_is_live_medium()
-{
-	struct stat st;
-	return lstat(kLiveMediumPath, &st) == 0 && S_ISREG(st.st_mode)
-		&& st.st_uid == 0 && (st.st_mode & (S_IWGRP | S_IWOTH)) == 0;
-}
 
 
 static bool
@@ -769,7 +758,7 @@ verify_password_once(const char* userName, const char* password)
 		char spBuf[4096];
 		if (getspnam_r(userName, &spEntry, spBuf, sizeof(spBuf), &sp) != 0
 			|| sp == NULL) {
-			return admin_is_live_medium() && password[0] == '\0';
+			return r5_is_live_medium() && password[0] == '\0';
 		}
 		if (sp->sp_pwdp != NULL)
 			required.SetTo(sp->sp_pwdp);
@@ -778,7 +767,7 @@ verify_password_once(const char* userName, const char* password)
 	}
 
 	if (required.Length() == 0)
-		return admin_is_live_medium() && password[0] == '\0';
+		return r5_is_live_medium() && password[0] == '\0';
 
 	// Locked account ('!' or '*').
 	if (required.ByteAt(0) == '!' || required.ByteAt(0) == '*')
@@ -1136,4 +1125,16 @@ r5_admin_check_login_name(const char* name)
 			return B_NAME_IN_USE;
 	}
 	return B_OK;
+}
+
+
+bool
+r5_is_live_medium()
+{
+	// The image writes this file; the installer leaves it out
+	// (WorkerThread's fIgnorePaths), so an installed R5 does not have it.
+	struct stat st;
+	return lstat("/boot/system/settings/r5-live-medium", &st) == 0
+		&& S_ISREG(st.st_mode) && st.st_uid == 0
+		&& (st.st_mode & (S_IWGRP | S_IWOTH)) == 0;
 }

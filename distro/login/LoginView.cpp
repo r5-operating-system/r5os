@@ -1024,7 +1024,7 @@ LoginView::_ShowSelected(const char* login, const char* displayName,
 	// (an account without a password on the live medium).
 	fSetupMode = !guest && needs_first_password(login);
 	bool live = false;
-	if (!guest && !fSetupMode && is_live_medium()) {
+	if (!guest && !fSetupMode && r5_is_live_medium()) {
 		struct passwd* pwd = getpwnam(login);
 		live = pwd != NULL && account_has_no_password(pwd);
 	}

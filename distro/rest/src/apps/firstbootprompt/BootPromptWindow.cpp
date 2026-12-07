@@ -178,6 +178,12 @@ BootPromptWindow::MessageReceived(BMessage* message)
 			fNextButton->SetEnabled(false);
 			break;
 
+		case MSG_HAND_OVER_ENDED:
+			fTryCard->SetEnabled(true);
+			fInstallCard->SetEnabled(true);
+			fNextButton->SetEnabled(true);
+			break;
+
 		case B_LOCALE_CHANGED:
 			// W1, W7: a language from the pill; BootPromptApp loaded the
 			// new catalog. The texts change in place.

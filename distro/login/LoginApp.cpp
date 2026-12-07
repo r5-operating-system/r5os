@@ -1613,7 +1613,7 @@ LoginApp::_StartAndUnlockKeyStore(const char* login, const char* password)
 	// (the guest, an autologin) the key store stays locked.
 	bool memoryOnly = false;
 	if (password == NULL || password[0] == '\0') {
-		if (!is_live_medium() || is_guest_account(login))
+		if (!r5_is_live_medium() || is_guest_account(login))
 			return;
 		memoryOnly = true;
 	}

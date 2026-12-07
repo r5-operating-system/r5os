@@ -23,7 +23,9 @@
 enum {
 	MSG_WELCOME_NEXT		= 'r5wn',
 	// The app started the installer and waits for its window (W4).
-	MSG_HAND_OVER_STARTED	= 'r5hs'
+	MSG_HAND_OVER_STARTED	= 'r5hs',
+	// The installer did not come; the welcome screen can be used again.
+	MSG_HAND_OVER_ENDED		= 'r5he'
 };
 
 
