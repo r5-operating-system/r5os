@@ -34,6 +34,7 @@
 #include <Messenger.h>
 #include <Path.h>
 #include <String.h>
+#include <Volume.h>
 #include <VolumeRoster.h>
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -1004,16 +1005,42 @@ WorkerThread::_MountPartition(partition_id id, BPath& mountPoint,
 	status_t status = fDDRoster.GetPartitionWithID(id, &device, &partition);
 	if (status != B_OK)
 		return status;
+	// The mount point is asked of the mounted volume itself. After
+	// Mount() this BPartition still holds the data from before, so its
+	// GetMountPoint() made up a free name ("/R51") on the boot file system
+	// instead of the real mount point (QEMU, 7 Dec 2026).
+	dev_t volume = -1;
+	bool here = false;
 	if (!partition->IsMounted()) {
-		dev_t volume = partition->Mount();
+		volume = partition->Mount();
 		if (volume < B_OK) {
 			install_log("Mount %" B_PRId32 ": %s", id, strerror(volume));
 			return volume;
 		}
+		here = true;
 		if (mountedHere != NULL)
 			*mountedHere = true;
+	} else {
+		BVolume mounted;
+		status = partition->GetVolume(&mounted);
+		if (status != B_OK) {
+			install_log("Mount %" B_PRId32 ": %s", id, strerror(status));
+			return status;
+		}
+		volume = mounted.Device();
 	}
-	return partition->GetMountPoint(&mountPoint);
+
+	BVolume target(volume);
+	BDirectory root;
+	status = target.InitCheck();
+	if (status == B_OK)
+		status = target.GetRootDirectory(&root);
+	if (status == B_OK)
+		status = mountPoint.SetTo(&root, NULL);
+	install_log("Mount %" B_PRId32 ": %s, volume %" B_PRIdDEV "%s: %s", id,
+		status == B_OK ? mountPoint.Path() : "?", volume,
+		here ? "" : " (already mounted)", strerror(status));
+	return status;
 }
 
 
@@ -1068,14 +1095,35 @@ WorkerThread::_CopySystem(const BPath& srcDirectory,
 		return err;
 	}
 
+	// The target is the root of the new volume; a path on another volume
+	// (the boot file system has 0 bytes free) stops here.
 	BVolume targetVolume;
-	BEntry targetEntry(targetDirectory.Path());
-	entry_ref targetRef;
-	if (targetEntry.GetRef(&targetRef) == B_OK
-		&& targetVolume.SetTo(targetRef.device) == B_OK) {
-		install_log("Copy: %" B_PRIdOFF " bytes free on the target",
-			targetVolume.FreeBytes());
+	BDirectory targetRoot;
+	node_ref targetNode;
+	status_t volumeStatus = targetRoot.SetTo(targetDirectory.Path());
+	if (volumeStatus == B_OK)
+		volumeStatus = targetRoot.GetNodeRef(&targetNode);
+	if (volumeStatus == B_OK)
+		volumeStatus = targetVolume.SetTo(targetNode.device);
+	if (volumeStatus == B_OK) {
+		BDirectory volumeRoot;
+		node_ref volumeRootNode;
+		volumeStatus = targetVolume.GetRootDirectory(&volumeRoot);
+		if (volumeStatus == B_OK)
+			volumeStatus = volumeRoot.GetNodeRef(&volumeRootNode);
+		if (volumeStatus == B_OK && volumeRootNode != targetNode)
+			volumeStatus = B_BAD_VALUE;
 	}
+	if (volumeStatus != B_OK) {
+		install_log("Copy: %s is not the root of a volume: %s",
+			targetDirectory.Path(), strerror(volumeStatus));
+		for (int32 i = 0; i < unzipEngines.CountItems(); i++)
+			delete reinterpret_cast<UnzipEngine*>(unzipEngines.ItemAtFast(i));
+		return volumeStatus;
+	}
+	install_log("Copy: %s, volume %" B_PRIdDEV ", %" B_PRIdOFF
+		" bytes free", targetDirectory.Path(), targetNode.device,
+		targetVolume.FreeBytes());
 
 	reporter.StartTimer();
 	err = engine.Copy(srcDirectory.Path(), targetDirectory.Path(),
@@ -1137,6 +1185,55 @@ r5_copy_file(const char* sourcePath, const char* targetPath)
 		create_directory(parent.Path(), 0755);
 	return BPrivate::BCopyEngine(BPrivate::BCopyEngine::UNLINK_DESTINATION)
 		.CopyEntry(sourcePath, targetPath);
+}
+
+
+/*!	The data of one file and nothing else, for a FAT volume: FAT has no
+	attributes (the fat module has no create_attr hook, and the VFS then
+	returns B_READ_ONLY_DEVICE), and BCopyEngine without a controller stops
+	the whole copy on the first attribute it cannot write. The size of the
+	copy is checked against the source.
+*/
+static status_t
+r5_copy_file_data(const char* sourcePath, const char* targetPath)
+{
+	BFile source(sourcePath, B_READ_ONLY);
+	status_t status = source.InitCheck();
+	off_t sourceSize = 0;
+	if (status == B_OK)
+		status = source.GetSize(&sourceSize);
+	if (status != B_OK)
+		return status;
+
+	BFile target(targetPath, B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	status = target.InitCheck();
+	if (status != B_OK)
+		return status;
+
+	char buffer[64 * 1024];
+	off_t copied = 0;
+	while (true) {
+		ssize_t bytesRead = source.Read(buffer, sizeof(buffer));
+		if (bytesRead < 0)
+			return (status_t)bytesRead;
+		if (bytesRead == 0)
+			break;
+		ssize_t bytesWritten = target.Write(buffer, bytesRead);
+		if (bytesWritten < 0)
+			return (status_t)bytesWritten;
+		if (bytesWritten != bytesRead)
+			return B_IO_ERROR;
+		copied += bytesWritten;
+	}
+	status = target.Sync();
+	off_t targetSize = -1;
+	if (status == B_OK)
+		status = target.GetSize(&targetSize);
+	if (status == B_OK && (copied != sourceSize || targetSize != sourceSize))
+		status = B_IO_ERROR;
+	install_log("Loader: %" B_PRIdOFF " of %" B_PRIdOFF " bytes written",
+		targetSize, sourceSize);
+	return status;
 }
 
 
@@ -1243,7 +1340,7 @@ WorkerThread::_WriteLoaderTo(const BPath& mountPoint, const BPath& loaderPath)
 		if (status != B_OK)
 			return status;
 	}
-	status = r5_copy_file(loaderPath.Path(), target.Path());
+	status = r5_copy_file_data(loaderPath.Path(), target.Path());
 	install_log("Loader: %s: %s", target.Path(), strerror(status));
 	return status;
 }
@@ -1283,6 +1380,10 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 	BPartition* sourcePartition;
 	status_t err = fDDRoster.GetPartitionWithID(sourceID, &sourceDevice,
 		&sourcePartition);
+	// GetMountPoint() of a partition that is not mounted makes up a free
+	// name instead of failing.
+	if (err == B_OK && !sourcePartition->IsMounted())
+		err = B_DEV_NOT_READY;
 	if (err == B_OK)
 		err = sourcePartition->GetMountPoint(&srcDirectory);
 	if (err != B_OK) {

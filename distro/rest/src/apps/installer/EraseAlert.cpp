@@ -116,6 +116,10 @@ EraseAlert::EraseAlert(BWindow* parent, const char* title, const char* text,
 		.End();
 
 	cancel->MakeDefault(true);
+	// The height comes from the layout, as BAlert::_Prepare() does: the
+	// wrapped text and the consent sentence make it (height for width).
+	// The fixed height of the window rect cut the buttons off.
+	ResizeToPreferred();
 	if (parent != NULL)
 		CenterIn(parent->Frame());
 	else
