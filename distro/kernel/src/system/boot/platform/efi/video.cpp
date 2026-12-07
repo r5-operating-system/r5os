@@ -15,7 +15,11 @@
 #include "video.h"
 
 #include <stdlib.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <string.h>
+// SPDX-SnippetEnd
 
 #include <boot/kernel_args.h>
 #include <boot/menu.h>
