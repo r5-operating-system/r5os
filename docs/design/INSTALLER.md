@@ -1,0 +1,285 @@
+# R5 installer: design and technical design
+
+Design only, 7 Dec 2026. Nothing here is built. The owner's choices of 23 Nov 2026 are in `docs/design/INSTALL-UPDATE.md`; the answers of 7 Dec 2026 below win where they differ (one is different: the layout). The mockup is `docs/design/installer-mockup/installer.html`: today's screens, every new screen, glass and Safe mode, the pill, the erase alert and the boot menu.
+
+Every fact below carries a file. "Not found" means a search of `origin/main` at `a8427d41a4b` found nothing; it does not mean it cannot exist.
+
+## 0. The mockup is the specification (owner, 7 Dec 2026)
+
+The installer is built **exactly as the mockup** `docs/design/installer-mockup/installer.html`, screen for screen. The owner accepts no differences.
+
+- **What must match:** every screen and the order of the screens; every text, word for word, with its capitals and punctuation; the layout, sizes, spacing and alignment; the colours; square corners ("R5 (square)"); the glass panel and the Safe mode panel; the pill (top right, floating, its items and its menu); the pulsing pebble (100 % to 55 %, 1.6 s); the erase alert; the boot menu.
+- **Every screen has a picture:** `docs/design/installer-mockup/screens/`, one PNG per screen in the normal look (glass, with a supported GPU and with Skia CPU alike) and in the Safe mode fallback; the list is in that folder's README. The picture and the HTML show the same; a screenshot of the code is compared with them.
+- **What is not built:** the "Today" screens (they show the current installer), the "R5 Modern (round)" toggle (only to compare), and the gray bar with the buttons and the note at the top of the mockup page.
+- **A difference is a stop, not a choice.** When the code cannot match the mockup (a control R5 cannot draw this way, a size that does not fit, a text that does not fit), the builder stops and asks the owner, with a screenshot next to the mockup. The builder never decides a difference on their own, also not a "small" one. An answer of the owner is added to this document and to the mockup, so the two stay the same.
+- **Each step checks it.** Every PR of section 6 adds, for each screen it changes, a QEMU screenshot next to the same mockup screen (glass, and Safe mode for the plain panel). The lead compares them before the review. A difference that the owner has not approved means the PR is not done.
+- **The mockup changes first.** A later change to the installer's look or texts goes into the mockup and this document first, with the owner's yes, and only then into the code.
+
+## 1. Today
+
+### What the person sees
+
+1. The stick starts in FirstBootPrompt (`distro/rest/src/apps/firstbootprompt/BootPromptWindow.cpp`): "Welcome to R5 Operating System!", language, keymap, theme, and the buttons "Try R5" and "Install R5".
+2. "Install R5" opens Haiku's Installer (`distro/rest/src/apps/installer`, an R5 copy of `haiku/src/apps/installer`). One window: a menu bar with **Tools**, a white logo strip with a status text, the pop-up menus **Install from:** and **Onto:**, the buttons **Set up partitions…** and **Begin** (`InstallerWindow.cpp:214-300`). Optional packages appear under "Show optional packages" once a target is chosen.
+3. Without a BFS partition it says "No partitions have been found that are suitable for installation…" (`InstallerWindow.cpp:458`). **Set up partitions…** starts DriveSetup as a separate program; the Installer is gray until DriveSetup quits, then it scans again (`InstallerWindow.cpp:545-580`, `680-700`).
+4. After the copy: "Installation completed. Boot sector has been written to '%s'…" and **Quit** or **Restart** (`InstallerWindow.cpp:511-530`).
+5. **Tools** holds "Set up boot menu…" (BootManager, for BIOS), "Write boot sector" and "Install EFI loader ▸" with the EFI system partitions found (`InstallerWindow.cpp:260-274`).
+
+### How the code works
+
+| Part | Where | What it does |
+|---|---|---|
+| `InstallerApp` | `InstallerApp.cpp` | Opens the window; the R5 change returns to FirstBootPrompt only when Sign in is not up (`InstallerApp.cpp:101-109`) |
+| `InstallerWindow` | `InstallerWindow.cpp` (1000 lines) | The one window: menus, status text, Begin/Stop, launches DriveSetup and BootManager, watches them with `B_SOME_APP_LAUNCHED`/`QUIT` |
+| `WorkerThread` | `WorkerThread.cpp` (1115 lines in Haiku) | A `BLooper`. `ScanDisksPartitions()` fills the menus with `BDiskDeviceVisitor`s (`SourceVisitor`, `TargetVisitor`, `EFIVisitor`). `_PerformInstall()` mounts, checks space, copies, writes the boot sector, runs the finish step |
+| Copy engine | `CopyEngine.cpp`, `UnzipEngine.cpp`, `ProgressReporter.cpp`, `BlockingQueue.h` | `CollectTargets()` then `Copy()` with a reader and a writer thread; `EntryFilter` skips paths; `ProgressReporter` gives bytes, items and time left |
+| R5 changes | `WorkerThread.cpp` (SPDX snippets) | The administrator prompt (`BAdminKit::BAdminRequest`) when not uid 0; keeps an existing `passwd`, `group` and `shadow` on the target (issue #68); skips the live marker `system/settings/r5-live-medium`; asks `sudo_server` (`kMsgSudoFinishInstall` through `r5_admin_send()`) to fix ownership and copy `shadow` |
+| Finish | `WorkerThread::_LaunchFinishScript()` | `mkdir` of `system/cache/tmp` and `system/packages/administrative`, writes `FirstBootProcessingNeeded`, removes the Installer link from the Desktop (all through `system()`) |
+| BIOS boot | `WorkerThread::_WriteBootSector()` | Runs `makebootable` on the target |
+| UEFI boot | `WorkerThread::InstallEFILoader()` | Only from **Tools**: copies `/boot/system/haiku_loader.efi` to `EFI/BOOT/BOOTX64.EFI` on a chosen EFI partition, offers to rename an existing one. Adds no firmware boot entry |
+| Partitioning | DriveSetup (`haiku/src/apps/drivesetup`) | A separate program: `DiskView` draws the partition bar, `PartitionListView` the table; changes go through `BDiskDevice`/`BPartition` (`PrepareModifications`, `CreateChild`, `Initialize`, `CommitModifications`) |
+
+### Why it goes wrong (owner's answer 1: all four)
+
+- Too technical: pop-up menus, a second program, a Tools menu.
+- No next to Windows: shrinking a partition needs DriveSetup, and DriveSetup cannot shrink NTFS (the NTFS `resize` hook is `NULL`, `docs/design/INSTALL-UPDATE.md`).
+- R5 often does not start after installing on UEFI: the EFI loader is copied only when the person picks it in Tools, and no entry goes into the firmware's boot list.
+- It looks like Haiku, not like R5.
+
+## 2. Decided (owner, 7 Dec 2026)
+
+| # | Topic | Choice |
+|---|---|---|
+| 2 | First version | Erase a disk first. Next to Windows and the boot menu come in the next round |
+| 3 | Layout | A window with **Next**, one question per screen; the last screen lists all choices (a change from 23 Nov's one page, chosen again on 7 Dec) |
+| 4 | Program | The same Installer program and signature, a new window; `WorkerThread` and the copy engine stay |
+| 5 | Disk | A card per disk: name, size, what is on it, how full; one disk is chosen already; never the stick R5 runs from |
+| 6 | Optional packages | Removed; everything on the stick is installed |
+| 7, 11, 12 | Account | A step in the installer, before the overview: name, login name (suggested, editable), password with the show button and the strength bar |
+| 8, 9 | Look | Full screen: the R5 wallpaper with a large glass panel in the middle; the plain panel only in Safe mode (G1) |
+| 10, 13, 14 | Pill | The Deskbar pill (the Compact layout), top right, floating, with language, keyboard, Wi-Fi, battery, clock and power |
+| 15, 17 | Pebble menu | The wave pebble with three items: Try R5, Terminal, DriveSetup; gray while the disk is written; Try R5 asks first |
+| 16 | Failure | What went wrong in plain words and whether files are safe, **Try again**, **Save the log to the USB stick** |
+| 18 | Next to Windows in version 1 | Shown gray, "Coming soon" |
+| R2.1 | While installing | The window turns into the progress |
+| R2.2, 19 | Before erasing | The backup tick, then an alert that names the disk; Cancel is the default button, **Erase and install** is red |
+| R2.3, 21 | Start after installing | A firmware boot entry "R5 Operating System" first in the boot order, the fallback `EFI/BOOT/BOOTX64.EFI`, and `BootNext` set to the installed R5 |
+| R2.4 | Carry over | Language, keyboard and Wi-Fi with its password, in version 1 |
+| 20 | Done | Restarts by itself after 10 seconds; taking out the stick restarts at once |
+| 22 | Boot menu, R5 alone | Not shown; hold Space or Esc. With Windows on the disk it shows for 5 seconds (23 Nov) |
+| 23 | Between screens | A short slide (about 0.25 s) with the GPU and Animations on; instant without |
+| 24 | Choose a partition myself | A card per partition, **Change partitions…** opens DriveSetup, the cards are read again when it quits |
+
+Still from 23 Nov: R5 suggests 64 GB next to Windows; Windows keeps what it uses plus 20 GB; R5 gets at least 20 GB; with BitLocker on R5 never writes to the disk and explains Disk Management.
+
+## 3. Inventory: each piece and what it uses
+
+Order of looking: R5 libraries, then Haiku kits and apps, then new. "New" is only written where nothing was found.
+
+| Piece | Existing class or call | Where | Status |
+|---|---|---|---|
+| Full-screen backdrop with the wallpaper | `BWindow` (`B_NO_BORDER_WINDOW_LOOK`, frame of `BScreen`), `BTranslationUtils::GetBitmap()` of the default wallpaper | Haiku Interface and Translation Kits | Exists. Which file is the default wallpaper: to read from the Wallpaper page before building |
+| Installer panel, square and glass (section 12) | `BWindow` with `set_window_glass()`, `set_window_shadow(B_WINDOW_SHADOW_FULL)`; `set_window_corner_radius()` stays 0 | `libr5ui`, `<WindowEffects.h>` (`docs/LIBR5.md`, Window effects) | Exists. Glass blurs the backdrop window below; in the CPU mode it is the plain theme panel |
+| Slide between screens | `BCardLayout` for the screens; the slide only with `window_effects() & B_WINDOW_ANIMATIONS` and `window_effects_active()` | Haiku Interface Kit; `libr5ui` | The slide inside one window: **not found** as a shared call (`set_window_transition()` moves a whole window). Decide in step 2 whether a short in-window slide is drawn by the installer or left out |
+| Header (pebble, title, subtitle) | `BIconView` (pebble, 44 px, margin cropped) and two `BStringView`s; or `BPageHeader` | `libr5ui` | Exists. `BPageHeader` puts the icon at the right (Settings); the installer has it at the left as on 23 Nov, so `BIconView` + string views |
+| Step line (1 How › 2 Disk › …) | `BStringView`s | Haiku | Exists |
+| Choice cards (How) and disk/partition cards | `BActionCard` (title, summary, tags, `SetHighlighted()`), `BInvoker` | `libr5ui`, `<ActionCard.h>` | Exists. Whether `SetHighlighted()` looks like a selected card, and a gray (disabled) card for "Coming soon": to check in `ActionCard.cpp`; if missing, added at the end through the reserved slots |
+| "Coming soon" | `BActionCard::AddTag()` | `libr5ui` | Exists |
+| Disk list | `BDiskDeviceRoster`, `BDiskDeviceVisitor`, `BPartition` (size, content type, name, `IsReadOnly()`), the source/target visitors in `WorkerThread.cpp` | Haiku Storage Kit; Installer | Exists |
+| "What is on it" (Windows, files) | `BPartition::ContentType()` / `ContentName()`; NTFS with `Windows` folders seen through the mounted volume | Haiku Storage Kit | Partly: the words come from the content type; "Windows is on it" needs one check, written in step 1 |
+| Never the stick | the boot volume (`BVolumeRoster::GetBootVolume()`) and its device, as `TargetVisitor` already skips it | Haiku; `WorkerThread.cpp` | Exists |
+| Erase: GPT, EFI partition, BFS | `BPartition::PrepareModifications()`, `Initialize("gpt")`, `CreateChild()` (EFI type, FAT32 `Initialize`), `CreateChild()` (BFS), `CommitModifications()`, `Unmount()` | Haiku Storage Kit; air/OS's whole-disk mode as reference (`docs/design/INSTALL-UPDATE.md`, `WorkerThread.cpp:970` there) | Exists in the kit. The code in the Installer is new |
+| Change partitions… | DriveSetup, launched and watched as today (`_LaunchDriveSetup()`) | Installer | Exists |
+| Account fields | `BTextField`, `BPasswordControl`, `BPasswordStrengthBar` (`StrengthOf()`, `HintFor()`) | `libr5ui` | Exists (Sign in's first-start screen uses them) |
+| Making the account on the target | `set_first_password()`, `make_password_hash()` in AccountAdmin | `distro/users/AccountAdmin.h:98-107` | **Works on the running system, not on another volume.** A call that writes `passwd`, `group`, `shadow` and the home on the target is new (section 5) |
+| Overview list with Change | `BStringView`s in a `BGridLayout`, a link-style `BButton` per row | Haiku | Exists |
+| Backup tick | `BCheckBox` | Haiku | Exists |
+| Install button, red Erase button | `BAccentButton` (Install); a red button: **not found** | `libr5ui` | Red: new or a colour on `BAccentButton`. To decide in step 1 (one new call at the end of `BAccentButton`, or `SetViewColor` of a plain `BButton` with the control look) |
+| Erase alert | `BAlert` with `B_STOP_ALERT`, Cancel as default (`SetShortcut`, `B_CLOSE_ON_ESCAPE`) | Haiku | Exists, except the red button above |
+| Progress | `BStatusBar`; `ProgressReporter` (bytes, items, time left) | Haiku; Installer | Exists |
+| Step list during install | `BStringView` + `r5_icon_bitmap()` for done/now/waiting | `libr5icons` | Exists |
+| Failure screen | `BNote` (red tint) | `libr5ui` | Exists |
+| Save the log to the stick | `BFile` copy of the installer log to the stick's volume (the boot volume) | Haiku | Exists. The installer does not keep a log file today (`printf`/`ERR` only): writing one is new |
+| Carry language | `BLocaleRoster` writes `Locale settings` (`haiku/src/kits/locale/LocaleRosterData.cpp:452`) | Haiku Locale Kit | Exists; the installer copies that file to the target's user settings |
+| Carry keyboard | `Key_map` in the user settings (`haiku/src/preferences/keymap/Keymap.cpp:350`) | Haiku | Exists; copy the file |
+| Carry Wi-Fi | `BNetworkRoster::AddPersistentNetwork()` (`distro/network/netapi/NetworkRoster.cpp:233`) writes through net_server | `distro/network` | Exists for the running system; for the target, copy net_server's settings file. Which file and where the password is stored: to read before building (Wi-Fi password storage is plain text today, `docs/VPN-KIT.md`) |
+| Pill | Deskbar's Compact layout, `R5Deskbar::kLayoutCompact` | `distro/desktop/src/apps/deskbar/DeskbarStyle.h:57`, `DeskbarStyleViews.cpp` | Exists, inside Deskbar (app-private) |
+| Pill menu place | `TDeskbarMenu::_ModernLocation()`: beside the pebble, on the side facing the screen, tops level, 8 apart | `DeskbarStyleViews.cpp:1325` | Exists |
+| Wi-Fi, battery, clock in the pill | Tray replicants `NetworkStatusView`, `PowerStatusView`, the clock in `StatusView` | `distro/rest/src/apps/networkstatus`, `distro/desktop/src/apps/powerstatus`, `distro/desktop/src/apps/deskbar/StatusView.cpp` | Exist |
+| Keyboard in the pill | `input_server` has a Deskbar replicant (`distro/rest/src/servers/input/InputServer.cpp`) | `distro/rest` | Exists; whether it shows the keymap or only input methods: to read before building |
+| Language in the pill | **Not found** as a tray item | — | New |
+| Power in the pill | **Not found** as a tray item; shutdown and restart are in the Deskbar menu | — | New. The Restart and Shut down buttons of Sign in (`distro/login/LoginView.cpp`, `docs/design/FAST-USER-SWITCHING.md`) are the existing model for its two choices |
+| Restart after 10 s | `BMessageRunner`; the restart as FirstBootPrompt does it on the live stick (`_kern_shutdown(true)`, `distro/rest/src/apps/firstbootprompt/BootPrompt.cpp:90`) | Haiku; `distro/rest` | Exists |
+| Stick removed | `BDiskDeviceRoster::StartWatching()` (`B_DEVICE_REQUEST_DEVICE_LIST`) | Haiku Storage Kit | Exists |
+| Fallback loader | `WorkerThread::InstallEFILoader()` | Installer | Exists; called automatically instead of from Tools |
+| Firmware boot entry, BootOrder, BootNext | R5 EFI runtime module: only `get_variable()`; "no userland interface and no `SetVariable` yet" | `docs/EFI-RUNTIME.md:14`, `distro/kernel/src/add-ons/kernel/generic/efi/efi.cpp` | **Missing.** Kernel work (section 5) |
+| Boot menu in the loader | Haiku's loader menu (`haiku/src/system/boot/loader/menu.cpp`), Space at start | Haiku boot loader | Exists for R5 states and Safe mode. Starting Windows: the EFI loader calls no `LoadImage`/`StartImage` (search of `haiku/src/system/boot/platform/efi`: no hits). New in the round after |
+| BitLocker, hibernation (round 2) | `libntfs` in R5 has `ntfs_hiberfile_open()` (`distro/rest/src/add-ons/kernel/file_systems/ntfs/libntfs/volume.c:743`) | `distro/rest` | Hibernation: exists in the library. BitLocker: not found; a new check of the volume's boot sector |
+| Shrinking NTFS (round 2) | `ntfsresize` (ntfs-3g, GPL-2.0-or-later) as a separate program | `docs/design/INSTALL-UPDATE.md`, licence check | Not in the tree; owner's go still needed |
+
+## 4. Per screen: what changes
+
+All screens draw with `BControlLook` and `ui_color()`, so the R5, Classic and dark themes work. Text on the glass is drawn with `B_OP_ALPHA` (`docs/LIBR5.md`, Window effects).
+
+| Screen | Today | New |
+|---|---|---|
+| Frame | One Haiku window with a yellow tab | Full screen: backdrop with the wallpaper, the round glass panel (800 × 580 at font 12, scaled with the font), the pill top right |
+| 1 How | (none: source/target menus) | Three cards: Next to Windows (gray, "Coming soon"), Erase a disk (chosen), Choose a partition myself. Chips with what comes along. Cancel, Next |
+| 2 Disk | "Onto:" pop-up menu | Cards per disk with a fill bar; a note that names what will be erased and that nothing changes before Install. In "myself": cards per partition and Change partitions… |
+| 3 Account | (none: Sign in's first start) | Name, login name, password, repeat; strength bar; "This account is the administrator" |
+| 4 Overview | Begin | Every choice with Change; the backup tick; Install (accent) gray until ticked; Cancel the default button. Install opens the erase alert |
+| Installing | Progress bar under the menus | The same panel: the five steps (Prepare the disk, Copy, Create your account, Bring along your settings, Add R5 to the start list), the bar, time left, "keep the power cable in"; Stop asks first |
+| Failed | A `BAlert` with the error | What happened, whether files are safe, Try again, Save the log to the USB stick, Restart |
+| Done | Status text + Quit/Restart | "Take out the USB stick", a 10-second bar, restart at once when the stick is removed, Restart now |
+| Tools menu | BootManager, boot sector, EFI loader | Gone from the window. The EFI loader is written by itself; BIOS still runs `makebootable` |
+| Pebble menu | — | Try R5, Terminal, DriveSetup |
+
+## 5. New code and where it goes
+
+| What | Where | Licence | Notes |
+|---|---|---|---|
+| New Installer window: the backdrop, the panel, one view per screen, the alert, done and failed | `distro/rest/src/apps/installer/` (the R5 copy): new `InstallerBackdrop`, `InstallerPanel`, `HowView`, `DiskView` (name to avoid DriveSetup's: `TargetCardsView`), `AccountView`, `OverviewView`, `ProgressView` | Original Haiku files keep MIT and their copyright; R5 parts in SPDX snippets; new files MIT "R5 Operating System Contributors" | `InstallerWindow` is replaced by these; `WorkerThread`, `CopyEngine`, `UnzipEngine`, `ProgressReporter` stay |
+| Erase a disk | `WorkerThread::_PrepareWholeDisk()` in the same copy | as above | GPT, EFI (FAT32, 256 MiB as air/OS), BFS for the rest; refuses the boot device, read-only and too small disks |
+| Fallback loader automatically | `WorkerThread` | as above | Calls `InstallEFILoader()` on the new EFI partition, without the rename question on a fresh disk |
+| Installer log | `WorkerThread` | as above | One text file in `/boot/system/cache/tmp` of the live system; "Save the log" copies it to the stick. Never passwords (AGENTS.md) |
+| Account on the target volume | `distro/users/AccountAdmin` (new call at the end), carried out by `sudo_server` through `r5_admin_send()` like `kMsgSudoFinishInstall` | MIT | Writes `passwd`, `group`, `shadow` (Argon2id through `make_password_hash()`) and the home under the target, with the uid rule of `docs/MULTIUSER.md`. The password is passed in a `BMessage`, never in argv or a log |
+| Settings carried over | `WorkerThread::_CarrySettings()` | MIT snippet | Copies `Locale settings`, `Key_map` and the net_server settings to the target account's home. The account must exist first, so this runs after the account step of the progress |
+| Pill in installer mode | Deskbar (`distro/desktop/src/apps/deskbar`) | MIT snippets | The real Deskbar in Compact layout with an installer mode: no application icons, no chevron, the three-item menu (answer 25) |
+| Language and power tray items | Deskbar replicants in `distro/desktop` | MIT | Language opens a small list (the Locale Kit), power opens the restart/shut down choice |
+| EFI `set_variable()` and boot entries | `distro/kernel/src/add-ons/kernel/generic/efi/` (at the end of `efi_module_info`, as `docs/EFI-RUNTIME.md:14` already says), a userland path only through the admin path | MIT | Kernel and firmware: a test on QEMU with OVMF first, then one hardware boot. Never Secure Boot variables |
+| `r5_efi_add_boot_entry()`, `r5_efi_set_boot_next()` | A shared library: **`libr5admin`** is the place for calls a service carries out because of who asked; the calls go at the end of `<R5Admin.h>` and into `docs/LIBR5.md` | MIT | C functions with the `r5_` prefix (quiet system calls, AGENTS.md API style) |
+| Red button | `libr5ui`: a call at the end of `BAccentButton` (for example `SetDestructive(bool)`) | MIT | Described in `docs/LIBR5.md` and `docs/APPEARANCE-KIT.md` in the same change |
+| Selected and gray `BActionCard` | `libr5ui`, at the end, only if `SetHighlighted()` is not enough | MIT | Check first |
+
+Nothing goes into `libbe`.
+
+## 6. Order of the steps (one PR each, the lead builds)
+
+1. **Installer window, erase a disk.** The new screens (How, Disk, Account, Overview, Installing, Failed, Done) in a normal window first, the erase path, the fallback loader written by itself, the account on the target, the settings carried over, the log. Test: QEMU with an empty second disk; then a disk with an NTFS partition to see the warning names it.
+2. **Full screen and the pill.** The backdrop and the glass panel; Deskbar's installer mode (or the libr5ui class, after question 25); the language and power items. Test: QEMU with Lavapipe (glass) and in Safe mode (plain panel).
+3. **Firmware boot entry and BootNext.** `set_variable()` in the EFI module, the admin path, the two `r5_` calls, and the installer uses them. Test: QEMU with OVMF (the entry shows in the firmware's boot menu, BootNext starts the disk with the stick still in); then one boot On Selected Hardware.
+4. **Next to Windows** (round 2): the checks (BitLocker, Fast Startup and hibernation, enough room, disk healthy), ntfsresize after the owner's go, the share bar, 64 GB.
+5. **Boot menu** (round 2): starting Windows from the R5 loader (`LoadImage`/`StartImage`), the 5-second menu with Windows, Space/Esc with R5 alone.
+
+## 7. Risks, as design steps
+
+| Risk | Design step |
+|---|---|
+| Erasing the wrong disk | The stick is never listed; one disk is preselected only when it is the only one; the disk is named on the Disk screen, in the overview and in the alert; the backup tick; Cancel is the default; nothing is written before the alert's red button |
+| Data loss during the erase | Nothing to save after the alert: the person agreed to erase. The failure screen says honestly that the disk is already erased and the stick is unchanged |
+| A half-written disk that does not start | The loader and the boot entry are written last, after the copy succeeded; a failed copy leaves no boot entry, so the computer does not try to start a broken R5 |
+| Firmware boot variables | Only `Boot####`, `BootOrder` and `BootNext` of the global GUID; never Secure Boot variables (`docs/EFI-RUNTIME.md`); the entry is added, Windows' entry is kept; if writing fails, the fallback file still starts R5 on most computers and the Done screen says to choose the disk in the computer's start menu |
+| Windows resets the boot order | Answer R2.3: the fallback file stays. R5 can check its own entry at each start and put it back (later, with the boot menu round) |
+| BitLocker (round 2) | Read the boot sector of every NTFS partition; with BitLocker R5 never opens it for writing and shows the Disk Management steps |
+| Hibernated Windows or Fast Startup (round 2) | `libntfs` already detects a hibernated volume; the check screen explains Shift + Shut down |
+| ntfsresize licence (round 2) | GPL-2.0-or-later, as a separate program started by the installer; source, `LICENSES/GPL-2.0`, `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md` in the same PR; never pasted into MIT code. Owner's go first. The existing gap: R5's NTFS driver (also ntfs-3g, GPL-2.0-or-later) is not in the notices yet |
+| Password in the clear | The account password goes only in a `BMessage` to `sudo_server` and is hashed there; the Wi-Fi password is stored as today (plain text, `docs/VPN-KIT.md`) and the overview does not show it |
+| Restart while the stick is in | `BootNext` (step 3); until step 3 lands, Done waits for the stick to be taken out and then restarts (answer 27) |
+
+## 8. Decided after the design (owner, 7 Dec 2026)
+
+| # | Topic | Choice |
+|---|---|---|
+| 25 | Pill | The real Deskbar in the Compact layout with an installer mode: no application icons, no chevron, the three-item menu |
+| 26 | Language and power tray items | For now only in the installer. For the normal Deskbar: [#4987](https://github.com/r5-operating-system/r5os/issues/4987) (language), [#4988](https://github.com/r5-operating-system/r5os/issues/4988) (restart and shut down) |
+| 27 | Done before step 3 | Until `BootNext` exists, Done waits for the stick to be taken out ("Take out the USB stick"), then restarts at once. The 10-second countdown comes with step 3 |
+| 28 | Updates while installing | Later, not in this design: [#4991](https://github.com/r5-operating-system/r5os/issues/4991). R5 has no online package server yet. Once it does, first the installed system looks for updates on its first start through Software update; an installer option "Download updates while installing" may follow, using the same package code |
+
+Glass without a GPU (G1, owner, 7 Dec 2026): the installer always uses glass where the compositor runs. Without a usable GPU, Lavapipe composes (`docs/APP-SERVER-COMPOSITOR.md`, "At session start") and Skia raster draws the windows (#4939, #4981); `window_effects_active()` is true, so the glass blur runs on the CPU through Lavapipe. Shadow and Frosted glass are on by default (Balanced). The plain panel is only for Safe mode (the CPU mode, no compositor) and for a start where Lavapipe cannot create its device. How much CPU the blur takes while files are copied is not measured; step 2 records it in QEMU. The installer only: the system's own default theme stays as it is (G2).
+
+## 9. Still to read before step 1
+
+- The default wallpaper file (from the Wallpaper page).
+- What `BActionCard::SetHighlighted()` draws, and whether a gray card is possible.
+- What the `input_server` replicant shows (keymap or only input methods).
+- net_server's settings file for Wi-Fi and where it keeps the password.
+- The slide between screens (answer 23) has no shared call for a view inside one window; decide in step 2.
+
+## 10. Texts (owner, 7 Dec 2026)
+
+Chosen after a look at the installers of Windows, macOS, FreeBSD, OpenBSD, Fedora, Ubuntu and elementary OS (titles as questions, nouns or instructions; the consequence in the erase choice; no technical names such as Ubuntu's "Windows Boot Manager"; "(Advanced)" for the expert path). The texts are English and translated through the catalogs.
+
+| # | Topic | Choice |
+|---|---|---|
+| T1 | Screen titles | Instructions (as macOS and Windows 24H2) |
+| T2 | Erase choice | "Erase disk and install R5" |
+| T3 | Expert choice | "Choose a partition myself (advanced)" |
+| T4 | Windows choice | "Install next to Windows" |
+| T5 | The titles | "Choose how to install" · "Choose a disk" · "Create your account" · "Check and install" |
+| T6 | Forward button | "Next" |
+| T7 | Full product name | Window title ("Install R5 Operating System"), installing ("Installing R5 Operating System") and done ("R5 Operating System is installed"); "R5" everywhere else |
+| T8 | Case | Sentence case: only the first letter |
+| T9 | Erase alert | A consent as Windows does: a tick "I understand that everything on Internal disk will be erased."; the red "Erase and install" works only when ticked |
+| T10 | Backup tick | "I have a backup of my files" |
+| T11 | Done | "Remove the installation media" |
+| T12 | Failure tone | Calm and honest: "R5 couldn't be installed", what happened in one sentence, what it means for the disk and the stick, what to do; the technical line small below |
+| T13 | Where the ticks go | Backup tick on "Check and install"; the consent tick in the alert after Install |
+| T14 | Account fields | "Your name" · "Username" · "Password" · "Confirm password" |
+| T15 | While installing | No step list: only the bar with the time left (as macOS); replaces the five step lines |
+| T16 | "What comes along" row on screen 1 | Left out; it is in the overview |
+
+Where this changes section 4: the progress shows only the bar and the time left (T15), and screen 1 has no "comes along" row (T16).
+
+## 11. The installing screen (owner, 7 Dec 2026)
+
+- The bar and the time left move to the bottom, above the "keep the power cable in" note.
+- The wave pebble stands large in the middle and pulses as the start splash does: from fully visible to 55 % and back, a cosine of 1.6 s, without scaling (`distro/app_server/CompositorAnimations.cpp:31-34`, `_SplashLayers()`; the splash layer keeps `animScale` 1.0). Only while the compositor runs (`window_effects_active()`, on RADV or Lavapipe) and `B_WINDOW_ANIMATIONS` is on; in Safe mode it stands still.
+- How: the splash pulse lives in the compositor and is not a call a program can use. The installer draws the pebble itself (`BIconView`'s bitmap with `B_OP_ALPHA` and a constant alpha) and steps the alpha with a `BMessageRunner`. The same numbers are used; if a second program wants a pulse, it becomes a shared call in `libr5ui` then, not now.
+- Other animations may come later; this one first.
+
+## 12. Look: square and light (owner, 7 Dec 2026)
+
+- **Square:** the panel, the cards, the buttons, the alert and the pill (Deskbar's "rounded" off). Round corners may come later as a choice somewhere; until then square.
+- **Light:** the colours of the Deskbar and R5 Modern light, not the grey factory colours of the R5 theme (owner, correcting a first square mockup in `#d8d8d8`). Deskbar draws its own surface: glass `rgb(240,245,252)`, without effects (Safe mode) `#eef1f5` against an edge and `#eef2f8` floating (`distro/desktop/src/apps/deskbar/DeskbarStyle.cpp`, `SurfaceColor()`). R5 Modern light: panel `#eef1f5`, fields and lists `#ffffff`, controls `#f7f8fa` with `#b4bcc8` (`docs/design/THEMING.md`, A1).
+- Glass stays: the panel is glass in the GPU mode and the plain light panel without it.
+- **Open, to decide before step 2:** the default theme is "R5, light" with Haiku's factory colours (`docs/design/THEMING.md:299`), and the R5 Modern controls are round. Light colours with square controls is not one of the built-in themes today. Ways: the live stick uses a theme that combines the R5 Modern light colours with the square (Haiku) controls and the Default (R5) window, which the Theme page can already save as a combination; or the installer's panel follows Deskbar's own surface colours. The first keeps the rule that the UI draws only with `BControlLook` and `ui_color()`. The mockup keeps an "R5 Modern (round)" button to compare.
+
+## 13. Descriptions and small texts (owner, 7 Dec 2026)
+
+Chosen after a second look at what the other installers write under their choices (one short, impersonal sentence that starts with what happens and names the consequence; Fedora, Ubuntu).
+
+| # | Where | Text |
+|---|---|---|
+| P1 | Under "Erase disk and install R5" | "Deletes all files on the selected disk, such as documents, photos and other operating systems." |
+| P2 | Under "Choose a partition myself (advanced)" | "Choose an existing partition, or create or resize partitions yourself in DriveSetup." |
+| P3 | Under "Install next to Windows" | "Keeps Windows and its files, and makes room for R5. Choose which one to start each time the computer starts." |
+| P4 | Tag on the gray choice | "Not available yet" (replaces "Coming soon", answer 18) |
+| P5 | Under the disk cards | "The installation media is not shown." |
+| P6 | Warning at the bottom of "Choose a disk" | Left out |
+| P7 | Disk card | "512 GB · Windows"; "Empty" when nothing is on it |
+| P8 | Beside "Change partitions…" | "Opens DriveSetup." |
+| P9 | Partition cards | Plain words: "Windows · 411 GB", "Free space · 64 GB", "Start files · 260 MB", "Windows recovery · 1 GB" |
+| P10 | Hint beside Username | Left out |
+| P11 | Under the account fields | "This account is an administrator. You can add more accounts later in Settings." |
+| P12 | Under the backup tick | Left out |
+| P13 | "Start" row in the overview | Left out |
+| P14 | Row with language, keyboard and Wi-Fi | "Settings" |
+| P15 | While installing | Only the pulsing pebble and the bar with the time left; no subtitle, no note |
+| P16 | Text in the erase alert | "All files on Internal disk (512 GB), such as documents, photos and Windows, will be deleted. This cannot be undone." |
+| P17 | Failure | "An error occurred while copying files to Internal disk. You can try again, or save the log for a bug report." The technical line small below |
+| P18 | Done | "The computer restarts when the installation media is removed." |
+| P19 | Failure button | "Save log" |
+| P20 | First item of the pebble menu | "Try R5 without installing" |
+| P21 | Disk row in the overview | "Internal disk · 512 GB · Windows", the same as the disk card (no "Windows will be erased": the choice and the alert say it) |
+| P22 | "How" card with more than one other system | One card with every name: "Install next to Windows and Ubuntu"; the line under it "Keeps Windows, Ubuntu and their files, and makes room for R5." With three or more: "Install next to the other operating systems", the names in the line under it. Names as in B8. Ubuntu's own wording for this case was not found in a source |
+| P23 | Whose room R5 takes, with two or more systems | Chosen on the disk screen: a card per system with its free space. Free space without a system comes first; otherwise the one with the most free space is chosen in advance, with the share bar (64 GB) under it |
+
+The password hint comes from `BPasswordStrengthBar::HintFor()` (`distro/ui/PasswordControl.cpp:644-650`), not from the installer.
+
+## 14. Boot menu texts (owner, 7 Dec 2026)
+
+Haiku's own loader says "Welcome to the / Haiku Boot Loader" with a copyright line (`haiku/src/system/boot/platform/generic/text_menu.cpp:226-233`); GRUB and Windows Boot Manager choose with the arrow keys and count down (their exact lines were not confirmed in a source).
+
+| # | Where | Text |
+|---|---|---|
+| B1 | Top | "Choose an operating system" (no product name, no copyright line) |
+| B2 | Help line | "Use the arrow keys to choose, then press Enter." |
+| B3 | Countdown (another system on the disk) | "<default> starts in 5 seconds", with the name of the default system (B7) |
+| B4 | Main menu | Three lines: "R5 Operating System", one line per other system found (B8), in their place "Windows" in the mockup, "Advanced options…". Haiku today has two separate submenus, "Select boot volume/state" and "Select safe mode options" (`haiku/src/system/boot/loader/menu.cpp:1630-1634`); R5 puts them under one entry, as Ubuntu's GRUB puts older versions and recovery mode under "Advanced options" |
+| B5 | Advanced options | "R5 Operating System, previous state…", "Safe mode", "Safe mode options…", "Debug options…", "Back". Safe mode starts at once; the options submenu keeps Haiku's safe mode and debug items |
+| B6 | Choosing the default | Its own step after Disk, only when R5 is installed next to another system: one card per system found, R5 included; you pick which starts by default. Title: "Choose a default operating system", as on the page of the same name in Windows' boot menu |
+| B7 | Chosen in advance | The system that started until now stays the default; R5 is chosen in the menu |
+| B8 | Names | From the firmware's `Boot####` entry ("Windows Boot Manager", "ubuntu"), with a tidy form for known names: "Windows", "Ubuntu". Unknown names are shown as they are. The same name is used in "Install next to …" (T4, P3) |
+| B9 | Changing it later | In Settings, under System, behind the lock: [#4992](https://github.com/r5-operating-system/r5os/issues/4992) |
+
+Not only Windows (owner, 7 Dec 2026): the boot menu and the default work for every system with a UEFI loader (Windows, Ubuntu, …). Starting one needs the same new loader code as Windows (`LoadImage`/`StartImage`, step 5). Installing next to Ubuntu needs ext4 shrinking, a different tool from NTFS shrinking; like next to Windows it stays gray in the first version.
