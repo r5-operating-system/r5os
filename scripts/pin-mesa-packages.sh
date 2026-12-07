@@ -18,6 +18,27 @@ OUT="$DL/r5-haikuports.repo"
 . "$ROOT/scripts/r5-packages.sh"
 mkdir -p "$DL"
 
+# Write a repository file or package only when its content differs, so its
+# time stays. Every package's -package-info depends on r5-haikuports.repo
+# (PackageRules, UpdatePackageInfoRequires) and the image on the R5
+# packages, so a rewrite with the same bytes remade all 10 system packages
+# and the image on every build (7 Dec 2026). A real change still gets a new
+# time and is built again.
+# package_repo leaves hpkg_repo_header.reserved1 (bytes 45 to 48)
+# uninitialized, so two writes of the same repository differ only there;
+# those four bytes are not compared.
+r5_replace_if_changed() {
+	if [[ -f "$2" ]] && [[ "$(stat -c %s "$1")" == "$(stat -c %s "$2")" ]] \
+			&& cmp -l "$1" "$2" | awk '$1 < 45 || $1 > 48 { d = 1 } END { exit d }'; then
+		rm -f "$1"
+	else
+		mv -f "$1" "$2"
+	fi
+}
+r5_copy_if_changed() {
+	cmp -s "$1" "$2" || cp -f "$1" "$2"
+}
+
 # HaikuPorts current supplies these newer security-update binaries before the
 # stable build-packages collection is regenerated. Fetch exact files by hash;
 # the solver still sees them as Haiku Project packages, not R5 packages.
@@ -50,7 +71,7 @@ if [[ "${#needed[@]}" -eq 0 ]]; then
 fi
 for name in "${needed[@]}"; do
 	src="$(r5_pkg_fetch "$name")" || exit 1
-	cp -f "$src" "$DL/$name"
+	r5_copy_if_changed "$src" "$DL/$name"
 done
 
 # r5servo keeps its own pin (Aomi part 2); the local Servo build output is
@@ -64,7 +85,7 @@ if r5_pkg_hash_ok "$r5servo_local" "$R5SERVO_SHA256" \
 	cp -f "$r5servo_local" "$R5_PKG_CACHE/$R5SERVO_PKG"
 fi
 src="$(r5_pkg_fetch "$R5SERVO_PKG" "$R5SERVO_SHA256" "$R5SERVO_URL")" || exit 1
-cp -f "$src" "$DL/$R5SERVO_PKG"
+r5_copy_if_changed "$src" "$DL/$R5SERVO_PKG"
 needed+=("$R5SERVO_PKG")
 
 # Skia is build-only: app_server links the staging tree of
@@ -301,7 +322,7 @@ if [[ -f "$CACHE" ]]; then
 		| grep -v -E '^(libsdl2|libsdl2_devel|libsdl3|libsdl3_devel)-' \
 		| grep -v -E '^(openssl3|openssl3_devel|zstd|zstd_bin|zstd_devel|openssh|libedit|libedit_devel)-' \
 		> "$list"
-	cat > "$DL/r5-haikuports.repo.info" <<'EOF'
+	cat > "$DL/r5-haikuports.repo.new.info" <<'EOF'
 name HaikuPorts-BuildPackages
 vendor "Haiku Project"
 summary "The HaikuPorts/Build-Packages repository"
@@ -313,7 +334,9 @@ EOF
 	for name in "${hpinned[@]}"; do
 		echo "$name" >> "$list"
 	done
-	"$REPO_TOOL" update -C "$DL" -q -t "$CACHE" "$OUT" "$list"
+	# package_repo update reads the info next to its output file.
+	"$REPO_TOOL" update -C "$DL" -q -t "$CACHE" "$OUT.new" "$list"
+	r5_replace_if_changed "$OUT.new" "$OUT"
 else
 	# The extracted repository cache is not always on disk. The repo file
 	# from the last successful pin still lists every other package, so
@@ -342,7 +365,7 @@ EOF
 		done
 		updated="$DL/r5-haikuports.repo.new"
 		"$REPO_TOOL" update -C "$DL" -q -t "$OUT" "$updated" "$list"
-		mv -f "$updated" "$OUT"
+		r5_replace_if_changed "$updated" "$OUT"
 	fi
 fi
 rm -f "$list"
@@ -365,7 +388,7 @@ for name in "${needed[@]}"; do
 done
 "$REPO_TOOL" create -q "$DL/r5-opengl.repo.info" "${r5pkgs[@]}"
 # create always writes a file named "repo" next to the info file.
-mv -f "$DL/repo" "$DL/r5-opengl.repo"
+r5_replace_if_changed "$DL/repo" "$DL/r5-opengl.repo"
 echo "repo $OUT"
 echo "repo $DL/r5-opengl.repo"
 "$REPO_TOOL" list -f "$OUT" | grep -E 'mesa|libglvnd|llvm21' || echo "no mesa 22 in haikuports cache"
