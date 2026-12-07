@@ -601,9 +601,8 @@ AppGroupView::_DrawR5(BRect updateRect)
 	float edge = fCollapsed ? c.top : c.bottom;
 	StrokeLine(BPoint(c.left, edge), mid);
 	StrokeLine(mid, BPoint(c.right, edge));
-	StrokeLine(fCloseRect.LeftTop(), fCloseRect.RightBottom());
-	StrokeLine(fCloseRect.LeftBottom(), fCloseRect.RightTop());
 	PopState();
+	draw_close_cross(this, fCloseRect, look.header, alpha);
 }
 
 

@@ -23,6 +23,7 @@ The R5Book (`docs/r5book/index.html`) shows each part with a picture, what it is
 | `libr5spell.so` | `<R5Spelling.h>` | `distro/spelling` | The Spelling Kit (`namespace BSpellingKit`): `BSpellChecker` (check a word, suggestions, the next misspelt word in a text, the menu items of a spelling menu), `BHyphenator` (where a word may be broken), the personal dictionary and the wavy underline. R5's own, MIT, from the documented Hunspell and TeX pattern formats; the dictionaries are data in the haiku package. Both images. Writan uses it. See "Spelling Kit" below |
 | `libr5security.so` | `<R5Security.h>` | `distro/security` | The Security Kit (`namespace BSecurityKit`): `BSecureBuffer` (secret memory wiped on clear/free), `BRandom` (cryptographic random bytes), `BPasswordHash` (Argon2id key derivation and PHC password hashes), and `BSealedData` (XChaCha20-Poly1305 authenticated encryption in the `R5SD` format). R5's own C++ wrapper (MIT) over unmodified Monocypher 4.0.2 (CC0-1.0). Both images. See "Security Kit" below |
 | `libr5archive.so` | `<R5Archive.h>` | `distro/archive` | The Archive Kit (`namespace BArchiveKit`): `BArchive` and `BArchiveEntry` (read an archive), `BArchiveWriter` (make one), `BArchiveRoster` (the installed formats and the choices of Settings, Archives), and `r5_archive_mount()` (open an archive as a read-only folder). Formats are add-ons in `add-ons/ArchiveReaders`; zip is the first. R5's own, MIT. Both images. It links `libr5admin.so` for the mount request. See "Archive Kit" below |
+| `libr5storage.so` | `<R5Storage.h>` | `distro/storage` | A person's folders that `find_directory()` has no constant for: `r5_find_documents_directory()`. R5's own, MIT. Both images. It links `libbe` only. Writan and the PDF printer use it. See "Storage calls" below |
 
 `scripts/apply-icons.py` and `scripts/apply-r5ui.py` copy the sources into the Haiku tree, copy the header to `headers/os/interface/`, and add the library to the regular image and the minimum image. On a running system the files are `/system/lib/libr5icons.so` and `/system/lib/libr5ui.so`. The soname is the file name, with no version suffix, the same way `libbe.so` is named.
 
@@ -656,6 +657,25 @@ fWriter->Finish();
 
 When the writer made the file itself (the constructors with a folder or a path), `Finish()` gives it the format's type (`archive_format_info::mime_type`, `BNodeInfo::SetType()`), so Tracker opens a new archive as a folder at once; a `.tar.gz` gets the type of a `.gz` (`application/x-gzip`), which Tracker then opens by its contents. With a `BPositionIO` the program sets the type itself. The writer cleans a path as a reader does: it drops a `/` in front (`/a/b` is stored as `a/b`), and refuses a path with `..` (`B_NOT_ALLOWED`) and an empty one or a bare `/` (`B_BAD_VALUE`). A link to an absolute path or out of the archive is written, but `BArchive` does not give it back (see above). `distro/tests/archive/archive_writer_test.cpp`, run by `scripts/archive-writer-guest.sh`, writes a tree into every writable format and reads it back.
 
+## Storage calls
+
+`libr5storage.so` (header `<R5Storage.h>`, source `distro/storage`; added 7 Dec 2026) finds a person's folders that Haiku's `find_directory()` has no constant for. R5's own code, MIT. It links `libbe` only. Both images. The shape is `find_directory()`: a `BPath` to fill, `create` to make a missing folder, a `status_t`.
+
+What was checked first (`AGENTS.md`, LibR5): `find_directory()` has `B_USER_DIRECTORY` and the config folders, but no Documents. No R5 library had a call for it; the PDF printer and Writan each needed one. The owner chose a library of its own (7 Dec 2026) instead of `libr5admin.so` or `libr5ui.so`, so a program that only wants a folder links nothing else.
+
+| C call | What it does |
+|---|---|
+| `r5_find_documents_directory(BPath* path, bool create = false, uid_t user = R5_CURRENT_USER)` | Added 7 Dec 2026. `path` gets `Documents` in a person's home. Without `user` that is the home of the person the program runs as, from `find_directory(B_USER_DIRECTORY)` (`/boot/home` for the administrator, `/boot/home/users/<name>` for a standard person). With a uid it is the home in that account's passwd entry, for a service that works for someone, such as the PDF printer in print_server; then the home and Documents must belong to that uid once they are open, else `B_PERMISSION_DENIED`. With `create`, a missing Documents is made, mode 0700 like the one Users & Accounts makes, and with a uid it gets that uid and its group. Without `create` a missing folder is `B_ENTRY_NOT_FOUND`. When Documents is a link, `path` is the folder it points to. `B_NAME_NOT_FOUND` when the uid has no passwd entry. A service that makes files in the folder opens it and checks the owner again itself, as `SaveToDocuments` does |
+
+```
+Application Example :
+	Example.cpp
+	: be libr5storage.so [ TargetLibstdc++ ]
+	;
+```
+
+`scripts/apply-storage.py` copies `distro/storage` to `src/libs/r5storage`, the header to `headers/os/storage`, and adds the library to both images.
+
 ## Account picture
 
 `r5_avatar_draw(view, circle, icon, highlighted)` in `<R5UI.h>` draws a round plate with a thin ring and the icon in the middle. `highlighted` gives the light accent plate (an administrator, as on Sign in); otherwise the plate is gray and the picture is drawn in gray. Without an icon it draws a plain person outline. `r5_avatar_icon_side(circleSide)` is the icon size that is drawn pixel for pixel; any other size is filtered. `BUserCard`, `BUserListItem` and the Sign in window use it.
@@ -669,7 +689,7 @@ r5_avatar_draw(this, BRect(0, 0, 43, 43), people, true);
 
 ## Replace a file
 
-`r5_replace_file(path, data, size)` in `<R5UI.h>` (30 Nov 2026) writes `size` bytes to an absolute `path`. It writes a temporary file beside it (`path` + `.tmp`) with `BFile`, calls `BNode::Sync()`, then `BEntry::Rename()` onto `path`, which replaces a file that is already there. On any failure the temporary file is removed and `path` is left as it was. `data` may be NULL only when `size` is 0. The new file is mode 0644.
+`r5_replace_file(path, data, size)` in `<R5UI.h>` (30 Nov 2026) writes `size` bytes to an absolute `path`. It writes a temporary file beside it (`path` + `.tmp`), syncs it, then renames it onto `path`, which replaces a file that is already there. On any failure the temporary file is removed and `path` is left as it was. `data` may be NULL only when `size` is 0. The new file is mode 0644 and belongs to the caller. Since 7 Dec 2026 the work is done by `r5_admin_replace_file()` in `libr5admin.so` ("Admin requests"), which a program without a user interface calls directly with its own mode and owner.
 
 `r5_replace_file_typed(path, data, size, mimeType)` (7 Dec 2026) does the same and sets `mimeType` as the `BEOS:TYPE` of the temporary file before the rename, so the file never shows up in Tracker without its type. `B_BAD_VALUE` for a NULL or empty `mimeType`. Writan saves with it.
 
@@ -682,7 +702,7 @@ status_t status = r5_replace_file(
 	text, strlen(text));
 ```
 
-Users: Virtual memory, Notifications, the Settings storage of a page, and the driver settings in `libr5ui`.
+Users: Virtual memory, Notifications, the Settings storage of a page, the driver settings in `libr5ui`, Connections, Writan and Quick preview's window place.
 
 ## Administrator lock
 
@@ -742,6 +762,10 @@ Since November 2026 every one of these calls reaches Login through `r5_admin_sen
 | `BAdminKit::BAdminRequest` | Added 2 Dec 2026 (the administrator prompt), at the end of `<R5Admin.h>`. A program asks the person at the screen whether it may change the computer, in the style of `BAlert::Go()`. `BAdminRequest(reason)`: one short sentence in the program's words, shown under "Wants to:". `Go(timeout)` waits (from a thread of its own, never a window's): `B_OK` for Yes (at once for uid 0 or a program that already has a Yes), `B_CANCELED` for No, `B_NOT_ALLOWED` when this program may not ask (not on the shown desktop, the guest, a locked screen), `B_TIMED_OUT`. `Go(BInvoker*)` asks in a thread and sends the invoker's message with int32 `"status"`, then deletes the invoker. Login shows the question on its own desktop (uid 0) over a dimmed picture of the screen (blurred in the GPU mode); an administrator answers Yes or No, a standard account picks an administrator and types that password. A program in an installed system package shows "Verified publisher" and the package vendor; any other program "Publisher: Unknown", with an orange band and No as the default. No answer in two minutes is No. A Yes is a grant for that team until it quits, or until lock, switch user, log out or relock. Protocol on Login's admin port: `'r5ev'` (string `"reason"`; replies `"error"` `B_OK`, or `B_WOULD_BLOCK` with int32 `"ticket"`), then `'r5es'` with the ticket every 250 ms until the answer; only the team that asked gets it |
 | `r5_admin_verify_password(userName, password)` | Added 2 Dec 2026 (#4786), at the end of `<R5Admin.h>`. The single password-verification rule shared by Login and `sudo_server`. Checks `/etc/passwd` and `/etc/shadow` (Argon2id via `BSecurityKit::BPasswordHash::Verify()`, or legacy scrypt/DES via `crypt()` with constant-time compare). An empty password is accepted only on the live medium (`/boot/system/settings/r5-live-medium`, root-owned) when no password is set. Locked accounts (`!` or `*`) are refused. Sleeps one second on failure. Never logs the password |
 | `r5_admin_new_input_filter()` | Added 2 Dec 2026 (#4786), at the end of `<R5Admin.h>`. Returns a `BMessageFilter` (caller owns it, for `BWindow::AddCommonFilter()`) that refuses scripting messages (`HasSpecifiers()`), accepts `B_MOUSE_DOWN` only while a real mouse button is held down over the deepest hit view, and accepts Enter/Space `B_KEY_DOWN` only while that physical key is held down on the focused view. Shared by Login's administrator prompt (`ElevationWindow`), Safe mode password reset window, and `keystore_server`'s `AppAccessRequestWindow` |
+| `r5_admin_active_session(login)` | Added 7 Dec 2026 (reuse audit W49), at the end of `<R5Admin.h>`. The login name of the person whose desktop is shown, from Login's `/boot/system/settings/r5-desktop-session` (the first line). The file counts only when it is a regular file owned by uid 0 that group and others cannot write; it is opened with `O_NOFOLLOW` and checked with `fstat()`. `B_OK`; `B_ENTRY_NOT_FOUND` when nobody is shown; `B_NOT_ALLOWED` when the file is not safe to trust. It never calls `getpwnam()`, so the registrar may use it. Login, `r5-desktop`, the registrar, `debug_server`, `mount_server` and the Bluetooth audio add-on read the file only through it. `libbe` (the MIME database location) cannot link this library and makes the same checks itself |
+| `r5_admin_signed_in_sessions(logins)` | Added 7 Dec 2026, at the end. Everyone who is signed in, shown or hidden, from `/boot/system/settings/r5-desktop-sessions`: one login name per string, in file order, without empty lines or repeats; the same file checks. Returns the count, 0 when nobody is signed in or the file is not safe |
+| `r5_admin_replace_file(path, data, size, mode, uid, gid, mimeType)` | Added 7 Dec 2026, at the end. Replaces the file at the absolute `path` in one step, for programs and kits without a user interface (`net_server`, `libr5archive`, Login). A leftover `path.tmp` is removed, a new one is made with `O_CREAT \| O_EXCL \| O_NOFOLLOW` (so a link put there is never followed), written, given `mode`, the owner `uid`:`gid` (`(uid_t)-1`, the default, keeps the caller's; through `r5_admin_set_owner()`) and, with `mimeType`, that `BEOS:TYPE`; then `fsync()` and `rename()` onto `path`. On any error `path.tmp` is removed and `path` is unchanged. `data` may be NULL only when `size` is 0. libr5ui's `r5_replace_file()` and `r5_replace_file_typed()` are built on it |
+| `r5_admin_in_admin_group(login)` | Added 7 Dec 2026, at the end. True when `login` is a member of group `admin` (`getgrnam_r()`, safe from any thread). Not the same as allowed to change the machine now: that is `r5_admin_sender_elevated()`. `r5_admin_sender_allowed()` and `sudo_server` use it |
 
 Services: Login (accounts, unlock, relock, clock, time zone, driver blocking and driver settings; its normal messenger only answers the query) and bluetooth_server (`BT_MSG_R5_SET_RADIO`, administrator or grant; `BT_MSG_R5_AUDIO_*`, uid 0) and the power service (`kMsgPowerSetSettings`, through `BPowerRoster::SetSettings()`). Since 2 Dec 2026 they take a change only from uid 0 or a team with a grant (`r5_admin_sender_elevated()`), and Login also answers the administrator prompt (`'r5ev'`, `'r5es'`). The R5Book page is `docs/r5book/admin-kit.html`.
 
@@ -863,6 +887,14 @@ Link `libr5ui.so`. `r5-effects-test theme list|get`, `theme <name> [light|dark]`
 `libr5icons.so`, `<R5Icons.h>`, added 4 Dec 2026 (Tracker 2027): `BBitmap* r5_file_thumbnail_bitmap(const char* path, float side)` returns a file's stored thumbnail as a square bitmap, or `NULL` when there is none (show `r5_file_icon_bitmap()` then); `status_t r5_file_set_thumbnail(const char* path, const BBitmap* bitmap)` stores one, in Haiku's `Media:Thumbnail` attributes or, on a disk without attributes, in `~/config/cache/thumbnails`. `docs/ICONS.md`, "Thumbnails". Added 7 Dec 2026: `bool r5_bitmap_has_visible_pixel(const BBitmap* bitmap)` is false for a picture that draws as nothing (no bitmap, or `B_RGBA32` with every alpha at 0), so it is not stored or shown as a thumbnail.
 
 Added 7 Dec 2026: `BBitmap* r5_bitmap_icon_scaled(const BBitmap* bitmap, float side)` scales any bitmap to a square `B_RGBA32` bitmap of `side` pixels, in proportion and centred, on the CPU; the caller owns it. `R5_TRANSLATOR_EXT_MAX_SIDE` (`"r5:max_side"`, `int32`) is an `ioExtension` field that asks a translator that draws at any size (the PDF translator) for a picture no larger than that; other translators ignore it. `docs/ICONS.md`, "Thumbnails".
+
+Added 7 Dec 2026 (reuse audit W49), at the end of `<R5Icons.h>`:
+
+| Call | What it does |
+|---|---|
+| `r5_translator_write_bitmap(bitmap, target)` | For a translator that makes a picture: writes `bitmap` to `target` as `B_TRANSLATOR_BITMAP`, through `BBitmapStream`. The caller keeps and deletes `bitmap`. `B_BAD_VALUE` for a NULL or invalid bitmap or target; `B_IO_ERROR` when the target takes less. The PDF, video frame, ODT and DOCX translators use it |
+| `r5_media_length_string(length, buffer, bufferSize)` | The length of a song or a film as a player shows it: `M:SS`, or `H:MM:SS` from one hour, rounded to the nearest second. Writes into `buffer` and returns it, like Haiku's `string_for_size()`. Video thumbnails and Quick preview use it |
+| `r5_thumbnail_cache_directory(path, create)` | `~/config/cache/thumbnails` of the person running the program; with `create` the folder is made, mode 0700. The thumbnail store and the thumbnail helper use it |
 
 ## Level glyphs
 

@@ -975,23 +975,10 @@ read_home_owner(uid_t& uid)
 static status_t
 write_home_owner(uid_t uid)
 {
-	BString temporary;
-	temporary.SetToFormat("%s.new", kHomeOwnerPath);
-	unlink(temporary.String());
-	int fd = open(temporary.String(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC,
-		0644);
-	if (fd < 0)
-		return errno;
 	char line[32];
 	int length = snprintf(line, sizeof(line), "%ld\n", (long)uid);
-	bool ok = write(fd, line, length) == length && fsync(fd) == 0;
-	close(fd);
-	if (!ok || rename(temporary.String(), kHomeOwnerPath) != 0) {
-		status_t status = errno != 0 ? errno : B_IO_ERROR;
-		unlink(temporary.String());
-		return status;
-	}
-	return B_OK;
+	return r5_admin_replace_file(kHomeOwnerPath, line, (size_t)length, 0644,
+		0, 0);
 }
 // SPDX-SnippetEnd
 
@@ -1562,18 +1549,12 @@ write_desktop_session(const char* login)
 	ensure_private_trash(home.String(), uid, gid);
 	ensure_user_mime_db(home.String(), uid, gid);
 
-	FILE* file = fopen(kSessionPath, "w");
-	if (file == NULL)
-		return errno;
-	if (fprintf(file, "%s\n", name) < 0) {
-		fclose(file);
-		unlink(kSessionPath);
-		return EIO;
-	}
-	if (fclose(file) != 0)
-		return errno;
-	if (chmod(kSessionPath, 0600) != 0 || chown(kSessionPath, 0, 0) != 0)
-		return errno;
+	BString sessionLine(name);
+	sessionLine << '\n';
+	status_t sessionStatus = r5_admin_replace_file(kSessionPath,
+		sessionLine.String(), sessionLine.Length(), 0600, 0, 0);
+	if (sessionStatus != B_OK)
+		return sessionStatus;
 
 	lock_private_homes();
 	ensure_shared_folder();
@@ -1972,68 +1953,19 @@ write_sessions_list(const BStringList& names)
 		return B_OK;
 	}
 
-	BString tmpPath;
-	tmpPath.SetToFormat("%s.tmp", kSessionsListPath);
-	int fd = open(tmpPath.String(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW,
-		0600);
-	if (fd < 0)
-		return errno;
-	fchmod(fd, 0600);
-	fchown(fd, 0, 0);
-	FILE* file = fdopen(fd, "w");
-	if (file == NULL) {
-		int err = errno;
-		close(fd);
-		unlink(tmpPath.String());
-		return err;
-	}
-	for (int32 i = 0; i < names.CountStrings(); i++) {
-		if (fprintf(file, "%s\n", names.StringAt(i).String()) < 0) {
-			fclose(file);
-			unlink(tmpPath.String());
-			return EIO;
-		}
-	}
-	int flushErr = (fflush(file) != 0) ? errno : 0;
-	int syncErr = (flushErr == 0 && fsync(fileno(file)) != 0) ? errno : 0;
-	int closeErr = (fclose(file) != 0) ? errno : 0;
-	int ioErr = flushErr != 0 ? flushErr : (syncErr != 0 ? syncErr : closeErr);
-	if (ioErr != 0) {
-		unlink(tmpPath.String());
-		return ioErr;
-	}
-	if (rename(tmpPath.String(), kSessionsListPath) != 0) {
-		int err = errno;
-		unlink(tmpPath.String());
-		return err;
-	}
-	return B_OK;
+	BString text;
+	for (int32 i = 0; i < names.CountStrings(); i++)
+		text << names.StringAt(i) << '\n';
+	return r5_admin_replace_file(kSessionsListPath, text.String(),
+		text.Length(), 0600, 0, 0);
 }
 
 
 int32
 list_signed_in_sessions(BStringList& names)
 {
-	names.MakeEmpty();
-	struct stat st;
-	if (lstat(kSessionsListPath, &st) == 0 && S_ISREG(st.st_mode)
-		&& st.st_uid == 0) {
-		FILE* file = fopen(kSessionsListPath, "r");
-		if (file != NULL) {
-			char line[128];
-			while (fgets(line, sizeof(line), file) != NULL) {
-				size_t len = strlen(line);
-				while (len > 0 && (line[len - 1] == '\n'
-					|| line[len - 1] == '\r' || line[len - 1] == ' ')) {
-					line[--len] = '\0';
-				}
-				if (len > 0 && !names.HasString(line))
-					names.Add(line);
-			}
-			fclose(file);
-		}
-	}
-	return names.CountStrings();
+	// read by libr5admin, with the root-owner checks every reader uses
+	return r5_admin_signed_in_sessions(names);
 }
 
 
@@ -2075,17 +2007,12 @@ set_active_session(const char* login)
 	if (pwd == NULL || strcmp(pwd->pw_name, login) != 0 || pwd->pw_uid == 0)
 		return ENOENT;
 
-	FILE* file = fopen(kSessionPath, "w");
-	if (file == NULL)
-		return errno;
-	if (fprintf(file, "%s\n", login) < 0) {
-		fclose(file);
-		return EIO;
-	}
-	if (fclose(file) != 0)
-		return errno;
-	chmod(kSessionPath, 0600);
-	chown(kSessionPath, 0, 0);
+	BString line(login);
+	line << '\n';
+	status_t status = r5_admin_replace_file(kSessionPath, line.String(),
+		line.Length(), 0600, 0, 0);
+	if (status != B_OK)
+		return status;
 
 	// Q4: Shared belongs to the administrator whose desktop is shown.
 	if (!is_guest_account(login) && is_admin_user(pwd))
@@ -2279,23 +2206,9 @@ set_disabled(const char* name, bool disable, BString& error)
 status_t
 signed_in_name(BString& name)
 {
-	name = "";
-	FILE* file = fopen(kSessionPath, "r");
-	if (file == NULL)
+	// read by libr5admin, with the root-owner checks every reader uses
+	if (r5_admin_active_session(name) != B_OK)
 		return B_ENTRY_NOT_FOUND;
-	char line[64];
-	if (fgets(line, sizeof(line), file) == NULL) {
-		fclose(file);
-		return B_ENTRY_NOT_FOUND;
-	}
-	fclose(file);
-	size_t length = strlen(line);
-	while (length > 0 && (line[length - 1] == '\n' || line[length - 1] == '\r'
-			|| line[length - 1] == ' '))
-		line[--length] = '\0';
-	if (line[0] == '\0')
-		return B_ENTRY_NOT_FOUND;
-	name = line;
 	return B_OK;
 }
 
@@ -3444,39 +3357,9 @@ handle_admin_message(BMessage* request, BMessage& reply)
 				break;
 			}
 
-			BString tmpPath(fullPath);
-			tmpPath << ".tmp";
-			int fd = open(tmpPath.String(),
-				O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0644);
-			if (fd < 0) {
-				status = errno;
-				break;
-			}
-			status = B_OK;
-			ssize_t written = 0;
-			while (written < size) {
-				ssize_t chunk = write(fd,
-					static_cast<const uint8*>(data) + written,
-					(size_t)(size - written));
-				if (chunk <= 0) {
-					status = chunk < 0 ? errno : B_IO_ERROR;
-					break;
-				}
-				written += chunk;
-			}
-			if (status == B_OK && fsync(fd) != 0)
-				status = errno;
-			if (status == B_OK) {
-				fchown(fd, 0, 0);
-				fchmod(fd, 0644);
-			}
-			close(fd);
-			if (status == B_OK) {
-				if (rename(tmpPath.String(), fullPath.String()) != 0)
-					status = errno;
-			}
-			if (status != B_OK)
-				unlink(tmpPath.String());
+			// root's own file, 0644, written beside it and renamed
+			status = r5_admin_replace_file(fullPath.String(), data,
+				(size_t)size, 0644, 0, 0);
 			break;
 		}
 		default:

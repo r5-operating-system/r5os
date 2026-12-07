@@ -20,10 +20,11 @@
 // SPDX-License-Identifier: MIT
 #include <LaunchRoster.h>
 #include <MessagePrivate.h>
+#include <R5Admin.h>
+#include <StringList.h>
 #include <fcntl.h>
 #include <pwd.h>
 #include <stdlib.h>
-#include <sys/stat.h>
 #include <unistd.h>
 // SPDX-SnippetEnd
 #include <Message.h>
@@ -715,32 +716,18 @@ Registrar::_HandleShutDown(BMessage *request)
 	uid_t senderUid = 0;
 	bool verified = VerifiedSenderUID(request, &senderUid);
 	if (!verified || senderUid != 0) {
-		struct stat st;
-		const char* sessionsPath = "/boot/system/settings/r5-desktop-sessions";
-		if (lstat(sessionsPath, &st) == 0 && S_ISREG(st.st_mode)
-			&& st.st_uid == 0) {
-			FILE* file = fopen(sessionsPath, "r");
-			if (file != NULL) {
-				char line[128];
-				while (fgets(line, sizeof(line), file) != NULL) {
-					size_t len = strlen(line);
-					while (len > 0 && (line[len - 1] == '\n'
-						|| line[len - 1] == '\r' || line[len - 1] == ' ')) {
-						line[--len] = '\0';
-					}
-					if (len == 0)
-						continue;
-					if (!verified) {
-						error = B_PERMISSION_DENIED;
-						break;
-					}
-					struct passwd* pwd = getpwnam(line);
-					if (pwd != NULL && pwd->pw_uid != senderUid) {
-						error = B_PERMISSION_DENIED;
-						break;
-					}
-				}
-				fclose(file);
+		// Login's list, checked to be root's own (libr5admin)
+		BStringList signedIn;
+		r5_admin_signed_in_sessions(signedIn);
+		for (int32 i = 0; i < signedIn.CountStrings(); i++) {
+			if (!verified) {
+				error = B_PERMISSION_DENIED;
+				break;
+			}
+			struct passwd* pwd = getpwnam(signedIn.StringAt(i).String());
+			if (pwd != NULL && pwd->pw_uid != senderUid) {
+				error = B_PERMISSION_DENIED;
+				break;
 			}
 		}
 	}

@@ -25,9 +25,11 @@
 #include <StringFormat.h>
 #include <StringView.h>
 
+#include <R5IconView.h>
 #include <R5Icons.h>
 #include "StatusWindow.h"
 #include <StringForSize.h>
+#include <StripeView.h>
 
 #include <string.h>
 #include <sys/stat.h>
@@ -44,89 +46,40 @@ static const uint32 kAnswer = 'R5ca';
 static const float kPictureSide = 48;
 
 
-// The stripe at the left with the warning icon, as BAlert draws it.
-class ConflictStripeView : public BView {
-public:
-	ConflictStripeView()
-		:
-		BView("stripe", B_WILL_DRAW),
-		fIcon(NULL)
-	{
-		SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-		float width = 5 * be_control_look->DefaultLabelSpacing();
-		SetExplicitMinSize(BSize(width, B_SIZE_UNSET));
-		SetExplicitMaxSize(BSize(width, B_SIZE_UNLIMITED));
-
-		fIcon = new(std::nothrow) BBitmap(BRect(BPoint(0, 0),
-			be_control_look->ComposeIconSize(32)), 0, B_RGBA32);
-		if (fIcon != NULL && (fIcon->InitCheck() != B_OK
-				|| BIconUtils::GetSystemIcon("dialog-warning", fIcon)
-					!= B_OK)) {
-			delete fIcon;
-			fIcon = NULL;
-		}
+// The stripe at the left with the warning icon: Haiku's BStripeView
+// (libshared), which draws BAlert's stripe.
+static BView*
+stripe_view()
+{
+	BBitmap icon(BRect(BPoint(0, 0), be_control_look->ComposeIconSize(32)), 0,
+		B_RGBA32);
+	if (icon.InitCheck() != B_OK
+		|| BIconUtils::GetSystemIcon("dialog-warning", &icon) != B_OK) {
+		// an empty stripe keeps the layout of the window
+		BView* empty = new BView("stripe", 0);
+		empty->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+		empty->SetExplicitMinSize(BSize(icon.Bounds().Width(), B_SIZE_UNSET));
+		return empty;
 	}
-
-	virtual ~ConflictStripeView()
-	{
-		delete fIcon;
-	}
-
-	virtual void Draw(BRect updateRect)
-	{
-		BRect stripe = Bounds();
-		stripe.right = 5 * be_control_look->DefaultLabelSpacing() - 1;
-		SetHighColor(tint_color(ViewColor(), B_DARKEN_1_TINT));
-		FillRect(stripe);
-		if (fIcon != NULL) {
-			float spacing = be_control_look->DefaultLabelSpacing();
-			SetDrawingMode(B_OP_ALPHA);
-			SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-			DrawBitmap(fIcon, BPoint(stripe.right - fIcon->Bounds().Width()
-				- spacing / 2, 2 * spacing));
-			SetDrawingMode(B_OP_COPY);
-		}
-	}
-
-private:
-	BBitmap*	fIcon;
-};
+	return new BStripeView(icon);
+}
 
 
-// The picture of one file: its thumbnail, or its icon.
-class ConflictPictureView : public BView {
-public:
-	ConflictPictureView(const char* path)
-		:
-		BView("picture", B_WILL_DRAW),
-		fPicture(NULL)
-	{
-		SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-		float side = be_control_look->ComposeIconSize(kPictureSide).Width()
-			+ 1;
-		SetExplicitSize(BSize(side - 1, side - 1));
-		fPicture = r5_file_thumbnail_bitmap(path, side);
-		if (fPicture == NULL)
-			fPicture = r5_file_icon_bitmap(path, side);
-	}
-
-	virtual ~ConflictPictureView()
-	{
-		delete fPicture;
-	}
-
-	virtual void Draw(BRect updateRect)
-	{
-		if (fPicture == NULL)
-			return;
-		SetDrawingMode(B_OP_ALPHA);
-		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-		DrawBitmap(fPicture, BPoint(0, 0));
-	}
-
-private:
-	BBitmap*	fPicture;
-};
+// The picture of one file: its thumbnail, or its icon, shown 1:1 by
+// BAppearanceKit::BIconView (libr5ui).
+static BView*
+picture_view(const char* path)
+{
+	float side = be_control_look->ComposeIconSize(kPictureSide).Width() + 1;
+	BBitmap* picture = r5_file_thumbnail_bitmap(path, side);
+	if (picture == NULL)
+		picture = r5_file_icon_bitmap(path, side);
+	// the view keeps its own copy
+	BAppearanceKit::BIconView* view
+		= new BAppearanceKit::BIconView("picture", picture);
+	delete picture;
+	return view;
+}
 
 
 static BString
@@ -171,7 +124,7 @@ file_row(const BEntry& entry, const char* where, bool newer)
 
 	BView* row = new BView("file", 0);
 	BLayoutBuilder::Group<>(row, B_HORIZONTAL)
-		.Add(new ConflictPictureView(path.Path()))
+		.Add(picture_view(path.Path()))
 		.AddGroup(B_VERTICAL, 0)
 			.AddGroup(B_HORIZONTAL)
 				.Add(place)
@@ -248,7 +201,7 @@ ConflictAlert::ConflictAlert(const BEntry& incoming, const BEntry& existing,
 	float spacing = be_control_look->DefaultItemSpacing();
 	BGroupLayout* text;
 	BLayoutBuilder::Group<>(this, B_HORIZONTAL, 0)
-		.Add(new ConflictStripeView())
+		.Add(stripe_view())
 		.AddGroup(B_VERTICAL, spacing)
 			.GetLayout(&text)
 			.SetInsets(spacing)

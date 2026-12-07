@@ -25,6 +25,7 @@
 #include <sys/stat.h>
 
 #include <MessageRunner.h>
+#include <StringList.h>
 // SPDX-SnippetEnd
 
 #include <Alert.h>
@@ -87,6 +88,7 @@ static const char* kInitialMountEvent = "initial_volumes_mounted";
 // signs in or is switched to next. A volume of a person who is still signed
 // in stays theirs after a switch. Login names both people in root-owned files.
 
+// watched for changes; read through libr5admin.so
 static const char* kR5SettingsDirectory = "/boot/system/settings";
 static const char* kR5SessionName = "r5-desktop-session";
 static const char* kR5SessionsName = "r5-desktop-sessions";
@@ -94,49 +96,16 @@ static const int32 kR5MaxSignedIn = 64;
 static const uint32 kMsgR5UpdateOwners = 'r5ow';
 
 
-// Reads the first line of a root-owned settings file that others cannot write.
-static bool
-r5_read_session_line(FILE* file, char* login, size_t size)
-{
-	if (fgets(login, size, file) == NULL)
-		return false;
-	size_t length = strlen(login);
-	while (length > 0 && (login[length - 1] == '\n'
-		|| login[length - 1] == '\r' || login[length - 1] == ' ')) {
-		login[--length] = '\0';
-	}
-	return length > 0;
-}
-
-
-static FILE*
-r5_open_session_file(const char* name)
-{
-	BString path;
-	path.SetToFormat("%s/%s", kR5SettingsDirectory, name);
-	struct stat st;
-	if (lstat(path.String(), &st) != 0 || !S_ISREG(st.st_mode)
-		|| st.st_uid != 0 || (st.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
-		return NULL;
-	}
-	return fopen(path.String(), "r");
-}
-
-
 // The person whose desktop is shown. False while nobody is signed in.
+// Login's root-owned files are read by libr5admin.so.
 static bool
 r5_shown_person(uid_t* _uid, gid_t* _gid)
 {
-	FILE* file = r5_open_session_file(kR5SessionName);
-	if (file == NULL)
-		return false;
-	char login[128];
-	bool hasLogin = r5_read_session_line(file, login, sizeof(login));
-	fclose(file);
-	if (!hasLogin)
+	BString login;
+	if (r5_admin_active_session(login) != B_OK)
 		return false;
 
-	struct passwd* pwd = getpwnam(login);
+	struct passwd* pwd = getpwnam(login.String());
 	if (pwd == NULL || pwd->pw_uid < 1000)
 		return false;
 	*_uid = pwd->pw_uid;
@@ -149,17 +118,14 @@ r5_shown_person(uid_t* _uid, gid_t* _gid)
 static int32
 r5_signed_in_people(uid_t* uids, int32 maxCount)
 {
-	FILE* file = r5_open_session_file(kR5SessionsName);
-	if (file == NULL)
-		return 0;
+	BStringList logins;
+	r5_admin_signed_in_sessions(logins);
 	int32 count = 0;
-	char login[128];
-	while (count < maxCount && r5_read_session_line(file, login, sizeof(login))) {
-		struct passwd* pwd = getpwnam(login);
+	for (int32 i = 0; count < maxCount && i < logins.CountStrings(); i++) {
+		struct passwd* pwd = getpwnam(logins.StringAt(i).String());
 		if (pwd != NULL && pwd->pw_uid >= 1000)
 			uids[count++] = pwd->pw_uid;
 	}
-	fclose(file);
 	return count;
 }
 

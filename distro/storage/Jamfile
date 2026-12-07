@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+# libr5storage.so: a person's folders that find_directory() has no constant
+# for (R5Storage.h, docs/LIBR5.md "Storage calls"). Both images install it;
+# Writan and the PDF printer link it. scripts/apply-storage.py copies this
+# folder to src/libs/r5storage.
+SubDir HAIKU_TOP src libs r5storage ;
+
+SharedLibrary [ MultiArchDefaultGristFiles libr5storage.so ] :
+	R5Storage.cpp
+	: be [ TargetLibstdc++ ]
+	;
