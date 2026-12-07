@@ -42,14 +42,37 @@ say start
 note "start $(date), id: $(id)"
 sleep 20
 
+# installer-check is in non-packaged/bin, which the root launch job's PATH
+# does not have: always call it by its full path.
+bin=$(finddir B_SYSTEM_NONPACKAGED_BIN_DIRECTORY 2> /dev/null)
+[ -n "$bin" ] || bin=/boot/system/non-packaged/bin
+check=$bin/installer-check
+if [ ! -x "$check" ]; then
+	note "FAIL installer-check not found at $check"
+	note "done, 1 failed"
+	say "done 1"
+	exit 1
+fi
+note "installer-check: $check"
+
+# installer-check prints a disk as "disk <raw path> (<size>)" with
+# string_for_size(): base 1024, labels KB/MB/GB, up to two decimals in the
+# locale's format, so a 100 GiB test disk is "(100 GB)" or "(100.00 GB)".
+# 64 GB suggested (10^9) is 59.6 of those. In awk, is_size(line) is true
+# for the "disk" line of a disk of <want> GB.
+disk_size_awk='function is_size(line) {
+	return line ~ ("^disk .*\\(" want "([.,]0+)? GB\\)")
+}
+'
+
 # Step 2 of scripts/make-next-to-disks.sh: R5 formats the NTFS partitions
 # (WSL has no mkntfs) and fills them, then unmounts them. No checks.
 if [ -e /boot/home/next-to-prepare ]; then
-	installer-check --no-mount > "$out/prepare-disks.txt" 2>&1
+	"$check" --no-mount > "$out/prepare-disks.txt" 2>&1
 	# The raw device of the disk with that size; a partition is
 	# <raw folder>/<index from 0>.
 	disk_dir() {
-		awk -v want="($1)" '/^disk / && index($0, want) { print $2 }' \
+		awk -v want="$1" "$disk_size_awk"' is_size($0) { print $2 }' \
 			"$out/prepare-disks.txt" | head -1 | sed 's,/raw$,,'
 	}
 	ntfs() {
@@ -77,9 +100,15 @@ if [ -e /boot/home/next-to-prepare ]; then
 		unmount /tmp/next-to-ntfs >> "$out/prepare.txt" 2>&1
 		note "prepare: $2 on $1 filled, unmount exit $?"
 	}
-	windows=$(disk_dir "100.0 GiB")
-	asleep=$(disk_dir "60.0 GiB")
+	windows=$(disk_dir 100)
+	asleep=$(disk_dir 60)
 	note "prepare: windows.img $windows, asleep.img $asleep"
+	if [ -z "$windows" ] || [ -z "$asleep" ]; then
+		note "FAIL prepare: test disks not found (see prepare-disks.txt)"
+		note "done, 1 failed"
+		say "done 1"
+		exit 1
+	fi
 	ntfs "$windows/2" Windows yes ""
 	ntfs "$asleep/1" Windows yes "HIBR"
 	ntfs "$asleep/2" Data no ""
@@ -90,20 +119,20 @@ if [ -e /boot/home/next-to-prepare ]; then
 fi
 
 # Each disk's block, from "disk " to the next "disk ".
-installer-check --no-mount > "$out/next-to-nomount.txt" 2>&1
-installer-check > "$out/next-to.txt" 2>&1
+"$check" --no-mount > "$out/next-to-nomount.txt" 2>&1
+"$check" > "$out/next-to.txt" 2>&1
 note "installer-check exit $?"
 block() {
-	awk -v want="$1" '
+	awk -v want="$1" "$disk_size_awk"'
 		/^disk / { keep = 0 }
-		/^disk / && index($0, want) { keep = 1 }
+		is_size($0) { keep = 1 }
 		keep' "$out/next-to.txt"
 }
 
 # The test disks, told apart by size (100, 60 and 40 GiB).
-block "100.0 GiB" > "$out/windows.txt"
-block "60.0 GiB" > "$out/asleep.txt"
-block "40.0 GiB" > "$out/bitlocker.txt"
+block 100 > "$out/windows.txt"
+block 60 > "$out/asleep.txt"
+block 40 > "$out/bitlocker.txt"
 
 expect "windows: Windows found" "system: Windows (EFI folder \"Microsoft\"" "$out/windows.txt"
 expect "windows: Ubuntu found" "system: Ubuntu (EFI folder \"ubuntu\"" "$out/windows.txt"
@@ -111,7 +140,7 @@ expect "windows: HP folder is no system" "names: Windows and Ubuntu" "$out/windo
 expect "windows: ext4 named" "\"ext4\"" "$out/windows.txt"
 expect "windows: Windows folder seen" "windows-folder" "$out/windows.txt"
 expect "windows: room chosen" "room (chosen): Windows" "$out/windows.txt"
-expect "windows: suggested 64 GB" "suggested 64.0 GB\|suggested 59.6 GiB" "$out/windows.txt"
+expect "windows: suggested 64 GB" "suggested 59[.,]6" "$out/windows.txt"
 expect "windows: verdict possible" "verdict: possible" "$out/windows.txt"
 expect "asleep: hibernated" "hibernated" "$out/asleep.txt"
 expect "asleep: hiberfil header" "hiberfil \"HIBR\"" "$out/asleep.txt"
