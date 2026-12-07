@@ -151,6 +151,8 @@ sleep 3
 say shot race-end
 say "race app_server $(as_team) slow $(grep -c "doesn't respond after 3 s" /var/log/syslog)"
 say "race crash: $(grep -c 'debug_server\|PANIC\|segment violation' /var/log/syslog)"
+grep 'debug_server\|PANIC\|segment violation' /var/log/syslog | head -6 |
+	while IFS= read -r line; do say "race crash-line $line"; done
 
 # 4. the stress tests of #4910: app_quit_stress with the 2048-op blocker
 # (4 at a time, as run 2 of 6 Dec) and with the 256-op blocker (16 at a
