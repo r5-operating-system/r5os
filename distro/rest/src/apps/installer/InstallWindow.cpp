@@ -1300,15 +1300,31 @@ InstallWindow::_AskToErase()
 			_StartInstall(NULL);
 			return;
 		}
-		BString where;
-		where.SetToFormat(B_TRANSLATE("%s on %s"), partition->title.String(),
-			disk->name.String());
-		title.SetToFormat(B_TRANSLATE("Erase %s?"), where.String());
-		text.SetToFormat(B_TRANSLATE("All files on %s (%s) will be deleted. "
-			"This cannot be undone."), where.String(),
-			install_size_string(partition->size).String());
-		consent.SetToFormat(B_TRANSLATE("I understand that everything on %s "
-			"will be erased."), where.String());
+		// The partition is named once, by its own name, or "the partition"
+		// when it has none (owner, 7 Dec 2026): the card titles such as
+		// "Files" would read "All files on Files on ...".
+		if (partition->name.Length() > 0) {
+			title = B_TRANSLATE("Erase \xe2\x80\x9c%partition%\xe2\x80\x9d on "
+				"%disk%?");
+			text = B_TRANSLATE("All files on \xe2\x80\x9c%partition%\xe2\x80\x9d "
+				"on %disk% (%size%) will be deleted. This cannot be undone.");
+			consent = B_TRANSLATE("I understand that everything on "
+				"\xe2\x80\x9c%partition%\xe2\x80\x9d will be erased.");
+		} else {
+			title = B_TRANSLATE("Erase the partition on %disk%?");
+			text = B_TRANSLATE("All files on the partition on %disk% (%size%) "
+				"will be deleted. This cannot be undone.");
+			consent = B_TRANSLATE("I understand that everything on the "
+				"partition will be erased.");
+		}
+		// The volume name last, so a "%" in it is never replaced.
+		BString size = install_size_string(partition->size);
+		title.ReplaceAll("%disk%", disk->name.String());
+		title.ReplaceAll("%partition%", partition->name.String());
+		text.ReplaceAll("%disk%", disk->name.String());
+		text.ReplaceAll("%size%", size.String());
+		text.ReplaceAll("%partition%", partition->name.String());
+		consent.ReplaceAll("%partition%", partition->name.String());
 	}
 
 	// The yes names the disk or partition the alert named, so a disk that

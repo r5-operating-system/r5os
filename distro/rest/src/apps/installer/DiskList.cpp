@@ -446,6 +446,8 @@ DiskList::Scan(float iconSide)
 				card->parent = device.ID();
 				card->offset = child->Offset();
 				card->size = child->Size();
+				if (child->ContentName() != NULL)
+					card->name = child->ContentName();
 				const char* contentType = child->ContentType();
 				if (type_is(child->Type(), kInstallEFIType))
 					card->title = B_TRANSLATE("Start files");

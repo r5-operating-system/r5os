@@ -28,6 +28,9 @@ struct InstallPartition {
 			off_t				offset;
 			off_t				size;
 			BString				title;
+			BString				name;
+				// the volume's own name, empty when it has none; the erase
+				// alert names the partition by it
 			bool				freeSpace;
 			bool				selectable;
 			bool				hasFiles;
