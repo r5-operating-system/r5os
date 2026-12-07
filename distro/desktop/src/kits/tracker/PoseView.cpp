@@ -5059,48 +5059,119 @@ BPoseView::_LabelOverlayRect(BPose* pose, BRect* rect, BStringList* lines)
 }
 
 
+// The selected poses that can show their whole name: the ones in view.
+// Walks the selection or the poses in view, whichever is shorter, so a
+// select-all in a folder of thousands is not walked whole on every draw.
 void
-BPoseView::_SyncLabelOverlays()
+BPoseView::_SelectedPosesInView(std::vector<BPose*>& poses) const
+{
+	poses.clear();
+	BRect bounds(Bounds());
+	int32 selectedCount = fSelectionList->CountItems();
+	if (selectedCount == 0)
+		return;
+
+	int32 startIndex;
+	bool sortedByY;
+	const PoseList* iconList = _IconPosesFrom(bounds.top, startIndex,
+		sortedByY);
+	int32 iconCount = iconList->CountItems();
+	// a small selection is walked as it is; a large one through the poses
+	// in view, about one screen of them
+	if (selectedCount <= 256) {
+		for (int32 index = 0; index < selectedCount; index++)
+			poses.push_back(fSelectionList->ItemAt(index));
+		return;
+	}
+
+	for (int32 index = startIndex; index < iconCount; index++) {
+		BPose* pose = iconList->ItemAt(index);
+		if (pose == NULL)
+			break;
+		if (pose->IsSelected())
+			poses.push_back(pose);
+		if (sortedByY && pose->Location(this).y > bounds.bottom)
+			break;
+		if (!sortedByY && (int32)poses.size() == selectedCount)
+			break;
+	}
+}
+
+
+void
+BPoseView::_SyncLabelOverlays(const BPose* only)
 {
 	// Called before the overlays are drawn and after the selection or the
 	// edited pose changed: what was covered and is no longer, and what is
-	// newly covered, is drawn again.
-	std::vector<LabelOverlay> current;
+	// newly covered, is drawn again. With `only` (DrawPose), only that
+	// pose's overlay can have changed; the others stay as they are.
 	bool active = Window() != NULL && Window()->IsActive();
+	auto same_overlay = [](const LabelOverlay& a, const LabelOverlay& b) {
+		return a.pose == b.pose && a.rect == b.rect && a.lines == b.lines
+			&& a.active == b.active;
+	};
+
+	if (only != NULL) {
+		size_t oldIndex = 0;
+		while (oldIndex < fLabelOverlays.size()
+			&& fLabelOverlays[oldIndex].pose != only) {
+			oldIndex++;
+		}
+		bool had = oldIndex < fLabelOverlays.size();
+		if (!had && !only->IsSelected())
+			return;
+
+		LabelOverlay overlay;
+		overlay.pose = only;
+		overlay.active = active;
+		bool has = _LabelOverlayRect(const_cast<BPose*>(only), &overlay.rect,
+			&overlay.lines);
+		if (had && has && same_overlay(fLabelOverlays[oldIndex], overlay))
+			return;
+		if (had) {
+			Invalidate(fLabelOverlays[oldIndex].rect);
+			fLabelOverlays.erase(fLabelOverlays.begin() + oldIndex);
+		}
+		if (has) {
+			Invalidate(overlay.rect);
+			fLabelOverlays.push_back(overlay);
+		}
+		return;
+	}
+
+	std::vector<LabelOverlay> current;
 	if (ViewMode() == kIconMode) {
-		int32 count = fSelectionList->CountItems();
-		for (int32 index = 0; index < count; index++) {
+		std::vector<BPose*> candidates;
+		_SelectedPosesInView(candidates);
+		for (size_t index = 0; index < candidates.size(); index++) {
 			LabelOverlay overlay;
-			overlay.pose = fSelectionList->ItemAt(index);
+			overlay.pose = candidates[index];
 			overlay.active = active;
-			if (_LabelOverlayRect(fSelectionList->ItemAt(index), &overlay.rect,
+			if (_LabelOverlayRect(candidates[index], &overlay.rect,
 					&overlay.lines)) {
 				current.push_back(overlay);
 			}
 		}
 	}
 
-	for (size_t oldIndex = 0; oldIndex < fLabelOverlays.size(); oldIndex++) {
-		const LabelOverlay& old = fLabelOverlays[oldIndex];
-		bool kept = false;
-		for (size_t index = 0; index < current.size() && !kept; index++) {
-			kept = current[index].pose == old.pose && current[index].rect == old.rect
-				&& current[index].lines == old.lines
-				&& current[index].active == old.active;
-		}
-		if (!kept)
-			Invalidate(old.rect);
-	}
+	// matched by pose, so this is linear in the number of overlays
+	std::unordered_map<const BPose*, size_t> oldByPose;
+	for (size_t oldIndex = 0; oldIndex < fLabelOverlays.size(); oldIndex++)
+		oldByPose[fLabelOverlays[oldIndex].pose] = oldIndex;
+
+	std::vector<bool> oldKept(fLabelOverlays.size(), false);
 	for (size_t index = 0; index < current.size(); index++) {
-		bool known = false;
-		for (size_t oldIndex = 0; oldIndex < fLabelOverlays.size() && !known; oldIndex++) {
-			known = fLabelOverlays[oldIndex].pose == current[index].pose
-				&& fLabelOverlays[oldIndex].rect == current[index].rect
-				&& fLabelOverlays[oldIndex].lines == current[index].lines
-				&& fLabelOverlays[oldIndex].active == current[index].active;
-		}
-		if (!known)
+		std::unordered_map<const BPose*, size_t>::const_iterator found
+			= oldByPose.find(current[index].pose);
+		if (found != oldByPose.end()
+			&& same_overlay(fLabelOverlays[found->second], current[index])) {
+			oldKept[found->second] = true;
+		} else
 			Invalidate(current[index].rect);
+	}
+	for (size_t oldIndex = 0; oldIndex < fLabelOverlays.size(); oldIndex++) {
+		if (!oldKept[oldIndex])
+			Invalidate(fLabelOverlays[oldIndex].rect);
 	}
 
 	fLabelOverlays.swap(current);
@@ -11362,7 +11433,9 @@ BPoseView::DrawPose(BPose* pose, int32 index, bool fullDraw)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	_SyncLabelOverlays();
+	// only this pose's whole name can have changed (a select-all of
+	// thousands draws each pose: a full sync per pose was quadratic)
+	_SyncLabelOverlays(pose);
 	_DrawLabelOverlays(rect);
 	_DrawPreviewButton(rect);
 // SPDX-SnippetEnd

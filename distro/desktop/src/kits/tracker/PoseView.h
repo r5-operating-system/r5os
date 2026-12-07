@@ -806,7 +806,8 @@ private:
 	void _ArrangeSoon();
 	void _ArrangeNow();
 	bool _LabelOverlayRect(BPose* pose, BRect* rect, BStringList* lines);
-	void _SyncLabelOverlays();
+	void _SyncLabelOverlays(const BPose* only = NULL);
+	void _SelectedPosesInView(std::vector<BPose*>& poses) const;
 	void _DrawLabelOverlays(BRect updateRect);
 // SPDX-SnippetEnd
 
