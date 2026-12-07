@@ -93,6 +93,11 @@ bool IsEmpty() const;</div>
 			<div class="member"><div class="sig">static void WipeMemory(void* data, size_t size);</div>
 				<p>Wipes memory that you own, such as a password buffer on the stack, with
 				<code class="inline">crypto_wipe()</code>.</p></div>
+			<div class="member"><div class="sig">static void WipeMessageField(BMessage&amp; message, const char* name);</div>
+				<p>Wipes every value of the field <code class="inline">name</code> where the message keeps it,
+				whatever its type, then removes the field. <code class="inline">RemoveName()</code> alone frees
+				a password without wiping it. Call it when a request that carried a password or a key is done
+				with. Added 7 Dec 2026.</p></div>
 		</section>
 
 		<section class="entry" id="BRandom">

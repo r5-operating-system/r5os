@@ -284,6 +284,16 @@ AddFilesToPackage data launch : $(launchScripts) ;
 local userLaunchScripts = <data!launch>user ;
 SEARCH on $(userLaunchScripts) = [ FDirName $(HAIKU_TOP) data launch ] ;
 AddFilesToPackage data user_launch : $(userLaunchScripts) ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# One route to install (owner, 7 Dec 2026): turns off Haiku's
+# create-installer-link job, so the Try R5 desktop has no Installer icon
+# (distro/rest/data/launch/r5-installer).
+local r5InstallerLaunch = <data!launch>r5-installer ;
+SEARCH on $(r5InstallerLaunch) = [ FDirName $(HAIKU_TOP) data launch ] ;
+AddFilesToPackage data user_launch : $(r5InstallerLaunch) ;
+# SPDX-SnippetEnd
 
 # first login scripts
 local firstLoginFiles = default_deskbar_items.sh ;
@@ -565,8 +575,21 @@ local linkTarget ;
 AddDirectoryToPackage data deskbar menu Applications
 	: deskbar-applications.rdef ;
 for linkTarget in $(DESKBAR_APPLICATIONS) {
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	# One route to install (owner, 7 Dec 2026): the installer starts only
+	# from "Install R5" on the welcome screen, so it has no Deskbar link,
+	# in Try R5 nor on an installed system. DriveSetup keeps its link.
+	if $(linkTarget) != Installer {
+# SPDX-SnippetEnd
 	AddSymlinkToPackage data deskbar menu Applications
 		: ../../../../apps/$(linkTarget) : $(linkTarget) ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	}
+# SPDX-SnippetEnd
 }
 AddSymlinkToPackage data deskbar menu Applications
 	: ../../../../apps/Aomi : "Aomi (experimental)" ;
