@@ -454,7 +454,7 @@ status_t
 NetServer::_RemoveInterface(const char* name)
 {
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 // SPDX-License-Identifier: MIT
 	// Stop DHCP/SLAAC/DHCPv6 while the interface entry still exists. Their
 	// destructors withdraw the addresses and routes they own; a removed USB
@@ -478,7 +478,7 @@ status_t
 NetServer::_DisableInterface(const char* name)
 {
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 // SPDX-License-Identifier: MIT
 	// A user-disabled interface is not merely down: automatic configuration
 	// has to stop as well. Do this before IFF_UP is cleared so a DHCP

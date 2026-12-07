@@ -80,7 +80,7 @@ private:
 									socket_timeout& timeout);
 			void				_RestartLease(bigtime_t lease);
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 			// SPDX-License-Identifier: MIT
 			void				_RemoveLease();
 			// SPDX-SnippetEnd
@@ -98,7 +98,7 @@ private:
 			uint32				fTransactionID;
 			in_addr_t			fAssignedAddress;
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 			// SPDX-License-Identifier: MIT
 			bool				fLeaseInstalled;
 			// SPDX-SnippetEnd

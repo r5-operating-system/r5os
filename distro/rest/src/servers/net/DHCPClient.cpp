@@ -727,7 +727,7 @@ DHCPClient::DHCPClient(BMessenger target, const char* device)
 	fNegotiateThread(-1),
 	fAssignedAddress(0),
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	fLeaseInstalled(false),
 	// SPDX-SnippetEnd
@@ -788,7 +788,7 @@ DHCPClient::DHCPClient(BMessenger target, const char* device)
 				// server-less assigned address...
 				fAssignedAddress = 0;
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 			// SPDX-License-Identifier: MIT
 			} else if (fAssignedAddress != 0) {
 				fLeaseInstalled = true;
@@ -800,7 +800,7 @@ DHCPClient::DHCPClient(BMessenger target, const char* device)
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 // SPDX-License-Identifier: MIT
 void
 DHCPClient::_RemoveLease()
@@ -852,7 +852,7 @@ DHCPClient::~DHCPClient()
 	delete fRunner;
 
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	if (fStatus == B_OK) {
 		int socket = ::socket(AF_INET, SOCK_DGRAM, 0);
@@ -963,7 +963,6 @@ DHCPClient::_Negotiate()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
 	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	if (status == B_OK) {
 		if (fLeaseDuration == 0)
@@ -1005,14 +1004,14 @@ DHCPClient::_Negotiate()
 	// configure interface
 	BMessage reply;
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	status = Target().SendMessage(&fConfiguration, &reply,
 		AS_USECS(NET_SERVER_REPLY_TIMEOUT),
 		AS_USECS(NET_SERVER_REPLY_TIMEOUT));
 	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	if (status != B_OK)
 		return status;
@@ -1037,14 +1036,14 @@ DHCPClient::_Negotiate()
 	// SPDX-SnippetEnd
 	fResolverConfiguration.AddString("device", Device());
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	status = Target().SendMessage(&fResolverConfiguration, &reply,
 		AS_USECS(NET_SERVER_REPLY_TIMEOUT),
 		AS_USECS(NET_SERVER_REPLY_TIMEOUT));
 	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	if (status != B_OK)
 		return status;
