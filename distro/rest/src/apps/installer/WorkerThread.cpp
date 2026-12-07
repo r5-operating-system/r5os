@@ -936,14 +936,16 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 		return B_NOT_ALLOWED;
 	}
 	// The window sees the EFI partition's start files only when it is
-	// mounted already; here it is mounted to look, before anything is
-	// written. A Windows that is not mounted and has no reserved or
-	// recovery partition, or a Linux, leaves its folder there.
+	// mounted already; here it is mounted read-only to look, before
+	// anything is written, so a refused disk is not touched at all. A
+	// Windows that is not mounted and has no reserved or recovery
+	// partition, or a Linux, leaves its folder there. The read-write
+	// mount comes only in _WriteFallbackLoader(), after this one is gone.
 	{
 		partition_id espID = install_find_esp(device);
 		BPath espMount;
 		bool mountedHere = false;
-		status = _MountPartition(espID, espMount, &mountedHere);
+		status = _MountPartition(espID, espMount, &mountedHere, true);
 		bool other = status == B_OK
 			&& install_esp_has_other_system(espMount.Path(), NULL);
 		if (mountedHere)
@@ -1088,7 +1090,7 @@ WorkerThread::_FindEFIPartition(partition_id deviceID)
 
 status_t
 WorkerThread::_MountPartition(partition_id id, BPath& mountPoint,
-	bool* mountedHere)
+	bool* mountedHere, bool readOnly)
 {
 	if (mountedHere != NULL)
 		*mountedHere = false;
@@ -1106,7 +1108,9 @@ WorkerThread::_MountPartition(partition_id id, BPath& mountPoint,
 	// gave volume 0 (QEMU, 7 Dec 2026).
 	bool here = false;
 	if (!partition->IsMounted()) {
-		status = partition->Mount();
+		// Read-only to only look (SystemCheck does the same): a read-write
+		// FAT mount may already write the dirty flag or the FSInfo sector.
+		status = partition->Mount(NULL, readOnly ? B_MOUNT_READ_ONLY : 0);
 		if (status != B_OK) {
 			install_log("Mount %" B_PRId32 ": %s", id, strerror(status));
 			return status;
@@ -1146,9 +1150,10 @@ WorkerThread::_MountPartition(partition_id id, BPath& mountPoint,
 		status = target.GetRootDirectory(&root);
 	if (status == B_OK)
 		status = mountPoint.SetTo(&root, NULL);
-	install_log("Mount %" B_PRId32 ": %s, volume %" B_PRIdDEV "%s: %s", id,
+	install_log("Mount %" B_PRId32 ": %s, volume %" B_PRIdDEV "%s%s: %s", id,
 		status == B_OK ? mountPoint.Path() : "?", volume,
-		here ? "" : " (already mounted)", strerror(status));
+		here ? "" : " (already mounted)",
+		here && readOnly ? " (read-only)" : "", strerror(status));
 	if (status != B_OK && here) {
 		_UnmountPartition(id);
 		if (mountedHere != NULL)

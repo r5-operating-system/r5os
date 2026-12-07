@@ -75,7 +75,8 @@ private:
 									partition_id& efiID, bool& changed);
 			status_t			_MountPartition(partition_id id,
 									BPath& mountPoint,
-									bool* mountedHere = NULL);
+									bool* mountedHere = NULL,
+									bool readOnly = false);
 			void				_UnmountPartition(partition_id id);
 			bool				_R5Canceled();
 			partition_id		_FindEFIPartition(partition_id deviceID);
