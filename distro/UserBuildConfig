@@ -76,8 +76,10 @@ switch $(HAIKU_BUILD_PROFILE) {
 		# names from a remote catalog, so these are copied from the
 		# local package directory. The solver then sees userland_fs as
 		# already installed and does not download it.
+		# archive_formats: tar, 7z, rar and cab for the Archive Kit
+		# (#4973 to #4976), on libarchive.
 		AddPackageFilesToHaikuImage system packages
-			: userland_fs.hpkg smbfs.hpkg archivefs.hpkg ;
+			: userland_fs.hpkg smbfs.hpkg archivefs.hpkg archive_formats.hpkg ;
 
 		# The R5 decorator is in the base package (build/jam/packages/Haiku
 		# in distro/desktop). Only for the refusal test: jam -sR5_DECORATOR_ABI_TEST=1 adds an
@@ -113,6 +115,9 @@ switch $(HAIKU_BUILD_PROFILE) {
 	# the R5 repository, so the image needs R5's repository files too.
 	case "minimum-*" : {
 		AddHaikuImageSystemPackages libarchive ;
+		# The Archive Kit's tar, 7z, rar and cab add-ons (#4973 to #4976),
+		# built in this tree.
+		AddPackageFilesToHaikuImage system packages : archive_formats.hpkg ;
 		R5ImageRepositories ;
 	}
 }

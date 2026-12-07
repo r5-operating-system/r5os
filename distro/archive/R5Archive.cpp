@@ -24,15 +24,18 @@
 #include <image.h>
 #include <fs_info.h>
 
+#include <FdIO.h>
 #include <MountServer.h>
 #include <R5Admin.h>
 
 #include <errno.h>
 #include <new>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/statvfs.h>
 #include <syslog.h>
 #include <unistd.h>
 
@@ -195,6 +198,36 @@ read_settings(BMessage& settings)
 	BFile file(path.Path(), B_READ_ONLY);
 	if (file.InitCheck() != B_OK || settings.Unflatten(&file) != B_OK)
 		settings.MakeEmpty();
+}
+
+
+// An entry larger than this is unpacked into a file, not into memory.
+const off_t kMaxEntryInMemory = 32 * 1024 * 1024;
+// What the disk of such a file must keep free after it: a small entry that
+// says it unpacks to more than the disk holds is refused first.
+const off_t kKeepFree = 512 * 1024 * 1024;
+
+
+// A file in /tmp, already unlinked, so what is in it lives as long as the
+// BFdIO; only when "needed" bytes stay free on its disk.
+status_t
+temporary_file(off_t needed, BPositionIO** _file)
+{
+	struct statvfs space;
+	if (statvfs("/tmp", &space) != 0
+		|| (off_t)space.f_bavail * (off_t)space.f_frsize < needed)
+		return B_DEVICE_FULL;
+	char path[] = "/tmp/archive-XXXXXX";
+	int fd = mkstemp(path);
+	if (fd < 0)
+		return errno;
+	unlink(path);
+	*_file = new(std::nothrow) BFdIO(fd, true);
+	if (*_file == NULL) {
+		close(fd);
+		return B_NO_MEMORY;
+	}
+	return B_OK;
 }
 
 
@@ -771,14 +804,80 @@ BArchiveWriter::InitCheck() const
 }
 
 
-static void
-clean_archive_path(const char* path, BString& clean)
+// The path a program gives for an entry it adds: without the '/' in
+// front, cleaned as an add-on cleans what it reads, and never one that
+// climbs out with "..", so the kit makes no archive that it would refuse
+// to read.
+static status_t
+writer_path(const char* pathInArchive, char* path, size_t size)
 {
-	clean = path != NULL ? path : "";
-	while (clean.StartsWith("/"))
-		clean.Remove(0, 1);
-	while (clean.EndsWith("/"))
-		clean.Truncate(clean.Length() - 1);
+	if (pathInArchive == NULL)
+		return B_BAD_VALUE;
+	while (*pathInArchive == '/')
+		pathInArchive++;
+	status_t status = r5_archive_clean_path(pathInArchive, path, size);
+	if (status == B_OK && !safe_path(path))
+		return B_NOT_ALLOWED;
+	return status;
+}
+
+
+static const size_t kGatherBufferSize = 64 * 1024;
+
+
+// Data of unknown size, read to its end, because an add-on needs the size
+// first (a tar header holds it, miniz asks for it): in memory up to 32 MB,
+// then in a file in /tmp.
+static status_t
+gather_data(BDataIO* data, BPositionIO** _gathered, off_t* _size)
+{
+	BMallocIO* memory = new(std::nothrow) BMallocIO;
+	char* buffer = (char*)malloc(kGatherBufferSize);
+	if (memory == NULL || buffer == NULL) {
+		delete memory;
+		free(buffer);
+		return B_NO_MEMORY;
+	}
+	BPositionIO* target = memory;
+	off_t size = 0;
+	status_t status = B_OK;
+	while (true) {
+		ssize_t got = data->Read(buffer, kGatherBufferSize);
+		if (got < 0) {
+			status = (status_t)got;
+			break;
+		}
+		if (got == 0)
+			break;
+		if (memory != NULL && size + got > kMaxEntryInMemory) {
+			BPositionIO* file;
+			status = temporary_file(kKeepFree, &file);
+			if (status != B_OK)
+				break;
+			if (size > 0 && file->WriteAt(0, memory->Buffer(), size) != size) {
+				delete file;
+				status = B_DEVICE_FULL;
+				break;
+			}
+			delete memory;
+			memory = NULL;
+			target = file;
+		}
+		if (target->WriteAt(size, buffer, got) != got) {
+			status = B_DEVICE_FULL;
+			break;
+		}
+		size += got;
+	}
+	free(buffer);
+	if (status != B_OK) {
+		delete target;
+		return status;
+	}
+	target->Seek(0, SEEK_SET);
+	*_gathered = target;
+	*_size = size;
+	return B_OK;
 }
 
 
@@ -790,17 +889,25 @@ BArchiveWriter::AddData(BDataIO* data, const char* pathInArchive, off_t size,
 		return B_NO_INIT;
 	if (data == NULL || pathInArchive == NULL)
 		return B_BAD_VALUE;
-	BString path;
-	clean_archive_path(pathInArchive, path);
-	if (path.IsEmpty() || path.Length() >= B_PATH_NAME_LENGTH)
-		return B_BAD_VALUE;
 	archive_entry_info info;
 	memset(&info, 0, sizeof(info));
-	strlcpy(info.path, path.String(), sizeof(info.path));
+	status_t status = writer_path(pathInArchive, info.path, sizeof(info.path));
+	if (status != B_OK)
+		return status;
 	info.mode = S_IFREG | (permissions & ~S_IFMT);
 	info.size = size;
 	info.modified = modified != 0 ? modified : time(NULL);
-	return fWriter->Add(info, data);
+	if (size >= 0)
+		return fWriter->Add(info, data);
+
+	// An add-on always gets the size (since 7 Dec 2026).
+	BPositionIO* gathered;
+	status = gather_data(data, &gathered, &info.size);
+	if (status != B_OK)
+		return status;
+	status = fWriter->Add(info, gathered);
+	delete gathered;
+	return status;
 }
 
 
@@ -809,13 +916,11 @@ BArchiveWriter::AddDirectory(const char* pathInArchive, time_t modified)
 {
 	if (fWriter == NULL || fFinished)
 		return B_NO_INIT;
-	BString path;
-	clean_archive_path(pathInArchive, path);
-	if (path.IsEmpty() || path.Length() >= B_PATH_NAME_LENGTH)
-		return B_BAD_VALUE;
 	archive_entry_info info;
 	memset(&info, 0, sizeof(info));
-	strlcpy(info.path, path.String(), sizeof(info.path));
+	status_t status = writer_path(pathInArchive, info.path, sizeof(info.path));
+	if (status != B_OK)
+		return status;
 	info.mode = S_IFDIR | 0755;
 	info.modified = modified != 0 ? modified : time(NULL);
 	return fWriter->Add(info, NULL);
@@ -880,19 +985,18 @@ BArchiveWriter::AddEntry(const BEntry& entry, const char* pathInArchive)
 {
 	if (fWriter == NULL || fFinished)
 		return B_NO_INIT;
-	BString path;
-	if (pathInArchive != NULL)
-		clean_archive_path(pathInArchive, path);
-	else {
-		char name[B_FILE_NAME_LENGTH];
+	char name[B_FILE_NAME_LENGTH];
+	if (pathInArchive == NULL) {
 		status_t status = entry.GetName(name);
 		if (status != B_OK)
 			return status;
-		path = name;
+		pathInArchive = name;
 	}
-	if (path.IsEmpty())
-		return B_BAD_VALUE;
-	return _AddTree(entry, path.String());
+	char path[B_PATH_NAME_LENGTH];
+	status_t status = writer_path(pathInArchive, path, sizeof(path));
+	if (status != B_OK)
+		return status;
+	return _AddTree(entry, path);
 }
 
 
@@ -1056,6 +1160,11 @@ BArchiveRoster::Level(const char* format)
 bool
 BArchiveRoster::Solid(const char* format)
 {
+	// A format that is always solid is solid whatever the file says.
+	archive_format_info info;
+	if (FindFormat(format, &info) == B_OK
+		&& (info.options & B_ARCHIVE_OPTION_ALWAYS_SOLID) != 0)
+		return true;
 	BMessage choices;
 	format_choices(format, choices);
 	return choices.GetBool("solid", false);
@@ -1114,7 +1223,8 @@ BArchiveRoster::GetDefaultOptions(const char* format, BMessage* options)
 		return B_ENTRY_NOT_FOUND;
 	if ((info.options & B_ARCHIVE_OPTION_LEVEL) != 0)
 		options->AddInt32(B_ARCHIVE_LEVEL_OPTION, Level(info.name));
-	if ((info.options & B_ARCHIVE_OPTION_SOLID) != 0)
+	if ((info.options
+			& (B_ARCHIVE_OPTION_SOLID | B_ARCHIVE_OPTION_ALWAYS_SOLID)) != 0)
 		options->AddBool(B_ARCHIVE_SOLID_OPTION, Solid(info.name));
 	return B_OK;
 }
@@ -1238,4 +1348,61 @@ r5_archive_volume_source(dev_t volume, entry_ref* _archive)
 	if (reply.FindString("path", &path) != B_OK)
 		return B_ERROR;
 	return get_ref_for_path(path, _archive);
+}
+
+
+// #pragma mark - For add-ons
+
+
+status_t
+r5_archive_clean_path(const char* path, char* clean, size_t size)
+{
+	if (path == NULL || clean == NULL || size == 0)
+		return B_BAD_VALUE;
+	BString result;
+	if (path[0] == '/' || path[0] == '\\')
+		result = "/";
+	const char* part = path;
+	while (true) {
+		const char* end = part;
+		while (*end != '\0' && *end != '/' && *end != '\\')
+			end++;
+		int32 length = end - part;
+		if (length > 0 && !(length == 1 && part[0] == '.')) {
+			if (result.Length() > 0 && result != "/")
+				result << '/';
+			result.Append(part, length);
+		}
+		if (*end == '\0')
+			break;
+		part = end + 1;
+	}
+	if (result.IsEmpty() || result == "/")
+		return B_BAD_VALUE;
+	if ((size_t)result.Length() >= size)
+		return B_NAME_TOO_LONG;
+	strlcpy(clean, result.String(), size);
+	return B_OK;
+}
+
+
+status_t
+r5_archive_entry_data(off_t size, BPositionIO** _data)
+{
+	if (_data == NULL || size < 0)
+		return B_BAD_VALUE;
+	if (size <= kMaxEntryInMemory) {
+		BMallocIO* memory = new(std::nothrow) BMallocIO;
+		if (memory == NULL)
+			return B_NO_MEMORY;
+		if (size > 0 && memory->SetSize(size) != B_OK) {
+			delete memory;
+			return B_NO_MEMORY;
+		}
+		*_data = memory;
+		return B_OK;
+	}
+	if (size > INT64_MAX - kKeepFree)
+		return B_DEVICE_FULL;
+	return temporary_file(size + kKeepFree, _data);
 }

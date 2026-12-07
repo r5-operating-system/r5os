@@ -46,6 +46,11 @@ All rights reserved.
 #include <TextControl.h>
 #include <Window.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "ArchiveFolders.h"
+// SPDX-SnippetEnd
 #include "Bitmaps.h"
 #include "Commands.h"
 #include "FSUtils.h"
@@ -195,8 +200,19 @@ BNavigator::GoBackward(bool option)
 	int32 itemCount = fBackHistory.CountItems();
 	if (itemCount >= 2 && fBackHistory.ItemAt(itemCount - 2)) {
 		BEntry entry;
-		if (entry.SetTo(fBackHistory.ItemAt(itemCount - 2)->Path()) == B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		const char* path = fBackHistory.ItemAt(itemCount - 2)->Path();
+		if (entry.SetTo(path) == B_OK && !entry.IsFile())
+// SPDX-SnippetEnd
 			SendNavigationMessage(kActionBackward, &entry, option);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		else if (!option)
+			OpenArchivePath(path, Window(), kActionBackward);
+// SPDX-SnippetEnd
 	}
 }
 
@@ -206,8 +222,19 @@ BNavigator::GoForward(bool option)
 {
 	if (fForwHistory.CountItems() >= 1) {
 		BEntry entry;
-		if (entry.SetTo(fForwHistory.LastItem()->Path()) == B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		const char* path = fForwHistory.LastItem()->Path();
+		if (entry.SetTo(path) == B_OK && !entry.IsFile())
+// SPDX-SnippetEnd
 			SendNavigationMessage(kActionForward, &entry, option);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		else if (!option)
+			OpenArchivePath(path, Window(), kActionForward);
+// SPDX-SnippetEnd
 	}
 }
 
@@ -215,6 +242,19 @@ BNavigator::GoForward(bool option)
 void
 BNavigator::GoUp(bool option)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Up at the root of an archive goes to the folder that holds the
+	// archive, with the archive selected.
+	BEntry archiveParent;
+	node_ref archive;
+	if (ArchiveRootParent(fPath.Path(), &archiveParent, &archive)) {
+		SendNavigationMessage(kActionUp, &archiveParent, option, &archive);
+		return;
+	}
+// SPDX-SnippetEnd
+
 	BEntry entry;
 	if (entry.SetTo(fPath.Path()) == B_OK) {
 		BEntry parentEntry;
@@ -229,6 +269,22 @@ void
 BNavigator::SendNavigationMessage(NavigationAction action, BEntry* entry,
 	bool option)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	SendNavigationMessage(action, entry, option, NULL);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+BNavigator::SendNavigationMessage(NavigationAction action, BEntry* entry,
+	bool option, const node_ref* select)
+{
+// SPDX-SnippetEnd
 	entry_ref ref;
 
 	if (entry->GetRef(&ref) == B_OK) {
@@ -238,7 +294,13 @@ BNavigator::SendNavigationMessage(NavigationAction action, BEntry* entry,
 
 		// get the node of this folder for selecting it in the new location
 		const node_ref* nodeRef;
-		if (Window() && Window()->TargetModel())
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (select != NULL)
+			nodeRef = select;
+		else if (Window() && Window()->TargetModel())
+// SPDX-SnippetEnd
 			nodeRef = Window()->TargetModel()->NodeRef();
 		else
 			nodeRef = NULL;
@@ -294,19 +356,30 @@ BNavigator::GoTo()
 	entry_ref ref;
 
 	if (entry.SetTo(pathname.String()) == B_OK
-		&& entry.GetRef(&ref) == B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		&& entry.GetRef(&ref) == B_OK && !entry.IsFile()) {
+// SPDX-SnippetEnd
 		BMessage message(kSwitchDirectory);
 		message.AddRef("refs", &ref);
 		message.AddInt32("action", kActionLocation);
 		Window()->PostMessage(&message);
-	} else {
-		BPath path;
-
-		if (Window() && Window()->TargetModel()) {
-			Window()->TargetModel()->GetPath(&path);
-			fLocation->SetText(path.Path());
-		}
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A path through an archive (/boot/home/Documents.zip/Documents), or
+	// the archive itself: opened as a folder when it opens as one.
+	else if (OpenArchivePath(pathname.String(), Window(), kActionLocation))
+		return;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	else if (Window() && Window()->TargetModel())
+		ShowLocation();
+// SPDX-SnippetEnd
 }
 
 
@@ -343,12 +416,32 @@ BNavigator::UpdateLocation(const Model* newmodel, int32 action)
 			break;
 
 		default:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		{
+// SPDX-SnippetEnd
 			fForwHistory.MakeEmpty();
-			fBackHistory.AddItem(new BPath(fPath));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// A folder of an archive by the archive's own path: the mount
+			// point is gone, or another archive's, when the window comes back.
+			BString display;
+			if (ArchiveDisplayPath(fPath.Path(), display))
+				fBackHistory.AddItem(new BPath(display.String()));
+			else
+				fBackHistory.AddItem(new BPath(fPath));
+// SPDX-SnippetEnd
 
 			while (fBackHistory.CountItems() > kMaxHistory)
 				fBackHistory.RemoveItem(fBackHistory.FirstItem(), true);
 			break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		}
+// SPDX-SnippetEnd
 	}
 
 	// Enable Up button when there is any parent
@@ -365,5 +458,26 @@ BNavigator::UpdateLocation(const Model* newmodel, int32 action)
 
 	// Avoid loss of selection and cursor position
 	if (action != kActionLocation)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		ShowLocation();
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The path in the location bar: a folder of an archive as the archive's own
+// path with the folder inside it, not where it is mounted.
+void
+BNavigator::ShowLocation()
+{
+	BString display;
+	if (ArchiveDisplayPath(fPath.Path(), display))
+		fLocation->SetText(display.String());
+	else
 		fLocation->SetText(fPath.Path());
 }
+// SPDX-SnippetEnd

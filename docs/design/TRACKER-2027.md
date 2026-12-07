@@ -38,6 +38,10 @@ Tracker keeps its Haiku and BeOS feel. In #4821 the owner rejected a Finder-styl
 | 16 | Open as folder for new formats (7 Dec 2026) | On by default for every new format; Expander stays in Open with |
 | 17 | One compressed file without tar (7 Dec 2026) | `.gz`, `.xz`, `.bz2` and `.zst` on their own are not in this round |
 | 18 | Disk images (7 Dec 2026) | A double-click on an `.iso` mounts it read-only as a real disk, with the iso9660 and UDF driver R5 already has, not through the Archive Kit (#4977) |
+| 19 | The tar family on the Archives page (7 Dec 2026) | Five rows: Tar, Tar.bz2, Tar.gz, Tar.xz and Tar.zst, each with its own "Open as folder" and compression |
+| 20 | 7z and Solid (7 Dec 2026) | libarchive's 7z writer is always solid: "Solid" is shown on and gray |
+| 21 | Order of the formats (7 Dec 2026) | Alphabetical by name |
+| 22 | A drop into an archive window (7 Dec 2026) | The alert names the archive: "\"Photos.tar.gz\" opens read-only. To change it, unpack it first." |
 
 ## 1. Quick preview
 
@@ -153,6 +157,7 @@ Step 6, 7 Dec 2026. As designed, with these choices made while building:
 - **Entries that leave.** The Archive Kit gives out no entry with a leading `/` or a `..`, and no link to an absolute path or out of the archive, whatever the add-on says. The zip add-on unpacks no further than the size an entry declares.
 - **Unmount.** Tracker releases the volume when the last window on it closes or moves away; the mount_server unmounts it within 3 seconds once no file in it is open, and also when Tracker has quit or crashed. While another person is shown, the hidden Tracker keeps its windows, so the mount stays (closed to others).
 - **Double-click** matches the zip by its type, so an OpenDocument or Word file, which is a zip too, opens in its own program.
+- **tar, 7z, rar and cab** (7 Dec 2026, #4973 to #4976, choices 15 to 17 and 19 to 22): four add-ons on libarchive in the package `archive_formats`, described in `docs/LIBR5.md`, "Archive Kit". archivefs needed no change. Tracker now also checks the contents before it mounts (a `.tar.gz` has the type of a plain `.gz`), shows the archive's own type icon in the count line, names the archive in the drop alert, and leaves the whole extension (".tar.gz") out of the Extract all name. A rules file in that package gives Expander `bsdtar` for the new formats and for rar, because R5 ships no unrar.
 | Unpack by dragging out | Tracker's copy (`FSUtils.cpp`) | none: it is a copy from a read-only volume |
 | Extract all | Copy of the whole mount into a new folder | A menu item |
 | Zip mark | The tab belongs to the window decorator, which draws only the title | The mark sits in the count line: the zip type's mini icon (`r5_mime_icon_bitmap()`) before "read-only". The tab shows the name, "Photos 2025.zip" |
@@ -260,7 +265,7 @@ Each step: jam only; QEMU screenshots only where the owner asks (UI work). The z
 
 - Real pages in Quick Preview and thumbnails for documents never saved by Writan need Writan's layout in a shared library.
 - Writing into a zip.
-- More formats as folders (owner, 7 Dec 2026): add-ons for the Archive Kit on libarchive, after a license report (#4972), then one pull request per format: the tar family, with tar.gz, tar.xz, tar.bz2 and tar.zst, read and write (#4973); 7z read and write, with Solid (#4974); rar read only, never with the unrar code (#4975); cab read only (#4976). "Open as folder" is on by default for each new format, and Expander stays in Open with. archivefs and Tracker need no change.
+- More formats as folders (owner, 7 Dec 2026): built, see 3a, "Built so far" (#4973 to #4976). 7z can only be written solid with libarchive.
 - A single compressed file without tar (`.gz`, `.xz`, `.bz2`, `.zst`) is not part of this round.
 - `.iso` (#4977): a double-click mounts the image read-only as a real disk, with the iso9660 and UDF driver R5 already has, not through the Archive Kit.
 - Writan's own type (`.r5doc`) has no label colour yet; that belongs to the Writan icon work.

@@ -5915,6 +5915,22 @@ BPoseView::HandleDropCommon(BMessage* message, Model* targetModel, BPose* target
 	// Checked, not kept locked: a drop can ask questions and start copies.
 	// What follows locks it again where it needs it (AutoLock).
 	BContainerWindow* srcWindow = DragSource(message, false).Window();
+
+	// A drop into an archive shown as a folder is refused with the
+	// archive's name, whatever the drag comes from. Further down, a drag
+	// that is not from a checked Tracker window copies its refs with
+	// FSMoveToFolder(), which stops at the read-only volume without a word.
+	// Icons moved around in the archive's own window stay allowed.
+	Model* dropFolder = targetModel != NULL ? targetModel
+		: poseView != NULL ? poseView->TargetModel() : NULL;
+	bool onlyRearranging = srcWindow != NULL && srcWindow == window
+		&& (targetPose == NULL || DragSelectionContains(targetPose, message));
+	if (dropFolder != NULL && dropFolder->IsDirectory()
+		&& IsArchiveVolume(dropFolder->NodeRef()->device) && !onlyRearranging) {
+		RefuseDropIntoArchive(dropFolder->NodeRef()->device);
+		return true;
+	}
+
 	if (srcWindow == NULL) {
 // SPDX-SnippetEnd
 		// drag was from another app
@@ -6575,9 +6591,9 @@ BPoseView::MoveSelectionInto(Model* destFolder, BContainerWindow* srcWindow,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// a zip shown as a folder (TRACKER-2027.md, 3a)
+	// an archive shown as a folder (TRACKER-2027.md, 3a)
 	if (okToMove && IsArchiveVolume(destFolder->NodeRef()->device)) {
-		RefuseDropIntoArchive();
+		RefuseDropIntoArchive(destFolder->NodeRef()->device);
 		okToMove = false;
 	} else
 // SPDX-SnippetEnd

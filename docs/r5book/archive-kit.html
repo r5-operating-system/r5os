@@ -24,9 +24,10 @@
 		<section class="page-hero">
 			<span class="kit-label">libr5archive.so</span>
 			<h1>The Archive Kit</h1>
-			<p>The Archive Kit reads and makes archives such as zip files. Each format is an add-on, found
-			the way the Translation Kit finds translators, so a new format works in every program at once.
-			The same kit lets Tracker open a zip as a read-only folder. The classes live in
+			<p>The Archive Kit reads and makes archives: zip, tar (also .tar.gz, .tar.bz2, .tar.xz and
+			.tar.zst) and 7z, and reads rar and cab. Each format is an add-on, found the way the Translation
+			Kit finds translators, so a new format works in every program at once. The same kit lets Tracker
+			open an archive as a read-only folder. The classes live in
 			<code class="inline">namespace BArchiveKit</code>.</p>
 		</section>
 
@@ -46,7 +47,7 @@
 		<table class="facts">
 			<tr><th>Declared in</th><td>&lt;R5Archive.h&gt; (namespace BArchiveKit)</td></tr>
 			<tr><th>Library</th><td>libr5archive.so (link be and libr5archive.so), in the regular and the minimum image</td></tr>
-			<tr><th>Source</th><td>distro/archive (MIT); zip through miniz (MIT)</td></tr>
+			<tr><th>Source</th><td>distro/archive (MIT); zip through miniz (MIT); tar, 7z, rar and cab through libarchive (BSD-2-Clause)</td></tr>
 			<tr><th>Contract</th><td>docs/LIBR5.md, "Archive Kit"</td></tr>
 		</table>
 
@@ -103,7 +104,11 @@ BArchiveWriter(BPositionIO* target, const char* format,
 				<p><code class="inline">options</code> may hold <code class="inline">"level"</code> (int32:
 				<code class="inline">B_ARCHIVE_LEVEL_FAST</code>, <code class="inline">_NORMAL</code>,
 				<code class="inline">_MAXIMUM</code>) and <code class="inline">"solid"</code> (bool). What you
-				leave out comes from Settings, Archives.</p></div>
+				leave out comes from Settings, Archives. The format names are <code class="inline">"zip"</code>,
+				<code class="inline">"tar"</code>, <code class="inline">"tar.gz"</code>,
+				<code class="inline">"tar.bz2"</code>, <code class="inline">"tar.xz"</code>,
+				<code class="inline">"tar.zst"</code> and <code class="inline">"7z"</code>; rar and cab are only
+				read.</p></div>
 			<div class="member"><div class="sig">status_t AddEntry(const BEntry&amp; entry, const char* pathInArchive = NULL);
 status_t AddData(BDataIO* data, const char* pathInArchive, off_t size = -1,
     time_t modified = 0, mode_t permissions = 0644);
@@ -111,7 +116,9 @@ status_t AddDirectory(const char* pathInArchive, time_t modified = 0);
 status_t Finish();</div>
 				<p><code class="inline">AddEntry()</code> adds a file, a link, or a folder with everything in it.
 				Call <code class="inline">Finish()</code> to write the end of the archive. A writer deleted without
-				it removes the file it made, so a cancelled pack leaves nothing behind.</p></div>
+				it removes the file it made, so a cancelled pack leaves nothing behind. Give
+				<code class="inline">AddData()</code> the size when you know it; without it the kit gathers the
+				data first. A path with <code class="inline">..</code> is refused.</p></div>
 		</section>
 
 		<section class="entry" id="BArchiveRoster">
@@ -124,7 +131,8 @@ status_t Identify(const entry_ref* ref, archive_format_info* info);</div>
 				<p><code class="inline">archive_format_info</code> has the name, a label to show, the MIME type,
 				the extensions, whether the add-on can read and write it
 				(<code class="inline">B_ARCHIVE_CAN_READ</code>, <code class="inline">B_ARCHIVE_CAN_WRITE</code>)
-				and which options it takes.</p></div>
+				and which options it takes. <code class="inline">B_ARCHIVE_OPTION_ALWAYS_SOLID</code> marks a
+				format that is always solid, such as 7z: <code class="inline">Solid()</code> is then always true.</p></div>
 			<div class="member"><div class="sig">bool OpensAsFolder(const char* format);
 archive_level Level(const char* format);
 bool Solid(const char* format);
@@ -155,6 +163,18 @@ status_t r5_archive_volume_source(dev_t volume, entry_ref* _archive);</div>
 			score from 0 to 1, like a translator. Put a test add-on in
 			<code class="inline">~/config/non-packaged/add-ons/ArchiveReaders</code>. Once installed, the format
 			appears in Settings, Archives, and Tracker opens it as a folder when the person turns that on.</p>
+			<p>An add-on may use any library whose license fits; R5's own tar, 7z, rar and cab add-ons use
+			libarchive, linked as a shared library with <code class="inline">UseBuildFeatureHeaders libarchive ;</code>
+			and <code class="inline">[ BuildFeatureAttribute libarchive : library ]</code> in their Jamfile.
+			Check the format and the compression in <code class="inline">Identify()</code>, not only the
+			first bytes: a .tar.gz and a plain .gz start the same.</p>
+			<div class="member"><div class="sig">status_t r5_archive_clean_path(const char* path, char* clean, size_t size);
+status_t r5_archive_entry_data(off_t size, BPositionIO** _data);</div>
+				<p>Two helpers for add-ons. <code class="inline">r5_archive_clean_path()</code> tidies a path from
+				an archive header (backslashes, double slashes, <code class="inline">.</code> parts); the kit
+				refuses <code class="inline">..</code> and absolute paths itself afterwards.
+				<code class="inline">r5_archive_entry_data()</code> gives a place to unpack one entry into: memory
+				up to 32 MB, else a temporary file, but only when 512 MB stay free on the disk.</p></div>
 		</section>
 
 		<section class="entry" id="example">
