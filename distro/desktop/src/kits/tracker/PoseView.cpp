@@ -1251,9 +1251,18 @@ BPoseView::GetLayoutInfo(uint32 mode, BPoint* grid, BPoint* offset) const
 // SPDX-License-Identifier: MIT
 			const float gridOffset = ceilf(IconSizeInt() * 0.5f),
 				offsetValue = ceilf(IconSizeInt() * 0.25f);
+			// A cell is wide enough for a name of about 12 characters
+			// ("Document.docx"), as on Windows: the name gets the cell
+			// minus 8 (IconLabelWidth()), so wider cells, not wider names,
+			// keep the arranged grid without holes (owner, 7 Dec 2026).
+			const float labelCell
+				= ceilf(be_plain_font->StringWidth("n") * 12) + 8;
+			grid->Set(std::max(IconSizeInt() + gridOffset, labelCell),
+				IconSizeInt() + gridOffset);
+			// the name of the first column stays inside the window
+			offset->Set(std::max(offsetValue,
+				ceilf((grid->x - 8 - IconSizeInt()) / 2) + 2), offsetValue);
 // SPDX-SnippetEnd
-			grid->Set(IconSizeInt() + gridOffset, IconSizeInt() + gridOffset);
-			offset->Set(offsetValue, offsetValue);
 			break;
 		}
 
@@ -1348,6 +1357,12 @@ BPoseView::SetActivePose(BPose* pose)
 	if (pose != ActivePose()) {
 		CommitActivePose();
 		fActivePose = pose;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// the name being edited is not covered by its whole name
+		_SyncLabelOverlays();
+// SPDX-SnippetEnd
 	}
 }
 
@@ -2832,6 +2847,10 @@ BPoseView::MessageReceived(BMessage* message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+		case kArrangeAfterResize:
+			_ArrangeSoon();
+			break;
+
 		case kArrangeNow:
 			_ArrangeNow();
 			break;
@@ -4811,6 +4830,205 @@ BPoseView::_AlignToGridNow()
 	UpdateScrollRange();
 	// icons placed without MoveTo() are drawn too
 	Invalidate();
+}
+
+
+float
+BPoseView::IconLabelWidth() const
+{
+	// A name in icon view fits its grid cell: the pose rect is the text
+	// plus 4, and PlacePose() keeps 3 more on each side, so two neighbours
+	// never overlap and Arrange automatically leaves no holes (owner's
+	// choice A, 7 Dec 2026). The full name is in the tooltip.
+	if (ViewMode() == kIconMode && fGrid.x > 0)
+		return std::max((float)IconSizeInt(), fGrid.x - 8);
+
+	return StringWidth("M") * 30;
+}
+
+
+bool
+BPoseView::_LabelOverlayRect(BPose* pose, BRect* rect, BStringList* lines)
+{
+	// A selected icon whose name is shortened to its cell shows the whole
+	// name, wrapped onto more lines under the icon and drawn over whatever
+	// lies below, as Windows does. It only covers: the pose keeps its
+	// place and nothing is arranged again (owner, 7 Dec 2026).
+	if (ViewMode() != kIconMode || pose == NULL || !pose->IsSelected()
+		|| pose == fActivePose) {
+		return false;
+	}
+
+	BColumn* column = FirstColumn();
+	if (column == NULL)
+		return false;
+
+	BPoint location(pose->Location(this));
+	if (!pose->CalcRect(location, this).Intersects(Bounds()))
+		return false;
+
+	BTextWidget* widget = pose->WidgetFor(column->AttrHash());
+	const char* name = pose->TargetModel()->Name();
+	if (widget == NULL || !widget->IsVisible() || name == NULL
+		|| widget->TextWidth(this) + 1 >= StringWidth(name)) {
+		return false;
+	}
+
+	// widths of the characters, in one call to the server
+	BFont font;
+	GetFont(&font);
+	int32 charCount = BString(name).CountChars();
+	if (charCount <= 0)
+		return false;
+
+	std::vector<float> widths(charCount);
+	font.GetEscapements(name, charCount, &widths[0]);
+	std::vector<int32> starts(charCount + 1);
+	int32 byteIndex = 0;
+	for (int32 index = 0; index < charCount; index++) {
+		starts[index] = byteIndex;
+		byteIndex++;
+		while (name[byteIndex] != '\0' && (name[byteIndex] & 0xc0) == 0x80)
+			byteIndex++;
+		widths[index] *= font.Size();
+	}
+	starts[charCount] = byteIndex;
+
+	const int32 kMaxLines = 5;
+	float maxWidth = IconLabelWidth();
+	lines->MakeEmpty();
+	int32 first = 0;
+	while (first < charCount) {
+		float width = 0;
+		int32 fit = first;
+		int32 lastBreak = -1;
+		while (fit < charCount && width + widths[fit] <= maxWidth) {
+			width += widths[fit];
+			char byte = name[starts[fit]];
+			fit++;
+			if (byte == ' ' || byte == '-' || byte == '_' || byte == '.')
+				lastBreak = fit;
+		}
+		if (fit == first)
+			fit = first + 1;
+				// one character wider than the cell
+		int32 end = fit;
+		if (fit < charCount && lastBreak > first)
+			end = lastBreak;
+		if (lines->CountStrings() == kMaxLines - 1)
+			end = charCount;
+
+		BString line(name + starts[first], starts[end] - starts[first]);
+		while (line.EndsWith(" "))
+			line.Truncate(line.Length() - 1);
+		if (end == charCount && StringWidth(line.String()) > maxWidth)
+			TruncateString(&line, B_TRUNCATE_END, maxWidth);
+		lines->Add(line);
+		first = end;
+	}
+
+	float widest = 0;
+	for (int32 index = 0; index < lines->CountStrings(); index++)
+		widest = std::max(widest, StringWidth(lines->StringAt(index).String()));
+
+	BRect textRect(widget->CalcRect(location, NULL, this));
+	float width = ceilf(widest) + 4;
+	rect->left = roundf(location.x) + roundf((IconSizeInt() - width) / 2.f);
+	rect->right = rect->left + width - 1;
+	rect->top = textRect.top;
+	rect->bottom = rect->top + lines->CountStrings() * FontHeight() - 1;
+	return true;
+}
+
+
+void
+BPoseView::_SyncLabelOverlays()
+{
+	// Called before the overlays are drawn and after the selection or the
+	// edited pose changed: what was covered and is no longer, and what is
+	// newly covered, is drawn again.
+	std::vector<LabelOverlay> current;
+	bool active = Window() != NULL && Window()->IsActive();
+	if (ViewMode() == kIconMode) {
+		int32 count = fSelectionList->CountItems();
+		for (int32 index = 0; index < count; index++) {
+			LabelOverlay overlay;
+			overlay.pose = fSelectionList->ItemAt(index);
+			overlay.active = active;
+			if (_LabelOverlayRect(fSelectionList->ItemAt(index), &overlay.rect,
+					&overlay.lines)) {
+				current.push_back(overlay);
+			}
+		}
+	}
+
+	for (size_t oldIndex = 0; oldIndex < fLabelOverlays.size(); oldIndex++) {
+		const LabelOverlay& old = fLabelOverlays[oldIndex];
+		bool kept = false;
+		for (size_t index = 0; index < current.size() && !kept; index++) {
+			kept = current[index].pose == old.pose && current[index].rect == old.rect
+				&& current[index].lines == old.lines
+				&& current[index].active == old.active;
+		}
+		if (!kept)
+			Invalidate(old.rect);
+	}
+	for (size_t index = 0; index < current.size(); index++) {
+		bool known = false;
+		for (size_t oldIndex = 0; oldIndex < fLabelOverlays.size() && !known; oldIndex++) {
+			known = fLabelOverlays[oldIndex].pose == current[index].pose
+				&& fLabelOverlays[oldIndex].rect == current[index].rect
+				&& fLabelOverlays[oldIndex].lines == current[index].lines
+				&& fLabelOverlays[oldIndex].active == current[index].active;
+		}
+		if (!known)
+			Invalidate(current[index].rect);
+	}
+
+	fLabelOverlays.swap(current);
+}
+
+
+void
+BPoseView::_DrawLabelOverlays(BRect updateRect)
+{
+	// the colors of a selected name (BPose::DrawTextWidget)
+	if (fLabelOverlays.empty() || Window() == NULL)
+		return;
+
+	PushState();
+	for (size_t index = 0; index < fLabelOverlays.size(); index++) {
+		const LabelOverlay& overlay = fLabelOverlays[index];
+		if (!overlay.rect.Intersects(updateRect))
+			continue;
+
+		if (IsDesktopView())
+			SetLowColor(ui_color(B_LIST_SELECTED_BACKGROUND_COLOR));
+		SetDrawingMode(B_OP_COPY);
+		FillRect(overlay.rect, B_SOLID_LOW);
+		SetHighColor(InvertColorSmart(LowColor()));
+		SetDrawingMode(B_OP_OVER);
+		for (int32 line = 0; line < overlay.lines.CountStrings(); line++) {
+			const char* text = overlay.lines.StringAt(line).String();
+			float x = overlay.rect.left
+				+ roundf((overlay.rect.Width() + 1 - StringWidth(text)) / 2.f);
+			DrawString(text, BPoint(x, overlay.rect.top + FontInfo().ascent + 1
+				+ line * FontHeight()));
+		}
+
+		if (IsDesktopView())
+			continue;
+
+		// "reverse video", as the name in its cell
+		InvertRect(overlay.rect);
+		if (!overlay.active && !IsDrawingSelectionRect()) {
+			// grey, as an inactive selection
+			SetDrawingMode(B_OP_BLEND);
+			SetHighColor(128, 128, 128, 255);
+			FillRect(overlay.rect);
+		}
+	}
+	PopState();
 }
 
 
@@ -7624,6 +7842,14 @@ BPoseView::SelectAll()
 		loc.y += fListElemHeight;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the whole names of the shortened ones
+	_SyncLabelOverlays();
+	_DrawLabelOverlays(bounds);
+// SPDX-SnippetEnd
+
 	if (fSelectionChangedHook)
 		ContainerWindow()->SelectionChanged();
 }
@@ -8458,10 +8684,30 @@ BPoseView::MouseMoved(BPoint where, uint32 transit, const BMessage* dragMessage)
 
 	bool onPreviewButton = fPreviewButtonFrame.Contains(where)
 		&& transit != B_EXITED_VIEW;
-	if (onPreviewButton && ToolTip() == NULL)
-		SetToolTip(B_TRANSLATE("Preview (Space)"));
-	else if (!onPreviewButton && ToolTip() != NULL)
-		SetToolTip((const char*)NULL);
+	// the tooltip: the preview button, else the full name of an icon whose
+	// name is shortened to its cell
+	BString toolTip;
+	if (onPreviewButton)
+		toolTip = B_TRANSLATE("Preview (Space)");
+	else if (ViewMode() == kIconMode && dragMessage == NULL
+		&& !fSelectionRectInfo.isDragging && transit != B_EXITED_VIEW) {
+		int32 index = -1;
+		BPose* pose = FindPose(where, &index);
+		BTextWidget* widget = pose != NULL
+			? pose->WidgetFor(FirstColumn()->AttrHash()) : NULL;
+		// shortened: drawn narrower than the whole name
+		if (widget != NULL && widget->TextWidth(this) + 1
+				< StringWidth(pose->TargetModel()->Name())) {
+			toolTip = pose->TargetModel()->Name();
+		}
+	}
+	if (toolTip != fToolTipText) {
+		fToolTipText = toolTip;
+		if (toolTip.IsEmpty())
+			SetToolTip((const char*)NULL);
+		else
+			SetToolTip(toolTip.String());
+	}
 
 // SPDX-SnippetEnd
 	if (!fDropEnabled || dragMessage == NULL)
@@ -10676,6 +10922,8 @@ BPoseView::DrawPose(BPose* pose, int32 index, bool fullDraw)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	_SyncLabelOverlays();
+	_DrawLabelOverlays(rect);
 	_DrawPreviewButton(rect);
 // SPDX-SnippetEnd
 }
@@ -10684,10 +10932,16 @@ BPoseView::DrawPose(BPose* pose, int32 index, bool fullDraw)
 void
 BPoseView::Draw(BRect updateRect)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_SyncLabelOverlays();
+// SPDX-SnippetEnd
 	DrawViewCommon(updateRect);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	_DrawLabelOverlays(updateRect);
 	_DrawPreviewButton(updateRect);
 // SPDX-SnippetEnd
 

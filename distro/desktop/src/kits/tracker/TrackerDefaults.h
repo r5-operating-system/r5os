@@ -47,6 +47,9 @@ static const uint32 kAutoArrangeChanged = 'R5aA';
 // the menu items next to Clean up
 static const uint32 kToggleAlignToGrid = 'R5gA';
 static const uint32 kToggleAutoArrange = 'R5gR';
+// From a folder window to its pose view: the window is now wider or
+// narrower, arrange again if Arrange automatically is on
+static const uint32 kArrangeAfterResize = 'R5gW';
 // To Tracker (application/x-vnd.Be-TRAK), also from the Settings page
 // Desktop and Deskbar: the bools "AlignToGrid" and "AutoArrange" that
 // change. The reply has both values; an empty message only asks.

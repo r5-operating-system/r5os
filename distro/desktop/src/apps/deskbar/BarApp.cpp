@@ -175,6 +175,13 @@ TBarApp::TBarApp()
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	debug_printf("R5 deskbar: BarApp from distro\n");
+
+	// As Tracker does: what Deskbar starts begins in the person's home, not
+	// in the directory Deskbar was started in (root's home, from the session
+	// launch_daemon), also when Tracker is not running.
+	BPath homePath;
+	if (find_directory(B_USER_DIRECTORY, &homePath) == B_OK)
+		chdir(homePath.Path());
 // SPDX-SnippetEnd
 	InitSettings();
 	InitIconPreloader();

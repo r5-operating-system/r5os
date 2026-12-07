@@ -130,4 +130,11 @@ void r5_draw_bitmap_1to1(BView* view, const BBitmap* bitmap, BRect frame);
 // absolute path. `data` may be NULL only when `size` is 0.
 status_t r5_replace_file(const char* path, const void* data, size_t size);
 
+// Added 7 Dec 2026. As r5_replace_file(), and the temporary file gets
+// `mimeType` as its BEOS:TYPE before the rename, so `path` never shows up
+// without its type (Tracker drew a just-saved document with the generic
+// icon). B_BAD_VALUE for a NULL or empty `mimeType`.
+status_t r5_replace_file_typed(const char* path, const void* data,
+	size_t size, const char* mimeType);
+
 #endif

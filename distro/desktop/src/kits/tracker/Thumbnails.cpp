@@ -41,6 +41,8 @@
 #include <fs_info.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <syslog.h>
+// TEMPORARY (r5-thumb-debug): remove after one debug run
 // SPDX-SnippetEnd
 
 #include "Attributes.h"
@@ -231,6 +233,8 @@ GetThumbnailFromCache(Model* model, BBitmap* icon)
 		return B_ENTRY_NOT_FOUND;
 	status_t result = icon->ImportBits(cached);
 	delete cached;
+	if (result == B_OK && !r5_bitmap_has_visible_pixel(icon))
+		result = B_BAD_DATA;
 	return result;
 }
 
@@ -312,6 +316,13 @@ GetThumbnailFromAttr(Model* model, BBitmap* icon, BSize size)
 	if (node->GetModificationTime(&modtime) == B_OK
 		&& node->ReadAttr(kAttrThumbnailCreationTime, B_TIME_TYPE, 0,
 			&thumbnailCreated, sizeof(int64_t)) == sizeof(int64_t)) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		syslog(LOG_INFO, "r5-thumb-debug attr %s type=%s created=%lld mtime=%lld fresh=%d",
+			model->Name(), model->MimeType(), (long long)thumbnailCreated,
+			(long long)modtime, thumbnailCreated > modtime ? 1 : 0);
+// SPDX-SnippetEnd
 		if (thumbnailCreated > modtime) {
 			// file has not changed, try to return an existing thumbnail
 			attr_info attrInfo;
@@ -321,6 +332,17 @@ GetThumbnailFromAttr(Model* model, BBitmap* icon, BSize size)
 				if (node->ReadAttr(kAttrThumbnail, attrInfo.type, 0,
 						(void*)webpData.Buffer(), attrInfo.size) == attrInfo.size) {
 					BBitmap thumb(BTranslationUtils::GetBitmap(&webpData));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					syslog(LOG_INFO, "r5-thumb-debug decode %s size=%lld attrtype=0x%lx "
+						"init=0x%lx bounds=%gx%g cs=0x%x icon=%gx%g iconcs=0x%x",
+						model->Name(), (long long)attrInfo.size,
+						(unsigned long)attrInfo.type, (unsigned long)thumb.InitCheck(),
+						thumb.Bounds().Width() + 1, thumb.Bounds().Height() + 1,
+						(unsigned)thumb.ColorSpace(), icon->Bounds().Width() + 1,
+						icon->Bounds().Height() + 1, (unsigned)icon->ColorSpace());
+// SPDX-SnippetEnd
 
 					// convert thumb to icon size
 					if ((size.IntegerWidth() + 1) == B_XXL_ICON) {
@@ -335,6 +357,14 @@ GetThumbnailFromAttr(Model* model, BBitmap* icon, BSize size)
 						// copy tmp bitmap into icon
 						result = icon->ImportBits(&tmp);
 					}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					if (result == B_OK && !r5_bitmap_has_visible_pixel(icon))
+						result = B_BAD_DATA;
+					syslog(LOG_INFO, "r5-thumb-debug import %s result=0x%lx", model->Name(),
+						(unsigned long)result);
+// SPDX-SnippetEnd
 					// we found a thumbnail
 					if (result == B_OK)
 						return result;
@@ -354,11 +384,18 @@ GetThumbnailFromAttr(Model* model, BBitmap* icon, BSize size)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	if (GetThumbnailFromCache(model, icon) == B_OK)
+	status_t r5CacheResult = GetThumbnailFromCache(model, icon);
+	syslog(LOG_INFO, "r5-thumb-debug cache %s result=0x%lx", model->Name(),
+		(unsigned long)r5CacheResult);
+	if (r5CacheResult == B_OK)
 		return B_OK;
 
-	if (ShouldGenerateThumbnail(model->MimeType()))
-		return GenerateThumbnail(model);
+	if (ShouldGenerateThumbnail(model->MimeType())) {
+		status_t r5GenerateResult = GenerateThumbnail(model);
+		syslog(LOG_INFO, "r5-thumb-debug generate %s result=0x%lx", model->Name(),
+			(unsigned long)r5GenerateResult);
+		return r5GenerateResult;
+	}
 // SPDX-SnippetEnd
 
 	return B_NOT_SUPPORTED;
