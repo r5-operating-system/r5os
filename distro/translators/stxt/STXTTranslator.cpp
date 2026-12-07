@@ -803,7 +803,10 @@ translate_from_text(BPositionIO* source, BString encoding, bool forceEncoding,
 		if (bytesRead == 0) {
 			// Review 1.23: the end of the text flushes the converter.
 			if (encodingBuffer.Size() != 0) {
-				status = convert(NULL, 0, true);
+				// ICU refuses a NULL source (ucnv_convertEx() sets
+				// U_ILLEGAL_ARGUMENT_ERROR for *source == NULL), which
+				// failed every text here; an empty range flushes.
+				status = convert((const char*)buffer, 0, true);
 				if (status != B_OK)
 					return status;
 			}
