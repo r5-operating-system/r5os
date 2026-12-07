@@ -78,6 +78,7 @@ public:
 	virtual	void				KeyDown(const char* bytes, int32 numBytes);
 	virtual	void				MakeFocus(bool focus = true);
 	virtual	void				AttachedToWindow();
+	virtual	void				MessageReceived(BMessage* message);
 	virtual	void				FrameResized(float width, float height);
 	virtual	void				GetPreferredSize(float* width, float* height);
 	virtual	BSize				MinSize();

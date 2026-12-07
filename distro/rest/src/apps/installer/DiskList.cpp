@@ -191,6 +191,29 @@ install_has_other_system(BDiskDevice& device)
 }
 
 
+bool
+install_partition_usable(BPartition* partition)
+{
+	// Without a file system, only a partition without a type or of R5's
+	// own type: one of another system stays gray.
+	const char* contentType = partition->ContentType();
+	bool bfs = type_is(contentType, kPartitionTypeBFS);
+	bool ownType = partition->Type() == NULL || strlen(partition->Type()) == 0
+		|| type_is(partition->Type(), "Be File System");
+	return !partition->IsReadOnly() && !partition->IsDevice()
+		&& partition->CountChildren() == 0
+		&& ((contentType == NULL && ownType) || bfs)
+		&& !is_system_part(partition);
+}
+
+
+off_t
+install_minimum_floor()
+{
+	return 4 * kGigabyte;
+}
+
+
 off_t
 install_align_up(off_t offset)
 {
@@ -203,7 +226,7 @@ install_align_up(off_t offset)
 DiskList::DiskList()
 	:
 	fSource(-1),
-	fMinimumSize(4 * kGigabyte)
+	fMinimumSize(install_minimum_floor())
 {
 }
 
@@ -284,8 +307,14 @@ DiskList::Scan(float iconSide)
 			// What the copy needs, a fifth more for the first start, and
 			// the EFI partition.
 			off_t needed = used + used / 5 + kEFISize;
-			fMinimumSize = std::max(4 * kGigabyte, needed);
+			fMinimumSize = std::max(install_minimum_floor(), needed);
 		}
+	} else {
+		// Without knowing the medium no disk is listed, as the worker
+		// refuses every disk then (_IsInstallationMedium()).
+		install_log("Scan: the disk of %s is not known, no disk is listed",
+			kBootPath);
+		return B_ENTRY_NOT_FOUND;
 	}
 	install_log("Scan: source partition %" B_PRId32 ", device %" B_PRId32
 		", minimum size %" B_PRIdOFF, fSource, bootDevice, fMinimumSize);
@@ -435,27 +464,27 @@ DiskList::Scan(float iconSide)
 					card->title = child->ContentName();
 				else
 					card->title = B_TRANSLATE("Files");
-				bool bfs = type_is(contentType, kPartitionTypeBFS);
 				// Every existing partition asks before it is erased: R5 cannot
 				// tell an empty partition from one it cannot read.
 				card->hasFiles = true;
-				// Without a file system, only a partition without a type or of
-				// R5's own type: one of another system stays gray.
-				bool ownType = child->Type() == NULL || strlen(child->Type()) == 0
-					|| type_is(child->Type(), "Be File System");
-				card->selectable = partitionable && !child->IsReadOnly()
-					&& child->CountChildren() == 0
+				// The same rule the worker checks again before it writes.
+				card->selectable = partitionable
 					&& child->Size() >= fMinimumSize
-					&& ((contentType == NULL && ownType) || bfs)
-					&& !is_system_part(child);
+					&& install_partition_usable(child);
 			}
 			BPartitioningInfo info;
 			if (device.GetPartitioningInfo(&info) == B_OK) {
 				for (int32 i = 0; i < info.CountPartitionableSpaces(); i++) {
 					off_t offset;
 					off_t size;
-					if (info.GetPartitionableSpaceAt(i, &offset, &size) != B_OK
-						|| size < kSmallestFreeSpace)
+					if (info.GetPartitionableSpaceAt(i, &offset, &size) != B_OK)
+						continue;
+					// Aligned to 1 MiB, as the new partition will be; what
+					// is left after that is measured, so a small gap gives
+					// no "Free space" card of 0 bytes.
+					off_t aligned = install_align_up(offset);
+					off_t end = (offset + size) / (1024LL * 1024) * (1024LL * 1024);
+					if (end <= aligned || end - aligned < kSmallestFreeSpace)
 						continue;
 					InstallPartition* card = new(std::nothrow) InstallPartition;
 					if (card == NULL || !disk->partitions.AddItem(card)) {
@@ -463,11 +492,8 @@ DiskList::Scan(float iconSide)
 						return B_NO_MEMORY;
 					}
 					card->parent = device.ID();
-					// Aligned to 1 MiB, as the new partition will be.
-					off_t aligned = install_align_up(offset);
-					off_t end = (offset + size) / (1024LL * 1024) * (1024LL * 1024);
 					card->offset = aligned;
-					card->size = end > aligned ? end - aligned : 0;
+					card->size = end - aligned;
 					card->freeSpace = true;
 					card->title = B_TRANSLATE("Free space");
 					card->selectable = partitionable && card->size >= fMinimumSize;

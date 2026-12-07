@@ -8,14 +8,17 @@
 
 #include "R5ModernStyle.h"
 
+#include <Autolock.h>
 #include <Bitmap.h>
 #include <ControlLook.h>
 #include <Font.h>
 #include <IconUtils.h>
 #include <InterfaceDefs.h>
+#include <Locker.h>
 #include <Message.h>
 
 #include <math.h>
+#include <new>
 
 
 namespace BAppearanceKit {
@@ -95,9 +98,43 @@ wrap_lines(const BString& text, const BFont& font, float maxWidth,
 }
 
 
+// Haiku's dialog-error at "side" pixels, decoded once per size and kept
+// while the team runs, instead of on every paint (installer review, 7 Dec
+// 2026). A few sizes at most: one per font size in use. NULL when the
+// icon cannot be made; the bitmaps are never deleted, so a pointer stays
+// good in every window thread.
+static const BBitmap*
+note_error_icon(float side)
+{
+	static BLocker sLock("BNote error icon");
+	static const int32 kSizes = 8;
+	static BBitmap* sIcons[kSizes];
+	BAutolock _(sLock);
+	for (int32 i = 0; i < kSizes; i++) {
+		if (sIcons[i] != NULL && sIcons[i]->Bounds().Width() + 1 == side)
+			return sIcons[i];
+	}
+	for (int32 i = 0; i < kSizes; i++) {
+		if (sIcons[i] != NULL)
+			continue;
+		BBitmap* icon = new(std::nothrow) BBitmap(
+			BRect(0, 0, side - 1, side - 1), 0, B_RGBA32);
+		if (icon == NULL || icon->InitCheck() != B_OK
+			|| BIconUtils::GetSystemIcon("dialog-error", icon) != B_OK) {
+			delete icon;
+			return NULL;
+		}
+		sIcons[i] = icon;
+		return icon;
+	}
+	return NULL;
+}
+
+
 BNote::BNote(const char* text)
 	:
-	BView("note", B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE),
+	BView("note", B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE
+		| B_TRANSPARENT_BACKGROUND),
 	fText(text != NULL ? text : ""),
 	fSignIn(false)
 {
@@ -170,10 +207,8 @@ BNote::Draw(BRect updateRect)
 		// Square where the controls are square (installer, "R5 (square)").
 		radius = 0;
 	}
-	if (Parent() != NULL) {
-		SetHighColor(Parent()->ViewColor());
-		FillRect(bounds);
-	}
+	// The corners outside the round box show the parent, glass too: the
+	// view has a transparent background (docs/APPEARANCE-KIT.md).
 	SetHighColor(fill);
 	FillRoundRect(bounds, radius, radius);
 	SetHighColor(edge);
@@ -192,15 +227,14 @@ BNote::Draw(BRect updateRect)
 	if (error) {
 		// The icon is 20 by 20 with a gap of 10 (".note5" in the mockup).
 		float side = px(20);
-		BBitmap icon(BRect(0, 0, side - 1, side - 1), 0, B_RGBA32);
-		if (icon.InitCheck() == B_OK
-			&& BIconUtils::GetSystemIcon("dialog-error", &icon) == B_OK) {
+		const BBitmap* icon = note_error_icon(side);
+		if (icon != NULL) {
 			float top = padY + floorf((lineH - side) / 2);
 			if (top < padY)
 				top = padY;
 			SetDrawingMode(B_OP_ALPHA);
 			SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-			DrawBitmap(&icon, BPoint(padX, top));
+			DrawBitmap(icon, BPoint(padX, top));
 			SetDrawingMode(B_OP_COPY);
 		}
 		textLeft = padX + side + px(10);

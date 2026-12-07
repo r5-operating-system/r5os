@@ -4,30 +4,32 @@
  *
  * The small views of the R5 installer panel (docs/design/INSTALLER.md and
  * docs/design/installer-mockup): the header with the wave pebble, the step
- * line, the pulsing pebble, the list on "Check and install" and the bar
- * while files are copied. Sizes are the mockup's pixels at a 12 point
- * font, scaled with the font.
+ * line, the pulsing pebble, and labels and text that follow the theme.
+ * The bar while files are copied is Haiku's BStatusBar and the list on
+ * "Check and install" is a BGridLayout (InstallWindow.cpp). Sizes are the
+ * mockup's pixels at a 12 point font, scaled with the font.
  */
 #ifndef INSTALL_VIEWS_H
 #define INSTALL_VIEWS_H
 
 
 #include <Card.h>
-#include <ObjectList.h>
 #include <String.h>
+#include <StringView.h>
+#include <TextView.h>
 #include <View.h>
 
 
 class BBitmap;
+class BCheckBox;
 class BMessageRunner;
 
 
 // One mockup pixel at the current font size (12 points is 1).
 float		install_px(float mockupPixels);
-// The gray of the small texts (#64748b in the mockup) and the darker gray
-// of the summaries (#475569), mixed from the panel colours.
+// The gray of the small texts (#64748b in the mockup), mixed from the
+// panel colours.
 rgb_color	install_soft_text();
-rgb_color	install_mid_text();
 // A font of the mockup's size; "bold" also stands for weights 600 and 800.
 BFont		install_font(float mockupSize, bool bold);
 // The wave pebble at the given side, or NULL.
@@ -44,22 +46,54 @@ BAppearanceKit::BCard*	install_card(const char* name, float padX,
 							float padY);
 
 
-// Paragraphs of wrapped text with the mockup's line height (1.55) and a
-// gap between paragraphs, for "Before you install".
-class InstallParagraphs : public BView {
+// A label (Haiku's BStringView) in the mockup's font. Its colour is the
+// text colour mixed into the view colour by \a amount (255 is the full
+// text colour). It follows a change of theme or font size.
+class InstallLabel : public BStringView {
 public:
-								InstallParagraphs(const char* name);
+								InstallLabel(const char* name,
+									const char* text, float mockupSize,
+									bool bold, uint8 amount);
 
-			void				AddParagraph(const char* text);
+			void				SetAmount(uint8 amount);
 
 	virtual	void				AttachedToWindow();
-	virtual	void				Draw(BRect updateRect);
-	virtual	void				FrameResized(float width, float height);
-	virtual	BSize				MinSize();
-	virtual	BSize				MaxSize();
+	virtual	void				MessageReceived(BMessage* message);
 
 private:
-			BObjectList<BString, true> fParagraphs;
+			void				_Apply();
+
+			float				fSize;
+			bool				fBold;
+			uint8				fAmount;
+};
+
+
+// Wrapped text that cannot be edited (Haiku's BTextView) in the mockup's
+// font, coloured as InstallLabel. Paragraphs are separated by an empty
+// line. With SetToggle() a click on the text ticks the check box, so a
+// long consent sentence can wrap beside an unlabeled BCheckBox.
+class InstallText : public BTextView {
+public:
+								InstallText(const char* name,
+									const char* text, float mockupSize,
+									bool bold, uint8 amount);
+
+			void				SetToggle(BCheckBox* checkBox);
+
+	virtual	void				AttachedToWindow();
+	virtual	void				MessageReceived(BMessage* message);
+	virtual	void				MouseDown(BPoint where);
+	virtual	void				MouseMoved(BPoint where, uint32 transit,
+									const BMessage* dragMessage);
+
+private:
+			void				_Apply();
+
+			float				fSize;
+			bool				fBold;
+			uint8				fAmount;
+			BCheckBox*			fToggle;
 };
 
 
@@ -94,7 +128,9 @@ public:
 
 			void				SetCurrent(int32 index);
 
+	virtual	void				AttachedToWindow();
 	virtual	void				Draw(BRect updateRect);
+	virtual	void				MessageReceived(BMessage* message);
 	virtual	BSize				MinSize();
 	virtual	BSize				MaxSize();
 	virtual	BSize				PreferredSize();
@@ -124,64 +160,15 @@ public:
 
 private:
 			void				_Restart();
+			void				_UpdatePebble();
+			void				_Fade();
 
 			BBitmap*			fPebble;
+			BBitmap*			fFaded;
 			BMessageRunner*		fRunner;
 			bigtime_t			fStart;
 			bool				fRunning;
 			uint8				fAlpha;
-};
-
-
-// The bar while installing, with "2.1 GB of 3.6 GB copied" at the left
-// and the time left at the right under it.
-class InstallProgress : public BView {
-public:
-								InstallProgress();
-
-			void				SetProgress(off_t done, off_t total,
-									bigtime_t elapsed);
-			void				SetText(const char* left, const char* right);
-
-	virtual	void				Draw(BRect updateRect);
-	virtual	BSize				MinSize();
-	virtual	BSize				MaxSize();
-	virtual	BSize				PreferredSize();
-
-private:
-			float				fFraction;
-			BString				fLeft;
-			BString				fRight;
-};
-
-
-// The white list on "Check and install": a key, a value and an optional
-// "Change" link per row. A click on "Change" sends the row's message.
-class InstallOverviewList : public BView {
-public:
-								InstallOverviewList();
-	virtual						~InstallOverviewList();
-
-			void				MakeEmpty();
-			void				AddRow(const char* key, const char* value,
-									BMessage* change);
-
-	virtual	void				AttachedToWindow();
-	virtual	void				Draw(BRect updateRect);
-	virtual	void				MouseDown(BPoint where);
-	virtual	void				MouseMoved(BPoint where, uint32 transit,
-									const BMessage* dragMessage);
-	virtual	BSize				MinSize();
-	virtual	BSize				MaxSize();
-	virtual	BSize				PreferredSize();
-
-private:
-			struct Row;
-
-			float				_RowHeight() const;
-			BRect				_ChangeRect(int32 index) const;
-
-			BObjectList<Row, true> fRows;
 };
 
 

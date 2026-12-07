@@ -20,12 +20,11 @@
 class BButton;
 class BCardLayout;
 class BCheckBox;
+class BStatusBar;
 class BStringView;
 class BTextView;
 class BView;
 class InstallHeader;
-class InstallOverviewList;
-class InstallProgress;
 class InstallPulse;
 class InstallStepLine;
 class WorkerThread;
@@ -93,13 +92,16 @@ private:
 			BString				_SettingsLine() const;
 			bool				_OtherProgramsOpen() const;
 			void				_AskToErase();
-			void				_StartInstall();
+			bool				_AddTarget(BMessage& message);
+			void				_StartInstall(const BMessage* confirmed);
 			void				_AskToStop();
 			void				_SetCancelSemaphore(sem_id id,
 									bool alreadyLocked = false);
 			void				_InstallStopped(BMessage* message);
 			void				_InstallFinished();
 
+			void				_ShowProgress(off_t done, off_t total,
+									bigtime_t elapsed);
 			void				_LaunchDriveSetup();
 			void				_SetDriveSetupRunning(bool running);
 			void				_CheckInstallationMedia();
@@ -134,13 +136,16 @@ private:
 			bool				fUsernameEdited;
 
 			// Overview
-			InstallOverviewList* fOverview;
+			// "Check and install": How, Disk, Account and Settings with a
+			// Change button for the first three.
+			BStringView*		fOverviewValue[4];
+			BButton*			fOverviewChange[3];
 			BCheckBox*			fBackupTick;
 			BStringView*		fOpenPrograms;
 
 			// Installing, failed, done
 			InstallPulse*		fPulse;
-			InstallProgress*	fProgress;
+			BStatusBar*			fProgress;
 			BAppearanceKit::BNote* fFailureNote;
 			BStringView*		fFailureDetail;
 

@@ -51,31 +51,30 @@ EraseAlert::EraseAlert(BWindow* parent, const char* title, const char* text,
 	BIconView* iconView = new BIconView("icon", icon);
 	delete icon;
 
-	BStringView* titleView = new BStringView("title", title);
-	BFont titleFont = install_font(14.5f, true);
-	titleView->SetFont(&titleFont);
+	BStringView* titleView = new InstallLabel("title", title, 14.5f, true,
+		255);
 
 	// The text wraps inside the 440 pixel alert: 22 + 40 + 16 + text + 22.
 	float textWidth = install_px(440 - 22 - 40 - 16 - 22);
-	BTextView* textView = new BTextView("text");
-	textView->MakeEditable(false);
-	textView->MakeSelectable(false);
-	textView->SetWordWrap(true);
-	textView->SetStylable(false);
-	BFont textFont = install_font(12.5f, false);
-	rgb_color textColor = mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
-		ui_color(B_PANEL_TEXT_COLOR), 219);
-	textView->SetFontAndColor(&textFont, B_FONT_ALL, &textColor);
-	textView->SetText(text);
-	textView->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-	textView->SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
-	textView->SetInsets(0, 0, 0, 0);
+	InstallText* textView = new InstallText("text", text, 12.5f, false, 219);
 	textView->SetExplicitMinSize(BSize(textWidth, B_SIZE_UNSET));
 	textView->SetExplicitMaxSize(BSize(textWidth, B_SIZE_UNSET));
 
-	fConsent = new BCheckBox("consent", consent, new BMessage(kMsgConsent));
+	// A BCheckBox label does not wrap, so the box has no label and the
+	// sentence beside it wraps inside the alert (n4a). A click on the
+	// sentence ticks the box, as a click on a label does; Space on the
+	// focused box works as before.
+	fConsent = new BCheckBox("consent", NULL, new BMessage(kMsgConsent));
 	BFont consentFont = install_font(12.5f, true);
 	fConsent->SetFont(&consentFont);
+	InstallText* consentText = new InstallText("consentText", consent,
+		12.5f, true, 255);
+	consentText->SetToggle(fConsent);
+	float boxWidth = fConsent->PreferredSize().width;
+	consentText->SetExplicitMinSize(BSize(textWidth - boxWidth
+		- install_px(4), B_SIZE_UNSET));
+	consentText->SetExplicitMaxSize(BSize(textWidth - boxWidth
+		- install_px(4), B_SIZE_UNSET));
 
 	BButton* cancel = new BButton("cancel", B_TRANSLATE("Cancel"),
 		new BMessage(B_QUIT_REQUESTED));
@@ -101,7 +100,13 @@ EraseAlert::EraseAlert(BWindow* parent, const char* title, const char* text,
 			.AddStrut(install_px(6))
 			.Add(textView)
 			.AddStrut(install_px(16) - install_px(4))
-			.Add(fConsent)
+			.AddGroup(B_HORIZONTAL, install_px(4))
+				.AddGroup(B_VERTICAL, 0)
+					.Add(fConsent)
+					.AddGlue()
+				.End()
+				.Add(consentText)
+			.End()
 			.AddStrut(install_px(16))
 			.AddGroup(B_HORIZONTAL, install_px(10))
 				.AddGlue()

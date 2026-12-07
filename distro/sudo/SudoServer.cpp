@@ -376,80 +376,112 @@ run_session_worker(void* cookie)
 
 // Mirror uid/gid from source tree to target tree without following symlinks,
 // staying on targetDev. Used by Installer when launched from a non-root
-// administrator desktop.
+// administrator desktop. Every folder is opened through the descriptor of
+// its parent with O_NOFOLLOW, so a link on the target cannot lead a chown
+// to the running system (installer review, 7 Dec 2026).
 static void
-mirror_ownership_tree(const char* sourceRoot, const char* targetRoot,
-	const char* relative, dev_t targetDev)
+mirror_ownership_tree(int sourceDir, int targetDir, dev_t targetDev,
+	int32 depth)
 {
-	BString targetPath(targetRoot);
-	BString sourcePath(sourceRoot);
-	if (relative[0] != '\0') {
-		targetPath << '/' << relative;
-		sourcePath << '/' << relative;
-	}
-
-	struct stat targetStat;
-	if (lstat(targetPath.String(), &targetStat) != 0
-		|| targetStat.st_dev != targetDev) {
+	if (depth > 128)
+		return;
+	int listFd = dup(targetDir);
+	if (listFd < 0)
+		return;
+	DIR* dir = fdopendir(listFd);
+	if (dir == NULL) {
+		close(listFd);
 		return;
 	}
-
-	struct stat sourceStat;
-	if (lstat(sourcePath.String(), &sourceStat) == 0) {
-		if (targetStat.st_uid != sourceStat.st_uid
-			|| targetStat.st_gid != sourceStat.st_gid) {
-			lchown(targetPath.String(), sourceStat.st_uid, sourceStat.st_gid);
-		}
-	}
-
-	if (!S_ISDIR(targetStat.st_mode))
-		return;
-
-	DIR* dir = opendir(targetPath.String());
-	if (dir == NULL)
-		return;
 
 	struct dirent* ent;
 	while ((ent = readdir(dir)) != NULL) {
 		if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0)
 			continue;
-		BString childRel;
-		if (relative[0] != '\0')
-			childRel.SetToFormat("%s/%s", relative, ent->d_name);
-		else
-			childRel.SetTo(ent->d_name);
-		mirror_ownership_tree(sourceRoot, targetRoot, childRel.String(),
-			targetDev);
+		struct stat targetStat;
+		if (fstatat(targetDir, ent->d_name, &targetStat, AT_SYMLINK_NOFOLLOW)
+				!= 0 || targetStat.st_dev != targetDev) {
+			continue;
+		}
+		struct stat sourceStat;
+		bool haveSource = sourceDir >= 0 && fstatat(sourceDir, ent->d_name,
+			&sourceStat, AT_SYMLINK_NOFOLLOW) == 0;
+		if (haveSource && (targetStat.st_uid != sourceStat.st_uid
+				|| targetStat.st_gid != sourceStat.st_gid)) {
+			fchownat(targetDir, ent->d_name, sourceStat.st_uid,
+				sourceStat.st_gid, AT_SYMLINK_NOFOLLOW);
+		}
+		if (!S_ISDIR(targetStat.st_mode))
+			continue;
+
+		int childTarget = openat(targetDir, ent->d_name,
+			O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+		if (childTarget < 0)
+			continue;
+		struct stat opened;
+		if (fstat(childTarget, &opened) != 0 || opened.st_dev != targetDev
+			|| opened.st_ino != targetStat.st_ino) {
+			close(childTarget);
+			continue;
+		}
+		int childSource = -1;
+		if (haveSource && S_ISDIR(sourceStat.st_mode)) {
+			childSource = openat(sourceDir, ent->d_name,
+				O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+		}
+		mirror_ownership_tree(childSource, childTarget, targetDev, depth + 1);
+		if (childSource >= 0)
+			close(childSource);
+		close(childTarget);
 	}
 	closedir(dir);
 }
 
 
 static status_t
-copy_shadow_if_missing(const char* sourceRoot, const char* targetRoot)
+copy_shadow_if_missing(const char* sourceRoot, const char* targetRoot,
+	dev_t targetDev)
 {
-	BString srcPath;
-	srcPath.SetToFormat("%s/system/settings/etc/shadow", sourceRoot);
-	BString dstPath;
-	dstPath.SetToFormat("%s/system/settings/etc/shadow", targetRoot);
+	// Both etc folders without a link on the way; the target's is on the
+	// new disk.
+	int dstDir = r5_admin_open_nofollow(targetRoot, "system/settings/etc",
+		O_RDONLY | O_DIRECTORY, 0, 0);
+	if (dstDir < 0)
+		return errno == ENOENT ? B_OK : errno;
+	struct stat dirStat;
+	if (fstat(dstDir, &dirStat) != 0 || dirStat.st_dev != targetDev) {
+		close(dstDir);
+		return B_NOT_ALLOWED;
+	}
 
 	struct stat st;
-	if (lstat(dstPath.String(), &st) == 0) {
+	if (fstatat(dstDir, "shadow", &st, AT_SYMLINK_NOFOLLOW) == 0) {
 		// Preserve existing shadow file on reinstall.
+		close(dstDir);
 		return B_OK;
 	}
 
-	int srcFd = open(srcPath.String(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-	if (srcFd < 0)
-		return errno == ENOENT ? B_OK : errno;
+	int srcDir = r5_admin_open_nofollow(sourceRoot, "system/settings/etc",
+		O_RDONLY | O_DIRECTORY, 0, 0);
+	int srcFd = srcDir < 0 ? -1
+		: openat(srcDir, "shadow", O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	status_t openError = errno;
+	if (srcDir >= 0)
+		close(srcDir);
+	if (srcFd < 0) {
+		close(dstDir);
+		return openError == ENOENT ? B_OK : openError;
+	}
 
-	int dstFd = open(dstPath.String(),
+	int dstFd = openat(dstDir, "shadow",
 		O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
 	if (dstFd < 0) {
 		status_t err = errno;
 		close(srcFd);
+		close(dstDir);
 		return err == EEXIST ? B_OK : err;
 	}
+	close(dstDir);
 
 	char buf[4096];
 	ssize_t n;
@@ -488,19 +520,36 @@ handle_finish_install(const char* sourceRoot, const char* targetRoot)
 		return B_NOT_ALLOWED;
 	}
 
+	int sourceFd = open(sourceRoot,
+		O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (sourceFd < 0)
+		return B_ENTRY_NOT_FOUND;
+	int targetFd = open(targetRoot,
+		O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (targetFd < 0) {
+		close(sourceFd);
+		return B_ENTRY_NOT_FOUND;
+	}
 	struct stat srcStat;
 	struct stat dstStat;
-	if (lstat(sourceRoot, &srcStat) != 0 || !S_ISDIR(srcStat.st_mode))
-		return B_ENTRY_NOT_FOUND;
-	if (lstat(targetRoot, &dstStat) != 0 || !S_ISDIR(dstStat.st_mode))
-		return B_ENTRY_NOT_FOUND;
-	if (dstStat.st_dev == srcStat.st_dev)
-		return B_NOT_ALLOWED;
-
-	mirror_ownership_tree(sourceRoot, targetRoot, "", dstStat.st_dev);
-	return copy_shadow_if_missing(sourceRoot, targetRoot);
+	status_t status = B_OK;
+	if (fstat(sourceFd, &srcStat) != 0 || fstat(targetFd, &dstStat) != 0)
+		status = B_ENTRY_NOT_FOUND;
+	else if (dstStat.st_dev == srcStat.st_dev)
+		status = B_NOT_ALLOWED;
+	if (status == B_OK) {
+		if (dstStat.st_uid != srcStat.st_uid
+			|| dstStat.st_gid != srcStat.st_gid) {
+			fchown(targetFd, srcStat.st_uid, srcStat.st_gid);
+		}
+		mirror_ownership_tree(sourceFd, targetFd, dstStat.st_dev, 0);
+	}
+	close(targetFd);
+	close(sourceFd);
+	if (status != B_OK)
+		return status;
+	return copy_shadow_if_missing(sourceRoot, targetRoot, dstStat.st_dev);
 }
-
 
 
 // #pragma mark - Installer account (docs/design/INSTALLER.md, step 1)
@@ -509,10 +558,14 @@ handle_finish_install(const char* sourceRoot, const char* targetRoot)
 static const char* const kInstallHome = "/boot/home";
 
 
+// The files are opened in the etc folder of the new disk by name, through
+// a descriptor of that folder: a link anywhere on the way was refused when
+// the folder was opened (r5_admin_open_nofollow()), so a link on the new
+// disk cannot lead to the running system's account files.
 static status_t
-read_lines(const char* path, BStringList& lines)
+read_lines(int dirFd, const char* name, BStringList& lines)
 {
-	int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	int fd = openat(dirFd, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
 	if (fd < 0)
 		return errno;
 	BString text;
@@ -537,17 +590,18 @@ read_lines(const char* path, BStringList& lines)
 }
 
 
-/*!	Writes \a lines to \a path through a file beside it and a rename, owned
-	by 0:0 with \a mode.
+/*!	Writes \a lines to \a name in \a dirFd through a file beside it and a
+	rename, owned by 0:0 with \a mode.
 */
 static status_t
-write_lines(const char* path, const BStringList& lines, mode_t mode)
+write_lines(int dirFd, const char* name, const BStringList& lines,
+	mode_t mode)
 {
-	BString temp(path);
+	BString temp(name);
 	temp << ".r5-installer";
-	unlink(temp.String());
-	int fd = open(temp.String(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW
-		| O_CLOEXEC, mode);
+	unlinkat(dirFd, temp.String(), 0);
+	int fd = openat(dirFd, temp.String(), O_WRONLY | O_CREAT | O_EXCL
+		| O_NOFOLLOW | O_CLOEXEC, mode);
 	if (fd < 0)
 		return errno;
 	status_t status = B_OK;
@@ -573,12 +627,17 @@ write_lines(const char* path, const BStringList& lines, mode_t mode)
 	fchown(fd, 0, 0);
 	fchmod(fd, mode);
 	close(fd);
-	if (status == B_OK && rename(temp.String(), path) != 0)
+	if (status == B_OK && renameat(dirFd, temp.String(), dirFd, name) != 0)
 		status = errno;
 	if (status != B_OK)
-		unlink(temp.String());
+		unlinkat(dirFd, temp.String(), 0);
 	return status;
 }
+
+
+static status_t
+install_account_in(int etcFd, const char* login, const char* realName,
+	const char* password, BString& error);
 
 
 static status_t
@@ -598,13 +657,12 @@ handle_install_account(const char* targetRoot, const char* login,
 	if (targetStat.st_dev == bootStat.st_dev)
 		return B_NOT_ALLOWED;
 
+	// The same rules as the installer window and Settings (libr5admin).
 	if (!r5_admin_valid_login_name(login)) {
 		error = "The username can only have small letters, digits, - and _.";
 		return B_BAD_VALUE;
 	}
-	if (realName == NULL || strchr(realName, ':') != NULL
-		|| strchr(realName, '\n') != NULL || strchr(realName, '\r') != NULL
-		|| strlen(realName) > 80) {
+	if (!r5_admin_valid_real_name(realName)) {
 		error = "The name cannot contain a colon or a new line.";
 		return B_BAD_VALUE;
 	}
@@ -613,16 +671,35 @@ handle_install_account(const char* targetRoot, const char* login,
 		return B_BAD_VALUE;
 	}
 
-	BString passwdPath;
-	passwdPath.SetToFormat("%s/system/settings/etc/passwd", targetRoot);
-	BString groupPath;
-	groupPath.SetToFormat("%s/system/settings/etc/group", targetRoot);
-	BString shadowPath;
-	shadowPath.SetToFormat("%s/system/settings/etc/shadow", targetRoot);
+	// No link on the way to the etc folder, and the folder is on the new
+	// disk, not on the running system.
+	int etcFd = r5_admin_open_nofollow(targetRoot, "system/settings/etc",
+		O_RDONLY | O_DIRECTORY, 0, 0);
+	if (etcFd < 0) {
+		status_t openError = errno;
+		error = "The account files of the new disk could not be found.";
+		return openError;
+	}
+	struct stat etcStat;
+	if (fstat(etcFd, &etcStat) != 0 || etcStat.st_dev != targetStat.st_dev
+		|| etcStat.st_dev == bootStat.st_dev) {
+		close(etcFd);
+		return B_NOT_ALLOWED;
+	}
+	status_t status = install_account_in(etcFd, login, realName, password,
+		error);
+	close(etcFd);
+	return status;
+}
 
+
+static status_t
+install_account_in(int etcFd, const char* login, const char* realName,
+	const char* password, BString& error)
+{
 	// passwd: the account whose home is /boot/home (is_first_home_admin()).
 	BStringList passwd;
-	status_t status = read_lines(passwdPath.String(), passwd);
+	status_t status = read_lines(etcFd, "passwd", passwd);
 	if (status != B_OK) {
 		error = "The account file of the new disk could not be read.";
 		return status;
@@ -664,7 +741,7 @@ handle_install_account(const char* targetRoot, const char* login,
 
 	// group: the memberships follow the new name.
 	BStringList group;
-	status = read_lines(groupPath.String(), group);
+	status = read_lines(etcFd, "group", group);
 	if (status != B_OK && status != ENOENT) {
 		error = "The group file of the new disk could not be read.";
 		return status;
@@ -705,7 +782,7 @@ handle_install_account(const char* targetRoot, const char* login,
 		return status;
 	}
 	BStringList shadow;
-	status = read_lines(shadowPath.String(), shadow);
+	status = read_lines(etcFd, "shadow", shadow);
 	if (status != B_OK && status != ENOENT) {
 		error = "The password file of the new disk could not be read.";
 		return status;
@@ -735,11 +812,11 @@ handle_install_account(const char* targetRoot, const char* login,
 
 	// The shadow file first: an account with a name but no password would
 	// ask for a first password again, which is safe.
-	status = write_lines(shadowPath.String(), shadow, 0600);
+	status = write_lines(etcFd, "shadow", shadow, 0600);
 	if (status == B_OK && group.CountStrings() > 0)
-		status = write_lines(groupPath.String(), group, 0644);
+		status = write_lines(etcFd, "group", group, 0644);
 	if (status == B_OK)
-		status = write_lines(passwdPath.String(), passwd, 0644);
+		status = write_lines(etcFd, "passwd", passwd, 0644);
 	if (status != B_OK)
 		error = "The account could not be written to the new disk.";
 	syslog(LOG_INFO, "sudo_server: installer account %s (was %s): %s", login,

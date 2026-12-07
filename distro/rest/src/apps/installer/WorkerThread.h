@@ -78,6 +78,10 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			status_t			_PerformR5Install(const BMessage& choices);
+			status_t			_InstallOnto(const BMessage& choices,
+									const BPath& srcDirectory,
+									const BPath& targetDirectory,
+									partition_id efiID);
 			status_t			_R5Error(status_t error, int32 stage,
 									bool diskChanged);
 			bool				_IsInstallationMedium(
@@ -90,7 +94,10 @@ private:
 									partition_id& bfsID,
 									partition_id& efiID, bool& changed);
 			status_t			_MountPartition(partition_id id,
-									BPath& mountPoint);
+									BPath& mountPoint,
+									bool* mountedHere = NULL);
+			void				_UnmountPartition(partition_id id);
+			bool				_R5Canceled();
 			partition_id		_FindEFIPartition(partition_id deviceID);
 			status_t			_CopySystem(const BPath& sourceDirectory,
 									const BPath& targetDirectory);
@@ -98,6 +105,8 @@ private:
 									const BMessage& choices);
 			status_t			_CarrySettings(const BPath& targetDirectory);
 			status_t			_WriteFallbackLoader(partition_id efiID);
+			status_t			_WriteLoaderTo(const BPath& mountPoint,
+									const BPath& loaderPath);
 // SPDX-SnippetEnd
 
 private:
@@ -110,5 +119,13 @@ private:
 			off_t				fSpaceRequired;
 			sem_id				fCancelSemaphore;
 };
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Overwrites the "password" string of \a message where it is stored, before
+// RemoveName(): BMessage frees a removed field without clearing it.
+void install_wipe_password(BMessage& message);
+// SPDX-SnippetEnd
 
 #endif // WORKER_THREAD_H

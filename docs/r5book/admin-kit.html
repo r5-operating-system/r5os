@@ -37,6 +37,7 @@
 				<li><a href="#client">Client side</a> &mdash; Sending a request with <code class="inline">r5_admin_send()</code>.</li>
 				<li><a href="#local">Messages within one team</a> &mdash; <code class="inline">r5_admin_mark_local()</code> and <code class="inline">r5_admin_is_local()</code>.</li>
 				<li><a href="#home-files">Files in a person's home</a> &mdash; Opening and handing over a file without following a link.</li>
+				<li><a href="#names">Account names</a> &mdash; One rule for login names and real names.</li>
 				<li><a href="#BAdminRequest">BAdminRequest</a> &mdash; Ask the person at the screen before a machine change.</li>
 				<li><a href="#services">Where it is used</a> &mdash; The system services that take admin requests.</li>
 				<li><a href="#sudo">Administrator at uid 1001 and sudo</a> &mdash; Root commands in Terminal without setuid.</li>
@@ -196,6 +197,24 @@ fShutDownButton-&gt;SetMessage(message);
 	close(fd);
 }</pre>
 			<p>Login and <code class="inline">r5-desktop</code> use them. Added 25 Nov 2026.</p>
+		</section>
+		<section class="entry" id="names">
+			<div class="entry-header"><h2 class="plain">Account names</h2><span class="kind">functions</span></div>
+			<p>One rule for the names of a person's account, so a name that Settings takes is never refused later
+			by a service, and the reverse.</p>
+			<div class="member"><div class="sig">bool r5_admin_valid_login_name(const char* name);</div>
+				<p>1 to 31 characters: small letters, digits, <code class="inline">_</code> and
+				<code class="inline">-</code>, starting with a small letter or <code class="inline">_</code>. The system
+				logins and <code class="inline">guest</code> and <code class="inline">shared</code> are refused. It does
+				not look whether the name is taken.</p></div>
+			<div class="member"><div class="sig">status_t r5_admin_suggest_login_name(const char* realName, char* name, size_t size);</div>
+				<p>A login name from a real name: the first word in small ASCII letters and digits, at most 24
+				characters ("Ada Lovelace" gives "ada"). <code class="inline">B_BAD_VALUE</code> when there is no
+				letter.</p></div>
+			<div class="member"><div class="sig">bool r5_admin_valid_real_name(const char* realName);</div>
+				<p>At most 80 bytes, no colon and no line break, because the name is a field of the passwd file.
+				An empty name is valid; <code class="inline">NULL</code> is not.</p></div>
+			<p>Settings, Sign in, <code class="inline">sudo_server</code> and the installer use them. Added 7 Dec 2026.</p>
 		</section>
 		<section class="entry" id="BAdminRequest">
 			<div class="entry-header"><h2>BAdminRequest</h2><span class="kind">class</span></div>

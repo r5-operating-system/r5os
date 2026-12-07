@@ -127,7 +127,8 @@ BChoiceCard::BChoiceCard(const char* name, const char* title,
 	const char* summary, BMessage* message)
 	:
 	BControl(name, title, message, B_WILL_DRAW | B_NAVIGABLE
-		| B_FULL_UPDATE_ON_RESIZE | B_FRAME_EVENTS),
+		| B_FULL_UPDATE_ON_RESIZE | B_FRAME_EVENTS
+		| B_TRANSPARENT_BACKGROUND),
 	fData(NULL)
 {
 	_Init();
@@ -457,8 +458,8 @@ BChoiceCard::Draw(BRect updateRect)
 
 	float radius = r5ui_modern_controls() ? px(8) : 0.0f;
 	SetDrawingMode(B_OP_COPY);
-	SetHighColor(backdrop);
-	FillRect(bounds);
+	// The corners outside the round card show the parent, glass too
+	// (B_TRANSPARENT_BACKGROUND); no fill of the parent's colour.
 	SetHighColor(base);
 	FillRoundRect(bounds, radius, radius);
 	if (enabled && (chosen || focused)) {
@@ -668,7 +669,27 @@ void
 BChoiceCard::AttachedToWindow()
 {
 	BControl::AttachedToWindow();
+	SetFlags(Flags() | B_TRANSPARENT_BACKGROUND);
 	SetViewColor(B_TRANSPARENT_COLOR);
+}
+
+
+void
+BChoiceCard::MessageReceived(BMessage* message)
+{
+	switch (message->what) {
+		case B_COLORS_UPDATED:
+			Invalidate();
+			break;
+		case B_FONTS_UPDATED:
+			// The text is wrapped again at the new size.
+			if (fData != NULL)
+				fData->wrapWidth = -1;
+			InvalidateLayout();
+			Invalidate();
+			break;
+	}
+	BControl::MessageReceived(message);
 }
 
 

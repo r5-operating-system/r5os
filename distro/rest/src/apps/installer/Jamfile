@@ -32,7 +32,8 @@ Application Installer :
 	Utility.cpp
 
 	: be tracker translation shared bnetapi [ TargetLibstdc++ ]
-		localestub package libr5admin.so libr5ui.so libr5icons.so
+		localestub package libr5admin.so libr5security.so libr5ui.so
+		libr5icons.so
 	: Installer.rdef
 ;
 

@@ -195,12 +195,19 @@ private:
 bool		r5_admin_valid_login_name(const char* name);
 
 // Added 7 Dec 2026. A login name made from a real name: the first word,
-// small ASCII letters and digits only, at most 24 characters ("Nick Rusman"
-// gives "nick"). It does not look whether the name is taken. B_OK with the
+// small ASCII letters and digits only, at most 24 characters ("Ada Lovelace"
+// gives "ada"). It does not look whether the name is taken. B_OK with the
 // name in "name"; B_BAD_VALUE when the real name gives no letter or "size"
 // is 0, with "name" empty.
 status_t	r5_admin_suggest_login_name(const char* realName, char* name,
 				size_t size);
+
+// Added 7 Dec 2026. The rule for a real name ("Your name"), the same in
+// Settings, Users and Accounts, sudo_server and the installer: at most 80
+// bytes, no colon, no new line and no carriage return, because the name
+// is a field of the passwd file. An empty name is valid (it is optional in
+// Settings; the installer asks for one itself). NULL is not.
+bool		r5_admin_valid_real_name(const char* realName);
 
 
 #endif	// R5_ADMIN_H

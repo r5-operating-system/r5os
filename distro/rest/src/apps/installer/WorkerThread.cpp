@@ -40,6 +40,7 @@
 // SPDX-License-Identifier: MIT
 #include <AdminLock.h>
 #include <R5Admin.h>
+#include <R5Security.h>
 #include <SudoProtocol.h>
 #include <unistd.h>
 // SPDX-SnippetEnd
@@ -254,6 +255,7 @@ WorkerThread::MessageReceived(BMessage* message)
 		case MSG_R5_START_INSTALL:
 			_PerformR5Install(*message);
 			// The password was only needed for the account step.
+			install_wipe_password(*message);
 			message->RemoveName("password");
 			break;
 // SPDX-SnippetEnd
@@ -1088,6 +1090,34 @@ WorkerThread::StartR5Install(const BMessage& choices)
 	BMessage message(choices);
 	message.what = MSG_R5_START_INSTALL;
 	PostMessage(&message, this);
+	install_wipe_password(message);
+}
+
+
+void
+install_wipe_password(BMessage& message)
+{
+	const void* data;
+	ssize_t size;
+	if (message.FindData("password", B_STRING_TYPE, &data, &size) == B_OK
+		&& size > 0) {
+		BSecurityKit::BSecureBuffer::WipeMemory(const_cast<void*>(data),
+			size);
+	}
+}
+
+
+/*!	True when the person stopped the installation: the window deletes the
+	semaphore. While the stop question shows, the window holds it and this
+	waits, as the copy engine does.
+*/
+bool
+WorkerThread::_R5Canceled()
+{
+	if (acquire_sem(fCancelSemaphore) != B_OK)
+		return true;
+	release_sem(fCancelSemaphore);
+	return false;
 }
 
 
@@ -1196,8 +1226,8 @@ WorkerThread::_PrepareWholeDisk(partition_id deviceID, off_t minimum,
 		install_log("Erase: refused, the disk is read-only or a file");
 		return B_READ_ONLY_DEVICE;
 	}
-	if (minimum < kR5EFISize * 8)
-		minimum = kR5EFISize * 8;
+	if (minimum < install_minimum_floor())
+		minimum = install_minimum_floor();
 	if (device.Size() < minimum) {
 		install_log("Erase: refused, the disk is too small (%" B_PRIdOFF
 			" bytes needed)", minimum);
@@ -1289,6 +1319,12 @@ WorkerThread::_PrepareWholeDisk(partition_id deviceID, off_t minimum,
 		BString bfsName(kR5VolumeName);
 		status = device.ValidateCreateChild(&bfsOffset, &bfsSize, kR5BFSType,
 			&bfsName, NULL);
+		// The partition map may move or shrink the partition.
+		if (status == B_OK && bfsSize < minimum - efiSize) {
+			install_log("Erase: refused, %" B_PRIdOFF " bytes left for R5 "
+				"after the partition map's check", bfsSize);
+			return B_DEVICE_FULL;
+		}
 		BPartition* bfs = NULL;
 		if (status == B_OK) {
 			status = device.CreateChild(bfsOffset, bfsSize, kR5BFSType,
@@ -1358,6 +1394,8 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 		return B_NOT_ALLOWED;
 	}
 	off_t minimum = choices.GetInt64("minimum", 0);
+	if (minimum < install_minimum_floor())
+		minimum = install_minimum_floor();
 
 	if (mode == R5_INSTALL_PARTITION) {
 		partition_id id = choices.GetInt32("partition", -1);
@@ -1368,11 +1406,15 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 				id, deviceID);
 			return B_BAD_VALUE;
 		}
-		const char* content = partition->ContentType();
-		if (content != NULL && strcmp(content, kPartitionTypeBFS) != 0) {
-			// Only BFS or an empty partition: the cards of other file
-			// systems are gray.
-			install_log("Partition: refused, it holds %s", content);
+		// The rule of the gray cards: BFS, or no file system with no type
+		// or the BFS type; writable; no start, reserved or recovery
+		// partition.
+		if (!install_partition_usable(partition)) {
+			const char* content = partition->ContentType();
+			install_log("Partition: refused, type \"%s\", contents \"%s\"%s",
+				partition->Type() != NULL ? partition->Type() : "",
+				content != NULL ? content : "", partition->IsReadOnly()
+					? ", read-only" : "");
 			return B_NOT_ALLOWED;
 		}
 		if (partition->Size() < minimum) {
@@ -1388,7 +1430,7 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 			}
 			device.Update();
 			partition = device.FindDescendant(id);
-			if (partition == NULL)
+			if (partition == NULL || !install_partition_usable(partition))
 				return B_ENTRY_NOT_FOUND;
 		}
 		R5ModificationScope scope(device);
@@ -1437,6 +1479,12 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 		BString name(kR5VolumeName);
 		status = device.ValidateCreateChild(&offset, &size, kR5BFSType, &name,
 			NULL);
+		// The partition map may move or shrink the partition.
+		if (status == B_OK && size < minimum) {
+			install_log("Free space: refused, %" B_PRIdOFF " bytes after the "
+				"partition map's check", size);
+			return B_DEVICE_FULL;
+		}
 		BPartition* bfs = NULL;
 		if (status == B_OK) {
 			status = device.CreateChild(offset, size, kR5BFSType,
@@ -1492,8 +1540,11 @@ WorkerThread::_FindEFIPartition(partition_id deviceID)
 
 
 status_t
-WorkerThread::_MountPartition(partition_id id, BPath& mountPoint)
+WorkerThread::_MountPartition(partition_id id, BPath& mountPoint,
+	bool* mountedHere)
 {
+	if (mountedHere != NULL)
+		*mountedHere = false;
 	BDiskDevice device;
 	BPartition* partition;
 	status_t status = fDDRoster.GetPartitionWithID(id, &device, &partition);
@@ -1505,8 +1556,27 @@ WorkerThread::_MountPartition(partition_id id, BPath& mountPoint)
 			install_log("Mount %" B_PRId32 ": %s", id, strerror(volume));
 			return volume;
 		}
+		if (mountedHere != NULL)
+			*mountedHere = true;
 	}
 	return partition->GetMountPoint(&mountPoint);
+}
+
+
+/*!	Unmounts a volume the installer mounted, on success and on failure, so
+	the new EFI and R5 volumes do not stay mounted on the live desktop.
+*/
+void
+WorkerThread::_UnmountPartition(partition_id id)
+{
+	BDiskDevice device;
+	BPartition* partition;
+	if (id < 0 || fDDRoster.GetPartitionWithID(id, &device, &partition) != B_OK
+		|| !partition->IsMounted()) {
+		return;
+	}
+	status_t status = partition->Unmount();
+	install_log("Unmount %" B_PRId32 ": %s", id, strerror(status));
 }
 
 
@@ -1565,23 +1635,9 @@ WorkerThread::_CopySystem(const BPath& srcDirectory,
 			err = unzip->UnzipPackage();
 		delete unzip;
 	}
-	if (err != B_OK)
-		return err;
-
-	if (geteuid() != 0) {
-		// As in _PerformInstall(): sudo_server mirrors the ownership and
-		// copies the shadow file.
-		BMessage finishReq(kMsgSudoFinishInstall);
-		finishReq.AddString("source", srcDirectory.Path());
-		finishReq.AddString("target", targetDirectory.Path());
-		BMessage finishReply;
-		err = r5_admin_send(BMessenger(kSudoServerSignature), &finishReq,
-			&finishReply, 120 * 1000000LL);
-		if (err == B_OK)
-			err = finishReply.GetInt32("status", B_ERROR);
-		if (err != B_OK)
-			install_log("Copy: ownership step: %s", strerror(err));
-	}
+	// The installer runs as root (owner, 7 Dec 2026), so the copy already
+	// has the owners of the medium; _PerformInstall()'s sudo_server step
+	// for a non-root start is not needed here.
 	return err;
 }
 
@@ -1602,6 +1658,7 @@ WorkerThread::_CreateAccount(const BPath& targetDirectory,
 	BMessage reply;
 	status_t status = r5_admin_send(BMessenger(kSudoServerSignature),
 		&request, &reply, 120 * 1000000LL);
+	install_wipe_password(request);
 	request.RemoveName("password");
 	if (status == B_OK)
 		status = reply.GetInt32("status", B_ERROR);
@@ -1691,11 +1748,22 @@ WorkerThread::_WriteFallbackLoader(partition_id efiID)
 		return status;
 
 	BPath mountPoint;
-	status = _MountPartition(efiID, mountPoint);
+	bool mounted = false;
+	status = _MountPartition(efiID, mountPoint, &mounted);
 	if (status != B_OK)
 		return status;
+	status = _WriteLoaderTo(mountPoint, loaderPath);
+	if (mounted)
+		_UnmountPartition(efiID);
+	return status;
+}
+
+
+status_t
+WorkerThread::_WriteLoaderTo(const BPath& mountPoint, const BPath& loaderPath)
+{
 	BPath bootDir(mountPoint.Path(), "EFI/BOOT");
-	status = create_directory(bootDir.Path(), 0755);
+	status_t status = create_directory(bootDir.Path(), 0755);
 	if (status != B_OK) {
 		install_log("Loader: %s: %s", bootDir.Path(), strerror(status));
 		return status;
@@ -1731,15 +1799,24 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 	install_log("Install: mode %" B_PRId32 ", disk %" B_PRId32 ", source %"
 		B_PRId32, mode, deviceID, sourceID);
 
+	// Owner, 7 Dec 2026: R5 is installed only from the welcome screen,
+	// where the installer runs as root. Mounting the new disk needs root
+	// (_user_mount()), so a start from the Try R5 desktop is refused here,
+	// before anything is written; the window already says so.
 	if (geteuid() != 0) {
-		// The administrator prompt (2 Dec 2026), before anything is written.
-		BAdminKit::BAdminRequest elevation(
-			B_TRANSLATE("Install R5 Operating System on a disk"));
-		status_t answer = elevation.Go();
-		if (answer == B_CANCELED || answer == B_TIMED_OUT)
-			return _R5Error(B_CANCELED, R5_STAGE_PREPARE, false);
-		if (answer != B_OK)
-			return _R5Error(B_NOT_ALLOWED, R5_STAGE_PREPARE, false);
+		install_log("Install: refused, the installer does not run as root");
+		return _R5Error(B_NOT_ALLOWED, R5_STAGE_PREPARE, false);
+	}
+
+	// The account is checked with the same rules as sudo_server checks it,
+	// so it is never refused after the disk is erased.
+	const char* login = choices.GetString("login", "");
+	const char* realName = choices.GetString("name", "");
+	const char* password = choices.GetString("password", "");
+	if (!r5_admin_valid_login_name(login) || realName[0] == '\0'
+		|| !r5_admin_valid_real_name(realName) || password[0] == '\0') {
+		install_log("Install: refused, the account is not valid");
+		return _R5Error(B_BAD_VALUE, R5_STAGE_PREPARE, false);
 	}
 
 	BPath srcDirectory;
@@ -1757,6 +1834,8 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 		install_log("Install: refused, the target is the installation medium");
 		return _R5Error(B_NOT_ALLOWED, R5_STAGE_PREPARE, false);
 	}
+	if (_R5Canceled())
+		return _R5Error(B_CANCELED, R5_STAGE_PREPARE, false);
 
 	// 1. Prepare the disk. Nothing has been written before this point.
 	_SetStatusMessage(B_TRANSLATE("Preparing the disk."));
@@ -1770,35 +1849,67 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 		err = _PreparePartition(choices, bfsID, efiID, changed);
 	if (err != B_OK)
 		return _R5Error(err, R5_STAGE_PREPARE, changed);
+	if (_R5Canceled())
+		return _R5Error(B_CANCELED, R5_STAGE_PREPARE, true);
 
 	BPath targetDirectory;
 	err = _MountPartition(bfsID, targetDirectory);
 	if (err != B_OK)
 		return _R5Error(err, R5_STAGE_PREPARE, true);
+	// From here on the new volume is unmounted again at every return.
+	err = _InstallOnto(choices, srcDirectory, targetDirectory, efiID);
+	if (err == B_OK)
+		sync();
+	_UnmountPartition(bfsID);
+	if (err != B_OK)
+		return err;
+
+	install_log("Install: done");
+	fOwner.SendMessage(MSG_INSTALL_FINISHED);
+	return B_OK;
+}
+
+
+/*!	Stages 2 to 5 on the mounted target. Returns the error _R5Error()
+	reported, or B_OK.
+*/
+status_t
+WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
+	const BPath& targetDirectory, partition_id efiID)
+{
 	if (strcmp(targetDirectory.Path(), srcDirectory.Path()) == 0
 		|| strcmp(targetDirectory.Path(), BOOT_PATH) == 0) {
 		return _R5Error(B_NOT_ALLOWED, R5_STAGE_PREPARE, true);
 	}
 	install_log("Install: target mounted at %s", targetDirectory.Path());
 
-	// 2. Copy.
-	err = _CopySystem(srcDirectory, targetDirectory);
+	// 2. Copy. The copy engine stops itself when the person stops.
+	status_t err = _CopySystem(srcDirectory, targetDirectory);
 	if (err != B_OK)
 		return _R5Error(err, R5_STAGE_COPY, true);
 
 	// 3. The account.
+	if (_R5Canceled())
+		return _R5Error(B_CANCELED, R5_STAGE_ACCOUNT, true);
 	err = _CreateAccount(targetDirectory, choices);
 	if (err != B_OK)
 		return _R5Error(err, R5_STAGE_ACCOUNT, true);
 
 	// 4. Language, keyboard and Wi-Fi.
+	if (_R5Canceled())
+		return _R5Error(B_CANCELED, R5_STAGE_SETTINGS, true);
 	err = _CarrySettings(targetDirectory);
 	if (err != B_OK)
 		return _R5Error(err, R5_STAGE_SETTINGS, true);
 
 	// 5. Start: last, after the copy succeeded (section 7). BIOS through
-	// makebootable, UEFI through the fallback loader.
-	err = _WriteBootSector(targetDirectory);
+	// makebootable, UEFI through the fallback loader. Once this stage
+	// starts it is finished: stopping halfway would leave a disk that
+	// starts nothing.
+	if (_R5Canceled())
+		return _R5Error(B_CANCELED, R5_STAGE_START, true);
+	BPath target(targetDirectory);
+	err = _WriteBootSector(target);
 	install_log("Start: makebootable: %s", err == 0 ? "done" : "failed");
 	if (err != B_OK)
 		return _R5Error(B_ERROR, R5_STAGE_START, true);
@@ -1809,13 +1920,9 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 	} else
 		install_log("Start: no EFI partition on this disk, BIOS only");
 
-	err = _LaunchFinishScript(targetDirectory);
+	err = _LaunchFinishScript(target);
 	if (err != B_OK)
 		return _R5Error(err, R5_STAGE_START, true);
-
-	sync();
-	install_log("Install: done");
-	fOwner.SendMessage(MSG_INSTALL_FINISHED);
 	return B_OK;
 }
 // SPDX-SnippetEnd

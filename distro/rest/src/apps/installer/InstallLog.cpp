@@ -21,14 +21,35 @@
 #include <Path.h>
 
 
-static const char* kLogPath = "/boot/system/cache/tmp/r5-installer.log";
+static const char* kLogDirectory = "/boot/system/cache/tmp";
 static BLocker sLogLock("installer log");
+
+
+// The log of root, the welcome screen's installer, is in the system cache.
+// Another account cannot write there (and may meet root's file), so its
+// log goes to its own file in /tmp (installer review, 7 Dec 2026).
+static const char*
+log_path()
+{
+	static char sPath[B_PATH_NAME_LENGTH];
+	if (sPath[0] == '\0') {
+		if (geteuid() == 0) {
+			snprintf(sPath, sizeof(sPath), "%s/r5-installer.log",
+				kLogDirectory);
+		} else {
+			snprintf(sPath, sizeof(sPath), "/tmp/r5-installer-%d.log",
+				(int)geteuid());
+		}
+	}
+	return sPath;
+}
 
 
 const char*
 install_log_path()
 {
-	return kLogPath;
+	BAutolock _(sLogLock);
+	return log_path();
 }
 
 
@@ -36,8 +57,9 @@ void
 install_log(const char* format, ...)
 {
 	BAutolock _(sLogLock);
-	create_directory("/boot/system/cache/tmp", 0755);
-	FILE* file = fopen(kLogPath, "a");
+	if (geteuid() == 0)
+		create_directory(kLogDirectory, 0755);
+	FILE* file = fopen(log_path(), "a");
 
 	char stamp[32];
 	time_t now = time(NULL);
@@ -68,7 +90,7 @@ status_t
 install_log_save_copy(BString& savedPath)
 {
 	BAutolock _(sLogLock);
-	BFile source(kLogPath, B_READ_ONLY);
+	BFile source(log_path(), B_READ_ONLY);
 	status_t status = source.InitCheck();
 	if (status != B_OK)
 		return status;

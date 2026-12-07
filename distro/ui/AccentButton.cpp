@@ -24,12 +24,15 @@
 
 #include "AccentButton.h"
 
+#include "R5ModernStyle.h"
+
 #include <Font.h>
 #include <InterfaceDefs.h>
 #include <LayoutUtils.h>
 #include <Message.h>
 #include <Window.h>
 
+#include <algorithm>
 #include <math.h>
 #include <new>
 
@@ -64,6 +67,10 @@ BAccentButton::BAccentButton(const char* name, const char* label,
 		| B_FULL_UPDATE_ON_RESIZE | B_TRANSPARENT_BACKGROUND),
 	fHover(false)
 {
+	// Only here: _Init() runs again on a font change and must keep
+	// SetDestructive().
+	for (int32 index = 0; index < 4; index++)
+		_reserved[index] = 0;
 	_Init();
 }
 
@@ -73,7 +80,11 @@ BAccentButton::BAccentButton(BMessage* archive)
 	BButton(archive),
 	fHover(false)
 {
+	for (int32 index = 0; index < 4; index++)
+		_reserved[index] = 0;
 	_Init();
+	if (archive != NULL && archive->GetBool("r5:destructive", false))
+		_reserved[0] = 1;
 }
 
 
@@ -99,6 +110,8 @@ BAccentButton::Archive(BMessage* archive, bool deep) const
 		return status;
 	if (archive->ReplaceString("class", kAccentButtonClassName) != B_OK)
 		status = archive->AddString("class", kAccentButtonClassName);
+	if (status == B_OK && IsDestructive())
+		status = archive->AddBool("r5:destructive", true);
 	return status;
 }
 
@@ -109,7 +122,9 @@ BAccentButton::Draw(BRect updateRect)
 	(void)updateRect;
 	BRect bounds = Bounds();
 	float u = unit();
-	float radius = 4.0f * u;
+	// Round in R5 Modern; square in the R5 and Classic looks, as the
+	// other buttons and the cards there.
+	float radius = r5ui_modern_controls() ? 4.0f * u : 0.0f;
 
 	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
 	rgb_color accent = ui_color(B_STATUS_BAR_COLOR);
@@ -137,8 +152,9 @@ BAccentButton::Draw(BRect updateRect)
 		// The soft light along the top edge.
 		SetDrawingMode(B_OP_ALPHA);
 		SetHighColor(255, 255, 255, 64);
-		StrokeLine(BPoint(bounds.left + radius, bounds.top + 1),
-			BPoint(bounds.right - radius, bounds.top + 1));
+		float inset = std::max(radius, 1.0f);
+		StrokeLine(BPoint(bounds.left + inset, bounds.top + 1),
+			BPoint(bounds.right - inset, bounds.top + 1));
 		SetDrawingMode(B_OP_COPY);
 	}
 
@@ -146,7 +162,8 @@ BAccentButton::Draw(BRect updateRect)
 		BRect ring = bounds.InsetByCopy(2.0f * u, 2.0f * u);
 		SetDrawingMode(B_OP_ALPHA);
 		SetHighColor(255, 255, 255, 150);
-		StrokeRoundRect(ring, radius - 1, radius - 1);
+		float ringRadius = std::max(radius - 1, 0.0f);
+		StrokeRoundRect(ring, ringRadius, ringRadius);
 		SetDrawingMode(B_OP_COPY);
 	}
 
@@ -256,8 +273,6 @@ BAccentButton::_Init()
 	BFont font(be_bold_font);
 	font.SetSize(floorf(be_plain_font->Size() * 14.0f / 12.0f + 0.5f));
 	SetFont(&font);
-	for (int32 index = 0; index < 4; index++)
-		_reserved[index] = 0;
 }
 
 

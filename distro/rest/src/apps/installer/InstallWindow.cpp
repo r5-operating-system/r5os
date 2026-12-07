@@ -7,6 +7,7 @@
 #include "InstallWindow.h"
 
 #include <ctype.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -37,6 +38,7 @@
 #include <Partition.h>
 #include <Path.h>
 #include <Roster.h>
+#include <StatusBar.h>
 #include <StringView.h>
 
 #include <AccentButton.h>
@@ -91,25 +93,18 @@ enum {
 // #pragma mark - Small helpers
 
 
+// The gray small text (#64748b in the mockup).
 static BStringView*
 small_text(const char* name, const char* text)
 {
-	BStringView* view = new BStringView(name, text);
-	BFont font = install_font(11.5f, false);
-	view->SetFont(&font);
-	view->SetHighColor(install_soft_text());
-	return view;
+	return new InstallLabel(name, text, 11.5f, false, 160);
 }
 
 
 static BStringView*
 form_label(const char* text)
 {
-	BStringView* view = new BStringView(NULL, text);
-	BFont font = install_font(13, true);
-	view->SetFont(&font);
-	view->SetHighColor(mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
-		ui_color(B_PANEL_TEXT_COLOR), 219));
+	BStringView* view = new InstallLabel(NULL, text, 13, true, 219);
 	view->SetAlignment(B_ALIGN_RIGHT);
 	view->SetExplicitMinSize(BSize(install_px(150), B_SIZE_UNSET));
 	view->SetExplicitMaxSize(BSize(install_px(150), B_SIZE_UNSET));
@@ -316,12 +311,7 @@ InstallWindow::_BuildDisk()
 BView*
 InstallWindow::_BuildPartition()
 {
-	fPartitionDisk = small_text("partitionDisk", "");
-	BFont font = install_font(11.5f, true);
-	fPartitionDisk->SetFont(&font);
-	fPartitionDisk->SetHighColor(mix_color(
-		ui_color(B_PANEL_BACKGROUND_COLOR), ui_color(B_PANEL_TEXT_COLOR),
-		219));
+	fPartitionDisk = new InstallLabel("partitionDisk", "", 11.5f, true, 219);
 
 	BGridView* grid = new BGridView(install_px(12), install_px(12));
 	fPartitionGrid = grid;
@@ -423,9 +413,42 @@ BView*
 InstallWindow::_BuildOverview()
 {
 	// T10, T13, P14, P21. Install is gray until the backup is ticked.
-	fOverview = new InstallOverviewList();
-	BCard* listCard = install_card("overviewCard", 16, 2);
-	listCard->AddChild(fOverview);
+	// BStringViews in a BGridLayout with a flat BButton per row
+	// (docs/design/INSTALLER.md, section 3): Tab reaches every Change.
+	// Rows are 18 mockup pixels apart, 9 above and below the text.
+	BCard* listCard = install_card("overviewCard", 16, 11);
+	BGridLayout* grid = new BGridLayout(install_px(12), install_px(18));
+	BGroupLayout* cardLayout = dynamic_cast<BGroupLayout*>(listCard->GetLayout());
+	if (cardLayout != NULL)
+		cardLayout->AddItem(grid);
+	const char* keys[] = {
+		B_TRANSLATE("How"),
+		B_TRANSLATE("Disk"),
+		B_TRANSLATE("Account"),
+		B_TRANSLATE("Settings")
+	};
+	const int32 screens[] = { kScreenHow, kScreenDisk, kScreenAccount };
+	for (int32 row = 0; row < 4; row++) {
+		BStringView* key = new InstallLabel(NULL, keys[row], 12, true, 160);
+		key->SetExplicitMinSize(BSize(install_px(110), B_SIZE_UNSET));
+		fOverviewValue[row] = new InstallLabel(NULL, "", 13, false, 255);
+		fOverviewValue[row]->SetTruncation(B_TRUNCATE_END);
+		fOverviewValue[row]->SetExplicitMaxSize(
+			BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+		grid->AddView(key, 0, row);
+		grid->AddView(fOverviewValue[row], 1, row);
+		if (row < 3) {
+			BMessage* change = new BMessage(kMsgChange);
+			change->AddInt32("screen", screens[row]);
+			fOverviewChange[row] = new BButton(NULL, B_TRANSLATE("Change"),
+				change);
+			fOverviewChange[row]->SetFlat(true);
+			BFont changeFont = install_font(12, true);
+			fOverviewChange[row]->SetFont(&changeFont);
+			grid->AddView(fOverviewChange[row], 2, row);
+		}
+	}
+	grid->SetColumnWeight(1, 1.0f);
 
 	fBackupTick = new BCheckBox("backup",
 		B_TRANSLATE("I have a backup of my files"),
@@ -456,7 +479,11 @@ InstallWindow::_BuildInstalling()
 {
 	// T15, P15, section 11: only the pulsing pebble and the bar.
 	fPulse = new InstallPulse();
-	fProgress = new InstallProgress();
+	// Haiku's BStatusBar (owner, 7 Dec 2026): "2.1 GB of 3.6 GB copied"
+	// at the left and the time left at the right, above the bar.
+	fProgress = new BStatusBar("progress");
+	fProgress->SetBarHeight(install_px(10));
+	fProgress->SetMaxValue(1000);
 
 	BView* view = new BView("installing", 0);
 	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(12))
@@ -492,16 +519,11 @@ InstallWindow::_BuildDone()
 	BIconView* iconView = new BIconView("doneIcon", icon);
 	delete icon;
 
-	BStringView* title = new BStringView("doneTitle",
-		B_TRANSLATE("Remove the installation media"));
-	BFont titleFont = install_font(15, true);
-	title->SetFont(&titleFont);
-	BStringView* text = new BStringView("doneText",
+	BStringView* title = new InstallLabel("doneTitle",
+		B_TRANSLATE("Remove the installation media"), 15, true, 255);
+	BStringView* text = new InstallLabel("doneText",
 		B_TRANSLATE("The computer restarts when the installation media is "
-			"removed."));
-	BFont textFont = install_font(12.5f, false);
-	text->SetFont(&textFont);
-	text->SetHighColor(install_mid_text());
+			"removed."), 12.5f, false, 196);
 
 	BCard* card = install_card("doneCard", 18, 18);
 	BGroupLayout* cardLayout = dynamic_cast<BGroupLayout*>(card->GetLayout());
@@ -530,23 +552,39 @@ InstallWindow::_BuildBefore()
 {
 	// Screen n0 of the mockup (owner, 7 Dec 2026): replaces Haiku's README
 	// window before screen 1.
-	InstallParagraphs* text = new InstallParagraphs("beforeText");
-	text->AddParagraph(B_TRANSLATE("R5 Operating System is still in "
+	// Haiku's BTextView, so the text wraps and grows at any font size.
+	BString paragraphs;
+	paragraphs << B_TRANSLATE("R5 Operating System is still in "
 		"development. Installing it can delete files, so keep a backup of "
-		"anything important."));
-	text->AddParagraph(B_TRANSLATE("R5 is free software. It is made of many "
-		"open-source parts, each under its own license, such as MIT and the "
-		"GPL. You can read them later in Settings, under About R5, License "
-		"info."));
-	text->AddParagraph(B_TRANSLATE("After the installation, What's new in "
-		"Settings tells you what changed in this version."));
+		"anything important.");
+	paragraphs << "\n\n" << B_TRANSLATE("R5 is free software. It is made "
+		"of many open-source parts, each under its own license, such as MIT "
+		"and the GPL. You can read them later in Settings, under About R5, "
+		"License info.");
+	paragraphs << "\n\n" << B_TRANSLATE("After the installation, What's "
+		"new in Settings tells you what changed in this version.");
+	InstallText* text = new InstallText("beforeText", paragraphs.String(),
+		13, false, 219);
 
 	BCard* card = install_card("beforeCard", 18, 16);
 	card->AddChild(text);
 
 	BView* view = new BView("before", 0);
-	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(12))
+	BGroupLayout* layout = BLayoutBuilder::Group<>(view, B_VERTICAL,
+		install_px(12))
 		.Add(card, 1.0f);
+
+	// Owner, 7 Dec 2026: for now R5 is installed only from the welcome
+	// screen, where the installer runs as root. Started from the Try R5
+	// desktop it cannot mount the new disk (only root may), so it says
+	// where to start and Continue stays gray.
+	if (geteuid() != 0) {
+		BNote* note = new BNote(B_TRANSLATE("For now, R5 can only be "
+			"installed from the welcome screen. Restart the computer from "
+			"the installation media and choose Install R5 there."));
+		note->SetKind(B_NOTE_ERROR);
+		layout->AddView(note);
+	}
 	return view;
 }
 
@@ -649,11 +687,21 @@ InstallWindow::_UpdateFooter()
 
 	fCancelButton->SetLabel(before ? B_TRANSLATE("Quit") : B_TRANSLATE("Cancel"));
 
-	// Cancel is the default button on "Check and install" only (T9).
-	if (fScreen == kScreenOverview)
+	// Cancel is the default button on "Check and install" (T9); on the
+	// other screens with Next, Continue, Try again or Restart now that
+	// button is, so Enter works. None while installing.
+	// Started from Try R5, Continue is gray and Quit is the default.
+	if (fScreen == kScreenOverview
+		|| (fScreen == kScreenBefore && geteuid() != 0))
 		fCancelButton->MakeDefault(true);
-	else if (fCancelButton->IsDefault())
-		fCancelButton->MakeDefault(false);
+	else if (!installing)
+		fNextButton->MakeDefault(true);
+	else {
+		if (fCancelButton->IsDefault())
+			fCancelButton->MakeDefault(false);
+		if (fNextButton->IsDefault())
+			fNextButton->MakeDefault(false);
+	}
 
 	_UpdateNextButton();
 }
@@ -680,6 +728,9 @@ InstallWindow::_UpdateNextButton()
 		case kScreenAccount:
 			enabled = enabled && _AccountIsValid();
 			break;
+		case kScreenBefore:
+			enabled = geteuid() == 0;
+			break;
 		case kScreenOverview:
 			enabled = enabled && fBackupTick->Value() == B_CONTROL_ON
 				&& _ChosenDisk() != NULL
@@ -698,6 +749,8 @@ InstallWindow::_Next()
 {
 	switch (fScreen) {
 		case kScreenBefore:
+			if (geteuid() != 0)
+				break;
 			_ScanDisks();
 			_Show(kScreenHow);
 			break;
@@ -1027,7 +1080,10 @@ InstallWindow::_AccountIsValid() const
 {
 	BString name(fNameField->Text());
 	name.Trim();
-	return name.Length() > 0 && r5_admin_valid_login_name(fUsernameField->Text())
+	// The rules of libr5admin, the same that sudo_server checks before it
+	// writes the account: nothing is refused after the disk is erased.
+	return name.Length() > 0 && r5_admin_valid_real_name(name.String())
+		&& r5_admin_valid_login_name(fUsernameField->Text())
 		&& fPasswordField->Text()[0] != '\0'
 		&& strcmp(fPasswordField->Text(), fConfirmField->Text()) == 0;
 }
@@ -1039,13 +1095,8 @@ InstallWindow::_AccountIsValid() const
 void
 InstallWindow::_FillOverview()
 {
-	fOverview->MakeEmpty();
-
-	BMessage* change = new BMessage(kMsgChange);
-	change->AddInt32("screen", kScreenHow);
-	fOverview->AddRow(B_TRANSLATE("How"),
-		fMode == R5_INSTALL_ERASE_DISK ? fEraseCard->Label()
-			: fMyselfCard->Label(), change);
+	fOverviewValue[0]->SetText(fMode == R5_INSTALL_ERASE_DISK
+		? fEraseCard->Label() : fMyselfCard->Label());
 
 	// P21: the same as the disk card.
 	InstallDisk* disk = _ChosenDisk();
@@ -1061,22 +1112,19 @@ InstallWindow::_FillOverview()
 				install_size_string(partition->size).String());
 		}
 	}
-	change = new BMessage(kMsgChange);
+	fOverviewValue[1]->SetText(diskLine.String());
+	BMessage* change = new BMessage(kMsgChange);
 	change->AddInt32("screen", fMode == R5_INSTALL_ERASE_DISK
 		? kScreenDisk : kScreenPartition);
-	fOverview->AddRow(B_TRANSLATE("Disk"), diskLine.String(), change);
+	fOverviewChange[1]->SetMessage(change);
 
 	BString name(fNameField->Text());
 	name.Trim();
 	BString account;
 	account.SetToFormat(B_TRANSLATE("%s (%s), administrator"),
 		name.String(), fUsernameField->Text());
-	change = new BMessage(kMsgChange);
-	change->AddInt32("screen", kScreenAccount);
-	fOverview->AddRow(B_TRANSLATE("Account"), account.String(), change);
-
-	fOverview->AddRow(B_TRANSLATE("Settings"), _SettingsLine().String(),
-		NULL);
+	fOverviewValue[2]->SetText(account.String());
+	fOverviewValue[3]->SetText(_SettingsLine().String());
 
 	bool others = _OtherProgramsOpen();
 	if (others && fOpenPrograms->IsHidden())
@@ -1084,6 +1132,40 @@ InstallWindow::_FillOverview()
 	else if (!others && !fOpenPrograms->IsHidden())
 		fOpenPrograms->Hide();
 	_UpdateNextButton();
+}
+
+
+void
+InstallWindow::_ShowProgress(off_t done, off_t total, bigtime_t elapsed)
+{
+	if (total <= 0) {
+		fProgress->SetTo(0, "", "");
+		return;
+	}
+	if (done > total)
+		done = total;
+	BString left;
+	left.SetToFormat(B_TRANSLATE("%s of %s copied"),
+		install_size_string(done).String(),
+		install_size_string(total).String());
+
+	// Time left from the speed so far; nothing in the first seconds, when
+	// the speed says little.
+	BString right;
+	if (done > 0 && elapsed > 5000000) {
+		double seconds = (double)elapsed * (total - done) / done / 1000000.0;
+		int32 minutes = (int32)ceil(seconds / 60.0);
+		if (seconds < 60)
+			right = B_TRANSLATE("Less than a minute left");
+		else if (minutes == 1)
+			right = B_TRANSLATE("About 1 minute left");
+		else {
+			right.SetToFormat(B_TRANSLATE("About %" B_PRId32
+				" minutes left"), minutes);
+		}
+	}
+	fProgress->SetTo((float)(1000.0 * done / total), left.String(),
+		right.String());
 }
 
 
@@ -1212,7 +1294,7 @@ InstallWindow::_AskToErase()
 			return;
 		if (partition->freeSpace || !partition->hasFiles) {
 			// Nothing is deleted: free space or an empty partition.
-			_StartInstall();
+			_StartInstall(NULL);
 			return;
 		}
 		BString where;
@@ -1226,39 +1308,86 @@ InstallWindow::_AskToErase()
 			"will be erased."), where.String());
 	}
 
+	// The yes names the disk or partition the alert named, so a disk that
+	// changes while the alert is open is never the one written.
+	BMessage* confirmed = new BMessage(kMsgEraseConfirmed);
+	if (!_AddTarget(*confirmed)) {
+		delete confirmed;
+		return;
+	}
 	EraseAlert* alert = new EraseAlert(this, title.String(), text.String(),
 		consent.String(), B_TRANSLATE("Erase and install"),
-		BMessenger(this), new BMessage(kMsgEraseConfirmed));
+		BMessenger(this), confirmed);
 	alert->Show();
 }
 
 
-void
-InstallWindow::_StartInstall()
+/*!	Adds what will be written: the mode, the disk, and the partition or
+	the place of the free space. False when nothing is chosen.
+*/
+bool
+InstallWindow::_AddTarget(BMessage& message)
 {
 	InstallDisk* disk = _ChosenDisk();
-	if (disk == NULL || fInstalling)
+	if (disk == NULL)
+		return false;
+	message.AddInt32("disk", disk->id);
+	if (fMode == R5_INSTALL_ERASE_DISK) {
+		message.AddInt32("mode", R5_INSTALL_ERASE_DISK);
+		return true;
+	}
+	InstallPartition* partition = _ChosenPartition();
+	if (partition == NULL)
+		return false;
+	if (partition->freeSpace) {
+		message.AddInt32("mode", R5_INSTALL_FREE_SPACE);
+		message.AddInt64("offset", partition->offset);
+		message.AddInt64("size", partition->size);
+	} else {
+		message.AddInt32("mode", R5_INSTALL_PARTITION);
+		message.AddInt32("partition", partition->id);
+	}
+	return true;
+}
+
+
+/*!	Starts the installation. \a confirmed is the yes of the erase alert,
+	with the target the alert named; NULL when nothing is erased. When the
+	disks changed while the alert was open and the choice is no longer
+	that target, nothing starts.
+*/
+void
+InstallWindow::_StartInstall(const BMessage* confirmed)
+{
+	if (fInstalling)
 		return;
 
 	BMessage choices;
-	choices.AddInt32("source", fDisks.SourcePartition());
-	choices.AddInt32("disk", disk->id);
-	choices.AddInt64("minimum", fDisks.MinimumSize());
-	if (fMode == R5_INSTALL_ERASE_DISK)
-		choices.AddInt32("mode", R5_INSTALL_ERASE_DISK);
-	else {
-		InstallPartition* partition = _ChosenPartition();
-		if (partition == NULL)
-			return;
-		if (partition->freeSpace) {
-			choices.AddInt32("mode", R5_INSTALL_FREE_SPACE);
-			choices.AddInt64("offset", partition->offset);
-			choices.AddInt64("size", partition->size);
-		} else {
-			choices.AddInt32("mode", R5_INSTALL_PARTITION);
-			choices.AddInt32("partition", partition->id);
-		}
+	if (!_AddTarget(choices))
+		return;
+	if (confirmed != NULL
+		&& (confirmed->GetInt32("mode", -1) != choices.GetInt32("mode", -2)
+			|| confirmed->GetInt32("disk", -1)
+				!= choices.GetInt32("disk", -2)
+			|| confirmed->GetInt32("partition", -1)
+				!= choices.GetInt32("partition", -1)
+			|| confirmed->GetInt64("offset", -1)
+				!= choices.GetInt64("offset", -1)
+			|| confirmed->GetInt64("size", -1)
+				!= choices.GetInt64("size", -1))) {
+		install_log("Install: the disks changed while the erase question "
+			"was open; nothing was started");
+		_FillOverview();
+		BAlert* alert = new BAlert(B_TRANSLATE("Install"),
+			B_TRANSLATE("The disks changed while the question was open. "
+				"Nothing was erased. Check your choice and try again."),
+			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL,
+			B_WARNING_ALERT);
+		alert->Go(NULL);
+		return;
 	}
+	choices.AddInt32("source", fDisks.SourcePartition());
+	choices.AddInt64("minimum", fDisks.MinimumSize());
 	BString name(fNameField->Text());
 	name.Trim();
 	choices.AddString("login", fUsernameField->Text());
@@ -1270,18 +1399,14 @@ InstallWindow::_StartInstall()
 	_SetCancelSemaphore(create_sem(1, "r5 installer cancel"));
 	fWorker->SetLock(fCancelSemaphore);
 	fInstalling = true;
-	fProgress->SetProgress(0, 0, 0);
-	fProgress->SetText("", "");
+	fProgress->SetTo(0, "", "");
+	fStopButton->SetEnabled(true);
 	_Show(kScreenInstalling);
 	fWorker->StartR5Install(choices);
 
-	// Wipe the local copy of the password.
-	ssize_t size;
-	char* password;
-	if (choices.FindData("password", B_STRING_TYPE, (const void**)&password,
-			&size) == B_OK) {
-		memset(password, 0, size);
-	}
+	// Wipe the local copy of the password (BSecureBuffer::WipeMemory(),
+	// which the compiler does not leave out as memset() may be).
+	install_wipe_password(choices);
 }
 
 
@@ -1311,8 +1436,10 @@ InstallWindow::_AskToStop()
 		B_WIDTH_AS_USUAL, B_STOP_ALERT);
 	alert->SetShortcut(0, B_ESCAPE);
 	if (alert->Go() == 1) {
-		// The copy engine stops when its lock fails.
+		// The copy engine and the worker between its stages stop when
+		// the lock fails. Stop cannot be pressed twice.
 		_SetCancelSemaphore(-1, true);
+		fStopButton->SetEnabled(false);
 	} else
 		release_sem(fCancelSemaphore);
 }
@@ -1330,8 +1457,8 @@ InstallWindow::_InstallStopped(BMessage* message)
 	status_t error = message->GetInt32("error", B_ERROR);
 
 	if (canceled && !changed) {
-		// Stopped before anything was written, for example No at the
-		// administrator prompt: back to "Check and install".
+		// Stopped before anything was written: back to "Check and
+		// install".
 		_Show(kScreenOverview);
 		return;
 	}
@@ -1406,6 +1533,9 @@ InstallWindow::_InstallFinished()
 	fInstalling = false;
 	fDone = true;
 	_SetCancelSemaphore(-1);
+	// The password is on the new disk now; it does not stay in the window.
+	fPasswordField->SetText("");
+	fConfirmField->SetText("");
 	_Show(kScreenDone);
 	// Until BootNext exists (step 3), the computer restarts as soon as the
 	// installation media is taken out.
@@ -1559,7 +1689,7 @@ InstallWindow::MessageReceived(BMessage* message)
 			_PasswordChanged();
 			break;
 		case kMsgEraseConfirmed:
-			_StartInstall();
+			_StartInstall(message);
 			break;
 		case kMsgStop:
 			_AskToStop();
@@ -1578,12 +1708,12 @@ InstallWindow::MessageReceived(BMessage* message)
 		{
 			int64 total;
 			if (message->FindInt64("bytes total", &total) == B_OK) {
-				fProgress->SetProgress(message->GetInt64("bytes done", 0),
-					total, message->GetInt64("elapsed", 0));
+				_ShowProgress(message->GetInt64("bytes done", 0), total,
+					message->GetInt64("elapsed", 0));
 			} else {
 				const char* status;
 				if (message->FindString("status", &status) == B_OK)
-					fProgress->SetText(status, "");
+					fProgress->SetTo(fProgress->CurrentValue(), status, "");
 			}
 			break;
 		}

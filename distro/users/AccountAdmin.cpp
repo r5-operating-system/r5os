@@ -447,14 +447,10 @@ set_first_password(const char* login, const char* realName,
 		error = B_TRANSLATE("Please enter a password.");
 		return B_BAD_VALUE;
 	}
-	if (realName != NULL && (strchr(realName, ':') != NULL
-			|| strchr(realName, '\n') != NULL
-			|| strchr(realName, '\r') != NULL)) {
-		error = B_TRANSLATE("The name cannot contain a colon or a new line.");
-		return B_BAD_VALUE;
-	}
-	if (realName != NULL && strlen(realName) > 80) {
-		error = B_TRANSLATE("That name is too long.");
+	// The rule of libr5admin, as sudo_server and the installer use it.
+	if (realName != NULL && !r5_admin_valid_real_name(realName)) {
+		error = strlen(realName) > 80 ? B_TRANSLATE("That name is too long.")
+			: B_TRANSLATE("The name cannot contain a colon or a new line.");
 		return B_BAD_VALUE;
 	}
 
@@ -2901,13 +2897,9 @@ update_profile(BMessage* request, BString& error)
 
 	const char* real = NULL;
 	if (request->FindString("real", &real) == B_OK && real != NULL) {
-		if (strchr(real, ':') != NULL || strchr(real, '\n') != NULL
-			|| strchr(real, '\r') != NULL) {
-			error = B_TRANSLATE("The name cannot contain a colon or a new line.");
-			return B_BAD_VALUE;
-		}
-		if (strlen(real) > 80) {
-			error = B_TRANSLATE("That name is too long.");
+		if (!r5_admin_valid_real_name(real)) {
+			error = strlen(real) > 80 ? B_TRANSLATE("That name is too long.")
+				: B_TRANSLATE("The name cannot contain a colon or a new line.");
 			return B_BAD_VALUE;
 		}
 		BPrivate::KMessage message(BPrivate::B_REG_UPDATE_USER);

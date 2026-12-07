@@ -13,6 +13,7 @@
 
 class BBitmap;
 class BDiskDevice;
+class BPartition;
 
 
 // One card on "Choose a partition": a partition, or free space between
@@ -83,6 +84,13 @@ private:
 partition_id install_find_esp(BDiskDevice& device);
 // True when Windows, Linux, macOS or another system is on the disk.
 bool install_has_other_system(BDiskDevice& device);
+// True when R5 may format this partition: writable, no partitions inside,
+// BFS or no file system with no type or the BFS type, and not a start,
+// reserved or recovery partition. The window greys the other cards and the
+// worker checks it again before it writes. The size is not checked.
+bool install_partition_usable(BPartition* partition);
+// The smallest disk or partition R5 is installed on (4 GB).
+off_t install_minimum_floor();
 // Up to the next 1 MiB boundary, as Windows and Linux align partitions.
 off_t install_align_up(off_t offset);
 

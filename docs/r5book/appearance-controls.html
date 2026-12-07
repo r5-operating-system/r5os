@@ -89,7 +89,10 @@
 			</div>
 
 			<div class="member"><div class="sig">BAccentButton(const char* name, const char* label, BMessage* message = NULL);</div>
-				<p>The button is 38 pixels high at a 12 point font. Its label is white on a dark accent and black on a light one.</p></div>
+				<p>The button is 38 pixels high at a 12 point font. Its label is white on a dark accent and black on a light one. The corners are round in R5 Modern and square in the R5 and Classic looks.</p></div>
+			<div class="member"><div class="sig">void SetDestructive(bool destructive);
+bool IsDestructive() const;</div>
+				<p>Added 7 Dec 2026. Fills the button with the failure red instead of the accent, for an action that cannot be undone, such as "Erase and install". Keep Cancel as the default button beside it. It survives a change of font size and is archived.</p></div>
 
 <pre class="code">BAppearanceKit::BAccentButton* signIn = <span class="k">new</span> BAppearanceKit::BAccentButton(
 	<span class="s">"signin"</span>, <span class="s">"Sign in"</span>, <span class="k">new</span> BMessage(kAttemptLogin));
@@ -285,7 +288,11 @@ BAppearanceKit::BIconView* logo = <span class="k">new</span> BAppearanceKit::BIc
 const char* Text() const;</div></div>
 			<div class="member"><div class="sig">void SetSignInMetrics();</div><p>Gives the note the look it has on Sign in, with a little more
 				tab colour and the line gap of that screen.</p></div>
-			<p>The preferred width is 376 mockup pixels. A note is not archived.</p>
+			<div class="member"><div class="sig">void SetKind(note_kind kind);
+note_kind Kind() const;</div><p>Added 7 Dec 2026. <code class="inline">B_NOTE_ERROR</code> is the red note of a
+				failure, with Haiku's error icon before the text; <code class="inline">B_NOTE_DEFAULT</code> is the note above.
+				The R5 installer shows it when an installation fails, and when it is started where it cannot install.</p></div>
+			<p>The preferred width is 376 mockup pixels. Outside the round box the parent shows, glass too. A note is not archived.</p>
 <pre class="code">#include &lt;Note.h&gt;
 
 BAppearanceKit::BNote* note = <span class="k">new</span> BAppearanceKit::BNote(

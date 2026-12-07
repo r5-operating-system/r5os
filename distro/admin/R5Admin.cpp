@@ -920,3 +920,13 @@ r5_admin_suggest_login_name(const char* realName, char* name, size_t size)
 	name[length] = '\0';
 	return length > 0 ? B_OK : B_BAD_VALUE;
 }
+
+
+bool
+r5_admin_valid_real_name(const char* realName)
+{
+	if (realName == NULL || strlen(realName) > 80)
+		return false;
+	return strchr(realName, ':') == NULL && strchr(realName, '\n') == NULL
+		&& strchr(realName, '\r') == NULL;
+}

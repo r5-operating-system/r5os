@@ -223,8 +223,8 @@ BCard::Draw(BRect updateRect)
 {
 	(void)updateRect;
 	BRect bounds = Bounds();
-	SetHighColor(r5ui_card_backdrop(this));
-	FillRect(bounds);
+	// The corners outside the round card show the parent, glass too
+	// (B_TRANSPARENT_BACKGROUND); no fill of the parent's colour.
 	// R5 Modern: the mockup's round card (8 at 12 points); R5 and Classic
 	// are square (0 px)
 	float radius = r5ui_modern_controls() ? roundf(be_plain_font->Size() * 8 / 12)

@@ -183,8 +183,7 @@ BActionCard::Draw(BRect updateRect)
 	else if ((flags & BControlLook::B_HOVER) != 0)
 		base = mix_color(base, accent, 10);
 	SetLowColor(base);
-	SetHighColor(r5ui_card_backdrop(this));
-	FillRect(Bounds());
+	// The corners show the parent (BCard's B_TRANSPARENT_BACKGROUND).
 	float radius = r5ui_modern_controls()
 		? roundf(be_plain_font->Size() * 8 / 12) : 0.0f;
 	SetHighColor(base);
