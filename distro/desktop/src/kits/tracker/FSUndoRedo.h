@@ -37,6 +37,13 @@ All rights reserved.
 
 #include <Entry.h>
 #include <ObjectList.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <String.h>
+
+#include <vector>
+// SPDX-SnippetEnd
 
 
 namespace BPrivate {
@@ -51,6 +58,22 @@ class Undo {
 		~Undo();
 		void UpdateEntry(BEntry* entry, const char* destName);
 		void Remove();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Marks the item from the source list that was really copied or
+		// moved. A move or copy keeps only those in its undo step, and
+		// keeps no undo step when none was done. A folder that was merged
+		// into one that was already there is `merged`: Undo leaves that
+		// folder, and takes back only what the merge put into it.
+		void SetDone(const entry_ref& source, bool merged = false);
+		// A file or folder a merge put into a folder that was already
+		// there (#4931, A1): where it was before, and where it is now.
+		void AddCreated(const char* sourcePath, const entry_ref& target);
+		// `source` of the list is now at `target`: where a same-disk move or
+		// the Trash really put it, under the name it got (#4935, F1, F3).
+		void SetTarget(const entry_ref& source, const entry_ref& target);
+// SPDX-SnippetEnd
 
 	protected:
 		UndoItem* fUndo;
@@ -124,6 +147,29 @@ inline uint32 FSMoveMode(uint32 moveMode)
 
 extern void FSUndo();
 extern void FSRedo();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Undo of a move (#4931, A1, D2): every item goes back to the path it had,
+// under its own name, in one thread. A folder on the way that is gone is
+// made again; a name that is taken meanwhile gets " copy". Takes `items`.
+struct MoveBackItem {
+	entry_ref	current;
+	BString		originalPath;
+};
+extern void FSMoveBack(std::vector<MoveBackItem>* items);
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Renames `entry` in its folder. A name that only differs in case on FAT
+// or exFAT is found as the entry itself, and BEntry::Rename() without
+// clobber refuses it; that one goes through a free temporary name, and if
+// the last step fails the old name comes back (#4935, O4).
+status_t FSRenameEntry(BEntry& entry, const char* name);
+// SPDX-SnippetEnd
 
 }	// namespace BPrivate
 

@@ -67,6 +67,12 @@ All rights reserved.
 #include <ScrollBar.h>
 #include <View.h>
 #include <set>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <unordered_map>
+#include <vector>
+// SPDX-SnippetEnd
 
 
 class BRefFilter;
@@ -88,6 +94,29 @@ const uint32 kCheckTypeahead = 'Tcty';
 
 const uint32 kMsgMouseDragged = 'Mdrg';
 const uint32 kMsgMouseLongDown = 'Mold';
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+// The icons on a grid, by grid cell: a spot is checked against the icons
+// in its own cells only, not against every icon in the window (#4935, G3).
+class GridCells {
+public:
+								GridCells(BPoint grid, BPoint offset);
+
+			void				Add(BRect rect);
+			bool				Hits(BRect rect) const;
+
+private:
+			bool				_Range(BRect rect, int32& left, int32& top,
+									int32& right, int32& bottom) const;
+
+			BPoint				fGrid;
+			BPoint				fOffset;
+			std::unordered_map<int64, std::vector<BRect> > fCells;
+};
+// SPDX-SnippetEnd
 
 
 class BPoseView : public BView {
@@ -715,6 +744,18 @@ private:
 	void _SetPreviewButton(BPose* pose, int32 index);
 	void _DrawPreviewButton(const BRect& updateRect);
 	bool _TypeAheadInProgress();
+
+	// icons on a grid (TrackerSettings AlignToGrid and AutoArrange)
+	bool _PinDropToGrid() const;
+	BRect _PoseRectAt(const BPose* pose, BPoint location) const;
+	bool _GridSpotFree(const BPose* pose, BPoint location,
+		const GridCells& cells);
+	BPoint _FreeGridLocation(const BPose* pose, BPoint location,
+		GridCells* cells = NULL);
+	void _FillGridCells(GridCells& cells, const BPose* except = NULL) const;
+	void _AlignToGridNow();
+	void _ArrangeSoon();
+	void _ArrangeNow();
 // SPDX-SnippetEnd
 
 protected:
@@ -843,6 +884,10 @@ private:
 	node_ref fPreviewNode;
 	BRect fPreviewButtonFrame;
 		// invalid while no pose shows the preview button
+	bool fArrangePending;
+	bool fPreviewPress;
+		// the mouse went down on the preview button: a click previews,
+		// a drag drags the icon (owner, 6 Dec 2026)
 // SPDX-SnippetEnd
 
 	typedef BView _inherited;

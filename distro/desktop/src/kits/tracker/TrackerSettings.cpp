@@ -81,6 +81,8 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	BooleanValueSetting* fShowFolderSizes;
+	BooleanValueSetting* fAlignToGrid;
+	BooleanValueSetting* fAutoArrange;
 // SPDX-SnippetEnd
 
 	ScalarValueSetting* fRecentApplicationsCount;
@@ -148,6 +150,8 @@ TTrackerState::TTrackerState()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	fShowFolderSizes(NULL),
+	fAlignToGrid(NULL),
+	fAutoArrange(NULL),
 // SPDX-SnippetEnd
 	fRecentApplicationsCount(NULL),
 	fRecentDocumentsCount(NULL),
@@ -183,6 +187,8 @@ TTrackerState::TTrackerState(const TTrackerState&)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	fShowFolderSizes(NULL),
+	fAlignToGrid(NULL),
+	fAutoArrange(NULL),
 // SPDX-SnippetEnd
 	fRecentApplicationsCount(NULL),
 	fRecentDocumentsCount(NULL),
@@ -254,6 +260,10 @@ TTrackerState::LoadSettingsIfNeeded()
 // SPDX-License-Identifier: MIT
 	Add(fShowFolderSizes
 		= new BooleanValueSetting("ShowFolderSizes", kDefaultShowFolderSizes));
+	Add(fAlignToGrid
+		= new BooleanValueSetting("AlignToGrid", kDefaultAlignToGrid));
+	Add(fAutoArrange
+		= new BooleanValueSetting("AutoArrange", kDefaultAutoArrange));
 // SPDX-SnippetEnd
 
 	Add(fRecentApplicationsCount
@@ -514,6 +524,34 @@ void
 TrackerSettings::SetShowFolderSizes(bool enabled)
 {
 	gTrackerState.fShowFolderSizes->SetValue(enabled);
+}
+
+
+bool
+TrackerSettings::AlignToGrid()
+{
+	return gTrackerState.fAlignToGrid->Value();
+}
+
+
+void
+TrackerSettings::SetAlignToGrid(bool enabled)
+{
+	gTrackerState.fAlignToGrid->SetValue(enabled);
+}
+
+
+bool
+TrackerSettings::AutoArrange()
+{
+	return gTrackerState.fAutoArrange->Value();
+}
+
+
+void
+TrackerSettings::SetAutoArrange(bool enabled)
+{
+	gTrackerState.fAutoArrange->SetValue(enabled);
 }
 // SPDX-SnippetEnd
 
