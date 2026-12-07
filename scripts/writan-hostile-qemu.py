@@ -11,6 +11,7 @@ Usage: writan-hostile-qemu.py <image> <out-dir> <WritanHostileTest> [word.docx]
 """
 
 import json
+import re
 import os
 import shutil
 import socket
@@ -73,6 +74,14 @@ class Qmp:
         self.call("send-key", {"keys": [
             {"type": "qcode", "data": name} for name in names]})
 
+    def type(self, text):
+        """Types plain text: lower-case letters, digits, space, '-' and
+        a newline, as the kernel debugger's command line needs."""
+        names = {" ": "spc", "-": "minus", "\n": "ret"}
+        for char in text:
+            self.keys(names.get(char, char))
+            time.sleep(0.05)
+
     def click(self, x, y, modifier=None):
         if modifier:
             self.call("input-send-event", {"events": [
@@ -120,6 +129,45 @@ class Qmp:
         self.call("screendump", {"filename": path})
         time.sleep(0.3)
         to_png(path)
+
+
+def serial_text(serial):
+    try:
+        with open(serial, errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
+def kdl_command(qmp, serial, command):
+    """Runs one kernel debugger command and returns what it printed on the
+    serial line. 'q' and a backspace leave a pager prompt, if one came."""
+    before = len(serial_text(serial))
+    qmp.type(command + "\n")
+    time.sleep(3)
+    qmp.keys("q")
+    qmp.keys("backspace")
+    time.sleep(1)
+    return serial_text(serial)[before:]
+
+
+def kdl_dump(qmp, serial, out):
+    """After a hang: enter the kernel debugger and write teams, the threads
+    of app_server and their stacks to kdl.txt."""
+    qmp.keys("alt+sysrq+d")
+    time.sleep(3)
+    parts = []
+    teams = kdl_command(qmp, serial, "teams")
+    parts.append(teams)
+    found = re.search(r"0x[0-9a-f]+\s+(\d+)\s+0x[0-9a-f]+\s+app_server", teams)
+    if found:
+        threads = kdl_command(qmp, serial, "threads " + found.group(1))
+        parts.append(threads)
+        ids = re.findall(r"^0x[0-9a-f]+\s+(\d+)\s", threads, re.M)
+        for thread in ids[:40]:
+            parts.append(kdl_command(qmp, serial, "bt " + thread))
+    with open(os.path.join(out, "kdl.txt"), "w") as handle:
+        handle.write("".join(parts))
 
 
 def main():
@@ -246,6 +294,8 @@ def main():
             # Out of time: keep a picture of where the guest stopped.
             print("timeout", flush=True)
             qmp.shot(os.path.join(out, "timeout.ppm"))
+            kdl_dump(qmp, serial, out)
+            qmp.shot(os.path.join(out, "kdl.ppm"))
             code = 1
     finally:
         if qemu.poll() is None:
