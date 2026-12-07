@@ -23,4 +23,3 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Via su:** Login wipes the guest home at every guest sign in, so the test cannot plant a script there. The guest's file operations in (8) ran in a helper the test started as uid 1999 with `su guest` after the real guest sign in. The guest's sign in and log out themselves went through Sign in and the Deskbar menu.
 - **Not tested:** a memory card, a USB disk that reports non-removable media, Tracker's mount menu, real hardware.
 - **Limits:** QEMU's usb-storage reports non-removable media by default; the mount_server then does not automount it (Haiku behavior, unchanged); Tracker's mount menu still mounts it for the person (by the `/dev/disk/usb/` path; not tested). A stick mounted by one person and still signed in is read-only for a second person after a switch, until the first one logs out. NTFS is unchanged (writable for everyone, owner root).
-
