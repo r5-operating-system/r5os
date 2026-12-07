@@ -101,6 +101,28 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 ## 2026-12-07 - File cache read-ahead: rerun with the out-of-memory killer
 
+- Rerun 4 (7 Dec 2026): this branch with main and #4951 merged in, so with
+  the killer that stops when closing cannot help. One whole build with
+  `scripts/build-locked.sh`, one boot in QEMU (KVM, 12 CPUs, 4 GB,
+  Lavapipe), `scripts/speed2-measure.py --label main-4951`. Up to two other
+  QEMUs of the #4951 tests ran on the host at the same time, so the times
+  are slower and are not compared. Not the reference machine.
+  - The run finished ("speed2: done"). app_server stayed team 136 from start
+    to end, and no program entered the debugger.
+  - `app_quit_stress` with the picture blocker: PASS, 150 of 150 teams in
+    325.4 s, no failed starts, none hung, no stale ServerApps. Without the
+    blocker: PASS, 200 of 200 in 24.5 s. Memory did not run short, so the
+    killer did not act.
+  - `window_stress`: PASS, 4,508 windows in 121.2 s.
+  - Cold copy: 198.1 s plus 2.3 s fsync. The read-ahead started about 8,190
+    reads of about 262,000 pages, the whole file, as in runs 1 to 3. Warm
+    copy: 108.8 s plus 1.5 s fsync.
+  - Not proven: why the 3.2 GB of run 3 did not appear this time (issue
+    #4962). `app_quit_stress` sizes its blocker picture by time: here 128
+    operations took 4.6 s, in the #4951 speed2 runs 256 operations took
+    10.0 s.
+  - Log: `generated/speed2/main-4951/` (not in git).
+
 - Tested: this branch at 0cac44feb55 (main with #4944 merged, plus the
   read-ahead), built with `scripts/build-locked.sh`, one boot in QEMU (KVM,
   12 CPUs, 4 GB, Lavapipe), `scripts/speed2-measure.py --label
@@ -130,6 +152,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   with 1 team on 6 Dec. A failed start is now a FAIL, and the line says
   how many of the launched teams finished and the first error.
 - Log: `generated/speed2/readahead-4891-r3/` (not in git).
+
+## 2026-12-07 - Kernel: the out-of-memory killer stops when closing programs cannot help (#4951)
+
+- **Problem:** in the speed2 rerun on main with #4944 included, `app_quit_stress` left about 3.2 GB in use. The killer closed 86 small teams in about 290 s (the largest was Tracker, 34 MB). None of them held the memory. Its log skipped protected teams, so the log did not say who held it.
+- **What changed** (`distro/kernel/src/system/kernel/vm/vm.cpp`, `headers/private/kernel/r5_oom.h`, R5 snippets, MIT; `docs/KERNEL.md`, "Out of memory"):
+  - **The log names the holder:** once per episode, the three largest teams (protected ones included), the memory in teams that may be closed, in all teams, and what is committed from the memory that cannot go to swap.
+  - **Gain of a close:** measured 1 s after the closed team's address space is gone. It counts the change in each memory pool plus everything reserved from it since, by anyone (`vm_try_reserve_internal()` counts every reservation it grants), minus what the largest protected team grew by.
+  - **The killer stops closing teams** in three cases: a protected team took what a close gave back (it stays the holder while it is the largest team); a close did not help while a protected team is the largest; three closes in a row did not help.
+  - **While memory is held:** a reservation gets `ENOMEM` at once. A fault on memory that was never reserved (a stack, `MAP_NORESERVE`) ends in SIGSEGV. A fault short of a page-mapping object, kernel waits and protected teams keep their bounded 10 s wait.
+  - **Test setting** `r5_oom_test_protect <name>` (off by default) and `oom-measure.py --protected-hog N:MB`.
+  - The notification server's Dutch texts are no longer drafts (approved by the owner).
+- **Mistake fixed in the same PR:** the first version held the memory whenever the largest protected team held more than all closable teams together, and counted only memory granted to programs that had waited. In the first protected-hog run, app_server's 837 MB was read as holding the memory, and a close was read as giving back 0 MB (the other small teams took it at once). So all 12 small teams, and a new thread whose TLS touched a fresh stack page (thread 563), got SIGSEGV. In the speed2 run that followed, the registrar crashed on the early error. Fixed in `03bdcca1ca1`: decisions on evidence only, every grant counted, protected teams keep waiting.
+- **Limits:** the 3.2 GB after `app_quit_stress` is in no team (134 MB in all teams, 218 MB committed from the memory that cannot go to swap). The killer now stops after 3 useless closes, but it cannot free that memory; issue #4962. `app_quit_stress` itself aborted on `pthread_mutex.cpp:154 mutex->owner == -1` while every reservation was refused. That happened in its own process, which the killer had not closed; the cause is not found.
+- **Tested (7 Dec 2026, WSL, AMD64):** whole build of `03bdcca1ca1` with `scripts/build-locked.sh`. QEMU/KVM on private image copies, not hardware:
+  - protected hog, 6 teams of 60 MB, swap off, 2 GB: PASS. 1 small team closed ("gave back 65 MB; protected team oom_hog grew by 64 MB"), then the killer stopped. The hog got the error (exit status 3), 5 of 6 small teams stayed alive, none got SIGSEGV, and app_server and the registrar kept their team.
+  - regression, two hogs with swap off, Dutch, 64 GB request: PASS. Exactly the 2 hogs were closed, there were 2 notifications, and app_server and the registrar kept their team.
+  - speed2, 4 GB: the killer closed Tracker, Deskbar and net_server (16, 14 and 7 MB back), then stopped by rule 3. app_server stayed team 138, and the registrar did not crash. `app_quit_stress` FAIL (2 teams in 330 s, 1 hung, 3 stale ServerApps).
+  - `0dbfb663fb7` changes only the log text and was not built on its own.
+
 
 ## 2026-12-07 - Kernel: running out of memory closes one program, not the whole system
 
