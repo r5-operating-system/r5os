@@ -39,8 +39,14 @@ void			SetInstallerBusy(bool busy);
 // again ("language" of R5_INSTALLER_BUSY): not while it writes the disk,
 // nor after.
 bool			InstallerLanguageAllowed();
+// The welcome screen's items (R5_INSTALLER_WELCOME_ARGUMENT): no "Try R5
+// without installing". Switching sets the installer's state back to idle:
+// nothing is written, and the language item works.
+bool			InstallerWelcome();
+void			SetInstallerWelcome(bool welcome);
 
-// "Try R5 without installing", Terminal and DriveSetup.
+// "Try R5 without installing", Terminal and DriveSetup; on the welcome
+// screen Terminal and DriveSetup only.
 void			AddInstallerMenuItems(BMenu* menu);
 
 // The short labels in the pill: the language code ("EN") and the first

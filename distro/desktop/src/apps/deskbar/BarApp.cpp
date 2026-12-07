@@ -135,6 +135,7 @@ namespace BPrivate {
 #include "ShowHideMenuItem.h"
 #include <algorithm>
 #include <strings.h>
+#include <syslog.h>
 // SPDX-SnippetEnd
 #include "StatusView.h"
 #include "Switcher.h"
@@ -177,6 +178,18 @@ main(int argc, char** argv)
 	for (int i = 1; i < argc; i++) {
 		if (strcmp(argv[i], R5_INSTALLER_DESKBAR_ARGUMENT) == 0)
 			R5Deskbar::SetInstallerMode(true);
+	}
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The welcome screen of the installation media starts the same pill
+	// with its own items (R5InstallerDeskbar.h, section 1a).
+	if (R5Deskbar::InstallerMode()) {
+		for (int i = 1; i < argc; i++) {
+			if (strcmp(argv[i], R5_INSTALLER_WELCOME_ARGUMENT) == 0)
+				R5Deskbar::SetInstallerWelcome(true);
+		}
 	}
 // SPDX-SnippetEnd
 	TBarApp app;
@@ -1367,6 +1380,38 @@ TBarApp::MessageReceived(BMessage* message)
 			break;
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+TBarApp::ArgvReceived(int32 argc, char** argv)
+{
+	// Deskbar is B_EXCLUSIVE_LAUNCH: a second start of the pill, by the
+	// welcome screen or by the launch target "installer", lands here
+	// (R5InstallerDeskbar.h). Only the pill switches its items; a normal
+	// session's Deskbar never turns into the pill.
+	if (!R5Deskbar::InstallerMode())
+		return;
+	bool installer = false;
+	bool welcome = false;
+	for (int32 i = 1; i < argc; i++) {
+		if (strcmp(argv[i], R5_INSTALLER_DESKBAR_ARGUMENT) == 0)
+			installer = true;
+		else if (strcmp(argv[i], R5_INSTALLER_WELCOME_ARGUMENT) == 0)
+			welcome = true;
+	}
+	if (!installer)
+		return;
+	R5Deskbar::SetInstallerWelcome(welcome);
+	syslog(LOG_INFO, "Deskbar: pill switched to the %s items
+",
+		welcome ? "welcome screen's" : "installer's");
+	// the language item may be gray from the installer's last state
+	PostMessage(kRealignReplicants);
+}
+// SPDX-SnippetEnd
 
 
 void

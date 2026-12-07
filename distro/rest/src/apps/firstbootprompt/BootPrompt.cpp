@@ -21,6 +21,36 @@
 #include <Locale.h>
 
 #include <syscalls.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <stdio.h>
+#include <string.h>
+#include <syslog.h>
+
+#include <Entry.h>
+#include <FindDirectory.h>
+#include <LocaleRoster.h>
+#include <MessageRunner.h>
+#include <Path.h>
+#include <Roster.h>
+
+#include <R5InstallerDeskbar.h>
+
+#include "InstallViews.h"
+
+
+namespace BPrivate {
+	void ForceUnloadCatalog();
+};
+
+
+// How long the welcome screen waits for the installer's window after
+// "Install R5" (docs/design/INSTALLER.md, section 1a, W4).
+static const bigtime_t kHandOverTimeout = 10000000;
+// How long Try R5 waits for the pill to quit before the sign in starts.
+static const int32 kPillQuitTries = 30;
+// SPDX-SnippetEnd
 
 
 static int sExitValue;
@@ -45,6 +75,14 @@ const char* kDeskbarSignature = "application/x-vnd.Be-TSKB";
 BootPromptApp::BootPromptApp()
 	:
 	BApplication(kAppSignature)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	,
+	fBackdrop(NULL),
+	fWindow(NULL),
+	fHandOver(NULL)
+// SPDX-SnippetEnd
 {
 }
 
@@ -68,6 +106,14 @@ BootPromptApp::MessageReceived(BMessage* message)
 		case MSG_BOOT_DESKTOP:
 		{
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The pill is Deskbar in installer mode; the session that the
+			// sign in starts brings its own Deskbar, and Deskbar is
+			// B_EXCLUSIVE_LAUNCH, so the pill must be gone first.
+			_QuitPill();
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 			BLaunchRoster().Target("login");
@@ -79,12 +125,70 @@ BootPromptApp::MessageReceived(BMessage* message)
 		}
 		case MSG_RUN_INSTALLER:
 		{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The installer is already on its way (W4).
+			if (fHandOver != NULL)
+				break;
+// SPDX-SnippetEnd
 			BLaunchRoster().Target("installer");
 			sExitValue = 0;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (install_full_screen() && fWindow != NULL) {
+				// W4: the welcome screen stays until the installer's
+				// window is in front of it (R5_INSTALLER_SHOWN), so the
+				// bare desktop never shows. If the installer shows no
+				// window in time, crashed or not, the welcome screen
+				// goes anyway and does not stay frozen.
+				fWindow->PostMessage(MSG_HAND_OVER_STARTED);
+				BMessage timeout(MSG_HAND_OVER_TIMEOUT);
+				fHandOver = new BMessageRunner(BMessenger(this), &timeout,
+					kHandOverTimeout, 1);
+				syslog(LOG_INFO, "FirstBootPrompt: waiting for the "
+					"installer's window
+");
+				break;
+			}
+// SPDX-SnippetEnd
 			PostMessage(B_QUIT_REQUESTED);
 			break;
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case R5_INSTALLER_SHOWN:
+			if (fHandOver == NULL)
+				break;
+			syslog(LOG_INFO, "FirstBootPrompt: the installer's window is "
+				"on screen, the welcome screen quits
+");
+			PostMessage(B_QUIT_REQUESTED);
+			break;
+
+		case MSG_HAND_OVER_TIMEOUT:
+			syslog(LOG_WARNING, "FirstBootPrompt: no installer window "
+				"after %d seconds (installer %s), the welcome screen "
+				"quits
+", (int)(kHandOverTimeout / 1000000),
+				be_roster->IsRunning("application/x-vnd.Haiku-Installer")
+					? "still running" : "not running");
+			PostMessage(B_QUIT_REQUESTED);
+			break;
+
+		case B_LOCALE_CHANGED:
+			// A language from the pill (W1): load the new catalog, then the
+			// welcome screen shows its texts in that language, in place.
+			BLocaleRoster::Default()->Refresh();
+			BPrivate::ForceUnloadCatalog();
+			if (fWindow != NULL)
+				fWindow->PostMessage(message);
+			break;
+// SPDX-SnippetEnd
+
 		case MSG_REBOOT_REQUESTED:
 		{
 			_kern_shutdown(true);
@@ -101,8 +205,20 @@ BootPromptApp::MessageReceived(BMessage* message)
 void
 BootPromptApp::ReadyToRun()
 {
-	// Prompt the user to select his preferred language.
-	new BootPromptWindow();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The welcome screen (docs/design/INSTALLER.md, section 1a): full
+	// screen on the installation media, with the wallpaper and the pill
+	// as the installer has them.
+	if (install_full_screen()) {
+		fBackdrop = new InstallBackdrop();
+		fBackdrop->Show();
+		_StartPill();
+	}
+	fWindow = new BootPromptWindow();
+// SPDX-SnippetEnd
+
 }
 
 
@@ -116,3 +232,54 @@ BootPromptApp::QuitRequested()
 	// exit.
 	return true;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+BootPromptApp::_StartPill()
+{
+	// Deskbar in installer mode with the welcome screen's items. A pill
+	// that already runs (back from the installer's Cancel) gets the
+	// arguments as B_ARGV_RECEIVED and switches (R5InstallerDeskbar.h).
+	BPath path;
+	entry_ref ref;
+	if (find_directory(B_SYSTEM_DIRECTORY, &path) != B_OK
+		|| path.Append("Deskbar") != B_OK
+		|| get_ref_for_path(path.Path(), &ref) != B_OK) {
+		syslog(LOG_ERR, "FirstBootPrompt: no Deskbar for the pill
+");
+		return;
+	}
+	const char* args[] = { R5_INSTALLER_DESKBAR_ARGUMENT,
+		R5_INSTALLER_WELCOME_ARGUMENT };
+	status_t status = be_roster->Launch(&ref, 2, args);
+	if (status != B_OK && status != B_ALREADY_RUNNING) {
+		syslog(LOG_ERR, "FirstBootPrompt: the pill did not start: %s
+",
+			strerror(status));
+	}
+}
+
+
+void
+BootPromptApp::_QuitPill()
+{
+	if (!install_full_screen() || !be_roster->IsRunning(kDeskbarSignature))
+		return;
+	BMessenger(kDeskbarSignature).SendMessage(B_QUIT_REQUESTED);
+	for (int32 i = 0; i < kPillQuitTries
+			&& be_roster->IsRunning(kDeskbarSignature); i++) {
+		snooze(100000);
+	}
+	if (be_roster->IsRunning(kDeskbarSignature)) {
+		syslog(LOG_ERR, "FirstBootPrompt: the pill is still running after "
+			"%d seconds; the session's Deskbar cannot start
+",
+			(int)(kPillQuitTries / 10));
+	} else
+		syslog(LOG_INFO, "FirstBootPrompt: the pill quit before Try R5
+");
+}
+// SPDX-SnippetEnd

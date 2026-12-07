@@ -3,14 +3,16 @@
  * SPDX-License-Identifier: MIT
  *
  * The messages between the installer and Deskbar in its installer mode
- * (docs/design/INSTALLER.md, step 2). Private to the two programs.
+ * (docs/design/INSTALLER.md, step 2), and the welcome screen before it.
+ * Private to the installer, FirstBootPrompt and Deskbar.
  *
  * The launch target "installer" (data/launch/r5-installer) starts Deskbar
  * with R5_INSTALLER_DESKBAR_ARGUMENT. Deskbar keeps that mode in memory
  * only: it reads and writes no settings, shows no applications, and its
  * pebble menu holds only "Try R5 without installing", Terminal and
- * DriveSetup. Only that job passes the argument, so a normal session's
- * Deskbar never starts in it.
+ * DriveSetup. Only that job and the full-screen welcome screen of the
+ * installation media pass the argument, so a normal session's Deskbar
+ * never starts in it.
  */
 #ifndef _R5_INSTALLER_DESKBAR_H
 #define _R5_INSTALLER_DESKBAR_H
@@ -32,6 +34,24 @@ static const uint32 R5_INSTALLER_BUSY = 'R5ib';
 // installer asks first, then closes and starts Try R5 (the launch target
 // "login"). It does nothing while the disk is written.
 static const uint32 R5_INSTALLER_TRY_R5 = 'R5it';
+
+
+// The welcome screen of the installation media (FirstBootPrompt,
+// docs/design/INSTALLER.md, section 1a) starts Deskbar with
+// R5_INSTALLER_DESKBAR_ARGUMENT and R5_INSTALLER_WELCOME_ARGUMENT: the same
+// pill, but the pebble menu has no "Try R5 without installing", because
+// Try R5 is a card on that screen. Deskbar is B_EXCLUSIVE_LAUNCH, so a
+// Deskbar that already runs in installer mode gets the arguments as
+// B_ARGV_RECEIVED and switches: with R5_INSTALLER_WELCOME_ARGUMENT to the
+// welcome screen's items, without it (the launch target "installer") to
+// the installer's. The pill stays on screen between the two programs.
+#define R5_INSTALLER_WELCOME_ARGUMENT	"--welcome"
+
+#define R5_WELCOME_SIGNATURE			"application/x-vnd.Haiku-FirstBootPrompt"
+
+// Installer to the welcome screen: the installer's window is on screen, so
+// the welcome screen, which stayed in place until then, can quit.
+static const uint32 R5_INSTALLER_SHOWN = 'R5is';
 
 
 #endif	// _R5_INSTALLER_DESKBAR_H

@@ -150,6 +150,11 @@ InstallerApp::ReadyToRun()
 		fBackdrop->Show();
 	}
 	new InstallWindow();
+	if (install_full_screen()) {
+		// The welcome screen stayed in place until now (section 1a, W4):
+		// the installer's window is in front of it, so it can go.
+		BMessenger(R5_WELCOME_SIGNATURE).SendMessage(R5_INSTALLER_SHOWN);
+	}
 // SPDX-SnippetEnd
 #endif
 }
@@ -167,8 +172,14 @@ InstallerApp::Quit()
 	// the installation media: there Deskbar runs in installer mode as the
 	// pill (step 2). The pill goes with the installer.
 	if (!be_roster->IsRunning(kTrackerSignature)) {
+		// Back to the welcome screen (Cancel): the pill stays, and the
+		// welcome screen switches it to its own items (section 1a).
+		bool toWelcome = !CurrentMessage()->GetBool("install_complete")
+			&& !CurrentMessage()->GetBool("try_r5")
+			&& !be_roster->IsRunning("application/x-vnd.Haiku-Login");
 		app_info info;
-		if (be_roster->GetAppInfo(kDeskbarSignature, &info) == B_OK) {
+		if (!toWelcome
+			&& be_roster->GetAppInfo(kDeskbarSignature, &info) == B_OK) {
 			BMessenger(kDeskbarSignature).SendMessage(B_QUIT_REQUESTED);
 			for (int32 i = 0; i < 30 && be_roster->IsRunning(
 					kDeskbarSignature); i++) {

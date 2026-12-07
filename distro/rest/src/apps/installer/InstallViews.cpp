@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include <Bitmap.h>
+#include <Button.h>
 #include <Catalog.h>
 #include <CheckBox.h>
 #include <Control.h>
@@ -106,6 +107,16 @@ install_system_icon(const char* name, float side)
 		return NULL;
 	}
 	return icon;
+}
+
+
+void
+install_footer_button(BButton* button)
+{
+	BFont font = install_font(13, false);
+	button->SetFont(&font);
+	button->SetExplicitMinSize(BSize(B_SIZE_UNSET, install_px(32)));
+	button->SetExplicitMaxSize(BSize(B_SIZE_UNSET, install_px(32)));
 }
 
 
@@ -205,6 +216,13 @@ void
 InstallHeader::SetTitle(const char* title)
 {
 	fTitle->SetText(title);
+}
+
+
+void
+InstallHeader::SetSubtitle(const char* subtitle)
+{
+	fSubtitle->SetText(subtitle);
 }
 
 

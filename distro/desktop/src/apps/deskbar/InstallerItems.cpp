@@ -46,6 +46,7 @@ namespace R5Deskbar {
 
 static bool sInstallerBusy = false;
 static bool sInstallerLanguage = true;
+static bool sInstallerWelcome = false;
 
 static const char* kTerminalSignature = "application/x-vnd.Haiku-Terminal";
 static const char* kDriveSetupSignature = "application/x-vnd.Haiku-DriveSetup";
@@ -73,6 +74,24 @@ InstallerLanguageAllowed()
 }
 
 
+bool
+InstallerWelcome()
+{
+	return sInstallerWelcome;
+}
+
+
+void
+SetInstallerWelcome(bool welcome)
+{
+	// The welcome screen writes nothing; an installer that stopped or
+	// crashed may have left the pill busy.
+	sInstallerWelcome = welcome;
+	sInstallerBusy = false;
+	sInstallerLanguage = true;
+}
+
+
 void
 AddInstallerMenuItems(BMenu* menu)
 {
@@ -84,7 +103,8 @@ AddInstallerMenuItems(BMenu* menu)
 	};
 	const uint32 what[] = { kMsgInstallerTryR5, kMsgInstallerTerminal,
 		kMsgInstallerDriveSetup };
-	for (int32 i = 0; i < 3; i++) {
+	// W3: on the welcome screen Try R5 is a card, not a menu item.
+	for (int32 i = sInstallerWelcome ? 1 : 0; i < 3; i++) {
 		BMenuItem* item = new BMenuItem(labels[i], new BMessage(what[i]));
 		item->SetTarget(be_app);
 		item->SetEnabled(!sInstallerBusy);

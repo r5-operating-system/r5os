@@ -24,51 +24,28 @@
 #include <Bitmap.h>
 #include <Button.h>
 #include <Catalog.h>
-#include <ControlLook.h>
-#include <Directory.h>
-#include <Entry.h>
-#include <Font.h>
-#include <FindDirectory.h>
-#include <File.h>
-#include <FormattingConventions.h>
 #include <IconUtils.h>
-#include <IconView.h>
 #include <LayoutBuilder.h>
-#include <ListView.h>
 #include <Locale.h>
-#include <Menu.h>
-#include <MenuField.h>
-#include <MenuItem.h>
-#include <MutableLocaleRoster.h>
-#include <ObjectList.h>
-#include <Path.h>
-#include <PopUpMenu.h>
 #include <Roster.h>
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-#include <Themes.h>
-// SPDX-SnippetEnd
-#include <Screen.h>
-#include <ScrollView.h>
-#include <SeparatorView.h>
-#include <StringItem.h>
-#include <StringView.h>
-#include <TextView.h>
-#include <UnicodeChar.h>
-
-#include "BootPrompt.h"
-#include "Keymap.h"
-#include "KeymapNames.h"
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-// The language and keymap choice, shared with the installer's pill.
-#include "LanguageKeymap.h"
+#include <LocaleRoster.h>
+#include <Resources.h>
+#include <AccentButton.h>
+#include <ChoiceCard.h>
+#include <WindowEffects.h>
 // SPDX-SnippetEnd
 
-
-using BPrivate::MutableLocaleRoster;
+#include "BootPrompt.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "InstallViews.h"
+// The language choice, shared with the installer's pill.
+#include "LanguageKeymap.h"
+// SPDX-SnippetEnd
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -80,44 +57,20 @@ namespace BPrivate {
 };
 
 
-class LanguageItem : public BStringItem {
-public:
-	LanguageItem(const char* label, const char* language)
-		:
-		BStringItem(label),
-		fLanguage(language)
-	{
-	}
-
-	~LanguageItem()
-	{
-	}
-
-	const char* Language() const
-	{
-		return fLanguage.String();
-	}
-
-	void DrawItem(BView* owner, BRect frame, bool complete)
-	{
-		BStringItem::DrawItem(owner, frame, true/*complete*/);
-	}
-
-private:
-			BString				fLanguage;
-};
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+using BAppearanceKit::BAccentButton;
+using BAppearanceKit::BChoiceCard;
 
 
-static int
-compare_void_menu_items(const void* _a, const void* _b)
-{
-	static BCollator collator;
-
-	BMenuItem* a = *(BMenuItem**)_a;
-	BMenuItem* b = *(BMenuItem**)_b;
-
-	return collator.Compare(a->Label(), b->Label());
-}
+// The welcome screen of docs/design/INSTALLER.md, section 1a, mockup "w1":
+// the installer's panel and header, two choice cards and Next. Full screen
+// on the installation media, a window with a tab elsewhere, as the
+// installer. Sizes are the mockup's pixels at a 12 point font.
+static const float kCardHeight = 252;
+static const float kCardIcon = 96;
+// SPDX-SnippetEnd
 
 
 // #pragma mark -
@@ -125,209 +78,111 @@ compare_void_menu_items(const void* _a, const void* _b)
 
 BootPromptWindow::BootPromptWindow()
 	:
-	BWindow(BRect(0, 0, 530, 400), "",
-		B_TITLED_WINDOW, B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE | B_NOT_RESIZABLE
-			| B_AUTO_UPDATE_SIZE_LIMITS | B_QUIT_ON_WINDOW_CLOSE,
-		B_ALL_WORKSPACES),
-	fDefaultKeymapItem(NULL)
-{
-	SetSizeLimits(450, 16384, 350, 16384);
-
-	rgb_color textColor = ui_color(B_PANEL_TEXT_COLOR);
-	fInfoTextView = new BTextView("");
-	fInfoTextView->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-	fInfoTextView->SetFontAndColor(be_plain_font, B_FONT_ALL, &textColor);
-	fInfoTextView->MakeEditable(false);
-	fInfoTextView->MakeSelectable(false);
-	fInfoTextView->MakeResizable(false);
-
-	BResources* res = BApplication::AppResources();
-	size_t size = 0;
-	const uint8_t* data;
-
-	const BRect iconRect = BRect(BPoint(0, 0), be_control_look->ComposeIconSize(24));
-	BBitmap desktopIcon(iconRect, B_RGBA32);
-	data = (const uint8_t*)res->LoadResource('VICN', "Desktop", &size);
-	BIconUtils::GetVectorIcon(data, size, &desktopIcon);
-
-	BBitmap installerIcon(iconRect, B_RGBA32);
-	data = (const uint8_t*)res->LoadResource('VICN', "Installer", &size);
-	BIconUtils::GetVectorIcon(data, size, &installerIcon);
-
-	fDesktopButton = new BButton("", new BMessage(MSG_BOOT_DESKTOP));
-	fDesktopButton->SetTarget(be_app);
-	fDesktopButton->MakeDefault(true);
-	fDesktopButton->SetIcon(&desktopIcon);
-
-	fInstallerButton = new BButton("", new BMessage(MSG_RUN_INSTALLER));
-	fInstallerButton->SetTarget(be_app);
-	fInstallerButton->SetIcon(&installerIcon);
-
-	data = (const uint8_t*)res->LoadResource('VICN', "Language", &size);
-	IconView* languageIcon = new IconView(B_LARGE_ICON);
-	languageIcon->SetIcon(data, size, B_LARGE_ICON);
-
-	data = (const uint8_t*)res->LoadResource('VICN', "Keymap", &size);
-	IconView* keymapIcon = new IconView(B_LARGE_ICON);
-	keymapIcon->SetIcon(data, size, B_LARGE_ICON);
-
-	fLanguagesLabelView = new BStringView("languagesLabel", "");
-	fLanguagesLabelView->SetFont(be_bold_font);
-	fLanguagesLabelView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
-		B_SIZE_UNSET));
-
-	fKeymapsMenuLabel = new BStringView("keymapsLabel", "");
-	fKeymapsMenuLabel->SetFont(be_bold_font);
-	fKeymapsMenuLabel->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
-		B_SIZE_UNSET));
-	// Make sure there is enough space to display the text even in verbose
-	// locales, to avoid width changes on language changes
-	float labelWidth = fKeymapsMenuLabel->StringWidth("Disposition du clavier")
-		+ 16;
-	fKeymapsMenuLabel->SetExplicitMinSize(BSize(labelWidth, B_SIZE_UNSET));
-
-	fLanguagesListView = new BListView();
-	BScrollView* languagesScrollView = new BScrollView("languagesScroll",
-		fLanguagesListView, B_WILL_DRAW, false, true);
-
-	// Carefully designed to not exceed the 640x480 resolution with a 12pt font.
-	float width = 640 * be_plain_font->Size() / 12 - (labelWidth + 64);
-	float height = be_plain_font->Size() * 23;
-	fInfoTextView->SetExplicitMinSize(BSize(width, height));
-	fInfoTextView->SetExplicitMaxSize(BSize(width, B_SIZE_UNSET));
-
-	// Make sure the language list view is always wide enough to show the
-	// largest language
-	fLanguagesListView->SetExplicitMinSize(
-		BSize(fLanguagesListView->StringWidth("Português (Brasil)"),
-		height));
-
-	fKeymapsMenuField = new BMenuField("", "", new BMenu(""));
-	fKeymapsMenuField->Menu()->SetLabelFromMarked(true);
-
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	BPopUpMenu* themeMenu = new BPopUpMenu("theme");
-	static const char* const kThemes[] = { "R5", "R5 Modern", "Classic (Haiku)" };
-	for (size_t i = 0; i < sizeof(kThemes) / sizeof(kThemes[0]); i++) {
-		BMessage* msg = new BMessage(MSG_THEME_SELECTED);
-		msg->AddString("theme", kThemes[i]);
-		BMenuItem* item = new BMenuItem(kThemes[i], msg);
-		if (i == 0)
-			item->SetMarked(true);
-		themeMenu->AddItem(item);
+	BWindow(BRect(0, 0, install_px(800) - 1, install_px(580) - 1), "",
+		install_full_screen() ? B_NO_BORDER_WINDOW_LOOK
+			: B_TITLED_WINDOW_LOOK,
+		B_NORMAL_WINDOW_FEEL,
+		B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE
+			| B_ASYNCHRONOUS_CONTROLS | B_QUIT_ON_WINDOW_CLOSE
+			| (install_full_screen() ? B_NOT_MOVABLE : 0),
+		B_ALL_WORKSPACES),
+	fHeader(new InstallHeader()),
+	fTryCard(new BChoiceCard("try", "")),
+	fInstallCard(new BChoiceCard("install", "")),
+	fHint(new InstallLabel("hint", "", 12, false, 160)),
+	fNextButton(new BAccentButton("next", "",
+		new BMessage(MSG_WELCOME_NEXT)))
+{
+	// W2, W8, W9: a marker, a real Haiku icon and a title, nothing under
+	// it. Try R5 is the plain hard disk of Haiku's disk drivers, Install
+	// R5 the Installer's own icon (BootPrompt.rdef).
+	BChoiceCard* cards[] = { fTryCard, fInstallCard };
+	const char* icons[] = { "Drive", "Installer" };
+	for (int32 i = 0; i < 2; i++) {
+		cards[i]->SetShowsMarker(true);
+		cards[i]->SetIconAbove(true);
+		BBitmap* icon = _CardIcon(icons[i]);
+		if (icon != NULL)
+			cards[i]->SetIcon(icon);
+		delete icon;
+		cards[i]->SetExplicitMinSize(BSize(B_SIZE_UNSET,
+			install_px(kCardHeight)));
+		cards[i]->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
+			install_px(kCardHeight)));
 	}
-	fThemeMenuField = new BMenuField("theme", B_TRANSLATE("Theme:"), themeMenu);
-	themeMenu->SetTargetForItems(this);
-// SPDX-SnippetEnd
+	// W6: Try R5 is chosen in advance, so Enter alone never starts the
+	// installer.
+	fTryCard->SetValue(B_CONTROL_ON);
+
+	install_footer_button(fNextButton);
+	fNextButton->MakeDefault(true);
+
+	// The panel gets its views before it goes into the window, so its
+	// AllAttached() sees them all (InstallViews.h).
+	InstallPanelView* panel = new InstallPanelView();
+	BLayoutBuilder::Group<>(panel)
+		.Add(fHeader)
+		.AddGroup(B_VERTICAL, 0, 1.0f)
+			.SetInsets(install_px(28), install_px(24), install_px(28), 0)
+			.AddGroup(B_HORIZONTAL, install_px(16), 0.0f)
+				.Add(fTryCard, 1.0f)
+				.Add(fInstallCard, 1.0f)
+			.End()
+			.AddGlue()
+			.Add(fHint, 0.0f)
+		.End()
+		.AddGroup(B_HORIZONTAL, install_px(10))
+			.SetInsets(install_px(28), install_px(14), install_px(28),
+				install_px(22))
+			.AddGlue()
+			.Add(fNextButton)
+		.End();
+	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
+		.Add(panel);
 
 	_InitCatalog(true);
-	_PopulateLanguages();
-	_PopulateKeymaps();
-
-	BLayoutBuilder::Group<>(this, B_HORIZONTAL)
-		.SetInsets(B_USE_WINDOW_SPACING)
-		.AddGroup(B_VERTICAL, 0)
-			.SetInsets(0, 0, 0, B_USE_SMALL_SPACING)
-			.AddGroup(B_HORIZONTAL)
-				.Add(languageIcon)
-				.Add(fLanguagesLabelView)
-				.SetInsets(0, 0, 0, B_USE_SMALL_SPACING)
-			.End()
-			.Add(languagesScrollView)
-			.AddGroup(B_HORIZONTAL)
-				.Add(keymapIcon)
-				.Add(fKeymapsMenuLabel)
-				.SetInsets(0, B_USE_DEFAULT_SPACING, 0,
-					B_USE_SMALL_SPACING)
-			.End()
-			.Add(fKeymapsMenuField)
-		.End()
-		.AddGroup(B_VERTICAL)
-			.SetInsets(0)
-			.Add(fInfoTextView)
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-			.AddGroup(B_HORIZONTAL)
-				.Add(fThemeMenuField)
-				.AddGlue()
-			.End()
-// SPDX-SnippetEnd
-			.AddGroup(B_HORIZONTAL)
-				.SetInsets(0)
-				.AddGlue()
-				.Add(fInstallerButton)
-				.Add(fDesktopButton)
-			.End()
-		.End();
-
-	fLanguagesListView->MakeFocus();
-
-	// Force the info text view to use a reasonable size
-	fInfoTextView->SetText("x\n\n\n\n\n\n\n\n\n\n\n\n\n\nx");
-	ResizeToPreferred();
-
 	_UpdateStrings();
+
+	if (install_full_screen()) {
+		BAppearanceKit::set_window_glass(this, true);
+		BAppearanceKit::set_window_shadow(this,
+			BAppearanceKit::B_WINDOW_SHADOW_FULL);
+	}
 	CenterOnScreen();
 	Show();
 }
+// SPDX-SnippetEnd
 
 
 void
 BootPromptWindow::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
-		case MSG_LANGUAGE_SELECTED:
-			if (LanguageItem* item = static_cast<LanguageItem*>(
-					fLanguagesListView->ItemAt(
-						fLanguagesListView->CurrentSelection(0)))) {
-				BMessage preferredLanguages;
-				preferredLanguages.AddString("language", item->Language());
-				MutableLocaleRoster::Default()->SetPreferredLanguages(
-					&preferredLanguages);
-				_InitCatalog(true);
-				_UpdateKeymapsMenu();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case MSG_WELCOME_NEXT:
+			// W4: Try R5 does what the old Try button did; Install R5
+			// starts the installer, which takes the same place.
+			be_app->PostMessage(fInstallCard->Value() == B_CONTROL_ON
+				? MSG_RUN_INSTALLER : MSG_BOOT_DESKTOP);
+			break;
 
-				// Select default keymap by language
-				BLanguage language(item->Language());
-				BMenuItem* keymapItem = _KeymapItemForLanguage(language);
-				if (keymapItem != NULL) {
-					keymapItem->SetMarked(true);
-					_ActivateKeymap(keymapItem->Message());
-				}
-			}
-			// Calling it here is a cheap way of preventing the user to have
-			// no item selected. Always the current item will be selected.
+		case MSG_HAND_OVER_STARTED:
+			// Nothing to choose while the installer starts.
+			fTryCard->SetEnabled(false);
+			fInstallCard->SetEnabled(false);
+			fNextButton->SetEnabled(false);
+			break;
+
+		case B_LOCALE_CHANGED:
+			// W1, W7: a language from the pill; BootPromptApp loaded the
+			// new catalog. The texts change in place.
 			_UpdateStrings();
 			break;
-
-		case MSG_KEYMAP_SELECTED:
-			_ActivateKeymap(message);
-			break;
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-		case MSG_THEME_SELECTED:
-		{
-			const char* name = NULL;
-			if (message->FindString("theme", &name) == B_OK) {
-				BAppearanceKit::theme_info info;
-				if (BAppearanceKit::find_theme(name, &info) == B_OK)
-					BAppearanceKit::set_theme(&info);
-			}
-			break;
-		}
-
-		case B_COLORS_UPDATED:
-		{
-			rgb_color textColor = ui_color(B_PANEL_TEXT_COLOR);
-			fInfoTextView->SetFontAndColor(be_plain_font, B_FONT_ALL,
-				&textColor);
-			break;
-		}
 // SPDX-SnippetEnd
 
 		default:
@@ -339,6 +194,15 @@ BootPromptWindow::MessageReceived(BMessage* message)
 bool
 BootPromptWindow::QuitRequested()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Full screen there is no window frame to close: restart and shut down
+	// are the pill's power item (docs/design/INSTALLER.md, section 1a).
+	if (install_full_screen())
+		return false;
+// SPDX-SnippetEnd
+
 	// If the Deskbar is not running, then FirstBootPrompt is
 	// is the only thing visible on the screen and that we won't
 	// have anything else to show. In that case, it would make
@@ -408,236 +272,45 @@ BootPromptWindow::_InitCatalog(bool saveSettings)
 void
 BootPromptWindow::_UpdateStrings()
 {
-	BString titleTextHaiku = B_TRANSLATE("Welcome to Haiku!");
-	BString mainTextHaiku = B_TRANSLATE_COMMENT(
-		"Thank you for trying out Haiku! We hope you'll like it!\n\n"
-		"Please select your preferred language and keymap. Both settings can "
-		"also be changed later when running Haiku.\n\n"
-
-		"Do you wish to install Haiku now, or try it out first?",
-
-		"For other languages, a note could be added: \""
-		"Note: Localization of Haiku applications and other components is "
-		"an on-going effort. You will frequently encounter untranslated "
-		"strings, but if you like, you can join in the work at "
-		"<www.haiku-os.org>.\"");
-	BString desktopTextHaiku = B_TRANSLATE("Try Haiku");
-	BString installTextHaiku = B_TRANSLATE("Install Haiku");
-
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	BString titleTextDebranded = B_TRANSLATE("Welcome to R5 Operating System!");
+	// The texts of section 1a. English, translated through FirstBootPrompt's
+	// catalog.
+	SetTitle(B_TRANSLATE("Try or install R5"));
+	fHeader->SetSubtitle(B_TRANSLATE("R5 Operating System"));
+	fHeader->SetTitle(B_TRANSLATE("Try or install R5"));
+	fTryCard->SetLabel(B_TRANSLATE("Try R5"));
+	fInstallCard->SetLabel(B_TRANSLATE("Install R5"));
+	fHint->SetText(B_TRANSLATE(
+		"Change the language and keyboard at the top right."));
+	fNextButton->SetLabel(B_TRANSLATE("Next"));
 // SPDX-SnippetEnd
-	BString mainTextDebranded = B_TRANSLATE_COMMENT(
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-			"Thank you for trying R5! We hope you'll "
-// SPDX-SnippetEnd
-			"like it!\n\n"
-			"Please select your preferred language and keymap. Both settings "
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-			"can also be changed later when running R5.\n\n"
-
-			"Do you wish to install R5 now, or try it out first?",
-// SPDX-SnippetEnd
-
-			"This notice appears when the build of Haiku that's currently "
-			"being used is unofficial, as in, not distributed by Haiku itself."
-			"For other languages, a note could be added: \""
-			"Note: Localization of Haiku applications and other components is "
-			"an on-going effort. You will frequently encounter untranslated "
-			"strings, but if you like, you can join in the work at "
-			"<www.haiku-os.org>.\"");
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-	BString desktopTextDebranded = B_TRANSLATE("Try R5");
-	BString installTextDebranded = B_TRANSLATE("Install R5");
-// SPDX-SnippetEnd
-
-#ifdef HAIKU_DISTRO_COMPATIBILITY_OFFICIAL
-	SetTitle(titleTextHaiku);
-	fInfoTextView->SetText(mainTextHaiku);
-	fDesktopButton->SetLabel(desktopTextHaiku);
-	fInstallerButton->SetLabel(installTextHaiku);
-#else
-	SetTitle(titleTextDebranded);
-	fInfoTextView->SetText(mainTextDebranded);
-	fDesktopButton->SetLabel(desktopTextDebranded);
-	fInstallerButton->SetLabel(installTextDebranded);
-#endif
-
-	fLanguagesLabelView->SetText(B_TRANSLATE("Language"));
-	fKeymapsMenuLabel->SetText(B_TRANSLATE("Keymap"));
-	if (fKeymapsMenuField->Menu()->FindMarked() == NULL)
-		fKeymapsMenuField->MenuItem()->SetLabel(B_TRANSLATE("Custom"));
 }
 
-
-void
-BootPromptWindow::_PopulateLanguages()
-{
-	// TODO: detect language/country from IP address
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	BString firstPreferredLanguage = BPrivate::FirstPreferredLanguage();
-// SPDX-SnippetEnd
-
-	BFont font;
-	fLanguagesListView->GetFont(&font);
-
-	// Try to instantiate a BCatalog for each language, it will only work
-	// for translations of this application. So the list of languages will be
-	// limited to catalogs written for this application, which is on purpose!
-
-	LanguageItem* currentItem = NULL;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	// LanguageKeymap.cpp: each language in its own name, sorted.
-	BPrivate::LanguageChoiceList languages(20);
-	BPrivate::GetWelcomeLanguages(font, languages);
-	for (int32 i = 0; i < languages.CountItems(); i++) {
-		const BPrivate::LanguageChoice* choice = languages.ItemAt(i);
-		LanguageItem* item = new LanguageItem(choice->name.String(),
-			choice->code.String());
-		fLanguagesListView->AddItem(item);
-		// Select this item if it is the first preferred language
-		if (firstPreferredLanguage == choice->code)
-			currentItem = item;
-	}
-// SPDX-SnippetEnd
-
-	if (currentItem != NULL)
-		fLanguagesListView->Select(fLanguagesListView->IndexOf(currentItem));
-	fLanguagesListView->ScrollToSelection();
-
-	// Re-enable sending the selection message.
-	fLanguagesListView->SetSelectionMessage(
-		new BMessage(MSG_LANGUAGE_SELECTED));
-}
-
-
-void
-BootPromptWindow::_UpdateKeymapsMenu()
+BBitmap*
+BootPromptWindow::_CardIcon(const char* name) const
 {
-	BMenu *menu = fKeymapsMenuField->Menu();
-	BMenuItem* item;
-	BList itemsList;
-
-	// Recreate keymapmenu items list, since BMenu could not sort its items.
-	while ((item = menu->ItemAt(0)) != NULL) {
-		BMessage* message = item->Message();
-		entry_ref ref;
-		message->FindRef("ref", &ref);
-		item-> SetLabel(B_TRANSLATE_NOCOLLECT_ALL((ref.name),
-		"KeymapNames", NULL));
-		itemsList.AddItem(item);
-		menu->RemoveItem((int32)0);
+	BResources* resources = BApplication::AppResources();
+	if (resources == NULL)
+		return NULL;
+	size_t size = 0;
+	const uint8* data = (const uint8*)resources->LoadResource('VICN', name,
+		&size);
+	if (data == NULL)
+		return NULL;
+	float side = install_px(kCardIcon);
+	BBitmap* icon = new(std::nothrow) BBitmap(BRect(0, 0, side - 1, side - 1),
+		0, B_RGBA32);
+	if (icon == NULL || icon->InitCheck() != B_OK
+		|| BIconUtils::GetVectorIcon(data, size, icon) != B_OK) {
+		delete icon;
+		return NULL;
 	}
-	itemsList.SortItems(compare_void_menu_items);
-	fKeymapsMenuField->Menu()->AddList(&itemsList, 0);
+	return icon;
 }
-
-
-void
-BootPromptWindow::_PopulateKeymaps()
-{
-	// Get the name of the current keymap, so we can mark the correct entry
-	// in the list view.
-	BString currentName;
-	entry_ref currentRef;
-	if (_GetCurrentKeymapRef(currentRef) == B_OK) {
-		BNode node(&currentRef);
-		node.ReadAttrString("keymap:name", &currentName);
-	}
-
-	// TODO: common keymaps!
-	BPath path;
-	if (find_directory(B_SYSTEM_DATA_DIRECTORY, &path) != B_OK
-		|| path.Append("Keymaps") != B_OK) {
-		return;
-	}
-
-	// US-International is the default keymap, if we could not found a
-	// matching one
-	BString usInternational("US-International");
-
-	// Populate the menu
-	BDirectory directory;
-	if (directory.SetTo(path.Path()) == B_OK) {
-		entry_ref ref;
-		BList itemsList;
-		while (directory.GetNextRef(&ref) == B_OK) {
-			BMessage* message = new BMessage(MSG_KEYMAP_SELECTED);
-			message->AddRef("ref", &ref);
-			BMenuItem* item =
-				new BMenuItem(B_TRANSLATE_NOCOLLECT_ALL((ref.name),
-				"KeymapNames", NULL), message);
-			itemsList.AddItem(item);
-			if (currentName == ref.name)
-				item->SetMarked(true);
-
-			if (usInternational == ref.name)
-				fDefaultKeymapItem = item;
-		}
-		itemsList.SortItems(compare_void_menu_items);
-		fKeymapsMenuField->Menu()->AddList(&itemsList, 0);
-	}
-}
-
-
-void
-BootPromptWindow::_ActivateKeymap(const BMessage* message) const
-{
-	entry_ref ref;
-	if (message == NULL || message->FindRef("ref", &ref) != B_OK)
-		return;
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	BPrivate::UseKeymap(ref);
 // SPDX-SnippetEnd
-}
-
-
-status_t
-BootPromptWindow::_GetCurrentKeymapRef(entry_ref& ref) const
-{
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	return BPrivate::GetCurrentKeymapRef(ref);
-// SPDX-SnippetEnd
-}
-
-
-BMenuItem*
-BootPromptWindow::_KeymapItemForLanguage(BLanguage& language) const
-{
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	BString name = BPrivate::KeymapNameForLanguage(language.Code());
-// SPDX-SnippetEnd
-
-	BMenu* menu = fKeymapsMenuField->Menu();
-	for (int32 i = 0; i < menu->CountItems(); i++) {
-		BMenuItem* item = menu->ItemAt(i);
-		BMessage* message = item->Message();
-
-		entry_ref ref;
-		if (message->FindRef("ref", &ref) == B_OK
-			&& name == ref.name)
-			return item;
-	}
-
-	return fDefaultKeymapItem;
-}

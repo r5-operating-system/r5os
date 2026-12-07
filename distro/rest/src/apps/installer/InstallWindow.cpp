@@ -119,16 +119,6 @@ form_label(const char* text)
 
 
 static void
-size_footer_button(BButton* button)
-{
-	BFont font = install_font(13, false);
-	button->SetFont(&font);
-	button->SetExplicitMinSize(BSize(B_SIZE_UNSET, install_px(32)));
-	button->SetExplicitMaxSize(BSize(B_SIZE_UNSET, install_px(32)));
-}
-
-
-static void
 remove_children(BView* parent)
 {
 	while (BView* child = parent->ChildAt(0)) {
@@ -209,12 +199,12 @@ InstallWindow::InstallWindow(const BMessage* state)
 		new BMessage(kMsgStop));
 	fNextButton = new BAccentButton("next", B_TRANSLATE("Next"),
 		new BMessage(kMsgNext));
-	size_footer_button(fBackButton);
-	size_footer_button(fSaveLogButton);
-	size_footer_button(fCancelButton);
-	size_footer_button(fRestartButton);
-	size_footer_button(fStopButton);
-	size_footer_button(fNextButton);
+	install_footer_button(fBackButton);
+	install_footer_button(fSaveLogButton);
+	install_footer_button(fCancelButton);
+	install_footer_button(fRestartButton);
+	install_footer_button(fStopButton);
+	install_footer_button(fNextButton);
 
 	// The panel: its edge and, full screen in the GPU mode, the glass.
 	// It gets its views before it goes into the window, so its
@@ -351,7 +341,7 @@ InstallWindow::_BuildPartition()
 	fDriveSetupButton = new BButton("driveSetup",
 		B_TRANSLATE("Change partitions\xe2\x80\xa6"),
 		new BMessage(kMsgDriveSetup));
-	size_footer_button(fDriveSetupButton);
+	install_footer_button(fDriveSetupButton);
 
 	BView* view = new BView("partition", 0);
 	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(12))

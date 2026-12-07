@@ -24,6 +24,7 @@
 
 
 class BBitmap;
+class BButton;
 class BCheckBox;
 class BMessageRunner;
 
@@ -40,6 +41,8 @@ BBitmap*	install_pebble(float side);
 // A Haiku system icon ("dialog-error", "dialog-information") at the given
 // side, or NULL.
 BBitmap*	install_system_icon(const char* name, float side);
+// A button of the bottom row: the mockup's 13 point font, 32 pixels high.
+void		install_footer_button(BButton* button);
 // True when the installer runs from the welcome screen of the installation
 // media (the launch target "installer": root, and no Tracker): then it is
 // full screen, with the wallpaper behind the glass panel and Deskbar's
@@ -117,6 +120,10 @@ public:
 								InstallHeader();
 
 			void				SetTitle(const char* title);
+			// The small line above the title; the installer's own is
+			// "Install R5 Operating System", the welcome screen's
+			// "R5 Operating System".
+			void				SetSubtitle(const char* subtitle);
 
 	virtual	void				AttachedToWindow();
 	virtual	void				MessageReceived(BMessage* message);

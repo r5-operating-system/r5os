@@ -90,11 +90,13 @@ The texts are English and translated through FirstBootPrompt's catalog, as today
 |---|---|---|
 | Full screen with the wallpaper, glass or plain panel | The installer's backdrop and panel (step 2 of section 6), `set_window_glass()`, `set_window_shadow()` | Nothing once installer step 2 is in |
 | Header (pebble, small line, title) | `BIconView` with `r5_pebble.inc`, two `BStringView`s, as in the installer | Nothing |
-| Two cards and Next | `BChoiceCard` (installer step 1), `BAccentButton` | Nothing |
+| Two cards and Next | `BChoiceCard` (installer step 1), `BAccentButton` | `BChoiceCard::SetIconAbove()` (libr5ui, added 7 Dec 2026): the card could only draw a marker or a small icon at the left |
 | Card icons (W9) | Install R5: FirstBootPrompt's own `'VICN'` resource "Installer", already on today's button. Try R5: the bytes of `kDriveIcon` from the disk drivers | The hard disk bytes are copied unmodified into FirstBootPrompt's resources as a new `'VICN'` (MIT, like the driver). The "Desktop" resource is then no longer used |
 | Language and keyboard | `MutableLocaleRoster::SetPreferredLanguages()`, `Keymap::Load/Save/Use()`, the code already in `BootPromptWindow.cpp` | They move from the panel into the pill's language and keyboard items |
-| Pill, pebble menu | Deskbar's installer mode (answer 25) | A second item set for the welcome screen (Terminal, DriveSetup); the language and power items are new already (section 5) |
+| Pill, pebble menu | Deskbar's installer mode (answer 25) | The welcome item set: FirstBootPrompt starts Deskbar with `--installer --welcome`; a running pill switches sets through `B_ARGV_RECEIVED` |
 | Restart, shut down | The power item (section 5) | New with the pill |
+
+Decided by the lead (7 Dec 2026, owner away): the installer's views are shared as private source (FirstBootPrompt compiles `InstallViews.cpp`), not as a library class; the welcome screen stays until the installer's window is on screen (`R5_INSTALLER_SHOWN`), and quits after 10 seconds without it, logged; one pill runs from the welcome screen into the installer and switches its items, and Try R5 quits it before the sign in so there are never two Deskbars. The unused "Desktop" icon is removed; the look of the live stick is not changed here.
 
 Order: the code for this screen comes after #5000 is merged, the owner says go, and with or after installer step 2 (the pill). Before the pill exists, language and keyboard have no place on this screen, so the welcome screen cannot change earlier.
 
