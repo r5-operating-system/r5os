@@ -808,6 +808,15 @@ FSRenameEntry(BEntry& entry, const char* name)
 		return entry.Rename(name);
 	}
 
+	// The new name finds this same file: a file system that ignores case,
+	// such as FAT. Nothing else can be in the way, so the rename may pass
+	// over it; FAT changes the case in place. A temporary name is only the
+	// fallback: on FAT the new name still finds the file after that first
+	// step, and the second step was refused as "already exists".
+	status = entry.Rename(name, true);
+	if (status == B_OK)
+		return B_OK;
+
 	BString temp;
 	for (int32 i = 0; i < 100; i++) {
 		temp.SetToFormat(".r5-rename-%" B_PRId32 "-%" B_PRId32 ".tmp",
