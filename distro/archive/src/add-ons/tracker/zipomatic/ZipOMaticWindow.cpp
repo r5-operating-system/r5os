@@ -65,10 +65,6 @@ ZippoWindow::ZippoWindow(BList windowList, bool keepOpen)
 	BWindow(BRect(0, 0, 0, 0), "Zip-O-Matic", B_TITLED_WINDOW,
 		B_NOT_RESIZABLE	| B_AUTO_UPDATE_SIZE_LIMITS | B_NOT_ZOOMABLE),
 	fWindowList(windowList),
-	fThread(NULL),
-	fKeepOpen(keepOpen),
-	fZippingWasStopped(false),
-	fFileCount(0),
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
@@ -76,6 +72,10 @@ ZippoWindow::ZippoWindow(BList windowList, bool keepOpen)
 	fCompressButton(NULL),
 	fPendingRefs(NULL),
 // SPDX-SnippetEnd
+	fThread(NULL),
+	fKeepOpen(keepOpen),
+	fZippingWasStopped(false),
+	fFileCount(0),
 	fWindowInvoker(new BInvoker(new BMessage(ZIPPO_QUIT_OR_CONTINUE), NULL,
 		this))
 {
