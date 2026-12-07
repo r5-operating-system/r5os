@@ -7,7 +7,9 @@
  * A page fault that cannot get memory waits a bounded time and tries again
  * instead of panicking. While it waits it asks the out-of-memory killer to
  * close the team with the most committed anonymous memory. A few system
- * teams are never closed. The kernel only records which team it closed;
+ * teams are never closed; when one of them holds more than all others
+ * together, the killer closes nothing and the waiting program gets an
+ * error. The kernel only records which team it closed;
  * user space (the registrar, then the notification server) tells the person.
  */
 #ifndef _KERNEL_R5_OOM_H
@@ -31,8 +33,10 @@ void r5_oom_init_post_thread(void);
 /* Waits until memory may be available again or until deadline (absolute
    system_time()). Asks the killer to act while it waits. Returns B_OK when
    the caller should try again, B_TIMED_OUT at the deadline, or, when
-   killable is true, B_INTERRUPTED once the calling thread is being killed.
-   Must be called without locks. */
+   killable is true, B_INTERRUPTED once the calling thread is being killed,
+   and B_NO_MEMORY while the killer has found that a protected team holds
+   the memory (closing other teams would not free it). Must be called
+   without locks. */
 status_t r5_oom_wait_for_memory(bigtime_t deadline, bool killable);
 
 /* Like vm_page_reserve_pages(), but the wait for free pages ends when the
