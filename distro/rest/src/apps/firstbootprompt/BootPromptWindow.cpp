@@ -502,8 +502,7 @@ BootPromptWindow::_PopulateLanguages()
 // SPDX-License-Identifier: MIT
 	// LanguageKeymap.cpp: each language in its own name, sorted.
 	BPrivate::LanguageChoiceList languages(20);
-	BPrivate::GetCatalogLanguages("x-vnd.Haiku-FirstBootPrompt", font,
-		languages);
+	BPrivate::GetWelcomeLanguages(font, languages);
 	for (int32 i = 0; i < languages.CountItems(); i++) {
 		const BPrivate::LanguageChoice* choice = languages.ItemAt(i);
 		LanguageItem* item = new LanguageItem(choice->name.String(),

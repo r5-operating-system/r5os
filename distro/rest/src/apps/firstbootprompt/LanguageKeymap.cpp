@@ -125,6 +125,14 @@ GetCatalogLanguages(const char* signature, const BFont& font,
 }
 
 
+int32
+GetWelcomeLanguages(const BFont& font, LanguageChoiceList& list)
+{
+	// The catalog signature of FirstBootPrompt (its DoCatalogs line).
+	return GetCatalogLanguages("x-vnd.Haiku-FirstBootPrompt", font, list);
+}
+
+
 BString
 FirstPreferredLanguage()
 {

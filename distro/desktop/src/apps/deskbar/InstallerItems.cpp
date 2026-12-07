@@ -168,14 +168,13 @@ new_pop_up(const char* name)
 BPopUpMenu*
 NewInstallerLanguageMenu()
 {
-	// As the welcome screen: the languages the installer has a catalog for,
+	// The same languages as the welcome screen (LanguageKeymap.cpp),
 	// each in its own name when the font has its letters.
 	BPopUpMenu* menu = new_pop_up("language");
 	BString current = BPrivate::FirstPreferredLanguage();
 
 	BPrivate::LanguageChoiceList languages(20);
-	BPrivate::GetCatalogLanguages(R5_INSTALLER_SIGNATURE, *be_plain_font,
-		languages);
+	BPrivate::GetWelcomeLanguages(*be_plain_font, languages);
 	// English is built in and may have no catalog of its own.
 	bool english = false;
 	for (int32 i = 0; i < languages.CountItems(); i++) {

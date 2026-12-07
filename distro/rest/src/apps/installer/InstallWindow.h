@@ -11,6 +11,7 @@
 #define INSTALL_WINDOW_H
 
 
+#include <Message.h>
 #include <String.h>
 #include <Window.h>
 
@@ -108,6 +109,7 @@ private:
 			void				_SetCancelSemaphore(sem_id id,
 									bool alreadyLocked = false);
 			void				_InstallStopped(BMessage* message);
+			void				_FillFailure();
 			void				_InstallFinished();
 
 			void				_ShowProgress(off_t done, off_t total,
@@ -191,6 +193,10 @@ private:
 			// Something on a disk was written (a stopped or failed
 			// installation that had begun, or a finished one).
 			bool				fDiskChanged;
+			// What the worker said when it stopped: the "R5 couldn't be
+			// installed" screen is written from it, also again in another
+			// language.
+			BMessage			fFailure;
 			// The language the window was built in.
 			BString				fLanguage;
 };

@@ -454,6 +454,15 @@ TReplicantTray::MessageReceived(BMessage* message)
 realignReplicants:
 			RealignReplicants();
 			AdjustPlacement();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The installer's pill draws its language and keyboard itself
+			// (_DrawInstallerItems()): a new label, or the language gray or
+			// not again, needs a new picture even when nothing moved.
+			if (R5Deskbar::InstallerMode())
+				Invalidate();
+// SPDX-SnippetEnd
 			break;
 
 		default:

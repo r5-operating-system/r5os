@@ -52,6 +52,10 @@ typedef BObjectList<LanguageChoice, true> LanguageChoiceList;
 int32	GetCatalogLanguages(const char* signature, const BFont& font,
 			LanguageChoiceList& list);
 
+// The languages of the welcome screen: those it has a catalog for. The
+// installer's pill offers the same list.
+int32	GetWelcomeLanguages(const BFont& font, LanguageChoiceList& list);
+
 // The first preferred language, or "en" when there is none.
 BString	FirstPreferredLanguage();
 

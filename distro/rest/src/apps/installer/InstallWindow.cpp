@@ -1643,7 +1643,6 @@ InstallWindow::_InstallStopped(BMessage* message)
 	bool canceled = message->GetBool("canceled", false);
 	bool changed = message->GetBool("disk changed", false);
 	int32 stage = message->GetInt32("stage", R5_STAGE_PREPARE);
-	status_t error = message->GetInt32("error", B_ERROR);
 	// "Nothing has been written to your disks" stays true only while no
 	// installation began writing (Try R5, step 2). A failure after the
 	// disk was prepared has written to it.
@@ -1656,6 +1655,23 @@ InstallWindow::_InstallStopped(BMessage* message)
 		_Show(kScreenOverview);
 		return;
 	}
+
+	fFailure = *message;
+	_FillFailure();
+	_Show(kScreenFailed);
+}
+
+
+/*!	The texts of "R5 couldn't be installed", from fFailure, in the
+	language the window is built in.
+*/
+void
+InstallWindow::_FillFailure()
+{
+	bool canceled = fFailure.GetBool("canceled", false);
+	bool changed = fFailure.GetBool("disk changed", false);
+	int32 stage = fFailure.GetInt32("stage", R5_STAGE_PREPARE);
+	status_t error = fFailure.GetInt32("error", B_ERROR);
 
 	InstallDisk* disk = _ChosenDisk();
 	BString diskName = disk != NULL ? disk->name
@@ -1717,7 +1733,6 @@ InstallWindow::_InstallStopped(BMessage* message)
 			strerror(error), doing.String());
 	}
 	fFailureDetail->SetText(detail.String());
-	_Show(kScreenFailed);
 }
 
 
@@ -1847,6 +1862,9 @@ InstallWindow::_SaveState(BMessage& state) const
 	state.AddString("login", fUsernameField->Text());
 	state.AddBool("loginEdited", fUsernameEdited);
 	state.AddBool("backup", fBackupTick->Value() == B_CONTROL_ON);
+	state.AddBool("diskChanged", fDiskChanged);
+	if (fScreen == kScreenFailed)
+		state.AddMessage("failure", &fFailure);
 }
 
 
@@ -1864,25 +1882,34 @@ InstallWindow::_RestoreState(const BMessage& state)
 	fUsernameField->SetText(state.GetString("login", ""));
 	fBackupTick->SetValue(state.GetBool("backup", false)
 		? B_CONTROL_ON : B_CONTROL_OFF);
+	fDiskChanged = state.GetBool("diskChanged", false);
 
 	int32 screen = state.GetInt32("screen", kScreenBefore);
-	if (screen < kScreenHow || screen > kScreenOverview)
+	if (screen == kScreenFailed
+		&& state.FindMessage("failure", &fFailure) != B_OK) {
+		screen = kScreenOverview;
+	}
+	if ((screen < kScreenHow || screen > kScreenOverview)
+		&& screen != kScreenFailed) {
 		screen = kScreenBefore;
+	}
 	if (screen != kScreenBefore)
 		_ScanDisks();
+	if (screen == kScreenFailed)
+		_FillFailure();
 	_UsernameChanged();
 	_Show(screen);
 }
 
 
 /*!	A new language from the pill: this window gives way to one built in
-	that language, on the same screen. Only while choosing; while the disk
-	is written and after it, the pill grays the language out.
+	that language, on the same screen. Whenever no disk is written: while
+	the disk is written and after it, the pill grays the language out.
 */
 void
 InstallWindow::_Rebuild()
 {
-	if (fInstalling || fDone || fScreen == kScreenFailed)
+	if (fInstalling || fDone)
 		return;
 	// Locale Kit says B_LOCALE_CHANGED for the formats as well.
 	if (_PreferredLanguage() == fLanguage)
@@ -1921,8 +1948,7 @@ InstallWindow::_TellDeskbar()
 		return;
 	BMessage message(R5_INSTALLER_BUSY);
 	message.AddBool("busy", fInstalling || fDone);
-	message.AddBool("language", !fInstalling && !fDone
-		&& fScreen != kScreenFailed);
+	message.AddBool("language", !fInstalling && !fDone);
 	BMessenger(kDeskbarSignature).SendMessage(&message);
 }
 
