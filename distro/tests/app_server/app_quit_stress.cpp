@@ -14,8 +14,9 @@
 // another (about 4.5 s each), so the destructor of a closing window waits
 // longer than the 3 s that ServerApp used to wait for it.
 //
-// PASS: app_server is the same team at the end, no client hung, and no
-// ServerApp of a finished client is left after the blocker stopped.
+// PASS: app_server is the same team at the end, every client started,
+// no client hung, and no ServerApp of a finished client is left
+// after the blocker stopped.
 //
 // Build (scripts/build-stability-tests.sh):
 //   x86_64-unknown-haiku-g++ -o app_quit_stress app_quit_stress.cpp -lbe
@@ -443,6 +444,8 @@ main(int argc, char** argv)
 	int launched = 0;
 	int finished = 0;
 	int hung = 0;
+	int failedStarts = 0;
+	status_t firstStartError = B_OK;
 	bool appServerGone = false;
 	while ((launched < rounds || finished < launched) && !appServerGone) {
 		for (int i = 0; i < parallel; i++) {
@@ -474,6 +477,13 @@ main(int argc, char** argv)
 				running[i] = start_self(argv[0], "--child", seed);
 				started[i] = system_time();
 				launched++;
+				if (running[i] < B_OK) {
+					// a client that could not start is a failure, not a
+					// finished team
+					if (failedStarts++ == 0)
+						firstStartError = running[i];
+					running[i] = -1;
+				}
 			}
 		}
 		if (launched >= rounds || system_time() >= end) {
@@ -504,12 +514,15 @@ main(int argc, char** argv)
 	}
 
 	team_id appServerNow = find_app_server();
-	bool pass = appServerNow == appServer && hung == 0 && stale == 0;
-	printf("%s app_quit_stress: %d teams in %.1f s, %d parallel, blocker %s, "
-		"hung %d, stale ServerApps %" B_PRId32 ", app_server %" B_PRId32
-		" -> %" B_PRId32 "\n", pass ? "PASS" : "FAIL", finished,
+	bool pass = appServerNow == appServer && hung == 0 && stale == 0
+		&& failedStarts == 0;
+	printf("%s app_quit_stress: %d of %d teams in %.1f s, %d parallel, "
+		"blocker %s, failed starts %d (%s), hung %d, stale ServerApps %"
+		B_PRId32 ", app_server %" B_PRId32 " -> %" B_PRId32 "\n",
+		pass ? "PASS" : "FAIL", finished, launched,
 		(system_time() - start) / 1000000.0, parallel, useBlocker ? "on" : "off",
-		hung, stale, appServer, appServerNow);
+		failedStarts, strerror(firstStartError), hung, stale, appServer,
+		appServerNow);
 	fflush(stdout);
 	return pass ? 0 : 1;
 }

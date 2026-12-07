@@ -99,6 +99,60 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Not tested:** the Equation tab's structures and formulas, editing an equation opened from a file, ODT equations made by LibreOffice, printing an equation (#4956); ARM64 and RISC-V. Open limits: #4955 (a very tall matrix), #4957.
 
 
+## 2026-12-07 - File cache read-ahead: rerun with the out-of-memory killer
+
+- Rerun 4 (7 Dec 2026): this branch with main and #4951 merged in, so with
+  the killer that stops when closing cannot help. One whole build with
+  `scripts/build-locked.sh`, one boot in QEMU (KVM, 12 CPUs, 4 GB,
+  Lavapipe), `scripts/speed2-measure.py --label main-4951`. Up to two other
+  QEMUs of the #4951 tests ran on the host at the same time, so the times
+  are slower and are not compared. Not the reference machine.
+  - The run finished ("speed2: done"). app_server stayed team 136 from start
+    to end, and no program entered the debugger.
+  - `app_quit_stress` with the picture blocker: PASS, 150 of 150 teams in
+    325.4 s, no failed starts, none hung, no stale ServerApps. Without the
+    blocker: PASS, 200 of 200 in 24.5 s. Memory did not run short, so the
+    killer did not act.
+  - `window_stress`: PASS, 4,508 windows in 121.2 s.
+  - Cold copy: 198.1 s plus 2.3 s fsync. The read-ahead started about 8,190
+    reads of about 262,000 pages, the whole file, as in runs 1 to 3. Warm
+    copy: 108.8 s plus 1.5 s fsync.
+  - Not proven: why the 3.2 GB of run 3 did not appear this time (issue
+    #4962). `app_quit_stress` sizes its blocker picture by time: here 128
+    operations took 4.6 s, in the #4951 speed2 runs 256 operations took
+    10.0 s.
+  - Log: `generated/speed2/main-4951/` (not in git).
+
+- Tested: this branch at 0cac44feb55 (main with #4944 merged, plus the
+  read-ahead), built with `scripts/build-locked.sh`, one boot in QEMU (KVM,
+  12 CPUs, 4 GB, Lavapipe), `scripts/speed2-measure.py --label
+  readahead-4891-r3`. Another session's QEMU ran on the host at the same
+  time, so the times are slower than on 6 Dec and are not compared. Not the
+  reference machine.
+- Sign in, the program launches, Tracker and both 1 GB copies went through;
+  app_server stayed team 136.
+- Cold copy: 112.2 s plus 0.5 s fsync. The read-ahead started 8,193 reads
+  of 262,170 pages, the whole file, as on 6 Dec. Warm copy: 21.2 s plus
+  7.3 s fsync, with 5 read-ahead reads of 44 pages (the file was cached).
+- `app_quit_stress` did not get through, and the run stopped there
+  ("speed2 did not finish"). Zero-fill faults rose by about 810,000 pages
+  (about 3.2 GB of anonymous memory) while the read-ahead did about 300
+  reads. The out-of-memory killer of #4944 then closed 86 teams in about
+  290 s, the largest first: Tracker (34 MB), Deskbar, net_server,
+  package_daemon, the servers, `app_quit_stress` itself, and the restarted
+  servers again. None of them held the memory: the largest closable team
+  had 34 MB. The kernel did not stop this time, but at about 943 s a
+  Lavapipe thread (thread 187) crashed with a segment violation.
+- Not proven: which team held the 3.2 GB. The killer only looks at teams
+  it may close, so a protected team (app_server, registrar, input_server,
+  ...) is not in its log. That app_server grows under the `--blocker`
+  picture draw, as on 4 Dec, fits these numbers but was not measured.
+- Found with it: `app_quit_stress` counted a client that could not start
+  (`load_image` failed for lack of memory) as nothing, and printed PASS
+  with 1 team on 6 Dec. A failed start is now a FAIL, and the line says
+  how many of the launched teams finished and the first error.
+- Log: `generated/speed2/readahead-4891-r3/` (not in git).
+
 ## 2026-12-07 - Kernel: the out-of-memory killer stops when closing programs cannot help (#4951)
 
 - **Problem:** in the speed2 rerun on main with #4944 included, `app_quit_stress` left about 3.2 GB in use. The killer closed 86 small teams in about 290 s (the largest was Tracker, 34 MB). None of them held the memory. Its log skipped protected teams, so the log did not say who held it.
@@ -116,6 +170,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   - regression, two hogs with swap off, Dutch, 64 GB request: PASS. Exactly the 2 hogs were closed, there were 2 notifications, and app_server and the registrar kept their team.
   - speed2, 4 GB: the killer closed Tracker, Deskbar and net_server (16, 14 and 7 MB back), then stopped by rule 3. app_server stayed team 138, and the registrar did not crash. `app_quit_stress` FAIL (2 teams in 330 s, 1 hung, 3 stale ServerApps).
   - `0dbfb663fb7` changes only the log text and was not built on its own.
+
 
 ## 2026-12-07 - Kernel: running out of memory closes one program, not the whole system
 
@@ -263,3 +318,176 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** on FAT, a name whose only dot is the first character (".DS_Store", ".Trashes") cannot be made (#4949), and after a rename or delete a name in other capitals can still find the file (#4950); both are in the FAT driver and get their own fix. Tracker's in-place case rename does not depend on #4950.
 - **Not tested:** a real USB stick; the hard-link check on a file system that has hard links. Two screens, a Command-drop (the harness cannot hold a key during a drag), the timing races S2, Q2 and Q5; ARM64 and RISC-V are not built.
 - **Limits:** with Arrange automatically on, a dragged icon goes back into its place in the order (no reordering by drag, as Windows does). Resizing a folder window does not rearrange it. The Deskbar's area is Tracker's own `IsValidLocation()`; the shared work-area function for window snapping in the issue is not part of this.
+
+## 2026-12-06 - File cache read-ahead: QEMU rerun after the review fixes
+
+- Tested: this branch (head f5fdd3e89df: main with the compositor fix #4936,
+  plus the #4932 fixes F2 to F8), built with `scripts/build-locked.sh`, one
+  boot in QEMU (KVM, 12 CPUs, 4 GB, Lavapipe) with `r5_speed_stats true`,
+  `scripts/speed2-measure.py`. Not the reference machine.
+- Sign in went through. app_server stayed team 133 through the launches,
+  Tracker, both 1 GB copies and `app_quit_stress`.
+- Cold copy (a 1 GB file the host wrote before the boot, so read from the
+  disk): 39.6 s, plus 1.3 s fsync. In that copy the read-ahead started 8,193
+  reads of 262,170 pages in all, which is the whole file (262,144 pages).
+- Warm copy (a 1 GB file the guest had just written): 3.5 s, plus 7.3 s
+  fsync. The file was in the cache: 5 read-ahead reads, 44 pages.
+- There is no run of the same image without the read-ahead, so these times
+  say nothing about a speed-up, and none is claimed.
+- `app_quit_stress` did not get through: in 30 s the zero-fill faults rose
+  by about 240,000 pages (about 1 GB of anonymous memory, while the read-ahead
+  did 19 reads), a client failed to start ("Failed to reserve 4096 bytes of
+  RAM", `malloc_init mmap1 failed`), and the kernel stopped in
+  `vm_soft_fault: failed to allocate mapping object` on a Lavapipe thread.
+  The tool printed PASS with only 1 team, which is wrong. `window_stress` did
+  not run. That memory is committed anonymous memory, which cached file
+  pages do not count against; whether the read-ahead plays any part was not
+  tested.
+- Log: `generated/speed2/readahead-4891-r2/serial.log` (not in git).
+
+## 2026-12-06 - File cache read-ahead: fixes from review #4932 (F2 to F8)
+
+- Problem: the review of #4891 (`docs/reviews/READAHEAD-4891-2026-12.md`)
+  found that the read-ahead, which now uses Haiku's `PrecacheIO` path on
+  every sequential read, brings out old errors in that path, plus smaller
+  gaps in the R5 code and the test script.
+- F2: `PrecacheIO::IOFinished()` ignored the status and rounded a short read
+  up, so a failed or cut read left zero-filled pages in the cache as file
+  data. A failed read now counts no bytes, and a partly read page is kept
+  (rest zeroed) only when that rest lies past the end of the file.
+- F3: the end of the file is read under the cache lock and the byte count is
+  clamped to it before the pages are counted, also when a truncate put it
+  below the request. The prefetch loop clamps each read to the current end
+  under the cache lock before it allocates pages. A page whose `busy_io` was
+  cleared is freed before it would be zeroed.
+- F4: no read-ahead and no prefetch read go into a cache that
+  `file_cache_disable()` turned off; checked under the cache lock.
+- F5: one CPU prints the "R5 speed" line (`atomic_test_and_set64()` on the
+  report time); `sPageFaults` is read atomically; the unused
+  `r5_speed_stats_on()` is gone.
+- F6: when the prefetch gives up for want of pages or because the cache was
+  disabled, `r5_ahead_end` goes back, so the next read tries again.
+  `file_cache_set_size()` clamps `r5_ahead_end` to the new size. The
+  read-ahead has its own loop, `r5_read_ahead_runs()`: it reserves exactly
+  the pages of one run of missing pages, without the cache lock and without
+  waiting, checks the run again under the lock, and gives every reserved
+  page to the read or back before the read starts, so no reserved page is
+  held while packagefs reads synchronously.
+- End of file (review, question 1): the end of a prefetch request is taken
+  before its offset is rounded down to a page, so a request that does not
+  start on a page boundary reaches its last page.
+- F7: the R5 snippets no longer wrap unchanged Haiku lines in
+  `r5_prefetch_vnode()`; the disk-fault counter in `vm.cpp` has the
+  indentation of its block; `r5_speed_stats_init()` and
+  `r5_read_ahead_counts()` are declared in the new private header
+  `r5_speed_stats.h` (copied by `apply-kernel-bugs.py`).
+- F8: `speed2-measure.py` takes its WSL folder from `R5_WSL_BASE` (default
+  as before), removes its whole work folder unless `--keep`, and removes the
+  1 GB temporary file also when `bfs_shell` fails.
+- F1 (the compositor) was fixed on main in #4936, which this branch now has.
+- Limits: not built and not booted yet. No speed-up is claimed.
+
+## 2026-12-06 - File cache read-ahead: review fixes, and a QEMU run that stopped at Sign in
+
+- Problem: a desk review of the read-ahead (#4891) after the merge with main
+  found three gaps. `cache_prefetch_vnode()` does nothing once 2/3 of a file
+  is cached (Haiku's rule for the mmap prefetch), so a file read from start to
+  end lost its read-ahead for the last third. The page reservation could wait
+  for free pages. The read-ahead line came only on every 256th call, so the
+  last count often never reached the syslog.
+- Changed: the body of `cache_prefetch_vnode()` is now `r5_prefetch_vnode()`
+  in `distro/kernel/src/system/kernel/cache/file_cache.cpp`. The read-ahead
+  calls it without the 2/3 rule and with `vm_page_try_reserve_pages()`, so it
+  gives up instead of waiting. `cache_prefetch_vnode()` keeps Haiku's
+  behaviour. The read-ahead counters (calls that started a read, pages asked
+  from the disk) are part of the "R5 speed: faults" line that `vm.cpp` prints
+  at most every 30 s.
+- Correction to the 4 Dec entry: packagefs does use the file cache for file
+  contents (`PackageFile::DataAccessor`), so the read-ahead also applies to
+  files read from packages. packagefs reads synchronously in its io hook, so
+  there the read-ahead decompresses up to 128 KiB in the reading thread. The
+  locking was checked for BFS, FAT, exFAT, NTFS, iso9660, UDF, ext2, btrfs,
+  nfs4 and packagefs: none holds a node lock around `file_cache_read()` that
+  its io hook takes again, beyond what Haiku's own synchronous path already
+  nests (nfs4).
+- Test tools: `speed2-measure.py` puts a 1 GB file on the data disk before the
+  boot, so one copy reads from the disk and not from the cache, and plants
+  `app_quit_stress` and `window_stress`. `speed2-guest.sh` logs the app_server
+  team after each phase and the counters before and after the copies.
+- Tested: built with `scripts/build-locked.sh` (merge with main 394604ff865).
+  QEMU KVM, 12 CPUs, 4 GB, two boots of the same image with
+  `r5_speed_stats true`. Both boots stopped at Sign in: app_server stopped in
+  the debugger with "reference count is negative" in the compositor
+  (boot 1 `Compositor::_WaitComposeSlot` from `Desktop::Deactivate` on the
+  desktop switch, boot 2 `Compositor::_EndSplash` on the compose thread). The
+  app_server team did not change, but the desktop froze, and the guest script
+  hung at its first app_server call. That is not the #3933 path, and the file
+  cache is not on it. Read-ahead during the boot and Sign in: 517 reads,
+  about 9,380 pages (about 37 MB), in both boots.
+- Limits: the 1 GB copies, `app_quit_stress` and `window_stress` did not run,
+  so there is no copy time and no speed-up is claimed. Not checked whether
+  main without the read-ahead hits the same compositor error. Not run on the
+  reference machine. ARM64 and RISC-V not built. After the hard stop of boot
+  1, boot 2 logged two BFS index warnings ("Could not find value in index").
+
+## 2026-12-04 - File cache reads ahead on a sequential read
+
+- Problem: a sequential read filled only the pages the caller asked for.
+  `cache_prefetch_vnode()` added the size to the offset in a signed `off_t`,
+  so a size of `~0UL` wrapped and was never clamped to the file.
+- What changed: `file_cache_read()` remembers in `file_cache_ref` where the
+  last read of the file ended (`r5_next_read`) and how far the read-ahead has
+  gone (`r5_ahead_end`). A read that continues the previous one and crosses
+  into the last half of that window starts an asynchronous read of the next
+  128 KiB. A file read in small pieces costs one read-ahead per 128 KiB, not
+  one per read. The read-ahead runs after `cache_io()` returns, with no cache
+  lock and no page reservation held, and is skipped when free pages are
+  already low. The prefetch size is clamped to the bytes left in the file
+  before it is rounded to pages. `r5_speed_stats` counts disk, zero and
+  copy-on-write faults, and the read-ahead calls. It is off unless the kernel
+  settings say `r5_speed_stats true`. The file is read once when the file
+  cache finishes init, not on the fault path. `scripts/speed2-measure.py` is
+  the QEMU timing run. `launch_speedup` stays out of the image: Haiku removed
+  it in 2006 because it reads whole files while the program waits, and it
+  does not link (`node_ref` is in `libbe`).
+- First read: no read-ahead on the first read of a file, also not at offset
+  0. Tracker, the MIME sniffer and the icon code open many files and read only
+  the first few KiB. A 128 KiB read-ahead for each would multiply the disk
+  reads when a big folder opens. A file that is read on gets its read-ahead
+  from the second read in a row. One large first read needs none.
+- Review fixes (same day, before merge): the first version started the
+  read-ahead inside `do_cache_io()` after every sequential read, so each small
+  read reserved pages and called `vfs_get_vnode_cache()` even when the next
+  128 KiB was already cached. It unlocked the cache in the middle of that
+  function while its own page reservation was still held. It used
+  `last_access`, which starts at 0 and is only updated when a read misses the
+  cache, so the first read at offset 0 counted as sequential and cached reads
+  stopped counting. The R5 lines in `file_cache.cpp` and `vm.cpp` were not all
+  inside SPDX snippets.
+- Tested (QEMU, KVM, host CPU, 12 CPUs, 4 GB, `scripts/speed2-measure.py`,
+  one `scripts/build-locked.sh` build with this branch and the Tracker
+  directory batch, and one of the base `d7eaa88`): the base booted twice and
+  ran the whole guest script (three programs started and quit twice, 1000
+  files made, walked and copied, two Tracker windows on them opened and
+  closed, StyledEdit opened and closed three more times); `app_server` stayed
+  up both times. This branch booted once, counted 12800 read-aheads, and then
+  `app_server` stopped in the debugger shortly after the desktop came up:
+  `double free` in `BTokenSpace::RemoveToken()` from `remove_view_tokens()`
+  in the `ServerWindow` destructor. That is the open app_server bug GitHub
+  #3933 (Haiku #20293, double free when windows close), the same place as the
+  first boot of the first version. No path from the read-ahead to that heap
+  error was found: the read-ahead uses the `PrecacheIO` path that mmap
+  prefetch already uses, and `app_server` and `libbe` load from packagefs,
+  which does not use the file cache. Two crashes with read-ahead against two
+  clean boots without it is not proof either way; it may only change the
+  timing of the window race.
+- Limits: not run on the reference machine. The 1 GB file copy did not run
+  (the guest script's mount check used `mount`, which does not list volumes
+  here, and the test account could not write to the data disk; both are fixed
+  in the scripts, not re-run). No before/after speed number. ARM64 and RISC-V
+  were not built.
+- Test scripts: `speed2-guest.sh` finds the data disk through `speed2
+  volumes`, closes the two Tracker windows, opens and closes StyledEdit three
+  more times, and reports app_server lines from the syslog and whether
+  `app_server` still runs. The mount job makes the data disk writable for the
+  test account.
