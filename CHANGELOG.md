@@ -10,6 +10,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-07 - Build: a build checks that nobody changed the shared tree in between
+
+Problem: since the build speed change of earlier today, an apply gives a file whose content equals the recorded one its old time back, so jam does not build it again. That is only right when nothing changed the shared WSL tree between two builds. Twice today a session copied its own Tracker and mount_server files into the tree and ran jam by hand, not through `build-locked.sh`. The next build of another worktree wrote main's content back with the old time, jam kept the objects built from the other session's files, and the link failed on an undefined `OpenArchiveAsFolder`. Without such a link error the same thing can put code of another branch into an image unnoticed.
+
+What changed: `tree-owner.sh begin` first compares the tree with the record (`scripts/tree_owner_status.py check`). Every recorded path must still have its recorded content, and no other path may be changed or new. If anything differs, those paths are put back to the Haiku git HEAD (or removed when untracked), the record is dropped, and every path the apply writes gets the time of now, so that build is a full one. The record (`tree_owner_status.py seal`) now holds every changed path of the tree, not only what the applies wrote, and `jam-r5-raw.sh` seals it again right before jam, after the version header, What's new and kdebug files it writes itself.
+
+Limits: the check covers worktrees that have this change; a worktree on an older main still builds with the old `tree-owner.sh` until it takes main. The first build after this change finds the paths the old record did not list and is a full one.
+
+Tested: in WSL on a scratch git tree (not the shared tree): a file changed by hand and a new file are found, put back and removed, and the record is dropped; a change of owner still puts back the earlier owner's paths; a file rewritten with the same content keeps its recorded time. No full build was run with it.
+
 ## 2026-12-07 - Look: the default button like the others; Writan: a Format menu in Save as
 
 - **Problem:** on the 7 Dec stick the owner saw Writan's Save as: a large blue Save button, and no way to choose the file format. Owner's decision: the default button looks like the other buttons everywhere, except Sign in; the format can be chosen in the save panel.

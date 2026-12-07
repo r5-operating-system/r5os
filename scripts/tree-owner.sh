@@ -19,11 +19,12 @@
 # Run it only under build-lock.sh. The record lives next to the lock file.
 set -euo pipefail
 
-cmd=${1:?usage: tree-owner.sh begin|end <worktree root>}
-ROOT=${2:?usage: tree-owner.sh begin|end <worktree root>}
+cmd=${1:?usage: tree-owner.sh begin|end|seal <worktree root>}
+ROOT=${2:?usage: tree-owner.sh begin|end|seal <worktree root>}
 TREE="$(readlink -f "$ROOT/haiku")"
 STATE=${R5_TREE_OWNER_DIR:-$(dirname "${R5_BUILD_LOCK_FILE:-/home/nickr/r5os/.r5-build.lock}")/.r5-tree-owner}
 OWNER="$(readlink -f "$ROOT")"
+HERE="$(cd "$(dirname "$0")" && pwd)"
 
 if [ "${R5_BUILD_LOCK_HELD:-}" != 1 ]; then
 	echo "tree-owner: run under build-lock.sh" >&2
@@ -35,15 +36,42 @@ case "$cmd" in
 begin)
 	touch "$STATE/marker"
 	prev="$(cat "$STATE/owner" 2>/dev/null || true)"
-	if [ -z "$prev" ]; then
+	cd "$TREE"
+	# 7 Dec 2026: end keeps the old time of a path whose content is the
+	# one it recorded (see end). That is only right when nothing changed
+	# the tree between that end and this begin. A session that copied its
+	# own files into the tree and ran jam by hand (not build-locked.sh)
+	# left objects built from its files while the record still named the
+	# content before; the next apply wrote that content back, got the old
+	# time, and jam linked the other session's objects (an undefined
+	# OpenArchiveAsFolder in libtracker twice; it can also go through
+	# without an error). So begin first compares the tree with the record:
+	# every recorded path must still have its recorded content, and no
+	# other path may be changed. If anything differs, those paths are put
+	# back as well and the record is dropped, so every path this apply
+	# writes gets the time of now and the build is a full one.
+	rm -f "$STATE/foreign"
+	if [ -f "$STATE/hashes" ]; then
+		python3 "$HERE/tree_owner_status.py" check "$STATE" "$TREE" || true
+	fi
+	if [ -s "$STATE/foreign" ]; then
+		echo "tree-owner: the tree changed outside an apply since the last" \
+			"build ($(wc -l < "$STATE/foreign") paths, first ones below);" \
+			"putting them back and dropping the record (full build)" >&2
+		head -n 10 "$STATE/foreign" | sed 's/^/tree-owner:   /' >&2
+		rm -f "$STATE/hashes"
+		touch "$STATE/files"
+		cat "$STATE/foreign" >> "$STATE/files"
+		LC_ALL=C sort -u -o "$STATE/files" "$STATE/files"
+		rm -f "$STATE/foreign"
+	elif [ -z "$prev" ]; then
 		echo "tree-owner: no record of an earlier apply; nothing to put back" >&2
 		exit 0
-	fi
-	if [ "$prev" = "$OWNER" ]; then
+	elif [ "$prev" = "$OWNER" ]; then
 		exit 0
 	fi
-	echo "tree-owner: putting back $(wc -l < "$STATE/files") paths of $prev" >&2
-	cd "$TREE"
+	echo "tree-owner: putting back $(wc -l < "$STATE/files") paths of" \
+		"${prev:-an unknown owner}" >&2
 	# Tracked paths: back to HEAD. The rest: remove.
 	git ls-files | LC_ALL=C sort > "$STATE/all"
 	LC_ALL=C sort "$STATE/files" | LC_ALL=C comm -12 - "$STATE/all" > "$STATE/tracked"
@@ -146,32 +174,19 @@ PY
 	fi
 	LC_ALL=C sort -u "$STATE/new" > "$STATE/files"
 	rm -f "$STATE/new"
-	# The content and time jam will see, for the next end to compare.
-	python3 - "$STATE" "$TREE" <<'PY'
-import hashlib, os, sys
-
-state, tree = sys.argv[1], sys.argv[2]
-os.chdir(tree)
-out = os.path.join(state, "hashes")
-with open(os.path.join(state, "files"), encoding="utf-8") as f, \
-		open(out + ".tmp", "w", encoding="utf-8") as o:
-	for line in f:
-		path = line.rstrip("\n")
-		if not path or "\t" in path or os.path.islink(path) \
-				or not os.path.isfile(path):
-			continue
-		h = hashlib.sha1()
-		with open(path, "rb") as g:
-			for block in iter(lambda: g.read(1 << 20), b""):
-				h.update(block)
-		o.write(f"{h.hexdigest()}\t{os.stat(path).st_mtime_ns}\t{path}\n")
-os.replace(out + ".tmp", out)
-PY
+	# The content and time jam will see (sealed again by jam-r5-raw.sh right
+	# before jam, after the files it writes): the next end compares with it,
+	# and the next begin checks the whole tree against it.
+	python3 "$HERE/tree_owner_status.py" seal "$STATE" "$TREE"
 	printf '%s\n' "$OWNER" > "$STATE/owner"
 	echo "tree-owner: $(wc -l < "$STATE/files") paths recorded for $OWNER" >&2
 	;;
+seal)
+	# jam-r5-raw.sh, right before jam: record the tree as jam sees it.
+	python3 "$HERE/tree_owner_status.py" seal "$STATE" "$TREE"
+	;;
 *)
-	echo "usage: tree-owner.sh begin|end <worktree root>" >&2
+	echo "usage: tree-owner.sh begin|end|seal <worktree root>" >&2
 	exit 1
 	;;
 esac
