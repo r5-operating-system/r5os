@@ -116,7 +116,9 @@ status_t AddDirectory(const char* pathInArchive, time_t modified = 0);
 status_t Finish();</div>
 				<p><code class="inline">AddEntry()</code> adds a file, a link, or a folder with everything in it.
 				Call <code class="inline">Finish()</code> to write the end of the archive. A writer deleted without
-				it removes the file it made, so a cancelled pack leaves nothing behind.</p></div>
+				it removes the file it made, so a cancelled pack leaves nothing behind. Give
+				<code class="inline">AddData()</code> the size when you know it; without it the kit gathers the
+				data first. A path with <code class="inline">..</code> is refused.</p></div>
 		</section>
 
 		<section class="entry" id="BArchiveRoster">
@@ -166,6 +168,13 @@ status_t r5_archive_volume_source(dev_t volume, entry_ref* _archive);</div>
 			and <code class="inline">[ BuildFeatureAttribute libarchive : library ]</code> in their Jamfile.
 			Check the format and the compression in <code class="inline">Identify()</code>, not only the
 			first bytes: a .tar.gz and a plain .gz start the same.</p>
+			<div class="member"><div class="sig">status_t r5_archive_clean_path(const char* path, char* clean, size_t size);
+status_t r5_archive_entry_data(off_t size, BPositionIO** _data);</div>
+				<p>Two helpers for add-ons. <code class="inline">r5_archive_clean_path()</code> tidies a path from
+				an archive header (backslashes, double slashes, <code class="inline">.</code> parts); the kit
+				refuses <code class="inline">..</code> and absolute paths itself afterwards.
+				<code class="inline">r5_archive_entry_data()</code> gives a place to unpack one entry into: memory
+				up to 32 MB, else a temporary file, but only when 512 MB stay free on the disk.</p></div>
 		</section>
 
 		<section class="entry" id="example">

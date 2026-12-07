@@ -10,10 +10,10 @@
  * an earlier one by starting again. Tracker and archivefs read entries in
  * order, so a solid 7z or rar archive is unpacked once, not once per file.
  *
- * The limits are those of the zip add-on: at most 100000 entries, no more
- * data than an entry declares, an entry above 32 MB unpacked into a file in
- * /tmp that is gone when it is closed, and only when that leaves 512 MB
- * free. An encrypted entry is shown but not opened (B_NOT_SUPPORTED): no
+ * The limits are those of the zip add-on: at most 100000 entries and no
+ * more data than an entry declares; where the data goes is the kit's
+ * r5_archive_entry_data(), and paths are cleaned by r5_archive_clean_path()
+ * (the kit refuses ".." and the root itself). An encrypted entry is shown but not opened (B_NOT_SUPPORTED): no
  * crypto library is linked.
  */
 
@@ -34,8 +34,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <sys/statvfs.h>
-#include <unistd.h>
 
 #include <map>
 #include <vector>
@@ -47,153 +45,8 @@ using namespace BArchiveKit;
 namespace {
 
 
-static const off_t kMaxInMemory = 32 * 1024 * 1024;
-static const off_t kKeepFree = 512 * 1024 * 1024;
 static const size_t kMaxEntries = 100000;
 static const size_t kBufferSize = 64 * 1024;
-
-
-// #pragma mark - FileDescriptorIO
-
-
-// A temporary file, already unlinked: what is in it lives as long as the
-// descriptor. The same as in the zip add-on.
-class FileDescriptorIO : public BPositionIO {
-public:
-	FileDescriptorIO(int fd)
-		:
-		fFD(fd),
-		fPosition(0)
-	{
-	}
-
-	virtual ~FileDescriptorIO()
-	{
-		close(fFD);
-	}
-
-	virtual ssize_t ReadAt(off_t position, void* buffer, size_t size)
-	{
-		ssize_t done = pread(fFD, buffer, size, position);
-		return done < 0 ? (ssize_t)errno : done;
-	}
-
-	virtual ssize_t WriteAt(off_t position, const void* buffer, size_t size)
-	{
-		ssize_t done = pwrite(fFD, buffer, size, position);
-		return done < 0 ? (ssize_t)errno : done;
-	}
-
-	virtual off_t Seek(off_t position, uint32 seekMode)
-	{
-		off_t size;
-		switch (seekMode) {
-			case SEEK_SET:
-				fPosition = position;
-				break;
-			case SEEK_CUR:
-				fPosition += position;
-				break;
-			case SEEK_END:
-				if (GetSize(&size) != B_OK)
-					return B_ERROR;
-				fPosition = size + position;
-				break;
-			default:
-				return B_BAD_VALUE;
-		}
-		return fPosition;
-	}
-
-	virtual off_t Position() const
-	{
-		return fPosition;
-	}
-
-	virtual status_t GetSize(off_t* size) const
-	{
-		struct stat st;
-		if (fstat(fFD, &st) != 0)
-			return errno;
-		*size = st.st_size;
-		return B_OK;
-	}
-
-private:
-	int		fFD;
-	off_t	fPosition;
-};
-
-
-// A place for "size" bytes: memory up to 32 MB, else a file in /tmp, and
-// only when the disk keeps 512 MB free after it.
-static status_t
-new_data(off_t size, BPositionIO** _data)
-{
-	if (size <= kMaxInMemory) {
-		BMallocIO* memory = new(std::nothrow) BMallocIO;
-		if (memory == NULL)
-			return B_NO_MEMORY;
-		if (size > 0 && memory->SetSize(size) != B_OK) {
-			delete memory;
-			return B_NO_MEMORY;
-		}
-		*_data = memory;
-		return B_OK;
-	}
-
-	struct statvfs space;
-	if (statvfs("/tmp", &space) != 0
-		|| (off_t)space.f_bavail * (off_t)space.f_frsize < size + kKeepFree)
-		return B_DEVICE_FULL;
-	char path[] = "/tmp/archive-XXXXXX";
-	int fd = mkstemp(path);
-	if (fd < 0)
-		return errno;
-	unlink(path);
-	*_data = new(std::nothrow) FileDescriptorIO(fd);
-	if (*_data == NULL) {
-		close(fd);
-		return B_NO_MEMORY;
-	}
-	return B_OK;
-}
-
-
-// #pragma mark - Paths
-
-
-// The path of an entry as the kit gives it: no '/' at the end, no "."
-// and no "//". False for one that starts at the root ("/" or a backslash)
-// or climbs out with "..": such an entry is not given out at all. The same
-// as in the zip add-on.
-static bool
-clean_path(const char* raw, BString& clean)
-{
-	clean = "";
-	if (raw == NULL || raw[0] == '/' || raw[0] == '\\')
-		return false;
-	BString part;
-	const char* p = raw;
-	while (true) {
-		char c = *p;
-		if (c == '/' || c == '\\' || c == '\0') {
-			if (part == "..")
-				return false;
-			if (part.Length() > 0 && part != ".") {
-				if (clean.Length() > 0)
-					clean << '/';
-				clean << part;
-			}
-			part = "";
-			if (c == '\0')
-				break;
-		} else
-			part << c;
-		p++;
-	}
-	return clean.Length() > 0 && clean.Length() < B_PATH_NAME_LENGTH;
-}
 
 
 // UTF-8 when libarchive knows the name's character set, else the bytes as
@@ -520,9 +373,11 @@ LibArchiveReader::Init()
 			return B_BAD_DATA;
 		}
 
-		BString path;
-		if (!clean_path(entry_path(header), path))
+		char cleaned[B_PATH_NAME_LENGTH];
+		if (r5_archive_clean_path(entry_path(header), cleaned,
+				sizeof(cleaned)) != B_OK)
 			continue;
+		BString path(cleaned);
 
 		Entry entry;
 		memset(&entry.info, 0, sizeof(entry.info));
@@ -535,10 +390,11 @@ LibArchiveReader::Init()
 		const char* hardLink = entry_hardlink(header);
 
 		if (hardLink != NULL) {
-			BString target;
-			if (!clean_path(hardLink, target))
+			char target[B_PATH_NAME_LENGTH];
+			if (r5_archive_clean_path(hardLink, target, sizeof(target)) != B_OK)
 				continue;
-			std::map<BString, int32>::iterator found = byPath.find(target);
+			std::map<BString, int32>::iterator found
+				= byPath.find(BString(target));
 			if (found == byPath.end())
 				continue;
 			const Entry& linked = fEntries[found->second];
@@ -618,7 +474,7 @@ LibArchiveReader::OpenEntry(int32 index, BPositionIO** _data)
 
 	off_t size = entry.info.size;
 	BPositionIO* data = NULL;
-	status_t status = new_data(size, &data);
+	status_t status = r5_archive_entry_data(size, &data);
 	if (status != B_OK)
 		return status;
 	if (data == NULL)
@@ -784,16 +640,15 @@ LibArchiveWriter::Add(const archive_entry_info& info, BDataIO* data)
 {
 	if (fArchive == NULL)
 		return B_NO_INIT;
-	BString path;
-	if (!clean_path(info.path, path))
-		return B_BAD_VALUE;
-	if (!S_ISDIR(info.mode) && data == NULL)
+	// The kit gives a clean path that stays in the archive, and the size of
+	// every file and link.
+	if (!S_ISDIR(info.mode) && (data == NULL || info.size < 0))
 		return B_BAD_VALUE;
 
 	struct archive_entry* entry = archive_entry_new();
 	if (entry == NULL)
 		return B_NO_MEMORY;
-	archive_entry_set_pathname_utf8(entry, path.String());
+	archive_entry_set_pathname_utf8(entry, info.path);
 	archive_entry_set_mtime(entry, info.modified, 0);
 	archive_entry_set_perm(entry, info.mode & 0777);
 
@@ -830,40 +685,7 @@ LibArchiveWriter::Add(const archive_entry_info& info, BDataIO* data)
 		}
 	} else {
 		archive_entry_set_filetype(entry, AE_IFREG);
-		off_t size = info.size;
-		if (size >= 0)
-			status = _AddFile(entry, size, data);
-		else {
-			// The header comes before the data and holds its size: data
-			// of unknown size is gathered in a file in /tmp first.
-			char spillPath[] = "/tmp/archive-XXXXXX";
-			int fd = mkstemp(spillPath);
-			if (fd < 0)
-				status = errno;
-			else {
-				unlink(spillPath);
-				FileDescriptorIO spill(fd);
-				size = 0;
-				while (true) {
-					ssize_t got = data->Read(fBuffer, kBufferSize);
-					if (got < 0) {
-						status = (status_t)got;
-						break;
-					}
-					if (got == 0)
-						break;
-					if (spill.WriteAt(size, fBuffer, got) != got) {
-						status = B_DEVICE_FULL;
-						break;
-					}
-					size += got;
-				}
-				if (status == B_OK) {
-					spill.Seek(0, SEEK_SET);
-					status = _AddFile(entry, size, &spill);
-				}
-			}
-		}
+		status = _AddFile(entry, info.size, data);
 	}
 	archive_entry_free(entry);
 	return status;
