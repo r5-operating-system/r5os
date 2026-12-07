@@ -20,9 +20,11 @@
 // Build (scripts/build-stability-tests.sh):
 //   x86_64-unknown-haiku-g++ -o app_quit_stress app_quit_stress.cpp -lbe
 // Run: ./app_quit_stress [rounds] [parallel] [max-seconds] [--no-blocker]
+//      ./app_quit_stress --workspaces <seconds>  (switches workspaces)
 
 #include <Application.h>
 #include <GradientLinear.h>
+#include <InterfaceDefs.h>
 #include <OS.h>
 #include <image.h>
 #include <Picture.h>
@@ -253,6 +255,12 @@ public:
 		fWindow->Show();
 		resume_thread(spawn_thread(_Draw, "blocker draw", B_NORMAL_PRIORITY,
 			this));
+		// APP_QUIT_STRESS_MINIMIZE=1: hide and show the blocker window
+		// again and again while its pictures play (audit A1-1 race run)
+		if (getenv("APP_QUIT_STRESS_MINIMIZE") != NULL) {
+			resume_thread(spawn_thread(_Minimize, "blocker minimize",
+				B_NORMAL_PRIORITY, this));
+		}
 	}
 
 private:
@@ -314,6 +322,21 @@ private:
 		return B_OK;
 	}
 
+	static status_t _Minimize(void* data)
+	{
+		BlockerApp* app = (BlockerApp*)data;
+		bool minimized = false;
+		while (true) {
+			snooze(1100000);
+			minimized = !minimized;
+			if (app->fWindow->Lock()) {
+				app->fWindow->Minimize(minimized);
+				app->fWindow->Unlock();
+			}
+		}
+		return B_OK;
+	}
+
 	bigtime_t	fTarget;
 	int32		fMaxOps;
 	BWindow*	fWindow;
@@ -354,6 +377,28 @@ main(int argc, char** argv)
 	if (argc > 2 && strcmp(argv[1], "--child") == 0) {
 		ChildApp app((uint32)strtoul(argv[2], NULL, 10));
 		app.Run();
+		return 0;
+	}
+	if (argc > 2 && strcmp(argv[1], "--workspaces") == 0) {
+		// switches between workspace 1 and 2 for the given seconds, so
+		// the Desktop hides and shows windows from another team (audit
+		// A1-1 race run), then goes back to the first workspace
+		BApplication app("application/x-vnd.r5-app-quit-stress-workspaces");
+		int32 count = count_workspaces();
+		if (count < 2)
+			set_workspace_count(2);
+		bigtime_t end = system_time() + atoll(argv[2]) * 1000000;
+		int32 switches = 0;
+		while (system_time() < end) {
+			activate_workspace(++switches % 2);
+			snooze(700000);
+		}
+		activate_workspace(0);
+		snooze(500000);
+		if (count < 2)
+			set_workspace_count(count);
+		printf("app_quit_stress: %" B_PRId32 " workspace switches\n",
+			switches);
 		return 0;
 	}
 	if (argc > 2 && strcmp(argv[1], "--blocker") == 0) {

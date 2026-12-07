@@ -60,6 +60,55 @@ say shot blocker-end
 kill $(ps | awk '/app_quit_stress/ {print $2}') 2>/dev/null
 sleep 10
 
+# 3b. the race of audit A1-1: while a picture waits for the GPU, the
+# Desktop lock is free, so the Desktop may move, resize or hide the window.
+# A 256-op blocker alone: drag its tab and its lower right corner
+# (scripts/qemu-stability-tests.py moves the mouse on "stab: drag"),
+# switch workspaces from another team, then let the blocker minimize and
+# restore itself. Then app_quit_stress with the 256-op blocker and the
+# same drags alongside. Shots show where the picture lands.
+as_team() { ps | awk '/app_server/ && !/awk/ {print $2; exit}'; }
+say "race app_server $(as_team)"
+blocker_run() {
+	APP_QUIT_STRESS_MAX_OPS=256 "$T/app_quit_stress" --blocker 4500 		2>&1 | while IFS= read -r line; do say "race $line"; done &
+	sleep 15
+}
+drags() {
+	for i in 1 2 3; do
+		say drag 90 28 300 150; sleep 2
+		say shot race-$1-moved-$i
+		say drag 300 150 90 28; sleep 2
+	done
+	for i in 1 2; do
+		say drag 1004 704 820 540; sleep 2
+		say shot race-$1-resized-$i
+		say drag 820 540 1004 704; sleep 2
+	done
+}
+blocker_run
+drags alone
+"$T/app_quit_stress" --workspaces 20 2>&1 | while IFS= read -r line; do
+	say "race $line"
+done
+sleep 6
+say shot race-after-workspaces
+kill $(ps | awk '/app_quit_stress/ && !/awk/ {print $2}') 2>/dev/null
+sleep 3
+APP_QUIT_STRESS_MINIMIZE=1 blocker_run
+sleep 20
+kill $(ps | awk '/app_quit_stress/ && !/awk/ {print $2}') 2>/dev/null
+sleep 3
+APP_QUIT_STRESS_MAX_OPS=256 "$T/app_quit_stress" 40 16 240 2>&1 |
+	grep -v "teams done" | tail -4 |
+	while IFS= read -r line; do say "race aqs256 $line"; done &
+sleep 25
+drags aqs
+wait
+sleep 3
+say shot race-end
+say "race app_server $(as_team) slow $(grep -c "doesn't respond after 3 s" /var/log/syslog)"
+say "race crash: $(grep -c 'debug_server\|PANIC\|segment violation' /var/log/syslog)"
+
 # 4. the stress tests of #4910: app_quit_stress with the 2048-op blocker
 # (4 at a time, as run 2 of 6 Dec) and with the 256-op blocker (16 at a
 # time, as the 4 Dec #4917 run, scripts/app-quit-stress-guest.sh), 40
