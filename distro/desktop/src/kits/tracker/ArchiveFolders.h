@@ -2,8 +2,9 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * A zip opens as a read-only folder (docs/design/TRACKER-2027.md, 3a): the
- * Tracker side of archivefs. The Archive Kit (R5Archive.h) says whether a
+ * An archive (zip, and since #4973 to #4976 tar, 7z, rar and cab) opens as
+ * a read-only folder (docs/design/TRACKER-2027.md, 3a): the Tracker side of
+ * archivefs. The Archive Kit (R5Archive.h) says whether a
  * format opens as a folder; the mount server mounts it.
  */
 #ifndef _ARCHIVE_FOLDERS_H
@@ -16,6 +17,7 @@
 
 class BBitmap;
 class BMessage;
+class BString;
 class BWindow;
 
 
@@ -54,11 +56,28 @@ void	ReleaseArchiveVolume(dev_t device);
 void	ShowExtractAllPanel(BContainerWindow* window);
 void	ExtractAll(BContainerWindow* window, BMessage* message);
 
-// The alert for a drop into an archive window.
-void	RefuseDropIntoArchive();
+// The alert for a drop into the window of the archive on "device", with
+// the archive's name.
+void	RefuseDropIntoArchive(dev_t device);
 
-// The zip type's mini icon for the count line, or NULL.
-BBitmap* ArchiveMark(float side);
+// The mini icon of the archive's own type (zip, tar.gz, 7z, ...) for the
+// count line of a window on "device", or NULL.
+BBitmap* ArchiveMark(dev_t device, float side);
+
+// The location bar (owner's choice, 7 Dec 2026): a folder of an archive is
+// shown as the archive's own path with the folder inside it
+// (/boot/home/Documents.zip/Documents), not as where it is mounted. False
+// when "path" is not in an archive.
+bool	ArchiveDisplayPath(const char* path, BString& display);
+// Up at the root of an archive: the folder that holds the archive, and the
+// archive itself to select there.
+bool	ArchiveRootParent(const char* path, BEntry* parent, node_ref* archive);
+// A path that goes through an archive (/boot/home/Documents.zip/Documents),
+// typed into the location bar or from Back and Forward: mounts the archive
+// in a thread of its own, then switches "window" to that folder with the
+// navigation "action" (NavigationAction). False when the longest part of
+// the path that exists is not a file.
+bool	OpenArchivePath(const char* path, BWindow* window, int32 action);
 
 
 }	// namespace BPrivate

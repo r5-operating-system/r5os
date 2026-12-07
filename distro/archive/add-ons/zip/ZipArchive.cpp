@@ -3,8 +3,9 @@
  * SPDX-License-Identifier: MIT
  *
  * The zip add-on of the Archive Kit (R5Archive.h, docs/LIBR5.md): reads
- * and writes zip archives with miniz. Zip is the first format; tar, 7z and
- * rar come later as add-ons of their own (docs/design/TRACKER-2027.md, 3a).
+ * and writes zip archives with miniz. tar, 7z, rar and cab are add-ons of
+ * their own on libarchive (add-ons/libarchive). A large entry is unpacked
+ * where r5_archive_entry_data() puts it.
  */
 
 
@@ -14,16 +15,12 @@
 #include <File.h>
 #include <String.h>
 
-#include <errno.h>
-#include <fcntl.h>
 #include <new>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <sys/statvfs.h>
-#include <unistd.h>
 
 #include <vector>
 
@@ -33,13 +30,6 @@
 using namespace BArchiveKit;
 
 
-// An entry bigger than this is unpacked into a file in /tmp that is gone
-// as soon as it is closed, not into memory.
-static const off_t kMaxInMemory = 32 * 1024 * 1024;
-// What an entry must leave free on the disk of its temporary file: a zip
-// bomb, a small entry that says it unpacks to more than the disk holds, is
-// refused before it is unpacked.
-static const off_t kKeepFree = 512 * 1024 * 1024;
 static const mz_uint kMaxEntries = 100000;
 static const mz_uint16 kMadeByUnix = (3 << 8) | 20;
 
@@ -50,113 +40,6 @@ struct WriteTarget {
 	BPositionIO*	io;
 	mz_uint64		limit;
 };
-
-
-// #pragma mark - FileDescriptorIO
-
-
-// A temporary file, already unlinked: what is in it lives as long as the
-// descriptor.
-class FileDescriptorIO : public BPositionIO {
-public:
-	FileDescriptorIO(int fd)
-		:
-		fFD(fd),
-		fPosition(0)
-	{
-	}
-
-	virtual ~FileDescriptorIO()
-	{
-		close(fFD);
-	}
-
-	virtual ssize_t ReadAt(off_t position, void* buffer, size_t size)
-	{
-		ssize_t done = pread(fFD, buffer, size, position);
-		return done < 0 ? (ssize_t)errno : done;
-	}
-
-	virtual ssize_t WriteAt(off_t position, const void* buffer, size_t size)
-	{
-		ssize_t done = pwrite(fFD, buffer, size, position);
-		return done < 0 ? (ssize_t)errno : done;
-	}
-
-	virtual off_t Seek(off_t position, uint32 seekMode)
-	{
-		off_t size;
-		switch (seekMode) {
-			case SEEK_SET:
-				fPosition = position;
-				break;
-			case SEEK_CUR:
-				fPosition += position;
-				break;
-			case SEEK_END:
-				if (GetSize(&size) != B_OK)
-					return B_ERROR;
-				fPosition = size + position;
-				break;
-			default:
-				return B_BAD_VALUE;
-		}
-		return fPosition;
-	}
-
-	virtual off_t Position() const
-	{
-		return fPosition;
-	}
-
-	virtual status_t GetSize(off_t* size) const
-	{
-		struct stat st;
-		if (fstat(fFD, &st) != 0)
-			return errno;
-		*size = st.st_size;
-		return B_OK;
-	}
-
-private:
-	int		fFD;
-	off_t	fPosition;
-};
-
-
-// #pragma mark - Paths
-
-
-// The path of an entry as the kit gives it: no '/' at the end, no "."
-// and no "//". False for one that starts at the root ("/" or a backslash) or
-// climbs out with "..": such an entry is not given out at all.
-static bool
-clean_path(const char* raw, BString& clean)
-{
-	clean = "";
-	if (raw[0] == '/' || raw[0] == '\\')
-		return false;
-	BString part;
-	const char* p = raw;
-	while (true) {
-		char c = *p;
-		if (c == '/' || c == '\\' || c == '\0') {
-			if (part == "..")
-				return false;
-			if (part.Length() > 0 && part != ".") {
-				if (clean.Length() > 0)
-					clean << '/';
-				clean << part;
-			}
-			part = "";
-			if (c == '\0')
-				break;
-		} else
-			part << c;
-		p++;
-	}
-	return clean.Length() > 0 && clean.Length() < B_PATH_NAME_LENGTH;
-}
 
 
 // #pragma mark - ZipReader
@@ -239,8 +122,10 @@ ZipReader::Init()
 		mz_zip_archive_file_stat stat;
 		if (!mz_zip_reader_file_stat(&fZip, i, &stat))
 			continue;
-		BString path;
-		if (!clean_path(stat.m_filename, path))
+		// Only cleaned here: the kit itself refuses a path that starts at
+		// the root or climbs out with "..".
+		char path[B_PATH_NAME_LENGTH];
+		if (r5_archive_clean_path(stat.m_filename, path, sizeof(path)) != B_OK)
 			continue;
 
 		// A size that does not fit in off_t would turn negative and pass
@@ -250,7 +135,7 @@ ZipReader::Init()
 
 		archive_entry_info info;
 		memset(&info, 0, sizeof(info));
-		strlcpy(info.path, path.String(), sizeof(info.path));
+		strlcpy(info.path, path, sizeof(info.path));
 		mode_t unixMode = 0;
 		if ((stat.m_version_made_by >> 8) == 3)
 			unixMode = (mode_t)(stat.m_external_attr >> 16);
@@ -315,33 +200,11 @@ ZipReader::OpenEntry(int32 index, BPositionIO** _data)
 	if (stat.m_is_encrypted || !stat.m_is_supported)
 		return B_NOT_SUPPORTED;
 
-	BPositionIO* data;
-	if (info.size <= kMaxInMemory) {
-		BMallocIO* memory = new(std::nothrow) BMallocIO;
-		if (memory == NULL)
-			return B_NO_MEMORY;
-		if (info.size > 0 && memory->SetSize(info.size) != B_OK) {
-			delete memory;
-			return B_NO_MEMORY;
-		}
-		data = memory;
-	} else {
-		struct statvfs space;
-		if (statvfs("/tmp", &space) != 0
-			|| (off_t)space.f_bavail * (off_t)space.f_frsize
-				< info.size + kKeepFree)
-			return B_DEVICE_FULL;
-		char path[] = "/tmp/archive-XXXXXX";
-		int fd = mkstemp(path);
-		if (fd < 0)
-			return errno;
-		unlink(path);
-		data = new(std::nothrow) FileDescriptorIO(fd);
-		if (data == NULL) {
-			close(fd);
-			return B_NO_MEMORY;
-		}
-	}
+	// In memory, or in a file in /tmp for a large entry (the kit).
+	BPositionIO* data = NULL;
+	status_t status = r5_archive_entry_data(info.size, &data);
+	if (status != B_OK)
+		return status;
 	WriteTarget target = { data, stat.m_uncomp_size };
 	if (!mz_zip_reader_extract_to_callback(&fZip, fIndices[index], &_WriteTo,
 			&target, 0)) {
@@ -475,9 +338,8 @@ ZipWriter::Add(const archive_entry_info& info, BDataIO* data)
 {
 	if (!fOpen)
 		return B_NO_INIT;
-	BString path;
-	if (!clean_path(info.path, path))
-		return B_BAD_VALUE;
+	// The kit gives a clean path that stays in the archive.
+	BString path(info.path);
 	MZ_TIME_T modified = info.modified;
 
 	if (S_ISDIR(info.mode)) {
@@ -490,24 +352,12 @@ ZipWriter::Add(const archive_entry_info& info, BDataIO* data)
 		return B_OK;
 	}
 
-	if (data == NULL)
+	// The kit gathers data of unknown size itself and always gives the
+	// size, which miniz needs.
+	if (data == NULL || info.size < 0)
 		return B_BAD_VALUE;
-
-	// Without a known size the data is gathered first: miniz needs it.
-	BMallocIO gathered;
 	BDataIO* source = data;
 	off_t size = info.size;
-	if (size < 0) {
-		char buffer[65536];
-		ssize_t done;
-		while ((done = data->Read(buffer, sizeof(buffer))) > 0)
-			gathered.Write(buffer, done);
-		if (done < 0)
-			return (status_t)done;
-		size = gathered.BufferLength();
-		gathered.Seek(0, SEEK_SET);
-		source = &gathered;
-	}
 
 	mz_uint level = S_ISLNK(info.mode) ? 0 : fLevel;
 	if (!mz_zip_writer_add_read_buf_callback(&fZip, path.String(), &_ReadData,

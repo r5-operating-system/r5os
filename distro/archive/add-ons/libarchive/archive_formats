@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Expander rules for the archives the Archive Kit opens as a folder
+# (#4973 to #4976), so Open with > Expander works for each: bsdtar
+# (libarchive_tools) reads them all. Expander reads every file in
+# data/expander/rules before its built-in rules, so the rar rule here wins
+# over the built-in one that runs unrar, which R5 does not ship.
+# One rule per line: "MIME type" .extension "list command" "expand command"
+"" .tar.xz "bsdtar -tvf %s" "bsdtar -xf %s"
+"" .txz "bsdtar -tvf %s" "bsdtar -xf %s"
+"" .tar.zst "bsdtar -tvf %s" "bsdtar -xf %s"
+"" .tzst "bsdtar -tvf %s" "bsdtar -xf %s"
+"application/x-7z-compressed" .7z "bsdtar -tvf %s" "bsdtar -xf %s"
+"application/vnd.ms-cab-compressed" .cab "bsdtar -tvf %s" "bsdtar -xf %s"
+"application/x-rar" .rar "bsdtar -tvf %s" "bsdtar -xf %s"

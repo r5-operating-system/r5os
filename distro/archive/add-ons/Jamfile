@@ -7,3 +7,9 @@
 SubDir HAIKU_TOP src add-ons archive ;
 
 SubInclude HAIKU_TOP src add-ons archive zip ;
+
+# tar, 7z, rar and cab on libarchive (#4973 to #4976), when the build has
+# the libarchive build feature (the R5 package libarchive_devel).
+if [ FIsBuildFeatureEnabled libarchive ] {
+	SubInclude HAIKU_TOP src add-ons archive libarchive ;
+}
