@@ -247,3 +247,13 @@ Chosen after a second look at what the other installers write under their choice
 | P20 | First item of the pebble menu | "Try R5 without installing" |
 
 The password hint comes from `BPasswordStrengthBar::HintFor()` (`distro/ui/PasswordControl.cpp:644-650`), not from the installer.
+
+## 14. Boot menu texts (owner, 7 Dec 2026)
+
+Haiku's own loader says "Welcome to the / Haiku Boot Loader" with a copyright line (`haiku/src/system/boot/platform/generic/text_menu.cpp:226-233`); GRUB and Windows Boot Manager choose with the arrow keys and count down (their exact lines were not confirmed in a source).
+
+| # | Where | Text |
+|---|---|---|
+| B1 | Top | "Choose an operating system" (no product name, no copyright line) |
+| B2 | Help line | "Use the arrow keys to choose, then press Enter." |
+| B3 | Countdown (Windows on the disk) | "R5 Operating System starts in 5 seconds" |
