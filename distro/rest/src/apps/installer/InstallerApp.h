@@ -10,7 +10,13 @@
 #include <Catalog.h>
 
 #include "EULAWindow.h"
-#include "InstallerWindow.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The R5 installer window replaces Haiku's InstallerWindow
+// (docs/design/INSTALLER.md, step 1).
+#include "InstallWindow.h"
+// SPDX-SnippetEnd
 
 
 class InstallerApp : public BApplication {

@@ -283,3 +283,16 @@ Haiku's own loader says "Welcome to the / Haiku Boot Loader" with a copyright li
 | B9 | Changing it later | In Settings, under System, behind the lock: [#4992](https://github.com/r5-operating-system/r5os/issues/4992) |
 
 Not only Windows (owner, 7 Dec 2026): the boot menu and the default work for every system with a UEFI loader (Windows, Ubuntu, …). Starting one needs the same new loader code as Windows (`LoadImage`/`StartImage`, step 5). Installing next to Ubuntu needs ext4 shrinking, a different tool from NTFS shrinking; like next to Windows it stays gray in the first version.
+
+## 15. Answers while building step 1 (owner, 7 Dec 2026)
+
+| Topic | Choice |
+|---|---|
+| Choice cards | A new shared class `BAppearanceKit::BChoiceCard` in libr5ui, shaped like `BRadioButton` (one chosen per parent, `SetEnabled()`), with the radio dot and border of the mockup. The Theme and Wallpaper pages move to it later in their own change ([#4995](https://github.com/r5-operating-system/r5os/issues/4995), [#4996](https://github.com/r5-operating-system/r5os/issues/4996)) |
+| Icons | Real Haiku icons: a disk card shows the icon of the device (`BPartition::GetIcon()`); the done screen shows Haiku's `dialog-information`; the erase alert and the failure note show `dialog-error` (the mockup's own drawings were placeholders) |
+| Red button and red note | `BAccentButton::SetDestructive()` and `BNote::SetKind(B_NOTE_ERROR)`, both added at the end (section 5) |
+| Account | The `user` account on the target is renamed to the chosen username; the home stays `/boot/home`; the real name and the Argon2id password are written by `sudo_server` (`kMsgSudoInstallAccount`), never in argv or the log |
+| EULA | Stays before screen 1. The mockup gets an EULA screen first, with the owner's yes, before it is changed in the code |
+| Started from Try R5 | Deskbar → Applications → Installer opens the same screens as a normal window on the desktop. The full screen with the pill (step 2) is only for the start from the welcome screen |
+| Open programs | When other programs are open, "Check and install" says so in one small line: save your work first, the computer restarts after the installation. No extra question or button |
+| Wi-Fi | The saved networks are the machine file `/boot/system/settings/network/wireless_networks`, not a file in the home (correction of section 5): it is copied to the target when the target has none |

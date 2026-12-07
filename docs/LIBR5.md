@@ -194,6 +194,28 @@ card->SetIcon(icon);
 card->AddTag("Display");
 ```
 
+## Choice card
+
+`BAppearanceKit::BChoiceCard` (7 Dec 2026) is one choice of several, shaped like `BRadioButton`. The header is `<ChoiceCard.h>`. It is a `BControl`: the label is the card's title, `Value()` is `B_CONTROL_ON` for the chosen card, and the message is sent when the person chooses it. The cards that share a parent form one group: turning one on turns the other `BChoiceCard`s in that parent off. `SetEnabled(false)` draws the card at half strength against its parent, and it cannot be chosen.
+
+Optional parts: `SetSummary()` (gray text under the title, wrapped to at most four lines), `SetIcon()` (a copy is kept; drawn 1:1 at the left), `SetShowsMarker(true)` (the radio dot of `be_control_look` at the left, for a list of ways to do something), `SetTag()` (one small label beside the title, such as "Not available yet") and `SetUsage(systemFraction, usedFraction)` (an 8 pixel bar under the summary: the system part gray, the used part blue; `ClearUsage()` removes it). With the marker the card uses the larger measures of the mockup's option card (padding 14 by 16, title 14, summary 12.5 at 12 points); without it the measures of a disk card (padding 12 by 14, title 13.5, summary 12).
+
+The chosen card has a border and a 1 pixel ring in `B_STATUS_BAR_COLOR`; keyboard focus uses `B_KEYBOARD_NAVIGATION_COLOR`. Space and Enter choose the focused card. Corners are square, and round (8 at 12 points) under a look that asks for the R5 style ("Following the controls"). The height follows the width (`HasHeightForWidth()`). `Archive()` and `Instantiate()` keep the title, summary, tag, marker, icon and message.
+
+What was checked first: `BRadioButton` has a label only; `BActionCard` sends a message but has no selection and no group; `BCardStrip` is one horizontal row with sideways scrolling, not a column or a grid of choices. The Theme page draws its own private cards (`ThemeCards`); it moves to this class in its own change ([#4995](https://github.com/r5-operating-system/r5os/issues/4995)), and the Wallpaper page too ([#4996](https://github.com/r5-operating-system/r5os/issues/4996)).
+
+```cpp
+#include <ChoiceCard.h>
+
+BAppearanceKit::BChoiceCard* erase = new BAppearanceKit::BChoiceCard("erase",
+	"Erase disk and install R5",
+	"Deletes all files on the selected disk.", new BMessage('how '));
+erase->SetShowsMarker(true);
+erase->SetValue(B_CONTROL_ON);
+```
+
+Users: the R5 installer (how to install, the disk and partition cards).
+
 ## Page header
 
 `BAppearanceKit::BPageHeader` is the heading card at the top of a page. The header is `<PageHeader.h>`. It is a `BCard` with style `B_CARD_DOCUMENT`. It has no child views.
@@ -374,6 +396,8 @@ BAppearanceKit::BNote* note = new BAppearanceKit::BNote(
 note->SetSignInMetrics();
 ```
 
+`SetKind(B_NOTE_ERROR)` (7 Dec 2026, added at the end) is the red note of a failure: the fill is `B_FAILURE_COLOR` mixed into the document background by 28, a border a step redder, dark red text, Haiku's `dialog-error` icon at 20 pixels before the text, and square corners unless the look asks for the R5 style. `B_NOTE_DEFAULT` is the note above. The R5 installer uses it when an installation fails.
+
 Users: the note in Change password, and the guest and first-start notes on Sign in.
 
 ## Icon view
@@ -399,6 +423,8 @@ BAppearanceKit::BAccentButton* signIn = new BAppearanceKit::BAccentButton(
 	"signin", "Sign in", new BMessage('sign'));
 signIn->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 ```
+
+`SetDestructive(true)` (7 Dec 2026, added at the end) fills the button with `B_FAILURE_COLOR` instead of the accent, for an action that cannot be undone, such as "Erase and install". `IsDestructive()` reads it back. Keep Cancel as the default button beside it. The R5 installer's erase alert is the first user.
 
 ## Tilt level
 

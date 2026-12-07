@@ -10,6 +10,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-07 - Installer: the new installer window and erasing a disk (step 1)
+
+- **Problem:** "Install R5" opened Haiku's Installer: two pop-up menus, no way to erase a disk without DriveSetup, no account, no boot entry by itself (`docs/design/INSTALLER.md`, section 1).
+- **Changed:** step 1 of `docs/design/INSTALLER.md`. A new window replaces `InstallerWindow` after the EULA: Choose how to install (three choice cards, "Install next to Windows" gray with "Not available yet"), Choose a disk (a card per disk with its Haiku icon, size, what is on it and a fill bar; the installation media is never shown), Choose a partition (cards per partition and free space, "Change partitions…" opens DriveSetup and the cards are read again when it quits), Create your account (name, suggested username, password with the strength bar, confirm), Check and install (every choice with Change, the backup tick turns Install on, Cancel is the default), the erase alert (consent tick, red "Erase and install"), Installing (the pulsing pebble and the bar with the time left; Stop asks first), Failed (red note per stage, technical line, Save log, Restart, Try again) and Done (restarts when the installation media is removed, or Restart now). New files: `InstallWindow`, `InstallViews`, `EraseAlert`, `DiskList`, `InstallLog` in `distro/rest/src/apps/installer`.
+- **Disk path:** `WorkerThread::_PerformR5Install()`: the administrator prompt for a standard account, then erase (GPT, 256 MiB EFI FAT32, BFS "R5" for the rest) or an existing partition or free space; it refuses the installation medium, read-only and too small disks. Then copy, the account, the settings, `makebootable`, the fallback loader `EFI/BOOT/BOOTX64.EFI` (an old one is renamed `_old`) and the finish script. Every stop sends the stage and whether the disk was already written.
+- **Account:** new admin request `kMsgSudoInstallAccount` in `sudo_server`: renames `user` on the target to the chosen username (home stays `/boot/home`), sets the real name and an Argon2id password. The password is only in the two messages, wiped after use, never in argv or the log.
+- **Settings carried over:** `Locale settings` and `Key_map` (with attributes) to the target home; the machine's `wireless_networks` when the target has none.
+- **Log:** `/boot/system/cache/tmp/r5-installer.log`; "Save log" copies it to the Desktop of the live system.
+- **libr5ui (added at the end):** `BAppearanceKit::BChoiceCard` (new, `docs/LIBR5.md` "Choice card"), `BAccentButton::SetDestructive()`, `BNote::SetKind(B_NOTE_ERROR)`. `docs/APPEARANCE-KIT.md` updated.
+- **Owner answers (7 Dec 2026):** real Haiku icons; rename `user`; EULA stays first; started from Try R5 the installer is a normal window on the desktop; "Check and install" warns in one line when other programs are open (`docs/design/INSTALLER.md`, section 15).
+- **Limits:** not built, not booted. Full screen, glass and the pill are step 2; the firmware boot entry and BootNext are step 3. Next to Windows stays gray. Partition mode uses top-level partitions only. Restart after the media is removed uses `_kern_shutdown()` only as root; as a standard account it asks the registrar, which may need the removed media: to check in QEMU.
+- **Tested:** nothing yet. The lead builds and compares QEMU screenshots with the mockup screens n1, n2, n2b, n3, n4, n4a, n5, n5e and n6.
+
 ## 2026-12-07 - Tracker: Arrange automatically is on by default
 
 - **Problem:** on a new account the Desktop and folder windows did not keep their icons arranged; "Arrange automatically" had to be switched on by hand (owner's request, 7 Dec 2026).

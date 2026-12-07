@@ -21,6 +21,12 @@
 #include <Roster.h>
 #include <TextView.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <WindowEffects.h>
+// SPDX-SnippetEnd
+
 #include <syscalls.h>
 
 #include "tracker_private.h"
@@ -56,9 +62,19 @@ InstallerApp::MessageReceived(BMessage* message)
 		case kMsgAgree:
 			fEULAWindow->PostMessage(B_QUIT_REQUESTED);
 			break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		case kMsgNext:
-			new InstallerWindow();
+			// After the EULA: the R5 installer window.
+			new InstallWindow();
 			break;
+		case BAppearanceKit::B_WINDOW_EFFECTS_CHANGED:
+			// The pulsing pebble follows the window effects.
+			for (int32 i = 0; BWindow* window = WindowAt(i); i++)
+				window->PostMessage(message);
+			break;
+// SPDX-SnippetEnd
 
 		default:
 			BApplication::MessageReceived(message);
@@ -74,7 +90,11 @@ InstallerApp::ReadyToRun()
 	fEULAWindow = new EULAWindow();
 #else
 	// Show the installer window without EULA.
-	new InstallerWindow();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	new InstallWindow();
+// SPDX-SnippetEnd
 #endif
 }
 

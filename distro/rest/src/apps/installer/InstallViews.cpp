@@ -24,7 +24,7 @@
 #include <Window.h>
 
 #include <R5Icons.h>
-#include <R5ModernStyle.h>
+#include <Themes.h>
 #include <WindowEffects.h>
 
 #include "DiskList.h"
@@ -41,6 +41,7 @@ using namespace BAppearanceKit;
 static const uint32 kMsgPulse = 'r5PT';
 static const bigtime_t kPulsePeriod = 1600000;
 static const bigtime_t kPulseTick = 40000;
+
 
 
 float
@@ -160,7 +161,7 @@ InstallCard::Draw(BRect updateRect)
 {
 	(void)updateRect;
 	BRect bounds = Bounds();
-	float radius = r5ui_modern_controls() ? install_px(8) : 0.0f;
+	float radius = theme_corner_radius(B_THEME_CORNER_CARD);
 	if (radius > 0) {
 		SetHighColor(Parent() != NULL ? Parent()->ViewColor()
 			: ui_color(B_PANEL_BACKGROUND_COLOR));
@@ -590,7 +591,8 @@ InstallProgress::Draw(BRect updateRect)
 	float barHeight = install_px(10);
 	BRect bar(bounds.left, bounds.top, bounds.right,
 		bounds.top + barHeight - 1);
-	float radius = r5ui_modern_controls() ? barHeight / 2 : 0.0f;
+	float radius = theme_corner_radius(B_THEME_CORNER_CARD) > 0
+		? barHeight / 2 : 0.0f;
 
 	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
 	SetHighColor(tint_color(panel, B_DARKEN_1_TINT));

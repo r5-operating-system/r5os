@@ -1,17 +1,24 @@
 SubDir HAIKU_TOP src apps installer ;
 
-UsePrivateHeaders interface shared storage tracker ;
+UsePrivateHeaders app interface shared storage tracker ;
 UsePrivateSystemHeaders ;
 
 SubDirHdrs [ FDirName $(HAIKU_TOP) src kits tracker ] ;
 SubDirHdrs [ FDirName $(HAIKU_TOP) src servers launch ] ;
 
+# R5: the installer window of docs/design/INSTALLER.md (InstallWindow,
+# InstallViews, EraseAlert, DiskList, InstallLog) replaces Haiku's
+# InstallerWindow.
 Application Installer :
 	CopyEngine.cpp
+	DiskList.cpp
+	EraseAlert.cpp
 	EULAWindow.cpp
 	InstallerApp.cpp
 	InstallerDefs.cpp
-	InstallerWindow.cpp
+	InstallLog.cpp
+	InstallViews.cpp
+	InstallWindow.cpp
 	PackageViews.cpp
 	PartitionMenuItem.cpp
 	ProgressReporter.cpp
@@ -21,8 +28,8 @@ Application Installer :
 	# From launch_daemon
 	Utility.cpp
 
-	: be tracker translation shared [ TargetLibstdc++ ]
-		localestub package libr5admin.so libr5ui.so
+	: be tracker translation shared bnetapi [ TargetLibstdc++ ]
+		localestub package libr5admin.so libr5ui.so libr5icons.so
 	: Installer.rdef
 ;
 
@@ -32,9 +39,12 @@ SEARCH on <src!apps!installer>Utility.cpp = [
 DoCatalogs Installer :
 	x-vnd.Haiku-Installer
 	:
+	DiskList.cpp
+	EraseAlert.cpp
 	EULAWindow.cpp
 	InstallerApp.cpp
-	InstallerWindow.cpp
+	InstallViews.cpp
+	InstallWindow.cpp
 	PackageViews.cpp
 	ProgressReporter.cpp
 	WorkerThread.cpp
