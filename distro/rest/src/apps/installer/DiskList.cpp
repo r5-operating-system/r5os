@@ -192,21 +192,30 @@ install_is_haiku_loader(const char* path)
 	if (file.InitCheck() != B_OK)
 		return false;
 	// Read in blocks; the last bytes of a block stay in front of the next,
-	// so a mark across two blocks is found too.
-	char buffer[64 * 1024];
+	// so a mark across two blocks is found too. The block is on the heap:
+	// this also runs on the window thread (DiskList::Scan()).
+	const size_t bufferSize = 64 * 1024;
+	char* buffer = new(std::nothrow) char[bufferSize];
+	if (buffer == NULL)
+		return false;
+	bool found = false;
 	size_t kept = 0;
-	while (true) {
-		ssize_t bytesRead = file.Read(buffer + kept, sizeof(buffer) - kept);
+	while (!found) {
+		ssize_t bytesRead = file.Read(buffer + kept, bufferSize - kept);
 		if (bytesRead <= 0)
-			return false;
+			break;
 		size_t length = kept + bytesRead;
 		for (size_t i = 0; i + markLength <= length; i++) {
-			if (memcmp(buffer + i, kMark, markLength) == 0)
-				return true;
+			if (memcmp(buffer + i, kMark, markLength) == 0) {
+				found = true;
+				break;
+			}
 		}
 		kept = std::min(length, markLength - 1);
 		memmove(buffer, buffer + length - kept, kept);
 	}
+	delete[] buffer;
+	return found;
 }
 
 

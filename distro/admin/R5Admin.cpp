@@ -61,19 +61,15 @@ wipe_memory(void* data, size_t size)
 void
 wipe_message(BMessage& message)
 {
+	// Each field is wiped and removed (libr5security), so the first field
+	// is always the next one.
 	char* name;
 	type_code type;
 	int32 count;
-	for (int32 field = 0; message.GetInfo(B_ANY_TYPE, field, &name, &type,
-			&count) == B_OK; field++) {
-		for (int32 i = 0; i < count; i++) {
-			const void* data = NULL;
-			ssize_t size = 0;
-			if (message.FindData(name, type, i, &data, &size) == B_OK
-				&& data != NULL && size > 0) {
-				wipe_memory(const_cast<void*>(data), (size_t)size);
-			}
-		}
+	while (message.GetInfo(B_ANY_TYPE, 0, &name, &type, &count) == B_OK) {
+		BString field(name);
+		BSecurityKit::BSecureBuffer::WipeMessageField(message,
+			field.String());
 	}
 }
 

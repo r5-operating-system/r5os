@@ -49,6 +49,7 @@
 #include <PasswordControl.h>
 #include <R5Admin.h>
 #include <R5IconView.h>
+#include <R5Security.h>
 #include <TextField.h>
 #include <WindowEffects.h>
 
@@ -1564,9 +1565,9 @@ InstallWindow::_StartInstall(const BMessage* confirmed)
 	_Show(kScreenInstalling);
 	fWorker->StartR5Install(choices);
 
-	// Wipe the local copy of the password (BSecureBuffer::WipeMemory(),
-	// which the compiler does not leave out as memset() may be).
-	install_wipe_password(choices);
+	// Wipe the local copy of the password where the message keeps it
+	// (libr5security).
+	BSecurityKit::BSecureBuffer::WipeMessageField(choices, "password");
 }
 
 

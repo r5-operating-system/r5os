@@ -530,6 +530,7 @@
 		{ name: "BArchiveRoster", kind: "class", where: "Archive Kit", header: "<R5Archive.h>", lib: "libr5archive.so", href: "archive-kit.html#BArchiveRoster", desc: "The installed archive formats and the choices of Settings, Archives." },
 		{ name: "r5_archive_mount()", kind: "function", where: "Archive Kit", header: "<R5Archive.h>", lib: "libr5archive.so", href: "archive-kit.html#functions", desc: "Opens an archive as a read-only folder." },
 		// Security Kit
+		{ name: "BSecureBuffer::WipeMessageField()", kind: "method", where: "Security Kit", header: "<R5Security.h>", lib: "libr5security.so", href: "security-kit.html#BSecureBuffer", desc: "Wipes a BMessage field in place, then removes it." },
 		{ name: "BSecureBuffer", kind: "class", where: "Security Kit", header: "<R5Security.h>", lib: "libr5security.so", href: "security-kit.html#BSecureBuffer", desc: "Non-copyable byte buffer for secrets, wiped on clear and destruction." },
 		{ name: "BRandom", kind: "class", where: "Security Kit", header: "<R5Security.h>", lib: "libr5security.so", href: "security-kit.html#BRandom", desc: "Cryptographically strong random bytes from /dev/urandom." },
 		{ name: "BPasswordHash", kind: "class", where: "Security Kit", header: "<R5Security.h>", lib: "libr5security.so", href: "security-kit.html#BPasswordHash", desc: "Argon2id key derivation and PHC password hashing/verification." },

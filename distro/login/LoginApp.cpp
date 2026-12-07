@@ -736,15 +736,12 @@ LoginApp::MessageReceived(BMessage* message)
 			BString error;
 			status_t status = safe_mode_reset_admin_password(login,
 				newPassword, error);
-			const void* pwData = NULL;
-			ssize_t pwSize = 0;
-			if (message->FindData("new password", B_STRING_TYPE, &pwData,
-					&pwSize) == B_OK && pwData != NULL && pwSize > 0) {
-				BSecurityKit::BSecureBuffer::WipeMemory(
-					const_cast<void*>(pwData), static_cast<size_t>(pwSize));
-			}
 			if (status == B_OK && login != NULL)
 				r5_session_log("safe mode password reset for %s", login);
+			// After the last use of "login": removing a field can move the
+			// message's other data.
+			BSecurityKit::BSecureBuffer::WipeMessageField(*message,
+				"new password");
 			BMessage reply(kSafeModeResetDone);
 			reply.AddInt32("error", status);
 			if (error.Length() > 0)
@@ -846,13 +843,8 @@ struct SignInMessageWiper {
 			return;
 		static const char* kFields[] = { "password", "new password", NULL };
 		for (int32 i = 0; kFields[i] != NULL; i++) {
-			const void* data = NULL;
-			ssize_t size = 0;
-			if (fMessage->FindData(kFields[i], B_STRING_TYPE, &data, &size)
-					== B_OK && data != NULL && size > 0) {
-				BSecurityKit::BSecureBuffer::WipeMemory(
-					const_cast<void*>(data), static_cast<size_t>(size));
-			}
+			BSecurityKit::BSecureBuffer::WipeMessageField(*fMessage,
+				kFields[i]);
 		}
 	}
 
@@ -1724,13 +1716,8 @@ LoginApp::_StartAndUnlockKeyStore(const char* login, const char* password)
 
 	BMessage reply;
 	status = r5_admin_send(BMessenger(NULL, launchedTeam), &unlockMsg, &reply);
-	const void* msgKek = NULL;
-	ssize_t msgKekSize = 0;
-	if (unlockMsg.FindData(BPrivate::kR5KSFieldKek, B_RAW_TYPE, &msgKek,
-			&msgKekSize) == B_OK && msgKek != NULL && msgKekSize > 0) {
-		BSecurityKit::BSecureBuffer::WipeMemory(const_cast<void*>(msgKek),
-			static_cast<size_t>(msgKekSize));
-	}
+	BSecurityKit::BSecureBuffer::WipeMessageField(unlockMsg,
+		BPrivate::kR5KSFieldKek);
 	unlockMsg.MakeEmpty();
 	if (status != B_OK) {
 		r5_session_log("keystore_server: unlock handoff failed: %s",
@@ -1773,15 +1760,8 @@ LoginApp::_StartAndUnlockKeyStore(const char* login, const char* password)
 			BMessage recoverReply;
 			status = r5_admin_send(BMessenger(NULL, launchedTeam),
 				&recoverMsg, &recoverReply);
-			const void* recKek = NULL;
-			ssize_t recKekSize = 0;
-			if (recoverMsg.FindData(BPrivate::kR5KSFieldKek, B_RAW_TYPE,
-					&recKek, &recKekSize) == B_OK
-				&& recKek != NULL && recKekSize > 0) {
-				BSecurityKit::BSecureBuffer::WipeMemory(
-					const_cast<void*>(recKek),
-					static_cast<size_t>(recKekSize));
-			}
+			BSecurityKit::BSecureBuffer::WipeMessageField(recoverMsg,
+				BPrivate::kR5KSFieldKek);
 			recoverMsg.MakeEmpty();
 			if (status == B_OK) {
 				ksStatus = recoverReply.GetInt32(BPrivate::kR5KSFieldStatus,
@@ -2940,15 +2920,7 @@ LoginApp::_ElevationAnswer(BMessage* message)
 		status_t status = admin_check_password(name,
 			message->GetString("password", ""), error);
 		// Wiped where the message keeps it; RemoveName() alone does not.
-		const void* password = NULL;
-		ssize_t passwordSize = 0;
-		if (message->FindData("password", B_STRING_TYPE, &password,
-				&passwordSize) == B_OK && password != NULL
-			&& passwordSize > 0) {
-			BSecurityKit::BSecureBuffer::WipeMemory(
-				const_cast<void*>(password), (size_t)passwordSize);
-		}
-		message->RemoveName("password");
+		BSecurityKit::BSecureBuffer::WipeMessageField(*message, "password");
 		if (status != B_OK) {
 			syslog(LOG_NOTICE, "Login: administrator prompt: %s not accepted",
 				name);

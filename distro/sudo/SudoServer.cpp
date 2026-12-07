@@ -441,22 +441,12 @@ install_account_in(int etcFd, const char* login, const char* realName,
 
 
 // The password inside the request: its bytes are wiped where the message
-// keeps them, then the field goes. RemoveName() alone frees the bytes
-// without wiping them. The installer and the key store do the same
-// (install_wipe_password(), wipe_message_raw_field()).
+// keeps them, then the field goes (RemoveName() alone frees the bytes
+// without wiping them).
 static void
 remove_password(BMessage* request)
 {
-	const void* data = NULL;
-	ssize_t size = 0;
-	for (int32 i = 0; request->FindData("password", B_STRING_TYPE, i, &data,
-			&size) == B_OK; i++) {
-		if (data != NULL && size > 0) {
-			BSecurityKit::BSecureBuffer::WipeMemory(const_cast<void*>(data),
-				(size_t)size);
-		}
-	}
-	request->RemoveName("password");
+	BSecurityKit::BSecureBuffer::WipeMessageField(*request, "password");
 }
 
 

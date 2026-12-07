@@ -98,12 +98,5 @@ private:
 			sem_id				fCancelSemaphore;
 };
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-// Overwrites the "password" string of \a message where it is stored, before
-// RemoveName(): BMessage frees a removed field without clearing it.
-void install_wipe_password(BMessage& message);
-// SPDX-SnippetEnd
 
 #endif // WORKER_THREAD_H

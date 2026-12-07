@@ -77,17 +77,6 @@ post_local(BLooper* looper, uint32 what)
 // SPDX-SnippetEnd
 
 
-static void
-wipe_message_raw_field(BMessage& msg, const char* name)
-{
-	const void* data = NULL;
-	ssize_t size = 0;
-	if (msg.FindData(name, B_RAW_TYPE, &data, &size) == B_OK
-		&& data != NULL && size > 0) {
-		BSecureBuffer::WipeMemory(const_cast<void*>(data),
-			static_cast<size_t>(size));
-	}
-}
 // SPDX-SnippetEnd
 
 
@@ -1259,9 +1248,9 @@ KeyStoreServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 	}
 
 	reply->AddInt32(kR5KSFieldStatus, status);
-	wipe_message_raw_field(*request, kR5KSFieldKek);
-	wipe_message_raw_field(*request, kR5KSFieldOldKek);
-	wipe_message_raw_field(*request, kR5KSFieldNewKek);
+	BSecureBuffer::WipeMessageField(*request, kR5KSFieldKek);
+	BSecureBuffer::WipeMessageField(*request, kR5KSFieldOldKek);
+	BSecureBuffer::WipeMessageField(*request, kR5KSFieldNewKek);
 	server->Unlock();
 }
 
