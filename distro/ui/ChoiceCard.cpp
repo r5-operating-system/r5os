@@ -526,18 +526,30 @@ BChoiceCard::Draw(BRect updateRect)
 	SetFont(&title);
 	SetHighColor(text);
 	float y = top + ceilf(titleHeight.ascent);
-	const char* label = Label() != NULL ? Label() : "";
-	DrawString(label, BPoint(x, y));
+	// The title and the tag stay inside the card: what does not fit is
+	// cut with an ellipsis, the title first, then the tag.
+	float textWidth = std::max(0.0f, bounds.right - m.padX - x + 1);
+	BString label(Label() != NULL ? Label() : "");
+	BFont tagFont(be_bold_font);
+	tagFont.SetSize(11.0f * u);
+	BString tagText(fData->tag);
+	float tagSpace = 0;
+	if (tagText.Length() > 0) {
+		float tagMax = std::max(0.0f, textWidth - px(8) - px(16));
+		tagFont.TruncateString(&tagText, B_TRUNCATE_END, tagMax);
+		tagSpace = px(8) + tagFont.StringWidth(tagText.String()) + px(16);
+	}
+	title.TruncateString(&label, B_TRUNCATE_END,
+		std::max(0.0f, textWidth - tagSpace));
+	DrawString(label.String(), BPoint(x, y));
 
-	if (fData->tag.Length() > 0) {
+	if (tagText.Length() > 0) {
 		// The mockup's ".soon": 8 px after the title, 1 by 8 px padding,
 		// bold 11, #e3e9f1 behind #475569.
-		BFont tagFont(be_bold_font);
-		tagFont.SetSize(11.0f * u);
 		font_height tagHeight;
 		tagFont.GetHeight(&tagHeight);
-		float left = x + title.StringWidth(label) + px(8);
-		float tagWidth = tagFont.StringWidth(fData->tag.String()) + px(16);
+		float left = x + title.StringWidth(label.String()) + px(8);
+		float tagWidth = tagFont.StringWidth(tagText.String()) + px(16);
 		float tagTall = ceilf(tagHeight.ascent + tagHeight.descent) + px(2);
 		BRect tag(left, y - ceilf(titleHeight.ascent) + floorf(
 				(ceilf(titleHeight.ascent + titleHeight.descent) - tagTall) / 2),
@@ -545,7 +557,7 @@ BChoiceCard::Draw(BRect updateRect)
 		tag.bottom = tag.top + tagTall - 1;
 		rgb_color tagFill = mix_color(base, tint_color(panel,
 			B_DARKEN_1_TINT), 200);
-		r5ui_draw_tag(this, tag, fData->tag.String(), tagFont, px(8),
+		r5ui_draw_tag(this, tag, tagText.String(), tagFont, px(8),
 			tagFill, second, r5ui_modern_controls());
 	}
 
@@ -578,9 +590,12 @@ BChoiceCard::Draw(BRect updateRect)
 		SetDrawingMode(B_OP_COPY);
 		SetHighColor(track);
 		FillRect(bar);
+		// Rounded parts never reach past bar.right.
 		float width = bar.Width() + 1;
-		float systemWidth = roundf(width * fData->system);
-		float usedWidth = roundf(width * fData->used);
+		float systemWidth = std::min(width,
+			std::max(0.0f, roundf(width * fData->system)));
+		float usedWidth = std::min(width - systemWidth,
+			std::max(0.0f, roundf(width * fData->used)));
 		if (systemWidth > 0) {
 			SetHighColor(systemColor);
 			FillRect(BRect(bar.left, bar.top, bar.left + systemWidth - 1,

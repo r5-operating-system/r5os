@@ -10,9 +10,9 @@
 
 
 #include <Bitmap.h>
-#include <BitmapStream.h>
 #include <MediaFile.h>
 #include <MediaTrack.h>
+#include <R5Icons.h>
 #include <TranslatorAddOn.h>
 #include <TranslatorFormats.h>
 #include <Translator.h>
@@ -70,30 +70,6 @@ looks_like_video(const uint8* head, ssize_t size)
 	if (head[0] == 0 && head[1] == 0 && head[2] == 1 && head[3] == 0xBA)
 		return true;
 	return false;
-}
-
-
-static status_t
-write_bitmap(BBitmap* bitmap, BPositionIO* target)
-{
-	BBitmapStream stream(bitmap);
-	off_t size = stream.Size();
-	stream.Seek(0, SEEK_SET);
-	status_t status = B_OK;
-	char buffer[16384];
-	for (off_t done = 0; done < size && status == B_OK;) {
-		ssize_t bytes = stream.Read(buffer, sizeof(buffer));
-		if (bytes <= 0) {
-			status = bytes < 0 ? (status_t)bytes : B_IO_ERROR;
-			break;
-		}
-		if (target->Write(buffer, bytes) != bytes)
-			status = B_IO_ERROR;
-		done += bytes;
-	}
-	BBitmap* detached = NULL;
-	stream.DetachBitmap(&detached);
-	return status;
 }
 
 
@@ -255,7 +231,7 @@ VideoFrameTranslator::Translate(BPositionIO* source,
 	if (bitmap == NULL)
 		return B_NO_TRANSLATOR;
 
-	status_t status = write_bitmap(bitmap, target);
+	status_t status = r5_translator_write_bitmap(bitmap, target);
 	delete bitmap;
 	return status;
 }

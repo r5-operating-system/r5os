@@ -9,5 +9,5 @@ AddResources VideoFrameTranslator : VideoFrameTranslator.rdef ;
 
 Translator VideoFrameTranslator :
 	VideoFrameTranslator.cpp
-	: be media translation [ TargetLibstdc++ ]
+	: be media translation libr5icons.so [ TargetLibstdc++ ]
 	;

@@ -48,7 +48,11 @@ enum {
 // Which options a format knows (archive_format_info::options).
 enum {
 	B_ARCHIVE_OPTION_LEVEL	= 0x01,	// int32 "level", an archive_level
-	B_ARCHIVE_OPTION_SOLID	= 0x02	// bool "solid"
+	B_ARCHIVE_OPTION_SOLID	= 0x02,	// bool "solid"
+	// Added 7 Dec 2026 (#4974): the format is always solid, and "solid"
+	// cannot be turned off (libarchive's 7z writer). Settings shows the
+	// choice on and gray; the kit always passes "solid" true.
+	B_ARCHIVE_OPTION_ALWAYS_SOLID = 0x04
 };
 
 // The compression level: Fast, Normal or Maximum on the Archives page.
@@ -123,7 +127,8 @@ class BArchiveWriterAddOn {
 public:
 	virtual						~BArchiveWriterAddOn();
 
-	// "data" is NULL for a folder. "size" is -1 when it is not known.
+	// "data" is NULL for a folder. Since 7 Dec 2026 the kit always gives the
+	// size of a file and a link: it gathers data of unknown size itself.
 	virtual	status_t			Add(const archive_entry_info& info,
 									BDataIO* data) = 0;
 	virtual	status_t			Finish() = 0;
@@ -287,7 +292,10 @@ private:
 			status_t			fStatus;
 			char*				fCreatedPath;
 			bool				fFinished;
-			uint32				_reserved[8];
+			// Index of the format in the kit's list, for its type at
+			// Finish() (#5005); was one of the reserved words.
+			int32				fFormat;
+			uint32				_reserved[7];
 };
 
 
@@ -353,6 +361,22 @@ status_t	r5_archive_release(dev_t volume);
 bool		r5_archive_is_volume(dev_t volume);
 // The archive a volume of archivefs shows.
 status_t	r5_archive_volume_source(dev_t volume, entry_ref* _archive);
+
+
+// #pragma mark - For add-ons (added 7 Dec 2026, #4973 to #4976)
+
+
+// A path from an archive as the kit gives it: '/' between the parts ('\'
+// counts as one too), no empty or "." parts and no '/' at the end. A path
+// that starts at the root keeps one '/' in front, and ".." stays: BArchive
+// refuses such an entry itself. B_BAD_VALUE when nothing is left,
+// B_NAME_TOO_LONG when it does not fit in "size".
+status_t	r5_archive_clean_path(const char* path, char* clean, size_t size);
+// A place for the unpacked data of an entry of "size" bytes, which the
+// caller deletes: memory up to 32 MB, else a file in /tmp that is gone when
+// it is deleted, and only when 512 MB of the disk stay free after it
+// (B_DEVICE_FULL).
+status_t	r5_archive_entry_data(off_t size, BPositionIO** _data);
 
 
 #endif	// _R5_ARCHIVE_H

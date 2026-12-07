@@ -388,7 +388,7 @@
 			<div class="member"><div class="sig">status_t AddKeptPart(const char* format, const char* path, const char* type, const char* reference, const void* data, size_t size);<br>int32 CountKeptParts() const;<br>status_t GetKeptPart(int32 index, BString* format, BString* path, BString* type, BString* reference, const void** data, size_t* size) const;<br>void RemoveKeptParts();</div>
 				<p>A file of a package the translator of <em>format</em> does not read: its path, media type,
 				how the package refers to it, and its bytes. A path that is there is replaced. All kept
-				material stays under <code class="inline">kMaxKeptBytes</code> (64 MiB) and
+				material stays under <code class="inline">kMaxKeptBytes</code> (64 MB) and
 				<code class="inline">kMaxKeptParts</code> (1000).</p></div>
 			<div class="member"><div class="sig">B_RIGHT_TO_LEFT</div>
 				<p>A paragraph flag: the paragraph runs from right to left.</p></div>

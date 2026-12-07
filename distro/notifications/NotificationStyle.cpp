@@ -18,6 +18,7 @@
 #include <Window.h>
 
 #include <Notifications.h>
+#include <R5Icons.h>
 #include <Themes.h>
 #include <WindowEffects.h>
 
@@ -236,4 +237,33 @@ faded_bitmap(const BBitmap* bitmap, float alpha)
 	for (int32 i = 3; i < length; i += 4)
 		bits[i] = (uint8)((bits[i] * factor) >> 8);
 	return copy;
+}
+
+
+void
+draw_close_cross(BView* view, BRect cross, rgb_color color, float alpha)
+{
+	if (view == NULL || !cross.IsValid() || alpha <= 0)
+		return;
+	// R5_GLYPH_CROSS draws its lines from grid 5 to 19 of 24: a glyph that
+	// much larger puts the cross over "cross".
+	float grow = roundf((cross.Width() + 1) * 5 / 14);
+	BRect frame = cross.InsetByCopy(-grow, -grow);
+	if (alpha >= 1.0f) {
+		r5_glyph_draw(view, R5_GLYPH_CROSS, frame, color);
+		return;
+	}
+	// fading out with its row: the glyph as a bitmap, its alpha scaled
+	BBitmap* glyph = r5_glyph_bitmap(R5_GLYPH_CROSS, frame.Width() + 1,
+		color);
+	BBitmap* faint = glyph != NULL ? faded_bitmap(glyph, alpha) : NULL;
+	if (faint != NULL) {
+		view->PushState();
+		view->SetDrawingMode(B_OP_ALPHA);
+		view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+		view->DrawBitmap(faint, BPoint(floorf(frame.left), floorf(frame.top)));
+		view->PopState();
+	}
+	delete faint;
+	delete glyph;
 }

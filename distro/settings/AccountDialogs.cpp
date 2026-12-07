@@ -388,7 +388,8 @@ BString
 account_suggest_username(const char* name)
 {
 	// The first word of the name (r5_admin_suggest_login_name()), with a
-	// number when that login is taken here.
+	// number when that login is taken here or reserved for the system
+	// (r5_admin_check_login_name(): "root", "sshd", ...).
 	char buffer[32];
 	BString base;
 	if (r5_admin_suggest_login_name(name, buffer, sizeof(buffer)) == B_OK)
@@ -396,8 +397,10 @@ account_suggest_username(const char* name)
 	if (base.Length() == 0)
 		return base;
 	BString suggestion(base);
-	for (int32 i = 2; getpwnam(suggestion.String()) != NULL && i < 100; i++)
+	for (int32 i = 2; i < 100 && (getpwnam(suggestion.String()) != NULL
+			|| r5_admin_check_login_name(suggestion.String()) != B_OK); i++) {
 		suggestion.SetToFormat("%s%" B_PRId32, base.String(), i);
+	}
 	return suggestion;
 }
 
@@ -1094,12 +1097,18 @@ AddAccountWindow::_Update()
 	home.ReplaceFirst("%path%", path.String());
 	fUsername->SetRightHint(home.String());
 
+	// The rules of sudo_server and the installer (libr5admin): a real name
+	// without a colon or a line break, at most 80 bytes; a login name in
+	// the format and not reserved for the system.
 	bool nameOk = fName->Text()[0] != '\0'
-		&& strchr(fName->Text(), ':') == NULL;
-	bool userOk = r5_admin_valid_login_name(username);
+		&& r5_admin_valid_real_name(fName->Text());
+	status_t userCheck = r5_admin_check_login_name(username);
+	bool userOk = userCheck == B_OK;
 	bool userFree = userOk && getpwnam(username) == NULL;
 	if (username[0] == '\0')
 		fUserError->SetText(" ");
+	else if (userCheck == B_NAME_IN_USE)
+		fUserError->SetText(B_TRANSLATE("This name is reserved for the system."));
 	else if (!userOk) {
 		fUserError->SetText(B_TRANSLATE("Start with a lowercase letter; then "
 			"lowercase letters and numbers."));

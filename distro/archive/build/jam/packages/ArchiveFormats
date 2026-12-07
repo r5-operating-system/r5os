@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+# The libarchive add-ons of the Archive Kit (R5Archive.h, #4973 to #4976):
+# tar (with tar.gz, tar.bz2, tar.xz and tar.zst), 7z, rar and cab. A
+# package of their own, because they need libarchive (lib:libarchive), which
+# the base package does not; zip stays in the base package. The package also
+# holds the Expander rules for these formats.
+
+local archiveFormatsPackage = archive_formats.hpkg ;
+HaikuPackage $(archiveFormatsPackage) ;
+
+AddFilesToPackage add-ons ArchiveReaders
+	: TarArchive SevenZipArchive RarArchive CabArchive ;
+
+# Expander rules for these formats (bsdtar), read before Expander's built-in
+# rules, so the rar rule replaces the one that needs unrar.
+local expanderRules = <archive-expander-rules>archive_formats ;
+SEARCH on $(expanderRules)
+	= [ FDirName $(HAIKU_TOP) src add-ons archive libarchive ] ;
+AddFilesToPackage data expander rules : $(expanderRules) ;
+
+BuildHaikuPackage $(archiveFormatsPackage) : archive_formats ;

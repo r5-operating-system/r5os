@@ -19,6 +19,7 @@
 #include <Catalog.h>
 #include <Clipboard.h>
 #include <ControlLook.h>
+#include <DurationFormat.h>
 #include <Font.h>
 #include <GridView.h>
 #include <GroupLayout.h>
@@ -47,6 +48,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <StringForSize.h>
 #include <r5_gpu.h>
 #include <system/r5_os_version.h>
 
@@ -153,18 +155,13 @@ extra_bold(BFont* font)
 }
 
 
+// Haiku's size text (StringForSize.h), as Tracker and Quick preview
+// show it ("15.37 GiB"), in the person's language.
 static BString
 format_bytes(uint64 bytes)
 {
-	double gb = (double)bytes / (1024.0 * 1024.0 * 1024.0);
-	BString text;
-	if (gb >= 10.0)
-		text.SetToFormat("%.0f GB", gb);
-	else if (gb >= 1.0)
-		text.SetToFormat("%.1f GB", gb);
-	else
-		text.SetToFormat("%.0f MB", (double)bytes / (1024.0 * 1024.0));
-	return text;
+	char text[64];
+	return BString(string_for_size((double)bytes, text, sizeof(text)));
 }
 
 
@@ -440,39 +437,13 @@ running_value()
 	int64 seconds = system_time() / 1000000;
 	if (seconds < 60)
 		return BString(B_TRANSLATE("Less than a minute"));
-	int64 minutes = seconds / 60;
-	int64 hours = minutes / 60;
-	minutes %= 60;
-	int64 days = hours / 24;
-	hours %= 24;
+	// two units at most, as before: days and hours, or hours and minutes
+	int64 shown = seconds >= 86400 ? seconds / 3600 * 3600
+		: seconds / 60 * 60;
 	BString text;
-	if (days > 0) {
-		text = count_text(B_TRANSLATE(
-			"{0, plural, one{# day} other{# days}}"), days);
-		if (hours > 0) {
-			BString both(B_TRANSLATE("%days%, %hours%"));
-			both.ReplaceFirst("%days%", text.String());
-			both.ReplaceFirst("%hours%", count_text(B_TRANSLATE(
-				"{0, plural, one{# hour} other{# hours}}"), hours).String());
-			text = both;
-		}
-		return text;
-	}
-	if (hours > 0) {
-		text = count_text(B_TRANSLATE(
-			"{0, plural, one{# hour} other{# hours}}"), hours);
-		if (minutes > 0) {
-			BString both(B_TRANSLATE("%hours%, %minutes%"));
-			both.ReplaceFirst("%hours%", text.String());
-			both.ReplaceFirst("%minutes%", count_text(B_TRANSLATE(
-				"{0, plural, one{# minute} other{# minutes}}"), minutes)
-				.String());
-			text = both;
-		}
-		return text;
-	}
-	text = count_text(B_TRANSLATE(
-		"{0, plural, one{# minute} other{# minutes}}"), minutes);
+	BDurationFormat format;
+	if (format.Format(text, 0, shown * 1000000) != B_OK || text.IsEmpty())
+		return BString(B_TRANSLATE("Less than a minute"));
 	return text;
 }
 
@@ -1235,8 +1206,7 @@ InformationView::InformationView(SettingsContext* context)
 	fMemoryValue = installed > 0 ? format_bytes(installed)
 		: BString(B_TRANSLATE("Unknown"));
 	fMemoryDetail = B_TRANSLATE("%size% in use");
-	fMemoryDetail.ReplaceFirst("%size%",
-		used > 0 ? format_bytes(used).String() : "0 MB");
+	fMemoryDetail.ReplaceFirst("%size%", format_bytes(used).String());
 	float memoryBar = installed > 0 ? (float)used / (float)installed : 0.0f;
 	fMemory->SetLines(fMemoryValue.String(), fMemoryDetail.String(),
 		memoryBar);

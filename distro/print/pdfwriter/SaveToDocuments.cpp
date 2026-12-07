@@ -14,6 +14,7 @@
 #include <NodeInfo.h>
 #include <Notification.h>
 #include <Path.h>
+#include <R5Storage.h>
 #include <TypeConstants.h>
 
 #include <pr_server.h>
@@ -85,8 +86,11 @@ SaveToDocuments::Open(BFile* jobFile)
 			return B_ERROR;
 		owner = (int32)fileOwner;
 	}
+	// Never -1: to libr5storage that means print_server's own home.
+	if (owner < 0)
+		return B_NAME_NOT_FOUND;
 	struct passwd* account = getpwuid((uid_t)owner);
-	if (account == NULL || account->pw_dir == NULL)
+	if (account == NULL)
 		return B_NAME_NOT_FOUND;
 	gid_t group = account->pw_gid;
 
@@ -94,17 +98,16 @@ SaveToDocuments::Open(BFile* jobFile)
 	jobFile->ReadAttrString(PSRV_SPOOL_ATTR_DESCRIPTION, &documentName);
 	BString base = file_name_for(documentName);
 
-	// The home, then Documents in it, each checked to belong to the
-	// account once it is open.
-	BDirectory home(account->pw_dir);
-	if (!owned_by(home, (uid_t)owner))
-		return B_PERMISSION_DENIED;
-	BDirectory documents;
-	if (home.CreateDirectory("Documents", &documents) == B_OK) {
-		documents.SetOwner((uid_t)owner);
-		documents.SetGroup(group);
-	} else
-		documents.SetTo(&home, "Documents");
+	// Documents in the account's home, made when it is missing
+	// (libr5storage checks that the home and the folder belong to the
+	// account). Checked again here once it is open, because the files are
+	// made in this open folder.
+	BPath documentsPath;
+	status_t status = r5_find_documents_directory(&documentsPath, true,
+		(uid_t)owner);
+	if (status != B_OK)
+		return status;
+	BDirectory documents(documentsPath.Path());
 	if (!owned_by(documents, (uid_t)owner))
 		return B_PERMISSION_DENIED;
 
@@ -115,7 +118,7 @@ SaveToDocuments::Open(BFile* jobFile)
 		if (i > 1)
 			name << " " << i;
 		name << ".pdf";
-		status_t status = documents.CreateFile(name.String(), &fFile, true);
+		status = documents.CreateFile(name.String(), &fFile, true);
 		if (status == B_FILE_EXISTS)
 			continue;
 		if (status != B_OK)

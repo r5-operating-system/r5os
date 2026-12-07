@@ -818,10 +818,15 @@ InstallWindow::_Next()
 			_Show(kScreenHow);
 			break;
 		case kScreenHow:
-			fMode = fMyselfCard->Value() == B_CONTROL_ON
+		{
+			int32 mode = fMyselfCard->Value() == B_CONTROL_ON
 				? R5_INSTALL_PARTITION : R5_INSTALL_ERASE_DISK;
+			if (mode != fMode)
+				_ClearBackupTick();
+			fMode = mode;
 			_Show(kScreenDisk);
 			break;
+		}
 		case kScreenDisk:
 			if (fMode == R5_INSTALL_ERASE_DISK)
 				_Show(kScreenAccount);
@@ -839,6 +844,8 @@ InstallWindow::_Next()
 			break;
 		case kScreenFailed:
 			// Try again: read the disks again, then check the choices.
+			// The backup is confirmed again for this new attempt.
+			_ClearBackupTick();
 			_ScanDisks();
 			if (_ChosenDisk() == NULL)
 				_Show(kScreenDisk);
@@ -876,6 +883,18 @@ InstallWindow::_Back()
 }
 
 
+/*!	"I have a backup" is for the disk, partition and way of installing
+	that were shown when it was ticked: another choice, Change and Try
+	again clear it.
+*/
+void
+InstallWindow::_ClearBackupTick()
+{
+	fBackupTick->SetValue(B_CONTROL_OFF);
+	_UpdateNextButton();
+}
+
+
 // #pragma mark - Disks and partitions
 
 
@@ -896,10 +915,15 @@ InstallWindow::_ScanDisks()
 		fSourceDevice = device.ID();
 	}
 
-	// A choice whose disk or partition is gone is cleared.
-	if (fChosenDisk >= 0 && fDisks.DiskWithID(fChosenDisk) == NULL)
+	// A choice whose disk or partition is gone is cleared, and with it the
+	// backup tick.
+	if (fChosenDisk >= 0 && fDisks.DiskWithID(fChosenDisk) == NULL) {
 		fChosenDisk = -1;
+		fBackupTick->SetValue(B_CONTROL_OFF);
+	}
 	if (_ChosenPartition() == NULL) {
+		if (fChosenPartition >= 0 || fChosenOffset >= 0)
+			fBackupTick->SetValue(B_CONTROL_OFF);
 		fChosenPartition = -1;
 		fChosenOffset = -1;
 	}
@@ -1947,6 +1971,7 @@ InstallWindow::MessageReceived(BMessage* message)
 				fChosenDisk = id;
 				fChosenPartition = -1;
 				fChosenOffset = -1;
+				_ClearBackupTick();
 			}
 			_UpdateNextButton();
 			break;
@@ -1958,8 +1983,12 @@ InstallWindow::MessageReceived(BMessage* message)
 				? disk->partitions.ItemAt(message->GetInt32("index", -1))
 				: NULL;
 			if (partition != NULL && partition->selectable) {
-				fChosenPartition = partition->freeSpace ? -1 : partition->id;
-				fChosenOffset = partition->freeSpace ? partition->offset : -1;
+				partition_id chosen = partition->freeSpace ? -1 : partition->id;
+				off_t offset = partition->freeSpace ? partition->offset : -1;
+				if (chosen != fChosenPartition || offset != fChosenOffset)
+					_ClearBackupTick();
+				fChosenPartition = chosen;
+				fChosenOffset = offset;
 			}
 			_UpdateNextButton();
 			break;
@@ -1974,6 +2003,8 @@ InstallWindow::MessageReceived(BMessage* message)
 			PostMessage(B_QUIT_REQUESTED);
 			break;
 		case kMsgChange:
+			// "Change" leads to another choice: the tick was for this one.
+			_ClearBackupTick();
 			_Show(message->GetInt32("screen", kScreenHow));
 			break;
 		case kMsgNameChanged:

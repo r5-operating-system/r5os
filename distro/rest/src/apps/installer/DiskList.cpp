@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -16,9 +17,12 @@
 
 #include <Bitmap.h>
 #include <Catalog.h>
+#include <Directory.h>
 #include <DiskDevice.h>
 #include <DiskDeviceRoster.h>
 #include <DiskDeviceTypes.h>
+#include <Entry.h>
+#include <File.h>
 #include <Partition.h>
 #include <PartitioningInfo.h>
 #include <Path.h>
@@ -180,6 +184,99 @@ is_other_system_type(const char* type)
 
 
 bool
+install_is_haiku_loader(const char* path)
+{
+	static const char kMark[] = "Haiku Boot Loader";
+	const size_t markLength = sizeof(kMark) - 1;
+	BFile file(path, B_READ_ONLY);
+	if (file.InitCheck() != B_OK)
+		return false;
+	// Read in blocks; the last bytes of a block stay in front of the next,
+	// so a mark across two blocks is found too.
+	char buffer[64 * 1024];
+	size_t kept = 0;
+	while (true) {
+		ssize_t bytesRead = file.Read(buffer + kept, sizeof(buffer) - kept);
+		if (bytesRead <= 0)
+			return false;
+		size_t length = kept + bytesRead;
+		for (size_t i = 0; i + markLength <= length; i++) {
+			if (memcmp(buffer + i, kMark, markLength) == 0)
+				return true;
+		}
+		kept = std::min(length, markLength - 1);
+		memmove(buffer, buffer + length - kept, kept);
+	}
+}
+
+
+bool
+install_esp_has_other_system(const char* mountPoint, bool* windows)
+{
+	if (windows != NULL)
+		*windows = false;
+	bool other = false;
+	BPath efiPath(mountPoint, "EFI");
+	BDirectory efi(efiPath.Path());
+	if (efi.InitCheck() != B_OK)
+		return false;
+	BEntry entry;
+	while (efi.GetNextEntry(&entry) == B_OK) {
+		char name[B_FILE_NAME_LENGTH];
+		if (entry.GetName(name) != B_OK || !entry.IsDirectory())
+			continue;
+		// FAT ignores case: "BOOT", "Boot".
+		if (strcasecmp(name, "BOOT") == 0)
+			continue;
+		other = true;
+		if (strcasecmp(name, "Microsoft") == 0 && windows != NULL)
+			*windows = true;
+	}
+	// The fallback loaders, one per architecture (BOOTX64.EFI, BOOTAA64.EFI,
+	// ...); the kept ones have an "_" (BOOTX64_old.EFI).
+	BPath bootPath(efiPath.Path(), "BOOT");
+	BDirectory boot(bootPath.Path());
+	while (!other && boot.InitCheck() == B_OK
+		&& boot.GetNextEntry(&entry) == B_OK) {
+		char name[B_FILE_NAME_LENGTH];
+		if (entry.GetName(name) != B_OK || !entry.IsFile())
+			continue;
+		size_t length = strlen(name);
+		if (length < 8 || strncasecmp(name, "BOOT", 4) != 0
+			|| strcasecmp(name + length - 4, ".EFI") != 0
+			|| strchr(name, '_') != NULL) {
+			continue;
+		}
+		BPath loader(bootPath.Path(), name);
+		if (!install_is_haiku_loader(loader.Path()))
+			other = true;
+	}
+	return other;
+}
+
+
+/*!	The EFI partition's start files, when it is mounted already. The scan
+	does not mount it: a mount is a device update, and every device update
+	scans again. The worker mounts it before it writes
+	(WorkerThread::_PreparePartition()).
+*/
+static bool
+mounted_esp_has_other_system(BDiskDevice& device, bool* windows)
+{
+	if (windows != NULL)
+		*windows = false;
+	partition_id espID = install_find_esp(device);
+	BPartition* esp = espID >= 0 ? device.FindDescendant(espID) : NULL;
+	BPath mountPoint;
+	if (esp == NULL || !esp->IsMounted()
+		|| esp->GetMountPoint(&mountPoint) != B_OK) {
+		return false;
+	}
+	return install_esp_has_other_system(mountPoint.Path(), windows);
+}
+
+
+bool
 install_has_other_system(BDiskDevice& device)
 {
 	for (int32 i = 0; i < device.CountChildren(); i++) {
@@ -187,7 +284,7 @@ install_has_other_system(BDiskDevice& device)
 		if (is_other_system_type(child->Type()) || mounted_windows(child))
 			return true;
 	}
-	return false;
+	return mounted_esp_has_other_system(device, NULL);
 }
 
 
@@ -424,6 +521,9 @@ DiskList::Scan(float iconSide)
 				largestNTFS = child;
 		}
 		if (msSystem && (largestNTFS != NULL || lockedWindows != NULL))
+			disk->hasWindows = true;
+		bool espWindows = false;
+		if (mounted_esp_has_other_system(device, &espWindows) && espWindows)
 			disk->hasWindows = true;
 		if (largestNTFS == NULL && disk->hasWindows)
 			largestNTFS = lockedWindows;

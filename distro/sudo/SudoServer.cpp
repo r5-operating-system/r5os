@@ -57,28 +57,6 @@ namespace {
 
 
 static bool
-user_in_admin_group(const char* userName)
-{
-	if (userName == NULL || userName[0] == '\0')
-		return false;
-
-	struct group entry;
-	struct group* adminGroup = NULL;
-	char buffer[4096];
-	if (getgrnam_r("admin", &entry, buffer, sizeof(buffer), &adminGroup) != 0
-		|| adminGroup == NULL || adminGroup->gr_mem == NULL) {
-		return false;
-	}
-
-	for (int32 i = 0; adminGroup->gr_mem[i] != NULL; i++) {
-		if (strcmp(adminGroup->gr_mem[i], userName) == 0)
-			return true;
-	}
-	return false;
-}
-
-
-static bool
 is_safe_env_var(const char* entry)
 {
 	if (entry == NULL)
@@ -462,6 +440,26 @@ install_account_in(int etcFd, const char* login, const char* realName,
 	const char* password, BString& error);
 
 
+// The password inside the request: its bytes are wiped where the message
+// keeps them, then the field goes. RemoveName() alone frees the bytes
+// without wiping them. The installer and the key store do the same
+// (install_wipe_password(), wipe_message_raw_field()).
+static void
+remove_password(BMessage* request)
+{
+	const void* data = NULL;
+	ssize_t size = 0;
+	for (int32 i = 0; request->FindData("password", B_STRING_TYPE, i, &data,
+			&size) == B_OK; i++) {
+		if (data != NULL && size > 0) {
+			BSecurityKit::BSecureBuffer::WipeMemory(const_cast<void*>(data),
+				(size_t)size);
+		}
+	}
+	request->RemoveName("password");
+}
+
+
 static status_t
 handle_install_account(const char* targetRoot, const char* login,
 	const char* realName, const char* password, BString& error)
@@ -766,15 +764,19 @@ private:
 		BMessage* reply)
 	{
 		if (request->what == kMsgSudoInstallAccount) {
-			if (!r5_admin_sender_elevated(sender)) {
-				request->RemoveName("password");
+			// The installer runs only as uid 0, from the welcome screen of
+			// the installation media (WorkerThread::_PerformR5Install()
+			// refuses any other uid), so only uid 0 may ask; an elevated
+			// administrator of a desktop is not the installer.
+			if (sender.uid != 0) {
+				remove_password(request);
 				reply->AddInt32("status", B_NOT_ALLOWED);
 				reply->AddString("error",
-					"Only an administrator can install R5 Operating System.");
+					"Only the installer can install R5 Operating System.");
 				return;
 			}
 			BString password(request->GetString("password", ""));
-			request->RemoveName("password");
+			remove_password(request);
 			BString error;
 			status_t status = handle_install_account(
 				request->GetString("target", NULL),
@@ -790,6 +792,7 @@ private:
 		}
 
 		if (request->what != kMsgSudoCheck && request->what != kMsgSudoRun) {
+			remove_password(request);
 			reply->AddInt32("status", B_BAD_VALUE);
 			return;
 		}
@@ -810,7 +813,7 @@ private:
 			if (getpwuid_r(sender.uid, &entry, buf, sizeof(buf), &pwd) == 0
 				&& pwd != NULL && pwd->pw_name != NULL) {
 				callerName = pwd->pw_name;
-				allowed = user_in_admin_group(callerName.String());
+				allowed = r5_admin_in_admin_group(callerName.String());
 			}
 		}
 
@@ -830,7 +833,7 @@ private:
 		request->FindString("password", &password);
 		BString passwordCopy(password != NULL ? password : "");
 		// Wipe password from request immediately.
-		request->RemoveName("password");
+		remove_password(request);
 
 		const char* cmdName = request->GetString("argv", 0,
 			request->GetBool("loginShell", false) ? "-i"

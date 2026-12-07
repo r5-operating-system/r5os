@@ -15,9 +15,10 @@
 #include <File.h>
 #include <FindDirectory.h>
 #include <Message.h>
+#include <R5Admin.h>
+#include <String.h>
 
 
-static const char* kSessionFile = "/boot/system/settings/r5-desktop-session";
 static const char* kRelativePath = "Media/bluetooth_audio";
 
 
@@ -35,25 +36,16 @@ status_t
 bluetooth_audio_session_settings_path(BPath& path)
 {
 	if (geteuid() == 0) {
-		FILE* file = fopen(kSessionFile, "r");
-		if (file != NULL) {
-			char name[64];
-			name[0] = '\0';
-			bool read = fgets(name, sizeof(name), file) != NULL;
-			fclose(file);
-			size_t length = read ? strlen(name) : 0;
-			while (length > 0 && (name[length - 1] == '\n'
-					|| name[length - 1] == '\r' || name[length - 1] == ' '))
-				name[--length] = '\0';
-			struct passwd* account = length > 0 ? getpwnam(name) : NULL;
-			if (account != NULL && account->pw_dir != NULL
-				&& account->pw_dir[0] == '/') {
-				status_t status = path.SetTo(account->pw_dir,
-					"config/settings");
-				if (status == B_OK)
-					status = path.Append(kRelativePath);
-				return status;
-			}
+		// Login's root-owned session file (libr5admin.so)
+		BString name;
+		struct passwd* account = r5_admin_active_session(name) == B_OK
+			? getpwnam(name.String()) : NULL;
+		if (account != NULL && account->pw_dir != NULL
+			&& account->pw_dir[0] == '/') {
+			status_t status = path.SetTo(account->pw_dir, "config/settings");
+			if (status == B_OK)
+				status = path.Append(kRelativePath);
+			return status;
 		}
 	}
 	return bluetooth_audio_own_settings_path(path);

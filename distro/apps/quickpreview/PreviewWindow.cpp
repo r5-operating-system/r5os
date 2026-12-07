@@ -33,6 +33,7 @@
 #include <NodeInfo.h>
 #include <Path.h>
 #include <R5Icons.h>
+#include <R5UI.h>
 #include <Roster.h>
 #include <ScrollView.h>
 #include <StringFormat.h>
@@ -102,20 +103,6 @@ join_details(const BString& a, const BString& b)
 	if (b.IsEmpty())
 		return a;
 	return BString(a) << " · " << b;
-}
-
-
-static BString
-length_string(bigtime_t length)
-{
-	int64 seconds = (length + 500000) / 1000000;
-	BString text;
-	if (seconds >= 3600) {
-		text.SetToFormat("%" B_PRId64 ":%02d:%02d", seconds / 3600,
-			(int)(seconds / 60 % 60), (int)(seconds % 60));
-	} else
-		text.SetToFormat("%d:%02d", (int)(seconds / 60), (int)(seconds % 60));
-	return text;
 }
 
 
@@ -522,9 +509,10 @@ PreviewWindow::QuitRequested()
 		&& path.Append(kSettingsName) == B_OK) {
 		BMessage settings;
 		settings.AddRect("frame", Frame());
-		BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-		if (file.InitCheck() == B_OK)
-			settings.Flatten(&file);
+		// written beside it and renamed: a crash never leaves half a file
+		BMallocIO buffer;
+		if (settings.Flatten(&buffer) == B_OK)
+			r5_replace_file(path.Path(), buffer.Buffer(), buffer.BufferLength());
 	}
 
 	// The application itself is quitting: it asks from its own thread.
@@ -913,8 +901,11 @@ PreviewWindow::_Loaded(BMessage* message)
 			<< message->GetInt32("height", 0);
 	}
 	int64 length;
-	if (message->FindInt64("length", &length) == B_OK)
-		details = join_details(details, length_string(length));
+	if (message->FindInt64("length", &length) == B_OK) {
+		char lengthText[32];
+		details = join_details(details, r5_media_length_string(length,
+			lengthText, sizeof(lengthText)));
+	}
 	int32 pages;
 	if (message->FindInt32("pages", &pages) == B_OK) {
 		details = join_details(details, plural(

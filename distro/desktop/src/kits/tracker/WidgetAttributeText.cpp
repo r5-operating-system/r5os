@@ -1112,7 +1112,7 @@ SizeAttributeText::FitValue(BString* outString, const BPoseView* poseView)
 		if (fModel->IsDirectory() && fFolderState == kFolderSizeCounting)
 			*outString = B_UTF8_ELLIPSIS;
 		else if (fModel->IsDirectory() && !fModel->IsVolume())
-			*outString = "â";
+			*outString = "–";
 		else
 			*outString = "-";
 		fTruncatedWidth = poseView->StringWidth(outString->String());
