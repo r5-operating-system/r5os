@@ -11,10 +11,21 @@
 #include <Message.h>
 #include <Server.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Admin.h>
+// SPDX-SnippetEnd
+
 
 class BPartition;
 class BPath;
 class NetworkShares;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class ArchiveMounts;
+// SPDX-SnippetEnd
 
 
 enum mount_mode {
@@ -62,6 +73,21 @@ private:
 	static	bool				_SuggestMountFlags(const BPartition* partition,
 									uint32* _flags);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+			void				_WatchSessions();
+			void				_UpdateVolumeOwners();
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	static	void				_AdminRequest(BMessage* request,
+									const r5_admin_sender& sender,
+									BMessage* reply, void* cookie);
+	// SPDX-SnippetEnd
+
 		friend class MountVisitor;
 
 private:
@@ -73,6 +99,13 @@ private:
 			BMessage			fSettings;
 
 			NetworkShares*		fNetworkShares;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+			ArchiveMounts*		fArchiveMounts;
+			port_id				fAdminPort;
+	// SPDX-SnippetEnd
 };
 
 

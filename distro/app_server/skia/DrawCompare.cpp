@@ -38,7 +38,10 @@ class CompareTarget : public SkiaTarget {
 public:
 	CompareTarget(SkiaGpu* gpu, int32 width, int32 height)
 		:
-		SkiaTarget(gpu),
+		// 7 Dec 2026 (Skia CPU): Skia as the windows draw, raster on a CPU
+		// device
+		SkiaTarget(gpu, gpu != NULL && gpu->OnCpu()
+			&& SkiaDrawingEngine::Raster()),
 		fPixelWidth(width),
 		fPixelHeight(height),
 		fPixels((uint8*)calloc(width * height, 4)),
@@ -73,6 +76,22 @@ public:
 	}
 
 	virtual void DeliveryFailed(void* cookie) {}
+
+	// 7 Dec 2026 (Skia CPU): the raster surface's pixels, as a run's
+	// delivery of all of it
+	virtual void RasterFinish()
+	{
+		SkPixmap pixmap;
+		if (Surface() == NULL || !Surface()->peekPixels(&pixmap))
+			return;
+		clipping_rect frame;
+		frame.left = 0;
+		frame.top = 0;
+		frame.right = pixmap.width() - 1;
+		frame.bottom = pixmap.height() - 1;
+		Deliver(this, BRegion(), frame, (const uint8*)pixmap.addr(),
+			pixmap.rowBytes());
+	}
 
 	const uint8* Pixels() const { return fPixels; }
 	bool Got() const { return fGot; }

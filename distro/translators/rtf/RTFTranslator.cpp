@@ -10,6 +10,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5 (Writan review 6.5): new(std::nothrow).
+#include <new>
+// SPDX-SnippetEnd
+
 #include <Catalog.h>
 
 #include "ConfigView.h"
@@ -139,12 +146,18 @@ static const translation_format sOutputFormats[] = {
 RTFTranslator::RTFTranslator()
 {
 	char info[256];
-	sprintf(info, B_TRANSLATE("Rich Text Format translator v%d.%d.%d %s"),
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Review 3.14: a long translation is cut, not written past the end.
+	snprintf(info, sizeof(info),
+		B_TRANSLATE("Rich Text Format translator v%d.%d.%d %s"),
 		static_cast<int>(B_TRANSLATION_MAJOR_VERSION(RTF_TRANSLATOR_VERSION)),
 		static_cast<int>(B_TRANSLATION_MINOR_VERSION(RTF_TRANSLATOR_VERSION)),
 		static_cast<int>(B_TRANSLATION_REVISION_VERSION(
 			RTF_TRANSLATOR_VERSION)),
 		__DATE__);
+	// SPDX-SnippetEnd
 
 	fInfo = strdup(info);
 }
@@ -191,6 +204,13 @@ RTFTranslator::InputFormats(int32 *_outCount) const
 const translation_format *
 RTFTranslator::OutputFormats(int32 *_outCount) const
 {
+	// Review 3.9
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (_outCount == NULL)
+		return NULL;
+	// SPDX-SnippetEnd
 	*_outCount = sizeof(sOutputFormats) / sizeof(translation_format);
 	return sOutputFormats;
 }
@@ -222,11 +242,39 @@ is_styled_text(BPositionIO* stream)
 }
 
 
+/*!	Review 4.21: a file that is not text, such as a picture, a PDF or a
+	program, is not offered as plain text. Its first 4 KB hold no NUL and
+	no control character other than a tab, a line break or a form feed.
+*/
+static bool
+is_plain_text(BPositionIO* stream)
+{
+	uint8 buffer[4096];
+	stream->Seek(0, SEEK_SET);
+	ssize_t read = stream->Read(buffer, sizeof(buffer));
+	stream->Seek(0, SEEK_SET);
+	if (read < 0)
+		return false;
+	if (read >= 5 && memcmp(buffer, "%PDF-", 5) == 0)
+		return false;
+	for (ssize_t i = 0; i < read; i++) {
+		uint8 c = buffer[i];
+		if ((c < 0x20 && c != '\t' && c != '\n' && c != '\r' && c != '\f')
+			|| c == 0x7f)
+			return false;
+	}
+	return true;
+}
+
+
 status_t
 RTFTranslator::Identify(BPositionIO *stream,
 	const translation_format *format, BMessage *ioExtension,
 	translator_info *info, uint32 outType)
 {
+	// Review 3.9
+	if (stream == NULL || info == NULL)
+		return B_BAD_VALUE;
 	if (!outType)
 		outType = B_TRANSLATOR_TEXT;
 	else if (outType != B_TRANSLATOR_TEXT && outType != B_STYLED_TEXT_FORMAT
@@ -262,17 +310,18 @@ RTFTranslator::Identify(BPositionIO *stream,
 		info->type = B_STYLED_TEXT_FORMAT;
 		info->quality = STXT_IN_QUALITY;
 		info->capability = STXT_IN_CAPABILITY;
-		strlcpy(info->name, B_TRANSLATE("Be style text file"),
+		strlcpy(info->name, B_TRANSLATE("Be styled text file"),
 			sizeof(info->name));
 		strcpy(info->MIME, "text/x-vnd.Be-stxt");
-	} else {
+	} else if (is_plain_text(stream)) {
 		info->type = B_TRANSLATOR_TEXT;
 		info->quality = TEXT_IN_QUALITY;
 		info->capability = TEXT_IN_CAPABILITY;
 		strlcpy(info->name, B_TRANSLATE("Plain text file"),
 			sizeof(info->name));
 		strcpy(info->MIME, "text/plain");
-	}
+	} else
+		return B_NO_TRANSLATOR;
 	return B_OK;
 }
 
@@ -342,7 +391,12 @@ RTFTranslator::MakeConfigurationView(BMessage *ioExtension, BView **_view,
 	if (_view == NULL || _extent == NULL)
 		return B_BAD_VALUE;
 
-	BView *view = new ConfigView(BRect(0, 0, 225, 175));
+	// Review 6.5: no exception when memory runs out.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	BView *view = new(std::nothrow) ConfigView(BRect(0, 0, 225, 175));
+	// SPDX-SnippetEnd
 	if (view == NULL)
 		return BTranslator::MakeConfigurationView(ioExtension, _view, _extent);
 
@@ -361,6 +415,10 @@ make_nth_translator(int32 n, image_id you, uint32 flags, ...)
 	if (n != 0)
 		return NULL;
 
-	return new RTFTranslator();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return new(std::nothrow) RTFTranslator();
+	// SPDX-SnippetEnd
 }
 

@@ -8,7 +8,10 @@
 
 #include <SettingsWindow.h>
 
+#include "AutoCorrect.h"
 #include "Preferences.h"
+
+#include <vector>
 
 
 class BButton;
@@ -57,6 +60,8 @@ private:
 			BButton*			fAdd;
 			BButton*			fDelete;
 			BColumnListView*	fList;
+			std::vector<AutoCorrectEntry> fShownList;
+				// Review 5.9: what the list shows, filled only when it changes
 };
 
 

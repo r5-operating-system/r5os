@@ -69,7 +69,10 @@ main(int argc, char** argv)
 			BDocumentKit::character_attributes attributes;
 			BDocumentKit::default_character_attributes(&attributes);
 			BDocumentKit::BDocument document(setup, attributes);
-			status = rtf_to_document(header, document);
+			// Review 6.5: the document and the write are checked.
+			status = document.InitCheck();
+			if (status == B_OK)
+				status = rtf_to_document(header, document);
 			if (status != B_OK) {
 				result = 1;
 				continue;
@@ -81,7 +84,8 @@ main(int argc, char** argv)
 			document.GetText(range, &text);
 			text.ReplaceAll("\xe2\x80\xa8", "\n");
 			text << '\n';
-			output.Write(text.String(), text.Length());
+			if (output.Write(text.String(), text.Length()) != text.Length())
+				result = 1;
 			// SPDX-SnippetEnd
 		}
 

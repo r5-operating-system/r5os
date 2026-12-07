@@ -13,6 +13,7 @@
 #include <ByteOrder.h>
 #include <DataIO.h>
 #include <String.h>
+#include <TextEncoding.h>
 
 #include <document/ContentsBlock.h>
 #include <document/DocumentLimits.h>
@@ -146,30 +147,186 @@ is_utf8(const char* text, int32 length)
 }
 
 
-// Decodes the next code point of UTF-8 text; returns its byte length.
+/*!	Decodes the next code point of UTF-8 text; returns its byte length.
+	Review 4.21: a byte that does not start a complete, shortest sequence
+	is U+FFFD on its own, so the ASCII after it is not eaten.
+*/
 static int32
 next_code_point(const char* text, int32 length, uint32* _c)
 {
 	const uint8* b = (const uint8*)text;
-	if (b[0] < 0x80 || length < 2) {
+	if (b[0] < 0x80) {
 		*_c = b[0];
 		return 1;
 	}
+	int32 size;
+	uint32 c;
+	uint32 minimum;
 	if ((b[0] & 0xe0) == 0xc0) {
-		*_c = ((b[0] & 0x1f) << 6) | (b[1] & 0x3f);
-		return 2;
+		size = 2;
+		c = b[0] & 0x1f;
+		minimum = 0x80;
+	} else if ((b[0] & 0xf0) == 0xe0) {
+		size = 3;
+		c = b[0] & 0x0f;
+		minimum = 0x800;
+	} else if ((b[0] & 0xf8) == 0xf0) {
+		size = 4;
+		c = b[0] & 0x07;
+		minimum = 0x10000;
+	} else {
+		*_c = 0xfffd;
+		return 1;
 	}
-	if ((b[0] & 0xf0) == 0xe0 && length >= 3) {
-		*_c = ((b[0] & 0x0f) << 12) | ((b[1] & 0x3f) << 6) | (b[2] & 0x3f);
-		return 3;
+	if (size > length) {
+		*_c = 0xfffd;
+		return 1;
 	}
-	if (length >= 4) {
-		*_c = ((b[0] & 0x07) << 18) | ((b[1] & 0x3f) << 12)
-			| ((b[2] & 0x3f) << 6) | (b[3] & 0x3f);
-		return 4;
+	for (int32 k = 1; k < size; k++) {
+		if ((b[k] & 0xc0) != 0x80) {
+			*_c = 0xfffd;
+			return 1;
+		}
+		c = (c << 6) | (b[k] & 0x3f);
 	}
-	*_c = b[0];
-	return 1;
+	if (c < minimum || c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff))
+		c = 0xfffd;
+	*_c = c;
+	return size;
+}
+
+
+static bool
+is_ascii(const char* text, int32 length)
+{
+	for (int32 i = 0; i < length; i++) {
+		if ((uint8)text[i] >= 0x80)
+			return false;
+	}
+	return true;
+}
+
+
+/*!	Review 4.21: the code page of a font's \fcharsetN. ANSI and the
+	default take the code page of the document (\ansicpgN).
+*/
+static int32
+charset_code_page(int32 charset, int32 documentCodePage)
+{
+	switch (charset) {
+		case 77:
+			return 10000;
+		case 128:
+			return 932;
+		case 129:
+			return 949;
+		case 130:
+			return 1361;
+		case 134:
+			return 936;
+		case 136:
+			return 950;
+		case 161:
+			return 1253;
+		case 162:
+			return 1254;
+		case 163:
+			return 1258;
+		case 177:
+			return 1255;
+		case 178:
+			return 1256;
+		case 186:
+			return 1257;
+		case 204:
+			return 1251;
+		case 222:
+			return 874;
+		case 238:
+			return 1250;
+		case 254:
+			return 437;
+		case 255:
+			return 850;
+		default:
+			return documentCodePage;
+	}
+}
+
+
+/*!	Review 4.21: bytes in a Windows or Mac code page (\ansicpgN,
+	\fcharsetN, \cpgN) to UTF-8, through the converters of the Locale
+	Kit. Code page 1252, and one the system does not know, use the table
+	above; 65001 is UTF-8.
+*/
+static void
+decode_code_page(int32 codePage, const char* bytes, int32 length,
+	BString& out)
+{
+	if (length <= 0)
+		return;
+	if (codePage == 65001) {
+		for (int32 i = 0; i < length;) {
+			uint32 c;
+			i += next_code_point(bytes + i, length - i, &c);
+			append_code_point(out, c);
+		}
+		return;
+	}
+	if (codePage != 1252 && codePage > 0) {
+		static const struct { int32 codePage; const char* name; } kMac[] = {
+			{ 10000, "macintosh" }, { 10006, "x-mac-greek" },
+			{ 10007, "x-mac-cyrillic" }, { 10029, "x-mac-centraleurroman" },
+			{ 10081, "x-mac-turkish" }
+		};
+		BString names[3];
+		for (size_t i = 0; i < sizeof(kMac) / sizeof(kMac[0]); i++) {
+			if (kMac[i].codePage == codePage)
+				names[0] = kMac[i].name;
+		}
+		if (names[0].IsEmpty()) {
+			names[0].SetToFormat("windows-%" B_PRId32, codePage);
+			names[1].SetToFormat("cp%" B_PRId32, codePage);
+			names[2].SetToFormat("ibm-%" B_PRId32, codePage);
+		}
+		// At most three bytes of UTF-8 for each byte, U+FFFD included.
+		std::vector<char> buffer((size_t)length * 3 + 4);
+		for (int32 n = 0; n < 3 && !names[n].IsEmpty(); n++) {
+			BPrivate::BTextEncoding encoding(names[n]);
+			// Check of round 8, N12: on until every byte is read. Decode()
+			// flushes, so a first byte of two at the end is an error, but
+			// what came before it is still given back; a converter the
+			// system does not have gives back nothing.
+			size_t done = 0;
+			bool known = false;
+			bool cut = false;
+			while (done < (size_t)length) {
+				size_t inputLength = length - done;
+				size_t outputLength = buffer.size();
+				status_t status = encoding.Decode(bytes + done, inputLength,
+					&buffer[0], outputLength);
+				if (inputLength == 0 && outputLength == 0) {
+					cut = known;
+					break;
+				}
+				known = true;
+				out.Append(&buffer[0], outputLength);
+				done += inputLength;
+				if (status != B_OK) {
+					cut = true;
+					break;
+				}
+			}
+			if (!known)
+				continue;
+			// A first byte of two at the end has no character.
+			if (cut || done < (size_t)length)
+				append_code_point(out, 0xfffd);
+			return;
+		}
+	}
+	for (int32 i = 0; i < length; i++)
+		append_code_point(out, code_page_1252((uint8)bytes[i]));
 }
 
 
@@ -185,6 +342,8 @@ struct ReadState {
 	int32					unicodeSkip;
 	bool					skipResult;
 		// in a field whose result is made again: its {\fldrslt}
+	int32					codePage;
+		// of the font: \fcharsetN, or the document's \ansicpgN
 };
 
 
@@ -215,6 +374,10 @@ private:
 			void				_ReadInfo();
 			void				_Append(const BString& text);
 			void				_AppendCodePoint(uint32 c);
+			void				_FlushBytes();
+			int32				_FontCodePage(int32 font);
+			void				_ReadColors();
+			rgb_color			_Color(int32 index) const;
 			void				_EndParagraph();
 			bool				_Skipping();
 			BFlow*				_ParagraphFlow();
@@ -241,6 +404,16 @@ private:
 			int32				fDefaultFont;
 			int32				fSkip;
 			uint32				fPendingHigh;	// of a \u pair
+			// Review 4.21: the code pages, and the \' bytes and text not
+			// decoded yet: a character may have two bytes.
+			int32				fAnsiCodePage;
+			// Check of round 8, N35: no \ansicpg, \mac, \pc or \pca.
+			bool				fRawUtf8;
+			std::map<int32, int32> fFontCodePages;
+			BString				fBytes;
+			int32				fBytesCodePage;
+			// Review 5.12: the colour table, read once.
+			std::vector<rgb_color> fColors;
 			page_setup			fPage;
 
 			// A table being read: the cells of the rows so far, and how
@@ -277,24 +450,148 @@ private:
 
 //! The text of a group and its groups: a field instruction. Its switches
 //! are written \\h; a lone \h is taken too.
+/*!	The text of a small group (the information, a bookmark, a font name):
+	a \u with the fallback that \uc says to skip, \' and the escaped
+	\\, \{ and \}.
+*/
+struct GroupDecoder {
+	uint32	pendingHigh;
+	int32	unicodeSkip;
+	int32	skip;
+	// Review 4.21: \' bytes, and raw text, in the code page of the
+	// document or the font. The bytes are kept until other text or a
+	// command: a character may have two (Japanese, Chinese, Korean).
+	int32	codePage;
+	BString	bytes;
+	// Check of round 8, N35: raw bytes that happen to be valid UTF-8 are
+	// taken as UTF-8 only when the file names no code page (older files).
+	bool	rawUtf8;
+
+	GroupDecoder(int32 codePage = 1252, bool rawUtf8 = true)
+		:
+		pendingHigh(0),
+		unicodeSkip(1),
+		skip(0),
+		codePage(codePage),
+		rawUtf8(rawUtf8)
+	{
+	}
+
+	//! Adds the bytes not decoded yet; callers end with it.
+	void Flush(BString& text)
+	{
+		if (bytes.IsEmpty())
+			return;
+		decode_code_page(codePage, bytes.String(), bytes.Length(), text);
+		bytes = "";
+	}
+
+	//! Returns false for a command that is not text.
+	bool Command(RTF::Command* command, BString& text)
+	{
+		const char* name = command->Name();
+		// Check of round 8, N34: \, \{ and \} after a \' byte may be the
+		// second byte of a character (Shift-JIS, GBK, Big5).
+		bool escaped = strcmp(name, "\\") == 0 || strcmp(name, "{") == 0
+			|| strcmp(name, "}") == 0;
+		if (escaped && !bytes.IsEmpty() && skip <= 0) {
+			pendingHigh = 0;
+			bytes << name[0];
+			return true;
+		}
+		if (strcmp(name, "'") != 0)
+			Flush(text);
+		if (strcmp(name, "u") == 0 && command->HasOption()) {
+			uint32 c;
+			if (join_utf16(&pendingHigh, command->Option(), &c))
+				append_code_point(text, c);
+			skip = unicodeSkip;
+			return true;
+		}
+		if (strcmp(name, "uc") == 0) {
+			unicodeSkip = command->HasOption() ? command->Option() : 1;
+			return true;
+		}
+		bool hex = strcmp(name, "'") == 0;
+		bool symbol = hex || strcmp(name, "\\") == 0
+			|| strcmp(name, "{") == 0 || strcmp(name, "}") == 0;
+		if (!symbol)
+			return false;
+		if (skip > 0) {
+			skip--;
+			return true;
+		}
+		pendingHigh = 0;
+		if (!hex)
+			text << name;
+		else if (command->HasOption() && command->Option() > 0
+			&& command->Option() < 256)
+			bytes << (char)command->Option();
+		return true;
+	}
+
+	void Text(const char* string, BString& text)
+	{
+		int32 length = strlen(string);
+		bool ascii = is_ascii(string, length);
+		// Bytes in the code page; ASCII goes on after a \' byte, which
+		// may be the first of two. Valid UTF-8 is taken as UTF-8.
+		if (codePage != 65001 && ((ascii && !bytes.IsEmpty())
+				|| (!ascii && (!rawUtf8 || !is_utf8(string, length))))) {
+			for (int32 i = 0; i < length; i++) {
+				if (skip > 0) {
+					skip--;
+					continue;
+				}
+				pendingHigh = 0;
+				bytes.Append(string + i, 1);
+			}
+			return;
+		}
+		Flush(text);
+		for (int32 i = 0; i < length;) {
+			uint32 c;
+			i += next_code_point(string + i, length - i, &c);
+			if (skip > 0)
+				skip--;
+			else {
+				pendingHigh = 0;
+				append_code_point(text, c);
+			}
+		}
+	}
+};
+
+
 static void
-field_instruction(RTF::Group* group, BString* text)
+field_instruction(RTF::Group* group, BString* text,
+	GroupDecoder& decoder)
 {
 	for (uint32 i = 0; i < group->CountElements(); i++) {
 		RTF::Element* element = group->ElementAt(i);
 		if (RTF::Text* part = dynamic_cast<RTF::Text*>(element))
-			*text << part->String();
+			decoder.Text(part->String(), *text);
 		else if (RTF::Group* inner = dynamic_cast<RTF::Group*>(element))
-			field_instruction(inner, text);
+			field_instruction(inner, text, decoder);
 		else if (RTF::Command* command
 				= dynamic_cast<RTF::Command*>(element)) {
 			const char* name = command->Name();
-			if (strcmp(name, "\\") == 0)
-				*text << '\\';
-			else if (strlen(name) == 1 && isalpha((uint8)name[0]))
+			if (decoder.Command(command, *text))
+				continue;
+			if (strlen(name) == 1 && isalpha((uint8)name[0]))
 				*text << '\\' << name << ' ';
 		}
 	}
+}
+
+
+static void
+field_instruction(RTF::Group* group, BString* text, int32 codePage,
+	bool rawUtf8)
+{
+	GroupDecoder decoder(codePage, rawUtf8);
+	field_instruction(group, text, decoder);
+	decoder.Flush(*text);
 }
 
 
@@ -350,9 +647,16 @@ field_argument(const BString& instruction)
 	int32 quote = instruction.FindFirst('"');
 	BString argument;
 	if (quote >= 0) {
-		int32 end = instruction.FindFirst('"', quote + 1);
-		instruction.CopyInto(argument, quote + 1,
-			(end >= 0 ? end : instruction.Length()) - quote - 1);
+		// In a field instruction \" is a quote and \\ a backslash.
+		const char* text = instruction.String();
+		for (int32 i = quote + 1; i < instruction.Length(); i++) {
+			if (text[i] == '"')
+				break;
+			if (text[i] == '\\' && (text[i + 1] == '"'
+					|| text[i + 1] == '\\'))
+				i++;
+			argument << text[i];
+		}
 		return argument;
 	}
 	BString rest(instruction);
@@ -385,6 +689,9 @@ DocumentReader::DocumentReader(RTF::Header& header, BDocument& document)
 	fDefaultFont(0),
 	fSkip(0),
 	fPendingHigh(0),
+	fAnsiCodePage(1252),
+	fRawUtf8(true),
+	fBytesCodePage(1252),
 	fRowHeader(false),
 	fCell(NULL),
 	fInTable(false),
@@ -401,6 +708,7 @@ DocumentReader::DocumentReader(RTF::Header& header, BDocument& document)
 	rtf_paragraph_defaults(&fState.paragraph);
 	fState.unicodeSkip = 1;
 	fState.skipResult = false;
+	fState.codePage = 1252;
 	rtf_paragraph_defaults(&fNoteParagraphState);
 	default_page_setup(&fPage, false);
 }
@@ -412,15 +720,36 @@ DocumentReader::Read()
 	if (fDocument.InitCheck() != B_OK)
 		return fDocument.InitCheck();
 
+	// Review 4.21: the code page of the document, \ansicpgN, or \mac,
+	// \pca and \pc of old files.
+	if (RTF::Command* page = Start().FindDefinition("ansicpg")) {
+		if (page->HasOption() && page->Option() > 0) {
+			fAnsiCodePage = page->Option();
+			fRawUtf8 = false;
+		}
+	} else if (Start().FindDefinition("mac") != NULL) {
+		fAnsiCodePage = 10000;
+		fRawUtf8 = false;
+	} else if (Start().FindDefinition("pca") != NULL) {
+		fAnsiCodePage = 850;
+		fRawUtf8 = false;
+	} else if (Start().FindDefinition("pc") != NULL) {
+		fAnsiCodePage = 437;
+		fRawUtf8 = false;
+	}
+	fState.codePage = fAnsiCodePage;
+
 	if (RTF::Group* fonts = Start().FindGroup("fonttbl"))
 		_ReadFonts(fonts);
 	if (RTF::Command* deff = Start().FindDefinition("deff"))
 		fDefaultFont = deff->Option();
+	fState.codePage = _FontCodePage(fDefaultFont);
 	std::map<int32, BString>::iterator font = fFonts.find(fDefaultFont);
 	if (font != fFonts.end()) {
 		strlcpy(fState.text.family, font->second.String(),
 			sizeof(fState.text.family));
 	}
+	_ReadColors();
 	_ReadInfo();
 
 	// Start from one section with one empty paragraph.
@@ -438,6 +767,7 @@ DocumentReader::Read()
 
 	try {
 		Work();
+		_FlushBytes();
 		if (fCell != NULL)
 			_EndCell();
 		if (!fRowCells.empty())
@@ -474,6 +804,7 @@ DocumentReader::_ReadFonts(RTF::Group* group)
 	// Either {\f0\fswiss Arial;}{\f1 Times;} or \f0 Arial;\f1 Times;
 	int32 number = -1;
 	BString name;
+	GroupDecoder decoder(fAnsiCodePage, fRawUtf8);
 	for (uint32 i = 0; i < group->CountElements(); i++) {
 		RTF::Element* element = group->ElementAt(i);
 		if (RTF::Group* child = dynamic_cast<RTF::Group*>(element)) {
@@ -483,14 +814,29 @@ DocumentReader::_ReadFonts(RTF::Group* group)
 			continue;
 		}
 		if (RTF::Command* command = dynamic_cast<RTF::Command*>(element)) {
-			if (strcmp(command->Name(), "f") == 0) {
+			const char* commandName = command->Name();
+			if (strcmp(commandName, "f") == 0) {
+				decoder.Flush(name);
 				number = command->Option();
 				name = "";
-			} else if (strcmp(command->Name(), "'") == 0
-				&& command->HasOption() && command->Option() > 0
-				&& command->Option() < 0x80) {
-				// A hex character, such as the ';' a name may hold.
-				name << static_cast<char>(command->Option());
+				decoder.codePage = fAnsiCodePage;
+			} else if ((strcmp(commandName, "fcharset") == 0
+					|| strcmp(commandName, "cpg") == 0)
+				&& command->HasOption()) {
+				// Review 4.21: the code page of the font's name and text.
+				decoder.Flush(name);
+				int32 option = command->Option();
+				if (strcmp(commandName, "cpg") == 0) {
+					if (option > 0)
+						decoder.codePage = option;
+				} else
+					decoder.codePage = charset_code_page(option, fAnsiCodePage);
+				if (number >= 0)
+					fFontCodePages[number] = decoder.codePage;
+			} else {
+				// A \u, or a hex character such as the ';' a name may
+				// hold.
+				decoder.Command(command, name);
 			}
 			continue;
 		}
@@ -498,15 +844,17 @@ DocumentReader::_ReadFonts(RTF::Group* group)
 		if (text == NULL)
 			continue;
 		if (text->IsDefinitionDelimiter()) {
+			decoder.Flush(name);
 			name.Trim();
 			if (number >= 0 && name.Length() > 0)
 				fFonts[number] = name;
 			number = -1;
 			name = "";
 		} else
-			name << text->String();
+			decoder.Text(text->String(), name);
 	}
 	// A group without the closing ';'
+	decoder.Flush(name);
 	name.Trim();
 	if (number >= 0 && name.Length() > 0 && fFonts.find(number) == fFonts.end())
 		fFonts[number] = name;
@@ -514,24 +862,19 @@ DocumentReader::_ReadFonts(RTF::Group* group)
 
 
 static BString
-group_text(RTF::Group* group)
+group_text(RTF::Group* group, int32 codePage, bool rawUtf8)
 {
 	BString text;
-	uint32 pendingHigh = 0;
+	GroupDecoder decoder(codePage, rawUtf8);
 	for (uint32 i = 0; i < group->CountElements(); i++) {
 		RTF::Element* element = group->ElementAt(i);
 		if (RTF::Text* part = dynamic_cast<RTF::Text*>(element))
-			text << part->String();
+			decoder.Text(part->String(), text);
 		else if (RTF::Command* command
-				= dynamic_cast<RTF::Command*>(element)) {
-			uint32 c;
-			if (strcmp(command->Name(), "u") == 0 && command->HasOption()) {
-				if (join_utf16(&pendingHigh, command->Option(), &c))
-					append_code_point(text, c);
-			} else if (strcmp(command->Name(), "'") == 0)
-				append_code_point(text, code_page_1252(command->Option()));
-		}
+				= dynamic_cast<RTF::Command*>(element))
+			decoder.Command(command, text);
 	}
+	decoder.Flush(text);
 	text.Trim();
 	return text;
 }
@@ -548,9 +891,12 @@ DocumentReader::_ReadInfo()
 		if (child == NULL || child->Name() == NULL)
 			continue;
 		if (strcmp(child->Name(), "title") == 0)
-			fDocument.SetTitle(group_text(child).String());
-		else if (strcmp(child->Name(), "author") == 0)
-			fDocument.SetAuthor(group_text(child).String());
+			fDocument.SetTitle(group_text(child, fAnsiCodePage, fRawUtf8)
+				.String());
+		else if (strcmp(child->Name(), "author") == 0) {
+			fDocument.SetAuthor(group_text(child, fAnsiCodePage, fRawUtf8)
+				.String());
+		}
 	}
 }
 
@@ -615,7 +961,8 @@ DocumentReader::_Field(RTF::Group* group)
 	if (instructionGroup == NULL)
 		return;
 	BString instruction;
-	field_instruction(instructionGroup, &instruction);
+	field_instruction(instructionGroup, &instruction, fState.codePage,
+		fRawUtf8);
 	instruction.Trim();
 	bool hasSwitch[128] = {};
 	for (int32 i = 0; i + 1 < instruction.Length(); i++) {
@@ -713,7 +1060,9 @@ DocumentReader::_EndNote()
 void
 DocumentReader::_NewSection()
 {
-	if (fNote != NULL || fCell != NULL || fInTable || !fRowCells.empty()) {
+	// Review 2.10: past the section limit a \sect ends the paragraph.
+	if (fNote != NULL || fCell != NULL || fInTable || !fRowCells.empty()
+		|| fDocument.CountSections() >= BDocumentKit::kMaxSections) {
 		_EndParagraph();
 		return;
 	}
@@ -760,6 +1109,71 @@ DocumentReader::_AppendCodePoint(uint32 c)
 	BString text;
 	append_code_point(text, c);
 	_Append(text);
+}
+
+
+//! Review 4.21: adds the \' bytes and text not decoded yet.
+void
+DocumentReader::_FlushBytes()
+{
+	if (fBytes.IsEmpty())
+		return;
+	BString text;
+	decode_code_page(fBytesCodePage, fBytes.String(), fBytes.Length(), text);
+	fBytes = "";
+	_Append(text);
+}
+
+
+/*!	Review 5.12: {\colortbl;\red255\green0\blue0;...} once, instead of
+	a search of the table for each colour command.
+*/
+void
+DocumentReader::_ReadColors()
+{
+	fColors.clear();
+	RTF::Group* table = Start().FindGroup("colortbl");
+	if (table == NULL)
+		return;
+	rgb_color color = make_color(0, 0, 0, 255);
+	for (uint32 i = 0; i < table->CountElements(); i++) {
+		RTF::Element* element = table->ElementAt(i);
+		if (element->IsDefinitionDelimiter()) {
+			if (fColors.size() >= (size_t)kMaxSharedEntries)
+				break;
+			fColors.push_back(color);
+			color = make_color(0, 0, 0, 255);
+			continue;
+		}
+		RTF::Command* command = dynamic_cast<RTF::Command*>(element);
+		if (command == NULL || !command->HasOption())
+			continue;
+		uint8 value = (uint8)std::max<int32>(0,
+			std::min<int32>(255, command->Option()));
+		if (strcmp(command->Name(), "red") == 0)
+			color.red = value;
+		else if (strcmp(command->Name(), "green") == 0)
+			color.green = value;
+		else if (strcmp(command->Name(), "blue") == 0)
+			color.blue = value;
+	}
+}
+
+
+rgb_color
+DocumentReader::_Color(int32 index) const
+{
+	if (index < 0 || (size_t)index >= fColors.size())
+		return make_color(0, 0, 0, 255);
+	return fColors[index];
+}
+
+
+int32
+DocumentReader::_FontCodePage(int32 font)
+{
+	std::map<int32, int32>::iterator page = fFontCodePages.find(font);
+	return page != fFontCodePages.end() ? page->second : fAnsiCodePage;
 }
 
 
@@ -820,7 +1234,11 @@ DocumentReader::_EndCell()
 	if (fCell == NULL)
 		_StartCell();
 	fParagraph->SetAttributes(fState.paragraph);
-	fRowCells.push_back(fCell);
+	// Review 2.10: a row has no more cells than a table has columns.
+	if ((int32)fRowCells.size() >= BDocumentKit::kMaxTableColumns)
+		delete fCell;
+	else
+		fRowCells.push_back(fCell);
 	fCell = NULL;
 	// The next cell starts at once while the paragraphs are in the table;
 	// \row drops it when there is none.
@@ -997,13 +1415,8 @@ DocumentReader::_Picture(RTF::Group* group)
 	float pixelHeight = 0;
 	float scaleX = 100;
 	float scaleY = 100;
-	BString hex;
 	for (uint32 i = 0; i < group->CountElements(); i++) {
 		RTF::Element* element = group->ElementAt(i);
-		if (RTF::Text* part = dynamic_cast<RTF::Text*>(element)) {
-			hex << part->String();
-			continue;
-		}
 		RTF::Command* command = dynamic_cast<RTF::Command*>(element);
 		if (command == NULL)
 			continue;
@@ -1028,20 +1441,30 @@ DocumentReader::_Picture(RTF::Group* group)
 		else if (strcmp(name, "bin") == 0)
 			return;
 	}
-	// Pictures in a table cell, and other formats, are left out.
-	if (mimeType == NULL || fCell != NULL || fInTable)
+	// Pictures in a note, and other formats, are left out.
+	if (mimeType == NULL || fNote != NULL)
 		return;
+	// Review 2.9: the hex goes straight into the picture, and a picture
+	// larger than a package may hold is left out.
 	std::vector<uint8> bytes;
 	int high = -1;
-	for (int32 i = 0; i < hex.Length(); i++) {
-		int value = hex_value(hex[i]);
-		if (value < 0)
+	for (uint32 e = 0; e < group->CountElements(); e++) {
+		RTF::Text* part = dynamic_cast<RTF::Text*>(group->ElementAt(e));
+		if (part == NULL)
 			continue;
-		if (high < 0)
-			high = value;
-		else {
-			bytes.push_back((uint8)(high * 16 + value));
-			high = -1;
+		const char* hex = part->String();
+		for (int32 i = 0; hex[i] != '\0'; i++) {
+			int value = hex_value(hex[i]);
+			if (value < 0)
+				continue;
+			if (high < 0)
+				high = value;
+			else {
+				if (bytes.size() >= BDocumentKit::kMaxZipImageBytes)
+					return;
+				bytes.push_back((uint8)(high * 16 + value));
+				high = -1;
+			}
 		}
 	}
 	if (bytes.empty())
@@ -1061,12 +1484,14 @@ DocumentReader::_Picture(RTF::Group* group)
 	image->SetFormat(format);
 
 	// The picture stands before the paragraph it was in; text before it
-	// stays in a paragraph of its own.
-	if (!fRows.empty())
+	// stays in a paragraph of its own. In a table it goes into the cell.
+	if (fInTable && fCell == NULL)
+		_StartCell();
+	if (fCell == NULL && !fRows.empty())
 		_FlushTable();
 	if (fParagraph->Length() > 0)
 		_EndParagraph();
-	BFlow* body = fSection->Flow(B_BODY_FLOW);
+	BFlow* body = _ParagraphFlow();
 	int32 index = body->CountBlocks();
 	for (int32 b = 0; b < body->CountBlocks(); b++) {
 		if (body->BlockAt(b) == fParagraph)
@@ -1080,10 +1505,12 @@ DocumentReader::_Picture(RTF::Group* group)
 void
 DocumentReader::Group(RTF::Group* group)
 {
+	_FlushBytes();
 	if (group->Destination() != RTF::TEXT_DESTINATION) {
 		const char* name = destination_name(group);
 		if (strcmp(name, "bkmkstart") == 0) {
-			BString bookmarkName = group_text(group);
+			BString bookmarkName = group_text(group, fState.codePage,
+				fRawUtf8);
 			int32 id = bookmarkName.IsEmpty() ? 0
 				: fDocument.FindBookmark(bookmarkName.String());
 			if (id == 0 && !bookmarkName.IsEmpty())
@@ -1131,6 +1558,7 @@ DocumentReader::Group(RTF::Group* group)
 void
 DocumentReader::GroupEnd(RTF::Group* group)
 {
+	_FlushBytes();
 	if (fStack.empty())
 		return;
 	// Paragraph properties are not scoped by groups in practice: Word
@@ -1154,6 +1582,20 @@ DocumentReader::Command(RTF::Command* command)
 	character_attributes& text = fState.text;
 	paragraph_attributes& paragraph = fState.paragraph;
 
+	// Check of round 8, N34: \, \{ and \} after a \' byte may be the
+	// second byte of a character (Shift-JIS, GBK, Big5).
+	bool escaped = strcmp(name, "\\") == 0 || strcmp(name, "{") == 0
+		|| strcmp(name, "}") == 0;
+	if (escaped && !fBytes.IsEmpty() && fBytesCodePage == fState.codePage) {
+		if (_Skipping())
+			return;
+		fPendingHigh = 0;
+		fBytes << name[0];
+		return;
+	}
+	if (strcmp(name, "'") != 0)
+		_FlushBytes();
+
 	// Text
 	if (strcmp(name, "u") == 0 && hasOption) {
 		uint32 c;
@@ -1162,21 +1604,31 @@ DocumentReader::Command(RTF::Command* command)
 		fSkip = fState.unicodeSkip;
 		return;
 	}
-	// Only a \u right after a high half completes the pair.
-	fPendingHigh = 0;
-	if (strcmp(name, "'") == 0) {
-		if (!_Skipping())
-			_AppendCodePoint(code_page_1252(option));
-		return;
-	}
 	if (strcmp(name, "uc") == 0) {
 		fState.unicodeSkip = hasOption ? option : 1;
 		return;
 	}
-	if (strcmp(name, "\\") == 0 || strcmp(name, "{") == 0
-		|| strcmp(name, "}") == 0) {
-		if (!_Skipping())
-			_Append(BString(name));
+	// The fallback of a \u, written as \' or an escaped symbol, is
+	// skipped before the pair is broken: the low half still follows.
+	bool symbol = strcmp(name, "'") == 0 || strcmp(name, "\\") == 0
+		|| strcmp(name, "{") == 0 || strcmp(name, "}") == 0;
+	if (symbol && _Skipping())
+		return;
+	// Only a \u right after a high half completes the pair.
+	fPendingHigh = 0;
+	if (strcmp(name, "'") == 0) {
+		// Review 4.21: in the code page of the font, decoded with the
+		// bytes and text after it.
+		if (option > 0 && option < 256) {
+			if (!fBytes.IsEmpty() && fBytesCodePage != fState.codePage)
+				_FlushBytes();
+			fBytesCodePage = fState.codePage;
+			fBytes << (char)option;
+		}
+		return;
+	}
+	if (symbol) {
+		_Append(BString(name));
 		return;
 	}
 	struct { const char* name; uint32 c; } kSymbols[] = {
@@ -1227,7 +1679,7 @@ DocumentReader::Command(RTF::Command* command)
 	if (strcmp(name, "clcbpat") == 0 && hasOption) {
 		fNextCell.shaded = option != 0;
 		if (option != 0) {
-			fNextCell.shading = Start().Color(option);
+			fNextCell.shading = _Color(option);
 			fNextCell.shading.alpha = 255;
 		}
 		return;
@@ -1247,7 +1699,8 @@ DocumentReader::Command(RTF::Command* command)
 	}
 	if (strcmp(name, "cellx") == 0 && hasOption) {
 		fNextCell.right = option / kTwipsPerPoint;
-		fRowDefinition.push_back(fNextCell);
+		if ((int32)fRowDefinition.size() < BDocumentKit::kMaxTableColumns)
+			fRowDefinition.push_back(fNextCell);
 		clear_cell_definition(&fNextCell, sizeof(fNextCell));
 		return;
 	}
@@ -1277,6 +1730,7 @@ DocumentReader::Command(RTF::Command* command)
 		std::map<int32, BString>::iterator font = fFonts.find(fDefaultFont);
 		strlcpy(text.family, font != fFonts.end() ? font->second.String()
 			: family.String(), sizeof(text.family));
+		fState.codePage = _FontCodePage(fDefaultFont);
 	} else if (strcmp(name, "b") == 0)
 		text.face = on ? (text.face | B_BOLD_FACE) : (text.face & ~B_BOLD_FACE);
 	else if (strcmp(name, "i") == 0) {
@@ -1300,16 +1754,17 @@ DocumentReader::Command(RTF::Command* command)
 			strlcpy(text.family, font->second.String(),
 				sizeof(text.family));
 		}
+		fState.codePage = _FontCodePage(option);
 	} else if (strcmp(name, "cf") == 0 && hasOption) {
 		text.color = option == 0 ? make_color(0, 0, 0, 255)
-			: Start().Color(option);
+			: _Color(option);
 		text.color.alpha = 255;
 	} else if ((strcmp(name, "highlight") == 0 || strcmp(name, "cb") == 0
 			|| strcmp(name, "chcbpat") == 0) && hasOption) {
 		if (option == 0)
 			text.highlight = make_color(255, 255, 255, 0);
 		else {
-			text.highlight = Start().Color(option);
+			text.highlight = _Color(option);
 			text.highlight.alpha = 255;
 		}
 	}
@@ -1393,16 +1848,30 @@ DocumentReader::Text(RTF::Text* part)
 	int32 length = part->Length();
 	if (length == 0)
 		return;
+	// Review 4.21: bytes in the code page of the font; ASCII goes on after
+	// a \' byte, which may be the first of two. Valid UTF-8 is taken as
+	// UTF-8, as earlier versions of R5 wrote it.
+	bool ascii = is_ascii(text, length);
+	bool pending = !fBytes.IsEmpty() && fBytesCodePage == fState.codePage;
+	if (fState.codePage != 65001 && ((ascii && pending)
+			|| (!ascii && (!fRawUtf8 || !is_utf8(text, length))))) {
+		if (!pending)
+			_FlushBytes();
+		fBytesCodePage = fState.codePage;
+		for (int32 i = 0; i < length; i++) {
+			if (_Skipping())
+				continue;
+			// Text between two \u halves: they are not a pair.
+			fPendingHigh = 0;
+			fBytes.Append(text + i, 1);
+		}
+		return;
+	}
+	_FlushBytes();
 	BString out;
-	bool utf8 = is_utf8(text, length);
 	for (int32 i = 0; i < length;) {
 		uint32 c;
-		int32 size = 1;
-		if (utf8)
-			size = next_code_point(text + i, length - i, &c);
-		else
-			c = code_page_1252((uint8)text[i]);
-		i += size;
+		i += next_code_point(text + i, length - i, &c);
 		if (_Skipping())
 			continue;
 		// Text between two \u halves: they are not a pair.
@@ -1419,8 +1888,13 @@ DocumentReader::Text(RTF::Text* part)
 status_t
 rtf_to_document(RTF::Header& header, BDocument& document)
 {
-	DocumentReader reader(header, document);
-	return reader.Read();
+	// Review 3.8: out of memory must not end the program that asked.
+	try {
+		DocumentReader reader(header, document);
+		return reader.Read();
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
+	}
 }
 
 
@@ -1442,8 +1916,89 @@ struct color_less {
 };
 
 
+/*!	The RTF being written: kept in a buffer that goes to the target every
+	64 KiB. The first error stays; a string that did not grow means the
+	memory ran out.
+*/
+class Output {
+public:
+	Output(BDataIO& target)
+		:
+		fTarget(target),
+		fStatus(B_OK)
+	{
+	}
+
+	Output& operator<<(const char* text)
+	{
+		if (text != NULL && text[0] != '\0')
+			_Append(text, strlen(text));
+		return *this;
+	}
+
+	Output& operator<<(const BString& text)
+	{
+		if (text.Length() > 0)
+			_Append(text.String(), text.Length());
+		return *this;
+	}
+
+	Output& operator<<(char c)
+	{
+		_Append(&c, 1);
+		return *this;
+	}
+
+	Output& operator<<(int32 value)
+	{
+		char number[16];
+		_Append(number, snprintf(number, sizeof(number), "%" B_PRId32,
+			value));
+		return *this;
+	}
+
+	status_t Finish()
+	{
+		_Flush();
+		return fStatus;
+	}
+
+private:
+	void _Append(const char* text, int32 length)
+	{
+		if (fStatus != B_OK || length <= 0)
+			return;
+		int32 before = fBuffer.Length();
+		fBuffer.Append(text, length);
+		if (fBuffer.Length() != before + length) {
+			fStatus = B_NO_MEMORY;
+			return;
+		}
+		if (fBuffer.Length() >= 64 * 1024)
+			_Flush();
+	}
+
+	void _Flush()
+	{
+		if (fStatus != B_OK || fBuffer.Length() == 0)
+			return;
+		ssize_t written = fTarget.Write(fBuffer.String(), fBuffer.Length());
+		if (written < 0)
+			fStatus = written;
+		else if (written != fBuffer.Length())
+			fStatus = B_IO_ERROR;
+		fBuffer.Truncate(0);
+	}
+
+	BDataIO&	fTarget;
+	BString		fBuffer;
+	status_t	fStatus;
+};
+
+
+template<typename Out>
 static void
-escape_text(BString& out, const char* text, int32 length)
+escape_text(Out& out, const char* text, int32 length)
 {
 	for (int32 i = 0; i < length;) {
 		uint32 c;
@@ -1473,10 +2028,21 @@ escape_text(BString& out, const char* text, int32 length)
 }
 
 
+template<typename Out>
 static void
-escape_info(BString& out, const char* text)
+escape_info(Out& out, const char* text)
 {
 	escape_text(out, text, strlen(text));
+}
+
+
+//! Text for a "quoted" field argument: \" and \\ inside.
+static BString
+field_quoted(const char* text)
+{
+	BString quoted(text);
+	quoted.CharacterEscape("\\\"", '\\');
+	return quoted;
 }
 
 
@@ -1514,6 +2080,8 @@ struct Tables {
 
 	void Flow(const BFlow* flow)
 	{
+		if (flow == NULL)
+			return;
 		for (int32 b = 0; b < flow->CountBlocks(); b++) {
 			const BBlock* block = flow->BlockAt(b);
 			if (block->Kind() == B_PARAGRAPH_BLOCK)
@@ -1543,9 +2111,12 @@ struct Tables {
 };
 
 
+static const char* picture_kind(const BImageBlock* image);
+
+
 class Writer {
 public:
-	Writer(const BDocument& document, Tables& tables, BString& out)
+	Writer(const BDocument& document, Tables& tables, Output& out)
 		:
 		fDocument(document),
 		fTables(tables),
@@ -1569,7 +2140,7 @@ private:
 	void _Paragraph(const BParagraph* paragraph,
 		const document_location& position, bool inTable);
 	void _Table(const BTable* table, int32 section, int32 block);
-	void _Image(const BImageBlock* image);
+	void _Image(const BImageBlock* image, bool inTable = false);
 	void _Field(const character_attributes& a,
 		const document_location& position);
 	void _Note(int32 id);
@@ -1577,7 +2148,7 @@ private:
 
 	const BDocument&	fDocument;
 	Tables&				fTables;
-	BString&			fOut;
+	Output&				fOut;
 	bool				fOpen;
 	bool				fNoteMark;
 		// the next paragraph starts with the note's number
@@ -1601,7 +2172,8 @@ Writer::_Paragraph(const BParagraph* paragraph,
 	float firstIndent = p.first_line_indent;
 	BString label;
 	list_format levels[B_LIST_LEVELS];
-	if (p.list != 0 && fDocument.GetList(p.list, levels) == B_OK) {
+	if (p.list != 0 && p.list_level >= 0 && p.list_level < B_LIST_LEVELS
+		&& fDocument.GetList(p.list, levels) == B_OK) {
 		fDocument.GetListLabel(position, &label);
 		const list_format& level = levels[p.list_level];
 		leftIndent = p.left_indent + level.indent;
@@ -1646,10 +2218,10 @@ Writer::_Paragraph(const BParagraph* paragraph,
 				fOut << "{\\field{\\*\\fldinst HYPERLINK ";
 				if (url[0] == '#') {
 					fOut << "\\\\l \"";
-					escape_info(fOut, url + 1);
+					escape_info(fOut, field_quoted(url + 1).String());
 				} else {
 					fOut << '"';
-					escape_info(fOut, url);
+					escape_info(fOut, field_quoted(url).String());
 				}
 				fOut << "\"}{\\fldrslt ";
 			}
@@ -1725,7 +2297,10 @@ Writer::_Field(const character_attributes& a,
 			}
 		} else
 			fOut << "{\\field{\\*\\fldinst PAGEREF ";
-		escape_info(fOut, name);
+		// Quoted, so a name with a space stays whole.
+		fOut << '"';
+		escape_info(fOut, field_quoted(name).String());
+		fOut << '"';
 		fOut << " \\\\h";
 		if (a.field_form == B_REFERENCE_DIRECTION) {
 			fOut << " \\\\p";
@@ -1804,7 +2379,7 @@ Writer::_Contents(const BContentsBlock* contents)
 
 //! The page of a section, as section properties.
 static void
-section_properties(BString& out, const page_setup& page)
+section_properties(Output& out, const page_setup& page)
 {
 	out << "\\sectd\\pgwsxn" << twips(page.width) << "\\pghsxn"
 		<< twips(page.height) << "\\marglsxn" << twips(page.left_margin)
@@ -1862,8 +2437,23 @@ Writer::_Table(const BTable* table, int32 section, int32 block)
 		for (int32 c = 0; c < columns; c++) {
 			const BFlow* cell = table->CellAt(r, c);
 			bool first = true;
-			for (int32 b = 0; b < cell->CountBlocks(); b++) {
+			// Review 3.13: a cell that is not there is written empty.
+			int32 count = cell != NULL ? cell->CountBlocks() : 0;
+			for (int32 b = 0; b < count; b++) {
 				const BBlock* item = cell->BlockAt(b);
+				if (item->Kind() == B_IMAGE_BLOCK) {
+					const BImageBlock* image
+						= static_cast<const BImageBlock*>(item);
+					if (picture_kind(image) == NULL)
+						continue;
+					if (!first)
+						fOut << "\\par\n";
+					_Image(image, true);
+					// The next paragraph is the one the picture stands
+					// in; a caption is a paragraph of its own.
+					first = image->Caption()[0] == '\0';
+					continue;
+				}
 				if (item->Kind() != B_PARAGRAPH_BLOCK)
 					continue;
 				if (!first)
@@ -1883,22 +2473,32 @@ Writer::_Table(const BTable* table, int32 section, int32 block)
 }
 
 
-void
-Writer::_Image(const BImageBlock* image)
+//! RTF readers know PNG and JPEG; other pictures are left out.
+static const char*
+picture_kind(const BImageBlock* image)
 {
-	// RTF readers know PNG and JPEG; other pictures are left out.
-	const char* kind = NULL;
+	if (image->DataSize() == 0)
+		return NULL;
 	if (strcmp(image->MimeType(), "image/png") == 0)
-		kind = "\\pngblip";
-	else if (strcmp(image->MimeType(), "image/jpeg") == 0)
-		kind = "\\jpegblip";
-	if (kind == NULL || image->DataSize() == 0)
+		return "\\pngblip";
+	if (strcmp(image->MimeType(), "image/jpeg") == 0)
+		return "\\jpegblip";
+	return NULL;
+}
+
+
+void
+Writer::_Image(const BImageBlock* image, bool inTable)
+{
+	const char* kind = picture_kind(image);
+	if (kind == NULL)
 		return;
+	const char* table = inTable ? "\\intbl" : "";
 	static const char* kAlignment[] = { "\\ql", "\\qc", "\\qr", "\\qj" };
 	const image_format& format = image->Format();
 	int32 alignment = format.alignment >= 0 && format.alignment <= 3
 		? format.alignment : 0;
-	fOut << "\\pard" << kAlignment[alignment] << "{\\pict" << kind
+	fOut << "\\pard" << table << kAlignment[alignment] << "{\\pict" << kind
 		<< "\\picw" << (int32)round_measure(format.width * 4 / 3)
 		<< "\\pich" << (int32)round_measure(format.height * 4 / 3)
 		<< "\\picwgoal" << twips(format.width)
@@ -1917,9 +2517,11 @@ Writer::_Image(const BImageBlock* image)
 		fOut << line << '\n';
 	}
 	fOut << "}";
-	fOpen = true;
+	if (!inTable)
+		fOpen = true;
 	if (image->Caption()[0] != '\0') {
-		fOut << "\\par\n\\pard" << kAlignment[alignment] << "{\\i ";
+		fOut << "\\par\n\\pard" << table << kAlignment[alignment]
+			<< "{\\i ";
 		escape_info(fOut, image->Caption());
 		fOut << '}';
 	}
@@ -1967,8 +2569,8 @@ Writer::Flow(const BFlow* flow, int32 section)
 }	// namespace
 
 
-status_t
-document_to_rtf(const BDocument& document, BPositionIO& target)
+static status_t
+write_rtf(const BDocument& document, BPositionIO& target)
 {
 	if (document.InitCheck() != B_OK)
 		return document.InitCheck();
@@ -1988,7 +2590,8 @@ document_to_rtf(const BDocument& document, BPositionIO& target)
 			= tables.colors.begin(); it != tables.colors.end(); it++)
 		it->second = colorIndex++;
 
-	BString out("{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1\n{\\fonttbl");
+	Output out(target);
+	out << "{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1\n{\\fonttbl";
 	for (size_t f = 0; f < tables.fonts.size(); f++) {
 		out << "{\\f" << (int32)f << "\\fnil ";
 		// ';' ends the name in the font table; one in the name is
@@ -2046,8 +2649,17 @@ document_to_rtf(const BDocument& document, BPositionIO& target)
 	writer.EndParagraph();
 	out << "}\n";
 
-	ssize_t written = target.Write(out.String(), out.Length());
-	if (written < 0)
-		return written;
-	return written == out.Length() ? B_OK : B_IO_ERROR;
+	return out.Finish();
+}
+
+
+status_t
+document_to_rtf(const BDocument& document, BPositionIO& target)
+{
+	// Review 3.8: out of memory must not end the program that asked.
+	try {
+		return write_rtf(document, target);
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
+	}
 }

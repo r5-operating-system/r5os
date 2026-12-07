@@ -159,6 +159,29 @@ int	winChkName(struct mbnambuf *nbp, const u_char *un, size_t unlen,
 	    int chksum, struct msdosfsmount *pmp);
 int	win2unixfn(struct mbnambuf *nbp, struct winentry *wep, int chksum,
 	    struct msdosfsmount *pmp);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+int	r5_winChkNameStored(struct mbnambuf *nbp, const u_char *un, size_t unlen,
+	    int chksum, struct msdosfsmount *pmp, char *stored, size_t storedSize);
+
+struct vnode;
+struct componentname;
+
+/* room for a stored name in UTF-8 and its NUL: B_FILE_NAME_LENGTH */
+#define R5_STORED_NAME_SIZE 256
+
+/*
+ * R5: msdosfs_lookup_ino, which also gives the name of the entry it found as
+ * it is stored on disk: the text a directory read shows for that entry. The
+ * name is matched without regard to case, so this can differ from the name
+ * looked up. stored is "" when the entry was not found, or when its stored
+ * name could not be worked out.
+ */
+int	r5_msdosfs_lookup_ino_stored(struct vnode *vdp, struct vnode **vpp,
+	    struct componentname *cnp, daddr_t *scnp, u_long *blkoffp,
+	    char *stored, size_t storedSize);
+// SPDX-SnippetEnd
 
 uint8_t winChksum(uint8_t *name);
 int	winSlotCnt(const u_char *un, size_t unlen, struct msdosfsmount *pmp);

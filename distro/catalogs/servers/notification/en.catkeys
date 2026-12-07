@@ -1,0 +1,12 @@
+1	english	x-vnd.Haiku-notification_server	35336873
+System	NotificationServer		System
+OK	NotificationWindow		OK
+%hours% h	NotificationView		%hours% h
+now	NotificationView		now
+%app% was closed because the computer ran out of memory.	NotificationServer		%app% was closed because the computer ran out of memory.
+Out of memory	NotificationServer		Out of memory
+Warning	NotificationWindow		Warning
+An application	NotificationServer		An application
+%minutes% min	NotificationView		%minutes% min
+Notification	NotificationWindow		Notification
+Couldn't start general settings monitor.\nLive filter changes disabled.	NotificationWindow		Couldn't start general settings monitor.\nLive filter changes disabled.

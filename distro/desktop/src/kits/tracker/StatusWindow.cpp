@@ -478,6 +478,26 @@ BStatusWindow::CheckCanceledOrPaused(thread_id thread)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+BStatusWindow::CheckCanceled(thread_id thread)
+{
+	// A question that waits for its answer (ConflictAlert) only stops on
+	// Stop; Pause takes effect after the answer (#4935, O6).
+	AutoLock<BWindow> lock(this);
+	for (int32 index = fViewList.CountItems() - 1; index >= 0; index--) {
+		BStatusView* view = fViewList.ItemAt(index);
+		if (view != NULL && view->Thread() == thread)
+			return view->WasCanceled();
+	}
+
+	return false;
+}
+// SPDX-SnippetEnd
+
+
 bool
 BStatusWindow::AttemptToQuit()
 {

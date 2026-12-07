@@ -18,6 +18,7 @@
 #include <document/Block.h>
 #include <document/ChartBlock.h>
 #include <document/ContentsBlock.h>
+#include <document/Equation.h>
 #include <document/DocumentLimits.h>
 #include <document/Flow.h>
 #include <document/ImageBlock.h>
@@ -32,6 +33,7 @@
 #include <map>
 #include <math.h>
 #include <set>
+#include <unordered_map>
 #include <stdio.h>
 #include <string.h>
 #include <string>
@@ -63,6 +65,8 @@ static const char* kDc = "http://purl.org/dc/elements/1.1/";
 static const char* kTable = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
 static const char* kChart = "urn:oasis:names:tc:opendocument:xmlns:chart:1.0";
 static const char* kChartType = "application/vnd.oasis.opendocument.chart";
+static const char* kFormulaType
+	= "application/vnd.oasis.opendocument.formula";
 static const char* kDraw
 	= "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0";
 static const char* kXlink = "http://www.w3.org/1999/xlink";
@@ -73,6 +77,9 @@ static const char* kManifest
 static std::string
 points(float value)
 {
+	// Review 2.18: never "nanpt" or "infpt".
+	if (!isfinite(value))
+		value = 0;
 	char buffer[32];
 	snprintf(buffer, sizeof(buffer), "%.2fpt", value);
 	// "12.00pt" -> "12pt"
@@ -226,6 +233,8 @@ struct GraphicStyle {
 	bool				frame;
 	bool				arrow;
 	bool				watermark;
+	// Round 8: a formula, centred on the line of text.
+	bool				formula;
 	rgb_color			line;
 	rgb_color			fill;
 	float				lineWidth;
@@ -243,6 +252,7 @@ struct GraphicStyle {
 		frame(false),
 		arrow(false),
 		watermark(false),
+		formula(false),
 		line(make_color(0, 0, 0, 0)),
 		fill(make_color(0, 0, 0, 0)),
 		lineWidth(0)
@@ -260,7 +270,30 @@ struct AutomaticStyles {
 	std::vector<TableStyle>		tables;
 	std::vector<CellStyle>		cells;
 	std::vector<GraphicStyle>	graphics;
+	// Review 5.11: the styles by a hash of some of their fields, so a
+	// style is found without comparing it with all others.
+	std::unordered_multimap<uint64, size_t> textIndex;
+	std::unordered_multimap<uint64, size_t> paragraphIndex;
+	std::unordered_multimap<uint64, size_t> cellIndex;
+	std::set<int32>				listSet;
 };
+
+
+static uint64
+hash_mix(uint64 hash, uint64 value)
+{
+	hash ^= value + 0x9e3779b97f4a7c15ULL + (hash << 6) + (hash >> 2);
+	return hash;
+}
+
+
+static uint64
+hash_text(uint64 hash, const char* text)
+{
+	for (; *text != '\0'; text++)
+		hash = (hash ^ (uint8)*text) * 1099511628211ULL;
+	return hash_mix(hash, 0xff);
+}
 
 
 // An embedded object of the package, such as a chart: "Object <n>/" with
@@ -268,6 +301,7 @@ struct AutomaticStyles {
 struct EmbeddedObject {
 	std::string			path;
 	std::string			content;
+	const char*			mimeType = kChartType;
 };
 
 
@@ -357,6 +391,8 @@ private:
 									int32 alignment);
 			void				_Shape(pugi::xml_node parent,
 									const BShapeBlock* shape);
+			void				_Formula(pugi::xml_node parent, int32 id,
+									float size);
 			void				_Chart(pugi::xml_node parent,
 									const BChartBlock* chart);
 			void				_ListStyle(pugi::xml_node automatic,
@@ -374,6 +410,10 @@ private:
 			std::string			_Styles();
 			std::string			_Meta();
 			std::string			_Manifest();
+			// Review 4.20: the names Writan writes itself; a kept entry
+			// with one of them is left out, of the package and of the
+			// manifest alike.
+			std::set<std::string> _OwnNames() const;
 
 			const BDocument&	fDocument;
 			AutomaticStyles		fAutomatic;
@@ -483,15 +523,29 @@ Writer::_StyleName(int32 id) const
 std::string
 Writer::_TextStyle(const character_attributes& a, uint32 mask)
 {
-	size_t index = 0;
-	for (; index < fAutomatic.text.size(); index++) {
-		if (fAutomatic.text[index].mask == mask
-			&& fAutomatic.text[index].attributes == a)
+	uint64 key = hash_text(14695981039346656037ULL, a.family);
+	key = hash_mix(key, mask);
+	key = hash_mix(key, a.face);
+	key = hash_mix(key, (uint32)a.style);
+	key = hash_mix(key, (uint32)a.field);
+	key = hash_mix(key, (uint32)a.link);
+	key = hash_mix(key, (uint32)a.change);
+	key = hash_mix(key, a.flags);
+	size_t index = fAutomatic.text.size();
+	typedef std::unordered_multimap<uint64, size_t>::iterator Iterator;
+	std::pair<Iterator, Iterator> range
+		= fAutomatic.textIndex.equal_range(key);
+	for (Iterator i = range.first; i != range.second; i++) {
+		if (fAutomatic.text[i->second].mask == mask
+			&& fAutomatic.text[i->second].attributes == a) {
+			index = i->second;
 			break;
+		}
 	}
 	if (index == fAutomatic.text.size()) {
 		TextStyle style = { a, mask };
 		fAutomatic.text.push_back(style);
+		fAutomatic.textIndex.insert(std::make_pair(key, index));
 		if ((mask & B_CHARACTER_FAMILY) != 0)
 			_AddFamily(_Family(a));
 	}
@@ -521,16 +575,31 @@ Writer::_ParagraphStyle(const paragraph_attributes& a, uint32 mask,
 	std::vector<tab_stop> stops;
 	if (tabs != NULL)
 		stops = *tabs;
-	size_t index = 0;
-	for (; index < fAutomatic.paragraphs.size(); index++) {
-		if (fAutomatic.paragraphs[index].mask == mask
-			&& fAutomatic.paragraphs[index].attributes == a
-			&& fAutomatic.paragraphs[index].master == master
-			&& same_tabs(fAutomatic.paragraphs[index].tabs, stops)
-			&& fAutomatic.paragraphs[index].leader == leader)
+	uint64 key = hash_text(14695981039346656037ULL, master.c_str());
+	key = hash_mix(key, mask);
+	key = hash_mix(key, (uint32)a.alignment);
+	key = hash_mix(key, (uint32)a.style);
+	key = hash_mix(key, (uint32)a.list);
+	key = hash_mix(key, (uint32)a.list_level);
+	key = hash_mix(key, a.flags);
+	key = hash_mix(key, (uint32)a.change);
+	key = hash_mix(key, stops.size());
+	key = hash_mix(key, leader);
+	size_t index = fAutomatic.paragraphs.size();
+	typedef std::unordered_multimap<uint64, size_t>::iterator Iterator;
+	std::pair<Iterator, Iterator> range
+		= fAutomatic.paragraphIndex.equal_range(key);
+	for (Iterator i = range.first; i != range.second; i++) {
+		const ParagraphStyle& other = fAutomatic.paragraphs[i->second];
+		if (other.mask == mask && other.attributes == a
+			&& other.master == master && same_tabs(other.tabs, stops)
+			&& other.leader == leader) {
+			index = i->second;
 			break;
+		}
 	}
 	if (index == fAutomatic.paragraphs.size()) {
+		fAutomatic.paragraphIndex.insert(std::make_pair(key, index));
 		ParagraphStyle style;
 		style.attributes = a;
 		style.mask = mask;
@@ -825,6 +894,11 @@ Writer::_Runs(pugi::xml_node paragraph, const BParagraph* source,
 		span.append_attribute("text:style-name")
 			= _TextStyle(attributes, mask).c_str();
 
+		if (attributes.field == B_FIELD_EQUATION) {
+			_Formula(span, attributes.field_target, attributes.size);
+			lastWasSpace = false;
+			continue;
+		}
 		if (attributes.field == B_FIELD_KEPT) {
 			// As read; from another format, the text it shows.
 			BString shown;
@@ -1014,7 +1088,8 @@ Writer::_Paragraph(pugi::xml_node parent, const BParagraph* paragraph)
 		fPendingEnd.clear();
 		fPendingStart = pugi::xml_node();
 	}
-	if (paragraph->Length() == 0) {
+	// Review 3.13: as the DOCX writer, only a paragraph with a run.
+	if (paragraph->Length() == 0 && paragraph->CountRuns() > 0) {
 		// The look of an empty paragraph is its run's; carry it in an
 		// empty span so it comes back.
 		const character_attributes& run = paragraph->RunAt(0)->Attributes();
@@ -1150,10 +1225,7 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 						= "true";
 				}
 				fWrittenLists.insert(a.list);
-				bool known = false;
-				for (size_t i = 0; i < fAutomatic.lists.size(); i++)
-					known = known || fAutomatic.lists[i] == a.list;
-				if (!known)
+				if (fAutomatic.listSet.insert(a.list).second)
 					fAutomatic.lists.push_back(a.list);
 				openList = a.list;
 			} else {
@@ -1176,17 +1248,61 @@ Writer::_Flow(pugi::xml_node parent, const BFlow* flow)
 std::string
 Writer::_CellStyle(const CellStyle& cell)
 {
-	for (size_t i = 0; i < fAutomatic.cells.size(); i++) {
-		if (fAutomatic.cells[i] == cell) {
+	uint64 key = hash_text(14695981039346656037ULL, cell.top.c_str());
+	key = hash_text(key, cell.bottom.c_str());
+	key = hash_text(key, cell.left.c_str());
+	key = hash_text(key, cell.right.c_str());
+	key = hash_mix(key, cell.shaded);
+	key = hash_mix(key, (uint32)cell.vertical);
+	typedef std::unordered_multimap<uint64, size_t>::iterator Iterator;
+	std::pair<Iterator, Iterator> range
+		= fAutomatic.cellIndex.equal_range(key);
+	for (Iterator i = range.first; i != range.second; i++) {
+		if (fAutomatic.cells[i->second] == cell) {
 			char name[16];
-			snprintf(name, sizeof(name), "C%d", static_cast<int>(i) + 1);
+			snprintf(name, sizeof(name), "C%d",
+				static_cast<int>(i->second) + 1);
 			return fPrefix + name;
 		}
 	}
+	fAutomatic.cellIndex.insert(std::make_pair(key, fAutomatic.cells.size()));
 	fAutomatic.cells.push_back(cell);
 	char name[16];
 	snprintf(name, sizeof(name), "C%d", static_cast<int>(fAutomatic.cells.size()));
 	return fPrefix + name;
+}
+
+
+/*!	Review 5.10: for each place of `table`, row * columns + column of the
+	cell whose span covers it, or -1. One pass over the cells instead of a
+	search for each one; the span of a covered cell does not count.
+*/
+static std::vector<int32>
+covering_cells(const BTable* table)
+{
+	int32 rows = table->CountRows();
+	int32 columns = table->CountColumns();
+	std::vector<int32> origin((size_t)std::max<int32>(0, rows)
+		* std::max<int32>(0, columns), -1);
+	for (int32 r = 0; r < rows; r++) {
+		for (int32 c = 0; c < columns; c++) {
+			if (origin[(size_t)r * columns + c] >= 0)
+				continue;
+			const table_cell_format& format = table->CellFormat(r, c);
+			int32 lastRow = std::min(rows,
+				r + std::max<int32>(1, format.row_span));
+			int32 lastColumn = std::min(columns,
+				c + std::max<int32>(1, format.column_span));
+			for (int32 rr = r; rr < lastRow; rr++) {
+				for (int32 cc = c; cc < lastColumn; cc++) {
+					int32& place = origin[(size_t)rr * columns + cc];
+					if ((rr != r || cc != c) && place < 0)
+						place = r * columns + c;
+				}
+			}
+		}
+	}
+	return origin;
 }
 
 
@@ -1230,6 +1346,8 @@ Writer::_Table(pugi::xml_node parent, const BTable* table)
 	pugi::xml_node header;
 	if (format.header_rows > 0)
 		header = node.append_child("table:table-header-rows");
+	std::vector<int32> covers = covering_cells(table);
+	int32 columns = table->CountColumns();
 	for (int32 r = 0; r < rows; r++) {
 		pugi::xml_node row = (r < format.header_rows ? header : node)
 			.append_child("table:table-row");
@@ -1240,17 +1358,7 @@ Writer::_Table(pugi::xml_node parent, const BTable* table)
 		}
 		for (int32 c = 0; c < table->CountColumns(); c++) {
 			// A cell under another cell's span is covered.
-			bool covered = false;
-			for (int32 rr = 0; rr <= r && !covered; rr++) {
-				for (int32 cc = 0; cc <= c && !covered; cc++) {
-					if (rr == r && cc == c)
-						continue;
-					const table_cell_format& other
-						= table->CellFormat(rr, cc);
-					covered = rr + other.row_span > r
-						&& cc + other.column_span > c;
-				}
-			}
+			bool covered = covers[(size_t)r * columns + c] >= 0;
 			if (covered) {
 				row.append_child("table:covered-table-cell");
 				continue;
@@ -1622,6 +1730,72 @@ chart_object(const BChartBlock& chart)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 ArtCraft Team and the craft-libs contributors
+// SPDX-License-Identifier: MIT
+// craft-libs crates/odf/src/text/writer/drawing.rs (formula), round 8: an
+// equation is a formula object (ODF 1.3 part 3, 10.4.6.2) with its MathML,
+// in a frame anchored as a character, with its linear text as svg:desc.
+void
+Writer::_Formula(pugi::xml_node parent, int32 id, float size)
+{
+	BEquation equation;
+	BString mathML;
+	BString linear;
+	if (fDocument.GetEquation(id, &equation) != B_OK
+		|| equation.GetText(&mathML, B_EQUATION_MATHML) != B_OK
+		|| equation.GetText(&linear, B_EQUATION_LINEAR) != B_OK)
+		return;
+
+	size_t style = 0;
+	while (style < fAutomatic.graphics.size()
+		&& !fAutomatic.graphics[style].formula)
+		style++;
+	if (style == fAutomatic.graphics.size()) {
+		GraphicStyle graphic;
+		graphic.formula = true;
+		fAutomatic.graphics.push_back(graphic);
+	}
+	char styleName[16];
+	snprintf(styleName, sizeof(styleName), "fr%d",
+		static_cast<int>(style) + 1);
+
+	EmbeddedObject object;
+	char path[32];
+	int32 index = static_cast<int32>(fObjects.size());
+	do {
+		snprintf(path, sizeof(path), "Object %d", (int)++index);
+	} while (_Taken(path));
+	object.path = path;
+	object.content = std::string(
+		"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+		+ mathML.String() + "\n";
+	object.mimeType = kFormulaType;
+	fObjects.push_back(object);
+
+	float width;
+	float height;
+	equation.GetFrameSize(size, &width, &height);
+	pugi::xml_node frame = parent.append_child("draw:frame");
+	char name[32];
+	snprintf(name, sizeof(name), "%sFormula%d", fPrefix.c_str(),
+		static_cast<int>(fObjects.size()));
+	frame.append_attribute("draw:name") = name;
+	frame.append_attribute("draw:style-name") = (fPrefix + styleName).c_str();
+	frame.append_attribute("text:anchor-type") = "as-char";
+	frame.append_attribute("svg:width") = points(width).c_str();
+	frame.append_attribute("svg:height") = points(height).c_str();
+	frame.append_attribute("draw:z-index") = "0";
+	pugi::xml_node node = frame.append_child("draw:object");
+	node.append_attribute("xlink:href") = ("./" + object.path).c_str();
+	node.append_attribute("xlink:type") = "simple";
+	node.append_attribute("xlink:show") = "embed";
+	node.append_attribute("xlink:actuate") = "onLoad";
+	frame.append_child("svg:desc").text() = linear.String();
+}
+// SPDX-SnippetEnd
+
+
 void
 Writer::_Chart(pugi::xml_node parent, const BChartBlock* chart)
 {
@@ -1970,6 +2144,13 @@ Writer::_AutomaticStyles(pugi::xml_node automatic)
 			properties.append_attribute("style:flow-with-text") = "false";
 			properties.append_attribute("draw:auto-grow-height") = "false";
 			properties.append_attribute("draw:auto-grow-width") = "false";
+			continue;
+		}
+		if (graphic.formula) {
+			// craft-libs crates/odf/src/text/writer/drawing.rs (formula):
+			// centred on the line, as LibreOffice sets its own formulas.
+			properties.append_attribute("style:vertical-pos") = "middle";
+			properties.append_attribute("style:vertical-rel") = "text";
 			continue;
 		}
 // SPDX-SnippetEnd
@@ -2801,6 +2982,23 @@ Writer::_Meta()
 }
 
 
+std::set<std::string>
+Writer::_OwnNames() const
+{
+	std::set<std::string> taken;
+	taken.insert("mimetype");
+	taken.insert("content.xml");
+	taken.insert("styles.xml");
+	taken.insert("meta.xml");
+	taken.insert("META-INF/manifest.xml");
+	for (size_t i = 0; i < fPictures.size(); i++)
+		taken.insert(fPictures[i].path);
+	for (size_t i = 0; i < fObjects.size(); i++)
+		taken.insert(fObjects[i].path + "/content.xml");
+	return taken;
+}
+
+
 std::string
 Writer::_Manifest()
 {
@@ -2832,19 +3030,28 @@ Writer::_Manifest()
 		pugi::xml_node entry = root.append_child("manifest:file-entry");
 		entry.append_attribute("manifest:full-path")
 			= (fObjects[i].path + "/").c_str();
-		entry.append_attribute("manifest:media-type") = kChartType;
+		entry.append_attribute("manifest:media-type") = fObjects[i].mimeType;
 		entry.append_attribute("manifest:version") = "1.3";
 		entry = root.append_child("manifest:file-entry");
 		entry.append_attribute("manifest:full-path")
 			= (fObjects[i].path + "/content.xml").c_str();
 		entry.append_attribute("manifest:media-type") = "text/xml";
 	}
+	// Review 4.20: a kept entry is listed only when it is written.
+	std::set<std::string> taken = _OwnNames();
 	for (int32 i = 0; i < fDocument.CountKeptParts(); i++) {
 		BString format;
 		BString path;
 		BString type;
 		if (fDocument.GetKeptPart(i, &format, &path, &type, NULL, NULL, NULL)
 				!= B_OK || format != "odt" || type.Length() == 0)
+			continue;
+		bool folder = path.ByteAt(path.Length() - 1) == '/';
+		BString name(path);
+		if (folder)
+			name.Truncate(name.Length() - 1);
+		if (!is_safe_part_name(name.String())
+			|| !taken.insert(path.String()).second)
 			continue;
 		pugi::xml_node entry = root.append_child("manifest:file-entry");
 		entry.append_attribute("manifest:full-path") = path.String();
@@ -2908,16 +3115,7 @@ Writer::Write(BPositionIO& target)
 	// SPDX-SnippetEnd
 	// The entries kept as read; a folder only has its manifest line. A
 	// name that leaves the package, or one already written, is left out.
-	std::set<std::string> taken;
-	taken.insert("mimetype");
-	taken.insert("content.xml");
-	taken.insert("styles.xml");
-	taken.insert("meta.xml");
-	taken.insert("META-INF/manifest.xml");
-	for (size_t i = 0; i < fPictures.size(); i++)
-		taken.insert(fPictures[i].path);
-	for (size_t i = 0; i < fObjects.size(); i++)
-		taken.insert(fObjects[i].path + "/content.xml");
+	std::set<std::string> taken = _OwnNames();
 	for (int32 i = 0; ok && i < fDocument.CountKeptParts(); i++) {
 		BString format;
 		BString path;

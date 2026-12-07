@@ -354,8 +354,10 @@ Spelling::WordAt(const BDocument& document, const document_location& where,
 		*word = words[i];
 		text->SetTo(paragraph->Text() + words[i].start.offset,
 			words[i].end.offset - words[i].start.offset);
+		// Review 4.17: AttributesAt() gives the run before a boundary;
+		// the word's own language is that of its first character.
 		*language = LanguageOf(document,
-			paragraph->AttributesAt(words[i].start.offset).language);
+			paragraph->AttributesAt(words[i].start.offset + 1).language);
 		return true;
 	}
 	return false;

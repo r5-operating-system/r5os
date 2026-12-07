@@ -63,6 +63,9 @@ struct Operation {
 	int								height;
 	int								subpixel;
 	std::function<void(BView*)>		draw;
+	// 7 Dec 2026: why Skia differs from Painter on purpose (owner's
+	// decision), or NULL; such a difference is listed, not failed
+	const char*						deliberate = NULL;
 };
 
 
@@ -327,10 +330,54 @@ define_operations()
 				BPoint(88, 10) };
 			v->FillBezier(pts, *g); delete g; });
 	}
+	// 7 Dec 2026 (audit 2.10, owner: "Juist tekenen"): Skia draws the
+	// focus where it is; Painter draws every focus gradient centred
+	for (Operation& op : sOperations) {
+		if (op.name.compare(0, 22, "gradient-radial-focus-") == 0)
+			op.deliberate = "focus drawn where it is, Painter centres it";
+	}
+	// with the focus in the centre both are the radial gradient
+	add("gradient-radial-focus-centred", kG, [](BView* v) {
+		BGradientRadialFocus g(BPoint(48, 32), 36, BPoint(48, 32));
+		g.AddColor(kRed, 0); g.AddColor(kHalf, 128); g.AddColor(kBlue, 255);
+		v->FillRect(BRect(6, 6, 88, 58), g); });
 	add("gradient-vertical-rect", kE, [](BView* v) {
 		BGradientLinear g(BPoint(0, 8), BPoint(0, 56));
 		g.AddColor(kRed, 0); g.AddColor(kBlue, 255);
 		v->FillRect(BRect(6, 6, 88, 58), g); });
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// 6 Dec 2026: the gradients Skia draws straight into the image (B_OP_COPY,
+	// B_OP_OVER with every colour opaque, and B_OP_OVER with an alpha 0
+	// stop) over a background, slanted as in app_quit_stress's blocker
+	for (int over = 0; over < 2; over++) {
+		for (int alpha = 0; alpha < 2; alpha++) {
+			std::string n = std::string(over != 0 ? "over" : "copy")
+				+ (alpha != 0 ? "-alpha" : "-opaque");
+			auto make = [alpha]() -> BGradient* {
+				BGradientLinear* g = new BGradientLinear(BPoint(4, 4),
+					BPoint(90, 60));
+				g->AddColor(kRed, 0);
+				if (alpha != 0)
+					g->AddColor((rgb_color){ 40, 160, 90, 0 }, 128);
+				g->AddColor(kBlue, 255);
+				return g;
+			};
+			auto prepare = [over](BView* v) {
+				v->SetHighColor(kHalf); v->FillRect(BRect(0, 0, 47, 63));
+				v->SetDrawingMode(over != 0 ? B_OP_OVER : B_OP_COPY);
+			};
+			add("gradient-" + n + "-rect", kG, [make, prepare](BView* v) {
+				prepare(v); BGradient* g = make();
+				v->FillRect(BRect(6, 6, 88, 58), *g); delete g; });
+			add("gradient-" + n + "-ellipse", kA2, [make, prepare](BView* v) {
+				prepare(v); BGradient* g = make();
+				v->FillEllipse(BRect(6, 6, 88, 58), *g); delete g; });
+		}
+	}
+	// SPDX-SnippetEnd
 
 	// group 6: transforms
 	struct Transform { const char* name; BAffineTransform t; };
@@ -702,6 +749,11 @@ main(int argc, char** argv)
 				passed++;
 				printf("draw-compare %s ok max %d share %.1f%% edge %.2f px\n",
 					name.c_str(), (int)maxDifference, share, edge);
+			} else if (op.deliberate != NULL) {
+				passed++;
+				printf("draw-compare %s differs on purpose (%s) max %d share "
+					"%.1f%%\n", name.c_str(), op.deliberate, (int)maxDifference,
+					share);
 			} else {
 				printf("draw-compare %s FAIL max %d share %.1f%% class %s"
 					" inner %d edge %.2f px\n", name.c_str(), (int)maxDifference,

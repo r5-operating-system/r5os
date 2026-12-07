@@ -59,26 +59,31 @@ BEditHistory::~BEditHistory()
 status_t
 BEditHistory::Do(BDocument* document, BDocumentEdit* edit)
 {
-	if (fData == NULL || document == NULL || edit == NULL) {
-		delete edit;
-		return B_BAD_VALUE;
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (fData == NULL || document == NULL || edit == NULL) {
+			delete edit;
+			return B_BAD_VALUE;
+		}
+		status_t status = edit->Do(document);
+		if (status != B_OK) {
+			delete edit;
+			return status;
+		}
+		fData->DropRedo();
+		// Merging into the saved step would lose the saved state.
+		if (fData->mayMerge && fData->done > 0 && fData->saved != fData->done
+			&& fData->edits[fData->done - 1]->Merge(edit)) {
+			delete edit;
+		} else {
+			fData->edits.push_back(edit);
+			fData->done++;
+		}
+		fData->mayMerge = true;
+		return B_OK;
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
 	}
-	status_t status = edit->Do(document);
-	if (status != B_OK) {
-		delete edit;
-		return status;
-	}
-	fData->DropRedo();
-	// Merging into the saved step would lose the saved state.
-	if (fData->mayMerge && fData->done > 0 && fData->saved != fData->done
-		&& fData->edits[fData->done - 1]->Merge(edit)) {
-		delete edit;
-	} else {
-		fData->edits.push_back(edit);
-		fData->done++;
-	}
-	fData->mayMerge = true;
-	return B_OK;
 }
 
 

@@ -49,6 +49,14 @@ public:
 			bool			CopyToFrontEnabled() const
 								{ return fCopyToFront; }
 	virtual	void			CopyToFront(/*const*/ BRegion& region);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// 6 Dec 2026: called by ServerWindow between two batches of messages,
+	// with no lock held. An engine that draws on the GPU waits there for
+	// the work it queued (SkiaDrawingEngine); this one draws at once.
+	virtual	void			WaitForPendingWork() {}
+// SPDX-SnippetEnd
 
 	// locking
 			bool			LockParallelAccess();

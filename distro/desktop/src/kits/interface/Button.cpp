@@ -282,6 +282,34 @@ BButton::KeyDown(const char* bytes, int32 numBytes)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	How much a button that is not in a layout grows when it becomes the
+	default one: what the control look reserves around a default button
+	more than around a plain one. Haiku's look draws a ring there (6 in all);
+	R5's looks reserve nothing, so a default button keeps its size.
+*/
+static BSize
+default_button_growth()
+{
+	if (be_control_look == NULL)
+		return BSize(6.0f, 6.0f);
+
+	float left, top, right, bottom;
+	be_control_look->GetFrameInsets(BControlLook::B_BUTTON_FRAME, 0, left,
+		top, right, bottom);
+	float defaultLeft, defaultTop, defaultRight, defaultBottom;
+	be_control_look->GetFrameInsets(BControlLook::B_BUTTON_FRAME,
+		BControlLook::B_DEFAULT_BUTTON, defaultLeft, defaultTop, defaultRight,
+		defaultBottom);
+	return BSize(
+		std::max(0.0f, (defaultLeft - left) + (defaultRight - right)),
+		std::max(0.0f, (defaultTop - top) + (defaultBottom - bottom)));
+}
+// SPDX-SnippetEnd
+
+
 void
 BButton::MakeDefault(bool flag)
 {
@@ -299,8 +327,15 @@ BButton::MakeDefault(bool flag)
 			if ((Flags() & B_SUPPORTS_LAYOUT) != 0)
 				InvalidateLayout();
 			else {
-				ResizeBy(6.0f, 6.0f);
-				MoveBy(-3.0f, -3.0f);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// grow by what the look reserves for a default button
+				// (Haiku's ring: 3 on each side; R5: nothing)
+				BSize grow = default_button_growth();
+				ResizeBy(grow.width, grow.height);
+				MoveBy(-grow.width / 2, -grow.height / 2);
+// SPDX-SnippetEnd
 			}
 		}
 
@@ -313,8 +348,13 @@ BButton::MakeDefault(bool flag)
 		if ((Flags() & B_SUPPORTS_LAYOUT) != 0)
 			InvalidateLayout();
 		else {
-			ResizeBy(-6.0f, -6.0f);
-			MoveBy(3.0f, 3.0f);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			BSize grow = default_button_growth();
+			ResizeBy(-grow.width, -grow.height);
+			MoveBy(grow.width / 2, grow.height / 2);
+// SPDX-SnippetEnd
 		}
 
 		if (window && oldDefault == this)

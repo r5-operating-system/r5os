@@ -35,11 +35,20 @@
 
 
 static bool sDebug = false;
+// 7 Dec 2026 (Skia CPU): SetRaster()
+static bool sRaster = true;
 
 // Decision 9, Painter's side: one drawing session of a window is its first
 // drawing call since the last compose until its last one returned (Painter
 // writes the buffer directly). Window engines register here.
 static BLocker sCpuLock("draw cpu");
+// 7 Dec 2026 (audit A1-1): this thread's message may let go of its locks
+static __thread const skia_pause_hook* sPauseHook = NULL;
+// 7 Dec 2026 (Skia CPU, the hang of run a): when this thread last took
+// its locks, and how long one message holds them before it lets a waiting
+// window through (_YieldIfLong())
+static __thread bigtime_t sPauseSince = 0;
+static const bigtime_t kYieldAfter = 20000;
 static BObjectList<SkiaDrawingEngine, false> sCpuEngines(20);
 static bigtime_t sCpuSamples[256];
 static int32 sCpuCount = 0;
@@ -130,9 +139,9 @@ extend_by_stroke_width(BRect& rect, float penSize)
 class SkiaDrawingEngine::WindowTarget : public SkiaTarget {
 public:
 	WindowTarget(SkiaGpu* gpu, Compositor* compositor,
-			WindowHWInterface* windowInterface)
+			WindowHWInterface* windowInterface, bool raster)
 		:
-		SkiaTarget(gpu),
+		SkiaTarget(gpu, raster),
 		fCompositor(compositor),
 		fInterface(windowInterface)
 	{
@@ -140,7 +149,14 @@ public:
 
 	virtual bool UsesSharedImage() const
 	{
-		return true;
+		// 7 Dec 2026 (Skia CPU): a raster window draws into its buffer,
+		// which the compositor reads as Painter's
+		return !IsRaster();
+	}
+
+	virtual bool WrapsBits() const
+	{
+		return IsRaster();
 	}
 
 	// under the lock, from FrameBufferChanged()
@@ -172,6 +188,10 @@ public:
 	virtual void Drawn(void* cookie, const BRegion& screenDamage,
 		SkiaImage* image)
 	{
+		// 7 Dec 2026 (audit A3-1): a run snapped before the window went
+		// raster; its buffer is memory now, which has its own pixels
+		if (IsRaster())
+			return;
 		// The buffer the window has now: a slow run (seconds on Lavapipe)
 		// can end after the compositor gave the window another buffer.
 		BReference<WindowBuffer> current;
@@ -244,6 +264,21 @@ public:
 
 	~Draw()
 	{
+		// 7 Dec 2026 (Skia CPU): the pixels are in the buffer now; the
+		// damage goes to the compositor as DrawingEngine's DrawTransaction
+		// sends it (Haiku, MIT), and there is no run to wait for
+		if (fEngine->fRaster) {
+			if (fLocked) {
+				if (fDirty.CountRects() > 0 && fEngine->fPixelBitmap != NULL)
+					fEngine->fPixelBitmap->PixelsChanged();
+				fEngine->fTarget->Unlock();
+			}
+			if (fLocked && fEngine->fWindowInterface != NULL
+				&& fEngine->CopyToFrontEnabled() && fDirty.CountRects() > 0)
+				fEngine->GraphicsCard()->InvalidateRegion(fDirty);
+			fEngine->_YieldIfLong();
+			return;
+		}
 		// M13 step 1: inside BeginUpdate()..EndUpdate() the run leaves the
 		// window's drawing alone (SkiaTarget::Held()), so a wake per draw
 		// call only makes runs for the other windows; EndUpdate()'s
@@ -251,18 +286,33 @@ public:
 		// update, and an update held longer than 100 ms, wake as before,
 		// so the input latency stays.
 		bool held = false;
-		bool overLimit = false;
+		int32 throttle = kThrottleNone;
+		int64 ticket = 0;
 		if (fLocked) {
 			if (fDirty.CountRects() > 0 && fEngine->fPixelBitmap != NULL)
 				fEngine->fPixelBitmap->PixelsChanged();
 			held = fEngine->fTarget->Held(system_time());
-			overLimit = fEngine->_OverPendingLimit();
+			throttle = fEngine->_Throttle(&ticket);
 			fEngine->fTarget->Unlock();
 		}
-		if (!held)
+		// 6 Dec 2026 (audit A4-5): a target over its run budget asks for
+		// a run also inside an update
+		if (!held || throttle != kThrottleNone)
 			fEngine->_Wake();
-		if (overLimit)
-			fEngine->_WaitForPending();
+		// 6 Dec 2026 (audit A1-1): this runs inside a message, with the
+		// Desktop's read lock and the window's parallel access held, so
+		// it never waits here with them. 7 Dec 2026 (lead's review of
+		// 4919c5f3712): the memory guard of one long message (a long
+		// BPicture, the app_quit_stress blocker) waits between two of its
+		// drawing calls with those locks let go (_PauseAndWait()); a
+		// message that cannot let go of them waits after it
+		// (WaitForPendingWork()), like every other wait.
+		if ((throttle == kThrottleRun || throttle == kThrottleAll)
+			&& !fEngine->_PauseAndWait(ticket))
+			throttle = kThrottleLater;
+		if (throttle == kThrottleLater)
+			atomic_set(&fEngine->fWaitLater, 1);
+		fEngine->_YieldIfLong();
 	}
 
 	bool IsDirty() const
@@ -288,14 +338,19 @@ SkiaDrawingEngine::SkiaDrawingEngine(WindowHWInterface* windowInterface,
 	fWindowInterface(windowInterface),
 	fCompositor(compositor),
 	fGpu(gpu),
+	fRaster(sRaster && gpu != NULL && gpu->OnCpu()),
 	fOnGpu(false),
+	fWaitLater(0),
 	fTrackedBitmap(NULL),
 	fPixelBitmap(NULL),
 	fCpuFirst(0),
 	fCpuLast(0)
 {
-	fTarget = new(std::nothrow) WindowTarget(gpu, compositor,
-		windowInterface);
+	// 7 Dec 2026 (Skia CPU): a raster window has nothing on the device
+	if (fRaster)
+		fGpu = NULL;
+	fTarget = new(std::nothrow) WindowTarget(fGpu, compositor,
+		windowInterface, fRaster);
 	// a new window has no glass view yet (Compositor::GlassViewChanged)
 	if (fTarget != NULL)
 		fTarget->SetOpaque(true);
@@ -318,7 +373,9 @@ SkiaDrawingEngine::SkiaDrawingEngine(HWInterface* lockInterface,
 	fWindowInterface(NULL),
 	fCompositor(NULL),
 	fGpu(ownedTarget != NULL ? ownedTarget->Gpu() : NULL),
+	fRaster(ownedTarget != NULL && ownedTarget->IsRaster()),
 	fOnGpu(false),
+	fWaitLater(0),
 	fTrackedBitmap(NULL),
 	fPixelBitmap(NULL),
 	fCpuFirst(0),
@@ -335,8 +392,13 @@ SkiaDrawingEngine::~SkiaDrawingEngine()
 		BAutolock _(sCpuLock);
 		sCpuEngines.RemoveItem(this);
 	}
-	if (fTrackedBitmap != NULL)
+	if (fTrackedBitmap != NULL) {
 		skia_offscreen_untrack(fTrackedBitmap);
+		// 7 Dec 2026 (audit 1.15): a window that found the target before
+		// the untrack may still draw from it (skia_offscreen_lock_source())
+		if (fTarget != NULL && fTarget->Lock())
+			fTarget->Unlock();
+	}
 	SetHWInterface(NULL);
 	if (fGpu != NULL && fTarget != NULL)
 		fGpu->RemoveTarget(fTarget);
@@ -384,11 +446,129 @@ SkiaDrawingEngine::SetDebug(bool debug)
 }
 
 
+/*static*/ void
+SkiaDrawingEngine::SetRaster(bool raster)
+{
+	sRaster = raster;
+}
+
+
+/*static*/ bool
+SkiaDrawingEngine::Raster()
+{
+	return sRaster;
+}
+
+
+SkiaGpu*
+SkiaDrawingEngine::_GpuNow() const
+{
+	// a SkiaGpu is never deleted while windows live (a left device stays
+	// in place), so a pointer read once stays valid
+	return __atomic_load_n(&fGpu, __ATOMIC_ACQUIRE);
+}
+
+
+void
+SkiaDrawingEngine::_SetGpu(SkiaGpu* gpu)
+{
+	__atomic_store_n(&fGpu, gpu, __ATOMIC_RELEASE);
+}
+
+
+/*!	7 Dec 2026 (review of #4939, finding 1): what the other windows' threads
+	ask. _Gpu() may leave a lost device, which locks the target: from
+	skia_offscreen_lock_source() (reader's lock and the track lock held)
+	that could deadlock, and two threads could both leave. A lost device
+	is shut down, so this answers false for it without leaving it.
+*/
+bool
+SkiaDrawingEngine::OnGpu() const
+{
+	if (fRaster)
+		return fOnGpu;
+	SkiaGpu* gpu = _GpuNow();
+	return fOnGpu && gpu != NULL && !gpu->IsShutDown();
+}
+
+
 bool
 SkiaDrawingEngine::_Gpu() const
 {
-	// the GPU drawing went off (decision 8): Painter, as everywhere
-	return fOnGpu && fGpu != NULL && !fGpu->IsShutDown();
+	// the GPU drawing went off (decision 8): Painter, as everywhere. A
+	// raster engine needs no device; the compositor's CPU mode binds it
+	// to the screen, which turns fOnGpu off (FrameBufferChanged()).
+	if (fRaster)
+		return fOnGpu;
+	// 7 Dec 2026 (audit 3.1): on the thread that draws into it; other
+	// threads ask OnGpu()
+	SkiaGpu* gpu = _GpuNow();
+	if (fWindowInterface == NULL && fPixelBitmap != NULL && gpu != NULL
+		&& gpu->Abandoned())
+		const_cast<SkiaDrawingEngine*>(this)->_LeaveLostGpu();
+	return OnGpu();
+}
+
+
+void
+SkiaDrawingEngine::_LeaveLostGpu()
+{
+	SkiaGpu* gpu = _GpuNow();
+	if (fTarget == NULL || fRaster || gpu == NULL || !gpu->Abandoned())
+		return;
+	// outside the target's lock: RemoveTarget() waits for a run that
+	// delivers to the target, and that delivery takes the target's lock
+	gpu->RemoveTarget(fTarget);
+	if (!fTarget->Lock())
+		return;
+	// (review of #4939, finding 1) checked again under the lock
+	if (fRaster || _GpuNow() != gpu) {
+		fTarget->Unlock();
+		return;
+	}
+	int32 left = fTarget->Left();
+	int32 top = fTarget->Top();
+	fTarget->LeakGpu();
+	fTarget->SetGpu(NULL);
+	_SetGpu(NULL);
+	atomic_set(&fWaitLater, 0);
+	fRaster = true;
+	fOnGpu = false;
+	fSkia->LeakGpu();
+	const uint8* bits = fPixelBitmap->Bits();
+	uint32 bytesPerRow = fPixelBitmap->BytesPerRow();
+	if (fTarget->UploadSource(&bits, &bytesPerRow)) {
+		fOnGpu = fTarget->SetSurface(fPixelBitmap->Width(),
+			fPixelBitmap->Height(), left, top, bits, bytesPerRow);
+	}
+	fTarget->Unlock();
+}
+
+
+void
+SkiaDrawingEngine::MoveToGpu(SkiaGpu* gpu)
+{
+	if (fTarget == NULL || fWindowInterface == NULL)
+		return;
+	// outside the target's lock, as in _LeaveLostGpu()
+	SkiaGpu* old = _GpuNow();
+	if (old != NULL)
+		old->RemoveTarget(fTarget);
+	if (!fTarget->Lock())
+		return;
+	// the old device's objects stay with it
+	fTarget->LeakGpu();
+	fSkia->LeakGpu();
+	// a window that was raster stays raster
+	bool raster = fRaster || gpu == NULL || (sRaster && gpu->OnCpu());
+	fTarget->SetGpu(raster ? NULL : gpu);
+	_SetGpu(raster ? NULL : gpu);
+	fRaster = raster;
+	fOnGpu = false;
+	atomic_set(&fWaitLater, 0);
+	fTarget->Unlock();
+	if (!raster)
+		gpu->AddTarget(fTarget);
 }
 
 
@@ -415,10 +595,41 @@ SkiaDrawingEngine::SetPixelBitmap(ServerBitmap* bitmap)
 
 
 void
+SkiaDrawingEngine::SwitchToRaster()
+{
+	if (fRaster || fTarget == NULL || fWindowInterface == NULL)
+		return;
+	// 7 Dec 2026 (review of #4939, finding 7): the run leaves the target
+	// alone from now on (outside the target's lock, as in
+	// _LeaveLostGpu()); its recorder goes (SkiaTarget::MakeRaster()), and
+	// nothing waits for this device any more
+	SkiaGpu* gpu = _GpuNow();
+	if (gpu != NULL)
+		gpu->RemoveTarget(fTarget);
+	if (!fTarget->Lock()) {
+		if (gpu != NULL)
+			gpu->AddTarget(fTarget);
+		return;
+	}
+	fTarget->SetGpu(NULL);
+	_SetGpu(NULL);
+	atomic_set(&fWaitLater, 0);
+	fRaster = true;
+	// the mask shader the painter keeps was made for the GPU image
+	fSkia->SetTarget(NULL);
+	fSkia->SetTarget(fTarget);
+	fTarget->Unlock();
+}
+
+
+void
 SkiaDrawingEngine::_Wake()
 {
-	if (fGpu != NULL && fOnGpu)
-		fGpu->Wake();
+	if (fRaster)
+		return;
+	SkiaGpu* gpu = _GpuNow();
+	if (gpu != NULL && fOnGpu)
+		gpu->Wake();
 }
 
 
@@ -430,16 +641,41 @@ SkiaDrawingEngine::_Wake()
 	while the CPU device still ran the run before, so the copies of the
 	next picture piled up without a bound. Painter draws synchronously.
 */
-bool
-SkiaDrawingEngine::_OverPendingLimit() const
+int32
+SkiaDrawingEngine::_Throttle(int64* _ticket)
 {
-	return fOnGpu && fGpu != NULL && !fTarget->ThrottleOff()
-		&& fTarget->PendingBytes() > fGpu->PendingLimit();
+	if (!fOnGpu || fGpu == NULL || fRaster)
+		return kThrottleNone;
+	size_t limit = fGpu->PendingLimit();
+	size_t pending = fTarget->PendingBytes();
+	bool overPixels = fTarget->PendingPixels() > fGpu->RunPixelBudget();
+	if (fTarget->ThrottleOff() || pending <= limit)
+		return overPixels ? kThrottleWake : kThrottleNone;
+	// 6 Dec 2026 (audit A1-1, A4-4): over the limit the drawing thread
+	// waits for the run that took this target's last snap, so one run can
+	// be on the GPU while the next part is recorded. Normally that wait is
+	// between two messages, without any lock (WaitForPendingWork()). One
+	// message that draws far more (a long BPicture, the app_quit_stress
+	// blocker) cannot wait that long: at twice the limit it waits for the
+	// run of its last snap now, and at four times the limit for
+	// everything it drew, as before 6 Dec, so no program can make
+	// app_server run out of memory with a single message. 7 Dec 2026: that
+	// wait lets go of the message's locks (_PauseAndWait()).
+	if (pending > 4 * limit) {
+		*_ticket = 0;
+		return kThrottleAll;
+	}
+	if (pending > 2 * limit && !fGpu->TicketDone(fTarget->SnapTicket())) {
+		*_ticket = fTarget->SnapTicket();
+		return kThrottleRun;
+	}
+	return kThrottleLater;
 }
 
 
-/*!	Without the target's lock: waits for the run that takes this target's
-	drawing, as a read point does (ReadBitmap(), skia_offscreen_sync()).
+/*!	The throttle's wait (4 Dec 2026), without the target's lock: for the
+	run of  ticket, or with ticket 0 for a run that covers everything
+	drawn so far.  inside is true inside a message (locks held).
 	A nested drawing call (the lock still held) and the thread of the run
 	itself do not wait.
 	The wait goes on as long as runs finish: on Lavapipe one run can take
@@ -453,24 +689,37 @@ SkiaDrawingEngine::_OverPendingLimit() const
 	waiting for the windows, a target without an image that no run snaps)
 	turns the wait off until the next snap, so a blocked run costs one
 	wait, not one per call.
+	6 Dec 2026 (audit 1.1): the ticket is taken once; a new ticket per
+	timeout made every timeout wait for one more whole run.
 */
 void
-SkiaDrawingEngine::_WaitForPending()
+SkiaDrawingEngine::_WaitForTicket(SkiaGpu* gpu, int64 ticket, bool inside)
 {
 	static const bigtime_t kStuckWait = 5000000;
-	if (fGpu == NULL || fTarget->IsLockedByCaller() || fGpu->IsRunThread())
+	// 7 Dec 2026 (review of #4939, finding 2): gpu was read where fGpu
+	// could not change; without the locks the compositor's move can set
+	// fGpu to NULL. A device left meanwhile ends the wait at once.
+	if (gpu == NULL || fTarget->IsLockedByCaller() || gpu->IsRunThread())
 		return;
+	if (ticket == 0)
+		ticket = gpu->AskTicket();
+	if (gpu->TicketDone(ticket))
+		return;
+	SkiaGpu::Profile(inside ? SkiaGpu::kCountThrottleWaitInside
+		: SkiaGpu::kCountThrottleWait);
+	bigtime_t start = system_time();
 	status_t status;
 	while (true) {
-		int64 done = fGpu->DoneTicket();
-		status = fGpu->Finish(kStuckWait);
-		if (status != B_TIMED_OUT || fGpu->DoneTicket() == done)
+		int64 done = gpu->DoneTicket();
+		status = gpu->WaitTicket(ticket, kStuckWait);
+		if (status != B_TIMED_OUT || gpu->DoneTicket() == done)
 			break;
 	}
-	if (!fTarget->Lock())
+	SkiaGpu::Profile(SkiaGpu::kTimeThrottleWait, system_time() - start);
+	if (status == B_OK || !fTarget->Lock())
 		return;
 	size_t pending = fTarget->PendingBytes();
-	if (pending > fGpu->PendingLimit()) {
+	if (pending > gpu->PendingLimit()) {
 		fTarget->SetThrottleOff();
 		syslog(LOG_INFO, "app_server: gpu draw wait for the GPU ended "
 			"without a run (%s), %zu MB pending\n", strerror(status),
@@ -480,12 +729,122 @@ SkiaDrawingEngine::_WaitForPending()
 }
 
 
+/*!	7 Dec 2026 (audit A1-1): the in-message wait of _Throttle(). Only
+	where ServerWindow set a pause hook for this thread (around a picture's
+	playback, the one message that draws without a bound), and only
+	between two drawing calls: not inside a nested one (the target's lock
+	still held), not on the thread of the run. The hook lets go of the
+	Desktop's read lock and the window's parallel access, so a run that
+	delivers to this window, a move, a resize or a closing window never
+	waits behind this wait; then it takes them back and sets the clipping
+	and the drawing state again, and asks the program to draw the window
+	again if it moved or its clipping changed meanwhile.
+*/
+bool
+SkiaDrawingEngine::_PauseAndWait(int64 ticket)
+{
+	const skia_pause_hook* hook = sPauseHook;
+	// read while the message's locks are still held (finding 2)
+	SkiaGpu* gpu = _GpuNow();
+	if (hook == NULL || gpu == NULL || fTarget->IsLockedByCaller()
+		|| gpu->IsRunThread())
+		return false;
+	// no second pause from a drawing call of the hook itself
+	sPauseHook = NULL;
+	hook->release(hook->cookie);
+	_WaitForTicket(gpu, ticket, true);
+	hook->acquire(hook->cookie);
+	sPauseHook = hook;
+	sPauseSince = system_time();
+	// what was drawn meanwhile goes into the next run
+	_Wake();
+	return true;
+}
+
+
+/*!	7 Dec 2026 (Skia CPU, the hang of run a): one message that draws for
+	long (a picture of thousands of operations) held the Desktop's read
+	lock for all of it, on a raster target without any pause. Every window
+	that opened or closed meanwhile (the Desktop's write lock) waited the
+	whole picture: in the app_quit_stress run of 7 Dec a picture of the
+	blocker took minutes and twelve programs went past 300 s. After
+	kYieldAfter in one message, between two drawing calls, the hook lets
+	go of the locks and takes them back at once; a waiting writer goes
+	first (rw_lock: a reader waits while a writer is queued). Painter, in
+	Safe mode, keeps Haiku's behaviour.
+*/
+void
+SkiaDrawingEngine::_YieldIfLong()
+{
+	const skia_pause_hook* hook = sPauseHook;
+	SkiaGpu* gpu = _GpuNow();
+	if (hook == NULL || fTarget->IsLockedByCaller()
+		|| (gpu != NULL && gpu->IsRunThread()))
+		return;
+	bigtime_t now = system_time();
+	if (now - sPauseSince < kYieldAfter)
+		return;
+	sPauseHook = NULL;
+	hook->release(hook->cookie);
+	hook->acquire(hook->cookie);
+	sPauseHook = hook;
+	sPauseSince = system_time();
+}
+
+
+const skia_pause_hook*
+skia_set_pause_hook(const skia_pause_hook* hook)
+{
+	const skia_pause_hook* previous = sPauseHook;
+	sPauseHook = hook;
+	sPauseSince = system_time();
+	return previous;
+}
+
+
+/*!	6 Dec 2026 (audit A1-1, 1.1, 1.2): ServerWindow calls this between
+	two batches of messages, with no lock held, so a closing window or a
+	new one (the Desktop's write lock) never waits behind this thread's
+	wait for the GPU. Waits for the run of the target's last snap when a
+	drawing call went over the limit since the last call.
+*/
+void
+SkiaDrawingEngine::WaitForPendingWork()
+{
+	if (atomic_get_and_set(&fWaitLater, 0) == 0)
+		return;
+	if (!fOnGpu || fRaster || !fTarget->Lock())
+		return;
+	// under the target's lock, where MoveToGpu() sets it (finding 2)
+	SkiaGpu* gpu = _GpuNow();
+	int64 ticket = fTarget->SnapTicket();
+	bool over = gpu != NULL && !fRaster && !fTarget->ThrottleOff()
+		&& fTarget->PendingBytes() > gpu->PendingLimit();
+	fTarget->Unlock();
+	if (!over)
+		return;
+	_WaitForTicket(gpu, ticket, false);
+	// what was drawn meanwhile goes into the next run
+	_Wake();
+}
+
+
 status_t
 SkiaDrawingEngine::Finish(bigtime_t timeout)
 {
-	if (!fOnGpu || fGpu == NULL)
+	// 7 Dec 2026 (Skia CPU): the pixels are drawn; a target that keeps
+	// them apart (a converted bitmap, r5-draw-compare) hands them over
+	if (fRaster) {
+		if (fOnGpu && fTarget != NULL && fTarget->Lock()) {
+			fTarget->RasterFinish();
+			fTarget->Unlock();
+		}
 		return B_OK;
-	return fGpu->Finish(timeout);
+	}
+	SkiaGpu* gpu = _GpuNow();
+	if (!fOnGpu || gpu == NULL)
+		return B_OK;
+	return gpu->Finish(timeout);
 }
 
 
@@ -500,8 +859,8 @@ bool
 SkiaDrawingEngine::AttachSurface(int32 width, int32 height, int32 left,
 	int32 top, const uint8* bits, uint32 bytesPerRow)
 {
-	if (fTarget == NULL || fWindowInterface != NULL || fGpu == NULL
-		|| fGpu->IsShutDown())
+	if (fTarget == NULL || fWindowInterface != NULL
+		|| (!fRaster && (fGpu == NULL || fGpu->IsShutDown())))
 		return false;
 	if (!fTarget->Lock())
 		return false;
@@ -532,8 +891,9 @@ SkiaDrawingEngine::FrameBufferChanged()
 	}
 
 	HWInterface* card = GraphicsCard();
-	bool gpu = card != NULL && card == fWindowInterface && fGpu != NULL
-		&& !fGpu->IsShutDown();
+	SkiaGpu* device = _GpuNow();
+	bool gpu = card != NULL && card == fWindowInterface
+		&& (fRaster || (device != NULL && !device->IsShutDown()));
 	if (!fTarget->Lock())
 		return;
 	if (gpu) {
@@ -544,13 +904,22 @@ SkiaDrawingEngine::FrameBufferChanged()
 			gpu = fTarget->SetSurface(buffer->Width(), buffer->Height(),
 				fWindowInterface->Left(), fWindowInterface->Top(),
 				(const uint8*)buffer->Bits(), buffer->BytesPerRow());
+			// 7 Dec 2026 (review of #4939, finding 3): a raster surface
+			// that failed wraps nothing any more (_SetRasterSurface()), so
+			// the old buffer's reference can go
 			((WindowTarget*)fTarget)->SetBuffer(buffer,
 				fWindowInterface->Left(), fWindowInterface->Top());
-			if (!gpu) {
+			if (!gpu && fRaster) {
+				// 7 Dec 2026 (Skia CPU): only bad arguments make a raster
+				// surface fail; Painter draws into the same buffer
+				syslog(LOG_ERR, "app_server: gpu draw raster surface "
+					"%" B_PRIu32 "x%" B_PRIu32 " failed\n", buffer->Width(),
+					buffer->Height());
+			} else if (!gpu) {
 				// never Painter for this one window while the others draw
 				// on the GPU (decision 1): the whole desktop switches
 				// (decision 8); until then this window draws nothing
-				fGpu->ReportFailure("window image");
+				device->ReportFailure("window image");
 				gpu = true;
 			}
 		}
@@ -591,8 +960,9 @@ SkiaDrawingEngine::SetCopyToFrontEnabled(bool enable)
 void
 SkiaDrawingEngine::CopyToFront(BRegion& region)
 {
-	// the GPU mode reports damage when the pixels are in the buffer
-	if (!_Gpu())
+	// the GPU mode reports damage when the pixels are in the buffer;
+	// raster has them there already, as Painter
+	if (!_Gpu() || fRaster)
 		DrawingEngine::CopyToFront(region);
 	else
 		_Wake();
@@ -768,8 +1138,9 @@ void
 SkiaDrawingEngine::DrawBitmap(ServerBitmap* bitmap, const BRect& bitmapRect,
 	const BRect& viewRect, uint32 options)
 {
-	// a read point of a bitmap the GPU draws into (part 6, point 3),
-	// before this engine takes its own lock
+	// a read point of a bitmap Skia raster draws into (part 6, point 3),
+	// before this engine takes its own lock; 7 Dec 2026 (audit 1.15):
+	// without a wait for the GPU
 	skia_offscreen_sync(bitmap);
 	if (!_Gpu()) {
 		CpuTimer cpuTimer(this);

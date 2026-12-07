@@ -43,6 +43,19 @@ void			skia_offscreen_untrack(const ServerBitmap* bitmap);
 status_t		skia_offscreen_finish(DrawingEngine* engine);
 status_t		skia_offscreen_upload(DrawingEngine* engine);
 
+// 7 Dec 2026 (audit A1-1): set by ServerWindow around a message that plays
+// a picture. When one message draws far more than the GPU has run, the
+// drawing waits between two of its drawing calls: release() lets go of the
+// Desktop's lock and the window's access, acquire() takes them back and
+// brings the clipping and the drawing state up to date. Per thread; the
+// call returns the hook it replaces, which the caller puts back.
+struct skia_pause_hook {
+	void			(*release)(void* cookie);
+	void			(*acquire)(void* cookie);
+	void*			cookie;
+};
+const skia_pause_hook*	skia_set_pause_hook(const skia_pause_hook* hook);
+
 // Whether the GPU draws now.
 bool			skia_gpu_drawing();
 

@@ -10,12 +10,12 @@ The owner chose it on 2 Dec 2026.
 | Version | 3.0.2, with the R5 change below |
 | Archive | `miniz-3.0.2.zip` from the GitHub release, SHA-256 `ada38db0b703a56d3dd6d57bf84a9c5d664921d870d8fea4db153979fb5332c5` |
 | License | MIT (`LICENSE`), Copyright 2013-2014 RAD Game Tools and Valve Software, Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC |
-| Built as | a static library (`libminiz.a`) linked into the ODT and DOCX translators only |
+| Built as | a static library (`libminiz.a`) linked into the ODT and DOCX translators; since 7 Dec 2026 also linked into the zip add-on of the Archive Kit (`ZipArchive`), which uses `r5_zip_set_last_attributes()` from `miniz_r5.h` |
 
 ## What is here
 
 `miniz.c` and `miniz.h` (the amalgamated release) and `LICENSE`. `miniz.h`
-and `LICENSE` are unchanged. Added: this file and `Jamfile`.
+and `LICENSE` are unchanged. Added: this file, `Jamfile` and `miniz_r5.h`.
 
 ## The R5 change in miniz.c (4 Dec 2026, #4864)
 
@@ -44,3 +44,13 @@ an SPDX snippet (MIT, R5 Operating System Contributors).
 
 An update replaces `miniz.c`, `miniz.h` and `LICENSE`, puts this change back
 if the new release still needs it, and updates the version and checksum.
+
+## The R5 addition at the end of miniz.c (7 Dec 2026)
+
+miniz writes no Unix mode, so a link or the permissions of a file were
+lost in a zip it made. `r5_zip_set_last_attributes()`, declared in
+`miniz_r5.h`, sets "version made by" (Unix) and the external attributes of
+the entry added last, in the central directory miniz keeps until the
+archive is finished. It needs miniz's own state, so it is in `miniz.c`
+itself, between SPDX-Snippet tags. The zip add-on of the Archive Kit uses
+it; the library is the same one the ODT and DOCX translators link.

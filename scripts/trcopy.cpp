@@ -8,11 +8,26 @@
  *   trcopy select WINDOW PATH...   select these files in that Tracker window
  *   trcopy copy WINDOW DESTDIR     File > Copy to DESTDIR (kCopySelectionTo)
  *   trcopy move WINDOW DESTDIR     File > Move to DESTDIR (kMoveSelectionTo)
+ *   trcopy link WINDOW DESTDIR     File > Create link in DESTDIR (kCreateLink)
  *   trcopy asking                  prints 1 while the conflict window is open
  *   trcopy answer N [all]          presses a button of the conflict window:
  *                                  0 Stop, 1 Skip, 2 Keep both, 3 Replace;
- *                                  "all" leaves "Do the same..." as it is,
- *                                  without it the box is cleared first
+ *                                  "all" ticks "Do the same...", without it
+ *                                  the box is cleared first
+ *   trcopy trash WINDOW            File > Move to Trash on the selection
+ *   trcopy undo WINDOW             Edit > Undo in that window
+ *   trcopy aligntime WINDOW        turns Align to grid on and prints how long
+ *                                  until that window has aligned its icons
+ *   trcopy ping WINDOW             prints how long that window takes to
+ *                                  answer (after a large drop, say)
+ *   trcopy extract WINDOW          File > Extract all… in a window on an
+ *                                  opened zip (kExtractAll)
+ *   trcopy readref DEV DIR NAME    opens and reads a file by its
+ *                                  entry_ref, not by a path
+ *   trcopy openref PATH            asks Tracker to open PATH, as a double-click
+ *                                  does (B_REFS_RECEIVED to Tracker)
+ *   trcopy as UID GID PROGRAM ARGS runs PROGRAM as another uid and gid
+ *                                  (root only: someone else on the machine)
  *
  * Built on the host with the cross compiler:
  *   x86_64-unknown-haiku-g++ -O2 scripts/trcopy.cpp -o trcopy -lbe
@@ -20,11 +35,16 @@
 
 
 #include <Entry.h>
+#include <File.h>
 #include <Message.h>
 #include <Messenger.h>
 
+#include <OS.h>
+
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
+#include <grp.h>
 #include <string.h>
 
 
@@ -32,7 +52,11 @@ static const char* kTracker = "application/x-vnd.Be-TRAK";
 static const char* kConflictTitle = "File already there";
 static const uint32 kCopySelectionTo = 'Tcsl';
 static const uint32 kMoveSelectionTo = 'Tmsl';
+static const uint32 kCreateLink = 'Tlnk';
 static const uint32 kConflictAnswer = 'R5ca';
+static const uint32 kMoveToTrash = 'Ttrs';
+static const uint32 kGridSettings = 'R5gs';
+static const uint32 kExtractAll = 'r5xa';
 
 
 static BMessenger
@@ -77,7 +101,7 @@ select_files(const char* title, int count, char** paths)
 
 
 static int
-copy_into(const char* title, const char* folder, bool move)
+copy_into(const char* title, const char* folder, uint32 what)
 {
 	entry_ref ref;
 	if (get_ref_for_path(folder, &ref) != B_OK) {
@@ -89,10 +113,11 @@ copy_into(const char* title, const char* folder, bool move)
 		fprintf(stderr, "trcopy: no window %s\n", title);
 		return 1;
 	}
-	BMessage message(move ? kMoveSelectionTo : kCopySelectionTo);
+	BMessage message(what);
 	message.AddRef("refs", &ref);
 	status_t status = window.SendMessage(&message);
-	printf("%s: %s\n", move ? "move" : "copy", strerror(status));
+	printf("%s: %s\n", what == kMoveSelectionTo ? "move"
+		: what == kCreateLink ? "link" : "copy", strerror(status));
 	return status == B_OK ? 0 : 1;
 }
 
@@ -105,15 +130,15 @@ answer(int32 button, bool forAll)
 		fprintf(stderr, "trcopy: no conflict window\n");
 		return 1;
 	}
-	if (!forAll) {
+	{
 		// the check box "Do the same for the other files", if there is one
-		BMessage clear(B_SET_PROPERTY);
-		clear.AddInt32("data", 0);
-		clear.AddSpecifier("Value");
+		BMessage set(B_SET_PROPERTY);
+		set.AddInt32("data", forAll ? 1 : 0);
+		set.AddSpecifier("Value");
 		// the window hands "View" to its top view, which finds it by name
-		clear.AddSpecifier("View", "forAll");
+		set.AddSpecifier("View", "forAll");
 		BMessage reply;
-		window.SendMessage(&clear, &reply, 5000000, 5000000);
+		window.SendMessage(&set, &reply, 5000000, 5000000);
 	}
 	BMessage message(kConflictAnswer);
 	message.AddInt32("answer", button);
@@ -123,19 +148,133 @@ answer(int32 button, bool forAll)
 }
 
 
+static int
+to_window(const char* title, uint32 what, const char* label,
+	const char* view = NULL)
+{
+	BMessenger window = window_messenger(title);
+	if (!window.IsValid()) {
+		fprintf(stderr, "trcopy: no window %s\n", title);
+		return 1;
+	}
+	BMessage message(what);
+	// a message the pose view handles (Move to Trash): the window hands
+	// "View" to its top view, which finds the pose view by name
+	if (view != NULL)
+		message.AddSpecifier("View", view);
+	status_t status = window.SendMessage(&message);
+	printf("%s: %s\n", label, strerror(status));
+	return status == B_OK ? 0 : 1;
+}
+
+
+// Tracker sends "Align to grid on" to every window, which aligns its icons
+// when it handles it; a question to the window afterwards is answered only
+// once that is done. Align to grid must be off before.
+static int
+align_time(const char* title)
+{
+	BMessenger window = window_messenger(title);
+	if (!window.IsValid()) {
+		fprintf(stderr, "trcopy: no window %s\n", title);
+		return 1;
+	}
+	BMessage on(kGridSettings);
+	on.AddBool("AlignToGrid", true);
+	BMessage get(B_GET_PROPERTY);
+	get.AddSpecifier("Frame");
+	BMessage reply;
+	bigtime_t start = system_time();
+	status_t status = BMessenger(kTracker).SendMessage(&on, &reply, 5000000,
+		5000000);
+	if (status == B_OK)
+		status = window.SendMessage(&get, &reply, 60000000, 60000000);
+	bigtime_t took = system_time() - start;
+	printf("aligntime %s: %.1f ms (%s)\n", title, took / 1000.0,
+		strerror(status));
+	return status == B_OK ? 0 : 1;
+}
+
+
+static int
+ping(const char* title)
+{
+	BMessenger window = window_messenger(title);
+	if (!window.IsValid()) {
+		fprintf(stderr, "trcopy: no window %s\n", title);
+		return 1;
+	}
+	BMessage get(B_GET_PROPERTY);
+	get.AddSpecifier("Frame");
+	BMessage reply;
+	bigtime_t start = system_time();
+	status_t status = window.SendMessage(&get, &reply, 60000000, 60000000);
+	printf("ping %s: %.1f ms (%s)\n", title, (system_time() - start) / 1000.0,
+		strerror(status));
+	return status == B_OK ? 0 : 1;
+}
+
+
+static int
+read_ref(const char* device, const char* directory, const char* name)
+{
+	entry_ref ref(atoi(device), atoll(directory), name);
+	BFile file(&ref, B_READ_ONLY);
+	char buffer[64];
+	ssize_t done = file.InitCheck() == B_OK ? file.Read(buffer, sizeof(buffer)) : 0;
+	printf("readref: %s, %d bytes\n", strerror(file.InitCheck()), (int)done);
+	return file.InitCheck() == B_OK ? 0 : 1;
+}
+
+
 int
 main(int argc, char** argv)
 {
+	if (argc >= 5 && strcmp(argv[1], "as") == 0) {
+		gid_t group = atoi(argv[3]);
+		if (setgroups(1, &group) != 0 || setgid(group) != 0
+			|| setuid(atoi(argv[2])) != 0) {
+			perror("trcopy as");
+			return 1;
+		}
+		execv(argv[4], argv + 4);
+		perror("trcopy as");
+		return 1;
+	}
+	if (argc == 3 && strcmp(argv[1], "openref") == 0) {
+		entry_ref ref;
+		if (get_ref_for_path(argv[2], &ref) != B_OK)
+			return 1;
+		BMessage open(B_REFS_RECEIVED);
+		open.AddRef("refs", &ref);
+		status_t status = BMessenger(kTracker).SendMessage(&open);
+		printf("openref: %s\n", strerror(status));
+		return status == B_OK ? 0 : 1;
+	}
+	if (argc == 5 && strcmp(argv[1], "readref") == 0)
+		return read_ref(argv[2], argv[3], argv[4]);
 	if (argc >= 4 && strcmp(argv[1], "select") == 0)
 		return select_files(argv[2], argc - 3, argv + 3);
 	if (argc == 4 && strcmp(argv[1], "copy") == 0)
-		return copy_into(argv[2], argv[3], false);
+		return copy_into(argv[2], argv[3], kCopySelectionTo);
 	if (argc == 4 && strcmp(argv[1], "move") == 0)
-		return copy_into(argv[2], argv[3], true);
+		return copy_into(argv[2], argv[3], kMoveSelectionTo);
+	if (argc == 4 && strcmp(argv[1], "link") == 0)
+		return copy_into(argv[2], argv[3], kCreateLink);
+	if (argc == 3 && strcmp(argv[1], "ping") == 0)
+		return ping(argv[2]);
 	if (argc == 2 && strcmp(argv[1], "asking") == 0) {
 		printf("%d\n", window_messenger(kConflictTitle).IsValid() ? 1 : 0);
 		return 0;
 	}
+	if (argc == 3 && strcmp(argv[1], "trash") == 0)
+		return to_window(argv[2], kMoveToTrash, "trash", "PoseView");
+	if (argc == 3 && strcmp(argv[1], "undo") == 0)
+		return to_window(argv[2], B_UNDO, "undo");
+	if (argc == 3 && strcmp(argv[1], "extract") == 0)
+		return to_window(argv[2], kExtractAll, "extract");
+	if (argc == 3 && strcmp(argv[1], "aligntime") == 0)
+		return align_time(argv[2]);
 	if (argc >= 3 && strcmp(argv[1], "answer") == 0)
 		return answer(atoi(argv[2]), argc > 3 && strcmp(argv[3], "all") == 0);
 

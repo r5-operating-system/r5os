@@ -19,6 +19,9 @@
 
 
 class BFilePanel;
+namespace Writan {
+class SavePanel;
+}
 class BMenu;
 class BMenuBar;
 class BMenuField;
@@ -106,7 +109,7 @@ private:
 			status_t			_Save();
 			void				_SaveAs();
 			status_t			_SaveTo(const entry_ref& directory,
-									const char* name);
+									const char* name, uint32 format = 0);
 			status_t			_WriteFile(const entry_ref& ref,
 									uint32 format);
 			status_t			_Write(const entry_ref& ref, uint32 format);
@@ -117,6 +120,9 @@ private:
 			void				_Watch();
 			void				_NodeMonitor(BMessage* message);
 			void				_Reload();
+			// Review 4.15: asks whether to read the file again.
+			void				_OfferReload();
+			void				_Recount();
 			void				_ShowLost(const BMessage* lost);
 			void				_SizeLost();
 			void				_Print(bool pdf);
@@ -243,7 +249,7 @@ private:
 			BMenu*				fFontMenu;
 			BMenu*				fSizeMenu;
 
-			BFilePanel*			fSavePanel;
+			Writan::SavePanel*	fSavePanel;
 			BFilePanel*			fImagePanel;
 			int32				fLastObject;
 			BMenu*				fTableMenu;
@@ -257,6 +263,9 @@ private:
 			BMenu*				fShapeMenu;
 			BMenuItem*			fMergeItem;
 			BMessageRunner*		fAutosaveRunner;
+			// Review 5.9: the words are counted once typing pauses.
+			BMessageRunner*		fRecountRunner;
+			bigtime_t			fRecountDue;
 			BMessage*			fPrintSettings;
 			int32				fUnits;
 			bool				fAutosave;

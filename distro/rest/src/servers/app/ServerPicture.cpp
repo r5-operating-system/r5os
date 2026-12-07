@@ -312,8 +312,24 @@ public:
 	virtual void StrokeLineGradient(const BPoint& start, const BPoint& end, BGradient& gradient);
 
 private:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool _Skip();
+// SPDX-SnippetEnd
+
 	Canvas* const fCanvas;
 	BObjectList<ServerPicture>& fPictures;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+public:
+	// the program the picture belongs to; -1 when not known
+	team_id fTeam;
+private:
+	int32 fDrawCalls;
+	bool fAborted;
+// SPDX-SnippetEnd
 };
 
 
@@ -321,8 +337,42 @@ CanvasCallbacks::CanvasCallbacks(Canvas* const canvas, BObjectList<ServerPicture
 	:
 	fCanvas(canvas),
 	fPictures(pictures)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	,
+	fTeam(-1),
+	fDrawCalls(0),
+	fAborted(false)
+// SPDX-SnippetEnd
 {
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	6 Dec 2026 (audit 1.16): true once the program that owns the picture
+	is gone. A killed program's ServerWindow went on playing its picture
+	(the app_quit_stress blocker, 2048 full-window ops, tens of seconds)
+	with the Desktop's read lock held, and every window that opened or
+	closed meanwhile waited for it. Asked every 32 drawing calls; once
+	true, the rest of the picture draws nothing. State calls still run,
+	so the canvas' state stack stays balanced.
+*/
+bool
+CanvasCallbacks::_Skip()
+{
+	if (fAborted)
+		return true;
+	if (fTeam < 0 || (++fDrawCalls & 31) != 0)
+		return false;
+	team_info info;
+	if (get_team_info(fTeam, &info) != B_OK)
+		fAborted = true;
+	return fAborted;
+}
+// SPDX-SnippetEnd
 
 
 static void
@@ -365,6 +415,12 @@ CanvasCallbacks::MovePenBy(const BPoint& delta)
 void
 CanvasCallbacks::StrokeLine(const BPoint& _start, const BPoint& _end)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	BPoint start = _start;
 	BPoint end = _end;
 
@@ -383,6 +439,12 @@ CanvasCallbacks::StrokeLine(const BPoint& _start, const BPoint& _end)
 void
 CanvasCallbacks::DrawRect(const BRect& _rect, bool fill)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	BRect rect = _rect;
 
 	fCanvas->PenToScreenTransform().Apply(&rect);
@@ -397,6 +459,12 @@ void
 CanvasCallbacks::DrawRoundRect(const BRect& _rect, const BPoint& radii,
 	bool fill)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	BRect rect = _rect;
 
 	fCanvas->PenToScreenTransform().Apply(&rect);
@@ -409,6 +477,12 @@ CanvasCallbacks::DrawRoundRect(const BRect& _rect, const BPoint& radii,
 void
 CanvasCallbacks::DrawBezier(const BPoint viewPoints[4], bool fill)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	const size_t kNumPoints = 4;
 
 	BPoint points[kNumPoints];
@@ -421,6 +495,12 @@ void
 CanvasCallbacks::DrawArc(const BPoint& center, const BPoint& radii,
 	float startTheta, float arcTheta, bool fill)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	BRect rect(center.x - radii.x, center.y - radii.y,
 		center.x + radii.x - 1, center.y + radii.y - 1);
 	fCanvas->PenToScreenTransform().Apply(&rect);
@@ -431,6 +511,12 @@ CanvasCallbacks::DrawArc(const BPoint& center, const BPoint& radii,
 void
 CanvasCallbacks::DrawEllipse(const BRect& _rect, bool fill)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	BRect rect = _rect;
 	fCanvas->PenToScreenTransform().Apply(&rect);
 	fCanvas->GetDrawingEngine()->DrawEllipse(rect, fill);
@@ -441,6 +527,12 @@ void
 CanvasCallbacks::DrawPolygon(size_t numPoints, const BPoint viewPoints[],
 	bool isClosed, bool fill)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	if (numPoints == 0)
 		return;
 
@@ -461,6 +553,12 @@ CanvasCallbacks::DrawPolygon(size_t numPoints, const BPoint viewPoints[],
 void
 CanvasCallbacks::DrawShape(const BShape& shape, bool fill)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	ShapePainter drawShape(fCanvas, NULL);
 
 	drawShape.Iterate(&shape);
@@ -471,6 +569,12 @@ CanvasCallbacks::DrawShape(const BShape& shape, bool fill)
 void
 CanvasCallbacks::DrawRectGradient(const BRect& _rect, BGradient& gradient, bool fill)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	BRect rect = _rect;
 
 	const SimpleTransform transform =
@@ -486,6 +590,12 @@ void
 CanvasCallbacks::DrawRoundRectGradient(const BRect& _rect, const BPoint& radii, BGradient& gradient,
 	bool fill)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	BRect rect = _rect;
 
 	const SimpleTransform transform =
@@ -501,6 +611,12 @@ CanvasCallbacks::DrawRoundRectGradient(const BRect& _rect, const BPoint& radii, 
 void
 CanvasCallbacks::DrawBezierGradient(const BPoint viewPoints[4], BGradient& gradient, bool fill)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	const size_t kNumPoints = 4;
 
 	BPoint points[kNumPoints];
@@ -516,6 +632,12 @@ void
 CanvasCallbacks::DrawArcGradient(const BPoint& center, const BPoint& radii,
 	float startTheta, float arcTheta, BGradient& gradient, bool fill)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	BRect rect(center.x - radii.x, center.y - radii.y,
 		center.x + radii.x - 1, center.y + radii.y - 1);
 	const SimpleTransform transform =
@@ -529,6 +651,12 @@ CanvasCallbacks::DrawArcGradient(const BPoint& center, const BPoint& radii,
 void
 CanvasCallbacks::DrawEllipseGradient(const BRect& _rect, BGradient& gradient, bool fill)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	BRect rect = _rect;
 
 	const SimpleTransform transform =
@@ -543,6 +671,12 @@ void
 CanvasCallbacks::DrawPolygonGradient(size_t numPoints, const BPoint viewPoints[],
 	bool isClosed, BGradient& gradient, bool fill)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	if (numPoints == 0)
 		return;
 
@@ -566,6 +700,12 @@ CanvasCallbacks::DrawPolygonGradient(size_t numPoints, const BPoint viewPoints[]
 void
 CanvasCallbacks::DrawShapeGradient(const BShape& shape, BGradient& gradient, bool fill)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	ShapePainter drawShape(fCanvas, &gradient);
 
 	drawShape.Iterate(&shape);
@@ -577,6 +717,12 @@ void
 CanvasCallbacks::StrokeLineGradient(const BPoint& _start, const BPoint& _end,
 	BGradient& gradient)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	BPoint start = _start;
 	BPoint end = _end;
 
@@ -595,6 +741,12 @@ CanvasCallbacks::StrokeLineGradient(const BPoint& _start, const BPoint& _end,
 void
 CanvasCallbacks::DrawString(const char* string, size_t length, const escapement_delta& delta)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	// NOTE: the picture data was recorded with a "set pen location"
 	// command inserted before the "draw string" command, so we can
 	// use PenLocation()
@@ -616,6 +768,12 @@ void
 CanvasCallbacks::DrawStringLocations(const char* string, size_t length,
 	const BPoint* _locations, size_t locationsCount)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	BStackOrHeapArray<BPoint, 200> locations(locationsCount);
 	if (!locations.IsValid())
 		return;
@@ -642,6 +800,12 @@ CanvasCallbacks::DrawPixels(const BRect& src, const BRect& _dest, uint32 width,
 	uint32 height, size_t bytesPerRow, color_space pixelFormat, uint32 options,
 	const void* data, size_t length)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	UtilityBitmap bitmap(BRect(0, 0, width - 1, height - 1),
 		(color_space)pixelFormat, 0, bytesPerRow);
 
@@ -665,6 +829,12 @@ CanvasCallbacks::DrawPixels(const BRect& src, const BRect& _dest, uint32 width,
 void
 CanvasCallbacks::DrawPicture(const BPoint& where, int32 token)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	BReference<ServerPicture> picture(fPictures.ItemAt(token), false);
 	if (picture != NULL) {
 		fCanvas->PushState();
@@ -700,6 +870,12 @@ void
 CanvasCallbacks::ClipToPicture(int32 pictureToken, const BPoint& where,
 	bool clipToInverse)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	BReference<ServerPicture> picture(fPictures.ItemAt(pictureToken), false);
 	if (picture == NULL)
 		return;
@@ -1008,6 +1184,12 @@ CanvasCallbacks::RotateBy(double angleRadians)
 void
 CanvasCallbacks::BlendLayer(Layer* layer)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_Skip())
+		return;
+// SPDX-SnippetEnd
 	fCanvas->BlendLayer(layer);
 }
 
@@ -1256,11 +1438,39 @@ ServerPicture::Play(Canvas* target)
 	if (mallocIO == NULL)
 		return;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// 6 Dec 2026 (audit 4.10): a picture that contains itself, directly
+	// or through others (DrawPicture(), ClipToPicture()), recursed until
+	// app_server's stack ran out. Nesting deeper than kMaxPlayDepth
+	// draws nothing.
+	static const int32 kMaxPlayDepth = 32;
+	static __thread int32 sPlayDepth = 0;
+	if (sPlayDepth >= kMaxPlayDepth) {
+		syslog(LOG_INFO, "app_server: picture nested deeper than %" B_PRId32
+			", not drawn\n", kMaxPlayDepth);
+		return;
+	}
+// SPDX-SnippetEnd
 	CanvasCallbacks callbacks(target, *fPictures.Get());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// audit 1.16: stop drawing once the owner is gone
+	if (fOwner != NULL)
+		callbacks.fTeam = fOwner->ClientTeam();
+	sPlayDepth++;
+// SPDX-SnippetEnd
 
 	BPrivate::PicturePlayer player(mallocIO->Buffer(),
 		mallocIO->BufferLength(), PictureList::Private(fPictures.Get()).AsBList());
 	player.Play(callbacks);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	sPlayDepth--;
+// SPDX-SnippetEnd
 }
 
 

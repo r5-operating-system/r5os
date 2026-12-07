@@ -11,6 +11,7 @@ Usage: writan-hostile-qemu.py <image> <out-dir> <WritanHostileTest> [word.docx]
 """
 
 import json
+import re
 import os
 import shutil
 import socket
@@ -73,6 +74,14 @@ class Qmp:
         self.call("send-key", {"keys": [
             {"type": "qcode", "data": name} for name in names]})
 
+    def type(self, text):
+        """Types plain text: lower-case letters, digits, space, '-' and
+        a newline, as the kernel debugger's command line needs."""
+        names = {" ": "spc", "-": "minus", "\n": "ret"}
+        for char in text:
+            self.keys(names.get(char, char))
+            time.sleep(0.05)
+
     def click(self, x, y, modifier=None):
         if modifier:
             self.call("input-send-event", {"events": [
@@ -120,6 +129,48 @@ class Qmp:
         self.call("screendump", {"filename": path})
         time.sleep(0.3)
         to_png(path)
+
+
+def serial_text(serial):
+    try:
+        with open(serial, errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
+def kdl_command(qmp, serial, command):
+    """Runs one kernel debugger command and returns what it printed on the
+    serial line. 'q' and a backspace leave a pager prompt, if one came."""
+    before = len(serial_text(serial))
+    qmp.type(command + "\n")
+    time.sleep(3)
+    qmp.keys("q")
+    qmp.keys("backspace")
+    time.sleep(1)
+    return serial_text(serial)[before:]
+
+
+def kdl_dump(qmp, serial, out):
+    """After a hang: enter the kernel debugger and write teams, the threads
+    of app_server and Writan and their stacks to kdl.txt."""
+    qmp.keys("alt+sysrq+d")
+    time.sleep(3)
+    parts = []
+    teams = kdl_command(qmp, serial, "teams")
+    parts.append(teams)
+    for name in ("app_server", "Writan"):
+        found = re.search(r"0x[0-9a-f]+\s+(\d+)\s+0x[0-9a-f]+\s+"
+            + name + r"\s*$", teams, re.M)
+        if not found:
+            continue
+        threads = kdl_command(qmp, serial, "threads " + found.group(1))
+        parts.append(threads)
+        ids = re.findall(r"^0x[0-9a-f]+\s+(\d+)\s", threads, re.M)
+        for thread in ids[:40]:
+            parts.append(kdl_command(qmp, serial, "bt " + thread))
+    with open(os.path.join(out, "kdl.txt"), "w") as handle:
+        handle.write("".join(parts))
 
 
 def main():
@@ -194,8 +245,9 @@ def main():
             return 1
         seen = 0
         started = False
+        finished = False
         next_enter = time.time() + 25
-        deadline = time.time() + 1800
+        deadline = time.time() + int(os.environ.get("R5_WRITAN_DEADLINE", "1800"))
         while time.time() < deadline:
             time.sleep(0.4)
             if not started and time.time() >= next_enter:
@@ -236,10 +288,18 @@ def main():
                 elif verb == "key" and len(words) > 1:
                     qmp.keys(words[1])
                 elif verb == "done":
+                    finished = True
                     deadline = time.time()
             if qemu.poll() is not None:
                 break
         code = 0 if started else 1
+        if not finished and qemu.poll() is None:
+            # Out of time: keep a picture of where the guest stopped.
+            print("timeout", flush=True)
+            qmp.shot(os.path.join(out, "timeout.ppm"))
+            kdl_dump(qmp, serial, out)
+            qmp.shot(os.path.join(out, "kdl.ppm"))
+            code = 1
     finally:
         if qemu.poll() is None:
             qemu.terminate()

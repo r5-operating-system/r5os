@@ -190,6 +190,80 @@ typedef CObjectDeleter<msdosfsmount, status_t, &fat_volume_uninit> StructMsdosfs
 struct iconv_functions* msdosfs_iconv;
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Reads "uid <n>" and "gid <n>" from the mount arguments (driver settings
+	syntax, as the mount_server writes them). FAT keeps no owners, so the whole
+	volume belongs to one person. Only a uid 0 caller may name an owner; anyone
+	else gets the volume as their own, as before.
+*/
+static void
+dosfs_owner_from_args(const char* args, uid_t* _uid, gid_t* _gid)
+{
+	if (args == NULL || geteuid() != 0)
+		return;
+
+	const char* p = args;
+	while (*p != '\0') {
+		while (*p == ' ' || *p == '\t' || *p == '\n' || *p == ';' || *p == ',')
+			p++;
+		bool isUid = strncmp(p, "uid", 3) == 0;
+		bool isGid = strncmp(p, "gid", 3) == 0;
+		if ((isUid || isGid) && (p[3] == ' ' || p[3] == '\t' || p[3] == '=')) {
+			p += 4;
+			while (*p == ' ' || *p == '\t')
+				p++;
+			char* end;
+			unsigned long value = strtoul(p, &end, 10);
+			if (end != p && value <= 0x7fffffff) {
+				if (isUid)
+					*_uid = (uid_t)value;
+				else
+					*_gid = (gid_t)value;
+			}
+			p = end;
+		}
+		while (*p != '\0' && *p != ' ' && *p != '\t' && *p != '\n' && *p != ';'
+			&& *p != ',') {
+			p++;
+		}
+	}
+}
+
+
+/*!	FAT matches names without regard to case, and ignores trailing dots and
+	spaces, but the VFS entry cache compares names byte for byte. So the cache
+	holds an entry only under the name as it is stored on disk, the name a
+	directory read shows (#4950). A name in other case is looked up on disk
+	each time; it never sits in the cache, where it would outlive a rename or
+	a delete of the entry.
+
+	True if a name that was just written as a new entry is stored exactly as
+	given: createde() drops trailing dots and spaces from the long name.
+*/
+static bool
+dosfs_name_is_stored_as_given(const char* name)
+{
+	size_t length = strlen(name);
+	return length > 0 && name[length - 1] != '.' && name[length - 1] != ' ';
+}
+
+
+/*!	Removes an entry from the entry cache under the name the caller used and,
+	if that differs, under the name that is stored on disk (from
+	r5_msdosfs_lookup_ino_stored()). Neither has to be in the cache.
+*/
+static void
+dosfs_entry_cache_forget(dev_t volumeID, ino_t dirID, const char* name, const char* storedName)
+{
+	entry_cache_remove(volumeID, dirID, name);
+	if (storedName != NULL && storedName[0] != '\0' && strcmp(storedName, name) != 0)
+		entry_cache_remove(volumeID, dirID, storedName);
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 dosfs_mount(fs_volume* volume, const char* device, uint32 flags, const char* args,
 	ino_t* _rootVnodeID)
@@ -236,7 +310,11 @@ dosfs_mount(fs_volume* volume, const char* device, uint32 flags, const char* arg
 		strlcpy(userlandOemPref, "CP1252", 11);
 #endif // USER
 
-	// args is a command line option; dosfs doesn't use any so we can ignore it
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// args may name the owner of the volume (dosfs_owner_from_args())
+	// SPDX-SnippetEnd
 
 	bool readOnly = (flags & B_MOUNT_READ_ONLY) != 0;
 	if ((flags & ~B_MOUNT_READ_ONLY) != 0) {
@@ -305,6 +383,11 @@ dosfs_mount(fs_volume* volume, const char* device, uint32 flags, const char* arg
 		RETURN_ERROR(status);
 	msdosfsmount* fatVolume = reinterpret_cast<msdosfsmount*>(bsdVolume->mnt_data);
 	StructMsdosfsmountDeleter fatVolumeDeleter(fatVolume);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	dosfs_owner_from_args(args, &fatVolume->pm_uid, &fatVolume->pm_gid);
+	// SPDX-SnippetEnd
 
 	// create caches of struct bufs for the driver to use in bread()
 	rw_lock_write_lock(&devNode->v_bufobj.bo_lock.haikuRW);
@@ -820,8 +903,13 @@ dosfs_walk(fs_volume* volume, fs_vnode* dir, const char* name, ino_t* _id)
 
 	daddr_t dirClust;
 	u_long dirOffset;
-	status_t status = B_FROM_POSIX_ERROR(
-		msdosfs_lookup_ino(bsdDir, NULL, bsdName.Data(), &dirClust, &dirOffset));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	char storedName[B_FILE_NAME_LENGTH];
+	status_t status = B_FROM_POSIX_ERROR(r5_msdosfs_lookup_ino_stored(bsdDir, NULL,
+		bsdName.Data(), &dirClust, &dirOffset, storedName, sizeof(storedName)));
+	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		// we don't add a 'missing' entry to the entry cache because it would persist after a file
 		// with this name is created, if the created entry is not in the same case as the entry
@@ -844,7 +932,14 @@ dosfs_walk(fs_volume* volume, fs_vnode* dir, const char* name, ino_t* _id)
 
 	*_id = fatResult->de_inode;
 
-	entry_cache_add(volume->id, fatDir->de_inode, name, fatResult->de_inode);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Only the name as it is stored goes into the entry cache (#4950). "." and ".." have no
+	// other spelling.
+	if (strcmp(name, storedName) == 0 || strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
+		entry_cache_add(volume->id, fatDir->de_inode, name, fatResult->de_inode);
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -1390,8 +1485,13 @@ dosfs_unlink(fs_volume* volume, fs_vnode* dir, const char* name)
 	// set bsdNode to the file to be removed
 	daddr_t cluster;
 	u_long offset;
-	status_t status
-		= B_FROM_POSIX_ERROR(msdosfs_lookup_ino(bsdDir, NULL, bsdName.Data(), &cluster, &offset));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	char storedName[B_FILE_NAME_LENGTH];
+	status_t status = B_FROM_POSIX_ERROR(r5_msdosfs_lookup_ino_stored(bsdDir, NULL,
+		bsdName.Data(), &cluster, &offset, storedName, sizeof(storedName)));
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		RETURN_ERROR(status);
 	status = assign_inode_and_get(bsdVolume, cluster, offset, &bsdNode);
@@ -1426,9 +1526,12 @@ dosfs_unlink(fs_volume* volume, fs_vnode* dir, const char* name)
 	if (status != B_OK)
 		RETURN_ERROR(status);
 
-	status = entry_cache_remove(volume->id, fatDir->de_inode, name);
-	if (status != B_OK)
-		REPORT_ERROR(status);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The entry is gone, so a name that was not in the cache is no error (#4950).
+	dosfs_entry_cache_forget(volume->id, fatDir->de_inode, name, storedName);
+	// SPDX-SnippetEnd
 
 	notify_entry_removed(volume->id, fatDir->de_inode, name, ino);
 
@@ -1548,8 +1651,15 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 	WriteLocker fromLocker(fromBsdNode->v_vnlock->haikuRW);
 
 	// make sure the from entry wasn't deleted before we locked it
-	status = B_FROM_POSIX_ERROR(
-		msdosfs_lookup_ino(fromDirBsdNode, NULL, fromBsdName.Data(), &fromCluster, &fromOffset));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	char fromStoredName[B_FILE_NAME_LENGTH];
+	char toStoredName[B_FILE_NAME_LENGTH];
+	toStoredName[0] = '\0';
+	status = B_FROM_POSIX_ERROR(r5_msdosfs_lookup_ino_stored(fromDirBsdNode, NULL,
+		fromBsdName.Data(), &fromCluster, &fromOffset, fromStoredName, sizeof(fromStoredName)));
+	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		INFORM("dosfs_rename:  file no longer present\n");
 		RETURN_ERROR(status);
@@ -1584,7 +1694,12 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 	WriteLocker toLocker;
 
 	if (toBsdNode != NULL) {
-		status = msdosfs_lookup_ino(toDirBsdNode, NULL, toBsdName.Data(), &toCluster, &toOffset);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status = r5_msdosfs_lookup_ino_stored(toDirBsdNode, NULL, toBsdName.Data(), &toCluster,
+			&toOffset, toStoredName, sizeof(toStoredName));
+		// SPDX-SnippetEnd
 		if (status != 0) {
 			toBsdNode = NULL;
 			status = B_OK;
@@ -1659,7 +1774,12 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 				RETURN_ERROR(B_DIRECTORY_NOT_EMPTY);
 			if (!doingDirectory)
 				RETURN_ERROR(B_NOT_A_DIRECTORY);
-			entry_cache_remove(volume->id, toDirFatNode->de_inode, toBsdName.Data()->cn_nameptr);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			dosfs_entry_cache_forget(volume->id, toDirFatNode->de_inode,
+				toBsdName.Data()->cn_nameptr, toStoredName);
+			// SPDX-SnippetEnd
 		} else if (doingDirectory) {
 			RETURN_ERROR(B_IS_A_DIRECTORY);
 		}
@@ -1679,7 +1799,11 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 		// will not be referenced from here on.
 		vcache_set_entry(bsdVolume, toFatNode->de_inode, generate_unique_vnid(bsdVolume));
 
-		entry_cache_remove(volume->id, toDirFatNode->de_inode, toName);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		dosfs_entry_cache_forget(volume->id, toDirFatNode->de_inode, toName, toStoredName);
+		// SPDX-SnippetEnd
 		notify_entry_removed(volume->id, toDirFatNode->de_inode, toName, toFatNode->de_inode);
 
 		remove_vnode(volume, toFatNode->de_inode);
@@ -1746,6 +1870,13 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 			ComponentName restoreName(ISLASTCN, NOCRED, CREATE, 0,
 				reinterpret_cast<char*>(fromFatNode->de_Name));
 			createde(fromFatNode, fromDirFatNode, NULL, restoreName.Data());
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// the long name is gone; only the short name is left
+			dosfs_entry_cache_forget(volume->id, fromDirFatNode->de_inode, fromName,
+				fromStoredName);
+			// SPDX-SnippetEnd
 		} else {
 			// we haven't removed the old dir entry yet
 			memcpy(fromFatNode->de_Name, oldShortNameArray, SHORTNAME_LENGTH);
@@ -1828,12 +1959,20 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 		entry_cache_add(volume->id, fromFatNode->de_inode, "..", toDirFatNode->de_inode);
 	}
 
-	status = entry_cache_remove(volume->id, fromDirFatNode->de_inode, fromName);
-	if (status != B_OK)
-		REPORT_ERROR(status);
-	status = entry_cache_add(volume->id, toDirFatNode->de_inode, toName, fromFatNode->de_inode);
-	if (status != B_OK)
-		REPORT_ERROR(status);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Forget the old name both as given and as it was stored, and cache the new one only if it
+	// was stored as given (#4950). A recycled miscoded name was changed before it was written.
+	dosfs_entry_cache_forget(volume->id, fromDirFatNode->de_inode, fromName, fromStoredName);
+	status = B_OK;
+	if (permissiveRecycling == false && dosfs_name_is_stored_as_given(toName)) {
+		status = entry_cache_add(volume->id, toDirFatNode->de_inode, toName,
+			fromFatNode->de_inode);
+		if (status != B_OK)
+			REPORT_ERROR(status);
+	}
+	// SPDX-SnippetEnd
 
 	status = notify_entry_moved(volume->id, fromDirFatNode->de_inode, fromName,
 		toDirFatNode->de_inode, toName, fromFatNode->de_inode);
@@ -1949,6 +2088,23 @@ dosfs_wstat(fs_volume* volume, fs_vnode* vnode, const struct stat* stat, uint32 
 	// directory is because before FAT32, the root directory didn't have an entry for itself
 	// (and was otherwise special). With FAT32, the root directory is not so special, but still
 	// doesn't have an entry for itself.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The owner of the root directory is the owner of the whole volume. uid 0
+	// may hand it to another person: the mount_server does that when someone
+	// signs in while a USB stick belongs to nobody or to a person who signed out.
+	if ((bsdNode->v_vflag & VV_ROOT) != 0 && uid == 0
+		&& (statMask & (B_STAT_UID | B_STAT_GID)) != 0
+		&& (statMask & ~(B_STAT_UID | B_STAT_GID)) == 0) {
+		if ((statMask & B_STAT_UID) != 0)
+			fatVolume->pm_uid = stat->st_uid;
+		if ((statMask & B_STAT_GID) != 0)
+			fatVolume->pm_gid = stat->st_gid;
+		notify_stat_changed(volume->id, -1, fatNode->de_inode, statMask);
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
 	if (bsdNode->v_vflag & VV_ROOT)
 		RETURN_ERROR(B_BAD_VALUE);
 
@@ -2280,7 +2436,12 @@ dosfs_create(fs_volume* volume, fs_vnode* dir, const char* name, int openMode, i
 	if ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0)
 		_dosfs_fsync(bsdNode);
 
-	entry_cache_add(volume->id, fatDir->de_inode, name, fatNode->de_inode);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (dosfs_name_is_stored_as_given(name))
+		entry_cache_add(volume->id, fatDir->de_inode, name, fatNode->de_inode);
+	// SPDX-SnippetEnd
 	notify_entry_created(volume->id, fatDir->de_inode, name, fatNode->de_inode);
 
 	cookieDeleter.Detach();
@@ -2738,7 +2899,12 @@ dosfs_mkdir(fs_volume* volume, fs_vnode* parent, const char* name, int perms)
 	if ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0)
 		_dosfs_fsync(bsdNode);
 
-	entry_cache_add(volume->id, fatParent->de_inode, name, inode);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (dosfs_name_is_stored_as_given(name))
+		entry_cache_add(volume->id, fatParent->de_inode, name, inode);
+	// SPDX-SnippetEnd
 
 	notify_entry_created(volume->id, fatParent->de_inode, name, inode);
 
@@ -2764,8 +2930,13 @@ dosfs_rmdir(fs_volume* volume, fs_vnode* parent, const char* name)
 
 	daddr_t cluster;
 	u_long offset;
-	status_t status = B_FROM_POSIX_ERROR(
-		msdosfs_lookup_ino(bsdParent, NULL, bsdName.Data(), &cluster, &offset));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	char storedName[B_FILE_NAME_LENGTH];
+	status_t status = B_FROM_POSIX_ERROR(r5_msdosfs_lookup_ino_stored(bsdParent, NULL,
+		bsdName.Data(), &cluster, &offset, storedName, sizeof(storedName)));
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		RETURN_ERROR(status);
 
@@ -2810,7 +2981,11 @@ dosfs_rmdir(fs_volume* volume, fs_vnode* parent, const char* name)
 		_dosfs_sync(bsdVolume, false);
 
 	entry_cache_remove(volume->id, fatTarget->de_inode, "..");
-	entry_cache_remove(volume->id, fatParent->de_inode, name);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	dosfs_entry_cache_forget(volume->id, fatParent->de_inode, name, storedName);
+	// SPDX-SnippetEnd
 
 	notify_entry_removed(volume->id, fatParent->de_inode, name, fatTarget->de_inode);
 

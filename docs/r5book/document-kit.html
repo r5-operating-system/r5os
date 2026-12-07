@@ -45,6 +45,7 @@
 				<li><a href="#BTable">BTable</a> and <a href="#BImageBlock">BImageBlock</a> &mdash; Tables and pictures between the paragraphs.</li>
 				<li><a href="#references">Links, bookmarks and notes</a> and <a href="#BContentsBlock">BContentsBlock</a> &mdash; Cross-references, footnotes and a table of contents.</li>
 				<li><a href="#BShapeBlock">BShapeBlock</a> and <a href="#BChartBlock">BChartBlock</a> &mdash; Shapes, text boxes and charts.</li>
+				<li><a href="#BEquation">BEquation</a> &mdash; Equations in the text, in three syntaxes.</li>
 				<li><a href="#BDocumentEdit">BDocumentEdit</a> &mdash; One change that can be undone.</li>
 				<li><a href="#BEditHistory">BEditHistory</a> &mdash; Undo and redo without a limit.</li>
 				<li><a href="#format">The base format</a> &mdash; R5_DOCUMENT_FORMAT, the MIME type and the attributes.</li>
@@ -92,6 +93,22 @@
 				<p>Haiku's styled text, as <code class="inline">BTextView</code> and StyledEdit use it. Pages,
 				paragraph attributes and the highlight are not in that format. Free the runs with
 				<code class="inline">BTextView::FreeRunArray()</code>.</p></div>
+			<div class="member"><div class="sig">status_t GetFlattenedStyledText(BString* text, BMallocIO* runs) const;<br>status_t SetToFlattenedStyledText(const char* text, int32 length, const void* runs, size_t size);</div>
+				<p>The same, with the runs flattened as <code class="inline">BTextView::FlattenRunArray()</code>
+				writes them: the &ldquo;STYL&rdquo; part of styled text and the &ldquo;styles&rdquo; attribute.
+				They need no app_server, so a translator or a tool without a
+				<code class="inline">BApplication</code> can call them. A font is kept by its family name.
+				<code class="inline">runs</code> may be NULL for the text alone. Added 6 Dec 2026.</p></div>
+			<div class="member"><div class="sig">uint32 StyleRevision() const;</div>
+				<p>Changes whenever a style or the default look changes, also when another document is copied
+				in. A window fills its style lists again only when it changed.</p></div>
+			<div class="member"><div class="sig">int32 AddEquation(const BEquation&amp; equation);<br>status_t GetEquation(int32 id, BEquation* equation) const;<br>status_t SetEquation(int32 id, const BEquation&amp; equation);<br>int32 CopyEquation(const BDocument&amp; other, int32 id);<br>status_t RemoveEquation(int32 id);<br>int32 CountEquations() const;<br>int32 EquationIDAt(int32 index) const;</div>
+				<p>The <a href="#BEquation">equations</a> of the document, by ID. On the text an equation is one
+				U+FFFC run with <code class="inline">B_FIELD_EQUATION</code> and the ID in
+				<code class="inline">field_target</code>. <code class="inline">AddEquation()</code> returns 0
+				past <code class="inline">kMaxEquations</code> (32768) or when its Office Math would pass
+				<code class="inline">kMaxKeptBytes</code>. Change them in an open document through
+				<a href="#BDocumentEdit">edits</a>. Format version 7.</p></div>
 			<div class="member"><div class="sig">status_t CopyRange(const document_range&amp; range, BDocument* fragment) const;<br>status_t CopyRange(const document_extent&amp; range, BDocument* fragment) const;</div>
 				<p>The part in the range as a document of its own: for the clipboard, and for
 				<code class="inline">BDocumentEdit::ReplaceRange()</code>.</p></div>
@@ -245,7 +262,11 @@
 			<p>One change that can be undone. A static call makes it from the document as it is now; give
 			it to <a href="#BEditHistory">BEditHistory::Do()</a>, which applies and keeps it. Each edit
 			keeps the blocks and the selection before and after, so it can be done and undone any number
-			of times. A call returns NULL when the range is not in the document.</p>
+			of times. When the change can't be made, a call still returns an edit, and its
+			<code class="inline">InitCheck()</code> says why: <code class="inline">B_BAD_VALUE</code> when the
+			range is not in the document or there is nothing to change, <code class="inline">B_NO_MEMORY</code>.
+			<code class="inline">Do()</code> then returns that reason and leaves the document alone. Only when
+			memory runs out before the edit exists is the result NULL.</p>
 			<div class="member"><div class="sig">static BDocumentEdit* InsertText(const BDocument* document, const document_range&amp; range, const char* text, const character_attributes&amp; attributes, document_edit_kind kind = B_EDIT_TYPING);</div>
 				<p>Replaces the range with the text; a line feed starts a new paragraph.</p></div>
 			<div class="member"><div class="sig">static BDocumentEdit* DeleteRange(const BDocument* document, const document_range&amp; range);<br>static BDocumentEdit* ReplaceRange(const BDocument* document, const document_range&amp; range, const BDocument* fragment, document_edit_kind kind = B_EDIT_INSERT);</div></div>
@@ -259,7 +280,14 @@
 			<div class="member"><div class="sig">static BDocumentEdit* Join(BDocumentEdit* first, BDocumentEdit* second);</div>
 				<p>One edit that does both and undoes both: one undo step. Make
 				<code class="inline">second</code> for the document as <code class="inline">first</code> leaves
-				it, for example on a copy. Takes both edits.</p></div>
+				it, for example on a copy. Takes both edits. When one of them failed, the failed one comes back
+				and the other is deleted; NULL when memory ran out.</p></div>
+			<div class="member"><div class="sig">static BDocumentEdit* InsertEquation(const BDocument* document, const document_extent&amp; range, const BEquation&amp; equation, const character_attributes&amp; attributes, int32* _id = NULL);<br>static BDocumentEdit* SetEquation(const BDocument* document, int32 id, const BEquation&amp; equation, const document_extent&amp; selection);</div>
+				<p>An <a href="#BEquation">equation</a> in place of the range, with its ID in
+				<code class="inline">*_id</code>; and a change of an equation. Changes of the same equation one
+				after another are one undo step (<code class="inline">B_EDIT_EQUATION</code>), until
+				<code class="inline">BEditHistory::BreakMerge()</code>: call it when the caret moves, so typing
+				and moving make steps as in the text. Format version 7.</p></div>
 			<div class="member"><div class="sig">static BDocumentEdit* InsertBlock(const BDocument* document, const document_extent&amp; range, const BBlock* block);</div>
 				<p>A copy of a table or image in place of the range, which is not in a cell. The caret
 				goes to the start of the paragraph after it.</p></div>
@@ -418,6 +446,36 @@
 				(the numbers on the chart).</p></div>
 		</section>
 
+		<section class="entry" id="BEquation">
+			<div class="entry-header"><h2>BEquation</h2><span class="kind">class</span></div>
+			<table class="facts"><tr><th>Declared in</th><td>&lt;document/Equation.h&gt;</td></tr></table>
+			<p>An equation: fractions, scripts, radicals, large operators, brackets, functions, accents,
+			matrices and the other structures of Office Math. A <a href="#BDocument">document</a> keeps its
+			equations by ID; the program that lays out the page draws them. An equation read from a Word or
+			OpenDocument file is written back as it was read until it changes. Added 6 Dec 2026, format
+			version 7.</p>
+			<div class="member"><div class="sig">BEquation();<br>BEquation(const char* text, equation_syntax syntax = B_EQUATION_LINEAR);<br>status_t InitCheck() const;</div>
+				<p><code class="inline">B_OK</code>, <code class="inline">B_NO_MEMORY</code>, or
+				<code class="inline">B_BAD_DATA</code> when the text held no equation.</p></div>
+			<div class="member"><div class="sig">status_t SetTo(const char* text, equation_syntax syntax = B_EQUATION_LINEAR);<br>status_t GetText(BString* text, equation_syntax syntax = B_EQUATION_LINEAR) const;</div>
+				<p>Three syntaxes: <code class="inline">B_EQUATION_LINEAR</code>, the linear format
+				(UnicodeMath) that Word's Linear view shows, such as <code class="inline">a/b+&radic;x</code>;
+				<code class="inline">B_EQUATION_OFFICE_MATH</code>, an <code class="inline">m:oMath</code>
+				element as a .docx file holds it; and <code class="inline">B_EQUATION_MATHML</code>, a
+				presentation MathML <code class="inline">&lt;math&gt;</code> element as an ODF formula holds it.
+				Linear text always reads: what is not a structure stays text.</p></div>
+			<div class="member"><div class="sig">bool IsEmpty() const;<br>void MakeEmpty();<br>bool IsDisplay() const;<br>void SetDisplay(bool display);</div>
+				<p>A display equation stands on a line of its own, as Word's
+				<code class="inline">m:oMathPara</code>.</p></div>
+			<div class="member"><div class="sig">void GetFrameSize(float fontSize, float* width, float* height) const;</div>
+				<p>The size of its frame in points for text of <code class="inline">fontSize</code>, as an
+				ODF formula object needs it.</p></div>
+			<div class="member"><div class="sig">bool WasCut() const;</div>
+				<p>True when the text given to <code class="inline">SetTo()</code> held more than an equation
+				keeps: a matrix past 1000 rows or 64 columns, nesting past the limit, or more elements than
+				are read. The rest was left out, and a reader tells the person so.</p></div>
+		</section>
+
 		<section class="entry" id="BEditHistory">
 			<div class="entry-header"><h2>BEditHistory</h2><span class="kind">class</span></div>
 			<table class="facts"><tr><th>Declared in</th><td>&lt;document/EditHistory.h&gt;</td></tr></table>
@@ -450,6 +508,15 @@
 			<p>Format version 6 adds floating pictures: four more wraps and a place on the page
 			(<a href="#BImageBlock">BImageBlock</a>). An older library reads such a picture as in line
 			with the text.</p>
+			<p>Format version 7 adds <a href="#BEquation">equations</a>, kept with the styles and lists,
+			and <code class="inline">B_FIELD_EQUATION</code> runs. The masks
+			<code class="inline">B_CHARACTER_LOOK</code> and <code class="inline">B_PARAGRAPH_LOOK</code>
+			name every part of the look a style or direct formatting may set. Each shared table of a
+			document (styles, lists, links, bookmarks, notes, changes, comments, kept pieces, equations)
+			holds at most <code class="inline">kMaxSharedEntries</code> (32768) entries.</p>
+			<p>Out of memory never leaves the library as an exception. A call answers
+			<code class="inline">B_NO_MEMORY</code>, and an object that could not be made says so in
+			<code class="inline">InitCheck()</code>, <code class="inline">BSection</code> included.</p>
 			<p>The page numbers of a table of contents and of page references belong to a layout and are
 			not stored. A program that lays the document out can hand them to a writing translator in the
 			<code class="inline">ioExtension</code> message of <code class="inline">Translate()</code>:

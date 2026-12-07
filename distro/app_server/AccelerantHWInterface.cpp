@@ -170,6 +170,8 @@ AccelerantHWInterface::AccelerantHWInterface()
 	fModeGuard(NULL),
 	fComposeDrain(NULL),
 	fComposeDrainCookie(NULL),
+	fComposeDrainLock("compose drain"),
+	fComposeDrainCalls(0),
 	fBootPicture(NULL),
 	fBootWidth(0),
 	fBootHeight(0),
@@ -1505,13 +1507,49 @@ AccelerantHWInterface::MoveCursorTo(float x, float y)
 // #pragma mark - buffer access
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 AccelerantHWInterface::_DrainCompose() const
 {
-	void (*hook)(void*) = __atomic_load_n(&fComposeDrain, __ATOMIC_ACQUIRE);
+	// 6 Dec 2026 (audit 1.9, A1-4): the hook and the cookie as one pair,
+	// and the call counted, so the compositor can wait for it before it
+	// goes (WaitForComposeDrain())
+	fComposeDrainLock.Lock();
+	void (*hook)(void*) = fComposeDrain;
+	void* cookie = fComposeDrainCookie;
 	if (hook != NULL)
-		hook(__atomic_load_n(&fComposeDrainCookie, __ATOMIC_ACQUIRE));
+		atomic_add(&fComposeDrainCalls, 1);
+	fComposeDrainLock.Unlock();
+	if (hook == NULL)
+		return;
+	hook(cookie);
+	atomic_add(&fComposeDrainCalls, -1);
 }
+
+
+void
+AccelerantHWInterface::SetComposeDrain(void (*hook)(void*), void* cookie)
+{
+	fComposeDrainLock.Lock();
+	fComposeDrain = hook;
+	fComposeDrainCookie = cookie;
+	fComposeDrainLock.Unlock();
+}
+
+
+/*!	6 Dec 2026 (audit 1.9, A1-4): after SetComposeDrain(NULL, NULL), and
+	without the compositor's compose slot (a drain that runs waits for it):
+	returns once no screen read is inside the old hook any more.
+*/
+void
+AccelerantHWInterface::WaitForComposeDrain()
+{
+	while (atomic_get(&fComposeDrainCalls) > 0)
+		snooze(1000);
+}
+// SPDX-SnippetEnd
 
 
 RenderingBuffer*

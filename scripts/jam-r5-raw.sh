@@ -64,6 +64,9 @@ if ! cmp -s "$tmp_kdebug" "$kdebug_hdr" 2>/dev/null; then
 else
 	rm -f "$tmp_kdebug"
 fi
+# Record the tree as jam sees it, after the files written above: the next
+# apply checks the tree against this record (tree-owner.sh begin).
+bash "$WIN/scripts/tree-owner.sh" seal "$WIN" || exit 1
 echo "jam jobs=$jobs profile=$profile kdebug_level=$kdebug_level extra=${extra[*]:-}"
 jam -q -j"$jobs" "$profile" "${extra[@]}"
 jam_exit=$?

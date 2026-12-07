@@ -54,15 +54,20 @@ BFlow::~BFlow()
 BFlow&
 BFlow::operator=(const BFlow& other)
 {
-	if (this == &other || fData == NULL || other.fData == NULL)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (this == &other || fData == NULL || other.fData == NULL)
+			return *this;
+		MakeEmpty();
+		for (size_t i = 0; i < other.fData->blocks.size(); i++) {
+			BBlock* block = other.fData->blocks[i]->Clone();
+			if (block != NULL)
+				fData->blocks.push_back(block);
+		}
 		return *this;
-	MakeEmpty();
-	for (size_t i = 0; i < other.fData->blocks.size(); i++) {
-		BBlock* block = other.fData->blocks[i]->Clone();
-		if (block != NULL)
-			fData->blocks.push_back(block);
+	} catch (const std::bad_alloc&) {
+		return *this;
 	}
-	return *this;
 }
 
 
@@ -85,12 +90,17 @@ BFlow::BlockAt(int32 index) const
 status_t
 BFlow::AddBlock(BBlock* block, int32 index)
 {
-	if (block == NULL || fData == NULL)
-		return B_BAD_VALUE;
-	if (index < 0 || index > CountBlocks())
-		index = CountBlocks();
-	fData->blocks.insert(fData->blocks.begin() + index, block);
-	return B_OK;
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (block == NULL || fData == NULL)
+			return B_BAD_VALUE;
+		if (index < 0 || index > CountBlocks())
+			index = CountBlocks();
+		fData->blocks.insert(fData->blocks.begin() + index, block);
+		return B_OK;
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
+	}
 }
 
 
@@ -108,6 +118,8 @@ BFlow::RemoveBlock(int32 index)
 void
 BFlow::MakeEmpty()
 {
+	if (fData == NULL)
+		return;
 	for (size_t i = 0; i < fData->blocks.size(); i++)
 		delete fData->blocks[i];
 	fData->blocks.clear();
@@ -174,21 +186,26 @@ struct FlowDepth {
 status_t
 BFlow::SetTo(const BMessage* archive)
 {
-	if (fData == NULL)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (fData == NULL)
+			return B_NO_MEMORY;
+		if (archive == NULL)
+			return B_BAD_VALUE;
+		FlowDepth depth;
+		if (!depth.entered)
+			return B_BAD_DATA;
+		MakeEmpty();
+		BMessage item;
+		for (int32 i = 0; archive->FindMessage("block", i, &item) == B_OK; i++) {
+			BBlock* block = BBlock::Instantiate(&item);
+			if (block != NULL)
+				fData->blocks.push_back(block);
+		}
+		return B_OK;
+	} catch (const std::bad_alloc&) {
 		return B_NO_MEMORY;
-	if (archive == NULL)
-		return B_BAD_VALUE;
-	FlowDepth depth;
-	if (!depth.entered)
-		return B_BAD_DATA;
-	MakeEmpty();
-	BMessage item;
-	for (int32 i = 0; archive->FindMessage("block", i, &item) == B_OK; i++) {
-		BBlock* block = BBlock::Instantiate(&item);
-		if (block != NULL)
-			fData->blocks.push_back(block);
 	}
-	return B_OK;
 }
 
 

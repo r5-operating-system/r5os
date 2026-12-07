@@ -14,15 +14,18 @@
 // another (about 4.5 s each), so the destructor of a closing window waits
 // longer than the 3 s that ServerApp used to wait for it.
 //
-// PASS: app_server is the same team at the end, no client hung, and no
-// ServerApp of a finished client is left after the blocker stopped.
+// PASS: app_server is the same team at the end, every client started,
+// no client hung, and no ServerApp of a finished client is left
+// after the blocker stopped.
 //
 // Build (scripts/build-stability-tests.sh):
 //   x86_64-unknown-haiku-g++ -o app_quit_stress app_quit_stress.cpp -lbe
 // Run: ./app_quit_stress [rounds] [parallel] [max-seconds] [--no-blocker]
+//      ./app_quit_stress --workspaces <seconds>  (switches workspaces)
 
 #include <Application.h>
 #include <GradientLinear.h>
+#include <InterfaceDefs.h>
 #include <OS.h>
 #include <image.h>
 #include <Picture.h>
@@ -253,6 +256,12 @@ public:
 		fWindow->Show();
 		resume_thread(spawn_thread(_Draw, "blocker draw", B_NORMAL_PRIORITY,
 			this));
+		// APP_QUIT_STRESS_MINIMIZE=1: hide and show the blocker window
+		// again and again while its pictures play (audit A1-1 race run)
+		if (getenv("APP_QUIT_STRESS_MINIMIZE") != NULL) {
+			resume_thread(spawn_thread(_Minimize, "blocker minimize",
+				B_NORMAL_PRIORITY, this));
+		}
 	}
 
 private:
@@ -314,6 +323,21 @@ private:
 		return B_OK;
 	}
 
+	static status_t _Minimize(void* data)
+	{
+		BlockerApp* app = (BlockerApp*)data;
+		bool minimized = false;
+		while (true) {
+			snooze(1100000);
+			minimized = !minimized;
+			if (app->fWindow->Lock()) {
+				app->fWindow->Minimize(minimized);
+				app->fWindow->Unlock();
+			}
+		}
+		return B_OK;
+	}
+
 	bigtime_t	fTarget;
 	int32		fMaxOps;
 	BWindow*	fWindow;
@@ -354,6 +378,28 @@ main(int argc, char** argv)
 	if (argc > 2 && strcmp(argv[1], "--child") == 0) {
 		ChildApp app((uint32)strtoul(argv[2], NULL, 10));
 		app.Run();
+		return 0;
+	}
+	if (argc > 2 && strcmp(argv[1], "--workspaces") == 0) {
+		// switches between workspace 1 and 2 for the given seconds, so
+		// the Desktop hides and shows windows from another team (audit
+		// A1-1 race run), then goes back to the first workspace
+		BApplication app("application/x-vnd.r5-app-quit-stress-workspaces");
+		int32 count = count_workspaces();
+		if (count < 2)
+			set_workspace_count(2);
+		bigtime_t end = system_time() + atoll(argv[2]) * 1000000;
+		int32 switches = 0;
+		while (system_time() < end) {
+			activate_workspace(++switches % 2);
+			snooze(700000);
+		}
+		activate_workspace(0);
+		snooze(500000);
+		if (count < 2)
+			set_workspace_count(count);
+		printf("app_quit_stress: %" B_PRId32 " workspace switches\n",
+			switches);
 		return 0;
 	}
 	if (argc > 2 && strcmp(argv[1], "--blocker") == 0) {
@@ -398,6 +444,8 @@ main(int argc, char** argv)
 	int launched = 0;
 	int finished = 0;
 	int hung = 0;
+	int failedStarts = 0;
+	status_t firstStartError = B_OK;
 	bool appServerGone = false;
 	while ((launched < rounds || finished < launched) && !appServerGone) {
 		for (int i = 0; i < parallel; i++) {
@@ -429,6 +477,13 @@ main(int argc, char** argv)
 				running[i] = start_self(argv[0], "--child", seed);
 				started[i] = system_time();
 				launched++;
+				if (running[i] < B_OK) {
+					// a client that could not start is a failure, not a
+					// finished team
+					if (failedStarts++ == 0)
+						firstStartError = running[i];
+					running[i] = -1;
+				}
 			}
 		}
 		if (launched >= rounds || system_time() >= end) {
@@ -459,12 +514,15 @@ main(int argc, char** argv)
 	}
 
 	team_id appServerNow = find_app_server();
-	bool pass = appServerNow == appServer && hung == 0 && stale == 0;
-	printf("%s app_quit_stress: %d teams in %.1f s, %d parallel, blocker %s, "
-		"hung %d, stale ServerApps %" B_PRId32 ", app_server %" B_PRId32
-		" -> %" B_PRId32 "\n", pass ? "PASS" : "FAIL", finished,
+	bool pass = appServerNow == appServer && hung == 0 && stale == 0
+		&& failedStarts == 0;
+	printf("%s app_quit_stress: %d of %d teams in %.1f s, %d parallel, "
+		"blocker %s, failed starts %d (%s), hung %d, stale ServerApps %"
+		B_PRId32 ", app_server %" B_PRId32 " -> %" B_PRId32 "\n",
+		pass ? "PASS" : "FAIL", finished, launched,
 		(system_time() - start) / 1000000.0, parallel, useBlocker ? "on" : "off",
-		hung, stale, appServer, appServerNow);
+		failedStarts, strerror(firstStartError), hung, stale, appServer,
+		appServerNow);
 	fflush(stdout);
 	return pass ? 0 : 1;
 }

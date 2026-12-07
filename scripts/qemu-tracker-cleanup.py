@@ -104,12 +104,15 @@ class Qmp:
         time.sleep(0.5)
         self.call("input-send-event", events=[
             {"type": "btn", "data": {"button": "left", "down": True}}])
-        time.sleep(0.5)
+        time.sleep(0.05)
         # a few small steps first: Tracker starts the drag only after the
-        # pointer has moved, and must have started it before the release
+        # pointer has moved, and must have started it before the release.
+        # The first step leaves the 4-pixel radius at once: a press held
+        # still for the click speed (0.5 s) is a long press, which opens
+        # the context menu, and the release then picks Open.
         for step in range(1, 6):
-            self.move(x1 + 2 * step, y1 + 2 * step)
-            time.sleep(0.2)
+            self.move(x1 + 3 * step, y1 + 3 * step)
+            time.sleep(0.05)
         time.sleep(1.0)
         for step in range(1, 31):
             self.move(x1 + (x2 - x1) * step / 30, y1 + (y2 - y1) * step / 30)
@@ -176,15 +179,34 @@ def main():
         debug + "/settings": "debug_server",
         "myfs/home/trtest": "trtest",
     }
-    # TRTEST_EXTRA: one more file for the guest, planted as /boot/home/<name>
-    extra = os.environ.get("TRTEST_EXTRA")
-    if extra:
+    # TRTEST_EXTRA: more files for the guest, separated by ":", each
+    # planted as /boot/home/<name>
+    for extra in filter(None, os.environ.get("TRTEST_EXTRA", "").split(":")):
         name = os.path.basename(extra)
         shutil.copyfile(extra, os.path.join(stage, name))
         planted["myfs/home/" + name] = name
     commands = ["mkdir myfs/home/config/settings/kernel", "mkdir " + drivers,
                 "mkdir " + boot, "mkdir myfs/home/config/settings/system",
                 "mkdir " + debug]
+    # TRTEST_ROOT: a script that runs as root once the disks are mounted,
+    # before Sign in, from a system launch job: what the signed-in account
+    # may not do, such as mounting a test disk
+    root = os.environ.get("TRTEST_ROOT")
+    if root:
+        with open(root, newline="") as f:
+            text = f.read().replace("\r\n", "\n")
+        with open(os.path.join(stage, "trtest-root"), "w",
+                  newline="\n") as f:
+            f.write(text)
+        with open(os.path.join(stage, "trtest-root-job"), "w",
+                  newline="\n") as f:
+            f.write("job x-vnd.R5OS-trtest-root {\n"
+                    "\tlaunch /bin/sh /boot/home/trtest-root\n"
+                    "\ton initial_volumes_mounted\n"
+                    "}\n")
+        planted["myfs/home/trtest-root"] = "trtest-root"
+        planted["myfs/system/settings/launch/trtest-root"] = "trtest-root-job"
+        commands.append("mkdir myfs/system/settings/launch")
     for target, name in planted.items():
         commands += ["rm " + target, "cp :%s/%s %s" % (stage, name, target)]
     text = bfs(image, commands)
@@ -219,8 +241,10 @@ def main():
         while time.time() < deadline:
             time.sleep(0.3)
             try:
+                # only whole lines: QEMU may be writing the last one
                 with open(serial, errors="replace") as f:
-                    lines = [l.strip() for l in f if "trtest:" in l]
+                    lines = [l.strip() for l in f
+                             if "trtest:" in l and l.endswith("\n")]
             except OSError:
                 lines = []
             if not started and time.time() >= next_enter:

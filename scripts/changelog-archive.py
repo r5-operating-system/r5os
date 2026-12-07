@@ -66,6 +66,11 @@ def read(path: pathlib.Path) -> str:
     return path.read_bytes().decode("utf-8")
 
 
+def last_line(text: str, newline: str) -> str:
+    # A file ends with one line end, not with a blank line.
+    return text.rstrip("\r\n") + newline
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--keep-week", help="the week to keep in "
@@ -133,14 +138,22 @@ def main() -> int:
         + newline + rest.lstrip("\r\n"))
     if not weeks:
         new_head = head
-    new_text = new_head + "".join(ending(e, newline) for e in kept)
+    new_text = last_line(
+        new_head + "".join(ending(e, newline) for e in kept), newline)
 
+    # Only the weeks that get entries are written; an archive file keeps its
+    # own line ends.
     files = {CHANGELOG: new_text}
-    for week, items in weeks.items():
+    for week in moving:
+        path = ARCHIVE / f"{week}.md"
+        week_newline = newline
+        if path.is_file():
+            week_newline = "\r\n" if "\r\n" in read(path) else "\n"
         first, last = week_range(week)
         body = ARCHIVE_TITLE.format(week=week, first=first, last=last)
-        body += newline + newline + "".join(ending(e, newline) for e in items)
-        files[ARCHIVE / f"{week}.md"] = body
+        body += week_newline + week_newline + "".join(
+            ending(e, week_newline) for e in weeks[week])
+        files[path] = last_line(body, week_newline)
 
     moved = sum(len(v) for v in moving.values())
     print(f"keep {keep}: {len(kept)} entries stay, {moved} move into "

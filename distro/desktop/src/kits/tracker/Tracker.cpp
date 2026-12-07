@@ -111,8 +111,18 @@ namespace BPrivate {
 #include "Thread.h"
 #include "TrackerSettings.h"
 #include "TrackerSettingsWindow.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "TrackerDefaults.h"
+// SPDX-SnippetEnd
 #include "TrackerString.h"
 #include "TrashWatcher.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "ArchiveFolders.h"
+// SPDX-SnippetEnd
 #include "VirtualDirectoryWindow.h"
 
 
@@ -376,8 +386,30 @@ TTracker::QuitRequested()
 		return false;
 	}
 
-	gStatusWindow->AttemptToQuit();
-		// try quitting the copy/move/empty trash threads
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	// quit only after every copy/move/empty trash thread has finished its
+	// cancel cleanup; leaving earlier kills a thread mid-file (#4621).
+	// Do not wait here: those threads need be_app, which is locked now.
+	// Ask again in a tenth of a second instead.
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Asked first: the window list is saved and the windows stop saving
+	// their state only when Tracker really quits (#4931, B6).
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	if (!gStatusWindow->AttemptToQuit()) {
+		BMessage quitMessage(B_QUIT_REQUESTED);
+		BMessageRunner::StartSending(be_app_messenger, &quitMessage, 100000,
+			1);
+		return false;
+	}
+// SPDX-SnippetEnd
 
 	BMessage message;
 	AutoLock<WindowList> lock(&fWindowList);
@@ -458,27 +490,36 @@ TTracker::QuitRequested()
 	}
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// quit only after every copy/move/empty trash thread has finished its
-	// cancel cleanup; leaving earlier kills a thread mid-file (#4621).
-	// Do not wait here: those threads need be_app, which is locked now.
-	// Ask again in a tenth of a second instead.
-	if (!gStatusWindow->AttemptToQuit()) {
-		BMessage quitMessage(B_QUIT_REQUESTED);
-		BMessageRunner::StartSending(be_app_messenger, &quitMessage, 100000,
-			1);
-		return false;
+	// A window that refuses (a canceled shutdown) keeps Tracker running:
+	// then every window saves its own state again (#4931, B6).
+	bool quit = _inherited::QuitRequested();
+	if (!quit) {
+		AutoLock<WindowList> windowsLock(&fWindowList);
+		for (int32 i = 0; i < fWindowList.CountItems(); i++) {
+			BContainerWindow* window
+				= dynamic_cast<BContainerWindow*>(fWindowList.ItemAt(i));
+			if (window != NULL && window->Lock()) {
+				window->SetSaveStateEnabled(true);
+				window->Unlock();
+			}
+		}
 	}
+	return quit;
 // SPDX-SnippetEnd
-
-	return _inherited::QuitRequested();
 }
 
 
 void
 TTracker::Quit()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// no count thread may post to Tracker while it goes (#4931, A17)
+	FolderSizes::Stop();
+// SPDX-SnippetEnd
 	TrackerSettings().SaveSettings(false);
 
 	fClipboardRefsWatcher->Lock();
@@ -507,6 +548,34 @@ TTracker::MessageReceived(BMessage* message)
 		case kGetInfo:
 			OpenInfoWindows(message);
 			break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kArchiveWindowGone:
+		{
+			// The last window on an archive is gone: let the mount server
+			// unmount it once no file in it is open (TRACKER-2027.md, 3a).
+			int32 device;
+			void* closing = NULL;
+			if (message->FindInt32("device", &device) != B_OK)
+				break;
+			message->FindPointer("window", &closing);
+			bool shown = false;
+			AutoLock<WindowList> lock(&fWindowList);
+			int32 count = fWindowList.CountItems();
+			for (int32 i = 0; i < count && !shown; i++) {
+				BContainerWindow* window = dynamic_cast<BContainerWindow*>(
+					fWindowList.ItemAt(i));
+				if (window == NULL || window == closing
+					|| window->TargetModel() == NULL)
+					continue;
+				shown = window->TargetModel()->NodeRef()->device == device;
+			}
+			if (!shown)
+				ReleaseArchiveVolume(device);
+			break;
+		}
+// SPDX-SnippetEnd
 
 		case kMoveSelectionToTrash:
 			MoveRefsToTrash(message);
@@ -575,6 +644,16 @@ TTracker::MessageReceived(BMessage* message)
 			// context menu, this is where the message gets received.
 			// Save pose locations and forward this to the automounter
 			SaveAllPoseLocations();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// a folder count on that disk would keep it busy (#4931, A14)
+			if (message->what == kUnmountVolume) {
+				int32 device;
+				if (message->FindInt32("device_id", &device) == B_OK)
+					FolderSizes::ForgetDevice(device);
+			}
+// SPDX-SnippetEnd
 			// Fall through...
 		case kMountVolume:
 		case kMountAllNow:
@@ -721,22 +800,15 @@ TTracker::MessageReceived(BMessage* message)
 					if (window == NULL)
 						continue;
 
-					AutoLock<BWindow> windowLock(window);
-					if (!windowLock.IsLocked())
-						continue;
-
-					BPoseView* poseView = window->PoseView();
-					if (poseView == NULL)
-						continue;
-
-					BPose* pose = poseView->FindPose(&noderef);
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-					// every open window of that folder shows the new
-					// thumbnail, not only the first one (#4628)
-					if (pose != NULL)
-						poseView->UpdateIcon(pose);
+					// Posted without taking the window's lock: a window that
+					// shows an alert keeps it, and Tracker would wait for
+					// that alert. Each window updates the pose itself, every
+					// open window of that folder (#4628), (#4931, A16).
+					if (window->PoseView() != NULL)
+						window->PostMessage(message, window->PoseView());
 // SPDX-SnippetEnd
 				}
 			}
@@ -760,18 +832,17 @@ TTracker::MessageReceived(BMessage* message)
 			notice.AddInt32("fields", B_STAT_SIZE);
 			notice.AddBool(kFolderSizeNoticeField, true);
 
+			// Posted without taking the window's lock: a window that shows
+			// an alert keeps it, and Tracker would wait for that alert. The
+			// window ignores a folder it does not show (#4931, A16).
 			AutoLock<WindowList> lock(&fWindowList);
 			int32 count = fWindowList.CountItems();
 			for (int32 index = 0; index < count; index++) {
 				BContainerWindow* window = dynamic_cast<BContainerWindow*>(
 					fWindowList.ItemAt(index));
-				if (window == NULL)
+				if (window == NULL || window->PoseView() == NULL)
 					continue;
-				AutoLock<BWindow> windowLock(window);
-				if (!windowLock.IsLocked() || window->PoseView() == NULL)
-					continue;
-				if (window->PoseView()->FindPose(&folder) != NULL)
-					window->PostMessage(&notice, window->PoseView());
+				window->PostMessage(&notice, window->PoseView());
 			}
 			break;
 		}
@@ -781,6 +852,43 @@ TTracker::MessageReceived(BMessage* message)
 			_inherited::MessageReceived(message);
 			break;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kGridSettings:
+		{
+			TrackerSettings settings;
+			bool changed = false;
+			bool value;
+			if (message->FindBool("AlignToGrid", &value) == B_OK
+				&& value != settings.AlignToGrid()) {
+				settings.SetAlignToGrid(value);
+				BMessage notice;
+				notice.AddBool("AlignToGrid", value);
+				SendNotices(kAlignToGridChanged, &notice);
+				changed = true;
+			}
+			if (message->FindBool("AutoArrange", &value) == B_OK
+				&& value != settings.AutoArrange()) {
+				settings.SetAutoArrange(value);
+				BMessage notice;
+				notice.AddBool("AutoArrange", value);
+				SendNotices(kAutoArrangeChanged, &notice);
+				changed = true;
+			}
+			if (changed)
+				settings.SaveSettings(false);
+
+			if (message->IsSourceWaiting()) {
+				BMessage reply(B_REPLY);
+				reply.AddBool("AlignToGrid", settings.AlignToGrid());
+				reply.AddBool("AutoArrange", settings.AutoArrange());
+				message->SendReply(&reply);
+			}
+			break;
+		}
+
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -1047,6 +1155,17 @@ TTracker::OpenRef(const entry_ref* ref, const node_ref* nodeToClose,
 		delete model;
 		if (nodeToClose)
 			CloseParentWaitingForChildSoon(ref, nodeToClose);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	} else if (selector == kOpen
+		&& OpenArchiveAsFolder(model->EntryRef(), model->MimeType())) {
+		// A zip opens as a read-only folder (TRACKER-2027.md, 3a), before
+		// its preferred program, as a package file does; Open with still
+		// lists Expander. A double-click bundles the window it came from
+		// ("TrackerViewToken"), which only a program being launched uses.
+		delete model;
+// SPDX-SnippetEnd
 	} else {
 		delete model;
 		// run Launch in a separate thread and close parent if successful

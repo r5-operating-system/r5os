@@ -54,11 +54,11 @@ switch $(HAIKU_BUILD_PROFILE) {
 			;
 
 		# Built in this tree. AddHaikuImageSystemPackages only fetches
-		# names from a remote catalog, so these two are copied from the
+		# names from a remote catalog, so these are copied from the
 		# local package directory. The solver then sees userland_fs as
 		# already installed and does not download it.
 		AddPackageFilesToHaikuImage system packages
-			: userland_fs.hpkg smbfs.hpkg ;
+			: userland_fs.hpkg smbfs.hpkg archivefs.hpkg ;
 
 		# The R5 decorator is in the base package (build/jam/packages/Haiku
 		# in distro/desktop). Only for the refusal test: jam -sR5_DECORATOR_ABI_TEST=1 adds an

@@ -37,7 +37,22 @@ public:
 									SkiaTarget* ownedTarget);
 	virtual						~SkiaDrawingEngine();
 
-			bool				OnGpu() const { return _Gpu(); }
+	// Also asked from other windows' threads (skia_offscreen_sync(),
+	// skia_offscreen_lock_source()): no side effect, no lock, fGpu read
+	// once (review of #4939, finding 1).
+			bool				OnGpu() const;
+	// 7 Dec 2026 (Skia CPU, generated/SKIA-CPU-SPEED-PLAN.md option B):
+	// Skia draws on the CPU, straight into the window buffer or the
+	// bitmap; no recording, no run, no throttle.
+			bool				IsRaster() const { return fRaster; }
+	// 7 Dec 2026 (audit A3-1, A2-3, owner): this window draws with Skia
+	// raster from now on, the others stay on the GPU. The compositor calls
+	// it, with every window locked, before it gives the window memory.
+			void				SwitchToRaster();
+	// 7 Dec 2026 (audit 3.1, 3.7, A3-3): the reset ladder moved the shared
+	// device; under the Desktop's lock for all windows, with the engine on
+	// the screen. A window engine goes onto gpu, or raster on Skia CPU.
+			void				MoveToGpu(SkiaGpu* gpu);
 	// An offscreen window's bitmap (skia_offscreen_sync() finds it).
 			void				SetTrackedBitmap(ServerBitmap* bitmap);
 			void				SetPixelBitmap(ServerBitmap* bitmap);
@@ -65,6 +80,9 @@ public:
 	virtual	void				FrameBufferChanged();
 
 	virtual	void				SetCopyToFrontEnabled(bool enable);
+	// 6 Dec 2026 (audit A1-1, 1.1, 1.2): the throttle's wait, called by
+	// ServerWindow between two batches of messages with no lock held.
+	virtual	void				WaitForPendingWork();
 	// The compositor took the window's buffer back (an off-screen window)
 			void				ReleaseBuffer();
 	virtual	void				CopyToFront(BRegion& region);
@@ -173,6 +191,11 @@ public:
 	static	void				SetHardwareBlend(bool on);
 	// Step 5b: SkiaPainter::SetLinearEdges().
 	static	void				SetLinearEdges(bool linear);
+	// 7 Dec 2026 (Skia CPU): on a CPU device (Lavapipe) new window and
+	// bitmap engines draw with Skia's raster backend. On by default; the
+	// radeon_hd setting gpu_draw_raster false is the test switch.
+	static	void				SetRaster(bool raster);
+	static	bool				Raster();
 	// Decision 9: Painter's drawing sessions (the CPU path), closed by the
 	// compose thread once per compose; the median per 10 s.
 	static	void				CloseCpuSessions();
@@ -188,11 +211,37 @@ private:
 
 			void				_Init();
 			bool				_Gpu() const;
+			// fGpu read and written as one word: the window's thread reads
+			// it without a lock while the compositor moves it (finding 2)
+			SkiaGpu*			_GpuNow() const;
+			void				_SetGpu(SkiaGpu* gpu);
 			void				_Wake();
 			// 4 Dec 2026: wait for a run when the drawing since the last
-			// one holds too much GPU memory (SkiaTarget::PendingBytes())
-			bool				_OverPendingLimit() const;
-			void				_WaitForPending();
+			// one holds too much GPU memory (SkiaTarget::PendingBytes()).
+			// 6 Dec 2026: under the target's lock, what the drawing call
+			// that just ended needs (kThrottle*); the wait itself is
+			// without the target's lock.
+			int32				_Throttle(int64* _ticket);
+			void				_WaitForTicket(SkiaGpu* gpu, int64 ticket,
+									bool inside);
+			// 7 Dec 2026 (audit A1-1): the wait inside a message, with
+			// the message's locks let go (skia_pause_hook); false when
+			// this message cannot let go of them.
+			bool				_PauseAndWait(int64 ticket);
+			// 7 Dec 2026 (Skia CPU): after 20 ms in one message, lets a
+			// waiting window through (the same hook, without a wait)
+			void				_YieldIfLong();
+			// 7 Dec 2026 (audit 3.1): an offscreen bitmap whose device the
+			// reset ladder left draws with Skia raster from then on
+			void				_LeaveLostGpu();
+
+			enum {
+				kThrottleNone = 0,
+				kThrottleWake,		// a run, no wait (run pixel budget)
+				kThrottleLater,		// wait between messages
+				kThrottleRun,		// now: the run of the last snap
+				kThrottleAll		// now: everything drawn so far
+			};
 
 private:
 			SkiaPainter*		fSkia;
@@ -201,7 +250,11 @@ private:
 			WindowHWInterface*	fWindowInterface;
 			Compositor*			fCompositor;
 			SkiaGpu*			fGpu;
+			bool				fRaster;
 			bool				fOnGpu;
+			// set by a drawing call over the limit, taken by
+			// WaitForPendingWork()
+			int32				fWaitLater;
 			ServerBitmap*		fTrackedBitmap;
 			ServerBitmap*		fPixelBitmap;
 	volatile bigtime_t			fCpuFirst;

@@ -204,7 +204,17 @@ BitmapManager::CreateBitmap(ClientMemoryAllocator* allocator,
 		// indicate this is needed
 	} else {
 		// Allocation failed for buffer or bitmap list
-		free(buffer);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// 6 Dec 2026 (audit 1.17): only a heap buffer is freed here. Client
+		// memory goes back to its allocator with the bitmap
+		// (~ServerBitmap(), fClientMemory); an overlay buffer belongs to
+		// the overlay. free() of either corrupted the heap when the list
+		// could not grow.
+		if (bitmap->fMemory == NULL && bitmap->Overlay() == NULL)
+			free(buffer);
+// SPDX-SnippetEnd
 		delete bitmap;
 		bitmap = NULL;
 	}

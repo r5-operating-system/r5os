@@ -57,6 +57,19 @@ const uint32 kMountNetworkShare		= 'mnsh';
 const uint32 kUnmountNetworkShare	= 'unsh';
 const uint32 kNetworkShareReply		= 'nsrp';
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Archives as read-only folders (archivefs, R5Archive.h). Only on the
+// server's admin port (r5_admin_send()), where the kernel names who asks.
+// kMountArchive takes a "path" (string) and answers with a "device"
+// (int32); kReleaseArchive and kArchiveSource take a "device", and
+// kArchiveSource answers with the "path". Each reply has an "error".
+const uint32 kMountArchive			= 'mnar';
+const uint32 kReleaseArchive		= 'rlar';
+const uint32 kArchiveSource			= 'srar';
+// SPDX-SnippetEnd
+
 #define kMountServerSignature "application/x-vnd.Haiku-mount_server"
 
 

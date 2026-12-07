@@ -115,7 +115,9 @@ All rights reserved.
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include "ArchiveFolders.h"
 #include "FolderSizes.h"
+#include "TrackerDefaults.h"
 
 static const uint32 kRecalculateFolderSizes = 'R5rz';
 // SPDX-SnippetEnd
@@ -615,6 +617,14 @@ BContainerWindow::QuitRequested()
 void
 BContainerWindow::Quit()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the last window on an archive lets it be unmounted (TRACKER-2027.md, 3a)
+	if (TargetModel() != NULL && !PoseView()->IsFilePanel())
+		NoteArchiveWindowGone(TargetModel()->NodeRef()->device, this);
+// SPDX-SnippetEnd
+
 	// delete detached menus in reverse chronological order
 	// we're quitting, don't bother setting NULL
 
@@ -1048,6 +1058,12 @@ BContainerWindow::SwitchDirectory(const entry_ref* ref)
 	bool wasInTrash = TargetModel()->IsTrash() || TargetModel()->InTrash();
 	bool wasRoot = TargetModel()->IsRoot();
 	bool wasVolume = TargetModel()->IsVolume();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	dev_t oldDevice = TargetModel()->NodeRef()->device;
+	bool wasArchive = IsArchiveVolume(oldDevice);
+// SPDX-SnippetEnd
 
 	// Switch dir and apply new state
 	WindowStateNodeOpener opener(this, false);
@@ -1063,6 +1079,16 @@ BContainerWindow::SwitchDirectory(const entry_ref* ref)
 		|| wasRoot != TargetModel()->IsRoot() || wasVolume != TargetModel()->IsVolume()) {
 		RepopulateMenus();
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	else if (wasArchive != IsArchiveVolume(TargetModel()->NodeRef()->device))
+		RepopulateMenus();
+	if (wasArchive && oldDevice != TargetModel()->NodeRef()->device
+		&& !PoseView()->IsFilePanel()) {
+		NoteArchiveWindowGone(oldDevice, this);
+	}
+// SPDX-SnippetEnd
 
 	if (PoseView()->IsFilePanel())
 		return;
@@ -1465,6 +1491,14 @@ BContainerWindow::MessageReceived(BMessage* message)
 			}
 			break;
 		}
+
+		case kExtractAll:
+			ShowExtractAllPanel(this);
+			break;
+
+		case kExtractAllTo:
+			ExtractAll(this, message);
+			break;
 
 // SPDX-SnippetEnd
 		case B_CUT:
@@ -1894,6 +1928,18 @@ BContainerWindow::AddMenus()
 void
 BContainerWindow::AddFileMenu(BMenu* menu)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// a zip shown as a folder: unpack all of it (TRACKER-2027.md, 3a)
+	if (IsArchiveVolume(TargetModel()->NodeRef()->device)) {
+		BMenuItem* extract = new BMenuItem(
+			B_TRANSLATE("Extract all" B_UTF8_ELLIPSIS), new BMessage(kExtractAll));
+		extract->SetTarget(this);
+		menu->AddItem(extract);
+		menu->AddItem(new BSeparatorItem());
+	}
+// SPDX-SnippetEnd
 	if (TargetModel()->IsTrash()) {
 		// add as first item in menu
 		menu->AddItem(Shortcuts()->EmptyTrashItem());
@@ -2842,8 +2888,15 @@ BContainerWindow::AddWindowContextMenu(BMenu* menu)
 		menu->AddSeparatorItem();
 	}
 
-	if (PoseView()->IsDesktopView()) // "Clean up" on Desktop
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (PoseView()->IsDesktopView()) {
+		// "Clean up" on Desktop, and the grid
 		menu->AddItem(Shortcuts()->CleanupItem());
+		_AddGridItems(menu);
+	}
+// SPDX-SnippetEnd
 	// else "Arrange by >" menu inserted here,
 	// see UpdateMenu() and SetupArrangeByMenu()
 	menu->AddItem(Shortcuts()->SelectItem());
@@ -3759,6 +3812,13 @@ BContainerWindow::NewArrangeByMenu()
 	menu->AddSeparatorItem();
 
 	menu->AddItem(Shortcuts()->CleanupItem());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// on the Desktop they are in its menu, next to "Clean up"
+	if (!PoseView()->IsDesktopView())
+		_AddGridItems(menu);
+// SPDX-SnippetEnd
 
 	return new BMenuItem(menu);
 }
@@ -3775,6 +3835,13 @@ BContainerWindow::SetupArrangeByMenu(BMenu* parent)
 	if (parent == NULL)
 		return;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_MarkGridItems(parent);
+	if (fArrangeByItem != NULL)
+		_MarkGridItems(fArrangeByItem->Submenu());
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -3838,7 +3905,51 @@ BContainerWindow::SetupArrangeByMenu(BMenu* parent)
 	}
 
 	Shortcuts()->UpdateArrangeByItem(fArrangeByItem);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_MarkGridItems(submenu);
 }
+
+
+void
+BContainerWindow::_AddGridItems(BMenu* menu)
+{
+	// one setting for the Desktop and every folder window (TrackerSettings)
+	BMenuItem* item = new BMenuItem(B_TRANSLATE("Align to grid"),
+		new BMessage(kToggleAlignToGrid));
+	item->SetTarget(PoseView());
+	menu->AddItem(item);
+
+	item = new BMenuItem(B_TRANSLATE("Arrange automatically"),
+		new BMessage(kToggleAutoArrange));
+	item->SetTarget(PoseView());
+	menu->AddItem(item);
+}
+
+
+void
+BContainerWindow::_MarkGridItems(BMenu* menu)
+{
+	if (menu == NULL)
+		return;
+
+	TrackerSettings settings;
+	bool icons = PoseView()->ViewMode() != kListMode;
+	for (int32 index = 0; BMenuItem* item = menu->ItemAt(index); index++) {
+		if (item->Message() == NULL)
+			continue;
+
+		if (item->Message()->what == kToggleAlignToGrid) {
+			item->SetMarked(settings.AlignToGrid());
+			item->SetEnabled(icons);
+		} else if (item->Message()->what == kToggleAutoArrange) {
+			item->SetMarked(settings.AutoArrange());
+			item->SetEnabled(icons);
+		}
+	}
+}
+// SPDX-SnippetEnd
 
 
 void

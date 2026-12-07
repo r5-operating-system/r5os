@@ -89,7 +89,8 @@ private:
 	status_t		_AppServerDestroyDesktop(uid_t uid);
 	void			_SetActiveAudioUid(uid_t uid);
 	void			_NotifySessionVisible(uid_t uid, bool visible);
-	status_t		_WaitSessionTeamFor(const char* signature, uid_t uid);
+	status_t		_WaitSessionTeamFor(const char* signature, uid_t uid,
+						const char* path = NULL);
 	void			_QuitUserAppsFor(uid_t uid);
 	int32			_CountUserApps(uid_t uid) const;
 	void			_FillOtherSessions(uid_t excludeUid,

@@ -83,6 +83,7 @@
 #include "FileFilters.h"
 #include "PageView.h"
 #include "Preferences.h"
+#include "SavePanel.h"
 #include "WritanDefs.h"
 #include "SidePanel.h"
 #include "CaseChange.h"
@@ -110,6 +111,27 @@ static const int32 kZoomStepCount = sizeof(kZoomSteps) / sizeof(kZoomSteps[0]);
 static const char* kPdfDriver = "PDF Writer";
 static const char* kPrinterDriverAttribute = "Driver Name";
 static const uint32 kMsgWindowClosed = 'qwcl';
+
+
+/*!	Check of round 8, N13: `edit` with `next` joined after it, as one step
+	of undo. A `next` that has nothing to change (B31, B_BAD_VALUE) is left
+	out; when `next` could not be made (NULL, memory ran out) or failed
+	otherwise, the result fails too, so PageView::Do() says why and nothing
+	changes.
+*/
+static BDocumentEdit*
+join_part(BDocumentEdit* edit, BDocumentEdit* next)
+{
+	if (next != NULL && next->InitCheck() == B_BAD_VALUE) {
+		delete next;
+		return edit;
+	}
+	if (edit == NULL) {
+		delete next;
+		return NULL;
+	}
+	return BDocumentEdit::Join(edit, next);
+}
 
 
 // The page numbers in a section's footer, as MSG_PAGE_NUMBERS counts them,
@@ -400,6 +422,8 @@ write_attributes(BNode& node, const BMessage& attributes)
 
 // Autosave and the recovery copy wait this long without a change.
 static const bigtime_t kAutosaveDelay = 3000000;
+// Review 5.9: the word count waits for a pause in typing.
+static const bigtime_t kRecountDelay = 300000;
 
 
 /*!	A printer that writes PDF files, whatever its name: the first printer
@@ -483,6 +507,8 @@ WritanWindow::WritanWindow(BRect frame, const entry_ref* ref,
 	fShapeMenu(NULL),
 	fMergeItem(NULL),
 	fAutosaveRunner(NULL),
+	fRecountRunner(NULL),
+	fRecountDue(0),
 	fPrintSettings(NULL),
 	fSpelling(new Spelling),
 	fSkippedWord(false),
@@ -567,6 +593,7 @@ WritanWindow::~WritanWindow()
 	if (fWatching)
 		watch_node(&fWatched, B_STOP_WATCHING, this);
 	delete fAutosaveRunner;
+	delete fRecountRunner;
 	delete fSavePanel;
 	delete fImagePanel;
 	delete fPrintSettings;
@@ -919,6 +946,9 @@ WritanWindow::_BuildMenu()
 	}
 	menu->AddItem(fShapeMenu);
 	add_item(menu, B_TRANSLATE("Chart"), MSG_INSERT_CHART);
+	// Round 8: Option-Command-=, as Alt+= in Word.
+	add_item(menu, B_TRANSLATE("Equation"), MSG_INSERT_EQUATION, '=',
+		B_OPTION_KEY);
 	menu->AddSeparatorItem();
 	add_item(menu, B_TRANSLATE("Link" B_UTF8_ELLIPSIS), MSG_INSERT_LINK,
 		'K');
@@ -942,11 +972,11 @@ WritanWindow::_BuildMenu()
 	menu->AddItem(fFontMenu);
 	fSizeMenu = new BMenu(B_TRANSLATE("Size"));
 	for (int32 i = 0; i < kFontSizeCount; i++) {
-		char label[16];
-		snprintf(label, sizeof(label), "%g", kFontSizes[i]);
+		// Review 6.8: in the locale's numbers.
+		BString label = writan_format_point_size(kFontSizes[i], false);
 		BMessage* message = new BMessage(MSG_FONT_SIZE);
 		message->AddFloat("size", kFontSizes[i]);
-		fSizeMenu->AddItem(new BMenuItem(label, message));
+		fSizeMenu->AddItem(new BMenuItem(label.String(), message));
 	}
 	fSizeMenu->SetRadioMode(true);
 	menu->AddItem(fSizeMenu);
@@ -1007,11 +1037,10 @@ WritanWindow::_BuildMenu()
 	BMenu* spacing = new BMenu(B_TRANSLATE("Line spacing"));
 	const float spacings[] = { 1.0f, 1.15f, 1.5f, 2.0f };
 	for (int32 i = 0; i < 4; i++) {
-		char label[16];
-		snprintf(label, sizeof(label), "%g", spacings[i]);
+		BString label = writan_format_point_size(spacings[i], false);
 		BMessage* message = new BMessage(MSG_LINE_SPACING);
 		message->AddFloat("spacing", spacings[i]);
-		spacing->AddItem(new BMenuItem(label, message));
+		spacing->AddItem(new BMenuItem(label.String(), message));
 	}
 	menu->AddItem(spacing);
 	add_item(menu, B_TRANSLATE("Increase indent"), MSG_INDENT_MORE, ']');
@@ -1181,11 +1210,11 @@ WritanWindow::_BuildToolbar()
 	fFontField = new BMenuField("font", NULL, fontMenu);
 	BPopUpMenu* sizeMenu = new BPopUpMenu("11");
 	for (int32 i = 0; i < kFontSizeCount; i++) {
-		char label[16];
-		snprintf(label, sizeof(label), "%g", kFontSizes[i]);
+		// Review 6.8: in the locale's numbers.
+		BString label = writan_format_point_size(kFontSizes[i], false);
 		BMessage* message = new BMessage(MSG_FONT_SIZE);
 		message->AddFloat("size", kFontSizes[i]);
-		sizeMenu->AddItem(new BMenuItem(label, message));
+		sizeMenu->AddItem(new BMenuItem(label.String(), message));
 	}
 	fSizeField = new BMenuField("size", NULL, sizeMenu);
 
@@ -1339,16 +1368,15 @@ WritanWindow::_UpdateControls(bool scrolledOnly)
 	mark_family(fFontField->Menu(), character.family);
 	if (fFontField->Menu()->FindMarked() == NULL)
 		fFontField->MenuItem()->SetLabel(character.family);
-	char size[16];
-	snprintf(size, sizeof(size), "%g", character.size);
-	BMenuItem* sizeItem = fSizeField->Menu()->FindItem(size);
+	BString size = writan_format_point_size(character.size, false);
+	BMenuItem* sizeItem = fSizeField->Menu()->FindItem(size.String());
 	if (sizeItem != NULL)
 		sizeItem->SetMarked(true);
 	else {
 		BMenuItem* marked = fSizeField->Menu()->FindMarked();
 		if (marked != NULL)
 			marked->SetMarked(false);
-		fSizeField->MenuItem()->SetLabel(size);
+		fSizeField->MenuItem()->SetLabel(size.String());
 	}
 
 	fBoldButton->SetValue((character.face & B_BOLD_FACE) != 0);
@@ -1471,9 +1499,8 @@ WritanWindow::MenusBeginning()
 	fUnderlineItem->SetMarked((character.face & B_UNDERSCORE_FACE) != 0);
 	fStrikeoutItem->SetMarked((character.face & B_STRIKEOUT_FACE) != 0);
 	mark_family(fFontMenu, character.family);
-	char size[16];
-	snprintf(size, sizeof(size), "%g", character.size);
-	BMenuItem* sizeItem = fSizeMenu->FindItem(size);
+	BString size = writan_format_point_size(character.size, false);
+	BMenuItem* sizeItem = fSizeMenu->FindItem(size.String());
 	if (sizeItem != NULL)
 		sizeItem->SetMarked(true);
 	else if (fSizeMenu->FindMarked() != NULL)
@@ -1777,12 +1804,13 @@ WritanWindow::_SaveAs()
 {
 	if (fSavePanel == NULL) {
 		BMessenger target(this);
-		fSavePanel = new BFilePanel(B_SAVE_PANEL, &target, NULL, 0, false);
+		fSavePanel = new Writan::SavePanel(&target);
 	}
-	BString name = _DocumentName();
-	if (!fHasRef)
-		name << ".odt";
-	fSavePanel->SetSaveText(name);
+	fSavePanel->SetSaveText(_DocumentName());
+	// The Format menu starts at the file's own format, else at the format
+	// chosen last; it puts that format's extension on the name.
+	fSavePanel->SetFormat(fHasRef ? fFormat
+		: (uint32)writan_preferences().saveFormat);
 	if (fHasRef) {
 		BEntry entry(&fRef);
 		BEntry parent;
@@ -1796,10 +1824,19 @@ WritanWindow::_SaveAs()
 
 
 status_t
-WritanWindow::_SaveTo(const entry_ref& directoryRef, const char* fileName)
+WritanWindow::_SaveTo(const entry_ref& directoryRef, const char* fileName,
+	uint32 chosenFormat)
 {
+	// The format chosen in the save panel's menu wins, and the name gets its
+	// extension; without a choice the extension picks the format.
 	BString name(fileName);
-	uint32 format = format_for_name(name);
+	uint32 format;
+	if (chosenFormat != 0
+		&& Writan::save_format_extension(chosenFormat) != NULL) {
+		format = chosenFormat;
+		name = Writan::name_for_save_format(fileName, format);
+	} else
+		format = format_for_name(name);
 	BDirectory directory(&directoryRef);
 	BEntry entry(&directory, name);
 	if (name != fileName && entry.Exists()) {
@@ -1853,7 +1890,15 @@ WritanWindow::_SaveTo(const entry_ref& directoryRef, const char* fileName)
 void
 WritanWindow::_DocumentChanged()
 {
-	fWords = fDocument->CountWords();
+	// Review 5.9: the words of the whole document are counted once typing
+	// pauses, not on every key. The spelling stays at once: it reads its
+	// cache, and waiting would make the marks blink while typing.
+	fRecountDue = system_time() + kRecountDelay;
+	if (fRecountRunner == NULL) {
+		BMessage recount(MSG_RECOUNT);
+		fRecountRunner = new BMessageRunner(BMessenger(this), &recount,
+			kRecountDelay, 1);
+	}
 	if (!fFindBar->IsHidden(fFindBar))
 		_FindAll();
 	_CheckSpelling();
@@ -1865,6 +1910,29 @@ WritanWindow::_DocumentChanged()
 		fAutosaveRunner = new BMessageRunner(BMessenger(this), &autosave,
 			kAutosaveDelay, 1);
 	}
+}
+
+
+void
+WritanWindow::_Recount()
+{
+	delete fRecountRunner;
+	fRecountRunner = NULL;
+	bigtime_t now = system_time();
+	if (now < fRecountDue) {
+		BMessage recount(MSG_RECOUNT);
+		fRecountRunner = new BMessageRunner(BMessenger(this), &recount,
+			fRecountDue - now, 1);
+		return;
+	}
+	int32 words = fDocument->CountWords();
+	if (words == fWords)
+		return;
+	fWords = words;
+	fStatusLine->Update(fPageView->CurrentPage(),
+		fPageView->Layout().CountPages(), fWords,
+		Spelling::LanguageName(_CaretLanguage().String()).String(),
+		fPageView->Zoom());
 }
 
 
@@ -1932,7 +2000,8 @@ WritanWindow::_RemoveRecovery()
 void
 WritanWindow::_Watch()
 {
-	BEntry entry(&fRef);
+	// Review 4.15: through a link, the file it points to.
+	BEntry entry(&fRef, true);
 	if (entry.GetNodeRef(&fWatched) != B_OK)
 		return;
 	fWatching = watch_node(&fWatched, B_WATCH_STAT | B_WATCH_NAME, this)
@@ -1963,35 +2032,55 @@ WritanWindow::_NodeMonitor(BMessage* message)
 			break;
 		}
 		case B_ENTRY_REMOVED:
+		{
+			// Review 4.15: the old file is no longer watched. A program
+			// that saves beside the file and renames over it leaves a new
+			// file in its place: that one is watched and offered.
+			if (fWatching) {
+				watch_node(&fWatched, B_STOP_WATCHING, this);
+				fWatching = false;
+			}
+			if (BEntry(&fRef, true).Exists()) {
+				_Watch();
+				_OfferReload();
+				break;
+			}
 			// The file is gone: the document stays open, untitled.
 			fHasRef = false;
-			fWatching = false;
 			fRecovered = true;
 			_UpdateTitle();
 			break;
+		}
 		case B_STAT_CHANGED:
 		{
 			int32 fields = message->GetInt32("fields", 0);
 			if ((fields & B_STAT_MODIFICATION_TIME) == 0)
 				break;
 			struct stat info;
-			if (BEntry(&fRef).GetStat(&info) != B_OK
+			if (BEntry(&fRef, true).GetStat(&info) != B_OK
 				|| (info.st_mtim.tv_sec == fSavedTime.tv_sec
 					&& info.st_mtim.tv_nsec == fSavedTime.tv_nsec))
 				break;
 			fSavedTime = info.st_mtim;
-			BString text(B_TRANSLATE("\"%name%\" was changed in another "
-				"program. Reload it? Your changes here will be lost."));
-			text.ReplaceFirst("%name%", fRef.name);
-			BAlert* alert = new BAlert(B_TRANSLATE("File changed"), text,
-				B_TRANSLATE("Keep mine"), B_TRANSLATE("Reload"), NULL,
-				B_WIDTH_AS_USUAL, B_WARNING_ALERT);
-			alert->SetShortcut(0, B_ESCAPE);
-			if (alert->Go() == 1)
-				_Reload();
+			_OfferReload();
 			break;
 		}
 	}
+}
+
+
+void
+WritanWindow::_OfferReload()
+{
+	BString text(B_TRANSLATE("\"%name%\" was changed in another "
+		"program. Reload it? Your changes here will be lost."));
+	text.ReplaceFirst("%name%", fRef.name);
+	BAlert* alert = new BAlert(B_TRANSLATE("File changed"), text,
+		B_TRANSLATE("Keep mine"), B_TRANSLATE("Reload"), NULL,
+		B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+	alert->SetShortcut(0, B_ESCAPE);
+	if (alert->Go() == 1)
+		_Reload();
 }
 
 
@@ -2024,10 +2113,17 @@ WritanWindow::_ShowLost(const BMessage* lost)
 		{ "page headers", B_TRANSLATE_MARK("first-page and even-page "
 			"headers and footers") },
 		{ "pictures", B_TRANSLATE_MARK("pictures") },
+		// Review 1.14: codes the readers sent that had no text here.
+		{ "pictures in notes", B_TRANSLATE_MARK("pictures in footnotes and "
+			"endnotes") },
+		{ "sections", B_TRANSLATE_MARK("sections past the limit") },
 		{ "picture positions", B_TRANSLATE_MARK("pictures centered or at the "
 			"bottom of the page") },
 		{ "table rows", B_TRANSLATE_MARK("table rows over the limit") },
-		{ "parts", B_TRANSLATE_MARK("parts too large to open") }
+		{ "parts", B_TRANSLATE_MARK("parts too large to open") },
+		// Check of round 8, N11.
+		{ "equation parts", B_TRANSLATE_MARK("equation rows, columns or "
+			"nesting over the limit") }
 	};
 	std::vector<BString> items;
 	for (size_t k = 0; k < sizeof(kKinds) / sizeof(kKinds[0]); k++) {
@@ -2099,8 +2195,18 @@ WritanWindow::_Reload()
 	BDocument* document = NULL;
 	uint32 format;
 	BMessage lost;
-	if (load_document(fRef, &document, &format, &lost) != B_OK)
+	status_t status = load_document(fRef, &document, &format, &lost);
+	if (status != B_OK) {
+		// Review 4.15: the document here stays as it is, and says why.
+		BString text(B_TRANSLATE("Couldn't open \"%name%\": %error%"));
+		text.ReplaceFirst("%name%", fRef.name);
+		text.ReplaceFirst("%error%", status == B_NO_TRANSLATOR
+			? B_TRANSLATE("unsupported file type") : strerror(status));
+		BAlert* alert = new BAlert(B_TRANSLATE("File changed"), text,
+			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
+		alert->Go(NULL);
 		return;
+	}
 	_ShowLost(&lost);
 	*fDocument = *document;
 	delete document;
@@ -2109,6 +2215,13 @@ WritanWindow::_Reload()
 	fHistory.MarkSaved();
 	fWords = fDocument->CountWords();
 	fPageView->DocumentReplaced();
+	// Review 4.15: the file on disk is the document now: no recovery copy
+	// of the old one, and the found places are found again.
+	fRecovered = false;
+	_RemoveRecovery();
+	if (!fFindBar->IsHidden(fFindBar))
+		_FindAll();
+	_UpdateTitle();
 	_UpdateControls(false);
 	_CheckSpelling();
 }
@@ -2201,8 +2314,16 @@ WritanWindow::MessageReceived(BMessage* message)
 			entry_ref directory;
 			const char* name;
 			if (message->FindRef("directory", &directory) == B_OK
-				&& message->FindString("name", &name) == B_OK)
-				_SaveTo(directory, name);
+				&& message->FindString("name", &name) == B_OK) {
+				uint32 format = (uint32)message->GetInt32(
+					Writan::kSaveFormatField, 0);
+				if (_SaveTo(directory, name, format) == B_OK && format != 0) {
+					writan_change_preferences(
+						[=](WritanPreferences& preferences) {
+							preferences.saveFormat = (int32)format;
+						});
+				}
+			}
 			break;
 		}
 		case B_CANCEL:
@@ -2556,6 +2677,9 @@ WritanWindow::MessageReceived(BMessage* message)
 				setup.first_page_number);
 			setup.columns = std::max<int32>(1, std::min<int32>(4,
 				message->GetInt32("columns", setup.columns)));
+			// Review 4.2; SetPageSetup() keeps it within 0 and 2 inches.
+			setup.column_spacing = message->GetFloat("column_spacing",
+				setup.column_spacing);
 			// At least an inch of text column and of text height.
 			if (setup.width - setup.left_margin - setup.right_margin < 72
 				|| setup.height - setup.top_margin - setup.bottom_margin < 72) {
@@ -2679,9 +2803,10 @@ WritanWindow::MessageReceived(BMessage* message)
 		{
 			bool show = !fPageView->ShowComments();
 			fPageView->SetShowComments(show);
-			WritanPreferences preferences = writan_preferences();
-			preferences.showComments = show;
-			writan_set_preferences(preferences);
+			// Review 6.9: one locked change.
+			writan_change_preferences([=](WritanPreferences& preferences) {
+				preferences.showComments = show;
+			});
 			break;
 		}
 
@@ -2829,12 +2954,15 @@ WritanWindow::MessageReceived(BMessage* message)
 				break;
 			}
 			if (fSymbols.IsValid()) {
-				BLooper* looper;
-				BWindow* symbols = dynamic_cast<BWindow*>(
-					fSymbols.Target(&looper) != NULL ? looper : NULL);
-				if (symbols != NULL && symbols->Lock()) {
-					symbols->Activate();
-					symbols->Unlock();
+				// Review 3.2: the window may be closing on its own thread;
+				// LockTarget() locks it only while it is there.
+				if (fSymbols.LockTarget()) {
+					BLooper* looper = NULL;
+					fSymbols.Target(&looper);
+					if (BWindow* symbols = dynamic_cast<BWindow*>(looper))
+						symbols->Activate();
+					if (looper != NULL)
+						looper->Unlock();
 				}
 			} else {
 				BString family(fPageView->CurrentAttributes().family);
@@ -2858,6 +2986,32 @@ WritanWindow::MessageReceived(BMessage* message)
 		case MSG_INSERT_FOOTNOTE:
 		case MSG_INSERT_ENDNOTE:
 			_InsertNote(message->what == MSG_INSERT_ENDNOTE);
+			break;
+		// Round 8: equations.
+		case MSG_INSERT_EQUATION:
+			fPageView->InsertEquation(message->GetString("linear", NULL));
+			fPageView->ScrollToCaret();
+			fPageView->MakeFocus(true);
+			break;
+		case MSG_EQUATION_STRUCTURE:
+			fPageView->InsertEquationStructure(
+				message->GetString("id", NULL));
+			fPageView->ScrollToCaret();
+			fPageView->MakeFocus(true);
+			break;
+		case MSG_EQUATION_ACTION:
+			fPageView->ApplyEquationAction(message->GetInt32("level", -1),
+				message->GetString("action", NULL));
+			fPageView->MakeFocus(true);
+			break;
+		case MSG_EQUATION_FORM:
+			fPageView->SetEquationLinear(message->GetBool("linear", false));
+			fPageView->MakeFocus(true);
+			break;
+		case MSG_EQUATION_NORMAL:
+			fPageView->SetEquationNormalText(
+				message->GetBool("normal", false));
+			fPageView->MakeFocus(true);
 			break;
 		case MSG_SECTION_BREAK:
 			fPageView->Do(BDocumentEdit::InsertSection(fDocument,
@@ -2913,6 +3067,9 @@ WritanWindow::MessageReceived(BMessage* message)
 			break;
 		case MSG_AUTOSAVE:
 			_Autosave();
+			break;
+		case MSG_RECOUNT:
+			_Recount();
 			break;
 		case MSG_SETTINGS_CHANGED:
 			_ApplyPreferences();
@@ -3395,7 +3552,7 @@ WritanWindow::_InsertColumnBreak()
 		attributes.flags |= paragraph->Attributes().flags;
 	BDocumentEdit* mark = BDocumentEdit::SetParagraphAttributes(&after,
 		split->ExtentAfter(), attributes, B_PARAGRAPH_FLAGS);
-	fPageView->Do(BDocumentEdit::Join(split, mark));
+	fPageView->Do(join_part(split, mark));
 }
 
 
@@ -3963,7 +4120,9 @@ WritanWindow::_UpdateObject()
 	int32 row = 0;
 	int32 column = 0;
 	int32 object = 0;
-	if (_SelectedImage(&where, &image))
+	if (fPageView->EditedEquation() != 0)
+		object = SidePanel::kEquationObject;
+	else if (_SelectedImage(&where, &image))
 		object = B_IMAGE_BLOCK;
 	else if ((chart = static_cast<BChartBlock*>(
 			_SelectedBlock(&where, B_CHART_BLOCK))) != NULL)
@@ -4002,6 +4161,10 @@ WritanWindow::_UpdateObject()
 		fSidePanel->UpdateShape(*shape);
 	else if (table != NULL)
 		fSidePanel->UpdateTable(*table, row, column);
+	else if (object == SidePanel::kEquationObject) {
+		fSidePanel->UpdateEquation(fPageView->EquationIsLinear(),
+			fPageView->EquationNormalText());
+	}
 }
 
 
@@ -4250,6 +4413,10 @@ WritanWindow::_ShapeMessage(BMessage* message)
 		format.line_color = color;
 	if (message->FindColor("fill", &color) == B_OK)
 		format.fill_color = color;
+	// Review 4.4: a thickness picked after "No line" shows the line again.
+	if (message->FindFloat("line width", &value) == B_OK && value > 0
+		&& !message->HasColor("line") && format.line_color.alpha == 0)
+		format.line_color.alpha = 255;
 	int32 number;
 	if (message->FindInt32("align", &number) == B_OK)
 		format.alignment = number;
@@ -4439,12 +4606,10 @@ WritanWindow::_FindAll()
 				search(static_cast<BParagraph*>(block), at);
 				continue;
 			}
-			if (block->Kind() != B_TABLE_BLOCK)
-				continue;
-			// The cells, one after the other.
-			BTable* table = static_cast<BTable*>(block);
-			for (int32 cell = 0; cell < table->CountCells(); cell++) {
-				BFlow* flow = table->CellAt(cell);
+			// The cells one after the other, and (review 4.17) the text of
+			// a text box.
+			for (int32 cell = 0; cell < count_block_flows(block); cell++) {
+				BFlow* flow = block_flow_at(block, cell);
 				for (int32 p = 0; flow != NULL && p < flow->CountBlocks();
 						p++) {
 					if (flow->BlockAt(p)->Kind() != B_PARAGRAPH_BLOCK)
@@ -4506,63 +4671,49 @@ WritanWindow::_Replace(bool all)
 			_FindStep(true);
 		return;
 	}
-	// Every hit of a section in one step: the section's text is
-	// replaced by a copy with the replacements, so Undo takes them back
-	// at once.
-	std::vector<document_extent> hits = fHits;
-	for (int32 s = fDocument->CountSections() - 1; s >= 0; s--) {
-		BDocument copy(*fDocument);
-		bool any = false;
-		for (int32 h = (int32)hits.size() - 1; h >= 0; h--) {
-			if (hits[h].start.section != s)
-				continue;
-			BParagraph* paragraph = copy.ParagraphAt(hits[h].start);
-			if (paragraph == NULL)
-				continue;
-			character_attributes look = paragraph->AttributesAt(
-				hits[h].start.offset + 1);
-			paragraph->DeleteText(hits[h].start.offset,
-				hits[h].end.offset - hits[h].start.offset);
-			paragraph->InsertText(hits[h].start.offset, with.String(),
-				with.Length(), look);
-			any = true;
+	// Every hit in one step of undo (review 1.4): one edit per hit, from
+	// the last to the first so the earlier places stay right, joined. Only
+	// the found text changes: comments and tracked changes around it stay,
+	// and with Track changes on the replacements are tracked.
+	bool tracked = fDocument->TrackChanges();
+	BString author = writan_author();
+	time_t when = time(NULL);
+	BDocument work(*fDocument);
+	BDocumentEdit* joined = NULL;
+	for (int32 h = (int32)fHits.size() - 1; h >= 0; h--) {
+		BParagraph* paragraph = work.ParagraphAt(fHits[h].start);
+		if (paragraph == NULL)
+			continue;
+		character_attributes look = paragraph->AttributesAt(
+			fHits[h].start.offset + 1);
+		BDocumentEdit* edit = tracked
+			? BDocumentEdit::TrackedInsertText(&work, fHits[h], with.String(),
+				look, author.String(), when, BDocumentKit::B_EDIT_INSERT)
+			: BDocumentEdit::InsertText(&work, fHits[h], with.String(), look,
+				BDocumentKit::B_EDIT_INSERT);
+		if (edit == NULL || edit->InitCheck() != B_OK) {
+			// B31: Do() below shows why, and changes nothing.
+			delete joined;
+			joined = edit;
+			break;
 		}
-		if (!any)
-			continue;
-		BSection* section = fDocument->SectionAt(s);
-		if (fDocument->ParagraphAt(s, 0) == NULL) {
-			// Starts with a table or an image: each hit is its own step.
-			for (int32 h = (int32)hits.size() - 1; h >= 0; h--) {
-				if (hits[h].start.section != s)
-					continue;
-				BParagraph* paragraph = fDocument->ParagraphAt(
-					hits[h].start);
-				if (paragraph == NULL)
-					continue;
-				BDocumentEdit* edit = BDocumentEdit::InsertText(fDocument,
-					hits[h], with.String(), paragraph->AttributesAt(
-						hits[h].start.offset + 1), B_EDIT_INSERT);
-				if (edit != NULL)
-					fPageView->Do(edit);
-			}
-			continue;
+		if (edit->Do(&work) != B_OK) {
+			delete edit;
+			delete joined;
+			joined = NULL;
+			break;
 		}
-		document_extent whole = {};
-		whole.start.section = whole.end.section = s;
-		whole.end.block = section->CountBlocks() - 1;
-		BParagraph* last = fDocument->ParagraphAt(s, whole.end.block);
-		whole.end.offset = last != NULL ? last->Length() : 0;
-		document_extent copied = whole;
-		BParagraph* copyLast = copy.ParagraphAt(s, whole.end.block);
-		copied.end.offset = copyLast != NULL ? copyLast->Length() : 0;
-		BDocument fragment(section->PageSetup(), fDocument->DefaultAttributes());
-		if (copy.CopyRange(copied, &fragment) != B_OK)
-			continue;
-		BDocumentEdit* edit = BDocumentEdit::ReplaceRange(fDocument, whole,
-			&fragment, B_EDIT_INSERT);
-		if (edit != NULL)
-			fPageView->Do(edit);
+		joined = joined == NULL ? edit : BDocumentEdit::Join(joined, edit);
+		// Check of round 8, N15: when the join fails (memory ran out) no
+		// hit is replaced, not only the ones before; Do() says why.
+		if (joined == NULL || joined->InitCheck() != B_OK) {
+			fPageView->Do(joined);
+			joined = NULL;
+			break;
+		}
 	}
+	if (joined != NULL)
+		fPageView->Do(joined);
 	_FindAll();
 }
 
@@ -4682,8 +4833,11 @@ WritanWindow::_SetPageNumbers(int32 kind)
 		return;
 	}
 	edit = edit != NULL ? BDocumentEdit::Join(edit, text) : text;
-	if (edit == NULL)
+	if (edit == NULL || edit->InitCheck() != B_OK) {
+		// Check of round 8, N13: Do() says why.
+		fPageView->Do(edit);
 		return;
+	}
 	if (kind == 0) {
 		fPageView->Do(edit);
 		return;
@@ -4699,10 +4853,9 @@ WritanWindow::_SetPageNumbers(int32 kind)
 	centred.alignment = B_PARAGRAPH_ALIGN_CENTER;
 	BDocumentEdit* centre = BDocumentEdit::SetParagraphAttributes(&work, line,
 		centred, B_PARAGRAPH_ALIGNMENT);
-	if (centre != NULL)
-		edit = BDocumentEdit::Join(edit, centre);
-	if (edit != NULL)
-		fPageView->Do(edit);
+	// Check of round 8, N13: a failed centring (B31) fails the whole
+	// change with its reason, rather than taking the place of it.
+	fPageView->Do(join_part(edit, centre));
 }
 
 
@@ -4765,6 +4918,40 @@ void
 WritanWindow::_ContextMenu(BPoint where)
 {
 	BPopUpMenu* menu = new BPopUpMenu("context", false, false);
+	if (fPageView->EditedEquation() != 0) {
+		// Round 8: what the structures around the caret offer, and the
+		// form of the equation.
+		BMessage actions;
+		fPageView->GetEquationActions(&actions);
+		BMessage action;
+		for (int32 i = 0; actions.FindMessage("actions", i, &action) == B_OK;
+				i++) {
+			BMessage* message = new BMessage(MSG_EQUATION_ACTION);
+			message->AddInt32("level", action.GetInt32("level", 0));
+			message->AddString("action", action.GetString("action", ""));
+			BMenuItem* item = new BMenuItem(action.GetString("label", ""),
+				message);
+			item->SetTarget(this);
+			menu->AddItem(item);
+		}
+		if (menu->CountItems() > 0)
+			menu->AddSeparatorItem();
+		bool linear = fPageView->EquationIsLinear();
+		BMessage* professional = new BMessage(MSG_EQUATION_FORM);
+		professional->AddBool("linear", false);
+		BMenuItem* item = new BMenuItem(B_TRANSLATE("Professional"),
+			professional);
+		item->SetMarked(!linear);
+		item->SetTarget(this);
+		menu->AddItem(item);
+		BMessage* linearForm = new BMessage(MSG_EQUATION_FORM);
+		linearForm->AddBool("linear", true);
+		item = new BMenuItem(B_TRANSLATE("Linear"), linearForm);
+		item->SetMarked(linear);
+		item->SetTarget(this);
+		menu->AddItem(item);
+		menu->AddSeparatorItem();
+	}
 	BString word;
 	if (!fPageView->HasSelection()
 		&& fSpelling->WordAt(*fDocument, fPageView->Caret(), &fContextWord,
@@ -4816,8 +5003,66 @@ WritanWindow::_ChangeHere() const
 	BParagraph* paragraph = fDocument->ParagraphAt(range.start);
 	if (paragraph == NULL)
 		return false;
-	if (BDocumentKit::compare_positions(range.start, range.end) != 0)
-		return true;
+	if (BDocumentKit::compare_positions(range.start, range.end) != 0) {
+		// Review 4.17: a change in the selection, not any selection. Over
+		// cells or flows: as before, the menu offers it.
+		if (range.start.flow != range.end.flow
+			|| range.start.note != range.end.note
+			|| range.start.cell != range.end.cell
+			|| (range.start.cell != 0
+				&& range.start.block != range.end.block))
+			return true;
+		document_location at = range.start;
+		bool inCell = at.cell != 0;
+		for (int32 steps = 0; steps < 1000000; steps++) {
+			bool last = at.section == range.end.section
+				&& (inCell ? at.cell_block == range.end.cell_block
+					: at.block == range.end.block);
+			BParagraph* inside = fDocument->ParagraphAt(at);
+			if (inside != NULL) {
+				bool first = steps == 0;
+				int32 from = first ? range.start.offset : 0;
+				int32 to = last ? range.end.offset : inside->Length();
+				int32 start = 0;
+				for (int32 r = 0; r < inside->CountRuns(); r++) {
+					const BDocumentKit::BTextRun* run = inside->RunAt(r);
+					int32 end = start + run->Length();
+					if (end > from && start < to
+						&& run->Attributes().change != 0)
+						return true;
+					start = end;
+				}
+				// Its end (the paragraph mark) is selected.
+				if (!last && inside->Attributes().change != 0)
+					return true;
+			}
+			if (last)
+				break;
+			at.offset = 0;
+			if (inCell)
+				at.cell_block++;
+			else
+				at.block++;
+			BSection* section = fDocument->SectionAt(at.section);
+			if (section == NULL)
+				break;
+			if (!inCell && at.flow == BDocumentKit::B_BODY_FLOW) {
+				// The body goes on in the next section.
+				if (at.block >= section->CountBlocks()) {
+					at.section++;
+					at.block = 0;
+					if (at.section > range.end.section)
+						break;
+				}
+				continue;
+			}
+			BFlow* flow = fDocument->FlowAt(at);
+			int32 index = inCell ? at.cell_block : at.block;
+			if (flow == NULL || index >= flow->CountBlocks())
+				break;
+		}
+		return false;
+	}
 	int32 offset = range.start.offset;
 	if (offset < paragraph->Length()
 		&& paragraph->AttributesAt(offset + 1).change != 0)
@@ -4864,9 +5109,10 @@ WritanWindow::_SetLanguage(const char* language)
 		all.end = work.EndLocation();
 		BDocumentEdit* runs = BDocumentEdit::SetCharacterAttributes(&work,
 			all, attributes, B_CHARACTER_LANGUAGE);
-		if (runs != NULL)
-			edit = BDocumentEdit::Join(edit, runs);
-		fPageView->Do(edit);
+		// Check of round 8, N13: a document without text has no runs to
+		// change (B_BAD_VALUE), and the language alone changes; any other
+		// failure fails the whole change with its reason.
+		fPageView->Do(join_part(edit, runs));
 		// The caret stays where it was.
 		fPageView->Select(selection);
 	}
@@ -4924,11 +5170,27 @@ WritanWindow::_HyphenateParagraphs(bool hyphenate)
 		range.start = range.end = paragraphs[i];
 		BDocumentEdit* one = BDocumentEdit::SetParagraphAttributes(&work,
 			range, attributes, B_PARAGRAPH_FLAGS);
-		if (one == NULL || one->Do(&work) != B_OK) {
+		// Check of round 8, N13: only a paragraph that needs no change
+		// (B_BAD_VALUE) is left out; memory running out fails the whole
+		// change with its reason.
+		if (one != NULL && one->InitCheck() == B_BAD_VALUE) {
+			delete one;
+			continue;
+		}
+		if (one == NULL || one->InitCheck() != B_OK) {
+			delete edit;
+			fPageView->Do(one);
+			return;
+		}
+		if (one->Do(&work) != B_OK) {
 			delete one;
 			continue;
 		}
 		edit = edit == NULL ? one : BDocumentEdit::Join(edit, one);
+		if (edit == NULL) {
+			fPageView->Do(NULL);
+			return;
+		}
 	}
 	if (edit != NULL)
 		fPageView->Do(edit);

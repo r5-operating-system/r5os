@@ -119,8 +119,11 @@ All rights reserved.
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include "ArchiveFolders.h"
 #include "FolderSizes.h"
 #include "RenameMany.h"
+#include "TrackerDefaults.h"
+#include "TrackerSettings.h"
 // SPDX-SnippetEnd
 #include "WidthBuffer.h"
 
@@ -139,13 +142,19 @@ static const char* kQuickPreviewSignature = "application/x-vnd.R5-QuickPreview";
 static bool
 quick_preview_installed()
 {
-	static int32 sInstalled = -1;
-	if (sInstalled < 0) {
-		entry_ref ref;
-		sInstalled = be_roster->FindApp(kQuickPreviewSignature, &ref) == B_OK
-			? 1 : 0;
-	}
-	return sInstalled == 1;
+	// Only "installed" is kept: a package installed later is found. It is
+	// asked again at most every two seconds, as the mouse asks it too.
+	static bool sInstalled = false;
+	static bigtime_t sLastAsked = 0;
+	if (sInstalled)
+		return true;
+	bigtime_t now = system_time();
+	if (sLastAsked != 0 && now - sLastAsked < 2000000)
+		return false;
+	sLastAsked = now;
+	entry_ref ref;
+	sInstalled = be_roster->FindApp(kQuickPreviewSignature, &ref) == B_OK;
+	return sInstalled;
 }
 // SPDX-SnippetEnd
 
@@ -154,6 +163,11 @@ const float kDoubleClickTresh = 6;
 
 const uint32 kAddNewPoses = 'Tanp';
 const uint32 kAddPosesCompleted = 'Tapc';
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+const uint32 kArrangeNow = 'R5ar';
+// SPDX-SnippetEnd
 const int32 kMaxAddPosesChunk = 50;
 
 const int32 kRoomForLine = 2;
@@ -338,6 +352,12 @@ BPoseView::BPoseView(Model* model, uint32 viewMode)
 	if (fListElemHeight < 1)
 		fListElemHeight = 1;
 
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fArrangePending = false;
+	fPreviewPress = false;
 // SPDX-SnippetEnd
 	fViewState->SetViewMode(viewMode);
 	fFilterStrings.AddItem(new BString());
@@ -1047,6 +1067,13 @@ BPoseView::DetachedFromWindow()
 		tracker->StopWatching(this, kSortFolderNamesFirstChanged);
 		tracker->StopWatching(this, kHideDotFilesChanged);
 		tracker->StopWatching(this, kTypeAheadFilteringChanged);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// #4935, G6: the watchers AttachedToWindow() started
+		tracker->StopWatching(this, kAlignToGridChanged);
+		tracker->StopWatching(this, kAutoArrangeChanged);
+// SPDX-SnippetEnd
 		tracker->Unlock();
 	}
 
@@ -1159,6 +1186,12 @@ BPoseView::AttachedToWindow()
 		tracker->StartWatching(this, kSortFolderNamesFirstChanged);
 		tracker->StartWatching(this, kHideDotFilesChanged);
 		tracker->StartWatching(this, kTypeAheadFilteringChanged);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		tracker->StartWatching(this, kAlignToGridChanged);
+		tracker->StartWatching(this, kAutoArrangeChanged);
+// SPDX-SnippetEnd
 		tracker->Unlock();
 	}
 
@@ -1739,6 +1772,25 @@ BPoseView::AddPosesTask(void* castToParams)
 		BMessage finishedSending(kAddPosesCompleted);
 		lock.Target().SendMessage(&finishedSending);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// a read error in the middle of the folder: say that not all of it
+		// is shown, instead of a silent part (#4931, C2)
+		CachedEntryIterator* iterator
+			= dynamic_cast<CachedEntryIterator*>(container);
+		status_t readStatus = iterator != NULL ? iterator->InitCheck() : B_OK;
+		if (readStatus < B_OK && readStatus != B_ENTRY_NOT_FOUND) {
+			BString text(B_TRANSLATE("Not all items in this folder could be "
+				"read. (%error)"));
+			text.ReplaceFirst("%error", strerror(readStatus));
+			BAlert* alert = new BAlert("", text.String(), B_TRANSLATE("OK"),
+				NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+			alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+			alert->Go(NULL);
+		}
+// SPDX-SnippetEnd
+
 	} catch (failToLock) {
 		// we are here because the window got closed or otherwise failed to
 		// lock
@@ -1894,6 +1946,14 @@ BPoseView::AddPosesCompleted()
 	// were "auto" placed to see if they overlap with other icons
 	if (ViewMode() != kListMode)
 		CheckAutoPlacedPoses();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Arranged automatically: in order once the folder is read. Align to
+	// grid leaves the icons as they were saved, so an icon dropped freely
+	// with Command stays where it is.
+	_ArrangeSoon();
+// SPDX-SnippetEnd
 
 	UpdateScrollRange();
 	HideBarberPole();
@@ -2289,6 +2349,12 @@ BPoseView::CreatePoses(Model** models, PoseInfo* poseInfoArray, int32 count,
 
 	if (lastPoseIndexPointer != NULL)
 		*lastPoseIndexPointer = poseIndex;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fAddPosesThreads.empty())
+		_ArrangeSoon();
+// SPDX-SnippetEnd
 }
 
 
@@ -2763,6 +2829,26 @@ BPoseView::MessageReceived(BMessage* message)
 			break;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kArrangeNow:
+			_ArrangeNow();
+			break;
+
+		case kToggleAlignToGrid:
+		case kToggleAutoArrange:
+		{
+			BMessage change(kGridSettings);
+			if (message->what == kToggleAlignToGrid)
+				change.AddBool("AlignToGrid", !TrackerSettings().AlignToGrid());
+			else
+				change.AddBool("AutoArrange", !TrackerSettings().AutoArrange());
+			be_app->PostMessage(&change);
+			break;
+		}
+
+// SPDX-SnippetEnd
 		case kCleanupAll:
 			Cleanup(true);
 			break;
@@ -2841,6 +2927,17 @@ BPoseView::MessageReceived(BMessage* message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+		case kUpdateThumbnail:
+		{
+			// from Tracker when a thumbnail is ready (#4931, A16)
+			node_ref node;
+			BPose* pose = message->FindNodeRef("noderef", &node) == B_OK
+				? FindPose(&node) : NULL;
+			if (pose != NULL)
+				UpdateIcon(pose);
+			break;
+		}
+
 		case kRenameManyChanged:
 		{
 			BView* scrollView = FindView("BorderView");
@@ -3032,6 +3129,31 @@ BPoseView::MessageReceived(BMessage* message)
 						break;
 					}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					case kAlignToGridChanged:
+					{
+						bool align;
+						if (message->FindBool("AlignToGrid", &align) == B_OK)
+							TrackerSettings().SetAlignToGrid(align);
+						// turned on: the icons that are off the grid go to
+						// the nearest free spot at once
+						if (TrackerSettings().AlignToGrid())
+							_AlignToGridNow();
+						break;
+					}
+
+					case kAutoArrangeChanged:
+					{
+						bool arrange;
+						if (message->FindBool("AutoArrange", &arrange) == B_OK)
+							TrackerSettings().SetAutoArrange(arrange);
+						_ArrangeSoon();
+						break;
+					}
+
+// SPDX-SnippetEnd
 					case kTransparentSelectionChanged:
 					{
 						bool transparentSelection;
@@ -3579,6 +3701,19 @@ BPoseView::SetViewMode(uint32 newMode)
 	UpdateScrollRange();
 	SetScrollBarsTo(newOrigin);
 	EnableScrollBars();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The grid grows and shrinks with the icons, and so do the icon
+	// locations (BPose keeps them at 32 pixels): put them back on the
+	// grid of the new size.
+	if (newMode != kListMode) {
+		if (TrackerSettings().AutoArrange())
+			_ArrangeSoon();
+		else if (TrackerSettings().AlignToGrid())
+			_AlignToGridNow();
+	}
+// SPDX-SnippetEnd
 	ContainerWindow()->ViewModeChanged(oldMode, newMode);
 }
 
@@ -4390,6 +4525,341 @@ BPoseView::PinToGrid(BPoint point, BPoint grid, BPoint offset) const
 	return gridLoc;
 }
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+
+bool
+BPoseView::_PinDropToGrid() const
+{
+	// Align to grid turns the old Command-drop around: a drop lands on the
+	// grid, and Command drops the icon where it is.
+	if (ViewMode() == kListMode)
+		return false;
+
+	bool command = (modifiers() & B_COMMAND_KEY) != 0;
+	return TrackerSettings().AlignToGrid() != command;
+}
+
+
+BRect
+BPoseView::_PoseRectAt(const BPose* pose, BPoint location) const
+{
+	// The icon view frame the pose would have at `location`.
+	// BPose::CalcRect(BPoint, ...) is for the list view only.
+	if (pose == NULL) {
+		// a file that has no icon yet, such as a clipping: the icon itself
+		float size = (float)IconSizeInt();
+		if (ViewMode() == kIconMode)
+			return BRect(location, location + BPoint(size - 1, IconPoseHeight() - 1));
+		return BRect(location, location + BPoint(size - 1, size - 1));
+	}
+
+	BRect rect(pose->CalcRect(this));
+	rect.OffsetBy(location - pose->Location(this));
+	return rect;
+}
+
+
+GridCells::GridCells(BPoint grid, BPoint offset)
+	:
+	fGrid(grid),
+	fOffset(offset)
+{
+}
+
+
+bool
+GridCells::_Range(BRect rect, int32& left, int32& top, int32& right,
+	int32& bottom) const
+{
+	if (fGrid.x <= 0 || fGrid.y <= 0 || !rect.IsValid())
+		return false;
+
+	left = (int32)floorf((rect.left - fOffset.x) / fGrid.x);
+	right = (int32)floorf((rect.right - fOffset.x) / fGrid.x);
+	top = (int32)floorf((rect.top - fOffset.y) / fGrid.y);
+	bottom = (int32)floorf((rect.bottom - fOffset.y) / fGrid.y);
+	return true;
+}
+
+
+void
+GridCells::Add(BRect rect)
+{
+	int32 left, top, right, bottom;
+	if (!_Range(rect, left, top, right, bottom))
+		return;
+
+	for (int32 row = top; row <= bottom; row++) {
+		for (int32 column = left; column <= right; column++) {
+			int64 key = (int64)(((uint64)(uint32)row << 32) | (uint32)column);
+			fCells[key].push_back(rect);
+		}
+	}
+}
+
+
+bool
+GridCells::Hits(BRect rect) const
+{
+	int32 left, top, right, bottom;
+	if (!_Range(rect, left, top, right, bottom))
+		return false;
+
+	for (int32 row = top; row <= bottom; row++) {
+		for (int32 column = left; column <= right; column++) {
+			int64 key = (int64)(((uint64)(uint32)row << 32) | (uint32)column);
+			std::unordered_map<int64, std::vector<BRect> >::const_iterator
+				found = fCells.find(key);
+			if (found == fCells.end())
+				continue;
+			for (size_t i = 0; i < found->second.size(); i++) {
+				if (rect.Intersects(found->second[i]))
+					return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+
+void
+BPoseView::_FillGridCells(GridCells& cells, const BPose* except) const
+{
+	int32 count = fVSPoseList->CountItems();
+	for (int32 index = 0; index < count; index++) {
+		BPose* pose = fVSPoseList->ItemAt(index);
+		if (pose != except)
+			cells.Add(pose->CalcRect(this));
+	}
+}
+
+
+bool
+BPoseView::_GridSpotFree(const BPose* pose, BPoint location,
+	const GridCells& cells)
+{
+	BRect rect(_PoseRectAt(pose, location));
+	rect.InsetBy(-3, 0);
+
+	// on the Desktop: inside the screen, not under the Deskbar or a replicant
+	if (IsDesktopView() && !IsValidLocation(rect))
+		return false;
+
+	return !cells.Hits(rect);
+}
+
+
+BPoint
+BPoseView::_FreeGridLocation(const BPose* pose, BPoint location,
+	GridCells* cells)
+{
+	// The nearest grid spot that no other icon uses, looked for in rings
+	// around the spot the icon was dropped on.
+	BPoint start(PinToGrid(location, fGrid, fOffset));
+	if (fGrid.x <= 0 || fGrid.y <= 0)
+		return start;
+
+	GridCells ownCells(fGrid, fOffset);
+	if (cells == NULL) {
+		_FillGridCells(ownCells, pose);
+		cells = &ownCells;
+	}
+
+	// in a window, not further right than its right edge, unless the
+	// icon was dropped there (#4935, G2); the Desktop has IsValidLocation()
+	BRect bounds(Bounds());
+	float right = std::max(bounds.right, start.x + fGrid.x);
+
+	start.x = std::max(start.x, fOffset.x);
+	start.y = std::max(start.y, fOffset.y);
+	if (_GridSpotFree(pose, start, *cells))
+		return start;
+
+	for (int32 ring = 1; ring <= 64; ring++) {
+		BPoint best;
+		float bestDistance = -1;
+		for (int32 dy = -ring; dy <= ring; dy++) {
+			for (int32 dx = -ring; dx <= ring; dx++) {
+				if (dx != -ring && dx != ring && dy != -ring && dy != ring)
+					continue;
+
+				BPoint spot(start.x + dx * fGrid.x, start.y + dy * fGrid.y);
+				if (spot.x < fOffset.x || spot.y < fOffset.y)
+					continue;
+				if (!IsDesktopView() && dx > 0 && spot.x + fGrid.x > right)
+					continue;
+
+				float distance = (spot.x - location.x) * (spot.x - location.x)
+					+ (spot.y - location.y) * (spot.y - location.y);
+				if (bestDistance >= 0 && distance >= bestDistance)
+					continue;
+
+				if (_GridSpotFree(pose, spot, *cells)) {
+					best = spot;
+					bestDistance = distance;
+				}
+			}
+		}
+		if (bestDistance >= 0)
+			return best;
+	}
+
+	// Nothing free near the drop: the first free spot row by row, inside
+	// the window width (the screen on the Desktop), never on top of
+	// another icon or under the Deskbar when there is room (#4935, G2).
+	int32 columns = std::max((int32)1,
+		(int32)((right - fOffset.x) / fGrid.x));
+	int32 rows = IsDesktopView()
+		? std::max((int32)1, (int32)((bounds.bottom - fOffset.y) / fGrid.y) + 1)
+		: (fPoseList->CountItems() + 2) * 4;
+	BPoint firstValid;
+	bool haveValid = false;
+	for (int32 row = 0; row < rows; row++) {
+		for (int32 column = 0; column < columns; column++) {
+			BPoint spot(PinToGrid(BPoint(fOffset.x + column * fGrid.x,
+				fOffset.y + row * fGrid.y), fGrid, fOffset));
+			if (_GridSpotFree(pose, spot, *cells))
+				return spot;
+
+			if (!haveValid && IsDesktopView()) {
+				BRect rect(_PoseRectAt(pose, spot));
+				rect.InsetBy(-3, 0);
+				if (IsValidLocation(rect)) {
+					firstValid = spot;
+					haveValid = true;
+				}
+			}
+		}
+	}
+
+	// a full Desktop: the icon stays on the screen, on top of another one
+	if (haveValid)
+		return firstValid;
+
+	return PinToGrid(fOffset, fGrid, fOffset);
+}
+
+
+static bool
+r5_pose_above(BPose* a, BPose* b, BPoseView* view)
+{
+	BPoint pa(a->Location(view));
+	BPoint pb(b->Location(view));
+	if (pa.y != pb.y)
+		return pa.y < pb.y;
+	return pa.x < pb.x;
+}
+
+
+void
+BPoseView::_AlignToGridNow()
+{
+	// Every icon to the nearest free grid spot, from the top left, so the
+	// icons keep their places as well as they can.
+	if (ViewMode() == kListMode || IsFilePanel() || fGrid.x <= 0
+		|| fGrid.y <= 0) {
+		return;
+	}
+
+	std::vector<BPose*> poses;
+	std::vector<BPose*> unplaced;
+	int32 count = fPoseList->CountItems();
+	for (int32 index = 0; index < count; index++) {
+		BPose* pose = fPoseList->ItemAt(index);
+		if (pose->HasLocation())
+			poses.push_back(pose);
+		else
+			unplaced.push_back(pose);
+	}
+	std::stable_sort(poses.begin(), poses.end(),
+		[this](BPose* a, BPose* b) { return r5_pose_above(a, b, this); });
+
+	// one set of cells for the whole window, filled as the icons are put
+	// back (#4935, G3)
+	GridCells cells(fGrid, fOffset);
+	fVSPoseList->MakeEmpty();
+	for (size_t i = 0; i < poses.size(); i++) {
+		BPose* pose = poses[i];
+		BPoint location(pose->Location(this));
+		BPoint spot(_FreeGridLocation(pose, location, &cells));
+		if (spot != location)
+			pose->MoveTo(spot, this);
+		AddToVSList(pose);
+		cells.Add(pose->CalcRect(this));
+	}
+
+	// icons that have no place yet (still being added) get one too, so
+	// every icon of the window is in the list again (#4935, G1)
+	BRect bounds(Bounds());
+	bounds.OffsetTo(B_ORIGIN);
+	for (size_t i = 0; i < unplaced.size(); i++) {
+		BPose* pose = unplaced[i];
+		PlacePose(pose, bounds);
+		BPoint location(pose->Location(this));
+		BPoint spot(_FreeGridLocation(pose, location, &cells));
+		if (spot != location)
+			pose->SetLocation(spot, this);
+		AddToVSList(pose);
+		cells.Add(pose->CalcRect(this));
+	}
+
+	RecalcExtent();
+	UpdateScrollRange();
+	// icons placed without MoveTo() are drawn too
+	Invalidate();
+}
+
+
+void
+BPoseView::_ArrangeSoon()
+{
+	// Arrange automatically: once, after the files that came or went in
+	// one go.
+	if (fArrangePending || ViewMode() == kListMode || IsFilePanel()
+		|| !TrackerSettings().AutoArrange() || Looper() == NULL) {
+		return;
+	}
+
+	fArrangePending = true;
+	Looper()->PostMessage(kArrangeNow, this);
+}
+
+
+void
+BPoseView::_ArrangeNow()
+{
+	// Clean up, in the "Arrange by" order, without moving the selection or
+	// the scroll position
+	fArrangePending = false;
+	if (ViewMode() == kListMode || IsFilePanel()
+		|| !TrackerSettings().AutoArrange()) {
+		return;
+	}
+
+	SortPoses();
+
+	BRect bounds(Bounds());
+	bounds.OffsetTo(B_ORIGIN);
+	fHintLocation = PinToGrid(fOffset, fGrid, fOffset);
+
+	fVSPoseList->MakeEmpty();
+	int32 count = fPoseList->CountItems();
+	for (int32 index = 0; index < count; index++) {
+		BPose* pose = fPoseList->ItemAt(index);
+		PlacePose(pose, bounds);
+		AddToVSList(pose);
+	}
+
+	RecalcExtent();
+	UpdateScrollRange();
+	Invalidate();
+}
+// SPDX-SnippetEnd
+
 
 void
 BPoseView::ResetPosePlacementHint()
@@ -4779,10 +5249,15 @@ BPoseView::TrySettingPoseLocation(BNode* node, BPoint point)
 	if (ViewMode() == kListMode)
 		return;
 
-	if ((modifiers() & B_COMMAND_KEY) != 0) {
-		// align to grid if needed
-		point = PinToGrid(point, fGrid, fOffset);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (_PinDropToGrid()) {
+		// the nearest free spot, not on top of another icon or under the
+		// Deskbar (#4935, G5)
+		point = _FreeGridLocation(NULL, point);
 	}
+// SPDX-SnippetEnd
 
 	Model* targetModel = TargetModel();
 	ASSERT(targetModel != NULL);
@@ -5526,6 +6001,18 @@ BPoseView::MoveSelectionInto(Model* destFolder, BContainerWindow* srcWindow,
 
 		BPoint delta = dropPoint - dragStart;
 		int32 selectCount = sourceView->CountSelected();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// On the grid, every moved icon takes the nearest free spot; the
+		// icons that move along do not block it.
+		GridCells cells(sourceView->fGrid, sourceView->fOffset);
+		if (pinToGrid) {
+			for (int32 index = 0; index < selectCount; index++)
+				sourceView->RemoveFromVSList(sourceView->SelectionList()->ItemAt(index));
+			sourceView->_FillGridCells(cells);
+		}
+// SPDX-SnippetEnd
 		for (int32 index = 0; index < selectCount; index++) {
 			BPose* pose = sourceView->SelectionList()->ItemAt(index);
 
@@ -5533,11 +6020,22 @@ BPoseView::MoveSelectionInto(Model* destFolder, BContainerWindow* srcWindow,
 			// so that we "find" the correct pose to remove
 			// need to do this because bsearch uses top of pose
 			// to locate pose to remove
-			sourceView->RemoveFromVSList(pose);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (!pinToGrid)
+				sourceView->RemoveFromVSList(pose);
+// SPDX-SnippetEnd
 			BPoint loc(pose->Location(sourceView) + delta);
 			BRect oldBounds(pose->CalcRect(sourceView));
-			if (pinToGrid)
-				loc = sourceView->PinToGrid(loc, sourceView->fGrid, sourceView->fOffset);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (pinToGrid) {
+				loc = sourceView->_FreeGridLocation(pose, loc, &cells);
+				cells.Add(sourceView->_PoseRectAt(pose, loc));
+			}
+// SPDX-SnippetEnd
 
 			// TODO: don't drop poses under desktop elements
 			//		 ie: replicants, deskbar
@@ -5549,6 +6047,12 @@ BPoseView::MoveSelectionInto(Model* destFolder, BContainerWindow* srcWindow,
 			// remove and reinsert pose to keep VSlist sorted
 			sourceView->AddToVSList(pose);
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// arranged automatically: the icons go back into their order
+		sourceView->_ArrangeSoon();
+// SPDX-SnippetEnd
 
 		return;
 	}
@@ -5573,6 +6077,15 @@ BPoseView::MoveSelectionInto(Model* destFolder, BContainerWindow* srcWindow,
 
 	// can't copy to read-only volume
 	BVolume destVolume(destFolder->NodeRef()->device);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// a zip shown as a folder (TRACKER-2027.md, 3a)
+	if (okToMove && IsArchiveVolume(destFolder->NodeRef()->device)) {
+		RefuseDropIntoArchive();
+		okToMove = false;
+	} else
+// SPDX-SnippetEnd
 	if (destVolume.InitCheck() == B_OK && destVolume.IsReadOnly()) {
 		BAlert* alert = new BAlert("",
 			B_TRANSLATE("You can't move or copy items to read-only volumes."),
@@ -5615,8 +6128,14 @@ BPoseView::MoveSelectionInto(Model* destFolder, BContainerWindow* srcWindow,
 		} else {
 			// destination window is closed e.g. Move to/Copy to/Link to
 			// pose positions will be offset by their position in the source window
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// the closed folder's icons are not known here: the source
+			// window's free spots mean nothing there (#4935, G4)
 			pointList = srcWindow->PoseView()->GetDropPointList(dragStart, dropPoint,
-				selectionList, srcWindow->PoseView(), pinToGrid);
+				selectionList, srcWindow->PoseView(), false);
+// SPDX-SnippetEnd
 		}
 		int32 selectionSize = srcWindow->PoseView()->CountSelected();
 		BObjectList<entry_ref, true>* srcList = new BObjectList<entry_ref, true>(selectionSize);
@@ -5687,7 +6206,11 @@ BPoseView::MoveSelectionTo(Model* model, BPoint dropPoint, BContainerWindow* src
 	ASSERT(window->CurrentMessage() != NULL);
 
 	uint32 buttons = (uint32)window->CurrentMessage()->GetInt32("buttons", 0);
-	bool pinToGrid = (modifiers() & B_COMMAND_KEY) != 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	bool pinToGrid = _PinDropToGrid();
+// SPDX-SnippetEnd
 
 	MoveSelectionInto(model, srcWindow, window, buttons, dropPoint, false, false,
 		moveMode == kCreateLink, moveMode == kCreateRelativeLink, dragStart, pinToGrid);
@@ -6064,6 +6587,13 @@ BPoseView::FSNotification(const BMessage* message)
 
 		case B_DEVICE_UNMOUNTED:
 			if (message->FindInt32("device", &device) == B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// unmounted from Deskbar, DriveSetup or a Terminal: the
+				// folder sizes of that disk are gone (#4935, F6)
+				FolderSizes::ForgetDevice(device, false);
+// SPDX-SnippetEnd
 				ASSERT(targetModel != NULL);
 				if (targetModel->NodeRef()->device == device) {
 					if (IsFilePanel()) {
@@ -6378,10 +6908,18 @@ BPoseView::AttributeChanged(const BMessage* message)
 	// it, and the count line shows the new total.
 	if (attrName == NULL) {
 		if (message->HasBool(kFolderSizeNoticeField)) {
-			if (fCountView != NULL)
+			// Tracker sends this to every window (#4931, A16)
+			if (fCountView != NULL && FindPose(&itemNode) != NULL)
 				fCountView->Invalidate();
-		} else
+		} else {
 			FolderSizes::Forget(&itemNode);
+			// a file in this folder changed: this folder and the ones
+			// above it are counted again (#4931, A15)
+			if (TargetModel() != NULL && TargetModel()->IsDirectory()
+				&& FindPose(&itemNode) != NULL) {
+				FolderSizes::Forget(TargetModel()->NodeRef());
+			}
+		}
 	}
 // SPDX-SnippetEnd
 
@@ -6607,6 +7145,13 @@ BPoseView::GetDropPointList(BPoint dropStart, BPoint dropEnd, const PoseList* po
 
 	int32 poseCount = poseList->CountItems();
 	BList* pointList = new BList(poseCount);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	GridCells cells(fGrid, fOffset);
+	if (pinToGrid && ViewMode() != kListMode)
+		_FillGridCells(cells);
+// SPDX-SnippetEnd
 	for (int32 index = 0; index < poseCount; index++) {
 		BPose* pose = poseList->ItemAt(index);
 		if (pose == NULL)
@@ -6626,8 +7171,15 @@ BPoseView::GetDropPointList(BPoint dropStart, BPoint dropEnd, const PoseList* po
 				const_cast<BPoseView*>(this)->PlacePose(pose, destViewBounds);
 				poseLoc = dropEnd + (pose->Location(this) - dropStart);
 			}
-			if (pinToGrid)
-				poseLoc = PinToGrid(poseLoc, fGrid, fOffset);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (pinToGrid) {
+				BPoseView* view = const_cast<BPoseView*>(this);
+				poseLoc = view->_FreeGridLocation(pose, poseLoc, &cells);
+				cells.Add(view->_PoseRectAt(pose, poseLoc));
+			}
+// SPDX-SnippetEnd
 		}
 
 		pointList->AddItem(new BPoint(poseLoc));
@@ -6669,7 +7221,11 @@ BPoseView::DuplicateSelection(BPoint* dropStart, BPoint* dropEnd)
 
 		BList* dropPoints = NULL;
 		if (dropStart) {
-			bool pinToGrid = (modifiers() & B_COMMAND_KEY) != 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool pinToGrid = _PinDropToGrid();
+// SPDX-SnippetEnd
 			dropPoints = GetDropPointList(*dropStart, *dropEnd, fSelectionList, this, pinToGrid);
 		}
 
@@ -7952,6 +8508,14 @@ BPoseView::MouseDragged(const BMessage* message)
 
 	fTrackRightMouseUp = false;
 	fTrackMouseUp = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// a press on the preview button drags its icon, also where the button
+	// is next to the name and not on the icon
+	bool previewPress = fPreviewPress;
+	fPreviewPress = false;
+	// SPDX-SnippetEnd
 
 	BPoint where;
 	uint32 buttons = 0;
@@ -7964,6 +8528,12 @@ BPoseView::MouseDragged(const BMessage* message)
 
 	int32 index;
 	BPose* clickedPose = FindPose(where, &index);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (previewPress && clickedPose == NULL)
+		clickedPose = _PreviewButtonPose(&index);
+	// SPDX-SnippetEnd
 	if (clickedPose != NULL)
 		DragSelectedPoses(clickedPose, where, buttons);
 	else if (buttons == B_PRIMARY_MOUSE_BUTTON)
@@ -7976,6 +8546,11 @@ BPoseView::MouseLongDown(const BMessage* message)
 {
 	fTrackRightMouseUp = false;
 	fTrackMouseUp = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fPreviewPress = false;
+	// SPDX-SnippetEnd
 
 	BPoint where;
 	if (message->FindPoint("where", &where) != B_OK)
@@ -8038,7 +8613,10 @@ BPoseView::MouseDown(BPoint where)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	// a click on the preview button previews that file; the file becomes
-	// the selection, so the selection follows the preview
+	// the selection, so the selection follows the preview. The preview
+	// waits for the mouse up: a press that moves drags the icon, as
+	// anywhere else on it (owner, 6 Dec 2026).
+	fPreviewPress = false;
 	if (fPreviewButtonFrame.Contains(where) && !secondaryMouseButtonDown
 		&& (mods & (B_SHIFT_KEY | B_COMMAND_KEY | B_CONTROL_KEY
 			| B_OPTION_KEY)) == 0) {
@@ -8047,9 +8625,11 @@ BPoseView::MouseDown(BPoint where)
 		if (previewPose != NULL) {
 			fTrackMouseUp = false;
 			fLastClickedPose = NULL;
-			if (!previewPose->IsSelected() || CountSelected() > 1)
+			// a selected icon keeps the others selected, so they are
+			// dragged together
+			if (!previewPose->IsSelected())
 				SelectPose(previewPose, previewIndex);
-			QuickPreview(previewPose);
+			fPreviewPress = true;
 			if (fSelectionChangedHook)
 				window->SelectionChanged();
 			return;
@@ -8113,6 +8693,9 @@ BPoseView::QuickPreview(BPose* pose)
 	PoseList* poses = CurrentPoseList();
 	BMessage message(B_REFS_RECEIVED);
 	message.AddMessenger("TrackerViewToken", BMessenger(this));
+	// the window opens next to this one
+	if (!IsDesktopView())
+		message.AddRect("r5:window_frame", Window()->Frame());
 
 	if (pose == NULL && CountSelected() > 1) {
 		// more than one file selected: step through those, in the order
@@ -8218,7 +8801,13 @@ BPoseView::_SetPreviewButton(BPose* pose, int32 index)
 {
 	BRect frame;
 	node_ref node;
-	if (pose != NULL && index >= 0 && quick_preview_installed()) {
+	// not on a folder, a disk or a link to a folder (owner, 6 Dec 2026)
+	Model* target = pose != NULL ? pose->TargetModel() : NULL;
+	if (target != NULL && target->IsSymLink() && target->LinkTo() != NULL)
+		target = target->LinkTo();
+	bool folder = target != NULL && (target->IsDirectory()
+		|| target->IsVolume() || target->IsRoot());
+	if (pose != NULL && index >= 0 && !folder && quick_preview_installed()) {
 		frame = _PreviewButtonFrame(pose, index);
 		node = *pose->TargetModel()->NodeRef();
 	}
@@ -8291,6 +8880,29 @@ BPoseView::MouseUp(BPoint where)
 
 	// dispose of drag data from previous drag lazily
 	DragStop();
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fPreviewPress) {
+		// a click on the preview button, not a drag
+		fPreviewPress = false;
+		int32 previewIndex;
+		BPose* previewPose = _PreviewButtonPose(&previewIndex);
+		if (!wasDragging && !wasRectSelecting && previewPose != NULL
+			&& fPreviewButtonFrame.Contains(where)) {
+			if (CountSelected() > 1) {
+				SelectPose(previewPose, previewIndex);
+				if (fSelectionChangedHook && ContainerWindow() != NULL)
+					ContainerWindow()->SelectionChanged();
+			}
+			QuickPreview(previewPose);
+		}
+		fTrackRightMouseUp = false;
+		fTrackMouseUp = false;
+		return;
+	}
+	// SPDX-SnippetEnd
 
 	int32 index;
 	BPose* clickedPose = FindPose(where, &index);
@@ -8949,6 +9561,12 @@ BPoseView::DeletePose(const node_ref* itemNode, BPose* pose, int32 index)
 
 		if (pose->HasLocation())
 			RemoveFromVSList(pose);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (fAddPosesThreads.empty())
+			_ArrangeSoon();
+// SPDX-SnippetEnd
 
 		if (visible) {
 			BRect invalidRect;

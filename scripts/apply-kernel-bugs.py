@@ -39,6 +39,11 @@ def install_kernel_sources() -> None:
         "src/system/kernel/thread.cpp",
         "src/system/kernel/vm/vm.cpp",
         "headers/private/kernel/vm/vm.h",
+        # R5: out-of-memory handling (docs/KERNEL.md, "Out of memory")
+        "headers/private/kernel/r5_oom.h",
+        "headers/private/kernel/vm/VMAddressSpace.h",
+        "src/system/kernel/system_info.cpp",
+        "src/system/kernel/vm/vm_page.cpp",
         "headers/private/kernel/arch/vm.h",
         "src/system/runtime_loader/arch/x86_64/arch_relocate.cpp",
         "src/system/runtime_loader/export.cpp",
@@ -71,6 +76,9 @@ def install_kernel_sources() -> None:
         "src/system/kernel/vm/vm_page_writer.cpp",
         # R5: opt-in block_cache size stats (r5_bfs_cache_stats)
         "src/system/kernel/cache/block_cache.cpp",
+        # R5: sequential read-ahead and a prefetch size that does not wrap
+        "src/system/kernel/cache/file_cache.cpp",
+        "headers/private/kernel/r5_speed_stats.h",
         # R5: forced unmount ignores fs_sync() errors when media is gone
         "src/system/kernel/fs/vfs.cpp",
         "src/system/kernel/device_manager/IORequest.cpp",
@@ -640,6 +648,9 @@ def install_fat() -> None:
     files = (
         "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/direntry.h",
         "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_conv.c",
+        # R5 (#4950): the lookup also gives the name as it is stored, so the
+        # entry cache only holds that name.
+        "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_lookup.c",
         "src/add-ons/kernel/file_systems/fat/debug.h",
         "src/add-ons/kernel/file_systems/fat/encodings.cpp",
         "src/add-ons/kernel/file_systems/fat/encodings.h",

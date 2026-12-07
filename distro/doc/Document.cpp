@@ -14,6 +14,7 @@
 
 #include <document/ContentsBlock.h>
 #include <document/DocumentLimits.h>
+#include <document/Equation.h>
 #include <document/Flow.h>
 #include <document/ListNumbering.h>
 #include <document/ImageBlock.h>
@@ -27,11 +28,16 @@
 #include <unicode/utext.h>
 
 #include <algorithm>
+#include <atomic>
+#include <functional>
 #include <map>
 #include <new>
+#include <set>
 #include <stdlib.h>
 #include <string.h>
 #include <vector>
+
+#include "private/EquationTree.h"
 
 
 namespace BDocumentKit {
@@ -145,6 +151,15 @@ struct KeptEntry {
 };
 
 
+// Format version 7. The Office Math is what the archive holds; it is
+// written when the equation changes, not for every edit.
+struct EquationEntry {
+	int32					id;
+	BEquation				equation;
+	BString					officeMath;
+};
+
+
 struct KeptPart {
 	BString					format;
 	BString					path;
@@ -186,10 +201,15 @@ struct BDocument::Data {
 	std::vector<KeptEntry>	kept;
 	int32					nextKept;
 	std::vector<KeptPart>	keptParts;
+	// Format version 7.
+	std::vector<EquationEntry> equations;
+	int32					nextEquation;
 	BString					watermark;
 	watermark_format		watermarkFormat;
 	// Fields of a newer writer that this library does not know.
 	BMessage				extra;
+	// Review 5.9: see StyleRevision().
+	uint32					styleRevision;
 
 	Data()
 		:
@@ -202,7 +222,9 @@ struct BDocument::Data {
 		trackChanges(false),
 		nextChange(1),
 		nextComment(1),
-		nextKept(1)
+		nextKept(1),
+		nextEquation(1),
+		styleRevision(0)
 	{
 		default_watermark_format(&watermarkFormat);
 	}
@@ -219,6 +241,12 @@ struct BDocument::Data {
 		}
 		for (size_t i = 0; i < keptParts.size(); i++)
 			bytes += keptParts[i].data.size();
+		for (size_t i = 0; i < equations.size(); i++) {
+			// Check of round 8, N8: the MathML is kept too, and
+			// _SetShared() counts it.
+			bytes += equations[i].officeMath.Length()
+				+ EquationAccess::Tree(equations[i].equation).mathML.size();
+		}
 		return bytes;
 	}
 };
@@ -243,25 +271,13 @@ clamp_next_id(int32 next)
 }
 
 
-template<typename Entry>
-static bool
-has_id(const std::vector<Entry>& entries, int32 id)
-{
-	for (size_t i = 0; i < entries.size(); i++) {
-		if (entries[i].id == id)
-			return true;
-	}
-	return false;
-}
-
-
 static const char* kKnownFields[] = { "r5:version", "title", "author",
 	"language", "status", "subject", "keywords", "text", "section", "style",
 	"next style", "list",
 	"next list", "link", "next link", "bookmark", "next bookmark", "note",
 	"next note", "hyphenation", "track changes", "change", "next change",
 	"comment", "next comment", "kept", "next kept", "kept part", "watermark",
-	NULL };
+	"equation", "next equation", NULL };
 
 
 static void
@@ -296,21 +312,29 @@ BDocument::BDocument(const page_setup& setup,
 	:
 	fData(new(std::nothrow) Data)
 {
-	for (int32 i = 0; i < 4; i++)
-		_reserved[i] = 0;
-	if (fData == NULL)
-		return;
-	fData->text = text;
-	BSection* section = new(std::nothrow) BSection(setup);
-	BParagraph* paragraph = new(std::nothrow) BParagraph(text);
-	if (section == NULL || paragraph == NULL) {
-		delete section;
-		delete paragraph;
-		return;
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		for (int32 i = 0; i < 4; i++)
+			_reserved[i] = 0;
+		if (fData == NULL)
+			return;
+		fData->text = text;
+		_StylesChanged();
+		BSection* section = new(std::nothrow) BSection(setup);
+		BParagraph* paragraph = new(std::nothrow) BParagraph(text);
+		if (section == NULL || section->InitCheck() != B_OK
+			|| paragraph == NULL) {
+			delete section;
+			delete paragraph;
+			return;
+		}
+		section->AddBlock(paragraph);
+		fData->sections.push_back(section);
+		_EnsureParagraphs();
+	} catch (const std::bad_alloc&) {
+		delete fData;
+		fData = NULL;
 	}
-	section->AddBlock(paragraph);
-	fData->sections.push_back(section);
-	_EnsureParagraphs();
 }
 
 
@@ -318,9 +342,15 @@ BDocument::BDocument(const BDocument& other)
 	:
 	fData(new(std::nothrow) Data)
 {
-	for (int32 i = 0; i < 4; i++)
-		_reserved[i] = 0;
-	*this = other;
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		for (int32 i = 0; i < 4; i++)
+			_reserved[i] = 0;
+		*this = other;
+	} catch (const std::bad_alloc&) {
+		delete fData;
+		fData = NULL;
+	}
 }
 
 
@@ -338,72 +368,81 @@ BDocument::~BDocument()
 BDocument&
 BDocument::operator=(const BDocument& other)
 {
-	if (this == &other || fData == NULL || other.fData == NULL)
-		return *this;
-	fData->title = other.fData->title;
-	fData->author = other.fData->author;
-	fData->language = other.fData->language;
-	fData->status = other.fData->status;
-	fData->subject = other.fData->subject;
-	fData->keywords = other.fData->keywords;
-	fData->hyphenation = other.fData->hyphenation;
-	fData->trackChanges = other.fData->trackChanges;
-	fData->changes = other.fData->changes;
-	fData->nextChange = other.fData->nextChange;
-	fData->comments = other.fData->comments;
-	fData->nextComment = other.fData->nextComment;
-	fData->kept = other.fData->kept;
-	fData->nextKept = other.fData->nextKept;
-	fData->keptParts = other.fData->keptParts;
-	fData->watermark = other.fData->watermark;
-	fData->watermarkFormat = other.fData->watermarkFormat;
-	fData->text = other.fData->text;
-	fData->extra = other.fData->extra;
-	bool failed = false;
-	clear_sections(fData->sections);
-	for (size_t i = 0; i < other.fData->sections.size(); i++) {
-		BSection* section
-			= new(std::nothrow) BSection(*other.fData->sections[i]);
-		if (section == NULL) {
-			failed = true;
-			break;
-		}
-		fData->sections.push_back(section);
-	}
-	clear_styles(fData->styles);
-	for (size_t i = 0; !failed && i < other.fData->styles.size(); i++) {
-		BStyle* style = new(std::nothrow) BStyle(*other.fData->styles[i]);
-		if (style == NULL) {
-			failed = true;
-			break;
-		}
-		fData->styles.push_back(style);
-	}
-	fData->nextStyle = other.fData->nextStyle;
-	fData->lists = other.fData->lists;
-	fData->nextList = other.fData->nextList;
-	fData->links = other.fData->links;
-	fData->nextLink = other.fData->nextLink;
-	fData->bookmarks = other.fData->bookmarks;
-	fData->nextBookmark = other.fData->nextBookmark;
-	clear_notes(fData->notes);
-	for (size_t i = 0; !failed && i < other.fData->notes.size(); i++) {
-		NoteEntry note = other.fData->notes[i];
-		note.flow = new(std::nothrow) BFlow(*note.flow);
-		if (note.flow == NULL) {
-			failed = true;
-			break;
-		}
-		fData->notes.push_back(note);
-	}
-	fData->nextNote = other.fData->nextNote;
-	if (failed) {
-		// Not a half copy: InitCheck() reports B_NO_MEMORY.
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (this == &other || fData == NULL || other.fData == NULL)
+			return *this;
+		_StylesChanged();
+		fData->title = other.fData->title;
+		fData->author = other.fData->author;
+		fData->language = other.fData->language;
+		fData->status = other.fData->status;
+		fData->subject = other.fData->subject;
+		fData->keywords = other.fData->keywords;
+		fData->hyphenation = other.fData->hyphenation;
+		fData->trackChanges = other.fData->trackChanges;
+		fData->changes = other.fData->changes;
+		fData->nextChange = other.fData->nextChange;
+		fData->comments = other.fData->comments;
+		fData->nextComment = other.fData->nextComment;
+		fData->kept = other.fData->kept;
+		fData->nextKept = other.fData->nextKept;
+		fData->keptParts = other.fData->keptParts;
+		fData->equations = other.fData->equations;
+		fData->nextEquation = other.fData->nextEquation;
+		fData->watermark = other.fData->watermark;
+		fData->watermarkFormat = other.fData->watermarkFormat;
+		fData->text = other.fData->text;
+		fData->extra = other.fData->extra;
+		bool failed = false;
 		clear_sections(fData->sections);
+		for (size_t i = 0; i < other.fData->sections.size(); i++) {
+			BSection* section
+				= new(std::nothrow) BSection(*other.fData->sections[i]);
+			if (section == NULL || section->InitCheck() != B_OK) {
+				delete section;
+				failed = true;
+				break;
+			}
+			fData->sections.push_back(section);
+		}
 		clear_styles(fData->styles);
+		for (size_t i = 0; !failed && i < other.fData->styles.size(); i++) {
+			BStyle* style = new(std::nothrow) BStyle(*other.fData->styles[i]);
+			if (style == NULL) {
+				failed = true;
+				break;
+			}
+			fData->styles.push_back(style);
+		}
+		fData->nextStyle = other.fData->nextStyle;
+		fData->lists = other.fData->lists;
+		fData->nextList = other.fData->nextList;
+		fData->links = other.fData->links;
+		fData->nextLink = other.fData->nextLink;
+		fData->bookmarks = other.fData->bookmarks;
+		fData->nextBookmark = other.fData->nextBookmark;
 		clear_notes(fData->notes);
+		for (size_t i = 0; !failed && i < other.fData->notes.size(); i++) {
+			NoteEntry note = other.fData->notes[i];
+			note.flow = new(std::nothrow) BFlow(*note.flow);
+			if (note.flow == NULL) {
+				failed = true;
+				break;
+			}
+			fData->notes.push_back(note);
+		}
+		fData->nextNote = other.fData->nextNote;
+		if (failed) {
+			// Not a half copy: InitCheck() reports B_NO_MEMORY.
+			clear_sections(fData->sections);
+			clear_styles(fData->styles);
+			clear_notes(fData->notes);
+		}
+		return *this;
+	} catch (const std::bad_alloc&) {
+		return *this;
 	}
-	return *this;
 }
 
 
@@ -483,6 +522,7 @@ BDocument::_CopyShared(const BDocument& other)
 {
 	if (this == &other)
 		return B_OK;
+	_StylesChanged();
 	if (fData == NULL || other.fData == NULL)
 		return B_NO_MEMORY;
 	fData->language = other.fData->language;
@@ -492,6 +532,12 @@ BDocument::_CopyShared(const BDocument& other)
 	fData->nextChange = other.fData->nextChange;
 	fData->comments = other.fData->comments;
 	fData->nextComment = other.fData->nextComment;
+	// _ArchiveShared() writes these too: without them an edit of a few
+	// blocks would lose them (round 8).
+	fData->kept = other.fData->kept;
+	fData->nextKept = other.fData->nextKept;
+	fData->equations = other.fData->equations;
+	fData->nextEquation = other.fData->nextEquation;
 	fData->text = other.fData->text;
 	clear_styles(fData->styles);
 	for (size_t i = 0; i < other.fData->styles.size(); i++) {
@@ -536,6 +582,26 @@ void
 BDocument::SetDefaultAttributes(const character_attributes& attributes)
 {
 	fData->text = attributes;
+	_StylesChanged();
+}
+
+
+uint32
+BDocument::StyleRevision() const
+{
+	return fData != NULL ? fData->styleRevision : 0;
+}
+
+
+/*!	A new revision, never used by any document before, so a document
+	that another is copied into does not get that one's number back.
+*/
+void
+BDocument::_StylesChanged()
+{
+	static std::atomic<uint32> sRevision(0);
+	if (fData != NULL)
+		fData->styleRevision = ++sRevision;
 }
 
 
@@ -558,13 +624,18 @@ BDocument::SectionAt(int32 index) const
 status_t
 BDocument::AddSection(BSection* section, int32 index)
 {
-	if (section == NULL)
-		return B_BAD_VALUE;
-	if (index < 0 || index > CountSections())
-		index = CountSections();
-	fData->sections.insert(fData->sections.begin() + index, section);
-	_EnsureParagraphs();
-	return B_OK;
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (section == NULL)
+			return B_BAD_VALUE;
+		if (index < 0 || index > CountSections())
+			index = CountSections();
+		fData->sections.insert(fData->sections.begin() + index, section);
+		_EnsureParagraphs();
+		return B_OK;
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
+	}
 }
 
 
@@ -647,87 +718,92 @@ BDocument::EndLocation() const
 status_t
 BDocument::CopyRange(const document_extent& range, BDocument* fragment) const
 {
-	if (fData == NULL || fragment == NULL || fragment->fData == NULL)
-		return B_BAD_VALUE;
-	if (CountSections() == 0)
-		return B_BAD_VALUE;
-	document_extent r = range;
-	if (compare_positions(r.end, r.start) < 0)
-		std::swap(r.start, r.end);
-	if (r.start.flow == B_NOTE_FLOW)
-		r.start.section = r.end.section = 0;
-
-	BSection* first = SectionAt(r.start.section);
-	if (first == NULL
-		|| (r.start.flow != B_NOTE_FLOW && first->Flow(r.start.flow) == NULL))
-		return B_BAD_VALUE;
-	BFlow* cell = NULL;
-	if (r.start.cell != 0 || r.start.flow == B_NOTE_FLOW) {
-		// In one cell of a table or in one note: block numbers are those
-		// in that flow.
-		cell = FlowAt(r.start);
-		if (cell == NULL || r.end.flow != r.start.flow
-			|| r.end.note != r.start.note || r.end.cell != r.start.cell
-			|| (r.start.cell != 0 && r.end.block != r.start.block))
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (fData == NULL || fragment == NULL || fragment->fData == NULL)
 			return B_BAD_VALUE;
-		r.end.section = r.start.section;
-		r.start.block = position_block(r.start);
-		r.end.block = position_block(r.end);
-	}
-	int32 flow = r.start.flow;
-	if (flow != B_BODY_FLOW)
-		r.end.section = r.start.section;
-	clear_sections(fragment->fData->sections);
-	fragment->fData->text = fData->text;
-	// The styles and lists go along, so a paste in another document finds
-	// its styles by name.
-	BMessage shared;
-	if (_ArchiveShared(&shared) == B_OK)
-		fragment->_SetShared(&shared);
-	BSection* out = new(std::nothrow) BSection(first->PageSetup());
-	if (out == NULL)
-		return B_NO_MEMORY;
-	fragment->fData->sections.push_back(out);
+		if (CountSections() == 0)
+			return B_BAD_VALUE;
+		document_extent r = range;
+		if (compare_positions(r.end, r.start) < 0)
+			std::swap(r.start, r.end);
+		if (r.start.flow == B_NOTE_FLOW)
+			r.start.section = r.end.section = 0;
 
-	for (int32 s = r.start.section; s <= r.end.section; s++) {
-		BSection* section = SectionAt(s);
-		if (section == NULL)
-			break;
-		BFlow* from = cell != NULL ? cell : section->Flow(flow);
-		if (from == NULL)
-			break;
-		int32 firstBlock = s == r.start.section ? r.start.block : 0;
-		int32 lastBlock = s == r.end.section ? r.end.block
-			: from->CountBlocks() - 1;
-		for (int32 b = firstBlock; b <= lastBlock; b++) {
-			BBlock* block = from->BlockAt(b);
-			if (block == NULL)
-				break;
-			BBlock* copy = block->Clone();
-			if (copy == NULL)
-				return B_NO_MEMORY;
-			if (copy->Kind() == B_PARAGRAPH_BLOCK) {
-				BParagraph* paragraph = static_cast<BParagraph*>(copy);
-				int32 length = paragraph->Length();
-				int32 to = (s == r.end.section && b == lastBlock)
-					? std::min(r.end.offset, length) : length;
-				int32 from = (s == r.start.section && b == firstBlock)
-					? std::max<int32>(0, std::min(r.start.offset, length)) : 0;
-				if (to < length)
-					paragraph->DeleteText(to, length - to);
-				if (from > 0)
-					paragraph->DeleteText(0, from);
-			}
-			out->AddBlock(copy);
+		BSection* first = SectionAt(r.start.section);
+		if (first == NULL
+			|| (r.start.flow != B_NOTE_FLOW && first->Flow(r.start.flow) == NULL))
+			return B_BAD_VALUE;
+		BFlow* cell = NULL;
+		if (r.start.cell != 0 || r.start.flow == B_NOTE_FLOW) {
+			// In one cell of a table or in one note: block numbers are those
+			// in that flow.
+			cell = FlowAt(r.start);
+			if (cell == NULL || r.end.flow != r.start.flow
+				|| r.end.note != r.start.note || r.end.cell != r.start.cell
+				|| (r.start.cell != 0 && r.end.block != r.start.block))
+				return B_BAD_VALUE;
+			r.end.section = r.start.section;
+			r.start.block = position_block(r.start);
+			r.end.block = position_block(r.end);
 		}
-	}
-	if (out->CountBlocks() == 0) {
-		BParagraph* empty = new(std::nothrow) BParagraph(fData->text);
-		if (empty == NULL)
+		int32 flow = r.start.flow;
+		if (flow != B_BODY_FLOW)
+			r.end.section = r.start.section;
+		clear_sections(fragment->fData->sections);
+		fragment->fData->text = fData->text;
+		// The styles and lists go along, so a paste in another document finds
+		// its styles by name. Review 5.13: copied, not archived and read back.
+		fragment->_CopyShared(*this);
+		BSection* out = new(std::nothrow) BSection(first->PageSetup());
+		if (out == NULL || out->InitCheck() != B_OK) {
+			delete out;
 			return B_NO_MEMORY;
-		out->AddBlock(empty);
+		}
+		fragment->fData->sections.push_back(out);
+
+		for (int32 s = r.start.section; s <= r.end.section; s++) {
+			BSection* section = SectionAt(s);
+			if (section == NULL)
+				break;
+			BFlow* from = cell != NULL ? cell : section->Flow(flow);
+			if (from == NULL)
+				break;
+			int32 firstBlock = s == r.start.section ? r.start.block : 0;
+			int32 lastBlock = s == r.end.section ? r.end.block
+				: from->CountBlocks() - 1;
+			for (int32 b = firstBlock; b <= lastBlock; b++) {
+				BBlock* block = from->BlockAt(b);
+				if (block == NULL)
+					break;
+				BBlock* copy = block->Clone();
+				if (copy == NULL)
+					return B_NO_MEMORY;
+				if (copy->Kind() == B_PARAGRAPH_BLOCK) {
+					BParagraph* paragraph = static_cast<BParagraph*>(copy);
+					int32 length = paragraph->Length();
+					int32 to = (s == r.end.section && b == lastBlock)
+						? std::min(r.end.offset, length) : length;
+					int32 from = (s == r.start.section && b == firstBlock)
+						? std::max<int32>(0, std::min(r.start.offset, length)) : 0;
+					if (to < length)
+						paragraph->DeleteText(to, length - to);
+					if (from > 0)
+						paragraph->DeleteText(0, from);
+				}
+				out->AddBlock(copy);
+			}
+		}
+		if (out->CountBlocks() == 0) {
+			BParagraph* empty = new(std::nothrow) BParagraph(fData->text);
+			if (empty == NULL)
+				return B_NO_MEMORY;
+			out->AddBlock(empty);
+		}
+		return B_OK;
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
 	}
-	return B_OK;
 }
 
 
@@ -907,9 +983,39 @@ BDocument::GetText(const document_extent& range, BString* text) const
 int32
 BDocument::CountWords() const
 {
+	// Review 4.18: the words that are there: not hidden text, and not text
+	// deleted with track changes.
 	BString all;
-	document_extent range = { StartLocation(), EndLocation() };
-	GetText(range, &all);
+	std::function<void(const BFlow*, int32)> add
+		= [&](const BFlow* flow, int32 depth) {
+		if (flow == NULL || depth > kMaxNestingDepth)
+			return;
+		for (int32 b = 0; b < flow->CountBlocks(); b++) {
+			const BBlock* block = flow->BlockAt(b);
+			if (block->Kind() != B_PARAGRAPH_BLOCK) {
+				for (int32 c = 0; c < count_block_flows(block); c++)
+					add(block_flow_at(block, c), depth + 1);
+				continue;
+			}
+			const BParagraph* paragraph
+				= static_cast<const BParagraph*>(block);
+			for (int32 r = 0; r < paragraph->CountRuns(); r++) {
+				const BTextRun* run = paragraph->RunAt(r);
+				const character_attributes& look = run->Attributes();
+				if ((look.flags & B_CHAR_HIDDEN) != 0)
+					continue;
+				uint32 what = 0;
+				if (look.change != 0
+					&& GetChange(look.change, &what, NULL, NULL) == B_OK
+					&& (what & B_CHANGE_DELETE) != 0)
+					continue;
+				all << run->Text();
+			}
+			all << "\n";
+		}
+	};
+	for (int32 s = 0; s < CountSections(); s++)
+		add(SectionAt(s)->Flow(B_BODY_FLOW), 0);
 	if (all.IsEmpty())
 		return 0;
 
@@ -960,6 +1066,9 @@ BDocument::Archive(BMessage* archive) const
 {
 	if (fData == NULL)
 		return B_NO_MEMORY;
+	// Review 3.10: no pointer, no work.
+	if (archive == NULL)
+		return B_BAD_VALUE;
 	archive->MakeEmpty();
 	archive->what = R5_DOCUMENT_FORMAT;
 	// What a newer writer added stays.
@@ -1034,369 +1143,603 @@ BDocument::Archive(BMessage* archive) const
 status_t
 BDocument::SetTo(const BMessage* archive)
 {
-	if (fData == NULL)
-		return B_NO_MEMORY;
-	if (archive == NULL || archive->what != R5_DOCUMENT_FORMAT)
-		return B_BAD_VALUE;
-
-	fData->title = archive->GetString("title", "");
-	fData->author = archive->GetString("author", "");
-	fData->language = archive->GetString("language", "");
-	fData->status = archive->GetString("status", "");
-	fData->subject = archive->GetString("subject", "");
-	fData->keywords = archive->GetString("keywords", "");
-	default_character_attributes(&fData->text);
-	BMessage text;
-	if (archive->FindMessage("text", &text) == B_OK) {
-		character_attributes& c = fData->text;
-		const char* value;
-		if (text.FindString("family", &value) == B_OK && value[0] != '\0')
-			strlcpy(c.family, value, sizeof(c.family));
-		c.face = (uint16)text.GetInt32("face", 0) & (B_BOLD_FACE
-			| B_ITALIC_FACE | B_UNDERSCORE_FACE | B_STRIKEOUT_FACE);
-		c.size = finite_or(text.GetFloat("size", c.size), 1, 1638, c.size);
-		c.color = text.GetColor("color", c.color);
-		if (text.FindString("language", &value) == B_OK)
-			strlcpy(c.language, value, sizeof(c.language));
-		c.flags = (uint32)text.GetInt32("char flags", 0)
-			& (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS | B_CHAR_ALL_CAPS);
-		c.spacing = finite_or(text.GetFloat("spacing", 0), -100, 100, 0);
-		c.position = finite_or(text.GetFloat("position", 0), -1638, 1638, 0);
-	}
-
-	clear_sections(fData->sections);
-	BMessage item;
-	for (int32 i = 0; archive->FindMessage("section", i, &item) == B_OK;
-			i++) {
-		page_setup setup;
-		default_page_setup(&setup, false);
-		BSection* section = new(std::nothrow) BSection(setup);
-		if (section == NULL)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (fData == NULL)
 			return B_NO_MEMORY;
-		section->SetTo(&item);
-		fData->sections.push_back(section);
-	}
-	// A document always has a section with a paragraph in it.
-	if (fData->sections.empty()) {
-		page_setup setup;
-		default_page_setup(&setup, false);
-		BSection* section = new(std::nothrow) BSection(setup);
-		if (section == NULL)
-			return B_NO_MEMORY;
-		fData->sections.push_back(section);
-	}
-	_SetShared(archive);
-	_EnsureParagraphs();
+		if (archive == NULL || archive->what != R5_DOCUMENT_FORMAT)
+			return B_BAD_VALUE;
 
-	// Format version 5.
-	fData->keptParts.clear();
-	for (int32 i = 0; archive->FindMessage("kept part", i, &item) == B_OK;
-			i++) {
-		const void* data;
-		ssize_t size;
-		if (item.FindData("data", B_RAW_TYPE, &data, &size) != B_OK)
-			continue;
-		AddKeptPart(item.GetString("format", ""), item.GetString("path", ""),
-			item.GetString("type", ""), item.GetString("reference", ""), data,
-			size);
-	}
-	fData->watermark = "";
-	default_watermark_format(&fData->watermarkFormat);
-	if (archive->FindMessage("watermark", &item) == B_OK) {
-		watermark_format format;
-		default_watermark_format(&format);
-		strlcpy(format.family, item.GetString("family", ""),
-			sizeof(format.family));
-		format.color = item.GetColor("color", format.color);
-		format.width = finite_or(item.GetFloat("width", 0), 0, 4000, 0);
-		format.height = finite_or(item.GetFloat("height", 0), 0, 4000, 0);
-		format.flags = (uint32)item.GetInt32("flags", 0)
-			& B_WATERMARK_DIAGONAL;
-		SetWatermark(item.GetString("text", ""), &format);
-	}
-
-	// Keep what this version does not know, to write it back.
-	fData->extra.MakeEmpty();
-	char* name;
-	type_code type;
-	int32 count;
-	for (int32 i = 0; archive->GetInfo(B_ANY_TYPE, i, &name, &type, &count)
-			== B_OK; i++) {
-		bool known = false;
-		for (int32 k = 0; kKnownFields[k] != NULL; k++) {
-			if (strcmp(name, kKnownFields[k]) == 0)
-				known = true;
+		fData->title = archive->GetString("title", "");
+		fData->author = archive->GetString("author", "");
+		fData->language = archive->GetString("language", "");
+		fData->status = archive->GetString("status", "");
+		fData->subject = archive->GetString("subject", "");
+		fData->keywords = archive->GetString("keywords", "");
+		default_character_attributes(&fData->text);
+		BMessage text;
+		if (archive->FindMessage("text", &text) == B_OK) {
+			character_attributes& c = fData->text;
+			const char* value;
+			if (text.FindString("family", &value) == B_OK && value[0] != '\0')
+				strlcpy(c.family, value, sizeof(c.family));
+			c.face = (uint16)text.GetInt32("face", 0) & (B_BOLD_FACE
+				| B_ITALIC_FACE | B_UNDERSCORE_FACE | B_STRIKEOUT_FACE);
+			c.size = finite_or(text.GetFloat("size", c.size), 1, 1638, c.size);
+			c.color = text.GetColor("color", c.color);
+			if (text.FindString("language", &value) == B_OK)
+				strlcpy(c.language, value, sizeof(c.language));
+			c.flags = (uint32)text.GetInt32("char flags", 0)
+				& (B_CHAR_HIDDEN | B_CHAR_SMALL_CAPS | B_CHAR_ALL_CAPS);
+			c.spacing = finite_or(text.GetFloat("spacing", 0), -100, 100, 0);
+			c.position = finite_or(text.GetFloat("position", 0), -1638, 1638, 0);
 		}
-		if (known)
-			continue;
-		for (int32 j = 0; j < count; j++) {
+
+		clear_sections(fData->sections);
+		BMessage item;
+		// Review 2.15: no more sections than a document holds, and a section
+		// that cannot be read makes the document fail.
+		for (int32 i = 0; i < kMaxSections
+				&& archive->FindMessage("section", i, &item) == B_OK; i++) {
+			page_setup setup;
+			default_page_setup(&setup, false);
+			BSection* section = new(std::nothrow) BSection(setup);
+			if (section == NULL || section->InitCheck() != B_OK) {
+				delete section;
+				return B_NO_MEMORY;
+			}
+			status_t status = section->SetTo(&item);
+			if (status != B_OK) {
+				delete section;
+				return status;
+			}
+			fData->sections.push_back(section);
+		}
+		// A document always has a section with a paragraph in it.
+		if (fData->sections.empty()) {
+			page_setup setup;
+			default_page_setup(&setup, false);
+			BSection* section = new(std::nothrow) BSection(setup);
+			if (section == NULL || section->InitCheck() != B_OK) {
+				delete section;
+				return B_NO_MEMORY;
+			}
+			fData->sections.push_back(section);
+		}
+		_SetShared(archive);
+		_EnsureParagraphs();
+
+		// Format version 5.
+		fData->keptParts.clear();
+		for (int32 i = 0; archive->FindMessage("kept part", i, &item) == B_OK;
+				i++) {
 			const void* data;
 			ssize_t size;
-			if (archive->FindData(name, type, j, &data, &size) == B_OK)
-				fData->extra.AddData(name, type, data, size, false);
+			if (item.FindData("data", B_RAW_TYPE, &data, &size) != B_OK
+				|| size < 0)
+				continue;
+			AddKeptPart(item.GetString("format", ""), item.GetString("path", ""),
+				item.GetString("type", ""), item.GetString("reference", ""), data,
+				size);
 		}
+		fData->watermark = "";
+		default_watermark_format(&fData->watermarkFormat);
+		if (archive->FindMessage("watermark", &item) == B_OK) {
+			watermark_format format;
+			default_watermark_format(&format);
+			strlcpy(format.family, item.GetString("family", ""),
+				sizeof(format.family));
+			format.color = item.GetColor("color", format.color);
+			format.width = finite_or(item.GetFloat("width", 0), 0, 4000, 0);
+			format.height = finite_or(item.GetFloat("height", 0), 0, 4000, 0);
+			format.flags = (uint32)item.GetInt32("flags", 0)
+				& B_WATERMARK_DIAGONAL;
+			SetWatermark(item.GetString("text", ""), &format);
+		}
+
+		// Keep what this version does not know, to write it back.
+		fData->extra.MakeEmpty();
+		char* name;
+		type_code type;
+		int32 count;
+		for (int32 i = 0; archive->GetInfo(B_ANY_TYPE, i, &name, &type, &count)
+				== B_OK; i++) {
+			bool known = false;
+			for (int32 k = 0; kKnownFields[k] != NULL; k++) {
+				if (strcmp(name, kKnownFields[k]) == 0)
+					known = true;
+			}
+			if (known)
+				continue;
+			for (int32 j = 0; j < count; j++) {
+				const void* data;
+				ssize_t size;
+				if (archive->FindData(name, type, j, &data, &size) == B_OK)
+					fData->extra.AddData(name, type, data, size, false);
+			}
+		}
+		return B_OK;
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
 	}
-	return B_OK;
 }
 
 
 status_t
 BDocument::Flatten(BPositionIO* stream) const
 {
-	BMessage archive;
-	status_t status = Archive(&archive);
-	if (status != B_OK)
-		return status;
-	ssize_t size = archive.FlattenedSize();
-	if (size < 0)
-		return size;
-	// Unflatten() refuses more than this: such a file could not be opened
-	// again.
-	if (static_cast<uint64>(size) > kMaxDocumentBytes)
-		return B_FILE_TOO_LARGE;
-	r5_document_header header;
-	header.magic = B_HOST_TO_BENDIAN_INT32(R5_DOCUMENT_FORMAT);
-	header.header_size = B_HOST_TO_BENDIAN_INT32(sizeof(header));
-	header.version = B_HOST_TO_BENDIAN_INT32(R5_DOCUMENT_FORMAT_VERSION);
-	header.data_size = B_HOST_TO_BENDIAN_INT32(static_cast<uint32>(size));
-	ssize_t written = stream->Write(&header, sizeof(header));
-	if (written != static_cast<ssize_t>(sizeof(header)))
-		return written < 0 ? written : B_IO_ERROR;
-	return archive.Flatten(stream);
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (stream == NULL)
+			return B_BAD_VALUE;
+		BMessage archive;
+		status_t status = Archive(&archive);
+		if (status != B_OK)
+			return status;
+		ssize_t size = archive.FlattenedSize();
+		if (size < 0)
+			return size;
+		// Unflatten() refuses more than this: such a file could not be opened
+		// again.
+		if (static_cast<uint64>(size) > kMaxDocumentBytes)
+			return B_FILE_TOO_LARGE;
+		r5_document_header header;
+		header.magic = B_HOST_TO_BENDIAN_INT32(R5_DOCUMENT_FORMAT);
+		header.header_size = B_HOST_TO_BENDIAN_INT32(sizeof(header));
+		header.version = B_HOST_TO_BENDIAN_INT32(R5_DOCUMENT_FORMAT_VERSION);
+		header.data_size = B_HOST_TO_BENDIAN_INT32(static_cast<uint32>(size));
+		ssize_t written = stream->Write(&header, sizeof(header));
+		if (written != static_cast<ssize_t>(sizeof(header)))
+			return written < 0 ? written : B_IO_ERROR;
+		return archive.Flatten(stream);
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
+	}
 }
 
 
 status_t
 BDocument::Unflatten(BPositionIO* stream)
 {
-	r5_document_header header;
-	ssize_t read = stream->Read(&header, sizeof(header));
-	if (read != static_cast<ssize_t>(sizeof(header)))
-		return read < 0 ? read : B_BAD_DATA;
-	if (B_BENDIAN_TO_HOST_INT32(header.magic) != R5_DOCUMENT_FORMAT)
-		return B_BAD_TYPE;
-	uint32 headerSize = B_BENDIAN_TO_HOST_INT32(header.header_size);
-	uint32 dataSize = B_BENDIAN_TO_HOST_INT32(header.data_size);
-	if (headerSize < sizeof(header) || headerSize > 4096
-		|| dataSize == 0 || dataSize > kMaxDocumentBytes)
-		return B_BAD_DATA;
-	// A newer header is longer; the rest of it is skipped.
-	if (headerSize > sizeof(header))
-		stream->Seek(headerSize - sizeof(header), SEEK_CUR);
-	char* data = static_cast<char*>(malloc(dataSize));
-	if (data == NULL)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (stream == NULL)
+			return B_BAD_VALUE;
+		r5_document_header header;
+		ssize_t read = stream->Read(&header, sizeof(header));
+		if (read != static_cast<ssize_t>(sizeof(header)))
+			return read < 0 ? read : B_BAD_DATA;
+		if (B_BENDIAN_TO_HOST_INT32(header.magic) != R5_DOCUMENT_FORMAT)
+			return B_BAD_TYPE;
+		uint32 headerSize = B_BENDIAN_TO_HOST_INT32(header.header_size);
+		uint32 dataSize = B_BENDIAN_TO_HOST_INT32(header.data_size);
+		if (headerSize < sizeof(header) || headerSize > 4096
+			|| dataSize == 0 || dataSize > kMaxDocumentBytes)
+			return B_BAD_DATA;
+		// A newer header is longer; the rest of it is skipped.
+		if (headerSize > sizeof(header)) {
+			// Review 2.15: a stream that cannot skip it is not read on.
+			off_t position = stream->Seek(headerSize - sizeof(header), SEEK_CUR);
+			if (position < 0)
+				return (status_t)position;
+		}
+		char* data = static_cast<char*>(malloc(dataSize));
+		if (data == NULL)
+			return B_NO_MEMORY;
+		read = stream->Read(data, dataSize);
+		status_t status = B_BAD_DATA;
+		if (read == (ssize_t)dataSize) {
+			BMessage archive;
+			// The flattened message must not read past the bytes just read.
+			// Unflatten(const char*) trusts the size written inside the message.
+			BMemoryIO memory(data, dataSize);
+			status = archive.Unflatten(&memory);
+			if (status == B_OK)
+				status = SetTo(&archive);
+		}
+		free(data);
+		return status;
+	} catch (const std::bad_alloc&) {
 		return B_NO_MEMORY;
-	read = stream->Read(data, dataSize);
-	status_t status = B_BAD_DATA;
-	if (read == (ssize_t)dataSize) {
-		BMessage archive;
-		// The flattened message must not read past the bytes just read.
-		// Unflatten(const char*) trusts the size written inside the message.
-		BMemoryIO memory(data, dataSize);
-		status = archive.Unflatten(&memory);
-		if (status == B_OK)
-			status = SetTo(&archive);
 	}
-	free(data);
-	return status;
+}
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Check of round 8, N26: styled text without app_server. A run as
+// BTextView::FlattenRunArray() writes it (Be Book, "BTextView"), read and
+// written here byte by byte, so no BFont (and no BApplication) is needed.
+struct FlatRun {
+	int32			offset;
+	font_family		family;
+	uint16			face;
+	float			size;
+	rgb_color		color;
+};
+
+
+static const uint16 kFlatFaces = B_BOLD_FACE | B_ITALIC_FACE
+	| B_UNDERSCORE_FACE | B_STRIKEOUT_FACE;
+
+
+static FlatRun
+flat_run(int32 offset, const char* family, uint16 face, float size,
+	rgb_color color)
+{
+	FlatRun run;
+	memset(&run, 0, sizeof(run));
+	run.offset = offset;
+	strlcpy(run.family, family != NULL ? family : "", sizeof(run.family));
+	run.face = face & kFlatFaces;
+	run.size = size;
+	run.color = color;
+	run.color.alpha = 255;
+	return run;
 }
 
 
 static void
-attributes_from_font(character_attributes* c, const BFont& font,
-	const rgb_color& color)
+attributes_from_flat_run(character_attributes* c, const FlatRun& run)
 {
-	font_family family;
-	font_style style;
-	font.GetFamilyAndStyle(&family, &style);
-	strlcpy(c->family, family, sizeof(c->family));
-	c->face = font.Face() & (B_BOLD_FACE | B_ITALIC_FACE | B_UNDERSCORE_FACE
-		| B_STRIKEOUT_FACE);
-	c->size = font.Size();
-	c->color = color;
+	if (run.family[0] != '\0')
+		strlcpy(c->family, run.family, sizeof(c->family));
+	c->face = run.face;
+	if (run.size > 0)
+		c->size = run.size;
+	c->color = run.color;
 	c->color.alpha = 255;
 }
+
+
+static bool
+read_flat_runs(const void* data, size_t size, std::vector<FlatRun>* runs)
+{
+	if (size < kFlattenedRunsHeader)
+		return false;
+	const uint8* bytes = static_cast<const uint8*>(data);
+	uint32 magic;
+	uint32 version;
+	int32 count;
+	memcpy(&magic, bytes, 4);
+	memcpy(&version, bytes + 4, 4);
+	memcpy(&count, bytes + 8, 4);
+	magic = B_BENDIAN_TO_HOST_INT32(magic);
+	version = B_BENDIAN_TO_HOST_INT32(version);
+	count = B_BENDIAN_TO_HOST_INT32(count);
+	if (magic != 'Ali!' || version != 0 || count < 0
+		|| count > kMaxFlattenedRuns
+		|| (size - kFlattenedRunsHeader) / kFlattenedRunSize
+			< static_cast<size_t>(count)) {
+		return false;
+	}
+	runs->reserve(count);
+	for (int32 i = 0; i < count; i++) {
+		const uint8* item = bytes + kFlattenedRunsHeader
+			+ (size_t)i * kFlattenedRunSize;
+		// offset 0, family 4 (64), style 68 (64), size 132, shear 136,
+		// face 140, red green blue alpha 142, reserved 146
+		int32 offset;
+		uint32 sizeBits;
+		uint16 face;
+		memcpy(&offset, item, 4);
+		memcpy(&sizeBits, item + 132, 4);
+		memcpy(&face, item + 140, 2);
+		sizeBits = B_BENDIAN_TO_HOST_INT32(sizeBits);
+		float fontSize;
+		memcpy(&fontSize, &sizeBits, 4);
+		face = B_BENDIAN_TO_HOST_INT16(face);
+		char family[B_FONT_FAMILY_LENGTH + 1];
+		memcpy(family, item + 4, B_FONT_FAMILY_LENGTH);
+		family[B_FONT_FAMILY_LENGTH] = '\0';
+		char style[B_FONT_STYLE_LENGTH + 1];
+		memcpy(style, item + 68, B_FONT_STYLE_LENGTH);
+		style[B_FONT_STYLE_LENGTH] = '\0';
+		// The face field is usually set; a writer that left it 0 still
+		// names the style.
+		if ((face & (B_BOLD_FACE | B_ITALIC_FACE)) == 0) {
+			if (strstr(style, "Bold") != NULL)
+				face |= B_BOLD_FACE;
+			if (strstr(style, "Italic") != NULL
+				|| strstr(style, "Oblique") != NULL)
+				face |= B_ITALIC_FACE;
+		}
+		if (!finite_in(fontSize, 1, 1638))
+			fontSize = 0;
+		runs->push_back(flat_run(B_BENDIAN_TO_HOST_INT32(offset), family,
+			face, fontSize, make_color(item[142], item[143], item[144], 255)));
+	}
+	return true;
+}
+
+
+static const char*
+flat_style_name(uint16 face)
+{
+	bool bold = (face & B_BOLD_FACE) != 0;
+	bool italic = (face & B_ITALIC_FACE) != 0;
+	if (bold && italic)
+		return "Bold Italic";
+	if (bold)
+		return "Bold";
+	if (italic)
+		return "Italic";
+	return "Regular";
+}
+
+
+static status_t
+write_flat_runs(const std::vector<FlatRun>& runs, BMallocIO* target)
+{
+	if (runs.size() > (size_t)kMaxFlattenedRuns)
+		return B_NO_MEMORY;
+	size_t size = kFlattenedRunsHeader + runs.size() * kFlattenedRunSize;
+	if (target->SetSize(0) != B_OK || target->SetSize(size) != B_OK)
+		return B_NO_MEMORY;
+	uint8* bytes = (uint8*)target->Buffer();
+	memset(bytes, 0, size);
+	uint32 magic = B_HOST_TO_BENDIAN_INT32('Ali!');
+	int32 count = B_HOST_TO_BENDIAN_INT32((int32)runs.size());
+	memcpy(bytes, &magic, 4);
+	memcpy(bytes + 8, &count, 4);
+	for (size_t i = 0; i < runs.size(); i++) {
+		uint8* item = bytes + kFlattenedRunsHeader + i * kFlattenedRunSize;
+		const FlatRun& run = runs[i];
+		int32 offset = B_HOST_TO_BENDIAN_INT32(run.offset);
+		memcpy(item, &offset, 4);
+		strlcpy((char*)item + 4, run.family, B_FONT_FAMILY_LENGTH);
+		strlcpy((char*)item + 68, flat_style_name(run.face),
+			B_FONT_STYLE_LENGTH);
+		float values[2] = { run.size, 90.0f };
+		for (int32 v = 0; v < 2; v++) {
+			uint32 bits;
+			memcpy(&bits, &values[v], 4);
+			bits = B_HOST_TO_BENDIAN_INT32(bits);
+			memcpy(item + 132 + 4 * v, &bits, 4);
+		}
+		uint16 face = B_HOST_TO_BENDIAN_INT16(run.face != 0
+			? run.face : (uint16)B_REGULAR_FACE);
+		memcpy(item + 140, &face, 2);
+		item[142] = run.color.red;
+		item[143] = run.color.green;
+		item[144] = run.color.blue;
+		item[145] = 255;
+	}
+	target->Seek(0, SEEK_SET);
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 status_t
 BDocument::GetStyledText(BString* text, text_run_array** _runs) const
 {
-	text->Truncate(0);
-	struct Run {
-		int32			offset;
-		BFont			font;
-		rgb_color		color;
-	};
-	std::vector<Run> runs;
-	// Notes by their number in the text: [1] for a footnote, [i] for an
-	// endnote; their text follows the document.
-	std::vector<std::pair<int32, BString> > notes;
-	int32 noteCounts[2] = { 0, 0 };
-	for (int32 s = 0; s < CountSections(); s++) {
-		BSection* section = SectionAt(s);
-		for (int32 b = 0; b < section->CountBlocks(); b++) {
-			if (s != 0 || b != 0)
-				*text << '\n';
-			BParagraph* paragraph = ParagraphAt(s, b);
-			if (paragraph == NULL) {
-				BBlock* block = section->BlockAt(b);
-				if (block->Kind() == B_CONTENTS_BLOCK) {
-					// A table of contents as its headings, a line each.
-					append_contents_text(this,
-						static_cast<const BContentsBlock*>(block), text);
-					continue;
-				}
-				// A table as tab-separated lines in the default look.
-				if (block->Kind() != B_TABLE_BLOCK)
-					continue;
-				Run item;
-				item.offset = text->Length();
-				if (item.font.SetFamilyAndFace(fData->text.family,
-						B_REGULAR_FACE) != B_OK)
-					item.font = *be_plain_font;
-				item.font.SetSize(fData->text.size > 0 ? fData->text.size : 11);
-				item.color = fData->text.color;
-				runs.push_back(item);
-				append_table_text(static_cast<BTable*>(block), text);
-				continue;
-			}
-			// A list item starts with its label and a space: a bullet or "1.".
-			BString label;
-			if (paragraph->Attributes().list != 0) {
-				document_location position = { s, b, 0, B_BODY_FLOW, 0, 0 };
-				if (GetListLabel(position, &label) == B_OK
-					&& label.Length() > 0)
-					label << ' ';
-			}
-			for (int32 r = 0; r < paragraph->CountRuns(); r++) {
-				const BTextRun* run = paragraph->RunAt(r);
-				const character_attributes& c = run->Attributes();
-				// A note is its number; another field has no value outside
-				// the pages.
-				if (c.field == B_FIELD_NOTE && NoteAt(c.field_target) != NULL) {
-					BString marker;
-					for (size_t n = 0; n < notes.size(); n++) {
-						if (notes[n].first == c.field_target)
-							marker = notes[n].second;
-					}
-					if (marker.IsEmpty()) {
-						bool endnote = NoteKind(c.field_target) == B_ENDNOTE;
-						int32 number = ++noteCounts[endnote ? 1 : 0];
-						if (endnote)
-							marker = roman_text(number);
-						else
-							marker << number;
-						notes.push_back(std::make_pair(c.field_target, marker));
-					}
-					*text << label << "[" << marker << "]";
-					label.Truncate(0);
-					continue;
-				}
-				if (c.field != B_FIELD_NONE)
-					continue;
-				Run item;
-				item.offset = text->Length();
-				const char* family = c.family[0] != '\0' ? c.family
-					: fData->text.family;
-				if (item.font.SetFamilyAndFace(family,
-						c.face != 0 ? c.face : B_REGULAR_FACE) != B_OK)
-					item.font = *be_plain_font;
-				item.font.SetSize(c.size > 0 ? c.size : fData->text.size);
-				item.color = c.color;
-				if (run->Length() > 0 || runs.empty())
-					runs.push_back(item);
-				*text << label << run->Text();
-				label.Truncate(0);
-			}
-		}
-	}
-	// Footnotes, then endnotes.
-	for (int32 kind = B_FOOTNOTE; kind <= B_ENDNOTE; kind++) {
-		for (size_t n = 0; n < notes.size(); n++) {
-			if (NoteKind(notes[n].first) != kind)
-				continue;
-			*text << "\n\n[" << notes[n].second << "]";
-			BFlow* flow = NoteAt(notes[n].first);
-			for (int32 b = 0; b < flow->CountBlocks(); b++) {
-				if (flow->BlockAt(b)->Kind() != B_PARAGRAPH_BLOCK)
-					continue;
-				BString line(static_cast<BParagraph*>(flow->BlockAt(b))
-					->Text());
-				line.ReplaceAll("\xef\xbf\xbc", "");
-				*text << ' ' << line;
-			}
-		}
-	}
-	if (_runs == NULL)
-		return B_OK;
-	text_run_array* array = BTextView::AllocRunArray(runs.size());
-	if (array == NULL)
+	// N26: the runs come from the flattened form; this call (with BFont)
+	// needs app_server, GetFlattenedStyledText() does not.
+	try {
+		if (_runs == NULL)
+			return GetFlattenedStyledText(text, NULL);
+		BMallocIO flat;
+		status_t status = GetFlattenedStyledText(text, &flat);
+		if (status != B_OK)
+			return status;
+		*_runs = BTextView::UnflattenRunArray(flat.Buffer());
+		return *_runs != NULL ? B_OK : B_NO_MEMORY;
+	} catch (const std::bad_alloc&) {
 		return B_NO_MEMORY;
-	for (size_t i = 0; i < runs.size(); i++) {
-		array->runs[i].offset = runs[i].offset;
-		array->runs[i].font = runs[i].font;
-		array->runs[i].color = runs[i].color;
 	}
-	*_runs = array;
-	return B_OK;
 }
 
+
+status_t
+BDocument::GetFlattenedStyledText(BString* text, BMallocIO* _runs) const
+{
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (text == NULL)
+			return B_BAD_VALUE;
+		text->Truncate(0);
+		std::vector<FlatRun> runs;
+		// Notes by their number in the text: [1] for a footnote, [i] for an
+		// endnote; their text follows the document.
+		std::vector<std::pair<int32, BString> > notes;
+		int32 noteCounts[2] = { 0, 0 };
+		// Review 5.13: the list labels counted once, in order.
+		BListNumbering numbering(this);
+		for (int32 s = 0; s < CountSections(); s++) {
+			BSection* section = SectionAt(s);
+			for (int32 b = 0; b < section->CountBlocks(); b++) {
+				if (s != 0 || b != 0)
+					*text << '\n';
+				BParagraph* paragraph = ParagraphAt(s, b);
+				if (paragraph == NULL) {
+					BBlock* block = section->BlockAt(b);
+					if (block->Kind() == B_CONTENTS_BLOCK) {
+						// A table of contents as its headings, a line each.
+						append_contents_text(this,
+							static_cast<const BContentsBlock*>(block), text);
+						continue;
+					}
+					// A table as tab-separated lines in the default look.
+					if (block->Kind() != B_TABLE_BLOCK)
+						continue;
+					runs.push_back(flat_run(text->Length(), fData->text.family,
+						0, fData->text.size > 0 ? fData->text.size : 11,
+						fData->text.color));
+					append_table_text(static_cast<BTable*>(block), text);
+					continue;
+				}
+				// A list item starts with its label and a space: a bullet or "1.".
+				BString label;
+				if (paragraph->Attributes().list != 0) {
+					document_location position = { s, b, 0, B_BODY_FLOW, 0, 0 };
+					status_t status = numbering.InitCheck() == B_OK
+						? numbering.GetLabel(position, &label)
+						: GetListLabel(position, &label);
+					if (status == B_OK && label.Length() > 0)
+						label << ' ';
+				}
+				for (int32 r = 0; r < paragraph->CountRuns(); r++) {
+					const BTextRun* run = paragraph->RunAt(r);
+					const character_attributes& c = run->Attributes();
+					// A note is its number; another field has no value outside
+					// the pages.
+					if (c.field == B_FIELD_NOTE && NoteAt(c.field_target) != NULL) {
+						BString marker;
+						for (size_t n = 0; n < notes.size(); n++) {
+							if (notes[n].first == c.field_target)
+								marker = notes[n].second;
+						}
+						if (marker.IsEmpty()) {
+							bool endnote = NoteKind(c.field_target) == B_ENDNOTE;
+							int32 number = ++noteCounts[endnote ? 1 : 0];
+							if (endnote)
+								marker = roman_text(number);
+							else
+								marker << number;
+							notes.push_back(std::make_pair(c.field_target, marker));
+						}
+						*text << label << "[" << marker << "]";
+						label.Truncate(0);
+						continue;
+					}
+					if (c.field != B_FIELD_NONE)
+						continue;
+					const char* family = c.family[0] != '\0' ? c.family
+						: fData->text.family;
+					if (run->Length() > 0 || runs.empty()) {
+						runs.push_back(flat_run(text->Length(), family, c.face,
+							c.size > 0 ? c.size : fData->text.size, c.color));
+					}
+					*text << label << run->Text();
+					label.Truncate(0);
+				}
+			}
+		}
+		// Footnotes, then endnotes.
+		for (int32 kind = B_FOOTNOTE; kind <= B_ENDNOTE; kind++) {
+			for (size_t n = 0; n < notes.size(); n++) {
+				if (NoteKind(notes[n].first) != kind)
+					continue;
+				*text << "\n\n[" << notes[n].second << "]";
+				BFlow* flow = NoteAt(notes[n].first);
+				for (int32 b = 0; b < flow->CountBlocks(); b++) {
+					if (flow->BlockAt(b)->Kind() != B_PARAGRAPH_BLOCK)
+						continue;
+					BString line(static_cast<BParagraph*>(flow->BlockAt(b))
+						->Text());
+					line.ReplaceAll("\xef\xbf\xbc", "");
+					*text << ' ' << line;
+				}
+			}
+		}
+		if (_runs == NULL)
+			return B_OK;
+		return write_flat_runs(runs, _runs);
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
+	}
+}
+
+
+status_t
+BDocument::SetToFlattenedStyledText(const char* text, int32 length,
+	const void* flatRuns, size_t flatSize)
+{
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (fData == NULL)
+			return B_NO_MEMORY;
+		_StylesChanged();
+		if (text == NULL)
+			return B_BAD_VALUE;
+		if (length < 0)
+			length = strlen(text);
+		std::vector<FlatRun> runs;
+		if (flatRuns != NULL && !read_flat_runs(flatRuns, flatSize, &runs))
+			return B_BAD_DATA;
+		page_setup setup;
+		default_page_setup(&setup, false);
+		if (CountSections() > 0)
+			setup = SectionAt(0)->PageSetup();
+		// Nothing of the document before stays: no styles, lists, links,
+		// notes, changes, comments, kept parts or watermark.
+		Data* fresh = new(std::nothrow) Data;
+		if (fresh == NULL)
+			return B_NO_MEMORY;
+		fresh->text = fData->text;
+		clear_sections(fData->sections);
+		clear_styles(fData->styles);
+		clear_notes(fData->notes);
+		delete fData;
+		fData = fresh;
+		BSection* section = new(std::nothrow) BSection(setup);
+		if (section == NULL || section->InitCheck() != B_OK) {
+			delete section;
+			return B_NO_MEMORY;
+		}
+		fData->sections.push_back(section);
+
+		BParagraph* paragraph = new(std::nothrow) BParagraph(fData->text);
+		if (paragraph == NULL)
+			return B_NO_MEMORY;
+		section->AddBlock(paragraph);
+		int32 run = 0;
+		int32 start = 0;
+		while (start < length) {
+			character_attributes c = fData->text;
+			int32 count = (int32)runs.size();
+			if (count > 0) {
+				while (run + 1 < count && runs[run + 1].offset <= start)
+					run++;
+				attributes_from_flat_run(&c, runs[run]);
+			}
+			int32 end = length;
+			if (run + 1 < count)
+				end = std::min(end, runs[run + 1].offset);
+			// Up to the next line end, which starts a new paragraph.
+			const char* newline = (const char*)memchr(text + start, '\n',
+				end - start);
+			if (newline != NULL)
+				end = newline - text;
+			paragraph->InsertText(paragraph->Length(), text + start, end - start,
+				c);
+			if (newline != NULL) {
+				paragraph = new(std::nothrow) BParagraph(c);
+				if (paragraph == NULL)
+					return B_NO_MEMORY;
+				section->AddBlock(paragraph);
+				end++;
+			}
+			// A run of no length would not move on.
+			start = end > start ? end : start + 1;
+		}
+		_EnsureParagraphs();
+		return B_OK;
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
+	}
+}
 
 status_t
 BDocument::SetToStyledText(const char* text, int32 length,
 	const text_run_array* runs)
 {
-	if (fData == NULL)
+	// N26: through the flattened form, read without BFont.
+	try {
+		if (runs == NULL || runs->count <= 0)
+			return SetToFlattenedStyledText(text, length, NULL, 0);
+		int32 size = 0;
+		void* flat = BTextView::FlattenRunArray(runs, &size);
+		if (flat == NULL)
+			return B_NO_MEMORY;
+		status_t status = SetToFlattenedStyledText(text, length, flat, size);
+		free(flat);
+		return status;
+	} catch (const std::bad_alloc&) {
 		return B_NO_MEMORY;
-	if (length < 0)
-		length = strlen(text);
-	page_setup setup;
-	default_page_setup(&setup, false);
-	if (CountSections() > 0)
-		setup = SectionAt(0)->PageSetup();
-	clear_sections(fData->sections);
-	BSection* section = new(std::nothrow) BSection(setup);
-	if (section == NULL)
-		return B_NO_MEMORY;
-	fData->sections.push_back(section);
-
-	BParagraph* paragraph = new(std::nothrow) BParagraph(fData->text);
-	if (paragraph == NULL)
-		return B_NO_MEMORY;
-	section->AddBlock(paragraph);
-	int32 run = 0;
-	int32 start = 0;
-	while (start < length) {
-		character_attributes c = fData->text;
-		if (runs != NULL && runs->count > 0) {
-			while (run + 1 < runs->count
-				&& runs->runs[run + 1].offset <= start)
-				run++;
-			attributes_from_font(&c, runs->runs[run].font,
-				runs->runs[run].color);
-		}
-		int32 end = length;
-		if (runs != NULL && run + 1 < runs->count)
-			end = std::min(end, (int32)runs->runs[run + 1].offset);
-		// Up to the next line end, which starts a new paragraph.
-		const char* newline = (const char*)memchr(text + start, '\n',
-			end - start);
-		if (newline != NULL)
-			end = newline - text;
-		paragraph->InsertText(paragraph->Length(), text + start, end - start,
-			c);
-		if (newline != NULL) {
-			paragraph = new(std::nothrow) BParagraph(c);
-			if (paragraph == NULL)
-				return B_NO_MEMORY;
-			section->AddBlock(paragraph);
-			end++;
-		}
-		// A run of no length would not move on.
-		start = end > start ? end : start + 1;
 	}
-	_EnsureParagraphs();
-	return B_OK;
 }
 
 
@@ -1454,11 +1797,15 @@ BDocument::_EnsureParagraphs()
 {
 	// Every flow ends with a paragraph, so the caret has a place in it and
 	// after a table or an image.
+	// Review 4.18: the first and even page headers and footers too.
 	static const int32 kFlows[] = { B_BODY_FLOW, B_HEADER_FLOW,
-		B_FOOTER_FLOW };
+		B_FOOTER_FLOW, B_HEADER_FIRST_FLOW, B_FOOTER_FIRST_FLOW,
+		B_HEADER_EVEN_FLOW, B_FOOTER_EVEN_FLOW };
 	for (size_t i = 0; i < fData->sections.size(); i++) {
-		for (int32 f = 0; f < 3; f++) {
+		for (size_t f = 0; f < sizeof(kFlows) / sizeof(kFlows[0]); f++) {
 			BFlow* flow = fData->sections[i]->Flow(kFlows[f]);
+			if (flow == NULL)
+				continue;
 			int32 count = flow->CountBlocks();
 			if (count > 0
 				&& flow->BlockAt(count - 1)->Kind() == B_PARAGRAPH_BLOCK)
@@ -1527,31 +1874,47 @@ BDocument::FindStyle(const char* name, style_kind kind) const
 int32
 BDocument::AddStyle(const BStyle& style)
 {
-	BStyle* copy = new(std::nothrow) BStyle(style);
-	if (copy == NULL)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		_StylesChanged();
+		if ((int32)fData->styles.size() >= kMaxSharedEntries
+			|| fData->nextStyle > kMaxDocumentId)
+			return 0;
+		BStyle* copy = new(std::nothrow) BStyle(style);
+		if (copy == NULL)
+			return 0;
+		copy->_SetID(fData->nextStyle++);
+		fData->styles.push_back(copy);
+		return copy->ID();
+	} catch (const std::bad_alloc&) {
 		return 0;
-	copy->_SetID(fData->nextStyle++);
-	fData->styles.push_back(copy);
-	return copy->ID();
+	}
 }
 
 
 status_t
 BDocument::SetStyle(const BStyle& style)
 {
-	for (size_t i = 0; i < fData->styles.size(); i++) {
-		if (fData->styles[i]->ID() == style.ID()) {
-			*fData->styles[i] = style;
-			return B_OK;
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		_StylesChanged();
+		for (size_t i = 0; i < fData->styles.size(); i++) {
+			if (fData->styles[i]->ID() == style.ID()) {
+				*fData->styles[i] = style;
+				return B_OK;
+			}
 		}
+		return B_NAME_NOT_FOUND;
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
 	}
-	return B_NAME_NOT_FOUND;
 }
 
 
 status_t
 BDocument::RemoveStyle(int32 id)
 {
+	_StylesChanged();
 	for (size_t i = 0; i < fData->styles.size(); i++) {
 		if (fData->styles[i]->ID() == id) {
 			delete fData->styles[i];
@@ -1667,6 +2030,13 @@ copy_character(character_attributes& to, const character_attributes& from,
 		to.highlight = from.highlight;
 	if ((mask & B_CHARACTER_LANGUAGE) != 0)
 		strlcpy(to.language, from.language, sizeof(to.language));
+	// Review 1.7: the format version 5 parts.
+	if ((mask & B_CHARACTER_FLAGS) != 0)
+		to.flags = from.flags;
+	if ((mask & B_CHARACTER_SPACING) != 0)
+		to.spacing = from.spacing;
+	if ((mask & B_CHARACTER_POSITION) != 0)
+		to.position = from.position;
 }
 
 
@@ -1690,6 +2060,14 @@ copy_paragraph(paragraph_attributes& to, const paragraph_attributes& from,
 		to.first_line_indent = from.first_line_indent;
 	if ((mask & B_PARAGRAPH_FLAGS) != 0)
 		to.flags = from.flags;
+	// Review 1.7: the format version 5 parts.
+	if ((mask & B_PARAGRAPH_SHADING) != 0)
+		to.shading = from.shading;
+	if ((mask & B_PARAGRAPH_BORDER) != 0) {
+		to.border = from.border;
+		to.border_color = from.border_color;
+		to.border_width = from.border_width;
+	}
 }
 
 
@@ -1697,80 +2075,90 @@ void
 BDocument::ResolveStyle(int32 paragraphStyle, int32 characterStyle,
 	paragraph_attributes* paragraph, character_attributes* character) const
 {
-	paragraph_attributes p;
-	default_paragraph_attributes(&p);
-	character_attributes c = fData->text;
-	c.style = 0;
-	c.direct = 0;
-	c.field = B_FIELD_NONE;
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		paragraph_attributes p;
+		default_paragraph_attributes(&p);
+		character_attributes c = fData->text;
+		c.style = 0;
+		c.direct = 0;
+		c.field = B_FIELD_NONE;
 
-	int32 ids[2] = { paragraphStyle, characterStyle };
-	for (int32 which = 0; which < 2; which++) {
-		// The chain from the root down; a loop stops after 16 steps.
-		std::vector<const BStyle*> chain;
-		const BStyle* style = FindStyle(ids[which]);
-		while (style != NULL && chain.size() < 16) {
-			chain.insert(chain.begin(), style);
-			style = FindStyle(style->BasedOn());
-		}
-		for (size_t i = 0; i < chain.size(); i++) {
-			copy_character(c, chain[i]->CharacterAttributes(),
-				chain[i]->CharacterMask());
-			if (which == 0) {
-				copy_paragraph(p, chain[i]->ParagraphAttributes(),
-					chain[i]->ParagraphMask());
+		int32 ids[2] = { paragraphStyle, characterStyle };
+		for (int32 which = 0; which < 2; which++) {
+			// The chain from the root down; a loop stops after 16 steps.
+			std::vector<const BStyle*> chain;
+			const BStyle* style = FindStyle(ids[which]);
+			while (style != NULL && chain.size() < 16) {
+				chain.insert(chain.begin(), style);
+				style = FindStyle(style->BasedOn());
+			}
+			for (size_t i = 0; i < chain.size(); i++) {
+				copy_character(c, chain[i]->CharacterAttributes(),
+					chain[i]->CharacterMask());
+				if (which == 0) {
+					copy_paragraph(p, chain[i]->ParagraphAttributes(),
+						chain[i]->ParagraphMask());
+				}
 			}
 		}
+		if (paragraph != NULL)
+			*paragraph = p;
+		if (character != NULL)
+			*character = c;
+	} catch (const std::bad_alloc&) {
+		return;
 	}
-	if (paragraph != NULL)
-		*paragraph = p;
-	if (character != NULL)
-		*character = c;
 }
 
 
 void
 BDocument::ApplyStyles(BParagraph* paragraph) const
 {
-	if (paragraph == NULL)
-		return;
-	paragraph_attributes own = paragraph->Attributes();
-	bool styled = FindStyle(own.style) != NULL;
-	if (styled) {
-		paragraph_attributes p;
-		ResolveStyle(own.style, 0, &p, NULL);
-		copy_paragraph(p, own, own.direct);
-		paragraph->SetAttributes(p, B_PARAGRAPH_ALL | B_PARAGRAPH_FLAGS);
-	}
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (paragraph == NULL)
+			return;
+		paragraph_attributes own = paragraph->Attributes();
+		bool styled = FindStyle(own.style) != NULL;
+		if (styled) {
+			paragraph_attributes p;
+			ResolveStyle(own.style, 0, &p, NULL);
+			copy_paragraph(p, own, own.direct);
+			paragraph->SetAttributes(p, B_PARAGRAPH_LOOK);
+		}
 
-	struct Piece {
-		int32					offset;
-		int32					length;
-		character_attributes	attributes;
-	};
-	std::vector<Piece> pieces;
-	int32 offset = 0;
-	for (int32 i = 0; i < paragraph->CountRuns(); i++) {
-		const BTextRun* run = paragraph->RunAt(i);
-		Piece piece = { offset, run->Length(), run->Attributes() };
-		pieces.push_back(piece);
-		offset += run->Length();
-	}
-	for (int32 i = (int32)pieces.size() - 1; i >= 0; i--) {
-		const character_attributes& c = pieces[i].attributes;
-		if (!styled && FindStyle(c.style) == NULL)
-			continue;
-		character_attributes look;
-		ResolveStyle(styled ? own.style : 0, c.style, NULL, &look);
-		copy_character(look, c, c.direct);
-		look.style = c.style;
-		look.direct = c.direct;
-		look.field = c.field;
-		look.field_target = c.field_target;
-		look.field_form = c.field_form;
-		paragraph->SetCharacterAttributes(pieces[i].offset, pieces[i].length,
-			look, B_CHARACTER_ALL | B_CHARACTER_STYLE | B_CHARACTER_DIRECT
-				| B_CHARACTER_FIELD);
+		struct Piece {
+			int32					offset;
+			int32					length;
+			character_attributes	attributes;
+		};
+		std::vector<Piece> pieces;
+		int32 offset = 0;
+		for (int32 i = 0; i < paragraph->CountRuns(); i++) {
+			const BTextRun* run = paragraph->RunAt(i);
+			Piece piece = { offset, run->Length(), run->Attributes() };
+			pieces.push_back(piece);
+			offset += run->Length();
+		}
+		for (int32 i = (int32)pieces.size() - 1; i >= 0; i--) {
+			const character_attributes& c = pieces[i].attributes;
+			if (!styled && FindStyle(c.style) == NULL)
+				continue;
+			character_attributes look;
+			ResolveStyle(styled ? own.style : 0, c.style, NULL, &look);
+			copy_character(look, c, c.direct);
+			look.style = c.style;
+			look.direct = c.direct;
+			look.field = c.field;
+			look.field_target = c.field_target;
+			look.field_form = c.field_form;
+			paragraph->SetCharacterAttributes(pieces[i].offset, pieces[i].length,
+				look, B_CHARACTER_LOOK | B_CHARACTER_STYLE | B_CHARACTER_DIRECT
+					| B_CHARACTER_FIELD);
+		}
+	} catch (const std::bad_alloc&) {
+		return;
 	}
 }
 
@@ -1825,15 +2213,22 @@ BDocument::ListAt(int32 index) const
 int32
 BDocument::AddList(const list_format* levels, int32 count)
 {
-	if (levels == NULL || count <= 0)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (levels == NULL || count <= 0
+			|| (int32)fData->lists.size() >= kMaxSharedEntries
+			|| fData->nextList > kMaxDocumentId)
+			return 0;
+		ListEntry entry;
+		entry.id = fData->nextList++;
+		default_list_format(entry.levels, (list_kind)levels[0].kind);
+		for (int32 i = 0; i < count && i < B_LIST_LEVELS; i++)
+			entry.levels[i] = levels[i];
+		fData->lists.push_back(entry);
+		return entry.id;
+	} catch (const std::bad_alloc&) {
 		return 0;
-	ListEntry entry;
-	entry.id = fData->nextList++;
-	default_list_format(entry.levels, (list_kind)levels[0].kind);
-	for (int32 i = 0; i < count && i < B_LIST_LEVELS; i++)
-		entry.levels[i] = levels[i];
-	fData->lists.push_back(entry);
-	return entry.id;
+	}
 }
 
 
@@ -1854,14 +2249,19 @@ BDocument::GetList(int32 id, list_format* levels) const
 status_t
 BDocument::SetList(int32 id, const list_format* levels, int32 count)
 {
-	for (size_t i = 0; i < fData->lists.size(); i++) {
-		if (fData->lists[i].id == id) {
-			for (int32 l = 0; l < count && l < B_LIST_LEVELS; l++)
-				fData->lists[i].levels[l] = levels[l];
-			return B_OK;
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		for (size_t i = 0; i < fData->lists.size(); i++) {
+			if (fData->lists[i].id == id) {
+				for (int32 l = 0; l < count && l < B_LIST_LEVELS; l++)
+					fData->lists[i].levels[l] = levels[l];
+				return B_OK;
+			}
 		}
+		return B_NAME_NOT_FOUND;
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
 	}
-	return B_NAME_NOT_FOUND;
 }
 
 
@@ -1938,38 +2338,45 @@ status_t
 BDocument::GetListLabel(const document_location& position,
 	BString* label) const
 {
-	label->Truncate(0);
-	BParagraph* paragraph = ParagraphAt(position);
-	if (paragraph == NULL)
-		return B_BAD_VALUE;
-	int32 list = paragraph->Attributes().list;
-	if (list == 0)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (label == NULL)
+			return B_BAD_VALUE;
+		label->Truncate(0);
+		BParagraph* paragraph = ParagraphAt(position);
+		if (paragraph == NULL)
+			return B_BAD_VALUE;
+		int32 list = paragraph->Attributes().list;
+		if (list == 0)
+			return B_OK;
+		list_format levels[B_LIST_LEVELS];
+		if (GetList(list, levels) != B_OK)
+			return B_OK;
+		int32 level = paragraph->Attributes().list_level;
+		const list_format& format = levels[level];
+		if (format.kind == B_BULLET_LIST) {
+			*label = format.text;
+			return B_OK;
+		}
+		// Count the items of this list before it, level by level; an item on a
+		// higher level starts the deeper levels again.
+		int32 counts[B_LIST_LEVELS] = {};
+		BFlow* flow = FlowAt(position);
+		for (int32 b = 0; b <= position_block(position); b++) {
+			BBlock* block = flow->BlockAt(b);
+			if (block == NULL || block->Kind() != B_PARAGRAPH_BLOCK)
+				continue;
+			const paragraph_attributes& a
+				= static_cast<BParagraph*>(block)->Attributes();
+			if (a.list != list)
+				continue;
+			count_list_item(counts, a.list_level);
+		}
+		list_label(levels, counts, level, label);
 		return B_OK;
-	list_format levels[B_LIST_LEVELS];
-	if (GetList(list, levels) != B_OK)
-		return B_OK;
-	int32 level = paragraph->Attributes().list_level;
-	const list_format& format = levels[level];
-	if (format.kind == B_BULLET_LIST) {
-		*label = format.text;
-		return B_OK;
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
 	}
-	// Count the items of this list before it, level by level; an item on a
-	// higher level starts the deeper levels again.
-	int32 counts[B_LIST_LEVELS] = {};
-	BFlow* flow = FlowAt(position);
-	for (int32 b = 0; b <= position_block(position); b++) {
-		BBlock* block = flow->BlockAt(b);
-		if (block == NULL || block->Kind() != B_PARAGRAPH_BLOCK)
-			continue;
-		const paragraph_attributes& a
-			= static_cast<BParagraph*>(block)->Attributes();
-		if (a.list != list)
-			continue;
-		count_list_item(counts, a.list_level);
-	}
-	list_label(levels, counts, level, label);
-	return B_OK;
 }
 
 
@@ -2035,6 +2442,8 @@ BListNumbering::BListNumbering(const BDocument* document)
 	:
 	fData(new(std::nothrow) Data)
 {
+	for (int32 i = 0; i < 4; i++)
+		_reserved[i] = 0;
 	if (fData != NULL)
 		fData->document = document;
 }
@@ -2233,7 +2642,7 @@ BDocument::_ArchiveShared(BMessage* archive) const
 		if (status == B_OK && entry.hasParagraph) {
 			BParagraph paragraph(fData->text);
 			paragraph.SetAttributes(entry.paragraph,
-				B_PARAGRAPH_ALL | B_PARAGRAPH_STYLE | B_PARAGRAPH_LIST
+				B_PARAGRAPH_LOOK | B_PARAGRAPH_STYLE | B_PARAGRAPH_LIST
 					| B_PARAGRAPH_FLAGS | B_PARAGRAPH_DIRECT);
 			BMessage look;
 			status = paragraph.Archive(&look);
@@ -2289,6 +2698,28 @@ BDocument::_ArchiveShared(BMessage* archive) const
 	}
 	if (status == B_OK && !fData->kept.empty())
 		status = archive->AddInt32("next kept", fData->nextKept);
+
+	// Format version 7.
+	for (size_t i = 0; status == B_OK && i < fData->equations.size(); i++) {
+		const EquationEntry& entry = fData->equations[i];
+		BMessage equation;
+		status = equation.AddInt32("id", entry.id);
+		if (status == B_OK)
+			status = equation.AddString("office math", entry.officeMath);
+		BString mathML;
+		if (status == B_OK
+			&& !EquationAccess::Tree(entry.equation).mathML.empty()) {
+			mathML = EquationAccess::Tree(entry.equation).mathML.c_str();
+			status = equation.AddString("mathml", mathML);
+		}
+		// Shown as its linear text (Writan's Linear form).
+		if (status == B_OK && EquationAccess::Tree(entry.equation).linear)
+			status = equation.AddBool("linear", true);
+		if (status == B_OK)
+			status = archive->AddMessage("equation", &equation);
+	}
+	if (status == B_OK && !fData->equations.empty())
+		status = archive->AddInt32("next equation", fData->nextEquation);
 	return status;
 }
 
@@ -2296,17 +2727,21 @@ BDocument::_ArchiveShared(BMessage* archive) const
 status_t
 BDocument::_SetShared(const BMessage* archive)
 {
+	_StylesChanged();
 	fData->hyphenation = archive->GetBool("hyphenation", false);
 	fData->language = archive->GetString("language", "");
 	clear_styles(fData->styles);
 	fData->nextStyle = 1;
 	BMessage item;
-	for (int32 i = 0; archive->FindMessage("style", i, &item) == B_OK; i++) {
+	// Review 2.14: no more entries than a table holds, each id once.
+	std::set<int32> seenStyles;
+	for (int32 i = 0; i < kMaxSharedEntries
+			&& archive->FindMessage("style", i, &item) == B_OK; i++) {
 		BStyle* style = new(std::nothrow) BStyle(B_PARAGRAPH_STYLE_KIND, "");
 		if (style == NULL)
 			return B_NO_MEMORY;
 		if (style->SetTo(&item) != B_OK || !valid_id(style->ID())
-			|| FindStyle(style->ID()) != NULL) {
+			|| !seenStyles.insert(style->ID()).second) {
 			delete style;
 			continue;
 		}
@@ -2318,10 +2753,13 @@ BDocument::_SetShared(const BMessage* archive)
 
 	fData->lists.clear();
 	fData->nextList = 1;
-	for (int32 i = 0; archive->FindMessage("list", i, &item) == B_OK; i++) {
+	// Review 2.14: no more entries than a table holds, each id once.
+	std::set<int32> seenLists;
+	for (int32 i = 0; i < kMaxSharedEntries
+			&& archive->FindMessage("list", i, &item) == B_OK; i++) {
 		ListEntry entry;
 		entry.id = item.GetInt32("id", 0);
-		if (!valid_id(entry.id) || has_id(fData->lists, entry.id))
+		if (!valid_id(entry.id) || !seenLists.insert(entry.id).second)
 			continue;
 		default_list_format(entry.levels, B_BULLET_LIST);
 		BMessage level;
@@ -2355,11 +2793,15 @@ BDocument::_SetShared(const BMessage* archive)
 	// Format version 3.
 	fData->links.clear();
 	fData->nextLink = 1;
-	for (int32 i = 0; archive->FindMessage("link", i, &item) == B_OK; i++) {
+	// Review 2.14: no more entries than a table holds, each id once.
+	std::set<int32> seenLinks;
+	for (int32 i = 0; i < kMaxSharedEntries
+			&& archive->FindMessage("link", i, &item) == B_OK; i++) {
 		LinkEntry entry;
 		entry.id = item.GetInt32("id", 0);
 		entry.url = item.GetString("url", "");
-		if (!valid_id(entry.id) || entry.url.IsEmpty() || LinkAt(entry.id) != NULL)
+		if (!valid_id(entry.id) || entry.url.IsEmpty()
+			|| !seenLinks.insert(entry.id).second)
 			continue;
 		fData->links.push_back(entry);
 		fData->nextLink = std::max(fData->nextLink, entry.id + 1);
@@ -2369,13 +2811,15 @@ BDocument::_SetShared(const BMessage* archive)
 
 	fData->bookmarks.clear();
 	fData->nextBookmark = 1;
-	for (int32 i = 0; archive->FindMessage("bookmark", i, &item) == B_OK;
-			i++) {
+	// Review 2.14: no more entries than a table holds, each id once.
+	std::set<int32> seenBookmarks;
+	for (int32 i = 0; i < kMaxSharedEntries
+			&& archive->FindMessage("bookmark", i, &item) == B_OK; i++) {
 		BookmarkEntry entry;
 		entry.id = item.GetInt32("id", 0);
 		entry.name = item.GetString("name", "");
 		if (!valid_id(entry.id) || entry.name.IsEmpty()
-			|| BookmarkName(entry.id) != NULL)
+			|| !seenBookmarks.insert(entry.id).second)
 			continue;
 		fData->bookmarks.push_back(entry);
 		fData->nextBookmark = std::max(fData->nextBookmark, entry.id + 1);
@@ -2385,12 +2829,15 @@ BDocument::_SetShared(const BMessage* archive)
 
 	clear_notes(fData->notes);
 	fData->nextNote = 1;
-	for (int32 i = 0; archive->FindMessage("note", i, &item) == B_OK; i++) {
+	// Review 2.14: no more entries than a table holds, each id once.
+	std::set<int32> seenNotes;
+	for (int32 i = 0; i < kMaxSharedEntries
+			&& archive->FindMessage("note", i, &item) == B_OK; i++) {
 		NoteEntry entry;
 		entry.id = item.GetInt32("id", 0);
 		entry.kind = item.GetInt32("kind", B_FOOTNOTE) == B_ENDNOTE
 			? B_ENDNOTE : B_FOOTNOTE;
-		if (!valid_id(entry.id) || NoteAt(entry.id) != NULL)
+		if (!valid_id(entry.id) || !seenNotes.insert(entry.id).second)
 			continue;
 		entry.flow = new(std::nothrow) BFlow;
 		if (entry.flow == NULL)
@@ -2408,14 +2855,16 @@ BDocument::_SetShared(const BMessage* archive)
 	fData->trackChanges = archive->GetBool("track changes", false);
 	fData->changes.clear();
 	fData->nextChange = 1;
-	for (int32 i = 0; archive->FindMessage("change", i, &item) == B_OK;
-			i++) {
+	// Review 2.14: no more entries than a table holds, each id once.
+	std::set<int32> seenChanges;
+	for (int32 i = 0; i < kMaxSharedEntries
+			&& archive->FindMessage("change", i, &item) == B_OK; i++) {
 		ChangeEntry entry;
 		entry.id = item.GetInt32("id", 0);
 		entry.what = (uint32)item.GetInt32("what", 0)
 			& (B_CHANGE_INSERT | B_CHANGE_DELETE | B_CHANGE_FORMAT);
 		if (!valid_id(entry.id) || entry.what == 0
-			|| has_id(fData->changes, entry.id))
+			|| !seenChanges.insert(entry.id).second)
 			continue;
 		entry.author = item.GetString("author", "");
 		entry.when = (time_t)item.GetInt64("when", 0);
@@ -2447,11 +2896,13 @@ BDocument::_SetShared(const BMessage* archive)
 		clamp_next_id(archive->GetInt32("next change", 1)));
 	fData->comments.clear();
 	fData->nextComment = 1;
-	for (int32 i = 0; archive->FindMessage("comment", i, &item) == B_OK;
-			i++) {
+	// Review 2.14: no more entries than a table holds, each id once.
+	std::set<int32> seenComments;
+	for (int32 i = 0; i < kMaxSharedEntries
+			&& archive->FindMessage("comment", i, &item) == B_OK; i++) {
 		CommentEntry entry;
 		entry.id = item.GetInt32("id", 0);
-		if (!valid_id(entry.id) || has_id(fData->comments, entry.id))
+		if (!valid_id(entry.id) || !seenComments.insert(entry.id).second)
 			continue;
 		entry.author = item.GetString("author", "");
 		entry.when = (time_t)item.GetInt64("when", 0);
@@ -2468,10 +2919,13 @@ BDocument::_SetShared(const BMessage* archive)
 	fData->kept.clear();
 	fData->nextKept = 1;
 	uint64 keptBytes = 0;
-	for (int32 i = 0; archive->FindMessage("kept", i, &item) == B_OK; i++) {
+	// Review 2.14: no more entries than a table holds, each id once.
+	std::set<int32> seenKept;
+	for (int32 i = 0; i < kMaxSharedEntries
+			&& archive->FindMessage("kept", i, &item) == B_OK; i++) {
 		KeptEntry entry;
 		entry.id = item.GetInt32("id", 0);
-		if (!valid_id(entry.id) || has_id(fData->kept, entry.id))
+		if (!valid_id(entry.id) || !seenKept.insert(entry.id).second)
 			continue;
 		entry.text = item.GetString("text", "");
 		entry.flags = (uint32)item.GetInt32("flags", 0)
@@ -2495,8 +2949,63 @@ BDocument::_SetShared(const BMessage* archive)
 		fData->kept.push_back(entry);
 		fData->nextKept = std::max(fData->nextKept, entry.id + 1);
 	}
+	// Review 2.12: like the other counters.
 	fData->nextKept = std::max(fData->nextKept,
-		archive->GetInt32("next kept", 1));
+		clamp_next_id(archive->GetInt32("next kept", 1)));
+
+	// Format version 7. An equation whose Office Math is the same as now
+	// is not read again (undo and redo set these often).
+	std::vector<EquationEntry> equations;
+	equations.swap(fData->equations);
+	fData->nextEquation = 1;
+	// Check of round 8, N24: the equations before, found by id, not by a
+	// scan for each entry.
+	std::map<int32, size_t> equationsBefore;
+	for (size_t k = 0; k < equations.size(); k++)
+		equationsBefore[equations[k].id] = k;
+	// Review 2.14: no more entries than a table holds, each id once.
+	std::set<int32> seenEquations;
+	for (int32 i = 0; i < kMaxSharedEntries
+			&& archive->FindMessage("equation", i, &item) == B_OK; i++) {
+		EquationEntry entry;
+		entry.id = item.GetInt32("id", 0);
+		if (!valid_id(entry.id) || !seenEquations.insert(entry.id).second
+			|| (int32)fData->equations.size() >= kMaxEquations)
+			continue;
+		entry.officeMath = item.GetString("office math", "");
+		const char* mathML = item.GetString("mathml", "");
+		bool linear = item.GetBool("linear", false);
+		keptBytes += entry.officeMath.Length() + strlen(mathML);
+		if (keptBytes > kMaxKeptBytes)
+			break;
+		bool same = false;
+		std::map<int32, size_t>::const_iterator before
+			= equationsBefore.find(entry.id);
+		if (before != equationsBefore.end()) {
+			const EquationEntry& old = equations[before->second];
+			if (old.officeMath == entry.officeMath
+				&& EquationAccess::Tree(old.equation).mathML == mathML
+				&& EquationAccess::Tree(old.equation).linear == linear) {
+				entry.equation = old.equation;
+				same = true;
+			}
+		}
+		if (!same) {
+			entry.equation.SetTo(entry.officeMath, B_EQUATION_OFFICE_MATH);
+			// Check of round 8, N21 and N3: only one well-formed <math>
+			// element is kept as the MathML a writer copies; anything else
+			// is dropped and the MathML is written from the tree.
+			std::string normal;
+			if (mathML[0] != '\0'
+				&& EquationTree::NormalMathML(mathML, normal))
+				EquationAccess::Tree(entry.equation).mathML.swap(normal);
+			EquationAccess::Tree(entry.equation).linear = linear;
+		}
+		fData->equations.push_back(entry);
+		fData->nextEquation = std::max(fData->nextEquation, entry.id + 1);
+	}
+	fData->nextEquation = std::max(fData->nextEquation,
+		clamp_next_id(archive->GetInt32("next equation", 1)));
 	_EnsureParagraphs();
 	return B_OK;
 }
@@ -2505,16 +3014,24 @@ BDocument::_SetShared(const BMessage* archive)
 int32
 BDocument::AddLink(const char* url)
 {
-	if (url == NULL || url[0] == '\0')
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (url == NULL || url[0] == '\0')
+			return 0;
+		int32 id = FindLink(url);
+		if (id != 0)
+			return id;
+		if ((int32)fData->links.size() >= kMaxSharedEntries
+			|| fData->nextLink > kMaxDocumentId)
+			return 0;
+		LinkEntry entry;
+		entry.id = fData->nextLink++;
+		entry.url = url;
+		fData->links.push_back(entry);
+		return entry.id;
+	} catch (const std::bad_alloc&) {
 		return 0;
-	int32 id = FindLink(url);
-	if (id != 0)
-		return id;
-	LinkEntry entry;
-	entry.id = fData->nextLink++;
-	entry.url = url;
-	fData->links.push_back(entry);
-	return entry.id;
+	}
 }
 
 
@@ -2545,13 +3062,20 @@ BDocument::FindLink(const char* url) const
 int32
 BDocument::AddBookmark(const char* name)
 {
-	if (name == NULL || name[0] == '\0' || FindBookmark(name) != 0)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (name == NULL || name[0] == '\0' || FindBookmark(name) != 0
+			|| (int32)fData->bookmarks.size() >= kMaxSharedEntries
+			|| fData->nextBookmark > kMaxDocumentId)
+			return 0;
+		BookmarkEntry entry;
+		entry.id = fData->nextBookmark++;
+		entry.name = name;
+		fData->bookmarks.push_back(entry);
+		return entry.id;
+	} catch (const std::bad_alloc&) {
 		return 0;
-	BookmarkEntry entry;
-	entry.id = fData->nextBookmark++;
-	entry.name = name;
-	fData->bookmarks.push_back(entry);
-	return entry.id;
+	}
 }
 
 
@@ -2699,20 +3223,28 @@ BDocument::BookmarkIDAt(int32 index) const
 int32
 BDocument::AddNote(note_kind kind)
 {
-	NoteEntry entry;
-	entry.id = fData->nextNote;
-	entry.kind = kind == B_ENDNOTE ? B_ENDNOTE : B_FOOTNOTE;
-	entry.flow = new(std::nothrow) BFlow;
-	BParagraph* paragraph = new(std::nothrow) BParagraph(fData->text);
-	if (entry.flow == NULL || paragraph == NULL) {
-		delete entry.flow;
-		delete paragraph;
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if ((int32)fData->notes.size() >= kMaxSharedEntries
+			|| fData->nextNote > kMaxDocumentId)
+			return 0;
+		NoteEntry entry;
+		entry.id = fData->nextNote;
+		entry.kind = kind == B_ENDNOTE ? B_ENDNOTE : B_FOOTNOTE;
+		entry.flow = new(std::nothrow) BFlow;
+		BParagraph* paragraph = new(std::nothrow) BParagraph(fData->text);
+		if (entry.flow == NULL || paragraph == NULL) {
+			delete entry.flow;
+			delete paragraph;
+			return 0;
+		}
+		entry.flow->AddBlock(paragraph);
+		fData->notes.push_back(entry);
+		fData->nextNote++;
+		return entry.id;
+	} catch (const std::bad_alloc&) {
 		return 0;
 	}
-	entry.flow->AddBlock(paragraph);
-	fData->notes.push_back(entry);
-	fData->nextNote++;
-	return entry.id;
 }
 
 
@@ -2785,20 +3317,26 @@ find_change(std::vector<ChangeEntry>& changes, int32 id)
 int32
 BDocument::AddChange(uint32 what, const char* author, time_t when)
 {
-	what &= B_CHANGE_INSERT | B_CHANGE_DELETE | B_CHANGE_FORMAT;
-	if (what == 0)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		what &= B_CHANGE_INSERT | B_CHANGE_DELETE | B_CHANGE_FORMAT;
+		if (what == 0 || (int32)fData->changes.size() >= kMaxSharedEntries
+			|| fData->nextChange > kMaxDocumentId)
+			return 0;
+		ChangeEntry entry;
+		entry.id = fData->nextChange++;
+		entry.what = what;
+		entry.author = author != NULL ? author : "";
+		entry.when = when;
+		entry.hasCharacter = false;
+		default_character_attributes(&entry.character);
+		entry.hasParagraph = false;
+		default_paragraph_attributes(&entry.paragraph);
+		fData->changes.push_back(entry);
+		return entry.id;
+	} catch (const std::bad_alloc&) {
 		return 0;
-	ChangeEntry entry;
-	entry.id = fData->nextChange++;
-	entry.what = what;
-	entry.author = author != NULL ? author : "";
-	entry.when = when;
-	entry.hasCharacter = false;
-	default_character_attributes(&entry.character);
-	entry.hasParagraph = false;
-	default_paragraph_attributes(&entry.paragraph);
-	fData->changes.push_back(entry);
-	return entry.id;
+	}
 }
 
 
@@ -2911,24 +3449,29 @@ BDocument::ChangeIDAt(int32 index) const
 int32
 BDocument::AuthorIndex(const char* author) const
 {
-	if (author == NULL)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (author == NULL)
+			return -1;
+		std::vector<BString> authors;
+		for (size_t i = 0; i < fData->changes.size(); i++) {
+			if (std::find(authors.begin(), authors.end(),
+					fData->changes[i].author) == authors.end())
+				authors.push_back(fData->changes[i].author);
+		}
+		for (size_t i = 0; i < fData->comments.size(); i++) {
+			if (std::find(authors.begin(), authors.end(),
+					fData->comments[i].author) == authors.end())
+				authors.push_back(fData->comments[i].author);
+		}
+		for (size_t i = 0; i < authors.size(); i++) {
+			if (authors[i] == author)
+				return (int32)i;
+		}
 		return -1;
-	std::vector<BString> authors;
-	for (size_t i = 0; i < fData->changes.size(); i++) {
-		if (std::find(authors.begin(), authors.end(),
-				fData->changes[i].author) == authors.end())
-			authors.push_back(fData->changes[i].author);
+	} catch (const std::bad_alloc&) {
+		return 0;
 	}
-	for (size_t i = 0; i < fData->comments.size(); i++) {
-		if (std::find(authors.begin(), authors.end(),
-				fData->comments[i].author) == authors.end())
-			authors.push_back(fData->comments[i].author);
-	}
-	for (size_t i = 0; i < authors.size(); i++) {
-		if (authors[i] == author)
-			return (int32)i;
-	}
-	return -1;
 }
 
 
@@ -2947,17 +3490,24 @@ int32
 BDocument::AddComment(const char* author, time_t when, const char* text,
 	int32 parent)
 {
-	if (parent != 0 && find_comment(fData->comments, parent) == NULL)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if ((parent != 0 && find_comment(fData->comments, parent) == NULL)
+			|| (int32)fData->comments.size() >= kMaxSharedEntries
+			|| fData->nextComment > kMaxDocumentId)
+			return 0;
+		CommentEntry entry;
+		entry.id = fData->nextComment++;
+		entry.author = author != NULL ? author : "";
+		entry.when = when;
+		entry.text = text != NULL ? text : "";
+		entry.parent = parent;
+		entry.resolved = false;
+		fData->comments.push_back(entry);
+		return entry.id;
+	} catch (const std::bad_alloc&) {
 		return 0;
-	CommentEntry entry;
-	entry.id = fData->nextComment++;
-	entry.author = author != NULL ? author : "";
-	entry.when = when;
-	entry.text = text != NULL ? text : "";
-	entry.parent = parent;
-	entry.resolved = false;
-	fData->comments.push_back(entry);
-	return entry.id;
+	}
 }
 
 
@@ -3099,17 +3649,24 @@ find_kept(std::vector<KeptEntry>& kept, int32 id)
 int32
 BDocument::AddKept(const char* text, uint32 flags)
 {
-	if (text == NULL)
-		text = "";
-	if (fData->KeptBytes() + strlen(text) > kMaxKeptBytes)
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (text == NULL)
+			text = "";
+		if (fData->KeptBytes() + strlen(text) > kMaxKeptBytes
+			|| (int32)fData->kept.size() >= kMaxSharedEntries
+			|| fData->nextKept > kMaxDocumentId)
+			return 0;
+		KeptEntry entry;
+		entry.id = fData->nextKept++;
+		entry.text = text;
+		entry.flags = flags & (B_KEPT_BLOCK | B_KEPT_EQUATION | B_KEPT_FIELD
+			| B_KEPT_CONTROL | B_KEPT_FORM);
+		fData->kept.push_back(entry);
+		return entry.id;
+	} catch (const std::bad_alloc&) {
 		return 0;
-	KeptEntry entry;
-	entry.id = fData->nextKept++;
-	entry.text = text;
-	entry.flags = flags & (B_KEPT_BLOCK | B_KEPT_EQUATION | B_KEPT_FIELD
-		| B_KEPT_CONTROL | B_KEPT_FORM);
-	fData->kept.push_back(entry);
-	return entry.id;
+	}
 }
 
 
@@ -3131,28 +3688,33 @@ status_t
 BDocument::SetKeptMarkup(int32 id, const char* format, const char* markup,
 	const char* links)
 {
-	KeptEntry* entry = find_kept(fData->kept, id);
-	if (entry == NULL || format == NULL || format[0] == '\0')
-		return B_BAD_VALUE;
-	if (markup == NULL)
-		markup = "";
-	if (links == NULL)
-		links = "";
-	if (fData->KeptBytes() + strlen(markup) + strlen(links) > kMaxKeptBytes)
-		return B_NO_MEMORY;
-	for (size_t i = 0; i < entry->markup.size(); i++) {
-		if (entry->markup[i].format == format) {
-			entry->markup[i].markup = markup;
-			entry->markup[i].links = links;
-			return B_OK;
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		KeptEntry* entry = find_kept(fData->kept, id);
+		if (entry == NULL || format == NULL || format[0] == '\0')
+			return B_BAD_VALUE;
+		if (markup == NULL)
+			markup = "";
+		if (links == NULL)
+			links = "";
+		if (fData->KeptBytes() + strlen(markup) + strlen(links) > kMaxKeptBytes)
+			return B_NO_MEMORY;
+		for (size_t i = 0; i < entry->markup.size(); i++) {
+			if (entry->markup[i].format == format) {
+				entry->markup[i].markup = markup;
+				entry->markup[i].links = links;
+				return B_OK;
+			}
 		}
+		KeptMarkup kept;
+		kept.format = format;
+		kept.markup = markup;
+		kept.links = links;
+		entry->markup.push_back(kept);
+		return B_OK;
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
 	}
-	KeptMarkup kept;
-	kept.format = format;
-	kept.markup = markup;
-	kept.links = links;
-	entry->markup.push_back(kept);
-	return B_OK;
 }
 
 
@@ -3226,33 +3788,39 @@ status_t
 BDocument::AddKeptPart(const char* format, const char* path,
 	const char* type, const char* reference, const void* data, size_t size)
 {
-	if (format == NULL || format[0] == '\0' || path == NULL
-		|| path[0] == '\0' || (data == NULL && size > 0))
-		return B_BAD_VALUE;
-	size_t at = fData->keptParts.size();
-	uint64 bytes = fData->KeptBytes();
-	for (size_t i = 0; i < fData->keptParts.size(); i++) {
-		if (fData->keptParts[i].format == format
-			&& fData->keptParts[i].path == path) {
-			at = i;
-			bytes -= fData->keptParts[i].data.size();
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		if (format == NULL || format[0] == '\0' || path == NULL
+			|| path[0] == '\0' || (data == NULL && size > 0))
+			return B_BAD_VALUE;
+		size_t at = fData->keptParts.size();
+		uint64 bytes = fData->KeptBytes();
+		for (size_t i = 0; i < fData->keptParts.size(); i++) {
+			if (fData->keptParts[i].format == format
+				&& fData->keptParts[i].path == path) {
+				at = i;
+				bytes -= fData->keptParts[i].data.size();
+			}
 		}
-	}
-	if (bytes + size > kMaxKeptBytes
-		|| (at == fData->keptParts.size()
-			&& (int32)fData->keptParts.size() >= kMaxKeptParts))
+		// Review 2.12: compared without adding, so a huge size cannot wrap.
+		if (size > kMaxKeptBytes || bytes > kMaxKeptBytes - size
+			|| (at == fData->keptParts.size()
+				&& (int32)fData->keptParts.size() >= kMaxKeptParts))
+			return B_NO_MEMORY;
+		KeptPart part;
+		part.format = format;
+		part.path = path;
+		part.type = type != NULL ? type : "";
+		part.reference = reference != NULL ? reference : "";
+		part.data.assign((const char*)data, (const char*)data + size);
+		if (at == fData->keptParts.size())
+			fData->keptParts.push_back(part);
+		else
+			fData->keptParts[at] = part;
+		return B_OK;
+	} catch (const std::bad_alloc&) {
 		return B_NO_MEMORY;
-	KeptPart part;
-	part.format = format;
-	part.path = path;
-	part.type = type != NULL ? type : "";
-	part.reference = reference != NULL ? reference : "";
-	part.data.assign((const char*)data, (const char*)data + size);
-	if (at == fData->keptParts.size())
-		fData->keptParts.push_back(part);
-	else
-		fData->keptParts[at] = part;
-	return B_OK;
+	}
 }
 
 
@@ -3302,6 +3870,153 @@ BDocument::Watermark(watermark_format* format) const
 }
 
 
+// #pragma mark - equations (format version 7)
+
+
+static EquationEntry*
+find_equation(std::vector<EquationEntry>& equations, int32 id)
+{
+	for (size_t i = 0; i < equations.size(); i++) {
+		if (equations[i].id == id)
+			return &equations[i];
+	}
+	return NULL;
+}
+
+
+int32
+BDocument::AddEquation(const BEquation& equation)
+{
+	// Review 6.1: out of memory does not leave the library as an exception.
+	try {
+		// Check of round 8, N30: a document without memory has no list.
+		if (fData == NULL || equation.InitCheck() == B_NO_MEMORY
+			|| (int32)fData->equations.size() >= kMaxEquations
+			|| fData->nextEquation > kMaxDocumentId)
+			return 0;
+		EquationEntry entry;
+		entry.equation = equation;
+		if (entry.equation.InitCheck() == B_NO_MEMORY
+			|| entry.equation.GetText(&entry.officeMath,
+				B_EQUATION_OFFICE_MATH) != B_OK
+			|| fData->KeptBytes() + entry.officeMath.Length()
+				+ EquationAccess::Tree(entry.equation).mathML.size()
+				> kMaxKeptBytes)
+			return 0;
+		entry.id = fData->nextEquation++;
+		fData->equations.push_back(entry);
+		return entry.id;
+	} catch (const std::bad_alloc&) {
+		return 0;
+	}
+}
+
+
+status_t
+BDocument::GetEquation(int32 id, BEquation* equation) const
+{
+	// Check of round 8, N28 and N30.
+	if (fData == NULL)
+		return B_NO_MEMORY;
+	EquationEntry* entry = find_equation(fData->equations, id);
+	if (entry == NULL)
+		return B_NAME_NOT_FOUND;
+	if (equation != NULL) {
+		*equation = entry->equation;
+		if (equation->InitCheck() == B_NO_MEMORY)
+			return B_NO_MEMORY;
+	}
+	return B_OK;
+}
+
+
+status_t
+BDocument::SetEquation(int32 id, const BEquation& equation)
+{
+	// Check of round 8, N28 and N30.
+	if (fData == NULL)
+		return B_NO_MEMORY;
+	try {
+		EquationEntry* entry = find_equation(fData->equations, id);
+		if (entry == NULL)
+			return B_NAME_NOT_FOUND;
+		if (equation.InitCheck() == B_NO_MEMORY)
+			return B_NO_MEMORY;
+		BString officeMath;
+		status_t status = equation.GetText(&officeMath,
+			B_EQUATION_OFFICE_MATH);
+		if (status != B_OK)
+			return status;
+		// N8: the MathML counts too.
+		uint64 before = entry->officeMath.Length()
+			+ EquationAccess::Tree(entry->equation).mathML.size();
+		uint64 after = officeMath.Length()
+			+ EquationAccess::Tree(equation).mathML.size();
+		if (fData->KeptBytes() - before + after > kMaxKeptBytes)
+			return B_NO_MEMORY;
+		BEquation copy(equation);
+		if (copy.InitCheck() == B_NO_MEMORY)
+			return B_NO_MEMORY;
+		entry->equation = copy;
+		if (entry->equation.InitCheck() == B_NO_MEMORY)
+			return B_NO_MEMORY;
+		entry->officeMath = officeMath;
+		return B_OK;
+	} catch (const std::bad_alloc&) {
+		return B_NO_MEMORY;
+	}
+}
+
+
+int32
+BDocument::CopyEquation(const BDocument& other, int32 id)
+{
+	if (&other == this)
+		return id;
+	// Check of round 8, N30.
+	if (fData == NULL || other.fData == NULL)
+		return 0;
+	EquationEntry* entry = find_equation(other.fData->equations, id);
+	if (entry == NULL)
+		return 0;
+	return AddEquation(entry->equation);
+}
+
+
+status_t
+BDocument::RemoveEquation(int32 id)
+{
+	// Check of round 8, N30.
+	if (fData == NULL)
+		return B_NO_MEMORY;
+	for (size_t i = 0; i < fData->equations.size(); i++) {
+		if (fData->equations[i].id == id) {
+			fData->equations.erase(fData->equations.begin() + i);
+			return B_OK;
+		}
+	}
+	return B_NAME_NOT_FOUND;
+}
+
+
+int32
+BDocument::CountEquations() const
+{
+	// Check of round 8, N30.
+	return fData != NULL ? (int32)fData->equations.size() : 0;
+}
+
+
+int32
+BDocument::EquationIDAt(int32 index) const
+{
+	if (fData == NULL || index < 0
+		|| index >= (int32)fData->equations.size())
+		return 0;
+	return fData->equations[index].id;
+}
+
+
 void
 BDocument::SetWatermark(const char* text, const watermark_format* format)
 {
@@ -3310,8 +4025,14 @@ BDocument::SetWatermark(const char* text, const watermark_format* format)
 	fData->watermark.ReplaceAll('\n', ' ');
 	fData->watermark.Truncate(utf8_prefix(fData->watermark.String(),
 		fData->watermark.Length(), 1024));
-	if (format != NULL)
+	if (format != NULL) {
 		fData->watermarkFormat = *format;
+		// Review 2.18: as Unflatten() reads it.
+		watermark_format& f = fData->watermarkFormat;
+		f.width = finite_or(f.width, 0, 4000, 0);
+		f.height = finite_or(f.height, 0, 4000, 0);
+		f.flags &= B_WATERMARK_DIAGONAL;
+	}
 }
 
 

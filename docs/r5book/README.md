@@ -15,6 +15,7 @@ Open `index.html` directly in a browser. The book is static HTML with one styles
 | Page | Covers | Source of truth |
 |---|---|---|
 | `admin-kit.html` | `libr5admin.so`: verified-sender admin requests (`r5_admin_send`) | `distro/admin/R5Admin.h`, `docs/LIBR5.md` |
+| `archive-kit.html` | `libr5archive.so`: `BArchive`, `BArchiveEntry`, `BArchiveWriter`, `BArchiveRoster`, `r5_archive_mount()`, format add-ons | `distro/archive/R5Archive.h`, `docs/LIBR5.md` |
 | `appearance-kit.html` | `libr5ui.so`: overview, linking, and redirect map for `#B*` anchors | `distro/ui/*.h`, `docs/LIBR5.md`, `docs/APPEARANCE-KIT.md` |
 | `appearance-cards.html` | `libr5ui.so`: `BActionCard`, `BCard`, `BCardStrip`, `BCardStripItem` | `distro/ui/*.h`, `docs/APPEARANCE-KIT.md` |
 | `appearance-controls.html` | `libr5ui.so`: `BAccentButton`, `BAxisBar`, `BIconView`, `BPasswordControl`, `BScreenArrangement`, `BTiltLevel` | `distro/ui/*.h`, `docs/APPEARANCE-KIT.md` |

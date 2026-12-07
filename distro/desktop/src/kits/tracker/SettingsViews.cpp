@@ -38,6 +38,7 @@ All rights reserved.
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include "FolderSizes.h"
+#include "TrackerDefaults.h"
 
 static const uint32 kShowFolderSizesChanged = 'R5sF';
 // SPDX-SnippetEnd
@@ -422,6 +423,8 @@ WindowsSettingsView::WindowsSettingsView()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	fShowFolderSizesCheckBox(NULL),
+	fAlignToGridCheckBox(NULL),
+	fAutoArrangeCheckBox(NULL),
 // SPDX-SnippetEnd
 	fShowFullPathInTitleBar(kDefaultShowFullPathInTitleBar),
 	fSingleWindowBrowse(kDefaultSingleWindowBrowse),
@@ -435,6 +438,8 @@ WindowsSettingsView::WindowsSettingsView()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	, fShowFolderSizes(kDefaultShowFolderSizes)
+	, fAlignToGrid(kDefaultAlignToGrid)
+	, fAutoArrange(kDefaultAutoArrange)
 // SPDX-SnippetEnd
 {
 	fShowFullPathInTitleBarCheckBox = new BCheckBox("",
@@ -479,6 +484,14 @@ WindowsSettingsView::WindowsSettingsView()
 	fShowFolderSizesCheckBox = new BCheckBox("",
 		B_TRANSLATE("Show folder sizes"),
 		new BMessage(kShowFolderSizesChanged));
+	// the same setting as the items next to "Clean up" and the Settings page
+	// Desktop and Deskbar, for the Desktop and every folder window
+	fAlignToGridCheckBox = new BCheckBox("",
+		B_TRANSLATE("Align icons to grid"),
+		new BMessage(kAlignToGridChanged));
+	fAutoArrangeCheckBox = new BCheckBox("",
+		B_TRANSLATE("Arrange icons automatically"),
+		new BMessage(kAutoArrangeChanged));
 // SPDX-SnippetEnd
 
 	const float spacing = be_control_look->DefaultItemSpacing();
@@ -502,6 +515,8 @@ WindowsSettingsView::WindowsSettingsView()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			.Add(fShowFolderSizesCheckBox)
+			.Add(fAlignToGridCheckBox)
+			.Add(fAutoArrangeCheckBox)
 // SPDX-SnippetEnd
 			.End()
 		.AddGlue()
@@ -524,8 +539,36 @@ WindowsSettingsView::AttachedToWindow()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	fShowFolderSizesCheckBox->SetTarget(this);
+	fAlignToGridCheckBox->SetTarget(this);
+	fAutoArrangeCheckBox->SetTarget(this);
+
+	// the menu items and the Settings page change the same setting
+	TTracker* tracker = dynamic_cast<TTracker*>(be_app);
+	if (tracker != NULL && tracker->Lock()) {
+		tracker->StartWatching(this, kAlignToGridChanged);
+		tracker->StartWatching(this, kAutoArrangeChanged);
+		tracker->Unlock();
+	}
 // SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+WindowsSettingsView::DetachedFromWindow()
+{
+	TTracker* tracker = dynamic_cast<TTracker*>(be_app);
+	if (tracker != NULL && tracker->Lock()) {
+		tracker->StopWatching(this, kAlignToGridChanged);
+		tracker->StopWatching(this, kAutoArrangeChanged);
+		tracker->Unlock();
+	}
+
+	_inherited::DetachedFromWindow();
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -639,6 +682,26 @@ WindowsSettingsView::MessageReceived(BMessage* message)
 			Window()->PostMessage(kSettingsContentsModified);
 			break;
 		}
+
+		case kAlignToGridChanged:
+			settings.SetAlignToGrid(fAlignToGridCheckBox->Value() == 1);
+			send_bool_notices(kAlignToGridChanged, "AlignToGrid",
+				fAlignToGridCheckBox->Value() == 1);
+			Window()->PostMessage(kSettingsContentsModified);
+			break;
+
+		case kAutoArrangeChanged:
+			settings.SetAutoArrange(fAutoArrangeCheckBox->Value() == 1);
+			send_bool_notices(kAutoArrangeChanged, "AutoArrange",
+				fAutoArrangeCheckBox->Value() == 1);
+			Window()->PostMessage(kSettingsContentsModified);
+			break;
+
+		case B_OBSERVER_NOTICE_CHANGE:
+			// changed from a menu or the Settings page
+			ShowCurrentSettings();
+			Window()->PostMessage(kSettingsContentsModified);
+			break;
 // SPDX-SnippetEnd
 
 		default:
@@ -709,6 +772,14 @@ WindowsSettingsView::SetDefaults()
 		send_bool_notices(kShowFolderSizesChanged, "ShowFolderSizes",
 			kDefaultShowFolderSizes);
 	}
+	if (settings.AlignToGrid() != kDefaultAlignToGrid) {
+		settings.SetAlignToGrid(kDefaultAlignToGrid);
+		send_bool_notices(kAlignToGridChanged, "AlignToGrid", kDefaultAlignToGrid);
+	}
+	if (settings.AutoArrange() != kDefaultAutoArrange) {
+		settings.SetAutoArrange(kDefaultAutoArrange);
+		send_bool_notices(kAutoArrangeChanged, "AutoArrange", kDefaultAutoArrange);
+	}
 // SPDX-SnippetEnd
 
 	ShowCurrentSettings();
@@ -731,7 +802,9 @@ WindowsSettingsView::IsDefaultable() const
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		|| settings.ShowFolderSizes() != kDefaultShowFolderSizes;
+		|| settings.ShowFolderSizes() != kDefaultShowFolderSizes
+		|| settings.AlignToGrid() != kDefaultAlignToGrid
+		|| settings.AutoArrange() != kDefaultAutoArrange;
 // SPDX-SnippetEnd
 }
 
@@ -798,6 +871,14 @@ WindowsSettingsView::Revert()
 		send_bool_notices(kShowFolderSizesChanged, "ShowFolderSizes",
 			fShowFolderSizes);
 	}
+	if (settings.AlignToGrid() != fAlignToGrid) {
+		settings.SetAlignToGrid(fAlignToGrid);
+		send_bool_notices(kAlignToGridChanged, "AlignToGrid", fAlignToGrid);
+	}
+	if (settings.AutoArrange() != fAutoArrange) {
+		settings.SetAutoArrange(fAutoArrange);
+		send_bool_notices(kAutoArrangeChanged, "AutoArrange", fAutoArrange);
+	}
 // SPDX-SnippetEnd
 
 	ShowCurrentSettings();
@@ -825,6 +906,8 @@ WindowsSettingsView::ShowCurrentSettings()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	fShowFolderSizesCheckBox->SetValue(settings.ShowFolderSizes());
+	fAlignToGridCheckBox->SetValue(settings.AlignToGrid());
+	fAutoArrangeCheckBox->SetValue(settings.AutoArrange());
 // SPDX-SnippetEnd
 }
 
@@ -846,6 +929,8 @@ WindowsSettingsView::RecordRevertSettings()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	fShowFolderSizes = settings.ShowFolderSizes();
+	fAlignToGrid = settings.AlignToGrid();
+	fAutoArrange = settings.AutoArrange();
 // SPDX-SnippetEnd
 }
 
@@ -866,7 +951,9 @@ WindowsSettingsView::IsRevertable() const
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		|| fShowFolderSizes != settings.ShowFolderSizes();
+		|| fShowFolderSizes != settings.ShowFolderSizes()
+		|| fAlignToGrid != settings.AlignToGrid()
+		|| fAutoArrange != settings.AutoArrange();
 // SPDX-SnippetEnd
 }
 

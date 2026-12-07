@@ -39,6 +39,12 @@
 #include <condition_variable.h>
 #include <console.h>
 #include <debug.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <driver_settings.h>
+#include <r5_speed_stats.h>
+// SPDX-SnippetEnd
 #include <file_cache.h>
 #include <fs/fd.h>
 #include <heap.h>
@@ -46,6 +52,13 @@
 #include <interrupts.h>
 #include <lock.h>
 #include <low_resource_manager.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <driver_settings.h>
+#include <ksignal.h>
+#include <r5_oom.h>
+// SPDX-SnippetEnd
 #include <slab/Slab.h>
 #include <smp.h>
 #include <system_info.h>
@@ -254,6 +267,17 @@ static const size_t kMemoryReserveForPriority[] = {
 	VM_MEMORY_RESERVE_SYSTEM,	// system
 	0							// VIP
 };
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ * User allocations also leave room for one page mapping object per physical
+ * page. Those objects come from the slab at system priority whenever a page
+ * is mapped, also for user memory, so without this a team that commits all
+ * user memory drives the system reserve to zero (docs/KERNEL.md, "Out of
+ * memory"). Set in vm_init().
+ */
+static size_t sR5MappingReserve = 0;
+/* SPDX-SnippetEnd */
 
 
 static ObjectCache** sPageMappingsObjectCaches;
@@ -270,6 +294,74 @@ static int64 sNeededMemory;
 
 static uint32 sPageFaults;
 static VMPhysicalPageMapper* sPhysicalPageMapper;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Opt-in fault kinds (kernel setting r5_speed_stats true). Read once from
+// file_cache_init_post_boot_device(), never from a fault.
+static int32 sR5SpeedStats;
+static int32 sR5DiskFaults;
+static int32 sR5ZeroFaults;
+static int32 sR5CowFaults;
+static bigtime_t sR5SpeedReport;
+
+
+extern "C" void
+r5_speed_stats_init(void)
+{
+	if (atomic_get(&sR5SpeedStats) != 0)
+		return;
+
+	void* settings = load_driver_settings("kernel");
+	bool on = false;
+	if (settings != NULL) {
+		on = get_driver_boolean_parameter(settings, "r5_speed_stats",
+			false, false);
+		unload_driver_settings(settings);
+	}
+	atomic_set(&sR5SpeedStats, on ? 2 : 1);
+	dprintf("R5 speed: page fault kinds %s\n", on ? "on" : "off");
+}
+
+
+extern "C" void
+r5_speed_report(void)
+{
+	if (atomic_get(&sR5SpeedStats) != 2)
+		return;
+
+	// Faults come on all CPUs at once: only the CPU that moves the report
+	// time on prints the line.
+	bigtime_t now = system_time();
+	bigtime_t last = atomic_get64(&sR5SpeedReport);
+	if (now - last < 30000000LL
+		|| atomic_test_and_set64(&sR5SpeedReport, now, last) != last)
+		return;
+
+	int32 aheadCalls;
+	int32 aheadPages;
+	r5_read_ahead_counts(&aheadCalls, &aheadPages);
+	dprintf("R5 speed: faults disk %" B_PRId32 " zero %" B_PRId32
+		" cow %" B_PRId32 " total %" B_PRIu32 ", readahead %" B_PRId32
+		" reads %" B_PRId32 " pages\n",
+		atomic_get(&sR5DiskFaults), atomic_get(&sR5ZeroFaults),
+		atomic_get(&sR5CowFaults), (uint32)atomic_get((int32*)&sPageFaults),
+		aheadCalls, aheadPages);
+}
+
+
+static void
+r5_speed_count_fault(int32* counter)
+{
+	// Settings were read at boot. This path holds VM locks, so it only
+	// adds. The report is printed from vm_page_fault() before those locks.
+	if (atomic_get(&sR5SpeedStats) != 2)
+		return;
+
+	atomic_add(counter, 1);
+}
+// SPDX-SnippetEnd
 
 
 // function declarations
@@ -4139,6 +4231,15 @@ vm_init(kernel_args* args)
 #endif
 
 	create_page_mappings_object_caches();
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+	sR5MappingReserve = ROUNDUP((size_t)vm_page_num_pages()
+		* sizeof(vm_page_mapping), B_PAGE_SIZE);
+	dprintf("vm_init: %" B_PRIuSIZE " KB kept from user memory for page "
+		"mappings\n", sR5MappingReserve / 1024);
+/* SPDX-SnippetEnd */
 
 	vm_debug_init();
 
@@ -4177,6 +4278,11 @@ vm_init_post_thread(kernel_args* args)
 	vm_page_init_post_thread(args);
 	slab_init_post_thread();
 	deferred_free_init();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	r5_oom_init_post_thread();
+// SPDX-SnippetEnd
 	return heap_init_post_thread();
 }
 
@@ -4202,6 +4308,671 @@ forbid_page_faults()
 }
 
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ * Out of memory (docs/KERNEL.md, "Out of memory"). A fault that cannot get
+ * memory waits a bounded time and asks the out-of-memory killer to close the
+ * team with the most committed anonymous memory. The kernel only records the
+ * closed team; system_info.cpp adds it to the B_TEAM_DELETED message and
+ * user space tells the person.
+ */
+
+
+static const bigtime_t kR5OomFaultWait = 10000000;		// 10 s per fault
+static const bigtime_t kR5OomPollInterval = 500000;
+static const bigtime_t kR5OomRequestAge = 1000000;
+	// a fault has waited 1 s and still has no memory
+static const bigtime_t kR5OomCriticalAge = 3000000;
+	// reservable memory (commit) stayed critical for 3 s
+static const int32 kR5OomChainDepth = 8;
+static const bigtime_t kR5OomVictimWait = 10000000;
+	// the last closed team gets this long to exit
+static const bigtime_t kR5OomLockWait = 100000;
+static const int32 kR5OomClosedSlots = 8;
+static const bigtime_t kR5OomHeldTime = 2000000;
+	// a "held by a protected team" finding stays valid this long; the killer
+	// checks again each second while programs still wait
+static const bigtime_t kR5OomEpisodeGap = 10000000;
+	// no request and no critical memory for this long ends an episode
+static const bigtime_t kR5OomMeasureDelay = 1000000;
+	// what a close gave back is measured this long after the team is gone
+static const int32 kR5OomNoGainKills = 3;
+	// closes in a row that gave back less than 1 % of RAM; then no more
+
+// Never closed, when they run as root. Tracker and Deskbar may be:
+// launch_daemon restarts them.
+static const char* const kR5OomProtectedTeams[] = {
+	"app_server",
+	"registrar",
+	"launch_daemon",
+	"Login",
+	"input_server",
+	"debug_server",
+	NULL
+};
+
+struct R5OomClosedTeam {
+	team_id	team;
+	uint64	memory;
+	char	name[B_OS_NAME_LENGTH];
+};
+
+static mutex sR5OomLock = MUTEX_INITIALIZER("r5 out of memory");
+static R5OomClosedTeam sR5OomClosed[kR5OomClosedSlots];
+static int32 sR5OomNextSlot = 0;
+static int64 sR5OomFirstRequest = 0;
+	// system_time() of the oldest unanswered request, 0 when none
+static int64 sR5OomHeldUntil = 0;
+	// system_time() until which memory counts as held by a protected team
+static int64 sR5OomGranted = 0;
+	// bytes reserved from sAvailableMemory by anyone (r5_oom_pool_take()),
+	// so the killer counts memory others took at once after a close
+static int64 sR5OomGrantedSwap = 0;
+	// the same for sAvailableMemoryAndSwap
+static sem_id sR5OomSem = -1;
+static char sR5OomTestProtect[B_OS_NAME_LENGTH];
+	// test only, off by default: the kernel setting r5_oom_test_protect
+	// <name> protects teams of that name for any uid (docs/KERNEL.md)
+
+
+/*!	A system team: one of the names above, run by root (real and effective
+	uid 0). The system launch_daemon starts all of them as root; a person's
+	program cannot get uid 0, so naming a program "app_server" does not
+	protect it. The path of the main image is not used: the image list is
+	filled from user space (_kern_register_image()), and its lock is held
+	across allocations (copy_images()), so the killer could block on it.
+*/
+static bool
+r5_oom_is_protected(Team* team, const char* name)
+{
+	if (sR5OomTestProtect[0] != '\0' && strcmp(name, sR5OomTestProtect) == 0)
+		return true;
+	if (team->real_uid != 0 || team->effective_uid != 0)
+		return false;
+
+	for (int32 i = 0; kR5OomProtectedTeams[i] != NULL; i++) {
+		if (strcmp(name, kR5OomProtectedTeams[i]) == 0)
+			return true;
+	}
+	return false;
+}
+
+
+/*!	The committed anonymous memory behind one area: each RAM cache of its
+	cache chain counts with its commitment divided by the number of its
+	users (areas and consumer caches). Memory shared after fork() lives in a
+	source cache of both teams, so it is split between them and a child
+	cannot hide behind its parent. Caches are only try-locked; when one is
+	busy, the walk stops there.
+*/
+static uint64
+r5_oom_area_memory(VMArea* area)
+{
+	VMCache* cache = area->cache;
+	if (cache == NULL)
+		return 0;
+	if (!cache->TryLock())
+		return cache->type == CACHE_TYPE_RAM ? cache->Commitment() : 0;
+
+	VMCache* locked[kR5OomChainDepth];
+	int32 lockedCount = 0;
+	locked[lockedCount++] = cache;
+
+	uint64 memory = 0;
+	VMCache* current = cache;
+	while (true) {
+		if (current->type == CACHE_TYPE_RAM) {
+			uint32 users = current->areas.Count() + current->consumers.Count();
+			memory += current->Commitment() / std::max(users, (uint32)1);
+		}
+
+		VMCache* source = current->source;
+		if (source == NULL || lockedCount == kR5OomChainDepth
+			|| !source->TryLock()) {
+			break;
+		}
+		locked[lockedCount++] = source;
+		current = source;
+	}
+
+	// bottom first, each with its consumer still locked
+	while (lockedCount > 1)
+		locked[--lockedCount]->Unlock(true);
+	locked[0]->Unlock();
+
+	return memory;
+}
+
+
+/*!	The committed anonymous memory of a team (r5_oom_area_memory() of each
+	area). When the address space lock is not free within kR5OomLockWait
+	(its owner may itself wait for memory), the mapped size is used instead,
+	so the killer never blocks here.
+*/
+static uint64
+r5_oom_team_memory(team_id id)
+{
+	VMAddressSpace* addressSpace = VMAddressSpace::Get(id);
+	if (addressSpace == NULL)
+		return 0;
+
+	uint64 memory = 0;
+	if (addressSpace->ReadLockWithTimeout(kR5OomLockWait) == B_OK) {
+		for (VMAddressSpace::AreaIterator it = addressSpace->GetAreaIterator();
+				VMArea* area = it.Next();) {
+			memory += r5_oom_area_memory(area);
+		}
+		addressSpace->ReadUnlock();
+	} else
+		memory = addressSpace->TranslationMap()->MappedSize();
+
+	addressSpace->Put();
+	return memory;
+}
+
+
+/*!	What the killer could ever free for a team that waits: the committed
+	anonymous memory of every team it may close, except the waiting team
+	itself (closing that one would not help it). Protected teams and the
+	kernel do not count.
+*/
+static uint64
+r5_oom_freeable_memory(team_id waitingTeam)
+{
+	const team_id kernelTeam = team_get_kernel_team_id();
+	uint64 freeable = 0;
+
+	TeamListIterator iterator;
+	while (Team* team = iterator.Next()) {
+		BReference<Team> teamReference(team, true);
+		if (team->id == kernelTeam || team->id == waitingTeam
+			|| team->state != TEAM_STATE_NORMAL) {
+			continue;
+		}
+
+		char name[B_OS_NAME_LENGTH];
+		strlcpy(name, team->Name(), sizeof(name));
+		if (r5_oom_is_protected(team, name))
+			continue;
+
+		freeable += r5_oom_team_memory(team->id);
+	}
+	return freeable;
+}
+
+
+/*!	True while the killer has found that closing teams cannot help
+	(r5_oom_killer()). Then a program that waits for memory gets B_NO_MEMORY
+	instead. A protected team keeps its bounded wait: the system teams
+	(the registrar above all) do not survive a failed allocation, and memory
+	may still come back from programs that quit.
+*/
+static bool
+r5_oom_memory_held()
+{
+	if (system_time() >= atomic_get64(&sR5OomHeldUntil))
+		return false;
+
+	Thread* thread = thread_get_current_thread();
+	if (thread != NULL && thread->team != NULL) {
+		char name[B_OS_NAME_LENGTH];
+		strlcpy(name, thread->team->Name(), sizeof(name));
+		if (r5_oom_is_protected(thread->team, name))
+			return false;
+	}
+	return true;
+}
+
+
+/*!	Closes the team with the most committed anonymous memory, if that can
+	help. The same walk measures every team, protected ones too:
+
+	- logTop: write the three largest teams (once per episode, from the
+	  killer), so the log says who holds the memory even when that team is
+	  protected.
+	- heldHolder is a protected team the killer found taking the memory a
+	  close gave back (r5_oom_killer()). While it is still the largest team,
+	  closing others cannot help: the killer closes nothing, writes "memory
+	  is held by protected team" (once per episode, logHeld) and sets
+	  sR5OomHeldUntil, so waiting programs fail with B_NO_MEMORY. Returns -1
+	  and sets *_held then. Size alone never decides it: a large protected
+	  team (app_server) that does not grow is no reason to fail others.
+	- *_holder, *_holderMemory: the largest protected team and its memory,
+	  so the killer can see whether a close fed it.
+	- *_largestProtected: the largest team of all is protected (the killer's
+	  rule on closes that give nothing back).
+*/
+static team_id
+r5_oom_close_one_team(const char* reason, bool logTop, bool logHeld,
+	team_id heldHolder, bool* _held, team_id* _holder, uint64* _holderMemory,
+	bool* _largestProtected, char* victimName, size_t victimNameSize)
+{
+	struct Entry {
+		team_id	id;
+		uint64	memory;
+		bool	isProtected;
+		char	name[B_OS_NAME_LENGTH];
+	};
+
+	const team_id kernelTeam = team_get_kernel_team_id();
+	Entry top[3];
+	for (int32 i = 0; i < 3; i++) {
+		top[i].id = -1;
+		top[i].memory = 0;
+		top[i].isProtected = false;
+		top[i].name[0] = '\0';
+	}
+	Entry victim = top[0];
+	Entry holder = top[0];
+	uint64 closable = 0;
+	uint64 allTeams = 0;
+	*_held = false;
+	*_holder = -1;
+	*_holderMemory = 0;
+	*_largestProtected = false;
+
+	TeamListIterator iterator;
+	while (Team* team = iterator.Next()) {
+		BReference<Team> teamReference(team, true);
+		if (team->id == kernelTeam || team->state != TEAM_STATE_NORMAL)
+			continue;
+
+		Entry entry;
+		entry.id = team->id;
+		strlcpy(entry.name, team->Name(), sizeof(entry.name));
+		entry.isProtected = r5_oom_is_protected(team, entry.name);
+		entry.memory = r5_oom_team_memory(team->id);
+		allTeams += entry.memory;
+
+		for (int32 i = 0; i < 3; i++) {
+			if (top[i].id < 0 || entry.memory > top[i].memory) {
+				for (int32 j = 2; j > i; j--)
+					top[j] = top[j - 1];
+				top[i] = entry;
+				break;
+			}
+		}
+
+		if (entry.isProtected) {
+			if (entry.memory > holder.memory)
+				holder = entry;
+			continue;
+		}
+		closable += entry.memory;
+		if (entry.memory > victim.memory)
+			victim = entry;
+	}
+
+	if (logTop) {
+		char line[256];
+		line[0] = 0;
+		size_t length = 0;
+		for (int32 i = 0; i < 3 && top[i].id >= 0; i++) {
+			length += snprintf(line + length, sizeof(line) - length,
+				"%s\"%s\" (team %" B_PRId32 ") %" B_PRIu64 " MB%s",
+				i > 0 ? ", " : "", top[i].name, top[i].id,
+				top[i].memory / (1024 * 1024),
+				top[i].isProtected ? " protected" : "");
+			if (length >= sizeof(line))
+				break;
+		}
+		// what all teams hold, next to what is committed from the memory
+		// that cannot go to swap (sAvailableMemory): the kernel's heap and
+		// slabs and locked areas. Teams' ordinary memory is committed from
+		// the memory-or-swap pool and does not show there.
+		const int64 committed = (int64)vm_page_num_pages() * B_PAGE_SIZE
+			- atomic_get64(&sAvailableMemory);
+		dprintf("R5 out of memory: %s; largest teams: %s; %" B_PRIu64 " MB in "
+			"teams that may be closed, %" B_PRIu64 " MB in all teams, %"
+			B_PRId64 " MB committed that cannot go to swap (kernel, locked)\n",
+			reason, line, closable / (1024 * 1024), allTeams / (1024 * 1024),
+			committed / (1024 * 1024));
+	}
+
+	*_largestProtected = top[0].id >= 0 && top[0].isProtected;
+	*_holder = holder.id;
+	*_holderMemory = holder.memory;
+	// held: found taking what closes gave back, and still the largest team
+	if (holder.id >= 0 && holder.id == heldHolder
+			&& top[0].id == heldHolder) {
+		*_held = true;
+		atomic_set64(&sR5OomHeldUntil, system_time() + kR5OomHeldTime);
+		if (logHeld) {
+			dprintf("R5 out of memory: memory is held by protected team %"
+				B_PRId32 " \"%s\" (%" B_PRIu64 " MB; %" B_PRIu64 " MB in all "
+				"teams that may be closed); no team is closed, "
+				"programs that wait for memory get an error\n", holder.id,
+				holder.name, holder.memory / (1024 * 1024),
+				closable / (1024 * 1024));
+		}
+		return -1;
+	}
+	atomic_set64(&sR5OomHeldUntil, 0);
+
+	if (victim.id < 0) {
+		dprintf("R5 out of memory: %s, but there is no team to close (only "
+			"protected teams use memory)\n", reason);
+		return -1;
+	}
+
+	// record it before the kill, so B_TEAM_DELETED finds it
+	{
+		MutexLocker locker(sR5OomLock);
+		R5OomClosedTeam& slot = sR5OomClosed[sR5OomNextSlot];
+		slot.team = victim.id;
+		slot.memory = victim.memory;
+		strlcpy(slot.name, victim.name, sizeof(slot.name));
+		strlcpy(victimName, victim.name, victimNameSize);
+		sR5OomNextSlot = (sR5OomNextSlot + 1) % kR5OomClosedSlots;
+	}
+
+	status_t status = kill_team(victim.id);
+	dprintf("R5 out of memory: %s; closed team %" B_PRId32 " \"%s\" with "
+		"%" B_PRIu64 " KB committed anonymous memory%s\n", reason, victim.id,
+		victim.name, victim.memory / 1024, status == B_OK ? "" : " (kill failed)");
+
+	return status == B_OK ? victim.id : -1;
+}
+
+
+static status_t
+r5_oom_killer(void*)
+{
+	bigtime_t criticalSince = 0;
+	team_id lastVictim = -1;
+	bigtime_t lastKill = 0;
+	char lastVictimName[B_OS_NAME_LENGTH];
+	lastVictimName[0] = '\0';
+	bool lastLargestProtected = false;
+	int64 availableBefore = 0;
+	int64 grantedBefore = 0;
+	int64 availableSwapBefore = 0;
+	int64 grantedSwapBefore = 0;
+	team_id holderBefore = -1;
+	uint64 holderMemoryBefore = 0;
+	char holderName[B_OS_NAME_LENGTH];
+	holderName[0] = '\0';
+	bigtime_t measureAt = 0;
+
+	// one episode: from the first action until kR5OomEpisodeGap without a
+	// request and without critical memory
+	bool episode = false;
+	bool heldLogged = false;
+	bool episodeHeld = false;
+	int32 noGainKills = 0;
+	team_id heldHolder = -1;
+		// a protected team found holding the memory; it stays held in the
+		// next episode while it is still the largest team
+	bigtime_t lastActive = 0;
+
+	const int64 gainNeeded = std::max((int64)B_PAGE_SIZE,
+		(int64)(vm_page_num_pages() / 100) * B_PAGE_SIZE);
+		// 1 % of RAM
+
+	void* settings = load_driver_settings("kernel");
+	if (settings != NULL) {
+		const char* name = get_driver_parameter(settings,
+			"r5_oom_test_protect", NULL, NULL);
+		if (name != NULL && name[0] != '\0') {
+			strlcpy(sR5OomTestProtect, name, sizeof(sR5OomTestProtect));
+			dprintf("R5 out of memory: test setting: teams named \"%s\" are "
+				"protected\n", sR5OomTestProtect);
+		}
+		unload_driver_settings(settings);
+	}
+
+	while (true) {
+		acquire_sem_etc(sR5OomSem, 1, B_RELATIVE_TIMEOUT, kR5OomPollInterval);
+		int32 count;
+		if (get_sem_count(sR5OomSem, &count) == B_OK && count > 0)
+			acquire_sem_etc(sR5OomSem, count, B_RELATIVE_TIMEOUT, 0);
+
+		const bigtime_t now = system_time();
+		// Only reservable memory (commit). Few free pages alone, as during a
+		// large file copy, the page daemon resolves from the page cache.
+		if (low_resource_state(B_KERNEL_RESOURCE_MEMORY)
+				>= B_LOW_RESOURCE_CRITICAL) {
+			if (criticalSince == 0)
+				criticalSince = now;
+		} else
+			criticalSince = 0;
+
+		// Give the team closed last time the chance to exit first. The team
+		// leaves the team table before its areas are deleted, so wait for
+		// its address space too: only then is its memory free again.
+		if (lastVictim >= 0) {
+			bool gone = true;
+			Team* team = Team::Get(lastVictim);
+			if (team != NULL) {
+				team->ReleaseReference();
+				gone = false;
+			}
+			VMAddressSpace* space = VMAddressSpace::Get(lastVictim);
+			if (space != NULL) {
+				space->Put();
+				gone = false;
+			}
+			if (!gone && now - lastKill < kR5OomVictimWait)
+				continue;
+			lastVictim = -1;
+			if (gone) {
+				// Requests made before the memory came back are stale: a
+				// fault that still waits asks again, and that request has
+				// to age before another team is closed. What the close gave
+				// back is measured kR5OomMeasureDelay later.
+				atomic_set64(&sR5OomFirstRequest, 0);
+				criticalSince = 0;
+				measureAt = now + kR5OomMeasureDelay;
+				continue;
+			}
+			dprintf("R5 out of memory: team \"%s\" did not exit within %"
+				B_PRId64 " s\n", lastVictimName, kR5OomVictimWait / 1000000);
+			noGainKills++;
+		}
+
+		// What the last close gave back: the change of a memory pool plus
+		// all that was reserved from it since (other programs take freed
+		// memory at once), less what the largest protected team grew by:
+		// memory that only fed it did not help anyone else.
+		bool fedProtected = false;
+		if (measureAt != 0) {
+			if (now < measureAt)
+				continue;
+			measureAt = 0;
+			int64 gain = atomic_get64(&sAvailableMemory) - availableBefore
+				+ atomic_get64(&sR5OomGranted) - grantedBefore;
+#if ENABLE_SWAP_SUPPORT
+			gain = std::max(gain, atomic_get64(&sAvailableMemoryAndSwap)
+				- availableSwapBefore + atomic_get64(&sR5OomGrantedSwap)
+				- grantedSwapBefore);
+#endif
+			int64 fed = 0;
+			if (holderBefore >= 0) {
+				fed = (int64)r5_oom_team_memory(holderBefore)
+					- (int64)holderMemoryBefore;
+				fed = std::max(fed, (int64)0);
+			}
+			const bool helped = gain - fed >= gainNeeded;
+			fedProtected = !helped && fed >= gainNeeded;
+			if (fed >= gainNeeded) {
+				dprintf("R5 out of memory: closing \"%s\" gave back %"
+					B_PRId64 " MB; protected team %" B_PRId32 " \"%s\" grew "
+					"by %" B_PRId64 " MB%s\n", lastVictimName,
+					gain / (1024 * 1024), holderBefore, holderName,
+					fed / (1024 * 1024),
+					helped ? "" : ", so it helped no one else");
+			} else {
+				dprintf("R5 out of memory: closing \"%s\" gave back %"
+					B_PRId64 " MB%s\n", lastVictimName, gain / (1024 * 1024),
+					helped ? "" : ", less than 1 % of memory");
+			}
+			if (helped)
+				noGainKills = 0;
+			else
+				noGainKills++;
+		}
+		if (noGainKills > 0 && !episodeHeld && (fedProtected
+				|| lastLargestProtected || noGainKills >= kR5OomNoGainKills)) {
+			episodeHeld = true;
+			if (fedProtected)
+				heldHolder = holderBefore;
+			dprintf("R5 out of memory: closing teams does not give memory "
+				"back (%" B_PRId32 " close%s in a row%s); no more teams are "
+				"closed until memory is no longer short, programs that wait "
+				"for memory get an error\n", noGainKills,
+				noGainKills == 1 ? "" : "s", fedProtected
+					? ", a protected team took it" : lastLargestProtected
+					? ", and a protected team is the largest" : "");
+		}
+
+		const bigtime_t firstRequest = atomic_get64(&sR5OomFirstRequest);
+		const bool requested = firstRequest != 0
+			&& now - firstRequest >= kR5OomRequestAge;
+		const bool critical = criticalSince != 0
+			&& now - criticalSince >= kR5OomCriticalAge;
+		if (!requested && !critical) {
+			if (episode && firstRequest == 0 && criticalSince == 0
+				&& now - lastActive >= kR5OomEpisodeGap) {
+				episode = false;
+				heldLogged = false;
+				episodeHeld = false;
+				noGainKills = 0;
+			}
+			continue;
+		}
+		lastActive = now;
+
+		if (episodeHeld) {
+			atomic_set64(&sR5OomHeldUntil, now + kR5OomHeldTime);
+			atomic_set64(&sR5OomFirstRequest, 0);
+			criticalSince = 0;
+			continue;
+		}
+
+		// While a protected team holds the memory, look again only once a
+		// second, before the finding runs out.
+		if (now < atomic_get64(&sR5OomHeldUntil) - kR5OomHeldTime / 2)
+			continue;
+
+		availableBefore = atomic_get64(&sAvailableMemory);
+		grantedBefore = atomic_get64(&sR5OomGranted);
+#if ENABLE_SWAP_SUPPORT
+		availableSwapBefore = atomic_get64(&sAvailableMemoryAndSwap);
+		grantedSwapBefore = atomic_get64(&sR5OomGrantedSwap);
+#endif
+		bool held;
+		team_id victim = r5_oom_close_one_team(requested
+			? "a program waits for memory" : "memory stays critical",
+			!episode, !heldLogged, heldHolder, &held, &holderBefore,
+			&holderMemoryBefore, &lastLargestProtected, lastVictimName,
+			sizeof(lastVictimName));
+		episode = true;
+		if (holderBefore >= 0) {
+			// the name for the measurement line; the team may be gone then
+			Team* team = Team::Get(holderBefore);
+			if (team != NULL) {
+				strlcpy(holderName, team->Name(), sizeof(holderName));
+				team->ReleaseReference();
+			}
+		}
+		if (held)
+			heldLogged = true;
+		else if (victim >= 0)
+			heldHolder = -1;
+		atomic_set64(&sR5OomFirstRequest, 0);
+		criticalSince = 0;
+		if (victim >= 0) {
+			lastVictim = victim;
+			lastKill = now;
+		}
+	}
+
+	return B_OK;
+}
+
+
+void
+r5_oom_init_post_thread(void)
+{
+	sR5OomSem = create_sem(0, "r5 out of memory");
+	if (sR5OomSem < 0) {
+		dprintf("R5 out of memory: no semaphore, the killer does not run\n");
+		return;
+	}
+
+	thread_id thread = spawn_kernel_thread(&r5_oom_killer,
+		"r5 out-of-memory killer", B_URGENT_DISPLAY_PRIORITY, NULL);
+	if (thread < 0) {
+		dprintf("R5 out of memory: the killer does not run\n");
+		return;
+	}
+	resume_thread(thread);
+}
+
+
+status_t
+r5_oom_wait_for_memory(bigtime_t deadline, bool killable, bool failWhenHeld)
+{
+	Thread* thread = thread_get_current_thread();
+	if (killable && (thread->AllPendingSignals() & KILL_SIGNALS) != 0)
+		return B_INTERRUPTED;
+
+	const bigtime_t now = system_time();
+	if (now >= deadline)
+		return B_TIMED_OUT;
+	if (failWhenHeld && r5_oom_memory_held())
+		return B_NO_MEMORY;
+
+	atomic_test_and_set64(&sR5OomFirstRequest, now, 0);
+	if (sR5OomSem >= 0)
+		release_sem_etc(sR5OomSem, 1, B_DO_NOT_RESCHEDULE);
+
+	// lets the low resource handlers free caches, then try again
+	const bigtime_t wait = std::min(deadline - now, kR5OomPollInterval);
+	low_resource(B_KERNEL_RESOURCE_MEMORY, B_PAGE_SIZE, B_RELATIVE_TIMEOUT,
+		(uint32)wait);
+	const bigtime_t minimumWait = std::min(deadline, now + 50000);
+	if (system_time() < minimumWait)
+		snooze_until(minimumWait, B_SYSTEM_TIMEBASE);
+
+	if (killable && (thread->AllPendingSignals() & KILL_SIGNALS) != 0)
+		return B_INTERRUPTED;
+	if (failWhenHeld && r5_oom_memory_held())
+		return B_NO_MEMORY;
+	return B_OK;
+}
+
+
+bool
+r5_oom_closed_team(team_id team, char* name, size_t nameSize,
+	uint64* _memory)
+{
+	if (team < 0)
+		return false;
+
+	MutexLocker locker(sR5OomLock);
+	for (int32 i = 0; i < kR5OomClosedSlots; i++) {
+		if (sR5OomClosed[i].team != team || sR5OomClosed[i].name[0] == '\0')
+			continue;
+		if (name != NULL && nameSize > 0)
+			strlcpy(name, sR5OomClosed[i].name, nameSize);
+		if (_memory != NULL)
+			*_memory = sR5OomClosed[i].memory;
+		return true;
+	}
+	return false;
+}
+
+
+static status_t r5_soft_fault(VMAddressSpace* addressSpace,
+	addr_t originalAddress, bool isWrite, bool isExecute, bool isUser,
+	vm_page** wirePage, bool* _mappingShort);
+
+
+/* SPDX-SnippetEnd */
+
+
 status_t
 vm_page_fault(addr_t address, addr_t faultAddress, bool isWrite, bool isExecute,
 	bool isUser, addr_t* newIP)
@@ -4217,6 +4988,11 @@ vm_page_fault(addr_t address, addr_t faultAddress, bool isWrite, bool isExecute,
 	status_t status = B_OK;
 	*newIP = 0;
 	atomic_add((int32*)&sPageFaults, 1);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	r5_speed_report();
+// SPDX-SnippetEnd
 
 	if (IS_KERNEL_ADDRESS(pageAddress)) {
 		addressSpace = VMAddressSpace::GetKernel();
@@ -4246,10 +5022,51 @@ vm_page_fault(addr_t address, addr_t faultAddress, bool isWrite, bool isExecute,
 			VMPageFaultTracing::PAGE_FAULT_ERROR_NO_ADDRESS_SPACE));
 	}
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+	bool mappingShort = false;
 	if (status == B_OK) {
-		status = vm_soft_fault(addressSpace, pageAddress, isWrite, isExecute,
-			isUser, NULL);
+		status = r5_soft_fault(addressSpace, pageAddress, isWrite, isExecute,
+			isUser, NULL, &mappingShort);
 	}
+/* SPDX-SnippetEnd */
+
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ * Out of memory: wait (at most kR5OomFaultWait) while the out-of-memory
+ * killer frees memory, and try again. This holds for user and kernel
+ * faults; a kernel fault without a fault handler panics only after it.
+ * A user thread that is being killed meanwhile just leaves: no SIGSEGV,
+ * so no crash report for a team the killer closed.
+ */
+	if (status == B_NO_MEMORY) {
+		const bigtime_t deadline = system_time() + kR5OomFaultWait;
+		while (status == B_NO_MEMORY) {
+			// While a protected team holds the memory, only a fault on memory
+			// the program did not reserve (a stack, MAP_NORESERVE) fails early;
+			// a short page-mapping object is the system's own reserve and
+			// keeps waiting.
+			status_t waitStatus = r5_oom_wait_for_memory(deadline, isUser,
+				isUser && !mappingShort);
+			if (waitStatus != B_OK) {
+				if (waitStatus == B_INTERRUPTED)
+					status = B_INTERRUPTED;
+				break;
+			}
+			mappingShort = false;
+			status = r5_soft_fault(addressSpace, pageAddress, isWrite,
+				isExecute, isUser, NULL, &mappingShort);
+		}
+	}
+
+	if (status == B_INTERRUPTED && isUser) {
+		// the kill signal is handled on the way back to user space
+		status = B_OK;
+	}
+/* SPDX-SnippetEnd */
 
 	if (status < B_OK) {
 		if (!isUser) {
@@ -4467,6 +5284,11 @@ fault_get_page(PageFaultContext& context)
 			cache->MarkPageUnbusy(page);
 
 			DEBUG_PAGE_ACCESS_END(page);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			r5_speed_count_fault(&sR5DiskFaults);
+			// SPDX-SnippetEnd
 
 			// Since we needed to unlock everything temporarily, the area
 			// situation might have changed. So we need to restart the whole
@@ -4496,6 +5318,11 @@ fault_get_page(PageFaultContext& context)
 		// insert the new page into our cache
 		cache->InsertPage(page, context.cacheOffset);
 		context.pageAllocated = true;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		r5_speed_count_fault(&sR5ZeroFaults);
+		// SPDX-SnippetEnd
 	} else if (page->Cache() != context.topCache && context.isWrite) {
 		// We have a page that has the data we want, but in the wrong cache
 		// object so we need to copy it and stick it into the top cache.
@@ -4523,6 +5350,11 @@ fault_get_page(PageFaultContext& context)
 		// insert the new page into our cache
 		context.topCache->InsertPage(page, context.cacheOffset);
 		context.pageAllocated = true;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		r5_speed_count_fault(&sR5CowFaults);
+		// SPDX-SnippetEnd
 	} else
 		DEBUG_PAGE_ACCESS_START(page);
 
@@ -4542,9 +5374,18 @@ fault_get_page(PageFaultContext& context)
 		via this parameter.
 	\return \c B_OK on success, another error code otherwise.
 */
-status_t
-vm_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
-	bool isWrite, bool isExecute, bool isUser, vm_page** wirePage)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ * r5_soft_fault() is vm_soft_fault() with one more result: _mappingShort
+ * says that a B_NO_MEMORY came from the page-mapping objects (the system's
+ * own reserve), not from the program's memory (vm_page_fault()).
+ */
+static status_t
+r5_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
+	bool isWrite, bool isExecute, bool isUser, vm_page** wirePage,
+	bool* _mappingShort)
+/* SPDX-SnippetEnd */
 {
 	FTRACE(("vm_soft_fault: thid 0x%" B_PRIx32 " address 0x%" B_PRIxADDR ", "
 		"isWrite %d, isUser %d\n", thread_get_current_thread_id(),
@@ -4563,9 +5404,28 @@ vm_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
 	size_t reservePages = 2 + context.map->MaxPagesNeededToMap(originalAddress,
 		originalAddress);
 	context.addressSpaceLocker.Unlock();
-	vm_page_reserve_pages(&context.reservation, reservePages,
-		addressSpace == VMAddressSpace::Kernel()
-			? VM_PRIORITY_SYSTEM : VM_PRIORITY_USER);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ * A fault in a team's address space that can give up (a user fault, a
+ * caught user copy, or a caller that wires pages) stops waiting for pages
+ * when its thread is being killed, so a team the out-of-memory killer
+ * closed can exit (docs/KERNEL.md, "Out of memory").
+ */
+	const bool killable = addressSpace != VMAddressSpace::Kernel()
+		&& (isUser || wirePage != NULL
+			|| thread_get_current_thread()->fault_handler != NULL);
+	if (killable) {
+		if (r5_vm_page_reserve_pages_killable(&context.reservation,
+				reservePages, VM_PRIORITY_USER) != B_OK) {
+			return B_INTERRUPTED;
+		}
+	} else {
+		vm_page_reserve_pages(&context.reservation, reservePages,
+			addressSpace == VMAddressSpace::Kernel()
+				? VM_PRIORITY_SYSTEM : VM_PRIORITY_USER);
+	}
+/* SPDX-SnippetEnd */
 
 #ifdef TRACE_FAULTS
 	const bool logFaults = true;
@@ -4754,18 +5614,47 @@ vm_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
 				// available.
 				DEBUG_PAGE_ACCESS_END(context.page);
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ * Upstream panics here (f554fbe3e6e). R5 keeps room for the mapping
+ * objects of all physical pages out of user allocations (see
+ * sR5MappingReserve), and when the reserve still fails, it is memory
+ * pressure, not a broken state: return B_NO_MEMORY. vm_page_fault() then
+ * waits for the out-of-memory killer and tries again; a caller that wires
+ * the page waits here, bounded the same way.
+ */
+				const page_num_t pageNumber
+					= context.page->physical_page_number;
+
 				context.UnlockAll();
 
-				if (object_cache_reserve(page_mapping_object_cache_for(
-							context.page->physical_page_number), 1, 0)
-						!= B_OK) {
-					// Apparently the situation is serious. (We ought to have
-					// blocked waiting for pages or failed to reserve memory
-					// before now.)
-					panic("vm_soft_fault: failed to allocate mapping object for page %p",
-						context.page);
+				object_cache* mappingCache
+					= page_mapping_object_cache_for(pageNumber);
+				if (object_cache_reserve(mappingCache, 1, 0) != B_OK) {
 					status = B_NO_MEMORY;
+					if (_mappingShort != NULL)
+						*_mappingShort = true;
+					if (wirePage != NULL) {
+						const bigtime_t deadline
+							= system_time() + kR5OomFaultWait;
+						while (status == B_NO_MEMORY) {
+							status_t waitStatus
+								= r5_oom_wait_for_memory(deadline, killable,
+									false);
+							if (waitStatus != B_OK) {
+								if (waitStatus == B_INTERRUPTED)
+									status = B_INTERRUPTED;
+								break;
+							}
+							if (object_cache_reserve(mappingCache, 1, 0) == B_OK)
+								status = B_OK;
+						}
+						if (status == B_OK)
+							continue;
+					}
 				} else if (wirePage != NULL) {
+/* SPDX-SnippetEnd */
 					// The caller expects us to wire the page. Since
 					// object_cache_reserve() succeeded, we should now be able
 					// to allocate a mapping structure. Restart.
@@ -4791,6 +5680,20 @@ vm_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
 
 	return status;
 }
+
+
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+status_t
+vm_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
+	bool isWrite, bool isExecute, bool isUser, vm_page** wirePage)
+{
+	return r5_soft_fault(addressSpace, originalAddress, isWrite, isExecute,
+		isUser, wirePage, NULL);
+}
+/* SPDX-SnippetEnd */
 
 
 status_t
@@ -4938,15 +5841,28 @@ vm_unreserve_memory_or_swap(uint64 amount)
 #endif
 
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ * Renamed: vm_try_reserve_internal() below counts what it grants.
+ */
 static status_t
-vm_try_reserve_internal(int64& pool, uint32 resource,
+r5_try_reserve_pool(int64& pool, uint32 resource,
 	int64 amount, int priority, bigtime_t absoluteTimeout)
+/* SPDX-SnippetEnd */
 {
 	ASSERT((amount % B_PAGE_SIZE) == 0);
 	ASSERT(priority >= 0 && priority < (int)B_COUNT_OF(kMemoryReserveForPriority));
 	TRACE(("try to reserve %" B_PRIuSIZE " bytes, %" B_PRIdOFF " left\n", amount, pool));
 
-	const size_t reserve = kMemoryReserveForPriority[priority];
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+	size_t reserve = kMemoryReserveForPriority[priority];
+	if (priority == VM_PRIORITY_USER)
+		reserve += sR5MappingReserve;
+/* SPDX-SnippetEnd */
 	const int64 amountPlusReserve = amount + reserve;
 
 	// Try with a read-lock and atomics first, but only if there's more than double
@@ -4971,6 +5887,37 @@ vm_try_reserve_internal(int64& pool, uint32 resource,
 	if (absoluteTimeout <= system_time())
 		return B_NO_MEMORY;
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ * Out of memory: a program's reservation larger than all the killer could
+ * ever free fails at once, without waiting, so a program that asks for a
+ * huge amount never gets another team closed.
+ */
+	const bigtime_t r5WaitStart = system_time();
+	bigtime_t r5WalkTime = 0;
+	if (priority == VM_PRIORITY_USER) {
+		Thread* thread = thread_get_current_thread();
+		writeLocker.Unlock();
+		// while a protected team holds the memory, the killer frees nothing
+		const uint64 freeable = r5_oom_memory_held() ? 0
+			: r5_oom_freeable_memory(thread != NULL && thread->team != NULL
+				? thread->team->id : -1);
+		r5WalkTime = system_time() - r5WaitStart;
+		writeLocker.Lock();
+		const int64 available = std::max(pool - (int64)reserve, (int64)0);
+		if ((uint64)amount > (uint64)available + freeable) {
+			writeLocker.Unlock();
+			dprintf("R5 out of memory: %" B_PRId64 " KB asked for, more than "
+				"could ever be freed (%" B_PRId64 " KB free, %" B_PRIu64 " KB "
+				"in teams that may be closed): refused at once (team list %"
+				B_PRId64 " ms)\n", amount / 1024, available / 1024,
+				freeable / 1024, r5WalkTime / 1000);
+			return B_NO_MEMORY;
+		}
+	}
+/* SPDX-SnippetEnd */
+
 	// loop until we're out of retries or the timeout occurs
 	int32 retries = 3;
 	do {
@@ -4991,8 +5938,73 @@ vm_try_reserve_internal(int64& pool, uint32 resource,
 		}
 	} while (--retries > 0 && absoluteTimeout > system_time());
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ * Out of memory: a program's reservation (an area created or grown, a
+ * fork) that may wait does not fail after that short wait, but asks the
+ * out-of-memory killer and waits for it like a page fault, at most
+ * kR5OomFaultWait. Otherwise a program that asks for memory while another
+ * fills it gets an error first (in a QEMU run app_server's Lavapipe aborted
+ * on a failed malloc). A thread that is being killed stops waiting. Callers
+ * that may not wait (timeout 0) fail at once, as before.
+ */
+	if (priority == VM_PRIORITY_USER) {
+		Thread* thread = thread_get_current_thread();
+		const bool killable = thread != NULL
+			&& thread->team != team_get_kernel_team();
+		const bigtime_t deadline = system_time() + kR5OomFaultWait;
+		while (true) {
+			writeLocker.Unlock();
+			status_t waitStatus = r5_oom_wait_for_memory(deadline, killable,
+				killable);
+			writeLocker.Lock();
+
+			const bool granted = pool >= amountPlusReserve;
+			if (granted)
+				pool -= amount;
+			if (granted || waitStatus != B_OK) {
+				// one line per reservation that had to wait for the killer
+				writeLocker.Unlock();
+				dprintf("R5 out of memory: a reservation of %" B_PRId64 " KB "
+					"waited %" B_PRId64 " ms (team list %" B_PRId64 " ms): "
+					"%s\n", amount / 1024,
+					(system_time() - r5WaitStart) / 1000, r5WalkTime / 1000,
+					granted ? "granted" : strerror(waitStatus));
+				return granted ? B_OK : B_NO_MEMORY;
+			}
+		}
+	}
+/* SPDX-SnippetEnd */
+
 	return B_NO_MEMORY;
 }
+
+
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ * Out of memory: every reservation granted, by any caller and on any path,
+ * is counted, so the killer can tell memory a close gave back from memory
+ * that was never freed, even when other programs took it at once.
+ */
+static status_t
+vm_try_reserve_internal(int64& pool, uint32 resource,
+	int64 amount, int priority, bigtime_t absoluteTimeout)
+{
+	status_t status = r5_try_reserve_pool(pool, resource, amount, priority,
+		absoluteTimeout);
+	if (status == B_OK) {
+		if (&pool == &sAvailableMemory)
+			atomic_add64(&sR5OomGranted, amount);
+#if ENABLE_SWAP_SUPPORT
+		else if (&pool == &sAvailableMemoryAndSwap)
+			atomic_add64(&sR5OomGrantedSwap, amount);
+#endif
+	}
+	return status;
+}
+/* SPDX-SnippetEnd */
 
 
 status_t
