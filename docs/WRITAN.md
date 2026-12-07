@@ -239,9 +239,11 @@ character.
 - Part g, the Word 97-2003 `.doc` translator, is not in this round.
 - A matrix cut to 1000 rows is one line far taller than a page; Writan
   shows the note, but only the top of the matrix is on the page.
-- Built and run in QEMU on 7 Dec 2026 (`CHANGELOG.md`). Typing inside an
-  equation by hand, ODT equations in Writan and printing an equation were
-  not tested in that run.
+- Built and run in QEMU on 7 Dec 2026 (`CHANGELOG.md`): Insert, Equation
+  and Option-Command-= start an equation with its hint, and typing builds
+  up a/b, x^2 and \alpha. Not tested in that run: the Equation tab's
+  structures and formulas, editing an equation opened from a file, ODT
+  equations made by LibreOffice, and printing an equation.
 
 ## Round 7: contents page numbers, case, symbols, AutoCorrect, columns, floating pictures
 

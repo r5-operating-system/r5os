@@ -75,7 +75,8 @@ for name in equation equation-matrix; do
 	hey application/x-vnd.R5-Writan QUIT >/dev/null 2>&1
 	sleep 1
 	/boot/system/apps/Writan /boot/home/hostile/$name.docx &
-	sleep 5
+	# On a busy host the first window takes more than 5 s to draw.
+	sleep 12
 	echo "writan: shot $name" > /dev/dprintf
 	sleep 2
 done
@@ -99,7 +100,7 @@ sleep 1
 echo "writan: key esc" > /dev/dprintf
 sleep 1
 hey application/x-vnd.R5-Writan 'qieq' Window 0 > /dev/dprintf 2>&1
-sleep 2
+sleep 5
 echo "writan: shot equation-insert" > /dev/dprintf
 sleep 1
 echo "writan: key a" > /dev/dprintf
@@ -138,6 +139,25 @@ echo "writan: key spc" > /dev/dprintf
 sleep 0.3
 sleep 5
 echo "writan: shot equation-typed" > /dev/dprintf
+sleep 2
+# Escape leaves the equation; on a new line Option-Command-= starts a
+# second one, and y^3 goes into it. The side panel changes tab on each
+# step; on a busy host that takes seconds.
+echo "writan: key esc" > /dev/dprintf
+sleep 3
+echo "writan: key ret" > /dev/dprintf
+sleep 2
+echo "writan: key meta_l+alt+equal" > /dev/dprintf
+sleep 4
+echo "writan: key y" > /dev/dprintf
+sleep 0.3
+echo "writan: key shift+6" > /dev/dprintf
+sleep 0.3
+echo "writan: key 3" > /dev/dprintf
+sleep 0.3
+echo "writan: key spc" > /dev/dprintf
+sleep 8
+echo "writan: shot equation-shortcut" > /dev/dprintf
 sleep 2
 
 if [ -f /boot/home/hostile/word.docx ]; then

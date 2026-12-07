@@ -42,6 +42,8 @@
 
 #include <math.h>
 
+#include "EquationEdit.h"
+
 
 using namespace BDocumentKit;
 
@@ -463,6 +465,53 @@ static document_extent caret_range(const document_location& where);
 // Round 8: Insert > Equation in a new document puts an empty equation at
 // the caret, as one edit.
 static bool
+check_equation_typing()
+{
+	// The steps of PageView::_TypeInEquation(): Space builds up the text
+	// before the caret, and a structure built before stays as it is when
+	// the text after it builds up (round 8: x^2 went into a/b).
+	namespace EquationTree = BDocumentKit::EquationTree;
+	using EquationTree::Position;
+	EquationTree::Arg math;
+	Position position;
+	std::u32string typed = EquationTree::FromUTF8("a/b  x^2  \\alpha ");
+	for (char32_t c : typed) {
+		if (c == U' ') {
+			bool changed = false;
+			Position out;
+			if (EquationTree::AutoCorrect(math, position, out)) {
+				position = out;
+				changed = true;
+			}
+			bool waits = changed && EquationTree::NaryBefore(math, position);
+			bool builtBefore = EquationTree::NaryNodeBefore(math, position);
+			if (!waits && EquationTree::BuildUp(math, position, out)) {
+				position = builtBefore
+					? out : EquationTree::IntoEmptyOperand(math, out);
+				changed = true;
+			}
+			if (changed)
+				continue;
+		}
+		position = EquationTree::InsertText(math, position,
+			std::u32string(1, c), false);
+	}
+	// a/b, then x², then α, side by side.
+	std::string linear = EquationTree::ToUTF8(EquationTree::ToLinear(math));
+	if (math.size() != 3 || math[0].kind != EquationTree::kFraction
+		|| math[1].kind != EquationTree::kScripts
+		|| math[1].scripts != EquationTree::kSup
+		|| math[2].kind != EquationTree::kRun
+		|| math[2].run.text != U"α") {
+		printf("FAIL equation typing: %s\n", linear.c_str());
+		return false;
+	}
+	printf("ok equation typing (%s)\n", linear.c_str());
+	return true;
+}
+
+
+static bool
 check_insert_equation()
 {
 	page_setup setup;
@@ -485,6 +534,19 @@ check_insert_equation()
 		|| document.GetEquation(id, NULL) != B_OK) {
 		printf("FAIL insert equation: id %ld, %ld equations\n", (long)id,
 			(long)document.CountEquations());
+		return false;
+	}
+	// The field is in the text, and the caret stands after it: Writan
+	// opens the new equation from there.
+	const BParagraph* paragraph = document.ParagraphAt(0, 0);
+	const document_extent& after = history.UndoEdit()->ExtentAfter();
+	if (paragraph == NULL || paragraph->Length() != 3
+		|| paragraph->AttributesAt(3).field != B_FIELD_EQUATION
+		|| paragraph->AttributesAt(3).field_target != id
+		|| after.end.offset != 3 || after.end.block != 0) {
+		printf("FAIL insert equation: length %ld, caret %ld\n",
+			paragraph != NULL ? (long)paragraph->Length() : -1L,
+			(long)after.end.offset);
 		return false;
 	}
 	printf("ok insert equation\n");
@@ -1101,6 +1163,8 @@ main(int argc, char** argv)
 			ok = false;
 	}
 	if (!check_insert_equation())
+		ok = false;
+	if (!check_equation_typing())
 		ok = false;
 	BPath equation(dir, "equation.docx");
 	if (!check_equation(equation.Path(), "equation.docx"))

@@ -360,7 +360,8 @@ struct BDocumentEdit::Impl {
 									const document_extent& range,
 									const char* text,
 									const character_attributes& attributes,
-									document_edit_kind kind);
+									document_edit_kind kind,
+									const BEquation* equation = NULL);
 	static	BDocumentEdit*		_ReplaceRange(const BDocument* document,
 									const document_extent& range,
 									const BDocument* fragment,
@@ -1370,7 +1371,8 @@ BDocumentEdit::Impl::InsertText(const BDocument* document,
 /*static*/ BDocumentEdit*
 BDocumentEdit::Impl::_InsertText(const BDocument* document,
 	const document_extent& _range, const char* text,
-	const character_attributes& attributes, document_edit_kind kind)
+	const character_attributes& attributes, document_edit_kind kind,
+	const BEquation* equation)
 {
 	document_extent range = ordered(_range);
 	if (text == NULL || (!valid_range(document, range)
@@ -1400,6 +1402,15 @@ BDocumentEdit::Impl::_InsertText(const BDocument* document,
 	BParagraph* paragraph = fragment.ParagraphAt(0, 0);
 	if (section == NULL || paragraph == NULL)
 		return NULL;
+	// An equation goes in as part of the fragment, so that the paste below
+	// copies it into the document like a pasted one; a field that names
+	// an equation the fragment does not have is dropped there.
+	character_attributes look = attributes;
+	if (equation != NULL) {
+		look.field_target = fragment.AddEquation(*equation);
+		if (look.field_target == 0)
+			return NULL;
+	}
 	// A range across sections may start or end on a table or a picture:
 	// then there is no paragraph to take from, and the new text has the
 	// fragment's own (default) paragraph.
@@ -1421,7 +1432,7 @@ BDocumentEdit::Impl::_InsertText(const BDocument* document,
 	while (true) {
 		const char* newline = strchr(start, '\n');
 		int32 length = newline != NULL ? newline - start : strlen(start);
-		paragraph->InsertText(paragraph->Length(), start, length, attributes);
+		paragraph->InsertText(paragraph->Length(), start, length, look);
 		if (newline == NULL)
 			break;
 		paragraph = new(kCountedNoThrow) BParagraph(attributes);
@@ -3879,29 +3890,40 @@ BDocumentEdit::Impl::InsertEquation(const BDocument* document,
 {
 	if (!valid_range(document, ordered(range)))
 		return NULL;
-	BDocument* changed = shared_copy(document);
-	if (changed == NULL)
-		return NULL;
-	int32 id = 0;
-	if (changed->_CopyShared(*document) == B_OK)
-		id = changed->AddEquation(equation);
-	if (id == 0) {
+	// The text takes no tracked change from the caret, as in InsertText().
+	character_attributes c = attributes;
+	c.change = 0;
+	c.field = B_FIELD_EQUATION;
+	c.field_target = 0;
+	c.field_form = 0;
+	c.link = 0;
+	BDocumentEdit* edit = _InsertText(document, range, "\xef\xbf\xbc", c,
+		B_EDIT_INSERT, &equation);
+	if (edit == NULL) {
 		// Check of round 8, N43: past kMaxEquations or kMaxKeptBytes, or
 		// out of memory: the caller is told so.
-		delete changed;
 		count_no_memory();
 		return NULL;
 	}
-	character_attributes c = attributes;
-	c.field = B_FIELD_EQUATION;
-	c.field_target = id;
-	c.field_form = 0;
-	c.link = 0;
-	BDocumentEdit* edit = Join(_SharedEdit(document, changed, range),
-		InsertText(document, range, "\xef\xbf\xbc", c, B_EDIT_INSERT));
-	delete changed;
-	if (edit == NULL)
+	// The equation's ID in the document: the field just before the caret.
+	int32 id = 0;
+	const Data* data = edit->fData;
+	int32 index = position_block(data->selectionAfter.end) - data->first;
+	if (index >= 0 && index < (int32)data->after.size()
+		&& data->after[index]->Kind() == B_PARAGRAPH_BLOCK) {
+		const BParagraph* p = static_cast<const BParagraph*>(
+			data->after[index]);
+		const character_attributes& field
+			= p->AttributesAt(data->selectionAfter.end.offset);
+		if (field.field == B_FIELD_EQUATION)
+			id = field.field_target;
+	}
+	if (id == 0) {
+		// The copy into the document failed (kMaxEquations).
+		delete edit;
+		count_no_memory();
 		return NULL;
+	}
 	edit->fData->kind = B_EDIT_INSERT;
 	if (_id != NULL)
 		*_id = id;

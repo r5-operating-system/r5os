@@ -672,7 +672,10 @@ lin_arg(const Arg& a, std::u32string& s, size_t depth)
 		lin_node(n, s, depth + 1);
 		// A bare script or limit ends at a space: a letter, digit or period
 		// after it is its own item.
-		if ((n.kind == kScripts && n.scripts != kPre) || n.kind == kLimit) {
+		// Round 8: so does any structure that ends in a bare operand (a
+		// fraction's denominator, a root, a sum, a function's argument), or
+		// typing after it builds it up again with the next letter inside.
+		if (n.kind != kRun) {
 			bool endsBare = !s.empty()
 				&& (is_alphanumeric(s.back()) || s.back() == '.');
 			if (!endsBare)
