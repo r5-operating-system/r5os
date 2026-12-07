@@ -386,7 +386,7 @@ if disk vol2; then
 	shot fo-two-disks-query
 	note "F3 trash: $($tc select f3q "$dk/tz1.txt" /boot/home/mnt/vol2/home/Desktop/tz2.txt) $($tc trash f3q)"
 	sleep 6
-	note "F3 after trash: boot Desktop $(ls "$dk" | grep tz | tr '\n' ' ')(want none); vol2 Desktop $(ls /boot/home/mnt/vol2/home/Desktop | grep tz | tr '\n' ' ')(want none); vol2 Trash $(ls /boot/home/mnt/vol2/home/Desktop/Trash 2> /dev/null | tr '\n' ' ')(want tz2.txt)"
+	note "F3 after trash: boot Desktop $(ls "$dk" | grep tz | tr '\n' ' ')(want none); vol2 Desktop $(ls /boot/home/mnt/vol2/home/Desktop | grep tz | tr '\n' ' ')(want none); vol2 Trash $(ls /boot/home/mnt/vol2/trash 2> /dev/null | tr '\n' ' ')(want tz2.txt); boot Trash $(ls "$trash" | grep tz | tr '\n' ' ')(want tz1.txt and the decoy tz2.txt, no tz2.txt copy)"
 	note "F3 undo: $($tc undo f3q)"; sleep 8
 	note "F3 $(show "$dk/tz1.txt") (want boot) $(show /boot/home/mnt/vol2/home/Desktop/tz2.txt) (want vol2)"
 	note "F3 $(show "$trash/tz2.txt") (want decoy, still in the boot Trash)"
