@@ -873,26 +873,7 @@ r5_admin_new_input_filter()
 bool
 r5_admin_valid_login_name(const char* name)
 {
-	if (name == NULL || name[0] == '\0' || strlen(name) > 31)
-		return false;
-	if (!islower((unsigned char)name[0]) && name[0] != '_')
-		return false;
-	for (const char* c = name; *c != '\0'; c++) {
-		unsigned char ch = (unsigned char)*c;
-		if (!(ch < 0x80 && (islower(ch) || isdigit(ch))) && ch != '_'
-			&& ch != '-')
-			return false;
-	}
-	// The union of the lists the installer, sudo_server, Settings and Sign in
-	// had before (lead review, 7 Dec 2026): "admin" is the group of the
-	// administrators and "user" the administrator of the image.
-	static const char* const kReserved[] = { "root", "sshd", "ftp",
-		"nobody", "guest", "shared", "admin", "user" };
-	for (size_t i = 0; i < sizeof(kReserved) / sizeof(kReserved[0]); i++) {
-		if (strcmp(name, kReserved[i]) == 0)
-			return false;
-	}
-	return true;
+	return r5_admin_check_login_name(name) == B_OK;
 }
 
 
@@ -932,4 +913,30 @@ r5_admin_valid_real_name(const char* realName)
 		return false;
 	return strchr(realName, ':') == NULL && strchr(realName, '\n') == NULL
 		&& strchr(realName, '\r') == NULL;
+}
+
+
+status_t
+r5_admin_check_login_name(const char* name)
+{
+	if (name == NULL || name[0] == '\0' || strlen(name) > 31)
+		return B_BAD_VALUE;
+	if (!islower((unsigned char)name[0]) && name[0] != '_')
+		return B_BAD_VALUE;
+	for (const char* c = name; *c != '\0'; c++) {
+		unsigned char ch = (unsigned char)*c;
+		if (!(ch < 0x80 && (islower(ch) || isdigit(ch))) && ch != '_'
+			&& ch != '-')
+			return B_BAD_VALUE;
+	}
+	// The union of the lists the installer, sudo_server, Settings and Sign in
+	// had before (lead review, 7 Dec 2026): "admin" is the group of the
+	// administrators and "user" the administrator of the image.
+	static const char* const kReserved[] = { "root", "sshd", "ftp",
+		"nobody", "guest", "shared", "admin", "user" };
+	for (size_t i = 0; i < sizeof(kReserved) / sizeof(kReserved[0]); i++) {
+		if (strcmp(name, kReserved[i]) == 0)
+			return B_NAME_IN_USE;
+	}
+	return B_OK;
 }

@@ -471,6 +471,125 @@ private:
 };
 
 
+/*!	Parameters on one log line: a disk system's parameters end in "\n".
+*/
+static BString
+r5_log_parameters(const char* parameters)
+{
+	BString line(parameters != NULL ? parameters : "");
+	line.ReplaceAll("\n", " ");
+	line.Trim();
+	return line;
+}
+
+
+/*!	A new partition as DriveSetup creates one (MainWindow::_Create()): in
+	a modification session of its own, after ValidateCreateChild(), with
+	empty parameters, committed before its file system is made. \a offset
+	and \a size come back as the partition map placed them; a partition
+	smaller than \a minimum is refused before anything is written.
+	\a changed becomes true once the partition map is written.
+*/
+static status_t
+r5_create_partition(BDiskDevice& device, const char* step, off_t& offset,
+	off_t& size, off_t minimum, const char* type, const char* name,
+	partition_id& id, bool& changed)
+{
+	id = -1;
+	R5ModificationScope scope(device);
+	status_t status = scope.InitCheck();
+	if (status != B_OK) {
+		install_log("%s: PrepareModifications: %s", step, strerror(status));
+		return status;
+	}
+
+	off_t validatedOffset = offset;
+	off_t validatedSize = size;
+	BString validatedName(name);
+	status = device.ValidateCreateChild(&validatedOffset, &validatedSize,
+		type, &validatedName, "");
+	install_log("%s: ValidateCreateChild(\"%s\", \"%s\", %" B_PRIdOFF
+		", %" B_PRIdOFF ") gives %" B_PRIdOFF ", %" B_PRIdOFF ": %s", step,
+		type, name, offset, size, validatedOffset, validatedSize,
+		strerror(status));
+	if (status != B_OK)
+		return status;
+	if (validatedSize < minimum) {
+		install_log("%s: refused, %" B_PRIdOFF " bytes is too small", step,
+			validatedSize);
+		return B_DEVICE_FULL;
+	}
+
+	status = device.CreateChild(validatedOffset, validatedSize, type,
+		validatedName.String(), "");
+	if (status != B_OK) {
+		install_log("%s: CreateChild: %s", step, strerror(status));
+		return status;
+	}
+	status = scope.Commit();
+	install_log("%s: commit create: %s", step, strerror(status));
+	if (status != B_OK)
+		return status;
+	changed = true;
+
+	device.Update();
+	for (int32 i = 0; i < device.CountChildren(); i++) {
+		if (device.ChildAt(i)->Offset() == validatedOffset)
+			id = device.ChildAt(i)->ID();
+	}
+	offset = validatedOffset;
+	size = validatedSize;
+	install_log("%s: partition %" B_PRId32, step, id);
+	return id >= 0 ? B_OK : B_ENTRY_NOT_FOUND;
+}
+
+
+/*!	A file system as DriveSetup makes one (MainWindow::_Initialize()): in
+	a modification session of its own, after ValidateInitialize(), with the
+	name that check gives back.
+*/
+static status_t
+r5_initialize_partition(BDiskDevice& device, const char* step,
+	partition_id id, const char* diskSystem, const char* name,
+	const char* parameters)
+{
+	R5ModificationScope scope(device);
+	status_t status = scope.InitCheck();
+	if (status != B_OK) {
+		install_log("%s: PrepareModifications: %s", step, strerror(status));
+		return status;
+	}
+	BPartition* partition = device.FindDescendant(id);
+	if (partition == NULL) {
+		install_log("%s: partition %" B_PRId32 " not found", step, id);
+		return B_ENTRY_NOT_FOUND;
+	}
+
+	BString validatedName(name);
+	status = partition->ValidateInitialize(diskSystem, &validatedName,
+		parameters);
+	install_log("%s: ValidateInitialize(\"%s\", \"%s\", \"%s\") gives "
+		"\"%s\": %s", step, diskSystem, name,
+		r5_log_parameters(parameters).String(), validatedName.String(),
+		strerror(status));
+	if (status != B_OK)
+		return status;
+
+	status = partition->Initialize(diskSystem, validatedName.String(),
+		parameters);
+	if (status != B_OK) {
+		install_log("%s: Initialize: %s", step, strerror(status));
+		return status;
+	}
+	status = scope.Commit();
+	install_log("%s: commit initialize: %s", step, strerror(status));
+	if (status != B_OK)
+		return status;
+	device.Update();
+	return B_OK;
+}
+
+
 void
 WorkerThread::StartR5Install(const BMessage& choices)
 {
@@ -634,7 +753,8 @@ WorkerThread::_PrepareWholeDisk(partition_id deviceID, off_t minimum,
 			install_log("Erase: PrepareModifications: %s", strerror(status));
 			return status;
 		}
-		if (device.ContentType() != NULL) {
+		bool hadMap = device.ContentType() != NULL;
+		if (hadMap) {
 			status = device.Uninitialize();
 			if (status != B_OK) {
 				install_log("Erase: Uninitialize: %s", strerror(status));
@@ -646,104 +766,75 @@ WorkerThread::_PrepareWholeDisk(partition_id deviceID, off_t minimum,
 			install_log("Erase: Initialize GPT: %s", strerror(status));
 			return status;
 		}
-		// From here on the disk is changed, also when the commit fails
-		// halfway.
-		changed = true;
+		// A disk with a partition map is changed when the commit fails
+		// halfway (the old map is removed first); an empty disk only once
+		// the new map is written.
+		if (hadMap)
+			changed = true;
 		status = scope.Commit();
-		if (status != B_OK) {
-			install_log("Erase: commit GPT: %s", strerror(status));
+		install_log("Erase: commit GPT: %s", strerror(status));
+		if (status != B_OK)
 			return status;
-		}
+		changed = true;
 	}
 	device.Update();
 
-	// 2. The EFI partition and BFS on the rest.
-	off_t efiOffset = 0;
-	off_t bfsOffset = 0;
+	// 2. The EFI partition and BFS on the rest. Each partition and each
+	// file system is made and committed on its own, as DriveSetup does;
+	// the four together in one commit failed with "Invalid Argument" on
+	// an empty disk (QEMU, 7 Dec 2026).
+	off_t spaceOffset = 0;
+	off_t spaceSize = 0;
 	{
 		R5ModificationScope scope(device);
-		if ((status = scope.InitCheck()) != B_OK)
+		if ((status = scope.InitCheck()) != B_OK) {
+			install_log("Erase: PrepareModifications: %s", strerror(status));
 			return status;
+		}
 		BPartitioningInfo info;
 		status = device.GetPartitioningInfo(&info);
-		off_t spaceOffset = 0;
-		off_t spaceSize = 0;
 		if (status == B_OK)
 			status = info.GetPartitionableSpaceAt(0, &spaceOffset, &spaceSize);
-		if (status != B_OK) {
-			install_log("Erase: no free space after the partition map: %s",
-				strerror(status));
+		install_log("Erase: free space %" B_PRIdOFF ", %" B_PRIdOFF
+			" bytes: %s", spaceOffset, spaceSize, strerror(status));
+		if (status != B_OK)
 			return status;
-		}
-
-		// Both partitions start on a 1 MiB boundary, as Windows and Linux
-		// align them; Haiku's GPT module only aligns to 4 KiB.
-		efiOffset = install_align_up(spaceOffset);
-		off_t efiSize = kR5EFISize;
-		BString efiName("EFI");
-		status = device.ValidateCreateChild(&efiOffset, &efiSize, kInstallEFIType,
-			&efiName, NULL);
-		BPartition* efi = NULL;
-		if (status == B_OK) {
-			status = device.CreateChild(efiOffset, efiSize, kInstallEFIType,
-				efiName.String(), NULL, &efi);
-		}
-		if (status == B_OK)
-			status = efi->Initialize(kPartitionTypeFAT32, "EFI",
-				kR5FATParameters);
-		if (status != B_OK) {
-			install_log("Erase: EFI partition: %s", strerror(status));
-			return status;
-		}
-
-		bfsOffset = install_align_up(efiOffset + efiSize);
-		off_t bfsEnd = (spaceOffset + spaceSize) / kR5Alignment * kR5Alignment;
-		off_t bfsSize = bfsEnd - bfsOffset;
-		if (bfsSize < minimum - efiSize) {
-			install_log("Erase: refused, %" B_PRIdOFF " bytes left for R5",
-				bfsSize);
-			return B_DEVICE_FULL;
-		}
-		BString bfsName(kR5VolumeName);
-		status = device.ValidateCreateChild(&bfsOffset, &bfsSize, kPartitionTypeBFS,
-			&bfsName, NULL);
-		// The partition map may move or shrink the partition.
-		if (status == B_OK && bfsSize < minimum - efiSize) {
-			install_log("Erase: refused, %" B_PRIdOFF " bytes left for R5 "
-				"after the partition map's check", bfsSize);
-			return B_DEVICE_FULL;
-		}
-		BPartition* bfs = NULL;
-		if (status == B_OK) {
-			status = device.CreateChild(bfsOffset, bfsSize, kPartitionTypeBFS,
-				bfsName.String(), NULL, &bfs);
-		}
-		if (status == B_OK)
-			status = bfs->Initialize(kPartitionTypeBFS, kR5VolumeName,
-				kR5BFSParameters);
-		if (status != B_OK) {
-			install_log("Erase: BFS partition: %s", strerror(status));
-			return status;
-		}
-		status = scope.Commit();
-		if (status != B_OK) {
-			install_log("Erase: commit partitions: %s", strerror(status));
-			return status;
-		}
 	}
-	device.Update();
 
-	// The IDs of new partitions are read back by their place on the disk.
-	for (int32 i = 0; i < device.CountChildren(); i++) {
-		BPartition* child = device.ChildAt(i);
-		if (child->Offset() == efiOffset)
-			efiID = child->ID();
-		else if (child->Offset() == bfsOffset)
-			bfsID = child->ID();
+	// Both partitions start on a 1 MiB boundary, as Windows and Linux
+	// align them; Haiku's GPT module only aligns to 4 KiB.
+	off_t efiOffset = install_align_up(spaceOffset);
+	off_t efiSize = kR5EFISize;
+	status = r5_create_partition(device, "Erase: EFI partition", efiOffset,
+		efiSize, 0, kInstallEFIType, "EFI", efiID, changed);
+	if (status != B_OK)
+		return status;
+	status = r5_initialize_partition(device, "Erase: EFI partition", efiID,
+		kPartitionTypeFAT32, "EFI", kR5FATParameters);
+	if (status != B_OK)
+		return status;
+
+	off_t bfsOffset = install_align_up(efiOffset + efiSize);
+	off_t bfsEnd = (spaceOffset + spaceSize) / kR5Alignment * kR5Alignment;
+	off_t bfsSize = bfsEnd - bfsOffset;
+	if (bfsSize < minimum - efiSize) {
+		install_log("Erase: refused, %" B_PRIdOFF " bytes left for R5",
+			bfsSize);
+		return B_DEVICE_FULL;
 	}
+	status = r5_create_partition(device, "Erase: R5 partition", bfsOffset,
+		bfsSize, minimum - efiSize, kPartitionTypeBFS, kR5VolumeName, bfsID,
+		changed);
+	if (status != B_OK)
+		return status;
+	status = r5_initialize_partition(device, "Erase: R5 partition", bfsID,
+		kPartitionTypeBFS, kR5VolumeName, kR5BFSParameters);
+	if (status != B_OK)
+		return status;
+
 	install_log("Erase: done, EFI %" B_PRId32 ", BFS %" B_PRId32, efiID,
 		bfsID);
-	return bfsID >= 0 ? B_OK : B_ENTRY_NOT_FOUND;
+	return B_OK;
 }
 
 
@@ -821,31 +912,33 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 			if (partition == NULL || !install_partition_usable(partition))
 				return B_ENTRY_NOT_FOUND;
 		}
-		R5ModificationScope scope(device);
-		if ((status = scope.InitCheck()) != B_OK)
-			return status;
 		// An empty partition of another type gets the BFS type first, so
-		// that the boot loader finds it.
+		// that the boot loader finds it; a commit of its own, as
+		// DriveSetup changes a type.
 		if (partition->Type() == NULL
 			|| strcmp(partition->Type(), kPartitionTypeBFS) != 0) {
-			status = partition->SetType(kPartitionTypeBFS);
-			if (status != B_OK) {
-				install_log("Partition: set type: %s", strerror(status));
+			R5ModificationScope scope(device);
+			if ((status = scope.InitCheck()) != B_OK)
 				return status;
-			}
+			partition = device.FindDescendant(id);
+			if (partition == NULL)
+				return B_ENTRY_NOT_FOUND;
+			status = partition->SetType(kPartitionTypeBFS);
+			if (status == B_OK)
+				status = scope.Commit();
+			if (status == B_OK)
+				changed = true;
+			install_log("Partition: set type: %s", strerror(status));
+			if (status != B_OK)
+				return status;
+			device.Update();
 		}
-		status = partition->Initialize(kPartitionTypeBFS, kR5VolumeName,
-			kR5BFSParameters);
-		if (status != B_OK) {
-			install_log("Partition: Initialize BFS: %s", strerror(status));
-			return status;
-		}
+		// Initializing can write part of the file system before it fails.
 		changed = true;
-		status = scope.Commit();
-		if (status != B_OK) {
-			install_log("Partition: commit: %s", strerror(status));
+		status = r5_initialize_partition(device, "Partition", id,
+			kPartitionTypeBFS, kR5VolumeName, kR5BFSParameters);
+		if (status != B_OK)
 			return status;
-		}
 		bfsID = id;
 	} else if (mode == R5_INSTALL_FREE_SPACE) {
 		off_t offset = choices.GetInt64("offset", -1);
@@ -861,43 +954,16 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 				size);
 			return B_DEVICE_FULL;
 		}
-		R5ModificationScope scope(device);
-		if ((status = scope.InitCheck()) != B_OK)
+		status = r5_create_partition(device, "Free space", offset, size,
+			minimum, kPartitionTypeBFS, kR5VolumeName, bfsID, changed);
+		if (status != B_OK)
 			return status;
-		BString name(kR5VolumeName);
-		status = device.ValidateCreateChild(&offset, &size, kPartitionTypeBFS, &name,
-			NULL);
-		// The partition map may move or shrink the partition.
-		if (status == B_OK && size < minimum) {
-			install_log("Free space: refused, %" B_PRIdOFF " bytes after the "
-				"partition map's check", size);
-			return B_DEVICE_FULL;
-		}
-		BPartition* bfs = NULL;
-		if (status == B_OK) {
-			status = device.CreateChild(offset, size, kPartitionTypeBFS,
-				name.String(), NULL, &bfs);
-		}
-		if (status == B_OK)
-			status = bfs->Initialize(kPartitionTypeBFS, kR5VolumeName,
-				kR5BFSParameters);
-		if (status != B_OK) {
-			install_log("Free space: new partition: %s", strerror(status));
-			return status;
-		}
+		// Initializing can write part of the file system before it fails.
 		changed = true;
-		status = scope.Commit();
-		if (status != B_OK) {
-			install_log("Free space: commit: %s", strerror(status));
+		status = r5_initialize_partition(device, "Free space", bfsID,
+			kPartitionTypeBFS, kR5VolumeName, kR5BFSParameters);
+		if (status != B_OK)
 			return status;
-		}
-		device.Update();
-		for (int32 i = 0; i < device.CountChildren(); i++) {
-			if (device.ChildAt(i)->Offset() == offset)
-				bfsID = device.ChildAt(i)->ID();
-		}
-		if (bfsID < 0)
-			return B_ENTRY_NOT_FOUND;
 	} else
 		return B_BAD_VALUE;
 

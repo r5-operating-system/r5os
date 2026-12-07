@@ -389,20 +389,35 @@ InstallWindow::_BuildAccount()
 		.AddStrut(install_px(4))
 		.Add(fStrengthHint);
 
+	// Why a username is refused, in the style of the strength hint
+	// (owner, 7 Dec 2026): the reason comes from libr5admin.
+	fUsernameHint = small_text("usernameHint", "");
+	fUsernameHint->Hide();
+	BView* usernameColumn = new BView("usernameColumn", 0);
+	BLayoutBuilder::Group<>(usernameColumn, B_VERTICAL, 0)
+		.Add(fUsernameField)
+		.AddStrut(install_px(4))
+		.Add(fUsernameHint);
+
 	BGridView* form = new BGridView(install_px(14), install_px(12));
 	BGridLayout* grid = form->GridLayout();
 	grid->AddView(form_label(B_TRANSLATE("Your name")), 0, 0);
 	grid->AddView(fNameField, 1, 0);
-	grid->AddView(form_label(B_TRANSLATE("Username")), 0, 1);
-	grid->AddView(fUsernameField, 1, 1);
+	BStringView* usernameLabel = form_label(B_TRANSLATE("Username"));
+	grid->AddView(usernameLabel, 0, 1);
+	grid->AddView(usernameColumn, 1, 1);
 	BStringView* passwordLabel = form_label(B_TRANSLATE("Password"));
 	grid->AddView(passwordLabel, 0, 2);
 	grid->AddView(passwordColumn, 1, 2);
 	grid->AddView(form_label(B_TRANSLATE("Confirm password")), 0, 3);
 	grid->AddView(fConfirmField, 1, 3);
 	grid->SetColumnWeight(1, 1.0f);
-	// The password label stands level with its field, not with the
-	// column under it.
+	// The username and password labels stand level with their fields,
+	// not with the hint under them.
+	grid->SetMinRowHeight(1, fieldHeight);
+	usernameLabel->SetExplicitAlignment(
+		BAlignment(B_ALIGN_RIGHT, B_ALIGN_TOP));
+	usernameLabel->SetExplicitMinSize(BSize(install_px(150), fieldHeight));
 	grid->SetMinRowHeight(2, fieldHeight);
 	passwordLabel->SetExplicitAlignment(
 		BAlignment(B_ALIGN_RIGHT, B_ALIGN_TOP));
@@ -1068,6 +1083,7 @@ InstallWindow::_NameChanged()
 		BString suggestion = suggest_username(fNameField->Text());
 		fUsernameField->SetText(suggestion.String());
 	}
+	_UpdateUsernameHint();
 	_UpdateNextButton();
 }
 
@@ -1081,7 +1097,34 @@ InstallWindow::_UsernameChanged()
 		fUsernameEdited = true;
 	if (strlen(fUsernameField->Text()) == 0)
 		fUsernameEdited = false;
+	_UpdateUsernameHint();
 	_UpdateNextButton();
+}
+
+
+void
+InstallWindow::_UpdateUsernameHint()
+{
+	// Nothing under an empty field: Next stays off without a reason.
+	const char* text = NULL;
+	if (fUsernameField->Text()[0] != '\0') {
+		switch (r5_admin_check_login_name(fUsernameField->Text())) {
+			case B_OK:
+				break;
+			case B_NAME_IN_USE:
+				text = B_TRANSLATE("This name is reserved for the system.");
+				break;
+			default:
+				text = B_TRANSLATE("Use lowercase letters, digits, - or _.");
+				break;
+		}
+	}
+	if (text != NULL) {
+		fUsernameHint->SetText(text);
+		if (fUsernameHint->IsHidden(fUsernameHint))
+			fUsernameHint->Show();
+	} else if (!fUsernameHint->IsHidden(fUsernameHint))
+		fUsernameHint->Hide();
 }
 
 

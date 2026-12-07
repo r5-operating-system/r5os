@@ -85,6 +85,7 @@ private:
 
 			void				_NameChanged();
 			void				_UsernameChanged();
+			void				_UpdateUsernameHint();
 			void				_PasswordChanged();
 			bool				_AccountIsValid() const;
 
@@ -134,6 +135,7 @@ private:
 			BAppearanceKit::BPasswordControl* fConfirmField;
 			BAppearanceKit::BPasswordStrengthBar* fStrength;
 			BStringView*		fStrengthHint;
+			BStringView*		fUsernameHint;
 			bool				fUsernameEdited;
 
 			// Overview

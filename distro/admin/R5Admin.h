@@ -210,5 +210,13 @@ status_t	r5_admin_suggest_login_name(const char* realName, char* name,
 // Settings; the installer asks for one itself). NULL is not.
 bool		r5_admin_valid_real_name(const char* realName);
 
+// Added 7 Dec 2026 (the R5 installer). The same rule as
+// r5_admin_valid_login_name(), with the reason: B_OK for a valid name,
+// B_NAME_IN_USE for a name kept for the system (root, sshd, ftp, nobody,
+// guest, shared, admin, user), B_BAD_VALUE for a name that breaks the
+// format, and for NULL. It does not look whether the name is taken.
+// r5_admin_valid_login_name() is true exactly when this gives B_OK.
+status_t	r5_admin_check_login_name(const char* name);
+
 
 #endif	// R5_ADMIN_H
