@@ -4543,14 +4543,16 @@ r5_oom_close_one_team(const char* reason, bool logTop, bool logHeld,
 			if (length >= sizeof(line))
 				break;
 		}
-		// what all teams hold against all that is committed: the rest is
-		// the kernel's, or memory the walk does not count
+		// what all teams hold, next to what is committed from the memory
+		// that cannot go to swap (sAvailableMemory): the kernel's heap and
+		// slabs and locked areas. Teams' ordinary memory is committed from
+		// the memory-or-swap pool and does not show there.
 		const int64 committed = (int64)vm_page_num_pages() * B_PAGE_SIZE
 			- atomic_get64(&sAvailableMemory);
 		dprintf("R5 out of memory: %s; largest teams: %s; %" B_PRIu64 " MB in "
 			"teams that may be closed, %" B_PRIu64 " MB in all teams, %"
-			B_PRId64 " MB committed in all\n", reason, line,
-			closable / (1024 * 1024), allTeams / (1024 * 1024),
+			B_PRId64 " MB committed that cannot go to swap (kernel, locked)\n",
+			reason, line, closable / (1024 * 1024), allTeams / (1024 * 1024),
 			committed / (1024 * 1024));
 	}
 
