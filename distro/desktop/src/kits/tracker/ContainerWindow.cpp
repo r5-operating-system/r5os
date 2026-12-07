@@ -56,6 +56,7 @@ All rights reserved.
 #include <Locale.h>
 #include <MenuBar.h>
 #include <MenuItem.h>
+#include <MessageQueue.h>
 #include <NodeMonitor.h>
 #include <Path.h>
 #include <PopUpMenu.h>
