@@ -159,6 +159,11 @@ say "slow windows so far: $(slow)"
 done
 
 say "app_server after: $(ps | grep app_server | head -1)"
+# the GPU failure ladder (audit 3.1, 3.7, A3-3): restarts and Skia CPU
+grep "gpu draw restart\|gpu draw raster\|gpu draw off\|gpu compositor off" \
+	/var/log/syslog | head -12 | while IFS= read -r line; do
+	say "ladder $line"
+done
 say "reserve-failures $(grep -c 'Failed to reserve' /var/log/syslog)"
 say "low-resource $(grep -c 'low resource' /var/log/syslog)"
 say "wait-ended $(grep -c 'wait for the GPU ended' /var/log/syslog)"
