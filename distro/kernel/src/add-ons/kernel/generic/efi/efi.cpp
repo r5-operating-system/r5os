@@ -396,8 +396,7 @@ efi_set_variable(const char* name, const efi_vendor_guid* vendor,
 	if ((attributes & kAuthenticatedAttributes) != 0
 		|| is_secure_boot_variable(name, *vendor)) {
 		ERROR("set_variable(\"%s\") refused: Secure Boot variables are "
-			"never written
-", name);
+			"never written\n", name);
 		return B_NOT_ALLOWED;
 	}
 	if (!caller_allowed("set_variable"))
@@ -423,12 +422,10 @@ efi_set_variable(const char* name, const efi_vendor_guid* vendor,
 
 	status = to_status(efiStatus);
 	if (status != B_OK) {
-		ERROR("set_variable(\"%s\", %" B_PRIuSIZE " bytes): %s
-", name, size,
-			strerror(status));
+		ERROR("set_variable(\"%s\", %" B_PRIuSIZE " bytes): %s\n", name,
+			size, strerror(status));
 	}
-	TRACE("set_variable(\"%s\"): %s, %" B_PRIuSIZE " bytes
-", name,
+	TRACE("set_variable(\"%s\"): %s, %" B_PRIuSIZE " bytes\n", name,
 		strerror(status), size);
 	return status;
 }
