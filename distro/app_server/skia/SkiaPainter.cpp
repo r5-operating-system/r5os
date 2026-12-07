@@ -1778,121 +1778,6 @@ SkiaPainter::_ReadsDestination(const Source& source) const
 }
 
 
-/*!	7 Dec 2026 (Skia CPU): what a shader gives per pixel of bounds (screen
-	pixels), drawn by Skia into a bitmap of that size. Skia evaluates it at
-	the pixel centres, as eval() in the R5 shader does.
-*/
-static bool
-render_shader(const sk_sp<SkShader>& shader, const SkIRect& bounds,
-	SkBitmap& bitmap, r5_raster_plane& plane)
-{
-	if (!bitmap.tryAllocPixels(target_info(bounds.width(), bounds.height())))
-		return false;
-	SkCanvas canvas(bitmap);
-	canvas.translate((float)-bounds.fLeft, (float)-bounds.fTop);
-	SkPaint paint;
-	paint.setShader(shader);
-	paint.setBlendMode(SkBlendMode::kSrc);
-	canvas.drawPaint(paint);
-	plane.bits = (const uint8*)bitmap.getPixels();
-	plane.bytesPerRow = (int32)bitmap.rowBytes();
-	plane.left = bounds.fLeft;
-	plane.top = bounds.fTop;
-	plane.width = bounds.width();
-	plane.height = bounds.height();
-	return true;
-}
-
-
-/*!	7 Dec 2026 (Skia CPU): _Composite() on a raster target. The R5 shader
-	(kR5BlendSkSL) in C++ (SkiaRasterBlend.cpp), on the target's memory:
-	no copy of the destination, and the gradient computed per row instead
-	of interpreted per pixel. Returns false when it cannot read a plane;
-	the shader draws it then.
-*/
-bool
-SkiaPainter::_RasterComposite(const SkIRect& bounds,
-	const SkIPoint& coverageOrigin, const sk_sp<SkImage>& coverage,
-	const sk_sp<SkShader>& mask, const Source& source, const BRegion& rects)
-{
-	SkPixmap target;
-	if (fTarget->Surface() == NULL || !fTarget->Surface()->peekPixels(&target))
-		return false;
-	r5_raster_plane dst;
-	dst.bits = (const uint8*)target.addr();
-	dst.bytesPerRow = (int32)target.rowBytes();
-	dst.left = fTarget->Left();
-	dst.top = fTarget->Top();
-	dst.width = target.width();
-	dst.height = target.height();
-
-	r5_raster_blend blend;
-	SkPixmap coverPixels;
-	if (coverage != nullptr) {
-		if (!coverage->peekPixels(&coverPixels)
-			|| coverPixels.colorType() != kBGRA_8888_SkColorType)
-			return false;
-		blend.cover.bits = (const uint8*)coverPixels.addr();
-		blend.cover.bytesPerRow = (int32)coverPixels.rowBytes();
-		blend.cover.left = coverageOrigin.fX;
-		blend.cover.top = coverageOrigin.fY;
-		blend.cover.width = coverPixels.width();
-		blend.cover.height = coverPixels.height();
-		blend.hasCover = source.lcd ? 2 : 1;
-	}
-	SkBitmap maskBits;
-	if (mask != nullptr) {
-		if (!render_shader(mask, bounds, maskBits, blend.mask))
-			return false;
-		blend.hasMask = 1;
-	}
-	SkBitmap colorBits;
-	if (source.colors != nullptr
-		&& (source.useColors || source.special != 0)) {
-		if (source.cpuGradient != nullptr)
-			blend.gradient = source.cpuGradient.get();
-		else if (!render_shader(source.colors, bounds, colorBits,
-				blend.colors))
-			return false;
-	}
-
-	bool solidHigh = source.forceSolidHigh || same_pattern(fPattern,
-		kR5SolidHigh);
-	bool solidLow = !source.forceSolidHigh && same_pattern(fPattern,
-		kR5SolidLow);
-	blend.mode = (int32)fDrawingMode;
-	blend.alphaKind = _AlphaKind();
-	blend.solid = (solidHigh || solidLow) ? 1 : 0;
-	blend.solidLow = solidLow ? 1 : 0;
-	blend.useColors = source.useColors ? 1 : 0;
-	blend.special = source.special;
-	blend.blendAlpha = source.blendAlpha;
-	blend.linear = !sClassic && !source.text ? 1 : 0;
-	rgb_color high = source.special == kSpecialBlendLine32
-		? source.specialColor : fHighColor;
-	blend.high[0] = high.red;
-	blend.high[1] = high.green;
-	blend.high[2] = high.blue;
-	blend.high[3] = high.alpha;
-	blend.low[0] = fLowColor.red;
-	blend.low[1] = fLowColor.green;
-	blend.low[2] = fLowColor.blue;
-	blend.low[3] = fLowColor.alpha;
-	memcpy(blend.pattern, fPattern.data, sizeof(blend.pattern));
-	blend.patOffsetX = fPatternX & 7;
-	blend.patOffsetY = fPatternY & 7;
-	blend.magic = B_TRANSPARENT_MAGIC_RGBA32;
-	blend.readsDestination = coverage != nullptr || mask != nullptr
-		|| _ReadsDestination(source);
-
-	for (int32 i = 0; i < rects.CountRects(); i++) {
-		clipping_rect r = rects.RectAtInt(i);
-		r5_raster_blend_rect(blend, dst, r.left, r.top, r.right, r.bottom);
-	}
-	return true;
-}
-
-
 /*!	6 Dec 2026 (the #4917 follow-up): a gradient in B_OP_COPY or B_OP_OVER,
 	without a mask and without a transform, drawn straight into the image,
 	without the copy of the destination that _Composite() takes. At full
@@ -4127,3 +4012,122 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
 	// SPDX-SnippetEnd
 	return shader;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	7 Dec 2026 (Skia CPU): what a shader gives per pixel of bounds (screen
+	pixels), drawn by Skia into a bitmap of that size. Skia evaluates it at
+	the pixel centres, as eval() in the R5 shader does.
+*/
+static bool
+render_shader(const sk_sp<SkShader>& shader, const SkIRect& bounds,
+	SkBitmap& bitmap, r5_raster_plane& plane)
+{
+	if (!bitmap.tryAllocPixels(target_info(bounds.width(), bounds.height())))
+		return false;
+	SkCanvas canvas(bitmap);
+	canvas.translate((float)-bounds.fLeft, (float)-bounds.fTop);
+	SkPaint paint;
+	paint.setShader(shader);
+	paint.setBlendMode(SkBlendMode::kSrc);
+	canvas.drawPaint(paint);
+	plane.bits = (const uint8*)bitmap.getPixels();
+	plane.bytesPerRow = (int32)bitmap.rowBytes();
+	plane.left = bounds.fLeft;
+	plane.top = bounds.fTop;
+	plane.width = bounds.width();
+	plane.height = bounds.height();
+	return true;
+}
+
+
+/*!	7 Dec 2026 (Skia CPU): _Composite() on a raster target. The R5 shader
+	(kR5BlendSkSL) in C++ (SkiaRasterBlend.cpp), on the target's memory:
+	no copy of the destination, and the gradient computed per row instead
+	of interpreted per pixel. Returns false when it cannot read a plane;
+	the shader draws it then.
+*/
+bool
+SkiaPainter::_RasterComposite(const SkIRect& bounds,
+	const SkIPoint& coverageOrigin, const sk_sp<SkImage>& coverage,
+	const sk_sp<SkShader>& mask, const Source& source, const BRegion& rects)
+{
+	SkPixmap target;
+	if (fTarget->Surface() == NULL || !fTarget->Surface()->peekPixels(&target))
+		return false;
+	r5_raster_plane dst;
+	dst.bits = (const uint8*)target.addr();
+	dst.bytesPerRow = (int32)target.rowBytes();
+	dst.left = fTarget->Left();
+	dst.top = fTarget->Top();
+	dst.width = target.width();
+	dst.height = target.height();
+
+	r5_raster_blend blend;
+	SkPixmap coverPixels;
+	if (coverage != nullptr) {
+		if (!coverage->peekPixels(&coverPixels)
+			|| coverPixels.colorType() != kBGRA_8888_SkColorType)
+			return false;
+		blend.cover.bits = (const uint8*)coverPixels.addr();
+		blend.cover.bytesPerRow = (int32)coverPixels.rowBytes();
+		blend.cover.left = coverageOrigin.fX;
+		blend.cover.top = coverageOrigin.fY;
+		blend.cover.width = coverPixels.width();
+		blend.cover.height = coverPixels.height();
+		blend.hasCover = source.lcd ? 2 : 1;
+	}
+	SkBitmap maskBits;
+	if (mask != nullptr) {
+		if (!render_shader(mask, bounds, maskBits, blend.mask))
+			return false;
+		blend.hasMask = 1;
+	}
+	SkBitmap colorBits;
+	if (source.colors != nullptr
+		&& (source.useColors || source.special != 0)) {
+		if (source.cpuGradient != nullptr)
+			blend.gradient = source.cpuGradient.get();
+		else if (!render_shader(source.colors, bounds, colorBits,
+				blend.colors))
+			return false;
+	}
+
+	bool solidHigh = source.forceSolidHigh || same_pattern(fPattern,
+		kR5SolidHigh);
+	bool solidLow = !source.forceSolidHigh && same_pattern(fPattern,
+		kR5SolidLow);
+	blend.mode = (int32)fDrawingMode;
+	blend.alphaKind = _AlphaKind();
+	blend.solid = (solidHigh || solidLow) ? 1 : 0;
+	blend.solidLow = solidLow ? 1 : 0;
+	blend.useColors = source.useColors ? 1 : 0;
+	blend.special = source.special;
+	blend.blendAlpha = source.blendAlpha;
+	blend.linear = !sClassic && !source.text ? 1 : 0;
+	rgb_color high = source.special == kSpecialBlendLine32
+		? source.specialColor : fHighColor;
+	blend.high[0] = high.red;
+	blend.high[1] = high.green;
+	blend.high[2] = high.blue;
+	blend.high[3] = high.alpha;
+	blend.low[0] = fLowColor.red;
+	blend.low[1] = fLowColor.green;
+	blend.low[2] = fLowColor.blue;
+	blend.low[3] = fLowColor.alpha;
+	memcpy(blend.pattern, fPattern.data, sizeof(blend.pattern));
+	blend.patOffsetX = fPatternX & 7;
+	blend.patOffsetY = fPatternY & 7;
+	blend.magic = B_TRANSPARENT_MAGIC_RGBA32;
+	blend.readsDestination = coverage != nullptr || mask != nullptr
+		|| _ReadsDestination(source);
+
+	for (int32 i = 0; i < rects.CountRects(); i++) {
+		clipping_rect r = rects.RectAtInt(i);
+		r5_raster_blend_rect(blend, dst, r.left, r.top, r.right, r.bottom);
+	}
+	return true;
+}
+// SPDX-SnippetEnd
