@@ -237,8 +237,8 @@ if grep -q "Windows\|Data\|EFI" "$out/df-after.txt"; then
 fi
 
 if [ -e /boot/home/next-to-resize ]; then
-	note "ntfsresize: $(ntfsresize --version 2>&1 | head -1)"
-	installer-check --resize-dry-run > "$out/next-to-resize.txt" 2>&1
+	note "ntfsresize: $(/boot/system/bin/ntfsresize --version 2>&1 | head -1)"
+	"$check" --resize-dry-run > "$out/next-to-resize.txt" 2>&1
 	note "dry run exit $?"
 	expect "resize: minimum read" "minimum: .*(No error)" "$out/next-to-resize.txt"
 	expect "resize: dry run passed" "dry run: ok" "$out/next-to-resize.txt"
