@@ -211,7 +211,6 @@ InstallWindow::InstallWindow()
 	BView* body = new BView("body", 0);
 	fScreens = new BCardLayout();
 	body->SetLayout(fScreens);
-	fScreens->SetInsets(install_px(28), install_px(4), install_px(28), 0);
 	fScreens->AddView(_BuildHow());
 	fScreens->AddView(_BuildDisk());
 	fScreens->AddView(_BuildPartition());
@@ -244,7 +243,11 @@ InstallWindow::InstallWindow()
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
 		.Add(fHeader)
 		.Add(fSteps)
-		.Add(body, 1.0f)
+		.AddGroup(B_VERTICAL, 0, 1.0f)
+			// BCardLayout has no insets of its own.
+			.SetInsets(install_px(28), install_px(4), install_px(28), 0)
+			.Add(body)
+		.End()
 		.AddGroup(B_HORIZONTAL, install_px(10))
 			.SetInsets(install_px(28), install_px(14), install_px(28),
 				install_px(22))

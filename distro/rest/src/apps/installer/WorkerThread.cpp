@@ -48,6 +48,8 @@
 // SPDX-License-Identifier: MIT
 #include <sys/stat.h>
 #include <File.h>
+#include <fs_attr.h>
+#include <fs_volume.h>
 #include <PartitioningInfo.h>
 
 #include "DiskList.h"
