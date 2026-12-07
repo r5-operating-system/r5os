@@ -255,6 +255,12 @@ for pkg, ver in (
     ("libsdl3_devel", "3.4.22-1"),
     ("libsdl2", "2.32.74-1"),
     ("libsdl2_devel", "2.32.74-1"),
+    # R5 libarchive (distro/libarchive, #4972): the Archive Kit's formats.
+    # HaikuPorts' build-packages have no libarchive; the libarchive build
+    # feature (distro/rest/build/jam/BuildFeatures) needs it in this list.
+    ("libarchive", "3.8.11-1"),
+    ("libarchive_devel", "3.8.11-1"),
+    ("libarchive_tools", "3.8.11-1"),
 ):
     text = re.sub(r"\t%s-[0-9][^\n]*\n" % pkg, "\t%s-%s\n" % (pkg, ver), text)
     if "\t%s-%s\n" % (pkg, ver) not in text:

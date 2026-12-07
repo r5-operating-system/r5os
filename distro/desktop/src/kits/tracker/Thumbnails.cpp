@@ -88,6 +88,10 @@ static const size_t kPendingPruneAt = 4096;
 // (instead of a launch thread for every file).
 static std::vector<BString> sRequests;
 static thread_id sSender = -1;
+
+// A stored thumbnail that could not be decoded, by its creation time: it is
+// not read and decoded again on every draw until a new one is written.
+static std::map<node_ref, int64> sUndecodable;
 // SPDX-SnippetEnd
 
 
@@ -337,7 +341,23 @@ GetThumbnailFromAttr(Model* model, BBitmap* icon, BSize size)
 	if (node->GetModificationTime(&modtime) == B_OK
 		&& node->ReadAttr(kAttrThumbnailCreationTime, B_TIME_TYPE, 0,
 			&thumbnailCreated, sizeof(int64_t)) == sizeof(int64_t)) {
-		if (thumbnailCreated > modtime) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		bool undecodable = false;
+		{
+			BAutolock lock(sPendingLock);
+			std::map<node_ref, int64>::iterator found
+				= sUndecodable.find(*model->NodeRef());
+			if (found != sUndecodable.end()) {
+				if (found->second == thumbnailCreated)
+					undecodable = true;
+				else
+					sUndecodable.erase(found);
+			}
+		}
+		if (thumbnailCreated > modtime && !undecodable) {
+// SPDX-SnippetEnd
 			// file has not changed, try to return an existing thumbnail
 			attr_info attrInfo;
 			if (node->GetAttrInfo(kAttrThumbnail, &attrInfo) == B_OK) {
@@ -353,6 +373,11 @@ GetThumbnailFromAttr(Model* model, BBitmap* icon, BSize size)
 					// scaled anyway. Scale on the CPU to the icon's size,
 					// the picture centred in its own shape.
 					BBitmap* decoded = BTranslationUtils::GetBitmap(&webpData);
+					if (decoded == NULL || !decoded->IsValid()) {
+						// remembered: the same bytes decode the same way
+						BAutolock lock(sPendingLock);
+						sUndecodable[*model->NodeRef()] = thumbnailCreated;
+					}
 					BBitmap* scaled = NULL;
 					if (decoded != NULL && decoded->IsValid()) {
 						scaled = r5_bitmap_icon_scaled(decoded,
@@ -376,6 +401,12 @@ GetThumbnailFromAttr(Model* model, BBitmap* icon, BSize size)
 				}
 			}
 			// else we did not find a thumbnail
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		} else if (thumbnailCreated > modtime) {
+			// known undecodable: on to the helper
+// SPDX-SnippetEnd
 		} else {
 			// file changed, remove all thumb attrs
 			char attrName[B_ATTR_NAME_LENGTH];

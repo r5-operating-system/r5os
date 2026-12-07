@@ -135,3 +135,9 @@ Quake II on Vulkan (vkQuake2 1.5.10, id Software Quake II v3.21, Krzysztof Kondr
 
 License: GPL-2.0-or-later, MIT
 Source: https://github.com/r5-operating-system/vkQuake2
+
+# libarchive
+Opens tar, 7z, cab and rar archives and packs tar and 7z, for the Archive Kit and for bsdtar and its sister programs. libarchive 3.8.11, copyright Tim Kientzle and the authors named in its files, with parts by the Regents of the University of California and public-domain code by Igor Pavlov. Built in: lz4 by Yann Collet (BSD-2-Clause). It uses zlib, bzip2, liblzma (XZ Utils, 0BSD) and Zstandard (BSD-3-Clause). No unRAR code. Every notice is in /boot/system/documentation/packages/libarchive/NOTICES.txt.
+
+License: BSD-2-Clause, BSD-3-Clause, CC0-1.0, Zlib, bzip2-1.0.6, 0BSD
+Source: https://www.libarchive.org
