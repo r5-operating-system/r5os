@@ -367,6 +367,16 @@ HandleInstallerMessage(BMessage* message)
 			break;
 		}
 		case kMsgInstallerTryR5:
+			if (be_roster->IsRunning(R5_WELCOME_SIGNATURE)) {
+				// Right after Install R5 the pill has the installer's
+				// items while the welcome screen still waits for the
+				// installer. The welcome screen does Try R5 as its own card
+				// does and stops the installer (round 2 of the #5023
+				// review).
+				BMessenger(R5_WELCOME_SIGNATURE).SendMessage(
+					R5_WELCOME_TRY_R5);
+				break;
+			}
 			if (!installer_running()) {
 				// No installer to ask: it crashed, or never showed its
 				// window. Try R5 as the welcome screen starts it; the pill

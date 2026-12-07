@@ -54,7 +54,7 @@ public:
 // SPDX-License-Identifier: MIT
 private:
 			bool				_InstalledWithoutLocale();
-			void				_StartPill();
+			void				_StartPill(bool welcome = true);
 			void				_QuitPill();
 
 			BWindow*			fBackdrop;

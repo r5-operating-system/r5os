@@ -110,11 +110,26 @@ BootPromptApp::MessageReceived(BMessage* message)
 		// sense. "dont_reboot" explicitly states that the user does
 		// not wish to reboot their system, which suppresses the
 		// confirm box.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case R5_WELCOME_TRY_R5:
+// SPDX-SnippetEnd
 		case MSG_BOOT_DESKTOP:
 		{
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+			// Try R5 from the pill while the installer starts (round 2 of
+			// the #5023 review): the installer must not come up over Sign
+			// in, so its launch target stops; it has no window yet.
+			if (fHandOver != NULL) {
+				delete fHandOver;
+				fHandOver = NULL;
+				BLaunchRoster().StopTarget("installer");
+				syslog(LOG_INFO, "FirstBootPrompt: Try R5 from the pill "
+					"while the installer starts, stopped the installer\n");
+			}
 			// The pill is Deskbar in installer mode; the session that the
 			// sign in starts brings its own Deskbar, and Deskbar is
 			// B_EXCLUSIVE_LAUNCH, so the pill must be gone first.
@@ -167,8 +182,15 @@ BootPromptApp::MessageReceived(BMessage* message)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 		case R5_INSTALLER_SHOWN:
-			if (fHandOver == NULL)
-				break;
+			// Also after the hand-over timed out: the installer may have
+			// registered just after the check there, and two full-screen
+			// panels must never stay (round 2 of the #5023 review).
+			if (fHandOver == NULL) {
+				// The timeout switched the pill back to the welcome items.
+				_StartPill(false);
+			}
+			delete fHandOver;
+			fHandOver = NULL;
 			syslog(LOG_INFO, "FirstBootPrompt: the installer's window is "
 				"on screen, the welcome screen quits\n");
 			PostMessage(B_QUIT_REQUESTED);
@@ -315,9 +337,10 @@ BootPromptApp::_InstalledWithoutLocale()
 
 
 void
-BootPromptApp::_StartPill()
+BootPromptApp::_StartPill(bool welcome)
 {
-	// Deskbar in installer mode with the welcome screen's items. A pill
+	// Deskbar in installer mode with the welcome screen's items, or with
+	// the installer's when "welcome" is false. A pill
 	// that already runs (back from the installer's Cancel) gets the
 	// arguments as B_ARGV_RECEIVED and switches (R5InstallerDeskbar.h).
 	BPath path;
@@ -330,7 +353,7 @@ BootPromptApp::_StartPill()
 	}
 	const char* args[] = { R5_INSTALLER_DESKBAR_ARGUMENT,
 		R5_INSTALLER_WELCOME_ARGUMENT };
-	status_t status = be_roster->Launch(&ref, 2, args);
+	status_t status = be_roster->Launch(&ref, welcome ? 2 : 1, args);
 	if (status != B_OK && status != B_ALREADY_RUNNING) {
 		syslog(LOG_ERR, "FirstBootPrompt: the pill did not start: %s\n",
 			strerror(status));

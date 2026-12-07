@@ -59,5 +59,12 @@ static const uint32 R5_INSTALLER_SHOWN = 'R5is';
 // with R5_INSTALLER_WELCOME_ARGUMENT; no pill menu can be open then.
 static const uint32 R5_INSTALLER_PILL_SHOWN = 'R5ps';
 
+// Deskbar to the welcome screen: "Try R5 without installing" was chosen in
+// the pill while the welcome screen still runs (after Install R5, before
+// the installer's window is up). The welcome screen does Try R5 as its
+// own card does: it quits the pill, stops the launch target "installer"
+// and starts the launch target "login". Added 8 Dec 2026.
+static const uint32 R5_WELCOME_TRY_R5 = 'R5wt';
+
 
 #endif	// _R5_INSTALLER_DESKBAR_H
