@@ -22,12 +22,9 @@ check() {
 # Space to press it).
 plug() {
 	say "plug $1"
-	n=0
-	while [ $n -lt 60 ] && ! hey -s application/x-vnd.Haiku-mount_server \
-			get Title of Window 0 > /dev/null 2>&1; do
-		sleep 1; n=$((n + 1))
-	done
-	sleep 2
+	# The alert is synchronous (BAlert::Go() in the mount_server's looper), so
+	# scripting it would block: wait for it to be drawn instead.
+	sleep 15
 	say "shot alert-$1"
 	sleep 2
 	say "key tab"
@@ -114,11 +111,11 @@ write_sessions "$firstName\nnicky\n"
 sleep 3
 check "after the switch STICKA stays with $firstName" "$(owner /STICKA)" "$first"
 check "after the switch STICKB stays with $firstName" "$(owner /STICKB)" "$first"
-say "nicky on STICKA (not theirs):$(su -c "sh /tmp/motry /STICKA" nicky 2>&1 | tail -1)"
+say "nicky on STICKA (not theirs):$(su -c "sh /tmp/motry /STICKA" nicky 2>&1 0<&- | tail -1)"
 
 plug STICKC
 check "STICKC belongs to nicky" "$(owner /STICKC)" "$second"
-say "nicky ops STICKC:$(su -c "sh /tmp/moops /STICKC" nicky 2>&1)"
+say "nicky ops STICKC:$(su -c "sh /tmp/moops /STICKC" nicky 2>&1 0<&-)"
 say "$firstName ops STICKC (not theirs):$(session_ops /STICKC)"
 
 # 5. The first person logs out while nicky is shown: their sticks go to nicky.
@@ -129,7 +126,7 @@ check "after the log out STICKA goes to nicky" "$(owner /STICKA)" "$second"
 check "after the log out STICKB goes to nicky" "$(owner /STICKB)" "$second"
 check "STICKC stays with nicky" "$(owner /STICKC)" "$second"
 check "STICKA group is nicky's" "$(stat -c %g /STICKA)" "$secondGid"
-say "nicky ops STICKA:$(su -c "sh /tmp/moops /STICKA" nicky 2>&1)"
+say "nicky ops STICKA:$(su -c "sh /tmp/moops /STICKA" nicky 2>&1 0<&-)"
 
 # 6. The boot volume is unchanged.
 say "boot volume: $(stat -c '%u %a' /boot)"

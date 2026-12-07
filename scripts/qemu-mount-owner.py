@@ -194,7 +194,7 @@ def main():
                               "filename": sticks[label]}))
                     print("  device_add", qmp.call(
                         "device_add", driver="usb-storage", id="usb" + node,
-                        drive=node))
+                        drive=node, removable=True))
                 elif kind == "shot" and len(words) >= 2:
                     path = os.path.join(out, words[1] + ".ppm")
                     qmp.dump(path)
