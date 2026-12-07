@@ -9,10 +9,15 @@
 # "PASS" or "FAIL" to trtest-out/notes.txt. The FAT disk comes from
 # scripts/fat-names-root.sh.
 #   TRTEST_GUEST=scripts/fat-names-guest.sh \
-#   TRTEST_ROOT=scripts/fat-names-root.sh scripts/qemu-tracker-cleanup.py IMAGE OUT
+#   TRTEST_ROOT=scripts/fat-names-root.sh TRTEST_EXTRA=/path/to/fatrn \
+#   scripts/qemu-tracker-cleanup.py IMAGE OUT
 
 out=/boot/home/trtest-out
 m=/boot/home/mnt
+# rename(2) without GNU mv's own same-file check (scripts/fat-rename.c),
+# planted with TRTEST_EXTRA
+rn=/boot/home/fatrn
+chmod +x $rn
 f=$m/fat
 mkdir -p "$out"
 say() { echo "trtest: $*" > /dev/dprintf 2> /dev/null; }
@@ -21,20 +26,20 @@ pass=0
 fail=0
 check() {
 	# check <description> <command...>: the command must succeed
-	d=$1; shift
+	what=$1; shift
 	if "$@" > /dev/null 2>> "$out/errors.txt"; then
-		note "PASS $d"; pass=$((pass + 1))
+		note "PASS $what"; pass=$((pass + 1))
 	else
-		note "FAIL $d"; fail=$((fail + 1))
+		note "FAIL $what"; fail=$((fail + 1))
 	fi
 }
 refuse() {
 	# refuse <description> <command...>: the command must fail
-	d=$1; shift
+	what=$1; shift
 	if "$@" > /dev/null 2>> "$out/errors.txt"; then
-		note "FAIL $d"; fail=$((fail + 1))
+		note "FAIL $what"; fail=$((fail + 1))
 	else
-		note "PASS $d"; pass=$((pass + 1))
+		note "PASS $what"; pass=$((pass + 1))
 	fi
 }
 gone() { [ ! -e "$1" ]; }
@@ -90,7 +95,7 @@ for d in "$f" "$f/sub"; do
 	check "back.txt holds plain" holds "$d/back.txt" plain
 	check "mv .dotdir .dotdir2" mv "$d/.dotdir" "$d/.dotdir2"
 	check ".dotdir2/inside" test -e "$d/.dotdir2/inside"
-	check "mv .dotfile .DotFile (case only)" mv "$d/.dotfile" "$d/.DotFile"
+	check "rename .dotfile .DotFile (case only)" $rn "$d/.dotfile" "$d/.DotFile"
 	check "listed .DotFile" listed "$d" .DotFile
 	check "not listed .dotfile" sh -c "! ls -a '$d' | grep -qx .dotfile"
 
@@ -99,7 +104,7 @@ for d in "$f" "$f/sub"; do
 	for v in "Trip 1.jpg" "trip 1.jpg" "TRIP 1.JPG"; do
 		check "before: open $v" holds "$d/$v" trip
 	done
-	check "mv Trip 1.jpg -> trip 1.jpg" mv "$d/Trip 1.jpg" "$d/trip 1.jpg"
+	check "rename Trip 1.jpg -> trip 1.jpg (case only)" $rn "$d/Trip 1.jpg" "$d/trip 1.jpg"
 	check "listed trip 1.jpg" listed "$d" "trip 1.jpg"
 	check "not listed Trip 1.jpg" sh -c "! ls -a '$d' | grep -qx 'Trip 1.jpg'"
 	for v in "Trip 1.jpg" "trip 1.jpg" "TRIP 1.JPG"; do
@@ -161,7 +166,7 @@ note "--- after remount"
 ls -la "$f" "$f/sub" >> "$out/notes.txt" 2>&1
 for d in "$f" "$f/sub"; do
 	for n in .DS_Store .Trashes .DotFile .dotdir2 .hidden ..x .x.tmp back.txt \
-			other.jpg "trip 1.jpg" pHOTOS; do
+			other.jpg "Trip 1.jpg" pHOTOS; do
 		check "after remount: listed $d/$n" listed "$d" "$n"
 	done
 	check "after remount: .dotdir2/inside" test -e "$d/.dotdir2/inside"

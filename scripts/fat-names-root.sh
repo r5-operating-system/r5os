@@ -9,7 +9,8 @@
 # /boot/home/mnt/request: "remount" (unmount, then mount again) or
 # "unmount". It answers in /boot/home/mnt/answer.
 #   TRTEST_GUEST=scripts/fat-names-guest.sh \
-#   TRTEST_ROOT=scripts/fat-names-root.sh scripts/qemu-tracker-cleanup.py IMAGE OUT
+#   TRTEST_ROOT=scripts/fat-names-root.sh TRTEST_EXTRA=/path/to/fatrn \
+#   scripts/qemu-tracker-cleanup.py IMAGE OUT
 
 m=/boot/home/mnt
 img=/boot/home/mnt-fat.img
