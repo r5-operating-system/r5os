@@ -7,7 +7,6 @@
 #include "InstallViews.h"
 
 #include <math.h>
-#include <algorithm>
 #include <new>
 #include <stdio.h>
 #include <string.h>
@@ -20,7 +19,6 @@
 #include <Control.h>
 #include <ControlLook.h>
 #include <Cursor.h>
-#include <FindDirectory.h>
 #include <GroupLayout.h>
 #include <IconUtils.h>
 #include <LayoutBuilder.h>
@@ -29,13 +27,13 @@
 #include <Message.h>
 #include <MessageRunner.h>
 #include <Messenger.h>
-#include <Path.h>
 #include <Roster.h>
 #include <Screen.h>
 #include <TranslationUtils.h>
 #include <Window.h>
 
 #include <R5Icons.h>
+#include <R5Wallpaper.h>
 #include <Themes.h>
 #include <StatusBar.h>
 #include <WindowEffects.h>
@@ -621,26 +619,15 @@ InstallBackdrop::InstallBackdrop()
 	view->SetViewColor(BScreen().DesktopColor());
 	AddChild(view);
 
-	// The default wallpaper of the Wallpaper page (its Defaults).
-	BPath path;
-	BBitmap* picture = NULL;
-	if (find_directory(B_SYSTEM_DATA_DIRECTORY, &path) == B_OK
-		&& path.Append("artwork/r5-wallpaper.jpg") == B_OK) {
-		picture = BTranslationUtils::GetBitmap(path.Path());
-	}
+	// The default wallpaper of the Wallpaper page (its Defaults), placed
+	// with Fill the way Tracker places it (<R5Wallpaper.h>).
+	BBitmap* picture = BTranslationUtils::GetBitmap(R5_WALLPAPER_DEFAULT_PATH);
 	if (picture != NULL && picture->IsValid()) {
-		// Fill: scaled to cover the screen, the middle of the picture.
-		BRect source = picture->Bounds();
-		BRect target = view->Bounds();
-		float scale = std::max((target.Width() + 1) / (source.Width() + 1),
-			(target.Height() + 1) / (source.Height() + 1));
-		float width = (target.Width() + 1) / scale;
-		float height = (target.Height() + 1) / scale;
-		float left = floorf((source.Width() + 1 - width) / 2);
-		float top = floorf((source.Height() + 1 - height) / 2);
-		view->SetViewBitmap(picture, BRect(left, top, left + width - 1,
-			top + height - 1), target, B_FOLLOW_ALL,
-			B_FILTER_BITMAP_BILINEAR);
+		BRect bounds = picture->Bounds();
+		BRect destination = BPrivate::r5_wallpaper_destination(bounds,
+			view->Bounds(), BPrivate::R5_WALLPAPER_FILL, B_ORIGIN);
+		view->SetViewBitmap(picture, bounds, destination,
+			B_FOLLOW_TOP | B_FOLLOW_LEFT, B_FILTER_BITMAP_BILINEAR);
 	}
 	delete picture;
 }

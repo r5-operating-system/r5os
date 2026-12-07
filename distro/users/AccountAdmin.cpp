@@ -20,6 +20,7 @@
 #include <Path.h>
 #include <R5Admin.h>
 #include <R5Security.h>
+#include <R5Wallpaper.h>
 #include <Roster.h>
 #include <String.h>
 #include <StringList.h>
@@ -574,8 +575,7 @@ static void
 ensure_default_wallpaper(const char* home)
 {
 	static const char* kAttribute = "be:bgndimginfo";
-	static const char* kWallpaper
-		= "/boot/system/data/artwork/r5-wallpaper.jpg";
+	static const char* kWallpaper = R5_WALLPAPER_DEFAULT_PATH;
 
 	if (access(kWallpaper, R_OK) != 0)
 		return;

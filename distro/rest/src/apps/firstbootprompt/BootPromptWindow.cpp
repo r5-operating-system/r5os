@@ -60,6 +60,12 @@
 #include "BootPrompt.h"
 #include "Keymap.h"
 #include "KeymapNames.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The language and keymap choice, shared with the installer's pill.
+#include "LanguageKeymap.h"
+// SPDX-SnippetEnd
 
 
 using BPrivate::MutableLocaleRoster;
@@ -72,25 +78,6 @@ using BPrivate::MutableLocaleRoster;
 namespace BPrivate {
 	void ForceUnloadCatalog();
 };
-
-
-static const char* kLanguageKeymapMappings[] = {
-	// While there is a "Dutch" keymap, it apparently has not been widely
-	// adopted, and the US-International keymap is common
-	"Dutch", "US-International",
-
-	// Cyrillic keymaps are not usable alone, as latin alphabet is required to
-	// use Terminal. So we stay in US international until the user has a chance
-	// to set up KeymapSwitcher.
-	"Belarusian", "US-International",
-	"Russian", "US-International",
-	"Ukrainian", "US-International",
-
-	// Turkish has two layouts, we must pick one
-	"Turkish", "Turkish (Type-Q)",
-};
-static const size_t kLanguageKeymapMappingsSize
-	= sizeof(kLanguageKeymapMappings) / sizeof(kLanguageKeymapMappings[0]);
 
 
 class LanguageItem : public BStringItem {
@@ -119,18 +106,6 @@ public:
 private:
 			BString				fLanguage;
 };
-
-
-static int
-compare_void_list_items(const void* _a, const void* _b)
-{
-	static BCollator collator;
-
-	LanguageItem* a = *(LanguageItem**)_a;
-	LanguageItem* b = *(LanguageItem**)_b;
-
-	return collator.Compare(a->Text(), b->Text());
-}
 
 
 static int
@@ -420,16 +395,13 @@ BootPromptWindow::_InitCatalog(bool saveSettings)
 	if (!saveSettings)
 		return;
 
-	BMessage settings;
 	BString language;
 	if (BLocaleRoster::Default()->GetCatalog()->GetLanguage(&language) == B_OK)
-		settings.AddString("language", language.String());
-
-	MutableLocaleRoster::Default()->SetPreferredLanguages(&settings);
-
-	BFormattingConventions conventions(language.String());
-	MutableLocaleRoster::Default()->SetDefaultFormattingConventions(
-		conventions);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		BPrivate::SetPreferredLanguage(language.String());
+// SPDX-SnippetEnd
 }
 
 
@@ -511,19 +483,11 @@ BootPromptWindow::_PopulateLanguages()
 {
 	// TODO: detect language/country from IP address
 
-	// Get current first preferred language of the user
-	BMessage preferredLanguages;
-	BLocaleRoster::Default()->GetPreferredLanguages(&preferredLanguages);
-	const char* firstPreferredLanguage;
-	if (preferredLanguages.FindString("language", &firstPreferredLanguage)
-			!= B_OK) {
-		// Fall back to built-in language of this application.
-		firstPreferredLanguage = "en";
-	}
-
-	BMessage installedCatalogs;
-	BLocaleRoster::Default()->GetAvailableCatalogs(&installedCatalogs,
-		"x-vnd.Haiku-FirstBootPrompt");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BString firstPreferredLanguage = BPrivate::FirstPreferredLanguage();
+// SPDX-SnippetEnd
 
 	BFont font;
 	fLanguagesListView->GetFont(&font);
@@ -532,41 +496,25 @@ BootPromptWindow::_PopulateLanguages()
 	// for translations of this application. So the list of languages will be
 	// limited to catalogs written for this application, which is on purpose!
 
-	const char* languageID;
 	LanguageItem* currentItem = NULL;
-	for (int32 i = 0; installedCatalogs.FindString("language", i, &languageID)
-			== B_OK; i++) {
-		BLanguage* language;
-		if (BLocaleRoster::Default()->GetLanguage(languageID, &language)
-				== B_OK) {
-			BString name;
-			language->GetNativeName(name);
-
-			// TODO: the following block fails to detect a couple of language
-			// names as containing glyphs we can't render. Why's that?
-			bool hasGlyphs[name.CountChars()];
-			font.GetHasGlyphs(name.String(), name.CountChars(), hasGlyphs);
-			for (int32 i = 0; i < name.CountChars(); ++i) {
-				if (!hasGlyphs[i]) {
-					// replace by name translated to current language
-					language->GetName(name);
-					break;
-				}
-			}
-
-			LanguageItem* item = new LanguageItem(name.String(),
-				languageID);
-			fLanguagesListView->AddItem(item);
-			// Select this item if it is the first preferred language
-			if (strcmp(firstPreferredLanguage, languageID) == 0)
-				currentItem = item;
-
-			delete language;
-		} else
-			fprintf(stderr, "failed to get BLanguage for %s\n", languageID);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// LanguageKeymap.cpp: each language in its own name, sorted.
+	BPrivate::LanguageChoiceList languages(20);
+	BPrivate::GetCatalogLanguages("x-vnd.Haiku-FirstBootPrompt", font,
+		languages);
+	for (int32 i = 0; i < languages.CountItems(); i++) {
+		const BPrivate::LanguageChoice* choice = languages.ItemAt(i);
+		LanguageItem* item = new LanguageItem(choice->name.String(),
+			choice->code.String());
+		fLanguagesListView->AddItem(item);
+		// Select this item if it is the first preferred language
+		if (firstPreferredLanguage == choice->code)
+			currentItem = item;
 	}
+// SPDX-SnippetEnd
 
-	fLanguagesListView->SortItems(compare_void_list_items);
 	if (currentItem != NULL)
 		fLanguagesListView->Select(fLanguagesListView->IndexOf(currentItem));
 	fLanguagesListView->ScrollToSelection();
@@ -653,57 +601,33 @@ BootPromptWindow::_ActivateKeymap(const BMessage* message) const
 	if (message == NULL || message->FindRef("ref", &ref) != B_OK)
 		return;
 
-	// Load and use the new keymap
-	Keymap keymap;
-	if (keymap.Load(ref) != B_OK) {
-		fprintf(stderr, "Failed to load new keymap file (%s).\n", ref.name);
-		return;
-	}
-
-	// Get entry_ref to the Key_map file in the user settings.
-	entry_ref currentRef;
-	if (_GetCurrentKeymapRef(currentRef) != B_OK) {
-		fprintf(stderr, "Failed to get ref to user keymap file.\n");
-		return;
-	}
-
-	if (keymap.Save(currentRef) != B_OK) {
-		fprintf(stderr, "Failed to save new keymap file (%s).\n", ref.name);
-		return;
-	}
-
-	keymap.Use();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BPrivate::UseKeymap(ref);
+// SPDX-SnippetEnd
 }
 
 
 status_t
 BootPromptWindow::_GetCurrentKeymapRef(entry_ref& ref) const
 {
-	BPath path;
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK
-		|| path.Append("Key_map") != B_OK) {
-		return B_ERROR;
-	}
-
-	return get_ref_for_path(path.Path(), &ref);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	return BPrivate::GetCurrentKeymapRef(ref);
+// SPDX-SnippetEnd
 }
 
 
 BMenuItem*
 BootPromptWindow::_KeymapItemForLanguage(BLanguage& language) const
 {
-	BLanguage english("en");
-	BString name;
-	if (language.GetName(name, &english) != B_OK)
-		return fDefaultKeymapItem;
-
-	// Check special mappings first
-	for (size_t i = 0; i < kLanguageKeymapMappingsSize; i += 2) {
-		if (!strcmp(name, kLanguageKeymapMappings[i])) {
-			name = kLanguageKeymapMappings[i + 1];
-			break;
-		}
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BString name = BPrivate::KeymapNameForLanguage(language.Code());
+// SPDX-SnippetEnd
 
 	BMenu* menu = fKeymapsMenuField->Menu();
 	for (int32 i = 0; i < menu->CountItems(); i++) {
