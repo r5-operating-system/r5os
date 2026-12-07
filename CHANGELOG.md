@@ -22,6 +22,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** encrypted 7z and rar are not opened (no crypto library); an encrypted entry shows but does not open. Names in an old code page (cab without the UTF-8 flag, RAR 2.x) show as raw bytes (no iconv). Writing tar and 7z is in the kit, but no program writes them yet (Tracker's Compress is a later round). `bsdtar` for Expander is only in the regular image.
 - **Docs:** `docs/LIBR5.md` and R5Book `archive-kit.html` (formats, options, the add-on table), `docs/design/TRACKER-2027.md` (choices 19 to 22, built so far), `docs/LICENSING.md` and `THIRD_PARTY_NOTICES.md` (the package that now ships). Test script for the lead: `scripts/archive-formats-guest.sh`.
 - **Tested:** not built, not booted. Desk-checked against the libarchive 3.8.11 headers and the 7z writer source only.
+- **Fix after QEMU (lead, 7 Dec 2026):** a folder inside an opened archive showed "â" and two boxes in the Size column instead of "–". The cause was not archivefs: the "–" for a folder that is not counted (read-only volumes, network shares, a failed count) in `SizeAttributeText::FitValue()` (`WidgetAttributeText.cpp`, folder sizes commit 8f74df8897d4) had been saved as doubly encoded UTF-8 (`C3 A2 C2 80 C2 93`). It is now the real en dash (`E2 80 93`); no other file in `distro/` or `docs/` has that byte pattern.
 
 ## 2026-12-07 - Tracker: Arrange automatically is on by default
 
