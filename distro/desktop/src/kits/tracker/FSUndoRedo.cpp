@@ -789,20 +789,8 @@ UndoItemRename::Redo()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-// Whether the folder holds an entry spelled exactly "name" for this node, as
-// read from the folder itself: a BEntry keeps the name it was given.
-static bool
-has_exact_entry(BDirectory& folder, const char* name, const node_ref& node)
-{
-	folder.Rewind();
-	char buffer[sizeof(dirent) + B_FILE_NAME_LENGTH];
-	dirent* entry = reinterpret_cast<dirent*>(buffer);
-	while (folder.GetNextDirents(entry, sizeof(buffer), 1) == 1) {
-		if (entry->d_ino == node.node && strcmp(entry->d_name, name) == 0)
-			return true;
-	}
-	return false;
-}
+static bool has_exact_entry(BDirectory& folder, const char* name,
+	const node_ref& node);
 
 
 status_t
@@ -869,6 +857,22 @@ FSRenameEntry(BEntry& entry, const char* name)
 		entry.Rename(ref.name);
 	}
 	return status;
+}
+
+
+// Whether the folder holds an entry spelled exactly "name" for this node, as
+// read from the folder itself: a BEntry keeps the name it was given.
+static bool
+has_exact_entry(BDirectory& folder, const char* name, const node_ref& node)
+{
+	folder.Rewind();
+	char buffer[sizeof(dirent) + B_FILE_NAME_LENGTH];
+	dirent* entry = reinterpret_cast<dirent*>(buffer);
+	while (folder.GetNextDirents(entry, sizeof(buffer), 1) == 1) {
+		if (entry->d_ino == node.node && strcmp(entry->d_name, name) == 0)
+			return true;
+	}
+	return false;
 }
 // SPDX-SnippetEnd
 
