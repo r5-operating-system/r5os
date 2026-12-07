@@ -159,7 +159,11 @@ follow_card_colors(BView* card, BView* parent, const card_colors& before)
 // is attached, a control that still has exactly those panel colors takes
 // the card's face; a later change of theme then follows the face as for
 // any other child. A control with colors of its own, and the controls of
-// a card inside the card, are left alone.
+// a card inside the card, are left alone. Only views that show the card
+// through them are searched: a child with a transparent view color or the
+// card's own face. A view with a color of its own (a BBox, a tab page, a
+// panel view) paints its own background, and its controls keep the panel
+// colors that match it (lead review, 7 Dec 2026).
 static void
 controls_take_card_face(BView* card, BView* parent)
 {
@@ -188,7 +192,13 @@ controls_take_card_face(BView* card, BView* parent)
 				child->Invalidate();
 			}
 		}
-		controls_take_card_face(card, child);
+		float tint = B_NO_TINT;
+		color_which which = child->ViewUIColor(&tint);
+		if (child->ViewColor() == B_TRANSPARENT_COLOR
+			|| same_color(which, tint, child->ViewColor(), face.view,
+				face.viewTint, face.viewColor)) {
+			controls_take_card_face(card, child);
+		}
 	}
 }
 
