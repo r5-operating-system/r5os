@@ -20,6 +20,7 @@
 #include <errno.h>
 #include <pwd.h>
 #include <stdio.h>
+#include <strings.h>
 #include <syslog.h>
 #include <sys/stat.h>
 
@@ -164,12 +165,15 @@ r5_signed_in_people(uid_t* uids, int32 maxCount)
 static bool
 r5_is_personal_volume(BPartition* partition)
 {
+	// The content type is the file system module's pretty name. The exFAT
+	// module calls itself "ExFAT File System", kPartitionTypeEXFAT says
+	// "exFAT File System": compare without case.
 	const char* type = partition->ContentType();
 	if (type == NULL
-		|| (strcmp(type, kPartitionTypeFAT12) != 0
-			&& strcmp(type, kPartitionTypeFAT16) != 0
-			&& strcmp(type, kPartitionTypeFAT32) != 0
-			&& strcmp(type, kPartitionTypeEXFAT) != 0)) {
+		|| (strcasecmp(type, kPartitionTypeFAT12) != 0
+			&& strcasecmp(type, kPartitionTypeFAT16) != 0
+			&& strcasecmp(type, kPartitionTypeFAT32) != 0
+			&& strcasecmp(type, kPartitionTypeEXFAT) != 0)) {
 		return false;
 	}
 

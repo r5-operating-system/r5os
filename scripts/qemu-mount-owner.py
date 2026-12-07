@@ -5,16 +5,24 @@
 
 Run in WSL:
 
-  1. copies IMAGE to OUT/mo.image, makes three FAT USB sticks with mtools
-     (STICKA, STICKB, STICKC) and plants, with bfs_shell,
-     scripts/mount-owner-root.sh (a system launch job, root) and
-     scripts/mount-owner-user.sh (started by the UserBootscript in the
-     session of the person who signs in);
+  1. copies IMAGE to OUT/mo.image, makes FAT USB sticks with mtools (STICKA,
+     STICKB, STICKC, STICKE) and an exFAT stick with mkfs.exfat (STICKD), and
+     plants, with bfs_shell, scripts/mount-owner-root.sh (a system launch
+     job, root), scripts/mount-owner-user.sh (started by each person's
+     UserBootscript; guest, whose home Login wipes, gets it through su),
+     account_fixture (FIXTURE, built by
+     scripts/build-stability-tests.sh) and mo-coords (where Sign in's cards
+     are; MO_COORDS overrides);
   2. boots QEMU (KVM, usb-tablet, serial to OUT/serial.log, QMP) and follows
-     the guest's "mo:" lines: "plug NAME" plugs that stick in (usb-storage),
-     "shot NAME" is a screendump, "key NAME" a key on QEMU's own keyboard;
+     the guest's "mo:" lines: "plug NAME" plugs that stick in (removable
+     usb-storage), "shot NAME" is a screendump, "key NAME" a key on QEMU's
+     own keyboard, "type TEXT" types letters and digits, "click X Y" clicks
+     with QEMU's tablet;
   3. stops its own QEMU, copies the syslog to OUT and deletes the image copy
      and the sticks. It never stops another QEMU.
+
+MKFS_EXFAT names mkfs.exfat (default /tmp/exfatprogs/usr/sbin/mkfs.exfat,
+from "apt-get download exfatprogs" and "dpkg -x", or PATH).
 
 Usage: scripts/qemu-mount-owner.py IMAGE OUT
 """
@@ -33,7 +41,16 @@ HAIKU = "/home/nickr/r5os/haiku"
 BFS = (HAIKU + "/generated.x86_64/objects/linux/x86_64/release/tools/"
        "bfs_shell/bfs_shell")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-STICKS = ("STICKA", "STICKB", "STICKC")
+FAT_STICKS = ("STICKA", "STICKB", "STICKC", "STICKE")
+EXFAT_STICKS = ("STICKD",)
+FIXTURE = os.environ.get("FIXTURE",
+                         "/home/nickr/r5os/mo-tools/account_fixture")
+# Where Sign in's cards are on a 1280 by 800 screen (three accounts: user,
+# nicky, guest), and nicky's password (a test fixture, not a real one).
+COORDS = os.environ.get(
+    "MO_COORDS",
+    "USER_X=740 USER_Y=290 NICKY_X=535 NICKY_Y=290 GUEST_X=535 GUEST_Y=352 "
+    "NICKY_PASSWORD=nickytest1")
 
 
 def bfs(image, commands):
@@ -70,6 +87,24 @@ class Qmp:
     def key(self, name):
         self.call("send-key", keys=[{"type": "qcode", "data": name}])
 
+    def click(self, x, y, width=1280, height=800):
+        position = [
+            {"type": "abs", "data": {"axis": "x",
+                                     "value": int(x * 32767 / (width - 1))}},
+            {"type": "abs", "data": {"axis": "y",
+                                     "value": int(y * 32767 / (height - 1))}}]
+        self.call("input-send-event", events=position)
+        time.sleep(0.3)
+        for down in (True, False):
+            self.call("input-send-event", events=[
+                {"type": "btn", "data": {"down": down, "button": "left"}}])
+            time.sleep(0.15)
+
+    def type(self, text):
+        for char in text:
+            self.key(char)
+            time.sleep(0.12)
+
     def dump(self, path):
         self.call("screendump", filename=path)
         time.sleep(0.3)
@@ -104,13 +139,28 @@ def main():
 
     print("copying", source)
     shutil.copyfile(source, image)
+    mkfs_exfat = os.environ.get("MKFS_EXFAT")
+    if not mkfs_exfat and os.path.exists("/tmp/exfatprogs/usr/sbin/mkfs.exfat"):
+        mkfs_exfat = "/tmp/exfatprogs/usr/sbin/mkfs.exfat"
+    if not mkfs_exfat:
+        mkfs_exfat = shutil.which("mkfs.exfat")
+    if not mkfs_exfat:
+        print("mkfs.exfat was not found; set MKFS_EXFAT")
+        return 1
+    if not os.path.exists(FIXTURE):
+        print("account_fixture was not found; run "
+              "scripts/build-stability-tests.sh or set FIXTURE")
+        return 1
     sticks = {}
-    for label in STICKS:
+    for label in FAT_STICKS + EXFAT_STICKS:
         path = os.path.join(out, label.lower() + ".img")
         with open(path, "wb") as handle:
             handle.truncate(32 * 1024 * 1024)
-        subprocess.run(["mformat", "-i", path, "-T", "65536", "-h", "64",
-                        "-s", "32", "-v", label, "::"], check=True)
+        if label in EXFAT_STICKS:
+            subprocess.run([mkfs_exfat, "-q", "-L", label, path], check=True)
+        else:
+            subprocess.run(["mformat", "-i", path, "-T", "65536", "-h", "64",
+                            "-s", "32", "-v", label, "::"], check=True)
         sticks[label] = path
 
     stage = os.path.join(out, "stage")
@@ -118,7 +168,8 @@ def main():
     files = {
         "kernel": "syslog_time_stamps true\nsyslog_max_size 4M\n",
         "UserBootscript": "#!/bin/sh\n/bin/sh /boot/home/mouser"
-                          " > /tmp/mouser.txt 2>&1 &\n",
+                          " > /tmp/mouser-user.txt 2>&1 &\n",
+        "mo-coords": "".join(word + "\n" for word in COORDS.split()),
         "mouser": read_text("mount-owner-user.sh"),
         "moroot": read_text("mount-owner-root.sh"),
         "root-job": "job x-vnd.R5OS-mount-owner-test {\n"
@@ -137,11 +188,15 @@ def main():
         "myfs/home/mouser": "mouser",
         "myfs/home/moroot": "moroot",
         "myfs/system/settings/launch/mount-owner-test": "root-job",
+        "myfs/home/mo-coords": "mo-coords",
     }
     commands = ["mkdir myfs/home/config/settings/kernel", "mkdir " + drivers,
                 "mkdir " + boot, "mkdir myfs/system/settings/launch"]
     for target, name in planted.items():
         commands += ["rm " + target, "cp :%s/%s %s" % (stage, name, target)]
+    commands += ["rm myfs/home/mofixture",
+                 "cp :%s myfs/home/mofixture" % FIXTURE,
+                 "chmod 755 myfs/home/mofixture"]
     text = bfs(image, commands)
     if "Unmounting FS failed" in text:
         print(text)
@@ -152,6 +207,16 @@ def main():
         print("FAIL the launch job is not in the image")
         return 1
     print("planted")
+
+    # At most three QEMUs at once on this machine (7 Dec 2026: WSL ran out of
+    # memory). Wait for a free place; never stop another session's QEMU.
+    while True:
+        count = subprocess.run(["pgrep", "-c", "qemu-system"],
+                               capture_output=True, text=True).stdout.strip()
+        if int(count or "0") < 3:
+            break
+        print("waiting: %s QEMUs are running" % count)
+        time.sleep(30)
 
     qemu = subprocess.Popen([
         "qemu-system-x86_64", "-name", "R5-mount-owner",
@@ -168,7 +233,7 @@ def main():
         time.sleep(1)
         qmp = Qmp(qmp_path)
         seen = 0
-        deadline = time.time() + 1500
+        deadline = time.time() + 2700
         while time.time() < deadline:
             time.sleep(0.3)
             try:
@@ -201,6 +266,10 @@ def main():
                     to_png(path)
                 elif kind == "key" and len(words) >= 2:
                     qmp.key(words[1])
+                elif kind == "type" and len(words) >= 2:
+                    qmp.type(words[1])
+                elif kind == "click" and len(words) >= 3:
+                    qmp.click(int(words[1]), int(words[2]))
                 elif kind == "done":
                     result = 0 if failures == 0 else 1
                     deadline = 0
