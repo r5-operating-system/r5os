@@ -190,6 +190,49 @@ typedef CObjectDeleter<msdosfsmount, status_t, &fat_volume_uninit> StructMsdosfs
 struct iconv_functions* msdosfs_iconv;
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Reads "uid <n>" and "gid <n>" from the mount arguments (driver settings
+	syntax, as the mount_server writes them). FAT keeps no owners, so the whole
+	volume belongs to one person. Only a uid 0 caller may name an owner; anyone
+	else gets the volume as their own, as before.
+*/
+static void
+dosfs_owner_from_args(const char* args, uid_t* _uid, gid_t* _gid)
+{
+	if (args == NULL || geteuid() != 0)
+		return;
+
+	const char* p = args;
+	while (*p != '\0') {
+		while (*p == ' ' || *p == '\t' || *p == '\n' || *p == ';' || *p == ',')
+			p++;
+		bool isUid = strncmp(p, "uid", 3) == 0;
+		bool isGid = strncmp(p, "gid", 3) == 0;
+		if ((isUid || isGid) && (p[3] == ' ' || p[3] == '\t' || p[3] == '=')) {
+			p += 4;
+			while (*p == ' ' || *p == '\t')
+				p++;
+			char* end;
+			unsigned long value = strtoul(p, &end, 10);
+			if (end != p && value <= 0x7fffffff) {
+				if (isUid)
+					*_uid = (uid_t)value;
+				else
+					*_gid = (gid_t)value;
+			}
+			p = end;
+		}
+		while (*p != '\0' && *p != ' ' && *p != '\t' && *p != '\n' && *p != ';'
+			&& *p != ',') {
+			p++;
+		}
+	}
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 dosfs_mount(fs_volume* volume, const char* device, uint32 flags, const char* args,
 	ino_t* _rootVnodeID)
@@ -236,7 +279,11 @@ dosfs_mount(fs_volume* volume, const char* device, uint32 flags, const char* arg
 		strlcpy(userlandOemPref, "CP1252", 11);
 #endif // USER
 
-	// args is a command line option; dosfs doesn't use any so we can ignore it
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// args may name the owner of the volume (dosfs_owner_from_args())
+	// SPDX-SnippetEnd
 
 	bool readOnly = (flags & B_MOUNT_READ_ONLY) != 0;
 	if ((flags & ~B_MOUNT_READ_ONLY) != 0) {
@@ -305,6 +352,11 @@ dosfs_mount(fs_volume* volume, const char* device, uint32 flags, const char* arg
 		RETURN_ERROR(status);
 	msdosfsmount* fatVolume = reinterpret_cast<msdosfsmount*>(bsdVolume->mnt_data);
 	StructMsdosfsmountDeleter fatVolumeDeleter(fatVolume);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	dosfs_owner_from_args(args, &fatVolume->pm_uid, &fatVolume->pm_gid);
+	// SPDX-SnippetEnd
 
 	// create caches of struct bufs for the driver to use in bread()
 	rw_lock_write_lock(&devNode->v_bufobj.bo_lock.haikuRW);
@@ -1949,6 +2001,23 @@ dosfs_wstat(fs_volume* volume, fs_vnode* vnode, const struct stat* stat, uint32 
 	// directory is because before FAT32, the root directory didn't have an entry for itself
 	// (and was otherwise special). With FAT32, the root directory is not so special, but still
 	// doesn't have an entry for itself.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The owner of the root directory is the owner of the whole volume. uid 0
+	// may hand it to another person: the mount_server does that when someone
+	// signs in while a USB stick belongs to nobody or to a person who signed out.
+	if ((bsdNode->v_vflag & VV_ROOT) != 0 && uid == 0
+		&& (statMask & (B_STAT_UID | B_STAT_GID)) != 0
+		&& (statMask & ~(B_STAT_UID | B_STAT_GID)) == 0) {
+		if ((statMask & B_STAT_UID) != 0)
+			fatVolume->pm_uid = stat->st_uid;
+		if ((statMask & B_STAT_GID) != 0)
+			fatVolume->pm_gid = stat->st_gid;
+		notify_stat_changed(volume->id, -1, fatNode->de_inode, statMask);
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
 	if (bsdNode->v_vflag & VV_ROOT)
 		RETURN_ERROR(B_BAD_VALUE);
 
