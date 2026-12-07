@@ -65,6 +65,12 @@ public:
 									{ return (uint64)atomic_get64(
 										(int64*)&fWindowBytes); }
 	static	uint64				TotalWindowBytes();
+	// 7 Dec 2026 (Skia CPU): a CPU window's back buffer (WindowBackBuffer)
+	// counts in the window memory and its budget, as its buffer does.
+	// ReserveBackBytes() fails when it would pass the budget; the window
+	// then stays single buffered.
+			bool				ReserveBackBytes(uint64 bytes);
+			void				ReturnBackBytes(uint64 bytes);
 
 	// M13 step 0: a mouse move, for the input latency in the report.
 	// Called by the screen's MoveCursorTo, from the mouse thread.
@@ -447,6 +453,7 @@ private:
 			uint32*				fScratch;
 
 			uint64				fWindowBytes;
+			uint64				fBackBytes;
 			uint64				fBudget;
 			uint32				fFrames;
 			bigtime_t			fSamples[128];

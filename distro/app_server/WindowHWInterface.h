@@ -4,12 +4,15 @@
  *
  * The HWInterface of one window in the GPU mode. Like BitmapHWInterface,
  * but its drawing buffer is the window buffer, and an invalidate reports
- * damage to the compositor instead of copying to the screen.
+ * damage to the compositor instead of copying to the screen. A window that
+ * draws on the CPU is double buffered (7 Dec 2026): it draws into a back
+ * buffer, and an invalidate first copies that part into the window buffer.
  */
 #ifndef WINDOW_HW_INTERFACE_H
 #define WINDOW_HW_INTERFACE_H
 
 
+#include <Locker.h>
 #include <Referenceable.h>
 
 #include <Region.h>
@@ -55,11 +58,17 @@ public:
 
 	virtual	status_t			InvalidateRegion(const BRegion& region);
 	virtual	status_t			Invalidate(const BRect& frame);
+	virtual	status_t			CopyBackToFront(const BRect& frame);
 
 	// Desktop thread, with all windows locked.
 			void				SetBuffer(WindowBuffer* buffer, int32 left,
 									int32 top);
 			WindowBuffer*		Buffer() const { return fBuffer.Get(); }
+	// 7 Dec 2026 (Skia CPU): the memory a CPU window draws into (the back
+	// buffer, else the buffer itself), with the buffer's layout; NULL for a
+	// window that Skia draws on the GPU. Under the parallel access lock.
+			WindowBackBuffer*	Back() const { return fBack.Get(); }
+			void*				DrawingBits() const;
 			int32				Left() const { return fLeft; }
 			int32				Top() const { return fTop; }
 
@@ -69,11 +78,20 @@ public:
 			BRegion&			ContentDamage() { return fContentDamage; }
 
 private:
+			void				_ShowBack(const BRegion& region);
+
 			Compositor*			fCompositor;
 			BReference<WindowBuffer> fBuffer;
 			int32				fLeft;
 			int32				fTop;
 			WindowBufferView	fView;
+			BReference<WindowBackBuffer> fBack;
+			WindowBufferView	fBackView;
+			// 7 Dec 2026: held while _ShowBack() writes the buffer, and while
+			// SetBuffer() swaps fBuffer, fBack, fLeft and fTop. An update's end
+			// (Window::EndUpdate()) holds only its window, not the parallel
+			// access lock, so it could copy into a buffer SetBuffer() frees.
+			BLocker				fShowLock;
 			BRegion				fContentDamage;
 };
 

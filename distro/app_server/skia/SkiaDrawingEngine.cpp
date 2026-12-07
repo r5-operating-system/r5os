@@ -147,6 +147,14 @@ public:
 	{
 	}
 
+	virtual ~WindowTarget()
+	{
+		// 7 Dec 2026 (Skia CPU): a raster surface wraps fBack's memory,
+		// which goes with this object, before ~SkiaTarget() releases it
+		if (IsRaster())
+			ReleaseSurface();
+	}
+
 	virtual bool UsesSharedImage() const
 	{
 		// 7 Dec 2026 (Skia CPU): a raster window draws into its buffer,
@@ -159,8 +167,11 @@ public:
 		return IsRaster();
 	}
 
-	// under the lock, from FrameBufferChanged()
-	void SetBuffer(WindowBuffer* buffer, int32 left, int32 top)
+	// under the lock, from FrameBufferChanged(); 7 Dec 2026 (Skia CPU): a
+	// raster window's surface wraps the back buffer, kept alive here as
+	// the buffer is
+	void SetBuffer(WindowBuffer* buffer, int32 left, int32 top,
+		WindowBackBuffer* back)
 	{
 		// 5625U stick, 16 Nov 2026 (boot 3): a window that gets another
 		// buffer (a new one, or one the compositor hands out again) must
@@ -172,6 +183,7 @@ public:
 			MarkDrawn();
 		}
 		fBuffer.SetTo(buffer);
+		fBack.SetTo(back);
 	}
 
 	virtual void* PrepareDelivery()
@@ -227,6 +239,7 @@ private:
 	Compositor*					fCompositor;
 	WindowHWInterface*			fInterface;
 	BReference<WindowBuffer>	fBuffer;
+	BReference<WindowBackBuffer> fBack;
 };
 
 
@@ -239,7 +252,8 @@ public:
 	Draw(SkiaDrawingEngine* engine, const BRect& bounds)
 		:
 		fEngine(engine),
-		fLocked(engine->fTarget->Lock())
+		fLocked(engine->fTarget->Lock()),
+		fShowNow(false)
 	{
 		const BRegion* clip = engine->fSkia->ClippingRegion();
 		if (fLocked)
@@ -253,7 +267,8 @@ public:
 	Draw(SkiaDrawingEngine* engine)
 		:
 		fEngine(engine),
-		fLocked(engine->fTarget->Lock())
+		fLocked(engine->fTarget->Lock()),
+		fShowNow(false)
 	{
 		const BRegion* clip = engine->fSkia->ClippingRegion();
 		if (fLocked)
@@ -262,19 +277,49 @@ public:
 			fDirty = *clip;
 	}
 
+	/*!	7 Dec 2026: DrawingEngine::CopyRegion() copies the region it is
+		given, whatever the clipping is (Window::CopyContents() clips the
+		region itself and sets no clipping), and shows each copied
+		rectangle at once, also inside an update. The region it touched
+		is set with SetTouched().
+	*/
+	Draw(SkiaDrawingEngine* engine, const BRegion& region)
+		:
+		fEngine(engine),
+		fLocked(engine->fTarget->Lock()),
+		fShowNow(true)
+	{
+		if (fLocked) {
+			engine->fTarget->UploadIfPending();
+			fDirty = region;
+		}
+	}
+
+	void SetTouched(const BRegion& touched)
+	{
+		fDirty = touched;
+	}
+
 	~Draw()
 	{
 		// 7 Dec 2026 (Skia CPU): the pixels are in the buffer now; the
 		// damage goes to the compositor as DrawingEngine's DrawTransaction
 		// sends it (Haiku, MIT), and there is no run to wait for
 		if (fEngine->fRaster) {
+			// 7 Dec 2026: the window is double buffered (WindowHWInterface);
+			// inside an update the buffer gets the drawing at EndUpdate(),
+			// or as it is once the update is held longer than 100 ms, as
+			// a GPU window's run (SkiaTarget::Held())
+			bool held = false;
 			if (fLocked) {
 				if (fDirty.CountRects() > 0 && fEngine->fPixelBitmap != NULL)
 					fEngine->fPixelBitmap->PixelsChanged();
+				held = fEngine->fTarget->Held(system_time());
 				fEngine->fTarget->Unlock();
 			}
 			if (fLocked && fEngine->fWindowInterface != NULL
-				&& fEngine->CopyToFrontEnabled() && fDirty.CountRects() > 0)
+				&& (fShowNow || fEngine->CopyToFrontEnabled() || !held)
+				&& fDirty.CountRects() > 0)
 				fEngine->GraphicsCard()->InvalidateRegion(fDirty);
 			fEngine->_YieldIfLong();
 			return;
@@ -324,6 +369,7 @@ public:
 private:
 	SkiaDrawingEngine*	fEngine;
 	bool				fLocked;
+	bool				fShowNow;
 	BRegion				fDirty;
 };
 
@@ -901,14 +947,19 @@ SkiaDrawingEngine::FrameBufferChanged()
 		if (buffer == NULL)
 			gpu = false;
 		else {
+			// 7 Dec 2026 (Skia CPU): a raster window draws into its back
+			// buffer (WindowHWInterface), which has the buffer's layout;
+			// the buffer gets what is finished
 			gpu = fTarget->SetSurface(buffer->Width(), buffer->Height(),
 				fWindowInterface->Left(), fWindowInterface->Top(),
-				(const uint8*)buffer->Bits(), buffer->BytesPerRow());
+				(const uint8*)fWindowInterface->DrawingBits(),
+				buffer->BytesPerRow());
 			// 7 Dec 2026 (review of #4939, finding 3): a raster surface
 			// that failed wraps nothing any more (_SetRasterSurface()), so
 			// the old buffer's reference can go
 			((WindowTarget*)fTarget)->SetBuffer(buffer,
-				fWindowInterface->Left(), fWindowInterface->Top());
+				fWindowInterface->Left(), fWindowInterface->Top(),
+				fWindowInterface->Back());
 			if (!gpu && fRaster) {
 				// 7 Dec 2026 (Skia CPU): only bad arguments make a raster
 				// surface fail; Painter draws into the same buffer
@@ -937,7 +988,7 @@ SkiaDrawingEngine::ReleaseBuffer()
 	// compositor's eviction freed no memory for a Skia window
 	if (fWindowInterface == NULL || fTarget == NULL || !fTarget->Lock())
 		return;
-	((WindowTarget*)fTarget)->SetBuffer(NULL, 0, 0);
+	((WindowTarget*)fTarget)->SetBuffer(NULL, 0, 0, NULL);
 	// M13 step 2: the image is the window's memory now
 	fTarget->ReleaseSurface();
 	fTarget->Unlock();
@@ -1110,11 +1161,18 @@ SkiaDrawingEngine::CopyRegion(BRegion* region, int32 xOffset, int32 yOffset)
 		DrawingEngine::CopyRegion(region, xOffset, yOffset);
 		return;
 	}
-	Draw draw(this);
-	if (!draw.IsDirty() || region == NULL)
+	if (region == NULL)
+		return;
+	// 7 Dec 2026 (Skia CPU stick, Writan): as DrawingEngine::CopyRegion(),
+	// not limited by the clipping a view left behind, and each copied
+	// rectangle reported; a raster window reported only that clipping, so
+	// the screen kept the old pixels where a scroll had moved them
+	Draw draw(this, *region);
+	if (!draw.IsDirty())
 		return;
 	BRegion touched;
 	fSkia->CopyRegion(*region, xOffset, yOffset, touched);
+	draw.SetTouched(touched);
 }
 
 
