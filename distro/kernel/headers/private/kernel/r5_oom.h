@@ -34,10 +34,12 @@ void r5_oom_init_post_thread(void);
    system_time()). Asks the killer to act while it waits. Returns B_OK when
    the caller should try again, B_TIMED_OUT at the deadline, or, when
    killable is true, B_INTERRUPTED once the calling thread is being killed,
-   and B_NO_MEMORY while the killer has found that a protected team holds
-   the memory (closing other teams would not free it). Must be called
-   without locks. */
-status_t r5_oom_wait_for_memory(bigtime_t deadline, bool killable);
+   and, when failWhenHeld is true, B_NO_MEMORY while the killer has found
+   that the memory cannot be freed by closing teams (a protected team holds
+   it, or closing did not give memory back). Must be called without
+   locks. */
+status_t r5_oom_wait_for_memory(bigtime_t deadline, bool killable,
+	bool failWhenHeld);
 
 /* Like vm_page_reserve_pages(), but the wait for free pages ends when the
    calling thread is being killed. Returns B_OK with the pages reserved, or
