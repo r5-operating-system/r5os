@@ -60,6 +60,7 @@ Source: https://www.openbsd.org
 
 # NTFS
 Reading and writing Windows disks, using NTFS-3G 2026.11.30 by Anton Altaparmakov, Szabolcs Szakacsits, Jean-Pierre Andre and others.
+The installer makes room next to Windows with ntfsresize from the same project.
 
 License: GPL-2.0-or-later
 Source: https://github.com/tuxera/ntfs-3g

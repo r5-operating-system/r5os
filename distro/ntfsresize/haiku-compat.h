@@ -1,0 +1,26 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * Forced into every NTFS-3G source file of the ntfsresize build
+ * (build-ntfsresize.sh, -include). Haiku has no <sys/sysmacros.h>; NTFS-3G
+ * uses major(), minor() and makedev() for device files stored on NTFS,
+ * which ntfsresize never creates. The same three macros as Haiku's own
+ * NTFS add-on (libntfs/config.h, "Haiku-specific stuff"). No NTFS-3G code.
+ */
+#ifndef R5_NTFSRESIZE_HAIKU_COMPAT_H
+#define R5_NTFSRESIZE_HAIKU_COMPAT_H
+
+#ifdef __HAIKU__
+#ifndef major
+#define major(x) ((int)(0x00ff & ((x) >> 8)))
+#endif
+#ifndef minor
+#define minor(x) ((int)(0xffff00ff & (x)))
+#endif
+#ifndef makedev
+#define makedev(maj, min) ((0xff00 & ((maj) << 8)) | (0xffff00ff & (min)))
+#endif
+#endif
+
+#endif	/* R5_NTFSRESIZE_HAIKU_COMPAT_H */
