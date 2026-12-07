@@ -25,6 +25,8 @@
 #include "SystemCheck.h"
 
 
+extern char** environ;
+
 static const off_t kMebibyte = 1024LL * 1024;
 // ntfsresize's MB (NTFS_MBYTE in ntfsresize.c).
 static const off_t kNtfsMegabyte = 1000LL * 1000;
@@ -85,14 +87,40 @@ run_ntfsresize(const char* const* arguments, const char* input,
 		*log << "\n";
 	}
 
+	// The environment for the child, built before fork(): the Installer
+	// has several threads, and after fork() the child may only call
+	// async-signal-safe functions (no malloc, so no setenv()). LC_ALL=C
+	// gives the numbers and texts as the source prints them.
+	int environCount = 0;
+	while (environ != NULL && environ[environCount] != NULL)
+		environCount++;
+	char** envp = (char**)malloc((environCount + 2) * sizeof(char*));
+	if (envp == NULL)
+		return B_NO_MEMORY;
+	int envc = 0;
+	for (int i = 0; i < environCount; i++) {
+		if (strncmp(environ[i], "LC_ALL=", 7) != 0)
+			envp[envc++] = environ[i];
+	}
+	envp[envc++] = (char*)"LC_ALL=C";
+	envp[envc] = NULL;
+
+	// Every descriptor above 2 is closed in the child, so ntfsresize does
+	// not keep the Installer's devices or log open.
+	int maxDescriptor = getdtablesize();
+
 	int output[2];
 	int inputPipe[2];
-	if (pipe(output) != 0)
-		return errno;
+	if (pipe(output) != 0) {
+		status = errno;
+		free(envp);
+		return status;
+	}
 	if (pipe(inputPipe) != 0) {
 		status = errno;
 		close(output[0]);
 		close(output[1]);
+		free(envp);
 		return status;
 	}
 
@@ -103,30 +131,43 @@ run_ntfsresize(const char* const* arguments, const char* input,
 		close(output[1]);
 		close(inputPipe[0]);
 		close(inputPipe[1]);
+		free(envp);
 		return status;
 	}
 	if (child == 0) {
-		dup2(inputPipe[0], STDIN_FILENO);
-		dup2(output[1], STDOUT_FILENO);
-		dup2(output[1], STDERR_FILENO);
-		close(inputPipe[0]);
-		close(inputPipe[1]);
-		close(output[0]);
-		close(output[1]);
-		// The numbers and texts as the source prints them.
-		setenv("LC_ALL", "C", 1);
-		execv(argv[0], (char* const*)argv);
+		// Only dup2(), close(), execve() and _exit() here.
+		if (dup2(inputPipe[0], STDIN_FILENO) < 0
+			|| dup2(output[1], STDOUT_FILENO) < 0
+			|| dup2(output[1], STDERR_FILENO) < 0) {
+			_exit(127);
+		}
+		for (int fd = STDERR_FILENO + 1; fd < maxDescriptor; fd++)
+			close(fd);
+		execve(argv[0], (char* const*)argv, envp);
 		_exit(127);
 	}
+	free(envp);
 
 	close(inputPipe[0]);
 	close(output[1]);
 	if (input != NULL) {
+		// If ntfsresize has already stopped (it refused, or execve()
+		// failed), the pipe has no reader: ignore SIGPIPE so the write
+		// returns EPIPE instead of ending the Installer. The exit code
+		// says why it stopped.
+		struct sigaction ignore;
+		struct sigaction previous;
+		memset(&ignore, 0, sizeof(ignore));
+		ignore.sa_handler = SIG_IGN;
+		sigemptyset(&ignore.sa_mask);
+		bool restore = sigaction(SIGPIPE, &ignore, &previous) == 0;
 		size_t length = strlen(input);
-		if (write(inputPipe[1], input, length) != (ssize_t)length) {
-			// ntfsresize may have stopped before it asked; its exit code
-			// says why.
-		}
+		ssize_t written;
+		do {
+			written = write(inputPipe[1], input, length);
+		} while (written < 0 && errno == EINTR);
+		if (restore)
+			sigaction(SIGPIPE, &previous, NULL);
 	}
 	close(inputPipe[1]);
 
@@ -301,7 +342,8 @@ install_ntfs_shrink(partition_id partitionID, off_t newSize,
 		return check.InitCheck();
 	const uint32 kRefuse = SYSTEM_CHECK_BITLOCKER | SYSTEM_CHECK_HIBERNATED
 		| SYSTEM_CHECK_CACHED_METADATA | SYSTEM_CHECK_JOURNAL_NOT_CLEAN
-		| SYSTEM_CHECK_READ_ERROR | SYSTEM_CHECK_READ_ONLY;
+		| SYSTEM_CHECK_READ_ERROR | SYSTEM_CHECK_READ_ONLY
+		| SYSTEM_CHECK_NOT_INSPECTED;
 	for (int32 i = 0; i < check.CountPartitions(); i++) {
 		if ((check.PartitionAt(i)->flags & kRefuse) != 0) {
 			if (log != NULL) {
@@ -333,6 +375,17 @@ install_ntfs_shrink(partition_id partitionID, off_t newSize,
 	status = dry_run(path.Path(), size.String(), hook, cookie, log);
 	if (status != B_OK)
 		return status;
+
+	// The minimum and the dry run can take minutes, and ntfsresize cannot
+	// see a Haiku mount. Look once more, right before the first write.
+	// BDiskDevice::PrepareModifications() would not help here: it only
+	// builds the Storage Kit's own copy of the layout and does not mark
+	// the partition busy in the kernel, so a mount would still go
+	// through.
+	if (roster.GetPartitionWithID(partitionID, &device, &partition) != B_OK
+		|| partition->IsMounted()) {
+		return B_BUSY;
+	}
 
 	// 5. The real resize. No --force: a volume Windows marked for chkdsk
 	// is refused, and so is a disk with bad sectors (no --bad-sectors).

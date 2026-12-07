@@ -25,8 +25,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-HAIKU=/home/nickr/r5os/haiku
-SRCROOT=/home/nickr/r5os/ntfsresize-build
+HAIKU=${HAIKU:-/home/nickr/r5os/haiku}
+SRCROOT=${SRCROOT:-/home/nickr/r5os/ntfsresize-build}
 
 VER=2026.11.30
 REV=1
