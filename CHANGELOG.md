@@ -20,6 +20,8 @@ Limits: the check covers worktrees that have this change; a worktree on an older
 
 Tested: in WSL on a scratch git tree (not the shared tree): a file changed by hand and a new file are found, put back and removed, and the record is dropped; a change of owner still puts back the earlier owner's paths; a file rewritten with the same content keeps its recorded time. No full build was run with it.
 
+Mistake and fix (same day): the first full build with the check ended with 3 "changed" paths, the UVC webcam files an apply deletes from the tree. The record only held files that exist, so every deletion looked like a change from outside and every build would have been a full one. The record now notes a deleted tracked file as gone, and check only flags it when it is back. Tested on a scratch tree: a file the apply deletes passes the next check; the same file put back by hand is found.
+
 ## 2026-12-07 - Look: the default button like the others; Writan: a Format menu in Save as
 
 - **Problem:** on the 7 Dec stick the owner saw Writan's Save as: a large blue Save button, and no way to choose the file format. Owner's decision: the default button looks like the other buttons everywhere, except Sign in; the format can be chosen in the save panel.
