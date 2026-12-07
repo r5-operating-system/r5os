@@ -654,7 +654,7 @@ if (S_ISDIR(st.st_mode)) {
 fWriter->Finish();
 ```
 
-The writer cleans a path as a reader does: it drops a `/` in front (`/a/b` is stored as `a/b`), and refuses a path with `..` (`B_NOT_ALLOWED`) and an empty one or a bare `/` (`B_BAD_VALUE`). A link to an absolute path or out of the archive is written, but `BArchive` does not give it back (see above). `distro/tests/archive/archive_writer_test.cpp`, run by `scripts/archive-writer-guest.sh`, writes a tree into every writable format and reads it back.
+When the writer made the file itself (the constructors with a folder or a path), `Finish()` gives it the format's type (`archive_format_info::mime_type`, `BNodeInfo::SetType()`), so Tracker opens a new archive as a folder at once; a `.tar.gz` gets the type of a `.gz` (`application/x-gzip`), which Tracker then opens by its contents. With a `BPositionIO` the program sets the type itself. The writer cleans a path as a reader does: it drops a `/` in front (`/a/b` is stored as `a/b`), and refuses a path with `..` (`B_NOT_ALLOWED`) and an empty one or a bare `/` (`B_BAD_VALUE`). A link to an absolute path or out of the archive is written, but `BArchive` does not give it back (see above). `distro/tests/archive/archive_writer_test.cpp`, run by `scripts/archive-writer-guest.sh`, writes a tree into every writable format and reads it back.
 
 ## Account picture
 
