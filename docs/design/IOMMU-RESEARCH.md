@@ -230,16 +230,14 @@ Everything is read only towards the hardware: files in `/sys` and `/proc`, `/dev
 
 ### What is needed
 
-- **The Linux live stick.** The Arch Linux ISO, as on 30 Nov (`archlinux-2026.11.01-x86_64.iso`, kernel 7.2.11), or a newer Arch ISO. Ultron writes it to a test stick with `scripts/write-stick.py`, like every stick. No extra boot entry is needed: the parameter is typed at the boot menu.
-- **A data stick**, any USB stick, FAT32, label `R5TRACE`. Windows can read it back directly (the R5TRACE partition on the ISO stick of 30 Nov had no drive letter). Ultron puts the files on it:
-  `py scripts/hw-trace/iommu-check.py --prepare E:\`
-  This copies `iommu.sh`, `ivrs-decode.py`, and, from `generated/hdmi-logs/round-7-linux/`, `state-dump.py` and `regs-state.txt`, with LF line endings.
+- **One stick.** The Arch Linux ISO, as on 30 Nov (`archlinux-2026.11.01-x86_64.iso`, kernel 7.2.11, from `archive.archlinux.org`, sha256 checked), with a 512 MB FAT32 partition `R5TRACE` after it that holds `iommu.sh`, `ivrs-decode.py`, and, from `generated/hdmi-logs/round-7-linux/`, `state-dump.py` and `regs-state.txt`. `scripts/hw-trace/make-trace-stick.sh` builds that image in WSL (it adds the partition in a free MBR slot and leaves the ISO's own partitions alone); `scripts/write-stick.py` writes it. No extra boot entry is needed: the parameter is typed at the boot menu. Written on 7 Dec 2026 to the SanDisk stick, read-back hash matched.
+- **Or a separate data stick**, any USB stick, FAT32, label `R5TRACE`, filled with `py scripts/hw-trace/iommu-check.py --prepare E:\`. Windows reads that one back directly.
 - Secure Boot off, as on 30 Nov. The panel only; no HDMI monitor needed.
 - **Setting the boot parameter.** In the Arch boot menu, keep the first entry selected, press `e`, then `End`, type a space and the parameter, and press `Enter`.
 
 ### Stick card
 
-Both sticks in. Power off fully between boots (no restart). Start each boot with `F9` and pick the Arch stick.
+Stick in. Power off fully between boots (no restart). Start each boot with `F9` and pick the Arch stick.
 
 **Boot 1 — Translated**
 
@@ -267,7 +265,7 @@ Both sticks in. Power off fully between boots (no restart). Start each boot with
 
 In boot 3, `sysfs-iommu` and `groups` say SKIP: expected. Each boot writes `iommu/<mode>/` on the data stick; a second run of the same boot writes `<mode>-HHMMSS` and keeps the first.
 
-**Back on the pc (Ultron).** Data stick in, then:
+**Back on the pc.** Windows gives the R5TRACE partition on the ISO stick no drive letter: copy it raw (elevated, read only) and take the `iommu` folder out with `mcopy` in WSL, as on 30 Nov. With a separate data stick it is simply `E:\iommu`. Then:
 `py scripts/hw-trace/iommu-check.py E:\iommu`
 It lists, per boot, the FAIL and missing files, a boot line without `iomem=relaxed`, the wrong domain type, `IommuEn` 0 while Linux has the IOMMU on, and an IVRS that differs between boots; it ends with `complete` or the count of what is missing. Then copy the folder to `generated/iommu-linux/` in the main checkout (local, not in git). The comparison of the whole R5 path against it is round 1 step 1.
 
