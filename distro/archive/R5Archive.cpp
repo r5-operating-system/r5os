@@ -15,6 +15,7 @@
 #include <FindDirectory.h>
 #include <Locker.h>
 #include <Messenger.h>
+#include <NodeInfo.h>
 #include <Path.h>
 #include <PathFinder.h>
 #include <String.h>
@@ -645,7 +646,8 @@ BArchiveWriter::BArchiveWriter(const entry_ref* directory, const char* name,
 	fImage(-1),
 	fStatus(B_NO_INIT),
 	fCreatedPath(NULL),
-	fFinished(false)
+	fFinished(false),
+	fFormat(-1)
 {
 	BPath path;
 	BEntry entry(directory);
@@ -673,7 +675,8 @@ BArchiveWriter::BArchiveWriter(const char* path, const char* format,
 	fImage(-1),
 	fStatus(B_NO_INIT),
 	fCreatedPath(NULL),
-	fFinished(false)
+	fFinished(false),
+	fFormat(-1)
 {
 	if (path == NULL) {
 		fStatus = B_BAD_VALUE;
@@ -698,7 +701,8 @@ BArchiveWriter::BArchiveWriter(BPositionIO* target, const char* format,
 	fImage(-1),
 	fStatus(B_NO_INIT),
 	fCreatedPath(NULL),
-	fFinished(false)
+	fFinished(false),
+	fFormat(-1)
 {
 	_Init(target, format, options);
 }
@@ -755,6 +759,7 @@ BArchiveWriter::_Init(BPositionIO* target, const char* format,
 		return;
 	}
 	fWriter = writer;
+	fFormat = loaded - &sFormats[0];
 	fStatus = B_OK;
 }
 
@@ -899,9 +904,28 @@ BArchiveWriter::Finish()
 	if (fFinished)
 		return B_OK;
 	status_t status = fWriter->Finish();
-	if (status == B_OK)
-		fFinished = true;
-	return status;
+	if (status != B_OK)
+		return status;
+	fFinished = true;
+
+	// A file the writer made gets the format's type, so Tracker opens it
+	// as a folder at once, without a sniff first (#5005). For a .tar.gz
+	// that is the type of a .gz, which Tracker opens by its contents.
+	if (fCreatedPath != NULL) {
+		char type[B_MIME_TYPE_LENGTH] = "";
+		{
+			BAutolock _(sLock);
+			if (fFormat >= 0 && (size_t)fFormat < sFormats.size()) {
+				strlcpy(type, sFormats[fFormat].info.mime_type,
+					sizeof(type));
+			}
+		}
+		BNode node(fCreatedPath);
+		BNodeInfo info(&node);
+		if (type[0] != '\0' && info.InitCheck() == B_OK)
+			info.SetType(type);
+	}
+	return B_OK;
 }
 
 
@@ -1116,20 +1140,14 @@ BArchiveRoster::SetSettings(const BMessage& settings)
 	BPath parent;
 	if (path.GetParent(&parent) == B_OK)
 		create_directory(parent.Path(), 0755);
-	// Written next to it and renamed, so a reader never sees half a file.
-	BString temporary(path.Path());
-	temporary << ".new";
-	BFile file(temporary.String(), B_WRITE_ONLY | B_CREATE_FILE
-		| B_ERASE_FILE);
-	status = file.InitCheck();
-	if (status == B_OK)
-		status = settings.Flatten(&file);
-	if (status == B_OK)
-		status = file.Sync();
-	if (status == B_OK && rename(temporary.String(), path.Path()) != 0)
-		status = errno;
-	if (status != B_OK)
-		unlink(temporary.String());
+	// Written next to it and renamed, so a reader never sees half a file
+	// (r5_admin_replace_file(), libr5admin.so).
+	BMallocIO buffer;
+	status = settings.Flatten(&buffer);
+	if (status == B_OK) {
+		status = r5_admin_replace_file(path.Path(), buffer.Buffer(),
+			buffer.BufferLength(), 0644);
+	}
 	fSettings = settings;
 	return status;
 }

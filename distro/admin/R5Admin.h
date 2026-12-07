@@ -31,6 +31,10 @@
 #include <sys/types.h>
 
 
+class BString;
+class BStringList;
+
+
 // Sent to a service's normal messenger: the answer has int32 "port", the
 // service's admin port.
 const uint32 R5_ADMIN_PORT_REQUEST = 'r5AP';
@@ -209,6 +213,41 @@ status_t	r5_admin_suggest_login_name(const char* realName, char* name,
 // is a field of the passwd file. An empty name is valid (it is optional in
 // Settings; the installer asks for one itself). NULL is not.
 bool		r5_admin_valid_real_name(const char* realName);
+// Added 7 Dec 2026 (reuse audit W49). Who is signed in, as Sign in (Login)
+// records it. Both files are read only when they are regular files owned by
+// uid 0 that group and others cannot write; they are opened without
+// following a link. Neither call asks the registrar (no getpwnam()), so the
+// registrar itself may use them.
+//
+// The login name of the person whose desktop is shown
+// (/boot/system/settings/r5-desktop-session). B_OK with "login";
+// B_ENTRY_NOT_FOUND when nobody is shown; B_NOT_ALLOWED when the file is
+// not safe to trust. "login" is empty on any error.
+status_t	r5_admin_active_session(BString& login);
+// Everyone who is signed in, shown or hidden
+// (/boot/system/settings/r5-desktop-sessions), one login name per string,
+// in the order of the file, without empty lines or repeats. Returns the
+// count; 0 when nobody is signed in or the file is not safe to trust.
+int32		r5_admin_signed_in_sessions(BStringList& logins);
+
+// Added 7 Dec 2026 (reuse audit W49). Replaces the file at the absolute
+// "path" with "size" bytes of "data" in one step: a new file "path" +
+// ".tmp" is made beside it (a leftover is removed first; it is opened with
+// O_CREAT | O_EXCL | O_NOFOLLOW, so a link there is never followed),
+// written, given "mode", the owner "uid":"gid" (uid (uid_t)-1 keeps the
+// caller's) and, when "mimeType" is not NULL, that BEOS:TYPE; then fsync()
+// and rename() onto "path". On any error the temporary file is removed and
+// "path" is left as it was. "data" may be NULL only when "size" is 0.
+// libr5ui's r5_replace_file() is built on it.
+status_t	r5_admin_replace_file(const char* path, const void* data,
+				size_t size, mode_t mode, uid_t uid = (uid_t)-1,
+				gid_t gid = (gid_t)-1, const char* mimeType = NULL);
+
+// Added 7 Dec 2026 (reuse audit W49). True when "login" is listed as a
+// member of group "admin" (getgrnam_r(), safe from any thread). Being in
+// the group is not the same as being allowed to change the machine now:
+// see r5_admin_sender_elevated().
+bool		r5_admin_in_admin_group(const char* login);
 
 // Added 7 Dec 2026 (the R5 installer). The same rule as
 // r5_admin_valid_login_name(), with the reason: B_OK for a valid name,

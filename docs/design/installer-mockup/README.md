@@ -25,3 +25,15 @@ One picture of every screen to build, 1190 by 720, made from `installer.html` (M
 | `n5e` | R5 couldn't be installed |
 | `n6` | R5 Operating System is installed |
 | `n7` | Boot menu |
+
+### The welcome screen
+
+The screen of the installation media with Try R5 and Install R5 (FirstBootPrompt), made the same way. It comes before the installer's first screen; its design is `docs/design/INSTALLER.md`, section 1a.
+
+| Screen | What |
+|---|---|
+| `w1` | Try or install R5 |
+| `w1l` | The language list of the pill, open |
+| `w1m` | The pebble menu of the pill on the welcome screen, open |
+
+`haiku-icons/` holds Haiku's own icons (MIT), converted from HVIF to SVG for this mockup only: `drive.svg` is `kDriveIcon` of the disk drivers (`haiku/src/add-ons/kernel/drivers/disk/scsi/scsi_disk/scsi_disk.cpp`), `installer.svg` the Installer's application icon (`haiku/src/apps/installer/Installer.rdef`).

@@ -222,6 +222,43 @@ fShutDownButton-&gt;SetMessage(message);
 				<code class="inline">r5_admin_valid_login_name()</code> is true exactly when this gives
 				<code class="inline">B_OK</code>.</p></div>
 			<p>Settings, Sign in, <code class="inline">sudo_server</code> and the installer use them. Added 7 Dec 2026.</p>
+		<section class="entry" id="sessions">
+			<div class="entry-header"><h2 class="plain">Who is signed in</h2><span class="kind">functions</span></div>
+			<p>Sign in keeps two small files in <code class="inline">/boot/system/settings</code>: the person whose
+			desktop is shown, and everyone who is signed in. A system service that works for the person at the
+			screen reads them with these calls instead of opening the files itself. A file counts only when uid 0
+			owns it and nobody else can write it, and it is never read through a link.</p>
+			<div class="member"><div class="sig">status_t r5_admin_active_session(BString&amp; login);</div>
+				<p>The login name of the person whose desktop is shown. <code class="inline">B_ENTRY_NOT_FOUND</code>
+				when nobody is, <code class="inline">B_NOT_ALLOWED</code> when the file cannot be trusted.</p></div>
+			<div class="member"><div class="sig">int32 r5_admin_signed_in_sessions(BStringList&amp; logins);</div>
+				<p>Everyone who is signed in, shown or hidden, one login name per string. Returns the count.</p></div>
+			<div class="member"><div class="sig">bool r5_admin_in_admin_group(const char* login);</div>
+				<p>True when <code class="inline">login</code> is in group <code class="inline">admin</code>. Being in
+				the group does not mean the program may change the computer now; a service asks
+				<code class="inline">r5_admin_sender_elevated()</code> for that.</p></div>
+<pre class="code">BString login;
+<span class="k">if</span> (r5_admin_active_session(login) == B_OK) {
+	<span class="k">struct</span> passwd* account = getpwnam(login.String());
+	<span class="c">// work for that person</span>
+}</pre>
+			<p>Neither call asks the registrar, so the registrar itself uses them. Added 7 Dec 2026.</p>
+		</section>
+		<section class="entry" id="replace-file">
+			<div class="entry-header"><h2>r5_admin_replace_file</h2><span class="kind">function</span></div>
+			<div class="member"><div class="sig">status_t r5_admin_replace_file(const char* path, const void* data, size_t size,
+	mode_t mode, uid_t uid = (uid_t)-1, gid_t gid = (gid_t)-1, const char* mimeType = NULL);</div>
+				<p>Replaces the whole file at <code class="inline">path</code> in one step, so a reader never sees half
+				of it, also after a crash. The data goes into a new file beside it, which is never a link someone put
+				there; it gets <code class="inline">mode</code>, the owner (keep yours with
+				<code class="inline">(uid_t)-1</code>) and, if you pass one, a file type; then it is synced and renamed
+				over <code class="inline">path</code>. On an error <code class="inline">path</code> stays as it was.
+				A program with windows usually calls <code class="inline">r5_replace_file()</code> in libr5ui, which is
+				this call with mode 0644.</p></div>
+<pre class="code"><span class="k">const char</span>* line = <span class="s">"1000\n"</span>;
+r5_admin_replace_file(<span class="s">"/boot/system/settings/my-service"</span>, line, strlen(line),
+	0600, 0, 0);</pre>
+			<p>Login, <code class="inline">net_server</code> and the Archive Kit use it. Added 7 Dec 2026.</p>
 		</section>
 		<section class="entry" id="BAdminRequest">
 			<div class="entry-header"><h2>BAdminRequest</h2><span class="kind">class</span></div>

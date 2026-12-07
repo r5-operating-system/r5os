@@ -118,28 +118,11 @@ file_key(const char* path)
 static status_t
 state_file(const char* name, BPath& path)
 {
-	status_t status = find_directory(B_USER_CACHE_DIRECTORY, &path, true);
+	// the same folder as libr5icons' thumbnail cache
+	status_t status = r5_thumbnail_cache_directory(path, true);
 	if (status != B_OK)
 		return status;
-	path.Append("thumbnails");
-	create_directory(path.Path(), 0700);
 	return path.Append(name);
-}
-
-
-static BString
-format_length(bigtime_t length)
-{
-	int64 seconds = length / 1000000;
-	BString text;
-	if (seconds >= 3600) {
-		text.SetToFormat("%" B_PRId64 ":%02" B_PRId64 ":%02" B_PRId64,
-			seconds / 3600, (seconds / 60) % 60, seconds % 60);
-	} else {
-		text.SetToFormat("%" B_PRId64 ":%02" B_PRId64, seconds / 60,
-			seconds % 60);
-	}
-	return text;
 }
 
 
@@ -232,7 +215,9 @@ draw_video_marks(BBitmap* bitmap, bigtime_t length)
 	}
 
 	if (length > 0) {
-		BString text = format_length(length);
+		char lengthText[32];
+		BString text = r5_media_length_string(length, lengthText,
+			sizeof(lengthText));
 		BFont font(be_bold_font);
 		font.SetSize(std::max(9.0f, roundf(bounds.Height() / 8)));
 		font_height height;

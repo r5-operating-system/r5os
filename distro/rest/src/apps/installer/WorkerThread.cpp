@@ -14,8 +14,12 @@
 
 #include <errno.h>
 #include <stdio.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <stdlib.h>
 #include <string.h>
+// SPDX-SnippetEnd
 
 #include <set>
 #include <string>
@@ -25,16 +29,28 @@
 #include <Catalog.h>
 #include <Directory.h>
 #include <DiskDeviceTypes.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <DiskDeviceVisitor.h>
+// SPDX-SnippetEnd
 #include <FindDirectory.h>
 #include <fs_index.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <List.h>
+// SPDX-SnippetEnd
 #include <Locale.h>
 #include <Message.h>
 #include <Messenger.h>
 #include <Path.h>
 #include <String.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <Volume.h>
+// SPDX-SnippetEnd
 #include <VolumeRoster.h>
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors

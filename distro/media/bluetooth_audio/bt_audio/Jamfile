@@ -10,5 +10,5 @@ SubDirHdrs [ FDirName $(HAIKU_TOP) src add-ons media media-add-ons
 Application bt_audio :
 	bt_audio.cpp
 	AudioSettings.cpp
-	: be [ TargetLibsupc++ ]
+	: be libr5admin.so [ TargetLibsupc++ ]
 	;

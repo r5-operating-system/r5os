@@ -1,0 +1,37 @@
+# Haiku's Jamfile (MIT), copied into distro/ for one R5 link line, marked
+# with SPDX-Snippet tags. The R5 change is MIT too.
+
+SubDir HAIKU_TOP src servers debug ;
+
+UsePrivateHeaders app ;
+UsePrivateHeaders debug ;
+UsePrivateHeaders shared ;
+UsePrivateHeaders storage ;
+
+AddResources debug_server : debug_server.rdef ;
+
+Application debug_server
+ 	:
+ 	DebugServer.cpp
+	DebugWindow.cpp
+	:
+	be
+	libdebug.so
+	shared
+	# SPDX-SnippetBegin
+	# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	# SPDX-License-Identifier: MIT
+	# the shown desktop: r5_admin_active_session()
+	libr5admin.so
+	# SPDX-SnippetEnd
+	[ TargetLibstdc++ ]
+	localestub
+;
+
+DoCatalogs debug_server :
+	x-vnd.Haiku-debug_server
+	:
+	DebugServer.cpp
+	DebugWindow.cpp
+;
+
