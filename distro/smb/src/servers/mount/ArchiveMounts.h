@@ -18,6 +18,8 @@
 
 #include <R5Admin.h>
 
+#include <sys/stat.h>
+
 
 class BMessage;
 
@@ -47,6 +49,10 @@ private:
 			status_t			_Source(dev_t device,
 									const r5_admin_sender& sender,
 									BString& path);
+			status_t			_MountSlot(Mount* slot,
+									const char* resolved,
+									const struct stat& file,
+									const r5_admin_sender& sender);
 			Mount*				_Find(dev_t device);
 			bool				_TryUnmount(Mount* mount);
 			void				_CleanUp();

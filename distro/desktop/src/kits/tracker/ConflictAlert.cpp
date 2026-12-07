@@ -217,7 +217,9 @@ ConflictAlert::ConflictAlert(const BEntry& incoming, const BEntry& existing,
 
 	if (moreConflicts != 0) {
 		// a negative count: inside a merged folder, the number is not known
-		static BStringFormat format(B_TRANSLATE("{0, plural,"
+		// not static: BStringFormat has no lock, and ICU sets up its
+		// plural rules on first use; several threads share a static
+		BStringFormat format(B_TRANSLATE("{0, plural,"
 			"one{Do the same for the other file}"
 			"other{Do the same for the other # files}}"));
 		BString label;

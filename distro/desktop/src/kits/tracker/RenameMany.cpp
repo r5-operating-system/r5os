@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <vector>
 
 #include "CountView.h"
@@ -113,16 +114,34 @@ name_for(const char* pattern, int32 number)
 // taken by another file skips that number; the file's own name, also when
 // only the case differs on FAT, is not taken (A7). A name that is too long
 // stays empty, and that file is not renamed (A6).
+//
+// A name that a file of this same rename has now is free: that file gets
+// another name, and FSRenameMany() renames it first. So "2, 1" numbered
+// again becomes "1, 2", not "2, 3". A file that `keep` marks is not renamed
+// (Enter refused it), and its name stays taken.
 static void
 plan_names(const RenameManyState& state, const char* pattern,
-	std::vector<BString>& names)
+	std::vector<BString>& names, const std::vector<bool>* keep = NULL)
 {
 	names.clear();
+
+	std::set<node_ref> moving;
+	std::vector<node_ref> nodes(state.refs.size());
+	for (size_t i = 0; i < state.refs.size(); i++) {
+		BEntry(&state.refs[i]).GetNodeRef(&nodes[i]);
+		if (keep == NULL || !(*keep)[i])
+			moving.insert(nodes[i]);
+	}
+
 	int32 number = 1;
 	for (size_t i = 0; i < state.refs.size(); i++) {
+		if (keep != NULL && (*keep)[i]) {
+			names.push_back(BString());
+			continue;
+		}
+
 		BEntry entry(&state.refs[i]);
-		node_ref own;
-		entry.GetNodeRef(&own);
+		const node_ref& own = nodes[i];
 		BDirectory folder;
 		entry.GetParent(&folder);
 		BString extension = extension_of(state.refs[i].name,
@@ -136,7 +155,8 @@ plan_names(const RenameManyState& state, const char* pattern,
 			node_ref existingNode;
 			if (folder.FindEntry(name.String(), &existing) != B_OK
 				|| (existing.GetNodeRef(&existingNode) == B_OK
-					&& existingNode == own)) {
+					&& (existingNode == own
+						|| moving.find(existingNode) != moving.end()))) {
 				break;
 			}
 			name = "";
@@ -243,7 +263,9 @@ rename_many_update_hint(BPoseView* view, const char* pattern)
 	}
 
 	// one file and no file have their own line (#4935, O6)
-	static BStringFormat format(B_TRANSLATE("{0, plural,"
+	// not static: BStringFormat has no lock, and ICU sets up its
+	// plural rules on first use; several threads share a static
+	BStringFormat format(B_TRANSLATE("{0, plural,"
 		"=0{No file can get this name \xC2\xB7 Esc cancels}"
 		"one{# file: %first \xC2\xB7 Enter renames, Esc cancels}"
 		"other{# files: %first \xE2\x80\xA6 %last \xC2\xB7 Enter renames, "
@@ -284,46 +306,67 @@ rename_many_commit(BPoseView* view, const char* pattern)
 		return B_BAD_VALUE;
 	}
 
-	std::vector<BString> names;
-	plan_names(state, pattern, names);
-
-	RenameManyUndo undo;
-	int32 renamed = 0;
+	// What Enter refuses is known before the names are chosen, so no other
+	// file is given the name of one that stays (A5): the same checks as for
+	// one file, and a well-known folder asks once.
+	std::vector<bool> keep(state.refs.size(), false);
 	int32 confirmed = 0;
+	for (size_t i = 0; i < state.refs.size(); i++) {
+		const entry_ref& ref = state.refs[i];
+		Model model(&ref);
+		BEntry entry(&ref);
+		keep[i] = model.InitCheck() != B_OK || entry.InitCheck() != B_OK
+			|| model.HasLocalizedName() || model.IsDesktop() || model.IsRoot()
+			|| model.IsTrash() || model.IsVirtualDirectory() || model.IsVolume()
+			|| BVolume(ref.device).IsReadOnly();
+		if (!keep[i] && !ConfirmChangeIfWellKnownDirectory(&entry, kRename,
+				false, &confirmed)) {
+			keep[i] = true;
+		}
+	}
+
+	std::vector<BString> names;
+	plan_names(state, pattern, names, &keep);
+
+	// a name that is too long stays empty (A6): that file fails
+	std::vector<RenameManyItem> renames;
 	BString failed;
 	int32 failedCount = 0;
 	for (size_t i = 0; i < state.refs.size(); i++) {
 		const entry_ref& ref = state.refs[i];
-		const BString& name = names[i];
-		if (name == ref.name)
+		if (keep[i] || names[i] == ref.name)
 			continue;
-
-		// the same checks as for one file (A5): what that refuses is left
-		// out, a well-known folder asks once
-		Model model(&ref);
-		BEntry entry(&ref);
-		bool refused = model.InitCheck() != B_OK || entry.InitCheck() != B_OK
-			|| model.HasLocalizedName() || model.IsDesktop() || model.IsRoot()
-			|| model.IsTrash() || model.IsVirtualDirectory() || model.IsVolume()
-			|| BVolume(ref.device).IsReadOnly();
-		if (refused)
-			continue;
-		if (!ConfirmChangeIfWellKnownDirectory(&entry, kRename, false,
-				&confirmed)) {
+		if (names[i].IsEmpty()) {
+			syslog(LOG_WARNING, "Tracker: could not rename \"%s\": %s",
+				ref.name, strerror(B_NAME_TOO_LONG));
+			if (failedCount < 10)
+				failed << "\n" << ref.name;
+			failedCount++;
 			continue;
 		}
+		RenameManyItem item;
+		item.from = ref;
+		item.to = names[i];
+		item.status = B_OK;
+		renames.push_back(item);
+	}
 
-		status_t status = name.IsEmpty() ? B_NAME_TOO_LONG
-			: FSRenameEntry(entry, name.String());
-		if (status == B_OK) {
+	// in an order in which a name is freed before it is taken
+	FSRenameMany(renames);
+
+	RenameManyUndo undo;
+	int32 renamed = 0;
+	for (size_t i = 0; i < renames.size(); i++) {
+		const RenameManyItem& item = renames[i];
+		if (item.status == B_OK) {
 			// only what really was renamed goes into the undo step (A6)
-			undo.Add(BEntry(&ref), name.String());
+			undo.Add(BEntry(&item.from), item.to.String());
 			renamed++;
 		} else {
 			syslog(LOG_WARNING, "Tracker: could not rename \"%s\" to \"%s\": %s",
-				ref.name, name.String(), strerror(status));
+				item.from.name, item.to.String(), strerror(item.status));
 			if (failedCount < 10)
-				failed << "\n" << ref.name;
+				failed << "\n" << item.from.name;
 			failedCount++;
 		}
 	}
@@ -331,7 +374,9 @@ rename_many_commit(BPoseView* view, const char* pattern)
 		undo.Remove();
 
 	if (failedCount > 0) {
-		static BStringFormat format(B_TRANSLATE("{0, plural,"
+		// not static: BStringFormat has no lock, and ICU sets up its
+		// plural rules on first use; several threads share a static
+		BStringFormat format(B_TRANSLATE("{0, plural,"
 			"one{This file could not be renamed:}"
 			"other{These # files could not be renamed:}}"));
 		BString text;

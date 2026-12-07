@@ -13,6 +13,7 @@
 // SPDX-License-Identifier: MIT
 #include <map>
 #include <set>
+#include <vector>
 // SPDX-SnippetEnd
 #include <fs_attr.h>
 
@@ -37,6 +38,7 @@
 #include <Path.h>
 #include <R5Icons.h>
 #include <Roster.h>
+#include <String.h>
 
 #include <fs_info.h>
 #include <string.h>
@@ -78,61 +80,24 @@ struct PendingThumbnail {
 };
 static std::map<node_ref, PendingThumbnail> sPending;
 static BLocker sPendingLock("thumbnail requests");
+// Past this many, entries older than kAskAgainAfter are dropped.
+static const size_t kPendingPruneAt = 4096;
+
+// Requests wait here for the one sender thread, which sends them to the
+// helper together and starts the helper once when it is not running
+// (instead of a launch thread for every file).
+static std::vector<BString> sRequests;
+static thread_id sSender = -1;
 // SPDX-SnippetEnd
 
 
-static BRect
-ThumbBounds(BBitmap* icon, float aspectRatio)
-{
-	BRect thumbBounds;
-
-	if ((icon->Bounds().Width() / icon->Bounds().Height()) == aspectRatio)
-		return icon->Bounds();
-
-	if (aspectRatio > 1) {
-		// wide
-		thumbBounds = BRect(0, 0, icon->Bounds().IntegerWidth() - 1,
-			floorf((icon->Bounds().IntegerHeight() - 1) / aspectRatio));
-		thumbBounds.OffsetBySelf(0, floorf((icon->Bounds().IntegerHeight()
-			- thumbBounds.IntegerHeight()) / 2.0f));
-	} else if (aspectRatio < 1) {
-		// tall
-		thumbBounds = BRect(0, 0, floorf((icon->Bounds().IntegerWidth() - 1)
-			* aspectRatio), icon->Bounds().IntegerHeight() - 1);
-		thumbBounds.OffsetBySelf(floorf((icon->Bounds().IntegerWidth()
-			- thumbBounds.IntegerWidth()) / 2.0f), 0);
-	} else {
-		// square
-		thumbBounds = icon->Bounds();
-	}
-
-	return thumbBounds;
-}
-
-
-static status_t
-ScaleBitmap(BBitmap* source, BBitmap& dest, BRect bounds, color_space colorSpace)
-{
-	dest = BBitmap(bounds, colorSpace, true);
-	BView view(dest.Bounds(), "", B_FOLLOW_NONE, B_WILL_DRAW);
-	dest.AddChild(&view);
-	if (view.LockLooper()) {
-		// fill with transparent
-		view.SetLowColor(B_TRANSPARENT_COLOR);
-		view.FillRect(view.Bounds(), B_SOLID_LOW);
-		// draw bitmap
-		view.SetDrawingMode(B_OP_ALPHA);
-		view.SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
-		view.DrawBitmap(source, source->Bounds(),
-			ThumbBounds(&dest, source->Bounds().Width()
-				/ source->Bounds().Height()),
-			B_FILTER_BITMAP_BILINEAR);
-		view.Sync();
-		view.UnlockLooper();
-	}
-	dest.RemoveChild(&view);
-	return B_OK;
-}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Haiku's ThumbBounds() and ScaleBitmap() are gone: they scaled through an
+// offscreen BView and Sync(), a round trip to app_server for every icon.
+// r5_bitmap_icon_scaled() scales on the CPU with the same centred shape.
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -157,17 +122,57 @@ is_remote_volume(dev_t device)
 }
 
 
-// Starting the helper waits for the roster, so it runs on its own thread
-// rather than under the icon cache lock.
+// Sending and starting the helper wait for the roster, so they run on one
+// thread of their own rather than under the icon cache lock. A folder that
+// opens asks for many files at once: they go in one message.
 static status_t
-launch_thumbnailer(void* data)
+send_thumbnail_requests(void*)
 {
-	BMessage* request = (BMessage*)data;
-	status_t status = be_roster->Launch(kThumbnailerSignature, request);
-	if (status == B_ALREADY_RUNNING)
-		BMessenger(kThumbnailerSignature).SendMessage(request);
-	delete request;
-	return B_OK;
+	// let the rest of a burst of requests arrive
+	snooze(20000);
+
+	BMessenger helper;
+	while (true) {
+		BMessage request(kMakeThumbnails);
+		{
+			BAutolock lock(sPendingLock);
+			if (sRequests.empty()) {
+				sSender = -1;
+				return B_OK;
+			}
+			for (size_t i = 0; i < sRequests.size(); i++)
+				request.AddString("path", sRequests[i]);
+			sRequests.clear();
+		}
+
+		if (!helper.IsValid())
+			helper = BMessenger(kThumbnailerSignature);
+		if (helper.IsValid() && helper.SendMessage(&request) == B_OK)
+			continue;
+
+		status_t status = be_roster->Launch(kThumbnailerSignature, &request);
+		if (status == B_ALREADY_RUNNING) {
+			helper = BMessenger(kThumbnailerSignature);
+			helper.SendMessage(&request);
+		} else if (status == B_OK)
+			helper = BMessenger(kThumbnailerSignature);
+	}
+}
+
+
+// Called with sPendingLock held.
+static void
+prune_pending(bigtime_t now)
+{
+	if (sPending.size() < kPendingPruneAt)
+		return;
+	std::map<node_ref, PendingThumbnail>::iterator it = sPending.begin();
+	while (it != sPending.end()) {
+		if (now - it->second.asked >= kAskAgainAfter)
+			sPending.erase(it++);
+		else
+			++it;
+	}
 }
 
 
@@ -190,6 +195,7 @@ GenerateThumbnail(Model* model)
 		&& now - found->second.asked < kAskAgainAfter) {
 		return B_BUSY;
 	}
+	prune_pending(now);
 	PendingThumbnail pending = { st.st_mtime, now };
 	sPending[*model->NodeRef()] = pending;
 	pendingLock.Unlock();
@@ -197,24 +203,33 @@ GenerateThumbnail(Model* model)
 	BPath path(model->EntryRef());
 	if (path.InitCheck() != B_OK)
 		return path.InitCheck();
-	BMessage request(kMakeThumbnails);
-	request.AddString("path", path.Path());
 
-	BMessenger helper(kThumbnailerSignature);
-	if (helper.IsValid() && helper.SendMessage(&request) == B_OK)
-		return B_BUSY;
-
-	BMessage* copy = new(std::nothrow) BMessage(request);
-	if (copy == NULL)
-		return B_NO_MEMORY;
-	thread_id thread = spawn_thread(launch_thumbnailer, "start thumbnailer",
-		B_LOW_PRIORITY, copy);
-	if (thread < B_OK) {
-		delete copy;
-		return thread;
+	BAutolock requestLock(sPendingLock);
+	sRequests.push_back(BString(path.Path()));
+	if (sSender < 0) {
+		sSender = spawn_thread(send_thumbnail_requests, "thumbnail requests",
+			B_LOW_PRIORITY, NULL);
+		if (sSender < B_OK) {
+			status_t status = sSender;
+			sSender = -1;
+			sRequests.clear();
+			return status;
+		}
+		resume_thread(sSender);
 	}
-	resume_thread(thread);
 	return B_BUSY;
+}
+
+
+// Whether thumbnails of files on this disk live in their attributes, as
+// r5_file_set_thumbnail() decides. Then the R5 cache holds none of them.
+static bool
+keeps_thumbnail_attributes(dev_t device)
+{
+	fs_info info;
+	return fs_stat_dev(device, &info) == 0
+		&& (info.flags & B_FS_HAS_ATTR) != 0
+		&& (info.flags & B_FS_IS_READONLY) == 0;
 }
 
 
@@ -306,6 +321,14 @@ GetThumbnailFromAttr(Model* model, BBitmap* icon, BSize size)
 	if (node == NULL)
 		return B_BAD_VALUE;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// a folder has no thumbnail: no attribute reads for it
+	if (model->IsDirectory())
+		return B_NOT_SUPPORTED;
+// SPDX-SnippetEnd
+
 	// look for a thumbnail in an attribute
 	time_t modtime;
 	int64_t thumbnailCreated;
@@ -320,21 +343,24 @@ GetThumbnailFromAttr(Model* model, BBitmap* icon, BSize size)
 				webpData.SetSize(attrInfo.size);
 				if (node->ReadAttr(kAttrThumbnail, attrInfo.type, 0,
 						(void*)webpData.Buffer(), attrInfo.size) == attrInfo.size) {
-					BBitmap thumb(BTranslationUtils::GetBitmap(&webpData));
-
-					// convert thumb to icon size
-					if ((size.IntegerWidth() + 1) == B_XXL_ICON) {
-						// import icon data from attribute without resizing
-						result = icon->ImportBits(&thumb);
-					} else {
-						// down-scale thumb to icon size
-						// TODO don't make a copy, allow icon to accept views?
-						BBitmap tmp(NULL, false);
-						ScaleBitmap(&thumb, tmp, icon->Bounds(), icon->ColorSpace());
-
-						// copy tmp bitmap into icon
-						result = icon->ImportBits(&tmp);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					// The decoded picture was copied and leaked here, and
+					// a damaged attribute gave an empty bitmap that was
+					// scaled anyway. Scale on the CPU to the icon's size,
+					// the picture centred in its own shape.
+					BBitmap* decoded = BTranslationUtils::GetBitmap(&webpData);
+					BBitmap* scaled = NULL;
+					if (decoded != NULL && decoded->IsValid()) {
+						scaled = r5_bitmap_icon_scaled(decoded,
+							icon->Bounds().IntegerWidth() + 1);
 					}
+					delete decoded;
+					result = scaled != NULL ? icon->ImportBits(scaled)
+						: B_BAD_DATA;
+					delete scaled;
+// SPDX-SnippetEnd
 					// we found a thumbnail
 					if (result == B_OK)
 						return result;
@@ -354,8 +380,13 @@ GetThumbnailFromAttr(Model* model, BBitmap* icon, BSize size)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	if (GetThumbnailFromCache(model, icon) == B_OK)
+	// The attribute was read above from the open node. Only a disk without
+	// writable attributes keeps thumbnails in the R5 cache, and only there
+	// is the cache read (a path lookup, a stat and the file).
+	if (!keeps_thumbnail_attributes(model->NodeRef()->device)
+		&& GetThumbnailFromCache(model, icon) == B_OK) {
 		return B_OK;
+	}
 
 	if (ShouldGenerateThumbnail(model->MimeType()))
 		return GenerateThumbnail(model);

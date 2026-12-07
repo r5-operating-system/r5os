@@ -56,6 +56,14 @@ respective holders. All rights reserved.
 #include <errno.h>
 #include <strings.h>
 #include <unistd.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <dirent.h>
+#include <string.h>
+
+#include <vector>
+// SPDX-SnippetEnd
 
 #include <Alert.h>
 #include <Application.h>
@@ -822,7 +830,8 @@ MoveBackTask(std::vector<MoveBackItem>* items)
 	delete items;
 
 	if (failedCount > 0) {
-		static BStringFormat format(B_TRANSLATE("{0, plural,"
+		// not static: shared between threads, BStringFormat has no lock
+		BStringFormat format(B_TRANSLATE("{0, plural,"
 			"one{This item could not be put back:}"
 			"other{These # items could not be put back:}}"));
 		BString text;
@@ -1415,9 +1424,11 @@ MoveTask(BObjectList<entry_ref, true>* srcList, BEntry* destEntry, BList* pointL
 		devices.insert(destRef.device);
 	for (int32 i = 0; i < srcList->CountItems(); i++)
 		devices.insert(srcList->ItemAt(i)->device);
-	static BStringFormat moving(B_TRANSLATE("{0, plural,"
+	// not static: shared between threads, BStringFormat has no lock
+	BStringFormat moving(B_TRANSLATE("{0, plural,"
 		"one{Moving # item} other{Moving # items}}"));
-	static BStringFormat copying(B_TRANSLATE("{0, plural,"
+	// not static: shared between threads, BStringFormat has no lock
+	BStringFormat copying(B_TRANSLATE("{0, plural,"
 		"one{Copying # item} other{Copying # items}}"));
 	BString title;
 	(moveMode == kMoveSelectionTo ? moving : copying).Format(title,
@@ -1608,7 +1619,8 @@ MoveTask(BObjectList<entry_ref, true>* srcList, BEntry* destEntry, BList* pointL
 // SPDX-License-Identifier: MIT
 	sNotRemoved = NULL;
 	if (sNotRemovedCount > 0) {
-		static BStringFormat format(B_TRANSLATE("{0, plural,"
+		// not static: shared between threads, BStringFormat has no lock
+		BStringFormat format(B_TRANSLATE("{0, plural,"
 			"one{This item was copied to its new place, but it could not be "
 			"removed from its old place, so it is in both:}"
 			"other{These # items were copied to their new place, but they "
@@ -3168,8 +3180,14 @@ FileStatToString(StatStruct* stat, char* buffer, int32 length)
 // R5OS removed the Haiku lines that were here.
 // SPDX-SnippetEnd
 	BString size;
-	static BStringFormat format(
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// not static: BStringFormat has no lock, and ICU sets up its
+	// plural rules on first use; several threads share a static
+	BStringFormat format(
 		B_TRANSLATE("{0, plural, one{# byte} other{# bytes}}"));
+// SPDX-SnippetEnd
 	format.Format(size, stat->st_size);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -3599,76 +3617,89 @@ status_t
 FSRecursiveCalcSize(BInfoWindow* window, CopyLoopControl* loopControl,
 	BDirectory* dir, off_t* _runningSize, int32* _fileCount, int32* _dirCount)
 {
-	dir->Rewind();
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	// The folders still to read are a list, not a recursion, so a deep
+	// tree does not run out of stack; the names come many at a time, and
+	// each is read with one stat call. A folder is open only while its names
+	// are read.
 	node_ref dirNode;
 	dir->GetNodeRef(&dirNode);
-// SPDX-SnippetEnd
-	BEntry entry;
-	while (dir->GetNextEntry(&entry) == B_OK) {
-		// be sure window hasn't closed
-		if (window && window->StopCalc())
-			return B_OK;
+	dir->Rewind();
 
-		if (loopControl->CheckUserCanceled())
-			return kUserCanceled;
+	std::vector<node_ref> pending;
+	BDirectory subdir;
+	BDirectory* current = dir;
+	uint64 buffer[8192 / sizeof(uint64)];
 
-		StatStruct statbuf;
-		status_t status = entry.GetStat(&statbuf);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-		// removed while it was counted: left out, the count goes on
-		// (#4931, A13)
-		if (status == B_ENTRY_NOT_FOUND)
-			continue;
-// SPDX-SnippetEnd
-		if (status != B_OK)
-			return status;
+	for (;;) {
+		int32 count;
+		while ((count = current->GetNextDirents((dirent*)buffer,
+				sizeof(buffer))) > 0) {
+			dirent* entry = (dirent*)buffer;
+			for (int32 i = 0; i < count; i++,
+					entry = (dirent*)((uint8*)entry + entry->d_reclen)) {
+				// be sure window hasn't closed
+				if (window && window->StopCalc())
+					return B_OK;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-		// another disk mounted here is not part of this folder, as
-		// CopyFolder() does not copy it either (#4931, A12)
-		if (statbuf.st_dev != dirNode.device)
-			continue;
-// SPDX-SnippetEnd
+				if (loopControl->CheckUserCanceled())
+					return kUserCanceled;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-		// bytes, as a file's size is shown, so Get info, the list and the
-		// count line give the same size (#4931, A18; #4935, F9)
-		if (S_ISREG(statbuf.st_mode))
-			(*_runningSize) += statbuf.st_size;
-// SPDX-SnippetEnd
+				if (strcmp(entry->d_name, ".") == 0
+					|| strcmp(entry->d_name, "..") == 0) {
+					continue;
+				}
 
-		if (S_ISDIR(statbuf.st_mode)) {
-			BDirectory subdir(&entry);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-			// a folder that cannot be read (another person's home) makes
-			// the sum partial: say so instead of a too small size
-			// (#4931, A11)
-			status = subdir.InitCheck();
-			if (status == B_ENTRY_NOT_FOUND)
-				continue;
-			if (status != B_OK)
+				struct stat statbuf;
+				status_t status = current->GetStatFor(entry->d_name,
+					&statbuf);
+				// removed while it was counted: left out, the count goes on
+				// (#4931, A13)
+				if (status == B_ENTRY_NOT_FOUND)
+					continue;
+				if (status != B_OK)
+					return status;
+
+				// another disk mounted here is not part of this folder, as
+				// CopyFolder() does not copy it either (#4931, A12)
+				if (statbuf.st_dev != dirNode.device)
+					continue;
+
+				// bytes, as a file's size is shown, so Get info, the list
+				// and the count line give the same size (#4931, A18;
+				// #4935, F9)
+				if (S_ISREG(statbuf.st_mode))
+					(*_runningSize) += statbuf.st_size;
+
+				if (S_ISDIR(statbuf.st_mode))
+					pending.push_back(node_ref(statbuf.st_dev, statbuf.st_ino));
+				else
+					(*_fileCount)++;
+			}
+		}
+		if (count < 0)
+			return count;
+
+		// the next folder; a folder that cannot be read (another person's
+		// home) makes the sum partial: say so instead of a too small size
+		// (#4931, A11)
+		status_t status;
+		do {
+			if (pending.empty())
+				return B_OK;
+			node_ref next = pending.back();
+			pending.pop_back();
+			status = subdir.SetTo(&next);
+			if (status != B_OK && status != B_ENTRY_NOT_FOUND)
 				return status;
-// SPDX-SnippetEnd
-			(*_dirCount)++;
-			status = FSRecursiveCalcSize(window, loopControl, &subdir,
-				_runningSize, _fileCount, _dirCount);
-			if (status != B_OK)
-				return status;
-		} else
-			(*_fileCount)++;
+		} while (status != B_OK);
+
+		(*_dirCount)++;
+		current = &subdir;
 	}
-	return B_OK;
+// SPDX-SnippetEnd
 }
 
 
@@ -4227,7 +4258,8 @@ _DeleteTask(BObjectList<entry_ref, true>* list, bool confirm)
 		std::set<dev_t> devices;
 		for (int32 i = 0; i < list->CountItems(); i++)
 			devices.insert(list->ItemAt(i)->device);
-		static BStringFormat deleting(B_TRANSLATE("{0, plural,"
+		// not static: shared between threads, BStringFormat has no lock
+		BStringFormat deleting(B_TRANSLATE("{0, plural,"
 			"one{Deleting # item} other{Deleting # items}}"));
 		BString title;
 		deleting.Format(title, list->CountItems());

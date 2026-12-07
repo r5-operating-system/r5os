@@ -235,5 +235,19 @@ BBitmap* r5_file_thumbnail_bitmap(const char* path, float side);
 // B_NOT_SUPPORTED on a network share, which gets no thumbnails.
 status_t r5_file_set_thumbnail(const char* path, const BBitmap* bitmap);
 
+// Added 7 Dec 2026. A copy of `bitmap` (any color space) as an icon:
+// `side` by `side` pixels, B_RGBA32, the picture in its own shape centred on
+// transparent pixels, scaled by averaging the pixels under each target
+// pixel. Scaled on the CPU, without app_server. NULL on bad input or no
+// memory. The caller deletes the bitmap.
+BBitmap* r5_bitmap_icon_scaled(const BBitmap* bitmap, float side);
+
+// Added 7 Dec 2026. A translator ioExtension field (int32): the caller
+// wants a picture whose longer side is at most this many pixels, such as a
+// thumbnail. A translator that draws its picture at any size (the PDF
+// translator) draws it no larger; one that decodes stored pixels (an image,
+// a video frame) ignores it, and the caller scales anyway.
+#define R5_TRANSLATOR_EXT_MAX_SIDE "r5:max_side"
+
 
 #endif

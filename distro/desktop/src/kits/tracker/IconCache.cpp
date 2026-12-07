@@ -652,6 +652,13 @@ IconCache::GetVolumeIcon(AutoLock<SimpleIconCache>*nodeCacheLocker,
 				entry = fNodeCache.AddItem(model->NodeRef());
 			}
 			entry->SetIcon(lazyBitmap->Adopt(), kNormalIcon, size);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// cached: without this, every draw of every disk icon stated
+			// the volume and drew the vector icon again
+			source = kVolume;
+// SPDX-SnippetEnd
 		} else if (volume.GetIcon(lazyBitmap->Get(), icon_size_for(size)) == B_OK) {
 			// ask the device for an icon
 			BBitmap* bitmap = lazyBitmap->Adopt();
@@ -857,6 +864,15 @@ IconCache::GetNodeIcon(ModelNodeLazyOpener* modelOpener,
 
 	entry = fNodeCache.FindItem(model->NodeRef());
 	if (entry == NULL || !entry->HaveIconBitmap(NORMAL_ICON_ONLY, size)) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The node cache is one lock for every window, Deskbar menu and
+		// file panel. It is not held while this icon is read from disk and
+		// decoded: one slow file or thumbnail no longer stalls them all.
+		// The model and the lazy bitmap belong to this caller.
+		(*resultingOpenCache)->Unlock();
+// SPDX-SnippetEnd
 		modelOpener->OpenNode();
 
 		PRINT_DISK_HITS(("File %s; Line %d # hitting disk for node %s\n",
@@ -879,20 +895,36 @@ IconCache::GetNodeIcon(ModelNodeLazyOpener* modelOpener,
 			}
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Another thread may have added or removed the entry meanwhile:
+		// look again, add only when it is still missing. AddItem() refuses
+		// a second entry for the same node, so an existing entry without
+		// this size gets the bitmap instead of a NULL from AddItem().
+		(*resultingOpenCache)->Lock();
+		entry = fNodeCache.FindItem(model->NodeRef());
 		if (result == B_OK) {
-			// node has its own icon, use it
-			BBitmap* bitmap = lazyBitmap->Adopt();
-			PRINT_ADD_ITEM(("File %s; Line %d # adding entry for model %s\n",
-				__FILE__, __LINE__, model->Name()));
-			entry = fNodeCache.AddItem(model->NodeRef(), permanent);
-			ASSERT(entry != NULL);
-			entry->SetIcon(bitmap, kNormalIcon, size);
-			if (mode != kNormalIcon) {
+			if (entry == NULL || !entry->HaveIconBitmap(NORMAL_ICON_ONLY, size)) {
+				// node has its own icon, use it
+				BBitmap* bitmap = lazyBitmap->Adopt();
+				PRINT_ADD_ITEM(("File %s; Line %d # adding entry for model %s\n",
+					__FILE__, __LINE__, model->Name()));
+				if (entry == NULL)
+					entry = fNodeCache.AddItem(model->NodeRef(), permanent);
+				if (entry == NULL)
+					delete bitmap;
+				else
+					entry->SetIcon(bitmap, kNormalIcon, size);
+			}
+			if (entry != NULL && mode != kNormalIcon
+				&& !entry->HaveIconBitmap(mode, size)) {
 				entry->ConstructBitmap(mode, size, lazyBitmap);
 				entry->SetIcon(lazyBitmap->Adopt(), mode, size);
 			}
 			source = kNode;
 		}
+// SPDX-SnippetEnd
 	}
 
 	if (entry == NULL) {

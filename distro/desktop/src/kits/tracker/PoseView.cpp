@@ -283,6 +283,12 @@ BPoseView::BPoseView(Model* model, uint32 viewMode)
 	fFilteredPoseList(new PoseList()),
 	fVSPoseList(new PoseList()),
 	fSelectionList(new PoseList()),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fBatchingSelection(false),
+	fBatchedDeselect(false),
+// SPDX-SnippetEnd
 	fMimeTypesInSelectionCache(20),
 	fZombieList(new BObjectList<Model, true>(10)),
 	fColumnList(new BObjectList<BColumn, true>(4)),
@@ -366,6 +372,15 @@ BPoseView::BPoseView(Model* model, uint32 viewMode)
 
 BPoseView::~BPoseView()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the folders of this window that still wait for a count are not
+	// counted any more
+	if (fModel != NULL)
+		FolderSizes::CancelChildrenOf(fModel->NodeRef());
+// SPDX-SnippetEnd
+
 	delete fPoseList;
 	delete fFilteredPoseList;
 	delete fVSPoseList;
@@ -933,7 +948,7 @@ BPoseView::SavePoseLocations(BRect* frameIfDesktop)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-			if (_IsMountPoint(model)) {
+			if (model->IsDirectory() && _IsMountPoint(model)) {
 				// Writing the icon position into the mounted filesystem
 				// blocks Tracker. The icon still moves until the next boot.
 				pose->ClearSaveLocation();
@@ -1640,19 +1655,48 @@ BPoseView::AddPosesTask(void* castToParams)
 		posesResult->fModels[index] = (Model*)0xdeadbeef;
 #endif
 
-	try {
-		for (;;) {
-			lock.Unlock();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The window was locked for every entry, and the pose info and symlink
+	// targets were read from disk under that lock. Now a chunk (50 entries
+	// or 300 ms) is read without the lock, and the window is locked once to
+	// hand it over. What the reading needs from the view is taken here,
+	// with the lock still held.
+	const PoseInfoContext poseInfoContext = view->_PoseInfoContext();
+	const BMessenger watcher(view);
+	std::vector<Model*> zombies;
+	Model* linkTargets[kMaxAddPosesChunk];
 
-			status_t result = B_OK;
+	// Only on a failed lock or an old thread: the chunk being read goes.
+	// The models of the chunk are freed by ~AddPosesResult.
+	struct ChunkCleanup {
+		static void Run(std::vector<Model*>& zombies, Model** linkTargets,
+			AddPosesResult* result, int32 last)
+		{
+			for (size_t i = 0; i < zombies.size(); i++)
+				delete zombies[i];
+			zombies.clear();
+			for (int32 i = 0; i <= last; i++) {
+				if (result->fModels[i] != NULL
+					&& result->fModels[i]->IsSymLink()) {
+					delete linkTargets[i];
+				}
+				linkTargets[i] = NULL;
+			}
+		}
+	};
+
+	try {
+		lock.Unlock();
+		for (;;) {
 			char entBuf[1024];
 			dirent* eptr = (dirent*)entBuf;
-			Model* model = 0;
 			node_ref dirNode;
 			node_ref itemNode;
 
 			int32 count = container->GetNextDirents(eptr, 1024, 1);
-			if (count <= 0 && modelChunkIndex == -1)
+			if (count <= 0 && modelChunkIndex == -1 && zombies.empty())
 				break;
 
 			if (count > 0) {
@@ -1674,67 +1718,31 @@ BPoseView::AddPosesTask(void* castToParams)
 					// cache up the file type and preferred app
 					// OK to call when poseView is not locked
 
-				model = new Model(&dirNode, &itemNode, eptr->d_name, false);
-				result = model->InitCheck();
-				modelChunkIndex++;
-				posesResult->fModels[modelChunkIndex] = model;
-			}
-
-			// before we access the pose view, lock down the window
-
-			if (!lock.Lock()) {
-				PRINT(("failed to lock\n"));
-				posesResult->fCount = modelChunkIndex + 1;
-				throw failToLock();
-			}
-
-			if (!view->IsValidAddPosesThread(threadID)) {
-				// this handles the case of a file panel when the directory is
-				// switched and an old AddPosesTask needs to die.
-				// we might no longer be the current async thread
-				// for this view - if not then we're done
-				view->HideBarberPole();
-
-				view->ReturnDirentIterator(container);
-				container = NULL;
-
-				// for now use the same cleanup as failToLock does
-				posesResult->fCount = modelChunkIndex + 1;
-				throw failToLock();
-			}
-
-			if (count > 0) {
-				// try to watch the model, no matter what
-
-				if (result != B_OK) {
-					// failed to init pose, model is a zombie, add to zombie
-					// list
+				Model* model = new Model(&dirNode, &itemNode, eptr->d_name,
+					false);
+				if (model->InitCheck() != B_OK) {
+					// failed to init pose, model is a zombie; it goes to
+					// the zombie list with the chunk
 					PRINT(("1 adding model %s to zombie list, error %s\n",
 						model->Name(), strerror(model->InitCheck())));
-					view->fZombieList->AddItem(model);
-					modelChunkIndex--;
-					continue;
+					zombies.push_back(model);
+				} else {
+					int32 index = ++modelChunkIndex;
+					posesResult->fModels[index] = model;
+					linkTargets[index] = NULL;
+					_ReadPoseInfo(model, &posesResult->fPoseInfos[index],
+						poseInfoContext);
+					if (!PoseVisible(model, &posesResult->fPoseInfos[index])) {
+						// not shown: free the model like EntryCreated
+						// does; the slot is reused (#4631)
+						posesResult->fModels[index] = NULL;
+						delete model;
+						modelChunkIndex--;
+					} else if (model->IsSymLink()) {
+						linkTargets[index] = _ResolveSymlinkTarget(model,
+							poseInfoContext.target, watcher);
+					}
 				}
-
-				view->ReadPoseInfo(model,
-					&posesResult->fPoseInfos[modelChunkIndex]);
-
-				if (!PoseVisible(model,
-					&posesResult->fPoseInfos[modelChunkIndex])) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-					// not shown: free the model like EntryCreated does; the
-					// slot is reused, so nothing else would delete it (#4631)
-					posesResult->fModels[modelChunkIndex] = NULL;
-					delete model;
-// SPDX-SnippetEnd
-					modelChunkIndex--;
-					continue;
-				}
-
-				if (model->IsSymLink())
-					view->CreateSymlinkPoseTarget(model);
 			}
 
 			bigtime_t now = system_time();
@@ -1744,22 +1752,59 @@ BPoseView::AddPosesTask(void* castToParams)
 				// keep getting models until we get <kMaxAddPosesChunk> of them
 				// or until 300000 runs out
 
-				ASSERT(modelChunkIndex >= 0);
+				// before we access the pose view, lock down the window
+				if (!lock.Lock()) {
+					PRINT(("failed to lock\n"));
+					ChunkCleanup::Run(zombies, linkTargets, posesResult,
+						modelChunkIndex);
+					posesResult->fCount = modelChunkIndex + 1;
+					throw failToLock();
+				}
 
-				// send of the created poses
+				if (!view->IsValidAddPosesThread(threadID)) {
+					// this handles the case of a file panel when the
+					// directory is switched and an old AddPosesTask needs
+					// to die. we might no longer be the current async
+					// thread for this view - if not then we're done
+					view->HideBarberPole();
 
-				posesResult->fCount = modelChunkIndex + 1;
-				BMessage creationData(kAddNewPoses);
-				creationData.AddPointer("currentPoses", posesResult);
-				creationData.AddRef("ref", &ref);
+					view->ReturnDirentIterator(container);
+					container = NULL;
 
-				lock.Target().SendMessage(&creationData);
+					// for now use the same cleanup as failToLock does
+					ChunkCleanup::Run(zombies, linkTargets, posesResult,
+						modelChunkIndex);
+					posesResult->fCount = modelChunkIndex + 1;
+					throw failToLock();
+				}
+
+				for (size_t i = 0; i < zombies.size(); i++)
+					view->fZombieList->AddItem(zombies[i]);
+				zombies.clear();
+
+				for (int32 i = 0; i <= modelChunkIndex; i++) {
+					Model* model = posesResult->fModels[i];
+					if (model->IsSymLink())
+						view->_AttachSymlinkTarget(model, linkTargets[i]);
+					linkTargets[i] = NULL;
+				}
+
+				if (modelChunkIndex >= 0) {
+					// send of the created poses
+					posesResult->fCount = modelChunkIndex + 1;
+					BMessage creationData(kAddNewPoses);
+					creationData.AddPointer("currentPoses", posesResult);
+					creationData.AddRef("ref", &ref);
+
+					lock.Target().SendMessage(&creationData);
+
+					posesResult = new AddPosesResult;
+					posesResult->fCount = 0;
+				}
+				lock.Unlock();
 
 				modelChunkIndex = -1;
 				nextChunkTime = now + 300000;
-
-				posesResult = new AddPosesResult;
-				posesResult->fCount = 0;
 
 				snooze(500);
 					// be nice
@@ -1768,6 +1813,7 @@ BPoseView::AddPosesTask(void* castToParams)
 			if (count <= 0)
 				break;
 		}
+// SPDX-SnippetEnd
 
 		BMessage finishedSending(kAddPosesCompleted);
 		lock.Target().SendMessage(&finishedSending);
@@ -2112,7 +2158,13 @@ BPoseView::AddPosesThreadValid(const entry_ref* ref) const
 void
 BPoseView::AddPoseToList(PoseList* list, bool visibleList, bool insertionSort,
 	BPose* pose, BRect &viewBounds, float &listViewScrollBy, bool forceDraw,
-	int32* indexPtr)
+	int32* indexPtr
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	, float* batchedDrawTop
+// SPDX-SnippetEnd
+	)
 {
 	int32 poseIndex = list->CountItems();
 
@@ -2136,6 +2188,16 @@ BPoseView::AddPoseToList(PoseList* list, bool visibleList, bool insertionSort,
 			// the current view bounds, we do not need to draw.
 			if (poseBounds.top > viewBounds.bottom) {
 				needToDraw = false;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			} else if (batchedDrawTop != NULL) {
+				// a chunk of poses: no CopyBits() and synchronous redraw
+				// per pose; the caller invalidates from the highest
+				// changed row down, once for the whole chunk
+				*batchedDrawTop = std::min(*batchedDrawTop, poseBounds.top);
+				needToDraw = false;
+// SPDX-SnippetEnd
 			} else {
 				// The new pose may need to be placed where another pose already
 				// is. This code creates some rects where we either need to
@@ -2238,6 +2300,13 @@ BPoseView::CreatePoses(Model** models, PoseInfo* poseInfoArray, int32 count,
 	int32 poseIndex = 0;
 	uint32 clipboardMode = 0;
 	float listViewScrollBy = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// more than one pose in list mode: draw once at the end
+	float batchedDrawTop = FLT_MAX;
+	float* batchedDraw = count > 1 ? &batchedDrawTop : NULL;
+// SPDX-SnippetEnd
 	for (int32 modelIndex = 0; modelIndex < count; modelIndex++) {
 		Model* model = models[modelIndex];
 
@@ -2278,11 +2347,12 @@ BPoseView::CreatePoses(Model** models, PoseInfo* poseInfoArray, int32 count,
 			case kListMode:
 			{
 				AddPoseToList(fPoseList, !IsFiltering(), insertionSort, pose, viewBounds,
-					listViewScrollBy, forceDraw, &poseIndex);
+					listViewScrollBy, forceDraw, &poseIndex, batchedDraw);
 
 				if (IsFiltering() && FilterPose(pose)) {
 					AddPoseToList(fFilteredPoseList, true, insertionSort, pose,
-						viewBounds, listViewScrollBy, forceDraw, &poseIndex);
+						viewBounds, listViewScrollBy, forceDraw, &poseIndex,
+						batchedDraw);
 				}
 
 				break;
@@ -2301,8 +2371,14 @@ BPoseView::CreatePoses(Model** models, PoseInfo* poseInfoArray, int32 count,
 					// going to go back and make sure that the auto placed poses
 					// don't overlap previously positioned icons. If so, we'll
 					// move them to new positions.
-					if (!fAlwaysAutoPlace)
+					if (!fAlwaysAutoPlace) {
 						pose->SetAutoPlaced(true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+						_AwaitPoseInfo(pose);
+// SPDX-SnippetEnd
+					}
 
 					AddToVSList(pose);
 				}
@@ -2346,6 +2422,15 @@ BPoseView::CreatePoses(Model** models, PoseInfo* poseInfoArray, int32 count,
 		be_clipboard->Unlock();
 
 	FinishPendingScroll(listViewScrollBy, viewBounds);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (batchedDrawTop <= viewBounds.bottom) {
+		BRect dirty(viewBounds);
+		dirty.top = std::max(dirty.top, batchedDrawTop);
+		Invalidate(dirty);
+	}
+// SPDX-SnippetEnd
 
 	if (lastPoseIndexPointer != NULL)
 		*lastPoseIndexPointer = poseIndex;
@@ -3435,6 +3520,36 @@ const int32 kSanePoseLocation = 50000;
 void
 BPoseView::ReadPoseInfo(Model* model, PoseInfo* poseInfo)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_ReadPoseInfo(model, poseInfo, _PoseInfoContext());
+}
+
+
+BPoseView::PoseInfoContext
+BPoseView::_PoseInfoContext() const
+{
+	PoseInfoContext context;
+	context.volumesRoot = IsVolumesRoot();
+	context.hasTarget = TargetModel() != NULL;
+	if (context.hasTarget)
+		context.target = *TargetModel()->NodeRef();
+	return context;
+}
+
+
+// Reads the pose info of `model` without touching the view, so it can run
+// without the window lock. Haiku retried here up to 10 times with a 10 ms
+// sleep for a file made in the last 5 seconds, in case its position was
+// written just after it: 100 ms for every new file, on the window thread
+// or under its lock. A position written later now moves the pose when its
+// attribute changes (_AwaitPoseInfo()).
+void
+BPoseView::_ReadPoseInfo(Model* model, PoseInfo* poseInfo,
+	const PoseInfoContext& context)
+{
+// SPDX-SnippetEnd
 	BModelOpener opener(model);
 	if (model->Node() == NULL)
 		return;
@@ -3445,7 +3560,11 @@ BPoseView::ReadPoseInfo(Model* model, PoseInfo* poseInfo)
 
 	// special case the "root" disks icon
 	// as well as the Trash on Desktop
-	if (model->IsRoot() || (model->IsTrash() && IsVolumesRoot())) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (model->IsRoot() || (model->IsTrash() && context.volumesRoot)) {
+// SPDX-SnippetEnd
 		BDirectory desktopDir;
 		if (FSGetDeskDir(&desktopDir) == B_OK) {
 			const char* poseInfoAttr = model->IsTrash()
@@ -3457,43 +3576,24 @@ BPoseView::ReadPoseInfo(Model* model, PoseInfo* poseInfo)
 		}
 	} else {
 		ASSERT(model->IsNodeOpen());
-		time_t now = time(NULL);
-
-		for (int32 count = 10; count >= 0; count--) {
-			if (model->Node() == NULL)
-				break;
-
-			result = ReadAttr(model->Node(), kAttrPoseInfo, kAttrPoseInfoForeign,
-				B_RAW_TYPE, 0, poseInfo, sizeof(*poseInfo), &PoseInfo::EndianSwap);
-
-			if (result != kReadAttrFailed) {
-				// got it, bail
-				break;
-			}
-
-			// if we're in one of the icon modes and it's a newly created item
-			// then we're going to retry a few times to see if we can get some
-			// pose info to properly place the icon
-			if (ViewMode() == kListMode)
-				break;
-
-			const StatStruct* stat = model->StatBuf();
-			if (stat->st_crtime < now - 5 || stat->st_crtime > now)
-				break;
-
-			//PRINT(("retrying to read pose info for %s, %d\n",
-			//	model->Name(), count));
-
-			snooze(10000);
-		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		result = ReadAttr(model->Node(), kAttrPoseInfo, kAttrPoseInfoForeign,
+			B_RAW_TYPE, 0, poseInfo, sizeof(*poseInfo), &PoseInfo::EndianSwap);
+// SPDX-SnippetEnd
 	}
 
 	if (result == kReadAttrFailed) {
 		poseInfo->fInitedDirectory = -1LL;
 		poseInfo->fInvisible = false;
-	} else if (TargetModel() == NULL
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	} else if (!context.hasTarget
 		|| (poseInfo->fInitedDirectory != model->EntryRef()->directory
-			&& (poseInfo->fInitedDirectory != TargetModel()->NodeRef()->node))) {
+			&& (poseInfo->fInitedDirectory != context.target.node))) {
+// SPDX-SnippetEnd
 		// info was read properly but it's not for this directory
 		poseInfo->fInitedDirectory = -1LL;
 	} else if (poseInfo->fLocation.x < -kSanePoseLocation
@@ -3509,7 +3609,8 @@ BPoseView::ReadPoseInfo(Model* model, PoseInfo* poseInfo)
 
 	// A position saved on the mounted volume is ignored. VBox Share
 	// otherwise comes back on top of Trash when Tracker starts again.
-	if (_IsMountPoint(model))
+	// Only a folder can be a mount point: files skip the four lookups.
+	if (model->IsDirectory() && _IsMountPoint(model))
 		poseInfo->fInitedDirectory = -1LL;
 // SPDX-SnippetEnd
 }
@@ -3540,19 +3641,36 @@ BPoseView::ReadExtendedPoseInfo(Model* model)
 		extendedPoseInfoAttrForeignName = kAttrExtendedPoseInfoForeign;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The Disks icon's info is written on the Desktop folder
+	// (kAttrExtendedDisksPoseInfo), so it is read from there too; Haiku
+	// read it from the root node and never found it. An attribute larger
+	// than any real pose info is refused before it is allocated.
+	BDirectory deskDir;
+	BNode* source = model->Node();
+	if (model->IsRoot()) {
+		if (FSGetDeskDir(&deskDir) != B_OK)
+			return NULL;
+		source = &deskDir;
+	}
+	static const size_t kMaxExtendedPoseInfoSize = 64 * 1024;
+
 	type_code type;
 	size_t size;
-	result = GetAttrInfo(model->Node(), extendedPoseInfoAttrName,
+	result = GetAttrInfo(source, extendedPoseInfoAttrName,
 		extendedPoseInfoAttrForeignName, &type, &size);
 
-	if (result == kReadAttrFailed)
+	if (result == kReadAttrFailed || size > kMaxExtendedPoseInfoSize)
 		return NULL;
 
 	char* buffer = new char[ExtendedPoseInfo::SizeWithHeadroom(size)];
 	ExtendedPoseInfo* poseInfo = reinterpret_cast<ExtendedPoseInfo*>(buffer);
-	result = ReadAttr(model->Node(), extendedPoseInfoAttrName,
+	result = ReadAttr(source, extendedPoseInfoAttrName,
 		extendedPoseInfoAttrForeignName,
 		B_RAW_TYPE, 0, buffer, size, &ExtendedPoseInfo::EndianSwap);
+// SPDX-SnippetEnd
 
 	// check that read worked, and data is sane
 	if (result == kReadAttrFailed
@@ -4926,12 +5044,23 @@ BPoseView::MoveOrChangePoseSelection(int32 to)
 		// TODO: shrink selection depending on anchor
 		bool select = true;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_BeginSelectionBatch();
+// SPDX-SnippetEnd
 		for (int32 index = from; step > 0 ? index <= to : index >= to;
 				index += step) {
 			BPose* pose = poseList->ItemAt(index);
 			if (pose != NULL && pose->IsSelected() != select)
 				AddRemovePoseFromSelection(pose, index, select);
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_EndSelectionBatch();
+// SPDX-SnippetEnd
+
 		if (target != NULL)
 			ScrollIntoView(target, to);
 	} else {
@@ -5056,18 +5185,78 @@ BPoseView::RemovePoseFromSelection(BPose* pose)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The Tracker window a drag came from, checked. A drag message carries the
+// raw "src_window" pointer; that window may have closed during the drag,
+// and another window may now live at the same address (the looper list
+// check in Lock() does not catch that). The drag also carries a messenger
+// to the source pose view ("TrackerViewToken"): its token is gone when the
+// view is, and LockTarget() checks the looper. Window() is NULL for a drag
+// from another program or from a window that closed; the drag is then
+// handled by its refs, as a foreign drag. With keepLocked the window stays
+// locked until this object goes.
+class DragSource {
+public:
+	DragSource(const BMessage* message, bool keepLocked)
+		:
+		fWindow(NULL),
+		fLocked(NULL)
+	{
+		BContainerWindow* pointer = NULL;
+		if (message->FindPointer("src_window", (void**)&pointer) != B_OK
+			|| pointer == NULL) {
+			return;
+		}
+		BMessenger messenger;
+		if (message->FindMessenger("TrackerViewToken", &messenger) != B_OK
+			|| !messenger.LockTarget()) {
+			return;
+		}
+		BLooper* looper = NULL;
+		BPoseView* view = dynamic_cast<BPoseView*>(messenger.Target(&looper));
+		if (looper == NULL)
+			return;
+		if (view == NULL || looper != pointer || view->Window() != pointer) {
+			looper->Unlock();
+			return;
+		}
+		fWindow = pointer;
+		if (keepLocked)
+			fLocked = looper;
+		else
+			looper->Unlock();
+	}
+
+	~DragSource()
+	{
+		if (fLocked != NULL)
+			fLocked->Unlock();
+	}
+
+	BContainerWindow* Window() const { return fWindow; }
+
+private:
+	BContainerWindow*	fWindow;
+	BLooper*			fLocked;
+};
+// SPDX-SnippetEnd
+
+
 bool
 BPoseView::EachItemInDraggedSelection(const BMessage* message,
 	bool (*func)(BPose*, BPoseView*, void*), BPoseView* poseView,
 	void* passThru)
 {
-	BContainerWindow* srcWindow;
-	if (message->FindPointer("src_window", (void**)&srcWindow) != B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	DragSource source(message, true);
+	BContainerWindow* srcWindow = source.Window();
+	if (srcWindow == NULL || srcWindow->PoseView() == NULL)
 		return false;
-
-	AutoLock<BWindow> lock(srcWindow);
-	if (!lock)
-		return false;
+// SPDX-SnippetEnd
 
 	PoseList* selectionList = srcWindow->PoseView()->SelectionList();
 	int32 selectCount = selectionList->CountItems();
@@ -5159,9 +5348,14 @@ BPoseView::CanHandleDragSelection(const Model* target,
 
 	ASSERT(dragMessage != NULL);
 
-	BContainerWindow* srcWindow;
-	status_t result = dragMessage->FindPointer("src_window", (void**)&srcWindow);
-	if (result != B_OK || srcWindow == NULL) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// checked and kept locked (the old code locked it further down)
+	DragSource source(dragMessage, true);
+	BContainerWindow* srcWindow = source.Window();
+	if (srcWindow == NULL) {
+// SPDX-SnippetEnd
 		// handle a foreign drag
 		bool canCopy;
 		bool canMove;
@@ -5424,9 +5618,14 @@ BPoseView::HandleDropCommon(BMessage* message, Model* targetModel, BPose* target
 		window = poseView->ContainerWindow();
 
 	// look for srcWindow to determine whether drag was initiated in tracker
-	BContainerWindow* srcWindow = NULL;
-	status_t result = message->FindPointer("src_window", (void**)&srcWindow);
-	if (result != B_OK || srcWindow == NULL) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Checked, not kept locked: a drop can ask questions and start copies.
+	// What follows locks it again where it needs it (AutoLock).
+	BContainerWindow* srcWindow = DragSource(message, false).Window();
+	if (srcWindow == NULL) {
+// SPDX-SnippetEnd
 		// drag was from another app
 
 		if (targetModel == NULL && poseView != NULL)
@@ -5849,12 +6048,17 @@ BPoseView::LaunchAppWithSelection(Model* appModel, const BMessage* dragMessage,
 	params.refsMessage = &refs;
 
 	// add Tracker token so that refs received recipients can script us
-	BContainerWindow* srcWindow;
-	if (dragMessage->FindPointer("src_window", (void**)&srcWindow) == B_OK
-		&& srcWindow != NULL) {
-		params.refsMessage->AddMessenger("TrackerViewToken",
-			BMessenger(srcWindow->PoseView()));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the drag already carries that messenger; the source window may have
+	// closed, so its PoseView() is not read here
+	BMessenger viewToken;
+	if (dragMessage->HasPointer("src_window")
+		&& dragMessage->FindMessenger("TrackerViewToken", &viewToken) == B_OK) {
+		params.refsMessage->AddMessenger("TrackerViewToken", viewToken);
 	}
+// SPDX-SnippetEnd
 
 	EachItemInDraggedSelection(dragMessage, AddOneToLaunchMessage, 0, &params);
 	if (params.refsMessage->HasRef("refs"))
@@ -6650,6 +6854,116 @@ BPoseView::CreateSymlinkPoseTarget(Model* symlink)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The part of CreateSymlinkPoseTarget() that reads the disk, for
+// AddPosesTask without the window lock. WatchNewNode() with a messenger
+// needs no lock.
+Model*
+BPoseView::_ResolveSymlinkTarget(Model* symlink, const node_ref& target,
+	const BMessenger& watcher)
+{
+	BEntry entry(symlink->EntryRef(), true);
+	if (entry.InitCheck() != B_OK)
+		return NULL;
+
+	node_ref nref;
+	entry_ref eref;
+	entry.GetNodeRef(&nref);
+	entry.GetRef(&eref);
+	if (eref.directory != target.node) {
+		WatchNewNode(&nref, B_WATCH_STAT | B_WATCH_ATTR | B_WATCH_NAME
+			| B_WATCH_INTERIM_STAT, watcher);
+	}
+	// like CreateSymlinkPoseTarget(), a target that fails InitCheck() is
+	// still attached
+	return new(std::nothrow) Model(&entry, true);
+}
+
+
+// The part of CreateSymlinkPoseTarget() that changes the view; with the
+// window locked.
+void
+BPoseView::_AttachSymlinkTarget(Model* symlink, Model* resolved)
+{
+	if (symlink->LinkTo() != NULL) {
+		delete resolved;
+		return;
+	}
+	if (resolved == NULL) {
+		fBrokenLinks->AddItem(symlink);
+		WatchParentOf(symlink->EntryRef());
+		return;
+	}
+	symlink->SetLinkTo(resolved);
+}
+
+
+static const bigtime_t kAwaitPoseInfo = 5000000;
+
+
+void
+BPoseView::_AwaitPoseInfo(BPose* pose)
+{
+	// only a file made in the last 5 seconds, as Haiku's retry did
+	const StatStruct* stat = pose->TargetModel()->StatBuf();
+	time_t now = time(NULL);
+	if (stat->st_crtime < now - 5 || stat->st_crtime > now)
+		return;
+
+	bigtime_t when = system_time();
+	if (fAwaitingPoseInfo.size() > 64) {
+		std::map<node_ref, bigtime_t>::iterator it = fAwaitingPoseInfo.begin();
+		while (it != fAwaitingPoseInfo.end()) {
+			if (when - it->second > kAwaitPoseInfo)
+				fAwaitingPoseInfo.erase(it++);
+			else
+				++it;
+		}
+	}
+	fAwaitingPoseInfo[*pose->TargetModel()->NodeRef()] = when;
+}
+
+
+void
+BPoseView::_ApplyLatePoseInfo(BPose* pose)
+{
+	if (fAwaitingPoseInfo.empty() || ViewMode() == kListMode)
+		return;
+	Model* model = pose->TargetModel();
+	std::map<node_ref, bigtime_t>::iterator found
+		= fAwaitingPoseInfo.find(*model->NodeRef());
+	if (found == fAwaitingPoseInfo.end())
+		return;
+	bigtime_t since = found->second;
+	fAwaitingPoseInfo.erase(found);
+	// too late, or the person moved it meanwhile
+	if (system_time() - since > kAwaitPoseInfo || !pose->WasAutoPlaced())
+		return;
+
+	PoseInfo poseInfo;
+	ReadPoseInfo(model, &poseInfo);
+	if (poseInfo.fInitedDirectory == -1LL)
+		return;
+
+	BPoint location(poseInfo.fLocation);
+	PinPointToValidRange(location);
+	if (location == pose->Location(this))
+		return;
+
+	Invalidate(pose->CalcRect(this));
+	RemoveFromVSList(pose);
+	pose->SetLocation(location, this);
+	pose->SetAutoPlaced(false);
+	AddToVSList(pose);
+	BRect poseBounds(pose->CalcRect(this));
+	AddToExtent(poseBounds);
+	Invalidate(poseBounds);
+}
+// SPDX-SnippetEnd
+
+
 BPose*
 BPoseView::EntryCreated(const node_ref* dirNode, const node_ref* itemNode,
 	const char* name, int32* indexPtr)
@@ -6979,6 +7293,17 @@ BPoseView::AttributeChanged(const BMessage* message)
 		index = CurrentPoseList()->IndexOf(pose);
 		bool visible = index >= 0;
 		int32 poseListIndex = index;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// a new file got its position just after it was made
+		if (attrName != NULL && poseModel == pose->TargetModel()
+			&& (strcmp(attrName, kAttrPoseInfo) == 0
+				|| strcmp(attrName, kAttrPoseInfoForeign) == 0)) {
+			_ApplyLatePoseInfo(pose);
+		}
+// SPDX-SnippetEnd
 // SPDX-SnippetEnd
 
 		BPoint poseLoc;
@@ -9084,12 +9409,18 @@ BPoseView::MakeDragBitmap(BRect dragRect, BPoint where, int32 poseIndex, BPoint&
 	BRect bounds(Bounds());
 
 	int32 startIndex;
+	const PoseList* poseList = CurrentPoseList();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// in icon mode the index is one in the list sorted by position
+	bool sortedByY = false;
 	if (ViewMode() == kListMode)
 		startIndex = (int32)(bounds.top / fListElemHeight);
 	else
-		startIndex = FirstIndexAtOrBelow((int32)(bounds.top - IconPoseHeight()));
+		poseList = _IconPosesFrom(bounds.top, startIndex, sortedByY);
+// SPDX-SnippetEnd
 
-	const PoseList* poseList = CurrentPoseList();
 	if (poseList == NULL)
 		return NULL;
 
@@ -9207,6 +9538,13 @@ BPoseView::MakeDragBitmap(BRect dragRect, BPoint where, int32 poseIndex, BPoint&
 			rowLocation.y += fListElemHeight;
 			if (rowLocation.y > bounds.bottom)
 				break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		} else if (sortedByY && pose != NULL
+			&& pose->Location(this).y > bounds.bottom) {
+			break;
+// SPDX-SnippetEnd
 		}
 	}
 
@@ -9273,18 +9611,28 @@ BPoseView::GetDragRect(int32 poseIndex)
 	} else {
 		// get starting rect of clicked pose
 		dragRect = pose->CalcRect(this);
-		const int32 startIndex = FirstIndexAtOrBelow((int32)(bounds.top - IconPoseHeight()));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// the index is one in the list sorted by position
+		int32 startIndex;
+		bool sortedByY;
+		const PoseList* iconList = _IconPosesFrom(bounds.top, startIndex,
+			sortedByY);
+		const int32 iconCount = iconList->CountItems();
 
-		for (int32 index = startIndex; index < poseCount; index++) {
-			pose = poseList->ItemAt(index);
+		for (int32 index = startIndex; index < iconCount; index++) {
+			pose = iconList->ItemAt(index);
 			if (pose != NULL) {
 				if (pose->IsSelected())
 					dragRect = dragRect | pose->CalcRect(this);
 
-				if (pose->Location(this).y > bounds.bottom)
+				if (sortedByY && pose->Location(this).y > bounds.bottom)
 					break;
 			}
 		}
+// SPDX-SnippetEnd
+
 	}
 
 	return dragRect;
@@ -9421,6 +9769,13 @@ BPoseView::AddRemoveSelectionRange(BPoint where, bool extendSelection, BPose* po
 			fSelectionPivotPose = savedPivotPose;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// one redraw and one pass over the selection list for the range,
+		// not one per pose
+		_BeginSelectionBatch();
+// SPDX-SnippetEnd
 		if (ViewMode() == kListMode) {
 			int32 currentSelectedIndex = poseList->IndexOf(pose);
 			int32 lastSelectedIndex = poseList->IndexOf(fSelectionPivotPose);
@@ -9465,6 +9820,12 @@ BPoseView::AddRemoveSelectionRange(BPoint where, bool extendSelection, BPose* po
 					AddRemovePoseFromSelection(currPose, index, select);
 			}
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_EndSelectionBatch();
+// SPDX-SnippetEnd
+
 	} else {
 		int32 index = poseList->IndexOf(pose);
 		if (!extendSelection) {
@@ -9940,6 +10301,13 @@ BPoseView::SwitchDir(const entry_ref* newDirRef, AttributeStreamNode* node)
 	// will be allowed to add icons
 	fAddPosesThreads.clear();
 	fInsertedNodes.Clear();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fAwaitingPoseInfo.clear();
+	// as when the window closes: the old folder's waiting counts go
+	FolderSizes::CancelChildrenOf(fModel->NodeRef());
+// SPDX-SnippetEnd
 
 	delete fModel;
 	fModel = model;
@@ -10021,6 +10389,11 @@ BPoseView::Refresh()
 
 	StopWatching();
 	fInsertedNodes.Clear();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fAwaitingPoseInfo.clear();
+// SPDX-SnippetEnd
 	ClearPoses();
 	StartWatching();
 
@@ -10213,8 +10586,12 @@ BPoseView::ClearSelection()
 	fSelectionPivotPose = NULL;
 	fRealPivotPose = NULL;
 
-	const PoseList* poseList = CurrentPoseList();
-	const int32 poseCount = poseList->CountItems();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the icon mode walk below uses _IconPosesFrom(), the list mode walk
+	// its own copy, so the list is not read here
+// SPDX-SnippetEnd
 
 	if (CountSelected() > 0) {
 		// scan all visible poses first
@@ -10238,21 +10615,29 @@ BPoseView::ClearSelection()
 					break;
 			}
 		} else {
-			const int32 startIndex
-				= FirstIndexAtOrBelow((int32)(bounds.top - IconPoseHeight()), true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// the index is one in the list sorted by position
+			int32 startIndex;
+			bool sortedByY;
+			const PoseList* iconList = _IconPosesFrom(bounds.top, startIndex,
+				sortedByY);
+			const int32 iconCount = iconList->CountItems();
 
-			for (int32 index = startIndex; index < poseCount; index++) {
-				BPose* pose = poseList->ItemAt(index);
+			for (int32 index = startIndex; index < iconCount; index++) {
+				BPose* pose = iconList->ItemAt(index);
 				if (pose != NULL) {
 					if (pose->IsSelected()) {
 						pose->Select(false);
 						Invalidate(pose->CalcRect(this));
 					}
 
-					if (pose->Location(this).y > bounds.bottom)
+					if (sortedByY && pose->Location(this).y > bounds.bottom)
 						break;
 				}
 			}
+// SPDX-SnippetEnd
 		}
 
 		// clear selection state in all poses
@@ -10359,15 +10744,30 @@ BPoseView::AddRemovePoseFromSelection(BPose* pose, int32 index, bool select)
 	pose->Select(select);
 
 	// update display
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BRect poseRect;
 	if (ViewMode() == kListMode)
-		Invalidate(pose->CalcRect(BPoint(0, index * fListElemHeight), this, false));
+		poseRect = pose->CalcRect(BPoint(0, index * fListElemHeight), this, false);
 	else
-		Invalidate(pose->CalcRect(this));
+		poseRect = pose->CalcRect(this);
+	if (fBatchingSelection) {
+		fBatchedSelectionRect = fBatchedSelectionRect.IsValid()
+			? fBatchedSelectionRect | poseRect : poseRect;
+	} else
+		Invalidate(poseRect);
 
 	if (select)
 		fSelectionList->AddItem(pose);
 	else {
-		fSelectionList->RemoveItem(pose, false);
+		// in a batch the deselected poses leave the list in one pass at
+		// the end
+		if (fBatchingSelection)
+			fBatchedDeselect = true;
+		else
+			fSelectionList->RemoveItem(pose, false);
+// SPDX-SnippetEnd
 		if (fSelectionPivotPose == pose)
 			fSelectionPivotPose = NULL;
 
@@ -10375,6 +10775,41 @@ BPoseView::AddRemovePoseFromSelection(BPose* pose, int32 index, bool select)
 			fRealPivotPose = NULL;
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+BPoseView::_BeginSelectionBatch()
+{
+	fBatchingSelection = true;
+	fBatchedDeselect = false;
+	fBatchedSelectionRect = BRect();
+}
+
+
+void
+BPoseView::_EndSelectionBatch()
+{
+	fBatchingSelection = false;
+	if (fBatchedSelectionRect.IsValid())
+		Invalidate(fBatchedSelectionRect);
+
+	if (fBatchedDeselect) {
+		PoseList kept(fSelectionList->CountItems());
+		int32 count = fSelectionList->CountItems();
+		for (int32 index = 0; index < count; index++) {
+			BPose* pose = fSelectionList->ItemAt(index);
+			if (pose->IsSelected())
+				kept.AddItem(pose);
+		}
+		fSelectionList->MakeEmpty();
+		fSelectionList->AddList(&kept);
+		fBatchedDeselect = false;
+	}
+}
+// SPDX-SnippetEnd
 
 
 bool
@@ -10606,7 +11041,12 @@ BPoseView::UpdateScrollRange()
 	BPoint origin(LeftTop());
 	BRect extent(Extent());
 
-	lock.Unlock();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The window stays locked: the scroll bars below are views of this
+	// window. Haiku unlocked here and changed them without the lock.
+// SPDX-SnippetEnd
 
 	BPoint minVal(std::min(extent.left, origin.x),
 		std::min(extent.top, origin.y));
@@ -10773,8 +11213,19 @@ BPoseView::DrawViewCommon(const BRect& updateRect)
 				break;
 		}
 	} else {
-		for (int32 index = 0; index < poseCount; index++) {
-			pose = poseList->ItemAt(index);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The current pose list is not sorted by position, so the walk
+		// started at the first pose and its stop could leave out poses.
+		// The list sorted by position starts at the update area.
+		int32 startIndex;
+		bool sortedByY;
+		const PoseList* iconList = _IconPosesFrom(updateRect.top, startIndex,
+			sortedByY);
+		const int32 iconCount = iconList->CountItems();
+		for (int32 index = startIndex; index < iconCount; index++) {
+			pose = iconList->ItemAt(index);
 			if (pose == NULL)
 				break;
 
@@ -10782,11 +11233,34 @@ BPoseView::DrawViewCommon(const BRect& updateRect)
 			if (updateRect.Intersects(poseRect))
 				pose->Draw(poseRect, updateRect, this, true);
 
-			if (pose->Location(this).y > updateRect.bottom)
+			if (sortedByY && pose->Location(this).y > updateRect.bottom)
 				break;
 		}
+// SPDX-SnippetEnd
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// In icon mode only fVSPoseList is sorted by position. Without a filter it
+// holds every pose, and the walk starts at the first one that can reach
+// top. With a filter the filtered list is walked whole.
+const PoseList*
+BPoseView::_IconPosesFrom(float top, int32& startIndex, bool& sortedByY) const
+{
+	if (!IsFiltering() && !fVSPoseList->IsEmpty()) {
+		startIndex = FirstIndexAtOrBelow((int32)(top - IconPoseHeight()));
+		sortedByY = true;
+		return fVSPoseList;
+	}
+
+	startIndex = 0;
+	sortedByY = false;
+	return CurrentPoseList();
+}
+// SPDX-SnippetEnd
 
 
 void

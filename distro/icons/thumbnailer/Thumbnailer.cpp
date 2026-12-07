@@ -372,10 +372,11 @@ ThumbnailerApp::_MarkCurrent(const char* path)
 	}
 	BString key = file_key(path);
 	BFile file(current.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	if (file.InitCheck() == B_OK) {
+	// No Sync(): the mark is for a crash of this helper, and the kernel
+	// keeps the written file then. An fsync for every thumbnail made a
+	// folder of photos wait on the disk.
+	if (file.InitCheck() == B_OK)
 		file.Write(key.String(), key.Length());
-		file.Sync();
-	}
 }
 
 
@@ -483,8 +484,12 @@ ThumbnailerApp::_Make(const char* path)
 	char type[B_MIME_TYPE_LENGTH] = "";
 	BNodeInfo(&file).GetType(type);
 
+	// A translator that draws its picture at any size (a PDF page) draws
+	// it no larger than the working copy.
+	BMessage extension;
+	extension.AddInt32(R5_TRANSLATOR_EXT_MAX_SIDE, (int32)kWorkSide);
 	BBitmapStream stream;
-	status = BTranslatorRoster::Default()->Translate(&file, NULL, NULL,
+	status = BTranslatorRoster::Default()->Translate(&file, NULL, &extension,
 		&stream, B_TRANSLATOR_BITMAP, 0, type[0] != '\0' ? type : NULL);
 	if (status != B_OK)
 		return status;

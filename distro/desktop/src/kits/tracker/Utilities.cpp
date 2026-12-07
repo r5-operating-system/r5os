@@ -56,6 +56,7 @@ All rights reserved.
 #include <Font.h>
 #include <IconUtils.h>
 #include <MenuItem.h>
+#include <Messenger.h>
 #include <OS.h>
 #include <PopUpMenu.h>
 #include <Region.h>
@@ -294,9 +295,13 @@ PeriodicUpdatePoses::DoPeriodicUpdate(bool forceRedraw)
 	if (!fLock->Lock())
 		return;
 
+	// The view is reached through a messenger, never through the pointer
+	// alone: the window may close and free the view as soon as fLock is
+	// released. LockTarget() checks the looper first.
 	struct pending_update {
 		BPose*		pose;
 		BPoseView*	view;
+		BMessenger	messenger;
 	};
 
 	int32 count = fPoseList.CountItems();
@@ -316,6 +321,8 @@ PeriodicUpdatePoses::DoPeriodicUpdate(bool forceRedraw)
 			continue;
 		pending[pendingCount].pose = periodic->pose;
 		pending[pendingCount].view = periodic->pose_view;
+		// the pose is still registered, so its view is not freed yet
+		pending[pendingCount].messenger = BMessenger(periodic->pose_view);
 		pendingCount++;
 	}
 	fLock->Unlock();
@@ -323,8 +330,16 @@ PeriodicUpdatePoses::DoPeriodicUpdate(bool forceRedraw)
 	for (int32 index = 0; index < pendingCount; index++) {
 		BPose* pose = pending[index].pose;
 		BPoseView* view = pending[index].view;
-		if (!view->LockLooper())
+		if (!pending[index].messenger.LockTarget())
 			continue;
+		// locked: the messenger's handler is this view, and it is alive
+		BLooper* looper = NULL;
+		if (pending[index].messenger.Target(&looper) != view
+			|| looper == NULL) {
+			if (looper != NULL)
+				looper->Unlock();
+			continue;
+		}
 
 		bool live = false;
 		if (fLock->Lock()) {
@@ -340,7 +355,7 @@ PeriodicUpdatePoses::DoPeriodicUpdate(bool forceRedraw)
 		}
 		if (live)
 			view->UpdateIcon(pose);
-		view->UnlockLooper();
+		looper->Unlock();
 	}
 	delete[] pending;
 	// SPDX-SnippetEnd
