@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-07 - Network: computers get an address from DHCP again
+
+- **Problem:** WebPositive and Aomi loaded nothing in QEMU. A packet capture showed every DHCP DISCOVER sent at the full 1500-byte `dhcp_message` (UDP length 1508), so the frame was IP-fragmented (a second 48-byte fragment). QEMU's DHCP server, and many routers, do not answer a fragmented request; the computer fell back to 169.254.x.x and had no internet.
+- **Cause:** the DHCP parsing hardening of 3 Dec (c7474f0afa1d) dropped Haiku's `if (option != OPTION_END)` before `cookie.next = NULL` at the end of `dhcp_message::NextOption()`. `LastOption()` then returned NULL after END, and `Size()` read that as "options field full" and returned `sizeof(dhcp_message)`. DISCOVER, REQUEST (select, renew, rebind) and RELEASE all go through the one `_SendMessage()`, so all were sent at 1500 bytes.
+- **What changed:** `NextOption()` remembers in a local flag that the walk stopped at END and then keeps `cookie.next` on it, as Haiku does. An outgoing message is again the 240-byte header plus the options through END (about 270 bytes for a DISCOVER). The bounds for received messages (`receivedSize`, `field_bytes_left()`, the length checks) are unchanged. The rest of that commit and the rest of net_server were checked for the same pattern; nothing else walks or sizes outgoing DHCP options (INFORM is not sent).
+- **Limits:** not built, not run. To test in QEMU usernet: the address is 10.0.2.15, the DISCOVER is one unfragmented frame, renewal still works, and a malformed reply is still rejected.
+
 ## 2026-12-07 - Design: the welcome screen of the installation media matches the installer
 
 - **Problem:** the welcome screen with Try R5 and Install R5 (FirstBootPrompt) is a Haiku window with a yellow tab, a language list, a keymap menu and a theme menu. Since 7 Dec 2026 it is the only way into the new installer, which is full screen with a glass panel and the pill.
