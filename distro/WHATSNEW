@@ -1,3 +1,15 @@
+R5 2026.1-dev Build 10097 - Every archive opens like a folder
+
+Archives like tar, 7z, rar and cab now open like a folder. Take out the one file you need without unpacking the rest.
+
+Compress can make 7z and tar files too, which are usually smaller than zip.
+
+New Writan documents go straight to your Documents folder, so you always know where to find them.
+
+Sizes now read KB, MB and GB, the way you're used to.
+
+If web pages wouldn't load because R5 got no network address, that's fixed.
+
 R5 2026.1-dev Build 10096 - A whole new Tracker
 
 Tracker got its biggest update in a long time.
