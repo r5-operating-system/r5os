@@ -295,12 +295,27 @@ identify_text(uint8* data, int32 bytesRead, BPositionIO* source,
 
 	bytesRead += readLater;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// An empty file is an empty text: ICU finds no character set in no
+	// bytes, and StyledEdit then said "Unsupported format" for an empty
+	// .txt (a new document saved empty by Writan, a file made with touch).
+	if (bytesRead == 0)
+		encoding = "UTF-8";
+	else {
+// SPDX-SnippetEnd
 	BPrivate::BTextEncoding textEncoding((char*)data, (size_t)bytesRead);
 	encoding = textEncoding.GetName();
 	if (encoding.IsEmpty()) {
 		/* No valid character encoding found! */
 		return B_NO_TRANSLATOR;
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	}
+// SPDX-SnippetEnd
 
 	float capability = TEXT_IN_CAPABILITY;
 	if (bytesRead < 20)
