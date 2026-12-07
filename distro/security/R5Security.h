@@ -19,6 +19,9 @@
 #include <stddef.h>
 
 
+class BMessage;
+
+
 namespace BSecurityKit {
 
 
@@ -44,6 +47,10 @@ public:
 			bool				Equals(const BSecureBuffer& other) const;
 
 	static	void				WipeMemory(void* data, size_t size);
+	// Added 7 Dec 2026: wipes every value of the field "name" where the
+	// message keeps it, then removes the field.
+	static	void				WipeMessageField(BMessage& message,
+									const char* name);
 
 private:
 								BSecureBuffer(const BSecureBuffer& other);

@@ -1,0 +1,179 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * The R5 installer window (docs/design/INSTALLER.md, step 1): the screens
+ * of the mockup (docs/design/installer-mockup) in one panel, 800 by 580 at
+ * a 12 point font. It replaces Haiku's InstallerWindow; WorkerThread,
+ * CopyEngine, UnzipEngine and ProgressReporter stay.
+ */
+#ifndef INSTALL_WINDOW_H
+#define INSTALL_WINDOW_H
+
+
+#include <String.h>
+#include <Window.h>
+
+#include "DiskList.h"
+
+
+class BButton;
+class BCardLayout;
+class BCheckBox;
+class BStatusBar;
+class BStringView;
+class BTextView;
+class BView;
+class InstallHeader;
+class InstallPulse;
+class InstallStepLine;
+class WorkerThread;
+
+namespace BAppearanceKit {
+	class BAccentButton;
+	class BChoiceCard;
+	class BNote;
+	class BPasswordControl;
+	class BPasswordStrengthBar;
+	class BTextField;
+}
+
+
+class InstallWindow : public BWindow {
+public:
+								InstallWindow();
+	virtual						~InstallWindow();
+
+	virtual	void				MessageReceived(BMessage* message);
+	virtual	bool				QuitRequested();
+
+private:
+			enum screen {
+				kScreenHow = 0,
+				kScreenDisk,
+				kScreenPartition,
+				kScreenAccount,
+				kScreenOverview,
+				kScreenInstalling,
+				kScreenFailed,
+				kScreenDone,
+				kScreenBefore,
+				kScreenCount
+			};
+
+			BView*				_BuildHow();
+			BView*				_BuildDisk();
+			BView*				_BuildPartition();
+			BView*				_BuildAccount();
+			BView*				_BuildOverview();
+			BView*				_BuildInstalling();
+			BView*				_BuildFailed();
+			BView*				_BuildDone();
+			BView*				_BuildBefore();
+
+			void				_Show(int32 screen);
+			void				_UpdateFooter();
+			void				_Next();
+			void				_Back();
+
+			void				_ScanDisks();
+			void				_FillDiskCards();
+			void				_FillPartitionCards();
+			InstallDisk*		_ChosenDisk() const;
+			InstallPartition*	_ChosenPartition() const;
+			void				_UpdateNextButton();
+			void				_ClearBackupTick();
+
+			void				_NameChanged();
+			void				_UsernameChanged();
+			void				_UpdateUsernameHint();
+			void				_PasswordChanged();
+			bool				_AccountIsValid() const;
+
+			void				_FillOverview();
+			BString				_SettingsLine() const;
+			bool				_OtherProgramsOpen() const;
+	static	bool				_HasShownWindow(team_id team);
+			void				_AskToErase();
+			bool				_AddTarget(BMessage& message);
+			void				_StartInstall(const BMessage* confirmed);
+			void				_AskToStop();
+			void				_SetCancelSemaphore(sem_id id,
+									bool alreadyLocked = false);
+			void				_InstallStopped(BMessage* message);
+			void				_InstallFinished();
+
+			void				_ShowProgress(off_t done, off_t total,
+									bigtime_t elapsed);
+			void				_LaunchDriveSetup();
+			void				_SetDriveSetupRunning(bool running);
+			void				_CheckInstallationMedia();
+			void				_SaveLog();
+			void				_Restart();
+
+private:
+			InstallHeader*		fHeader;
+			InstallStepLine*	fSteps;
+			BCardLayout*		fScreens;
+			int32				fScreen;
+
+			// How
+			BAppearanceKit::BChoiceCard* fNextToCard;
+			BAppearanceKit::BChoiceCard* fEraseCard;
+			BAppearanceKit::BChoiceCard* fMyselfCard;
+
+			// Disk and partition
+			BView*				fDiskGrid;
+			BStringView*		fDiskNote;
+			BStringView*		fPartitionDisk;
+			BView*				fPartitionGrid;
+			BButton*			fDriveSetupButton;
+
+			// Account
+			BAppearanceKit::BTextField* fNameField;
+			BAppearanceKit::BTextField* fUsernameField;
+			BAppearanceKit::BPasswordControl* fPasswordField;
+			BAppearanceKit::BPasswordControl* fConfirmField;
+			BAppearanceKit::BPasswordStrengthBar* fStrength;
+			BStringView*		fStrengthHint;
+			BStringView*		fUsernameHint;
+			bool				fUsernameEdited;
+
+			// Overview
+			// "Check and install": How, Disk, Account and Settings with a
+			// Change button for the first three.
+			BStringView*		fOverviewValue[4];
+			BButton*			fOverviewChange[3];
+			BCheckBox*			fBackupTick;
+			BStringView*		fOpenPrograms;
+
+			// Installing, failed, done
+			InstallPulse*		fPulse;
+			BStatusBar*			fProgress;
+			BAppearanceKit::BNote* fFailureNote;
+			BStringView*		fFailureDetail;
+
+			// Footer
+			BButton*			fBackButton;
+			BButton*			fSaveLogButton;
+			BButton*			fCancelButton;
+			BButton*			fRestartButton;
+			BButton*			fStopButton;
+			BAppearanceKit::BAccentButton* fNextButton;
+
+			DiskList			fDisks;
+			partition_id		fChosenDisk;
+			partition_id		fChosenPartition;
+			off_t				fChosenOffset;
+			int32				fMode;
+			partition_id		fSourceDevice;
+
+			WorkerThread*		fWorker;
+			sem_id				fCancelSemaphore;
+			bool				fInstalling;
+			bool				fDriveSetupRunning;
+			bool				fDone;
+};
+
+
+#endif	// INSTALL_WINDOW_H
