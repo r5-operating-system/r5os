@@ -245,13 +245,39 @@ bool
 IconCacheEntry::IconHitTest(BPoint where, IconDrawMode mode,
 	BSize size) const
 {
-	ASSERT(where.x < size.width && where.y < size.height);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5 removed the ASSERT on `where` that was here: the pose rect includes
+// its right and bottom edge, so `where` reaches `size`; the bounds check
+// below handles that point.
+// SPDX-SnippetEnd
 	BBitmap* bitmap = IconForMode(mode, size);
 	if (bitmap == NULL)
 		return false;
 
 	uchar* bits = (uchar*)bitmap->Bits();
 	ASSERT(bits != NULL);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The point is in the size the pose draws at, which is not always the
+	// size of the bitmap (an entry kept from another size, a thumbnail):
+	// map it into the bitmap, and never read outside it.
+	if (bits == NULL || !bitmap->IsValid())
+		return false;
+	BRect bitmapBounds(bitmap->Bounds());
+	if (size.width > 0 && size.height > 0) {
+		where.x = where.x * (bitmapBounds.Width() + 1) / (size.width + 1);
+		where.y = where.y * (bitmapBounds.Height() + 1) / (size.height + 1);
+	}
+	int32 x = (int32)floorf(where.x);
+	int32 y = (int32)floorf(where.y);
+	if (x < 0 || y < 0 || x > bitmapBounds.IntegerWidth()
+		|| y > bitmapBounds.IntegerHeight()) {
+		return false;
+	}
+// SPDX-SnippetEnd
 
 	BRect bounds(bitmap->Bounds());
 	bounds.InsetBy((bounds.Width() + 1.0) / 8.0, (bounds.Height() + 1.0) / 8.0);
@@ -259,14 +285,17 @@ IconCacheEntry::IconHitTest(BPoint where, IconDrawMode mode,
 		return true;
 
 	switch (bitmap->ColorSpace()) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		case B_RGBA32:
 			// test alpha channel
-			return *(bits + (int32)(floorf(where.y) * bitmap->BytesPerRow()
-				+ floorf(where.x) * 4 + 3)) > 20;
+			return *(bits + y * bitmap->BytesPerRow() + x * 4 + 3) > 20;
 
 		case B_CMAP8:
-			return *(bits + (int32)(floorf(where.y) * icon_size_for(size) + where.x))
+			return *(bits + y * bitmap->BytesPerRow() + x)
 				!= B_TRANSPARENT_8_BIT;
+// SPDX-SnippetEnd
 
 		default:
 			return true;

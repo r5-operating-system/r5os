@@ -136,6 +136,9 @@ if [ -n "$picture" ]; then
 	mem_before=$(tracker_memory)
 	# row 4: the file is written and shown in the same second
 	cp "$picture" /boot/home/thumbs/same-second.png
+	# row 17: a picture the helper cannot read goes in its failed list
+	head -c 4096 /boot/system/lib/libroot.so > /boot/home/thumbs/broken.png
+	settype -t image/png /boot/home/thumbs/broken.png 2> /dev/null
 	open /boot/home/thumbs
 	i=0
 	while [ $i -lt 200 ]; do
@@ -146,6 +149,8 @@ if [ -n "$picture" ]; then
 	note "thumbs: $(wait_poses thumbs 201 60)"
 	note "same-second attribute: $(listattr /boot/home/thumbs/same-second.png \
 		2> /dev/null | grep -c 'Media:Thumbnail')"
+	note "broken.png in the helper's failed list (want 1): $(grep -c \
+		broken.png /boot/home/config/cache/thumbnails/failed 2> /dev/null)"
 	shot thumbs-icons
 	# row 3: 500 redraws of thumbnails read from the attribute
 	j=0
@@ -182,6 +187,31 @@ shot drag-closing
 close_window dragto
 close_window dragfrom
 
+# ---- row 30: a folder 600 levels deep, past the limit of 512 -------------
+# Built one level at a time: the whole path is longer than a path can be.
+mkdir -p /boot/home/deep
+(
+	cd /boot/home/deep || exit
+	i=0
+	while [ $i -lt 600 ]; do
+		mkdir d && cd d || break
+		i=$((i + 1))
+	done
+	: > end.txt
+)
+open /boot/home; sleep 5
+hey $T set Frame of Window home to "BRect(40,60,640,460)" > /dev/null 2>&1
+sleep 2
+# select "deep" by typing its name, then Duplicate (CopyFolder)
+for k in d e e p; do say "key $k"; sleep 1; done
+say "keys alt d"; sleep 20
+note "duplicate of a 600-level folder: tracker $(tracker_alive)"
+shot deep-duplicate
+say "key ret"; sleep 3
+# the copy stops at level 512 with one "Name too long" alert (Enter)
+note "deep copy made: $(ls /boot/home | grep -c '^deep copy$')"
+close_window home
+
 # ---- rows 14, 27: a zip of 2000 files as a folder -------------------------
 if command -v zip > /dev/null 2>&1; then
 	(cd /boot/home && zip -qr big.zip big)
@@ -209,5 +239,6 @@ for f in /boot/home/Desktop/*.report; do
 	note "report-$r: $f"
 done
 rm -rf /boot/home/big /boot/home/big.zip /boot/home/shift /boot/home/thumbs \
-	/boot/home/dragfrom /boot/home/dragto /boot/home/copysrc
+	/boot/home/dragfrom /boot/home/dragto /boot/home/copysrc \
+	/boot/home/deep "/boot/home/deep copy" 2> /dev/null
 say "done"

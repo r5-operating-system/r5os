@@ -85,6 +85,23 @@ static const document_label kDocumentLabels[] = {
 };
 
 
+// True when the file carries a thumbnail made after its last change, by
+// Haiku's rule (r5_file_thumbnail_bitmap()). Reads one small attribute and
+// decodes no picture. False on a disk without attributes, whose thumbnails
+// are in the cache folder.
+static bool
+has_current_thumbnail_time(const char* path)
+{
+	BNode node(path);
+	struct stat st;
+	int64 created = 0;
+	return node.InitCheck() == B_OK && node.GetStat(&st) == B_OK
+		&& node.ReadAttr("Media:Thumbnail:CreationTime", B_TIME_TYPE, 0,
+			&created, sizeof(created)) == sizeof(created)
+		&& created > st.st_mtime;
+}
+
+
 static BString
 file_key(const char* path)
 {
@@ -271,6 +288,7 @@ public:
 
 private:
 			void				_LoadFailed();
+			void				_RecordFailed(const BString& key);
 			void				_MarkCurrent(const char* path);
 			void				_Add(const char* path);
 			void				_WorkOne();
@@ -349,7 +367,19 @@ ThumbnailerApp::_LoadFailed()
 	if (key.IsEmpty())
 		return;
 
-	fFailed.insert(key);
+	_RecordFailed(key);
+}
+
+
+// A file that gave no thumbnail is not tried again until it changes: the
+// key holds its size and modification time. Kept in the "failed" file, so a
+// later start of the helper skips it too.
+void
+ThumbnailerApp::_RecordFailed(const BString& key)
+{
+	if (key.IsEmpty() || !fFailed.insert(key).second)
+		return;
+	BPath path;
 	if (state_file("failed", path) == B_OK) {
 		FILE* out = fopen(path.Path(), "a");
 		if (out != NULL) {
@@ -440,18 +470,30 @@ ThumbnailerApp::_WorkOne()
 	fQueued.erase(path);
 	fLastWork = system_time();
 
-	// Another request may have stored it already.
-	BBitmap* stored = r5_file_thumbnail_bitmap(path.String(), 16);
-	if (stored != NULL) {
-		delete stored;
-		return;
+	// Tracker asks only for a file whose thumbnail it could not show, so
+	// most files have none: one attribute read says so, without decoding a
+	// picture. Only when that attribute says there is a current one (an
+	// earlier request made it, or it draws as nothing) is it decoded, and a
+	// picture with nothing visible is made again.
+	if (has_current_thumbnail_time(path.String())) {
+		BBitmap* stored = r5_file_thumbnail_bitmap(path.String(), 16);
+		if (stored != NULL) {
+			delete stored;
+			return;
+		}
 	}
 
 	_MarkCurrent(path.String());
 	status_t status = _Make(path.String());
 	_MarkCurrent(NULL);
-	if (status != B_OK)
+	if (status != B_OK) {
+		// Not again for this version of the file, or Tracker's request
+		// every two minutes would decode it every time. Out of memory may
+		// pass, so that is tried again.
+		if (status != B_NO_MEMORY)
+			_RecordFailed(file_key(path.String()));
 		return;
+	}
 
 	// Tracker's node monitor sees a new attribute. A thumbnail in the cache
 	// changes nothing on the file, so tell Tracker.
@@ -526,7 +568,11 @@ ThumbnailerApp::_Make(const char* path)
 			sizeof(height));
 	}
 
-	status = r5_file_set_thumbnail(path, picture);
+	// a picture that draws as nothing would hide the file's icon
+	if (r5_bitmap_has_visible_pixel(picture))
+		status = r5_file_set_thumbnail(path, picture);
+	else
+		status = B_BAD_DATA;
 
 	delete picture;
 	delete image;

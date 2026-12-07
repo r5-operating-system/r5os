@@ -43,6 +43,8 @@ Added 4 Dec 2026 (Tracker 2027, `docs/design/TRACKER-2027.md`, section 4). One s
 
 `status_t r5_file_set_thumbnail(const char* path, const BBitmap* bitmap)` stores `bitmap` as the thumbnail of `path`, scaled down to at most 128 pixels and saved as WebP.
 
+`bool r5_bitmap_has_visible_pixel(const BBitmap* bitmap)` (added 7 Dec 2026) is false for a missing or invalid bitmap, or a `B_RGBA32` bitmap whose alpha is 0 everywhere: a picture that draws as nothing. Such a picture is no thumbnail: `r5_file_thumbnail_bitmap()` returns `NULL` for a stored one, Tracker shows the file's icon instead, and the thumbnailer helper and Writan do not store it (the helper makes the thumbnail again).
+
 - Where it goes: on a disk that keeps attributes and is writable, in Haiku's own attributes `Media:Thumbnail` (WebP) and `Media:Thumbnail:CreationTime` (`int64` seconds), so Haiku programs see the same picture. On a disk without attributes or a read-only disk (FAT, exFAT, NTFS, a CD), in `~/config/cache/thumbnails/<hash>.webp`, where the hash covers path, size and modification time. On a network share nothing is stored: `B_NOT_SUPPORTED`.
 - A thumbnail counts only while its creation time is later than the file's modification time (Haiku's rule). A changed file shows its icon until a new thumbnail is made.
 - The cache is kept under 512 MB: when it grows past that, the oldest files go until it is at three quarters.

@@ -333,6 +333,11 @@ r5_file_thumbnail_bitmap(const char* path, float side)
 	if (stored != NULL) {
 		BBitmap* rgba = to_rgba32(stored);
 		delete stored;
+		if (rgba != NULL && !r5_bitmap_has_visible_pixel(rgba)) {
+			// a picture that draws as nothing is no thumbnail
+			delete rgba;
+			rgba = NULL;
+		}
 		if (rgba != NULL) {
 			BBitmap* scaled = scale_rgba32(rgba, (int32)side, true);
 			delete rgba;
@@ -413,6 +418,27 @@ r5_file_set_thumbnail(const char* path, const BBitmap* bitmap)
 		return B_IO_ERROR;
 	prune_cache();
 	return B_OK;
+}
+
+
+bool
+r5_bitmap_has_visible_pixel(const BBitmap* bitmap)
+{
+	if (bitmap == NULL || !bitmap->IsValid())
+		return false;
+	if (bitmap->ColorSpace() != B_RGBA32)
+		return true;
+
+	const uint8* row = (const uint8*)bitmap->Bits();
+	int32 width = bitmap->Bounds().IntegerWidth() + 1;
+	int32 height = bitmap->Bounds().IntegerHeight() + 1;
+	for (int32 y = 0; y < height; y++, row += bitmap->BytesPerRow()) {
+		for (int32 x = 0; x < width; x++) {
+			if (row[x * 4 + 3] != 0)
+				return true;
+		}
+	}
+	return false;
 }
 
 

@@ -246,6 +246,8 @@ GetThumbnailFromCache(Model* model, BBitmap* icon)
 		return B_ENTRY_NOT_FOUND;
 	status_t result = icon->ImportBits(cached);
 	delete cached;
+	if (result == B_OK && !r5_bitmap_has_visible_pixel(icon))
+		result = B_BAD_DATA;
 	return result;
 }
 
@@ -357,6 +359,13 @@ GetThumbnailFromAttr(Model* model, BBitmap* icon, BSize size)
 							icon->Bounds().IntegerWidth() + 1);
 					}
 					delete decoded;
+					// A picture with nothing visible is not shown (#4983).
+					// Checked on the B_RGBA32 copy: the icon may be another
+					// color space, where the check cannot see alpha.
+					if (scaled != NULL && !r5_bitmap_has_visible_pixel(scaled)) {
+						delete scaled;
+						scaled = NULL;
+					}
 					result = scaled != NULL ? icon->ImportBits(scaled)
 						: B_BAD_DATA;
 					delete scaled;
