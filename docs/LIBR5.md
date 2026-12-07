@@ -838,7 +838,7 @@ Link `libr5ui.so`. `r5-effects-test theme list|get`, `theme <name> [light|dark]`
 
 ## Thumbnails
 
-`libr5icons.so`, `<R5Icons.h>`, added 4 Dec 2026 (Tracker 2027): `BBitmap* r5_file_thumbnail_bitmap(const char* path, float side)` returns a file's stored thumbnail as a square bitmap, or `NULL` when there is none (show `r5_file_icon_bitmap()` then); `status_t r5_file_set_thumbnail(const char* path, const BBitmap* bitmap)` stores one, in Haiku's `Media:Thumbnail` attributes or, on a disk without attributes, in `~/config/cache/thumbnails`. `docs/ICONS.md`, "Thumbnails".
+`libr5icons.so`, `<R5Icons.h>`, added 4 Dec 2026 (Tracker 2027): `BBitmap* r5_file_thumbnail_bitmap(const char* path, float side)` returns a file's stored thumbnail as a square bitmap, or `NULL` when there is none (show `r5_file_icon_bitmap()` then); `status_t r5_file_set_thumbnail(const char* path, const BBitmap* bitmap)` stores one, in Haiku's `Media:Thumbnail` attributes or, on a disk without attributes, in `~/config/cache/thumbnails`. `docs/ICONS.md`, "Thumbnails". Added 7 Dec 2026: `bool r5_bitmap_has_visible_pixel(const BBitmap* bitmap)` is false for a picture that draws as nothing (no bitmap, or `B_RGBA32` with every alpha at 0), so it is not stored or shown as a thumbnail.
 
 ## Level glyphs
 

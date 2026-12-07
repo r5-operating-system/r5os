@@ -253,6 +253,14 @@ write_preview(BFile& file, const DocumentLayout& layout)
 	}
 	delete view;
 
+	if (!r5_bitmap_has_visible_pixel(&bitmap)) {
+		// the page drew as nothing: no preview, so Tracker shows the
+		// document's icon instead of an empty spot
+		file.RemoveAttr("Media:Thumbnail");
+		file.RemoveAttr("Media:Thumbnail:CreationTime");
+		return;
+	}
+
 	BBitmap* pointer = &bitmap;
 	BBitmapStream stream(pointer);
 	BMallocIO webp;

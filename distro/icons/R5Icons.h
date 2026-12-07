@@ -235,5 +235,11 @@ BBitmap* r5_file_thumbnail_bitmap(const char* path, float side);
 // B_NOT_SUPPORTED on a network share, which gets no thumbnails.
 status_t r5_file_set_thumbnail(const char* path, const BBitmap* bitmap);
 
+// Added 7 Dec 2026. false when `bitmap` is NULL or invalid, or is B_RGBA32
+// with every alpha value at 0: a picture that would draw as nothing. Then
+// show the file's icon instead, and do not store it as a thumbnail. true for
+// a picture in any other color space.
+bool r5_bitmap_has_visible_pixel(const BBitmap* bitmap);
+
 
 #endif

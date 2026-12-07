@@ -1200,6 +1200,15 @@ BContainerWindow::FrameResized(float, float)
 
 		PoseView()->UpdateScrollRange();
 		PoseView()->ResetPosePlacementHint();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Arrange automatically fills the new width, as the owner expects
+		// from a wider or narrower window; a change of height alone moves
+		// nothing.
+		if (Bounds().Width() != fPreviousBounds.Width())
+			PostMessage(kArrangeAfterResize, PoseView());
+// SPDX-SnippetEnd
 	}
 
 	fPreviousBounds = Bounds();

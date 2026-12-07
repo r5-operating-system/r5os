@@ -521,7 +521,11 @@ ThumbnailerApp::_Make(const char* path)
 			sizeof(height));
 	}
 
-	status = r5_file_set_thumbnail(path, picture);
+	// a picture that draws as nothing would hide the file's icon
+	if (r5_bitmap_has_visible_pixel(picture))
+		status = r5_file_set_thumbnail(path, picture);
+	else
+		status = B_BAD_DATA;
 
 	delete picture;
 	delete image;

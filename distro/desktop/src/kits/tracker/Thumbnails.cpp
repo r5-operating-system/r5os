@@ -231,6 +231,8 @@ GetThumbnailFromCache(Model* model, BBitmap* icon)
 		return B_ENTRY_NOT_FOUND;
 	status_t result = icon->ImportBits(cached);
 	delete cached;
+	if (result == B_OK && !r5_bitmap_has_visible_pixel(icon))
+		result = B_BAD_DATA;
 	return result;
 }
 
@@ -335,6 +337,12 @@ GetThumbnailFromAttr(Model* model, BBitmap* icon, BSize size)
 						// copy tmp bitmap into icon
 						result = icon->ImportBits(&tmp);
 					}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					if (result == B_OK && !r5_bitmap_has_visible_pixel(icon))
+						result = B_BAD_DATA;
+// SPDX-SnippetEnd
 					// we found a thumbnail
 					if (result == B_OK)
 						return result;

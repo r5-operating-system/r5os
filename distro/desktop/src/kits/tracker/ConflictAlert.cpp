@@ -106,6 +106,10 @@ public:
 			+ 1;
 		SetExplicitSize(BSize(side - 1, side - 1));
 		fPicture = r5_file_thumbnail_bitmap(path, side);
+		if (fPicture != NULL && !r5_bitmap_has_visible_pixel(fPicture)) {
+			delete fPicture;
+			fPicture = NULL;
+		}
 		if (fPicture == NULL)
 			fPicture = r5_file_icon_bitmap(path, side);
 	}
