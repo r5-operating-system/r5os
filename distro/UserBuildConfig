@@ -10,6 +10,20 @@ DefineBuildProfile r5-debug : image : "r5-os.image" ;
 DefineBuildProfile r5-anyboot : anyboot-image : "r5-os-anyboot.iso" ;
 DefineBuildProfile r5-vmware : vmware-image : "r5-os.vmdk" ;
 
+# The downloaded HaikuPorts catalog still lists Mesa 22. The image solver
+# uses these files instead, written by scripts/pin-mesa-packages.sh. R5's own
+# packages (Mesa, SDL, libarchive, ...) are in r5-opengl.repo.
+rule R5ImageRepositories
+{
+	local r5Download = [ FDirName $(HAIKU_OUTPUT_DIR) download ] ;
+	HAIKU_REPOSITORY_CACHE_FILE on <repository>HaikuPorts
+		= [ FDirName $(r5Download) r5-haikuports.repo ] ;
+	local r5OpenGL = r5opengl ;
+	HAIKU_REPOSITORIES += $(r5OpenGL:G=repository) ;
+	HAIKU_REPOSITORY_CACHE_FILE on $(r5OpenGL:G=repository)
+		= [ FDirName $(r5Download) r5-opengl.repo ] ;
+}
+
 switch $(HAIKU_BUILD_PROFILE) {
 	case "r5-*" : {
 		HAIKU_ROOT_USER_NAME = root ;
@@ -51,6 +65,11 @@ switch $(HAIKU_BUILD_PROFILE) {
 			libsdl2
 			libsdl2_devel
 			r5servo
+			# libarchive from distro/libarchive (#4972). The library is in
+			# the minimum image too (below); the tools and headers only here.
+			libarchive
+			libarchive_tools
+			libarchive_devel
 			;
 
 		# Built in this tree. AddHaikuImageSystemPackages only fetches
@@ -80,15 +99,7 @@ switch $(HAIKU_BUILD_PROFILE) {
 		SEARCH on $(r5BootTools) = [ FDirName $(HAIKU_TOP) data r5_boot_tools ] ;
 		AddFilesToHaikuImage system non-packaged bin : $(r5BootTools) ;
 
-		# The downloaded HaikuPorts catalog still lists Mesa 22. The image
-		# solver uses these files instead, written by scripts/pin-mesa-packages.sh.
-		local r5Download = [ FDirName $(HAIKU_OUTPUT_DIR) download ] ;
-		HAIKU_REPOSITORY_CACHE_FILE on <repository>HaikuPorts
-			= [ FDirName $(r5Download) r5-haikuports.repo ] ;
-		local r5OpenGL = r5opengl ;
-		HAIKU_REPOSITORIES += $(r5OpenGL:G=repository) ;
-		HAIKU_REPOSITORY_CACHE_FILE on $(r5OpenGL:G=repository)
-			= [ FDirName $(r5Download) r5-opengl.repo ] ;
+		R5ImageRepositories ;
 
 		# No Haiku system repository in the image, so SoftwareUpdater cannot
 		# replace R5's system with Haiku's. HaikuPorts stays.
@@ -96,5 +107,12 @@ switch $(HAIKU_BUILD_PROFILE) {
 		HAIKU_IMAGE_LATE_USER_SCRIPTS
 			+= [ FDirName $(HAIKU_TOP) build scripts r5_late_image ] ;
 	}
-}
 
+	# Haiku's minimum profiles (minimum-raw, minimum-anyboot, ...): the
+	# minimum image. Only the Archive Kit's libarchive (#4972); it comes from
+	# the R5 repository, so the image needs R5's repository files too.
+	case "minimum-*" : {
+		AddHaikuImageSystemPackages libarchive ;
+		R5ImageRepositories ;
+	}
+}
