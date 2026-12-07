@@ -4,6 +4,12 @@
  * All rights reserved. Distributed under the terms of the MIT License.
  */
 
+/*
+ * R5 modifications in this file are MIT, like the original work. They are
+ * wrapped in SPDX-Snippet markers. The copyright and license notice above still
+ * cover the original work.
+ */
+
 #include "WorkerThread.h"
 
 #include <errno.h>
@@ -36,6 +42,15 @@
 #include <R5Admin.h>
 #include <SudoProtocol.h>
 #include <unistd.h>
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <sys/stat.h>
+#include <File.h>
+#include <PartitioningInfo.h>
+
+#include "InstallLog.h"
 // SPDX-SnippetEnd
 
 #include "AutoLocker.h"
@@ -227,6 +242,16 @@ WorkerThread::MessageReceived(BMessage* message)
 			_PerformInstall(message->GetInt32("source", -1),
 				message->GetInt32("target", -1));
 			break;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case MSG_R5_START_INSTALL:
+			_PerformR5Install(*message);
+			// The password was only needed for the account step.
+			message->RemoveName("password");
+			break;
+// SPDX-SnippetEnd
 
 		case MSG_WRITE_BOOT_SECTOR:
 		{
@@ -997,6 +1022,776 @@ WorkerThread::_SetStatusMessage(const char *status)
 	msg.AddString("status", status);
 	fOwner.SendMessage(&msg);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// #pragma mark - R5 installer (docs/design/INSTALLER.md, step 1)
+
+
+static const off_t kR5EFISize = 256LL * 1024 * 1024;
+static const char* kR5EFIType = "EFI system data";
+static const char* kR5BFSType = "Be File System";
+static const char* kR5VolumeName = "R5";
+static const char* kR5BFSParameters = "block_size 2048;\n";
+static const char* kR5FATParameters = "fat 32";
+
+
+/*!	Cancels the modifications of a disk unless they were committed, as
+	DriveSetup's ModificationPreparer.
+*/
+class R5ModificationScope {
+public:
+	R5ModificationScope(BDiskDevice& disk)
+		:
+		fDisk(disk),
+		fStatus(disk.PrepareModifications())
+	{
+	}
+
+	~R5ModificationScope()
+	{
+		if (fStatus == B_OK)
+			fDisk.CancelModifications();
+	}
+
+	status_t InitCheck() const
+	{
+		return fStatus;
+	}
+
+	status_t Commit()
+	{
+		status_t status = fDisk.CommitModifications();
+		if (status == B_OK)
+			fStatus = B_ERROR;
+		return status;
+	}
+
+private:
+	BDiskDevice&	fDisk;
+	status_t		fStatus;
+};
+
+
+void
+WorkerThread::StartR5Install(const BMessage& choices)
+{
+	// Executed in window thread.
+	BMessage message(choices);
+	message.what = MSG_R5_START_INSTALL;
+	PostMessage(&message, this);
+}
+
+
+status_t
+WorkerThread::_R5Error(status_t error, int32 stage, bool diskChanged)
+{
+	install_log("Stopped in stage %" B_PRId32 ": %s (disk %s)", stage,
+		strerror(error), diskChanged ? "already written" : "unchanged");
+	BMessage message(MSG_RESET);
+	message.AddInt32("stage", stage);
+	message.AddBool("disk changed", diskChanged);
+	if (error == B_CANCELED)
+		message.AddBool("canceled", true);
+	else
+		message.AddInt32("error", error);
+	fOwner.SendMessage(&message);
+	return error;
+}
+
+
+/*!	True for the disk R5 runs from: the installation medium is never
+	written (docs/design/INSTALLER.md, answer 5).
+*/
+bool
+WorkerThread::_IsInstallationMedium(partition_id deviceID)
+{
+	BDiskDevice bootDevice;
+	BPartition* bootPartition;
+	if (fDDRoster.FindPartitionByMountPoint(BOOT_PATH, &bootDevice,
+			&bootPartition) != B_OK) {
+		// Without knowing the medium, refuse every disk.
+		return true;
+	}
+	return bootDevice.ID() == deviceID;
+}
+
+
+class R5MountedVisitor : public BDiskDeviceVisitor {
+public:
+	R5MountedVisitor()
+		:
+		fStatus(B_OK)
+	{
+	}
+
+	virtual bool Visit(BDiskDevice* device)
+	{
+		return Visit(device, 0);
+	}
+
+	virtual bool Visit(BPartition* partition, int32 level)
+	{
+		if (!partition->IsMounted())
+			return false;
+		BPath mountPoint;
+		partition->GetMountPoint(&mountPoint);
+		status_t status = partition->Unmount();
+		if (status != B_OK) {
+			// The person chose to erase this disk; nothing on it is kept.
+			status = partition->Unmount(B_FORCE_UNMOUNT);
+		}
+		install_log("Unmount %s: %s", mountPoint.Path(), strerror(status));
+		if (status != B_OK)
+			fStatus = status;
+		return false;
+	}
+
+	status_t		fStatus;
+};
+
+
+status_t
+WorkerThread::_UnmountAll(BDiskDevice& device)
+{
+	R5MountedVisitor visitor;
+	device.VisitEachDescendant(&visitor);
+	return visitor.fStatus;
+}
+
+
+/*!	Erase a disk: a GUID partition map, an EFI partition (FAT32, 256 MiB)
+	and BFS on the rest (docs/design/INSTALLER.md, section 5).
+*/
+status_t
+WorkerThread::_PrepareWholeDisk(partition_id deviceID, partition_id& bfsID,
+	partition_id& efiID, bool& changed)
+{
+	bfsID = -1;
+	efiID = -1;
+	changed = false;
+
+	BDiskDevice device;
+	status_t status = fDDRoster.GetDeviceWithID(deviceID, &device);
+	if (status != B_OK) {
+		install_log("Erase: disk %" B_PRId32 " not found", deviceID);
+		return status;
+	}
+	BPath path;
+	device.GetPath(&path);
+	install_log("Erase: %s, %" B_PRIdOFF " bytes", path.Path(), device.Size());
+	if (_IsInstallationMedium(deviceID)) {
+		install_log("Erase: refused, it is the installation medium");
+		return B_NOT_ALLOWED;
+	}
+	if (device.IsReadOnly() || device.IsReadOnlyMedia() || device.IsFile()) {
+		install_log("Erase: refused, the disk is read-only or a file");
+		return B_READ_ONLY_DEVICE;
+	}
+	if (device.Size() < kR5EFISize * 8) {
+		install_log("Erase: refused, the disk is too small");
+		return B_DEVICE_FULL;
+	}
+
+	status = _UnmountAll(device);
+	if (status != B_OK)
+		return status;
+	device.Update();
+
+	// 1. The partition map.
+	{
+		R5ModificationScope scope(device);
+		if ((status = scope.InitCheck()) != B_OK) {
+			install_log("Erase: PrepareModifications: %s", strerror(status));
+			return status;
+		}
+		if (device.ContentType() != NULL) {
+			status = device.Uninitialize();
+			if (status != B_OK) {
+				install_log("Erase: Uninitialize: %s", strerror(status));
+				return status;
+			}
+		}
+		status = device.Initialize(kPartitionTypeEFI, NULL, NULL);
+		if (status != B_OK) {
+			install_log("Erase: Initialize GPT: %s", strerror(status));
+			return status;
+		}
+		// From here on the disk is changed, also when the commit fails
+		// halfway.
+		changed = true;
+		status = scope.Commit();
+		if (status != B_OK) {
+			install_log("Erase: commit GPT: %s", strerror(status));
+			return status;
+		}
+	}
+	device.Update();
+
+	// 2. The EFI partition and BFS on the rest.
+	off_t efiOffset = 0;
+	off_t bfsOffset = 0;
+	{
+		R5ModificationScope scope(device);
+		if ((status = scope.InitCheck()) != B_OK)
+			return status;
+		BPartitioningInfo info;
+		status = device.GetPartitioningInfo(&info);
+		off_t spaceOffset = 0;
+		off_t spaceSize = 0;
+		if (status == B_OK)
+			status = info.GetPartitionableSpaceAt(0, &spaceOffset, &spaceSize);
+		if (status != B_OK) {
+			install_log("Erase: no free space after the partition map: %s",
+				strerror(status));
+			return status;
+		}
+
+		efiOffset = spaceOffset;
+		off_t efiSize = kR5EFISize;
+		BString efiName("EFI");
+		status = device.ValidateCreateChild(&efiOffset, &efiSize, kR5EFIType,
+			&efiName, NULL);
+		BPartition* efi = NULL;
+		if (status == B_OK) {
+			status = device.CreateChild(efiOffset, efiSize, kR5EFIType,
+				efiName.String(), NULL, &efi);
+		}
+		if (status == B_OK)
+			status = efi->Initialize(kPartitionTypeFAT32, "EFI",
+				kR5FATParameters);
+		if (status != B_OK) {
+			install_log("Erase: EFI partition: %s", strerror(status));
+			return status;
+		}
+
+		bfsOffset = efiOffset + efiSize;
+		off_t bfsSize = spaceOffset + spaceSize - bfsOffset;
+		BString bfsName(kR5VolumeName);
+		status = device.ValidateCreateChild(&bfsOffset, &bfsSize, kR5BFSType,
+			&bfsName, NULL);
+		BPartition* bfs = NULL;
+		if (status == B_OK) {
+			status = device.CreateChild(bfsOffset, bfsSize, kR5BFSType,
+				bfsName.String(), NULL, &bfs);
+		}
+		if (status == B_OK)
+			status = bfs->Initialize(kPartitionTypeBFS, kR5VolumeName,
+				kR5BFSParameters);
+		if (status != B_OK) {
+			install_log("Erase: BFS partition: %s", strerror(status));
+			return status;
+		}
+		status = scope.Commit();
+		if (status != B_OK) {
+			install_log("Erase: commit partitions: %s", strerror(status));
+			return status;
+		}
+	}
+	device.Update();
+
+	// The IDs of new partitions are read back by their place on the disk.
+	for (int32 i = 0; i < device.CountChildren(); i++) {
+		BPartition* child = device.ChildAt(i);
+		if (child->Offset() == efiOffset)
+			efiID = child->ID();
+		else if (child->Offset() == bfsOffset)
+			bfsID = child->ID();
+	}
+	install_log("Erase: done, EFI %" B_PRId32 ", BFS %" B_PRId32, efiID,
+		bfsID);
+	return bfsID >= 0 ? B_OK : B_ENTRY_NOT_FOUND;
+}
+
+
+/*!	"Choose a partition myself": BFS on an existing BFS or empty partition,
+	or a new BFS partition in free space.
+*/
+status_t
+WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
+	partition_id& efiID, bool& changed)
+{
+	bfsID = -1;
+	efiID = -1;
+	changed = false;
+	int32 mode = choices.GetInt32("mode", -1);
+	partition_id deviceID = choices.GetInt32("disk", -1);
+
+	BDiskDevice device;
+	status_t status = fDDRoster.GetDeviceWithID(deviceID, &device);
+	if (status != B_OK)
+		return status;
+	if (_IsInstallationMedium(deviceID)) {
+		install_log("Partition: refused, it is the installation medium");
+		return B_NOT_ALLOWED;
+	}
+	if (device.IsReadOnly() || device.IsReadOnlyMedia() || device.IsFile())
+		return B_READ_ONLY_DEVICE;
+
+	if (mode == R5_INSTALL_PARTITION) {
+		partition_id id = choices.GetInt32("partition", -1);
+		BPartition* partition = device.FindDescendant(id);
+		if (partition == NULL || partition->IsDevice()
+			|| partition->CountChildren() > 0) {
+			install_log("Partition: %" B_PRId32 " is not on disk %" B_PRId32,
+				id, deviceID);
+			return B_BAD_VALUE;
+		}
+		const char* content = partition->ContentType();
+		if (content != NULL && strcmp(content, kPartitionTypeBFS) != 0) {
+			// Only BFS or an empty partition: the cards of other file
+			// systems are gray.
+			install_log("Partition: refused, it holds %s", content);
+			return B_NOT_ALLOWED;
+		}
+		if (partition->IsMounted()) {
+			status = partition->Unmount();
+			if (status != B_OK) {
+				install_log("Partition: unmount: %s", strerror(status));
+				return status;
+			}
+			device.Update();
+			partition = device.FindDescendant(id);
+			if (partition == NULL)
+				return B_ENTRY_NOT_FOUND;
+		}
+		R5ModificationScope scope(device);
+		if ((status = scope.InitCheck()) != B_OK)
+			return status;
+		status = partition->Initialize(kPartitionTypeBFS, kR5VolumeName,
+			kR5BFSParameters);
+		if (status != B_OK) {
+			install_log("Partition: Initialize BFS: %s", strerror(status));
+			return status;
+		}
+		changed = true;
+		status = scope.Commit();
+		if (status != B_OK) {
+			install_log("Partition: commit: %s", strerror(status));
+			return status;
+		}
+		bfsID = id;
+	} else if (mode == R5_INSTALL_FREE_SPACE) {
+		off_t offset = choices.GetInt64("offset", -1);
+		off_t size = choices.GetInt64("size", -1);
+		if (offset < 0 || size <= 0 || !device.ContainsPartitioningSystem())
+			return B_BAD_VALUE;
+		R5ModificationScope scope(device);
+		if ((status = scope.InitCheck()) != B_OK)
+			return status;
+		BString name(kR5VolumeName);
+		status = device.ValidateCreateChild(&offset, &size, kR5BFSType, &name,
+			NULL);
+		BPartition* bfs = NULL;
+		if (status == B_OK) {
+			status = device.CreateChild(offset, size, kR5BFSType,
+				name.String(), NULL, &bfs);
+		}
+		if (status == B_OK)
+			status = bfs->Initialize(kPartitionTypeBFS, kR5VolumeName,
+				kR5BFSParameters);
+		if (status != B_OK) {
+			install_log("Free space: new partition: %s", strerror(status));
+			return status;
+		}
+		changed = true;
+		status = scope.Commit();
+		if (status != B_OK) {
+			install_log("Free space: commit: %s", strerror(status));
+			return status;
+		}
+		device.Update();
+		for (int32 i = 0; i < device.CountChildren(); i++) {
+			if (device.ChildAt(i)->Offset() == offset)
+				bfsID = device.ChildAt(i)->ID();
+		}
+		if (bfsID < 0)
+			return B_ENTRY_NOT_FOUND;
+	} else
+		return B_BAD_VALUE;
+
+	efiID = _FindEFIPartition(deviceID);
+	install_log("Partition: BFS %" B_PRId32 ", EFI %" B_PRId32, bfsID, efiID);
+	return B_OK;
+}
+
+
+partition_id
+WorkerThread::_FindEFIPartition(partition_id deviceID)
+{
+	BDiskDevice device;
+	if (fDDRoster.GetDeviceWithID(deviceID, &device) != B_OK
+		|| device.ContentType() == NULL
+		|| strcmp(device.ContentType(), kPartitionTypeEFI) != 0)
+		return -1;
+	for (int32 i = 0; i < device.CountChildren(); i++) {
+		BPartition* child = device.ChildAt(i);
+		if (child->Type() != NULL && strcmp(child->Type(), kR5EFIType) == 0
+			&& child->ContentType() != NULL
+			&& strcmp(child->ContentType(), kPartitionTypeFAT32) == 0
+			&& !child->IsReadOnly())
+			return child->ID();
+	}
+	return -1;
+}
+
+
+status_t
+WorkerThread::_MountPartition(partition_id id, BPath& mountPoint)
+{
+	BDiskDevice device;
+	BPartition* partition;
+	status_t status = fDDRoster.GetPartitionWithID(id, &device, &partition);
+	if (status != B_OK)
+		return status;
+	if (!partition->IsMounted()) {
+		dev_t volume = partition->Mount();
+		if (volume < B_OK) {
+			install_log("Mount %" B_PRId32 ": %s", id, strerror(volume));
+			return volume;
+		}
+	}
+	return partition->GetMountPoint(&mountPoint);
+}
+
+
+/*!	The copy of _PerformInstall() without its questions: the indices, the
+	files of the medium, the zip packages and the ownership step.
+*/
+status_t
+WorkerThread::_CopySystem(const BPath& srcDirectory,
+	const BPath& targetDirectory)
+{
+	ProgressReporter reporter(fOwner, new BMessage(MSG_STATUS_MESSAGE));
+	EntryFilter entryFilter(srcDirectory.Path(), targetDirectory.Path());
+	CopyEngine engine(&reporter, &entryFilter);
+	BList unzipEngines;
+
+	status_t err = _CreateDefaultIndices(targetDirectory);
+	if (err == B_OK)
+		err = _MirrorIndices(srcDirectory, targetDirectory);
+	if (err != B_OK) {
+		install_log("Copy: indices: %s", strerror(err));
+		return err;
+	}
+
+	engine.ResetTargets(srcDirectory.Path());
+	err = engine.CollectTargets(srcDirectory.Path(), fCancelSemaphore);
+	if (err == B_OK) {
+		err = _ProcessZipPackages(srcDirectory.Path(), targetDirectory.Path(),
+			&reporter, unzipEngines);
+	}
+	if (err != B_OK) {
+		install_log("Copy: collecting: %s", strerror(err));
+		for (int32 i = 0; i < unzipEngines.CountItems(); i++)
+			delete reinterpret_cast<UnzipEngine*>(unzipEngines.ItemAtFast(i));
+		return err;
+	}
+
+	BVolume targetVolume;
+	BEntry targetEntry(targetDirectory.Path());
+	entry_ref targetRef;
+	if (targetEntry.GetRef(&targetRef) == B_OK
+		&& targetVolume.SetTo(targetRef.device) == B_OK) {
+		install_log("Copy: %" B_PRIdOFF " bytes free on the target",
+			targetVolume.FreeBytes());
+	}
+
+	reporter.StartTimer();
+	err = engine.Copy(srcDirectory.Path(), targetDirectory.Path(),
+		fCancelSemaphore);
+	if (err != B_OK)
+		install_log("Copy: %s", strerror(err));
+
+	for (int32 i = 0; i < unzipEngines.CountItems(); i++) {
+		UnzipEngine* unzip = reinterpret_cast<UnzipEngine*>(
+			unzipEngines.ItemAtFast(i));
+		if (err == B_OK)
+			err = unzip->UnzipPackage();
+		delete unzip;
+	}
+	if (err != B_OK)
+		return err;
+
+	if (geteuid() != 0) {
+		// As in _PerformInstall(): sudo_server mirrors the ownership and
+		// copies the shadow file.
+		BMessage finishReq(kMsgSudoFinishInstall);
+		finishReq.AddString("source", srcDirectory.Path());
+		finishReq.AddString("target", targetDirectory.Path());
+		BMessage finishReply;
+		err = r5_admin_send(BMessenger(kSudoServerSignature), &finishReq,
+			&finishReply, 120 * 1000000LL);
+		if (err == B_OK)
+			err = finishReply.GetInt32("status", B_ERROR);
+		if (err != B_OK)
+			install_log("Copy: ownership step: %s", strerror(err));
+	}
+	return err;
+}
+
+
+/*!	The administrator on the new disk (docs/design/INSTALLER.md, answers
+	7, 11, 12): sudo_server writes passwd, group and shadow on the target.
+	The password goes only into the message, never into a log.
+*/
+status_t
+WorkerThread::_CreateAccount(const BPath& targetDirectory,
+	const BMessage& choices)
+{
+	BMessage request(kMsgSudoInstallAccount);
+	request.AddString("target", targetDirectory.Path());
+	request.AddString("login", choices.GetString("login", ""));
+	request.AddString("name", choices.GetString("name", ""));
+	request.AddString("password", choices.GetString("password", ""));
+	BMessage reply;
+	status_t status = r5_admin_send(BMessenger(kSudoServerSignature),
+		&request, &reply, 120 * 1000000LL);
+	request.RemoveName("password");
+	if (status == B_OK)
+		status = reply.GetInt32("status", B_ERROR);
+	install_log("Account \"%s\": %s", choices.GetString("login", ""),
+		strerror(status));
+	if (status != B_OK && reply.HasString("error"))
+		install_log("Account: %s", reply.GetString("error", ""));
+	return status;
+}
+
+
+static status_t
+r5_copy_file(const char* sourcePath, const char* targetPath)
+{
+	BFile source(sourcePath, B_READ_ONLY);
+	status_t status = source.InitCheck();
+	if (status != B_OK)
+		return status;
+	BPath targetFile(targetPath);
+	BPath parent;
+	if (targetFile.GetParent(&parent) == B_OK)
+		create_directory(parent.Path(), 0755);
+	BFile target(targetPath, B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	if ((status = target.InitCheck()) != B_OK)
+		return status;
+	char buffer[16 * 1024];
+	for (;;) {
+		ssize_t read = source.Read(buffer, sizeof(buffer));
+		if (read < 0)
+			return (status_t)read;
+		if (read == 0)
+			break;
+		if (target.Write(buffer, read) != read)
+			return B_IO_ERROR;
+	}
+	// The keymap's name is an attribute of Key_map.
+	char attribute[B_ATTR_NAME_LENGTH];
+	while (source.GetNextAttrName(attribute) == B_OK) {
+		attr_info info;
+		if (source.GetAttrInfo(attribute, &info) != B_OK
+			|| info.size > 64 * 1024)
+			continue;
+		char* data = new(std::nothrow) char[info.size];
+		if (data == NULL)
+			continue;
+		if (source.ReadAttr(attribute, info.type, 0, data, info.size)
+				== info.size)
+			target.WriteAttr(attribute, info.type, 0, data, info.size);
+		delete[] data;
+	}
+	return target.Sync();
+}
+
+
+/*!	Language, keyboard and Wi-Fi come along (answer R2.4). The copy of the
+	medium already holds the files of /boot/home; this also takes them when
+	the person at the live desktop has a home of their own.
+*/
+status_t
+WorkerThread::_CarrySettings(const BPath& targetDirectory)
+{
+	BPath settings;
+	status_t status = find_directory(B_USER_SETTINGS_DIRECTORY, &settings);
+	if (status != B_OK)
+		return status;
+
+	static const char* const kUserFiles[] = { "Locale settings", "Key_map" };
+	for (size_t i = 0; i < sizeof(kUserFiles) / sizeof(kUserFiles[0]); i++) {
+		BPath source(settings.Path(), kUserFiles[i]);
+		struct stat st;
+		if (stat(source.Path(), &st) != 0) {
+			install_log("Settings: no %s to carry", kUserFiles[i]);
+			continue;
+		}
+		BPath target(targetDirectory.Path(), "home/config/settings");
+		target.Append(kUserFiles[i]);
+		status = r5_copy_file(source.Path(), target.Path());
+		install_log("Settings: %s: %s", kUserFiles[i], strerror(status));
+		if (status != B_OK)
+			return status;
+	}
+
+	// net_server's networks, with the Wi-Fi password as it is stored today
+	// (docs/VPN-KIT.md). A machine file: the medium's copy, when the copy
+	// did not take it.
+	BPath networks("/boot/system/settings/network/wireless_networks");
+	BPath targetNetworks(targetDirectory.Path(),
+		"system/settings/network/wireless_networks");
+	struct stat st;
+	if (stat(networks.Path(), &st) == 0
+		&& stat(targetNetworks.Path(), &st) != 0) {
+		status = r5_copy_file(networks.Path(), targetNetworks.Path());
+		install_log("Settings: Wi-Fi networks: %s", strerror(status));
+		if (status != B_OK)
+			return status;
+	}
+	return B_OK;
+}
+
+
+/*!	The fallback loader EFI/BOOT/BOOTX64.EFI on the disk's EFI partition,
+	written by itself (docs/design/INSTALLER.md, section 5). Unlike
+	InstallEFILoader() it asks nothing: an existing loader of another
+	system is kept under the _old name, as InstallEFILoader() renames it.
+*/
+status_t
+WorkerThread::_WriteFallbackLoader(partition_id efiID)
+{
+	BPath loaderPath;
+	status_t status = find_directory(B_SYSTEM_DIRECTORY, &loaderPath);
+	if (status == B_OK)
+		status = loaderPath.Append("haiku_loader.efi");
+	if (status != B_OK)
+		return status;
+
+	BPath mountPoint;
+	status = _MountPartition(efiID, mountPoint);
+	if (status != B_OK)
+		return status;
+	BPath bootDir(mountPoint.Path(), "EFI/BOOT");
+	status = create_directory(bootDir.Path(), 0755);
+	if (status != B_OK) {
+		install_log("Loader: %s: %s", bootDir.Path(), strerror(status));
+		return status;
+	}
+
+	BString loaderName = arch_efi_default_prefix();
+	loaderName << ".EFI";
+	BString oldName = arch_efi_default_prefix();
+	oldName << "_old.EFI";
+	BPath target(bootDir.Path(), loaderName.String());
+	struct stat st;
+	if (stat(target.Path(), &st) == 0) {
+		BPath old(bootDir.Path(), oldName.String());
+		BEntry entry(target.Path());
+		status = entry.Rename(old.Path(), true);
+		install_log("Loader: kept the old %s as %s: %s", loaderName.String(),
+			oldName.String(), strerror(status));
+		if (status != B_OK)
+			return status;
+	}
+	status = r5_copy_file(loaderPath.Path(), target.Path());
+	install_log("Loader: %s: %s", target.Path(), strerror(status));
+	return status;
+}
+
+
+status_t
+WorkerThread::_PerformR5Install(const BMessage& choices)
+{
+	int32 mode = choices.GetInt32("mode", -1);
+	partition_id deviceID = choices.GetInt32("disk", -1);
+	partition_id sourceID = choices.GetInt32("source", -1);
+	install_log("Install: mode %" B_PRId32 ", disk %" B_PRId32 ", source %"
+		B_PRId32, mode, deviceID, sourceID);
+
+	if (geteuid() != 0) {
+		// The administrator prompt (2 Dec 2026), before anything is written.
+		BAdminKit::BAdminRequest elevation(
+			B_TRANSLATE("Install R5 Operating System on a disk"));
+		status_t answer = elevation.Go();
+		if (answer == B_CANCELED || answer == B_TIMED_OUT)
+			return _R5Error(B_CANCELED, R5_STAGE_PREPARE, false);
+		if (answer != B_OK)
+			return _R5Error(B_NOT_ALLOWED, R5_STAGE_PREPARE, false);
+	}
+
+	BPath srcDirectory;
+	BDiskDevice sourceDevice;
+	BPartition* sourcePartition;
+	status_t err = fDDRoster.GetPartitionWithID(sourceID, &sourceDevice,
+		&sourcePartition);
+	if (err == B_OK)
+		err = sourcePartition->GetMountPoint(&srcDirectory);
+	if (err != B_OK) {
+		install_log("Install: the source is not mounted: %s", strerror(err));
+		return _R5Error(err, R5_STAGE_PREPARE, false);
+	}
+	if (sourceDevice.ID() == deviceID) {
+		install_log("Install: refused, the target is the installation medium");
+		return _R5Error(B_NOT_ALLOWED, R5_STAGE_PREPARE, false);
+	}
+
+	// 1. Prepare the disk. Nothing has been written before this point.
+	_SetStatusMessage(B_TRANSLATE("Preparing the disk."));
+	partition_id bfsID = -1;
+	partition_id efiID = -1;
+	bool changed = false;
+	if (mode == R5_INSTALL_ERASE_DISK)
+		err = _PrepareWholeDisk(deviceID, bfsID, efiID, changed);
+	else
+		err = _PreparePartition(choices, bfsID, efiID, changed);
+	if (err != B_OK)
+		return _R5Error(err, R5_STAGE_PREPARE, changed);
+
+	BPath targetDirectory;
+	err = _MountPartition(bfsID, targetDirectory);
+	if (err != B_OK)
+		return _R5Error(err, R5_STAGE_PREPARE, true);
+	if (strcmp(targetDirectory.Path(), srcDirectory.Path()) == 0
+		|| strcmp(targetDirectory.Path(), BOOT_PATH) == 0) {
+		return _R5Error(B_NOT_ALLOWED, R5_STAGE_PREPARE, true);
+	}
+	install_log("Install: target mounted at %s", targetDirectory.Path());
+
+	// 2. Copy.
+	err = _CopySystem(srcDirectory, targetDirectory);
+	if (err != B_OK)
+		return _R5Error(err, R5_STAGE_COPY, true);
+
+	// 3. The account.
+	err = _CreateAccount(targetDirectory, choices);
+	if (err != B_OK)
+		return _R5Error(err, R5_STAGE_ACCOUNT, true);
+
+	// 4. Language, keyboard and Wi-Fi.
+	err = _CarrySettings(targetDirectory);
+	if (err != B_OK)
+		return _R5Error(err, R5_STAGE_SETTINGS, true);
+
+	// 5. Start: last, after the copy succeeded (section 7). BIOS through
+	// makebootable, UEFI through the fallback loader.
+	err = _WriteBootSector(targetDirectory);
+	install_log("Start: makebootable: %s", err == 0 ? "done" : "failed");
+	if (err != B_OK)
+		return _R5Error(B_ERROR, R5_STAGE_START, true);
+	if (efiID >= 0) {
+		err = _WriteFallbackLoader(efiID);
+		if (err != B_OK)
+			return _R5Error(err, R5_STAGE_START, true);
+	} else
+		install_log("Start: no EFI partition on this disk, BIOS only");
+
+	err = _LaunchFinishScript(targetDirectory);
+	if (err != B_OK)
+		return _R5Error(err, R5_STAGE_START, true);
+
+	sync();
+	install_log("Install: done");
+	fOwner.SendMessage(MSG_INSTALL_FINISHED);
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 static void

@@ -1,0 +1,107 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+
+#include "InstallLog.h"
+
+#include <errno.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <Autolock.h>
+#include <Directory.h>
+#include <File.h>
+#include <FindDirectory.h>
+#include <Locker.h>
+#include <Path.h>
+
+
+static const char* kLogPath = "/boot/system/cache/tmp/r5-installer.log";
+static BLocker sLogLock("installer log");
+
+
+const char*
+install_log_path()
+{
+	return kLogPath;
+}
+
+
+void
+install_log(const char* format, ...)
+{
+	BAutolock _(sLogLock);
+	create_directory("/boot/system/cache/tmp", 0755);
+	FILE* file = fopen(kLogPath, "a");
+
+	char stamp[32];
+	time_t now = time(NULL);
+	struct tm local;
+	localtime_r(&now, &local);
+	strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &local);
+
+	va_list args;
+	va_start(args, format);
+	char line[1024];
+	vsnprintf(line, sizeof(line), format, args);
+	va_end(args);
+
+	if (file != NULL) {
+		fprintf(file, "%s %s\n", stamp, line);
+		fclose(file);
+	}
+	// Also on the terminal and in the syslog of a debug run.
+	fprintf(stderr, "Installer: %s\n", line);
+}
+
+
+/*!	Copies the log to the installation medium: the Desktop of the live
+	system's home, which is on the medium R5 runs from. Returns the path in
+	\a savedPath.
+*/
+status_t
+install_log_save_copy(BString& savedPath)
+{
+	BAutolock _(sLogLock);
+	BFile source(kLogPath, B_READ_ONLY);
+	status_t status = source.InitCheck();
+	if (status != B_OK)
+		return status;
+
+	BPath path;
+	status = find_directory(B_DESKTOP_DIRECTORY, &path, true);
+	if (status != B_OK)
+		return status;
+	char name[64];
+	time_t now = time(NULL);
+	struct tm local;
+	localtime_r(&now, &local);
+	strftime(name, sizeof(name), "Installer log %Y-%m-%d %H-%M.txt", &local);
+	status = path.Append(name);
+	if (status != B_OK)
+		return status;
+
+	BFile target(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	status = target.InitCheck();
+	if (status != B_OK)
+		return status;
+	char buffer[16 * 1024];
+	for (;;) {
+		ssize_t read = source.Read(buffer, sizeof(buffer));
+		if (read < 0)
+			return (status_t)read;
+		if (read == 0)
+			break;
+		ssize_t written = target.Write(buffer, read);
+		if (written != read)
+			return written < 0 ? (status_t)written : B_IO_ERROR;
+	}
+	target.Sync();
+	savedPath = path.Path();
+	return B_OK;
+}

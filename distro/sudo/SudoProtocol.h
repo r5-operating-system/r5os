@@ -39,5 +39,15 @@ static const uint32 kMsgSudoRun = 'r5SR';
 // that got a Yes from the administrator prompt.
 static const uint32 kMsgSudoFinishInstall = 'r5SI';
 
+// Installer helper (docs/design/INSTALLER.md, step 1): the administrator on
+// the installed disk. Fields: string "target" (the mount point of the new R5
+// volume, never /boot), "login", "name", "password". The account whose home
+// is /boot/home in the target's passwd gets the new login name and real
+// name, its group memberships follow the name, and shadow gets an Argon2id
+// hash of the password. Reply: int32 "status", optional string "error".
+// The password is never logged. Same rule as kMsgSudoFinishInstall:
+// r5_admin_sender_elevated(sender).
+static const uint32 kMsgSudoInstallAccount = 'r5IA';
+
 
 #endif	// _R5_SUDO_PROTOCOL_H

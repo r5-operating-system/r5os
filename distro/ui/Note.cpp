@@ -6,8 +6,12 @@
 
 #include "Note.h"
 
+#include "R5ModernStyle.h"
+
+#include <Bitmap.h>
 #include <ControlLook.h>
 #include <Font.h>
+#include <IconUtils.h>
 #include <InterfaceDefs.h>
 #include <Message.h>
 
@@ -99,6 +103,8 @@ BNote::BNote(const char* text)
 {
 	SetFont(be_plain_font);
 	SetFlags(Flags() | B_SUPPORTS_LAYOUT);
+	for (int32 index = 0; index < 4; index++)
+		_reserved[index] = 0;
 	SetViewColor(B_TRANSPARENT_COLOR);
 }
 
@@ -142,15 +148,35 @@ BNote::Draw(BRect updateRect)
 {
 	(void)updateRect;
 	BRect bounds = Bounds();
+	bool error = Kind() == B_NOTE_ERROR;
 	rgb_color fill = note_fill(fSignIn);
+	rgb_color edge = mix_color(fill, ui_color(B_WINDOW_TAB_COLOR), 160);
+	rgb_color textColor = ui_color(B_DOCUMENT_TEXT_COLOR);
+	if (error) {
+		// The installer mockup's ".note5.red": #fde8e8 behind #5a0f0f, a
+		// #f3b4b4 edge; B_FAILURE_COLOR's red mixed into the document.
+		rgb_color red = ui_color(B_FAILURE_COLOR);
+		rgb_color document = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
+		fill = mix_color(document, red, 28);
+		edge = mix_color(document, red, 85);
+		textColor = mix_color(red, make_color(0, 0, 0), 150);
+		if (!document.IsLight()) {
+			fill = mix_color(document, red, 60);
+			textColor = mix_color(red, make_color(255, 255, 255), 170);
+		}
+	}
 	float radius = fSignIn ? floorf(6.0f * unit()) : px(6);
+	if (error && !r5ui_modern_controls()) {
+		// Square where the controls are square (installer, "R5 (square)").
+		radius = 0;
+	}
 	if (Parent() != NULL) {
 		SetHighColor(Parent()->ViewColor());
 		FillRect(bounds);
 	}
 	SetHighColor(fill);
 	FillRoundRect(bounds, radius, radius);
-	SetHighColor(mix_color(fill, ui_color(B_WINDOW_TAB_COLOR), 160));
+	SetHighColor(edge);
 	StrokeRoundRect(bounds, radius, radius);
 
 	BFont font;
@@ -162,19 +188,54 @@ BNote::Draw(BRect updateRect)
 		lineH += 2;
 	float padX = fSignIn ? 12.0f * unit() : px(12);
 	float padY = fSignIn ? 10.0f * unit() : px(10);
+	float textLeft = padX;
+	if (error) {
+		// The icon is 20 by 20 with a gap of 10 (".note5" in the mockup).
+		float side = px(20);
+		BBitmap icon(BRect(0, 0, side - 1, side - 1), 0, B_RGBA32);
+		if (icon.InitCheck() == B_OK
+			&& BIconUtils::GetSystemIcon("dialog-error", &icon) == B_OK) {
+			float top = padY + floorf((lineH - side) / 2);
+			if (top < padY)
+				top = padY;
+			SetDrawingMode(B_OP_ALPHA);
+			SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+			DrawBitmap(&icon, BPoint(padX, top));
+			SetDrawingMode(B_OP_COPY);
+		}
+		textLeft = padX + side + px(10);
+	}
 	BString lines[kMaxLines];
-	int32 count = wrap_lines(fText, font, bounds.Width() - padX * 2, lines,
-		kMaxLines);
-	SetHighColor(ui_color(B_DOCUMENT_TEXT_COLOR));
+	int32 count = wrap_lines(fText, font, bounds.Width() - textLeft - padX,
+		lines, kMaxLines);
+	SetHighColor(textColor);
 	SetLowColor(fill);
 	SetDrawingMode(B_OP_OVER);
 	float y = fSignIn ? padY + height.ascent : padY + ceilf(height.ascent);
 	for (int32 i = 0; i < count; i++) {
 		if (lines[i].Length() > 0)
-			DrawString(lines[i].String(), BPoint(padX, y));
+			DrawString(lines[i].String(), BPoint(textLeft, y));
 		y += lineH;
 	}
 	SetDrawingMode(B_OP_COPY);
+}
+
+
+void
+BNote::SetKind(note_kind kind)
+{
+	if (_reserved[0] == (uint32)kind)
+		return;
+	_reserved[0] = (uint32)kind;
+	InvalidateLayout();
+	Invalidate();
+}
+
+
+note_kind
+BNote::Kind() const
+{
+	return _reserved[0] == B_NOTE_ERROR ? B_NOTE_ERROR : B_NOTE_DEFAULT;
 }
 
 
@@ -202,9 +263,14 @@ BNote::_HeightFor(float width) const
 		lineH += 2;
 	float textWidth = fSignIn ? width - 24.0f * unit() : width - px(24);
 	float pad = fSignIn ? 20.0f * unit() : px(10) + px(10);
+	if (Kind() == B_NOTE_ERROR)
+		textWidth -= px(20) + px(10);
 	BString lines[kMaxLines];
 	int32 count = wrap_lines(fText, font, textWidth, lines, kMaxLines);
-	return ceilf(pad + count * lineH);
+	float height = ceilf(pad + count * lineH);
+	if (Kind() == B_NOTE_ERROR && height < pad + px(20))
+		height = pad + px(20);
+	return height;
 }
 
 

@@ -113,6 +113,10 @@ BAccentButton::Draw(BRect updateRect)
 
 	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
 	rgb_color accent = ui_color(B_STATUS_BAR_COLOR);
+	if (IsDestructive()) {
+		// The installer mockup's ".btn.red": #d92d2d, B_FAILURE_COLOR's red.
+		accent = ui_color(B_FAILURE_COLOR);
+	}
 	rgb_color fill = accent;
 	if (!IsEnabled())
 		fill = mix_color(accent, panel, 110);
@@ -254,6 +258,24 @@ BAccentButton::_Init()
 	SetFont(&font);
 	for (int32 index = 0; index < 4; index++)
 		_reserved[index] = 0;
+}
+
+
+void
+BAccentButton::SetDestructive(bool destructive)
+{
+	uint32 value = destructive ? 1 : 0;
+	if (_reserved[0] == value)
+		return;
+	_reserved[0] = value;
+	Invalidate();
+}
+
+
+bool
+BAccentButton::IsDestructive() const
+{
+	return _reserved[0] != 0;
 }
 
 

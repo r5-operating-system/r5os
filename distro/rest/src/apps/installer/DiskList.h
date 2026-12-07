@@ -1,0 +1,79 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+#ifndef DISK_LIST_H
+#define DISK_LIST_H
+
+
+#include <DiskDeviceDefs.h>
+#include <ObjectList.h>
+#include <String.h>
+
+
+class BBitmap;
+
+
+// One card on "Choose a partition": a partition, or free space between
+// partitions (docs/design/INSTALLER.md, P9).
+struct InstallPartition {
+								InstallPartition();
+
+			partition_id		id;
+				// -1 for free space
+			partition_id		parent;
+				// the partitioning system the free space belongs to
+			off_t				offset;
+			off_t				size;
+			BString				title;
+			bool				freeSpace;
+			bool				selectable;
+			bool				hasFiles;
+				// an existing file system that will be erased
+};
+
+
+// One card on "Choose a disk" (P7).
+struct InstallDisk {
+								InstallDisk();
+								~InstallDisk();
+
+			partition_id		id;
+			BString				name;
+			BString				path;
+			off_t				size;
+			BString				contents;
+			bool				hasWindows;
+			bool				selectable;
+			float				systemFraction;
+			float				usedFraction;
+			BBitmap*			icon;
+			BObjectList<InstallPartition, true> partitions;
+};
+
+
+class DiskList {
+public:
+								DiskList();
+
+			status_t			Scan(float iconSide);
+			int32				CountDisks() const;
+			InstallDisk*		DiskAt(int32 index) const;
+			InstallDisk*		DiskWithID(partition_id id) const;
+			partition_id		SourcePartition() const
+									{ return fSource; }
+			off_t				MinimumSize() const
+									{ return fMinimumSize; }
+
+private:
+			BObjectList<InstallDisk, true> fDisks;
+			partition_id		fSource;
+			off_t				fMinimumSize;
+};
+
+
+// "512 GB", "1 TB", "260 MB", "2.1 GB": decimal units, as on the disk's box.
+BString install_size_string(off_t bytes);
+
+
+#endif	// DISK_LIST_H

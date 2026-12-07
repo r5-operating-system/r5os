@@ -22,6 +22,7 @@
 #include <String.h>
 #include <StringList.h>
 
+#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -39,6 +40,7 @@
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <syslog.h>
+#include <time.h>
 #include <unistd.h>
 
 
@@ -500,6 +502,274 @@ handle_finish_install(const char* sourceRoot, const char* targetRoot)
 }
 
 
+
+// #pragma mark - Installer account (docs/design/INSTALLER.md, step 1)
+
+
+static const char* const kInstallHome = "/boot/home";
+
+
+static bool
+valid_login_name(const char* login)
+{
+	if (login == NULL || login[0] == '\0' || strlen(login) > 32)
+		return false;
+	if (!(islower((unsigned char)login[0]) || login[0] == '_'))
+		return false;
+	for (const char* c = login; *c != '\0'; c++) {
+		if (!(islower((unsigned char)*c) || isdigit((unsigned char)*c)
+				|| *c == '_' || *c == '-'))
+			return false;
+	}
+	// System logins are not people (AGENTS.md, Multi-user).
+	static const char* const kReserved[] = { "root", "sshd", "ftp",
+		"nobody", "guest", "admin", NULL };
+	for (int32 i = 0; kReserved[i] != NULL; i++) {
+		if (strcmp(login, kReserved[i]) == 0)
+			return false;
+	}
+	return true;
+}
+
+
+static status_t
+read_lines(const char* path, BStringList& lines)
+{
+	int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0)
+		return errno;
+	BString text;
+	char buf[4096];
+	ssize_t n;
+	while ((n = read(fd, buf, sizeof(buf))) > 0)
+		text.Append(buf, n);
+	status_t status = n < 0 ? errno : B_OK;
+	BSecurityKit::BSecureBuffer::WipeMemory(buf, sizeof(buf));
+	close(fd);
+	if (status != B_OK)
+		return status;
+	if (!text.Split("\n", false, lines))
+		status = B_NO_MEMORY;
+	BSecurityKit::BSecureBuffer::WipeMemory(text.LockBuffer(0), text.Length());
+	text.UnlockBuffer();
+	// A final new line leaves one empty item.
+	if (lines.CountStrings() > 0
+		&& lines.StringAt(lines.CountStrings() - 1).Length() == 0)
+		lines.Remove(lines.CountStrings() - 1);
+	return status;
+}
+
+
+/*!	Writes \a lines to \a path through a file beside it and a rename, owned
+	by 0:0 with \a mode.
+*/
+static status_t
+write_lines(const char* path, const BStringList& lines, mode_t mode)
+{
+	BString temp(path);
+	temp << ".r5-installer";
+	unlink(temp.String());
+	int fd = open(temp.String(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW
+		| O_CLOEXEC, mode);
+	if (fd < 0)
+		return errno;
+	status_t status = B_OK;
+	for (int32 i = 0; status == B_OK && i < lines.CountStrings(); i++) {
+		BString line(lines.StringAt(i));
+		line << '\n';
+		ssize_t written = 0;
+		while (written < line.Length()) {
+			ssize_t w = write(fd, line.String() + written,
+				line.Length() - written);
+			if (w <= 0) {
+				status = w < 0 ? errno : B_IO_ERROR;
+				break;
+			}
+			written += w;
+		}
+		BSecurityKit::BSecureBuffer::WipeMemory(line.LockBuffer(0),
+			line.Length());
+		line.UnlockBuffer();
+	}
+	if (status == B_OK && fsync(fd) != 0)
+		status = errno;
+	fchown(fd, 0, 0);
+	fchmod(fd, mode);
+	close(fd);
+	if (status == B_OK && rename(temp.String(), path) != 0)
+		status = errno;
+	if (status != B_OK)
+		unlink(temp.String());
+	return status;
+}
+
+
+static status_t
+handle_install_account(const char* targetRoot, const char* login,
+	const char* realName, const char* password, BString& error)
+{
+	if (targetRoot == NULL || targetRoot[0] != '/'
+		|| strcmp(targetRoot, "/") == 0 || strcmp(targetRoot, "/boot") == 0
+		|| strncmp(targetRoot, "/boot/", 6) == 0) {
+		return B_NOT_ALLOWED;
+	}
+	struct stat bootStat;
+	struct stat targetStat;
+	if (lstat("/boot", &bootStat) != 0 || lstat(targetRoot, &targetStat) != 0
+		|| !S_ISDIR(targetStat.st_mode))
+		return B_ENTRY_NOT_FOUND;
+	if (targetStat.st_dev == bootStat.st_dev)
+		return B_NOT_ALLOWED;
+
+	if (!valid_login_name(login)) {
+		error = "The username can only have small letters, digits, - and _.";
+		return B_BAD_VALUE;
+	}
+	if (realName == NULL || strchr(realName, ':') != NULL
+		|| strchr(realName, '\n') != NULL || strchr(realName, '\r') != NULL
+		|| strlen(realName) > 80) {
+		error = "The name cannot contain a colon or a new line.";
+		return B_BAD_VALUE;
+	}
+	if (password == NULL || password[0] == '\0') {
+		error = "Please enter a password.";
+		return B_BAD_VALUE;
+	}
+
+	BString passwdPath;
+	passwdPath.SetToFormat("%s/system/settings/etc/passwd", targetRoot);
+	BString groupPath;
+	groupPath.SetToFormat("%s/system/settings/etc/group", targetRoot);
+	BString shadowPath;
+	shadowPath.SetToFormat("%s/system/settings/etc/shadow", targetRoot);
+
+	// passwd: the account whose home is /boot/home (is_first_home_admin()).
+	BStringList passwd;
+	status_t status = read_lines(passwdPath.String(), passwd);
+	if (status != B_OK) {
+		error = "The account file of the new disk could not be read.";
+		return status;
+	}
+	BString oldLogin;
+	int32 adminLine = -1;
+	for (int32 i = 0; i < passwd.CountStrings(); i++) {
+		BStringList fields;
+		passwd.StringAt(i).Split(":", false, fields);
+		if (fields.CountStrings() >= 7
+			&& fields.StringAt(5) == kInstallHome) {
+			adminLine = i;
+			oldLogin = fields.StringAt(0);
+			break;
+		}
+	}
+	if (adminLine < 0) {
+		error = "The new disk has no administrator account to set up.";
+		return B_ENTRY_NOT_FOUND;
+	}
+	for (int32 i = 0; i < passwd.CountStrings(); i++) {
+		BStringList fields;
+		passwd.StringAt(i).Split(":", false, fields);
+		if (i != adminLine && fields.CountStrings() > 0
+			&& fields.StringAt(0) == login) {
+			error = "That username is already used by the system.";
+			return B_FILE_EXISTS;
+		}
+	}
+	{
+		BStringList fields;
+		passwd.StringAt(adminLine).Split(":", false, fields);
+		BString line;
+		line << login << ":x:" << fields.StringAt(2) << ':'
+			<< fields.StringAt(3) << ':' << realName << ':' << kInstallHome
+			<< ':' << fields.StringAt(6);
+		passwd.Replace(adminLine, line);
+	}
+
+	// group: the memberships follow the new name.
+	BStringList group;
+	status = read_lines(groupPath.String(), group);
+	if (status != B_OK && status != ENOENT) {
+		error = "The group file of the new disk could not be read.";
+		return status;
+	}
+	for (int32 i = 0; i < group.CountStrings(); i++) {
+		BStringList fields;
+		group.StringAt(i).Split(":", false, fields);
+		if (fields.CountStrings() < 3)
+			continue;
+		BString name = fields.StringAt(0);
+		if (name == oldLogin)
+			name = login;
+		BString members;
+		if (fields.CountStrings() >= 4) {
+			BStringList list;
+			fields.StringAt(3).Split(",", false, list);
+			for (int32 j = 0; j < list.CountStrings(); j++) {
+				BString member = list.StringAt(j);
+				if (member == oldLogin)
+					member = login;
+				if (members.Length() > 0)
+					members << ',';
+				members << member;
+			}
+		}
+		BString line;
+		line << name << ':' << fields.StringAt(1) << ':' << fields.StringAt(2)
+			<< ':' << members;
+		group.Replace(i, line);
+	}
+
+	// shadow: an Argon2id hash, as make_password_hash() in AccountAdmin.
+	BString hash;
+	status = BSecurityKit::BPasswordHash::Hash(password, hash,
+		BSecurityKit::BPasswordHash::DefaultParameters());
+	if (status != B_OK) {
+		error = "Could not encrypt the password.";
+		return status;
+	}
+	BStringList shadow;
+	status = read_lines(shadowPath.String(), shadow);
+	if (status != B_OK && status != ENOENT) {
+		error = "The password file of the new disk could not be read.";
+		return status;
+	}
+	BString shadowLine;
+	shadowLine << login << ':' << hash << ':' << (int32)(time(NULL) / 86400)
+		<< ":0:99999:7:::";
+	bool replaced = false;
+	for (int32 i = 0; i < shadow.CountStrings(); i++) {
+		BStringList fields;
+		shadow.StringAt(i).Split(":", false, fields);
+		if (fields.CountStrings() > 0 && (fields.StringAt(0) == oldLogin
+				|| fields.StringAt(0) == login)) {
+			if (replaced)
+				shadow.Remove(i--);
+			else {
+				shadow.Replace(i, shadowLine);
+				replaced = true;
+			}
+		}
+	}
+	if (!replaced)
+		shadow.Add(shadowLine);
+	BSecurityKit::BSecureBuffer::WipeMemory(hash.LockBuffer(0),
+		hash.Length());
+	hash.UnlockBuffer();
+
+	// The shadow file first: an account with a name but no password would
+	// ask for a first password again, which is safe.
+	status = write_lines(shadowPath.String(), shadow, 0600);
+	if (status == B_OK && group.CountStrings() > 0)
+		status = write_lines(groupPath.String(), group, 0644);
+	if (status == B_OK)
+		status = write_lines(passwdPath.String(), passwd, 0644);
+	if (status != B_OK)
+		error = "The account could not be written to the new disk.";
+	syslog(LOG_INFO, "sudo_server: installer account %s (was %s): %s", login,
+		oldLogin.String(), strerror(status));
+	return status;
+}
+
 }	// namespace
 
 
@@ -631,6 +901,30 @@ private:
 			const char* target = request->GetString("target", NULL);
 			status_t status = handle_finish_install(source, target);
 			reply->AddInt32("status", status);
+			return;
+		}
+
+		if (request->what == kMsgSudoInstallAccount) {
+			if (!r5_admin_sender_elevated(sender)) {
+				request->RemoveName("password");
+				reply->AddInt32("status", B_NOT_ALLOWED);
+				reply->AddString("error",
+					"Only an administrator can install R5 Operating System.");
+				return;
+			}
+			BString password(request->GetString("password", ""));
+			request->RemoveName("password");
+			BString error;
+			status_t status = handle_install_account(
+				request->GetString("target", NULL),
+				request->GetString("login", NULL),
+				request->GetString("name", NULL), password.String(), error);
+			BSecurityKit::BSecureBuffer::WipeMemory(password.LockBuffer(0),
+				password.Length());
+			password.UnlockBuffer();
+			reply->AddInt32("status", status);
+			if (error.Length() > 0)
+				reply->AddString("error", error);
 			return;
 		}
 
