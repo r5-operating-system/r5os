@@ -17,6 +17,7 @@
 
 class BBitmap;
 class BMessage;
+class BString;
 class BWindow;
 
 
@@ -62,6 +63,21 @@ void	RefuseDropIntoArchive(dev_t device);
 // The mini icon of the archive's own type (zip, tar.gz, 7z, ...) for the
 // count line of a window on "device", or NULL.
 BBitmap* ArchiveMark(dev_t device, float side);
+
+// The location bar (owner's choice, 7 Dec 2026): a folder of an archive is
+// shown as the archive's own path with the folder inside it
+// (/boot/home/Documents.zip/Documents), not as where it is mounted. False
+// when "path" is not in an archive.
+bool	ArchiveDisplayPath(const char* path, BString& display);
+// Up at the root of an archive: the folder that holds the archive, and the
+// archive itself to select there.
+bool	ArchiveRootParent(const char* path, BEntry* parent, node_ref* archive);
+// A path that goes through an archive (/boot/home/Documents.zip/Documents),
+// typed into the location bar or from Back and Forward: mounts the archive
+// in a thread of its own, then switches "window" to that folder with the
+// navigation "action" (NavigationAction). False when the longest part of
+// the path that exists is not a file.
+bool	OpenArchivePath(const char* path, BWindow* window, int32 action);
 
 
 }	// namespace BPrivate

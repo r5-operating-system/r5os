@@ -29,6 +29,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 
 #include "Commands.h"
 #include "ContainerWindow.h"
@@ -121,6 +122,45 @@ IsArchiveVolume(dev_t device)
 }
 
 
+// Where the volume of an archive is mounted.
+static status_t
+volume_root(dev_t device, BPath& path)
+{
+	BVolume volume(device);
+	BDirectory directory;
+	BEntry entry;
+	status_t status = volume.GetRootDirectory(&directory);
+	if (status == B_OK)
+		status = directory.GetEntry(&entry);
+	if (status == B_OK)
+		status = entry.GetPath(&path);
+	return status;
+}
+
+
+// The archive that "path" is in, where that archive is mounted, and what
+// comes after the mount point ("" at the root, else "/folder/...").
+static bool
+archive_of_path(const char* path, entry_ref* archive, BString* inside)
+{
+	if (path == NULL || path[0] != '/')
+		return false;
+	struct stat st;
+	if (stat(path, &st) != 0 || !IsArchiveVolume(st.st_dev)
+		|| r5_archive_volume_source(st.st_dev, archive) != B_OK)
+		return false;
+	BPath root;
+	if (volume_root(st.st_dev, root) != B_OK)
+		return false;
+	size_t length = strlen(root.Path());
+	if (strncmp(path, root.Path(), length) != 0
+		|| (path[length] != '\0' && path[length] != '/'))
+		return false;
+	inside->SetTo(path + length);
+	return true;
+}
+
+
 static status_t
 mount_and_open(void* data)
 {
@@ -141,14 +181,10 @@ mount_and_open(void* data)
 		status = r5_archive_mount(&job->ref, &device);
 	entry_ref root;
 	if (status == B_OK) {
-		BVolume volume(device);
-		BDirectory directory;
-		BEntry entry;
-		status = volume.GetRootDirectory(&directory);
+		BPath path;
+		status = volume_root(device, path);
 		if (status == B_OK)
-			status = directory.GetEntry(&entry);
-		if (status == B_OK)
-			status = entry.GetRef(&root);
+			status = get_ref_for_path(path.Path(), &root);
 	}
 
 	if (status == B_OK) {
@@ -232,6 +268,110 @@ ReleaseArchiveVolume(dev_t device)
 		B_LOW_PRIORITY, (void*)(addr_t)device);
 	if (thread >= 0)
 		resume_thread(thread);
+}
+
+
+bool
+ArchiveDisplayPath(const char* path, BString& display)
+{
+	entry_ref archive;
+	BString inside;
+	BPath archivePath;
+	if (!archive_of_path(path, &archive, &inside)
+		|| archivePath.SetTo(&archive) != B_OK)
+		return false;
+	display = archivePath.Path();
+	display << inside;
+	return true;
+}
+
+
+bool
+ArchiveRootParent(const char* path, BEntry* parent, node_ref* archive)
+{
+	entry_ref ref;
+	BString inside;
+	if (!archive_of_path(path, &ref, &inside) || !inside.IsEmpty())
+		return false;
+	BEntry entry(&ref);
+	return entry.GetNodeRef(archive) == B_OK && entry.GetParent(parent) == B_OK;
+}
+
+
+struct PathJob {
+	entry_ref	archive;
+	BString		inside;
+	BMessenger	window;
+	int32		action;
+};
+
+
+static status_t
+mount_and_switch(void* data)
+{
+	PathJob* job = (PathJob*)data;
+	archive_format_info info;
+	BArchiveRoster* roster = BArchiveRoster::Default();
+	dev_t device = -1;
+	BPath root;
+	if (roster != NULL && roster->Identify(&job->archive, &info) == B_OK
+		&& roster->OpensAsFolder(info.name)
+		&& r5_archive_mount(&job->archive, &device) == B_OK
+		&& volume_root(device, root) == B_OK) {
+		// A folder that is not in the archive gives its root.
+		BString target(root.Path());
+		target << job->inside;
+		entry_ref ref;
+		BEntry entry(target.String());
+		if (!entry.IsDirectory() || entry.GetRef(&ref) != B_OK)
+			get_ref_for_path(root.Path(), &ref);
+		BMessage message(kSwitchDirectory);
+		message.AddRef("refs", &ref);
+		message.AddInt32("action", job->action);
+		if (job->window.SendMessage(&message) != B_OK)
+			ReleaseArchiveVolume(device);
+	}
+	delete job;
+	return B_OK;
+}
+
+
+bool
+OpenArchivePath(const char* path, BWindow* window, int32 action)
+{
+	if (path == NULL || path[0] != '/' || window == NULL)
+		return false;
+
+	// The longest part of the path that exists must be a file; what
+	// follows it is a folder inside that file.
+	BString file(path);
+	while (file.Length() > 1) {
+		BEntry entry(file.String(), true);
+		if (entry.Exists()) {
+			if (!entry.IsFile())
+				return false;
+			PathJob* job = new(std::nothrow) PathJob;
+			if (job == NULL || entry.GetRef(&job->archive) != B_OK) {
+				delete job;
+				return false;
+			}
+			job->inside = path + file.Length();
+			job->window = BMessenger(window);
+			job->action = action;
+			thread_id thread = spawn_thread(&mount_and_switch,
+				"open archive path", B_NORMAL_PRIORITY, job);
+			if (thread < 0 || resume_thread(thread) != B_OK) {
+				delete job;
+				return false;
+			}
+			return true;
+		}
+		int32 slash = file.FindLast('/');
+		if (slash <= 0)
+			return false;
+		file.Truncate(slash);
+	}
+	return false;
 }
 
 

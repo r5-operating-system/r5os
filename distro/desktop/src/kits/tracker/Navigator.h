@@ -95,6 +95,13 @@ protected:
 	void GoBackward(bool option);
 	void GoUp(bool option);
 	void SendNavigationMessage(NavigationAction, BEntry*, bool option);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	void SendNavigationMessage(NavigationAction, BEntry*, bool option,
+		const node_ref* select);
+	void ShowLocation();
+// SPDX-SnippetEnd
 
 	void GoTo();
 
