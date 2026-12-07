@@ -1408,6 +1408,27 @@ TRoster::HandleAppServerStarted(BMessage* request)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The file of a registered application, so a message about its team can
+	name it the way Tracker does. False when the team is not registered.
+*/
+bool
+TRoster::R5AppRef(team_id team, entry_ref* ref)
+{
+	BAutolock _(fLock);
+
+	RosterAppInfo* info = fRegisteredApps.InfoFor(team);
+	if (info == NULL || ref == NULL)
+		return false;
+
+	*ref = info->ref;
+	return true;
+}
+// SPDX-SnippetEnd
+
+
 /*!	\brief Clears the current list of recent documents
 */
 void

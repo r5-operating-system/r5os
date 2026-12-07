@@ -219,7 +219,7 @@ get_family_and_style_ids(const char* family, int32 familyMax,
 	if (style == NULL)
 		style = "";
 
-	int32 generation;
+	int32 generation = 0;
 	bool useCache = font_generation(&generation);
 
 	ssize_t familyLength = sent_length(family, familyMax);
@@ -1297,7 +1297,7 @@ BFont::GetStringWidths(const char* stringArray[], const int32 lengthArray[],
 // SPDX-License-Identifier: MIT
 	// Answered from the cache when app_server gave every width before and
 	// its fonts have not changed since; the key is what is sent below.
-	int32 generation;
+	int32 generation = 0;
 	bool useCache = font_generation(&generation);
 	uint32 sizeBits;
 	memcpy(&sizeBits, &fSize, sizeof(sizeBits));

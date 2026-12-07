@@ -45,6 +45,33 @@
 #include "PackageWatchingManager.h"
 #include "ShutdownProcess.h"
 #include "TRoster.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+
+/*!	Passes a team the kernel closed for lack of memory on to the
+	notification server, which tells the person in their language
+	(docs/KERNEL.md, "Out of memory"). Runs on its own thread: finding the
+	notification server asks the roster and the launch_daemon, and the
+	registrar looper must not wait for that.
+*/
+static status_t
+r5_forward_out_of_memory(void* data)
+{
+	BMessage* message = (BMessage*)data;
+	BMessenger notificationServer(
+		"application/x-vnd.Haiku-notification_server");
+	status_t status = notificationServer.IsValid()
+		? notificationServer.SendMessage(message, (BHandler*)NULL, 5000000)
+		: B_NAME_NOT_FOUND;
+	debug_printf("R5 out of memory notice: team %" B_PRId32
+		" passed to the notification server: %s\n",
+		message->GetInt32("team", -1), strerror(status));
+	delete message;
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 /*!
@@ -624,6 +651,26 @@ Registrar::_MessageReceived(BMessage *message)
 		case B_SYSTEM_OBJECT_UPDATE:
 		{
 			team_id team = (team_id)message->GetInt32("team", -1);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (team >= 0 && message->GetInt32("opcode", 0) == B_TEAM_DELETED
+				&& message->GetBool("r5:out_of_memory", false)) {
+				// before HandleRemoveApp(), which forgets the application
+				BMessage* notice = new(nothrow) BMessage(*message);
+				entry_ref ref;
+				if (notice != NULL && fRoster->R5AppRef(team, &ref))
+					notice->AddRef("be:ref", &ref);
+				thread_id thread = notice != NULL
+					? spawn_thread(&r5_forward_out_of_memory,
+						"r5 out of memory notice", B_NORMAL_PRIORITY, notice)
+					: B_NO_MEMORY;
+				if (thread >= 0)
+					resume_thread(thread);
+				else
+					delete notice;
+			}
+// SPDX-SnippetEnd
 			if (team >= 0 && message->GetInt32("opcode", 0) == B_TEAM_DELETED)
 				fRoster->HandleRemoveApp(message);
 			break;
