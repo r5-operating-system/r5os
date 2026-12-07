@@ -46,6 +46,57 @@ The installer is built **exactly as the mockup** `docs/design/installer-mockup/i
 - R5 often does not start after installing on UEFI: the EFI loader is copied only when the person picks it in Tools, and no entry goes into the firmware's boot list.
 - It looks like Haiku, not like R5.
 
+## 1a. The welcome screen (owner, 7 Dec 2026)
+
+Design only. The welcome screen of the installation media (FirstBootPrompt, `distro/rest/src/apps/firstbootprompt/BootPromptWindow.cpp`) is the only way into the installer: the owner decided on 7 Dec 2026 that the installer starts only from "Install R5" here, and is hidden in Try R5 and on an installed system. So it gets the installer's look. Mockup screens `w1`, `w1l` and `w1m` in `installer-mockup/installer.html`, pictures in `installer-mockup/screens/`. Section 0 applies to them as to the installer's screens.
+
+### Choices
+
+| # | Topic | Choice |
+|---|---|---|
+| W1 | On the panel | Only the two choices. Language and keyboard leave the panel and are only in the pill. The theme menu is gone: the look of the live stick follows section 12 |
+| W2 | Try R5 and Install R5 | Two choice cards side by side (`BAppearanceKit::BChoiceCard`, from the installer's step 1), each with an icon and a title, and **Next** at the bottom right |
+| W3 | Pill and pebble menu | The installer's pill (language, keyboard, Wi-Fi, battery, clock, power). The pebble menu has Terminal and DriveSetup; "Try R5 without installing" is left out, because Try R5 is a card on this screen |
+| W4 | Panel | The installer's panel (800 × 580 at font 12) and header. Next on Install R5 goes on to the installer's first screen in the same place, without a jump |
+| W5 | Title | "Try or install R5", with "R5 Operating System" small above it (as "Install R5 Operating System" in the installer) |
+| W6 | Chosen in advance | Try R5, as today; Enter never starts the installer by itself |
+| W7 | Finding the language | The pill's language item, and one small line under the cards: "Change the language and keyboard at the top right." |
+| W8 | Under the card titles | Nothing: a title and an icon only |
+
+### Texts
+
+| Where | Text |
+|---|---|
+| Line above the title | "R5 Operating System" |
+| Title | "Try or install R5" |
+| Cards | "Try R5" · "Install R5" |
+| Under the cards | "Change the language and keyboard at the top right." |
+| Button | "Next" (T6) |
+| Pebble menu | "Terminal" · "DriveSetup" |
+
+The texts are English and translated through FirstBootPrompt's catalog, as today.
+
+### What it does
+
+- **Next** with Try R5 does what "Try R5" does today: `BLaunchRoster().Target("login")` (`BootPrompt.cpp`). With Install R5: `BLaunchRoster().Target("installer")`, and the installer's backdrop and panel take the same place, so the person sees the panel change, not a window close and another open. How the two programs hand over without showing the bare desktop is decided in the code round.
+- **Language list** (`w1l`): the languages that have a FirstBootPrompt catalog, each in its own name (`_PopulateLanguages()`). A choice changes the texts at once and picks the keyboard for that language (`_KeymapItemForLanguage()`), as today. The keyboard item opens today's keymap list.
+- **No step line and no Cancel.** The step line starts at the installer's first screen. Restart and shut down are the pill's power item; today's question when the window is closed ("Quit R5" … "Restart system") goes with the window frame, which the full screen has no more.
+- **Safe mode:** the plain light panel, as the installer (G1); the pill without glass.
+
+### Inventory
+
+| Piece | Existing class or call | Missing |
+|---|---|---|
+| Full screen with the wallpaper, glass or plain panel | The installer's backdrop and panel (step 2 of section 6), `set_window_glass()`, `set_window_shadow()` | Nothing once installer step 2 is in |
+| Header (pebble, small line, title) | `BIconView` with `r5_pebble.inc`, two `BStringView`s, as in the installer | Nothing |
+| Two cards and Next | `BChoiceCard` (installer step 1), `BAccentButton` | Nothing |
+| Card icons | FirstBootPrompt's own vector icons `Desktop` and `Installer` (`'VICN'` resources, used on the buttons today); the mockup's drawings are placeholders | Nothing |
+| Language and keyboard | `MutableLocaleRoster::SetPreferredLanguages()`, `Keymap::Load/Save/Use()`, the code already in `BootPromptWindow.cpp` | They move from the panel into the pill's language and keyboard items |
+| Pill, pebble menu | Deskbar's installer mode (answer 25) | A second item set for the welcome screen (Terminal, DriveSetup); the language and power items are new already (section 5) |
+| Restart, shut down | The power item (section 5) | New with the pill |
+
+Order: the code for this screen comes after #5000 is merged, the owner says go, and with or after installer step 2 (the pill). Before the pill exists, language and keyboard have no place on this screen, so the welcome screen cannot change earlier.
+
 ## 2. Decided (owner, 7 Dec 2026)
 
 | # | Topic | Choice |

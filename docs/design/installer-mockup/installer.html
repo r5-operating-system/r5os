@@ -160,9 +160,25 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
 .boot li.hl{background:#0084ff;color:#fff;font-weight:700}
 .boot .help{position:absolute;left:120px;bottom:90px;color:#64748b;font-size:13px}
 </style>
+<style>
+/* ---------- Welcome screen of the installation media (owner, 7 Dec 2026; INSTALLER.md section 1a) ---------- */
+.wcards{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:6px}
+.wopt{position:relative;height:250px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
+.wopt.sel{border-color:#0084ff;box-shadow:0 0 0 1px #0084ff}
+.wopt .radio{position:absolute;left:16px;top:16px;margin:0}
+.wopt b{font-size:17px;font-weight:800}
+.pill .ti.open{background:rgba(30,45,70,.12);box-shadow:inset 0 2px 4px rgba(0,20,60,.28)}
+.r5 .pill .ti.open{border-radius:0}
+.pmenu div.on::after{content:"✓";margin-left:auto;font-weight:800;color:#0070da}
+</style>
 </head>
 <body>
 <div class="bar">
+  <span class="lbl">Welcome:</span>
+  <button type="button" data-s="w1">Try or install</button>
+  <button type="button" data-s="w1l">Language list</button>
+  <button type="button" data-s="w1m">Pebble menu</button>
+  <span class="sep"></span>
   <span class="lbl">Today:</span>
   <button type="button" data-s="t1">Installer</button>
   <button type="button" data-s="t2">Tools menu</button>
@@ -245,6 +261,21 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
     <div class="hl">Try R5 without installing</div>
     <div>Terminal</div>
     <div>DriveSetup</div>
+  </div>
+  <!-- Welcome screen: the pebble menu without "Try R5" (it is a card on the screen) -->
+  <div class="pmenu screen" id="pmenuw">
+    <div class="hl">Terminal</div>
+    <div>DriveSetup</div>
+  </div>
+  <!-- Welcome screen: the language list of the pill's language item -->
+  <div class="pmenu screen" id="plang" style="width:200px">
+    <div>Deutsch</div>
+    <div class="on hl">English</div>
+    <div>Español</div>
+    <div>Français</div>
+    <div>Italiano</div>
+    <div>Nederlands</div>
+    <div>Português (Brasil)</div>
   </div>
 
   <div class="panel" id="panel">
@@ -347,6 +378,19 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
       </div>
     </div>
 
+    <!-- Welcome: try or install (choice cards, Try R5 chosen, Next) -->
+    <div class="body screen" id="b-w1">
+      <div class="wcards">
+        <div class="card wopt sel"><span class="radio"></span>
+          <svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><rect x="10" y="16" width="76" height="52" fill="#eef2f8" stroke="#334155" stroke-width="3"/><rect x="18" y="24" width="60" height="36" fill="#9bb8ea"/><path d="M38 68v10M58 68v10M30 80h36" stroke="#334155" stroke-width="3" stroke-linecap="square"/></svg>
+          <b>Try R5</b></div>
+        <div class="card wopt"><span class="radio"></span>
+          <svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><rect x="16" y="50" width="64" height="30" fill="#eef2f8" stroke="#334155" stroke-width="3"/><circle cx="68" cy="65" r="3" fill="#22a35a"/><path d="M48 12v28M36 29l12 12 12-12" fill="none" stroke="#0084ff" stroke-width="5" stroke-linecap="square"/></svg>
+          <b>Install R5</b></div>
+      </div>
+      <div class="small" style="margin-top:auto">Change the language and keyboard at the top right.</div>
+    </div>
+
     <div class="foot" id="foot"></div>
   </div>
 
@@ -388,7 +432,10 @@ const S={
  n5:{b:"n5",h:"Installing R5 Operating System",p:"Install R5 Operating System",st:4,f:["","","Stop~"],n:"<b>Installing (T7, T15, 7 Dec).</b> The wave pebble in the middle pulses as the start splash does: 100 % to 55 % and back every 1.6 s, no scaling (CompositorAnimations.cpp). In Safe mode it stands still. The bar and the time left at the bottom. Stop asks first."},
  n5e:{b:"n5e",h:"R5 couldn't be installed",p:"Install R5 Operating System",st:4,f:["Save log","Restart","Try again"],n:"<b>Failed (answer 16, T12).</b> Calm and honest: what happened, what it means for the disk and the stick, what to do; the technical line small below."},
  n6:{b:"n6",h:"R5 Operating System is installed",p:"Install R5 Operating System",st:5,f:["","","Restart now"],n:"<b>Done (T7, T11, answer 27).</b> Until BootNext exists (step 3) it waits for the stick to be taken out, then restarts at once. The 10-second countdown comes with step 3."},
- n7:{boot:1,n:"<b>Boot menu (answer 22, B1-B5).</b> Advanced options… holds: previous state…, Safe mode, Safe mode options…, Debug options…, Back. With Windows on the disk: shown for 5 seconds. With only R5: not shown; hold Space or Esc, and then it has no Windows line and no countdown. Dark text, works without a graphics driver."}
+ n7:{boot:1,n:"<b>Boot menu (answer 22, B1-B5).</b> Advanced options… holds: previous state…, Safe mode, Safe mode options…, Debug options…, Back. With Windows on the disk: shown for 5 seconds. With only R5: not shown; hold Space or Esc, and then it has no Windows line and no countdown. Dark text, works without a graphics driver."},
+ w1:{b:"w1",h:"Try or install R5",p:"R5 Operating System",st:-1,f:["","","Next"],n:"<b>Welcome screen of the installation media (W1-W8, 7 Dec 2026).</b> The only way into the installer. The same panel as the installer: Next on Install R5 turns it into \"Choose how to install\". Two choice cards with a title only; Try R5 is chosen. Language and keyboard are only in the pill. No step line, no Cancel: restart and shut down are in the pill's power item."},
+ w1l:{b:"w1",lang:1,h:"Try or install R5",p:"R5 Operating System",st:-1,f:["","","Next"],n:"<b>Language list (W3, W7).</b> The pill's language item opens the languages that have a translation, each in its own name. A choice changes the texts at once and picks the matching keyboard, as the welcome screen does today."},
+ w1m:{b:"w1",wmenu:1,h:"Try or install R5",p:"R5 Operating System",st:-1,f:["","","Next"],n:"<b>Pebble menu on the welcome screen (W4).</b> Terminal and DriveSetup. No \"Try R5 without installing\": Try R5 is a card on this screen. In the installer the menu keeps its three items (answer 15)."}
 };
 const steps=["How","Disk","Account","Check","Install"];
 const desk=document.getElementById('desk');
@@ -415,6 +462,17 @@ function show(id){
  if(f[2]){const t=f[2],gray=t.endsWith('~');h+=`<button class="btn ${gray?'':'accent'}">${t.replace('~','')}</button>`;}
  document.getElementById('foot').innerHTML=h;
 }
+// Welcome screen (w1, w1l, w1m): no step line, its own pebble menu and the language list.
+const showInstaller=show;
+show=function(id){
+ showInstaller(id);
+ const s=S[id];if(!s||s.today||s.boot)return;
+ document.getElementById('steps').style.visibility=s.st<0?'hidden':'';
+ const pill=document.getElementById('pill'),lang=pill.querySelector('.ti[title=Language]');
+ lang.classList.toggle('open',!!s.lang);
+ if(s.wmenu){const pm=document.getElementById('pmenuw');pm.style.right=(14+pill.offsetWidth+8)+'px';pm.classList.add('on');document.getElementById('pebbleBtn').classList.add('open');}
+ if(s.lang){const pl=document.getElementById('plang'),d=desk.getBoundingClientRect(),r=lang.getBoundingClientRect();pl.style.top=(r.bottom-d.top+8)+'px';pl.style.right='auto';pl.style.left=(r.left-d.left)+'px';pl.classList.add('on');}
+};
 document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>show(b.dataset.s));
 let look='r5';
 function mode(c,id){desk.className='desk '+c+(look==='r5'?' r5':'');['b-glass','b-classic'].forEach(x=>document.getElementById(x).setAttribute('aria-pressed',x===id));}
