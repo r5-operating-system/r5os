@@ -21,6 +21,19 @@ stop_aqs() {
 	sleep 2
 	say "left: $(ps | grep -c '[a]pp_quit_stress')"
 }
+# frame SIGNATURE LEFT TOP RIGHT BOTTOM: moves and sizes the first
+# window of a running program through scripting (its own looper); tries
+# for 10 s while the program starts, and reports hey's answer otherwise
+frame() {
+	i=0
+	while [ $i -lt 5 ]; do
+		answer=$(hey "$1" set Frame of Window 0 to \
+			"BRect($2,$3,$4,$5)" 2>&1) && return 0
+		sleep 2
+		i=$((i + 1))
+	done
+	say "hey failed: $(echo $answer | head -c 120)"
+}
 T=/boot/home/stabtests
 H=/boot/home
 say start
@@ -60,8 +73,7 @@ say shot after-zero
 # median compose time and draw time of each 10 s
 StyledEdit &
 sleep 5
-hey StyledEdit set Frame of Window 0 to "BRect(100,100,600,500)" \
-	>/dev/null 2>&1 || say "hey failed"
+frame application/x-vnd.Haiku-StyledEdit 100 100 600 500
 sleep 11
 i=0
 while [ $i -lt 6 ]; do
@@ -108,8 +120,7 @@ drags() {
 		say shot race-$1-moved-$i
 		say drag 300 150 90 28; sleep 2
 	done
-	hey app_quit_stress-blocker set Frame of Window 0 to \
-		"BRect(40,40,1000,700)" >/dev/null 2>&1 || say "hey failed"
+	frame application/x-vnd.R5-app-quit-stress-blocker 40 40 1000 700
 	sleep 2
 	for i in 1 2; do
 		say drag 1004 704 820 540; sleep 2
