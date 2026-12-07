@@ -283,15 +283,20 @@ def main():
             verdict.append("FAIL guest did not start"
                            + (" (PANIC)" if got is None else " (Sign in?)"))
         else:
-            got = wait_serial(serial, "oom: screenshot-now", 480)
+            # The notification shows for 10 s: a series of screenshots
+            # from the moment the kernel closes the team.
+            got = wait_serial(serial, "out of memory notice: showing", 480)
             if got is True:
-                shot = os.path.join(work, "notify.ppm")
-                qmp.call("screendump", filename=shot)
-                time.sleep(1)
-                if os.path.exists(shot):
-                    ppm_to_png(shot, os.path.join(out, "notify.png"))
-                    print("screenshot", os.path.join(out, "notify.png"))
-                got = wait_serial(serial, "oom: done", 120)
+                for index in range(12):
+                    shot = os.path.join(work, "notify.ppm")
+                    qmp.call("screendump", filename=shot)
+                    time.sleep(1)
+                    if os.path.exists(shot):
+                        png = os.path.join(out, "notify-%02d.png" % index)
+                        ppm_to_png(shot, png)
+                        os.remove(shot)
+                print("screenshots", os.path.join(out, "notify-*.png"))
+                got = wait_serial(serial, "oom: done", 180)
             if got is None:
                 verdict.append("FAIL kernel PANIC")
             elif got is False:
@@ -330,7 +335,7 @@ def main():
         verdict.append("FAIL registrar changed team")
     print("\n".join(verdict) if verdict else
           "PASS no panic, oom_hog closed, one team closed, app_server and "
-          "registrar kept their team (check notify.png for the notification)")
+          "registrar kept their team (check notify-*.png for the notification)")
 
     if not keep:
         shutil.rmtree(work, ignore_errors=True)

@@ -10,7 +10,11 @@
 #include "NotificationServer.h"
 
 #include <stdlib.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <string.h>
+// SPDX-SnippetEnd
 
 #include <Alert.h>
 #include <Beep.h>
