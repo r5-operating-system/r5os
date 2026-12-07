@@ -403,11 +403,13 @@ hard_drive_node(const char* partitionPath, uint8* node)
 		free(entries);
 	} else if (strcmp(scheme, kPartitionTypeIntel) == 0) {
 		if (has_el_torito(fd)) {
-			// edk2 (and firmware built on it) tries GPT, then El Torito,
-			// then MBR, and stops at the first that works
-			// (PartitionDxe/Partition.c, mPartitionDetectRoutineTable; El
-			// Torito is probed inside PartitionInstallUdfChildHandles()).
-			// On a hybrid ISO, such as R5's anyboot stick, the firmware
+			// edk2's PartitionDxe (Partition.c, mPartitionDetectRoutineTable)
+			// has three routines, GPT, UDF and MBR, and
+			// PartitionDriverBindingStart() stops at the first that
+			// succeeds. El Torito has no entry of its own:
+			// PartitionInstallUdfChildHandles() (Udf.c) calls
+			// PartitionInstallElToritoChildHandles() first and succeeds when
+			// that made a child, so the MBR routine never runs. On a hybrid ISO, such as R5's anyboot stick, the firmware
 			// only shows the CD view, so an MBR hard drive node never
 			// matches and the entry would not start (QEMU OVMF, 7 Dec
 			// 2026: "failed to load ... Not Found").
