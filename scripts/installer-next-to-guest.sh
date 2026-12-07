@@ -62,6 +62,8 @@ expect "bitlocker: signature" "bitlocker" "$out/bitlocker.txt"
 expect "bitlocker: Windows named" "system: Windows" "$out/bitlocker.txt"
 expect "bitlocker: verdict encrypted" "verdict: encrypted" "$out/bitlocker.txt"
 expect "no mount: journal still read" "cached-metadata" "$out/next-to-nomount.txt"
+expect "no mount: NTFS not inspected" "not-inspected" "$out/next-to-nomount.txt"
+expect "no mount: verdict refuses" "verdict: not shut down\|verdict: not inspected" "$out/next-to-nomount.txt"
 
 # Nothing stays mounted that the check mounted.
 df > "$out/df-after.txt" 2>&1

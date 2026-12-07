@@ -626,7 +626,22 @@ SystemCheck::_CheckPartition(BPartition* partition)
 			if (system_check_is_hibernated(mountPoint.Path(),
 					info->hiberHeader)) {
 				info->flags |= SYSTEM_CHECK_HIBERNATED;
+			} else {
+				// hiberfil.sys is there but could not be read: unknown,
+				// not "awake".
+				BPath hiberfil(mountPoint.Path(), "hiberfil.sys");
+				char header[4];
+				BFile file(hiberfil.Path(), B_READ_ONLY);
+				if (file.InitCheck() != B_ENTRY_NOT_FOUND
+					&& (file.InitCheck() != B_OK
+						|| file.ReadAt(0, header, 4) != 4)) {
+					info->flags |= SYSTEM_CHECK_NOT_INSPECTED;
+				}
 			}
+		} else {
+			// No read-only mount (refused, failed, or not allowed): the
+			// hibernation file and the Windows folder were not seen.
+			info->flags |= SYSTEM_CHECK_NOT_INSPECTED;
 		}
 		if (mountedHere && partition != NULL)
 			partition->Unmount();
@@ -857,7 +872,9 @@ SystemCheck::_AddRooms(BDiskDevice& device)
 				| SYSTEM_CHECK_CACHED_METADATA
 				| SYSTEM_CHECK_JOURNAL_NOT_CLEAN)) != 0) {
 			room->verdict = SYSTEM_CHECK_NOT_SHUT_DOWN;
-		} else if ((flags & SYSTEM_CHECK_NTFS) == 0)
+		} else if ((flags & SYSTEM_CHECK_NOT_INSPECTED) != 0)
+			room->verdict = SYSTEM_CHECK_CANNOT_INSPECT;
+		else if ((flags & SYSTEM_CHECK_NTFS) == 0)
 			room->verdict = SYSTEM_CHECK_CANNOT_SHRINK;
 		else if ((flags & SYSTEM_CHECK_READ_ONLY) != 0)
 			room->verdict = SYSTEM_CHECK_DISK_READ_ONLY;
@@ -909,6 +926,10 @@ SystemCheck::_Decide()
 				| SYSTEM_CHECK_JOURNAL_NOT_CLEAN)) != 0) {
 			_AddReason(SYSTEM_CHECK_NOT_SHUT_DOWN);
 		}
+		// An NTFS volume R5 could not look into may be that hibernated
+		// Windows: the same rule, no change to this disk.
+		if ((flags & SYSTEM_CHECK_NOT_INSPECTED) != 0)
+			_AddReason(SYSTEM_CHECK_CANNOT_INSPECT);
 		if ((flags & SYSTEM_CHECK_DYNAMIC_DISK) != 0)
 			_AddReason(SYSTEM_CHECK_DYNAMIC);
 	}

@@ -25,7 +25,7 @@
 
 static const char* kVerdicts[] = {
 	"possible", "no other system", "disk problem", "encrypted",
-	"not shut down", "dynamic disk", "read only", "no partition slot",
+	"not shut down", "not inspected", "dynamic disk", "read only", "no partition slot",
 	"no start partition", "space unknown", "cannot shrink",
 	"too little room"
 };
@@ -61,7 +61,7 @@ print_flags(uint32 flags)
 		"ntfs", "windows-folder", "bitlocker", "hibernated",
 		"cached-metadata", "journal-not-clean", "ext", "btrfs", "swap",
 		"luks", "esp", "msr", "recovery", "dynamic", "other-system",
-		"read-error", "read-only"
+		"read-error", "read-only", "not-inspected"
 	};
 	for (size_t i = 0; i < sizeof(kNames) / sizeof(kNames[0]); i++) {
 		if ((flags & (1U << i)) != 0)

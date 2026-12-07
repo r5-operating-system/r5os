@@ -60,7 +60,11 @@ enum {
 		// macOS, a BSD, ChromeOS, ... (by the partition type)
 	SYSTEM_CHECK_READ_ERROR			= 1 << 15,
 		// a read the checks need failed
-	SYSTEM_CHECK_READ_ONLY			= 1 << 16
+	SYSTEM_CHECK_READ_ONLY			= 1 << 16,
+	SYSTEM_CHECK_NOT_INSPECTED		= 1 << 17
+		// an NTFS volume that could not be mounted read-only or whose
+		// hiberfil.sys could not be read: hibernation, the Windows folder
+		// and how full it is are unknown, so R5 does not touch it
 };
 
 
@@ -78,6 +82,9 @@ enum system_check_verdict {
 		// BitLocker (or LUKS on the partition R5 would take room from)
 	SYSTEM_CHECK_NOT_SHUT_DOWN,
 		// hibernated, Fast Startup, or the journal is not clean
+	SYSTEM_CHECK_CANNOT_INSPECT,
+		// an NTFS volume could not be looked into (SYSTEM_CHECK_NOT_INSPECTED):
+		// it may be a hibernated Windows
 	SYSTEM_CHECK_DYNAMIC,
 		// a Microsoft dynamic disk
 	SYSTEM_CHECK_DISK_READ_ONLY,
