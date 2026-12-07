@@ -335,7 +335,10 @@ EOF
 
 # --- Tools package: libarchive_tools ---
 rm -rf "$STAGE_TOOLS"
-mkdir -p "$STAGE_TOOLS/bin"
+mkdir -p "$STAGE_TOOLS/bin" "$STAGE_TOOLS/data/licenses"
+# Each package carries the licence file it names (package create refuses a
+# licence that is not in the package; lead build 2, 7 Dec 2026).
+cp -f "$PRISTINE/COPYING" "$STAGE_TOOLS/data/licenses/libarchive"
 for tool in "${TOOLS[@]}"; do
 	cp -a "$ROOTDIR/bin/$tool" "$STAGE_TOOLS/bin/"
 done
@@ -372,7 +375,8 @@ EOF
 
 # --- Devel package: libarchive_devel ---
 rm -rf "$STAGE_DEV"
-mkdir -p "$STAGE_DEV/develop/headers" "$STAGE_DEV/develop/lib/pkgconfig"
+mkdir -p "$STAGE_DEV/develop/headers" "$STAGE_DEV/develop/lib/pkgconfig" "$STAGE_DEV/data/licenses"
+cp -f "$PRISTINE/COPYING" "$STAGE_DEV/data/licenses/libarchive"
 cp -a "$ROOTDIR/include/archive.h" "$ROOTDIR/include/archive_entry.h" "$STAGE_DEV/develop/headers/"
 ln -sf "../../lib/libarchive.so.$LIBVER" "$STAGE_DEV/develop/lib/libarchive.so"
 PC="$STAGE_DEV/develop/lib/pkgconfig/libarchive.pc"
@@ -410,6 +414,33 @@ requires {
 	libarchive == ${VER}-${REV} base
 }
 EOF
+
+# Check each stage against its .PackageInfo before package create: every
+# licence it names is in data/licenses, every cmd: it provides is in bin,
+# and the devel link points at the library the base package ships.
+for stage in "$STAGE_RT" "$STAGE_TOOLS" "$STAGE_DEV"; do
+	lics=$(sed -n '/^licenses {/,/^}/p' "$stage/.PackageInfo" | sed -n 's/^\t"\(.*\)"$/\1/p')
+	for lic in $lics; do
+		if [[ ! -s "$stage/data/licenses/$lic" ]]; then
+			echo "ERROR: $(basename "$stage") names licence $lic but has no data/licenses/$lic" >&2
+			exit 1
+		fi
+	done
+	cmds=$(sed -n 's/^\tcmd:\([a-z0-9_]*\) .*/\1/p' "$stage/.PackageInfo")
+	for cmd in $cmds; do
+		if [[ ! -x "$stage/bin/$cmd" ]]; then
+			echo "ERROR: $(basename "$stage") provides cmd:$cmd but has no bin/$cmd" >&2
+			exit 1
+		fi
+	done
+done
+if [[ ! -e "$STAGE_RT/lib/$(readlink "$STAGE_DEV/develop/lib/libarchive.so" | sed 's|^\.\./\.\./lib/||')" ]]; then
+	echo "ERROR: develop/lib/libarchive.so does not point at the shipped library" >&2
+	exit 1
+fi
+for h in archive.h archive_entry.h; do
+	[[ -s "$STAGE_DEV/develop/headers/$h" ]] || { echo "ERROR: missing header $h" >&2; exit 1; }
+done
 
 mkdir -p "$OUT_DIR"
 rm -f "$OUT_RT" "$OUT_TOOLS" "$OUT_DEV"
