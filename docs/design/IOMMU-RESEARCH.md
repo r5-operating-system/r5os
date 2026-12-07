@@ -177,4 +177,24 @@ Asked and answered on 7 Dec 2026, in three rounds of the question dialog.
 4. One stick that checks: the IOMMU on, no faults in the event log, NVMe, USB, Wi-Fi, sound and the card reader working, the panel and HDMI (the rIOMMU handshake changes display programming, #4719), restart and power off clean.
 5. Open one issue per driver that must move to translation, linked to #4719, with Wi-Fi marked first: GPU (`radeon_hd`/`r5gpu`), NVMe and `mmc_disk` (`DMAResource`), SATA (`ahci`), USB (`xhci` + stack), HD Audio (`hda`), Wi-Fi and network (compat `bus_dma`), card reader controller (`rtsx`).
 
+### The shared DMA mapping layer (owner, 7 Dec 2026)
+
+Today drivers get DMA addresses three ways and no shared layer covers them (section 1). The owner asked: "We're going to build that, right? (and put it in R5Book)". **Yes.** The plan:
+
+- **One shared kernel DMA mapping layer, in the Haiku shape.** A kernel module (`module_info`, `status_t`, C calls), vendor-neutral, the same module as answer 4. It turns "this memory, for this device" into the address the device must use, and takes that address back when the transfer is done.
+- **Without an IOMMU, or in pass-through, it returns the physical address**, exactly as today. With translation on for that device, it returns a device address from the IOMMU.
+- **A driver keeps its API.** The layer sits under the existing paths, so round 1 does not rewrite drivers:
+  - `DMAResource` already knows its `device_node`; its `TranslateNext` gets its vectors from the layer. NVMe and `mmc_disk` follow without changes.
+  - compat `bus_dma` already knows its `device_t`; `bus_dmamap_load` and `bus_dmamem_alloc` get their addresses from the layer instead of `vtophys()`. All FreeBSD-compat network and Wi-Fi drivers follow without changes.
+  - `get_memory_map()` and `get_memory_map_etc()` **stay as they are** (answer 9 below). They do not know which device the address is for, and they are also used for things that are not DMA, so they keep returning physical addresses. Drivers that call them directly for DMA (GPU, USB, HD Audio, SATA, the card reader controller) get a **new call that takes the device as well**, and move to it one at a time, each with its own issue. Until a driver has moved, its device stays in pass-through, which keeps it working with the IOMMU on.
+- **R5Book page for driver developers:** `docs/r5book/dma-kit.html` (working name), in the Be Book layout of the other kit pages: overview, the calls with their arguments and `status_t` results, "without an IOMMU you get the physical address", how to move a driver from `get_memory_map()`, and what pass-through means. Linked from `index.html` and `class-index.html`. The call is also described in `docs/KERNEL.md`.
+- **Rounds:**
+  - **Round 1** (with the AMD-Vi pass-through module): the layer's header and module, the pass-through path only (it returns physical addresses), `DMAResource` and compat `bus_dma` routed through it, the new device-aware call, and the R5Book page. With every device in pass-through, nothing a user sees changes; the boot checks of round 1 prove the routing did not break NVMe, the card reader, Wi-Fi or network.
+  - **Round 2:** translation behind the same calls, switched on first for Wi-Fi (answer 3).
+  - **Later rounds:** each direct `get_memory_map()` driver moves to the new call, one issue each (answer 8a), the GPU last because of the GART contract.
+
+| # | Question | Answer |
+|---|---|---|
+| 9 | How do drivers that call `get_memory_map()` directly join the layer? | **A new call that takes the device** (recommended). `get_memory_map()` keeps returning physical addresses; those drivers stay in pass-through until each moves, one issue per driver. |
+
 Not decided yet, for later rounds: when the GPU moves to translation (it changes the fixed GART contract), and the VT-d build on the X1.
