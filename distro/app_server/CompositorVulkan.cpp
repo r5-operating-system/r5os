@@ -1039,6 +1039,45 @@ Compositor::_AllocateBuffer(uint32 width, uint32 height, bool withMemory)
 }
 
 
+/*!	7 Dec 2026 (Skia CPU): the budget test of _AllocateBuffer() for a back
+	buffer, made atomic so two windows cannot both pass it. A back buffer
+	is never a reason to evict another window's buffer: without room the
+	window is single buffered, as before.
+*/
+bool
+Compositor::ReserveBackBytes(uint64 bytes)
+{
+	int64 total = atomic_get64(&gCompositorTotalWindowBytes);
+	while (true) {
+		if ((uint64)total + bytes > fBudget) {
+			static int32 sRefusedLogged = 0;
+			if (atomic_test_and_set(&sRefusedLogged, 1, 0) == 0) {
+				log_line("window back buffer of %" B_PRIu64 " KB over the "
+					"window memory budget: single buffered", bytes / 1024);
+			}
+			return false;
+		}
+		int64 seen = atomic_test_and_set64(&gCompositorTotalWindowBytes,
+			total + (int64)bytes, total);
+		if (seen == total)
+			break;
+		total = seen;
+	}
+	atomic_add64((int64*)&fWindowBytes, bytes);
+	atomic_add64((int64*)&fBackBytes, bytes);
+	return true;
+}
+
+
+void
+Compositor::ReturnBackBytes(uint64 bytes)
+{
+	atomic_add64((int64*)&fWindowBytes, -(int64)bytes);
+	atomic_add64((int64*)&fBackBytes, -(int64)bytes);
+	atomic_add64(&gCompositorTotalWindowBytes, -(int64)bytes);
+}
+
+
 void
 Compositor::_FreeBuffer(WindowBuffer* buffer, uint64 vulkanBuffer,
 	uint64 vulkanMemory)

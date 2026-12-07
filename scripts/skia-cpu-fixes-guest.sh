@@ -16,6 +16,42 @@ sleep 20
 say "draw: $(grep -o 'gpu draw[^,]*' /var/log/syslog | sort | uniq -c \
 	| head -5 | tr '\n' ' ')"
 
+memory() {
+	grep -o 'window memory [0-9]* MB, of which back buffers [0-9]* MB' \
+		/var/log/syslog | tail -1
+}
+
+# Many windows opened, resized and closed: the back buffers are made and
+# freed with them (the destructor path of QEMU run 1, the window memory
+# budget). app_server must still run, and the memory must come back.
+say "memory before: $(memory)"
+STYLED=application/x-vnd.Haiku-StyledEdit
+n=0
+while [ $n -lt 12 ]; do
+	/boot/system/apps/StyledEdit > /dev/null 2>&1 &
+	i=0
+	while [ $i -lt 20 ]; do
+		hey $STYLED get Frame of Window 0 > /dev/null 2>&1 && break
+		sleep 1
+		i=$((i + 1))
+	done
+	hey $STYLED set Frame of Window 0 to "BRect(60,60,700,500)" \
+		> /dev/null 2>&1
+	sleep 1
+	hey $STYLED set Frame of Window 0 to "BRect(80,80,1100,740)" \
+		> /dev/null 2>&1
+	sleep 1
+	hey $STYLED set Frame of Window 0 to "BRect(120,120,400,300)" \
+		> /dev/null 2>&1
+	sleep 1
+	hey $STYLED quit > /dev/null 2>&1
+	sleep 2
+	n=$((n + 1))
+done
+sleep 12
+say "churn: $n windows, app_server $(ps | grep -c '/app_server'), crashes $(grep -c 'entered the debugger' /var/log/syslog)"
+say "memory after: $(memory)"
+
 # About R5: its header animates for about 7 s
 open_about() {
 	for app in /boot/system/apps/Settings /boot/system/preferences/Settings; do
@@ -51,4 +87,5 @@ sleep 15
 say "menu"
 say "scroll"
 say "syslog: $(grep -c -i 'debug_server\|crash' /var/log/syslog)"
+say "memory end: $(memory)"
 say done

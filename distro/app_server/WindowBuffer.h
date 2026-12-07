@@ -89,7 +89,10 @@ private:
 */
 class WindowBackBuffer : public BReferenceable {
 public:
-	static	WindowBackBuffer*	Create(uint32 width, uint32 height);
+	// NULL without memory or over the window memory budget
+	// (Compositor::ReserveBackBytes())
+	static	WindowBackBuffer*	Create(Compositor* owner, uint32 width,
+									uint32 height);
 	virtual						~WindowBackBuffer();
 
 			void*				Bits() const { return fBits; }
@@ -98,9 +101,11 @@ public:
 			uint32				BytesPerRow() const { return fWidth * 4; }
 
 private:
-								WindowBackBuffer(void* bits, uint32 width,
+								WindowBackBuffer(Compositor* owner,
+									void* bits, uint32 width,
 									uint32 height);
 
+			Compositor*			fOwner;
 			void*				fBits;
 			uint32				fWidth;
 			uint32				fHeight;

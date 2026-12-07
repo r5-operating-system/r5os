@@ -259,26 +259,27 @@ WindowHWInterface::SetBuffer(WindowBuffer* buffer, int32 left, int32 top)
 		// and takes the old back buffer's newer pixels where both overlap
 		// on screen (Compositor::ClippingChanged(): an update that has not
 		// ended was not copied yet). Without memory for it the window draws
-		// into the buffer as before. A window that loses its buffer (hidden,
-		// evicted) keeps its back buffer: Painter is not told about a NULL
-		// buffer and keeps drawing where it was attached.
+		// into the buffer as before, also when the back buffer would pass
+		// the window memory budget (it counts there, as the buffer does).
+		// A window that loses its buffer (hidden, evicted, a reset) loses
+		// its back buffer too, so an eviction frees both. Nothing writes
+		// into it after that: a window without a buffer has no drawable
+		// region (Window::_ClipToBuffer()), which already protects the
+		// freed buffer from Painter, which is not told about a NULL buffer;
+		// a raster surface holds its own reference until
+		// SkiaDrawingEngine::ReleaseBuffer(), which the eviction calls.
 		BReference<WindowBackBuffer> back;
-		if (buffer == NULL)
-			back = fBack;
 		if (buffer != NULL && buffer->Bits() != NULL) {
 			if (buffer == oldBuffer)
 				back = fBack;
 			else {
-				back.SetTo(WindowBackBuffer::Create(buffer->Width(),
-					buffer->Height()), true);
+				back.SetTo(WindowBackBuffer::Create(fCompositor,
+					buffer->Width(), buffer->Height()), true);
 			}
 			if (back.IsSet() && buffer != oldBuffer) {
 				memcpy(back->Bits(), buffer->Bits(),
 					(size_t)buffer->BytesPerRow() * buffer->Height());
-				// the old back buffer's place is known only while the old
-				// buffer is set (SetBuffer(NULL, 0, 0) keeps the back buffer)
-				WindowBackBuffer* oldBack = oldBuffer != NULL
-					? fBack.Get() : NULL;
+				WindowBackBuffer* oldBack = fBack.Get();
 				int32 overlapLeft = max_c(left, oldLeft);
 				int32 overlapTop = max_c(top, oldTop);
 				int32 overlapRight = oldBack == NULL ? overlapLeft - 1
@@ -312,13 +313,11 @@ WindowHWInterface::SetBuffer(WindowBuffer* buffer, int32 left, int32 top)
 		fTop = top;
 		fShowLock.Unlock();
 		fView.SetTo(buffer, left, top);
-		if (buffer != NULL) {
-			if (fBack.IsSet()) {
-				fBackView.SetTo(fBack->Bits(), fBack->Width(),
-					fBack->Height(), left, top);
-			} else
-				fBackView.SetTo(NULL, 0, 0, 0, 0);
-		}
+		if (fBack.IsSet()) {
+			fBackView.SetTo(fBack->Bits(), fBack->Width(), fBack->Height(),
+				left, top);
+		} else
+			fBackView.SetTo(NULL, 0, 0, 0, 0);
 		WriteUnlock();
 	}
 

@@ -92,26 +92,30 @@ WindowBuffer::IsShown() const
 
 
 /*static*/ WindowBackBuffer*
-WindowBackBuffer::Create(uint32 width, uint32 height)
+WindowBackBuffer::Create(Compositor* owner, uint32 width, uint32 height)
 {
-	if (width == 0 || height == 0)
+	if (owner == NULL || width == 0 || height == 0)
 		return NULL;
 	size_t bytes = (size_t)width * height * 4;
 	if (bytes / 4 / height != width)
 		return NULL;
-	void* bits = malloc(bytes);
-	if (bits == NULL)
+	if (!owner->ReserveBackBytes(bytes))
 		return NULL;
-	WindowBackBuffer* back = new(std::nothrow) WindowBackBuffer(bits, width,
-		height);
-	if (back == NULL)
+	void* bits = malloc(bytes);
+	WindowBackBuffer* back = bits == NULL ? NULL
+		: new(std::nothrow) WindowBackBuffer(owner, bits, width, height);
+	if (back == NULL) {
 		free(bits);
+		owner->ReturnBackBytes(bytes);
+	}
 	return back;
 }
 
 
-WindowBackBuffer::WindowBackBuffer(void* bits, uint32 width, uint32 height)
+WindowBackBuffer::WindowBackBuffer(Compositor* owner, void* bits,
+	uint32 width, uint32 height)
 	:
+	fOwner(owner),
 	fBits(bits),
 	fWidth(width),
 	fHeight(height)
@@ -122,6 +126,7 @@ WindowBackBuffer::WindowBackBuffer(void* bits, uint32 width, uint32 height)
 WindowBackBuffer::~WindowBackBuffer()
 {
 	free(fBits);
+	fOwner->ReturnBackBytes((uint64)fWidth * fHeight * 4);
 }
 
 

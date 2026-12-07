@@ -366,7 +366,8 @@ def main():
                      "> /boot/home/stabtest.txt 2>&1 &\n")
     with open(os.path.join(stage, "radeon_hd"), "w", newline="\n") as handle:
         handle.write(os.environ.get(
-            "SKIA_RADEON", "gpu_draw true;gpu_compositor_lavapipe true")
+            "SKIA_RADEON",
+            "gpu_draw true;gpu_compositor_lavapipe true;gpu_debug true")
             .replace(";", "\n") + "\n")
     with open(os.path.join(stage, "scroll-test.docx"), "wb") as handle:
         handle.write(test_document())
@@ -454,6 +455,7 @@ def main():
                 elif line.endswith("stab: scroll"):
                     scroll_test(run, report)
                 elif "stab: draw:" in line or "stab: writan:" in line \
+                        or "stab: churn:" in line or "stab: memory" in line \
                         or "stab: syslog:" in line or "KERN" in line \
                         or "PANIC" in line:
                     report.append(line[line.index("stab:"):]
