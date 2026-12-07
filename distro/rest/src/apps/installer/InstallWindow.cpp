@@ -224,7 +224,6 @@ InstallWindow::InstallWindow()
 		.End();
 
 	fWorker = new WorkerThread(BMessenger(this));
-	fWorker->Run();
 
 	BDiskDeviceRoster().StartWatching(BMessenger(this),
 		B_DEVICE_REQUEST_DEVICE_LIST);
