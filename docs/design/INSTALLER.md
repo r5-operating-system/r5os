@@ -205,3 +205,10 @@ Chosen after a look at the installers of Windows, macOS, FreeBSD, OpenBSD, Fedor
 | T16 | "What comes along" row on screen 1 | Left out; it is in the overview |
 
 Where this changes section 4: the progress shows only the bar and the time left (T15), and screen 1 has no "comes along" row (T16).
+
+## 11. The installing screen (owner, 7 Dec 2026)
+
+- The bar and the time left move to the bottom, above the "keep the power cable in" note.
+- The wave pebble stands large in the middle and pulses as the start splash does: from fully visible to 55 % and back, a cosine of 1.6 s, without scaling (`distro/app_server/CompositorAnimations.cpp:31-34`, `_SplashLayers()`; the splash layer keeps `animScale` 1.0). Only with the GPU mode and `B_WINDOW_ANIMATIONS` on; otherwise it stands still.
+- How: the splash pulse lives in the compositor and is not a call a program can use. The installer draws the pebble itself (`BIconView`'s bitmap with `B_OP_ALPHA` and a constant alpha) and steps the alpha with a `BMessageRunner`. The same numbers are used; if a second program wants a pulse, it becomes a shared call in `libr5ui` then, not now.
+- Other animations may come later; this one first.
