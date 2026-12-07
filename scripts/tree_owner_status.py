@@ -26,6 +26,10 @@ import subprocess
 import sys
 
 
+# The digest of a path recorded as gone (a tracked file an apply deleted).
+GONE = "-"
+
+
 def changed_paths():
 	out = subprocess.run(["git", "status", "--porcelain=v1", "-z", "-uall"],
 		check=True, capture_output=True).stdout
@@ -69,6 +73,11 @@ def seal(state):
 		for path in sorted(paths):
 			if usable(path):
 				o.write(f"{sha1(path)}\t{os.stat(path).st_mtime_ns}\t{path}\n")
+			elif path and "\t" not in path and "\n" not in path \
+					and not os.path.lexists(path):
+				# A tracked file an apply removed: recorded as gone, so
+				# check does not take the deletion for a change from outside.
+				o.write(f"{GONE}\t0\t{path}\n")
 	os.replace(out + ".tmp", out)
 
 
@@ -80,7 +89,10 @@ def check(state):
 			recorded[path] = digest
 	foreign = []
 	for path, digest in recorded.items():
-		if not usable(path) or sha1(path) != digest:
+		if digest == GONE:
+			if os.path.lexists(path):
+				foreign.append(path)
+		elif not usable(path) or sha1(path) != digest:
 			foreign.append(path)
 	for path in changed_paths():
 		if path not in recorded:
