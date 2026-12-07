@@ -180,3 +180,28 @@ Nothing goes into `libbe`.
 - What the `input_server` replicant shows (keymap or only input methods).
 - net_server's settings file for Wi-Fi and where it keeps the password.
 - The slide between screens (answer 23) has no shared call for a view inside one window; decide in step 2.
+
+## 10. Texts (owner, 7 Dec 2026)
+
+Chosen after a look at the installers of Windows, macOS, FreeBSD, OpenBSD, Fedora, Ubuntu and elementary OS (titles as questions, nouns or instructions; the consequence in the erase choice; no technical names such as Ubuntu's "Windows Boot Manager"; "(Advanced)" for the expert path). The texts are English and translated through the catalogs.
+
+| # | Topic | Choice |
+|---|---|---|
+| T1 | Screen titles | Instructions (as macOS and Windows 24H2) |
+| T2 | Erase choice | "Erase disk and install R5" |
+| T3 | Expert choice | "Choose a partition myself (advanced)" |
+| T4 | Windows choice | "Install next to Windows" |
+| T5 | The titles | "Choose how to install" · "Choose a disk" · "Create your account" · "Check and install" |
+| T6 | Forward button | "Next" |
+| T7 | Full product name | Window title ("Install R5 Operating System"), installing ("Installing R5 Operating System") and done ("R5 Operating System is installed"); "R5" everywhere else |
+| T8 | Case | Sentence case: only the first letter |
+| T9 | Erase alert | A consent as Windows does: a tick "I understand that everything on Internal disk will be erased."; the red "Erase and install" works only when ticked |
+| T10 | Backup tick | "I have a backup of my files" |
+| T11 | Done | "Remove the installation media" |
+| T12 | Failure tone | Calm and honest: "R5 couldn't be installed", what happened in one sentence, what it means for the disk and the stick, what to do; the technical line small below |
+| T13 | Where the ticks go | Backup tick on "Check and install"; the consent tick in the alert after Install |
+| T14 | Account fields | "Your name" · "Username" · "Password" · "Confirm password" |
+| T15 | While installing | No step list: only the bar with the time left (as macOS); replaces the five step lines |
+| T16 | "What comes along" row on screen 1 | Left out; it is in the overview |
+
+Where this changes section 4: the progress shows only the bar and the time left (T15), and screen 1 has no "comes along" row (T16).
