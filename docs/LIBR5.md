@@ -22,6 +22,7 @@ The R5Book (`docs/r5book/index.html`) shows each part with a picture, what it is
 | `libr5doc.so` | `<document/Document.h>` and the other headers in `headers/os/document` | `distro/doc` | The Document Kit (`namespace BDocumentKit`): a text document with sections, paragraphs and runs, edits with unlimited undo, and R5's base format for documents in the Translation Kit (`R5_DOCUMENT_FORMAT`). R5's own, MIT; it uses ICU for word counts. Both images, because the plain-text translator of the minimum image links it. Writan and the plain-text, RTF, ODT and DOCX translators use it. See "Document Kit" below |
 | `libr5spell.so` | `<R5Spelling.h>` | `distro/spelling` | The Spelling Kit (`namespace BSpellingKit`): `BSpellChecker` (check a word, suggestions, the next misspelt word in a text, the menu items of a spelling menu), `BHyphenator` (where a word may be broken), the personal dictionary and the wavy underline. R5's own, MIT, from the documented Hunspell and TeX pattern formats; the dictionaries are data in the haiku package. Both images. Writan uses it. See "Spelling Kit" below |
 | `libr5security.so` | `<R5Security.h>` | `distro/security` | The Security Kit (`namespace BSecurityKit`): `BSecureBuffer` (secret memory wiped on clear/free), `BRandom` (cryptographic random bytes), `BPasswordHash` (Argon2id key derivation and PHC password hashes), and `BSealedData` (XChaCha20-Poly1305 authenticated encryption in the `R5SD` format). R5's own C++ wrapper (MIT) over unmodified Monocypher 4.0.2 (CC0-1.0). Both images. See "Security Kit" below |
+| `libr5archive.so` | `<R5Archive.h>` | `distro/archive` | The Archive Kit (`namespace BArchiveKit`): `BArchive` and `BArchiveEntry` (read an archive), `BArchiveWriter` (make one), `BArchiveRoster` (the installed formats and the choices of Settings, Archives), and `r5_archive_mount()` (open an archive as a read-only folder). Formats are add-ons in `add-ons/ArchiveReaders`; zip is the first. R5's own, MIT. Both images. It links `libr5admin.so` for the mount request. See "Archive Kit" below |
 
 `scripts/apply-icons.py` and `scripts/apply-r5ui.py` copy the sources into the Haiku tree, copy the header to `headers/os/interface/`, and add the library to the regular image and the minimum image. On a running system the files are `/system/lib/libr5icons.so` and `/system/lib/libr5ui.so`. The soname is the file name, with no version suffix, the same way `libbe.so` is named.
 
@@ -607,6 +608,33 @@ Application Example :
 ```
 
 `scripts/apply-writan.py` copies `distro/spelling` to `src/libs/r5spell`, the header to `headers/os/interface`, the data to `data/r5`, and adds the library to both images. Private data pointers and reserved slots, as the other kits. The engine is tested on a build host with `distro/spelling/tests` (`spelltest`). R5Book: `spelling-kit.html`.
+
+## Archive Kit
+
+`libr5archive.so` (`namespace BArchiveKit`, header `<R5Archive.h>`, source `distro/archive`; added 7 Dec 2026, Tracker 2027 step 6, `docs/design/TRACKER-2027.md` section 3a) reads and writes archives for any program. R5's own code, MIT. It links `libbe` and `libr5admin.so`.
+
+A format is an add-on in `add-ons/ArchiveReaders`, found in every add-ons directory (`BPathFinder`) the way `BTranslatorRoster` finds translators, so an add-on in `~/config/non-packaged/add-ons/ArchiveReaders` is found too. The add-on exports `BArchiveAddOn* instantiate_archive_add_on()` and implements `BArchiveAddOn` (`CountFormats()`, `GetFormatInfo()`, `Identify()` with a score from 0 to 1 like a translator, `NewReader()`, `NewWriter()`), `BArchiveReader` and `BArchiveWriterAddOn`. Options for a writer are a `BMessage`: `"level"` (int32, `B_ARCHIVE_LEVEL_FAST`, `_NORMAL`, `_MAXIMUM`) and `"solid"` (bool), each only when the format lists the option in `archive_format_info::options`.
+
+| Call or class | What it does |
+|---|---|
+| `BArchive(ref)`, `BArchive(path)`, `SetTo(BPositionIO*)` | Opens an archive with the add-on that scores highest. `InitCheck()`, `FormatName()`, `CountEntries()`, `GetNextEntry()`, `Rewind()`, `GetEntryAt()`, `FindEntry(path)`. The kit itself, whatever the add-on says, refuses an entry whose path starts with `/` or holds `..`, and a link to an absolute path or out of the archive: `GetEntryAt()` returns `B_NOT_ALLOWED` for it and `GetNextEntry()` skips it, so nothing that unpacks entries writes outside its folder |
+| `BArchiveEntry` | One entry: `Path()` (relative, never `..` or a leading `/`), `Name()`, `IsFile()`, `IsDirectory()`, `IsSymLink()`, `Permissions()`, `Size()`, `ModificationTime()`, `GetData(BPositionIO**)` (the unpacked data; the caller deletes it), `ReadLink()` |
+| `BArchiveWriter(directory, name, format, options)`, `(path, …)`, `(BPositionIO*, …)` | Makes an archive. `AddEntry(BEntry, pathInArchive)` adds a file, a link or a folder with what is in it; `AddData()`, `AddDirectory()`, then `Finish()`. A writer deleted before `Finish()` removes the file it made. Options a program leaves out come from Settings |
+| `BArchiveRoster::Default()` | `CountFormats()`, `GetFormatInfo()`, `FindFormat(name)`, `Identify(ref)`; the choices of Settings, Archives per format: `OpensAsFolder()`, `Level()`, `Solid()` and their setters, `GetDefaultOptions()`, `GetSettings()` and `SetSettings()` (all at once). Stored in `~/config/settings/r5/archives` |
+| `r5_archive_mount(ref, &volume)` | Asks the mount_server, through its admin port (`r5_admin_send()`), to mount the archive read-only with archivefs. The server mounts only when the sender may read the file, the files in the volume are the sender's and closed to others, and it mounts under `/boot/system/var/r5-archives`, so Tracker shows no desktop icon. The same archive for the same person gives the same volume |
+| `r5_archive_release(volume)` | The volume is no longer shown; the mount_server unmounts it as soon as no file in it is open (it tries every 3 seconds), and also when the program that asked has quit |
+| `r5_archive_is_volume(volume)`, `r5_archive_volume_source(volume, &ref)` | Whether a volume is an archive, and which archive it shows |
+
+The zip add-on (`ZipArchive`, `distro/archive/add-ons/zip`) reads and writes zip with miniz 3.0.2 (`distro/third_party/miniz`, MIT, the same `libminiz.a` as the ODT and DOCX translators). It keeps Unix permissions and links. miniz checks the central directory against the file; the add-on refuses more than 100000 entries, never unpacks past the size an entry declares, and refuses an entry larger than 32 MB that would leave less than 512 MB free for its temporary file. archivefs (`distro/archive/archivefs`) is a userlandfs module with Haiku's file system interface, in the package `archivefs`; it reads entries with this kit, so every format an add-on reads opens as a folder. The mount_server mounts it as `archivefs:<uid>`, a userlandfs server of its own per person, and the module gives up uid 0 for the person's uid, gid and groups before it opens the archive: an archive is never parsed as root. Everything in the volume is the person's and closed to others (folders 0700, files 0600, 0700 when they run; the volume refuses every write, and a copy dragged out can be changed), by a path or by an `entry_ref`.
+
+```
+Application Example :
+	Example.cpp
+	: be libr5archive.so [ TargetLibstdc++ ]
+	;
+```
+
+`scripts/apply-archive.py` copies `distro/archive` to `src/libs/r5archive`, `src/add-ons/archive` and `src/add-ons/kernel/file_systems/archivefs`, the header to `headers/os/storage`, and adds the library to both images. R5Book: `archive-kit.html`.
 
 ## Account picture
 

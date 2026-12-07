@@ -26,6 +26,12 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 		SharedLibrary $(libtracker) :
 			AttributeStream.cpp
 			AttributesView.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+			# a zip as a read-only folder (TRACKER-2027.md, 3a)
+			ArchiveFolders.cpp
+# SPDX-SnippetEnd
 			AutoMounterSettings.cpp
 			BackgroundImage.cpp
 			Bitmaps.cpp
@@ -122,6 +128,8 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 # SPDX-License-Identifier: MIT
 			# thumbnails (r5_file_thumbnail_bitmap(), docs/ICONS.md)
 			libr5icons.so
+			# the Archive Kit (R5Archive.h), for zips as folders
+			libr5archive.so
 # SPDX-SnippetEnd
 			[ TargetLibstdc++ ] [ TargetLibsupc++ ]
 			[ MultiArchDefaultGristFiles libcolumnlistview.a ]
@@ -136,6 +144,11 @@ DoCatalogs libtracker.so :
 	x-vnd.Haiku-libtracker
 	:
 	Tracker.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	ArchiveFolders.cpp
+# SPDX-SnippetEnd
 	AttributesView.cpp
 	AutoMounterSettings.cpp
 	ContainerWindow.cpp

@@ -118,6 +118,11 @@ namespace BPrivate {
 // SPDX-SnippetEnd
 #include "TrackerString.h"
 #include "TrashWatcher.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "ArchiveFolders.h"
+// SPDX-SnippetEnd
 #include "VirtualDirectoryWindow.h"
 
 
@@ -543,6 +548,34 @@ TTracker::MessageReceived(BMessage* message)
 		case kGetInfo:
 			OpenInfoWindows(message);
 			break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kArchiveWindowGone:
+		{
+			// The last window on an archive is gone: let the mount server
+			// unmount it once no file in it is open (TRACKER-2027.md, 3a).
+			int32 device;
+			void* closing = NULL;
+			if (message->FindInt32("device", &device) != B_OK)
+				break;
+			message->FindPointer("window", &closing);
+			bool shown = false;
+			AutoLock<WindowList> lock(&fWindowList);
+			int32 count = fWindowList.CountItems();
+			for (int32 i = 0; i < count && !shown; i++) {
+				BContainerWindow* window = dynamic_cast<BContainerWindow*>(
+					fWindowList.ItemAt(i));
+				if (window == NULL || window == closing
+					|| window->TargetModel() == NULL)
+					continue;
+				shown = window->TargetModel()->NodeRef()->device == device;
+			}
+			if (!shown)
+				ReleaseArchiveVolume(device);
+			break;
+		}
+// SPDX-SnippetEnd
 
 		case kMoveSelectionToTrash:
 			MoveRefsToTrash(message);
@@ -1122,6 +1155,17 @@ TTracker::OpenRef(const entry_ref* ref, const node_ref* nodeToClose,
 		delete model;
 		if (nodeToClose)
 			CloseParentWaitingForChildSoon(ref, nodeToClose);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	} else if (selector == kOpen
+		&& OpenArchiveAsFolder(model->EntryRef(), model->MimeType())) {
+		// A zip opens as a read-only folder (TRACKER-2027.md, 3a), before
+		// its preferred program, as a package file does; Open with still
+		// lists Expander. A double-click bundles the window it came from
+		// ("TrackerViewToken"), which only a program being launched uses.
+		delete model;
+// SPDX-SnippetEnd
 	} else {
 		delete model;
 		// run Launch in a separate thread and close parent if successful

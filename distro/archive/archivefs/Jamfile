@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+# archivefs: an archive as a read-only folder, a userlandfs module with
+# Haiku's file system interface on the Archive Kit (R5Archive.h).
+# scripts/apply-archive.py copies this folder to
+# src/add-ons/kernel/file_systems/archivefs; the package is archivefs.hpkg.
+SubDir HAIKU_TOP src add-ons kernel file_systems archivefs ;
+
+local userlandFSTop = [ FDirName $(HAIKU_TOP) src add-ons kernel file_systems
+	userlandfs ] ;
+local userlandFSIncludes = [ PrivateHeaders userlandfs ] ;
+
+SubDirSysHdrs [ FDirName $(userlandFSIncludes) ] ;
+SubDirHdrs [ FDirName $(userlandFSIncludes) private ] ;
+SubDirHdrs [ FDirName $(userlandFSIncludes) shared ] ;
+SubDirHdrs [ FDirName $(userlandFSTop) server ] ;
+SubDirHdrs [ FDirName $(HAIKU_TOP) src libs r5archive ] ;
+
+UsePrivateKernelHeaders ;
+UsePrivateHeaders libroot shared ;
+
+# caller.cpp reads the request the way the server's own code does.
+ObjectDefines caller.cpp : USER=1 BUILDING_USERLAND_FS_SERVER=1 ;
+
+SubDirC++Flags -D_IMPEXP_KERNEL= ;
+
+Addon archivefs :
+	archivefs.cpp
+	caller.cpp
+	: libuserlandfs_haiku_kernel.so <nogrist>userlandfs_server libr5archive.so
+	be [ TargetLibstdc++ ]
+;

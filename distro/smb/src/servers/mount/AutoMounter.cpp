@@ -52,6 +52,11 @@
 
 #include <NetworkNotifications.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "ArchiveMounts.h"
+// SPDX-SnippetEnd
 #include "MountServer.h"
 #include "NetworkShares.h"
 
@@ -615,6 +620,13 @@ AutoMounter::AutoMounter()
 	fRemovableMode(kAllVolumes),
 	fEjectWhenUnmounting(true),
 	fNetworkShares(NULL)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	,
+	fArchiveMounts(NULL),
+	fAdminPort(-1)
+	// SPDX-SnippetEnd
 {
 	set_thread_priority(Thread(), B_LOW_PRIORITY);
 
@@ -645,6 +657,14 @@ AutoMounter::~AutoMounter()
 	stop_watching_network(this);
 
 	delete fNetworkShares;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fAdminPort >= 0)
+		r5_admin_port_stop(fAdminPort);
+	delete fArchiveMounts;
+	// SPDX-SnippetEnd
 }
 
 
@@ -662,6 +682,16 @@ AutoMounter::ReadyToRun()
 	// person on screen (see r5_is_personal_volume()).
 	_WatchSessions();
 	_UpdateVolumeOwners();
+
+	// Archives as read-only folders (archivefs): requests come on the admin
+	// port, where the kernel names who asks.
+	fArchiveMounts = new(std::nothrow) ArchiveMounts;
+	if (fArchiveMounts != NULL) {
+		if (r5_admin_port_start("mount_server admin", &_AdminRequest, this,
+				&fAdminPort) != B_OK) {
+			fAdminPort = -1;
+		}
+	}
 	// SPDX-SnippetEnd
 
 	// The shares do not hold up anyone: they are mounted when they can be,
@@ -677,6 +707,13 @@ AutoMounter::ReadyToRun()
 void
 AutoMounter::MessageReceived(BMessage* message)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fAdminPort >= 0 && r5_admin_port_reply(message, fAdminPort))
+		return;
+	// SPDX-SnippetEnd
+
 	if (fNetworkShares != NULL && fNetworkShares->HandleMessage(message))
 		return;
 
@@ -974,6 +1011,23 @@ AutoMounter::_UpdateVolumeOwners()
 
 	R5OwnerVisitor visitor(uid, gid, signedIn, count);
 	BDiskDeviceRoster().VisitEachMountedPartition(&visitor);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*static*/ void
+AutoMounter::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
+	BMessage* reply, void* cookie)
+{
+	AutoMounter* self = (AutoMounter*)cookie;
+	if (self->fArchiveMounts == NULL) {
+		reply->AddInt32("error", B_NO_INIT);
+		return;
+	}
+	self->fArchiveMounts->HandleRequest(request, sender, reply);
 }
 // SPDX-SnippetEnd
 

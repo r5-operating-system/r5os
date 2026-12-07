@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+# The zip add-on of the Archive Kit (R5Archive.h): reads and writes zip
+# archives with miniz (MIT, src/libs/miniz), the same static library as the
+# ODT and DOCX translators; miniz_r5.h there sets the Unix mode of an entry.
+# It goes in add-ons/ArchiveReaders. scripts/apply-archive.py copies this
+# folder to src/add-ons/archive/zip.
+SubDir HAIKU_TOP src add-ons archive zip ;
+
+SubDirHdrs [ FDirName $(HAIKU_TOP) src libs miniz ] ;
+SubDirHdrs [ FDirName $(HAIKU_TOP) src libs r5archive ] ;
+
+Addon ZipArchive :
+	ZipArchive.cpp
+	: be libr5archive.so libminiz.a [ TargetLibstdc++ ]
+	;
