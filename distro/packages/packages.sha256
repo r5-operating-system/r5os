@@ -39,3 +39,4 @@ vulkan_tools-1.4.367-1-x86_64.hpkg	7abe2fa899c79ab59f97ed15897fd2a100b4ae2fa4c76
 vulkanteapot-1.0.0-1-x86_64.hpkg	edd1b7e05275738700588cb67b7047253d511f976299a1aaeb660af0ab37c99e	base
 vbox_additions-7.2.22-2-x86_64.tar.xz	5490eda11b31b9fe128b72ab2054ee516ff188892911bb069133c133fdf2efb7	vbox
 VirtualBox-7.2.22.tar.bz2	440a2b3eeb46e7e992961b70ef24f43e95b3c99fa2ab30aac20b963ef9e91ad7	vbox
+pdfium_devel-8206.0-1-x86_64.hpkg	c76678d9c2a666cc17d9759c33573b6f506fdb1c6be31a6b13caa5fe36e20be0	pdfium

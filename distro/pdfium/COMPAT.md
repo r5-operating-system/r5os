@@ -17,7 +17,8 @@ Abseil, `pdfium-*` PDFium.
 | root `BUILD.gn` | names test targets (`//third_party/test_fonts`, `//third_party/simdutf`) that R5 does not fetch | empty targets written by `build-pdfium.sh` (`stub`); `--root-target=//:pdfium` builds only the library |
 | toolchain | Chromium has no Haiku toolchain | `gn/toolchain/BUILD.gn` (`//build/toolchain/r5:x64`): Chromium's `gcc_toolchain` with Haiku's cross-tools, `target_os="linux"` |
 | ICU | Chromium's ICU is 300 MB and the image has ICU 74 | `gn/icu/BUILD.gn`: the build package's headers, `USE_SYSTEM_ICUUC`; the translator links `libicuuc.so` |
-| FreeType | Chromium's system FreeType goes through pkg-config, which WSL lacks for Haiku | `gn/freetype/BUILD.gn`: the build package's headers; the translator links `libfreetype.so` |
+| FreeType | Chromium's system FreeType goes through pkg-config, which WSL lacks for Haiku | `build-pdfium.sh` writes a small `pkg-config` that answers for `freetype2` from the build package; `use_system_freetype=true`, the translator links `libfreetype.so` |
+| `ft_adobe_glyph_list` undefined at the translator link | A GN stub for FreeType (first try) skipped PDFium's `DEFINE_PS_TABLES_DATA`, which only the system-FreeType path sets | Replaced by the pkg-config helper above; the stub is gone |
 | libjpeg-turbo | `core/fxcodec` asks for `//third_party/libjpeg_turbo:libjpeg_headers` even with `use_system_libjpeg` | `gn/libjpeg_turbo/BUILD.gn`: empty targets; headers through `CPATH`, the translator links `libjpeg.so` |
 | zlib, libpng | — | PDFium's own `use_system_zlib` and `use_system_libpng`; headers through `CPATH` |
 | HarfBuzz | PDFium's `DEPS` names HarfBuzz 15.1; R5 already ships 14.2.0 for Writan | `pins.sh` fetches the 14.2.0 release; `gn/harfbuzz/BUILD.gn` builds its single-file `harfbuzz.cc` and `harfbuzz-subset.cc` with PDFium's own defines |
