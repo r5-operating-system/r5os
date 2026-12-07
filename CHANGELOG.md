@@ -10,6 +10,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-07 - Skia CPU: the review findings of #4939
+
+- **Problem:** Gemini's review of Skia CPU (#4939, `docs/reviews/SKIA-CPU-CHECK-2026-12.md` on `r5/skia-cpu-review-2026-12`) found five crash or hang paths, two leaks and two cheap speed items. All nine were checked in the code and are real.
+- **What changed** (`distro/app_server/skia/`, `distro/app_server/Compositor.*`):
+  - Crash or hang: `OnGpu()`, which other windows' threads call (`skia_offscreen_sync()`, `skia_offscreen_lock_source()`), no longer leaves a lost device and no longer locks a target; only the drawing thread does, and `_LeaveLostGpu()` checks again under the lock (1). `fGpu` is read and written as one word, and the waits (`_WaitForTicket()`, `_PauseAndWait()`, `WaitForPendingWork()`) use the device read while the locks were held, so the compositor's move can no longer leave them with NULL (2). A raster surface that fails lets go of the old window buffer before that buffer is freed (3). A desktop whose own move onto the restarted shared device fails no longer abandons that device for the other desktops; the device-wide branch of `_TurnOff()` only acts on the device the others use now (4). When the restart cannot make a new device, the other desktops are told and go to Painter instead of waiting on a dead draw thread (5).
+  - Leaks: `_TurnOff()` lets go of every Skia window's buffer, surface and scratch at once, as the eviction does (6). A window that goes raster because it is larger than the device's images leaves the device: its target is removed, its recorder deleted after the run, and nothing waits for that device any more (7).
+  - Speed: a raster window's scratch surfaces cover only the area drawn and grow when needed, instead of two full-window surfaces per window (8). A gradient on a raster window no longer makes a ramp bitmap, a ramp image and a runtime shader that the C++ blend never reads; the shader is made only when the blend falls back to it (9). The mask and bitmap planes of `render_shader()` are read by the blend, so they stay.
+  - Out of scope: finding 10 (duplicated engine state, `sCpuLock` and `sTypefaceLock`).
+- **Tested (7 Dec 2026, QEMU/KVM, AMD64, 4 CPUs, 1280x800, Lavapipe with Skia CPU, own image copy, deleted afterwards; one whole `build-locked.sh` build):** a lean guest script (owner: keep the run short), about 5 minutes after Sign in.
+  - Resize of the 256-op blocker window twice while its picture drew (6.6 s per picture): window resized, no hang, no crash.
+  - `app_quit_stress` 256 (40 teams, 16 at a time): PASS, 22.9 s, hung 0, stale ServerApps 0, app_server team unchanged.
+  - `window_stress` 60 s, 4 threads: PASS, 1625 windows.
+  - app_server RAM (`listarea` every 10 s): 144 MB after Sign in, 183 MB at the peak of `window_stress`, 179 MB at the end.
+  - No crash in the syslog (the two lines are debug_server's hand-over to the shown desktop at start-up).
+- **Not proven:**
+  - The GPU failure ladder did not run in this boot. `gpu_draw_fail` only fails a Skia run with work, and Skia CPU windows put none on the device, so the switch does nothing there. A second boot with `gpu_draw_raster false` was stopped; the owner accepted the ladder run of #4939 ("gpu draw restart 1: skia cpu", then "gpu draw restarted on skia cpu"). Findings 4 and 5 need two desktops and a failing restart, which QEMU does not give.
+  - The window_stress and `app_quit_stress` 256 numbers are not compared with #4939's (another host load, a 60 s instead of a 120 s window_stress).
+  - RADV: not tested (no GPU in QEMU); the USB stick follows.
+
 ## 2026-12-07 - FAT: names that start with a dot, and no old name in other capitals after a rename or delete (#4949, #4950)
 
 - **Problem (#4949):** the FAT driver refused every name whose only dot is the first character: `.dotfile`, `.DS_Store`, `.Trashes`, `.hidden` could not be created, made as a folder, or renamed to (`Operation not supported`, `Invalid Argument`, `fat: invalid FAT file name`). Windows, macOS and Linux all write these names to FAT as long names.
