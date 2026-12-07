@@ -152,6 +152,15 @@ public:
 			// The coverage image; lcd: with Skia's subpixel geometry from
 			// the Antialiasing tab, for its own subpixel text (Q5).
 			SkSurface*			Scratch(bool lcd = false);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// 7 Dec 2026 (Skia CPU): what was drawn into rect of a scratch
+	// surface, as an image. A raster target wraps the scratch memory (no
+	// copy): use the image before the scratch is drawn into again.
+			sk_sp<SkImage>		ScratchImage(SkSurface* scratch,
+									const SkIRect& rect);
+	// SPDX-SnippetEnd
 			skgpu::graphite::Recorder* Recorder() const
 									{ return fRecorder; }
 			SkiaGpu*			Gpu() const { return fGpu; }

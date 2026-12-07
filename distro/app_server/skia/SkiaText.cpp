@@ -579,8 +579,9 @@ SkiaPainter::DrawString(const char* string, uint32 length, BPoint baseLine,
 			_DrawTextLines(canvas, collector, ink);
 		canvas->restore();
 
-		sk_sp<SkImage> coverage = scratch->makeImageSnapshot(bounds.makeOffset(
-			-fTarget->Left(), -fTarget->Top()));
+		// 7 Dec 2026 (Skia CPU): no copy on a raster target
+		sk_sp<SkImage> coverage = fTarget->ScratchImage(scratch,
+			bounds.makeOffset(-fTarget->Left(), -fTarget->Top()));
 		if (coverage == nullptr)
 			return touched;
 		fTarget->AddPendingBytes(bounds.width(), bounds.height());

@@ -905,6 +905,27 @@ SkiaTarget::FindTexture(const void* id, const uint8* bits, int32 length,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+sk_sp<SkImage>
+SkiaTarget::ScratchImage(SkSurface* scratch, const SkIRect& rect)
+{
+	if (scratch == NULL)
+		return nullptr;
+	if (fRaster) {
+		SkPixmap pixels;
+		SkPixmap subset;
+		if (scratch->peekPixels(&pixels)
+			&& pixels.extractSubset(&subset, rect)) {
+			return SkImages::RasterFromPixmap(subset, nullptr, nullptr);
+		}
+	}
+	return scratch->makeImageSnapshot(rect);
+}
+// SPDX-SnippetEnd
+
+
 /*!	M13 step 1: FillRectVerticalGradient() and _GradientShader() made and
 	uploaded a new image of their colours on every draw. The colours are
 	still computed (cheap); the same colours reuse the uploaded image.
@@ -2343,8 +2364,12 @@ SkiaPainter::_DrawCoverage(const SkRect& deviceBounds, const SkPath* path,
 		canvas->drawPath(*path, paint);
 	canvas->restore();
 
-	sk_sp<SkImage> coverage = scratch->makeImageSnapshot(bounds.makeOffset(
-		-fTarget->Left(), -fTarget->Top()));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sk_sp<SkImage> coverage = fTarget->ScratchImage(scratch,
+		bounds.makeOffset(-fTarget->Left(), -fTarget->Top()));
+	// SPDX-SnippetEnd
 	if (coverage == nullptr)
 		return BRect(0, 0, -1, -1);
 	// SPDX-SnippetBegin
@@ -3675,8 +3700,12 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 		fTarget->Top(), fTarget->Width(), fTarget->Height());
 	if (!ibounds.intersect(surfaceBounds))
 		return touched;
-	sk_sp<SkImage> coverage = fTarget->Scratch()->makeImageSnapshot(
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sk_sp<SkImage> coverage = fTarget->ScratchImage(fTarget->Scratch(),
 		ibounds.makeOffset(-fTarget->Left(), -fTarget->Top()));
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT

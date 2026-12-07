@@ -44,6 +44,19 @@ load(const uint8* p)
 }
 
 
+// floorf() is a libm call on x86_64 without SSE4.1; the gradient takes
+// five per pixel. The same value for every float: |v| >= 2^23 and NaN
+// are already whole (or stay NaN).
+static inline float
+ffloor(float v)
+{
+	if (!(fabsf(v) < 8388608.0f))
+		return v;
+	float f = (float)(int32)v;
+	return f > v ? f - 1.0f : f;
+}
+
+
 static inline uint8
 clamp8(int32 v)
 {
@@ -577,21 +590,21 @@ r5_raster_gradient_span(const r5_raster_gradient& g, int32 x, int32 y,
 {
 	const float cy = (float)y + 0.5f;
 	const float dd = g.d2 * 16.0f;
-	const float r = floorf(g.d2 * 16.0f + 0.5f);
+	const float r = ffloor(g.d2 * 16.0f + 0.5f);
 	for (int32 i = 0; i < count; i++) {
 		float cx = (float)(x + i) + 0.5f;
 		float fx = g.row0[0] * cx + g.row0[1] * cy + g.row0[2];
 		float fy = g.row1[0] * cx + g.row1[1] * cy + g.row1[2];
 		// span_interpolator_linear: iround(v * 256), then >> 4
-		float xs = floorf(floorf(fx * 256.0f + 0.5f) / 16.0f);
-		float ys = floorf(floorf(fy * 256.0f + 0.5f) / 16.0f);
+		float xs = ffloor(ffloor(fx * 256.0f + 0.5f) / 16.0f);
+		float ys = ffloor(ffloor(fy * 256.0f + 0.5f) / 16.0f);
 		float d;
 		switch (g.type) {
 			case 0:
 				d = xs;
 				break;
 			case 1:
-				d = floorf(sqrtf(xs * xs + ys * ys));
+				d = ffloor(sqrtf(xs * xs + ys * ys));
 				break;
 			case 2:
 				d = fmaxf(fabsf(xs), fabsf(ys));
@@ -602,18 +615,18 @@ r5_raster_gradient_span(const r5_raster_gradient& g, int32 x, int32 y,
 				float dy = ys - g.focus[1];
 				float cross = dx * g.focus[1] - dy * g.focus[0];
 				float d3 = r * r * (dx * dx + dy * dy) - cross * cross;
-				d = floorf((dx * g.focus[0] + dy * g.focus[1]
+				d = ffloor((dx * g.focus[0] + dy * g.focus[1]
 					+ sqrtf(fabsf(d3))) * g.focus[2] + 0.5f);
 				break;
 			}
 			default:
-				d = floorf(fabsf(atan2f(ys, xs)) * dd
+				d = ffloor(fabsf(atan2f(ys, xs)) * dd
 					/ 3.14159265358979f);
 				break;
 		}
-		float index = floorf((d * 256.0f) / dd);
+		float index = ffloor((d * 256.0f) / dd);
 		if (d * 256.0f < 0.0f)
-			index = -floorf((-d * 256.0f) / dd);
+			index = -ffloor((-d * 256.0f) / dd);
 		// clamp(); a NaN takes the first entry
 		int32 entry = index >= 0.0f ? (index <= 255.0f ? (int32)index : 255)
 			: 0;
@@ -634,8 +647,41 @@ r5_raster_blend_rect(const r5_raster_blend& b, const r5_raster_plane& dst,
 	static const uint8 kZero[4] = { 0, 0, 0, 0 };
 	bool needSource = b.special != 0 || b.useColors != 0;
 
+	// B_OP_COPY of a colour per pixel at full coverage (a gradient or a
+	// bitmap filling a rectangle): blendPixel() gives the colour with
+	// alpha 255, whatever the destination
+	bool copyColors = b.special == 0 && b.useColors != 0 && b.mode == 0
+		&& b.solid != 0 && b.hasCover == 0 && b.hasMask == 0;
+
 	for (int32 y = top; y <= bottom; y++) {
 		uint8* d = (uint8*)plane_pixel(dst, left, y);
+		if (copyColors) {
+			for (int32 x0 = 0; x0 < width; x0 += 256) {
+				int32 count = imin(256, width - x0);
+				const uint8* src = kZero;
+				if (b.gradient != NULL) {
+					r5_raster_gradient_span(*b.gradient, left + x0, y, count,
+						gradientRow);
+					src = (const uint8*)gradientRow;
+				} else if (b.colors.bits != NULL)
+					src = plane_pixel(b.colors, left + x0, y);
+				int32 step = src == kZero ? 0 : 4;
+				for (int32 i = 0; i < count; i++, d += 4, src += step) {
+					d[0] = src[0];
+					d[1] = src[1];
+					d[2] = src[2];
+					d[3] = 255;
+				}
+			}
+			continue;
+		}
+		// the coverage row (decal: none outside the coverage image)
+		const uint8* coverRow = NULL;
+		if (b.hasCover == 1 && y >= b.cover.top
+			&& y < b.cover.top + b.cover.height)
+			coverRow = plane_pixel(b.cover, b.cover.left, y);
+		if (b.hasCover == 1 && b.hasMask == 0 && coverRow == NULL)
+			continue;
 		for (int32 x0 = 0; x0 < width; x0 += 256) {
 			int32 count = imin(256, width - x0);
 			const uint8* srcRow = NULL;
@@ -650,8 +696,8 @@ r5_raster_blend_rect(const r5_raster_blend& b, const r5_raster_plane& dst,
 			for (int32 i = 0; i < count; i++, d += 4) {
 				int32 x = left + x0 + i;
 				const uint8* src = srcRow != NULL ? srcRow + i * 4 : kZero;
-				I4 dc = b.readsDestination ? load(d) : I4{ 0, 0, 0, 0 };
 				if (b.hasCover == 2) {
+					I4 dc = load(d);
 					// Skia's subpixel text: black on white, one coverage
 					// per channel
 					I4 c = in_plane(b.cover, x, y)
@@ -676,9 +722,15 @@ r5_raster_blend_rect(const r5_raster_blend& b, const r5_raster_plane& dst,
 				}
 				int32 cov = 255;
 				if (b.hasCover != 0) {
-					cov = in_plane(b.cover, x, y)
-						? plane_pixel(b.cover, x, y)[3] : 0;
+					cov = coverRow != NULL && x >= b.cover.left
+							&& x < b.cover.left + b.cover.width
+						? coverRow[(x - b.cover.left) * 4 + 3] : 0;
+					if (cov == 0 && b.hasMask == 0) {
+						// nothing changes where nothing is covered
+						continue;
+					}
 				}
+				I4 dc = b.readsDestination ? load(d) : I4{ 0, 0, 0, 0 };
 				if (b.hasMask != 0 && cov > 0) {
 					I4 m = load(plane_pixel(b.mask, x, y));
 					cov = m.g > 0 ? m.r : (255 + cov * m.r) / 256;
