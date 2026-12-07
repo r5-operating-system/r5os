@@ -56,7 +56,11 @@ All rights reserved.
 #include <Locale.h>
 #include <MenuBar.h>
 #include <MenuItem.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <MessageQueue.h>
+// SPDX-SnippetEnd
 #include <NodeMonitor.h>
 #include <Path.h>
 #include <PopUpMenu.h>
