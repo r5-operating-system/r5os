@@ -264,7 +264,7 @@ def main():
                 print(line)
                 if "stab: start" in line:
                     started = True
-                if "stab: drag" in line:
+                if "stab: drag " in line:
                     x1, y1, x2, y2 = (int(v) for v in line.split()[-4:])
                     qmp.drag(x1, y1, x2, y2)
                 if "stab: shot" in line:
