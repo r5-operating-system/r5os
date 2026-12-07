@@ -41,10 +41,6 @@ CXX = (HAIKU + "/generated.x86_64/cross-tools-x86_64/bin/"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUEST = os.path.join(ROOT, "scripts", "oom-guest.sh")
 SOURCE = os.path.join(ROOT, "distro", "tests", "kernel", "oom_hog.cpp")
-LINKCATKEYS = (HAIKU + "/generated.x86_64/objects/linux/x86_64/release/tools/"
-               "locale/linkcatkeys")
-CATALOG_DIR = os.path.join(ROOT, "distro", "catalogs", "servers",
-                           "notification")
 LOCALE_SOURCE = os.path.join(ROOT, "distro", "tests", "kernel",
                              "oom_locale.cpp")
 
@@ -54,39 +50,6 @@ def bfs(image, commands, timeout=180):
     run = subprocess.run([BFS, image], input=text, capture_output=True,
                          text=True, timeout=timeout)
     return run.stdout + run.stderr
-
-
-def test_catalog(language, stage):
-    """A test catalog of the notification server with every translated text
-    of <language>.po, the fuzzy ones (drafts no person checked yet) too. The
-    build leaves those out; this proves the path from the kernel to the
-    translated text on screen without shipping a draft."""
-    sys.path.insert(0, os.path.join(ROOT, "scripts"))
-    import catalogs
-    from pathlib import Path
-    header, entries = catalogs.read_catkeys(Path(CATALOG_DIR) / "en.catkeys")
-    _, translations = catalogs.read_po(
-        Path(CATALOG_DIR) / (language + ".po"))
-    result = []
-    for (context, source, _), fields in zip(catalogs.po_texts(entries),
-                                            entries):
-        text = translations.get((context, source), ("", False))[0]
-        if text:
-            result.append(fields[:3] + [catalogs.catkeys_escape(text)])
-    keys = Path(stage) / (language + ".catkeys")
-    catalogs.write_catkeys(keys, ["1", catalogs.LANGUAGE_NAMES.get(
-        language, language), header[2], header[3]],
-                           result)
-    target = os.path.join(stage, language + ".catalog")
-    run = subprocess.run([LINKCATKEYS, str(keys), "-l", language, "-s",
-                          header[2], "-o", target],
-                         capture_output=True, text=True)
-    if run.returncode != 0:
-        sys.stderr.write(run.stdout + run.stderr)
-        raise SystemExit("linkcatkeys failed")
-    print("test catalog", language, "with", len(result), "texts, signature",
-          header[2])
-    return target, header[2]
 
 
 def timeline(path, start, stop, out):
@@ -386,17 +349,6 @@ def main():
         catalog_commands += [
             "rm %s/virtual_memory" % folder,
             "cp :%s/virtual_memory %s/virtual_memory" % (stage, folder),
-        ]
-    if language:
-        catalog, signature = test_catalog(language, stage)
-        folder = "myfs/home/config/non-packaged"
-        catalog_commands.append("mkdir " + folder)
-        for part in ("data", "locale", "catalogs", signature):
-            folder += "/" + part
-            catalog_commands.append("mkdir " + folder)
-        catalog_commands += [
-            "rm %s/%s.catalog" % (folder, language),
-            "cp :%s %s/%s.catalog" % (catalog, folder, language),
         ]
     text = bfs(image, [
         "mkdir myfs/home/oom",
