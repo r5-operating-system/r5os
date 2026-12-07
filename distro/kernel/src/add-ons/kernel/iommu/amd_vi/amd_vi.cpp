@@ -82,11 +82,19 @@ enum {
 	kControlCmdBufEn	= 12,
 	kControlPPRLogEn	= 13,
 	kControlPprIntEn	= 14,
+	kControlPPREn		= 15,
 	kControlGTEn		= 16,
+	kControlGAEn		= 17,
+	kControlSmiFEn		= 22,
+	kControlSmiFLogEn	= 24,
 	kControlGALogEn		= 28,
 	kControlGAIntEn		= 29,
+	kControlXTEn		= 50,
+	kControlIntCapXTEn	= 51,
 	kControlIRTCacheDis	= 59,
 };
+static const uint32 kControlGAMEnShift		= 25;
+static const uint64 kControlGAMEnMask		= 7ULL << kControlGAMEnShift;
 static const uint32 kControlInvTimeOutShift	= 5;
 static const uint64 kControlInvTimeOutMask	= 7ULL << kControlInvTimeOutShift;
 static const uint64 kInvTimeOut1s			= 4;
@@ -228,6 +236,35 @@ set_control_bit(amd_vi_unit* unit, uint32 bit, bool on)
 	else
 		control &= ~(1ULL << bit);
 	write64(unit, kRegControl, control);
+}
+
+
+/*!	Section 8.2 step 2a: features R5 does not set up, off.
+	Linux (drivers/iommu/amd/init.c) clears only the nine bits of
+	iommu_disable() and then sets the ones it uses itself in
+	early_enable_iommu(): iommu_enable_ppr_log() (PPREn), iommu_enable_ga()
+	(GAEn, and GAMEn through the GA mode), iommu_enable_xt() (XTEn,
+	IntCapXTEn). It never turns the SMI filter on. R5 uses none of them, so
+	a bit the firmware left on would point the unit at a log or an
+	interrupt format R5 did not set up: they are cleared, one at a time.
+	GTEn stays as it is here; step 7 sets it when the unit has GT.
+	On the reference machine the firmware leaves none of them on, so the
+	Control value after the start is the same.
+*/
+static void
+clear_unused_features(amd_vi_unit* unit)
+{
+	set_control_bit(unit, kControlPPREn, false);
+	set_control_bit(unit, kControlGAEn, false);
+	uint64 control = read64(unit, kRegControl);
+	if ((control & kControlGAMEnMask) != 0)
+		write64(unit, kRegControl, control & ~kControlGAMEnMask);
+	set_control_bit(unit, kControlSmiFEn, false);
+	set_control_bit(unit, kControlSmiFLogEn, false);
+	set_control_bit(unit, kControlXTEn, false);
+	set_control_bit(unit, kControlIntCapXTEn, false);
+	if ((unit->efr & kFeatureGTSup) == 0)
+		set_control_bit(unit, kControlGTEn, false);
 }
 
 
@@ -395,7 +432,8 @@ drain_events(amd_vi_unit* unit)
 
 	if (skipped > 0)
 		TRACE_ALWAYS("%" B_PRIu32 " more events not printed\n", skipped);
-	write32(unit, kRegEventHead, head);
+	if (printed > 0 || skipped > 0)
+		write32(unit, kRegEventHead, head);
 
 	if ((read32(unit, kRegStatus) & kStatusEventOverflow) != 0) {
 		// Linux amd_iommu_restart_event_logging: off, clear, on.
@@ -573,6 +611,7 @@ apply_device_entries(const amd_vi_unit* unit)
 			case 0x04:	// range end
 				if (!inRange || id < rangeStart) {
 					TRACE_ALWAYS("IVHD range end %#x without a start\n", id);
+					inRange = false;
 					break;
 				}
 				open_range(rangeStart, id, rangeSetting);
@@ -754,6 +793,17 @@ restore_firmware_state(amd_vi_unit* unit)
 static status_t
 map_unit(amd_vi_unit* unit)
 {
+	// The IVHD gives the base of the 16 KiB register block (spec: bits
+	// 51:14). Zero, unaligned or past 52 bits is a broken table; nothing
+	// is mapped.
+	if (unit->base == 0 || (unit->base & (kMMIOSize - 1)) != 0
+		|| (unit->base >> 52) != 0) {
+		TRACE_ALWAYS("unit %02x:%02x.%x: register base %#" B_PRIx64 " in the "
+			"IVHD is not valid\n", unit->deviceID >> 8,
+			(unit->deviceID >> 3) & 0x1f, unit->deviceID & 7, unit->base);
+		return B_BAD_DATA;
+	}
+
 	unit->mmioArea = map_physical_memory("amd_vi registers", unit->base,
 		kMMIOSize, B_ANY_KERNEL_ADDRESS,
 		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA, (void**)&unit->mmio);
@@ -815,6 +865,7 @@ enable_unit(amd_vi_unit* unit)
 {
 	// 1. everything off
 	disable_unit(unit);
+	clear_unused_features(unit);
 
 	// 2. flags from the IVHD, coherent, invalidation time-out 1 s
 	set_control_bit(unit, kControlHtTunEn,
@@ -843,10 +894,15 @@ enable_unit(amd_vi_unit* unit)
 	unit->commandTail = 0;
 	set_control_bit(unit, kControlCmdBufEn, true);
 
-	// 5. event log
+	// 5. event log; an overflow the firmware left (write 1 to clear)
+	// would stop the log from the first entry
 	write64(unit, kRegEventLogBase, unit->eventsPhysical | kRingLengthField);
 	write32(unit, kRegEventHead, 0);
 	write32(unit, kRegEventTail, 0);
+	if ((read32(unit, kRegStatus) & kStatusEventOverflow) != 0) {
+		TRACE_ALWAYS("clearing an event log overflow the firmware left\n");
+		write32(unit, kRegStatus, kStatusEventOverflow);
+	}
 	set_control_bit(unit, kControlEventLogEn, true);
 
 	// 6. exclusion range: not written; a stale one is cleared

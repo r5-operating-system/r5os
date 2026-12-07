@@ -123,9 +123,8 @@ _unmap_segments(bus_dmamap_t map)
 static int
 _map_segments(bus_dmamap_t map, bus_dma_segment_t* segs, int nsegs)
 {
-	_unmap_segments(map);
-		// a map loaded again without an unload in between
-
+	// The load already gave back what was mapped before (_unmap_segments()
+	// needs the old device addresses, which the load overwrites).
 	bus_dma_tag_t dmat = map->dmat;
 	if (dmat->dma_dev == NULL)
 		return 0;
@@ -161,15 +160,13 @@ _map_segments(bus_dmamap_t map, bus_dma_segment_t* segs, int nsegs)
 }
 
 
-/*!	The root tag of a PCI device behind an IOMMU, for bus_get_dma_tag().
-	Returns NULL when there is no DMA layer or no IOMMU for the device:
-	drivers then use physical addresses, as before. The root is freed with
-	its last child tag. On x86 the compat layer's bus number is the real
-	one and the domain is 0.
+/*!	A new root tag for a PCI function behind an IOMMU, with one reference
+	(the device's, see bus_dma_device_root_tag()). NULL when there is no
+	DMA layer or no IOMMU for the function: drivers then use physical
+	addresses, as before.
 */
-extern "C" bus_dma_tag_t
-bus_dma_root_tag_create(uint32 domain, uint8 bus, uint8 device,
-	uint8 function)
+static bus_dma_tag_t
+_root_tag_create(uint32 domain, uint8 bus, uint8 device, uint8 function)
 {
 	dma_module_info* module;
 	if (get_module(B_DMA_MODULE_NAME, (module_info**)&module) != B_OK)
@@ -207,12 +204,116 @@ bus_dma_root_tag_create(uint32 domain, uint8 bus, uint8 device,
 	root->maxsize = BUS_SPACE_MAXSIZE;
 	root->maxsegments = 1;
 	root->maxsegsz = BUS_SPACE_MAXSIZE;
-	root->ref_count = 0;
-		// the first child takes the first reference
+	root->ref_count = 1;
+		// the device's reference; every child tag adds one
 	root->dma_module = module;
 	root->dma_dev = dmaDevice;
 	root->owns_dma = true;
 	return root;
+}
+
+
+// One root tag per root device (one PCI function each), as in FreeBSD where
+// bus_get_dma_tag() returns a tag the bus owns. The device keeps it until
+// device_delete_child() deletes the root device.
+struct root_tag_entry {
+	device_t		device;
+	bus_dma_tag_t	tag;
+};
+
+static const int32 kMaxRootTags = 8;
+	// MAX_DEVICES in shared.h: the devices one compat driver can have
+static root_tag_entry sRootTags[kMaxRootTags];
+static spinlock sRootTagsLock = B_SPINLOCK_INITIALIZER;
+
+
+static bus_dma_tag_t
+_lookup_root_tag(device_t device)
+{
+	for (int32 i = 0; i < kMaxRootTags; i++) {
+		if (sRootTags[i].device == device)
+			return sRootTags[i].tag;
+	}
+	return NULL;
+}
+
+
+/*!	bus_get_dma_tag() for a PCI root device: the same tag on every call,
+	borrowed, never to be destroyed by the driver. On x86 the compat layer's
+	bus number is the real one and the domain is 0.
+*/
+extern "C" bus_dma_tag_t
+bus_dma_device_root_tag(device_t device, uint32 domain, uint8 bus,
+	uint8 pciDevice, uint8 function)
+{
+	cpu_status state = disable_interrupts();
+	acquire_spinlock(&sRootTagsLock);
+	bus_dma_tag_t tag = _lookup_root_tag(device);
+	release_spinlock(&sRootTagsLock);
+	restore_interrupts(state);
+	if (tag != NULL)
+		return tag;
+
+	// get_module() may block: make the tag outside the lock.
+	bus_dma_tag_t created = _root_tag_create(domain, bus, pciDevice,
+		function);
+	if (created == NULL)
+		return NULL;
+
+	bool stored = false;
+	state = disable_interrupts();
+	acquire_spinlock(&sRootTagsLock);
+	tag = _lookup_root_tag(device);
+	if (tag == NULL) {
+		for (int32 i = 0; i < kMaxRootTags; i++) {
+			if (sRootTags[i].device == NULL) {
+				sRootTags[i].device = device;
+				sRootTags[i].tag = created;
+				tag = created;
+				stored = true;
+				break;
+			}
+		}
+	}
+	release_spinlock(&sRootTagsLock);
+	restore_interrupts(state);
+
+	if (!stored) {
+		// Another thread was first, or every slot is taken.
+		bus_dma_tag_destroy(created);
+		if (tag == NULL) {
+			dprintf("bus_dma: more than %d devices; %02x:%02x.%x uses "
+				"physical addresses\n", (int)kMaxRootTags, bus, pciDevice, function);
+		}
+	}
+	return tag;
+}
+
+
+/*!	Drops the device's root tag; device_delete_child() calls it for every
+	device it deletes. A child tag the driver did not destroy keeps the
+	root alive (and leaks with it), but is never left pointing at freed
+	memory.
+*/
+extern "C" void
+bus_dma_device_deleted(device_t device)
+{
+	cpu_status state = disable_interrupts();
+	acquire_spinlock(&sRootTagsLock);
+	bus_dma_tag_t tag = NULL;
+	for (int32 i = 0; i < kMaxRootTags; i++) {
+		if (sRootTags[i].device == device) {
+			tag = sRootTags[i].tag;
+			sRootTags[i].device = NULL;
+			sRootTags[i].tag = NULL;
+			break;
+		}
+	}
+	release_spinlock(&sRootTagsLock);
+	restore_interrupts(state);
+
+	if (tag != NULL)
+		bus_dma_tag_destroy(tag);
 }
 // SPDX-SnippetEnd
 
@@ -437,7 +538,14 @@ bus_dmamem_alloc(bus_dma_tag_t dmat, void** vaddr, int flags,
 	// FreeBSD does not permit the "mapp" argument to be NULL, but we do
 	// (primarily for the OpenBSD shims.)
 	if (mapp != NULL) {
-		bus_dmamap_create(dmat, flags, mapp);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// A failed create left *mapp NULL, and the line below used it.
+		int error = bus_dmamap_create(dmat, flags, mapp);
+		if (error != 0)
+			return error;
+		// SPDX-SnippetEnd
 
 		// Drivers assume dmamem will never be bounced, so ensure that.
 		(*mapp)->buffer_type = bus_dmamap::BUFFER_PROHIBITED;
@@ -578,6 +686,14 @@ bus_dmamap_load(bus_dma_tag_t dmat, bus_dmamap_t map, void *buf,
 	if (buflen > dmat->maxsize)
 		return EINVAL;
 
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// A map loaded again without an unload: give back its old device
+	// addresses before map->segments is overwritten.
+	_unmap_segments(map);
+	// SPDX-SnippetEnd
+
 	error = _bus_load_buffer(dmat, buf, buflen, flags,
 		lastaddr, map->segments, seg, true);
 
@@ -623,6 +739,14 @@ bus_dmamap_load_mbuf_sg(bus_dma_tag_t dmat, bus_dmamap_t map, struct mbuf* mb,
 
 	if (mb->m_pkthdr.len > dmat->maxsize)
 		return EINVAL;
+
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// A map loaded again without an unload: give back its old device
+	// addresses first (load_mbuf passes map->segments as segs).
+	_unmap_segments(map);
+	// SPDX-SnippetEnd
 
 	int seg = 0, error = 0;
 	bool first = true;

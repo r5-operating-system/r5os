@@ -93,8 +93,12 @@ private:
 			DMABounceBuffer*	fBounceBuffer;
 			uint32				fCapacity;
 			uint32				fVecCount;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			bool				fMapped;
-				// R5 (MIT): vecs are mapped through generic/dma/v1
+				// vecs are mapped through generic/dma/v1
+// SPDX-SnippetEnd
 			generic_io_vec		fVecs[1];
 };
 
@@ -157,6 +161,8 @@ private:
 // SPDX-License-Identifier: MIT
 			status_t			_MapVecs(DMABuffer& buffer, bool write);
 			void				_UnmapVecs(DMABuffer& buffer);
+			status_t			_TranslateFailed(DMABuffer* buffer,
+									IOOperation* operation, status_t error);
 // SPDX-SnippetEnd
 
 			mutex				fLock;

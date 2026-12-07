@@ -19,18 +19,26 @@
 #include <DMA.h>
 
 #include <new>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <KernelExport.h>
 #include <bus/PCI.h>
 #include <device_manager.h>
+#include <driver_settings.h>
 
 #include <r5_iommu.h>
 #include <safemode.h>
 
 
 #define TRACE_ALWAYS(a...)	dprintf("dma: " a)
+
+
+// The size of dma_device_info in DMA.h version 1 (generic/dma/v1): up to
+// and including iommu[]. Fields added later come after it.
+static const size_t kDeviceInfoSizeV1 = offsetof(dma_device_info, iommu)
+	+ B_OS_NAME_LENGTH;
 
 
 struct dma_device_cookie {
@@ -81,12 +89,19 @@ start_iommu()
 		TRACE_ALWAYS("IOMMU off (\"Disable IOMMU\" in the boot menu)\n");
 		return;
 	}
+	if (get_safemode_boolean(B_SAFEMODE_SAFE_MODE, false)) {
+		// Safe mode starts with the fewest moving parts, like the EFI
+		// runtime module.
+		TRACE_ALWAYS("IOMMU off (Safe mode)\n");
+		return;
+	}
 	if (!get_safemode_boolean(R5_IOMMU_KERNEL_SETTING, false)) {
 		TRACE_ALWAYS("IOMMU off (no \"%s true\" in the kernel settings)\n",
 			R5_IOMMU_KERNEL_SETTING);
 		return;
 	}
 
+	bool found = false;
 	for (int32 i = 0; kIOMMUModules[i] != NULL; i++) {
 		r5_iommu_module_info* iommu;
 		if (get_module(kIOMMUModules[i], (module_info**)&iommu) != B_OK) {
@@ -106,11 +121,13 @@ start_iommu()
 		if (status != B_ENTRY_NOT_FOUND) {
 			TRACE_ALWAYS("%s did not start: %s; IOMMU off\n", iommu->name,
 				strerror(status));
+			found = true;
 		}
 		put_module(kIOMMUModules[i]);
 	}
 
-	TRACE_ALWAYS("no IOMMU found; physical addresses\n");
+	if (!found)
+		TRACE_ALWAYS("no IOMMU found; physical addresses\n");
 }
 
 
@@ -147,7 +164,10 @@ dma_get_node_device(device_node* node, dma_device* _device)
 
 	// Walk up to the nearest node the PCI bus manager registered: that is
 	// the function that does the DMA (the NVMe controller for its disk,
-	// the card reader for an MMC card).
+	// the card reader for an MMC card). The walk stops at the root:
+	// get_parent_node() must not be called on it (Haiku's acquires the
+	// parent without a NULL check).
+	device_node* root = sDeviceManager->get_root_node();
 	device_node* current = node;
 	device_node* acquired = NULL;
 	status_t status = B_NAME_NOT_FOUND;
@@ -179,6 +199,9 @@ dma_get_node_device(device_node* node, dma_device* _device)
 			break;
 		}
 
+		if (current == root || root == NULL)
+			break;
+
 		device_node* parent = sDeviceManager->get_parent_node(current);
 		if (acquired != NULL)
 			sDeviceManager->put_node(acquired);
@@ -188,6 +211,8 @@ dma_get_node_device(device_node* node, dma_device* _device)
 
 	if (acquired != NULL)
 		sDeviceManager->put_node(acquired);
+	if (root != NULL)
+		sDeviceManager->put_node(root);
 	return status;
 }
 
@@ -202,17 +227,25 @@ dma_put_device(dma_device device)
 static status_t
 dma_get_device_info(dma_device device, dma_device_info* info)
 {
-	if (device == NULL || info == NULL || info->size < sizeof(dma_device_info))
+	// info->size says which version of the struct the caller has. Fields
+	// are only ever added at the end, so an older, smaller struct gets the
+	// part it knows; a size smaller than version 1 is refused.
+	if (device == NULL || info == NULL || info->size < kDeviceInfoSizeV1)
 		return B_BAD_VALUE;
 
-	info->mode = device_mode(device);
-	info->pci_domain = device->domain;
-	info->pci_bus = device->bus;
-	info->pci_device = device->device;
-	info->pci_function = device->function;
-	info->_reserved = 0;
-	strlcpy(info->iommu, sIOMMU != NULL ? sIOMMU->name : "",
-		sizeof(info->iommu));
+	dma_device_info full;
+	memset(&full, 0, sizeof(full));
+	full.mode = device_mode(device);
+	full.pci_domain = device->domain;
+	full.pci_bus = device->bus;
+	full.pci_device = device->device;
+	full.pci_function = device->function;
+	strlcpy(full.iommu, sIOMMU != NULL ? sIOMMU->name : "",
+		sizeof(full.iommu));
+
+	size_t size = min_c((size_t)info->size, sizeof(full));
+	full.size = info->size;
+	memcpy(info, &full, size);
 	return B_OK;
 }
 

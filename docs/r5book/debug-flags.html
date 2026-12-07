@@ -162,7 +162,7 @@
 				<tr><td><code>r5_deskbar_stats</code></td><td>default false, bare false</td><td>Measures Deskbar's window watcher (read by Deskbar).</td><td>debug</td></tr>
 				<tr><td><code>r5_pstate_log</code></td><td>default false, bare false</td><td>At boot, writes <code>r5-cpu.txt</code>, <code>r5-hardware.txt</code> and <code>r5-syslog.txt</code> to the home folder.</td><td>debug</td></tr>
 				<tr><td><code>efi_runtime</code></td><td>default true</td><td><code>false</code> turns the EFI runtime module off.</td><td>feature</td></tr>
-				<tr><td><code>iommu</code></td><td>default false</td><td><code>true</code> turns the IOMMU on, every device in pass-through (<a href="dma-for-drivers.html#iommu">DMA for drivers</a>). <em>Disable IOMMU</em> in the boot menu wins.</td><td>feature</td></tr>
+				<tr><td><code>iommu</code></td><td>default false</td><td><code>true</code> turns the IOMMU on, every device in pass-through (<a href="dma-for-drivers.html#iommu">DMA for drivers</a>). <em>Disable IOMMU</em> in the boot menu and Safe mode win.</td><td>feature</td></tr>
 				<tr><td><code>syslog_time_stamps</code></td><td>default false</td><td>A time stamp on every syslog line.</td><td>debug</td></tr>
 				<tr><td><code>syslog_max_size</code></td><td>size with k or M, default 512 KB</td><td>The largest syslog file before it rotates.</td><td>tuning</td></tr>
 				<tr><td><code>syslog_max_history</code></td><td>default 1</td><td>How many old syslog files are kept.</td><td>tuning</td></tr>
@@ -174,7 +174,7 @@
 			<table class="spec">
 				<tr><th>Switch</th><th>File</th><th>What it does</th><th>Kind</th></tr>
 				<tr><td><code>fault_test</code></td><td><code>efi</code>, default false</td><td>Jumps once into an unmapped firmware page and logs whether the fault was recovered.</td><td>test</td></tr>
-				<tr><td><code>safemode</code>, <code>disable_efi_runtime</code></td><td>safe mode settings</td><td>Either one turns the EFI runtime module off.</td><td>feature</td></tr>
+				<tr><td><code>safemode</code>, <code>disable_efi_runtime</code></td><td>safe mode settings</td><td>Either one turns the EFI runtime module off. <code>safemode</code> also keeps the IOMMU off.</td><td>feature</td></tr>
 				<tr><td><code>disable_iommu</code></td><td>safe mode settings (boot menu: Disable IOMMU)</td><td>Keeps the IOMMU off, whatever the kernel file says.</td><td>feature</td></tr>
 				<tr><td><code>ehci_polling</code></td><td>safe mode settings</td><td>EHCI polls instead of using interrupts (from Haiku).</td><td>tuning</td></tr>
 			</table>

@@ -705,6 +705,7 @@ def install_iommu() -> None:
         "src/system/kernel/device_manager/dma_resources.cpp",
         "src/system/boot/loader/menu.cpp",
         "src/libs/compat/freebsd_network/bus_dma.cpp",
+        "src/libs/compat/freebsd_network/device.c",
     ):
         install_file(root / "distro/kernel" / relative, HAIKU / relative,
             "iommu")

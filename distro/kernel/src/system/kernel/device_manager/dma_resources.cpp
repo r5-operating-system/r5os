@@ -43,8 +43,12 @@ DMABuffer::Create(size_t count)
 
 	buffer->fCapacity = count;
 	buffer->fVecCount = count;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	buffer->fMapped = false;
-		// R5 (MIT): see DMAResource::_MapVecs()
+		// see DMAResource::_MapVecs()
+// SPDX-SnippetEnd
 	return buffer;
 }
 
@@ -103,10 +107,10 @@ DMABuffer::Dump() const
 DMAResource::DMAResource()
 	:
 	fBlockSize(0),
-	fScratchVecs(NULL),
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	fScratchVecs(NULL),
 	fDMAModule(NULL),
 	fDMADevice(NULL)
 	// SPDX-SnippetEnd
@@ -537,7 +541,11 @@ DMAResource::TranslateNext(IORequest* request, IOOperation* operation,
 					get_memory_map_etc(request->TeamID(),
 						(void*)base, size, &entry, &count);
 					if (count != 1)
-						return B_ERROR;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						return _TranslateFailed(dmaBuffer, NULL, B_ERROR);
+// SPDX-SnippetEnd
 
 					vecs[segmentCount].base = entry.address;
 					vecs[segmentCount].length = entry.size;
@@ -580,7 +588,11 @@ DMAResource::TranslateNext(IORequest* request, IOOperation* operation,
 	if (_NeedsBoundsBuffers()) {
 		bounceBuffer = fBounceBuffers.Head();
 		if (bounceBuffer == NULL)
-			return B_BUSY;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			return _TranslateFailed(dmaBuffer, NULL, B_BUSY);
+// SPDX-SnippetEnd
 	}
 	dmaBuffer->SetBounceBuffer(bounceBuffer);
 
@@ -604,7 +616,11 @@ DMAResource::TranslateNext(IORequest* request, IOOperation* operation,
 		if (_AddBounceBuffer(*dmaBuffer, physicalBounceBuffer, bounceLeft,
 				length, true) == 0) {
 			TRACE("  adding partial begin failed, length %lu!\n", length);
-			return B_BAD_VALUE;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			return _TranslateFailed(dmaBuffer, NULL, B_BAD_VALUE);
+// SPDX-SnippetEnd
 		}
 
 		dmaLength += length;
@@ -745,7 +761,11 @@ DMAResource::TranslateNext(IORequest* request, IOOperation* operation,
 				// all.
 				TRACE("  adding bounce buffer failed!!!\n");
 				if (dmaLength == 0)
-					return B_BAD_VALUE;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					return _TranslateFailed(dmaBuffer, NULL, B_BAD_VALUE);
+// SPDX-SnippetEnd
 			} else
 				dmaLength += fBlockSize;
 		}
@@ -818,15 +838,15 @@ DMAResource::TranslateNext(IORequest* request, IOOperation* operation,
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// The callers (IOSchedulerSimple, nvme_disk) only put the operation back
+	// on an error, so the buffers go back here.
 	status_t error = _MapVecs(*dmaBuffer, request->IsWrite());
 	if (error != B_OK)
-		return error;
+		return _TranslateFailed(dmaBuffer, operation, error);
 
 	error = operation->Prepare(request);
-	if (error != B_OK) {
-		_UnmapVecs(*dmaBuffer);
-		return error;
-	}
+	if (error != B_OK)
+		return _TranslateFailed(dmaBuffer, operation, error);
 	// SPDX-SnippetEnd
 
 	request->Advance(operation->OriginalLength());
@@ -945,6 +965,30 @@ DMAResource::_MapVecs(DMABuffer& buffer, bool write)
 
 	buffer.SetMapped(true);
 	return B_OK;
+}
+
+
+/*!	Gives \a buffer back after TranslateNext() failed, with its bounce
+	buffer if it took one from the list (\a operation is set once it has).
+	Returns \a error. Called with fLock held.
+*/
+status_t
+DMAResource::_TranslateFailed(DMABuffer* buffer, IOOperation* operation,
+	status_t error)
+{
+	_UnmapVecs(*buffer);
+
+	if (operation != NULL) {
+		// The bounce buffer was taken from the list only when the operation
+		// uses it; otherwise it was only looked at.
+		if (operation->UsesBounceBuffer() && buffer->BounceBuffer() != NULL)
+			fBounceBuffers.Add(buffer->BounceBuffer());
+		operation->SetBuffer(NULL);
+		operation->SetUsesBounceBuffer(false);
+	}
+	buffer->SetBounceBuffer(NULL);
+	fDMABuffers.Add(buffer);
+	return error;
 }
 
 
