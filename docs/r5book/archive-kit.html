@@ -177,6 +177,28 @@ options.AddInt32(B_ARCHIVE_LEVEL_OPTION, B_ARCHIVE_LEVEL_MAXIMUM);
 BArchiveWriter writer("/boot/home/Desktop/project.zip", "zip", &amp;options);
 if (writer.AddEntry(BEntry("/boot/home/project")) == B_OK)
 	writer.Finish();</code></pre>
+			<p>Tracker's Compress (ZipOMatic) uses the writer entry by entry, so it can count, pause and
+			stop between two files. It passes no options, so the level and Solid are the choices of
+			Settings, Archives. The format comes from its Format menu.</p>
+<pre><code>// Compress a selection in the format the person picked ("zip", "tar.gz", "7z", ...).
+BArchiveWriter* writer = new BArchiveWriter(&amp;folderRef, "Archive.7z", "7z");
+if (writer-&gt;InitCheck() != B_OK)
+	return writer-&gt;InitCheck();
+
+// One step per entry: a folder first, what is in it after.
+struct stat st;
+entry.GetStat(&amp;st);
+if (S_ISDIR(st.st_mode))
+	status = writer-&gt;AddDirectory("Photos", st.st_mtime);
+else
+	status = writer-&gt;AddEntry(entry, "Photos/Lake.jpg");	// a file or a link
+
+// Done: write the end. Stopped: delete it without Finish(), and the file is gone.
+if (done)
+	status = writer-&gt;Finish();
+delete writer;</code></pre>
+			<p>A path with <code class="inline">..</code> is refused (<code class="inline">B_NOT_ALLOWED</code>),
+			and a <code class="inline">/</code> in front is dropped, so an archive never holds a root path.</p>
 <pre><code>Application Example :
 	Example.cpp
 	: be libr5archive.so [ TargetLibstdc++ ]

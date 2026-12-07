@@ -638,6 +638,24 @@ Application Example :
 
 The formats after zip (the tar family, 7z, rar and cab; #4973 to #4976) are add-ons on libarchive 3.8.11 (7 Dec 2026, #4972), an R5 package built by `distro/libarchive/build-libarchive.sh`: `libarchive.so.13` in `/system/lib` of both images, the headers `archive.h` and `archive_entry.h` in `libarchive_devel` (regular image). Such an add-on's Jamfile uses the build feature: `UseBuildFeatureHeaders libarchive ;` and links `[ BuildFeatureAttribute libarchive : library ]`; it is not linked statically, and nothing in `libr5archive.so` itself links it. rar and cab are read only. No crypto library is linked, so an encrypted 7z or rar is refused. License report: `docs/LICENSING.md`, "libarchive (Archive Kit)".
 
+**The writer in use (#5005, 7 Dec 2026).** Tracker's Compress, Haiku's ZipOMatic add-on (`distro/archive/src/add-ons/tracker/zipomatic`, name and signature `application/x-vnd.haiku.zip-o-matic` unchanged), writes through `BArchiveWriter` instead of running `/bin/zip`. Its window has a Format menu with every format whose `abilities` hold `B_ARCHIVE_CAN_WRITE` (Zip marked) and a Compress button; the level and Solid come from Settings, Archives because it passes no options. It adds one entry per step of its `GenericThread`, so the count, the pause while the close question is up and Stop work between two files; Stop deletes the writer before `Finish()`, which removes the half-made archive. A folder is added with `AddDirectory()` (mode 0755) and its contents follow, so the writer gets folders first:
+
+```cpp
+// From ZipperThread: one step adds one entry.
+BEntry entry(&pending.ref);
+struct stat st;
+entry.GetStat(&st);
+if (S_ISDIR(st.st_mode)) {
+	fWriter->AddDirectory(pending.path.String(), st.st_mtime);
+	// ... queue the folder's entries as "<path>/<name>" ...
+} else
+	fWriter->AddEntry(entry, pending.path.String());	// file or link
+// when the queue is empty:
+fWriter->Finish();
+```
+
+The writer cleans a path as a reader does: it drops a `/` in front (`/a/b` is stored as `a/b`), and refuses a path with `..` (`B_NOT_ALLOWED`) and an empty one or a bare `/` (`B_BAD_VALUE`). A link to an absolute path or out of the archive is written, but `BArchive` does not give it back (see above). `distro/tests/archive/archive_writer_test.cpp`, run by `scripts/archive-writer-guest.sh`, writes a tree into every writable format and reads it back.
+
 ## Account picture
 
 `r5_avatar_draw(view, circle, icon, highlighted)` in `<R5UI.h>` draws a round plate with a thin ring and the icon in the middle. `highlighted` gives the light accent plate (an administrator, as on Sign in); otherwise the plate is gray and the picture is drawn in gray. Without an icon it draws a plain person outline. `r5_avatar_icon_side(circleSide)` is the icon size that is drawn pixel for pixel; any other size is filtered. `BUserCard`, `BUserListItem` and the Sign in window use it.
