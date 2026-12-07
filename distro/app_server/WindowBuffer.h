@@ -55,6 +55,14 @@ public:
 									int32* _offsetY);
 									// a reference for the caller, or NULL
 
+	// 7 Dec 2026 (Skia CPU), any thread: a buffer with memory is shown
+	// once something drawn was copied into it (or it took over the pixels
+	// of the window's previous buffer). Before that the compositor shows
+	// what lies below, as for a Skia window whose image is not drawn yet;
+	// its cleared memory showed as a black flash when a menu opened.
+			void				MarkShown();
+			bool				IsShown() const;
+
 private:
 			Compositor*			fOwner;
 			void*				fBits;
@@ -67,6 +75,40 @@ private:
 			SkiaImage*			fImage;
 			int32				fImageX;
 			int32				fImageY;
+			int32				fShown;
+};
+
+
+/*!	7 Dec 2026 (Skia CPU): the back buffer of a window that draws on the
+	CPU (Skia raster or Painter), as in Haiku's double buffered
+	HWInterface. The window draws here; WindowHWInterface copies what is
+	finished (an update at its end, a drawing call outside an update) into
+	the WindowBuffer that the compositor reads. Without it a compose that
+	came in the middle of an update showed a half-drawn menu item. Its pixel
+	(0, 0) is the WindowBuffer's pixel (0, 0); same size.
+*/
+class WindowBackBuffer : public BReferenceable {
+public:
+	// NULL without memory or over the window memory budget
+	// (Compositor::ReserveBackBytes())
+	static	WindowBackBuffer*	Create(Compositor* owner, uint32 width,
+									uint32 height);
+	virtual						~WindowBackBuffer();
+
+			void*				Bits() const { return fBits; }
+			uint32				Width() const { return fWidth; }
+			uint32				Height() const { return fHeight; }
+			uint32				BytesPerRow() const { return fWidth * 4; }
+
+private:
+								WindowBackBuffer(Compositor* owner,
+									void* bits, uint32 width,
+									uint32 height);
+
+			Compositor*			fOwner;
+			void*				fBits;
+			uint32				fWidth;
+			uint32				fHeight;
 };
 
 
@@ -87,6 +129,8 @@ public:
 
 			void				SetTo(WindowBuffer* buffer, int32 left,
 									int32 top);
+			void				SetTo(void* bits, uint32 width,
+									uint32 height, int32 left, int32 top);
 
 	virtual	status_t			InitCheck() const;
 	virtual	color_space			ColorSpace() const;

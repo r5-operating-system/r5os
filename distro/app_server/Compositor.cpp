@@ -948,6 +948,7 @@ Compositor::Compositor(Desktop* desktop, HWInterface* screen)
 	fFrameHeight(0),
 	fScratch(NULL),
 	fWindowBytes(0),
+	fBackBytes(0),
 	fBudget(0),
 	fFrames(0),
 	fSampleCount(0),
@@ -4501,7 +4502,9 @@ Compositor::_Report()
 			fInputSamples[fInputCount * 95 / 100], fInputCount);
 		fInputCount = 0;
 	}
-	log_line("window memory %" B_PRIu64 " MB", fWindowBytes / (1024 * 1024));
+	log_line("window memory %" B_PRIu64 " MB, of which back buffers %"
+		B_PRIu64 " MB", fWindowBytes / (1024 * 1024),
+		(uint64)atomic_get64((int64*)&fBackBytes) / (1024 * 1024));
 
 	fSampleCount = 0;
 	fCpuAtReport = cpu;

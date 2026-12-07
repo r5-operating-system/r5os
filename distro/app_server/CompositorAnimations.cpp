@@ -186,6 +186,8 @@ Compositor::_CaptureSplash(const char** _reason)
 					| 0xff000000;
 			}
 		}
+		// 7 Dec 2026 (Skia CPU): filled, so a layer shows it
+		buffer->MarkShown();
 	}
 
 	fSplashTextLeft = parts[0].left + shiftX;
