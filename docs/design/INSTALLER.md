@@ -62,6 +62,7 @@ Design only. The welcome screen of the installation media (FirstBootPrompt, `dis
 | W6 | Chosen in advance | Try R5, as today; Enter never starts the installer by itself |
 | W7 | Finding the language | The pill's language item, and one small line under the cards: "Change the language and keyboard at the top right." |
 | W8 | Under the card titles | Nothing: a title and an icon only |
+| W9 | Card icons | Real Haiku icons. Try R5: the plain hard disk without a logo, `kDriveIcon` of Haiku's disk drivers (`haiku/src/add-ons/kernel/drivers/disk/scsi/scsi_disk/scsi_disk.cpp`; the same picture in `nvme_disk` and `virtio_block`). Install R5: the Installer's application icon (`haiku/src/apps/installer/Installer.rdef`), byte for byte the same as FirstBootPrompt's own `'VICN'` resource "Installer" |
 
 ### Texts
 
@@ -90,7 +91,7 @@ The texts are English and translated through FirstBootPrompt's catalog, as today
 | Full screen with the wallpaper, glass or plain panel | The installer's backdrop and panel (step 2 of section 6), `set_window_glass()`, `set_window_shadow()` | Nothing once installer step 2 is in |
 | Header (pebble, small line, title) | `BIconView` with `r5_pebble.inc`, two `BStringView`s, as in the installer | Nothing |
 | Two cards and Next | `BChoiceCard` (installer step 1), `BAccentButton` | Nothing |
-| Card icons | FirstBootPrompt's own vector icons `Desktop` and `Installer` (`'VICN'` resources, used on the buttons today); the mockup's drawings are placeholders | Nothing |
+| Card icons (W9) | Install R5: FirstBootPrompt's own `'VICN'` resource "Installer", already on today's button. Try R5: the bytes of `kDriveIcon` from the disk drivers | The hard disk bytes are copied unmodified into FirstBootPrompt's resources as a new `'VICN'` (MIT, like the driver). The "Desktop" resource is then no longer used |
 | Language and keyboard | `MutableLocaleRoster::SetPreferredLanguages()`, `Keymap::Load/Save/Use()`, the code already in `BootPromptWindow.cpp` | They move from the panel into the pill's language and keyboard items |
 | Pill, pebble menu | Deskbar's installer mode (answer 25) | A second item set for the welcome screen (Terminal, DriveSetup); the language and power items are new already (section 5) |
 | Restart, shut down | The power item (section 5) | New with the pill |

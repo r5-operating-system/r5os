@@ -34,3 +34,5 @@ The screen of the installation media with Try R5 and Install R5 (FirstBootPrompt
 | `w1` | Try or install R5 |
 | `w1l` | The language list of the pill, open |
 | `w1m` | The pebble menu of the pill on the welcome screen, open |
+
+`haiku-icons/` holds Haiku's own icons (MIT), converted from HVIF to SVG for this mockup only: `drive.svg` is `kDriveIcon` of the disk drivers (`haiku/src/add-ons/kernel/drivers/disk/scsi/scsi_disk/scsi_disk.cpp`), `installer.svg` the Installer's application icon (`haiku/src/apps/installer/Installer.rdef`).
