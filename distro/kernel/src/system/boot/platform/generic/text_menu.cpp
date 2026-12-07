@@ -737,16 +737,16 @@ platform_generic_run_text_menu(Menu *menu)
 	run_menu(menu);
 
 //	platform_switch_to_logo();
-
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+
 	if (menu->Type() == MAIN_MENU) {
 		sCountdownItem = NULL;
 		sLeaveMenus = false;
 	}
-	// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
