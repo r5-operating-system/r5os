@@ -40,6 +40,12 @@ public:
 	virtual	bool			QuitRequested();
 	
 			bool			IsZipping();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Files are here, waiting for the format and Compress.
+			bool			IsWaiting();
+// SPDX-SnippetEnd
 			void			StopZipping();
 			
 private:

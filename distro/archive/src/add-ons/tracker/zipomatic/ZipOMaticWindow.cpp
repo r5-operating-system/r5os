@@ -187,7 +187,25 @@ ZippoWindow::MessageReceived(BMessage* message)
 			break;
 
 		case ZIPPO_FORMAT_CHOSEN:
+		{
+			// The menu marks its own item; this also takes the message
+			// from a script ("hey ... 'frmt' of Window 0 with format=7z").
+			const char* format;
+			if (IsZipping()
+				|| message->FindString("format", &format) != B_OK)
+				break;
+			BMenu* menu = fFormatField->Menu();
+			for (int32 i = 0; BMenuItem* item = menu->ItemAt(i); i++) {
+				const char* name;
+				if (item->Message() != NULL
+					&& item->Message()->FindString("format", &name) == B_OK
+					&& strcmp(name, format) == 0) {
+					item->SetMarked(true);
+					break;
+				}
+			}
 			break;
+		}
 
 		case ZIPPO_ENTRY_ADDED:
 		{
@@ -436,6 +454,17 @@ ZippoWindow::IsZipping()
 	else
 		return true;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+ZippoWindow::IsWaiting()
+{
+	return fPendingRefs != NULL;
+}
+// SPDX-SnippetEnd
 
 
 void

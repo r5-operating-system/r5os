@@ -6,6 +6,12 @@
  *		Jonas Sundström, jonas@kirilla.com
  */
 
+/*
+ * R5 modifications in this file are MIT, like the original work. They are
+ * wrapped in SPDX-Snippet markers. The copyright and license notice above
+ * still cover the original work.
+ */
+
 
 #include "ZipOMatic.h"
 
@@ -214,7 +220,13 @@ ZipOMatic::_UseExistingOrCreateNewWindow(BMessage* message)
 		list.AddItem(zWindow);
 
 		if (zWindow->Lock()) {
-			if (!zWindow->IsZipping()) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// A window that holds files waiting for Compress is busy too
+			// (#5005), or it would hand these files back here.
+			if (!zWindow->IsZipping() && !zWindow->IsWaiting()) {
+// SPDX-SnippetEnd
 				if (message != NULL)
 					zWindow->PostMessage(message);
 				zWindow->SetWorkspaces(B_CURRENT_WORKSPACE);
