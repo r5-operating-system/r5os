@@ -10,6 +10,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-07 - Network: computers get an address from DHCP again
+
+- **Problem:** a packet capture in QEMU showed every DHCP DISCOVER sent at the full 1500-byte `dhcp_message` (UDP length 1508), so the frame was IP-fragmented (a second 48-byte fragment). Routers and DHCP servers may drop a fragmented request.
+- **Mistake (lead, 7 Dec 2026):** this PR was first thought to explain why WebPositive and Aomi loaded nothing in QEMU. It did not. The lead's QEMU line had `-netdev user,ipv6=on` without `ipv4=on`, which turns IPv4 off in QEMU's usernet, so no DHCP request got an answer. The libslirp debug log showed no IPv4 input; with `ipv4=on,ipv6=on` R5 got 10.0.2.15 at once. The fix below is still right.
+- **Cause:** the DHCP parsing hardening of 3 Dec (c7474f0afa1d) dropped Haiku's `if (option != OPTION_END)` before `cookie.next = NULL` at the end of `dhcp_message::NextOption()`. `LastOption()` then returned NULL after END, and `Size()` read that as "options field full" and returned `sizeof(dhcp_message)`. DISCOVER, REQUEST (select, renew, rebind) and RELEASE all go through the one `_SendMessage()`, so all were sent at 1500 bytes.
+- **What changed:** `NextOption()` remembers in a local flag that the walk stopped at END and then keeps `cookie.next` on it, as Haiku does. An outgoing message is again the 240-byte header plus the options through END (about 270 bytes for a DISCOVER). The bounds for received messages (`receivedSize`, `field_bytes_left()`, the length checks) are unchanged. The rest of that commit and the rest of net_server were checked for the same pattern; nothing else walks or sizes outgoing DHCP options (INFORM is not sent).
+- **Tested (7 Dec 2026, lead):** in the combined test builds of 7 Dec (10096 for the internet check) in QEMU/KVM usernet with `ipv4=on,ipv6=on`: the DISCOVER is one unfragmented 289-byte IP frame, DISCOVER, OFFER, REQUEST and ACK follow, R5 gets 10.0.2.15, and WebPositive loads pages. Not tested: renewal, a malformed reply, a real LAN.
+
 ## 2026-12-07 - Sizes: KB, MB and GB instead of KiB, MiB and GiB
 
 - **Problem:** file and disk sizes showed as KiB, MiB, GiB and TiB. The owner found these labels too technical in the QEMU test of 7 Dec 2026 and chose the Windows style: KB, MB, GB and TB, still counted with 1024. A 2 GiB disk now shows as "2.00 GB".
