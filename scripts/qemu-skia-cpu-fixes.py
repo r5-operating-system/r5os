@@ -8,6 +8,10 @@ Works on a private copy of the image and never stops another QEMU. Plants
 scripts/skia-cpu-fixes-guest.sh, the radeon_hd settings and a Writan test
 document (text, a striped picture, more text), then:
 
+  churn   twelve StyledEdit windows opened, resized three times and
+          closed; app_server must still run, and the window memory is
+          reported before and after ("window memory N MB, of which back
+          buffers M MB", from the gpu_debug report)
   about   the About R5 page after its header animation (the pebble's blue)
   menu    Writan's Edit menu opened (a burst of screendumps) and the
           pointer moved between two items (a burst at each move); every
@@ -15,9 +19,17 @@ document (text, a striped picture, more text), then:
   scroll  Writan scrolled down over the picture and back up, slowly and
           fast; the top must match the top before the scroll
 
-Usage: qemu-skia-cpu-fixes.py IMAGE OUT
-Writes OUT/report.txt and the screendumps as PNG. The image copy is
-removed at the end.
+Usage (in WSL): python3 scripts/qemu-skia-cpu-fixes.py IMAGE OUT
+IMAGE is a built r5-os.image; it is not changed (the script works on its
+own copy, OUT/skia.image, and removes that at the end). OUT must be on the
+WSL file system (/home/...), not /mnt/c: QEMU's control socket lives there.
+Needs bfs_shell in the shared tree's build tools. One QEMU of its own, about
+15 minutes; it never stops another QEMU. Writes OUT/report.txt (PASS/FAIL
+per check), the screendumps as PNG and OUT/serial.log. If app_server enters
+the debugger, the script types save-report there and copies the report
+(registers of every thread) to OUT/crash.report, and the run ends.
+SKIA_RADEON in the environment replaces the radeon_hd settings
+("key value;key value").
 """
 
 import importlib.util
