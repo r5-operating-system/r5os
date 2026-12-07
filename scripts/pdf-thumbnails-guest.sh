@@ -114,4 +114,6 @@ for f in /boot/home/Desktop/*.report; do
 done
 note "crash reports: $r"
 ls -l $HOME/config/cache/thumbnails >> "$out/notes.txt" 2>&1
+# The harness stops QEMU on "done": write the notes to disk first.
+sync
 say done
