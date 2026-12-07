@@ -60,8 +60,11 @@ respective holders. All rights reserved.
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <dirent.h>
+#include <pthread.h>
 #include <string.h>
 
+#include <functional>
+#include <new>
 #include <vector>
 // SPDX-SnippetEnd
 
@@ -225,6 +228,93 @@ static __thread Undo* sMoveUndo = NULL;
 // during the move (B1). Said once, at the end of the job.
 static __thread BString* sNotRemoved = NULL;
 static __thread int32 sNotRemovedCount = 0;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Copy, move and delete walk a folder tree by recursion: CopyFolder,
+// RecursiveMove and FSDeleteFolder call themselves once per folder level.
+// A path Haiku can still name is at most B_PATH_NAME_LENGTH (1024) bytes,
+// so about 512 levels ("a/" per level). One CopyFolder level keeps about
+// 1.5 KiB on the stack (destName[256], two BDirectory, three BEntry, an
+// entry_ref, a StatStruct and the call itself); RecursiveMove adds
+// keepBothName[256] and a BPath, about 1.5 KiB as well. The deepest level
+// also runs CopyFileChecked and an alert, a few KiB more. 512 levels at a
+// generous 4 KiB each is 2 MiB, so these jobs run on a 4 MiB stack instead
+// of the default 256 KiB. Past kMaxFolderDepth levels the walk stops at that
+// folder with B_NAME_TOO_LONG, reported like any other folder error, instead
+// of running off the end of the stack (Gemini review, row 30).
+static const size_t kFileTaskStackSize = 4 * 1024 * 1024;
+static const int32 kMaxFolderDepth = 512;
+
+static __thread int32 sFolderDepth = 0;
+
+
+class FolderDepth {
+public:
+	FolderDepth()
+		:
+		fTooDeep(++sFolderDepth > kMaxFolderDepth)
+	{
+	}
+
+	~FolderDepth()
+	{
+		sFolderDepth--;
+	}
+
+	bool TooDeep() const
+	{
+		return fTooDeep;
+	}
+
+private:
+	bool fTooDeep;
+};
+
+
+struct FileTask {
+	BString name;
+	std::function<status_t()> run;
+};
+
+
+static void*
+file_task_entry(void* data)
+{
+	FileTask* task = static_cast<FileTask*>(data);
+	rename_thread(find_thread(NULL), task->name.String());
+	task->run();
+	delete task;
+	return NULL;
+}
+
+
+// LaunchInNewThread, with the stack the folder walk needs. The task owns
+// its arguments. If no thread can be made the job does not run, as with
+// LaunchInNewThread: running it here, in a window's thread, could block it.
+static void
+LaunchFileTask(const char* name, std::function<status_t()> run)
+{
+	FileTask* task = new(std::nothrow) FileTask;
+	if (task == NULL)
+		return;
+	task->name = name;
+	task->run = run;
+
+	pthread_attr_t attributes;
+	pthread_t thread;
+	int error = pthread_attr_init(&attributes);
+	if (error == 0) {
+		pthread_attr_setstacksize(&attributes, kFileTaskStackSize);
+		pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+		error = pthread_create(&thread, &attributes, file_task_entry, task);
+		pthread_attr_destroy(&attributes);
+	}
+	if (error != 0)
+		delete task;
+}
+// SPDX-SnippetEnd
 
 static void
 AddNotRemoved(const BEntry* entry)
@@ -663,8 +753,9 @@ FSMoveToFolder(BObjectList<entry_ref, true>* srcList, BEntry* destEntry,
 		return;
 	}
 
-	LaunchInNewThread("MoveTask", B_NORMAL_PRIORITY, MoveTask, srcList,
-		destEntry, pointList, moveMode);
+	LaunchFileTask("MoveTask", [=]() {
+		return MoveTask(srcList, destEntry, pointList, moveMode);
+	});
 }
 
 
@@ -681,7 +772,9 @@ void
 FSDeleteRefList(BObjectList<entry_ref, true>* list, bool async, bool confirm)
 {
 	if (async)
-		LaunchInNewThread("DeleteTask", B_NORMAL_PRIORITY, _DeleteTask, list, confirm);
+		LaunchFileTask("DeleteTask", [=]() {
+			return _DeleteTask(list, confirm);
+		});
 	else
 		_DeleteTask(list, confirm);
 }
@@ -691,7 +784,9 @@ void
 FSRestoreRefList(BObjectList<entry_ref, true>* list, bool async)
 {
 	if (async)
-		LaunchInNewThread("RestoreTask", B_NORMAL_PRIORITY, _RestoreTask, list);
+		LaunchFileTask("RestoreTask", [=]() {
+			return _RestoreTask(list);
+		});
 	else
 		_RestoreTask(list);
 }
@@ -707,8 +802,9 @@ FSMoveToTrash(BObjectList<entry_ref, true>* srcList, BList* pointList, bool asyn
 	}
 
 	if (async)
-		LaunchInNewThread("MoveTask", B_NORMAL_PRIORITY, MoveTask, srcList,
-			(BEntry*)0, pointList, kMoveSelectionTo);
+		LaunchFileTask("MoveTask", [=]() {
+			return MoveTask(srcList, NULL, pointList, kMoveSelectionTo);
+		});
 	else
 		MoveTask(srcList, 0, pointList, kMoveSelectionTo);
 }
@@ -855,7 +951,9 @@ FSMoveBack(std::vector<MoveBackItem>* items)
 		delete items;
 		return;
 	}
-	LaunchInNewThread("MoveBackTask", B_NORMAL_PRIORITY, MoveBackTask, items);
+	LaunchFileTask("MoveBackTask", [=]() {
+		return MoveBackTask(items);
+	});
 }
 // SPDX-SnippetEnd
 
@@ -2317,6 +2415,19 @@ CopyFolder(BEntry* srcEntry, BDirectory* destDir,
 	char destName[B_FILE_NAME_LENGTH];
 	strlcpy(destName, ref.name, B_FILE_NAME_LENGTH);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	FolderDepth depth;
+	if (depth.TooDeep()) {
+		if (!loopControl->FileError(B_TRANSLATE_NOCOLLECT(kFolderErrorString),
+				destName, B_NAME_TOO_LONG, true)) {
+			throw (status_t)B_NAME_TOO_LONG;
+		}
+		return false;
+	}
+// SPDX-SnippetEnd
+
 	loopControl->UpdateStatus(ref.name, ref, 1024, true);
 
 	if (makeOriginalName) {
@@ -2510,6 +2621,10 @@ RecursiveMove(BEntry* entry, BDirectory* destDir, CopyLoopControl* loopControl,
 	const char* newName)
 {
 	const char* name = newName != NULL ? newName : entry->Name();
+
+	FolderDepth depth;
+	if (depth.TooDeep())
+		throw MoveError(B_NAME_TOO_LONG);
 
 	if (newName == NULL && destDir->Contains(name)) {
 		BPath path (destDir, name);
@@ -2900,8 +3015,13 @@ MoveItem(BEntry* entry, BDirectory* destDir, BPoint* loc, uint32 moveMode,
 void
 FSDuplicate(BObjectList<entry_ref, true>* srcList, BList* pointList)
 {
-	LaunchInNewThread("DupTask", B_NORMAL_PRIORITY, MoveTask, srcList,
-		(BEntry*)NULL, pointList, kDuplicateSelection);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	LaunchFileTask("DupTask", [=]() {
+		return MoveTask(srcList, NULL, pointList, kDuplicateSelection);
+	});
+// SPDX-SnippetEnd
 }
 
 
@@ -3445,6 +3565,20 @@ status_t
 FSDeleteFolder(BEntry* dirEntry, CopyLoopControl* loopControl,
 	bool updateStatus, bool deleteTopDir, bool upateFileNameInStatus)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Too deep to walk (see kMaxFolderDepth): said once, here. The folders
+	// above stay because this one does, and say nothing more about it.
+	FolderDepth depth;
+	if (depth.TooDeep()) {
+		loopControl->FileError(B_TRANSLATE_NOCOLLECT(kFileDeleteErrorString),
+			dirEntry->Name(), B_NAME_TOO_LONG, false);
+		return B_DIRECTORY_NOT_EMPTY;
+	}
+	bool keptFolder = false;
+// SPDX-SnippetEnd
+
 	BDirectory dir(dirEntry);
 
 	// loop through everything in folder and delete it, skipping trouble files
@@ -3472,6 +3606,16 @@ FSDeleteFolder(BEntry* dirEntry, CopyLoopControl* loopControl,
 		if (status == kTrashCanceled)
 			return kTrashCanceled;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// A folder that kept something: what it kept was said inside it.
+		if (status == B_DIRECTORY_NOT_EMPTY && entry.IsDirectory()) {
+			keptFolder = true;
+			continue;
+		}
+// SPDX-SnippetEnd
+
 		if (status != B_OK) {
 			loopControl->FileError(B_TRANSLATE_NOCOLLECT(
 					kFileDeleteErrorString), ref.name, status, false);
@@ -3486,6 +3630,14 @@ FSDeleteFolder(BEntry* dirEntry, CopyLoopControl* loopControl,
 
 	if (updateStatus && deleteTopDir)
 		loopControl->UpdateStatus(NULL, ref, 1);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Emptying the Trash (deleteTopDir false) says "Error emptying Trash".
+	if (keptFolder)
+		return B_DIRECTORY_NOT_EMPTY;
+// SPDX-SnippetEnd
 
 	if (deleteTopDir)
 		return dirEntry->Remove();
