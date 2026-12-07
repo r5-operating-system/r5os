@@ -57,6 +57,11 @@ public:
 			void			HandleSaveRecentLists(BMessage* request);
 
 			void			HandleAppServerStarted(BMessage* request);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool			R5AppRef(team_id team, entry_ref* ref);
+// SPDX-SnippetEnd
 
 			void			ClearRecentDocuments();
 			void			ClearRecentFolders();

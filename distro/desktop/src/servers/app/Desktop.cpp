@@ -164,6 +164,9 @@ static const int32 kMsgHandoffSystemApps = 'r5hs';
 // /boot/system/servers/launch_daemon). That way a program started with sudo
 // that claims one of these signatures never moves to another person's desktop.
 //
+// The mount_server (application/x-vnd.Haiku-mount_server) asks whether to
+// mount a stick read/write and reports unmount errors (7 Dec 2026).
+//
 // Registrar (application/x-vnd.Be-ROST) stays on the allowlist because
 // ShutdownProcess::Do() (ShutdownProcess.cpp:748) calls
 // Registrar::App()->InitGUIContext() and shows ShutdownWindow/BAlert on
@@ -197,7 +200,11 @@ r5_is_shared_ui_service(const char* signature, team_id team,
 		expectedBinary = "/boot/system/servers/bluetooth_server";
 	else if (strcmp(signature, "application/x-vnd.Be-ROST") == 0)
 		expectedBinary = "/boot/system/servers/registrar";
-	else
+	else if (strcmp(signature, "application/x-vnd.Haiku-mount_server") == 0) {
+		// "Mount read/write?" and unmount errors for the person who plugged
+		// in the stick, not on a desktop hidden by a switch.
+		expectedBinary = "/boot/system/servers/mount_server";
+	} else
 		return false;
 
 	if (!r5_team_app_image_matches(team, expectedBinary))

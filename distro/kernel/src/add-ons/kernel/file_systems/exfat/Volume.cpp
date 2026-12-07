@@ -142,6 +142,12 @@ Volume::Volume(fs_volume* volume)
 	memset(&fStore, 0, sizeof(fStore));
 	memset(&fDisk, 0, sizeof(fDisk));
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fOwnerUID = geteuid();
+	fOwnerGID = getegid();
+	// SPDX-SnippetEnd
 	fInodesClusterTree = new InodesClusterTree;
 	fInodesInoTree = new InodesInoTree;
 	memset(fName, 0, sizeof(fName));
@@ -184,6 +190,48 @@ Volume::Name() const
 {
 	return fName;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Reads "uid <n>" and "gid <n>" from the mount arguments (driver settings
+	syntax, as the mount_server writes them). Only a uid 0 caller may name an
+	owner; anyone else gets the volume as their own.
+*/
+void
+Volume::SetOwnerFromArgs(const char* args)
+{
+	if (args == NULL || geteuid() != 0)
+		return;
+
+	const char* p = args;
+	while (*p != '\0') {
+		while (*p == ' ' || *p == '\t' || *p == '\n' || *p == ';' || *p == ',')
+			p++;
+		bool isUid = strncmp(p, "uid", 3) == 0;
+		bool isGid = strncmp(p, "gid", 3) == 0;
+		if ((isUid || isGid) && (p[3] == ' ' || p[3] == '\t' || p[3] == '=')) {
+			p += 4;
+			while (*p == ' ' || *p == '\t')
+				p++;
+			char* end;
+			unsigned long value = strtoul(p, &end, 10);
+			if (end != p && value <= 0x7fffffff) {
+				if (isUid)
+					fOwnerUID = (uid_t)value;
+				else
+					fOwnerGID = (gid_t)value;
+			}
+			p = end;
+		}
+		while (*p != '\0' && *p != ' ' && *p != '\t' && *p != '\n' && *p != ';'
+			&& *p != ',') {
+			p++;
+		}
+	}
+}
+// SPDX-SnippetEnd
 
 
 status_t

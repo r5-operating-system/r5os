@@ -25,7 +25,7 @@ namespace BPrivate {
 class DiskQueue {
 public:
 	// Blocks the job thread until no earlier job uses one of `devices`.
-	// B_OK to start; kUserCanceled when the job was stopped while waiting.
+	// B_OK to start; B_CANCELED when the job was stopped while waiting.
 	static	status_t			Enter(thread_id job,
 									const std::set<dev_t>& devices,
 									const char* title);

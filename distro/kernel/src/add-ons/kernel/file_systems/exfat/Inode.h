@@ -118,8 +118,12 @@ public:
 			void		LookupCacheStore(const char* name, ino_t id);
 			void		LookupCacheClear();
 			// SPDX-SnippetEnd
-			uid_t		UserID() const { return 0;/*fNode.UserID();*/ }
-			gid_t		GroupID() const { return 0;/*fNode.GroupID();*/ }
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			uid_t		UserID() const { return fVolume->OwnerUID(); }
+			gid_t		GroupID() const { return fVolume->OwnerGID(); }
+			// SPDX-SnippetEnd
 			void		GetChangeTime(struct timespec &timespec) const
 							{ GetModificationTime(timespec); }
 			void		GetModificationTime(struct timespec &timespec) const

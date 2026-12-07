@@ -1,0 +1,53 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.Haiku-notification_server\nLanguage: de\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#, fuzzy
+msgctxt "NotificationServer"
+msgid "System"
+msgstr "System"
+
+msgctxt "NotificationWindow"
+msgid "OK"
+msgstr "OK"
+
+#, fuzzy
+msgctxt "NotificationView"
+msgid "%hours% h"
+msgstr "%hours% Std."
+
+#, fuzzy
+msgctxt "NotificationView"
+msgid "now"
+msgstr "jetzt"
+
+#, fuzzy
+msgctxt "NotificationServer"
+msgid "%app% was closed because the computer ran out of memory."
+msgstr "%app% wurde geschlossen, weil der Arbeitsspeicher des Computers voll war."
+
+#, fuzzy
+msgctxt "NotificationServer"
+msgid "Out of memory"
+msgstr "Arbeitsspeicher voll"
+
+msgctxt "NotificationWindow"
+msgid "Warning"
+msgstr "Warnung"
+
+#, fuzzy
+msgctxt "NotificationServer"
+msgid "An application"
+msgstr "Ein Programm"
+
+#, fuzzy
+msgctxt "NotificationView"
+msgid "%minutes% min"
+msgstr "%minutes% Min."
+
+msgctxt "NotificationWindow"
+msgid "Notification"
+msgstr "Notification"
+
+msgctxt "NotificationWindow"
+msgid "Couldn't start general settings monitor.\nLive filter changes disabled."
+msgstr "Die Überwachung der allgemeinen Einstellungen konnte nicht gestartet werden.\nEchtzeit-Filteränderungen wurden deaktiviert."

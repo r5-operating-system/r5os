@@ -182,6 +182,13 @@ public:
 	BMenuItem* NewArrangeByMenu();
 	virtual void SetupArrangeByMenu(BMenu*);
 	void MarkArrangeByMenu(BMenu*);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// "Align to grid" and "Arrange automatically", next to "Clean up"
+	void _AddGridItems(BMenu*);
+	void _MarkGridItems(BMenu*);
+// SPDX-SnippetEnd
 
 	BMenuItem* NewAttributeMenuItem(const char* label, const char* name,
 		int32 type, float width, int32 align, bool editable,
