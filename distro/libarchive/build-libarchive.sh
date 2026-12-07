@@ -148,6 +148,14 @@ set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 set(CMAKE_C_FLAGS_INIT "-fmacro-prefix-map=$PRISTINE/= -fdebug-prefix-map=$PRISTINE/=")
+# libbsd on every link, the CMake form of HaikuPorts' LDFLAGS=-lbsd. Haiku's
+# bsd headers declare readpassphrase, arc4random_buf, explicit_bzero,
+# closefrom, close_range and lutimes by default, but libarchive's function
+# checks do not link libbsd (its Haiku block pops the check state again), so
+# they came out "missing" and passphrase.c defined a static readpassphrase
+# that clashes with the header (lead build of 7 Dec 2026). The toolchain file
+# is read again for each check, so the checks link libbsd too.
+set(CMAKE_C_STANDARD_LIBRARIES "-lbsd")
 set(CMAKE_SHARED_LINKER_FLAGS_INIT "-L$REL/system/libroot -L$REL/libs/bsd -L$DEPLIB")
 set(CMAKE_EXE_LINKER_FLAGS_INIT "-L$REL/system/libroot -L$REL/libs/bsd -L$DEPLIB")
 EOF
@@ -182,7 +190,13 @@ cmake -S "$PRISTINE" -B "$WORK" -G Ninja \
 
 # Each library we chose must be found; one that is off must stay off
 # (config.h of the build directory, written from build/cmake/config.h.in).
-for want in HAVE_ZLIB_H HAVE_BZLIB_H HAVE_LZMA_H HAVE_ZSTD_H HAVE_LZ4_H HAVE_LZ4HC_H; do
+# The second line: functions Haiku has in libroot or libbsd and declares in
+# its headers. A check that misses one makes libarchive define its own copy,
+# which clashes with the header (readpassphrase) or replaces the system one.
+for want in HAVE_ZLIB_H HAVE_BZLIB_H HAVE_LZMA_H HAVE_ZSTD_H HAVE_LZ4_H HAVE_LZ4HC_H \
+		HAVE_READPASSPHRASE HAVE_READPASSPHRASE_H HAVE_ARC4RANDOM_BUF HAVE_EXPLICIT_BZERO \
+		HAVE_CLOSEFROM HAVE_CLOSE_RANGE HAVE_LUTIMES HAVE_FUTIMENS HAVE_UTIMENSAT \
+		HAVE_GETLINE HAVE_FNMATCH; do
 	grep -q "^#define $want 1" "$WORK/config.h" \
 		|| { echo "ERROR: $want missing in config.h" >&2; exit 1; }
 done
