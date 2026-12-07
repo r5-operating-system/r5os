@@ -44,6 +44,11 @@ static bool sRaster = true;
 static BLocker sCpuLock("draw cpu");
 // 7 Dec 2026 (audit A1-1): this thread's message may let go of its locks
 static __thread const skia_pause_hook* sPauseHook = NULL;
+// 7 Dec 2026 (Skia CPU, the hang of run a): when this thread last took
+// its locks, and how long one message holds them before it lets a waiting
+// window through (_YieldIfLong())
+static __thread bigtime_t sPauseSince = 0;
+static const bigtime_t kYieldAfter = 20000;
 static BObjectList<SkiaDrawingEngine, false> sCpuEngines(20);
 static bigtime_t sCpuSamples[256];
 static int32 sCpuCount = 0;
@@ -271,6 +276,7 @@ public:
 			if (fLocked && fEngine->fWindowInterface != NULL
 				&& fEngine->CopyToFrontEnabled() && fDirty.CountRects() > 0)
 				fEngine->GraphicsCard()->InvalidateRegion(fDirty);
+			fEngine->_YieldIfLong();
 			return;
 		}
 		// M13 step 1: inside BeginUpdate()..EndUpdate() the run leaves the
@@ -306,6 +312,7 @@ public:
 			throttle = kThrottleLater;
 		if (throttle == kThrottleLater)
 			atomic_set(&fEngine->fWaitLater, 1);
+		fEngine->_YieldIfLong();
 	}
 
 	bool IsDirty() const
@@ -683,9 +690,39 @@ SkiaDrawingEngine::_PauseAndWait(int64 ticket)
 	_WaitForTicket(ticket, true);
 	hook->acquire(hook->cookie);
 	sPauseHook = hook;
+	sPauseSince = system_time();
 	// what was drawn meanwhile goes into the next run
 	_Wake();
 	return true;
+}
+
+
+/*!	7 Dec 2026 (Skia CPU, the hang of run a): one message that draws for
+	long (a picture of thousands of operations) held the Desktop's read
+	lock for all of it, on a raster target without any pause. Every window
+	that opened or closed meanwhile (the Desktop's write lock) waited the
+	whole picture: in the app_quit_stress run of 7 Dec a picture of the
+	blocker took minutes and twelve programs went past 300 s. After
+	kYieldAfter in one message, between two drawing calls, the hook lets
+	go of the locks and takes them back at once; a waiting writer goes
+	first (rw_lock: a reader waits while a writer is queued). Painter, in
+	Safe mode, keeps Haiku's behaviour.
+*/
+void
+SkiaDrawingEngine::_YieldIfLong()
+{
+	const skia_pause_hook* hook = sPauseHook;
+	if (hook == NULL || fTarget->IsLockedByCaller()
+		|| (fGpu != NULL && fGpu->IsRunThread()))
+		return;
+	bigtime_t now = system_time();
+	if (now - sPauseSince < kYieldAfter)
+		return;
+	sPauseHook = NULL;
+	hook->release(hook->cookie);
+	hook->acquire(hook->cookie);
+	sPauseHook = hook;
+	sPauseSince = system_time();
 }
 
 
@@ -694,6 +731,7 @@ skia_set_pause_hook(const skia_pause_hook* hook)
 {
 	const skia_pause_hook* previous = sPauseHook;
 	sPauseHook = hook;
+	sPauseSince = system_time();
 	return previous;
 }
 

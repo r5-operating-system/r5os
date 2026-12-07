@@ -220,6 +220,9 @@ private:
 			// the message's locks let go (skia_pause_hook); false when
 			// this message cannot let go of them.
 			bool				_PauseAndWait(int64 ticket);
+			// 7 Dec 2026 (Skia CPU): after 20 ms in one message, lets a
+			// waiting window through (the same hook, without a wait)
+			void				_YieldIfLong();
 			// 7 Dec 2026 (audit 3.1): an offscreen bitmap whose device the
 			// reset ladder left draws with Skia raster from then on
 			void				_LeaveLostGpu();
