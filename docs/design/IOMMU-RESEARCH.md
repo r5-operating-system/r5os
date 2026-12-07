@@ -199,3 +199,78 @@ Today drivers get DMA addresses three ways and no shared layer covers them (sect
 | 10 | The layer's name (owner, after #4964) | **Kernel module `generic/dma/v1`**, struct `dma_module_info` with `map_buffer()`, `unmap_buffer()` and the other calls, fetched with `get_module()`, the way `pci_module_info` works. The R5Book page is "DMA for drivers" among the driver pages, not a Kit page. |
 
 Not decided yet, for later rounds: when the GPU moves to translation (it changes the fixed GART contract), and the VT-d build on the X1.
+
+## 7. The Linux reference capture (answer 8)
+
+Prepared on 7 Dec 2026, not run yet. One session on the reference machine with the Arch Linux live stick, three short boots, one script per boot. No R5 code is written before the folder it produces is complete.
+
+### What it captures, and why
+
+What section 2 lists as not known, and what round 1 step 1 needs:
+
+| Item in `status.txt` | What | Needed for |
+|---|---|---|
+| `ivrs-raw`, `ivrs-decoded` | The raw IVRS from `/sys/firmware/acpi/tables/IVRS`, a hex dump, and the decode by `ivrs-decode.py`: every IVHD (type, IOMMU device, capability offset, MMIO base, EFR image), every device entry (select, range, alias, special IOAPIC and HPET, ACPI HID), every IVMD range | The IVRS walk, the device table, the IVMD ranges mapped one to one |
+| `dmesg` | Full dmesg and the IOMMU lines; checks the default domain type of the boot | Linux's view of the start, faults at start |
+| `event-log` | Count of `IO_PAGE_FAULT` / event lines | Which devices fault (data, not a failure) |
+| `pci-config` | Config space of the IOMMU function (`1022:1631`, class 0806) with its capability (register base as the hardware reports it) | Finding the unit the Haiku way, through the PCI bus manager |
+| `sysfs-iommu` | Linux's `cap` and `features` per unit | Cross-check of the extended feature register |
+| `mmio` | The IOMMU registers read through `/dev/mem` at the IVRS base: device table base, command buffer and event log (base, head, tail), control, status, exclusion range, extended features 1 and 2, PPR and GA log | The end state Linux programs; in the `off` boot, the state the firmware hands over |
+| `debugfs` | `/sys/kernel/debug/iommu/amd`, with the device table entry per PCI device, only if the kernel has `CONFIG_AMD_IOMMU_DEBUGFS` (else SKIP) | Device table entries as Linux wrote them |
+| `groups` | `/sys/kernel/iommu_groups`: group, domain type, device, id, class, driver | Which device uses which domain type |
+| `iomem` | `/proc/iomem` and the IOMMU interrupts | The reserved MMIO range, the event interrupt |
+| `dcn-riommu` | `DCHVM_RIOMMU_CTRL0` and `STAT0`, read as on 30 Nov | The display coupling (#4719), now also for pass-through |
+| `dcn-state` | The whole display state with the 30 Nov `state-dump.py` (SKIP if it is not on the stick) | The 72-register comparison, now with a pass-through column |
+
+**Three boots, and why the third.** `translated` is the Arch default. `pt` is what R5 round 1 does. `off` is needed although 30 Nov already had an `amd_iommu=off` boot: that boot did not read the IOMMU registers. With `amd_iommu=off` Linux never touches the unit, so the `mmio` item of that boot is the state the firmware leaves, which is what R5 meets at start (section 4, risk 4: "not measured").
+
+**No mmiotrace of the IOMMU start.** mmiotrace only records mappings made after it is turned on. The AMD IOMMU driver is built into the kernel and starts long before a shell exists, and it cannot be unloaded and loaded again. So the start cannot be traced from a live boot. In its place: the registers Linux leaves (`translated`, `pt`), the state before any OS driver (`off`), and the order of the writes from the AMD IOMMU specification (document 48882) and the Linux source, read only. `iomem=relaxed` is on every boot line because Linux claims the IOMMU's MMIO range when it uses it, and the Arch kernel then refuses `/dev/mem` reads of it.
+
+Everything is read only towards the hardware: files in `/sys` and `/proc`, `/dev/mem` reads, two `resource5` reads. The `debugfs` item writes only a device number into debugfs to select which entry it prints.
+
+### What is needed
+
+- **The Linux live stick.** The Arch Linux ISO, as on 30 Nov (`archlinux-2026.11.01-x86_64.iso`, kernel 7.2.11), or a newer Arch ISO. Ultron writes it to a test stick with `scripts/write-stick.py`, like every stick. No extra boot entry is needed: the parameter is typed at the boot menu.
+- **A data stick**, any USB stick, FAT32, label `R5TRACE`. Windows can read it back directly (the R5TRACE partition on the ISO stick of 30 Nov had no drive letter). Ultron puts the files on it:
+  `py scripts/hw-trace/iommu-check.py --prepare E:\`
+  This copies `iommu.sh`, `ivrs-decode.py`, and, from `generated/hdmi-logs/round-7-linux/`, `state-dump.py` and `regs-state.txt`, with LF line endings.
+- Secure Boot off, as on 30 Nov. The panel only; no HDMI monitor needed.
+- **Setting the boot parameter.** In the Arch boot menu, keep the first entry selected, press `e`, then `End`, type a space and the parameter, and press `Enter`.
+
+### Stick card
+
+Both sticks in. Power off fully between boots (no restart). Start each boot with `F9` and pick the Arch stick.
+
+**Boot 1 — Translated**
+
+1. `e` `End`, type: ` iomem=relaxed`, `Enter`
+2. `mount -L R5TRACE /mnt`
+3. `bash /mnt/iommu.sh`
+4. Photo of the last lines (PASS / FAIL list)
+5. `poweroff`
+
+**Boot 2 — Pass-through**
+
+1. `e` `End`, type: ` iommu=pt iomem=relaxed`, `Enter`
+2. `mount -L R5TRACE /mnt`
+3. `bash /mnt/iommu.sh`
+4. Photo of the last lines
+5. `poweroff`
+
+**Boot 3 — Off**
+
+1. `e` `End`, type: ` amd_iommu=off iomem=relaxed`, `Enter`
+2. `mount -L R5TRACE /mnt`
+3. `bash /mnt/iommu.sh`
+4. Photo of the last lines
+5. `poweroff`
+
+In boot 3, `sysfs-iommu` and `groups` say SKIP: expected. Each boot writes `iommu/<mode>/` on the data stick; a second run of the same boot writes `<mode>-HHMMSS` and keeps the first.
+
+**Back on the pc (Ultron).** Data stick in, then:
+`py scripts/hw-trace/iommu-check.py E:\iommu`
+It lists, per boot, the FAIL and missing files, a boot line without `iomem=relaxed`, the wrong domain type, `IommuEn` 0 while Linux has the IOMMU on, and an IVRS that differs between boots; it ends with `complete` or the count of what is missing. Then copy the folder to `generated/iommu-linux/` in the main checkout (local, not in git). The comparison of the whole R5 path against it is round 1 step 1.
+
+### Not tested
+
+The scripts have not run on the reference machine. Tested on 7 Dec: `bash -n`, a run in WSL without IVRS or GPU (every item FAIL or SKIP, no hang, the folder and `status.txt` are written), `ivrs-decode.py` on a hand-made table, and `iommu-check.py` on that WSL folder. Whether the Arch kernel has `CONFIG_AMD_IOMMU_DEBUGFS`, and whether `/dev/mem` reads of the claimed range work with `iomem=relaxed`, shows only on the machine (`kconfig.txt` and the `mmio` item say which).
