@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-07 - Login: programs started from Deskbar open in your home folder
+
+- **Problem:** on the 7 Dec 2026 stick boot (5625U), a Terminal opened from the Deskbar menu after Tracker had crashed seemed to run as root and could not run `boot-next`. A QEMU repro showed it was not root: `id` gave uid 1001, but the shell was in `/boot/system/var/root` (root's home, mode 0700), so the prompt read `/boot/system/var/root>` and everything in that folder was refused. The cause is the working folder, not the account. The uid 0 session launch_daemon chdirs to root's home (`LaunchDaemon.cpp:2161`), so Login, `r5-desktop` and every program they start inherit that folder. Tracker chdirs to `/boot/home` in its constructor (`Tracker.cpp:299-304`), so a program that Tracker starts never showed this. When Tracker is gone, Deskbar starts the program itself, and Deskbar's own folder is root's home. Full analysis: `generated/ROOT-AFTER-TRACKER-CRASH.md` (not in git).
+- **What changed** (`distro/login/R5Desktop.cpp`): after the uid drop, `r5-desktop` changes to the person's home folder (`pw_dir`) before it starts the program, so the check runs with the person's own rights. If that fails, it logs and changes to `/`.
+- **Limits:** this only fixes the working folder. The other root paths found while reading the code (registrar falling back to a uid 0 copy of an app, the Team monitor, the debug_server starting Debugger as root, launch_daemon trusting the job's user field, root-session desktop jobs) are in the report and are not changed here.
+- **Tested:** not built and not booted in this change; the lead builds it. Expected check: with Tracker killed, a Terminal from the Deskbar menu opens with the prompt `~>`.
+
 ## 2026-12-07 - Build: a build checks that nobody changed the shared tree in between
 
 Problem: since the build speed change of earlier today, an apply gives a file whose content equals the recorded one its old time back, so jam does not build it again. That is only right when nothing changed the shared WSL tree between two builds. Twice today a session copied its own Tracker and mount_server files into the tree and ran jam by hand, not through `build-locked.sh`. The next build of another worktree wrote main's content back with the old time, jam kept the objects built from the other session's files, and the link failed on an undefined `OpenArchiveAsFolder`. Without such a link error the same thing can put code of another branch into an image unnoticed.
