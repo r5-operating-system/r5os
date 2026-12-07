@@ -23,6 +23,7 @@ The R5Book (`docs/r5book/index.html`) shows each part with a picture, what it is
 | `libr5spell.so` | `<R5Spelling.h>` | `distro/spelling` | The Spelling Kit (`namespace BSpellingKit`): `BSpellChecker` (check a word, suggestions, the next misspelt word in a text, the menu items of a spelling menu), `BHyphenator` (where a word may be broken), the personal dictionary and the wavy underline. R5's own, MIT, from the documented Hunspell and TeX pattern formats; the dictionaries are data in the haiku package. Both images. Writan uses it. See "Spelling Kit" below |
 | `libr5security.so` | `<R5Security.h>` | `distro/security` | The Security Kit (`namespace BSecurityKit`): `BSecureBuffer` (secret memory wiped on clear/free), `BRandom` (cryptographic random bytes), `BPasswordHash` (Argon2id key derivation and PHC password hashes), and `BSealedData` (XChaCha20-Poly1305 authenticated encryption in the `R5SD` format). R5's own C++ wrapper (MIT) over unmodified Monocypher 4.0.2 (CC0-1.0). Both images. See "Security Kit" below |
 | `libr5archive.so` | `<R5Archive.h>` | `distro/archive` | The Archive Kit (`namespace BArchiveKit`): `BArchive` and `BArchiveEntry` (read an archive), `BArchiveWriter` (make one), `BArchiveRoster` (the installed formats and the choices of Settings, Archives), and `r5_archive_mount()` (open an archive as a read-only folder). Formats are add-ons in `add-ons/ArchiveReaders`; zip is the first. R5's own, MIT. Both images. It links `libr5admin.so` for the mount request. See "Archive Kit" below |
+| `libr5storage.so` | `<R5Storage.h>` | `distro/storage` | A person's folders that `find_directory()` has no constant for: `r5_find_documents_directory()`. R5's own, MIT. Both images. It links `libbe` only. Writan and the PDF printer use it. See "Storage calls" below |
 
 `scripts/apply-icons.py` and `scripts/apply-r5ui.py` copy the sources into the Haiku tree, copy the header to `headers/os/interface/`, and add the library to the regular image and the minimum image. On a running system the files are `/system/lib/libr5icons.so` and `/system/lib/libr5ui.so`. The soname is the file name, with no version suffix, the same way `libbe.so` is named.
 
@@ -637,6 +638,25 @@ Application Example :
 `scripts/apply-archive.py` copies `distro/archive` to `src/libs/r5archive`, `src/add-ons/archive` and `src/add-ons/kernel/file_systems/archivefs`, the header to `headers/os/storage`, and adds the library to both images. R5Book: `archive-kit.html`.
 
 The formats after zip (the tar family, 7z, rar and cab; #4973 to #4976) are add-ons on libarchive 3.8.11 (7 Dec 2026, #4972), an R5 package built by `distro/libarchive/build-libarchive.sh`: `libarchive.so.13` in `/system/lib` of both images, the headers `archive.h` and `archive_entry.h` in `libarchive_devel` (regular image). Such an add-on's Jamfile uses the build feature: `UseBuildFeatureHeaders libarchive ;` and links `[ BuildFeatureAttribute libarchive : library ]`; it is not linked statically, and nothing in `libr5archive.so` itself links it. rar and cab are read only. No crypto library is linked, so an encrypted 7z or rar is refused. License report: `docs/LICENSING.md`, "libarchive (Archive Kit)".
+
+## Storage calls
+
+`libr5storage.so` (header `<R5Storage.h>`, source `distro/storage`; added 7 Dec 2026) finds a person's folders that Haiku's `find_directory()` has no constant for. R5's own code, MIT. It links `libbe` only. Both images. The shape is `find_directory()`: a `BPath` to fill, `create` to make a missing folder, a `status_t`.
+
+What was checked first (`AGENTS.md`, LibR5): `find_directory()` has `B_USER_DIRECTORY` and the config folders, but no Documents. No R5 library had a call for it; the PDF printer and Writan each needed one. The owner chose a library of its own (7 Dec 2026) instead of `libr5admin.so` or `libr5ui.so`, so a program that only wants a folder links nothing else.
+
+| C call | What it does |
+|---|---|
+| `r5_find_documents_directory(BPath* path, bool create = false, uid_t user = R5_CURRENT_USER)` | Added 7 Dec 2026. `path` gets `Documents` in a person's home. Without `user` that is the home of the person the program runs as, from `find_directory(B_USER_DIRECTORY)` (`/boot/home` for the administrator, `/boot/home/users/<name>` for a standard person). With a uid it is the home in that account's passwd entry, for a service that works for someone, such as the PDF printer in print_server; then the home and Documents must belong to that uid once they are open, else `B_PERMISSION_DENIED`. With `create`, a missing Documents is made, mode 0700 like the one Users & Accounts makes, and with a uid it gets that uid and its group. Without `create` a missing folder is `B_ENTRY_NOT_FOUND`. When Documents is a link, `path` is the folder it points to. `B_NAME_NOT_FOUND` when the uid has no passwd entry. A service that makes files in the folder opens it and checks the owner again itself, as `SaveToDocuments` does |
+
+```
+Application Example :
+	Example.cpp
+	: be libr5storage.so [ TargetLibstdc++ ]
+	;
+```
+
+`scripts/apply-storage.py` copies `distro/storage` to `src/libs/r5storage`, the header to `headers/os/storage`, and adds the library to both images.
 
 ## Account picture
 
