@@ -7,7 +7,7 @@ SubDir HAIKU_TOP src add-ons translators r5pdf ;
 
 # PDFium is static and only in this translator; no PDFium symbol leaves it.
 # The archive and headers come from distro/pdfium (pdfium_devel, build only).
-local pdfiumRoot = /home/nickr/r5os/pdfium-build/pkg-root/develop ;
+local pdfiumRoot = $(HOME)/r5os/pdfium-build/pkg-root/develop ;
 local pdfiumArchive = $(pdfiumRoot)/lib/libpdfium.a ;
 SubDirSysHdrs $(pdfiumRoot)/headers/pdfium ;
 UseBuildFeatureHeaders freetype ;

@@ -10,6 +10,10 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-07 - Build from a checkout in a different home directory
+
+The AMD64 build scripts locate the Haiku tree from the checkout and share a lock across worktrees that use the same tree. Jam uses the build user's Vulkan, Skia and PDFium staging paths. The EGL verifier reads guest libraries from the built Haiku package.
+
 ## 2026-12-07 - Boot menu: choose Windows or R5 when the computer starts (installer step 5)
 
 - **Problem:** with Windows on the same disk, R5's loader could only start R5; Windows needed the computer's own start menu. Haiku's loader menu showed "Welcome to the Haiku Boot Loader", a copyright line and seven Haiku items, and Esc turned on debug output instead of opening the menu.

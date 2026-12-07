@@ -134,7 +134,7 @@ Application app_server :
 # M12 (docs/APP-SERVER-GPU-DRAWING.md, part 3): Skia is static and only in
 # app_server; no Skia symbol leaves it, so a decorator add-on sees only the
 # Haiku classes. The archive comes from distro/skia (skia_devel, build only).
-local skiaArchive = /home/nickr/r5os/skia-build/pkg-root/develop/lib/libskia.a ;
+local skiaArchive = $(HOME)/r5os/skia-build/pkg-root/develop/lib/libskia.a ;
 LINKLIBS on app_server += $(skiaArchive) ;
 LINKFLAGS on app_server += -Wl,--exclude-libs,libskia.a ;
 # Calls inside the executable bind locally. --gc-sections drops object

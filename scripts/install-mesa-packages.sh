@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The image solver installs libglvnd and Mesa 25. This checks Mesa 22 stayed off.
 set -eu
-HAIKU=/home/nickr/r5os/haiku
+R5DIR="$(cd "$(dirname "$0")/.." && pwd)"
+HAIKU="$R5DIR/haiku"
 IMG="$HAIKU/generated.x86_64/r5-os.image"
 BFS="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/bfs_shell/bfs_shell"
 
@@ -61,8 +62,4 @@ if grep -R -a -l '/home/nickr' "$LEAK"; then
 fi
 rm -rf "$LEAK"
 echo ok package paths
-CHECK="$(cd "$(dirname "$0")" && pwd)/check-egl-vendor.py"
-if [[ ! -f "$CHECK" ]]; then
-	CHECK="/mnt/c/Users/nickr/Projects/R5OS/scripts/check-egl-vendor.py"
-fi
-python3 "$CHECK"
+python3 "$R5DIR/scripts/check-egl-vendor.py"

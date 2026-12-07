@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -uo pipefail
-HAIKU=/home/nickr/r5os/haiku
 WIN="$(cd "$(dirname "$0")/.." && pwd)"
+HAIKU="$WIN/haiku"
 # One build at a time in the shared WSL tree (build-lock.sh).
 . "$WIN/scripts/build-lock.sh"
-export PATH=/usr/bin:/bin:/home/nickr/bin:$PATH
+export PATH="/usr/bin:/bin:$HOME/bin:$PATH"
 
 "$WIN/scripts/pin-mesa-packages.sh" || exit 1
 for name in check.sh m8-run m8-boot2 m8-show; do

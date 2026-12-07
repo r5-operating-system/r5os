@@ -2,8 +2,8 @@
 # Point the HaikuPorts pin and the image package solver at libglvnd + Mesa 25.
 # Mesa 22 is not downloaded and not installed.
 set -eu
-HAIKU=/home/nickr/r5os/haiku
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+HAIKU="$ROOT/haiku"
 DL="$HAIKU/generated.x86_64/download"
 PIN="$HAIKU/build/jam/repositories/HaikuPorts/x86_64"
 REPO_TOOL="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/package_repo/package_repo"
