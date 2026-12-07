@@ -13,8 +13,11 @@
 # 3. Arrange automatically: turned on through the window's own menu message,
 #    then a new file, then a narrower window; the screenshots show the order.
 # 5. Long names are shortened to their cell in icon view (no holes when
-#    arranged) and shown whole in a tooltip; an empty .txt opens in
-#    StyledEdit instead of "Unsupported format".
+#    arranged) and shown whole in a tooltip; selected, the whole name shows on
+#    more lines under the icon, over the icons below, without moving them
+#    (click, Escape, rubber band, empty click, Select all, type-ahead, arrow
+#    keys, rename); an empty .txt opens in StyledEdit instead of
+#    "Unsupported format".
 # Owner steps (Writan cannot be driven from here): a new Writan document saved
 # as Document.docx in Home shows the DOCX icon (blue label), not the generic
 # two sheets; the same for .odt (green label).
@@ -121,6 +124,36 @@ shot long-names
 say "move 300 230"
 sleep 3
 shot long-name-hover
+# Selected, a shortened name shows whole on more lines under the icon, over
+# what lies below; the icons do not move. Every way to select and deselect,
+# each shot with no leftover text where an overlay was:
+say "click 300 230"
+shot sel-click
+say "key esc"
+shot sel-escape
+# rubber band from empty space at the lower right over the long names
+say "drag 700 400 260 200"
+shot sel-band
+say "click 700 400"
+shot sel-cleared
+say "keys alt a"
+shot sel-all
+say "key esc"
+sleep 2
+# type-ahead to the first long name, then the arrow keys move the selection
+say "key b"
+shot sel-typeahead
+say "key right"
+shot sel-arrow-right
+say "key left"
+shot sel-arrow-left
+# rename: the field shows, not the overlay; Escape gives the overlay back
+say "key f2"
+shot sel-rename
+say "key esc"
+shot sel-rename-done
+say "key esc"
+sleep 2
 rm -f "$d/b-a-rather-long-file-name-for-the-grid.txt" 	"$d/b-another-quite-long-name.txt"
 sleep 3
 
