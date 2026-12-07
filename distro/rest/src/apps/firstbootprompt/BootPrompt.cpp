@@ -110,26 +110,11 @@ BootPromptApp::MessageReceived(BMessage* message)
 		// sense. "dont_reboot" explicitly states that the user does
 		// not wish to reboot their system, which suppresses the
 		// confirm box.
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-		case R5_WELCOME_TRY_R5:
-// SPDX-SnippetEnd
 		case MSG_BOOT_DESKTOP:
 		{
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			// Try R5 from the pill while the installer starts (round 2 of
-			// the #5023 review): the installer must not come up over Sign
-			// in, so its launch target stops; it has no window yet.
-			if (fHandOver != NULL) {
-				delete fHandOver;
-				fHandOver = NULL;
-				BLaunchRoster().StopTarget("installer");
-				syslog(LOG_INFO, "FirstBootPrompt: Try R5 from the pill "
-					"while the installer starts, stopped the installer\n");
-			}
 			// The pill is Deskbar in installer mode; the session that the
 			// sign in starts brings its own Deskbar, and Deskbar is
 			// B_EXCLUSIVE_LAUNCH, so the pill must be gone first.
@@ -185,15 +170,15 @@ BootPromptApp::MessageReceived(BMessage* message)
 			// Also after the hand-over timed out: the installer may have
 			// registered just after the check there, and two full-screen
 			// panels must never stay (round 2 of the #5023 review).
-			if (fHandOver == NULL) {
-				// The timeout switched the pill back to the welcome items.
+			// When the timeout came first, it switched the pill back to the
+			// welcome items.
+			if (fHandOver == NULL)
 				_StartPill(false);
-			}
 			delete fHandOver;
 			fHandOver = NULL;
 			syslog(LOG_INFO, "FirstBootPrompt: the installer's window is "
 				"on screen, the welcome screen quits\n");
-			PostMessage(B_QUIT_REQUESTED);
+			be_app_messenger.SendMessage(B_QUIT_REQUESTED);
 			break;
 
 		case R5_INSTALLER_PILL_SHOWN:
@@ -238,6 +223,21 @@ BootPromptApp::MessageReceived(BMessage* message)
 			BPrivate::ForceUnloadCatalog();
 			if (fWindow != NULL)
 				fWindow->PostMessage(message);
+			break;
+
+		case R5_WELCOME_TRY_R5:
+			// Try R5 from the pill while the installer starts (round 2 of
+			// the #5023 review): the installer must not come up over Sign
+			// in, so its launch target stops; it has no window yet.
+			if (fHandOver != NULL) {
+				delete fHandOver;
+				fHandOver = NULL;
+				BLaunchRoster().StopTarget("installer");
+				syslog(LOG_INFO, "FirstBootPrompt: Try R5 from the pill "
+					"while the installer starts, stopped the installer\n");
+			}
+			// Then Try R5 as the welcome screen's own card does it.
+			PostMessage(MSG_BOOT_DESKTOP);
 			break;
 // SPDX-SnippetEnd
 
