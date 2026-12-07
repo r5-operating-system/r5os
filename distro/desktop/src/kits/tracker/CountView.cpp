@@ -45,7 +45,6 @@ All rights reserved.
 #include "CountView.h"
 
 #include <Application.h>
-#include <Bitmap.h>
 #include <Catalog.h>
 #include <ControlLook.h>
 #include <Locale.h>
@@ -60,6 +59,8 @@ All rights reserved.
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <Bitmap.h>
+
 #include "ArchiveFolders.h"
 #include "FolderSizes.h"
 #include "Model.h"

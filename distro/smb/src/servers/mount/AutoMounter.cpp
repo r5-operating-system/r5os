@@ -52,7 +52,11 @@
 
 #include <NetworkNotifications.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include "ArchiveMounts.h"
+// SPDX-SnippetEnd
 #include "MountServer.h"
 #include "NetworkShares.h"
 
@@ -615,9 +619,14 @@ AutoMounter::AutoMounter()
 	fNormalMode(kRestorePreviousVolumes),
 	fRemovableMode(kAllVolumes),
 	fEjectWhenUnmounting(true),
-	fNetworkShares(NULL),
+	fNetworkShares(NULL)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	,
 	fArchiveMounts(NULL),
 	fAdminPort(-1)
+	// SPDX-SnippetEnd
 {
 	set_thread_priority(Thread(), B_LOW_PRIORITY);
 
@@ -794,7 +803,6 @@ AutoMounter::MessageReceived(BMessage* message)
 		case kMsgR5UpdateOwners:
 			_UpdateVolumeOwners();
 			break;
-
 		// SPDX-SnippetEnd
 
 #if 0

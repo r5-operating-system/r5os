@@ -11,13 +11,21 @@
 #include <Message.h>
 #include <Server.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <R5Admin.h>
+// SPDX-SnippetEnd
 
 
 class BPartition;
 class BPath;
 class NetworkShares;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 class ArchiveMounts;
+// SPDX-SnippetEnd
 
 
 enum mount_mode {
