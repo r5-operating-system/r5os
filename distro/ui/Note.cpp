@@ -267,10 +267,10 @@ BNote::_HeightFor(float width) const
 		textWidth -= px(20) + px(10);
 	BString lines[kMaxLines];
 	int32 count = wrap_lines(fText, font, textWidth, lines, kMaxLines);
-	float height = ceilf(pad + count * lineH);
-	if (Kind() == B_NOTE_ERROR && height < pad + px(20))
-		height = pad + px(20);
-	return height;
+	float result = ceilf(pad + count * lineH);
+	if (Kind() == B_NOTE_ERROR && result < pad + px(20))
+		result = pad + px(20);
+	return result;
 }
 
 

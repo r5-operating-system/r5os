@@ -12,6 +12,7 @@
 
 
 class BBitmap;
+class BDiskDevice;
 
 
 // One card on "Choose a partition": a partition, or free space between
@@ -29,7 +30,8 @@ struct InstallPartition {
 			bool				freeSpace;
 			bool				selectable;
 			bool				hasFiles;
-				// an existing file system that will be erased
+				// something that will be erased: a file system, or contents
+				// that cannot be read (encrypted, or not known to R5)
 };
 
 
@@ -44,6 +46,11 @@ struct InstallDisk {
 			off_t				size;
 			BString				contents;
 			bool				hasWindows;
+			bool				otherSystem;
+				// Windows, Linux, macOS or another system: until R5 adds its own
+				// start entry (step 3) only erasing works on this disk
+			bool				hasESP;
+				// a GUID partition map with an EFI system partition
 			bool				selectable;
 			float				systemFraction;
 			float				usedFraction;
@@ -71,6 +78,13 @@ private:
 			off_t				fMinimumSize;
 };
 
+
+// The EFI system partition (FAT) of a disk with a GUID partition map, or -1.
+partition_id install_find_esp(BDiskDevice& device);
+// True when Windows, Linux, macOS or another system is on the disk.
+bool install_has_other_system(BDiskDevice& device);
+// Up to the next 1 MiB boundary, as Windows and Linux align partitions.
+off_t install_align_up(off_t offset);
 
 // "512 GB", "1 TB", "260 MB", "2.1 GB": decimal units, as on the disk's box.
 BString install_size_string(off_t bytes);

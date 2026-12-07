@@ -84,7 +84,7 @@ private:
 									partition_id deviceID);
 			status_t			_UnmountAll(BDiskDevice& device);
 			status_t			_PrepareWholeDisk(partition_id deviceID,
-									partition_id& bfsID,
+									off_t minimum, partition_id& bfsID,
 									partition_id& efiID, bool& changed);
 			status_t			_PreparePartition(const BMessage& choices,
 									partition_id& bfsID,

@@ -905,9 +905,23 @@ InstallWindow::_FillDiskCards()
 	grid->SetColumnWeight(0, 1.0f);
 	grid->SetColumnWeight(1, 1.0f);
 
+	// In partition mode a disk with another system on it, or without an EFI
+	// partition, is gray (owner, 7 Dec 2026); the note says why.
+	bool grayForSystem = false;
+	if (!erase) {
+		for (int32 i = 0; i < fDisks.CountDisks(); i++) {
+			InstallDisk* disk = fDisks.DiskAt(i);
+			if (disk->selectable && (disk->otherSystem || !disk->hasESP))
+				grayForSystem = true;
+		}
+	}
 	if (fDisks.CountDisks() == 0) {
 		fDiskNote->SetText(B_TRANSLATE("No disk was found to install R5 "
 			"on. The installation media is not shown."));
+	} else if (grayForSystem) {
+		fDiskNote->SetText(B_TRANSLATE("A disk with another system on it, "
+			"or without an EFI partition, can only be erased for now. The "
+			"installation media is not shown."));
 	} else
 		fDiskNote->SetText(B_TRANSLATE("The installation media is not "
 			"shown."));
@@ -1209,7 +1223,6 @@ InstallWindow::_AskToErase()
 	if (fMode == R5_INSTALL_ERASE_DISK) {
 		// T9, P16.
 		title.SetToFormat(B_TRANSLATE("Erase %s?"), disk->name.String());
-		BString what;
 		if (disk->hasWindows) {
 			text.SetToFormat(B_TRANSLATE("All files on %s (%s), such as "
 				"documents, photos and Windows, will be deleted. This cannot "
@@ -1260,6 +1273,7 @@ InstallWindow::_StartInstall()
 	BMessage choices;
 	choices.AddInt32("source", fDisks.SourcePartition());
 	choices.AddInt32("disk", disk->id);
+	choices.AddInt64("minimum", fDisks.MinimumSize());
 	if (fMode == R5_INSTALL_ERASE_DISK)
 		choices.AddInt32("mode", R5_INSTALL_ERASE_DISK);
 	else {

@@ -79,6 +79,8 @@ InstallDisk::InstallDisk()
 	id(-1),
 	size(0),
 	hasWindows(false),
+	otherSystem(false),
+	hasESP(false),
 	selectable(false),
 	systemFraction(0),
 	usedFraction(0),
@@ -145,6 +147,66 @@ mounted_windows(BPartition* partition)
 	struct stat st;
 	return stat(system.Path(), &st) == 0 && S_ISDIR(st.st_mode);
 }
+
+partition_id
+install_find_esp(BDiskDevice& device)
+{
+	if (!type_is(device.ContentType(), kPartitionTypeEFI))
+		return -1;
+	for (int32 i = 0; i < device.CountChildren(); i++) {
+		BPartition* child = device.ChildAt(i);
+		if (type_is(child->Type(), "EFI system data")
+			&& type_is(child->ContentType(), kPartitionTypeFAT32)
+			&& !child->IsReadOnly()) {
+			return child->ID();
+		}
+	}
+	return -1;
+}
+
+
+// The partition types of other systems (the names of Haiku's GPT module,
+// gpt_known_guids.h). "Windows data" alone is also used for FAT and exFAT
+// data, so Windows counts by its reserved and recovery partitions or by
+// NTFS with a Windows folder.
+static bool
+is_other_system_type(const char* type)
+{
+	if (type == NULL)
+		return false;
+	static const char* kPrefixes[] = {
+		"Microsoft Reserved", "Microsoft Recovery", "Microsoft LDM",
+		"Linux", "Apple", "ChromeOS", "FreeBSD", "MidnightBSD", "NetBSD",
+		"OpenBSD", "DragonFlyBSD", "Freedesktop", "Systemd", "Solaris", "QNX",
+		"VMware"
+	};
+	for (size_t i = 0; i < sizeof(kPrefixes) / sizeof(kPrefixes[0]); i++) {
+		if (strncmp(type, kPrefixes[i], strlen(kPrefixes[i])) == 0)
+			return true;
+	}
+	return false;
+}
+
+
+bool
+install_has_other_system(BDiskDevice& device)
+{
+	for (int32 i = 0; i < device.CountChildren(); i++) {
+		BPartition* child = device.ChildAt(i);
+		if (is_other_system_type(child->Type()) || mounted_windows(child))
+			return true;
+	}
+	return false;
+}
+
+
+off_t
+install_align_up(off_t offset)
+{
+	const off_t kAlignment = 1024LL * 1024;
+	return (offset + kAlignment - 1) / kAlignment * kAlignment;
+}
+
 
 
 DiskList::DiskList()
@@ -285,6 +347,9 @@ DiskList::Scan(float iconSide)
 		bool msSystem = false;
 		BString firstName;
 		BPartition* largestNTFS = NULL;
+		// The largest unreadable "Windows data" partition: Windows with
+		// BitLocker.
+		BPartition* lockedWindows = NULL;
 		bool partitioned = device.ContainsPartitioningSystem();
 		if (!partitioned && device.ContentType() != NULL) {
 			// A file system on the whole disk.
@@ -301,21 +366,37 @@ DiskList::Scan(float iconSide)
 					msSystem = true;
 				continue;
 			}
+			// A partition counts as used, also when R5 cannot read it: it may
+			// be encrypted (BitLocker) or a file system R5 does not know.
+			anyContent = true;
 			if (child->ContentType() != NULL) {
-				anyContent = true;
 				usedBytes += used_bytes(child);
 				if (firstName.Length() == 0 && child->ContentName() != NULL)
 					firstName = child->ContentName();
-			} else
+			} else {
 				usedBytes += child->Size();
+				if (type_is(child->Type(), "Windows data")
+					&& (lockedWindows == NULL
+						|| child->Size() > lockedWindows->Size())) {
+					lockedWindows = child;
+				}
+			}
 			if (mounted_windows(child))
 				disk->hasWindows = true;
 			if (is_ntfs(child) && (largestNTFS == NULL
 					|| child->Size() > largestNTFS->Size()))
 				largestNTFS = child;
 		}
-		if (msSystem && largestNTFS != NULL)
+		if (msSystem && (largestNTFS != NULL || lockedWindows != NULL))
 			disk->hasWindows = true;
+		if (largestNTFS == NULL && disk->hasWindows)
+			largestNTFS = lockedWindows;
+		disk->otherSystem = disk->hasWindows || install_has_other_system(device);
+		disk->hasESP = install_find_esp(device) >= 0;
+		// "Choose a partition myself" needs the disk's EFI partition for R5's
+		// start files, and no other system whose start files R5 would touch
+		// (owner, 7 Dec 2026: gray until R5 adds its own start entry).
+		bool partitionable = disk->hasESP && !disk->otherSystem;
 
 		if (usb && firstName.Length() > 0) {
 			BString quoted;
@@ -357,18 +438,24 @@ DiskList::Scan(float iconSide)
 				else if (child == largestNTFS && disk->hasWindows)
 					card->title = "Windows";
 				else if (contentType == NULL)
-					card->title = B_TRANSLATE("Empty");
+					card->title = B_TRANSLATE("Unknown contents");
 				else if (child->ContentName() != NULL
 					&& child->ContentName()[0] != '\0')
 					card->title = child->ContentName();
 				else
 					card->title = B_TRANSLATE("Files");
 				bool bfs = type_is(contentType, kPartitionTypeBFS);
-				card->hasFiles = contentType != NULL;
-				card->selectable = !child->IsReadOnly()
+				// Every existing partition asks before it is erased: R5 cannot
+				// tell an empty partition from one it cannot read.
+				card->hasFiles = true;
+				// Without a file system, only a partition without a type or of
+				// R5's own type: one of another system stays gray.
+				bool ownType = child->Type() == NULL || strlen(child->Type()) == 0
+					|| type_is(child->Type(), "Be File System");
+				card->selectable = partitionable && !child->IsReadOnly()
 					&& child->CountChildren() == 0
 					&& child->Size() >= fMinimumSize
-					&& (contentType == NULL || bfs)
+					&& ((contentType == NULL && ownType) || bfs)
 					&& !is_system_part(child);
 			}
 			BPartitioningInfo info;
@@ -385,11 +472,14 @@ DiskList::Scan(float iconSide)
 						return B_NO_MEMORY;
 					}
 					card->parent = device.ID();
-					card->offset = offset;
-					card->size = size;
+					// Aligned to 1 MiB, as the new partition will be.
+					off_t aligned = install_align_up(offset);
+					off_t end = (offset + size) / (1024LL * 1024) * (1024LL * 1024);
+					card->offset = aligned;
+					card->size = end > aligned ? end - aligned : 0;
 					card->freeSpace = true;
 					card->title = B_TRANSLATE("Free space");
-					card->selectable = size >= fMinimumSize;
+					card->selectable = partitionable && card->size >= fMinimumSize;
 				}
 			}
 			disk->partitions.SortItems(compare_partitions);

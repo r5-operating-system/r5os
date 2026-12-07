@@ -50,6 +50,7 @@
 #include <File.h>
 #include <PartitioningInfo.h>
 
+#include "DiskList.h"
 #include "InstallLog.h"
 // SPDX-SnippetEnd
 
@@ -1031,6 +1032,7 @@ WorkerThread::_SetStatusMessage(const char *status)
 
 
 static const off_t kR5EFISize = 256LL * 1024 * 1024;
+static const off_t kR5Alignment = 1024 * 1024;
 static const char* kR5EFIType = "EFI system data";
 static const char* kR5BFSType = "Be File System";
 static const char* kR5VolumeName = "R5";
@@ -1166,8 +1168,8 @@ WorkerThread::_UnmountAll(BDiskDevice& device)
 	and BFS on the rest (docs/design/INSTALLER.md, section 5).
 */
 status_t
-WorkerThread::_PrepareWholeDisk(partition_id deviceID, partition_id& bfsID,
-	partition_id& efiID, bool& changed)
+WorkerThread::_PrepareWholeDisk(partition_id deviceID, off_t minimum,
+	partition_id& bfsID, partition_id& efiID, bool& changed)
 {
 	bfsID = -1;
 	efiID = -1;
@@ -1190,8 +1192,11 @@ WorkerThread::_PrepareWholeDisk(partition_id deviceID, partition_id& bfsID,
 		install_log("Erase: refused, the disk is read-only or a file");
 		return B_READ_ONLY_DEVICE;
 	}
-	if (device.Size() < kR5EFISize * 8) {
-		install_log("Erase: refused, the disk is too small");
+	if (minimum < kR5EFISize * 8)
+		minimum = kR5EFISize * 8;
+	if (device.Size() < minimum) {
+		install_log("Erase: refused, the disk is too small (%" B_PRIdOFF
+			" bytes needed)", minimum);
 		return B_DEVICE_FULL;
 	}
 
@@ -1249,7 +1254,9 @@ WorkerThread::_PrepareWholeDisk(partition_id deviceID, partition_id& bfsID,
 			return status;
 		}
 
-		efiOffset = spaceOffset;
+		// Both partitions start on a 1 MiB boundary, as Windows and Linux
+		// align them; Haiku's GPT module only aligns to 4 KiB.
+		efiOffset = install_align_up(spaceOffset);
 		off_t efiSize = kR5EFISize;
 		BString efiName("EFI");
 		status = device.ValidateCreateChild(&efiOffset, &efiSize, kR5EFIType,
@@ -1267,8 +1274,14 @@ WorkerThread::_PrepareWholeDisk(partition_id deviceID, partition_id& bfsID,
 			return status;
 		}
 
-		bfsOffset = efiOffset + efiSize;
-		off_t bfsSize = spaceOffset + spaceSize - bfsOffset;
+		bfsOffset = install_align_up(efiOffset + efiSize);
+		off_t bfsEnd = (spaceOffset + spaceSize) / kR5Alignment * kR5Alignment;
+		off_t bfsSize = bfsEnd - bfsOffset;
+		if (bfsSize < minimum - efiSize) {
+			install_log("Erase: refused, %" B_PRIdOFF " bytes left for R5",
+				bfsSize);
+			return B_DEVICE_FULL;
+		}
 		BString bfsName(kR5VolumeName);
 		status = device.ValidateCreateChild(&bfsOffset, &bfsSize, kR5BFSType,
 			&bfsName, NULL);
@@ -1329,6 +1342,18 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 	}
 	if (device.IsReadOnly() || device.IsReadOnlyMedia() || device.IsFile())
 		return B_READ_ONLY_DEVICE;
+	// The same rules as the gray cards in the window: only a GPT disk with
+	// an EFI partition and no other system on it. The start files of
+	// another system are never touched.
+	if (install_find_esp(device) < 0) {
+		install_log("Partition: refused, the disk has no EFI partition");
+		return B_NOT_SUPPORTED;
+	}
+	if (install_has_other_system(device)) {
+		install_log("Partition: refused, another system is on the disk");
+		return B_NOT_ALLOWED;
+	}
+	off_t minimum = choices.GetInt64("minimum", 0);
 
 	if (mode == R5_INSTALL_PARTITION) {
 		partition_id id = choices.GetInt32("partition", -1);
@@ -1346,6 +1371,11 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 			install_log("Partition: refused, it holds %s", content);
 			return B_NOT_ALLOWED;
 		}
+		if (partition->Size() < minimum) {
+			install_log("Partition: refused, %" B_PRIdOFF " bytes is too small",
+				partition->Size());
+			return B_DEVICE_FULL;
+		}
 		if (partition->IsMounted()) {
 			status = partition->Unmount();
 			if (status != B_OK) {
@@ -1360,6 +1390,16 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 		R5ModificationScope scope(device);
 		if ((status = scope.InitCheck()) != B_OK)
 			return status;
+		// An empty partition of another type gets the BFS type first, so
+		// that the boot loader finds it.
+		if (partition->Type() == NULL
+			|| strcmp(partition->Type(), kR5BFSType) != 0) {
+			status = partition->SetType(kR5BFSType);
+			if (status != B_OK) {
+				install_log("Partition: set type: %s", strerror(status));
+				return status;
+			}
+		}
 		status = partition->Initialize(kPartitionTypeBFS, kR5VolumeName,
 			kR5BFSParameters);
 		if (status != B_OK) {
@@ -1378,6 +1418,15 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 		off_t size = choices.GetInt64("size", -1);
 		if (offset < 0 || size <= 0 || !device.ContainsPartitioningSystem())
 			return B_BAD_VALUE;
+		// Start and end on a 1 MiB boundary.
+		off_t end = (offset + size) / kR5Alignment * kR5Alignment;
+		offset = install_align_up(offset);
+		size = end - offset;
+		if (size < minimum || size <= 0) {
+			install_log("Free space: refused, %" B_PRIdOFF " bytes is too small",
+				size);
+			return B_DEVICE_FULL;
+		}
 		R5ModificationScope scope(device);
 		if ((status = scope.InitCheck()) != B_OK)
 			return status;
@@ -1576,12 +1625,12 @@ r5_copy_file(const char* sourcePath, const char* targetPath)
 		return status;
 	char buffer[16 * 1024];
 	for (;;) {
-		ssize_t read = source.Read(buffer, sizeof(buffer));
-		if (read < 0)
-			return (status_t)read;
-		if (read == 0)
+		ssize_t bytesRead = source.Read(buffer, sizeof(buffer));
+		if (bytesRead < 0)
+			return (status_t)bytesRead;
+		if (bytesRead == 0)
 			break;
-		if (target.Write(buffer, read) != read)
+		if (target.Write(buffer, bytesRead) != bytesRead)
 			return B_IO_ERROR;
 	}
 	// The keymap's name is an attribute of Key_map.
@@ -1738,7 +1787,8 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 	partition_id efiID = -1;
 	bool changed = false;
 	if (mode == R5_INSTALL_ERASE_DISK)
-		err = _PrepareWholeDisk(deviceID, bfsID, efiID, changed);
+		err = _PrepareWholeDisk(deviceID, choices.GetInt64("minimum", 0),
+			bfsID, efiID, changed);
 	else
 		err = _PreparePartition(choices, bfsID, efiID, changed);
 	if (err != B_OK)

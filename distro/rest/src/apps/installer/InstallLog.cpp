@@ -92,13 +92,13 @@ install_log_save_copy(BString& savedPath)
 		return status;
 	char buffer[16 * 1024];
 	for (;;) {
-		ssize_t read = source.Read(buffer, sizeof(buffer));
-		if (read < 0)
-			return (status_t)read;
-		if (read == 0)
+		ssize_t bytesRead = source.Read(buffer, sizeof(buffer));
+		if (bytesRead < 0)
+			return (status_t)bytesRead;
+		if (bytesRead == 0)
 			break;
-		ssize_t written = target.Write(buffer, read);
-		if (written != read)
+		ssize_t written = target.Write(buffer, bytesRead);
+		if (written != bytesRead)
 			return written < 0 ? (status_t)written : B_IO_ERROR;
 	}
 	target.Sync();

@@ -277,16 +277,23 @@ BChoiceCard::Summary() const
 }
 
 
-void
-BChoiceCard::SetIcon(const BBitmap* icon)
+status_t
+BChoiceCard::SetIcon(const BBitmap* icon, uint32 flags)
 {
+	(void)flags;
 	if (fData == NULL)
-		return;
+		return B_NO_INIT;
 	delete fData->icon;
-	fData->icon = icon != NULL ? new(std::nothrow) BBitmap(icon) : NULL;
+	fData->icon = NULL;
+	if (icon != NULL) {
+		fData->icon = new(std::nothrow) BBitmap(icon);
+		if (fData->icon == NULL)
+			return B_NO_MEMORY;
+	}
 	fData->wrapWidth = -1;
 	InvalidateLayout();
 	Invalidate();
+	return B_OK;
 }
 
 
@@ -652,7 +659,7 @@ BChoiceCard::MouseDown(BPoint where)
 {
 	if (!IsEnabled() || fData == NULL || !Bounds().Contains(where))
 		return;
-	if (IsFocusChangeOnMouseDown())
+	if (!IsFocus())
 		MakeFocus(true);
 	fData->pressed = true;
 	SetMouseEventMask(B_POINTER_EVENTS, B_LOCK_WINDOW_FOCUS);
