@@ -63,6 +63,11 @@ public:
 			void				SetInvalid(bool invalid);
 			bool				IsInvalid() const;
 
+			// Added 7 Dec 2026. Sent on every change of the text, as by
+			// BTextControl. The control takes the message.
+			void				SetModificationMessage(BMessage* message);
+			BMessage*			ModificationMessage() const;
+
 	virtual	void				AttachedToWindow();
 	virtual	void				FrameResized(float newWidth, float newHeight);
 	virtual	void				Draw(BRect updateRect);

@@ -169,6 +169,21 @@ extern void FSMoveBack(std::vector<MoveBackItem>* items);
 // clobber refuses it; that one goes through a free temporary name, and if
 // the last step fails the old name comes back (#4935, O4).
 status_t FSRenameEntry(BEntry& entry, const char* name);
+
+// One file of FSRenameMany(): the file now, its new name in the same folder,
+// and the result.
+struct RenameManyItem {
+	entry_ref	from;
+	BString		to;
+	status_t	status;
+};
+
+// Renames many files in an order in which a name is freed before it is
+// taken: for a -> b and b -> c, b is renamed first. A cycle (a <-> b) goes
+// through one temporary name. Names are compared without case, so a file
+// system that ignores case is ordered the same way. Each item gets its own
+// result; one that fails does not stop the others.
+void FSRenameMany(std::vector<RenameManyItem>& items);
 // SPDX-SnippetEnd
 
 }	// namespace BPrivate

@@ -495,6 +495,20 @@ BStatusWindow::CheckCanceled(thread_id thread)
 
 	return false;
 }
+
+
+bool
+BStatusWindow::IsPaused(thread_id thread)
+{
+	AutoLock<BWindow> lock(this);
+	for (int32 index = fViewList.CountItems() - 1; index >= 0; index--) {
+		BStatusView* view = fViewList.ItemAt(index);
+		if (view != NULL && view->Thread() == thread)
+			return view->IsPaused();
+	}
+
+	return false;
+}
 // SPDX-SnippetEnd
 
 

@@ -19,8 +19,10 @@
 #include <fs_info.h>
 #include <string.h>
 
+#include <algorithm>
 #include <deque>
 #include <map>
+#include <set>
 #include <vector>
 
 #include "FSUtils.h"
@@ -52,10 +54,26 @@ static std::map<node_ref, FolderSize> sSizes;
 static std::deque<FolderSizeJob> sQueue;
 static thread_id sWorker = -1;
 static uint32 sGeneration = 0;
-// The folder being counted, and whether its count was thrown away.
+// The folder being counted, and whether its count was thrown away. The
+// count reads the flag without the lock, so it is an atomic.
 static node_ref sCounting;
-static volatile bool sCancelCounting = false;
+static int32 sCancelCounting = 0;
 static bool sQuitting = false;
+
+// Forget() finds the counted folders above a changed one in memory. Where
+// that chain is not known, the rest is found on disk by a second thread,
+// so a window never walks the disk for a stat notice.
+static std::deque<node_ref> sForgetQueue;
+static std::set<node_ref> sForgetPending;
+static thread_id sForgetWorker = -1;
+// The folder whose parents that thread is reading, for ForgetDevice().
+static node_ref sForgetting;
+
+// Sizes kept at most. Past this, the ones already known are dropped; they
+// are counted again when they are shown again.
+static const size_t kMaxFolderSizes = 20000;
+// The parent folders a chain follows at most.
+static const int32 kMaxFolderDepth = 256;
 // Whether a disk is counted, decided once per disk (#4931, A19).
 static std::map<dev_t, bool> sCountable;
 
@@ -92,6 +110,13 @@ counts_on_volume(dev_t device)
 }
 
 
+static inline bool
+counting_canceled()
+{
+	return atomic_get(&sCancelCounting) != 0;
+}
+
+
 // The size in bytes, as a file's size is shown, so a folder and the files
 // next to it add up in the count line (#4931, A18). A folder that cannot be
 // read makes the whole count fail: "-", never a partial size (A11). Another
@@ -101,49 +126,158 @@ counts_on_volume(dev_t device)
 // A folder is open only while its names are read, never while the folders
 // below it are counted, so a count never keeps a disk busy: it can be
 // unmounted from Tracker, Deskbar, DriveSetup or a Terminal (A14).
+//
+// The folders still to read are a list, not a recursion, so a deep tree
+// does not run out of stack. The names come many at a time, and each is
+// read with one stat call.
 static status_t
-count_tree(const node_ref& folder, off_t* size)
+count_tree(const node_ref& top, off_t* size)
 {
-	std::vector<node_ref> subfolders;
-	{
+	static const size_t kDirentBufferSize = 8192;
+	uint64 buffer[kDirentBufferSize / sizeof(uint64)];
+
+	std::vector<node_ref> pending;
+	pending.push_back(top);
+	while (!pending.empty()) {
+		node_ref folder = pending.back();
+		pending.pop_back();
+
 		BDirectory directory(&folder);
 		status_t status = directory.InitCheck();
-		if (status != B_OK)
-			return status;
-
-		BEntry entry;
-		while ((status = directory.GetNextEntry(&entry)) == B_OK) {
-			if (sCancelCounting)
-				return B_CANCELED;
-
-			struct stat st;
-			status = entry.GetStat(&st);
-			if (status == B_ENTRY_NOT_FOUND)
-				continue;
-			if (status != B_OK)
-				return status;
-			if (st.st_dev != folder.device)
-				continue;
-
-			if (S_ISDIR(st.st_mode))
-				subfolders.push_back(node_ref(st.st_dev, st.st_ino));
-			else if (S_ISREG(st.st_mode))
-				*size += st.st_size;
-		}
-		if (status != B_ENTRY_NOT_FOUND)
-			return status;
-	}
-
-	for (size_t i = 0; i < subfolders.size(); i++) {
-		status_t status = count_tree(subfolders[i], size);
-		if (status == B_ENTRY_NOT_FOUND) {
+		if (status == B_ENTRY_NOT_FOUND && folder != top) {
 			// the folder was removed while it waited
 			continue;
 		}
 		if (status != B_OK)
 			return status;
+
+		int32 count;
+		while ((count = directory.GetNextDirents((dirent*)buffer,
+				kDirentBufferSize)) > 0) {
+			dirent* entry = (dirent*)buffer;
+			for (int32 i = 0; i < count; i++,
+					entry = (dirent*)((uint8*)entry + entry->d_reclen)) {
+				if (counting_canceled())
+					return B_CANCELED;
+				if (strcmp(entry->d_name, ".") == 0
+					|| strcmp(entry->d_name, "..") == 0) {
+					continue;
+				}
+
+				struct stat st;
+				status = directory.GetStatFor(entry->d_name, &st);
+				if (status == B_ENTRY_NOT_FOUND)
+					continue;
+				if (status != B_OK)
+					return status;
+				if (st.st_dev != folder.device)
+					continue;
+
+				if (S_ISDIR(st.st_mode))
+					pending.push_back(node_ref(st.st_dev, st.st_ino));
+				else if (S_ISREG(st.st_mode))
+					*size += st.st_size;
+			}
+		}
+		if (count < 0)
+			return count;
 	}
 	return B_OK;
+}
+
+
+// Called with sLock held. Drops the sizes already known, so the map stays
+// within kMaxFolderSizes; the ones being counted stay.
+static void
+trim_sizes()
+{
+	if (sSizes.size() < kMaxFolderSizes)
+		return;
+
+	std::map<node_ref, FolderSize>::iterator it = sSizes.begin();
+	while (it != sSizes.end() && sSizes.size() > kMaxFolderSizes * 3 / 4) {
+		if (it->second.state != kFolderSizeCounting)
+			sSizes.erase(it++);
+		else
+			++it;
+	}
+}
+
+
+// Called with sLock held. Drops the size of `folder`; returns whether there
+// was one.
+static bool
+drop_size(const node_ref& folder)
+{
+	if (sSizes.erase(folder) == 0)
+		return false;
+	if (sCounting == folder)
+		atomic_set(&sCancelCounting, 1);
+	return true;
+}
+
+
+// Tells every window that the size of `folder` is gone, so it is counted
+// again where it is shown.
+static void
+send_dropped(const std::vector<node_ref>& folders)
+{
+	for (size_t i = 0; i < folders.size(); i++) {
+		BMessage message(kFolderSizeReady);
+		message.AddNodeRef("node", &folders[i]);
+		be_app_messenger.SendMessage(&message, (BHandler*)NULL, 0);
+	}
+}
+
+
+// The second thread: the counted folders above a changed folder whose chain
+// was not known in memory.
+static status_t
+forget_parents(void*)
+{
+	while (true) {
+		node_ref start;
+		{
+			BAutolock lock(sLock);
+			if (sForgetQueue.empty() || sQuitting) {
+				sForgetQueue.clear();
+				sForgetPending.clear();
+				sForgetting = node_ref();
+				sForgetWorker = -1;
+				return B_OK;
+			}
+			start = sForgetQueue.front();
+			sForgetQueue.pop_front();
+			sForgetPending.erase(start);
+			sForgetting = start;
+		}
+
+		std::vector<node_ref> chain;
+		chain.push_back(start);
+		BDirectory directory(&start);
+		BEntry parent;
+		while (directory.InitCheck() == B_OK && !directory.IsRootDirectory()
+			&& directory.GetEntry(&parent) == B_OK
+			&& parent.GetParent(&directory) == B_OK
+			&& (int32)chain.size() < kMaxFolderDepth) {
+			node_ref node;
+			if (directory.GetNodeRef(&node) != B_OK)
+				break;
+			chain.push_back(node);
+		}
+		directory.Unset();
+
+		std::vector<node_ref> dropped;
+		{
+			BAutolock lock(sLock);
+			sForgetting = node_ref();
+			for (size_t i = 0; i < chain.size(); i++) {
+				if (drop_size(chain[i]))
+					dropped.push_back(chain[i]);
+			}
+		}
+		send_dropped(dropped);
+	}
 }
 
 
@@ -168,7 +302,7 @@ count_folders(void*)
 				continue;
 			}
 			sCounting = job.folder;
-			sCancelCounting = false;
+			atomic_set(&sCancelCounting, 0);
 		}
 
 		off_t size = 0;
@@ -180,7 +314,7 @@ count_folders(void*)
 			sCounting = node_ref();
 			std::map<node_ref, FolderSize>::iterator found
 				= sSizes.find(job.folder);
-			if (!sCancelCounting && found != sSizes.end()
+			if (!counting_canceled() && found != sSizes.end()
 				&& found->second.generation == job.generation) {
 				found->second.state = status == B_OK
 					? kFolderSizeKnown : kFolderSizeFailed;
@@ -225,6 +359,8 @@ FolderSizes::Get(const Model* model, off_t* _size)
 		return found->second.state;
 	}
 
+	trim_sizes();
+
 	FolderSize entry;
 	entry.state = kFolderSizeCounting;
 	entry.size = 0;
@@ -254,32 +390,48 @@ FolderSizes::Forget(const node_ref* folder)
 {
 	if (folder == NULL)
 		return;
-	{
-		// nothing counted: no walk on disk for every change
-		BAutolock lock(sLock);
-		if (sSizes.empty())
-			return;
-	}
-
-	// The folders above it hold its size too (#4931, A15). They are found
-	// on disk, as a folder in between may not have been counted.
-	std::vector<node_ref> chain;
-	chain.push_back(*folder);
-	BDirectory directory(folder);
-	BEntry parent;
-	while (directory.InitCheck() == B_OK && !directory.IsRootDirectory()
-		&& directory.GetEntry(&parent) == B_OK
-		&& parent.GetParent(&directory) == B_OK && chain.size() < 256) {
-		node_ref node;
-		if (directory.GetNodeRef(&node) != B_OK)
-			break;
-		chain.push_back(node);
-	}
 
 	BAutolock lock(sLock);
-	for (size_t i = 0; i < chain.size(); i++) {
-		if (sSizes.erase(chain[i]) > 0 && sCounting == chain[i])
-			sCancelCounting = true;
+	// nothing counted: nothing to forget
+	if (sSizes.empty() || sQuitting)
+		return;
+
+	// The folders above it hold its size too (#4931, A15). As far as they
+	// were counted, each size knows its parent.
+	node_ref node = *folder;
+	for (int32 depth = 0; depth < kMaxFolderDepth; depth++) {
+		std::map<node_ref, FolderSize>::iterator found = sSizes.find(node);
+		if (found == sSizes.end())
+			break;
+		node_ref parent = found->second.parent;
+		drop_size(node);
+		if (parent.device != node.device || parent == node)
+			return;
+				// the top of this disk: sizes stop there
+		node = parent;
+	}
+
+	// A folder in between was not counted. Only when this disk still has a
+	// size above it can matter; the rest is found on disk by the second
+	// thread.
+	// The map is sorted by disk first.
+	std::map<node_ref, FolderSize>::iterator first
+		= sSizes.lower_bound(node_ref(node.device, 0));
+	bool deviceCounted = first != sSizes.end()
+		&& first->first.device == node.device;
+	if (!deviceCounted || !sForgetPending.insert(node).second)
+		return;
+
+	sForgetQueue.push_back(node);
+	if (sForgetWorker < 0) {
+		sForgetWorker = spawn_thread(forget_parents, "folder size changes",
+			B_LOW_PRIORITY, NULL);
+		if (sForgetWorker >= 0)
+			resume_thread(sForgetWorker);
+		else {
+			sForgetQueue.clear();
+			sForgetPending.clear();
+		}
 	}
 }
 
@@ -298,7 +450,15 @@ FolderSizes::ForgetDevice(dev_t device, bool wait)
 		}
 		sCountable.erase(device);
 		if (sCounting.device == device)
-			sCancelCounting = true;
+			atomic_set(&sCancelCounting, 1);
+		std::deque<node_ref>::iterator job = sForgetQueue.begin();
+		while (job != sForgetQueue.end()) {
+			if (job->device == device) {
+				sForgetPending.erase(*job);
+				job = sForgetQueue.erase(job);
+			} else
+				++job;
+		}
 	}
 
 	// A count keeps folders on that disk open, and the disk would be busy
@@ -306,7 +466,7 @@ FolderSizes::ForgetDevice(dev_t device, bool wait)
 	for (int32 i = 0; wait && i < 100; i++) {
 		{
 			BAutolock lock(sLock);
-			if (sCounting.device != device)
+			if (sCounting.device != device && sForgetting.device != device)
 				return;
 		}
 		snooze(10000);
@@ -318,17 +478,22 @@ void
 FolderSizes::Stop()
 {
 	thread_id worker;
+	thread_id forgetWorker;
 	{
 		BAutolock lock(sLock);
 		sQuitting = true;
 		sQueue.clear();
-		sCancelCounting = true;
+		sForgetQueue.clear();
+		sForgetPending.clear();
+		atomic_set(&sCancelCounting, 1);
 		worker = sWorker;
+		forgetWorker = sForgetWorker;
 	}
-	if (worker >= 0) {
-		status_t result;
+	status_t result;
+	if (worker >= 0)
 		wait_for_thread(worker, &result);
-	}
+	if (forgetWorker >= 0)
+		wait_for_thread(forgetWorker, &result);
 }
 
 
@@ -342,11 +507,50 @@ FolderSizes::ForgetChildrenOf(const node_ref* parent)
 	while (it != sSizes.end()) {
 		if (it->second.parent == *parent) {
 			if (sCounting == it->first)
-				sCancelCounting = true;
+				atomic_set(&sCancelCounting, 1);
 			sSizes.erase(it++);
 		} else
 			++it;
 	}
+}
+
+
+void
+FolderSizes::CancelChildrenOf(const node_ref* parent)
+{
+	if (parent == NULL)
+		return;
+
+	std::vector<node_ref> dropped;
+	{
+		BAutolock lock(sLock);
+		std::map<node_ref, FolderSize>::iterator it = sSizes.begin();
+		while (it != sSizes.end()) {
+			if (it->second.parent == *parent
+				&& it->second.state == kFolderSizeCounting) {
+				if (sCounting == it->first)
+					atomic_set(&sCancelCounting, 1);
+				dropped.push_back(it->first);
+				sSizes.erase(it++);
+			} else
+				++it;
+		}
+		if (dropped.empty())
+			return;
+
+		// their jobs: a job whose size is gone would be skipped, but the
+		// queue would keep growing with windows that open and close
+		std::deque<FolderSizeJob>::iterator job = sQueue.begin();
+		while (job != sQueue.end()) {
+			if (sSizes.find(job->folder) == sSizes.end())
+				job = sQueue.erase(job);
+			else
+				++job;
+		}
+	}
+
+	// another window of the same folder asks for them again
+	send_dropped(dropped);
 }
 
 

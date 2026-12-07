@@ -84,6 +84,9 @@ public:
 			bool				CheckCanceled(thread_id);
 									// only whether Stop was hit; a pause
 									// does not suspend the caller
+			bool				IsPaused(thread_id);
+									// whether Pause is on for that job;
+									// never suspends the caller
 // SPDX-SnippetEnd
 
 			bool				AttemptToQuit();

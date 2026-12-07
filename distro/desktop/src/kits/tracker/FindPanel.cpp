@@ -1576,9 +1576,15 @@ FindPanel::ShowVolumeMenuLabel()
 BString
 FindPanel::MultipleSelectionsTitle(int32 count)
 {
-	static BStringFormat format(B_TRANSLATE_COMMENT(
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// not static: BStringFormat has no lock, and ICU sets up its
+	// plural rules on first use; several threads share a static
+	BStringFormat format(B_TRANSLATE_COMMENT(
 		"{0, plural, one{# selected} other{# selected}}",
 		"\"1 selected (singular)\" or \"2 selected (plural)\""));
+// SPDX-SnippetEnd
 	BString selected;
 	format.Format(selected, count);
 

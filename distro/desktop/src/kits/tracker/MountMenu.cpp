@@ -49,7 +49,14 @@ All rights reserved.
 
 #include <fs_info.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Autolock.h>
+#include <Locker.h>
 #include <MountServer.h>
+#include <OS.h>
+// SPDX-SnippetEnd
 
 #include "Commands.h"
 #include "IconMenuItem.h"
@@ -63,6 +70,71 @@ All rights reserved.
 
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "MountMenu"
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The network shares the mount server knows. The menu shows the list from
+// the last time it asked, and asks again in a thread of its own each time it
+// opens, so an SMB mount that keeps the server busy does not hold the menu.
+// Only the first open, with nothing known yet, waits for the answer (at most
+// half a second). The list and its lock are never freed: the thread may
+// still run while Tracker quits.
+static BLocker*
+shares_lock()
+{
+	static BLocker* lock = new BLocker("network shares");
+	return lock;
+}
+
+
+static BMessage* sShares = NULL;
+static int32 sRefreshingShares = 0;
+
+
+static status_t
+ask_for_shares(bigtime_t timeout)
+{
+	BMessage request(kGetNetworkShares);
+	BMessage* reply = new BMessage;
+	status_t status = BMessenger(kMountServerSignature).SendMessage(&request,
+		reply, timeout, timeout);
+	if (status != B_OK) {
+		delete reply;
+		return status;
+	}
+
+	BAutolock lock(shares_lock());
+	delete sShares;
+	sShares = reply;
+	return B_OK;
+}
+
+
+static status_t
+refresh_shares(void*)
+{
+	ask_for_shares(10000000);
+	atomic_set(&sRefreshingShares, 0);
+	return B_OK;
+}
+
+
+static void
+start_shares_refresh()
+{
+	if (atomic_test_and_set(&sRefreshingShares, 1, 0) != 0)
+		return;
+
+	thread_id thread = spawn_thread(refresh_shares, "network shares",
+		B_LOW_PRIORITY, NULL);
+	if (thread < 0)
+		atomic_set(&sRefreshingShares, 0);
+	else
+		resume_thread(thread);
+}
+// SPDX-SnippetEnd
 
 
 class AddMenuItemVisitor : public BDiskDeviceVisitor {
@@ -222,13 +294,30 @@ MountMenu::AddDynamicItem(add_state)
 		}
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	// The shares that are not mounted are what the mount server knows, and
 	// what it is to mount them. It is not waited for long: it may be busy
 	// waiting for a server itself, and this is a menu about to open.
-	BMessage request(kGetNetworkShares);
+	bool known;
+	{
+		BAutolock lock(shares_lock());
+		known = sShares != NULL;
+	}
+	if (!known)
+		ask_for_shares(500000);
+	else
+		start_shares_refresh();
+
 	BMessage reply;
-	if (BMessenger(kMountServerSignature).SendMessage(&request, &reply,
-			500000, 500000) == B_OK) {
+	{
+		BAutolock lock(shares_lock());
+		if (sShares != NULL)
+			reply = *sShares;
+	}
+	{
+		// an empty reply: no share is known yet
 		BMessage share;
 		for (int32 i = 0; reply.FindMessage("share", i, &share) == B_OK;
 				i++) {
@@ -253,6 +342,7 @@ MountMenu::AddDynamicItem(add_state)
 				AddItem(new BMenuItem(name, message));
 		}
 	}
+// SPDX-SnippetEnd
 #endif	// SHOW_NETWORK_VOLUMES
 
 	AddSeparatorItem();

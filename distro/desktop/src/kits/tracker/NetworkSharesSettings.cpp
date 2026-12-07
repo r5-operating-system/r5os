@@ -25,6 +25,11 @@
 #include <VolumeRoster.h>
 
 #include <MountServer.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <PasswordControl.h>
+// SPDX-SnippetEnd
 
 #include "Commands.h"
 
@@ -45,9 +50,6 @@ static const uint32 kShareEdited = 'NSch';
 static const uint32 kShareNameEdited = 'NSnm';
 static const uint32 kPasswordEdited = 'NSpw';
 
-// What stands in a password field for a password that is stored, and that
-// nobody here gets to see.
-static const char* kStoredPassword = "\x01\x01\x01\x01\x01\x01\x01\x01";
 
 
 namespace BPrivate {
@@ -601,9 +603,14 @@ NetworkShareWindow::NetworkShareWindow(BWindow* parent, const BMessage* share,
 		NULL);
 	fUserControl = new BTextControl("user", B_TRANSLATE("User name:"), "",
 		NULL);
-	fPasswordControl = new BTextControl("password", B_TRANSLATE("Password:"),
-		"", NULL);
-	fPasswordControl->TextView()->HideTyping(true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the R5 password field, with the eye (docs/APPEARANCE-KIT.md); its
+	// label is a string view in the grid
+	fPasswordControl = new BAppearanceKit::BPasswordControl("password", NULL,
+		NULL, NULL);
+// SPDX-SnippetEnd
 	fDomainControl = new BTextControl("domain", B_TRANSLATE("Domain:"), "",
 		NULL);
 
@@ -641,10 +648,14 @@ NetworkShareWindow::NetworkShareWindow(BWindow* parent, const BMessage* share,
 		fUserControl->SetText(share->GetString("user", ""));
 		fDomainControl->SetText(share->GetString("domain", ""));
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		if (share->GetBool("has password", false)) {
-			fPasswordControl->SetText(kStoredPassword);
+			fPasswordControl->SetPlaceholder(B_TRANSLATE("Saved password"));
 			fKeepPassword = true;
 		}
+// SPDX-SnippetEnd
 
 		fStartupCheckBox->SetValue(
 			share->GetBool("mount at startup", true));
@@ -674,7 +685,13 @@ NetworkShareWindow::NetworkShareWindow(BWindow* parent, const BMessage* share,
 			.AddTextControl(fNameControl, 0, 2)
 			.Add(new BSeparatorView(B_HORIZONTAL), 0, 3, 2)
 			.AddTextControl(fUserControl, 0, 4)
-			.AddTextControl(fPasswordControl, 0, 5)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			.Add(new BStringView("password label", B_TRANSLATE("Password:")),
+				0, 5)
+			.Add(fPasswordControl, 1, 5)
+// SPDX-SnippetEnd
 			.AddTextControl(fDomainControl, 0, 6)
 			.End()
 		.AddGroup(B_VERTICAL, 0)
@@ -735,15 +752,14 @@ NetworkShareWindow::MessageReceived(BMessage* message)
 			if (!fKeepPassword)
 				break;
 
-			// what was typed is the password now, and what stood for the
-			// old one is not part of it
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// what is typed is the password now: the placeholder for the
+			// stored one goes
 			fKeepPassword = false;
-
-			BString password(fPasswordControl->Text());
-			password.RemoveAll("\x01");
-			fPasswordControl->SetText(password);
-			fPasswordControl->TextView()->Select(password.Length(),
-				password.Length());
+			fPasswordControl->SetPlaceholder(NULL);
+// SPDX-SnippetEnd
 			break;
 		}
 
