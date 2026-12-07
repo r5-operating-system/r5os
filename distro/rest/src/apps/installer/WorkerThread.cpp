@@ -14,6 +14,8 @@
 
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include <set>
 #include <string>
@@ -23,8 +25,10 @@
 #include <Catalog.h>
 #include <Directory.h>
 #include <DiskDeviceTypes.h>
+#include <DiskDeviceVisitor.h>
 #include <FindDirectory.h>
 #include <fs_index.h>
+#include <List.h>
 #include <Locale.h>
 #include <Message.h>
 #include <Messenger.h>
