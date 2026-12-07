@@ -393,7 +393,11 @@ r5_file_set_thumbnail(const char* path, const BBitmap* bitmap)
 		ssize_t written = node.WriteAttr(kThumbnailAttribute, B_RAW_TYPE, 0,
 			output.Buffer(), output.BufferLength());
 		if (written == (ssize_t)output.BufferLength()) {
-			int64 created = real_time_clock();
+			// Readers need a time after the file's last change. Made in
+			// the same second as that change, real_time_clock() equals
+			// st_mtime, and Tracker would throw the thumbnail away.
+			int64 created = std::max<int64>(real_time_clock(),
+				(int64)st.st_mtime + 1);
 			node.WriteAttr(kThumbnailTimeAttribute, B_TIME_TYPE, 0, &created,
 				sizeof(created));
 			return B_OK;
@@ -435,4 +439,19 @@ r5_bitmap_has_visible_pixel(const BBitmap* bitmap)
 		}
 	}
 	return false;
+}
+
+
+// Added 7 Dec 2026.
+BBitmap*
+r5_bitmap_icon_scaled(const BBitmap* bitmap, float side)
+{
+	if (bitmap == NULL || side < 1.0f)
+		return NULL;
+	BBitmap* rgba = to_rgba32(bitmap);
+	if (rgba == NULL)
+		return NULL;
+	BBitmap* scaled = scale_rgba32(rgba, (int32)side, true);
+	delete rgba;
+	return scaled;
 }

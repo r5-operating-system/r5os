@@ -32,6 +32,9 @@ struct QueuedJob {
 	std::set<dev_t>		devices;
 	BString				title;
 	bool				running;
+	bool				checking;
+		// in CheckCanceledOrPaused(), where a paused job is suspended: it
+		// does not hold up later jobs meanwhile
 	sem_id				wake;
 };
 
@@ -67,6 +70,8 @@ blocker_of(std::list<QueuedJob>::iterator job)
 			continue;
 		if (it->running)
 			return &*it;
+		if (it->checking)
+			continue;
 		if (earlierWaiting == NULL) {
 			// an earlier waiting job on the same disk goes first
 			bool earlier = false;
@@ -97,13 +102,22 @@ find_job(thread_id thread)
 }
 
 
+// Wakes the waiting jobs that share a disk with `changed` (a job that left,
+// moved or paused). A job already woken is not woken again: its semaphore
+// count stays at most 1. Called with sLock held.
 static void
-wake_waiting()
+wake_waiting(const QueuedJob& changed)
 {
 	for (std::list<QueuedJob>::iterator it = sJobs.begin(); it != sJobs.end();
 			++it) {
-		if (!it->running && it->wake >= 0)
-			release_sem(it->wake);
+		if (it->running || it->wake < 0 || &*it == &changed
+			|| !shares_device(*it, changed)) {
+			continue;
+		}
+		int32 count;
+		if (get_sem_count(it->wake, &count) == B_OK && count > 0)
+			continue;
+		release_sem_etc(it->wake, 1, B_DO_NOT_RESCHEDULE);
 	}
 }
 
@@ -120,6 +134,7 @@ DiskQueue::Enter(thread_id job, const std::set<dev_t>& devices,
 		entry.devices = devices;
 		entry.title = title;
 		entry.running = false;
+		entry.checking = false;
 		entry.wake = wake;
 		sJobs.push_back(entry);
 	}
@@ -138,12 +153,35 @@ DiskQueue::Enter(thread_id job, const std::set<dev_t>& devices,
 			}
 		}
 
-		if (gStatusWindow != NULL && gStatusWindow->CheckCanceledOrPaused(job)) {
+		bool canceled = false;
+		if (gStatusWindow != NULL) {
+			// asked before sLock: the status window takes sLock from its
+			// own lock when it draws a waiting job
+			bool paused = gStatusWindow->IsPaused(job);
+			{
+				BAutolock lock(sLock);
+				std::list<QueuedJob>::iterator self = find_job(job);
+				if (self != sJobs.end()) {
+					self->checking = true;
+					// paused: the jobs behind it on its disks go first
+					if (paused)
+						wake_waiting(*self);
+				}
+			}
+			canceled = gStatusWindow->CheckCanceledOrPaused(job);
 			BAutolock lock(sLock);
 			std::list<QueuedJob>::iterator self = find_job(job);
 			if (self != sJobs.end())
+				self->checking = false;
+		}
+		if (canceled) {
+			BAutolock lock(sLock);
+			std::list<QueuedJob>::iterator self = find_job(job);
+			if (self != sJobs.end()) {
+				QueuedJob gone = *self;
 				sJobs.erase(self);
-			wake_waiting();
+				wake_waiting(gone);
+			}
 			if (wake >= 0)
 				delete_sem(wake);
 			return B_CANCELED;
@@ -163,9 +201,11 @@ DiskQueue::Leave(thread_id job)
 {
 	BAutolock lock(sLock);
 	std::list<QueuedJob>::iterator self = find_job(job);
-	if (self != sJobs.end())
+	if (self != sJobs.end()) {
+		QueuedJob gone = *self;
 		sJobs.erase(self);
-	wake_waiting();
+		wake_waiting(gone);
+	}
 }
 
 
@@ -197,7 +237,9 @@ DiskQueue::MoveToFront(thread_id job)
 		return;
 	// before every other waiting job: it runs as soon as its disks are free
 	sJobs.splice(sJobs.begin(), sJobs, self);
-	wake_waiting();
+	// it may start now: wake it, and the jobs on its disks re-check order
+	release_sem_etc(self->wake, 1, B_DO_NOT_RESCHEDULE);
+	wake_waiting(*self);
 }
 
 

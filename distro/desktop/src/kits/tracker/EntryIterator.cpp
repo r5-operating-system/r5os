@@ -334,7 +334,13 @@ CachedEntryIterator::GetNextDirents(struct dirent* ent, size_t size,
 				fSortedList->MakeEmpty();
 
 			for (int32 count = 0; count < fNumEntries; count++) {
-				fSortedList->AddItem(fCurrentDirent, 0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// appended: the list is sorted right after, and inserting
+				// at the front moved every earlier item each time
+				fSortedList->AddItem(fCurrentDirent);
+// SPDX-SnippetEnd
 				fCurrentDirent = Next(fCurrentDirent);
 			}
 			fSortedList->SortItems(&_CompareInodes);

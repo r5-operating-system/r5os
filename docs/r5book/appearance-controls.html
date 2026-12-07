@@ -328,6 +328,9 @@ BTextView* TextView() const;</div><p>Clear the field after every attempt with <c
 bool IsPasswordRevealed() const;</div><p>Does what a click on the eye does.</p></div>
 			<div class="member"><div class="sig">void SetPlaceholder(const char* text);
 const char* Placeholder() const;</div><p>Gray text while the field is empty.</p></div>
+			<div class="member"><div class="sig">void SetModificationMessage(BMessage* message);
+BMessage* ModificationMessage() const;</div><p>Added 7 Dec 2026. Sent on every change of the text,
+			as by <code class="inline">BTextControl</code>. The control takes the message.</p></div>
 
 <pre class="code">BAppearanceKit::BPasswordControl* password = <span class="k">new</span> BAppearanceKit::BPasswordControl(
 	<span class="s">"password"</span>, <span class="s">""</span>, <span class="s">""</span>, <span class="k">new</span> BMessage(kAttemptLogin));

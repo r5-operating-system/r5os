@@ -50,6 +50,9 @@ public:
 	static	void				Forget(const node_ref* folder);
 	// A window of `parent` opened: count its folders again.
 	static	void				ForgetChildrenOf(const node_ref* parent);
+	// The window of `parent` closed: its folders that are still waiting
+	// for a count are not counted. Sizes already known stay.
+	static	void				CancelChildrenOf(const node_ref* parent);
 	// The disk is about to be unmounted, or was unmounted elsewhere: stop
 	// counting there and forget its sizes. With `wait`, until the count
 	// has let go of the disk.

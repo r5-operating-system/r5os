@@ -17,6 +17,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <new>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -242,6 +243,11 @@ ZipReader::Init()
 		if (!clean_path(stat.m_filename, path))
 			continue;
 
+		// A size that does not fit in off_t would turn negative and pass
+		// every "too large" check after it: such an entry is left out.
+		if (!stat.m_is_directory && stat.m_uncomp_size > (mz_uint64)INT64_MAX)
+			continue;
+
 		archive_entry_info info;
 		memset(&info, 0, sizeof(info));
 		strlcpy(info.path, path.String(), sizeof(info.path));
@@ -356,8 +362,10 @@ ZipReader::ReadLink(int32 index, char* buffer, size_t size)
 		return B_BAD_INDEX;
 	if (!S_ISLNK(fEntries[index].mode))
 		return B_BAD_TYPE;
-	if (fEntries[index].size >= (off_t)B_PATH_NAME_LENGTH)
+	if (fEntries[index].size < 0
+		|| fEntries[index].size >= (off_t)B_PATH_NAME_LENGTH) {
 		return B_NAME_TOO_LONG;
+	}
 	char target[B_PATH_NAME_LENGTH];
 	if (!mz_zip_reader_extract_to_mem(&fZip, fIndices[index], target,
 			sizeof(target) - 1, 0))

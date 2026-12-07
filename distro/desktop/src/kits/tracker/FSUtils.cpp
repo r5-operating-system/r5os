@@ -56,6 +56,17 @@ respective holders. All rights reserved.
 #include <errno.h>
 #include <strings.h>
 #include <unistd.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <dirent.h>
+#include <pthread.h>
+#include <string.h>
+
+#include <functional>
+#include <new>
+#include <vector>
+// SPDX-SnippetEnd
 
 #include <Alert.h>
 #include <Application.h>
@@ -217,6 +228,89 @@ static __thread Undo* sMoveUndo = NULL;
 // during the move (B1). Said once, at the end of the job.
 static __thread BString* sNotRemoved = NULL;
 static __thread int32 sNotRemovedCount = 0;
+
+// Copy, move and delete walk a folder tree by recursion: CopyFolder,
+// RecursiveMove and FSDeleteFolder call themselves once per folder level.
+// A path Haiku can still name is at most B_PATH_NAME_LENGTH (1024) bytes,
+// so about 512 levels ("a/" per level). One CopyFolder level keeps about
+// 1.5 KiB on the stack (destName[256], two BDirectory, three BEntry, an
+// entry_ref, a StatStruct and the call itself); RecursiveMove adds
+// keepBothName[256] and a BPath, about 1.5 KiB as well. The deepest level
+// also runs CopyFileChecked and an alert, a few KiB more. 512 levels at a
+// generous 4 KiB each is 2 MiB, so these jobs run on a 4 MiB stack instead
+// of the default 256 KiB. Past kMaxFolderDepth levels the walk stops at that
+// folder with B_NAME_TOO_LONG, reported like any other folder error, instead
+// of running off the end of the stack (Gemini review, row 30).
+static const size_t kFileTaskStackSize = 4 * 1024 * 1024;
+static const int32 kMaxFolderDepth = 512;
+
+static __thread int32 sFolderDepth = 0;
+
+
+class FolderDepth {
+public:
+	FolderDepth()
+		:
+		fTooDeep(++sFolderDepth > kMaxFolderDepth)
+	{
+	}
+
+	~FolderDepth()
+	{
+		sFolderDepth--;
+	}
+
+	bool TooDeep() const
+	{
+		return fTooDeep;
+	}
+
+private:
+	bool fTooDeep;
+};
+
+
+struct FileTask {
+	BString name;
+	std::function<status_t()> run;
+};
+
+
+static void*
+file_task_entry(void* data)
+{
+	FileTask* task = static_cast<FileTask*>(data);
+	rename_thread(find_thread(NULL), task->name.String());
+	task->run();
+	delete task;
+	return NULL;
+}
+
+
+// LaunchInNewThread, with the stack the folder walk needs. The task owns
+// its arguments. If no thread can be made the job does not run, as with
+// LaunchInNewThread: running it here, in a window's thread, could block it.
+static void
+LaunchFileTask(const char* name, std::function<status_t()> run)
+{
+	FileTask* task = new(std::nothrow) FileTask;
+	if (task == NULL)
+		return;
+	task->name = name;
+	task->run = run;
+
+	pthread_attr_t attributes;
+	pthread_t thread;
+	int error = pthread_attr_init(&attributes);
+	if (error == 0) {
+		pthread_attr_setstacksize(&attributes, kFileTaskStackSize);
+		pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+		error = pthread_create(&thread, &attributes, file_task_entry, task);
+		pthread_attr_destroy(&attributes);
+	}
+	if (error != 0)
+		delete task;
+}
 
 static void
 AddNotRemoved(const BEntry* entry)
@@ -655,8 +749,13 @@ FSMoveToFolder(BObjectList<entry_ref, true>* srcList, BEntry* destEntry,
 		return;
 	}
 
-	LaunchInNewThread("MoveTask", B_NORMAL_PRIORITY, MoveTask, srcList,
-		destEntry, pointList, moveMode);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	LaunchFileTask("MoveTask", [=]() {
+		return MoveTask(srcList, destEntry, pointList, moveMode);
+	});
+// SPDX-SnippetEnd
 }
 
 
@@ -672,8 +771,14 @@ FSDelete(entry_ref* ref, bool async, bool confirm)
 void
 FSDeleteRefList(BObjectList<entry_ref, true>* list, bool async, bool confirm)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if (async)
-		LaunchInNewThread("DeleteTask", B_NORMAL_PRIORITY, _DeleteTask, list, confirm);
+		LaunchFileTask("DeleteTask", [=]() {
+			return _DeleteTask(list, confirm);
+		});
+// SPDX-SnippetEnd
 	else
 		_DeleteTask(list, confirm);
 }
@@ -682,8 +787,14 @@ FSDeleteRefList(BObjectList<entry_ref, true>* list, bool async, bool confirm)
 void
 FSRestoreRefList(BObjectList<entry_ref, true>* list, bool async)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if (async)
-		LaunchInNewThread("RestoreTask", B_NORMAL_PRIORITY, _RestoreTask, list);
+		LaunchFileTask("RestoreTask", [=]() {
+			return _RestoreTask(list);
+		});
+// SPDX-SnippetEnd
 	else
 		_RestoreTask(list);
 }
@@ -698,9 +809,14 @@ FSMoveToTrash(BObjectList<entry_ref, true>* srcList, BList* pointList, bool asyn
 		return;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if (async)
-		LaunchInNewThread("MoveTask", B_NORMAL_PRIORITY, MoveTask, srcList,
-			(BEntry*)0, pointList, kMoveSelectionTo);
+		LaunchFileTask("MoveTask", [=]() {
+			return MoveTask(srcList, NULL, pointList, kMoveSelectionTo);
+		});
+// SPDX-SnippetEnd
 	else
 		MoveTask(srcList, 0, pointList, kMoveSelectionTo);
 }
@@ -822,7 +938,8 @@ MoveBackTask(std::vector<MoveBackItem>* items)
 	delete items;
 
 	if (failedCount > 0) {
-		static BStringFormat format(B_TRANSLATE("{0, plural,"
+		// not static: shared between threads, BStringFormat has no lock
+		BStringFormat format(B_TRANSLATE("{0, plural,"
 			"one{This item could not be put back:}"
 			"other{These # items could not be put back:}}"));
 		BString text;
@@ -846,7 +963,9 @@ FSMoveBack(std::vector<MoveBackItem>* items)
 		delete items;
 		return;
 	}
-	LaunchInNewThread("MoveBackTask", B_NORMAL_PRIORITY, MoveBackTask, items);
+	LaunchFileTask("MoveBackTask", [=]() {
+		return MoveBackTask(items);
+	});
 }
 // SPDX-SnippetEnd
 
@@ -1415,9 +1534,11 @@ MoveTask(BObjectList<entry_ref, true>* srcList, BEntry* destEntry, BList* pointL
 		devices.insert(destRef.device);
 	for (int32 i = 0; i < srcList->CountItems(); i++)
 		devices.insert(srcList->ItemAt(i)->device);
-	static BStringFormat moving(B_TRANSLATE("{0, plural,"
+	// not static: shared between threads, BStringFormat has no lock
+	BStringFormat moving(B_TRANSLATE("{0, plural,"
 		"one{Moving # item} other{Moving # items}}"));
-	static BStringFormat copying(B_TRANSLATE("{0, plural,"
+	// not static: shared between threads, BStringFormat has no lock
+	BStringFormat copying(B_TRANSLATE("{0, plural,"
 		"one{Copying # item} other{Copying # items}}"));
 	BString title;
 	(moveMode == kMoveSelectionTo ? moving : copying).Format(title,
@@ -1608,7 +1729,8 @@ MoveTask(BObjectList<entry_ref, true>* srcList, BEntry* destEntry, BList* pointL
 // SPDX-License-Identifier: MIT
 	sNotRemoved = NULL;
 	if (sNotRemovedCount > 0) {
-		static BStringFormat format(B_TRANSLATE("{0, plural,"
+		// not static: shared between threads, BStringFormat has no lock
+		BStringFormat format(B_TRANSLATE("{0, plural,"
 			"one{This item was copied to its new place, but it could not be "
 			"removed from its old place, so it is in both:}"
 			"other{These # items were copied to their new place, but they "
@@ -2305,6 +2427,19 @@ CopyFolder(BEntry* srcEntry, BDirectory* destDir,
 	char destName[B_FILE_NAME_LENGTH];
 	strlcpy(destName, ref.name, B_FILE_NAME_LENGTH);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	FolderDepth depth;
+	if (depth.TooDeep()) {
+		if (!loopControl->FileError(B_TRANSLATE_NOCOLLECT(kFolderErrorString),
+				destName, B_NAME_TOO_LONG, true)) {
+			throw (status_t)B_NAME_TOO_LONG;
+		}
+		return false;
+	}
+// SPDX-SnippetEnd
+
 	loopControl->UpdateStatus(ref.name, ref, 1024, true);
 
 	if (makeOriginalName) {
@@ -2498,6 +2633,10 @@ RecursiveMove(BEntry* entry, BDirectory* destDir, CopyLoopControl* loopControl,
 	const char* newName)
 {
 	const char* name = newName != NULL ? newName : entry->Name();
+
+	FolderDepth depth;
+	if (depth.TooDeep())
+		throw MoveError(B_NAME_TOO_LONG);
 
 	if (newName == NULL && destDir->Contains(name)) {
 		BPath path (destDir, name);
@@ -2888,8 +3027,13 @@ MoveItem(BEntry* entry, BDirectory* destDir, BPoint* loc, uint32 moveMode,
 void
 FSDuplicate(BObjectList<entry_ref, true>* srcList, BList* pointList)
 {
-	LaunchInNewThread("DupTask", B_NORMAL_PRIORITY, MoveTask, srcList,
-		(BEntry*)NULL, pointList, kDuplicateSelection);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	LaunchFileTask("DupTask", [=]() {
+		return MoveTask(srcList, NULL, pointList, kDuplicateSelection);
+	});
+// SPDX-SnippetEnd
 }
 
 
@@ -3168,8 +3312,14 @@ FileStatToString(StatStruct* stat, char* buffer, int32 length)
 // R5OS removed the Haiku lines that were here.
 // SPDX-SnippetEnd
 	BString size;
-	static BStringFormat format(
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// not static: BStringFormat has no lock, and ICU sets up its
+	// plural rules on first use; several threads share a static
+	BStringFormat format(
 		B_TRANSLATE("{0, plural, one{# byte} other{# bytes}}"));
+// SPDX-SnippetEnd
 	format.Format(size, stat->st_size);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -3427,6 +3577,20 @@ status_t
 FSDeleteFolder(BEntry* dirEntry, CopyLoopControl* loopControl,
 	bool updateStatus, bool deleteTopDir, bool upateFileNameInStatus)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Too deep to walk (see kMaxFolderDepth): said once, here. The folders
+	// above stay because this one does, and say nothing more about it.
+	FolderDepth depth;
+	if (depth.TooDeep()) {
+		loopControl->FileError(B_TRANSLATE_NOCOLLECT(kFileDeleteErrorString),
+			dirEntry->Name(), B_NAME_TOO_LONG, false);
+		return B_DIRECTORY_NOT_EMPTY;
+	}
+	bool keptFolder = false;
+// SPDX-SnippetEnd
+
 	BDirectory dir(dirEntry);
 
 	// loop through everything in folder and delete it, skipping trouble files
@@ -3454,6 +3618,16 @@ FSDeleteFolder(BEntry* dirEntry, CopyLoopControl* loopControl,
 		if (status == kTrashCanceled)
 			return kTrashCanceled;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// A folder that kept something: what it kept was said inside it.
+		if (status == B_DIRECTORY_NOT_EMPTY && entry.IsDirectory()) {
+			keptFolder = true;
+			continue;
+		}
+// SPDX-SnippetEnd
+
 		if (status != B_OK) {
 			loopControl->FileError(B_TRANSLATE_NOCOLLECT(
 					kFileDeleteErrorString), ref.name, status, false);
@@ -3468,6 +3642,14 @@ FSDeleteFolder(BEntry* dirEntry, CopyLoopControl* loopControl,
 
 	if (updateStatus && deleteTopDir)
 		loopControl->UpdateStatus(NULL, ref, 1);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Emptying the Trash (deleteTopDir false) says "Error emptying Trash".
+	if (keptFolder)
+		return B_DIRECTORY_NOT_EMPTY;
+// SPDX-SnippetEnd
 
 	if (deleteTopDir)
 		return dirEntry->Remove();
@@ -3599,76 +3781,89 @@ status_t
 FSRecursiveCalcSize(BInfoWindow* window, CopyLoopControl* loopControl,
 	BDirectory* dir, off_t* _runningSize, int32* _fileCount, int32* _dirCount)
 {
-	dir->Rewind();
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	// The folders still to read are a list, not a recursion, so a deep
+	// tree does not run out of stack; the names come many at a time, and
+	// each is read with one stat call. A folder is open only while its names
+	// are read.
 	node_ref dirNode;
 	dir->GetNodeRef(&dirNode);
-// SPDX-SnippetEnd
-	BEntry entry;
-	while (dir->GetNextEntry(&entry) == B_OK) {
-		// be sure window hasn't closed
-		if (window && window->StopCalc())
-			return B_OK;
+	dir->Rewind();
 
-		if (loopControl->CheckUserCanceled())
-			return kUserCanceled;
+	std::vector<node_ref> pending;
+	BDirectory subdir;
+	BDirectory* current = dir;
+	uint64 buffer[8192 / sizeof(uint64)];
 
-		StatStruct statbuf;
-		status_t status = entry.GetStat(&statbuf);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-		// removed while it was counted: left out, the count goes on
-		// (#4931, A13)
-		if (status == B_ENTRY_NOT_FOUND)
-			continue;
-// SPDX-SnippetEnd
-		if (status != B_OK)
-			return status;
+	for (;;) {
+		int32 count;
+		while ((count = current->GetNextDirents((dirent*)buffer,
+				sizeof(buffer))) > 0) {
+			dirent* entry = (dirent*)buffer;
+			for (int32 i = 0; i < count; i++,
+					entry = (dirent*)((uint8*)entry + entry->d_reclen)) {
+				// be sure window hasn't closed
+				if (window && window->StopCalc())
+					return B_OK;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-		// another disk mounted here is not part of this folder, as
-		// CopyFolder() does not copy it either (#4931, A12)
-		if (statbuf.st_dev != dirNode.device)
-			continue;
-// SPDX-SnippetEnd
+				if (loopControl->CheckUserCanceled())
+					return kUserCanceled;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-		// bytes, as a file's size is shown, so Get info, the list and the
-		// count line give the same size (#4931, A18; #4935, F9)
-		if (S_ISREG(statbuf.st_mode))
-			(*_runningSize) += statbuf.st_size;
-// SPDX-SnippetEnd
+				if (strcmp(entry->d_name, ".") == 0
+					|| strcmp(entry->d_name, "..") == 0) {
+					continue;
+				}
 
-		if (S_ISDIR(statbuf.st_mode)) {
-			BDirectory subdir(&entry);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-			// a folder that cannot be read (another person's home) makes
-			// the sum partial: say so instead of a too small size
-			// (#4931, A11)
-			status = subdir.InitCheck();
-			if (status == B_ENTRY_NOT_FOUND)
-				continue;
-			if (status != B_OK)
+				struct stat statbuf;
+				status_t status = current->GetStatFor(entry->d_name,
+					&statbuf);
+				// removed while it was counted: left out, the count goes on
+				// (#4931, A13)
+				if (status == B_ENTRY_NOT_FOUND)
+					continue;
+				if (status != B_OK)
+					return status;
+
+				// another disk mounted here is not part of this folder, as
+				// CopyFolder() does not copy it either (#4931, A12)
+				if (statbuf.st_dev != dirNode.device)
+					continue;
+
+				// bytes, as a file's size is shown, so Get info, the list
+				// and the count line give the same size (#4931, A18;
+				// #4935, F9)
+				if (S_ISREG(statbuf.st_mode))
+					(*_runningSize) += statbuf.st_size;
+
+				if (S_ISDIR(statbuf.st_mode))
+					pending.push_back(node_ref(statbuf.st_dev, statbuf.st_ino));
+				else
+					(*_fileCount)++;
+			}
+		}
+		if (count < 0)
+			return count;
+
+		// the next folder; a folder that cannot be read (another person's
+		// home) makes the sum partial: say so instead of a too small size
+		// (#4931, A11)
+		status_t status;
+		do {
+			if (pending.empty())
+				return B_OK;
+			node_ref next = pending.back();
+			pending.pop_back();
+			status = subdir.SetTo(&next);
+			if (status != B_OK && status != B_ENTRY_NOT_FOUND)
 				return status;
-// SPDX-SnippetEnd
-			(*_dirCount)++;
-			status = FSRecursiveCalcSize(window, loopControl, &subdir,
-				_runningSize, _fileCount, _dirCount);
-			if (status != B_OK)
-				return status;
-		} else
-			(*_fileCount)++;
+		} while (status != B_OK);
+
+		(*_dirCount)++;
+		current = &subdir;
 	}
-	return B_OK;
+// SPDX-SnippetEnd
 }
 
 
@@ -4227,7 +4422,8 @@ _DeleteTask(BObjectList<entry_ref, true>* list, bool confirm)
 		std::set<dev_t> devices;
 		for (int32 i = 0; i < list->CountItems(); i++)
 			devices.insert(list->ItemAt(i)->device);
-		static BStringFormat deleting(B_TRANSLATE("{0, plural,"
+		// not static: shared between threads, BStringFormat has no lock
+		BStringFormat deleting(B_TRANSLATE("{0, plural,"
 			"one{Deleting # item} other{Deleting # items}}"));
 		BString title;
 		deleting.Format(title, list->CountItems());

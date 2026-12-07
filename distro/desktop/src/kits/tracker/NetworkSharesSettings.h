@@ -19,6 +19,13 @@ class BCheckBox;
 class BListView;
 class BStringView;
 class BTextControl;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+namespace BAppearanceKit {
+	class BPasswordControl;
+}
+// SPDX-SnippetEnd
 
 
 namespace BPrivate {
@@ -97,7 +104,11 @@ private:
 			BTextControl*		fShareControl;
 			BTextControl*		fNameControl;
 			BTextControl*		fUserControl;
-			BTextControl*		fPasswordControl;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			BAppearanceKit::BPasswordControl* fPasswordControl;
+// SPDX-SnippetEnd
 			BTextControl*		fDomainControl;
 			BCheckBox*			fStartupCheckBox;
 			BCheckBox*			fReadOnlyCheckBox;
@@ -109,8 +120,12 @@ private:
 			BString				fPath;
 			bool				fNameIsShare;
 			bool				fKeepPassword;
-				// what the password field shows stands for a password
-				// that is stored
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// the empty password field stands for a password that
+				// is stored; its placeholder says so
+// SPDX-SnippetEnd
 			bool				fPasswordEdited;
 
 			typedef BWindow _inherited;
