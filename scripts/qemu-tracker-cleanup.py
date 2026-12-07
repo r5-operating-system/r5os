@@ -241,8 +241,10 @@ def main():
         while time.time() < deadline:
             time.sleep(0.3)
             try:
+                # only whole lines: QEMU may be writing the last one
                 with open(serial, errors="replace") as f:
-                    lines = [l.strip() for l in f if "trtest:" in l]
+                    lines = [l.strip() for l in f
+                             if "trtest:" in l and l.endswith("\n")]
             except OSError:
                 lines = []
             if not started and time.time() >= next_enter:
