@@ -22,7 +22,8 @@ set -euo pipefail
 cmd=${1:?usage: tree-owner.sh begin|end|seal <worktree root>}
 ROOT=${2:?usage: tree-owner.sh begin|end|seal <worktree root>}
 TREE="$(readlink -f "$ROOT/haiku")"
-STATE=${R5_TREE_OWNER_DIR:-$(dirname "${R5_BUILD_LOCK_FILE:-/home/nickr/r5os/.r5-build.lock}")/.r5-tree-owner}
+LOCK_FILE="${R5_BUILD_LOCK_FILE:-${TREE%/*}/.r5-build.lock}"
+STATE="${R5_TREE_OWNER_DIR:-$(dirname "$LOCK_FILE")/.r5-tree-owner}"
 OWNER="$(readlink -f "$ROOT")"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 

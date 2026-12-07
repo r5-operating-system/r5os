@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-08 - Build: R5 builds from a checkout in another home directory
+
+- **Problem:** the AMD64 build scripts and some Jamfiles named `/home/nickr/r5os/...` directly, so R5 only built in the maintainer's WSL home. An outside contributor could not build it from their own checkout.
+- **What changed:** the scripts find the Haiku tree through the checkout's `haiku` link, and the build lock sits next to that tree, so worktrees that share a tree still share one lock. The Jamfiles take the Vulkan, Skia and PDFium staging paths from `$(HOME)`. `check-egl-vendor.py` also reads the guest libraries from the built `haiku.hpkg`. Contributed by jrwxapi in #5024; taken over on an R5 branch with the author kept on the commit.
+- **Limits:** the build scripts for Mesa, Skia, PDFium and other staged packages still name the maintainer's home; bootstrapping buildtools, the Vulkan headers and the HaikuPorts index on a fresh machine is not automated.
+- **Tested:** the contributor built and installed an image on Kali x86_64 in KVM from an earlier checkout. In the R5 WSL setup the lock resolves to the same file as before (`haiku` links to the shared tree); see the build note in the PR.
+
 ## 2026-12-08 - Installer: the disk list names every system on a disk
 
 - **Problem:** the disk card and the overview row said "Windows", "Files" or "Empty": a disk with Ubuntu or Fedora said "Files", and a Windows that was not mounted and had no reserved partition was not seen. "Install next to Windows" showed only for Windows. `SystemCheck` (the checks for installing next to another system) already found every system with its B8 name, but only `installer-check` used it. The start folders under `EFI` were read twice, by `SystemCheck::_CheckEsp()` and by `install_esp_has_other_system()` in `DiskList.cpp`, with different rules: the disk list counted a computer maker's tools folder (HP, Dell) and R5's or Haiku's own folder as another system.
