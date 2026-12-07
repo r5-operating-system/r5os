@@ -46,6 +46,8 @@ namespace BAppearanceKit {
 
 static const char* kChoiceCardClassName = "BAppearanceKit::BChoiceCard";
 static const int32 kMaxSummaryLines = 4;
+// Wide enough for any summary on one line: MinSize() asks the height there.
+static const float kWidestText = 100000.0f;
 
 
 // One mockup pixel. The installer mockup is drawn for a 12 point font
@@ -706,8 +708,15 @@ BChoiceCard::GetPreferredSize(float* width, float* height)
 BSize
 BChoiceCard::MinSize()
 {
+	// The height is the least the card can have at any width: its text on
+	// as few lines as it takes. The layout raises it to the height for
+	// the real width (GetHeightForWidth()). Haiku's SimpleLayouter keeps
+	// the larger of the two, so the height for 200 pixels made every card
+	// as high as at 200 pixels, with empty room under its text (Installer,
+	// 7 Dec 2026).
+	float height = _HeightFor(kWidestText);
 	return BLayoutUtils::ComposeSize(ExplicitMinSize(),
-		BSize(px(200), _HeightFor(px(200))));
+		BSize(px(200), height));
 }
 
 
