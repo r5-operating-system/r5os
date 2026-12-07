@@ -46,7 +46,11 @@ All rights reserved.
 #include <TextControl.h>
 #include <Window.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include "ArchiveFolders.h"
+// SPDX-SnippetEnd
 #include "Bitmaps.h"
 #include "Commands.h"
 #include "FSUtils.h"
@@ -196,8 +200,12 @@ BNavigator::GoBackward(bool option)
 	int32 itemCount = fBackHistory.CountItems();
 	if (itemCount >= 2 && fBackHistory.ItemAt(itemCount - 2)) {
 		BEntry entry;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		const char* path = fBackHistory.ItemAt(itemCount - 2)->Path();
 		if (entry.SetTo(path) == B_OK && !entry.IsFile())
+// SPDX-SnippetEnd
 			SendNavigationMessage(kActionBackward, &entry, option);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -214,8 +222,12 @@ BNavigator::GoForward(bool option)
 {
 	if (fForwHistory.CountItems() >= 1) {
 		BEntry entry;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		const char* path = fForwHistory.LastItem()->Path();
 		if (entry.SetTo(path) == B_OK && !entry.IsFile())
+// SPDX-SnippetEnd
 			SendNavigationMessage(kActionForward, &entry, option);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -257,8 +269,12 @@ void
 BNavigator::SendNavigationMessage(NavigationAction action, BEntry* entry,
 	bool option)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	SendNavigationMessage(action, entry, option, NULL);
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -278,9 +294,13 @@ BNavigator::SendNavigationMessage(NavigationAction action, BEntry* entry,
 
 		// get the node of this folder for selecting it in the new location
 		const node_ref* nodeRef;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		if (select != NULL)
 			nodeRef = select;
 		else if (Window() && Window()->TargetModel())
+// SPDX-SnippetEnd
 			nodeRef = Window()->TargetModel()->NodeRef();
 		else
 			nodeRef = NULL;
@@ -336,7 +356,11 @@ BNavigator::GoTo()
 	entry_ref ref;
 
 	if (entry.SetTo(pathname.String()) == B_OK
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		&& entry.GetRef(&ref) == B_OK && !entry.IsFile()) {
+// SPDX-SnippetEnd
 		BMessage message(kSwitchDirectory);
 		message.AddRef("refs", &ref);
 		message.AddInt32("action", kActionLocation);
@@ -350,8 +374,12 @@ BNavigator::GoTo()
 	else if (OpenArchivePath(pathname.String(), Window(), kActionLocation))
 		return;
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	else if (Window() && Window()->TargetModel())
 		ShowLocation();
+// SPDX-SnippetEnd
 }
 
 
@@ -388,7 +416,11 @@ BNavigator::UpdateLocation(const Model* newmodel, int32 action)
 			break;
 
 		default:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		{
+// SPDX-SnippetEnd
 			fForwHistory.MakeEmpty();
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -405,7 +437,11 @@ BNavigator::UpdateLocation(const Model* newmodel, int32 action)
 			while (fBackHistory.CountItems() > kMaxHistory)
 				fBackHistory.RemoveItem(fBackHistory.FirstItem(), true);
 			break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		}
+// SPDX-SnippetEnd
 	}
 
 	// Enable Up button when there is any parent
@@ -422,8 +458,12 @@ BNavigator::UpdateLocation(const Model* newmodel, int32 action)
 
 	// Avoid loss of selection and cursor position
 	if (action != kActionLocation)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		ShowLocation();
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
