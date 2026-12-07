@@ -61,9 +61,6 @@ static const uint32 kMsgShowMissingProtectorAlert = 'r5MP';
 static const uint32 kMsgShowLockedAlert = 'r5LA';
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 // The three alert messages above are only taken from this team, by its
 // token (r5_admin_mark_local()); !IsSourceRemote() trusted the reply
 // address, which the sender chooses.
@@ -74,7 +71,6 @@ post_local(BLooper* looper, uint32 what)
 	r5_admin_mark_local(&message);
 	looper->PostMessage(&message);
 }
-// SPDX-SnippetEnd
 
 
 // SPDX-SnippetEnd
