@@ -55,28 +55,6 @@ namespace {
 
 
 static bool
-user_in_admin_group(const char* userName)
-{
-	if (userName == NULL || userName[0] == '\0')
-		return false;
-
-	struct group entry;
-	struct group* adminGroup = NULL;
-	char buffer[4096];
-	if (getgrnam_r("admin", &entry, buffer, sizeof(buffer), &adminGroup) != 0
-		|| adminGroup == NULL || adminGroup->gr_mem == NULL) {
-		return false;
-	}
-
-	for (int32 i = 0; adminGroup->gr_mem[i] != NULL; i++) {
-		if (strcmp(adminGroup->gr_mem[i], userName) == 0)
-			return true;
-	}
-	return false;
-}
-
-
-static bool
 is_safe_env_var(const char* entry)
 {
 	if (entry == NULL)
@@ -655,7 +633,7 @@ private:
 			if (getpwuid_r(sender.uid, &entry, buf, sizeof(buf), &pwd) == 0
 				&& pwd != NULL && pwd->pw_name != NULL) {
 				callerName = pwd->pw_name;
-				allowed = user_in_admin_group(callerName.String());
+				allowed = r5_admin_in_admin_group(callerName.String());
 			}
 		}
 

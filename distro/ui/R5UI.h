@@ -124,10 +124,12 @@ status_t r5_settings_open_page(const char* pageId);
 void r5_draw_bitmap_1to1(BView* view, const BBitmap* bitmap, BRect frame);
 
 // Added 30 Nov 2026. Write `size` bytes to `path` by a temporary file beside
-// it (`path` + ".tmp"), BFile::Write, BNode::Sync, then BEntry::Rename onto
-// `path` (replacing a file that is already there). On any failure the
-// temporary file is removed and `path` is left as it was. `path` is an
-// absolute path. `data` may be NULL only when `size` is 0.
+// it (`path` + ".tmp"), written, synced, then renamed onto `path`
+// (replacing a file that is already there). On any failure the temporary
+// file is removed and `path` is left as it was. `path` is an absolute path.
+// `data` may be NULL only when `size` is 0. The new file is mode 0644 and
+// belongs to the caller. Since 7 Dec 2026 the work is libr5admin's
+// r5_admin_replace_file().
 status_t r5_replace_file(const char* path, const void* data, size_t size);
 
 // Added 7 Dec 2026. As r5_replace_file(), and the temporary file gets

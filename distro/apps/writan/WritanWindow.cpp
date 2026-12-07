@@ -49,6 +49,7 @@
 #include <Note.h>
 #include <R5Icons.h>
 #include <R5Spelling.h>
+#include <R5Storage.h>
 #include <SegmentedControl.h>
 #include <ToolButton.h>
 #include <WindowEffects.h>
@@ -1836,6 +1837,11 @@ WritanWindow::_SaveAs()
 		if (entry.GetParent(&parent) == B_OK
 			&& parent.GetRef(&directory) == B_OK)
 			fSavePanel->SetPanelDirectory(&directory);
+	} else {
+		// A new document starts in the person's Documents folder.
+		BPath documents;
+		if (r5_find_documents_directory(&documents, true) == B_OK)
+			fSavePanel->SetPanelDirectory(documents.Path());
 	}
 	fSavePanel->Show();
 }

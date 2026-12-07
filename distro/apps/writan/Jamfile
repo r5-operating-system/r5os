@@ -47,7 +47,7 @@ Application Writan :
 	$(sources)
 	:
 	be tracker translation localestub
-	libr5doc.so libr5spell.so libr5ui.so libr5icons.so
+	libr5doc.so libr5spell.so libr5storage.so libr5ui.so libr5icons.so
 	libharfbuzz.a
 	libcolumnlistview.a
 	[ BuildFeatureAttribute icu : libraries ]

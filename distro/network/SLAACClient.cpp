@@ -38,6 +38,7 @@
 #include <NetworkRoute.h>
 #include <OS.h>
 #include <Path.h>
+#include <R5Admin.h>
 #include <SHA256.h>
 #include <String.h>
 
@@ -88,28 +89,13 @@ read_privacy_key(const BString& path, uint8 key[32])
 }
 
 
-static bool
-write_privacy_key(int fd, const uint8 key[32])
-{
-	size_t written = 0;
-	while (written < 32) {
-		ssize_t bytes = write(fd, key + written, 32 - written);
-		if (bytes < 0 && errno == EINTR)
-			continue;
-		if (bytes <= 0)
-			return false;
-		written += bytes;
-	}
-	return true;
-}
-
-
 // RFC 7217 stable privacy addresses need a secret that survives reboots but
 // is not derived from the MAC address. net_server owns this system-scope key;
 // it is never sent on the wire. Every network card's SLAACClient runs in this
 // one process, so a process lock keeps two cards from making two keys at the
-// first boot. The key is written to a temporary file and renamed into place:
-// BFS has no hard links, so link() cannot be used for this.
+// first boot. The key is written to a temporary file and renamed into place
+// (r5_admin_replace_file(), libr5admin.so): BFS has no hard links, so link()
+// cannot be used for this.
 static pthread_mutex_t sPrivacyKeyLock = PTHREAD_MUTEX_INITIALIZER;
 
 
@@ -131,24 +117,15 @@ load_or_create_privacy_key(uint8 key[32])
 	bool result = read_privacy_key(path, key);
 	if (!result) {
 		uint8 newKey[32];
-		BString temporary = path;
-		temporary << ".new";
-		int fd = -1;
 		if (getentropy(newKey, sizeof(newKey)) == 0) {
-			fd = open(temporary.String(), O_WRONLY | O_CREAT | O_TRUNC,
-				0600);
-		}
-		if (fd >= 0) {
-			bool written = write_privacy_key(fd, newKey);
-			if (written && fsync(fd) != 0)
-				written = false;
-			if (close(fd) != 0)
-				written = false;
-			if (written && rename(temporary.String(), path.String()) == 0)
+			status_t status = r5_admin_replace_file(path.String(), newKey,
+				sizeof(newKey), 0600);
+			if (status == B_OK)
 				result = read_privacy_key(path, key);
 			else
-				unlink(temporary.String());
+				errno = status;
 		}
+		memset(newKey, 0, sizeof(newKey));
 		if (!result) {
 			syslog(LOG_ERR, "slaac: no IPv6 privacy key in %s: %s\n",
 				path.String(), strerror(errno));

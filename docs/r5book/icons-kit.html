@@ -181,6 +181,18 @@ item-&gt;SetPicture(picture);</pre>
 				message of <code class="inline">BTranslatorRoster::Translate()</code>: you want a picture no larger than
 				this. A translator that draws at any size, such as the PDF one, then draws it small, which is much
 				faster; others ignore it, so scale the result anyway.</p></div>
+			<div class="member"><div class="sig">status_t r5_thumbnail_cache_directory(BPath&amp; path, bool create);</div>
+				<p>Added 7 Dec 2026. The folder of the thumbnail store on disks without attributes,
+				<code class="inline">~/config/cache/thumbnails</code>. With <code class="inline">create</code> it is made,
+				readable only by you.</p></div>
+			<div class="member"><div class="sig">status_t r5_translator_write_bitmap(BBitmap* bitmap, BPositionIO* target);</div>
+				<p>Added 7 Dec 2026. For a translator that makes a picture, such as a thumbnail translator: writes
+				<code class="inline">bitmap</code> to <code class="inline">target</code> in the translator bitmap format.
+				You keep the bitmap and delete it.</p></div>
+			<div class="member"><div class="sig">const char* r5_media_length_string(bigtime_t length, char* buffer, size_t bufferSize);</div>
+				<p>Added 7 Dec 2026. The length of a song or a film as a player shows it, such as
+				<code class="inline">3:07</code> or <code class="inline">1:02:45</code>, rounded to the second. Returns
+				<code class="inline">buffer</code>.</p></div>
 			<p>Added 4 Dec 2026. These calls keep and find thumbnails; they do not make them. Decode the file
 			yourself, for example with a translator, and hand the bitmap over.</p>
 <pre class="code">BBitmap* picture = BTranslationUtils::GetBitmap(path);

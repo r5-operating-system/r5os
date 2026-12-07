@@ -292,7 +292,10 @@ private:
 			status_t			fStatus;
 			char*				fCreatedPath;
 			bool				fFinished;
-			uint32				_reserved[8];
+			// Index of the format in the kit's list, for its type at
+			// Finish() (#5005); was one of the reserved words.
+			int32				fFormat;
+			uint32				_reserved[7];
 };
 
 

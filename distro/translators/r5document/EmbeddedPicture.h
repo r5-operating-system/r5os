@@ -10,11 +10,12 @@
 // a document package, as a B_TRANSLATOR_BITMAP: Thumbnails/thumbnail.png in
 // ODT (always written by LibreOffice), docProps/thumbnail.jpeg in DOCX
 // (sometimes written by Word). Tracker's thumbnails and ShowImage use it
-// (docs/design/TRACKER-2027.md, section 4).
+// (docs/design/TRACKER-2027.md, section 4). The translator links
+// libr5icons.so for r5_translator_write_bitmap().
 
 #include <Bitmap.h>
-#include <BitmapStream.h>
 #include <DataIO.h>
+#include <R5Icons.h>
 #include <TranslationUtils.h>
 
 #include <stdlib.h>
@@ -86,24 +87,8 @@ embedded_picture_to_bitmap(BPositionIO* source, const char* const* names,
 	if (bitmap == NULL)
 		return B_NO_TRANSLATOR;
 
-	BBitmapStream stream(bitmap);
-	off_t streamSize = stream.Size();
-	stream.Seek(0, SEEK_SET);
-	status_t status = B_OK;
-	char buffer[16384];
-	for (off_t done = 0; done < streamSize && status == B_OK;) {
-		ssize_t bytes = stream.Read(buffer, sizeof(buffer));
-		if (bytes <= 0) {
-			status = bytes < 0 ? (status_t)bytes : B_IO_ERROR;
-			break;
-		}
-		if (target->Write(buffer, bytes) != bytes)
-			status = B_IO_ERROR;
-		done += bytes;
-	}
-	BBitmap* detached = NULL;
-	stream.DetachBitmap(&detached);
-	delete detached;
+	status_t status = r5_translator_write_bitmap(bitmap, target);
+	delete bitmap;
 	return status;
 }
 

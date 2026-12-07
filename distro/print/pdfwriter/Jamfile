@@ -48,7 +48,7 @@ Addon PDF\ Writer :
 	StatusWindow.cpp
 	SubPath.cpp
 	XReferences.cpp
-	: be translation textencoding libprint.a libprintutils.a
+	: be translation textencoding libr5storage.so libprint.a libprintutils.a
 	  libharu.a
 	  [ BuildFeatureAttribute zlib : library ]
 	  [ BuildFeatureAttribute libpng : library ]
