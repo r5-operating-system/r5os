@@ -49,6 +49,8 @@ namespace R5Deskbar {
 static bool sInstallerBusy = false;
 static bool sInstallerLanguage = true;
 static bool sInstallerWelcome = false;
+static bool sInstallerRecovery = false;
+static bool sRecoverySignedIn = false;
 
 static const char* kTerminalSignature = "application/x-vnd.Haiku-Terminal";
 static const char* kDriveSetupSignature = "application/x-vnd.Haiku-DriveSetup";
@@ -101,9 +103,57 @@ SetInstallerWelcome(bool welcome)
 }
 
 
+bool
+InstallerRecovery()
+{
+	return sInstallerRecovery;
+}
+
+
+void
+SetInstallerRecovery(bool recovery)
+{
+	sInstallerRecovery = recovery;
+	sRecoverySignedIn = false;
+}
+
+
+static void
+add_recovery_menu_items(BMenu* menu)
+{
+	// Owner, 8 Dec 2026: Terminal, DriveSetup and Restart, nothing else.
+	// Terminal and DriveSetup run as root, so they wait for an
+	// administrator; Restart always works.
+	BMenuItem* item = new BMenuItem(B_TRANSLATE("Terminal"),
+		new BMessage(kMsgInstallerTerminal));
+	item->SetTarget(be_app);
+	item->SetEnabled(sRecoverySignedIn);
+	menu->AddItem(item);
+
+	item = new BMenuItem(B_TRANSLATE("DriveSetup"),
+		new BMessage(kMsgInstallerDriveSetup));
+	item->SetTarget(be_app);
+	item->SetEnabled(sRecoverySignedIn);
+	menu->AddItem(item);
+
+	menu->AddSeparatorItem();
+
+	BMessage* restart = new BMessage(kRebootSystem);
+	restart->AddBool("confirm", false);
+	item = new BMenuItem(B_TRANSLATE("Restart"), restart);
+	item->SetTarget(be_app);
+	menu->AddItem(item);
+}
+
+
 void
 AddInstallerMenuItems(BMenu* menu)
 {
+	if (sInstallerRecovery) {
+		add_recovery_menu_items(menu);
+		return;
+	}
+
 	// Answers 15 and 17, P20: three items, gray while the disk is written.
 	const char* labels[] = {
 		B_TRANSLATE("Try R5 without installing"),
@@ -394,11 +444,23 @@ HandleInstallerMessage(BMessage* message)
 					R5_INSTALLER_TRY_R5);
 			}
 			break;
+		case R5_RECOVERY_SIGNED_IN:
+			if (sInstallerRecovery) {
+				sRecoverySignedIn = message->GetBool("signed in", false);
+				syslog(LOG_INFO, "Deskbar: recovery pill, Terminal and "
+					"DriveSetup %s
+", sRecoverySignedIn ? "on" : "off");
+			}
+			break;
 		case kMsgInstallerTerminal:
+			if (sInstallerRecovery && !sRecoverySignedIn)
+				break;
 			if (!sInstallerBusy)
 				launch(kTerminalSignature, "Terminal");
 			break;
 		case kMsgInstallerDriveSetup:
+			if (sInstallerRecovery && !sRecoverySignedIn)
+				break;
 			// The installer sees DriveSetup start and quit (answer 24).
 			if (!sInstallerBusy)
 				launch(kDriveSetupSignature, "DriveSetup");

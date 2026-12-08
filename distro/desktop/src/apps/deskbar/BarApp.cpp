@@ -189,6 +189,9 @@ main(int argc, char** argv)
 		for (int i = 1; i < argc; i++) {
 			if (strcmp(argv[i], R5_INSTALLER_WELCOME_ARGUMENT) == 0)
 				R5Deskbar::SetInstallerWelcome(true);
+			// the recovery system's pill (INSTALLER.md, section 16)
+			else if (strcmp(argv[i], R5_RECOVERY_DESKBAR_ARGUMENT) == 0)
+				R5Deskbar::SetInstallerRecovery(true);
 		}
 	}
 // SPDX-SnippetEnd
@@ -685,6 +688,7 @@ TBarApp::MessageReceived(BMessage* message)
 		case R5Deskbar::kMsgInstallerDriveSetup:
 		case R5Deskbar::kMsgInstallerLanguage:
 		case R5Deskbar::kMsgInstallerKeymap:
+		case R5_RECOVERY_SIGNED_IN:
 			if (R5Deskbar::InstallerMode())
 				R5Deskbar::HandleInstallerMessage(message);
 			break;
