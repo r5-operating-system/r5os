@@ -38,7 +38,7 @@ The screen of the installation media with Try R5 and Install R5 (FirstBootPrompt
 
 ### Recovery
 
-The recovery partition's screens (owner, 8 Dec 2026; `docs/design/INSTALLER.md`, section 16), made the same way. A dark desk and the amber label make recovery unmistakable; the pill holds only Terminal, DriveSetup and Restart.
+The recovery partition's screens (owner, 8 Dec 2026; `docs/design/INSTALLER.md`, section 16), made the same way. A dark desk and Haiku's yellow window tab on the panel ("Recovery mode · R5 Operating System", with Haiku's warning icon) make recovery unmistakable; the pill holds only Terminal, DriveSetup and Restart.
 
 | Screen | What |
 |---|---|
@@ -51,4 +51,4 @@ The recovery partition's screens (owner, 8 Dec 2026; `docs/design/INSTALLER.md`,
 | `r5` | Copy files to an external drive |
 | `r6` | Forgot your password: the erase alert |
 
-`haiku-icons/` holds Haiku's own icons (MIT), converted from HVIF to SVG for this mockup only: `drive.svg` is `kDriveIcon` of the disk drivers (`haiku/src/add-ons/kernel/drivers/disk/scsi/scsi_disk/scsi_disk.cpp`), `installer.svg` the Installer's application icon (`haiku/src/apps/installer/Installer.rdef`), `clock.svg` the Clock's (`haiku/src/apps/clock/Clock.rdef`), `software-updater.svg` SoftwareUpdater's (`haiku/src/apps/softwareupdater/SoftwareUpdater.rdef`), `home.svg` Tracker's home folder (`R_HomeDirIcon`, `haiku/src/kits/tracker/TrackerIcons.rdef`), `locked.svg` R5's `R5_ICON_LOCKED` (Haiku's `Action_Logout`, `distro/icons/lock_icons.inc`).
+`haiku-icons/` holds Haiku's own icons (MIT), converted from HVIF to SVG for this mockup only: `drive.svg` is `kDriveIcon` of the disk drivers (`haiku/src/add-ons/kernel/drivers/disk/scsi/scsi_disk/scsi_disk.cpp`), `installer.svg` the Installer's application icon (`haiku/src/apps/installer/Installer.rdef`), `clock.svg` the Clock's (`haiku/src/apps/clock/Clock.rdef`), `software-updater.svg` SoftwareUpdater's (`haiku/src/apps/softwareupdater/SoftwareUpdater.rdef`), `home.svg` Tracker's home folder (`R_HomeDirIcon`, `haiku/src/kits/tracker/TrackerIcons.rdef`), `dialog-warning.svg` the warning icon of BAlert (`haiku/src/kits/Icons.rdef`), `usb-disk.svg` the USB disk driver's icon (`kDeviceIcon`, `haiku/src/add-ons/kernel/drivers/disk/usb/usb_disk/icons.h`), `locked.svg` R5's `R5_ICON_LOCKED` (Haiku's `Action_Logout`, `distro/icons/lock_icons.inc`).
