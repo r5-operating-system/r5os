@@ -15,6 +15,13 @@
 #include <Drivers.h>
 
 #include <team.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <fs/devfs.h>
+#include <sys/stat.h>
+#include <unistd.h>
+// SPDX-SnippetEnd
 
 extern "C" {
 #include <drivers/tty.h>
@@ -250,6 +257,18 @@ master_open(const char *name, uint32 flags, void **_cookie)
 	if (status != B_OK)
 		return status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5 (installer audit C1): a new master takes the slave back from whoever
+	// was given it last, until grantpt() gives it to this caller.
+	if (gSlaveTTYs[index]->open_count == 0) {
+		char path[64];
+		snprintf(path, sizeof(path), "/dev/%s", gDeviceNames[kNumTTYs + index]);
+		devfs_set_device_owner(path, 0, 0, S_IRUSR | S_IWUSR);
+	}
+	// SPDX-SnippetEnd
+
 	*_cookie = cookie;
 	return B_OK;
 }
@@ -419,10 +438,16 @@ pty_ioctl(void *_cookie, uint32 op, void *buffer, size_t length)
 				gDeviceNames[kNumTTYs + ptyIndex]);
 
 			// set owner and permissions respectively
-			if (chown(path, getuid(), getgid()) != 0
-				|| chmod(path, S_IRUSR | S_IWUSR | S_IWGRP) != 0) {
-				return errno;
-			}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// R5 (installer audit C1): devfs now enforces the chown() rules
+			// and the slave belongs to root, so the driver gives it directly.
+			status_t status = devfs_set_device_owner(path, getuid(), getgid(),
+				S_IRUSR | S_IWUSR | S_IWGRP);
+			if (status != B_OK)
+				return status;
+			// SPDX-SnippetEnd
 
 			return B_OK;
 		}

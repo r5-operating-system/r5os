@@ -15,6 +15,11 @@
 #include <ddm_userland_interface.h>
 
 #include <stdlib.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <unistd.h>
+// SPDX-SnippetEnd
 
 #include <AutoDeleter.h>
 #include <fs/KPath.h>
@@ -31,6 +36,26 @@ using namespace BPrivate::DiskDevice;
 
 // debugging
 #define ERROR(x)
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	R5 (installer security audit C1): only root may change a disk, its
+	partitions or its file systems, or register a file as a disk. Haiku is
+	single-user and checked nothing here, so any account could delete or
+	initialize the boot disk. The calls that only read (the device list,
+	partition data, disk systems, watching) stay open to everyone, as
+	_user_mount() and _user_unmount() already require root.
+	DriveSetup reaches this as root through the administrator prompt and
+	sudo_server (docs/MULTIUSER.md, "Devices").
+*/
+static inline bool
+r5_may_change_disks()
+{
+	return geteuid() == 0;
+}
+// SPDX-SnippetEnd
 
 
 // TODO: Replace all instances, when it has been decided how to handle
@@ -403,6 +428,13 @@ _user_get_disk_device_data(partition_id id, bool deviceOnly,
 partition_id
 _user_register_file_device(const char *_filename)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!r5_may_change_disks())
+		return B_NOT_ALLOWED;
+	// SPDX-SnippetEnd
+
 	UserStringParameter<false> filename;
 	status_t error = filename.Init(_filename, B_PATH_NAME_LENGTH);
 	if (error != B_OK)
@@ -424,6 +456,13 @@ _user_register_file_device(const char *_filename)
 status_t
 _user_unregister_file_device(partition_id deviceID, const char *_filename)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!r5_may_change_disks())
+		return B_NOT_ALLOWED;
+	// SPDX-SnippetEnd
+
 	if (deviceID < 0 && _filename == NULL)
 		return B_BAD_VALUE;
 	KDiskDeviceManager *manager = KDiskDeviceManager::Default();
@@ -543,6 +582,13 @@ _user_find_disk_system(const char *_name, user_disk_system_info *_info)
 status_t
 _user_defragment_partition(partition_id partitionID, int32* _changeCounter)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!r5_may_change_disks())
+		return B_NOT_ALLOWED;
+	// SPDX-SnippetEnd
+
 	// copy parameters in
 	int32 changeCounter;
 
@@ -593,6 +639,13 @@ status_t
 _user_repair_partition(partition_id partitionID, int32* _changeCounter,
 	bool checkOnly)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!r5_may_change_disks())
+		return B_NOT_ALLOWED;
+	// SPDX-SnippetEnd
+
 	// copy parameters in
 	int32 changeCounter;
 
@@ -644,6 +697,13 @@ _user_resize_partition(partition_id partitionID, int32* _changeCounter,
 	partition_id childID, int32* _childChangeCounter, off_t size,
 	off_t contentSize)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!r5_may_change_disks())
+		return B_NOT_ALLOWED;
+	// SPDX-SnippetEnd
+
 	// copy parameters in
 	int32 changeCounter;
 	int32 childChangeCounter;
@@ -735,6 +795,13 @@ _user_move_partition(partition_id partitionID, int32* changeCounter,
 	partition_id* descendantIDs, int32* descendantChangeCounters,
 	int32 descendantCount)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!r5_may_change_disks())
+		return B_NOT_ALLOWED;
+	// SPDX-SnippetEnd
+
 #if 0
 	KDiskDeviceManager *manager = KDiskDeviceManager::Default();
 	// get the partition
@@ -774,6 +841,13 @@ status_t
 _user_set_partition_name(partition_id partitionID, int32* _changeCounter,
 	partition_id childID, int32* _childChangeCounter, const char* _name)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!r5_may_change_disks())
+		return B_NOT_ALLOWED;
+	// SPDX-SnippetEnd
+
 	// copy parameters in
 	UserStringParameter<false> name;
 	int32 changeCounter;
@@ -849,6 +923,13 @@ status_t
 _user_set_partition_content_name(partition_id partitionID,
 	int32* _changeCounter, const char* _name)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!r5_may_change_disks())
+		return B_NOT_ALLOWED;
+	// SPDX-SnippetEnd
+
 	// copy parameters in
 	UserStringParameter<true> name;
 	int32 changeCounter;
@@ -902,6 +983,13 @@ status_t
 _user_set_partition_type(partition_id partitionID, int32* _changeCounter,
 	partition_id childID, int32* _childChangeCounter, const char* _type)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!r5_may_change_disks())
+		return B_NOT_ALLOWED;
+	// SPDX-SnippetEnd
+
 	// copy parameters in
 	UserStringParameter<false> type;
 	int32 changeCounter;
@@ -978,6 +1066,13 @@ status_t
 _user_set_partition_parameters(partition_id partitionID, int32* _changeCounter,
 	partition_id childID, int32* _childChangeCounter, const char* _parameters)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!r5_may_change_disks())
+		return B_NOT_ALLOWED;
+	// SPDX-SnippetEnd
+
 	// copy parameters in
 	UserStringParameter<true> parameters;
 	int32 changeCounter;
@@ -1054,6 +1149,13 @@ status_t
 _user_set_partition_content_parameters(partition_id partitionID,
 	int32* _changeCounter, const char* _parameters)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!r5_may_change_disks())
+		return B_NOT_ALLOWED;
+	// SPDX-SnippetEnd
+
 	// copy parameters in
 	UserStringParameter<true> parameters;
 	int32 changeCounter;
@@ -1109,6 +1211,13 @@ status_t
 _user_initialize_partition(partition_id partitionID, int32* _changeCounter,
 	const char* _diskSystemName, const char* _name, const char* _parameters)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!r5_may_change_disks())
+		return B_NOT_ALLOWED;
+	// SPDX-SnippetEnd
+
 	// copy parameters in
 	UserStringParameter<false> diskSystemName;
 	UserStringParameter<true> name;
@@ -1187,6 +1296,13 @@ status_t
 _user_uninitialize_partition(partition_id partitionID, int32* _changeCounter,
 	partition_id parentID, int32* _parentChangeCounter)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!r5_may_change_disks())
+		return B_NOT_ALLOWED;
+	// SPDX-SnippetEnd
+
 	// copy parameters in
 	int32 changeCounter;
 	int32 parentChangeCounter;
@@ -1264,6 +1380,13 @@ _user_create_child_partition(partition_id partitionID, int32* _changeCounter,
 	off_t offset, off_t size, const char* _type, const char* _name,
 	const char* _parameters, partition_id* childID, int32* childChangeCounter)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!r5_may_change_disks())
+		return B_NOT_ALLOWED;
+	// SPDX-SnippetEnd
+
 	// copy parameters in
 	UserStringParameter<false> type;
 	UserStringParameter<true> name;
@@ -1333,6 +1456,13 @@ status_t
 _user_delete_child_partition(partition_id partitionID, int32* _changeCounter,
 	partition_id childID, int32 childChangeCounter)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!r5_may_change_disks())
+		return B_NOT_ALLOWED;
+	// SPDX-SnippetEnd
+
 	// copy parameters in
 	int32 changeCounter;
 

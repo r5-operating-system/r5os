@@ -52,6 +52,9 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <R5Admin.h>
+#include <SudoProtocol.h>
+
+#include <unistd.h>
 
 #include "SystemCheck.h"
 // SPDX-SnippetEnd
@@ -246,6 +249,100 @@ private:
 	BDiskDevice*	fDisk;
 	status_t		fModificationStatus;
 };
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Installer security audit C1 (8 Dec 2026): the kernel lets only root change
+// a disk, a partition or a mount, and read or write a whole disk. Started by
+// a person, DriveSetup shows the disks; a change first asks the
+// administrator prompt, and with a Yes sudo_server starts DriveSetup again
+// as root (kMsgSudoStartDriveSetup) and this copy quits.
+static const uint32 kMsgR5AdministratorAnswer = 'r5DA';
+static bool sR5AskingAdministrator = false;
+
+
+static bool
+r5_change_needs_administrator(uint32 what)
+{
+	if (geteuid() == 0)
+		return false;
+
+	switch (what) {
+		case MSG_MOUNT_ALL:
+		case MSG_MOUNT:
+		case MSG_UNMOUNT:
+		case MSG_CREATE:
+		case MSG_INITIALIZE:
+		case MSG_CHANGE:
+		case MSG_DELETE:
+		case MSG_EJECT:
+		case MSG_REGISTER:
+		case MSG_UNREGISTER:
+		case MSG_WRITE:
+		case MSG_SAVE:
+			return true;
+	}
+	return false;
+}
+
+
+static void
+r5_show_administrator_error(status_t status)
+{
+	BString message(B_TRANSLATE("Only an administrator can change disks and "
+		"partitions. DriveSetup could not get that permission: %error%."));
+	message.ReplaceFirst("%error%", strerror(status));
+	BAlert* alert = new BAlert(B_TRANSLATE("Administrator"), message.String(),
+		B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_FROM_LABEL, B_STOP_ALERT);
+	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+	alert->Go(NULL);
+}
+
+
+static void
+r5_ask_administrator(BWindow* window)
+{
+	if (sR5AskingAdministrator)
+		return;
+
+	BAdminKit::BAdminRequest request(
+		B_TRANSLATE("Change disks and partitions"));
+	status_t status = request.Go(new BInvoker(
+		new BMessage(kMsgR5AdministratorAnswer), window));
+	if (status == B_OK)
+		sR5AskingAdministrator = true;
+	else
+		r5_show_administrator_error(status);
+}
+
+
+static void
+r5_administrator_answered(BMessage* message)
+{
+	sR5AskingAdministrator = false;
+
+	status_t status = message->GetInt32("status", B_ERROR);
+	if (status == B_CANCELED)
+		return;
+
+	if (status == B_OK) {
+		BMessage request(kMsgSudoStartDriveSetup);
+		BMessage reply;
+		status = r5_admin_send(BMessenger(kSudoServerSignature), &request,
+			&reply, 10000000);
+		if (status == B_OK)
+			status = reply.GetInt32("status", B_ERROR);
+		if (status == B_OK) {
+			be_app->PostMessage(B_QUIT_REQUESTED);
+			return;
+		}
+	}
+
+	r5_show_administrator_error(status);
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark -
@@ -454,6 +551,19 @@ MainWindow::~MainWindow()
 void
 MainWindow::MessageReceived(BMessage* message)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (message->what == kMsgR5AdministratorAnswer) {
+		r5_administrator_answered(message);
+		return;
+	}
+	if (r5_change_needs_administrator(message->what)) {
+		r5_ask_administrator(this);
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	switch (message->what) {
 		case MSG_MOUNT_ALL:
 			_MountAll();

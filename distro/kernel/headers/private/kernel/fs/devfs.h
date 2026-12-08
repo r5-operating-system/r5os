@@ -32,6 +32,14 @@ status_t devfs_rescan_driver(const char* driverName);
 void devfs_compute_geometry_size(device_geometry* geometry, uint64 blockCount,
 	uint32 blockSize);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5 (installer audit C1): give a device node to an account (pty grantpt).
+status_t devfs_set_device_owner(const char* path, uid_t uid, gid_t gid,
+	mode_t mode);
+// SPDX-SnippetEnd
+
 #ifdef __cplusplus
 }
 #endif

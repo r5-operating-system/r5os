@@ -10,6 +10,10 @@ UsePrivateHeaders interface shared storage tracker ;
 # medium a Windows volume is mounted read-only (installer audit M4).
 SubDirHdrs $(HAIKU_TOP) src apps installer ;
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps installer ] ;
+# Only root may change disks (installer audit C1): a change asks the
+# administrator prompt, then sudo_server starts DriveSetup as root
+# (SudoProtocol.h in headers/private/system).
+UsePrivateSystemHeaders ;
 # SPDX-SnippetEnd
 
 Application DriveSetup :

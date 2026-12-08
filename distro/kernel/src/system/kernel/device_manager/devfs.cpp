@@ -203,6 +203,98 @@ get_parent_id(struct devfs_vnode* vnode)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	R5 (installer security audit C1, docs/MULTIUSER.md "Devices"): who may
+	open a device. Haiku is single-user: it published every device 0644 and
+	devfs never enforced that mode, so any account could read and write a raw
+	disk. R5 publishes every device 0600, owner root, as Linux devtmpfs does,
+	unless this table names it. devfs_open() then checks the mode as BFS's
+	check_access() does. Root may still chmod or chown a node at run time.
+
+	The desktop servers that open input, audio, display, MIDI, video and
+	Bluetooth devices run as root, so those stay 0600 and nothing changes at
+	a user switch. A path that ends in '/' matches everything below it.
+*/
+struct r5_device_mode {
+	const char*	path;
+	mode_t		mode;
+};
+
+static const r5_device_mode kR5DeviceModes[] = {
+	// The POSIX devices everyone uses.
+	{ "null", 0666 },
+	{ "zero", 0666 },
+	{ "random", 0666 },
+	{ "urandom", 0666 },
+	{ "dprintf", 0666 },
+	// Terminals: a pty master is taken by whoever opens it; the pty driver
+	// gives its slave (tt/) to that person on grantpt(). /dev/tty is the
+	// caller's own controlling terminal.
+	{ "ptmx", 0666 },
+	{ "pt/", 0666 },
+	{ "tty", 0666 },
+	// The R5 GPU interface render node: every Vulkan and OpenGL program opens
+	// it. The driver keeps the programs apart and checks its own callers.
+	{ "gpu/", 0666 },
+	// Read by the person's own programs (battery, AC, lid, thermal, CPU
+	// speed). The buttons stay with the power service: a read takes the
+	// press away from it. The first entry that matches counts.
+	{ "power/button/", 0600 },
+	{ "power/", 0644 },
+	{ "misc/r5_pstate", 0644 },
+	// Opened by programs directly (BJoystick, BSerialPort).
+	{ "joystick/", 0666 },
+	{ "ports/", 0666 },
+	// USB device descriptors for Devices and listusb (BUSBDevice opens them
+	// O_RDWR). usb_raw allows only the descriptor reads to everyone; a
+	// configuration change and every transfer need root.
+	{ "bus/usb/", 0666 },
+};
+
+
+static mode_t
+r5_device_mode(const char* path)
+{
+	for (size_t i = 0; i < B_COUNT_OF(kR5DeviceModes); i++) {
+		const char* name = kR5DeviceModes[i].path;
+		size_t length = strlen(name);
+		if (name[length - 1] == '/') {
+			if (strncmp(path, name, length) == 0)
+				return kR5DeviceModes[i].mode;
+		} else if (strcmp(path, name) == 0)
+			return kR5DeviceModes[i].mode;
+	}
+
+	return 0600;
+}
+
+
+static inline int
+r5_open_mode_to_access(int openMode)
+{
+	switch (openMode & O_RWMASK) {
+		case O_RDONLY:
+			return R_OK;
+		case O_WRONLY:
+			return W_OK;
+		case O_RDWR:
+			return R_OK | W_OK;
+	}
+	return R_OK | W_OK;
+}
+
+
+static status_t
+r5_check_access(struct devfs_vnode* vnode, int accessMode)
+{
+	return check_access_permissions(accessMode, vnode->stream.type,
+		vnode->gid, vnode->uid);
+}
+// SPDX-SnippetEnd
+
+
 static int32
 scan_mode(void)
 {
@@ -275,9 +367,15 @@ devfs_create_vnode(struct devfs* fs, devfs_vnode* parent, const char* name)
 	}
 
 	vnode->creation_time = vnode->modification_time = current_timespec();
-	vnode->uid = geteuid();
-	vnode->gid = parent ? parent->gid : getegid();
-		// inherit group from parent if possible
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5 (audit C1): every node belongs to root. A lookup by any account can
+	// make a driver publish its devices in that account's thread; with
+	// geteuid() that account would have owned them.
+	vnode->uid = 0;
+	vnode->gid = 0;
+	// SPDX-SnippetEnd
 
 	return vnode;
 }
@@ -774,7 +872,12 @@ publish_device(struct devfs* fs, const char* path, BaseDevice* device)
 		return status;
 
 	// all went fine, let's initialize the node
-	node->stream.type = S_IFCHR | 0644;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5 (audit C1): 0600 root unless kR5DeviceModes names the device.
+	node->stream.type = S_IFCHR | r5_device_mode(path);
+	// SPDX-SnippetEnd
 	node->stream.u.dev.device = device;
 	device->SetID(node->id);
 
@@ -1124,6 +1227,16 @@ devfs_open(fs_volume* _volume, fs_vnode* _vnode, int openMode,
 	if (S_ISDIR(vnode->stream.type) && (openMode & O_RWMASK) != O_RDONLY)
 		return B_IS_A_DIRECTORY;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5 (audit C1): the node's mode is enforced, as BFS's open does with
+	// check_access(). A driver may still check more (efi_vars, usb_raw).
+	status = r5_check_access(vnode, r5_open_mode_to_access(openMode));
+	if (status != B_OK)
+		return status;
+	// SPDX-SnippetEnd
+
 	cookie = (struct devfs_cookie*)malloc(sizeof(struct devfs_cookie));
 	if (cookie == NULL)
 		return B_NO_MEMORY;
@@ -1290,6 +1403,15 @@ devfs_create_dir(fs_volume* _volume, fs_vnode* _dir, const char* name,
 {
 	struct devfs* fs = (struct devfs*)_volume->private_volume;
 	struct devfs_vnode* dir = (struct devfs_vnode*)_dir->private_node;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5 (audit C1): mkdir needs write access to the directory (root only).
+	status_t status = r5_check_access(dir, W_OK | X_OK);
+	if (status != B_OK)
+		return status;
+	// SPDX-SnippetEnd
 
 	struct devfs_vnode* vnode = devfs_find_in_dir(dir, name);
 	if (vnode != NULL) {
@@ -1783,6 +1905,21 @@ devfs_write_pages(fs_volume* _volume, fs_vnode* _vnode, void* _cookie,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	R5 (audit C1): devfs had no access hook, so access() and the directory
+	search check said yes to everyone.
+*/
+static status_t
+devfs_access(fs_volume* _volume, fs_vnode* _vnode, int accessMode)
+{
+	struct devfs_vnode* vnode = (struct devfs_vnode*)_vnode->private_node;
+	return r5_check_access(vnode, accessMode);
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 devfs_read_stat(fs_volume* _volume, fs_vnode* _vnode, struct stat* stat)
 {
@@ -1849,6 +1986,17 @@ devfs_write_stat(fs_volume* _volume, fs_vnode* _vnode, const struct stat* stat,
 		return B_BAD_VALUE;
 
 	RecursiveLocker locker(&fs->lock);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5 (audit C1): chmod and chown follow the BFS rules (root, or the owner
+	// for its own node). Before, any account could chmod 666 a raw disk.
+	status_t status = check_write_stat_permissions(vnode->gid, vnode->uid,
+		vnode->stream.type, statMask, stat);
+	if (status != B_OK)
+		return status;
+	// SPDX-SnippetEnd
 
 	if (statMask & B_STAT_MODE) {
 		vnode->stream.type = (vnode->stream.type & ~S_IUMSK)
@@ -1941,7 +2089,7 @@ fs_vnode_ops kVnodeOps = {
 	NULL,	// unlink
 	NULL,	// rename
 
-	NULL,	// access
+	&devfs_access,	// R5 (audit C1); was NULL
 	&devfs_read_stat,
 	&devfs_write_stat,
 	NULL,
@@ -2128,6 +2276,45 @@ devfs_publish_directory(const char* path)
 
 	return publish_directory(sDeviceFileSystem, path);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	R5 (audit C1): a driver gives one of its device nodes to an account, as
+	the pty driver does with the slave on grantpt(). Kernel only; a program
+	uses chown() and chmod(), which follow the BFS rules.
+	\a path is the full path, "/dev/...". \a mode is the permission bits.
+*/
+extern "C" status_t
+devfs_set_device_owner(const char* path, uid_t uid, gid_t gid, mode_t mode)
+{
+	if (path == NULL)
+		return B_BAD_VALUE;
+
+	devfs_vnode* node;
+	status_t status = get_node_for_path(sDeviceFileSystem, path, &node);
+	if (status != B_OK)
+		return status;
+
+	if (!S_ISCHR(node->stream.type)) {
+		put_vnode(sDeviceFileSystem->volume, node->id);
+		return B_BAD_VALUE;
+	}
+
+	{
+		RecursiveLocker locker(&sDeviceFileSystem->lock);
+		node->uid = uid;
+		node->gid = gid;
+		node->stream.type = (node->stream.type & ~S_IUMSK) | (mode & S_IUMSK);
+	}
+
+	notify_stat_changed(sDeviceFileSystem->id, get_parent_id(node), node->id,
+		B_STAT_UID | B_STAT_GID | B_STAT_MODE);
+	put_vnode(sDeviceFileSystem->volume, node->id);
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 extern "C" status_t

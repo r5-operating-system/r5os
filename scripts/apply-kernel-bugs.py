@@ -257,6 +257,13 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/drivers/input/hid_shared/HIDReportItem.h",
         "src/add-ons/kernel/drivers/bus/usb/usb_raw.cpp",
         "src/add-ons/kernel/drivers/bus/usb/usb_raw.h",
+        # R5: only root reaches disks and partitions (installer security
+        # audit C1): devfs enforces node modes, the disk device manager's
+        # changing calls need uid 0, the pty driver gives the slave itself
+        "src/system/kernel/device_manager/devfs.cpp",
+        "headers/private/kernel/fs/devfs.h",
+        "src/system/kernel/disk_device_manager/ddm_userland_interface.cpp",
+        "src/add-ons/kernel/drivers/pty/driver.cpp",
         "src/add-ons/kernel/drivers/input/i2c_elan/Driver.cpp",
         "src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.cpp",
         "src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.h",

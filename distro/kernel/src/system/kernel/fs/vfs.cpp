@@ -9133,6 +9133,16 @@ _user_write_fs_info(dev_t device, const struct fs_info* userInfo, int mask)
 {
 	struct fs_info info;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5 (installer security audit C1): renaming a volume writes its super
+	// block, a change to the disk like the disk device manager's
+	// set_partition_content_name(), which also needs root now.
+	if (geteuid() != 0)
+		return B_NOT_ALLOWED;
+	// SPDX-SnippetEnd
+
 	if (userInfo == NULL)
 		return B_BAD_VALUE;
 
