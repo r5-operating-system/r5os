@@ -287,6 +287,11 @@ TBarApp::TBarApp()
 		BMessenger(R5_WELCOME_SIGNATURE).SendMessage(
 			R5_INSTALLER_PILL_SHOWN);
 	}
+	// The same for Recovery's window (w25: it started with a gray tab).
+	if (R5Deskbar::InstallerMode() && R5Deskbar::InstallerRecovery()) {
+		BMessenger(R5_RECOVERY_SIGNATURE).SendMessage(
+			R5_INSTALLER_PILL_SHOWN);
+	}
 // SPDX-SnippetEnd
 
 	// this messenger now targets the barview instead of the

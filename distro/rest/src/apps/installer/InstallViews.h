@@ -14,6 +14,7 @@
 
 
 #include <Card.h>
+#include <Control.h>
 #include <GroupView.h>
 #include <R5IconView.h>
 #include <StatusBar.h>
@@ -101,6 +102,36 @@ private:
 			uint8				fAmount;
 			bool				fHasFixedColor;
 			rgb_color			fFixedColor;
+};
+
+
+// A link (mockup .linkish and .chg): bold text in the link colour, no
+// underline, which sends its message on a click, Space or Enter. A control,
+// so Tab reaches it and it can be gray; keyboard focus underlines it. Made
+// as Settings' LinkControl (NetworkPage.h), with the installer's font.
+// Added 8 Dec 2026.
+class InstallLink : public BControl {
+public:
+								InstallLink(const char* name,
+									const char* label, BMessage* message,
+									float mockupSize);
+
+	virtual	void				AttachedToWindow();
+	virtual	void				MessageReceived(BMessage* message);
+	virtual	void				Draw(BRect updateRect);
+	virtual	void				MouseDown(BPoint where);
+	virtual	void				MouseMoved(BPoint where, uint32 transit,
+									const BMessage* dragMessage);
+	virtual	void				KeyDown(const char* bytes, int32 numBytes);
+	virtual	void				MakeFocus(bool focus = true);
+	virtual	void				GetPreferredSize(float* width,
+									float* height);
+	virtual	BSize				MinSize();
+	virtual	BSize				MaxSize();
+	virtual	BSize				PreferredSize();
+
+private:
+			float				fSize;
 };
 
 

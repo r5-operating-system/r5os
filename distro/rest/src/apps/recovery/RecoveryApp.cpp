@@ -75,6 +75,13 @@ RecoveryApp::MessageReceived(BMessage* message)
 			if (fWindow != NULL)
 				fWindow->PostMessage(message);
 			break;
+		case R5_INSTALLER_PILL_SHOWN:
+			// The pill took the activation when its window showed; the
+			// window takes it back, with the focus in the password field,
+			// as the welcome screen does (W6).
+			if (fWindow != NULL)
+				fWindow->Activate();
+			break;
 		default:
 			BApplication::MessageReceived(message);
 			break;

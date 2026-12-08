@@ -874,6 +874,153 @@ InstallPanelView::MessageReceived(BMessage* message)
 }
 
 
+// #pragma mark - InstallLink
+
+
+InstallLink::InstallLink(const char* name, const char* label,
+	BMessage* message, float mockupSize)
+	:
+	BControl(name, label, message, B_WILL_DRAW | B_NAVIGABLE
+		| B_FULL_UPDATE_ON_RESIZE),
+	fSize(mockupSize)
+{
+	BFont font = install_font(fSize, true);
+	SetFont(&font);
+}
+
+
+void
+InstallLink::AttachedToWindow()
+{
+	BControl::AttachedToWindow();
+	// Only text on the panel: on glass the blur shows around it, as
+	// around InstallLabel (install_glass_tree() leaves controls alone).
+	if (install_glass()) {
+		SetFlags(Flags() | B_TRANSPARENT_BACKGROUND);
+		SetViewColor(B_TRANSPARENT_COLOR);
+	} else
+		AdoptParentColors();
+	BFont font = install_font(fSize, true);
+	SetFont(&font);
+	install_text_mode(this);
+}
+
+
+void
+InstallLink::MessageReceived(BMessage* message)
+{
+	BControl::MessageReceived(message);
+	if (message->what == B_COLORS_UPDATED || message->what == B_FONTS_UPDATED) {
+		if (message->what == B_COLORS_UPDATED)
+			install_adopt_parent_colors(this);
+		BFont font = install_font(fSize, true);
+		SetFont(&font);
+		install_text_mode(this);
+		InvalidateLayout();
+		Invalidate();
+	}
+}
+
+
+void
+InstallLink::Draw(BRect updateRect)
+{
+	(void)updateRect;
+	font_height height;
+	GetFontHeight(&height);
+	float y = ceilf(height.ascent);
+	rgb_color color = ui_color(B_LINK_TEXT_COLOR);
+	if (!IsEnabled())
+		color = mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+			ui_color(B_PANEL_TEXT_COLOR), 110);
+	SetHighColor(color);
+	DrawString(Label(), BPoint(0, y));
+	if (IsFocus() && IsEnabled() && Window() != NULL
+		&& Window()->IsActive()) {
+		SetHighColor(ui_color(B_KEYBOARD_NAVIGATION_COLOR));
+		StrokeLine(BPoint(0, y + 2), BPoint(StringWidth(Label()), y + 2));
+	}
+}
+
+
+void
+InstallLink::MouseDown(BPoint where)
+{
+	(void)where;
+	if (IsEnabled())
+		Invoke();
+}
+
+
+void
+InstallLink::MouseMoved(BPoint where, uint32 transit,
+	const BMessage* dragMessage)
+{
+	BControl::MouseMoved(where, transit, dragMessage);
+	if (transit == B_ENTERED_VIEW && IsEnabled()) {
+		BCursor cursor(B_CURSOR_ID_FOLLOW_LINK);
+		SetViewCursor(&cursor);
+	} else if (transit == B_EXITED_VIEW)
+		SetViewCursor(B_CURSOR_SYSTEM_DEFAULT);
+}
+
+
+void
+InstallLink::KeyDown(const char* bytes, int32 numBytes)
+{
+	if (numBytes == 1 && (bytes[0] == B_SPACE || bytes[0] == B_ENTER)
+		&& IsEnabled()) {
+		Invoke();
+		return;
+	}
+	BControl::KeyDown(bytes, numBytes);
+}
+
+
+void
+InstallLink::MakeFocus(bool focus)
+{
+	BControl::MakeFocus(focus);
+	Invalidate();
+}
+
+
+void
+InstallLink::GetPreferredSize(float* width, float* height)
+{
+	font_height fontHeight;
+	GetFontHeight(&fontHeight);
+	if (width != NULL)
+		*width = ceilf(StringWidth(Label())) + 1;
+	if (height != NULL)
+		*height = ceilf(fontHeight.ascent + fontHeight.descent) + 3;
+}
+
+
+BSize
+InstallLink::MinSize()
+{
+	float width;
+	float height;
+	GetPreferredSize(&width, &height);
+	return BLayoutUtils::ComposeSize(ExplicitMinSize(), BSize(width, height));
+}
+
+
+BSize
+InstallLink::MaxSize()
+{
+	return BLayoutUtils::ComposeSize(ExplicitMaxSize(), MinSize());
+}
+
+
+BSize
+InstallLink::PreferredSize()
+{
+	return BLayoutUtils::ComposeSize(ExplicitPreferredSize(), MinSize());
+}
+
+
 // #pragma mark - InstallText
 
 

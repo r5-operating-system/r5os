@@ -68,6 +68,11 @@ public:
 			void				SetModificationMessage(BMessage* message);
 			BMessage*			ModificationMessage() const;
 
+			// Added 8 Dec 2026. Without the eye the password cannot be
+			// shown (Recovery's sign in, mockup r1). On by default.
+			void				SetShowsRevealButton(bool shows);
+			bool				ShowsRevealButton() const;
+
 	virtual	void				AttachedToWindow();
 	virtual	void				FrameResized(float newWidth, float newHeight);
 	virtual	void				Draw(BRect updateRect);

@@ -56,7 +56,9 @@ static const uint32 R5_INSTALLER_SHOWN = 'R5is';
 // Deskbar to the welcome screen: the pill's window is on screen. Showing it
 // made it the active window, so the welcome screen activates its own again
 // and Enter works without a click first. Sent once, when the pill starts
-// with R5_INSTALLER_WELCOME_ARGUMENT; no pill menu can be open then.
+// with R5_INSTALLER_WELCOME_ARGUMENT; no pill menu can be open then. Since
+// 8 Dec 2026 also to the recovery app (R5_RECOVERY_SIGNATURE) when the pill
+// starts with R5_RECOVERY_DESKBAR_ARGUMENT.
 static const uint32 R5_INSTALLER_PILL_SHOWN = 'R5ps';
 
 // Deskbar to the welcome screen: "Try R5 without installing" was chosen in

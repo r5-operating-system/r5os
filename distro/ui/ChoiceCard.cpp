@@ -918,12 +918,28 @@ BChoiceCard::GetHeightForWidth(float width, float* min, float* max,
 	float* preferred)
 {
 	float height = _HeightFor(width + 1);
+	// The explicit heights win here too, as in MinSize() and MaxSize()
+	// (BLayoutUtils::ComposeSize()): Haiku's layouter takes the height for
+	// the width over MinSize(), so a row of cards with one explicit height
+	// (the welcome screen, the recovery app) came out as high as each
+	// card's text, uneven and lower than asked (8 Dec 2026).
+	float minHeight = height;
+	float maxHeight = height;
+	BSize explicitMin = ExplicitMinSize();
+	BSize explicitMax = ExplicitMaxSize();
+	if (explicitMin.height != B_SIZE_UNSET)
+		minHeight = explicitMin.height;
+	if (explicitMax.height != B_SIZE_UNSET)
+		maxHeight = std::max(minHeight, explicitMax.height);
+	else
+		maxHeight = std::max(minHeight, height);
+	float preferredHeight = std::min(std::max(height, minHeight), maxHeight);
 	if (min != NULL)
-		*min = height;
+		*min = minHeight;
 	if (max != NULL)
-		*max = height;
+		*max = maxHeight;
 	if (preferred != NULL)
-		*preferred = height;
+		*preferred = preferredHeight;
 }
 
 

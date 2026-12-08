@@ -22,6 +22,8 @@
 #include <CheckBox.h>
 #include <DateFormat.h>
 #include <GradientLinear.h>
+#include <GridLayout.h>
+#include <GroupLayout.h>
 #include <GridView.h>
 #include <LayoutBuilder.h>
 #include <MenuField.h>
@@ -45,6 +47,7 @@
 #include <R5IconView.h>
 #include <R5Icons.h>
 #include <R5InstallerDeskbar.h>
+#include <TextField.h>
 #include <WindowEffects.h>
 
 #include <RosterPrivate.h>
@@ -66,6 +69,7 @@ using BAppearanceKit::BChoiceCard;
 using BAppearanceKit::BIconView;
 using BAppearanceKit::BNote;
 using BAppearanceKit::BPasswordControl;
+using BAppearanceKit::BTextField;
 
 
 static const char* kDeskbarSignature = "application/x-vnd.Be-TSKB";
@@ -93,7 +97,6 @@ enum {
 enum {
 	kMsgNext			= 'rvNx',
 	kMsgBack			= 'rvBk',
-	kMsgRestart			= 'rvRs',
 	kMsgForgot			= 'rvFg',
 	kMsgEraseConfirmed	= 'rvEc',
 	kMsgSignInResult	= 'rvSr',
@@ -166,6 +169,10 @@ home_card(const char* name, const char* title, const char* summary,
 	if (icon != NULL)
 		card->SetIcon(icon);
 	delete icon;
+	// One height for the three (".wcards3 .wopt", 232 pixels), so they
+	// are equal and level, as the welcome screen's two.
+	card->SetExplicitMinSize(BSize(B_SIZE_UNSET, install_px(232)));
+	card->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, install_px(232)));
 	return card;
 }
 
@@ -353,7 +360,9 @@ RecoveryWindow::RecoveryWindow(MainVolume& volume)
 	fAction(kActionNone),
 	fBusy(false),
 	fWorker(NULL),
-	fCancelSemaphore(-1)
+	fCancelSemaphore(-1),
+	fDoneRestarts(false),
+	fSignedIn(false)
 {
 	fHeader = new InstallHeader();
 	fHeader->SetSubtitle(B_TRANSLATE("RECOVERY MODE"));
@@ -372,12 +381,9 @@ RecoveryWindow::RecoveryWindow(MainVolume& volume)
 
 	fBackButton = new BButton("back", B_TRANSLATE("Back"),
 		new BMessage(kMsgBack));
-	fRestartButton = new BButton("restart", B_TRANSLATE("Restart"),
-		new BMessage(kMsgRestart));
 	fNextButton = new BAccentButton("next", B_TRANSLATE("Sign in"),
 		new BMessage(kMsgNext));
 	install_footer_button(fBackButton);
-	install_footer_button(fRestartButton);
 	install_footer_button(fNextButton);
 
 	InstallPanelView* panel = new InstallPanelView();
@@ -392,7 +398,6 @@ RecoveryWindow::RecoveryWindow(MainVolume& volume)
 				install_px(22))
 			.Add(fBackButton)
 			.AddGlue()
-			.Add(fRestartButton)
 			.Add(fNextButton)
 		.End();
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
@@ -448,45 +453,65 @@ RecoveryWindow::_BuildSignIn()
 	lock->SetIcon(lockIcon);
 	delete lockIcon;
 
+	// The form of the mockup (r1): a label column of 110 pixels, regular
+	// text, and fields of 300 by 30 (".form", grid 110px 300px, gap 14),
+	// beside the lock (gap 26, 20 in from the left), centred on it.
 	fAdminField = new BMenuField("administrator", NULL,
 		new BPopUpMenu(B_TRANSLATE("Administrator")));
 	fPassword = new BPasswordControl("password", NULL);
+	fPassword->SetShowsRevealButton(false);
 	fPassword->SetModificationMessage(new BMessage(kMsgPasswordChanged));
 	fSignInHint = small_text("signInHint", "");
 	fSignInHint->SetFixedColor(make_color(0xdc, 0x26, 0x26));
 
-	InstallLabel* adminLabel = new InstallLabel(NULL,
-		B_TRANSLATE("Administrator"), 13, true, 219);
-	InstallLabel* passwordLabel = new InstallLabel(NULL,
-		B_TRANSLATE("Password"), 13, true, 219);
-	adminLabel->SetAlignment(B_ALIGN_RIGHT);
-	passwordLabel->SetAlignment(B_ALIGN_RIGHT);
+	BTextField compact("compact", NULL);
+	compact.SetCompact(true);
+	BSize field(install_px(300), compact.MinSize().height);
+	fAdminField->SetExplicitSize(field);
+	fPassword->SetExplicitSize(field);
 
-	fForgotButton = new BButton("forgot",
+	InstallLabel* adminLabel = new InstallLabel(NULL,
+		B_TRANSLATE("Administrator"), 13, false, 219);
+	InstallLabel* passwordLabel = new InstallLabel(NULL,
+		B_TRANSLATE("Password"), 13, false, 219);
+	BSize label(install_px(110), B_SIZE_UNSET);
+	InstallLabel* labels[] = { adminLabel, passwordLabel };
+	for (size_t i = 0; i < sizeof(labels) / sizeof(labels[0]); i++) {
+		labels[i]->SetAlignment(B_ALIGN_RIGHT);
+		labels[i]->SetExplicitMinSize(label);
+		labels[i]->SetExplicitMaxSize(label);
+	}
+
+	fForgotLink = new InstallLink("forgot",
 		B_TRANSLATE("Forgot your password? Erase everything and install R5 "
-			"again\xe2\x80\xa6"), new BMessage(kMsgForgot));
-	fForgotButton->SetFlat(true);
+			"again\xe2\x80\xa6"), new BMessage(kMsgForgot), 12.5f);
+
+	BGridView* form = new BGridView(install_px(14), install_px(12));
+	BGridLayout* grid = form->GridLayout();
+	grid->AddView(adminLabel, 0, 0);
+	grid->AddView(fAdminField, 1, 0);
+	grid->AddView(passwordLabel, 0, 1);
+	grid->AddView(fPassword, 1, 1);
+	grid->AddView(fSignInHint, 1, 2);
+	grid->SetColumnWeight(0, 0.0f);
+	grid->SetColumnWeight(1, 0.0f);
 
 	BView* view = new BView("signIn", 0);
-	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(14))
+	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(6))
 		.Add(fStartedNote, 0.0f)
 		.Add(fVolumeNote, 0.0f)
-		.AddGroup(B_HORIZONTAL, install_px(24), 0.0f)
+		.AddGroup(B_HORIZONTAL, install_px(26), 0.0f)
+			.SetInsets(install_px(20), install_px(10), 0, 0)
 			.Add(lock, 0.0f)
-			.AddGrid(install_px(12), install_px(10), 1.0f)
-				.Add(adminLabel, 0, 0)
-				.Add(fAdminField, 1, 0)
-				.Add(passwordLabel, 0, 1)
-				.Add(fPassword, 1, 1)
-				.Add(fSignInHint, 1, 2)
-			.End()
+			.Add(form, 0.0f)
+			.AddGlue()
 		.End()
 		.AddGlue()
 		.Add(small_text("why", B_TRANSLATE("Recovery can change the system "
 			"and read everyone's files, so only an administrator can use "
 			"it.")), 0.0f)
 		.AddGroup(B_HORIZONTAL, 0, 0.0f)
-			.Add(fForgotButton)
+			.Add(fForgotLink)
 			.AddGlue()
 		.End();
 	return view;
@@ -500,7 +525,8 @@ RecoveryWindow::_BuildHome()
 	float side = install_px(80);
 	fRollBackCard = home_card("rollBack", B_TRANSLATE("Roll back updates"),
 		B_TRANSLATE("Undo the last system updates"),
-		r5_file_icon_bitmap("/boot/system/apps/Clock", side),
+		// The Clock is one of Haiku's demos (SYSTEM_DEMOS), not an app.
+		r5_file_icon_bitmap("/boot/system/demos/Clock", side),
 		kActionRollBack);
 	fRestoreCard = home_card("restore",
 		B_TRANSLATE("Restore\nR5 Operating System"),
@@ -515,7 +541,8 @@ RecoveryWindow::_BuildHome()
 
 	BView* view = new BView("home", 0);
 	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(14))
-		.AddGroup(B_HORIZONTAL, install_px(12), 0.0f)
+		.AddGroup(B_HORIZONTAL, install_px(14), 0.0f)
+			.SetInsets(0, install_px(6), 0, 0)
 			.Add(fRollBackCard, 1.0f)
 			.Add(fRestoreCard, 1.0f)
 			.Add(fCopyCard, 1.0f)
@@ -637,14 +664,31 @@ RecoveryWindow::_BuildWorking()
 BView*
 RecoveryWindow::_BuildDone()
 {
-	fDoneTitle = new InstallLabel("doneTitle", "", 15, true, 219);
+	// As the installer's done screen (n6, InstallWindow::_BuildDone()): a
+	// card with Haiku's information icon (owner, 7 Dec 2026), a title and
+	// one line; a failure shows Haiku's error icon (INSTALLER.md, section
+	// 13). The header above says what happened.
+	fDoneIcon = new BIconView("doneIcon");
+	fDoneTitle = new InstallLabel("doneTitle", "", 15, true, 255);
 	fDoneText = new InstallLabel("doneText", "", 12.5f, false, 196);
 
+	BAppearanceKit::BCard* card = install_card("doneCard", 18, 18);
+	BGroupLayout* cardLayout = dynamic_cast<BGroupLayout*>(card->GetLayout());
+	if (cardLayout != NULL) {
+		cardLayout->SetOrientation(B_HORIZONTAL);
+		cardLayout->SetSpacing(install_px(16));
+	}
+	BLayoutBuilder::Group<>(cardLayout)
+		.Add(fDoneIcon)
+		.AddGroup(B_VERTICAL, install_px(3))
+			.Add(fDoneTitle)
+			.Add(fDoneText)
+		.End()
+		.AddGlue();
+
 	BView* view = new BView("done", 0);
-	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(8))
-		.AddGlue()
-		.Add(fDoneTitle, 0.0f)
-		.Add(fDoneText, 0.0f)
+	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(12))
+		.Add(card)
 		.AddGlue();
 	return view;
 }
@@ -761,9 +805,9 @@ RecoveryWindow::_FillTargets()
 	fTargetGrid->GridLayout()->SetColumnWeight(0, 1.0f);
 	fTargetGrid->GridLayout()->SetColumnWeight(1, 1.0f);
 
-	if (count == 0 && fNoTargetLabel->IsHidden())
+	if (count == 0 && fNoTargetLabel->IsHidden(fNoTargetLabel))
 		fNoTargetLabel->Show();
-	else if (count > 0 && !fNoTargetLabel->IsHidden())
+	else if (count > 0 && !fNoTargetLabel->IsHidden(fNoTargetLabel))
 		fNoTargetLabel->Hide();
 	_UpdateCopyButton();
 }
@@ -865,13 +909,10 @@ RecoveryWindow::_Show(int32 page)
 
 	bool back = page == kPageRollBack || page == kPageRestore
 		|| page == kPageCopy;
-	bool restart = page == kPageDone;
 	bool next = page != kPageWorking;
-	if (fBackButton->IsHidden() == back)
+	if (fBackButton->IsHidden(fBackButton) == back)
 		back ? fBackButton->Show() : fBackButton->Hide();
-	if (fRestartButton->IsHidden() == restart)
-		restart ? fRestartButton->Show() : fRestartButton->Hide();
-	if (fNextButton->IsHidden() == next)
+	if (fNextButton->IsHidden(fNextButton) == next)
 		next ? fNextButton->Show() : fNextButton->Hide();
 	fNextButton->SetEnabled(true);
 
@@ -901,7 +942,7 @@ RecoveryWindow::_Show(int32 page)
 			BString newest;
 			if (recovery_newest_build(newest) == B_OK) {
 				fNewestCard->SetSummary(newest.String());
-				if (fNewestCard->IsHidden())
+				if (fNewestCard->IsHidden(fNewestCard))
 					fNewestCard->Show();
 			}
 			break;
@@ -912,7 +953,10 @@ RecoveryWindow::_Show(int32 page)
 			_UpdateCopyButton();
 			break;
 		case kPageDone:
-			fNextButton->SetLabel(B_TRANSLATE("Back to recovery"));
+			// As the installer's done screen (n6): only "Restart now" when
+			// the change works after a restart.
+			fNextButton->SetLabel(fDoneRestarts ? B_TRANSLATE("Restart now")
+				: B_TRANSLATE("Back to recovery"));
 			break;
 	}
 	InvalidateLayout(true);
@@ -951,7 +995,13 @@ RecoveryWindow::_Next()
 			_Copy();
 			break;
 		case kPageDone:
-			_Show(kPageHome);
+			if (fDoneRestarts)
+				_Restart();
+			else {
+				// Only an administrator who signed in gets the actions;
+				// an Erase that failed from the sign in goes back there.
+				_Show(fSignedIn ? kPageHome : kPageSignIn);
+			}
 			break;
 	}
 }
@@ -1013,6 +1063,7 @@ RecoveryWindow::_SignedIn(const BMessage* message)
 		return;
 	}
 
+	fSignedIn = true;
 	syslog(LOG_NOTICE, "Recovery: %s signed in\n",
 		message->GetString("login", ""));
 
@@ -1096,8 +1147,10 @@ RecoveryWindow::_Restore()
 	job->action = kActionRestore;
 	job->root = fVolume.Path();
 	// An empty state is recovery's own build; "newest" the newest one.
-	if (fNewestCard->Value() == B_CONTROL_ON && !fNewestCard->IsHidden())
+	if (fNewestCard->Value() == B_CONTROL_ON
+		&& !fNewestCard->IsHidden(fNewestCard)) {
 		job->state = "newest";
+	}
 	job->target = BMessenger(this);
 	fAction = kActionRestore;
 
@@ -1110,7 +1163,7 @@ RecoveryWindow::_Restore()
 	}
 	fWorkingTitle->SetText(B_TRANSLATE("Restoring R5 Operating "
 		"System\xe2\x80\xa6"));
-	if (fProgress->IsHidden())
+	if (fProgress->IsHidden(fProgress))
 		fProgress->Show();
 	fProgress->SetTo(0, "", "");
 	_Show(kPageWorking);
@@ -1157,7 +1210,7 @@ RecoveryWindow::_Copy()
 		return;
 	}
 	fWorkingTitle->SetText(B_TRANSLATE("Copying files\xe2\x80\xa6"));
-	if (fProgress->IsHidden())
+	if (fProgress->IsHidden(fProgress))
 		fProgress->Show();
 	fProgress->SetTo(0, "", "");
 	_Show(kPageWorking);
@@ -1189,7 +1242,7 @@ RecoveryWindow::_Erase()
 	fHeader->SetTitle(B_TRANSLATE("Erase everything and install R5 again"));
 	fWorkingTitle->SetText(B_TRANSLATE("Installing R5 Operating "
 		"System\xe2\x80\xa6"));
-	if (fProgress->IsHidden())
+	if (fProgress->IsHidden(fProgress))
 		fProgress->Show();
 	fProgress->SetTo(0, "", "");
 	_Show(kPageWorking);
@@ -1226,32 +1279,35 @@ RecoveryWindow::_Progress(const BMessage* message)
 
 
 void
-RecoveryWindow::_Finished(const char* title, const char* text, bool restart)
+RecoveryWindow::_Finished(const char* title, const char* cardTitle,
+	const char* text, bool restart, bool failed)
 {
 	fHeader->SetTitle(title);
-	fDoneTitle->SetText(title);
+	BBitmap* icon = install_system_icon(
+		failed ? "dialog-error" : "dialog-information", install_px(44));
+	fDoneIcon->SetIcon(icon);
+	delete icon;
+	fDoneTitle->SetText(cardTitle);
 	fDoneText->SetText(text);
+	fDoneRestarts = restart;
 	_Show(kPageDone);
-	if (restart) {
-		// Only Restart: what was changed works after the next start.
-		fNextButton->Hide();
-		fRestartButton->MakeDefault(true);
-	}
+	fNextButton->MakeDefault(true);
 }
 
 
 void
 RecoveryWindow::_Failed(status_t status)
 {
-	BString text;
 	if (status == B_NOT_SUPPORTED) {
-		text = B_TRANSLATE("This version of recovery cannot do this yet. "
-			"Nothing has been changed.");
-	} else {
-		text.SetToFormat(B_TRANSLATE("Something went wrong: %s."),
-			strerror(status));
+		_Finished(B_TRANSLATE("That did not work"),
+			B_TRANSLATE("This version of recovery cannot do this yet"),
+			B_TRANSLATE("Nothing has been changed."), false, true);
+		return;
 	}
-	_Finished(B_TRANSLATE("That did not work"), text.String(), false);
+	BString text;
+	text.SetToFormat(B_TRANSLATE("The error was: %s."), strerror(status));
+	_Finished(B_TRANSLATE("That did not work"),
+		B_TRANSLATE("Something went wrong"), text.String(), false, true);
 }
 
 
@@ -1280,9 +1336,6 @@ RecoveryWindow::MessageReceived(BMessage* message)
 			break;
 		case kMsgBack:
 			_Back();
-			break;
-		case kMsgRestart:
-			_Restart();
 			break;
 		case R5_RECOVERY_RESTART:
 			// Restart or Shut down in the pill (R5InstallerDeskbar.h); not
@@ -1331,8 +1384,8 @@ RecoveryWindow::MessageReceived(BMessage* message)
 		case MSG_INSTALL_FINISHED:
 			sync();
 			_Finished(B_TRANSLATE("R5 Operating System is installed"),
-				B_TRANSLATE("Restart the computer. R5 starts as on the first "
-					"day."), true);
+				B_TRANSLATE("Restart the computer"),
+				B_TRANSLATE("R5 starts as on the first day."), true);
 			break;
 		case MSG_RESET:
 		{
@@ -1350,10 +1403,11 @@ RecoveryWindow::MessageReceived(BMessage* message)
 			if (message->GetBool("disk changed", false)) {
 				// R5's partition is already formatted: only Erase again
 				// gives a working R5 (r6), so say that.
-				fDoneText->SetText(B_TRANSLATE("R5's partition was already "
-					"erased, so R5 does not start now. Restart the computer "
-					"and choose \xe2\x80\x9cR5 Operating System, "
-					"recovery\xe2\x80\xa6\xe2\x80\x9d to try again."));
+				fDoneTitle->SetText(B_TRANSLATE("R5's partition was already "
+					"erased"));
+				fDoneText->SetText(B_TRANSLATE("R5 does not start now. "
+					"Restart the computer and choose \xe2\x80\x9cR5 Operating "
+					"System, recovery\xe2\x80\xa6\xe2\x80\x9d to try again."));
 			}
 			break;
 		}
@@ -1367,10 +1421,11 @@ RecoveryWindow::MessageReceived(BMessage* message)
 			}
 			BString text;
 			text.SetToFormat(B_TRANSLATE("The files are in the folder "
-				"\xe2\x80\x9c%s\xe2\x80\x9d. You can take out the USB "
-				"disk."), BPath(message->GetString("folder", "")).Leaf());
+				"\xe2\x80\x9c%s\xe2\x80\x9d."),
+				BPath(message->GetString("folder", "")).Leaf());
 			sync();
-			_Finished(B_TRANSLATE("Your files are copied"), text.String(),
+			_Finished(B_TRANSLATE("Your files are copied"),
+				B_TRANSLATE("You can take out the USB disk"), text.String(),
 				false);
 			break;
 		}
@@ -1385,14 +1440,14 @@ RecoveryWindow::MessageReceived(BMessage* message)
 			switch (fAction) {
 				case kActionRollBack:
 					_Finished(B_TRANSLATE("Updates rolled back"),
-						B_TRANSLATE("R5 starts in the chosen state when you "
-							"restart the computer."), true);
+						B_TRANSLATE("Restart the computer"),
+						B_TRANSLATE("R5 starts in the chosen state."), true);
 					break;
 				case kActionRestore:
 					_Finished(B_TRANSLATE("R5 Operating System is "
-						"restored"), B_TRANSLATE("Your files, and the "
-						"programs you installed yourself, are kept. Restart "
-						"the computer to start R5."), true);
+						"restored"), B_TRANSLATE("Restart the computer"),
+						B_TRANSLATE("Your files, and the programs you "
+						"installed yourself, are kept."), true);
 					break;
 			}
 			break;

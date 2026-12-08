@@ -32,6 +32,7 @@ class WorkerThread;
 namespace BAppearanceKit {
 	class BAccentButton;
 	class BChoiceCard;
+	class BIconView;
 	class BNote;
 	class BPasswordControl;
 }
@@ -81,7 +82,9 @@ private:
 			void				_Erase();
 			void				_Progress(const BMessage* message);
 			void				_Finished(const char* title,
-									const char* text, bool restart);
+									const char* cardTitle,
+									const char* text, bool restart,
+									bool failed = false);
 			void				_Failed(status_t status);
 			void				_Restart(bool reboot = true);
 
@@ -108,7 +111,7 @@ private:
 			BMenuField*			fAdminField;
 			BAppearanceKit::BPasswordControl* fPassword;
 			InstallLabel*		fSignInHint;
-			BButton*			fForgotButton;
+			InstallLink*		fForgotLink;
 
 			BAppearanceKit::BChoiceCard* fRollBackCard;
 			BAppearanceKit::BChoiceCard* fRestoreCard;
@@ -127,11 +130,13 @@ private:
 			InstallLabel*		fWorkingTitle;
 			BStatusBar*			fProgress;
 
+			BAppearanceKit::BIconView* fDoneIcon;
 			InstallLabel*		fDoneTitle;
 			InstallLabel*		fDoneText;
+			bool				fDoneRestarts;
+			bool				fSignedIn;
 
 			BButton*			fBackButton;
-			BButton*			fRestartButton;
 			BAppearanceKit::BAccentButton* fNextButton;
 };
 
