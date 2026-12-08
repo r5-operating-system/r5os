@@ -365,6 +365,10 @@ run_session_worker(void* cookie)
 	uid 0 program that one), the person's own. The path is fixed: the
 	package's own copy, never one from a person's non-packaged folders.
 */
+static const char* const kDriveSetupSignature
+	= "application/x-vnd.Haiku-DriveSetup";
+
+
 static status_t
 start_drivesetup_as_root()
 {
@@ -389,8 +393,27 @@ start_drivesetup_as_root()
 	if (status != B_OK)
 		return status;
 
+	// DriveSetup is B_SINGLE_LAUNCH. R5's registrar keys a single launch on
+	// the launching uid (TRoster::HandleAddApplication() looks it up with
+	// InfoFor(&ref, appUid)), so the person's own DriveSetup, which is still
+	// running while it waits for this reply, does not block a uid 0 launch.
+	// B_ALREADY_RUNNING therefore means a uid 0 DriveSetup already runs;
+	// it only counts as success when that is checked here, team by team.
 	status = be_roster->Launch(&ref);
-	return status == B_ALREADY_RUNNING ? B_OK : status;
+	if (status != B_ALREADY_RUNNING)
+		return status;
+
+	BList teams;
+	be_roster->GetAppList(kDriveSetupSignature, &teams);
+	for (int32 i = 0; i < teams.CountItems(); i++) {
+		team_id team = (team_id)(addr_t)teams.ItemAt(i);
+		team_info info;
+		if (get_team_info(team, &info) == B_OK && info.uid == 0) {
+			be_roster->ActivateApp(team);
+			return B_OK;
+		}
+	}
+	return B_ALREADY_RUNNING;
 }
 
 
