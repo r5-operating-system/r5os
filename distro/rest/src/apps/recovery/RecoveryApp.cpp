@@ -31,19 +31,22 @@ public:
 								RecoveryApp();
 
 	virtual	void				ReadyToRun();
+	virtual	void				MessageReceived(BMessage* message);
 
 private:
 			void				_UseVolumeLanguage();
 
 			MainVolume			fVolume;
 			InstallBackdrop*	fBackdrop;
+			RecoveryWindow*		fWindow;
 };
 
 
 RecoveryApp::RecoveryApp()
 	:
 	BApplication(R5_RECOVERY_SIGNATURE),
-	fBackdrop(NULL)
+	fBackdrop(NULL),
+	fWindow(NULL)
 {
 }
 
@@ -58,7 +61,24 @@ RecoveryApp::ReadyToRun()
 		fBackdrop = new InstallBackdrop(recovery_backdrop_view);
 		fBackdrop->Show();
 	}
-	new RecoveryWindow(fVolume);
+	fWindow = new RecoveryWindow(fVolume);
+}
+
+
+void
+RecoveryApp::MessageReceived(BMessage* message)
+{
+	switch (message->what) {
+		case R5_RECOVERY_RESTART:
+			// From the pill (R5InstallerDeskbar.h): the window knows
+			// whether it is erasing.
+			if (fWindow != NULL)
+				fWindow->PostMessage(message);
+			break;
+		default:
+			BApplication::MessageReceived(message);
+			break;
+	}
 }
 
 

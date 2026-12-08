@@ -83,7 +83,7 @@ private:
 			void				_Finished(const char* title,
 									const char* text, bool restart);
 			void				_Failed(status_t status);
-			void				_Restart();
+			void				_Restart(bool reboot = true);
 
 			BAppearanceKit::BChoiceCard* _ChosenCard(BView* parent) const;
 

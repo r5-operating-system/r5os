@@ -84,5 +84,10 @@ static const uint32 R5_WELCOME_TRY_R5 = 'R5wt';
 // permission: everything in recovery runs as root.
 static const uint32 R5_RECOVERY_SIGNED_IN = 'R5rs';
 
+// Deskbar to the recovery app: Restart or Shut down was chosen in the pill
+// (bool "reboot"). Recovery does it as its own Restart button does, and
+// not while it erases the disk. Added 8 Dec 2026, after the w25 test.
+static const uint32 R5_RECOVERY_RESTART = 'R5rr';
+
 
 #endif	// _R5_INSTALLER_DESKBAR_H

@@ -1256,12 +1256,15 @@ RecoveryWindow::_Failed(status_t status)
 
 
 void
-RecoveryWindow::_Restart()
+RecoveryWindow::_Restart(bool reboot)
 {
+	// As root straight to the kernel, as the installer's Restart: what
+	// recovery wrote is synced first, and the R5 volume it mounted is
+	// read-only.
 	sync();
 	if (geteuid() == 0)
-		_kern_shutdown(true);
-	BRoster::Private().ShutDown(true, false, false);
+		_kern_shutdown(reboot);
+	BRoster::Private().ShutDown(reboot, false, false);
 }
 
 
@@ -1280,6 +1283,12 @@ RecoveryWindow::MessageReceived(BMessage* message)
 			break;
 		case kMsgRestart:
 			_Restart();
+			break;
+		case R5_RECOVERY_RESTART:
+			// Restart or Shut down in the pill (R5InstallerDeskbar.h); not
+			// while the disk is erased, as the window's own Restart.
+			if (fPage != kPageWorking)
+				_Restart(message->GetBool("reboot", true));
 			break;
 		case kMsgForgot:
 			_AskToErase();

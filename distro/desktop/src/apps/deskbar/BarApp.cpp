@@ -1123,6 +1123,26 @@ TBarApp::MessageReceived(BMessage* message)
 			message->FindBool("confirm", &confirm);
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The recovery pill (docs/design/INSTALLER.md, section 16): the
+			// registrar's shutdown did not restart while Recovery ran (w25),
+			// and Recovery's own Restart button does. The pill's Restart and
+			// Shut down go to Recovery, which uses that same path and stays
+			// put while it erases. Without Recovery, the usual way below.
+			if (R5Deskbar::InstallerMode() && R5Deskbar::InstallerRecovery()) {
+				BMessage request(R5_RECOVERY_RESTART);
+				request.AddBool("reboot", reboot);
+				if (BMessenger(R5_RECOVERY_SIGNATURE).SendMessage(&request)
+						== B_OK) {
+					break;
+				}
+				syslog(LOG_WARNING, "Deskbar: recovery pill, Recovery is not "
+					"running, using the registrar\n");
+			}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 			// Fast user switching (5.7): ask Login whether other people are
