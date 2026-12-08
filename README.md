@@ -15,7 +15,7 @@ Put R5 on a USB stick and start from it. The welcome screen asks one
 question: try it, or install it. Trying changes nothing on your
 computer, so look around as long as you like.
 
-When you're ready, install it on its own disk or right next to Windows.
+When you're ready, install it, on its own or next to Windows.
 
 ## Yellow tabs. Modern everything.
 
