@@ -20,6 +20,11 @@
 #include <string.h>
 
 #include <kernel.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <unistd.h>
+// SPDX-SnippetEnd
 
 
 //#define TRACE_USB_RAW
@@ -708,6 +713,19 @@ usb_raw_ioctl(void *cookie, uint32 op, void *buffer, size_t length)
 
 	command.version.status = B_USB_RAW_STATUS_ABORTED;
 	status_t status = B_DEV_INVALID_IOCTL;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5 (installer security audit C1): /dev/bus/usb is open to everyone so
+	// Devices and listusb can read the descriptors. Changing a device's
+	// configuration and every transfer (which reaches a USB stick's blocks
+	// below the disk nodes) need root, like efi_vars checks its ioctls.
+	if (op >= B_USB_RAW_COMMAND_SET_CONFIGURATION
+		&& op != B_USB_RAW_COMMAND_GET_DESCRIPTOR && geteuid() != 0) {
+		return B_NOT_ALLOWED;
+	}
+	// SPDX-SnippetEnd
 
 	switch (op) {
 		case B_USB_RAW_COMMAND_GET_VERSION:

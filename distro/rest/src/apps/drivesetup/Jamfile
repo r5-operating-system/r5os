@@ -3,6 +3,14 @@ SubDir HAIKU_TOP src apps drivesetup ;
 AddSubDirSupportedPlatforms libbe_test ;
 
 UsePrivateHeaders interface shared storage tracker ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Only root may change disks (installer audit C1): a change asks the
+# administrator prompt, then sudo_server starts DriveSetup as root
+# (SudoProtocol.h in headers/private/system).
+UsePrivateSystemHeaders ;
+# SPDX-SnippetEnd
 
 Application DriveSetup :
 	AbstractParametersPanel.cpp

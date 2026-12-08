@@ -9133,6 +9133,34 @@ _user_write_fs_info(dev_t device, const struct fs_info* userInfo, int mask)
 {
 	struct fs_info info;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5 (installer security audit C1): renaming a volume writes its super
+	// block, a change to the disk like the disk device manager's
+	// set_partition_content_name(), which needs root now. Root may, and the
+	// owner of the volume's root folder (the BFS rule for an owned object):
+	// the person the mount_server gave a stick to (uid= for FAT and exFAT,
+	// a chown of the root folder otherwise). Everyone else may not.
+	if (geteuid() != 0) {
+		struct fs_mount* mount;
+		status_t status = get_mount(device, &mount);
+		if (status != B_OK)
+			return status;
+
+		struct stat rootStat;
+		status = B_NOT_ALLOWED;
+		if (HAS_FS_CALL(mount->root_vnode, read_stat)
+			&& FS_CALL(mount->root_vnode, read_stat, &rootStat) == B_OK
+			&& rootStat.st_uid == geteuid()) {
+			status = B_OK;
+		}
+		put_mount(mount);
+		if (status != B_OK)
+			return status;
+	}
+	// SPDX-SnippetEnd
+
 	if (userInfo == NULL)
 		return B_BAD_VALUE;
 
