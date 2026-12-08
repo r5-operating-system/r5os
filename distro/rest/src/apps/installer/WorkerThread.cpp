@@ -990,7 +990,7 @@ WorkerThread::_PrepareWholeDisk(partition_id deviceID, off_t minimum,
 	if (device.Size() < minimum + R5_RECOVERY_PARTITION_SIZE) {
 		install_log("Erase: refused, the disk is too small (%" B_PRIdOFF
 			" bytes needed with recovery)",
-			minimum + R5_RECOVERY_PARTITION_SIZE);
+			(off_t)(minimum + R5_RECOVERY_PARTITION_SIZE));
 		return B_DEVICE_FULL;
 	}
 
