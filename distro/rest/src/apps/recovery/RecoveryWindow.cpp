@@ -408,7 +408,10 @@ RecoveryWindow::RecoveryWindow(MainVolume& volume)
 			.SetInsets(install_px(28), install_px(12), install_px(28), 0)
 			.Add(body)
 		.End()
-		.AddGroup(B_HORIZONTAL, install_px(10))
+		// Weight 0: on erase every button is hidden and only the glue is
+		// left, which would otherwise take half the free height from the
+		// body (lead's QEMU test of build w30, 8 Dec 2026).
+		.AddGroup(B_HORIZONTAL, install_px(10), 0.0f)
 			.GetLayout(&fButtonRow)
 			.SetInsets(install_px(28), install_px(14), install_px(28),
 				install_px(22))
