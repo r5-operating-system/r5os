@@ -36,6 +36,7 @@
 #include <OS.h>
 #include <grp.h>
 #include <pwd.h>
+#include <sys/stat.h>
 #include <time.h>
 
 
@@ -69,6 +70,14 @@ r5_screen_change_allowed(team_id team)
 	FILE* file = fopen("/boot/system/settings/r5-machine-unlock", "r");
 	if (file == NULL)
 		return false;
+	// Login's file (uid 0, not writable by group or others), the same check
+	// as libr5admin's team_in_grant_file() (installer audit M2).
+	struct stat st;
+	if (fstat(fileno(file), &st) != 0 || st.st_uid != 0
+		|| (st.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
+		fclose(file);
+		return false;
+	}
 	bool allowed = false;
 	char line[128];
 	while (fgets(line, (int)sizeof(line), file) != NULL) {

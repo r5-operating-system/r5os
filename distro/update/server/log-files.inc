@@ -1,0 +1,58 @@
+// SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//
+// The log files of a test start, one list for two readers:
+// scripts/read-stick-logs.py (a USB stick) and the update service (the
+// test channel, docs/design/X1-TEST-UPDATER.md, "Collecting results").
+// Between the two R5 markers: one file per line, a path on the boot volume
+// and the name it gets, separated by a tab. The first hit wins for a name.
+// Lines that start with # are notes.
+R"R5(
+system/var/log/syslog	syslog
+system/var/log/previous_syslog	previous_syslog
+system/var/log/syslog.old	syslog.old
+system/var/log/syslog.1	syslog.1
+common/var/log/syslog	syslog
+common/var/log/syslog.old	syslog.old
+common/var/log/syslog.1	syslog.1
+home/r5-session.log	r5-session.log
+# M13 stick: app_server's stderr with gpu_debug (RADV, R5 DRM library)
+system/var/log/app_server-stderr.log	app_server-stderr.log
+home/config/cache/r5-gpu-selftest.txt	r5-gpu-selftest.txt
+home/config/cache/r5-gpu-selftest.old.txt	r5-gpu-selftest.old.txt
+system/settings/kernel/drivers/radeon_hd	radeon_hd
+home/config/settings/kernel/drivers/radeon_hd	radeon_hd-home
+home/config/settings/kernel/drivers/mt7922wifi	mt7922wifi-home
+# Display Core (docs/DISPLAY-CORE.md): the fsynced report of the last two
+# starts, and the marker a start that did not finish leaves.
+home/config/settings/kernel/drivers/radeon_hd_display_core_report	display-core-report
+home/config/settings/kernel/drivers/radeon_hd_display_core_report.prev	display-core-report.prev
+home/config/settings/kernel/drivers/radeon_hd_display_core_marker	display-core-marker
+home/config/settings/kernel/drivers/radeon_hd_display_core_once	display-core-once
+# CS35L41 speaker stick: boot-next cs35l41 writes it (#4482).
+home/config/settings/kernel/drivers/cs35l41	cs35l41-home
+system/settings/kernel/drivers/mt7922wifi	mt7922wifi
+# Intel graphics and Wi-Fi (the second AMD64 machine, step I0).
+system/settings/kernel/drivers/intel_extreme	intel_extreme
+home/config/settings/kernel/drivers/intel_extreme	intel_extreme-home
+system/settings/kernel/drivers/iaxwifi200	iaxwifi200
+home/config/settings/kernel/drivers/iaxwifi200	iaxwifi200-home
+# Deskbar's add-on list (TReplicantTray). The M10 stick crashed in it.
+home/config/settings/deskbar/replicants	deskbar-replicants
+# The self-test's window and WSI files, also when check never ran.
+home/win-teapot.txt	win-teapot.txt
+home/win-vkcube.txt	win-vkcube.txt
+home/win-glteapot.txt	win-glteapot.txt
+home/win-glteapot-zink-cpu.txt	win-glteapot-zink-cpu.txt
+home/wsi.txt	wsi.txt
+# The standard account of the stick card (check-user).
+home/users/test/config/cache/r5-gpu-selftest.txt	r5-gpu-selftest-test.txt
+home/users/test/config/settings/kernel/drivers/radeon_hd	radeon_hd-test
+# AMD64 stick: the CPU report, the test run and the kernel settings
+# (amd64_large_pages).
+home/r5-cpu.txt	r5-cpu.txt
+home/r5-hardware.txt	r5-hardware.txt
+home/r5-amd64-check.txt	r5-amd64-check.txt
+home/config/settings/kernel/drivers/kernel	kernel-settings-home
+system/settings/kernel/drivers/kernel	kernel-settings
+)R5"

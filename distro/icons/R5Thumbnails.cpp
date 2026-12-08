@@ -80,15 +80,7 @@ place_for(dev_t device)
 static status_t
 cache_directory(BPath& path, bool create)
 {
-	status_t status = find_directory(B_USER_CACHE_DIRECTORY, &path, create);
-	if (status != B_OK)
-		return status;
-	status = path.Append("thumbnails");
-	if (status != B_OK)
-		return status;
-	if (create)
-		create_directory(path.Path(), 0755);
-	return B_OK;
+	return r5_thumbnail_cache_directory(path, create);
 }
 
 
@@ -454,4 +446,67 @@ r5_bitmap_icon_scaled(const BBitmap* bitmap, float side)
 	BBitmap* scaled = scale_rgba32(rgba, (int32)side, true);
 	delete rgba;
 	return scaled;
+}
+
+
+status_t
+r5_thumbnail_cache_directory(BPath& path, bool create)
+{
+	status_t status = find_directory(B_USER_CACHE_DIRECTORY, &path, create);
+	if (status != B_OK)
+		return status;
+	status = path.Append("thumbnails");
+	if (status != B_OK)
+		return status;
+	// thumbnails show what is in a person's files: theirs only
+	if (create)
+		create_directory(path.Path(), 0700);
+	return B_OK;
+}
+
+
+status_t
+r5_translator_write_bitmap(BBitmap* bitmap, BPositionIO* target)
+{
+	if (bitmap == NULL || !bitmap->IsValid() || target == NULL)
+		return B_BAD_VALUE;
+
+	BBitmapStream stream(bitmap);
+	off_t size = stream.Size();
+	stream.Seek(0, SEEK_SET);
+	status_t status = B_OK;
+	char buffer[16384];
+	for (off_t done = 0; done < size && status == B_OK;) {
+		ssize_t bytes = stream.Read(buffer, sizeof(buffer));
+		if (bytes <= 0) {
+			status = bytes < 0 ? (status_t)bytes : B_IO_ERROR;
+			break;
+		}
+		if (target->Write(buffer, bytes) != bytes)
+			status = B_IO_ERROR;
+		done += bytes;
+	}
+	// the caller keeps the bitmap: take it back before the stream goes
+	BBitmap* detached = NULL;
+	stream.DetachBitmap(&detached);
+	return status;
+}
+
+
+const char*
+r5_media_length_string(bigtime_t length, char* buffer, size_t bufferSize)
+{
+	if (buffer == NULL || bufferSize == 0)
+		return buffer;
+	if (length < 0)
+		length = 0;
+	int64 seconds = (length + 500000) / 1000000;
+	if (seconds >= 3600) {
+		snprintf(buffer, bufferSize, "%" B_PRId64 ":%02d:%02d",
+			seconds / 3600, (int)(seconds / 60 % 60), (int)(seconds % 60));
+	} else {
+		snprintf(buffer, bufferSize, "%d:%02d", (int)(seconds / 60),
+			(int)(seconds % 60));
+	}
+	return buffer;
 }

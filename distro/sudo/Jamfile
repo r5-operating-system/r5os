@@ -5,7 +5,7 @@
 
 SubDir HAIKU_TOP src preferences r5sudo ;
 
-UsePrivateHeaders app shared ;
+UsePrivateHeaders app drivers shared storage ;
 
 Application sudo :
 	Sudo.cpp
@@ -14,5 +14,7 @@ Application sudo :
 
 Application sudo_server :
 	SudoServer.cpp
+	BootTry.cpp
+	EfiBootEntry.cpp
 	: be libr5admin.so libr5security.so [ TargetLibstdc++ ] $(TARGET_NETWORK_LIBS)
 	;

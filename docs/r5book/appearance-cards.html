@@ -46,6 +46,7 @@
 				<li><a href="#BCard">BCard</a> &mdash; A framed card container that holds child controls.</li>
 				<li><a href="#BCardStrip">BCardStrip</a> &mdash; A horizontal row of selectable picture cards.</li>
 				<li><a href="#BCardStripItem">BCardStripItem</a> &mdash; One card item inside a <code class="inline">BCardStrip</code>.</li>
+				<li><a href="#BChoiceCard">BChoiceCard</a> &mdash; One choice of several, like a radio button with a summary.</li>
 			</ul>
 		</nav>
 
@@ -296,6 +297,69 @@ void SetLevels(const float* levels, const rgb_color* colors, int32 count);</div>
 			<div class="see-also">
 				<strong>See also</strong>
 				<a href="#BCardStrip">BCardStrip</a>
+			</div>
+		</section>
+
+		<!-- BChoiceCard -->
+		<section class="entry" id="BChoiceCard">
+			<div class="entry-header"><h2>BChoiceCard</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;ChoiceCard.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>Derived from</th><td>BControl</td></tr>
+				<tr><th>First user</th><td>The R5 installer (how to install, the disks and partitions)</td></tr>
+			</table>
+			<p><code class="inline">BChoiceCard</code> is one choice of several, shaped like <code class="inline">BRadioButton</code>. The label is the card's title, <code class="inline">Value()</code> is <code class="inline">B_CONTROL_ON</code> for the chosen card, and the message is sent when the user chooses it. The cards that share a parent form one group: turning one on turns the others off.</p>
+			<p>Space and Enter choose the focused card. <code class="inline">SetEnabled(false)</code> draws the card at half strength, icon included, and it cannot be chosen. Outside the round corners the parent shows, glass too. The text is wrapped again when the font size changes.</p>
+
+			<figure class="stage">
+				<div class="shot sys">
+					<div class="sys-panel" style="display:flex;flex-direction:column;gap:10px;width:380px">
+						<div class="sys-card" style="padding:14px 16px;border-color:var(--sys-accent);box-shadow:inset 0 0 0 1px var(--sys-accent)">
+							<div class="sys-bold">&#9673; Erase disk and install R5</div>
+							<div style="color:var(--sys-muted);font-size:12.5px">Deletes all files on the selected disk.</div>
+						</div>
+						<div class="sys-card" style="padding:14px 16px;opacity:.5">
+							<div class="sys-bold">&#9675; Install next to Windows <span class="m-tag">Not available yet</span></div>
+							<div style="color:var(--sys-muted);font-size:12.5px">Keeps Windows and makes room for R5.</div>
+						</div>
+					</div>
+				</div>
+				<figcaption><span>Chosen, and disabled with a tag</span><span class="badge-mockup">Mockup</span></figcaption>
+			</figure>
+
+			<div class="use-grid">
+				<div class="use-box yes"><h4>Use it for</h4><p>A short list of ways to do something, or a choice of disks, where each choice needs a sentence.</p></div>
+				<div class="use-box no"><h4>Not for</h4><p>A card that goes somewhere when clicked; that is a <a href="#BActionCard">BActionCard</a>. A one-line choice stays a <code class="inline">BRadioButton</code>.</p></div>
+			</div>
+
+			<div class="member"><div class="sig">BChoiceCard(const char* name, const char* title, const char* summary = NULL, BMessage* message = NULL);</div></div>
+			<div class="member"><div class="sig">void SetSummary(const char* summary);
+const char* Summary() const;</div><p>Gray text under the title, wrapped to at most four lines.</p></div>
+			<div class="member"><div class="sig">virtual status_t SetIcon(const BBitmap* icon, uint32 flags = 0);</div>
+				<p>The <code class="inline">BControl</code> call, as in <code class="inline">BButton</code>: the control keeps the icon and its gray copy, and the card draws it 1:1 at the left.</p></div>
+			<div class="member"><div class="sig">void SetShowsMarker(bool marker);
+void SetTag(const char* tag);
+void SetUsage(float systemFraction, float usedFraction);
+void ClearUsage();</div>
+				<p>The radio dot at the left, one small label beside the title, and a bar under the summary with the system part gray and the used part blue.</p></div>
+			<div class="member"><div class="sig">void SetIconAbove(bool above);
+bool IconAbove() const;</div>
+				<p>A tall card for a choice between a few large options, such as Try R5 and Install R5: the radio dot stays in its corner, the icon is drawn 1:1 in the middle and the title is centred under it. The summary, tag and usage bar are not drawn.</p></div>
+			<p>The card is archived with its title, summary, tag, marker, icon, icon placement, usage bar and message.</p>
+
+<pre class="code"><span class="k">#include</span> <span class="s">&lt;ChoiceCard.h&gt;</span>
+
+BAppearanceKit::BChoiceCard* erase = <span class="k">new</span> BAppearanceKit::BChoiceCard(<span class="s">"erase"</span>,
+	<span class="s">"Erase disk and install R5"</span>,
+	<span class="s">"Deletes all files on the selected disk."</span>, <span class="k">new</span> BMessage(<span class="s">'how '</span>));
+erase-&gt;SetShowsMarker(<span class="k">true</span>);
+erase-&gt;SetValue(B_CONTROL_ON);</pre>
+
+			<div class="see-also">
+				<strong>See also</strong>
+				<a href="#BActionCard">BActionCard</a>
+				<a href="#BCard">BCard</a>
 			</div>
 		</section>
 	</main>

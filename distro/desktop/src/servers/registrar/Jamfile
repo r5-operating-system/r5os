@@ -1,0 +1,71 @@
+# Haiku's Jamfile (MIT), copied into distro/ for one R5 link line, marked
+# with SPDX-Snippet tags. The R5 change is MIT too.
+
+SubDir HAIKU_TOP src servers registrar ;
+
+UsePrivateHeaders app ;
+UsePrivateHeaders kernel ;
+	# for <util/KMessage.h>
+UsePrivateHeaders libroot ;
+UsePrivateHeaders shared ;
+UsePrivateHeaders storage ;
+UsePrivateHeaders tracker ;
+UsePrivateSystemHeaders ;
+
+SEARCH_SOURCE += [ FDirName $(SUBDIR) mime ] ;
+
+Application registrar
+ 	:
+	AppInfoList.cpp
+	AppInfoListMessagingTargetSet.cpp
+	AuthenticationManager.cpp
+	Clipboard.cpp
+	ClipboardHandler.cpp
+	Event.cpp
+	EventMaskWatcher.cpp
+	EventQueue.cpp
+	MessageDeliverer.cpp
+	MessageEvent.cpp
+	MessageHandler.cpp
+	MessageRunnerManager.cpp
+	MessagingService.cpp
+	MIMEManager.cpp
+	PackageWatchingManager.cpp
+	PriorityMessageQueue.cpp
+	RecentApps.cpp
+	RecentEntries.cpp
+	Registrar.cpp
+	RosterAppInfo.cpp
+	RosterSettingsCharStream.cpp
+	ShutdownProcess.cpp
+	TRoster.cpp
+	Watcher.cpp
+	WatchingService.cpp
+
+	# mime
+	CreateAppMetaMimeThread.cpp
+	MimeUpdateThread.cpp
+	RegistrarThread.cpp
+	RegistrarThreadManager.cpp
+	UpdateMimeInfoThread.cpp
+	:
+	libstorage_kit_mime.a
+	be
+	# SPDX-SnippetBegin
+	# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	# SPDX-License-Identifier: MIT
+	# who is signed in: r5_admin_signed_in_sessions(),
+	# r5_admin_active_session() (Registrar.cpp, TRoster.cpp)
+	libr5admin.so
+	# SPDX-SnippetEnd
+	[ TargetLibstdc++ ]
+	localestub
+	:
+	registrar.rdef
+;
+
+DoCatalogs registrar :
+	x-vnd.haiku-registrar
+	:
+	ShutdownProcess.cpp
+;

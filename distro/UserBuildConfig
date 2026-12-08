@@ -35,7 +35,7 @@ switch $(HAIKU_BUILD_PROFILE) {
 		HAIKU_IMAGE_SIZE = 2048 ;
 
 		AddUserToHaikuImage user : 1001 : 100 : /boot/home : /bin/bash
-			: "R5OS" ;
+			: "R5 user" ;
 		AddGroupToHaikuImage party : 101 : user sshd ;
 		AddGroupToHaikuImage admin : 103 : user ;
 
@@ -76,8 +76,10 @@ switch $(HAIKU_BUILD_PROFILE) {
 		# names from a remote catalog, so these are copied from the
 		# local package directory. The solver then sees userland_fs as
 		# already installed and does not download it.
+		# archive_formats: tar, 7z, rar and cab for the Archive Kit
+		# (#4973 to #4976), on libarchive.
 		AddPackageFilesToHaikuImage system packages
-			: userland_fs.hpkg smbfs.hpkg archivefs.hpkg ;
+			: userland_fs.hpkg smbfs.hpkg archivefs.hpkg archive_formats.hpkg ;
 
 		# The R5 decorator is in the base package (build/jam/packages/Haiku
 		# in distro/desktop). Only for the refusal test: jam -sR5_DECORATOR_ABI_TEST=1 adds an
@@ -99,6 +101,10 @@ switch $(HAIKU_BUILD_PROFILE) {
 		SEARCH on $(r5BootTools) = [ FDirName $(HAIKU_TOP) data r5_boot_tools ] ;
 		AddFilesToHaikuImage system non-packaged bin : $(r5BootTools) ;
 
+		# The installer's "next to Windows" checks as a command, for the
+		# guest test (scripts/installer-next-to-guest.sh). It only reads.
+		AddFilesToHaikuImage system non-packaged bin : installer-check ;
+
 		R5ImageRepositories ;
 
 		# No Haiku system repository in the image, so SoftwareUpdater cannot
@@ -106,6 +112,12 @@ switch $(HAIKU_BUILD_PROFILE) {
 		# distro/image/r5_late_image, copied by scripts/apply-overlay.sh.
 		HAIKU_IMAGE_LATE_USER_SCRIPTS
 			+= [ FDirName $(HAIKU_TOP) build scripts r5_late_image ] ;
+		# The live-medium marker (Try R5) only on the installation medium,
+		# not on the raw or VMware image (installer audit H1).
+		if $(HAIKU_BUILD_PROFILE) = r5-anyboot {
+			HAIKU_IMAGE_LATE_USER_SCRIPTS
+				+= [ FDirName $(HAIKU_TOP) build scripts r5_late_live_medium ] ;
+		}
 	}
 
 	# Haiku's minimum profiles (minimum-raw, minimum-anyboot, ...): the
@@ -113,6 +125,9 @@ switch $(HAIKU_BUILD_PROFILE) {
 	# the R5 repository, so the image needs R5's repository files too.
 	case "minimum-*" : {
 		AddHaikuImageSystemPackages libarchive ;
+		# The Archive Kit's tar, 7z, rar and cab add-ons (#4973 to #4976),
+		# built in this tree.
+		AddPackageFilesToHaikuImage system packages : archive_formats.hpkg ;
 		R5ImageRepositories ;
 	}
 }

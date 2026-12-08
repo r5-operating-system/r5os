@@ -114,8 +114,12 @@ mkdir -p myfs/system/settings/launch
 cp :$BT_WORK/bt-smoke.job myfs/system/settings/launch/bt-smoke
 quit
 EOT
-# LOGIN=1: skip the first-boot prompt (launch_daemon shows it while there
-# are no Locale settings), so Login starts and its admin port is tested.
+# LOGIN=1: skip the first-boot prompt, so Login starts and its admin port
+# is tested. launch_daemon shows the prompt while there are no Locale
+# settings, and always on the installation media (data/launch/user, the
+# marker r5-live-medium). The raw image has no marker since the installer
+# audit H1 (only the stick image does), so Login shows its first-start
+# screen.
 if [ "${LOGIN:-0}" = 1 ]; then
 	: > "$BT_WORK/locale-settings"
 	"$BFS" "$IMG" <<EOT

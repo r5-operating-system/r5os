@@ -1,0 +1,708 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+
+#include "DiskList.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+
+#include <algorithm>
+#include <new>
+
+#include <Bitmap.h>
+#include <Catalog.h>
+#include <Directory.h>
+#include <DiskDevice.h>
+#include <DiskDeviceRoster.h>
+#include <DiskDeviceTypes.h>
+#include <Entry.h>
+#include <File.h>
+#include <Partition.h>
+#include <PartitioningInfo.h>
+#include <Path.h>
+#include <R5Storage.h>
+#include <StringForSize.h>
+#include <StringList.h>
+#include <Volume.h>
+
+#include "InstallLog.h"
+
+
+#undef B_TRANSLATION_CONTEXT
+#define B_TRANSLATION_CONTEXT "InstallerDisks"
+
+
+const char* kInstallEFIType = "EFI system data";
+static const char* kBootPath = "/boot";
+static const off_t kMegabyte = 1000LL * 1000;
+static const off_t kGigabyte = 1000LL * kMegabyte;
+// Free space smaller than this is alignment slack, not a card.
+static const off_t kSmallestFreeSpace = 16LL * 1024 * 1024;
+// The EFI partition the erase path makes (256 MiB, as air/OS).
+static const off_t kEFISize = 256LL * 1024 * 1024;
+
+
+BString
+install_size_string(off_t bytes)
+{
+	// Haiku's own notation, the same as DriveSetup and Tracker (owner,
+	// 7 Dec 2026).
+	char text[64];
+	return BString(string_for_size((double)bytes, text, sizeof(text)));
+}
+
+
+InstallPartition::InstallPartition()
+	:
+	id(-1),
+	parent(-1),
+	offset(0),
+	size(0),
+	freeSpace(false),
+	selectable(false),
+	hasFiles(false)
+{
+}
+
+
+InstallDisk::InstallDisk()
+	:
+	id(-1),
+	size(0),
+	hasWindows(false),
+	otherSystem(false),
+	hasESP(false),
+	selectable(false),
+	systemFraction(0),
+	usedFraction(0),
+	icon(NULL)
+{
+}
+
+
+InstallDisk::~InstallDisk()
+{
+	delete icon;
+}
+
+
+static bool
+type_is(const char* type, const char* name)
+{
+	return type != NULL && name != NULL && strcmp(type, name) == 0;
+}
+
+
+static bool
+is_ntfs(BPartition* partition)
+{
+	return type_is(partition->ContentType(), "NT File System");
+}
+
+
+static bool
+is_system_part(BPartition* partition)
+{
+	const char* type = partition->Type();
+	return type_is(type, kInstallEFIType)
+		|| type_is(type, "Microsoft Reserved")
+		|| type_is(type, "Microsoft Recovery")
+		|| type_is(type, "BIOS boot data");
+}
+
+
+static off_t
+used_bytes(BPartition* partition)
+{
+	if (partition->IsMounted()) {
+		BVolume volume;
+		if (partition->GetVolume(&volume) == B_OK) {
+			off_t used = volume.Capacity() - volume.FreeBytes();
+			if (used >= 0)
+				return used;
+		}
+	}
+	return partition->Size();
+}
+
+
+static bool
+mounted_windows(BPartition* partition)
+{
+	if (!is_ntfs(partition) || !partition->IsMounted())
+		return false;
+	BPath mountPoint;
+	if (partition->GetMountPoint(&mountPoint) != B_OK)
+		return false;
+	BPath system(mountPoint.Path(), "Windows/System32");
+	struct stat st;
+	return stat(system.Path(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+partition_id
+install_find_esp(BDiskDevice& device)
+{
+	if (!type_is(device.ContentType(), kPartitionTypeEFI))
+		return -1;
+	for (int32 i = 0; i < device.CountChildren(); i++) {
+		BPartition* child = device.ChildAt(i);
+		if (type_is(child->Type(), kInstallEFIType)
+			&& type_is(child->ContentType(), kPartitionTypeFAT32)
+			&& !child->IsReadOnly()) {
+			return child->ID();
+		}
+	}
+	return -1;
+}
+
+
+// The partition types of other systems (the names of Haiku's GPT module,
+// gpt_known_guids.h). "Windows data" alone is also used for FAT and exFAT
+// data, so Windows counts by its reserved and recovery partitions or by
+// NTFS with a Windows folder.
+static bool
+is_other_system_type(const char* type)
+{
+	if (type == NULL)
+		return false;
+	static const char* kPrefixes[] = {
+		"Microsoft Reserved", "Microsoft Recovery", "Microsoft LDM",
+		"Linux", "Apple", "ChromeOS", "FreeBSD", "MidnightBSD", "NetBSD",
+		"OpenBSD", "DragonFlyBSD", "Freedesktop", "Systemd", "Solaris", "QNX",
+		"VMware"
+	};
+	for (size_t i = 0; i < sizeof(kPrefixes) / sizeof(kPrefixes[0]); i++) {
+		if (strncmp(type, kPrefixes[i], strlen(kPrefixes[i])) == 0)
+			return true;
+	}
+	return false;
+}
+
+
+bool
+install_is_haiku_loader(const char* path)
+{
+	static const char kMark[] = "Haiku Boot Loader";
+	const size_t markLength = sizeof(kMark) - 1;
+	BFile file(path, B_READ_ONLY);
+	if (file.InitCheck() != B_OK)
+		return false;
+	// Read in blocks; the last bytes of a block stay in front of the next,
+	// so a mark across two blocks is found too. The block is on the heap:
+	// this also runs on the window thread (DiskList::Scan()).
+	const size_t bufferSize = 64 * 1024;
+	char* buffer = new(std::nothrow) char[bufferSize];
+	if (buffer == NULL)
+		return false;
+	bool found = false;
+	size_t kept = 0;
+	while (!found) {
+		ssize_t bytesRead = file.Read(buffer + kept, bufferSize - kept);
+		if (bytesRead <= 0)
+			break;
+		size_t length = kept + bytesRead;
+		for (size_t i = 0; i + markLength <= length; i++) {
+			if (memcmp(buffer + i, kMark, markLength) == 0) {
+				found = true;
+				break;
+			}
+		}
+		kept = std::min(length, markLength - 1);
+		memmove(buffer, buffer + length - kept, kept);
+	}
+	delete[] buffer;
+	return found;
+}
+
+
+bool
+install_esp_has_other_system(const char* mountPoint, bool* windows)
+{
+	if (windows != NULL)
+		*windows = false;
+	// The start folders as BSystemCheck reads them: a computer maker's
+	// tools folder (HP, Dell, ...) is no system.
+	BStringList folders;
+	r5_get_esp_system_folders(mountPoint, &folders);
+	bool other = !folders.IsEmpty();
+	for (int32 i = 0; windows != NULL && i < folders.CountStrings(); i++) {
+		if (strcasecmp(folders.StringAt(i).String(), "Microsoft") == 0)
+			*windows = true;
+	}
+	BPath efiPath(mountPoint, "EFI");
+	BEntry entry;
+	// The fallback loaders, one per architecture (BOOTX64.EFI, BOOTAA64.EFI,
+	// ...); the kept ones have an "_" (BOOTX64_old.EFI).
+	BPath bootPath(efiPath.Path(), "BOOT");
+	BDirectory boot(bootPath.Path());
+	while (!other && boot.InitCheck() == B_OK
+		&& boot.GetNextEntry(&entry) == B_OK) {
+		char name[B_FILE_NAME_LENGTH];
+		if (entry.GetName(name) != B_OK || !entry.IsFile())
+			continue;
+		size_t length = strlen(name);
+		if (length < 8 || strncasecmp(name, "BOOT", 4) != 0
+			|| strcasecmp(name + length - 4, ".EFI") != 0
+			|| strchr(name, '_') != NULL) {
+			continue;
+		}
+		BPath loader(bootPath.Path(), name);
+		if (!install_is_haiku_loader(loader.Path()))
+			other = true;
+	}
+	return other;
+}
+
+
+/*!	The EFI partition's start files, when it is mounted already. The scan
+	does not mount it: a mount is a device update, and every device update
+	scans again. The worker mounts it before it writes
+	(WorkerThread::_PreparePartition()).
+*/
+static bool
+mounted_esp_has_other_system(BDiskDevice& device, bool* windows)
+{
+	if (windows != NULL)
+		*windows = false;
+	partition_id espID = install_find_esp(device);
+	BPartition* esp = espID >= 0 ? device.FindDescendant(espID) : NULL;
+	BPath mountPoint;
+	if (esp == NULL || !esp->IsMounted()
+		|| esp->GetMountPoint(&mountPoint) != B_OK) {
+		return false;
+	}
+	return install_esp_has_other_system(mountPoint.Path(), windows);
+}
+
+
+/*!	The disk's partitions as one string: place, size, type and file system
+	of each. A mount does not change it, so the device update of
+	SystemCheck's own read-only mount keeps its answer; DriveSetup's
+	changes do.
+*/
+static BString
+disk_layout(BPartition* partition)
+{
+	BString layout;
+	layout.SetToFormat("%" B_PRIdOFF "+%" B_PRIdOFF ":%s:%s;",
+		partition->Offset(), partition->Size(),
+		partition->Type() != NULL ? partition->Type() : "",
+		partition->ContentType() != NULL ? partition->ContentType() : "");
+	for (int32 i = 0; i < partition->CountChildren(); i++)
+		layout << "(" << disk_layout(partition->ChildAt(i)) << ")";
+	return layout;
+}
+
+
+bool
+install_has_other_system(BDiskDevice& device)
+{
+	for (int32 i = 0; i < device.CountChildren(); i++) {
+		BPartition* child = device.ChildAt(i);
+		if (is_other_system_type(child->Type()) || mounted_windows(child))
+			return true;
+	}
+	return mounted_esp_has_other_system(device, NULL);
+}
+
+
+bool
+install_partition_usable(BPartition* partition)
+{
+	// Without a file system, only a partition without a type or of R5's
+	// own type: one of another system stays gray.
+	const char* contentType = partition->ContentType();
+	bool bfs = type_is(contentType, kPartitionTypeBFS);
+	bool ownType = partition->Type() == NULL || strlen(partition->Type()) == 0
+		|| type_is(partition->Type(), kPartitionTypeBFS);
+	return !partition->IsReadOnly() && !partition->IsDevice()
+		&& partition->CountChildren() == 0
+		&& ((contentType == NULL && ownType) || bfs)
+		&& !is_system_part(partition);
+}
+
+
+off_t
+install_minimum_floor()
+{
+	return 4 * kGigabyte;
+}
+
+
+off_t
+install_align_up(off_t offset)
+{
+	const off_t kAlignment = 1024LL * 1024;
+	return (offset + kAlignment - 1) / kAlignment * kAlignment;
+}
+
+
+
+DiskList::DiskList()
+	:
+	fSource(-1),
+	fMinimumSize(install_minimum_floor())
+{
+}
+
+
+int32
+DiskList::CountDisks() const
+{
+	return fDisks.CountItems();
+}
+
+
+InstallDisk*
+DiskList::DiskAt(int32 index) const
+{
+	return fDisks.ItemAt(index);
+}
+
+
+InstallDisk*
+DiskList::DiskWithID(partition_id id) const
+{
+	for (int32 i = 0; i < fDisks.CountItems(); i++) {
+		if (fDisks.ItemAt(i)->id == id)
+			return fDisks.ItemAt(i);
+	}
+	return NULL;
+}
+
+
+static BBitmap*
+device_icon(BDiskDevice& device, float side)
+{
+	// BPartition::GetIcon() fills a bitmap of any size, with the old
+	// icon when the device has no vector one.
+	BBitmap* icon = new(std::nothrow) BBitmap(BRect(0, 0, side - 1, side - 1),
+		0, B_RGBA32);
+	if (icon == NULL || icon->InitCheck() != B_OK
+		|| device.GetIcon(icon, (icon_size)(int32)side) != B_OK) {
+		delete icon;
+		icon = NULL;
+	}
+	return icon;
+}
+
+
+// The model name the disk driver gives (B_GET_DEVICE_NAME), which the
+// disk device manager keeps as the device's name; DriveSetup shows the same.
+// Spaces trimmed and runs of them made one; at most 32 characters.
+static BString
+device_model(BDiskDevice& device)
+{
+	BString model(device.Name() != NULL ? device.Name() : "");
+	model.Trim();
+	while (model.FindFirst("  ") >= 0)
+		model.ReplaceAll("  ", " ");
+	if (model.CountChars() > 32) {
+		model.TruncateChars(31);
+		model.Trim();
+		model << "\xe2\x80\xa6";
+	}
+	return model;
+}
+
+
+static int
+compare_partitions(const InstallPartition* a, const InstallPartition* b)
+{
+	if (a->offset < b->offset)
+		return -1;
+	return a->offset > b->offset ? 1 : 0;
+}
+
+
+status_t
+DiskList::Scan(float iconSide)
+{
+	fDisks.MakeEmpty();
+	fSource = -1;
+	BDiskDeviceRoster roster;
+
+	// The source: the volume R5 runs from, the installation medium. Its disk
+	// is never listed (answer 5).
+	partition_id bootDevice = -1;
+	BDiskDevice bootDisk;
+	BPartition* bootPartition = NULL;
+	if (roster.FindPartitionByMountPoint(kBootPath, &bootDisk, &bootPartition)
+			== B_OK) {
+		fSource = bootPartition->ID();
+		bootDevice = bootDisk.ID();
+		BVolume volume;
+		if (bootPartition->GetVolume(&volume) == B_OK) {
+			off_t used = volume.Capacity() - volume.FreeBytes();
+			// What the copy needs, a fifth more for the first start, and
+			// the EFI partition.
+			off_t needed = used + used / 5 + kEFISize;
+			fMinimumSize = std::max(install_minimum_floor(), needed);
+		}
+	} else {
+		// Without knowing the medium no disk is listed, as the worker
+		// refuses every disk then (_IsInstallationMedium()).
+		install_log("Scan: the disk of %s is not known, no disk is listed",
+			kBootPath);
+		return B_ENTRY_NOT_FOUND;
+	}
+	install_log("Scan: source partition %" B_PRId32 ", device %" B_PRId32
+		", minimum size %" B_PRIdOFF, fSource, bootDevice, fMinimumSize);
+
+	int32 internalCount = 0;
+	BDiskDevice device;
+	while (roster.GetNextDevice(&device) == B_OK) {
+		BPath path;
+		device.GetPath(&path);
+		if (device.ID() == bootDevice) {
+			install_log("Scan: %s is the installation medium, not listed",
+				path.Path());
+			continue;
+		}
+		if (!device.HasMedia() || device.IsReadOnlyMedia()
+			|| device.IsReadOnly() || device.IsFile()
+			|| device.Size() <= 0) {
+			install_log("Scan: %s skipped (no media, read-only or a file)",
+				path.Path());
+			continue;
+		}
+		InstallDisk* disk = new(std::nothrow) InstallDisk;
+		if (disk == NULL || !fDisks.AddItem(disk)) {
+			delete disk;
+			return B_NO_MEMORY;
+		}
+		disk->id = device.ID();
+		disk->path = path.Path();
+		disk->size = device.Size();
+		disk->icon = device_icon(device, iconSide);
+		disk->model = device_model(device);
+
+		bool usb = strstr(path.Path(), "/usb/") != NULL;
+		if (usb || device.IsRemovableMedia()) {
+			disk->name = usb ? B_TRANSLATE("USB disk")
+				: B_TRANSLATE("Removable disk");
+		} else {
+			internalCount++;
+			if (internalCount == 1)
+				disk->name = B_TRANSLATE("Internal disk");
+			else {
+				disk->name.SetToFormat(B_TRANSLATE("Internal disk %" B_PRId32),
+					internalCount);
+			}
+		}
+
+		// Partitions, what is on the disk and how full it is.
+		off_t systemBytes = 0;
+		off_t usedBytes = 0;
+		bool anyContent = false;
+		bool msSystem = false;
+		BString firstName;
+		BPartition* largestNTFS = NULL;
+		// The largest unreadable "Windows data" partition: Windows with
+		// BitLocker.
+		BPartition* lockedWindows = NULL;
+		bool partitioned = device.ContainsPartitioningSystem();
+		if (!partitioned && device.ContentType() != NULL) {
+			// A file system on the whole disk.
+			anyContent = true;
+			usedBytes = used_bytes(&device);
+			firstName = device.ContentName();
+		}
+		for (int32 i = 0; partitioned && i < device.CountChildren(); i++) {
+			BPartition* child = device.ChildAt(i);
+			if (is_system_part(child)) {
+				systemBytes += child->Size();
+				if (type_is(child->Type(), "Microsoft Reserved")
+					|| type_is(child->Type(), "Microsoft Recovery"))
+					msSystem = true;
+				continue;
+			}
+			// A partition counts as used, also when R5 cannot read it: it may
+			// be encrypted (BitLocker) or a file system R5 does not know.
+			anyContent = true;
+			if (child->ContentType() != NULL) {
+				usedBytes += used_bytes(child);
+				if (firstName.Length() == 0 && child->ContentName() != NULL)
+					firstName = child->ContentName();
+			} else {
+				usedBytes += child->Size();
+				if (type_is(child->Type(), "Windows data")
+					&& (lockedWindows == NULL
+						|| child->Size() > lockedWindows->Size())) {
+					lockedWindows = child;
+				}
+			}
+			if (mounted_windows(child))
+				disk->hasWindows = true;
+			if (is_ntfs(child) && (largestNTFS == NULL
+					|| child->Size() > largestNTFS->Size()))
+				largestNTFS = child;
+		}
+		if (msSystem && (largestNTFS != NULL || lockedWindows != NULL))
+			disk->hasWindows = true;
+		bool espWindows = false;
+		if (mounted_esp_has_other_system(device, &espWindows) && espWindows)
+			disk->hasWindows = true;
+		if (largestNTFS == NULL && disk->hasWindows)
+			largestNTFS = lockedWindows;
+		disk->otherSystem = disk->hasWindows || install_has_other_system(device);
+		disk->hasESP = install_find_esp(device) >= 0;
+		// "Choose a partition myself" needs the disk's EFI partition for R5's
+		// start files, and no other system whose start files R5 would touch
+		// (owner, 7 Dec 2026: gray until R5 adds its own start entry).
+		bool partitionable = disk->hasESP && !disk->otherSystem;
+
+		if (usb && firstName.Length() > 0) {
+			BString quoted;
+			quoted.SetToFormat(B_TRANSLATE("USB disk \xE2\x80\x9C%s\xE2\x80\x9D"),
+				firstName.String());
+			disk->name = quoted;
+		}
+		if (disk->hasWindows)
+			disk->contents = "Windows";
+		else if (anyContent)
+			disk->contents = B_TRANSLATE("Files");
+		else
+			disk->contents = B_TRANSLATE("Empty");
+		disk->systemFraction = (float)((double)systemBytes / disk->size);
+		disk->usedFraction = (float)((double)usedBytes / disk->size);
+		disk->selectable = disk->size >= fMinimumSize;
+		disk->layout = disk_layout(&device);
+
+		// The partition cards (answer 24, P9). Only the top level: an
+		// extended MBR partition is shown as one card.
+		if (partitioned) {
+			for (int32 i = 0; i < device.CountChildren(); i++) {
+				BPartition* child = device.ChildAt(i);
+				if (type_is(child->Type(), "Microsoft Reserved"))
+					continue;
+				InstallPartition* card = new(std::nothrow) InstallPartition;
+				if (card == NULL || !disk->partitions.AddItem(card)) {
+					delete card;
+					return B_NO_MEMORY;
+				}
+				card->id = child->ID();
+				card->parent = device.ID();
+				card->offset = child->Offset();
+				card->size = child->Size();
+				if (child->ContentName() != NULL)
+					card->name = child->ContentName();
+				const char* contentType = child->ContentType();
+				if (type_is(child->Type(), kInstallEFIType))
+					card->title = B_TRANSLATE("Start files");
+				else if (type_is(child->Type(), "Microsoft Recovery"))
+					card->title = B_TRANSLATE("Windows recovery");
+				else if (child == largestNTFS && disk->hasWindows)
+					card->title = "Windows";
+				else if (contentType == NULL)
+					card->title = B_TRANSLATE("Unknown contents");
+				else if (child->ContentName() != NULL
+					&& child->ContentName()[0] != '\0')
+					card->title = child->ContentName();
+				else
+					card->title = B_TRANSLATE("Files");
+				// Every existing partition asks before it is erased: R5 cannot
+				// tell an empty partition from one it cannot read.
+				card->hasFiles = true;
+				// The same rule the worker checks again before it writes.
+				card->selectable = partitionable
+					&& child->Size() >= fMinimumSize
+					&& install_partition_usable(child);
+			}
+			// The free spaces are only known while the disk is prepared for
+			// changes (BPartition::GetPartitioningInfo() is B_NO_INIT
+			// otherwise), as DriveSetup's DiskView does; nothing is changed.
+			BPartitioningInfo info;
+			status_t prepared = device.PrepareModifications();
+			status_t infoStatus = prepared == B_OK
+				? device.GetPartitioningInfo(&info) : prepared;
+			// CancelModifications() reads the device again (_SetTo()): the
+			// partition objects from above, such as child and largestNTFS,
+			// are gone after it. Only the device and info are used below.
+			if (prepared == B_OK)
+				device.CancelModifications();
+			if (infoStatus != B_OK) {
+				install_log("Scan: %s: free space not known: %s",
+					path.Path(), strerror(infoStatus));
+			}
+			if (infoStatus == B_OK) {
+				for (int32 i = 0; i < info.CountPartitionableSpaces(); i++) {
+					off_t offset;
+					off_t size;
+					if (info.GetPartitionableSpaceAt(i, &offset, &size) != B_OK)
+						continue;
+					// Aligned to 1 MiB, as the new partition will be; what
+					// is left after that is measured, so a small gap gives
+					// no "Free space" card of 0 bytes.
+					off_t aligned = install_align_up(offset);
+					off_t end = (offset + size) / (1024LL * 1024) * (1024LL * 1024);
+					if (end <= aligned || end - aligned < kSmallestFreeSpace)
+						continue;
+					InstallPartition* card = new(std::nothrow) InstallPartition;
+					if (card == NULL || !disk->partitions.AddItem(card)) {
+						delete card;
+						return B_NO_MEMORY;
+					}
+					card->parent = device.ID();
+					card->offset = aligned;
+					card->size = end - aligned;
+					card->freeSpace = true;
+					card->title = B_TRANSLATE("Free space");
+					card->selectable = partitionable && card->size >= fMinimumSize;
+				}
+			}
+			disk->partitions.SortItems(compare_partitions);
+		} else {
+			// No partition table: the whole disk is one card.
+			InstallPartition* card = new(std::nothrow) InstallPartition;
+			if (card == NULL || !disk->partitions.AddItem(card)) {
+				delete card;
+				return B_NO_MEMORY;
+			}
+			card->id = device.ID();
+			card->parent = -1;
+			card->size = device.Size();
+			card->title = device.ContentType() != NULL
+				? B_TRANSLATE("Files") : B_TRANSLATE("Empty");
+			card->hasFiles = device.ContentType() != NULL;
+			card->selectable = false;
+		}
+
+		install_log("Scan: %s \"%s\", %" B_PRIdOFF " bytes, %s, %" B_PRId32
+			" partition cards%s", path.Path(), disk->name.String(), disk->size,
+			disk->contents.String(), disk->partitions.CountItems(),
+			disk->selectable ? "" : ", too small");
+	}
+	return B_OK;
+}
+
+
+BString
+install_with_model(const InstallDisk* disk, const BString& rest)
+{
+	if (disk == NULL || disk->model.Length() == 0)
+		return rest;
+	BString line;
+	line.SetToFormat("%s \xc2\xb7 %s", disk->model.String(), rest.String());
+	return line;
+}
+
+
+BString
+install_disk_detail(const InstallDisk* disk)
+{
+	if (disk == NULL)
+		return BString();
+	BString size = install_size_string(disk->size);
+	if (disk->model.Length() == 0)
+		return size;
+	BString detail;
+	detail.SetToFormat("%s, %s", disk->model.String(), size.String());
+	return detail;
+}

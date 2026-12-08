@@ -1,0 +1,28 @@
+name 			archive_formats
+version			%HAIKU_VERSION%
+architecture	%HAIKU_PACKAGING_ARCH%
+summary			"tar, 7z, rar and cab for the Archive Kit"
+
+description		"Add-ons of the Archive Kit that read tar archives (also
+tar.gz, tar.bz2, tar.xz and tar.zst), 7z, rar and cab files, and write tar
+and 7z, with libarchive. Tracker opens these archives as a read-only
+folder. rar is read with libarchive's own reader, never with unRAR."
+
+packager		"The Haiku build system"
+vendor			"Haiku Project"
+
+copyrights {
+	"2026 R5 Operating System Contributors"
+}
+licenses {
+	"MIT"
+}
+
+provides {
+	archive_formats = %HAIKU_VERSION% compat >= R1~beta1
+}
+
+requires {
+	haiku >= R1~beta1
+	lib:libarchive
+}

@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# One route to install (owner, 7 Dec 2026): R5 is installed only from
+# "Install R5" on the welcome screen of the installation media, which starts
+# the launch target "installer" (FirstBootPrompt). Haiku's job
+# create-installer-link (data/launch/user) puts an Installer link on the
+# desktop of a read-only medium, the Try R5 desktop; this amends that job
+# and turns it off. The job keeps its own target: a job without a target
+# here only amends the one of the same name (LaunchDaemon::_AddJob()).
+
+job create-installer-link {
+	disabled true
+}
+
+# The installer's pill (docs/design/INSTALLER.md, step 2): Deskbar in its
+# installer mode, top right over the full-screen installer. Only this job
+# and the full-screen welcome screen (FirstBootPrompt, with --welcome)
+# pass --installer, and only FirstBootPrompt's "Install R5" starts the
+# target "installer", so an installed system never runs Deskbar this way.
+# When the welcome screen's pill already runs, Deskbar is
+# B_EXCLUSIVE_LAUNCH: this start hands it the arguments and it switches to
+# the installer's items; when it does not run, this job starts it.
+# Deskbar keeps the mode in memory and writes no settings in it. The
+# installer quits it when it closes, except on Cancel, when the welcome
+# screen comes back and keeps it; the desktop's own Deskbar is the service
+# x-vnd.Be-TSKB of the target "desktop".
+target installer {
+	job x-vnd.R5OS-installer-deskbar {
+		launch /system/Deskbar --installer
+	}
+}

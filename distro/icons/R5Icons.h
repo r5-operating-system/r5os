@@ -31,6 +31,8 @@
 
 class BBitmap;
 class BButton;
+class BPath;
+class BPositionIO;
 class BView;
 
 
@@ -158,7 +160,11 @@ enum r5_glyph {
 	R5_GLYPH_PANEL = 44,
 	// Tracker's quick preview button (docs/design/TRACKER-2027.md): the two
 	// squares of the zoom box in the window tab, as an outline.
-	R5_GLYPH_PREVIEW = 45
+	R5_GLYPH_PREVIEW = 45,
+	// The keyboard item of the installer's Deskbar pill
+	// (docs/design/INSTALLER.md, step 2): a keyboard with two rows of keys
+	// and the space bar.
+	R5_GLYPH_KEYBOARD = 46
 };
 
 // Draws the glyph inside `frame` of `view`, in `color`. The view's
@@ -255,6 +261,27 @@ BBitmap* r5_bitmap_icon_scaled(const BBitmap* bitmap, float side);
 // translator) draws it no larger; one that decodes stored pixels (an image,
 // a video frame) ignores it, and the caller scales anyway.
 #define R5_TRANSLATOR_EXT_MAX_SIDE "r5:max_side"
+
+// Added 7 Dec 2026 (reuse audit W49). For a translator that makes a
+// picture: writes `bitmap` to `target` in the translator bitmap format
+// (B_TRANSLATOR_BITMAP: the TranslatorBitmap header, then the bits), as
+// BBitmapStream gives it. The caller keeps `bitmap` and deletes it.
+// B_BAD_VALUE for a NULL or invalid bitmap or a NULL target; the error of
+// the stream or B_IO_ERROR when the target takes less than all of it.
+status_t r5_translator_write_bitmap(BBitmap* bitmap, BPositionIO* target);
+
+// Added 7 Dec 2026 (reuse audit W49). The length of a song or a film as a
+// media player shows it: "M:SS", or "H:MM:SS" from one hour, rounded to the
+// nearest second. Video thumbnails and Quick preview use it, so both show
+// the same. Writes into `buffer` and returns it, like Haiku's
+// string_for_size().
+const char* r5_media_length_string(bigtime_t length, char* buffer,
+	size_t bufferSize);
+
+// Added 7 Dec 2026 (reuse audit W49). The R5 thumbnail cache of the person
+// running the program: ~/config/cache/thumbnails. With `create` the folder
+// is made, mode 0700, when it is not there. B_OK with the folder in `path`.
+status_t r5_thumbnail_cache_directory(BPath& path, bool create);
 
 
 #endif

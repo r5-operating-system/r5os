@@ -20,6 +20,7 @@
 #include <Path.h>
 #include <R5Admin.h>
 #include <R5Security.h>
+#include <R5Wallpaper.h>
 #include <Roster.h>
 #include <String.h>
 #include <StringList.h>
@@ -258,25 +259,6 @@ current_user_is_admin()
 }
 
 
-static bool
-valid_username(const char* name)
-{
-	if (name == NULL || name[0] == '\0' || strlen(name) > 31)
-		return false;
-	if (!islower((unsigned char)name[0]) && name[0] != '_')
-		return false;
-	// The guest account's name is reserved.
-	if (strcmp(name, kGuestAccountName) == 0)
-		return false;
-	for (const char* p = name; *p != '\0'; p++) {
-		if (!islower((unsigned char)*p) && !isdigit((unsigned char)*p)
-			&& *p != '_' && *p != '-')
-			return false;
-	}
-	return true;
-}
-
-
 static status_t
 run_argv(char** argv, BString& errorText)
 {
@@ -328,21 +310,6 @@ set_shadow_password(const char* user, const char* encrypted)
 
 	BPrivate::KMessage reply;
 	return BPrivate::send_authentication_request_to_registrar(message, reply);
-}
-
-
-// Accounts step 5. The R5 image (the live medium, "Try R5") carries this
-// file; the Installer does not copy it (distro/rest/src/apps/installer/
-// WorkerThread.cpp), so an installed R5 does not have it.
-static const char* kLiveMediumPath = "/boot/system/settings/r5-live-medium";
-
-
-bool
-is_live_medium()
-{
-	struct stat st;
-	return lstat(kLiveMediumPath, &st) == 0 && S_ISREG(st.st_mode)
-		&& st.st_uid == 0;
 }
 
 
@@ -442,7 +409,7 @@ account_has_no_password(const struct passwd* pwd)
 bool
 needs_first_password(const char* login)
 {
-	if (login == NULL || is_guest_account(login) || is_live_medium())
+	if (login == NULL || is_guest_account(login) || r5_is_live_medium())
 		return false;
 	struct passwd* pwd = getpwnam(login);
 	return pwd != NULL && is_listed_account(pwd)
@@ -466,14 +433,10 @@ set_first_password(const char* login, const char* realName,
 		error = B_TRANSLATE("Please enter a password.");
 		return B_BAD_VALUE;
 	}
-	if (realName != NULL && (strchr(realName, ':') != NULL
-			|| strchr(realName, '\n') != NULL
-			|| strchr(realName, '\r') != NULL)) {
-		error = B_TRANSLATE("The name cannot contain a colon or a new line.");
-		return B_BAD_VALUE;
-	}
-	if (realName != NULL && strlen(realName) > 80) {
-		error = B_TRANSLATE("That name is too long.");
+	// The rule of libr5admin, as sudo_server and the installer use it.
+	if (realName != NULL && !r5_admin_valid_real_name(realName)) {
+		error = strlen(realName) > 80 ? B_TRANSLATE("That name is too long.")
+			: B_TRANSLATE("The name cannot contain a colon or a new line.");
 		return B_BAD_VALUE;
 	}
 
@@ -597,8 +560,7 @@ static void
 ensure_default_wallpaper(const char* home)
 {
 	static const char* kAttribute = "be:bgndimginfo";
-	static const char* kWallpaper
-		= "/boot/system/data/artwork/r5-wallpaper.jpg";
+	static const char* kWallpaper = R5_WALLPAPER_DEFAULT_PATH;
 
 	if (access(kWallpaper, R_OK) != 0)
 		return;
@@ -975,23 +937,10 @@ read_home_owner(uid_t& uid)
 static status_t
 write_home_owner(uid_t uid)
 {
-	BString temporary;
-	temporary.SetToFormat("%s.new", kHomeOwnerPath);
-	unlink(temporary.String());
-	int fd = open(temporary.String(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC,
-		0644);
-	if (fd < 0)
-		return errno;
 	char line[32];
 	int length = snprintf(line, sizeof(line), "%ld\n", (long)uid);
-	bool ok = write(fd, line, length) == length && fsync(fd) == 0;
-	close(fd);
-	if (!ok || rename(temporary.String(), kHomeOwnerPath) != 0) {
-		status_t status = errno != 0 ? errno : B_IO_ERROR;
-		unlink(temporary.String());
-		return status;
-	}
-	return B_OK;
+	return r5_admin_replace_file(kHomeOwnerPath, line, (size_t)length, 0644,
+		0, 0);
 }
 // SPDX-SnippetEnd
 
@@ -1562,18 +1511,12 @@ write_desktop_session(const char* login)
 	ensure_private_trash(home.String(), uid, gid);
 	ensure_user_mime_db(home.String(), uid, gid);
 
-	FILE* file = fopen(kSessionPath, "w");
-	if (file == NULL)
-		return errno;
-	if (fprintf(file, "%s\n", name) < 0) {
-		fclose(file);
-		unlink(kSessionPath);
-		return EIO;
-	}
-	if (fclose(file) != 0)
-		return errno;
-	if (chmod(kSessionPath, 0600) != 0 || chown(kSessionPath, 0, 0) != 0)
-		return errno;
+	BString sessionLine(name);
+	sessionLine << '\n';
+	status_t sessionStatus = r5_admin_replace_file(kSessionPath,
+		sessionLine.String(), sessionLine.Length(), 0600, 0, 0);
+	if (sessionStatus != B_OK)
+		return sessionStatus;
 
 	lock_private_homes();
 	ensure_shared_folder();
@@ -1587,6 +1530,9 @@ write_desktop_session(const char* login)
 		&& is_admin_user(signedIn)) {
 		own_shared_folder(uid, gid);
 	}
+
+	// Installer audit C1: CD and DVD drives follow the shown person.
+	r5_admin_assign_seat_devices();
 	return B_OK;
 }
 
@@ -1950,6 +1896,8 @@ clear_desktop_session()
 
 	unlink(kSessionPath);
 	unlink("/tmp/r5-desktop-session");
+	// Installer audit C1: nobody shown, the CD and DVD drives go to root.
+	r5_admin_assign_seat_devices();
 	return B_OK;
 }
 
@@ -1972,68 +1920,19 @@ write_sessions_list(const BStringList& names)
 		return B_OK;
 	}
 
-	BString tmpPath;
-	tmpPath.SetToFormat("%s.tmp", kSessionsListPath);
-	int fd = open(tmpPath.String(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW,
-		0600);
-	if (fd < 0)
-		return errno;
-	fchmod(fd, 0600);
-	fchown(fd, 0, 0);
-	FILE* file = fdopen(fd, "w");
-	if (file == NULL) {
-		int err = errno;
-		close(fd);
-		unlink(tmpPath.String());
-		return err;
-	}
-	for (int32 i = 0; i < names.CountStrings(); i++) {
-		if (fprintf(file, "%s\n", names.StringAt(i).String()) < 0) {
-			fclose(file);
-			unlink(tmpPath.String());
-			return EIO;
-		}
-	}
-	int flushErr = (fflush(file) != 0) ? errno : 0;
-	int syncErr = (flushErr == 0 && fsync(fileno(file)) != 0) ? errno : 0;
-	int closeErr = (fclose(file) != 0) ? errno : 0;
-	int ioErr = flushErr != 0 ? flushErr : (syncErr != 0 ? syncErr : closeErr);
-	if (ioErr != 0) {
-		unlink(tmpPath.String());
-		return ioErr;
-	}
-	if (rename(tmpPath.String(), kSessionsListPath) != 0) {
-		int err = errno;
-		unlink(tmpPath.String());
-		return err;
-	}
-	return B_OK;
+	BString text;
+	for (int32 i = 0; i < names.CountStrings(); i++)
+		text << names.StringAt(i) << '\n';
+	return r5_admin_replace_file(kSessionsListPath, text.String(),
+		text.Length(), 0600, 0, 0);
 }
 
 
 int32
 list_signed_in_sessions(BStringList& names)
 {
-	names.MakeEmpty();
-	struct stat st;
-	if (lstat(kSessionsListPath, &st) == 0 && S_ISREG(st.st_mode)
-		&& st.st_uid == 0) {
-		FILE* file = fopen(kSessionsListPath, "r");
-		if (file != NULL) {
-			char line[128];
-			while (fgets(line, sizeof(line), file) != NULL) {
-				size_t len = strlen(line);
-				while (len > 0 && (line[len - 1] == '\n'
-					|| line[len - 1] == '\r' || line[len - 1] == ' ')) {
-					line[--len] = '\0';
-				}
-				if (len > 0 && !names.HasString(line))
-					names.Add(line);
-			}
-			fclose(file);
-		}
-	}
-	return names.CountStrings();
+	// read by libr5admin, with the root-owner checks every reader uses
+	return r5_admin_signed_in_sessions(names);
 }
 
 
@@ -2075,22 +1974,19 @@ set_active_session(const char* login)
 	if (pwd == NULL || strcmp(pwd->pw_name, login) != 0 || pwd->pw_uid == 0)
 		return ENOENT;
 
-	FILE* file = fopen(kSessionPath, "w");
-	if (file == NULL)
-		return errno;
-	if (fprintf(file, "%s\n", login) < 0) {
-		fclose(file);
-		return EIO;
-	}
-	if (fclose(file) != 0)
-		return errno;
-	chmod(kSessionPath, 0600);
-	chown(kSessionPath, 0, 0);
+	BString line(login);
+	line << '\n';
+	status_t status = r5_admin_replace_file(kSessionPath, line.String(),
+		line.Length(), 0600, 0, 0);
+	if (status != B_OK)
+		return status;
 
 	// Q4: Shared belongs to the administrator whose desktop is shown.
 	if (!is_guest_account(login) && is_admin_user(pwd))
 		own_shared_folder(pwd->pw_uid, pwd->pw_gid);
 
+	// Installer audit C1: CD and DVD drives follow the shown person.
+	r5_admin_assign_seat_devices();
 	return B_OK;
 }
 
@@ -2150,7 +2046,7 @@ create_account(const char* name, const char* real, const char* password,
 		error = B_TRANSLATE("Type a password.");
 		return B_BAD_VALUE;
 	}
-	if (!valid_username(name)) {
+	if (!r5_admin_valid_login_name(name)) {
 		error = B_TRANSLATE("Use a lowercase username of letters, digits, underscore "
 			"or hyphen.");
 		return B_BAD_VALUE;
@@ -2279,23 +2175,9 @@ set_disabled(const char* name, bool disable, BString& error)
 status_t
 signed_in_name(BString& name)
 {
-	name = "";
-	FILE* file = fopen(kSessionPath, "r");
-	if (file == NULL)
+	// read by libr5admin, with the root-owner checks every reader uses
+	if (r5_admin_active_session(name) != B_OK)
 		return B_ENTRY_NOT_FOUND;
-	char line[64];
-	if (fgets(line, sizeof(line), file) == NULL) {
-		fclose(file);
-		return B_ENTRY_NOT_FOUND;
-	}
-	fclose(file);
-	size_t length = strlen(line);
-	while (length > 0 && (line[length - 1] == '\n' || line[length - 1] == '\r'
-			|| line[length - 1] == ' '))
-		line[--length] = '\0';
-	if (line[0] == '\0')
-		return B_ENTRY_NOT_FOUND;
-	name = line;
 	return B_OK;
 }
 
@@ -2865,18 +2747,10 @@ rewrap_keystore_for_account(const BString& home, uid_t uid, gid_t gid,
 			BMessage ksReply;
 			status_t sendStatus = r5_admin_send(BMessenger(NULL, ksTeam),
 				&rewrap, &ksReply);
-			const void* raw = NULL;
-			ssize_t rawSize = 0;
-			if (rewrap.FindData(BPrivate::kR5KSFieldOldKek, B_RAW_TYPE,
-					&raw, &rawSize) == B_OK && raw != NULL && rawSize > 0) {
-				BSecurityKit::BSecureBuffer::WipeMemory(
-					const_cast<void*>(raw), static_cast<size_t>(rawSize));
-			}
-			if (rewrap.FindData(BPrivate::kR5KSFieldNewKek, B_RAW_TYPE,
-					&raw, &rawSize) == B_OK && raw != NULL && rawSize > 0) {
-				BSecurityKit::BSecureBuffer::WipeMemory(
-					const_cast<void*>(raw), static_cast<size_t>(rawSize));
-			}
+			BSecurityKit::BSecureBuffer::WipeMessageField(rewrap,
+				BPrivate::kR5KSFieldOldKek);
+			BSecurityKit::BSecureBuffer::WipeMessageField(rewrap,
+				BPrivate::kR5KSFieldNewKek);
 			rewrap.MakeEmpty();
 			if (sendStatus == B_OK) {
 				status_t ksStatus = ksReply.GetInt32(
@@ -2920,13 +2794,9 @@ update_profile(BMessage* request, BString& error)
 
 	const char* real = NULL;
 	if (request->FindString("real", &real) == B_OK && real != NULL) {
-		if (strchr(real, ':') != NULL || strchr(real, '\n') != NULL
-			|| strchr(real, '\r') != NULL) {
-			error = B_TRANSLATE("The name cannot contain a colon or a new line.");
-			return B_BAD_VALUE;
-		}
-		if (strlen(real) > 80) {
-			error = B_TRANSLATE("That name is too long.");
+		if (!r5_admin_valid_real_name(real)) {
+			error = strlen(real) > 80 ? B_TRANSLATE("That name is too long.")
+				: B_TRANSLATE("The name cannot contain a colon or a new line.");
 			return B_BAD_VALUE;
 		}
 		BPrivate::KMessage message(BPrivate::B_REG_UPDATE_USER);
@@ -3444,39 +3314,9 @@ handle_admin_message(BMessage* request, BMessage& reply)
 				break;
 			}
 
-			BString tmpPath(fullPath);
-			tmpPath << ".tmp";
-			int fd = open(tmpPath.String(),
-				O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0644);
-			if (fd < 0) {
-				status = errno;
-				break;
-			}
-			status = B_OK;
-			ssize_t written = 0;
-			while (written < size) {
-				ssize_t chunk = write(fd,
-					static_cast<const uint8*>(data) + written,
-					(size_t)(size - written));
-				if (chunk <= 0) {
-					status = chunk < 0 ? errno : B_IO_ERROR;
-					break;
-				}
-				written += chunk;
-			}
-			if (status == B_OK && fsync(fd) != 0)
-				status = errno;
-			if (status == B_OK) {
-				fchown(fd, 0, 0);
-				fchmod(fd, 0644);
-			}
-			close(fd);
-			if (status == B_OK) {
-				if (rename(tmpPath.String(), fullPath.String()) != 0)
-					status = errno;
-			}
-			if (status != B_OK)
-				unlink(tmpPath.String());
+			// root's own file, 0644, written beside it and renamed
+			status = r5_admin_replace_file(fullPath.String(), data,
+				(size_t)size, 0644, 0, 0);
 			break;
 		}
 		default:

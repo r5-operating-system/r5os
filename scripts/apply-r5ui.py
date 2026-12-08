@@ -24,6 +24,10 @@ FILES = (
     "Sidebar.h",
     "ActionCard.cpp",
     "ActionCard.h",
+    "CardDrawing.cpp",
+    "CardDrawing.h",
+    "ChoiceCard.cpp",
+    "ChoiceCard.h",
     "PageHeader.cpp",
     "PageHeader.h",
     "ScreenArrangement.cpp",
@@ -100,7 +104,7 @@ def apply_r5ui(haiku: pathlib.Path | None = None) -> None:
 
     headers = tree / "headers" / "os" / "interface"
     for name in ("R5UI.h", "Card.h", "SidebarItem.h", "Sidebar.h",
-            "ActionCard.h", "PageHeader.h", "ScreenArrangement.h",
+            "ActionCard.h", "ChoiceCard.h", "PageHeader.h", "ScreenArrangement.h",
             "UserCard.h", "UserListItem.h", "PasswordControl.h",
             "TextField.h", "Note.h",
             "R5IconView.h", "AccentButton.h", "AdminLock.h",

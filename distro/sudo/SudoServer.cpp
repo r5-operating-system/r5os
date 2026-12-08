@@ -11,17 +11,24 @@
  */
 
 
+#include "BootTry.h"
+#include "EfiBootEntry.h"
 #include "SudoProtocol.h"
 
+#include <Entry.h>
+#include <FindDirectory.h>
 #include <Locker.h>
 #include <Message.h>
 #include <OS.h>
+#include <Path.h>
 #include <R5Admin.h>
 #include <R5Security.h>
+#include <Roster.h>
 #include <Server.h>
 #include <String.h>
 #include <StringList.h>
 
+#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -39,6 +46,7 @@
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <syslog.h>
+#include <time.h>
 #include <unistd.h>
 
 
@@ -52,28 +60,6 @@ static const char* const kNotAdminMessage = "Only an administrator can do this."
 
 
 namespace {
-
-
-static bool
-user_in_admin_group(const char* userName)
-{
-	if (userName == NULL || userName[0] == '\0')
-		return false;
-
-	struct group entry;
-	struct group* adminGroup = NULL;
-	char buffer[4096];
-	if (getgrnam_r("admin", &entry, buffer, sizeof(buffer), &adminGroup) != 0
-		|| adminGroup == NULL || adminGroup->gr_mem == NULL) {
-		return false;
-	}
-
-	for (int32 i = 0; adminGroup->gr_mem[i] != NULL; i++) {
-		if (strcmp(adminGroup->gr_mem[i], userName) == 0)
-			return true;
-	}
-	return false;
-}
 
 
 static bool
@@ -372,133 +358,370 @@ run_session_worker(void* cookie)
 }
 
 
-// Mirror uid/gid from source tree to target tree without following symlinks,
-// staying on targetDev. Used by Installer when launched from a non-root
-// administrator desktop.
-static void
-mirror_ownership_tree(const char* sourceRoot, const char* targetRoot,
-	const char* relative, dev_t targetDev)
-{
-	BString targetPath(targetRoot);
-	BString sourcePath(sourceRoot);
-	if (relative[0] != '\0') {
-		targetPath << '/' << relative;
-		sourcePath << '/' << relative;
-	}
+// #pragma mark - DriveSetup as root (installer audit C1)
 
-	struct stat targetStat;
-	if (lstat(targetPath.String(), &targetStat) != 0
-		|| targetStat.st_dev != targetDev) {
-		return;
-	}
 
-	struct stat sourceStat;
-	if (lstat(sourcePath.String(), &sourceStat) == 0) {
-		if (targetStat.st_uid != sourceStat.st_uid
-			|| targetStat.st_gid != sourceStat.st_gid) {
-			lchown(targetPath.String(), sourceStat.st_uid, sourceStat.st_gid);
-		}
-	}
-
-	if (!S_ISDIR(targetStat.st_mode))
-		return;
-
-	DIR* dir = opendir(targetPath.String());
-	if (dir == NULL)
-		return;
-
-	struct dirent* ent;
-	while ((ent = readdir(dir)) != NULL) {
-		if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0)
-			continue;
-		BString childRel;
-		if (relative[0] != '\0')
-			childRel.SetToFormat("%s/%s", relative, ent->d_name);
-		else
-			childRel.SetTo(ent->d_name);
-		mirror_ownership_tree(sourceRoot, targetRoot, childRel.String(),
-			targetDev);
-	}
-	closedir(dir);
-}
+/*!	Starts /boot/system/apps/DriveSetup as uid 0 (sudo_server's own uid and
+	environment). It shows on the desktop that is shown (AppServer gives a
+	uid 0 program that one), the person's own. The path is fixed: the
+	package's own copy, never one from a person's non-packaged folders.
+*/
+static const char* const kDriveSetupSignature
+	= "application/x-vnd.Haiku-DriveSetup";
 
 
 static status_t
-copy_shadow_if_missing(const char* sourceRoot, const char* targetRoot)
+start_drivesetup_as_root()
 {
-	BString srcPath;
-	srcPath.SetToFormat("%s/system/settings/etc/shadow", sourceRoot);
-	BString dstPath;
-	dstPath.SetToFormat("%s/system/settings/etc/shadow", targetRoot);
+	BPath path;
+	status_t status = find_directory(B_SYSTEM_APPS_DIRECTORY, &path);
+	if (status != B_OK)
+		return status;
+	status = path.Append("DriveSetup");
+	if (status != B_OK)
+		return status;
 
 	struct stat st;
-	if (lstat(dstPath.String(), &st) == 0) {
-		// Preserve existing shadow file on reinstall.
-		return B_OK;
+	if (lstat(path.Path(), &st) != 0)
+		return errno;
+	if (!S_ISREG(st.st_mode) || st.st_uid != 0
+		|| (st.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
+		return B_NOT_ALLOWED;
 	}
 
-	int srcFd = open(srcPath.String(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-	if (srcFd < 0)
-		return errno == ENOENT ? B_OK : errno;
+	entry_ref ref;
+	status = get_ref_for_path(path.Path(), &ref);
+	if (status != B_OK)
+		return status;
 
-	int dstFd = open(dstPath.String(),
-		O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
-	if (dstFd < 0) {
-		status_t err = errno;
-		close(srcFd);
-		return err == EEXIST ? B_OK : err;
+	// DriveSetup is B_SINGLE_LAUNCH. R5's registrar keys a single launch on
+	// the launching uid (TRoster::HandleAddApplication() looks it up with
+	// InfoFor(&ref, appUid)), so the person's own DriveSetup, which is still
+	// running while it waits for this reply, does not block a uid 0 launch.
+	// B_ALREADY_RUNNING therefore means a uid 0 DriveSetup already runs;
+	// it only counts as success when that is checked here, team by team.
+	status = be_roster->Launch(&ref);
+	if (status != B_ALREADY_RUNNING)
+		return status;
+
+	BList teams;
+	be_roster->GetAppList(kDriveSetupSignature, &teams);
+	for (int32 i = 0; i < teams.CountItems(); i++) {
+		team_id team = (team_id)(addr_t)teams.ItemAt(i);
+		team_info info;
+		if (get_team_info(team, &info) == B_OK && info.uid == 0) {
+			be_roster->ActivateApp(team);
+			return B_OK;
+		}
 	}
+	return B_ALREADY_RUNNING;
+}
 
+
+// #pragma mark - Installer account (docs/design/INSTALLER.md, step 1)
+
+
+static const char* const kInstallHome = "/boot/home";
+static const char* const kInstallUsers = "/boot/home/users";
+static const char* const kInstallUsersPrefix = "/boot/home/users/";
+
+
+// The files are opened in the etc folder of the new disk by name, through
+// a descriptor of that folder: a link anywhere on the way was refused when
+// the folder was opened (r5_admin_open_nofollow()), so a link on the new
+// disk cannot lead to the running system's account files.
+static status_t
+read_lines(int dirFd, const char* name, BStringList& lines)
+{
+	int fd = openat(dirFd, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0)
+		return errno;
+	BString text;
 	char buf[4096];
 	ssize_t n;
+	while ((n = read(fd, buf, sizeof(buf))) > 0)
+		text.Append(buf, n);
+	status_t status = n < 0 ? errno : B_OK;
+	BSecurityKit::BSecureBuffer::WipeMemory(buf, sizeof(buf));
+	close(fd);
+	if (status != B_OK)
+		return status;
+	if (!text.Split("\n", false, lines))
+		status = B_NO_MEMORY;
+	BSecurityKit::BSecureBuffer::WipeMemory(text.LockBuffer(0), text.Length());
+	text.UnlockBuffer();
+	// A final new line leaves one empty item.
+	if (lines.CountStrings() > 0
+		&& lines.StringAt(lines.CountStrings() - 1).Length() == 0)
+		lines.Remove(lines.CountStrings() - 1);
+	return status;
+}
+
+
+/*!	Writes \a lines to \a name in \a dirFd through a file beside it and a
+	rename, owned by 0:0 with \a mode.
+*/
+static status_t
+write_lines(int dirFd, const char* name, const BStringList& lines,
+	mode_t mode)
+{
+	BString temp(name);
+	temp << ".r5-installer";
+	unlinkat(dirFd, temp.String(), 0);
+	int fd = openat(dirFd, temp.String(), O_WRONLY | O_CREAT | O_EXCL
+		| O_NOFOLLOW | O_CLOEXEC, mode);
+	if (fd < 0)
+		return errno;
 	status_t status = B_OK;
-	while ((n = read(srcFd, buf, sizeof(buf))) > 0) {
+	for (int32 i = 0; status == B_OK && i < lines.CountStrings(); i++) {
+		BString line(lines.StringAt(i));
+		line << '\n';
 		ssize_t written = 0;
-		while (written < n) {
-			ssize_t w = write(dstFd, buf + written, n - written);
+		while (written < line.Length()) {
+			ssize_t w = write(fd, line.String() + written,
+				line.Length() - written);
 			if (w <= 0) {
 				status = w < 0 ? errno : B_IO_ERROR;
 				break;
 			}
 			written += w;
 		}
-		if (status != B_OK)
-			break;
+		BSecurityKit::BSecureBuffer::WipeMemory(line.LockBuffer(0),
+			line.Length());
+		line.UnlockBuffer();
 	}
-	BSecurityKit::BSecureBuffer::WipeMemory(buf, sizeof(buf));
-	fchown(dstFd, 0, 0);
-	fchmod(dstFd, 0600);
-	close(dstFd);
-	close(srcFd);
+	if (status == B_OK && fsync(fd) != 0)
+		status = errno;
+	fchown(fd, 0, 0);
+	fchmod(fd, mode);
+	close(fd);
+	if (status == B_OK && renameat(dirFd, temp.String(), dirFd, name) != 0)
+		status = errno;
+	if (status != B_OK)
+		unlinkat(dirFd, temp.String(), 0);
 	return status;
 }
 
 
 static status_t
-handle_finish_install(const char* sourceRoot, const char* targetRoot)
+install_account_in(int etcFd, const char* login, const char* realName,
+	const char* password, BString& error);
+
+
+// The password inside the request: its bytes are wiped where the message
+// keeps them, then the field goes (RemoveName() alone frees the bytes
+// without wiping them).
+static void
+remove_password(BMessage* request)
 {
-	if (sourceRoot == NULL || targetRoot == NULL
-		|| sourceRoot[0] != '/' || targetRoot[0] != '/') {
-		return B_BAD_VALUE;
-	}
-	if (strcmp(targetRoot, "/") == 0 || strcmp(targetRoot, "/boot") == 0
+	BSecurityKit::BSecureBuffer::WipeMessageField(*request, "password");
+}
+
+
+static status_t
+handle_install_account(const char* targetRoot, const char* login,
+	const char* realName, const char* password, BString& error)
+{
+	if (targetRoot == NULL || targetRoot[0] != '/'
+		|| strcmp(targetRoot, "/") == 0 || strcmp(targetRoot, "/boot") == 0
 		|| strncmp(targetRoot, "/boot/", 6) == 0) {
 		return B_NOT_ALLOWED;
 	}
-
-	struct stat srcStat;
-	struct stat dstStat;
-	if (lstat(sourceRoot, &srcStat) != 0 || !S_ISDIR(srcStat.st_mode))
+	struct stat bootStat;
+	struct stat targetStat;
+	if (lstat("/boot", &bootStat) != 0 || lstat(targetRoot, &targetStat) != 0
+		|| !S_ISDIR(targetStat.st_mode))
 		return B_ENTRY_NOT_FOUND;
-	if (lstat(targetRoot, &dstStat) != 0 || !S_ISDIR(dstStat.st_mode))
-		return B_ENTRY_NOT_FOUND;
-	if (dstStat.st_dev == srcStat.st_dev)
+	if (targetStat.st_dev == bootStat.st_dev)
 		return B_NOT_ALLOWED;
 
-	mirror_ownership_tree(sourceRoot, targetRoot, "", dstStat.st_dev);
-	return copy_shadow_if_missing(sourceRoot, targetRoot);
+	// The same rules as the installer window and Settings (libr5admin).
+	if (!r5_admin_valid_login_name(login)) {
+		error = "The username can only have small letters, digits, - and _.";
+		return B_BAD_VALUE;
+	}
+	if (!r5_admin_valid_real_name(realName)) {
+		error = "The name cannot contain a colon or a new line.";
+		return B_BAD_VALUE;
+	}
+	if (password == NULL || password[0] == '\0') {
+		error = "Please enter a password.";
+		return B_BAD_VALUE;
+	}
+
+	// No link on the way to the etc folder, and the folder is on the new
+	// disk, not on the running system.
+	int etcFd = r5_admin_open_nofollow(targetRoot, "system/settings/etc",
+		O_RDONLY | O_DIRECTORY, 0, 0);
+	if (etcFd < 0) {
+		status_t openError = errno;
+		error = "The account files of the new disk could not be found.";
+		return openError;
+	}
+	struct stat etcStat;
+	if (fstat(etcFd, &etcStat) != 0 || etcStat.st_dev != targetStat.st_dev
+		|| etcStat.st_dev == bootStat.st_dev) {
+		close(etcFd);
+		return B_NOT_ALLOWED;
+	}
+	status_t status = install_account_in(etcFd, login, realName, password,
+		error);
+	close(etcFd);
+	return status;
 }
 
+
+static status_t
+install_account_in(int etcFd, const char* login, const char* realName,
+	const char* password, BString& error)
+{
+	// passwd: the account whose home is /boot/home (is_first_home_admin()).
+	BStringList passwd;
+	status_t status = read_lines(etcFd, "passwd", passwd);
+	if (status != B_OK) {
+		error = "The account file of the new disk could not be read.";
+		return status;
+	}
+	// Installer audit H2: the people made while R5 ran from the medium
+	// (a home in /boot/home/users, the guest included) do not come to the
+	// new disk; the installer leaves their homes out as well. Their
+	// password lines and group memberships go below.
+	BStringList dropped;
+	for (int32 i = 0; i < passwd.CountStrings(); i++) {
+		BStringList fields;
+		passwd.StringAt(i).Split(":", false, fields);
+		if (fields.CountStrings() >= 7
+			&& (fields.StringAt(5) == kInstallUsers
+				|| fields.StringAt(5).StartsWith(kInstallUsersPrefix))) {
+			dropped.Add(fields.StringAt(0));
+			passwd.Remove(i--);
+		}
+	}
+	BString oldLogin;
+	int32 adminLine = -1;
+	for (int32 i = 0; i < passwd.CountStrings(); i++) {
+		BStringList fields;
+		passwd.StringAt(i).Split(":", false, fields);
+		if (fields.CountStrings() >= 7
+			&& fields.StringAt(5) == kInstallHome) {
+			adminLine = i;
+			oldLogin = fields.StringAt(0);
+			break;
+		}
+	}
+	if (adminLine < 0) {
+		error = "The new disk has no administrator account to set up.";
+		return B_ENTRY_NOT_FOUND;
+	}
+	for (int32 i = 0; i < passwd.CountStrings(); i++) {
+		BStringList fields;
+		passwd.StringAt(i).Split(":", false, fields);
+		if (i != adminLine && fields.CountStrings() > 0
+			&& fields.StringAt(0) == login) {
+			error = "That username is already used by the system.";
+			return B_FILE_EXISTS;
+		}
+	}
+	{
+		BStringList fields;
+		passwd.StringAt(adminLine).Split(":", false, fields);
+		BString line;
+		line << login << ":x:" << fields.StringAt(2) << ':'
+			<< fields.StringAt(3) << ':' << realName << ':' << kInstallHome
+			<< ':' << fields.StringAt(6);
+		passwd.Replace(adminLine, line);
+	}
+
+	// group: the memberships follow the new name.
+	BStringList group;
+	status = read_lines(etcFd, "group", group);
+	if (status != B_OK && status != ENOENT) {
+		error = "The group file of the new disk could not be read.";
+		return status;
+	}
+	for (int32 i = 0; i < group.CountStrings(); i++) {
+		BStringList fields;
+		group.StringAt(i).Split(":", false, fields);
+		if (fields.CountStrings() < 3)
+			continue;
+		BString name = fields.StringAt(0);
+		if (name == oldLogin)
+			name = login;
+		BString members;
+		if (fields.CountStrings() >= 4) {
+			BStringList list;
+			fields.StringAt(3).Split(",", false, list);
+			for (int32 j = 0; j < list.CountStrings(); j++) {
+				BString member = list.StringAt(j);
+				if (dropped.HasString(member))
+					continue;
+				if (member == oldLogin)
+					member = login;
+				if (members.Length() > 0)
+					members << ',';
+				members << member;
+			}
+		}
+		BString line;
+		line << name << ':' << fields.StringAt(1) << ':' << fields.StringAt(2)
+			<< ':' << members;
+		group.Replace(i, line);
+	}
+
+	// shadow: an Argon2id hash, as make_password_hash() in AccountAdmin.
+	BString hash;
+	status = BSecurityKit::BPasswordHash::Hash(password, hash,
+		BSecurityKit::BPasswordHash::DefaultParameters());
+	if (status != B_OK) {
+		error = "Could not encrypt the password.";
+		return status;
+	}
+	BStringList shadow;
+	status = read_lines(etcFd, "shadow", shadow);
+	if (status != B_OK && status != ENOENT) {
+		error = "The password file of the new disk could not be read.";
+		return status;
+	}
+	BString shadowLine;
+	shadowLine << login << ':' << hash << ':' << (int32)(time(NULL) / 86400)
+		<< ":0:99999:7:::";
+	bool replaced = false;
+	for (int32 i = 0; i < shadow.CountStrings(); i++) {
+		BStringList fields;
+		shadow.StringAt(i).Split(":", false, fields);
+		if (fields.CountStrings() > 0 && dropped.HasString(fields.StringAt(0))) {
+			shadow.Remove(i--);
+			continue;
+		}
+		if (fields.CountStrings() > 0 && (fields.StringAt(0) == oldLogin
+				|| fields.StringAt(0) == login)) {
+			if (replaced)
+				shadow.Remove(i--);
+			else {
+				shadow.Replace(i, shadowLine);
+				replaced = true;
+			}
+		}
+	}
+	if (!replaced)
+		shadow.Add(shadowLine);
+	BSecurityKit::BSecureBuffer::WipeMemory(hash.LockBuffer(0),
+		hash.Length());
+	hash.UnlockBuffer();
+
+	// The shadow file first: an account with a name but no password would
+	// ask for a first password again, which is safe.
+	status = write_lines(etcFd, "shadow", shadow, 0600);
+	if (status == B_OK && group.CountStrings() > 0)
+		status = write_lines(etcFd, "group", group, 0644);
+	if (status == B_OK)
+		status = write_lines(etcFd, "passwd", passwd, 0644);
+	if (status != B_OK)
+		error = "The account could not be written to the new disk.";
+	syslog(LOG_INFO, "sudo_server: installer account %s (was %s): %s", login,
+		oldLogin.String(), strerror(status));
+	return status;
+}
 
 }	// namespace
 
@@ -530,7 +753,8 @@ public:
 			close(fListenFd);
 			fListenFd = -1;
 		}
-		unlink(kSudoSocketPath);
+		if (fSocketPath.Length() > 0)
+			unlink(fSocketPath.String());
 		if (fAcceptThread >= 0) {
 			status_t dummy;
 			wait_for_thread(fAcceptThread, &dummy);
@@ -555,48 +779,23 @@ public:
 			return status;
 		}
 
-		mkdir("/boot/system/var", 0755);
-		mkdir(kSudoSocketDir, 0755);
-		chmod(kSudoSocketDir, 0755);
-		unlink(kSudoSocketPath);
-
-		fListenFd = socket(AF_UNIX, SOCK_STREAM, 0);
-		if (fListenFd < 0) {
-			syslog(LOG_ERR, "sudo_server: socket() failed: %s",
-				strerror(errno));
-			return errno;
+		// The socket only carries a sudo command's input and output. The
+		// admin port above also answers the installer's account and boot
+		// steps, so a missing socket must not take the service down: on a
+		// DVD /boot is a write_overlay that cannot hold a socket, and
+		// launch_daemon would restart sudo_server without end (8 Dec 2026).
+		char varRun[B_PATH_NAME_LENGTH];
+		if (find_directory(B_SYSTEM_VAR_DIRECTORY, -1, true, varRun,
+				sizeof(varRun)) != B_OK) {
+			strlcpy(varRun, "/boot/system/var", sizeof(varRun));
 		}
+		strlcat(varRun, "/run", sizeof(varRun));
 
-		struct sockaddr_un addr;
-		memset(&addr, 0, sizeof(addr));
-		addr.sun_family = AF_UNIX;
-		strlcpy(addr.sun_path, kSudoSocketPath, sizeof(addr.sun_path));
-		if (bind(fListenFd, reinterpret_cast<struct sockaddr*>(&addr),
-				sizeof(addr)) != 0) {
-			syslog(LOG_ERR, "sudo_server: bind(%s) failed: %s",
-				kSudoSocketPath, strerror(errno));
-			close(fListenFd);
-			fListenFd = -1;
-			return errno;
+		if (_StartSocket(varRun, false) != B_OK
+			&& _StartSocket(kSudoRuntimeSocketDir, true) != B_OK) {
+			syslog(LOG_ERR, "sudo_server: no socket; the sudo command is "
+				"not available, the admin port stays up");
 		}
-		chmod(kSudoSocketPath, 0666);
-
-		if (listen(fListenFd, 16) != 0) {
-			syslog(LOG_ERR, "sudo_server: listen() failed: %s",
-				strerror(errno));
-			close(fListenFd);
-			fListenFd = -1;
-			return errno;
-		}
-
-		fAcceptThread = spawn_thread(_AcceptLoop, "sudo socket accept",
-			B_NORMAL_PRIORITY, this);
-		if (fAcceptThread < 0) {
-			close(fListenFd);
-			fListenFd = -1;
-			return fAcceptThread;
-		}
-		resume_thread(fAcceptThread);
 
 		syslog(LOG_INFO, "sudo_server: ready");
 		return B_OK;
@@ -619,22 +818,131 @@ private:
 	void _HandleAdmin(BMessage* request, const r5_admin_sender& sender,
 		BMessage* reply)
 	{
-		if (request->what == kMsgSudoFinishInstall) {
-			// The administrator prompt (2 Dec 2026): uid 0 or a Yes.
-			if (!r5_admin_sender_elevated(sender)) {
+		if (request->what == kMsgSudoInstallAccount) {
+			// The installer runs only as uid 0, from the welcome screen of
+			// the installation media (WorkerThread::_PerformR5Install()
+			// refuses any other uid), so only uid 0 may ask; an elevated
+			// administrator of a desktop is not the installer.
+			if (sender.uid != 0) {
+				remove_password(request);
 				reply->AddInt32("status", B_NOT_ALLOWED);
 				reply->AddString("error",
-					"Only an administrator can install R5 Operating System.");
+					"Only the installer can install R5 Operating System.");
 				return;
 			}
-			const char* source = request->GetString("source", NULL);
-			const char* target = request->GetString("target", NULL);
-			status_t status = handle_finish_install(source, target);
+			BString password(request->GetString("password", ""));
+			remove_password(request);
+			BString error;
+			status_t status = handle_install_account(
+				request->GetString("target", NULL),
+				request->GetString("login", NULL),
+				request->GetString("name", NULL), password.String(), error);
+			BSecurityKit::BSecureBuffer::WipeMemory(password.LockBuffer(0),
+				password.Length());
+			password.UnlockBuffer();
+			reply->AddInt32("status", status);
+			if (error.Length() > 0)
+				reply->AddString("error", error);
+			return;
+		}
+
+		if (request->what == kMsgSudoEfiAddBootEntry
+			|| request->what == kMsgSudoEfiAddExtraBootEntry
+			|| request->what == kMsgSudoEfiSetBootNext) {
+			// The firmware's boot list (7 Dec 2026): uid 0 only, like the
+			// account above. The installer runs as root; a Yes from the
+			// administrator prompt is for a settings change, not for what
+			// the firmware starts before R5 (installer audit M1). The
+			// efi_vars driver itself also refuses every other uid.
+			if (sender.uid != 0) {
+				reply->AddInt32("status", B_NOT_ALLOWED);
+				reply->AddString("error",
+					"Only the installer can change the firmware's start menu.");
+				return;
+			}
+			status_t status;
+			if (request->what == kMsgSudoEfiAddBootEntry) {
+				uint16 number = 0;
+				status = efi_add_boot_entry(
+					request->GetString("partition", NULL),
+					request->GetString("loader", NULL), &number);
+				if (status == B_OK)
+					reply->AddInt32("number", number);
+			} else if (request->what == kMsgSudoEfiAddExtraBootEntry) {
+				uint16 number = 0;
+				status = efi_add_extra_boot_entry(
+					request->GetString("partition", NULL),
+					request->GetString("loader", NULL),
+					request->GetString("description", NULL), &number);
+				if (status == B_OK)
+					reply->AddInt32("number", number);
+			} else {
+				int32 number = request->GetInt32("number", -1);
+				status = number >= 0 && number <= 0xffff
+					? efi_set_boot_next((uint16)number) : B_BAD_VALUE;
+			}
+			reply->AddInt32("status", status);
+			return;
+		}
+
+		if (request->what == kMsgSudoBootTryRead
+			|| request->what == kMsgSudoBootTryArm
+			|| request->what == kMsgSudoBootTryConfirm) {
+			// The boot counter (docs/BOOT-TRY.md, 8 Dec 2026): uid 0 only,
+			// like the firmware's start menu above. It decides which build
+			// the loader starts.
+			if (sender.uid != 0) {
+				reply->AddInt32("status", B_NOT_ALLOWED);
+				return;
+			}
+			status_t status;
+			if (request->what == kMsgSudoBootTryRead) {
+				r5_boot_try bootTry;
+				status = boot_try_read(bootTry);
+				if (status == B_OK) {
+					reply->AddInt32("mode", bootTry.mode);
+					reply->AddInt32("tries left", bootTry.tries_left);
+					reply->AddInt32("failed starts", bootTry.failed_starts);
+					reply->AddString("fallback state",
+						bootTry.fallback_state);
+				}
+			} else if (request->what == kMsgSudoBootTryArm) {
+				status = boot_try_arm(
+					request->GetString("fallback state", NULL));
+			} else {
+				status = boot_try_confirm(
+					request->GetBool("newest", false));
+			}
+			reply->AddInt32("status", status);
+			return;
+		}
+
+		if (request->what == kMsgSudoStartDriveSetup) {
+			// Installer audit C1 (8 Dec 2026): the kernel lets only root
+			// change disks and partitions. A person's DriveSetup asks the
+			// administrator prompt first; with that Yes (or as uid 0) it
+			// may have DriveSetup started again as root. Only this one
+			// program, from the system's own apps folder, so the Yes cannot
+			// start anything else as root.
+			if (!r5_admin_sender_elevated(sender)) {
+				syslog(LOG_AUTH | LOG_WARNING,
+					"sudo_server: DriveSetup as root refused for uid %d",
+					(int)sender.uid);
+				reply->AddInt32("status", B_NOT_ALLOWED);
+				reply->AddString("error",
+					"An administrator has to allow this first.");
+				return;
+			}
+			status_t status = start_drivesetup_as_root();
+			syslog(LOG_AUTH | LOG_INFO,
+				"sudo_server: DriveSetup as root for uid %d: %s",
+				(int)sender.uid, strerror(status));
 			reply->AddInt32("status", status);
 			return;
 		}
 
 		if (request->what != kMsgSudoCheck && request->what != kMsgSudoRun) {
+			remove_password(request);
 			reply->AddInt32("status", B_BAD_VALUE);
 			return;
 		}
@@ -655,7 +963,7 @@ private:
 			if (getpwuid_r(sender.uid, &entry, buf, sizeof(buf), &pwd) == 0
 				&& pwd != NULL && pwd->pw_name != NULL) {
 				callerName = pwd->pw_name;
-				allowed = user_in_admin_group(callerName.String());
+				allowed = r5_admin_in_admin_group(callerName.String());
 			}
 		}
 
@@ -675,7 +983,7 @@ private:
 		request->FindString("password", &password);
 		BString passwordCopy(password != NULL ? password : "");
 		// Wipe password from request immediately.
-		request->RemoveName("password");
+		remove_password(request);
 
 		const char* cmdName = request->GetString("argv", 0,
 			request->GetBool("loginShell", false) ? "-i"
@@ -718,6 +1026,13 @@ private:
 			syslog(LOG_AUTH | LOG_INFO, "sudo: validated uid %d (%s)",
 				(int)sender.uid, callerName.String());
 			reply->AddInt32("status", B_OK);
+			return;
+		}
+
+		if (fListenFd < 0) {
+			reply->AddInt32("status", B_NOT_SUPPORTED);
+			reply->AddString("error", "sudo_server has no socket on this "
+				"system (see the syslog)");
 			return;
 		}
 
@@ -769,7 +1084,7 @@ private:
 
 		reply->AddInt32("status", B_OK);
 		reply->AddData("token", B_RAW_TYPE, tokenCopy, kSudoTokenSize);
-		reply->AddString("socket", kSudoSocketPath);
+		reply->AddString("socket", fSocketPath.String());
 		BSecurityKit::BSecureBuffer::WipeMemory(tokenCopy, sizeof(tokenCopy));
 	}
 
@@ -810,6 +1125,81 @@ private:
 		}
 		fSessionsLock.Unlock();
 		return NULL;
+	}
+
+	// Makes the listening socket in directory, and starts the accept
+	// thread. A runtime directory must be a folder of uid 0 on the root
+	// file system ("/"), which lives in memory and is never read-only.
+	status_t _StartSocket(const char* directory, bool runtimeDirectory)
+	{
+		BString path(directory);
+		path << "/" << kSudoSocketName;
+
+		mkdir(directory, 0755);
+		struct stat dirStat;
+		if (lstat(directory, &dirStat) != 0 || !S_ISDIR(dirStat.st_mode)) {
+			syslog(LOG_ERR, "sudo_server: %s is not a folder", directory);
+			return B_ERROR;
+		}
+		if (runtimeDirectory) {
+			struct stat rootStat;
+			if (stat("/", &rootStat) != 0 || dirStat.st_dev != rootStat.st_dev
+				|| dirStat.st_uid != 0) {
+				syslog(LOG_ERR, "sudo_server: %s is not a root-owned folder "
+					"in memory", directory);
+				return B_ERROR;
+			}
+		}
+		chmod(directory, 0755);
+		unlink(path.String());
+
+		int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+		if (fd < 0) {
+			status_t error = errno;
+			syslog(LOG_ERR, "sudo_server: socket() failed: %s",
+				strerror(error));
+			return error;
+		}
+
+		struct sockaddr_un addr;
+		memset(&addr, 0, sizeof(addr));
+		addr.sun_family = AF_UNIX;
+		strlcpy(addr.sun_path, path.String(), sizeof(addr.sun_path));
+		if (bind(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr))
+				!= 0) {
+			status_t error = errno;
+			syslog(LOG_ERR, "sudo_server: bind(%s) failed: %s",
+				path.String(), strerror(error));
+			close(fd);
+			return error;
+		}
+		chmod(path.String(), 0666);
+
+		if (listen(fd, 16) != 0) {
+			status_t error = errno;
+			syslog(LOG_ERR, "sudo_server: listen() failed: %s",
+				strerror(error));
+			close(fd);
+			unlink(path.String());
+			return error;
+		}
+
+		fListenFd = fd;
+		fSocketPath = path;
+		fAcceptThread = spawn_thread(_AcceptLoop, "sudo socket accept",
+			B_NORMAL_PRIORITY, this);
+		if (fAcceptThread < 0) {
+			status_t error = fAcceptThread;
+			fAcceptThread = -1;
+			close(fListenFd);
+			fListenFd = -1;
+			unlink(path.String());
+			fSocketPath = "";
+			return error;
+		}
+		resume_thread(fAcceptThread);
+		syslog(LOG_INFO, "sudo_server: socket %s", path.String());
+		return B_OK;
 	}
 
 	static status_t _AcceptLoop(void* cookie)
@@ -913,6 +1303,7 @@ private:
 
 	port_id			fAdminPort;
 	int				fListenFd;
+	BString			fSocketPath;
 	thread_id		fAcceptThread;
 	BLocker			fSessionsLock;
 	PendingSession*	fSessions;

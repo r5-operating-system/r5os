@@ -27,6 +27,7 @@
 #include <R5Icons.h>
 #include <ScrollView.h>
 #include <SeparatorView.h>
+#include <StringForSize.h>
 #include <StringList.h>
 #include <StringView.h>
 #include <TabView.h>
@@ -88,14 +89,8 @@ read_only_text(const char* name)
 static BString
 size_text(off_t size)
 {
-	BString text;
-	if (size < 1024)
-		text.SetToFormat(B_TRANSLATE("%lld bytes"), (long long)size);
-	else if (size < 1024 * 1024)
-		text.SetToFormat(B_TRANSLATE("%.1f KiB"), size / 1024.0);
-	else
-		text.SetToFormat(B_TRANSLATE("%.1f MiB"), size / (1024.0 * 1024.0));
-	return text;
+	char buffer[64];
+	return BString(string_for_size((double)size, buffer, sizeof(buffer)));
 }
 
 

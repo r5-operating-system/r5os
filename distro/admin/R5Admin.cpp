@@ -8,15 +8,25 @@
 
 #include <R5Admin.h>
 
+#include <SudoProtocol.h>
+#include <r5_devfs_defs.h>
+#include <syscalls.h>
+
+#include <Drivers.h>
 #include <InterfaceDefs.h>
 #include <Invoker.h>
 #include <MessageFilter.h>
 #include <R5Security.h>
 #include <StorageDefs.h>
 #include <String.h>
+#include <StringList.h>
+#include <TypeConstants.h>
+#include <fs_attr.h>
 #include <View.h>
 #include <Window.h>
 
+#include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -48,6 +58,25 @@ wipe_memory(void* data, size_t size)
 	volatile uint8* p = static_cast<volatile uint8*>(data);
 	for (size_t i = 0; i < size; i++)
 		p[i] = 0;
+}
+
+
+// Every value of a request where the message keeps it: a request may hold
+// a password or a derived key, and a BMessage frees its data without
+// wiping it.
+void
+wipe_message(BMessage& message)
+{
+	// Each field is wiped and removed (libr5security), so the first field
+	// is always the next one.
+	char* name;
+	type_code type;
+	int32 count;
+	while (message.GetInfo(B_ANY_TYPE, 0, &name, &type, &count) == B_OK) {
+		BString field(name);
+		BSecurityKit::BSecureBuffer::WipeMessageField(message,
+			field.String());
+	}
 }
 
 
@@ -153,6 +182,8 @@ read_requests(void* data)
 
 		BMessage reply(B_REPLY);
 		port->handler(&request, sender, &reply, port->cookie);
+		// What the handler left in the request is wiped before it goes.
+		wipe_message(request);
 		answer(replyPort, sender.team, reply);
 	}
 	return B_OK;
@@ -259,6 +290,19 @@ r5_admin_send(const BMessenger& service, BMessage* request, BMessage* reply,
 	if (port < 0 || get_port_info(port, &info) != B_OK
 		|| info.team != service.Team())
 		return B_BAD_PORT_ID;
+	// Installer audit M2: the services that take admin requests run as uid
+	// 0 (Login, sudo_server, app_server, the servers of the system launch
+	// file). A program of any account could register a service's
+	// signature while the service is not running, and then receive the
+	// next request, a password included. So a caller that is not root
+	// talks only to a uid 0 team. Root may still address a team of any
+	// account (Login, to the programs of a session).
+	if (geteuid() != 0) {
+		team_info serviceTeam;
+		if (get_team_info(service.Team(), &serviceTeam) != B_OK
+			|| serviceTeam.uid != 0)
+			return B_NOT_ALLOWED;
+	}
 
 	port_id replyPort = create_port(1, "r5 admin reply");
 	if (replyPort < 0)
@@ -271,6 +315,7 @@ r5_admin_send(const BMessenger& service, BMessage* request, BMessage* reply,
 	char* buffer = size > 0 && size <= kMaxRequest
 		? (char*)malloc(size) : NULL;
 	if (buffer == NULL) {
+		wipe_message(copy);
 		delete_port(replyPort);
 		return size > kMaxRequest ? B_BAD_VALUE : B_NO_MEMORY;
 	}
@@ -279,9 +324,11 @@ r5_admin_send(const BMessenger& service, BMessage* request, BMessage* reply,
 		status = write_port_etc(port, kRequestCode, buffer, size,
 			B_RELATIVE_TIMEOUT, timeout);
 	}
-	// The request may hold a password or derived key: wipe before freeing.
+	// The request may hold a password or derived key: wipe before freeing,
+	// the flattened buffer and the copy alike.
 	wipe_memory(buffer, size);
 	free(buffer);
+	wipe_message(copy);
 	if (status != B_OK) {
 		delete_port(replyPort);
 		return status;
@@ -312,6 +359,9 @@ r5_admin_send(const BMessenger& service, BMessage* request, BMessage* reply,
 }
 
 
+static bool team_in_grant_file(team_id team);
+
+
 bool
 r5_admin_sender_allowed(const r5_admin_sender& sender)
 {
@@ -320,29 +370,16 @@ r5_admin_sender_allowed(const r5_admin_sender& sender)
 	if (sender.uid == 0)
 		return true;
 
-	struct passwd* account = getpwuid(sender.uid);
-	struct group* admin = getgrnam("admin");
-	if (account != NULL && account->pw_name != NULL && admin != NULL
-		&& admin->gr_mem != NULL) {
-		for (int32 i = 0; admin->gr_mem[i] != NULL; i++) {
-			if (strcmp(admin->gr_mem[i], account->pw_name) == 0)
-				return true;
-		}
+	struct passwd entry;
+	struct passwd* account = NULL;
+	char buffer[1024];
+	if (getpwuid_r(sender.uid, &entry, buffer, sizeof(buffer), &account) == 0
+		&& account != NULL && r5_admin_in_admin_group(account->pw_name)) {
+		return true;
 	}
 
-	FILE* grants = fopen("/boot/system/settings/r5-machine-unlock", "r");
-	if (grants == NULL)
-		return false;
-	bool granted = false;
-	long grantTeam;
-	long long until;
-	time_t now = time(NULL);
-	while (!granted
-		&& fscanf(grants, " team %ld until %lld", &grantTeam, &until) == 2) {
-		granted = grantTeam == (long)sender.team && until > (long long)now;
-	}
-	fclose(grants);
-	return granted;
+	// The grant file only when it is Login's (installer audit M2).
+	return team_in_grant_file(sender.team);
 }
 
 
@@ -706,18 +743,7 @@ BAdminRequest::Go(BInvoker* invoker)
 // #pragma mark - password verification and forged-input filter (2 Dec 2026)
 
 
-static const char* const kLiveMediumPath
-	= "/boot/system/settings/r5-live-medium";
 static const bigtime_t kWrongPasswordDelay = 1000000LL;
-
-
-static bool
-admin_is_live_medium()
-{
-	struct stat st;
-	return lstat(kLiveMediumPath, &st) == 0 && S_ISREG(st.st_mode)
-		&& st.st_uid == 0 && (st.st_mode & (S_IWGRP | S_IWOTH)) == 0;
-}
 
 
 static bool
@@ -743,7 +769,7 @@ verify_password_once(const char* userName, const char* password)
 		char spBuf[4096];
 		if (getspnam_r(userName, &spEntry, spBuf, sizeof(spBuf), &sp) != 0
 			|| sp == NULL) {
-			return admin_is_live_medium() && password[0] == '\0';
+			return r5_is_live_medium() && password[0] == '\0';
 		}
 		if (sp->sp_pwdp != NULL)
 			required.SetTo(sp->sp_pwdp);
@@ -752,7 +778,7 @@ verify_password_once(const char* userName, const char* password)
 	}
 
 	if (required.Length() == 0)
-		return admin_is_live_medium() && password[0] == '\0';
+		return r5_is_live_medium() && password[0] == '\0';
 
 	// Locked account ('!' or '*').
 	if (required.ByteAt(0) == '!' || required.ByteAt(0) == '*')
@@ -863,4 +889,431 @@ r5_admin_new_input_filter()
 {
 	return new(std::nothrow) BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE,
 		r5_admin_input_filter);
+}
+
+
+// #pragma mark - signed-in sessions (7 Dec 2026)
+
+
+static const char* const kActiveSessionPath
+	= "/boot/system/settings/r5-desktop-session";
+static const char* const kSessionsListPath
+	= "/boot/system/settings/r5-desktop-sessions";
+// One login name per line; a longer file is not Login's.
+static const off_t kSessionFileLimit = 64 * 1024;
+
+
+/*!	Reads a session file that Login (uid 0) wrote: a regular file owned by
+	uid 0 that group and others cannot write, opened without following a
+	link. B_ENTRY_NOT_FOUND when it is not there, B_NOT_ALLOWED when it is
+	not safe to trust.
+*/
+static status_t
+read_session_file(const char* path, BString& text)
+{
+	text = "";
+	int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0)
+		return errno == ENOENT ? B_ENTRY_NOT_FOUND : B_NOT_ALLOWED;
+	struct stat st;
+	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != 0
+		|| (st.st_mode & (S_IWGRP | S_IWOTH)) != 0
+		|| st.st_size > kSessionFileLimit) {
+		close(fd);
+		return B_NOT_ALLOWED;
+	}
+	char buffer[1024];
+	ssize_t bytes;
+	while ((bytes = read(fd, buffer, sizeof(buffer))) > 0)
+		text.Append(buffer, bytes);
+	close(fd);
+	return bytes < 0 ? B_IO_ERROR : B_OK;
+}
+
+
+static void
+split_session_lines(const BString& text, BStringList& logins)
+{
+	BStringList lines;
+	text.Split("\n", false, lines);
+	for (int32 i = 0; i < lines.CountStrings(); i++) {
+		BString line = lines.StringAt(i);
+		int32 length = line.Length();
+		while (length > 0 && (line[length - 1] == '\r'
+				|| line[length - 1] == ' ' || line[length - 1] == '\t'))
+			length--;
+		line.Truncate(length);
+		if (line.Length() > 0 && !logins.HasString(line))
+			logins.Add(line);
+	}
+}
+
+
+status_t
+r5_admin_active_session(BString& login)
+{
+	login = "";
+	BString text;
+	status_t status = read_session_file(kActiveSessionPath, text);
+	if (status != B_OK)
+		return status;
+	// only the first line counts, as Login writes it
+	int32 end = text.FindFirst('\n');
+	if (end >= 0)
+		text.Truncate(end);
+	BStringList first;
+	split_session_lines(text, first);
+	if (first.CountStrings() == 0)
+		return B_ENTRY_NOT_FOUND;
+	login = first.StringAt(0);
+	return B_OK;
+}
+
+
+int32
+r5_admin_signed_in_sessions(BStringList& logins)
+{
+	logins.MakeEmpty();
+	BString text;
+	if (read_session_file(kSessionsListPath, text) != B_OK)
+		return 0;
+	split_session_lines(text, logins);
+	return logins.CountStrings();
+}
+
+
+// #pragma mark - replace a file (7 Dec 2026)
+
+
+status_t
+r5_admin_replace_file(const char* path, const void* data, size_t size,
+	mode_t mode, uid_t uid, gid_t gid, const char* mimeType)
+{
+	if (path == NULL || path[0] != '/' || (data == NULL && size != 0))
+		return B_BAD_VALUE;
+
+	BString temp(path);
+	temp.Append(".tmp");
+	if (temp.Length() >= B_PATH_NAME_LENGTH)
+		return B_NAME_TOO_LONG;
+
+	// A leftover from a crash goes first; O_EXCL then makes sure the file
+	// written is a new one, never a link someone put there.
+	unlink(temp.String());
+	int fd = open(temp.String(),
+		O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode & 0777);
+	if (fd < 0)
+		return errno;
+
+	status_t status = B_OK;
+	size_t written = 0;
+	while (written < size) {
+		ssize_t bytes = write(fd, static_cast<const uint8*>(data) + written,
+			size - written);
+		if (bytes < 0 && errno == EINTR)
+			continue;
+		if (bytes <= 0) {
+			status = bytes < 0 ? errno : B_IO_ERROR;
+			break;
+		}
+		written += bytes;
+	}
+	// owner and mode on the open file: the umask does not count
+	if (status == B_OK)
+		status = r5_admin_set_owner(fd, uid, gid, mode);
+	// the type before the name: the file never shows up without it
+	if (status == B_OK && mimeType != NULL) {
+		ssize_t bytes = fs_write_attr(fd, "BEOS:TYPE", B_MIME_STRING_TYPE, 0,
+			mimeType, strlen(mimeType) + 1);
+		if (bytes < 0)
+			status = bytes;
+	}
+	if (status == B_OK && fsync(fd) != 0)
+		status = errno;
+	if (close(fd) != 0 && status == B_OK)
+		status = errno;
+	if (status == B_OK && rename(temp.String(), path) != 0)
+		status = errno;
+	if (status != B_OK)
+		unlink(temp.String());
+	return status;
+}
+
+
+// #pragma mark - group "admin" (7 Dec 2026)
+
+
+bool
+r5_admin_in_admin_group(const char* login)
+{
+	if (login == NULL || login[0] == '\0')
+		return false;
+
+	struct group entry;
+	struct group* admin = NULL;
+	char buffer[4096];
+	if (getgrnam_r("admin", &entry, buffer, sizeof(buffer), &admin) != 0
+		|| admin == NULL || admin->gr_mem == NULL) {
+		return false;
+	}
+	for (int32 i = 0; admin->gr_mem[i] != NULL; i++) {
+		if (strcmp(admin->gr_mem[i], login) == 0)
+			return true;
+	}
+	return false;
+}
+
+
+// #pragma mark - Login names
+
+
+bool
+r5_admin_valid_login_name(const char* name)
+{
+	return r5_admin_check_login_name(name) == B_OK;
+}
+
+
+status_t
+r5_admin_suggest_login_name(const char* realName, char* name, size_t size)
+{
+	if (name == NULL || size == 0)
+		return B_BAD_VALUE;
+	name[0] = '\0';
+	if (realName == NULL)
+		return B_BAD_VALUE;
+	size_t length = 0;
+	size_t limit = size - 1 < 24 ? size - 1 : 24;
+	for (const char* c = realName; *c != '\0' && length < limit; c++) {
+		unsigned char ch = (unsigned char)*c;
+		if (isspace(ch)) {
+			if (length > 0)
+				break;
+			continue;
+		}
+		if (ch >= 0x80)
+			continue;
+		if (isalpha(ch))
+			name[length++] = (char)tolower(ch);
+		else if (isdigit(ch) && length > 0)
+			name[length++] = (char)ch;
+	}
+	name[length] = '\0';
+	return length > 0 ? B_OK : B_BAD_VALUE;
+}
+
+
+bool
+r5_admin_valid_real_name(const char* realName)
+{
+	if (realName == NULL || strlen(realName) > 80)
+		return false;
+	return strchr(realName, ':') == NULL && strchr(realName, '\n') == NULL
+		&& strchr(realName, '\r') == NULL;
+}
+
+
+status_t
+r5_admin_check_login_name(const char* name)
+{
+	if (name == NULL || name[0] == '\0' || strlen(name) > 31)
+		return B_BAD_VALUE;
+	if (!islower((unsigned char)name[0]) && name[0] != '_')
+		return B_BAD_VALUE;
+	for (const char* c = name; *c != '\0'; c++) {
+		unsigned char ch = (unsigned char)*c;
+		if (!(ch < 0x80 && (islower(ch) || isdigit(ch))) && ch != '_'
+			&& ch != '-')
+			return B_BAD_VALUE;
+	}
+	// The union of the lists the installer, sudo_server, Settings and Sign in
+	// had before (lead review, 7 Dec 2026): "admin" is the group of the
+	// administrators and "user" the administrator of the image.
+	static const char* const kReserved[] = { "root", "sshd", "ftp",
+		"nobody", "guest", "shared", "admin", "user" };
+	for (size_t i = 0; i < sizeof(kReserved) / sizeof(kReserved[0]); i++) {
+		if (strcmp(name, kReserved[i]) == 0)
+			return B_NAME_IN_USE;
+	}
+	return B_OK;
+}
+
+
+// #pragma mark - firmware boot entry (7 Dec 2026)
+
+
+static const bigtime_t kEfiTimeout = 60000000;
+	// a write to the firmware's flash can be slow
+
+
+static status_t
+efi_request(BMessage& request, BMessage& reply)
+{
+	status_t status = r5_admin_send(BMessenger(kSudoServerSignature),
+		&request, &reply, kEfiTimeout);
+	if (status != B_OK)
+		return status;
+	return reply.GetInt32("status", B_ERROR);
+}
+
+
+status_t
+r5_efi_add_boot_entry(const char* partitionPath, const char* loaderPath,
+	uint16* _number)
+{
+	if (partitionPath == NULL || _number == NULL)
+		return B_BAD_VALUE;
+	if (loaderPath == NULL)
+		loaderPath = "\\EFI\\BOOT\\BOOTX64.EFI";
+
+	BMessage request(kMsgSudoEfiAddBootEntry);
+	request.AddString("partition", partitionPath);
+	request.AddString("loader", loaderPath);
+	BMessage reply;
+	status_t status = efi_request(request, reply);
+	if (status != B_OK)
+		return status;
+
+	int32 number = reply.GetInt32("number", -1);
+	if (number < 0 || number > 0xffff)
+		return B_ERROR;
+	*_number = (uint16)number;
+	return B_OK;
+}
+
+
+status_t
+r5_efi_set_boot_next(uint16 number)
+{
+	BMessage request(kMsgSudoEfiSetBootNext);
+	request.AddInt32("number", number);
+	BMessage reply;
+	return efi_request(request, reply);
+}
+
+
+bool
+r5_is_live_medium()
+{
+	// The image writes this file; the installer leaves it out
+	// (WorkerThread's fIgnorePaths), so an installed R5 does not have it.
+	struct stat st;
+	return lstat("/boot/system/settings/r5-live-medium", &st) == 0
+		&& S_ISREG(st.st_mode) && st.st_uid == 0
+		&& (st.st_mode & (S_IWGRP | S_IWOTH)) == 0;
+}
+
+
+// #pragma mark - seat devices for the shown person (8 Dec 2026)
+
+
+static int32
+assign_optical_drives_in(const char* directory, uid_t uid, gid_t gid,
+	int32 depth)
+{
+	if (depth > 8)
+		return 0;
+
+	DIR* dir = opendir(directory);
+	if (dir == NULL)
+		return 0;
+
+	int32 count = 0;
+	while (struct dirent* entry = readdir(dir)) {
+		if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
+			continue;
+
+		BString path(directory);
+		path << '/' << entry->d_name;
+
+		struct stat st;
+		if (lstat(path.String(), &st) != 0)
+			continue;
+		if (S_ISDIR(st.st_mode)) {
+			count += assign_optical_drives_in(path.String(), uid, gid,
+				depth + 1);
+			continue;
+		}
+		if (!S_ISCHR(st.st_mode) || strcmp(entry->d_name, "raw") != 0)
+			continue;
+
+		int fd = open(path.String(), O_RDONLY | O_CLOEXEC);
+		if (fd < 0)
+			continue;
+
+		device_geometry geometry;
+		memset(&geometry, 0, sizeof(geometry));
+		status_t status = ioctl(fd, B_GET_GEOMETRY, &geometry,
+			sizeof(geometry));
+		if (status == B_DEV_MEDIA_CHANGED) {
+			status = ioctl(fd, B_GET_GEOMETRY, &geometry,
+				sizeof(geometry));
+		}
+		if (status == B_OK && geometry.device_type == B_CD) {
+			if (fchown(fd, uid, gid) == 0 && fchmod(fd, 0600) == 0)
+				count++;
+		}
+		close(fd);
+	}
+	closedir(dir);
+	return count;
+}
+
+
+int32
+r5_admin_assign_seat_devices()
+{
+	if (geteuid() != 0)
+		return B_PERMISSION_DENIED;
+
+	uid_t uid = 0;
+	gid_t gid = 0;
+	BString login;
+	if (r5_admin_active_session(login) == B_OK) {
+		struct passwd entry;
+		struct passwd* pwd = NULL;
+		char buffer[2048];
+		if (getpwnam_r(login.String(), &entry, buffer, sizeof(buffer), &pwd)
+				== 0 && pwd != NULL && pwd->pw_uid != 0) {
+			uid = pwd->pw_uid;
+			gid = pwd->pw_gid;
+		}
+	}
+
+	r5_devfs_seat_owner owner = { uid, gid };
+	status_t status = _kern_generic_syscall(R5_DEVFS_SYSCALLS,
+		R5_DEVFS_SET_SEAT_OWNER, &owner, sizeof(owner));
+	if (status != B_OK)
+		return status;
+
+	return assign_optical_drives_in("/dev/disk", uid, gid, 0);
+}
+
+
+// #pragma mark - extra firmware boot entry (8 Dec 2026)
+
+
+status_t
+r5_efi_add_extra_boot_entry(const char* partitionPath, const char* loaderPath,
+	const char* description, uint16* _number)
+{
+	if (partitionPath == NULL || loaderPath == NULL || description == NULL
+		|| _number == NULL) {
+		return B_BAD_VALUE;
+	}
+
+	BMessage request(kMsgSudoEfiAddExtraBootEntry);
+	request.AddString("partition", partitionPath);
+	request.AddString("loader", loaderPath);
+	request.AddString("description", description);
+	BMessage reply;
+	status_t status = efi_request(request, reply);
+	if (status != B_OK)
+		return status;
+
+	int32 number = reply.GetInt32("number", -1);
+	if (number < 0 || number > 0xffff)
+		return B_ERROR;
+	*_number = (uint16)number;
+	return B_OK;
 }

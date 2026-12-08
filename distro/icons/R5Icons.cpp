@@ -846,6 +846,21 @@ glyph_paint(BView* view, r5_glyph which, BRect frame, float factor)
 			glyph_box(view, space, 9.5f, 9.5f, 20.5f, 20.5f);
 			break;
 
+		case R5_GLYPH_KEYBOARD:
+			// The installer mockup's keyboard (20 by 14) on the 24 grid:
+			// the body, two rows of four keys and the space bar.
+			glyph_pen(view, space, 1.6f);
+			glyph_box(view, space, 2.75f, 5.75f, 21.25f, 18.25f);
+			for (int32 row = 0; row < 2; row++) {
+				float y = row == 0 ? 9.5f : 12.5f;
+				for (int32 key = 0; key < 4; key++) {
+					float x = 6 + key * 3.5f;
+					glyph_line(view, space, x, y, x + 1, y);
+				}
+			}
+			glyph_line(view, space, 8, 15.3f, 16, 15.3f);
+			break;
+
 		default:
 			break;
 	}
@@ -902,7 +917,7 @@ static BBitmap*
 glyph_render(r5_glyph which, BRect paint, BRect bounds, rgb_color color)
 {
 	// The last glyph of enum r5_glyph; update it with every new glyph.
-	if (which < R5_GLYPH_POWER || which > R5_GLYPH_PREVIEW)
+	if (which < R5_GLYPH_POWER || which > R5_GLYPH_KEYBOARD)
 		return NULL;
 
 	int32 width = bounds.IntegerWidth() + 1;

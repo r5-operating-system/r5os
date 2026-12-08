@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+#
+# Late image script for the installation medium only (@r5-anyboot, the
+# stick image r5-os-anyboot.iso). distro/UserBuildConfig adds it to
+# HAIKU_IMAGE_LATE_USER_SCRIPTS for that profile alone, after r5_late_image.
+#
+# Accounts step 5 (docs/MULTIUSER.md, "Try R5 and an installed R5"). This
+# file marks the image as the live medium ("Try R5"): the welcome screen at
+# every start, an account without a password, a key store in memory only
+# (r5_is_live_medium() in libr5admin). The Installer does not copy it
+# (distro/rest/src/apps/installer/WorkerThread.cpp), so an installed R5
+# asks for a password before its first desktop.
+#
+# Installer audit H1 (8 Dec 2026): the raw image (@r5-raw, QEMU and
+# VirtualBox) and the VMware image no longer get it. They start like an
+# installed R5: the language screen once, then Sign in, which asks the
+# administrator "user" for a first password. A QEMU test that needs Try R5
+# plants this file in its own copy of the image (scripts/r5_try_image.py).
+
+echo "R5: marking the image as the live medium"
+r5LiveMarker="$(mktemp)"
+printf '%s\n' "This R5 runs from its install medium (Try R5)." \
+	"The Installer does not copy this file." > "$r5LiveMarker"
+$cp "${sPrefix}$r5LiveMarker" "${tPrefix}system/settings/r5-live-medium"
+rm -f "$r5LiveMarker"

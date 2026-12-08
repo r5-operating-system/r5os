@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+# The libarchive add-ons of the Archive Kit (R5Archive.h, #4973 to #4976):
+# tar (with tar.gz, tar.bz2, tar.xz and tar.zst), 7z, rar and cab. Each
+# links libarchive.so (BSD-2-Clause, the R5 package from
+# distro/libarchive) and the part they share, LibArchiveAddOn.cpp, as a
+# static library. They go in add-ons/ArchiveReaders, in the package
+# archive_formats (build/jam/packages/ArchiveFormats). scripts/
+# apply-archive.py copies this folder to src/add-ons/archive/libarchive.
+SubDir HAIKU_TOP src add-ons archive libarchive ;
+
+SubDirHdrs [ FDirName $(HAIKU_TOP) src libs r5archive ] ;
+
+UseBuildFeatureHeaders libarchive ;
+
+local sources = LibArchiveAddOn.cpp TarArchive.cpp SevenZipArchive.cpp
+	RarArchive.cpp CabArchive.cpp ;
+Includes [ FGristFiles $(sources) ]
+	: [ BuildFeatureAttribute libarchive : headers ] ;
+
+StaticLibrary libr5archive_libarchive.a :
+	LibArchiveAddOn.cpp
+	;
+
+local addOn ;
+for addOn in TarArchive SevenZipArchive RarArchive CabArchive {
+	Addon $(addOn) :
+		$(addOn).cpp
+		: be libr5archive.so libr5archive_libarchive.a
+		[ BuildFeatureAttribute libarchive : library ]
+		[ TargetLibstdc++ ]
+		;
+}

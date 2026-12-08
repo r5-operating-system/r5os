@@ -49,6 +49,7 @@ stability = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(stability)
 
 from PIL import Image  # noqa: E402
+import r5_try_image
 
 W, H = stability.W, stability.H
 # Writan's window (the guest sets this frame) and its Edit menu title
@@ -498,6 +499,8 @@ def main():
         "cp :%s/stabtest myfs/home/stabtest" % stage,
         "rm myfs/home/scroll-test.docx",
         "cp :%s/scroll-test.docx myfs/home/scroll-test.docx" % stage]
+    # Try R5, as the test signs in (installer audit H1).
+    r5_try_image.plant(stability.bfs, image, stage)
     text = stability.bfs(image, commands)
     if "Unmounting FS failed" in text or "scroll-test.docx" not in \
             stability.bfs(image, ["ls myfs/home"]):

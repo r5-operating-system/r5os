@@ -93,6 +93,11 @@ bool IsEmpty() const;</div>
 			<div class="member"><div class="sig">static void WipeMemory(void* data, size_t size);</div>
 				<p>Wipes memory that you own, such as a password buffer on the stack, with
 				<code class="inline">crypto_wipe()</code>.</p></div>
+			<div class="member"><div class="sig">static void WipeMessageField(BMessage&amp; message, const char* name);</div>
+				<p>Wipes every value of the field <code class="inline">name</code> where the message keeps it,
+				whatever its type, then removes the field. <code class="inline">RemoveName()</code> alone frees
+				a password without wiping it. Call it when a request that carried a password or a key is done
+				with. Added 7 Dec 2026.</p></div>
 		</section>
 
 		<section class="entry" id="BRandom">
@@ -114,7 +119,7 @@ static status_t Fill(BSecureBuffer&amp; buffer, size_t size);</div>
 			<div class="entry-header"><h2>BPasswordHash</h2><span class="kind">class</span></div>
 			<p>Uses Argon2id (<code class="inline">CRYPTO_ARGON2_ID</code>, RFC 9106) both to derive keys and
 			to store passwords. The default parameters, meant for a person waiting at a prompt, are
-			<code class="inline">memoryKiB = 65536</code> (64 MiB), <code class="inline">passes = 3</code> and
+			<code class="inline">memoryKiB = 65536</code> (64 MB), <code class="inline">passes = 3</code> and
 			<code class="inline">lanes = 1</code>. The Argon2 work area is wiped before it is freed.</p>
 			<div class="member"><div class="sig">struct Parameters { uint32 memoryKiB; uint32 passes; uint32 lanes; };
 static Parameters DefaultParameters();</div>

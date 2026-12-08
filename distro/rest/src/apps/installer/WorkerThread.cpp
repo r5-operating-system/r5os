@@ -4,45 +4,81 @@
  * All rights reserved. Distributed under the terms of the MIT License.
  */
 
+/*
+ * R5 modifications in this file are MIT, like the original work. They are
+ * wrapped in SPDX-Snippet markers. The copyright and license notice above still
+ * cover the original work.
+ */
+
 #include "WorkerThread.h"
 
 #include <errno.h>
 #include <stdio.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <stdlib.h>
+#include <string.h>
+// SPDX-SnippetEnd
 
 #include <set>
 #include <string>
 #include <strings.h>
 
-#include <Alert.h>
 #include <Autolock.h>
 #include <Catalog.h>
 #include <Directory.h>
-#include <DiskDeviceVisitor.h>
 #include <DiskDeviceTypes.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <DiskDeviceVisitor.h>
+// SPDX-SnippetEnd
 #include <FindDirectory.h>
 #include <fs_index.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <List.h>
+// SPDX-SnippetEnd
 #include <Locale.h>
-#include <Menu.h>
-#include <MenuItem.h>
 #include <Message.h>
 #include <Messenger.h>
 #include <Path.h>
 #include <String.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Volume.h>
+// SPDX-SnippetEnd
 #include <VolumeRoster.h>
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-#include <AdminLock.h>
 #include <R5Admin.h>
+#include <R5Security.h>
+#include <new>
 #include <SudoProtocol.h>
 #include <unistd.h>
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <sys/stat.h>
+// Haiku's private BCopyEngine (headers/private/storage), not the
+// installer's own "CopyEngine.h".
+#include <CopyEngine.h>
+#include <File.h>
+#include <fs_volume.h>
+#include <PartitioningInfo.h>
+
+#include "DiskList.h"
+#include "InstallLog.h"
 // SPDX-SnippetEnd
 
 #include "AutoLocker.h"
 #include "CopyEngine.h"
 #include "InstallerDefs.h"
-#include "PackageViews.h"
-#include "PartitionMenuItem.h"
 #include "ProgressReporter.h"
 #include "StringForSize.h"
 #include "UnzipEngine.h"
@@ -63,43 +99,6 @@
 #endif
 
 const char BOOT_PATH[] = "/boot";
-
-const uint32 MSG_START_INSTALLING = 'eSRT';
-
-
-class SourceVisitor : public BDiskDeviceVisitor {
-public:
-	SourceVisitor(BMenu* menu);
-	virtual bool Visit(BDiskDevice* device);
-	virtual bool Visit(BPartition* partition, int32 level);
-
-private:
-	BMenu* fMenu;
-};
-
-
-class TargetVisitor : public BDiskDeviceVisitor {
-public:
-	TargetVisitor(BMenu* menu);
-	virtual bool Visit(BDiskDevice* device);
-	virtual bool Visit(BPartition* partition, int32 level);
-
-private:
-	BMenu* fMenu;
-};
-
-
-class EFIVisitor : public BDiskDeviceVisitor {
-public:
-	EFIVisitor(BMenu* menu, partition_id bootId);
-	virtual bool Visit(BDiskDevice* device);
-	virtual bool Visit(BPartition* partition, int32 level);
-
-private:
-	BMenu* fMenu;
-	partition_id fBootId;
-};
-
 
 // #pragma mark - WorkerThread
 
@@ -133,6 +132,80 @@ public:
 			// Accounts step 5: the marker of the live medium (Try R5). An
 			// installed R5 is not the live medium.
 			fIgnorePaths.insert("system/settings/r5-live-medium");
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Installer audit H2 (docs/reviews/SECURITY-AUDIT-INSTALLER-
+			// 2026-12.md): the new disk starts fresh, not with the Try R5
+			// session. The grants of the administrator prompt, the
+			// session and guest files, and who owns /boot/home (Login's
+			// home walk runs again for the new administrator).
+			static const char* const kSessionFiles[] = {
+				"system/settings/r5-machine-unlock",
+				"system/settings/r5-desktop-session",
+				"system/settings/r5-desktop-sessions",
+				"system/settings/r5-guest-enabled",
+				"system/settings/r5-guest-uid",
+				"system/settings/r5-home-owner",
+				// The installed R5 makes its own network keys at its first
+				// start: the IPv6 privacy key (SLAACClient, RFC 7217) is
+				// made again when it is missing. The DNS servers net_server
+				// wrote from DHCP are left out in ShouldCopyEntry().
+				"system/settings/network/ipv6_privacy_key",
+				// The replicants on the Try R5 sign-in screen; Login makes
+				// an empty shelf at its first start.
+				"system/settings/x-vnd.Haiku-Login/Shelf",
+				// The homes of the people made on the medium; their
+				// account lines are left out by sudo_server
+				// (kMsgSudoInstallAccount).
+				"home/users",
+				NULL
+			};
+			for (int i = 0; kSessionFiles[i] != NULL; i++)
+				fIgnorePaths.insert(kSessionFiles[i]);
+
+			// Folders that come along empty: logs, run files, temporary
+			// files (the installer log is in system/cache/tmp), the
+			// mounts of archives, and root's home.
+			static const char* const kEmptyFolders[] = {
+				"system/var/log",
+				"system/var/run",
+				"system/var/root",
+				"system/var/r5-archives",
+				"system/cache/tmp",
+				NULL
+			};
+			for (int i = 0; kEmptyFolders[i] != NULL; i++)
+				fEmptyFolders.insert(kEmptyFolders[i]);
+
+			// /boot/home: the image's folders, and of the files only the
+			// person's language and keyboard (_CarrySettings() takes them
+			// too) and the kernel driver settings, which are about the
+			// machine. Everything else the live session wrote (browser,
+			// mail, shell history, ~/.ssh, Desktop files) stays on the
+			// medium. Folders under these come along empty, except under
+			// home/config/settings/kernel.
+			static const char* const kHomeKept[] = {
+				"home/Desktop",
+				"home/Shared",
+				"home/mail",
+				"home/config",
+				"home/config/cache",
+				"home/config/packages",
+				"home/config/settings",
+				"home/config/settings/Locale settings",
+				"home/config/settings/Key_map",
+				"home/config/var",
+				"home/config/non-packaged",
+				NULL
+			};
+			for (int i = 0; kHomeKept[i] != NULL; i++)
+				fHomeKept.insert(kHomeKept[i]);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 
 			// Issue #68: never overwrite existing accounts or password hashes
 			// when reinstalling onto a disk that already has them.
@@ -152,10 +225,6 @@ public:
 					}
 				}
 			}
-			// When launched from a non-root administrator desktop, shadow is
-			// mode 0600 root-owned; sudo_server copies it in kMsgSudoFinishInstall.
-			if (geteuid() != 0)
-				fIgnorePaths.insert("system/settings/etc/shadow");
 // SPDX-SnippetEnd
 
 			fPackageFSRootPaths.insert("system");
@@ -190,13 +259,106 @@ public:
 				return false;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		std::string entryPath(path);
+		std::string::size_type slash = entryPath.rfind('/');
+		if (slash != std::string::npos
+			&& fEmptyFolders.find(entryPath.substr(0, slash))
+				!= fEmptyFolders.end()) {
+			printf("leaving out '%s', its folder comes along empty.\n", path);
+			return false;
+		}
+		if (entryPath.compare(0, 5, "home/") == 0
+			&& !_IsKeptInHome(entry, entryPath, statInfo)) {
+			printf("leaving out '%s', it belongs to the live session.\n",
+				path);
+			return false;
+		}
+		if (entryPath == "system/settings/network/resolv.conf"
+			&& !_IsStaticResolvConf(entry)) {
+			printf("leaving out '%s', DHCP wrote it in the live session.\n",
+				path);
+			return false;
+		}
+// SPDX-SnippetEnd
+
 		return true;
 	}
 
 private:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// DNS servers the person typed in Settings (Connections) carry the line
+	// "# Static DNS Only", which net_server keeps (NetServer.cpp). Those
+	// come along; servers from DHCP or IPv6 RDNSS belong to the network the
+	// live session was on, and the installed R5 asks again.
+	bool _IsStaticResolvConf(const BEntry& entry) const
+	{
+		BPath resolvPath;
+		if (entry.GetPath(&resolvPath) != B_OK)
+			return false;
+		FILE* file = fopen(resolvPath.Path(), "r");
+		if (file == NULL)
+			return false;
+		bool isStatic = false;
+		char line[256];
+		while (fgets(line, sizeof(line), file) != NULL) {
+			if (strncmp(line, "# Static DNS Only", 17) == 0) {
+				isStatic = true;
+				break;
+			}
+		}
+		fclose(file);
+		return isStatic;
+	}
+
+	bool _IsKeptInHome(const BEntry& entry, const std::string& path,
+		const struct stat& statInfo) const
+	{
+		if (fHomeKept.find(path) != fHomeKept.end())
+			return true;
+		static const char kKernelSettings[] = "home/config/settings/kernel";
+		if (path.compare(0, sizeof(kKernelSettings) - 1, kKernelSettings) == 0
+			&& (path.length() == sizeof(kKernelSettings) - 1
+				|| path[sizeof(kKernelSettings) - 1] == '/')) {
+			return true;
+		}
+		// The folders of Haiku's non-packaged tree (common-tail), not
+		// what was installed in them.
+		if (S_ISDIR(statInfo.st_mode)
+			&& path.compare(0, 25, "home/config/non-packaged/") == 0) {
+			return true;
+		}
+		// The links the image puts on the Desktop point into the system.
+		if (S_ISLNK(statInfo.st_mode)
+			&& path.compare(0, 13, "home/Desktop/") == 0) {
+			BPath linkPath;
+			char target[B_PATH_NAME_LENGTH];
+			if (entry.GetPath(&linkPath) != B_OK)
+				return false;
+			ssize_t length = readlink(linkPath.Path(), target,
+				sizeof(target) - 1);
+			if (length <= 0)
+				return false;
+			target[length] = '\0';
+			return strncmp(target, "/boot/system/", 13) == 0;
+		}
+		return false;
+	}
+// SPDX-SnippetEnd
+
 	typedef std::set<std::string> StringSet;
 
 			StringSet			fIgnorePaths;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			StringSet			fEmptyFolders;
+			StringSet			fHomeKept;
+// SPDX-SnippetEnd
 			StringSet			fPackageFSRootPaths;
 			dev_t				fSourceDevice;
 };
@@ -209,8 +371,6 @@ WorkerThread::WorkerThread(const BMessenger& owner)
 	:
 	BLooper("copy_engine"),
 	fOwner(owner),
-	fPackages(NULL),
-	fSpaceRequired(0),
 	fCancelSemaphore(-1)
 {
 	Run();
@@ -223,61 +383,17 @@ WorkerThread::MessageReceived(BMessage* message)
 	CALLED();
 
 	switch (message->what) {
-		case MSG_START_INSTALLING:
-			_PerformInstall(message->GetInt32("source", -1),
-				message->GetInt32("target", -1));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case MSG_R5_START_INSTALL:
+			_PerformR5Install(*message);
+			// The password was only needed for the account step.
+			BSecurityKit::BSecureBuffer::WipeMessageField(*message,
+				"password");
 			break;
+// SPDX-SnippetEnd
 
-		case MSG_WRITE_BOOT_SECTOR:
-		{
-			int32 id;
-			if (message->FindInt32("id", &id) != B_OK) {
-				_SetStatusMessage(B_TRANSLATE("Boot sector not written "
-					"because of an internal error."));
-				break;
-			}
-
-			// TODO: Refactor with _PerformInstall()
-			BPath targetDirectory;
-			BDiskDevice device;
-			BPartition* partition;
-
-			if (fDDRoster.GetPartitionWithID(id, &device, &partition) == B_OK) {
-				if (!partition->IsMounted()) {
-					if (partition->Mount() < B_OK) {
-						_SetStatusMessage(B_TRANSLATE("The partition can't be "
-							"mounted. Please choose a different partition."));
-						break;
-					}
-				}
-				if (partition->GetMountPoint(&targetDirectory) != B_OK) {
-					_SetStatusMessage(B_TRANSLATE("The mount point could not "
-						"be retrieved."));
-					break;
-				}
-			} else if (fDDRoster.GetDeviceWithID(id, &device) == B_OK) {
-				if (!device.IsMounted()) {
-					if (device.Mount() < B_OK) {
-						_SetStatusMessage(B_TRANSLATE("The disk can't be "
-							"mounted. Please choose a different disk."));
-						break;
-					}
-				}
-				if (device.GetMountPoint(&targetDirectory) != B_OK) {
-					_SetStatusMessage(B_TRANSLATE("The mount point could not "
-						"be retrieved."));
-					break;
-				}
-			}
-
-			if (_WriteBootSector(targetDirectory) != B_OK) {
-				_SetStatusMessage(
-					B_TRANSLATE("Error writing boot sector."));
-				break;
-			}
-			_SetStatusMessage(
-				B_TRANSLATE("Boot sector successfully written."));
-		}
 		default:
 			BLooper::MessageReceived(message);
 	}
@@ -307,149 +423,6 @@ arch_efi_default_prefix()
 }
 
 
-void
-WorkerThread::InstallEFILoader(partition_id id, bool rename)
-{
-	// Executed in window thread.
-	BDiskDevice device;
-	BPartition* partition;
-	BDirectory destDir;
-	BPath loaderPath;
-	BFile loaderToCopy;
-	BFile loaderDest;
-	BPath destPath;
-	BEntry existingEntry;
-	off_t size;
-	BString errText;
-	status_t err = B_OK;
-
-	BString archLoader = arch_efi_default_prefix();
-	archLoader.Append(".EFI");
-	BString archLoaderBackup = arch_efi_default_prefix();
-	archLoaderBackup.Append("_old.EFI");
-
-	if (find_directory(B_SYSTEM_DIRECTORY, &loaderPath) != B_OK
-		|| loaderPath.Append("haiku_loader.efi") != B_OK
-		|| loaderToCopy.SetTo(loaderPath.Path(), B_READ_ONLY) != B_OK
-		|| loaderToCopy.InitCheck() != B_OK
-		|| loaderToCopy.GetSize(&size) != B_OK)
-		errText.SetTo(B_TRANSLATE("Failed to find EFI loader file!"));
-
-	char* buffer = new char[size];
-	if (errText.IsEmpty() && loaderToCopy.Read(buffer, size) != size)
-		errText.SetTo(B_TRANSLATE("Failed to read EFI loader file!"));
-
-	if (errText.IsEmpty()
-		&& (fDDRoster.GetPartitionWithID(id, &device, &partition) != B_OK
-		|| (!partition->IsMounted() && partition->Mount() != B_OK)
-		|| partition->GetMountPoint(&destPath) != B_OK))
-		errText.SetTo(B_TRANSLATE("Failed to access installation destination!"));
-
-	if (errText.IsEmpty()
-		&& (destPath.Append("EFI/BOOT") != B_OK
-		|| create_directory(destPath.Path(), 0755) != B_OK
-		|| destDir.SetTo(destPath.Path()) != B_OK
-		|| destDir.InitCheck() != B_OK))
-		errText.SetTo(B_TRANSLATE("Failed to create EFI loader directory!"));
-
-	if (errText.IsEmpty() && rename
-		&& (destDir.FindEntry(archLoader, &existingEntry) != B_OK
-		|| existingEntry.Rename(archLoaderBackup, true) != B_OK))
-		errText.SetTo(B_TRANSLATE("Failed to rename existing loader!"));
-
-	if (errText.IsEmpty()
-		&& (err = destDir.CreateFile(archLoader, &loaderDest, true)) == B_FILE_EXISTS) {
-		BAlert* confirmAlert = new BAlert("", B_TRANSLATE("An EFI loader is already installed "
-			"on the selected partition! Would you like to rename it?"),
-			B_TRANSLATE("Rename"), B_TRANSLATE("Cancel"));
-		confirmAlert->SetFlags(confirmAlert->Flags() | B_CLOSE_ON_ESCAPE);
-		if (confirmAlert->Go() == 0)
-			InstallEFILoader(id, true);
-		delete[] buffer;
-		return;
-	} else if (errText.IsEmpty() && (err != B_OK || loaderDest.Write(buffer, size) != size))
-		errText.SetTo(B_TRANSLATE("Failed to copy EFI loader to selected partition!"));
-
-	delete[] buffer;
-	BAlert* alert = new BAlert("", B_TRANSLATE("EFI loader successfully installed!"),
-		B_TRANSLATE("OK"));
-	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-	alert->SetType(B_INFO_ALERT);
-	if (!errText.IsEmpty()) {
-		alert->SetType(B_STOP_ALERT);
-		alert->SetText(errText);
-	}
-	alert->Go();
-}
-
-
-void
-WorkerThread::ScanDisksPartitions(BMenu *srcMenu, BMenu *targetMenu, BMenu* EFIMenu)
-{
-	// NOTE: This is actually executed in the window thread.
-	BDiskDevice device;
-	BPartition *partition = NULL;
-
-	SourceVisitor srcVisitor(srcMenu);
-	fDDRoster.VisitEachMountedPartition(&srcVisitor, &device, &partition);
-
-	TargetVisitor targetVisitor(targetMenu);
-	fDDRoster.VisitEachPartition(&targetVisitor, &device, &partition);
-
-	BDiskDevice bootDevice;
-	BPartition* bootPartition;
-	partition_id bootId = -1;
-	if (fDDRoster.FindPartitionByMountPoint(BOOT_PATH, &bootDevice, &bootPartition) == B_OK
-		&& bootPartition->Parent() != NULL)
-		bootId = bootPartition->Parent()->ID();
-
-	EFIVisitor EFIVisitor(EFIMenu, bootId);
-	fDDRoster.VisitEachPartition(&EFIVisitor, &device, &partition);
-}
-
-
-void
-WorkerThread::SetPackagesList(BList *list)
-{
-	// Executed in window thread.
-	BAutolock _(this);
-
-	delete fPackages;
-	fPackages = list;
-}
-
-
-void
-WorkerThread::StartInstall(partition_id sourcePartitionID,
-	partition_id targetPartitionID)
-{
-	// Executed in window thread.
-	BMessage message(MSG_START_INSTALLING);
-	message.AddInt32("source", sourcePartitionID);
-	message.AddInt32("target", targetPartitionID);
-
-	PostMessage(&message, this);
-}
-
-
-void
-WorkerThread::WriteBootSector(BMenu* targetMenu)
-{
-	// Executed in window thread.
-	CALLED();
-
-	PartitionMenuItem* item = (PartitionMenuItem*)targetMenu->FindMarked();
-	if (item == NULL) {
-		ERR("bad menu items\n");
-		return;
-	}
-
-	BMessage message(MSG_WRITE_BOOT_SECTOR);
-	message.AddInt32("id", item->ID());
-	PostMessage(&message, this);
-}
-
-
 // #pragma mark -
 
 
@@ -460,7 +433,12 @@ WorkerThread::_WriteBootSector(BPath &path)
 	find_directory(B_BEOS_BOOT_DIRECTORY, &bootPath);
 	BString command;
 	command.SetToFormat("makebootable \"%s\"", path.Path());
-	_SetStatusMessage(B_TRANSLATE("Writing bootsector."));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Each step names itself the same way (owner, 8 Dec 2026).
+	_SetStatusMessage(B_TRANSLATE("Installing bootloader"));
+	// SPDX-SnippetEnd
 	return system(command.String());
 }
 
@@ -468,7 +446,11 @@ WorkerThread::_WriteBootSector(BPath &path)
 status_t
 WorkerThread::_LaunchFinishScript(BPath &path)
 {
-	_SetStatusMessage(B_TRANSLATE("Finishing installation."));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_SetStatusMessage(B_TRANSLATE("Finishing installation"));
+	// SPDX-SnippetEnd
 
 	BString command;
 	command.SetToFormat("mkdir -p \"%s/system/cache/tmp\"", path.Path());
@@ -490,372 +472,6 @@ WorkerThread::_LaunchFinishScript(BPath &path)
 
 	command.SetToFormat("rm -f \"%s/home/Desktop/Installer\"", path.Path());
 	return system(command.String());
-}
-
-
-status_t
-WorkerThread::_PerformInstall(partition_id sourcePartitionID,
-	partition_id targetPartitionID)
-{
-	CALLED();
-
-	BPath targetDirectory;
-	BPath srcDirectory;
-	BPath trashPath;
-	BPath testPath;
-	BDirectory targetDir;
-	BDiskDevice device;
-	BPartition* partition;
-	BVolume targetVolume;
-	status_t err = B_OK;
-	int32 entries = 0;
-	entry_ref testRef;
-	const char* mountError = B_TRANSLATE("The disk can't be mounted. Please "
-		"choose a different disk.");
-
-	if (sourcePartitionID < 0 || targetPartitionID < 0) {
-		ERR("bad source or target partition ID\n");
-		return _InstallationError(err);
-	}
-
-	// check if target is initialized
-	// ask if init or mount as is
-	if (fDDRoster.GetPartitionWithID(targetPartitionID, &device,
-			&partition) == B_OK) {
-		if (!partition->IsMounted()) {
-			if ((err = partition->Mount()) < B_OK) {
-				_SetStatusMessage(mountError);
-				ERR("BPartition::Mount");
-				return _InstallationError(err);
-			}
-		}
-		if ((err = partition->GetVolume(&targetVolume)) != B_OK) {
-			ERR("BPartition::GetVolume");
-			return _InstallationError(err);
-		}
-		if ((err = partition->GetMountPoint(&targetDirectory)) != B_OK) {
-			ERR("BPartition::GetMountPoint");
-			return _InstallationError(err);
-		}
-	} else if (fDDRoster.GetDeviceWithID(targetPartitionID, &device) == B_OK) {
-		if (!device.IsMounted()) {
-			if ((err = device.Mount()) < B_OK) {
-				_SetStatusMessage(mountError);
-				ERR("BDiskDevice::Mount");
-				return _InstallationError(err);
-			}
-		}
-		if ((err = device.GetVolume(&targetVolume)) != B_OK) {
-			ERR("BDiskDevice::GetVolume");
-			return _InstallationError(err);
-		}
-		if ((err = device.GetMountPoint(&targetDirectory)) != B_OK) {
-			ERR("BDiskDevice::GetMountPoint");
-			return _InstallationError(err);
-		}
-	} else
-		return _InstallationError(err);  // shouldn't happen
-
-	// check if target has enough space
-	if (fSpaceRequired > 0 && targetVolume.FreeBytes() < fSpaceRequired) {
-		BAlert* alert = new BAlert("", B_TRANSLATE("The destination disk may "
-			"not have enough space. Try choosing a different disk or choose "
-			"to not install optional items."),
-			B_TRANSLATE("Try installing anyway"), B_TRANSLATE("Cancel"), 0,
-			B_WIDTH_AS_USUAL, B_STOP_ALERT);
-		alert->SetShortcut(1, B_ESCAPE);
-		if (alert->Go() != 0)
-			return _InstallationError(err);
-	}
-
-	if (fDDRoster.GetPartitionWithID(sourcePartitionID, &device, &partition)
-			== B_OK) {
-		if ((err = partition->GetMountPoint(&srcDirectory)) != B_OK) {
-			ERR("BPartition::GetMountPoint");
-			return _InstallationError(err);
-		}
-	} else if (fDDRoster.GetDeviceWithID(sourcePartitionID, &device) == B_OK) {
-		if ((err = device.GetMountPoint(&srcDirectory)) != B_OK) {
-			ERR("BDiskDevice::GetMountPoint");
-			return _InstallationError(err);
-		}
-	} else
-		return _InstallationError(err); // shouldn't happen
-
-	// check not installing on itself
-	if (strcmp(srcDirectory.Path(), targetDirectory.Path()) == 0) {
-		_SetStatusMessage(B_TRANSLATE("You can't install the contents of a "
-			"disk onto itself. Please choose a different disk."));
-		return _InstallationError(err);
-	}
-
-	// check not installing on boot volume
-	if (strncmp(BOOT_PATH, targetDirectory.Path(), strlen(BOOT_PATH)) == 0) {
-		BString text(B_TRANSLATE("Are you sure you want to "
-		"install onto the current boot disk? The %appname% will have to "
-		"reboot your machine if you proceed."));
-		text.ReplaceFirst("%appname%", B_TRANSLATE_SYSTEM_NAME("Installer"));
-		BAlert* alert = new BAlert("", text, B_TRANSLATE("OK"),
-			B_TRANSLATE("Cancel"), 0, B_WIDTH_AS_USUAL, B_STOP_ALERT);
-		alert->SetShortcut(1, B_ESCAPE);
-		if (alert->Go() != 0) {
-			_SetStatusMessage("Installation stopped.");
-			return _InstallationError(err);
-		}
-	}
-
-	// check if target volume's trash dir has anything in it
-	// (target volume w/ only an empty trash dir is considered
-	// an empty volume)
-	if (find_directory(B_TRASH_DIRECTORY, &trashPath, false,
-		&targetVolume) == B_OK && targetDir.SetTo(trashPath.Path()) == B_OK) {
-			while (targetDir.GetNextRef(&testRef) == B_OK) {
-				// Something in the Trash
-				entries++;
-				break;
-			}
-	}
-
-	targetDir.SetTo(targetDirectory.Path());
-
-	// check if target volume otherwise has any entries
-	while (entries == 0 && targetDir.GetNextRef(&testRef) == B_OK) {
-		if (testPath.SetTo(&testRef) == B_OK && testPath != trashPath)
-			entries++;
-	}
-
-	if (entries != 0) {
-		BAlert* alert = new BAlert("", B_TRANSLATE("The target volume is not "
-			"empty. If it already contains a Haiku installation, it will be "
-			"overwritten. This will remove all installed software.\n\n"
-			"If you want to upgrade your system without removing installed "
-			"software, see the Haiku User Guide's topic on the application "
-			"\"SoftwareUpdater\" for update instructions.\n\n"
-			"Are you sure you want to continue the installation?"),
-			B_TRANSLATE("Install anyway"), B_TRANSLATE("Cancel"), 0,
-			B_WIDTH_AS_USUAL, B_STOP_ALERT);
-		alert->SetShortcut(1, B_ESCAPE);
-		if (alert->Go() != 0) {
-		// TODO: Would be cool to offer the option here to clean additional
-		// folders at the user's choice.
-			return _InstallationError(B_CANCELED);
-		}
-		err = _PrepareCleanInstall(targetDirectory);
-		if (err != B_OK)
-			return _InstallationError(err);
-	}
-
-	// Begin actual installation
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-	if (geteuid() != 0) {
-		// The administrator prompt (2 Dec 2026): ask the person at the
-		// screen. This is the worker's own thread, not a window's.
-		BAdminKit::BAdminRequest elevation(
-			B_TRANSLATE("Install R5 Operating System on a disk"));
-		status_t answer = elevation.Go();
-		if (answer == B_CANCELED || answer == B_TIMED_OUT)
-			return _InstallationError(B_CANCELED);
-		if (answer != B_OK) {
-			BAlert* alert = new BAlert("Installer",
-				B_TRANSLATE("Only an administrator can install R5 Operating System."),
-				B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
-			alert->Go();
-			return _InstallationError(B_NOT_ALLOWED);
-		}
-	}
-// SPDX-SnippetEnd
-
-	ProgressReporter reporter(fOwner, new BMessage(MSG_STATUS_MESSAGE));
-	EntryFilter entryFilter(srcDirectory.Path(), targetDirectory.Path());
-	CopyEngine engine(&reporter, &entryFilter);
-	BList unzipEngines;
-
-	// Create the default indices which should always be present on a proper
-	// boot volume. We don't care if the source volume does not have them.
-	// After all, the user might be re-installing to another drive and may
-	// want problems fixed along the way...
-	err = _CreateDefaultIndices(targetDirectory);
-	if (err != B_OK)
-		return _InstallationError(err);
-	// Mirror all the indices which are present on the source volume onto
-	// the target volume.
-	err = _MirrorIndices(srcDirectory, targetDirectory);
-	if (err != B_OK)
-		return _InstallationError(err);
-
-	// Let the engine collect information for the progress bar later on
-	engine.ResetTargets(srcDirectory.Path());
-	err = engine.CollectTargets(srcDirectory.Path(), fCancelSemaphore);
-	if (err != B_OK)
-		return _InstallationError(err);
-
-	// Collect selected packages also
-	if (fPackages) {
-		int32 count = fPackages->CountItems();
-		for (int32 i = 0; i < count; i++) {
-			Package *p = static_cast<Package*>(fPackages->ItemAt(i));
-			const BPath& pkgPath = p->Path();
-			err = pkgPath.InitCheck();
-			if (err != B_OK)
-				return _InstallationError(err);
-			err = engine.CollectTargets(pkgPath.Path(), fCancelSemaphore);
-			if (err != B_OK)
-				return _InstallationError(err);
-		}
-	}
-
-	// collect information about all zip packages
-	err = _ProcessZipPackages(srcDirectory.Path(), targetDirectory.Path(),
-		&reporter, unzipEngines);
-	if (err != B_OK)
-		return _InstallationError(err);
-
-	reporter.StartTimer();
-
-	// copy source volume
-	err = engine.Copy(srcDirectory.Path(), targetDirectory.Path(),
-		fCancelSemaphore);
-	if (err != B_OK)
-		return _InstallationError(err);
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-	// When running as a non-root administrator from the live desktop,
-	// CopyEngine::SetOwner() cannot restore root ownership and cannot read
-	// mode-0600 /etc/shadow. Ask sudo_server (uid 0, verified via libr5admin)
-	// to mirror ownership and copy shadow if not already present on target.
-	if (geteuid() != 0) {
-		BMessage finishReq(kMsgSudoFinishInstall);
-		finishReq.AddString("source", srcDirectory.Path());
-		finishReq.AddString("target", targetDirectory.Path());
-		BMessage finishReply;
-		status_t adminErr = r5_admin_send(BMessenger(kSudoServerSignature),
-			&finishReq, &finishReply, 120 * 1000000LL);
-		if (adminErr != B_OK)
-			return _InstallationError(adminErr);
-		status_t finishStatus = finishReply.GetInt32("status", B_ERROR);
-		if (finishStatus != B_OK)
-			return _InstallationError(finishStatus);
-	}
-// SPDX-SnippetEnd
-
-	// copy selected packages
-	if (fPackages) {
-		int32 count = fPackages->CountItems();
-		// FIXME: find_directory doesn't return the folder in the target volume,
-		// so we are hard coding this for now.
-		BPath targetPkgDir(targetDirectory.Path(), "system/packages");
-		err = targetPkgDir.InitCheck();
-		if (err != B_OK)
-			return _InstallationError(err);
-		for (int32 i = 0; i < count; i++) {
-			Package *p = static_cast<Package*>(fPackages->ItemAt(i));
-			const BPath& pkgPath = p->Path();
-			err = pkgPath.InitCheck();
-			if (err != B_OK)
-				return _InstallationError(err);
-			BPath targetPath(targetPkgDir.Path(), pkgPath.Leaf());
-			err = targetPath.InitCheck();
-			if (err != B_OK)
-				return _InstallationError(err);
-			err = engine.Copy(pkgPath.Path(), targetPath.Path(),
-				fCancelSemaphore);
-			if (err != B_OK)
-				return _InstallationError(err);
-		}
-	}
-
-	// Extract all zip packages. If an error occured, delete the rest of
-	// the engines, but stop extracting.
-	for (int32 i = 0; i < unzipEngines.CountItems(); i++) {
-		UnzipEngine* engine = reinterpret_cast<UnzipEngine*>(
-			unzipEngines.ItemAtFast(i));
-		if (err == B_OK)
-			err = engine->UnzipPackage();
-		delete engine;
-	}
-	if (err != B_OK)
-		return _InstallationError(err);
-
-	err = _WriteBootSector(targetDirectory);
-	if (err != B_OK)
-		return _InstallationError(err);
-
-	err = _LaunchFinishScript(targetDirectory);
-	if (err != B_OK)
-		return _InstallationError(err);
-
-	fOwner.SendMessage(MSG_INSTALL_FINISHED);
-	return B_OK;
-}
-
-
-status_t
-WorkerThread::_PrepareCleanInstall(const BPath& targetDirectory) const
-{
-	// When a target volume has files (other than the trash), the /system
-	// folder will be purged, except for the /system/settings subdirectory.
-	BPath systemPath(targetDirectory.Path(), "system", true);
-	status_t ret = systemPath.InitCheck();
-	if (ret != B_OK)
-		return ret;
-
-	BEntry systemEntry(systemPath.Path());
-	ret = systemEntry.InitCheck();
-	if (ret != B_OK)
-		return ret;
-	if (!systemEntry.Exists())
-		// target does not exist, done
-		return B_OK;
-	if (!systemEntry.IsDirectory())
-		// the system entry is a file or a symlink
-		return systemEntry.Remove();
-
-	BDirectory systemDirectory(&systemEntry);
-	ret = systemDirectory.InitCheck();
-	if (ret != B_OK)
-		return ret;
-
-	BEntry subEntry;
-	char fileName[B_FILE_NAME_LENGTH];
-	while (systemDirectory.GetNextEntry(&subEntry) == B_OK) {
-		ret = subEntry.GetName(fileName);
-		if (ret != B_OK)
-			return ret;
-
-		if (subEntry.IsDirectory() && strcmp(fileName, "settings") == 0) {
-			// Keep the settings folder
-			continue;
-		} else if (subEntry.IsDirectory()) {
-			ret = CopyEngine::RemoveFolder(subEntry);
-			if (ret != B_OK)
-				return ret;
-		} else {
-			ret = subEntry.Remove();
-			if (ret != B_OK)
-				return ret;
-		}
-	}
-
-	return B_OK;
-}
-
-
-status_t
-WorkerThread::_InstallationError(status_t error)
-{
-	BMessage statusMessage(MSG_RESET);
-	if (error == B_CANCELED)
-		_SetStatusMessage(B_TRANSLATE("Installation canceled."));
-	else
-		statusMessage.AddInt32("error", error);
-	ERR("_PerformInstall failed");
-	fOwner.SendMessage(&statusMessage);
-	return error;
 }
 
 
@@ -999,198 +615,1302 @@ WorkerThread::_SetStatusMessage(const char *status)
 }
 
 
-static void
-make_partition_label(BPartition* partition, char* label, char* menuLabel,
-	bool showContentType, bool markBootDisk)
-{
-	char size[20];
-	string_for_size(partition->Size(), size, sizeof(size));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// #pragma mark - R5 installer (docs/design/INSTALLER.md, step 1)
 
-	BPath path;
-	partition->GetPath(&path);
 
-	BString bootMark("");
-	if (markBootDisk)
-		bootMark.SetTo(B_TRANSLATE_COMMENT(" (boot disk)",
-			"Marks EFI partitions on boot disk - preserve leading space"));
+static const off_t kR5EFISize = 256LL * 1024 * 1024;
+static const off_t kR5Alignment = 1024 * 1024;
+static const char* kR5VolumeName = "R5";
+static const char* kR5BFSParameters = "block_size 2048;\n";
+static const char* kR5FATParameters = "fat 32";
 
-	if (showContentType) {
-		const char* type = partition->ContentType();
-		if (type == NULL)
-			type = B_TRANSLATE_COMMENT("Unknown type", "Partition content type");
 
-		sprintf(label, "%s%s - %s [%s] (%s)", partition->ContentName().String(), bootMark.String(),
-			size, path.Path(), type);
-	} else {
-		sprintf(label, "%s%s - %s [%s]", partition->ContentName().String(), bootMark.String(),
-			size, path.Path());
+/*!	Cancels the modifications of a disk unless they were committed, as
+	DriveSetup's ModificationPreparer.
+*/
+class R5ModificationScope {
+public:
+	R5ModificationScope(BDiskDevice& disk)
+		:
+		fDisk(disk),
+		fStatus(disk.PrepareModifications())
+	{
 	}
 
-	sprintf(menuLabel, "%s%s - %s", partition->ContentName().String(), bootMark.String(), size);
-}
+	~R5ModificationScope()
+	{
+		if (fStatus == B_OK)
+			fDisk.CancelModifications();
+	}
+
+	status_t InitCheck() const
+	{
+		return fStatus;
+	}
+
+	status_t Commit()
+	{
+		status_t status = fDisk.CommitModifications();
+		if (status == B_OK)
+			fStatus = B_ERROR;
+		return status;
+	}
+
+private:
+	BDiskDevice&	fDisk;
+	status_t		fStatus;
+};
 
 
-// #pragma mark - SourceVisitor
-
-
-SourceVisitor::SourceVisitor(BMenu *menu)
-	: fMenu(menu)
+/*!	Parameters on one log line: a disk system's parameters end in "\n".
+*/
+static BString
+r5_log_parameters(const char* parameters)
 {
+	BString line(parameters != NULL ? parameters : "");
+	line.ReplaceAll("\n", " ");
+	line.Trim();
+	return line;
 }
 
+
+/*!	Deletes the children of \a partition, their own children first, in the
+	modification session that is open on its disk.
+*/
+static status_t
+r5_delete_children(BPartition* partition)
+{
+	for (int32 i = partition->CountChildren() - 1; i >= 0; i--) {
+		BPartition* child = partition->ChildAt(i);
+		if (child == NULL)
+			continue;
+		status_t status = r5_delete_children(child);
+		if (status != B_OK)
+			return status;
+		// The child is gone after DeleteChild(): what the log names is
+		// read first.
+		partition_id id = child->ID();
+		BString name(child->ContentName() != NULL ? child->ContentName()
+			: "");
+		status = partition->DeleteChild(child->Index());
+		install_log("Erase: delete partition %" B_PRId32 " (%s): %s", id,
+			name.String(), strerror(status));
+		if (status != B_OK)
+			return status;
+	}
+	return B_OK;
+}
+
+
+/*!	A new partition as DriveSetup creates one (MainWindow::_Create()): in
+	a modification session of its own, after ValidateCreateChild(), with
+	empty parameters, committed before its file system is made. \a offset
+	and \a size come back as the partition map placed them; a partition
+	smaller than \a minimum is refused before anything is written.
+	\a changed becomes true once the partition map is written.
+*/
+static status_t
+r5_create_partition(BDiskDevice& device, const char* step, off_t& offset,
+	off_t& size, off_t minimum, const char* type, const char* name,
+	partition_id& id, bool& changed)
+{
+	id = -1;
+	R5ModificationScope scope(device);
+	status_t status = scope.InitCheck();
+	if (status != B_OK) {
+		install_log("%s: PrepareModifications: %s", step, strerror(status));
+		return status;
+	}
+
+	off_t validatedOffset = offset;
+	off_t validatedSize = size;
+	BString validatedName(name);
+	status = device.ValidateCreateChild(&validatedOffset, &validatedSize,
+		type, &validatedName, "");
+	install_log("%s: ValidateCreateChild(\"%s\", \"%s\", %" B_PRIdOFF
+		", %" B_PRIdOFF ") gives %" B_PRIdOFF ", %" B_PRIdOFF ": %s", step,
+		type, name, offset, size, validatedOffset, validatedSize,
+		strerror(status));
+	if (status != B_OK)
+		return status;
+	if (validatedSize < minimum) {
+		install_log("%s: refused, %" B_PRIdOFF " bytes is too small", step,
+			validatedSize);
+		return B_DEVICE_FULL;
+	}
+
+	status = device.CreateChild(validatedOffset, validatedSize, type,
+		validatedName.String(), "");
+	if (status != B_OK) {
+		install_log("%s: CreateChild: %s", step, strerror(status));
+		return status;
+	}
+	status = scope.Commit();
+	install_log("%s: commit create: %s", step, strerror(status));
+	if (status != B_OK)
+		return status;
+	changed = true;
+
+	device.Update();
+	for (int32 i = 0; i < device.CountChildren(); i++) {
+		if (device.ChildAt(i)->Offset() == validatedOffset)
+			id = device.ChildAt(i)->ID();
+	}
+	offset = validatedOffset;
+	size = validatedSize;
+	install_log("%s: partition %" B_PRId32, step, id);
+	return id >= 0 ? B_OK : B_ENTRY_NOT_FOUND;
+}
+
+
+/*!	A file system as DriveSetup makes one (MainWindow::_Initialize()): in
+	a modification session of its own, after ValidateInitialize(), with the
+	name that check gives back.
+*/
+static status_t
+r5_initialize_partition(BDiskDevice& device, const char* step,
+	partition_id id, const char* diskSystem, const char* name,
+	const char* parameters)
+{
+	R5ModificationScope scope(device);
+	status_t status = scope.InitCheck();
+	if (status != B_OK) {
+		install_log("%s: PrepareModifications: %s", step, strerror(status));
+		return status;
+	}
+	BPartition* partition = device.FindDescendant(id);
+	if (partition == NULL) {
+		install_log("%s: partition %" B_PRId32 " not found", step, id);
+		return B_ENTRY_NOT_FOUND;
+	}
+
+	BString validatedName(name);
+	status = partition->ValidateInitialize(diskSystem, &validatedName,
+		parameters);
+	install_log("%s: ValidateInitialize(\"%s\", \"%s\", \"%s\") gives "
+		"\"%s\": %s", step, diskSystem, name,
+		r5_log_parameters(parameters).String(), validatedName.String(),
+		strerror(status));
+	if (status != B_OK)
+		return status;
+
+	status = partition->Initialize(diskSystem, validatedName.String(),
+		parameters);
+	if (status != B_OK) {
+		install_log("%s: Initialize: %s", step, strerror(status));
+		return status;
+	}
+	status = scope.Commit();
+	install_log("%s: commit initialize: %s", step, strerror(status));
+	if (status != B_OK)
+		return status;
+	device.Update();
+	return B_OK;
+}
+
+
+void
+WorkerThread::StartR5Install(const BMessage& choices)
+{
+	// Executed in window thread.
+	BMessage message(choices);
+	message.what = MSG_R5_START_INSTALL;
+	PostMessage(&message, this);
+	BSecurityKit::BSecureBuffer::WipeMessageField(message, "password");
+}
+
+
+/*!	True when the person stopped the installation: the window deletes the
+	semaphore. While the stop question shows, the window holds it and this
+	waits, as the copy engine does.
+*/
 bool
-SourceVisitor::Visit(BDiskDevice *device)
+WorkerThread::_R5Canceled()
 {
-	return Visit(device, 0);
-}
-
-
-bool
-SourceVisitor::Visit(BPartition *partition, int32 level)
-{
-	BPath path;
-
-	if (partition->ContentType() == NULL)
-		return false;
-
-	bool isBootPartition = false;
-	if (partition->IsMounted()) {
-		BPath mountPoint;
-		if (partition->GetMountPoint(&mountPoint) != B_OK)
-			return false;
-		isBootPartition = strcmp(BOOT_PATH, mountPoint.Path()) == 0;
-	}
-
-	if (!isBootPartition
-		&& strcmp(partition->ContentType(), kPartitionTypeBFS) != 0) {
-		// Except only BFS partitions, except this is the boot partition
-		// (ISO9660 with write overlay for example).
-		return false;
-	}
-
-	// TODO: We could probably check if this volume contains
-	// the Haiku kernel or something. Does it make sense to "install"
-	// from your BFS volume containing the music collection?
-	// TODO: Then the check for BFS could also be removed above.
-
-	char label[255];
-	char menuLabel[255];
-	make_partition_label(partition, label, menuLabel, false, false);
-	PartitionMenuItem* item = new PartitionMenuItem(partition->ContentName(),
-		label, menuLabel, new BMessage(SOURCE_PARTITION), partition->ID());
-	item->SetMarked(isBootPartition);
-	fMenu->AddItem(item);
+	if (acquire_sem(fCancelSemaphore) != B_OK)
+		return true;
+	release_sem(fCancelSemaphore);
 	return false;
 }
 
 
-// #pragma mark - TargetVisitor
-
-
-TargetVisitor::TargetVisitor(BMenu *menu)
-	: fMenu(menu)
+status_t
+WorkerThread::_R5Error(status_t error, int32 stage, bool diskChanged)
 {
+	install_log("Stopped in stage %" B_PRId32 ": %s (disk %s)", stage,
+		strerror(error), diskChanged ? "already written" : "unchanged");
+	BMessage message(MSG_RESET);
+	message.AddInt32("stage", stage);
+	message.AddBool("disk changed", diskChanged);
+	if (error == B_CANCELED)
+		message.AddBool("canceled", true);
+	else
+		message.AddInt32("error", error);
+	fOwner.SendMessage(&message);
+	return error;
 }
 
 
+/*!	True for the disk R5 runs from: the installation medium is never
+	written (docs/design/INSTALLER.md, answer 5).
+*/
 bool
-TargetVisitor::Visit(BDiskDevice *device)
+WorkerThread::_IsInstallationMedium(partition_id deviceID)
 {
-	if (device->IsReadOnlyMedia())
-		return false;
-	return Visit(device, 0);
+	BDiskDevice bootDevice;
+	BPartition* bootPartition;
+	if (fDDRoster.FindPartitionByMountPoint(BOOT_PATH, &bootDevice,
+			&bootPartition) != B_OK) {
+		// Without knowing the medium, refuse every disk.
+		return true;
+	}
+	return bootDevice.ID() == deviceID;
 }
 
 
-bool
-TargetVisitor::Visit(BPartition *partition, int32 level)
-{
-	if (partition->ContentSize() < 20 * 1024 * 1024) {
-		// reject partitions which are too small anyway
-		// TODO: Could depend on the source size
-		return false;
+class R5MountedVisitor : public BDiskDeviceVisitor {
+public:
+	R5MountedVisitor()
+		:
+		fStatus(B_OK)
+	{
 	}
 
-	if (partition->CountChildren() > 0) {
-		// Looks like an extended partition, or the device itself.
-		// Do not accept this as target...
-		return false;
+	virtual bool Visit(BDiskDevice* device)
+	{
+		return Visit(device, 0);
 	}
 
-	// TODO: After running DriveSetup and doing another scan, it would
-	// be great to pick the partition which just appeared!
-
-	bool isBootPartition = false;
-	if (partition->IsMounted()) {
+	virtual bool Visit(BPartition* partition, int32 level)
+	{
+		if (!partition->IsMounted())
+			return false;
 		BPath mountPoint;
 		partition->GetMountPoint(&mountPoint);
-		isBootPartition = strcmp(BOOT_PATH, mountPoint.Path()) == 0;
+		status_t status = partition->Unmount();
+		if (status != B_OK) {
+			// The person chose to erase this disk; nothing on it is kept.
+			status = partition->Unmount(B_FORCE_UNMOUNT);
+		}
+		install_log("Unmount %s: %s", mountPoint.Path(), strerror(status));
+		if (status != B_OK)
+			fStatus = status;
+		return false;
 	}
 
-	// Only writable non-boot BFS partitions are valid targets, but we want to
-	// display the other partitions as well, to inform the user that they are
-	// detected but somehow not appropriate.
-	bool isValidTarget = isBootPartition == false
-		&& !partition->IsReadOnly()
-		&& partition->ContentType() != NULL
-		&& strcmp(partition->ContentType(), kPartitionTypeBFS) == 0;
-
-	char label[255];
-	char menuLabel[255];
-	make_partition_label(partition, label, menuLabel, !isValidTarget, false);
-	PartitionMenuItem* item = new PartitionMenuItem(partition->ContentName(),
-		label, menuLabel, new BMessage(TARGET_PARTITION), partition->ID());
-
-	item->SetIsValidTarget(isValidTarget);
+	status_t		fStatus;
+};
 
 
-	fMenu->AddItem(item);
-	return false;
-}
-
-
-// #pragma mark - EFIVisitor
-
-
-EFIVisitor::EFIVisitor(BMenu *menu, partition_id bootId)
-	:
-	fMenu(menu),
-	fBootId(bootId)
+status_t
+WorkerThread::_UnmountAll(BDiskDevice& device)
 {
+	R5MountedVisitor visitor;
+	device.VisitEachDescendant(&visitor);
+	return visitor.fStatus;
 }
 
 
-bool
-EFIVisitor::Visit(BDiskDevice *device)
+/*!	Erase a disk: a GUID partition map, an EFI partition (FAT32, 256 MiB)
+	and BFS on the rest (docs/design/INSTALLER.md, section 5).
+*/
+status_t
+WorkerThread::_PrepareWholeDisk(partition_id deviceID, off_t minimum,
+	partition_id& bfsID, partition_id& efiID, bool& changed)
 {
-	if (device->IsReadOnlyMedia())
-		return false;
-	return Visit(device, 0);
+	bfsID = -1;
+	efiID = -1;
+	changed = false;
+
+	BDiskDevice device;
+	status_t status = fDDRoster.GetDeviceWithID(deviceID, &device);
+	if (status != B_OK) {
+		install_log("Erase: disk %" B_PRId32 " not found", deviceID);
+		return status;
+	}
+	BPath path;
+	device.GetPath(&path);
+	install_log("Erase: %s, %" B_PRIdOFF " bytes", path.Path(), device.Size());
+	if (_IsInstallationMedium(deviceID)) {
+		install_log("Erase: refused, it is the installation medium");
+		return B_NOT_ALLOWED;
+	}
+	if (device.IsReadOnly() || device.IsReadOnlyMedia() || device.IsFile()) {
+		install_log("Erase: refused, the disk is read-only or a file");
+		return B_READ_ONLY_DEVICE;
+	}
+	if (minimum < install_minimum_floor())
+		minimum = install_minimum_floor();
+	if (device.Size() < minimum) {
+		install_log("Erase: refused, the disk is too small (%" B_PRIdOFF
+			" bytes needed)", minimum);
+		return B_DEVICE_FULL;
+	}
+
+	status = _UnmountAll(device);
+	if (status != B_OK)
+		return status;
+	// Read the disk again after the unmounts: a retry after a failed
+	// install must not work on what this object held before.
+	status = fDDRoster.GetDeviceWithID(deviceID, &device);
+	if (status != B_OK) {
+		install_log("Erase: disk %" B_PRId32 " not found again: %s", deviceID,
+			strerror(status));
+		return status;
+	}
+
+	// 1. The old partitions go first, as DriveSetup deletes a partition
+	// (MainWindow::_Delete()): their own commit. BPartition::Uninitialize()
+	// of a whole disk is not used: BMutablePartition::UninitializeContents()
+	// reads Parent()->BlockSize(), and a disk has no parent, so a second
+	// erase crashed there (QEMU, 7 Dec 2026).
+	if (device.CountChildren() > 0) {
+		R5ModificationScope scope(device);
+		if ((status = scope.InitCheck()) != B_OK) {
+			install_log("Erase: PrepareModifications: %s", strerror(status));
+			return status;
+		}
+		status = r5_delete_children(&device);
+		if (status != B_OK) {
+			install_log("Erase: delete partitions: %s", strerror(status));
+			return status;
+		}
+		// Deleting can remove part of the map before it fails.
+		changed = true;
+		status = scope.Commit();
+		install_log("Erase: commit delete partitions: %s", strerror(status));
+		if (status != B_OK)
+			return status;
+		device.Update();
+	}
+
+	// 2. The partition map, as DriveSetup initializes a disk
+	// (MainWindow::_Initialize()): ValidateInitialize(), then Initialize()
+	// on the disk as it is. The job queue removes an old map or file
+	// system first (DiskDeviceJobGenerator::_GenerateCleanupJobs()).
+	{
+		R5ModificationScope scope(device);
+		if ((status = scope.InitCheck()) != B_OK) {
+			install_log("Erase: PrepareModifications: %s", strerror(status));
+			return status;
+		}
+		bool hadContents = device.ContentType() != NULL;
+		BString before(hadContents ? device.ContentType() : "");
+		status = device.ValidateInitialize(kPartitionTypeEFI, NULL, NULL);
+		if (status == B_OK)
+			status = device.Initialize(kPartitionTypeEFI, NULL, NULL);
+		install_log("Erase: initialize GPT (before: \"%s\"): %s",
+			before.String(), strerror(status));
+		if (status != B_OK)
+			return status;
+		// Contents that are removed first are changed when the commit fails
+		// halfway; an empty disk only once the new map is written.
+		if (hadContents)
+			changed = true;
+		status = scope.Commit();
+		install_log("Erase: commit GPT: %s", strerror(status));
+		if (status != B_OK)
+			return status;
+		changed = true;
+	}
+	device.Update();
+
+	// 2. The EFI partition and BFS on the rest. Each partition and each
+	// file system is made and committed on its own, as DriveSetup does;
+	// the four together in one commit failed with "Invalid Argument" on
+	// an empty disk (QEMU, 7 Dec 2026).
+	off_t spaceOffset = 0;
+	off_t spaceSize = 0;
+	{
+		R5ModificationScope scope(device);
+		if ((status = scope.InitCheck()) != B_OK) {
+			install_log("Erase: PrepareModifications: %s", strerror(status));
+			return status;
+		}
+		BPartitioningInfo info;
+		status = device.GetPartitioningInfo(&info);
+		if (status == B_OK)
+			status = info.GetPartitionableSpaceAt(0, &spaceOffset, &spaceSize);
+		install_log("Erase: free space %" B_PRIdOFF ", %" B_PRIdOFF
+			" bytes: %s", spaceOffset, spaceSize, strerror(status));
+		if (status != B_OK)
+			return status;
+	}
+
+	// Both partitions start on a 1 MiB boundary, as Windows and Linux
+	// align them; Haiku's GPT module only aligns to 4 KiB.
+	off_t efiOffset = install_align_up(spaceOffset);
+	off_t efiSize = kR5EFISize;
+	status = r5_create_partition(device, "Erase: EFI partition", efiOffset,
+		efiSize, 0, kInstallEFIType, "EFI", efiID, changed);
+	if (status != B_OK)
+		return status;
+	status = r5_initialize_partition(device, "Erase: EFI partition", efiID,
+		kPartitionTypeFAT32, "EFI", kR5FATParameters);
+	if (status != B_OK)
+		return status;
+
+	off_t bfsOffset = install_align_up(efiOffset + efiSize);
+	off_t bfsEnd = (spaceOffset + spaceSize) / kR5Alignment * kR5Alignment;
+	off_t bfsSize = bfsEnd - bfsOffset;
+	if (bfsSize < minimum - efiSize) {
+		install_log("Erase: refused, %" B_PRIdOFF " bytes left for R5",
+			bfsSize);
+		return B_DEVICE_FULL;
+	}
+	status = r5_create_partition(device, "Erase: R5 partition", bfsOffset,
+		bfsSize, minimum - efiSize, kPartitionTypeBFS, kR5VolumeName, bfsID,
+		changed);
+	if (status != B_OK)
+		return status;
+	status = r5_initialize_partition(device, "Erase: R5 partition", bfsID,
+		kPartitionTypeBFS, kR5VolumeName, kR5BFSParameters);
+	if (status != B_OK)
+		return status;
+
+	install_log("Erase: done, EFI %" B_PRId32 ", BFS %" B_PRId32, efiID,
+		bfsID);
+	return B_OK;
 }
 
 
-bool
-EFIVisitor::Visit(BPartition *partition, int32 level)
+/*!	"Choose a partition myself": BFS on an existing BFS or empty partition,
+	or a new BFS partition in free space.
+*/
+status_t
+WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
+	partition_id& efiID, bool& changed)
 {
-	// Makes sure this is a large enough writeable FAT32 non-extended EFI partition on a GUID disk
-	if (partition->IsReadOnly()
-		|| partition->ContentSize() < 1024 * 1024
-		|| partition->CountChildren() > 0
-		|| partition->Type() == NULL
-		|| strcmp(partition->Type(), "EFI system data") != 0
-		|| partition->ContentType() == NULL
-		|| strcmp(partition->ContentType(), kPartitionTypeFAT32) != 0
-		|| partition->Parent() == NULL
-		|| partition->Parent()->ContentType() == NULL
-		|| strcmp(partition->Parent()->ContentType(), kPartitionTypeEFI) != 0)
-		return false;
+	bfsID = -1;
+	efiID = -1;
+	changed = false;
+	int32 mode = choices.GetInt32("mode", -1);
+	partition_id deviceID = choices.GetInt32("disk", -1);
 
-	char label[255];
-	char menuLabel[255];
-	make_partition_label(partition, label, menuLabel, false, partition->Parent()->ID() == fBootId);
-	BMessage* message = new BMessage(EFI_PARTITION);
-	message->AddInt32("id", partition->ID());
-	BMenuItem* item = new BMenuItem(label, message);
-	fMenu->AddItem(item);
-	return false;
+	BDiskDevice device;
+	status_t status = fDDRoster.GetDeviceWithID(deviceID, &device);
+	if (status != B_OK)
+		return status;
+	if (_IsInstallationMedium(deviceID)) {
+		install_log("Partition: refused, it is the installation medium");
+		return B_NOT_ALLOWED;
+	}
+	if (device.IsReadOnly() || device.IsReadOnlyMedia() || device.IsFile())
+		return B_READ_ONLY_DEVICE;
+	// The same rules as the gray cards in the window: only a GPT disk with
+	// an EFI partition and no other system on it. The start files of
+	// another system are never touched.
+	if (install_find_esp(device) < 0) {
+		install_log("Partition: refused, the disk has no EFI partition");
+		return B_NOT_SUPPORTED;
+	}
+	if (install_has_other_system(device)) {
+		install_log("Partition: refused, another system is on the disk");
+		return B_NOT_ALLOWED;
+	}
+	// The window sees the EFI partition's start files only when it is
+	// mounted already; here it is mounted read-only to look, before
+	// anything is written, so a refused disk is not touched at all. A
+	// Windows that is not mounted and has no reserved or recovery
+	// partition, or a Linux, leaves its folder there. The read-write
+	// mount comes only in _WriteFallbackLoader(), after this one is gone.
+	{
+		partition_id espID = install_find_esp(device);
+		BPath espMount;
+		bool mountedHere = false;
+		status = _MountPartition(espID, espMount, &mountedHere, true);
+		bool other = status == B_OK
+			&& install_esp_has_other_system(espMount.Path(), NULL);
+		if (mountedHere)
+			_UnmountPartition(espID);
+		if (status != B_OK) {
+			install_log("Partition: refused, the EFI partition cannot be "
+				"read: %s", strerror(status));
+			return status;
+		}
+		if (other) {
+			install_log("Partition: refused, the EFI partition holds "
+				"another system's start files");
+			return B_NOT_ALLOWED;
+		}
+		device.Update();
+	}
+	off_t minimum = choices.GetInt64("minimum", 0);
+	if (minimum < install_minimum_floor())
+		minimum = install_minimum_floor();
+
+	if (mode == R5_INSTALL_PARTITION) {
+		partition_id id = choices.GetInt32("partition", -1);
+		BPartition* partition = device.FindDescendant(id);
+		if (partition == NULL || partition->IsDevice()
+			|| partition->CountChildren() > 0) {
+			install_log("Partition: %" B_PRId32 " is not on disk %" B_PRId32,
+				id, deviceID);
+			return B_BAD_VALUE;
+		}
+		// The rule of the gray cards: BFS, or no file system with no type
+		// or the BFS type; writable; no start, reserved or recovery
+		// partition.
+		if (!install_partition_usable(partition)) {
+			const char* content = partition->ContentType();
+			install_log("Partition: refused, type \"%s\", contents \"%s\"%s",
+				partition->Type() != NULL ? partition->Type() : "",
+				content != NULL ? content : "", partition->IsReadOnly()
+					? ", read-only" : "");
+			return B_NOT_ALLOWED;
+		}
+		if (partition->Size() < minimum) {
+			install_log("Partition: refused, %" B_PRIdOFF " bytes is too small",
+				partition->Size());
+			return B_DEVICE_FULL;
+		}
+		if (partition->IsMounted()) {
+			status = partition->Unmount();
+			if (status == B_BUSY) {
+				// Still open from a run that stopped (Try again): the
+				// partition is formatted next anyway.
+				status = partition->Unmount(B_FORCE_UNMOUNT);
+			}
+			if (status != B_OK) {
+				install_log("Partition: unmount: %s", strerror(status));
+				return status;
+			}
+			device.Update();
+			partition = device.FindDescendant(id);
+			if (partition == NULL || !install_partition_usable(partition))
+				return B_ENTRY_NOT_FOUND;
+		}
+		// An empty partition of another type gets the BFS type first, so
+		// that the boot loader finds it; a commit of its own, as
+		// DriveSetup changes a type.
+		if (partition->Type() == NULL
+			|| strcmp(partition->Type(), kPartitionTypeBFS) != 0) {
+			R5ModificationScope scope(device);
+			if ((status = scope.InitCheck()) != B_OK)
+				return status;
+			partition = device.FindDescendant(id);
+			if (partition == NULL)
+				return B_ENTRY_NOT_FOUND;
+			status = partition->SetType(kPartitionTypeBFS);
+			if (status == B_OK)
+				status = scope.Commit();
+			if (status == B_OK)
+				changed = true;
+			install_log("Partition: set type: %s", strerror(status));
+			if (status != B_OK)
+				return status;
+			device.Update();
+		}
+		// Initializing can write part of the file system before it fails.
+		changed = true;
+		status = r5_initialize_partition(device, "Partition", id,
+			kPartitionTypeBFS, kR5VolumeName, kR5BFSParameters);
+		if (status != B_OK)
+			return status;
+		bfsID = id;
+	} else if (mode == R5_INSTALL_FREE_SPACE) {
+		off_t offset = choices.GetInt64("offset", -1);
+		off_t size = choices.GetInt64("size", -1);
+		if (offset < 0 || size <= 0 || !device.ContainsPartitioningSystem())
+			return B_BAD_VALUE;
+		// Start and end on a 1 MiB boundary.
+		off_t end = (offset + size) / kR5Alignment * kR5Alignment;
+		offset = install_align_up(offset);
+		size = end - offset;
+		if (size < minimum || size <= 0) {
+			install_log("Free space: refused, %" B_PRIdOFF " bytes is too small",
+				size);
+			return B_DEVICE_FULL;
+		}
+		status = r5_create_partition(device, "Free space", offset, size,
+			minimum, kPartitionTypeBFS, kR5VolumeName, bfsID, changed);
+		if (status != B_OK)
+			return status;
+		// Initializing can write part of the file system before it fails.
+		changed = true;
+		status = r5_initialize_partition(device, "Free space", bfsID,
+			kPartitionTypeBFS, kR5VolumeName, kR5BFSParameters);
+		if (status != B_OK)
+			return status;
+	} else
+		return B_BAD_VALUE;
+
+	efiID = _FindEFIPartition(deviceID);
+	install_log("Partition: BFS %" B_PRId32 ", EFI %" B_PRId32, bfsID, efiID);
+	return B_OK;
 }
+
+
+partition_id
+WorkerThread::_FindEFIPartition(partition_id deviceID)
+{
+	BDiskDevice device;
+	if (fDDRoster.GetDeviceWithID(deviceID, &device) != B_OK
+		|| device.ContentType() == NULL
+		|| strcmp(device.ContentType(), kPartitionTypeEFI) != 0)
+		return -1;
+	for (int32 i = 0; i < device.CountChildren(); i++) {
+		BPartition* child = device.ChildAt(i);
+		if (child->Type() != NULL && strcmp(child->Type(), kInstallEFIType) == 0
+			&& child->ContentType() != NULL
+			&& strcmp(child->ContentType(), kPartitionTypeFAT32) == 0
+			&& !child->IsReadOnly())
+			return child->ID();
+	}
+	return -1;
+}
+
+
+status_t
+WorkerThread::_MountPartition(partition_id id, BPath& mountPoint,
+	bool* mountedHere, bool readOnly)
+{
+	if (mountedHere != NULL)
+		*mountedHere = false;
+	BDiskDevice device;
+	BPartition* partition;
+	status_t status = fDDRoster.GetPartitionWithID(id, &device, &partition);
+	if (status != B_OK)
+		return status;
+	// BPartition::Mount() returns a status, not the volume: on success it
+	// returns what BDiskDevice::Update() gives (B_OK), and the partition
+	// objects of the device may be made again by that update. So the
+	// partition is read again by its ID, and the mount point is asked of
+	// the mounted volume itself. Asking the old object made up a free name
+	// ("/R51") on the boot file system, and taking B_OK as the volume
+	// gave volume 0 (QEMU, 7 Dec 2026).
+	bool here = false;
+	// On the medium the mount_server mounts Windows' start partition only
+	// read-only (installer audit M4). To write R5's loader there the
+	// installer mounts it read-write itself, and unmounts it afterwards.
+	BVolume current;
+	if (!readOnly && partition->IsMounted()
+		&& partition->GetVolume(&current) == B_OK && current.IsReadOnly()) {
+		status = partition->Unmount();
+		install_log("Mount %" B_PRId32 ": read-only, unmounted to write: %s",
+			id, strerror(status));
+		if (status != B_OK)
+			return status;
+		status = fDDRoster.GetPartitionWithID(id, &device, &partition);
+		if (status != B_OK)
+			return status;
+	}
+	if (!partition->IsMounted()) {
+		// Read-only to only look (SystemCheck does the same): a read-write
+		// FAT mount may already write the dirty flag or the FSInfo sector.
+		status = partition->Mount(NULL, readOnly ? B_MOUNT_READ_ONLY : 0);
+		if (status != B_OK) {
+			install_log("Mount %" B_PRId32 ": %s", id, strerror(status));
+			return status;
+		}
+		here = true;
+		if (mountedHere != NULL)
+			*mountedHere = true;
+		status = fDDRoster.GetPartitionWithID(id, &device, &partition);
+		if (status != B_OK) {
+			install_log("Mount %" B_PRId32 ": read again: %s", id,
+				strerror(status));
+			_UnmountPartition(id);
+			if (mountedHere != NULL)
+				*mountedHere = false;
+			return status;
+		}
+	}
+	BVolume mounted;
+	status = partition->GetVolume(&mounted);
+	if (status != B_OK) {
+		install_log("Mount %" B_PRId32 ": no volume: %s", id,
+			strerror(status));
+		// What this call mounted does not stay mounted when it fails.
+		if (here) {
+			_UnmountPartition(id);
+			if (mountedHere != NULL)
+				*mountedHere = false;
+		}
+		return status;
+	}
+	dev_t volume = mounted.Device();
+
+	BVolume target(volume);
+	BDirectory root;
+	status = target.InitCheck();
+	if (status == B_OK)
+		status = target.GetRootDirectory(&root);
+	if (status == B_OK)
+		status = mountPoint.SetTo(&root, NULL);
+	install_log("Mount %" B_PRId32 ": %s, volume %" B_PRIdDEV "%s%s: %s", id,
+		status == B_OK ? mountPoint.Path() : "?", volume,
+		here ? "" : " (already mounted)",
+		here && readOnly ? " (read-only)" : "", strerror(status));
+	if (status != B_OK && here) {
+		_UnmountPartition(id);
+		if (mountedHere != NULL)
+			*mountedHere = false;
+	}
+	return status;
+}
+
+
+/*!	Unmounts a volume the installer mounted, on success and on failure, so
+	the new EFI and R5 volumes do not stay mounted on the live desktop.
+*/
+void
+WorkerThread::_UnmountPartition(partition_id id)
+{
+	BDiskDevice device;
+	BPartition* partition;
+	if (id < 0 || fDDRoster.GetPartitionWithID(id, &device, &partition) != B_OK
+		|| !partition->IsMounted()) {
+		return;
+	}
+	status_t status = partition->Unmount();
+	if (status == B_BUSY) {
+		// A file left open by a run that stopped must not keep the volume
+		// mounted: Try again formats or mounts it again.
+		status = partition->Unmount(B_FORCE_UNMOUNT);
+		install_log("Unmount %" B_PRId32 ": busy, forced: %s", id,
+			strerror(status));
+		return;
+	}
+	install_log("Unmount %" B_PRId32 ": %s", id, strerror(status));
+}
+
+
+/*!	The one copy of the medium: the indices, the files and the zip
+	packages. Haiku's _PerformInstall() with its questions and its optional
+	packages is gone (lead review, 7 Dec 2026); the R5 window asks first.
+*/
+status_t
+WorkerThread::_CopySystem(const BPath& srcDirectory,
+	const BPath& targetDirectory)
+{
+	ProgressReporter reporter(fOwner, new BMessage(MSG_STATUS_MESSAGE));
+	EntryFilter entryFilter(srcDirectory.Path(), targetDirectory.Path());
+	CopyEngine engine(&reporter, &entryFilter);
+	BList unzipEngines;
+
+	status_t err = _CreateDefaultIndices(targetDirectory);
+	if (err == B_OK)
+		err = _MirrorIndices(srcDirectory, targetDirectory);
+	if (err != B_OK) {
+		install_log("Copy: indices: %s", strerror(err));
+		return err;
+	}
+
+	engine.ResetTargets(srcDirectory.Path());
+	err = engine.CollectTargets(srcDirectory.Path(), fCancelSemaphore);
+	if (err == B_OK) {
+		err = _ProcessZipPackages(srcDirectory.Path(), targetDirectory.Path(),
+			&reporter, unzipEngines);
+	}
+	if (err != B_OK) {
+		install_log("Copy: collecting: %s", strerror(err));
+		for (int32 i = 0; i < unzipEngines.CountItems(); i++)
+			delete reinterpret_cast<UnzipEngine*>(unzipEngines.ItemAtFast(i));
+		return err;
+	}
+
+	// The target is the root of the new volume; a path on another volume
+	// (the boot file system has 0 bytes free) stops here.
+	BVolume targetVolume;
+	BDirectory targetRoot;
+	node_ref targetNode;
+	status_t volumeStatus = targetRoot.SetTo(targetDirectory.Path());
+	if (volumeStatus == B_OK)
+		volumeStatus = targetRoot.GetNodeRef(&targetNode);
+	if (volumeStatus == B_OK)
+		volumeStatus = targetVolume.SetTo(targetNode.device);
+	if (volumeStatus == B_OK) {
+		BDirectory volumeRoot;
+		node_ref volumeRootNode;
+		volumeStatus = targetVolume.GetRootDirectory(&volumeRoot);
+		if (volumeStatus == B_OK)
+			volumeStatus = volumeRoot.GetNodeRef(&volumeRootNode);
+		if (volumeStatus == B_OK && volumeRootNode != targetNode)
+			volumeStatus = B_BAD_VALUE;
+	}
+	if (volumeStatus != B_OK) {
+		install_log("Copy: %s is not the root of a volume: %s",
+			targetDirectory.Path(), strerror(volumeStatus));
+		for (int32 i = 0; i < unzipEngines.CountItems(); i++)
+			delete reinterpret_cast<UnzipEngine*>(unzipEngines.ItemAtFast(i));
+		return volumeStatus;
+	}
+	install_log("Copy: %s, volume %" B_PRIdDEV ", %" B_PRIdOFF
+		" bytes free", targetDirectory.Path(), targetNode.device,
+		targetVolume.FreeBytes());
+
+	reporter.StartTimer();
+	err = engine.Copy(srcDirectory.Path(), targetDirectory.Path(),
+		fCancelSemaphore);
+	if (err != B_OK)
+		install_log("Copy: %s", strerror(err));
+
+	for (int32 i = 0; i < unzipEngines.CountItems(); i++) {
+		UnzipEngine* unzip = reinterpret_cast<UnzipEngine*>(
+			unzipEngines.ItemAtFast(i));
+		if (err == B_OK)
+			err = unzip->UnzipPackage();
+		delete unzip;
+	}
+	// The installer runs as root (owner, 7 Dec 2026), so the copy already
+	// has the owners of the medium.
+	return err;
+}
+
+
+/*!	The administrator on the new disk (docs/design/INSTALLER.md, answers
+	7, 11, 12): sudo_server writes passwd, group and shadow on the target.
+	The password goes only into the message, never into a log.
+*/
+status_t
+WorkerThread::_CreateAccount(const BPath& targetDirectory,
+	const BMessage& choices)
+{
+	BMessage request(kMsgSudoInstallAccount);
+	request.AddString("target", targetDirectory.Path());
+	request.AddString("login", choices.GetString("login", ""));
+	request.AddString("name", choices.GetString("name", ""));
+	request.AddString("password", choices.GetString("password", ""));
+	BMessage reply;
+	status_t status = r5_admin_send(BMessenger(kSudoServerSignature),
+		&request, &reply, 120 * 1000000LL);
+	BSecurityKit::BSecureBuffer::WipeMessageField(request, "password");
+	if (status == B_OK)
+		status = reply.GetInt32("status", B_ERROR);
+	install_log("Account \"%s\": %s", choices.GetString("login", ""),
+		strerror(status));
+	if (status != B_OK && reply.HasString("error"))
+		install_log("Account: %s", reply.GetString("error", ""));
+	return status;
+}
+
+
+/*!	One file with its attributes (the keymap's name is an attribute of
+	Key_map), through Haiku's BCopyEngine. A file already at \a targetPath
+	is replaced; a missing folder on the way is made.
+*/
+static status_t
+r5_copy_file(const char* sourcePath, const char* targetPath)
+{
+	BPath targetFile(targetPath);
+	BPath parent;
+	if (targetFile.GetParent(&parent) == B_OK)
+		create_directory(parent.Path(), 0755);
+	return BPrivate::BCopyEngine(BPrivate::BCopyEngine::UNLINK_DESTINATION)
+		.CopyEntry(sourcePath, targetPath);
+}
+
+
+/*!	The data of one file and nothing else, for a FAT volume: FAT has no
+	attributes (the fat module has no create_attr hook, and the VFS then
+	returns B_READ_ONLY_DEVICE), and BCopyEngine without a controller stops
+	the whole copy on the first attribute it cannot write. The size of the
+	copy is checked against the source.
+*/
+static status_t
+r5_copy_file_data(const char* sourcePath, const char* targetPath)
+{
+	BFile source(sourcePath, B_READ_ONLY);
+	status_t status = source.InitCheck();
+	off_t sourceSize = 0;
+	if (status == B_OK)
+		status = source.GetSize(&sourceSize);
+	if (status != B_OK)
+		return status;
+
+	BFile target(targetPath, B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	status = target.InitCheck();
+	if (status != B_OK)
+		return status;
+
+	// The block is on the heap, not on the thread's stack.
+	const size_t bufferSize = 64 * 1024;
+	char* buffer = new(std::nothrow) char[bufferSize];
+	if (buffer == NULL)
+		return B_NO_MEMORY;
+	off_t copied = 0;
+	while (status == B_OK) {
+		ssize_t bytesRead = source.Read(buffer, bufferSize);
+		if (bytesRead < 0) {
+			status = (status_t)bytesRead;
+			break;
+		}
+		if (bytesRead == 0)
+			break;
+		// A short Write() is not an error: write the rest.
+		ssize_t done = 0;
+		while (done < bytesRead) {
+			ssize_t bytesWritten = target.Write(buffer + done,
+				bytesRead - done);
+			if (bytesWritten <= 0) {
+				status = bytesWritten < 0 ? (status_t)bytesWritten
+					: B_IO_ERROR;
+				break;
+			}
+			done += bytesWritten;
+		}
+		copied += done;
+	}
+	delete[] buffer;
+	if (status != B_OK)
+		return status;
+	status = target.Sync();
+	off_t targetSize = -1;
+	if (status == B_OK)
+		status = target.GetSize(&targetSize);
+	if (status == B_OK && (copied != sourceSize || targetSize != sourceSize))
+		status = B_IO_ERROR;
+	install_log("Loader: %" B_PRIdOFF " of %" B_PRIdOFF " bytes written",
+		targetSize, sourceSize);
+	return status;
+}
+
+
+/*!	Language, keyboard and Wi-Fi come along (answer R2.4). The copy of the
+	medium already holds the files of /boot/home; this also takes them when
+	the person at the live desktop has a home of their own.
+*/
+status_t
+WorkerThread::_CarrySettings(const BPath& targetDirectory)
+{
+	BPath settings;
+	status_t status = find_directory(B_USER_SETTINGS_DIRECTORY, &settings);
+	if (status != B_OK)
+		return status;
+
+	static const char* const kUserFiles[] = { "Locale settings", "Key_map" };
+	for (size_t i = 0; i < sizeof(kUserFiles) / sizeof(kUserFiles[0]); i++) {
+		BPath source(settings.Path(), kUserFiles[i]);
+		struct stat st;
+		if (stat(source.Path(), &st) != 0) {
+			install_log("Settings: no %s to carry", kUserFiles[i]);
+			continue;
+		}
+		BPath target(targetDirectory.Path(), "home/config/settings");
+		target.Append(kUserFiles[i]);
+		status = r5_copy_file(source.Path(), target.Path());
+		install_log("Settings: %s: %s", kUserFiles[i], strerror(status));
+		if (status != B_OK)
+			return status;
+	}
+
+	// net_server's networks, with the Wi-Fi password as it is stored today
+	// (docs/VPN-KIT.md). A machine file: the medium's copy, when the copy
+	// did not take it.
+	BPath networks;
+	status = find_directory(B_SYSTEM_SETTINGS_DIRECTORY, &networks);
+	if (status == B_OK)
+		status = networks.Append("network/wireless_networks");
+	if (status != B_OK)
+		return status;
+	BPath targetNetworks(targetDirectory.Path(),
+		"system/settings/network/wireless_networks");
+	struct stat st;
+	if (stat(networks.Path(), &st) == 0
+		&& stat(targetNetworks.Path(), &st) != 0) {
+		status = r5_copy_file(networks.Path(), targetNetworks.Path());
+		install_log("Settings: Wi-Fi networks: %s", strerror(status));
+		if (status != B_OK)
+			return status;
+	}
+	return B_OK;
+}
+
+
+/*!	The fallback loader EFI/BOOT/BOOTX64.EFI on the disk's EFI partition
+	(docs/design/INSTALLER.md, section 5), the installer's one EFI loader
+	path. It asks nothing, and nothing that was there is lost: a loader of
+	Haiku's family (Haiku's or R5's, install_is_haiku_loader()) is
+	replaced, because R5's loader starts every Haiku and R5 volume; any
+	other loader is kept under the first free _old name (BOOTX64_old.EFI,
+	then BOOTX64_old1.EFI and so on), so a second installation never
+	renames over the loader the first one kept. Haiku's installer asks
+	first and then renames over _old; the installer of the welcome screen
+	has no question there. Partition mode refuses a disk whose EFI
+	partition holds another system's loader before it writes anything
+	(_PreparePartition()), so here that is a last guard. If the new loader
+	cannot be written, the kept one goes back.
+*/
+status_t
+WorkerThread::_WriteFallbackLoader(partition_id efiID)
+{
+	BPath loaderPath;
+	status_t status = find_directory(B_SYSTEM_DIRECTORY, &loaderPath);
+	if (status == B_OK)
+		status = loaderPath.Append("haiku_loader.efi");
+	if (status != B_OK)
+		return status;
+
+	BPath mountPoint;
+	bool mounted = false;
+	status = _MountPartition(efiID, mountPoint, &mounted);
+	if (status != B_OK)
+		return status;
+	status = _WriteLoaderTo(mountPoint, loaderPath);
+	if (mounted)
+		_UnmountPartition(efiID);
+	return status;
+}
+
+
+/*!	Step 3 of docs/design/INSTALLER.md: R5 first in the firmware's start
+	menu, and the next start goes to the new disk even with the stick still
+	in (r5_efi_add_boot_entry(), r5_efi_set_boot_next(), through
+	sudo_server; the installer runs as root). Not fatal: the fallback file
+	that _WriteFallbackLoader() wrote starts R5 on most computers
+	(section 7). B_NOT_SUPPORTED on a BIOS start, in safe mode and for the
+	stick itself; every result is one line in the log. "_number" gets the
+	entry's number once the entry is added, also when BootNext then fails
+	(R5 is first in BootOrder then), and -1 when no entry was added.
+*/
+status_t
+WorkerThread::_AddBootEntry(partition_id efiID, int32& _number)
+{
+	_number = -1;
+	BDiskDevice device;
+	BPartition* partition = NULL;
+	BPath path;
+	uint16 number = 0;
+	status_t status = fDDRoster.GetPartitionWithID(efiID, &device,
+		&partition);
+	if (status == B_OK)
+		status = partition->GetPath(&path);
+	if (status == B_OK)
+		status = r5_efi_add_boot_entry(path.Path(), NULL, &number);
+	if (status != B_OK) {
+		install_log("Start: no boot entry (%s), the fallback loader starts R5",
+			strerror(status));
+		return status;
+	}
+	_number = number;
+	status = r5_efi_set_boot_next(number);
+	install_log("Start: boot entry %04X first, BootNext: %s", number,
+		strerror(status));
+	return status;
+}
+
+
+status_t
+WorkerThread::_WriteLoaderTo(const BPath& mountPoint, const BPath& loaderPath)
+{
+	BPath bootDir(mountPoint.Path(), "EFI/BOOT");
+	status_t status = create_directory(bootDir.Path(), 0755);
+	if (status != B_OK) {
+		install_log("Loader: %s: %s", bootDir.Path(), strerror(status));
+		return status;
+	}
+
+	BString loaderName = arch_efi_default_prefix();
+	loaderName << ".EFI";
+	BPath target(bootDir.Path(), loaderName.String());
+	BPath old;
+	bool haikuLoader = false;
+	struct stat st;
+	if (stat(target.Path(), &st) == 0) {
+		// Moved aside first in both cases, so that a failed copy can put
+		// it back; a loader of Haiku's family is removed after the copy.
+		haikuLoader = install_is_haiku_loader(target.Path());
+		for (int32 i = 0; i < 100; i++) {
+			BString oldName = arch_efi_default_prefix();
+			oldName << (haikuLoader ? "_r5prev" : "_old");
+			if (i > 0)
+				oldName << i;
+			oldName << ".EFI";
+			old.SetTo(bootDir.Path(), oldName.String());
+			if (stat(old.Path(), &st) != 0)
+				break;
+			old.Unset();
+		}
+		if (old.InitCheck() != B_OK) {
+			install_log("Loader: no free name to keep the old %s",
+				loaderName.String());
+			return B_FILE_EXISTS;
+		}
+		BEntry entry(target.Path());
+		// Never over an existing file (clobber false).
+		status = entry.Rename(old.Path(), false);
+		install_log("Loader: kept the old %s as %s: %s", loaderName.String(),
+			old.Leaf(), strerror(status));
+		if (status != B_OK)
+			return status;
+	}
+	status = r5_copy_file_data(loaderPath.Path(), target.Path());
+	install_log("Loader: %s: %s", target.Path(), strerror(status));
+	if (status != B_OK && old.InitCheck() == B_OK) {
+		// Put the kept loader back, so the disk starts as before.
+		BEntry partial(target.Path());
+		partial.Remove();
+		BEntry kept(old.Path());
+		status_t restored = kept.Rename(target.Path(), false);
+		install_log("Loader: put the old %s back: %s", loaderName.String(),
+			strerror(restored));
+	} else if (status == B_OK && haikuLoader) {
+		BEntry previous(old.Path());
+		install_log("Loader: removed the previous Haiku family loader: %s",
+			strerror(previous.Remove()));
+	}
+	return status;
+}
+
+
+status_t
+WorkerThread::_PerformR5Install(const BMessage& choices)
+{
+	int32 mode = choices.GetInt32("mode", -1);
+	partition_id deviceID = choices.GetInt32("disk", -1);
+	partition_id sourceID = choices.GetInt32("source", -1);
+	install_log("Install: mode %" B_PRId32 ", disk %" B_PRId32 ", source %"
+		B_PRId32, mode, deviceID, sourceID);
+
+	// Owner, 7 Dec 2026: R5 is installed only from the welcome screen,
+	// where the installer runs as root. Mounting the new disk needs root
+	// (_user_mount()), so a start from the Try R5 desktop is refused here,
+	// before anything is written; the window already says so.
+	if (geteuid() != 0) {
+		install_log("Install: refused, the installer does not run as root");
+		return _R5Error(B_NOT_ALLOWED, R5_STAGE_PREPARE, false);
+	}
+
+	// The account is checked with the same rules as sudo_server checks it,
+	// so it is never refused after the disk is erased.
+	const char* login = choices.GetString("login", "");
+	const char* realName = choices.GetString("name", "");
+	const char* password = choices.GetString("password", "");
+	if (!r5_admin_valid_login_name(login) || realName[0] == '\0'
+		|| !r5_admin_valid_real_name(realName) || password[0] == '\0') {
+		install_log("Install: refused, the account is not valid");
+		return _R5Error(B_BAD_VALUE, R5_STAGE_PREPARE, false);
+	}
+
+	BPath srcDirectory;
+	BDiskDevice sourceDevice;
+	BPartition* sourcePartition;
+	status_t err = fDDRoster.GetPartitionWithID(sourceID, &sourceDevice,
+		&sourcePartition);
+	// GetMountPoint() of a partition that is not mounted makes up a free
+	// name instead of failing.
+	if (err == B_OK && !sourcePartition->IsMounted())
+		err = B_DEV_NOT_READY;
+	if (err == B_OK)
+		err = sourcePartition->GetMountPoint(&srcDirectory);
+	if (err != B_OK) {
+		install_log("Install: the source is not mounted: %s", strerror(err));
+		return _R5Error(err, R5_STAGE_PREPARE, false);
+	}
+	if (sourceDevice.ID() == deviceID) {
+		install_log("Install: refused, the target is the installation medium");
+		return _R5Error(B_NOT_ALLOWED, R5_STAGE_PREPARE, false);
+	}
+	if (_R5Canceled())
+		return _R5Error(B_CANCELED, R5_STAGE_PREPARE, false);
+
+	// 1. Prepare the disk. Nothing has been written before this point.
+	_SetStatusMessage(B_TRANSLATE("Preparing disk"));
+	partition_id bfsID = -1;
+	partition_id efiID = -1;
+	bool changed = false;
+	if (mode == R5_INSTALL_ERASE_DISK)
+		err = _PrepareWholeDisk(deviceID, choices.GetInt64("minimum", 0),
+			bfsID, efiID, changed);
+	else
+		err = _PreparePartition(choices, bfsID, efiID, changed);
+	if (err != B_OK)
+		return _R5Error(err, R5_STAGE_PREPARE, changed);
+	if (_R5Canceled())
+		return _R5Error(B_CANCELED, R5_STAGE_PREPARE, true);
+
+	BPath targetDirectory;
+	err = _MountPartition(bfsID, targetDirectory);
+	if (err != B_OK)
+		return _R5Error(err, R5_STAGE_PREPARE, true);
+	// From here on the new volume is unmounted again at every return.
+	status_t bootEntry = B_NOT_SUPPORTED;
+	int32 bootEntryNumber = -1;
+	err = _InstallOnto(choices, srcDirectory, targetDirectory, efiID,
+		bootEntry, bootEntryNumber);
+	if (err == B_OK)
+		sync();
+	_UnmountPartition(bfsID);
+	if (err != B_OK)
+		return err;
+
+	install_log("Install: done");
+	// "boot entry" B_OK: R5 is first in the firmware's start menu and the
+	// next start goes to the new disk (BootNext), also with the stick still
+	// in. "boot entry number" is the entry's number when it was added, also
+	// when BootNext failed after it, and -1 when there is none.
+	BMessage finished(MSG_INSTALL_FINISHED);
+	finished.AddInt32("boot entry", bootEntry);
+	finished.AddInt32("boot entry number", bootEntryNumber);
+	fOwner.SendMessage(&finished);
+	return B_OK;
+}
+
+
+/*!	Stages 2 to 5 on the mounted target. Returns the error _R5Error()
+	reported, or B_OK.
+*/
+status_t
+WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
+	const BPath& targetDirectory, partition_id efiID, status_t& bootEntry,
+	int32& bootEntryNumber)
+{
+	if (strcmp(targetDirectory.Path(), srcDirectory.Path()) == 0
+		|| strcmp(targetDirectory.Path(), BOOT_PATH) == 0) {
+		return _R5Error(B_NOT_ALLOWED, R5_STAGE_PREPARE, true);
+	}
+	install_log("Install: target mounted at %s", targetDirectory.Path());
+
+	// 2. Copy. The copy engine stops itself when the person stops.
+	status_t err = _CopySystem(srcDirectory, targetDirectory);
+	if (err != B_OK)
+		return _R5Error(err, R5_STAGE_COPY, true);
+
+	// 3. The account.
+	if (_R5Canceled())
+		return _R5Error(B_CANCELED, R5_STAGE_ACCOUNT, true);
+	err = _CreateAccount(targetDirectory, choices);
+	if (err != B_OK)
+		return _R5Error(err, R5_STAGE_ACCOUNT, true);
+
+	// 4. Language, keyboard and Wi-Fi.
+	if (_R5Canceled())
+		return _R5Error(B_CANCELED, R5_STAGE_SETTINGS, true);
+	err = _CarrySettings(targetDirectory);
+	if (err != B_OK)
+		return _R5Error(err, R5_STAGE_SETTINGS, true);
+
+	// 5. Start: last, after the copy succeeded (section 7). BIOS through
+	// makebootable, UEFI through the fallback loader. Once this stage
+	// starts it is finished: stopping halfway would leave a disk that
+	// starts nothing.
+	if (_R5Canceled())
+		return _R5Error(B_CANCELED, R5_STAGE_START, true);
+	BPath target(targetDirectory);
+	err = _WriteBootSector(target);
+	install_log("Start: makebootable: %s", err == 0 ? "done" : "failed");
+	if (err != B_OK)
+		return _R5Error(B_ERROR, R5_STAGE_START, true);
+	if (efiID >= 0) {
+		err = _WriteFallbackLoader(efiID);
+		if (err != B_OK)
+			return _R5Error(err, R5_STAGE_START, true);
+	} else
+		install_log("Start: no EFI partition on this disk, BIOS only");
+
+	err = _LaunchFinishScript(target);
+	if (err != B_OK)
+		return _R5Error(err, R5_STAGE_START, true);
+
+	// The firmware's variables last, once nothing can fail any more: a
+	// failed install never puts R5 first in the start menu (independent
+	// review of #5026).
+	if (efiID >= 0)
+		bootEntry = _AddBootEntry(efiID, bootEntryNumber);
+	return B_OK;
+}
+// SPDX-SnippetEnd

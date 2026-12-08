@@ -242,9 +242,11 @@ Export and import are a later step; a file can be copied by hand.
 set to another leaves nothing of the first. The desktop colour is the
 Wallpaper page's and is not part of a theme.
 
-- R5 and Classic (Haiku), light: Haiku's factory colours
+- Classic (Haiku), light: Haiku's factory colours
   (`BPrivate::GetSystemColor()`), unchanged for existing users.
-- R5 Modern, light (A1): panel `#eef1f5`, text `#141414`, fields and lists
+- R5 and R5 Modern, light (A1): the same set, because both control looks
+  count as modern (`modern_controls()`); only the shapes differ (R5 square,
+  R5 Modern round). Panel `#eef1f5`, text `#141414`, fields and lists
   `#ffffff`, control `#f7f8fa` with `#b4bcc8`, thumb `#b6bec9`, selection the
   accent with white text.
 - Dark, R5 Modern and R5 (A2, B1, B2): panel `#1f232b`, text `#e6e9ef`,

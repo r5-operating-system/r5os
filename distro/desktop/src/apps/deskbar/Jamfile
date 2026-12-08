@@ -6,6 +6,15 @@ SubDir HAIKU_TOP src apps deskbar ;
 UsePrivateHeaders app interface locale shared tracker ;
 UsePrivateHeaders private shared ;
 SubDirHdrs $(HAIKU_TOP) src kits tracker ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The installer's pill changes the language and keymap as the welcome
+# screen does (InstallerItems.cpp), with the welcome screen's own
+# LanguageKeymap.cpp and the Keymap preferences' Keymap class.
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps firstbootprompt ] ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences keymap ] ;
+# SPDX-SnippetEnd
 
 AddResources Deskbar : Deskbar.rdef icons.rdef ;
 
@@ -53,6 +62,14 @@ Application Deskbar :
 	DeskbarStyleViews.cpp
 	IconColumnMenuItem.cpp
 # SPDX-SnippetEnd
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	# the installer mode (docs/design/INSTALLER.md, step 2)
+	InstallerItems.cpp
+	Keymap.cpp
+	LanguageKeymap.cpp
+# SPDX-SnippetEnd
 	: be translation localestub tracker $(targetLib) [ TargetLibstdc++ ] [ TargetLibsupc++ ]
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -66,6 +83,11 @@ DoCatalogs Deskbar :
 	:
 	BarWindow.cpp
 	DeskbarMenu.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	InstallerItems.cpp
+# SPDX-SnippetEnd
 	LocalizedFolders.h
 	PreferencesWindow.cpp
 	StatusView.cpp

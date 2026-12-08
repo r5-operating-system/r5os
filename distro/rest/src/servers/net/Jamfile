@@ -49,6 +49,12 @@ Application net_server :
 	# SPDX-SnippetEnd
 
 	: be network bnetapi [ TargetLibstdc++ ] shared
+	# SPDX-SnippetBegin
+	# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	# SPDX-License-Identifier: MIT
+	# SLAACClient: r5_admin_replace_file() for the RFC 7217 key
+	libr5admin.so
+	# SPDX-SnippetEnd
 	# for PPP
 	#libppp.a
 ;

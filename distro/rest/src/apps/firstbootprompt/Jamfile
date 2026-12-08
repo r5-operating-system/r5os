@@ -8,6 +8,17 @@ UsePrivateSystemHeaders ;
 Includes [ FGristFiles BootPromptWindow.cpp ] : <keymap-locale>KeymapNames.h ;
 
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences keymap ] ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The welcome screen (docs/design/INSTALLER.md, section 1a) is drawn with
+# the installer's backdrop, panel, header and labels (InstallViews.cpp),
+# and its pebble is the one of Settings (r5_pebble.inc).
+UsePrivateHeaders tracker ;
+SubDirHdrs [ FDirName $(HAIKU_TOP) src apps installer ] ;
+SubDirHdrs [ FDirName $(HAIKU_TOP) src preferences settings ] ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps installer ] ;
+# SPDX-SnippetEnd
 
 Application FirstBootPrompt :
 	BootPrompt.cpp
@@ -15,9 +26,26 @@ Application FirstBootPrompt :
 	Keymap.cpp
 	KeymapListItem.cpp
 # SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	# shared with the installer's pill in Deskbar
+	LanguageKeymap.cpp
+# SPDX-SnippetEnd
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	# shared with the installer
+	InstallViews.cpp
+# SPDX-SnippetEnd
+# SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
 	: be translation shared libr5ui.so [ TargetLibstdc++ ] localestub
+# SPDX-SnippetEnd
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	libr5icons.so libr5admin.so
 # SPDX-SnippetEnd
 	: BootPrompt.rdef
 ;

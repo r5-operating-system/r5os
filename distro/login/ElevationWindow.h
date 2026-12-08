@@ -43,7 +43,8 @@ public:
 	// "package", "publisher", bool "verified", bool "administrator" (the
 	// person who asks), and the administrators to choose from in the
 	// repeated strings "admin login" and "admin name". "screen" is the
-	// picture of the desktop (the window takes it), or NULL.
+	// picture of the desktop, small and already dimmed, which is stretched
+	// over the screen (the window takes it), or NULL.
 								ElevationWindow(const BMessage& info,
 									BBitmap* screen);
 	virtual						~ElevationWindow();

@@ -21,6 +21,43 @@
 #include <Locale.h>
 
 #include <syscalls.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <stdio.h>
+#include <string.h>
+#include <syslog.h>
+
+#include <Entry.h>
+#include <FindDirectory.h>
+#include <LocaleRoster.h>
+#include <MessageRunner.h>
+#include <Path.h>
+#include <Roster.h>
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <R5Admin.h>
+#include <R5InstallerDeskbar.h>
+
+#include "InstallViews.h"
+#include "LanguageKeymap.h"
+#include "tracker_private.h"
+
+
+namespace BPrivate {
+	void ForceUnloadCatalog();
+};
+
+
+// How long the welcome screen waits for the installer's window after
+// "Install R5" (docs/design/INSTALLER.md, section 1a, W4).
+static const bigtime_t kHandOverTimeout = 10000000;
+// How long Try R5 waits for the pill to quit before the sign in starts.
+static const int32 kPillQuitTries = 30;
+// SPDX-SnippetEnd
 
 
 static int sExitValue;
@@ -39,12 +76,19 @@ main(int, char **)
 
 
 const char* kAppSignature = "application/x-vnd.Haiku-FirstBootPrompt";
-const char* kDeskbarSignature = "application/x-vnd.Be-TSKB";
 
 
 BootPromptApp::BootPromptApp()
 	:
 	BApplication(kAppSignature)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	,
+	fBackdrop(NULL),
+	fWindow(NULL),
+	fHandOver(NULL)
+// SPDX-SnippetEnd
 {
 }
 
@@ -68,6 +112,14 @@ BootPromptApp::MessageReceived(BMessage* message)
 		case MSG_BOOT_DESKTOP:
 		{
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The pill is Deskbar in installer mode; the session that the
+			// sign in starts brings its own Deskbar, and Deskbar is
+			// B_EXCLUSIVE_LAUNCH, so the pill must be gone first.
+			_QuitPill();
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 			BLaunchRoster().Target("login");
@@ -79,12 +131,115 @@ BootPromptApp::MessageReceived(BMessage* message)
 		}
 		case MSG_RUN_INSTALLER:
 		{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The installer is already on its way (W4).
+			if (fHandOver != NULL)
+				break;
+// SPDX-SnippetEnd
 			BLaunchRoster().Target("installer");
 			sExitValue = 0;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (install_full_screen() && fWindow != NULL) {
+				// W4: the welcome screen stays until the installer's
+				// window is in front of it (R5_INSTALLER_SHOWN), so the
+				// bare desktop never shows. If the installer shows no
+				// window in time, crashed or not, the welcome screen
+				// goes anyway and does not stay frozen.
+				fWindow->PostMessage(MSG_HAND_OVER_STARTED);
+				BMessage timeout(MSG_HAND_OVER_TIMEOUT);
+				fHandOver = new BMessageRunner(BMessenger(this), &timeout,
+					kHandOverTimeout, 1);
+				syslog(LOG_INFO, "FirstBootPrompt: waiting for the "
+					"installer's window\n");
+				break;
+			}
+// SPDX-SnippetEnd
 			PostMessage(B_QUIT_REQUESTED);
 			break;
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case R5_INSTALLER_SHOWN:
+			// Also after the hand-over timed out: the installer may have
+			// registered just after the check there, and two full-screen
+			// panels must never stay (round 2 of the #5023 review).
+			// When the timeout came first, it switched the pill back to the
+			// welcome items.
+			if (fHandOver == NULL)
+				_StartPill(false);
+			delete fHandOver;
+			fHandOver = NULL;
+			syslog(LOG_INFO, "FirstBootPrompt: the installer's window is "
+				"on screen, the welcome screen quits\n");
+			be_app_messenger.SendMessage(B_QUIT_REQUESTED);
+			break;
+
+		case R5_INSTALLER_PILL_SHOWN:
+			// The pill took the focus when its window showed: the welcome
+			// screen takes it back, so Enter works at once (W6). Not while
+			// the installer takes over.
+			if (fWindow != NULL && fHandOver == NULL)
+				fWindow->Activate();
+			break;
+
+		case MSG_HAND_OVER_TIMEOUT:
+		{
+			delete fHandOver;
+			fHandOver = NULL;
+			if (be_roster->IsRunning(R5_INSTALLER_SIGNATURE)) {
+				// Slow, not gone: its window comes in front later.
+				syslog(LOG_WARNING, "FirstBootPrompt: no installer window "
+					"after %d seconds (installer still running), the "
+					"welcome screen quits\n",
+					(int)(kHandOverTimeout / 1000000));
+				PostMessage(B_QUIT_REQUESTED);
+				break;
+			}
+			// The installer crashed or never started: the welcome screen
+			// stays and can be used again, and the pill goes back to its
+			// welcome items (independent review of #5023).
+			syslog(LOG_WARNING, "FirstBootPrompt: no installer window "
+				"after %d seconds (installer not running), the welcome "
+				"screen stays\n", (int)(kHandOverTimeout / 1000000));
+			_StartPill();
+			if (fWindow != NULL) {
+				fWindow->PostMessage(MSG_HAND_OVER_ENDED);
+				fWindow->Activate();
+			}
+			break;
+		}
+
+		case B_LOCALE_CHANGED:
+			// A language from the pill (W1): load the new catalog, then the
+			// welcome screen shows its texts in that language, in place.
+			BLocaleRoster::Default()->Refresh();
+			BPrivate::ForceUnloadCatalog();
+			if (fWindow != NULL)
+				fWindow->PostMessage(message);
+			break;
+
+		case R5_WELCOME_TRY_R5:
+			// Try R5 from the pill while the installer starts (round 2 of
+			// the #5023 review): the installer must not come up over Sign
+			// in, so its launch target stops; it has no window yet.
+			if (fHandOver != NULL) {
+				delete fHandOver;
+				fHandOver = NULL;
+				BLaunchRoster().StopTarget("installer");
+				syslog(LOG_INFO, "FirstBootPrompt: Try R5 from the pill "
+					"while the installer starts, stopped the installer\n");
+			}
+			// Then Try R5 as the welcome screen's own card does it.
+			PostMessage(MSG_BOOT_DESKTOP);
+			break;
+// SPDX-SnippetEnd
+
 		case MSG_REBOOT_REQUESTED:
 		{
 			_kern_shutdown(true);
@@ -101,8 +256,22 @@ BootPromptApp::MessageReceived(BMessage* message)
 void
 BootPromptApp::ReadyToRun()
 {
-	// Prompt the user to select his preferred language.
-	new BootPromptWindow();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The welcome screen (docs/design/INSTALLER.md, section 1a): full
+	// screen on the installation media, with the wallpaper and the pill
+	// as the installer has them.
+	if (_InstalledWithoutLocale())
+		return;
+	if (install_full_screen()) {
+		fBackdrop = new InstallBackdrop();
+		fBackdrop->Show();
+		_StartPill();
+	}
+	fWindow = new BootPromptWindow();
+// SPDX-SnippetEnd
+
 }
 
 
@@ -116,3 +285,96 @@ BootPromptApp::QuitRequested()
 	// exit.
 	return true;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+BootPromptApp::_InstalledWithoutLocale()
+{
+	// Haiku's first-boot rule (data/launch/user) also starts FirstBootPrompt
+	// on an installed system, as uid 0 before Sign in, when its "Locale
+	// settings" is missing: the installer had none to carry, or it was
+	// deleted. The welcome screen is only for the installation medium
+	// (independent review of #5023, lead: A): write the current language
+	// as Locale settings and go to Sign in, without a window. Run by hand
+	// on a desktop (Tracker running) it keeps Haiku's test window.
+	if (geteuid() != 0 || r5_is_live_medium()
+		|| be_roster->IsRunning(kTrackerSignature)) {
+		return false;
+	}
+
+	BString language = BPrivate::FirstPreferredLanguage();
+	BPrivate::SetPreferredLanguage(language.String());
+
+	// The roster wrote the file as uid 0. It belongs to whoever owns the
+	// settings folder, so Settings, Language can write it later: the
+	// administrator, or uid 0 before the first Sign in, whose move to a
+	// uid of 1000 or more takes the folder's files along
+	// (AccountAdmin.cpp, own_tree() of config/settings).
+	BPath path;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) == B_OK) {
+		struct stat folder;
+		int fd = r5_admin_open_nofollow(path.Path(), "Locale settings",
+			O_RDONLY);
+		if (fd >= 0) {
+			if (stat(path.Path(), &folder) == 0)
+				r5_admin_set_owner(fd, folder.st_uid, folder.st_gid, 0644);
+			close(fd);
+		}
+	}
+
+	syslog(LOG_INFO, "FirstBootPrompt: installed system without Locale "
+		"settings, wrote language %s and starts Sign in\n",
+		language.String());
+	BLaunchRoster().Target("login");
+	sExitValue = 1;
+	PostMessage(B_QUIT_REQUESTED);
+	return true;
+}
+
+
+void
+BootPromptApp::_StartPill(bool welcome)
+{
+	// Deskbar in installer mode with the welcome screen's items, or with
+	// the installer's when "welcome" is false. A pill
+	// that already runs (back from the installer's Cancel) gets the
+	// arguments as B_ARGV_RECEIVED and switches (R5InstallerDeskbar.h).
+	BPath path;
+	entry_ref ref;
+	if (find_directory(B_SYSTEM_DIRECTORY, &path) != B_OK
+		|| path.Append("Deskbar") != B_OK
+		|| get_ref_for_path(path.Path(), &ref) != B_OK) {
+		syslog(LOG_ERR, "FirstBootPrompt: no Deskbar for the pill\n");
+		return;
+	}
+	const char* args[] = { R5_INSTALLER_DESKBAR_ARGUMENT,
+		R5_INSTALLER_WELCOME_ARGUMENT };
+	status_t status = be_roster->Launch(&ref, welcome ? 2 : 1, args);
+	if (status != B_OK && status != B_ALREADY_RUNNING) {
+		syslog(LOG_ERR, "FirstBootPrompt: the pill did not start: %s\n",
+			strerror(status));
+	}
+}
+
+
+void
+BootPromptApp::_QuitPill()
+{
+	if (!install_full_screen() || !be_roster->IsRunning(kDeskbarSignature))
+		return;
+	BMessenger(kDeskbarSignature).SendMessage(B_QUIT_REQUESTED);
+	for (int32 i = 0; i < kPillQuitTries
+			&& be_roster->IsRunning(kDeskbarSignature); i++) {
+		snooze(100000);
+	}
+	if (be_roster->IsRunning(kDeskbarSignature)) {
+		syslog(LOG_ERR, "FirstBootPrompt: the pill is still running after "
+			"%d seconds; the session's Deskbar cannot start\n",
+			(int)(kPillQuitTries / 10));
+	} else
+		syslog(LOG_INFO, "FirstBootPrompt: the pill quit before Try R5\n");
+}
+// SPDX-SnippetEnd

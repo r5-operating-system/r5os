@@ -665,6 +665,20 @@ TBarWindow::AddItem(BMessage* message)
 	BMessage reply;
 	status_t err = B_ERROR;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The installer's pill shows only its own items (Wi-Fi and the
+	// battery, TReplicantTray::InitAddOnSupport()). A program that adds
+	// itself, such as AirPlay, waits for the Deskbar of Try R5 or the
+	// installed system (owner, 8 Dec 2026).
+	if (R5Deskbar::InstallerMode()) {
+		reply.AddInt32("error", B_NOT_ALLOWED);
+		message->SendReply(&reply);
+		return;
+	}
+// SPDX-SnippetEnd
+
 	BMessage* archivedView = new BMessage();
 	ObjectDeleter<BMessage> deleter(archivedView);
 	if (message->FindMessage("view", archivedView) == B_OK) {

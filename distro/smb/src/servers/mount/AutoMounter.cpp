@@ -25,6 +25,7 @@
 #include <sys/stat.h>
 
 #include <MessageRunner.h>
+#include <StringList.h>
 // SPDX-SnippetEnd
 
 #include <Alert.h>
@@ -55,6 +56,8 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <R5Storage.h>
+
 #include "ArchiveMounts.h"
 // SPDX-SnippetEnd
 #include "MountServer.h"
@@ -87,6 +90,7 @@ static const char* kInitialMountEvent = "initial_volumes_mounted";
 // signs in or is switched to next. A volume of a person who is still signed
 // in stays theirs after a switch. Login names both people in root-owned files.
 
+// watched for changes; read through libr5admin.so
 static const char* kR5SettingsDirectory = "/boot/system/settings";
 static const char* kR5SessionName = "r5-desktop-session";
 static const char* kR5SessionsName = "r5-desktop-sessions";
@@ -94,49 +98,16 @@ static const int32 kR5MaxSignedIn = 64;
 static const uint32 kMsgR5UpdateOwners = 'r5ow';
 
 
-// Reads the first line of a root-owned settings file that others cannot write.
-static bool
-r5_read_session_line(FILE* file, char* login, size_t size)
-{
-	if (fgets(login, size, file) == NULL)
-		return false;
-	size_t length = strlen(login);
-	while (length > 0 && (login[length - 1] == '\n'
-		|| login[length - 1] == '\r' || login[length - 1] == ' ')) {
-		login[--length] = '\0';
-	}
-	return length > 0;
-}
-
-
-static FILE*
-r5_open_session_file(const char* name)
-{
-	BString path;
-	path.SetToFormat("%s/%s", kR5SettingsDirectory, name);
-	struct stat st;
-	if (lstat(path.String(), &st) != 0 || !S_ISREG(st.st_mode)
-		|| st.st_uid != 0 || (st.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
-		return NULL;
-	}
-	return fopen(path.String(), "r");
-}
-
-
 // The person whose desktop is shown. False while nobody is signed in.
+// Login's root-owned files are read by libr5admin.so.
 static bool
 r5_shown_person(uid_t* _uid, gid_t* _gid)
 {
-	FILE* file = r5_open_session_file(kR5SessionName);
-	if (file == NULL)
-		return false;
-	char login[128];
-	bool hasLogin = r5_read_session_line(file, login, sizeof(login));
-	fclose(file);
-	if (!hasLogin)
+	BString login;
+	if (r5_admin_active_session(login) != B_OK)
 		return false;
 
-	struct passwd* pwd = getpwnam(login);
+	struct passwd* pwd = getpwnam(login.String());
 	if (pwd == NULL || pwd->pw_uid < 1000)
 		return false;
 	*_uid = pwd->pw_uid;
@@ -149,17 +120,14 @@ r5_shown_person(uid_t* _uid, gid_t* _gid)
 static int32
 r5_signed_in_people(uid_t* uids, int32 maxCount)
 {
-	FILE* file = r5_open_session_file(kR5SessionsName);
-	if (file == NULL)
-		return 0;
+	BStringList logins;
+	r5_admin_signed_in_sessions(logins);
 	int32 count = 0;
-	char login[128];
-	while (count < maxCount && r5_read_session_line(file, login, sizeof(login))) {
-		struct passwd* pwd = getpwnam(login);
+	for (int32 i = 0; count < maxCount && i < logins.CountStrings(); i++) {
+		struct passwd* pwd = getpwnam(logins.StringAt(i).String());
 		if (pwd != NULL && pwd->pw_uid >= 1000)
 			uids[count++] = pwd->pw_uid;
 	}
-	fclose(file);
 	return count;
 }
 
@@ -222,9 +190,32 @@ r5_owner_parameters(BPartition* partition, BString& parameters)
 }
 
 
+// True for a Windows volume while R5 runs from its installation medium
+// (r5_is_live_medium()). Owner, 8 Dec 2026: on the medium such a volume is
+// only ever mounted read-only, so trying R5 or installing it next to
+// Windows never writes to Windows. An installed R5 is unchanged. Windows'
+// volumes are NTFS, and FAT or exFAT (its EFI system partition included)
+// on a disk that holds Windows (installer audit M4); the Storage Kit's disk
+// checks decide that (r5_is_windows_volume(), libr5storage.so).
+static bool
+r5_read_only_on_live_medium(const BPartition* partition)
+{
+	return r5_is_live_medium() && r5_is_windows_volume(partition);
+}
+
+
+// Every mount of the mount_server goes through here: the automatic ones at
+// start and when a disk appears, the restore of an earlier mount, and a
+// mount by hand from the Mount menu.
 static status_t
 r5_mount_partition(BPartition* partition, uint32 mountFlags)
 {
+	if ((mountFlags & B_MOUNT_READ_ONLY) == 0
+		&& r5_read_only_on_live_medium(partition)) {
+		syslog(LOG_INFO, "mount_server: %s is mounted read-only on the "
+			"installation medium", partition->ContentName().String());
+		mountFlags |= B_MOUNT_READ_ONLY;
+	}
 	BString parameters;
 	r5_owner_parameters(partition, parameters);
 	return partition->Mount(NULL, mountFlags,
@@ -673,6 +664,12 @@ AutoMounter::ReadyToRun()
 {
 	// Do initial scan
 	_MountVolumes(fNormalMode, fRemovableMode, true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Installer audit C1: CD and DVD drives belong to the shown person.
+	r5_admin_assign_seat_devices();
+	// SPDX-SnippetEnd
 	BLaunchRoster().NotifyEvent(this, kInitialMountEvent);
 
 	// SPDX-SnippetBegin
@@ -769,6 +766,14 @@ AutoMounter::MessageReceived(BMessage* message)
 				break;
 
 			_MountVolumes(kNoVolumes, fRemovableMode, false, deviceID);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Installer audit C1: a new CD or DVD drive goes to the person
+			// whose desktop is shown, as at a sign-in.
+			if (event == B_DEVICE_ADDED)
+				r5_admin_assign_seat_devices();
+			// SPDX-SnippetEnd
 			break;
 
 		// SPDX-SnippetBegin
@@ -1400,6 +1405,17 @@ AutoMounter::_SuggestMountFlags(const BPartition* partition, uint32* _flags)
 
 	if (partition->IsReadOnly())
 		askReadOnly = false;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A Windows volume on the installation medium: read-only, without the
+	// question (r5_mount_partition() makes it read-only in any case).
+	if (askReadOnly && r5_read_only_on_live_medium(partition)) {
+		mountFlags |= B_MOUNT_READ_ONLY;
+		askReadOnly = false;
+	}
+	// SPDX-SnippetEnd
 
 	if (askReadOnly && ((BServer*)be_app)->InitGUIContext() != B_OK) {
 		// Mount read-only, just to be safe.

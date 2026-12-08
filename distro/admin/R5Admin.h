@@ -31,6 +31,10 @@
 #include <sys/types.h>
 
 
+class BString;
+class BStringList;
+
+
 // Sent to a service's normal messenger: the answer has int32 "port", the
 // service's admin port.
 const uint32 R5_ADMIN_PORT_REQUEST = 'r5AP';
@@ -62,7 +66,10 @@ bool		r5_admin_port_reply(BMessage* message, port_id port);
 
 // Client side. Asks "service" for its admin port, checks that the port
 // belongs to that service's team, sends "request" there and waits up to
-// "timeout" for the reply.
+// "timeout" for the reply. Since 8 Dec 2026 a caller that is not uid 0 gets
+// B_NOT_ALLOWED when the service's team is not uid 0 (installer audit M2):
+// every admin service runs as root, so a program that took a service's
+// signature cannot receive a request. Root may address any team.
 status_t	r5_admin_send(const BMessenger& service, BMessage* request,
 				BMessage* reply, bigtime_t timeout = 5000000);
 
@@ -186,5 +193,135 @@ private:
 
 }	// namespace BAdminKit
 
+
+// Added 7 Dec 2026 (reuse audit W49). Who is signed in, as Sign in (Login)
+// records it. Both files are read only when they are regular files owned by
+// uid 0 that group and others cannot write; they are opened without
+// following a link. Neither call asks the registrar (no getpwnam()), so the
+// registrar itself may use them.
+//
+// The login name of the person whose desktop is shown
+// (/boot/system/settings/r5-desktop-session). B_OK with "login";
+// B_ENTRY_NOT_FOUND when nobody is shown; B_NOT_ALLOWED when the file is
+// not safe to trust. "login" is empty on any error.
+status_t	r5_admin_active_session(BString& login);
+// Everyone who is signed in, shown or hidden
+// (/boot/system/settings/r5-desktop-sessions), one login name per string,
+// in the order of the file, without empty lines or repeats. Returns the
+// count; 0 when nobody is signed in or the file is not safe to trust.
+int32		r5_admin_signed_in_sessions(BStringList& logins);
+
+// Added 7 Dec 2026 (reuse audit W49). Replaces the file at the absolute
+// "path" with "size" bytes of "data" in one step: a new file "path" +
+// ".tmp" is made beside it (a leftover is removed first; it is opened with
+// O_CREAT | O_EXCL | O_NOFOLLOW, so a link there is never followed),
+// written, given "mode", the owner "uid":"gid" (uid (uid_t)-1 keeps the
+// caller's) and, when "mimeType" is not NULL, that BEOS:TYPE; then fsync()
+// and rename() onto "path". On any error the temporary file is removed and
+// "path" is left as it was. "data" may be NULL only when "size" is 0.
+// libr5ui's r5_replace_file() is built on it.
+status_t	r5_admin_replace_file(const char* path, const void* data,
+				size_t size, mode_t mode, uid_t uid = (uid_t)-1,
+				gid_t gid = (gid_t)-1, const char* mimeType = NULL);
+
+// Added 7 Dec 2026 (reuse audit W49). True when "login" is listed as a
+// member of group "admin" (getgrnam_r(), safe from any thread). Being in
+// the group is not the same as being allowed to change the machine now:
+// see r5_admin_sender_elevated().
+bool		r5_admin_in_admin_group(const char* login);
+
+// Added 7 Dec 2026 (the R5 installer). The rule for the login name of a
+// person, the same in Settings, Sign in, sudo_server and the installer: 1 to
+// 31 characters, small letters, digits, "_" and "-", starting with a small
+// letter or "_". The system logins root, sshd, ftp and nobody, guest, shared,
+// the group name admin and the image's administrator user are refused. It
+// does not look whether the name is taken.
+bool		r5_admin_valid_login_name(const char* name);
+
+// Added 7 Dec 2026. A login name made from a real name: the first word,
+// small ASCII letters and digits only, at most 24 characters ("Ada Lovelace"
+// gives "ada"). It does not look whether the name is taken. B_OK with the
+// name in "name"; B_BAD_VALUE when the real name gives no letter or "size"
+// is 0, with "name" empty.
+status_t	r5_admin_suggest_login_name(const char* realName, char* name,
+				size_t size);
+
+// Added 7 Dec 2026. The rule for a real name ("Your name"), the same in
+// Settings, Users and Accounts, sudo_server and the installer: at most 80
+// bytes, no colon, no new line and no carriage return, because the name
+// is a field of the passwd file. An empty name is valid (it is optional in
+// Settings; the installer asks for one itself). NULL is not.
+bool		r5_admin_valid_real_name(const char* realName);
+
+// Added 7 Dec 2026 (the R5 installer). The same rule as
+// r5_admin_valid_login_name(), with the reason: B_OK for a valid name,
+// B_NAME_IN_USE for a name kept for the system (root, sshd, ftp, nobody,
+// guest, shared, admin, user), B_BAD_VALUE for a name that breaks the
+// format, and for NULL. It does not look whether the name is taken.
+// r5_admin_valid_login_name() is true exactly when this gives B_OK.
+status_t	r5_admin_check_login_name(const char* name);
+
+
+// Added 7 Dec 2026 (the installer, docs/design/INSTALLER.md step 3). The
+// firmware's start menu on a UEFI computer. Both calls go to sudo_server,
+// which carries them out only for uid 0 (the installer); anyone else gets
+// B_NOT_ALLOWED, also a program with a Yes from the administrator prompt
+// (since 8 Dec 2026, installer audit M1). Only Boot####, BootOrder and BootNext of the global GUID
+// are written, never a Secure Boot variable. On any error every variable
+// is as it was. B_NOT_SUPPORTED when the firmware's variables cannot be
+// written after the start (a BIOS start, safe mode).
+//
+// Adds the entry "R5 Operating System" that starts "loaderPath" (NULL for
+// \EFI\BOOT\BOOTX64.EFI) on the EFI system partition "partitionPath" (its
+// device, /dev/disk/.../N, as BPartition::GetPath() gives it) and puts it
+// first in BootOrder. Every other entry stays, in its order, Windows'
+// included. An entry that already starts that file on that partition is
+// used again instead of adding a second one. "_number" gets the entry's
+// number, for r5_efi_set_boot_next(). B_BAD_TYPE when the partition is not
+// an EFI system partition of a GPT or MBR disk. B_NOT_SUPPORTED also on a
+// hybrid ISO (the R5 USB stick): the firmware sees only its CD view there,
+// so an entry could not start it.
+status_t	r5_efi_add_boot_entry(const char* partitionPath,
+				const char* loaderPath, uint16* _number);
+// Starts entry "number" once at the next start (BootNext); the firmware
+// forgets it after that start. B_ENTRY_NOT_FOUND when there is no such
+// entry.
+status_t	r5_efi_set_boot_next(uint16 number);
+
+// Added 8 Dec 2026. True when this system runs from the R5 installation
+// medium ("Try R5"): /boot/system/settings/r5-live-medium is a regular file
+// (not a link) owned by root and not writable by group or others. The image
+// writes it; the installer does not copy it, so an installed R5 never has
+// it. Used by the administrator check, Sign in, the welcome screen and the
+// installer.
+bool		r5_is_live_medium();
+
+
+// Added 8 Dec 2026 (installer security audit C1). Gives the "seat"
+// devices to the person whose desktop is shown (r5_admin_active_session()),
+// that account's uid and gid, mode 0600; with nobody shown, back to root.
+// Like logind's uaccess on Linux. The seat devices are /dev/graphics,
+// /dev/joystick and /dev/ports (devfs keeps that owner for one published
+// later, through the generic syscall in <r5_devfs_defs.h>), and every CD,
+// DVD and Blu-ray drive (/dev/disk/.../raw whose B_GET_GEOMETRY device_type
+// is B_CD), so that person's programs can read a disc (a DVD in
+// MediaPlayer), use a joystick or a serial port, or take the screen
+// (BWindowScreen). Hard disks stay 0600 root. A file already open stays
+// open. Root only (B_PERMISSION_DENIED otherwise). Login calls it whenever
+// the shown person changes, the mount_server when a disk drive appears.
+// Returns the number of CD and DVD drives given, or an error.
+int32		r5_admin_assign_seat_devices();
+
+
+// Added 8 Dec 2026 (the update service, docs/design/X1-TEST-UPDATER.md step
+// 3). Like r5_efi_add_boot_entry(), with the menu line "description"
+// (printable ASCII, 1 to 64 characters), and the firmware's first entry
+// stays first: an entry that already starts that file on that partition
+// keeps its place in BootOrder, a new one goes to the end. For a second
+// entry such as "R5 Operating System, previous loader". uid 0 only, through
+// sudo_server; the same errors.
+status_t	r5_efi_add_extra_boot_entry(const char* partitionPath,
+				const char* loaderPath, const char* description,
+				uint16* _number);
 
 #endif	// R5_ADMIN_H

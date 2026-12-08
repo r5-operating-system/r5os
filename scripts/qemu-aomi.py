@@ -27,6 +27,7 @@ import socket
 import subprocess
 import sys
 import time
+import r5_try_image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BFS = os.path.join(ROOT, "haiku", "generated.x86_64", "objects", "linux",
@@ -163,6 +164,8 @@ def main():
             "cp :%s myfs/home/aomi-test-helper" % helper,
             "chmod 755 myfs/home/aomi-test-helper",
         ]
+    # Try R5, as the test signs in (installer audit H1).
+    r5_try_image.plant(bfs, image, stage)
     text = bfs(image, cmds)
     if "Unmounting FS failed" in text:
         print(text)
