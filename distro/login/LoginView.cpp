@@ -35,6 +35,7 @@
 #include <PopUpMenu.h>
 #include <R5Admin.h>
 #include <R5Icons.h>
+#include <R5Security.h>
 #include <R5UI.h>
 #include <ScrollView.h>
 #include <String.h>
@@ -389,6 +390,8 @@ private:
 		BMessage reply;
 		status_t sendStatus = be_app_messenger.SendMessage(req, &reply,
 			10000000, 10000000);
+		// MakeEmpty() frees without wiping (issue #5043).
+		BSecurityKit::BSecureBuffer::WipeMessageField(*req, "new password");
 		req->MakeEmpty();
 		delete req;
 
@@ -1127,6 +1130,11 @@ LoginView::_AttemptLogin()
 		? B_TRANSLATE("Signing in as Guest\xe2\x80\xa6")
 		: B_TRANSLATE("Checking\xe2\x80\xa6"), false);
 	be_app->PostMessage(message, NULL, this);
+	// PostMessage() queues a copy, which Login wipes. This one is wiped here
+	// and freed (issue #5043).
+	BSecurityKit::BSecureBuffer::WipeMessageField(*message, "password");
+	BSecurityKit::BSecureBuffer::WipeMessageField(*message, "new password");
+	delete message;
 }
 // SPDX-SnippetEnd
 

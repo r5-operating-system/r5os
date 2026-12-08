@@ -21,6 +21,7 @@
 #include <LayoutBuilder.h>
 #include <PasswordControl.h>
 #include <R5IconView.h>
+#include <R5Security.h>
 #include <Screen.h>
 #include <String.h>
 #include <Window.h>
@@ -333,6 +334,10 @@ LockView::_Submit()
 	_EnablePassword(false);
 	_SetFeedback(B_TRANSLATE("Checking\xe2\x80\xa6"), false);
 	be_app->PostMessage(message, NULL, this);
+	// PostMessage() queues a copy, which Login wipes. This one is wiped here
+	// and freed (issue #5043).
+	BSecurityKit::BSecureBuffer::WipeMessageField(*message, "password");
+	delete message;
 }
 
 

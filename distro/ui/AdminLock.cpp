@@ -27,6 +27,7 @@
 #include <Window.h>
 
 #include <R5Admin.h>
+#include <R5Security.h>
 
 #include <new>
 #include <string.h>
@@ -171,7 +172,10 @@ r5_admin_unlock(const char* name, const char* password, BString& error)
 	request.AddString("name", name != NULL ? name : "");
 	request.AddString("password", password != NULL ? password : "");
 	BMessage reply;
-	return ask_login(request, reply, error);
+	status_t status = ask_login(request, reply, error);
+	// A BMessage frees its data without wiping (issue #5043).
+	BSecurityKit::BSecureBuffer::WipeMessageField(request, "password");
+	return status;
 }
 
 

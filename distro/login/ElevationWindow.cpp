@@ -30,6 +30,7 @@
 #include <PasswordControl.h>
 #include <R5Admin.h>
 #include <R5IconView.h>
+#include <R5Security.h>
 #include <Screen.h>
 #include <ScrollView.h>
 #include <StringView.h>
@@ -576,7 +577,9 @@ ElevationWindow::_Answer(bool allowed)
 	fYes->SetEnabled(false);
 	fNo->SetEnabled(false);
 	be_app->PostMessage(answer);
-	// The copy in the queue is Login's; wipe this one.
+	// The copy in the queue is Login's; wipe this one. MakeEmpty() alone
+	// frees without wiping (issue #5043).
+	BSecurityKit::BSecureBuffer::WipeMessageField(*answer, "password");
 	answer->MakeEmpty();
 	delete answer;
 }

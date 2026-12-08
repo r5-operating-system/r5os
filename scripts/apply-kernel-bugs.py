@@ -34,6 +34,8 @@ def install_kernel_sources() -> None:
         "src/system/kernel/arch/x86/64/arch.S",
         "src/system/kernel/arch/x86/64/stubs.S",
         "src/system/kernel/arch/x86/64/thread.cpp",
+        # R5: port messages are wiped when freed (issue #5043)
+        "src/system/kernel/port.cpp",
         "src/system/kernel/signal.cpp",
         "src/system/kernel/team.cpp",
         "src/system/kernel/thread.cpp",
