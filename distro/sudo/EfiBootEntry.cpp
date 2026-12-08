@@ -44,6 +44,7 @@ static const char* const kDescription = "R5 Operating System";
 static const uint32 kLoadOptionActive = 0x00000001;
 static const size_t kHardDriveNodeSize = 42;
 static const size_t kMaxLoaderPath = 255;
+static const size_t kMaxDescription = 64;
 static const size_t kMaxOption = 4096;
 static const size_t kMaxOrderEntries = 2048;
 
@@ -470,8 +471,24 @@ valid_loader_path(const char* path)
 }
 
 
+/*!	A firmware menu line: printable ASCII, 1 to 64 characters. */
+static bool
+valid_description(const char* description)
+{
+	size_t length = strlen(description);
+	if (length == 0 || length > kMaxDescription)
+		return false;
+	for (size_t i = 0; i < length; i++) {
+		if (description[i] < 0x20 || description[i] > 0x7e)
+			return false;
+	}
+	return true;
+}
+
+
 static status_t
-build_option(const uint8* hardDrive, const char* loaderPath, Bytes& option)
+build_option(const uint8* hardDrive, const char* loaderPath,
+	const char* description, Bytes& option)
 {
 	Bytes file;
 	uint8 header[4] = { 4, 4, 0, 0 };	// media device path, file path
@@ -485,7 +502,7 @@ build_option(const uint8* hardDrive, const char* loaderPath, Bytes& option)
 	write32(head, kLoadOptionActive);
 	write16(head + 4, kHardDriveNodeSize + file.size + sizeof(kEnd));
 	if (!option.Append(head, sizeof(head))
-		|| !append_ucs2(option, kDescription)
+		|| !append_ucs2(option, description)
 		|| !option.Append(hardDrive, kHardDriveNodeSize)
 		|| !option.Append(file.data, file.size)
 		|| !option.Append(kEnd, sizeof(kEnd))) {
@@ -513,13 +530,19 @@ order_bytes(const uint16* order, size_t count, Bytes& bytes)
 //	#pragma mark - public
 
 
-status_t
-efi_add_boot_entry(const char* partitionPath, const char* loaderPath,
-	uint16* _number)
+/*!	efi_add_boot_entry() and, since 8 Dec 2026, efi_add_extra_boot_entry():
+	"first" puts the entry first in BootOrder; otherwise an entry already in
+	the order keeps its place and a new one goes to the end.
+*/
+static status_t
+add_boot_entry(const char* partitionPath, const char* loaderPath,
+	const char* description, bool first, uint16* _number)
 {
-	if (partitionPath == NULL || loaderPath == NULL || _number == NULL
+	if (partitionPath == NULL || loaderPath == NULL || description == NULL
+		|| _number == NULL
 		|| strncmp(partitionPath, "/dev/disk/", 10) != 0
-		|| !valid_loader_path(loaderPath)) {
+		|| !valid_loader_path(loaderPath)
+		|| !valid_description(description)) {
 		return B_BAD_VALUE;
 	}
 
@@ -546,7 +569,7 @@ efi_add_boot_entry(const char* partitionPath, const char* loaderPath,
 	if ((status = variables.InitCheck()) != B_OK)
 		return status;
 
-	status = build_option(hardDrive, loaderPath, option);
+	status = build_option(hardDrive, loaderPath, description, option);
 	if (status != B_OK)
 		return status;
 	const uint8* ourList;
@@ -645,14 +668,24 @@ efi_add_boot_entry(const char* partitionPath, const char* loaderPath,
 		wroteOption = true;
 	}
 
-	// The new order: ours first, then every other entry as it was.
+	// The new order: ours first, then every other entry as it was. An
+	// extra entry keeps its place, or goes to the end.
 	size_t count = 0;
-	order[count++] = number;
+	if (first)
+		order[count++] = number;
+	bool listed = false;
 	for (size_t i = 0; i < orderCount; i++) {
 		uint16 entry = read16(oldOrder.data + 2 * i);
-		if (entry != number && count <= kMaxOrderEntries)
+		if (entry == number) {
+			listed = true;
+			if (first)
+				continue;
+		}
+		if (count <= kMaxOrderEntries)
 			order[count++] = entry;
 	}
+	if (!first && !listed && count <= kMaxOrderEntries)
+		order[count++] = number;
 	order_bytes(order, count, newOrder);
 
 	if (!newOrder.Equals(oldOrder)) {
@@ -677,11 +710,30 @@ efi_add_boot_entry(const char* partitionPath, const char* loaderPath,
 		}
 	}
 
-	syslog(LOG_INFO, "sudo_server: boot entry %s \"%s\" for %s %s, first of "
-		"%zu in BootOrder", optionName, kDescription, partitionPath,
-		found ? (wroteOption ? "updated" : "already there") : "added", count);
+	syslog(LOG_INFO, "sudo_server: boot entry %s \"%s\" for %s %s, %s of "
+		"%zu in BootOrder", optionName, description, partitionPath,
+		found ? (wroteOption ? "updated" : "already there") : "added",
+		first ? "first" : "kept or last", count);
 	*_number = number;
 	return B_OK;
+}
+
+
+status_t
+efi_add_boot_entry(const char* partitionPath, const char* loaderPath,
+	uint16* _number)
+{
+	return add_boot_entry(partitionPath, loaderPath, kDescription, true,
+		_number);
+}
+
+
+status_t
+efi_add_extra_boot_entry(const char* partitionPath, const char* loaderPath,
+	const char* description, uint16* _number)
+{
+	return add_boot_entry(partitionPath, loaderPath, description, false,
+		_number);
 }
 
 

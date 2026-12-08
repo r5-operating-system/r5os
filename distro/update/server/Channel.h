@@ -52,6 +52,10 @@ struct ChannelList {
 			BString				buildId;
 			BString				version;
 			bool				loaderChanged;
+			bool				hasLoader;
+			uint8				loaderSha256[kSHA256Size];
+				// the EFI loader haiku_loader.efi of this build (step 3);
+				// absent in lists from before 8 Dec 2026
 			BObjectList<ChannelPackage, true> packages;
 };
 

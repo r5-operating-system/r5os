@@ -468,8 +468,10 @@ ChannelList::ChannelList()
 	:
 	build(0),
 	loaderChanged(false),
+	hasLoader(false),
 	packages(20)
 {
+	memset(loaderSha256, 0, sizeof(loaderSha256));
 }
 
 
@@ -517,6 +519,15 @@ fetch_channel_list(PinnedClient& client, const ChannelSettings& settings,
 	list.buildId = json.GetString("build_id", "");
 	list.version = json.GetString("version", "");
 	list.loaderChanged = json.GetBool("loader_changed", false);
+	const char* loaderSha = json.GetString("loader_sha256", NULL);
+	if (loaderSha != NULL) {
+		if (!parse_hex(loaderSha, list.loaderSha256,
+				sizeof(list.loaderSha256))) {
+			error = "channel.json has a bad loader_sha256.";
+			return B_BAD_DATA;
+		}
+		list.hasLoader = true;
+	}
 	if (list.build <= 0 || list.buildId.IsEmpty()
 		|| list.buildId.Length() > 128) {
 		error = "channel.json has no build or build id.";

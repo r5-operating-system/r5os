@@ -10,6 +10,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-08 - Update service, step 3: a new EFI loader, with the old one kept
+
+- **Problem:** package states cannot fix a broken boot loader, because the loader is what reads them. A build with a new loader needs that loader on the EFI partition, and a way back when it does not start (`docs/design/X1-TEST-UPDATER.md`, point 5).
+- **What changed:** the update service (`distro/update/server/Loader.cpp`), after the transaction and before the boot counter is armed: when the signed list names the build's EFI loader (`loader_sha256`) and `/boot/system/haiku_loader.efi` has that hash, it compares the loader on the EFI system partition of the disk `/boot` is on. When it differs, the one there is kept as `EFI/BOOT/BOOTX64_prev.EFI` and the new one becomes `BOOTX64.EFI`; each file is written under a `.part` name, read back, checked and renamed. The firmware gets the entry "R5 Operating System, previous loader", after its other entries, through the new `r5_efi_add_extra_boot_entry()` (libr5admin, at the end; sudo_server `kMsgSudoEfiAddExtraBootEntry`, uid 0 only), which shares sudo_server's code with `r5_efi_add_boot_entry()` but keeps the first entry first. The partition is mounted read-write only for this and put back as it was. Failures are logged and do not stop the update.
+- **Mistakes found in step 1 and fixed:** `scripts/x1-channel.py` decided "loader changed" from the `haiku_loader` package, which on x86_64 holds the BIOS loader; the EFI loader travels in `haiku.hpkg`. The list now carries the hash of the built `haiku_loader.efi` itself, and the X1 checks the file. `publish` sourced `build-lock.sh` from `~/r5os/scripts`, which does not exist; it now sources this checkout's copy with the shared lock file `~/r5os/.r5-build.lock`.
+- **Tested:** `x1-channel.py publish` twice against a test folder in WSL with two fake packages: the build lock was taken, the list has `loader_sha256` equal to `sha256sum` of the built `haiku_loader.efi`, and the second publish reports no loader change. Test folders removed.
+- **Not tested:** nothing on the R5 side compiled or run; no QEMU, no X1. Limits: a disk with no or two EFI system partitions, or without its own `BOOTX64.EFI`, is left alone; after a fall-back the new build's loader is not active and is not copied until the next install while the newest state runs.
+
 ## 2026-12-08 - Update service, step 2: the start falls back by itself
 
 - **Problem:** after the update service installs a build and restarts, a build that hangs before Sign in left the test machine stuck until someone chose "previous state…" in the boot menu by hand (`docs/design/X1-TEST-UPDATER.md`, "Boot counter").

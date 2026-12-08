@@ -58,6 +58,10 @@ static const uint32 kMsgSudoInstallAccount = 'r5IA';
 static const uint32 kMsgSudoEfiAddBootEntry = 'r5SE';
 // int32 "number": the Boot#### to start once at the next start.
 static const uint32 kMsgSudoEfiSetBootNext = 'r5SN';
+// Added 8 Dec 2026 for r5_efi_add_extra_boot_entry(): string "partition",
+// "loader" and "description"; the reply has int32 "number". uid 0 only,
+// like the two above.
+static const uint32 kMsgSudoEfiAddExtraBootEntry = 'r5SX';
 
 // Added 8 Dec 2026 (installer security audit C1): only root may change a
 // disk or a partition. DriveSetup, started by a person, asks the

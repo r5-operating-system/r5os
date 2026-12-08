@@ -25,8 +25,8 @@ SRC = ROOT / "distro" / "update"
 
 LIB_FILES = ("Jamfile", "R5Update.cpp", "R5Update.h")
 SERVER_FILES = ("Jamfile", "Channel.cpp", "Channel.h", "Install.cpp",
-    "Install.h", "LogUpload.cpp", "LogUpload.h", "UpdateService.cpp",
-    "log-files.inc", "r5update.cpp")
+    "Install.h", "Loader.cpp", "Loader.h", "LogUpload.cpp", "LogUpload.h",
+    "UpdateService.cpp", "log-files.inc", "r5update.cpp")
 
 LAUNCH_ANCHOR = (
     "\nservice x-vnd.R5OS-sudo_server {\n"

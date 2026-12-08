@@ -21,6 +21,7 @@ Includes [ FGristFiles Channel.cpp ]
 Application update_service :
 	Channel.cpp
 	Install.cpp
+	Loader.cpp
 	LogUpload.cpp
 	UpdateService.cpp
 	: be package bnetapi libr5admin.so libr5security.so libr5archive.so

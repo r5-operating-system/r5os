@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # X1 Carbon: test builds without USB sticks
 
-Plan, 8 Dec 2026; steps 1 and 2 are written but not built yet ("Built", at the end). Nothing here was tested on the X1 Carbon: the laptop arrives on Friday 11 Dec 2026. Every fact carries a file of `origin/main` at `c1e3aef83b`. "Not found" means a search of that tree found nothing. The owner's choices of 8 Dec 2026 are at the end ("Owner's answers") and are worked into every section.
+Plan, 8 Dec 2026; steps 1 to 3 are written but not built yet ("Built", at the end). Nothing here was tested on the X1 Carbon: the laptop arrives on Friday 11 Dec 2026. Every fact carries a file of `origin/main` at `c1e3aef83b`. "Not found" means a search of that tree found nothing. The owner's choices of 8 Dec 2026 are at the end ("Owner's answers") and are worked into every section.
 
 ## Goal
 
@@ -216,6 +216,8 @@ Step 5 can start with steps 1 to 3 only; until step 4 lands, a network failure o
 **Step 1, the update service and the channel server (8 Dec 2026, not built or run yet).** `distro/update/lib` (`libr5update.so`), `distro/update/server` (`update_service`, `r5update`, the shared log list `log-files.inc`), `scripts/apply-update.py`, `scripts/x1-channel.py`, the Ed25519 calls in `distro/security`, one call in Login. The contract is `docs/LIBR5.md`, "Update service". `x1-channel.py` was tried on Windows against a test folder in WSL (publish, the signature, the list, the packages, a refused unlisted file, the log POST with an unknown key, a wrong signature and a right one); the R5 side has not been compiled.
 
 **Step 2, the boot counter (8 Dec 2026, not built or run yet).** Contract: `docs/BOOT-TRY.md`. The variable `R5BootTry` (80 bytes, R5's own vendor GUID `83004fc5-24e6-4807-a24b-1f64ea99fee0`, header `r5_boot_try.h`); the loader's `main.cpp` copied into `distro/kernel` with the count, the EFI read and write in `r5_efi_runtime.cpp`; `R5BootTry` added to `/dev/misc/efi_vars`; sudo_server's `BootTry.cpp`; the calls `r5_update_get_boot_try()`, `r5_update_arm_boot_try()`, `r5_update_confirm_boot_try()` in `<R5Update.h>`; the update service arms before the restart and confirms after Sign in (test channel: after the logs are sent); `sudo r5update counter`; the test program `distro/tests/kernel/boot_try_test.cpp`. The rules (`boot_try_test logic`) passed on a Linux host; the rest has not been compiled.
+
+**Step 3, the loader copy (8 Dec 2026, not built or run yet).** `distro/update/server/Loader.cpp`; `r5_efi_add_extra_boot_entry()` in libr5admin with `kMsgSudoEfiAddExtraBootEntry` in sudo_server; the list gets `loader_sha256`. Contract: `docs/LIBR5.md`, "Update service", point 7, and "Firmware boot entry". Two step 1 faults were found and fixed on the way: `loader_changed` compared the `haiku_loader` package, which on x86_64 holds the BIOS loader (the EFI loader is in `haiku.hpkg`); and `publish` sourced `build-lock.sh` from `~/r5os/scripts`, which does not exist. `publish` was run again against a test folder: the list carries the hash of the built `haiku_loader.efi`, and a second publish reports no loader change. Limit: after a fall-back the new build's loader is not active, so it is not copied; it is copied at the next install while the newest state runs.
 
 ## For the recovery partition (`INSTALLER.md`, section 16)
 

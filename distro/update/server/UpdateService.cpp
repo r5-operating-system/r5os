@@ -35,6 +35,7 @@
 
 #include "Channel.h"
 #include "Install.h"
+#include "Loader.h"
 #include "LogUpload.h"
 
 
@@ -677,6 +678,22 @@ UpdateService::_Check(const ChannelSettings& settings)
 	if (status != B_OK) {
 		syslog(LOG_ERR, "update_service: cannot save the state: %s",
 			strerror(status));
+	}
+
+	// Step 3: the build's EFI loader, when the list names it. Compared at
+	// every install, not only when the list says it changed: the computer
+	// may have skipped builds.
+	if (list.hasLoader) {
+		bool changed = false;
+		status = update_efi_loader(list.loaderSha256, &changed, error);
+		if (status == B_OK) {
+			syslog(LOG_INFO, "update_service: EFI loader %s",
+				changed ? "replaced, the old one kept" : "already current");
+		} else {
+			// Not fatal: the loader that is there starts the new state too.
+			syslog(LOG_ERR, "update_service: EFI loader not updated: %s",
+				error.String());
+		}
 	}
 
 	const BString& fallbackState = runningState.IsEmpty()

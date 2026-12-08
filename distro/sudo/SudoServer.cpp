@@ -871,6 +871,7 @@ private:
 		}
 
 		if (request->what == kMsgSudoEfiAddBootEntry
+			|| request->what == kMsgSudoEfiAddExtraBootEntry
 			|| request->what == kMsgSudoEfiSetBootNext) {
 			// The firmware's boot list (7 Dec 2026): uid 0 only, like the
 			// account above. The installer runs as root; a Yes from the
@@ -889,6 +890,14 @@ private:
 				status = efi_add_boot_entry(
 					request->GetString("partition", NULL),
 					request->GetString("loader", NULL), &number);
+				if (status == B_OK)
+					reply->AddInt32("number", number);
+			} else if (request->what == kMsgSudoEfiAddExtraBootEntry) {
+				uint16 number = 0;
+				status = efi_add_extra_boot_entry(
+					request->GetString("partition", NULL),
+					request->GetString("loader", NULL),
+					request->GetString("description", NULL), &number);
 				if (status == B_OK)
 					reply->AddInt32("number", number);
 			} else {

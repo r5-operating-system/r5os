@@ -55,6 +55,11 @@ WSL_CHANNEL = os.environ.get("R5_X1_CHANNEL", WSL_TREE + "/x1-channel")
 WSL_PACKAGES = (WSL_TREE
     + "/haiku/generated.x86_64/objects/haiku/x86_64/packaging/packages")
 WSL_VERSION_HEADER = WSL_TREE + "/haiku/headers/private/system/r5_os_version.h"
+# The EFI loader of the last build. On x86_64 it travels in haiku.hpkg (the
+# haiku_loader package holds the BIOS loader), so its own hash goes in the
+# list; the X1 checks /boot/system/haiku_loader.efi against it.
+WSL_EFI_LOADER = (WSL_TREE + "/haiku/generated.x86_64/objects/haiku/x86_64"
+    "/release/system/boot/efi/haiku_loader.efi")
 
 DEFAULT_PORT = 8443
 KEEP_BUILDS = 5
@@ -227,8 +232,12 @@ def publish(args: argparse.Namespace) -> None:
     # Copy under the build lock: the next build of any session overwrites
     # the shared tree's packages.
     say("copying the packages out of the WSL tree (waits for a running build)")
+    # This checkout's build-lock.sh, on the shared tree's lock file (the
+    # one build-locked.sh takes from every worktree).
+    lock_script = to_wsl(Path(__file__).resolve().parent / "build-lock.sh")
     script = f"""set -e
-. {WSL_TREE}/scripts/build-lock.sh
+export R5_BUILD_LOCK_FILE={WSL_TREE}/.r5-build.lock
+. '{lock_script}'
 build=$(sed -n 's/^#define R5_OS_BUILD \\([0-9]*\\)$/\\1/p' {WSL_VERSION_HEADER})
 version=$(sed -n 's/^#define R5_OS_VERSION "\\(.*\\)"$/\\1/p' {WSL_VERSION_HEADER})
 test -n "$build"
@@ -236,16 +245,19 @@ id="$build-{stamp}"
 dir={WSL_CHANNEL}/"$id"/packages
 mkdir -p "$dir"
 cp -p {args.packages}/*.hpkg "$dir"/
+echo "loader $(sha256sum < {WSL_EFI_LOADER} | cut -d' ' -f1)"
 cd "$dir"
 echo "id $id"
 echo "version $version"
 for f in *.hpkg; do echo "pkg $(stat -c %s "$f") $(sha256sum "$f")"; done
 """
     lines = wsl(script).decode().splitlines()
-    build_id = version = None
+    build_id = version = loader_sha = None
     packages = []
     for line in lines:
-        if line.startswith("id "):
+        if line.startswith("loader "):
+            loader_sha = line[7:].strip()
+        elif line.startswith("id "):
             build_id = line[3:].strip()
         elif line.startswith("version "):
             version = line[8:].strip()
@@ -256,16 +268,15 @@ for f in *.hpkg; do echo "pkg $(stat -c %s "$f") $(sha256sum "$f")"; done
                 "size": int(size), "sha256": digest})
     if not build_id or not BUILD_ID.match(build_id) or not packages:
         die("the WSL tree gave no build number or no packages")
+    if not loader_sha or not re.fullmatch(r"[0-9a-f]{64}", loader_sha):
+        die("the WSL tree has no EFI loader (haiku_loader.efi)")
 
+    # Only for the log and the list: the X1 compares the loader itself.
     previous = read_current(folder)
     loader_changed = True
     if previous:
         old = json.loads((folder / previous / "channel.json").read_text())
-        old_loader = {p["sha256"] for p in old["packages"]
-            if p["name"] == "haiku_loader"}
-        new_loader = {p["sha256"] for p in packages
-            if p["name"] == "haiku_loader"}
-        loader_changed = old_loader != new_loader
+        loader_changed = old.get("loader_sha256") != loader_sha
 
     listing = {
         "format": 1,
@@ -273,6 +284,7 @@ for f in *.hpkg; do echo "pkg $(stat -c %s "$f") $(sha256sum "$f")"; done
         "build_id": build_id,
         "version": version or "",
         "loader_changed": loader_changed,
+        "loader_sha256": loader_sha,
         "packages": packages,
     }
     target = folder / build_id
