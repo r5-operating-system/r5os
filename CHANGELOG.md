@@ -38,6 +38,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   or link-local fallback test ran on a live system.
 - Test: AMD64 `jam -q -j4 net_server` rebuilt the changed objects and linked
   `net_server`. No full image build or QEMU boot.
+- Tested by the lead (8 Dec, QEMU, full image with this branch, e1000e,
+  usernet): DHCP gave 10.0.2.15 with a default route via 10.0.2.2. A link
+  drop (QMP `set_link` off) removed the IPv4 address and its routes at once;
+  link up brought the address, the default route and the ping to 10.0.2.2
+  back. The syslog line "removing DHCP default route failed" on a link drop
+  is harmless: the stack has already removed that route. Disable/enable,
+  NACK, lease expiry and link-local fallback were not tested.
+
 ## 2026-12-08 - Installer: the wallpaper behind the welcome screen stays at the back
 
 - **Problem:** on the installation medium (build w22, QEMU) one click on the wallpaper outside the window brought the full-screen wallpaper window (`InstallBackdrop`) to the front: the welcome screen, the Installer and even a Terminal disappeared behind it, while the programs kept running. The backdrop was a normal window with `B_AVOID_FRONT | B_AVOID_FOCUS`, but app_server's `Window::MouseDown()` activates a clicked window in normal mouse mode, and `Desktop::ActivateWindow()` brings it to the front whatever `B_AVOID_FRONT` says.
