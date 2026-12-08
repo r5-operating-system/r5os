@@ -62,7 +62,8 @@ private:
 									const BPath& srcDirectory,
 									const BPath& targetDirectory,
 									partition_id efiID,
-									status_t& bootEntry);
+									status_t& bootEntry,
+									int32& bootEntryNumber);
 			status_t			_R5Error(status_t error, int32 stage,
 									bool diskChanged);
 			bool				_IsInstallationMedium(
@@ -87,7 +88,8 @@ private:
 									const BMessage& choices);
 			status_t			_CarrySettings(const BPath& targetDirectory);
 			status_t			_WriteFallbackLoader(partition_id efiID);
-			status_t			_AddBootEntry(partition_id efiID);
+			status_t			_AddBootEntry(partition_id efiID,
+									int32& number);
 			status_t			_WriteLoaderTo(const BPath& mountPoint,
 									const BPath& loaderPath);
 // SPDX-SnippetEnd

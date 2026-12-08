@@ -1472,11 +1472,14 @@ WorkerThread::_WriteFallbackLoader(partition_id efiID)
 	sudo_server; the installer runs as root). Not fatal: the fallback file
 	that _WriteFallbackLoader() wrote starts R5 on most computers
 	(section 7). B_NOT_SUPPORTED on a BIOS start, in safe mode and for the
-	stick itself; every result is one line in the log.
+	stick itself; every result is one line in the log. "_number" gets the
+	entry's number once the entry is added, also when BootNext then fails
+	(R5 is first in BootOrder then), and -1 when no entry was added.
 */
 status_t
-WorkerThread::_AddBootEntry(partition_id efiID)
+WorkerThread::_AddBootEntry(partition_id efiID, int32& _number)
 {
+	_number = -1;
 	BDiskDevice device;
 	BPartition* partition = NULL;
 	BPath path;
@@ -1492,6 +1495,7 @@ WorkerThread::_AddBootEntry(partition_id efiID)
 			strerror(status));
 		return status;
 	}
+	_number = number;
 	status = r5_efi_set_boot_next(number);
 	install_log("Start: boot entry %04X first, BootNext: %s", number,
 		strerror(status));
@@ -1634,8 +1638,9 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 		return _R5Error(err, R5_STAGE_PREPARE, true);
 	// From here on the new volume is unmounted again at every return.
 	status_t bootEntry = B_NOT_SUPPORTED;
+	int32 bootEntryNumber = -1;
 	err = _InstallOnto(choices, srcDirectory, targetDirectory, efiID,
-		bootEntry);
+		bootEntry, bootEntryNumber);
 	if (err == B_OK)
 		sync();
 	_UnmountPartition(bfsID);
@@ -1643,10 +1648,13 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 		return err;
 
 	install_log("Install: done");
-	// B_OK: R5 is first in the firmware's start menu and the next start
-	// goes to the new disk (BootNext), also with the stick still in.
+	// "boot entry" B_OK: R5 is first in the firmware's start menu and the
+	// next start goes to the new disk (BootNext), also with the stick still
+	// in. "boot entry number" is the entry's number when it was added, also
+	// when BootNext failed after it, and -1 when there is none.
 	BMessage finished(MSG_INSTALL_FINISHED);
 	finished.AddInt32("boot entry", bootEntry);
+	finished.AddInt32("boot entry number", bootEntryNumber);
 	fOwner.SendMessage(&finished);
 	return B_OK;
 }
@@ -1657,7 +1665,8 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 */
 status_t
 WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
-	const BPath& targetDirectory, partition_id efiID, status_t& bootEntry)
+	const BPath& targetDirectory, partition_id efiID, status_t& bootEntry,
+	int32& bootEntryNumber)
 {
 	if (strcmp(targetDirectory.Path(), srcDirectory.Path()) == 0
 		|| strcmp(targetDirectory.Path(), BOOT_PATH) == 0) {
@@ -1699,13 +1708,18 @@ WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
 		err = _WriteFallbackLoader(efiID);
 		if (err != B_OK)
 			return _R5Error(err, R5_STAGE_START, true);
-		bootEntry = _AddBootEntry(efiID);
 	} else
 		install_log("Start: no EFI partition on this disk, BIOS only");
 
 	err = _LaunchFinishScript(target);
 	if (err != B_OK)
 		return _R5Error(err, R5_STAGE_START, true);
+
+	// The firmware's variables last, once nothing can fail any more: a
+	// failed install never puts R5 first in the start menu (independent
+	// review of #5026).
+	if (efiID >= 0)
+		bootEntry = _AddBootEntry(efiID, bootEntryNumber);
 	return B_OK;
 }
 // SPDX-SnippetEnd
