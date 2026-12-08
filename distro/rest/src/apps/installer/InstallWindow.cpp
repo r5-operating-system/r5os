@@ -591,7 +591,7 @@ InstallWindow::_BuildInstalling()
 	fPulse = new InstallPulse();
 	// Haiku's BStatusBar (owner, 7 Dec 2026): "2.1 GB of 3.6 GB copied"
 	// at the left and the time left at the right, above the bar.
-	fProgress = new BStatusBar("progress");
+	fProgress = new InstallProgress("progress");
 	fProgress->SetBarHeight(install_px(10));
 	fProgress->SetMaxValue(1000);
 
@@ -1607,10 +1607,9 @@ InstallWindow::_ShowProgress(off_t done, off_t total, bigtime_t elapsed)
 	}
 	if (done > total)
 		done = total;
-	BString left;
-	left.SetToFormat(B_TRANSLATE("%s of %s copied"),
-		install_size_string(done).String(),
-		install_size_string(total).String());
+	// The bar shows how far the copy is; the text names the step, like the
+	// steps after it (owner, 8 Dec 2026), not the bytes copied.
+	BString left(B_TRANSLATE("Installing operating system"));
 
 	// Time left from the speed so far; nothing in the first seconds, when
 	// the speed says little. Whole minutes, so the text does not jump every
