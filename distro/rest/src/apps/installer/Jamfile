@@ -43,7 +43,6 @@ Application Installer :
 # non-packaged/bin (distro/UserBuildConfig).
 Application installer-check :
 	NtfsResize.cpp
-	SystemCheck.cpp
 	SystemCheckTool.cpp
 	: be shared localestub libr5storage.so [ TargetLibstdc++ ]
 ;

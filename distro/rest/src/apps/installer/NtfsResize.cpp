@@ -22,7 +22,7 @@
 #include <Partition.h>
 #include <Path.h>
 
-#include "SystemCheck.h"
+#include <R5Storage.h>
 
 
 extern char** environ;
@@ -337,13 +337,16 @@ install_ntfs_shrink(partition_id partitionID, off_t newSize,
 
 	// 2. The checks again, right before writing: nothing on this disk
 	// may be encrypted, hibernated or left open by Windows.
-	SystemCheck check(device.ID());
+	BStorageKit::BSystemCheck check(device.ID());
 	if (check.InitCheck() != B_OK)
 		return check.InitCheck();
-	const uint32 kRefuse = SYSTEM_CHECK_BITLOCKER | SYSTEM_CHECK_HIBERNATED
-		| SYSTEM_CHECK_CACHED_METADATA | SYSTEM_CHECK_JOURNAL_NOT_CLEAN
-		| SYSTEM_CHECK_READ_ERROR | SYSTEM_CHECK_READ_ONLY
-		| SYSTEM_CHECK_NOT_INSPECTED;
+	const uint32 kRefuse = BStorageKit::B_SYSTEM_CHECK_BITLOCKER
+		| BStorageKit::B_SYSTEM_CHECK_HIBERNATED
+		| BStorageKit::B_SYSTEM_CHECK_CACHED_METADATA
+		| BStorageKit::B_SYSTEM_CHECK_JOURNAL_NOT_CLEAN
+		| BStorageKit::B_SYSTEM_CHECK_READ_ERROR
+		| BStorageKit::B_SYSTEM_CHECK_READ_ONLY
+		| BStorageKit::B_SYSTEM_CHECK_NOT_INSPECTED;
 	for (int32 i = 0; i < check.CountPartitions(); i++) {
 		if ((check.PartitionAt(i)->flags & kRefuse) != 0) {
 			if (log != NULL) {
@@ -353,7 +356,7 @@ install_ntfs_shrink(partition_id partitionID, off_t newSize,
 			return B_NOT_ALLOWED;
 		}
 	}
-	if (check.Health().mediaStatus != B_OK)
+	if (check.Health().media_status != B_OK)
 		return B_DEV_NOT_READY;
 	// The check may have mounted and unmounted it; it must be unmounted.
 	if (roster.GetPartitionWithID(partitionID, &device, &partition) != B_OK

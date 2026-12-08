@@ -4,14 +4,11 @@
  */
 
 
-/*!	installer-check: prints what SystemCheck finds on each disk, for the
-	guest test (scripts/installer-next-to-guest.sh). It only reads; with
-	--no-mount it does not mount either. --resize-dry-run also runs
-	ntfsresize's minimum and its dry run (--no-action) for the room chosen
-	in advance; it never runs the real resize.
 /*!	installer-check: prints what BSystemCheck (libr5storage.so) finds on
 	each disk, for the guest test (scripts/installer-next-to-guest.sh). It
-	only reads; with --no-mount it does not mount either.
+	only reads; with --no-mount it does not mount either. --resize-dry-run
+	also runs ntfsresize's minimum and its dry run (--no-action) for the
+	room chosen in advance; it never runs the real resize.
 
 	installer-check [--no-mount] [--resize-dry-run] [<device path>]
 */
@@ -27,7 +24,6 @@
 #include <StringForSize.h>
 
 #include "NtfsResize.h"
-#include "SystemCheck.h"
 
 using namespace BStorageKit;
 
@@ -110,7 +106,7 @@ dry_run(const system_check_room* room)
 	status_t status = install_ntfs_minimum_size(path.Path(), &minimum, &log);
 	printf("  minimum: %s (%s)\n", size_text(status == B_OK ? minimum : -1),
 		strerror(status));
-	off_t newSize = (room->size - room->r5Suggested) / (1024 * 1024)
+	off_t newSize = (room->size - room->r5_suggested) / (1024 * 1024)
 		* (1024 * 1024);
 	printf("  dry run to %s:\n", size_text(newSize));
 	status = install_ntfs_resize_dry_run(path.Path(), newSize, print_progress,
@@ -169,8 +165,8 @@ print_check(BDiskDevice& device, uint32 flags, bool resizeDryRun)
 	printf("  names: %s\n", check.SystemNames().String());
 	printf("  verdict: %s (reasons 0x%x)\n", verdict_name(check.Verdict()),
 		(unsigned)check.Reasons());
-	if (resizeDryRun && suggested != NULL && suggested->needsResize
-		&& check.Verdict() == SYSTEM_CHECK_POSSIBLE) {
+	if (resizeDryRun && suggested != NULL && suggested->needs_resize
+		&& check.Verdict() == B_SYSTEM_CHECK_POSSIBLE) {
 		dry_run(suggested);
 	}
 }
@@ -184,10 +180,9 @@ main(int argc, char** argv)
 	bool resizeDryRun = false;
 	for (int i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "--no-mount") == 0)
-			flags &= ~kSystemCheckMayMount;
+			flags &= ~B_SYSTEM_CHECK_MAY_MOUNT;
 		else if (strcmp(argv[i], "--resize-dry-run") == 0)
 			resizeDryRun = true;
-			flags &= ~B_SYSTEM_CHECK_MAY_MOUNT;
 		else if (argv[i][0] != '-')
 			only = argv[i];
 		else {
