@@ -61,7 +61,8 @@ SharedLibrary [ MultiArchDefaultGristFiles libr5ui.so ] :
 	ToolButton.cpp
 	SettingsWindow.cpp
 	AboutPanel.cpp
-	: be libr5icons.so libr5admin.so localestub [ TargetLibstdc++ ]
+	: be libr5icons.so libr5admin.so libr5security.so localestub
+	[ TargetLibstdc++ ]
 	;
 
 DoCatalogs libr5ui.so :
