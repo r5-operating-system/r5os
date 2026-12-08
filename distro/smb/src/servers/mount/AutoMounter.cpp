@@ -57,6 +57,11 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <R5Storage.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5RecoveryPartition.h>
+// SPDX-SnippetEnd
 
 #include "ArchiveMounts.h"
 // SPDX-SnippetEnd
@@ -401,6 +406,19 @@ MountVisitor::Visit(BPartition* partition, int32 level)
 		|| !partition->ContainsFileSystem()) {
 		return false;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: the recovery partition is never mounted here (INSTALLER.md,
+	// section 16). Only the update service mounts it, for a refresh.
+	if (r5_is_recovery_partition_type(partition->Type()))
+		return false;
+	// In recovery itself only removable drives are mounted, for copying
+	// files; the recovery app mounts the R5 volume read-only on its own.
+	if (r5_is_recovery_system() && !partition->Device()->IsRemovableMedia())
+		return false;
+	// SPDX-SnippetEnd
 
 	BPath path;
 	if (partition->GetPath(&path) != B_OK)
