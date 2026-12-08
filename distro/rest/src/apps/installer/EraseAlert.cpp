@@ -77,10 +77,12 @@ EraseAlert::EraseAlert(BWindow* parent, const char* title, const char* text,
 	if (consent != NULL) {
 		fConsent = new BCheckBox("consent", NULL,
 			new BMessage(kMsgConsent));
-		BFont consentFont = install_font(12.5f, true);
+		// Regular weight, as in the mockups n4a and r6 (lead's review,
+		// 8 Dec 2026).
+		BFont consentFont = install_font(12.5f, false);
 		fConsent->SetFont(&consentFont);
 		InstallText* consentText = new InstallText("consentText", consent,
-			12.5f, true, 255);
+			12.5f, false, 255);
 		consentText->SetToggle(fConsent);
 		float boxWidth = fConsent->PreferredSize().width;
 		consentText->SetExplicitMinSize(BSize(textWidth - boxWidth

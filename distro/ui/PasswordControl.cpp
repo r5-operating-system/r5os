@@ -743,8 +743,18 @@ BPasswordStrengthBar::Draw(BRect updateRect)
 	float gap = floorf(4 * unit() + 0.5f);
 	float width = (bounds.Width() + 1 - 3 * gap) / 4;
 	// The unlit parts take the view's own background (panel in a window,
-	// the document color on Sign in).
-	rgb_color off = mix_color(ViewColor(), ui_color(B_PANEL_TEXT_COLOR), 40);
+	// the document color on Sign in). On a transparent view (the
+	// installer's glass panel) that is the first parent with a colour of
+	// its own: B_TRANSPARENT_COLOR itself is a dark gray and made the unlit
+	// parts dark (lead's QEMU test, 8 Dec 2026).
+	rgb_color background = ViewColor();
+	for (BView* parent = Parent(); background == B_TRANSPARENT_COLOR
+			&& parent != NULL; parent = parent->Parent()) {
+		background = parent->ViewColor();
+	}
+	if (background == B_TRANSPARENT_COLOR)
+		background = ui_color(B_PANEL_BACKGROUND_COLOR);
+	rgb_color off = mix_color(background, ui_color(B_PANEL_TEXT_COLOR), 40);
 	rgb_color on;
 	if (fStrength <= 1)
 		on = ui_color(B_FAILURE_COLOR);

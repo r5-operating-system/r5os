@@ -33,6 +33,7 @@
 #include <PopUpMenu.h>
 #include <Resources.h>
 #include <Roster.h>
+#include <SpaceLayoutItem.h>
 #include <StatusBar.h>
 #include <StringList.h>
 #include <StringView.h>
@@ -646,17 +647,27 @@ RecoveryWindow::_BuildCopy()
 BView*
 RecoveryWindow::_BuildWorking()
 {
+	// Erase follows the installer's screen (n5r, InstallWindow::
+	// _BuildInstalling()): the pulsing pebble in the middle, the step and
+	// the time left above the bar, the bar at the bottom, no title (lead's
+	// review, 8 Dec 2026). The other actions keep their title with the
+	// bar in the middle; _Show() picks the parts.
 	fWorkingTitle = new InstallLabel("workingTitle", "", 15, true, 219);
-	fProgress = new BStatusBar("progress");
+	fPulse = new InstallPulse();
+	fProgress = new InstallProgress("progress");
 	fProgress->SetBarHeight(install_px(10));
 	fProgress->SetMaxValue(1000);
+	fWorkingGlue[0] = BSpaceLayoutItem::CreateGlue();
+	fWorkingGlue[1] = BSpaceLayoutItem::CreateGlue();
 
 	BView* view = new BView("working", 0);
-	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(12))
-		.AddGlue()
-		.Add(fWorkingTitle, 0.0f)
-		.Add(fProgress, 0.0f)
-		.AddGlue();
+	BGroupLayout* layout = new BGroupLayout(B_VERTICAL, install_px(12));
+	view->SetLayout(layout);
+	layout->AddItem(fWorkingGlue[0]);
+	layout->AddView(fPulse, 1.0f);
+	layout->AddView(fWorkingTitle, 0.0f);
+	layout->AddView(fProgress, 0.0f);
+	layout->AddItem(fWorkingGlue[1]);
 	return view;
 }
 
@@ -915,6 +926,24 @@ RecoveryWindow::_Show(int32 page)
 	if (fNextButton->IsHidden(fNextButton) == next)
 		next ? fNextButton->Show() : fNextButton->Hide();
 	fNextButton->SetEnabled(true);
+	// Sign in, Next, Roll back and the others are the default button, as
+	// in the installer, so Enter in the password field signs in (lead's
+	// review, 8 Dec 2026). None while working.
+	if (next)
+		fNextButton->MakeDefault(true);
+	else if (fNextButton->IsDefault())
+		fNextButton->MakeDefault(false);
+
+	// The working page: erase as the installer's n5r, the others with
+	// their title (_BuildWorking()). fAction is set before _Show().
+	bool pulse = page == kPageWorking && fAction == kActionErase;
+	if (fPulse->IsHidden(fPulse) == pulse)
+		pulse ? fPulse->Show() : fPulse->Hide();
+	if (fWorkingTitle->IsHidden(fWorkingTitle) != pulse)
+		pulse ? fWorkingTitle->Hide() : fWorkingTitle->Show();
+	fWorkingGlue[0]->SetVisible(!pulse);
+	fWorkingGlue[1]->SetVisible(!pulse);
+	fPulse->SetRunning(pulse);
 
 	switch (page) {
 		case kPageSignIn:
@@ -1240,8 +1269,6 @@ RecoveryWindow::_Erase()
 	fWorker->StartR5Erase(fVolume.PartitionID());
 
 	fHeader->SetTitle(B_TRANSLATE("Erase everything and install R5 again"));
-	fWorkingTitle->SetText(B_TRANSLATE("Installing R5 Operating "
-		"System\xe2\x80\xa6"));
 	if (fProgress->IsHidden(fProgress))
 		fProgress->Show();
 	fProgress->SetTo(0, "", "");
@@ -1267,14 +1294,20 @@ RecoveryWindow::_Progress(const BMessage* message)
 	if (done > total)
 		done = total;
 	BString left;
+	BString right;
 	if (fAction == kActionErase) {
-		// The step's name, as the installer shows it.
+		// The step's name and the time left, as the installer shows them
+		// (n5r).
 		left = B_TRANSLATE("Installing operating system");
+		right = install_time_left(done, total,
+			message->GetInt64("elapsed", 0), message->GetInt32("part", 0),
+			message->GetInt32("parts", 1));
 	} else {
 		left.SetToFormat(B_TRANSLATE("%s of %s copied"),
 			size_text(done).String(), size_text(total).String());
 	}
-	fProgress->SetTo((float)(1000.0 * done / total), left.String(), "");
+	fProgress->SetTo((float)(1000.0 * done / total), left.String(),
+		right.String());
 }
 
 
@@ -1350,6 +1383,12 @@ RecoveryWindow::MessageReceived(BMessage* message)
 	switch (message->what) {
 		case kMsgNext:
 			_Next();
+			break;
+		case B_WINDOW_EFFECTS_CHANGED:
+			// Glass on or off: the pebble draws itself again, as in the
+			// installer.
+			PostMessage(message, fPulse);
+			BWindow::MessageReceived(message);
 			break;
 		case kMsgBack:
 			_Back();

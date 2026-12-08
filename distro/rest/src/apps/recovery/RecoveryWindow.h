@@ -22,12 +22,14 @@ class BButton;
 class BCardLayout;
 class BCheckBox;
 class BGridView;
+class BLayoutItem;
 class BMenuField;
 class BStatusBar;
 class BStringView;
 class InstallHeader;
 class InstallLabel;
 class InstallLink;
+class InstallPulse;
 class WorkerThread;
 
 namespace BAppearanceKit {
@@ -130,6 +132,8 @@ private:
 
 			InstallLabel*		fWorkingTitle;
 			BStatusBar*			fProgress;
+			InstallPulse*		fPulse;
+			BLayoutItem*		fWorkingGlue[2];
 
 			BAppearanceKit::BIconView* fDoneIcon;
 			InstallLabel*		fDoneTitle;

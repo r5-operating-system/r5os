@@ -20,6 +20,7 @@
 #include <Control.h>
 #include <ControlLook.h>
 #include <Cursor.h>
+#include <DurationFormat.h>
 #include <GroupLayout.h>
 #include <IconUtils.h>
 #include <LayoutBuilder.h>
@@ -89,6 +90,39 @@ install_font(float mockupSize, bool bold)
 	BFont font(bold ? be_bold_font : be_plain_font);
 	font.SetSize(mockupSize * be_plain_font->Size() / 12.0f);
 	return font;
+}
+
+
+BString
+install_time_left(off_t done, off_t total, bigtime_t elapsed, int32 part,
+	int32 parts)
+{
+	// Time left from the speed so far; nothing in the first seconds, when
+	// the speed says little. Whole minutes, so the text does not jump every
+	// second, through BDurationFormat as Tracker's copy window does, so
+	// every language gets its own plural. A copy still to come is about as
+	// large as this one.
+	BString text;
+	if (total <= 0 || done <= 0 || elapsed <= 5000000)
+		return text;
+	if (done > total)
+		done = total;
+	if (parts < 1)
+		parts = 1;
+	if (part < 0 || part >= parts)
+		part = 0;
+	double seconds = (double)elapsed * (total - done) / done / 1000000.0
+		+ (double)elapsed * total / done / 1000000.0 * (parts - 1 - part);
+	if (seconds < 60)
+		text = B_TRANSLATE("Less than a minute left");
+	else {
+		bigtime_t minutes = (bigtime_t)ceil(seconds / 60.0);
+		BString duration;
+		BDurationFormat().Format(duration, 0, minutes * 60000000LL);
+		text = B_TRANSLATE("About %time% left");
+		text.ReplaceFirst("%time%", duration);
+	}
+	return text;
 }
 
 
@@ -974,7 +1008,10 @@ InstallLink::Draw(BRect updateRect)
 	font_height height;
 	GetFontHeight(&height);
 	float y = ceilf(height.ascent);
-	rgb_color color = ui_color(B_LINK_TEXT_COLOR);
+	// The accent of the default button (BAccentButton takes
+	// B_STATUS_BAR_COLOR), as in the mockups: B_LINK_TEXT_COLOR is a dark
+	// blue there (lead's review, 8 Dec 2026).
+	rgb_color color = ui_color(B_STATUS_BAR_COLOR);
 	if (!IsEnabled())
 		color = mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
 			ui_color(B_PANEL_TEXT_COLOR), 110);

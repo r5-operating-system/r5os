@@ -68,6 +68,13 @@ bool		install_full_screen();
 // edge keeps its coverage (B_OP_ALPHA, B_PIXEL_ALPHA, B_ALPHA_COMPOSITE),
 // as Deskbar's text on glass; otherwise B_OP_COPY, as before.
 void		install_text_mode(BView* view);
+// "About 4 minutes left" for a copy of "parts" copies (the "part"th, from
+// 0) that has done "done" of "total" bytes in "elapsed": empty in the first
+// seconds, whole minutes through BDurationFormat. The installer and
+// Recovery's erase show it at the right above the bar (n5r). Added 8 Dec
+// 2026.
+BString		install_time_left(off_t done, off_t total, bigtime_t elapsed,
+				int32 part, int32 parts);
 
 
 // The white card of the mockup (".card"): libr5ui's BCard
