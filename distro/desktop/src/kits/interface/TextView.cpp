@@ -2765,6 +2765,15 @@ BTextView::IsResizable() const
 void
 BTextView::SetDoesUndo(bool undo)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Issue #5043: an undo buffer keeps copies of the text, also of a
+	// hidden password, and frees them without wiping. A view that hides
+	// typing has no undo.
+	if (undo && fText->PasswordMode())
+		return;
+// SPDX-SnippetEnd
 	if (undo && fUndo == NULL)
 		fUndo = new UndoBuffer(this, B_UNDO_UNAVAILABLE);
 	else if (!undo && fUndo != NULL) {
@@ -2784,6 +2793,12 @@ BTextView::DoesUndo() const
 void
 BTextView::HideTyping(bool enabled)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (enabled)
+		SetDoesUndo(false);
+// SPDX-SnippetEnd
 	if (enabled)
 		Delete(0, fText->Length());
 

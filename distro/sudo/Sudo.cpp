@@ -288,6 +288,8 @@ main(int argc, char* argv[])
 
 		BMessage runReply;
 		status = r5_admin_send(server, &runReq, &runReply, 15 * 1000000LL);
+		// MakeEmpty() frees without wiping (issue #5043).
+		BSecurityKit::BSecureBuffer::WipeMessageField(runReq, "password");
 		runReq.MakeEmpty();
 		if (status != B_OK) {
 			fprintf(stderr, "sudo: request failed: %s\n", strerror(status));
