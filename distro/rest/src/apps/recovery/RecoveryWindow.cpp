@@ -31,7 +31,6 @@
 #include <PopUpMenu.h>
 #include <Resources.h>
 #include <Roster.h>
-#include <Screen.h>
 #include <StatusBar.h>
 #include <StringList.h>
 #include <StringView.h>
@@ -277,7 +276,7 @@ action_thread(void* data)
 }	// namespace
 
 
-// #pragma mark - RecoveryBackdrop
+// #pragma mark - Recovery backdrop
 
 
 namespace {
@@ -288,7 +287,7 @@ class BackdropView : public BView {
 public:
 	BackdropView(BRect frame)
 		:
-		BView(frame, "backdrop", B_FOLLOW_ALL, B_WILL_DRAW),
+		BView(frame, "backdrop", B_FOLLOW_NONE, B_WILL_DRAW),
 		fIcon(install_system_icon("dialog-warning", install_px(32)))
 	{
 		SetViewColor(B_TRANSPARENT_COLOR);
@@ -330,14 +329,10 @@ private:
 }	// namespace
 
 
-RecoveryBackdrop::RecoveryBackdrop()
-	:
-	BWindow(BScreen().Frame(), "backdrop", B_NO_BORDER_WINDOW_LOOK,
-		B_NORMAL_WINDOW_FEEL, B_NOT_MOVABLE | B_NOT_RESIZABLE
-			| B_NOT_CLOSABLE | B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE
-			| B_AVOID_FRONT | B_AVOID_FOCUS)
+BView*
+recovery_backdrop_view(BRect frame)
 {
-	AddChild(new BackdropView(Bounds()));
+	return new BackdropView(frame);
 }
 
 

@@ -702,12 +702,13 @@ InstallLabel::_Apply()
 // #pragma mark - InstallBackdrop
 
 
-InstallBackdrop::InstallBackdrop()
+InstallBackdrop::InstallBackdrop(install_backdrop_view_func viewFunc)
 	:
 	BWindow(BScreen().Frame(), "backdrop", kDesktopWindowLook,
 		kDesktopWindowFeel, B_NOT_MOVABLE | B_NOT_RESIZABLE
 			| B_NOT_CLOSABLE | B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE
-			| B_AVOID_FRONT | B_AVOID_FOCUS)
+			| B_AVOID_FRONT | B_AVOID_FOCUS),
+	fViewFunc(viewFunc)
 {
 	// A desktop window, as Tracker's BDeskWindow: B_AVOID_FRONT alone does
 	// not keep a normal window at the back, a click on it brings it in
@@ -749,6 +750,16 @@ InstallBackdrop::_Layout()
 	while (BView* child = ChildAt(0)) {
 		child->RemoveSelf();
 		delete child;
+	}
+
+	if (fViewFunc != NULL) {
+		for (int32 index = 0; index < count; index++) {
+			BRect frame = screens[index].frame;
+			frame.OffsetBy(-all.left, -all.top);
+			if (BView* view = fViewFunc(frame))
+				AddChild(view);
+		}
+		return;
 	}
 
 	// The default wallpaper of the Wallpaper page (its Defaults), placed

@@ -36,7 +36,7 @@ private:
 			void				_UseVolumeLanguage();
 
 			MainVolume			fVolume;
-			RecoveryBackdrop*	fBackdrop;
+			InstallBackdrop*	fBackdrop;
 };
 
 
@@ -55,7 +55,7 @@ RecoveryApp::ReadyToRun()
 	_UseVolumeLanguage();
 
 	if (install_full_screen()) {
-		fBackdrop = new RecoveryBackdrop();
+		fBackdrop = new InstallBackdrop(recovery_backdrop_view);
 		fBackdrop->Show();
 	}
 	new RecoveryWindow(fVolume);

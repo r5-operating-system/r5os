@@ -194,16 +194,24 @@ private:
 // (kDesktopWindowFeel): app_server keeps it behind every other window,
 // also after a click on it, and it never takes the focus. Like Tracker's
 // desktop it covers every screen from the top left of the desktop, where
-// app_server keeps a desktop window.
+// app_server keeps a desktop window. With a view function, each screen
+// shows the view that function makes for that screen's frame instead of the
+// wallpaper (the Recovery app's dark backdrop).
+typedef BView* (*install_backdrop_view_func)(BRect frame);
+
 class InstallBackdrop : public BWindow {
 public:
-								InstallBackdrop();
+								InstallBackdrop(
+									install_backdrop_view_func viewFunc
+										= NULL);
 
 	virtual	void				ScreenChanged(BRect frame,
 									color_space space);
 
 private:
 			void				_Layout();
+
+			install_backdrop_view_func fViewFunc;
 };
 
 

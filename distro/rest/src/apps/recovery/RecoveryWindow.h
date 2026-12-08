@@ -38,11 +38,9 @@ namespace BAppearanceKit {
 
 
 // The dark backdrop with the orange recovery mark in the top left corner
-// (mockup .recbg), behind the panel. It never takes the focus.
-class RecoveryBackdrop : public BWindow {
-public:
-								RecoveryBackdrop();
-};
+// (mockup .recbg), one view per screen. The installer's InstallBackdrop
+// shows it: a desktop window, behind the panel also after a click on it.
+BView* recovery_backdrop_view(BRect frame);
 
 
 class RecoveryWindow : public BWindow {
