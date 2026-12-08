@@ -26,7 +26,7 @@ chip. Too much glass for your taste? There's a slider for that.
 Go light or dark, and pick your own accent colour. The Deskbar can
 float as a glass bar, or stay exactly the way you know it.
 
-Got a second monitor? Plug it in and drag it into place.
+Second monitor? Works!
 
 The graphics chip and the second monitor work On Selected Hardware for
 now. Everywhere else you get the same desktop, drawn by the processor.
