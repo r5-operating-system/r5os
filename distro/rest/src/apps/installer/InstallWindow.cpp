@@ -1342,7 +1342,7 @@ InstallWindow::_FillDiskCards()
 	// The space that keeps a single card half wide (below) is a layout item,
 	// not a view: remove_children() does not take it away.
 	for (int32 i = grid->CountItems() - 1; i >= 0; i--) {
-		BLayoutItem* item = grid->ItemAt(i);
+		BLayoutItem* item = grid->BLayout::ItemAt(i);
 		if (item->View() == NULL) {
 			grid->RemoveItem(item);
 			delete item;

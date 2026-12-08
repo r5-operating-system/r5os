@@ -71,6 +71,7 @@ using BAppearanceKit::BIconView;
 using BAppearanceKit::BNote;
 using BAppearanceKit::BPasswordControl;
 using BAppearanceKit::BTextField;
+using BAppearanceKit::B_WINDOW_EFFECTS_CHANGED;
 
 
 static const char* kDeskbarSignature = "application/x-vnd.Be-TSKB";
