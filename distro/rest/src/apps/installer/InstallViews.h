@@ -84,6 +84,10 @@ public:
 									bool bold, uint8 amount);
 
 			void				SetAmount(uint8 amount);
+			// A colour of its own instead of the mixed text colour, as the
+			// amber "RECOVERY MODE" of the recovery app (INSTALLER.md,
+			// section 16). Added 8 Dec 2026.
+			void				SetFixedColor(rgb_color color);
 
 	virtual	void				AttachedToWindow();
 	virtual	void				MessageReceived(BMessage* message);
@@ -94,6 +98,8 @@ private:
 			float				fSize;
 			bool				fBold;
 			uint8				fAmount;
+			bool				fHasFixedColor;
+			rgb_color			fFixedColor;
 };
 
 
@@ -143,6 +149,9 @@ public:
 			// "Install R5 Operating System", the welcome screen's
 			// "R5 Operating System".
 			void				SetSubtitle(const char* subtitle);
+			// The recovery app's amber subtitle (InstallLabel's
+			// SetFixedColor()). Added 8 Dec 2026.
+			void				SetSubtitleColor(rgb_color color);
 
 	virtual	void				AttachedToWindow();
 	virtual	void				MessageReceived(BMessage* message);

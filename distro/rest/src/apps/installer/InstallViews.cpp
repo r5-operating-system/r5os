@@ -278,6 +278,13 @@ InstallHeader::SetSubtitle(const char* subtitle)
 
 
 void
+InstallHeader::SetSubtitleColor(rgb_color color)
+{
+	fSubtitle->SetFixedColor(color);
+}
+
+
+void
 InstallHeader::AttachedToWindow()
 {
 	BGroupView::AttachedToWindow();
@@ -625,7 +632,8 @@ InstallLabel::InstallLabel(const char* name, const char* text,
 	BStringView(name, text),
 	fSize(mockupSize),
 	fBold(bold),
-	fAmount(amount)
+	fAmount(amount),
+	fHasFixedColor(false)
 {
 	BFont font = install_font(fSize, fBold);
 	SetFont(&font);
@@ -638,6 +646,15 @@ InstallLabel::SetAmount(uint8 amount)
 	if (fAmount == amount)
 		return;
 	fAmount = amount;
+	_Apply();
+}
+
+
+void
+InstallLabel::SetFixedColor(rgb_color color)
+{
+	fHasFixedColor = true;
+	fFixedColor = color;
 	_Apply();
 }
 
@@ -666,8 +683,12 @@ InstallLabel::_Apply()
 	// to a parent before its children (BView::_ColorsUpdated()).
 	BFont font = install_font(fSize, fBold);
 	SetFont(&font);
-	SetHighColor(mix_color(ViewColor(), ui_color(B_PANEL_TEXT_COLOR),
-		fAmount));
+	if (fHasFixedColor)
+		SetHighColor(fFixedColor);
+	else {
+		SetHighColor(mix_color(ViewColor(), ui_color(B_PANEL_TEXT_COLOR),
+			fAmount));
+	}
 	install_text_mode(this);
 	InvalidateLayout();
 	Invalidate();
