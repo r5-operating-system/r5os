@@ -957,7 +957,7 @@ static const char* const kPreviousStateLabel
 // SPDX-License-Identifier: MIT
 // R5: the recovery partition (docs/design/INSTALLER.md, section 16, r0)
 static const char* const kRecoveryLabel
-	= "R5 Operating System, recoveryâ¦";
+	= "R5 Operating System, recovery\xe2\x80\xa6";
 // SPDX-SnippetEnd
 static const char* const kSafeModeLabel = "Safe mode";
 static const char* const kSafeModeOptionsLabel = "Safe mode options\xe2\x80\xa6";
@@ -1023,6 +1023,13 @@ user_menu_boot_volume(Menu* menu, MenuItem* item)
 	update_continue_booting_menu_item(status);
 
 	gBootParams.SetBool(BOOT_VOLUME_USER_SELECTED, true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: an ordinary volume, also after a recovery start that failed; the
+	// kernel starts only the recovery partition while this is set.
+	gBootParams.SetBool(R5_BOOT_VOLUME_RECOVERY, false);
+	// SPDX-SnippetEnd
 	return true;
 }
 
@@ -1050,6 +1057,12 @@ user_menu_boot_volume_state(Menu* menu, MenuItem* _item)
 	update_continue_booting_menu_item(status);
 
 	gBootParams.SetBool(BOOT_VOLUME_USER_SELECTED, true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: see user_menu_boot_volume().
+	gBootParams.SetBool(R5_BOOT_VOLUME_RECOVERY, false);
+	// SPDX-SnippetEnd
 	return true;
 }
 
@@ -1266,14 +1279,15 @@ volume_device(Directory* volume)
 }
 
 
-// The recovery volume on the disk of the R5 volume; when R5 itself was not
-// found, the first recovery volume.
-static Directory*
-find_recovery_volume()
-{
-	Node* bootDevice = sBootVolume != NULL && sBootVolume->IsValid()
-		? volume_device(sBootVolume->RootDirectory()) : NULL;
+// The loader's list of the partitions it scanned (vfs.cpp).
+extern NodeList gPartitions;
 
+
+// The recovery volume among the volumes the loader has mounted: on the disk
+// of the R5 volume, or, when R5 itself was not found, the first one.
+static Directory*
+find_mounted_recovery_volume(Node* bootDevice)
+{
 	Directory* found = NULL;
 	void* cookie;
 	if (gRoot->Open(&cookie, O_RDONLY) != B_OK)
@@ -1291,6 +1305,74 @@ find_recovery_volume()
 	}
 	gRoot->Close(cookie);
 	return found;
+}
+
+
+// The loader mounts only the volume it boots: get_boot_file_system() scans
+// the disk without mounting (add_partitions_for(device, false, true)) and
+// mounts the first bootable partition, and the other partitions are mounted
+// only by mount_file_systems() (main.cpp), when the menu was asked for at
+// the start, not when the menu opens later. So the recovery partition is
+// mostly a partition the loader scanned but did not mount. It is mounted
+// here, read-only as every loader volume, the same way get_boot_file_system()
+// mounts the boot volume (Partition::Mount()); that also puts it in gRoot.
+static Directory*
+mount_recovery_partition(Node* bootDevice)
+{
+	Partition* fallback = NULL;
+	Partition* chosen = NULL;
+	NodeIterator iterator = gPartitions.GetIterator();
+	Partition* partition;
+	while ((partition = (Partition*)iterator.Next()) != NULL) {
+		if (!r5_is_recovery_partition_type(partition->type))
+			continue;
+		dprintf("R5 recovery: partition at %" B_PRIdOFF ", %" B_PRIdOFF
+			" bytes, \"%s\", %s\n", partition->offset, partition->size,
+			partition->name != NULL ? partition->name : "",
+			partition->IsFileSystem() ? "mounted" : "not mounted");
+		if (partition->IsFileSystem()) {
+			// Mounted but not found in gRoot: nothing more to do here.
+			continue;
+		}
+		if (bootDevice == NULL || get_node_from(partition->FD()) == bootDevice) {
+			chosen = partition;
+			break;
+		}
+		if (fallback == NULL)
+			fallback = partition;
+	}
+	if (chosen == NULL)
+		chosen = fallback;
+	if (chosen == NULL) {
+		dprintf("R5 recovery: no recovery partition in the loader's list\n");
+		return NULL;
+	}
+
+	Directory* volume = NULL;
+	status_t status = chosen->Mount(&volume);
+	dprintf("R5 recovery: mount: %s\n", strerror(status));
+	return status == B_OK ? volume : NULL;
+}
+
+
+// The recovery volume on the disk of the R5 volume; when R5 itself was not
+// found, the first recovery volume. Mounted here when the loader has not
+// mounted it yet.
+static Directory*
+find_recovery_volume()
+{
+	Node* bootDevice = sBootVolume != NULL && sBootVolume->IsValid()
+		? volume_device(sBootVolume->RootDirectory()) : NULL;
+
+	Directory* found = find_mounted_recovery_volume(bootDevice);
+	if (found != NULL && (bootDevice == NULL
+			|| volume_device(found) == bootDevice)) {
+		return found;
+	}
+	// Not mounted, or only one on another disk: the one on R5's own disk
+	// comes first.
+	Directory* mounted = mount_recovery_partition(bootDevice);
+	return mounted != NULL ? mounted : found;
 }
 
 
