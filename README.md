@@ -133,6 +133,40 @@ We bring in fixes from Haiku's source code all the time. R5 is built
 with the help of AI tools, and the Haiku Project doesn't accept
 contributions made that way, so R5's own changes stay in R5.
 
+## Everything in R5 so far
+
+The short version, for when you want the whole list:
+
+- A welcome screen on the USB stick: try R5, or install it on a whole disk or next to Windows
+- The desktop drawn on the graphics chip, with soft shadows, frosted glass and animations
+- Themes: light or dark, your own accent colour, round or square corners
+- A Deskbar that floats, or stays Classic
+- Multi-monitor, with a wallpaper per screen or one across all of them
+- Settings in one window, with About R5 and What's new inside
+- Pages for Display, Theme, Appearance, Wallpaper, Desktop and Deskbar, Power, Wi-Fi, Network, Bluetooth, Printers, Notifications, Game controllers and more
+- User accounts, a sign-in screen, screen lock and private home folders
+- Fast user switching, a Guest account and a Shared folder
+- The administrator is not root, `sudo` in Terminal, and a password reset in Safe mode
+- Writan, our word processor, for Word and OpenDocument files
+- Track changes, comments, spelling in English, Dutch and French, and equations in Writan
+- A new Tracker with a grid, previews and a quick look on Space
+- Archives (zip, tar, 7z, rar and cab) that open like a folder
+- USB sticks and exFAT cards you can write to, and Realtek SD card readers
+- Aomi, our own web browser on Servo (Experimental)
+- Wi-Fi with WPA3, and Wi-Fi 6 on MediaTek MT7921 and MT7922 cards
+- IPv6, your own DNS servers, and finding computers and printers on your network
+- Shared folders on Windows computers
+- AirPrint and IPP printing without a driver, and Save as PDF
+- Music on AirPlay 1 speakers
+- PlayStation, Xbox, Nintendo and 8BitDo controllers over USB and Bluetooth, with rumble
+- Vulkan and OpenGL on the graphics chip, and Vulkan for SDL games
+- Steadier USB audio, HDMI and surround sound, and low-latency modes
+- MIDI 2.0 and MIDI Monitor
+- Device Manager, showing every device and its driver
+- Notifications on a new card that follows your theme
+- Tuning for modern AMD and Intel processors, and microcode updates at every start
+- VirtualBox Guest Additions built in
+
 ## For developers
 
 Everything below is for people who build R5 or work on it. If you want to
