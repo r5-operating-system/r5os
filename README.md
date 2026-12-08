@@ -3,9 +3,8 @@
 **Same soul. Fresh pixels.**
 
 If you ever used BeOS, you remember how fast it felt. Haiku kept that
-alive. R5 takes Haiku and makes it a desktop you can live on today: it
-looks modern, it shares nicely with the rest of the house, and your
-graphics chip finally has something to do.
+alive. R5 takes Haiku and turns it into a desktop you can use every day.
+And your graphics chip finally has something to do.
 
 <p align="center"><img src="docs/screenshots/settings-game-controllers.png" alt="The R5 desktop with Settings open on Game controllers" width="800"></p>
 
@@ -26,9 +25,8 @@ The yellow tab is still there. Around it, windows now have soft shadows
 and frosted glass, and they fade in and out, all drawn by the graphics
 chip. Too much glass for your taste? There's a slider for that.
 
-Pick light or dark, your own accent colour, and round or square corners.
-The Deskbar can float as a glass bar, or stay exactly the way you know
-it.
+Go light or dark, and pick your own accent colour. The Deskbar can
+float as a glass bar, or stay exactly the way you know it.
 
 Got a second monitor? Plug it in over HDMI and drag it into place. Each
 screen can have its own wallpaper, or one picture can stretch across
@@ -88,11 +86,13 @@ Bluetooth. Settings shows a picture of your controller, and the buttons
 light up as you press them. A DualSense rumbles, and its triggers push
 back. We may have spent a little too long on that one.
 
-Vulkan and OpenGL run on the graphics chip On Selected Hardware, without
-a Linux kernel anywhere in sight. Musicians get low-latency audio,
-MIDI 2.0, and a MIDI monitor that shows what your keyboard is sending.
+Games that use Vulkan or OpenGL run on the graphics chip On Selected
+Hardware, with no Linux kernel underneath.
 
-## Fast where it counts
+Making music? Switch to low-latency audio, plug in a MIDI 2.0 keyboard,
+and watch every note it sends in MIDI Monitor.
+
+## Under the hood
 
 R5 is tuned for 64-bit AMD and Intel processors. It uses the newer
 instructions when your processor has them, puts busy programs on the
@@ -134,8 +134,6 @@ with the help of AI tools, and the Haiku Project doesn't accept
 contributions made that way, so R5's own changes stay in R5.
 
 ## Everything in R5 so far
-
-The short version, for when you want the whole list:
 
 - A welcome screen on the USB stick: try R5, or install it on a whole disk or next to Windows
 - The desktop drawn on the graphics chip, with soft shadows, frosted glass and animations
